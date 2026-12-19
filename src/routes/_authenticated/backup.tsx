@@ -3,6 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, RefreshCw, Share2, Smartphone } from "lucide-react";
 import {
   backupFile,
@@ -45,6 +46,7 @@ import { Switch } from "@/components/ui/switch";
 
 import { t } from "@/lib/i18n";
 import { formatDateTime } from "@/lib/format";
+import { useDenied } from "@/components/app/NotAllowed";
 
 /**
  * Drive is not wired up yet. Google Sign-In needs an Android OAuth client registered for this
@@ -68,7 +70,13 @@ export const Route = createFileRoute("/_authenticated/backup")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: BackupPage,
+  // بوابة الصلاحية: «النسخ الاحتياطي والاستعادة» مفتاح في شاشة الصلاحيات. مقفول = الشاشة ما
+  // بتفتحش وبتقول السبب — مش أزرار مخفية وقايمة فاضية. (الفلتر اللي تحت بيفرّق نسخة المندوب من نسخة الشركة.)
+  component: () => (
+    <PermissionGate permission="backup">
+      <BackupPage />
+    </PermissionGate>
+  ),
 });
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -79,7 +87,17 @@ function formatSize(bytes: number): string {
   return mb >= 1 ? `${mb.toFixed(1)} ${t("ميجا")}` : `${Math.max(1, Math.round(bytes / 1024))} ${t("كيلو")}`;
 }
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * النسخة الاحتياطية: صلاحية «النسخ الاحتياطي والاستعادة».
+ */
 function BackupPage() {
+  const denied = useDenied("backup", "النسخ الاحتياطي");
+  if (denied) return denied;
+  return <BackupPageBody />;
+}
+
+function BackupPageBody() {
   const { user } = Route.useRouteContext();
   // المندوب بياخد نسخة **من شغله هو** — مش نسخة الشركة الكاملة (أرصدة عملاء تانيين وتكاليف).
   // قرار مينا ١٨ ديسمبر ٢٠٢٦: «نسخة من شغلك انت — مش فيها بيانات الشركة».

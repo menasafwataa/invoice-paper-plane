@@ -3,6 +3,7 @@ import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { CheckCircle2, FileUp, Loader2, TriangleAlert, UploadCloud } from "lucide-react";
+import { askConfirm } from "@/components/app/ask-confirm";
 import { PageHeader } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
@@ -71,10 +72,20 @@ function ImportLegacyPage() {
   const importCompany = useRef<string | null>(companyId);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  // **حالة الاستئناف محفوظة كـ`uploaded`/`committed` مش `stage`**: الشرط القديم كان بيدور على
+  // `stage` اللي الحالة ما بتحفظهوش، فلافتة «هيكمل من حيث توقف» وزرار إلغاء الاستيراد المتوقف
+  // ما كانوش بيظهروا أبداً (١٨ ديسمبر ٢٠٢٦).
+  // **القوايم المقطوعة**: «محتاج مراجعة» ٤٠ و«غير متطابقة» ٢٠ و«اتخطت» ٣٠ — الباقي كان بيختفي
+  // بلا حرف، والمستخدم ما يعرفش إن فيه صفوف تانية (١٨ ديسمبر ٢٠٢٦).
+  const [showAll, setShowAll] = useState(false);
   const savedProgress = (() => {
     try {
-      const s = JSON.parse(localStorage.getItem(storageKey) ?? "null");
-      return s && s.stage > 0 && s.stage < 6 ? s : null;
+      const s = JSON.parse(localStorage.getItem(storageKey) ?? "null") as
+        | { batchId?: string; uploaded?: Record<string, number>; committed?: Record<string, number> }
+        | null;
+      if (!s?.batchId) return null;
+      const moved = Object.keys(s.uploaded ?? {}).length + Object.keys(s.committed ?? {}).length;
+      return moved > 0 ? s : null;
     } catch {
       return null;
     }
@@ -148,15 +159,26 @@ function ImportLegacyPage() {
     try {
       const cid = importCompany.current ?? companyId;
       if (!cid) return;
-      // النسخة الأول — ولو فشلت، الاستيراد ما يبدأش: استيراد بلا رجوع أسوأ من «جرّب تاني».
+      // النسخة الأول — ولو فشلت، الاستيراد ما يبدأش من غير موافقة صريحة: استيراد بلا رجوع
+      // أسوأ من «جرّب تاني». **بس «الذاكرة مليانة» كانت بتقفل الاستيراد خالص ومفيش بديل**
+      // (١٨ ديسمبر ٢٠٢٦) — بقى يسأله، ولو وافق يكمل وهو عارف إنه بلا نسخة.
       let backupName = "";
       try {
         backupName = await takePreImportBackup();
         setBackupNote(backupName);
       } catch (e) {
-        setPhase("review");
-        toast.error(t("مقدرتش آخد نسخة احتياطية قبل الاستيراد — الاستيراد مبدأش. جرّب تاني."));
-        return;
+        const goOn = await askConfirm({
+          message: t("مقدرتش آخد نسخة احتياطية قبل الاستيراد ({why}). تكمل من غير نسخة؟", { why: userMessage(e, t("مفيش مساحة على الجهاز")) }),
+          confirmLabel: t("كمّل من غير نسخة"),
+          cancelLabel: t("أوقف"),
+          danger: true,
+        });
+        if (!goOn) {
+          setPhase("review");
+          toast.error(t("الاستيراد مبدأش — فضّي مساحة على الموبايل وجرّب تاني."));
+          return;
+        }
+        setBackupNote(t("من غير نسخة — انت وافقت"));
       }
       const outcome = await runImport(plan, cid, storageKey, setProgress);
       await qc.invalidateQueries();
@@ -174,6 +196,7 @@ function ImportLegacyPage() {
   };
 
   const failed = plan?.recon.filter((r) => !r.ok) ?? [];
+  const conflicts = plan?.partyMatches.filter((m) => m.state === "conflict") ?? [];
 
   // بوابة الدور: الاستيراد بيكتب آلاف الصفوف في الشركة — مالك أو مدير بس.
   if (!deviceAllows(user?.id ?? null, COMPANY_ADMIN)) {
@@ -271,7 +294,7 @@ function ImportLegacyPage() {
                   {t("محتاج مراجعة")} ({plan.stats.partiesConflicts})
                 </summary>
                 <div className="mt-1 max-h-40 space-y-1 overflow-auto text-muted-foreground">
-                  {plan.partyMatches.filter((m) => m.state === "conflict").slice(0, 40).map((m) => (
+                  {conflicts.slice(0, showAll ? conflicts.length : 40).map((m) => (
                     <div key={`${m.kind}:${m.name}`} className="border-b border-border/60 py-0.5">
                       <span className="font-semibold text-foreground">{m.name}</span> — {m.reason}
                     </div>
@@ -293,7 +316,7 @@ function ImportLegacyPage() {
                   <TriangleAlert className="size-4" /> {t("فيه أرصدة غير متطابقة — الاستيراد متوقف لحمايتك")}
                 </p>
                 <div className="max-h-40 space-y-1 overflow-auto text-xs">
-                  {failed.slice(0, 20).map((r) => (
+                  {failed.slice(0, showAll ? failed.length : 20).map((r) => (
                     <div key={r.name} className="flex justify-between gap-2 border-b border-border/60 py-1">
                       <span>{r.name}</span>
                       <span className="text-muted-foreground"><Money value={r.computed} settings={settings} /> / <Money value={r.expected} settings={settings} /></span>
@@ -306,11 +329,16 @@ function ImportLegacyPage() {
               <details className="text-xs">
                 <summary className="cursor-pointer font-semibold">{t("صفوف اتخطت (غير مهمة)")} ({plan.skipped.length})</summary>
                 <div className="mt-1 space-y-1 text-muted-foreground">
-                  {plan.skipped.slice(0, 30).map((s) => (
+                  {plan.skipped.slice(0, showAll ? plan.skipped.length : 30).map((s) => (
                     <div key={s.ref} className="border-b border-border/60 py-0.5">{s.reason}</div>
                   ))}
                 </div>
               </details>
+            )}
+            {(conflicts.length > 40 || failed.length > 20 || plan.skipped.length > 30) && (
+              <button type="button" className="text-xs font-semibold text-primary underline" onClick={() => setShowAll((v) => !v)}>
+                {showAll ? t("اقفل القوايم الطويلة") : t("اعرض كل الصفوف (محتاج مراجعة {a}، غير متطابقة {b}، اتخطت {c})", { a: String(conflicts.length), b: String(failed.length), c: String(plan.skipped.length) })}
+              </button>
             )}
             {plan.warnings.map((w) => (
               <p key={w} className="text-xs text-warning">{w}</p>
@@ -323,7 +351,7 @@ function ImportLegacyPage() {
               <li>{t("الفواتير القديمة بتتسجل بتاريخها الأصلي ومن غير ما تأثر على المخزون.")}</li>
               <li>{t("أرقام الفواتير المستوردة تبدأ بـ ق- وبعدها ترقيم فواتيرك الجديدة يكمل بعد آخر رقم مستورد.")}</li>
               <li>{t("الأصناف بسعر آخر بيع، وسعر الشراء والمخزون صفر — تكملهم براحتك بعدين.")}</li>
-              <li>{t("مفيش حاجة بتظهر في التطبيق غير لما كل الصفوف تتسجل مرة واحدة: يا كلها يا ولا حاجة.")}</li>
+              <li>{t("الصفوف بتتسجل على دفعات: لو النت اتقطع في النص، جزء ممكن يكون اتسجل فعلاً. كمّل من نفس الملف — بيكمل من مكانه وما بيكررش أي صف.")}</li>
               <li>{t("لو اتقطع النت في النص، كمّل من نفس الملف — بيكمل من مكانه ومش هيتكرر أي صف.")}</li>
             </ul>
             {savedProgress && <p className="font-semibold text-info">{t("هيكمل من حيث توقف الاستيراد السابق.")}</p>}
@@ -338,7 +366,7 @@ function ImportLegacyPage() {
               className="w-full text-xs text-muted-foreground"
               onClick={async () => {
                 await discardImport(storageKey);
-                toast.success(t("اتلغى الاستيراد المتوقف — مفيش حاجة اتسجلت"));
+                toast.success(t("اتلغى الاستيراد المتوقف — الصفوف المرفوعة للسيرفر اتمسحت. أي صف كان اتثبت في الحساب قبل الإلغاء باقي زي ما هو."));
                 setPlan(null);
                 setPhase("pick");
               }}
@@ -354,6 +382,13 @@ function ImportLegacyPage() {
           )}
           {!reconPassed(plan) && failed.length > 0 && (
             <p className="text-center text-xs text-destructive">{t("راجع الأرصدة غير المتطابقة أولاً أو ابعتلنا الملف.")}</p>
+          )}
+          {/* **الزرار مقفول وليه سبب**: ملف فيه عملاء/أصناف بس (مفيش فواتير ولا سندات) كان
+              بيسيب الزرار مقفول من غير كلمة (١٨ ديسمبر ٢٠٢٦). */}
+          {!reconPassed(plan) && failed.length === 0 && (
+            <p className="text-center text-xs text-muted-foreground">
+              {t("الملف مفيهوش فواتير ولا سندات، والأرصدة بتتبني من الحركة — استورد العملاء من «استيراد شيت» بدل ده.")}
+            </p>
           )}
         </>
       )}

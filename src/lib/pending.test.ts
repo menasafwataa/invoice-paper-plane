@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyDeletes, applyQueuedPartyWrites, applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergeOrders, mergePendingProducts, applyTeamPending, pendingAsInvoices, pendingAsOrders, pendingAsPayments, pendingAsProducts, pendingDeletedIds, pendingStops } from "./pending";
+import { applyDeletes, applyQueuedPartyWrites, applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergeOrders, mergePendingProducts, applyTeamPending, pendingAsInvoices, pendingAsOrders, pendingAsPayments, pendingExtraPayments, pendingAsProducts, pendingDeletedIds, pendingStops } from "./pending";
 import { partyBalance } from "./accounting";
 import type { QueuedInvoice } from "./offline-queue";
 import type { QueuedWrite } from "./write-queue";
@@ -30,10 +30,20 @@ describe("pending invoices overlay", () => {
     const pending = pendingAsInvoices([q("cash_sale", 100, 0, 2)]);
     expect(partyBalance("c1", 0, pending, [], "customer")).toBe(0);
   });
-  it("counts the extra payment against the old balance", () => {
+  it("keeps an old extra payment off the invoice's paid and on the account as its own voucher", () => {
     const e = { ...q("credit_sale", 115, 115, 1), extraPayment: { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 270, notes: null } };
-    expect(partyBalance("c1", 400, pendingAsInvoices([e]), [], "customer")).toBe(130);
+    // المدفوع على الفاتورة = مدفوعها هي (١١٥ على إجمالي ١١٥): مفيش «مدفوع ٣٨٥» على فاتورة ١١٥.
+    const [inv] = pendingAsInvoices([e]);
+    expect(inv?.paid_amount).toBe(115);
+    // والدفعة الزيادة سند على الحساب، زي ما هتتبعت بالظبط.
+    const extra = pendingExtraPayments([e]);
+    expect(extra).toHaveLength(1);
+    expect(extra[0]?.amount).toBe(270);
+    expect(extra[0]?.direction).toBe("in");
+    // الرصيد زي ما كان: ٤٠٠ − ٢٧٠ = ١٣٠.
+    expect(partyBalance("c1", 400, pendingAsInvoices([e]), extra, "customer")).toBe(130);
     expect(pendingAsInvoices([{ ...e, invoiceSent: true }])).toHaveLength(0);
+    expect(pendingExtraPayments([{ ...e, invoiceSent: true }])).toHaveLength(0);
   });
   it("lowers stock for sales and raises it for purchases", () => {
     const products = [{ id: "p1", qty: 10 }, { id: "p2", qty: 5 }] as unknown as Product[];

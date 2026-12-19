@@ -11,7 +11,7 @@ import { agingBuckets, balancesTrusted, displayedBalance, type Aging,
 } from "@/lib/accounting";
 import { round2, formatDateTime, currencyOf, moneyWithCurrency } from "@/lib/format";
 import { moneyTone } from "@/components/app/Money";
-import { collectionsHtml, openWhatsapp, sharePdf } from "@/lib/share";
+import { collectionsHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
 import { downloadXlsx } from "@/lib/xlsx";
 import { printDoc } from "@/lib/print-doc";
 import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
@@ -20,7 +20,7 @@ import { useBranchView } from "@/lib/branch-view";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { featureUnlocked } from "@/lib/license";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
-import { useLastSyncedAt, useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
+import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
@@ -30,6 +30,7 @@ import { moneyListsOnDevice } from "@/lib/paper-account";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/collections")({
   head: () => ({
@@ -150,7 +151,6 @@ function CollectionsLoaded() {
   // When the figures were computed on the device, the screen says so and says when the numbers it
   // was built from were last answered for: the copy's own stamp, or the last live answer.
   const invoicesCopyAt = useServedSavedAt("invoices");
-  const lastSyncedAt = useLastSyncedAt();
   const parties = isCustomer ? customers : suppliers;
 
   // Two views of the same party, kept apart on purpose:
@@ -188,26 +188,47 @@ function CollectionsLoaded() {
   const creditTotal = round2(rows.reduce((sum, r) => sum + Math.max(-r.balance, 0), 0));
   const netTotal = round2(rows.reduce((sum, r) => sum + r.balance, 0));
 
+  /**
+   * تحذيرات الشاشة بتروح مع الورق. الشاشة بتقول «أرقام من نسخة محفوظة — ١٥ ديسمبر»، والورقة كانت
+   * بتطلع بأرقام النهاردة وبلا سطر بيقول من إمتى — وبتتبعت للعميل على الواتساب كأنها أرقام اليوم.
+   */
+  const paperNotes = [
+    invoicesCopyAt
+      ? t("أرقام من نسخة محفوظة — {at}", { at: formatDateTime(new Date(invoicesCopyAt).toISOString()) })
+      : "",
+    partiesListMissing ? t("قايمة العملاء/الموردين لسه ما نزلتش على الجهاز — الأرقام ناقصة") : "",
+  ].filter(Boolean) as string[];
+  const listRows = () =>
+    list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 }));
   const printList = () =>
     void printDoc(
       collectionsHtml(
         settings.store_name || t("مبيعاتي"),
         isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين"),
-        list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 })),
+        listRows(),
         currencyOf(settings),
         settings,
         totalOwed,
+        paperNotes,
       ),
+      { text: collectionsText() },
     );
+
+  const collectionsText = () =>
+    `${settings.store_name || t("مبيعاتي")}\n${isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}\n------------------------\n` +
+    listRows().map((r, i) => `${i + 1}. ${r.name}: ${moneyWithCurrency(r.owed, settings)}`).join("\n") +
+    `\n------------------------\n${t("الإجمالي")}: ${moneyWithCurrency(totalOwed, settings)}` +
+    notesText(paperNotes);
 
   const listDoc = () =>
     collectionsHtml(
       settings.store_name || t("مبيعاتي"),
       isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين"),
-      list.map(({ party: p, aging }) => ({ name: p.name, owed: aging.owed, oldestDays: aging.oldestDays, d0_30: aging.d0_30, d31_60: aging.d31_60, d61_90: aging.d61_90, over90: aging.over90 })),
+      listRows(),
       currencyOf(settings),
       settings,
       totalOwed,
+      paperNotes,
     );
   const pdfList = async () => {
     try {
@@ -220,17 +241,18 @@ function CollectionsLoaded() {
   const csvList = () => {
     downloadXlsx(
       `${isCustomer ? t("تحصيلات العملاء") : t("مستحقات الموردين")}-${cairoDay(new Date())}`,
-      ([[t("الاسم"), t("الهاتف"), t("المستحق"), t("أقدم مستحق (يوم)"), "0-30", "31-60", "61-90", t("أكثر من 90")]] as Array<Array<string | number>>).concat(
-        list.map(({ party: p, aging }) => [p.name, p.phone ?? "", round2(aging.owed), aging.oldestDays, round2(aging.d0_30), round2(aging.d31_60), round2(aging.d61_90), round2(aging.over90)]),
-      ),
+      ([[t("الاسم"), t("الهاتف"), t("المستحق"), t("أقدم مستحق (يوم)"), "0-30", "31-60", "61-90", t("أكثر من 90")]] as Array<Array<string | number>>)
+        .concat(list.map(({ party: p, aging }) => [p.name, p.phone ?? "", round2(aging.owed), aging.oldestDays ?? t("افتتاحي"), round2(aging.d0_30), round2(aging.d31_60), round2(aging.d61_90), round2(aging.over90)]))
+        // التحذير على الإكسل كمان: ملف بيتفتح على كمبيوتر المحاسب من غير سطر «نسخة محفوظة» = رقم ناقص.
+        .concat(paperNotes.length ? [paperNotes.map((n) => `⚠ ${n}`).join(" | ")] : []),
     );
   };
   const remind = (p: Party, aging: Aging) => {
-    const text = t("عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed} {currency}.\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.", {
+    const text = t("عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed}.\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.", {
       name: p.name,
       store: settings.store_name || t("مبيعاتي"),
+      // العملة جوه `moneyWithCurrency`: السطر كان بيطبع «12,345.00 ج.م ج.م».
       owed: moneyWithCurrency(aging.owed, settings),
-      currency: currencyOf(settings),
     });
     openWhatsapp(text, p.phone, settings.whatsapp_country_code);
   };
@@ -257,10 +279,13 @@ function CollectionsLoaded() {
           <Money value={totalOwed} settings={settings} />
         </p>
         <p className="mt-1 text-xs opacity-80">{owing.length} {isCustomer ? t("عميل عليه مستحقات") : t("مورد له مستحقات")}</p>
-        {!partiesListMissing && (invoicesCopyAt || lastSyncedAt) ? (
+        {/* السطر بيقول «نسخة محفوظة» لما القراءة **جت** من النسخة المحفوظة بس. كان بيطلع كمان
+            لما الأرقام جايّة من السيرفر (بس لأن الجهاز اتزامن قبل كده)، فالشاشة كانت تقول للمندوب
+            إن أرقامه قديمة وهو أونلاين — عيب عرض في مراجعة ١٥ ديسمبر (بند ٦). */}
+        {!partiesListMissing && invoicesCopyAt ? (
           <p className="mt-1 text-[11px] opacity-75">
             {t("أرقام من نسخة محفوظة — {at}", {
-              at: formatDateTime(new Date((invoicesCopyAt ?? lastSyncedAt) as number).toISOString()),
+              at: formatDateTime(new Date(invoicesCopyAt).toISOString()),
             })}
           </p>
         ) : null}
@@ -335,7 +360,7 @@ function CollectionsLoaded() {
               <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="min-w-0 flex-1">
                 <p className="truncate font-bold">{p.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  {agingUnlocked ? t("أقدم مستحق منذ {n} يوم", { n: aging.oldestDays }) : null}
+                  {agingUnlocked ? (aging.oldestDays === null ? t("أقدم مستحق: رصيد افتتاحي") : t("أقدم مستحق منذ {n} يوم", { n: aging.oldestDays })) : null}
                   {aging.credit > 0.004 ? ` — ${t("رصيد دائن {v}", { v: moneyWithCurrency(aging.credit, settings) })}` : ""}
                 </p>
               </Link>
@@ -387,7 +412,17 @@ function CollectionsLoaded() {
   );
 }
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * التحصيلات: صلاحية «التحصيلات».
+ */
 function Collections() {
+  const denied = useDenied("collections", "التحصيلات");
+  if (denied) return denied;
+  return <CollectionsBody />;
+}
+
+function CollectionsBody() {
   const { data: settings } = useQuery(settingsQuery());
   // الشاشة نفسها مجانية: مين عليه فلوس وكام، وتذكير واتساب بإيد المندوب. المدفوع هو أعمار الديون
   // (٣٠/٦٠/٩٠+) والتذكير التلقائي، والقفل عليهم جوه الشاشة — مش عليها.

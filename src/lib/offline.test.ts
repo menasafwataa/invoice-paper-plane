@@ -8,6 +8,46 @@ import { offlineLastUserStorageKey, offlineStorageKey, parseSnapshot, serializeS
 import { vi } from "vitest";
 import type { NewInvoice } from "./data";
 
+/**
+ * الشبكة في التست: سطر واحد قديم (٤٠٠ يوم) لأي قراءة.
+ *
+ * «نسخة ٣٠ يوم بتتوسّع» كانت بتفشل لأن `warmLinesMirror` بتحاول تقرا من السيرفر ومفيش شبكة في
+ * بيئة التست، فبتقف لحد مهلة التست (٥ ثواني). الستَب بيردّ سطر واحد، والتوسيع بيحصل فعلاً.
+ */
+vi.mock("@/integrations/supabase/client", () => {
+  const row = {
+    id: "i-old",
+    invoice_type: "cash_sale",
+    party_name: "x",
+    created_at: new Date(Date.now() - 400 * 24 * 60 * 60 * 1000).toISOString(),
+    invoice_items: [],
+  };
+  const result = { data: [row], error: null, count: 1 };
+  // سطر أو لا سطر: التست بيحدد الإجابة عبر `globalThis`.
+  const answer = () => ((globalThis as { __rows?: unknown[] }).__rows ?? [row]);
+  // أي ميثود على الـbuilder بترجّع الـbuilder نفسه، والقراءة بتحل بالصف — ده نفس شكل PostgREST.
+  const builder: Record<string, unknown> = {};
+  const chain = new Proxy(builder, {
+    get: (target, prop) => {
+      if (prop === "then") return (resolve: (v: unknown) => unknown) => Promise.resolve({ ...result, data: answer() }).then(resolve);
+      if (prop === "maybeSingle" || prop === "single") return () => Promise.resolve({ data: answer()[0] ?? null, error: null, count: answer().length });
+      if (typeof prop === "symbol") return undefined;
+      return () => chain;
+    },
+  });
+  return {
+    supabase: {
+      from: () => chain,
+      rpc: async () => ({ data: null, error: null }),
+      auth: {
+        getSession: async () => ({ data: { session: { user: { id: "u1" } } } }),
+        getUser: async () => ({ data: { user: { id: "u1" } } }),
+      },
+    },
+  };
+});
+
+
 const inv = (total: number): NewInvoice => ({ invoice_type: "cash_sale", party_id: null, party_name: "x", subtotal: total, discount: 0, total, paid_amount: total, notes: null });
 
 describe("offline queue", () => {
@@ -116,12 +156,15 @@ describe("offline queue", () => {
   });
 
   it("an empty answer never widens a copy that already holds invoices", async () => {
+    // السيرفر ردّ فاضي: مفيش توسيع.
+    (globalThis as { __rows?: unknown[] }).__rows = [];
     const row = { id: "i1", invoice_type: "cash_sale", party_name: "x", created_at: "2026-12-01T10:00:00.000Z", invoice_items: [] } as never;
     await writeLinesMirror("u1", [row], new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString());
     const before = await readLinesMirror("u1");
     await warmLinesMirror("u1");
     const after = await readLinesMirror("u1");
     // Same window, same rows: nothing was claimed on an empty answer.
+    delete (globalThis as { __rows?: unknown[] }).__rows;
     expect(after?.fromIso).toBe(before?.fromIso);
     expect(after?.rows.length).toBe(1);
     // النداء اللي مش بيرد في بيئة الاختبار بياخد مهلته (٣ ثواني) وخلاص، مش ٥ ثواني مهلة الاختبار.

@@ -1,5 +1,6 @@
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
-import { roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
+import { forgetRoleOnDevice, roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
+import { forgetPermissionCache, refreshMyPermissions } from "@/lib/permissions-api";
 import { storedUserId } from "@/lib/auth-session";
 import { AnonymousNotice } from "@/components/app/AnonymousNotice";
 import { isDeviceOnlyAccount } from "@/lib/anon-notice";
@@ -34,7 +35,7 @@ import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
-import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry } from "@/lib/offline-cache";
+import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
 import { refreshLandedWrites } from "@/lib/sync-refresh";
@@ -178,7 +179,12 @@ function AppLayout() {
   const documentsOnDevice =
     savedInvoices + countPendingDocuments(usePendingQueue(), usePendingWrites());
   // قيمة تفاعلية لدور الفريق: بتتغيّر لما الفريق يوصل، فالإفكت اللي تحت بيتنفّذ.
-  const roleOfTeam = (useQuery(teamQuery()).data as { me?: { role?: string | null } | null } | undefined)?.me?.role ?? null;
+  const teamMe =
+    (useQuery(teamQuery()).data as { me?: { role?: string | null; is_active?: boolean | null } | null } | undefined)?.me ?? null;
+  const roleOfTeam = teamMe?.role ?? null;
+  // **حساب مقفول**: صاحب الحساب قفله من شاشة الصلاحيات (`company_members.is_active`). القفل في
+  // القاعدة بيمنع القراءة والكتابة، بس الشاشة كانت بتفضل شغالة على نسخة الجهاز وتقول «مفيش بيانات».
+  const accountLocked = teamMe?.is_active === false;
   const { pathname } = useLocation();
   const qc = useQueryClient();
   // An account created while the signup trigger was missing has no company row at all, and every
@@ -241,6 +247,9 @@ function AppLayout() {
         const team = await qc.ensureQueryData(teamQuery());
         if (cancelled || !user?.id || !team.me) return;
         const outcome = enforceRoleScope({ userId: user.id, role: team.me.role, companyId: team.me.company_id });
+        // الصلاحيات بتنزل مع الفريق: البوابات بتقراها من الجهاز، فلازم تبقى محفوظة قبل ما حد يفتح
+        // شاشة. لو النت قطع، الحكم بيرجع لافتراضي الدور (والسيرفر لسه بيمنع).
+        void refreshMyPermissions(user.id, team.me.company_id).catch(() => undefined);
         if (outcome === "cleared") {
           // النسخة القديمة اتشالت: كل قايمة تتقرا تاني، والشاشات تقول «لسه مش محمّلة» بدل أرقام قديمة.
           await qc.invalidateQueries();
@@ -279,6 +288,10 @@ function AppLayout() {
   const signOut = useSignOut();
   const [online, setOnline] = useState(true);
   const [pending, setPending] = useState(0);
+  // **تعديل فاتورة مش متبعت مستند مستني الإرسال زي أي واحد**: كان بيتشال من العدّاد (باعتباره
+  // «مش فاتورة جديدة») وما كانش بيتعدّ في «حركات» كمان، فكان بيختفي من الشريط خالص — ومينا
+  // اتحرقت منه تعديلات (١٩ ديسمبر ٢٠٢٦). بقى ليه عدّاده وبيبان في نفس الشريط.
+  const [pendingEdits, setPendingEdits] = useState(0);
   // Items, expenses, receipts and parties waiting on the device are not invoices, and saying
   // "١ فاتورة" for one of them reads like a sale the man never made.
   const [pendingMoves, setPendingMoves] = useState(0);
@@ -287,7 +300,7 @@ function AppLayout() {
   const [showPendingWrites, setShowPendingWrites] = useState(false);
   // Each staleness notice says its piece once per change: two seconds, a fade, and gone.
   const offlineNotice = useTransientNotice(!online);
-  const pendingNotice = useTransientNotice(pending > 0 || pendingMoves > 0);
+  const pendingNotice = useTransientNotice(pending > 0 || pendingMoves > 0 || pendingEdits > 0);
   /**
    * How far down the screen's own header reaches, so the notices float under it and never over
    * the title or the back arrow. A tap on back during those two seconds has to land on back.
@@ -351,8 +364,9 @@ function AppLayout() {
   // so the app tells it on every move: every screen carries it, the lock screen shows nothing at all,
   // and the keyboard or a dialog takes it away until they close.
   useEffect(() => {
-    setBannerScreen(unlocked === false ? "" : pathname);
-  }, [pathname, unlocked]);
+    // نفس شرط القفل: شاشة القفل ما عليها إعلان، وحتى قبل ما نعرف حالة الفتح (null) المحتوى مش ظاهر.
+    setBannerScreen(hasPin && unlocked !== true ? "" : pathname);
+  }, [pathname, unlocked, hasPin]);
 
   // سياسة الإعلانات مع **كل تغيير** في الترخيص، مش عند الفتح بس: نفس شرط الترخيص بيوصل للـnative،
   // فإعلان فتح التطبيق ما يظهرش على جهاز الترخيص فيه شغال. قبل كده كانت بتتنادى مرة واحدة عند
@@ -493,6 +507,7 @@ function AppLayout() {
   useEffect(() => {
     // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.
     const waitingInvoices = () => readQueue(user.id).filter((q) => q.kind !== "update").length;
+    const waitingEdits = () => readQueue(user.id).filter((q) => q.kind === "update").length;
     const waitingMoves = () => readWrites(user.id).length;
     // كل فاتورة في الطابور عليها نص خطأ = لسه محتاجة تدخل منه، والشريط بيفضل ظاهر طول ما هي موجودة.
     const refused = () =>
@@ -500,6 +515,7 @@ function AppLayout() {
       readWrites(user.id).filter((w) => !!w.lastError).length;
     const count = () => {
       setPending(waitingInvoices());
+      setPendingEdits(waitingEdits());
       setPendingMoves(waitingMoves());
       setRefusedDocs(refused());
     };
@@ -844,8 +860,40 @@ function AppLayout() {
     };
   }, [hasPin, timeout, unlockKey]);
 
+  /**
+   * الحساب المقفول: نسخة الجهاز بتتمسح مرة واحدة لما نعرف إنه مقفول.
+   *
+   * القفل معناه «مفيش بيانات على جهازه»، والنسخة اللي كانت نازلة قبل القفل بتفضل تقرا أوفلاين لو
+   * سبناها. البيانات نفسها على السيرفر مكانها، وأول ما يتفتح بتنزل تاني.
+   */
+  useEffect(() => {
+    if (!accountLocked || !user?.id) return;
+    clearOfflineMirror(user.id);
+    forgetPermissionCache(user.id);
+    forgetRoleOnDevice();
+  }, [accountLocked, user?.id]);
+
   const showTabs = !NO_TABS.some((p) => pathname.startsWith(p));
-  const locked = hasPin && unlocked === false;
+  // **مقفول لحد ما نعرف**: `unlocked` بيبدأ `null` لحد الإفكت اللي بيقرا `sessionStorage`،
+  // و`=== false` كانت بتخلّي المحتوى يترسم قبل شاشة القفل في أول فتحة (اللي ماسك الموبايل
+  // بيشوف الشاشة) — ١٨ ديسمبر ٢٠٢٦. `!== true` بتقفل في الحالتين (مش عارف / مقفول).
+  const locked = hasPin && unlocked !== true;
+
+  // الحساب المقفول ما بيفتحش البرنامج: رسالة واحدة بتقول السبب وزر خروج. من غير السطر ده الشاشة
+  // كانت بتفضل شغالة على آخر نسخة، وكل حفظ يترفض من السيرفر من غير سبب مفهوم.
+  if (accountLocked) {
+    return (
+      <div className="mx-auto flex min-h-[70vh] max-w-lg flex-col items-center justify-center gap-3 p-6 text-center">
+        <h1 className="text-xl font-bold">{t("الحساب مقفول")}</h1>
+        <p className="text-sm leading-relaxed text-muted-foreground">
+          {t("صاحب الحساب قفل حسابك. بياناتك مكانها ومش اتمسحت — كلّمه يفتحه وترجع شغال زي ما كنت.")}
+        </p>
+        <button type="button" onClick={() => void signOut()} className="text-xs font-semibold text-primary underline">
+          {t("تسجيل الخروج")}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto min-h-screen max-w-lg px-4">
@@ -899,11 +947,14 @@ function AppLayout() {
               className="pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card"
               onClick={() => setShowPendingWrites(true)}
             >
-              {pending > 0 && pendingMoves > 0
-                ? t("{n} فاتورة و{m} حركة مستنيين الإرسال — اضغط للتفاصيل", { n: pending, m: pendingMoves })
-                : pending > 0
-                  ? t("{n} فاتورة مستنية الإرسال — اضغط للتفاصيل", { n: pending })
-                  : t("{n} حركة بانتظار الإرسال — اضغط للتفاصيل", { n: pendingMoves })}
+              {[
+                pending > 0 ? t("{n} فاتورة", { n: pending }) : "",
+                pendingEdits > 0 ? t("{n} تعديل", { n: pendingEdits }) : "",
+                pendingMoves > 0 ? t("{n} حركة", { n: pendingMoves }) : "",
+              ]
+                .filter(Boolean)
+                .join(" و ")}{" "}
+              {t("مستنيين الإرسال — اضغط للتفاصيل")}
             </button>
           )}
           <SyncChip />
@@ -927,7 +978,7 @@ function AppLayout() {
             className="mx-auto mb-2 flex w-full max-w-lg items-center justify-between gap-2 rounded-xl bg-destructive px-3 py-2.5 text-start text-xs font-bold text-destructive-foreground shadow-card"
           >
             <span>
-              {t("{n} فاتورة مش بتتبعت ومحتاجة تدخل منك — اضغط تشوف السبب", { n: refusedDocs })}
+              {t("{n} مستند مش بيتبعت ومحتاج تدخل منك — اضغط تشوف السبب", { n: refusedDocs })}
             </span>
             <span className="shrink-0 rounded-lg bg-white/20 px-2 py-1 text-[11px]">{t("افتح")}</span>
           </button>

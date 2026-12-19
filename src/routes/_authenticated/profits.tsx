@@ -263,7 +263,10 @@ function ProfitsLoaded() {
       </div>
       <Link
         to="/profit-rank"
-        search={tab === "customers" ? { kind: "customer", range } : { kind: "item", range }}
+        // الفترة تمشي مع اللينك: كان بياخد `range` وبس، و`custom` مش قيمة معروفة على الشاشة
+        // التانية، فالقايمة كانت تفتح على الشهر أو «كل الفترات» بينما الشاشة على فترة تانية
+        // (مراجعة ١٩ ديسمبر ٢٠٢٦). دلوقتي التواريخ نفسها هي اللي بتسافر.
+        search={win ? { kind: tab === "customers" ? "customer" : "item", from: win.from, to: win.to } : { kind: tab === "customers" ? "customer" : "item", range: "all" }}
         className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-card p-3 shadow-card"
       >
         <span className="text-sm font-semibold">

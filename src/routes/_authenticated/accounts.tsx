@@ -7,7 +7,7 @@ import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
 import { balancesTrusted, displayedBalance,
 } from "@/lib/accounting";
 import { round2, currencyOf } from "@/lib/format";
-import { accountsSummaryHtml, accountsSummaryText, sharePdf } from "@/lib/share";
+import { accountsSummaryHtml, accountsSummaryText, notesText, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -17,6 +17,7 @@ import { deviceAllows } from "@/lib/role-gate";
 import { usePartyBalanceMap } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/accounts")({
   head: () => ({
@@ -34,7 +35,17 @@ export const Route = createFileRoute("/_authenticated/accounts")({
   component: Accounts,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الحسابات والأرصدة: صلاحية «أرصدة العملاء».
+ */
 function Accounts() {
+  const denied = useDenied("party_balances", "الحسابات");
+  if (denied) return denied;
+  return <AccountsBody />;
+}
+
+function AccountsBody() {
   const { user } = Route.useRouteContext();
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   // قايمة الأطراف مش على الجهاز: الأرصدة تحت ناقصة، والسطر بيقول كده بدل ما تبقى أصفار.
@@ -64,14 +75,18 @@ function Accounts() {
     ];
     return { store, sections };
   };
+  // تحذير الشاشة بيمشي مع الورق: كشف حسابات بأرقام ناقصة من غير سطر بيقول كده = ورقة بتضلّل.
+  const paperNotes = partiesMissing ? [t("قايمة العملاء والموردين لسه ما نزلتش على الجهاز — الأرقام ناقصة، مش صفر")] : [];
   const printAll = () => {
     const { store, sections } = summary();
-    void printDoc(accountsSummaryHtml(store, sections, currencyOf(settings), settings), { text: accountsSummaryText(store, sections, currencyOf(settings)) });
+    void printDoc(accountsSummaryHtml(store, sections, currencyOf(settings), settings, paperNotes), {
+      text: accountsSummaryText(store, sections, currencyOf(settings), paperNotes),
+    });
   };
   const pdfAll = async () => {
     try {
       const { store, sections } = summary();
-      const { result } = await sharePdf(accountsSummaryHtml(store, sections, currencyOf(settings), settings), `${t("كشف الحسابات")}-${cairoDay(new Date())}.pdf`);
+      const { result } = await sharePdf(accountsSummaryHtml(store, sections, currencyOf(settings), settings, paperNotes), `${t("كشف الحسابات")}-${cairoDay(new Date())}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف — جرّب تاني"));

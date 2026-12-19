@@ -1,10 +1,8 @@
-# ترتيب تشغيل الميجريشنز — **مصدر واحد**.
 #
 # Drizzle الأول (بيعمل الجداول الأساسية)، وبعده Supabase (بيفترض إن الجداول دي موجودة).
 # الترتيب الأبجدي على الأسماء وحدها بيخلط الاتنين وبيفشل ٧٨ ميجريشن على قاعدة فاضية.
-#
+# ترتيب تشغيل الميجريشنز — **مصدر واحد**.
 # كل سطر: <مجلد>/<ملف>. السكربت `npm run db:build` بيمشي عليه بالحرف.
-
 drizzle/migrations/0000_migration.sql
 drizzle/migrations/0001_settings_language_currency_protection.sql
 drizzle/migrations/0002_invoice_hardening.sql
@@ -136,3 +134,24 @@ supabase/migrations/20261219111000_delete_my_data_every_table.sql
 supabase/migrations/20261219112000_install_stats_on_everywhere.sql
 supabase/migrations/20261219113000_create_branch_in_named_company.sql
 supabase/migrations/20261219114000_purchase_cost_from_newest_invoice.sql
+supabase/migrations/20261219120000_order_number_and_payable_sign.sql
+supabase/migrations/20261219130000_guard_product_delete.sql
+supabase/migrations/20261219140000_apply_stock_count.sql
+supabase/migrations/20261219150000_duplicate_calc_fixes.sql
+supabase/migrations/20261219160000_round_balance_everywhere.sql
+supabase/migrations/20261219170000_promo_discount_cap.sql
+supabase/migrations/20261219180000_home_sales_counts_partyless.sql
+supabase/migrations/20261219190000_party_balances_company_wide.sql
+supabase/migrations/20261219200000_suppliers_owner_only.sql
+supabase/migrations/20261219210000_role_permissions.sql
+supabase/migrations/20261219220000_user_permissions.sql
+supabase/migrations/20261219230000_member_active.sql
+supabase/migrations/20261219240500_my_permissions.sql
+supabase/migrations/20261219240000_restore_document_branches.sql
+supabase/migrations/20261219250000_purchase_needs_suppliers.sql
+supabase/migrations/20261219250000_restore_logs.sql
+supabase/migrations/20261219260000_party_balances_restore_fixes.sql
+supabase/migrations/20261219270000_paid_guard_type_change.sql
+supabase/migrations/20261219280000_delete_restores_cost.sql
+supabase/migrations/20261219290000_return_quantity_cap.sql
+supabase/migrations/20261219300000_invoice_edit_version.sql

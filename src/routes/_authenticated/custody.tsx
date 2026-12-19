@@ -6,7 +6,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { FileDown, HandCoins, Plus, Printer, Wallet } from "lucide-react";
+import { FileDown, Plus, Printer, Wallet } from "lucide-react";
 import { advancesQuery, expensesQuery, invoicesQuery, paymentsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, pendingAsInvoices, pendingAsPayments, usePendingExpenses, usePendingQueue } from "@/lib/pending";
@@ -33,6 +33,7 @@ import { advanceBalances, advancesWithQueued } from "@/lib/queued-advances";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { cairoDay } from "@/lib/cairo-time";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/custody")({
   head: () => ({
@@ -61,7 +62,17 @@ export const Route = createFileRoute("/_authenticated/custody")({
 /** The Cairo calendar day, not the UTC one and not the device's: a sale at 1 AM belongs to that morning. */
 const localDay = (iso: string): string => cairoDay(iso);
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * العهدة: صلاحية «المخزون».
+ */
 function Custody() {
+  const denied = useDenied("stock", "العهدة");
+  if (denied) return denied;
+  return <CustodyBody />;
+}
+
+function CustodyBody() {
   const { data: advances } = useSuspenseQuery(advancesQuery());
   const branchView = useBranchView();
   // A list the device has nothing for must not read as "nothing recorded".
@@ -207,7 +218,7 @@ function Custody() {
     return settlementRows(
       row,
       {
-        custody: t("العهدة اللي معاه"),
+        custody: t("العهدة المستلمة"),
         collected: t("اللي حصّله"),
         spent: t("اللي صرفه"),
         returned: t("اللي رجّعه"),
@@ -235,7 +246,7 @@ function Custody() {
     return settlementRows(
       row,
       {
-        custody: t("العهدة اللي معاه"),
+        custody: t("العهدة المستلمة"),
         collected: t("اللي حصّله"),
         spent: t("اللي صرفه"),
         returned: t("اللي رجّعه"),
@@ -350,7 +361,7 @@ function Custody() {
               </div>
               <p className="mt-1 text-[11px] text-muted-foreground">
                 {c
-                  ? t("مبيعات نقدية {a} + تحصيلات {b} − مصاريف {c} − تسليم عهدة {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings) })
+                  ? t("مبيعات نقدية {a} + تحصيلات {b} − مصاريف {c} + تسليم عهدة {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings) })
                   : t("كاش العهدة محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل")}
               </p>
             </div>
@@ -491,7 +502,10 @@ function Custody() {
               <Button size="chip" variant={kind === "give" ? "chipActive" : "chip"} className="flex-1" onClick={() => setKind("give")}>{t("تسليم عهدة")}</Button>
               <Button size="chip" variant={kind === "settle" ? "chipActive" : "chip"} className="flex-1" onClick={() => setKind("settle")}>{t("تسوية")}</Button>
             </div>
+            {/* السطر الفاضي مقصود: من غير مندوب، الـselect كان بيعرض أول اسم كأنه مختار
+                والـstate فاضية — فالحفظ يقول «اختر المندوب» على اسم ظاهر على الشاشة. */}
             <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={member} onChange={(e) => setMember(e.target.value)}>
+              <option value="">{t("اختار المندوب")}</option>
               {members.map((m) => <option key={m.user_id} value={m.user_id}>{nameOf(m.user_id)}</option>)}
             </select>
             <label className="block space-y-1 text-xs text-muted-foreground">
@@ -501,14 +515,16 @@ function Custody() {
             <Input placeholder={t("ملاحظة (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            {!(Number(amount) > 0) && <p className="w-full text-center text-xs font-semibold text-muted-foreground">{t("اكتب المبلغ الأول")}</p>}
-            <Button onClick={save} disabled={saving || !(Number(amount) > 0)}>{saving ? "..." : t("حفظ")}</Button>
+            {(!member || !(Number(amount) > 0)) && (
+              <p className="w-full text-center text-xs font-semibold text-muted-foreground">
+                {!member ? t("اختار المندوب الأول") : t("اكتب المبلغ الأول")}
+              </p>
+            )}
+            <Button onClick={save} disabled={saving || !member || !(Number(amount) > 0)}>{saving ? "..." : t("حفظ")}</Button>
             <Button variant="outline" onClick={() => setOpen(false)}>{t("إلغاء")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {list.length === 0 && balances.size > 0 && null}
-      <HandCoins className="hidden" />
     </div>
   );
 }

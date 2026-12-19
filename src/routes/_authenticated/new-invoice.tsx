@@ -68,6 +68,7 @@ import {
   stockQuery,
   teamQuery,
   updateInvoice,
+  StaleEditError,
   warehousesQuery,
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
@@ -84,11 +85,12 @@ import {
   type InvoiceBalance,
   lastPartyNetPrices,
   lastPartyPrices,
+  linkedPaidToInvoice,
   liveLineCost,
   priceVsCost,
   remainingOf,
 } from "@/lib/accounting";
-import { balanceSide, sideAmount, invoiceHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { balanceSide, sideAmount, invoiceHtml, invoicePagesHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import {
   balanceAfterEdit,
@@ -114,7 +116,9 @@ import {
   parseNumber,
   round2, currencyOf, formatQty, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
-import { isTaxLine, rateOfTaxLine, rememberTaxRate, savedTaxRate, taxAmount, taxCharge } from "@/lib/tax";
+// الضريبة اتشالت (قرار مينا، ١٩ ديسمبر ٢٠٢٦): الشاشة بتحتاج `isTaxLine` بس — عشان تعرف سطر
+// الضريبة في **فاتورة قديمة** وتسيبه بمبلغه. مفيش نسبة محفوظة ولا مبلغ بيتحسب.
+import { isTaxLine } from "@/lib/tax";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -141,7 +145,7 @@ import { ImportInvoiceList } from "@/components/app/ImportInvoiceList";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
 import { NumberField } from "@/components/app/NumberField";
-import { printDoc } from "@/lib/print-doc";
+import { printDocPages } from "@/lib/print-doc";
 import { Calculator } from "@/components/app/Calculator";
 import {
   Dialog,
@@ -159,6 +163,7 @@ import {
   applyQueuedPartyWrites,
   useInvoicesWithPending,
   usePartyBalanceMapIfReady,
+  usePaymentsWithPending,
   usePendingWrites,
   useProductsWithPending,
   useWarehousesWithPending,
@@ -358,9 +363,16 @@ function NewInvoice() {
   // turned a slow list into «الصفحة دي محتاجة نت» on the screen that converts an order.
   const { data: invoiceRows } = useQuery({ ...invoicesQuery(), retry: false });
   const invoices = invoiceRows ?? [];
+  // **فواتير الطابور جزء من حساب العميل من دلوقتي** (مراجعة مسار الفاتورة، ١٩ ديسمبر ٢٠٢٦).
+  // ورقة الفاتورة من شاشة الإدخال كانت بتحسب «الحساب السابق» من قوايم السيرفر بس: عميل عليه ٥٠٠
+  // على السيرفر و٣٠٠ في الطابور كانت الورقة تقول ٥٠٠، وشاشة الفاتورة تقول ٨٠٠ — نفس الفاتورة،
+  // رقمين، حسب منين طبعتها. وأوفلاين ده وضع الشغل الأساسي مش حالة نادرة.
+  const invoicesWithPending = useInvoicesWithPending();
   // A draft with no settings still has to print a paper: the empty set keeps the currency and the
   // global price mode, which is what a shop that never changed its settings would have anyway.
   const { data: storedSettings } = useQuery(settingsQuery());
+  // السندات المربوطة بالفاتورة: «الباقي» عليها بيقلّ بما اتحصّل، و«دفع» بيتقرر من نفس الرقم.
+  const payments = usePaymentsWithPending();
   const settings = storedSettings ?? EMPTY_SETTINGS;
   const { data: quotations = [] } = useQuery(quotationsQuery());
   // Includes a warehouse made on the device that has not reached the server yet.
@@ -380,6 +392,8 @@ function NewInvoice() {
     enabled: !!return_of,
   });
   const editing = edit ? (editTarget ?? null) : null;
+  // الفاتورة اللي اتعدلت على جهاز تاني: بنعرض رسالة وزرار يفتح النسخة الجديدة بدل ما نقول «اتحفظت».
+  const [staleId, setStaleId] = useState<string | null>(null);
   const source = return_of ? (returnTarget ?? null) : null;
   // Duplicating an invoice: same party/items/discount as a brand-new draft; new number and date.
   const copying = copy ? (copyTarget ?? null) : null;
@@ -430,9 +444,26 @@ function NewInvoice() {
     const total = Number(editing.total) || 0;
     return total > 0 && Number(editing.paid_amount) >= total - 0.004 ? "cash" : "credit";
   });
-  const [method, setMethod] = useState<Method>(
-    editing?.invoice_type === "credit_sale" ? "credit" : "cash",
-  );
+  /**
+   * طريقة الدفع على الشاشة. في التعديل بتتقرا من اللي محفوظ على الفاتورة نفسها (جزء واحد بطريقة
+   * معروفة)، مش من «نقدي» الافتراضية — الـselect كان بيقول «نقدي» على فاتورة اتدفعت بتحويل.
+   */
+  const [method, setMethod] = useState<Method>(() => {
+    if (editing?.invoice_type === "credit_sale") return "credit";
+    const stored = editing?.paid_parts?.length === 1 ? editing.paid_parts[0] : null;
+    const label = String(stored?.method ?? "").trim();
+    const found = label ? METHODS.find((m) => t(m.label) === label) : undefined;
+    return found?.key ?? "cash";
+  });
+  /**
+   * هل اتلمست طريقة الدفع أو أجزاؤها على الشاشة دي؟
+   *
+   * التعديل بيسيب تقسيم الفاتورة المحفوظ زي ما هو (تعديل سعر مش إعادة كتابة لطريقة الدفع)، وده
+   * صح طول ما محدش لمس الطرق. لكن لما يختار طريقة تانية، لازم هي اللي تتكتب — وإلا الشاشة تقول
+   * «تحويل بنكي» والفاتورة تفضل «نقدي» (١٨ ديسمبر ٢٠٢٦).
+   */
+  const [methodTouched, setMethodTouched] = useState(false);
+  const [partsTouched, setPartsTouched] = useState(false);
   const type: InvoiceType = isSale ? (saleKind === "cash" ? "cash_sale" : "credit_sale") : kind;
   /**
    * نقدي/آجل as the screen has it now, and as the invoice is stored. A saved invoice can change it,
@@ -640,13 +671,27 @@ function NewInvoice() {
     return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
   });
   /**
-   * نسبة الضريبة. فاتورة بتتعدّل: نسبة سطرها هي الأصل. فاتورة جديدة: النسبة اللي اتفتكرت على الجهاز.
-   * السطر نفسه بيتحسب ويتحدّث في `useEffect` تحت، فمفيش مبلغ مكتوب بإيد على أساس إجمالي قديم.
+   * **الضريبة اتشالت من البرنامج** (قرار مينا، ١٩ ديسمبر ٢٠٢٦).
+   *
+   * مفيش نسبة محفوظة، ومفيش سطر ضريبة تلقائي، ومفيش حساب ضريبة في فاتورة جديدة. اللي بيفضل حاجة
+   * واحدة: **فاتورة قديمة فيها سطر ضريبة بتفضل بسطرها ومبلغها زي ما هما** — الشاشة ما بتحسبش
+   * نسبة من جديد، وما بتشيلش السطر. أي رقم مخزّن في مستند موجود ما بيتغيّرش.
    */
-  const [taxRate, setTaxRate] = useState<number>(() => {
-    const src = editing ?? copying ?? quoting ?? source;
-    const fromInvoice = src ? invoiceExtras(src).find((e) => isTaxLine(e.name)) : undefined;
-    return (fromInvoice ? rateOfTaxLine(fromInvoice.name) : null) ?? savedTaxRate();
+  /**
+   * سطر ضريبة بنسبته مش مكتوبة في اسمه («ضريبة القيمة المضافة» ١٤٠ على ١٠٠٠).
+   *
+   * `rateOfTaxLine` بيرجّع `null` لما الاسم بلا نسبة، والشاشة كانت بتروح على النسبة المفتكِرة على
+   * الجهاز (غالبًا صفر) — فالـ`useEffect` تحت بيشيل السطر: نسخ فاتورة ١,١٤٠ بيطلع ١,٠٠٠ (١٨ ديسمبر
+   * ٢٠٢٦). النسبة مش معروفة، فالسطر بيتساب بمبلغه زي ما هو بدل ما يختفي. أول ما حد يكتب نسبة
+   * بإيده، المبلغ الثابت بيتشال والنسبة هي اللي بتحكم.
+   */
+  const [fixedTax] = useState<{ name: string; amount: number } | null>(() => {
+    // **التعديل بس.** نسخ فاتورة أو عرض سعر أو تحويل من طلبية = **مستند جديد**، والجديد بيتسجل
+    // من غير ضريبة. المستند الموجود هو الوحيد اللي سطر ضريبته بيفضل — بنفس اسمه ومبلغه، من غير
+    // أي إعادة حساب (كان بيحسب النسبة المفتكَرة على الجهاز فيزوّد ١٤٪ على فاتورة قديمة).
+    if (!editing) return null;
+    const line = invoiceExtras(editing).find((e) => isTaxLine(e.name));
+    return line ? { name: line.name, amount: Number(line.amount) || 0 } : null;
   });
   const [paid, setPaid] = useState<number>(
     editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0,
@@ -752,22 +797,17 @@ function NewInvoice() {
   const extraLines: ExtraCharge[] = extras
     .map((e) => ({ name: e.name.trim(), amount: round2(Math.max(e.amount, 0)) }))
     .filter((e) => e.amount > 0);
-  // سطر الضريبة بيتحسب من الصافي بعد الخصم، ويتحدّث لو الإجمالي أو النسبة اتغيّروا. سطر واحد بس:
-  // تعديل النسبة بيستبدل السطر مش بيضيف تاني، والمرتجع بياخد نسبته من سطره زي أي فاتورة.
-  const taxBase = round2(Math.max(subtotal - discountValue, 0));
+  // **مفيش حساب ضريبة.** فاتورة بتتعدّل وفيها سطر ضريبة: السطر بيفضل بمبلغه. غير كده مفيش سطر
+  // ضريبة خالص — لا بنسبة محفوظة ولا بنسبة مفتكَرة.
   useEffect(() => {
     setExtras((l) => {
       const rest = l.filter((e) => !isTaxLine(e.name));
-      const line = taxCharge(taxBase, taxRate);
-      if (!line) return rest;
+      if (!fixedTax) return rest;
       const existing = l.find((e) => isTaxLine(e.name));
-      if (existing && existing.name === line.name && existing.amount === line.amount) return l;
-      return [...rest, line];
+      if (existing && existing.name === fixedTax.name && existing.amount === fixedTax.amount) return l;
+      return [...rest, fixedTax];
     });
-  }, [taxBase, taxRate]);
-  useEffect(() => {
-    rememberTaxRate(taxRate);
-  }, [taxRate]);
+  }, [fixedTax]);
 
   const extraTotal = round2(extraLines.reduce((s, e) => s + e.amount, 0));
   const total = round2(Math.max(subtotal - discountValue, 0) + extraTotal);
@@ -873,6 +913,9 @@ function NewInvoice() {
       setSaleKind(kept.saleKind === "credit" ? "credit" : "cash");
       setPurchaseKind(kept.purchaseKind === "credit" ? "credit" : "cash");
       setMethod(kept.method as Method);
+      // مسودة محفوظة هي شغل بإيده: طريقتها وأجزاؤها هي اللي هتتكتب لو كمّل الحفظ.
+      setMethodTouched(true);
+      setPartsTouched(true);
       setDiscount(kept.discount);
       setDiscountPct(kept.discountPct);
       setExtras(kept.extras);
@@ -1770,15 +1813,25 @@ function NewInvoice() {
     // The party's own rows on the device — his invoices and his receipts — whatever the company-wide
     // balance list is doing. «حساب سابق» needs his history, not every customer's balance.
     const party = parties.find((p) => p.id === inv.party_id) ?? null;
-    const [invs, pays] = await Promise.all([
+    const [savedInvs, savedPays] = await Promise.all([
       qc.ensureQueryData(partyInvoicesQuery(inv.party_id)).catch(() => null),
       qc.ensureQueryData(partyPaymentsQuery(inv.party_id)).catch(() => null),
     ]);
+    // **الطابور فوق القوايم**: فاتورة أو سند لسه ما اترفعش بيتحسبوا في «الحساب السابق» زي ما
+    // هيبقوا بعد المزامنة بالحرف. من غيرهم الورق بيطلع ناقص، والعميل بيشوف رقمين لنفس الحساب.
+    const invs = savedInvs
+      ? [...savedInvs, ...invoicesWithPending.filter((i) => i.party_id === inv.party_id)].filter(
+          (x, i, all) => all.findIndex((y) => y.id === x.id) === i,
+        )
+      : savedInvs;
+    const pays = payments.filter((p) => p.party_id === inv.party_id);
     // His own saved receipts, or the company-wide list the download fills: an empty list is not
     // "he has no vouchers", it is "we could not read them", and a balance printed from the invoices
     // alone was 18,934.76 on a customer who had paid 17,934.74 (Mena, 14 December 2026).
     const companyPays = qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null;
-    const paysKnown = paperPaymentsFor(pays, companyPays, !isNotLoaded("payments"));
+    void savedPays;
+    // `pays` جاهزة من `usePaymentsWithPending` (سندات الطابور محسوبة) — مفيش داعي لقايمة الشركة.
+    const paysKnown = pays;
     const nothingAboutHim =
       !party ||
       !invs ||
@@ -1821,12 +1874,12 @@ function NewInvoice() {
       if (!inv.number && !(await askConfirm({ message: t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"), confirmLabel: t("اطبع"), cancelLabel: t("رجوع") }))) return;
       const bal = await draftBalance(inv);
       if (bal === null) return;
-      await printDoc(invoiceHtml(inv, items, settings, bal, "a4"), {
-        text: invoiceText(inv, settings, bal),
-      });
+      // الورق من إعداد الجهاز، مش "a4" ثابت: الفاتورة الجديدة كانت بتتطبع بتصميم A4 على رول حراري
+      // (أعمدة ٣١٦px على ورقة ٢٧٢px، والفلوس `nowrap` فبتخرج من الكادر).
+      const printed = await printDocPages(invoicePagesHtml(inv, items, settings, bal), { text: invoiceText(inv, settings, bal) });
       // The sheet carries this number: if the server later refuses it, the change must be visible.
       const paperUid = storedUserId();
-      if (paperUid) markPrinted(paperUid, inv.number);
+      if (printed && paperUid) markPrinted(paperUid, inv.number);
     } catch {
       toast.error(t("تعذر فتح الطباعة — اقفل الشاشة وافتحها تاني"));
     }
@@ -2055,7 +2108,22 @@ function NewInvoice() {
       // and the server's own figure is picked up in the background afterwards.
       const limit = Number(selected.credit_limit);
       const current = balance;
-      if (limit > 0) {
+      if (limit > 0 && balancesMissing) {
+        // **الرصيد مش على الجهاز: ما نقارنش بصفر.** صفر معناها «ما عليهوش حاجة» وهو ممكن يكون عليه
+        // ١٠٠٠، فالتنبيه بيسكت تمامًا والبضاعة بتخرج فوق الحد (١٨ ديسمبر ٢٠٢٦). بنقول إن الرصيد مش
+        // معروف ونسأله، بدل ما نسكت أو نخترع رقم.
+        if (
+          !(await askConfirm({
+            message: t("رصيد {name} مش معروف على الجهاز — مش قادرين نتأكد إن الفاتورة دي هتعدّي حد الائتمان ({limit}). تكمل؟", {
+              name: selected.name,
+              limit: moneyWithCurrency(limit, settings),
+            }),
+            confirmLabel: t("احفظ"),
+            cancelLabel: t("رجوع"),
+          }))
+        )
+          return;
+      } else if (limit > 0) {
         const projected = current + (total - paidNow);
         if (projected > limit + 0.004) {
           if (
@@ -2131,19 +2199,30 @@ function NewInvoice() {
         amount: paidNow,
       };
       const partsToSave = normalizePaidParts(paidSplit, paidNow, methodPart);
+      // تقسيم الشاشة بالمبلغ اللي هيتحفظ فعلاً — مش paidNow: نقدي/آجل ممكن يغيّر المدفوع في
+      // التعديل، والتقسيم لازم يساوي المدفوع اللي في نفس الحفظ.
+      const screenParts = normalizePaidParts(paidSplit, paidToSave, {
+        method: methodPart.method,
+        amount: paidToSave,
+      });
+      /**
+       * تقسيم الطرق اللي التعديل بيكتبه. لمس الطرق على الشاشة (أو مسودة رجعت) معناه إن الشاشة هي
+       * المصدر: تتكتب زي ما هي. من غير لمس، تقسيم الفاتورة المحفوظ يفضل زي ما هو وبيتحرك بس لو
+       * المدفوع نفسه اتغيّر — نفس السلوك القديم بالحرف.
+       */
+      const editParts = editing
+        ? methodTouched || partsTouched
+          ? screenParts
+          : partsAfterPaidChange(editing.paid_parts, paidToSave)
+        : undefined;
       const payload = {
         invoice_type: noParty ? "cash_sale" : type,
-        // An edit sends the split back untouched: the methods belong to the receipt, not to the fix.
-        // ولما المدفوع نفسه يتغيّر، التقسيم بيتحرك معاه بنفس القاعدة اللي بتحفظه على السيرفر
-        // (`partsAfterPaidChange`): طريقة واحدة بتفضل باسمها بالمبلغ الجديد، وأكتر من طريقة ما
-        // بتتقسمش بالاختراع. قبل كده الطابور كان بيكتب «نقدي» على أي تعديل للمدفوع، فالشاشة
-        // توري طريقة دفع ما حصلتش لحد ما الصف يتقرا من السيرفر (مني، ١٨ ديسمبر ٢٠٢٦).
-        ...(editing
-          ? (() => {
-              const parts = partsAfterPaidChange(editing.paid_parts, paidToSave);
-              return parts === undefined ? {} : { paid_parts: parts };
-            })()
-          : { paid_parts: partsToSave }),
+        // التعديل بيسيب تقسيم الفاتورة المحفوظ زي ما هو — إلا لو الشاشة لمست الطرق (`editParts`)،
+        // أو المدفوع نفسه اتغيّر فالتقسيم بيتحرك معاه (`partsAfterPaidChange`): طريقة واحدة بتفضل
+        // باسمها بالمبلغ الجديد، وأكتر من طريقة ما بتتقسمش بالاختراع. قبل كده الطابور كان بيكتب
+        // «نقدي» على أي تعديل للمدفوع، فالشاشة توري طريقة دفع ما حصلتش لحد ما الصف يتقرا من
+        // السيرفر (مني، ١٨ ديسمبر ٢٠٢٦).
+        ...(editing ? (editParts === undefined ? {} : { paid_parts: editParts }) : { paid_parts: partsToSave }),
         party_id: noParty ? null : (exact?.id ?? partyId),
         party_name: noParty ? "" : name,
         subtotal,
@@ -2215,7 +2294,7 @@ function NewInvoice() {
       }
       // An edit that moved the paid amount keeps the split of methods in step with it. Computed
       // here so the device copy, the direct save and the queued edit all write the same thing.
-      editedParts = editing ? partsAfterPaidChange(editing.paid_parts, paidToSave) : undefined;
+      editedParts = editing ? editParts : undefined;
       if (editing) {
         // The edit is on the device before the request leaves, the same way a new invoice is: the
         // screen shows the edited figures at once and the queue sends it in the background. Waiting
@@ -2305,7 +2384,14 @@ function NewInvoice() {
       // kept on the device (below) and sent by itself; it never hangs on «جارٍ الحفظ».
       if (editing) editAttempt.current = { payload, items: savedItems };
       const inv = editing
-        ? await withSaveDeadline(updateInvoice(editing.id, payload, savedItems))
+        ? await withSaveDeadline(
+            updateInvoice(
+              editing.id,
+              payload,
+              savedItems,
+              (editing as { updated_at?: string | null }).updated_at ?? null,
+            ),
+          )
         : await withSaveDeadline(withServerBranch(activeBranchId(), () => saveInvoiceOnce(payload, savedItems, saveKey.current, null)));
       // The server has it: it no longer waits on the device.
       if (queuedUid) {
@@ -2426,6 +2512,12 @@ function NewInvoice() {
       // The type change is the one step that stops the save: nothing else was written, the invoice is
       // still as it was, and saying so is the difference between a save that failed and a save that
       // silently kept the old due.
+      if (e instanceof StaleEditError) {
+        // مفيش كتابة ومفيش طابور: التعديل ده مبني على نسخة قديمة، وتنفيذه بيمسح شغل الجهاز التاني.
+        // مفيش «جرّب تاني» — اللي ينفع هو النسخة الجديدة.
+        setStaleId(editing?.id ?? null);
+        return;
+      }
       if (e instanceof KindSwitchError) {
         toast.error(t("مش قادر أغيّر نوع الفاتورة (نقدي/آجل) — الفاتورة زي ما هي. جرّب تاني."));
         return;
@@ -2526,7 +2618,8 @@ function NewInvoice() {
   // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
   const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
   /** An edited invoice can still take money: a named party and something left to collect. */
-  const collectible = collectibleOnEdit(editing ?? null);
+  // فاتورة ١٠٠٠ عليها سند مربوط ٤٠٠: الباقي ٦٠٠، مش ١٠٠٠ (عيب ١٢، ١٨ ديسمبر ٢٠٢٦).
+  const collectible = collectibleOnEdit(editing ?? null, editing?.id ? linkedPaidToInvoice(editing.id, payments) : 0);
   // What is still owed, from the figure this save will write — not from the form's cash-mode total.
   // A نقدي invoice keeps the money it was paid (the edit never rewrites «المدفوع»), so adding an
   // item leaves a remainder: reading it off `paidNow` showed «الباقي ٠» on a screen that was about
@@ -3424,6 +3517,36 @@ function NewInvoice() {
         />
       )}
 
+      {/* الفاتورة اتعدلت على جهاز تاني — القرار: رفض واضح وزرار يفتح النسخة الجديدة. */}
+      <Dialog open={staleId !== null} onOpenChange={(v) => !v && setStaleId(null)}>
+        <DialogContent className="w-[calc(100%-2rem)] max-w-[24rem] gap-3 rounded-2xl p-4">
+          <DialogTitle className="text-start text-base font-bold">
+            {t("الفاتورة اتعدلت على جهاز تاني")}
+          </DialogTitle>
+          <p className="text-start text-sm leading-6 text-muted-foreground">
+            {t(
+              "الفاتورة دي اتعدلت على جهاز تاني بعد ما فتحتها. افتحها من جديد وشوف آخر نسخة قبل ما تعدل.",
+            )}
+          </p>
+          <p className="text-start text-xs text-muted-foreground">
+            {t("التعديل اللي عملته ما اتحفظش، والفاتورة على السيرفر زي ما هي.")}
+          </p>
+          <Button
+            className="gbtn h-11 w-full"
+            onClick={() => {
+              const id = staleId;
+              setStaleId(null);
+              if (id) navigate({ to: "/invoice/$id", params: { id } });
+            }}
+          >
+            {t("افتح النسخة الجديدة")}
+          </Button>
+          <Button variant="ghost" className="h-10 w-full" onClick={() => setStaleId(null)}>
+            {t("أعدّل هنا")}
+          </Button>
+        </DialogContent>
+      </Dialog>
+
       {/* The note is a field on the invoice itself and prints at its foot; this is the same field. */}
       <Dialog open={noteOpen} onOpenChange={setNoteOpen}>
         <DialogContent className="w-[calc(100%-2rem)] max-w-[22rem] gap-3 rounded-2xl p-4">
@@ -3740,7 +3863,7 @@ function NewInvoice() {
                 </span>
               </Row>
             )}
-            {isSale && !editing && !noParty && (
+            {isSale && !noParty && (
               <Row label={t("طريقة الدفع")}>
                 <select
                   className="h-10 w-36 px-2 text-sm"
@@ -3749,6 +3872,7 @@ function NewInvoice() {
                     // The method no longer decides the type: «آجل» is the type, set by its own chip.
                     const m = e.target.value as Method;
                     setMethod(m);
+                    setMethodTouched(true);
                     if (m === "cash") setSaleKind("cash");
                   }}
                 >
@@ -3771,19 +3895,21 @@ function NewInvoice() {
                       className="h-10 w-24 text-center"
                       placeholder={t("مفيش")}
                       value={part.amount}
-                      onValue={(v) =>
-                        setPaidSplit(paidSplit.map((x, j) => (j === i ? { ...x, amount: v } : x)))
-                      }
+                      onValue={(v) => {
+                        setPartsTouched(true);
+                        setPaidSplit(paidSplit.map((x, j) => (j === i ? { ...x, amount: v } : x)));
+                      }}
                     />
                     <select
                       className="h-10 min-w-0 flex-1 px-2 text-sm"
                       aria-label={t("طريقة الدفع")}
                       value={part.method}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        setPartsTouched(true);
                         setPaidSplit(
                           paidSplit.map((x, j) => (j === i ? { ...x, method: e.target.value } : x)),
-                        )
-                      }
+                        );
+                      }}
                     >
                       {METHOD_CHOICES.map((m) => (
                         <option key={m.key} value={t(m.label)}>
@@ -3794,7 +3920,10 @@ function NewInvoice() {
                     <button
                       type="button"
                       className="text-xs font-bold text-destructive"
-                      onClick={() => setPaidSplit(paidSplit.filter((_, j) => j !== i))}
+                      onClick={() => {
+                        setPartsTouched(true);
+                        setPaidSplit(paidSplit.filter((_, j) => j !== i));
+                      }}
                     >
                       {t("احذف")}
                     </button>
@@ -3837,14 +3966,15 @@ function NewInvoice() {
               <button
                 type="button"
                 className="text-xs font-bold text-primary"
-                onClick={() =>
+                onClick={() => {
+                  setPartsTouched(true);
                   setPaidSplit([
                     {
                       amount: typedPaid > 0 ? typedPaid : 0,
                       method: t(METHOD_CHOICES.find((m) => m.key === method)?.label ?? METHOD_CHOICES[0]!.label),
                     },
-                  ])
-                }
+                  ]);
+                }}
               >
                 {t("+ قسّم المدفوع على أكتر من طريقة")}
               </button>
@@ -3853,9 +3983,10 @@ function NewInvoice() {
               <button
                 type="button"
                 className="text-xs font-bold text-primary"
-                onClick={() =>
-                  setPaidSplit([...paidSplit, { amount: 0, method: t(METHOD_CHOICES[0]!.label) }])
-                }
+                onClick={() => {
+                  setPartsTouched(true);
+                  setPaidSplit([...paidSplit, { amount: 0, method: t(METHOD_CHOICES[0]!.label) }]);
+                }}
               >
                 {t("+ جزء بطريقة تانية")}
               </button>
@@ -3948,22 +4079,6 @@ function NewInvoice() {
                   >
                     + {t("أخرى")}
                   </Button>
-                </div>
-                {/* الضريبة: نسبة واحدة، والبرنامج يحسب السطر. مفيش كتابة مبلغ بإيد عشان ما يتناقضش
-                    مع الإجمالي بعد أي تعديل. النسبة بتتفتكر على الجهاز للفاتورة الجاية. */}
-                <div className="mt-2 flex items-center gap-2 border-t border-border pt-2">
-                  <span className="text-xs font-bold">{t("نسبة الضريبة")}</span>
-                  <Input
-                    inputMode="decimal"
-                    className="h-9 w-20 text-center"
-                    value={taxRate ? String(taxRate) : ""}
-                    onChange={(e) => setTaxRate(Math.max(Number(e.target.value.replace(/[^\d.]/g, "")) || 0, 0))}
-                    aria-label={t("نسبة الضريبة")}
-                  />
-                  <span className="text-xs text-muted-foreground">%</span>
-                  <span className="ms-auto text-xs font-semibold tabular-nums">
-                    {taxRate > 0 ? <Money value={taxAmount(taxBase, taxRate)} settings={settings} /> : t("مفيش ضريبة")}
-                  </span>
                 </div>
               </div>
             )}

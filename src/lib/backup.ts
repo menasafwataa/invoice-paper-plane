@@ -55,6 +55,12 @@ const EXTRA_TABLES = [
   // with no branch to belong to. «companies» itself stays a reference table (see below), never restored.
   "branches",
   "company_settings",
+  // صلاحيات الأدوار والتخصيص لكل مستخدم (سلسلة شاشة الصلاحيات، ١٩ ديسمبر ٢٠٢٦): إعداد الشركة نفسه،
+  // زي `company_settings`. من غيرهم الاسترجاع بيرجّع الفواتير بإعدادات صلاحيات قديمة أو فاضية،
+  // ومينا يعيد ترتيب الصلاحيات بإيده بعد كل استرجاع. الاسترجاع بيعمله صاحب الشركة على شركته،
+  // فالملف ما بيمنحش حد صلاحية برّه.
+  "role_permissions",
+  "user_permissions",
 ] as const;
 
 /**
@@ -132,6 +138,21 @@ export const DEVICE_COPIES: Record<string, string> = {
   // مش مرآة جهاز — جدول سيرفر بس، وبيتقال في `server_only`.
 };
 
+/** The branches this phone keeps, for every company it has worked in. */
+export async function branchesFromDevice(userId?: string | null): Promise<unknown[] | undefined> {
+  try {
+    const uid = userId ?? (await lastUserId());
+    if (!uid || typeof localStorage === "undefined") return undefined;
+    const raw = localStorage.getItem(`scope-branches-v1:${uid}`);
+    if (!raw) return undefined;
+    const all = JSON.parse(raw) as Record<string, Array<Record<string, unknown>>>;
+    const rows = Object.values(all ?? {}).flatMap((list) => (Array.isArray(list) ? list : []));
+    return rows.length ? rows : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** What the device itself can supply for a table, or undefined when it has nothing. */
 async function deviceRows(table: string): Promise<unknown[] | undefined> {
   if (table === "invoice_items") {
@@ -147,6 +168,11 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     );
     return rows.length ? rows : undefined;
   }
+  if (table === "branches") {
+    // الفروع مكانها على الجهاز في `scope-branches-v1` (scope.ts) مش في مرايا القوايم: من غير الحالة
+    // الخاصة دي النسخة الاحتياطية بتطلع من غير فروع، والاسترجاع بيرجّع فواتير بلا فرع.
+    return branchesFromDevice();
+  }
   const key = DEVICE_COPIES[table];
   if (!key) return undefined;
   const rows = await readOfflineEntry<unknown>(key);
@@ -156,7 +182,19 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
 }
 
 function missingTable(message: string): boolean {
+  // **عمود مش موجود ≠ جدول مش موجود**: `product_stock` و`member_targets` و`company_settings` مالهاش
+  // عمود `id`، و`.order("id")` بترمي 42703 — وكانت بتتقرا كـ«الجدول مش على الحساب» فتتخطى بصمت
+  // والملف يقول `complete: true` وهو ناقص ٣ جداول (١٨ ديسمبر ٢٠٢٦).
+  if (/column .* does not exist/i.test(message)) return false;
   return /does not exist|undefined_table|schema cache|could not find the table|relation .* does not exist|42P01/i.test(message);
+}
+
+/** One page of a table. A table with no `id` column is read unordered instead of being skipped. */
+async function readTablePage(t: string, from: number): Promise<{ data: unknown[] | null; error: { message: string } | null }> {
+  const page = () => supabase.from(t as never).select("*").range(from, from + 999);
+  const first = await withPageDeadline(supabase.from(t as never).select("*").order("id").range(from, from + 999));
+  if (first.error && /column .* does not exist/i.test(first.error.message)) return withPageDeadline(page());
+  return first;
 }
 
 /** The backup stopped because a table could not be read in full: nothing was written. */
@@ -203,38 +241,40 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
   for (const t of [...TABLES, ...EXTRA_TABLES]) {
     const rows: unknown[] = [];
     onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
+    let read = 0;
     try {
       for (let from = 0; ; from += 1000) {
-        const { data, error } = await withPageDeadline(
-          supabase.from(t as never).select("*").order("id").range(from, from + 999),
-        );
+        const { data, error } = await readTablePage(t, from);
         if (error) throw new Error(error.message);
         rows.push(...(data ?? []));
+        read = rows.length;
         onProgress?.({ table: t, rows: rows.length, tablesDone: done, tablesTotal: total });
         if ((data ?? []).length < 1000) break;
       }
+      backup[t] = rows;
     } catch (e) {
       const message = (e as Error)?.message ?? "";
       // A table this account does not have (an older database) must not cost him the whole backup.
       if (missingTable(message)) {
         skipped.push(t);
-        continue;
+      } else {
+        // No connection, or a read that did not finish: the device copy is the backup he can still
+        // take in the street. When the device has nothing either, the table is named as missing and
+        // the file says so - never a quiet, short backup that looks complete.
+        const fromDevice = await deviceRows(t).catch(() => undefined);
+        if (fromDevice) {
+          backup[t] = fromDevice;
+          device.push(t);
+        } else {
+          missing.push(t);
+        }
       }
-      // No connection, or a read that did not finish: the device copy is the backup he can still
-      // take in the street. When the device has nothing either, the table is named as missing and
-      // the file says so - never a quiet, short backup that looks complete.
-      const fromDevice = await deviceRows(t).catch(() => undefined);
-      if (fromDevice) {
-        backup[t] = fromDevice;
-        device.push(t);
-        continue;
-      }
-      missing.push(t);
-      continue;
     }
-    backup[t] = rows;
+    // **العدّاد بيتحرك على كل مسار.** `done` كان بيزيد في مسار النجاح بس، والجداول اللي بترجع من
+    // الجهاز أو بتتخطى كانت بتعدّي من غير زيادة: نسخة أوفلاين من ٤٠ جدول كانت تقف عند **٣٩** —
+    // والعدّاد اللي ما يوصلش الآخر بيقول للمستخدم إن النسخة ما خلصتش وهي خلصت (١٨ ديسمبر ٢٠٢٦).
     done += 1;
-    onProgress?.({ table: t, rows: rows.length, tablesDone: done, tablesTotal: total });
+    onProgress?.({ table: t, rows: read, tablesDone: done, tablesTotal: total });
   }
   // Every column, so a setting added later is not silently left out of his only backup. The PIN
   // hash is stripped: it is a way into the app, not data.
@@ -277,6 +317,16 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
     at: linesFromDevice ? (linesMirror?.savedAt ? new Date(linesMirror.savedAt).toISOString() : null) : new Date().toISOString(),
     rows: Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0,
   };
+  /**
+   * **الجداول اللي ملف من غيرها مش نسخة.** قايمة `missing` بتتكوّن من الجداول اللي ليها مرآة على
+   * الجهاز ومالهاش صف — لكن جدول مش في أي قايمة (زي `branches` و`company_settings` قبل ما يتضافوا)
+   * كان بيغيب من الملف ومن `missing` مع بعض، فالملف يقول «كاملة» وهو ناقص جداول. القايمة دي بتتحقق
+   * من الوجود نفسه، مش من العدّاد (١٨ ديسمبر ٢٠٢٦).
+   */
+  const mandatory = ["products", "customers", "invoices", "invoice_items", "payments", "branches", "company_settings"] as const;
+  for (const t of mandatory) {
+    if (!(t in backup) && !missing.includes(t)) missing.push(t);
+  }
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,
@@ -400,7 +450,12 @@ export function skippedTablesWarning(skipped: string[]): string | null {
 function backupName(when = new Date(), partial = false): string {
   // A file built without a connection is named as such: whoever opens it later can see at a glance
   // that it may be short.
-  return `sales-backup-${when.toISOString().replace(/[:.]/g, "-")}${partial ? "-partial" : ""}.json.gz`;
+  //
+  // **التاريخ بتوقيت القاهرة، مش UTC.** نسخة ١:٣٠ ص يوم ١٩ بتوقيت القاهرة كانت بتتسمى ١٨ (UTC لسه
+  // ٢٢:٣٠)، فاسم الملف يقول يوم غير اللي المستخدم شافه على الشاشة — ونسختين في نفس اليوم بيتصادموا
+  // في الاسم (١٨ ديسمبر ٢٠٢٦). اليوم من `cairoDay`، والساعة من نفس اللحظة عشان الاسم يفضل فريد.
+  const clock = when.toISOString().slice(11, 19).replace(/[:]/g, "-");
+  return `sales-backup-${cairoDay(when)}T${clock}${partial ? "-partial" : ""}.json.gz`;
 }
 
 /**
@@ -817,6 +872,142 @@ export function mergeDuplicateNames(
   return { data, merged };
 }
 
+/* ---------- اللي هو على الحساب بالفعل ---------- */
+
+/**
+ * **السند مالوش رقم.** الفاتورة بتتصادم برقمها، فالسند اللي بيترجع تاني بيتخطى. السند مالوش رقم،
+ * فهويته هي اللي فيه: الطرف والمبلغ والاتجاه والطريقة وربطه بفاتورته واليوم والملاحظات.
+ */
+export function paymentKey(row: Record<string, unknown>): string {
+  const money = (v: unknown) => (Number.isFinite(Number(v)) ? (Math.round(Number(v) * 100) / 100).toFixed(2) : "");
+  const text = (v: unknown) => String(v ?? "").trim();
+  const day = (v: unknown) => {
+    const t = Date.parse(String(v ?? ""));
+    return Number.isFinite(t) ? String(t) : text(v);
+  };
+  return [
+    text(row["party_type"]),
+    text(row["party_id"]),
+    money(row["amount"]),
+    text(row["direction"] ?? "in"),
+    text(row["method"]),
+    text(row["reference"]),
+    text(row["invoice_id"]),
+    day(row["created_at"]),
+    text(row["notes"]),
+  ].join("|");
+}
+
+/** أرقام الفواتير دي موجودة على الحساب؟ `null` يعني السؤال نفسه ما اتنفذش. */
+async function invoiceNumbersOnAccount(numbers: string[]): Promise<Set<string> | null> {
+  const found = new Set<string>();
+  if (numbers.length === 0) return found;
+  try {
+    for (let i = 0; i < numbers.length; i += 100) {
+      const { data, error } = await supabase
+        .from("invoices" as never)
+        .select("number")
+        .in("number", numbers.slice(i, i + 100));
+      if (error) return null;
+      for (const r of (data ?? []) as Array<{ number?: unknown }>) {
+        const n = String(r?.number ?? "").trim();
+        if (n) found.add(n);
+      }
+    }
+  } catch {
+    return null;
+  }
+  return found;
+}
+
+const PAYMENT_KEY_COLUMNS = "id,party_type,party_id,amount,direction,method,reference,invoice_id,notes,created_at";
+
+/** سندات الحساب لنفس الأطراف، بعددها (سندين متطابقين = ٢). `null` يعني ما قدرناش نسأل. */
+async function paymentsOnAccount(partyIds: string[]): Promise<Map<string, number> | null> {
+  const out = new Map<string, number>();
+  if (partyIds.length === 0) return out;
+  try {
+    for (let i = 0; i < partyIds.length; i += 100) {
+      const chunk = partyIds.slice(i, i + 100);
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase
+          .from("payments" as never)
+          .select(PAYMENT_KEY_COLUMNS)
+          .in("party_id", chunk)
+          .order("id")
+          .range(from, from + 999);
+        if (error) return null;
+        for (const r of (data ?? []) as Record<string, unknown>[]) {
+          const k = paymentKey(r);
+          out.set(k, (out.get(k) ?? 0) + 1);
+        }
+        if ((data ?? []).length < 1000) break;
+      }
+    }
+  } catch {
+    return null;
+  }
+  return out;
+}
+
+export interface AlreadyThere {
+  data: Record<string, unknown>;
+  /** سندات في الملف الحساب شايلها بالفعل — ما تتكتبش تاني. */
+  dropped: number;
+  /** فواتير الملف اللي رقمها على الحساب بالفعل. */
+  invoicesByNumber: number;
+}
+
+/**
+ * **الاسترجاع فوق داتا موجودة كان بيضاعف السندات** (٤ → ٨ سندات، −٥٠٠ → −١٧٠٠): الفاتورة
+ * بتتصادم برقمها فبتتخطى، والسند مالوش رقم فبيتكتب تاني فوق اللي موجود. الدالة دي بتشيل من الملف
+ * كل سند الحساب شايله بالفعل، قبل أي كتابة:
+ *
+ * 1. لو كل فواتير الملف رقمها على الحساب، الدفتر كله موجود → سنداته ما تتكتبش تاني.
+ * 2. سند مربوط بفاتورة اتخطت برقمها → ما يتكتبش لوحده، وإلا يبقى فيه تحصيل من غير فاتورة.
+ * 3. سند مطابق لسند على الحساب (نفس الطرف والمبلغ واليوم) → يتخطى بعدد مراته.
+ *
+ * `null` يعني السؤال ما اتنفذش (قراءة فشلت) — وساعتها بنسيب الملف زي ما هو بدل ما نشيل صف
+ * مش متأكدين منه.
+ */
+export async function dropAlreadyThere(data: Record<string, unknown>): Promise<AlreadyThere | null> {
+  const rows = Array.isArray(data["payments"]) ? (data["payments"] as Record<string, unknown>[]) : [];
+  const invoices = Array.isArray(data["invoices"]) ? (data["invoices"] as Record<string, unknown>[]) : [];
+  if (rows.length === 0) return { data, dropped: 0, invoicesByNumber: 0 };
+  const numbers = [...new Set(invoices.map((i) => String(i?.["number"] ?? "").trim()).filter(Boolean))];
+  const onAccount = await invoiceNumbersOnAccount(numbers);
+  if (!onAccount) return null;
+  const invoicesByNumber = numbers.filter((n) => onAccount.has(n)).length;
+  const wholeLedgerThere = numbers.length > 0 && invoicesByNumber === numbers.length;
+  const skippedInvoiceIds = new Set(
+    invoices.filter((i) => onAccount.has(String(i?.["number"] ?? "").trim())).map((i) => String(i?.["id"] ?? "")),
+  );
+  let left: Map<string, number> | null = null;
+  if (!wholeLedgerThere) {
+    const partyIds = [...new Set(rows.map((p) => String(p?.["party_id"] ?? "")).filter(Boolean))];
+    left = await paymentsOnAccount(partyIds);
+    if (!left) return null;
+  }
+  const kept: unknown[] = [];
+  let dropped = 0;
+  for (const row of rows) {
+    const invoiceId = String(row?.["invoice_id"] ?? "");
+    if (wholeLedgerThere || (invoiceId !== "" && skippedInvoiceIds.has(invoiceId))) {
+      dropped += 1;
+      continue;
+    }
+    const key = paymentKey(row);
+    const same = left?.get(key) ?? 0;
+    if (same > 0) {
+      left!.set(key, same - 1);
+      dropped += 1;
+      continue;
+    }
+    kept.push(row);
+  }
+  return { data: dropped > 0 ? { ...data, payments: kept } : data, dropped, invoicesByNumber };
+}
+
 export async function previewRestore(parsed: object): Promise<RestorePreview> {
   await ensureCompanyForRestore();
   // Called as a method of the client: a detached `rpc` loses its `this` and fails unsent.
@@ -867,6 +1058,11 @@ export interface RestoreResult {
   lost: Record<string, number>;
   /** Why the database refused it, per table, in its own words. */
   lostReasons: Record<string, string>;
+  /**
+   * كل فواتير الملف رقمها على الحساب بالفعل: الدفتر نفسه. مفيش ترقيم جديد ولا كتابة تانية —
+   * إعادة ترقيم الملف كانت بتكتب سنداته فوق اللي موجود (٤ → ٨).
+   */
+  alreadyThere?: boolean;
   /**
    * Tables the database could not write at all, with its own words. This is the harder half of
    * `lost`: a table here did not come back, full stop, and nothing may be called a clean restore
@@ -1050,10 +1246,23 @@ async function refuseMissingIds(file: Record<string, unknown>): Promise<void> {
   );
 }
 
+/**
+ * الاسترجاع اللي كل صفوفه كانت على الحساب بالفعل مش فشل — بس ما ينفعش يتقال عليه «تم استرجاع
+ * البيانات» من غير ما تقول إن مفيش حاجة جديدة اتكتبت.
+ */
+function withAlreadyThere(result: RestoreResult): RestoreResult {
+  const skipped = Object.values(result.skipped ?? {}).reduce((n, x) => n + Number(x || 0), 0);
+  if (result.restored > 0 || skipped === 0) return result;
+  return { ...result, warning: result.warning ?? "النسخة دي موجودة على الحساب بالفعل — مفيش حاجة جديدة اتكتبت." };
+}
+
 export async function restoreBackup(file: object, onProgress?: (p: RestoreProgress) => void): Promise<RestoreResult> {
   await refuseMissingIds(file as Record<string, unknown>);
   const first = await restoreOnce(file, onProgress);
-  if (!first.wroteNothing) return first.result;
+  // الدفتر كله موجود بالفعل: مفيش ترقيم جديد. الترقيم هنا كان بيكتب سندات النسخة فوق سندات
+  // الحساب، لأن الفاتورة بتتصادم برقمها والسند مالوش رقم.
+  if (first.result.alreadyThere) return withAlreadyThere(first.result);
+  if (!first.wroteNothing) return withAlreadyThere(first.result);
   // A file that was renumbered into this account once must not be renumbered again: the second run
   // would insert a second copy of everything, because the original ids still clash with the account
   // the file came from.
@@ -1067,7 +1276,7 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
   // فبنقولها في النتيجة، والشاشة بتحذّر بدل ما تسيب المستخدم يكتشف التكرار بعدين.
   const marked = print ? writeRemappedMark(print) : true;
   return marked
-    ? second.result
+    ? withAlreadyThere(second.result)
     : {
         ...second.result,
         warning:
@@ -1123,6 +1332,102 @@ function writeRemappedMark(print: string): boolean {
   }
 }
 
+/** ردّ دالة استرجاع واحدة: اللي اتكتب، واللي مارجعش، وليه. */
+interface StepReport {
+  applied?: Record<string, number>;
+  lost?: Record<string, number>;
+  reasons?: Record<string, string>;
+  errors?: Record<string, string>;
+}
+
+/** دالة استرجاع زيادة: بترجع `missing` لما الميجريشن بتاعها لسه ما اتنفذش على القاعدة. */
+async function callRestoreStep(
+  fn: string,
+  payload: Record<string, unknown>,
+): Promise<{ report: StepReport | null; missing: boolean; error: string | null }> {
+  const client = supabase as unknown as RpcClient;
+  const { data, error } = await client.rpc(fn, { p_data: payload });
+  if (error) {
+    if (functionNotThere(error)) return { report: null, missing: true, error: null };
+    return { report: null, missing: false, error: error.message ?? "restore failed" };
+  }
+  return { report: (data ?? null) as StepReport | null, missing: false, error: null };
+}
+
+const rowsIn = (data: Record<string, unknown>, table: string): number =>
+  Array.isArray(data[table]) ? (data[table] as unknown[]).length : 0;
+
+/**
+ * **فرع كل مستند بيرجع معاه.** `restore_backup_v2` بتكتب الفواتير والسندات من غير `branch_id`،
+ * فكلهم بياخدوا الفرع النشط على الجهاز (ملف فيه ٤ + ٢ على فرعين بيرجع ٦ + ٠). الدالة على القاعدة
+ * بتطابق فرع الملف بفرع الحساب بالاسم وترجّع كل مستند لفرعه؛ اللي ملقاش فرع بنفس الاسم بيتقال عدده.
+ */
+async function restoreBranches(
+  data: Record<string, unknown>,
+  lost: Record<string, number>,
+  lostReasons: Record<string, string>,
+  errors: Record<string, string>,
+): Promise<void> {
+  const documents = rowsIn(data, "invoices") + rowsIn(data, "payments");
+  if (documents === 0 || rowsIn(data, "branches") === 0) return;
+  const { report, missing, error } = await callRestoreStep("restore_document_branches", {
+    branches: data["branches"] ?? [],
+    invoices: data["invoices"] ?? [],
+    payments: data["payments"] ?? [],
+  });
+  if (missing) {
+    // الفروع هتفضل زي ما هي على فرع واحد، وده لازم يتقال مش يتسكت عليه.
+    errors["branches"] = "الاسترجاع مش متجهز على قاعدة البيانات لسه (restore_document_branches) — المستندات رجعت على فرع واحد مش على فروعها";
+    return;
+  }
+  if (error) {
+    errors["branches"] = error;
+    return;
+  }
+  const unmapped = Number((report as { unmapped?: unknown } | null)?.unmapped ?? 0);
+  if (unmapped > 0) {
+    lost["branches"] = unmapped;
+    lostReasons["branches"] = `${unmapped} مستند على فرع مش موجود في الحساب ده ومفيش فرع بنفس الاسم — رجعوا على الفرع الافتراضي`;
+  }
+}
+
+/**
+ * **سجل الحركة والإشعارات.** `activity_log` مالهاش سياسة إدخال، و`notifications` ما كانتش في أي
+ * دالة استرجاع — الاتنين عمرهم ما رجعوا. `restore_logs` بتكتبهم بصلاحية definer بعد ما تتأكد إن
+ * اللي بيستدعيها مدير، وبتحط الشركة والفاعل من الجلسة مش من الملف.
+ */
+async function restoreLogs(
+  data: Record<string, unknown>,
+  lost: Record<string, number>,
+  lostReasons: Record<string, string>,
+  errors: Record<string, string>,
+): Promise<number> {
+  const logRows = rowsIn(data, "activity_log");
+  const noteRows = rowsIn(data, "notifications");
+  if (logRows === 0 && noteRows === 0) return 0;
+  const { report, missing, error } = await callRestoreStep("restore_logs", {
+    activity_log: data["activity_log"] ?? [],
+    notifications: data["notifications"] ?? [],
+  });
+  if (missing) {
+    errors["activity_log"] = `الاسترجاع مش متجهز على قاعدة البيانات لسه (restore_logs) — ${logRows} حركة و${noteRows} إشعار ما رجعوش`;
+    return 0;
+  }
+  if (error) {
+    errors["activity_log"] = error;
+    return 0;
+  }
+  for (const [table, n] of Object.entries(report?.lost ?? {})) {
+    const count = Number(n ?? 0);
+    if (count > 0) lost[table] = (lost[table] ?? 0) + count;
+  }
+  for (const [table, why] of Object.entries(report?.reasons ?? {})) {
+    const text = String(why ?? "").trim();
+    if (text) lostReasons[table] = text;
+  }
+  return Object.values(report?.applied ?? {}).reduce((n, x) => n + Number(x ?? 0), 0);
+}
+
 async function restoreOnce(file: object, onProgress?: (p: RestoreProgress) => void): Promise<{ result: RestoreResult; wroteNothing: boolean }> {
   const client = supabase as unknown as RpcClient;
   await ensureCompanyForRestore();
@@ -1130,13 +1435,24 @@ async function restoreOnce(file: object, onProgress?: (p: RestoreProgress) => vo
   // An account with no products, customers or suppliers is an account with no work in it yet.
   const accountLooksEmpty = products.size === 0 && customers.size === 0 && suppliers.size === 0;
   const { data: parsed, merged } = mergeDuplicateNames(file as Record<string, unknown>, { products, customers, suppliers });
+  // السند اللي الحساب شايله بالفعل ما يتكتبش تاني. من غير السطر ده، استرجاع نسخة فوق داتا موجودة
+  // بيضاعف السندات: الفواتير بتتخطى برقمها والسندات مالهاش رقم (١٩ ديسمبر ٢٠٢٦).
+  const already = await dropAlreadyThere(parsed);
+  const prepared = already ? already.data : parsed;
   let core = 0;
   let reportUnavailable = false;
   const skipped: Record<string, number> = {};
-  const steps = restoreSteps(parsed);
-  const fileRows = Object.entries(parsed).reduce<number>((n, [k, v]) => (k === "_meta" ? n : n + (Array.isArray(v) ? v.length : 0)), 0);
+  if (already && already.dropped > 0) skipped["payments"] = already.dropped;
+  const steps = restoreSteps(prepared);
+  const fileRows = Object.entries(prepared).reduce<number>((n, [k, v]) => (k === "_meta" ? n : n + (Array.isArray(v) ? v.length : 0)), 0);
   const extraPayload: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(parsed)) if (!CORE_TABLES.includes(k) && k !== "app_settings" && k !== "_meta") extraPayload[k] = v;
+  // سجل الحركة والإشعارات ليهم دالتهم (`restore_logs`): `restore_extra_v2` بتحاول تكتب
+  // `activity_log` من غير صلاحية فبترجع «lost»، و`notifications` مش في قايمتها أصلاً.
+  const OWN_STEP = new Set(["activity_log", "notifications"]);
+  for (const [k, v] of Object.entries(prepared)) {
+    if (CORE_TABLES.includes(k) || k === "app_settings" || k === "_meta" || OWN_STEP.has(k)) continue;
+    extraPayload[k] = v;
+  }
   const total = steps.length + 1;
   let done = 0;
   onProgress?.({ done, total, label: steps[0]?.label ?? "" });
@@ -1212,6 +1528,9 @@ async function restoreOnce(file: object, onProgress?: (p: RestoreProgress) => vo
       }
     }
   }
+  // الفروع بعد ما `restore_extra_v2` تكون كتبت الفروع بالاسم، والسجل والإشعارات من دالتهم.
+  await restoreBranches(prepared, lost, lostReasons, errors);
+  extra += await restoreLogs(prepared, lost, lostReasons, errors);
   onProgress?.({ done: total, total, label: "" });
   // Nothing written into an empty account means the rows in the file carry ids that already belong to
   // another account, so every insert was skipped as «already there». The caller renumbers and tries
@@ -1221,7 +1540,11 @@ async function restoreOnce(file: object, onProgress?: (p: RestoreProgress) => vo
   // updated rather than skipped, so a restore that skipped every product, customer and invoice still
   // answers with a number above zero.
   const wroteNothing = fileRows > 0 ? (await noneOfTheFileLanded(parsed)) === true : false;
-  return { result: { restored: core + extra, extra, skipped, merged, lost, lostReasons, errors, reportUnavailable }, wroteNothing };
+  const alreadyThere = Boolean(already && already.invoicesByNumber > 0 && already.invoicesByNumber === (Array.isArray(prepared["invoices"]) ? (prepared["invoices"] as unknown[]).length : 0));
+  return {
+    result: { restored: core + extra, extra, skipped, merged, lost, lostReasons, errors, reportUnavailable, alreadyThere },
+    wroteNothing,
+  };
 }
 
 /* ---------- bytes ---------- */

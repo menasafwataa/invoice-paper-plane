@@ -8,6 +8,7 @@ import { t } from "@/lib/i18n";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { normalizeArabicName } from "@/lib/party-search";
 import { latinDigits } from "@/lib/format";
 import { Money } from "@/components/app/Money";
 
@@ -62,10 +63,12 @@ function PublicOrderPage() {
     [items],
   );
 
+  // **العميل بيكتب «شاى» والصنف «شاي»**: البحث في الصفحة العامة كان `includes` على الحروف الخام
+  // فبيطلعله «مفيش» على صنف موجود (١٨ ديسمبر ٢٠٢٦).
   const shown = useMemo(() => {
-    const q = search.trim();
+    const q = normalizeArabicName(search.trim());
     if (!q) return items;
-    return items.filter((i) => i.name.includes(q));
+    return items.filter((i) => normalizeArabicName(i.name).includes(q));
   }, [items, search]);
   const shownCat = useMemo(() => (cat ? shown.filter((i) => (i.category ?? "").trim() === cat) : shown), [shown, cat]);
 

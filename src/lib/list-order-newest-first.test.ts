@@ -141,6 +141,7 @@ describe("the screens open on the newest row", () => {
 
   it("the visits list puts the customer visited last on top", () => {
     const screen = read("src/routes/_authenticated/visits.tsx");
+    // الاسم اتغيّر لـ`activeCustomers` لما العميل الموقوف اتشال من القايمة؛ الترتيب نفسه هو المهم.
     const at = screen.indexOf("const done = activeCustomers");
     expect(at).toBeGreaterThan(-1);
     const body = screen.slice(at, screen.indexOf("const doneNames", at));

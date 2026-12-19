@@ -288,6 +288,13 @@ function Home() {
   // زي أونلاين. «—» تفضل بس لما مفيش نسخة محفوظة أصلاً: صفر مكان رقم حقيقي أسوأ من شرطة.
   const balancesMissing = useNotLoaded("party_balances");
   const recentMissing = useNotLoaded("invoices_recent");
+  // تنبيهات الشيكات والمخزون والطلبيات بتتقرا من قوايم ليها هي. لما واحدة منهم ما تكونش على
+  // الجهاز، الشاشة مكانت بتسكت: «مفيش شيك متأخر» و«مفيش صنف خلص» بيبقوا غياب تنبيه مش غياب
+  // مشكلة، واللي بيعتمد على السكوت ده بيضيّع شيك (١٨ ديسمبر ٢٠٢٦).
+  const chequesMissing = useNotLoaded("cheques");
+  const productsMissing = useNotLoaded("products");
+  const ordersMissing = useNotLoaded("orders");
+  const alertsMissing = chequesMissing || productsMissing || ordersMissing;
 
   const me = team?.me ?? null;
   const isAdmin = me?.role === "owner" || me?.role === "manager";
@@ -411,14 +418,14 @@ function Home() {
           search={{ types: HOME_SALE_TYPES, from: todayKey, to: todayKey, branch: "all" }}
           className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
         >
-          <Tile label={t("بيع اليوم")} value={salesTile(today, salesUnavailable).value} />
+          <Tile label={t("بيع اليوم")} value={salesTile(today, salesUnavailable).value} settings={settings} />
         </Link>
         <Link
           to="/invoices"
           search={{ types: HOME_SALE_TYPES, from: monthStartKey, to: todayKey, branch: "all" }}
           className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
         >
-          <Tile label={t("بيع الشهر")} value={salesTile(month, salesUnavailable).value} />
+          <Tile label={t("بيع الشهر")} value={salesTile(month, salesUnavailable).value} settings={settings} />
         </Link>
         <Link
           to="/parties"
@@ -429,6 +436,7 @@ function Home() {
             label={t("مستحقات العملاء")}
             value={customerTile.value}
             after={customerTile.after}
+            settings={settings}
             note={
               balancesMissing
                 ? ""
@@ -447,6 +455,7 @@ function Home() {
             label={t("مستحقات الموردين")}
             value={supplierTile.value}
             after={supplierTile.after}
+            settings={settings}
             note={
               balancesMissing
                 ? ""
@@ -470,6 +479,13 @@ function Home() {
       {homeMissing({ invoicesMissing, partiesMissing }) && (
         <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("أرقام الرئيسية دي مش متحمّلة على الموبايل — محتاجة نت مرة واحدة.")}
+        </p>
+      )}
+      {alertsMissing && (
+        <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t(
+            "تنبيهات الشيكات والمخزون والطلبيات مش متحمّلة على الموبايل — ممكن يكون فيه تنبيه مش ظاهر. محتاجة نت مرة واحدة.",
+          )}
         </p>
       )}
       {!homeMissing({ invoicesMissing, partiesMissing }) && invoicesCopyAt ? (
@@ -597,6 +613,19 @@ function Home() {
         {invoices.length === 0 && !invoicesBusy &&
           (recentMissing ? (
             <NotLoadedState what={t("أحدث الفواتير")} queryKey={["invoices_recent"]} />
+          ) : branchView.filtering && allInvoices.length > 0 ? (
+            // «لا توجد فواتير بعد» على فرع فاضي والشركة فيها فواتير: اللي بيقراها يفتكر البرنامج
+            // ضايع أو يبدأ يسجّل من الأول. الحالتين مختلفتين وليهم جملتين (١٨ ديسمبر ٢٠٢٦).
+            <div className="py-6 text-center">
+              <p className="text-sm text-muted-foreground">
+                {t("الفرع اللي انت فيه مفيهوش فواتير — الشركة فيها {n} فاتورة على فروع تانية.", {
+                  n: String(allInvoices.length),
+                })}
+              </p>
+              <Link to="/invoices" search={{ branch: "all" }} className="mt-2 inline-block text-sm font-semibold text-primary">
+                {t("شوف فواتير كل الفروع")}
+              </Link>
+            </div>
           ) : (
             <p className="py-6 text-center text-sm text-muted-foreground">
               {t("لا توجد فواتير بعد — ابدأ بفاتورة بيع.")}

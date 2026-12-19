@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { NumberField } from "@/components/app/NumberField";
 import { toast } from "sonner";
-import { Copy, RefreshCw, Users } from "lucide-react";
+import { Copy, RefreshCw, ShieldCheck, Users } from "lucide-react";
 import { listCompanies } from "@/lib/scope";
 import { assignMemberBranch, ensureJoinCodes, joinCompany, regenerateJoinCodes, targetsQuery, teamQuery, transferOwnership, type MemberRole } from "@/lib/data";
+import { setMemberActive } from "@/lib/permissions-api";
 import { writeOrQueue } from "@/lib/write-queue";
 import { applyTeamPending, usePendingWrites } from "@/lib/pending";
 import { shareText } from "@/lib/share";
@@ -39,6 +41,8 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [toRemove, setToRemove] = useState<string | null>(null);
+  // قفل الحساب: صف العضو بيقفل/يتفتح في القاعدة (`is_active`)، والبيانات ما بتتمسحش.
+  const [toLock, setToLock] = useState<{ userId: string; active: boolean; name: string } | null>(null);
   const [toTransfer, setToTransfer] = useState<string | null>(null);
   const { data: targets } = useQuery(targetsQuery());
   // Cairo month, the same month the report measures the target on (UTC month is a day off at month start).
@@ -117,6 +121,14 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
       <div className="flex items-center gap-2 font-bold"><Users className="size-5 text-primary" /> {t("الشركة والفريق")}</div>
+      {isOwner && (
+        // شاشة الصلاحيات للمالك بس، ومن هنا بيدخلها: مين يشوف إيه، ومين شغال ومين موقوف.
+        <Button asChild size="sm" variant="outline" className="w-full">
+          <Link to="/permissions">
+            <ShieldCheck className="size-4" /> {t("الصلاحيات — مين يشوف إيه")}
+          </Link>
+        </Button>
+      )}
       <p className="text-sm">
         {t("دورك:")} <b>{t(ROLE_LABEL[me.role])}</b>
         {me.rep_code ? <span className="text-muted-foreground"> — {t("كود المندوب")} {me.rep_code}</span> : null}
@@ -184,7 +196,9 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
         <ul className="divide-y divide-border text-sm">
           {members.map((m) => (
             <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
-              <span>{m.display_name || m.rep_code || m.user_id.slice(0, 6)} <span className="text-xs text-muted-foreground">({t(ROLE_LABEL[m.role])})</span></span>
+              <span>{m.display_name || m.rep_code || m.user_id.slice(0, 6)} <span className="text-xs text-muted-foreground">({t(ROLE_LABEL[m.role])})</span>{(m as { is_active?: boolean }).is_active === false && (
+                <span className="ms-1 rounded bg-destructive/10 px-1 text-[10px] font-bold text-destructive">{t("مقفول")}</span>
+              )}</span>
               {isOwner && m.user_id !== me.user_id && (
                 <span className="flex gap-1">
                   {m.role === "rep" && branches.length > 1 && (
@@ -213,6 +227,21 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
                     }}>{t("اجعله مندوباً")}</Button>
                   )}
                   <Button size="sm" variant="outline" disabled={busy} onClick={() => setToTransfer(m.user_id)}>{t("نقل الملكية")}</Button>
+                  {/* القفل مش بديل عن الإزالة: المقفول ما يدخلش وما يقراش، وصفوفه مكانها لما يرجع. */}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() =>
+                      setToLock({
+                        userId: m.user_id,
+                        active: (m as { is_active?: boolean }).is_active === false,
+                        name: m.display_name || m.rep_code || m.user_id.slice(0, 6),
+                      })
+                    }
+                  >
+                    {(m as { is_active?: boolean }).is_active === false ? t("افتح الحساب") : t("اقفل الحساب")}
+                  </Button>
                   <Button size="sm" variant="outline" className="text-destructive" disabled={busy || !canRemoveMember(roleOf(me.role), m.user_id === me.user_id)} onClick={() => setToRemove(m.user_id)}>{t("إزالة")}</Button>
                   <span className="flex w-full items-center gap-1">
                     <NumberField className="h-8 w-20" placeholder={t("الهدف")} value={targetDrafts[m.user_id]?.target ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.target ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: v, pct: d[m.user_id]?.pct ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.commission_pct ?? 0), salary: d[m.user_id]?.salary ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.salary ?? 0) } }))} />
@@ -239,6 +268,24 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
       )}
 
       <ConfirmDialog open={!!toRemove} onOpenChange={(o) => !o && setToRemove(null)} title={t("إزالة عضو")} description={t("سيفقد العضو الوصول لبيانات الشركة.")} confirmLabel={t("إزالة")} onConfirm={() => toRemove && void runQueued({ op: "member_remove", args: { userId: toRemove } }, t("تمت الإزالة"))} />
+      <ConfirmDialog
+        open={!!toLock}
+        onOpenChange={(o) => !o && setToLock(null)}
+        title={toLock?.active ? t("فتح حساب {name}", { name: toLock?.name ?? "" }) : t("قفل حساب {name}", { name: toLock?.name ?? "" })}
+        description={
+          toLock?.active
+            ? t("هيرجع يدخل ويقرا ويكتب زي الأول. مفيش حاجة اتغيرت في بياناته وهو مقفول.")
+            : t("المقفول ما يقدرش يدخل ولا يقرا ولا يكتب، وما ينزلش بيانات على جهازه. بياناته كلها مكانها وترجع زي ما هي أول ما تفتحه.")
+        }
+        confirmLabel={toLock?.active ? t("افتح") : t("اقفل")}
+        onConfirm={() => {
+          if (!toLock) return;
+          const target = toLock;
+          void run(async () => {
+            await setMemberActive(target.userId, !target.active);
+          }, target.active ? t("اتفتح الحساب") : t("اتقفل الحساب"));
+        }}
+      />
       <ConfirmDialog open={!!toTransfer} onOpenChange={(o) => !o && setToTransfer(null)} title={t("نقل الملكية")} description={t("ستصبح مديراً وينتقل دور المالك لهذا العضو. لا يمكنك التراجع بنفسك.")} confirmLabel={t("نقل")} onConfirm={() => toTransfer && run(() => transferOwnership(toTransfer), t("تم نقل الملكية"))} />
     </section>
   );

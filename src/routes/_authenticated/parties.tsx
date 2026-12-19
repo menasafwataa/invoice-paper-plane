@@ -5,6 +5,7 @@ import { cairoDay } from "@/lib/cairo-time";
 import { interstitialAtBreak } from "@/lib/ads";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useIsFetching, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useDenied } from "@/components/app/NotAllowed";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -32,7 +33,6 @@ import {
   priceListsQuery,
   settingsQuery,
   teamQuery,
-  setPartyActive,
   upsertParty,
 } from "@/lib/data";
 import { readWrites, writeOrQueue } from "@/lib/write-queue";
@@ -121,7 +121,17 @@ const SORTS: Array<[PartySort, string]> = [
   ["owedAsc", "المبلغ الأقل"],
 ];
 
+/**
+ * البوابة: العملاء صلاحية والموردين صلاحية تانية — الشاشة واحدة واللي يتقفل بيتقفل لوحده.
+ */
 function PartiesPage() {
+  const { kind } = Route.useSearch();
+  const denied = useDenied(kind === "suppliers" ? "suppliers" : "customers", kind === "suppliers" ? "الموردين" : "العملاء");
+  if (denied) return denied;
+  return <PartiesBody />;
+}
+
+function PartiesBody() {
   const { kind } = Route.useSearch();
   const isSupplier = kind === "suppliers";
   // Nothing saved for this list and no answer from the server: it is not "none", it is not here yet.
@@ -438,10 +448,24 @@ function PartiesPage() {
   const hasDocumentsMessage = (p: Party) =>
     t("مش هينفع تمسح {name} — عليه فواتير/سندات. لو مش شغال معاه، استخدم إيقاف بدل الحذف.", { name: p.name });
 
+  /**
+   * إيقاف/تشغيل طرف — على الطابور زي الحفظ والحذف على نفس الشاشة.
+   *
+   * كان بيمشي على السيرفر مباشرة (`setPartyActive`)، فمن غير نت الزرار يقول «محتاج نت» والطرف
+   * يفضل شغال — والعميل الموقوف بيتبعتله تذكير وتحذير حد الائتمان. الحركة بقت `party` (نفس نوع
+   * حركة التعديل، بتنفّذ `upsertParty`)، وبندفع الصف في كاش الشاشة عشان الحالة تتشاف من غير نت.
+   * الصف بيتشال منه id و created_at: التحديث مابيبعتش مفتاح أساسي.
+   */
   const toggleActive = async (p: Party) => {
     const next = !(p.active ?? true);
+    const { id: _id, created_at: _createdAt, ...row } = p;
     try {
-      await setPartyActive(kind, p.id, next);
+      const how = await writeOrQueue({ op: "party", args: { kind, id: p.id, payload: { ...row, active: next } } });
+      if (how === "queued") {
+        qc.setQueryData<Party[]>([kind], (old) => old?.map((x) => (x.id === p.id ? { ...x, active: next } : x)));
+        toast.success(next ? t("اتشغّل تاني") : t("اتوقف — تاريخه باقي ومش بيظهر في القوايم الجديدة"));
+        return;
+      }
       await qc.invalidateQueries({ queryKey: [kind] });
       toast.success(next ? t("اتشغّل تاني") : t("اتوقف — تاريخه باقي ومش بيظهر في القوايم الجديدة"));
     } catch (e) {
@@ -867,13 +891,13 @@ function PartiesPage() {
               <div className="mt-1 flex items-center justify-between">
                 <span>{t("إجمالي حساب العملاء")}</span>
                 <span className="w-[9rem] text-start font-bold tabular-nums">
-                  <Money value={Math.abs(serverTotals.customers)} settings={settings} />
+                  <Money value={Math.abs(serverTotals.customers)} settings={settings} after={totalSideWord(serverTotals.customers, "customer") && `(${totalSideWord(serverTotals.customers, "customer")})`} />
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span>{t("إجمالي حساب الموردين")}</span>
                 <span className="w-[9rem] text-start font-bold tabular-nums">
-                  <Money value={Math.abs(serverTotals.suppliers)} settings={settings} />
+                  <Money value={Math.abs(serverTotals.suppliers)} settings={settings} after={totalSideWord(serverTotals.suppliers, "supplier") && `(${totalSideWord(serverTotals.suppliers, "supplier")})`} />
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -1091,7 +1115,7 @@ function PartiesPage() {
         open={!!toDelete}
         onOpenChange={(o) => !o && setToDelete(null)}
         title={t("حذف")}
-        description={t('حذف "{v0}"؟ تبقى فواتيره محفوظة باسمه.', { v0: toDelete?.name ?? "" })}
+        description={t('حذف "{v0}"؟ الحذف بيتم بس لو مفيش عليه فواتير ولا سندات — غير كده استخدم «إيقاف».', { v0: toDelete?.name ?? "" })}
         confirmLabel={t("حذف")}
         onConfirm={() => toDelete && remove(toDelete)}
       />

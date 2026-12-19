@@ -78,6 +78,15 @@ describe("buildPlan", () => {
     expect(plan.stats.overpayPayments).toBe(1);
   });
 
+  it("counts every payment row the import writes as a voucher", () => {
+    // ٣ سندات + سند زيادة السداد = ٤ صفوف في `payments`. الشاشة كانت تقول ٣ (بتستثني الزيادة)
+    // والقاعدة فيها ٤.
+    const plan = buildPlan(fixture(), ctx());
+    expect(plan.stats.vouchers).toBe(4);
+    expect(plan.stats.vouchers).toBe(plan.payments.length);
+    expect(plan.stats.overpayPayments).toBe(1);
+  });
+
   it("maps vouchers to signed payments", () => {
     const plan = buildPlan(fixture(), ctx());
     const payout = plan.payments.find((p) => p.amount === -250);

@@ -1,6 +1,6 @@
 import { toast } from "sonner";
 import { t } from "@/lib/i18n";
-import { getPaper, getPrintRoute, mmToPx, printableWidthMm } from "@/lib/print-settings";
+import { getPaper, getPrintRoute, mmToPx, printableWidthMm, setPrintRoute, type Paper } from "@/lib/print-settings";
 import { openRawbt, rawbtImageLink, rawbtLink, rawbtSupported } from "@/lib/rawbt";
 import { printHtml, renderDocCanvas } from "@/lib/share";
 import { cairoStamp } from "@/lib/cairo-time";
@@ -14,17 +14,61 @@ function detailOf(error: unknown): string {
   return "";
 }
 
+/** «مختارتش طابعة» مش فشل: مينا دوس «رجوع». مالوش لازمة خطأ أحمر ولا زرار. */
+function cancelled(error: unknown): boolean {
+  return error instanceof ThermalPrintError && error.kind === "cancelled";
+}
+
+/**
+ * الورق اللي بيتطبع عليه فعلاً = عرض الطابعة المختارة، مش إعداد الجهاز.
+ *
+ * `headDots` بتاخد نقط رأس الطابعة (٥٧٦/٣٨٤) من عرض الطابعة، و`printableWidthMm` بتاخد عرض الورق
+ * من الإعدادات: طابعة ٥٨ مم وإعداد ٨٠ مم كانت بترسم على ٢٧٢px وتكبّسها في ١٨١px (النسبة ١٫٤١ بدل
+ * ٢٫١٢)، والرسم معمول لـ٧٢ مم فبيتزنق في ٤٨ مم. الاتنين لازم ياخدوا من نفس الرقم.
+ */
+const paperOfWidth = (widthMm: 58 | 80): Paper => (widthMm === 58 ? "thermal58" : "thermal80");
+
+/** The toast that says «اطبع صفحة N من M»: واحد بعنوان ثابت، بيتقفل لما الصفحات تخلص. */
+const PAGES_TOAST = "print-pages";
+
+/** The way out of a failed print: RawBT if it is on the phone, and the printer is the classic kind. */
+function failureAction(error: unknown, toRawbt: () => void): { label: string; onClick: () => void } | undefined {
+  if (!rawbtSupported()) return undefined;
+  // A printer the browser connected to but cannot write to is the classic (SPP) kind. RawBT is the
+  // route that works for it, and leaving it unset means the same failure on every print.
+  if (error instanceof ThermalPrintError && error.kind === "no-writable") {
+    return {
+      label: t("خلي RawBT هو مسار الطباعة"),
+      onClick: () => {
+        setPrintRoute("rawbt");
+        toast.success(t("من هنا ورايح الطباعة على RawBT"));
+        toRawbt();
+      },
+    };
+  }
+  return { label: t("جرّب RawBT"), onClick: toRawbt };
+}
+
 /**
  * A document too long for one RawBT job, printed as several: every page its own raster and its own
  * job. RawBT hands control back after each job, so the next page waits for a tap (a link can only be
  * opened from a tap), with the count on the button. Short documents (one page) go through printDoc.
  */
-export async function printDocPages(pages: string[], opts?: { text?: string }): Promise<void> {
+/**
+ * Prints the pages, and answers whether a job was really handed to a printer.
+ *
+ * A4 goes through the system dialog, which returns whether he printed or pressed «إلغاء»: the answer
+ * is false, and the caller must not treat the sheet as printed (it used to clear the «رقمها اتغيّر»
+ * notice just because the window opened).
+ */
+export async function printDocPages(pages: string[], opts?: { text?: string }): Promise<boolean> {
   if (pages.length <= 1) return printDoc(pages[0] ?? "", opts);
   const paper = getPaper();
   if (paper === "a4") {
+    // A4 ورقة واحدة: المتصفح بيقسّمها بنفسه على حدود الصفحة. تقسيم ٥٥ صف بتاع الحراري كان بيطلع
+    // «صفحة» ١٫٤٦ ورقة، والأوراق ملزوقة من غير `break-before`.
     printHtml(pages.join(""));
-    return;
+    return false;
   }
   const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
   const widthMm = thermal === "thermal58" ? 58 : 80;
@@ -34,56 +78,39 @@ export async function printDocPages(pages: string[], opts?: { text?: string }): 
   const nativePrinter = printerNativeSupported() ? savedPrinterConfig() : null;
   if (nativePrinter) {
     try {
-      const pagePaper = nativePrinter.widthMm === 58 ? "thermal58" : "thermal80";
+      const pagePaper = paperOfWidth(nativePrinter.widthMm);
       for (const page of pages) {
         const canvas = await renderDocCanvas(page, headDots(nativePrinter.widthMm), mmToPx(printableWidthMm(pagePaper)));
         await sendToPrinter(nativePrinter, escPosRaster(canvas));
       }
       toast.success(t("اتبعتت للطابعة"));
-      return;
+      return true;
     } catch (error) {
       console.warn("[print]", detailOf(error));
-      toast.error(printerMessage(error), { duration: 12000 });
+      if (!cancelled(error)) {
+        toast.error(printerMessage(error), {
+          duration: 12000,
+          action: rawbtSupported() ? { label: t("جرّب RawBT"), onClick: () => void printDocPagesRawbt(pages) } : undefined,
+        });
+      }
     }
   }
-
-  const rawbtPage = async (i: number): Promise<void> => {
-    try {
-      const canvas = await renderDocCanvas(pages[i]!, headDots(widthMm), mmToPx(printableWidthMm(thermal)));
-      let link = rawbtLink(escPosRaster(canvas));
-      if (!link.ok) link = rawbtImageLink(canvas.toDataURL("image/jpeg", 0.8));
-      if (!link.ok) {
-        toast.error(t("الورقة طويلة على رابط RawBT. استخدم «مشاركة PDF»."));
-        return;
-      }
-      openRawbt(link.url);
-      if (i + 1 < total) {
-        toast(t("اتطبعت صفحة {a} من {b}", { a: i + 1, b: total }), {
-          duration: Infinity,
-          action: { label: t("اطبع صفحة {a} من {b}", { a: i + 2, b: total }), onClick: () => void rawbtPage(i + 1) },
-        });
-      } else {
-        toast.success(t("خلصت كل الصفحات"));
-      }
-    } catch (error) {
-      toast.error(failureText(error), { description: detailOf(error) || undefined, duration: 15000 });
-    }
-  };
 
   if (rawbtSupported() && getPrintRoute() === "rawbt") {
-    await rawbtPage(0);
-    return;
+    return printDocPagesRawbt(pages);
   }
   if (!bleSupported()) {
-    if (rawbtSupported()) await rawbtPage(0);
-    else printHtml(pages.join(""));
-    return;
+    if (rawbtSupported()) return printDocPagesRawbt(pages);
+    printHtml(pages.join(""));
+    return false;
   }
   try {
     let printer = savedPrinter();
     if (!printer) printer = await pickPrinter(widthMm);
     for (const page of pages) {
-      const canvas = await renderDocCanvas(page, headDots(printer.widthMm), mmToPx(printableWidthMm(thermal)));
+      // الورق من عرض الطابعة اللي اتوصلنا بيها، مش من إعداد الجهاز.
+      const pagePaper = paperOfWidth(printer.widthMm);
+      const canvas = await renderDocCanvas(page, headDots(printer.widthMm), mmToPx(printableWidthMm(pagePaper)));
       try {
         await printCanvasToSaved(canvas, printer);
       } catch (error) {
@@ -96,11 +123,58 @@ export async function printDocPages(pages: string[], opts?: { text?: string }): 
       }
     }
     toast.success(t("اتبعتت للطابعة"));
+    return true;
   } catch (error) {
+    if (cancelled(error)) return false;
     const detail = detailOf(error);
     console.warn("[print]", detail);
-    toast.error(failureText(error), { duration: 15000, description: detail || undefined });
+    toast.error(failureText(error), {
+      duration: 15000,
+      description: detail || undefined,
+      action: failureAction(error, () => void printDocPagesRawbt(pages)),
+    });
+    return false;
   }
+}
+
+/** The same pages through RawBT, one job each, with one toast that carries the next-page button. */
+async function printDocPagesRawbt(pages: string[]): Promise<boolean> {
+  const paper = getPaper();
+  const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
+  const widthMm = thermal === "thermal58" ? 58 : 80;
+  const total = pages.length;
+  const rawbtPage = async (i: number): Promise<boolean> => {
+    try {
+      const canvas = await renderDocCanvas(pages[i]!, headDots(widthMm), mmToPx(printableWidthMm(thermal)));
+      let link = rawbtLink(escPosRaster(canvas));
+      if (!link.ok) link = rawbtImageLink(canvas.toDataURL("image/jpeg", 0.8));
+      if (!link.ok) {
+        toast.dismiss(PAGES_TOAST);
+        toast.error(t("الورقة طويلة على رابط RawBT. استخدم «مشاركة PDF»."));
+        return false;
+      }
+      openRawbt(link.url);
+      if (i + 1 < total) {
+        // واحد بعنوان ثابت: كان كل صفحة بتفتح توست بلا عنوان ومدته لانهائية، فتقرير ٤٠٠ صنف
+        // بيسيب ٧ توستات دائمة و٧ زراير بتعيد طبع صفحات قديمة.
+        toast(t("اتطبعت صفحة {a} من {b}", { a: i + 1, b: total }), {
+          id: PAGES_TOAST,
+          duration: Infinity,
+          action: { label: t("اطبع صفحة {a} من {b}", { a: i + 2, b: total }), onClick: () => void rawbtPage(i + 1) },
+        });
+      } else {
+        toast.dismiss(PAGES_TOAST);
+        toast.success(t("خلصت كل الصفحات"));
+      }
+      return true;
+    } catch (error) {
+      toast.dismiss(PAGES_TOAST);
+      if (cancelled(error)) return false;
+      toast.error(failureText(error), { description: detailOf(error) || undefined, duration: 15000 });
+      return false;
+    }
+  };
+  return rawbtPage(0);
 }
 
 /**
@@ -111,27 +185,31 @@ export async function printDocPages(pages: string[], opts?: { text?: string }): 
  * count, then handed straight to RawBT or sent over Bluetooth. That is the only way the page keeps
  * its width, because a PDF handed to a print service gets re-fitted to A4 and comes out tiny.
  */
-export async function printDoc(inner: string, opts?: { text?: string }): Promise<void> {
+export async function printDoc(inner: string, opts?: { text?: string }): Promise<boolean> {
   const paper = getPaper();
   if (paper === "a4") {
     printHtml(inner);
-    return;
+    // The dialog does not say whether the paper came out; the caller must not assume it did.
+    return false;
   }
   const thermal = paper === "thermal58" ? "thermal58" : "thermal80";
   const widthMm = thermal === "thermal58" ? 58 : 80;
 
-  const toRawbt = async () => {
+  const toRawbt = async (): Promise<boolean> => {
     try {
       const canvas = await renderDocCanvas(inner, headDots(widthMm), mmToPx(printableWidthMm(thermal)));
       let link = rawbtLink(escPosRaster(canvas));
       if (!link.ok) link = rawbtImageLink(canvas.toDataURL("image/jpeg", 0.8));
       if (!link.ok) {
         toast.error(t("الورقة طويلة على رابط RawBT. استخدم «مشاركة PDF»."));
-        return;
+        return false;
       }
       openRawbt(link.url);
+      return true;
     } catch (error) {
+      if (cancelled(error)) return false;
       toast.error(failureText(error), { description: detailOf(error) || undefined, duration: 15000 });
+      return false;
     }
   };
 
@@ -143,35 +221,39 @@ export async function printDoc(inner: string, opts?: { text?: string }): Promise
     // seconds reads as broken. The toast appears at once and then becomes the result.
     const waiting = toast.loading(t("بيجهز الإيصال ويبعته للطابعة…"));
     try {
-      const pagePaper = nativePrinter.widthMm === 58 ? "thermal58" : "thermal80";
+      const pagePaper = paperOfWidth(nativePrinter.widthMm);
       const canvas = await renderDocCanvas(inner, headDots(nativePrinter.widthMm), mmToPx(printableWidthMm(pagePaper)));
       await sendToPrinter(nativePrinter, escPosRaster(canvas));
       toast.success(t("اتبعتت للطابعة"), { id: waiting });
-      return;
+      return true;
     } catch (error) {
       console.warn("[print]", detailOf(error));
-      toast.error(printerMessage(error), {
-        id: waiting,
-        duration: 12000,
-        action: rawbtSupported() ? { label: t("جرّب RawBT"), onClick: () => void toRawbt() } : undefined,
-      });
+      if (!cancelled(error)) {
+        toast.error(printerMessage(error), {
+          id: waiting,
+          duration: 12000,
+          action: rawbtSupported() ? { label: t("جرّب RawBT"), onClick: () => void toRawbt() } : undefined,
+        });
+      } else {
+        toast.dismiss(waiting);
+      }
     }
   }
 
   if (rawbtSupported() && getPrintRoute() === "rawbt") {
-    await toRawbt();
-    return;
+    return toRawbt();
   }
   if (!bleSupported()) {
-    if (rawbtSupported()) await toRawbt();
-    else printHtml(inner);
-    return;
+    if (rawbtSupported()) return toRawbt();
+    printHtml(inner);
+    return false;
   }
 
   try {
     let printer = savedPrinter();
     if (!printer) printer = await pickPrinter(widthMm);
-    const canvas = await renderDocCanvas(inner, headDots(printer.widthMm), mmToPx(printableWidthMm(thermal)));
+    const pagePaper = paperOfWidth(printer.widthMm);
+    const canvas = await renderDocCanvas(inner, headDots(printer.widthMm), mmToPx(printableWidthMm(pagePaper)));
     try {
       await printCanvasToSaved(canvas, printer);
     } catch (error) {
@@ -183,14 +265,17 @@ export async function printDoc(inner: string, opts?: { text?: string }): Promise
       }
     }
     toast.success(t("اتبعتت للطابعة"));
+    return true;
   } catch (error) {
+    if (cancelled(error)) return false;
     const detail = detailOf(error);
     console.warn("[print]", detail);
     toast.error(failureText(error), {
       duration: 15000,
       description: detail || undefined,
-      action: rawbtSupported() ? { label: t("جرّب RawBT"), onClick: () => void toRawbt() } : undefined,
+      action: failureAction(error, () => void toRawbt()),
     });
+    return false;
   }
 }
 
@@ -199,7 +284,7 @@ export async function printDoc(inner: string, opts?: { text?: string }): Promise
  * Wi-Fi and the width are all right, and he can go back to printing invoices.
  */
 export async function printTestReceipt(printer: SavedPrinter): Promise<void> {
-  const paper = printer.widthMm === 58 ? "thermal58" : "thermal80";
+  const paper = paperOfWidth(printer.widthMm);
   const stamp = cairoStamp(new Date());
   const where = printer.kind === "bt" ? "بلوتوث" : printer.kind === "lan" ? "شبكة" : "USB";
   const html = `<div class="doc" style="font-family:inherit">

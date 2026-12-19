@@ -10,6 +10,7 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import type { Invoice, InvoiceType } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 
 /** Old invoices of the same side (sale/purchase), newest first, for the import picker. */
 export function ImportInvoiceList({
@@ -27,6 +28,9 @@ export function ImportInvoiceList({
   const { data: settings } = useQuery(settingsQuery());
   const wanted: InvoiceType[] = isPurchase ? ["purchase"] : ["cash_sale", "credit_sale"];
   const q = search.trim().toLowerCase();
+  // اسم العميل في الفاتورة القديمة بيتوحّد زي البحث في شاشة الفواتير: «احمد» بيلاقي «أحمد»،
+  // و«شاى» بيلاقي «شاي» — كان `.toLowerCase().includes` على الحروف زي ما هي (١٩ ديسمبر ٢٠٢٦).
+  const nq = normalizeArabicName(q);
   // Headers only, newest first, a page at a time: his file is ten thousand invoices and the screen
   // must open at once. The lines of the one he picks are read after he taps it, never before.
   const [pages, setPages] = useState(1);
@@ -43,7 +47,7 @@ export function ImportInvoiceList({
     .filter(
       (i) =>
         !q ||
-        `${invoiceNo(i.number)} ${i.number ?? ""} ${i.party_name ?? ""}`.toLowerCase().includes(q),
+        normalizeArabicName(`${invoiceNo(i.number)} ${i.number ?? ""} ${i.party_name ?? ""}`).includes(nq),
     )
     .map((i) => ({ id: i.id, number: i.number, party_name: i.party_name, total: i.total, created_at: i.created_at }));
   const remoteRows = (remote.data ?? []).map((r) => ({

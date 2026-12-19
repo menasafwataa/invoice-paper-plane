@@ -18,7 +18,7 @@ vi.mock("./data", () => ({
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: "u1" } } } }) } } }));
 
-import { readOfflineEntry } from "./offline-cache";
+import { clearOfflineMirror, readOfflineEntry, resetOfflineCacheForTests } from "./offline-cache";
 import { paymentSyncOf } from "./local-payments";
 import { partyBalanceMapOf } from "./pending";
 import { flushWrites, readWrites, writeOrQueue } from "./write-queue";
@@ -42,8 +42,20 @@ const voucher = (id: string, name: string, amount: number) => ({
 const copyRows = async () =>
   (await readOfflineEntry<Array<{ id: string; party_id: string; amount: number }>>("payments", "u1")) ?? [];
 
-beforeEach(() => {
+beforeEach(async () => {
   localStorage.clear();
+  // نسخة الجهاز مش في localStorage بس: الصفوف في IndexedDB والقراءة بترجع من كاش في الذاكرة.
+  // `localStorage.clear()` لوحده كان بيسيب سند التست اللي فات، فتست «المزامنة فشلت» كان بيشوف
+  // `s1` مع `s2` وبيفشل حسب ترتيب التشغيل. التنضيف هنا بيخلّي كل تست على نسخة نضيفة.
+  resetOfflineCacheForTests();
+  clearOfflineMirror("u1");
+  // المسح نفسه asynchronous، والقراءة بتستنى المسح. من غير الانتظار ده، الكتابة الجديدة كانت
+  // بتقرأ الصفوف القديمة قبل المسح وتكتبها تاني معاها — فسند التست اللي فات بيفضل موجود.
+  await readOfflineEntry("payments", "u1");
+  // **الفحص السريع مش في التست.** `writeOrQueue` بتجرب السيرفر في الخلفية بلا `await`، فسند التست
+  // اللي فات كان ممكن يوصل بعد ما التست اللي بعده ينضّف النسخة — ويرجع يكتب نفسه فيها. كل تست هنا
+  // بيجرّب الطابور نفسه (`flushWrites` بتيجي بالحالة اللي هو عايزها)، فالجهاز في التستات دي «بلا نت».
+  Object.defineProperty(navigator, "onLine", { value: false, configurable: true });
   localStorage.setItem("scope-v1:u1", JSON.stringify({ company_id: "c-1", branch_id: null }));
   localStorage.setItem("ocache-v2:last-user", "u1");
   paymentResult = {};

@@ -7,7 +7,7 @@ import { usePendingInvoices } from "@/lib/pending";
 import { reportFromIso, type ReportRange } from "@/lib/accounting";
 import { emptyRankText, profitRanking, profitRankingByCustomer } from "@/lib/profit-rank";
 import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
-import { formatDate, currencyOf, formatPct } from "@/lib/format";
+import { formatDate, formatDayKey, currencyOf, formatPct } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/app/PageHeader";
 import { BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
@@ -126,10 +126,12 @@ function ProfitRankLoaded() {
     );
   }
   const rows = byCustomer ? byCustomer.customers : which === "item" ? rank.items : rank.invoices;
+  // مفتاح اليوم بيتطبع بـ`formatDayKey`، مش `formatDate(`${day}T00:00:00`)`: التاني بيتقري
+  // بتوقيت الموبايل، فموبايل بتوقيت شرق القاهرة كان بيعرض الفترة من يوم قبل بدايتها.
   const rangeLabel = win
     ? win.from === win.to
-      ? t(formatDate(`${win.from}T00:00:00`))
-      : `${formatDate(`${win.from}T00:00:00`)} → ${formatDate(`${win.to}T00:00:00`)}`
+      ? t(formatDayKey(win.from))
+      : `${formatDayKey(win.from)} → ${formatDayKey(win.to)}`
     : t(RANGE_LABELS.find(([k]) => k === rangeKey)?.[1] ?? "الكل");
 
   return (

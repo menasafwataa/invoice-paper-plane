@@ -45,10 +45,14 @@ const SORTS: Array<[PaySort, string]> = [
 ];
 
 export const Route = createFileRoute("/_authenticated/payments")({
-  validateSearch: (s: Record<string, unknown>): { side?: "in" | "out" | undefined; focus?: string | undefined } => ({
+  validateSearch: (s: Record<string, unknown>): { side?: "in" | "out" | undefined; focus?: string | undefined; from?: string | undefined; to?: string | undefined } => ({
     side: s["side"] === "in" || s["side"] === "out" ? s["side"] : undefined,
     // A tap in the activity log lands here with the voucher it wants opened.
     focus: typeof s["focus"] === "string" ? (s["focus"] as string) : undefined,
+    // A card on the reports screen carries its period with it: every voucher card was opening the
+    // current month whatever the report was on (مراجعة ١٩ ديسمبر ٢٠٢٦).
+    from: /^\d{4}-\d{2}-\d{2}$/.test(String(s["from"] ?? "")) ? (s["from"] as string) : undefined,
+    to: /^\d{4}-\d{2}-\d{2}$/.test(String(s["to"] ?? "")) ? (s["to"] as string) : undefined,
   }),
   head: () => ({
     meta: [
@@ -102,7 +106,7 @@ const paperParts = (parts: Payment[]) =>
   parts.length > 1 ? parts.map((p) => ({ method: p.method ?? null, amount: Number(p.amount) || 0, reference: p.reference ?? null })) : undefined;
 
 function PaymentsPage() {
-  const { side: sideParam } = Route.useSearch();
+  const { side: sideParam, from: fromParam, to: toParam } = Route.useSearch();
   // Vouchers still on the device are vouchers: the list and every balance read them too.
   const allPayments = usePaymentsWithPending();
   const branchView = useBranchView();
@@ -116,7 +120,9 @@ function PaymentsPage() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   // This month until he picks another day, week, month or two dates. Everything is on the device, so it works offline.
-  const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
+  const [period, setPeriod] = useState<PeriodState>(() =>
+    fromParam && toParam ? { ...newPeriod("range"), kind: "range", from: fromParam, to: toParam } : newPeriod("month"),
+  );
   const [editing, setEditing] = useState<Payment | null>(null);
   const [toDelete, setToDelete] = useState<Payment | null>(null);
   const [side, setSide] = useState<Side>(sideParam ?? "all");
@@ -181,8 +187,18 @@ function PaymentsPage() {
   // سالب واتجاه `in` (`20261212120000:186`)، فكان بيتحسب «قبض» — تحصيل ١٠٬٠٠٠ وإرجاع ١٬١٤٠ كان
   // يطلع «قبض ٨٬٨٦٠ · صرف ٠»، والكشف بيقول «سند صرف» (١٨ ديسمبر ٢٠٢٦).
   const moneyIn = (p: Payment) => (directionOf(p) === "in" ? 1 : -1) * (Number(p.amount) || 0);
-  const inTotal = round2(periodRows.filter((p) => moneyIn(p) > 0).reduce((sum, p) => sum + moneyIn(p), 0));
-  const outTotal = round2(periodRows.filter((p) => moneyIn(p) < 0).reduce((sum, p) => sum + Math.abs(moneyIn(p)), 0));
+  /**
+   * «قبض من العملاء» فلوس العملاء بس، و«صرف للموردين» فلوس الموردين بس.
+   *
+   * الكارتين كانوا بيجمعوا **كل** الفلوس الداخلة والخارجة: سند مرتجع من مورد (فلوس داخلة من مورد)
+   * كان بيتحسب «قبض من العملاء» — ٣٣٠ مقابل ٢٥٠ على المراجعة (١٩ ديسمبر ٢٠٢٦). الفلوس الراجعة
+   * بتقال في سطرها بدل ما تتخبى جوّا رقم اسمه حاجة تانية.
+   */
+  const sum = (rows: Payment[]) => round2(rows.reduce((s, p) => s + Math.abs(moneyIn(p)), 0));
+  const inTotal = sum(periodRows.filter((p) => p.party_type === "customer" && moneyIn(p) > 0));
+  const outTotal = sum(periodRows.filter((p) => p.party_type === "supplier" && moneyIn(p) < 0));
+  const fromSuppliers = sum(periodRows.filter((p) => p.party_type === "supplier" && moneyIn(p) > 0));
+  const toCustomers = sum(periodRows.filter((p) => p.party_type === "customer" && moneyIn(p) < 0));
 
   // نفس القاعدة على التسمية: المبلغ السالب داخل = فلوس خرجت، يعني «سند صرف».
   const typeLabel = (p: Payment) => (moneyIn(p) >= 0 ? t("سند قبض") : t("سند صرف"));
@@ -258,8 +274,13 @@ function PaymentsPage() {
   const listLine = (p: Payment) => `${typeLabel(p)} • ${p.party_name || (p.party_type === "customer" ? t("عميل") : t("مورد"))}${p.method ? ` • ${p.method}` : ""} • ${formatDateTime(p.created_at)}`;
   const listPages = () => {
     const per = 40;
-    const rows = paperVouchers.map(({ view }) => [listLine(view), `${view.party_type === "customer" ? "+" : "-"}${moneyWithCurrency(Number(view.amount), settings)}`] as [string, string]);
-    const totals: Array<[string, string]> = [[t("قبض من العملاء"), moneyWithCurrency(inTotal, settings)], [t("صرف للموردين"), moneyWithCurrency(outTotal, settings)]];
+    const rows = paperVouchers.map(({ view }) => [listLine(view), `${moneyIn(view) >= 0 ? "+" : "−"}${moneyWithCurrency(Math.abs(Number(view.amount) || 0), settings)}`] as [string, string]);
+    const totals: Array<[string, string]> = [
+      [t("قبض من العملاء"), moneyWithCurrency(inTotal, settings)],
+      [t("صرف للموردين"), moneyWithCurrency(outTotal, settings)],
+      ...(fromSuppliers > 0 ? [[t("مرتجع من موردين"), moneyWithCurrency(fromSuppliers, settings)] as [string, string]] : []),
+      ...(toCustomers > 0 ? [[t("مرتجع لعملاء"), moneyWithCurrency(toCustomers, settings)] as [string, string]] : []),
+    ];
     const chunks = Math.max(1, Math.ceil(rows.length / per));
     return Array.from({ length: chunks }, (_, i) => {
       const part = rows.slice(i * per, (i + 1) * per);
@@ -269,7 +290,9 @@ function PaymentsPage() {
   const listText = () =>
     `${t("السندات")}: ${periodLabel(period)}\n------------------------\n` +
     paperVouchers.map(({ view }) => `${listLine(view)}: ${moneyWithCurrency(Number(view.amount), settings)}`).join("\n") +
-    `\n------------------------\n${t("قبض من العملاء")}: ${moneyWithCurrency(inTotal, settings)}\n${t("صرف للموردين")}: ${moneyWithCurrency(outTotal, settings)}`;
+    `\n------------------------\n${t("قبض من العملاء")}: ${moneyWithCurrency(inTotal, settings)}\n${t("صرف للموردين")}: ${moneyWithCurrency(outTotal, settings)}` +
+    (fromSuppliers > 0 ? `\n${t("مرتجع من موردين")}: ${moneyWithCurrency(fromSuppliers, settings)}` : "") +
+    (toCustomers > 0 ? `\n${t("مرتجع لعملاء")}: ${moneyWithCurrency(toCustomers, settings)}` : "");
 
   const row = (p: Payment, parts: Payment[] = [p]) => {
     const split = parts.length > 1;
@@ -406,6 +429,13 @@ function PaymentsPage() {
         </div>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{t("{n} سند", { n: String(list.length) })}</p>
+      {(fromSuppliers > 0 || toCustomers > 0) && (
+        <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+          {fromSuppliers > 0 ? t("مرتجع من موردين {v}", { v: moneyWithCurrency(fromSuppliers, settings) }) : ""}
+          {fromSuppliers > 0 && toCustomers > 0 ? " · " : ""}
+          {toCustomers > 0 ? t("مرتجع لعملاء {v}", { v: moneyWithCurrency(toCustomers, settings) }) : ""}
+        </p>
+      )}
       <div className="mt-2 flex gap-2">
         <Button variant="outline" className="h-11 flex-1 gap-1" disabled={list.length === 0} onClick={() => void printDocPages(listPages())}><Printer className="size-4" /> {t("طباعة")}</Button>
         <Button variant="outline" className="h-11 flex-1 gap-1" disabled={list.length === 0} onClick={() => openWhatsapp(listText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>

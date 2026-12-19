@@ -10,7 +10,7 @@ import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
 import { dropPendingOrder, useOrdersWithPending, usePendingOrderIds, usePendingOrders } from "@/lib/pending";
 import { currentUserId } from "@/lib/session";
-import { invoiceNo, round2, formatQty, formatDate, moneyWithCurrency } from "@/lib/format";
+import { invoiceNo, round2, formatQty, formatDate, isRealDay, moneyWithCurrency } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
@@ -30,6 +30,7 @@ import { normalizeArabicName } from "@/lib/party-search";
 import { orderPrice } from "@/lib/pricing";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/orders")({
   head: () => ({
@@ -120,7 +121,17 @@ function arrivedSinceTyped(it: InvoiceItem, byId: Map<string, Product>, byName: 
   return !!p && (Number(p.qty) || 0) >= (Number(it.qty) || 0);
 }
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الطلبات: صلاحية «الطلبات».
+ */
 function Orders() {
+  const denied = useDenied("orders", "الطلبات");
+  if (denied) return denied;
+  return <OrdersBody />;
+}
+
+function OrdersBody() {
   // Including the ones still on the device: an order taken with no signal is in this list at once.
   const orders = useOrdersWithPending();
   const pendingOrders = usePendingOrders();
@@ -142,6 +153,10 @@ function Orders() {
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const notLoaded = useNotLoaded("orders");
+  // **قايمة الأصناف مش على الجهاز ≠ كل طلبية محتاجة شراء**: `waitingOnStock` بترجع `true`
+  // لأي سطر مالقاش صنفه، فكل الطلبيات كانت بتطلع «محتاج شراء» وقايمة المشتريات مليانة بنود
+  // وهمية (١٨ ديسمبر ٢٠٢٦).
+  const productsMissing = useNotLoaded("products");
   // A sale invoiced with no signal is already invoiced: its order waits for the queue, not for him.
   const pendingOrderIds = usePendingOrderIds();
   const qc = useQueryClient();
@@ -170,17 +185,21 @@ function Orders() {
     return m;
   }, [products]);
   /** One order still owes stock when any of its lines is waiting on it. */
-  const owesStock = (o: Order) => (o.items ?? []).some((it) => waitingOnStock(it, productsById, productsByName));
+  const owesStock = (o: Order) =>
+    !productsMissing && (o.items ?? []).some((it) => waitingOnStock(it, productsById, productsByName));
 
   const counts = { all: orders.length, open: 0, done: 0, canceled: 0, purchase: 0 };
   for (const o of orders) {
     counts[orderState(o)] += 1;
     if (orderState(o) === "open" && owesStock(o)) counts.purchase += 1;
   }
+  // البحث بالعربي بيتوحّد زي كل شاشة تانية: «احمد» بيلاقي «أحمد» (كان `.toLowerCase().includes`
+  // بس، فطلبية باسم فيه همزة ما كانتش بتطلع في البحث — ١٩ ديسمبر ٢٠٢٦).
+  const ns = normalizeArabicName(s);
   const list = orders.filter((o) => {
     if (filter === "purchase") return false;
     if (filter !== "all" && orderState(o) !== filter) return false;
-    return !s || `${invoiceNo(o.number)} ${o.customer_name ?? ""}`.toLowerCase().includes(s);
+    return !s || normalizeArabicName(`${invoiceNo(o.number)} ${o.customer_name ?? ""}`).includes(ns);
   });
 
   const shown = sortOrders(list, sort);
@@ -188,6 +207,7 @@ function Orders() {
   // What still has to be bought, gathered from every open order and grouped by item: one list to
   // take to the supplier, with who asked for it and how much.
   const shopping = useMemo(() => {
+    if (productsMissing) return [];
     const byItem = new Map<string, { name: string; unit: string | null; qty: number; people: Array<{ name: string; qty: number }> }>();
     for (const o of orders) {
       if (orderState(o) !== "open") continue;
@@ -201,9 +221,11 @@ function Orders() {
       }
     }
     return [...byItem.values()]
-      .filter((r) => !s || `${r.name} ${r.people.map((x) => x.name).join(" ")}`.toLowerCase().includes(s))
-      .sort((a, b) => a.name.localeCompare(b.name));
-  }, [orders, productsById, productsByName, s]);
+      .filter((r) => !s || normalizeArabicName(`${r.name} ${r.people.map((x) => x.name).join(" ")}`).includes(ns))
+      // ترتيب الأسماء بالعربي زي شاشة الأصناف والعملاء: `localeCompare` من غير لغة بتحط الهمزات
+      // (أ/إ/آ) كلها فوق بعض، فقايمة «محتاج شراء» بتترتب غير كل قايمة تانية في البرنامج.
+      .sort((a, b) => a.name.localeCompare(b.name, "ar"));
+  }, [orders, productsById, productsByName, s, productsMissing]);
 
   /** The number the order is sent to: the one saved with the order, else the customer's own. */
   const phoneFor = (o: Order) => o.customer_phone || customers.find((c) => c.id === o.customer_id)?.phone || null;
@@ -338,7 +360,11 @@ function Orders() {
               </div>
             ))}
             {shopping.length === 0 ? (
-              <EmptyState>{t("مفيش حاجة محتاجة شراء — كل أصناف الطلبيات موجودة")}</EmptyState>
+              productsMissing ? (
+                <NotLoadedState what={t("الأصناف")} queryKey={["products"]} />
+              ) : (
+                <EmptyState>{t("مفيش حاجة محتاجة شراء — كل أصناف الطلبيات موجودة")}</EmptyState>
+              )
             ) : null}
           </div>
         ) : null}
@@ -589,7 +615,9 @@ function OrderEditor({
   };
 
   const save = async () => {
-    if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) {
+    // **اليوم لازم يكون موجود**: `^\d{4}-\d{2}-\d{2}$` بتقبل «2026-13-45»، والطلبية بتتحفظ بتاريخ
+    // مش موجود — ووقتها القايمة بتقع وهي بتطبع التاريخ (١٩ ديسمبر ٢٠٢٦).
+    if (due && !isRealDay(due)) {
       toast.error(t("ميعاد التسليم يكون بالشكل 2026-12-05"));
       return;
     }
@@ -654,7 +682,7 @@ function OrderEditor({
             <Input className="h-11" value={customerName} onChange={(e) => { setCustomerName(e.target.value); setCustomerId(null); }} placeholder={t("اسم العميل")} />
             {customerName.trim() && !customerId ? (
               <div className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-xl border border-border bg-popover shadow-card">
-                {customers.filter((c) => c.name.toLowerCase().includes(customerName.trim().toLowerCase())).slice(0, 5).map((c) => (
+                {customers.filter((c) => normalizeArabicName(c.name).includes(normalizeArabicName(customerName.trim()))).slice(0, 5).map((c) => (
                   <button key={c.id} type="button" className="block w-full px-3 py-1.5 text-start text-sm" onClick={() => { setCustomerId(c.id); setCustomerName(c.name); setCustomerPhone(c.phone ?? null); }}>
                     {c.name}
                   </button>

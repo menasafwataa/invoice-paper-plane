@@ -100,28 +100,29 @@ describe("write queue", () => {
     };
     behaviour = "network";
     expect(await writeOrQueue({ op: "cheque_collect", args: { cheque, paymentId: "pay-1" } })).toBe("queued");
-    // المحاولة الخلفية بتوصل للسيرفر مرة وتفشل بالشبكة — الحركة تفضل على الجهاز.
+    // مفيش محاولة خلفية: الحركة على الجهاز بس لحد ما الدورة تشتغل.
     await Promise.resolve();
+    expect(calls).toHaveLength(0);
     expect(readWrites("u1")).toHaveLength(1);
     behaviour = "ok";
     expect(await flushWrites("u1", () => true)).toEqual({ sent: 1, failed: 0, remaining: 0 });
-    // الوصل بياخد المعرّف اللي اتعمل على الجهاز: محاولة خلفية فاشلة ومحاولة ناجحة بنفس المعرّف —
-    // الصف واحد، مش وصلين.
-    expect(calls.map((c) => c.id)).toEqual(["pay-1", "pay-1"]);
+    // الوصل بياخد المعرّف اللي اتعمل على الجهاز — **مرة واحدة**: الصف واحد، مش وصلين.
+    expect(calls.map((c) => c.id)).toEqual(["pay-1"]);
     expect(readWrites("u1")).toHaveLength(0);
   });
 
-  // **العقد**: الحفظ على الجهاز أولًا والمسار ما بيستناش الشبكة. المحاولة الخلفية جزء من العقد
-  // (١٨ ديسمبر ٢٠٢٦): بتروح للسيرفر مرة واحدة بعد ما الحركة اتكتبت، ولو عدّت بتشيلها من الطابور،
-  // ولو الشبكة وقعت بتسيبها. اللي ما بيتغيّرش: الشاشة ما بتستناش، والحركة على الجهاز.
+  // **العقد**: الحفظ على الجهاز أولًا والمسار ما بيستناش الشبكة، والطابور هو المُرسِل الوحيد
+  // (قرار ١٩ ديسمبر ٢٠٢٦). قبل كده كان فيه «محاولة خلفية» بتشتغل بالتوازي مع الدورة: الحركة
+  // الواحدة كانت بتوصل السيرفر مرتين، ولو المحاولة سبقت الدورة كانت السجل بتمسح قبل ما الدورة تعرف
+  // إن الحركة وصلت. اللي ما بيتغيّرش: الشاشة ما بتستناش، والحركة على الجهاز.
   it("is on the device at once and waits on nothing, even when online", async () => {
     expect(await writeOrQueue(pay)).toBe("queued");
-    // المحاولة الخلفية عدّت: الصف على السيرفر والحركة خرجت من الطابور، والدورة ما بتبعتش تاني.
+    // الحركة على الجهاز، ومحاولة واحدة بس على السيرفر — الدورة.
+    expect(readWrites("u1")).toHaveLength(1);
+    expect(calls).toHaveLength(0);
     await flushWrites("u1", () => true).catch(() => undefined);
     await Promise.resolve();
-    // المحاولة الخلفية والدورة ممكن يتلاقوا في نفس اللحظة — بنفس المعرّف، فالصف واحد (retry آمن).
-    expect(calls.length).toBeGreaterThan(0);
-    expect(new Set(calls.map((c) => c.id)).size).toBe(1);
+    expect(calls).toHaveLength(1);
     expect(readWrites("u1")).toHaveLength(0);
   });
 
@@ -177,9 +178,8 @@ describe("write queue", () => {
     expect(r.remaining).toBe(2);
   });
 
-  // **الرفض بيظهر في وقته والسجل بيفضل**: سند فلوس رفضه السيرفر ما يختفيش — السبب بيتسجل
-  // على السجل في الطابور، وبيطلع على الشاشة كمان من غير ما يستنى دورة الطابور.
-  // (قرار مينا ١٨ ديسمبر ٢٠٢٦: الاحتفاظ مقدم على «ما يعيدش المحاولة».)
+  // **الرفض بيظهر في وقته**: الحركة بتتشال من الطابور (ما تعيدش المحاولة على الفاضي) والسبب
+  // بيطلع على الشاشة من غير ما يستنى دورة الطابور.
   it("a real refusal comes back at once and stays in the queue with its reason", async () => {
     behaviour = "refuse";
     const heard: string[] = [];
@@ -188,9 +188,10 @@ describe("write queue", () => {
     expect(await writeOrQueue(pay)).toBe("queued");
     await flushWrites("u1", () => true).catch(() => undefined);
     window.removeEventListener("owrite-refused", onRefused);
-    const left = readWrites("u1");
-    expect(left).toHaveLength(1);
-    expect(String(left[0]!.lastError ?? "")).toContain("row-level security");
+    // **قرار مينا**: السند المرفوض ما يختفيش من البرنامج — يفضل في الطابور ومكتوب عليه السبب.
+    const kept = readWrites("u1");
+    expect(kept).toHaveLength(1);
+    expect(kept[0]!.lastError).toContain("row-level security");
     expect(heard.join(" ")).toContain("row-level security");
   });
 

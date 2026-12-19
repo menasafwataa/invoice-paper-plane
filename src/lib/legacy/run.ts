@@ -85,6 +85,14 @@ function commitError(where: string, err: unknown): Error {
   if (e?.code === "PGRST202" || e?.code === "42883" || /could not find the function|does not exist/i.test(e?.message ?? "")) {
     return new Error("لازم تشغّل ملف الـ SQL الجديد (commit_legacy_chunk) في محرر Supabase الأول، وبعدها كمّل الاستيراد.");
   }
+  // **رسالة القاعدة الإنجليزية ما توصلش للمستخدم**: تصادم أرقام الفواتير كان بيطلع
+  // `duplicate key value violates unique constraint "invoices_company_number"` بالإنجليزي
+  // (١٨ ديسمبر ٢٠٢٦). بقى يتقال بالعربي مع الخطوة اللي يعملها.
+  if (e?.code === "23505" || /duplicate key value/i.test(e?.message ?? "")) {
+    return new Error(
+      "فيه أرقام فواتير في الحساب بنفس أرقام الاستيراد (ق-...). الاستيراد ما كتبش حاجة في الدفعة دي. امسح فواتير الاستيراد السابقة أو ابدأ من نسخة نضيفة، وبعدها جرّب تاني.",
+    );
+  }
   return describeError(where, err);
 }
 
@@ -202,7 +210,11 @@ export async function runImport(
     zero_customers: 500,
     zero_suppliers: 500,
   };
-  const TARGETS: Target[] = ["zero_customers", "zero_suppliers", "products", "customers", "suppliers", "invoices", "invoice_items", "payments"];
+  // **التصفير آخر حاجة** (١٩ ديسمبر ٢٠٢٦). كان في الأول، وكل دفعة بتتثبت لوحدها: فلو أي دفعة
+  // بعديه فشلت (نت قطع، ٥٢٢، رقم مكرر، الشاشة اتقفلت) أو المستخدم لغى الاستيراد، كانت أرصدة
+  // العملاء والموردين **صفر في القاعدة** والسجل اللي يعوّضها ماوصلش — والشاشة تقول «ما اتمسحش حاجة».
+  // مفيش اعتماد عليه قبل الفواتير: التصفير تحديث على صف العميل، والاستكمال بيبعته تاني بأمان.
+  const TARGETS: Target[] = ["products", "customers", "suppliers", "invoices", "invoice_items", "payments", "zero_customers", "zero_suppliers"];
 
   const totalRows = TARGETS.reduce((n, t) => n + rowsByTarget[t].length, 0);
   let uploadedRows = 0;
@@ -354,15 +366,22 @@ export async function discardImport(storageKey: string): Promise<void> {
  * بتخص الملف نفسه، والاستئناف بيبقى ليه معنى واحد: نفس الملف، بعد انقطاع.
  */
 export async function fileFingerprint(buffer: ArrayBuffer): Promise<string> {
+  // **آخر الملف جزء من البصمة**: كان أول ميجا بس، فملفين ٢ ميجا بيتختلفوا عند ١٫٥ ميجا كانوا
+  // ياخدوا نفس البصمة والاستئناف يخلط بيانات ملفين (١٨ ديسمبر ٢٠٢٦). بقى: أول ميجا + آخر ميجا
+  // + الطول الكلي.
   const head = buffer.slice(0, Math.min(buffer.byteLength, 1024 * 1024));
+  const tailStart = Math.max(0, buffer.byteLength - 1024 * 1024);
+  const tail = buffer.slice(tailStart);
+  const whole = new Uint8Array(head.byteLength + tail.byteLength);
+  whole.set(new Uint8Array(head), 0);
+  whole.set(new Uint8Array(tail), head.byteLength);
   const c = (globalThis as { crypto?: Crypto }).crypto;
   if (c?.subtle) {
-    const digest = await c.subtle.digest("SHA-256", head);
+    const digest = await c.subtle.digest("SHA-256", whole);
     return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
   }
   // متصفح قديم بلا SubtleCrypto: طول الملف + بصمة بايتات بسيطة.
   let h = 0;
-  const view = new Uint8Array(head);
-  for (let i = 0; i < view.length; i += 97) h = (h * 31 + view[i]!) | 0;
+  for (let i = 0; i < whole.length; i += 97) h = (h * 31 + whole[i]!) | 0;
   return `${buffer.byteLength}-${(h >>> 0).toString(16)}`;
 }

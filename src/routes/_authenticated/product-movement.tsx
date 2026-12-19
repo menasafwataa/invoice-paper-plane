@@ -12,9 +12,9 @@ import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { negativeStockNote, openingNote } from "@/lib/movement-notes";
-import { baseQtyOf, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
-import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty } from "@/lib/format";
-import { INVOICE_TYPE_LABELS } from "@/lib/types";
+import { baseQtyOf, inDayWindow, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
+import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty, moneyWithCurrency } from "@/lib/format";
+import { INVOICE_TYPE_LABELS, formatStockQty } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { useBranchView } from "@/lib/branch-view";
 import { BranchLine } from "@/components/app/BranchScope";
@@ -24,6 +24,7 @@ import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, ty
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 /**
  * الحركة اللي اتكتبت على الجهاز واتطبقت على القاعدة بعدين بأكتر من دقيقة: الفرق بيتعرض،
@@ -62,7 +63,17 @@ export const Route = createFileRoute("/_authenticated/product-movement")({
   component: ProductMovement,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * حركة الصنف: صلاحية «المخزون».
+ */
 function ProductMovement() {
+  const denied = useDenied("stock", "حركة الصنف");
+  if (denied) return denied;
+  return <ProductMovementBody />;
+}
+
+function ProductMovementBody() {
   const { id } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   // نفس المصدر اللي الرئيسية والبيع بيقروا منه: الكمية شاملة اللي في الطابور.
@@ -99,7 +110,9 @@ function ProductMovement() {
     // صفوف السجل (جرد/تعديل/رصيد أول المدة)، فكان «رصيد أول الفترة» يطلع مساوي للرصيد الحالي
     // وأول سطر في القايمة تحته يقول رقم تاني (٩٥ فوق و«٨٥ ← ٩٥» تحت — ١٨ ديسمبر ٢٠٢٦).
     const { moves: invMoves, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
-    const inWin = (iso: string) => !win || (new Date(iso).getTime() >= new Date(`${win.from}T00:00:00`).getTime() && new Date(iso).getTime() <= new Date(`${win.to}T23:59:59.999`).getTime());
+    // نفس حدود `movementWindow` بالظبط (أيام القاهرة): التحويلات وصفوف الطابور كانت بتتفلتر بنص
+    // ليل الموبايل، فكانت تختلف عن سطور الفواتير في نفس القايمة ونفس الفترة.
+    const inWin = (iso: string) => inDayWindow(iso, win);
     const transferRows = transferMovements(selected.id, transfers ?? [], whName).filter((m) => inWin(m.date));
     const pendingInWin = pendingRows.filter((m) => inWin(m.date));
     const moves = [...invMoves, ...transferRows, ...pendingInWin].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
@@ -117,10 +130,13 @@ function ProductMovement() {
     // التاني اتغذّى بصفوف الفترة بس، الجرد اللي قبل الفترة كان بيتحسب «مفسّر» ويتغيّر الرقم بمجرد
     // تغيير الفترة — وهو مطبوع تحت عنوان «قبل أي فاتورة أو تحويل» (١٨ ديسمبر ٢٠٢٦).
     const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(Number(selected.qty), all), log) : 0;
-    const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote} • ${formatQty(m.transferQty ?? 0)}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
+    const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
     // السطر بيقول الكمية بالوحدة اللي اتباعت بيها، ومعاها أثرها على الرصيد بالوحدة الأساسية.
     const moveQty = (m: (typeof moves)[number]) => {
-      if (m.kind === "transfer") return `0 ${selected.unit}`;
+      // **التحويل بيكتب كميته**: كان بيرجع «0» في الورق وفي الواتساب — السطر بيقول «تحويل بين
+      // المخازن» واللي تحته «0 كرتونة»، مع إن التحويل مالوش أثر على رصيد الصنف الكلي مش لأنه صفر
+      // كمية (١٩ ديسمبر ٢٠٢٦).
+      if (m.kind === "transfer") return `${formatQty(m.transferQty ?? 0)} ${selected.unit}`;
       const qty = m.inQty > 0 ? m.inQty : m.outQty;
       const factor = Number(m.unitFactor) || 1;
       const own = `${m.inQty > 0 ? "+" : "-"}${formatQty(qty)} ${m.unit ?? selected.unit}`;
@@ -209,6 +225,13 @@ function ProductMovement() {
                 <p className={`font-bold ${Number(row.log.delta) > 0 ? "text-success" : "text-destructive"}`}>
                   <SignedQty value={Number(row.log.delta)} />
                 </p>
+                {/* **الفرق بالفلوس**: سطر الجرد كان بيقول الكمية بس، والواحد مش عارف ٦ قطع ناقصة
+                    معناهم كام من رأس المال (مينا، ١٩ ديسمبر ٢٠٢٦). */}
+                {Number(selected.cost_price) > 0 && Number(row.log.delta) !== 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {moneyWithCurrency(Number(row.log.delta) * Number(selected.cost_price), settings)}
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}
                 </p>
@@ -222,7 +245,8 @@ function ProductMovement() {
               </div>
               <div className="text-end">
                 <p className="font-bold text-muted-foreground">
-                  {formatQty(row.move.transferQty ?? 0)} {selected.unit}
+                  {/* نفس الوحدة اللي كل شاشة بتعرض بيها: «٣ كرتونة» مش «٣٦ قطعة». */}
+                  {formatStockQty({ ...selected, qty: Number(row.move.transferQty ?? 0) })}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}

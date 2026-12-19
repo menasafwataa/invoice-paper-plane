@@ -10,7 +10,7 @@ import type { Visit } from "@/lib/types";
 import { usePendingInvoices, useVisitsWithPending } from "@/lib/pending";
 import { PeriodPicker, newPeriod, periodLabel, periodWindow, todayKey, type PeriodState } from "@/components/app/PeriodPicker";
 import { dayStart } from "@/lib/accounting";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatTime } from "@/lib/format";
 import { isSameCairoDay } from "@/lib/visits";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { useBranchView } from "@/lib/branch-view";
@@ -22,8 +22,10 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
+import { normalizeArabicName } from "@/lib/party-search";
 import { visitsCount } from "@/lib/visits-count";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/visits")({
   head: () => ({
@@ -47,7 +49,17 @@ export const Route = createFileRoute("/_authenticated/visits")({
 });
 
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الزيارات: صلاحية «الزيارات».
+ */
 function Visits() {
+  const denied = useDenied("visits", "الزيارات");
+  if (denied) return denied;
+  return <VisitsBody />;
+}
+
+function VisitsBody() {
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   // The rows the server has plus the ones still on the device: a visit recorded with no signal
   // stays on the list through a reload, not only until the page is drawn again.
@@ -57,6 +69,10 @@ function Visits() {
   const visits = filterByBranch(allVisits, branchView);
   // Nothing saved and no answer from the server is not "nobody was visited".
   const notLoaded = useNotLoaded("visits");
+  // **قايمة العملاء مش على الجهاز ≠ كلهم اتزاروا**: `remaining` كانت بتتحسب من قايمة فاضية
+  // فبتطلع «الباقي 0» و«كل العملاء اتزاروا النهارده — ممتاز!» (١٨ ديسمبر ٢٠٢٦).
+  const customersMissing = useNotLoaded("customers");
+  const listsMissing = notLoaded || customersMissing;
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -112,7 +128,12 @@ function Visits() {
   for (const v of today) noteVisit(v.customer_id, v.visited_at);
   for (const i of invoiceVisits) noteVisit(i.party_id, i.created_at);
   const s = search.trim().toLowerCase();
-  const matches = (name: string | null | undefined, phone?: string | null) => !s || `${name ?? ""} ${phone ?? ""}`.toLowerCase().includes(s);
+  // البحث بالعربي بيتوحّد زي شاشة العملاء والأصناف: «احمد» بيلاقي «أحمد» و«فاطمه» بيلاقي «فاطمة».
+  // كان `.toLowerCase().includes` على الحروف زي ما هي، فالاسم المكتوب من غير همزة ما بيلاقيش صاحبه
+  // والعميل بيدخل تاني في «الباقي» (١٩ ديسمبر ٢٠٢٦).
+  const ns = normalizeArabicName(s);
+  const matches = (name: string | null | undefined, phone?: string | null) =>
+    !s || normalizeArabicName(`${name ?? ""} ${phone ?? ""}`).includes(ns);
   // **العميل الموقوف مش في قايمة الزيارات**: «مش شغال معاه» معناه ما يتزارش ولا يتطلب منه فلوس
   // (١٨ ديسمبر ٢٠٢٦).
   const activeCustomers = customers.filter((c) => (c as { active?: boolean | null }).active !== false);
@@ -139,9 +160,12 @@ function Visits() {
   const visitCountOf = (id: string) =>
     today.filter((v) => v.customer_id === id).length + invoiceVisits.filter((i) => i.party_id === id).length;
   // One day: the time. A longer period: the date and time of the last visit, and how many times.
+  // ساعة الزيارة بتوقيت القاهرة زي باقي البرنامج. كانت `toLocaleTimeString` من غير `timeZone`،
+  // فاليوم بيتحسب بالقاهرة والساعة اللي جنبه بتوقيت الموبايل: موبايل بتوقيت تاني بيعرض ساعة غير
+  // اللي الزيارة اتسجلت بيها، ونفس القايمة بتغيّر الساعة لما تحوّل لفترة أطول (١٩ ديسمبر ٢٠٢٦).
   const whenText = (iso: string, id?: string) =>
     isToday
-      ? new Date(iso).toLocaleTimeString("ar-EG-u-nu-latn", { hour: "2-digit", minute: "2-digit" })
+      ? formatTime(iso)
       : `${formatDateTime(iso)}${id && visitCountOf(id) > 1 ? ` (${visitCountOf(id)} ${t("زيارات")})` : ""}`;
 
   const mark = async (id: string, name: string) => {
@@ -195,7 +219,7 @@ function Visits() {
           className={`rounded-xl border p-3 text-center shadow-card ${view === "remaining" ? "border-warning bg-warning/10" : "border-border bg-card"}`}
         >
           <p className="text-[11px] text-muted-foreground">{t("الباقي")}</p>
-          <p className="mt-1 text-xl font-bold text-warning">{visitsCount(remaining.length, windowInvoicesMissing)}</p>
+          <p className="mt-1 text-xl font-bold text-warning">{visitsCount(remaining.length, windowInvoicesMissing || customersMissing)}</p>
           <p className="mt-0.5 text-[10px] text-muted-foreground">{t("اضغط للعرض")}</p>
         </button>
       </div>
@@ -225,8 +249,8 @@ function Visits() {
           </div>
         ))}
         {remaining.length === 0 &&
-          (notLoaded ? (
-            <NotLoadedState what={t("الزيارات")} queryKey={["visits"]} />
+          (listsMissing ? (
+            <NotLoadedState what={t("العملاء")} queryKey={customersMissing ? ["customers"] : ["visits"]} />
           ) : (
             <EmptyState>{isToday ? t("كل العملاء اتزاروا النهارده — ممتاز!") : t("كل العملاء اتزاروا في الفترة دي")}</EmptyState>
           ))}

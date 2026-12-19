@@ -45,6 +45,8 @@ import type { ProofOutcome } from "./list-completeness";
 import { activeBranchId, activeCompanyId } from "./scope";
 import { scopeKey } from "./rep-scope";
 import { formatMoney, invoiceNo, moneyWithCurrency, round2 } from "./format";
+import { lineTotal } from "./line-total";
+import { allowsOnDevice } from "./permission-gate";
 import { t } from "./i18n";
 import type {
   ActivityEntry,
@@ -208,7 +210,9 @@ export const INVOICE_DOWNLOAD_COLS =
   // `created_by` اتضاف في P57: فلتر المندوب على نسخة الجهاز بيقراه. ٣٦ بايت في الصف.
   // `branch_id` اتضاف في P60: تسوية المندوب وأداء المناديب بيتحسبوا على الجهاز من المستندات المحفوظة،
   // ومن غير فرع الفاتورة ما ينفعش نفلتر على الفرع. عمود صغير على كل صف.
-  "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id,created_by,branch_id";
+    // `discount_kind`/`discount_pct`: الشاشة بتكتبهم والقاعدة بتخزنهم، وكانوا ناقصين من أعمدة التنزيل —
+  // ففاتورة بخصم نسبة ترجع من نسخة الجهاز «مبلغ»، وتعديل الكمية يحسب الخصم غلط (١٨ ديسمبر ٢٠٢٦).
+  "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,discount_kind,discount_pct,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id,created_by,branch_id";
 /**
  * The line, as the phone needs it: what the paper prints, what the profit is counted from, and what
  * ties it to its invoice and product. `promo_id/kind` and `created_at` (the invoice carries the date)
@@ -225,12 +229,31 @@ export const PRODUCT_DOWNLOAD_COLS =
 export const productsQuery = () =>
   queryOptions({
     queryKey: ["products"],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      /**
+       * **التكلفة ما تنزلش على جهاز من غير ما يكون مسموح له بيها.**
+       *
+       * `purchase_cost` معرّفة في القاعدة (`20261219210000`)، و`productsQuery` كانت بتنزّل
+       * `cost_price` لكل دور — فالصندوق كان مفتوح على الورق ومقفول في الجدول. دلوقتي العمود ما
+       * بيتطلبش أصلًا من السيرفر لغير المسموح له: مش نسخة مخبّية، ولا نسخة تتقري بعدين.
+       *
+       * والأرباح بتقرا من نفس البيانات: من غير تكلفة، `lineHasCost` بترجّع false وكل بند بيتحسب
+       * «من غير تكلفة»، فالشاشة تقول **«مش معروف»** — مش صفر (وصفر = ربح كامل، وهو رقم غلط).
+       */
+      const uid = await currentUserId().catch(() => null);
+      const owner = roleOnDevice(uid) === "owner";
+      const allowed = owner || allowsOnDevice(uid, "purchase_cost");
+      const cols = (allowed
+        ? PRODUCT_DOWNLOAD_COLS
+        : PRODUCT_DOWNLOAD_COLS.split(",")
+            .filter((c) => c !== "cost_price")
+            .join(",")) as typeof PRODUCT_DOWNLOAD_COLS;
+      return withOfflineFallback(
         "products",
-        (signal) => fetchAllRows<Product>("products", PRODUCT_DOWNLOAD_COLS, "name", true, signal),
+        (signal) => fetchAllRows<Product>("products", cols, "name", true, signal),
         [] as Product[],
-      ),
+      );
+    },
   });
 
 export type ProductCategory = { id: string; company_id: string; name: string; created_at: string };
@@ -1084,6 +1107,10 @@ export interface PurchaseLineRow {
   product_name: string;
   product_id: string | null;
   price: number;
+  /** كام وحدة أساس في وحدة سطر الشراء (كرتونة ٢٠ ⇒ ٢٠). ١ لما مش معروف. */
+  unit_factor: number;
+  /** خصم سطر الشراء بالنسبة المئوية، ٠–١٠٠. */
+  discount: number;
   created_at: string;
   party_name: string | null;
 }
@@ -1107,7 +1134,11 @@ export async function fetchPurchaseLines(
   let q = supabase
     .from("invoice_items")
     .select(
-      "product_name, product_id, price, created_at, invoices!inner(invoice_type, party_name, created_at)",
+      // **`unit_factor` و`discount` لازم يكونوا هنا** (باني الفواتير، ١٩ ديسمبر ٢٠٢٦): سطر شراء
+      // سعره ٦٠٠ للكرتونة ومعاملها ٢٠ يعني ٣٠ للقطعة. من غير الحقلين، إصلاح «آخر سعر شراء بالوحدة
+      // الأساس» كان بيقسم على `undefined` ⇒ بيحسب ٦٠٠ للقطعة، وقيمة المخزون والربح على كل بيعة بعدها
+      // بتطلع غلط (١٠ كراتين = ١٢٠٬٠٠٠ بدل ٦٬٠٠٠). والخصم كان بيتجاهَل كمان.
+      "product_name, product_id, price, unit_factor, discount, created_at, invoices!inner(invoice_type, party_name, created_at)",
     )
     .eq("invoices.invoice_type", "purchase")
     .order("created_at", { ascending: false })
@@ -1123,6 +1154,8 @@ export async function fetchPurchaseLines(
       product_name: string | null;
       product_id: string | null;
       price: number | null;
+      unit_factor: number | null;
+      discount: number | null;
       created_at: string;
       invoices: { party_name: string | null; created_at: string } | null;
     };
@@ -1130,6 +1163,9 @@ export async function fetchPurchaseLines(
       product_name: row.product_name ?? "",
       product_id: row.product_id,
       price: Number(row.price) || 0,
+      // معامل ٠ أو مش موجود = ١، وأي خصم بيتقيّد بين ٠ و١٠٠.
+      unit_factor: Number(row.unit_factor) || 1,
+      discount: Math.min(Math.max(Number(row.discount) || 0, 0), 100),
       created_at: row.invoices?.created_at ?? row.created_at,
       party_name: row.invoices?.party_name ?? null,
     };
@@ -1834,9 +1870,15 @@ export type ChequeDraft = Pick<
   "customer_id" | "customer_name" | "amount" | "cheque_number" | "bank" | "due_date" | "notes"
 >;
 
-export async function saveCheque(c: ChequeDraft) {
-  const { data, error } = await fromAny("cheques").insert(c).select("id");
+export async function saveCheque(c: ChequeDraft, newId?: string) {
+  // معرّف من الجهاز زي السند: الطابور والفحص السريع بيبعتوا نفس المستند مرتين، وبنفس المعرّف
+  // التاني بيقع على الأول (كان شيك ٥٠٠٠ يطلع صفين = ١٠٠٠٠ في شاشة الشيكات).
+  const { data, error } = newId
+    ? await fromAny("cheques").upsert({ id: newId, ...c }, { onConflict: "id", ignoreDuplicates: true }).select("id")
+    : await fromAny("cheques").insert(c).select("id");
   if (error) throw error;
+  // إعادة المحاولة بنفس المعرّف: الصف موجود، وده نجاح مش رفض.
+  if (newId && (!data || (data as unknown[]).length === 0)) return;
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
@@ -1877,7 +1919,11 @@ export function collectedOn(now: Date = new Date()): string {
  * money is already there - not a failure.
  */
 export async function collectCheque(c: Cheque, paymentId?: string) {
-  const day = collectedOn();
+  // **يوم التحصيل هو يوم الضغط، مش يوم المزامنة.** الشيك اللي بيتحصّل أوفلاين بيتسجل على يوم الضغط
+  // على الشاشة (`pendingAsPayments` بتقرا `w.createdAt`)، ولما الطابور يتزامن بعدين كان السند
+  // و`collected_at` بيتكتبوا بالنهاردة: تحصيل ٣٠ ديسمبر بيتزامن ٢ يناير ينتقل من ديسمبر ليناير في
+  // كشف العميل وفي كارت «محصل الشهر ده» (١٨ ديسمبر ٢٠٢٦). يوم الضغط هو اللي بيمشي.
+  const day = c.collected_at ? chequeDay(cairoDay(c.collected_at)) : collectedOn();
   const { data, error } = await fromAny("payments")
     .insert({
       ...(paymentId ? { id: paymentId } : {}),
@@ -2053,13 +2099,17 @@ export const priceListPricesForQuery = (listId: string | null) =>
     },
   });
 
-export async function savePriceList(name: string, id?: string) {
+export async function savePriceList(name: string, id?: string, newId?: string) {
   const clean = name.trim();
   if (!clean) throw new Error("الاسم فاضي");
   const { data, error } = id
     ? await fromAny("price_lists").update({ name: clean }).eq("id", id).select("id")
-    : await fromAny("price_lists").insert({ name: clean }).select("id");
+    : newId
+      ? await fromAny("price_lists").upsert({ id: newId, name: clean }, { onConflict: "id", ignoreDuplicates: true }).select("id")
+      : await fromAny("price_lists").insert({ name: clean }).select("id");
   if (error) throw error;
+  // إعادة المحاولة بنفس المعرّف: القايمة موجودة، وده نجاح مش رفض.
+  if (!id && newId && (!data || (data as unknown[]).length === 0)) return;
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
@@ -2072,12 +2122,21 @@ export async function deletePriceList(id: string) {
 
 /** قايمة واحدة افتراضية للشركة: تعليم واحدة بيشيل العلامة من الباقي. */
 export async function setDefaultPriceList(id: string) {
+  // الافتراضية الحالية بتتقرا الأول: لو التحديث الجديد رجع صفر صفوف، بنرجّعها زي ما كانت بدل ما
+  // نسيب الشركة بلا قايمة افتراضية (الفاتورة الجديدة كانت تاخد سعر الصنف مش سعر القايمة).
+  const { data: before } = await fromAny("price_lists").select("id").eq("is_default", true);
+  const previous = (before as Array<{ id?: string }> | null)?.[0]?.id ?? null;
   const { error: clear } = await fromAny("price_lists")
     .update({ is_default: false })
     .eq("is_default", true);
   if (clear) throw clear;
-  const { error } = await fromAny("price_lists").update({ is_default: true }).eq("id", id);
+  const { data, error } = await fromAny("price_lists").update({ is_default: true }).eq("id", id).select("id");
   if (error) throw error;
+  if (!data || (data as unknown[]).length === 0) {
+    // القايمة مش على السيرفر: نرجّع الافتراضية القديمة، والخطأ يظهر للمستخدم.
+    if (previous) await fromAny("price_lists").update({ is_default: true }).eq("id", previous);
+    throw new NotAllowedError("no rows");
+  }
 }
 
 /** سعر صنف في قايمة: يتحفظ أو يتعدل، وسعر صفر معناه «مش في القايمة». */
@@ -2175,9 +2234,9 @@ export function invoiceFromQueued(q: QueuedInvoice): Invoice {
     extra_charges: q.invoice.extra_charges ?? [],
     extra_total: (q.invoice.extra_charges ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0),
     total: q.invoice.total,
-    paid_amount:
-      (q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount) +
-      (q.extraPayment?.amount ?? 0),
+    // سند الزيادة بيتحسب سند لوحده (`pendingExtraPayments`)، مش مدفوع على الفاتورة: الفاتورة كانت
+    // تطبع «مدفوع ١٣٠٠» على إجمالي ١٠٠٠ والسيرفر يحفظ ١٠٠٠ + سند ٣٠٠ (عيب ١١، ١٨ ديسمبر ٢٠٢٦).
+    paid_amount: q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount,
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,
@@ -2421,6 +2480,11 @@ export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>,
   }
 
   const cid = companyId ?? activeCompanyId();
+  // حقول الشركة ومعرف الشركة مش معروف: الدالة كانت بترجع نجاح والطابور بيمسح التغيير كأنه اتبعت،
+  // فاسم المحل يفضل القديم والمستخدم شاف «تم الحفظ». الفشل هنا بيخلي التغيير في الطابور.
+  if (!cid && Object.keys(companyPatch).length > 0) {
+    throw new Error("الشركة مش معروفة على الجهاز — إعدادات الشركة ما اتحفظتش، هتتحفظ لما الشركة تتحدد");
+  }
   if (cid && Object.keys(companyPatch).length > 0) {
     const { error } = await fromAny("company_settings").upsert(
       { company_id: cid, ...companyPatch },
@@ -2506,15 +2570,8 @@ function invoiceLines(items: InvoiceItem[]) {
  * `line_cost_freeze`): السعر 10.005 بيتحفظ 10.01، فالسطر لازم يتحسب من 10.01 مش من الرقم الخام —
  * وإلا الشاشة تقول 20.01 والقاعدة تقول 20.02 على نفس السطر.
  */
-export function lineTotal(qty: number, price: number, discountPct = 0): number {
-  const d = Math.min(Math.max(Number(discountPct) || 0, 0), 100);
-  const q = Math.round((Number(qty) || 0) * 1000) / 1000;
-  const p = Math.round((Number(price) || 0) * 100) / 100;
-  // **نفس تقريب Postgres** (`round(v_qty * v_price * (1 - v_disc/100), 2)`): `Math.round(x*100)/100`
-  // بيسيب قرش أقل في حالات زي 19.5×53.91 (ورق 1,051.24 · قاعدة 1,051.25) — والفاتورة المطبوعة
-  // بإجمالي غير المحفوظ، وأوفلاين الرقم بيتغيّر قرش بصمت لحظة المزامنة (١٨ ديسمبر ٢٠٢٦).
-  return round2(q * p * (1 - d / 100));
-}
+// **معادلة السطر الواحدة** في `line-total.ts`: العروض بتستعملها من غير ما تستورد `data` كله.
+export { lineTotal };
 
 /**
  * Calls a database function the generated types do not know yet. It must be called as a method of
@@ -2774,6 +2831,24 @@ export class KindSwitchError extends Error {
   }
 }
 
+/** نص رفض السيرفر للتعديل المبني على نسخة قديمة (migration 20261219300000). */
+const STALE_EDIT_RE = /اتعدلت على جهاز تاني/;
+
+/**
+ * الفاتورة اتعدلت على جهاز تاني بعد ما الشاشة دي فتحتها.
+ *
+ * القرار (المنسّق، ١٩ ديسمبر ٢٠٢٦): **رفض واضح، مش دمج**. التعديل مبني على نسخة قديمة، فتنفيذه
+ * بيمسح شغل الجهاز التاني في صمت — والشاشتين بتقولوا «اتحفظت». السيرفر بيرفض قبل أي كتابة،
+ * والتطبيق بيقول السبب ويفتح النسخة الجديدة.
+ */
+export class StaleEditError extends Error {
+  constructor(message: string, cause?: unknown) {
+    super(message);
+    this.name = "StaleEditError";
+    this.cause = cause;
+  }
+}
+
 /**
  * Edits an invoice (number and date stay). Stock is corrected by the database.
  *
@@ -2792,6 +2867,7 @@ export async function updateInvoice(
   id: string,
   invoice: Partial<NewInvoice>,
   items: InvoiceItem[],
+  expectedUpdatedAt?: string | null,
 ): Promise<Invoice> {
   const wanted = invoice.invoice_type;
   const sale = (t: string | undefined | null) => t === "cash_sale" || t === "credit_sale";
@@ -2818,12 +2894,22 @@ export async function updateInvoice(
       }
     }
   }
-  const { data, error } = await supabase.rpc("update_invoice", {
+  // النسخة اللي الشاشة فتحتها هي `updated_at` بتاع الفاتورة، والقاعدة بتقارنها بالصف زي ما هو
+  // دلوقتي قبل أي كتابة. `null` = نداء معندوش نسخة يقارنها (تعديل خارج من الطابور أوفلاين)،
+  // والقاعدة بتعدّيه — الأوفلاين ما بيضيعش شغل بسببه.
+  const { data, error } = await supabase.rpc("update_invoice_v2", {
     p_id: id,
     p_invoice: invoice as never,
     p_items: invoiceLines(items),
+    p_expected: expectedUpdatedAt ?? null,
   });
-  if (error) throw error;
+  if (error) {
+    const code = (error as { code?: string }).code;
+    if (STALE_EDIT_RE.test(String(error.message ?? "")) || code === "40001") {
+      throw new StaleEditError(String(error.message ?? "stale edit"), error);
+    }
+    throw error;
+  }
   return data as unknown as Invoice;
 }
 
@@ -2984,8 +3070,13 @@ export async function updatePayment(
 
 export async function saveExpense(e: Omit<Expense, "id" | "created_at"> & { id?: string }) {
   // fromAny: receipt_path is newer than the generated Database types.
-  const { error } = await fromAny("expenses").insert(e);
+  // الصف بيرجع: الطابور بيكتب بعده `expense_update` يربط صورة الإيصال بـ`receipt_path`، وكان
+  // `insert` من غير `select` بيرجّع `void` فالمعرّف دايمًا `undefined` والصورة تفضل في مخزن الجهاز.
+  // `upsert` بنفس المعرّف: إعادة المحاولة بعد رد ضايع بتقع على نفس الصف مش بصف تاني.
+  const { data, error } = await fromAny("expenses").upsert(e, { onConflict: "id", ignoreDuplicates: true }).select("id");
   if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as { id?: string } | null | undefined;
+  return row ?? (e.id ? { id: e.id } : undefined);
 }
 
 /** Corrects a recorded expense in place, so a wrong amount does not mean delete and retype. */
@@ -3046,8 +3137,11 @@ export const warehousesQuery = () =>
       withOfflineFallback(
         "warehouses",
         async (): Promise<Warehouse[]> => {
+          // دلو «من غير مخزن» مش مخزن بيتختار: صفوفه بتظهر كـ`unplaced` جنب رقم الفرع، ومش
+          // بيدخل قوايم المخازن ولا التحويلات.
           const { data, error } = await fromAny("warehouses")
             .select("*")
+            .neq("kind", "unplaced")
             .order("created_at", { ascending: true });
           if (error) throw error;
           return (data ?? []) as Warehouse[];
@@ -3085,32 +3179,34 @@ export async function stockCountLanded(clientId: string): Promise<boolean> {
  * الكمية المعدودة لصنف واحد من جرد معتمد، وبيرجّع الحركة اللي اتطبقت فعلاً (قبل/بعد) —
  * مش الرقمين اللي اتكتبوا في الشاشة، لأن حركة تانية ممكن تكون عدّت في النص.
  */
-export async function setProductQty(id: string, qty: number, base?: number): Promise<{ before: number; after: number }> {
-  // No base (an older queued count): the number is written as it is.
-  if (base === undefined) {
-    const { data: beforeRow, error: beforeError } = await fromAny("products").select("qty").eq("id", id).maybeSingle();
-    if (beforeError) throw beforeError;
-    const before = Number((beforeRow as { qty?: number } | null)?.qty) || 0;
-    const { data, error } = await fromAny("products").update({ qty }).eq("id", id).select("id");
-    if (error) throw error;
-    // A server that refuses the row answers with no error and no rows: that is not a saved count.
-    if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
-    return { before, after: qty };
-  }
-  // A count is a difference against the quantity it was taken from, so a sale or a purchase that
-  // landed since then survives. The write only goes through if the quantity is still the one just
-  // read, otherwise it reads again: two devices can never overwrite each other's movement.
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const { data: row, error: readError } = await fromAny("products").select("qty").eq("id", id).maybeSingle();
-    if (readError) throw readError;
-    if (!row) throw new NotAllowedError("no rows");
-    const now = Number((row as { qty: number }).qty) || 0;
-    const target = Math.round((qty + (now - base)) * 1000) / 1000;
-    const { data, error } = await fromAny("products").update({ qty: target }).eq("id", id).eq("qty", now).select("id");
-    if (error) throw error;
-    if (data && (data as unknown[]).length > 0) return { before: now, after: target };
-  }
-  throw new Error("stock moved while counting");
+export async function setProductQty(
+  id: string,
+  qty: number,
+  base?: number,
+  opts?: {
+    /** المخزن اللي اتعدّ فيه. `null` لجرد الشركة: الفرق بيروح دلو «من غير مخزن». */
+    warehouseId?: string | null;
+    /** معرّف الطابور: إعادة الإرسال بعد رد ضايع ما تطبّقش الجرد تاني. */
+    clientId?: string;
+    reference?: string | null;
+  },
+): Promise<{ before: number; after: number }> {
+  // نداء واحد على السيرفر: قفل على الصنف، الكمية، وتخصيص الفرق على المخزن، وسطر الحركة — في
+  // معاملة واحدة. قبل كده الكمية والحركة كانوا نداءين، وقطع الاتصال بينهم كان بيخلّي إعادة الإرسال
+  // تطبّق الجرد مرتين. والقاعدة كانت بتحمّل الفرق على المخزن الرئيسي مهما كان اللي اتعدّ فيه.
+  const { data, error } = await supabase.rpc("apply_stock_count" as never, {
+    p_product: id,
+    p_qty: qty,
+    p_base: base ?? qty,
+    p_warehouse: opts?.warehouseId ?? null,
+    p_client_id: opts?.clientId ?? null,
+    p_reference: opts?.reference ?? null,
+  } as never);
+  if (error) throw error;
+  const row = (Array.isArray(data) ? data[0] : data) as { qty_before?: number; qty_after?: number } | null | undefined;
+  // سيرفر رفض الصف بيرجّع بلا خطأ وبلا صفوف: ده مش جرد محفوظ.
+  if (!row) throw new NotAllowedError("no rows");
+  return { before: Number(row.qty_before) || 0, after: Number(row.qty_after) || 0 };
 }
 
 /**
@@ -3601,9 +3697,14 @@ export const promotionsQuery = () =>
       ),
   });
 
-export async function savePromotion(p: Omit<Promotion, "id" | "created_at"> & { id?: string }) {
+export async function savePromotion(p: Omit<Promotion, "id" | "created_at"> & { id?: string }, newId?: string) {
   const { id, ...row } = p;
-  const q = id ? fromAny("promotions").update(row).eq("id", id) : fromAny("promotions").insert(row);
+  // معرّف من الجهاز للعرض الجديد: إرسالين متوازيين لنفس العرض كانوا بيعملوا صفين.
+  const q = id
+    ? fromAny("promotions").update(row).eq("id", id)
+    : newId
+      ? fromAny("promotions").upsert({ id: newId, ...row }, { onConflict: "id", ignoreDuplicates: true })
+      : fromAny("promotions").insert(row);
   const { error } = await q;
   if (error) throw error;
 }

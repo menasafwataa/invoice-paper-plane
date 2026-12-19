@@ -28,6 +28,7 @@ import { Route as AuthenticatedExpensesRouteImport } from './routes/_authenticat
 import { Route as AuthenticatedImportLegacyRouteImport } from './routes/_authenticated/import-legacy'
 import { Route as AuthenticatedImportSheetRouteImport } from './routes/_authenticated/import-sheet'
 import { Route as AuthenticatedInstallStatsRouteImport } from './routes/_authenticated/install-stats'
+import { Route as AuthenticatedPermissionsRouteImport } from './routes/_authenticated/permissions'
 import { Route as AuthenticatedInventoryRouteImport } from './routes/_authenticated/inventory'
 import { Route as AuthenticatedInvoicesRouteImport } from './routes/_authenticated/invoices'
 import { Route as AuthenticatedItemSearchRouteImport } from './routes/_authenticated/item-search'
@@ -37,6 +38,7 @@ import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authen
 import { Route as AuthenticatedOrdersRouteImport } from './routes/_authenticated/orders'
 import { Route as AuthenticatedPartiesRouteImport } from './routes/_authenticated/parties'
 import { Route as AuthenticatedPaymentsRouteImport } from './routes/_authenticated/payments'
+import { Route as AuthenticatedPermissionsRouteImport } from './routes/_authenticated/permissions'
 import { Route as AuthenticatedPriceListsRouteImport } from './routes/_authenticated/price-lists'
 import { Route as AuthenticatedPricingRouteImport } from './routes/_authenticated/pricing'
 import { Route as AuthenticatedProductMovementRouteImport } from './routes/_authenticated/product-movement'
@@ -155,6 +157,12 @@ const AuthenticatedInstallStatsRoute =
     path: '/install-stats',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedPermissionsRoute =
+  AuthenticatedPermissionsRouteImport.update({
+    id: '/permissions',
+    path: '/permissions',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedInventoryRoute = AuthenticatedInventoryRouteImport.update({
   id: '/inventory',
   path: '/inventory',
@@ -201,6 +209,12 @@ const AuthenticatedPaymentsRoute = AuthenticatedPaymentsRouteImport.update({
   path: '/payments',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPermissionsRoute =
+  AuthenticatedPermissionsRouteImport.update({
+    id: '/permissions',
+    path: '/permissions',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedPriceListsRoute = AuthenticatedPriceListsRouteImport.update({
   id: '/price-lists',
   path: '/price-lists',
@@ -308,6 +322,7 @@ export interface FileRoutesByFullPath {
   '/import-legacy': typeof AuthenticatedImportLegacyRoute
   '/import-sheet': typeof AuthenticatedImportSheetRoute
   '/install-stats': typeof AuthenticatedInstallStatsRoute
+  '/permissions': typeof AuthenticatedPermissionsRoute
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/item-search': typeof AuthenticatedItemSearchRoute
@@ -317,6 +332,7 @@ export interface FileRoutesByFullPath {
   '/orders': typeof AuthenticatedOrdersRoute
   '/parties': typeof AuthenticatedPartiesRoute
   '/payments': typeof AuthenticatedPaymentsRoute
+  '/permissions': typeof AuthenticatedPermissionsRoute
   '/price-lists': typeof AuthenticatedPriceListsRoute
   '/pricing': typeof AuthenticatedPricingRoute
   '/product-movement': typeof AuthenticatedProductMovementRoute
@@ -353,6 +369,7 @@ export interface FileRoutesByTo {
   '/import-legacy': typeof AuthenticatedImportLegacyRoute
   '/import-sheet': typeof AuthenticatedImportSheetRoute
   '/install-stats': typeof AuthenticatedInstallStatsRoute
+  '/permissions': typeof AuthenticatedPermissionsRoute
   '/inventory': typeof AuthenticatedInventoryRoute
   '/invoices': typeof AuthenticatedInvoicesRoute
   '/item-search': typeof AuthenticatedItemSearchRoute
@@ -362,6 +379,7 @@ export interface FileRoutesByTo {
   '/orders': typeof AuthenticatedOrdersRoute
   '/parties': typeof AuthenticatedPartiesRoute
   '/payments': typeof AuthenticatedPaymentsRoute
+  '/permissions': typeof AuthenticatedPermissionsRoute
   '/price-lists': typeof AuthenticatedPriceListsRoute
   '/pricing': typeof AuthenticatedPricingRoute
   '/product-movement': typeof AuthenticatedProductMovementRoute
@@ -401,6 +419,7 @@ export interface FileRoutesById {
   '/_authenticated/import-legacy': typeof AuthenticatedImportLegacyRoute
   '/_authenticated/import-sheet': typeof AuthenticatedImportSheetRoute
   '/_authenticated/install-stats': typeof AuthenticatedInstallStatsRoute
+  '/_authenticated/permissions': typeof AuthenticatedPermissionsRoute
   '/_authenticated/inventory': typeof AuthenticatedInventoryRoute
   '/_authenticated/invoices': typeof AuthenticatedInvoicesRoute
   '/_authenticated/item-search': typeof AuthenticatedItemSearchRoute
@@ -410,6 +429,7 @@ export interface FileRoutesById {
   '/_authenticated/orders': typeof AuthenticatedOrdersRoute
   '/_authenticated/parties': typeof AuthenticatedPartiesRoute
   '/_authenticated/payments': typeof AuthenticatedPaymentsRoute
+  '/_authenticated/permissions': typeof AuthenticatedPermissionsRoute
   '/_authenticated/price-lists': typeof AuthenticatedPriceListsRoute
   '/_authenticated/pricing': typeof AuthenticatedPricingRoute
   '/_authenticated/product-movement': typeof AuthenticatedProductMovementRoute
@@ -450,6 +470,7 @@ export interface FileRouteTypes {
     | '/import-legacy'
     | '/import-sheet'
     | '/install-stats'
+    | '/permissions'
     | '/inventory'
     | '/invoices'
     | '/item-search'
@@ -459,6 +480,7 @@ export interface FileRouteTypes {
     | '/orders'
     | '/parties'
     | '/payments'
+    | '/permissions'
     | '/price-lists'
     | '/pricing'
     | '/product-movement'
@@ -495,6 +517,7 @@ export interface FileRouteTypes {
     | '/import-legacy'
     | '/import-sheet'
     | '/install-stats'
+    | '/permissions'
     | '/inventory'
     | '/invoices'
     | '/item-search'
@@ -504,6 +527,7 @@ export interface FileRouteTypes {
     | '/orders'
     | '/parties'
     | '/payments'
+    | '/permissions'
     | '/price-lists'
     | '/pricing'
     | '/product-movement'
@@ -542,6 +566,7 @@ export interface FileRouteTypes {
     | '/_authenticated/import-legacy'
     | '/_authenticated/import-sheet'
     | '/_authenticated/install-stats'
+    | '/_authenticated/permissions'
     | '/_authenticated/inventory'
     | '/_authenticated/invoices'
     | '/_authenticated/item-search'
@@ -551,6 +576,7 @@ export interface FileRouteTypes {
     | '/_authenticated/orders'
     | '/_authenticated/parties'
     | '/_authenticated/payments'
+    | '/_authenticated/permissions'
     | '/_authenticated/price-lists'
     | '/_authenticated/pricing'
     | '/_authenticated/product-movement'
@@ -714,6 +740,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedInstallStatsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/permissions': {
+      id: '/_authenticated/permissions'
+      path: '/permissions'
+      fullPath: '/permissions'
+      preLoaderRoute: typeof AuthenticatedPermissionsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/inventory': {
       id: '/_authenticated/inventory'
       path: '/inventory'
@@ -775,6 +808,13 @@ declare module '@tanstack/react-router' {
       path: '/payments'
       fullPath: '/payments'
       preLoaderRoute: typeof AuthenticatedPaymentsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/permissions': {
+      id: '/_authenticated/permissions'
+      path: '/permissions'
+      fullPath: '/permissions'
+      preLoaderRoute: typeof AuthenticatedPermissionsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/price-lists': {
@@ -914,6 +954,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedImportLegacyRoute: typeof AuthenticatedImportLegacyRoute
   AuthenticatedImportSheetRoute: typeof AuthenticatedImportSheetRoute
   AuthenticatedInstallStatsRoute: typeof AuthenticatedInstallStatsRoute
+  AuthenticatedPermissionsRoute: typeof AuthenticatedPermissionsRoute
   AuthenticatedInventoryRoute: typeof AuthenticatedInventoryRoute
   AuthenticatedInvoicesRoute: typeof AuthenticatedInvoicesRoute
   AuthenticatedItemSearchRoute: typeof AuthenticatedItemSearchRoute
@@ -923,6 +964,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedOrdersRoute: typeof AuthenticatedOrdersRoute
   AuthenticatedPartiesRoute: typeof AuthenticatedPartiesRoute
   AuthenticatedPaymentsRoute: typeof AuthenticatedPaymentsRoute
+  AuthenticatedPermissionsRoute: typeof AuthenticatedPermissionsRoute
   AuthenticatedPriceListsRoute: typeof AuthenticatedPriceListsRoute
   AuthenticatedPricingRoute: typeof AuthenticatedPricingRoute
   AuthenticatedProductMovementRoute: typeof AuthenticatedProductMovementRoute
@@ -957,6 +999,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedImportLegacyRoute: AuthenticatedImportLegacyRoute,
   AuthenticatedImportSheetRoute: AuthenticatedImportSheetRoute,
   AuthenticatedInstallStatsRoute: AuthenticatedInstallStatsRoute,
+  AuthenticatedPermissionsRoute: AuthenticatedPermissionsRoute,
   AuthenticatedInventoryRoute: AuthenticatedInventoryRoute,
   AuthenticatedInvoicesRoute: AuthenticatedInvoicesRoute,
   AuthenticatedItemSearchRoute: AuthenticatedItemSearchRoute,
@@ -966,6 +1009,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedOrdersRoute: AuthenticatedOrdersRoute,
   AuthenticatedPartiesRoute: AuthenticatedPartiesRoute,
   AuthenticatedPaymentsRoute: AuthenticatedPaymentsRoute,
+  AuthenticatedPermissionsRoute: AuthenticatedPermissionsRoute,
   AuthenticatedPriceListsRoute: AuthenticatedPriceListsRoute,
   AuthenticatedPricingRoute: AuthenticatedPricingRoute,
   AuthenticatedProductMovementRoute: AuthenticatedProductMovementRoute,

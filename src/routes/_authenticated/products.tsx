@@ -1,4 +1,5 @@
 import { ExportButton } from "@/components/app/ExportXlsx";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { cairoDay } from "@/lib/cairo-time";
 import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -38,8 +39,10 @@ import { startPurchaseCostBackfill } from "@/lib/purchase-cost-backfill";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
+import { narrowed } from "@/lib/branch-scope";
 import { BranchLine, stockText } from "@/components/app/BranchScope";
 import { settleWithin } from "@/lib/prefetch";
+import { useAllowed, useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/products")({
   validateSearch: (s: Record<string, unknown>): { id?: string | undefined } => ({ id: typeof s["id"] === "string" ? s["id"] : undefined }),
@@ -58,7 +61,12 @@ export const Route = createFileRoute("/_authenticated/products")({
       queryClient.ensureQueryData(productsQuery()),
       queryClient.ensureQueryData(categoriesQuery()),
     ]),
-  component: ProductsPage,
+  // بوابة الصلاحية: «الأصناف» مفتاح في شاشة الصلاحيات (src/lib/permissions-device.ts).
+  component: () => (
+    <PermissionGate permission="products">
+      <ProductsPage />
+    </PermissionGate>
+  ),
 });
 
 const EMPTY = { name: "", code: "", unit: "قطعة", cost_price: "", sale_price: "", qty: "", min_qty: "", unit2_name: "", unit2_factor: "", unit2_price: "", category_id: "" };
@@ -108,7 +116,23 @@ const FIELDS: Array<[keyof Form, string, boolean]> = [
   ["unit2_price", "سعر بيع الوحدة الثانية", true],
 ];
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الأصناف: صلاحية «الأصناف».
+ */
 function ProductsPage() {
+  const denied = useDenied("products", "الأصناف");
+  if (denied) return denied;
+  return <ProductsPageBody />;
+}
+
+function ProductsPageBody() {
+  /**
+   * «أسعار الشراء والتكلفة» صلاحية: مقفولة ⇒ الحقل والعمود مش موجودين خالص، مش معطّلين.
+   * والرقم نفسه ما بينزلش على الجهاز أصلًا لما الصلاحية مقفولة (`can()` في الـRLS).
+   */
+  const showCost = useAllowed("purchase_cost") !== false;
+  const visibleFields = showCost ? FIELDS : FIELDS.filter(([key]) => key !== "cost_price");
   // The list shows stock with queued invoices applied; the edit form must write the server's own qty,
   // or saving would write the pending figure and the queue would then apply those invoices a second time.
   const products = useProductsWithPending();
@@ -150,6 +174,8 @@ function ProductsPage() {
   // The scanner opened from the item form fills the barcode field; the one on the list searches.
   const [formScanning, setFormScanning] = useState(false);
   const [toDelete, setToDelete] = useState<Product | null>(null);
+  // صنف فيه بضاعة: الحذف مش هينفع، والشاشة بتقول الكمية والقيمة بدل ما تسيب الضغط يمسحهم بصمت.
+  const [stockedDelete, setStockedDelete] = useState<Product | null>(null);
   // الأقسام: فلتر فوق، وإدارة (إضافة/تعديل/مسح)، وتعيين جماعي لكذا صنف مرة واحدة.
   const [cat, setCat] = useState("");
   const [catManager, setCatManager] = useState(false);
@@ -279,6 +305,12 @@ function ProductsPage() {
   };
 
   const remove = async (p: Product) => {
+    // الحارس الحقيقي على السيرفر (`guard_product_delete`)، والسطر ده بيمنع النداء أصلاً لو الشاشة
+    // لسه فيها كمية قديمة. الكمية اللي في المخزون مش بتتشال بحذف صنف.
+    if (Number(p.qty) !== 0) {
+      toast.error(t("الصنف فيه {qty} {unit} — صفّر الكمية أو وقّفه بدل ما تحذفه", { qty: formatQty(Number(p.qty)), unit: p.unit }));
+      return;
+    }
     try {
       // An item that never reached the server is deleted by dropping its queued write.
       if (isPendingProduct(p)) {
@@ -455,10 +487,21 @@ function ProductsPage() {
     }
   };
 
+  // **الإكسل يطبع كمية الفرع اللي على الشاشة**: كان بيصدّر `Number(p.qty)` (كمية الشركة كلها)
+  // والشاشة بتعرض كمية الفرع — شركة بفرعين: الشاشة ٥ والإكسل ٨ (١٨ ديسمبر ٢٠٢٦).
+  const qtyForExport = (p: Product) => (narrowed(branchView) && branchStock ? (branchStock.get(p.id)?.qty ?? 0) : Number(p.qty));
   const exportCsv = () =>
+    // التصدير بيمشي على نفس الصلاحية: مقفولة ⇒ ملف من غير سعر الشراء وقيمة المخزون.
     downloadXlsx(`${t("الأصناف")}-${cairoDay(new Date())}.xlsx`, [
-      [t("الاسم"), t("الكود"), t("الوحدة"), t("سعر الشراء"), t("سعر البيع"), t("الكمية"), t("حد الطلب"), t("قيمة المخزون")],
-      ...shown.map((p) => [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), Number(p.qty), Number(p.min_qty), round2(Number(p.qty) * Number(p.cost_price))]),
+      showCost
+        ? [t("الاسم"), t("الكود"), t("الوحدة"), t("سعر الشراء"), t("سعر البيع"), t("الكمية"), t("حد الطلب"), t("قيمة المخزون")]
+        : [t("الاسم"), t("الكود"), t("الوحدة"), t("سعر البيع"), t("الكمية"), t("حد الطلب")],
+      ...shown.map((p) => {
+        const qty = qtyForExport(p);
+        return showCost
+          ? [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), qty, Number(p.min_qty), round2(qty * Number(p.cost_price))]
+          : [p.name, p.code ?? "", p.unit, Number(p.sale_price), qty, Number(p.min_qty)];
+      }),
     ]);
 
   return (
@@ -562,7 +605,10 @@ function ProductsPage() {
                     )}
                   </p>
                 )}
-                <p className="text-xs text-muted-foreground">{t("سعر البيع:")} <Money value={p.sale_price} settings={settings} />  {t("• الشراء:")} <Money value={p.cost_price} settings={settings} /></p>
+                <p className="text-xs text-muted-foreground">
+                  {t("سعر البيع:")} <Money value={p.sale_price} settings={settings} />
+                  {showCost && <>  {t("• الشراء:")} <Money value={p.cost_price} settings={settings} /></>}
+                </p>
                 <p className={`text-xs ${alert ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
                   {stockText(p, branchView, branchStock)}{alert ? ` — ${stockAlertLabel(alert)}` : ""}
@@ -586,7 +632,7 @@ function ProductsPage() {
                     {isStopped(p) ? <RotateCcw className="text-primary" /> : <Ban className="text-muted-foreground" />}
                   </Button>
                   <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>
-                  <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(p)}><Trash2 className="text-destructive" /></Button>
+                  <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => (Number(p.qty) !== 0 ? setStockedDelete(p) : setToDelete(p))}><Trash2 className="text-destructive" /></Button>
                 </>
               )}
             </div>
@@ -603,7 +649,7 @@ function ProductsPage() {
         <DialogContent className="max-h-[90vh] max-w-sm overflow-y-auto pb-24">
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل صنف") : t("صنف جديد")}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-2.5">
-            {FIELDS.filter(([key]) => isPrimaryField(key)).map(([key, label, numeric]) => (
+            {visibleFields.filter(([key]) => isPrimaryField(key)).map(([key, label, numeric]) => (
               <div key={key} className={key === "name" || key === "code" ? "col-span-2 space-y-1" : "space-y-1"}>
                 <Label className="text-xs">{t(label)}</Label>
                 {key === "code" ? (
@@ -647,7 +693,7 @@ function ProductsPage() {
           </button>
           {more && (
           <div className="grid grid-cols-2 gap-2.5">
-            {FIELDS.filter(([key]) => !isPrimaryField(key)).map(([key, label, numeric]) => (
+            {visibleFields.filter(([key]) => !isPrimaryField(key)).map(([key, label, numeric]) => (
               <div key={key} className={key === "code" || key === "unit2_name" ? "col-span-2 space-y-1" : "space-y-1"}>
                 <Label className="text-xs">
                   {t(label)}
@@ -757,6 +803,35 @@ function ProductsPage() {
       </Dialog>
 
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف الصنف")} description={t("حذف \"{v0}\"؟", { v0: toDelete?.name ?? "" })} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
+      {/* الكمية والقيمة بالاسم والرقم، وقرارين: وقّف الصنف (يفضل في الأصناف والفواتير القديمة) أو
+          صفّر الكمية الأول. مفيش زرار «حذف» هنا لأن السيرفر بيرفضه. */}
+      <Dialog open={!!stockedDelete} onOpenChange={(o) => !o && setStockedDelete(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>{t("الصنف ده فيه بضاعة — مش هينفع يتحذف")}</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-muted-foreground">
+            {t("\"{v0}\" فيه {qty} {unit} بقيمة {value}. لو حذفته الكمية كانت هتتشال من المخزون ومن قيمة المخزون.", {
+              v0: stockedDelete?.name ?? "",
+              qty: formatQty(Number(stockedDelete?.qty ?? 0)),
+              unit: stockedDelete?.unit ?? "",
+              value: moneyWithCurrency(round2(Number(stockedDelete?.qty ?? 0) * (Number(stockedDelete?.cost_price) || 0)), settings),
+            })}
+          </p>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setStockedDelete(null)}>{t("تمام")}</Button>
+            <Button
+              onClick={() => {
+                const p = stockedDelete;
+                setStockedDelete(null);
+                if (p) void toggleStop(p);
+              }}
+            >
+              {t("وقّف الصنف بدل الحذف")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {scanning && <BarcodeScanner onScan={handleScan} onClose={() => setScanning(false)} />}
       {formScanning && (
         <BarcodeScanner

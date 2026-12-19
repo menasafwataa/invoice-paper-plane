@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
+import { useDenied } from "@/components/app/NotAllowed";
 
 /**
  * «فحص الأرصدة» — قراءة بس.
@@ -59,7 +60,17 @@ const ORDER: AuditKind[] = [
   "zero-line",
 ];
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * مطابقة الأرصدة: صلاحية «أرصدة العملاء».
+ */
 function BalanceAudit() {
+  const denied = useDenied("party_balances", "مطابقة الأرصدة");
+  if (denied) return denied;
+  return <BalanceAuditBody />;
+}
+
+function BalanceAuditBody() {
   const products = useProductsWithPending();
   // قايمة كل الفواتير (حتى اللي من غير بنود) + بنودها من نسخة الجهاز. الاعتماد على استعلام
   // «الفواتير ببنودها» لوحده كان بيخبّي الفواتير اللي مفيهاش بنود، وهي بالظبط اللي بندوّر عليها.
@@ -171,7 +182,7 @@ function BalanceAudit() {
 
   return (
     <div>
-      <PageHeader back title={t("فحص الأرصدة")} subtitle={canDelete ? t("قراءة بس — مفيش أي تعديل") : t("قراءة بس — وبتشوف فواتيرك إنت بس، مش دفاتر الشركة كلها")} />
+      <PageHeader back title={t("فحص الأرصدة")} subtitle={canDelete ? t("قراءة بس — الحذف اللي تحت متاح للمالك والمدير") : t("قراءة بس — وبتشوف فواتيرك إنت بس، مش دفاتر الشركة كلها")} />
       <BranchLine view={branchView} />
       {missing ? (
         <NotLoadedState what={t("الفواتير")} queryKey={["invoices_lines_since", "all"]} />

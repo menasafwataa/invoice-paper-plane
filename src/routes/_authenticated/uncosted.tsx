@@ -8,8 +8,9 @@ import { useState } from "react";
 import { ChevronLeft } from "lucide-react";
 import { invoicesWithLinesSinceQuery, productsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
+import { normalizeArabicName } from "@/lib/party-search";
 import { reportFromIso, uncostedItems, type ReportRange, type UncostedItem } from "@/lib/accounting";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatDayKey } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
@@ -21,6 +22,7 @@ import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 const RANGE_LABELS: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
 
@@ -69,7 +71,17 @@ export const Route = createFileRoute("/_authenticated/uncosted")({
   component: UncostedPage,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * بنود من غير تكلفة: صلاحية «أسعار الشراء والتكلفة».
+ */
 function UncostedPage() {
+  const denied = useDenied("purchase_cost", "بنود من غير تكلفة");
+  if (denied) return denied;
+  return <UncostedPageBody />;
+}
+
+function UncostedPageBody() {
   const { range, from, to } = Route.useSearch();
   const rangeKey: ReportRange = range ?? "month";
   const win = rangeKey === "custom" && from && to ? { from, to } : null;
@@ -96,10 +108,18 @@ function UncostedPage() {
   // في `reports.tsx`. «دلوقتي» بتتقري مرة عند فتح الشاشة، فالحدود ما بتتحركش تحت إيده.
   const now = useMemo(() => new Date(), []);
   const rows = useMemo(() => uncostedItems(invoices, products, rangeKey, now, win), [invoices, products, rangeKey, now, win]);
-  const s = search.trim().toLowerCase();
-  const list = sortUncosted(rows.filter((r) => !s || r.name.toLowerCase().includes(s)), sort);
+  // **البحث بيوحّد العربي زي شاشة الأصناف**: «شاى» ما كانش بيلاقي «شاي» (١٨ ديسمبر ٢٠٢٦).
+  const s = search.trim();
+  const ns = normalizeArabicName(s);
+  const list = sortUncosted(rows.filter((r) => !s || normalizeArabicName(r.name).includes(ns)), sort);
   const lines = rows.reduce((n, r) => n + r.lines, 0);
-  const rangeLabel = win ? (win.from === win.to ? win.from : `${win.from} → ${win.to}`) : t(RANGE_LABELS.find(([k]) => k === rangeKey)?.[1] ?? "الكل");
+  // **التواريخ بتتطبع زي باقي البرنامج**: كانت الفترة بتطلع «2026-12-18 → 2026-12-20» خام في
+  // نص عربي، وكل شاشة تانية بتكتب 18/12/2026 (١٩ ديسمبر ٢٠٢٦).
+  const rangeLabel = win
+    ? win.from === win.to
+      ? formatDayKey(win.from)
+      : `${formatDayKey(win.from)} → ${formatDayKey(win.to)}`
+    : t(RANGE_LABELS.find(([k]) => k === rangeKey)?.[1] ?? "الكل");
 
   return (
     <div>

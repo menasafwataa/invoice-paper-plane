@@ -17,6 +17,7 @@ import {
 import { formatMoney, parseNumber } from "@/lib/format";
 import { isStopped, type PriceList } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -29,6 +30,7 @@ import { normalizeArabicName } from "@/lib/party-search";
 import { errorHint } from "@/lib/errors";
 import { useNotLoaded } from "@/lib/offline-status";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/price-lists")({
   head: () => ({
@@ -50,7 +52,17 @@ export const Route = createFileRoute("/_authenticated/price-lists")({
   component: PriceListsPage,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * قوايم الأسعار: صلاحية «قوايم الأسعار».
+ */
 function PriceListsPage() {
+  const denied = useDenied("price_lists", "قوايم الأسعار");
+  if (denied) return denied;
+  return <PriceListsPageBody />;
+}
+
+function PriceListsPageBody() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   // Including what was typed on the device and not sent yet: the screen never shows a price or a
@@ -222,9 +234,14 @@ function PriceListsPage() {
         </p>
       )}
 
-      {lists.length === 0 && (
-        <EmptyState>{t("مفيش قوايم. اعمل قايمة «تجزئة» وابدأ تحط الأسعار.")}</EmptyState>
-      )}
+      {lists.length === 0 &&
+        (listsMissing ? (
+          // «مفيش قوايم» كانت كذبة لما القوايم مش نازلة: اللافتة فوق بتقول ناقصة والسطر تحت بيدعوه
+          // يعمل قايمة جديدة — والنتيجة قايمة مكررة (١٩ ديسمبر ٢٠٢٦).
+          <NotLoadedState what={t("قوايم الأسعار")} queryKey={["price_lists"]} />
+        ) : (
+          <EmptyState>{t("مفيش قوايم. اعمل قايمة «تجزئة» وابدأ تحط الأسعار.")}</EmptyState>
+        ))}
 
       <div className="space-y-2">
         {lists.map((list) => (

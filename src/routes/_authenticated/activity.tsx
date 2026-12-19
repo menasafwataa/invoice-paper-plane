@@ -138,7 +138,14 @@ function ActivityPage() {
             </Link>
           );
         })}
-        {list.length === 0 && <EmptyState>{t("لا يوجد نشاط مسجل بعد")}</EmptyState>}
+        {list.length === 0 &&
+          (missingNow ? (
+            // «لا يوجد نشاط مسجل بعد» كانت كذبة لما السجل مش نازل على الجهاز: الشاشة بتقول مفيش حركة
+            // والحركة موجودة على السيرفر (١٩ ديسمبر ٢٠٢٦).
+            <NotLoadedState what={t("سجل النشاط")} queryKey={["activity"]} />
+          ) : (
+            <EmptyState>{t("لا يوجد نشاط مسجل بعد")}</EmptyState>
+          ))}
       </div>
     </div>
   );

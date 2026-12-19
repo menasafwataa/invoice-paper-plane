@@ -24,14 +24,14 @@ import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "
 import { invoiceRemaining } from "./invoices";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
-import { invoiceHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
-import { printDoc } from "@/lib/print-doc";
+import { invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { printDoc, printDocPages } from "@/lib/print-doc";
 import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } from "@/lib/number-changes";
 import { BranchBadge } from "@/components/app/BranchScope";
 import { knownBranches } from "@/lib/scope";
-import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type Invoice } from "@/lib/types";
+import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -77,6 +77,10 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
   // customer and the money from that row, and says the lines are what is missing - instead of the
   // whole screen being replaced by a notice with no invoice on it (Mena, 14 December 2026).
   const header = (qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? []).find((i) => i.id === id);
+  // **عملة الشركة، مش الافتراضية**: السطور اللي تحت بتقرا الأرقام من صف الفاتورة اللي على الجهاز،
+  // و`settings={null}` كان بيطبع العملة الافتراضية (ج.م) على فاتورة شركة عملتها غير كده — نفس الرقم
+  // بعملتين على شاشتين (١٨ ديسمبر ٢٠٢٦). الإعدادات على الجهاز بنفس المفتاح اللي الشاشة الكاملة بتقرا به.
+  const settings = qc.getQueryData<AppSettings>(settingsQuery().queryKey) ?? null;
   const [fetching, setFetching] = useState(false);
   /**
    * This invoice only: one request for one invoice's lines.
@@ -139,13 +143,13 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
               {header.party_name ? ` · ${header.party_name}` : ""}
             </p>
             <div className="mt-2 space-y-1 text-sm">
-              <Line label={t("الإجمالي:")} value={<Money value={header.total} settings={null} />} />
-              <Line label={t("المدفوع:")} value={<Money value={header.paid_amount} settings={null} />} />
+              <Line label={t("الإجمالي:")} value={<Money value={header.total} settings={settings} />} />
+              <Line label={t("المدفوع:")} value={<Money value={header.paid_amount} settings={settings} />} />
               {/* نفس قاعدة قايمة الفواتير: المرتجع مالهوش «باقي»، والفاتورة المدفوعة بالكامل صفر.
                   قبل كده كان بيستخدم `remainingOf` على الهيدر، فمرتجع كان بيقول إجماليه كأنه دين. */}
               <Line
                 label={t("الباقي:")}
-                value={<Money value={invoiceRemaining(header)} settings={null} />}
+                value={<Money value={invoiceRemaining(header)} settings={settings} />}
                 valueClass={invoiceRemaining(header) > 0 ? "text-destructive" : ""}
               />
             </div>
@@ -450,7 +454,11 @@ function InvoiceDetail() {
     }
   };
   /** What the delete confirmation spells out: stock back, balance adjusted, separate payments stay. */
-  const deleteText = `${t("سيتم حذف الفاتورة نهائياً وإرجاع كمياتها للمخزون")}.${invoice.party_id ? ` ${t("وسيتعدل رصيد {party} كأن الفاتورة لم تحدث", { party: purchaseSide ? t("المورد") : t("العميل") })}.` : ""} ${t("أي دفعة منفصلة سُجلت في التحصيلات لا تُحذف")} — ${t("احذفها من التحصيلات لو كانت بالخطأ")}. ${t("هل أنت متأكد؟")}`;
+  // **الكلام اللي بيقوله لازم يطابق اللي بيحصل.** كان بيوعد إن الرصيد هيرجع «كأن الفاتورة لم
+  // تحدث» وفي نفس السطر يقول إن السندات مش بتتحذف — والاتنين مش صح مع بعض: سند القبض/الصرف
+  // المسجل على الفاتورة **بيفضل**، فالرصيد ما بيرجعش زي الأول (وده الصح محاسبياً — الفلوس اتحركت
+  // فعلًا). الرسالة بقت بتقول اللي بيحصل بالظبط (١٩ ديسمبر ٢٠٢٦).
+  const deleteText = `${t("سيتم حذف الفاتورة نهائياً وإرجاع كمياتها للمخزون")}. ${t("أي سند دفع أو قبض مسجل عليها هيفضل زي ما هو")} — ${t("احذفه من التحصيلات لو كان بالخطأ")}. ${t("هل أنت متأكد؟")}`;
 
   /**
    * The account lines for a PDF, a share or a print. The screen leaves the balance off while any of
@@ -594,10 +602,15 @@ function InvoiceDetail() {
     try {
       const pb = await balanceForPaper();
       if (!pb) return;
-      await printDoc(invoiceHtml(pb.inv, items, settings, pb.bal, undefined, localCopyNote), { text: invoiceText(pb.inv, settings, pb.bal, localCopyNote) });
-      // The paper now carries this number, so a notice about an older one has done its job.
+      // فاتورة ١٠٠+ بند بتتقسم أوراق: رابط RawBT بيسقط فوق ~٦٠٠ ألف حرف، والورقة الواحدة الطويلة
+      // كانت بتتبني كاملة وتترمي (١٨ ديسمبر ٢٠٢٦).
+      const printed = await printDocPages(invoicePagesHtml(pb.inv, items, settings, pb.bal, undefined, localCopyNote), {
+        text: invoiceText(pb.inv, settings, pb.bal, localCopyNote),
+      });
+      // التنبيه بيتشال لما ورقة تطلع فعلاً: نافذة الطباعة بترجع «إلغاء» برضه، وكانت بتمسح تنبيه
+      // «رقمها اتغيّر» من غير ما ورقة تطلع.
       const uid = storedUserId();
-      if (uid) {
+      if (printed && uid) {
         markPrinted(uid, invoice.number);
         clearNumberChange(uid, invoice.number);
         setNumberNotice(null);
@@ -731,7 +744,7 @@ function InvoiceDetail() {
           <Line label={t("زيادة على الحساب (تتخصم من القديم):")} value={<Money value={Number(bal.overpaid)} settings={settings} />} valueClass="text-success" />
         )}
         <div className="flex justify-between border-t border-border pt-2">
-          <span className="font-bold">{t("الرصيد الحالي:")}</span>
+          <span className="font-bold">{t("الرصيد بعد الفاتورة:")}</span>
           <span className="text-lg font-bold text-primary"><Money value={bal.current} settings={settings} /></span>
         </div>
         {bal.asOf && <p className="text-[11px] text-muted-foreground">{t("الأرقام من نسخة على الجهاز بتاريخ")} {bal.asOf}</p>}

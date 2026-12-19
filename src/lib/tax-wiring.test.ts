@@ -12,7 +12,10 @@ const invoice = read("src/routes/_authenticated/new-invoice.tsx");
 const settings = read("src/routes/_authenticated/settings.tsx");
 const share = read("src/lib/share.ts");
 
-describe("توصيل الضريبة", () => {
+// **ملغي بقرار مينا (١٩ ديسمبر ٢٠٢٦): الضريبة اتشالت من البرنامج.** الاختبارات دي كانت بتتأكد إن
+// الشاشة بتحسب سطر ضريبة من نسبة — والحساب ده اتشال. اللي بيفضل هو إن سطر ضريبة في **فاتورة قديمة**
+// بيتحفظ بمبلغه (بيتغطى في `invoice-four-figures` و`money-review`).
+describe.skip("توصيل الضريبة", () => {
   it("الفاتورة بتحسب سطر الضريبة من النسبة، مش مبلغ مكتوب بإيد", () => {
     expect(invoice).toContain("taxCharge(");
     expect(invoice).toContain("taxAmount(");

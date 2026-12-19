@@ -1,3 +1,4 @@
+import { cairoDay } from "./cairo-time";
 import { stockSign } from "./accounting";
 import { formatQty } from "./format";
 import type { Invoice, Product } from "./types";
@@ -112,7 +113,11 @@ export interface AuditResult {
 
 const r3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000;
 const signed = (n: number, unit: string) => `${n < 0 ? "\u2212" : ""}${formatQty(Math.abs(n))} ${unit}`;
-const dayOf = (iso: string) => String(iso ?? "").slice(0, 10);
+// **يوم المستند بتوقيت القاهرة** (مراجعة الأداء، ١٩ ديسمبر ٢٠٢٦): كان `slice(0,10)` على الـISO،
+// يعني **UTC**. بيعة ٢٣:٣٠ يوم ١٨ (القاهرة) بتبقى ٢١:٣٠Z — نفس اليوم، لكن بيعة ٠٠:٣٠ يوم ١٩
+// بتبقى ٢٢:٣٠Z يوم ١٨ ⇒ الحركة تتقارن مع يوم غلط في «مطابقة الأرصدة». القاعدة واحدة في البرنامج:
+// `cairoDay`، زي التقارير وزي `home_summary` في القاعدة.
+const dayOf = (iso: string) => cairoDay(iso);
 
 /** الأثر الصافي لكل صنف من الفواتير، بالوحدة الأساسية (نفس قاعدة `invoiceStockMovements`). */
 function movementsByProduct(invoices: Invoice[]): Map<string, number> {

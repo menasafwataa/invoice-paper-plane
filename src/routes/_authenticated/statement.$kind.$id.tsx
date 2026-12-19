@@ -20,8 +20,9 @@ import { NumberField } from "@/components/app/NumberField";
 import { paperPaymentsFor, statementRowsForPrint } from "@/lib/paper-account";
 import { statementInvoicesFor, statementPaymentsFor } from "@/lib/statement-docs";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
-import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
+import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfPages, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
+import { getPaper } from "@/lib/print-settings";
 import { downloadXlsx } from "@/lib/xlsx";
 import { partyKindOf, type PartyKind } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -47,6 +48,7 @@ import { cairoDay } from "@/lib/cairo-time";
 import { writeOrQueue } from "@/lib/write-queue";
 import { PAY_METHODS } from "@/lib/pay-methods";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 /** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
 /** A cheque and a transfer carry a number; cash and a wallet do not. */
@@ -119,7 +121,17 @@ function StatementError({ error, reset }: ErrorComponentProps) {
   );
 }
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * كشف الحساب: صلاحية «أرصدة العملاء».
+ */
 function Statement() {
+  const denied = useDenied("party_balances", "كشف الحساب");
+  if (denied) return denied;
+  return <StatementBody />;
+}
+
+function StatementBody() {
   const params = Route.useParams();
   const kind: PartyKind = partyKindOf(params["kind"]);
   const isSupplier = kind === "suppliers";
@@ -313,7 +325,8 @@ function Statement() {
     if (refusePaper()) return;
     setPdfBusy(true);
     try {
-      const { result, file } = await sharePdf(html(), `${t("كشف حساب")}-${party.name}.pdf`);
+      // الكشف الطويل بيتصدّر ورقة ورقة: صورة واحدة بطول ٢٠ ألف بكسل كانت بتفشل فوق ~٦٤٦ حركة.
+      const { result, file } = await sharePdfPages(pagesHtml(), `${t("كشف حساب")}-${party.name}.pdf`);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
       if (result === "needs-tap") {
         toast(t("الملف جاهز"), {
@@ -645,7 +658,7 @@ function Statement() {
         ))}
       </div>
       <div className="mt-2 grid grid-cols-3 gap-2">
-        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void printDocPages(pagesHtml(), { text: text() })}><Printer />  {t("طباعة")}</Button>
+        <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void (getPaper() === "a4" ? printDoc(html(), { text: text() }) : printDocPages(pagesHtml(), { text: text() }))}><Printer />  {t("طباعة")}</Button>
         <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={() => void pdf()} disabled={pdfBusy}><FileDown /> PDF</Button>
         <Button
           variant="whatsapp"

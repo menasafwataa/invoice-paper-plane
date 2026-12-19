@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { FIGURE_WAIT_MS, withOfflineFallback } from "./offline-cache";
+import { beforeEach, describe, expect, it } from "vitest";
+import { FIGURE_WAIT_MS, resetLinkDownForTests, withOfflineFallback } from "./offline-cache";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -12,6 +12,10 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * per-call override, not the number.
  */
 describe("a figure read that needs longer than the shared deadline", () => {
+  // «الرابط ساقط» حالة على مستوى الموديول: الحالة اللي قبلها بمهلة ١٠ مللي بتحطها، فلولا التصفير
+  // الحالة دي كانت هتاخد رابط ميت موروث.
+  beforeEach(() => resetLinkDownForTests());
+
   it("falls back when the read outlives the deadline it was given", async () => {
     const rows = await withOfflineFallback(
       "party_balances",

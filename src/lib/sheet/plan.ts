@@ -119,6 +119,16 @@ function num(raw: string, label: string, places = 2): Parsed {
 }
 
 /** خطة كاملة من الملف: كل صف بقراره، والمشاكل اللي بتمنع الكتابة. */
+/**
+ * **الموبايل اللي جاي من خلية رقمية فقد الصفر الأول**: Excel بيخزّن 01012345678 كرقم
+ * 1012345678، فالرقم بيتحفظ من غير صفر ويبقى مش رقمه — المطابقة شغالة لكن الرقم المعروض
+ * واللي بيتبعت عليه واتساب غلط (١٨ ديسمبر ٢٠٢٦). رقم محلي ١٠ خانات بيبدأ بـ1 يترجّعله صفره.
+ */
+export function keepLeadingZero(phone: string): string {
+  const digits = String(phone ?? "").replace(/[^0-9]/g, "");
+  return /^1\d{9}$/.test(digits) ? `0${digits}` : phone;
+}
+
 export function buildSheetPlan(input: PlanInput): SheetPlan {
   const { kind, headers, mapping, rows, existing, isAdmin } = input;
   const warnings: string[] = [];
@@ -214,6 +224,9 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
         if (!has(key)) continue;
         const p = num(cellOf(row, key), label(key), places);
         if (p.bad) bad.push(p.bad);
+        // **الكمية السالبة مش كمية**: كانت بتدخل زي ما هي (qty: -5) والمخزون يقل بدل ما يزيد
+        // (١٨ ديسمبر ٢٠٢٦). الصف بيتعلّم خطأ عشان يتصلح في الملف، مش يتصلّح بالسكوت.
+        else if (key === "qty" && typeof p.value === "number" && p.value < 0) bad.push(`الكمية «${p.value}» سالبة — اكتبها بالموجب أو صفر`);
         else if (p.value !== undefined) values[key] = fix(p.value);
       }
       for (const key of ["code", "unit", "unit2_name", "category"]) {
@@ -242,7 +255,7 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
       const phoneCell = cellOf(row, "phone");
       if (phoneCell) {
         if (!PHONE_OK.test(phoneCell)) bad.push(`الموبايل «${phoneCell}» فيه حروف`);
-        else values["phone"] = phoneCell;
+        else values["phone"] = keepLeadingZero(phoneCell);
       }
     }
 

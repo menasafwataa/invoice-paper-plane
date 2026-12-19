@@ -23,6 +23,16 @@ describe("مسودة الجرد", () => {
     expect(readStocktakeDraft("u1")).toBeNull();
   });
 
+  it("الوحدة اللي اتعدّ بيها الصنف بترجع مع الكمية", () => {
+    saveStocktakeDraft("u1", { p1: 36 }, { p1: 40 }, { p1: "second" });
+    expect(readStocktakeDraft("u1")?.units).toEqual({ p1: "second" });
+  });
+
+  it("مسودة قديمة من غير وحدة بترجع بالوحدة الأساسية", () => {
+    localStorage.setItem("stocktake-draft-v1:u1", JSON.stringify({ counts: { p1: 7 }, bases: { p1: 40 }, at: 1 }));
+    expect(readStocktakeDraft("u1")?.units).toEqual({});
+  });
+
   it("مسودة مستخدم تاني ما بتتقراش", () => {
     saveStocktakeDraft("u1", { p1: 7 }, { p1: 40 });
     expect(readStocktakeDraft("u2")).toBeNull();

@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { stockQuery, teamQuery } from "./data";
 import { applyWarehouseMovements, pendingAsInvoices, usePendingQueue, usePendingWrites, useWarehousesWithPending } from "./pending";
-import { invoiceStockMovements, queuedDeleteMovements, queuedTransferMovements } from "./local-ledger";
+import { invoiceStockMovements, queuedCountMovements, queuedDeleteMovements, queuedTransferMovements } from "./local-ledger";
 import { activeBranchId, knownBranches } from "./scope";
 import { computeBranchView, narrowed, stockByBranch, type BranchStockFigure, type BranchView } from "./branch-scope";
 
@@ -34,6 +34,8 @@ export function useBranchStock(view: BranchView): Map<string, BranchStockFigure>
     const rows = applyWarehouseMovements(stock, [
       ...queuedTransferMovements(writes),
       ...queuedDeleteMovements(writes),
+      // جرد أوفلاين في الطابور: رصيد المخزن اللي اتعدّ فيه بيتحرّك بالفرق زي ما السيرفر هيعمله.
+      ...queuedCountMovements(writes),
       ...pendingAsInvoices(queue).flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
     ]);
     return stockByBranch(rows, warehouses, view.branchId);

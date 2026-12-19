@@ -12,6 +12,8 @@ import { readPaymentSync } from "./local-payments";
 import {
   invoiceStockMovements,
   productDeltas,
+  pendingCountQuantities,
+  queuedCountMovements,
   queuedDeleteMovements,
   queuedTransferMovements,
   transferStockMovements,
@@ -72,8 +74,11 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     extra_charges: q.invoice.extra_charges ?? [],
     extra_total: (q.invoice.extra_charges ?? []).reduce((s, e) => s + (Number(e.amount) || 0), 0),
     total: q.invoice.total,
-    // The extra payment counts as paid too: the balance formula then lowers the old balance by it.
-    paid_amount: (q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount) + (q.extraPayment?.amount ?? 0),
+    // **سند الزيادة ما بيتحسبش في `paid_amount`.** ده سند من بناء قديم (قبل ١١ ديسمبر)، والسيرفر
+    // بيكتبه **سند منفصل** — فإضافته هنا كانت بتخلي الفاتورة المعلّقة تطبع «مدفوع ١٣٠٠» على إجمالي
+    // ١٠٠٠، والورق يختلف عن اللي السيرفر هيحفظه (عيب ١١ من مراجعة الحساب المكرر). أثر الرصيد جاي
+    // من السند نفسه (شوف `pendingExtraPayments`)، والمدفوع على الفاتورة هو مدفوعها.
+    paid_amount: q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount,
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,
@@ -139,12 +144,13 @@ export function asEditedInvoice(inv: Invoice, q: QueuedInvoice): PendingInvoice 
     // `paid = total` لأي فاتورة نقدي، ففاتورة ١٠٠٠ اتدفع فيها ١٢٠٠ واتعدّلت لـ١١٠٠ كانت الزيادة
     // بتختفي من رصيد العميل على الجهاز والورق بيقول رقم غير اللي السيرفر هيحفظه.
     // الرجوع لـ`total` بس لما التعديل ما جابش مدفوع خالص.
+    // نفس قاعدة `pendingAsInvoices`: الدفعة الزيادة سند لوحدها، مش جزء من مدفوع الفاتورة.
     paid_amount:
-      (edited.paid_amount === undefined || edited.paid_amount === null
+      edited.paid_amount === undefined || edited.paid_amount === null
         ? edited.invoice_type === "cash_sale"
           ? total
           : 0
-        : Number(edited.paid_amount) || 0) + (q.extraPayment?.amount ?? 0),
+        : Number(edited.paid_amount) || 0,
     notes: edited.notes ?? null,
     ref_invoice_id: edited.ref_invoice_id ?? inv.ref_invoice_id ?? null,
     warehouse_id: edited.warehouse_id ?? inv.warehouse_id ?? null,
@@ -422,19 +428,24 @@ export function applyPendingStock(products: Product[], pending: PendingInvoice[]
     ...pending.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
     ...queuedDeleteMovements(writes),
   ];
+  // **الجرد المعدود هو الكمية، مش فرق عليها**: الشاشة بتاعة الجرد بتحط الرقم المعدود على الصنف
+  // لحظة الاعتماد، فلو اتضاف الفرق هنا كمان الجرد بيتخصم مرتين (١٩ ديسمبر ٢٠٢٦).
+  const counted = pendingCountQuantities(writes);
   // فاتورة الشراء المعلّقة بتغيّر الكمية **وسعر الشراء** على الكارت: الاتنين في نفس اللحظة اللي
   // الفاتورة بتتحفظ فيها، أوفلاين كمان. قبل كده كان الكمية بس، فالصنف يفضل بسعره القديم بعد فاتورة
   // شراء لحد ما ليستة الأصناف تترجع من السيرفر (مينا، ١٦ ديسمبر ٢٠٢٦).
   const costs = pendingPurchaseCosts(pending);
-  if (movements.length === 0 && costs.size === 0) return products;
+  if (movements.length === 0 && costs.size === 0 && counted.size === 0) return products;
   const delta = productDeltas(movements);
   return products.map((p) => {
     const change = delta.get(p.id);
     const cost = costs.get(p.id);
-    if (change === undefined && cost === undefined) return p;
+    const count = counted.get(p.id);
+    if (change === undefined && cost === undefined && count === undefined) return p;
     return {
       ...p,
-      ...(change === undefined ? {} : { qty: Number(p.qty) + change }),
+      // العدد المعدود بيكسب: الفواتير اللي قبله محسوبة فيه، واللي بعده بتتضاف على الأصناف التانية.
+      ...(count !== undefined ? { qty: count } : change === undefined ? {} : { qty: Number(p.qty) + change }),
       ...(cost === undefined ? {} : { cost_price: cost }),
     };
   });
@@ -587,6 +598,35 @@ export function pendingAsPayments(writes: QueuedWrite[]): Payment[] {
     }) as Payment[];
 }
 
+/**
+ * الدفعة الزيادة اللي اتحفظت جنب فاتورة قديمة، كسند لوحده.
+ *
+ * من ١١ ديسمبر ٢٠٢٦ مفيش حاجة بتعمل `extraPayment`: الفاتورة بتحمل المدفوع كله، والزيادة بتفضل
+ * رصيد للطرف. بس الأجهزة اللي عليها فاتورة من قبل كده لسه بتلغيها كسند لما تتزامن (`offline-queue`
+ * بيبعت `sendPayment(entry.extraPayment)`)، فالشاشة لازم تعرضها بنفس الشكل: سند على الحساب، مش
+ * رقم مضاف على «مدفوع» الفاتورة (عيب ١١، ١٨ ديسمبر ٢٠٢٦).
+ */
+export function pendingExtraPayments(queue: QueuedInvoice[]): Payment[] {
+  return queue
+    .filter((q) => !!q.extraPayment && !q.invoiceSent)
+    .map((q) => {
+      const x = q.extraPayment!;
+      return {
+        id: x.id ?? `extra-${q.localId}`,
+        party_type: x.party_type,
+        party_id: x.party_id,
+        party_name: x.party_name,
+        amount: Number(x.amount) || 0,
+        direction: x.party_type === "customer" ? "in" : "out",
+        method: x.method ?? null,
+        reference: x.reference ?? null,
+        notes: x.notes ?? null,
+        branch_id: q.branchId ?? null,
+        created_at: new Date(q.createdAt).toISOString(),
+      } as Payment;
+    });
+}
+
 export function pendingAsExpenses(writes: QueuedWrite[]): Expense[] {
   return writes
     .filter((w) => w.op === "expense")
@@ -629,11 +669,12 @@ export function usePaymentSyncMap(): Record<string, { sync: string; error?: stri
 export function usePendingPayments(): Payment[] {
   const writes = usePendingWrites();
   const local = useLocalPendingPayments();
+  const queue = usePendingQueue();
   return useMemo(() => {
     // الصف المحلي أولًا (هو اللي فيه حالة المزامنة)، وبعده اللي في الطابور — بالـid مرة واحدة.
     const seen = new Set<string>();
     const out: Payment[] = [];
-    for (const p of [...local, ...pendingAsPayments(writes)]) {
+    for (const p of [...local, ...pendingAsPayments(writes), ...pendingExtraPayments(queue)]) {
       if (p?.id) {
         if (seen.has(p.id)) continue;
         seen.add(p.id);
@@ -641,7 +682,7 @@ export function usePendingPayments(): Payment[] {
       out.push(p);
     }
     return out;
-  }, [writes, local]);
+  }, [writes, local, queue]);
 }
 
 /**
@@ -962,7 +1003,15 @@ export function usePendingStockCounts(): Map<string, number> {
 export function usePaymentsWithPending(): Payment[] {
   const { data } = useSuspenseQuery(paymentsQuery());
   const writes = usePendingWrites();
-  return useMemo(() => applyQueuedPaymentWrites(data, writes), [data, writes]);
+  const queue = usePendingQueue();
+  return useMemo(() => {
+    const rows = applyQueuedPaymentWrites(data, writes);
+    // الدفعة الزيادة القديمة سند على الحساب كمان، زي ما هيتبعت بالظبط.
+    const extra = pendingExtraPayments(queue);
+    if (!extra.length) return rows;
+    const seen = new Set(rows.map((p) => p.id));
+    return [...rows, ...extra.filter((p) => !seen.has(p.id))];
+  }, [data, writes, queue]);
 }
 
 /** Every expense, including the ones still on the device. */
@@ -1442,7 +1491,7 @@ export function useStockWithPending(): ProductStock[] {
   const { data } = useSuspenseQuery(stockQuery());
   const writes = usePendingWrites();
   return useMemo(
-    () => applyWarehouseMovements(data, [...queuedTransferMovements(writes), ...queuedDeleteMovements(writes)]),
+    () => applyWarehouseMovements(data, [...queuedTransferMovements(writes), ...queuedDeleteMovements(writes), ...queuedCountMovements(writes)]),
     [data, writes],
   );
 }

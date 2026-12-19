@@ -97,7 +97,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
-import { formatMoney, formatDateLong } from "@/lib/format";
+import { formatMoney, formatDateLong, formatDateTime } from "@/lib/format";
 import { buildInfo, buildTimeLabel } from "@/lib/build-info";
 import { FACEBOOK_PAGE_URL } from "@/lib/about";
 import { NumberField } from "@/components/app/NumberField";
@@ -114,7 +114,9 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TeamSection } from "@/components/app/TeamSection";
+import { PermissionsSection } from "@/components/app/PermissionsSection";
 import { useSignOut } from "@/hooks/use-sign-out";
+import { useAllowed, useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   head: () => ({
@@ -162,6 +164,13 @@ const SECTIONS = [
     title: "الشركة والفريق",
     sub: "الشركة والمندوب والفريق",
     icon: Building2,
+    tile: "bg-tile-3",
+  },
+  {
+    key: "permissions",
+    title: "الصلاحيات",
+    sub: "مين يشوف إيه ويعمل إيه",
+    icon: ShieldCheck,
     tile: "bg-tile-3",
   },
   {
@@ -364,7 +373,17 @@ function NotifySection() {
 }
 
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الإعدادات: صلاحية «الإعدادات».
+ */
 function SettingsPage() {
+  const denied = useDenied("settings", "الإعدادات");
+  if (denied) return denied;
+  return <SettingsPageBody />;
+}
+
+function SettingsPageBody() {
   const { data: s } = useSuspenseQuery(settingsQuery());
   // «مش منزّلة» ≠ «إعدادات فاضية»: الفرق ده هو الفرق بين حفظ صح ومسح إعدادات.
   const settingsMissing = useNotLoaded("settings");
@@ -494,7 +513,10 @@ function SettingsPage() {
       if (!raw) return "";
       const d = JSON.parse(raw) as { at?: number; kind?: string; reason?: string; saved?: number; count?: number | null; added?: number };
       if (!d || typeof d.at !== "number") return "";
-      const when = new Date(d.at).toLocaleString("ar-EG", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      // تاريخ وساعة المزامنة بنفس شكل باقي البرنامج: القاهرة وأرقام لاتينية. `toLocaleString("ar-EG")`
+      // كان بيرجّع ٠١٢٣ (أرقام عربية) وبيقرا الوقت بتوقيت الموبايل، فالسطر الوحيد ده كان بيخالف كل
+      // سطر تاريخ تاني في الشاشة — والفرق اللي بيتقرا هنا هو اللي بيقول إن فيه قايمة ناقصة (١٩ ديسمبر ٢٠٢٦).
+      const when = formatDateTime(new Date(d.at).toISOString());
       const what =
         d.kind === "unchanged"
           ? t("فرق — مفيش جديد")
@@ -649,6 +671,9 @@ function SettingsPage() {
     }
   };
 
+  // كارت «الشركة والفريق» جواه الفريق وشاشة الصلاحيات: بيتشال لمين ما عندوش صلاحية المستخدمين.
+  const canUsers = useAllowed("users");
+  const tiles = SECTIONS.filter((x) => x.key !== "company" || canUsers !== false);
   const current = SECTIONS.find((x) => x.key === sec);
   return (
     <div>
@@ -660,7 +685,7 @@ function SettingsPage() {
       <div className="space-y-3">
         {!current && (
           <div className="grid grid-cols-2 gap-2.5">
-            {SECTIONS.map((x) => (
+            {tiles.map((x) => (
               <Link
                 key={x.key}
                 to="/settings"
@@ -1019,6 +1044,8 @@ function SettingsPage() {
             <NotifySection />
           </>
         )}
+        {sec === "permissions" && <PermissionsSection />}
+
         {sec === "printing" && (
           <>
             <Section

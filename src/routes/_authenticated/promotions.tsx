@@ -15,6 +15,7 @@ import { NumberField } from "@/components/app/NumberField";
 import { DateField } from "@/components/app/DateField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useDenied } from "@/components/app/NotAllowed";
 import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,7 +43,17 @@ export const Route = createFileRoute("/_authenticated/promotions")({
 const todayStr = () => cairoDay(new Date());
 type Kind = "percent" | "amount" | "bonus";
 
+/**
+ * البوابة: العروض بتغيّر أسعار البيع، وصلاحيتها هي صلاحية «قوايم الأسعار». من غيرها الشاشة تقول
+ * «مش متاح لك» بدل ما تفتح وتسمح بتعديل الأسعار لمين ما عندوش الصلاحية (مراجعة ١٩ ديسمبر ٢٠٢٦).
+ */
 function Promotions() {
+  const denied = useDenied("price_lists", "عروض الكميات");
+  if (denied) return denied;
+  return <PromotionsBody />;
+}
+
+function PromotionsBody() {
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: promos } = useSuspenseQuery(promotionsQuery());
   // A promotion deleted here leaves the list in the same tap.

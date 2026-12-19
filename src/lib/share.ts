@@ -1,6 +1,6 @@
 import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } from "./types";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
-import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits } from "./format";
+import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { getDir, getLang, t } from "./i18n";
 import { savedTaxNumber } from "./tax";
@@ -301,10 +301,26 @@ export function accountLines(
   // الورق بيسيب سطري «الحساب السابق» و«الحساب الحالي» خالص، ويطبع «الباقي» بعد «المدفوع».
   // (قرار مينا، ١٧ ديسمبر ٢٠٢٦ — الورق النقدي ما يطبعش «غير متاح» ولا «صفر».)
   const hasParty = !!invoice.party_id;
+  // **خمسة سطور** (قرار مينا، ١٩ ديسمبر ٢٠٢٦): سابق · فاتورة · **إجمالي** · مدفوع · باقي.
+  // سطر «الإجمالي» هو اللي كان ناقص: الحساب السابق + إجمالي الفاتورة. بمثاله — عليه ١٠٬٠٠٠ وفاتورة
+  // ٥٬٠٠٠ دفع منها ٧٬٠٠٠ ⇒ الورق لازم يقول **١٥٬٠٠٠**، وبعده «مدفوع ٧٬٠٠٠» و«باقي ٨٬٠٠٠».
+  // من غيره الورق كان بيقفز من «إجمالي الفاتورة ٥٬٠٠٠» على «المدفوع ٧٬٠٠٠» والعميل يقرا إنه دفع
+  // أكتر من الفاتورة. سطر «الحساب بعد الفاتورة» بقى اسمه «الباقي» لأنه هو نفسه الرصيد بعد الفاتورة.
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
   out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
-  if (!isReturn) out.push({ label: t("المدفوع"), value: money(invoice.paid_amount) });
-  if (hasParty) out.push({ label: bal ? withSide(t("الحساب الحالي"), bal.current) : t("الحساب الحالي"), value: bal ? figure(bal.current) : unavailable, strong: true });
+  if (hasParty) {
+    out.push({
+      label: t("الإجمالي"),
+      value: bal ? figure(round2(bal.previous + (Number(invoice.total) || 0))) : unavailable,
+    });
+  }
+  if (!isReturn) {
+    // «المدفوع» = اللي اتحسب على الفاتورة فعلًا: مدفوعها + أي سند مربوط بيها. قبل كده كان
+    // `paid_amount` بس، فسند قبض مربوط بـ٧٬٠٠٠ كان الورق يقول «مدفوع ٠».
+    const paidShown = bal ? round2((Number(invoice.total) || 0) - bal.effect) : Number(invoice.paid_amount) || 0;
+    out.push({ label: t("المدفوع"), value: money(paidShown) });
+  }
+  if (hasParty) out.push({ label: bal ? withSide(t("الباقي"), bal.current) : t("الباقي"), value: bal ? figure(bal.current) : unavailable, strong: true });
   else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : remainingOf(invoice)), strong: true });
   return out;
 }
@@ -343,7 +359,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     `\n------------------------\n` +
     // «إجمالي البنود» زي الورق بالحرف: كان مكتوب «الإجمالي» وتحته «الإجمالي» تاني برقم مختلف،
     // والعميل بيقرا رقمين لنفس الكلمة (١٨ ديسمبر ٢٠٢٦).
-    `${t("إجمالي البنود:")} ${formatMoney(invoice.subtotal)}\n` +
+    `${t("مجموع البنود:")} ${formatMoney(invoice.subtotal)}\n` +
     // نفس تنبيه الورق: البنود لو مجمعتش الإجمالي، الرسالة تقولها. العميل بيقرا بنود بتحمع رقم
     // وتحتها إجمالي تاني من غير تفسير (مراجعة ٣١).
     (() => {
@@ -361,9 +377,9 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
       .join("\n") +
     // نفس سطر «الإجمالي» اللي على الورق بالحرف: الحساب السابق + تأثير الفاتورة. من غيره كان
     // المرتجع الكاش بيطلع للعميل «الإجمالي: 300» على واتساب و«−300» على الورق (مراجعة ٤٩).
-    (bal
-      ? `\n${t("الإجمالي")}: ${`${formatMoney((bal.previous ?? 0) + (isReturnType(invoice.invoice_type) ? returnAccountEffect(invoice) : Number(invoice.total)))}${settings?.currency ? ` ${settings.currency}` : ""}`.replace(/ $/, "")}`
-      : "") +
+    // سطر «الإجمالي» التاني اتشال: «الحساب الحالي» فوقه بيقول نفس الرقم، والرسالة كانت فيها
+    // «الإجمالي» ٣ مرات على ٣ أرقام مختلفة (١٨ ديسمبر ٢٠٢٦).
+    "" +
     (note ? `\n${note}` : "") +
     (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
   );
@@ -377,7 +393,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
  */
 export function orderWhatsappText(order: Order, settings: AppSettings | null): string {
   const shop = settings?.store_name || t("مبيعاتي");
-  const cur = settings?.currency || "";
+  const cur = currencyOf(settings);
   const num2 = (n: number | string) => latinDigits((Number(n) || 0).toFixed(2));
   const money = (n: number | string) => `${num2(n)}${cur ? ` ${cur}` : ""}`;
   const qtyText = (n: number | string) => (Number(n) % 1 === 0 ? String(Number(n)) : num2(n));
@@ -462,7 +478,7 @@ const A4_INVOICE_CSS = `<style>
   .inv2 table.acc tr.hl td{font-weight:800;border-top:2px solid #000}
   /* الأخضر في المحاسبة معناه «اتسدد»، والورقة بتتكلم عن فلوس على العميل: اللون هنا بيكدب. */
   .inv2 .z,.rci .z{color:#666;font-weight:400}
-  .inv2 .ft{border-top:1px solid #000;margin-top:0;padding:8px 8px 4px;font-size:12px;text-align:left;direction:ltr}
+  .inv2 .ft{border-top:1px solid #000;margin-top:0;padding:8px 8px 4px;font-size:12px;text-align:start}
 </style>`;
 
 /** A4 layout: header row, bordered items table with a totals row, then the account block. */
@@ -474,9 +490,11 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   // Latin digits on the A4 print, whatever the app language.
   // الورق بيمشي بنفس قواعد الشاشة: كل مبلغ بوحدة، والكمية عدد مش فلوس.
   const cur = currencyOf(settings);
+  // الرقم معزول LTR جوّه سطر عربي: الإشارة السالبة كانت بتطلع على الناحية الغلط («1,234.50-»)
+  // على A4 بينما كل مبلغ على الحراري معزول. نفس القاعدة على الورقتين.
   const money = (n: number | string | null | undefined) => {
     const v = Number(n) || 0;
-    const txt = `${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${cur ? ` ${cur}` : ""}`;
+    const txt = pnum(`${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}${cur ? ` ${cur}` : ""}`);
     // الصفر محايد: مفيش فلوس تتحرك، فمفيش لون ولا خط عريض يشد العين.
     return Math.abs(v) < 0.004 ? `<span class="z">${txt}</span>` : txt;
   };
@@ -526,15 +544,13 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
           `${linesDiff < 0 ? t("البنود أقل من الإجمالي بـ") : t("البنود أكتر من الإجمالي بـ")} ${money(Math.abs(linesDiff))} — ${t("راجعها")}`,
         )
       : "",
-    Number(invoice.discount) > 0 ? row(t("الخصم"), `− ${money(invoice.discount)}`) : "",
+    Number(invoice.discount) > 0 ? row(t("الخصم"), pnum(`− ${money(invoice.discount)}`)) : "",
     promo > 0 ? row(t("وفّرت من عروض الكميات"), money(promo)) : "",
     ...extras.map((e) => row(escapeHtml(e.name), money(e.amount))),
     ...accountLines(invoice, bal, money, paperSide).flatMap((l) => {
       // Zero on the paper is neutral too: nothing is owed, so nothing is highlighted.
-      const out = [row(l.label, l.value, !!l.strong && Math.abs(left) >= 0.004)];
-      // The old program's sheet adds previous account and invoice up, right under the invoice total.
-      if (bal && l.label === t("إجمالي الفاتورة")) out.push(row(t("الإجمالي"), money(previous + invoiceEffect)));
-      return out;
+      // سطر «الإجمالي» (السابق + الفاتورة) اتشال: نفس رقم «الحساب الحالي» اللي تحته.
+      return [row(l.label, l.value, !!l.strong && Math.abs(left) >= 0.004)];
     }),
   ].join("");
   return `${A4_INVOICE_CSS}${sizeCss()}<div class="doc inv2" dir="${getDir()}" lang="${getLang()}">
@@ -545,13 +561,12 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       ${taxNo ? `<div class="c">${t("الرقم الضريبي:")} ${escapeHtml(taxNo)}</div>` : ""}
       <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}</div>
       <div class="c">${iso}</div>
-      <div class="l">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تُرد ولا تُستبدل"))}</div>
     </div></td></tr></thead><tbody><tr><td>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
     <tr class="tot"><td></td><td></td><td>${qtyTotal}</td><td>—</td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
-    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${stamp(day)}</div></div></div>
+    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تُرد ولا تُستبدل"))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
     </td></tr></tbody></table>
   </div>`;
 }
@@ -575,7 +590,7 @@ const RECEIPT_TABLE_CSS = `<style>
   .rc td.name{text-align:start;font-weight:600;word-break:break-word}
   .rc td.money{text-align:right;font-weight:700;white-space:nowrap}
   .rc tr.tot td{font-weight:800}
-  .rc .note{display:block;font-size:10px;font-weight:400;white-space:nowrap}
+  .rc .note{display:block;font-size:10px;font-weight:400;white-space:normal}
   .rc .acc{margin-top:-1px}
   .rc .kv .v.money{text-align:right;font-weight:700}
   .rc .acc .k,.rc .acc .v{font-weight:700}
@@ -587,6 +602,14 @@ const RECEIPT_TABLE_CSS = `<style>
   .rc .bkt .note{display:block;font-size:9px;font-weight:400;white-space:nowrap}
   .rc .ft{margin-top:4px;padding:0 3px;font-size:11.5px;text-align:start}
   .rc .notes{padding:2px 3px 0;font-size:11px}
+  /* تحذير مطبوع: مستطيل متصل بالعنوان، عريض، وما ينفعش يتقري كسطر عادي. */
+  .rc .warn{border:1px solid #000;border-top:0;padding:3px 4px;font-size:11px;font-weight:700;text-align:start;line-height:1.25}
+  .rc.narrow .warn{font-size:10px;padding:2px 3px}
+  /* ٥٨ مم: الورقة ١٨١ بكسل بس. الخط ينزل درجة والهوامش تضيق، والأرقام تفضل كاملة. */
+  .rc.narrow th,.rc.narrow td{font-size:11px;padding:2px 1px}
+  .rc.narrow .bkt td{font-size:9px;padding:1px}
+  .rc.narrow .note{font-size:9px}
+  .rc.narrow .kv .k,.rc.narrow .kv .v{font-size:11px;padding:2px 3px}
 </style>`;
 
 /**
@@ -628,10 +651,26 @@ const kvRow = (k: string, v: string) => `<div class="kv"><div class="k">${k}</di
 
 function docHead(id: DocIdentity, title: string, meta: Array<[string, string]> = []): string {
   const logo = id.logoUrl ? `<img class="logo" src="${escapeHtml(id.logoUrl)}" alt="" crossorigin="anonymous" />` : "";
-  return `<div class="id"><div class="who"><div class="store">${escapeHtml(id.storeName)}</div>${id.contact ? `<div class="sub">${escapeHtml(id.contact)}</div>` : ""}</div>${logo}</div>
+  return `<div class="id"><div class="who"><div class="store">${escapeHtml(id.storeName)}</div>${id.contact ? `<div class="sub">${id.contact.split(" — ").map((part) => pnum(escapeHtml(part))).join(" — ")}</div>` : ""}</div>${logo}</div>
     <div class="title">${title}</div>
     ${meta.map(([k, v]) => kvRow(k, v)).join("")}`;
 }
+
+/**
+ * تحذيرات الشاشة بتروح مع الورق.
+ *
+ * شاشة المخزون بتقول «٧ أصناف بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده»، والورق كان
+ * بيطبع «الإجمالي» لوحده: ورقة بتتبعت للمحاسب برقم ناقص من غير حرف بيقول كده. نفس الحكاية في
+ * التحصيلات (أرقام من نسخة محفوظة) وكشف الحسابات (قوايم الأطراف مش على الجهاز).
+ *
+ * القاعدة: أي مستند بيطبع رقم، بياخد تحذيرات الشاشة اللي طلّعته معاه — ورق، PDF، واتساب، إكسل.
+ */
+const docNotes = (notes?: string[] | undefined): string =>
+  notes && notes.length > 0 ? notes.map((n) => `<div class="warn">⚠ ${escapeHtml(n)}</div>`).join("") : "";
+
+/** نفس التحذيرات في نص واتساب/إكسل، بنفس الكلمات اللي على الشاشة. */
+export const notesText = (notes?: string[] | undefined): string =>
+  notes && notes.length > 0 ? `\n${notes.map((n) => `⚠ ${n}`).join("\n")}` : "";
 
 const docFoot = (id: DocIdentity, extra?: string | null) => {
   const line = [id.footer ? escapeHtml(id.footer) : "", extra ? escapeHtml(extra) : ""].filter(Boolean).join(" — ");
@@ -661,7 +700,12 @@ function docTable(cols: DocCol[], rows: string[][], totals?: string[], empty?: s
   return `<table class="items"><thead><tr>${head}</tr></thead><tbody>${body}${foot}</tbody></table>`;
 }
 
-const docShell = (inner: string) => `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">${inner}</div>`;
+/** ٥٨ مم = ١٨١ بكسل: الأعمدة الثابتة بتاكل الورقة كلها، فالخط بينزل درجة والهوامش بتضيق. */
+const narrowPaper = () => getPaper() === "thermal58";
+/** Column width that follows the paper, like the receipt's own `narrow ? {...} : {...}`. */
+const colWidth = (wide: number, narrow: number) => (narrowPaper() ? narrow : wide);
+
+const docShell = (inner: string) => `${RECEIPT_TABLE_CSS}<div class="doc rc${narrowPaper() ? " narrow" : ""}" dir="${getDir()}" lang="${getLang()}">${inner}</div>`;
 
 /**
  * Thermal receipt, drawn as the boxed table the shop already reads: identity on one line, a title
@@ -672,7 +716,16 @@ const docShell = (inner: string) => `${RECEIPT_TABLE_CSS}<div class="doc rc" dir
  * their borders, and the money column is right-aligned inside its cell so the numbers line up down
  * the page. Latin digits, like the A4 invoice.
  */
-function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance, paper: Paper = "thermal80", note?: string): string {
+function invoiceHtmlThermal(
+  invoice: Invoice,
+  items: InvoiceItem[],
+  settings: AppSettings | null,
+  balIn?: InvoiceBalance,
+  paper: Paper = "thermal80",
+  note?: string,
+  /** A sheet of a longer invoice: its own rows, the page line, and the totals on the last sheet only. */
+  page?: { index: number; total: number; last: boolean; qtyTotal: string; itemsTotal: number },
+): string {
   // A customer typed on the invoice has an account too (it starts at zero), so his balance block
   // belongs on the paper exactly like a saved customer's.
   const bal = invoice.party_id || String(invoice.party_name ?? "").trim() ? balIn : undefined;
@@ -718,8 +771,9 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     )
     .join("");
 
-  const qtyTotal = totalQtyText(items);
-  const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
+  // على ورقة من عدة: المجاميع بتاعة الفاتورة كلها، مش الصفوف اللي على الورقة دي.
+  const qtyTotal = page ? page.qtyTotal : totalQtyText(items);
+  const itemsTotal = page ? page.itemsTotal : items.reduce((s, it) => s + (Number(it.total) || 0), 0);
 
   const extras = invoiceExtras(invoice);
   const promo = promoSaved(items);
@@ -733,7 +787,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   const linesDiff = Math.round((itemsTotal - (Number(invoice.subtotal) || 0)) * 100) / 100;
   const showLinesDiff = Math.abs(linesDiff) > 0.01;
   const accRows = [
-    Number(invoice.discount) > 0 || extras.length > 0 || showLinesDiff ? kv(t("إجمالي البنود"), money(invoice.subtotal)) : "",
+    // «إجمالي البنود» بيتطبع في آخر جدول البنود — كان بيتكرر تحته في kv تاني (١٨ ديسمبر ٢٠٢٦).
     showLinesDiff
       ? kv(
           t("فرق في الفاتورة"),
@@ -745,11 +799,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     ...extras.map((e) => kv(escapeHtml(e.name), money(e.amount))),
     ...accountLines(invoice, bal, money, paperSide).flatMap((l) => {
       const out = [l.strong ? `<div class="kv rem"><div class="k">${l.label}</div><div class="v">${l.value === t("الرصيد غير متاح") ? l.value : l.value}</div></div>` : kv(l.label, l.value)];
-      // The same footer the A4 sheet carries: previous account and invoice added up, right under the
-      // invoice total, so the narrow paper says the five lines he is used to, not four.
-      // من غير `sideAmount`: الرصيد السالب (لصالح العميل) لازم يفضل سالب على الورق — القيمة
-      // المطلقة كانت بتقلب الإشارة وتمحي معنى الرقم.
-      if (bal && l.label === t("إجمالي الفاتورة")) out.push(kv(t("الإجمالي"), money(previous + invoiceEffect)));
+      // سطر «الإجمالي» (السابق + الفاتورة) اتشال: بيطبع نفس رقم «الحساب الحالي» بالحرف تحته.
       return out;
     }),
   ].join("");
@@ -762,11 +812,21 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   // Fixed widths in px for the four narrow columns; the item name takes whatever is left and is the
   // only cell allowed to wrap. 58mm prints 48mm, about 181px: 13+28+36+46 leaves 58px for the name. Widths are border-box, padding included.
   const w = narrow ? { ix: 13, qty: 28, price: 38, tot: 48 } : { ix: 18, qty: 52, price: 58, tot: 60 };
+  // خانة الفلوس أضيق من الرقم الكبير: «1,234,567.89» بخط ١٤px + الوحدة ≈ ٩٦px في خانة ٦٠px،
+  // فالرقم كان بيدخل على العمود اللي جنبه. الخط بينزل درجة لحد ما أطول رقم في الورقة يدخل خانته.
+  const amountText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const longestMoney = Math.max(
+    0,
+    ...items.flatMap((it) => [amountText(it.total).length, amountText(it.price).length]),
+    amountText(itemsTotal).length,
+  );
+  let moneyPx = base;
+  while (moneyPx > 7 && longestMoney * moneyPx * 0.58 > w.price - 4) moneyPx -= 1;
   const css = `<style>
   .rci{font-size:${base}px;line-height:1.3}
   .rci .hdr{text-align:center;padding:0 2px 4px;margin-bottom:4px;border-bottom:1px solid #000}
-  .rci .hdr .logo{display:block;margin:0 auto 3px;max-width:100%}
-  .rci .hdr .store{font-size:${base + 3}px;font-weight:800;line-height:1.25;overflow-wrap:normal;word-break:normal}
+  .rci .hdr .logo{display:block;margin:0 auto 3px;max-width:100%;max-height:${Math.round(44 * logoScale())}px}
+  .rci .hdr .store{font-size:${base + 3}px;font-weight:800;line-height:1.25;overflow-wrap:anywhere;word-break:break-word}
   .rci .hdr .sub{font-size:${base - 1}px;margin-top:1px}
   .rci .title{font-size:${base + 2}px;font-weight:800;padding:3px 2px;background:#000;color:#fff}
   .rci .meta{display:grid;grid-template-columns:1fr 1fr;border:1px solid #000;border-top:0}
@@ -779,7 +839,7 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
   .rci th,.rci td{box-sizing:border-box}
   .rci th,.rci td{padding:3px 2px;font-size:${base}px}
   .rci th{font-size:${base - 2}px;padding-inline:1px;letter-spacing:-0.2px}
-  .rci td.num{text-align:right;white-space:nowrap;overflow-wrap:normal;word-break:keep-all;padding-inline:${narrow ? 3 : 2}px}
+  .rci td.num{text-align:right;white-space:nowrap;overflow-wrap:normal;word-break:keep-all;padding-inline:${narrow ? 3 : 2}px;font-size:${moneyPx}px}
   .rci td.ix{white-space:nowrap;overflow-wrap:normal}
   .rci .u{font-size:${narrow ? base - 5 : base - 3}px;font-weight:400;margin-inline-start:1px;white-space:nowrap}
   .rci td.name{text-align:start;word-break:normal;overflow-wrap:anywhere}
@@ -796,16 +856,21 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
     <div class="title">${invoiceTypeLabel(invoice)}</div>
     <div class="meta">
       ${cell(t("الرقم"), invoice.number ? escapeHtml(invoiceNo(invoice.number)) : "")}
-      ${cell(t("التاريخ"), `<span style="direction:ltr;unicode-bidi:isolate">${isoDate}</span>`)}
+      ${cell(t("التاريخ"), `<span style="direction:ltr;unicode-bidi:isolate">${formatDateTime(invoice.created_at)}</span>`)}
       ${cell(purchaseSide ? t("المورد") : t("عميل"), partyName, true)}
+      ${page ? cell(t("صفحة"), `${pnum(String(page.index))} ${t("من")} ${pnum(String(page.total))}`, true) : ""}
     </div>
     <table>
       <thead><tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}${colUnit}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr></thead>
       <tbody>${itemRows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
-        <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td class="num">${pnum(qtyTotal)}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>
+        ${
+          page && !page.last
+            ? `<tr class="tot"><td></td><td class="name">${t("يتبع")}</td><td class="num"></td><td class="num">—</td><td class="num money"></td></tr>`
+            : `<tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td class="num">${pnum(qtyTotal)}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>`
+        }
       </tbody>
     </table>
-    <div class="acc">${accRows.replace(/<div class="v">([^<]*)<\/div>/g, (_m, v) => `<div class="v">${pnum(v)}</div>`)}</div>
+    ${page && !page.last ? "" : `<div class="acc">${accRows.replace(/<div class="v">([^<]*)<\/div>/g, (_m, v) => `<div class="v">${pnum(v)}</div>`)}</div>`}
     ${note ? `<div class="ft">${escapeHtml(note)}</div>` : ""}
     ${rep ? `<div class="ft">${rep}</div>` : ""}
     <div class="ft">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تُرد ولا تُستبدل"))}</div>
@@ -823,7 +888,8 @@ function invoiceHtmlThermal(invoice: Invoice, items: InvoiceItem[], settings: Ap
  * «٧» على فاتورة ٢ كرتونة + ٥ قطع. غير كده «—».
  */
 function totalQtyText(items: ReadonlyArray<{ qty?: unknown; unit?: string | null }>): string {
-  const units = new Set(items.map((it) => String(it.unit ?? "").trim()).filter((u) => u !== ""));
+  // الوحدة الفاضية وحدة مستقلة: «٢ كرتونة + ٥ من غير وحدة» مش ٧ كرتونة.
+  const units = new Set(items.map((it) => String(it.unit ?? "").trim() || "—"));
   if (units.size > 1) return "—";
   const total = items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
   return total % 1 === 0 ? String(total) : String(Math.round(total * 100) / 100);
@@ -835,6 +901,42 @@ export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: Ap
 }
 
 /**
+ * Rows per thermal invoice sheet: one sheet still fits one RawBT link.
+ *
+ * The link carries base64 of the ESC/POS raster, and a 300-line invoice was 1,549,440 characters
+ * against a 600,000 cap: the whole canvas was drawn and then thrown away, and on the app's own print
+ * path there was no cap at all. A sheet of ~35 rows is about 1,300px, well inside one job.
+ */
+export const INVOICE_PAGE_ITEMS = 35;
+
+/**
+ * The invoice as one thermal sheet per INVOICE_PAGE_ITEMS lines, or a single A4 sheet.
+ * The totals and the account block belong to the last sheet, and every sheet says «صفحة N من M».
+ */
+export function invoicePagesHtml(
+  invoice: Invoice,
+  items: InvoiceItem[],
+  settings: AppSettings | null,
+  bal?: InvoiceBalance,
+  paper: Paper = getPaper(),
+  note?: string,
+  perPage: number = INVOICE_PAGE_ITEMS,
+): string[] {
+  if (paper === "a4") return [invoiceHtml(invoice, items, settings, bal, paper, note)];
+  const pages = Math.max(1, Math.ceil(items.length / perPage));
+  if (pages === 1) return [invoiceHtml(invoice, items, settings, bal, paper, note)];
+  const qtyTotal = totalQtyText(items);
+  const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
+  const out: string[] = [];
+  for (let i = 0; i < pages; i++) {
+    const slice = items.slice(i * perPage, (i + 1) * perPage);
+    const last = i === pages - 1;
+    out.push(invoiceHtmlThermal(invoice, slice, settings, bal, paper, note, { index: i + 1, total: pages, last, qtyTotal, itemsTotal }));
+  }
+  return out;
+}
+
+/**
  * مجموع المدين ومجموع الدائن للحركات اللي على الورقة — جنب الرصيد النهائي.
  *
  * الرصيد لوحده بيقول إحنا فين، مش بيقول دخل وخرج قد إيه. الأرقام دي بتتجمع من نفس الصفوف
@@ -843,7 +945,8 @@ export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: Ap
 /** هل السطر ده «رصيد سابق» (سطر ترحيل) مش حركة؟ */
 function isCarriedRow(r: StatementRow): boolean {
   const label = String(r.label ?? "");
-  return /رصيد سابق|رصيد مُرحّل|رصيد مرحّل/.test(label);
+  // «رصيد افتتاحي» كمان: سطر ترحيل مش حركة، وكان بيتجمع في «إجمالي مدين» (١٨ ديسمبر ٢٠٢٦).
+  return /رصيد سابق|رصيد مُرحّل|رصيد مرحّل|رصيد افتتاحي/.test(label);
 }
 
 function statementTotals(rows: StatementRow[]): { debit: number; credit: number } {
@@ -884,7 +987,7 @@ export function statementHtml(
   // The same three columns the screen shows: what moved, and where the balance landed after it.
   const cur = escapeHtml(currency);
   const body = docTable(
-    [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 96 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 100 }],
+    [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: colWidth(96, 60) }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: colWidth(100, 64) }],
     rows.map((r) => [
       `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
       r.info ? "" : r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
@@ -894,7 +997,7 @@ export function statementHtml(
     t("لا توجد حركات"),
   );
   const total = kvRow(
-    t("الصافي"),
+    t("الرصيد الحالي"),
     finalBalance === null ? escapeHtml(t("الرصيد غير متاح")) : `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`,
   );
   return docShell(`${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}${body}${statementTotalsRows(rows, cur)}${total}${docFoot(id)}`);
@@ -924,7 +1027,7 @@ export function statementPagesHtml(
   const id = identityOf(settings);
   const cur = escapeHtml(currency);
   const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG-u-nu-latn") : String(n));
-  const cols: DocCol[] = [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: 96 }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: 100 }];
+  const cols: DocCol[] = [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: colWidth(96, 60) }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: colWidth(100, 64) }];
   const out: string[] = [];
   for (let i = 0; i < pages; i++) {
     const slice = rows.slice(i * perPage, (i + 1) * perPage);
@@ -939,7 +1042,7 @@ export function statementPagesHtml(
     const last = i === pages - 1;
     const total = last
       ? statementTotalsRows(rows, cur) + kvRow(
-          t("الصافي"),
+          t("الرصيد الحالي"),
           finalBalance === null ? escapeHtml(t("الرصيد غير متاح")) : `${pmoney(finalBalance)} ${cur}${sideLabel ? ` ${escapeHtml(sideLabel)}` : ""}`,
         )
       : "";
@@ -954,15 +1057,19 @@ export function inventoryHtml(
   rows: Array<{ name: string; unit: string; qty: number; cost: number }>,
   currency: string,
   settings?: AppSettings | null,
+  /** تحذيرات الشاشة: صنف بكمية من غير سعر شراء قيمته مش صفر، هي مش معروفة. */
+  notes?: string[] | undefined,
 ): string {
   const id = identityOf(settings, storeName);
   const total = rows.reduce((s, r) => s + Math.round(r.qty * r.cost * 100) / 100, 0);
+  // صف بلا سعر شراء قيمته **مش معروفة**، مش صفر: «0.00» في عمود القيمة بيتقري كإن الصنف ما لهوش قيمة.
+  const valueOf = (r: { qty: number; cost: number }) => (Number(r.cost) > 0 ? pmoney(r.qty * r.cost) : "—");
   const body = docTable(
-    [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: 62 }],
-    rows.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
+    [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: colWidth(58, 32) }, { label: t("التكلفة"), kind: "money", width: colWidth(56, 38) }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: colWidth(62, 42) }],
+    rows.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, Number(r.cost) > 0 ? pmoney(r.cost) : "—", valueOf(r)]),
     [t("الإجمالي"), "", "", pmoney(total)],
   );
-  return docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${body}${docFoot(id)}`);
+  return docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${docNotes(notes)}${body}${docFoot(id)}`);
 }
 
 /** Rows per thermal page: about what one RawBT job carries as a 576-dot raster. */
@@ -979,24 +1086,26 @@ export function inventoryPagesHtml(
   currency: string,
   settings?: AppSettings | null,
   perPage: number = INVENTORY_PAGE_ROWS,
+  /** نفس تحذيرات الشاشة، على كل ورقة: الورقة اللي فيها الإجمالي هي اللي بتتقري لوحدها. */
+  notes?: string[] | undefined,
 ): string[] {
   const pages = Math.max(1, Math.ceil(rows.length / perPage));
-  if (pages === 1) return [inventoryHtml(storeName, rows, currency, settings)];
+  if (pages === 1) return [inventoryHtml(storeName, rows, currency, settings, notes)];
   const id = identityOf(settings, storeName);
   const total = rows.reduce((s, r) => s + Math.round(r.qty * r.cost * 100) / 100, 0);
   const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG-u-nu-latn") : String(n));
-  const cols: DocCol[] = [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: 58 }, { label: t("التكلفة"), kind: "money", width: 56 }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: 62 }];
+  const cols: DocCol[] = [{ label: t("الصنف"), kind: "name" }, { label: t("الكمية"), width: colWidth(58, 32) }, { label: t("التكلفة"), kind: "money", width: colWidth(56, 38) }, { label: currency ? `${t("القيمة")} (${escapeHtml(currency)})` : t("القيمة"), kind: "money", width: colWidth(62, 42) }];
   const out: string[] = [];
   for (let i = 0; i < pages; i++) {
     const slice = rows.slice(i * perPage, (i + 1) * perPage);
     const last = i === pages - 1;
     const body = docTable(
       cols,
-      slice.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, pmoney(r.cost), pmoney(r.qty * r.cost)]),
+      slice.map((r) => [escapeHtml(r.name), `${pmoney(r.qty)} ${escapeHtml(r.unit)}`, Number(r.cost) > 0 ? pmoney(r.cost) : "—", Number(r.cost) > 0 ? pmoney(r.qty * r.cost) : "—"]),
       last ? [t("الإجمالي"), "", "", pmoney(total)] : undefined,
     );
     const pageLine = kvRow(t("صفحة"), `${num(i + 1)} ${t("من")} ${num(pages)}`);
-    out.push(docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${pageLine}${body}${docFoot(id)}`));
+    out.push(docShell(`${docHead(id, t("تقرير المخزون"), [[t("التاريخ"), pstamp()]])}${pageLine}${docNotes(notes)}${body}${docFoot(id)}`));
   }
   return out;
 }
@@ -1011,7 +1120,7 @@ export function voucherHtml(
   parts?: Array<{ method: string | null; amount: number; reference: string | null }> | undefined,
 ): string {
   const id = identityOf(settings);
-  const cur = escapeHtml(settings?.currency);
+  const cur = escapeHtml(currencyOf(settings));
   // الورق بيتكلم عن اتجاه الفلوس: «استلمنا من» للسند القبض، «دفعنا إلى» للسند الصرف — بغض النظر
   // عن نوع الطرف. سند صرف لعميل (مرتجع كاش) كان بيتطبع «سند قبض / استلمنا من» وهو فلوس خارجة.
   // **اتجاه الفلوس**: الاتجاه المخزّن، ومعه إشارة المبلغ. سند مرتجع كاش (مبلغ سالب) كان بيتطبع
@@ -1059,7 +1168,7 @@ export function voucherHtml(
       : "";
   const reference = !split && payment.method && payment.reference ? kvRow(t("المرجع"), escapeHtml(payment.reference)) : "";
   const notes = payment.notes ? kvRow(t("ملاحظات"), escapeHtml(payment.notes)) : "";
-  return docShell(`${docHead(id, isReceipt ? t("سند قبض") : t("سند صرف"), meta)}${account}${method}${reference}${notes}${docFoot(id, settings?.invoice_footer)}`);
+  return docShell(`${docHead(id, isReceipt ? t("سند قبض") : t("سند صرف"), meta)}${account}${method}${reference}${notes}${docFoot(id)}`);
 }
 
 export interface AccountsSection {
@@ -1076,10 +1185,10 @@ export interface AccountsSection {
 }
 
 /** Names and balances of customers and/or suppliers, with a total per section (A4 or thermal). */
-export function accountsSummaryHtml(storeName: string, sections: AccountsSection[], currency: string, settings?: AppSettings | null): string {
+export function accountsSummaryHtml(storeName: string, sections: AccountsSection[], currency: string, settings?: AppSettings | null, notes?: string[] | undefined): string {
   const id = identityOf(settings, storeName);
   const cur = escapeHtml(currency);
-  const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:112px">${t("الرصيد")} (${cur})</th></tr></thead><tbody>${sections
+  const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:${colWidth(112, 64)}px">${t("الرصيد")} (${cur})</th></tr></thead><tbody>${sections
     .map((section) => {
       const total = section.rows.reduce((sum, r) => sum + r.balance, 0);
       const narrowed = section.allTotal !== undefined && Math.abs(section.allTotal - total) > 0.004;
@@ -1094,12 +1203,12 @@ export function accountsSummaryHtml(storeName: string, sections: AccountsSection
       );
     })
     .join("")}</tbody></table>`;
-  return docShell(`${docHead(id, t("كشف الحسابات"), [[t("التاريخ"), pstamp()]])}${table}${docFoot(id)}`);
+  return docShell(`${docHead(id, t("كشف الحسابات"), [[t("التاريخ"), pstamp()]])}${docNotes(notes)}${table}${docFoot(id)}`);
 }
 
-export function accountsSummaryText(storeName: string, sections: AccountsSection[], currency: string): string {
+export function accountsSummaryText(storeName: string, sections: AccountsSection[], currency: string, notes?: string[] | undefined): string {
   return (
-    `${storeName}\n${t("كشف الحسابات")}\n` +
+    `${storeName}\n${t("كشف الحسابات")}${notesText(notes)}\n` +
     sections
       .map((s) => {
         const total = s.rows.reduce((sum, r) => sum + r.balance, 0);
@@ -1125,11 +1234,13 @@ export function accountsSummaryText(storeName: string, sections: AccountsSection
 export function collectionsHtml(
   storeName: string,
   title: string,
-  rows: Array<{ name: string; owed: number; oldestDays: number; d0_30: number; d31_60: number; d61_90: number; over90: number }>,
+  rows: Array<{ name: string; owed: number; /** عمر أقدم مستحق، أو null لما يبقى رصيد افتتاحي (مالوش تاريخ) */ oldestDays: number | null; d0_30: number; d31_60: number; d61_90: number; over90: number }>,
   currency: string,
   settings?: AppSettings | null,
   /** What everyone owes, before the bucket or the search narrowed the rows: printed beside the shown total. */
   allTotal?: number | undefined,
+  /** تحذيرات الشاشة: «أرقام من نسخة محفوظة — التاريخ». ورقة بتروح للعميل كأنها أرقام النهاردة. */
+  notes?: string[] | undefined,
 ): string {
   const id = identityOf(settings, storeName);
   const cur = escapeHtml(currency);
@@ -1139,21 +1250,24 @@ export function collectionsHtml(
   const body = rows
     .map(
       (r) =>
-        `<tr><td class="name">${escapeHtml(r.name)}<span class="note">${t("أقدم مستحق منذ {n} يوم", { n: r.oldestDays })}</span></td><td class="money">${pnum(pmoney(r.owed))}</td></tr>` +
+        `<tr><td class="name">${escapeHtml(r.name)}<span class="note">${r.oldestDays === null ? t("أقدم مستحق: رصيد افتتاحي") : t("أقدم مستحق منذ {n} يوم", { n: r.oldestDays })}</span></td><td class="money">${pnum(pmoney(r.owed))}</td></tr>` +
         `<tr class="bk"><td colspan="2" style="padding:0"><table class="bkt"><tbody><tr>${bucket(t("حتى 30"), r.d0_30)}${bucket("31–60", r.d31_60)}${bucket("61–90", r.d61_90)}${bucket("+90", r.over90)}</tr></tbody></table></td></tr>`,
     )
     .join("");
-  const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:96px">${t("المستحق")} (${cur})</th></tr></thead><tbody>${
+  const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:${colWidth(96, 58)}px">${t("المستحق")} (${cur})</th></tr></thead><tbody>${
     body || `<tr><td colspan="2">${t("لا توجد بيانات")}</td></tr>`
   }${rows.length ? `<tr class="tot"><td class="name">${narrowed ? t("إجمالي المعروض") : t("الإجمالي")}</td><td class="money">${pnum(pmoney(total))}</td></tr>` : ""}${
     narrowed ? `<tr class="tot"><td class="name">${t("إجمالي الكل قبل الفلتر")}</td><td class="money">${pnum(pmoney(allTotal ?? 0))}</td></tr>` : ""
   }</tbody></table>`;
-  return docShell(`${docHead(id, escapeHtml(title), [[t("التاريخ"), pstamp()]])}${table}${docFoot(id)}`);
+  return docShell(`${docHead(id, escapeHtml(title), [[t("التاريخ"), pstamp()]])}${docNotes(notes)}${table}${docFoot(id)}`);
 }
 
 export function quotationHtml(q: Quotation, settings: AppSettings | null, paper: Paper = getPaper()): string {
   // Latin digits on the printed quotation, like the invoice.
-  const money = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  // عملة الورقة: عرض السعر كان بيطلع أرقام بلا وحدة خالص (١٨ ديسمبر ٢٠٢٦).
+  const cur = currencyOf(settings);
+  const money = (n: number | string | null | undefined) =>
+    `${pnum((Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }))}${cur ? ` ${escapeHtml(cur)}` : ""}`;
   const p2 = (n: number) => String(n).padStart(2, "0");
   const stamp = (d: Date) => cairoStamp(d);
   const day = new Date(q.created_at);
@@ -1226,7 +1340,7 @@ export function quotationText(q: Quotation, settings: AppSettings | null): strin
   if (Number(q.discount) > 0 || extras.length > 0) money.push(`${t("إجمالي البنود:")} ${formatMoney(subtotal)}`);
   if (Number(q.discount) > 0) money.push(`${t("الخصم:")} ${formatMoney(q.discount)}`);
   for (const e of extras) money.push(`${e.name}: ${formatMoney(e.amount)}`);
-  money.push(`${t("الصافي:")} ${formatMoney(q.total)} ${settings?.currency || ""}`);
+  money.push(`${t("الصافي:")} ${formatMoney(q.total)} ${currencyOf(settings)}`);
   return (
     `${settings?.store_name || t("مبيعاتي")}\n${t("عرض سعر")} ${q.number || ""}\n${t("العميل")}: ${q.party_name || ""}\n${formatDateTime(q.created_at)}\n------------------------\n` +
     lines.join("\n") +
@@ -1265,7 +1379,7 @@ export function reportHtml(
     <div class="id"><div class="who"><div class="store">${escapeHtml(storeName)}</div><div class="sub">${sub}</div></div>${logo}</div>
     <div class="title">${t("تقرير")} — ${escapeHtml(period)}</div>
     <div class="kv"><div class="k">${t("التاريخ")}</div><div class="v"><span style="direction:ltr;unicode-bidi:isolate">${stamp}</span></div></div>
-    <table><thead><tr><th>${t("البيان")}</th><th style="width:120px">${t("القيمة")}</th></tr></thead><tbody>${body}</tbody></table>
+    <table><thead><tr><th>${t("البيان")}</th><th style="width:${narrowPaper() ? 64 : 120}px">${t("القيمة")}</th></tr></thead><tbody>${body}</tbody></table>
     ${footer ? `<div class="ft">${escapeHtml(footer)}</div>` : ""}
   </div>`;
 }
@@ -1307,7 +1421,10 @@ export function printHtml(inner: string) {
   doc.open();
   doc.write(fullDoc(inner));
   doc.close();
-  const go = () => {
+  const go = async () => {
+    // الخطوط الأول: الورق بيحمّل خطه من `/fonts.css`، وأول طبعة بعد فتح البرنامج كانت بتطلع بخط
+    // النظام بمقاسات وتكسير سطور مختلف. مسار الكانفس كان بينتظر `fonts.ready` والمسار ده لأ.
+    await doc.fonts?.ready;
     // measure at the width it will print at, after fonts and images, then set the page size
     const style = doc.createElement("style");
     style.textContent = pageStyleFor(doc, getPaper());
@@ -1451,7 +1568,11 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
     // grows for the shot. In RTL an overflow runs off the LEFT edge, outside the captured frame, so
     // the sheet itself has to widen — a wider crop would not bring it back.
     const width = fitToContent(page, paperWidthPx(getPaper()));
-    const opts = { pixelRatio: 2, backgroundColor: "#ffffff", quality: 0.92, width, height: page.scrollHeight };
+    const sheetHeight = Math.max(1, page.scrollHeight);
+    // كانفس المتصفح بيسقط فوق ٣٢٧٦٧ بكسل: كشف حساب فوق ~٦٤٦ حركة كان بيطلع «تعذر إنشاء الملف».
+    // النسبة بتنزل لحد ما الورقة تدخل في السقف، والورق نفسه ما بيتغيّرش.
+    const ratio = Math.min(2, Math.max(0.2, 32000 / sheetHeight));
+    const opts = { pixelRatio: ratio, backgroundColor: "#ffffff", quality: 0.92, width, height: sheetHeight };
     // first pass warms up fonts/images (Safari often returns an empty first frame)
     await toJpeg(page, opts).catch(() => undefined);
     const dataUrl = await toJpeg(page, opts);
@@ -1664,6 +1785,31 @@ export async function sharePdf(inner: string, fileName: string, paper: Paper = "
   return { result: await shareOrDownloadFile(file), file };
 }
 
+/** A PDF whose pages are already separate sheets (a long statement), one A4 page each. */
+export async function sharePdfPages(inners: string[], fileName: string): Promise<{ result: ShareResult; file: File }> {
+  if (inners.length <= 1) return sharePdf(inners[0] ?? "", fileName, "a4");
+  paperOverride = "a4";
+  let file: File;
+  try {
+    const { jsPDF } = await import("jspdf");
+    const pdf = new jsPDF({ unit: "pt", format: "a4", compress: true });
+    const pageW = pdf.internal.pageSize.getWidth();
+    const pageH = pdf.internal.pageSize.getHeight();
+    for (let i = 0; i < inners.length; i++) {
+      // كل صفحة ورقة كاملة لوحدها: الرسم بيفضل صغير مهما طال الكشف، ومفيش كانفس واحد طويل.
+      const { dataUrl, width, height } = await renderDocImage(inners[i] ?? "");
+      if (i > 0) pdf.addPage();
+      const imgH = (height * pageW) / width;
+      if (imgH <= pageH + 1) pdf.addImage(dataUrl, "JPEG", 0, 0, pageW, imgH);
+      else pdf.addImage(dataUrl, "JPEG", 0, 0, pageW, pageH);
+    }
+    file = new File([pdf.output("blob")], fileName, { type: "application/pdf" });
+  } finally {
+    paperOverride = null;
+  }
+  return { result: await shareOrDownloadFile(file), file };
+}
+
 /**
  * ورقة الطلبية: نفس فكرة ورقة الفاتورة، بس بعنوان «طلبية» وبتاريخ التسليم وبلا خانات فلوس مدفوعة،
  * لأن الطلبية مش فاتورة. بتتطبع وبتتصدّر PDF من شاشة الطلبية بنفس مسار الطباعة بتاع البرنامج.
@@ -1673,7 +1819,7 @@ export function orderHtml(
   items: InvoiceItem[],
   settings: AppSettings | null,
 ): string {
-  const cur = settings?.currency || "";
+  const cur = currencyOf(settings);
   const money = (n: number | string) => `${latinDigits((Number(n) || 0).toFixed(2))}${cur ? ` ${cur}` : ""}`;
   const qty = (n: number | string) => (Number(n) % 1 === 0 ? String(Number(n)) : latinDigits(String(n)));
   const rows = items
@@ -1683,7 +1829,7 @@ export function orderHtml(
     )
     .join("");
   const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
-  return `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>${t("طلبية")}</title><style>
+  return `<!doctype html><html dir="${getDir()}" lang="ar"><head><meta charset="utf-8"><title>${t("طلبية")}</title><style>
   *{box-sizing:border-box}body{font-family:"IBM Plex Sans Arabic","Cairo",Tahoma,sans-serif;margin:0;padding:16px;color:#1f2d2d;background:#fff}
   h2{margin:0 0 4px;color:#1d7471;font-size:20px}
   .muted{color:#5d6b6b;margin:2px 0;font-size:13px}

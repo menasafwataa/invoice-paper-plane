@@ -143,11 +143,18 @@ export function collectibleOnEdit(
     total?: number | string | null;
     paid_amount?: number | string | null;
   } | null,
+  /**
+   * اللي اتحصّل على الفاتورة بسند قبض مربوط بيها (`payments.invoice_id`). الباقي على الفاتورة
+   * هو `total − paid − linked`، زي `invoiceBalance.remaining` وقايمة الفواتير بالحرف — والزرار
+   * كان بيسأل عن `total − paid` بس، ففاتورة ١٠٠٠ عليها سند ٤٠٠ كان «دفع» بيفتح على ١٠٠٠
+   * (عيب ١٢، ١٨ ديسمبر ٢٠٢٦).
+   */
+  linkedPaid = 0,
 ): boolean {
   if (!inv || !inv.party_id) return false;
   const type = inv.invoice_type ?? "";
   if (type !== "credit_sale" && type !== "purchase") return false;
-  const remaining = (Number(inv.total) || 0) - (Number(inv.paid_amount) || 0);
+  const remaining = (Number(inv.total) || 0) - (Number(inv.paid_amount) || 0) - (Number(linkedPaid) || 0);
   return remaining > 0.005;
 }
 

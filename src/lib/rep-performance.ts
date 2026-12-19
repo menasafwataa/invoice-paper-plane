@@ -130,10 +130,23 @@ export function repPerformance(input: PerformanceInput): RepPerformance[] {
     returns: round2(r.returns),
     netSales: round2(r.sales - r.returns),
     invoiceCount: r.invoiceCount,
-    avgInvoice: r.invoiceCount > 0 ? round2((r.sales - r.returns) / r.invoiceCount) : 0,
+    /**
+     * **البسط والمقام من نفس الفواتير**: مجموع فواتير البيع اللي في الفترة ÷ عددها.
+     *
+     * كان (المبيعات − المرتجعات) ÷ عدد الفواتير: المرتجع اللي بيخص فاتورة قديمة كان بينقص
+     * البسط، والمقام بيعد فواتير الفترة بس — فمتوسط الفاتورة بيطلع أقل من قيمتها الحقيقية
+     * (مراجعة ١٩ ديسمبر ٢٠٢٦). صافي البيع بعد المرتجعات ليه رقمه لوحده (`netSales`).
+     */
+    avgInvoice: r.invoiceCount > 0 ? round2(r.sales / r.invoiceCount) : 0,
     collected: round2(r.collected),
-    // نسبة على مبيعات صفر مش رقم، ومفيش رقم بيطلع «0٪» كأنه فشل.
-    collectionRate: r.sales - r.returns > 0 ? Math.max(0, Math.min(1, r.collected / (r.sales - r.returns))) : null,
+    /**
+     * نسبة على مبيعات صفر مش رقم، ومفيش رقم بيطلع «0٪» كأنه فشل.
+     *
+     * **ما فيش قصّ عند ١٠٠٪**: مندوب حصّل ١٢٠٠ من ١٠٠٠ كان بيطلع «١٠٠٪»، والفرق اللي حصّله فعلًا
+     * كان بيختفي — والرقم ده بيتطبع على ورق أداء المناديب (مراجعة ١٩ ديسمبر ٢٠٢٦). النسبة فوق
+     * المية ليها معنى: تحصيل رصيد قديم أو سداد قبل البيع.
+     */
+    collectionRate: r.sales - r.returns > 0 ? Math.max(0, r.collected / (r.sales - r.returns)) : null,
     customers: r.partyIds.size,
   }));
 }

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useMemo, useState } from "react";
 import { CalendarClock, Check, Plus, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
-import { chequesQuery, collectedOn, partiesQuery, settingsQuery } from "@/lib/data";
+import { chequesQuery, collectedOn, editCheque, partiesQuery, settingsQuery } from "@/lib/data";
 import { parseNumber } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
 import { writeOrQueue, type WriteOp } from "@/lib/write-queue";
@@ -30,6 +30,7 @@ import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
 import { cairoDay, cairoMonth } from "@/lib/cairo-time";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/cheques")({
   head: () => ({
@@ -87,7 +88,17 @@ type Form = { customer_id: string; customer_name: string; amount: string; cheque
 
 const EMPTY: Form = { customer_id: "", customer_name: "", amount: "", cheque_number: "", bank: "", due_date: "", notes: "" };
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الشيكات: صلاحية «الشيكات».
+ */
 function ChequesPage() {
+  const denied = useDenied("cheques", "الشيكات");
+  if (denied) return denied;
+  return <ChequesPageBody />;
+}
+
+function ChequesPageBody() {
   const { user } = Route.useRouteContext();
   const { data: settings } = useQuery(settingsQuery());
   if (!settings) {
@@ -209,6 +220,28 @@ function ChequesLoaded() {
     };
     setBusy("save");
     try {
+      // **الشيك المحصل فلوسه في سند قبض، والتعديل لازم يحرّكه معاه**: الطابور بيكتب صف الشيك بس
+      // (`cheque_update` -> `updateCheque`)، فالسند بيفضل بالمبلغ/الطرف القديم ورصيد العميل يفضل
+      // غلط والشيك يقول حاجة تانية (١٨ ديسمبر ٢٠٢٦). `editCheque` في data.ts بيعمل الاتنين.
+      // وهو كتابة على السيرفر (بيغيّر طرف السند كمان)، فالتعديل ده محتاج نت: أوفلاين بنقولها
+      // صريح بدل ما نحفظ نص التعديل ونسيب الفلوس على القديم.
+      const collectQueued = editing ? queuedCollectPaymentId(pendingWrites, editing.id) : null;
+      if (editing && editing.status === "collected") {
+        if (collectQueued) {
+          toast.error(t("التحصيل لسه على الموبايل — استنى ما يتبعت، وبعدها عدّل الشيك"));
+          return;
+        }
+        try {
+          await editCheque(editing, draft);
+        } catch (error) {
+          failure(error, t("تعديل شيك محصل محتاج نت — عشان يتحرك معاه القبض اللي في حساب العميل"));
+          return;
+        }
+        await refresh();
+        setOpen(false);
+        toast.success(t("اتعدل الشيك — والقبض اللي في حساب العميل اتحرك معاه"));
+        return;
+      }
       // On the device first: the cheque is recorded even with no signal, and the server hears
       // about it in the background.
       const how = editing

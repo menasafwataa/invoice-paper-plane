@@ -60,6 +60,7 @@ describe("خانات أعمار الديون", () => {
   it("الرصيد الافتتاحي أقدم دين: بيروح في +90", () => {
     const a = agingBuckets("c1", 250, [], [], "customer", now);
     expect(a.over90).toBe(250);
-    expect(a.oldestDays).toBe(91);
+    // عمر الافتتاحي مش معروف: «٩١ يوم» كان رقم مخترع.
+    expect(a.oldestDays).toBeNull();
   });
 });

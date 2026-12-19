@@ -87,7 +87,7 @@ export type WriteOp =
   /** The owner's alert thresholds, typed in a shop with no signal. */
   | { op: "notify_thresholds"; args: { companyId: string; invoiceOver: number; discountPct: number } }
   /** A counted quantity from an approved stocktake: a shop with no signal is where counting happens. */
-  | { op: "stock_count"; args: { id: string; qty: number; base?: number } }
+  | { op: "stock_count"; args: { id: string; qty: number; base?: number; warehouseId?: string | null } }
   /**
    * A sheet import taken on the device: the file is read and checked there, and the rows wait here
    * until the server can merge them. One entry, so the import is all of it or none of it.
@@ -297,21 +297,15 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       // فتطبيقه مرتين بيبعّد الكمية عن الواقع بالفرق كله من غير أي رسالة. صف الحركة بيتكتب بنفس
       // معرّف الطابور، فوجوده دليل إن الجرد وصل.
       if (await stockCountLanded(clientId)) return;
-      const applied = await setProductQty(w.args.id, w.args.qty, w.args.base);
-      // The count leaves its line in the log, in the same entry: a stocktake approved in a shop with
-      // no signal still says what it changed and from what.
-      const row = movementRow({
-        productId: w.args.id,
-        // الرقمين اللي اتطبّقوا فعلاً، مش اللي اتكتبوا في الشاشة: حركة تانية ممكن تكون عدّت في النص.
-        before: applied.before,
-        after: applied.after,
-        kind: "count",
+      // الكمية والحركة في نداء واحد (`apply_stock_count`)، والفرق بيتخصم من المخزن اللي اتعدّ فيه:
+      // الجرد على مستوى الشركة (أكثر من مخزن) بيروح دلو «من غير مخزن»، مش على الرئيسي.
+      return setProductQty(w.args.id, w.args.qty, w.args.base, {
+        warehouseId: w.args.warehouseId ?? null,
+        clientId,
         reference: cairoDay(new Date()),
       });
-      if (row) await saveStockMovement({ ...row, id: clientId }).catch(() => undefined);
-      return applied;
     }
-    case "cheque": return saveCheque(w.args);
+    case "cheque": return saveCheque(w.args, clientId);
     // Setting the same values again is harmless, so a replayed edit changes nothing.
     case "cheque_update": return updateCheque(w.args.id, w.args.patch);
     // The payment carries the id made when this was queued: a replay writes the same receipt.
@@ -326,8 +320,8 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
         if (replay && e instanceof NotAllowedError) return;
         throw e;
       }
-    case "promotion": return savePromotion(w.args);
-    case "price_list": return savePriceList(w.args.name, w.args.id);
+    case "promotion": return savePromotion(w.args, w.args.id ? undefined : clientId);
+    case "price_list": return savePriceList(w.args.name, w.args.id, w.args.id ? undefined : clientId);
     case "sale_prices": return updateSalePrices(w.args.prices).then(() => undefined);
     case "warehouse": return addWarehouse(w.args.name, w.args.memberId, clientId);
     case "category":
@@ -569,11 +563,12 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
     // التخزين رفض: الحركة **مش** على الجهاز. بنقولها صريح بدل ما نرجّع «queued» كدبة.
     if (!parked) throw new Error("storage full: the move is not on the device");
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
-    // **الرفض الحقيقي بيظهر في نفس اللحظة** من غير ما الحفظ يستنى: محاولة سيرفر واحدة في الخلفية،
-    // ولو رجعت رفض (صلاحية/تحقق) الحركة تتشال من الطابور والسبب يطلع على الشاشة. قبل كده كان
-    // الرفض يستنى ٥ محاولات = ٧٫٥ دقيقة على الأقل. لو الشبكة وقعت، الحركة تفضل على الجهاز
-    // والطابور بيبعتها — العقد ما اتغيّرش: «اتحفظت» معناها على الجهاز، والمسار ما بيستناش.
-    void quickServerCheck(uid, clientId, w);
+    // **الطابور هو المُرسِل الوحيد.** الحدث اللي فوق (`oqueue-flush`) بيبدأ دورة الإرسال في التو،
+    // فالدورة هي اللي بتقول «وصل» وهي اللي بتحكي الرفض — ومفيش محاولة سيرفر تانية من هنا.
+    // قبل كده كان فيه «فحص سريع» بيبعت نفس الحركة في الخلفية بالتوازي مع الدورة: الحركة الواحدة
+    // كانت بتوصل السيرفر **مرتين** (والسند كان بيتسجل مرتين)، ولو الفحص سبق الدورة ومسح السجل
+    // كان الحركة بتختفي من الشاشة ومن الطابور قبل ما الدورة تعرف إنها وصلت — حركة محفوظة ومحدش
+    // شايفها. العقد زي ما هو: «اتحفظت» معناها على الجهاز، والحفظ ما بيستناش الشبكة.
     return "queued";
   }
   try {
@@ -593,35 +588,6 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
     const parked = writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
     if (!parked) throw new Error("storage full: the move is not on the device");
     return "queued";
-  }
-}
-
-/**
- * محاولة واحدة سريعة على السيرفر بعد ما الحركة اتكتبت على الجهاز.
- *
- * مش جزء من مسار الحفظ: الشاشة بتتحرك على طول (`writeOrQueue` بترجّع فورًا والحركة على الجهاز).
- * وظيفتها الوحيدة إن **رفض السيرفر** (صلاحية أو تحقق) يظهر في وقته بدل ما يستنى دورة الطابور
- * (٥ محاولات = ٧٫٥ دقيقة على الأقل). اللي فشل بسبب الشبكة **ما بيتشالش** — بيفضل على الجهاز
- * والطابور بيبعته.
- */
-async function quickServerCheck(uid: string, clientId: string, w: WriteOp): Promise<void> {
-  if (typeof navigator !== "undefined" && !navigator.onLine) return;
-  try {
-    await withDeadline(runWrite(w, clientId, false, uid), QUICK_CHECK_MS);
-    const left = readWrites(uid).filter((x) => x.clientId !== clientId);
-    writeAll(uid, left);
-    if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
-  } catch (e) {
-    if (isNetworkFailure(e)) return;
-    // رفض حقيقي: **السجل يفضل في الطابور بسببه** — سند فلوس رفضه السيرفر ما يختفيش.
-    // (كان بيتشال والسبب بيطلع كحدث بيمر: السند موجود على الجهاز ومش على السيرفر،
-    // وكشف الحساب على الجهاز يختلف عن السيرفر. قرار مينا ١٨ ديسمبر ٢٠٢٦.)
-    const reason = String((e as { message?: string } | null)?.message ?? "رفض السيرفر");
-    writeAll(uid, readWrites(uid).map((x) => (x.clientId === clientId ? { ...x, lastError: reason } : x)));
-    if (typeof window !== "undefined") {
-      window.dispatchEvent(new Event("oqueue-change"));
-      window.dispatchEvent(new CustomEvent("owrite-refused", { detail: { message: String((e as { message?: string } | null)?.message ?? "") } }));
-    }
   }
 }
 
@@ -695,9 +661,6 @@ export function dropQueuedProduct(userId: string, id: string): boolean {
 
 /** How long a save waits for the server before it waits on the device instead. */
 export const WRITE_WAIT_MS = 8000;
-
-/** مهلة المحاولة السريعة اللي بتظهر رفض السيرفر بعد الحفظ — قصيرة، ومش جزء من مسار الشاشة. */
-const QUICK_CHECK_MS = 8000;
 
 export interface WriteFlushResult { sent: number; failed: number; remaining: number }
 
@@ -836,6 +799,7 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
       // المزامنة فشلت: السند بيفضل على الجهاز، وبيتعلم «مش مترفع» بسببه.
       if (entry.op === "payment") markPaymentSyncFailed(userId, entry.clientId, String((e as Error)?.message ?? e));
       const attempts = entry.attempts + 1;
+      const refusal = String((e as Error)?.message ?? e).trim();
       change((list) =>
         list.map((x) =>
           x.qid === entry.qid
@@ -849,6 +813,11 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
             : x,
         ),
       );
+      // **الرفض بيتقال على الشاشة في نفس اللحظة** (قرار مينا، ١٨ ديسمبر ٢٠٢٦): الدورة هي المُرسِل
+      // الوحيد، فهي اللي بتحكي السبب. السند بيفضل في الطابور بـ`lastError` — ما يختفيش من البرنامج.
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("owrite-refused", { detail: { message: refusal || "رفضه السيرفر" } }));
+      }
       // مهلة المستند نفسه مش شبكة فاصلة: اللي بعده بيتجرب في نفس الدورة.
       if (isDocumentDeadline(e)) continue;
       if (isNetworkFailure(e)) break;

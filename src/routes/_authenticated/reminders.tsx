@@ -11,12 +11,15 @@ import { openWhatsapp } from "@/lib/share";
 import { cairoDay } from "@/lib/cairo-time";
 import type { Invoice, Party, Payment } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 import { featureUnlocked } from "@/lib/license";
 import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { markReminded, readPrefs, savePrefs, todayReminders, type ReminderRow } from "@/lib/reminders";
 import { consumeReminderOpen, pushReminderCount, requestNotificationPermission, syncDailyReminder } from "@/lib/reminder-notify";
 import { t } from "@/lib/i18n";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/reminders")({
   head: () => ({
@@ -32,13 +35,26 @@ export const Route = createFileRoute("/_authenticated/reminders")({
 
 /** الرسالة اللي بتفتح في واتساب: الاسم والمبلغ وأيام التأخير. نفس نص التحصيلات. */
 function reminderText(row: ReminderRow, store: string, owed: string): string {
+  // **سطر الأيام بيتشال لما العمر مش معروف** (رصيد افتتاحي مالوش تاريخ): «٩١ يوم» كان رقم مخترع
+  // بيتبعت للعميل في رسالة (١٨ ديسمبر ٢٠٢٦).
+  const days = row.daysLate === null ? "" : `\n${t("مضى على أقدم مستحق {days} يوم.", { days: String(row.daysLate) })}`;
   return t(
-    "عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed}.\nمضى على أقدم مستحق {days} يوم.\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.",
-    { name: row.name, store, owed: owed, days: String(row.daysLate) },
+    "عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed}.{days}\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.",
+    { name: row.name, store, owed: owed, days },
   );
 }
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * التذكيرات: صلاحية «التحصيلات».
+ */
 function RemindersPage() {
+  const denied = useDenied("collections", "التذكيرات");
+  if (denied) return denied;
+  return <RemindersPageBody />;
+}
+
+function RemindersPageBody() {
   return <RemindersLoaded />;
 }
 
@@ -62,6 +78,15 @@ function RemindersLoaded() {
     [writes, paymentsRead.data],
   );
   // القايمة والأرقام من الجهاز — الإشعار نفسه محلي، والعميل بيتكلم من غير نت.
+  // **قايمة مش على الجهاز ≠ صفر دين**: `agingBuckets` بتاخد `?? []`، فأي فاتورة أو سند مش
+  // متحمّل كان بيتحسب صفر — عميل عليه ٥٠٠٠ كان بيطلع «مفيش حد يستاهل تذكير» والإشعار اليومي
+  // بيتظبط على صفر (١٨ ديسمبر ٢٠٢٦).
+  // كل نداء لوحده: `a || b || c` بيقصّر، فلو الأول true التاني والتالت ما بيتنادوش — هوك تحت شرط،
+  // وترتيب الهوكس بيتغيّر من رسمة للتانية (١٩ ديسمبر ٢٠٢٦).
+  const customersMissing = useNotLoaded("customers");
+  const invoicesMissing = useNotLoaded("invoices");
+  const paymentsMissing = useNotLoaded("payments");
+  const listsMissing = customersMissing || invoicesMissing || paymentsMissing;
   const rows = useMemo(() => {
     const invByParty = new Map<string, Invoice[]>();
     for (const inv of invoices) {
@@ -94,11 +119,12 @@ function RemindersLoaded() {
   // المنبّه اليومي بيتظبط بالعدد الحالي كل ما الشاشة تفتح — عشان الإشعار ما يقولش رقم قديم،
   // وما ينفعش يطلع إشعار فاضي (العدد صفر = مفيش إشعار).
   useEffect(() => {
-    if (!unlocked) return;
+    // العدد مش معروف والقوايم مش على الجهاز: ما نظبطش إشعار على رقم ناقص.
+    if (!unlocked || listsMissing) return;
     void syncDailyReminder(list.length, prefs.hour).then((state) => {
       if (state === "denied") setPrefs(readPrefs());
     });
-  }, [list.length, prefs.hour, unlocked]);
+  }, [list.length, prefs.hour, unlocked, listsMissing]);
 
   // البرنامج اتفتح من الإشعار؟
   useEffect(() => {
@@ -164,7 +190,9 @@ function RemindersLoaded() {
           </Button>
         }
       />
-      {list.length === 0 ? (
+      {list.length === 0 && listsMissing ? (
+        <NotLoadedState what={t("تذكيرات النهاردة")} queryKey={["invoices"]} />
+      ) : list.length === 0 ? (
         <EmptyState>
           <p className="font-bold">{t("مفيش حد يستاهل تذكير النهاردة")}</p>
           <p className="mt-1 text-xs text-muted-foreground">{t("اللي اتكلمت معاه النهاردة أو امبارح ما بيظهرش تاني — عشان ما يبقاش إزعاج.")}</p>
@@ -176,7 +204,7 @@ function RemindersLoaded() {
               <Link to="/statement/$kind/$id" params={{ kind: "customer", id: row.id }} className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{row.name}</p>
                 <p className="text-[11px] text-muted-foreground">
-                  {t("متأخر {d} يوم", { d: String(row.daysLate) })}
+                  {row.daysLate === null ? t("رصيد افتتاحي — العمر مش معروف") : t("متأخر {d} يوم", { d: String(row.daysLate) })}
                   {row.lastReminded ? ` · ${t("آخر تذكير {d}", { d: row.lastReminded })}` : ` · ${t("عمره ما اتذكّر")}`}
                 </p>
               </Link>

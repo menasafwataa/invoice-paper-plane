@@ -100,7 +100,15 @@ export function formatQty(n: number | string | null | undefined): string {
 }
 
 export function formatDate(iso: string): string {
-  return latinDigits(dayFormat().format(new Date(iso)));
+  // **الفاضي مش ١٩٧٠**: `new Date(null)` = لحظة الصفر، فتاريخ مش موجود كان بيتطبع «01/01/1970»
+  // على السطر بدل ما يبان إنه مش موجود.
+  if (!iso) return "";
+  // القيمة اللي مش تاريخ بترجع فاضية، مش استثناء: `Intl.format` بيرمي `RangeError` على
+  // `Invalid Date`، فسطر واحد بتاريخ ناقص (فاتورة اتشالت، تاريخ مش مكتوب) كان بيقفل الشاشة كلها
+  // بشاشة خطأ إنجليزي. شاشة «استعلام سعر الشراء» بتبعت `?? ""` لما الفاتورة مش موجودة (١٩ ديسمبر ٢٠٢٦).
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return latinDigits(dayFormat().format(d));
 }
 
 /**
@@ -109,21 +117,59 @@ export function formatDate(iso: string): string {
  * بيشيل أي لبس بين اليوم والشهر.
  */
 export function formatDateLong(iso: string): string {
+  if (!iso) return "";
   const locale = getLocale();
   if (!longFormatter || longLocale !== locale) {
     longLocale = locale;
     longFormatter = new Intl.DateTimeFormat(locale, {
+      // نفس القاعدة: التاريخ بيتقري بتوقيت القاهرة. من غيرها `formatDateLong` كانت بتطبع يوم
+      // الموبايل، ومفتاح يوم (YYYY-MM-DD) بيتقري UTC فنزّل يوم كامل على موبايل غرب جرينتش:
+      // «اتفعّلت النسخة المدفوعة لحد 4 ديسمبر» بدل 5 (١٩ ديسمبر ٢٠٢٦).
+      timeZone: "Africa/Cairo",
       day: "numeric",
       month: "long",
       year: "numeric",
     });
   }
-  return latinDigits(longFormatter.format(new Date(iso)));
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return latinDigits(longFormatter.format(d));
+}
+
+/**
+ * مفتاح يوم (YYYY-MM-DD) زي ما البرنامج بيكتب التاريخ: «2026-12-18» → «18/12/2026».
+ *
+ * المفتاح ده اسم يوم، مش لحظة. `new Date("2026-12-18T00:00:00")` بيتقري بتوقيت الموبايل، فموبايل
+ * بتوقيت شرق القاهرة (أو غربها) بيطبع يوم تاني — تقرير الأرباح كان بيكتب الفترة «من 17/12» وهي
+ * بتبدأ 18/12 (١٩ ديسمبر ٢٠٢٦). الضهر UTC بيسيب المفتاح جوّه يومه القاهري على أي موبايل.
+ */
+export function formatDayKey(day: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? formatDate(`${day}T12:00:00Z`) : formatDate(day);
 }
 
 export function formatDateTime(iso: string): string {
+  if (!iso) return "";
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
   return latinDigits(`${dayFormat().format(d)} ${timeFormat().format(d)}`);
+}
+
+/** الوقت بتوقيت القاهرة وحده: «2:14 م». للقوايم اللي يومها معروف من السطر نفسه. */
+export function formatTime(iso: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return latinDigits(timeFormat().format(d));
+}
+
+/** هل التاريخ ده يوم موجود فعلاً؟ «2026-02-31» و«2026-13-45» شكلهم تاريخ ومش يوم. */
+export function isRealDay(day: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  // `Date` بتدوّر ٣١ فبراير لـ٣ مارس، فبنقارن اللي رجع باللي اتكتب.
+  const probe = new Date(Date.UTC(y, mo - 1, d, 12));
+  return probe.getUTCFullYear() === y && probe.getUTCMonth() === mo - 1 && probe.getUTCDate() === d;
 }
 
 /** Rounds money/quantities to 2 decimals and avoids float noise (0.1*3 -> 0.3). */
@@ -157,13 +203,20 @@ export function parseNumber(text: string): number {
   const paren = /^\(.*\)$/.test(v);
   const neg = /^-/.test(v) || paren;
   v = v.replace(/^-/, "").replace(/^\((.*)\)$/, "$1");
-  if (v.includes(".")) {
-    // a dot is the decimal point; commas are thousands separators
-    v = v.replace(/,/g, "");
-  } else if (/^\d{1,3}(,\d{3})+$/.test(v)) {
-    v = v.replace(/,/g, "");
-  } else {
-    v = v.replace(/,/g, ".");
+  const dots = (v.match(/\./g) ?? []).length;
+  const commas = (v.match(/,/g) ?? []).length;
+  if (dots > 0 && commas > 0) {
+    // الفاصلين مع بعض: **الأخير** هو العشري والتاني آلاف — «1.500,50» = 1500.50 و«1,500.50» = 1500.50
+    v = v.lastIndexOf(",") > v.lastIndexOf(".") ? v.replace(/\./g, "").replace(/,/g, ".") : v.replace(/,/g, "");
+  } else if (dots > 1) {
+    // نقطتين أو أكتر = فواصل آلاف: «1.234.567» كانت بتتقري ١٫٢٣ (رصيد مليون يدخل جنيه).
+    v = v.replace(/\./g, "");
+  } else if (commas > 0 && dots === 0) {
+    // فاصلة واحدة: بعدها ٣ خانات أو أكتر = آلاف («1,5000» = 15000)، وأقل من كده عشري («1,5»).
+    const after = v.slice(v.lastIndexOf(",") + 1);
+    v = after.length >= 3 ? v.replace(/,/g, "") : v.replace(/,/g, ".");
+  } else if (dots === 0 && commas === 0) {
+    // مفيش فواصل
   }
   v = v.replace(/[^\d.]/g, "");
   const parts = v.split(".");

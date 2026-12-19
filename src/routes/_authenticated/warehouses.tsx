@@ -7,12 +7,14 @@ import { featureUnlocked } from "@/lib/license";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
-import { formatStockQty } from "@/lib/types";
-import { productsQuery, stockQuery, teamQuery, transfersQuery, warehousesQuery } from "@/lib/data";
+import { formatStockQty, hasUnit2 } from "@/lib/types";
+import { productsQuery, settingsQuery, stockQuery, teamQuery, transfersQuery, warehousesQuery } from "@/lib/data";
 import { useStockWithPending, useTransfersWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { formatDateTime, parseNumber, formatQty } from "@/lib/format";
+import { formatDateTime, formatQty, moneyWithCurrency } from "@/lib/format";
+import { baseToTyped, typedToBase, type CountUnit } from "@/lib/stocktake";
+import { stockValue, warehouseLoad } from "@/lib/warehouse-stock";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -23,6 +25,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/warehouses")({
   head: () => ({
@@ -40,12 +43,23 @@ export const Route = createFileRoute("/_authenticated/warehouses")({
       qc.ensureQueryData(stockQuery()),
       qc.ensureQueryData(transfersQuery()),
       qc.ensureQueryData(productsQuery()),
+      qc.ensureQueryData(settingsQuery()),
       qc.ensureQueryData(teamQuery()).catch(() => null),
     ]),
   component: WarehousesPage,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * المخازن: صلاحية «المخزون».
+ */
 function WarehousesPage() {
+  const denied = useDenied("stock", "المخازن");
+  if (denied) return denied;
+  return <WarehousesPageBody />;
+}
+
+function WarehousesPageBody() {
   // A warehouse made with no signal is in the list, and in every picker, at once.
   const warehouses = useWarehousesWithPending();
   // Quantities with the transfers still on the device already applied: the shelf on screen is the
@@ -57,6 +71,7 @@ function WarehousesPage() {
   const stockMissing = useNotLoaded("product_stock");
   const transfersMissing = useNotLoaded("stock_transfers");
   const { data: products } = useSuspenseQuery(productsQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
 
@@ -69,6 +84,9 @@ function WarehousesPage() {
   const [trTo, setTrTo] = useState("");
   const [trProduct, setTrProduct] = useState("");
   const [trQty, setTrQty] = useState(0);
+  // **التحويل بيتسجّل بالوحدة الأساسية**: صنف الكرتونة ١٢ اللي بيتكتب فيه ٣ بينقل ٣ قطع، مش ٣ كراتين.
+  // الخانة كانت بتسأل «الكمية» من غير وحدة، فالرقم اللي بيكتبه بيتفسّر غلط (١٩ ديسمبر ٢٠٢٦).
+  const [trUnit, setTrUnit] = useState<CountUnit>("base");
   const [busy, setBusy] = useState(false);
 
   const me = team?.me ?? null;
@@ -126,6 +144,7 @@ function WarehousesPage() {
     }
     setTrProduct("");
     setTrQty(0);
+    setTrUnit("base");
     setTrOpen(true);
   };
 
@@ -145,18 +164,27 @@ function WarehousesPage() {
     }
   };
 
+  const transferProduct = trProduct ? products.find((p) => p.id === trProduct) ?? null : null;
+  const transferHasSecond = !!transferProduct && hasUnit2(transferProduct);
+  const transferUnitName = trUnit === "second" ? (transferProduct?.unit2_name ?? transferProduct?.unit ?? "") : (transferProduct?.unit ?? "");
+  // Knowable on the device: the source warehouse's quantity, already net of the transfers queued
+  // before this one. It is always in base units — the same units the database stores.
+  const availableBase = Number(stock.find((s) => s.warehouse_id === trFrom && s.product_id === trProduct)?.qty ?? 0);
+  // اللي اتكتب في الخانة → وحدة أساسية قبل أي مقارنة أو حفظ، زي الجرد بالظبط.
+  const transferBase = typedToBase(trQty, trUnit, transferProduct?.unit2_factor);
+
   const doTransfer = async () => {
-    const v = trQty;
+    const v = transferBase;
     if (!trFrom || !trTo || !trProduct || v <= 0) return void toast.error(t("اختر المخزنين والصنف واكتب كمية صحيحة"));
     if (trFrom === trTo) return void toast.error(t("اختار مخزنين مختلفين"));
-    // Knowable on the device: the source warehouse's quantity, already net of the transfers queued
-    // before this one. A move larger than what is there is refused here, before anything is written.
-    const available = Number(stock.find((s) => s.warehouse_id === trFrom && s.product_id === trProduct)?.qty ?? 0);
-    if (v > available) {
-      const product = products.find((p) => p.id === trProduct);
-      const shown = product ? formatStockQty({ ...product, qty: available }) : String(available);
+    // **رصيد مش معروف ≠ صفر**: من غير ما الأرصدة تبقى على الجهاز، المقارنة كانت بتقول «المتاح ٠»
+    // وترفض تحويل صح. الشاشة تقول إنها مش عارفة بدل ما تخترع رقم (١٩ ديسمبر ٢٠٢٦).
+    if (stockMissing) return void toast.error(t("أرصدة المخازن لسه ما نزلتش على الجهاز — محتاجة نت مرة عشان أعرف المتاح."));
+    if (v > availableBase) {
+      const shown = transferProduct ? formatStockQty({ ...transferProduct, qty: availableBase }) : String(availableBase);
       return void toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر — المتاح {n}", { n: shown }));
     }
+    const moved = transferProduct ? formatStockQty({ ...transferProduct, qty: v }) : formatQty(v);
     setBusy(true);
     try {
       // On the device first: the quantities move here at once and the server is told in the
@@ -164,7 +192,11 @@ function WarehousesPage() {
       // repeated request id as done without moving anything, so a retry cannot move stock twice.
       const how = await writeOrQueue({ op: "transfer", args: { from: trFrom, to: trTo, productId: trProduct, qty: v } });
       setTrOpen(false);
-      toast.success(how === "queued" ? t("التحويل اتحفظ على الموبايل — هيتبعت لوحده") : t("تم التحويل"));
+      toast.success(
+        how === "queued"
+          ? t("اتحفظ تحويل {q} على الموبايل — هيتبعت لوحده", { q: moved })
+          : t("تم تحويل {q} من {from} إلى {to}", { q: moved, from: whNameOf(trFrom), to: whNameOf(trTo) }),
+      );
     } catch (e) {
       const msg = (e as Error)?.message || "";
       if (isNetworkFailure(e)) toast.error(t(NEEDS_CONNECTION));
@@ -178,6 +210,13 @@ function WarehousesPage() {
   };
 
   const remove = async (id: string) => {
+    // **مخزن فيه بضاعة ما بيتحذفش**: القاعدة بترفضه، والشاشة كانت بتحطه في الطابور وتقول «اتحذف»
+    // والمخزن يختفي من القايمة. بنرفض هنا قبل أي كتابة، وبنقول عدد الأصناف اللي فيها بضاعة.
+    const load = warehouseLoad(stock, id);
+    if (load.items > 0) {
+      setToDelete(null);
+      return void toast.error(t("المخزن فيه بضاعة في {n} صنف — انقلها لمخزن تاني الأول", { n: String(load.items) }));
+    }
     try {
       // Off the list now; the server hears about it in the background.
       const how = await writeOrQueue({ op: "warehouse_delete", args: { id } });
@@ -208,7 +247,8 @@ function WarehousesPage() {
       <div className="space-y-3">
         {warehouses.map((w) => {
           const lines = stockByWarehouse.get(w.id) ?? [];
-          const totalQty = lines.reduce((s, l) => s + l.qty, 0);
+          // القيمة بالفلوس بدل مجموع كميات بوحدات مختلفة (٣ كراتين + ٥ كيلو = ٨؟).
+          const money = stockValue(lines.map((l) => ({ qty: l.qty, cost: l.product?.cost_price })));
           return (
             <div key={w.id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="flex items-center justify-between gap-2">
@@ -218,7 +258,12 @@ function WarehousesPage() {
                   {w.kind === "vehicle" && w.member_id && <span className="text-xs font-semibold text-muted-foreground">({nameOf(w.member_id)})</span>}
                 </p>
                 <span className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">{stockMissing ? "—" : t("{n} صنف • إجمالي {q}", { n: lines.length, q: formatQty(totalQty) })}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {stockMissing
+                      ? "—"
+                      : t("{n} صنف • {v}", { n: lines.length, v: moneyWithCurrency(money.value, settings) })}
+                    {!stockMissing && money.unpriced > 0 ? ` · ${t("{n} من غير سعر شراء", { n: String(money.unpriced) })}` : ""}
+                  </span>
                   {isAdmin && w.kind === "vehicle" && (
                     <Button variant="ghost" size="icon" aria-label={t("حذف المخزن")} onClick={() => setToDelete(w.id)}><Trash2 className="size-4 text-destructive" /></Button>
                   )}
@@ -251,8 +296,12 @@ function WarehousesPage() {
           <div key={tr.id} className="rounded-xl border border-border bg-card p-3 shadow-card">
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold">
-                {tr.product_name || "—"} — {formatQty(tr.qty)}
-                {tr.product_id ? ` ${products.find((p) => p.id === tr.product_id)?.unit ?? ""}` : ""}
+                {tr.product_name || "—"} — {(() => {
+                  // **الكمية بالوحدة اللي بتتقرا**: التحويل بيتخزن بالوحدة الأساسية، فصنف الكرتونة ١٢
+                  // كان بيتعرض «٣٦ قطعة» بينما كل شاشة تانية بتقول «٣ كرتونة».
+                  const row = tr.product_id ? products.find((p) => p.id === tr.product_id) : undefined;
+                  return row ? formatStockQty({ ...row, qty: Number(tr.qty) }) : formatQty(tr.qty);
+                })()}
                 {tr.pending ? (
                   <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning">
                     {t("على الموبايل — هتتبعت")}
@@ -297,20 +346,71 @@ function WarehousesPage() {
               {warehouses.filter((w) => w.id !== trFrom).map((w) => <option key={w.id} value={w.id}>{label(w)}</option>)}
             </select>
             <label className="text-xs font-semibold text-muted-foreground">{t("الصنف")}</label>
-            <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={trProduct} onChange={(e) => setTrProduct(e.target.value)} aria-label={t("الصنف")}>
+            <select
+              className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={trProduct}
+              onChange={(e) => {
+                const id = e.target.value;
+                setTrProduct(id);
+                // صنف من غير وحدة تانية: الخانة ترجع للوحدة الأساسية بدل ما تفضل على وحدة مش موجودة.
+                const row = products.find((p) => p.id === id);
+                if (!row || !hasUnit2(row)) setTrUnit("base");
+              }}
+              aria-label={t("الصنف")}
+            >
               <option value="">{t("اختر الصنف")}</option>
               {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
-            <NumberField placeholder={t("الكمية")} value={trQty} onValue={setTrQty} />
+            {transferProduct && (
+              <p className="rounded-lg bg-secondary px-2.5 py-1.5 text-xs">
+                {t("المتاح في المخزن المصدر:")} <b>{stockMissing ? "—" : formatStockQty({ ...transferProduct, qty: availableBase })}</b>
+              </p>
+            )}
+            {stockMissing && (
+              <p className="text-[11px] font-semibold text-warning">
+                {t("أرصدة المخازن لسه ما نزلتش على الجهاز — محتاجة نت مرة عشان أعرف المتاح.")}
+              </p>
+            )}
+            {transferHasSecond && (
+              <div className="flex gap-1">
+                {(["base", "second"] as CountUnit[]).map((u) => (
+                  <button
+                    key={u}
+                    type="button"
+                    onClick={() => setTrUnit(u)}
+                    className={`flex-1 rounded-md border px-2 py-1 text-xs font-bold ${
+                      trUnit === u ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
+                    }`}
+                  >
+                    {u === "base" ? transferProduct?.unit : transferProduct?.unit2_name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <NumberField
+              placeholder={transferProduct ? t("الكمية ({u})", { u: transferUnitName }) : t("الكمية")}
+              value={trQty}
+              onValue={setTrQty}
+            />
+            {transferProduct && trUnit === "second" && trQty > 0 && (
+              <p className="text-[11px] font-semibold text-muted-foreground">
+                {t("{n} {u} = {b} {base}", {
+                  n: formatQty(trQty),
+                  u: transferUnitName,
+                  b: formatQty(transferBase),
+                  base: transferProduct.unit,
+                })}
+              </p>
+            )}
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            <Button onClick={doTransfer} disabled={busy}>{busy ? "..." : t("تحويل")}</Button>
+            <Button onClick={doTransfer} disabled={busy || stockMissing}>{busy ? "..." : t("تحويل")}</Button>
             <Button variant="outline" onClick={() => setTrOpen(false)}>{t("إلغاء")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المخزن")} description={t("يُحذف المخزن ورصيده فيه. لا يمكن التراجع.")} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
+      <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المخزن")} description={t("يُحذف المخزن الفاضي. لو فيه بضاعة، انقلها لمخزن تاني الأول.")} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
     </div>
   );
 }

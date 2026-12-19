@@ -5,6 +5,7 @@ import { INVOICE_TYPE_LABELS } from "./types";
 import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
 import { numberTail } from "./invoice-order";
+import { lineTotal } from "./line-total";
 import { isTaxLine } from "./tax";
 import { addDays, cairoDay, cairoInstant, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
 
@@ -210,10 +211,10 @@ export function invoiceDiscountOf(inv: {
 export function lineTotalOf(it: { qty?: unknown; price?: unknown; discount?: unknown; total?: unknown }): number {
   const stored = Number(it.total);
   if (stored) return stored;
-  const qty = Math.round((Number(it.qty) || 0) * 1000) / 1000;
-  const price = Math.round((Number(it.price) || 0) * 100) / 100;
-  const disc = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
-  return Math.round(qty * price * (1 - disc / 100) * 100) / 100;
+  // **معادلة تقريب واحدة.** دي كانت نسخة تانية من نفس الحساب بالـfloat، فطلعت ٤٧٦٫٤٢ على الشاشة
+  // و٤٧٦٫٤٣ على السيرفر (باني الفواتير، ١٩ ديسمبر ٢٠٢٦). `lineTotal` بتحسب بالقروش الصحيحة زي
+  // `round(numeric,2)` في القاعدة، فأي مكان بيحسب سطر بيناديها.
+  return lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0);
 }
 
 export interface PartyBalances {
@@ -254,13 +255,15 @@ export function displayedBalance(
   opening: number,
 ): number {
   const stored = balances.map.get(`${partyType}:${partyId}`) ?? 0;
-  if (balances.withOpening) return stored;
+  // **نفس تقريب السيرفر، في آخر خطوة**: `party_balances_full` بترجّع مقرّبة، والصفر والافتتاحي
+  // اللي بيتجمعوا هنا ممكن يخلّوا الرقم ١٠٠٠٫٠٠٥ على الشاشة و١٠٠٠٫٠١ في الكشف. رقم واحد للحساب.
+  if (balances.withOpening) return round2(stored);
   // The opening balance may only be added from a list the server answered for. When the party list
   // on screen is the device copy, this number is one fresh part plus one stale part - the exact mix
   // that brought back a pre-import opening balance as a current figure. Callers must ask
   // balancesTrusted() first and print «—»; this branch exists only for the trusted case.
-  if (servedSavedAt(partyListKey(partyType)) !== undefined) return stored;
-  return stored + (Number(opening) || 0);
+  if (servedSavedAt(partyListKey(partyType)) !== undefined) return round2(stored);
+  return round2(stored + (Number(opening) || 0));
 }
 
 /** The offline key a party list is mirrored under. */
@@ -490,8 +493,14 @@ export type RangeWindow = { from: string; to: string };
 // تظهر في ٣٠ يونيو، وشاشة حركة الصنف تقول ٠ حركة والختامي ١٠٠ (١٨ ديسمبر ٢٠٢٦).
 export const dayStart = (day: string) => new Date(cairoInstant(day, "00:00"));
 
-/** YYYY-MM-DD of a date in local time (never UTC, so a Cairo evening stays on its own day). */
-export const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/**
+ * YYYY-MM-DD of a date **بتوقيت القاهرة** — مش توقيت الجهاز.
+ *
+ * كانت بتاخد `getFullYear/getMonth/getDate`، يعني يوم **الموبايل**: جهاز مضبوط على توقيت تاني
+ * (أو ساعته غلط ساعتين) كان بيدّي نفس الحركة يوم غير اللي القاعدة والتقارير بيحسبوا عليه. القاعدة
+ * واحدة في البرنامج: `cairoDay`.
+ */
+export const dayKey = (d: Date) => cairoDay(d);
 
 /** The window a report is asked for: a day, a week, a month, or any two dates. */
 export function windowOf(kind: "day" | "week" | "month" | "range" | "all", opts: { day?: string; from?: string; to?: string; month?: string } = {}): RangeWindow | null {
@@ -562,11 +571,7 @@ export function baseQtyOf(move: { unitFactor?: number | null } | object | null |
  */
 export function movementWindow<T extends MovementLike>(moves: T[], currentQty: number, win: RangeWindow | null) {
   const endOfDay = (day: string) => dayStart(day).getTime() + 86_400_000 - 1;
-  const inside = (m: T) => {
-    if (!win) return true;
-    const t = new Date(m.date).getTime();
-    return t >= dayStart(win.from).getTime() && t <= endOfDay(win.to);
-  };
+  const inside = (m: T) => inDayWindow(m.date, win);
   const shown = moves.filter(inside);
   const after = win ? moves.filter((m) => new Date(m.date).getTime() > endOfDay(win.to)) : [];
   const net = (list: T[]) => list.reduce((s, m) => s + baseQtyOf(m, m.inQty) - baseQtyOf(m, m.outQty), 0);
@@ -579,6 +584,21 @@ export function movementWindow<T extends MovementLike>(moves: T[], currentQty: n
     totalIn: shown.reduce((s, m) => s + baseQtyOf(m, m.inQty), 0),
     totalOut: shown.reduce((s, m) => s + baseQtyOf(m, m.outQty), 0),
   };
+}
+
+/**
+ * هل اللحظة دي جوّه الفترة، بحدود **الأيام القاهرية** بالظبط زي `movementWindow`؟
+ *
+ * شاشة حركة الصنف كانت بتبني حدودها بـ`new Date(`${day}T00:00:00`)` — نص الليل بتوقيت الموبايل —
+ * وسطور التحويلات والطابور بتتفلتر بيها، بينما سطور الفواتير بتتفلتر بـ`dayStart` (القاهرة). على
+ * موبايل مش بتوقيت القاهرة الفرق ساعات كاملة: تحويل اتسجل ١١ بالليل يوم ١٧ يظهر في فترة «١٨» عند
+ * الفواتير ويختفي عند التحويلات (١٩ ديسمبر ٢٠٢٦).
+ */
+export function inDayWindow(iso: string, win: RangeWindow | null): boolean {
+  if (!win) return true;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return false;
+  return t >= dayStart(win.from).getTime() && t <= dayStart(win.to).getTime() + 86_400_000 - 1;
 }
 
 export function inRange(iso: string, range: ReportRange, now = new Date(), win?: RangeWindow | null): boolean {
@@ -679,7 +699,13 @@ export function documentProfit(inv: Invoice, orig?: Invoice): DocumentProfit {
   if (isReturn) {
     const origValue = (orig?.invoice_items ?? []).reduce((sum, it) => sum + Number(it.total), 0);
     const origDiscount = orig ? invoiceDiscountOf(orig) : 0;
-    if (orig && origDiscount > 0 && origValue > 0) adjust = origDiscount * Math.min(1, value / origValue);
+    // **نصيب المرتجع من خصم الأصل بيتقرّب لقرشين**: الشاشة بتعرض النصيب مقرّب (٣٣٫٣٣) والربح كان
+    // بياخده خام (٣٣٫٣٣٣٣)، فربح الفاتورة يفرق عن مجموع بنودها بقرش (عيب ١٦، ١٨ ديسمبر ٢٠٢٦).
+    if (orig && origDiscount > 0 && origValue > 0) adjust = round2(origDiscount * Math.min(1, value / origValue));
+    // **المرتجع بيرجّع إضافته غير الضريبية كمان**: مسار البيع بيضيف `extra_charges` للربح (توصيل
+    // ١٠٠ مثلًا)، ومسار المرتجع كان بيتعامل مع الخصم بس — فبيع ١٠ × ١٠٠ (تكلفة ٦٠) بإضافة ١٠٠
+    // بيربح ٥٠٠، والمرتجع الكامل بيرجّع ٤٠٠، والصافي يفضل ١٠٠ ربح وهمي (عيب ١٤، ١٨ ديسمبر ٢٠٢٦).
+    adjust -= (Number(inv.extra_total) || 0) - taxOnInvoice(inv);
   } else {
     // **الضريبة مش إيراد**: هي سطر في `extra_charges`، ولو دخلت في الربح بيعة ١٠٠٠ بتكلفة صفر
     // وضريبة ١٤٪ كانت تطلع ربح ١١٤٠، والمرتجع الكامل بيرجّع ربح البنود بس فيفضل ١٤٠ ربح وهمي.
@@ -1245,12 +1271,19 @@ export function returnAccountEffect(inv: { total?: number | null; refund_cash?: 
  * فاتورة آجلة ١٠٠٠ وسند ٤٠٠ مربوط بيها كانت تفضل «غير مدفوعة» في القايمة والفلتر وإكسل، واللي
  * دفعها كاملة يفضل في «غير المدفوع» بباقي ١٠٠٠ (١٨ ديسمبر ٢٠٢٦).
  */
-export function linkedPaidToInvoice(invoiceId: string, payments: Payment[] = []): number {
+export function linkedPaidToInvoice(invoiceId: string, payments: Payment[] = [], partyType: PartyType = "customer"): number {
+  // **الاتجاه لوحده مش إجابة** (مراجعة الفلوس، ١٩ ديسمبر ٢٠٢٦). «السند ده بيقلّل الدين؟» بتختلف
+  // حسب الطرف: العميل بيسدّد بسند `in`، والمورد بيسدّد بسند `out`. الفلتر القديم (`direction !== "out"`)
+  // كان مكتوب للعميل بس، فسند دفع المورد المربوط بفاتورة شراء كان بيتجاهَل: فاتورة شراء ٥٬٠٠٠
+  // مدفوع ٢٬٠٠٠ + سند ٢٬٠٠٠ مربوط بيها كانت تطبع «الباقي ٣٬٠٠٠» والصح ١٬٠٠٠.
+  // وسند الاسترداد (`out` للعميل، `in` للمورد) بيزوّد الباقي بدل ما يقلّله، فإشارته سالبة هنا.
+  const reduces = (p: Payment) => (partyType === "customer" ? p.direction !== "out" : p.direction === "out");
   return round2(
-    (payments ?? []).reduce(
-      (sum, p) => (p && p.invoice_id === invoiceId && p.direction !== "out" ? sum + (Number(p.amount) || 0) : sum),
-      0,
-    ),
+    (payments ?? []).reduce((sum, p) => {
+      if (!p || p.invoice_id !== invoiceId) return sum;
+      const amount = Number(p.amount) || 0;
+      return reduces(p) ? sum + amount : sum - amount;
+    }, 0),
   );
 }
 
@@ -1270,10 +1303,7 @@ export function invoiceBalance(
   // **السند المربوط بالفاتورة بيقلّل الباقي منها** (`payments.invoice_id`): فاتورة آجل ١٠٠٠ وسند
   // ٤٠٠ مربوط بيها كانت تطبع «الباقي من الفاتورة ١٠٠٠» والرصيد ٦٠٠ — والورق بيطبع ١٠٠٠
   // (١٨ ديسمبر ٢٠٢٦). الربط موجود في الشاشة (`statement.$kind.$id.tsx`) ومحدش كان بيقراه.
-  const linkedToInvoice = (payments ?? []).reduce(
-    (sum, p) => (p && p.invoice_id === invoice.id && p.direction !== "out" ? sum + (Number(p.amount) || 0) : sum),
-    0,
-  );
+  const linkedToInvoice = linkedPaidToInvoice(invoice.id, payments, partyType);
   // نفس رقم «الباقي» اللي الشاشات والورق بيستخدموه: مقرّب، ومش أقل من صفر.
   const remaining = isReturn ? 0 : Math.max(round2(remainingOf(invoice) - linkedToInvoice), 0);
   const overpaid = Math.max(-net, 0);
@@ -1364,8 +1394,12 @@ export interface Aging {
   owed: number;
   /** Credit in the party's favour when they paid or returned more than they owed. */
   credit: number;
-  /** Age in days of the oldest unpaid amount (0 when nothing is owed). */
-  oldestDays: number;
+  /**
+   * Age in days of the oldest unpaid amount that has a date (0 when nothing is owed), or `null` when
+   * the oldest thing still owed is the opening balance — its age is not known, and «91 يوم» was a
+   * number nobody computed. الشاشة بتكتب «افتتاحي»، والرسالة بتسيب سطر الأيام.
+   */
+  oldestDays: number | null;
 }
 
 /**
@@ -1418,15 +1452,33 @@ export function agingBuckets(
   const day = 86_400_000;
   for (const d of debts) {
     if (d.amount <= 0) continue;
-    const days = d.at === 0 ? 9999 : Math.max(Math.floor((now.getTime() - d.at) / day), 0);
+    // **الرصيد الافتتاحي مالوش تاريخ.** عمره كان بيتحسب ٩١ يوم بالظبط — رقم مخترع بيغطي على عمر
+    // الفواتير الحقيقية اللي بعده، وبيتبعت للعميل في رسالة الواتساب (١٨ ديسمبر ٢٠٢٦). الافتتاحي
+    // بيروح في +90 زي ما هو، لكن **مش بيدخل** في عمر «أقدم مستحق»: العمر بيتحسب من الأقدم اللي له
+    // تاريخ، ولو مفيش، العمر `null` والشاشة تكتب «افتتاحي».
+    if (d.at === 0) { out.over90 += d.amount; out.owed += d.amount; continue; }
+    const days = Math.max(Math.floor((now.getTime() - d.at) / day), 0);
     if (days <= 30) out.d0_30 += d.amount;
     else if (days <= 60) out.d31_60 += d.amount;
     else if (days <= 90) out.d61_90 += d.amount;
     else out.over90 += d.amount;
     out.owed += d.amount;
-    out.oldestDays = Math.max(out.oldestDays, days === 9999 ? 91 : days);
+    out.oldestDays = Math.max(out.oldestDays ?? 0, days);
   }
+  if (out.owed > 0 && out.oldestDays === 0 && !debts.some((d) => d.amount > 0 && d.at > 0)) out.oldestDays = null;
+  // **الخانات بتجمع على «المستحق» بالقرش**: كل خانة كانت بتتقرّب لوحدها في الآخر و«المستحق»
+  // بيتقرّب لوحده، فافتتاحي ٠٫٠٠٥ + فاتورة ١٠٠٠ + سند ٤٠٠ كانت تطلع ٦٠٠٫٠١ في SQL و٦٠٠ في
+  // الشاشة، والخانات نفسها ما تجمعش على الإجمالي (عيب ١٥، ١٨ ديسمبر ٢٠٢٦). التقريب في الآخر
+  // مرة واحدة، والفرق على أكبر خانة.
   out.owed = round2(out.owed);
+  const buckets: Array<keyof Pick<Aging, "d0_30" | "d31_60" | "d61_90" | "over90">> = ["d0_30", "d31_60", "d61_90", "over90"];
+  let biggest: (typeof buckets)[number] = "over90";
+  for (const b of buckets) {
+    out[b] = round2(out[b]);
+    if (out[b] > out[biggest]) biggest = b;
+  }
+  const drift = round2(out.owed - buckets.reduce((sum, b) => sum + out[b], 0));
+  if (drift !== 0) out[biggest] = round2(out[biggest] + drift);
   return out;
 }
 

@@ -323,6 +323,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   const payments: PlannedPaymentRow[] = [];
   let overpayPayments = 0;
   let cashCount = 0;
+  let salesInvoices = 0;
   // البيع حاجة والشراء حاجة: فاتورة المورد كانت بتتجمّع مع المبيعات، فشاشة المراجعة كانت بتقول
   // للمندوب إن مبيعاته أكبر باللي اشتراه.
   let salesTotal = 0;
@@ -334,10 +335,17 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   const sorted = [...data.invoices].sort((a, b) => a.dateMs - b.dateMs || a.ref.localeCompare(b.ref));
   let seq = 0;
   let skippedAmbiguous = 0;
+  // **فاتورة بدون تاريخ مش فاتورة في ١٩٧٠**: `new Date(0)` كانت بتعمل فاتورة بتاريخ ١٩٧٠
+  // وتدخل في تقارير وأعمار ديون مالهاش معنى (١٨ ديسمبر ٢٠٢٦). بتتخطى وتتقال.
+  let skippedNoDate = 0;
   for (const inv of sorted) {
     // A merchant whose name exists twice in the app: nothing is attached to a guess.
     if (inv.partyRef && ambiguousRefs.has(inv.partyRef)) {
       skippedAmbiguous++;
+      continue;
+    }
+    if (!(inv.dateMs > 0)) {
+      skippedNoDate++;
       continue;
     }
     seq++;
@@ -377,13 +385,19 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       warehouse_id: null,
       created_at: createdAt,
     });
-    if (inv.kind === "cash") cashCount++;
+    // **المبيعات حاجة والمشتريات حاجة**: العدّاد كان بيعدّ فواتير المورد كمان، فالملخص يقول
+    // «٢ نقدي» لبيع نقدي + شراء نقدي (١٨ ديسمبر ٢٠٢٦).
+    if (inv.kind === "cash" && party?.kind !== "supplier") cashCount++;
     if (party?.kind === "supplier") {
       purchasesTotal = round2(purchasesTotal + net);
     } else {
+      salesInvoices++;
       salesTotal = round2(salesTotal + net);
-      paidWithInvoices = round2(paidWithInvoices + paidOnInvoice);
     }
+    // **«مدفوع مع الفواتير» هو اللي على الفواتير نفسها — بيع وشراء.** الرقم كان بيتجمع جوه
+    // فرع البيع بس، ففاتورة مورد مدفوع عليها ١٠٠٠ ما كانتش بتتحسب: الشاشة تقول ١٢٨٠ و`sum(paid_amount)`
+    // في القاعدة ٢٢٨٠ (١٩ ديسمبر ٢٠٢٦). الرقم اللي على الشاشة لازم يكون اللي في القاعدة.
+    paidWithInvoices = round2(paidWithInvoices + paidOnInvoice);
 
     for (const l of linesByInvoice.get(inv.ref) ?? []) {
       items.push({
@@ -434,6 +448,10 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   for (const v of data.vouchers) {
     if (v.partyRef && ambiguousRefs.has(v.partyRef)) {
       skippedAmbiguous++;
+      continue;
+    }
+    if (!(v.dateMs > 0)) {
+      skippedNoDate++;
       continue;
     }
     const party = v.partyRef ? partyIdByRef.get(v.partyRef) : null;
@@ -490,6 +508,9 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   if (skippedAmbiguous > 0) {
     warnings.push(`${skippedAmbiguous} حركة اتخطت لأن أصحابها أسماءهم متكررة في التطبيق — راجع قايمة «محتاج مراجعة»`);
   }
+  if (skippedNoDate > 0) {
+    warnings.push(`${skippedNoDate} فاتورة/سند اتخطى لأن تاريخه مش موجود أو مش صالح — مكانش هينفع يتسجل في 1970`);
+  }
   const failed = recon.filter((r) => !r.ok);
 
   const dates = sorted.map((i) => i.dateMs).concat(data.vouchers.map((v) => v.dateMs)).filter(Boolean);
@@ -517,9 +538,12 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       balancesCleared,
       invoices: invoices.length,
       cashInvoices: cashCount,
-      creditInvoices: invoices.length - cashCount,
+      creditInvoices: salesInvoices - cashCount,
       lines: items.length,
-      vouchers: payments.length - overpayPayments,
+      // **عدد السندات = عدد صفوف `payments` اللي هتتكتب.** الرقم ده كان بيستثني سندات زيادة
+      // السداد اللي بتتولّد من فاتورة مدفوع عليها أكتر من إجماليها، فالشاشة تقول «٢ سند» وجدول
+      // `payments` فيه ٤ (١٩ ديسمبر ٢٠٢٦). `overpayPayments` فضل لوحده للتفصيل.
+      vouchers: payments.length,
       overpayPayments,
       salesTotal,
       purchasesTotal,

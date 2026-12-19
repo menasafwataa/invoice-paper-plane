@@ -16,7 +16,7 @@ import type { InvoiceItem, InvoiceType } from "./types";
 import type { QueuedWrite } from "./write-queue";
 
 /** What made a movement, so a screen can say why a quantity changed. */
-export type StockSource = "invoice" | "transfer" | "invoice_delete";
+export type StockSource = "invoice" | "transfer" | "invoice_delete" | "count";
 
 export interface StockMovement {
   productId: string;
@@ -65,6 +65,38 @@ export function queuedTransferMovements(writes: QueuedWrite[]): StockMovement[] 
     .filter((w): w is Extract<QueuedWrite, { op: "transfer" }> => w.op === "transfer")
     .sort((a, b) => a.createdAt - b.createdAt)
     .flatMap((w) => transferStockMovements(w.args.from, w.args.to, w.args.productId, w.args.qty));
+}
+
+/**
+ * The counts still on the device, as the movement they already made.
+ *
+ * An approved stocktake is written to the item's quantity and to the warehouse it was counted in
+ * (or to the «بلا مخزن» bucket when the count is company-wide). While it waits in the queue the
+ * products list already shows the counted number, but the per-warehouse rows — the shelves on the
+ * warehouses screen and the branch figure on the stock screen — kept the number from before: two
+ * screens, two quantities for the same item, exactly the defect he hates most.
+ */
+export function queuedCountMovements(writes: QueuedWrite[]): StockMovement[] {
+  return writes
+    .filter((w): w is Extract<QueuedWrite, { op: "stock_count" }> => w.op === "stock_count")
+    .flatMap((w) => {
+      const after = Number(w.args.qty) || 0;
+      const before = Number(w.args.base ?? w.args.qty) || 0;
+      const change = Math.round((after - before) * 1000) / 1000;
+      if (change === 0) return [];
+      return [{ productId: w.args.id, warehouseId: w.args.warehouseId ?? null, qty: change, source: "count" as const }];
+    });
+}
+
+/**
+ * The counted quantity of every item whose count is still on the device: the number the count says,
+ * not a difference. The stock screen already put that number on the item when it was approved, so
+ * applying the difference again would take the count off twice.
+ */
+export function pendingCountQuantities(writes: QueuedWrite[]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const w of writes) if (w.op === "stock_count") out.set(w.args.id, Number(w.args.qty) || 0);
+  return out;
 }
 
 /** The stock reversals of the invoices deleted on the device and not yet removed on the server. */

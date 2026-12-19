@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -7,8 +8,9 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
-import { formatDateLong } from "@/lib/format";
+import { formatDateTime } from "@/lib/format";
 import { amIPlatformAdmin, listActivationRequests, setRequestStatus, type ActivationRequest, type RequestStatus } from "@/lib/activation-requests";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/activation-requests")({
   head: () => ({
@@ -19,7 +21,12 @@ export const Route = createFileRoute("/_authenticated/activation-requests")({
       { property: "og:type", content: "website" },
     ],
   }),
-  component: ActivationRequestsScreen,
+  // بوابة الصلاحية: «طلبات التفعيل» مفتاح في شاشة الصلاحيات.
+  component: () => (
+    <PermissionGate permission="activations">
+      <ActivationRequestsScreen />
+    </PermissionGate>
+  ),
 });
 
 const STATUS_LABEL: Record<RequestStatus, string> = {
@@ -34,11 +41,15 @@ const STATUS_STYLE: Record<RequestStatus, string> = {
   rejected: "bg-destructive/10 text-destructive",
 };
 
-/** When the request came in, on the shop's clock: day, then hour and minute. */
+/**
+ * وقت الطلب على ساعة الشركة: يوم القاهرة وساعتها، زي كل تاريخ في البرنامج.
+ *
+ * كان `new Date(iso).getHours()` — ساعة الموبايل — و`formatDateLong(iso.slice(0, 10))` — مفتاح يوم
+ * بيتقري UTC ويتطبع بتوقيت الجهاز، فموبايل غرب جرينتش بيعرض الطلب يوم قبل يومه (١٩ ديسمبر ٢٠٢٦).
+ * والوقت ده هو اللي بيتقارن بتحويل إنستابايم، فالغلط بيضيّع مطابقة الفلوس.
+ */
 function stamp(iso: string): string {
-  const d = new Date(iso);
-  const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  return `${formatDateLong(iso.slice(0, 10))} — ${time}`;
+  return formatDateTime(iso);
 }
 
 /**
@@ -48,7 +59,17 @@ function stamp(iso: string): string {
  *
  * Only the app owner's account can open it (the database decides; this screen just says so).
  */
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * طلبات التفعيل: صلاحية «طلبات التفعيل».
+ */
 function ActivationRequestsScreen() {
+  const denied = useDenied("activations", "طلبات التفعيل");
+  if (denied) return denied;
+  return <ActivationRequestsScreenBody />;
+}
+
+function ActivationRequestsScreenBody() {
   const qc = useQueryClient();
   const [busyId, setBusyId] = useState<string | null>(null);
   const admin = useQuery({ queryKey: ["platform-admin"], queryFn: amIPlatformAdmin, staleTime: 5 * 60_000 });
@@ -93,6 +114,10 @@ function ActivationRequestsScreen() {
         <p className="mt-6 text-center text-sm text-muted-foreground">{t("بيتحمّل…")}</p>
       ) : admin.data !== true ? (
         <EmptyState>{t("الشاشة دي لصاحب البرنامج — الحساب اللي داخل مش من حسابات صاحب البرنامج.")}</EmptyState>
+      ) : list.isError && rows.length === 0 ? (
+        <EmptyState>
+          {t("مش قادر أقرأ الطلبات — جرّب «تحديث» فوق.")}
+        </EmptyState>
       ) : rows.length === 0 ? (
         <EmptyState>{t("مفيش طلبات لسه. أول ما حد يبعت طلب تفعيل هيظهر هنا.")}</EmptyState>
       ) : (

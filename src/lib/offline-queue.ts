@@ -407,7 +407,12 @@ function refused(q: QueuedInvoice, e: unknown): QueuedInvoice {
     lastErrorRaw: rawProblem(e),
     // الرفض المنطقي بيتسجّل بنوعه: التحويل المرفوض مستحيل ينجح، فالسجل ده بيتشال تلقائيًا بدل ما
     // يقعد يعيد المحاولة للأبد (وكان بيجمّد البرنامج).
-    lastErrorKind: (e as { name?: string } | null)?.name === "KindSwitchError" ? "kind-switch" : undefined,
+    lastErrorKind:
+      (e as { name?: string } | null)?.name === "KindSwitchError"
+        ? "kind-switch"
+        : (e as { name?: string } | null)?.name === "StaleEditError"
+          ? "stale-edit"
+          : undefined,
     stuck: failures >= MAX_SEND_FAILURES,
     nextAttemptAt: Date.now() + retryDelayMs(failures),
   };
@@ -781,6 +786,10 @@ function noteEditSweeps(userId: string, rows: EditSweepRow[]): void {
  */
 export function isImpossibleEdit(q: QueuedInvoice): boolean {
   if (q.lastErrorKind === "kind-switch") return true;
+  // نسخة قديمة: السيرفر بيرفضها كل مرة بنفس السبب، فإعادة الإرسال مش هتنجح. السجل بيتشال والسبب
+  // بيتسجّل، والفاتورة الأصلية ما بتتمسحش.
+  if (q.lastErrorKind === "stale-edit") return true;
+  if (/اتعدلت على جهاز تاني/.test(String(q.lastErrorRaw ?? ""))) return true;
   if (/kind switch failed/i.test(String(q.lastErrorRaw ?? ""))) return true;
   return /مش بتتحول من نقدي لآجل/.test(String(q.lastError ?? ""));
 }

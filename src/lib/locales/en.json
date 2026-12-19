@@ -558,6 +558,8 @@
   "الرصيد الافتتاحي": "Opening balance",
   "الرصيد الافتتاحي وحد الائتمان بيتسجلوا للمالك أو المدير بس — الصفوف اتسجلت من غيرهم.": "Opening balances and credit limits are only recorded for the owner or a manager — the rows were saved without them.",
   "الرصيد الحالي": "Current Balance",
+  "الحساب بعد الفاتورة": "Balance after this invoice",
+  "الرصيد بعد الفاتورة:": "Balance after this invoice:",
   "الرصيد الحالي:": "Current balance:",
   "الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟": "The previous balance isn't saved on the phone — the sheet will say “balance unavailable” instead of the customer's account. Print anyway?",
   "الرصيد السابق:": "Previous balance:",

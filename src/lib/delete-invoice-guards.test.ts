@@ -24,7 +24,9 @@ function lastDefinition(fn: string): { file: string; body: string } {
 describe("تعريفات الدوال الحية", () => {
   it("آخر تعريف لـdelete_invoice فيه حارس المرتجعات وحارس الحذف المرفوض", () => {
     const { file, body } = lastDefinition("delete_invoice");
-    expect(file).toBe("20261218200000_restore_delete_invoice_guards.sql");
+    // آخر تعريف بقى اللي بيرجّع `cost_price` بعد الحذف (`20261219280000`)، وجسمه هو نفس جسم
+    // `20261218200000` بحواريه — الفرق الوحيد سطر استرجاع التكلفة.
+    expect(file).toBe("20261219280000_delete_restores_cost.sql");
     expect(body).toMatch(/has returns/);
     expect(body).toMatch(/delete refused/);
     expect(body).toMatch(/GET DIAGNOSTICS/);

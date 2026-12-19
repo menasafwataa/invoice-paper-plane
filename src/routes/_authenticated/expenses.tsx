@@ -32,14 +32,19 @@ import { t } from "@/lib/i18n";
 import { DEFAULT_EXPENSE_CATEGORY, expenseCategories } from "@/lib/expense-categories";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
+import { inRange, type ReportRange } from "@/lib/accounting";
+import { PeriodPicker, newPeriod, periodLabel, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { BranchLine } from "@/components/app/BranchScope";
 import { writeOrQueue } from "@/lib/write-queue";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/expenses")({
-  validateSearch: (s: Record<string, unknown>): { focus?: string | undefined } => ({
+  validateSearch: (s: Record<string, unknown>): { focus?: string | undefined; from?: string | undefined; to?: string | undefined } => ({
     // A tap in the activity log lands here with the expense it wants opened.
     focus: typeof s["focus"] === "string" ? (s["focus"] as string) : undefined,
+    from: /^\d{4}-\d{2}-\d{2}$/.test(String(s["from"] ?? "")) ? (s["from"] as string) : undefined,
+    to: /^\d{4}-\d{2}-\d{2}$/.test(String(s["to"] ?? "")) ? (s["to"] as string) : undefined,
   }),
   head: () => ({
     meta: [
@@ -55,10 +60,29 @@ export const Route = createFileRoute("/_authenticated/expenses")({
   component: ExpensesPage,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * المصروفات: صلاحية «المصروفات».
+ */
 function ExpensesPage() {
+  const denied = useDenied("expenses", "المصروفات");
+  if (denied) return denied;
+  return <ExpensesPageBody />;
+}
+
+function ExpensesPageBody() {
   const allExpenses = useExpensesWithPending();
   const branchView = useBranchView();
   const expenses = useMemo(() => filterByBranch(allExpenses, branchView), [allExpenses, branchView]);
+  const { focus, from, to } = Route.useSearch();
+  // الفترة هي فلتر الشاشة، زي كل شاشة تانية في التقارير: الكارت بيوصل بفترته، ولو الشاشة اتفتحت
+  // من القائمة بتفتح على «الكل» — نفس اللي كانت بتعرضه قبل كده، بس دلوقتي بيتقال وبينفلتر.
+  const [period, setPeriod] = useState<PeriodState>(() => (from && to ? { ...newPeriod("range"), kind: "range", from, to } : newPeriod("all")));
+  const win = periodWindow(period);
+  const range: ReportRange = win ? "custom" : "all";
+  const now = useMemo(() => new Date(), []);
+  const inPeriod = useMemo(() => expenses.filter((e) => inRange(e.created_at, range, now, win)), [expenses, range, now, win]);
+  const periodText = periodLabel(period);
   // A total of zero from a list that never downloaded is the lie this screen must not tell.
   const expensesMissing = useNotLoaded("expenses");
   const { data: settings } = useSuspenseQuery(settingsQuery());
@@ -77,14 +101,13 @@ function ExpensesPage() {
   // The categories the shop already uses, most used first: the form offers them instead of asking
   // a child to spell one from memory.
   const categories = useMemo(() => expenseCategories(expenses), [expenses]);
-  const total = expenses.reduce((s, e) => s + Number(e.amount), 0);
+  const total = inPeriod.reduce((s, e) => s + Number(e.amount), 0);
   const s = search.trim().toLowerCase();
-  const shown = expenses.filter((e) => !s || `${e.description} ${e.category}`.toLowerCase().includes(s));
+  const shown = inPeriod.filter((e) => !s || `${e.description} ${e.category}`.toLowerCase().includes(s));
 
   // Coming from the activity log: open that expense instead of dropping him on a list.
   // Once only: بعد الحفظ أو الإلغاء القائمة بتتحدّث، وكان الإفكت بيفتح نفس المصروف تاني
   // فالفورم يفضل مفتوح على التعديل مهما عملت.
-  const { focus } = Route.useSearch();
   const focusHandled = useRef<string | null>(null);
   useEffect(() => {
     if (!focus || focusHandled.current === focus) return;
@@ -98,14 +121,14 @@ function ExpensesPage() {
   const doc = () =>
     reportHtml(
       settings.store_name || t("مبيعاتي"),
-      t("المصروفات"),
+      `${t("المصروفات")} — ${periodText}`,
       shown
         .map((e) => [`${e.description} (${e.category}) — ${formatDateTime(e.created_at)}`, `${moneyWithCurrency(Number(e.amount), settings)}`] as [string, string])
         // **الورقة تقول إن الرقم مفلتر**: كانت تطبع «الإجمالي» = مجموع المعروض، والكارت فوق
         // بيقول رقم تاني، ومفيش كلمة تقول ليه (١٨ ديسمبر ٢٠٢٦). نفس اللي شاشة التحصيلات بتعمله.
         .concat([
           [t("إجمالي المعروض"), `${moneyWithCurrency(shownTotal, settings)}`] as [string, string],
-          ...(shown.length !== expenses.length
+          ...(shown.length !== inPeriod.length
             ? [[t("إجمالي الكل قبل الفلتر"), `${moneyWithCurrency(total, settings)}`] as [string, string]]
             : []),
         ]),
@@ -232,8 +255,9 @@ function ExpensesPage() {
         }
       />
       <BranchLine view={branchView} />
+      <PeriodPicker value={period} onChange={setPeriod} />
       <div className="rounded-2xl bg-tile-1 p-4 text-tile-foreground shadow-card">
-        <p className="text-sm opacity-90">{t("إجمالي المصروفات")}</p>
+        <p className="text-sm opacity-90">{t("إجمالي المصروفات")} — {periodText}</p>
         {/* No expenses is not «0»: a confident zero looks like a month he spent nothing in, when it
             may simply be a month he has not recorded yet. */}
         {expensesMissing ? (

@@ -116,10 +116,12 @@ export function detectKind(headers: string[]): SheetKind | null {
 
 /**
  * أي صف فيه العناوين؟ ملفات البرامج القديمة بتحط عنوان أو اسم الشركة فوق الجدول،
- * فبندور في أول ١٢ صف على الصف اللي فيه أكتر أعمدة معروفة.
+ * فبندور في أول ٣٠ صف على الصف اللي فيه أكتر أعمدة معروفة.
  */
 export function detectHeader(table: SheetTable): { headerRow: number; headers: string[]; rows: SheetRow[] } {
-  const limit = Math.min(table.rows.length, 12);
+  // **العناوين مش بالضرورة في أول ١٢ صف**: ملفات فيها عنوان شركة وتاريخ وملاحظات فوق الجدول
+  // كانت بتتقرا «العناوين في صف ١» وكل الكلام اللي فوق يدخل كأنه بيانات (١٨ ديسمبر ٢٠٢٦).
+  const limit = Math.min(table.rows.length, 30);
   let bestIdx = -1;
   let bestScore = 0;
   for (let i = 0; i < limit; i++) {

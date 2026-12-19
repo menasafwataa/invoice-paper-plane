@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { formatDate, formatDateTime, formatMoney, moneyWithCurrency, parseNumber, round2 } from "./format";
+import { formatDate, formatDateLong, formatDayKey, formatDateTime, formatTime, formatMoney, isRealDay, moneyWithCurrency, parseNumber, round2 } from "./format";
 import { buildReport } from "./accounting";
 
 describe("parseNumber", () => {
@@ -186,5 +186,59 @@ describe("parseNumber with a negative thousands number", () => {
     expect(parseNumber("1,500")).toBe(1500);
     expect(parseNumber("12,5")).toBe(12.5);
     expect(parseNumber("-50")).toBe(-50);
+  });
+});
+
+describe("a value that is not a date", () => {
+  it("prints nothing instead of taking the screen down", () => {
+    // `Intl.format` throws RangeError on an Invalid Date, so one row with a missing date used to
+    // crash the whole screen behind the app's English error page.
+    for (const bad of ["", "abc", "2026-13-45", null as unknown as string, undefined as unknown as string]) {
+      expect(formatDate(bad)).toBe("");
+      expect(formatDateTime(bad)).toBe("");
+    }
+    // `new Date(null)` is the epoch, so a missing date printed «01/01/1970» instead of nothing.
+    expect(formatDate(null as unknown as string)).toBe("");
+    expect(formatDateLong(null as unknown as string)).toBe("");
+    expect(formatTime(null as unknown as string)).toBe("");
+  });
+});
+
+describe("a long date", () => {
+  it("is the Cairo day, and a day key keeps its own day", () => {
+    expect(formatDateLong("2026-12-18")).toBe(formatDateLong("2026-12-18T00:00:00Z"));
+    expect(formatDateLong("2026-12-14T22:30:00Z")).toBe(formatDateLong("2026-12-15T10:00:00Z"));
+  });
+});
+
+describe("a day key", () => {
+  it("prints as the day it names, not as the phone's instant", () => {
+    expect(formatDayKey("2026-12-18")).toBe("18/12/2026");
+    expect(formatDayKey("2026-01-01")).toBe("01/01/2026");
+    expect(formatDayKey("")).toBe("");
+  });
+});
+
+describe("the time alone", () => {
+  it("is Cairo's clock", () => {
+    expect(formatTime("2026-12-14T22:30:00Z")).toBe(
+      new Date("2026-12-14T22:30:00Z").toLocaleTimeString("ar-EG-u-nu-latn", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Africa/Cairo",
+      }),
+    );
+    expect(formatTime("")).toBe("");
+  });
+});
+
+describe("a day that exists", () => {
+  it("accepts real days and refuses the rest", () => {
+    expect(isRealDay("2026-12-18")).toBe(true);
+    expect(isRealDay("2028-02-29")).toBe(true);
+    expect(isRealDay("2026-02-31")).toBe(false);
+    expect(isRealDay("2026-13-45")).toBe(false);
+    expect(isRealDay("2026-12-18T10:00:00Z")).toBe(false);
+    expect(isRealDay("")).toBe(false);
   });
 });

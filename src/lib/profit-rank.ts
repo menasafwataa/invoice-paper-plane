@@ -1,5 +1,5 @@
 import { documentProfit, inRange, lineHasCost, lineProfit, type RangeWindow, type ReportRange } from "@/lib/accounting";
-import { formatMoney, invoiceNo } from "@/lib/format";
+import { formatMoney, invoiceNo, round2 } from "@/lib/format";
 import type { Invoice, Product } from "@/lib/types";
 import { t } from "@/lib/i18n";
 import { featureUnlocked } from "@/lib/license";
@@ -132,13 +132,23 @@ function computeRanking(
     // 5 × 130 with a 50 discount showed 350 on this list and 300 on the profits screen, same period,
     // same item. One document, one profit.
     const doc = documentProfit(inv, inv.ref_invoice_id ? byId.get(inv.ref_invoice_id) : undefined);
-    for (const l of doc.lines) {
+    // **مجموع البنود = ربح الفاتورة.** ربح البند كان بيتعرض مقرّب وهو محسوب غير مقرّب: ٣ بنود × ١٠٠
+    // (تكلفة ٩٠) بخصم ١٠ كانت تطلع ربح الفاتورة 20.00 ومجموع البنود 20.01 — واللي بيجمع السطور
+    // بإيده يلاقي رقم تالت. كل بند بيتقرّب لقرشين، وفرق التقريب بيتحط على أكبر بند.
+    const lineProfits = doc.lines.map((l) => round2(l.profit));
+    const drift = round2(doc.total - lineProfits.reduce((sum, v) => sum + v, 0));
+    if (Math.abs(drift) > 0.004 && lineProfits.length > 0) {
+      let big = 0;
+      for (let i = 1; i < lineProfits.length; i++) if (Math.abs(lineProfits[i]!) > Math.abs(lineProfits[big]!)) big = i;
+      lineProfits[big] = round2(lineProfits[big]! + drift);
+    }
+    for (const [li, l] of doc.lines.entries()) {
       const it = l.item;
       // المفتاح `product_id`: صنفين بنفس الاسم كانوا بيتجمّعوا في سطر واحد، وصنف اتغيّر اسمه بيتقسم.
       const itemKey = it.product_id ?? `name:${it.product_name}`;
       const row = byItem.get(itemKey) ?? { name: it.product_name, productId: null, profit: 0, units: 0, lines: 0 };
       if (!row.productId && it.product_id) row.productId = it.product_id;
-      row.profit += l.profit;
+      row.profit += lineProfits[li] ?? round2(l.profit);
       row.units += l.qty;
       row.lines += sign;
       row.sales = (row.sales ?? 0) + sign * (Number(it.total) || 0);

@@ -41,7 +41,10 @@ describe("rep performance", () => {
     expect(a.returns).toBe(100);
     expect(a.netSales).toBe(1700);
     expect(a.invoiceCount).toBe(3);
-    expect(a.avgInvoice).toBeCloseTo(566.67, 2);
+    // **R14 (١٩ ديسمبر ٢٠٢٦):** البسط مجموع فواتير البيع (٣٠٠+١٠٠٠+٥٠٠ = ١٨٠٠) على عددها ٣ = ٦٠٠.
+    // قبل كده كان صافي البيع (١٧٠٠) على ٣ = ٥٦٦٫٦٧، فمتوسط الفاتورة كان بيتغيّر لما يرجع مرتجع —
+    // وده مش متوسط فاتورة، ده متوسط صافي.
+    expect(a.avgInvoice).toBeCloseTo(600, 2);
     // 300 + 200 + 0 paid on the invoices، زائد 400 − 50 سندات. المرتجع ١٠٠ ما بيخصمش من التحصيل:
     // الفلوس اللي رجعت بتتحسب من سند الصرف بس (قرار مينا ١٨ ديسمبر ٢٠٢٦).
     expect(a.collected).toBe(850);

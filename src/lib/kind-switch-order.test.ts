@@ -23,7 +23,8 @@ describe("updateInvoice changes the type before it writes the invoice", () => {
   it("calls setInvoiceKind before the update_invoice RPC", () => {
     const body = updateInvoiceBody();
     const switchAt = body.indexOf("setInvoiceKind(");
-    const rpcAt = body.indexOf('rpc("update_invoice"');
+    // البادئة مش الاسم الكامل: الكتابة بقت عن طريق `update_invoice_v2` (بوابة نسخة قبل `update_invoice`).
+    const rpcAt = body.indexOf('rpc("update_invoice');
     expect(switchAt).toBeGreaterThan(-1);
     expect(rpcAt).toBeGreaterThan(-1);
     expect(switchAt).toBeLessThan(rpcAt);
