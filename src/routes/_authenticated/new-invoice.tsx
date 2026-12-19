@@ -832,6 +832,13 @@ function NewInvoice() {
     ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance)
     : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
+  /**
+   * **مفتاح المسودة**: الفاتورة المحفوظة بمفتاحها، **والفاتورة الجديدة بمفتاح ثابت لنوعها** —
+   * «جديدة:بيع» مشترك بين كل الفواتير الجديدة من نفس النوع، فآخر مسودة هي اللي بترجع.
+   * قبل كده الحفظ التلقائي كان بيشتغل للتعديل بس (`if (!edit …) return`)، فأي فاتورة جديدة — ودي
+   * ٩٩٪ من شغل المندوب — كانت تضيع بالكامل مع reload أو قفل الجهاز (١٩ ديسمبر ٢٠٢٦).
+   */
+  const draftKey = edit ?? `new:${type}`;
   const cashSale = isSale && saleKind === "cash";
   const cashPurchase = type === "purchase" && purchaseKind === "cash";
   const cashMode = cashSale || cashPurchase;
@@ -907,7 +914,7 @@ function NewInvoice() {
     restoredRef.current = true;
     const settle = setTimeout(() => {
       cleanSnapshot.current = snapshotRef.current();
-      const kept = edit ? readInvoiceDraft(edit) : null;
+      const kept = readInvoiceDraft(draftKey);
       if (!kept) return;
       setItems(kept.items);
       setPartyName(kept.partyName);
@@ -930,15 +937,15 @@ function NewInvoice() {
       setDraftNotice(true);
     }, 0);
     return () => clearTimeout(settle);
-  }, [edit]);
+  }, [draftKey]);
 
   // Kept as he types, a beat after the last change. An exit he did not mean then costs nothing.
   useEffect(() => {
-    if (!edit || cleanSnapshot.current === null || !dirtyRef.current) return undefined;
+    if (cleanSnapshot.current === null || !dirtyRef.current) return undefined;
     const timer = setTimeout(() => {
       writeInvoiceDraft({
         version: 1,
-        invoiceId: edit,
+        invoiceId: draftKey,
         savedAt: Date.now(),
         items,
         partyName,
@@ -982,7 +989,8 @@ function NewInvoice() {
    * kept edit left behind.
    */
   const beforeLeaveSaved = () => {
-    if (edit) clearInvoiceDraft(edit);
+    // الفاتورة اتكتبت: مسودتها بتتشال — سواء كانت محفوظة أو جديدة.
+    clearInvoiceDraft(draftKey);
     savedOk.current = true;
     leavingAfterSave.current = true;
   };
@@ -2589,7 +2597,7 @@ function NewInvoice() {
 
   /** «تجاهل التعديلات» in the question: throw the edit away and go where he was going. */
   const discardAndLeave = () => {
-    if (edit) clearInvoiceDraft(edit);
+    clearInvoiceDraft(draftKey);
     setDraftNotice(false);
     leavingAfterSave.current = true;
     blocker.proceed?.();
@@ -2597,8 +2605,15 @@ function NewInvoice() {
 
   /** «تجاهل التعديلات» on the bar: the invoice as saved, without the restored edit. */
   const discardKeptEdit = () => {
-    if (!edit) return;
-    clearInvoiceDraft(edit);
+    if (!edit) {
+      // فاتورة جديدة: المسودة بتتشال والشاشة تبدأ نضيفة من جديد.
+      clearInvoiceDraft(draftKey);
+      setDraftNotice(false);
+      beforeLeaveSaved();
+      window.location.assign(window.location.pathname + window.location.search);
+      return;
+    }
+    clearInvoiceDraft(draftKey);
     setDraftNotice(false);
     beforeLeaveSaved();
     navigate({ to: "/invoice/$id", params: { id: edit } });
