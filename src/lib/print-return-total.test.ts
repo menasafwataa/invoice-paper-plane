@@ -59,20 +59,27 @@ function lineOf(html: string, label: string): string | null {
 }
 
 describe("ورقة المرتجع الكاش متسقة مع نفسها", () => {
-  it("«الإجمالي» = الرصيد السابق + أثر المرتجع، مش الرصيد ناقص المرتجع", () => {
+  it("المرتجع ما بيطبعش «الإجمالي» — السابق · المرتجع · ردّ كاش · الباقي", () => {
     const html = invoiceHtml(inv({ refund_kind: "cash", refund_cash: 200 } as Partial<Invoice>), items, settings, bal, "a4");
-    expect(lineOf(html, "الإجمالي")).toBe("500");
+    // «الإجمالي» على مرتجع = السابق + الأثر = نفس «الباقي» بالحرف: رقم مكرر من غير تفسير،
+    // والكاش اللي رجع مكانه مش مكتوب (١٩ ديسمبر ٢٠٢٦).
+    expect(lineOf(html, "الإجمالي")).toBeNull();
     expect(lineOf(html, "الحساب السابق (عليكم)")).toBe("500");
-    expect(lineOf(html, "الحساب الحالي (عليكم)")).toBe("500");
+    expect(lineOf(html, "ردّ كاش")).toBe("200");
+    expect(lineOf(html, "الباقي (عليكم)")).toBe("500");
   });
 
-  it("مرتجع بإشعار دائن: الأثر كامل، والإجمالي ٣٠٠", () => {
+  it("مرتجع بإشعار دائن: مفيش سطر كاش، والباقي ٣٠٠", () => {
     const html = invoiceHtml(inv({ refund_kind: "account" } as Partial<Invoice>), items, settings, { previous: 500, effect: -200, remaining: 0, current: 300 }, "a4");
-    expect(lineOf(html, "الإجمالي")).toBe("300");
+    expect(lineOf(html, "الإجمالي")).toBeNull();
+    expect(lineOf(html, "ردّ كاش")).toBeNull();
+    expect(lineOf(html, "الباقي (عليكم)")).toBe("300");
   });
 
   it("مرتجع قديم من غير refund_cash: زي الإشعار الدائن بالحرف", () => {
     const html = invoiceHtml(inv({} as Partial<Invoice>), items, settings, { previous: 500, effect: -200, remaining: 0, current: 300 }, "a4");
-    expect(lineOf(html, "الإجمالي")).toBe("300");
+    expect(lineOf(html, "الإجمالي")).toBeNull();
+    expect(lineOf(html, "ردّ كاش")).toBeNull();
+    expect(lineOf(html, "الباقي (عليكم)")).toBe("300");
   });
 });

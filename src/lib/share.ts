@@ -308,18 +308,20 @@ export function accountLines(
   // أكتر من الفاتورة. سطر «الحساب بعد الفاتورة» بقى اسمه «الباقي» لأنه هو نفسه الرصيد بعد الفاتورة.
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
   out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
-  if (hasParty) {
-    // **المرتجع الكاش: أثر المرتجع مش إجماليه** (١٩ ديسمبر ٢٠٢٦). التطبيق بيحسب أثر المرتجع
-    // `−الإجمالي + الكاش اللي رجع` (`returnAccountEffect`)، وكشف الحساب (`invoiceBalance`) بيستخدم
-    // نفس الرقم. الورق كان بيجمع الإجمالي كامل، فمرتجع ٢٠٠ كاش على رصيد ٥٠٠ كان يطبع
-    // «الإجمالي ٧٠٠» وتحته «الباقي ٥٠٠» — رقمين متضادين على ورقة بتتسلّم لعميل.
-    const effectForTotal = isReturn
-      ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null })
-      : Number(invoice.total) || 0;
+  // **المرتجع مابيتجمعش** (١٩ ديسمبر ٢٠٢٦): «الإجمالي = السابق + الفاتورة» صح على فاتورة وغلط على
+  // مرتجع. ورقة مرتجع حقيقية (سابق ١٥٠ · مرتجع ٩٥ · رجع كاش ٧٠) كانت تطبع «الإجمالي ٢٤٥» وتحته
+  // «الباقي ١٢٥». وحتى بعد ما اتحوّل لإجمالي الأثر، السطر بقى **مكرر** لـ«الباقي» (١٢٥ = ١٢٥) وبيعيد
+  // نفس الرقم مرتين من غير ما يقول إن ٧٠ رجعت كاش — العميل بيطرح ١٥٠ − ٩٥ = ٥٥ ومش لاقي تفسير
+  // للـ١٢٥. الصح: السابق · المرتجع · **ردّ كاش** · الباقي = ١٥٠ − ٩٥ + ٧٠ = ١٢٥.
+  if (hasParty && !isReturn) {
     out.push({
       label: t("الإجمالي"),
-      value: bal ? figure(round2(bal.previous + effectForTotal)) : unavailable,
+      value: bal ? figure(round2(bal.previous + (Number(invoice.total) || 0))) : unavailable,
     });
+  }
+  if (isReturn && hasParty) {
+    const cash = Math.max(Number(invoice.refund_cash) || 0, 0);
+    if (cash > 0) out.push({ label: t("ردّ كاش"), value: money(cash) });
   }
   if (!isReturn) {
     // «المدفوع» = اللي اتحسب على الفاتورة فعلًا: مدفوعها + أي سند مربوط بيها. قبل كده كان

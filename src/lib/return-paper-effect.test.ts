@@ -24,10 +24,13 @@ const settings = { currency: "ج.م", store_name: "شركة الاختبار", p
 
 /** قيمة سطر في بلوك الحساب (`<td class="k">label</td><td class="v">…`). */
 function lineOf(html: string, label: string): string | null {
-  const needle = `<td class="k">${label}</td><td class="v">`;
+  // اللافتة بتيجي ومعاها اتجاه: «الباقي (عليكم)»، فبنطابق بالبداية.
+  const needle = `<td class="k">${label}`;
   const at = html.indexOf(needle);
   if (at < 0) return null;
-  const start = at + needle.length;
+  const vAt = html.indexOf(`<td class="v">`, at);
+  if (vAt < 0) return null;
+  const start = vAt + `<td class="v">`.length;
   const end = html.indexOf("</td>", start);
   const plain = html.slice(start, end).replace(/<[^>]*>/g, "");
   const num = plain.match(/-?\d[\d,]*(?:\.\d+)?/);
@@ -35,15 +38,20 @@ function lineOf(html: string, label: string): string | null {
 }
 
 describe("ورقة المرتجع الكاش", () => {
-  it("مرتجع ٢٠٠ كاش على رصيد ٥٠٠: الإجمالي ٥٠٠ (مش ٧٠٠) زي الكشف", () => {
+  it("مرتجع ٢٠٠ كاش على رصيد ٥٠٠: السابق ٥٠٠ · المرتجع ٢٠٠ · ردّ كاش ٢٠٠ · الباقي ٥٠٠", () => {
     const html = invoiceHtml(inv({ refund_kind: "cash", refund_cash: 200 } as Partial<Invoice>), items, settings, { previous: 500, effect: 0, remaining: 0, current: 500 }, "a4");
-    expect(lineOf(html, "الإجمالي")).toBe("500");
     expect(lineOf(html, "إجمالي الفاتورة")).toBe("200");
+    expect(lineOf(html, "ردّ كاش")).toBe("200");
+    expect(lineOf(html, "الباقي")).toBe("500");
+    // سطر «الإجمالي» اتشال من المرتجع: كان بيطبع نفس رقم «الباقي» مرتين (١٩ ديسمبر ٢٠٢٦).
+    expect(lineOf(html, "الإجمالي")).toBeNull();
   });
 
-  it("مرتجع بإشعار دائن (من غير كاش): الإجمالي ٣٠٠ — الأثر كامل", () => {
+  it("مرتجع بإشعار دائن (من غير كاش): الباقي ٣٠٠ والأثر كامل", () => {
     const html = invoiceHtml(inv({ refund_kind: "account" } as Partial<Invoice>), items, settings, { previous: 500, effect: -200, remaining: 0, current: 300 }, "a4");
-    expect(lineOf(html, "الإجمالي")).toBe("300");
+    expect(lineOf(html, "ردّ كاش")).toBeNull();
+    expect(lineOf(html, "الباقي")).toBe("300");
+    expect(lineOf(html, "الإجمالي")).toBeNull();
   });
 
   it("فاتورة بيع عادية: الإجمالي = السابق + إجمالي الفاتورة زي ما كان", () => {
