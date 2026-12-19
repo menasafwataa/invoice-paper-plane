@@ -626,6 +626,13 @@ export interface Report {
   discounts: number;
   /** Extra charges (delivery, loading...) collected on sales. */
   extras: number;
+  /**
+   * **الضريبة المحصّلة، مش دخل** (١٩ ديسمبر ٢٠٢٦): كانت داخلة في `sales` و`extras` ومستبعدة من
+   * الربح (`documentProfit`) — نفس الرقم بمعنيين في شاشتين. دلوقتي بتتجمّع في خانة لوحدها، و`sales`
+   * و`extras` فضلوا زي ما هم بالحرف (المستخدم دفعها فعلًا، فالسطر اللي بيقوله «صافي البيع» مش بيتغيّر)،
+   * والتقارير بتعرضها في سطر «ضريبة محصّلة (مش دخل)» — يعني معنى واحد في كل شاشة.
+   */
+  tax: number;
   returns: number;
   purchases: number;
   /**
@@ -776,7 +783,7 @@ export function buildReport(
    */
   refInvoices: Invoice[] = [],
 ): Report {
-  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
+  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, tax: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
   // **خريطة بالـid للمرتجع**: كل مرتجع كان بيلف على كل الفواتير يدوّر على أصله (٤٠٠ × ١٠٦٦٧).
@@ -799,6 +806,7 @@ export function buildReport(
       }
       r.discounts += invoiceDiscountOf(inv);
       r.extras += Number(inv.extra_total) || 0;
+      r.tax += taxOnInvoice(inv);
       r.count++;
       if (inv.invoice_type === "cash_sale") {
         r.cashIn += Number(inv.paid_amount) || total;
@@ -816,6 +824,8 @@ export function buildReport(
       r.uncostedSales += pr.uncostedSales;
     } else if (inv.invoice_type === "sale_return") {
       r.returns += total;
+      // ضريبة المرتجع بتقلّل الضريبة المحصّلة (الفلوس رجعت للعميل).
+      r.tax -= taxOnInvoice(inv);
       const orig = inv.ref_invoice_id
         ? invoiceById.get(inv.ref_invoice_id)
         : undefined;

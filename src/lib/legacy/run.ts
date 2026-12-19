@@ -155,7 +155,6 @@ export async function runImport(
       } catch {
         // no device storage: the finally below still restores the row
       }
-      await fromAny("companies").update({ notify_invoice_over: 0, notify_discount_pct: 0 }).eq("id", companyId);
     }
   } catch {
     restore = null; // best effort; import still works
@@ -183,6 +182,20 @@ export async function runImport(
     } catch (e) {
       if (e instanceof Error && e.message.startsWith("في الحساب")) throw e;
       // the check itself could not run: the import goes on, the count at the end still checks it
+    }
+  }
+
+  // **التصفير بعد الحارس، مش قبله** (١٩ ديسمبر ٢٠٢٦). كان فوق، والحارس بيرمي قبل الـ`try/finally`
+  // اللي بيرجّع القيم — فاستيراد **مرفوض** («في الحساب فاتورة استيراد سابق») كان بيسيب
+  // `notify_invoice_over` و`notify_discount_pct` **صفر على صف الشركة**، والمالك ما بيعرفش إن تنبيهات
+  // الفاتورة الكبيرة والخصم الكبير اتقفلت. عملية اترفضت «من غير ما تكتب حاجة» ما ينفعش تسيب كتابة.
+  // دلوقتي: قراءة القيم ← الحارس (لو رمى، مفيش أي كتابة) ← تصفير ← `try/finally` بيرجّعها.
+  if (restore) {
+    try {
+      await fromAny("companies").update({ notify_invoice_over: 0, notify_discount_pct: 0 }).eq("id", companyId);
+    } catch {
+      // couldn't silence them: the import still runs, and nothing needs restoring
+      restore = null;
     }
   }
 

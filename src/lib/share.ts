@@ -3,7 +3,6 @@ import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { getDir, getLang, t } from "./i18n";
-import { savedTaxNumber } from "./tax";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
 import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
@@ -308,18 +307,20 @@ export function accountLines(
   // أكتر من الفاتورة. سطر «الحساب بعد الفاتورة» بقى اسمه «الباقي» لأنه هو نفسه الرصيد بعد الفاتورة.
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
   out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
-  if (hasParty) {
-    // **المرتجع الكاش: أثر المرتجع مش إجماليه** (١٩ ديسمبر ٢٠٢٦). التطبيق بيحسب أثر المرتجع
-    // `−الإجمالي + الكاش اللي رجع` (`returnAccountEffect`)، وكشف الحساب (`invoiceBalance`) بيستخدم
-    // نفس الرقم. الورق كان بيجمع الإجمالي كامل، فمرتجع ٢٠٠ كاش على رصيد ٥٠٠ كان يطبع
-    // «الإجمالي ٧٠٠» وتحته «الباقي ٥٠٠» — رقمين متضادين على ورقة بتتسلّم لعميل.
-    const effectForTotal = isReturn
-      ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null })
-      : Number(invoice.total) || 0;
+  // **المرتجع مابيتجمعش** (١٩ ديسمبر ٢٠٢٦): «الإجمالي = السابق + الفاتورة» صح على فاتورة وغلط على
+  // مرتجع. ورقة مرتجع حقيقية (سابق ١٥٠ · مرتجع ٩٥ · رجع كاش ٧٠) كانت تطبع «الإجمالي ٢٤٥» وتحته
+  // «الباقي ١٢٥». وحتى بعد ما اتحوّل لإجمالي الأثر، السطر بقى **مكرر** لـ«الباقي» (١٢٥ = ١٢٥) وبيعيد
+  // نفس الرقم مرتين من غير ما يقول إن ٧٠ رجعت كاش — العميل بيطرح ١٥٠ − ٩٥ = ٥٥ ومش لاقي تفسير
+  // للـ١٢٥. الصح: السابق · المرتجع · **ردّ كاش** · الباقي = ١٥٠ − ٩٥ + ٧٠ = ١٢٥.
+  if (hasParty && !isReturn) {
     out.push({
       label: t("الإجمالي"),
-      value: bal ? figure(round2(bal.previous + effectForTotal)) : unavailable,
+      value: bal ? figure(round2(bal.previous + (Number(invoice.total) || 0))) : unavailable,
     });
+  }
+  if (isReturn && hasParty) {
+    const cash = Math.max(Number(invoice.refund_cash) || 0, 0);
+    if (cash > 0) out.push({ label: t("ردّ كاش"), value: money(cash) });
   }
   if (!isReturn) {
     // «المدفوع» = اللي اتحسب على الفاتورة فعلًا: مدفوعها + أي سند مربوط بيها. قبل كده كان
@@ -349,6 +350,20 @@ export function paperSide(amount: number, purchaseSide: boolean): string {
 /** مرتجع (بيع أو شراء): التأثير على الحساب مش إجمالي الفاتورة. */
 function isReturnType(type: string): boolean {
   return type === "sale_return" || type === "purchase_return";
+}
+
+/**
+ * الفوتر اللي بيتطبع تحت المستند. جملة «البضاعة المباعة لا تُرد ولا تُستبدل» على **إثبات رد** بتقول
+ * عكس المستند نفسه، وبتقف قدام العميل في اللحظة اللي هو مستلم فيها فلوسه أو بضاعته (١٩ ديسمبر ٢٠٢٦).
+ * على المرتجع بنطبع سطر الرد، وما بنطبعش فوتر البيع المخصص كمان — نفس الجملة ممكن تكون مكتوبة فيه.
+ */
+function paperFooter(
+  invoice: Invoice,
+  settings: { invoice_footer?: string | null } | null | undefined,
+  fallback: string,
+): string {
+  if (isReturnType(invoice.invoice_type)) return t("إثبات رد بضاعة — المستند ده مش فاتورة بيع");
+  return settings?.invoice_footer || fallback;
 }
 
 export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance, note?: string): string {
@@ -388,7 +403,12 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     // «الإجمالي» ٣ مرات على ٣ أرقام مختلفة (١٨ ديسمبر ٢٠٢٦).
     "" +
     (note ? `\n${note}` : "") +
-    (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
+    (() => {
+      const foot = isReturnType(invoice.invoice_type)
+        ? t("إثبات رد بضاعة — المستند ده مش فاتورة بيع")
+        : settings?.invoice_footer || "";
+      return foot ? `\n\n${foot}` : "";
+    })()
   );
 }
 
@@ -505,7 +525,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     // الصفر محايد: مفيش فلوس تتحرك، فمفيش لون ولا خط عريض يشد العين.
     return Math.abs(v) < 0.004 ? `<span class="z">${txt}</span>` : txt;
   };
-  const qtyText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const qtyText = (n: number | string | null | undefined) => qtyPaper(n);
   // الخانة اللي مش موجودة على الورق تتطبع «—» مش فاضية ومش صفر: صفر معناها رقم حقيقي (بند هدية
   // سعره صفر)، والخانة الفاضية بتقرا كخطأ في الطباعة. (مين، ١٧ ديسمبر ٢٠٢٦)
   const blank = (n: number | string | null | undefined) => n === null || n === undefined || n === "";
@@ -524,8 +544,9 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     .join("");
   const qtyTotal = totalQtyText(items);
   const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
-  // الرقم الضريبي على الجهاز (قرار مينا ١٧ ديسمبر): بيطبع في هيدر الفاتورة لما يكون متسجل.
-  const taxNo = savedTaxNumber();
+  // **الرقم الضريبي اتشال من الورق** (قرار مينا، ١٩ ديسمبر ٢٠٢٦): الحقل اتشال من الإعدادات
+  // والضريبة نفسها اتشالت من الفواتير — رقم ضريبي على ورقة مالهاش ضريبة لبس. أي قيمة قديمة
+  // متسجلة على الجهاز مش بتتطبع خلاص.
   const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td class="k">${k}</td><td class="v">${v}</td></tr>`;
   const extras = invoiceExtras(invoice);
   const promo = promoSaved(items);
@@ -565,7 +586,6 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
       <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
-      ${taxNo ? `<div class="c">${t("الرقم الضريبي:")} ${escapeHtml(taxNo)}</div>` : ""}
       <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}</div>
       <div class="c">${iso}</div>
     </div></td></tr></thead><tbody><tr><td>
@@ -573,7 +593,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
     <tr class="tot"><td></td><td></td><td>${qtyTotal}</td><td>—</td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
-    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تُرد ولا تُستبدل"))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
+    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(paperFooter(invoice, settings, t("البضاعة المباعة لا تُرد ولا تُستبدل")))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
     </td></tr></tbody></table>
   </div>`;
 }
@@ -750,7 +770,7 @@ function invoiceHtmlThermal(
   const unit = cur ? ` <span class="u">${escapeHtml(cur)}</span>` : "";
   const money = (n: number | string | null | undefined) =>
     `${pnum((Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }))}${unit}`;
-  const qtyText = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const qtyText = (n: number | string | null | undefined) => qtyPaper(n);
   // نفس قاعدة الورق: خانة مش موجودة = «—»، مش صفر ومش فاضية.
   const blankCell = (n: number | string | null | undefined) => n === null || n === undefined || n === "";
   const p2 = (n: number) => String(n).padStart(2, "0");
@@ -764,9 +784,6 @@ function invoiceHtmlThermal(
   // under the name instead of being squeezed beside the logo one word per line.
   const addressLine = settings?.address ? `<div class="sub">${escapeHtml(settings.address)}</div>` : "";
   const phoneLine = settings?.phone ? `<div class="sub"><span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.phone)}</span></div>` : "";
-  // نفس الرقم الضريبي على ٨٠ مم — الورقة الصغيرة لازم تقول نفس اللي بتقوله الكبيرة.
-  const taxNo = savedTaxNumber();
-  const taxLine = taxNo ? `<div class="sub">${t("الرقم الضريبي:")} <span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(taxNo)}</span></div>` : "";
   const day = new Date(invoice.created_at);
   const isoDate = formatDate(invoice.created_at);
   const partyName = invoice.party_name ? escapeHtml(invoice.party_name) : "—";
@@ -859,7 +876,7 @@ function invoiceHtmlThermal(
   const cell = (label: string, value: string, full = false) => `<div class="c${full ? " full" : ""}"><span class="k">${label}</span><span class="v">${value}</span></div>`;
 
   return `${RECEIPT_TABLE_CSS}${sizeCss()}${css}<div class="doc rc rci" dir="${getDir()}" lang="${getLang()}">
-    <div class="hdr">${logo}<div class="store">${store}</div>${addressLine}${phoneLine}${taxLine}</div>
+    <div class="hdr">${logo}<div class="store">${store}</div>${addressLine}${phoneLine}</div>
     <div class="title">${invoiceTypeLabel(invoice)}</div>
     <div class="meta">
       ${cell(t("الرقم"), invoice.number ? escapeHtml(invoiceNo(invoice.number)) : "")}
@@ -880,7 +897,7 @@ function invoiceHtmlThermal(
     ${page && !page.last ? "" : `<div class="acc">${accRows.replace(/<div class="v">([^<]*)<\/div>/g, (_m, v) => `<div class="v">${pnum(v)}</div>`)}</div>`}
     ${note ? `<div class="ft">${escapeHtml(note)}</div>` : ""}
     ${rep ? `<div class="ft">${rep}</div>` : ""}
-    <div class="ft">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تُرد ولا تُستبدل"))}</div>
+    <div class="ft">${escapeHtml(paperFooter(invoice, settings, t("البضاعة المباعة لا تُرد ولا تُستبدل")))}</div>
     ${notes}
   </div>`;
 }
@@ -891,6 +908,18 @@ function invoiceHtmlThermal(
  * holding the paper is never told the books already have it.
  */
 /**
+ * الكمية على الورق بدقتها الحقيقية (١٩ ديسمبر ٢٠٢٦). كانت `maximumFractionDigits: 2`، فوزن ٠٫١٢٥ كجم
+ * × ١٠٠ ج بيتطبع «٠٫١٣ كجم» وسطره «١٢٫٥٠ ج» — والعميل يضرب ٠٫١٣ × ١٠٠ = ١٣ ويقول الورقة غلط.
+ * الكمية مش فلوس: ما تتقرّبش. المبلغ المخزّن ما بيتغيّرش — ده عرض بس.
+ */
+function qtyPaper(n: number | string | null | undefined): string {
+  const v = Number(n);
+  if (!Number.isFinite(v)) return "0";
+  // ٦ خانات عشرية بتغطي أي وحدة وزن، و`Number` بيشيل الأصفار الزايدة: ٠٫١٢٥٠٠ ← ٠٫١٢٥.
+  return String(Number(v.toFixed(6)));
+}
+
+/**
  * مجموع الكميات **بس لو كل البنود بنفس الوحدة**. كرتونة + قطعة + كيس مش رقم، والجمع بينهم كان بيطبع
  * «٧» على فاتورة ٢ كرتونة + ٥ قطع. غير كده «—».
  */
@@ -899,7 +928,7 @@ function totalQtyText(items: ReadonlyArray<{ qty?: unknown; unit?: string | null
   const units = new Set(items.map((it) => String(it.unit ?? "").trim() || "—"));
   if (units.size > 1) return "—";
   const total = items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
-  return total % 1 === 0 ? String(total) : String(Math.round(total * 100) / 100);
+  return qtyPaper(total);
 }
 
 export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, bal?: InvoiceBalance, paper: Paper = getPaper(), note?: string): string {

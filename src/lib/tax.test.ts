@@ -65,12 +65,11 @@ describe("الضريبة على الورق", () => {
     expect(html).toContain("1,140");
   });
 
-  it("مرتجع مبني على فاتورة فيها ضريبة بياخد نفس النسبة", () => {
-    const original = [{ name: "ضريبة 14%", amount: 140 }];
-    const rate = rateOfTaxLine(original[0]!.name)!;
-    const line = taxCharge(1000, rate)!;
-    expect(line).toEqual({ name: "ضريبة 14%", amount: 140 });
-  });
+  // **التست القديم هنا اتشال** (١٩ ديسمبر ٢٠٢٦): كان اسمه «مرتجع مبني على فاتورة فيها ضريبة بياخد
+  // نفس النسبة»، وكان بياخد النسبة من اسم السطر ويحسب `taxCharge` ويقارنها بـ١٤٠ هو كاتبه بنفسه.
+  // مش بيلمس الشاشة ولا الـ`useEffect` — فكان بيفضل أخضر والمرتجع بيطلع من غير ضريبة.
+  // الحارس الحقيقي: `src/lib/return-tax-on-screen.test.ts` (بيشتغل على نفس القرار اللي الشاشة
+  // بتستخدمه: `reconcileTaxLine` + `returnTaxShare`).
 });
 
 /**

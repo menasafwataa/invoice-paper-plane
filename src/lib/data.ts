@@ -212,7 +212,11 @@ export const INVOICE_DOWNLOAD_COLS =
   // ومن غير فرع الفاتورة ما ينفعش نفلتر على الفرع. عمود صغير على كل صف.
     // `discount_kind`/`discount_pct`: الشاشة بتكتبهم والقاعدة بتخزنهم، وكانوا ناقصين من أعمدة التنزيل —
   // ففاتورة بخصم نسبة ترجع من نسخة الجهاز «مبلغ»، وتعديل الكمية يحسب الخصم غلط (١٨ ديسمبر ٢٠٢٦).
-  "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,discount_kind,discount_pct,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id,created_by,branch_id";
+    // **`refund_kind`/`refund_cash`** (١٩ ديسمبر ٢٠٢٦): المرتجع بيقول فلوسه رجعت إزاي، والكاش اللي اترد
+  // قبل كده على نفس الفاتورة الأصلية بيتخصم من المتاح. وكانوا ناقصين من أعمدة التنزيل — فالمعاينة
+  // كانت بتقرا الكاش السابق **صفر**: مرتجع كاش ١٠٠ بعد مرتجع كاش ١٠٠ تاني على أصل مدفوع ١٢٠،
+  // القاعدة بترجّع ٢٠ والنسخة المحلية بتقول ١٠٠ (فرق ٨٠).
+  "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,discount_kind,discount_pct,extra_total,extra_charges,total,paid_amount,paid_parts,refund_kind,refund_cash,notes,ref_invoice_id,stock_applied,warehouse_id,company_id,created_by,branch_id";
 /**
  * The line, as the phone needs it: what the paper prints, what the profit is counted from, and what
  * ties it to its invoice and product. `promo_id/kind` and `created_at` (the invoice carries the date)
@@ -248,9 +252,20 @@ export const productsQuery = () =>
         : PRODUCT_DOWNLOAD_COLS.split(",")
             .filter((c) => c !== "cost_price")
             .join(",")) as typeof PRODUCT_DOWNLOAD_COLS;
+      // **التكلفة بتتقرا من `products_with_cost`** (١٩ ديسمبر ٢٠٢٦): عمود `products.cost_price` مسحوب
+      // من المستخدمين (`20261219450000`)، والـview هي الباب الوحيد — وبتفلتر جوه على المالك/المدير
+      // وعلى شركة المستدعي. اللي مش مسموح له ما بيطلبش العمود أصلًا، فبيقرا من `products` عادي.
       return withOfflineFallback(
         "products",
-        (signal) => fetchAllRows<Product>("products", cols, "name", true, signal),
+        (signal) =>
+          fetchAllRows<Product>(
+            // الـview مش في الأنواع المولّدة (اتعملت في ميجريشن)، والقراءة منه بنفس شكل الجدول.
+            (allowed ? "products_with_cost" : "products") as unknown as TableName,
+            cols,
+            "name",
+            true,
+            signal,
+          ),
         [] as Product[],
       );
     },
@@ -328,6 +343,18 @@ export const PARTY_DOWNLOAD_COLS =
 /** الأعمدة اللي كل جدول أطراف لازم يكون فيها. لو عمود زيادة مش موجود، بنقرا بالأساسيات. */
 export const PARTY_BASE_COLS = "id,name,phone,address,code,opening_balance,created_at";
 
+/**
+ * أعمدة `customers` و`suppliers` مش زي بعض: `credit_limit` موجود على العملاء بس.
+ * طلبه للموردين بيرجّع `42703` كل مرة، والقراءة بتتعافى بعدها — يعني طلب فاشل في كل تنزيل.
+ * (١٩ ديسمبر ٢٠٢٦)
+ */
+export function partyColumns(kind: "customers" | "suppliers"): string {
+  if (kind === "customers") return PARTY_DOWNLOAD_COLS;
+  return PARTY_DOWNLOAD_COLS.split(",")
+    .filter((c) => c !== "credit_limit")
+    .join(",");
+}
+
 /** خطأ عمود مش موجود (PostgREST): الجدول مش عليه العمود ده، مش الشبكة. */
 function isMissingColumn(e: unknown): boolean {
   const err = e as { code?: string; message?: string } | null;
@@ -351,12 +378,18 @@ export const partiesQuery = (kind: PartyKind) =>
       withOfflineFallback(
         kind,
         async (signal) => {
+          // **`credit_limit` على العملاء بس** (١٩ ديسمبر ٢٠٢٦): الجدول `suppliers` ما فيهوش العمود،
+          // والقايمة كانت بتطلبه للاتنين — فكل قراءة موردين بتروح في طلب فاشل (`42703`) وبعدها
+          // تعافى بـ`PARTY_BASE_COLS`. طلب فاشل كل مرة، و`select` تاني صريح بنفس العمود هيبقى ٤٠٠
+          // صامت. دلوقتي الأعمدة بتتبني حسب النوع: العملاء بكل الأعمدة، والموردين من غير
+          // `credit_limit` — وهو فعلًا مش موجود ومش مستخدم في أي حساب مورد.
+          const partyCols = partyColumns(kind);
           // القايمة دي صغيرة (٢٠٥ عميل و١٠ موردين في حساب مينا) وبتفتح في الشارع: لو التنزيل
           // الكامل بطيء، بنجيبها بقراءة واحدة خفيفة بدل ما الشاشة تفضل «لسه مش متحمّلة» ورا
           // تنزيل الفواتير. اللي بييجي بالقراءة دي بيتحفظ كنسخة ناقصة (windowed) فما بيمنحش
           // ثقة في الأرصدة — بيخلي الشاشة تفتح بس.
           const light = async (): Promise<Party[] | null> => {
-            for (const cols of [PARTY_DOWNLOAD_COLS, PARTY_BASE_COLS]) {
+            for (const cols of [partyCols, PARTY_BASE_COLS]) {
               const { data, error } = await supabase
                 .from(kind)
                 .select(cols)
@@ -369,7 +402,7 @@ export const partiesQuery = (kind: PartyKind) =>
           };
           // The rows and the role are read together, not one after the other.
           const [rows, role] = await Promise.all([
-            fetchAllRows<Party>(kind, PARTY_DOWNLOAD_COLS, "name", true, signal)
+            fetchAllRows<Party>(kind, partyCols, "name", true, signal)
               .catch(async (e) => {
                 // عمود مش موجود في الجدول ده (الموردين مش زي العملاء): بنقرا الأساسيات بدل ما
                 // الخطوة تفشل كلها. ده اللي كان بيخلّي «الموردين» هي الخطوة الوحيدة الفاشلة.
@@ -1832,7 +1865,12 @@ export const docCountsQuery = () =>
             if (error) throw error;
             return count ?? 0;
           };
-          return { invoices: await countOf("invoices"), payments: await countOf("payments") };
+          // **العدّين بالتوازي، مش واحد ورا التاني** (١٩ ديسمبر ٢٠٢٦): الاتنين كانوا بيمشوا على
+          // سقف واحد (`FIGURE_WAIT_MS`)، فالعدّ الأول لو خد وقته كله التاني كان يطلع من غير وقت
+          // ويظهر «فشل» في التنزيل — وده اللي كان بيخلي خطوة «عدد المستندات» تفشل كل مرة على نت
+          // بطيء. نفس الرقمين، بس في نفس اللحظة.
+          const [invoices, payments] = await Promise.all([countOf("invoices"), countOf("payments")]);
+          return { invoices, payments };
         },
         null,
         FIGURE_WAIT_MS,
@@ -2700,7 +2738,12 @@ export async function alertBelowCost(invoice: Invoice, items: InvoiceItem[]): Pr
   if (invoice.invoice_type !== "cash_sale" && invoice.invoice_type !== "credit_sale") return;
   const ids = [...new Set(items.map((i) => i.product_id).filter((x): x is string => !!x))];
   if (ids.length === 0) return;
-  const { data: prods } = await fromAny("products").select("id,cost_price").in("id", ids);
+  // **التكلفة من الـview، مش من العمود** (١٩ ديسمبر ٢٠٢٦): بعد `REVOKE select (cost_price)` على
+  // `products`، القراءة دي بقت بترجع `permission denied` للمندوب — والنداء فوق `.catch(() =>
+  // undefined)` بيبلعها، فالتنبيه كان بيفشل **في صمت**. الـview `products_with_cost` بتدي التكلفة
+  // للمالك والمدير بس، والمندوب بيرجعله صفر صفوف (مش خطأ) — وتنبيهه بيتكتب على السيرفر في
+  // `_notify_on_invoice` وقت الحفظ. مصدر واحد لكل دور، ومفيش فشل صامت في النص.
+  const { data: prods } = await fromAny("products_with_cost").select("id,cost_price").in("id", ids);
   const costById = new Map(
     ((prods ?? []) as Array<{ id: string; cost_price: number }>).map((p) => [
       p.id,

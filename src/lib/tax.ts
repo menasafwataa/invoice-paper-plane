@@ -103,3 +103,46 @@ export function rememberTaxNumber(value: string): void {
     /* نفس الحكاية */
   }
 }
+
+/**
+ * نصيب المرتجع من سطر ضريبة الأصل — **على أساس تراكمي، مش نصيب مقرّب لوحده**.
+ *
+ * المرتجع على فاتورة قديمة فيها سطر ضريبة بياخد نسبة قيمته من السطر. لو كل مرتجع اتقرّب لوحده،
+ * مجموع المرتجعات بيختلف عن ضريبة الأصل بقرش: أصل ٣ وحدات ×١٠٠ بضريبة ٣٧٫٨١، و٣ مرتجعات وحدة
+ * وحدة — ١٢٫٦٠ + ١٢٫٦٠ + ١٢٫٦٠ = ٣٧٫٨٠، والباقي عند العميل ٣٣٧٫٨٠ بدل ٣٣٧٫٨١ (١٩ ديسمبر ٢٠٢٦).
+ * ونفس العيب في الاتجاه التاني: أصل ضريبته ٠٫٠٢ و٣ بنود ×٠٫٠٥ كان بيرجّع ٠٫٠٣.
+ *
+ * القاعدة: **التراكم هو الحقيقة**. بنحسب نصيب *كل* اللي اترجع (السابق + الحالي) من الضريبة،
+ * ونطرح اللي اترجع خلاص. الفرق ده هو نصيب المرتجع الحالي، فآخر مرتجع بياخد الباقي بالظبط —
+ * مجموع المرتجعات = ضريبة الأصل، بالقرش، من غير أي سقف منفصل.
+ */
+export function returnTaxShare(input: {
+  /** سطور المصاريف/الضريبة على الفاتورة الأصلية. */
+  lines: Array<{ name?: string | null; amount?: unknown }> | null | undefined;
+  /** إجمالي بنود المرتجع الحالي. */
+  subtotal: number;
+  /** إجمالي بنود الفاتورة الأصلية. */
+  origSubtotal: number;
+  /** إجمالي بنود المرتجعات السابقة على نفس الأصل (بلا الحالي). */
+  alreadyReturnedSubtotal?: number;
+  /** الضريبة اللي اترجعت خلاص في المرتجعات السابقة على نفس الأصل. */
+  alreadyReturnedTax?: number;
+}): { name: string; amount: number } | null {
+  const line = (input.lines ?? []).find((l) => isTaxLine(String(l?.name ?? "")));
+  const amount = round2(Math.abs(Number(line?.amount) || 0));
+  if (!line || amount <= 0) return null;
+  const orig = round2(Number(input.origSubtotal) || 0);
+  const sub = round2(Math.abs(Number(input.subtotal) || 0));
+  if (sub <= 0) return null;
+  const prevTax = round2(Math.max(Number(input.alreadyReturnedTax) || 0, 0));
+  const prevSub = round2(Math.max(Number(input.alreadyReturnedSubtotal) || 0, 0));
+  // أصل بلا بنود (أو أصل قديم مالهاش إجمالي): مفيش نسبة تتحسب، فالسطر كله للمرتجع الوحيد.
+  if (orig <= 0) return { name: String(line.name ?? "ضريبة"), amount: round2(Math.max(amount - prevTax, 0)) };
+  const cumSub = Math.min(round2(prevSub + sub), orig);
+  const shouldHaveReturned = round2((amount * cumSub) / orig);
+  const share = round2(shouldHaveReturned - prevTax);
+  // مرتجع اتسجل بضريبة أكتر من نصيبه (نسخة قديمة من الشاشة): مفيش زيادة، والباقي بيتسوّى في
+  // المرتجع اللي بعده.
+  if (share <= 0) return null;
+  return { name: String(line.name ?? "ضريبة"), amount: share };
+}
