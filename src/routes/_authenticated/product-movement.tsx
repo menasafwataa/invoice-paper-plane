@@ -13,7 +13,7 @@ import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { negativeStockNote, openingNote } from "@/lib/movement-notes";
 import { baseQtyOf, inDayWindow, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
-import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty } from "@/lib/format";
+import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty, moneyWithCurrency } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, formatStockQty } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { useBranchView } from "@/lib/branch-view";
@@ -225,6 +225,13 @@ function ProductMovementBody() {
                 <p className={`font-bold ${Number(row.log.delta) > 0 ? "text-success" : "text-destructive"}`}>
                   <SignedQty value={Number(row.log.delta)} />
                 </p>
+                {/* **الفرق بالفلوس**: سطر الجرد كان بيقول الكمية بس، والواحد مش عارف ٦ قطع ناقصة
+                    معناهم كام من رأس المال (مينا، ١٩ ديسمبر ٢٠٢٦). */}
+                {Number(selected.cost_price) > 0 && Number(row.log.delta) !== 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    {moneyWithCurrency(Number(row.log.delta) * Number(selected.cost_price), settings)}
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground">
                   {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}
                 </p>

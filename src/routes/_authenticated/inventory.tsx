@@ -32,7 +32,7 @@ import { isLowStock, type Product } from "@/lib/types";
 import { stockAlertCounts, stockAlertLabel, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
-import { baseToTyped, countLine, stocktakeSummary, typedToBase, type CountUnit } from "@/lib/stocktake";
+import { baseToTyped, countLine, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
 import { hasUnit2 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
@@ -319,6 +319,7 @@ function InventoryBody() {
               baseUnit: p.unit,
               secondName: p.unit2_name,
               factor: p.unit2_factor,
+              costPrice: Number(p.cost_price),
               systemQty: Number(p.qty),
               baseQty: bases[p.id] ?? Number(p.qty),
               typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
@@ -326,9 +327,19 @@ function InventoryBody() {
             }),
           }));
         if (lines.length === 0) return null;
+        const money = stocktakeValue(lines);
         return (
           <div className="mt-3 rounded-xl border border-border bg-muted/40 p-2.5">
             <p className="text-xs font-bold">{stocktakeSummary(lines)}</p>
+            {/* **الفرق بالفلوس**: «٦ قطع زيادة» مش بتقول إنهم ٦٠ ج.م على الرف. */}
+            {money.priced > 0 && (
+              <p className="mt-0.5 text-xs font-bold text-primary">{t("قيمة الفرق: {v}", { v: moneyWithCurrency(money.total, settings) })}</p>
+            )}
+            {money.unpriced > 0 && (
+              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                {t("{n} صنف من غير سعر شراء — قيمته مش محسوبة في الرقم ده", { n: String(money.unpriced) })}
+              </p>
+            )}
             <div className="mt-1 space-y-0.5">
               {lines
                 .filter((l) => Math.abs(l.result.diffBase) > 0.0005)
@@ -443,6 +454,7 @@ function InventoryBody() {
                         baseUnit: p.unit,
                         secondName: p.unit2_name,
                         factor: p.unit2_factor,
+                        costPrice: Number(p.cost_price),
                         systemQty: Number(p.qty),
                         baseQty: bases[p.id] ?? Number(p.qty),
                         typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
@@ -450,6 +462,27 @@ function InventoryBody() {
                       }).text}
                     </p>
                   )}
+                  {counts[p.id] !== undefined && (() => {
+                    // قيمة الفرق تحت السطر: بالفلوس لو الصنف ليه سعر شراء، وبصراحة لو مالهوش.
+                    const line = countLine({
+                      baseUnit: p.unit,
+                      secondName: p.unit2_name,
+                      factor: p.unit2_factor,
+                      costPrice: Number(p.cost_price),
+                      systemQty: Number(p.qty),
+                      baseQty: bases[p.id] ?? Number(p.qty),
+                      typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
+                      unit: units[p.id] ?? "base",
+                    });
+                    if (Math.abs(line.diffBase) <= 0.0005) return null;
+                    return (
+                      <p className="max-w-[13rem] text-end text-[10px] text-muted-foreground">
+                        {line.diffValue === null
+                          ? t("قيمة الفرق مش معروفة — الصنف من غير سعر شراء")
+                          : t("قيمة الفرق: {v}", { v: moneyWithCurrency(line.diffValue, settings) })}
+                      </p>
+                    );
+                  })()}
                 </div>
               ) : (
                 <span className={`whitespace-nowrap text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>

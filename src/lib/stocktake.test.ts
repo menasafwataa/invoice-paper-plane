@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseToTyped, countLine, stocktakeSummary, typedToBase } from "./stocktake";
+import { baseToTyped, countLine, stocktakeSummary, stocktakeValue, typedToBase } from "./stocktake";
 
 /**
  * الجرد بالوحدات (مينا، ١٦ ديسمبر ٢٠٢٦: «الجرد وحركة الاصناف ما اتظبطتش»).
@@ -46,6 +46,41 @@ describe("سطر الجرد: بالنظام، العدّ، الفرق", () => {
     expect(r.movedDuringCount).toBe(true);
     expect(r.diffBase).toBe(6);
     expect(r.text).toContain("فيه حركة");
+  });
+});
+
+describe("فرق الجرد بالفلوس", () => {
+  it("٦ قطع زيادة بسعر شراء ١٠ = ٦٠ ج.م", () => {
+    const r = countLine({ ...carton, systemQty: 30, baseQty: 30, typed: 3, unit: "second", costPrice: 10 });
+    expect(r.diffBase).toBe(6);
+    expect(r.diffValue).toBe(60);
+  });
+
+  it("فرق ناقص = قيمة سالبة (نقص في قيمة المخزون)", () => {
+    const r = countLine({ ...carton, systemQty: 36, baseQty: 36, typed: 2, unit: "second", costPrice: 10 });
+    expect(r.diffBase).toBe(-12);
+    expect(r.diffValue).toBe(-120);
+  });
+
+  it("صنف من غير سعر شراء: القيمة مش معروفة، مش صفر", () => {
+    const r = countLine({ ...carton, systemQty: 36, baseQty: 36, typed: 2, unit: "second", costPrice: 0 });
+    expect(r.diffValue).toBeNull();
+  });
+
+  it("الإجمالي بيجمع الفروق ويعدّ اللي من غير سعر", () => {
+    const a = countLine({ ...carton, systemQty: 30, baseQty: 30, typed: 3, unit: "second", costPrice: 10 });
+    const b = countLine({ ...carton, systemQty: 36, baseQty: 36, typed: 2, unit: "second", costPrice: 10 });
+    const c = countLine({ ...carton, systemQty: 36, baseQty: 36, typed: 2, unit: "second", costPrice: 0 });
+    const same = countLine({ ...carton, systemQty: 36, baseQty: 36, typed: 3, unit: "second", costPrice: 10 });
+    const v = stocktakeValue([
+      { name: "أ", result: a },
+      { name: "ب", result: b },
+      { name: "ج", result: c },
+      { name: "د", result: same },
+    ]);
+    expect(v.total).toBe(-60);
+    expect(v.priced).toBe(2);
+    expect(v.unpriced).toBe(1);
   });
 });
 

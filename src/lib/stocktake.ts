@@ -1,4 +1,4 @@
-import { formatQty } from "./format";
+import { formatQty, round2 } from "./format";
 
 /**
  * الجرد بالوحدات.
@@ -39,6 +39,8 @@ export function baseToTyped(base: number, unit: CountUnit, factor?: number | nul
 export interface CountInput extends UnitInfo {
   /** الكمية اللي النظام شايفها دلوقتي (وحدة أساسية). */
   systemQty: number;
+  /** سعر شراء الوحدة الأساسية: بيه بيتحوّل فرق الكمية لفلوس. */
+  costPrice?: number | null;
   /** الكمية اللي كانت على الشاشة لما بدأ يكتب (وحدة أساسية) — بيها بنعرف إن حصلت حركة. */
   baseQty?: number;
   typed: number;
@@ -49,6 +51,8 @@ export interface CountResult {
   countedBase: number;
   /** الفرق بين اللي عدّه واللي النظام شايفه دلوقتي. */
   diffBase: number;
+  /** الفرق بالفلوس (وحدة أساسية × سعر الشراء)، أو null لما الصنف من غير سعر شراء. */
+  diffValue: number | null;
   /** النظام اتحرك أثناء الجرد (بيع أو شراء أو تحويل وقع في النص). */
   movedDuringCount: boolean;
   /** السطر اللي بيتعرض تحت الصنف قبل الاعتماد. */
@@ -59,6 +63,11 @@ export function countLine(input: CountInput): CountResult {
   const countedBase = typedToBase(input.typed, input.unit, input.factor);
   const systemQty = Math.round((Number(input.systemQty) || 0) * 1000) / 1000;
   const diffBase = Math.round((countedBase - systemQty) * 1000) / 1000;
+  // **الفرق بيتقال بالفلوس كمان، مش بالكمية بس** (مينا، ١٩ ديسمبر ٢٠٢٦): الجرد اللي بيطلّع ٦ قطع
+  // زيادة مش بيقول إنهم ٦٠ ج.م على الرف. الصنف اللي من غير سعر شراء بيقول إن قيمته مش معروفة،
+  // مش بيتحسب بصفر.
+  const cost = Number(input.costPrice);
+  const diffValue = Number.isFinite(cost) && cost > 0 ? round2(diffBase * cost) : null;
   const startedAt = input.baseQty === undefined ? systemQty : Math.round((Number(input.baseQty) || 0) * 1000) / 1000;
   const movedDuringCount = Math.abs(startedAt - systemQty) > 0.0005;
   const base = input.baseUnit;
@@ -71,6 +80,7 @@ export function countLine(input: CountInput): CountResult {
   return {
     countedBase,
     diffBase,
+    diffValue,
     movedDuringCount,
     text: `بالنظام ${formatQty(systemQty)} ${base} · العدّ ${own} · الفرق ${diffText}${moveText}`,
   };
@@ -79,6 +89,25 @@ export function countLine(input: CountInput): CountResult {
 export interface SummaryLine {
   name: string;
   result: CountResult;
+}
+
+/**
+ * قيمة فروق الجرد كلها: مجموع (الفرق × سعر الشراء) للأصناف اللي هتتغير، وعدد الأصناف اللي
+ * مالهاش سعر شراء فقيمتها مش محسوبة. الصنف المطابق مش داخل في الاتنين.
+ */
+export function stocktakeValue(lines: SummaryLine[]): { total: number; priced: number; unpriced: number } {
+  let total = 0;
+  let priced = 0;
+  let unpriced = 0;
+  for (const line of lines) {
+    if (Math.abs(line.result.diffBase) <= 0.0005) continue;
+    if (line.result.diffValue === null) unpriced += 1;
+    else {
+      total += line.result.diffValue;
+      priced += 1;
+    }
+  }
+  return { total: round2(total), priced, unpriced };
 }
 
 /** ملخص قبل الاعتماد: الأصناف اللي هتتغير بس. */
