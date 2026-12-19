@@ -288,6 +288,10 @@ function AppLayout() {
   const signOut = useSignOut();
   const [online, setOnline] = useState(true);
   const [pending, setPending] = useState(0);
+  // **تعديل فاتورة مش متبعت مستند مستني الإرسال زي أي واحد**: كان بيتشال من العدّاد (باعتباره
+  // «مش فاتورة جديدة») وما كانش بيتعدّ في «حركات» كمان، فكان بيختفي من الشريط خالص — ومينا
+  // اتحرقت منه تعديلات (١٩ ديسمبر ٢٠٢٦). بقى ليه عدّاده وبيبان في نفس الشريط.
+  const [pendingEdits, setPendingEdits] = useState(0);
   // Items, expenses, receipts and parties waiting on the device are not invoices, and saying
   // "١ فاتورة" for one of them reads like a sale the man never made.
   const [pendingMoves, setPendingMoves] = useState(0);
@@ -296,7 +300,7 @@ function AppLayout() {
   const [showPendingWrites, setShowPendingWrites] = useState(false);
   // Each staleness notice says its piece once per change: two seconds, a fade, and gone.
   const offlineNotice = useTransientNotice(!online);
-  const pendingNotice = useTransientNotice(pending > 0 || pendingMoves > 0);
+  const pendingNotice = useTransientNotice(pending > 0 || pendingMoves > 0 || pendingEdits > 0);
   /**
    * How far down the screen's own header reaches, so the notices float under it and never over
    * the title or the back arrow. A tap on back during those two seconds has to land on back.
@@ -503,6 +507,7 @@ function AppLayout() {
   useEffect(() => {
     // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.
     const waitingInvoices = () => readQueue(user.id).filter((q) => q.kind !== "update").length;
+    const waitingEdits = () => readQueue(user.id).filter((q) => q.kind === "update").length;
     const waitingMoves = () => readWrites(user.id).length;
     // كل فاتورة في الطابور عليها نص خطأ = لسه محتاجة تدخل منه، والشريط بيفضل ظاهر طول ما هي موجودة.
     const refused = () =>
@@ -510,6 +515,7 @@ function AppLayout() {
       readWrites(user.id).filter((w) => !!w.lastError).length;
     const count = () => {
       setPending(waitingInvoices());
+      setPendingEdits(waitingEdits());
       setPendingMoves(waitingMoves());
       setRefusedDocs(refused());
     };
@@ -941,11 +947,14 @@ function AppLayout() {
               className="pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card"
               onClick={() => setShowPendingWrites(true)}
             >
-              {pending > 0 && pendingMoves > 0
-                ? t("{n} فاتورة و{m} حركة مستنيين الإرسال — اضغط للتفاصيل", { n: pending, m: pendingMoves })
-                : pending > 0
-                  ? t("{n} فاتورة مستنية الإرسال — اضغط للتفاصيل", { n: pending })
-                  : t("{n} حركة بانتظار الإرسال — اضغط للتفاصيل", { n: pendingMoves })}
+              {[
+                pending > 0 ? t("{n} فاتورة", { n: pending }) : "",
+                pendingEdits > 0 ? t("{n} تعديل", { n: pendingEdits }) : "",
+                pendingMoves > 0 ? t("{n} حركة", { n: pendingMoves }) : "",
+              ]
+                .filter(Boolean)
+                .join(" و ")}{" "}
+              {t("مستنيين الإرسال — اضغط للتفاصيل")}
             </button>
           )}
           <SyncChip />
