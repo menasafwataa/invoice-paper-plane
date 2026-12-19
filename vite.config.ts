@@ -21,7 +21,21 @@ export default defineConfig({
     server: { entry: "server" },
     ...(apk ? { spa: { enabled: true } } : {}),
   },
-  // `__APK_SPA__` بيوصّل للكود إن ده بناء SPA (الـAPK)، فالصفحة المحفوظة تبقى القالب بس من غير
-  // محتوى متعمول لمسار. الموقع المنشور (من غير APK_BUILD) ما بيتغيّرش.
-  ...(apk ? { vite: { define: { __APK_SPA__: "true" } } } : {}),
+  vite: {
+    // `__APK_SPA__` بيوصّل للكود إن ده بناء SPA (الـAPK)، فالصفحة المحفوظة تبقى القالب بس من غير
+    // محتوى متعمول لمسار. الموقع المنشور (من غير APK_BUILD) ما بيتغيّرش.
+    ...(apk ? { define: { __APK_SPA__: "true" } } : {}),
+    // React وreact-dom في chunk واحد باسم ثابت، مش مدفونين في chunk الترجمة (٢٠ ديسمبر ٢٠٢٦).
+    // كان React بيتجمّع جوه `i18n-*.js`، فأي خليط من كاش قديم بيدّي نسختين React وقت التشغيل.
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: (id: string) => {
+            if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "vendor-react";
+            return undefined;
+          },
+        },
+      },
+    },
+  },
 });
