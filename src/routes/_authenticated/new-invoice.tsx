@@ -2135,7 +2135,11 @@ function NewInvoice() {
     // A free line the promotion added by itself is not a price he forgot to type: asking about it
     // on every invoice with a bonus made him confirm something he never chose.
     if (items.some((it) => !(it.price > 0) && it.promo_kind !== "bonus")) {
-      if (!(await askConfirm({ message: t("فيه صنف سعره صفر. تحفظ الفاتورة كده؟"), confirmLabel: t("احفظ"), cancelLabel: t("رجوع") }))) return;
+      if (!(await askConfirm({ message: t("فيه صنف سعره صفر. تحفظ الفاتورة كده؟"), confirmLabel: t("احفظ"), cancelLabel: t("رجوع") }))) {
+        // **ما اتحفظش — وقولها** (١٩ ديسمبر ٢٠٢٦): الرجوع الصامت بيخلّي المستخدم فاكر إنه حفظ.
+        toast.error(t("ما اتحفظش — فيه صنف سعره صفر"));
+        return;
+      }
     }
     /**
      * **عرض السعر مش بيحرّك مخزون** (١٩ ديسمبر ٢٠٢٦): `isSale` بتشمل `isQuote` (عشان التسعير)، فالفحص
@@ -2188,8 +2192,10 @@ function NewInvoice() {
           confirmLabel: t("احفظ"),
           cancelLabel: t("رجوع"),
         }))
-      )
+      ) {
+        toast.error(t("ما اتحفظش — الكمية أكبر من المتوفر في المخزون"));
         return;
+      }
     }
     // A return without its original invoice is a manager-only action (the server enforces it too).
     if (isReturnType && !source && !editing && !isAdmin) {
@@ -2222,8 +2228,10 @@ function NewInvoice() {
             confirmLabel: t("احفظ"),
             cancelLabel: t("رجوع"),
           }))
-        )
+        ) {
+          toast.error(t("ما اتحفظش — رصيد العميل مش معروف على الجهاز"));
           return;
+        }
       } else if (limit > 0) {
         const projected = current + (total - paidNow);
         if (projected > limit + 0.004) {
@@ -2237,8 +2245,10 @@ function NewInvoice() {
               confirmLabel: t("احفظ"),
               cancelLabel: t("رجوع"),
             }))
-          )
+          ) {
+            toast.error(t("ما اتحفظش — الفاتورة هتعدّي حد الائتمان"));
             return;
+          }
           creditOverride = { name: selected.name, projected, limit };
         }
       }
