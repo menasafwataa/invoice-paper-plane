@@ -49,6 +49,8 @@ import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
 import { isOfflineNow, readSavedList } from "@/lib/offline-cache";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { ListDownloading } from "@/components/app/ListDownloading";
+import { listPresence } from "@/lib/list-presence";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { COMPANY_WIDE_BRANCH, figuresGateReason, getCurrentDataVersion, readGateNote, serverSummaryAllowed, serverSummaryTotals } from "@/lib/list-completeness";
@@ -570,6 +572,12 @@ function PartiesBody() {
     else out.sort((a, b) => balanceOf(a) - balanceOf(b) || byName(a, b));
     return out;
   }, [rows, s, sort, collator, whenById, balanceById]);
+  /**
+   * القايمة وهي لسه بتنزّل: الصفوف اللي على الجهاز (واللي في الطابور) بتتعرض، والكلام عن «مفيش
+   * بيانات» بيستنى التنزيل يخلص. كانت الشاشة تقول «معروض ٠ من ٠ — أضف أول عميل» وفوقها في الفوتر
+   * «ما نزلش: الخطوة ٤ من ٣٠ — العملاء» (مراجعة ٢٠ ديسمبر).
+   */
+  const presence = listPresence({ rows: list.length, busy: listBusy, downloading: downloadStillRunning, partial: showingPartial });
   // الصفوف اللي تحت آخر واحد: أول ما تبان، ٥٠ كمان. البحث والفلترة بيصغّروا القايمة، فالحساب
   // بيتعمل على `list` نفسها.
   useEffect(() => {
@@ -729,9 +737,9 @@ function PartiesBody() {
         />{" "}
         {t("في الكشف المطبوع: أصحاب الأرصدة فقط")}
       </label>
-      {!notLoaded && (
+      {presence.count && !notLoaded && (
         <p className="mt-3 text-xs text-muted-foreground">
-          {t("معروض {a} من {b}", { a: String(list.length), b: String(parties.length) })}
+          {t("معروض {a} من {b}", { a: String(list.length), b: String(rows.length) })}
         </p>
       )}
       {/* القايمة الرسمية ما نزلتش: بنقول ده صريح فوق الأطراف اللي في فواتير الجهاز، بدل ما نعرض
@@ -858,8 +866,12 @@ function PartiesBody() {
           );
         })}
         {list.length === 0 &&
-          (notLoaded || listBusy ? (
+          (notLoaded ? (
             <NotLoadedState what={isSupplier ? t("الموردين") : t("العملاء")} queryKey={[kind]} />
+          ) : presence.downloading ? (
+            // لسه بتنزّل: ما نقولش «مفيش بيانات» ولا «أضف أول عميل» — ده اللي كان بيخلي اللي حفظ
+            // عميل دلوقتي يفتكر البرنامج ضيّعه.
+            <ListDownloading what={isSupplier ? t("الموردين") : t("العملاء")} />
           ) : (
             <EmptyState>
               {t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}
