@@ -119,7 +119,17 @@ export function balanceAfterEdit(input: {
     total?: number | string | null;
     paid_amount?: number | string | null;
   };
-  next: { isReturn: boolean; total: number; paid: number };
+  next: {
+    isReturn: boolean;
+    total: number;
+    paid: number;
+    /**
+     * الجزء اللي بيرجع كاش من الخزنة على المرتجع. الكاش **مش** بيقلّل رصيد العميل: الفلوس خرجت من
+     * الدرج مش من حسابه. من غير الرقم ده المعاينة كانت بتقول ١٨٠ بدل ٢٨٠ على مرتجع ١٠٠ «ردّ كاش»
+     * من فاتورة ٤٠٠ متحصّل منها ١٢٠ — المعاينة كانت بتحسبه إشعار دائن (١٩ ديسمبر ٢٠٢٦).
+     */
+    refundCash?: number;
+  };
 }): number {
   const storedTotal = Number(input.stored.total) || 0;
   const storedPaid = Number(input.stored.paid_amount) || 0;
@@ -128,7 +138,11 @@ export function balanceAfterEdit(input: {
   // Signed, not clamped at zero: an invoice paid above its total lowers the balance, and clamping
   // here made the line he reads before saving disagree with the balance it leaves behind.
   const before = storedReturn ? -storedTotal : storedTotal - storedPaid;
-  const after = input.next.isReturn ? -input.next.total : input.next.total - input.next.paid;
+  const cashBack = Math.max(Number(input.next.refundCash) || 0, 0);
+  // المرتجع بيقلّل الرصيد بالجزء اللي فضل عليه بس (الإجمالي ناقص الكاش اللي اترد).
+  const after = input.next.isReturn
+    ? -(Math.max(input.next.total - cashBack, 0))
+    : input.next.total - input.next.paid;
   return Math.round((input.balance - before + after) * 100) / 100;
 }
 

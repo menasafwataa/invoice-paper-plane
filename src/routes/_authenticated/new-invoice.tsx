@@ -810,6 +810,8 @@ function NewInvoice() {
   }, [fixedTax]);
 
   const extraTotal = round2(extraLines.reduce((s, e) => s + e.amount, 0));
+  // خانة «ردّ الكاش للعميل» — بتقرأ قبل حساب «الرصيد بعد الفاتورة» (١٩ ديسمبر ٢٠٢٦).
+  const [refundCash, setRefundCash] = useState(false);
   const total = round2(Math.max(subtotal - discountValue, 0) + extraTotal);
   const selected = parties.find((p) => p.id === partyId) ?? null;
   // الأرصدة بتيجي من السيرفر (party_balances) مش من تحميل كل فواتير الشركة على الجهاز.
@@ -1027,10 +1029,25 @@ function NewInvoice() {
   // new one goes in; a new invoice only adds its own.
   // نفس الدالة في الحالتين: فاتورة جديدة = حالة مخزّنة صفرية. المعادلة المكتوبة هنا كانت نسخة
   // تانية من نفس القاعدة، وأي فرق بينهم = «الرصيد بعد الفاتورة» يخالف أثر الحفظ (مراجعة ١٨ ديسمبر).
+  // **الكاش اللي بيرجع من الخزنة مش بيقلّل رصيد العميل** (١٩ ديسمبر ٢٠٢٦): المعاينة كانت بتحسب
+  // المرتجع كله إشعار دائن، فمرتجع ١٠٠ «ردّ كاش» من فاتورة ٤٠٠ متحصّل منها ١٢٠ كان يقول ١٨٠
+  // والسيرفر بيسجّل ٢٨٠. بنحسب خطة الاسترداد هنا بنفس `refundPlan` اللي الحفظ بيستخدمها، فالمعاينة
+  // والقيود ما يختلفوش.
+  const refundCashNow =
+    isReturnType && source
+      ? refundPlan({
+          returnTotal: total,
+          paidOnSource: Number(source.paid_amount) || 0,
+          alreadyRefundedCash: returnsOfSource
+            .filter((r) => r.id !== editing?.id)
+            .reduce((sum, r) => sum + (Number(r.refund_cash) || 0), 0),
+          wantsCash: refundCash,
+        }).cashAmount
+      : 0;
   const balanceAfter = balanceAfterEdit({
     balance,
     stored: editing ?? { invoice_type: null, total: 0, paid_amount: 0 },
-    next: { isReturn: isReturnType, total, paid: paidToSave },
+    next: { isReturn: isReturnType, total, paid: paidToSave, refundCash: refundCashNow },
   });
   /** What the change does to the party's balance: shown next to the choice, before it is saved. */
   const balanceMove = Math.round((balanceAfter - balance) * 100) / 100;
@@ -2613,7 +2630,6 @@ function NewInvoice() {
   const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
   const canPay = !isQuote;
   // هل رجّع كاش للعميل؟ إشعار دائن افتراضيًا: الخزنة ما تتلمسش غير لما يتأكد إنه رد فلوس.
-  const [refundCash, setRefundCash] = useState(false);
   // زرار الحفظ في آخر الشاشة: المرتجع وعرض السعر والتعديل بيعرضوا زرار صريح، والبيع والشراء
   // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
   const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
