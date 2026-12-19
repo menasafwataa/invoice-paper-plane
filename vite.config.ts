@@ -21,4 +21,25 @@ export default defineConfig({
     server: { entry: "server" },
     ...(apk ? { spa: { enabled: true } } : {}),
   },
+  // React وreact-dom في chunk واحد باسم ثابت، مش مدفونين في chunk الترجمة (٢٠ ديسمبر ٢٠٢٦).
+  //
+  // كان React بيتجمّع جوه `i18n-*.js`: أي صفحة بتاخد `index-*.js` جديد مع `i18n-*.js` قديم من
+  // الكاش بتشغّل **نسختين React** وقت التشغيل (كل واحدة ليها ReactSharedInternals)، وده بيطلّع
+  // `#310` من غير ما يكون في node_modules غير نسخة واحدة. الـvendor الثابت بيخلّي الاسم واحد في
+  // كل بناء، فالـhash بيتغيّر مع الكود نفسه بس.
+  vite: {
+    // `__APK_SPA__` بيوصّل للكود إن ده بناء SPA (الـAPK)، فالصفحة المحفوظة تبقى القالب بس من غير
+    // محتوى متعمول لمسار. الموقع المنشور (من غير APK_BUILD) ما بيتغيّرش.
+    ...(apk ? { define: { __APK_SPA__: "true" } } : {}),
+    build: {
+      rollupOptions: {
+        output: {
+          manualChunks: (id: string) => {
+            if (/node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id)) return "vendor-react";
+            return undefined;
+          },
+        },
+      },
+    },
+  },
 });
