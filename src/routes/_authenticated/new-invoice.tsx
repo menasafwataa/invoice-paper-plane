@@ -2946,7 +2946,10 @@ function NewInvoice() {
           </p>
         </div>
       )}
-      {!noParty && selected && !balancesMissing && (
+      {/* **عرض السعر مش فاتورة** (١٩ ديسمبر ٢٠٢٦): السطر ده («بعد هذه الفاتورة» و«مدفوعة نقداً —
+          الرصيد زي ما هو») كان بيظهر على عرض السعر، والعميل بيقرا «مدفوعة نقداً» في عرض لسه ما اتدفعش
+          ولا اتحوّل لفاتورة. عرض السعر وعد بسعر، مالوش أثر على رصيد حد. */}
+      {!noParty && selected && !balancesMissing && !isQuote && (
         <p className="mb-2 text-xs">
           <span className="text-muted-foreground">{t("الرصيد الحالي:")} </span>
           <b
@@ -2969,7 +2972,8 @@ function NewInvoice() {
                 settings={settings}
                 after={balanceSide(balanceAfter, isPurchase)}
               />
-              {cashMode && (
+              {/* و«مدفوعة نقداً» مش على مرتجع: المرتجع مش بيدفع، وسطر «المدفوع» عليه بيلخبط. */}
+              {cashMode && !isReturnType && (
                 <span className="text-[10px]">
                   {" ("}
                   {/* The note claims the balance did not move, so it is said only when that is
