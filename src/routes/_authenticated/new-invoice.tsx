@@ -30,7 +30,7 @@ import {
 } from "@/lib/data";
 import { ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { reserveInvoiceNumbers } from "@/lib/data";
-import { enqueueInvoice, enqueueInvoiceUpdate, removeQueued } from "@/lib/offline-queue";
+import { enqueueInvoice, enqueueInvoiceUpdate, queuedUpdateFor, readQueue, removeQueued } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
@@ -96,6 +96,7 @@ import {
   liveLineCost,
   piecesTotal,
   priceVsCost,
+  addStockDeltas,
   stockDeltaBetween,
   remainingOf,
 } from "@/lib/accounting";
@@ -2492,10 +2493,19 @@ function NewInvoice() {
           // **فرق المخزون**: الفاتورة الأصلية `stock_applied` يعني كميتها متضمّنة في كارت الصنف،
           // فتعديل الكمية ما كانش بيعدّل المخزون المعروض (الفاتورة ٥ والمخزون ١٠٠ — ٢٠ ديسمبر ٢٠٢٦).
           // بنحسب الفرق وقت الحفظ ونحفظه مع التعديل، والطابور بيطبّقه على العرض لحد ما يتزامن.
+          // **التعديل التاني على نفس الفاتورة**: الطابور بيسيب سطر واحد لكل فاتورة (آخر حالة)،
+          // فالسطر الجديد بياخد مكان القديم بفرقه. لو حسبنا الفرق من الصف اللي على الشاشة بس،
+          // فرق التعديل الأول يضيع والمخزون يطلع ١٠١ بدل ٩٩. بنقرا سطر الطابور القديم (بنوده هي
+          // اللي على الشاشة دلوقتي، حتى لو صف القايمة جه من غير بنود) ونجمع الفرقتين.
+          const queued = queuedUpdateFor(readQueue(uid), editing.id);
+          const linesOnScreen = queued?.items ?? editing.invoice_items ?? [];
           const stockDelta =
             editing.stock_applied === false
               ? undefined
-              : stockDeltaBetween(payload.invoice_type, editing.invoice_items ?? [], savedItems);
+              : addStockDeltas(
+                  queued?.stockDelta,
+                  stockDeltaBetween(payload.invoice_type, linesOnScreen, savedItems),
+                );
           enqueueInvoiceUpdate(
             uid,
             editing.id,
@@ -2634,7 +2644,9 @@ function NewInvoice() {
         invoice_items: savedLines,
       } as unknown as Invoice);
       // Show it on every list straight away instead of waiting for the history to download again.
-      rememberInvoice(qc, inv);
+      // **بالبنود** (٢٠ ديسمبر ٢٠٢٦): الصف اللي راجع من التعديل هو الفاتورة من غير بنودها، فالقايمة
+      // كانت بتتكتب ببنود فاضية `[]` — وأي حساب بعدها بياخد الكمية القديمة = ٠.
+      rememberInvoice(qc, { ...inv, invoice_items: savedLines } as unknown as Invoice);
       // And written to the device itself, now: the screen's own cache entry is dropped when the
       // person leaves the screen, and a phone that goes offline a minute later could not open the
       // invoice he just made (it is newer than the saved lines of the reports, so those cannot

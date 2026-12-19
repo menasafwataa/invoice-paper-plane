@@ -600,6 +600,33 @@ export function stockDeltaBetween(
   return out;
 }
 
+/**
+ * فرقين مخزون على نفس الفاتورة = فرق واحد.
+ *
+ * التعديلات على نفس الفاتورة بتتجمّع في الطابور كسطر واحد (آخر حالة)، فالفرق اللي بيتحفظ مع
+ * السطر الجديد لازم يكون **الفرق الكلي من الأصل** — الفرق القديم + فرق التعديل الجديد. من غير
+ * الجمع ده كان تعديلين ورا بعض (٢→٤→٣) بيسيبوا فرق التعديل التاني لوحده (+١ بدل −١)، والمخزون
+ * يطلع ١٠١ بدل ٩٩ (٢٠ ديسمبر ٢٠٢٦).
+ */
+export function addStockDeltas(
+  a: Array<{ product_id: string; delta: number }> | undefined,
+  b: Array<{ product_id: string; delta: number }> | undefined,
+): Array<{ product_id: string; delta: number }> {
+  const map = new Map<string, number>();
+  for (const row of [...(a ?? []), ...(b ?? [])]) {
+    const id = row?.product_id;
+    if (!id) continue;
+    map.set(id, (map.get(id) ?? 0) + (Number(row.delta) || 0));
+  }
+  const out: Array<{ product_id: string; delta: number }> = [];
+  for (const [product_id, delta] of map) {
+    const rounded = Math.round(delta * 1000) / 1000;
+    if (rounded === 0) continue;
+    out.push({ product_id, delta: rounded });
+  }
+  return out;
+}
+
 export function piecesTotal(lines: Array<{ qty?: number | null; unit_factor?: number | null }>): number {
   return Math.round(lines.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.unit_factor) || 1), 0) * 100) / 100;
 }
