@@ -575,12 +575,22 @@ export async function startWarmUp(
       if (!resumeAt || i < resumeAt) resumeAt = i;
     }
     if (step.heavy && !opts.force) heavyRunning = Math.max(0, heavyRunning - 1);
+    /**
+     * **خطوة بصفر طلبات مش خطوة ناجحة** (١٩ ديسمبر ٢٠٢٦).
+     *
+     * السجل كان بيكتب `ok: true` على خطوة ما بعتتش ولا طلب (`products: ms=1, requests=0, ok=true`)
+     * — سجل بيكدب، وده اللي خلّى عيب التنزيل مستخبي: الخطوات كلها «ناجحة» والشاشات فاضية.
+     * دلوقتي: صفر طلبات ⇒ `ok: false` مع سبب مقروء، وأي خطأ HTTP بيتسجل بنصه في نفس السجل.
+     */
+    const stepRequests = downloadRequestCount() - requestsBefore;
     traces.push({
       key: step.key,
       label: step.label,
       ms: Date.now() - startedAt,
-      requests: downloadRequestCount() - requestsBefore,
-      ok: !stepFailed,
+      requests: stepRequests,
+      ok: !stepFailed && stepRequests > 0,
+      ...(stepRequests === 0 ? { note: "مفيش طلب اتبعت في الخطوة دي" } : {}),
+      ...(lastError ? { error: lastError } : {}),
     });
     if (!stepFailed) finishedLabels.push(step.label);
     // Once the core lists are in, he can work: say so instead of leaving «بينزل» on the screen.
