@@ -121,13 +121,22 @@ export function returnTaxShare(input: {
   subtotal: number;
   /** إجمالي بنود الفاتورة الأصلية. */
   origSubtotal: number;
+  /**
+   * الضريبة اللي **اتخصمت خلاص** في مرتجعات سابقة على نفس المستند. من غيرها كل مرتجع بياخد
+   * «نصيبه المقرّب» لوحده، ومجموع المرتجعات بيزيد عن الضريبة اللي اتدفعت:
+   * أصل ضريبته ٠٫٠٢ و٣ بنود × ٠٫٠٥ — ثلاثة مرتجعات كل واحد ٠٫٠١ = ٠٫٠٣، فيتسجل للعميل ٠٫١٨ بدل
+   * ٠٫١٧ وهو رجّع الكمية كلها (١٩ ديسمبر ٢٠٢٦).
+   */
+  alreadyReturnedTax?: number;
 }): { name: string; amount: number } | null {
   const line = (input.lines ?? []).find((l) => isTaxLine(String(l?.name ?? "")));
   const amount = round2(Math.abs(Number(line?.amount) || 0));
   if (!line || amount <= 0) return null;
   const orig = Number(input.origSubtotal) || 0;
   const sub = Math.abs(Number(input.subtotal) || 0);
+  // **الباقي من الضريبة، مش سقف المستند في كل مرة**: آخر مرتجع بياخد اللي فضل بالظبط.
+  const remaining = round2(Math.max(amount - Math.abs(Number(input.alreadyReturnedTax) || 0), 0));
+  if (remaining <= 0) return null;
   const share = orig > 0 ? round2((amount * sub) / orig) : amount;
-  // مرتجع أكبر من الأصل (مش المفروض) ما يرجّعش ضريبة أكتر من اللي اتدفعت.
-  return { name: String(line.name ?? "ضريبة"), amount: Math.min(share, amount) };
+  return { name: String(line.name ?? "ضريبة"), amount: Math.min(share, remaining) };
 }

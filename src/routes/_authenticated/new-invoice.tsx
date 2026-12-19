@@ -811,8 +811,13 @@ function NewInvoice() {
   const keptTax: { name: string; amount: number } | null = (() => {
     if (fixedTax) return fixedTax;
     if (!(type === "sale_return" || type === "purchase_return") || !source) return null;
+    // الضريبة اللي اتخصمت خلاص في المرتجعات السابقة على نفس المستند — عشان ما تتعدّاش.
+    const alreadyReturnedTax = returnsOfSource
+      .filter((r) => r.id !== editing?.id)
+      .reduce((sum, r) => sum + invoiceExtras(r).filter((e) => isTaxLine(e.name)).reduce((s2, e) => s2 + (Number(e.amount) || 0), 0), 0);
     return returnTaxShare({
       lines: invoiceExtras(source),
+      alreadyReturnedTax,
       subtotal,
       origSubtotal:
         round2((source.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)) ||
