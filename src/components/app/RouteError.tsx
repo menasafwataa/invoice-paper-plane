@@ -1,6 +1,7 @@
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/button";
+import { BottomNav } from "@/components/app/BottomNav";
 import { t } from "@/lib/i18n";
 
 /**
@@ -11,14 +12,28 @@ import { t } from "@/lib/i18n";
  * a screen that needs the connection says so, and anything else says a page failed and offers a
  * retry.
  */
-export function RouteError({ error, reset }: ErrorComponentProps) {
+export function RouteError({
+  error,
+  reset,
+  /**
+   * الشريط السفلي معاه (١٩ ديسمبر ٢٠٢٦).
+   *
+   * الشاشة دي بتتحط كـ`errorComponent` على الـlayout، يعني بتستبدل الشاشة كلها **بما فيها الشريط
+   * السفلي**: اللي يفتح التقارير من غير نت كان بيلاقي «إعادة المحاولة» و«الرئيسية» بس ومحبوس في
+   * شاشة واحدة، ومفيش طريقة يروح لأي مكان تاني. الشريط هو وسيلة الخروج الوحيدة، فبيفضل ظاهر.
+   *
+   * `false` للاستخدام جوه شاشة (الفاتورة/كشف الحساب): الشريط موجود أصلًا من الـlayout، وشريط
+   * تاني فوقه تكرار.
+   */
+  withNav = true,
+}: ErrorComponentProps & { withNav?: boolean }) {
   const router = useRouter();
   const reason = blankReason(error);
   const loading = reason === "loading";
   const detail = errorDetail(error);
   const offline = reason === "offline";
   return (
-    <div className="grid min-h-[50vh] place-items-center px-4 text-center">
+    <div className={`grid min-h-[50vh] place-items-center px-4 text-center${withNav ? " pb-24" : ""}`}>
       <div className="max-w-sm">
         <p className="text-lg font-bold text-foreground">
           {loading ? t("لسه بنحمّل…") : offline ? t(NEEDS_CONNECTION_PAGE) : t("تعذر تحميل الصفحة")}
@@ -56,6 +71,7 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
           </Button>
         </div>
       </div>
+      {withNav && <BottomNav />}
     </div>
   );
 }

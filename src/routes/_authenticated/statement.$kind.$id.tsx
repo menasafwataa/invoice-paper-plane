@@ -116,7 +116,7 @@ function StatementError({ error, reset }: ErrorComponentProps) {
       <p className="mx-4 mt-4 rounded-xl border border-warning/50 bg-warning/10 p-3 text-center text-sm font-bold text-warning">
         {t("السند والفاتورة محفوظين على الجهاز — الكشف محتاج يفتح تاني.")}
       </p>
-      <RouteError error={error} reset={reset} />
+      <RouteError error={error} reset={reset} withNav={false} />
     </div>
   );
 }
