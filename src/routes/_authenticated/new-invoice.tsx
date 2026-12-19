@@ -362,6 +362,11 @@ function NewInvoice() {
   // turned a slow list into «الصفحة دي محتاجة نت» on the screen that converts an order.
   const { data: invoiceRows } = useQuery({ ...invoicesQuery(), retry: false });
   const invoices = invoiceRows ?? [];
+  // **فواتير الطابور جزء من حساب العميل من دلوقتي** (مراجعة مسار الفاتورة، ١٩ ديسمبر ٢٠٢٦).
+  // ورقة الفاتورة من شاشة الإدخال كانت بتحسب «الحساب السابق» من قوايم السيرفر بس: عميل عليه ٥٠٠
+  // على السيرفر و٣٠٠ في الطابور كانت الورقة تقول ٥٠٠، وشاشة الفاتورة تقول ٨٠٠ — نفس الفاتورة،
+  // رقمين، حسب منين طبعتها. وأوفلاين ده وضع الشغل الأساسي مش حالة نادرة.
+  const invoicesWithPending = useInvoicesWithPending();
   // A draft with no settings still has to print a paper: the empty set keeps the currency and the
   // global price mode, which is what a shop that never changed its settings would have anyway.
   const { data: storedSettings } = useQuery(settingsQuery());
@@ -1805,15 +1810,25 @@ function NewInvoice() {
     // The party's own rows on the device — his invoices and his receipts — whatever the company-wide
     // balance list is doing. «حساب سابق» needs his history, not every customer's balance.
     const party = parties.find((p) => p.id === inv.party_id) ?? null;
-    const [invs, pays] = await Promise.all([
+    const [savedInvs, savedPays] = await Promise.all([
       qc.ensureQueryData(partyInvoicesQuery(inv.party_id)).catch(() => null),
       qc.ensureQueryData(partyPaymentsQuery(inv.party_id)).catch(() => null),
     ]);
+    // **الطابور فوق القوايم**: فاتورة أو سند لسه ما اترفعش بيتحسبوا في «الحساب السابق» زي ما
+    // هيبقوا بعد المزامنة بالحرف. من غيرهم الورق بيطلع ناقص، والعميل بيشوف رقمين لنفس الحساب.
+    const invs = savedInvs
+      ? [...savedInvs, ...invoicesWithPending.filter((i) => i.party_id === inv.party_id)].filter(
+          (x, i, all) => all.findIndex((y) => y.id === x.id) === i,
+        )
+      : savedInvs;
+    const pays = payments.filter((p) => p.party_id === inv.party_id);
     // His own saved receipts, or the company-wide list the download fills: an empty list is not
     // "he has no vouchers", it is "we could not read them", and a balance printed from the invoices
     // alone was 18,934.76 on a customer who had paid 17,934.74 (Mena, 14 December 2026).
     const companyPays = qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null;
-    const paysKnown = paperPaymentsFor(pays, companyPays, !isNotLoaded("payments"));
+    void savedPays;
+    // `pays` جاهزة من `usePaymentsWithPending` (سندات الطابور محسوبة) — مفيش داعي لقايمة الشركة.
+    const paysKnown = pays;
     const nothingAboutHim =
       !party ||
       !invs ||
