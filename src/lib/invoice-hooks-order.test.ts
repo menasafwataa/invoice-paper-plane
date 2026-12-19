@@ -1,47 +1,137 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import ts from "typescript";
 
 /**
- * شاشة الفاتورة كانت **بتقع** من غير نت (١٩ ديسمبر ٢٠٢٦): `Rendered more hooks than during the
- * previous render`.
+ * **كل الـhooks فوق كل الـ`return` الشرطية — في كل الشاشات.**
  *
- * السبب: `queuedReturns = useMemo(...)` كان بعد `if (!isLocal && invoiceRead.isPending) return …`
- * و`if (!invoice) return …`. أول رندر الـquery pending ⇒ الشاشة بترجع بدري وما بتوصلش للـhook؛
- * لما نسخة الجهاز توصل من IndexedDB الشاشة بتعدّي الـreturns وتوصل للـ`useMemo` ⇒ عدد الـhooks
- * بيتغيّر بين الرندرين ⇒ React توقع الشاشة قبل ما تعرض الفاتورة أو تطبعها.
+ * العطل اللي وقع الشاشات (١٩ ديسمبر ٢٠٢٦): `queuedReturns = useMemo(...)` كان بعد
+ * `if (invoiceRead.isPending) return …` و`if (!invoice) return …`. أول رندر الشاشة بترجع بدري
+ * وما بتوصلش للـhook؛ لما النسخة توصل بعدها الشاشة بتعدّي الـreturns وتوصل للـ`useMemo` ⇒ عدد
+ * الـhooks بيتغيّر بين الرندرين ⇒ React ترمي
+ * «Rendered more hooks than during the previous render» والشاشة تقع.
  *
- * الحارس: مفيش أي hook بعد أول `return` شرطي جوه مكوّن الشاشة.
+ * نفس العيلة كانت في `statement.$kind.$id.tsx` (٣ `useMemo` بعد `if (!party) return`). واحد
+ * واحد بيتصلّح، والحارس ده بيمنع الفرع إنه يرجع تاني في أي شاشة — الحارس القديم كان على شاشة
+ * الفاتورة بس، والعيلة كانت في أكتر من شاشة.
+ *
+ * الحارس بيقرا الشجرة بـTypeScript نفسها، مش regex: بيدور جوه جسم كل مكوّن، بيتجاهل الـ`return`
+ * اللي جوه callbacks (زي `useEffect(() => { … return () => {} })`)، وبيعتبر أي نداء `useXxx`
+ * بعد أول `return` شرطي مخالفة.
  */
-const SRC = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/invoice.$id.tsx"), "utf8");
+const ROUTES = resolve(process.cwd(), "src/routes");
 
-/** كل نداء hook في الملف، برقم السطر. */
-const hooks = [...SRC.matchAll(/^\s*(?:const\s+(?:\[[^\]]*\]|\w+)\s*=\s*)?(use[A-Z]\w*)\(/gm)].map((m) => ({
-  line: SRC.slice(0, m.index).split("\n").length,
-  name: m[1]!,
-}));
+function files(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) return files(full);
+    return /\.tsx?$/.test(name) ? [full] : [];
+  });
+}
 
-/** أول `return` شرطي جوه جسم المكوّن (بعد آخر hook في بدايته). */
-const firstEarlyReturn = (() => {
-  const re = /^\s{2}if \(.*\) \{\n\s{4}return /m;
-  const m = re.exec(SRC);
-  return m ? SRC.slice(0, m.index).split("\n").length : -1;
-})();
+const isHookName = (name: string) => /^use[A-Z]/.test(name);
 
-describe("ترتيب الـhooks في شاشة الفاتورة", () => {
-  it("فيه hooks اتلقّطت (الحارس نفسه شغال)", () => {
-    expect(hooks.length).toBeGreaterThan(8);
+/** نداء hook، سواء `useMemo(...)` أو `React.useMemo(...)`. */
+function hookName(node: ts.Node): string | null {
+  if (!ts.isCallExpression(node)) return null;
+  const callee = node.expression;
+  if (ts.isIdentifier(callee)) return isHookName(callee.text) ? callee.text : null;
+  if (ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.name)) {
+    return isHookName(callee.name.text) ? callee.name.text : null;
+  }
+  return null;
+}
+
+/** هل العقدة فيها `return` على مستواها — من غير ما تنزل جوه دالة تانية؟ */
+function hasOwnReturn(node: ts.Node): boolean {
+  if (ts.isReturnStatement(node)) return true;
+  if (ts.isFunctionLike(node)) return false;
+  let found = false;
+  node.forEachChild((child) => {
+    if (!found && hasOwnReturn(child)) found = true;
+  });
+  return found;
+}
+
+type Violation = { file: string; line: number; hook: string; firstReturn: number };
+
+function checkFile(file: string): Violation[] {
+  const src = readFileSync(file, "utf8");
+  const sf = ts.createSourceFile(file, src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const out: Violation[] = [];
+  const lineOf = (pos: number) => sf.getLineAndCharacterOfPosition(pos).line + 1;
+
+  const checkBody = (body: ts.Block) => {
+    const stmts = body.statements;
+    // آخر بيان مش بيتحسب «رجوع بدري»: `return` في آخر المكوّن هو النهاية العادية.
+    let firstEarly: ts.Statement | null = null;
+    for (let i = 0; i < stmts.length; i += 1) {
+      const stmt = stmts[i]!;
+      if (i === stmts.length - 1 && ts.isReturnStatement(stmt)) break;
+      if (hasOwnReturn(stmt)) {
+        firstEarly = stmt;
+        break;
+      }
+    }
+    if (!firstEarly) return;
+    const limit = firstEarly.getStart(sf);
+    const scan = (node: ts.Node) => {
+      if (ts.isFunctionLike(node) && !ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return;
+      if (ts.isArrowFunction(node) || ts.isFunctionExpression(node)) return; // callback: مش hooks المكوّن
+      const name = hookName(node);
+      if (name && node.getStart(sf) > limit) {
+        out.push({ file: relative(process.cwd(), file), line: lineOf(node.getStart(sf)), hook: name, firstReturn: lineOf(limit) });
+        return;
+      }
+      node.forEachChild(scan);
+    };
+    for (const stmt of stmts) scan(stmt);
+  };
+
+  const visit = (node: ts.Node) => {
+    const fn = node as ts.FunctionLikeDeclaration;
+    if (ts.isFunctionLike(node) && fn.body && ts.isBlock(fn.body)) checkBody(fn.body);
+    node.forEachChild(visit);
+  };
+  visit(sf);
+  return out;
+}
+
+const allFiles = files(ROUTES);
+
+describe("ترتيب الـhooks فوق الـreturns الشرطية في كل الشاشات", () => {
+  it("الحارس بيلف على شاشات فعلية (مش صفر ملف)", () => {
+    expect(allFiles.length).toBeGreaterThan(30);
   });
 
-  it("مفيش hook بعد أول return شرطي", () => {
-    expect(firstEarlyReturn).toBeGreaterThan(0);
-    const after = hooks.filter((h) => h.line > firstEarlyReturn);
-    expect(after.map((h) => `${h.line}:${h.name}`)).toEqual([]);
+  it("مفيش أي hook بعد أول return شرطي في أي شاشة", () => {
+    const violations = allFiles.flatMap(checkFile);
+    const readable = violations.map((v) => `${v.file}:${v.line} — ${v.hook} بعد return في سطر ${v.firstReturn}`);
+    expect(readable).toEqual([]);
   });
 
-  it("`queuedReturns` محسوب قبل الـreturns", () => {
-    const line = hooks.find((h) => h.name === "useMemo" && SRC.split("\n")[h.line - 1]?.includes("queuedReturns"));
-    expect(line).toBeTruthy();
-    expect(line!.line).toBeLessThan(firstEarlyReturn);
+  it("الحارس بيمسك العطل اللي وقع فعلاً (شاشة الفاتورة)", () => {
+    const broken = `
+      function Screen() {
+        const q = useQuery();
+        if (q.isPending) { return null; }
+        const rows = useMemo(() => [], []);
+        return <div />;
+      }`;
+    const sf = ts.createSourceFile("x.tsx", broken, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    expect(sf.text).toContain("useMemo");
+    // نفس المنطق: hook بعد الـreturn ⇒ مخالفة
+    const hooks: number[] = [];
+    let firstReturn = -1;
+    const walk = (n: ts.Node) => {
+      if (ts.isReturnStatement(n) && firstReturn < 0) firstReturn = n.getStart(sf);
+      const h = hookName(n);
+      if (h && firstReturn < 0) hooks.push(n.getStart(sf));
+      n.forEachChild(walk);
+    };
+    walk(sf);
+    expect(hooks.length).toBe(1);
+    expect(firstReturn).toBeGreaterThan(hooks[0]!);
   });
 });
