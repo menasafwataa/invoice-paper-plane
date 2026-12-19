@@ -3472,6 +3472,13 @@ function NewInvoice() {
                     onValue={(v) => { markChosen(idx); setQty(idx, v); }}
                     aria-label={t("الكمية")}
                   />
+                  {/* بعد تبديل الوحدة الرقم بيبقى كسر (٠٫١٧ كرتونة) وهو صح رياضيًا بس مربك:
+                      بنقول جنبه كام قطعة، فاللي بيقرا السطر يشوف نفس الكمية الفيزيائية (٢٠ ديسمبر ٢٠٢٦). */}
+                  {Number(it.unit_factor) > 1 && (
+                    <span className="block text-center text-[10px] leading-tight text-muted-foreground tabular-nums">
+                      = {formatQty(piecesTotal([it]))} {t("قطعة")}
+                    </span>
+                  )}
                 </td>
                 <td className={costWarn ? "relative bg-warning/50" : "relative"}>
                   {/* Selling under the purchase price is a normal case for him: an item can be slow

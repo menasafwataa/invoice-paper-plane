@@ -15,6 +15,10 @@ describe("إجمالي القطع", () => {
     expect(piecesTotal([{ qty: 5, unit_factor: 1 }, { qty: 2, unit_factor: 12 }])).toBe(29);
   });
 
+  it("سطر بعد التبديل: ٠٫١٦٧ كرتونة = ٢ قطعة (اللي بيتعرض جنب الكمية)", () => {
+    expect(piecesTotal([{ qty: 0.167, unit_factor: 12 }])).toBe(2);
+  });
+
   it("معامل ناقص = وحدة أساس", () => {
     expect(piecesTotal([{ qty: 3 }, { qty: 1, unit_factor: null }])).toBe(4);
   });
