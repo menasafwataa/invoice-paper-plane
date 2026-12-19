@@ -447,11 +447,32 @@ export function pendingPurchaseCosts(
 }
 
 /** Product list with the stock effect of queued invoices applied (display only; the server stays the truth). */
-export function applyPendingStock(products: Product[], pending: PendingInvoice[], writes: QueuedWrite[] = []): Product[] {
+/** حركات المخزون اللي تعديلات الطابور بتعملها — الفرق المحسوب وقت الحفظ. */
+function queuedEditMovements(queue: QueuedInvoice[]): StockMovement[] {
+  const out: StockMovement[] = [];
+  for (const q of queue) {
+    if (q.kind !== "update" || !q.stockDelta) continue;
+    for (const d of q.stockDelta) {
+      out.push({ productId: d.product_id, warehouseId: q.invoice.warehouse_id ?? null, qty: d.delta, source: "invoice" });
+    }
+  }
+  return out;
+}
+
+export function applyPendingStock(
+  products: Product[],
+  pending: PendingInvoice[],
+  writes: QueuedWrite[] = [],
+  queue: QueuedInvoice[] = [],
+): Product[] {
   const movements = [
     ...pending.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
     ...queuedDeleteMovements(writes),
   ];
+  // تعديل فاتورة محفوظة: الفرق بس (القديم مقابل الجديد). الفاتورة الأصلية متضمّنة في `products.qty`
+  // بالفعل، فلو ما اتضافش الفرق هنا المخزون يفضل زي ما هو والفاتورة تقول كمية تانية.
+  const edits = queuedEditMovements(queue);
+  if (edits.length > 0) movements.push(...edits);
   // **الجرد المعدود هو الكمية، مش فرق عليها**: الشاشة بتاعة الجرد بتحط الرقم المعدود على الصنف
   // لحظة الاعتماد، فلو اتضاف الفرق هنا كمان الجرد بيتخصم مرتين (١٩ ديسمبر ٢٠٢٦).
   const counted = pendingCountQuantities(writes);
@@ -1656,18 +1677,19 @@ export function usePendingProducts(): PendingProduct[] {
 
 export function useProductsWithPending(): Product[] {
   const { data } = useSuspenseQuery(productsQuery());
-  const pending = usePendingInvoices();
+  const queue = usePendingQueue();
+  const pending = useMemo(() => pendingAsInvoices(queue), [queue]);
   const writes = usePendingWrites();
   return useMemo(
     () =>
       applyPendingSalePrices(
         applyPendingCategoryMoves(
-          applyPendingStops(mergePendingProducts(applyPendingStock(data, pending, writes), pendingAsProducts(writes)), pendingStops(writes)),
+          applyPendingStops(mergePendingProducts(applyPendingStock(data, pending, writes, queue), pendingAsProducts(writes)), pendingStops(writes)),
           pendingCategoryMoves(writes),
         ),
         pendingSalePrices(writes),
       ),
-    [data, pending, writes],
+    [data, pending, writes, queue],
   );
 }
 

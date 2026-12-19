@@ -562,6 +562,44 @@ export interface MovementLike {
  * الشاشة كانت بتجمع `qty` لوحده، ففاتورة ٢ كرتونة كانت تقول «القطع: ٢» — والمخزون بيتحرك ٢٤
  * (السيرفر بيضرب في `unit_factor`). رقم على الشاشة ورقم في المخزون لنفس الفاتورة (٢٠ ديسمبر ٢٠٢٦).
  */
+/**
+ * فرق المخزون بين نسختين من سطور نفس الفاتورة (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * تعديل فاتورة محفوظة أوفلاين ما كانش بيلمس المخزون المعروض: الفاتورة الأصلية `stock_applied=true`
+ * يعني `products.qty` متضمّنها، وتغيير الكمية بيغيّر التاريخ بس. النتيجة: الفاتورة تقول ٥ مبيعة
+ * والمخزون يقول ١٠٠.
+ *
+ * الدالة بترجّع الفرق بس (جديد − قديم) بإشارة المخزون، فالطابور يقدر يطبّقه على الجهاز من غير ما
+ * يخصم الفاتورة كلها تاني.
+ */
+export function stockDeltaBetween(
+  invoiceType: string,
+  before: Array<{ product_id?: string | null; qty?: number | null; unit_factor?: number | null }>,
+  after: Array<{ product_id?: string | null; qty?: number | null; unit_factor?: number | null }>,
+): Array<{ product_id: string; delta: number }> {
+  const sign = stockSign(invoiceType as never);
+  const total = (rows: typeof before) => {
+    const map = new Map<string, number>();
+    for (const it of rows) {
+      const id = it?.product_id;
+      if (!id) continue;
+      const qty = (Number(it.qty) || 0) * (Number(it.unit_factor) || 1);
+      map.set(id, (map.get(id) ?? 0) + qty);
+    }
+    return map;
+  };
+  const oldMap = total(before);
+  const newMap = total(after);
+  const ids = new Set([...oldMap.keys(), ...newMap.keys()]);
+  const out: Array<{ product_id: string; delta: number }> = [];
+  for (const id of ids) {
+    const diff = Math.round(((newMap.get(id) ?? 0) - (oldMap.get(id) ?? 0)) * 1000) / 1000;
+    if (diff === 0) continue;
+    out.push({ product_id: id, delta: Math.round(sign * diff * 1000) / 1000 });
+  }
+  return out;
+}
+
 export function piecesTotal(lines: Array<{ qty?: number | null; unit_factor?: number | null }>): number {
   return Math.round(lines.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.unit_factor) || 1), 0) * 100) / 100;
 }

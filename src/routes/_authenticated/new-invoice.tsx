@@ -96,6 +96,7 @@ import {
   liveLineCost,
   piecesTotal,
   priceVsCost,
+  stockDeltaBetween,
   remainingOf,
 } from "@/lib/accounting";
 import { balanceSide, sideAmount, invoiceHtml, invoicePagesHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -2488,12 +2489,28 @@ function NewInvoice() {
         if (uid) {
           const attempt = { payload, items: savedItems };
           editAttempt.current = attempt;
-          enqueueInvoiceUpdate(uid, editing.id, payload, savedItems, Date.now(), editedParts, {
-            invoice_type: editing.invoice_type,
-            party_id: editing.party_id,
-            total: editing.total,
-            paid_amount: editing.paid_amount,
-          });
+          // **فرق المخزون**: الفاتورة الأصلية `stock_applied` يعني كميتها متضمّنة في كارت الصنف،
+          // فتعديل الكمية ما كانش بيعدّل المخزون المعروض (الفاتورة ٥ والمخزون ١٠٠ — ٢٠ ديسمبر ٢٠٢٦).
+          // بنحسب الفرق وقت الحفظ ونحفظه مع التعديل، والطابور بيطبّقه على العرض لحد ما يتزامن.
+          const stockDelta =
+            editing.stock_applied === false
+              ? undefined
+              : stockDeltaBetween(payload.invoice_type, editing.invoice_items ?? [], savedItems);
+          enqueueInvoiceUpdate(
+            uid,
+            editing.id,
+            payload,
+            savedItems,
+            Date.now(),
+            editedParts,
+            {
+              invoice_type: editing.invoice_type,
+              party_id: editing.party_id,
+              total: editing.total,
+              paid_amount: editing.paid_amount,
+            },
+            stockDelta,
+          );
           const merged = {
             ...editing,
             ...payload,

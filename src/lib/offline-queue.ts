@@ -43,6 +43,14 @@ export interface QueuedInvoice {
    * few numbers the difference needs makes the balance right whether or not the list has the row.
    */
   before?: { invoice_type?: string | null; party_id?: string | null; total?: number | string | null; paid_amount?: number | string | null };
+  /**
+   * فرق المخزون اللي التعديل ده بيعمله (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * التعديل بيوصل السيرفر اللي بيعكس المخزون ويعيد تطبيقه، لكن على الجهاز مفيش حاجة كانت بتعدّل
+   * الكمية المعروضة: الفاتورة الأصلية `stock_applied=true`، فتعديل ٣ → ٥ كان يخلي الفاتورة تقول
+   * ٥ والمخزون يقول ١٠٠. الفرق بيتحسب وقت الحفظ وبيتطبّق على العرض لحد ما الطابور يفضى.
+   */
+  stockDelta?: Array<{ product_id: string; delta: number }>;
   invoice: NewInvoice;
   items: InvoiceItem[];
   attempts: number;
@@ -308,6 +316,7 @@ export function enqueueInvoiceUpdate(
   now = Date.now(),
   paidParts?: PaidPart[] | null,
   before?: QueuedInvoice["before"],
+  stockDelta?: Array<{ product_id: string; delta: number }>,
 ): QueuedInvoice {
   const entry: QueuedInvoice = {
     localId: `U-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -315,6 +324,7 @@ export function enqueueInvoiceUpdate(
     kind: "update",
     invoiceId,
     ...(before ? { before } : {}),
+    ...(stockDelta && stockDelta.length > 0 ? { stockDelta } : {}),
     invoice,
     items,
     attempts: 0,
