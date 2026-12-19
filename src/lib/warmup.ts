@@ -545,9 +545,24 @@ export async function startWarmUp(
       // anything on the phone. Counting it as done is how the app ends up "filled" with nothing in
       // it, and how the next start never tries again: it has to count as a miss.
       const fromDevice = new Set(servedCopiesSnapshot().map((copy) => copy.key));
-      const missed = (step.covers ?? [step.key]).some(
+      let missed = (step.covers ?? [step.key]).some(
         (key) => isNotLoaded(key) || fromDevice.has(key),
       );
+      // **خطوة ما بعتتش طلب أصلًا** (١٩ ديسمبر ٢٠٢٦): `ensureQueryData` بيرجّع اللي في الكاش من غير
+      // ما يسأل السيرفر (زي ما هو مكتوب فوق بالحرف). فقايمة اتعلّمت «مش على الجهاز» — وده بيحصل في
+      // أول سطر من `withOfflineFallback` قبل الطلب — بتفضل معلّمة كده للأبد لو الشاشة مفتوحة
+      // (فما ينفعش نمسح الكويري)، والخطوة «تنجح» بصفر طلبات، والسجل يكدب: ٢٥ خطوة من ٢٨ `ok: true`
+      // و`requests: 0` على حساب جديد فاضي.
+      // القاعدة: لو الخطوة خلصت ومفيش أي طلب اتبعت فيها، بنعمل قراءة حقيقية مرة واحدة (refetch)
+      // وبعدها بنحكم. خطوة من غير طلب مش خطوة ناجحة ولا فاشلة — هي خطوة ما حصلتش.
+      if (missed && downloadRequestCount() === requestsBefore) {
+        for (const key of step.covers?.length ? step.covers : [step.key]) {
+          await qc.refetchQueries({ queryKey: [key], exact: true }).catch(() => undefined);
+        }
+        missed = (step.covers ?? [step.key]).some(
+          (key) => isNotLoaded(key) || servedCopiesSnapshot().some((copy) => copy.key === key),
+        );
+      }
       if (missed) {
         failed += 1;
         stepFailed = true;
@@ -575,12 +590,17 @@ export async function startWarmUp(
       if (!resumeAt || i < resumeAt) resumeAt = i;
     }
     if (step.heavy && !opts.force) heavyRunning = Math.max(0, heavyRunning - 1);
+    // **السجل ما يكدبش** (١٩ ديسمبر ٢٠٢٦): خطوة بصفر طلبات ما تتسجلش «تمت» إلا لو القايمة كانت
+    // متحمّلة فعلًا قبلها (زي `invoices_recent` اللي بتتغطى بخطوة الفواتير). غير كده تتسجل فاشلة —
+    // «نجحت من غير ما تبعت حاجة» هي أسوأ من الفشل، لأنها بتخلي الشاشة تقول «تم التنزيل» والجهاز فاضي.
+    const sentRequests = downloadRequestCount() - requestsBefore;
+    const provedLoaded = (step.covers ?? [step.key]).every((key) => !isNotLoaded(key));
     traces.push({
       key: step.key,
       label: step.label,
       ms: Date.now() - startedAt,
-      requests: downloadRequestCount() - requestsBefore,
-      ok: !stepFailed,
+      requests: sentRequests,
+      ok: !stepFailed && (sentRequests > 0 || provedLoaded),
     });
     if (!stepFailed) finishedLabels.push(step.label);
     // Once the core lists are in, he can work: say so instead of leaving «بينزل» on the screen.
