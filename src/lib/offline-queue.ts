@@ -211,6 +211,8 @@ export function readQueue(userId: string): QueuedInvoice[] {
  * back and fired once at the end, so the screens read the queue once and still see the last state.
  */
 let quietWrites = 0;
+/** A write happened inside a pass, so the end of the pass owes the screens one event. */
+let quietPending = false;
 
 function announceQueueChange() {
   if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
@@ -222,12 +224,17 @@ function announceQueueChange() {
  * كان بيطلع من `save()` **قبل** التوست وقبل التنقل: الشاشة تقف ساكتة والفاتورة تضيع (مراجعة ٦).
  */
 function write(userId: string, q: QueuedInvoice[]): boolean {
+  let text: string;
   try {
-    storage()?.setItem(KEY(userId), JSON.stringify(q));
+    text = JSON.stringify(q);
+    // نفس المحتوى: مفيش حاجة اتغيرت، فمفيش حدث — كل مستمع كان هيعيد بناء نفس الأرقام من نفس الصفوف.
+    if (storage()?.getItem(KEY(userId)) === text) return true;
+    storage()?.setItem(KEY(userId), text);
   } catch {
     return false;
   }
   if (quietWrites === 0) announceQueueChange();
+  else quietPending = true;
   return true;
 }
 
@@ -701,7 +708,10 @@ export async function flushQueue(
     // One event for the whole pass, and never a stuck counter: the balances update after the last
     // document, not after each one.
     quietWrites = Math.max(quietWrites - 1, 0);
-    if (quietWrites === 0) announceQueueChange();
+    if (quietWrites === 0 && quietPending) {
+      quietPending = false;
+      announceQueueChange();
+    }
   }
   return { sent, updated, failed, waiting, repaired, stuck, remaining: queue.length };
 }

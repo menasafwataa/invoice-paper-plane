@@ -206,13 +206,33 @@ export function readWrites(userId: string): QueuedWrite[] {
  * كتابة الطابور كله. **بترجّع false** لو التخزين رفض (localStorage اتملأ). قبل كده الاستثناء كان
  * بيطلع من غير ما حد يمسكه، فالشاشة تقف ساكتة والحركة تضيع.
  */
+/**
+ * A pass writes the queue once per document, and every screen listening on `oqueue-change` rebuilds
+ * every party's balance on it: ten queued vouchers meant ten full rebuilds inside one pass, each one
+ * on the thread he is touching. Inside a pass the event is held back and fired once at the end, the
+ * same way `offline-queue.ts` already does it (٢٠ ديسمبر ٢٠٢٦).
+ */
+let quietWrites = 0;
+/** A write happened while the pass was quiet, so the end of the pass owes the screens one event. */
+let quietPending = false;
+
+function announceQueueChange() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
+}
+
+/** The queue was written. Nothing changed ⇒ nothing to announce: every listener would rebuild the
+ *  same numbers from the same rows. */
 function writeAll(userId: string, q: QueuedWrite[]): boolean {
+  let text: string;
   try {
-    store()?.setItem(KEY(userId), JSON.stringify(q));
+    text = JSON.stringify(q);
+    if (store()?.getItem(KEY(userId)) === text) return true;
+    store()?.setItem(KEY(userId), text);
   } catch {
     return false;
   }
-  if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-change"));
+  if (quietWrites === 0) announceQueueChange();
+  else quietPending = true;
   return true;
 }
 
@@ -713,7 +733,19 @@ export function flushWrites(userId: string, isOnline: () => boolean = () => (typ
   // (P56). Everything stays where it is and the next cycle sends it. `false` only — an answer that
   // is not there at all (a shell with no `navigator.onLine`) is not a phone that is offline.
   if (isOnline() === false) return Promise.resolve({ sent: 0, failed: 0, remaining: readWrites(userId).length });
-  const pass = runWritePass(userId, isOnline).finally(() => {
+  const pass = (async () => {
+    quietWrites++;
+    try {
+      return await runWritePass(userId, isOnline);
+    } finally {
+      quietWrites = Math.max(quietWrites - 1, 0);
+      // Once, at the end of the pass: the screens read the queue one time and still see its last state.
+      if (quietWrites === 0 && quietPending) {
+        quietPending = false;
+        announceQueueChange();
+      }
+    }
+  })().finally(() => {
     if (writePass === pass) writePass = null;
   });
   writePass = pass;

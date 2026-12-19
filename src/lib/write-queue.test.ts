@@ -309,3 +309,57 @@ describe("write queue", () => {
     expect(readWrites("u1")[0]!.lastError).toContain("row-level security");
   });
 });
+
+/**
+ * حدث الطابور مرة واحدة في الدورة (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * كل حدث `oqueue-change` بيعيد بناء أرصدة كل العملاء على الخيط الرئيسي في كل شاشة مفتوحة. الدورة
+ * كانت بتكتب الطابور مرة لكل مستند وبتطلق حدث لكل كتابة: عشرة سندات = عشرة إعادات حساب جوه دورة
+ * واحدة. بقى حدث واحد في آخر الدورة — والمستمعين بيقروا الحالة النهائية زي ما هي.
+ */
+describe("عدد أحداث oqueue-change في الدورة", () => {
+  const countEvents = async (run: () => Promise<unknown>) => {
+    let events = 0;
+    const on = () => {
+      events++;
+    };
+    window.addEventListener("oqueue-change", on);
+    try {
+      await run();
+    } finally {
+      window.removeEventListener("oqueue-change", on);
+    }
+    return events;
+  };
+
+  it("عشرة سندات في دورة واحدة = حدث واحد", async () => {
+    localStorage.clear();
+    calls.length = 0;
+    behaviour = "network";
+    Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+    for (let i = 0; i < 10; i++) await writeOrQueue({ op: "payment", args: { ...pay.args, amount: 50 + i } });
+    behaviour = "ok";
+    let sent = 0;
+    const events = await countEvents(async () => {
+      sent = (await flushWrites("u1", () => true)).sent;
+    });
+    expect(sent).toBe(10);
+    expect(events).toBe(1);
+    expect(readWrites("u1")).toHaveLength(0);
+  });
+
+  it("دورة ما غيّرتش حاجة = صفر أحداث", async () => {
+    localStorage.clear();
+    calls.length = 0;
+    behaviour = "network";
+    Object.defineProperty(navigator, "onLine", { value: true, configurable: true });
+    await writeOrQueue(pay);
+    behaviour = "refuse";
+    await flushWrites("u1", () => true);
+    // السند مرفوض وله مهلة، فالدورة اللي بعدها مابتحاولش فيه ومابتكتبش حاجة.
+    const events = await countEvents(async () => {
+      await flushWrites("u1", () => true);
+    });
+    expect(events).toBe(0);
+  });
+});
