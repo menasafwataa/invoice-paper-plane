@@ -556,6 +556,16 @@ export interface MovementLike {
  * كل جمع أو طرح في شاشة الحركة لازم يعدي من هنا، وإلا «الرصيد بعد» بيجمع ٦ على ١٠٠ ويطلع رقم
  * مالوش معنى (مينا، ١٦ ديسمبر ٢٠٢٦: «صنف كان فيه ١٠، بعت منه ٦، هلاقي ٧»).
  */
+/**
+ * إجمالي «القطع» في فاتورة: كل سطر بمعامله (٢ كرتونة × ١٢ = ٢٤ قطعة).
+ *
+ * الشاشة كانت بتجمع `qty` لوحده، ففاتورة ٢ كرتونة كانت تقول «القطع: ٢» — والمخزون بيتحرك ٢٤
+ * (السيرفر بيضرب في `unit_factor`). رقم على الشاشة ورقم في المخزون لنفس الفاتورة (٢٠ ديسمبر ٢٠٢٦).
+ */
+export function piecesTotal(lines: Array<{ qty?: number | null; unit_factor?: number | null }>): number {
+  return Math.round(lines.reduce((s, it) => s + (Number(it.qty) || 0) * (Number(it.unit_factor) || 1), 0) * 100) / 100;
+}
+
 export function baseQtyOf(move: { unitFactor?: number | null } | object | null | undefined, qty: number): number {
   const factor = Number((move as { unitFactor?: number | null } | null | undefined)?.unitFactor) || 1;
   return (Number(qty) || 0) * factor;

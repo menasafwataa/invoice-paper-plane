@@ -94,6 +94,7 @@ import {
   lastPartyPrices,
   linkedPaidToInvoice,
   liveLineCost,
+  piecesTotal,
   priceVsCost,
   remainingOf,
 } from "@/lib/accounting";
@@ -2789,7 +2790,8 @@ function NewInvoice() {
     : discountValue > 0 && subtotal > 0
       ? round2((discountValue / subtotal) * 100)
       : 0;
-  const qtyTotal = round2(items.reduce((s, it) => s + (Number(it.qty) || 0), 0));
+  // «القطع» = الكمية × معامل الوحدة: ٢ كرتونة (١٢) = ٢٤ قطعة، زي اللي المخزون بيتحرك بيه.
+  const qtyTotal = piecesTotal(items);
   const canPay = !isQuote;
   // هل رجّع كاش للعميل؟ إشعار دائن افتراضيًا: الخزنة ما تتلمسش غير لما يتأكد إنه رد فلوس.
   const [refundCash, setRefundCash] = useState(false);
