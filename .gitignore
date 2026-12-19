@@ -37,10 +37,14 @@ www
 # The build writes this for the publishing step; it is not source.
 build-stamp.txt
 
-# أسرار البناء: `.env` فيه عنوان Supabase ومفتاحه — مايتحفظش في الريبو أبدًا.
-# `.env.example` هو القالب اللي بيتحفظ (مفيش فيه أسرار).
-.env
-.env.*
+# **`.env` بيتحفظ في الريبو** (١٩ ديسمبر ٢٠٢٦). Lovable بيبني الحزمة من الريبو، و`VITE_*` بتتحقن
+# وقت البناء — فلو الملف مش موجود في الريبو، البناء بيطلع بلا عنوان ولا مفتاح والموقع اللايف يقع
+# (وده اللي حصل). توثيق Lovable بيقول صريح: ما تحطش `.env` في `.gitignore` في مشروع Lovable.
+# اللي جوه **مش أسرار**: عنوان Supabase ومفتاح `sb_publishable_` العام (محكوم عليه بـRLS). مفيش
+# `service_role` ولا أي مفتاح خدمة — ولو اتضاف واحد يوم، يتشال في `.env.local` مش هنا.
+!.env
+.env.local
+.env.*.local
 !.env.example
 
 # مفتاح التوقيع: مايتحفظش في الريبو
