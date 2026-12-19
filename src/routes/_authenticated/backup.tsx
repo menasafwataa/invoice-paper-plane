@@ -45,6 +45,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
 import { t } from "@/lib/i18n";
+import { isOnline } from "@/lib/offline-errors";
 import { formatDateTime } from "@/lib/format";
 import { useDenied } from "@/components/app/NotAllowed";
 
@@ -275,8 +276,12 @@ function BackupPageBody() {
         if (pendingUnread) parts.push(t("المستندات اللي لسه ما اتبعتتش مش جوه الملف (الطابور مش مقروء)"));
         if (missing.length) parts.push(t("مفيش نسخة كاملة على الجهاز: {tables}", { tables: missing.join("، ") }));
         if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: device.join("، ") }));
+        // **السبب الحقيقي، مش «مفيش نت» على طول** (١٩ ديسمبر ٢٠٢٦): الرسالة كانت بتقول «مفيش نت»
+        // وهو أونلاين، فالمستخدم يدوّر على الشبكة والمشكلة إن الجداول ما نزلتش على الموبايل. نص
+        // غلط بيخلي أي رسالة تانية ما تتوثقش.
         toast.warning(
-          t("نسخة ناقصة — مفيش نت. {parts}. مش هتتحفظ في التطبيق عشان ما تمسحش نسخة كاملة، وهتتبعت كملف.", {
+          t("نسخة ناقصة — {why}. {parts}. مش هتتحفظ في التطبيق عشان ما تمسحش نسخة كاملة، وهتتبعت كملف.", {
+            why: isOnline() ? t("البيانات لسه ما نزلتش على الموبايل") : t("مفيش نت"),
             parts: parts.join(" · "),
           }),
           { duration: 20_000 },

@@ -470,7 +470,7 @@ function InvoicesPage() {
             </div>
             <div className="flex flex-col items-end gap-1">
               <span className={`text-lg font-bold ${moneyTone(Number(inv.total), Number(inv.total) < 0 ? "text-destructive" : "text-primary")}`}><Money value={inv.total} settings={settings} /></span>
-              <button type="button" className="text-xs text-destructive underline" onClick={async (e) => { e.preventDefault(); e.stopPropagation(); if (await askConfirm({ message: t("حذف هذه الفاتورة قبل إرسالها؟"), confirmLabel: t("امسح"), cancelLabel: t("رجوع"), danger: true })) void discardPending(inv.id); }}>{t("حذف")}</button>
+              <button type="button" className="text-xs text-destructive underline" onClick={async (e) => { e.preventDefault(); e.stopPropagation(); if (await askConfirm({ message: t("هتتشال المسودة من جهازك — الفاتورة دي ما اتبعتتش ولا ليها رقم."), confirmLabel: t("امسح المسودة"), cancelLabel: t("رجوع"), danger: true })) void discardPending(inv.id); }}>{t("حذف")}</button>
             </div>
           </Link>
         ) : (

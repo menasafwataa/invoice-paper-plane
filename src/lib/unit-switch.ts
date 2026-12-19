@@ -66,3 +66,41 @@ export function unitSwitchQty(input: { qty: number; fromFactor: number; toFactor
   // نص أصغر خانة (٠٫٠٠٠٥ وحدة): أقل من أي فرق حقيقي بيكتبه المستخدم، وأكبر من خطأ الفاصلة العائمة.
   return { qty: rounded, exact: Math.abs(rounded * to - base) < 0.0005 };
 }
+
+/**
+ * **السطر كله بعد تبديل الوحدة** — الكمية والسعر والتكلفة المجمّدة مع بعض.
+ *
+ * الدالة دي هي اللي الشاشة بتناديها في الاتجاهين (`applyUnit`)، فالحارس بيقيس المعالج نفسه مش
+ * الدالة المساعدة لوحدها. العيب اللي اتقفل بيها (١٩ ديسمبر ٢٠٢٦): الكمية كانت بتتحوّل والسعر يفضل
+ * سعر الكرتونة — مرتجع ١٢ قطعة × ٥٠ = ٦٠٠، دوسة «كرتونة (١٢)» بقى ١ × ٧٢٠ = ٧٢٠، و١٢٠ ج على
+ * العميل من نفس الكمية ونفس الأصل.
+ *
+ * `exact: false` معناها السطر ما اتحوّلش (الكسر مش بيتكتب بدقة) — والنداء اللي بياخد القرار بيرفض.
+ */
+export function unitSwitchLine(input: {
+  qty: number;
+  price: number;
+  unitCost: number;
+  fromFactor: number;
+  toFactor: number;
+  isReturn: boolean;
+  isPurchase: boolean;
+  basePrice: number;
+  cartonPrice: number;
+}): { qty: number; price: number; unitCost: number; exact: boolean } {
+  const from = Number(input.fromFactor) || 1;
+  const moved = unitSwitchQty({ qty: input.qty, fromFactor: from, toFactor: input.toFactor });
+  const price = unitSwitchPrice({
+    price: input.price,
+    fromFactor: from,
+    toFactor: input.toFactor,
+    isReturn: input.isReturn,
+    isPurchase: input.isPurchase,
+    basePrice: input.basePrice,
+    cartonPrice: input.cartonPrice,
+  });
+  // التكلفة المجمّدة بتتحوّل بنفس المعامل: السيرفر بياخد `unit_cost` من الموبايل زي ما هو.
+  const cost = Number(input.unitCost) || 0;
+  const unitCost = cost > 0 ? Math.round((cost * (Number(input.toFactor) || 1)) / from * 10000) / 10000 : cost;
+  return { qty: moved.qty, price, unitCost, exact: moved.exact };
+}
