@@ -8,13 +8,13 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { formatStockQty, hasUnit2 } from "@/lib/types";
-import { productsQuery, stockQuery, teamQuery, transfersQuery, warehousesQuery } from "@/lib/data";
+import { productsQuery, settingsQuery, stockQuery, teamQuery, transfersQuery, warehousesQuery } from "@/lib/data";
 import { useStockWithPending, useTransfersWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { formatDateTime, formatQty } from "@/lib/format";
+import { formatDateTime, formatQty, moneyWithCurrency } from "@/lib/format";
 import { baseToTyped, typedToBase, type CountUnit } from "@/lib/stocktake";
-import { warehouseLoad } from "@/lib/warehouse-stock";
+import { stockValue, warehouseLoad } from "@/lib/warehouse-stock";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -43,6 +43,7 @@ export const Route = createFileRoute("/_authenticated/warehouses")({
       qc.ensureQueryData(stockQuery()),
       qc.ensureQueryData(transfersQuery()),
       qc.ensureQueryData(productsQuery()),
+      qc.ensureQueryData(settingsQuery()),
       qc.ensureQueryData(teamQuery()).catch(() => null),
     ]),
   component: WarehousesPage,
@@ -70,6 +71,7 @@ function WarehousesPageBody() {
   const stockMissing = useNotLoaded("product_stock");
   const transfersMissing = useNotLoaded("stock_transfers");
   const { data: products } = useSuspenseQuery(productsQuery());
+  const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
 
@@ -245,7 +247,8 @@ function WarehousesPageBody() {
       <div className="space-y-3">
         {warehouses.map((w) => {
           const lines = stockByWarehouse.get(w.id) ?? [];
-          const totalQty = lines.reduce((s, l) => s + l.qty, 0);
+          // القيمة بالفلوس بدل مجموع كميات بوحدات مختلفة (٣ كراتين + ٥ كيلو = ٨؟).
+          const money = stockValue(lines.map((l) => ({ qty: l.qty, cost: l.product?.cost_price })));
           return (
             <div key={w.id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="flex items-center justify-between gap-2">
@@ -255,7 +258,12 @@ function WarehousesPageBody() {
                   {w.kind === "vehicle" && w.member_id && <span className="text-xs font-semibold text-muted-foreground">({nameOf(w.member_id)})</span>}
                 </p>
                 <span className="flex items-center gap-2">
-                  <span className="text-xs text-muted-foreground">{stockMissing ? "—" : t("{n} صنف • إجمالي {q}", { n: lines.length, q: formatQty(totalQty) })}</span>
+                  <span className="text-xs text-muted-foreground">
+                    {stockMissing
+                      ? "—"
+                      : t("{n} صنف • {v}", { n: lines.length, v: moneyWithCurrency(money.value, settings) })}
+                    {!stockMissing && money.unpriced > 0 ? ` · ${t("{n} من غير سعر شراء", { n: String(money.unpriced) })}` : ""}
+                  </span>
                   {isAdmin && w.kind === "vehicle" && (
                     <Button variant="ghost" size="icon" aria-label={t("حذف المخزن")} onClick={() => setToDelete(w.id)}><Trash2 className="size-4 text-destructive" /></Button>
                   )}

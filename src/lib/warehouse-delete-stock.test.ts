@@ -28,3 +28,15 @@ describe("حمل المخزن", () => {
     expect(warehouseLoad(rows, "w3")).toEqual({ qty: 0, items: 0 });
   });
 });
+
+import { stockValue } from "./warehouse-stock";
+
+describe("قيمة اللي في المخزن", () => {
+  it("بتحسب الكمية × سعر الشراء وبتقول اللي من غير سعر", () => {
+    expect(stockValue([{ qty: 36, cost: 10 }, { qty: 10, cost: 0 }, { qty: 5, cost: 2.5 }])).toEqual({ value: 372.5, unpriced: 1 });
+  });
+
+  it("صف بكمية صفر من غير سعر مش بيتحسب", () => {
+    expect(stockValue([{ qty: 0, cost: 0 }])).toEqual({ value: 0, unpriced: 0 });
+  });
+});

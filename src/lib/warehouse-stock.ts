@@ -26,3 +26,25 @@ export function warehouseLoad(stock: Array<{ warehouse_id: string; qty: number }
   }
   return { qty: Math.round(qty * 1000) / 1000, items };
 }
+
+/**
+ * قيمة اللي في المخزن، بسعر الشراء.
+ *
+ * الكارت كان بيعرض «إجمالي ٥٠٠» وهو مجموع كميات أصناف بوحدات مختلفة: ٣ كراتين + ٥ كيلو + ٢ علبة
+ * = ١٠. الرقم ده مالوش معنى؛ القيمة بالفلوس هي اللي بتتقرا. والصنف اللي من غير سعر شراء بيتقال
+ * إنه مش محسوب، مش بيتحسب صفر (١٩ ديسمبر ٢٠٢٦).
+ */
+export function stockValue(lines: Array<{ qty: number; cost?: number | null | undefined }>): { value: number; unpriced: number } {
+  let value = 0;
+  let unpriced = 0;
+  for (const line of lines) {
+    const cost = Number(line.cost);
+    const qty = Number(line.qty) || 0;
+    if (!(cost > 0)) {
+      if (qty !== 0) unpriced += 1;
+      continue;
+    }
+    value += qty * cost;
+  }
+  return { value: Math.round(value * 100) / 100, unpriced };
+}
