@@ -118,7 +118,7 @@ import {
 import { Money } from "@/components/app/Money";
 // الضريبة اتشالت (قرار مينا، ١٩ ديسمبر ٢٠٢٦): الشاشة بتحتاج `isTaxLine` بس — عشان تعرف سطر
 // الضريبة في **فاتورة قديمة** وتسيبه بمبلغه. مفيش نسبة محفوظة ولا مبلغ بيتحسب.
-import { isTaxLine } from "@/lib/tax";
+import { isTaxLine, returnTaxShare } from "@/lib/tax";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -799,15 +799,36 @@ function NewInvoice() {
     .filter((e) => e.amount > 0);
   // **مفيش حساب ضريبة.** فاتورة بتتعدّل وفيها سطر ضريبة: السطر بيفضل بمبلغه. غير كده مفيش سطر
   // ضريبة خالص — لا بنسبة محفوظة ولا بنسبة مفتكَرة.
+  /**
+   * **نصيب المرتجع من ضريبة الأصل** (١٩ ديسمبر ٢٠٢٦): المرتجع الكامل على فاتورة ٠١٠٠١ (بنود ٣٠٠ ·
+   * خصم ٣٠ · ضريبة ٣٧٫٨ · صافي ٣٠٧٫٨) كان بيتعمل بإجمالي **٢٧٠** — الضريبة مش موجودة — فرصيد العميل
+   * يطلع ١٧٠ له بدل ٢٠٧٫٨. العميل رجّع كل حاجة ودفع ٣٠٧٫٨، والبرنامج كان بيرجّعه ٢٧٠ بس.
+   *
+   * القاعدة: المرتجع بياخد **نصيبه** من سطر ضريبة الأصل بنسبة قيمته (زي `returnDiscountShare`
+   * بالحرف): مرتجع كامل = الضريبة كاملة، ونصي = نصيبه. والضريبة اتشالت من الفواتير الجديدة، فده
+   * بيخص المستندات القديمة اللي فيها فلوس ناس — ومستند قديم أرقامه ما بتتغيّرش.
+   */
+  const keptTax: { name: string; amount: number } | null = (() => {
+    if (fixedTax) return fixedTax;
+    if (!(type === "sale_return" || type === "purchase_return") || !source) return null;
+    return returnTaxShare({
+      lines: invoiceExtras(source),
+      subtotal,
+      origSubtotal:
+        round2((source.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0)) ||
+        Number(source.subtotal) ||
+        0,
+    });
+  })();
   useEffect(() => {
     setExtras((l) => {
       const rest = l.filter((e) => !isTaxLine(e.name));
-      if (!fixedTax) return rest;
+      if (!keptTax) return rest;
       const existing = l.find((e) => isTaxLine(e.name));
-      if (existing && existing.name === fixedTax.name && existing.amount === fixedTax.amount) return l;
-      return [...rest, fixedTax];
+      if (existing && existing.name === keptTax.name && existing.amount === keptTax.amount) return l;
+      return [...rest, keptTax];
     });
-  }, [fixedTax]);
+  }, [keptTax?.name, keptTax?.amount]);
 
   const extraTotal = round2(extraLines.reduce((s, e) => s + e.amount, 0));
   // خانة «ردّ الكاش للعميل» — بتقرأ قبل حساب «الرصيد بعد الفاتورة» (١٩ ديسمبر ٢٠٢٦).

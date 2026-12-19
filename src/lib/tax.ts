@@ -103,3 +103,31 @@ export function rememberTaxNumber(value: string): void {
     /* نفس الحكاية */
   }
 }
+
+/**
+ * **نصيب المرتجع من ضريبة الفاتورة الأصلية** (١٩ ديسمبر ٢٠٢٦).
+ *
+ * المرتجع الكامل على فاتورة بنودها ٣٠٠ وخصمها ٣٠ وضريبتها ٣٧٫٨ (صافي ٣٠٧٫٨) كان بيتعمل بإجمالي
+ * ٢٧٠ — الضريبة مش موجودة — فرصيد العميل يطلع ١٧٠ له بدل ٢٠٧٫٨: عميل رجّع كل حاجة ودفع ٣٠٧٫٨،
+ * والبرنامج بيرجّعه ٢٧٠ بس (ولو المندوب ردّ كاش من الخزنة، بيردّ ٢٧٠).
+ *
+ * الضريبة اتشالت من الفواتير الجديدة، فالحالة دي بتخص المستندات القديمة — ومستند قديم أرقامه ما
+ * بتتغيّرش. القاعدة: المرتجع بياخد نصيبه من سطر الضريبة بنسبة قيمته، زي نصيبه من الخصم بالحرف.
+ */
+export function returnTaxShare(input: {
+  /** سطور المصاريف/الضريبة على الفاتورة الأصلية. */
+  lines: Array<{ name?: string | null; amount?: unknown }> | null | undefined;
+  /** إجمالي بنود المرتجع. */
+  subtotal: number;
+  /** إجمالي بنود الفاتورة الأصلية. */
+  origSubtotal: number;
+}): { name: string; amount: number } | null {
+  const line = (input.lines ?? []).find((l) => isTaxLine(String(l?.name ?? "")));
+  const amount = round2(Math.abs(Number(line?.amount) || 0));
+  if (!line || amount <= 0) return null;
+  const orig = Number(input.origSubtotal) || 0;
+  const sub = Math.abs(Number(input.subtotal) || 0);
+  const share = orig > 0 ? round2((amount * sub) / orig) : amount;
+  // مرتجع أكبر من الأصل (مش المفروض) ما يرجّعش ضريبة أكتر من اللي اتدفعت.
+  return { name: String(line.name ?? "ضريبة"), amount: Math.min(share, amount) };
+}
