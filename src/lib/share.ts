@@ -1028,6 +1028,16 @@ export function statementHtml(
   settings?: AppSettings | null,
 ): string {
   const id = identityOf(settings);
+  // **الأصفار ما تتطبعش** (٢٠ ديسمبر ٢٠٢٦): لما البيانات مش على الجهاز، الشاشة بتحمي وتقول
+  // «الأرصدة مش متاحة»، والورق كان بيطبع «لا توجد حركات» وإجمالي مدين ٠ وإجمالي دائن ٠ — ورقة
+  // بتتسلّم لعميل وتقول إنه ملوش مديونية. الورقة بقت تقول الحقيقة بدل ما تطبع صفر.
+  if (rows.length === 0 && finalBalance === null) {
+    return docShell(
+      `${docHead(id, escapeHtml(title), [[t("الحساب"), escapeHtml(partyName)]])}<p class="note" style="padding:12px 0">${escapeHtml(
+        t("الكشف مش متاح على الجهاز — نزّل بيانات الحساب الأول، وبعدها اطبعه"),
+      )}</p>${docFoot(id)}`,
+    );
+  }
   // The same three columns the screen shows: what moved, and where the balance landed after it.
   const cur = escapeHtml(currency);
   const body = docTable(
