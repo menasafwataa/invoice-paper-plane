@@ -65,9 +65,15 @@ function isServerCode(code: unknown): boolean {
  * كانوا ناقصين `connection` و`lost`، و`invoiceSendProblem` و`restoreFailureReason` كمان. يعني
  * «connection lost» — أشهر رسالة انقطاع — كانت بتخرج من التصنيف في كل مكان. اللي محتاج معنى تاني
  * (زي `blankReason` اللي بتعتبر الإلغاء سبب من أسباب «مش على الجهاز») بيزوّد شرطه فوق دي.
+ *
+ * **«refused» لوحدها مش دليل رابط** (٢٠ ديسمبر ٢٠٢٦). الكلمة كانت في اللستة عشان
+ * `net::ERR_CONNECTION_REFUSED`، لكن `connection` و`ERR_CONNECTION_REFUSED` بيغطّوها، والكلمة
+ * لوحدها بتخلي أي رفض من السيرفر فيه «refused» (زي «insert refused» أو «request refused by policy»)
+ * يتقري انقطاع: الطابور يعدّه «مستني» ويعيد المحاولة كل دورة من غير ما يعدّ رفض ولا مرة،
+ * فالمستند ما بيوصلش لـ«مرفوض» وعمره ما بيسكت — وده بالظبط التجميد اللي مينا شكا منه (١٧ ديسمبر).
  */
 export const NETWORK_WORDS =
-  /network|connection|fetch|timeout|load failed|offline|lost|reset|refused|unreachable/i;
+  /network|connection|fetch|timeout|load failed|offline|lost|reset|econnrefused|unreachable/i;
 
 export function isOfflineNow(e: unknown): boolean {
   return e instanceof OfflineNowError;
@@ -123,7 +129,7 @@ export function isCancellation(e: unknown): boolean {
    * هي الحالة التالتة: خطأ **مش إلغاء ومش انقطاع** ⇒ الشاشة تعرض «حدث خطأ» بدل بيانات.
    */
   const message = String(err.message ?? "");
-  if (/network|connection|fetch|timeout|offline|lost|reset|refused|unreachable/i.test(message)) return false;
+  if (NETWORK_WORDS.test(message)) return false;
   if (err.code === 20 || err.code === "20" || err.code === "ABORT_ERR") return true;
   return err.name === "AbortError" || err.name === "CancelledError";
 }

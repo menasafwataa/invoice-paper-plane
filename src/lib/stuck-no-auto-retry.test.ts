@@ -76,4 +76,34 @@ describe("مستند مرفوض مايتحاولش تلقائيًا", () => {
       vi.useRealTimers();
     }
   });
+
+  it("الرفض اللي كلامه فيه «refused» بيتعدّ رفض ويتقفل، مش انقطاع", async () => {
+    // الكلمة دي كانت في كلمات الشبكة، فالرفض كان بيتقري انقطاع: `failed` صفر، `failures` ما بتزيدش،
+    // والمستند يفضل بيتعاد كل دورة للأبد من غير ما يقف ولا يقول سببه.
+    enqueueInvoice("u1", inv(700), [], 1000);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-17T18:00:00Z"));
+    try {
+      const calls = { n: 0 };
+      const refuse = async () => {
+        calls.n++;
+        throw new Error("insert refused by policy");
+      };
+      for (let i = 0; i < MAX_SEND_FAILURES; i++) {
+        const r = await flushQueue("u1", refuse, () => true);
+        expect(r.failed).toBe(1);
+        vi.advanceTimersByTime(RETRY_MAX_MS);
+      }
+      const entry = readQueue("u1")[0]!;
+      expect(entry.failures).toBe(MAX_SEND_FAILURES);
+      expect(entry.stuck).toBe(true);
+      vi.advanceTimersByTime(RETRY_MAX_MS);
+      const after = await flushQueue("u1", refuse, () => true);
+      expect(after.failed).toBe(0);
+      expect(after.waiting).toBe(1);
+      expect(calls.n).toBe(MAX_SEND_FAILURES);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

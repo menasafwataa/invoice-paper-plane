@@ -36,6 +36,17 @@ describe("offline answers", () => {
     expect(isNetworkFailure(Object.assign(new Error("row-level security"), { code: "42501" }))).toBe(false);
   });
 
+  it("a refusal that says «refused» is an answer, not a dropped link", () => {
+    // «refused» وقعت في لستة كلمات الشبكة عشان `net::ERR_CONNECTION_REFUSED`، والكلمة لوحدها
+    // خلت أي رفض من السيرفر فيها يتقري انقطاع: الطابور يعدّه «مستني»، ما يعدّش رفض، وعمره ما
+    // يوصل لـ«مرفوض» — المستند يفضل بيتبعت كل دورة للأبد (١٧ ديسمبر ٢٠٢٦).
+    expect(isNetworkFailure(new Error("refused"))).toBe(false);
+    expect(isNetworkFailure(new Error("insert refused by policy"))).toBe(false);
+    // أشكال الانقطاع الحقيقية لسه انقطاع.
+    expect(isNetworkFailure(new TypeError("net::ERR_CONNECTION_REFUSED"))).toBe(true);
+    expect(isNetworkFailure(new Error("connect ECONNREFUSED 127.0.0.1:5432"))).toBe(true);
+  });
+
   it("has words for both", () => {
     expect(NEEDS_CONNECTION.length).toBeGreaterThan(0);
   });
