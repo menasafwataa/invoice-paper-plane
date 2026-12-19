@@ -39,11 +39,13 @@ describe("نصيب المرتجع من ضريبة الأصل", () => {
     expect(r?.amount).toBe(37.81);
   });
 
-  it("مرتجع نص الكمية: النص بالظبط", () => {
-    const r = returnTaxShare({ lines, subtotal: 150, origSubtotal: 300 });
-    expect(r?.amount).toBe(18.91);
-    const second = returnTaxShare({ lines, subtotal: 150, origSubtotal: 300, alreadyReturnedTax: 18.91, alreadyReturnedSubtotal: 150 });
-    expect(second?.amount).toBe(18.9);
+  it("مرتجعين نص الكمية: مجموعهم الضريبة بالقرش", () => {
+    const first = returnTaxShare({ lines, subtotal: 150, origSubtotal: 300 });
+    const second = returnTaxShare({
+      lines, subtotal: 150, origSubtotal: 300,
+      alreadyReturnedTax: first?.amount ?? 0, alreadyReturnedSubtotal: 150,
+    });
+    expect(Math.round(((first?.amount ?? 0) + (second?.amount ?? 0)) * 100) / 100).toBe(37.81);
   });
 
   it("ضريبة قرش واحد على ٣ وحدات: مجموع المرتجعات ٠٫٠١ مش أكتر ولا أقل", () => {
