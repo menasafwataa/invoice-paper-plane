@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { baseToTyped, countLine, stocktakeSummary, stocktakeValue, typedToBase } from "./stocktake";
+import { baseToTyped, countLine, keptOnly, stocktakeSummary, stocktakeValue, typedToBase } from "./stocktake";
 
 /**
  * الجرد بالوحدات (مينا، ١٦ ديسمبر ٢٠٢٦: «الجرد وحركة الاصناف ما اتظبطتش»).
@@ -46,6 +46,16 @@ describe("سطر الجرد: بالنظام، العدّ، الفرق", () => {
     expect(r.movedDuringCount).toBe(true);
     expect(r.diffBase).toBe(6);
     expect(r.text).toContain("فيه حركة");
+  });
+});
+
+describe("اللي فشل في الاعتماد بيفضل على الشاشة", () => {
+  it("بيفضل الصنف اللي ما اتسجلش بس", () => {
+    expect(keptOnly({ p1: 95, p2: 90, p3: 7 }, ["p2", "p3"])).toEqual({ p2: 90, p3: 7 });
+  });
+
+  it("مفيش فشل = مفيش كميات فاضلة", () => {
+    expect(keptOnly({ p1: 95 }, [])).toEqual({});
   });
 });
 

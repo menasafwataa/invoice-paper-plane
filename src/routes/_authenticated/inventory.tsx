@@ -32,7 +32,7 @@ import { isLowStock, type Product } from "@/lib/types";
 import { stockAlertCounts, stockAlertLabel, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
-import { baseToTyped, countLine, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
+import { baseToTyped, countLine, keptOnly, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
 import { hasUnit2 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
@@ -174,27 +174,43 @@ function InventoryBody() {
     setSaving(true);
     // The counted number shows at once: a stocktake is done in a shop, and the shop is where the
     // signal is missing. It goes to the queue when it cannot reach the server, never back at him.
+    const before = new Map(changes.map((p) => [p.id, Number(p.qty)] as const));
     qc.setQueryData<Product[]>(productsQuery().queryKey, (old) => (old ? old.map((p) => (counts[p.id] !== undefined ? { ...p, qty: counts[p.id]! } : p)) : old));
-    let failed = 0;
+    const failedIds = new Set<string>();
     let queued = 0;
     for (const p of changes) {
       try {
         if ((await writeOrQueue({ op: "stock_count", args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } })) === "queued") queued++;
       } catch {
-        failed++;
+        failedIds.add(p.id);
       }
     }
     setSaving(false);
+    // **اللي ما اتسجلش بيرجع لرقمه ويفضل على الشاشة**: قبل كده كل الكميات كانت بتتمسح، فصنف واحد
+    // رفضه السيرفر كان بيخلّي الجرد كله يتكتب تاني من الأول (١٩ ديسمبر ٢٠٢٦).
+    if (failedIds.size > 0) {
+      qc.setQueryData<Product[]>(productsQuery().queryKey, (old) =>
+        old ? old.map((p) => (failedIds.has(p.id) ? { ...p, qty: before.get(p.id) ?? Number(p.qty) } : p)) : old,
+      );
+    }
     // Online: refetch. Offline: write the list to the device - invalidating there left the products
     // screen on the quantity from before the count while the stock screen already showed the new one.
     await settleStocktake(qc, await currentUserId()).catch(() => undefined);
+    if (failedIds.size > 0) {
+      // اللي فشل بس هو اللي بيفضل معدود؛ الباقي اتسجل وبيتمسح.
+      setCounts((c) => keptOnly(c, failedIds));
+      setBases((b) => keptOnly(b, failedIds));
+      setUnits((u) => keptOnly(u, failedIds));
+      setStocktake(true);
+      toast.error(t("تعذر تحديث {n} صنف — الكميات لسه على الشاشة، اعتمد تاني", { n: String(failedIds.size) }));
+      return;
+    }
     setCounts({});
     setBases({});
     setUnits({});
     setStocktake(false);
     if (draftUser) clearStocktakeDraft(draftUser);
-    if (failed) toast.error(t("تعذر تحديث {n} صنف", { n: String(failed) }));
-    else if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) وبيتحدّث لوحده", { n: String(changes.length) }));
+    if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) وبيتحدّث لوحده", { n: String(changes.length) }));
     else toast.success(t("تم اعتماد الجرد ({n} صنف)", { n: String(changes.length) }));
   };
   const s = search.trim().toLowerCase();

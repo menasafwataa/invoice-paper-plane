@@ -110,6 +110,15 @@ export function stocktakeValue(lines: SummaryLine[]): { total: number; priced: n
   return { total: round2(total), priced, unpriced };
 }
 
+/**
+ * بعد الاعتماد: الكميات اللي **ما اتسجلتش** بس هي اللي تفضل على الشاشة، عشان يعيد اعتمادها من
+ * غير ما يعدّ تاني. الكميات اللي اتسجلت بتتمسح زي ما كانت.
+ */
+export function keptOnly<T>(values: Record<string, T>, keep: Iterable<string>): Record<string, T> {
+  const ids = new Set(keep);
+  return Object.fromEntries(Object.entries(values).filter(([id]) => ids.has(id)));
+}
+
 /** ملخص قبل الاعتماد: الأصناف اللي هتتغير بس. */
 export function stocktakeSummary(lines: SummaryLine[]): string {
   const changed = lines.filter((l) => Math.abs(l.result.diffBase) > 0.0005);
