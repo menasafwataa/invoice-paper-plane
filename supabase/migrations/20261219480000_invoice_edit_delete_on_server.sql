@@ -257,10 +257,13 @@ CREATE POLICY "company invoices update" ON public.invoices FOR UPDATE TO authent
     AND public.can('invoice_edit_delete')
   );
 
+-- **الحذف زي التعديل بالحرف** (قرار مينا، ١٩ ديسمبر ٢٠٢٦): الصلاحية اسمها «تعديل وحذف الفواتير»،
+-- والمالك لما يفتحها بيفتح الحاجتين. سياسة الحذف كانت بتشترط `is_company_admin` كمان، فمندوب
+-- مفتوح المفتاح كان يقدر يعدّل فاتورته وما يقدرش يمسحها — صلاحية بتقول حاجة وبتعمل حاجة تانية.
 DROP POLICY IF EXISTS "company invoices delete" ON public.invoices;
 CREATE POLICY "company invoices delete" ON public.invoices FOR DELETE TO authenticated
   USING (
     company_id = public.my_company_id()
-    AND public.is_company_admin(company_id)
+    AND (public.is_company_admin(company_id) OR created_by = auth.uid())
     AND public.can('invoice_edit_delete')
   );

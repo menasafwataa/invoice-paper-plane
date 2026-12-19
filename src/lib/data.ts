@@ -2730,7 +2730,12 @@ export async function alertBelowCost(invoice: Invoice, items: InvoiceItem[]): Pr
   if (invoice.invoice_type !== "cash_sale" && invoice.invoice_type !== "credit_sale") return;
   const ids = [...new Set(items.map((i) => i.product_id).filter((x): x is string => !!x))];
   if (ids.length === 0) return;
-  const { data: prods } = await fromAny("products").select("id,cost_price").in("id", ids);
+  // **التكلفة من الـview، مش من العمود** (١٩ ديسمبر ٢٠٢٦): بعد `REVOKE select (cost_price)` على
+  // `products`، القراءة دي بقت بترجع `permission denied` للمندوب — والنداء فوق `.catch(() =>
+  // undefined)` بيبلعها، فالتنبيه كان بيفشل **في صمت**. الـview `products_with_cost` بتدي التكلفة
+  // للمالك والمدير بس، والمندوب بيرجعله صفر صفوف (مش خطأ) — وتنبيهه بيتكتب على السيرفر في
+  // `_notify_on_invoice` وقت الحفظ. مصدر واحد لكل دور، ومفيش فشل صامت في النص.
+  const { data: prods } = await fromAny("products_with_cost").select("id,cost_price").in("id", ids);
   const costById = new Map(
     ((prods ?? []) as Array<{ id: string; cost_price: number }>).map((p) => [
       p.id,
