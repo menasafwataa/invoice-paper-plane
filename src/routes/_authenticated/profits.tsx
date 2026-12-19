@@ -10,12 +10,12 @@ import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
 } from "@/lib/accounting";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
-import { moneyWithCurrency, currencyOf, formatQty, round2, formatPct } from "@/lib/format";
+import { moneyWithCurrency, currencyOf, formatQty, round2, formatPct, formatDateTime } from "@/lib/format";
 import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
 import { marginPct, profitIsUnknown } from "@/lib/profit-rank";
 import type { Invoice } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
-import { useNotLoaded } from "@/lib/offline-status";
+import { useNotLoaded, useServedCopy } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -23,6 +23,9 @@ import { ExportXlsx } from "@/components/app/ExportXlsx";
 
 import { t } from "@/lib/i18n";
 import { useBranchView } from "@/lib/branch-view";
+
+/** مصفوفة فاضية واحدة: مرجع ثابت عشان `useMemo` ما يعيدش الحساب في كل رندر. */
+const NO_INVOICES: Invoice[] = [];
 import { filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
 import { featureUnlocked } from "@/lib/license";
@@ -66,7 +69,8 @@ function ProfitsLoaded() {
   // The same period control every other report screen uses: a day, a week, a month, two dates or
   // everything. One way of deciding which period a figure belongs to, not a second one.
   const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
-  const win = periodWindow(period);
+  // نفس عيب التقارير (٧٧): `periodWindow` بترجع كائن جديد في كل رندر، فبتخلي حساب الأرباح يعيد نفسه.
+  const win = useMemo(() => periodWindow(period), [period]);
   const range: ReportRange = win ? "custom" : "all";
   // Only the period on screen, with its lines: no more downloading every line ever written.
   const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
@@ -78,6 +82,8 @@ function ProfitsLoaded() {
   const { data: products } = useSuspenseQuery(productsQuery());
   // الصفر مش قيمة افتراضية: لو الأصناف مش على الجهاز، الأرباح تحت ناقصة ومش أصفار حقيقية.
   const productsMissing = useNotLoaded("products");
+  // نسخة البنود اللي الشاشة بتقرا منها: «قديمة» ولا «ناقصة» — الشاشة لازم تقول (عيب ٤٩).
+  const linesCopy = useServedCopy("invoices_lines_since");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const [tab, setTab] = useState<"items" | "customers">("items");
 
@@ -104,7 +110,9 @@ function ProfitsLoaded() {
     }
     return [...ids].sort();
   }, [invoices]);
-  const { data: refInvoices = [] } = useQuery(invoicesByIdsQuery(refIds));
+  const { data: refInvoicesData } = useQuery(invoicesByIdsQuery(refIds));
+  // مرجع ثابت للفاضي، وإلا الـ`useMemo` تحت بيعيد الحساب في كل رندر (عيب ٧٧).
+  const refInvoices = useMemo(() => refInvoicesData ?? NO_INVOICES, [refInvoicesData]);
 
   const { byItem, byCustomer, uncosted } = useMemo(() => {
     const byItem = new Map<string, { sold: number; profit: number; sales: number }>();
@@ -189,6 +197,13 @@ function ProfitsLoaded() {
       {productsMissing && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}
+        </p>
+      )}
+      {linesCopy && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {linesCopy.partial
+            ? t("البنود اللي على الجهاز مش مغطية الفترة كلها — الأرباح تحت ناقصة. وصّل النت وافتح الشاشة تاني.")
+            : t("أرقام من نسخة محفوظة — {at}", { at: formatDateTime(new Date(linesCopy.savedAt).toISOString()) })}
         </p>
       )}
       <BranchLine view={branchView} />

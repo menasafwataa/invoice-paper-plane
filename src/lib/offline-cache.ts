@@ -1445,9 +1445,15 @@ export function isOfflineNow(): boolean {
 export interface ServedCopy {
   key: string;
   savedAt: number;
+  /**
+   * النسخة اللي على الجهاز مش مغطية كل اللي الشاشة طلبته (فترة أطول، أو صفوف الشاشات بس).
+   * `savedAt` لوحده بيقول «قديمة»؛ العلامة دي بتقول «ناقصة كمان»، والحاجة اللي الشاشة بتحتاجها
+   * عشان رقم الناقص ما يتقريش كأنه كامل (عيب ٤٩).
+   */
+  partial?: boolean;
 }
 
-const servedCopies = new Map<string, number>();
+const servedCopies = new Map<string, { savedAt: number; partial: boolean }>();
 const servedListeners = new Set<() => void>();
 
 function notifyServed(): void {
@@ -1475,13 +1481,13 @@ let servedCopiesList: ServedCopy[] | null = null;
 export function servedCopiesSnapshot(): ServedCopy[] {
   if (servedCopiesList) return servedCopiesList;
   servedCopiesList = [...servedCopies.entries()]
-    .map(([key, savedAt]) => ({ key, savedAt }))
+    .map(([key, c]) => ({ key, savedAt: c.savedAt, ...(c.partial ? { partial: true } : {}) }))
     .sort((a, b) => a.savedAt - b.savedAt);
   return servedCopiesList;
 }
 
-export function markServedFromDevice(key: string, savedAt: number): void {
-  markServed(key, savedAt);
+export function markServedFromDevice(key: string, savedAt: number, opts?: { partial?: boolean }): void {
+  markServed(key, savedAt, opts?.partial === true);
 }
 
 /** Forgets every copy marked as served. For tests: the record is process-wide on purpose. */
@@ -1498,12 +1504,23 @@ export function resetServedCopies(): void {
  * the current time is how yesterday's figures came back labelled as today's.
  */
 export function servedSavedAt(key: string): number | undefined {
-  return servedCopies.get(key);
+  return servedCopies.get(key)?.savedAt;
 }
 
-function markServed(key: string, savedAt: number): void {
-  if (servedCopies.get(key) === savedAt) return;
-  servedCopies.set(key, savedAt);
+/**
+ * اللي الشاشة شايفاه من الجهاز لهذا المفتاح: وقت الحفظ وهل هو ناقص.
+ * `undefined` يعني السيرفر جاوب (مش نسخة).
+ */
+export function servedCopyOf(key: string): ServedCopy | undefined {
+  const c = servedCopies.get(key);
+  if (!c) return undefined;
+  return { key, savedAt: c.savedAt, ...(c.partial ? { partial: true } : {}) };
+}
+
+function markServed(key: string, savedAt: number, partial = false): void {
+  const was = servedCopies.get(key);
+  if (was && was.savedAt === savedAt && was.partial === partial) return;
+  servedCopies.set(key, { savedAt, partial });
   servedCopiesList = null;
   notifyServed();
 }

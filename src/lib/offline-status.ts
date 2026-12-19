@@ -33,6 +33,17 @@ export function useServedSavedAt(key: string): number | undefined {
   return copies.find((c) => c.key === key)?.savedAt;
 }
 
+/**
+ * النسخة اللي على الشاشة لهذا المفتاح: وقتها وهل هي ناقصة. `undefined` يعني السيرفر جاوب.
+ *
+ * الشاشة اللي بتطبع فلوس بتحتاج الاتنين: «قديمة» حاجة و«ناقصة» حاجة تانية — رقم الفترة سنة
+ * من نسخة بتغطي ٩٠ يوم مش رقم قديم، ده رقم أصغر من الحقيقة (عيب ٤٩).
+ */
+export function useServedCopy(key: string): ServedCopy | undefined {
+  const copies = useSyncExternalStore(subscribeServedCopies, servedCopiesSnapshot, () => NO_COPIES);
+  return copies.find((c) => c.key === key);
+}
+
 /** When the server last answered a read on this device. 0 means never. */
 export function useLastSyncedAt(): number {
   return useSyncExternalStore(subscribeLastLive, lastLiveAtSnapshot, () => 0);

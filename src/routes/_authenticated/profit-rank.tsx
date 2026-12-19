@@ -13,6 +13,7 @@ import { BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { useNotLoaded } from "@/lib/offline-status";
+import type { Invoice } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
 import { featureUnlocked } from "@/lib/license";
@@ -20,6 +21,9 @@ import { LockedFeature } from "@/components/app/LockedFeature";
 import { settleWithin } from "@/lib/prefetch";
 
 const RANGE_LABELS: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
+
+/** مصفوفة فاضية واحدة: مرجع ثابت عشان `useMemo` ما يعيدش الحساب في كل رندر. */
+const NO_INVOICES: Invoice[] = [];
 
 export const Route = createFileRoute("/_authenticated/profit-rank")({
   // from/to (YYYY-MM-DD) carry the exact period picked on the reports screen, so this list
@@ -80,7 +84,7 @@ function ProfitRankLoaded() {
   const { kind, range, from, to } = Route.useSearch();
   const which = kind ?? "item";
   const rangeKey: ReportRange = range ?? "month";
-  const win = rangeKey === "custom" && from && to ? { from, to } : null;
+  const win = useMemo(() => (rangeKey === "custom" && from && to ? { from, to } : null), [rangeKey, from, to]);
   const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(rangeKey, new Date(), win)));
   // Unsent sales count here too, so the list adds up to the number on the card.
   const pending = usePendingInvoices();
@@ -96,7 +100,9 @@ function ProfitRankLoaded() {
     }
     return [...ids].sort();
   }, [withPending]);
-  const { data: refInvoices = [] } = useQuery(invoicesByIdsQuery(refIds));
+  const { data: refInvoicesData } = useQuery(invoicesByIdsQuery(refIds));
+  // مرجع ثابت للفاضي: `= []` بيعمل مصفوفة جديدة كل رندر فيعيد حساب الترتيب كله (عيب ٧٧).
+  const refInvoices = useMemo(() => refInvoicesData ?? NO_INVOICES, [refInvoicesData]);
   // The ranking is about the branch on screen: an owner or manager working in one branch must not
   // find another branch's item at the top of his list. A rep's rows already come back as his own.
   const invoices = useMemo(

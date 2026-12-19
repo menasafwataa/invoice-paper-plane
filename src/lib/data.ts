@@ -1442,7 +1442,10 @@ async function invoicesWithLinesSinceRows(fromIso: string | null): Promise<Invoi
       if (mirrorRows) return mirrorRows;
       const onDevice = await invoicesWithLinesFromDevice(fromIso);
       if (onDevice.length === 0) return undefined;
-      markServedFromDevice("invoices_lines_since", Date.now());
+      // **علامة «ناقصة»**: الصفوف دي من مخزن الشاشات — اللي اتحمّل على الجهاز بس، مش الفترة
+      // كلها. كانت بتتعلم «خدم من الجهاز» بلا ما تقول إنها ناقصة، فشاشة التقارير تعرض مبيعات
+      // الفترة كأنها كاملة وهي جزء (عيب ٤٩، ١٩ ديسمبر ٢٠٢٦).
+      markServedFromDevice("invoices_lines_since", Date.now(), { partial: true });
       return onDevice;
     };
     if (isOfflineNow()) {

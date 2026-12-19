@@ -8,7 +8,7 @@ import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinc
 import { Money, ProfitMoney, moneyTone, profitTone } from "@/components/app/Money";
 import { supabase } from "@/integrations/supabase/client";
 import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, usePendingWrites } from "@/lib/pending";
-import { useNotLoaded } from "@/lib/offline-status";
+import { useNotLoaded, useServedCopy } from "@/lib/offline-status";
 import { readLinesMirror } from "@/lib/offline-cache";
 import { moneyListsOnDevice } from "@/lib/paper-account";
 import { agingBuckets, buildReport, directionOf, inRange, invoiceDiscountOf, purchasesInRange, reportFromIso, type ReportRange,
@@ -80,13 +80,23 @@ function Reports() {
   return <ReportsBody />;
 }
 
+/** مصفوفة فاضية واحدة للبرنامج كله — عشان ما تتغيرش هويتها في كل رندر. */
+const NO_INVOICES: Invoice[] = [];
+
 function ReportsBody() {
   const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
   // Sales and purchases are two reports, not one mixed sheet: he asked for them apart.
   const [reportKind, setReportKind] = useState<"sales" | "purchases">("sales");
   // The report that was copied to the clipboard, shown when the device cannot open a share sheet.
   const [sharePreview, setSharePreview] = useState<string | null>(null);
-  const win = periodWindow(period);
+  /**
+   * **`win` ثابتة لهذه الفترة** (عيب ٧٧، ١٩ ديسمبر ٢٠٢٦).
+   *
+   * `periodWindow` بترجع كائن جديد في كل نداء، وكانت بتتحسب في جسم المكوّن — فبتخلي `useMemo`
+   * بتاع `buildReport` يعيد الحساب في كل رندر: كل حرف في خانة الملاحظة كان بيمشي على ١٠ آلاف
+   * فاتورة و٦٧ ألف بند. الحساب مرة لكل تغيير في الفترة أو المدخلات.
+   */
+  const win = useMemo(() => periodWindow(period), [period]);
   // Everything but «الكل» is a chosen window; the report reads the window, not a preset name.
   const range: ReportRange = win ? "custom" : "all";
   const periodLabel = periodLabelOf(period);
@@ -210,6 +220,14 @@ function ReportsBody() {
   // «آجل مستحق» بيتحسب على الجهاز لما السيرفر ما يغطيش كل الأطراف: لو الفواتير أو السندات نفسها
   // مش محمّلة، `owedTotal` بيجمع من [] ويطلع رقم أقل من الحقيقي. الرقم بيبقى «غير متاح».
   const invoicesMissing = useNotLoaded("invoices");
+  /**
+   * **نسخة البنود اللي الشاشة بتقرا منها** (عيب ٤٩، ١٩ ديسمبر ٢٠٢٦).
+   *
+   * الشاشة كانت بتعرف إن قايمة كاملة ناقصة، ومش بتعرف إن اللي في إيدها نسخة من الجهاز — ولا إن
+   * النسخة دي بتغطي جزء من الفترة. فتقْرير «سنة» على جهاز شايل ٩٠ يوم كان بيعرض رقم صغير بنفس
+   * الثقة، بلا كلمة واحدة.
+   */
+  const linesCopy = useServedCopy("invoices_lines_since");
   // والأطراف كمان: «آجل مستحق» بيتجمع على العملاء، فمن غيرهم الرقم ناقص حتى لو الفواتير والسندات موجودة.
   const owedListsMissing =
     partiesMissing ||
@@ -229,9 +247,18 @@ function ReportsBody() {
     partiesMissing ? t("العملاء") : "",
   ].filter(Boolean) as string[];
   const figuresIncomplete = missingLists.length > 0;
-  const incompleteNote = figuresIncomplete
-    ? t("{v0} مش محمّلة على الجهاز — الأرقام ناقصة", { v0: missingLists.join("، ") })
+  const linesNote = linesCopy
+    ? linesCopy.partial
+      ? t("البنود اللي على الجهاز مش مغطية الفترة كلها — الأرقام ناقصة. وصّل النت وافتح التقرير تاني.")
+      : t("أرقام من نسخة محفوظة — {at}", { at: formatDateTime(new Date(linesCopy.savedAt).toISOString()) })
     : "";
+  const incompleteNote = [
+    missingLists.length ? t("{v0} مش محمّلة على الجهاز — الأرقام ناقصة", { v0: missingLists.join("، ") }) : "",
+    linesNote,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const figuresPartial = figuresIncomplete || !!linesNote;
   // The month the target is measured on is the Cairo month, the same one the database counts in.
   const monthKey = cairoMonth(now);
   const monthFrom = firstOfMonth(monthKey);
@@ -263,7 +290,13 @@ function ReportsBody() {
     }
     return [...ids].sort();
   }, [allInvoices]);
-  const { data: refInvoices = [] } = useQuery(invoicesByIdsQuery(refIds));
+  const { data: refInvoicesData } = useQuery(invoicesByIdsQuery(refIds));
+  /**
+   * **مرجع ثابت للفاضي** (عيب ٧٧): `const { data = [] } = useQuery(...)` بيعمل مصفوفة جديدة في كل
+   * رندر، فبتدخل في مصفوفة اعتماديات `buildReport` وتخليها تحسب في كل رندر. المصفوفة الواحدة دي
+   * بتخلي الحساب مرة واحدة لكل تغيير حقيقي في المستندات.
+   */
+  const refInvoices = useMemo(() => refInvoicesData ?? NO_INVOICES, [refInvoicesData]);
   /**
    * التقرير بيتحسب مرة لكل تغيير في مدخلاته، مش في كل رندر.
    *
@@ -509,7 +542,7 @@ function ReportsBody() {
           storeName={settings.store_name || t("مبيعاتي")}
           logo={logoSrc(settings.logo_path)}
           contact={[settings.phone, settings.address].filter(Boolean).join(" — ")}
-          incomplete={figuresIncomplete || invoicesMissing || paymentsMissing}
+          incomplete={figuresPartial || invoicesMissing || paymentsMissing}
           unlocked={profitUnlocked}
         />
       )}
