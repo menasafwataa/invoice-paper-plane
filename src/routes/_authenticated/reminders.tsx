@@ -70,7 +70,12 @@ function RemindersLoaded() {
   // **قايمة مش على الجهاز ≠ صفر دين**: `agingBuckets` بتاخد `?? []`، فأي فاتورة أو سند مش
   // متحمّل كان بيتحسب صفر — عميل عليه ٥٠٠٠ كان بيطلع «مفيش حد يستاهل تذكير» والإشعار اليومي
   // بيتظبط على صفر (١٨ ديسمبر ٢٠٢٦).
-  const listsMissing = useNotLoaded("customers") || useNotLoaded("invoices") || useNotLoaded("payments");
+  // كل نداء لوحده: `a || b || c` بيقصّر، فلو الأول true التاني والتالت ما بيتنادوش — هوك تحت شرط،
+  // وترتيب الهوكس بيتغيّر من رسمة للتانية (١٩ ديسمبر ٢٠٢٦).
+  const customersMissing = useNotLoaded("customers");
+  const invoicesMissing = useNotLoaded("invoices");
+  const paymentsMissing = useNotLoaded("payments");
+  const listsMissing = customersMissing || invoicesMissing || paymentsMissing;
   const rows = useMemo(() => {
     const invByParty = new Map<string, Invoice[]>();
     for (const inv of invoices) {
