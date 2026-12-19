@@ -17,9 +17,9 @@ import type { WriteOp } from "./write-queue";
  */
 const KEYS: Record<WriteOp["op"], readonly string[]> = {
   // Money: the voucher itself, the party's own history, and the figures the server owns.
-  payment: ["payments", "party_payments", "party_balances", "party_aging", "home_summary", "activity_log", "notifications", "member_cash"],
-  payment_update: ["payments", "party_payments", "party_balances", "party_aging", "home_summary", "activity_log", "notifications", "member_cash"],
-  payment_delete: ["payments", "party_payments", "party_balances", "party_aging", "home_summary", "activity_log", "notifications", "member_cash"],
+  payment: ["payments", "party_payments", "party_balances", "party_aging", "home_summary", "doc_counts", "activity_log", "notifications", "member_cash"],
+  payment_update: ["payments", "party_payments", "party_balances", "party_aging", "home_summary", "doc_counts", "activity_log", "notifications", "member_cash"],
+  payment_delete: ["payments", "party_payments", "party_balances", "party_aging", "home_summary", "doc_counts", "activity_log", "notifications", "member_cash"],
   // Expenses move the rep's cash in hand and the activity log.
   expense: ["expenses", "activity_log", "member_cash"],
   expense_update: ["expenses", "activity_log", "member_cash"],
@@ -61,7 +61,7 @@ const KEYS: Record<WriteOp["op"], readonly string[]> = {
   party: ["customers", "suppliers", "party_balances", "party_aging"],
   party_delete: ["customers", "suppliers", "party_balances", "party_aging"],
   // A deleted invoice takes its stock back and leaves the customer's balance different.
-  invoice_delete: ["party_balances", "party_aging", "home_summary", "products", "product_stock", "activity_log", "doc_counts"],
+  invoice_delete: ["invoices", "invoices_full", "party_balances", "party_aging", "home_summary", "products", "product_stock", "activity_log", "doc_counts"],
   // The company and its people.
   company_name: ["team"],
   member_role: ["team"],
@@ -89,6 +89,21 @@ export function keysForOps(ops: ReadonlyArray<WriteOp["op"]>): string[] {
  * `invalidateQueries` re-runs what is on screen; a list that is not on screen keeps its copy until
  * something opens it — which is what keeps the device copy the source the screens read.
  */
+/**
+ * الأرقام اللي السيرفر وحده عارفها، واللي قراءتها رخيصة: أرصدة الأطراف، أعمارها، وعدّاد المستندات.
+ *
+ * `invalidateQueries` بتعلّم القايمة «قديمة» وخلاص؛ اللي مش على الشاشة بيفضل بنسخته القديمة لحد ما
+ * حاجة تفتحه. والعدّاد بالذات هو اللي بيقول «فيه كام لسه ما نزلش» — فلو فضل قديم، الشاشة تقول
+ * «فيه ٠» والجهاز ناقصه مستند (بلاغ المراجعة، ٢٠ ديسمبر). دي قراءة عدّاد/دالة واحدة لكل واحدة،
+ * مش تنزيل قايمة.
+ */
+const FIGURE_KEYS: readonly string[] = ["party_balances", "party_aging", "doc_counts"];
+
 export function refreshLandedWrites(qc: QueryClient, ops: ReadonlyArray<WriteOp["op"]>): void {
-  for (const key of keysForOps(ops)) void qc.invalidateQueries({ queryKey: [key] });
+  const keys = keysForOps(ops);
+  for (const key of keys) void qc.invalidateQueries({ queryKey: [key] });
+  for (const key of keys) {
+    if (!FIGURE_KEYS.includes(key)) continue;
+    void qc.refetchQueries({ queryKey: [key], type: "all" }).catch(() => undefined);
+  }
 }

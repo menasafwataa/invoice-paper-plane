@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createSyncScheduler, SYNC_GAP_MS, SYNC_MAX_WAIT_MS, SYNC_QUIET_MS } from "./sync-scheduler";
+import { keysForOps } from "./sync-refresh";
 
 /**
  * P56: the background sync, out of the way.
@@ -243,7 +244,12 @@ describe("what is read again is what the landed writes changed", () => {
   it("a landed expense, party or item does not pull the invoice history", () => {
     const map = read("src/lib/sync-refresh.ts");
     const table = map.slice(map.indexOf("const KEYS:"), map.indexOf("/** Every list the given landed writes"));
-    expect(table).not.toContain('"invoices"');
+    // **بالأوب نفسه، مش بالنص كله** (٢٠ ديسمبر ٢٠٢٦): الحارس كان بيمنع كلمة "invoices" في الجدول
+    // كله، فكان بيمنع كمان إن حذف فاتورة يقول إن تاريخ الفواتير اتغيّر — وهو ده بالظبط اللي بيسيب
+    // القايمة والأرصدة على صف اتشال. القاعدة المقصودة: الكتابة اللي مش على فاتورة ما تنزّلش تاريخ
+    // الفواتير؛ الكتابة على فاتورة بتقول إنه اتغيّر.
+    expect(keysForOps(["expense", "party", "product", "payment", "stock_movement", "sheet_import"])).not.toContain("invoices");
+    expect(keysForOps(["invoice_delete"])).toContain("invoices");
     // ...but each op still names the lists it does change.
     expect(table).toContain('expense: ["expenses"');
     expect(table).toContain('party: ["customers", "suppliers"');

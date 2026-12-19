@@ -1,13 +1,31 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice, InvoiceItem } from "./types";
-import { markOfflineStale, readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { markOfflineStale, markListLive, readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 
 /** What the screens keep in the query cache about invoices, and how to keep it right after a delete. */
 
-/** Cached lists of invoice headers, by exact key. */
-const EXACT_LISTS: Array<readonly unknown[]> = [["invoices"], ["invoices_full"]];
-/** Cached lists keyed with a parameter (page size, party, period). */
-const PREFIX_LISTS = ["invoices_recent", "invoices_page", "party_invoices", "invoices_lines_since"];
+/**
+ * كل قايمة فواتير في الكاش، بأول جزء من مفتاحها.
+ *
+ * **المفتاح مش اسم القايمة لوحده** (٢٠ ديسمبر ٢٠٢٦): تاريخ الفواتير هو `["invoices", scopeKey()]`
+ * و`scopeKey()` بترجّع `owner`/`manager`/`self`/`none`، والصفحة هي `["invoices_page", 300, scope]`،
+ * وكشف الطرف `["party_invoices", id]`. القراءة بالمفتاح الكامل `["invoices"]` مكانت بتلاقي
+ * حاجة أبدًا — فالصف اللي السيرفر رجّعه بعد الحفظ مكان بيتكتب في التاريخ اللي الأرصدة بتتجمع منه.
+ * وده بالظبط اللي كان بيخلي الرقم يرجع لورا لحظة ما الفاتورة تخرج من الطابور (بلاغ المراجعة،
+ * ٢٠ ديسمبر: قايمة العملاء ١٤٠ والصح ٥٤٠، والفواتير ٣/٧٥٠ والصح ٤/٦٠٠).
+ */
+const LIST_KEYS = ["invoices", "invoices_full", "invoices_recent", "invoices_page", "party_invoices", "invoices_lines_since"] as const;
+
+/** يمرّ على كل نسخة محفوظة من قوايم الفواتير ويطبّق التغيير عليها. */
+function eachListCopy(qc: QueryClient, apply: (rows: Invoice[]) => Invoice[]): void {
+  for (const name of LIST_KEYS) {
+    for (const query of qc.getQueryCache().findAll({ queryKey: [name] })) {
+      const rows = query.state.data;
+      if (!Array.isArray(rows)) continue;
+      qc.setQueryData<Invoice[]>(query.queryKey, apply(rows as Invoice[]));
+    }
+  }
+}
 
 /**
  * Drops a deleted invoice from the lists already on the device, so the screens show the right
@@ -15,9 +33,7 @@ const PREFIX_LISTS = ["invoices_recent", "invoices_page", "party_invoices", "inv
  * activity) are refreshed separately by refreshAfterInvoiceChange.
  */
 export function forgetInvoice(qc: QueryClient, id: string): void {
-  const keep = (rows: Invoice[] | undefined) => (rows ? rows.filter((row) => row.id !== id) : rows);
-  for (const key of EXACT_LISTS) qc.setQueryData<Invoice[]>(key, keep);
-  for (const prefix of PREFIX_LISTS) qc.setQueriesData<Invoice[]>({ queryKey: [prefix] }, keep);
+  eachListCopy(qc, (rows) => rows.filter((row) => row.id !== id));
   qc.removeQueries({ queryKey: ["invoice", id] });
   qc.removeQueries({ queryKey: ["invoice_returns", id] });
 }
@@ -35,14 +51,7 @@ export function rememberInvoice(qc: QueryClient, invoice: Invoice): void {
     const rest = rows.filter((row) => row.id !== invoice.id);
     return [invoice, ...rest].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   };
-  for (const key of EXACT_LISTS) {
-    if (qc.getQueryData(key) !== undefined) qc.setQueryData<Invoice[]>(key, (rows) => (rows ? put(rows) : rows));
-  }
-  for (const prefix of PREFIX_LISTS) {
-    for (const query of qc.getQueryCache().findAll({ queryKey: [prefix] })) {
-      qc.setQueryData<Invoice[]>(query.queryKey, (rows) => (rows ? put(rows) : rows));
-    }
-  }
+  eachListCopy(qc, put);
 }
 
 /**
@@ -90,7 +99,9 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
   await writeOfflineEntry(userId, name, { data: rows, savedAt: Date.now(), queryKey: ["party_invoices", row.party_id] } as never);
   // والقايمة نفسها: نسخة «صفحة الفواتير» المحفوظة كانت بتفضل من غير الصف الجديد، فبعد إعادة تحميل
   // الصفحة الفاتورة تختفي لحد ما التنزيل يجيبها تاني — والمستخدم يفتكرها ضاعت ويعيد إدخالها.
-  for (const listName of ["invoices_page", "invoices_recent"]) {
+  // **وتاريخ الفواتير كمان** (`invoices`/`invoices_full`): منه بتتجمع الأرصدة على الجهاز، وكان
+  // بيفضل من غير الصف الجديد، فأول إعادة فتح للبرنامج كان الرصيد يرجع للي قبل الفاتورة.
+  for (const listName of ["invoices", "invoices_full", "invoices_page", "invoices_recent"]) {
     const listCopy = await readOfflineEntry<Invoice[]>(listName, userId).catch(() => undefined);
     if (!Array.isArray(listCopy)) continue;
     const listRows = [row, ...listCopy.filter((x) => x?.id !== row.id)].sort((a, b) =>
@@ -98,7 +109,10 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
     );
     await writeOfflineEntry(userId, listName, { data: listRows, savedAt: Date.now(), queryKey: [listName] } as never);
   }
-  void markOfflineStale(["party_balances", "party_aging", "home_summary", "invoices_recent", "invoices_page"], userId).catch(() => undefined);
+  void markOfflineStale(
+    ["party_balances", "party_aging", "home_summary", "doc_counts", "invoices", "invoices_full", "invoices_recent", "invoices_page"],
+    userId,
+  ).catch(() => undefined);
 }
 
 /**
@@ -108,11 +122,20 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
  */
 export function refreshAfterInvoiceChange(qc: QueryClient): void {
   const keys = [
+    "invoices",
+    "invoices_full",
     "party_balances",
     "party_invoices",
     "party_payments",
     "party_aging",
     "home_summary",
+    // عدّاد المستندات على السيرفر: هو اللي بيقول للشاشة «فيه كام لسه ما نزلش». من غيره الشاشة
+    // كانت تقول «فيه ٠ لسه ما نزلش» والجهاز ناقصه مستند — يعني بتقول للمستخدم إن البيانات كاملة
+    // وهي ناقصة (بلاغ المراجعة، ٢٠ ديسمبر).
+    "doc_counts",
+    // `save_invoice` بتعمل العميل لو ما كانش موجود، فالقايمة اسمها لازم تتقرا تاني كمان.
+    "customers",
+    "suppliers",
     "products",
     "product_stock",
     "stock_transfers",
@@ -136,10 +159,16 @@ export function refreshAfterInvoiceChange(qc: QueryClient): void {
  * what keeps the screens, and the copy written on the device, on one number.
  */
 export function refreshBalancesNow(qc: QueryClient): void {
-  for (const key of ["party_balances", "party_aging", "home_summary"]) {
+  for (const key of ["party_balances", "party_aging", "home_summary", "doc_counts"] as const) {
     // refetchQueries, not invalidateQueries: invalidation only re-runs a query a screen is showing,
     // and a list that is not on screen kept the figure from before the sale or the voucher.
-    void qc.refetchQueries({ queryKey: [key], type: "all" }).catch(() => undefined);
+    void qc
+      .refetchQueries({ queryKey: [key], type: "all" })
+      // The read landed: the figures on the screens are the server's again, so the strip that says
+      // they are from a saved copy comes down. A read that failed is marked by withOfflineFallback
+      // itself (it serves the device copy and says so), which is the honest state.
+      .then(() => markListLive(key))
+      .catch(() => undefined);
   }
 }
 

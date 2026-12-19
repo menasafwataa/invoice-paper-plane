@@ -4,23 +4,28 @@ import { forgetInvoice, refreshAfterMoneyChange, refreshBalancesNow } from "./in
 
 const inv = (id: string) => ({ id, number: id }) as never;
 
+/**
+ * المفاتيح هنا هي **شكل المفاتيح اللي البرنامج بيستخدمها فعلًا** (فيها النطاق: owner/manager/self).
+ * كانت مكتوبة `["invoices"]` بالمفتاح الناقص، فالحارس كان بيعدّي والفاتورة المحفوظة مكانت بتوصل
+ * لتاريخ الفواتير أصلًا (عيب المراجعة، ٢٠ ديسمبر ٢٠٢٦).
+ */
 describe("forgetInvoice", () => {
   it("drops the deleted invoice from every cached list and keeps the rest", () => {
     const qc = new QueryClient();
-    qc.setQueryData(["invoices"], [inv("a"), inv("b")]);
+    qc.setQueryData(["invoices", "owner"], [inv("a"), inv("b")]);
     qc.setQueryData(["invoices_full"], [inv("a"), inv("b")]);
-    qc.setQueryData(["invoices_recent"], [inv("a"), inv("b")]);
-    qc.setQueryData(["invoices_page", 300], [inv("a"), inv("b")]);
+    qc.setQueryData(["invoices_recent", "owner"], [inv("a"), inv("b")]);
+    qc.setQueryData(["invoices_page", 300, "owner"], [inv("a"), inv("b")]);
     qc.setQueryData(["party_invoices", "p1"], [inv("a"), inv("b")]);
     qc.setQueryData(["invoice", "a"], { id: "a" });
     qc.setQueryData(["invoice_returns", "a"], [inv("r1")]);
 
     forgetInvoice(qc, "a");
 
-    expect(qc.getQueryData(["invoices"])).toEqual([inv("b")]);
+    expect(qc.getQueryData(["invoices", "owner"])).toEqual([inv("b")]);
     expect(qc.getQueryData(["invoices_full"])).toEqual([inv("b")]);
-    expect(qc.getQueryData(["invoices_recent"])).toEqual([inv("b")]);
-    expect(qc.getQueryData(["invoices_page", 300])).toEqual([inv("b")]);
+    expect(qc.getQueryData(["invoices_recent", "owner"])).toEqual([inv("b")]);
+    expect(qc.getQueryData(["invoices_page", 300, "owner"])).toEqual([inv("b")]);
     expect(qc.getQueryData(["party_invoices", "p1"])).toEqual([inv("b")]);
     expect(qc.getQueryData(["invoice", "a"])).toBeUndefined();
     expect(qc.getQueryData(["invoice_returns", "a"])).toBeUndefined();
