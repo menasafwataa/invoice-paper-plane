@@ -212,7 +212,11 @@ export const INVOICE_DOWNLOAD_COLS =
   // ومن غير فرع الفاتورة ما ينفعش نفلتر على الفرع. عمود صغير على كل صف.
     // `discount_kind`/`discount_pct`: الشاشة بتكتبهم والقاعدة بتخزنهم، وكانوا ناقصين من أعمدة التنزيل —
   // ففاتورة بخصم نسبة ترجع من نسخة الجهاز «مبلغ»، وتعديل الكمية يحسب الخصم غلط (١٨ ديسمبر ٢٠٢٦).
-  "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,discount_kind,discount_pct,extra_total,extra_charges,total,paid_amount,paid_parts,notes,ref_invoice_id,stock_applied,warehouse_id,company_id,created_by,branch_id";
+    // **`refund_kind`/`refund_cash`** (١٩ ديسمبر ٢٠٢٦): المرتجع بيقول فلوسه رجعت إزاي، والكاش اللي اترد
+  // قبل كده على نفس الفاتورة الأصلية بيتخصم من المتاح. وكانوا ناقصين من أعمدة التنزيل — فالمعاينة
+  // كانت بتقرا الكاش السابق **صفر**: مرتجع كاش ١٠٠ بعد مرتجع كاش ١٠٠ تاني على أصل مدفوع ١٢٠،
+  // القاعدة بترجّع ٢٠ والنسخة المحلية بتقول ١٠٠ (فرق ٨٠).
+  "id,number,created_at,invoice_type,party_id,party_name,party_phone,subtotal,discount,discount_kind,discount_pct,extra_total,extra_charges,total,paid_amount,paid_parts,refund_kind,refund_cash,notes,ref_invoice_id,stock_applied,warehouse_id,company_id,created_by,branch_id";
 /**
  * The line, as the phone needs it: what the paper prints, what the profit is counted from, and what
  * ties it to its invoice and product. `promo_id/kind` and `created_at` (the invoice carries the date)
