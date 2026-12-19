@@ -140,6 +140,14 @@ export type QueuedWrite = WriteOp & {
   nextAttemptAt?: number;
   /** It has been refused `WRITE_MAX_ATTEMPTS` times: it stops hiding and asks for him, with its reason. */
   stuck?: boolean;
+  /**
+   * **رفض دائم — الحركة مستنية تدخّل صاحبها** (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * `NotAllowedError` (RLS رجّعت صفر صفوف) أو `42501` مش رفض هيعدّي لوحده: السيرفر مش هيغيّر رأيه
+   * كل دقيقة. الحركة بتفضل في الطابور بالسبب، وما بتتعادش لوحدها (ممنوع دوامة إعادة محاولة على
+   * رفض دائم)، وبتظهر في «المستندات المعلّقة» لحد ما صاحبها يدوس «جرّب تاني» أو يمسحها.
+   */
+  refused?: string;
   /** The branch it was made in; sent in this branch whichever is active by then. */
   branchId?: string;
   /** الشركة اللي الحركة اتعملت فيها — بتتبعت عليها مهما كانت الشركة النشطة وقت الإرسال. */
@@ -579,6 +587,25 @@ async function rowExists(entry: QueuedWrite): Promise<boolean> {
   return Array.isArray(data) && data.length > 0;
 }
 
+/**
+ * رفض مش هيتغيّر بإعادة المحاولة: RLS رجّعت «صفر صفوف» (`NotAllowedError`)، أو القاعدة ردّت 42501.
+ *
+ * الفرق بينه وبين رفض الشبكة: الشبكة ممكن ترجع بعد دقيقة، لكن صلاحية/سياسة القاعدة ما بترجعش لوحدها.
+ * ولو عيّناه غلط، أسوأ حاجة إن الحركة تستنى تدخّل بدل ما تعيد المحاولة — وده الأمان.
+ */
+export function isPermanentRefusal(e: unknown): boolean {
+  if (!e || typeof e !== "object") return false;
+  const code = (e as { code?: string }).code;
+  if (code === "42501") return true;
+  // `instanceof` جوه try: الموديول ممكن يكون مت mocked في حارس من غير الكلاس، و`instanceof`
+  // على binding مش موجود بيرمي بدل ما يرجّع false.
+  try {
+    return e instanceof NotAllowedError;
+  } catch {
+    return false;
+  }
+}
+
 const alreadyThere = (e: unknown) => (e as { code?: string } | null)?.code === "23505" && !/_name_|lower/i.test(String((e as { message?: string }).message ?? ""));
 /**
  * **قيد تكرار على اسم طرف**: الاسم موجود في نفس الشركة. مش رفض حقيقي — السجل المطلوب موجود، بس
@@ -703,6 +730,26 @@ export function dropWrite(userId: string, qid: string): boolean {
   return true;
 }
 
+/**
+ * «جرّب تاني» على حركة مرفوضة أو واقفة: بترجّعها للطابور من أول وجديد.
+ *
+ * من غيرها الحركة المرفوضة رفضًا دائمًا كانت تقعد للأبد: `refused` بيمنع إعادة المحاولة التلقائية
+ * (وهو المطلوب)، فلازم يبقى فيه طريق يدوي — وإلا بقى العيب «مستنية للأبد» بدل «اتشالت».
+ */
+export function retryWrite(userId: string, qid: string): boolean {
+  const q = readWrites(userId);
+  let hit = false;
+  const next = q.map((w) => {
+    if (w.qid !== qid) return w;
+    hit = true;
+    const rest = { ...w };
+    delete (rest as { refused?: string }).refused;
+    return { ...rest, attempts: 0, nextAttemptAt: 0, stuck: false } as QueuedWrite;
+  });
+  if (hit) writeAll(userId, next);
+  return hit;
+}
+
 /** Drops a queued item that was never sent (deleted before it went). Returns false when none was queued. */
 export function dropQueuedProduct(userId: string, id: string): boolean {
   const q = readWrites(userId);
@@ -812,6 +859,8 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
   await uploadQueuedReceipts(userId, isOnline);
   for (const entry of [...start].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!isOnline()) break;
+    // مرفوضة رفضًا دائمًا: ما بتتعادش لوحدها. بتستنى «جرّب تاني» من صاحبها.
+    if (entry.refused) continue;
     // لسه في وقته؟ الرفض بيزوّد المهلة، والمستند بيتبعت أول ما وقته ييجي — وما بيتشالش أبدًا.
     if ((Number(entry.nextAttemptAt) || 0) > Date.now()) continue;
     // Between two documents the thread goes back to the screen: a pass over twenty queued writes
@@ -868,6 +917,23 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
       // المزامنة فشلت: السند بيفضل على الجهاز، وبيتعلم «مش مترفع» بسببه.
       if (entry.op === "payment") markPaymentSyncFailed(userId, entry.clientId, String((e as Error)?.message ?? e));
       const attempts = entry.attempts + 1;
+      /**
+       * **رفض دائم** (٢٠ ديسمبر ٢٠٢٦): الحركة بتفضل في الطابور بالسبب، وبتتعلّم `refused` فما
+       * بتتعادش لوحدها. إعادة المحاولة كل دقيقة على رفض مش هيتغيّر = دوامة تجميد، وأسوأ من إن
+       * الحركة تستنى حد يبص عليها. «جرّب تاني» في شاشة المستندات المعلّقة هي الطريق الوحيد للخروج.
+       */
+      if (isPermanentRefusal(e)) {
+        const reason = String((e as Error)?.message ?? e).trim().slice(0, 200) || "رفضه السيرفر";
+        change((list) =>
+          list.map((x) =>
+            x.qid === entry.qid ? { ...x, attempts, lastError: reason, stuck: true, refused: reason, nextAttemptAt: 0 } : x,
+          ),
+        );
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("owrite-refused", { detail: { message: reason } }));
+        }
+        continue;
+      }
       const refusal = String((e as Error)?.message ?? e).trim();
       change((list) =>
         list.map((x) =>
