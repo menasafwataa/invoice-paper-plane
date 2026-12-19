@@ -28,7 +28,7 @@ import { narrowed, viewForChoice, type BranchChoice } from "@/lib/branch-scope";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { parseNumber } from "@/lib/format";
-import { isLowStock, type Product } from "@/lib/types";
+import { formatStockQty, isLowStock, type Product } from "@/lib/types";
 import { stockAlertCounts, stockAlertLabel, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -503,7 +503,9 @@ function InventoryBody() {
                 </div>
               ) : (
                 <span className={`whitespace-nowrap text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>
-                  {stockUnknown ? "—" : formatQty(p.qty)} <span className="text-xs font-normal">{p.unit}</span>
+                  {/* **نفس الوحدة اللي شاشة الأصناف والمخازن بتعرض بيها**: صنف ٤٦ قطعة معامله ١٢
+                      كان بيتقرا هنا «٤٦ قطعة» وهناك «٣ كرتونة و ١٠ قطعة» (١٩ ديسمبر ٢٠٢٦). */}
+                  {stockUnknown ? "—" : formatStockQty(p)}
                 </span>
               )}
             </Link>
