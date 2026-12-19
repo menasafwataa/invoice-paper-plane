@@ -307,11 +307,20 @@ export function accountLines(
   // أكتر من الفاتورة. سطر «الحساب بعد الفاتورة» بقى اسمه «الباقي» لأنه هو نفسه الرصيد بعد الفاتورة.
   if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
   out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
-  if (hasParty) {
+  // **المرتجع مابيتجمعش** (١٩ ديسمبر ٢٠٢٦): «الإجمالي = السابق + الفاتورة» صح على فاتورة، وغلط على
+  // مرتجع — المرتجع بينقص الرصيد والكاش اللي رجع بيزيده. ورقة مرتجع حقيقية (رصيد سابق ١٥٠، مرتجع ٩٥،
+  // كاش رجع ٧٠) كانت تطبع «الإجمالي ٢٤٥» وتحته «الباقي ١٢٥» — رقمين متناقضين على نفس الورقة.
+  // الصح: ١٥٠ − ٩٥ + ٧٠ = ١٢٥، فسطر «الإجمالي» بيتشال على المرتجع، والكاش اللي رجع بيتكتب بسطر
+  // بيوضّح منين الفرق.
+  if (hasParty && !isReturn) {
     out.push({
       label: t("الإجمالي"),
       value: bal ? figure(round2(bal.previous + (Number(invoice.total) || 0))) : unavailable,
     });
+  }
+  if (isReturn && hasParty) {
+    const cash = Math.max(Number(invoice.refund_cash) || 0, 0);
+    if (cash > 0) out.push({ label: t("ردّ كاش"), value: money(cash) });
   }
   if (!isReturn) {
     // «المدفوع» = اللي اتحسب على الفاتورة فعلًا: مدفوعها + أي سند مربوط بيها. قبل كده كان
@@ -341,6 +350,20 @@ export function paperSide(amount: number, purchaseSide: boolean): string {
 /** مرتجع (بيع أو شراء): التأثير على الحساب مش إجمالي الفاتورة. */
 function isReturnType(type: string): boolean {
   return type === "sale_return" || type === "purchase_return";
+}
+
+/**
+ * الفوتر اللي بيتطبع تحت المستند. جملة «البضاعة المباعة لا تُرد ولا تُستبدل» على **إثبات رد** بتقول
+ * عكس المستند نفسه، وبتقف قدام العميل في اللحظة اللي هو مستلم فيها فلوسه أو بضاعته (١٩ ديسمبر ٢٠٢٦).
+ * على المرتجع بنطبع سطر الرد، وما بنطبعش فوتر البيع المخصص كمان — نفس الجملة ممكن تكون مكتوبة فيه.
+ */
+function paperFooter(
+  invoice: Invoice,
+  settings: { invoice_footer?: string | null } | null | undefined,
+  fallback: string,
+): string {
+  if (isReturnType(invoice.invoice_type)) return t("إثبات رد بضاعة — المستند ده مش فاتورة بيع");
+  return settings?.invoice_footer || fallback;
 }
 
 export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance, note?: string): string {
@@ -380,7 +403,12 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     // «الإجمالي» ٣ مرات على ٣ أرقام مختلفة (١٨ ديسمبر ٢٠٢٦).
     "" +
     (note ? `\n${note}` : "") +
-    (settings?.invoice_footer ? `\n\n${settings.invoice_footer}` : "")
+    (() => {
+      const foot = isReturnType(invoice.invoice_type)
+        ? t("إثبات رد بضاعة — المستند ده مش فاتورة بيع")
+        : settings?.invoice_footer || "";
+      return foot ? `\n\n${foot}` : "";
+    })()
   );
 }
 
@@ -562,7 +590,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
     <tr class="tot"><td></td><td></td><td>${qtyTotal}</td><td>—</td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
-    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تُرد ولا تُستبدل"))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
+    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(paperFooter(invoice, settings, t("البضاعة المباعة لا تُرد ولا تُستبدل")))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
     </td></tr></tbody></table>
   </div>`;
 }
@@ -866,7 +894,7 @@ function invoiceHtmlThermal(
     ${page && !page.last ? "" : `<div class="acc">${accRows.replace(/<div class="v">([^<]*)<\/div>/g, (_m, v) => `<div class="v">${pnum(v)}</div>`)}</div>`}
     ${note ? `<div class="ft">${escapeHtml(note)}</div>` : ""}
     ${rep ? `<div class="ft">${rep}</div>` : ""}
-    <div class="ft">${escapeHtml(settings?.invoice_footer || t("البضاعة المباعة لا تُرد ولا تُستبدل"))}</div>
+    <div class="ft">${escapeHtml(paperFooter(invoice, settings, t("البضاعة المباعة لا تُرد ولا تُستبدل")))}</div>
     ${notes}
   </div>`;
 }
