@@ -24,11 +24,15 @@ function lastDefinition(fn: string): { file: string; body: string } {
 describe("تعريفات الدوال الحية", () => {
   it("آخر تعريف لـdelete_invoice فيه حارس المرتجعات وحارس الحذف المرفوض", () => {
     const { file, body } = lastDefinition("delete_invoice");
-    // آخر تعريف بقى اللي بيرجّع `cost_price` بعد الحذف (`20261219280000`)، وجسمه هو نفس جسم
-    // `20261218200000` بحواريه — الفرق الوحيد سطر استرجاع التكلفة.
-    expect(file).toBe("20261219280000_delete_restores_cost.sql");
+    // **مش بنثبّت اسم الملف** (١٩ ديسمبر ٢٠٢٦): كل إصلاح بيعيد تعريف الدالة في ملف جديد، والاسم
+    // اللي كان متثبت هنا (`20261219280000`) خلّى الحارس يفشل لما `20261219330000` أعاد التعريف —
+    // مع إن الجسم سليم. اللي بيتحرس هو **الجسم**: الحارسين + استرجاع التكلفة + عكس المخزون.
+    expect(ORDER).toContain(`supabase/migrations/${file}`);
     expect(body).toMatch(/has returns/);
     expect(body).toMatch(/delete refused/);
     expect(body).toMatch(/GET DIAGNOSTICS/);
+    // سطر استرجاع التكلفة اللي ضاع مرة في `20261219310100` ورجع في `20261219330000`.
+    expect(body).toMatch(/cost_price\s*=/);
+    expect(body).toMatch(/_reverse_invoice_stock/);
   });
 });

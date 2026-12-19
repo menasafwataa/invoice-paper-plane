@@ -3,7 +3,6 @@ import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { getDir, getLang, t } from "./i18n";
-import { savedTaxNumber } from "./tax";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
 import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
@@ -545,8 +544,9 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     .join("");
   const qtyTotal = totalQtyText(items);
   const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
-  // الرقم الضريبي على الجهاز (قرار مينا ١٧ ديسمبر): بيطبع في هيدر الفاتورة لما يكون متسجل.
-  const taxNo = savedTaxNumber();
+  // **الرقم الضريبي اتشال من الورق** (قرار مينا، ١٩ ديسمبر ٢٠٢٦): الحقل اتشال من الإعدادات
+  // والضريبة نفسها اتشالت من الفواتير — رقم ضريبي على ورقة مالهاش ضريبة لبس. أي قيمة قديمة
+  // متسجلة على الجهاز مش بتتطبع خلاص.
   const row = (k: string, v: string, hl = false) => `<tr${hl ? ' class="hl"' : ""}><td class="k">${k}</td><td class="v">${v}</td></tr>`;
   const extras = invoiceExtras(invoice);
   const promo = promoSaved(items);
@@ -586,7 +586,6 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
       <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
-      ${taxNo ? `<div class="c">${t("الرقم الضريبي:")} ${escapeHtml(taxNo)}</div>` : ""}
       <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}</div>
       <div class="c">${iso}</div>
     </div></td></tr></thead><tbody><tr><td>
@@ -785,9 +784,6 @@ function invoiceHtmlThermal(
   // under the name instead of being squeezed beside the logo one word per line.
   const addressLine = settings?.address ? `<div class="sub">${escapeHtml(settings.address)}</div>` : "";
   const phoneLine = settings?.phone ? `<div class="sub"><span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.phone)}</span></div>` : "";
-  // نفس الرقم الضريبي على ٨٠ مم — الورقة الصغيرة لازم تقول نفس اللي بتقوله الكبيرة.
-  const taxNo = savedTaxNumber();
-  const taxLine = taxNo ? `<div class="sub">${t("الرقم الضريبي:")} <span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(taxNo)}</span></div>` : "";
   const day = new Date(invoice.created_at);
   const isoDate = formatDate(invoice.created_at);
   const partyName = invoice.party_name ? escapeHtml(invoice.party_name) : "—";
@@ -880,7 +876,7 @@ function invoiceHtmlThermal(
   const cell = (label: string, value: string, full = false) => `<div class="c${full ? " full" : ""}"><span class="k">${label}</span><span class="v">${value}</span></div>`;
 
   return `${RECEIPT_TABLE_CSS}${sizeCss()}${css}<div class="doc rc rci" dir="${getDir()}" lang="${getLang()}">
-    <div class="hdr">${logo}<div class="store">${store}</div>${addressLine}${phoneLine}${taxLine}</div>
+    <div class="hdr">${logo}<div class="store">${store}</div>${addressLine}${phoneLine}</div>
     <div class="title">${invoiceTypeLabel(invoice)}</div>
     <div class="meta">
       ${cell(t("الرقم"), invoice.number ? escapeHtml(invoiceNo(invoice.number)) : "")}
