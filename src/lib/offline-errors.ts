@@ -58,6 +58,17 @@ function isServerCode(code: unknown): boolean {
   return !(code === 20 || code === "20" || code === "ABORT_ERR");
 }
 
+/**
+ * الكلمات اللي معناها «الطلب ما وصلش للسيرفر» — في مكان واحد (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * نفس اللستة كانت مكتوبة بالإيد في خمس حتت، وكل نسخة ناقصة كلمة: `blankReason` و`isNetworkFailure`
+ * كانوا ناقصين `connection` و`lost`، و`invoiceSendProblem` و`restoreFailureReason` كمان. يعني
+ * «connection lost» — أشهر رسالة انقطاع — كانت بتخرج من التصنيف في كل مكان. اللي محتاج معنى تاني
+ * (زي `blankReason` اللي بتعتبر الإلغاء سبب من أسباب «مش على الجهاز») بيزوّد شرطه فوق دي.
+ */
+export const NETWORK_WORDS =
+  /network|connection|fetch|timeout|load failed|offline|lost|reset|refused|unreachable/i;
+
 export function isOfflineNow(e: unknown): boolean {
   return e instanceof OfflineNowError;
 }
@@ -134,12 +145,7 @@ export function isNetworkFailure(e: unknown): boolean {
    * الحالة دي هي بالظبط اللي بيحصلها الرابط لما يفصل والتليفون لسه بيقول إنه متصل (واي فاي من غير
    * إنترنت)، و`navigator.onLine` ساعتها `true` فالفحص اللي فوق مش بينقذها.
    */
-  return (
-    !isServerCode(err?.code) &&
-    /fetch|network|timeout|load failed|offline|connection|reset|refused|unreachable|lost/i.test(
-      String(err?.message ?? e),
-    )
-  );
+  return !isServerCode(err?.code) && NETWORK_WORDS.test(String(err?.message ?? e));
 }
 
 /** The words for an action that needs the connection. Arabic is the key, like every other string. */
@@ -257,11 +263,8 @@ export function blankReason(e: unknown, online: boolean = isOnline()): BlankReas
    * انقطاع في الدنيا («connection lost») ما كانتش بتتحسب رابط أصلًا: الشاشة تقول «حدث خطأ. حاول
    * مرة أخرى» بدل «الصفحة دي محتاجة نت»، وحتى والتليفون أوفلاين فعلًا.
    */
-  const looksNetworky =
-    !isServerCode(err?.code) &&
-    /fetch|network|timeout|load failed|abort|offline|connection|lost|reset|refused|unreachable/i.test(
-      String(err?.message ?? e),
-    );
+  const message = String(err?.message ?? e);
+  const looksNetworky = !isServerCode(err?.code) && (NETWORK_WORDS.test(message) || /abort/i.test(message));
   // A screen that says it needs the connection has to mean it. Being offline used to be enough on
   // its own, so every thrown error on a phone with no signal wore the connection words — a code
   // bug was reported as a network problem and the person was sent to fix a network that was fine.
@@ -417,7 +420,8 @@ export function invoiceSendProblem(e: unknown): string {
     [/duplicate key|23505/i, "الفاتورة متسجلة قبل كده على السيرفر"],
     [/could not find the function|does not exist|42883|PGRST202/i, "دالة حفظ الفاتورة لسه مش متسطبة على السيرفر — محتاجة ملف SQL"],
     [/PGRST204|column .* does not exist/i, "فيه خانة في الفاتورة لسه مش موجودة على السيرفر"],
-    [/fetch|network|timeout|load failed|abort|offline/i, "مستنية النت — هتتبعت لوحدها"],
+    [NETWORK_WORDS, "مستنية النت — هتتبعت لوحدها"],
+    [/abort/i, "مستنية النت — هتتبعت لوحدها"],
     // The server's own refusals that carry no Arabic, taken from save_invoice: each of these used to
     // arrive as «فشل الإرسال» with nothing he could act on.
     [/invalid warehouse/i, "المخزن اللي الفاتورة عليه مش موجود على السيرفر — اختار مخزن تاني"],

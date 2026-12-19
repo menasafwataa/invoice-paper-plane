@@ -101,6 +101,20 @@ describe("why an invoice did not go", () => {
     expect(invoiceSendProblem(new Error("Failed to fetch"))).toContain("النت");
   });
 
+  /**
+   * «connection lost» was in none of the four hand-written word lists in the app, so a save the
+   * link dropped read as «فشل الإرسال» and a restore the link dropped read as «سبب غير معروف».
+   */
+  it("says the connection for a lost link, and only for a lost link", () => {
+    expect(invoiceSendProblem(new Error("connection lost"))).toContain("النت");
+    expect(invoiceSendProblem(new DOMException("connection lost", "AbortError"))).toContain("النت");
+    expect(invoiceSendProblem(new Error("socket reset by peer"))).toContain("النت");
+    expect(invoiceSendProblem(Object.assign(new Error("duplicate key"), { code: "23505" }))).toContain(
+      "متسجلة",
+    );
+    expect(invoiceSendProblem(new Error("boom"))).not.toContain("النت");
+  });
+
   it("keeps a company problem a sign-in, not a refusal", () => {
     expect(invoiceSendProblem(code("no company"))).toContain("شركة");
   });
