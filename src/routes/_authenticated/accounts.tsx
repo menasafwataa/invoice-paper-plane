@@ -17,6 +17,7 @@ import { deviceAllows } from "@/lib/role-gate";
 import { usePartyBalanceMap } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/accounts")({
   head: () => ({
@@ -34,7 +35,17 @@ export const Route = createFileRoute("/_authenticated/accounts")({
   component: Accounts,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * الحسابات والأرصدة: صلاحية «أرصدة العملاء».
+ */
 function Accounts() {
+  const denied = useDenied("party_balances", "الحسابات");
+  if (denied) return denied;
+  return <AccountsBody />;
+}
+
+function AccountsBody() {
   const { user } = Route.useRouteContext();
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   // قايمة الأطراف مش على الجهاز: الأرصدة تحت ناقصة، والسطر بيقول كده بدل ما تبقى أصفار.

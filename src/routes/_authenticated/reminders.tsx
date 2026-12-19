@@ -19,6 +19,7 @@ import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, us
 import { markReminded, readPrefs, savePrefs, todayReminders, type ReminderRow } from "@/lib/reminders";
 import { consumeReminderOpen, pushReminderCount, requestNotificationPermission, syncDailyReminder } from "@/lib/reminder-notify";
 import { t } from "@/lib/i18n";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/reminders")({
   head: () => ({
@@ -43,7 +44,17 @@ function reminderText(row: ReminderRow, store: string, owed: string): string {
   );
 }
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * التذكيرات: صلاحية «التحصيلات».
+ */
 function RemindersPage() {
+  const denied = useDenied("collections", "التذكيرات");
+  if (denied) return denied;
+  return <RemindersPageBody />;
+}
+
+function RemindersPageBody() {
   return <RemindersLoaded />;
 }
 

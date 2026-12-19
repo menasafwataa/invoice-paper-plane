@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { t } from "@/lib/i18n";
+import { useAllowed } from "@/components/app/NotAllowed";
 import { BarChart3, Home, Package, Settings, ShoppingCart, Users } from "lucide-react";
 
 const TABS = [
@@ -12,10 +13,30 @@ const TABS = [
 ] as const;
 
 export function BottomNav() {
+  /**
+   * التابات اللي ليها صلاحية: المخزون والحسابات والتقارير والإعدادات.
+   * الصلاحية مقفولة ⇒ التاب مش موجود (مش موجود ومعطّل): الشاشة اللي جواه بتقول «مش متاح لك»
+   * لو حد فتحها باللينك، لكن تاب بيفتح على منع أسوأ من تاب مش موجود.
+   * «مش معروف» (أول فتحة أوفلاين من غير نسخة) ⇒ التاب ظاهر: السيرفر لسه بيمنع البيانات.
+   */
+  const stock = useAllowed("stock");
+  const balances = useAllowed("party_balances");
+  const reports = useAllowed("reports");
+  const settings = useAllowed("settings");
+  const gated: Record<string, boolean | null> = {
+    "/inventory": stock,
+    "/accounts": balances,
+    "/reports": reports,
+    "/settings": settings,
+  };
+  const tabs = TABS.filter((tab) => gated[tab.to] !== false);
   return (
     <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 shadow-float backdrop-blur safe-bottom">
-      <ul className="mx-auto grid max-w-lg grid-cols-6">
-        {TABS.map((tab) => (
+      <ul
+        className="mx-auto grid max-w-lg"
+        style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+      >
+        {tabs.map((tab) => (
           <li key={tab.to}>
             <Link
               to={tab.to}

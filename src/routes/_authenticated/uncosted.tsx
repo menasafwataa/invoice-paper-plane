@@ -22,6 +22,7 @@ import { Button } from "@/components/ui/button";
 
 import { t } from "@/lib/i18n";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 const RANGE_LABELS: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
 
@@ -70,7 +71,17 @@ export const Route = createFileRoute("/_authenticated/uncosted")({
   component: UncostedPage,
 });
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * بنود من غير تكلفة: صلاحية «أسعار الشراء والتكلفة».
+ */
 function UncostedPage() {
+  const denied = useDenied("purchase_cost", "بنود من غير تكلفة");
+  if (denied) return denied;
+  return <UncostedPageBody />;
+}
+
+function UncostedPageBody() {
   const { range, from, to } = Route.useSearch();
   const rangeKey: ReportRange = range ?? "month";
   const win = rangeKey === "custom" && from && to ? { from, to } : null;

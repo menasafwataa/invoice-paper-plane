@@ -48,6 +48,7 @@ import { cairoDay } from "@/lib/cairo-time";
 import { writeOrQueue } from "@/lib/write-queue";
 import { PAY_METHODS } from "@/lib/pay-methods";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 /** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
 /** A cheque and a transfer carry a number; cash and a wallet do not. */
@@ -120,7 +121,17 @@ function StatementError({ error, reset }: ErrorComponentProps) {
   );
 }
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * كشف الحساب: صلاحية «أرصدة العملاء».
+ */
 function Statement() {
+  const denied = useDenied("party_balances", "كشف الحساب");
+  if (denied) return denied;
+  return <StatementBody />;
+}
+
+function StatementBody() {
   const params = Route.useParams();
   const kind: PartyKind = partyKindOf(params["kind"]);
   const isSupplier = kind === "suppliers";

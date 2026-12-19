@@ -33,6 +33,7 @@ import { advanceBalances, advancesWithQueued } from "@/lib/queued-advances";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { cairoDay } from "@/lib/cairo-time";
 import { settleWithin } from "@/lib/prefetch";
+import { useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/custody")({
   head: () => ({
@@ -61,7 +62,17 @@ export const Route = createFileRoute("/_authenticated/custody")({
 /** The Cairo calendar day, not the UTC one and not the device's: a sale at 1 AM belongs to that morning. */
 const localDay = (iso: string): string => cairoDay(iso);
 
+/**
+ * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
+ * العهدة: صلاحية «المخزون».
+ */
 function Custody() {
+  const denied = useDenied("stock", "العهدة");
+  if (denied) return denied;
+  return <CustodyBody />;
+}
+
+function CustodyBody() {
   const { data: advances } = useSuspenseQuery(advancesQuery());
   const branchView = useBranchView();
   // A list the device has nothing for must not read as "nothing recorded".

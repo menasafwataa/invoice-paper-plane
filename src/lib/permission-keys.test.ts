@@ -164,6 +164,11 @@ describe("الشاشات بتسأل القاعدة، مش بتخفي حاجة ل
       ["price-lists", "price_lists"],
       ["settings", "settings"],
       ["products", "products"],
+      ["accounts", "party_balances"],
+      ["balance-audit", "party_balances"],
+      ["custody", "stock"],
+      ["reminders", "collections"],
+      ["uncosted", "purchase_cost"],
     ] as const) {
       const src = read(`src/routes/_authenticated/${file}.tsx`);
       expect(src, file).toContain(`useDenied("${key}"`);

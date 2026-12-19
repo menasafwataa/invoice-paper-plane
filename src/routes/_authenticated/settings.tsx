@@ -116,7 +116,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { TeamSection } from "@/components/app/TeamSection";
 import { PermissionsSection } from "@/components/app/PermissionsSection";
 import { useSignOut } from "@/hooks/use-sign-out";
-import { useDenied } from "@/components/app/NotAllowed";
+import { useAllowed, useDenied } from "@/components/app/NotAllowed";
 
 export const Route = createFileRoute("/_authenticated/settings")({
   head: () => ({
@@ -671,6 +671,9 @@ function SettingsPageBody() {
     }
   };
 
+  // كارت «الشركة والفريق» جواه الفريق وشاشة الصلاحيات: بيتشال لمين ما عندوش صلاحية المستخدمين.
+  const canUsers = useAllowed("users");
+  const tiles = SECTIONS.filter((x) => x.key !== "company" || canUsers !== false);
   const current = SECTIONS.find((x) => x.key === sec);
   return (
     <div>
@@ -682,7 +685,7 @@ function SettingsPageBody() {
       <div className="space-y-3">
         {!current && (
           <div className="grid grid-cols-2 gap-2.5">
-            {SECTIONS.map((x) => (
+            {tiles.map((x) => (
               <Link
                 key={x.key}
                 to="/settings"

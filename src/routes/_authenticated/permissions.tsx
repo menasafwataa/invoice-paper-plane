@@ -15,6 +15,7 @@ import { teamQuery, type Membership } from "@/lib/data";
 import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
 import { formatDateTime } from "@/lib/format";
+import { isOfflineNow } from "@/lib/offline-cache";
 import { shareText } from "@/lib/share";
 import {
   ROLE_LABEL,
@@ -145,7 +146,9 @@ function PermissionsBody({
   const list = keysForScreen(keys.data);
   const rows = roleRows.data ?? [];
   const perUser = userRows.data ?? [];
-  const invites = useMemo(() => readInvites(companyId), [companyId, view]);
+  // الدعوات على الجهاز: في حالة عشان الحذف والإضافة يظهروا فورًا (useMemo بـ[view] كان بيخلي
+  // حذف دعوة وانت في نفس التاب ما يتشافش).
+  const [invites, setInvites] = useState<PermissionInvite[]>(() => readInvites(companyId));
 
   const staff = useMemo(
     () => (members as MemberRow[]).slice().sort((a, b) => (a.role === "owner" ? -1 : b.role === "owner" ? 1 : 0)),
@@ -168,7 +171,8 @@ function PermissionsBody({
       await refresh();
       return true;
     } catch (e) {
-      toast.error(userMessage(e, t("ماحصلش حفظ — جرّب تاني وانت متصل")));
+      // الصلاحيات بتتحفظ في السيرفر (القفل هناك)، فالحفظ محتاج نت — والرسالة تقول كده بالنص.
+      toast.error(isOfflineNow() ? t("محتاج نت لحفظ الصلاحيات") : userMessage(e, t("ماحصلش حفظ — جرّب تاني")));
       return false;
     } finally {
       setBusy(false);
@@ -188,13 +192,15 @@ function PermissionsBody({
         busy={busy}
         onSave={async (draft) => {
           const ok = await run(async () => {
-            addInvite(companyId, {
-              id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-              name: draft.name.trim(),
-              role: draft.role,
-              perms: draft.perms,
-              at: Date.now(),
-            });
+            setInvites(
+              addInvite(companyId, {
+                id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+                name: draft.name.trim(),
+                role: draft.role,
+                perms: draft.perms,
+                at: Date.now(),
+              }),
+            );
           }, t("اتحفظت — أول ما {name} ينضم هتلاقيه هنا بصلاحياته", { name: draft.name.trim() }));
           if (ok) setView({ k: "users" });
         }}
@@ -207,6 +213,7 @@ function PermissionsBody({
     if (!member || member.role === "owner") return <NotAllowed permission="users" state={myPermissionState("users")} />;
     return (
       <UserPermissions
+        key={`${member.user_id}:${perUser.length}`}
         member={member}
         list={list}
         values={userBaseline(member.role as StaffRole, rows, perUser, member.user_id)}
@@ -277,7 +284,11 @@ function PermissionsBody({
                 toast(t("مفيش تغيير"));
                 return;
               }
-              await run(() => saveRolePermissionRows(companyId, changed), t("اتحفظت صلاحيات الأدوار"));
+              await run(async () => {
+                await saveRolePermissionRows(companyId, changed);
+                // الجهاز ده بيقرا can() من نسخة محفوظة — بعد تغيير الدور لازم يقراها تاني.
+                await qc.invalidateQueries({ queryKey: ["my-permissions"] });
+              }, t("اتحفظت صلاحيات الأدوار"));
             }}
           />
         </TabsContent>
@@ -323,8 +334,7 @@ function PermissionsBody({
                         </p>
                       </div>
                       <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={() => {
-                        removeInvite(companyId, inv.id);
-                        setView({ k: "users" });
+                        setInvites(removeInvite(companyId, inv.id));
                       }}>{t("حذف")}</Button>
                     </div>
                     <div className="mt-2 flex items-center gap-2 rounded-lg bg-secondary p-2">
@@ -355,7 +365,7 @@ function PermissionsBody({
                         onClick={() =>
                           void run(async () => {
                             await applyInvite(companyId, inv, { user_id: match.user_id, role: match.role as StaffRole });
-                            setView({ k: "users" });
+                            setInvites(readInvites(companyId));
                           }, t("اتطبقت على {name}", { name: nameOf(match) }))
                         }
                       >
@@ -702,7 +712,10 @@ function AddUser({
               <button
                 key={r}
                 type="button"
-                onClick={() => setRole(r)}
+                onClick={() => {
+                  setRole(r);
+                  setPerms(null);
+                }}
                 className={`rounded-lg border p-2 text-sm font-bold transition ${
                   role === r ? "border-primary bg-primary/10 text-primary" : "border-border bg-card text-foreground"
                 }`}
