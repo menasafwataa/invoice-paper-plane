@@ -8,10 +8,12 @@ const SCREEN = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/in
 describe("بند الفاتورة في التنزيل", () => {
   it("الأعمدة اللي الشاشة والطبع والحساب بيقروها بس", () => {
     const cols = ITEM_DOWNLOAD_COLS.split(",").map((c) => c.trim());
-    for (const keep of ["invoice_id", "product_id", "product_name", "qty", "price", "total", "unit", "unit_cost", "promo_discount"]) {
+    // `unit_factor` بيلزم: الحساب بيضرب الكمية في معاملها (ربح البند، تكلفته، حركة المخزون) —
+    // `accounting.ts:734/867/969`. شيله من التنزيل كان بيخلي كرتونة تتحسب قطعة.
+    for (const keep of ["invoice_id", "product_id", "product_name", "qty", "price", "total", "unit", "unit_factor", "unit_cost", "promo_discount"]) {
       expect(cols).toContain(keep);
     }
-    for (const drop of ["promo_id", "promo_kind", "created_at", "unit_factor", "company_id"]) {
+    for (const drop of ["promo_id", "promo_kind", "created_at", "company_id"]) {
       expect(cols).not.toContain(drop);
     }
   });
