@@ -188,11 +188,17 @@ function ReportsBody() {
       if (list) list.push(p);
       else payByParty.set(p.party_id, [p]);
     }
-    let total = 0;
+    // **التفصيل بدل رقم واحد** (٢٠ ديسمبر ٢٠٢٦): عميل دفع زيادة بيطلع «دائن»، ورقم واحد صافي
+    // بيخلّي التقارير والرئيسية يقولوا رقمين مختلفين لنفس السؤال. بنعرض إجمالي الآجل · أرصدة دائنة ·
+    // الصافي، فمفيش رقم يخالف رقم ومينا يشوف المعنى بنفسه.
+    let owed = 0;
+    let credit = 0;
     for (const p of customers) {
-      total += Math.max(agingBuckets(p.id, p.opening_balance ?? 0, invByParty.get(p.id) ?? [], payByParty.get(p.id) ?? [], "customer").owed, 0);
+      const b = agingBuckets(p.id, p.opening_balance ?? 0, invByParty.get(p.id) ?? [], payByParty.get(p.id) ?? [], "customer");
+      owed += Math.max(b.owed, 0);
+      credit += Math.max(b.credit, 0);
     }
-    return round2(total);
+    return { owed: round2(owed), credit: round2(credit), net: round2(owed - credit) };
   }, [customers, queue, writes, owedInvoices.data, owedPayments.data]);
   // الأرباح لكل صنف ولكل عميل ميزة مدفوعة، والكروت بتفضل في مكانها مقفولة — مش مخفية.
   const profitUnlocked = featureUnlocked("advancedReports");
@@ -408,13 +414,17 @@ function ReportsBody() {
       label: t("آجل مستحق"),
       // **مفيش بوابة بتمنع رقم**: الرقم بيتحسب من اللي على الموبايل وبيتعرض دايمًا، والناقص
       // بيتقال في السطر تحته. «غير متاح» على شاشة كلها أرقام كانت بتخلي التقرير يبان معطّل.
-      value: owedNow,
+      value: owedNow.net,
       icon: Hourglass,
       cls: "text-warning",
       link: { to: "/collections" },
       hint: owedListsMissing
         ? t("الرقم من اللي على الموبايل — قايمة العملاء أو الفواتير لسه ما نزلتش كاملة")
-        : t("كل اللي على العملاء في كل الفروع — زي شاشة التحصيلات"),
+        : t("إجمالي {owed} · أرصدة دائنة {credit} · الصافي {net} — كل الفروع، زي شاشة التحصيلات", {
+            owed: owedNow.owed.toLocaleString("en-US"),
+            credit: owedNow.credit.toLocaleString("en-US"),
+            net: owedNow.net.toLocaleString("en-US"),
+          }),
     },
     { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: vouchers("in"), hint: t("نقدي + المدفوع من الآجل + السندات") },
     { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: vouchers("in"), hint: t("السندات لوحدها") },
