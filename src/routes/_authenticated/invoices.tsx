@@ -13,6 +13,7 @@ import { Money, moneyTone } from "@/components/app/Money";
 import { downloadXlsx } from "@/lib/xlsx";
 import { searchTextFor } from "@/lib/invoice-search-text";
 import { normalizeArabicName } from "@/lib/party-search";
+import { RefusedWritesBanner } from "@/components/app/RefusedWritesBanner";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useOnlineNow } from "@/lib/offline-status";
@@ -333,6 +334,8 @@ function InvoicesPage() {
           </div>
         }
       />
+      {/* حركة رفضها السيرفر: بانر ثابت طول ما هي مستنية تدخّل — مش توست بيعدّي، ومش مودال. */}
+      <RefusedWritesBanner />
       <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو التاريخ أو رقم الفاتورة أو المبلغ")} />
       <div className="mt-3 flex flex-wrap gap-1.5">
         {FILTERS.map((f) => (
