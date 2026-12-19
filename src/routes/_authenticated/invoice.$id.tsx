@@ -654,6 +654,14 @@ function InvoiceDetail() {
   return (
     <div className="pb-24">
       <PageHeader back backTo="/invoices" title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) || t("مسودة") })} subtitle={invoiceTypeLabel(invoice)} />
+      {/* الرأس موجود على الجهاز والبنود مش موجودة: الشاشة كانت بتعرض فاتورة كاملة من غير بنود
+          ومن غير أي تحذير (٢٠ ديسمبر ٢٠٢٦). الطباعة والمشاركة بيتقفلوا (`needLines`)، والباقي
+          إن الشاشة تقول الحقيقة بدل ما تبين فاتورة ناقصة كأنها كاملة. */}
+      {linesMissing && (
+        <p className="mt-2 rounded-xl border border-destructive/50 bg-destructive/10 p-2.5 text-xs font-semibold text-destructive">
+          {t("بنود الفاتورة دي مش محفوظة على الجهاز — الأصناف والكميات ناقصة. افتحها والنت شغال عشان تنزّل بنودها قبل الطباعة.")}
+        </p>
+      )}
       {productsMissing && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الفاتورة بتتطبع من سطورها زي ما هي، والأرقام اللي جوه الفاتورة مش متأثرة.")}
