@@ -76,7 +76,9 @@ import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { PrinterDialog } from "@/components/app/PrinterDialog";
 import { SubscriptionCard } from "@/components/app/SubscriptionCard";
 import { hashPin } from "@/lib/pin";
-import { clearOfflineMirror } from "@/lib/offline-cache";
+import { clearOfflineMirror, lastLiveAtSnapshot } from "@/lib/offline-cache";
+import { appBuildId } from "@/lib/offline-routes";
+import { APP_VERSION_NAME } from "@/lib/about";
 import { readQueue } from "@/lib/offline-queue";
 import { readWrites } from "@/lib/write-queue";
 import { openWhatsapp, rememberLogoFile } from "@/lib/share";
@@ -529,6 +531,27 @@ function SettingsPageBody() {
   };
   const commit = build.commit;
   const builtAt = buildTimeLabel(build);
+  /**
+   * **«غير معروف» مكانش إجابة** (٢٠ ديسمبر ٢٠٢٦): لما البناء ما يكتبش الـcommit (نسخة الويب من
+   * Lovable، أو APK قديم)، السطور التلاتة كانت تقول «غير معروف» — يعني أي حد بيسأل «أنا على أنهي
+   * نسخة» ما يلاقيش إجابة.
+   *
+   * دلوقتي كل سطر بيقول حاجة صحيحة من الجهاز:
+   * - النسخة: رقم `VERSION_NAME` اللي البرنامج نفسه اتبنى منه، والـcommit جنبه لو موجود.
+   * - البناء: وقت البناء لو البناء كتبه، وإلا **اسم ملف الباندل** (`/assets/index-XXXX.js`) اللي
+   *   بيتغير مع كل نشر — ده اللي بيقول للدعم أنهي نسخة بالظبط.
+   * - آخر مزامنة: مزامنة الفرق لو حصلت، وإلا آخر مرة السيرفر رد فيها على قراءة من الجهاز.
+   */
+  const versionLabel = commit ? `${APP_VERSION_NAME} (${commit})` : APP_VERSION_NAME;
+  const bundle = appBuildId();
+  const buildLabel =
+    builtAt || (bundle && bundle !== "unknown" ? bundle.split("/").pop() ?? "" : "") || "";
+  const syncLabel = (() => {
+    const delta = lastSyncLabel();
+    if (delta) return delta;
+    const live = lastLiveAtSnapshot();
+    return live > 0 ? formatDateTime(new Date(live).toISOString()) : "";
+  })();
   // عدد الأجهزة اللي فتحت البرنامج: نفس مصدر شاشة الأجهزة القديمة، رقم واحد بلا تفاصيل.
   // الحساب على device_id مختلف، مش على عدد الصفوف، عشان الجهاز اللي اتحدّث ما يتعدّش مرتين.
   // نفس صلاحية كارت «الأجهزة» القديم: صاحب الحساب أو المدير.
@@ -1376,19 +1399,19 @@ function SettingsPageBody() {
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-muted-foreground">{t("نسخة البرنامج")}</span>
                   <span dir="ltr" className="font-mono text-xs">
-                    {commit || t("غير معروف")}
+                    {versionLabel}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-muted-foreground">{t("وقت البناء")}</span>
-                  <span className="text-xs">{builtAt || t("غير معروف")}</span>
+                  <span className="text-xs">{buildLabel || t("غير معروف")}</span>
                 </div>
                 {/* آخر مزامنة للفواتير: كاملة ولا فرق. لو حاجة ضاعت، ده السطر اللي بيقول من الجهاز
                     نفسه — مش محتاجين نوصل للسيرفر ولا نشوف لوج. */}
                 <div className="flex items-center justify-between gap-3">
                   <span className="text-muted-foreground">{t("آخر مزامنة للفواتير")}</span>
                   <span className="text-xs" dir="rtl">
-                    {lastSyncLabel() || t("غير معروف")}
+                    {syncLabel || t("غير معروف")}
                   </span>
                 </div>
                 {canSeeDevices && (
