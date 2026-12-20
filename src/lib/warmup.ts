@@ -641,6 +641,19 @@ export async function startWarmUp(
       }
       heavyRunning += 1;
     }
+    /**
+     * **الدور لازم يتسلّم في كل طريق خروج** (٢٠ ديسمبر ٢٠٢٦). الخطوة الثقيلة اللي بتتأجل (سقف أو
+     * ناقصة) كانت بتعمل `return` من غير ما تسلّم الدور، فـ`heavyTurn` يفضل معلّق والخطوة الثقيلة
+     * اللي بعدها تستنى `HEAVY_TURN_WAIT_MS` = ٩٠ ثانية **في نفس الدورة**. على جهاز مينا: الفواتير
+     * بتتأجل، فبنود الفواتير بتستنى ٩٠ ثانية قبل ما تبدأ — شريط تنزيل واقف من غير سبب.
+     */
+    const releaseTurn = () => {
+      if (!releaseHeavy) return;
+      heavyRunning = Math.max(0, heavyRunning - 1);
+      const done = releaseHeavy;
+      releaseHeavy = null;
+      done();
+    };
     setState({ ...state, label: step.label });
     // ensureQueryData hands back whatever is in the cache without asking the server (query-core
     // 5.x: it only prefetches when revalidateIfStale is set, and no screen sets it). A list read
@@ -692,6 +705,7 @@ export async function startWarmUp(
       if (timedOut) {
         deferred += 1;
         setState({ ...state, done: state.done + 1, detail: "" });
+        releaseTurn();
         return;
       }
       // A step that answered from the device copy, or with a substituted empty list, did not put
@@ -727,6 +741,7 @@ export async function startWarmUp(
         if (step.heavy) {
           deferred += 1;
           setState({ ...state, done: state.done + 1, detail: "" });
+          releaseTurn();
           return;
         }
         failed += 1;
@@ -768,9 +783,8 @@ export async function startWarmUp(
       }
     }
     if (step.heavy && !opts.force) {
-      heavyRunning = Math.max(0, heavyRunning - 1);
       // الدور بيتسلّم هنا: اللي مستني في الطابور بيكمّل.
-      (releaseHeavy as (() => void) | null)?.();
+      releaseTurn();
     }
     /**
      * **خطوة بصفر طلبات مش خطوة ناجحة** (١٩ ديسمبر ٢٠٢٦).

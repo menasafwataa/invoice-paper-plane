@@ -88,7 +88,7 @@ describe("the second heavy download is not deferred for ever", () => {
    * **تنزيل فشل ما يتسجّلش ناجح** (٢٠ ديسمبر ٢٠٢٦): `downloadInvoicesInBackground` كانت بتمسك أي خطأ
    * وترجع عادي، فخطوة `invoices` تنجح والجهاز يتعلّم «مكتمل» والقايمة ناقصة.
    */
-  it("a download that did not finish fails the step and leaves the device unfinished", async () => {
+  it("a download that did not finish is deferred, not failed, and the device stays usable", async () => {
     localStorage.clear();
     const data = await import("./data");
     const bg = data.downloadInvoicesInBackground as unknown as { mockResolvedValue: (v: boolean) => void };
@@ -104,6 +104,12 @@ describe("the second heavy download is not deferred for ever", () => {
       expect(Number(st.deferred ?? 0)).toBeGreaterThan(0);
       expect(Number(st.failed ?? 0)).toBe(0);
       expect(needsWarmUp("u-fail")).toBe(false);
+      /**
+       * **الجهاز بيفضل شغال والشاشات بتفتح** (٢٠ ديسمبر ٢٠٢٦): التأجيل قرار، مش حالة انتظار. الدورة
+       * بترجع (`running = false`) في أقل من ثانية، والشاشات بترسم من المحلي — مفيش بوابة تنزيل.
+       */
+      const live = warmStateSnapshot() as unknown as { running?: boolean };
+      expect(live.running).toBe(false);
     } finally {
       bg.mockResolvedValue(true);
     }
