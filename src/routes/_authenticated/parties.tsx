@@ -183,7 +183,13 @@ function PartiesBody() {
   // من الرصيد الافتتاحي + الفواتير + السندات، لكن البوابة كانت على `party_balances` (RPC السيرفر)
   // — أوفلاين الجدول مش موجود، فكل الأرصدة تطلع «غير متاح»: العملاء والموردين. والقاعدة اللي
   // اتفقنا عليها: «غير متاح» بس لما **مستندات الجهاز نفسها** ناقصة.
-  const balancesMissing = useNotLoaded("invoices") || useNotLoaded("payments") || useNotLoaded(kind);
+  // **كل النداءات بره الشرط** (٢٠ ديسمبر ٢٠٢٦): `a || b || c` بيقصّر، فلو الأول بقى true النداءين
+  // التانيين ما بيتنفذوش ⇒ عدد الخطّافات بيتغيّر بين رسمة ورسمة، وReact بيرمي
+  // «Rendered more hooks than during the previous render» والشاشة تموت.
+  const invoicesNotLoaded = useNotLoaded("invoices");
+  const paymentsNotLoaded = useNotLoaded("payments");
+  const kindNotLoaded = useNotLoaded(kind);
+  const balancesMissing = invoicesNotLoaded || paymentsNotLoaded || kindNotLoaded;
   // القوائم دي فضلت للترتيب بـ«الأحدث حركة» بس — الأرصدة نفسها مبقتش بتتحسب منها.
   const allInvoices = useInvoicesWithPending();
   const allPayments = usePaymentsWithPending();
