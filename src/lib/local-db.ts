@@ -329,3 +329,51 @@ export function compareWithJs(
   }
   return { ok: diffs.length === 0, diffs, numbers };
 }
+
+/* ---------- بروتوكول الطلبات: نفس الكود في الـworker وفي المسار المباشر ---------- */
+
+/**
+ * **كل قراءة بتمر من هنا** (٢٠ ديسمبر ٢٠٢٦): الـworker والمسار المباشر (تست أو متصفح بلا Worker)
+ * بيستخدموا نفس المنفّذ، فمفيش نسختين من منطق القراءة.
+ */
+export type DbRequest =
+  | { kind: "count" }
+  | { kind: "page"; offset: number; limit?: number }
+  | { kind: "balances"; limit?: number }
+  | { kind: "salesTotal" }
+  | { kind: "paidTotal" }
+  | { kind: "stockTotal" }
+  | { kind: "salesMonth"; month: string }
+  | { kind: "salesDay"; day: string }
+  | { kind: "rebuild"; snapshot: SnapshotForDb };
+
+export type DbResponse =
+  | { ok: true; value: unknown }
+  | { ok: false; error: string };
+
+export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
+  try {
+    switch (req.kind) {
+      case "count":
+        return { ok: true, value: countInvoices(db) };
+      case "page":
+        return { ok: true, value: pageInvoices(db, req.offset, req.limit ?? 50) };
+      case "balances":
+        return { ok: true, value: partyBalancesSql(db, req.limit ?? 50) };
+      case "salesTotal":
+        return { ok: true, value: salesTotal(db) };
+      case "paidTotal":
+        return { ok: true, value: paidTotal(db) };
+      case "stockTotal":
+        return { ok: true, value: stockTotal(db) };
+      case "salesMonth":
+        return { ok: true, value: salesInMonthSql(db, req.month) };
+      case "salesDay":
+        return { ok: true, value: salesOnDaySql(db, req.day) };
+      default:
+        return { ok: false, error: "unknown request" };
+    }
+  } catch (e) {
+    return { ok: false, error: (e as Error)?.message ?? "query failed" };
+  }
+}
