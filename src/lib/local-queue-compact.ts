@@ -29,7 +29,9 @@ export async function compactLocalQueue(userId: string, batch = COMPACT_BATCH): 
   if (local.length === 0) return 0;
   const take = local.slice(0, batch);
   // الصفوف مربوطة بالـid، مش بالترتيب: أي فلتر في `pendingAsInvoices` ما ينفعش يزحّف الصفوف.
-  const rows = new Map((pendingAsInvoices(take) as unknown as Invoice[]).map((row) => [row.id, row]));
+  const rows = new Map<string, Invoice>(
+    (pendingAsInvoices(take) as unknown as Invoice[]).map((row) => [row.id, row] as const),
+  );
   const moved: string[] = [];
   for (const entry of take) {
     const row = rows.get(entry.localId);
