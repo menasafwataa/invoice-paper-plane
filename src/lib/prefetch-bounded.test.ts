@@ -29,10 +29,15 @@ describe("التحميل المسبق بمهلة", () => {
     expect(body).toMatch(/settleWithin\([\s\S]*?,\s*\d{2,3},?\s*\)/);
   });
 
-  it("وشاشة الانتظار الكاملة لأول تثبيت بس", () => {
+  it("وشاشة الانتظار الكاملة اتشالت: مفيش قراءة من الجهاز وقت الرسم", () => {
+    // الشاشة الكاملة اللي كانت بتقرا deviceWorkedBefore() اتشالت (٢٠ ديسمبر ٢٠٢٦): أول فتح على
+    // جهاز فاضي كان بيقف على سبينر كبير لحد ما التاريخ كله ينزل. الشاشة بقت هيكل عظمي، والتنزيل
+    // بيبان في شريط صغير. الحارس القديم بقى نفي: مفيش قراءة من الجهاز وقت الرسم، عشان السيرفر
+    // والعميل يرسموا نفس الحاجة (وده اللي كان بيعمل #418).
     const src = readFileSync(resolve(process.cwd(), "src/components/app/PendingScreen.tsx"), "utf8");
-    expect(src).toMatch(/deviceWorkedBefore\(\)/);
-    // السبينر الكامل بعد الشرط، مش قبله
-    expect(src.indexOf("deviceWorkedBefore()")).toBeLessThan(src.indexOf("animate-spin"));
+    const body = src.slice(src.indexOf("export function PendingScreen"));
+    expect(body).not.toMatch(/deviceWorkedBefore\(/);
+    expect(body).not.toMatch(/localStorage/);
+    expect(body).not.toMatch(/animate-spin/);
   });
 });
