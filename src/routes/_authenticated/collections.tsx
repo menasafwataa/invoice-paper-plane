@@ -160,7 +160,7 @@ function CollectionsLoaded() {
   // letting one quietly stand in for the other.
   const rows = parties.map((p) => ({
     party: p,
-    balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)),
+    balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, undefined)),
     aging:
       agingMap.get(`${partyType}:${p.id}`) ??
       agingBuckets(p.id, p.opening_balance, invoices, payments, partyType),

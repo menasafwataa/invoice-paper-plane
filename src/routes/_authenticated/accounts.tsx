@@ -66,7 +66,7 @@ function AccountsBody() {
       !balancesTrusted(balMap, type === "customer" ? "customers" : "suppliers")
         ? []
         : list
-            .map((p) => ({ name: p.name, phone: p.phone, balance: round2(displayedBalance(balMap, type, p.id, p.opening_balance)) }))
+            .map((p) => ({ name: p.name, phone: p.phone, balance: round2(displayedBalance(balMap, type, p.id, p.opening_balance, undefined)) }))
             .filter((r) => Math.abs(r.balance) > 0.004);
     const store = settings.store_name || t("مبيعاتي");
     const sections = [

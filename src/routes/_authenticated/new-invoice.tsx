@@ -871,7 +871,7 @@ function NewInvoice() {
   // رصيد العميل محسوب من مستندات الجهاز، فبيظهر أوفلاين زي أونلاين. «—» بس لما مفيش نسخة محفوظة.
   const balancesMissing = balanceView === null;
   const balance = selected
-    ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance)
+    ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance, undefined)
     : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
   const cashSale = isSale && saleKind === "cash";
@@ -3019,7 +3019,7 @@ function NewInvoice() {
                             {" "}
                             {t("• رصيد:")}{" "}
                             <Money
-                              value={displayedBalance(balMap, partyType, p.id, p.opening_balance)}
+                              value={displayedBalance(balMap, partyType, p.id, p.opening_balance, undefined)}
                               settings={settings}
                             />
                           </>

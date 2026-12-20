@@ -264,7 +264,7 @@ export function displayedBalance(
    * بيكتب ١٠٠، يدوس حفظ، يشوف «اتحفظ» — والرقم ما بيتحركش. بنزوّد **الفرق** بس، لأن بعض الفروع
    * تحت بتحسب الافتتاحي جوّه `stored` أصلاً.
    */
-  pendingOpening?: number,
+  pendingOpening: number | undefined,
 ): number {
   const stored = balances.map.get(`${partyType}:${partyId}`) ?? 0;
   const pendingDelta = pendingOpening === undefined ? 0 : round2(Number(pendingOpening) - (Number(opening) || 0));

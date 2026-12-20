@@ -343,7 +343,7 @@ function Home() {
     let owed = 0;
     let credit = 0;
     for (const p of list) {
-      const bal = displayedBalance(balMap, kind, p.id, p.opening_balance);
+      const bal = displayedBalance(balMap, kind, p.id, p.opening_balance, undefined);
       if (bal > 0) owed += bal;
       else credit -= bal;
     }

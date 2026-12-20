@@ -566,7 +566,10 @@ function PartiesBody() {
     const m = new Map<string, number>();
     for (const p of parties) m.set(p.id, round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id))));
     return m;
-  }, [parties, balMap, partyType]);
+    // **`pendingOpening` في الـdeps** (٢٠ ديسمبر ٢٠٢٦): من غيرها الميمو بيفضل محفوظ بالقيمة القديمة
+    // بعد الحفظ، لأن `parties` و`balMap` ما بيتغيروش ⇒ الرقم اللي بيترسم يفضل ٢٠٠ والـlog يقول
+    // `forId = 100`. ده اللي خلّى أربع إصلاحات ما تبيّنش على الشاشة.
+  }, [parties, balMap, partyType, pendingOpening]);
   const balanceOf = (p: Party) => balanceById.get(p.id) ?? 0;
   // When each account last moved: an invoice or a payment, whichever came last.
   const lastAt = useMemo(() => {
@@ -694,7 +697,7 @@ function PartiesBody() {
   const totals = useMemo(() => {
     const sumOf = (rows: Party[], type: "customer" | "supplier") =>
       round2(
-        rows.reduce((acc, p) => acc + displayedBalance(balMap, type, p.id, p.opening_balance), 0),
+        rows.reduce((acc, p) => acc + displayedBalance(balMap, type, p.id, p.opening_balance, pendingOpening.get(p.id)), 0),
       );
     const customers = sumOf(isSupplier ? otherParties : parties, "customer");
     const suppliers = sumOf(isSupplier ? parties : otherParties, "supplier");
