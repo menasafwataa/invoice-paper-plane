@@ -244,6 +244,29 @@ function NavTimingPanel() {
   const stats = navStats(rows);
   const report = navReport(rows);
   const [copied, setCopied] = useState(false);
+  /**
+   * **الرقم اللي مينفعش يتقدّر من عندنا** (٢٠ ديسمبر ٢٠٢٦، طلب مينا): عدد الصفوف المحمّلة في الذاكرة
+   * وحجم الذاكرة، من جهازه هو. الصفوف بتتحسب من كاش الاستعلامات — كل قايمة محمّلة بطولها.
+   */
+  const qc = useQueryClient();
+  const loaded = useMemo(() => {
+    const perList: Array<{ key: string; rows: number }> = [];
+    let total = 0;
+    for (const q of qc.getQueryCache().getAll()) {
+      if (!Array.isArray(q.state.data)) continue;
+      const n = (q.state.data as unknown[]).length;
+      if (n === 0) continue;
+      perList.push({ key: String(q.queryKey[0] ?? "?"), rows: n });
+      total += n;
+    }
+    perList.sort((a, b) => b.rows - a.rows);
+    return { total, perList: perList.slice(0, 6) };
+  }, [qc, rows]);
+  const heap = (() => {
+    const mem = (performance as unknown as { memory?: { usedJSHeapSize?: number } }).memory;
+    const used = mem?.usedJSHeapSize;
+    return typeof used === "number" ? Math.round((used / 1024 / 1024) * 10) / 10 : null;
+  })();
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(report);
@@ -255,6 +278,29 @@ function NavTimingPanel() {
   };
   return (
     <Section icon={<Gauge className="size-5 text-primary" />} title={t("قياسات التنقل")} hint={t("آخر 50 تنقل على الموبايل ده — من لحظة الضغط لحد أول رسم للشاشة الجديدة")}>
+      {/* الصفوف المحمّلة والذاكرة: الأرقام اللي بتقول الوزن من الجهاز نفسه. */}
+      <div className="mb-2 space-y-1 rounded-xl bg-secondary/40 p-3 text-xs">
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-muted-foreground">{t("صفوف محمّلة في الذاكرة")}</span>
+          <span className="font-semibold tabular-nums" dir="ltr">
+            {loaded.total.toLocaleString("en-US")}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-muted-foreground">{t("ذاكرة مستخدمة")}</span>
+          <span className="font-semibold tabular-nums" dir="ltr">
+            {heap === null ? t("المتصفح مش بيقولها") : `${heap} MB`}
+          </span>
+        </div>
+        {loaded.perList.map((l) => (
+          <div key={l.key} className="flex items-center justify-between gap-3 text-muted-foreground">
+            <span dir="ltr">{l.key}</span>
+            <span className="tabular-nums" dir="ltr">
+              {l.rows.toLocaleString("en-US")}
+            </span>
+          </div>
+        ))}
+      </div>
       {stats.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("لسه مفيش تنقلات متسجلة — افتح كام شاشة وارجع هنا")}</p>
       ) : (
