@@ -60,7 +60,12 @@ export function ConfirmHost() {
 
   return (
     <Dialog open={!!q} onOpenChange={(open) => { if (!open) answer(false); }}>
-      <DialogContent className="max-w-md">
+      {/*
+        **السؤال لازم يبان فوق أي نافذة** (٢٠ ديسمبر ٢٠٢٦، مينا: «بدوس حفظ مش راضي يحفظ» ولا رسالة).
+        الحفظ بيسأل («الاسم مش في القايمة، أضيفه؟» · «سعر صفر، أحفظ؟») والحوار كان بيطلع بنفس
+        `z-50` بتاع نافذة الدفع، فبيدخل تحتها — الشاشة تبان ساكتة تمامًا: مفيش حفظ ومفيش سؤال.
+      */}
+      <DialogContent className="z-[70] max-w-md">
         <DialogHeader>
           <DialogTitle>{q?.title ?? t("تأكيد")}</DialogTitle>
         </DialogHeader>

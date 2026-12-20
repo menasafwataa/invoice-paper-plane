@@ -2291,6 +2291,20 @@ function NewInvoice() {
       .slice(0, 8);
   }, [lookupQuery, products]);
 
+  /**
+   * **الحفظ اللي بياخد وقت بيقول إنه شغال** (٢٠ ديسمبر ٢٠٢٦): زرار «جارٍ الحفظ...» لوحده ما بيفرقش
+   * بين ثانية ووقفة. بعد ٣ ثواني بيظهر سطر بيقول إنه لسه بيتحفظ — والزرار مقفول بلون باهت.
+   */
+  const [slowSave, setSlowSave] = useState(false);
+  useEffect(() => {
+    if (!saving) {
+      setSlowSave(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setSlowSave(true), 3_000);
+    return () => clearTimeout(timer);
+  }, [saving]);
+
   const save = async () => {
     /**
      * **الحارس الأخير**: أي مسار حفظ (زرار، حوار دفع، Enter) بيتوقف لو الفاتورة ناقصة. الزرار
@@ -3920,7 +3934,7 @@ function NewInvoice() {
               // الملاحظات، وطريقة الدفع) lives in the same «دفع» dialog, so it is reachable here too.
               // Without this button the edit screen had no way at all to reach what was paid.
               <div className="flex flex-1 gap-2">
-                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || editIncomplete}>
+                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
                   {saving ? t("جارٍ الحفظ...") : t("حفظ التعديلات")}
                 </Button>
                 {canPay && (
@@ -3956,7 +3970,7 @@ function NewInvoice() {
                   </span>
                 </label>
                 <div className="flex gap-2">
-                  <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || editIncomplete}>
+                  <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
                     {saving ? t("جارٍ الحفظ...") : t("حفظ المرتجع")}
                   </Button>
                   {canPay && (
@@ -3980,7 +3994,7 @@ function NewInvoice() {
                 <Wallet className="size-5" /> {t("دفع")}
               </Button>
             ) : (
-              <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || editIncomplete}>
+              <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
                 {saving
                   ? t("جارٍ الحفظ...")
                   : t("حفظ عرض السعر — {v0}", { v0: moneyWithCurrency(total, settings) })}
@@ -4696,8 +4710,13 @@ function NewInvoice() {
                 placeholder={t("ملاحظات إضافية...")}
               />
             </div>
+            {saving && slowSave && (
+              <p className="rounded-lg border border-border bg-secondary/50 p-2 text-xs text-muted-foreground">
+                {t("لسه بيتحفظ — الشغل اللي كتبته محفوظ على الجهاز، وممكن تقفل النافذة.")}
+              </p>
+            )}
             <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-background pt-2">
-              <Button className="gbtn h-11" onClick={save} disabled={saving || editIncomplete}>
+              <Button className="gbtn h-11" onClick={save} disabled={saving}>
                 {saving ? t("جارٍ الحفظ...") : t("حفظ")}
               </Button>
               <Button

@@ -26,10 +26,16 @@ describe("قفل الحفظ على الفاتورة الناقصة", () => {
     expect(src).toContain("partyName.trim() || editing?.party_name || null,");
   });
 
-  it("كل زرار حفظ معطّل بيه", () => {
+  it("الزرار شغال والدوسة بتقول السبب (قرار ٢٠ ديسمبر ٢٠٢٦)", () => {
+    // قبل كده: `disabled={saving || editIncomplete}` — الزرار ميت وساكت، ومينا داس «حفظ» عشرات
+    // المرات على زرار شكله شغال ومش بيعمل حاجة. القاعدة الجديدة: الزرار شغال، والحارس اللي جوه
+    // `save` بيوقف الحفظ **وبيقول السبب**. الحماية زي ما هي، والسكوت اللي اتشال.
     const buttons = src.split("\n").filter((l) => l.includes("onClick={save}"));
     expect(buttons.length).toBeGreaterThan(0);
-    for (const line of buttons) expect(line).toContain("disabled={saving || editIncomplete}");
+    for (const line of buttons) {
+      expect(line).toContain("disabled={saving}");
+      expect(line).not.toContain("editIncomplete");
+    }
   });
 
   it("والحارس الأخير جوه save نفسها", () => {
