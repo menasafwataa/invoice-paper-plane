@@ -19,6 +19,7 @@ import { registerServiceWorker } from "@/lib/pwa";
 import { langInfo, t } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { installNativeFetch } from "@/lib/native-fetch";
+import { installCrashLog } from "@/lib/crash-log";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -216,6 +217,9 @@ function RootComponent() {
     registerServiceWorker();
     // Inside the app, a request the WebView cannot make is repeated by the phone itself.
     installNativeFetch();
+    // **أثر أي خطأ** (٢٠ ديسمبر ٢٠٢٦): البرنامج كان بيقفل بلا سجل، فكل تشخيص كان تخمين. من هنا
+    // كل خطأ JS وكل وعد مرفوض بيتسجل على الجهاز، ويبان في الإعدادات.
+    installCrashLog();
   }, []);
 
   useEffect(() => {

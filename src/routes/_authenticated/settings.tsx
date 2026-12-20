@@ -33,6 +33,7 @@ import {
   RefreshCw,
   Gauge,
   Mail,
+  TriangleAlert,
 } from "lucide-react";
 import {
   deleteMyAccount,
@@ -125,6 +126,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TeamSection } from "@/components/app/TeamSection";
+import { clearCrashLog, memoryNow, readCrashLog, type CrashEntry } from "@/lib/crash-log";
 import { PermissionsSection } from "@/components/app/PermissionsSection";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { useAllowed, useDenied } from "@/components/app/NotAllowed";
@@ -339,6 +341,81 @@ function NavTimingPanel() {
           </div>
         </div>
       )}
+    </Section>
+  );
+}
+
+/**
+ * **سجل الأخطاء** (٢٠ ديسمبر ٢٠٢٦، مينا: «بكتب الفاتورة ويطلع منها»).
+ *
+ * البرنامج كان بيقفل من غير أثر: مفيش حاجة على الجهاز تقول إيه اللي حصل ولا في أي شاشة. السجل ده
+ * محلي بحت — آخر ٢٠ خطأ، ومعاهم الشاشة والوقت وذاكرة الـWebView — وبيتشال بزرار.
+ */
+function CrashLogBlock() {
+  const [rows, setRows] = useState<CrashEntry[]>([]);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => setRows(readCrashLog()), []);
+  const memory = memoryNow();
+  const text = rows
+    .map((r) => `${new Date(r.at).toLocaleString("en-GB")} · ${r.kind} · ${r.screen ?? "—"}\n${r.message}${r.stack ? `\n${r.stack}` : ""}`)
+    .join("\n\n");
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text || "مفيش أخطاء مسجلة");
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      toast.error(t("تعذر النسخ — اكتب الرسالة من الشاشة"));
+    }
+  };
+  return (
+    <Section
+      icon={<TriangleAlert className="size-5 text-primary" />}
+      title={t("سجل الأخطاء")}
+      hint={t("آخر 20 خطأ على الموبايل ده — بيتسجلوا على الجهاز وبس، ومش بيتبعتوا لأي مكان")}
+    >
+      <div className="mb-2 flex items-center justify-between gap-3 rounded-xl bg-secondary/40 p-3 text-xs">
+        <span className="text-muted-foreground">{t("ذاكرة البرنامج")}</span>
+        <span className="font-semibold tabular-nums" dir="ltr">
+          {memory ? `${memory.usedMB} / ${memory.limitMB} MB` : t("المتصفح مش بيقولها")}
+        </span>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("مفيش أخطاء مسجلة")}</p>
+      ) : (
+        <div className="space-y-2">
+          {rows
+            .slice(-5)
+            .reverse()
+            .map((r) => (
+              <div key={`${r.at}-${r.message.slice(0, 12)}`} className="rounded-xl border border-border p-2 text-xs">
+                <p className="text-muted-foreground" dir="ltr">
+                  {new Date(r.at).toLocaleString("en-GB")} · {r.screen ?? "—"}
+                </p>
+                <p className="mt-1 font-semibold break-words">{r.message}</p>
+              </div>
+            ))}
+          <p className="text-xs text-muted-foreground">
+            {t("المعروض آخر 5 من {n}", { n: String(rows.length) })}
+          </p>
+        </div>
+      )}
+      <div className="mt-2 flex gap-2">
+        <Button variant="outline" size="sm" onClick={() => void copy()} disabled={rows.length === 0}>
+          {copied ? t("اتنسخ") : t("انسخ السجل")}
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            clearCrashLog();
+            setRows([]);
+          }}
+          disabled={rows.length === 0}
+        >
+          {t("امسح السجل")}
+        </Button>
+      </div>
     </Section>
   );
 }
@@ -1355,7 +1432,12 @@ function SettingsPageBody() {
             </Section>
           </>
         )}
-        {sec === "perf" && <NavTimingPanel />}
+        {sec === "perf" && (
+          <>
+            <NavTimingPanel />
+            <CrashLogBlock />
+          </>
+        )}
 
         {sec === "support" && (
           <>
