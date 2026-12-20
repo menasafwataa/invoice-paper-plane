@@ -117,6 +117,10 @@ describe("قياس الوزن", () => {
     // مسار الكتابة: البرنامج بيعمل snapshot لكل اللستات ويحوّله JSON مع كل تعديل.
     const snapshot = { invoices, invoice_items: lines, products, payments };
     const writeMs = ms(() => JSON.stringify(snapshot));
+    // التكلفة الحالية لتغيير فاتورة واحدة: اللستة كلها بتتحوّل JSON وتتكتب من جديد.
+    const oneInvoiceWriteMs = ms(() => JSON.stringify(invoices));
+    // الهدف بعد المرحلة (١): الصف اللي اتغيّر بس.
+    const oneRowWriteMs = ms(() => JSON.stringify(invoices[0]));
     const afterParse = process.memoryUsage().heapUsed;
     const mb = (n: number) => Math.round((n / 1024 / 1024) * 10) / 10;
 
@@ -124,7 +128,7 @@ describe("قياس الوزن", () => {
       rows: { invoices: invoices.length, lines: lines.length, products: products.length, payments: payments.length },
       jsonMB: { invoices: mb(invJson.length), lines: mb(linesJson.length), products: mb(prodJson.length), payments: mb(payJson.length), total: mb(invJson.length + linesJson.length + prodJson.length + payJson.length) },
       heapMB: { built: mb(afterBuild - before), allLoaded: mb(afterParse - before) },
-      ms: { parseAll: parseMs, stringifyWholeMirror: writeMs, sortInvoices: sorted, searchFilter: search, salesOnDay: daySales, salesInMonth: monthSales, aging400Parties: agingAll, applyPendingStock: stock, applyQueuedWrites: queued },
+      ms: { parseAll: parseMs, stringifyWholeMirror: writeMs, writeAfterOneInvoiceChange: oneInvoiceWriteMs, writeOneRow: oneRowWriteMs, sortInvoices: sorted, searchFilter: search, salesOnDay: daySales, salesInMonth: monthSales, aging400Parties: agingAll, applyPendingStock: stock, applyQueuedWrites: queued },
     }, null, 1));
   }, 120_000);
 });

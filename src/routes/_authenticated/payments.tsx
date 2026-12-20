@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import type { Payment } from "@/lib/types";
 
 import { t } from "@/lib/i18n";
+import { isLocalOnly } from "@/lib/local-only";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
@@ -357,7 +358,9 @@ function PaymentsPageBody() {
           {waiting > 0 ? (
             <p className={`mt-1 text-[11px] font-semibold ${waiting === parts.length ? "text-muted-foreground" : "text-warning"}`}>
               {waiting === parts.length
-                ? t("لسه على الموبايل — هيتبعت لوحده")
+                ? isLocalOnly()
+                  ? t("محفوظ على الموبايل")
+                  : t("لسه على الموبايل — هيتبعت لوحده")
                 : t("ناقص — {n} من {m} لسه على الموبايل", { n: waiting, m: parts.length })}
             </p>
           ) : null}

@@ -3,7 +3,7 @@ import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode, useMemo } from "react";
 import { toast } from "sonner";
-import { FileDown, MessageCircle, Printer, TrendingDown, Trash2 } from "lucide-react";
+import { FileDown, MessageCircle, Pencil, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { useAllowed } from "@/components/app/NotAllowed";
@@ -462,7 +462,9 @@ function InvoiceDetail() {
       refreshAfterInvoiceChange(qc);
       toast.success(
         outcome === "queued"
-          ? t("اتحذفت من الموبايل — هتتشال من السيرفر لوحدها")
+          ? isLocalOnly()
+            ? t("اتحذفت من الموبايل")
+            : t("اتحذفت من الموبايل — هتتشال من السيرفر لوحدها")
           : t("تم حذف الفاتورة وإرجاع الكميات للمخزون"),
       );
       navigate({ to: "/invoices", replace: true });
@@ -839,10 +841,12 @@ function InvoiceDetail() {
 
       {isLocal && (
         <div className="mt-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
-          <p>{t("الفاتورة محفوظة على الجهاز وبتتبعت لوحدها. رقمها نهائي وتقدر تطبعها وتشاركها دلوقتي.")}</p>
+          {/* **مفيش وعد بإرسال** (٢٠ ديسمبر ٢٠٢٦، مينا): الشركة ذات المستخدم الواحد مفيش فيها إرسال
+              خالص، فالنص القديم «وبتتبعت لوحدها» كان بيوعد بحاجة مش موجودة. */}
+          <p>{t("الفاتورة محفوظة على الجهاز. رقمها نهائي وتقدر تطبعها وتشاركها دلوقتي.")}</p>
           {/* A send that has not succeeded yet stays quiet here. Only one that stopped trying says
               why, in his words, with the server's own text under it so it can be read out. */}
-          {localInvoice?.lastError && (
+          {localInvoice?.lastError && !isLocalOnly() && (
             <div className="mt-2 border-t border-amber-300/60 pt-2 dark:border-amber-700/60">
               <p className={localInvoice.stuck ? "font-semibold text-destructive" : ""}>
                 {localInvoice.stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {shownSendProblem(localInvoice.lastError)}
@@ -882,11 +886,6 @@ function InvoiceDetail() {
             {t("دفع")}
           </Button>
         )}
-        {canEditDelete && !hasReturns && (
-          <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), edit: invoice.id } })}>
-            {t("تعديل الفاتورة")}
-          </Button>
-        )}
         {canReturn && (
           <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: invoice.invoice_type === "purchase" ? "purchase_return" : "sale_return", return_of: invoice.id } })}>
             {t("عمل مرتجع")}
@@ -898,8 +897,21 @@ function InvoiceDetail() {
       </div>
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
-        <div className={`mx-auto grid max-w-lg gap-2 ${canEditDelete ? "grid-cols-5" : "grid-cols-4"}`}>
-          <Button className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
+        {/*
+          **«تعديل» زرار أساسي في الشريط** (٢٠ ديسمبر ٢٠٢٦، مينا: شاشة الفاتورة المحفوظة فيها ٥ أزرار
+          ومفيش تعديل). القاعدة: الفاتورة تتفتح للتعديل كأنها فاتورة جديدة بكل حقولها — فالتعديل
+          بيقعد أول زرار في الشريط، مش مخبّي فوق.
+        */}
+        <div className={`mx-auto grid max-w-lg gap-2 ${canEditDelete ? "grid-cols-3" : "grid-cols-4"}`}>
+          {canEditDelete && (
+            <Button
+              className="h-14 flex-col gap-1 text-xs"
+              onClick={() => navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), edit: invoice.id } })}
+            >
+              <Pencil />  {t("تعديل")}
+            </Button>
+          )}
+          <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
             <Printer />  {t("طباعة")}
           </Button>
           <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { if (!needLines()) { noteOnPaper(); openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings?.whatsapp_country_code); } }}>

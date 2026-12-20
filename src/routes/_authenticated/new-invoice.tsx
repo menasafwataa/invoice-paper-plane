@@ -35,6 +35,7 @@ import { enqueueInvoice, enqueueInvoiceUpdate, queuedUpdateFor, readQueue, remov
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
+import { isLocalOnly } from "@/lib/local-only";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
 import { adoptSavedInvoice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
@@ -2665,7 +2666,7 @@ function NewInvoice() {
             return;
           }
           toast.success(
-            t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
+            isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
           );
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
@@ -2700,7 +2701,7 @@ function NewInvoice() {
             // number he has, which is the number on the paper and the one the server will keep.
             pushNotification("credit_limit", creditAlertText(numberRef.current?.number), null).catch(() => undefined);
           }
-          toast.success(t("اتحفظت على الجهاز وبتتبعت لوحدها"));
+          toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وبتتبعت لوحدها"));
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
           window.dispatchEvent(new Event("oqueue-flush"));
@@ -2869,7 +2870,7 @@ function NewInvoice() {
       if (queuedUid && !editing && !isDefiniteRejection(e)) {
         // No answer, a lost connection, a gateway error: the invoice is already parked on the device
         // under its key. It is a saved sale, not a failure, and the list shows it at once.
-        toast.success(t("اتحفظت على الجهاز وهتتبعت لوحدها أول ما الاتصال يثبت"));
+        toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وهتتبعت لوحدها أول ما الاتصال يثبت"));
         beforeLeaveSaved();
         navigate({ to: "/invoices" });
         return;
@@ -2886,7 +2887,7 @@ function NewInvoice() {
             total: editing.total,
             paid_amount: editing.paid_amount,
           }, undefined, (editing as { updated_at?: string | null }).updated_at ?? null, editing.number ?? null, editing.created_at ?? null);
-          toast.success(t("التعديل اتحفظ على الجهاز وهيتبعت لوحده أول ما الاتصال يثبت"));
+          toast.success(isLocalOnly() ? t("التعديل اتحفظ على الجهاز") : t("التعديل اتحفظ على الجهاز وهيتبعت لوحده أول ما الاتصال يثبت"));
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id }, replace: true });
           window.dispatchEvent(new Event("oqueue-flush"));
@@ -2897,7 +2898,7 @@ function NewInvoice() {
       const queued = queuedUid ? false : await keepFailedSave(e);
       if (queued)
         toast.success(
-          t("مقدرناش نبعت الفاتورة دلوقتي — اتحفظت على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
+          isLocalOnly() ? t("اتحفظت على الجهاز") : t("مقدرناش نبعت الفاتورة دلوقتي — اتحفظت على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
         );
       // Only something the data itself cannot be accepted for ends here, and what he typed stays on screen.
       else if (isDefiniteRejection(e)) toast.error(userFacingError(e) || t("الفاتورة ما اتقبلتش. راجع البيانات وحاول تاني."));
