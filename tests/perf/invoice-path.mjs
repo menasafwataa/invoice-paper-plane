@@ -22,7 +22,9 @@ const SHOT = arg("shot", "");
 
 const children = [];
 const start = (cmd, argv, env = {}) => {
-  const p = spawn(cmd, argv, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, ...env } });
+  // detached: عشان نقدر نقتل **مجموعة** العمليات. كروم بيفتح عشرات العمليات، وقتل الأب لوحده
+  // كان بيسيب مئات الـzombie ورا كل تشغيل (٧٧٩ اتلقوا في الساندبوكس، ٢٠ ديسمبر ٢٠٢٦).
+  const p = spawn(cmd, argv, { stdio: ["ignore", "ignore", "pipe"], env: { ...process.env, ...env }, detached: true });
   children.push(p);
   p.stderr.on("data", (d) => {
     const s = String(d);
@@ -103,7 +105,7 @@ const main = async () => {
   start("/usr/bin/google-chrome", [
     "--headless=new",
     `--remote-debugging-port=${DEBUG_PORT}`,
-    "--user-data-dir=/tmp/chrome-path",
+    `--user-data-dir=/tmp/chrome-path-${LABEL}`,
     "--no-sandbox",
     "--disable-gpu",
     "--disable-dev-shm-usage",
@@ -135,13 +137,16 @@ const main = async () => {
       return r.result?.value;
     };
 
-    await S("Page.navigate", { url: `http://127.0.0.1:${SERVE_PORT}/` });
-    await sleep(2000);
-    await evaluate(`(() => {
-      localStorage.setItem("sb-perf-auth-token", JSON.stringify({ refresh_token: "x", user: { id: "u-perf" } }));
-      localStorage.setItem("scope-v1:u-perf", JSON.stringify({ company_id: "c-perf", branch_id: null }));
-      return true;
-    })()`);
+    // الجلسة بتتزرع **قبل** ما التطبيق يشتغل: أول تحميل بقى بيروح على /auth لو مفيش جلسة،
+    // فحقنها بعد أول تحميل كان بيخلي الهارنس يلف حوالين شاشة الدخول (٢٠ ديسمبر ٢٠٢٦).
+    await S("Page.addScriptToEvaluateOnNewDocument", {
+      source: `(() => {
+        try {
+          localStorage.setItem("sb-perf-auth-token", JSON.stringify({ refresh_token: "x", user: { id: "u-perf" }, expires_at: 4102444800 }));
+          localStorage.setItem("scope-v1:u-perf", JSON.stringify({ company_id: "c-perf", branch_id: null }));
+        } catch {}
+      })();`,
+    });
 
     // أداة تسجيل long tasks + انتظار هدوء، بتتزرع قبل كل تحميل.
     const instrument = `
@@ -320,12 +325,26 @@ const main = async () => {
           return -1;
         })()`);
         const long = await evaluate(`(window.__long ?? []).map((e) => e.dur)`);
+        // وزن الجافاسكريبت اللي بيتحمّل في الفتحة دي: عدد الملفات وحجمها، وأطول وقت تحميل.
+        const js = await evaluate(`(() => {
+          const rows = performance.getEntriesByType("resource").filter((r) => r.name.slice(-3) === ".js");
+          return {
+            files: rows.length,
+            kb: Math.round(rows.reduce((s, r) => s + (r.transferSize || r.encodedBodySize || 0), 0) / 1024),
+            slowest: Math.round(rows.reduce((m, r) => Math.max(m, r.duration), 0)),
+            top: rows
+              .map((r) => ({ f: r.name.split("/").pop(), kb: Math.round((r.transferSize || r.encodedBodySize || 0) / 1024), ms: Math.round(r.duration) }))
+              .sort((a, b) => b.kb - a.kb)
+              .slice(0, 8),
+          };
+        })()`);
         phases.push({
           name,
           path,
           sinceNavMs: ready,
           longTasks: long.length,
           maxFreezeMs: long.reduce((m, d) => Math.max(m, d), 0),
+          js,
         });
       }
       const out = { label: LABEL, commit: (await import("node:child_process")).execSync("git rev-parse --short HEAD").toString().trim(), phases };
@@ -352,9 +371,13 @@ const main = async () => {
   } finally {
     for (const c of children) {
       try {
-        c.kill("SIGKILL");
+        process.kill(-c.pid, "SIGKILL");
       } catch {
-        /* مات خلاص */
+        try {
+          c.kill("SIGKILL");
+        } catch {
+          /* مات خلاص */
+        }
       }
     }
   }
@@ -364,9 +387,13 @@ main().catch((e) => {
   console.error("FAILED", e?.message ?? e);
   for (const c of children) {
     try {
-      c.kill("SIGKILL");
+      process.kill(-c.pid, "SIGKILL");
     } catch {
-      /* مات خلاص */
+      try {
+        c.kill("SIGKILL");
+      } catch {
+        /* مات خلاص */
+      }
     }
   }
   process.exit(1);
