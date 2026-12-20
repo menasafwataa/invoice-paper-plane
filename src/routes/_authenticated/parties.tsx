@@ -37,6 +37,7 @@ import {
   OpeningBalanceNotSavedError,
 } from "@/lib/data";
 import { readWrites, writeOrQueue } from "@/lib/write-queue";
+import { readPendingOpenings, rememberPendingOpening, settlePendingOpenings } from "@/lib/pending-opening";
 import { currentUserId } from "@/lib/session";
 import { nameTaken } from "@/lib/name-check";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
@@ -310,12 +311,17 @@ function PartiesBody() {
    * الرصيد الافتتاحي من الكتابات اللي لسه في الطابور: الصف على الجهاز لسه شايل القديم، والطابور
    * فيه الجديد — فالشاشة كانت تقول «اتحفظ» والرقم ما يتحركش (٢٠ ديسمبر ٢٠٢٦).
    */
+  useEffect(() => {
+    settlePendingOpenings(storedUserId(), parties);
+  }, [parties]);
   const pendingOpening = useMemo(() => {
     const map = new Map<string, number>();
     // **من التخزين نفسه، مش من حالة الـhook** (٢٠ ديسمبر ٢٠٢٦): `usePendingWrites` بيحدّث حالته على
     // `oqueue-change` بس، والحفظ كان بيرسم الشاشة قبل الحدث — فالخريطة تطلع فاضية والرقم ما يتحركش.
     // القراءة المتزامنة هنا مضمونة عند كل رسمة، و`pendingWrites` فاضل كمُشغّل لإعادة الحساب.
     const uid = storedUserId();
+    // **القيمة اللي المستخدم كتبها بنفسه أولاً**، وبعدها الطابور لو لسه فيه السطر.
+    for (const [id, value] of readPendingOpenings(uid ?? "")) map.set(id, value);
     const rows = uid ? readWrites(uid) : pendingWrites;
     for (const w of rows) {
       if (w.op !== "party") continue;
@@ -438,6 +444,8 @@ function PartiesBody() {
           args: { kind, id: editing?.id ?? null, payload: rest as never },
         });
       }
+      // القيمة اللي كتبها بتفضل معروضة لحد ما صف السيرفر يوصل بنفس الرقم.
+      if (isAdmin && editing?.id) rememberPendingOpening(storedUserId(), editing.id, form.opening);
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
