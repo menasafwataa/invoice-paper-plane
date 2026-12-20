@@ -127,6 +127,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { TeamSection } from "@/components/app/TeamSection";
 import { clearCrashLog, memoryNow, readCrashLog, type CrashEntry } from "@/lib/crash-log";
+import { clearLaunchLog, readLaunchLog, type LaunchEntry } from "@/lib/launch-log";
 import { PermissionsSection } from "@/components/app/PermissionsSection";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { useAllowed, useDenied } from "@/components/app/NotAllowed";
@@ -409,6 +410,7 @@ function CrashLogBlock() {
           </p>
         </div>
       )}
+      <LaunchLogList />
       <div className="mt-2 flex gap-2">
         <Button variant="outline" size="sm" onClick={() => void copy()} disabled={rows.length === 0}>
           {copied ? t("اتنسخ") : t("انسخ السجل")}
@@ -426,6 +428,49 @@ function CrashLogBlock() {
         </Button>
       </div>
     </Section>
+  );
+}
+
+/**
+ * **سجل إعادة التشغيل** (٢٠ ديسمبر ٢٠٢٦): «البرنامج بيطلع من الفاتورة لوحده» وسجل الأخطاء فاضي —
+ * يعني الخروج مش استثناء، أندرويد بيقتل الـWebView. السطور دي بتقول آخر شاشة كان فيها ومسودة كانت
+ * مفتوحة ولا لأ، عشان السبب يتحدد من جهازه.
+ */
+function LaunchLogList() {
+  const [rows, setRows] = useState<LaunchEntry[]>([]);
+  useEffect(() => setRows(readLaunchLog()), []);
+  const word: Record<LaunchEntry["kind"], string> = { start: "بداية", hidden: "خبْو", visible: "رجوع" };
+  return (
+    <div className="mt-3 border-t border-border pt-2">
+      <p className="mb-1 text-xs font-bold">{t("سجل إعادة التشغيل")}</p>
+      {rows.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t("مفيش سطور لسه")}</p>
+      ) : (
+        <div className="space-y-1">
+          {rows
+            .slice(-8)
+            .reverse()
+            .map((r) => (
+              <p key={`${r.at}-${r.kind}`} className="text-[11px] text-muted-foreground" dir="ltr">
+                {new Date(r.at).toLocaleString("en-GB")} · {word[r.kind]} · {r.screen || "—"}
+                {r.draft ? " · draft" : ""}
+              </p>
+            ))}
+        </div>
+      )}
+      <Button
+        variant="outline"
+        size="sm"
+        className="mt-2"
+        onClick={() => {
+          clearLaunchLog();
+          setRows([]);
+        }}
+        disabled={rows.length === 0}
+      >
+        {t("امسح سجل التشغيل")}
+      </Button>
+    </div>
   );
 }
 

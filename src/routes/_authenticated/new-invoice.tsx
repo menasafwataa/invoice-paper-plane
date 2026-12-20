@@ -269,10 +269,15 @@ export const Route = createFileRoute("/_authenticated/new-invoice")({
       void qc.ensureQueryData(invoiceQuery((deps.edit ?? deps.copy ?? deps.return_of)!)).catch(() => null);
     void qc.ensureQueryData(productsQuery()).catch(() => null);
     void qc.ensureQueryData(promotionsQuery()).catch(() => null);
-    void qc.ensureQueryData(invoicesQuery()).catch(() => null);
-    void qc.ensureQueryData(paymentsQuery()).catch(() => null);
+    /**
+     * **تاريخ الشركة كله مش بيتنزّل مع فتحة الفاتورة** (٢٠ ديسمبر ٢٠٢٦، مينا: ١٣٠٢ مللي لفتحة
+     * `/new-invoice`، والبرنامج بيقفل وهو بيكتب). الـloader كان بيطلب قايمة الفواتير كلها
+     * (١٠٧٣٢ صف) وقايمة السندات (٣٣٠٠) وعروض الأسعار مع كل فتحة — والشاشة مش بتقرا منهم غير
+     * اللي في الكاش أصلًا (`getQueryData`)، والورق بيقرا حساب العميل من `partyInvoicesQuery` وقت
+     * الطباعة. اللي اتشال: الفواتير وعروض الأسعار. اللي فضل: الأصناف والعروض والإعدادات والفريق
+     * والمخازن والأطراف — كلهم صغيرين ومحتاجين قبل أول حرف.
+     */
     void qc.ensureQueryData(settingsQuery()).catch(() => null);
-    void qc.ensureQueryData(quotationsQuery()).catch(() => null);
     void qc.ensureQueryData(teamQuery()).catch(() => null);
     void qc.ensureQueryData(warehousesQuery()).catch(() => []);
     void qc.prefetchQuery(partiesQuery("customers"));
@@ -367,7 +372,6 @@ function NewInvoice() {
   // from what is here, and an empty promotion or quotation list costs a suggestion, not the screen.
   // Suspending on them is what turned a missing device copy into «تعذر تحميل الصفحة» on the tap
   // that converts an order.
-  const { data: promos = [] } = useQuery(promotionsQuery());
   // الأطراف اللي لسه على الجهاز بتتضم للاختيار: عميل اتكتب من غير شبكة لازم يتعمل له فاتورة
   // في نفس اللحظة، وإلا الكتابة على الجهاز ملهاش لازمة.
   const pendingWrites = usePendingWrites();
@@ -411,7 +415,11 @@ function NewInvoice() {
    */
   const payments = qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? [];
   const settings = storedSettings ?? EMPTY_SETTINGS;
-  const { data: quotations = [] } = useQuery(quotationsQuery());
+  /**
+   * **عرض السعر بيتقرا لما يتحوّل، مش مع كل فتحة** (٢٠ ديسمبر ٢٠٢٦): شاشة الإدخال بتفتح في ١.٣ ثانية
+   * ومينا بيقفل فيها وهو بيكتب. القايمة دي مش محتاجة إلا لو الشاشة جاية تحوّل عرض سعر (`quote`).
+   */
+  const { data: quotations = [] } = useQuery({ ...quotationsQuery(), enabled: !!quote });
   // Includes a warehouse made on the device that has not reached the server yet.
   const warehouses = useWarehousesWithPending();
   const { data: team } = useQuery(teamQuery());
@@ -817,6 +825,8 @@ function NewInvoice() {
       copying?.notes ??
       (ordering?.number ? `${t("طلبية")} ${invoiceNo(ordering.number)}` : ""),
   );
+  // العروض بتحتاج بند موجود الأول: من غير بنود مفيش عرض يتحسب، فمفيش داعي نقراها مع الفتحة.
+  const { data: promos = [] } = useQuery({ ...promotionsQuery(), enabled: items.length > 0 });
   const [scanning, setScanning] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importSearch, setImportSearch] = useState("");

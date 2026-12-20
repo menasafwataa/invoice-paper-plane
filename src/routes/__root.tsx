@@ -20,6 +20,7 @@ import { langInfo, t } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { installNativeFetch } from "@/lib/native-fetch";
 import { installCrashLog } from "@/lib/crash-log";
+import { installLaunchLog } from "@/lib/launch-log";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
@@ -220,6 +221,9 @@ function RootComponent() {
     // **أثر أي خطأ** (٢٠ ديسمبر ٢٠٢٦): البرنامج كان بيقفل بلا سجل، فكل تشخيص كان تخمين. من هنا
     // كل خطأ JS وكل وعد مرفوض بيتسجل على الجهاز، ويبان في الإعدادات.
     installCrashLog();
+    // **سجل إعادة التشغيل**: سجل الأخطاء بيقول لو فيه استثناء. لو فاضي، أندرويد هو اللي بيقفل
+    // الـWebView — والسجل ده بيسجّل الشاشة والمسودة في كل خبْو وبداية (٢٠ ديسمبر ٢٠٢٦).
+    installLaunchLog();
   }, []);
 
   useEffect(() => {
