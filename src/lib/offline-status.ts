@@ -16,8 +16,11 @@ import {
  * last answered here.
  */
 export function useNotLoaded(key: string): boolean {
-  useSyncExternalStore(subscribeNotLoaded, notLoadedVersionSnapshot, () => 0);
-  return isNotLoaded(key);
+  // **#418**: القيمة كانت بتتقرا من حالة الموديول وقت الرسم، والـ`useSyncExternalStore` كان
+  // بيستخدم رقم نسخة (`notLoadedVersionSnapshot`) — فالسيرفر بيرسم `false` (الموديول فاضي) والمتصفح
+  // بيرسم `true` (المخزن اتقرا من الجهاز) قبل ما React يعرف إن فيه فرق ⇒ «Hydration failed» في كل
+  // صفحة فيها قايمة لسه ما نزلتش. الـsnapshot بقى هو القيمة نفسها، ولسيرفر ثابت `false`.
+  return useSyncExternalStore(subscribeNotLoaded, () => isNotLoaded(key), () => false);
 }
 
 const NO_COPIES: ServedCopy[] = [];
