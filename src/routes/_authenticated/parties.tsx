@@ -794,15 +794,27 @@ function PartiesBody() {
         {list.slice(0, shownRows).map((p) => {
           const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id));
           // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦) — بيتشال بعد ما نعرف الأرقام.
-          console.log("[DBG-balance] row", {
-            id: p.id,
-            stored: p.opening_balance,
-            pendingOpeningSize: pendingOpening.size,
-            pendingForId: pendingOpening.get(p.id),
-            balMapHas: balMap.map.get(`${partyType}:${p.id}`) ?? null,
-            withOpening: balMap.withOpening,
-            displayed: bal,
-          });
+          {
+            const dbgUid = storedUserId();
+            const dbgRows = dbgUid ? readWrites(dbgUid) : [];
+            const dbgParty = dbgRows.find((w) => w.op === "party") as
+              | { op?: string; args?: { kind?: string; id?: string | null } }
+              | undefined;
+            console.log("[DBG]", {
+              uid: dbgUid,
+              rawLen: dbgRows.length,
+              mapSize: pendingOpening.size,
+              forId: pendingOpening.get(p.id),
+              op: dbgParty?.op,
+              kind: dbgParty?.args?.kind,
+              argId: dbgParty?.args?.id,
+              pid: p.id,
+              stored: p.opening_balance,
+              withOpening: balMap.withOpening,
+              balMapHas: balMap.map.get(`${partyType}:${p.id}`) ?? null,
+              displayed: bal,
+            });
+          }
           return (
             <div
               key={p.id}
