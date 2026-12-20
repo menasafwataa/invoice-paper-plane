@@ -272,9 +272,22 @@ function StatementBody() {
    * previous render» وكشف الحساب يقع — يعني كشف كل عميل. الصفوف بتتحسب بـ`party` أو فاضية،
    * والحساب نفسه ما اتغيّرش: نفس الدالة ونفس المدخلات.
    */
-  const rows = party
-    ? statementInRange(statementRows(party.id, party.opening_balance, invoices, payments, partyType, cheques), from, to)
-    : [];
+  /**
+   * **كشف الحساب ما بيتحسبش مع كل حرف** (٢٠ ديسمبر ٢٠٢٦، مينا: النافذة بتجمّد وهو بيكتب المبلغ
+   * والكيبورد مفتوح). الصفوف دي كانت بتتحسب في **كل رندر** — وكل ضغطة على الكيبورد في «المبلغ»
+   * بترندر الشاشة، فبتعيد حساب رصيد الطرف من حركاته كلها (عميل عنده ٢٠ ألف فاتورة = ٢٠ ألف صف
+   * لكل حرف).
+   *
+   * دلوقتي بتتحسب مرة، وبتعيد الحساب لما البيانات أو الفترة تتغيّر بس. «الرصيد بعد» في النافذة
+   * أصلًا حساب حسابي (الرصيد قبل + أثر المبلغ)، مش قراءة من التخزين.
+   */
+  const rows = useMemo(
+    () =>
+      party
+        ? statementInRange(statementRows(party.id, party.opening_balance, invoices, payments, partyType, cheques), from, to)
+        : [],
+    [party, invoices, payments, partyType, cheques, from, to],
+  );
   /**
    * المستندات اللي لسه على الجهاز: الرقم بيشملها (زي القايمة بالظبط)، والسطر بيقول كده صريح.
    *
@@ -296,6 +309,12 @@ function StatementBody() {
     }
     return map;
   }, [writes]);
+  /**
+   * **كشف الحساب بيرسم صفحة، مش كل الحركات** (٢٠ ديسمبر ٢٠٢٦، مينا: فتح كشف المورد = شاشة بيضا
+   * والبرنامج بيجمّد). مورد عنده ٢٠ ألف حركة كان معناه ٢٠ ألف صف في الـDOM في رندر واحد.
+   * دلوقتي: أول ٥٠، وبعدهم «عرض المزيد» زي شاشة الفواتير.
+   */
+  const [shownRows, setShownRows] = useState(50);
   const screenRows = useMemo(
     () =>
       rows.map((r) => {
@@ -775,7 +794,7 @@ function StatementBody() {
         <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">
           <span>{t("البيان")}</span><span>{t("الحركة")}</span><span className="w-20 text-end">{t("الرصيد")}</span>
         </div>
-        {screenRows.map((r, i) => {
+        {screenRows.slice(0, shownRows).map((r, i) => {
           const body = (
             <>
               <div className="min-w-0">
@@ -829,6 +848,13 @@ function StatementBody() {
           );
         })}
         {rows.length === 0 && (invoicesMissing ? <NotLoadedState what={t("الحركات")} queryKey={["invoices"]} /> : <EmptyState>{t("لا توجد حركات")}</EmptyState>)}
+        {screenRows.length > shownRows && (
+          <div className="border-t border-border p-2">
+            <Button variant="outline" size="sm" className="w-full" onClick={() => setShownRows((n) => n + 100)}>
+              {t("عرض المزيد")} ({shownRows} / {screenRows.length})
+            </Button>
+          </div>
+        )}
       </div>
       )}
 
