@@ -1212,10 +1212,13 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     // The invoice as the server had it: from the list when the device holds it, otherwise the few
     // numbers the queue kept when the edit was made. Offline the list may not hold an old invoice
     // at all, and skipping the edit then left the balance untouched after a save that did happen.
-    const before = beforeEditOf(q, invoiceById);
-    if (!before) continue;
-    const after = asEditedInvoice(before, q);
-    bump(before, before.party_id, -1);
+    const known = invoiceById.get(q.invoiceId);
+    const before = known ?? beforeEditOf(q, invoiceById);
+    const after = asEditedInvoice((before ?? { id: q.invoiceId }) as Invoice, q);
+    // الفاتورة اللي الأساس حاسبها بتتحرك بفرقها. اللي مش في الأساس مالهاش حاجة تتشال — كانت
+    // بتتحسب بفرقها بس (١٥٠٠ ← ٣٠٠)، والتعديل اللي ما جاش له `before` ما كانش بيتحسب خالص.
+    // (٢٠ ديسمبر ٢٠٢٦)
+    if (known) bump(known, known.party_id, -1);
     bump(after, after.party_id, 1);
   }
   const paymentById = paymentIndex(serverPayments);

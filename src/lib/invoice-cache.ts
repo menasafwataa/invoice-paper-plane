@@ -64,6 +64,47 @@ export function rememberInvoice(qc: QueryClient, invoice: Invoice): void {
  * the device first, so the old row comes back and is written down again, and the wrong number is
  * what every later screen shows. The row the server returned is the one that has to be written.
  */
+const MISSING_COPY_KEY = (userId: string) => `missing-copy-v1:${userId}`;
+
+/**
+ * فاتورة اتحفظت على السيرفر ونسختها ما اتكتبتش على الجهاز: بتختفي أوفلاين من غير ما حد يعرف.
+ * الشارة على شاشة الفواتير هي الفرق بين «الفاتورة اختفت» و«موجودة بس محتاجة نت». (٢٠ ديسمبر ٢٠٢٦)
+ */
+export function noteMissingDeviceCopy(userId: string, id: string): void {
+  if (!userId || !id || typeof localStorage === "undefined") return;
+  try {
+    const now = readMissingDeviceCopies(userId);
+    if (now.includes(id)) return;
+    localStorage.setItem(MISSING_COPY_KEY(userId), JSON.stringify([id, ...now].slice(0, 50)));
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("missing-copy-change"));
+  } catch {
+    // مساحة مش متاحة: الشارة بتفشل في السكوت، والفاتورة على السيرفر زي ما هي.
+  }
+}
+
+export function readMissingDeviceCopies(userId: string): string[] {
+  if (!userId || typeof localStorage === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(MISSING_COPY_KEY(userId));
+    const v = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function clearMissingDeviceCopy(userId: string, id: string): void {
+  if (!userId || !id || typeof localStorage === "undefined") return;
+  try {
+    const now = readMissingDeviceCopies(userId);
+    if (!now.includes(id)) return;
+    localStorage.setItem(MISSING_COPY_KEY(userId), JSON.stringify(now.filter((x) => x !== id)));
+    if (typeof window !== "undefined") window.dispatchEvent(new Event("missing-copy-change"));
+  } catch {
+    // مش مشكلة: الشارة بتفضل ظاهرة لحد ما تتنضف لوحدها.
+  }
+}
+
 export async function adoptSavedInvoice(
   qc: QueryClient,
   userId: string,
@@ -80,6 +121,8 @@ export async function adoptSavedInvoice(
   qc.setQueryData(["invoice", id], row);
   rememberInvoice(qc, row);
   await writeOfflineEntry(userId, `invoice:${id}`, { data: row, savedAt: Date.now() });
+  // النسخة اتكتبت: الفاتورة مش ناقصة على الجهاز تاني.
+  clearMissingDeviceCopy(userId, id);
 }
 
 /**

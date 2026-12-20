@@ -87,6 +87,7 @@ import { rememberedLock, rememberLock } from "./settings-fallback";
 import { movementRow } from "./stock-movements";
 import { readWrites, writeOrQueue } from "./write-queue";
 import { invoicesDelta, savedInvoices, stampDeltaMark } from "./delta-sync";
+import { clearMissingDeviceCopy, rememberLocalInvoice } from "./invoice-cache";
 
 /** True when the database does not have a function yet (its SQL has not been run). */
 function missingFunction(e: { code?: string | null; message?: string } | null | undefined): boolean {
@@ -2402,7 +2403,18 @@ async function deviceInvoice(id: string): Promise<Invoice | undefined> {
   // Made here and not sent: this is the invoice the person is looking at, so it opens from here.
   const created = queue.find((q) => q.localId === id && q.kind !== "update" && !q.invoiceSent);
   if (created) return invoiceFromQueued(created);
-  if (!saved) return undefined;
+  if (!saved) {
+    // التعديل المعلّق هو آخر نسخة على الجهاز: من غيره الفاتورة مش بتتفتح أوفلاين خالص، والتعديل
+    // يبقى مش مرئي ومش ممكن يتشال. الرقم والتاريخ بيتحفظوا مع التعديل عشان الورق ما يطلعش بلا رقم.
+    const pending = queuedUpdateFor(queue, id);
+    if (!pending) return undefined;
+    return {
+      ...invoiceFromQueued(pending),
+      id,
+      number: pending.number ?? null,
+      created_at: pending.date ?? new Date(pending.createdAt).toISOString(),
+    } as Invoice;
+  }
   // Changed here and not sent: what was typed is what the person expects to see.
   const edit = queuedUpdateFor(queue, id);
   if (!edit) return saved;
@@ -2452,6 +2464,17 @@ export const invoiceQuery = (id: string) =>
         // phone gives up, and the screen sits on its spinner the whole time.
         const live = await liveInvoice(id);
         if (live === undefined) throw await notHere();
+        // النسخة اللي على الجهاز بتتحدّث كل ما الفاتورة تتفتح أونلاين: فشل الكتابة وقت الحفظ ما
+        // بيسيبش الفاتورة غايبة أوفلاين للأبد. (٢٠ ديسمبر ٢٠٢٦)
+        const liveUid = await currentUserId();
+        if (live && liveUid) {
+          // نسخة الفاتورة نفسها (`invoice:<id>`) هي اللي الشاشة بتفتحها أوفلاين: بتتكتب هنا كل ما
+          // الفاتورة تتفتح أونلاين، والشارة بتتشال أول ما تنجح.
+          void writeOfflineEntry(liveUid, `invoice:${live.id}`, { data: live, savedAt: Date.now() })
+            .then(() => clearMissingDeviceCopy(liveUid, live.id))
+            .catch(() => undefined);
+          void rememberLocalInvoice(liveUid, live).catch(() => undefined);
+        }
         return live;
       } catch (e) {
         // A phone can say it is online while nothing goes through — a street, a Wi-Fi with no

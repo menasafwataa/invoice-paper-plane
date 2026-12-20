@@ -28,11 +28,54 @@ import { clearOfflineMirror } from "./offline-cache";
 import { clearCompleteMark } from "./list-completeness";
 import { roleOf, type Role } from "./permissions";
 import { saveRoleOnDevice } from "./rep-scope";
+import { cairoDay } from "./cairo-time";
+import { readQueue, removeQueued } from "./offline-queue";
+import { dropWrite, readWrites } from "./write-queue";
 
 export interface RoleStamp {
   role: Role;
   companyId: string;
   at: number;
+  /** الدور اتغيّر والنسخة مستنية المسح: الطابور كان فيه شغل لسه ما اتبعتش. */
+  blockedSince?: number;
+}
+
+/** سطر ما اتبعتش بقاله قد إيه، وبعد كده بنسأل المستخدم قبل ما يتشال. */
+const STUCK_LIMIT_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface UnsentItem {
+  id: string;
+  kind: "invoice" | "write";
+  /** اللي بيتعرض للمستخدم: الفاتورة ورقمها وتاريخها. */
+  label: string;
+  at: number;
+}
+
+function hasUnsent(userId: string): boolean {
+  return readQueue(userId).length > 0 || readWrites(userId).length > 0;
+}
+
+/** السطور اللي عدّت ٧ أيام في الطابور — اللي هتتشال لو المستخدم وافق. */
+export function unsentOlderThanDeadline(userId: string, now = Date.now()): UnsentItem[] {
+  const out: UnsentItem[] = [];
+  const day = (t: number) => cairoDay(new Date(t).toISOString());
+  for (const q of readQueue(userId)) {
+    const at = Number(q.createdAt) || 0;
+    if (now - at < STUCK_LIMIT_MS) continue;
+    const what = q.number ? `فاتورة رقم ${q.number}` : q.kind === "update" ? "تعديل فاتورة" : "فاتورة لسه ما اتبعتتش";
+    out.push({ id: q.localId, kind: "invoice", label: `${what} — ${day(at)}`, at });
+  }
+  for (const w of readWrites(userId)) {
+    const at = Number((w as { createdAt?: number }).createdAt) || 0;
+    if (now - at < STUCK_LIMIT_MS) continue;
+    out.push({ id: w.qid, kind: "write", label: `حركة (${w.op}) — ${day(at)}`, at });
+  }
+  return out;
+}
+
+/** النسخة مستنية مسح: الطابور كان فيه شغل وقت تغيير الدور. */
+export function scopeWipePending(userId: string): boolean {
+  return readRoleStamp(userId)?.blockedSince !== undefined;
 }
 
 const KEY = (userId: string) => `role-scope-v1:${userId}`;
@@ -58,13 +101,19 @@ export function writeRoleStamp(userId: string, stamp: RoleStamp): void {
   }
 }
 
-export type ScopeOutcome = "first" | "kept" | "cleared";
+export type ScopeOutcome = "first" | "kept" | "cleared" | "blocked";
 
 /**
  * يطبّق صلاحية الدور على نسخة الجهاز. بيرجّع اللي حصل، والشاشة بتقول للمندوب إن النسخة القديمة
  * اتشالت لو ده اللي حصل.
  */
-export function enforceRoleScope(input: { userId: string; role: string | null | undefined; companyId: string | null | undefined }): ScopeOutcome {
+export function enforceRoleScope(input: {
+  userId: string;
+  role: string | null | undefined;
+  companyId: string | null | undefined;
+  /** المستخدم شاف اللي هيتشال من الطابور وأكد: السطور اللي عدّت ٧ أيام تتشال. */
+  discardUnsent?: boolean;
+}): ScopeOutcome {
   const role = roleOf(input.role);
   const companyId = String(input.companyId ?? "");
   const previous = readRoleStamp(input.userId);
@@ -76,8 +125,37 @@ export function enforceRoleScope(input: { userId: string; role: string | null | 
   }
   const downgraded = previous.role !== "rep" && role === "rep";
   const companyMoved = !!previous.companyId && !!companyId && previous.companyId !== companyId;
+  if (!downgraded && !companyMoved) {
+    writeRoleStamp(input.userId, { role, companyId: companyId || previous.companyId, at: Date.now() });
+    return "kept";
+  }
+  // **شغل مينا ما يتمسحش في السكوت أبدًا** (قرار المنسّق، ٢٠ ديسمبر ٢٠٢٦): لو الطابور فيه أي سطر
+  // لسه ما اتبعتش، الدور بيتغيّر (والفلترة بتحمي من أول لحظة) والنسخة بتفضل، والختم القديم بيفضل
+  // مكانه عشان الفحص يرجع يمسح أول ما الطابور يفضى.
+  const keepOldStamp = () =>
+    writeRoleStamp(input.userId, {
+      role: previous.role,
+      companyId: previous.companyId,
+      at: previous.at,
+      blockedSince: previous.blockedSince ?? Date.now(),
+    });
+  if (hasUnsent(input.userId)) {
+    // بعد ٧ أيام السطر العالق بيقفل المسح للأبد، فبنسمح بشيله **بس** بعد ما المستخدم يشوف إيه
+    // اللي هيتشال بالظبط ويأكد (`discardUnsent`). مفيش شيل في السكوت، ومفيش قفل للأبد.
+    if (!input.discardUnsent) {
+      keepOldStamp();
+      return "blocked";
+    }
+    for (const item of unsentOlderThanDeadline(input.userId)) {
+      if (item.kind === "invoice") removeQueued(input.userId, item.id);
+      else dropWrite(input.userId, item.id);
+    }
+    if (hasUnsent(input.userId)) {
+      keepOldStamp();
+      return "blocked";
+    }
+  }
   writeRoleStamp(input.userId, { role, companyId: companyId || previous.companyId, at: Date.now() });
-  if (!downgraded && !companyMoved) return "kept";
   // نسخة الجهاز فيها بيانات مش من حق الدور الجديد: بتتمسح، والقوايم تتنزّل تاني.
   clearOfflineMirror(input.userId);
   clearCompleteMark(input.userId, "invoices");

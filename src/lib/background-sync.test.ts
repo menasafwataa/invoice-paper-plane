@@ -265,7 +265,7 @@ describe("offline cancels a request instead of waiting for a timeout", () => {
     expect(writes).toContain("if (isOfflineNow(e)) break;");
     const invoices = read("src/lib/offline-queue.ts");
     expect(invoices).toContain("cancelWhenOffline(send(invoice, entry.items, entry.localId, entry.extraPayment), isOnline)");
-    expect(invoices).toContain("cancelWhenOffline(sendUpdate(entry.invoiceId, entry.invoice, entry.items, entry.paidParts), isOnline)");
+    expect(invoices).toContain("cancelWhenOffline(sendUpdate(entry.invoiceId, entry.invoice, entry.items, entry.paidParts, entry.updatedAt), isOnline)");
   });
 
   it("the two passes hand the thread back between documents", () => {

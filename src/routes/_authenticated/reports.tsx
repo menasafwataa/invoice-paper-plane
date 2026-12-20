@@ -288,7 +288,7 @@ function ReportsBody() {
    * memo كل ضغطة على فلتر أو تاب كانت بتعيد الحساب كله.
    */
   const r = useMemo(
-    () => buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, now, payments, win, refInvoices),
+    () => buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, now, payments, win, refInvoices, allInvoices),
     [invoices, isPurchaseReport, expenses, products, range, now, payments, win, refInvoices],
   );
   const netSales = r.sales - r.returns;

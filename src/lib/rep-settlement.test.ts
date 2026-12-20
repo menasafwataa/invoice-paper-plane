@@ -36,6 +36,32 @@ describe("rep settlement", () => {
     expect(settlementSide(rows[0]!.difference)).toBe("even");
   });
 
+  it("مرتجع الشراء ينزل من «اللي صرفه» — ٤٥٠ شراء و١٥٠ مرتجع = ٣٠٠", () => {
+    // قبل الإصلاح (٢٠ ديسمبر ٢٠٢٦) مفيش فرع `purchase_return` خالص: المندوب كان بيتطالب بالـ٤٥٠ كلها
+    // والفلوس اللي رجعت لإيده مش محسوبة. نفس معادلة `accounting.ts`: cashPaid + refund_cash.
+    const at = "2026-12-20T10:00:00.000Z";
+    const rows = settleReps(
+      empty({
+        invoices: [
+          { id: "p1", invoice_type: "purchase", total: 450, paid_amount: 450, created_at: at, created_by: A },
+          {
+            id: "r1",
+            invoice_type: "purchase_return",
+            total: 150,
+            paid_amount: 0,
+            refund_cash: 150,
+            ref_invoice_id: "p1",
+            created_at: at,
+            created_by: A,
+          },
+        ],
+      }),
+    );
+    const row = settlementOf(rows, A)!;
+    expect(row.spent).toBe(300);
+    expect(row.difference).toBe(-300);
+  });
+
   // قرار مينا (١٨ ديسمبر ٢٠٢٦): **المرتجع ما بيخصمش من الكاش**؛ الفلوس اللي رجعت للعميل بتتحسب من
   // سند الصرف بس. قبل كده كان مرتجع بإشعار دائن بيتخصم (مفيش كاش خرج)، والمرتجع الكاش اللي له سند
   // كان بيتخصم مرتين.
