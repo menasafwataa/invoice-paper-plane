@@ -942,7 +942,12 @@ function InvoiceDetail() {
           بيقعد أول زرار في الشريط، مش مخبّي فوق.
         */}
         <div className={`mx-auto grid max-w-lg gap-2 ${canEditDelete ? "grid-cols-3" : "grid-cols-4"}`}>
-          {canEditDelete && (
+          {/*
+            **فاتورة عليها مرتجع ما تتعدلش** (١٩ ديسمبر ٢٠٢٦، لسه ساري): المرتجع اتحسب على بنود
+            الفاتورة الأصلية ومخزونه وفلوسه اتحركوا، فتعديل الأصل بعد كده بيسيب المرتجع على حساب قديم.
+            الحذف مختلف: بيسأل ويوضح وبيمسح المرتجع معاه (قرار مينا)، لكن التعديل مالوش مرتجع يمسكه.
+          */}
+          {canEditDelete && !hasReturns && (
             <Button
               className="h-14 flex-col gap-1 text-xs"
               onClick={() => navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), edit: invoice.id } })}

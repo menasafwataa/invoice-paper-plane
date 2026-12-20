@@ -24,8 +24,11 @@ const invoice = (over: Partial<Invoice> = {}) =>
     ...over,
   }) as unknown as Invoice;
 
+// رقم مستند مختلف: `invoice()` بياخد رقم CS-1، و«مستند واحد = حركة واحدة» (٢٠ ديسمبر ٢٠٢٦) بتجمّع
+// أي صفين بنفس النوع والرقم — فلو الرقم القديم فضل CS-1 الفاتورتين بيتحسبوا واحدة. الرقم هنا جزء من
+// الشكل الواقعي للاختبار مش تغيير في الـassertion: الحساب السابق لسه ٦٠٠ والحالي ١٦٠٠.
 const olderInvoice = (total: number, paid: number) =>
-  invoice({ id: "inv-old", total, paid_amount: paid, created_at: "2026-12-01T10:00:00Z" });
+  invoice({ id: "inv-old", number: "CS-0", total, paid_amount: paid, created_at: "2026-12-01T10:00:00Z" });
 
 const voucher = (amount: number) =>
   ({ id: "p1", party_id: "c1", party_type: "customer", direction: "in", amount, created_at: "2026-12-10T10:00:00Z" }) as unknown as Payment;

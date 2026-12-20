@@ -27,7 +27,7 @@ describe("invoice draft initializer", () => {
   });
 
   it("does not call freezeCost before the draft exists in the source", () => {
-    const firstCall = SOURCE.indexOf("freezeCost(i.product_id");
+    const firstCall = SOURCE.indexOf("freezeCost(it.product_id");
     expect(firstCall).toBeGreaterThan(-1);
     expect(indexOf("const freezeCost = (")).toBeLessThan(firstCall);
   });

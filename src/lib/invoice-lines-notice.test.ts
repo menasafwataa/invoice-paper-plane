@@ -16,6 +16,8 @@ describe("the missing-lines notice", () => {
   });
 
   it("only shows when the lines are actually missing", () => {
-    expect(SCREEN).toMatch(/\{linesMissing && \(/);
+    // الشرط زاد `!linesStillReading` بعد كده (١٩ ديسمبر): البنود اللي لسه بتتقرا مش «مش محفوظة»،
+    // فالبانر بيستنى بدل ما يقول خبر مش صح. نفس المعنى، والسطر اللي في الشاشة هو اللي بيتأكد.
+    expect(SCREEN).toMatch(/\{linesMissing && !linesStillReading && \(/);
   });
 });

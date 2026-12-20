@@ -122,12 +122,25 @@ export function stockSign(type: InvoiceType): 1 | -1 {
  * أكتر من نسخة بناخد اللي الشاشة بتعرضها (نفس معرّف المستند) وإلا الأحدث تعديلًا.
  */
 export function uniqueInvoicesByIdentity(invoices: Invoice[], preferredId?: string | null): Invoice[] {
-  const keyOf = (inv: Invoice) =>
-    inv.number ? `${inv.invoice_type}:${String(inv.number).trim()}` : `id:${inv.id}`;
+  // المفتاح بيتبني من رقم المستند أو معرّفه. الصف اللي مالوش الاتنين **ما بيتجمّعش مع غيره**:
+  // قبل كده كان المفتاح `id:undefined` لكل الصفوف من غير رقم، فأربع فواتير مختلفة (بيع ومرتجع
+  // ومشتريات ومرتجع مشتريات) بقت صف واحد وحساب واحد — رصيد العميل طلع ٢٠٠ بدل ٧٠٠ في حارس
+  // `party-balances`. اللي مالوش هوية يفضل صف لوحده، لأن دمج مستندين في حركة واحدة أسوأ من
+  // تكرار حركة.
+  const keyOf = (inv: Invoice): string | null => {
+    const number = inv.number == null ? "" : String(inv.number).trim();
+    if (number) return `${inv.invoice_type}:${number}`;
+    return inv.id ? `id:${inv.id}` : null;
+  };
   const kept = new Map<string, Invoice>();
+  const unkeyed: Invoice[] = [];
   for (const inv of invoices) {
     if (!inv) continue;
     const key = keyOf(inv);
+    if (key === null) {
+      unkeyed.push(inv);
+      continue;
+    }
     const prev = kept.get(key);
     if (!prev) {
       kept.set(key, inv);
@@ -141,7 +154,7 @@ export function uniqueInvoicesByIdentity(invoices: Invoice[], preferredId?: stri
     const at = (i: Invoice) => new Date((i as { updated_at?: string }).updated_at ?? i.created_at ?? 0).getTime() || 0;
     if (at(inv) >= at(prev)) kept.set(key, inv);
   }
-  return [...kept.values()];
+  return [...kept.values(), ...unkeyed];
 }
 
 export function partyBalance(
