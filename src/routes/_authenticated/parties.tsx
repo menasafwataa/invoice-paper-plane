@@ -325,6 +325,8 @@ function PartiesBody() {
       if (value === undefined || value === null || !Number.isFinite(Number(value))) continue;
       map.set(args.id, Number(value));
     }
+    // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦) — بيتشال بعد ما نعرف الأرقام.
+    console.log("[DBG-balance] queue", { kind, rows: rows.length, partyWrites: map.size, map: [...map.entries()] });
     return map;
   }, [pendingWrites, kind]);
   const role = team?.me?.role ?? null;
@@ -791,6 +793,16 @@ function PartiesBody() {
       <div className="mt-2 space-y-2">
         {list.slice(0, shownRows).map((p) => {
           const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id));
+          // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦) — بيتشال بعد ما نعرف الأرقام.
+          console.log("[DBG-balance] row", {
+            id: p.id,
+            stored: p.opening_balance,
+            pendingOpeningSize: pendingOpening.size,
+            pendingForId: pendingOpening.get(p.id),
+            balMapHas: balMap.map.get(`${partyType}:${p.id}`) ?? null,
+            withOpening: balMap.withOpening,
+            displayed: bal,
+          });
           return (
             <div
               key={p.id}
