@@ -178,7 +178,7 @@ import {
   usePendingQueue,
   pendingAsInvoices,
   usePartyBalanceMapIfReady,
-  usePaymentsWithPending,
+  usePendingPayments,
   usePendingWrites,
   useProductsWithPending,
   useWarehousesWithPending,
@@ -395,11 +395,17 @@ function NewInvoice() {
    * «بيقفل لوحده». الشاشة محتاجة فواتير عميل واحد بس، وبتقراها وقت الطباعة من كاش الجهاز.
    */
   const pendingQueueForDraft = usePendingQueue();
+  const devicePayments = usePendingPayments();
   // A draft with no settings still has to print a paper: the empty set keeps the currency and the
   // global price mode, which is what a shop that never changed its settings would have anyway.
   const { data: storedSettings } = useQuery(settingsQuery());
   // السندات المربوطة بالفاتورة: «الباقي» عليها بيقلّ بما اتحصّل، و«دفع» بيتقرر من نفس الرقم.
-  const payments = usePaymentsWithPending();
+  /**
+   * **السندات من الكاش برضه** (٢٠ ديسمبر ٢٠٢٦): `usePaymentsWithPending()` كان `useSuspenseQuery(paymentsQuery())`
+   * — على جهاز لسه ما نزّلش السندات، الشاشة كانت بتعلّق وتبدأ التنزيل قبل ما يكتب حرف. الشاشة محتاجة
+   * سندات العميل المختار بس، وبتقراها من الكاش + سندات الجهاز.
+   */
+  const payments = qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? [];
   const settings = storedSettings ?? EMPTY_SETTINGS;
   const { data: quotations = [] } = useQuery(quotationsQuery());
   // Includes a warehouse made on the device that has not reached the server yet.
@@ -2029,7 +2035,7 @@ function NewInvoice() {
           (x, i, all) => all.findIndex((y) => y.id === x.id) === i,
         )
       : savedInvs;
-    const pays = payments.filter((p) => p.party_id === inv.party_id);
+    const pays = [...payments, ...devicePayments].filter((p) => p.party_id === inv.party_id);
     // His own saved receipts, or the company-wide list the download fills: an empty list is not
     // "he has no vouchers", it is "we could not read them", and a balance printed from the invoices
     // alone was 18,934.76 on a customer who had paid 17,934.74 (Mena, 14 December 2026).

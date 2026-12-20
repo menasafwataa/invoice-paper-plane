@@ -190,3 +190,11 @@ describe("شاشة إدخال الفاتورة ما بتشتركش في القا
     expect(src).toContain('window.addEventListener("pagehide", writeNow)');
   });
 });
+describe("شاشة الإدخال ما بتعلّقش على السندات كمان", () => {
+  it("مفيش usePaymentsWithPending — السندات من الكاش وسندات الجهاز", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/new-invoice.tsx"), "utf8");
+    expect(src).not.toMatch(/const payments = usePaymentsWithPending\(\);/);
+    expect(src).toContain("qc.getQueryData<Payment[]>(paymentsQuery().queryKey)");
+    expect(src).toContain("usePendingPayments()");
+  });
+});
