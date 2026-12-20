@@ -27,18 +27,19 @@ describe("شاشة التحميل", () => {
   });
 
   it("بعد ١٥ ثانية لسه بتدوّر، ومش بتحوّل الشاشة لخطأ", () => {
-    render(<PendingScreen />);
+    // الشاشة بقت هياكل تحميل (`animate-pulse`) مش سبينر بـaria-label — الحارس بقى على الهياكل.
+    const { container } = render(<PendingScreen />);
     act(() => {
       vi.advanceTimersByTime(15000);
     });
-    expect(screen.getByLabelText("جارٍ التحميل")).toBeTruthy();
+    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
     expect(screen.queryByText("الصفحة دي بطيئة في التحميل")).toBeNull();
     // سطر هادي + زرار يعيد المحاولة، من غير ما يقفل الصفحة
     expect(screen.getByText("إعادة المحاولة")).toBeTruthy();
   });
 
   it("التنقل لصفحة تانية بيصفّر العدّ", () => {
-    const { rerender } = render(<PendingScreen />);
+    const { rerender, container } = render(<PendingScreen />);
     act(() => {
       vi.advanceTimersByTime(8000);
     });
@@ -50,6 +51,6 @@ describe("شاشة التحميل", () => {
       vi.advanceTimersByTime(1000);
     });
     expect(screen.queryByText("إعادة المحاولة")).toBeNull();
-    expect(screen.getByLabelText("جارٍ التحميل")).toBeTruthy();
+    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
   });
 });

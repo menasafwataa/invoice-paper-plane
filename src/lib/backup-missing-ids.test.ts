@@ -78,7 +78,9 @@ describe("a file whose rows carry no ids", () => {
     accountHasRows = false;
     applied = 0;
     rpcCalls.length = 0;
-    const result = await restoreBackup(fileWithoutIds());
+    // فحص السندات ما بيشتغلش في التيست ده (مفيش سيرفر)؛ التيست عن المعرّفات الناقصة، فبندّي
+    // قرار المستخدم «كمّل على مسؤوليتي» الصريح — نفس اللي الشاشة بتطلبه (٢٠ ديسمبر ٢٠٢٦).
+    const result = await restoreBackup(fileWithoutIds(), undefined, { proceedWithoutVoucherCheck: true });
     expect(result.restored).toBeGreaterThan(0);
     expect(rpcCalls).toContain("restore_backup_v2");
   });
@@ -111,7 +113,7 @@ describe("a file whose rows carry no ids", () => {
       accountHasRows = hasRows;
       applied = 0;
       rpcCalls.length = 0;
-      const result = await restoreBackup(goodFile());
+      const result = await restoreBackup(goodFile(), undefined, { proceedWithoutVoucherCheck: true });
       expect(result.restored).toBeGreaterThan(0);
       expect(rpcCalls).toContain("restore_backup_v2");
     }
