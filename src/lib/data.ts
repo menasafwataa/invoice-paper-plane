@@ -254,6 +254,15 @@ export const productsQuery = () =>
        * «من غير تكلفة»، فالشاشة تقول **«مش معروف»** — مش صفر (وصفر = ربح كامل، وهو رقم غلط).
        */
       const uid = await currentUserId().catch(() => null);
+      /**
+       * **الشركة ذات المستخدم الواحد: الأصناف من الجهاز، مفيش قراءة على السيرفر** (٢٠ ديسمبر ٢٠٢٦).
+       * الشاشة اللي بتقرا الأصناف كانت بتستنى قراءة السيرفر (و`useProductsWithPending` بتعلّق الشاشة
+       * لحد ما ترجع) — فشاشة الفاتورة الجديدة كانت بتجمّد في إيد مينا وهو بيكتب اسم الصنف.
+       */
+      if (uid && isLocalOnly()) {
+        const local = await readOfflineEntry<Product[]>("products", uid).catch(() => undefined);
+        return Array.isArray(local) ? local : [];
+      }
       const owner = roleOnDevice(uid) === "owner";
       const allowed = owner || allowsOnDevice(uid, "purchase_cost");
       const cols = (allowed

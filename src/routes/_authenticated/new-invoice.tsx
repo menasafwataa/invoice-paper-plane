@@ -35,6 +35,7 @@ import { enqueueInvoice, enqueueInvoiceUpdate, queuedUpdateFor, readQueue, remov
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
+import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
 import { adoptSavedInvoice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
   clearInvoiceDraft,
@@ -1288,17 +1289,24 @@ function NewInvoice() {
   // Two rows with the same name read as one item to him. The list keeps both - each has its own
   // stock and cost - and marks them so the duplicate is seen and merged, not silently picked.
   const duplicatedNames = useMemo(() => duplicateNameKeys(products), [products]);
-  const productMatches = ps
-    ? products
-        .filter(
-          (p) =>
-            // الأصناف الموقوفة مش بتتعرض للبيع. الاسم بالظبط تحت بيفضل يلاقيها عشان تعديل فاتورة قديمة.
-            !isStopped(p) &&
-            (`${p.name} ${p.code ?? ""}`.toLowerCase().includes(ps) ||
-              nameKey(p.name).includes(nameKey(ps))),
-        )
-        .slice(0, 8)
-    : [];
+  /**
+   * **البحث على فهرس محضّر، مش مسح لكل الأصناف مع كل حرف** (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * الشاشة كانت بتفلتر القايمة كلها في كل حرف وترسم منها ٨ — على جهاز فيه آلاف الأصناف ده بيقفل
+   * البرنامج. دلوقتي: الفهرس بيتبني مرة لما الأصناف تتغيّر، البحث بيتأخر ١٥٠ مللي، والحد الأقصى
+   * `PRODUCT_SEARCH_LIMIT` نتيجة مع سطر «في نتايج أكتر».
+   */
+  const searchTerm = useDebouncedValue(productSearch, 150);
+  const productIndex = useProductIndex(products);
+  const { rows: productMatches, more: productMore } = useMemo(
+    () => searchProducts(productIndex, searchTerm, nameKey),
+    [productIndex, searchTerm],
+  );
+  // الأصناف الموقوفة مش بتتعرض للبيع. الاسم بالظبط تحت بيفضل يلاقيها عشان تعديل فاتورة قديمة.
+  const sellableMatches = useMemo(
+    () => productMatches.filter((p) => !isStopped(p)),
+    [productMatches],
+  );
   // A typed name that reads the same as one item (ة/ه, ي/ى, alef forms) is that item, never a new
   // one: otherwise the invoice creates a twin and the sale is not linked to the item's cost.
   const productsMissing = useNotLoaded("products");
@@ -3354,7 +3362,7 @@ function NewInvoice() {
             }}
             onKeyDown={onEnterAdd}
           />
-          {ps && !pick && productMatches.length === 0 && itemNoteHere !== "none" && (
+          {ps && !pick && sellableMatches.length === 0 && itemNoteHere !== "none" && (
             <p className="mb-1 text-xs text-muted-foreground">
               {itemNoteHere === "missing" ? t("قايمة الأصناف لسه مش على الموبايل — محتاجة نت مرة واحدة") : t("بيدوّر على الأصناف…")}
               {itemNoteHere === "missing" && (
@@ -3364,9 +3372,9 @@ function NewInvoice() {
               )}
             </p>
           )}
-          {ps && !pick && productMatches.length > 0 && (
+          {ps && !pick && sellableMatches.length > 0 && (
             <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
-              {productMatches.map((p) => (
+              {sellableMatches.map((p) => (
                 <li key={p.id}>
                   <button
                     type="button"
@@ -3378,7 +3386,21 @@ function NewInvoice() {
                   >
                     <p className="text-sm font-semibold">{p.name}</p>
                     <p className="text-xs text-muted-foreground">
-                      {branchView.filtering ? stockText(p, branchView, branchStock) : `${t("متوفر:")} ${formatStockQty(p)}`} {t("• سعر:")} <Money value={priceFor(p)} settings={settings} />
+                      {/* **صفر مش «مش معروف»** (٢٠ ديسمبر ٢٠٢٦): الصنف اللي سعره أو كميته مش على
+                          الجهاز بيبان «مش محمّل»، مش 0 — صفر سعر معناه بيع بخسارة. */}
+                      {branchView.filtering ? (
+                        stockText(p, branchView, branchStock)
+                      ) : priceOrNull(p.qty) === null ? (
+                        t("الكمية مش محمّلة")
+                      ) : (
+                        `${t("متوفر:")} ${formatStockQty(p)}`
+                      )}{" "}
+                      {t("• سعر:")}{" "}
+                      {priceOrNull(priceFor(p)) === null || (priceFor(p) === 0 && priceOrNull(p[priceField]) === null) ? (
+                        <span className="font-semibold text-warning">{t("مش محمّل")}</span>
+                      ) : (
+                        <Money value={priceFor(p)} settings={settings} />
+                      )}
                       {duplicatedNames.has(nameKey(p.name)) && (
                         <span className="font-semibold text-warning"> {t("• صنف مكرر في الأصناف")}</span>
                       )}
@@ -3386,6 +3408,11 @@ function NewInvoice() {
                   </button>
                 </li>
               ))}
+              {productMore && (
+                <li className="px-3 py-2 text-[11px] font-semibold text-muted-foreground">
+                  {t("في نتايج أكتر — كمّل كتابة")}
+                </li>
+              )}
             </ul>
           )}
         </div>
