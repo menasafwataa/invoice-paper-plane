@@ -140,6 +140,15 @@ function ReportsBody() {
   const supplierMoney = useMemo(() => {
     let paid = 0;
     let back = 0;
+    // **المدفوع مع فاتورة الشراء نفسه** (٢٠ ديسمبر ٢٠٢٦): كان سندات الصرف بس، فشراء نقدي مدفوع كامل
+    // كان يطلع «مدفوعات للموردين ٠». نفس قاعدة جانب العملاء (paid_amount + السندات).
+    for (const inv of invoices) {
+      if (inv.invoice_type !== "purchase" && inv.invoice_type !== "purchase_return") continue;
+      if (!inRange(inv.created_at, range, now, win)) continue;
+      const amount = Number(inv.paid_amount) || 0;
+      if (inv.invoice_type === "purchase") paid += amount;
+      else back += amount;
+    }
     for (const p of payments) {
       if (p.party_type !== "supplier") continue;
       if (!inRange(p.created_at, range, now, win)) continue;
@@ -148,7 +157,7 @@ function ReportsBody() {
       else back += amount;
     }
     return { paid: Math.round(paid * 100) / 100, back: Math.round(back * 100) / 100 };
-  }, [payments, range, now, win]);
+  }, [payments, invoices, range, now, win]);
   // «آجل مستحق» على الكارت لازم يقول نفس رقم شاشة التحصيلات، والكارت بيفتح الشاشة دي. الرقم القديم
   // (آجل الفترة من غير رصيد افتتاحي ومن غير مرتجعات) كان بيطلع ٧٠٠ والشاشة بتقول ٩٠٠.
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
@@ -483,7 +492,8 @@ function ReportsBody() {
           [t("الفترة"), periodLabel],
           [t("المشتريات (بعد مرتجع الشراء)"), r.purchases],
           [t("مرتجع الشراء"), purchaseReturns],
-          [t("عدد مستندات الشراء"), purchaseCount],
+          // العدد نص مش رقم: خلية رقمية في الإكسل بتاخد تنسيق العملة، فكانت تطلع «١ ج.م».
+          [t("عدد مستندات الشراء"), String(purchaseCount)],
           [t("مدفوعات للموردين"), r.supplierPaid],
         ]
       : [

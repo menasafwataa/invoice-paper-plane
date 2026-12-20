@@ -934,9 +934,15 @@ export function buildReport(
       r.uncostedSales += pr.uncostedSales;
     } else if (inv.invoice_type === "purchase") {
       r.purchases += total;
+      // **المدفوع مع الفاتورة** (٢٠ ديسمبر ٢٠٢٦): تقرير المشتريات كان بيجمع سندات الصرف بس، فشراء
+      // نقدي ٤٥٠ مدفوع كامل كان يطلع «مدفوعات للموردين ٠» والفرق يبان كأنه آجل. جانب العملاء بيعمل
+      // كده من الأول (`cashIn` بياخد `paid_amount`)، والطرفين بقوا بنفس القاعدة.
+      r.supplierPaid += Number(inv.paid_amount) || 0;
     } else if (inv.invoice_type === "purchase_return") {
       r.purchases -= total;
       r.purchaseReturns += total;
+      // فلوس رجعت من المورد مع المرتجع: بتنزل من المدفوع.
+      r.supplierPaid -= Number(inv.paid_amount) || 0;
     }
   }
   for (const p of payments) {
