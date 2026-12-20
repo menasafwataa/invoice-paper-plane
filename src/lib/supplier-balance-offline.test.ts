@@ -12,7 +12,12 @@ const PENDING = readFileSync(resolve(process.cwd(), "src/lib/pending.ts"), "utf8
  */
 describe("أرصدة الموردين على الجهاز", () => {
   it("البوابة على المستندات مش على جدول أرصدة السيرفر", () => {
-    expect(SCREEN).toContain('const balancesMissing = useNotLoaded("invoices") || useNotLoaded("payments") || useNotLoaded(kind);');
+    // تلات نداءات بره الشرط (خطّافات شرطية كانت بتكسر الرندر) — نفس المعنى: البوابة على
+    // مستندات الجهاز التلاتة.
+    expect(SCREEN).toContain('const invoicesNotLoaded = useNotLoaded("invoices");');
+    expect(SCREEN).toContain('const paymentsNotLoaded = useNotLoaded("payments");');
+    expect(SCREEN).toContain('const kindNotLoaded = useNotLoaded(kind);');
+    expect(SCREEN).toContain("const balancesMissing = invoicesNotLoaded || paymentsNotLoaded || kindNotLoaded;");
     expect(SCREEN).not.toContain('const balancesMissing = useNotLoaded("party_balances");');
   });
 

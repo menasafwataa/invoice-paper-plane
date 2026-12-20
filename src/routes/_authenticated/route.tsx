@@ -254,10 +254,19 @@ function AppLayout() {
           const stale = unsentOlderThanDeadline(user.id);
           if (stale.length > 0) {
             const list = stale.map((s) => `• ${s.label}`).join("\n");
-            const ask = `${t("فيه حركات لسه ما اتبعتتش من أكتر من 7 أيام:")}\n${list}\n\n${t(
-              "لو كمّلت: الحركات دي هتتشال من الجهاز نهائيًا، ونسخة الشركة اللي على الجهاز هتتمسح. متأكد؟",
-            )}`;
-            if (window.confirm(ask)) outcome = enforceRoleScope({ userId: user.id, role: team.me.role, companyId: team.me.company_id, discardUnsent: true });
+            // **مفيش سؤال أصلي** (`window.confirm` ممنوع في البرنامج): الرسالة بتيجي باللي هيتشال
+            // بالاسم والتاريخ، والمسح ما بيحصلش غير لما يدوس «امسحهم».
+            const me = team.me;
+            toast.error(`${t("فيه حركات لسه ما اتبعتتش من أكتر من 7 أيام:")}\n${list}`, {
+              duration: 15000,
+              action: {
+                label: t("امسحهم وكمّل"),
+                onClick: () => {
+                  enforceRoleScope({ userId: user.id, role: me.role, companyId: me.company_id, discardUnsent: true });
+                  void qc.invalidateQueries();
+                },
+              },
+            });
           }
         }
         if (outcome === "blocked") {
