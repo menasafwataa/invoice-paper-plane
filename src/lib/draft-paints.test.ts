@@ -15,7 +15,8 @@ describe("the invoice draft paints before the history", () => {
   });
 
   it("reads the history without suspending the screen on it", () => {
-    expect(SOURCE).toContain("const invoices = invoiceRows ?? [];");
+    // السطر اتغيّر مع إزالة الاشتراك في القايمة كلها (١١١e884): القراءة من الكاش مباشرة.
+    expect(SOURCE).toContain("const invoices = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? [];");
     expect(SOURCE).not.toContain("const invoices = useInvoicesWithPending();");
   });
 });
