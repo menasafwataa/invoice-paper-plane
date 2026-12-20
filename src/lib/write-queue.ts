@@ -635,6 +635,8 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   if (isLocalOnly()) {
     const localId = newId();
     const uidLocal = await currentUserId();
+    // **مفيش مستخدم ⇒ مفيش حفظ**: الرجوع بـ«saved» من غير ما نكتب حاجة هو ضياع شغل بثقة زائفة.
+    if (!uidLocal) throw new Error("no signed-in user: the move is not on the device");
     if (uidLocal) {
       const parked = writeAll(uidLocal, [
         ...readWrites(uidLocal),
