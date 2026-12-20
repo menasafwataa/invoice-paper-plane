@@ -16,11 +16,14 @@ const SRC = readFileSync(resolve(process.cwd(), "src/components/app/PendingScree
 
 describe("شاشة الانتظار", () => {
   it("ما بتقراش الجهاز وقت الرسم", () => {
-    expect(SRC).not.toContain("if (deviceWorkedBefore())");
-    // القراءة موجودة، بس جوه useEffect (بعد التركيب).
-    expect(SRC).toContain("setWorkedBefore(deviceWorkedBefore())");
-    const effect = SRC.slice(SRC.indexOf("useEffect("), SRC.indexOf("useEffect(") + 200);
-    expect(effect).toContain("deviceWorkedBefore()");
+    /**
+     * **الشاشة الكاملة اللي كانت بتقرا `deviceWorkedBefore()` اتشالت** (٢٠ ديسمبر ٢٠٢٦): البرنامج
+     * بقى بيفتح فورًا باللي على الجهاز، والتنزيل بيبان في `WarmProgress`. فالسؤال بقى أوسع: مفيش
+     * قراءة من الجهاز (localStorage ولا `deviceWorkedBefore`) في جسم الرسم خالص.
+     */
+    expect(SRC).not.toContain("deviceWorkedBefore");
+    expect(SRC.split("return (")[0]).not.toContain("localStorage");
+    expect(SRC).toContain("useEffect(");
   });
 
   it("أول قيمة للهيكل العظمي false، يعني أول رسم = السبينر زي السيرفر", () => {
