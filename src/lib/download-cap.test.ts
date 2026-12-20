@@ -44,7 +44,8 @@ describe("القطع من الآخر مش من الأول", () => {
   it("بنود الفواتير بتقف عند السقف، والعملاء والأصناف والفواتير ما بتتقصّش", () => {
     const lines = DATA.slice(DATA.indexOf("async function fetchInvoicesWithLines"));
     const body = lines.slice(0, lines.indexOf("export const"));
-    expect(body).toContain("if (overDownloadCap()) break;");
+    // السقف بيتفحص مع آخر صفحة في نفس الشرط (٢٠ ديسمبر ٢٠٢٦): نفس المعنى، شكل مختلف.
+    expect(body).toMatch(/if \(rows\.length < pageSize \|\| overDownloadCap\(\)\) \{/);
     // The list fetch keeps every page it was asked for: it must not stop at the cap.
     const list = DATA.slice(DATA.indexOf("async function fetchAllRows"));
     const listBody = list.slice(0, list.indexOf("async function fetchInvoicesWithLines"));
