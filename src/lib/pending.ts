@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
 import type { DocCounts, ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
+import { storedUserId } from "./auth-session";
 import { numberTail } from "./invoice-order";
 import { cairoDay } from "./cairo-time";
 import { readOfflineEntry } from "./offline-cache";
@@ -590,23 +591,38 @@ export function useInvoicesWithPending(): Invoice[] {
   return useMemo(() => applyQueuedInvoiceWrites(data, queue, writes), [data, queue, writes]);
 }
 
-/** The writes waiting on the device, kept live so a queued row shows up the moment it is made. */
+const EMPTY_WRITES: QueuedWrite[] = [];
+
+/** الطابور بيتغيّر لما حد يكتب فيه: حدث واحد، ومشترك واحد لكل الشاشات. */
+function subscribeWrites(onChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("oqueue-change", onChange);
+  return () => window.removeEventListener("oqueue-change", onChange);
+}
+
+/**
+ * الكتابات اللي مستنية على الجهاز — **بتتقرا من التخزين وقت الرسم**، مش من حالة قديمة.
+ *
+ * العيب اللي ده بيقفله (٢٠ ديسمبر ٢٠٢٦): الحالة كانت بتتحدّث على `oqueue-change` بس. والحفظ بيرسم
+ * الشاشة قبل الحدث، فالرسمة اللي بعد «حفظ» كانت بتقرا مصفوفة فاضية: العميل يكتب رصيد افتتاحي ١٠٠،
+ * يشوف «اتحفظ»، والرقم ما يتحركش. ونفس السبب كان في ٤٢ مكان بيستخدموا الهوك، كل واحد بحالته.
+ *
+ * `useSyncExternalStore` بيقرا `getSnapshot` **وقت الرسم**، فالحالة دايماً هي اللي في التخزين، وكل
+ * الشاشات بتقرا نفس المصدر في نفس اللحظة. والمرجع ثابت (`readWrites` بيحفظ المصفوفة) فمفيش
+ * إعادة رسم لا نهائية.
+ */
 export function usePendingWrites(): QueuedWrite[] {
-  const [uid, setUid] = useState<string | null>(null);
-  const [writes, setWrites] = useState<QueuedWrite[]>([]);
+  // الـid من الجهاز فورًا: أول رسمة بتبقى على الطابور الصح بدل ما تستنى `currentUserId`.
+  const [uid, setUid] = useState<string | null>(() => storedUserId());
   useEffect(() => {
+    if (uid) return undefined;
     let alive = true;
-    void currentUserId().then((id) => { if (alive) setUid(id); });
+    void currentUserId().then((id) => { if (alive && id) setUid(id); });
     return () => { alive = false; };
-  }, []);
-  useEffect(() => {
-    if (!uid) return undefined;
-    const read = () => setWrites(readWrites(uid));
-    read();
-    window.addEventListener("oqueue-change", read);
-    return () => window.removeEventListener("oqueue-change", read);
   }, [uid]);
-  return writes;
+  const snapshot = useCallback(() => (uid ? readWrites(uid) : EMPTY_WRITES), [uid]);
+  const server = useCallback(() => EMPTY_WRITES, []);
+  return useSyncExternalStore(subscribeWrites, snapshot, server);
 }
 
 /**
