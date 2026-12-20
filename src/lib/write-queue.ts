@@ -12,7 +12,7 @@ import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { dropPendingLogo, getPendingLogo } from "./pending-logo";
 import { rememberLogoFile, setPendingLogo } from "./share";
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
-import { isLocalOnly } from "./local-only";
+import { mayPush } from "./local-only";
 import { markPaymentSyncFailed, markPaymentSynced, rememberLocalPayment } from "./local-payments";
 import { movementRow } from "./stock-movements";
 import { cairoDay } from "./cairo-time";
@@ -644,7 +644,7 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
    * الصف بيفضل في المخزن بعلامة `local` عشان النسخة الاحتياطية تشيله، وعدّاد «لسه ما اتبعتتش»
    * ما بيعدّهوش.
    */
-  if (isLocalOnly()) {
+  if (!mayPush()) {
     const localId = newId();
     const uidLocal = await currentUserId();
     // نفس اللي بيعمله المسار العادي: السند بيتكتب في مخزن الجهاز اللي شاشاته بتقرا منه.

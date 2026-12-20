@@ -14,7 +14,7 @@ import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { SyncChip } from "@/components/app/SyncChip";
 import { WarmProgress } from "@/components/app/WarmProgress";
-import { localOnlyForTeam, setLocalOnly } from "@/lib/local-only";
+import { localOnlyForTeam, setLocalOnly, setTeamUnknown } from "@/lib/local-only";
 import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientNotice";
 import { UpdatePrompt } from "@/components/app/UpdatePrompt";
 import { RouteError } from "@/components/app/RouteError";
@@ -190,7 +190,11 @@ function AppLayout() {
   useEffect(() => {
     // **مش بنقرر قبل ما الفريق يوصل**: «مفيش بيانات» مش «مستخدم واحد». القرار بيتاخد على بيانات
     // حقيقية بس، وإلا شركة فيها مندوبين تتحوّل محلي في أول ثانية من كل فتحة.
-    if (!teamData?.me) return;
+    // الفريق لسه ما وصلش ⇒ «مش عارف»: ممنوع أي إرسال لحد ما نعرف.
+    if (!teamData?.me) {
+      setTeamUnknown();
+      return;
+    }
     const local = localOnlyForTeam(teamData);
     setLocalOnly(local);
     // شركة فيها أكتر من مندوب: أي صف اتخزن محلي وقت ما الفريق ما كانش معروف يرجع يتبعت.
@@ -569,13 +573,19 @@ function AppLayout() {
 
   useEffect(() => {
     // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.
-    const waitingInvoices = () => readQueue(user.id).filter((q) => q.kind !== "update").length;
-    const waitingEdits = () => readQueue(user.id).filter((q) => q.kind === "update").length;
-    const waitingMoves = () => readWrites(user.id).length;
+    /**
+     * **العدّادات بتتخطى المحلي** (٢٠ ديسمبر ٢٠٢٦): في الشركة اللي فيها مستخدم واحد كل فاتورة بتفضل
+     * في الطابور (مش هتتبعت)، فعدّها كان بيخلّي «مستندات لسه ما اتبعتتش» و«شامل N مستند» يطلعوا
+     * طول اليوم على شغل محفوظ تمامًا. الصفوف المحلية على الجهاز وفي النسخة الاحتياطية — بس مش
+     * «مستنية إرسال».
+     */
+    const waitingInvoices = () => readQueue(user.id).filter((q) => q.kind !== "update" && !q.local).length;
+    const waitingEdits = () => readQueue(user.id).filter((q) => q.kind === "update" && !q.local).length;
+    const waitingMoves = () => readWrites(user.id).filter((w) => !w.local).length;
     // كل فاتورة في الطابور عليها نص خطأ = لسه محتاجة تدخل منه، والشريط بيفضل ظاهر طول ما هي موجودة.
     const refused = () =>
-      readQueue(user.id).filter((q) => q.stuck || q.lastError).length +
-      readWrites(user.id).filter((w) => !!w.lastError).length;
+      readQueue(user.id).filter((q) => !q.local && (q.stuck || q.lastError)).length +
+      readWrites(user.id).filter((w) => !w.local && !!w.lastError).length;
     const count = () => {
       setPending(waitingInvoices());
       setPendingEdits(waitingEdits());

@@ -1,5 +1,5 @@
 import type { InvoiceItem, PaidPart } from "./types";
-import { isLocalOnly } from "./local-only";
+import { isLocalOnly, mayPush } from "./local-only";
 import { DocumentDeadlineError, invoiceSendProblem, isDocumentDeadline, isNetworkFailure, isSessionProblem, rawProblem, withDeadline, cancelWhenOffline } from "./offline-errors";
 import { yieldToUi } from "./sync-scheduler";
 import { recordNumberChange, wasPrinted } from "./number-changes";
@@ -59,6 +59,8 @@ export interface QueuedInvoice {
   stockDelta?: Array<{ product_id: string; delta: number }>;
   invoice: NewInvoice;
   items: InvoiceItem[];
+  /** محفوظة على الجهاز بس (شركة مستخدم واحد أو الفريق لسه ما وصلش) — مش مستنية إرسال. */
+  local?: boolean;
   attempts: number;
   /** The reason in his words, shown on the invoice itself. */
   lastError?: string;
@@ -262,6 +264,8 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
   const entry: QueuedInvoice = {
     // A key from the screen keeps the same save key for a retry that already reached the server.
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    // **الفاتورة محلية** (٢٠ ديسمبر ٢٠٢٦): بتفضل على الجهاز ومش بتتحسب «مستنية الإرسال».
+    ...(mayPush() ? {} : { local: true }),
     createdAt: now,
     ...(activeBranchId() ? { branchId: activeBranchId() as string } : {}),
     // **الشركة مع الفاتورة**: فاتورة اتعملت في شركة «أ» أوفلاين واتتبعت بعد التبديل لـ«ب» كانت
@@ -628,7 +632,7 @@ export async function flushQueue(
    * فهي كانت لسه بتتبعت وتتعاد وتتحسب «مستنية الإرسال» وتطلع بانر الرفض — وهي المستند اللي بيتعمل
    * طول اليوم. الدورة بترجع من غير ما تبعت أي حاجة، والصفوف بتفضل على الجهاز زي ما هي.
    */
-  if (isLocalOnly()) return { sent: 0, updated: 0, failed: 0, waiting: readQueue(userId).length, ...({} as Record<string, never>) } as FlushResult;
+  if (!mayPush()) return { sent: 0, updated: 0, failed: 0, waiting: readQueue(userId).length, ...({} as Record<string, never>) } as FlushResult;
   let queue = readQueue(userId);
   let sent = 0;
   let updated = 0;
