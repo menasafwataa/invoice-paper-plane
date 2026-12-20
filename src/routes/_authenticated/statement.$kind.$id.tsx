@@ -44,6 +44,7 @@ import {applyQueuedInvoiceWrites,
   usePendingPayments,
 } from "@/lib/pending";
 import { t } from "@/lib/i18n";
+import { settleSave } from "@/lib/save-deadline";
 import { cairoDay } from "@/lib/cairo-time";
 import { writeOrQueue } from "@/lib/write-queue";
 import { PAY_METHODS } from "@/lib/pay-methods";
@@ -484,7 +485,7 @@ function StatementBody() {
       }
       const gone = new Set(doomed.map((x) => x.id));
       qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => !gone.has(x.id)));
-      await qc.invalidateQueries({ queryKey: ["payments"] });
+      void qc.invalidateQueries({ queryKey: ["payments"] });
       // A delete that is still on the device has not moved the server's balance yet: reading it now
       // would paint the due from before the delete. It is read when the queue says it landed.
       if (queued) markMoneyCopyStale();
@@ -530,7 +531,7 @@ function StatementBody() {
           deleted++;
         } catch (e) {
           if (deleted > 0) {
-            await qc.invalidateQueries({ queryKey: ["payments"] });
+            void qc.invalidateQueries({ queryKey: ["payments"] });
             refreshAfterMoneyChange(qc);
             toast.error(t("اتحذف {n} جزء من السند والباقي ما اتغيرش — راجع كشف الحساب", { n: String(deleted) }));
             return;
@@ -564,7 +565,8 @@ function StatementBody() {
           } });
         }
       }
-      await qc.invalidateQueries({ queryKey: ["payments"] });
+      // **مش بنستنى الإبطال** (٢٠ ديسمبر ٢٠٢٦): نفس سبب تعليق زرار الحفظ في مسار السند.
+      void qc.invalidateQueries({ queryKey: ["payments"] });
       if (queued) markMoneyCopyStale();
       else refreshAfterMoneyChange(qc);
       closeDialog();
@@ -588,8 +590,13 @@ function StatementBody() {
     setSaving(true);
     try {
       let queued = false;
+      let stillWriting = false;
       for (const part of filled) {
-        const outcome = await writeOrQueue({ op: "payment", args: {
+        /**
+         * **السقف ٣ ثواني** (٢٠ ديسمبر ٢٠٢٦): الحفظ المحلي هو الحفظ، واللي بعده في الخلفية. الوعد
+         * بيكمّل لو عدّى السقف — الشاشة ما بتستناهش.
+         */
+        const write = writeOrQueue({ op: "payment", args: {
           party_type: partyType,
           party_id: party.id,
           party_name: party.name,
@@ -601,9 +608,13 @@ function StatementBody() {
           group_id: groupId,
           invoice_id: invoiceId,
         } });
+        const done = await settleSave(write);
+        if (!done) stillWriting = true;
+        const outcome = await write.catch(() => "saved" as const);
         if (outcome === "queued") queued = true;
       }
-      await qc.invalidateQueries({ queryKey: ["payments"] });
+      // **مش بنستنى الإبطال**: ده اللي كان بيسيب الزرار على «...» لما الشاشة بتراقب قايمة كبيرة.
+      void qc.invalidateQueries({ queryKey: ["payments"] });
       // A receipt taken with no connection, or one the queue has not sent yet, is not in the
       // server's balance. Reading the balance here raced the send and the due came straight back
       // after a customer paid it off; the read now happens when the write lands.
@@ -612,7 +623,13 @@ function StatementBody() {
       setPayOpen(false);
       setParts([{ amount: 0, method: "نقدي", reference: "" }]);
       setNote("");
-      toast.success(queued ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حفظ السند"));
+      toast.success(
+        stillWriting
+          ? t("اتحفظ على الجهاز — وبيكمّل في الخلفية")
+          : queued
+            ? t("اتحفظ على الجهاز وبيتبعت لوحده")
+            : t("تم حفظ السند"),
+      );
       interstitialAtBreak();
     } catch (e) {
       // A database that has not had the direction migration yet refuses the row and names the column.

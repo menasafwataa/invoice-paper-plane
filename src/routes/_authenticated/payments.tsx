@@ -274,7 +274,8 @@ function PaymentsPageBody() {
       const outcome = await writeOrQueue({ op: "payment_delete", args: { id: p.id } });
       qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => x.id !== p.id));
       if (outcome === "saved") {
-        await qc.invalidateQueries({ queryKey: ["payments"] });
+        // **مش بنستنى الإبطال** (٢٠ ديسمبر ٢٠٢٦): إعادة قراءة القوايم كانت بتسيب الزرار على «...».
+        void qc.invalidateQueries({ queryKey: ["payments"] });
         refreshAfterMoneyChange(qc);
       }
       toast.success(outcome === "queued" ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حذف السند"));
