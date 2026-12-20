@@ -37,6 +37,7 @@ import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
 import { isLocalOnly } from "@/lib/local-only";
 import { resolveEditTarget } from "@/lib/edit-target";
+import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
 import { adoptSavedInvoice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
@@ -640,22 +641,7 @@ function NewInvoice() {
         unit_factor: Number(i.unit_factor) || 1,
         total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
       }));
-    if (editing)
-      return (editing.invoice_items ?? []).map((i) => ({
-        product_id: i.product_id,
-        product_name: i.product_name,
-        unit: i.unit,
-        qty: Number(i.qty),
-        price: Number(i.price),
-        discount: Number(i.discount) || 0,
-        unit_factor: Number(i.unit_factor) || 1,
-        // The cost this line was saved with: editing it must not re-price an old month. When the
-        // line has none yet, the item's cost at this moment is frozen onto it here — the only
-        // moment the card cost may touch a sale, because the sale is being written right now.
-        unit_cost:
-          Number(i.unit_cost) > 0 ? Number(i.unit_cost) : freezeCost(i.product_id, i.unit_factor),
-        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
-      }));
+    if (editing) return seedItemsFromInvoice(editing, freezeCost);
     // Keep the line's unit factor and discount: dropping them would return cartons as single
     // pieces in stock. The same function fills them again if the original invoice arrives late.
     if (source) return seedReturnLines(source, returnable, freezeCost);
@@ -698,6 +684,31 @@ function NewInvoice() {
     }, 0);
     return () => clearTimeout(settle);
   }, [ordering, products]);
+  /**
+   * **الفاتورة بتوصل بعد الرندر الأول في الوضع المحلي** (٢٠ ديسمبر ٢٠٢٦): الـ`useState` بيبني الفورم
+   * مرة واحدة، فلو `editing` كان null ساعتها الفورم بيفضل فاضي (عميل فاضي، بنود فاضية، إجمالي ٠) على
+   * فاتورة حقيقية — والحفظ كان ممكن يمسحها. الفورم بيتبني تاني لما الفاتورة توصل، وبس لو المستخدم
+   * ما كتبش حاجة بنفسه.
+   */
+  const filledFromEdit = useRef(!edit || Boolean(editing));
+  useEffect(() => {
+    if (!editing || filledFromEdit.current) return;
+    filledFromEdit.current = true;
+    if (itemsNow.current.length > 0) return; // هو كتب بنود بإيده: شغله ما يتلمسش
+    const seed = seedHeaderFromInvoice(editing);
+    setItems(seedItemsFromInvoice(editing, freezeCost));
+    setPartyName(seed.partyName);
+    setPartyId(seed.partyId);
+    setNotes((cur) => cur || seed.notes);
+    setPaid(seed.paid);
+    if (seed.warehouseId) setWarehouseId(seed.warehouseId);
+    const settle = setTimeout(() => {
+      cleanSnapshot.current = snapshotRef.current();
+    }, 0);
+    return () => clearTimeout(settle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing]);
+
   /**
    * The original invoice of a return can arrive after this screen has already drawn: the initializer
    * above runs once, so a return opened from an invoice that was not in the cache started with no
