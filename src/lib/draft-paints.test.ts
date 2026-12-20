@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * Both faces Mena saw — «الصفحة دي محتاجة نت» and «تعذر تحميل الصفحة» — were the same defect: the
@@ -13,14 +14,14 @@ describe("the invoice draft paints before the history", () => {
     // كان الـloader بيطلب قايمة الفواتير كلها (١٠٧٣٢) وقايمة السندات (٣٣٠٠) مع كل فتحة،
     // والشاشة بتقرا من الكاش بس أصلًا — ١٣٠٢ مللي لفتحة `/new-invoice` على جهاز مينا.
     // اللي بيهم الحارس: مفيش تنزيل للتاريخ في مسار الفتحة.
-    expect(SOURCE).not.toContain("ensureQueryData(invoicesQuery())");
-    expect(SOURCE).not.toContain("ensureQueryData(paymentsQuery())");
+    expect(stripComments(SOURCE)).not.toContain("ensureQueryData(invoicesQuery())");
+    expect(stripComments(SOURCE)).not.toContain("ensureQueryData(paymentsQuery())");
   });
 
   it("reads the history without suspending the screen on it", () => {
     // السطر اتغيّر مع إزالة الاشتراك في القايمة كلها (١١١e884): القراءة من الكاش مباشرة.
     expect(SOURCE).toContain("const invoices = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? [];");
-    expect(SOURCE).not.toContain("const invoices = useInvoicesWithPending();");
+    expect(stripComments(SOURCE)).not.toContain("const invoices = useInvoicesWithPending();");
   });
 });
 
@@ -49,7 +50,7 @@ describe("the draft opens without the lists the phone never downloaded", () => {
       "quotationsQuery()",
       "teamQuery()",
     ]) {
-      expect(SOURCE).not.toContain(`useSuspenseQuery(${q})`);
+      expect(stripComments(SOURCE)).not.toContain(`useSuspenseQuery(${q})`);
     }
     // An empty list is the answer when the list is not on the phone: the draft still draws.
     // (٢٠ ديسمبر ٢٠٢٦: العروض بقت بتتقرا لما يبقى فيه بند — نفس القراءة غير المعلّقة، بس من

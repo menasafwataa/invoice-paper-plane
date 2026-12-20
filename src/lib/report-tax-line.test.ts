@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { buildReport } from "./accounting";
 import type { Invoice } from "./types";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **الضريبة جزء من اللي اتحصّل، مش دخل** (٢٠ ديسمبر ٢٠٢٦).
@@ -43,7 +44,7 @@ describe("سطر الضريبة في تقرير البيع", () => {
 
   it("«مصاريف إضافية» من غير «(دخل)»، وسطر «منها ضريبة» موجود", () => {
     const SCREEN = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/reports.tsx"), "utf8");
-    expect(SCREEN).not.toContain('t("مصاريف إضافية (دخل)")');
+    expect(stripComments(SCREEN)).not.toContain('t("مصاريف إضافية (دخل)")');
     expect(SCREEN).toContain('t("منها ضريبة: {v}"');
     expect(SCREEN).toContain('t("منها ضريبة")');
   });

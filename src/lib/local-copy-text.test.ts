@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * حارس نصوص الوضع المحلي + زرار التعديل (٢٠ ديسمبر ٢٠٢٦).
@@ -22,7 +23,7 @@ describe("شاشة الفاتورة المحفوظة", () => {
   });
 
   it("مفيش وعد بإرسال في نص الفاتورة المحفوظة", () => {
-    expect(src).not.toContain("وبتتبعت لوحدها. رقمها نهائي");
+    expect(stripComments(src)).not.toContain("وبتتبعت لوحدها. رقمها نهائي");
     expect(src).toContain("الفاتورة محفوظة على الجهاز. رقمها نهائي");
     // سطر الخطأ (اللي بيتكلم عن محاولة إرسال) مش بيتعرض في الوضع المحلي.
     expect(src).toContain("localInvoice?.lastError && !isLocalOnly()");

@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * The backup file carries the warehouses, but the restore used to write the invoices first and keep
@@ -36,6 +37,6 @@ describe("restoring a backup and its warehouses", () => {
     // company_members is keyed by (company_id, user_id) and has no id column; the line used to ask for
     // m.id, which threw `column m.id does not exist` on the real database and stopped every restore.
     expect(SQL).toContain("m.company_id = cid and m.user_id = r.member_id");
-    expect(SQL).not.toContain("m.id = r.member_id");
+    expect(stripComments(SQL)).not.toContain("m.id = r.member_id");
   });
 });

@@ -9,6 +9,7 @@ import {
   saveCompleteMark,
 } from "./list-completeness";
 import { devicePartyBalancesForServer } from "./party-balances";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * بوابة الأرصدة على شاشة العملاء: مينا شاف كل صف مكتوب تحته «الرصيد غير متاح» والإجماليات التلاتة
@@ -105,7 +106,7 @@ describe("حكم مقارنة الأرصدة: تلات حالات مش اتني�
 
   it("الكود ما بيمسحش العلامة غير لما الحكم مؤكد", () => {
     expect(DATA).toContain('if (proof.outcome === "mismatch") {');
-    expect(DATA).not.toContain("if (!(await copyMatchesServerBalances())) {");
+    expect(stripComments(DATA)).not.toContain("if (!(await copyMatchesServerBalances())) {");
   });
 });
 

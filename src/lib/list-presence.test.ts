@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { listPresence } from "./list-presence";
 import { applyQueuedPartyWrites } from "./pending";
 import type { QueuedWrite } from "./write-queue";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * حارس عيب «معروض ٠ من ٠» (مراجعة ٢٠ ديسمبر ٢٠٢٦).
@@ -70,7 +71,7 @@ describe("قايمة لسه بتنزّل: الصفوف اللي على الجه�
     const parties = read("src/routes/_authenticated/parties.tsx");
     // الإجمالي في السطر من نفس صفوف الشاشة، مش من القايمة الرسمية (اللي كانت بتطلع ٠).
     expect(parties).toContain('b: String(rows.length)');
-    expect(parties).not.toContain('b: String(parties.length)');
+    expect(stripComments(parties)).not.toContain('b: String(parties.length)');
     expect(parties).toContain("partial: showingPartial");
   });
 

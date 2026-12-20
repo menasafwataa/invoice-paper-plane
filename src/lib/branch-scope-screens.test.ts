@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { companyBalanceNote } from "./branch-scope";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * الشاشات اللي بتعرض فلوس أو مخزون من حاجات مربوطة بفرع (فواتير، مدفوعات، مصروفات، مخزون) لازم
@@ -33,7 +34,7 @@ describe("نطاق الفرع على شاشات الفلوس والمخزون", 
   it("التحصيلات وأعمار الديون أرقامها للشركة كلها، والسطر بيقول كده", () => {
     const src = read("src/routes/_authenticated/collections.tsx");
     expect(src).toContain('scope="company"');
-    expect(src).not.toContain("filterByBranch");
+    expect(stripComments(src)).not.toContain("filterByBranch");
   });
 
   it("فاتورة جديدة ما بتسحبش مخزون من فرع تاني", () => {
@@ -68,7 +69,7 @@ describe("نطاق الفرع على شاشات الفلوس والمخزون", 
     it(`${path} بيقول إن أرقامه للشركة كلها`, () => {
       const src = read(path);
       expect(src).toContain('scope="company"');
-      expect(src).not.toContain("filterByBranch");
+      expect(stripComments(src)).not.toContain("filterByBranch");
     });
   }
 

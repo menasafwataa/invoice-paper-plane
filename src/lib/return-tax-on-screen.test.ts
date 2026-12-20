@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { reconcileTaxLine } from "./invoice-tax-line";
 import { returnTaxShare } from "./tax";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **ضريبة الأصل بترجع للعميل على المرتجع** (١٩ ديسمبر ٢٠٢٦).
@@ -68,6 +69,6 @@ describe("الشاشة بتستخدم القرار ده — مش بتقرر لو
 
   it("مفيش effect تاني بيشيل سطر الضريبة بالطريقة القديمة", () => {
     // النمط اللي كان بيمسح نصيب المرتجع: تصفية سطور الضريبة مع رجوع مبني على fixedTax وحده.
-    expect(SRC).not.toContain("if (!fixedTax) return rest;");
+    expect(stripComments(SRC)).not.toContain("if (!fixedTax) return rest;");
   });
 });

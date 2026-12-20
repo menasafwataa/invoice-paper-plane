@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WARM_STEPS } from "./warmup";
+import { stripComments } from "@/test/strip-comments";
 
 const WARMUP = readFileSync(resolve(process.cwd(), "src/lib/warmup.ts"), "utf8");
 const PARTIES = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/parties.tsx"), "utf8");
@@ -17,7 +18,7 @@ describe("كل خطوة ليها سقف — بما فيها القابلة لل�
     const lines = WARM_STEPS.find((s) => s.label === "أصناف فواتير آخر سنة");
     expect(lines?.resumable).toBe(true);
     expect(WARM_STEPS.filter((s) => s.resumable).length).toBeGreaterThanOrEqual(2);
-    expect(WARMUP).not.toContain("await (step.resumable");
+    expect(stripComments(WARMUP)).not.toContain("await (step.resumable");
     expect(WARMUP).toContain("new Promise<never>((_, reject) =>");
     expect(WARMUP).toContain("if (timedOut) {");
   });

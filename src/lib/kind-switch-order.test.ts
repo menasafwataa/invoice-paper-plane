@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * The نقدي/آجل switch used to be attempted last, after the invoice row was already written, and its
@@ -47,7 +48,7 @@ describe("updateInvoice changes the type before it writes the invoice", () => {
 
   it("shows the failure on the invoice screen instead of reporting a save", () => {
     const screen = read("src/routes/_authenticated/new-invoice.tsx");
-    expect(screen).not.toContain("kind_change_failed");
+    expect(stripComments(screen)).not.toContain("kind_change_failed");
     const at = screen.indexOf("instanceof KindSwitchError");
     expect(at).toBeGreaterThan(-1);
     const after = screen.slice(at, at + 400);

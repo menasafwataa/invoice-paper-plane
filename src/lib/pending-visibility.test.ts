@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * المستند اللي ما اتبعتش لازم يبقى قابل للوصول من الشاشة.
@@ -10,10 +11,6 @@ import { describe, expect, it } from "vitest";
  * وكارت الفاتورة كان بيعرض السطر الرمادي اللي فيه سبب السيرفر جوه شرط lastError، فلو السيرفر
  * رجّع نص خام من غير ما يتطابق مع أي نمط عربي السطر ما كانش يظهر خالص.
  */
-// بنشيل التعليقات (/* */ و //) قبل أي بحث نصّي: التعليق اللي بيشرح الجملة مش مكان ليها في الشاشة.
-const stripComments = (s: string) =>
-  s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
-
 const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
 const ROUTE = read("src/routes/_authenticated/route.tsx");
 const HOME = read("src/routes/_authenticated/index.tsx");

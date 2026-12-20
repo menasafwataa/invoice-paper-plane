@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 const SCREEN = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/parties.tsx"), "utf8");
 const PENDING = readFileSync(resolve(process.cwd(), "src/lib/pending.ts"), "utf8");
@@ -18,7 +19,7 @@ describe("أرصدة الموردين على الجهاز", () => {
     expect(SCREEN).toContain('const paymentsNotLoaded = useNotLoaded("payments");');
     expect(SCREEN).toContain('const kindNotLoaded = useNotLoaded(kind);');
     expect(SCREEN).toContain("const balancesMissing = invoicesNotLoaded || paymentsNotLoaded || kindNotLoaded;");
-    expect(SCREEN).not.toContain('const balancesMissing = useNotLoaded("party_balances");');
+    expect(stripComments(SCREEN)).not.toContain('const balancesMissing = useNotLoaded("party_balances");');
   });
 
   it("حساب الجهاز بيشمل الموردين والرصيد الافتتاحي", () => {

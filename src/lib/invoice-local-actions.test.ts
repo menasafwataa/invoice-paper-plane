@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **الفاتورة المحلية هي الفاتورة العادية** (٢٠ ديسمبر ٢٠٢٦، مينا: «أي شاشة محتاجة نت = عيب»).
@@ -15,7 +16,7 @@ const DRAFT = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/new
 
 describe("زراير الفاتورة على الجهاز", () => {
   it("شبكة الأزرار مش مخفية على الفاتورة المحلية", () => {
-    expect(SCREEN).not.toContain('${isLocal ? "hidden" : ""}');
+    expect(stripComments(SCREEN)).not.toContain('${isLocal ? "hidden" : ""}');
     expect(SCREEN).toContain('<div className="mt-3 grid grid-cols-2 gap-2">');
   });
 
@@ -32,7 +33,7 @@ describe("زراير الفاتورة على الجهاز", () => {
   });
 
   it("اللي بيمنع الزراير: busy أو الصلاحية بس", () => {
-    expect(SCREEN).not.toContain("disabled={busy || isLocal}");
+    expect(stripComments(SCREEN)).not.toContain("disabled={busy || isLocal}");
     expect(SCREEN).toContain("{canEditDelete && !hasReturns && (");
   });
 });

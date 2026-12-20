@@ -20,6 +20,7 @@ vi.mock("@/lib/offline-cache", () => ({
 vi.mock("sonner", () => ({ toast: Object.assign(() => {}, { success: () => {} }) }));
 
 import { needsAnyDownload } from "./warmup";
+import { stripComments } from "@/test/strip-comments";
 
 const setLink = (value: unknown) => {
   Object.defineProperty(navigator, "connection", { configurable: true, value });
@@ -55,13 +56,13 @@ describe("مفيش شغل تقيل على مسار الفتح", () => {
 
   it("قياس الرابط بيتأخر عن أول الدورة", () => {
     const src = read("src/lib/warmup.ts");
-    expect(src).not.toContain("if (!opts.steps) void probeDownloadStats();");
+    expect(stripComments(src)).not.toContain("if (!opts.steps) void probeDownloadStats();");
     expect(src).toContain("PROBE_DELAY_MS");
   });
 
   it("الخطوات الثقيلة ما بتخليش الدورة «ما خلصتش»", () => {
     const src = read("src/lib/warmup.ts");
-    expect(src).not.toContain("failed === 0 && deferred === 0 && cancelled === 0");
+    expect(stripComments(src)).not.toContain("failed === 0 && deferred === 0 && cancelled === 0");
     expect(src).toContain("const complete = failed === 0 && cancelled === 0;");
   });
 
@@ -76,14 +77,14 @@ describe("وضع التنزيل ما بيمدّدش مهلة الشاشات", ()
 
   it("التمديد لمفاتيح الدورة بس، مش لكل قراءة", () => {
     const src = read("src/lib/offline-cache.ts");
-    expect(src).not.toContain("const budget = downloadMode ? Math.max(copyFirstBudget, DOWNLOAD_WAIT_MS) : copyFirstBudget;");
+    expect(stripComments(src)).not.toContain("const budget = downloadMode ? Math.max(copyFirstBudget, DOWNLOAD_WAIT_MS) : copyFirstBudget;");
     expect(src).toContain("downloadMode && isWalkRead(key)");
   });
 
   it("isSlowLink بيعتبر «مفيش Network API» = بطيء", () => {
     const src = read("src/lib/warmup.ts");
     expect(src).toContain("if (!c) return true;");
-    expect(src).not.toContain("if (!c) return false;");
+    expect(stripComments(src)).not.toContain("if (!c) return false;");
   });
 
   it("«ناقص» بيشمل القوايم الثقيلة الغايبة", () => {
@@ -113,7 +114,7 @@ describe("الكتابة على قايمة الفواتير واحدة", () => {
     expect(src).toContain("stop.signal");
     expect(src).toContain("const capped = Promise.race([");
     expect(src).toContain("restoreMode();");
-    expect(src).not.toContain("const rows = await Promise.race([");
+    expect(stripComments(src)).not.toContain("const rows = await Promise.race([");
   });
 
   it("سقف الخطوة الداخلي بيتحسب تأجيل مش فشل", () => {
@@ -126,14 +127,14 @@ describe("الكتابة على قايمة الفواتير واحدة", () => {
     const src = read("src/lib/offline-cache.ts");
     expect(src).toContain("getObserversCount");
     expect(src).toContain("return observers === 0 || isNotLoaded(key);");
-    expect(src).not.toContain("let walkRead = false;");
+    expect(stripComments(src)).not.toContain("let walkRead = false;");
     expect(src).toContain("downloadMode && isWalkRead(key)");
   });
 
   it("توست النجاح ما بيدّعيش إن تاريخ الفواتير نزل", () => {
     const src = read("src/lib/warmup.ts");
     expect(src).toContain("تاريخ الفواتير لسه بينزل");
-    expect(src).not.toContain('t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت.")');
+    expect(stripComments(src)).not.toContain('t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت.")');
   });
 
   it("السقف بيفكّ الوعد اللي الشاشة مستنيا حتى لو الصفحة الجارية ما رجعتش", () => {
@@ -149,7 +150,7 @@ describe("الكتابة على قايمة الفواتير واحدة", () => {
 describe("نسخة على الجهاز مش ناقصة", () => {
   it("الدورة ما بتعدّش نسخة الجهاز فشل", () => {
     const src = readFileSync(resolve(process.cwd(), "src/lib/warmup.ts"), "utf8");
-    expect(src).not.toContain("isNotLoaded(key) || fromDevice.has(key)");
+    expect(stripComments(src)).not.toContain("isNotLoaded(key) || fromDevice.has(key)");
     expect(src).toContain("some((key) => isNotLoaded(key));");
   });
 });
@@ -163,19 +164,19 @@ describe("تنزيل ملغي ما بيكتبش", () => {
 describe("الشاشة الأولى ما تعلّقش على قايمة مالهاش نسخة", () => {
   it("Home بتستخدم useQuery وبتترسم من المحلي من غير بوابة تنزيل", () => {
     const src = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/index.tsx"), "utf8");
-    expect(src).not.toContain("useSuspenseQuery(settingsQuery())");
-    expect(src).not.toContain("useSuspenseQuery(teamQuery())");
-    expect(src).not.toContain("useSuspenseQuery(notificationsQuery())");
+    expect(stripComments(src)).not.toContain("useSuspenseQuery(settingsQuery())");
+    expect(stripComments(src)).not.toContain("useSuspenseQuery(teamQuery())");
+    expect(stripComments(src)).not.toContain("useSuspenseQuery(notificationsQuery())");
     /**
      * **القرار اتغيّر** (٢٠ ديسمبر ٢٠٢٦، مينا: «البيانات لسه بتنزل دي مش عايزين اي حاجه تبان منها
      * خالص»): مفيش شاشة تنزيل في الرئيسية. الشاشة بتترسم من المحلي، والناقص بيتعرض جواها. اللي
      * فضل من التست القديم هو منع suspense على القوايم — ده لسه مطلوب.
      */
-    expect(src).not.toContain("HomeDownloading");
-    expect(src).not.toContain("البيانات لسه بتنزّل");
+    expect(stripComments(src)).not.toContain("HomeDownloading");
+    expect(stripComments(src)).not.toContain("البيانات لسه بتنزّل");
     expect(src).toContain("?? EMPTY_SETTINGS");
     // ممنوع placeholderData على الأرقام: صفر بيتقري «مافيش بيانات».
-    expect(src).not.toContain("placeholderData: 0");
+    expect(stripComments(src)).not.toContain("placeholderData: 0");
   });
 });
 
@@ -184,14 +185,14 @@ describe("شاشة إدخال الفاتورة ما بتشتركش في القا
 
   it("مفيش useQuery/useSuspenseQuery على invoicesQuery في الشاشة", () => {
     const src = read("src/routes/_authenticated/new-invoice.tsx");
-    expect(src).not.toContain("useQuery({ ...invoicesQuery()");
+    expect(stripComments(src)).not.toContain("useQuery({ ...invoicesQuery()");
     expect(src).not.toMatch(/const invoicesWithPending = useInvoicesWithPending\(\);/);
     expect(src).toContain("qc.getQueryData<Invoice[]>(invoicesQuery().queryKey)");
   });
 
   it("المسودة بتتكتب مع كل تغيير مش بعد موقّت", () => {
     const src = read("src/routes/_authenticated/new-invoice.tsx");
-    expect(src).not.toContain("}, 400);\n    return () => clearTimeout(timer);");
+    expect(stripComments(src)).not.toContain("}, 400);\n    return () => clearTimeout(timer);");
     expect(src).toContain("writeNow();");
     expect(src).toContain('window.addEventListener("pagehide", writeNow)');
   });

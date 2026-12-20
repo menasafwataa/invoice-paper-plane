@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { APP_VERSION_NAME, FACEBOOK_PAGE_URL, SOCIAL_LINKS } from "./about";
+import { stripComments } from "@/test/strip-comments";
 
 describe("about", () => {
   it("بيقرا النسخة من نفس الملف اللي البناء بيكتب منه — مش رقم ثابت", () => {
@@ -26,7 +27,7 @@ describe("about", () => {
   });
   it("the app has one Facebook destination", () => {
     const settings = readFileSync("src/routes/_authenticated/settings.tsx", "utf8");
-    expect(settings).not.toContain("facebook.com/");
+    expect(stripComments(settings)).not.toContain("facebook.com/");
     expect(settings).toContain("FACEBOOK_PAGE_URL");
     expect(SOCIAL_LINKS[1].url).toBe(FACEBOOK_PAGE_URL);
   });

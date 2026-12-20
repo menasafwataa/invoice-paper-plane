@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * قواعد زر الوحدة والاستيراد في `new-invoice.tsx` (١٩ ديسمبر ٢٠٢٦).
@@ -35,7 +36,7 @@ describe("استيراد أصناف من فاتورة قديمة", () => {
   });
 
   it("رقم واحد للكمية: مفيش round2 على الكمية والإجمالي من نفس القيمة", () => {
-    expect(src).not.toContain("qty: round2(ex.qty + Number(li.qty))");
+    expect(stripComments(src)).not.toContain("qty: round2(ex.qty + Number(li.qty))");
     expect(src).toContain("const qty = Math.round((Number(ex.qty) + Number(li.qty)) * 1000) / 1000;");
     expect(src).toContain("total: lineTotal(qty, ex.price, Number(ex.discount) || 0),");
   });

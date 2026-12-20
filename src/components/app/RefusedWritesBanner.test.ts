@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { refusedWriteCount } from "./RefusedWritesBanner";
 import type { QueuedWrite } from "@/lib/write-queue";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * حارس بانر «حركة رفضها السيرفر» (٢٠ ديسمبر ٢٠٢٦).
@@ -26,14 +27,14 @@ describe("بانر الحركات المرفوضة", () => {
 
   it("بانر ثابت في شاشة الفواتير، مش توست ومش مودال", () => {
     const banner = read("src/components/app/RefusedWritesBanner.tsx");
-    expect(banner).not.toContain("toast");
-    expect(banner).not.toContain("Dialog");
+    expect(stripComments(banner)).not.toContain("toast");
+    expect(stripComments(banner)).not.toContain("Dialog");
     // «مرة واحدة في كل فتحة»: الإخفاء بيتسجل للجلسة، مش في التخزين الدائم.
     expect(banner).toContain("hiddenForSession");
-    expect(banner).not.toContain("localStorage");
+    expect(stripComments(banner)).not.toContain("localStorage");
     // بيتكلم بس — ما بيعملش أي إعادة محاولة من نفسه.
-    expect(banner).not.toContain("flushWrites");
-    expect(banner).not.toContain("retryWrite");
+    expect(stripComments(banner)).not.toContain("flushWrites");
+    expect(stripComments(banner)).not.toContain("retryWrite");
     // وزرار «شوف» بيفتح المستندات المعلّقة عن طريق الحدث الموجود.
     expect(banner).toContain("open-pending-writes");
   });

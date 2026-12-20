@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **حمل شاشة الإدخال** (٢٠ ديسمبر ٢٠٢٦، مينا: «البرنامج بيطلع من الفاتورة لوحده»).
@@ -14,7 +15,7 @@ describe("شاشة الإدخال ما بتحملش تاريخ الشركة وه
   it("قايمة الفواتير ما بتتمررش لنوافذ الاستيراد والنسخ وهي مقفولة", () => {
     expect(SRC).toContain("invoices={importOpen ? invoices : []}");
     expect(SRC).toContain("invoices={copyOpen ? invoices : []}");
-    expect(SRC).not.toContain("invoices={invoices}");
+    expect(stripComments(SRC)).not.toContain("invoices={invoices}");
   });
 
   it("فواتير الطرف بتيجي من نداء الطرف، والفلترة الكاملة احتياطي بس", () => {
@@ -24,6 +25,6 @@ describe("شاشة الإدخال ما بتحملش تاريخ الشركة وه
 
   it("شاشة الإدخال ما بتشتركش في قايمة الفواتير (من الكاش بس)", () => {
     expect(SRC).toContain('qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? []');
-    expect(SRC).not.toContain("= useInvoicesWithPending()");
+    expect(stripComments(SRC)).not.toContain("= useInvoicesWithPending()");
   });
 });

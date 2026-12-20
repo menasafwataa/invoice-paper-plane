@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **`doc_counts` ما تفشلش بسبب السقف المشترك** (١٩ ديسمبر ٢٠٢٦): العدّان (`invoices` و`payments`)
@@ -15,6 +16,6 @@ describe("عدّ المستندات", () => {
   });
 
   it("مفيش رجوع للتنفيذ التسلسلي", () => {
-    expect(src).not.toContain('{ invoices: await countOf("invoices"), payments: await countOf("payments") }');
+    expect(stripComments(src)).not.toContain('{ invoices: await countOf("invoices"), payments: await countOf("payments") }');
   });
 });

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { linesBeforeFilter } from "./data";
+import { stripComments } from "@/test/strip-comments";
 
 const DATA = readFileSync(resolve(process.cwd(), "src/lib/data.ts"), "utf8");
 
@@ -41,7 +42,7 @@ describe("مؤشر الاستكمال", () => {
 
   it("الكود بيستخدم المؤشر المركّب مش الوقت لوحده", () => {
     expect(DATA).toContain("q.or(linesBeforeFilter(before.at, before.id))");
-    expect(DATA).not.toContain('q.lt("created_at", beforeIso)');
+    expect(stripComments(DATA)).not.toContain('q.lt("created_at", beforeIso)');
   });
 });
 

@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * Mena opened an invoice with no signal and the four-line account block (الحساب السابق / الإجمالي /
@@ -33,7 +34,7 @@ describe("the customer account block on an invoice", () => {
 
   it("says the balance is unavailable instead of promising a download", () => {
     expect(PAGE).toContain("الرصيد غير متاح — حساب العميل مش محفوظ على الجهاز.");
-    expect(PAGE).not.toContain("حساب العميل بيتحسب أول ما بياناته توصل");
+    expect(stripComments(PAGE)).not.toContain("حساب العميل بيتحسب أول ما بياناته توصل");
   });
 
   it("counts a queued invoice and a queued voucher in the balance", () => {

@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { purgeLegacyQueue } from "./queue-purge";
 import { setLocalOnly } from "./local-only";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * حارس «مفيش طابور إرسال في الوضع المحلي» (٢٠ ديسمبر ٢٠٢٦، مينا): مفيش بانر، مفيش سجل، مفيش
@@ -47,8 +48,8 @@ describe("مفيش طابور إرسال في الوضع المحلي", () => {
     expect(src).toContain("report.kept.push(row.localId)");
     expect(src).toContain("removeQueued(userId, row.localId)");
     // مفيش حذف لمستند من قايمة الفواتير في التنضيف.
-    expect(src).not.toContain("forgetInvoice");
-    expect(src).not.toContain("invoice_delete");
+    expect(stripComments(src)).not.toContain("forgetInvoice");
+    expect(stripComments(src)).not.toContain("invoice_delete");
   });
 
   it("التنضيف ما بيعملش حاجة بره الوضع المحلي", async () => {

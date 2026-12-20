@@ -8,6 +8,7 @@ import {
   PRODUCT_DOWNLOAD_COLS,
 } from "./data";
 import { readDownloadStats, saveDownloadStats } from "./download-stats";
+import { stripComments } from "@/test/strip-comments";
 
 const DATA = readFileSync(resolve(process.cwd(), "src/lib/data.ts"), "utf8");
 const WARMUP = readFileSync(resolve(process.cwd(), "src/lib/warmup.ts"), "utf8");
@@ -92,7 +93,7 @@ describe("تشخيص القياس", () => {
   it("بيسجّل أحجام وأترميز بس — مفيش أسماء ولا مبالغ في الطلب", () => {
     expect(STATS).toContain("select=id,created_at");
     for (const forbidden of ["party_name", "total", "price", "phone"]) {
-      expect(STATS).not.toContain(`select=id,created_at,${forbidden}`);
+      expect(stripComments(STATS)).not.toContain(`select=id,created_at,${forbidden}`);
     }
   });
 

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { createSyncScheduler, SYNC_GAP_MS, SYNC_MAX_WAIT_MS, SYNC_QUIET_MS } from "./sync-scheduler";
 import { keysForOps } from "./sync-refresh";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * P56: the background sync, out of the way.
@@ -213,7 +214,7 @@ describe("the app asks for a cycle through the scheduler", () => {
   it("a queued save asks for a cycle instead of running a full pass", () => {
     expect(route).toContain('window.addEventListener("oqueue-flush", () => scheduler.request())');
     // The old wiring: every queued change ran the warm-up, the numbers and the pass.
-    expect(route).not.toContain('window.addEventListener("oqueue-flush", update)');
+    expect(stripComments(route)).not.toContain('window.addEventListener("oqueue-flush", update)');
   });
 
   it("the interval and the return to the app go through the same gate", () => {
@@ -224,7 +225,7 @@ describe("the app asks for a cycle through the scheduler", () => {
 
   it("one pass at a time, with no second pass started behind it", () => {
     expect(route).toContain("if (flushing) return;");
-    expect(route).not.toContain("again = true;");
+    expect(stripComments(route)).not.toContain("again = true;");
   });
 });
 

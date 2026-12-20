@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * P57: a download that hangs must not look like a download that finished.
@@ -29,7 +30,7 @@ describe("a read with no deadline still cannot wait for ever", () => {
   });
 
   it("the old «wait for the whole answer» race is gone", () => {
-    expect(cache).not.toContain("await Promise.race([fn(controller.signal) as Promise<T | null>, down.promise]);");
+    expect(stripComments(cache)).not.toContain("await Promise.race([fn(controller.signal) as Promise<T | null>, down.promise]);");
   });
 
   it("the invoice list is still read with no deadline — the fix is not a short deadline", () => {
@@ -80,7 +81,7 @@ describe("a screen waiting on the download is never silent", () => {
   it("the skeleton of a phone that worked before gets the quiet line and a retry", () => {
     // ٢٠ ديسمبر ٢٠٢٦: الشاشة الكاملة اللي بتمنع الدخول اتشالت (أول فتح كان بيقف ٣ دقايق على التنزيل)،
     // فالهيكل العظمي بقى الحالة الوحيدة — ولسه فيه السطر الهادي وزرار المحاولة بعد ٧ ثواني.
-    expect(pending).not.toContain("if (workedBefore) {");
+    expect(stripComments(pending)).not.toContain("if (workedBefore) {");
     expect(pending).toContain('aria-busy="true"');
     expect(pending).toContain("waited &&");
     expect(pending).toContain('{t("إعادة المحاولة")}');

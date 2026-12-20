@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WARM_STEPS } from "./warmup";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * خطوة «السندات» كانت **مش** resumable، وحدها من بين القوايم الكبيرة.
@@ -36,7 +37,7 @@ describe("خطوات التنزيل الكبيرة بتكمل من مكانها"
 
   it("كل الخطوات تحت سقف المهلة، والاستكمال بيحصل من آخر صفحة", () => {
     // ٢٠ ديسمبر ٢٠٢٦: الاستثناء اتشال — طلب معلّق كان بيسيب الشريط على «١٣ من ٢٩» لربع ساعة.
-    expect(WARMUP).not.toContain("await (step.resumable");
+    expect(stripComments(WARMUP)).not.toContain("await (step.resumable");
     expect(WARMUP).toContain("STEP_LIMIT_MS");
     expect(WARMUP).toContain("if (timedOut) {");
   });

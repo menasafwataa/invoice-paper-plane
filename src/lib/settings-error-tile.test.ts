@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **سجل الأخطاء في ضغطة واحدة** (٢٠ ديسمبر ٢٠٢٦، مينا: «البرنامج بيطلع من الفاتورة لوحده»).
@@ -18,7 +19,7 @@ describe("الإعدادات: سجل الأخطاء ورقم النسخة", () =
   });
 
   it("مش مخبّي جوّا قياسات التنقل", () => {
-    expect(SRC).not.toContain("<NavTimingPanel />\n            <CrashLogBlock />");
+    expect(stripComments(SRC)).not.toContain("<NavTimingPanel />\n            <CrashLogBlock />");
     expect(SRC).toContain('{sec === "perf" && <NavTimingPanel />}');
   });
 

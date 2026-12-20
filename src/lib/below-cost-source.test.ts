@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **تنبيه «بيع بأقل من التكلفة» ما بيفشلش في صمت** (١٩ ديسمبر ٢٠٢٦).
@@ -19,7 +20,7 @@ describe("مصدر تكلفة تنبيه البيع بأقل من التكلفة
   });
 
   it("ما بيقراش العمود المسحوب من products", () => {
-    expect(SRC).not.toContain('fromAny("products").select("id,cost_price")');
+    expect(stripComments(SRC)).not.toContain('fromAny("products").select("id,cost_price")');
   });
 
   it("العمود المسحوب مذكور كسبب في نفس المكان — عشان محدش يرجّعه", () => {

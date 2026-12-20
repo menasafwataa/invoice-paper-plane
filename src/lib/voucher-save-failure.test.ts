@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { saveFailureReason } from "./save-deadline";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * حارس: الحفظ اللي فشل ما يتقالش عليه «اتحفظ» (٢٠ ديسمبر ٢٠٢٦، مينا: «كل اما اعمل سند تدوس حفظ ما حفظش»).
@@ -34,7 +35,9 @@ describe("saveFailureReason: السبب بلغة المستخدم", () => {
 });
 
 describe("مسار حفظ السند في كشف الحساب", () => {
-  const src = read("src/routes/_authenticated/statement.$kind.$id.tsx");
+  // الكود من غير تعليقات: الملف بيحكي في تعليق إن السطر القديم كان
+  // `await write.catch(() => "saved")` — التعليق ده شرح، مش كود، وما ينفعش يوقّع الحارس.
+  const src = stripComments(read("src/routes/_authenticated/statement.$kind.$id.tsx"));
 
   it("الفشل ما بيتحوّلش لـ«saved»", () => {
     expect(src).not.toContain('write.catch(() => "saved"');

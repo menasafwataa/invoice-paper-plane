@@ -3,6 +3,7 @@ import type { Invoice } from "./types";
 import { buildReport } from "./accounting";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 const REPORTS = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/reports.tsx"), "utf8");
 
@@ -24,7 +25,7 @@ describe("مدفوعات للموردين — رقم واحد", () => {
   });
 
   it("النص والواتساب بياخدوا نفس الرقم", () => {
-    expect(REPORTS).not.toContain("supplierMoney.paid");
+    expect(stripComments(REPORTS)).not.toContain("supplierMoney.paid");
     const textLines = REPORTS.split("\n").filter((l) => l.includes('t("مدفوعات للموردين")') && l.includes("moneyWithCurrency"));
     expect(textLines.length).toBeGreaterThan(0);
     for (const line of textLines) expect(line).toContain("r.supplierPaid");

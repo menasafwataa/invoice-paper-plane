@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **شريط «الرصيد النهائي» في كشف الحساب كان بيغطي شريط التنقل** (١٩ ديسمبر ٢٠٢٦).
@@ -13,7 +14,7 @@ const SRC = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/state
 
 describe("شريط كشف الحساب", () => {
   it("مش على bottom-0 زي شريط التنقل", () => {
-    expect(SRC).not.toContain('fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3');
+    expect(stripComments(SRC)).not.toContain('fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-4 py-3');
     expect(SRC).toContain('bottom-[calc(3.5rem+env(safe-area-inset-bottom))]');
   });
 

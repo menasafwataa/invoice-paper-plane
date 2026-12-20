@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { settleSave, SAVE_DEADLINE_MS } from "./save-deadline";
 import { setLocalOnly } from "./local-only";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * حارس مسار حفظ السند (٢٠ ديسمبر ٢٠٢٦، مينا: «بحاول اعمل سند قبض مش راضي تقيل جدا ومجمد»).
@@ -40,7 +41,7 @@ describe("مسار حفظ السند في الشاشة", () => {
   });
 
   it("مفيش انتظار لإعادة قراءة القوايم في مسار الحفظ", () => {
-    expect(src).not.toContain('await qc.invalidateQueries({ queryKey: ["payments"] })');
+    expect(stripComments(src)).not.toContain('await qc.invalidateQueries({ queryKey: ["payments"] })');
     expect(src).toContain('void qc.invalidateQueries({ queryKey: ["payments"] })');
   });
 

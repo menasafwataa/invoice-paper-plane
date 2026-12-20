@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 import {
   DOWNLOAD_CAP_BYTES,
   downloadBudgetLeft,
@@ -70,6 +71,6 @@ describe("زرار فاتورة واحدة", () => {
 
   it("الجملة بتقول النافذة اللي الجهاز بيحفظها فعلًا (سنة)", () => {
     expect(SCREEN).toContain("LINES_WINDOW_DAYS");
-    expect(SCREEN).not.toContain("LINES_MIRROR_DAYS / 30");
+    expect(stripComments(SCREEN)).not.toContain("LINES_MIRROR_DAYS / 30");
   });
 });

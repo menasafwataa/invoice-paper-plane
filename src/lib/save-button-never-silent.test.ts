@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **زرار الحفظ ما يسكتش** (٢٠ ديسمبر ٢٠٢٦، مينا: «بدوس حفظ مش راضي يحفظ» ولا رسالة).
@@ -16,7 +17,7 @@ const CONFIRM = readFileSync(resolve(process.cwd(), "src/components/app/ask-conf
 
 describe("زرار الحفظ", () => {
   it("مش مقفول على editIncomplete — الدوسة بتقول السبب", () => {
-    expect(DRAFT).not.toContain("disabled={saving || editIncomplete}");
+    expect(stripComments(DRAFT)).not.toContain("disabled={saving || editIncomplete}");
     expect(DRAFT).toContain("if (editIncomplete) {");
     expect(DRAFT).toContain("الفاتورة لسه بتتقرا — الحفظ مقفول لحد ما تكتمل");
   });

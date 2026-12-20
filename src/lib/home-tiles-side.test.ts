@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { HOME_SALE_TYPES, balanceTileSide } from "./home-tiles";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * الأرقام الأربعة على الرئيسية: مينا بصّ عليها وقال «حاسسها مش مظبوطة».
@@ -32,8 +33,8 @@ describe("كارت الرصيد على الرئيسية", () => {
   it("الشاشة بتستخدمه للكارتين، مش الرقم الخام", () => {
     expect(INDEX).toContain('balanceTileSide(customerSide.net, partiesMissing, "customer")');
     expect(INDEX).toContain('balanceTileSide(supplierSide.net, partiesMissing, "supplier")');
-    expect(INDEX).not.toContain("balanceTile(customerSide.net, partiesMissing)");
-    expect(INDEX).not.toContain("balanceTile(supplierSide.net, partiesMissing)");
+    expect(stripComments(INDEX)).not.toContain("balanceTile(customerSide.net, partiesMissing)");
+    expect(stripComments(INDEX)).not.toContain("balanceTile(supplierSide.net, partiesMissing)");
   });
 });
 
@@ -45,6 +46,6 @@ describe("كارت المبيعات والليستة اللي بيفتحها", (
   it("الكارتين بيفتحوا الليستة بنفس الأنواع دي", () => {
     // قبل كده كان مكتوب في الشاشة "cash_sale,credit_sale" — من غير المرتجعات.
     expect(INDEX).toContain("types: HOME_SALE_TYPES");
-    expect(INDEX).not.toContain('const saleTypes = "cash_sale,credit_sale";');
+    expect(stripComments(INDEX)).not.toContain('const saleTypes = "cash_sale,credit_sale";');
   });
 });

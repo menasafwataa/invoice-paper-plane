@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **مفاتيح الكتابة لازم تتحقق على القاعدة** (١٩ ديسمبر ٢٠٢٦).
@@ -43,7 +44,7 @@ describe("سياسات الكتابة على القاعدة", () => {
 
   it("إضافة الأصناف فضلت مفتوحة — المندوب بيضيف صنف من الفاتورة", () => {
     // مفيش سياسة insert جديدة لـproducts في الملف، فالقديمة زي ما هي.
-    expect(FILE).not.toContain('CREATE POLICY "company products insert"');
+    expect(stripComments(FILE)).not.toContain('CREATE POLICY "company products insert"');
   });
 
   it("كل سياسة بتلمس الشركة كمان — مفيش صف شركة تانية", () => {

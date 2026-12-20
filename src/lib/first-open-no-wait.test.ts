@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 const DATA = readFileSync(resolve(process.cwd(), "src/lib/data.ts"), "utf8");
 const PENDING = readFileSync(resolve(process.cwd(), "src/components/app/PendingScreen.tsx"), "utf8");
@@ -44,8 +45,8 @@ describe("أول فتح: مفيش انتظار للتنزيل", () => {
   });
 
   it("مفيش شاشة كاملة بتمنع الدخول", () => {
-    expect(PENDING).not.toContain("size-9 animate-spin");
-    expect(PENDING).not.toContain('className="grid min-h-[50vh]');
+    expect(stripComments(PENDING)).not.toContain("size-9 animate-spin");
+    expect(stripComments(PENDING)).not.toContain('className="grid min-h-[50vh]');
     expect(PENDING).toContain('aria-busy="true"');
   });
 });

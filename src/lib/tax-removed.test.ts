@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { taxOnInvoice } from "./accounting";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **الضريبة اتشالت من البرنامج** (قرار مينا، ١٩ ديسمبر ٢٠٢٦): مفيش سطر ضريبة على الفواتير الجديدة،
@@ -15,28 +16,28 @@ const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
 describe("الضريبة مش بتتحسب على فاتورة جديدة", () => {
   it("شاشة الفاتورة مابتضيفش سطر ضريبة ولا بتقرا نسبة", () => {
     const invoice = read("src/routes/_authenticated/new-invoice.tsx");
-    expect(invoice).not.toContain("taxCharge(");
-    expect(invoice).not.toContain("taxAmount(");
-    expect(invoice).not.toContain("rememberTaxRate(");
-    expect(invoice).not.toContain("نسبة الضريبة");
+    expect(stripComments(invoice)).not.toContain("taxCharge(");
+    expect(stripComments(invoice)).not.toContain("taxAmount(");
+    expect(stripComments(invoice)).not.toContain("rememberTaxRate(");
+    expect(stripComments(invoice)).not.toContain("نسبة الضريبة");
   });
 
   it("الإعدادات مفيها رقم ضريبي", () => {
     const settings = read("src/routes/_authenticated/settings.tsx");
-    expect(settings).not.toContain("savedTaxNumber");
-    expect(settings).not.toContain("rememberTaxNumber");
-    expect(settings).not.toContain("الرقم الضريبي");
+    expect(stripComments(settings)).not.toContain("savedTaxNumber");
+    expect(stripComments(settings)).not.toContain("rememberTaxNumber");
+    expect(stripComments(settings)).not.toContain("الرقم الضريبي");
   });
 
   it("الطباعة مابتضيفش ضريبة على الفاتورة", () => {
     const share = read("src/lib/share.ts");
     // الورق بيطبع **سطر ضريبة قديم محفوظ** بمبلغه (فواتير قبل القرار) — وده مقصود. اللي ممنوع إنه
     // يحسب ضريبة جديدة أو يقرا نسبة.
-    expect(share).not.toContain("taxCharge(");
-    expect(share).not.toContain("rememberTaxRate(");
+    expect(stripComments(share)).not.toContain("taxCharge(");
+    expect(stripComments(share)).not.toContain("rememberTaxRate(");
     // **الرقم الضريبي اتشال من الهيدر كمان** (قرار مينا، ١٩ ديسمبر ٢٠٢٦): الحقل اتشال من الإعدادات،
     // ورقم ضريبي على ورقة مالهاش ضريبة لبس. مفيش `savedTaxNumber` في الورق خلاص.
-    expect(share).not.toContain("savedTaxNumber");
+    expect(stripComments(share)).not.toContain("savedTaxNumber");
   });
 });
 

@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * Every day in the app is the Cairo day (Mena's rule: the program runs on Egypt's clock, not the
@@ -56,6 +57,6 @@ describe("days come from Cairo, never from the device clock", () => {
   it("asks «who did I see today» in Cairo", () => {
     const src = readFileSync(resolve(ROOT, "lib/visits.ts"), "utf8");
     expect(src).toContain("export function isSameCairoDay");
-    expect(src).not.toContain("getFullYear() === now.getFullYear()");
+    expect(stripComments(src)).not.toContain("getFullYear() === now.getFullYear()");
   });
 });

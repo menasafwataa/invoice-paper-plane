@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readInvoiceDraft, writeInvoiceDraft, clearInvoiceDraft, type InvoiceDraft } from "./invoice-draft";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **مسودة الفاتورة الجديدة** (١٩ ديسمبر ٢٠٢٦): الحفظ التلقائي كان بيشتغل للتعديل بس
@@ -37,7 +38,7 @@ const draft = (over: Partial<InvoiceDraft> = {}): InvoiceDraft => ({
 
 describe("الحفظ التلقائي بيمشي على الفاتورة الجديدة", () => {
   it("مفيش شرط «تعديل بس» في مسار الحفظ", () => {
-    expect(src).not.toContain("if (!edit || cleanSnapshot.current === null || !dirtyRef.current)");
+    expect(stripComments(src)).not.toContain("if (!edit || cleanSnapshot.current === null || !dirtyRef.current)");
   });
 
   it("مفتاح المسودة: المحفوظة بمفتاحها والجديدة بمفتاح نوعها", () => {

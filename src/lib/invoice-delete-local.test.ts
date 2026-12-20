@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * **حذف فاتورة محفوظة على الجهاز** (٢٠ ديسمبر ٢٠٢٦، مينا: مرتجع شراء ١٠٧٦٥ — زرار «حذف» ظاهر ومش
@@ -17,7 +18,7 @@ const doDelete = SRC.slice(from, end > from ? end : SRC.length);
 
 describe("حذف فاتورة على الجهاز", () => {
   it("زرار الحذف مش مقفول على الفاتورة المحلية", () => {
-    expect(SRC).not.toContain("disabled={busy || isLocal}");
+    expect(stripComments(SRC)).not.toContain("disabled={busy || isLocal}");
     expect(SRC).toContain('<Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => setConfirm(true)} disabled={busy}>');
   });
 

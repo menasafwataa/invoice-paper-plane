@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { buildProductIndex, searchProducts, PRODUCT_SEARCH_LIMIT, priceOrNull } from "./product-search";
 import { nameKey } from "./name-match";
 import type { Product } from "./types";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * حارس بحث الأصناف في شاشة الفاتورة (٢٠ ديسمبر ٢٠٢٦، مينا): «القايمة بتنزل بأصناف كتير جدًا كلها
@@ -55,7 +56,7 @@ describe("شاشة الفاتورة", () => {
     expect(src).toContain("searchProducts(productIndex, searchTerm, nameKey)");
     expect(src).toContain("في نتايج أكتر — كمّل كتابة");
     // مفيش `products.filter(...)` للبحث القديم.
-    expect(src).not.toContain("`${p.name} ${p.code ?? \"\"}`.toLowerCase().includes(ps)");
+    expect(stripComments(src)).not.toContain("`${p.name} ${p.code ?? \"\"}`.toLowerCase().includes(ps)");
   });
 
   it("الأصناف في الوضع المحلي بتتقرا من الجهاز (مفيش قراءة سيرفر)", () => {

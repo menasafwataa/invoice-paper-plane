@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { paperAccountFor, partyRowsKnown } from "./paper-account";
 import type { Invoice, Payment } from "./types";
+import { stripComments } from "@/test/strip-comments";
 
 const SCREEN = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/invoice.$id.tsx"), "utf8");
 
@@ -69,7 +70,7 @@ describe("شاشة الفاتورة بتقرا القايمة الكبيرة م�
   it("ما بقتش تشترط نسخة العميل الخاصة عشان تحسب", () => {
     expect(SCREEN).toContain("const invoicesKnown = partyRowsKnown(");
     expect(SCREEN).toContain("const balanceReady = !balanceGap;");
-    expect(SCREEN).not.toContain("    !partyInvoicesMissing &&\n    (!invoice.party_id || partyInvoicesRead.data !== undefined)");
+    expect(stripComments(SCREEN)).not.toContain("    !partyInvoicesMissing &&\n    (!invoice.party_id || partyInvoicesRead.data !== undefined)");
   });
 });
 
@@ -99,6 +100,6 @@ describe("سبب «الرصيد مش ظاهر»", () => {
     expect(SCREEN).toContain("الرصيد مش ظاهر لأن قايمة {list} لسه مش على الموبايل.");
     expect(SCREEN).toContain("{balanceGap && <DownloadNowButton />}");
     // The old rule asked for both lists on every invoice.
-    expect(SCREEN).not.toContain("customersRead.data !== undefined &&\n    suppliersRead.data !== undefined &&");
+    expect(stripComments(SCREEN)).not.toContain("customersRead.data !== undefined &&\n    suppliersRead.data !== undefined &&");
   });
 });

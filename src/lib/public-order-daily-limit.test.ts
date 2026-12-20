@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * The public order link is open to anyone holding it, and nothing else stands at that door. Mena
@@ -31,7 +32,7 @@ describe("the public order link has a daily cap", () => {
     // The first version matched `nullif(btrim(p_note), ''));` with a fixed number of closing parens
     // and missed the live line. The anchor now stops before the parens.
     expect(sql).toContain("nullif(btrim(p_note), ''");
-    expect(sql).not.toContain("nullif(btrim(p_note), ''));");
+    expect(stripComments(sql)).not.toContain("nullif(btrim(p_note), ''));");
   });
 
   it("edits the live definition and refuses to write a body it does not recognise", () => {

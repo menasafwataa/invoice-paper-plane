@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * The reports batch, checked on the source itself.
@@ -24,7 +25,7 @@ describe("publishing the APK", () => {
   });
 
   it("no longer publishes the download page copy to the old fixed tag", () => {
-    expect(build).not.toContain("--repo menasafwataa/Almandoub-app --tag v1.0.0");
+    expect(stripComments(build)).not.toContain("--repo menasafwataa/Almandoub-app --tag v1.0.0");
   });
 
   it("reads the version code out of the android project rather than guessing one", () => {

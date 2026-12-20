@@ -2,6 +2,7 @@ import { describe, expect, it, beforeEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { installLocalOnlyNetworkGuard, setLocalOnly } from "./local-only";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * حارس «مفيش بوابة تنزيل ومفيش سحب فواتير في الشركة ذات المستخدم الواحد» (٢٠ ديسمبر ٢٠٢٦).
@@ -81,14 +82,14 @@ describe("مفيش سحب فواتير في الشركة ذات المستخدم
 describe("مفيش شاشة «البيانات لسه بتنزّل»", () => {
   it("الراوتر ما بيعيّنش شاشة انتظار", () => {
     const src = read("src/router.tsx");
-    expect(src).not.toContain("ScreenDownloading");
-    expect(src).not.toContain("defaultPendingComponent");
+    expect(stripComments(src)).not.toContain("ScreenDownloading");
+    expect(stripComments(src)).not.toContain("defaultPendingComponent");
   });
 
   it("الرئيسية بتترسم من المحلي، مش من بوابة", () => {
     const src = read("src/routes/_authenticated/index.tsx");
-    expect(src).not.toContain("HomeDownloading");
-    expect(src).not.toContain("ScreenDownloading");
+    expect(stripComments(src)).not.toContain("HomeDownloading");
+    expect(stripComments(src)).not.toContain("ScreenDownloading");
     expect(src).toContain("?? EMPTY_SETTINGS");
   });
 

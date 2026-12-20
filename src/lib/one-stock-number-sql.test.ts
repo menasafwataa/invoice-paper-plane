@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * The rule the app already runs on: products.qty is the company total and product_stock is its
@@ -29,7 +30,7 @@ describe("one stock number, runnable from the SQL editor", () => {
   it("never touches the session while the functions are being defined", () => {
     // The declaration block is the part that runs before any check: no auth, no company lookup.
     expect(SQL).toContain("cid uuid := p_company;");
-    expect(SQL).not.toContain("cid uuid := coalesce(p_company, public.my_company_id())");
+    expect(stripComments(SQL)).not.toContain("cid uuid := coalesce(p_company, public.my_company_id())");
   });
 
   it("reads the session without letting a missing one throw", () => {

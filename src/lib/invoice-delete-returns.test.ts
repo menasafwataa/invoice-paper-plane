@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * حارس حذف فاتورة عليها مرتجع (٢٠ ديسمبر ٢٠٢٦، مينا: «حذف مستند ليه مرتجع ما يتمنعش — يسأل ويوضح،
@@ -16,7 +17,7 @@ describe("حذف الفاتورة مع مرتجعها", () => {
     // الرفض القديم (اللي كان بيوقف الحذف قبل أي محاولة) اتشال. نص الخطأ فضل كاحتياط
     // لو السيرفر هو اللي رفض — وده مش منع من عندنا.
     expect(doDelete).not.toContain("if (hasReturns) {");
-    expect(src).not.toContain('hasReturns ? toast.error');
+    expect(stripComments(src)).not.toContain('hasReturns ? toast.error');
   });
 
   it("المرتجعات المحفوظة بتتمسح قبل الفاتورة", () => {

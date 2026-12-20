@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { addStockDeltas, stockDeltaBetween } from "./accounting";
+import { stripComments } from "@/test/strip-comments";
 
 /**
  * تعديلين ورا بعض على نفس الفاتورة.
@@ -64,7 +65,7 @@ const SCREEN = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/ne
 
 describe("حفظ التعديل — السطر اللي بيتكتب في القوايم", () => {
   it("القايمة بتتكتب ببنود الفاتورة، مش صف السيرفر الفاضي", () => {
-    expect(SCREEN).not.toContain("rememberInvoice(qc, inv);");
+    expect(stripComments(SCREEN)).not.toContain("rememberInvoice(qc, inv);");
     expect(SCREEN).toContain("rememberInvoice(qc, { ...inv, invoice_items: savedLines } as unknown as Invoice);");
   });
 

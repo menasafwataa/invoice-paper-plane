@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
+import { stripComments } from "@/test/strip-comments";
 
 const SRC = readFileSync(resolve(process.cwd(), "src/components/app/PendingScreen.tsx"), "utf8");
 
@@ -21,7 +22,7 @@ describe("شاشة الانتظار", () => {
      * بقى بيفتح فورًا باللي على الجهاز، والتنزيل بيبان في `WarmProgress`. فالسؤال بقى أوسع: مفيش
      * قراءة من الجهاز (localStorage ولا `deviceWorkedBefore`) في جسم الرسم خالص.
      */
-    expect(SRC).not.toContain("deviceWorkedBefore");
+    expect(stripComments(SRC)).not.toContain("deviceWorkedBefore");
     expect(SRC.split("return (")[0]).not.toContain("localStorage");
     expect(SRC).toContain("useEffect(");
   });
