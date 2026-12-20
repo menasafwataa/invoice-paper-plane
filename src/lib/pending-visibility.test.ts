@@ -10,6 +10,10 @@ import { describe, expect, it } from "vitest";
  * وكارت الفاتورة كان بيعرض السطر الرمادي اللي فيه سبب السيرفر جوه شرط lastError، فلو السيرفر
  * رجّع نص خام من غير ما يتطابق مع أي نمط عربي السطر ما كانش يظهر خالص.
  */
+// بنشيل التعليقات (/* */ و //) قبل أي بحث نصّي: التعليق اللي بيشرح الجملة مش مكان ليها في الشاشة.
+const stripComments = (s: string) =>
+  s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^[ \t]*\/\/.*$/gm, "");
+
 const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
 const ROUTE = read("src/routes/_authenticated/route.tsx");
 const HOME = read("src/routes/_authenticated/index.tsx");
@@ -42,14 +46,21 @@ describe("شريط «مش بتتبعت» بيفتح قايمة", () => {
   });
 
   it("سطر «شامل N مستند لسه ما اترفعش» على الرئيسية زرار بيفتح القايمة مش نص ميت", () => {
-    const at = HOME.indexOf("لسه ما اترفعش");
-    expect(at).toBeGreaterThan(-1);
-    const before = HOME.slice(0, at);
-    const lastButton = before.lastIndexOf("<button");
-    const lastP = before.lastIndexOf("<p");
-    expect(lastButton).toBeGreaterThan(lastP);
-    // الحدث بينده جوه onClick، أي قبل النص — فبندور حوالين العنصر كله
-    expect(HOME.slice(lastButton, at + 300)).toContain('"open-pending-writes"');
+    // **بنقرا الـJSX مش النص الخام** (٢٠ ديسمبر ٢٠٢٦): كوميت 737d068 حط تعليق فوق الزرار فيه نفس
+    // الجملة («مينا: شامل ٤ مستند لسه ما اترفعش»)، والحارس القديم كان بيدوّر على أول ظهور للجملة في
+    // الملف كله فلاقاها جوّه التعليق ووقع. دلوقتي بنشيل التعليقات الأول وبندوّر على عنصر <button>
+    // نفسه اللي جوّاه النص: التعليقات مش بتأثر، والحارس فضل بيتأكد إن الزرار مربوط بالحدث.
+    const source = stripComments(HOME);
+    const buttons = [...source.matchAll(/<button\b[\s\S]*?<\/button>/g)].map((m) => m[0]);
+    const lineButtons = buttons.filter((b) => b.includes("لسه ما اترفعش"));
+    expect(lineButtons.length, "لازم يبقى فيه <button> على الرئيسية جوّاه سطر «لسه ما اترفعش»").toBe(1);
+    const lineButton = lineButtons[0];
+    // زرار حقيقي مربوط بالحدث، مش نص ميت
+    expect(lineButton).toContain("onClick");
+    expect(lineButton).toContain("open-pending-writes");
+    // ومفيش نسخة تانية من الجملة مرميّة كنص بره أي زرار
+    const occurrences = source.split("لسه ما اترفعش").length - 1;
+    expect(occurrences, "نسخة من الجملة مرميّة كنص بره الزرار").toBe(lineButtons.length);
   });
 });
 
