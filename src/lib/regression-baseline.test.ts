@@ -28,7 +28,7 @@ type Pay = Parameters<typeof partyBalance>[3][number];
 
 const inv = (o: Record<string, unknown>) =>
   ({
-    id: String(o.id ?? "i"),
+    id: String(o["id"] ?? "i"),
     invoice_type: "credit_sale",
     party_id: "c1",
     total: 0,
@@ -40,7 +40,7 @@ const inv = (o: Record<string, unknown>) =>
 
 const pay = (o: Record<string, unknown>) =>
   ({
-    id: String(o.id ?? "p"),
+    id: String(o["id"] ?? "p"),
     party_id: "c1",
     party_type: "customer",
     direction: "in",
@@ -51,10 +51,10 @@ const pay = (o: Record<string, unknown>) =>
 
 describe("خط الأساس ١ — بيع نقدي ٢ × ١٠٠", () => {
   it("إجمالي الفاتورة ٢٠٠ والمخزون ينقص ٢", () => {
-    const lines = [
+    const lines: Array<{ qty: number; price: number; discount: number }> = [
       { qty: 2, price: 100, discount: 0 },
     ];
-    expect(lineTotalOf(lines[0])).toBe(200);
+    expect(lineTotalOf(lines[0]!)).toBe(200);
     const total = lines.reduce((s, l) => s + lineTotalOf(l), 0);
     expect(total).toBe(200);
     expect(invoiceDiscountOf({ subtotal: total, discount: 0 })).toBe(0);
