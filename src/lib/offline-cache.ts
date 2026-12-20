@@ -1,3 +1,4 @@
+import { isLocalOnly } from "./local-only";
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
 import { NeedsConnectionError, NETWORK_WAIT_MS, isNetworkFailure, withDeadlineAbort } from "./offline-errors";
@@ -517,9 +518,16 @@ export async function writeOfflineEntry(
   entry: OfflineEntry,
 ): Promise<void> {
   if (!userId || !name) return;
-  const snap = await read(userId);
-  snap[name] = entry;
-  await writeEntries(userId, snap, [name]);
+  /**
+   * **كتابة صف واحد ما بتقراش النسخة كلها** (٢٠ ديسمبر ٢٠٢٦، بعد ما الرقم على جهاز مينا طلع
+   * ١٠٧٧ ميجا): الكتابة كانت بتقرا نسخة الجهاز كلها (آلاف السجلات: نسخة لكل فاتورة، نسخة لكل طرف)
+   * عشان تضيف صف واحد في الذاكرة. مع التحميل الجزئي للبداية، النسخة اللي في الذاكرة بتبقى مش موجودة
+   * كتير، فكل كتابة كانت بتعيد قراءة **كل** السجلات وتعيد بناءها — ده اللي ضاعف الذاكرة.
+   *
+   * دلوقتي: الصف بيتكتب لوحده (`writeOfflineEntryOnly`)، والنسخة اللي في الذاكرة بتتحدّث في
+   * مكانها لو كانت موجودة.
+   */
+  await writeOfflineEntryOnly(userId, name, entry);
 }
 
 /**
@@ -1617,6 +1625,18 @@ export function isOfflineNow(): boolean {
   return !navigator.onLine || linkIsDown();
 }
 
+/**
+ * **الوضع المحلي = أوفلاين في القراءة** (٢٠ ديسمبر ٢٠٢٦، مينا: شاشة وقفت على «النت بطيء — لسه
+ * بنحاول» في برنامج محلي بالكامل).
+ *
+ * في الشركة ذات المستخدم الواحد مفيش سيرفر يتسأل، لكن `navigator.onLine` بيفضل true، فكل قراءة
+ * مالهاش نسخة محفوظة كانت بتستنى الشبكة (وبعدها تقول «النت بطيء») بدل ما تقرا من التخزين على طول.
+ * الدالة دي بتسأل: نتكلم مع السيرفر دلوقتي؟ لو لأ، القراءة بتاخد نسخة الجهاز فورًا.
+ */
+function serverReadable(): boolean {
+  return !isLocalOnly() && isOfflineNow();
+}
+
 /* ---- figures and lists that came from the device copy instead of the server ---- */
 
 /**
@@ -2025,8 +2045,9 @@ export async function withOfflineFallback<T>(
     }
     return undefined;
   };
-  if (isOfflineNow()) {
-    // Offline: do not wait on a request that cannot finish. Use the saved copy, else the empty value.
+  if (isOfflineNow() || isLocalOnly()) {
+    // Offline (or a company with no server to read from): do not wait on a request that cannot
+    // finish. Use the saved copy, else the empty value.
     const copy = await saved();
     if (copy !== undefined) return copy;
     if (empty !== undefined) {

@@ -18,10 +18,28 @@ export interface MemoryNumbers {
  * السقف اللي فوقه بنفضّي: **١٥٠ ميجا** (٢٠ ديسمبر ٢٠٢٦، مينا: «في موبايلات بتبقى مع المناديب أقل
  * من كده… عايزين نقلل ده خالص»). الهدف إن البرنامج يشتغل على موبايل ١ جيجا، مش ٢.
  */
-export const TRIM_ABOVE_MB = 150;
+export const TRIM_ABOVE_MB = 320;
 
-/** بنفضّي بدري شوية، مش لما نوصل للسقف: ٧٥٪ منه. */
-export const TRIM_AT_MB = Math.round(TRIM_ABOVE_MB * 0.75);
+/**
+ * **التفضية التلقائية متوقفة** (٢٠ ديسمبر ٢٠٢٦، مينا: البرنامج لسه بيقفل لوحده).
+ *
+ * البصمة الطبيعية للبرنامج على جهازه ١٨٩.٨ ميجا، والحد اللي حطّيناه كان ١٥٠ (تفضية عند ١١٢) —
+ * يعني التفضية كانت بتشتغل **على طول** وكل مرة تعيد تحميل البيانات: حلقة تفريغ وإعادة تحميل أخطر
+ * من الذاكرة نفسها. القرار: مفيش تفضية تلقائية لحد ما نعرف سبب القفلة؛ بنسجّل القمة (peak) بس.
+ */
+export const AUTO_TRIM = false;
+
+/** القمة اللي شفناها في الجلسة دي — بتتسجل في سجل التشغيل عشان نشوف الرقم قبل القفلة. */
+let peakMB = 0;
+export function noteMemorySample(now: MemoryNumbers | null = memoryNowMB()): void {
+  if (now && now.usedMB > peakMB) peakMB = now.usedMB;
+}
+export function peakMemoryMB(): number {
+  return peakMB;
+}
+export function resetPeakMemoryForTests(): void {
+  peakMB = 0;
+}
 
 export function memoryNowMB(): MemoryNumbers | null {
   try {
@@ -36,7 +54,7 @@ export function memoryNowMB(): MemoryNumbers | null {
   }
 }
 
-export function overMemoryLimit(now: MemoryNumbers | null, limit = TRIM_AT_MB): boolean {
+export function overMemoryLimit(now: MemoryNumbers | null, limit = TRIM_ABOVE_MB): boolean {
   return !!now && now.usedMB > limit;
 }
 

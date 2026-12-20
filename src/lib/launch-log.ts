@@ -1,3 +1,4 @@
+import { peakMemoryMB } from "./memory-trim";
 /**
  * **سجل إعادة التشغيل** (٢٠ ديسمبر ٢٠٢٦، مينا: «البرنامج بيطلع من الفاتورة لوحده»).
  *
@@ -9,6 +10,8 @@
  * مفتوح على شاشة الإدخال). لو حصل «start» بعد «keyboard» على طول، يبقى فتح الكيبورد هو اللي بيعيد
  * تحميل الصفحة.
  *
+ * كل سطر فيه كمان **قمة الذاكرة** في الجلسة (لو المتصفح بيقولها) — عشان نشوف الرقم قبل القفلة.
+ *
  * محلي بحت، وبس آخر ٢٠ سطر.
  */
 export interface LaunchEntry {
@@ -17,6 +20,8 @@ export interface LaunchEntry {
   screen: string;
   /** مسودة فاتورة موجودة على الجهاز في اللحظة دي. */
   draft: boolean;
+  /** قمة ذاكرة البرنامج في الجلسة دي (ميجا) — الرقم اللي قبل القفلة. */
+  peakMB?: number;
 }
 
 export const LAUNCH_LOG_KEY = "launch-log-v1";
@@ -66,7 +71,14 @@ export function readLaunchLog(): LaunchEntry[] {
 }
 
 export function logLaunch(kind: LaunchEntry["kind"], screen: string = screenNow()): LaunchEntry | null {
-  const row: LaunchEntry = { at: Date.now(), kind, screen: screen.slice(0, 200), draft: draftOpenNow() };
+  const peak = peakMemoryMB();
+  const row: LaunchEntry = {
+    at: Date.now(),
+    kind,
+    screen: screen.slice(0, 200),
+    draft: draftOpenNow(),
+    ...(peak > 0 ? { peakMB: peak } : {}),
+  };
   try {
     const rows = [...readLaunchLog(), row].slice(-LAUNCH_LOG_MAX);
     store()?.setItem(LAUNCH_LOG_KEY, JSON.stringify(rows));

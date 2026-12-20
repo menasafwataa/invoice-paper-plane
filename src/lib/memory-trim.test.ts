@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { readOfflineEntry, releaseSnapshotCache, resetOfflineCacheForTests, snapshotCacheKeys, writeOfflineEntry } from "./offline-cache";
-import { overMemoryLimit, trimHeavyMemory, TRIM_ABOVE_MB, TRIM_AT_MB } from "./memory-trim";
+import { AUTO_TRIM, noteMemorySample, overMemoryLimit, peakMemoryMB, resetPeakMemoryForTests, trimHeavyMemory, TRIM_ABOVE_MB } from "./memory-trim";
 import type { Invoice, Payment } from "./types";
 
 /**
@@ -63,12 +63,22 @@ describe("نسخة الجهاز في الذاكرة", () => {
 });
 
 describe("حد الذاكرة", () => {
-  it("السقف ١٥٠ والتفضية بتبدأ قبل ما نوصل له (٧٥٪)", () => {
-    expect(TRIM_ABOVE_MB).toBeLessThanOrEqual(150);
-    expect(TRIM_AT_MB).toBeLessThan(TRIM_ABOVE_MB);
-    expect(overMemoryLimit({ usedMB: TRIM_AT_MB + 1, limitMB: 1024 })).toBe(true);
-    expect(overMemoryLimit({ usedMB: TRIM_AT_MB - 1, limitMB: 1024 })).toBe(false);
+  it("التفضية التلقائية متوقفة، والسقف فوق البصمة الحقيقية", () => {
+    // ٢٠ ديسمبر ٢٠٢٦: البصمة على جهاز مينا ١٨٩.٨ ميجا، والحد كان ١٥٠ — التفضية كانت بتشتغل على
+    // طول وكل مرة تعيد التحميل. القرار: مفيش تفضية تلقائية لحد ما نعرف سبب القفلة.
+    expect(AUTO_TRIM).toBe(false);
+    expect(TRIM_ABOVE_MB).toBeGreaterThan(189.8);
+    expect(overMemoryLimit({ usedMB: TRIM_ABOVE_MB + 1, limitMB: 1964 })).toBe(true);
+    expect(overMemoryLimit({ usedMB: 189.8, limitMB: 1964 })).toBe(false);
     expect(overMemoryLimit(null)).toBe(false);
+  });
+
+  it("بيسجل قمة الذاكرة (الرقم اللي قبل القفلة)", () => {
+    resetPeakMemoryForTests();
+    noteMemorySample({ usedMB: 120, limitMB: 1964 });
+    noteMemorySample({ usedMB: 189.8, limitMB: 1964 });
+    noteMemorySample({ usedMB: 150, limitMB: 1964 });
+    expect(peakMemoryMB()).toBe(189.8);
   });
 
   it("التفضية بتشيل النسخة والكاش من غير ما تمسح بيانات", () => {

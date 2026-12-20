@@ -39,7 +39,7 @@ import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { startLocalDbMigration } from "@/lib/local-db-start";
 import { releaseSnapshotCache } from "@/lib/offline-cache";
-import { memoryNowMB, overMemoryLimit, trimHeavyMemory } from "@/lib/memory-trim";
+import { AUTO_TRIM, memoryNowMB, noteMemorySample, overMemoryLimit, trimHeavyMemory } from "@/lib/memory-trim";
 import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange, rememberLocalInvoice } from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
@@ -181,7 +181,10 @@ function AppLayout() {
   useEffect(() => {
     if (!user) return undefined;
     const timer = setInterval(() => {
-      if (!overMemoryLimit(memoryNowMB())) return;
+      const now = memoryNowMB();
+      // بنسجّل القمة كل ٣٠ ثانية. التفضية التلقائية متوقفة (AUTO_TRIM) لحد ما نعرف سبب القفلة.
+      noteMemorySample(now);
+      if (!AUTO_TRIM || !overMemoryLimit(now)) return;
       trimHeavyMemory({
         releaseSnapshot: () => releaseSnapshotCache(),
         dropQueries: () => {
