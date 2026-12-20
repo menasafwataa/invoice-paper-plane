@@ -35,13 +35,13 @@ import { flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
-import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror, downloadModeOn } from "@/lib/offline-cache";
+import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
 import { refreshLandedWrites } from "@/lib/sync-refresh";
 import { cacheScope, ensureScope } from "@/lib/scope";
 import { enforceRoleScope } from "@/lib/role-scope";
-import { HEAVY_QUIET_MS, isSlowLink, scheduleWarmUp } from "@/lib/warmup";
+import { HEAVY_QUIET_MS, scheduleWarmUp } from "@/lib/warmup";
 import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
 import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
@@ -489,11 +489,7 @@ function AppLayout() {
         // Asked on every open, not only on the first: a run that was cut off by a bad link comes
         // back by itself instead of leaving the lists off the phone until he presses something.
         scheduleWarmUp(qc, user.id);
-        // **شيل أكواد الشاشات مش الأولوية على خط ضعيف** (٢٠ ديسمبر ٢٠٢٦): كانت بتنزل كل شاشات
-        // البرنامج بعد ٢.٥ ثانية من الفتح، على نفس الرابط اللي الشاشة الحالية بتقرا منه — فالبرنامج
-        // يبقى تقيل طول ما فيه نت (شكوى مينا). بقت: خط كويس بس، وبعد ما التنزيل الخلفي يخلص،
-        // وبعد سكون أطول.
-        if (navigator.onLine && !isSlowLink() && !downloadModeOn()) await preloadRouteChunks(router);
+        if (navigator.onLine) await preloadRouteChunks(router);
       })();
     }, 2500);
     // An app kept open in the background is opened again without remounting this screen, and that
