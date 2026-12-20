@@ -160,6 +160,18 @@ function RootShell({ children }: { children: ReactNode }) {
   // وده كان بيحصل مع تنقل داخلي عادي، مش تحميل مباشر بس (٢٠ ديسمبر ٢٠٢٦).
   // ففي البناء ده القالب على السيرفر بيفضل فاضي، والمحتوى كله بيترسم على العميل.
   const body = SPA_SHELL && typeof document === "undefined" ? null : children;
+  /**
+   * **الشل الثابت بيرسم المحتوى بس، مش مستند** (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * في الـAPK الـmount بـ`createRoot` على `<div id="app-root">` (انظر `client.tsx`)، فرسم
+   * `<html>/<head>/<body>` جوّه div معناه: React ١٩ بيرفع `<title>/<meta>/<link>` من `<head>`
+   * لـ`document.head` في كل رسمة، و`<Scripts/>` بيعيد إدخال السكربتات — فالصفحة بتتشال وتتحط بلا
+   * توقف، ومعاها `selectionchange` مالوش آخر على أي شاشة فيها خانة كتابة. الشل (`_shell.html`)
+   * عنده الـhead بتاعه أصلاً، فالمحتوى لوحده هو اللي بيتحط في الحاوية.
+   */
+  if (SPA_SHELL && typeof document !== "undefined") {
+    return <>{body}</>;
+  }
   return (
     <html lang="ar" dir="rtl">
       <head>
