@@ -121,6 +121,14 @@ const main = async () => {
     const S = (m, p) => send(m, p, sessionId);
     await S("Page.enable");
     await S("Runtime.enable");
+    await S("Network.enable");
+    /**
+     * `--offline`: السيرفر مقطوع، والتطبيق زي ما هو على الجهاز (زي الـAPK).
+     * القطع على عنوان الـmock بس، عشان التطبيق نفسه يفضل بيتحمّل من السيرفر المحلي.
+     */
+    if (process.argv.includes("--offline")) {
+      await S("Network.setBlockedURLs", { urls: [`http://127.0.0.1:${MOCK_PORT}/*`] });
+    }
     const evaluate = async (expression) => {
       const r = await S("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, timeout: 120000 });
       if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? "eval failed");
