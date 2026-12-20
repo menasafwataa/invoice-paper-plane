@@ -21,15 +21,19 @@ export const COMPACT_BATCH = 50;
 
 export async function compactLocalQueue(userId: string, batch = COMPACT_BATCH): Promise<number> {
   if (!userId || !isLocalOnly()) return 0;
-  const local = readQueue(userId).filter((q) => q.local);
+  // **نفس فلتر `pendingAsInvoices` بالحرف**: تعديل فاتورة (`kind: "update"`) أو فاتورة اتقال إنها
+  // اتبعتت (`invoiceSent`) مش مستند جديد، ومكانهم في الطابور مش هنا. الفلترة المتطابقة هي اللي
+  // بتضمن إن الصف اللي بيتكتب نسخة الجهاز هو نفسه الصف اللي بيتشال من الطابور — لو الاتنين
+  // اختلفوا، تعديل لسه ما اتحفظش يتمسح من الطابور وتضيع الفاتورة المعدّلة.
+  const local = readQueue(userId).filter((q) => q.local && q.kind !== "update" && !q.invoiceSent);
   if (local.length === 0) return 0;
   const take = local.slice(0, batch);
-  const rows = pendingAsInvoices(take) as unknown as Invoice[];
+  // الصفوف مربوطة بالـid، مش بالترتيب: أي فلتر في `pendingAsInvoices` ما ينفعش يزحّف الصفوف.
+  const rows = new Map((pendingAsInvoices(take) as unknown as Invoice[]).map((row) => [row.id, row]));
   const moved: string[] = [];
-  for (let i = 0; i < take.length; i += 1) {
-    const entry = take[i];
-    const row = rows[i];
-    if (!entry || !row?.id) continue;
+  for (const entry of take) {
+    const row = rows.get(entry.localId);
+    if (!row?.id) continue;
     try {
       // نسخة الجهاز الأول: نفس القايمة اللي شاشة الفواتير وكشف الطرف بيقروا منها.
       await rememberLocalInvoice(userId, row);
