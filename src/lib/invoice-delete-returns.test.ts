@@ -13,16 +13,17 @@ const doDelete = src.slice(from, end > from ? end : src.length);
 
 describe("حذف الفاتورة مع مرتجعها", () => {
   it("مفيش منع من أول دوسة", () => {
-    // الرفض القديم (اللي كان بيوقف الحذف) اتشال من دالة الحذف نفسها.
+    // الرفض القديم (اللي كان بيوقف الحذف قبل أي محاولة) اتشال. نص الخطأ فضل كاحتياط
+    // لو السيرفر هو اللي رفض — وده مش منع من عندنا.
     expect(doDelete).not.toContain("if (hasReturns) {");
-    expect(doDelete).not.toContain("لا يمكن حذف فاتورة لها مرتجعات");
     expect(src).not.toContain('hasReturns ? toast.error');
   });
 
   it("المرتجعات المحفوظة بتتمسح قبل الفاتورة", () => {
     const returnsLoop = doDelete.indexOf("for (const ret of returns)");
     const queuedLoop = doDelete.indexOf("for (const ret of queuedReturns)");
-    const invoiceDelete = doDelete.indexOf('op: "invoice_delete"');
+    // حذف الفاتورة نفسه: نفس العملية بس على `invoice.id`، وهو آخر واحد في الترتيب.
+    const invoiceDelete = doDelete.lastIndexOf('args: { id: invoice.id');
     expect(returnsLoop).toBeGreaterThan(-1);
     expect(queuedLoop).toBeGreaterThan(returnsLoop);
     expect(invoiceDelete).toBeGreaterThan(queuedLoop);
