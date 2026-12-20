@@ -11,3 +11,6 @@ interface ImportMetaEnv {
   readonly VITE_BUILD_TIME?: string;
   readonly VITE_COMMIT?: string;
 }
+
+/** الـAPK بيتبني كـSPA (`APK_BUILD=1`)، والقايمة دي بتقول للكود يتعامل مع الصفحة كقالب. */
+declare const __APK_SPA__: boolean | undefined;
