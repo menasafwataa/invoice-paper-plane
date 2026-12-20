@@ -300,8 +300,27 @@ function AppLayout() {
       void qc.refetchQueries({ queryKey: ["customers"] });
       void qc.refetchQueries({ queryKey: ["suppliers"] });
     };
-    window.addEventListener("oqueue-invoice-landed", onLanded);
-    return () => window.removeEventListener("oqueue-invoice-landed", onLanded);
+    // عميل أو صنف وصل السيرفر: الصف بيدخل الكاش على طول، فما بيختفيش من الشاشة ولا الرقم بيفضل
+    // قديم لو إعادة القراءة اللي بعد الرفع فشلت. (٢٠ ديسمبر ٢٠٢٦)
+    const onRowLanded = (e: Event) => {
+      const detail = (e as CustomEvent).detail as { op?: string; row?: { id?: string } } | undefined;
+      const row = detail?.row;
+      if (!row?.id) return;
+      const keys = detail?.op === "product" ? ["products"] : ["customers", "suppliers"];
+      for (const key of keys) {
+        qc.setQueryData<Array<{ id?: string }>>([key], (rows) => {
+          if (!Array.isArray(rows)) return rows;
+          return rows.some((r) => r?.id === row.id)
+            ? rows.map((r) => (r?.id === row.id ? { ...r, ...row } : r))
+            : [row, ...rows];
+        });
+      }
+    };
+    window.addEventListener("oqueue-row-landed", onRowLanded);
+    return () => {
+      window.removeEventListener("oqueue-invoice-landed", onLanded);
+      window.removeEventListener("oqueue-row-landed", onRowLanded);
+    };
   }, [qc]);
 
   const router = useRouter();

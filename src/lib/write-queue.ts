@@ -883,6 +883,12 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
       if (entry.op === "payment" && landed && typeof landed === "object" && "id" in landed && typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("oqueue-payment-landed", { detail: landed }));
       }
+      // **صف طرف أو صنف وصل**: الشاشة بتحدّث الكاش بالصف اللي رجع على طول. من غيره الرصيد
+      // الافتتاحي كان بيتحفظ والرقم على الشاشة يفضل زي ما هو لحد إعادة القراءة — «اتحفظ» ورقم
+      // ما اتحركش (٢٠ ديسمبر ٢٠٢٦).
+      if ((entry.op === "party" || entry.op === "product") && landed && typeof landed === "object" && "id" in landed && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("oqueue-row-landed", { detail: { op: entry.op, row: landed } }));
+      }
       change((list) => list.filter((x) => x.qid !== entry.qid));
       sent++;
     } catch (e) {
