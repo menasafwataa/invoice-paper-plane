@@ -14,7 +14,7 @@ import { chequesQuery, invoicesQuery, NotAllowedError, partiesQuery, partyInvoic
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
 import type { Payment, PaymentDirection, PartyType } from "@/lib/types";
-import { directionOf, normalDirection, statementInRange, statementRows, voucherEffect, balanceTone } from "@/lib/accounting";
+import { directionOf, normalDirection, statementDisplayOrder, statementInRange, statementRows, voucherEffect, balanceTone } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { paperPaymentsFor, statementRowsForPrint } from "@/lib/paper-account";
@@ -317,15 +317,17 @@ function StatementBody() {
   const [shownRows, setShownRows] = useState(50);
   const screenRows = useMemo(
     () =>
-      rows.map((r) => {
-        const id = r.invoiceId ?? r.paymentId;
-        if (!id || !pendingHere.has(id)) return r;
-        const why = pendingProblem.get(id);
-        return {
-          ...r,
-          label: `${r.label} ${t("(على الجهاز — لسه ما اترفعش)")}${why ? ` — ${t("آخر محاولة")}: ${why}` : ""}`,
-        };
-      }),
+      statementDisplayOrder(
+        rows.map((r) => {
+          const id = r.invoiceId ?? r.paymentId;
+          if (!id || !pendingHere.has(id)) return r;
+          const why = pendingProblem.get(id);
+          return {
+            ...r,
+            label: `${r.label} ${t("(على الجهاز — لسه ما اترفعش)")}${why ? ` — ${t("آخر محاولة")}: ${why}` : ""}`,
+          };
+        }),
+      ),
     [rows, pendingHere, pendingProblem],
   );
   if (!party) {

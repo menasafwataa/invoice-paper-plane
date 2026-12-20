@@ -32,3 +32,7 @@ export function compareNewest(a: Pick<Invoice, "created_at" | "number" | "id">, 
 export function compareOldest(a: Pick<Invoice, "created_at" | "number" | "id">, b: Pick<Invoice, "created_at" | "number" | "id">): number {
   return compareNewest(b, a);
 }
+
+export function newestFirst<T extends { created_at?: string | null }>(rows: T[]): T[] {
+  return [...rows].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+}

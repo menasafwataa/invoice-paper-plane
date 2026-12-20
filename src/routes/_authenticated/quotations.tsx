@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { newestFirst } from "@/lib/invoice-order";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -65,7 +66,7 @@ function QuotationsBody() {
   const [toDelete, setToDelete] = useState<Quotation | null>(null);
 
   const s = search.trim().toLowerCase();
-  const list = quotations.filter((q) => !s || normalizeArabicName(`${invoiceNo(q.number)} ${q.party_name ?? ""}`).includes(normalizeArabicName(s)));
+  const list = newestFirst(quotations.filter((q) => !s || normalizeArabicName(`${invoiceNo(q.number)} ${q.party_name ?? ""}`).includes(normalizeArabicName(s))));
 
   const print = (q: Quotation) => void printDoc(quotationHtml(q, settings), { text: quotationText(q, settings) });
   const share = async (q: Quotation) => {

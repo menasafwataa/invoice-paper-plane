@@ -526,6 +526,13 @@ export function statementRows(
  * Null when that voucher is not among the rows. A voucher that cannot find its own row prints no
  * account block at all: a zero there reads as "the account was settled", a figure nobody computed.
  */
+export function statementDisplayOrder<T extends { date: string }>(rows: T[]): T[] {
+  const dated: T[] = [];
+  const undated: T[] = [];
+  for (const r of rows) (r.date ? dated : undated).push(r);
+  return [...dated.reverse(), ...undated];
+}
+
 export function voucherBalanceAfter(
   party: { id: string; opening_balance?: number | null },
   invoices: Invoice[],

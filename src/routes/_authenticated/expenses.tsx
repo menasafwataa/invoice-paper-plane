@@ -1,4 +1,5 @@
 import { ExportButton } from "@/components/app/ExportXlsx";
+import { newestFirst } from "@/lib/invoice-order";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money, moneyTone } from "@/components/app/Money";
 import { cairoDay } from "@/lib/cairo-time";
@@ -81,7 +82,7 @@ function ExpensesPageBody() {
   const win = periodWindow(period);
   const range: ReportRange = win ? "custom" : "all";
   const now = useMemo(() => new Date(), []);
-  const inPeriod = useMemo(() => expenses.filter((e) => inRange(e.created_at, range, now, win)), [expenses, range, now, win]);
+  const inPeriod = useMemo(() => newestFirst(expenses.filter((e) => inRange(e.created_at, range, now, win))), [expenses, range, now, win]);
   const periodText = periodLabel(period);
   // A total of zero from a list that never downloaded is the lie this screen must not tell.
   const expensesMissing = useNotLoaded("expenses");
