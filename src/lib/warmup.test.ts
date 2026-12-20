@@ -9,7 +9,11 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), err
 // stubbed here: this test is about the walk, not about that download.
 vi.mock("./data", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./data")>();
-  return { ...actual, warmLinesMirror: vi.fn(async () => true) };
+  return {
+    ...actual,
+    warmLinesMirror: vi.fn(async () => true),
+    downloadInvoicesInBackground: vi.fn(async () => true),
+  };
 });
 
 /**
@@ -151,6 +155,18 @@ describe("filling the phone without being asked", () => {
     stopWarmUpSchedule();
     vi.useFakeTimers();
   });
+
+  /**
+   * **التنزيل بقى بيكمّل بجد** (٢٠ ديسمبر ٢٠٢٦): بعد ما الخطوة الثقيلة بقت تستنى دورها بدل ما تتأجل،
+   * التشغيل بياخد شوية قبل ما يخلص. التستات دي كانت بتقيس الحالة بعد `advance(0)` فبتلاقي
+   * `running: true` وتفشل على إن `needsWarmUp` لسه true — وهي مش غلط، بس بدري.
+   */
+  const settle = async () => {
+    for (let i = 0; i < 100; i += 1) {
+      if (!(warmStateSnapshot() as unknown as { running?: boolean }).running) return;
+      await vi.advanceTimersByTimeAsync(50);
+    }
+  };
   afterEach(() => {
     stopWarmUpSchedule();
     vi.useRealTimers();
@@ -170,6 +186,7 @@ describe("filling the phone without being asked", () => {
     setLink(true);
     window.dispatchEvent(new Event("online"));
     await vi.advanceTimersByTimeAsync(0);
+    await settle();
 
     expect(seen.length).toBeGreaterThan(0);
     expect(needsWarmUp("u-7")).toBe(false);
@@ -182,12 +199,14 @@ describe("filling the phone without being asked", () => {
     setLink(true);
     scheduleWarmUp(qc, "u-8");
     await vi.advanceTimersByTimeAsync(0);
+    await settle();
     expect(leftUndone("u-8")).toBe(true);
     expect(needsWarmUp("u-8")).toBe(true);
 
     broken = null;
     // The first retry is 15 seconds later, on its own.
     await vi.advanceTimersByTimeAsync(15_000);
+    await settle();
     expect(leftUndone("u-8")).toBe(false);
     expect(needsWarmUp("u-8")).toBe(false);
 
@@ -204,12 +223,14 @@ describe("filling the phone without being asked", () => {
     setLink(true);
     scheduleWarmUp(qc, "u-10");
     await vi.advanceTimersByTimeAsync(0);
+    await settle();
     const afterFirst = seen.length;
 
     // Nothing at 5 seconds: the first retry is 15.
     await vi.advanceTimersByTimeAsync(5_000);
     expect(seen).toHaveLength(afterFirst);
     await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
     expect(seen.length).toBeGreaterThan(afterFirst);
   });
 });
