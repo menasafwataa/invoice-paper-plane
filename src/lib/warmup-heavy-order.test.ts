@@ -1,0 +1,83 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { QueryClient } from "@tanstack/react-query";
+import { WARM_STEPS, needsWarmUp, startWarmUp, warmStateSnapshot } from "./warmup";
+
+vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+
+const linesRun = { count: 0 };
+vi.mock("./data", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./data")>();
+  return {
+    ...actual,
+    warmLinesMirror: vi.fn(async () => {
+      linesRun.count += 1;
+      return true;
+    }),
+    downloadInvoicesInBackground: vi.fn(async () => true),
+  };
+});
+
+const idleQuery = { getObserversCount: () => 0, state: { fetchStatus: "idle" } };
+function mockClient(): QueryClient {
+  return {
+    ensureQueryData: async () => [],
+    getQueryCache: () => ({ find: () => idleQuery }),
+    setQueryData: () => undefined,
+    getQueryData: () => undefined,
+    invalidateQueries: async () => undefined,
+  } as unknown as QueryClient;
+}
+
+/**
+ * الخطر الحقيقي مش إن الخطوة الثقيلة التانية تتأجل في دورة — الخطر إنها تتأجل في **كل** دورة،
+ * فالجهاز يفضل ناقص بنود الفواتير للأبد و`needsWarmUp` يفضل `true` فكل فتحة تنزّل من الأول.
+ * الحارس ده بيلف دورات لحد ما مفيش مؤجل، وبيتأكد إن `invoice_items` نزلت فعلًا.
+ */
+describe("the second heavy download is not deferred for ever", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    linesRun.count = 0;
+  });
+
+  it("invoice_items runs in a later cycle, and the device stays unfinished while it is deferred", async () => {
+    const heavy = WARM_STEPS.filter((s) => s.heavy).length;
+    expect(heavy).toBeGreaterThan(1);
+    const cycles: { deferred: number; lines: number; needs: boolean }[] = [];
+    for (let i = 0; i < 4; i++) {
+      await startWarmUp(mockClient(), "u-heavy");
+      const s = warmStateSnapshot() as unknown as { deferred?: number };
+      cycles.push({ deferred: Number(s.deferred ?? 0), lines: linesRun.count, needs: needsWarmUp("u-heavy") });
+      if (Number(s.deferred ?? 0) === 0) break;
+    }
+    console.log("CYCLES", JSON.stringify(cycles));
+    // A cycle that left something deferred must not call the device filled.
+    for (const c of cycles) if (c.deferred > 0) expect(c.needs).toBe(true);
+    // …and the invoice lines must have actually downloaded by the end.
+    expect(linesRun.count).toBeGreaterThan(0);
+    expect(cycles[cycles.length - 1]!.deferred).toBe(0);
+  }, 60_000);
+
+  it("after a complete run a second start downloads nothing", async () => {
+    localStorage.clear();
+    linesRun.count = 0;
+    const seen: string[] = [];
+    const qc = {
+      ensureQueryData: async (o: { queryKey: unknown[] }) => {
+        seen.push(String(o.queryKey[0]));
+        return [];
+      },
+      getQueryCache: () => ({ find: () => idleQuery }),
+      setQueryData: () => undefined,
+      getQueryData: () => undefined,
+      invalidateQueries: async () => undefined,
+    } as unknown as QueryClient;
+    await startWarmUp(qc, "u-once");
+    expect(needsWarmUp("u-once")).toBe(false);
+    const afterFirst = seen.length;
+    expect(afterFirst).toBeGreaterThan(0);
+    // الفتحة التانية زي ما التطبيق بيعملها: بيسأل الأول، فمفيش تنزيل تاني خالص.
+    if (needsWarmUp("u-once")) await startWarmUp(qc, "u-once");
+    expect(seen).toHaveLength(afterFirst);
+    expect(linesRun.count).toBe(1);
+  }, 60_000);
+});
