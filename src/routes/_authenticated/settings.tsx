@@ -88,7 +88,8 @@ import { appBuildId } from "@/lib/offline-routes";
 import { APP_VERSION_NAME } from "@/lib/about";
 import { readQueue } from "@/lib/offline-queue";
 import { isLocalOnly } from "@/lib/local-only";
-import { invoicesQuery } from "@/lib/data";
+import { auditInvoicesWithoutParty, partyAuditLine } from "@/lib/party-audit";
+import { invoicesQuery, partiesQuery } from "@/lib/data";
 import { readWrites } from "@/lib/write-queue";
 import { openWhatsapp, rememberLogoFile } from "@/lib/share";
 import { navReport, navStats, readNavList, type NavEntry } from "@/lib/nav-timing";
@@ -588,8 +589,22 @@ function SettingsPageBody() {
    * عدد الفواتير اللي على الجهاز — عدّاد تشخيص بس. في الوضع المحلي الكويري ده بيقرا من الجهاز
    * ومش بينادي السيرفر، فالسطر ما بيبطّأش الشاشة.
    */
-  const deviceInvoicesQ = useQuery({ ...invoicesQuery(), select: (rows) => rows.length });
-  const deviceInvoiceCount = deviceInvoicesQ.data;
+  const deviceInvoicesAllQ = useQuery(invoicesQuery());
+  const deviceInvoiceCount = deviceInvoicesAllQ.data?.length;
+  /**
+   * **فحص الفواتير اللي من غير طرف** (٢٠ ديسمبر ٢٠٢٦): مسار التعديل كان ممكن يحفظ فاتورة بـparty_id
+   * فاضي. الرقم ده من الجهاز، والإصلاح قرار مينا — الفحص ما بيغيّرش أي حاجة.
+   */
+  const customersQ = useQuery(partiesQuery("customers"));
+  const suppliersQ = useQuery(partiesQuery("suppliers"));
+  const partyAudit = useMemo(
+    () =>
+      auditInvoicesWithoutParty(deviceInvoicesAllQ.data ?? [], [
+        ...(customersQ.data ?? []),
+        ...(suppliersQ.data ?? []),
+      ]),
+    [deviceInvoicesAllQ.data, customersQ.data, suppliersQ.data],
+  );
   const commit = build.commit;
   const builtAt = buildTimeLabel(build);
   /**
@@ -1494,6 +1509,12 @@ function SettingsPageBody() {
                   <span className="text-muted-foreground">{t("المزامنة")}</span>
                   <span className="text-xs" dir="rtl">
                     {isLocalOnly() ? t("مقفولة — شركة بمستخدم واحد") : t("شغالة")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{t("فواتير من غير طرف")}</span>
+                  <span className="text-xs tabular-nums" dir="ltr">
+                    {partyAuditLine(partyAudit, deviceInvoiceCount ?? 0)}
                   </span>
                 </div>
                 <div className="flex items-center justify-between gap-3">
