@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { resolve } from "node:path";
-import { buildLocalDb, countInvoices, pageInvoices, __setWasmPathOverride } from "./local-db";
+import { buildLocalDb, countInvoices, pageInvoices, purchasesTotal, salesTotal, __setWasmPathOverride } from "./local-db";
 import { compareNewest } from "./invoice-order";
 import type { Invoice } from "./types";
 
@@ -63,5 +63,36 @@ describe("صفحة الفواتير من القاعدة بنفس ترتيب ال
     expect(seen).toHaveLength(N);
     expect(new Set(seen).size).toBe(N);
     expect(seen).toEqual(expected.map((r) => r.id));
+  });
+});
+
+/**
+ * سطري أسفل القايمة في شاشة الفواتير: صافي البيع وسطر المشتريات.
+ * الشاشة بتحسبهم بجمع الصفوف (المبيعات ناقص مرتجعاتها، والمشتريات ناقص مرتجعاتها، والاتنين
+ * ما بيتجمعوش مع بعض). القاعدة لازم تطلع نفس الرقم بالقرش، وإلا السطر تحت القايمة يقول رقم
+ * والقايمة تقول رقم.
+ */
+describe("سطري القايمة من القاعدة = سطري الشاشة", () => {
+  const rows = invoices();
+  const js = () => {
+    let sales = 0;
+    let returns = 0;
+    let purchases = 0;
+    let purchaseReturns = 0;
+    for (const inv of rows) {
+      const total = Number(inv.total) || 0;
+      if (inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale") sales += total;
+      else if (inv.invoice_type === "sale_return") returns += total;
+      else if (inv.invoice_type === "purchase") purchases += total;
+      else if (inv.invoice_type === "purchase_return") purchaseReturns += total;
+    }
+    return { netSales: Math.round((sales - returns) * 100) / 100, purchases: Math.round((purchases - purchaseReturns) * 100) / 100 };
+  };
+
+  it("صافي البيع وسطر المشتريات بالقرش", async () => {
+    const db = await buildLocalDb({ invoices: rows, invoice_items: [], customers: [], suppliers: [], payments: [], products: [] });
+    const expected = js();
+    expect(Math.round(salesTotal(db) * 100) / 100).toBe(expected.netSales);
+    expect(Math.round(purchasesTotal(db) * 100) / 100).toBe(expected.purchases);
   });
 });

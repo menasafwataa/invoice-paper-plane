@@ -212,6 +212,16 @@ export const countInvoices = (db: Database) => scalar(db, "SELECT COUNT(*) FROM 
 export const salesTotal = (db: Database) => scalar(db, "SELECT COALESCE(SUM(sales_effect),0) FROM invoices");
 export const paidTotal = (db: Database) => scalar(db, "SELECT COALESCE(SUM(paid),0) FROM invoices");
 export const stockTotal = (db: Database) => scalar(db, "SELECT COALESCE(SUM(qty),0) FROM products");
+/**
+ * سطر المشتريات في الشاشة: المشتريات ناقص مرتجعاتها (زي `sums` في شاشة الفواتير بالحرف).
+ * المبيعات ليها عمودها المحسوب (`sales_effect`)، والمشتريات ما كانتش في القاعدة أصلًا.
+ */
+export const purchasesTotal = (db: Database) =>
+  scalar(
+    db,
+    "SELECT COALESCE(SUM(CASE WHEN type = 'purchase' THEN total WHEN type = 'purchase_return' THEN -total ELSE 0 END),0) FROM invoices",
+  );
+
 export const salesInMonthSql = (db: Database, month: string) =>
   scalar(db, "SELECT COALESCE(SUM(sales_effect),0) FROM invoices WHERE cairo_month = ?", [month]);
 export const salesOnDaySql = (db: Database, day: string) =>
@@ -359,6 +369,7 @@ export type DbRequest =
   | { kind: "page"; offset: number; limit?: number }
   | { kind: "balances"; limit?: number }
   | { kind: "salesTotal" }
+  | { kind: "purchasesTotal" }
   | { kind: "paidTotal" }
   | { kind: "stockTotal" }
   | { kind: "salesMonth"; month: string }
@@ -380,6 +391,8 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
         return { ok: true, value: partyBalancesSql(db, req.limit ?? 50) };
       case "salesTotal":
         return { ok: true, value: salesTotal(db) };
+      case "purchasesTotal":
+        return { ok: true, value: purchasesTotal(db) };
       case "paidTotal":
         return { ok: true, value: paidTotal(db) };
       case "stockTotal":
