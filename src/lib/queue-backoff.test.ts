@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *    بيتجربش أبدًا. وكان السبب الأغلب صورة إيصال بترتفع جوه الدورة نفسها.
  * ب) طابور الحركات كان بيعيد كل ١٥ ثانية بلا أي تأخير.
  */
-type Op = "ok" | "network" | "slow" | "refuse";
+type Op = "ok" | "network" | "slow" | "refuse" | "temporary";
 let behaviour: Record<string, Op> = {};
 const sent: string[] = [];
 const uploads: string[] = [];
