@@ -823,8 +823,8 @@ export const INVOICES_DOWNLOAD_CAP_MS = 120_000;
 
 export function downloadInvoicesInBackground(uid: string, onlyMine: string | null = null): Promise<boolean> {
   if (invoicesBackground) return invoicesBackground;
+  const wasDownloading = downloadModeOn();
   const run = (async (): Promise<boolean> => {
-    const wasDownloading = downloadModeOn();
     setDownloadMode(true);
     /**
      * **السقف بيوقف التنزيل، مش بيسيبه شغّال** (٢٠ ديسمبر ٢٠٢٦): قبل كده السقف كان بيرفض الوعد
@@ -848,24 +848,32 @@ export function downloadInvoicesInBackground(uid: string, onlyMine: string | nul
       return false;
     } finally {
       clearTimeout(timer);
-      if (!wasDownloading) setDownloadMode(false);
     }
   })();
+  /**
+   * السقف بيوقف **`run` نفسه** مش بس اللي مستني عليه: لو الصفحة الجارية ما رجعتش، `run` ما بيستقرش،
+   * والـfinally بتاعه ما بيشتغلش، فالـsingleton يتفضل محجوز ووضع التنزيل يفضل شغّال للجلسة كلها
+   * (يعني تنزيل الفواتير ميت لحد ما البرنامج يتقفل). المنافسة هنا بتخلّي التنظيف يحصل.
+   */
+  const restoreMode = () => {
+    if (!wasDownloading) setDownloadMode(false);
+  };
   // الـsingleton بيتفضّى **بعد** ما التنزيل يستقر، مش قبل كده.
-  const settled = run.finally(() => {
+  const capped = Promise.race([
+    run,
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), INVOICES_DOWNLOAD_CAP_MS + 500)),
+  ]).finally(() => {
     invoicesBackground = null;
+    restoreMode();
   });
-  invoicesBackground = settled;
+  invoicesBackground = capped;
   /**
    * السقف بيوقف **الوعد اللي الشاشة مستنيا** كمان: الصفحة اللي في الطيران مش معاها signal (الـquery
    * بتاع الصفحة مالوش signal)، فالإلغاء بيوصل عند حدود الصفحة الجاية. لو الصفحة دي ما رجعتش أبدًا،
    * `run` ما بيستقرش، والـsingleton يتفضل محجوز للجلسة كلها ووضع التنزيل يفضل شغّال. المنافسة دي
    * بتفكّ الانتظار؛ والتنزيل نفسه بيتوقف عند أول صفحة تخلص.
    */
-  return Promise.race([
-    settled,
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), INVOICES_DOWNLOAD_CAP_MS + 1_000)),
-  ]);
+  return capped;
 }
 
 export const invoicesQuery = () =>

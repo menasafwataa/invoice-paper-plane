@@ -111,7 +111,8 @@ describe("الكتابة على قايمة الفواتير واحدة", () => {
   it("سقف التنزيل بيوقف التنزيل فعلًا (AbortSignal) والـsingleton ما بيتفضاش قبل ما يستقر", () => {
     const src = read("src/lib/data.ts");
     expect(src).toContain("stop.signal");
-    expect(src).toContain("const settled = run.finally(");
+    expect(src).toContain("const capped = Promise.race([");
+    expect(src).toContain("restoreMode();");
     expect(src).not.toContain("const rows = await Promise.race([");
   });
 
@@ -136,11 +137,18 @@ describe("الكتابة على قايمة الفواتير واحدة", () => {
 
   it("السقف بيفكّ الوعد اللي الشاشة مستنيا حتى لو الصفحة الجارية ما رجعتش", () => {
     const src = read("src/lib/data.ts");
-    expect(src).toContain("Promise.race([\n    settled,");
+    expect(src).toContain("Promise.race([\n    run,");
   });
 
   it("النسخة التلقائية بتستنى سكون الدورة", () => {
     const src = read("src/lib/auto-backup.ts");
     expect(src).toContain("warm.running");
+  });
+});
+describe("نسخة على الجهاز مش ناقصة", () => {
+  it("الدورة ما بتعدّش نسخة الجهاز فشل", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/lib/warmup.ts"), "utf8");
+    expect(src).not.toContain("isNotLoaded(key) || fromDevice.has(key)");
+    expect(src).toContain("some((key) => isNotLoaded(key));");
   });
 });

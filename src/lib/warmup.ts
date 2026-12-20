@@ -682,10 +682,12 @@ export async function startWarmUp(
       // A step that answered from the device copy, or with a substituted empty list, did not put
       // anything on the phone. Counting it as done is how the app ends up "filled" with nothing in
       // it, and how the next start never tries again: it has to count as a miss.
-      const fromDevice = new Set(servedCopiesSnapshot().map((copy) => copy.key));
-      let missed = (step.covers ?? [step.key]).some(
-        (key) => isNotLoaded(key) || fromDevice.has(key),
-      );
+      /**
+       * **نسخة على الجهاز مش «ناقصة»** (٢٠ ديسمبر ٢٠٢٦): كانت بتعدّها ناقصة (`fromDevice.has`)، وكل
+       * شاشة مفتوحة بتحجز مستمع على نفس المفتاح ⇒ قراءة الدورة بتاخد نسخة الجهاز في ٢٠٠ مللي ⇒
+       * «فشلت» ⇒ `complete` مستحيل ⇒ الدورة تتعاد كل فتحة وكل رجوع وكل ١٥/٦٠/٣٠٠ ثانية.
+       */
+      let missed = (step.covers ?? [step.key]).some((key) => isNotLoaded(key));
       // **خطوة ما بعتتش طلب أصلًا** (١٩ ديسمبر ٢٠٢٦): `ensureQueryData` بيرجّع اللي في الكاش من غير
       // ما يسأل السيرفر (زي ما هو مكتوب فوق بالحرف). فقايمة اتعلّمت «مش على الجهاز» — وده بيحصل في
       // أول لحظة من `withOfflineFallback` قبل الطلب — بتفضل معلّمة كده للأبد لو الشاشة مفتوحة
