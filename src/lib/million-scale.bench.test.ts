@@ -15,7 +15,7 @@ import { salesEffect } from "./accounting";
  */
 __setWasmPathOverride(resolve(process.cwd(), "node_modules/sql.js/dist/sql-wasm.wasm"));
 
-const N = Number(process.env.BENCH_N ?? 1_000_000);
+const N = Number(process.env["BENCH_N"] ?? 1_000_000);
 const PAY = Math.round(N / 10);
 
 const MB = (b: number) => Math.round((b / 1024 / 1024) * 10) / 10;
