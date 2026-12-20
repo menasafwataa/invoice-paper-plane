@@ -1,4 +1,3 @@
-import { rememberLocalProductQty } from "./local-products";
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, cancelOrder, deleteCategoryRow, deleteInvoice, deleteOrder, deletePriceList,
@@ -655,9 +654,6 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
      */
     const uidLocal = storedUserId();
     // نفس اللي بيعمله المسار العادي: السند بيتكتب في مخزن الجهاز اللي شاشاته بتقرا منه.
-    if (uidLocal && w.op === "stock_count") {
-      await rememberLocalProductQty(uidLocal, w.args.id, w.args.qty);
-    }
     if (uidLocal && w.op === "payment") {
       await rememberLocalPayment(uidLocal, {
         ...(w.args as unknown as Payment),

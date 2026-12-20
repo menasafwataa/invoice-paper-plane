@@ -14,6 +14,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { productsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { usePendingStockCounts, useProductsWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { settleStocktake } from "@/lib/stock-count";
+import { rememberLocalProductQtys } from "@/lib/local-products";
+import { withDeadline } from "@/lib/offline-errors";
+import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
 import { currentUserId } from "@/lib/session";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -178,14 +181,23 @@ function InventoryBody() {
     qc.setQueryData<Product[]>(productsQuery().queryKey, (old) => (old ? old.map((p) => (counts[p.id] !== undefined ? { ...p, qty: counts[p.id]! } : p)) : old));
     const failedIds = new Set<string>();
     let queued = 0;
-    for (const p of changes) {
-      try {
-        if ((await writeOrQueue({ op: "stock_count", args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } })) === "queued") queued++;
-      } catch {
-        failedIds.add(p.id);
+    try {
+      for (const p of changes) {
+        try {
+          if ((await writeOrQueue({ op: "stock_count", args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } })) === "queued") queued++;
+        } catch {
+          failedIds.add(p.id);
+        }
       }
+      const uid = storedUserId();
+      const written = await withDeadline(
+        rememberLocalProductQtys(uid ?? "", new Map(changes.map((p) => [p.id, Number(counts[p.id])] as const))),
+        8_000,
+      ).catch(() => null);
+      if (written === null) for (const p of changes) failedIds.add(p.id);
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
     // **اللي ما اتسجلش بيرجع لرقمه ويفضل على الشاشة**: قبل كده كل الكميات كانت بتتمسح، فصنف واحد
     // رفضه السيرفر كان بيخلّي الجرد كله يتكتب تاني من الأول (١٩ ديسمبر ٢٠٢٦).
     if (failedIds.size > 0) {
