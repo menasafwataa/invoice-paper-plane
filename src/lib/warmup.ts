@@ -156,8 +156,11 @@ export const WARM_STEPS: WarmStep[] = [
   // الشاشة ما بتستناش القايمة (بترسم فاضي وبتنزّل في الخلفية)، فالخطوة دي بتستنى التنزيل نفسه
   // عشان الشريط يقول الحقيقة، والشاشات تقراها أول ما تخلص.
   { key: "invoices", label: "كل الفواتير", heavy: true, resumable: true, ensure: async (qc, userId) => {
-    await downloadInvoicesInBackground(userId);
+    const finished = await downloadInvoicesInBackground(userId);
     await qc.invalidateQueries({ queryKey: ["invoices"] });
+    // تنزيل ما خلصش = الخطوة فشلت: `failed` بيزيد، و`markWarmed` ما بيتنادىش، والجهاز ما بيتعلّمش
+    // إنه مكتمل وهو ناقص (٢٠ ديسمبر ٢٠٢٦).
+    if (!finished) throw new Error("invoices list did not finish downloading");
   } },
   // Server-side aggregates last: the device counts balances and aging from the invoice rows now, so
   // these are a cross-check, not the source. They used to run before the invoices and delayed the
@@ -569,6 +572,8 @@ export async function startWarmUp(
         new Promise<boolean>((resolve) => setTimeout(() => resolve(false), HEAVY_TURN_WAIT_MS)),
       ]);
       if (!gotTurn) {
+        // الدور اللي حجزته لنفسي لازم يتسلّم، وإلا اللي بعده يستنى للأبد على وعد محدش هيحلّه.
+        (releaseHeavy as (() => void) | null)?.();
         deferred += 1;
         setState({ ...state, done: state.done + 1 });
         return;

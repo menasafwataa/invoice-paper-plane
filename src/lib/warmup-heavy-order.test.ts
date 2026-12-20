@@ -80,4 +80,27 @@ describe("the second heavy download is not deferred for ever", () => {
     expect(seen).toHaveLength(afterFirst);
     expect(linesRun.count).toBe(1);
   }, 60_000);
+
+  /**
+   * **تنزيل فشل ما يتسجّلش ناجح** (٢٠ ديسمبر ٢٠٢٦): `downloadInvoicesInBackground` كانت بتمسك أي خطأ
+   * وترجع عادي، فخطوة `invoices` تنجح والجهاز يتعلّم «مكتمل» والقايمة ناقصة.
+   */
+  it("a download that did not finish fails the step and leaves the device unfinished", async () => {
+    localStorage.clear();
+    const data = await import("./data");
+    const bg = data.downloadInvoicesInBackground as unknown as { mockResolvedValue: (v: boolean) => void };
+    bg.mockResolvedValue(false);
+    try {
+      await startWarmUp(mockClient(), "u-fail");
+      const st = warmStateSnapshot() as unknown as { failed?: number };
+      expect(Number(st.failed ?? 0)).toBeGreaterThan(0);
+      expect(needsWarmUp("u-fail")).toBe(true);
+    } finally {
+      bg.mockResolvedValue(true);
+    }
+    // ونفس الحاجة لما تنجح: الجهاز بيتعلّم مكتمل.
+    localStorage.clear();
+    await startWarmUp(mockClient(), "u-ok");
+    expect(needsWarmUp("u-ok")).toBe(false);
+  }, 60_000);
 });
