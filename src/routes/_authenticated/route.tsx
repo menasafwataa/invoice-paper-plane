@@ -1034,7 +1034,8 @@ function AppLayout() {
       <ActiveSessionGuard />
       <main className={`${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
         {user && <KeepAccountBanner userId={user.id} hasDocuments={documentsOnDevice > 0} />}
-        <WarmProgress />
+        {/* كارت «ما نزلش: الخطوة ٢٢ من ٣٠» — دورة تنزيل من وضع السيرفر، مالهاش وجود محليًا. */}
+        {!isLocalOnly() && <WarmProgress />}
         {/*
           The staleness notices are transient and out of the page flow.
 

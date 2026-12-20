@@ -54,6 +54,7 @@ import { EMPTY_SETTINGS, INVOICE_TYPE_LABELS } from "@/lib/types";
 import { stockAlertCounts, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import type { Order } from "@/lib/types";
 
+import { isLocalOnly } from "@/lib/local-only";
 import { countPendingDocuments, useInvoicesWithPending, usePartyBalanceMap, usePendingQueue, usePendingWrites, useProductsWithPending } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -479,7 +480,10 @@ function Home() {
         </Link>
       </div>
 
-      {pendingDocs > 0 ? (
+      {/* **مفيش رفع في الوضع المحلي** (٢٠ ديسمبر ٢٠٢٦، مينا: «شامل ٤ مستند لسه ما اترفعش» على شاشة
+          برنامج محلي بالكامل). عدّاد بيقول للمستخدم إن فيه حاجة ناقصة وهو مش ناقص حاجة بيقنعه إن
+          البرنامج بايظ. */}
+      {pendingDocs > 0 && !isLocalOnly() ? (
         <button
           type="button"
           onClick={() => window.dispatchEvent(new Event("open-pending-writes"))}
@@ -551,7 +555,8 @@ function Home() {
         </Link>
       )}
 
-      <OfflineReadyCard />
+      {/* دورة التنزيل (٣٠ خطوة) مش موجودة في الوضع المحلي: مفيش سيرفر ينزّل منه. */}
+      {!isLocalOnly() && <OfflineReadyCard />}
 
       <h2 className="mt-6 mb-2.5 text-base font-bold">{t("الإجراءات السريعة")}</h2>
       <div className="grid grid-cols-3 gap-2.5">
