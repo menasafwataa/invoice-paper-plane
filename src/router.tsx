@@ -2,7 +2,6 @@ import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { NeedsConnectionError } from "@/lib/offline-errors";
 import { routeTree } from "./routeTree.gen";
-import { ScreenDownloading } from "./components/app/ScreenDownloading";
 import { watchNavigation } from "./lib/nav-timing";
 
 export const getRouter = () => {
@@ -27,7 +26,12 @@ export const getRouter = () => {
     scrollRestoration: true,
     // Lets Query own freshness; set caching defaults on the QueryClient, not the router.
     defaultPreloadStaleTime: 0,
-    defaultPendingComponent: ScreenDownloading,
+    /**
+     * **مفيش شاشة انتظار بين التنقلات** (٢٠ ديسمبر ٢٠٢٦، مينا: «البيانات لسه بتنزل دي مش عايزين
+     * اي حاجه تبان منها خالص»). كانت شاشة تنزيل مشتركة بتقف مكان الشاشة الجديدة لحد ما كل حاجة
+     * تنزل، فالتنقل في الأوفلاين كان بيقف على شاشة تنزيل. دلوقتي الشاشة بتترسم من المحلي، والناقص
+     * بيتعرض جواها على إنه ناقص.
+     */
     defaultPendingMs: 150,
   });
 

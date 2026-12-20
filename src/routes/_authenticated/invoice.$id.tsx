@@ -33,7 +33,6 @@ import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } 
 import { BranchBadge } from "@/components/app/BranchScope";
 import { knownBranches } from "@/lib/scope";
 import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice } from "@/lib/types";
-import { ScreenDownloading } from "@/components/app/ScreenDownloading";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -350,7 +349,8 @@ function InvoiceDetail() {
     return (
       <div>
         <PageHeader back backTo="/invoices" title={t("فاتورة")} />
-        <ScreenDownloading lists={[t("الفاتورة")]} />
+        {/* **مفيش شاشة تنزيل**: سطر واحد بيقول إن الفاتورة لسه بتتقرا، واللي حواليها بيفضل ظاهر. */}
+        <p className="px-4 py-6 text-sm text-muted-foreground">{t("الفاتورة لسه بتتقرا من الجهاز…")}</p>
       </div>
     );
   }

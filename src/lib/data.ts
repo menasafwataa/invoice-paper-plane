@@ -87,6 +87,7 @@ import { rememberedLock, rememberLock } from "./settings-fallback";
 import { movementRow } from "./stock-movements";
 import { readWrites, writeOrQueue } from "./write-queue";
 import { invoicesDelta, savedInvoices, stampDeltaMark } from "./delta-sync";
+import { isLocalOnly } from "./local-only";
 import { clearMissingDeviceCopy, rememberLocalInvoice } from "./invoice-cache";
 
 /** True when the database does not have a function yet (its SQL has not been run). */
@@ -827,6 +828,15 @@ let invoicesBackground: Promise<boolean> | null = null;
 export const INVOICES_DOWNLOAD_CAP_MS = 120_000;
 
 export function downloadInvoicesInBackground(uid: string, onlyMine: string | null = null): Promise<boolean> {
+  /**
+   * **الشركة ذات المستخدم الواحد: مفيش سحب فواتير من السيرفر خالص** (٢٠ ديسمبر ٢٠٢٦، مينا:
+   * «قفل مزامنة الفواتير خالص في وضع الشركة ذات المستخدم الواحد. مفيش سحب ١٠ آلاف فاتورة»).
+   *
+   * النسخة اللي على الجهاز هي الأصل، والسيرفر مالوش لازمة في الوضع ده. الشاشة اللي بتقرا القايمة
+   * بتاخدها من الجهاز (شوف `invoicesQuery`)، فالخطوة دي بتتسجّل ناجحة على طول بدل ما تنزّل ١٠٬٧٣٢
+   * صف على الرابط وتقفل البرنامج.
+   */
+  if (isLocalOnly()) return Promise.resolve(true);
   if (invoicesBackground) return invoicesBackground;
   const wasDownloading = downloadModeOn();
   const run = (async (): Promise<boolean> => {
@@ -901,6 +911,17 @@ export const invoicesQuery = () =>
       // فرق الأول: العدّاد الخفيف، والجديد بس. لو مش ممكن (جهاز جديد، علامة ضايعة، حذف مش
       // متطابق) بنرجع للقراءة الكاملة اللي تحت — من غير أي انتظار على الشاشة.
       const uid = storedUserId() ?? "";
+      /**
+       * **الشركة ذات المستخدم الواحد: القايمة من الجهاز، مفيش قراءة على السيرفر** (٢٠ ديسمبر ٢٠٢٦).
+       * كان الوضع المحلي بيمنع الإرسال بس؛ القراءة كانت بتفضل زي ما هي، فالإعدادات كانت بتقول
+       * «آخر مزامنة للفواتير: كاملة · 10,732» والبرنامج بيقفل وهو شغال (مينا، ٢٠ ديسمبر ١١:٢٥).
+       */
+      if (uid && isLocalOnly()) {
+        const local = await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined);
+        const rows = Array.isArray(local) ? local : [];
+        markListComplete("invoices", rows.length);
+        return filterRowsForRep(rows, await repScopeNow());
+      }
       if (uid && isOnline()) {
         const scope = await repScopeNow();
         const saved = await savedInvoices().catch(() => [] as Invoice[]);

@@ -13,7 +13,6 @@ import { Money, moneyTone } from "@/components/app/Money";
 import { downloadXlsx } from "@/lib/xlsx";
 import { invoiceMatchesSearch, invoiceSearchIndex, searchNeedle } from "@/lib/invoice-search-text";
 import { normalizeArabicName } from "@/lib/party-search";
-import { RefusedWritesBanner } from "@/components/app/RefusedWritesBanner";
 import { MissingDeviceCopyNotice } from "@/components/app/MissingDeviceCopyNotice";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -332,8 +331,6 @@ function InvoicesPage() {
           </div>
         }
       />
-      {/* حركة رفضها السيرفر: بانر ثابت طول ما هي مستنية تدخّل — مش توست بيعدّي، ومش مودال. */}
-      <RefusedWritesBanner />
       {/* فواتير اتحفظت على السيرفر بس نسختها ما اتكتبتش على الجهاز. */}
       <MissingDeviceCopyNotice />
       <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو التاريخ أو رقم الفاتورة أو المبلغ")} />

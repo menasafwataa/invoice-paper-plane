@@ -12,6 +12,7 @@ import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { dropPendingLogo, getPendingLogo } from "./pending-logo";
 import { rememberLogoFile, setPendingLogo } from "./share";
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { storedUserId } from "./auth-session";
 import { mayPush } from "./local-only";
 import { markPaymentSyncFailed, markPaymentSynced, rememberLocalPayment } from "./local-payments";
 import { movementRow } from "./stock-movements";
@@ -646,7 +647,12 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
    */
   if (!mayPush()) {
     const localId = newId();
-    const uidLocal = await currentUserId();
+    /**
+     * **من الجهاز، مش من الشبكة** (٢٠ ديسمبر ٢٠٢٦): `await currentUserId()` في مسار الحفظ كان بيسيب
+     * زرار الحفظ على «...» — والوعد ده بيتحل بعد قراءة جلسة. `storedUserId()` بترجّع المستخدم من
+     * التخزين فورًا، والحفظ ما بيستناش حاجة.
+     */
+    const uidLocal = storedUserId();
     // نفس اللي بيعمله المسار العادي: السند بيتكتب في مخزن الجهاز اللي شاشاته بتقرا منه.
     if (uidLocal && w.op === "payment") {
       await rememberLocalPayment(uidLocal, {

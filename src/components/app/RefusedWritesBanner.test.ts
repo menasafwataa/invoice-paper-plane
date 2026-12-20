@@ -38,8 +38,9 @@ describe("بانر الحركات المرفوضة", () => {
     expect(banner).toContain("open-pending-writes");
   });
 
-  it("مركّب في شاشة الفواتير، والحدث اللي بيبعته حد سامعه", () => {
-    expect(read("src/routes/_authenticated/invoices.tsx")).toContain("<RefusedWritesBanner />");
+  it("**مش مركّب** في أي شاشة (٢٠ ديسمبر ٢٠٢٦: مينا عايز البانر الأحمر يتشال)", () => {
+    // الكومبوننت فضل موجود للملف الشخصي، بس ما بيتعرضش في شاشة الفواتير ولا في الشل.
+    expect(read("src/routes/_authenticated/invoices.tsx")).not.toContain("<RefusedWritesBanner />");
     const route = read("src/routes/_authenticated/route.tsx");
     expect(route).toContain('window.addEventListener("open-pending-writes", openPending)');
     expect(route).toContain("setShowPendingWrites(true)");

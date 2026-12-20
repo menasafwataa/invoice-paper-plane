@@ -80,6 +80,8 @@ import { clearOfflineMirror, lastLiveAtSnapshot } from "@/lib/offline-cache";
 import { appBuildId } from "@/lib/offline-routes";
 import { APP_VERSION_NAME } from "@/lib/about";
 import { readQueue } from "@/lib/offline-queue";
+import { isLocalOnly } from "@/lib/local-only";
+import { invoicesQuery } from "@/lib/data";
 import { readWrites } from "@/lib/write-queue";
 import { openWhatsapp, rememberLogoFile } from "@/lib/share";
 import { navReport, navStats, readNavList, type NavEntry } from "@/lib/nav-timing";
@@ -502,6 +504,8 @@ function SettingsPageBody() {
   const [printerOpen, setPrinterOpen] = useState(false);
   const [route, setRouteState] = useState<PrintRoute>(() => getPrintRoute());
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // تأكيد تاني لمسح النسخة المحفوظة: دوسة واحدة على زر بيمسح بيانات مافيش منها تاني = عيب.
+  const [confirmClear, setConfirmClear] = useState(false);
   const build = buildInfo();
   /**
    * «كاملة» أو «فرق» + العدد — من `delta-diag` اللي المزامنة بتكتبه على الجهاز.
@@ -529,6 +533,12 @@ function SettingsPageBody() {
       return "";
     }
   };
+  /**
+   * عدد الفواتير اللي على الجهاز — عدّاد تشخيص بس. في الوضع المحلي الكويري ده بيقرا من الجهاز
+   * ومش بينادي السيرفر، فالسطر ما بيبطّأش الشاشة.
+   */
+  const deviceInvoicesQ = useQuery({ ...invoicesQuery(), select: (rows) => rows.length });
+  const deviceInvoiceCount = deviceInvoicesQ.data;
   const commit = build.commit;
   const builtAt = buildTimeLabel(build);
   /**
@@ -1351,18 +1361,36 @@ function SettingsPageBody() {
                 variant="outline"
                 className="w-full"
                 onClick={() => {
+                  /**
+                   * **الشركة ذات المستخدم الواحد: الزر ده ممنوع** (٢٠ ديسمبر ٢٠٢٦).
+                   * في الوضع المحلي النسخة اللي على الجهاز هي الأصل، ومفيش نسخة على السيرفر ترجّعها
+                   * — فمسحها = مسح الشغل نفسه. الزر كان بيمسح على طول من غير أي تأكيد.
+                   */
+                  if (isLocalOnly()) {
+                    toast.error(
+                      t("الشركة دي محلية بالكامل — النسخة اللي على الجهاز هي الأصل، مفيش نسخة على السيرفر ترجّعها. اتعمل نسخة احتياطية بدل المسح."),
+                    );
+                    return;
+                  }
                   // Never while something exists only here: queued invoices, queued vouchers or
                   // their photos would go with the copy.
                   if (readQueue(user.id).length > 0 || readWrites(user.id).length > 0) {
                     toast.error(t("فيه حركات لسه ما اتبعتتش — ابعتها الأول وبعدين امسح النسخة"));
                     return;
                   }
+                  // تأكيد تاني: الدوسة الأولى بتفتح التأكيد، والتانية هي اللي بتمسح.
+                  if (!confirmClear) {
+                    setConfirmClear(true);
+                    toast.warning(t("دوسة تانية على نفس الزر تمسح النسخة المحفوظة على الجهاز. متأكد؟"));
+                    return;
+                  }
+                  setConfirmClear(false);
                   clearOfflineMirror(user.id);
                   toast.success(t("اتمسحت النسخة المحفوظة — جاري إعادة التحميل"));
                   setTimeout(() => window.location.reload(), 600);
                 }}
               >
-                <RefreshCw /> {t("مسح النسخة المحفوظة وإعادة التحميل")}
+                <RefreshCw /> {confirmClear ? t("متأكد؟ دوس تاني للمسح") : t("مسح النسخة المحفوظة وإعادة التحميل")}
               </Button>
               <p className="text-xs text-muted-foreground">
                 {t("بيمسح الأرقام واللستات المحفوظة على الجهاز وينزّلها تاني من السيرفر. بياناتك على السيرفر ما تتأثرش.")}
@@ -1412,6 +1440,20 @@ function SettingsPageBody() {
                   <span className="text-muted-foreground">{t("آخر مزامنة للفواتير")}</span>
                   <span className="text-xs" dir="rtl">
                     {syncLabel || t("غير معروف")}
+                  </span>
+                </div>
+                {/* تشخيص الأداء (٢٠ ديسمبر ٢٠٢٦، طلب مينا): وضع المزامنة وعدد الفواتير على الجهاز،
+                    من غير أي قراءة على السيرفر — السطرين دول بيقولوا سبب البطء من غيره. */}
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{t("المزامنة")}</span>
+                  <span className="text-xs" dir="rtl">
+                    {isLocalOnly() ? t("مقفولة — شركة بمستخدم واحد") : t("شغالة")}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="text-muted-foreground">{t("الفواتير على الجهاز")}</span>
+                  <span className="text-xs tabular-nums" dir="ltr">
+                    {typeof deviceInvoiceCount === "number" ? deviceInvoiceCount : "—"}
                   </span>
                 </div>
                 {canSeeDevices && (

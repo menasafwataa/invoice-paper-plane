@@ -50,7 +50,7 @@ import { balanceTileSide, HOME_SALE_TYPES, homeMissing, invoicesUnknown, salesTi
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
-import { INVOICE_TYPE_LABELS } from "@/lib/types";
+import { EMPTY_SETTINGS, INVOICE_TYPE_LABELS } from "@/lib/types";
 import { stockAlertCounts, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import type { Order } from "@/lib/types";
 
@@ -244,25 +244,6 @@ const ACTIONS = [
   },
 ] as const;
 
-/**
- * **الشاشة ما تعلّقش على قايمة مالهاش نسخة** (٢٠ ديسمبر ٢٠٢٦): `Home` كانت بتعلّق (suspense) على ست
- * كويريهات، واللي مالهاش نسخة على الجهاز بيستنى الطلب الحقيقي — على ٦ كيلو/ث ده spinner دقايق.
- * دلوقتي: لو فيه قايمة لسه ما نزلتش، الشاشة تقول «لسه بتنزّل» **من غير أي رقم** — صفر أو رسم فاضي
- * بيقراه المستخدم «مافيش بيانات»، وده أسوأ من إنه يستنى.
- */
-function HomeDownloading({ labels }: { labels: string[] }) {
-  return (
-    <div className="space-y-3">
-      <div className="rounded-2xl border border-border bg-card p-6 text-center shadow-card">
-        <p className="font-display text-base font-extrabold">{t("البيانات لسه بتنزّل")}</p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {labels.length ? t("لسه جاي: {lists}", { lists: labels.join(" · ") }) : t("لحظة…")}
-        </p>
-      </div>
-    </div>
-  );
-}
-
 function Home() {
   // النداء ده محلي (ملخص الرئيسية كله من مستندات الجهاز)، وبيتنادى عشان خطوة التنزيل تفضل زي ما هي.
   const summaryQ = useQuery(homeSummaryQuery());
@@ -285,22 +266,23 @@ function Home() {
    * مفيش نسخة على الجهاز ولسه ما وصلش ⇒ حالة تنزيل صريحة، **من غير أرقام**. القايمة اللي ليها نسخة
    * بتتعرض عادي وهي بتتحدّث في الخلفية.
    */
-  const waiting = [
-    summaryQ.isPending ? t("ملخص الرئيسية") : null,
-    settingsQ.isPending ? t("الإعدادات") : null,
-    teamQ.isPending ? t("الفريق") : null,
-    notificationsQ.isPending ? t("التنبيهات") : null,
-    customersQ.isPending ? t("العملاء") : null,
-    suppliersQ.isPending ? t("الموردين") : null,
-    chequesQ.isPending ? t("الشيكات") : null,
-  ].filter((x): x is string => Boolean(x));
-  if (waiting.length) return <HomeDownloading labels={waiting} />;
-  const settings = settingsQ.data!;
-  const team = teamQ.data!;
-  const notifications = notificationsQ.data!;
-  const customers = customersQ.data!;
-  const suppliers = suppliersQ.data!;
-  const cheques = chequesQ.data!;
+  /**
+   * **البوابة بتفتح من المحلي** (٢٠ ديسمبر ٢٠٢٦): كانت بتتحكم على `isPending` لوحده، فلو قايمة ليها
+   * نسخة على الجهاز لسه بتتقرا، الشاشة تقف على «البيانات لسه بتنزّل» — وفي الأوفلاين ده ممكن يطول.
+   * دلوقتي البوابة للحالة اللي مفيش فيها حاجة تتفرج عليها فعلًا: مفيش بيانات **و** القايمة مش على
+   * الجهاز. أي حاجة على الجهاز بتتعرض على طول.
+   */
+  /**
+   * **مفيش بوابة** (٢٠ ديسمبر ٢٠٢٦، مينا: «البيانات لسه بتنزل دي مش عايزين اي حاجه تبان منها خالص»):
+   * الشاشة بتترسم من المحلي فورًا، والناقص بيتعرض على إنه ناقص جوه الشاشة نفسها — مش شاشة كاملة
+   * بتحجز المستخدم. اللي مش موجود بييجي في الخلفية.
+   */
+  const settings = settingsQ.data ?? EMPTY_SETTINGS;
+  const team = teamQ.data ?? null;
+  const notifications = notificationsQ.data ?? [];
+  const customers = customersQ.data ?? [];
+  const suppliers = suppliersQ.data ?? [];
+  const cheques = chequesQ.data ?? [];
   const { data: orders } = useQuery({ ...ordersQuery(), placeholderData: [] as Order[] });
   // Orders he has not opened yet: counted on this phone, cleared when he opens the orders screen.
   const { unseenCount } = useOrdersSeen(orders);

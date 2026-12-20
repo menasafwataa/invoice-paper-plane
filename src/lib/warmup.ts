@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { isLocalOnly } from "./local-only";
 import { isCancellation, isOfflineNow, lastAbortReason } from "./offline-errors";
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
@@ -104,7 +105,10 @@ export const WARM_STEPS: WarmStep[] = [
   {
     key: "invoices_page",
     label: "آخر الفواتير",
-    ensure: (qc) => qc.ensureQueryData(invoicesFirstPageQuery()),
+    ensure: async (qc) => {
+      if (isLocalOnly()) return;
+      await qc.ensureQueryData(invoicesFirstPageQuery());
+    },
   },
   // resumable: السندات كانت الخطوة الوحيدة الكبيرة اللي تحت سقف ١٨٠ ثانية. على نت الموبايل ٣٨٩٧
   // سند ما بيخلصوش في ٣ دقايق، فالخطوة كانت بتتقطع عند ٢٠٠٠ صف (٤ صفحات)، وكل محاولة تبدأ من الأول
@@ -142,7 +146,14 @@ export const WARM_STEPS: WarmStep[] = [
   { key: "activity", label: "سجل النشاط", ensure: (qc) => qc.ensureQueryData(activityQuery()) },
   // A price list has to price a sale with no signal: the whole table is small and is kept once.
   { key: "price_list_prices", label: "أسعار القوايم", ensure: (qc) => qc.ensureQueryData(priceListPricesQuery()) },
-  { key: "invoices_recent", label: "أحدث الفواتير", ensure: (qc) => qc.ensureQueryData(recentInvoicesQuery()) },
+  {
+    key: "invoices_recent",
+    label: "أحدث الفواتير",
+    ensure: async (qc) => {
+      if (isLocalOnly()) return;
+      await qc.ensureQueryData(recentInvoicesQuery());
+    },
+  },
   { key: "home_summary", label: "ملخص الرئيسية", ensure: (qc) => qc.ensureQueryData(homeSummaryQuery()) },
   // A year of invoices with their items, so an invoice and every report inside the year open
   // offline without having been opened online first. Not forced: a copy that is fresh and already
@@ -156,6 +167,8 @@ export const WARM_STEPS: WarmStep[] = [
   // الشاشة ما بتستناش القايمة (بترسم فاضي وبتنزّل في الخلفية)، فالخطوة دي بتستنى التنزيل نفسه
   // عشان الشريط يقول الحقيقة، والشاشات تقراها أول ما تخلص.
   { key: "invoices", label: "كل الفواتير", heavy: true, resumable: true, ensure: async (qc, userId) => {
+    // الشركة ذات المستخدم الواحد: مفيش سحب فواتير خالص (٢٠ ديسمبر ٢٠٢٦).
+    if (isLocalOnly()) return;
     const finished = await downloadInvoicesInBackground(userId);
     await qc.invalidateQueries({ queryKey: ["invoices"] });
     // تنزيل ما خلصش = الخطوة فشلت: `failed` بيزيد، و`markWarmed` ما بيتنادىش، والجهاز ما بيتعلّمش
@@ -177,6 +190,8 @@ export const WARM_STEPS: WarmStep[] = [
   // مفتاح مختلف عن «كل الفواتير»: نفس المفتاح كان بيخلّي removeQueries بتاع الخطوة دي يلغي
   // قراءة الخطوة التانية اللي شغالة في نفس اللحظة.
   { key: "invoice_items", label: "أصناف فواتير آخر سنة", heavy: true, resumable: true, ensure: async (_qc, userId) => {
+    // البنود ١٤ ميجا على السيرفر — مفيش سحب في الوضع المحلي (٢٠ ديسمبر ٢٠٢٦).
+    if (isLocalOnly()) return;
     const saved = await warmLinesMirror(userId, LINES_WINDOW_DAYS, false, (rows, total) => {
       setWarmDetail(total > 0 ? `بنود الفواتير — ${rows} / ${total}` : `بنود الفواتير — ${rows}`);
     });
