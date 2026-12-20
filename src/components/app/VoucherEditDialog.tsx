@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { NotAllowedError, settingsQuery, updatePayment } from "@/lib/data";
 import { Money } from "@/components/app/Money";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { directionOf, voucherEffect } from "@/lib/accounting";
 import { formatMoney, moneyWithCurrency } from "@/lib/format";
 import { balanceSide, sideAmount } from "@/lib/share";
@@ -37,7 +37,11 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
   // What this voucher leaves behind, the same two lines the statement shows while he types: the
   // screen he edits from and the statement must not disagree about the same receipt.
   const balances = usePartyBalanceMap();
-  const { data: settings } = useSuspenseQuery(settingsQuery());
+  // **`useQuery` مش `useSuspenseQuery`** (٢٠ ديسمبر ٢٠٢٦): الديالوج ده بيتفتح فوق شاشة شغالة،
+  // والـsuspense جواه بيوقف الشجرة كلها لو الإعدادات مش في الكاش (أول فتح، أو أوفلاين) ⇒ الشاشة
+  // اللي وراه تتبدّل بالـfallback. `Money` و`currencyOf` بياخدوا `undefined` ويقولوا العملة
+  // الافتراضية، فمفيش داعي نوقف حاجة.
+  const { data: settings } = useQuery(settingsQuery());
 
   useEffect(() => {
     if (!payment) return;
