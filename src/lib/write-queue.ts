@@ -12,6 +12,7 @@ import { dropPendingReceipt, getPendingReceipt } from "./receipt-store";
 import { dropPendingLogo, getPendingLogo } from "./pending-logo";
 import { rememberLogoFile, setPendingLogo } from "./share";
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { isLocalOnly } from "./local-only";
 import { markPaymentSyncFailed, markPaymentSynced, rememberLocalPayment } from "./local-payments";
 import { movementRow } from "./stock-movements";
 import { cairoDay } from "./cairo-time";
@@ -148,6 +149,11 @@ export type QueuedWrite = WriteOp & {
    * رفض دائم)، وبتظهر في «المستندات المعلّقة» لحد ما صاحبها يدوس «جرّب تاني» أو يمسحها.
    */
   refused?: string;
+  /**
+   * **محلي بالكامل** (٢٠ ديسمبر ٢٠٢٦): الحركة محفوظة على الجهاز ومش هتتبعت. بتفضل في المخزن عشان
+   * النسخة الاحتياطية تشيلها، وما بتتحسبش في «لسه ما اتبعتتش»، وما بيترميش لها بانر رفض.
+   */
+  local?: boolean;
   /** The branch it was made in; sent in this branch whichever is active by then. */
   branchId?: string;
   /** الشركة اللي الحركة اتعملت فيها — بتتبعت عليها مهما كانت الشركة النشطة وقت الإرسال. */
@@ -621,6 +627,23 @@ const isPartyNameConflict = (e: unknown, entry: QueuedWrite) =>
  * device under its own id. A server refusal is NOT queued: it is thrown so the screen can say why.
  */
 export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
+  /**
+   * **محلي بالكامل**: الحركة بتتحفظ على الجهاز وبتقف. مفيش طلب سيرفر، مفيش طابور إرسال، مفيش رفض.
+   * الصف بيفضل في المخزن بعلامة `local` عشان النسخة الاحتياطية تشيله، وعدّاد «لسه ما اتبعتتش»
+   * ما بيعدّهوش.
+   */
+  if (isLocalOnly()) {
+    const localId = newId();
+    const uidLocal = await currentUserId();
+    if (uidLocal) {
+      const parked = writeAll(uidLocal, [
+        ...readWrites(uidLocal),
+        { ...w, qid: `L-${Date.now().toString(36)}-${localId.slice(0, 4)}`, clientId: localId, createdAt: Date.now(), attempts: 0, local: true, ...stampBranch() } as QueuedWrite,
+      ]);
+      if (!parked) throw new Error("storage full: the move is not on the device");
+    }
+    return "saved";
+  }
   const clientId = newId();
   // Reading who is signed in must never be the reason a save fails: it answers from the device.
   const uid = await currentUserId();
@@ -861,6 +884,8 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
     if (!isOnline()) break;
     // مرفوضة رفضًا دائمًا: ما بتتعادش لوحدها. بتستنى «جرّب تاني» من صاحبها.
     if (entry.refused) continue;
+    // **محلي بالكامل**: الحركة محفوظة على الجهاز ومش هتتبعت — مفيش إرسال ولا رفض.
+    if (entry.local) continue;
     // لسه في وقته؟ الرفض بيزوّد المهلة، والمستند بيتبعت أول ما وقته ييجي — وما بيتشالش أبدًا.
     if ((Number(entry.nextAttemptAt) || 0) > Date.now()) continue;
     // Between two documents the thread goes back to the screen: a pass over twenty queued writes

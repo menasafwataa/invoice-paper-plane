@@ -606,7 +606,12 @@ export function usePendingWrites(): QueuedWrite[] {
     window.addEventListener("oqueue-change", read);
     return () => window.removeEventListener("oqueue-change", read);
   }, [uid]);
-  return writes;
+  /**
+   * **الصفوف المحلية مش «مستنية تتبعت»** (٢٠ ديسمبر ٢٠٢٦): الحركة اللي اتحفظت على الجهاز ومش هتطلع
+   * للسيرفر بتفضل في المخزن (النسخة الاحتياطية بتشيلها)، بس عدّاد «لسه ما اتبعتتش» ما بيعدّهاش —
+   * وإلا القايمة تفضل تقول «فيه حاجات معلّقة» للأبد على شاشة مالكه.
+   */
+  return writes.filter((w) => !w.local);
 }
 
 /**

@@ -2,7 +2,7 @@ import { QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { NeedsConnectionError } from "@/lib/offline-errors";
 import { routeTree } from "./routeTree.gen";
-import { PagePending } from "./components/app/PageHeader";
+import { ScreenDownloading } from "./components/app/ScreenDownloading";
 import { watchNavigation } from "./lib/nav-timing";
 
 export const getRouter = () => {
@@ -27,7 +27,7 @@ export const getRouter = () => {
     scrollRestoration: true,
     // Lets Query own freshness; set caching defaults on the QueryClient, not the router.
     defaultPreloadStaleTime: 0,
-    defaultPendingComponent: PagePending,
+    defaultPendingComponent: ScreenDownloading,
     defaultPendingMs: 150,
   });
 

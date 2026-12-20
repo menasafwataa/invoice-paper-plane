@@ -1,4 +1,5 @@
 import type { InvoiceItem, PaidPart } from "./types";
+import { isLocalOnly } from "./local-only";
 import { DocumentDeadlineError, invoiceSendProblem, isDocumentDeadline, isNetworkFailure, isSessionProblem, rawProblem, withDeadline, cancelWhenOffline } from "./offline-errors";
 import { yieldToUi } from "./sync-scheduler";
 import { recordNumberChange, wasPrinted } from "./number-changes";
@@ -828,6 +829,9 @@ export function isImpossibleEdit(q: QueuedInvoice): boolean {
 }
 
 export function sweepImpossibleEdits(userId: string): { removed: number; invoiceIds: string[] } {
+  // **محلي بالكامل: مفيش حذف في السكوت** (٢٠ ديسمبر ٢٠٢٦). كان بيمسح تعديلات «مستحيلة» بعد ٥ محاولات
+  // والفاتورة تفضل زي ما هي — يعني تعديل المستخدم يختفي من غير ما حد يقول.
+  if (isLocalOnly()) return { removed: 0, invoiceIds: [] };
   const queue = readQueue(userId);
   const gone = queue.filter((q) => q.kind === "update" && q.stuck && isImpossibleEdit(q));
   if (gone.length === 0) return { removed: 0, invoiceIds: [] };

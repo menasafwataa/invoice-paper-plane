@@ -14,6 +14,7 @@ import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { SyncChip } from "@/components/app/SyncChip";
 import { WarmProgress } from "@/components/app/WarmProgress";
+import { localOnlyForTeam, setLocalOnly } from "@/lib/local-only";
 import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientNotice";
 import { UpdatePrompt } from "@/components/app/UpdatePrompt";
 import { RouteError } from "@/components/app/RouteError";
@@ -180,8 +181,18 @@ function AppLayout() {
   const documentsOnDevice =
     savedInvoices + countPendingDocuments(usePendingQueue(), usePendingWrites());
   // قيمة تفاعلية لدور الفريق: بتتغيّر لما الفريق يوصل، فالإفكت اللي تحت بيتنفّذ.
-  const teamMe =
-    (useQuery(teamQuery()).data as { me?: { role?: string | null; is_active?: boolean | null } | null } | undefined)?.me ?? null;
+  const teamData = useQuery(teamQuery()).data as { me?: { role?: string | null; is_active?: boolean | null } | null; members?: unknown[] } | undefined;
+  const teamMe = teamData?.me ?? null;
+  /**
+   * **محلي بالكامل للشركة اللي فيها مستخدم واحد** (٢٠ ديسمبر ٢٠٢٦، قرار مينا): الحفظ بيخلص على
+   * الجهاز، والسيرفر للنسخة الاحتياطية وللشركة اللي فيها أكتر من مندوب بس.
+   */
+  useEffect(() => {
+    // **مش بنقرر قبل ما الفريق يوصل**: «مفيش بيانات» مش «مستخدم واحد». القرار بيتاخد على بيانات
+    // حقيقية بس، وإلا شركة فيها مندوبين تتحوّل محلي في أول ثانية من كل فتحة.
+    if (!teamData) return;
+    setLocalOnly(localOnlyForTeam(teamData));
+  }, [teamData?.members?.length]);
   const roleOfTeam = teamMe?.role ?? null;
   // **حساب مقفول**: صاحب الحساب قفله من شاشة الصلاحيات (`company_members.is_active`). القفل في
   // القاعدة بيمنع القراءة والكتابة، بس الشاشة كانت بتفضل شغالة على نسخة الجهاز وتقول «مفيش بيانات».
