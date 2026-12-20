@@ -175,7 +175,8 @@ import { Textarea } from "@/components/ui/textarea";
 
 import {
   applyQueuedPartyWrites,
-  useInvoicesWithPending,
+  usePendingQueue,
+  pendingAsInvoices,
   usePartyBalanceMapIfReady,
   usePaymentsWithPending,
   usePendingWrites,
@@ -374,22 +375,26 @@ function NewInvoice() {
   const serverSuppliers = suppliersQuery.data ?? [];
   const customers = useMemo(() => applyQueuedPartyWrites(serverCustomers, pendingWrites, "customers"), [serverCustomers, pendingWrites]);
   const suppliers = useMemo(() => applyQueuedPartyWrites(serverSuppliers, pendingWrites, "suppliers"), [serverSuppliers, pendingWrites]);
-  // Not suspense: a draft draws now and the history fills in behind it. Waiting here is what
-  // turned a slow list into «الصفحة دي محتاجة نت» on the screen that converts an order.
-  const { data: invoiceRows } = useQuery({ ...invoicesQuery(), retry: false });
-  const invoices = invoiceRows ?? [];
+  /**
+   * **من الكاش بس — مش اشتراك** (٢٠ ديسمبر ٢٠٢٦): `useQuery(invoicesQuery())` هنا كان بيخلي شاشة
+   * الإدخال تشترك في القايمة كلها، وعلى جهاز بلا نسخة كاملة بيبدأ تنزيل ~٢٠ ميجا في الذاكرة —
+   * التجميد، وبعده أندرويد بيقتل الـWebView. الشاشة بتقرا اللي على الجهاز دلوقتي؛ اللي مش موجود
+   * بيوصل مع تنزيل الخلفية العادي.
+   */
+  const invoices = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? [];
   // **فواتير الطابور جزء من حساب العميل من دلوقتي** (مراجعة مسار الفاتورة، ١٩ ديسمبر ٢٠٢٦).
   // ورقة الفاتورة من شاشة الإدخال كانت بتحسب «الحساب السابق» من قوايم السيرفر بس: عميل عليه ٥٠٠
   // على السيرفر و٣٠٠ في الطابور كانت الورقة تقول ٥٠٠، وشاشة الفاتورة تقول ٨٠٠ — نفس الفاتورة،
   // رقمين، حسب منين طبعتها. وأوفلاين ده وضع الشغل الأساسي مش حالة نادرة.
-  const invoicesWithPending = useInvoicesWithPending();
   /**
-   * قياس على تليفونه: كام فاتورة الشاشة دي بتشيل، وكام بند. بيتسجّل بس لما `mandoob-perf` مفتوح
-   * (٢٠ ديسمبر ٢٠٢٦) — عشان نعرف التجميد من رقم مش من تخمين.
+   * **شاشة الإدخال ما بتشتركش في قايمة الفواتير كلها** (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * كانت بتستدعي `useInvoicesWithPending()` — واللي بيعمل `useSuspenseQuery(invoicesQuery())`. على جهاز
+   * مالوش نسخة كاملة، الاشتراك ده بينادي `downloadInvoicesInBackground` (~٢٠ ميجا في الذاكرة +
+   * `JSON.stringify` + كتابة) — وده بيجمّد الشاشة، وأندرويد بيقتل الـWebView لما الذاكرة تخلص، فالبرنامج
+   * «بيقفل لوحده». الشاشة محتاجة فواتير عميل واحد بس، وبتقراها وقت الطباعة من كاش الجهاز.
    */
-  useEffect(() => {
-    perfLog("new-invoice.render", 0, { invoices: invoicesWithPending.length, items: items.length });
-  });
+  const pendingQueueForDraft = usePendingQueue();
   // A draft with no settings still has to print a paper: the empty set keeps the currency and the
   // global price mode, which is what a shop that never changed its settings would have anyway.
   const { data: storedSettings } = useQuery(settingsQuery());
@@ -1018,11 +1023,17 @@ function NewInvoice() {
     return () => clearTimeout(settle);
   }, [edit, newDraftKey]);
 
-  // Kept as he types, a beat after the last change. An exit he did not mean then costs nothing.
+  /**
+   * **المسودة بتتكتب مع كل تغيير، مش بعد فترة سكون** (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * كانت مؤجّلة بموقّت، والتجميد بيقفل خيط الجافاسكريبت فالموقّت ما بيشتغلش أبدًا — يعني الفاتورة
+   * اللي بيتجمّد وهو بيكتبها ما كانتش بتتكتب على الجهاز خالص، و«كتبتها أربع مرات وضاعت» ده سببه.
+   * الكتابة نفسها صغيرة (بنود الشاشة وحقولها)، فبتتعمل على طول.
+   */
   useEffect(() => {
     const draftKey = edit ?? newDraftKey;
     if (!draftKey || cleanSnapshot.current === null || !dirtyRef.current) return undefined;
-    const timer = setTimeout(() => {
+    const writeNow = () => {
       writeInvoiceDraft({
         version: 1,
         invoiceId: draftKey,
@@ -1043,8 +1054,15 @@ function NewInvoice() {
         warehouseId,
         noParty,
       });
-    }, 400);
-    return () => clearTimeout(timer);
+    };
+    writeNow();
+    // ولو الجهاز قفل الشاشة أو خرج من البرنامج: الكتابة الأخيرة كمان.
+    window.addEventListener("visibilitychange", writeNow);
+    window.addEventListener("pagehide", writeNow);
+    return () => {
+      window.removeEventListener("visibilitychange", writeNow);
+      window.removeEventListener("pagehide", writeNow);
+    };
   }, [
     edit,
     newDraftKey,
@@ -2003,8 +2021,11 @@ function NewInvoice() {
     ]);
     // **الطابور فوق القوايم**: فاتورة أو سند لسه ما اترفعش بيتحسبوا في «الحساب السابق» زي ما
     // هيبقوا بعد المزامنة بالحرف. من غيرهم الورق بيطلع ناقص، والعميل بيشوف رقمين لنفس الحساب.
+    // **قراءة من الكاش بس** (مش اشتراك): الشاشة ما بتفتحش تنزيل ولا بتستنى قايمة.
+    const cachedAll = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? [];
+    const queuedInvoices = pendingAsInvoices(pendingQueueForDraft);
     const invs = savedInvs
-      ? [...savedInvs, ...invoicesWithPending.filter((i) => i.party_id === inv.party_id)].filter(
+      ? [...savedInvs, ...[...cachedAll, ...queuedInvoices].filter((i) => i.party_id === inv.party_id)].filter(
           (x, i, all) => all.findIndex((y) => y.id === x.id) === i,
         )
       : savedInvs;

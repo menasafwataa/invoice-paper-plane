@@ -172,3 +172,21 @@ describe("الشاشة الأولى ما تعلّقش على قايمة ماله
     expect(src).not.toContain("placeholderData: 0");
   });
 });
+
+describe("شاشة إدخال الفاتورة ما بتشتركش في القايمة كلها", () => {
+  const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
+
+  it("مفيش useQuery/useSuspenseQuery على invoicesQuery في الشاشة", () => {
+    const src = read("src/routes/_authenticated/new-invoice.tsx");
+    expect(src).not.toContain("useQuery({ ...invoicesQuery()");
+    expect(src).not.toMatch(/const invoicesWithPending = useInvoicesWithPending\(\);/);
+    expect(src).toContain("qc.getQueryData<Invoice[]>(invoicesQuery().queryKey)");
+  });
+
+  it("المسودة بتتكتب مع كل تغيير مش بعد موقّت", () => {
+    const src = read("src/routes/_authenticated/new-invoice.tsx");
+    expect(src).not.toContain("}, 400);\n    return () => clearTimeout(timer);");
+    expect(src).toContain("writeNow();");
+    expect(src).toContain('window.addEventListener("pagehide", writeNow)');
+  });
+});
