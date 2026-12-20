@@ -49,3 +49,17 @@ describe("مسار حفظ السند في كشف الحساب", () => {
     expect(src.indexOf("setPayOpen(false)", at)).toBeGreaterThan(src.indexOf("return;", at));
   });
 });
+
+describe("شاشة السندات فيها طريقة تعمل سند", () => {
+  const src = read("src/routes/_authenticated/payments.tsx");
+
+  it("زرار سند قبض وسند صرف بيفتحوا اختيار الطرف", () => {
+    expect(src).toContain('setPicker("customers")');
+    expect(src).toContain('setPicker("suppliers")');
+  });
+
+  it("اختيار الطرف بيفتح نافذة السند في كشف حسابه", () => {
+    expect(src).toContain("search={{ pay: true }}");
+    expect(src).toContain('to="/statement/$kind/$id"');
+  });
+});

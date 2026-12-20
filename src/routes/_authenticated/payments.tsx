@@ -20,6 +20,8 @@ import { VoucherEditDialog } from "@/components/app/VoucherEditDialog";
 import { PeriodPicker, newPeriod, periodLabel, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { formatDateTime, moneyWithCurrency, round2, currencyOf } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import type { Payment } from "@/lib/types";
@@ -141,6 +143,13 @@ function PaymentsPageBody() {
   const [sort, setSort] = useState<PaySort>("newest");
   const [search, setSearch] = useState("");
   const [sharing, setSharing] = useState<string | null>(null);
+  /**
+   * **«مش عارف اعمل سند قبض»** (٢٠ ديسمبر ٢٠٢٦، مينا). الشاشة اللي اسمها «السندات» كانت قايمة
+   * للقراءة بس: مفيش فيها زرار واحد يعمل سند. الزرارين دول بيفتحوا اختيار الطرف، وبعدها نفس نافذة
+   * السند اللي في كشف الحساب (`?pay=1`).
+   */
+  const [picker, setPicker] = useState<null | "customers" | "suppliers">(null);
+  const [pickSearch, setPickSearch] = useState("");
   // A link from a report names the side it counted.
   useEffect(() => {
     if (sideParam) setSide(sideParam);
@@ -410,6 +419,14 @@ function PaymentsPageBody() {
     <div>
       <PageHeader back title={t("السندات والمدفوعات")} />
       <BranchLine view={branchView} />
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <Button variant="success" className="h-11 w-full gap-1.5" onClick={() => { setPickSearch(""); setPicker("customers"); }}>
+          <HandCoins className="size-4" /> {t("سند قبض")}
+        </Button>
+        <Button variant="outline" className="h-11 w-full gap-1.5" onClick={() => { setPickSearch(""); setPicker("suppliers"); }}>
+          <HandCoins className="size-4" /> {t("سند صرف")}
+        </Button>
+      </div>
       <div className="grid grid-cols-3 gap-1.5">
         {SIDES.map(([k, l]) => (
           <Button key={k} size="chip" variant={side === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSide(k)}>
@@ -464,6 +481,41 @@ function PaymentsPageBody() {
         <ChevronLeft className="size-3.5 ltr:rotate-180" />
       </div>
       <VoucherEditDialog payment={editing} onClose={() => setEditing(null)} />
+      {/* اختيار الطرف للسند الجديد: نفس الشاشتين اللي في البرنامج، والضغط يفتح كشفه بنافذة السند. */}
+      <Dialog open={picker !== null} onOpenChange={(o) => !o && setPicker(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>
+              {picker === "suppliers" ? t("سند صرف — اختار المورد") : t("سند قبض — اختار العميل")}
+            </DialogTitle>
+          </DialogHeader>
+          <Input
+            placeholder={t("بحث بالاسم")}
+            value={pickSearch}
+            onChange={(e) => setPickSearch(e.target.value)}
+          />
+          <div className="max-h-[50vh] space-y-1 overflow-y-auto">
+            {(picker === "suppliers" ? suppliers : customers)
+              .filter((p) => !pickSearch.trim() || p.name.toLowerCase().includes(pickSearch.trim().toLowerCase()))
+              .slice(0, 50)
+              .map((p) => (
+                <Link
+                  key={p.id}
+                  to="/statement/$kind/$id"
+                  params={{ kind: picker === "suppliers" ? "suppliers" : "customers", id: p.id }}
+                  search={{ pay: true }}
+                  className="block rounded-lg border border-border px-3 py-2 text-sm font-semibold hover:bg-secondary"
+                  onClick={() => setPicker(null)}
+                >
+                  {p.name}
+                </Link>
+              ))}
+            {(picker === "suppliers" ? suppliers : customers).length === 0 && (
+              <p className="py-3 text-center text-xs text-muted-foreground">{t("مفيش أسماء محفوظة على الجهاز بعد")}</p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
       <ConfirmDialog
         open={!!toDelete}
         onOpenChange={(o) => !o && setToDelete(null)}
