@@ -639,7 +639,7 @@ function StatementBody() {
           </ExportButton>
         }
       />
-      <BranchLine view={branchView} scope="company" />
+      <BranchLine view={branchView} scope="company" kind={kind} />
       <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
         {balance === null ? (
           <>

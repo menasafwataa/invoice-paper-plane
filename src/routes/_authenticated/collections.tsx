@@ -262,7 +262,7 @@ function CollectionsLoaded() {
       <PageHeader back title={t("التحصيلات وأعمار الديون")} />
       {/* A customer's balance and his aging are the whole company's by decision: they are the same
           number in every branch, so the line says «كل الفروع» rather than the branch on screen. */}
-      <BranchLine view={branchView} scope="company" />
+      <BranchLine view={branchView} scope="company" kind={kind} />
       <div className="flex min-w-0 gap-1.5">
         <Button size="chip" variant={isCustomer ? "chipActive" : "chip"} className="flex-1" onClick={() => { setKind("customers"); setBucket(null); }}>
           {t("العملاء")}

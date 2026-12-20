@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { companyBalanceNote } from "./branch-scope";
 
 /**
  * الشاشات اللي بتعرض فلوس أو مخزون من حاجات مربوطة بفرع (فواتير، مدفوعات، مصروفات، مخزون) لازم
@@ -74,5 +75,33 @@ describe("نطاق الفرع على شاشات الفلوس والمخزون", 
   it("المندوب ما بيقدرش يبدّل فرع من شاشة الشركات", () => {
     const src = read("src/routes/_authenticated/companies.tsx");
     expect(src).toContain('c.role !== "rep"');
+  });
+});
+/**
+ * **كشف حساب المورد مكتوب فيه «رصيد العميل»** (٢٠ ديسمبر ٢٠٢٦): `BranchLine` كان بيستخدم نص
+ * افتراضي واحد للاتنين، فكشف المورد كان بيقول «رصيد العميل واحد في كل الفروع».
+ */
+describe("نص «الشركة كلها» على كشف الحساب", () => {
+  it("كشف المورد بيتكلم عن المورد، وكشف العميل عن العميل", () => {
+    const supplier = companyBalanceNote("suppliers");
+    expect(supplier).toContain("رصيد المورد");
+    expect(supplier).not.toContain("العميل");
+    const customer = companyBalanceNote("customers");
+    expect(customer).toContain("رصيد العميل");
+    expect(customer).not.toContain("المورد");
+  });
+
+  it("شاشة الكشف والتحصيلات بيمرّروا نوع الحساب للسطر", () => {
+    const statement = read("src/routes/_authenticated/statement.$kind.$id.tsx");
+    expect(statement).toContain('scope="company"');
+    expect(statement).toMatch(/<BranchLine[^>]*kind=\{kind\}/);
+    const collections = read("src/routes/_authenticated/collections.tsx");
+    expect(collections).toMatch(/<BranchLine[^>]*scope="company"[^>]*kind=\{kind\}/);
+  });
+
+  it("السطر من غير نوع ما يقولش «رصيد العميل»", () => {
+    expect(companyBalanceNote()).toBe("الأرقام دي للشركة كلها.");
+    expect(companyBalanceNote()).not.toContain("العميل");
+    expect(companyBalanceNote()).not.toContain("المورد");
   });
 });

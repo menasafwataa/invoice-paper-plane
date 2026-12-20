@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { formatStockQty, type Product } from "@/lib/types";
-import { branchBadge, branchName, branchNoteText, narrowed, type BranchChoice, type BranchInfo, type BranchStockFigure, type BranchView } from "@/lib/branch-scope";
+import { branchBadge, branchName, branchNoteText, companyBalanceNote, narrowed, type BranchChoice, type BranchInfo, type BranchStockFigure, type BranchView } from "@/lib/branch-scope";
 
 /** Says out loud what the device cannot know about the branch, so a figure is never silently wider or narrower. */
 export function BranchNote({ view }: { view: BranchView }) {
@@ -21,7 +21,7 @@ export function BranchNote({ view }: { view: BranchView }) {
  * balance is the same in every branch): it says «كل الفروع» out loud instead of passing the branch
  * on screen for the scope of a figure that is wider than it.
  */
-export function BranchLine({ view, extra, scope, companyNote }: { view: BranchView; extra?: string; scope?: "company"; companyNote?: string }) {
+export function BranchLine({ view, extra, scope, companyNote, kind }: { view: BranchView; extra?: string; scope?: "company"; companyNote?: string; kind?: "customers" | "suppliers" }) {
   if (!view.multi) return null;
   const company = scope === "company";
   const name = branchName(view.branchId, view.branches);
@@ -31,8 +31,9 @@ export function BranchLine({ view, extra, scope, companyNote }: { view: BranchVi
       <p className="mt-1 text-[11px] text-muted-foreground">
         {t("الفرع:")} <b className="text-primary">{t(label)}</b>
       </p>
+      {/* النص بيتبع نوع الحساب: كشف المورد كان مكتوب فيه «رصيد العميل» (٢٠ ديسمبر ٢٠٢٦). */}
       {company && (
-        <p className="text-[11px] text-muted-foreground">{t(companyNote ?? "الأرقام دي للشركة كلها. رصيد العميل واحد في كل الفروع.")}</p>
+        <p className="text-[11px] text-muted-foreground">{t(companyNote ?? companyBalanceNote(kind))}</p>
       )}
       {!company && view.filtering && (
         <p className="text-[11px] text-muted-foreground">{t("الصفوف القديمة اللي اتسجلت قبل الفروع (من غير فرع) بتظهر في كل فرع.")}</p>

@@ -149,3 +149,13 @@ export function branchScopeText(view: BranchView): string {
   const name = branchName(view.branchId, view.branches);
   return name ? `الفرع: ${name}` : "الفرع: فرع غير معروف الاسم";
 }
+/**
+ * **سطر «الأرقام دي للشركة كلها» بيتكلم بلغة الشاشة** (٢٠ ديسمبر ٢٠٢٦): كشف حساب المورد كان
+ * مكتوب فيه «رصيد العميل واحد في كل الفروع» لأن النص الافتراضي في `BranchLine` ثابت للاتنين.
+ */
+export function companyBalanceNote(kind?: "customers" | "suppliers" | string | null): string {
+  if (kind === "suppliers") return "الأرقام دي للشركة كلها. رصيد المورد واحد في كل الفروع.";
+  if (kind === "customers") return "الأرقام دي للشركة كلها. رصيد العميل واحد في كل الفروع.";
+  // شاشة مش عن طرف (سجل، حركة صنف، تحصيلات قبل ما النوع يتحدد): ما تقولش «رصيد العميل» على غير العملاء.
+  return "الأرقام دي للشركة كلها.";
+}
