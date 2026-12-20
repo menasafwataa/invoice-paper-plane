@@ -34,7 +34,7 @@ function store(): Storage | null {
   }
 }
 
-function screenNow(): string | undefined {
+export function screenNow(): string | undefined {
   try {
     return typeof location !== "undefined" ? location.pathname + location.search : undefined;
   } catch {

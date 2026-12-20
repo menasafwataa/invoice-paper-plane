@@ -4,6 +4,7 @@ import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail, userFacingDetail } fro
 import { Button } from "@/components/ui/button";
 import { BottomNav } from "@/components/app/BottomNav";
 import { t } from "@/lib/i18n";
+import { useBoundaryLog } from "@/lib/boundary-log";
 
 /**
  * What a screen shows when it cannot be filled in.
@@ -35,6 +36,7 @@ export function RouteError({
   const detail = errorDetail(error);
   const shown = userFacingDetail(error);
   const offline = reason === "offline";
+  useBoundaryLog(error, "route");
   useEffect(() => {
     if (!loading) console.warn("[route-error]", detail);
   }, [detail, loading]);

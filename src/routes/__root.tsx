@@ -9,6 +9,7 @@ import {
   type ErrorComponentProps,
 } from "@tanstack/react-router";
 import { useEffect, type ReactNode } from "react";
+import { useBoundaryLog } from "@/lib/boundary-log";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nGate, useLang } from "@/components/app/I18nGate";
 import { initTheme } from "@/lib/theme";
@@ -59,6 +60,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   const detail = errorDetail(error);
   // التفاصيل الكاملة في الـconsole؛ اللي على الشاشة عربي بس من غير أسماء تقنية.
   const shown = userFacingDetail(error);
+  useBoundaryLog(error, "root");
   useEffect(() => {
     console.warn("[root-error]", detail);
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
