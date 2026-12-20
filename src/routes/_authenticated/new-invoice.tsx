@@ -86,7 +86,7 @@ import { paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
 import type { Payment } from "@/lib/types";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { matchParties, nearPartyMatches, partyIndex } from "@/lib/party-search";
-import { isNotLoaded } from "@/lib/offline-cache";
+import { isNotLoaded, writeOfflineEntry } from "@/lib/offline-cache";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { isNetworkFailure, userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -2730,6 +2730,22 @@ function NewInvoice() {
       // An edit goes out under the same deadline as a new invoice. If no answer comes in time it is
       // kept on the device (below) and sent by itself; it never hangs on «جارٍ الحفظ».
       if (editing) editAttempt.current = { payload, items: savedItems };
+      /**
+       * **تعديل الرأس بس** لما البنود مش على الجهاز: بيتكتب على نسخة الجهاز للفاتورة، ومفيش أي لمس
+       * للبنود ولا للطابور. مفيش حالة «التعديل ممنوع» — بس بيقول الحقيقة.
+       */
+      if (editing && linesUnknown) {
+        const headerUid = storedUserId();
+        if (headerUid) {
+          await writeOfflineEntry(headerUid, `invoice:${editing.id}`, {
+            data: { ...editing, ...payload, invoice_items: editing.invoice_items ?? [] },
+            savedAt: Date.now(),
+          });
+        }
+        toast.success(t("اتحفظ تعديل الرأس على الجهاز — البنود زي ما هي"));
+        navigate({ to: "/invoice/$id", params: { id: editing.id } });
+        return;
+      }
       const inv = editing
         ? await withSaveDeadline(
             updateInvoice(
@@ -3027,22 +3043,20 @@ function NewInvoice() {
       </div>
     );
   }
-  if (edit && editing && (editing.invoice_items?.length ?? 0) === 0 && Number(editing.total) > 0) {
-    return (
-      <div className="p-4">
-        <PageHeader back backTo={`/invoice/${edit}`} title={t("تعديل الفاتورة")} />
-        <p className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm font-semibold text-destructive">
-          {t("بنود الفاتورة مش محفوظة على الجهاز — التعديل من غيرها هيمسح الأصناف. حمّل الفاتورة والنت شغال الأول.")}
-        </p>
-        <Button className="mt-3 w-full" variant="outline" onClick={() => navigate({ to: "/invoice/$id", params: { id: edit } })}>
-          {t("رجوع للفاتورة")}
-        </Button>
-      </div>
-    );
-  }
+  /**
+   * **البنود مش على الجهاز؟ التعديل بيفضل شغال — على الرأس بس** (٢٠ ديسمبر ٢٠٢٦، قاعدة مينا: كل حاجة
+   * أوفلاين). الحالة دي نادرة (البنود بتتنزّل مع الميرور)، ولو حصلت بنقول للمستخدم بصراحة إن البنود
+   * مش هتتلمس، والحفظ بيكتب الرأس على الجهاز من غير ما يمسس بنود الفاتورة.
+   */
+  const linesUnknown = !!edit && !!editing && (editing.invoice_items?.length ?? 0) === 0 && Number(editing.total) > 0;
 
   return (
     <div className="nv pb-44">
+      {linesUnknown && (
+        <p className="mx-3 mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+          {t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (العميل والتاريخ والخصم)، والبنود هتفضل زي ما هي.")}
+        </p>
+      )}
       <style>{`
         .nv input:not([type=checkbox]),.nv select,.nv textarea{border:2px solid var(--primary);border-radius:12px;background:var(--card)}
         .nv .gbtn{background:var(--primary);color:var(--primary-foreground);border-radius:12px;font-weight:700}

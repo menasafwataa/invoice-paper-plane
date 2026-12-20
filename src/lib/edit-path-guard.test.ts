@@ -39,9 +39,16 @@ describe("مسار التعديل ما يفتحش شاشة فاضية", () => {
     expect(src).toContain('navigate({ to: "/invoice/$id", params: { id: edit } })');
   });
 
-  it("وممنوع التعديل من غير بنود (الحفظ كان هيمسح الأصناف)", () => {
-    expect(src).toContain("if (edit && editing && (editing.invoice_items?.length ?? 0) === 0 && Number(editing.total) > 0)");
-    expect(src).toContain("بنود الفاتورة مش محفوظة على الجهاز — التعديل من غيرها هيمسح الأصناف");
+  it("التعديل من غير بنود: بيشتغل على الرأس بس، ومش بيمسح الأصناف", () => {
+    // مفيش منع (قاعدة مينا: كل حاجة أوفلاين) — تحذير + حفظ للرأس لوحده.
+    expect(src).toContain("const linesUnknown =");
+    expect(src).toContain("التعديل ده بيحفظ الرأس بس");
+    expect(src).toContain("if (editing && linesUnknown) {");
+    expect(src).toContain("اتحفظ تعديل الرأس على الجهاز — البنود زي ما هي");
+    // والحفظ ما بيعدّيش على مسار تعديل البنود في الحالة دي.
+    const headerBranch = src.slice(src.indexOf("if (editing && linesUnknown) {"));
+    expect(headerBranch.indexOf("return;")).toBeGreaterThan(0);
+    expect(headerBranch.indexOf("return;")).toBeLessThan(headerBranch.indexOf("updateInvoice("));
   });
 
   it("زرار التعديل في شاشة الفاتورة بيبعت المعرّف في مسار التحرير", () => {
