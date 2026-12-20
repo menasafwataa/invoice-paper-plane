@@ -67,9 +67,10 @@ export async function pingInstall(): Promise<PingOutcome> {
     // **دالة السيرفر بدل الـupsert المباشر** (٢٠ ديسمبر ٢٠٢٦): الصف اللي بيتعارض معاه الـupsert
     // مش مرئي للمستخدم تحت سياسة الـSELECT (محتاجة `is_company_admin` و`show_install_stats`)،
     // فأول ping لشركة بيعدّي والتاني بيرجع 42501 — والعدّاد بيسجل صف واحد لكل جهاز في أحسن حال.
-    // `record_install_ping` SECURITY DEFINER بتعمل نفس الـupsert بصلاحية المالك.
+    // `record_install_ping` SECURITY DEFINER بتعمل نفس الـupsert بصلاحية المالك، وباراميترزها
+    // تلاتة بس: p_device_id · p_platform · p_app_version. **مفيش p_company_id** — الدالة بتجيب
+    // الشركة من `my_company_id()` جوّه وترفض لو رجعت null.
     const { error } = await supabase.rpc("record_install_ping" as never, {
-      p_company_id: companyId,
       p_device_id: id,
       p_platform: platform(),
       p_app_version: appVersion(),
