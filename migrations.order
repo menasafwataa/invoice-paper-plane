@@ -183,3 +183,4 @@ supabase/migrations/20261219540000_write_permissions_on_server.sql
 supabase/migrations/20261220130000_restore_permissions.sql
 supabase/migrations/20261220140000_party_balances_refund_cash.sql
 supabase/migrations/20261220150000_transfer_within_product_qty.sql
+supabase/migrations/20261220220000_preview_tables_match_backup.sql
