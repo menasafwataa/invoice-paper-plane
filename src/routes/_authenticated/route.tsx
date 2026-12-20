@@ -194,15 +194,23 @@ function AppLayout() {
   useEffect(() => {
     // **مش بنقرر قبل ما الفريق يوصل**: «مفيش بيانات» مش «مستخدم واحد». القرار بيتاخد على بيانات
     // حقيقية بس، وإلا شركة فيها مندوبين تتحوّل محلي في أول ثانية من كل فتحة.
-    // الفريق لسه ما وصلش ⇒ «مش عارف»: ممنوع أي إرسال لحد ما نعرف.
-    if (!teamData?.me) {
+    /**
+     * **القرار ما ينفعش يوقّع البرنامج**: أي رمي هنا كان بيطفّي شاشة كاملة عند الفتح. لو فشل، بنرجع
+     * للحالة الآمنة (ممنوع الإرسال) والبرنامج بيكمّل.
+     */
+    try {
+      // الفريق لسه ما وصلش ⇒ «مش عارف»: ممنوع أي إرسال لحد ما نعرف.
+      if (!teamData?.me) {
+        setTeamUnknown();
+        return;
+      }
+      const local = localOnlyForTeam(teamData);
+      setLocalOnly(local);
+      // شركة فيها أكتر من مندوب: أي صف اتخزن محلي وقت ما الفريق ما كانش معروف يرجع يتبعت.
+      if (!local) clearLocalFlags(user.id);
+    } catch {
       setTeamUnknown();
-      return;
     }
-    const local = localOnlyForTeam(teamData);
-    setLocalOnly(local);
-    // شركة فيها أكتر من مندوب: أي صف اتخزن محلي وقت ما الفريق ما كانش معروف يرجع يتبعت.
-    if (!local) clearLocalFlags(user.id);
   }, [teamData?.members?.length]);
   const roleOfTeam = teamMe?.role ?? null;
   // **حساب مقفول**: صاحب الحساب قفله من شاشة الصلاحيات (`company_members.is_active`). القفل في
@@ -852,7 +860,16 @@ function AppLayout() {
        * **الترحيل قبل الكنس** (٢٠ ديسمبر ٢٠٢٦): صفوف التعديل القديمة اللي ليها صف إنشاء على الجهاز
        * بتتطوى فيه الأول — وإلا الكنس كان بيمسحها (متصنّفة «مستحيلة») وتعديلاته تختفي في السكوت.
        */
-      foldQueuedUpdatesIntoCreations(user.id);
+      /**
+       * **الترحيل ما ينفعش يوقّع البرنامج** (٢٠ ديسمبر ٢٠٢٦): ده بيشتغل على طابور حقيقي أول ما البرنامج
+       * يفتح، وأي رمي جواه كان بيموت الشاشة قبل ما ترسم. لو فشل: ما بنطويش، وما بنكنسش كمان (عشان
+       * ما نمسحش صفوف الترحيل كان هينقذها)، والبرنامج بيكمّل زي قبل الترحيل.
+       */
+      try {
+        foldQueuedUpdatesIntoCreations(user.id);
+      } catch {
+        return;
+      }
       const done = sweepImpossibleEdits(user.id);
       if (done.removed === 0) return;
       toast.success(

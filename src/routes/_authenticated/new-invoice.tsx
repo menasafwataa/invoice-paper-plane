@@ -131,6 +131,7 @@ import { Money } from "@/components/app/Money";
 // الضريبة في **فاتورة قديمة** وتسيبه بمبلغه. مفيش نسبة محفوظة ولا مبلغ بيتحسب.
 import { isTaxLine, returnTaxShare } from "@/lib/tax";
 import { fixedTaxFor, reconcileTaxLine } from "@/lib/invoice-tax-line";
+import { perfLog } from "@/lib/perf-log";
 import { resolveSaveParty, syncPartyFromSource } from "@/lib/invoice-party";
 import {
   EXTRA_CHARGE_PRESETS,
@@ -382,6 +383,13 @@ function NewInvoice() {
   // على السيرفر و٣٠٠ في الطابور كانت الورقة تقول ٥٠٠، وشاشة الفاتورة تقول ٨٠٠ — نفس الفاتورة،
   // رقمين، حسب منين طبعتها. وأوفلاين ده وضع الشغل الأساسي مش حالة نادرة.
   const invoicesWithPending = useInvoicesWithPending();
+  /**
+   * قياس على تليفونه: كام فاتورة الشاشة دي بتشيل، وكام بند. بيتسجّل بس لما `mandoob-perf` مفتوح
+   * (٢٠ ديسمبر ٢٠٢٦) — عشان نعرف التجميد من رقم مش من تخمين.
+   */
+  useEffect(() => {
+    perfLog("new-invoice.render", 0, { invoices: invoicesWithPending.length, items: items.length });
+  });
   // A draft with no settings still has to print a paper: the empty set keeps the currency and the
   // global price mode, which is what a shop that never changed its settings would have anyway.
   const { data: storedSettings } = useQuery(settingsQuery());

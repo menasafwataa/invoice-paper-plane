@@ -33,7 +33,12 @@ const LIST_LABELS: Record<string, string> = {
 
 /** أسماء القوايم اللي لسه ما نزلتش من اللي الشاشة محتاجاها. */
 export function missingLists(keys: string[]): string[] {
-  return keys.filter((key) => isNotLoaded(key)).map((key) => t(LIST_LABELS[key] ?? key));
+  try {
+    return keys.filter((key) => isNotLoaded(key)).map((key) => t(LIST_LABELS[key] ?? key));
+  } catch {
+    // الحالة دي بتترسم وسط فتح البرنامج: أي رمي هنا يطفّي الشاشة. بنرجع فاضي.
+    return [];
+  }
 }
 
 export function ScreenDownloading({ lists = [] }: { lists?: string[] }) {
