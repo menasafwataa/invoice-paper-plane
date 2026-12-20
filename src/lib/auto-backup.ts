@@ -193,6 +193,16 @@ async function uploadDaily(
 export function useAutoBackup(userId: string | null | undefined): void {
   useEffect(() => {
     if (!userId) return;
-    void runAutoBackup(userId);
+    /**
+     * **مش على مسار الفتح** (٢٠ ديسمبر ٢٠٢٦): `runAutoBackup` بيبني نسخة الجهاز كلها — بيقرا
+     * ~٢٥ جدول من IndexedDB واحد ورا التاني وبعدين `gzip(JSON.stringify(...))` — على الخيط الرئيسي،
+     * على الفريم اللي البرنامج بيحاول يرسم فيه. ولما البناء ما يكملش بيرجع من غير ما يختم، فيتعاد
+     * في كل فتحة. بقى بيتأخر لما الشاشة تكون خلصت.
+     */
+    const timer = setTimeout(() => void runAutoBackup(userId), AUTO_BACKUP_DELAY_MS);
+    return () => clearTimeout(timer);
   }, [userId]);
 }
+
+/** تأخير النسخة التلقائية عن فتح البرنامج. */
+export const AUTO_BACKUP_DELAY_MS = 60_000;

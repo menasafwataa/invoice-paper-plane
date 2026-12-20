@@ -117,7 +117,9 @@ export function downloadPageSize(slow = isSlowNetwork()): number {
 export function isSlowNetwork(): boolean {
   try {
     const c = (navigator as unknown as { connection?: { effectiveType?: string; downlink?: number } }).connection;
-    if (!c) return false;
+    // **«مش عارف» معناها «بطيء»** (٢٠ ديسمبر ٢٠٢٦): التعليق فوق بيقول كده بالحرف، والكود كان بيرجّع
+    // false — فـWebView من غير Network Information API كان بينزّل صفحات ٢٠٠ صف على ٦ كيلو/ث.
+    if (!c) return true;
     if (c.effectiveType && /(^|-)2g$|slow-2g|3g/.test(c.effectiveType)) return true;
     if (typeof c.downlink === "number" && c.downlink > 0 && c.downlink < 0.2) return true;
     return false;

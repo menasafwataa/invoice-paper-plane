@@ -298,6 +298,10 @@ export const HEAVY_TURN_WAIT_MS = 90_000;
 
 /** How many lists download at the same time. */
 const WARM_CONCURRENCY = 4;
+/** رابط بطيء: عامل واحد. أربعة عمال على ٦ كيلو/ث معناها كل واحد بياخد ١٫٥ كيلو/ث ومحدش بيخلص. */
+const WARM_CONCURRENCY_SLOW = 1;
+/** قياس الرابط بيتأخر عن مسار الفتح. */
+const PROBE_DELAY_MS = 30_000;
 
 /** The steps that make the app usable with no connection. The rest is history and extras. */
 const CORE_KEYS: ReadonlySet<string> = new Set(["settings", "products", "customers", "suppliers", "party_balances"]);
@@ -366,7 +370,14 @@ export function firstMissingStep(): number {
  */
 export function needsAnyDownload(userId: string): boolean {
   if (needsWarmUp(userId) || leftUndone(userId)) return true;
-  return WARM_STEPS.some((step) => keysOf(step).some((key) => isNotLoaded(key)));
+  // **الخطوة الثقيلة المؤجلة عن قصد مش «ناقصة»** (٢٠ ديسمبر ٢٠٢٦): على شبكة بطيئة الخطوات الثقيلة
+  // بتتأجل بالتصميم، فوجودها «مش على الجهاز» كان بيخلّي `needsAnyDownload` true للأبد ⇒ الدورة
+  // تتعاد كل ١٥/٦٠/٣٠٠ ثانية وبعدها كل ٥ دقايق، وكل مرة بوضع تنزيل كامل.
+  const slow = isSlowLink();
+  return WARM_STEPS.some((step) => {
+    if (slow && step.heavy) return false;
+    return keysOf(step).some((key) => isNotLoaded(key));
+  });
 }
 
 export function needsWarmUp(userId: string): boolean {
@@ -536,7 +547,8 @@ export async function startWarmUp(
   resetDownloadBudget();
   // What the link actually carries, once per run: the sizes in the plan for a slow connection are
   // estimates until a phone reports its own. Sizes and headers only, and it never blocks the walk.
-  if (!opts.steps) void probeDownloadStats();
+  // القياس مش على مسار الفتح: كان بيبعت طلب ٢٠٠ صف بلا مهلة في أول كل دورة، قبل أي خطوة.
+  if (!opts.steps) setTimeout(() => void probeDownloadStats(), PROBE_DELAY_MS);
   const startAt = opts.from ?? Math.max(resumeAt, opts.steps ? 0 : firstMissingStep());
   /**
    * One step, start to finish: drop a stale cache entry, download, and record a miss by name.
@@ -710,7 +722,7 @@ export async function startWarmUp(
     // Four at a time: enough to hide the waiting on each request, few enough that a 5 KB/s link is
     // not asked to carry four downloads of the same list at once.
     let next = startAt;
-    const workers = Array.from({ length: Math.min(WARM_CONCURRENCY, Math.max(1, steps.length - startAt)) }, async () => {
+    const workers = Array.from({ length: Math.min(slow ? WARM_CONCURRENCY_SLOW : WARM_CONCURRENCY, Math.max(1, steps.length - startAt)) }, async () => {
       for (;;) {
         const i = next;
         next += 1;
@@ -727,7 +739,12 @@ export async function startWarmUp(
   // for a better connection. Remembering either as finished is how a phone ends up with an empty app
   // and a fresh "last updated" line: the next start would never try again, and the copy on the
   // device sits at the hour of that run for good. Deferred counts, not only failed.
-  const complete = failed === 0 && deferred === 0 && cancelled === 0;
+  /**
+   * **الخطوة الثقيلة المؤجلة ما تخلّيش الجهاز «ناقص»** (٢٠ ديسمبر ٢٠٢٦): `deferred === 0` كانت شرط
+   * الإكمال، والخطوات الثقيلة بتتأجل بالتصميم على شبكة بطيئة — فالدورة ما بتخلصش أبدًا، و
+   * `markWarmed` ما بيتكتبش، والدورة تتعاد من أولها في كل فتحة. التأجيل قرار مش فشل.
+   */
+  const complete = failed === 0 && cancelled === 0;
   // الشريط بيتقفل هنا — قبل الحفظ على القرص.
   //
   // كان بيتقفل بعده: الحفظ الجماعي (flushOfflineCache) كان مستنًى قبل running: false، وهو
