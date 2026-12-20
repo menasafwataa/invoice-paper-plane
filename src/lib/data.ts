@@ -694,9 +694,12 @@ export async function reconcileListMarks(): Promise<void> {
  */
 const RESUME_PAGE = 500;
 
-async function countRows(table: "invoices" | "payments"): Promise<number | null> {
+async function countRows(table: "invoices" | "payments", onlyMine: string | null = null): Promise<number | null> {
   try {
-    const { count, error } = await supabase.from(table).select("id", { count: "exact", head: true });
+    let q = supabase.from(table).select("id", { count: "exact", head: true });
+    // مندوب: العدّاد بيعدّ اللي له هو بس، وإلا التنزيل ما يخلصش أبدًا (بيعدّ شغل الشركة كلها).
+    if (onlyMine) q = q.eq("created_by", onlyMine);
+    const { count, error } = await q;
     if (error) return null;
     return count ?? null;
   } catch {
@@ -712,6 +715,7 @@ async function fetchRangeWithRetry<T>(
   from: number,
   size: number,
   signal?: AbortSignal,
+  onlyMine: string | null = null,
 ): Promise<T[]> {
   let lastError: unknown = null;
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -719,13 +723,15 @@ async function fetchRangeWithRetry<T>(
       if (signal?.aborted) throw new NeedsConnectionError();
       // بلا إشارة إلغاء من الشاشة: قفل التطبيق أو انتقال بين الشاشات ما يلغيش الجزء. كل جزء له
       // مهلته وإعادة محاولته، والتنزيل كله بيوقف بس لما صاحبه يطلب كده.
-      const q = supabase
+      let q = supabase
         .from(table)
         .select(select)
         .order(order, { ascending })
-        .order("id", { ascending: true })
-        .range(from, from + size - 1);
-      const { data, error } = await q;
+        .order("id", { ascending: true });
+      // **فلتر المندوب على التنزيل نفسه** (٢٠ ديسمبر ٢٠٢٦): السيرفر بيقفل القراءة أصلاً، لكن
+      // الجهاز كان بيطلب شغل الشركة كله وينزّله ويخزّنه — بيانات مش بتاعته على موبايله.
+      if (onlyMine) q = q.eq("created_by", onlyMine);
+      const { data, error } = await q.range(from, from + size - 1);
       if (error) throw error;
       const rows = (data ?? []) as unknown as T[];
       noteDownloadBytes(JSON.stringify(rows).length);
@@ -765,15 +771,20 @@ async function fetchAllRowsResumable<T>(
   order: string,
   ascending: boolean,
   signal?: AbortSignal,
+  onlyMine: string | null = null,
 ): Promise<T[]> {
   const userId = storedUserId() ?? "";
-  const expected = await countRows(list);
-  const saved = (await readSavedList<T>(list)) ?? [];
+  const expected = await countRows(list, onlyMine);
+  // النسخة المحفوظة كانت ممكن تكون من وقت ما الحساب كان مدير: صفوف مش بتاعته ما تتحسبش استكمال.
+  const savedAll = (await readSavedList<T>(list)) ?? [];
+  const saved = onlyMine
+    ? (savedAll as Array<{ created_by?: string | null }>).filter((r) => r?.created_by === onlyMine) as T[]
+    : savedAll;
   const start = resumeFrom(readResumeMarker(userId, list), saved.length, expected);
   const out: T[] = start > 0 ? saved.slice(0, start) : [];
   let pages = 0;
   for (let from = start; ; from += RESUME_PAGE) {
-    const rows = await fetchRangeWithRetry<T>(list, select, order, ascending, from, RESUME_PAGE, signal);
+    const rows = await fetchRangeWithRetry<T>(list, select, order, ascending, from, RESUME_PAGE, signal, onlyMine);
     out.push(...rows);
     pages += 1;
     if (pages % 4 === 0 || rows.length < RESUME_PAGE) await savePartialList(userId, list, out, expected);
@@ -799,13 +810,13 @@ async function countOfTable(table: string): Promise<number> {
  */
 let invoicesBackground: Promise<void> | null = null;
 
-export function downloadInvoicesInBackground(uid: string): Promise<void> {
+export function downloadInvoicesInBackground(uid: string, onlyMine: string | null = null): Promise<void> {
   if (invoicesBackground) return invoicesBackground;
   invoicesBackground = (async () => {
     const wasDownloading = downloadModeOn();
     setDownloadMode(true);
     try {
-      const rows = await fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false);
+      const rows = await fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, undefined, onlyMine);
       markListComplete("invoices", rows.length);
       void confirmStoredCopy("invoices", rows.length);
       if (uid) void stampDeltaMark(uid, "invoices", rows, rows.length);
@@ -861,13 +872,22 @@ export const invoicesQuery = () =>
       const storedCopy = uid ? await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined) : undefined;
       if (uid && !storedCopy && !downloadModeOn()) {
         markNotLoaded("invoices");
-        void downloadInvoicesInBackground(uid);
+        const bgScope = await repScopeNow();
+        void downloadInvoicesInBackground(uid, bgScope.filtering ? bgScope.userId ?? uid : null);
         return [] as Invoice[];
       }
       const rows = await withOfflineFallback(
         "invoices",
         async (signal) => {
-          const rows = await fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, signal);
+          const fullScope = await repScopeNow();
+          const rows = await fetchAllRowsResumable<Invoice>(
+            "invoices",
+            INVOICE_DOWNLOAD_COLS,
+            "created_at",
+            false,
+            signal,
+            fullScope.filtering ? fullScope.userId ?? uid : null,
+          );
           markListComplete("invoices", rows.length);
           return rows;
         },
@@ -1900,7 +1920,7 @@ export const paymentsQuery = () =>
       const rows = await withOfflineFallback(
         "payments",
         async (signal) => {
-          const rows = await fetchAllRowsResumable<Payment>("payments", "*", "created_at", false, signal);
+          const rows = await fetchAllRowsResumable<Payment>("payments", "*", "created_at", false, signal, (await repScopeNow()).filtering ? (await repScopeNow()).userId ?? null : null);
           markListComplete("payments", rows.length);
           return rows;
         },

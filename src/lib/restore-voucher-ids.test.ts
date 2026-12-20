@@ -37,7 +37,7 @@ describe("سندات الاسترجاع", () => {
       left: new Map(),
     });
     expect(dropped).toBe(0);
-    expect(kept.map((r) => r.id)).toEqual(["a", "b"]);
+    expect(kept.map((r) => r["id"])).toEqual(["a", "b"]);
   });
 
   it("سند مربوط بفاتورة اتخطت برقمها: يتشال", () => {

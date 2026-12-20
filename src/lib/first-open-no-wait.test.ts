@@ -19,10 +19,10 @@ const background = DATA.slice(DATA.indexOf("export function downloadInvoicesInBa
 describe("أول فتح: مفيش انتظار للتنزيل", () => {
   it("مفيش نسخة على الجهاز: القايمة بترجع فاضية فورًا والتنزيل يبدأ في الخلفية", () => {
     expect(queryFn).toContain('await readOfflineEntry<Invoice[]>("invoices", uid)');
-    expect(queryFn).toContain("void downloadInvoicesInBackground(uid);");
+    expect(queryFn).toContain("void downloadInvoicesInBackground(uid,");
     expect(queryFn).toContain("return [] as Invoice[];");
     // الفحص قبل القراءة الطويلة اللي من غير مهلة
-    expect(queryFn.indexOf("void downloadInvoicesInBackground(uid);")).toBeLessThan(
+    expect(queryFn.indexOf("void downloadInvoicesInBackground(uid,")).toBeLessThan(
       queryFn.indexOf('await withOfflineFallback(\n        "invoices"'),
     );
   });
