@@ -257,17 +257,26 @@ export function displayedBalance(
   partyType: PartyType,
   partyId: string,
   opening: number,
+  /**
+   * الرصيد الافتتاحي من كتابة **لسه في الطابور** (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * الصف على الجهاز لسه شايل القديم (صفر)، والطابور فيه الجديد (١٠٠). من غير الفرق ده المستخدم
+   * بيكتب ١٠٠، يدوس حفظ، يشوف «اتحفظ» — والرقم ما بيتحركش. بنزوّد **الفرق** بس، لأن بعض الفروع
+   * تحت بتحسب الافتتاحي جوّه `stored` أصلاً.
+   */
+  pendingOpening?: number,
 ): number {
   const stored = balances.map.get(`${partyType}:${partyId}`) ?? 0;
+  const pendingDelta = pendingOpening === undefined ? 0 : round2(Number(pendingOpening) - (Number(opening) || 0));
   // **نفس تقريب السيرفر، في آخر خطوة**: `party_balances_full` بترجّع مقرّبة، والصفر والافتتاحي
   // اللي بيتجمعوا هنا ممكن يخلّوا الرقم ١٠٠٠٫٠٠٥ على الشاشة و١٠٠٠٫٠١ في الكشف. رقم واحد للحساب.
-  if (balances.withOpening) return round2(stored);
+  if (balances.withOpening) return round2(stored + pendingDelta);
   // The opening balance may only be added from a list the server answered for. When the party list
   // on screen is the device copy, this number is one fresh part plus one stale part - the exact mix
   // that brought back a pre-import opening balance as a current figure. Callers must ask
   // balancesTrusted() first and print «—»; this branch exists only for the trusted case.
-  if (servedSavedAt(partyListKey(partyType)) !== undefined) return round2(stored);
-  return round2(stored + (Number(opening) || 0));
+  if (servedSavedAt(partyListKey(partyType)) !== undefined) return round2(stored + pendingDelta);
+  return round2(stored + (Number(opening) || 0) + pendingDelta);
 }
 
 /** The offline key a party list is mirrored under. */

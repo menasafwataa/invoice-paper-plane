@@ -306,6 +306,22 @@ function PartiesBody() {
   const pendingWrites = usePendingWrites();
   // السند اللي اتعمل أوفلاين بيتخزن في طابور الكتابة مش في طابور الفواتير: العدد لازم يجمع الاتنين.
   const pendingDocs = countPendingDocuments(queue, pendingWrites);
+  /**
+   * الرصيد الافتتاحي من الكتابات اللي لسه في الطابور: الصف على الجهاز لسه شايل القديم، والطابور
+   * فيه الجديد — فالشاشة كانت تقول «اتحفظ» والرقم ما يتحركش (٢٠ ديسمبر ٢٠٢٦).
+   */
+  const pendingOpening = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const w of pendingWrites) {
+      if (w.op !== "party") continue;
+      const args = w.args as { kind?: string; id?: string | null; payload?: { opening_balance?: unknown } };
+      if (!args?.id || args.kind !== kind) continue;
+      const value = args.payload?.opening_balance;
+      if (value === undefined || value === null || !Number.isFinite(Number(value))) continue;
+      map.set(args.id, Number(value));
+    }
+    return map;
+  }, [pendingWrites, kind]);
   const role = team?.me?.role ?? null;
   const showServerSummary =
     serverSummaryAllowed({ role, branchId: activeBranchId(), localTrusted: !noBalanceFigure }) &&
@@ -533,7 +549,7 @@ function PartiesBody() {
    */
   const balanceById = useMemo(() => {
     const m = new Map<string, number>();
-    for (const p of parties) m.set(p.id, round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)));
+    for (const p of parties) m.set(p.id, round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id))));
     return m;
   }, [parties, balMap, partyType]);
   const balanceOf = (p: Party) => balanceById.get(p.id) ?? 0;
@@ -613,12 +629,12 @@ function PartiesBody() {
       .map((p) => ({
         name: p.name,
         phone: p.phone,
-        balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)),
+        balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id))),
       }))
       .filter((r) => !onlyOwing || Math.abs(r.balance) > 0.004),
     // The search and «أصحاب الأرصدة فقط» narrow the rows on screen; the paper prints this figure
     // too, so a filtered total is never read as the whole book.
-    allTotal: round2(parties.reduce((sum, p) => sum + displayedBalance(balMap, partyType, p.id, p.opening_balance), 0)),
+    allTotal: round2(parties.reduce((sum, p) => sum + displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id)), 0)),
   });
   const printSummary = () => {
     const store = settings.store_name || t("مبيعاتي");
@@ -655,7 +671,7 @@ function PartiesBody() {
           p.phone ?? "",
           p.address ?? "",
           Number(p.opening_balance),
-          round2(displayedBalance(balMap, partyType, p.id, p.opening_balance)),
+          round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id))),
         ]),
       ],
     );
@@ -769,7 +785,7 @@ function PartiesBody() {
       )}
       <div className="mt-2 space-y-2">
         {list.slice(0, shownRows).map((p) => {
-          const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance);
+          const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id));
           return (
             <div
               key={p.id}
