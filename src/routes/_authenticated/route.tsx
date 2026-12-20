@@ -59,6 +59,7 @@ import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@
 import { subscribeLicense } from "@/lib/license";
 import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
 import { useAutoBackup } from "@/lib/auto-backup";
+import { compactLocalQueue } from "@/lib/local-queue-compact";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -196,6 +197,35 @@ function AppLayout() {
   }, [user, qc]);
   // النسخة الاحتياطية التلقائية على الموبايل: بتشتغل أول ما البرنامج يفتح، مش لما حد يفتح شاشتها.
   useAutoBackup(user?.id);
+  /**
+   * **الطابور المحلي بيتفضّى** (٢٠ ديسمبر ٢٠٢٦): في الشركة ذات المستخدم الواحد مفيش إرسال، فكل
+   * فاتورة كانت بتفضل في طابور localStorage للأبد لحد ما السعة تتملى وكل حفظ يفشل. المستند بيتحول
+   * نسخة جهاز (اللي الشاشات بتقرا منها) وبعدها يتشال من الطابور — دفعات ٥٠، في الخلفية.
+   *
+   * الإبطال مرة واحدة بعد ما الدفعات تخلص: إبطال قايمة فواتير ١٠ آلاف صف بعد كل دفعة كان هيبقى
+   * ٤٠ قراءة كاملة عند الفتح. واللي بيتشال هو **الأقدم** (أول الطابور)، فأبعد حاجة عن الشاشة.
+   */
+  useEffect(() => {
+    if (!user?.id) return undefined;
+    let alive = true;
+    const run = async () => {
+      let moved = 0;
+      for (let i = 0; i < 40 && alive; i += 1) {
+        const n = await compactLocalQueue(user.id).catch(() => 0);
+        if (!n) break;
+        moved += n;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      if (!alive || moved === 0) return;
+      for (const key of ["invoices", "invoices_full", "invoices_page", "invoices_recent", "payments", "party_invoices", "party_payments", "party_balances", "doc_counts"]) {
+        void qc.invalidateQueries({ queryKey: [key] });
+      }
+    };
+    void run();
+    return () => {
+      alive = false;
+    };
+  }, [user?.id, qc]);
   // A document of his own, on the device or waiting to be sent: the moment there is something real
   // to lose is the moment the device-only account is worth mentioning in full.
   // كان `useInvoicesWithPending().length` = `useSuspenseQuery(invoicesQuery())`: الغلاف معلّق على

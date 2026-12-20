@@ -854,6 +854,19 @@ export function removeQueued(userId: string, localId: string) {
   write(userId, readQueue(userId).filter((q) => q.localId !== localId));
 }
 
+/**
+ * **شيل صفوف محلية بعد ما اتحوّلت نسخة جهاز** (٢٠ ديسمبر ٢٠٢٦) — من غير ما تتسجل «محذوفة».
+ * `removeQueued` بيعمل `markDeleted`، وده بيخص **الحذف**: الفاتورة اللي اتشالت من الطابور عشان
+ * اتحفظت على الجهاز مش فاتورة متمسوحة.
+ *
+ * بترجّع `false` لو التخزين رفض الكتابة — ساعتها الصفوف تفضل في الطابور زي ما هي (أمان).
+ */
+export function dropLocalQueued(userId: string, localIds: string[]): boolean {
+  const ids = new Set(localIds);
+  if (ids.size === 0) return true;
+  return write(userId, readQueue(userId).filter((q) => !ids.has(q.localId)));
+}
+
 /* ---- تنظيف التعديلات المستحيلة ---- */
 
 /** مفتاح سجل التعديلات اللي اتشالت، لكل مستخدم. */
