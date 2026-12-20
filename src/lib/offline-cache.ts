@@ -574,8 +574,9 @@ export async function writeOfflineEntryOnly(userId: string, name: string, entry:
   if (!userId || !name) return;
   const db = await openDb();
   if (!db) {
-    // مفيش IndexedDB: النسخة كلها نص واحد، والكتابة لازم تعدّي عليه.
-    await writeOfflineEntry(userId, name, entry);
+    const snap = await read(userId);
+    snap[name] = entry;
+    await writeEntries(userId, snap, [name]);
     return;
   }
   const ok = await entriesPut(db, entryPrefix(userId), { [name]: entry } as OfflineSnapshot, [name]);
