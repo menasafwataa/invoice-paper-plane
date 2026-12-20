@@ -35,6 +35,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { nameTaken } from "@/lib/name-check";
 import { isPendingProduct, useCategoriesWithPending, useProductsWithPending } from "@/lib/pending";
+import { isLocalOnly } from "@/lib/local-only";
 import { startPurchaseCostBackfill } from "@/lib/purchase-cost-backfill";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
@@ -607,9 +608,9 @@ function ProductsPageBody() {
                 <p className="truncate font-bold">{p.name}</p>
                 {/* الشارات تحت الاسم، مش جواه: الاسم الطويل بياخد «…» وبياكل اللي بعده،
                     فالصنف الموقوف كان بيبان من غير العلامة اللي بتقول إنه موقوف. */}
-                {(isPendingProduct(p) || isStopped(p)) && (
+                {((isPendingProduct(p) && !isLocalOnly()) || isStopped(p)) && (
                   <p className="mt-0.5 flex flex-wrap items-center gap-1">
-                    {isPendingProduct(p) && (
+                    {isPendingProduct(p) && !isLocalOnly() && (
                       <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>
                     )}
                     {isStopped(p) && (

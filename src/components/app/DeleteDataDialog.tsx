@@ -14,6 +14,7 @@ import {
   type CheckVerdict,
 } from "@/lib/delete-data";
 import { t } from "@/lib/i18n";
+import { DELETE_DATA_WARNINGS } from "@/lib/danger-warnings";
 
 /**
  * حذف كل البيانات: الشاشة بتقول اللي هيتمسح بالأرقام، وبتعمل نسخة احتياطية وتتأكد منها
@@ -43,6 +44,11 @@ export function DeleteDataDialog({
   const [pin, setPin] = useState("");
   const [wrongPin, setWrongPin] = useState(false);
   const [backupName, setBackupName] = useState("");
+  /**
+   * **٥ تحذيرات قبل أي تنفيذ** (٢٠ ديسمبر ٢٠٢٦، مينا): كل تحذير لوحده، مفيش تخطي، وبعدهم كلمة
+   * التأكيد. الأرقام اللي فوق بتفضل ظاهرة عشان يعرف هو بيمسح إيه بالظبط.
+   */
+  const [warnStep, setWarnStep] = useState(0);
 
   useEffect(() => {
     if (!open) {
@@ -53,6 +59,7 @@ export function DeleteDataDialog({
       setPin("");
       setWrongPin(false);
       setBackupName("");
+      setWarnStep(0);
       return;
     }
     let alive = true;
@@ -152,10 +159,31 @@ export function DeleteDataDialog({
           </div>
         )}
 
-        {(stage === "ready" ||
-          stage === "backing-up" ||
+        {stage === "ready" && warnStep < DELETE_DATA_WARNINGS.length && (
+          <div className="space-y-3">
+            <p className="text-xs font-semibold text-muted-foreground">
+              {t("تحذير {n} من {m}", { n: String(warnStep + 1), m: String(DELETE_DATA_WARNINGS.length) })}
+            </p>
+            <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive">
+              {t(DELETE_DATA_WARNINGS[warnStep] ?? "")}
+            </p>
+            <Button
+              variant="destructive"
+              className="w-full"
+              onClick={() => setWarnStep((n) => n + 1)}
+            >
+              {t("فهمت، كمّل")}
+            </Button>
+            <Button variant="outline" className="w-full" onClick={() => onOpenChange(false)}>
+              {t("إلغاء")}
+            </Button>
+          </div>
+        )}
+
+        {(stage === "backing-up" ||
           stage === "deleting" ||
-          stage === "failed") &&
+          stage === "failed" ||
+          (stage === "ready" && warnStep >= DELETE_DATA_WARNINGS.length)) &&
           verdict && (
             <div className="space-y-3">
               <p className="text-sm font-semibold">{t("هيتمسح من شركتك نهائياً:")}</p>

@@ -7,6 +7,7 @@ import { invoicesFirstPageQuery, invoicesWithLinesSinceQuery, partiesQuery, visi
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import type { Visit } from "@/lib/types";
+import { isLocalOnly } from "@/lib/local-only";
 import { usePendingInvoices, useVisitsWithPending } from "@/lib/pending";
 import { PeriodPicker, newPeriod, periodLabel, periodWindow, todayKey, type PeriodState } from "@/components/app/PeriodPicker";
 import { dayStart } from "@/lib/accounting";
@@ -223,7 +224,7 @@ function VisitsBody() {
           <p className="mt-0.5 text-[10px] text-muted-foreground">{t("اضغط للعرض")}</p>
         </button>
       </div>
-      {pendingOnly.length > 0 && (
+      {!isLocalOnly() && pendingOnly.length > 0 && (
         <p className="mt-2 rounded-xl border border-warning/40 bg-warning/10 p-2 text-center text-[11px] font-semibold text-warning">
           {t("{n} فاتورة لسه ما اتبعتتش — هتتحسب زيارة أول ما تتبعت", { n: pendingOnly.length })}
         </p>

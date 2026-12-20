@@ -70,7 +70,14 @@ import { rawbtSupported } from "@/lib/rawbt";
 import { canSeeInstallStats, installStats } from "@/lib/install-stats";
 import { printerLabel, savedPrinterConfig, type SavedPrinter } from "@/lib/receipt-printer";
 import { useNotLoaded } from "@/lib/offline-status";
-import { ConfirmDialog } from "@/components/app/ConfirmDialog";
+import { DangerFlow } from "@/components/app/DangerFlow";
+import {
+  CLEAR_COPY_WARNINGS,
+  CLEAR_COPY_WORD,
+  DELETE_ACCOUNT_WARNINGS,
+  DELETE_ACCOUNT_WORD,
+} from "@/lib/danger-warnings";
+import { backupFile, saveLocalBackup } from "@/lib/backup";
 import { DeleteDataDialog } from "@/components/app/DeleteDataDialog";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { PrinterDialog } from "@/components/app/PrinterDialog";
@@ -504,8 +511,6 @@ function SettingsPageBody() {
   const [printerOpen, setPrinterOpen] = useState(false);
   const [route, setRouteState] = useState<PrintRoute>(() => getPrintRoute());
   const [confirmDelete, setConfirmDelete] = useState(false);
-  // تأكيد تاني لمسح النسخة المحفوظة: دوسة واحدة على زر بيمسح بيانات مافيش منها تاني = عيب.
-  const [confirmClear, setConfirmClear] = useState(false);
   const build = buildInfo();
   /**
    * «كاملة» أو «فرق» + العدد — من `delta-diag` اللي المزامنة بتكتبه على الجهاز.
@@ -571,7 +576,8 @@ function SettingsPageBody() {
   // تلات أرقام بس: الأجهزة، عدد الإصدارات، وتاريخ آخر فتح. مفيش أسماء ولا صفوف ورا أي رقم.
   // الصفوف بترجع فاضية لو القاعدة رفضت القراءة، فالفاضي معناه «مش عارف» — بنعرض ولا حاجة بدل صفر كداب.
   const deviceStats = useMemo(() => installStats(installRows ?? []), [installRows]);
-  const [confirmAccount, setConfirmAccount] = useState(false);
+  // مسار التحذيرات الخمسة لأزرار المسح: "clear" أو "account".
+  const [danger, setDanger] = useState<null | "clear" | "account">(null);
   const theme = useSyncExternalStore(subscribeTheme, getTheme, () => "system" as Theme);
 
   const THEMES: Array<[Theme, string, ReactNode]> = [
@@ -1357,60 +1363,54 @@ function SettingsPageBody() {
               <Link to="/balance-audit" className="block text-sm font-semibold text-primary">
                 {t("فحص الأرصدة (كل الأصناف والفواتير)")}
               </Link>
+            </Section>
+
+            {/* الأزرار التلاتة الخطرة: كل واحد في كارت لوحده، مش تحت بعض (٢٠ ديسمبر ٢٠٢٦، مينا:
+                «كل الأزرار التلاتة تبقى مفصولة عن بعض بصريًا، مش تحت بعض في نفس الكارت»). وكل واحد
+                بيفتح مسار تحذيرات من ٥ خطوات + كتابة كلمة التأكيد بإيده. */}
+            <Section
+              icon={<RefreshCw className="size-5 text-destructive" />}
+              title={t("مسح النسخة المحفوظة")}
+              hint={t("بيمسح اللي على الجهاز بس، ومش بينفذ من أول دوسة")}
+            >
               <Button
                 variant="outline"
-                className="w-full"
-                onClick={() => {
-                  /**
-                   * **الشركة ذات المستخدم الواحد: الزر ده ممنوع** (٢٠ ديسمبر ٢٠٢٦).
-                   * في الوضع المحلي النسخة اللي على الجهاز هي الأصل، ومفيش نسخة على السيرفر ترجّعها
-                   * — فمسحها = مسح الشغل نفسه. الزر كان بيمسح على طول من غير أي تأكيد.
-                   */
-                  if (isLocalOnly()) {
-                    toast.error(
-                      t("الشركة دي محلية بالكامل — النسخة اللي على الجهاز هي الأصل، مفيش نسخة على السيرفر ترجّعها. اتعمل نسخة احتياطية بدل المسح."),
-                    );
-                    return;
-                  }
-                  // Never while something exists only here: queued invoices, queued vouchers or
-                  // their photos would go with the copy.
-                  if (readQueue(user.id).length > 0 || readWrites(user.id).length > 0) {
-                    toast.error(t("فيه حركات لسه ما اتبعتتش — ابعتها الأول وبعدين امسح النسخة"));
-                    return;
-                  }
-                  // تأكيد تاني: الدوسة الأولى بتفتح التأكيد، والتانية هي اللي بتمسح.
-                  if (!confirmClear) {
-                    setConfirmClear(true);
-                    toast.warning(t("دوسة تانية على نفس الزر تمسح النسخة المحفوظة على الجهاز. متأكد؟"));
-                    return;
-                  }
-                  setConfirmClear(false);
-                  clearOfflineMirror(user.id);
-                  toast.success(t("اتمسحت النسخة المحفوظة — جاري إعادة التحميل"));
-                  setTimeout(() => window.location.reload(), 600);
-                }}
+                className="w-full border-destructive/40 text-destructive"
+                onClick={() => setDanger("clear")}
               >
-                <RefreshCw /> {confirmClear ? t("متأكد؟ دوس تاني للمسح") : t("مسح النسخة المحفوظة وإعادة التحميل")}
+                <RefreshCw /> {t("مسح النسخة المحفوظة وإعادة التحميل")}
               </Button>
               <p className="text-xs text-muted-foreground">
-                {t("بيمسح الأرقام واللستات المحفوظة على الجهاز وينزّلها تاني من السيرفر. بياناتك على السيرفر ما تتأثرش.")}
+                {t("بيمسح الأرقام واللستات المحفوظة على الجهاز. بياناتك على السيرفر ما تتأثرش.")}
               </p>
+            </Section>
+
+            <Section
+              icon={<Trash2 className="size-5 text-destructive" />}
+              title={t("حذف بياناتي")}
+              hint={t("بيمسح بيانات الشركة نهائياً — مش بينفذ من أول دوسة")}
+            >
               <Button
                 variant="outline"
-                className="w-full text-destructive"
+                className="w-full border-destructive/40 text-destructive"
                 onClick={() => setConfirmDelete(true)}
               >
                 <Trash2 /> {t("حذف بياناتي")}
               </Button>
               <p className="text-xs text-muted-foreground">
-                {t(
-                  "يمسح كل الفواتير والعملاء والموردين والأصناف والسندات نهائياً. لا يمكن التراجع.",
-                )}
+                {t("يمسح كل الفواتير والعملاء والموردين والأصناف والسندات نهائياً. لا يمكن التراجع.")}
               </p>
+            </Section>
+
+            <Section
+              icon={<Trash2 className="size-5 text-destructive" />}
+              title={t("حذف حسابي نهائياً")}
+              hint={t("بيمسح الحساب نفسه — مش بينفذ من أول دوسة")}
+            >
               <Button
                 variant="outline"
-                className="w-full text-destructive"
-                onClick={() => setConfirmAccount(true)}
+                className="w-full border-destructive/40 text-destructive"
+                onClick={() => setDanger("account")}
               >
                 <Trash2 /> {t("حذف حسابي نهائياً")}
               </Button>
@@ -1484,22 +1484,46 @@ function SettingsPageBody() {
           </>
         )}
       </div>
-      <ConfirmDialog
-        open={confirmAccount}
-        onOpenChange={setConfirmAccount}
+      <DangerFlow
+        open={danger === "account"}
+        onOpenChange={(o) => !o && setDanger(null)}
         title={t("حذف حسابي نهائياً")}
-        description={t(
-          "سيتم حذف حسابك وكل بياناته نهائياً (وبيانات الشركة إن كنت مالكها الوحيد). لا يمكن التراجع.",
-        )}
-        confirmLabel={t("نعم، احذف حسابي")}
+        warnings={DELETE_ACCOUNT_WARNINGS}
+        word={DELETE_ACCOUNT_WORD}
+        confirmLabel={t("احذف حسابي نهائياً")}
         onConfirm={async () => {
-          try {
-            await deleteMyAccount();
-            toast.success(t("تم حذف حسابك"));
-            await signOut();
-          } catch (e) {
-            toast.error(userMessage(e, t("تعذر حذف الحساب")));
+          // نسخة على الجهاز قبل الحذف، ومخزنها مختلف عن مخزن البيانات — ما بتتمسحش مع الحساب.
+          const made = await backupFile();
+          await saveLocalBackup(made.file);
+          await deleteMyAccount();
+          toast.success(t("تم حذف حسابك"));
+          await signOut();
+        }}
+      />
+      <DangerFlow
+        open={danger === "clear"}
+        onOpenChange={(o) => !o && setDanger(null)}
+        title={t("مسح النسخة المحفوظة")}
+        warnings={CLEAR_COPY_WARNINGS}
+        word={CLEAR_COPY_WORD}
+        confirmLabel={t("امسح النسخة المحفوظة")}
+        onConfirm={async () => {
+          /**
+           * **مفيش مسح قبل نسخة، ومفيش مسح لو فيه شغل محلي مش متزامن** (٢٠ ديسمبر ٢٠٢٦، مينا).
+           * الترتيب: وقف لو فيه شغل لسه ما اتبعتش ← نسخة على الجهاز ← وبعدها المسح.
+           */
+          if (readQueue(user.id).length > 0 || readWrites(user.id).length > 0) {
+            throw new Error(t("فيه حركات لسه ما اتبعتتش — العملية اتوقفت. امسحها أو ابعتها الأول."));
           }
+          const made = await backupFile();
+          await saveLocalBackup(made.file);
+          if (!made.complete) {
+            toast.warning(t("النسخة الاحتياطية ناقصة (فيها جداول من كاش الموبايل) — محفوظة على الجهاز باسم {name}", { name: made.file.name }), { duration: 12_000 });
+          }
+          clearOfflineMirror(user.id);
+          setDanger(null);
+          toast.success(t("اتمسحت النسخة المحفوظة — جاري إعادة التحميل"));
+          setTimeout(() => window.location.reload(), 600);
         }}
       />
       <DeleteDataDialog open={confirmDelete} onOpenChange={setConfirmDelete} />

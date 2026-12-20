@@ -24,12 +24,92 @@ type Mode = "unknown" | "local" | "sync";
  */
 let mode: Mode = "unknown";
 
+/**
+ * **قرار الشركة بيتحفظ على الجهاز** (٢٠ ديسمبر ٢٠٢٦). من غير الحفظ ده، كل فتحة بتبدأ «مش عارف»
+ * ولازم تسأل السيرفر عن الفريق الأول — يعني نداء سيرفر في كل فتحة، وده اللي مينا رفضه:
+ * «مش عايزين نبعت ده اصلا للسيرفر حاجه ولا ياخذ من السيلفر حاجه».
+ */
+const MODE_KEY = "local-only:v1";
+
+function readStoredMode(): Mode {
+  try {
+    if (typeof localStorage === "undefined") return "unknown";
+    const raw = localStorage.getItem(MODE_KEY);
+    return raw === "1" ? "local" : raw === "0" ? "sync" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/** قرار محفوظ من فتحة سابقة: ما بينزلش لـ«مش عارف» لو قراءة الفريق فشلت. */
+let pinned = false;
+{
+  const stored = readStoredMode();
+  if (stored !== "unknown") {
+    mode = stored;
+    pinned = stored === "local";
+  }
+}
+
 export function setLocalOnly(on: boolean): void {
   mode = on ? "local" : "sync";
+  // القرار المحلي بس هو اللي بيتثبّت: «مزامنة» ممكن ترجع «مش عارف» لو قراءة الفريق فشلت.
+  pinned = on;
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(MODE_KEY, on ? "1" : "0");
+  } catch {
+    /* مش قادر يفتكر: القرار بيفضل للجلسة دي بس */
+  }
 }
 
 export function setTeamUnknown(): void {
+  // قرار محفوظ ما بيترجعش لـ«مش عارف»: قراءة فريق فشلت ≠ الشركة بقت مش معروفة.
+  if (pinned) return;
   mode = "unknown";
+}
+
+/**
+ * **الوضع المحلي = صفر نداءات سيرفر** (٢٠ ديسمبر ٢٠٢٦، قرار مينا: «احنا مش عايزين نبعت ده اصلا
+ * للسيرفر حاجه ولا ياخذ من السيلفر حاجه»).
+ *
+ * الحارس على مستوى `fetch` نفسه، مش على مستوى كل دالة: أي مسار جديد بيتكتب بكرة بيمر من هنا، فما
+ * ينفعش ينسى الشرط. الاستثناء الوحيد: `withNetworkAllowed` — بيتنادى بس للنسخة الاحتياطية اللي
+ * بيطلبها المستخدم بنفسه (درايف).
+ */
+export class LocalOnlyNetworkError extends Error {
+  constructor() {
+    super("local-only: مفيش نداءات سيرفر في وضع الشركة ذات المستخدم الواحد");
+    this.name = "LocalOnlyNetworkError";
+  }
+}
+
+let allowDepth = 0;
+
+/** استثناء صريح ومحدود: العمليات اللي المستخدم طلبها بنفسه (نسخة درايف). */
+export function withNetworkAllowed<T>(fn: () => Promise<T>): Promise<T> {
+  allowDepth += 1;
+  return fn().finally(() => {
+    allowDepth -= 1;
+  });
+}
+
+/** هل النداء ده مسموح دلوقتي؟ (بيتستخدم في الحارس وفي التست). */
+export function networkBlockedNow(): boolean {
+  return mode === "local" && allowDepth === 0;
+}
+
+let guardInstalled = false;
+
+export function installLocalOnlyNetworkGuard(): void {
+  if (guardInstalled) return;
+  const g = globalThis as unknown as { fetch?: typeof fetch };
+  if (typeof g.fetch !== "function") return;
+  const real = g.fetch.bind(globalThis);
+  guardInstalled = true;
+  g.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    if (networkBlockedNow()) return Promise.reject(new LocalOnlyNetworkError());
+    return real(input, init);
+  }) as typeof fetch;
 }
 
 export function isLocalOnly(): boolean {

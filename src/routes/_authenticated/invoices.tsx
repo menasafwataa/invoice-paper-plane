@@ -18,6 +18,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useOnlineNow } from "@/lib/offline-status";
 import { queuedEditIds } from "@/lib/offline-queue";
+import { isLocalOnly } from "@/lib/local-only";
 import { usePendingQueue } from "@/lib/pending";
 import { SearchBox } from "@/components/app/SearchBox";
 import { DateField } from "@/components/app/DateField";
@@ -137,6 +138,15 @@ function InvoicesPage() {
   const allInvoices = fullHistory.data;
   const onlineNow = useOnlineNow();
   const pendingInvoices = usePendingInvoices();
+  /**
+   * **المستندات المحلية بتتعرض محفوظة** (٢٠ ديسمبر ٢٠٢٦): في الشركة ذات المستخدم الواحد مفيش إرسال،
+   * فالكارت البرتقالي «بانتظار الإرسال» وسطر «هتتبعت لوحدها» و«جرّب تاني» مش مكانهم — المستند محفوظ
+   * على الجهاز وخلاص. الأرقام ما بتتغيّرش: نفس الصف ونفس القيمة.
+   */
+  const localIds = useMemo(
+    () => new Set(pendingInvoices.filter((p) => p.local).map((p) => p.id)),
+    [pendingInvoices],
+  );
   // Nothing saved on the device and no answer from the server: an empty list here is not "none".
   const notLoaded = useNotLoaded("invoices_page");
   // The newest 300 are fetched on every visit; the full history streams in behind them. Take both,
@@ -426,7 +436,7 @@ function InvoicesPage() {
         </div>
       )}
       <div className="mt-3 space-y-2">
-        {sorted.slice(0, shown).map((inv) => ("pending" in inv ? (
+        {sorted.slice(0, shown).map((inv) => ("pending" in inv && !localIds.has(inv.id) ? (
           <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3.5 dark:bg-amber-950/30">
             <div className="min-w-0 flex-1">
               <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
@@ -480,7 +490,7 @@ function InvoicesPage() {
                 {INVOICE_TYPE_LABELS[inv.invoice_type]}
               </span>{" "}
               <BranchBadge id={inv.branch_id} branches={branchView.branches} multi={branchView.multi} />
-              {pendingEdits.has(inv.id) && (
+              {!isLocalOnly() && pendingEdits.has(inv.id) && (
                 <>
                   {" "}
                   <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">

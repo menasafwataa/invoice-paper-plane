@@ -40,6 +40,12 @@ export type PendingInvoice = Invoice & {
   lastErrorRaw?: string | undefined;
   /** It stopped retrying and is waiting for him. */
   stuck?: boolean | undefined;
+  /**
+   * **محفوظ على الجهاز، مش «بانتظار الإرسال»** (٢٠ ديسمبر ٢٠٢٦، مينا: «مش عايزين حاجه تترسل اصلا»).
+   * في الشركة ذات المستخدم الواحد مفيش طابور إرسال: المستند بيتحفظ ويبقى محفوظ، والشاشة ما تقولش
+   * «هيتبعت» ولا «مش بيتبعت».
+   */
+  local?: boolean | undefined;
 };
 
 /**
@@ -64,6 +70,7 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     lastError: q.lastError,
     lastErrorRaw: q.lastErrorRaw,
     stuck: q.stuck,
+    local: q.local,
     number: q.invoice.number ?? null,
     invoice_type: q.invoice.invoice_type,
     party_id: q.invoice.party_id,

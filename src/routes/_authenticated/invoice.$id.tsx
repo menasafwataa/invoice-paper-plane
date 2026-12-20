@@ -40,6 +40,7 @@ import { Button } from "@/components/ui/button";
 import { applyQueuedPaymentWrites, asEditedInvoice, pendingAsInvoices, usePendingQueue, usePendingWrites } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
+import { isLocalOnly } from "@/lib/local-only";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { paidPartLabel } from "@/lib/paid-parts";
 
@@ -803,7 +804,7 @@ function InvoiceDetail() {
         </div>
       ))}
 
-      {queuedEdit && (
+      {queuedEdit && !isLocalOnly() && (
         <div className="mt-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
           <p>{t("التعديل محفوظ على الجهاز ولسه ماوصلش للسيرفر. اللي على الشاشة هو اللي كتبته، والفاتورة على السيرفر هتتحدّث لما التعديل يتبعت.")}</p>
           {queuedEdit.lastError && (

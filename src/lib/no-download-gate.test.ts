@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { setLocalOnly } from "./local-only";
+import { installLocalOnlyNetworkGuard, setLocalOnly } from "./local-only";
 
 /**
  * حارس «مفيش بوابة تنزيل ومفيش سحب فواتير في الشركة ذات المستخدم الواحد» (٢٠ ديسمبر ٢٠٢٦).
@@ -43,16 +43,39 @@ describe("مفيش سحب فواتير في الشركة ذات المستخدم
     expect(guards).toBeGreaterThanOrEqual(4);
   });
 
-  it("وقت التشغيل: الوضع المحلي ما بينداش أي طلب شبكة", async () => {
+  it("وقت التشغيل: الوضع المحلي ما بينداش أي طلب شبكة — على مستوى التطبيق", async () => {
+    /**
+     * الحارس على `fetch` نفسه، فالاختبار بيعدّ النداءات تحته: أي مسار — فواتير، عملاء، إعدادات،
+     * فريق — لازم يعدّي بصفر نداءات في الوضع المحلي.
+     */
+    let calls = 0;
+    const realFetch = globalThis.fetch;
+    (globalThis as unknown as { fetch: unknown }).fetch = () => {
+      calls += 1;
+      return Promise.reject(new Error("blocked in test"));
+    };
+    installLocalOnlyNetworkGuard();
     setLocalOnly(true);
-    const fetchSpy = vi.spyOn(globalThis, "fetch" as never).mockImplementation((() =>
-      Promise.reject(new Error("no network in local-only"))) as never);
-    const { downloadInvoicesInBackground } = await import("./data");
-    await expect(downloadInvoicesInBackground("user-1")).resolves.toBe(true);
-    expect(fetchSpy).not.toHaveBeenCalled();
-    fetchSpy.mockRestore();
+    const { settingsQuery, partiesQuery, invoicesQuery, teamQuery } = await import("./data");
+    // كل نداء بسقف قصير: اللي بيستنى شبكة (مش موجودة هنا) ما يعلّقش التست، والمهم إنه ما وصلش.
+    const within = (p: unknown) =>
+      Promise.race([Promise.resolve(p).catch(() => undefined), new Promise((r) => setTimeout(r, 600))]);
+    for (const run of [
+      () => settingsQuery().queryFn?.({} as never),
+      () => partiesQuery("customers").queryFn?.({} as never),
+      () => invoicesQuery().queryFn?.({} as never),
+      () => teamQuery().queryFn?.({} as never),
+    ]) {
+      await within(run());
+    }
+    expect(calls).toBe(0);
+    // والحارس مش مقفول على الكل: بره الوضع المحلي النداء بيعدّي.
     setLocalOnly(false);
-  });
+    await fetch("https://example.test").catch(() => undefined);
+    expect(calls).toBe(1);
+    (globalThis as unknown as { fetch: unknown }).fetch = realFetch;
+    setLocalOnly(false);
+  }, 20_000);
 });
 
 describe("مفيش شاشة «البيانات لسه بتنزّل»", () => {

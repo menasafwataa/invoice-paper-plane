@@ -3,6 +3,10 @@ import { createRouter } from "@tanstack/react-router";
 import { NeedsConnectionError } from "@/lib/offline-errors";
 import { routeTree } from "./routeTree.gen";
 import { watchNavigation } from "./lib/nav-timing";
+import { installLocalOnlyNetworkGuard } from "./lib/local-only";
+
+// الوضع المحلي = صفر نداءات سيرفر: الحارس بيتركب قبل أي شاشة.
+installLocalOnlyNetworkGuard();
 
 export const getRouter = () => {
   // One client per request: a module-level QueryClient leaks cached data between SSR requests.
