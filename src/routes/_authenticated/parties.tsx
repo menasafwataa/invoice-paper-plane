@@ -342,8 +342,6 @@ function PartiesBody() {
       if (value === undefined || value === null || !Number.isFinite(Number(value))) continue;
       map.set(args.id, Number(value));
     }
-    // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦) — بيتشال بعد ما نعرف الأرقام.
-    console.log("[DBG-balance] queue", { kind, rows: rows.length, partyWrites: map.size, map: [...map.entries()] });
     return map;
   }, [pendingWrites, kind, openingStamp]);
   const role = team?.me?.role ?? null;
@@ -588,8 +586,6 @@ function PartiesBody() {
     const m = new Map<string, number>();
     for (const p of parties) {
       const out = round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id)));
-      // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦)
-      console.log("[DBG-memo]", { pid: p.id, stored: p.opening_balance, pending: pendingOpening.get(p.id), out });
       m.set(p.id, out);
     }
     return m;
@@ -831,37 +827,6 @@ function PartiesBody() {
       <div className="mt-2 space-y-2">
         {list.slice(0, shownRows).map((p) => {
           const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id));
-          // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦) — القيمة اللي بتتحط في مكوّن المبلغ.
-          console.log("[DBG-row]", {
-            pid: p.id,
-            stored: p.opening_balance,
-            mapHas: balMap.map.get(`${partyType}:${p.id}`) ?? null,
-            withOpening: balMap.withOpening,
-            pending: pendingOpening.get(p.id),
-            out: bal,
-          });
-          // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦) — بيتشال بعد ما نعرف الأرقام.
-          {
-            const dbgUid = storedUserId();
-            const dbgRows = dbgUid ? readWrites(dbgUid) : [];
-            const dbgParty = dbgRows.find((w) => w.op === "party") as
-              | { op?: string; args?: { kind?: string; id?: string | null } }
-              | undefined;
-            console.log("[DBG]", {
-              uid: dbgUid,
-              rawLen: dbgRows.length,
-              mapSize: pendingOpening.size,
-              forId: pendingOpening.get(p.id),
-              op: dbgParty?.op,
-              kind: dbgParty?.args?.kind,
-              argId: dbgParty?.args?.id,
-              pid: p.id,
-              stored: p.opening_balance,
-              withOpening: balMap.withOpening,
-              balMapHas: balMap.map.get(`${partyType}:${p.id}`) ?? null,
-              displayed: bal,
-            });
-          }
           return (
             <div
               key={p.id}

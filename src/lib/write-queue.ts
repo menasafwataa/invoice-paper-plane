@@ -639,11 +639,8 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
         created_at: new Date().toISOString(),
       } as Payment).catch(() => undefined);
     }
-    // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦): ترتيب الكتابة مقابل الرسم.
-    console.log("[DBG before-write]", readWrites(uid).length, w.op);
     const parked = writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
     // التخزين رفض: الحركة **مش** على الجهاز. بنقولها صريح بدل ما نرجّع «queued» كدبة.
-    console.log("[DBG after-write]", readWrites(uid).length, w.op, parked);
     if (!parked) throw new Error("storage full: the move is not on the device");
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
     // **الطابور هو المُرسِل الوحيد.** الحدث اللي فوق (`oqueue-flush`) بيبدأ دورة الإرسال في التو،
