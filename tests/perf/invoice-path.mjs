@@ -141,6 +141,9 @@ const main = async () => {
       try { new PerformanceObserver((l) => { for (const e of l.getEntries()) window.__long.push({ start: Math.round(e.startTime), dur: Math.round(e.duration) }); }).observe({ entryTypes: ["longtask"] }); } catch {}
     `;
     await S("Page.addScriptToEvaluateOnNewDocument", { source: instrument });
+    // تخانة معالجة ٤× — بتكبّر الفرق بين بناءين فوق ضوضاء الجهاز (اللي بتدّي ٨٦–٣٧١ مللي لنفس البناء).
+    const CPU = Number(arg("cpu", 1));
+    if (CPU > 1) await S("Emulation.setCPUThrottlingRate", { rate: CPU });
     await S("Profiler.enable");
     await S("Profiler.setSamplingInterval", { interval: 500 });
 
@@ -207,10 +210,91 @@ const main = async () => {
       });
     };
 
-    await runPhase("invoices-list", "/invoices", "الفواتير");
-    await runPhase("new-invoice", "/new-invoice", "الصنف", { typeItems: 7 });
-    await runPhase("back-to-list", "/invoices", "الفواتير");
-    await runPhase("parties", "/parties", "العملاء");
+    /**
+     * فتح «فاتورة بيع» بضغطة حقيقية من الرئيسية (انتقال SPA، مش تحميل صفحة جديد).
+     *
+     * الفريق التاني قاس نفس الحالة: أول فتح ٣٦٠ مللي long task، التاني ١١٦، والسخن ٩٨.
+     * هنا بنقيس نفس التلاتة وبنفصل تحميل الشانك عن الشغل المتزامن.
+     */
+    const runClickOpen = async (name, label) => {
+      await S("Profiler.start");
+      const started = await evaluate(`(() => {
+        if (!document.body) return { ok: false };
+        const el = [...document.querySelectorAll("a,button")].find((x) => x.textContent.trim().startsWith(${JSON.stringify(label)}));
+        if (!el) return { ok: false };
+        window.__t0 = performance.now();
+        window.__long = [];
+        el.click();
+        return { ok: true };
+      })()`);
+      const ready = await evaluate(`(async () => {
+        const until = Date.now() + 30000;
+        while (Date.now() < until) {
+          const labels = [...document.querySelectorAll("p.lbl")].filter((p) => p.textContent.trim() === "الصنف");
+          if (labels.length) return Math.round(performance.now() - window.__t0);
+          await new Promise((r) => setTimeout(r, 20));
+        }
+        return -1;
+      })()`);
+      await evaluate(`(async () => {
+        let last = performance.now();
+        const obs = new PerformanceObserver(() => { last = performance.now(); });
+        try { obs.observe({ entryTypes: ["longtask"] }); } catch {}
+        const t = performance.now();
+        while (performance.now() - t < 15000) {
+          await new Promise((r) => setTimeout(r, 150));
+          if (performance.now() - last > 1000) break;
+        }
+        obs.disconnect();
+        return true;
+      })()`);
+      const { profile } = await S("Profiler.stop");
+      const long = await evaluate(`window.__long ?? []`);
+      const chunks = await evaluate(`performance.getEntriesByType("resource").filter((r) => r.name.indexOf("/assets/") !== -1 && r.name.slice(-3) === ".js").map((r) => ({ f: r.name.split("/").pop(), dur: Math.round(r.duration), size: r.transferSize })).sort((a, b) => b.dur - a.dur).slice(0, 6)`);
+      phases.push({
+        name,
+        clicked: started.ok,
+        clickToReadyMs: ready,
+        longTasks: long.length,
+        maxFreezeMs: long.reduce((m, e) => Math.max(m, e.dur), 0),
+        freezesOver100: long.filter((e) => e.dur >= 100).length,
+        totalLongMs: long.reduce((s, e) => s + e.dur, 0),
+        longest: [...long].sort((a, b) => b.dur - a.dur).slice(0, 3),
+        top: topOf(profile),
+        chunks,
+      });
+    };
+
+    const home = async () => {
+      await S("Page.navigate", { url: `http://127.0.0.1:${SERVE_PORT}/` });
+      await evaluate(`(async () => {
+        const until = Date.now() + 30000;
+        while (Date.now() < until) {
+          if (document.body && document.body.innerText.includes("فاتورة بيع")) return true;
+          await new Promise((r) => setTimeout(r, 150));
+        }
+        return false;
+      })()`);
+      await evaluate(`(async () => {
+        let last = performance.now();
+        const obs = new PerformanceObserver(() => { last = performance.now(); });
+        try { obs.observe({ entryTypes: ["longtask"] }); } catch {}
+        const t = performance.now();
+        while (performance.now() - t < 15000) {
+          await new Promise((r) => setTimeout(r, 150));
+          if (performance.now() - last > 1200) break;
+        }
+        obs.disconnect();
+        return true;
+      })()`);
+    };
+
+    await home();
+    await runClickOpen("open-1-first", "فاتورة بيع");
+    await home();
+    await runClickOpen("open-2-second", "فاتورة بيع");
+    await home();
+    await runClickOpen("open-3-warm", "فاتورة بيع");
 
     if (SHOT) {
       const shot = await S("Page.captureScreenshot", { format: "png" });
