@@ -178,8 +178,9 @@ function RootComponent() {
     let stopped = false;
     const run = async (tries: number) => {
       if (stopped) return;
-      const ok = await pingInstall();
-      if (!ok && tries < 4) setTimeout(() => void run(tries + 1), 4000 * (tries + 1));
+      const outcome = await pingInstall();
+      // **الرفض ما يتعادش** (403/42501): إعادة المحاولة عليه ٤ مرات كانت ٥ طلبات مرفوضة في كل فتح.
+      if (outcome === "retry" && tries < 4) setTimeout(() => void run(tries + 1), 4000 * (tries + 1));
     };
     void run(0);
     const onOnline = () => void pingInstall();

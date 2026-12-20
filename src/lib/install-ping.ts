@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { deviceId } from "@/lib/device-id";
+import { activeCompanyId } from "@/lib/scope";
 
 const fromAny = (table: string) => (supabase.from as unknown as (t: string) => any)(table);
 
@@ -32,20 +33,50 @@ export function appVersion(): string {
  * out with no signed-in user, `my_company_id()` comes back empty and the database refuses it — which
  * is exactly why the counter stayed at zero on the first build.
  */
-export async function pingInstall(): Promise<boolean> {
+/**
+ * نتيجة المحاولة: **اتكتبت** · **جرّب تاني** (لسه مفيش جلسة/شركة، أو الشبكة وقعت) · **بلاش** (رفض صلاحيات).
+ *
+ * الرفض (403 / `42501`) مش خطأ شبكة: إعادة المحاولة عليه ٥ مرات في كل فتح كانت بتبعت ٥ طلبات
+ * مرفوضة على شبكة ضعيفة من غير أي فايدة (٢٠ ديسمبر ٢٠٢٦).
+ */
+export type PingOutcome = "sent" | "retry" | "stop";
+
+/** هل الخطأ رفض صلاحيات (ما يتعادش) ولا حاجة عابرة (تتعاد)؟ */
+export function pingOutcomeFor(error: unknown): PingOutcome {
+  if (!error) return "sent";
+  const e = error as { code?: string; status?: number; message?: string } | null;
+  const code = String(e?.code ?? "");
+  const status = Number(e?.status ?? 0);
+  const text = String(e?.message ?? "");
+  if (status === 403 || status === 401 || code === "42501" || code === "PGRST301" || /row-level security|permission denied|jwt/i.test(text)) {
+    return "stop";
+  }
+  return "retry";
+}
+
+export async function pingInstall(): Promise<PingOutcome> {
   const id = deviceId();
-  if (!id) return false;
+  if (!id) return "stop";
   try {
     const { data } = await supabase.auth.getSession();
-    if (!data.session) return false;
+    if (!data.session) return "retry";
+    // **الشركة لازم تتبعت**: العمود `company_id` في `install_pings` مش ليه default، والـupsert
+    // كان بيروح من غيرها ⇒ 403 RLS في كل فتح والعدّاد فاضي.
+    const companyId = activeCompanyId();
+    if (!companyId) return "retry";
     const { error } = await fromAny("install_pings").upsert(
-      { device_id: id, platform: platform(), app_version: appVersion(), last_seen_at: new Date().toISOString() },
+      {
+        company_id: companyId,
+        device_id: id,
+        platform: platform(),
+        app_version: appVersion(),
+        last_seen_at: new Date().toISOString(),
+      },
       { onConflict: "company_id,device_id,app_version" },
     );
-    if (error) throw error;
-    return true;
-  } catch {
-    // Silent on purpose: no toast, no console noise, no retry storm here (the caller retries).
-    return false;
+    return pingOutcomeFor(error);
+  } catch (e) {
+    // Silent on purpose: no toast, no console noise. Only a permission refusal stops the retries.
+    return pingOutcomeFor(e);
   }
 }
