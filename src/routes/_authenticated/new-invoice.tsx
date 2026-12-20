@@ -1229,6 +1229,15 @@ function NewInvoice() {
     ...partyItemsQuery(selected?.id ?? ""),
     enabled: !!selected?.id,
   });
+  /**
+   * **فواتير الطرف من عند الطرف، مش بمسح تاريخ الشركة كله** (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * كانت بتفلتر قايمة الفواتير كلها (١٠٧٣٢ على جهازه) في كل رندر بيتغيّر فيه العميل أو الأسعار،
+   * وبتعمل نسخة جديدة لكل صف بيفلتر. النداء ده بيرجّع فواتير الطرف بس (وفيه نسخة على الجهاز
+   * باسمه)، فالشاشة بتشتغل على قايمة بالمئات مش بالآلاف — والفلترة الكاملة فضلت احتياطي لما
+   * النداء ما يكونش جاب حاجة.
+   */
+  const { data: partyOwnInvoices } = useQuery({ ...partyInvoicesQuery(selected?.id ?? ""), enabled: !!selected?.id });
   const partyInvoices = useMemo(() => {
     if (!selected || !partyItems) return [];
     const byInvoice = new Map<string, Invoice["invoice_items"]>();
@@ -1238,10 +1247,9 @@ function NewInvoice() {
       if (list) list.push(it);
       else byInvoice.set(it.invoice_id, [it]);
     }
-    return invoices
-      .filter((i) => i.party_id === selected.id)
-      .map((i) => ({ ...i, invoice_items: byInvoice.get(i.id) ?? [] }));
-  }, [selected, partyItems, invoices]);
+    const rows = partyOwnInvoices && partyOwnInvoices.length > 0 ? partyOwnInvoices : invoices.filter((i) => i.party_id === selected.id);
+    return rows.map((i) => ({ ...i, invoice_items: byInvoice.get(i.id) ?? [] }));
+  }, [selected, partyItems, partyOwnInvoices, invoices]);
   const partyPrices = useMemo(
     // Both sides: a customer's last price for the item, and a supplier's last price for it too.
     () =>
@@ -4716,9 +4724,11 @@ function NewInvoice() {
             placeholder={t("بحث برقم الفاتورة أو الاسم")}
             aria-label={t("بحث في الفواتير")}
           />
+          {/* **قايمة الفواتير كلها ما تدخلش الشاشة وهي مش مفتوحة**: كانت بتتمرر للاستيراد دائمًا،
+              فالشاشة شايلة ١٠٧٣٢ فاتورة في مسار الإدخال وهي مش محتاجاها (٢٠ ديسمبر ٢٠٢٦). */}
           <ImportInvoiceList
             search={importSearch}
-            invoices={invoices}
+            invoices={importOpen ? invoices : []}
             isPurchase={isPurchase}
             onPick={importFrom}
           />
@@ -4739,7 +4749,7 @@ function NewInvoice() {
           />
           <ImportInvoiceList
             search={copySearch}
-            invoices={invoices}
+            invoices={copyOpen ? invoices : []}
             isPurchase={isPurchase}
             onPick={(inv: { id: string }) => {
               setCopyOpen(false);
