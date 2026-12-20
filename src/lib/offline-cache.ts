@@ -848,6 +848,29 @@ function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry): void 
  * تقيل وهو شغال بيه»). The same records are read now, one at a time, with a turn for the browser
  * between each: the first paint happens while the rest of the copy is still coming in.
  */
+/** القوايم اللي **مش** بتتحمّل مع البداية: بتتقرا وقت الحاجة من التخزين. */
+export const LAZY_AT_START = ["invoice_items", "payments", "lines"] as const;
+
+/**
+ * بيحمّل مع البداية القوايم الصغيرة بس. بيرجّع خريطة السجلات اللي اتحمّلت (عشان كاش النسخة يفضل
+ * شغال للقراءات اللي بعدها)، أو null لو مفيش حاجة محفوظة.
+ */
+async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient): Promise<OfflineSnapshot | null> {
+  const lazy = new Set<string>(LAZY_AT_START as readonly string[]);
+  const wanted = (OFFLINE_KEYS as readonly string[]).filter((k) => !lazy.has(k));
+  const loaded: OfflineSnapshot = {};
+  let any = false;
+  for (const name of wanted) {
+    const entry = await entryGet(db, prefix + name);
+    if (!entry) continue;
+    any = true;
+    loaded[name] = entry;
+    hydrateEntry(qc, name, entry);
+  }
+  if (!any) return null;
+  return loaded;
+}
+
 async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
   const db = await openDb();
   if (!db) {
@@ -857,11 +880,20 @@ async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
     return;
   }
   const prefix = entryPrefix(userId);
-  // قراءة واحدة لكل السجلات بدل معاملة لكل سجل: على حساب فيه ٥٥١ سجل ده كان ٥٥١ معاملة
-  // IndexedDB و٥٥١ دورة في الـevent loop قبل ما الشاشة تخلص — وهو اللي كان بيتحسب في بروفايل
-  // شاشة العملاء (٢٥٦ + ١٨٧ + ١٠٨). القراءة نفسها رخيصة؛ اللي كان غالي هو العدد.
-  const snap = await entriesRead(db, prefix);
-  if (!snap || Object.keys(snap).length === 0) return;
+  /**
+   * **القوايم الثقيلة ما بتتحمّلش مع البداية** (٢٠ ديسمبر ٢٠٢٦، مينا: «في موبايلات مع المناديب أقل
+   * من كده… عايزين نقلل ده خالص»).
+   *
+   * كان البداية بتقرا **كل** سجلات المستخدم (نسخة لكل فاتورة، نسخة لكل طرف، القوايم الكبيرة) وتحوّل
+   * اللي فيها لكاش الاستعلامات: ٦٧ ألف سطر بنود و٣٣٠٠ سند و١٠٧٣٢ فاتورة في الذاكرة قبل أول شاشة.
+   *
+   * دلوقتي البداية بتحمّل بس اللي أول شاشة محتاجاه (الأطراف والإعدادات والأصناف والفواتير رؤوس).
+   * البنود والسندات بيتقراوا **وقت الحاجة** من التخزين: أي شاشة تطلبهم بتقراهم من نسختهم المحفوظة،
+   * ومش بيقعدوا في الذاكرة قبل كده.
+   */
+  const start = await hydrateAtStart(db, prefix, qc);
+  if (!start) return;
+  const snap = start;
   // والحقن في الكاش على دفعات: الشاشة بتاخد دورها بين كل دفعة والتانية، مش بعد كل سجل.
   const names = Object.keys(snap);
   const CHUNK = 40;

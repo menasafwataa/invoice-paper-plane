@@ -48,13 +48,14 @@ describe("أول رسم من النسخة المحفوظة", () => {
     const src = read("src/lib/offline-cache.ts");
     const hydrate = src.slice(src.indexOf("async function hydrateSnapshot"));
     const body = hydrate.slice(0, hydrate.indexOf("\n}"));
-    // دفعات، ومع كل دفعة دور للرسم. (كان سجل سجل — ٥٥١ دورة في الـevent loop على حساب مينا،
-    // وكل واحدة بتتحسب ~٤ مللي بعد التكرار العميق، يعني ~٢ ثانية قبل ما الشاشة تخلص. الفحص
-    // المهم هو إن الرسم بياخد دوره جوّه التحميل، مش إن الدور ده لكل سجل بالظبط.)
-    expect(body).toMatch(/entriesRead\(db, prefix\)/);
-    expect(body).toMatch(/const CHUNK = \d+/);
-    expect(body).toMatch(/setTimeout\(resolve, 0\)/);
-    expect(body).not.toMatch(/await entryGet\(db, key\)/);
+    // ٢٠ ديسمبر ٢٠٢٦: القوايم الثقيلة (البنود والسندات) بقت بتتقرا وقت الحاجة، والبداية بتحمّل
+    // قايمة صغيرة بالاسم. الفحص المهم زي ما هو: مفيش قراءة لكل السجلات قبل أول رسم.
+    expect(src).toContain("const start = await hydrateAtStart(db, prefix, qc);");
+    const helper = src.slice(src.indexOf("async function hydrateAtStart"));
+    const helperBody = helper.slice(0, helper.indexOf("\n}"));
+    expect(helperBody).toContain("LAZY_AT_START");
+    expect(helperBody).not.toContain("entriesRead(");
+    expect(src).toContain('export const LAZY_AT_START = ["invoice_items", "payments", "lines"] as const;');
     // والقراءة الكاملة (read) فضلت للحالة القديمة بس: سجل واحد في localStorage، مش مسار الموبايل
     expect(body).toMatch(/if \(!db\) \{/);
     expect(body.indexOf("if (!db)")).toBeLessThan(body.indexOf("await read(userId)"));
