@@ -184,7 +184,9 @@ function AppLayout() {
       trimHeavyMemory({
         releaseSnapshot: () => releaseSnapshotCache(),
         dropQueries: () => {
-          for (const key of ["invoices", "invoices_page", "invoices_recent", "invoice_items", "payments", "product_stock"]) {
+          // الثقيل: الفواتير · بنودها (٦٧ ألف سطر) · السندات · المخزون · وكل فاتورة مفتوحة
+          // محفوظة لوحدها ببنودها. الشاشة اللي محتاجة حاجة منهم بتقراها تاني من التخزين.
+          for (const key of ["invoices", "invoices_page", "invoices_recent", "invoice_items", "payments", "product_stock", "invoice", "returns_of", "party_invoices", "party_items"]) {
             qc.removeQueries({ queryKey: [key], exact: false });
           }
         },

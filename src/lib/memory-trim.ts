@@ -14,8 +14,14 @@ export interface MemoryNumbers {
   limitMB: number;
 }
 
-/** السقف اللي فوقه بنفضّي: أقل من نص سقف الـWebView على موبايل ٢ جيجا. */
-export const TRIM_ABOVE_MB = 220;
+/**
+ * السقف اللي فوقه بنفضّي: **١٥٠ ميجا** (٢٠ ديسمبر ٢٠٢٦، مينا: «في موبايلات بتبقى مع المناديب أقل
+ * من كده… عايزين نقلل ده خالص»). الهدف إن البرنامج يشتغل على موبايل ١ جيجا، مش ٢.
+ */
+export const TRIM_ABOVE_MB = 150;
+
+/** بنفضّي بدري شوية، مش لما نوصل للسقف: ٧٥٪ منه. */
+export const TRIM_AT_MB = Math.round(TRIM_ABOVE_MB * 0.75);
 
 export function memoryNowMB(): MemoryNumbers | null {
   try {
@@ -30,7 +36,7 @@ export function memoryNowMB(): MemoryNumbers | null {
   }
 }
 
-export function overMemoryLimit(now: MemoryNumbers | null, limit = TRIM_ABOVE_MB): boolean {
+export function overMemoryLimit(now: MemoryNumbers | null, limit = TRIM_AT_MB): boolean {
   return !!now && now.usedMB > limit;
 }
 

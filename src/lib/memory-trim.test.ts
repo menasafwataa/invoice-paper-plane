@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { readOfflineEntry, releaseSnapshotCache, resetOfflineCacheForTests, snapshotCacheKeys, writeOfflineEntry } from "./offline-cache";
-import { overMemoryLimit, trimHeavyMemory, TRIM_ABOVE_MB } from "./memory-trim";
+import { overMemoryLimit, trimHeavyMemory, TRIM_ABOVE_MB, TRIM_AT_MB } from "./memory-trim";
 import type { Invoice, Payment } from "./types";
 
 /**
@@ -63,9 +63,11 @@ describe("نسخة الجهاز في الذاكرة", () => {
 });
 
 describe("حد الذاكرة", () => {
-  it("بيقول إمتى نفضّي", () => {
-    expect(overMemoryLimit({ usedMB: TRIM_ABOVE_MB + 1, limitMB: 1964 })).toBe(true);
-    expect(overMemoryLimit({ usedMB: TRIM_ABOVE_MB - 1, limitMB: 1964 })).toBe(false);
+  it("السقف ١٥٠ والتفضية بتبدأ قبل ما نوصل له (٧٥٪)", () => {
+    expect(TRIM_ABOVE_MB).toBeLessThanOrEqual(150);
+    expect(TRIM_AT_MB).toBeLessThan(TRIM_ABOVE_MB);
+    expect(overMemoryLimit({ usedMB: TRIM_AT_MB + 1, limitMB: 1024 })).toBe(true);
+    expect(overMemoryLimit({ usedMB: TRIM_AT_MB - 1, limitMB: 1024 })).toBe(false);
     expect(overMemoryLimit(null)).toBe(false);
   });
 
