@@ -374,6 +374,8 @@ function ReportsBody() {
       t("المبيعات قبل الخصم: {v0}\nخصم البنود: {v1}\nمنها عروض الكميات: {v2}\nخصم الفاتورة: {v3}\nمصاريف إضافية: {v4}\n", { v0: moneyWithCurrency(r.grossSales, settings), v1: moneyWithCurrency(r.lineDiscounts, settings), v2: moneyWithCurrency(r.promoDiscounts, settings), v3: moneyWithCurrency(r.discounts, settings), v4: moneyWithCurrency(r.extras, settings) }) +
       (r.bonusValue > 0 ? t("بونص مجاني (بقيمة البيع): {v0}\n", { v0: moneyWithCurrency(r.bonusValue, settings) }) : "") +
       t("بيع: {v0}\nمرتجع: {v1}\nصافي البيع: {v2}\n", { v0: moneyWithCurrency(r.sales, settings), v1: moneyWithCurrency(r.returns, settings), v2: moneyWithCurrency(netSales, settings) }) +
+      // **الضريبة جزء من اللي اتحصّل مش دخل** (٢٠ ديسمبر ٢٠٢٦): السطر ده تحت صافي البيع بيقولها صريح.
+      (Math.abs(r.tax) > 0.005 ? t("منها ضريبة: {v0}\n", { v0: moneyWithCurrency(r.tax, settings) }) : "") +
       t("صافي المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: moneyWithCurrency(r.purchases, settings), v1: moneyWithCurrency(r.expenses, settings) }) +
       t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: moneyWithCurrency(r.collections, settings), v1: moneyWithCurrency(r.supplierPaid, settings) }) +
       t("الربح الإجمالي: {v0}\nصافي الربح: {v1}\nعدد فواتير البيع: {count}", {
@@ -409,7 +411,7 @@ function ReportsBody() {
     { label: t("منه: عروض الكميات"), value: r.promoDiscounts, icon: TrendingDown, cls: "text-warning", link: sales },
     { label: t("بونص مجاني (بقيمة البيع)"), value: r.bonusValue, icon: TrendingDown, cls: "text-warning", link: sales },
     { label: t("خصم الفاتورة"), value: r.discounts, icon: TrendingDown, cls: "text-warning", link: sales },
-    { label: t("مصاريف إضافية (دخل)"), value: r.extras, icon: Banknote, cls: "text-info", link: sales },
+    { label: t("مصاريف إضافية"), value: r.extras, icon: Banknote, cls: "text-info", link: sales },
     // كل كارت بيفتح نوعه: «مرتجع» (بيع) كان بيفتح بيع + شراء، و«مرتجع الشراء» بيفتح مشتريات + مرتجع
     // شراء — الرقم في الكارت والقايمة اللي بيفتحها كانوا رقمين.
     { label: t("مرتجع"), value: r.returns, icon: TrendingDown, cls: "text-destructive", link: inv("sale_return") },
@@ -502,6 +504,7 @@ function ReportsBody() {
           [t("الفترة"), periodLabel],
           ...metrics.map((m) => [m.label, m.value === null ? t("غير متاح") : m.value] as [string, string | number]),
           [t("صافي البيع"), netSales],
+          ...(Math.abs(r.tax) > 0.005 ? [[t("منها ضريبة"), r.tax] as [string, string | number]] : []),
           [t("الربح الإجمالي"), profitIsUnknown(r.grossProfit, r.uncostedLines) ? t("مش معروف") : r.grossProfit],
           [t("صافي الربح (بعد المصروفات)"), r.netProfit],
           [t("عدد فواتير البيع"), r.count],
@@ -614,6 +617,10 @@ function ReportsBody() {
       <Link to="/invoices" search={sales.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{t("صافي البيع")}</p>
         <p className="mt-1 font-display text-3xl font-extrabold"><Money value={netSales} settings={settings} /></p>
+        {/* **الضريبة جزء من اللي اتحصّل مش دخل** (٢٠ ديسمبر ٢٠٢٦): كانت بتظهر كسطر «مصاريف إضافية (دخل)». */}
+        {Math.abs(r.tax) > 0.005 && (
+          <p className="mt-1 text-xs opacity-80">{t("منها ضريبة: {v}", { v: moneyWithCurrency(r.tax, settings) })}</p>
+        )}
         <p className="mt-1 text-xs opacity-80">{r.count}  {t("فاتورة بيع")} — {t("اضغط تشوفهم")}</p>
       </Link>
       )}
