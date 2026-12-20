@@ -436,7 +436,11 @@ function InvoicesPage() {
         </div>
       )}
       <div className="mt-3 space-y-2">
-        {sorted.slice(0, shown).map((inv) => ("pending" in inv && !localIds.has(inv.id) ? (
+        {/* **الوضع المحلي: مفيش «بانتظار الإرسال»** (٢٠ ديسمبر ٢٠٢٦، مينا: شارة «هتتبعت لوحدها» على
+            مستندات في برنامج محلي بالكامل). الشركة ذات المستخدم الواحد مفيش فيها إرسال خالص، فكل
+            مستند محفوظ نهائي — حتى الصفوف القديمة اللي في الطابور من قبل التحول وما اتعلمتش `local`.
+            الحكم على الوضع مش على علامة الصف: في الوضع المحلي كل صف محفوظ. */}
+        {sorted.slice(0, shown).map((inv) => ("pending" in inv && !isLocalOnly() && !localIds.has(inv.id) ? (
           <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3.5 dark:bg-amber-950/30">
             <div className="min-w-0 flex-1">
               <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
