@@ -852,10 +852,20 @@ export function downloadInvoicesInBackground(uid: string, onlyMine: string | nul
     }
   })();
   // الـsingleton بيتفضّى **بعد** ما التنزيل يستقر، مش قبل كده.
-  invoicesBackground = run.finally(() => {
+  const settled = run.finally(() => {
     invoicesBackground = null;
   });
-  return invoicesBackground;
+  invoicesBackground = settled;
+  /**
+   * السقف بيوقف **الوعد اللي الشاشة مستنيا** كمان: الصفحة اللي في الطيران مش معاها signal (الـquery
+   * بتاع الصفحة مالوش signal)، فالإلغاء بيوصل عند حدود الصفحة الجاية. لو الصفحة دي ما رجعتش أبدًا،
+   * `run` ما بيستقرش، والـsingleton يتفضل محجوز للجلسة كلها ووضع التنزيل يفضل شغّال. المنافسة دي
+   * بتفكّ الانتظار؛ والتنزيل نفسه بيتوقف عند أول صفحة تخلص.
+   */
+  return Promise.race([
+    settled,
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), INVOICES_DOWNLOAD_CAP_MS + 1_000)),
+  ]);
 }
 
 export const invoicesQuery = () =>

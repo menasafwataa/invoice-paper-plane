@@ -111,7 +111,7 @@ describe("الكتابة على قايمة الفواتير واحدة", () => {
   it("سقف التنزيل بيوقف التنزيل فعلًا (AbortSignal) والـsingleton ما بيتفضاش قبل ما يستقر", () => {
     const src = read("src/lib/data.ts");
     expect(src).toContain("stop.signal");
-    expect(src).toContain("invoicesBackground = run.finally(");
+    expect(src).toContain("const settled = run.finally(");
     expect(src).not.toContain("const rows = await Promise.race([");
   });
 
@@ -121,10 +121,22 @@ describe("الكتابة على قايمة الفواتير واحدة", () => {
     expect(src).toContain("const capped =");
   });
 
-  it("التمييز «مين بيقرا» مش «أنهي مفتاح»", () => {
+  it("التمييز بعدد المستمعين على المفتاح، مش علم عام", () => {
     const src = read("src/lib/offline-cache.ts");
-    expect(src).toContain("setWalkRead");
+    expect(src).toContain("getObserversCount");
+    expect(src).not.toContain("let walkRead = false;");
     expect(src).toContain("downloadMode && isWalkRead(key)");
+  });
+
+  it("توست النجاح ما بيدّعيش إن تاريخ الفواتير نزل", () => {
+    const src = read("src/lib/warmup.ts");
+    expect(src).toContain("تاريخ الفواتير لسه بينزل");
+    expect(src).not.toContain('t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت.")');
+  });
+
+  it("السقف بيفكّ الوعد اللي الشاشة مستنيا حتى لو الصفحة الجارية ما رجعتش", () => {
+    const src = read("src/lib/data.ts");
+    expect(src).toContain("Promise.race([\n    settled,");
   });
 
   it("النسخة التلقائية بتستنى سكون الدورة", () => {

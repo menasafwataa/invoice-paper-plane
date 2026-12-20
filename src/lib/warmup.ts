@@ -44,7 +44,7 @@ import {
   type StepTrace,
 } from "./download-stats";
 import type { OfflineKey } from "./offline-cache";
-import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode, setWalkRead } from "./offline-cache";
+import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode, setWalkClient } from "./offline-cache";
 import { t } from "./i18n";
 import { lastNavigationAt } from "./nav-timing";
 
@@ -569,7 +569,7 @@ export async function startWarmUp(
   // page on a slow link, and losing it is what left the phone without a customer list.
   setDownloadMode(true);
   // الدورة بتقول مفاتيحها: التمديد بيهم بس، مش لكل قراءة في البرنامج.
-  setWalkRead(false);
+  setWalkClient(qc);
   // A fresh count for this walk: the cap is about what this run puts on the phone.
   resetDownloadBudget();
   // What the link actually carries, once per run: the sizes in the plan for a slow connection are
@@ -653,8 +653,6 @@ export async function startWarmUp(
        * والدورة تتعاد من أولها في كل فتحة.
        */
       let timedOut = false;
-      // القراءة دي جزء من الدورة: هي بس اللي ليها مهلة التنزيل الطويلة.
-      setWalkRead(true);
       await Promise.race([
         step.ensure(qc, userId),
         new Promise<never>((_, reject) =>
@@ -676,7 +674,6 @@ export async function startWarmUp(
         }
         throw e;
       });
-      setWalkRead(false);
       if (timedOut) {
         deferred += 1;
         setState({ ...state, done: state.done + 1, detail: "" });
@@ -791,7 +788,7 @@ export async function startWarmUp(
   } finally {
     // The screens go back to their own short deadline whatever happened here.
     setDownloadMode(false);
-    setWalkRead(false);
+    setWalkClient(null);
   }
   // A run that lost a list is not a finished run, and neither is one that left the heavy downloads
   // for a better connection. Remembering either as finished is how a phone ends up with an empty app
@@ -827,7 +824,7 @@ export async function startWarmUp(
   // الحفظ الجماعي بيكمّل في الخلفية، وما بيمنعش أي شاشة من الفتح.
   void flushOfflineCache(qc, userId).catch(() => undefined);
   // نفس شرط `complete`: خطوة اتلغت معناها إن حاجة ما نزلتش، والرسالة ما تقولش «نزلت».
-  if (complete) toast.success(t("البيانات نزلت على الموبايل — التطبيق هيشتغل من غير نت."));
+  if (complete) toast.success(t("القوايم الأساسية نزلت على الموبايل — التطبيق هيشتغل من غير نت. تاريخ الفواتير لسه بينزل."));
   else if (failedLabels.length)
     // Which list, by name: «الباقي هيكمل» alone hides a table that never landed.
     toast(

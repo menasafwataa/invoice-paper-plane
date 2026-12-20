@@ -1773,15 +1773,26 @@ export function setDownloadMode(on: boolean): void {
  * لـ١٢٠ ثانية، فشاشة بتفتح وهو شغّال كانت تستنى الإجابة الحقيقية بدل ما تاخد نسختها من الجهاز في
  * ٢٠٠ مللي — والنتيجة spinner ١٠-١٥ دقيقة. دلوقتي التمديد للقراءات اللي هي **جزء من الدورة** بس.
  */
-let walkRead = false;
-export function setWalkKeys(_keys: Iterable<string>): void {
-  /* متبقّية للتوافق: التمييز بقى «مين بيقرا» مش «أنهي مفتاح». */
+/**
+ * **مين بيقرا المفتاح ده دلوقتي؟** (٢٠ ديسمبر ٢٠٢٦)
+ *
+ * التمييز لازم يكون لكل نداء، مش علم عام بيتحفظ عبر `await`: العلم العام كان بيخلّي أي قراءة
+ * (حتى قراءة شاشة لمفتاح مش في الدورة) تاخد مهلة ١٢٠ ثانية طول ما أي عامل جوه `ensure`.
+ *
+ * القاعدة: **شاشة مفتوحة مستنية على المفتاح (observers > 0) ⇒ مهلتها العادية. صفر مستمعين ⇒
+ * `ensureQueryData` بتاع الدورة** (اللي ما بيعملش observer) وليه مهلة التنزيل الطويلة.
+ */
+let walkClient: { getQueryCache: () => { find: (o: { queryKey: string[] }) => { getObserversCount: () => number } | undefined } } | null = null;
+export function setWalkClient(client: unknown): void {
+  walkClient = (client ?? null) as typeof walkClient;
 }
-export function setWalkRead(on: boolean): void {
-  walkRead = on;
-}
-export function isWalkRead(_key: string): boolean {
-  return walkRead;
+export function isWalkRead(key: string): boolean {
+  try {
+    const observers = walkClient?.getQueryCache().find({ queryKey: [key] })?.getObserversCount() ?? 0;
+    return observers === 0;
+  } catch {
+    return true;
+  }
 }
 
 export function downloadModeOn(): boolean {
