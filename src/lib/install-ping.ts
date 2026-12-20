@@ -64,17 +64,35 @@ export async function pingInstall(): Promise<PingOutcome> {
     // كان بيروح من غيرها ⇒ 403 RLS في كل فتح والعدّاد فاضي.
     const companyId = activeCompanyId();
     if (!companyId) return "retry";
-    const { error } = await fromAny("install_pings").upsert(
-      {
-        company_id: companyId,
-        device_id: id,
-        platform: platform(),
-        app_version: appVersion(),
-        last_seen_at: new Date().toISOString(),
-      },
-      { onConflict: "company_id,device_id,app_version" },
-    );
-    return pingOutcomeFor(error);
+    // **دالة السيرفر بدل الـupsert المباشر** (٢٠ ديسمبر ٢٠٢٦): الصف اللي بيتعارض معاه الـupsert
+    // مش مرئي للمستخدم تحت سياسة الـSELECT (محتاجة `is_company_admin` و`show_install_stats`)،
+    // فأول ping لشركة بيعدّي والتاني بيرجع 42501 — والعدّاد بيسجل صف واحد لكل جهاز في أحسن حال.
+    // `record_install_ping` SECURITY DEFINER بتعمل نفس الـupsert بصلاحية المالك.
+    const { error } = await supabase.rpc("record_install_ping" as never, {
+      p_company_id: companyId,
+      p_device_id: id,
+      p_platform: platform(),
+      p_app_version: appVersion(),
+    } as never);
+    if (error) {
+      const code = String((error as { code?: string }).code ?? "");
+      // الدالة لسه ما اتنزلتش على القاعدة: بنكمّل بالـupsert القديم بدل ما نقفل العدّاد خالص.
+      if (code === "PGRST202" || code === "42883") {
+        const { error: upsertError } = await fromAny("install_pings").upsert(
+          {
+            company_id: companyId,
+            device_id: id,
+            platform: platform(),
+            app_version: appVersion(),
+            last_seen_at: new Date().toISOString(),
+          },
+          { onConflict: "company_id,device_id,app_version" },
+        );
+        return pingOutcomeFor(upsertError);
+      }
+      return pingOutcomeFor(error);
+    }
+    return "sent";
   } catch (e) {
     // Silent on purpose: no toast, no console noise. Only a permission refusal stops the retries.
     return pingOutcomeFor(e);
