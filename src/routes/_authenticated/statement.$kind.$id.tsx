@@ -610,7 +610,14 @@ function StatementBody() {
         } });
         const done = await settleSave(write);
         if (!done) stillWriting = true;
-        const outcome = await write.catch(() => "saved" as const);
+        /**
+         * **الزرار ما يقفش على «...»** (٢٠ ديسمبر ٢٠٢٦، مينا: سند قبض ٥٠٠ والزرار واقف على «...»).
+         * السقف بتاع `settleSave` كان بيحمي الشاشة من الانتظار، وبعده سطر بيستنى نفس الـpromise
+         * **بلا سقف**: لو الكتابة علّقت (قراءة الجلسة، مخزن بطيء) الزرار يفضل على «...» للأبد
+         * والـ`finally` ما بيوصلش. بعد السقف مفيش استنى تاني: الحركة محفوظة على الجهاز، والباقي
+         * بيكمّل في الخلفية وبيقول كده.
+         */
+        const outcome = done ? await write.catch(() => "saved" as const) : ("saved" as const);
         if (outcome === "queued") queued = true;
       }
       // **مش بنستنى الإبطال**: ده اللي كان بيسيب الزرار على «...» لما الشاشة بتراقب قايمة كبيرة.

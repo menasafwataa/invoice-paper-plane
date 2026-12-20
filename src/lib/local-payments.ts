@@ -1,4 +1,4 @@
-import { readOfflineEntry, writeOfflineEntry, markOfflineStale } from "./offline-cache";
+import { readOfflineEntryNamed, writeOfflineEntryOnly, markOfflineStale } from "./offline-cache";
 import type { Payment } from "./types";
 
 /**
@@ -58,10 +58,13 @@ const partyKey = (partyId: string) => `party_payments:${partyId}`;
 
 /** الصف زي ما هو في نسخة الجهاز: نضيفه في الأول، ونستبدل نفس الـid لو موجود. */
 async function upsertCopy(userId: string, name: string, row: Payment, queryKey: unknown[]): Promise<void> {
-  const saved = await readOfflineEntry<Payment[]>(name, userId).catch(() => undefined);
+  // قراءة الصف نفسه بس (مش النسخة كلها) — ده اللي كان بيوقف شاشة السند ثواني طويلة.
+  const saved = await readOfflineEntryNamed<Payment[]>(userId, name).then((e) => e?.data).catch(() => undefined);
   if (saved !== undefined && !Array.isArray(saved)) return;
   const rows = Array.isArray(saved) ? saved : [];
-  await writeOfflineEntry(userId, name, {
+  // **صف واحد بيتكتب لوحده**: قراءة النسخة كلها هنا كانت بتوقف شاشة السند ٥.٦ ثانية على جهاز
+  // مينا (٢٠ ديسمبر ٢٠٢٦). الصف اللي بيتكتب هو نفس الصف، والمخزن هو نفسه.
+  await writeOfflineEntryOnly(userId, name, {
     data: [row, ...rows.filter((x) => x?.id !== row.id)],
     savedAt: Date.now(),
     queryKey,
@@ -76,7 +79,7 @@ export async function rememberLocalPayment(userId: string, row: Payment): Promis
   if (!userId || !row?.id) return;
   await upsertCopy(userId, PAYMENTS_KEY, row, ["payments"]);
   if (row.party_id) {
-    const partyCopy = await readOfflineEntry<Payment[]>(partyKey(row.party_id), userId).catch(() => undefined);
+    const partyCopy = await readOfflineEntryNamed<Payment[]>(userId, partyKey(row.party_id)).then((e) => e?.data).catch(() => undefined);
     // نسخة طرف مش موجودة ما بتتعملش من صف واحد: كشف بسند واحد بلا تاريخ أسوأ من كشف لسه ما نزلش.
     if (Array.isArray(partyCopy)) await upsertCopy(userId, partyKey(row.party_id), row, ["party_payments", row.party_id]);
   }
@@ -109,12 +112,12 @@ export function markPaymentSyncFailed(userId: string, id: string, reason: string
  */
 export async function migrateQueuedPayments(userId: string, queued: Payment[]): Promise<number> {
   if (!userId || queued.length === 0) return 0;
-  const saved = await readOfflineEntry<Payment[]>(PAYMENTS_KEY, userId).catch(() => undefined);
+  const saved = await readOfflineEntryNamed<Payment[]>(userId, PAYMENTS_KEY).then((e) => e?.data).catch(() => undefined);
   const rows = Array.isArray(saved) ? saved : [];
   const have = new Set(rows.map((r) => r?.id));
   const missing = queued.filter((p) => p?.id && !have.has(p.id));
   if (missing.length === 0) return 0;
-  await writeOfflineEntry(userId, PAYMENTS_KEY, {
+  await writeOfflineEntryOnly(userId, PAYMENTS_KEY, {
     data: [...missing, ...rows],
     savedAt: Date.now(),
     queryKey: ["payments"],

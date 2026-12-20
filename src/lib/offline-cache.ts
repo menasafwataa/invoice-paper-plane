@@ -522,6 +522,60 @@ export async function writeOfflineEntry(
   await writeEntries(userId, snap, [name]);
 }
 
+/**
+ * **صف واحد بالاسم، للمستخدم اللي بنطلبه** (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * `readOfflineEntry` بتحاول تقرا الصف من المخزن، ولو ما لقيتهوش (أو ما عرفتش مين المستخدم من
+ * التخزين في اللحظة دي) بترجع تقرا **النسخة كلها**. على جهاز مينا النسخة آلاف الصفوف، فحفظ سند
+ * واحد كان بيقف **٢٢ ثانية** في القياس (١٠٧٣٢ صف فاتورة + ٣٣٠٠ سند).
+ *
+ * دي قراءة صف واحد بالمعرّف اللي معانا: مفيش رجوع للنسخة كلها، ومفيش تخمين للمستخدم.
+ */
+export async function readOfflineEntryNamed<T = unknown>(
+  userId: string,
+  name: string,
+): Promise<{ data: T; savedAt: number } | undefined> {
+  if (!userId || !name) return undefined;
+  if (wiping) await wiping;
+  const db = await openDb();
+  if (!db) {
+    const snap = await read(userId);
+    const entry = snap[name];
+    return entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
+  }
+  const entry = await entryGet(db, entryPrefix(userId) + name);
+  return entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
+}
+
+/**
+ * **صف واحد بيتكتب لوحده، من غير قراءة النسخة كلها** (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * `writeOfflineEntry` بتقرا النسخة كلها الأول عشان تضيف الصف في الذاكرة كمان. على جهاز مينا النسخة
+ * مش قايمة واحدة: صف لكل فاتورة (`invoice:<id>`) وصف لكل طرف — آلاف الصفوف. قراءتها كلها لحفظ
+ * **سند واحد** وقفت شاشة السند على «...» **٥.٦ ثانية** (مقيسة على شكل نسخته: ١٠٧٣٢ فاتورة +
+ * ٣٣٠٠ سند).
+ *
+ * الكتابة هنا بتلمس الصف المطلوب بس، والنسخة اللي في الذاكرة بتتحدّث في مكانها لو كانت موجودة
+ * (ما بتتمسحش، عشان ما نرجعش نقراها كلها في أول شاشة بعد كده).
+ */
+export async function writeOfflineEntryOnly(userId: string, name: string, entry: OfflineEntry): Promise<void> {
+  if (!userId || !name) return;
+  const db = await openDb();
+  if (!db) {
+    // مفيش IndexedDB: النسخة كلها نص واحد، والكتابة لازم تعدّي عليه.
+    await writeOfflineEntry(userId, name, entry);
+    return;
+  }
+  const ok = await entriesPut(db, entryPrefix(userId), { [name]: entry } as OfflineSnapshot, [name]);
+  if (!ok) {
+    console.warn("offline mirror: the record was not written, the copy stays as it was");
+    return;
+  }
+  if (snapshotCache && snapshotCache.uid === userId) snapshotCache.snap[name] = entry;
+  const marker = await storageMarker(userId);
+  if (snapshotCache && snapshotCache.uid === userId) snapshotCache = { ...snapshotCache, marker };
+}
+
 async function lastUser(): Promise<string | null> {
   const db = await openDb();
   if (db) {
