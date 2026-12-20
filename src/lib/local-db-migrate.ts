@@ -1,4 +1,4 @@
-import { readSavedListLoose, writeOfflineEntry } from "./offline-cache";
+import { readOfflineEntry, readSavedListLoose, writeOfflineEntry } from "./offline-cache";
 import { buildLocalDb, compareWithJs, type SnapshotForDb } from "./local-db";
 import { salesEffect, salesInMonth, salesOnDay } from "./accounting";
 import { cairoMonth, cairoDay } from "./cairo-time";
@@ -115,9 +115,8 @@ export async function migrateToLocalDb(
 
 /** هل الترقية عدّت على الجهاز ده؟ */
 export async function localDbReady(userId: string): Promise<boolean> {
-  const entry = await readSavedListLoose<Record<string, unknown>>(LOCAL_DB_READY_KEY as never).catch(() => undefined);
-  if (Array.isArray(entry) && entry.length > 0) return true;
-  return false;
+  const entry = await readOfflineEntry<{ version?: number }>(LOCAL_DB_READY_KEY).catch(() => undefined);
+  return Boolean(entry && typeof entry === "object" && entry.version);
 }
 
 export { cents as centsForMigration };

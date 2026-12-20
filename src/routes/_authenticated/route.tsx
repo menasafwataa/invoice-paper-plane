@@ -37,6 +37,7 @@ import { clearLocalFlags, flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
+import { startLocalDbMigration } from "@/lib/local-db-start";
 import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange, rememberLocalInvoice } from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
@@ -146,6 +147,9 @@ export const Route = createFileRoute("/_authenticated")({
       recordCopyFreshness(user.id, epoch ?? null);
       markCopyCheckPending(false);
       if (cleared) void context.queryClient.invalidateQueries().catch(() => undefined);
+      // القاعدة المحلية بتتبني لوحدها في الخلفية بعد ما النسخة تبقى على الشاشة. مش شرط لفتح أي
+      // شاشة، وما بتمسحش حاجة: لو فيه أي فرق في رقم العلم ما بيتكتبش والشاشات تفضل على القديم.
+      void startLocalDbMigration(user.id);
     })();
     return { user };
   },
