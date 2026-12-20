@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+import { noteMemorySample } from "@/lib/memory-trim";
 import { totalSideWord } from "@/lib/accounting";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -93,6 +95,17 @@ function ReportsBody() {
   const periodLabel = periodLabelOf(period);
   // Only the period on screen, with its lines: this used to download every invoice and every
   // line ever written (67k rows) and then filter it down to one month on the phone.
+  /**
+   * **قمة الذاكرة على شاشة التقارير** (٢٠ ديسمبر ٢٠٢٦، مينا: «بقلب في أي حاجة… وخاصة في التقارير»).
+   * التقارير بتجمع فواتير وبنود كتير مرة واحدة، والقفلة بتحصل عند **قمة** لحظية مش عند المتوسط.
+   * بنسجّل القمة كل ثانيتين طول ما الشاشة مفتوحة، وبتظهر في سجل التشغيل مع أي «بداية» بعدها.
+   */
+  useEffect(() => {
+    noteMemorySample();
+    const timer = setInterval(() => noteMemorySample(), 2_000);
+    return () => clearInterval(timer);
+  }, []);
+
   const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
   // A sale made with no signal is still today's sale: the report counts it before it is sent,
   // exactly as the invoices list already shows it.

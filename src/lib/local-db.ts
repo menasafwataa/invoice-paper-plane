@@ -47,6 +47,10 @@ CREATE TABLE IF NOT EXISTS products (
   id TEXT PRIMARY KEY, name TEXT, code TEXT, qty REAL, sale_price REAL, cost_price REAL, payload TEXT
 );
 CREATE INDEX IF NOT EXISTS i_inv_date ON invoices(created_at);
+-- ترتيب الصفحة بيفضل ثابت مع الحجم (٢٠ ديسمبر ٢٠٢٦): pageInvoices بترتّب بأربع مفاتيح
+-- (created_at · number_tail · id)، ومن غير فهرس مطابق كان SQLite بيعمل ترتيب كامل لكل صفحة —
+-- ٣٠٨ مللي على ٢٠٠ ألف صف، وبيكبر خطيًا مع العدد. الفهرس ده بيخلّي الترتيب يمشي على الفهرس.
+CREATE INDEX IF NOT EXISTS i_inv_page ON invoices(created_at DESC, number_tail DESC, id DESC);
 CREATE INDEX IF NOT EXISTS i_inv_party ON invoices(party_id);
 CREATE INDEX IF NOT EXISTS i_inv_type ON invoices(type);
 CREATE INDEX IF NOT EXISTS i_inv_day ON invoices(cairo_day);
@@ -233,7 +237,7 @@ export function pageInvoices(db: Database, offset = 0, limit = 50): Invoice[] {
   // الأعلى (واللي مالوش رقم آخر الكل)، وأخيرًا المعرّف — عشان صفحة من القاعدة وصفحة من المصفوفة
   // يبقوا نفس الصفوف بنفس الترتيب، وإلا «عرض المزيد» بيطلع وبيعيد نفس الفاتورة.
   const st = db.prepare(
-    "SELECT payload FROM invoices ORDER BY created_at DESC, (number_tail IS NULL), number_tail DESC, id DESC LIMIT ? OFFSET ?",
+    "SELECT payload FROM invoices ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
   );
   try {
     st.bind([limit, offset]);
