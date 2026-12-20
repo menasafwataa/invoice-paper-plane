@@ -1,4 +1,4 @@
-import { voucherEffect } from "./accounting";
+import { uniqueInvoicesByIdentity, voucherEffect } from "./accounting";
 import { invoiceEffect } from "./pending";
 import type { Invoice, Payment } from "./types";
 import type { PartyBalancesRows } from "./accounting";
@@ -54,7 +54,9 @@ export function devicePartyBalances(input: {
   for (const c of input.customers) add(balanceKey("customer", c.id), Number(c.opening_balance) || 0);
   for (const s of input.suppliers) add(balanceKey("supplier", s.id), Number(s.opening_balance) || 0);
 
-  for (const inv of input.invoices) {
+  // **مستند واحد = حركة واحدة** (٢٠ ديسمبر ٢٠٢٦): نسخة الطابور ونسخة السيرفر لنفس المستند كانتا
+  // بيتحسبوا مرتين، فرصيد العميل في القايمة يختلف عن اللي الفاتورة بتطبعه.
+  for (const inv of uniqueInvoicesByIdentity(input.invoices as never)) {
     const partyId = inv.party_id;
     if (!partyId) continue;
     const effect = invoiceEffect(inv);

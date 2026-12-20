@@ -113,6 +113,37 @@ export function stockSign(type: InvoiceType): 1 | -1 {
  * Party balance. Customer: what they owe us. Supplier: what we owe them.
  * Opening balance + unpaid part of their invoices − returns − payments.
  */
+/**
+ * **مستند واحد = حركة واحدة** (٢٠ ديسمبر ٢٠٢٦): القايمة اللي بتيجي من الجهاز فيها نسخة الطابور ونسخة
+ * السيرفر لنفس المستند بمعرّفين مختلفين (المعرّف المحلي والسيرفر)، والاتنين كانوا بيتحسبوا في الرصيد:
+ * مرتجع اتعدّل من ٥٠ لـ١٠٠ اتخصم ١٥٠، والحساب السابق طلع ٣٥٧٠ بدل ٣٦٢٠.
+ *
+ * المفتاح: النوع + رقم المستند (الفواتير والمرتجعات ليها أرقام؛ السندات لأ فبتفضل بالمعرّف). لو فيه
+ * أكتر من نسخة بناخد اللي الشاشة بتعرضها (نفس معرّف المستند) وإلا الأحدث تعديلًا.
+ */
+export function uniqueInvoicesByIdentity(invoices: Invoice[], preferredId?: string | null): Invoice[] {
+  const keyOf = (inv: Invoice) =>
+    inv.number ? `${inv.invoice_type}:${String(inv.number).trim()}` : `id:${inv.id}`;
+  const kept = new Map<string, Invoice>();
+  for (const inv of invoices) {
+    if (!inv) continue;
+    const key = keyOf(inv);
+    const prev = kept.get(key);
+    if (!prev) {
+      kept.set(key, inv);
+      continue;
+    }
+    if (preferredId && inv.id === preferredId) {
+      kept.set(key, inv);
+      continue;
+    }
+    if (preferredId && prev.id === preferredId) continue;
+    const at = (i: Invoice) => new Date((i as { updated_at?: string }).updated_at ?? i.created_at ?? 0).getTime() || 0;
+    if (at(inv) >= at(prev)) kept.set(key, inv);
+  }
+  return [...kept.values()];
+}
+
 export function partyBalance(
   partyId: string,
   opening: number,
@@ -123,7 +154,7 @@ export function partyBalance(
   let bal = Number(opening) || 0;
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
-  for (const inv of invoices) {
+  for (const inv of uniqueInvoicesByIdentity(invoices)) {
     if (inv.party_id !== partyId) continue;
     if (inv.invoice_type === returnType) bal += returnAccountEffect(inv);
     else if (mainTypes.includes(inv.invoice_type)) bal += Number(inv.total) - Number(inv.paid_amount);
@@ -148,7 +179,7 @@ export function partyBalanceMap(invoices: Invoice[], payments: Payment[]): Map<s
     const key = `${type}:${id}`;
     map.set(key, (map.get(key) ?? 0) + delta);
   };
-  for (const inv of invoices) {
+  for (const inv of uniqueInvoicesByIdentity(invoices)) {
     if (!inv.party_id) continue;
     if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") add("customer", inv.party_id, Number(inv.total) - Number(inv.paid_amount));
     else if (inv.invoice_type === "purchase") add("supplier", inv.party_id, Number(inv.total) - Number(inv.paid_amount));
@@ -351,7 +382,7 @@ export function statementRows(
   // A row with nothing in it is not a movement. One bad row (a queue entry half written, a copy
   // from an older version) used to take the whole statement down with a TypeError, on the screen a
   // man opens to check whether a customer paid: it is skipped here instead.
-  for (const inv of invoices ?? []) {
+  for (const inv of uniqueInvoicesByIdentity((invoices ?? []).filter(Boolean))) {
     if (!inv || inv.party_id !== partyId) continue;
     if (inv.invoice_type === returnType) {
       rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: returnCredit(inv), invoiceId: inv.id });
@@ -1486,7 +1517,36 @@ export function invoiceBalance(
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
   const moves: Array<{ at: number; id: string; isInvoice: boolean; delta: number; number?: string | null }> = [];
+  /**
+   * **مستند واحد = حركة واحدة** (٢٠ ديسمبر ٢٠٢٦، عيب مطبوع المرتجع 10759).
+   *
+   * القايمة اللي بتيجي هنا فيها نسخة الجهاز ونسخة السيرفر لنفس المستند بمعرّفين مختلفين (اللي
+   * اتعمل على التليفون بياخد معرّف محلي، والسيرفر بيرجّع نفس الرقم بمعرّف تاني). الحركتين كانوا
+   * بيتحسبوا: مرتجع اتعدّل من ٥٠ لـ١٠٠ اتخصم ١٥٠ — والحساب السابق طلع ٣٥٧٠ بدل ٣٦٢٠.
+   *
+   * القاعدة: المفتاح هو النوع + رقم المستند (والسندات مالهاش أرقام فبتفضل بالمعرّف). لو فيه أكتر
+   * من نسخة، بناخد اللي الشاشة بتعرضه (نفس معرّف الفاتورة) وإلا الأحدث تعديلًا.
+   */
+  const identity = (inv: Invoice) =>
+    inv.number ? `${inv.invoice_type}:${String(inv.number).trim()}` : `id:${inv.id}`;
+  const newest = new Map<string, Invoice>();
   for (const inv of invoices) {
+    const key = identity(inv);
+    const kept = newest.get(key);
+    if (!kept) {
+      newest.set(key, inv);
+      continue;
+    }
+    if (inv.id === invoice.id) {
+      newest.set(key, inv);
+      continue;
+    }
+    if (kept.id === invoice.id) continue;
+    const a = new Date((inv as { updated_at?: string }).updated_at ?? inv.created_at ?? 0).getTime() || 0;
+    const b = new Date((kept as { updated_at?: string }).updated_at ?? kept.created_at ?? 0).getTime() || 0;
+    if (a >= b) newest.set(key, inv);
+  }
+  for (const inv of newest.values()) {
     if (inv.party_id !== invoice.party_id) continue;
     let delta = 0;
     if (inv.invoice_type === returnType) delta = returnAccountEffect(inv);
