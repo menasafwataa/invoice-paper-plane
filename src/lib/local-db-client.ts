@@ -14,7 +14,9 @@ export interface LocalDbClient {
   readonly mode: "worker" | "inline";
 }
 
-export function createLocalDbClient(opts: { snapshot?: SnapshotForDb | null; forceInline?: boolean } = {}): LocalDbClient {
+export function createLocalDbClient(
+  opts: { snapshot?: SnapshotForDb | null; forceInline?: boolean; initTimeoutMs?: number } = {},
+): LocalDbClient {
   const canUseWorker = !opts.forceInline && typeof Worker !== "undefined";
   if (canUseWorker) {
     const worker = new Worker(new URL("./local-db.worker.ts", import.meta.url), { type: "module" });
@@ -33,10 +35,20 @@ export function createLocalDbClient(opts: { snapshot?: SnapshotForDb | null; for
         pending.set(seq, { resolve, reject });
         worker.postMessage({ id: seq, ...payload });
       });
+    const fail = (error: Error) => {
+      for (const [, entry] of pending) entry.reject(error);
+      pending.clear();
+    };
+    worker.onerror = () => fail(new Error("db worker failed"));
+    worker.onmessageerror = () => fail(new Error("db worker message failed"));
+    const deadline = opts.initTimeoutMs ?? 15_000;
     return {
       mode: "worker",
       async init(snapshot) {
-        await send({ init: snapshot ?? null });
+        await Promise.race([
+          send({ init: snapshot ?? null }),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error("db worker timeout")), deadline)),
+        ]);
       },
       async request<T>(req: DbRequest) {
         return (await send({ req })) as T;

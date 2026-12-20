@@ -1,4 +1,5 @@
 import { createLocalDbClient, type LocalDbClient } from "./local-db-client";
+import { markLocalDbBlocked } from "./local-db-flags";
 import { readDeviceSnapshot } from "./local-db-migrate";
 import type { SnapshotForDb } from "./local-db";
 import type { Invoice } from "./types";
@@ -37,7 +38,7 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
         started.client = client;
         return client;
       } catch {
-        // القاعدة المحلية تحسين: لو البناء فشل الشاشة تفضل على الذاكرة.
+        await markLocalDbBlocked(userId, { reason: "error" }).catch(() => undefined);
         return null;
       }
     })();
