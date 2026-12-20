@@ -24,7 +24,7 @@ import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { WebIntro } from "@/components/app/WebIntro";
 import { PendingScreen } from "@/components/app/PendingScreen";
-import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail } from "@/lib/offline-errors";
+import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail, userFacingDetail } from "@/lib/offline-errors";
 
 function NotFoundComponent() {
   return (
@@ -55,9 +55,12 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   const loading = reason === "loading";
   const offline = reason === "offline";
   const detail = errorDetail(error);
+  // التفاصيل الكاملة في الـconsole؛ اللي على الشاشة عربي بس من غير أسماء تقنية.
+  const shown = userFacingDetail(error);
   useEffect(() => {
+    console.warn("[root-error]", detail);
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
+  }, [error, detail]);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -78,10 +81,9 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         </p>
         {!loading && (
           <p
-            dir="ltr"
-            className="mx-auto mt-3 max-w-full break-all rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
+            className="mx-auto mt-3 max-w-full break-words rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
           >
-            {detail}
+            {shown}
           </p>
         )}
         <div className="mt-6 flex flex-wrap justify-center gap-2">

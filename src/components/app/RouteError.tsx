@@ -1,5 +1,6 @@
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
-import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail } from "@/lib/offline-errors";
+import { useEffect } from "react";
+import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail, userFacingDetail } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/button";
 import { BottomNav } from "@/components/app/BottomNav";
 import { t } from "@/lib/i18n";
@@ -30,8 +31,13 @@ export function RouteError({
   const router = useRouter();
   const reason = blankReason(error);
   const loading = reason === "loading";
+  // التفاصيل الكاملة للتشخيص في الـconsole؛ اللي على الشاشة رسالة عربية من غير أسماء تقنية.
   const detail = errorDetail(error);
+  const shown = userFacingDetail(error);
   const offline = reason === "offline";
+  useEffect(() => {
+    if (!loading) console.warn("[route-error]", detail);
+  }, [detail, loading]);
   return (
     <div className={`grid min-h-[50vh] place-items-center px-4 text-center${withNav ? " pb-24" : ""}`}>
       <div className="max-w-sm">
@@ -51,10 +57,9 @@ export function RouteError({
         </p>
         {!loading && (
           <p
-            dir="ltr"
-            className="mt-3 break-all rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
+            className="mt-3 break-words rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
           >
-            {detail}
+            {shown}
           </p>
         )}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
