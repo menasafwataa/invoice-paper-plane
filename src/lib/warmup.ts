@@ -373,7 +373,12 @@ export function needsWarmUp(userId: string): boolean {
   try {
     return !localStorage.getItem(`${WARMED_KEY}:${userId}`);
   } catch {
-    return false;
+    /**
+     * **الشك معناه «لسه محتاج تنزيل»** (٢٠ ديسمبر ٢٠٢٦). التخزين المقفول (وضع خاص، مساحة ممتلئة،
+     * صلاحية مرفوضة) كان بيرجّع `false`، فالشاشة تقول «خلص التنزيل» والبيانات ما نزلتش، والنتيجة
+     * «لا توجد بيانات» بدل «لسه بتنزّل». مش عارفين ⇒ اعتبرها محتاجة تنزيل.
+     */
+    return true;
   }
 }
 

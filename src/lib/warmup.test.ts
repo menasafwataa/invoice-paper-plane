@@ -330,3 +330,31 @@ describe("every whole list in the offline set is downloaded", () => {
     expect(missing).toEqual([]);
   });
 });
+
+/**
+ * **الشك معناه «محتاج تنزيل»** (٢٠ ديسمبر ٢٠٢٦): تخزين مقفول (وضع خاص / مساحة ممتلئة / صلاحية
+ * مرفوضة) كان بيخلّي `needsWarmUp` ترجّع `false`، فالبرنامج يقول «خلص التنزيل» والبيانات ما نزلتش،
+ * والشاشة تقول «لا توجد بيانات» بدل «لسه بتنزّل».
+ */
+describe("needsWarmUp لما التخزين يرمي", () => {
+  const real = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  afterEach(() => {
+    if (real) Object.defineProperty(globalThis, "localStorage", real);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  });
+
+  it("بترجّع true لو localStorage.getItem بيرمي", () => {
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: () => {
+          throw new Error("storage blocked");
+        },
+        setItem: () => {
+          throw new Error("storage blocked");
+        },
+      },
+    });
+    expect(needsWarmUp("u1")).toBe(true);
+  });
+});
