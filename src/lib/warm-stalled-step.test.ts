@@ -12,6 +12,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/offline-cache", () => ({
   isNotLoaded: () => true,
   setDownloadMode: () => {},
+  setWalkKeys: () => {},
   downloadModeOn: () => false,
   servedCopiesSnapshot: () => [],
   flushOfflineCache: () => Promise.resolve(),
@@ -39,5 +40,23 @@ describe("خطوة معلّقة ما بتمنعش باقي التنزيل", () =
     await Promise.race([run, new Promise((r) => setTimeout(r, 1500))]);
     expect(reachedNext).toBe(true);
     expect(warmStateSnapshot().running).toBe(false);
+  });
+});
+
+/**
+ * **الخطوة الثقيلة اللي بتعدّي السقف بتتأجل مش بتفشل** (٢٠ ديسمبر ٢٠٢٦): الفواتير ما بتخلصش في
+ * ١٨٠ ثانية على ٦ كيلو/ث، وهي قابلة للاستكمال — فالعدّ «فشل» كان بيخلّي `complete` مستحيل
+ * والدورة تتعاد من أولها في كل فتحة.
+ */
+describe("خطوة ثقيلة عدّت السقف", () => {
+  it("بتتحسب تأجيل مش فشل، والدورة بتخلص", async () => {
+    const qc = new QueryClient();
+    const heavy = { ...step("invoices", () => new Promise(() => {}), true), heavy: true };
+    const run = startWarmUp(qc, "u1", { steps: [heavy], stepLimitMs: 40, force: true });
+    await Promise.race([run, new Promise((r) => setTimeout(r, 1500))]);
+    const state = warmStateSnapshot();
+    expect(state.running).toBe(false);
+    expect(state.failed).toBe(0);
+    expect(state.deferred).toBe(1);
   });
 });

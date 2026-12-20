@@ -382,6 +382,26 @@ export function needsAnyDownload(userId: string): boolean {
   });
 }
 
+
+/**
+ * الناقص من الجهاز هو القوايم الثقيلة بس (فواتير/أصنافها)؟ الدورة الكاملة ما تتعادش عليهم.
+ *
+ * الثقيل بيتنزّل من الكارت أو من الشاشة اللي بتطلبه، بسقف وبتكميل — مش بدورة تنزيل كاملة في كل فتحة.
+ */
+export function heavyOnlyMissing(userId: string): boolean {
+  if (needsWarmUp(userId)) return false;
+  let heavyMissing = false;
+  for (const step of WARM_STEPS) {
+    const missing = keysOf(step).some((key) => isNotLoaded(key));
+    if (step.heavy) {
+      if (missing) heavyMissing = true;
+      continue;
+    }
+    if (missing) return false;
+  }
+  return heavyMissing;
+}
+
 export function needsWarmUp(userId: string): boolean {
   try {
     return !localStorage.getItem(`${WARMED_KEY}:${userId}`);
@@ -468,6 +488,9 @@ export function scheduleWarmUp(qc: QueryClient, userId: string): void {
   schedule = { qc, userId, timer: schedule?.timer ?? null, attempt: schedule?.attempt ?? 0 };
   if (state.running) return;
   if (!needsAnyDownload(userId)) return;
+  // **الناقص هو القوايم الثقيلة بس** ⇒ مفيش دورة كاملة تتعاد في كل فتحة وكل رجوع للتطبيق.
+  // زرار التنزيل بيفضل في الكارت (`heavyMissing`)، والدورة الكاملة بتيجي لما يبقى فيه سبب حقيقي.
+  if (heavyOnlyMissing(userId)) return;
   // Nothing to do while the link is down: the online listener calls back the moment it is up.
   if (!linkIsUp()) return;
   if (schedule.timer !== null) return;
@@ -623,12 +646,30 @@ export async function startWarmUp(
        * «١٣ من ٢٩» لربع ساعة. دلوقتي كل خطوة ليها سقف زي غيرها: اللي يعدّيه بيتأجل للدورة الجاية،
        * واللي نزل منها بيفضل على الجهاز (الخطوات دي بتستكمل من آخر صفحة).
        */
+      /**
+       * **الخطوة الثقيلة اللي بتعدّي السقف بتتأجل مش بتفشل** (٢٠ ديسمبر ٢٠٢٦): الفواتير ~٢٠ ميجا
+       * على ٦ كيلو/ث، ما بتخلصش في ٣ دقايق. وهي قابلة للاستكمال أصلًا: بتقف عند السقف، اللي نزل
+       * بيتحفظ، والدورة الجاية بتكمّل من آخر صفحة. عدّها «فشل» كان بيخلّي `complete` مستحيل،
+       * والدورة تتعاد من أولها في كل فتحة.
+       */
+      let timedOut = false;
       await Promise.race([
         step.ensure(qc, userId),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error(`step timeout: ${step.key}`)), limit),
         ),
-      ]);
+      ]).catch((e: unknown) => {
+        if (step.heavy && String((e as Error)?.message ?? "").startsWith("step timeout:")) {
+          timedOut = true;
+          return;
+        }
+        throw e;
+      });
+      if (timedOut) {
+        deferred += 1;
+        setState({ ...state, done: state.done + 1, detail: "" });
+        return;
+      }
       // A step that answered from the device copy, or with a substituted empty list, did not put
       // anything on the phone. Counting it as done is how the app ends up "filled" with nothing in
       // it, and how the next start never tries again: it has to count as a miss.

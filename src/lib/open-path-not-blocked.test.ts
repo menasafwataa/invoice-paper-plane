@@ -97,3 +97,11 @@ describe("وضع التنزيل ما بيمدّدش مهلة الشاشات", ()
     expect(src).toContain("INVOICES_DOWNLOAD_CAP_MS");
   });
 });
+describe("دورة التنزيل ما بتتعادش على الثقيل", () => {
+  const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
+  it("scheduleWarmUp بيقف لما الناقص يكون الثقيل بس", () => {
+    const src = read("src/lib/warmup.ts");
+    expect(src).toContain("export function heavyOnlyMissing");
+    expect(src).toContain("if (heavyOnlyMissing(userId)) return;");
+  });
+});
