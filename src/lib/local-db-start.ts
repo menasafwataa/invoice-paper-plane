@@ -29,10 +29,10 @@ export async function startLocalDbMigration(userId: string): Promise<MigrationRe
 
   inFlight = (async () => {
     try {
+      if (await localDbReady(userId)) return null;
       // على جهاز لسه ما نزّلش حاجة مفيش قاعدة تتبني: البناء هيحصل بعد أول تنزيل.
       const snapshot = await readDeviceSnapshot();
       if (!(snapshot.invoices ?? []).length) return null;
-      if (await localDbReady(userId)) return null;
       return await migrateToLocalDb(userId, { snapshot });
     } catch {
       // القاعدة المحلية تحسين، مش شرط لفتح البرنامج.

@@ -6,26 +6,31 @@ const state = vi.hoisted(() => ({
   invoices: 0,
   migrateCalls: 0,
   migrateFails: false,
+  snapReads: 0,
+  compared: true,
 }));
 
 vi.mock("./local-only", () => ({ isLocalOnly: () => state.localOnly }));
 
 vi.mock("./local-db-migrate", () => ({
-  readDeviceSnapshot: async () => ({
+  readDeviceSnapshot: async () => {
+    state.snapReads += 1;
+    return {
     invoices: Array.from({ length: state.invoices }, () => ({ id: "i" })),
     invoice_items: [],
     customers: [],
     suppliers: [],
     payments: [],
     products: [],
-  }),
+    };
+  },
   localDbReady: async () => state.ready,
   migrateToLocalDb: async () => {
     state.migrateCalls += 1;
     if (state.migrateFails) throw new Error("boom");
     return {
       built: true,
-      compared: true,
+      compared: state.compared,
       backupName: "backup:pre-localdb:1",
       diffs: [],
       numbers: {},
@@ -49,6 +54,8 @@ describe("بداية البرنامج: تشغيل الترقية", () => {
     state.invoices = 10;
     state.migrateCalls = 0;
     state.migrateFails = false;
+    state.snapReads = 0;
+    state.compared = true;
   });
 
   it("بتشتغل لما الجهاز عليه بيانات والشركة محلية", async () => {
@@ -67,6 +74,12 @@ describe("بداية البرنامج: تشغيل الترقية", () => {
     state.ready = true;
     expect(await startLocalDbMigration("user-1")).toBeNull();
     expect(state.migrateCalls).toBe(0);
+  });
+
+  it("القاعدة جاهزة: نسخة الجهاز ما تتقراش خالص", async () => {
+    state.ready = true;
+    await startLocalDbMigration("user-1");
+    expect(state.snapReads).toBe(0);
   });
 
   it("جهاز لسه ما نزّلش حاجة: مفيش بناء", async () => {
