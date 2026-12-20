@@ -808,11 +808,16 @@ async function countOfTable(table: string): Promise<number> {
  * ٣ دقايق على نت مينا (٢٠ ديسمبر ٢٠٢٦). القاعدة: الشاشة بترسم فورًا من اللي على الجهاز (ولو فاضي)،
  * والقايمة بتنزل هنا وبتتكتب على الجهاز صفحة صفحة، وأول ما تخلص الشاشات بتقراها.
  */
-let invoicesBackground: Promise<void> | null = null;
+let invoicesBackground: Promise<boolean> | null = null;
 
-export function downloadInvoicesInBackground(uid: string, onlyMine: string | null = null): Promise<void> {
+/**
+ * **بترجّع هل القايمة خلصت ولا لأ** (٢٠ ديسمبر ٢٠٢٦). قبل كده كانت بتمسك أي خطأ وترجع عادي،
+ * فخطوة `invoices` في التنزيل كانت بتتسجّل ناجحة حتى لو التنزيل فشل — و`markWarmed` بيتنادى
+ * والجهاز يتعلّم «مكتمل» وقايمة الفواتير ناقصة. بيانات ناقصة والبرنامج فاكر إنه كامل.
+ */
+export function downloadInvoicesInBackground(uid: string, onlyMine: string | null = null): Promise<boolean> {
   if (invoicesBackground) return invoicesBackground;
-  invoicesBackground = (async () => {
+  invoicesBackground = (async (): Promise<boolean> => {
     const wasDownloading = downloadModeOn();
     setDownloadMode(true);
     try {
@@ -822,8 +827,10 @@ export function downloadInvoicesInBackground(uid: string, onlyMine: string | nul
       if (uid) void stampDeltaMark(uid, "invoices", rows, rows.length);
       markListLive("invoices");
       if (typeof window !== "undefined") window.dispatchEvent(new Event("invoices-downloaded"));
+      return true;
     } catch {
       /* اللي نزل اتحفظ على الجهاز، والمحاولة الجاية بتكمّل من آخر صفحة */
+      return false;
     } finally {
       if (!wasDownloading) setDownloadMode(false);
       invoicesBackground = null;
