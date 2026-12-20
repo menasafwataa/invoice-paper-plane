@@ -961,6 +961,67 @@ async function paymentsOnAccount(partyIds: string[]): Promise<Map<string, number
   return out;
 }
 
+/**
+ * السندات اللي الحساب شايلها بالفعل — بالـ**id** مش بالمبلغ والتاريخ.
+ *
+ * المطابقة القديمة كانت «نفس الطرف ونفس المبلغ ونفس اليوم»: سندين صح في نفس اليوم بنفس المبلغ
+ * (دفعتين ٥٠٠ من نفس العميل) واحد منهم كان بيتشال من النسخة غلط، وسند اتغيّر تاريخه كان بيتكتب
+ * تاني. الـid هو اللي بيقول إن ده نفس السند بالظبط (٢٠ ديسمبر ٢٠٢٦).
+ */
+async function paymentIdsOnAccount(ids: string[]): Promise<Set<string> | null> {
+  const out = new Set<string>();
+  if (ids.length === 0) return out;
+  try {
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200);
+      const { data, error } = await supabase.from("payments" as never).select("id").in("id", chunk);
+      if (error) return null;
+      for (const r of (data ?? []) as Record<string, unknown>[]) out.add(String(r["id"] ?? ""));
+    }
+  } catch {
+    return null;
+  }
+  return out;
+}
+
+/**
+ * تنقية سندات النسخة قبل الكتابة — دالة نقية، عشان القاعدة دي تتقرا وتتختبر لوحدها.
+ *
+ * الترتيب: نفس الـid على الحساب ⇒ الفاتورة بتاعته اتخطت ⇒ مطابق لسند موجود (بالعدد).
+ */
+export function dropVouchers(
+  rows: Record<string, unknown>[],
+  opts: {
+    existingIds: Set<string>;
+    skippedInvoiceIds: Set<string>;
+    wholeLedgerThere: boolean;
+    left: Map<string, number> | null;
+  },
+): { kept: Record<string, unknown>[]; dropped: number } {
+  const kept: Record<string, unknown>[] = [];
+  let dropped = 0;
+  for (const row of rows) {
+    if (opts.existingIds.has(String(row?.["id"] ?? ""))) {
+      dropped += 1;
+      continue;
+    }
+    const invoiceId = String(row?.["invoice_id"] ?? "");
+    if (opts.wholeLedgerThere || (invoiceId !== "" && opts.skippedInvoiceIds.has(invoiceId))) {
+      dropped += 1;
+      continue;
+    }
+    const key = paymentKey(row);
+    const same = opts.left?.get(key) ?? 0;
+    if (same > 0) {
+      opts.left!.set(key, same - 1);
+      dropped += 1;
+      continue;
+    }
+    kept.push(row);
+  }
+  return { kept, dropped };
+}
+
 export interface AlreadyThere {
   data: Record<string, unknown>;
   /** سندات في الملف الحساب شايلها بالفعل — ما تتكتبش تاني. */
@@ -999,23 +1060,12 @@ export async function dropAlreadyThere(data: Record<string, unknown>): Promise<A
     left = await paymentsOnAccount(partyIds);
     if (!left) return null;
   }
-  const kept: unknown[] = [];
-  let dropped = 0;
-  for (const row of rows) {
-    const invoiceId = String(row?.["invoice_id"] ?? "");
-    if (wholeLedgerThere || (invoiceId !== "" && skippedInvoiceIds.has(invoiceId))) {
-      dropped += 1;
-      continue;
-    }
-    const key = paymentKey(row);
-    const same = left?.get(key) ?? 0;
-    if (same > 0) {
-      left!.set(key, same - 1);
-      dropped += 1;
-      continue;
-    }
-    kept.push(row);
-  }
+  // **بالـid الأول**: نفس السند بعينه موجود على الحساب ⇒ ما يتكتبش تاني، حتى لو تاريخه اتغيّر
+  // أو مبلغه اتظبط. القراءة لو فشلت (`null`) بنسيب الملف زي ما هو بدل ما نخمّن.
+  const ids = [...new Set(rows.map((r) => String(r?.["id"] ?? "")).filter(Boolean))];
+  const existingIds = await paymentIdsOnAccount(ids);
+  if (existingIds === null) return null;
+  const { kept, dropped } = dropVouchers(rows, { existingIds, skippedInvoiceIds, wholeLedgerThere, left });
   return { data: dropped > 0 ? { ...data, payments: kept } : data, dropped, invoicesByNumber };
 }
 
