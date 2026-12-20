@@ -564,7 +564,12 @@ function PartiesBody() {
    */
   const balanceById = useMemo(() => {
     const m = new Map<string, number>();
-    for (const p of parties) m.set(p.id, round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id))));
+    for (const p of parties) {
+      const out = round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id)));
+      // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦)
+      console.log("[DBG-memo]", { pid: p.id, stored: p.opening_balance, pending: pendingOpening.get(p.id), out });
+      m.set(p.id, out);
+    }
     return m;
     // **`pendingOpening` في الـdeps** (٢٠ ديسمبر ٢٠٢٦): من غيرها الميمو بيفضل محفوظ بالقيمة القديمة
     // بعد الحفظ، لأن `parties` و`balMap` ما بيتغيروش ⇒ الرقم اللي بيترسم يفضل ٢٠٠ والـlog يقول
@@ -804,6 +809,15 @@ function PartiesBody() {
       <div className="mt-2 space-y-2">
         {list.slice(0, shownRows).map((p) => {
           const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id));
+          // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦) — القيمة اللي بتتحط في مكوّن المبلغ.
+          console.log("[DBG-row]", {
+            pid: p.id,
+            stored: p.opening_balance,
+            mapHas: balMap.map.get(`${partyType}:${p.id}`) ?? null,
+            withOpening: balMap.withOpening,
+            pending: pendingOpening.get(p.id),
+            out: bal,
+          });
           // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦) — بيتشال بعد ما نعرف الأرقام.
           {
             const dbgUid = storedUserId();
