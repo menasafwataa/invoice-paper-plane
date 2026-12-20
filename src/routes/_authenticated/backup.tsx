@@ -40,6 +40,7 @@ import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
 import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
 import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
+import { localRestoreLine } from "@/lib/local-restore-line";
 import { lastBackupFileLine, markBackupFileSaved, needsBackupReminder } from "@/lib/backup-last-file";
 import { activeCompanyId } from "@/lib/scope";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -486,14 +487,22 @@ function BackupPageBody() {
       setLocalRestore(r);
       await qc.invalidateQueries();
       await refresh(true);
-      if (r.complete) {
+      // الحكم بالأرقام مش بالاكتمال: `complete` يعني الجداول موجودة، و`verified` يعني اللي اتكتب
+      // هو اللي في الملف. التلخيص الأخضر بيتقال على التاني بس (٢٠ ديسمبر ٢٠٢٦).
+      const line = localRestoreLine(r);
+      if (line === "verified") {
         toast.success(t("البيانات رجعت على الموبايل ({n} سجل)", { n: String(r.totalRows) }));
-      } else {
+      } else if (line === "missing") {
         toast.warning(
           t("رجعت {n} سجل، والملف مش شايل: {list}", {
             n: String(r.totalRows),
             list: r.missing.map((m) => backupTableLabel(m)).join("، "),
           }),
+          { duration: 14_000 },
+        );
+      } else {
+        toast.warning(
+          t("رجعت {n} سجل، بس مش مطابقة للي في الملف — الفروق تحت", { n: String(r.totalRows) }),
           { duration: 14_000 },
         );
       }

@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -96,6 +97,13 @@ export function DeleteDataDialog({
     try {
       const copy = await backupBeforeDelete(verdict.counts);
       setBackupName(copy.name);
+      // المقارنة بالأعداد تمّت؛ المبالغ بتتم لو الدالة على القاعدة متنفذة. لما ما تتمّش، بتتقال
+      // هنا — قبل الحذف — مش بعد ما المستخدم يمسح على أمل إن النسخة متطابقة.
+      if (!copy.moneyChecked) {
+        toast.warning(t("النسخة اتأكدنا منها بالأعداد، مش بالمبالغ — دالة التحقق بالأرقام لسه مش متنفذة على القاعدة."), {
+          duration: 14_000,
+        });
+      }
     } catch (e) {
       setReason(
         t("مفيش حذف — النسخة الاحتياطية ما تمّتش: {reason}", {

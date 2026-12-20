@@ -21,6 +21,13 @@ export const MONEY_COLUMNS: Record<string, string[]> = {
   // كان بيطلع «النسخة مطابقة» — وربح كل فاتورة بيتحسب من `unit_cost`.
   products: ["qty", "cost_price", "sale_price"],
   invoice_items: ["total", "price", "unit_cost"],
+  /**
+   * **الرصيد الافتتاحي** (٢٠ ديسمبر ٢٠٢٦): كان بره التحقق خالص. ملف صفّر أرصدة العملاء الافتتاحية
+   * بيطابق في عدد الصفوف وفي كل أعمدة الفواتير، والتحقق يقول «مطابق» — وكل رصيد في البرنامج اتحرك.
+   * حد الائتمان كمان: تصفيره ما بيكسرش رقم، بس بيشيل تحذير الحد من كل فاتورة.
+   */
+  customers: ["opening_balance", "credit_limit"],
+  suppliers: ["opening_balance"],
 };
 
 export interface BackupNumbers {
@@ -92,3 +99,29 @@ export function numbersDiff(a: BackupNumbers, b: BackupNumbers): string[] {
   }
   return out;
 }
+
+/**
+ * **أرقام الحذف والاسترجاع، مش أعداده بس** (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * بوابة «حذف بياناتي» كانت بتقارن عدد الصفوف: ملف فيه نفس عدد الفواتير بمبالغ مختلفة — أو أرصدة
+ * افتتاحية مصفّرة — بيعدّي، والحذف مفيش رجوع فيه. الدالة دي بتقارن مجاميع أعمدة الفلوس اللي في
+ * الملف باللي على القاعدة (من `delete_my_data_money`).
+ *
+ * `null` (السؤال ما اتسألش: الدالة مش متنفذة أو القراءة فشلت) ⇒ مفيش اتهام ومفيش تطمين: القايمة فاضية
+ * والشاشة بتقول إن التحقق بالأرقام مش متاح.
+ */
+export function moneyMismatches(file: object, server: Map<string, number> | null): string[] {
+  if (!server || server.size === 0) return [];
+  const mine = backupNumbers(file).money;
+  const bad: string[] = [];
+  // **القاعدة هي المرجع، مش الملف.** المقارنة على المفاتيح اللي القاعدة رجّعتها بس: الملف فيه أعمدة
+  // فلوس لجداول مش داخلة في دالة الحذف (`cheques.amount` مثلاً) — مقارنتها بصفر كانت هتوقف الحذف
+  // على أي حساب فيه شيكات، وهي مش داخلة في الفحص أصلاً (٢٠ ديسمبر ٢٠٢٦).
+  for (const [key, value] of server) {
+    const a = Number(mine[key] ?? 0);
+    const b = Number(value ?? 0);
+    if (Math.abs(a - b) > 0.004) bad.push(`${key}: الملف ${a} / الحساب ${b}`);
+  }
+  return bad.sort();
+}
+

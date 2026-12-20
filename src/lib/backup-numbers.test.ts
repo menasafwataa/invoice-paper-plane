@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { backupNumbers, numbersDiff, numbersLines } from "./backup-numbers";
+import { backupNumbers, moneyMismatches, numbersDiff, numbersLines } from "./backup-numbers";
 
 /**
  * أرقام النسخة الاحتياطية: عدد صفوف ومجموع الفلوس لكل جدول.
@@ -46,6 +46,40 @@ describe("أرقام النسخة", () => {
     expect(n.money["products.cost_price"]).toBe(5);
     expect(n.money["products.sale_price"]).toBe(9);
     expect(n.money["products.qty"]).toBe(10);
+  });
+
+  it("الرصيد الافتتاحي داخل التحقق — ملف صفّره مش «مطابق»", () => {
+    // الملف ده بيطابق في عدد الصفوف وفي كل أعمدة الفواتير، والفرق كله في أرصدة العملاء الافتتاحية.
+    // قبل الإصلاح كان التحقق بيقول «مطابق» وكل رصيد في البرنامج اتحرك.
+    const real = backupNumbers({ customers: [{ opening_balance: 250 }, { opening_balance: 500 }] });
+    const zeroed = backupNumbers({ customers: [{ opening_balance: 0 }, { opening_balance: 0 }] });
+    expect(real.money["customers.opening_balance"]).toBe(750);
+    expect(zeroed.money["customers.opening_balance"]).toBe(0);
+    expect(numbersDiff(real, zeroed).join("\n")).toContain("customers.opening_balance");
+    // والحد الائتماني كمان.
+    expect(backupNumbers({ customers: [{ credit_limit: 1000 }] }).money["customers.credit_limit"]).toBe(1000);
+    expect(backupNumbers({ suppliers: [{ opening_balance: -300 }] }).money["suppliers.opening_balance"]).toBe(-300);
+  });
+
+  it("مقارنة فلوس الحذف: نفس العدد بمبالغ مختلفة = مش تطابق", () => {
+    // الملف والحساب بنفس عدد الفواتير، والفرق كله في المبلغ. بوابة الحذف كانت بتعدّيها.
+    const file = { invoices: [{ total: 100 }, { total: 250 }], customers: [{ opening_balance: 0 }] };
+    const server = new Map([
+      ["invoices.total", 450],
+      ["customers.opening_balance", 0],
+    ]);
+    expect(moneyMismatches(file, server)).toEqual(["invoices.total: الملف 350 / الحساب 450"]);
+    // نفس الأرقام: مفيش اتهام.
+    expect(moneyMismatches(file, new Map([["invoices.total", 350]]))).toEqual([]);
+    // السؤال ما اتسألش: مفيش اتهام ومفيش تطمين — الشاشة هي اللي بتقول إن التحقق مش متاح.
+    expect(moneyMismatches(file, null)).toEqual([]);
+    // عمود فلوس في الملف مش من ضمن اللي القاعدة بتفحصه (شيكات مثلاً) **ما يوقفش الحذف**.
+    const withCheques = { ...file, cheques: [{ amount: 500 }] };
+    expect(moneyMismatches(withCheques, new Map([["invoices.total", 350]]))).toEqual([]);
+    // بس عمود القاعدة شايفه والملف ناقصه ⇒ فرق (الملف مش شايل الفلوس).
+    expect(moneyMismatches({ invoices: [] }, new Map([["invoices.total", 350]]))).toEqual([
+      "invoices.total: الملف 0 / الحساب 350",
+    ]);
   });
 
   it("بيطلّع سطور التقرير بالعربي", () => {

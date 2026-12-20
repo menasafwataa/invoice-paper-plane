@@ -143,8 +143,21 @@ function ImportLegacyPage() {
    * بالحرف.
    */
   const takePreImportBackup = async (): Promise<string> => {
-    const { deviceBackupFile, saveLocalBackup } = await import("@/lib/backup");
-    const { file } = await deviceBackupFile();
+    const { backupFile, deviceBackupFile, saveLocalBackup } = await import("@/lib/backup");
+    /**
+     * **نسخة الجهاز الأول (سريعة)، وبس لو ناقصة نروح للسيرفر — ولو الاتنين ناقصين بنقف.**
+     *
+     * الاستيراد مش بيترجع، فالنسخة اللي بيرجع منها لازم تكون كاملة. `complete` كانت بتتقرا
+     * وتترمي: ملف ناقص (جدول من كاش الموبايل أو جدول ما اتقراش) كان بيتحفظ باسم «قبل-استيراد»
+     * ويتقال للمستخدم إن نسخته محفوظة — وهي مش نسخة (٢٠ ديسمبر ٢٠٢٦). «حذف بياناتي» بيرفض النسخة
+     * الناقصة بنفس السبب، والقاعدة دي بتنطبق هنا بالحرف زي ما الكومنت فوق بيقول.
+     */
+    let built = await deviceBackupFile();
+    if (!built.complete) built = await backupFile();
+    if (!built.complete) {
+      throw new Error(`النسخة ناقصة: ${built.missing.join("، ") || "جداول ما اتقرتش"}`);
+    }
+    const file = built.file;
     const stamped = new File(
       [file],
       file.name.replace(/\.json(\.gz)?$/, "") + `-قبل-استيراد-${cairoDay(new Date())}` + (file.name.endsWith(".gz") ? ".json.gz" : ".json"),

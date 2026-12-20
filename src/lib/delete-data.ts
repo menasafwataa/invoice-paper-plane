@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { backupFile, partialBackupWarning, readBackupFile, saveLocalBackup, type BackupCopy } from "@/lib/backup";
+import { moneyMismatches } from "@/lib/backup-numbers";
 
 /**
  * الحذف النهائي: الأرقام اللي بتتعرض قبل الحذف، والنسخة الاحتياطية اللي لازم تتم الأول.
@@ -128,11 +129,29 @@ export function backupMismatches(backup: object, counts: CountMap): string[] {
   return bad;
 }
 
+/** مجاميع أعمدة الفلوس من القاعدة. `null` لما الدالة مش موجودة أو ما ردّتش. */
+export async function readDeleteMoney(): Promise<Map<string, number> | null> {
+  try {
+    const { data, error } = await supabase.rpc("delete_my_data_money" as never);
+    if (error) return null;
+    const out = new Map<string, number>();
+    for (const row of (data ?? []) as Array<{ k?: unknown; total?: unknown }>) {
+      const key = String(row?.k ?? "").trim();
+      if (!key || key === "تعذر قراءة الأرقام") return null;
+      const n = Number(row?.total);
+      if (Number.isFinite(n)) out.set(key, n);
+    }
+    return out.size ? out : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * نسخة احتياطية كاملة، مقروءة تاني من الملف نفسه، ومحفوظة على الموبايل —
  * وبعدها بس يبدأ الحذف. أي فشل هنا معناه مافيش حذف.
  */
-export async function backupBeforeDelete(counts: CountMap): Promise<BackupCopy> {
+export async function backupBeforeDelete(counts: CountMap): Promise<BackupCopy & { moneyChecked: boolean }> {
   const { file, skipped, device, missing, complete } = await backupFile();
   const parsed = await readBackupFile(file);
   // Deleting is irreversible, so only a copy read from the account itself may open it. A file built
@@ -153,5 +172,14 @@ export async function backupBeforeDelete(counts: CountMap): Promise<BackupCopy> 
       skipped.length > 0 ? `${bad.join(", ")} (skipped: ${skipped.join(", ")})` : bad.join(", ");
     throw new DeleteBackupError(bad, `backup does not match the screen: ${detail}`);
   }
-  return saveLocalBackup(file);
+  // الأعداد متطابقة — وده مش كفاية. المبالغ هي اللي بتوجع.
+  const money = await readDeleteMoney();
+  const badMoney = moneyMismatches(parsed, money);
+  if (badMoney.length > 0) {
+    throw new DeleteBackupError(
+      badMoney.map((line) => line.split(":")[0] ?? line),
+      `backup money does not match the account: ${badMoney.slice(0, 5).join(" · ")}`,
+    );
+  }
+  return { ...(await saveLocalBackup(file)), moneyChecked: money !== null };
 }
