@@ -2,12 +2,11 @@
  * "Is there a newer copy of the app?" — asked only in the browser, because that is the only place a
  * newer copy can be taken without downloading anything.
  *
- * **The phone updates from Amazon, and only from Amazon.** Mena's recorded decision: the store is the
- * official channel for both the download and the update, and a copy that came from a store is that
- * store's to update. So this file no longer asks GitHub for releases and no longer offers a button
- * that downloads an APK of ours: that path sent a merchant to install a build from outside the store,
- * which is the one thing the store decision rules out. Nothing here can announce an update for the
- * installed app, and a side-loaded test copy stays silent on purpose.
+ * **The store copy updates from the store, and only from the store.** A copy that came from Amazon is
+ * Amazon's to update: it never asks GitHub and never offers a file of ours. The normal copy — the one
+ * downloaded from the releases page, with ads — updates itself from GitHub releases, and that check
+ * lives in `github-release.ts` (٢٠ ديسمبر ٢٠٢٦). Nothing in this file can announce an update for an
+ * installed app; this is the browser's check only.
  *
  * In the browser there is nothing to install: a publish re-hashes every file, so the name of the
  * script that boots the app changes on every deploy. This copy knows its own script's name, asks the

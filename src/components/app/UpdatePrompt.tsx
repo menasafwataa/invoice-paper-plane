@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "@tanstack/react-router";
 import { checkWebBuild, dismissUpdate, type UpdateInfo } from "@/lib/update-check";
+import { checkGithubUpdate, dismissGithubUpdate, type GithubUpdate } from "@/lib/github-release";
+import { openExternal } from "@/lib/native-bridge";
 import { t } from "@/lib/i18n";
 
 /** The first look happens after the first paint: it must never stand between the rep and his invoices. */
@@ -68,6 +70,11 @@ export function safeToReload(
  */
 export function UpdatePrompt() {
   const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  /**
+   * **النسخة العادية بتحدّث نفسها من GitHub** (٢٠ ديسمبر ٢٠٢٦). نسخة المتجر ما بتسألش أصلًا
+   * (`asksGithub` جوّه `checkGithubUpdate`)، فالشريط ده مش بيظهر فيها.
+   */
+  const [apk, setApk] = useState<GithubUpdate | null>(null);
   const shown = useRef<string | null>(null);
   const open = useRef<UpdateInfo | null>(null);
   open.current = update;
@@ -83,6 +90,13 @@ export function UpdatePrompt() {
       shown.current = found.build;
       setUpdate(found);
     };
+    const lookApk = async () => {
+      const found = await checkGithubUpdate().catch(() => null);
+      if (alive && found) setApk(found);
+    };
+    const firstApk = setTimeout(() => {
+      if (alive) void lookApk();
+    }, FIRST_LOOK_MS);
     const first = setTimeout(() => {
       if (alive) void look().catch(() => undefined);
     }, FIRST_LOOK_MS);
@@ -97,6 +111,7 @@ export function UpdatePrompt() {
     return () => {
       alive = false;
       clearTimeout(first);
+      clearTimeout(firstApk);
       clearInterval(again);
       document.removeEventListener("visibilitychange", onVisible);
     };
@@ -116,6 +131,34 @@ export function UpdatePrompt() {
     document.addEventListener("visibilitychange", apply);
     return () => document.removeEventListener("visibilitychange", apply);
   }, [update]);
+
+  if (apk) {
+    return (
+      <div
+        role="status"
+        className="mb-1 flex flex-wrap items-center justify-center gap-2 rounded-md bg-warning/15 px-3 py-1.5 text-center text-xs font-semibold text-warning"
+      >
+        <span>{t("نزلت نسخة أحدث من البرنامج — دوس تحديث")}</span>
+        <button
+          type="button"
+          className="rounded-md bg-warning px-2 py-1 text-[11px] font-bold text-warning-foreground"
+          onClick={() => openExternal(apk.url)}
+        >
+          {t("تحديث")}
+        </button>
+        <button
+          type="button"
+          className="rounded-md border border-warning/60 px-2 py-1 text-[11px] font-bold"
+          onClick={() => {
+            dismissGithubUpdate(apk.versionCode);
+            setApk(null);
+          }}
+        >
+          {t("بعدين")}
+        </button>
+      </div>
+    );
+  }
 
   if (!update) return null;
 

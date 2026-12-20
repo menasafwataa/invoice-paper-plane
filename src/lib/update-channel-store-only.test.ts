@@ -1,16 +1,20 @@
 /**
- * قناة التحديث قناة واحدة: **متجر أمازون**.
+ * **قناة التحديث اتغيّرت بقرار مينا (٢٠ ديسمبر ٢٠٢٦): «لا احنا عايزين النسخه الثانيه تنزل عادي ليه
+ * من امازون بس».**
  *
- * قرار مينا المسجّل: أمازون هو القناة الرسمية للتحميل والتحديث، والمتجر بيتولّى تحديث النسخة اللي
- * جاية منه. كان في فحص تاني بيقرا GitHub releases وبيوري للمستخدم زرار تحديث بيودّيه ينزّل APK من
- * عندنا — ده مخالف للقرار، وبيخلّي المستخدم ينزّل نسخة مش من المتجر (وممكن بمفتاح توقيع تاني).
+ * قبل كده كان القرار «التليفون بيتحدّث من أمازون وبس»، والاختبار ده كان بيمنع أي قراءة لـGitHub
+ * releases في البرنامج كله. القرار ده صح **لنسخة أمازون**، لكنه كان بيخلّي النسخة العادية (اللي
+ * بتتنزّل من صفحة الإصدارات وفيها إعلانات) ما تعرفش إن فيه أحدث.
  *
- * الاختبار ده حارس على القرار: مفيش قراءة لـGitHub releases في البرنامج، ومفيش زرار بيودّي على
- * ملف APK بتاعنا. لو رجع تاني، الاختبار يفشل قبل ما يوصل لمينا.
+ * القاعدة دلوقتي — والاختبار ده حارس عليها:
+ * - القراءة من GitHub موجودة، ومكانها واحد: `github-release.ts`.
+ * - **نسخة المتجر ما بتسألش GitHub أبدًا** — ولا حتى طلب شبكة.
+ * - `update-check` لسه بلا فحص تحديث للـAPK بتاع المتجر: نسخة المتجر بتتحدّث من المتجر.
  */
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { asksGithub } from "./github-release";
 
 const walk = (dir: string, out: string[] = []): string[] => {
   for (const name of readdirSync(dir)) {
@@ -25,23 +29,21 @@ const walk = (dir: string, out: string[] = []): string[] => {
 const sources = walk("src");
 
 describe("قناة التحديث", () => {
-  it("مفيش أي قراءة لـGitHub releases في البرنامج", () => {
-    const offenders = sources.filter((file) => {
-      const text = readFileSync(file, "utf8");
-      return /api\.github\.com|releases\/latest\/download|releases\?per_page/.test(text);
-    });
-    expect(offenders).toEqual([]);
+  it("قراءة releases من GitHub في ملف واحد بس: github-release.ts", () => {
+    const readers = sources.filter((file) => /api\.github\.com/.test(readFileSync(file, "utf8")));
+    expect(readers.map((f) => f.replace(/\\/g, "/"))).toEqual(["src/lib/github-release.ts"]);
   });
 
-  it("مفيش تنزيل APK من عندنا: مفيش زرار بيبعت على ملف .apk", () => {
-    const offenders = sources.filter((file) => /\.apk\b/.test(readFileSync(file, "utf8")));
-    expect(offenders).toEqual([]);
+  it("نسخة المتجر ما بتسألش GitHub أبدًا، والنسخة العادية بتسأل", () => {
+    expect(asksGithub("amazon", true)).toBe(false);
+    expect(asksGithub("play", true)).toBe(false);
+    expect(asksGithub("", true)).toBe(true);
+    expect(asksGithub("", false)).toBe(false);
   });
 
-  it("update-check مابقتش بتصدّر فحص تحديث لنسخة الـAPK", async () => {
+  it("update-check مازالت بلا فحص تحديث للـAPK — الشريط الجديد في github-release", async () => {
     const mod = (await import("./update-check")) as Record<string, unknown>;
     expect(mod["checkForUpdate"]).toBeUndefined();
-    // اللي بيفضل هو فحص نسخة المتصفح: الصفحة بتتحدّث لوحدها بإعادة تحميل، مفيش ملف يتنزّل.
     expect(typeof mod["checkWebBuild"]).toBe("function");
   });
 });
