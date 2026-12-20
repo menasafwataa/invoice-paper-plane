@@ -1340,7 +1340,26 @@ async function currentAccountId(): Promise<string | null> {
   }
 }
 
-export async function restoreBackup(file: object, onProgress?: (p: RestoreProgress) => void): Promise<RestoreResult> {
+/**
+ * **الفحص ما اتنفذش** (قراءة السندات اللي على الحساب فشلت): الاسترجاع يقف.
+ *
+ * قبل كده `null` كان معناه «كمّل بالملف كامل» — يعني لو الشبكة وقعت في لحظة الفحص، السندات
+ * بتتكتب تاني والاسترجاع يقول «تم». الشك معناه وقوف، والمستخدم يقرر بنفسه لو عايز يكمّل
+ * (`proceedWithoutVoucherCheck`).
+ */
+export class VoucherCheckUnavailableError extends Error {
+  constructor() {
+    super("voucher check unavailable");
+    this.name = "VoucherCheckUnavailableError";
+  }
+}
+
+export async function restoreBackup(
+  file: object,
+  onProgress?: (p: RestoreProgress) => void,
+  /** المستخدم دوس «كمّل على مسؤوليتي» بعد ما الفحص فشل. مفيش افتراضي غير كده. */
+  opts: { proceedWithoutVoucherCheck?: boolean } = {},
+): Promise<RestoreResult> {
   await refuseMissingIds(file as Record<string, unknown>);
   /**
    * **نسخة من حساب تاني مش «موجودة عندك بالفعل»** (١٩ ديسمبر ٢٠٢٦): الـ`id`s عالمية، فصفوف لسه في
@@ -1349,7 +1368,7 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
    * موجود عندك». دلوقتي: ملف من حساب تاني بيتخطى الاختصار ده ويروح للترقيم على طول.
    */
   const foreign = isForeignBackup(backupAccountId(file as Record<string, unknown>), await currentAccountId());
-  const first = await restoreOnce(file, onProgress);
+  const first = await restoreOnce(file, onProgress, opts);
   // الدفتر كله موجود بالفعل: مفيش ترقيم جديد. الترقيم هنا كان بيكتب سندات النسخة فوق سندات
   // الحساب، لأن الفاتورة بتتصادم برقمها والسند مالوش رقم.
   if (first.result.alreadyThere && !foreign) return withAlreadyThere(first.result);
@@ -1361,7 +1380,7 @@ export async function restoreBackup(file: object, onProgress?: (p: RestoreProgre
   if (print && readRemappedMark() === print) return first.result;
   const fresh = remapIds(file as Record<string, unknown>);
   if (fresh.rows === 0) throw new Error("restore wrote nothing");
-  const second = await restoreOnce(fresh.data, onProgress);
+  const second = await restoreOnce(fresh.data, onProgress, opts);
   if (second.wroteNothing) {
     // ملف من حساب تاني ما اترجعش: السبب مختلف عن «الحساب فيه البيانات بالفعل»، والرسالة تقوله.
     throw new Error(foreign ? "foreign backup restored nothing" : "restore wrote nothing");
@@ -1522,7 +1541,11 @@ async function restoreLogs(
   return Object.values(report?.applied ?? {}).reduce((n, x) => n + Number(x ?? 0), 0);
 }
 
-async function restoreOnce(file: object, onProgress?: (p: RestoreProgress) => void): Promise<{ result: RestoreResult; wroteNothing: boolean }> {
+async function restoreOnce(
+  file: object,
+  onProgress?: (p: RestoreProgress) => void,
+  opts: { proceedWithoutVoucherCheck?: boolean } = {},
+): Promise<{ result: RestoreResult; wroteNothing: boolean }> {
   const client = supabase as unknown as RpcClient;
   await ensureCompanyForRestore();
   const [products, customers, suppliers] = (await Promise.all(MERGE_TABLES.map((x) => existingNames(x)))) as [Map<string, string>, Map<string, string>, Map<string, string>];
@@ -1532,6 +1555,9 @@ async function restoreOnce(file: object, onProgress?: (p: RestoreProgress) => vo
   // السند اللي الحساب شايله بالفعل ما يتكتبش تاني. من غير السطر ده، استرجاع نسخة فوق داتا موجودة
   // بيضاعف السندات: الفواتير بتتخطى برقمها والسندات مالهاش رقم (١٩ ديسمبر ٢٠٢٦).
   const already = await dropAlreadyThere(parsed);
+  // null = الفحص ما اتنفذش. مفيش «أكمل بالملف كامل» في حالة شك: بنقف ونقول السبب، والقرار
+  // (لو عايز يكمّل) بيبقى قرار المستخدم الصريح.
+  if (!already && !opts.proceedWithoutVoucherCheck) throw new VoucherCheckUnavailableError();
   const prepared = already ? already.data : parsed;
   let core = 0;
   let reportUnavailable = false;

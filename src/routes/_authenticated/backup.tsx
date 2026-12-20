@@ -21,6 +21,7 @@ import {
   readCloudBackup,
   readLocalBackup,
   restoreBackup,
+  VoucherCheckUnavailableError,
   restoreFailureReason,
   restoreIsClean,
   restoreLosses,
@@ -118,6 +119,8 @@ function BackupPageBody() {
   const [localRestore, setLocalRestore] = useState<LocalRestoreResult | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null } | null>(null);
+  /** الفحص فشل: الملف مستني قرار المستخدم — «جرّب تاني» أو «كمّل على مسؤوليتي». */
+  const [askNoCheck, setAskNoCheck] = useState<object | null>(null);
   // What the last restore could not bring back. It stays on the screen until he dismisses it: a
   // restore that lost rows must not look like one that worked.
   const [restoreLoss, setRestoreLoss] = useState<RestoreLoss[]>([]);
@@ -526,11 +529,14 @@ function BackupPageBody() {
     }
   };
 
-  const doRestore = async () => {
-    if (!confirm) return;
+  const doRestore = async (
+    parsed: object | undefined = confirm?.parsed,
+    opts: { proceedWithoutVoucherCheck?: boolean } = {},
+  ) => {
+    if (!parsed) return;
     try {
       setRestoreProgress({ done: 0, total: 1, label: "" });
-      const r = await restoreBackup(confirm.parsed, setRestoreProgress);
+      const r = await restoreBackup(parsed, setRestoreProgress, opts);
       await qc.invalidateQueries();
       await refresh(true);
       const losses = restoreLosses(r);
@@ -579,6 +585,12 @@ function BackupPageBody() {
       setConfirm(null);
       setCounts(null);
     } catch (e) {
+      // **الفحص ما اتنفذش ⇒ وقوف، مش «كمّل وخلاص»**: لو قراءة السندات فشلت، الاسترجاع ما بيكملش
+      // (كان بيكمّل بالملف كامل والسندات تتكتب مرتين من غير ما حد يقول).
+      if (e instanceof VoucherCheckUnavailableError) {
+        setAskNoCheck(parsed);
+        return;
+      }
       // The dialog stays open: he reads the reason and tries again without picking the file again.
       const at = e as { doneSteps?: number; totalSteps?: number; step?: string };
       const where = at?.step ? ` — ${t("وقف عند")} ${t(at.step.replace(/ \(\d+\/\d+\)$/, ""))}${at.doneSteps ? `. ${t("اللي اتسجل قبله فضل في حسابك، وإعادة الاسترجاع بتكمّل الباقي")}` : ""}` : "";
@@ -1057,6 +1069,40 @@ function BackupPageBody() {
           )}
         </div>
       )}
+
+      <ConfirmDialog
+        open={!!askNoCheck}
+        destructive={false}
+        onOpenChange={(o) => {
+          if (!o) setAskNoCheck(null);
+        }}
+        title={t("مش قادر أتأكد من السندات")}
+        description={
+          <div className="space-y-2 text-start">
+            <p>
+              {t("قراءة السندات اللي على حسابك فشلت — مش قادر أعرف أنهي سند موجود بالفعل. لو كمّلت، ممكن السندات تتكتب مرتين.")}
+            </p>
+            <p className="text-xs text-muted-foreground">{t("الأفضل تجرّب تاني والنت شغال.")}</p>
+            <button
+              type="button"
+              className="text-xs font-semibold text-destructive underline"
+              onClick={() => {
+                const pending = askNoCheck;
+                setAskNoCheck(null);
+                if (pending) void doRestore(pending, { proceedWithoutVoucherCheck: true });
+              }}
+            >
+              {t("كمّل على مسؤوليتي — عارف إن ممكن يتكرر")}
+            </button>
+          </div>
+        }
+        confirmLabel={t("جرّب تاني")}
+        onConfirm={() => {
+          const pending = askNoCheck;
+          setAskNoCheck(null);
+          if (pending) void doRestore(pending);
+        }}
+      />
 
       <ConfirmDialog
         open={!!confirm}
