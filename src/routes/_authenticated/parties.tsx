@@ -179,7 +179,11 @@ function PartiesBody() {
   // محتاج شبكة: أوفلاين بيعرض نفس الرقم اللي هيبقى بعد المزامنة. «—» تفضل بس لما مفيش نسخة محفوظة
   // أصلاً، لأن ساعتها مفيش رقم يتقال. النسخة اللي قبل الاستيراد بيقفلها الـepoch عند التشغيل
   // (copyIsFromAnotherEpoch في route.tsx)، والباقي بيتقال صريح في شريط «نسخة محفوظة».
-  const balancesMissing = useNotLoaded("party_balances");
+  // **البوابة على المستندات مش على جدول أرصدة السيرفر** (٢٠ ديسمبر ٢٠٢٦): الرقم بيتحسب على الجهاز
+  // من الرصيد الافتتاحي + الفواتير + السندات، لكن البوابة كانت على `party_balances` (RPC السيرفر)
+  // — أوفلاين الجدول مش موجود، فكل الأرصدة تطلع «غير متاح»: العملاء والموردين. والقاعدة اللي
+  // اتفقنا عليها: «غير متاح» بس لما **مستندات الجهاز نفسها** ناقصة.
+  const balancesMissing = useNotLoaded("invoices") || useNotLoaded("payments") || useNotLoaded(kind);
   // القوائم دي فضلت للترتيب بـ«الأحدث حركة» بس — الأرصدة نفسها مبقتش بتتحسب منها.
   const allInvoices = useInvoicesWithPending();
   const allPayments = usePaymentsWithPending();
