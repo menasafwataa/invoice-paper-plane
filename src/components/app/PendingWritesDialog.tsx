@@ -10,7 +10,8 @@ import { t } from "@/lib/i18n";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { dropWrite, flushWrites, markLegacyScope, readWrites, retryWrite, type QueuedWrite } from "@/lib/write-queue";
-import { dropQueuedEdit, readQueue, retryQueued, type QueuedInvoice } from "@/lib/offline-queue";
+import { dropQueuedEdit, readEditSweeps, readQueue, retryQueued, type EditSweepRow, type QueuedInvoice } from "@/lib/offline-queue";
+import { INVOICE_TYPE_LABELS, type InvoiceType } from "@/lib/types";
 
 /**
  * What is still waiting on the device, and why.
@@ -35,12 +36,15 @@ export function PendingWritesDialog({
   const [rows, setRows] = useState<QueuedWrite[]>([]);
   const [invoices, setInvoices] = useState<QueuedInvoice[]>([]);
   const [busy, setBusy] = useState(false);
+  // اللي اتشال خلاص: التعديلات اللي السيرفر رفضها رفضًا نهائي. كانت بتتسجل ومحدش بيشوفها.
+  const [sweeps, setSweeps] = useState<EditSweepRow[]>([]);
 
   useEffect(() => {
     if (!open) return undefined;
     const read = () => {
       setRows(markLegacyScope(readWrites(userId)));
       setInvoices(readQueue(userId));
+      setSweeps(readEditSweeps(userId).slice().reverse());
     };
     read();
     window.addEventListener("oqueue-change", read);
@@ -260,7 +264,32 @@ export function PendingWritesDialog({
               </div>
             );
           })}
-          {rows.length === 0 && invoices.length === 0 && <p className="text-xs">{t("مفيش حاجة مستنية — كله وصل.")}</p>}
+          {rows.length === 0 && invoices.length === 0 && sweeps.length === 0 && <p className="text-xs">{t("مفيش حاجة مستنية — كله وصل.")}</p>}
+          {sweeps.length > 0 && (
+            <div className="mt-3 rounded-xl border border-destructive/30 bg-destructive/5 p-2">
+              <p className="mb-1 text-xs font-bold text-destructive">{t("اتشال ومش ممكن يتحفظ")}</p>
+              <p className="mb-2 text-[10px] text-muted-foreground">
+                {t(
+                  "تعديلات السيرفر رفضها رفضًا نهائيًا (نوع الفاتورة مش ممكن يتحول). الفاتورة الأصلية زي ما هي على السيرفر، والتعديل ده مش هيتحفظ.",
+                )}
+              </p>
+              {sweeps.map((s, i) => (
+                <div key={`${s.at}-${i}`} className="border-t border-destructive/20 py-1.5 first:border-t-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-bold">{s.number ? `${t("فاتورة")} ${s.number}` : t("فاتورة (بدون رقم مسجّل)")}</p>
+                    <p className="shrink-0 text-[10px] text-muted-foreground">{formatDateTime(new Date(s.at).toISOString())}</p>
+                  </div>
+                  {(s.before || s.after) && (
+                    <p className="mt-0.5 text-[10px]">
+                      {t("قبل:")} {sweepSide(s.before)} — {t("بعد:")} {sweepSide(s.after)}
+                    </p>
+                  )}
+                  <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(s.reason)}</p>
+                  <p className="mt-0.5 text-[10px] font-bold text-destructive">{t("نهائي — التعديل ده مش هيتحفظ.")}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
         <div className="mt-3 flex justify-end gap-2">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
@@ -273,6 +302,13 @@ export function PendingWritesDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** الفاتورة قبل التعديل وبعده بالحقول اللي بتحرّك الرصيد. */
+function sweepSide(side?: EditSweepRow["before"]): string {
+  if (!side) return "—";
+  const type = side.invoice_type ? INVOICE_TYPE_LABELS[side.invoice_type as InvoiceType] ?? side.invoice_type : "—";
+  return `${type} · ${Number(side.total) || 0} · ${t("مدفوع")} ${Number(side.paid_amount) || 0}`;
 }
 
 /** One line a person can read: what it is, and how much money it moves if it moves any. */

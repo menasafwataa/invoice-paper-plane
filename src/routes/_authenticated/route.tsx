@@ -6,7 +6,7 @@ import { AnonymousNotice } from "@/components/app/AnonymousNotice";
 import { isDeviceOnlyAccount } from "@/lib/anon-notice";
 import { countPendingDocuments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { markAutoOpened, shouldAutoOpen } from "@/lib/reminders";
 import { supabase } from "@/integrations/supabase/client";
 import { BottomNav } from "@/components/app/BottomNav";
@@ -40,7 +40,7 @@ import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refresh
 import { createSyncScheduler } from "@/lib/sync-scheduler";
 import { refreshLandedWrites } from "@/lib/sync-refresh";
 import { cacheScope, ensureScope } from "@/lib/scope";
-import { enforceRoleScope } from "@/lib/role-scope";
+import { enforceRoleScope, scopeWipePending, unsentOlderThanDeadline } from "@/lib/role-scope";
 import { HEAVY_QUIET_MS, scheduleWarmUp } from "@/lib/warmup";
 import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
@@ -240,29 +240,42 @@ function AppLayout() {
     return () => window.removeEventListener("owrite-refused", onRefused);
   }, [t]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      try {
-        const team = await qc.ensureQueryData(teamQuery());
-        if (cancelled || !user?.id || !team.me) return;
-        const outcome = enforceRoleScope({ userId: user.id, role: team.me.role, companyId: team.me.company_id });
+  const applyRoleScope = useCallback(async () => {
+    if (!user?.id) return;
+    try {
+      const team = await qc.ensureQueryData(teamQuery());
+      if (!team.me) return;
+      let outcome = enforceRoleScope({ userId: user.id, role: team.me.role, companyId: team.me.company_id });
         // الصلاحيات بتنزل مع الفريق: البوابات بتقراها من الجهاز، فلازم تبقى محفوظة قبل ما حد يفتح
         // شاشة. لو النت قطع، الحكم بيرجع لافتراضي الدور (والسيرفر لسه بيمنع).
         void refreshMyPermissions(user.id, team.me.company_id).catch(() => undefined);
+        if (outcome === "blocked") {
+          // سطر عالق من أكتر من ٧ أيام: بنعرض اللي هيتشال بالاسم والتاريخ، وما بيتشالش غير بتأكيد.
+          const stale = unsentOlderThanDeadline(user.id);
+          if (stale.length > 0) {
+            const list = stale.map((s) => `• ${s.label}`).join("\n");
+            const ask = `${t("فيه حركات لسه ما اتبعتتش من أكتر من 7 أيام:")}\n${list}\n\n${t(
+              "لو كمّلت: الحركات دي هتتشال من الجهاز نهائيًا، ونسخة الشركة اللي على الجهاز هتتمسح. متأكد؟",
+            )}`;
+            if (window.confirm(ask)) outcome = enforceRoleScope({ userId: user.id, role: team.me.role, companyId: team.me.company_id, discardUnsent: true });
+          }
+        }
+        if (outcome === "blocked") {
+          toast.error(t("فيه حركات لسه ما اتبعتتش — ابعتها الأول، وبعدين نسخة الجهاز هتتحدّث"));
+        }
         if (outcome === "cleared") {
           // النسخة القديمة اتشالت: كل قايمة تتقرا تاني، والشاشات تقول «لسه مش محمّلة» بدل أرقام قديمة.
           await qc.invalidateQueries();
           toast(t("النسخة اللي على الجهاز اتحدّثت لصلاحية دورك الحالي"));
         }
-      } catch {
-        // أوفلاين قبل أول قراءة للفريق: الفلتر بيشتغل بالعلامة اللي على الجهاز، والمسح بيتأجل.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [qc, user?.id]);
+    } catch {
+      // أوفلاين قبل أول قراءة للفريق: الفلتر بيشتغل بالعلامة اللي على الجهاز، والمسح بيتأجل.
+    }
+  }, [qc, user?.id, t]);
+
+  useEffect(() => {
+    void applyRoleScope();
+  }, [applyRoleScope]);
 
   /**
    * فاتورة مستنية وصلت السيرفر: الدالة في القاعدة بتكون عملت عميلها الجديد من الاسم.
@@ -297,6 +310,8 @@ function AppLayout() {
   const [pendingMoves, setPendingMoves] = useState(0);
   // المستندات المرفوضة: الشريط بتاعها ثابت مش بيختفي (مينا، ١٧ ديسمبر — كان بيدوس بعد ما اختفى).
   const [refusedDocs, setRefusedDocs] = useState(0);
+  // الحساب المقفول: المسح بيحصل مرة واحدة، أو أول ما الطابور يفضى لو كان فيه شغل وقت القفل.
+  const lockedWipe = useRef(false);
   const [showPendingWrites, setShowPendingWrites] = useState(false);
   // Each staleness notice says its piece once per change: two seconds, a fade, and gone.
   const offlineNotice = useTransientNotice(!online);
@@ -525,6 +540,16 @@ function AppLayout() {
       setPendingEdits(waitingEdits());
       setPendingMoves(waitingMoves());
       setRefusedDocs(refused());
+      // **الطابور فضى**: النسخة اللي مستنية مسح بتتمسح فورًا، من غير ما تستنى فتحة تانية
+      // (قرار المنسّق، ٢٠ ديسمبر ٢٠٢٦).
+      if (readQueue(user.id).length === 0 && readWrites(user.id).length === 0) {
+        if (scopeWipePending(user.id)) void applyRoleScope();
+        if (accountLocked && !lockedWipe.current) {
+          lockedWipe.current = true;
+          clearOfflineMirror(user.id);
+          forgetPermissionCache(user.id);
+        }
+      }
     };
     let flushing = false;
     const flush = async () => {
@@ -599,8 +624,8 @@ function AppLayout() {
                 .catch(() => undefined);
             }
           },
-          (id, inv, items, paidParts) =>
-            updateInvoice(id, inv, items).then(async (saved) => {
+          (id, inv, items, paidParts, expected) =>
+            updateInvoice(id, inv, items, expected).then(async (saved) => {
               // The edit moved what was paid: the split of methods moves with it, on the row that
               // was just updated. A failure costs the split, never the edit.
               if (paidParts !== undefined) {
@@ -812,7 +837,7 @@ function AppLayout() {
       window.removeEventListener("oqueue-flush", update);
       window.removeEventListener("open-pending-writes", openPending);
     };
-  }, [qc, user.id]);
+  }, [qc, user.id, applyRoleScope, accountLocked]);
 
   // Settings saved with no connection are sent the moment there is one, and their values stay on
   // screen until then instead of being replaced by the server's older copy.
@@ -875,6 +900,12 @@ function AppLayout() {
    */
   useEffect(() => {
     if (!accountLocked || !user?.id) return;
+    // **الحساب المقفول ما يمسحش شغل لسه ما اتبعتش** (قرار المنسّق، ٢٠ ديسمبر ٢٠٢٦): بنقوله يبعته
+    // الأول، والمسح بيحصل أول ما الطابور يفضى.
+    if (readQueue(user.id).length > 0 || readWrites(user.id).length > 0) {
+      toast.error(t("فيه حركات لسه ما اتبعتتش — ابعتها الأول"));
+      return;
+    }
     clearOfflineMirror(user.id);
     forgetPermissionCache(user.id);
     forgetRoleOnDevice();

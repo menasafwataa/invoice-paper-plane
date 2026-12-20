@@ -872,6 +872,15 @@ export function buildReport(
    * return earns back is lost, so the period reads short.
    */
   refInvoices: Invoice[] = [],
+  /**
+   * **كل مستندات الشركة** لما `invoices` مقصوصة على جانب التقرير (٢٠ ديسمبر ٢٠٢٦).
+   *
+   * شاشة التقارير بتبني `r` على فواتير الجانب المختار: في تقرير المبيعات مفيش ولا فاتورة شراء،
+   * فـ`supplierPaid` تطلع صفر — والرقم صح على تقرير المشتريات بس. القرار: رقم واحد لسطر واحد،
+   * والكارت والورقة والواتساب كلهم من `r.supplierPaid`، فالفلوس اللي خرجت للموردين بتتحسب على كل
+   * المستندات. العدّ والإجماليات بتفضل على جانب التقرير زي ما هي.
+   */
+  allDocs: Invoice[] = [],
 ): Report {
   const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, tax: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, refundCash: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
   const costMap = new Map<string, number>();
@@ -945,6 +954,15 @@ export function buildReport(
       // **الكاش في `refund_cash` مش في `paid_amount`** (٢٠ ديسمبر ٢٠٢٦): `paidAmountOnSave` بترجّع
       // صفر لأي مرتجع، فالسطر ده كان بيخصم صفر دايمًا. جانب البيع بيعملها صح من الأول.
       r.supplierPaid -= (Number(inv.paid_amount) || 0) + (Number(inv.refund_cash) || 0);
+    }
+  }
+  // المدفوع للموردين على كل المستندات، مش على جانب التقرير. `payments` تحت بتضيف السندات عليه.
+  if (allDocs.length > 0) {
+    r.supplierPaid = 0;
+    for (const inv of allDocs) {
+      if (!inRange(inv.created_at, range, now, win)) continue;
+      if (inv.invoice_type === "purchase") r.supplierPaid += Number(inv.paid_amount) || 0;
+      else if (inv.invoice_type === "purchase_return") r.supplierPaid -= (Number(inv.paid_amount) || 0) + (Number(inv.refund_cash) || 0);
     }
   }
   for (const p of payments) {

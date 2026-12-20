@@ -46,6 +46,8 @@ function cashPaid(paid: number, parts: Array<{ method?: string | null; amount?: 
 type InvoiceLike = Pick<Invoice, "invoice_type" | "paid_amount" | "total" | "created_at"> & {
   /** تقسيم المدفوع على الطرق: الكاش بس هو اللي في إيد المندوب. */
   paid_parts?: Array<{ method?: string | null; amount?: number }> | null;
+  /** الفلوس اللي رجعت مع المرتجع — على الفاتورة نفسها، مش على سند. */
+  refund_cash?: number | null;
   created_by?: string | null;
   /** The original invoice a return points at: a return on a cash sale takes cash out of the till. */
   id?: string;
@@ -213,6 +215,15 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
     // بيتحسبش في «اللي صرفه» خالص: نفس الـ١٠٠٠ مدفوعة للمورد كفاتورة شراء كانت بتطلّع «صرفه ٠»
     // والفرق ٠، وكمندوب كان بيتطالب بفلوس دفعها (مني، ١٨ ديسمبر ٢٠٢٦).
     if (inv.invoice_type === "purchase") row(owner).spent += cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts);
+    /**
+     * **مرتجع الشراء فلوس رجعت لإيده** (٢٠ ديسمبر ٢٠٢٦): كان مفيش فرع للمرتجع خالص، فمندوب اشترى
+     * بـ٤٥٠ ورجّع بـ١٥٠ كاش كان بيتطالب بالـ٤٥٠ كلها. نفس تعبير `accounting.ts` بالحرف
+     * (`cashPaid(paid_amount) + refund_cash`) — والمعادلة واحدة في العميل والسيرفر والتقارير،
+     * حتى لو `paid_amount` على المرتجع صفر دلوقتي.
+     */
+    if (inv.invoice_type === "purchase_return") {
+      row(owner).spent -= cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts) + (Number(inv.refund_cash) || 0);
+    }
   }
   for (const p of input.payments) {
     const owner = p.created_by || NO_REP_ID;

@@ -43,6 +43,11 @@ export interface QueuedInvoice {
    * few numbers the difference needs makes the balance right whether or not the list has the row.
    */
   before?: { invoice_type?: string | null; party_id?: string | null; total?: number | string | null; paid_amount?: number | string | null };
+  /** نسخة الفاتورة اللي الجهاز شافها وقت التعديل. السيرفر بيرفض التعديل المبني على نسخة قديمة. */
+  updatedAt?: string | null;
+  /** رقم الفاتورة وتاريخها: من غيرهم الصف المبني من الطابور بيطلع ورقة بلا رقم. */
+  number?: string | null;
+  date?: string | null;
   /**
    * فرق المخزون اللي التعديل ده بيعمله (٢٠ ديسمبر ٢٠٢٦).
    *
@@ -317,6 +322,9 @@ export function enqueueInvoiceUpdate(
   paidParts?: PaidPart[] | null,
   before?: QueuedInvoice["before"],
   stockDelta?: Array<{ product_id: string; delta: number }>,
+  updatedAt?: string | null,
+  number?: string | null,
+  date?: string | null,
 ): QueuedInvoice {
   const entry: QueuedInvoice = {
     localId: `U-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -325,6 +333,9 @@ export function enqueueInvoiceUpdate(
     invoiceId,
     ...(before ? { before } : {}),
     ...(stockDelta && stockDelta.length > 0 ? { stockDelta } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+    ...(number ? { number } : {}),
+    ...(date ? { date } : {}),
     invoice,
     items,
     attempts: 0,
@@ -524,7 +535,7 @@ export async function flushQueue(
   send: (inv: NewInvoice, items: InvoiceItem[], localId: string, payment?: QueuedPayment) => Promise<unknown>,
   isOnline: () => boolean = () => (typeof navigator === "undefined" ? true : navigator.onLine),
   sendPayment?: (p: QueuedPayment) => Promise<unknown>,
-  sendUpdate?: (id: string, inv: NewInvoice, items: InvoiceItem[], paidParts?: PaidPart[] | null) => Promise<unknown>,
+  sendUpdate?: (id: string, inv: NewInvoice, items: InvoiceItem[], paidParts?: PaidPart[] | null, expected?: string | null) => Promise<unknown>,
   numbers?: NumberSupply,
 ): Promise<FlushResult> {
   let queue = readQueue(userId);
@@ -577,7 +588,7 @@ export async function flushQueue(
       if (!sendUpdate || !entry.invoiceId) continue;
       try {
         const edited = await withDeadline(
-          cancelWhenOffline(sendUpdate(entry.invoiceId, entry.invoice, entry.items, entry.paidParts), isOnline),
+          cancelWhenOffline(sendUpdate(entry.invoiceId, entry.invoice, entry.items, entry.paidParts, entry.updatedAt), isOnline),
           FLUSH_ENTRY_WAIT_MS,
         );
         if (edited === null) throw new DocumentDeadlineError("التعديل عدّى مهلته في الطابور — هيتعاد في الدورة الجاية");
@@ -756,6 +767,8 @@ const sweepKey = (userId: string) => `oqueue-sweeps-v1:${userId}`;
 export interface EditSweepRow {
   at: number;
   invoiceId: string | null;
+  /** رقم الفاتورة وقت الشيل — من غيره السجل بيقول «تعديل اتشال» من غير ما يعرف أنهي فاتورة. */
+  number?: string | null;
   reason: string;
   /**
    * الفاتورة قبل التعديل وبعده، بالحقول اللي بتحرّك الرصيد — عشان أي سؤال «ليه الرقم اتغيّر؟»
@@ -825,6 +838,7 @@ export function sweepImpossibleEdits(userId: string): { removed: number; invoice
     gone.map((q) => ({
       at: Date.now(),
       invoiceId: q.invoiceId ?? null,
+      number: q.number ?? null,
       reason: q.lastError ?? "kind switch failed",
       before: q.before
         ? {

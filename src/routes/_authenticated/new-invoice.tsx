@@ -34,7 +34,7 @@ import { enqueueInvoice, enqueueInvoiceUpdate, queuedUpdateFor, readQueue, remov
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
-import { adoptSavedInvoice, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
+import { adoptSavedInvoice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
   clearInvoiceDraft,
   newInvoiceDraftKey,
@@ -2513,13 +2513,18 @@ function NewInvoice() {
             savedItems,
             Date.now(),
             editedParts,
-            {
+            // الحالة الأصلية على السيرفر — لا الحالة اللي على الشاشة (اللي هي نفسها التعديل الأول
+            // لما يكون فيه سطر في الطابور). من غير كده فرق التعديل الأول يضيع من رصيد العميل.
+            (queued?.before as never) ?? {
               invoice_type: editing.invoice_type,
               party_id: editing.party_id,
               total: editing.total,
               paid_amount: editing.paid_amount,
             },
             stockDelta,
+            (editing as { updated_at?: string | null }).updated_at ?? null,
+            editing.number ?? null,
+            editing.created_at ?? null,
           );
           const merged = {
             ...editing,
@@ -2658,8 +2663,21 @@ function NewInvoice() {
           // والكشف كمان: نسخة الطرف المحفوظة كانت بتفضل من غير الفاتورة دي.
           await rememberLocalInvoice(adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
         }
-      } catch {
-        /* the invoice is saved; the device copy is retried the next time the invoice is opened online */
+      } catch (copyError) {
+        // الفشل ما يتسابش في السكوت: محاولة تانية، ولو فشلت برضه بتتسجل عشان تبان في السجل.
+        console.warn("invoice device copy failed", inv.id, copyError);
+        try {
+          const retryUid = await currentUserId();
+          if (retryUid) {
+            await adoptSavedInvoice(qc, retryUid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
+            await rememberLocalInvoice(retryUid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
+          }
+        } catch (retryError) {
+          console.warn("invoice device copy retry failed", inv.id, retryError);
+          const noteUid = await currentUserId().catch(() => null);
+          // ما فشلتش في السكوت: الشارة على شاشة الفواتير بتقول إن الفاتورة محتاجة نت تفتح مرة.
+          if (noteUid) noteMissingDeviceCopy(noteUid, inv.id);
+        }
       }
       // The order this invoice came from is done now, and remembers which invoice it became. A failure
       // here never undoes the saved invoice: it only leaves the order marked as still waiting.
@@ -2751,7 +2769,13 @@ function NewInvoice() {
       if (editing && editAttempt.current && !isDefiniteRejection(e)) {
         const uid = await currentUserId();
         if (uid) {
-          enqueueInvoiceUpdate(uid, editing.id, editAttempt.current.payload as never, editAttempt.current.items, Date.now(), editedParts);
+          const prior = queuedUpdateFor(readQueue(uid), editing.id);
+          enqueueInvoiceUpdate(uid, editing.id, editAttempt.current.payload as never, editAttempt.current.items, Date.now(), editedParts, (prior?.before as never) ?? {
+            invoice_type: editing.invoice_type,
+            party_id: editing.party_id,
+            total: editing.total,
+            paid_amount: editing.paid_amount,
+          }, undefined, (editing as { updated_at?: string | null }).updated_at ?? null, editing.number ?? null, editing.created_at ?? null);
           toast.success(t("التعديل اتحفظ على الجهاز وهيتبعت لوحده أول ما الاتصال يثبت"));
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id }, replace: true });
