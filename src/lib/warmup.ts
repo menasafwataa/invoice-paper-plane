@@ -511,7 +511,7 @@ export async function startWarmUp(
   qc: QueryClient,
   userId: string,
   /** He asked for it: run the heavy steps even on a weak link. */
-  opts: { force?: boolean; from?: number; steps?: WarmStep[] } = {},
+  opts: { force?: boolean; from?: number; steps?: WarmStep[]; stepLimitMs?: number } = {},
 ): Promise<void> {
   if (state.running) return;
   if (typeof navigator !== "undefined" && !navigator.onLine) return;
@@ -526,6 +526,8 @@ export async function startWarmUp(
   const finishedLabels: string[] = [];
   let deferred = 0;
   const steps = opts.steps ?? WARM_STEPS;
+  /** سقف الخطوة الواحدة. بيتغيّر في التست بس، عشان الحارس ما ياخدش ٣ دقايق. */
+  const limit = opts.stepLimitMs ?? STEP_LIMIT_MS;
   const slow = isSlowLink() && !opts.force;
   // Every read in this walk may take its time: the deadline a screen uses is far too short for a
   // page on a slow link, and losing it is what left the phone without a customer list.
@@ -598,14 +600,19 @@ export async function startWarmUp(
     let cancelledStep = false;
     try {
       // A resumable step is bounded page by page instead: see the `resumable` note above.
-      await (step.resumable
-        ? step.ensure(qc, userId)
-        : Promise.race([
-            step.ensure(qc, userId),
-            new Promise<never>((_, reject) =>
-              setTimeout(() => reject(new Error(`step timeout: ${step.key}`)), STEP_LIMIT_MS),
-            ),
-          ]));
+      /**
+       * **الخطوة اللي بتستنى للأبد بتوقف التنزيل كله** (٢٠ ديسمبر ٢٠٢٦): الخطوات القابلة للاستكمال
+       * (`payments` · `invoices` · `invoice_items`) كانت بتشتغل **من غير أي مهلة** — كل صفحة ليها
+       * ١٢٠ ثانية، وعدد الصفحات مفتوح، فطلب واحد بيرجع ببطء أو ما بيرجعش بيسيب الشريط واقف على
+       * «١٣ من ٢٩» لربع ساعة. دلوقتي كل خطوة ليها سقف زي غيرها: اللي يعدّيه بيتأجل للدورة الجاية،
+       * واللي نزل منها بيفضل على الجهاز (الخطوات دي بتستكمل من آخر صفحة).
+       */
+      await Promise.race([
+        step.ensure(qc, userId),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(`step timeout: ${step.key}`)), limit),
+        ),
+      ]);
       // A step that answered from the device copy, or with a substituted empty list, did not put
       // anything on the phone. Counting it as done is how the app ends up "filled" with nothing in
       // it, and how the next start never tries again: it has to count as a miss.
