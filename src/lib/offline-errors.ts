@@ -304,6 +304,26 @@ export function errorDetail(e: unknown): string {
   return text.length > 240 ? `${text.slice(0, 240)}…` : text;
 }
 
+/**
+ * The same failure, written for the person holding the phone.
+ *
+ * **«NeedsConnectionError: …» على شاشة موبايل مش كلام عميل** (٢٠ ديسمبر ٢٠٢٦): سطر التفاصيل كان
+ * بيطبع `${name}: ${message}`, يعني اسم كلاس إنجليزي فوق شاشة عربية. المندوب مش هيفهم حاجة، ومينا
+ * قاعدته إن أي حاجة غريبة على الشاشة = عيب. التفاصيل الكاملة بتتسجل في الـconsole للتشخيص
+ * (`errorDetail`), واللي بيظهر رسالة عربية بس، من غير أي اسم نوع استثناء ولا كود.
+ */
+export function userFacingDetail(e: unknown): string {
+  const err = e as { message?: unknown } | null;
+  const raw = String(err?.message ?? (typeof e === "string" ? e : "")).trim();
+  // شيل أي بادئة بصيغة نوع استثناء: «NeedsConnectionError: …» أو «TypeError: …».
+  const withoutName = raw.replace(/^[A-Za-z_$][\w$.]*(?:Error|Exception)\b\s*:?\s*/i, "").trim();
+  const arabic = /[\u0600-\u06FF]/.test(withoutName) ? withoutName : "";
+  if (!arabic) {
+    return "السبب مش واضح على الشاشة — جرّب تاني، ولو فضل الخطأ ابعتلنا صورة الشاشة.";
+  }
+  return arabic.slice(0, 200);
+}
+
 /** React suspends by throwing the promise itself, not an Error: it has no message and no code. */
 export function isThenable(e: unknown): boolean {
   return (
