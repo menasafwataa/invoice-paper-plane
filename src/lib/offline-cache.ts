@@ -1768,6 +1768,19 @@ export function setDownloadMode(on: boolean): void {
   downloadMode = on;
 }
 
+/**
+ * **مفاتيح دورة التنزيل** (٢٠ ديسمبر ٢٠٢٦): وضع التنزيل كان بيمدّد مهلة **كل** قراءة في البرنامج
+ * لـ١٢٠ ثانية، فشاشة بتفتح وهو شغّال كانت تستنى الإجابة الحقيقية بدل ما تاخد نسختها من الجهاز في
+ * ٢٠٠ مللي — والنتيجة spinner ١٠-١٥ دقيقة. دلوقتي التمديد للقراءات اللي هي **جزء من الدورة** بس.
+ */
+let walkKeys: ReadonlySet<string> = new Set();
+export function setWalkKeys(keys: Iterable<string>): void {
+  walkKeys = new Set(keys);
+}
+export function isWalkRead(key: string): boolean {
+  return walkKeys.has(key);
+}
+
 export function downloadModeOn(): boolean {
   return downloadMode;
 }
@@ -1907,7 +1920,8 @@ export async function withOfflineFallback<T>(
     const down = linkDownSignal();
     // The link was proven dead a moment ago: still ask, but do not make this screen wait the whole
     // deadline to find out the same thing.
-    const budget = downloadMode ? Math.max(copyFirstBudget, DOWNLOAD_WAIT_MS) : copyFirstBudget;
+    // التمديد للقراءة اللي جوه الدورة بس؛ قراءة شاشة بتاخد نسختها بمهلتها العادية.
+    const budget = downloadMode && isWalkRead(key) ? Math.max(copyFirstBudget, DOWNLOAD_WAIT_MS) : copyFirstBudget;
     // الجهاز عارف إنه أوفلاين: ما نستناش ٩٠٠ مللي عشان نتأكد من حاجة معروفة. النسخة بترد فورًا
     // والطلب بيكمل في الخلفية (abortOnDeadline=false) — لو النت رجع، الكاش بيتحدّث لوحده.
     const knownOffline = typeof navigator !== "undefined" && navigator.onLine === false;

@@ -44,7 +44,7 @@ import {
   type StepTrace,
 } from "./download-stats";
 import type { OfflineKey } from "./offline-cache";
-import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode } from "./offline-cache";
+import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode, setWalkKeys } from "./offline-cache";
 import { t } from "./i18n";
 import { lastNavigationAt } from "./nav-timing";
 
@@ -204,7 +204,9 @@ export function isSlowLink(): boolean {
   const c = (navigator as unknown as {
     connection?: { effectiveType?: string; saveData?: boolean; downlink?: number };
   }).connection;
-  if (!c) return false;
+  // **«مش عارف» معناها «بطيء»** (٢٠ ديسمبر ٢٠٢٦): نفس عيب `isSlowNetwork` في data.ts. كان بيرجّع
+  // false، فـWebView من غير Network Information API كان بيشغّل ٤ عمال والخطوات الثقيلة على ٦ كيلو/ث.
+  if (!c) return true;
   if (c.saveData) return true;
   if (c.effectiveType === "slow-2g" || c.effectiveType === "2g") return true;
   return typeof c.downlink === "number" && c.downlink > 0 && c.downlink < 0.5;
@@ -543,6 +545,8 @@ export async function startWarmUp(
   // Every read in this walk may take its time: the deadline a screen uses is far too short for a
   // page on a slow link, and losing it is what left the phone without a customer list.
   setDownloadMode(true);
+  // الدورة بتقول مفاتيحها: التمديد بيهم بس، مش لكل قراءة في البرنامج.
+  setWalkKeys(steps.flatMap((step) => (step.covers?.length ? step.covers : [step.key])));
   // A fresh count for this walk: the cap is about what this run puts on the phone.
   resetDownloadBudget();
   // What the link actually carries, once per run: the sizes in the plan for a slow connection are
@@ -734,6 +738,7 @@ export async function startWarmUp(
   } finally {
     // The screens go back to their own short deadline whatever happened here.
     setDownloadMode(false);
+    setWalkKeys([]);
   }
   // A run that lost a list is not a finished run, and neither is one that left the heavy downloads
   // for a better connection. Remembering either as finished is how a phone ends up with an empty app
@@ -759,7 +764,13 @@ export async function startWarmUp(
   }
   // Which list was slow, and how many reads it fired: kept on the device for the next look.
   saveStepTraces(traces.sort((a, b) => b.ms - a.ms));
-  setLeftUndone(userId, !complete);
+  // **«ناقص» يعني كمان: القوايم الثقيلة مش على الجهاز.** `complete` بقى بيتخطى التأجيل (وهو صح)،
+  // بس الكارت لازم يفضل يعرض زرار التنزيل طول ما الفواتير وأصنافها مش موجودة — الأرصدة والتقارير
+  // كلها بتتحسب منها (٢٠ ديسمبر ٢٠٢٦).
+  const heavyMissing = WARM_STEPS.some(
+    (step) => step.heavy && keysOf(step).some((key) => isNotLoaded(key)),
+  );
+  setLeftUndone(userId, !complete || heavyMissing);
   // الحفظ الجماعي بيكمّل في الخلفية، وما بيمنعش أي شاشة من الفتح.
   void flushOfflineCache(qc, userId).catch(() => undefined);
   // نفس شرط `complete`: خطوة اتلغت معناها إن حاجة ما نزلتش، والرسالة ما تقولش «نزلت».

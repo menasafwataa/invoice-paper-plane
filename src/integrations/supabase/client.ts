@@ -61,35 +61,12 @@ function createSupabaseFetch(supabaseUrl: string, supabaseKey: string): typeof f
 }
 
 
-/** أقصى انتظار لقفل المصادقة قبل ما نكمّل من غيره. */
-export const AUTH_LOCK_WAIT_MS = 5_000;
-
 /**
- * قفل المصادقة بمهلة. نفس توقيع القفل اللي supabase-js بيقبله.
- *
- * بيستخدم `navigator.locks` لما تكون موجودة، ولو الاستحواذ عدّى `AUTH_LOCK_WAIT_MS` بيكمّل من غير
- * قفل: تجديد توكن زيادة أهون من برنامج واقف. من غير `navigator.locks` بينفّذ على طول (زي الافتراضي).
+ * **قفل المصادقة:** سايبينه لـsupabase (مفيش قفل من عندنا). جرّبنا نسيبه بعد مهلة، وده كان بيخلّي
+ * قسمين مصادقة يشتغلوا في نفس الوقت ⇒ تجديدين بنفس الـrefresh token ⇒ التاني بياخد «already used»
+ * والجلسة تتحرق. الحل مش في القفل: التجديد نفسه اللي لازم يكون عنده مهلة، والـ«already used» لازم
+ * يتقرا كـ«اقرا الجلسة المحفوظة تاني» مش كجلسة ميتة (٢٠ ديسمبر ٢٠٢٦).
  */
-export async function boundedAuthLock<R>(name: string, _acquireTimeout: number, fn: () => Promise<R>): Promise<R> {
-  const locks = (typeof navigator === "undefined" ? undefined : (navigator as unknown as { locks?: { request?: (n: string, o: unknown, f: () => Promise<unknown>) => Promise<unknown> } }).locks);
-  if (!locks?.request) return fn();
-  // `fn` بيتنفّذ **مرة واحدة** بالظبط: إما جوه القفل، أو لما المهلة تعدّي — مش الاتنين.
-  let ran = false;
-  const once = async (): Promise<R | undefined> => {
-    if (ran) return undefined;
-    ran = true;
-    return fn();
-  };
-  const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), AUTH_LOCK_WAIT_MS);
-  const locked = Promise.resolve(locks.request(name, { mode: "exclusive", signal: stop.signal }, once)).catch(() => undefined);
-  const timeout = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), AUTH_LOCK_WAIT_MS + 50));
-  const winner = await Promise.race([locked, timeout]);
-  clearTimeout(timer);
-  if (winner === "timeout" || !ran) return (await once()) as R;
-  return winner as R;
-}
-
 function createSupabaseClient() {
   // Use import.meta.env for client-side (Vite build-time replacement)
   // Fall back to process.env for SSR (server-side rendering)
@@ -121,7 +98,6 @@ function createSupabaseClient() {
        * بطيئة/معلّقة)، كل قراءة على الشاشة تستنى معاه — وده شكل «البرنامج قعد ١٠ دقايق عشان يشتغل».
        * القفل ده بيسيب الانتظار بعد `AUTH_LOCK_WAIT_MS` ويكمّل من غير القفل بدل ما يستنى للأبد.
        */
-      lock: boundedAuthLock,
     },
   });
   // بعد ما العميل يقرا التوكن من الـhash ويثبّت الجلسة، الـhash بيتشال من العنوان: `access_token`

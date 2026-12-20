@@ -71,3 +71,29 @@ describe("مفيش شغل تقيل على مسار الفتح", () => {
     expect(src).toContain("slow ? WARM_CONCURRENCY_SLOW : WARM_CONCURRENCY");
   });
 });
+describe("وضع التنزيل ما بيمدّدش مهلة الشاشات", () => {
+  const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
+
+  it("التمديد لمفاتيح الدورة بس، مش لكل قراءة", () => {
+    const src = read("src/lib/offline-cache.ts");
+    expect(src).not.toContain("const budget = downloadMode ? Math.max(copyFirstBudget, DOWNLOAD_WAIT_MS) : copyFirstBudget;");
+    expect(src).toContain("downloadMode && isWalkRead(key)");
+  });
+
+  it("isSlowLink بيعتبر «مفيش Network API» = بطيء", () => {
+    const src = read("src/lib/warmup.ts");
+    expect(src).toContain("if (!c) return true;");
+    expect(src).not.toContain("if (!c) return false;");
+  });
+
+  it("«ناقص» بيشمل القوايم الثقيلة الغايبة", () => {
+    const src = read("src/lib/warmup.ts");
+    expect(src).toContain("heavyMissing");
+    expect(src).toContain("setLeftUndone(userId, !complete || heavyMissing);");
+  });
+
+  it("تنزيل الفواتير اللي بيبدأ من شاشة ليه سقف", () => {
+    const src = read("src/lib/data.ts");
+    expect(src).toContain("INVOICES_DOWNLOAD_CAP_MS");
+  });
+});

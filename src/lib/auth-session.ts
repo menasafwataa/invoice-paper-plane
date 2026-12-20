@@ -79,8 +79,15 @@ export function forgetStoredSession(): void {
 /** The server refused this session: a real answer, unlike a connection that was not there. */
 export function isSessionRejection(e: unknown): boolean {
   const err = e as { status?: number; code?: string; message?: string } | null;
-  if (err?.status === 401 || err?.status === 403) return true;
   const msg = String(err?.message ?? e ?? "");
+  /**
+   * **«already used» مش جلسة ميتة** (٢٠ ديسمبر ٢٠٢٦): لو تجديدين اشتغلوا بنفس الـrefresh token
+   * (تليفون بطيء، أو تجديد تلقائي في الخلفية وتجديد من الفحص في نفس اللحظة)، التاني بياخد
+   * `refresh_token_already_used` — والجلسة سليمة، اللي حصل إن التوكن اتحوّل لآخر واحد. قبل كده ده
+   * كان بيتقرا رفض ⇒ `forgetStoredSession` وتوجيه لشاشة الدخول، يعني المستخدم بيتطرد على أسوأ شبكة.
+   */
+  if (/refresh[_ ]token[_ ]already[_ ]used|already used/i.test(msg)) return false;
+  if (err?.status === 401 || err?.status === 403) return true;
   return /invalid refresh token|refresh token not found|refresh_token_not_found|invalid claim|user not found|session.*not found/i.test(
     msg,
   );

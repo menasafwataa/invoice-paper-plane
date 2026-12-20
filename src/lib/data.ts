@@ -818,13 +818,26 @@ let invoicesBackground: Promise<boolean> | null = null;
  * فخطوة `invoices` في التنزيل كانت بتتسجّل ناجحة حتى لو التنزيل فشل — و`markWarmed` بيتنادى
  * والجهاز يتعلّم «مكتمل» وقايمة الفواتير ناقصة. بيانات ناقصة والبرنامج فاكر إنه كامل.
  */
+/** أقصى مدة تنزيل فواتير واحد يبدأ من شاشة. */
+export const INVOICES_DOWNLOAD_CAP_MS = 120_000;
+
 export function downloadInvoicesInBackground(uid: string, onlyMine: string | null = null): Promise<boolean> {
   if (invoicesBackground) return invoicesBackground;
   invoicesBackground = (async (): Promise<boolean> => {
     const wasDownloading = downloadModeOn();
     setDownloadMode(true);
     try {
-      const rows = await fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, undefined, onlyMine);
+      /**
+       * **سقف للتنزيل اللي بيبدأ من الشاشة** (٢٠ ديسمبر ٢٠٢٦): `invoicesQuery` بينادي الدالة دي لما
+       * ما يكونش فيه نسخة على الجهاز، وكانت بتلف صفحات بلا سقف في وضع تنزيل — يعني فتح شاشة
+       * الفواتير كان بيجمّد البرنامج ١٠-١٥ دقيقة زي الفتح. اللي نزل بيتحفظ، والمحاولة الجاية بتكمّل.
+       */
+      const rows = await Promise.race([
+        fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, undefined, onlyMine),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error("invoices download cap")), INVOICES_DOWNLOAD_CAP_MS),
+        ),
+      ]);
       markListComplete("invoices", rows.length);
       void confirmStoredCopy("invoices", rows.length);
       if (uid) void stampDeltaMark(uid, "invoices", rows, rows.length);
