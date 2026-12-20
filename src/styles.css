@@ -47,6 +47,9 @@
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-success-soft: var(--success-soft);
+  --color-tone-owed: var(--tone-owed);
+  --color-tone-credit: var(--tone-credit);
+  --color-tone-zero: var(--tone-zero);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning-soft: var(--warning-soft);
@@ -125,6 +128,9 @@
   --success: oklch(0.56 0.14 150);
   --success-foreground: oklch(0.99 0 0);
   --success-soft: oklch(0.95 0.045 150);
+  --tone-owed: oklch(0.55 0.2 27);
+  --tone-credit: oklch(0.5 0.13 150);
+  --tone-zero: oklch(0.52 0.02 200);
   --warning: oklch(0.66 0.15 65);
   --warning-foreground: oklch(0.99 0 0);
   --warning-soft: oklch(0.95 0.05 80);
@@ -204,6 +210,9 @@
   --success: oklch(0.64 0.14 150);
   --success-foreground: oklch(0.99 0 0);
   --success-soft: oklch(0.3 0.05 150);
+  --tone-owed: oklch(0.72 0.17 27);
+  --tone-credit: oklch(0.74 0.14 150);
+  --tone-zero: oklch(0.68 0.02 200);
   --warning: oklch(0.7 0.14 65);
   --warning-foreground: oklch(0.99 0 0);
   --warning-soft: oklch(0.32 0.05 70);

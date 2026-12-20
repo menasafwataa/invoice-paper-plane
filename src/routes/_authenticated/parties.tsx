@@ -824,55 +824,69 @@ function PartiesBody() {
           </p>
         </div>
       )}
-      <div className="mt-2 space-y-2">
+      <div className="mt-2 overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        <div className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-b border-border bg-card/95 px-3 py-2 text-[11px] font-semibold text-muted-foreground backdrop-blur sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
+          <span>{t("الاسم")}</span>
+          <span className="text-start">{t("المستحق")}</span>
+          <span className="col-span-2 text-end sm:col-span-1 sm:w-[7.5rem] sm:text-center">{t("إجراءات")}</span>
+        </div>
         {list.slice(0, shownRows).map((p) => {
           const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id));
           return (
             <div
               key={p.id}
-              className="flex items-center gap-0.5 rounded-xl border border-border bg-card p-3.5 shadow-card"
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border/60 px-3 py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_9rem_auto]"
             >
               <Link
                 to="/statement/$kind/$id"
                 params={{ kind, id: p.id }}
-                className="min-w-0 flex-1"
+                className="min-w-0"
               >
-                <p className="whitespace-normal break-words leading-tight font-bold">
-                  {(p as PendingParty).pending && showsQueueWords() && (
-                    <span className="me-1 inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
-                      {t("بانتظار الإرسال")}
-                    </span>
-                  )}
-                  {p.name}
-                </p>
-                {p.phone && (
-                  <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                    <Phone className="size-3" />
-                    <span dir="ltr">{p.phone}</span>
-                  </p>
+                <p className="whitespace-normal break-words text-[15px] leading-snug font-extrabold tracking-tight">
+                {(p as PendingParty).pending && showsQueueWords() && (
+                  <span className="me-1 inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                    {t("بانتظار الإرسال")}
+                  </span>
                 )}
-                <p
-                  className={`mt-0.5 text-sm font-semibold ${noBalanceFigure ? "text-muted-foreground" : partyBalanceTone(bal, isSupplier ? "supplier" : "customer")}`}
-                >
-                  {noBalanceFigure ? (
-                    t("الرصيد غير متاح")
-                  ) : (
-                    <>
-                      {isSupplier
-                        ? bal < -0.004
-                          ? t("رصيد لنا عند المورد")
-                          : t("المستحق للمورد")
-                        : bal < -0.004
-                          ? t("رصيد للعميل (له)")
-                          : t("المستحق على العميل")}
-                      : <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />
-                    </>
-                  )}
-                  {!isSupplier && Number(p.credit_limit) > 0
-                    ? ` — ${t("حد الائتمان:")} ${moneyWithCurrency(Number(p.credit_limit), settings)}`
-                    : ""}
+                {p.name}
+              </p>
+                {p.phone && (
+                <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                  <Phone className="size-3 opacity-70" />
+                  <span dir="ltr">{p.phone}</span>
                 </p>
+              )}
               </Link>
+              <Link
+                to="/statement/$kind/$id"
+                params={{ kind, id: p.id }}
+                className="block text-start"
+              >
+                <span className="block text-[11px] font-medium text-muted-foreground">
+                  {noBalanceFigure
+                    ? t("الرصيد غير متاح")
+                    : isSupplier
+                      ? bal < -0.004
+                        ? t("رصيد لنا عند المورد")
+                        : t("المستحق للمورد")
+                      : bal < -0.004
+                        ? t("رصيد للعميل (له)")
+                        : t("المستحق على العميل")}
+                </span>
+                {!noBalanceFigure && (
+                  <span
+                    className={`text-[15px] font-bold tabular-nums ${partyBalanceTone(bal, isSupplier ? "supplier" : "customer")}`}
+                  >
+                    <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />
+                  </span>
+                )}
+                {!isSupplier && Number(p.credit_limit) > 0 && (
+                  <span className="block text-[11px] text-muted-foreground">
+                    {t("حد الائتمان:")} {moneyWithCurrency(Number(p.credit_limit), settings)}
+                  </span>
+                )}
+              </Link>
+              <div className="col-span-2 flex items-center justify-end gap-0.5 sm:col-span-1">
               <Button
                 variant="ghost"
                 size="icon"
@@ -936,6 +950,7 @@ function PartiesBody() {
                   </Button>
                 </>
               )}
+              </div>
             </div>
           );
         })}

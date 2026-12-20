@@ -25,13 +25,13 @@ describe("totalSideWord", () => {
 
 describe("partyBalanceTone", () => {
   it("zero is grey, not green: nothing is owed either way", () => {
-    expect(partyBalanceTone(0, "customer")).toBe("text-muted-foreground");
-    expect(partyBalanceTone(0, "supplier")).toBe("text-muted-foreground");
+    expect(partyBalanceTone(0, "customer")).toBe("text-tone-zero");
+    expect(partyBalanceTone(0, "supplier")).toBe("text-tone-zero");
   });
   it("a balance to collect keeps its colour", () => {
-    expect(partyBalanceTone(1000, "customer")).toBe("text-destructive");
-    expect(partyBalanceTone(-1000, "customer")).toBe("text-success");
-    expect(partyBalanceTone(1000, "supplier")).toBe("text-warning");
+    expect(partyBalanceTone(1000, "customer")).toBe("text-tone-owed");
+    expect(partyBalanceTone(-1000, "customer")).toBe("text-tone-credit");
+    expect(partyBalanceTone(1000, "supplier")).toBe("text-tone-owed");
   });
 });
 
@@ -44,6 +44,6 @@ describe("custody words", () => {
   it("red only when the rep owes the shop", () => {
     expect(custodyTone(-200)).toBe("text-destructive");
     expect(custodyTone(500)).toBe("text-primary");
-    expect(custodyTone(0)).toBe("text-muted-foreground");
+    expect(custodyTone(0)).toBe("text-tone-zero");
   });
 });

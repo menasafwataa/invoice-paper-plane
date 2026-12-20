@@ -57,10 +57,9 @@ export type ToneKind = "customer" | "supplier" | "rep";
  */
 export function balanceTone(balance: number, kind: ToneKind = "customer"): string {
   const v = Number(balance) || 0;
-  if (Math.abs(v) < 0.004) return "text-muted-foreground";
-  if (kind === "supplier") return v > 0 ? "text-warning" : "text-success";
+  if (Math.abs(v) < 0.004) return "text-tone-zero";
   if (kind === "rep") return v > 0 ? "text-primary" : "text-destructive";
-  return v > 0 ? "text-destructive" : "text-success";
+  return v > 0 ? "text-tone-owed" : "text-tone-credit";
 }
 
 export function partyBalanceTone(balance: number, kind: TotalKind): string {
