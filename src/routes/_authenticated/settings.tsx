@@ -202,6 +202,15 @@ const SECTIONS = [
     tile: "bg-tile-5",
   },
   {
+    // **مربع لوحده على الشبكة الرئيسية** (٢٠ ديسمبر ٢٠٢٦، مينا: البرنامج بيقفل وهو بيكتب). اللي
+    // بيقول «البرنامج بيقفل» لازم يلاقي السجل في ضغطة واحدة، مش جوّا «عام» ولا «الدعم».
+    key: "errors",
+    title: "سجل الأخطاء",
+    sub: "لو البرنامج قفل أو عمل حاجة غريبة",
+    icon: TriangleAlert,
+    tile: "bg-tile-7",
+  },
+  {
     key: "support",
     title: "الدعم والخصوصية",
     sub: "الدعم الفني وبياناتك",
@@ -855,7 +864,21 @@ function SettingsPageBody() {
       {current ? (
         <PageHeader back title={t(current.title)} subtitle={t(current.sub)} />
       ) : (
-        <PageHeader title={t("الإعدادات")} subtitle={<span dir="ltr">{user.email}</span>} />
+        <PageHeader
+          title={t("الإعدادات")}
+          subtitle={
+            <span className="space-y-0.5">
+              <span className="block" dir="ltr">
+                {user.email}
+              </span>
+              {/* **رقم النسخة تحت اسم الإعدادات** (٢٠ ديسمبر ٢٠٢٦): الدعم بيسأل «إنت على أنهي
+                  نسخة» والرقم كان مدفون جوّا «عام». */}
+              <span className="block text-[11px] text-muted-foreground" dir="ltr">
+                {versionLabel}
+              </span>
+            </span>
+          }
+        />
       )}
       <div className="space-y-3">
         {!current && (
@@ -1432,12 +1455,8 @@ function SettingsPageBody() {
             </Section>
           </>
         )}
-        {sec === "perf" && (
-          <>
-            <NavTimingPanel />
-            <CrashLogBlock />
-          </>
-        )}
+        {sec === "perf" && <NavTimingPanel />}
+        {sec === "errors" && <CrashLogBlock />}
 
         {sec === "support" && (
           <>
