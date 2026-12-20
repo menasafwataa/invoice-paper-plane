@@ -2,6 +2,7 @@ import initSqlJs, { type Database, type SqlJsStatic } from "sql.js";
 import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
 import type { Invoice, Party, Payment, Product } from "./types";
 import { cairoDay, cairoMonth } from "./cairo-time";
+import { numberTail } from "./invoice-order";
 import { salesEffect } from "./accounting";
 
 /**
@@ -22,6 +23,10 @@ export const LOCAL_DB_VERSION = 1;
 export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS invoices (
   id TEXT PRIMARY KEY, number TEXT, type TEXT, party_id TEXT, party_name TEXT,
+  -- آخر رقم في رقم المستند كعدد: ترتيب «الأحدث» في البرنامج بيفرّق بين الفواتير اللي
+  -- ليها نفس الوقت برقمها (الأعلى هو الأحدث)، فالقاعدة لازم تعرف نفس الرقم عشان الصفحة
+  -- اللي بتطلع منها تبقى بنفس ترتيب الشاشة بالحرف.
+  number_tail INTEGER,
   total REAL, paid REAL, created_at TEXT, updated_at TEXT, ref_invoice_id TEXT,
   created_by TEXT, branch_id TEXT, payload TEXT,
   -- أعمدة محسوبة بنفس دوال البرنامج عند الإدخال: يوم وشهر القاهرة وأثر البيع.
@@ -104,7 +109,14 @@ export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
   const payments = snap.payments ?? [];
   const products = snap.products ?? [];
   db.run("BEGIN");
-  const insInv = db.prepare("INSERT OR REPLACE INTO invoices VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
+  // أسماء الأعمدة مكتوبة: ترتيب الأعمدة اتغيّر (number_tail اتضاف)، و`VALUES` من غير أسماء
+  // بيحط القيم في مكان غلط من غير ما يشتكي.
+  const insInv = db.prepare(
+    `INSERT OR REPLACE INTO invoices
+       (id, number, type, party_id, party_name, number_tail, total, paid, created_at, updated_at,
+        ref_invoice_id, created_by, branch_id, payload, cairo_day, cairo_month, sales_effect)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+  );
   for (const inv of invoices) {
     insInv.run([
       inv.id,
@@ -112,6 +124,7 @@ export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
       inv.invoice_type,
       inv.party_id ?? null,
       inv.party_name ?? null,
+      numberTail(inv.number),
       Number(inv.total) || 0,
       Number(inv.paid_amount) || 0,
       inv.created_at ?? null,
@@ -206,7 +219,12 @@ export const salesOnDaySql = (db: Database, day: string) =>
 
 /** صفحة فواتير — ٥٠ صف افتراضيًا، بأحدث تاريخ. */
 export function pageInvoices(db: Database, offset = 0, limit = 50): Invoice[] {
-  const st = db.prepare("SELECT payload FROM invoices ORDER BY created_at DESC LIMIT ? OFFSET ?");
+  // نفس ترتيب `compareNewest` بالحرف (invoice-order.ts): التاريخ الأحدث الأول، وبعده رقم المستند
+  // الأعلى (واللي مالوش رقم آخر الكل)، وأخيرًا المعرّف — عشان صفحة من القاعدة وصفحة من المصفوفة
+  // يبقوا نفس الصفوف بنفس الترتيب، وإلا «عرض المزيد» بيطلع وبيعيد نفس الفاتورة.
+  const st = db.prepare(
+    "SELECT payload FROM invoices ORDER BY created_at DESC, (number_tail IS NULL), number_tail DESC, id DESC LIMIT ? OFFSET ?",
+  );
   try {
     st.bind([limit, offset]);
     const out: Invoice[] = [];
