@@ -620,7 +620,8 @@ function ReportsBody() {
       {isPurchaseReport ? (
         <div className="mt-3 grid grid-cols-2 gap-2.5">
           <MetricCard label={t("مرتجع الشراء")} value={purchaseReturns} icon={Undo2} cls="text-destructive" link={purchases} currency={currencyOf(settings)} />
-          <MetricCard label={t("عدد مستندات الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} currency={currencyOf(settings)} />
+          {/* العدد مش فلوس: كان بيطلع «٢ ج.م» على الشاشة (٢٠ ديسمبر ٢٠٢٦). الإكسل والنص كانوا صح. */}
+          <MetricCard label={t("عدد مستندات الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} currency={currencyOf(settings)} count />
           <MetricCard label={t("مدفوعات للموردين")} value={supplierMoney.paid} icon={HandCoins} cls="text-success" link={vouchers("out")} hint={supplierMoney.back > 0 ? t("ومرتجع من موردين {v}", { v: moneyWithCurrency(supplierMoney.back, settings) }) : undefined} currency={currencyOf(settings)} />
         </div>
       ) : (
@@ -882,7 +883,7 @@ type MetricLink =
   | { to: "/profits" };
 
 /** One figure of the report: a card that opens the list it was built from. */
-function MetricCard({ label, value, icon: Icon, cls, link, hint, currency }: { label: string; value: number | null; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined; currency: string }) {
+function MetricCard({ label, value, icon: Icon, cls, link, hint, currency, count = false }: { label: string; value: number | null; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined; currency: string; count?: boolean }) {
   const card = "rounded-xl border border-border bg-card p-3.5 shadow-card";
   const body = (
     <>
@@ -891,7 +892,11 @@ function MetricCard({ label, value, icon: Icon, cls, link, hint, currency }: { l
       {value === null ? (
         <p className="text-lg font-bold text-muted-foreground">{t("غير متاح")}</p>
       ) : (
-        <p className={`text-lg font-bold ${moneyTone(value, cls)}`}><Money value={value} settings={{ currency }} /></p>
+        count ? (
+          <p className={`text-lg font-bold ${cls}`}>{Math.round(value)}</p>
+        ) : (
+          <p className={`text-lg font-bold ${moneyTone(value, cls)}`}><Money value={value} settings={{ currency }} /></p>
+        )
       )}
       {hint ? <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{hint}</p> : null}
     </>
