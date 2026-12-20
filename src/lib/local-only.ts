@@ -19,7 +19,15 @@ export function isLocalOnly(): boolean {
 }
 
 /** شركة فيها مستخدم واحد (أو مفيش فريق لسه) ⇒ محلي بالكامل. أكتر من واحد ⇒ المزامنة زي ما هي. */
-export function localOnlyForTeam(team: { members?: unknown[] } | null | undefined): boolean {
-  const members = Array.isArray(team?.members) ? team.members.length : 0;
+/**
+ * **القرار على إجابة حقيقية بس** (٢٠ ديسمبر ٢٠٢٦): `teamQuery` بترجّع `{me:null, members:[]}` لما
+ * القراءة تفشل، وعدّها «مستخدم واحد» كان بيحوّل شركة فيها مندوبين لمحلي في الجلسة دي — وكل حركة
+ * بتتخزن عليها `local` وما بتتبعتش أبدًا حتى بعد ما الفريق يوصل. «مفيش إجابة» ≠ «مستخدم واحد».
+ */
+export function localOnlyForTeam(
+  team: { me?: unknown; members?: unknown[] } | null | undefined,
+): boolean {
+  if (!team?.me) return false;
+  const members = Array.isArray(team.members) ? team.members.length : 0;
   return members <= 1;
 }

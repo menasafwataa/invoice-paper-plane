@@ -31,7 +31,8 @@ export function refusedWriteCount(writes: ReadonlyArray<QueuedWrite>): number {
 }
 
 export function RefusedWritesBanner() {
-  const writes = usePendingWrites();
+  // الصفوف المحلية (شركة مستخدم واحد) محفوظة على الجهاز ومش مستنية إرسال: مش بنعدّها هنا.
+  const writes = usePendingWrites().filter((w) => !w.local);
   const [hidden, setHidden] = useState(hiddenForSession);
   const count = refusedWriteCount(writes);
   // الحركة اتحلّت (اتمسحت أو اتبعتت بعد «جرّب تاني»): البانر يمشي، والإخفاء ما يتسجلش —

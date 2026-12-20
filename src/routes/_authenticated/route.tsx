@@ -32,7 +32,7 @@ import { flushQueue, foldQueuedUpdatesIntoCreations, readQueue, sweepImpossibleE
 import { migrateQueuedPayments } from "@/lib/local-payments";
 import { pendingAsPayments } from "@/lib/pending";
 import { startCostBackfill } from "@/lib/cost-backfill";
-import { flushWrites, readWrites } from "@/lib/write-queue";
+import { clearLocalFlags, flushWrites, readWrites } from "@/lib/write-queue";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
@@ -190,8 +190,11 @@ function AppLayout() {
   useEffect(() => {
     // **مش بنقرر قبل ما الفريق يوصل**: «مفيش بيانات» مش «مستخدم واحد». القرار بيتاخد على بيانات
     // حقيقية بس، وإلا شركة فيها مندوبين تتحوّل محلي في أول ثانية من كل فتحة.
-    if (!teamData) return;
-    setLocalOnly(localOnlyForTeam(teamData));
+    if (!teamData?.me) return;
+    const local = localOnlyForTeam(teamData);
+    setLocalOnly(local);
+    // شركة فيها أكتر من مندوب: أي صف اتخزن محلي وقت ما الفريق ما كانش معروف يرجع يتبعت.
+    if (!local) clearLocalFlags(user.id);
   }, [teamData?.members?.length]);
   const roleOfTeam = teamMe?.role ?? null;
   // **حساب مقفول**: صاحب الحساب قفله من شاشة الصلاحيات (`company_members.is_active`). القفل في

@@ -626,6 +626,18 @@ const isPartyNameConflict = (e: unknown, entry: QueuedWrite) =>
  * Saves now when online. When the connection is down (or drops mid-save) the write waits on the
  * device under its own id. A server refusal is NOT queued: it is thrown so the screen can say why.
  */
+/**
+ * **الصفوف اللي اتخزنت محلي ووقت الفريق مش معروف** (٢٠ ديسمبر ٢٠٢٦): لو الفريق قال بعدها إن الشركة
+ * فيها أكتر من مندوب، العلامة بتتشال فترجع تتبعت — بدل ما تفضل محلية للأبد من غير ما حد يعرف.
+ */
+export function clearLocalFlags(userId: string): number {
+  const list = readWrites(userId);
+  const local = list.filter((w) => w.local);
+  if (!local.length) return 0;
+  writeAll(userId, list.map((w) => (w.local ? ({ ...w, local: false } as QueuedWrite) : w)));
+  return local.length;
+}
+
 export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   /**
    * **محلي بالكامل**: الحركة بتتحفظ على الجهاز وبتقف. مفيش طلب سيرفر، مفيش طابور إرسال، مفيش رفض.
@@ -635,6 +647,15 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
   if (isLocalOnly()) {
     const localId = newId();
     const uidLocal = await currentUserId();
+    // نفس اللي بيعمله المسار العادي: السند بيتكتب في مخزن الجهاز اللي شاشاته بتقرا منه.
+    if (uidLocal && w.op === "payment") {
+      await rememberLocalPayment(uidLocal, {
+        ...(w.args as unknown as Payment),
+        id: localId,
+        branch_id: (w as { branchId?: string | null }).branchId ?? null,
+        created_at: new Date().toISOString(),
+      } as Payment).catch(() => undefined);
+    }
     // **مفيش مستخدم ⇒ مفيش حفظ**: الرجوع بـ«saved» من غير ما نكتب حاجة هو ضياع شغل بثقة زائفة.
     if (!uidLocal) throw new Error("no signed-in user: the move is not on the device");
     if (uidLocal) {

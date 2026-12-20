@@ -382,7 +382,7 @@ export function foldQueuedUpdatesIntoCreations(userId: string): { folded: number
     }
     creation.invoice = row.paidParts === undefined ? row.invoice : { ...row.invoice, paid_parts: row.paidParts };
     creation.items = row.items;
-    if (row.number && !creation.number) creation.number = row.number;
+    if (row.number) creation.number = row.number;
     if (row.date && !creation.date) creation.date = row.date;
     creation.nextAttemptAt = 0;
     folded += 1;
@@ -623,6 +623,12 @@ export async function flushQueue(
   sendUpdate?: (id: string, inv: NewInvoice, items: InvoiceItem[], paidParts?: PaidPart[] | null, expected?: string | null) => Promise<unknown>,
   numbers?: NumberSupply,
 ): Promise<FlushResult> {
+  /**
+   * **الفاتورة ما بتتبعتش في الوضع المحلي** (٢٠ ديسمبر ٢٠٢٦): الفواتير مش بتعدّي على `writeOrQueue`،
+   * فهي كانت لسه بتتبعت وتتعاد وتتحسب «مستنية الإرسال» وتطلع بانر الرفض — وهي المستند اللي بيتعمل
+   * طول اليوم. الدورة بترجع من غير ما تبعت أي حاجة، والصفوف بتفضل على الجهاز زي ما هي.
+   */
+  if (isLocalOnly()) return { sent: 0, updated: 0, failed: 0, waiting: readQueue(userId).length, ...({} as Record<string, never>) } as FlushResult;
   let queue = readQueue(userId);
   let sent = 0;
   let updated = 0;
