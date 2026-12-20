@@ -28,7 +28,7 @@ import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoic
 import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
-import { flushQueue, readQueue, sweepImpossibleEdits } from "@/lib/offline-queue";
+import { flushQueue, foldQueuedUpdatesIntoCreations, readQueue, sweepImpossibleEdits } from "@/lib/offline-queue";
 import { migrateQueuedPayments } from "@/lib/local-payments";
 import { pendingAsPayments } from "@/lib/pending";
 import { startCostBackfill } from "@/lib/cost-backfill";
@@ -831,6 +831,11 @@ function AppLayout() {
      * بيرفضه قبل أي كتابة، فالفاتورة الأصلية ما اتلمستش. إشعار واحد هادي، مش واحد لكل تعديل.
      */
     const sweep = () => {
+      /**
+       * **الترحيل قبل الكنس** (٢٠ ديسمبر ٢٠٢٦): صفوف التعديل القديمة اللي ليها صف إنشاء على الجهاز
+       * بتتطوى فيه الأول — وإلا الكنس كان بيمسحها (متصنّفة «مستحيلة») وتعديلاته تختفي في السكوت.
+       */
+      foldQueuedUpdatesIntoCreations(user.id);
       const done = sweepImpossibleEdits(user.id);
       if (done.removed === 0) return;
       toast.success(

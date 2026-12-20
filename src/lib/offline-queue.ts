@@ -314,6 +314,83 @@ export function dropQueuedEdit(userId: string, invoiceId: string): boolean {
  * Queues an edit to an invoice that already exists on the server. One entry per invoice: editing
  * the same invoice twice before the connection returns leaves the last state, not two sends.
  */
+
+/**
+ * **تعديل فاتورة موجودة على الجهاز بس** (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * التعديل كان بيتسجّل صف `update` منفصل، والصف ده بيتطبّق **فوق صف من السيرفر** بس
+ * (`applyQueuedInvoiceWrites` بيمشي على قايمة السيرفر، و`pendingAsInvoices` بتتخطى `kind === "update"`).
+ * يعني فاتورة اتولدت على التليفون واتعدلت: التعديل يفضل في الطابور مش باين، والشاشة تعرض النسخة
+ * القديمة (نقدي) — وبعد ٥ محاولات `sweepImpossibleEdits` يمسحه في السكوت.
+ *
+ * القاعدة دلوقتي: التعديل بيتكتب **في صف الإنشاء نفسه** (زي `replaceQueuedOrder` للطلبات). الصف
+ * اللي في المخزن هو الفاتورة المعدّلة، ومفيش صف تعديل متبقي.
+ */
+export function foldEditIntoCreation(
+  userId: string,
+  invoiceId: string,
+  invoice: NewInvoice,
+  items: InvoiceItem[],
+  paidParts?: PaidPart[] | null,
+  number?: string | null,
+  date?: string | null,
+): boolean {
+  const queue = readQueue(userId);
+  const at = queue.findIndex((q) => q.kind !== "update" && q.localId === invoiceId);
+  if (at < 0) return false;
+  const creation = queue[at]!;
+  const next = [...queue];
+  next[at] = {
+    ...creation,
+    invoice: paidParts === undefined ? invoice : { ...invoice, paid_parts: paidParts },
+    items,
+    ...(number && !creation.number ? { number } : {}),
+    ...(date && !creation.date ? { date } : {}),
+    // أول ما يتبعت في أول دورة.
+    nextAttemptAt: 0,
+    // فرق المخزون بتاع الصف القديم ما بيتنقلش: صف الإنشاء بيحسب مخزونه من بنوده وقت الإرسال.
+  } as unknown as QueuedInvoice;
+  return write(userId, next);
+}
+
+/**
+ * **ترحيل مرة واحدة**: صفوف `update` القديمة اللي ليها صف إنشاء على الجهاز بتتطوى فيه.
+ *
+ * لازم يشتغل **قبل** `sweepImpossibleEdits`: الصفوف دي متصنّفة `kind-switch` و«مستحيلة»، فالكنس
+ * كان هيمسحها ويخلّي الفاتورة نقدي للأبد.
+ *
+ * - صف تعديل مالوش صف إنشاء مطابق **بيفضل زي ما هو** (مفيش مسح في السكوت).
+ * - تشغيله مرتين ما بيطويش حاجة تانية (التانية بتلاقي صفر صفوف تعديل مطابقة).
+ * - `stockDelta` بتاع التعديل **ما بيتنقلش**: صف الإنشاء بيحسب مخزونه من بنوده، ونقل الفرق كمان
+ *   معناه خصم المخزون مرتين.
+ */
+export function foldQueuedUpdatesIntoCreations(userId: string): { folded: number } {
+  const queue = readQueue(userId);
+  const creations = new Map(queue.filter((q) => q.kind !== "update").map((q) => [q.localId, q]));
+  let folded = 0;
+  const next: QueuedInvoice[] = [];
+  for (const row of queue) {
+    if (row.kind !== "update") {
+      next.push(row);
+      continue;
+    }
+    const creation = creations.get(String(row.invoiceId ?? ""));
+    if (!creation) {
+      // مالوش صف إنشاء على الجهاز: بيفضل زي ما هو.
+      next.push(row);
+      continue;
+    }
+    creation.invoice = row.paidParts === undefined ? row.invoice : { ...row.invoice, paid_parts: row.paidParts };
+    creation.items = row.items;
+    if (row.number && !creation.number) creation.number = row.number;
+    if (row.date && !creation.date) creation.date = row.date;
+    creation.nextAttemptAt = 0;
+    folded += 1;
+  }
+  if (folded) write(userId, next);
+  return { folded };
+}
+
 export function enqueueInvoiceUpdate(
   userId: string,
   invoiceId: string,
@@ -327,6 +404,13 @@ export function enqueueInvoiceUpdate(
   number?: string | null,
   date?: string | null,
 ): QueuedInvoice {
+  /**
+   * الفاتورة دي لسه على الجهاز (مالهاش صف على السيرفر)؟ التعديل بيتكتب في صف الإنشاء نفسه، ومفيش
+   * صف `update` جديد — الصف ده كان مستحيل يتطبّق أصلًا (٢٠ ديسمبر ٢٠٢٦).
+   */
+  if (foldEditIntoCreation(userId, invoiceId, invoice, items, paidParts, number, date)) {
+    return readQueue(userId).find((q) => q.kind !== "update" && q.localId === invoiceId)!;
+  }
   const entry: QueuedInvoice = {
     localId: `U-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     createdAt: now,
@@ -832,8 +916,12 @@ export function sweepImpossibleEdits(userId: string): { removed: number; invoice
   // **محلي بالكامل: مفيش حذف في السكوت** (٢٠ ديسمبر ٢٠٢٦). كان بيمسح تعديلات «مستحيلة» بعد ٥ محاولات
   // والفاتورة تفضل زي ما هي — يعني تعديل المستخدم يختفي من غير ما حد يقول.
   if (isLocalOnly()) return { removed: 0, invoiceIds: [] };
+  // **تعديل ليه صف إنشاء على الجهاز ما بيتشالش**: الترحيل بيطويه في صف الإنشاء، والكنس بيسيبه.
+  const localCreations = new Set(readQueue(userId).filter((q) => q.kind !== "update").map((q) => q.localId));
   const queue = readQueue(userId);
-  const gone = queue.filter((q) => q.kind === "update" && q.stuck && isImpossibleEdit(q));
+  const gone = queue.filter(
+    (q) => q.kind === "update" && q.stuck && isImpossibleEdit(q) && !localCreations.has(String(q.invoiceId ?? "")),
+  );
   if (gone.length === 0) return { removed: 0, invoiceIds: [] };
   const keep = queue.filter((q) => !gone.includes(q));
   write(userId, keep);

@@ -33,6 +33,7 @@ import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } 
 import { BranchBadge } from "@/components/app/BranchScope";
 import { knownBranches } from "@/lib/scope";
 import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice } from "@/lib/types";
+import { ScreenDownloading } from "@/components/app/ScreenDownloading";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -341,14 +342,15 @@ function InvoiceDetail() {
   );
 
   if (!isLocal && invoiceRead.isPending) {
+    /**
+     * **ممنوع صناديق فاضية** (٢٠ ديسمبر ٢٠٢٦): كانت تلات مستطيلات نابضة من غير كلمة واحدة — مينا شافها
+     * وحسبها «الفاتورة اختفت». الشاشة تقول بالكلام إنها لسه بتحمّل، واسم اللي بتستناه، ومفيش صناديق
+     * فاضية تشبه فاتورة فاضية.
+     */
     return (
       <div>
         <PageHeader back backTo="/invoices" title={t("فاتورة")} />
-        <div className="space-y-2" aria-busy="true">
-          <div className="h-20 animate-pulse rounded-xl border border-border bg-card" />
-          <div className="h-16 animate-pulse rounded-xl border border-border bg-card" />
-          <div className="h-16 animate-pulse rounded-xl border border-border bg-card" />
-        </div>
+        <ScreenDownloading lists={[t("الفاتورة")]} />
       </div>
     );
   }
