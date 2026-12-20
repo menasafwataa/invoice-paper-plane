@@ -1,4 +1,5 @@
-import { readOfflineEntry, readSavedListLoose, writeOfflineEntry } from "./offline-cache";
+import { LOCAL_DB_READY_KEY } from "./local-db-flags";
+import { readSavedListLoose, writeOfflineEntry } from "./offline-cache";
 import { buildLocalDb, compareWithJs, type SnapshotForDb } from "./local-db";
 import { salesEffect, salesInMonth, salesOnDay } from "./accounting";
 import { cairoMonth, cairoDay } from "./cairo-time";
@@ -14,7 +15,7 @@ import type { Invoice, Party, Payment, Product } from "./types";
  * 4. النسخة القديمة تفضل موجودة لحد ما المقارنة تعدّي (إحنا ما بنمسحش حاجة هنا أصلًا).
  */
 export const PRE_DB_BACKUP_ENTRY = "backup:pre-localdb";
-export const LOCAL_DB_READY_KEY = "local-db:ready:v1";
+
 
 export interface MigrationReport {
   /** القاعدة اتبنت والنسخة الاحتياطية اتكتبت. */
@@ -113,10 +114,6 @@ export async function migrateToLocalDb(
   };
 }
 
-/** هل الترقية عدّت على الجهاز ده؟ */
-export async function localDbReady(userId: string): Promise<boolean> {
-  const entry = await readOfflineEntry<{ version?: number }>(LOCAL_DB_READY_KEY).catch(() => undefined);
-  return Boolean(entry && typeof entry === "object" && entry.version);
-}
+export { LOCAL_DB_BLOCKED_KEY, LOCAL_DB_READY_KEY, localDbBlocked, localDbReady, markLocalDbBlocked } from "./local-db-flags";
 
 export { cents as centsForMigration };

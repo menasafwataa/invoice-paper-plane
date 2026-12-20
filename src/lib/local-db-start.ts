@@ -1,5 +1,6 @@
 import { isLocalOnly } from "./local-only";
-import { localDbReady, migrateToLocalDb, readDeviceSnapshot, type MigrationReport } from "./local-db-migrate";
+import { localDbBlocked, localDbReady, markLocalDbBlocked } from "./local-db-flags";
+import { migrateToLocalDb, readDeviceSnapshot, type MigrationReport } from "./local-db-migrate";
 
 /**
  * **تشغيل الترقية مع بداية البرنامج** (٢٠ ديسمبر ٢٠٢٦).
@@ -29,13 +30,17 @@ export async function startLocalDbMigration(userId: string): Promise<MigrationRe
 
   inFlight = (async () => {
     try {
+      if (await localDbBlocked(userId)) return null;
       if (await localDbReady(userId)) return null;
       // على جهاز لسه ما نزّلش حاجة مفيش قاعدة تتبني: البناء هيحصل بعد أول تنزيل.
       const snapshot = await readDeviceSnapshot();
       if (!(snapshot.invoices ?? []).length) return null;
-      return await migrateToLocalDb(userId, { snapshot });
+      const report = await migrateToLocalDb(userId, { snapshot });
+      if (!report.compared) await markLocalDbBlocked(userId, { reason: "diffs", diffs: report.diffs.length });
+      return report;
     } catch {
       // القاعدة المحلية تحسين، مش شرط لفتح البرنامج.
+      await markLocalDbBlocked(userId, { reason: "error" }).catch(() => undefined);
       return null;
     } finally {
       inFlight = null;

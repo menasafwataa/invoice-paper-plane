@@ -8,9 +8,20 @@ const state = vi.hoisted(() => ({
   migrateFails: false,
   snapReads: 0,
   compared: true,
+  blocked: false,
+  blockedReason: "",
 }));
 
 vi.mock("./local-only", () => ({ isLocalOnly: () => state.localOnly }));
+
+vi.mock("./local-db-flags", () => ({
+  localDbReady: async () => state.ready,
+  localDbBlocked: async () => state.blocked,
+  markLocalDbBlocked: async (_userId: string, info: { reason: string }) => {
+    state.blocked = true;
+    state.blockedReason = info.reason;
+  },
+}));
 
 vi.mock("./local-db-migrate", () => ({
   readDeviceSnapshot: async () => {
@@ -25,6 +36,11 @@ vi.mock("./local-db-migrate", () => ({
     };
   },
   localDbReady: async () => state.ready,
+  localDbBlocked: async () => state.blocked,
+  markLocalDbBlocked: async (_userId: string, info: { reason: string }) => {
+    state.blocked = true;
+    state.blockedReason = info.reason;
+  },
   migrateToLocalDb: async () => {
     state.migrateCalls += 1;
     if (state.migrateFails) throw new Error("boom");
@@ -56,6 +72,8 @@ describe("بداية البرنامج: تشغيل الترقية", () => {
     state.migrateFails = false;
     state.snapReads = 0;
     state.compared = true;
+    state.blocked = false;
+    state.blockedReason = "";
   });
 
   it("بتشتغل لما الجهاز عليه بيانات والشركة محلية", async () => {
@@ -98,6 +116,35 @@ describe("بداية البرنامج: تشغيل الترقية", () => {
     state.migrateFails = true;
     expect(await startLocalDbMigration("user-1")).toBeNull();
     expect(state.migrateCalls).toBe(1);
+  });
+
+  it("مقارنة فيها فرق: المحاولة بتتسجل، وما بتتكررش مع كل فتحة", async () => {
+    state.compared = false;
+    const first = await startLocalDbMigration("user-1");
+    expect(first?.compared).toBe(false);
+    expect(state.blocked).toBe(true);
+    expect(state.blockedReason).toBe("diffs");
+    resetLocalDbStartForTests();
+    await startLocalDbMigration("user-1");
+    expect(state.migrateCalls).toBe(1);
+    expect(state.snapReads).toBe(1);
+  });
+
+  it("بناء وقع: المحاولة بتتسجل، وما بيعيدش البناء مع كل فتحة", async () => {
+    state.migrateFails = true;
+    await startLocalDbMigration("user-1");
+    expect(state.blocked).toBe(true);
+    expect(state.blockedReason).toBe("error");
+    resetLocalDbStartForTests();
+    await startLocalDbMigration("user-1");
+    expect(state.migrateCalls).toBe(1);
+  });
+
+  it("جهاز جرّب وفشل: ما بيقراش نسخة الجهاز ولا بيبني تاني", async () => {
+    state.blocked = true;
+    expect(await startLocalDbMigration("user-1")).toBeNull();
+    expect(state.snapReads).toBe(0);
+    expect(state.migrateCalls).toBe(0);
   });
 });
 
