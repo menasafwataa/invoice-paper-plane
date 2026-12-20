@@ -2258,6 +2258,14 @@ function NewInvoice() {
   }, [lookupQuery, products]);
 
   const save = async () => {
+    /**
+     * **الحارس الأخير**: أي مسار حفظ (زرار، حوار دفع، Enter) بيتوقف لو الفاتورة ناقصة. الزرار
+     * مقفول، وده بيقفل المسار حتى لو حاجة نادت `save` من مكان تاني.
+     */
+    if (editIncomplete) {
+      toast.error(t("الفاتورة لسه بتتقرا — الحفظ مقفول لحد ما تكتمل"));
+      return;
+    }
     savedOk.current = false;
     // The split of methods after this edit, worked out once: undefined means the paid amount did not
     // move, so the stored split stays as it is.
@@ -3075,9 +3083,27 @@ function NewInvoice() {
    * مش هتتلمس، والحفظ بيكتب الرأس على الجهاز من غير ما يمسس بنود الفاتورة.
    */
   const linesUnknown = !!edit && !!editing && (editing.invoice_items?.length ?? 0) === 0 && Number(editing.total) > 0;
+  /**
+   * **ممنوع الحفظ على فاتورة ناقصة** (٢٠ ديسمبر ٢٠٢٦، مينا على vc182: «تعديل 10752» فتح بالعنوان
+   * والتاريخ والمبلغ، والعميل والبنود فاضيين — والحفظ كان هيمسحهم من فاتورة ١٠٥٥ جنيه).
+   *
+   * القاعدة: لو العميل أو البنود اللي على الفاتورة الأصلية مش محمّلين، زرار الحفظ مقفول، والسبب
+   * مكتوب على الشاشة. ده أهم من أي إصلاح تاني في المسار.
+   */
+  const editMissingParty = !!edit && !!editing && !!editing.party_id && !partyId;
+  const editMissingItems = linesUnknown || (!!edit && !!editing && (editing.invoice_items?.length ?? 0) > 0 && items.length === 0);
+  const editIncomplete = !!edit && !!editing && (editMissingParty || editMissingItems);
+  const editIncompleteText = editMissingParty
+    ? t("العميل مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة")
+    : t("بنود الفاتورة مش محمّلة على الجهاز — الحفظ مقفول لحد ما تتقرا كاملة");
 
   return (
     <div className="nv pb-44">
+      {editIncomplete && (
+        <p className="mx-3 mt-2 rounded-xl border border-destructive/40 bg-destructive/10 p-2.5 text-xs font-semibold text-destructive">
+          {t("لسه بنقرا الفاتورة — {why}. الحفظ مقفول لحد ما تكتمل، عشان ما يتمسحش أي بيانات.", { why: editIncompleteText })}
+        </p>
+      )}
       {linesUnknown && (
         <p className="mx-3 mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (العميل والتاريخ والخصم)، والبنود هتفضل زي ما هي.")}
@@ -3854,7 +3880,7 @@ function NewInvoice() {
               // الملاحظات، وطريقة الدفع) lives in the same «دفع» dialog, so it is reachable here too.
               // Without this button the edit screen had no way at all to reach what was paid.
               <div className="flex flex-1 gap-2">
-                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || editIncomplete}>
                   {saving ? t("جارٍ الحفظ...") : t("حفظ التعديلات")}
                 </Button>
                 {canPay && (
@@ -3890,7 +3916,7 @@ function NewInvoice() {
                   </span>
                 </label>
                 <div className="flex gap-2">
-                  <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                  <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || editIncomplete}>
                     {saving ? t("جارٍ الحفظ...") : t("حفظ المرتجع")}
                   </Button>
                   {canPay && (
@@ -3914,7 +3940,7 @@ function NewInvoice() {
                 <Wallet className="size-5" /> {t("دفع")}
               </Button>
             ) : (
-              <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+              <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || editIncomplete}>
                 {saving
                   ? t("جارٍ الحفظ...")
                   : t("حفظ عرض السعر — {v0}", { v0: moneyWithCurrency(total, settings) })}
@@ -4631,7 +4657,7 @@ function NewInvoice() {
               />
             </div>
             <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-background pt-2">
-              <Button className="gbtn h-11" onClick={save} disabled={saving}>
+              <Button className="gbtn h-11" onClick={save} disabled={saving || editIncomplete}>
                 {saving ? t("جارٍ الحفظ...") : t("حفظ")}
               </Button>
               <Button
