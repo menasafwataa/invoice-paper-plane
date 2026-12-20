@@ -281,6 +281,17 @@ const STEP_LIMIT_MS = 180_000;
  */
 export const HEAVY_QUIET_MS = 20_000;
 let heavyRunning = 0;
+/**
+ * **دور الخطوة الثقيلة: واحد في المرة، والتاني يستنى — مش يتأجل** (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * البوابة كانت `heavyRunning > 0 ⇒ defer`، والعمّال أربعة: `invoices` (#٢٦) بتبدأ، و`invoice_items`
+ * (#٣٠) بتوصل بسرعة مع اللي بعدها فتلاقي `heavyRunning = 1` ⇒ **بتتأجل كل تشغيل**، ومفيش دورة تانية
+ * للخطوات المؤجلة، فبنود الفواتير ما نزلتش أبدًا و`needsWarmUp` فضل `true` فكل فتحة برنامج بتعيد
+ * تنزيل الـ٢٨ خطوة الخفيفة. الطابور ده بيديها دورها بدل ما يضيّعها.
+ */
+let heavyTurn: Promise<void> = Promise.resolve();
+/** أقصى انتظار لدور الخطوة الثقيلة قبل ما تتأجل للدورة الجاية. */
+export const HEAVY_TURN_WAIT_MS = 90_000;
 
 /** How many lists download at the same time. */
 const WARM_CONCURRENCY = 4;
@@ -537,9 +548,27 @@ export async function startWarmUp(
     // ٦ كيلو/ث بياكل الرابط كله دقايق — وده اللي بيخلي الشاشة الجديدة تستنى وراه. بنستنى سكون
     // حقيقي، ومحاولة كبيرة واحدة في المرة (قياس ١٨ ديسمبر: /rest/v1/invoices و
     // /rest/v1/invoice_items شغالين في كل نافذة تنقل).
+    let releaseHeavy: (() => void) | null = null;
     if (step.heavy && !opts.force) {
       const quietFor = Date.now() - lastNavigationAt();
-      if (slow || heavyRunning > 0 || quietFor < HEAVY_QUIET_MS) {
+      // الشبكة البطيئة أو إنه بيستخدم البرنامج دلوقتي: التأجيل هنا مقصود ومكانه الدورة الجاية.
+      if (slow || quietFor < HEAVY_QUIET_MS) {
+        deferred += 1;
+        setState({ ...state, done: state.done + 1 });
+        return;
+      }
+      // خطوة ثقيلة واحدة في المرة — والتانية بتستنى دورها في نفس التشغيل بدل ما تتأجل وتضيع.
+      const previous = heavyTurn;
+      heavyTurn = new Promise<void>((resolve) => {
+        releaseHeavy = resolve;
+      });
+      // دور محدود بوقت: لو الخطوة اللي قبله معلّقة (طلب ما بيرجعش)، ما نستناش للأبد — تتأجل
+      // للدورة الجاية زي الأول. الانتظار بلا سقف معناه شريط تنزيل واقف للأبد.
+      const gotTurn = await Promise.race([
+        previous.then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), HEAVY_TURN_WAIT_MS)),
+      ]);
+      if (!gotTurn) {
         deferred += 1;
         setState({ ...state, done: state.done + 1 });
         return;
@@ -628,7 +657,11 @@ export async function startWarmUp(
         if (!resumeAt || i < resumeAt) resumeAt = i;
       }
     }
-    if (step.heavy && !opts.force) heavyRunning = Math.max(0, heavyRunning - 1);
+    if (step.heavy && !opts.force) {
+      heavyRunning = Math.max(0, heavyRunning - 1);
+      // الدور بيتسلّم هنا: اللي مستني في الطابور بيكمّل.
+      (releaseHeavy as (() => void) | null)?.();
+    }
     /**
      * **خطوة بصفر طلبات مش خطوة ناجحة** (١٩ ديسمبر ٢٠٢٦).
      *

@@ -115,7 +115,9 @@ describe("filling the device", () => {
 
     await startWarmUp(qc, "u-1");
 
-    expect(seen).toHaveLength(WARM_STEPS.length - 1);
+    // خطوتين مش بيروحوا للـquery client خالص: `invoices` بتنزّل لوحدها، و`invoice_items` بتشتغل
+    // على الجهاز (٢٠ ديسمبر ٢٠٢٦).
+    expect(seen).toHaveLength(WARM_STEPS.length - 2);
     // One list was lost, so this is not a filled device: the next start must try again instead of
     // remembering a run that left the app empty.
     expect(needsWarmUp("u-1")).toBe(true);
