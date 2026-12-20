@@ -105,3 +105,30 @@ describe("دورة التنزيل ما بتتعادش على الثقيل", () =
     expect(src).toContain("if (heavyOnlyMissing(userId)) return;");
   });
 });
+describe("الكتابة على قايمة الفواتير واحدة", () => {
+  const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
+
+  it("سقف التنزيل بيوقف التنزيل فعلًا (AbortSignal) والـsingleton ما بيتفضاش قبل ما يستقر", () => {
+    const src = read("src/lib/data.ts");
+    expect(src).toContain("stop.signal");
+    expect(src).toContain("invoicesBackground = run.finally(");
+    expect(src).not.toContain("const rows = await Promise.race([");
+  });
+
+  it("سقف الخطوة الداخلي بيتحسب تأجيل مش فشل", () => {
+    const src = read("src/lib/warmup.ts");
+    expect(src).toContain("did not finish downloading");
+    expect(src).toContain("const capped =");
+  });
+
+  it("التمييز «مين بيقرا» مش «أنهي مفتاح»", () => {
+    const src = read("src/lib/offline-cache.ts");
+    expect(src).toContain("setWalkRead");
+    expect(src).toContain("downloadMode && isWalkRead(key)");
+  });
+
+  it("النسخة التلقائية بتستنى سكون الدورة", () => {
+    const src = read("src/lib/auto-backup.ts");
+    expect(src).toContain("warm.running");
+  });
+});

@@ -1773,12 +1773,15 @@ export function setDownloadMode(on: boolean): void {
  * لـ١٢٠ ثانية، فشاشة بتفتح وهو شغّال كانت تستنى الإجابة الحقيقية بدل ما تاخد نسختها من الجهاز في
  * ٢٠٠ مللي — والنتيجة spinner ١٠-١٥ دقيقة. دلوقتي التمديد للقراءات اللي هي **جزء من الدورة** بس.
  */
-let walkKeys: ReadonlySet<string> = new Set();
-export function setWalkKeys(keys: Iterable<string>): void {
-  walkKeys = new Set(keys);
+let walkRead = false;
+export function setWalkKeys(_keys: Iterable<string>): void {
+  /* متبقّية للتوافق: التمييز بقى «مين بيقرا» مش «أنهي مفتاح». */
 }
-export function isWalkRead(key: string): boolean {
-  return walkKeys.has(key);
+export function setWalkRead(on: boolean): void {
+  walkRead = on;
+}
+export function isWalkRead(_key: string): boolean {
+  return walkRead;
 }
 
 export function downloadModeOn(): boolean {

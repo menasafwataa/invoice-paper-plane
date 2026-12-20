@@ -13,6 +13,7 @@ vi.mock("@/lib/offline-cache", () => ({
   isNotLoaded: () => true,
   setDownloadMode: () => {},
   setWalkKeys: () => {},
+  setWalkRead: () => {},
   downloadModeOn: () => false,
   servedCopiesSnapshot: () => [],
   flushOfflineCache: () => Promise.resolve(),

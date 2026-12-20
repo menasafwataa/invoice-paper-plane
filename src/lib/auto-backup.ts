@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { useWarmState } from "@/lib/warmup";
 import { backupFile, deviceBackupFile, saveLocalBackup } from "./backup";
 import { driveStatus, uploadToDrive } from "./drive";
 import { isPaid } from "./license";
@@ -191,6 +192,7 @@ async function uploadDaily(
  * مش بيستنى أي كويري ولا شبكة: بيبني الملف من مرايا الجهاز. ولو المستخدم لسه ما دخلش، ما بيعملش حاجة.
  */
 export function useAutoBackup(userId: string | null | undefined): void {
+  const warm = useWarmState();
   useEffect(() => {
     if (!userId) return;
     /**
@@ -199,10 +201,13 @@ export function useAutoBackup(userId: string | null | undefined): void {
      * على الفريم اللي البرنامج بيحاول يرسم فيه. ولما البناء ما يكملش بيرجع من غير ما يختم، فيتعاد
      * في كل فتحة. بقى بيتأخر لما الشاشة تكون خلصت.
      */
+    // الدورة شغّالة؟ نستنى سكونها. بناء النسخة (٢٥ جدول + gzip) على الخيط الرئيسي وسط التنزيل
+    // هو نفس التعليق اللي بنشيله (٢٠ ديسمبر ٢٠٢٦).
+    if (warm.running) return;
     const timer = setTimeout(() => void runAutoBackup(userId), AUTO_BACKUP_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [userId]);
+  }, [userId, warm.running]);
 }
 
-/** تأخير النسخة التلقائية عن فتح البرنامج. */
+/** تأخير النسخة التلقائية عن سكون الدورة. */
 export const AUTO_BACKUP_DELAY_MS = 60_000;

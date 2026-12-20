@@ -44,7 +44,7 @@ import {
   type StepTrace,
 } from "./download-stats";
 import type { OfflineKey } from "./offline-cache";
-import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode, setWalkKeys } from "./offline-cache";
+import { flushOfflineCache, isNotLoaded, servedCopiesSnapshot, setDownloadMode, setWalkRead } from "./offline-cache";
 import { t } from "./i18n";
 import { lastNavigationAt } from "./nav-timing";
 
@@ -569,7 +569,7 @@ export async function startWarmUp(
   // page on a slow link, and losing it is what left the phone without a customer list.
   setDownloadMode(true);
   // الدورة بتقول مفاتيحها: التمديد بيهم بس، مش لكل قراءة في البرنامج.
-  setWalkKeys(steps.flatMap((step) => (step.covers?.length ? step.covers : [step.key])));
+  setWalkRead(false);
   // A fresh count for this walk: the cap is about what this run puts on the phone.
   resetDownloadBudget();
   // What the link actually carries, once per run: the sizes in the plan for a slow connection are
@@ -653,18 +653,30 @@ export async function startWarmUp(
        * والدورة تتعاد من أولها في كل فتحة.
        */
       let timedOut = false;
+      // القراءة دي جزء من الدورة: هي بس اللي ليها مهلة التنزيل الطويلة.
+      setWalkRead(true);
       await Promise.race([
         step.ensure(qc, userId),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error(`step timeout: ${step.key}`)), limit),
         ),
       ]).catch((e: unknown) => {
-        if (step.heavy && String((e as Error)?.message ?? "").startsWith("step timeout:")) {
+        /**
+         * **أي سقف على خطوة ثقيلة/قابلة للاستكمال = تأجيل، مش فشل** (٢٠ ديسمبر ٢٠٢٦): الخطوة نفسها
+         * بترمي «invoices list did not finish downloading» لما تعدّي سقفها الداخلي، والشرط القديم
+         * كان بيرصد رسالة «step timeout:» بس — فالفواتير كانت بتتحسب فشل، `complete` مستحيل،
+         * والدورة تتعاد كل ٥ دقايق مع توست «ما نزلش».
+         */
+        const msg = String((e as Error)?.message ?? "");
+        const capped = msg.startsWith("step timeout:") || /did not finish downloading/i.test(msg);
+        const madeRequests = downloadRequestCount() > requestsBefore;
+        if (capped && (step.heavy || step.resumable) && (madeRequests || step.heavy)) {
           timedOut = true;
           return;
         }
         throw e;
       });
+      setWalkRead(false);
       if (timedOut) {
         deferred += 1;
         setState({ ...state, done: state.done + 1, detail: "" });
@@ -779,7 +791,7 @@ export async function startWarmUp(
   } finally {
     // The screens go back to their own short deadline whatever happened here.
     setDownloadMode(false);
-    setWalkKeys([]);
+    setWalkRead(false);
   }
   // A run that lost a list is not a finished run, and neither is one that left the heavy downloads
   // for a better connection. Remembering either as finished is how a phone ends up with an empty app

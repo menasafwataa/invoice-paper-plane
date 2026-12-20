@@ -823,21 +823,20 @@ export const INVOICES_DOWNLOAD_CAP_MS = 120_000;
 
 export function downloadInvoicesInBackground(uid: string, onlyMine: string | null = null): Promise<boolean> {
   if (invoicesBackground) return invoicesBackground;
-  invoicesBackground = (async (): Promise<boolean> => {
+  const run = (async (): Promise<boolean> => {
     const wasDownloading = downloadModeOn();
     setDownloadMode(true);
+    /**
+     * **السقف بيوقف التنزيل، مش بيسيبه شغّال** (٢٠ ديسمبر ٢٠٢٦): قبل كده السقف كان بيرفض الوعد
+     * والدالة بتبلع وترجع false، و`finally` بتفضّي الـsingleton — والتنزيل القديم بيفضل شغّال ويكتب
+     * صفحاته. المحاولة الجاية تبدأ تاني من نفس العلامة، والاتنين بيكتبوا المصفوفة اللي معاهم
+     * (`writeOfflineEntry`) — فمصفوفة أقصر وأقدم تمسح أطول وأحدث، والأرصدة والتقارير بتتحسب منها.
+     * دلوقتي: `AbortSignal` بيتوقف بيه التنزيل فعلًا، والـsingleton ما بيتفضاش غير لما الوعد يستقر.
+     */
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), INVOICES_DOWNLOAD_CAP_MS);
     try {
-      /**
-       * **سقف للتنزيل اللي بيبدأ من الشاشة** (٢٠ ديسمبر ٢٠٢٦): `invoicesQuery` بينادي الدالة دي لما
-       * ما يكونش فيه نسخة على الجهاز، وكانت بتلف صفحات بلا سقف في وضع تنزيل — يعني فتح شاشة
-       * الفواتير كان بيجمّد البرنامج ١٠-١٥ دقيقة زي الفتح. اللي نزل بيتحفظ، والمحاولة الجاية بتكمّل.
-       */
-      const rows = await Promise.race([
-        fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, undefined, onlyMine),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error("invoices download cap")), INVOICES_DOWNLOAD_CAP_MS),
-        ),
-      ]);
+      const rows = await fetchAllRowsResumable<Invoice>("invoices", INVOICE_DOWNLOAD_COLS, "created_at", false, stop.signal, onlyMine);
       markListComplete("invoices", rows.length);
       void confirmStoredCopy("invoices", rows.length);
       if (uid) void stampDeltaMark(uid, "invoices", rows, rows.length);
@@ -848,10 +847,14 @@ export function downloadInvoicesInBackground(uid: string, onlyMine: string | nul
       /* اللي نزل اتحفظ على الجهاز، والمحاولة الجاية بتكمّل من آخر صفحة */
       return false;
     } finally {
+      clearTimeout(timer);
       if (!wasDownloading) setDownloadMode(false);
-      invoicesBackground = null;
     }
   })();
+  // الـsingleton بيتفضّى **بعد** ما التنزيل يستقر، مش قبل كده.
+  invoicesBackground = run.finally(() => {
+    invoicesBackground = null;
+  });
   return invoicesBackground;
 }
 
