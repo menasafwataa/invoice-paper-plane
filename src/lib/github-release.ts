@@ -13,11 +13,19 @@
  * - فحص فاشل مش خبر: مفيش نت أو رد غريب ⇒ `null`، والفتح ما بيتعطّلش.
  */
 import { buildStoreChannel, type StoreChannel } from "./store-channel";
+import { isNativeApp } from "./native-bridge";
 import versionCodeRaw from "../../android-apk/VERSION_CODE?raw";
 
 const REPO = "menasafwataa/Almandoub-app";
 const DISMISS_PREFIX = "github-update-dismissed:";
 const CHECK_WAIT_MS = 8000;
+
+interface Release {
+  tag_name?: string | null;
+  name?: string | null;
+  html_url?: string | null;
+  assets?: Array<{ name?: string | null; browser_download_url?: string | null }> | null;
+}
 
 export interface GithubUpdate {
   /** رقم النسخة الجديدة (versionCode) اللي في الـrelease. */
@@ -41,12 +49,13 @@ export function installedVersionCode(): number {
 export function releaseVersionCode(release: { tag_name?: string | null; name?: string | null }): number {
   const name = String(release.name ?? "");
   const fromName = /versionCode\s*(\d+)/i.exec(name);
-  if (fromName) return Number.parseInt(fromName[1], 10);
+  if (fromName) return Number.parseInt(fromName[1] ?? "0", 10);
   const tag = String(release.tag_name ?? "");
   const fromTag = /\bvc(\d+)\b/i.exec(tag);
-  if (fromTag) return Number.parseInt(fromTag[1], 10);
+  if (fromTag) return Number.parseInt(fromTag[1] ?? "0", 10);
   const numbers = tag.match(/\d+/g);
-  return numbers && numbers.length ? Number.parseInt(numbers[numbers.length - 1], 10) : 0;
+  const last = numbers?.[numbers.length - 1];
+  return last ? Number.parseInt(last, 10) : 0;
 }
 
 /** رابط التنزيل: ملف APK في الـrelease، وإلا صفحة الـrelease. */
@@ -110,13 +119,14 @@ export async function checkGithubUpdate(args: {
   fetchJson?: FetchJson;
 } = {}): Promise<GithubUpdate | null> {
   const store = args.store ?? buildStoreChannel();
-  const native = args.native ?? true;
+  // الافتراضي: التطبيق المركّب بس. نسخة الويب ما بتعرضش شريط تنزيل APK — بتتحدّث بإعادة تحميل.
+  const native = args.native ?? isNativeApp();
   if (!asksGithub(store, native)) return null;
   const installed = args.installed ?? installedVersionCode();
   const fetchJson = args.fetchJson ?? defaultFetchJson;
-  let release: { tag_name?: string | null; name?: string | null; html_url?: string | null; assets?: Array<{ name?: string | null; browser_download_url?: string | null }> | null } | null = null;
+  let release: Release | null = null;
   try {
-    release = (await fetchJson(`https://api.github.com/repos/${REPO}/releases/latest`)) as typeof release;
+    release = (await fetchJson(`https://api.github.com/repos/${REPO}/releases/latest`)) as Release | null;
   } catch {
     return null;
   }

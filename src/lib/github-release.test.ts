@@ -57,6 +57,13 @@ describe("مين بيسأل GitHub", () => {
   it("المتصفح ⇒ ما بيسألش (بيتحدّث بإعادة تحميل)", () => {
     expect(asksGithub("", false)).toBe(false);
   });
+
+  it("من غير ما حد يقول native، نسخة الويب في المتصفح ما بتسألش", async () => {
+    const fetchJson = vi.fn(async () => release);
+    // في بيئة التست مفيش Capacitor، يعني إحنا في المتصفح.
+    expect(await checkGithubUpdate({ store: "", installed: 166, fetchJson })).toBeNull();
+    expect(fetchJson).not.toHaveBeenCalled();
+  });
 });
 
 describe("فحص التحديث", () => {
