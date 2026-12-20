@@ -704,6 +704,16 @@ export async function startWarmUp(
         );
       }
       if (missed) {
+        /**
+         * **الخطوة الثقيلة ما بتحسبش فشل** (٢٠ ديسمبر ٢٠٢٦): الفواتير/الأصناف ما بتخلصش في سقف الخطوة
+         * على شبكته، وعدّها فشل بيخلّي `complete` مستحيل ⇒ الدورة تتعاد كل ٥ دقايق مع توست «ما نزلش».
+         * بتتأجل، واللي نزل بيتحفظ، وزرار التنزيل بيفضل في الكارت (`heavyMissing`).
+         */
+        if (step.heavy) {
+          deferred += 1;
+          setState({ ...state, done: state.done + 1, detail: "" });
+          return;
+        }
         failed += 1;
         stepFailed = true;
         failedLabels.push(step.label);

@@ -26,8 +26,9 @@ describe("التنزيل على نت بطيء", () => {
     expect(isSlowNetwork()).toBe(true);
     nav.connection = { effectiveType: "4g", downlink: 10 };
     expect(isSlowNetwork()).toBe(false);
+    // مفيش Network Information API ⇒ «مش عارف» = بطيء (٢٠ ديسمبر ٢٠٢٦).
     delete nav.connection;
-    expect(isSlowNetwork()).toBe(false);
+    expect(isSlowNetwork()).toBe(true);
   });
 
   it("مهلة التنزيل ١٢٠ ثانية، وبترجع زي ما كانت بعد ما التنزيل يخلص", () => {
@@ -39,7 +40,7 @@ describe("التنزيل على نت بطيء", () => {
     const src = readFileSync(resolve(process.cwd(), "src/lib/offline-cache.ts"), "utf8");
     // المهلة بقت بتحسب مع «النسخة المحفوظة الأول» (copyFirstBudget) بدل waitMs، والمهم ما اتغيّرش:
     // أثناء التنزيل مفيش قراءة بتخلص قبل ١٢٠ ثانية.
-    expect(src).toMatch(/const budget = downloadMode \? Math\.max\(copyFirstBudget, DOWNLOAD_WAIT_MS\) : copyFirstBudget;/);
+    expect(src).toContain("downloadMode && isWalkRead(key) ? Math.max(copyFirstBudget, DOWNLOAD_WAIT_MS) : copyFirstBudget");
   });
 });
 
@@ -131,6 +132,8 @@ describe("التنزيل بالتوازي والتقدّم", () => {
         live -= 1;
       }),
     );
+    // شبكة سريعة عشان نقيس التوازي؛ على البطيء العمال بقوا واحد (٢٠ ديسمبر ٢٠٢٦).
+    Object.defineProperty(navigator, "connection", { value: { effectiveType: "4g", downlink: 10 }, configurable: true });
     await startWarmUp(qc, "u1", { steps });
     // One after another peaks at 1; four at a time hides the waiting of each request.
     expect(peak).toBeGreaterThan(1);

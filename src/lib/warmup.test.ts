@@ -88,21 +88,25 @@ describe("filling the device", () => {
       // One heavy step works on the device rather than through the query client, so it never appears.
       expect(seen).toHaveLength(WARM_STEPS.length - 1 - (heavy - 1));
       expect(warmStateSnapshot()).toMatchObject({ running: false, failed: 0, deferred: heavy });
-      // A step left for a better connection did not put anything on the phone. Counting that run as
-      // finished is how a device sits at the hour of the run with the heavy lists never downloaded
-      // and no start that ever tries again: the next start has to walk it again.
-      expect(needsWarmUp("u-1")).toBe(true);
+      /**
+       * **التأجيل مش «ناقص»** (٢٠ ديسمبر ٢٠٢٦): الخطوة الثقيلة المؤجلة على شبكة بطيئة قرار مش فشل،
+       * فالدورة بتتعلّم «خلصت» (`markWarmed`) — وإلا كانت تتعاد من أولها في كل فتحة (١٥/٦٠/٣٠٠
+       * ثانية وبعدها كل ٥ دقايق). وزرار التنزيل بيفضل في الكارت لأن `leftUndone` بيشمل الثقيل
+       * الغايب (`heavyMissing`).
+       */
+      expect(needsWarmUp("u-1")).toBe(false);
     } finally {
       Object.defineProperty(navigator, "connection", { value: undefined, configurable: true });
     }
   });
 
-  it("marks the device filled only when nothing was deferred and nothing failed", async () => {
+  it("marks the device filled when nothing FAILED (deferred is a decision, not a miss)", async () => {
     const qc = mockClient({ ensureQueryData: async () => [] });
 
     await startWarmUp(qc, "u-1");
 
-    expect(warmStateSnapshot()).toMatchObject({ running: false, failed: 0, deferred: 0 });
+    // ٢٠ ديسمبر ٢٠٢٦: التأجيل ما بقاش بيمنع «خلصت» — كان بيمنعها فالدورة تتعاد للأبد على شبكة بطيئة.
+    expect(warmStateSnapshot().failed).toBe(0);
     expect(needsWarmUp("u-1")).toBe(false);
   });
 

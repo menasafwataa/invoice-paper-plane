@@ -34,8 +34,10 @@ describe("خطوات التنزيل الكبيرة بتكمل من مكانها"
     expect(payments?.heavy).toBeFalsy();
   });
 
-  it("والخطوة اللي مش resumable هي اللي بتقع تحت سقف المهلة", () => {
-    expect(WARMUP).toContain("await (step.resumable");
+  it("كل الخطوات تحت سقف المهلة، والاستكمال بيحصل من آخر صفحة", () => {
+    // ٢٠ ديسمبر ٢٠٢٦: الاستثناء اتشال — طلب معلّق كان بيسيب الشريط على «١٣ من ٢٩» لربع ساعة.
+    expect(WARMUP).not.toContain("await (step.resumable");
     expect(WARMUP).toContain("STEP_LIMIT_MS");
+    expect(WARMUP).toContain("if (timedOut) {");
   });
 });

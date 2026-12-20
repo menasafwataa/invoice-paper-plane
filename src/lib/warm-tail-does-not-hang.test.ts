@@ -15,6 +15,7 @@ const hang = { on: true };
 vi.mock("@/lib/offline-cache", () => ({
   isNotLoaded: () => false,
   setDownloadMode: () => {},
+  setWalkClient: () => {},
   downloadModeOn: () => false,
   servedCopiesSnapshot: () => [],
   flushOfflineCache: () =>
