@@ -10,6 +10,20 @@
 export const SAVE_DEADLINE_MS = 3_000;
 
 /** بيستنى الوعد بسقف. بيرجّع true لو خلص في الوقت، false لو عدّى السقف (الوعد بيكمّل في الخلفية). */
+/**
+ * **سبب فشل الحفظ بلغة المستخدم** (٢٠ ديسمبر ٢٠٢٦، مينا: «كل اما اعمل سند تدوس حفظ ما حفظش»).
+ *
+ * المسار كان بيحوّل أي فشل حقيقي لـ«تم حفظ السند»: `write.catch(() => "saved")` بيبلع الاستثناء،
+ * والنافذة بتقفل، والسند مش على الجهاز ومحدش عارف ليه. الدالة دي بترجّع السبب اللي يتقال في التوست
+ * بدل السكوت. الرسائل اللي بتيجي من `write-queue` معروفة بالنص الإنجليزي لأنها من الكود مش من المستخدم.
+ */
+export function saveFailureReason(e: unknown): string {
+  const msg = String((e as { message?: string } | null)?.message ?? e ?? "");
+  if (/storage full/i.test(msg)) return "مساحة التخزين على الموبايل اتملأت — امسح نسخة قديمة أو نزّل نسخة احتياطية";
+  if (/no signed-in user/i.test(msg)) return "البرنامج مش عارف الحساب — اقفله وافتحه تاني";
+  return msg.trim().slice(0, 120) || "سبب غير معروف";
+}
+
 export async function settleSave(work: Promise<unknown>, ms: number = SAVE_DEADLINE_MS): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const capped = new Promise<false>((resolve) => {
