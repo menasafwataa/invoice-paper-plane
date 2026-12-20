@@ -10,8 +10,9 @@ import { hydrateOfflineCache, readOfflineEntry, releaseSnapshotCache, resetOffli
  * قراءة شاشة للبنود والسندات)، وبينشر حجم كل كاش بالبايت وعدد كائناته.
  */
 const UID = "u-report";
-const N_INV = 10_732;
-const N_LINES = 67_000;
+// تقرير مش حارس: بيتشغّل بالأمر BENCH_MEM=1 (بياخد ذاكرة كبيرة في السويت العادية).
+const N_INV = Number(process.env["BENCH_MEM"] ?? 0) ? 10_732 : 500;
+const N_LINES = Number(process.env["BENCH_MEM"] ?? 0) ? 67_000 : 3_000;
 const N_PAY = 3_300;
 const N_PRODUCTS = 4_000;
 const N_PARTIES = 400;

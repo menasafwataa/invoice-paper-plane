@@ -15,14 +15,16 @@ import { salesEffect } from "./accounting";
  */
 __setWasmPathOverride(resolve(process.cwd(), "node_modules/sql.js/dist/sql-wasm.wasm"));
 
-const N = Number(process.env["BENCH_N"] ?? 1_000_000);
+// **مش بيتشغّل في السويت العادية**: مليون صف بياخد ~٤٠٠ ميجا في القاعدة و١٥ ثانية، وده مش حارس
+// بيتشغّل مع كل تعديل. بيتشغّل بالأمر: BENCH_N=1000000 npx vitest run src/lib/million-scale.bench.test.ts
+const N = Number(process.env["BENCH_N"] ?? 0);
 const PAY = Math.round(N / 10);
 
 const MB = (b: number) => Math.round((b / 1024 / 1024) * 10) / 10;
 const now = () => performance.now();
 const t = (label: string, from: number) => `${label} ${Math.round(now() - from)} مللي`;
 
-describe(`قياس ${N.toLocaleString("en-US")} فاتورة`, () => {
+describe.skipIf(!N)(`قياس ${N.toLocaleString("en-US")} فاتورة`, () => {
   it("بناء واستعلامات، والأرقام مش خطية", async () => {
     const started = now();
     const db = await newLocalDb();
