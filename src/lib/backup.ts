@@ -1847,3 +1847,59 @@ export async function repBackupFile(
   const file = new File([bytes as unknown as BlobPart], `mandoub-rep-${stamp}.json.gz`, { type: "application/gzip" });
   return { ...full, file };
 }
+
+/**
+ * **مستندات على الجهاز أحدث من الملف** (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * الاسترجاع بيمسح اللي على الجهاز ويكتب اللي في الملف. لو الملف قديم، الدفعات اللي بعده بتتمسح
+ * ومحدش بياخد باله غير بعد ما يشوف الفروق. الدالة دي بتعدّهم قبل الاسترجاع، والشاشة بتحذّر.
+ *
+ * بتقارن التواريخ بس، ومش بتقرا أي حاجة من السيرفر — اللي على الجهاز من كاش الشاشة.
+ */
+export function newerThanFile(
+  file: object,
+  device: { invoices?: Array<{ id?: string | null; created_at?: string | null }>; payments?: Array<{ id?: string | null; created_at?: string | null }> },
+): { fileDocs: number; deviceDocs: number; newer: number; latestFile: string | null; latestDevice: string | null } {
+  const rows = (value: unknown): Array<{ id?: string | null; created_at?: string | null }> =>
+    Array.isArray(value) ? (value as Array<{ id?: string | null; created_at?: string | null }>) : [];
+  const f = file as { invoices?: unknown; payments?: unknown };
+  const fileRows = [...rows(f.invoices), ...rows(f.payments)];
+  const deviceRows = [...rows(device.invoices), ...rows(device.payments)];
+  const at = (r: { created_at?: string | null }) => {
+    const t = Date.parse(String(r?.created_at ?? ""));
+    return Number.isFinite(t) ? t : null;
+  };
+  const latest = (list: Array<{ created_at?: string | null }>): string | null => {
+    let best: { t: number; iso: string } | null = null;
+    for (const r of list) {
+      const t = at(r);
+      if (t === null) continue;
+      const iso = String(r.created_at);
+      if (!best || t > best.t) best = { t, iso };
+    }
+    return best?.iso ?? null;
+  };
+  const fileIds = new Set(fileRows.map((r) => r?.id).filter(Boolean) as string[]);
+  const latestFile = latest(fileRows);
+  const cutoff = latestFile ? Date.parse(latestFile) : null;
+  // مستند على الجهاز ومش في الملف، وتاريخه بعد آخر مستند في الملف = هيتمسح.
+  const newer = cutoff === null
+    ? 0
+    : deviceRows.filter((r) => {
+        if (r?.id && fileIds.has(r.id)) return false;
+        const t = at(r);
+        return t !== null && t > cutoff;
+      }).length;
+  return { fileDocs: fileRows.length, deviceDocs: deviceRows.length, newer, latestFile, latestDevice: latest(deviceRows) };
+}
+
+/** نص التحذير اللي بيتقال قبل الاسترجاع، أو null لو مفيش مستندات أحدث. */
+export function newerFileWarning(
+  r: { fileDocs: number; deviceDocs: number; newer: number },
+  t: (s: string) => string,
+): string | null {
+  if (!r.newer) return null;
+  return t(
+    `الملف أقدم من شغلك: الملف فيه ${r.fileDocs} مستند، وعلى الجهاز ${r.deviceDocs} مستند، وفيه ${r.newer} مستند على الجهاز أحدث من الملف. الاسترجاع بيضيف اللي ناقص بس — اللي بعد تاريخ الملف مش هيترجع. خد نسخة جديدة الأول لو مش متأكد. تكمل؟`,
+  );
+}

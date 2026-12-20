@@ -31,6 +31,8 @@ import {
   type BackupCopy,
   type BackupInspection,
   type RestoreLoss,
+  newerThanFile,
+  newerFileWarning,
 } from "@/lib/backup";
 import { backupNumbers } from "@/lib/backup-numbers";
 import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
@@ -121,7 +123,7 @@ function BackupPageBody() {
   // نتيجة الاسترجاع على الموبايل: بيفضل على الشاشة عشان يقول اللي رجع واللي ناقص.
   const [localRestore, setLocalRestore] = useState<LocalRestoreResult | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
-  const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null; company: string | null } | null>(null);
+  const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null; company: string | null; newer: string | null } | null>(null);
   /** الفحص فشل: الملف مستني قرار المستخدم — «جرّب تاني» أو «كمّل على مسؤوليتي». */
   const [askNoCheck, setAskNoCheck] = useState<object | null>(null);
   // What the last restore could not bring back. It stays on the screen until he dismisses it: a
@@ -465,7 +467,13 @@ function BackupPageBody() {
       const comparison = await previewCountsOrNull(parsed);
       setCounts(comparison);
       if (!comparison) toast.warning(t("مقارنة النسخة باللي عندك مش متاحة دلوقتي — الملف نفسه اتقرأ على الموبايل، والاسترجاع هيمشي."), { duration: 12_000 });
-      setConfirm({ parsed, label, partial: partialBackupWarning(parsed), company: foreignCompanyWarning(parsed, activeCompanyId()) });
+      setConfirm({
+        parsed,
+        label,
+        partial: partialBackupWarning(parsed),
+        company: foreignCompanyWarning(parsed, activeCompanyId()),
+        newer: newerFileWarning(newerThanFile(parsed, await deviceDocs()), t),
+      });
     } catch (e) {
       toast.error(`${t("تعذر قراءة النسخة")}: ${restoreFailureReason(e)}`, { duration: 12_000 });
     } finally {
@@ -532,12 +540,29 @@ function BackupPageBody() {
       if (!comparison) toast.warning(t("مقارنة النسخة باللي عندك مش متاحة دلوقتي — الملف نفسه اتقرأ على الموبايل، والاسترجاع هيمشي."), { duration: 12_000 });
       // A file taken without a connection restores what it has and nothing else; that is said before
       // he taps «استرجاع», not discovered later.
-      setConfirm({ parsed, label: file.name, partial: partialBackupWarning(parsed), company: foreignCompanyWarning(parsed, activeCompanyId()) });
+      setConfirm({
+        parsed,
+        label: file.name,
+        partial: partialBackupWarning(parsed),
+        company: foreignCompanyWarning(parsed, activeCompanyId()),
+        // **الملف أقدم من شغله** (٢٠ ديسمبر ٢٠٢٦): الاسترجاع بيمسح اللي بعده، فبنقولها قبل الضغط.
+        newer: newerFileWarning(newerThanFile(parsed, await deviceDocs()), t),
+      });
     } catch (e) {
       toast.error(`${t("تعذر قراءة النسخة")}: ${restoreFailureReason(e)}`, { duration: 12_000 });
     } finally {
       setRestoring(null);
     }
+  };
+
+  /**
+   * المستندات اللي على الموبايل دلوقتي — من مخزن الجهاز، مش من الشبكة، عشان المقارنة تشتغل
+   * حتى لو النت فصل بعد قراءة الملف.
+   */
+  const deviceDocs = async () => {
+    const rows = async (name: string) =>
+      ((await readOfflineEntry<Array<{ id?: string | null; created_at?: string | null }>>(name).catch(() => undefined)) ?? []);
+    return { invoices: await rows("invoices"), payments: await rows("payments") };
   };
 
   const doRestore = async (
@@ -1158,6 +1183,9 @@ function BackupPageBody() {
             )}
             {confirm?.partial && (
               <p className="text-[11px] font-semibold leading-relaxed text-warning">{confirm.partial}</p>
+            )}
+            {confirm?.newer && (
+              <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-[11px] font-bold leading-relaxed text-destructive">{confirm.newer}</p>
             )}
             {confirm?.company && (
               <p className="text-[11px] font-semibold leading-relaxed text-warning">{confirm.company}</p>
