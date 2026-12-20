@@ -37,7 +37,10 @@ function codeLines(text: string): Array<{ line: string; at: number }> {
   return blanked
     .split("\n")
     .map((line, i) => ({ line, at: i + 1 }))
-    .filter(({ line }) => !/^\s*(\/\/|\*|\/\*)/.test(line));
+    // `//` و`*` تعليقات JS، و`--` تعليق SQL جوه نص الاستعلام (٢٠ ديسمبر ٢٠٢٦: تعليق `--` في
+    // `local-db.ts` كان بيكتب «٢٠ ديسمبر» و«٣٠٨ مللي» فوقّع الحارس، والكود سليم). ولا واحد منهم
+    // بيوصل لشاشة حد، فالحارس بيقرا الكود مش الشروح.
+    .filter(({ line }) => !/^\s*(\/\/|\*|\/\*|--)/.test(line));
 }
 
 describe("the digits a person reads", () => {
