@@ -79,7 +79,7 @@ describe("الفاتورة اللي اتحفظت بتوصل لكل قايمة ب
         queue: [],
         writes: [],
       });
-      return displayedBalance(view, "customer", "p1", 0);
+      return displayedBalance(view, "customer", "p1", 0, undefined);
     };
 
     // قبل الحفظ: الجهاز شايف فاتورة واحدة بس.

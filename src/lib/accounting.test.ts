@@ -621,12 +621,12 @@ describe("a balance that is allowed to be shown", () => {
   });
 
   it("uses the server figure as it is when the server already added the opening balance", () => {
-    expect(displayedBalance({ map, withOpening: true }, "customer", "c1", 500)).toBe(120);
+    expect(displayedBalance({ map, withOpening: true }, "customer", "c1", 500, undefined)).toBe(120);
     expect(balancesTrusted({ map, withOpening: true }, "customers")).toBe(true);
   });
 
   it("adds the opening balance only while the party list is the server's", () => {
-    expect(displayedBalance({ map, withOpening: false }, "customer", "c1", 500)).toBe(620);
+    expect(displayedBalance({ map, withOpening: false }, "customer", "c1", 500, undefined)).toBe(620);
     expect(balancesTrusted({ map, withOpening: false }, "suppliers")).toBe(true);
   });
 

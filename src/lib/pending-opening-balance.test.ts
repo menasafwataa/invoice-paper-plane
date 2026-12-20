@@ -16,7 +16,7 @@ const balances = (withOpening: boolean, map: Map<string, number>): PartyBalances
 describe("الرصيد الافتتاحي المعلّق", () => {
   it("الفرق بيتزوّد على الرقم اللي جاي من مستندات الجهاز", () => {
     const b = balances(true, new Map([["customer:c1", 200]]));
-    expect(displayedBalance(b, "customer", "c1", 0)).toBe(200);
+    expect(displayedBalance(b, "customer", "c1", 0, undefined)).toBe(200);
     // ١٠٠ في الطابور والصف لسه صفر ⇒ ٣٠٠
     expect(displayedBalance(b, "customer", "c1", 0, 100)).toBe(300);
   });
