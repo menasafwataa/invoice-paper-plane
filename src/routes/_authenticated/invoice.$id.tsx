@@ -925,7 +925,11 @@ function InvoiceDetail() {
           )}
         </div>
       )}
-      <div className={`mt-3 grid grid-cols-2 gap-2 ${isLocal ? "hidden" : ""}`}>
+      {/* **الفاتورة المحلية هي الفاتورة العادية دلوقتي** (٢٠ ديسمبر ٢٠٢٦، مينا: «أي شاشة محتاجة نت =
+          عيب»). الشبكة كانت مخفية بـ`isLocal`، وفي الشركة ذات المستخدم الواحد كل فاتورة محلية — يعني
+          «دفع» و«عمل مرتجع» و«نسخ الفاتورة» كانوا مختفيين على كل فاتورة. القاعدة: الزراير ظاهرة
+          على أي فاتورة محفوظة؛ اللي بيمنع بس إنها بتتكتب دلوقتي (busy) أو الصلاحية. */}
+      <div className="mt-3 grid grid-cols-2 gap-2">
         {/* Money on the account is taken where money is written: the party's statement, with the
             receipt open. Only when there is a balance to pay against. */}
         {canSeeBalances && invoice.party_id && bal && Math.abs(Number(bal.current)) > 0.004 && (

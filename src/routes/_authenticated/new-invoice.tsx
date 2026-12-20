@@ -475,17 +475,30 @@ function NewInvoice() {
   }, [edit, editing]);
   // الفاتورة اللي اتعدلت على جهاز تاني: بنعرض رسالة وزرار يفتح النسخة الجديدة بدل ما نقول «اتحفظت».
   const [staleId, setStaleId] = useState<string | null>(null);
-  const source = return_of ? (returnTarget ?? null) : null;
+  /**
+   * **الفاتورة المحلية بتتفتح للمرتجع وللنسخ** (٢٠ ديسمبر ٢٠٢٦): الفاتورة اللي على الجهاز مش في
+   * `invoiceQuery` (مالهاش صف على السيرفر)، فكان «عمل مرتجع» و«نسخ الفاتورة» بيفتحوا على «الفاتورة
+   * مش موجودة» أو فاتورة فاضية. بنجمع نفس مصادر التعديل: النداء ← الطابور ← قايمة الكاش.
+   */
+  const resolveAny = (id: string | undefined, cached: Invoice | null | undefined) =>
+    id ? resolveEditTarget({ id, cached, queued: queuedForEdit, list: listForEdit }) : null;
+  const source = return_of ? (returnTarget ?? resolveAny(return_of, editTarget)) : null;
   // Duplicating an invoice: same party/items/discount as a brand-new draft; new number and date.
-  const copying = copy ? (copyTarget ?? null) : null;
+  const copying = copy ? (copyTarget ?? resolveAny(copy, editTarget)) : null;
   // What is left to return needs the returns already made against this invoice - and only those.
   const { data: returnsOfSource = [], isError: returnsFailed } = useQuery({
     ...returnInvoicesQuery(return_of ?? ""),
     enabled: !!return_of,
   });
+  // المرتجعات اللي لسه على الجهاز (الطابور) بتتحسب زي المحفوظة: من غيرها «الباقي للإرجاع» بيطلع
+  // أكبر من الحقيقة، فيقدر يرجّع كمية اترجعت خلاص (٢٠ ديسمبر ٢٠٢٦).
+  const queuedReturnsOfSource = useMemo(
+    () => (return_of ? queuedForEdit.filter((i) => (i as { ref_invoice_id?: string | null }).ref_invoice_id === return_of) : []),
+    [return_of, queuedForEdit],
+  );
   const lineInvoices = useMemo(
-    () => (source ? [source, ...returnsOfSource] : invoices),
-    [source, returnsOfSource, invoices],
+    () => (source ? [source, ...returnsOfSource, ...queuedReturnsOfSource] : invoices),
+    [source, returnsOfSource, queuedReturnsOfSource, invoices],
   );
   // Converting a quotation: same party/items/discount/extras as a brand-new invoice draft.
   const quoting = quote ? (quotations.find((q) => q.id === quote) ?? null) : null;
