@@ -38,6 +38,8 @@ import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { startLocalDbMigration } from "@/lib/local-db-start";
+import { releaseSnapshotCache } from "@/lib/offline-cache";
+import { memoryNowMB, overMemoryLimit, trimHeavyMemory } from "@/lib/memory-trim";
 import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange, rememberLocalInvoice } from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
@@ -150,6 +152,12 @@ export const Route = createFileRoute("/_authenticated")({
       // القاعدة المحلية بتتبني لوحدها في الخلفية بعد ما النسخة تبقى على الشاشة. مش شرط لفتح أي
       // شاشة، وما بتمسحش حاجة: لو فيه أي فرق في رقم العلم ما بيتكتبش والشاشات تفضل على القديم.
       void startLocalDbMigration(user.id);
+      /**
+       * **نسخة واحدة مش اتنين** (٢٠ ديسمبر ٢٠٢٦): بعد ما التحميل خلص، نسخة الجهاز اللي في الذاكرة
+       * بتبقى تكرار كامل للبيانات (الفواتير والبنود والسندات) ومعاها كاش الاستعلامات. بنشيلها —
+       * اللي في التخزين ما بيتلمسش، وأي قراءة بعد كده بترجع من التخزين.
+       */
+      releaseSnapshotCache();
     })();
     return { user };
   },
@@ -163,6 +171,27 @@ const NO_TABS = ["/new-invoice", "/invoice/", "/statement/"];
 
 function AppLayout() {
   const { user } = Route.useRouteContext();
+  const qc = useQueryClient();
+  /**
+   * **حد للذاكرة** (٢٠ ديسمبر ٢٠٢٦): أندرويد بيقتل العملية من غير أي إشعار، والبرنامج واخد ٣٦٨
+   * ميجا على موبايل ٢ جيجا. لو عدّينا السقف بنفضّي اللي بيتكرر (نسخة الجهاز + كاش الاستعلامات
+   * الثقيل) بدل ما نستنى النظام يقتلنا. مفيش بيانات بتتمسح: كلها في التخزين.
+   */
+  useEffect(() => {
+    if (!user) return undefined;
+    const timer = setInterval(() => {
+      if (!overMemoryLimit(memoryNowMB())) return;
+      trimHeavyMemory({
+        releaseSnapshot: () => releaseSnapshotCache(),
+        dropQueries: () => {
+          for (const key of ["invoices", "invoices_page", "invoices_recent", "invoice_items", "payments", "product_stock"]) {
+            qc.removeQueries({ queryKey: [key], exact: false });
+          }
+        },
+      });
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [user, qc]);
   // النسخة الاحتياطية التلقائية على الموبايل: بتشتغل أول ما البرنامج يفتح، مش لما حد يفتح شاشتها.
   useAutoBackup(user?.id);
   // A document of his own, on the device or waiting to be sent: the moment there is something real
@@ -224,7 +253,6 @@ function AppLayout() {
   // القاعدة بيمنع القراءة والكتابة، بس الشاشة كانت بتفضل شغالة على نسخة الجهاز وتقول «مفيش بيانات».
   const accountLocked = teamMe?.is_active === false;
   const { pathname } = useLocation();
-  const qc = useQueryClient();
   // An account created while the signup trigger was missing has no company row at all, and every
   // screen behind this route assumes one exists. This heals it once, on open, instead of leaving a
   // new user to discover it one refusal at a time.

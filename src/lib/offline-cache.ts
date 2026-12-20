@@ -883,6 +883,20 @@ async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
  * Takes a deleted invoice out of the saved copy of the lists (and drops its own saved copy), so a
  * restart does not bring it back from the device while the full history is still downloading.
  */
+/**
+ * **بيفضّي نسخة الجهاز اللي في الذاكرة** (٢٠ ديسمبر ٢٠٢٦). النسخة دي بتتحوّل لكائنات JS كاملة عشان
+ * الشاشات تقرا منها بسرعة، وبعد ما التنزيل يخلص بتبقى نسخة تانية من نفس البيانات في الذاكرة.
+ * اللي في التخزين ما بيتلمسش: أي قراءة بعد كده بترجع تقرا منه.
+ */
+export function releaseSnapshotCache(): void {
+  snapshotCache = null;
+}
+
+/** للقياس: حجم نسخة الجهاز اللي في الذاكرة (عدد المفاتيح). */
+export function snapshotCacheKeys(): number {
+  return snapshotCache ? Object.keys(snapshotCache.snap).length : 0;
+}
+
 export async function forgetInvoiceInMirror(userId: string, invoiceId: string): Promise<void> {
   if (!userId) return;
   const snap = await currentSnapshot(userId);
