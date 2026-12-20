@@ -427,6 +427,25 @@ function NewInvoice() {
     enabled: !!return_of,
   });
   const editing = edit ? (editTarget ?? null) : null;
+  /**
+   * **مسار التعديل ما يفتحش شاشة فاضية** (٢٠ ديسمبر ٢٠٢٦، مينا: داس تعديل على فاتورة محفوظة ففتحت
+   * فاتورة جديدة فاضية — مفيش بنود ولا عميل ولا أرقام).
+   *
+   * السبب: الشاشة بتبني النموذج من `editing`، ولحد ما الفاتورة توصل (أو لو ما وصلتش أصلًا) النموذج
+   * بيفضل فاضي زي «فاتورة جديدة». والحفظ عليه كان بيمسح بنود الفاتورة الأصلية.
+   *
+   * القاعدة: في مسار التعديل مفيش نموذج فاضي أبدًا. إما الفاتورة موجودة ببنودها، أو رسالة واضحة
+   * وزرار رجوع.
+   */
+  const [editWaited, setEditWaited] = useState(false);
+  useEffect(() => {
+    if (!edit || editing) {
+      setEditWaited(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setEditWaited(true), 2000);
+    return () => clearTimeout(timer);
+  }, [edit, editing]);
   // الفاتورة اللي اتعدلت على جهاز تاني: بنعرض رسالة وزرار يفتح النسخة الجديدة بدل ما نقول «اتحفظت».
   const [staleId, setStaleId] = useState<string | null>(null);
   const source = return_of ? (returnTarget ?? null) : null;
@@ -2984,6 +3003,40 @@ function NewInvoice() {
     return (
       <div className="p-4">
         <NotLoadedState what={t("مرتجعات الفاتورة")} queryKey={["returns_of", return_of]} />
+      </div>
+    );
+  }
+
+  // **ممنوع إنشاء فاضي في مسار التعديل**: الفاتورة مش موجودة على الجهاز، أو موجودة من غير بنودها.
+  if (edit && !editing) {
+    return (
+      <div className="p-4">
+        <PageHeader back backTo={`/invoice/${edit}`} title={t("تعديل الفاتورة")} />
+        {editWaited ? (
+          <>
+            <p className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm font-semibold text-destructive">
+              {t("الفاتورة مش موجودة على الجهاز — مش هينفع تتعدّل من غيره. ارجع للفاتورة وحاول تاني لما تكون محمّلة.")}
+            </p>
+            <Button className="mt-3 w-full" variant="outline" onClick={() => navigate({ to: "/invoice/$id", params: { id: edit } })}>
+              {t("رجوع للفاتورة")}
+            </Button>
+          </>
+        ) : (
+          <p className="mt-4 text-sm text-muted-foreground">{t("الفاتورة لسه بتتقرا…")}</p>
+        )}
+      </div>
+    );
+  }
+  if (edit && editing && (editing.invoice_items?.length ?? 0) === 0 && Number(editing.total) > 0) {
+    return (
+      <div className="p-4">
+        <PageHeader back backTo={`/invoice/${edit}`} title={t("تعديل الفاتورة")} />
+        <p className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm font-semibold text-destructive">
+          {t("بنود الفاتورة مش محفوظة على الجهاز — التعديل من غيرها هيمسح الأصناف. حمّل الفاتورة والنت شغال الأول.")}
+        </p>
+        <Button className="mt-3 w-full" variant="outline" onClick={() => navigate({ to: "/invoice/$id", params: { id: edit } })}>
+          {t("رجوع للفاتورة")}
+        </Button>
       </div>
     );
   }

@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+/**
+ * حارس مسار التعديل وقراءة الفاتورة (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * مينا: (١) فاتورة محفوظة بتفتح على «الفاتورة لسه بتتقرا من الجهاز» وبتفضل كده للأبد،
+ * (٢) داس تعديل ففتحت **فاتورة جديدة فاضية** — أخطر من الأول لأنه ممكن يمسح بنود الفاتورة.
+ */
+const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
+
+describe("شاشة الفاتورة: سطر الانتظار ما يعلّقش", () => {
+  const src = read("src/routes/_authenticated/invoice.$id.tsx");
+
+  it("فيها مهلة ٢ ثانية قبل ما تقرر", () => {
+    expect(src).toContain("setTimeout(() => setReadTimedOut(true), 2000)");
+  });
+
+  it("سطر الانتظار مشروط بالمهلة — بعدها الشاشة بتكمل باللي متاح", () => {
+    expect(src).toContain("if (!isLocal && invoiceRead.isPending && !readTimedOut)");
+    expect(src).toContain("linesStillReading");
+    expect(src).toContain("البنود لسه بتتقرا");
+  });
+
+  it("الفاتورة الغايبة ليها رسالة وزرار رجوع", () => {
+    expect(src).toContain("الفاتورة مش موجودة على الجهاز");
+    expect(src).toContain('to="/invoices"');
+  });
+});
+
+describe("مسار التعديل ما يفتحش شاشة فاضية", () => {
+  const src = read("src/routes/_authenticated/new-invoice.tsx");
+
+  it("بوابة على الفاتورة الغايبة + مهلة ٢ ثانية + رجوع", () => {
+    expect(src).toContain("if (edit && !editing) {");
+    expect(src).toContain("setTimeout(() => setEditWaited(true), 2000)");
+    expect(src).toContain("الفاتورة مش موجودة على الجهاز — مش هينفع تتعدّل من غيره");
+    expect(src).toContain('navigate({ to: "/invoice/$id", params: { id: edit } })');
+  });
+
+  it("وممنوع التعديل من غير بنود (الحفظ كان هيمسح الأصناف)", () => {
+    expect(src).toContain("if (edit && editing && (editing.invoice_items?.length ?? 0) === 0 && Number(editing.total) > 0)");
+    expect(src).toContain("بنود الفاتورة مش محفوظة على الجهاز — التعديل من غيرها هيمسح الأصناف");
+  });
+
+  it("زرار التعديل في شاشة الفاتورة بيبعت المعرّف في مسار التحرير", () => {
+    const detail = read("src/routes/_authenticated/invoice.$id.tsx");
+    expect(detail).toContain("search: { type: kindOf(invoice.invoice_type), edit: invoice.id }");
+  });
+});
+
+describe("الشريط الأحمر مش في أي شاشة في الوضع المحلي", () => {
+  it("الشل بيخفيه في الوضع المحلي", () => {
+    const route = read("src/routes/_authenticated/route.tsx");
+    expect(route).toContain("refusedDocs > 0 && !isLocalOnly()");
+  });
+
+  it("وشاشة الفواتير مفيهاش البانر أصلًا", () => {
+    expect(read("src/routes/_authenticated/invoices.tsx")).not.toContain("<RefusedWritesBanner />");
+  });
+});

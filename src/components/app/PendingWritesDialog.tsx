@@ -7,6 +7,7 @@ import { Money } from "@/components/app/Money";
 import { useQuery } from "@tanstack/react-query";
 import { settingsQuery } from "@/lib/data";
 import { t } from "@/lib/i18n";
+import { isLocalOnly } from "@/lib/local-only";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
 import { dropWrite, flushWrites, markLegacyScope, readWrites, retryWrite, type QueuedWrite } from "@/lib/write-queue";
@@ -32,6 +33,12 @@ export function PendingWritesDialog({
   onOpenChange: (open: boolean) => void;
   onChanged: () => void;
 }) {
+  /**
+   * **في الوضع المحلي مفيش شاشة «مستند مش بيتبعت»** (٢٠ ديسمبر ٢٠٢٦، مينا): الشركة ذات المستخدم
+   * الواحد مفيش فيها إرسال، فالطابور القديم ما بيتعرضش ولا بيتفتح — والمستندات نفسها ما بتتلمسش.
+   */
+  if (isLocalOnly()) return null;
+
   const { data: settings } = useQuery(settingsQuery());
   const [rows, setRows] = useState<QueuedWrite[]>([]);
   const [invoices, setInvoices] = useState<QueuedInvoice[]>([]);

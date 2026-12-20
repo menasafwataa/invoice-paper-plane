@@ -198,6 +198,13 @@ function InvoiceDetail() {
   // موجود، والتعديل يضيع. بنسأل الطابور نفسه بدل ما نخمّن من شكل المعرّف.
   const queue = usePendingQueue();
   const isLocal = /^L-/.test(id) || queue.some((q) => q.kind !== "update" && !q.invoiceSent && q.localId === id);
+  /**
+   * **سطر الانتظار ما يفضلش للأبد** (٢٠ ديسمبر ٢٠٢٦، مينا: «فاتورة محفوظة بتفتح على الفاتورة لسه
+   * بتتقرا من الجهاز وبتفضل كده للأبد»). الشرط كان `invoiceRead.isPending` لوحده، والقراءة ممكن
+   * تفضل معلّقة (شبكة، بنود، مهلة) — فيقف المستخدم على سطر واحد بلا نهاية.
+   *
+   * بعد ثانيتين بنكمّل باللي متاح: رأس الفاتورة وأرقامها، والبنود تتقال إنها لسه بتتقرا.
+   */
   const writes = usePendingWrites();
   const localInvoice = isLocal ? pendingAsInvoices(queue).find((i) => i.id === id) : undefined;
   // An edit to a saved invoice waits on the device the same way a new one does, and the screen
@@ -210,6 +217,16 @@ function InvoiceDetail() {
    */
   const localCopyNote = queuedEdit ? t("نسخة محلية — التعديل لسه ما اتبعتش للسيرفر") : undefined;
   const invoiceRead = useQuery({ ...invoiceQuery(id), enabled: !isLocal });
+
+  const [readTimedOut, setReadTimedOut] = useState(false);
+  useEffect(() => {
+    if (!invoiceRead.isPending) {
+      setReadTimedOut(false);
+      return undefined;
+    }
+    const timer = setTimeout(() => setReadTimedOut(true), 2000);
+    return () => clearTimeout(timer);
+  }, [invoiceRead.isPending]);
   /**
    * التعديل المعلّق بيتطبق فوق اللي جاي من السيرفر كمان، مش على نسخة الجهاز بس. الجهاز ممكن ما يكونش
    * حامل نسخة محفوظة للفاتورة، وساعتها الشاشة كانت بترسم نسخة السيرفر القديمة وهي فوقها بتقول «نسخة
@@ -341,7 +358,7 @@ function InvoiceDetail() {
     [queue, writes, id],
   );
 
-  if (!isLocal && invoiceRead.isPending) {
+  if (!isLocal && invoiceRead.isPending && !readTimedOut) {
     /**
      * **ممنوع صناديق فاضية** (٢٠ ديسمبر ٢٠٢٦): كانت تلات مستطيلات نابضة من غير كلمة واحدة — مينا شافها
      * وحسبها «الفاتورة اختفت». الشاشة تقول بالكلام إنها لسه بتحمّل، واسم اللي بتستناه، ومفيش صناديق
@@ -364,7 +381,7 @@ function InvoiceDetail() {
     return (
       <div>
         <PageHeader back backTo="/invoices" title={t("فاتورة")} />
-        <EmptyState>{t("لم يتم العثور على الفاتورة")}</EmptyState>
+        <EmptyState>{t("الفاتورة مش موجودة على الجهاز")}</EmptyState>
         <div className="text-center"><Link to="/invoices" className="text-primary">{t("كل الفواتير")}</Link></div>
       </div>
     );
@@ -375,6 +392,8 @@ function InvoiceDetail() {
   // The list kept on the device carries invoice headers only, so an invoice never opened on this
   // phone has no lines offline. Printing or sharing it then would send a blank invoice.
   const linesMissing = items.length === 0 && Number(invoice.total) > 0;
+  // قراءة البنود عدّت الثانيتين: الشاشة بتعرض اللي معاها وتقول إن البنود لسه بتيجي.
+  const linesStillReading = readTimedOut && linesMissing;
   const needLines = () => {
     if (!linesMissing) return false;
     toast.error(t("الفاتورة دي محتاجة نت لتحميل أصنافها — افتحها وأنت متصل"));
@@ -675,7 +694,14 @@ function InvoiceDetail() {
       {/* الرأس موجود على الجهاز والبنود مش موجودة: الشاشة كانت بتعرض فاتورة كاملة من غير بنود
           ومن غير أي تحذير (٢٠ ديسمبر ٢٠٢٦). الطباعة والمشاركة بيتقفلوا (`needLines`)، والباقي
           إن الشاشة تقول الحقيقة بدل ما تبين فاتورة ناقصة كأنها كاملة. */}
-      {linesMissing && (
+      {/* قراءة البنود عدّت الثانيتين: الفاتورة بتتعرض باللي معاها، والبنود لسه بتيجي — مفيش
+          شاشة فاضية ومفيش انتظار بلا نهاية (٢٠ ديسمبر ٢٠٢٦). */}
+      {linesStillReading && (
+        <p className="mt-2 rounded-xl border border-border bg-secondary/60 p-2.5 text-xs font-semibold text-muted-foreground">
+          {t("البنود لسه بتتقرا — الأرقام اللي فوق هي المحفوظة على الجهاز.")}
+        </p>
+      )}
+      {linesMissing && !linesStillReading && (
         <p className="mt-2 rounded-xl border border-destructive/50 bg-destructive/10 p-2.5 text-xs font-semibold text-destructive">
           {t("بنود الفاتورة دي مش محفوظة على الجهاز — الأصناف والكميات ناقصة. افتحها والنت شغال عشان تنزّل بنودها قبل الطباعة.")}
         </p>

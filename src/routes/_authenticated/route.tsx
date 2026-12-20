@@ -14,7 +14,8 @@ import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { SyncChip } from "@/components/app/SyncChip";
 import { WarmProgress } from "@/components/app/WarmProgress";
-import { localOnlyForTeam, setLocalOnly, setTeamUnknown } from "@/lib/local-only";
+import { isLocalOnly, localOnlyForTeam, setLocalOnly, setTeamUnknown } from "@/lib/local-only";
+import { purgeLegacyQueue } from "@/lib/queue-purge";
 import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientNotice";
 import { UpdatePrompt } from "@/components/app/UpdatePrompt";
 import { RouteError } from "@/components/app/RouteError";
@@ -206,6 +207,8 @@ function AppLayout() {
       }
       const local = localOnlyForTeam(teamData);
       setLocalOnly(local);
+      // الشركة المحلية: طابور الإرسال القديم بيتنضف — اللي ليه سجل محفوظ بس، والباقي بيتسيب.
+      if (local && user.id) void purgeLegacyQueue(user.id).catch(() => undefined);
       // شركة فيها أكتر من مندوب: أي صف اتخزن محلي وقت ما الفريق ما كانش معروف يرجع يتبعت.
       if (!local) clearLocalFlags(user.id);
     } catch {
@@ -1092,7 +1095,10 @@ function AppLayout() {
       <UpdatePrompt />
         {/* شريط ثابت: بيفضل على الشاشة طول ما فيه مستند مرفوض، وزرار بيفتح قايمة الأسباب.
             مكانه في الصفحة مش في ستاك التنبيهات العائم، عشان ما يختفيش وما يتغطاش. */}
-        {refusedDocs > 0 && (
+        {/* **مفيش شريط أحمر في الوضع المحلي** (٢٠ ديسمبر ٢٠٢٦): الشركة ذات المستخدم الواحد مفيش فيها
+            إرسال، فمفيش «مستند مش بيتبعت». الشريط ده كان لسه بيظهر في الشل بعد ما اتشال من شاشة
+            الفواتير. */}
+        {refusedDocs > 0 && !isLocalOnly() && (
           <button
             type="button"
             onClick={() => setShowPendingWrites(true)}
@@ -1111,7 +1117,7 @@ function AppLayout() {
       <ConfirmHost />
       <PendingWritesDialog
         userId={user.id}
-        open={showPendingWrites}
+        open={showPendingWrites && !isLocalOnly()}
         onOpenChange={setShowPendingWrites}
         onChanged={() => setPendingMoves(readWrites(user.id).length)}
       />
