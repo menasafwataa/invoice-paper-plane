@@ -69,6 +69,14 @@ export function __setWasmPathOverride(_p: string | null): void {
   sqlPromise = null;
 }
 
+let lastExportBytes = 0;
+export function noteDbBytes(bytes: number): void {
+  lastExportBytes = bytes;
+}
+export function localDbBytes(): number {
+  return lastExportBytes;
+}
+
 export function loadSql(): Promise<SqlJsStatic> {
   if (!sqlPromise) sqlPromise = initInlineSqlJs();
   return sqlPromise;
@@ -292,7 +300,9 @@ export class DeferredSaver {
     const db = this.db();
     if (!db) return;
     this.dirty = false;
-    await this.write(db.export()).catch(() => {
+    const bytes = db.export();
+    noteDbBytes(bytes.length);
+    await this.write(bytes).catch(() => {
       // الكتابة فشلت: نعيد المحاولة في أول فرصة بدل ما نعدّها محفوظة.
       this.dirty = true;
     });

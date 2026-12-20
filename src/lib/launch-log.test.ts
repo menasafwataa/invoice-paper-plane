@@ -87,3 +87,13 @@ describe("إعدادات أندرويد اللي بتمنع إعادة الإن�
     expect(MANIFEST).toContain('android:launchMode="singleTask"');
   });
 });
+
+describe("حجم قاعدة الجهاز في سجل التشغيل", () => {
+  it("بيسجل حجم ملف القاعدة مع السطر", async () => {
+    const { noteDbBytes, localDbBytes } = await import("./local-db");
+    noteDbBytes(9_227_000);
+    expect(localDbBytes()).toBe(9_227_000);
+    const entry = logLaunch("start");
+    expect(entry?.dbMB).toBe(8.8);
+  });
+});

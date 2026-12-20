@@ -1,4 +1,5 @@
 import { peakMemoryMB } from "./memory-trim";
+import { localDbBytes } from "./local-db";
 /**
  * **سجل إعادة التشغيل** (٢٠ ديسمبر ٢٠٢٦، مينا: «البرنامج بيطلع من الفاتورة لوحده»).
  *
@@ -22,6 +23,8 @@ export interface LaunchEntry {
   draft: boolean;
   /** قمة ذاكرة البرنامج في الجلسة دي (ميجا) — الرقم اللي قبل القفلة. */
   peakMB?: number;
+  /** حجم ملف قاعدة الجهاز لما تكون موجودة (ميجا). */
+  dbMB?: number;
 }
 
 export const LAUNCH_LOG_KEY = "launch-log-v1";
@@ -72,12 +75,14 @@ export function readLaunchLog(): LaunchEntry[] {
 
 export function logLaunch(kind: LaunchEntry["kind"], screen: string = screenNow()): LaunchEntry | null {
   const peak = peakMemoryMB();
+  const dbBytes = localDbBytes();
   const row: LaunchEntry = {
     at: Date.now(),
     kind,
     screen: screen.slice(0, 200),
     draft: draftOpenNow(),
     ...(peak > 0 ? { peakMB: peak } : {}),
+    ...(dbBytes > 0 ? { dbMB: Math.round((dbBytes / 1024 / 1024) * 10) / 10 } : {}),
   };
   try {
     const rows = [...readLaunchLog(), row].slice(-LAUNCH_LOG_MAX);
