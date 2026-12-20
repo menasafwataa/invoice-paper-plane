@@ -155,6 +155,16 @@ const server = createServer((req, res) => {
   };
   if (req.method === "OPTIONS") return send(204, "");
 
+  // RPC: رد فاضي بدل ٤٠٤. ٤٠٤ كان بيخلّي التطبيق يعيد المحاولة في حلقة، والحلقة كانت
+  // بتقفل الخيط الرئيسي فيقف الهارنس (٢٠ ديسمبر ٢٠٢٦).
+  const rpc = url.pathname.match(/^\/rest\/v1\/rpc\/([^/]+)$/);
+  if (rpc) {
+    const name = rpc[1];
+    if (name === "my_companies") return send(200, JSON.stringify([{ id: "c-perf", name: "شركة القياس", role: "owner" }]), { "content-type": "application/json" });
+    if (name === "data_epoch") return send(200, JSON.stringify("perf-epoch"), { "content-type": "application/json" });
+    return send(200, JSON.stringify([]), { "content-type": "application/json" });
+  }
+
   const m = url.pathname.match(/^\/rest\/v1\/([^/]+)$/);
   if (!m) {
     // auth وأي حاجة تانية: مش موجودة (التطبيق بيتعامل معاها محليًا).

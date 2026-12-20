@@ -142,7 +142,7 @@ const main = async () => {
     await S("Page.addScriptToEvaluateOnNewDocument", {
       source: `(() => {
         try {
-          localStorage.setItem("sb-perf-auth-token", JSON.stringify({ refresh_token: "x", user: { id: "u-perf" }, expires_at: 4102444800 }));
+          localStorage.setItem("sb-perf-auth-token", JSON.stringify({ refresh_token: "x", user: { id: "u-perf" } }));
           localStorage.setItem("scope-v1:u-perf", JSON.stringify({ company_id: "c-perf", branch_id: null }));
         } catch {}
       })();`,
