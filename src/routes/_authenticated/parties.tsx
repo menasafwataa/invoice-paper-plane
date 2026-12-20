@@ -457,6 +457,17 @@ function PartiesBody() {
       }
       // القيمة اللي كتبها بتفضل معروضة لحد ما صف السيرفر يوصل بنفس الرقم.
       if (isAdmin && editing?.id) rememberPendingOpening(storedUserId(), editing.id, form.opening);
+      /**
+       * **الصف في الكاش بيتحدّث بالرقم اللي كتبه** (٢٠ ديسمبر ٢٠٢٦): خريطة أرصدة الجهاز
+       * (`devicePartyBalances`) بتحسب الافتتاحي **من صف الطرف** وبتقول `withOpening: true`، فطول ما
+       * الصف شايل صفر الخريطة بتطلع ناقصة ١٠٠ و`displayedBalance` مش بتزوّدها (الثقة في العلم).
+       * تحديث الصف هنا بيخلّي الخريطة والصف والسطر يتفقوا على نفس الرقم.
+       */
+      if (isAdmin && editing?.id) {
+        qc.setQueryData<Array<{ id?: string; opening_balance?: unknown }>>([kind], (rows) =>
+          Array.isArray(rows) ? rows.map((r) => (r?.id === editing.id ? { ...r, opening_balance: form.opening } : r)) : rows,
+        );
+      }
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
