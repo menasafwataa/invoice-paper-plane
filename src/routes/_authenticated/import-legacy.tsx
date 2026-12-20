@@ -283,6 +283,11 @@ function ImportLegacyPage() {
             <p className="text-xs text-muted-foreground">
               {t("اللي متطابق بيتحط عليه فواتيره وسنداته بدل ما يتكرر. ولو عليه رصيد قديم من استيراد سابق، بيتبدل بالسجل الجاي عشان مايتحسبش مرتين.")}
             </p>
+            {plan.stats.zeroQtyWithSales > 0 && (
+              <p className="mt-3 rounded-xl bg-warning/10 p-3 text-xs font-semibold text-warning">
+                {t("{n} صنف هيتستورد برصيد صفر وعليه مبيعات في السجل — أول بيع جديد هيخلّيه «مخزون سالب». سجّل رصيد افتتاحي بعد الاستيراد.", { n: String(plan.stats.zeroQtyWithSales) })}
+              </p>
+            )}
             {plan.stats.balancesCleared > 0 && (
               <p className="text-xs font-semibold text-info">
                 {t("هيتظبط رصيد افتتاحي لـ")} {plan.stats.balancesCleared} {t("عميل/مورد — السجل الجاي بيغطيه بالكامل.")}

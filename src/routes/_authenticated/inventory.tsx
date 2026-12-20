@@ -29,7 +29,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { parseNumber } from "@/lib/format";
 import { formatStockQty, isLowStock, type Product } from "@/lib/types";
-import { stockAlertCounts, stockAlertLabel, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
+import { isNegativeStock, stockAlertCounts, stockAlertLabel, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
 import { baseToTyped, countLine, keptOnly, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
@@ -434,7 +434,14 @@ function InventoryBody() {
           return (
             <Link key={p.id} to="/product-movement" search={{ id: p.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">{p.name}</p>
+                <p className="truncate text-sm font-bold">
+                  {p.name}
+                  {isNegativeStock(p) && (
+                    <span className="ms-1.5 rounded-md bg-destructive-soft px-1.5 py-0.5 text-[10px] font-bold text-destructive">
+                      {t("مخزون سالب")}
+                    </span>
+                  )}
+                </p>
                 <p className="text-xs text-muted-foreground">{p.unit}  {t("• بيع:")} <Money value={p.sale_price} settings={settings} /></p>
               </div>
               {stocktake ? (

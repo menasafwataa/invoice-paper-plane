@@ -162,6 +162,13 @@ export interface ImportPlan {
   stats: {
     productsNew: number;
     productsReused: number;
+    /**
+     * أصناف هتتستورد **برصيد صفر وعليها مبيعات في السجل**.
+     *
+     * الاستيراد مش بيكتب رصيد افتتاحي خالص (كل صنف `qty = 0`)، فالصنف بيوصل وعليه فواتير — وأول
+     * بيع جديد بيخلّيه **سالب**. الشاشة بتقول العدد قبل الحفظ بدل ما تمرّره في صمت (٢٠ ديسمبر ٢٠٢٦).
+     */
+    zeroQtyWithSales: number;
     partiesNew: number;
     partiesReused: number;
     partiesMatched: number;
@@ -530,6 +537,11 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     skipped: data.skipped,
     stats: {
       productsNew: products.length,
+      // صنف جديد رصيده صفر (كل الجاي من البرنامج القديم) وليه سطور بيع ⇒ أول بيع هيخلّيه سالب.
+      zeroQtyWithSales: (() => {
+        const sold = new Set(items.map((it) => it.product_id).filter((x): x is string => !!x));
+        return products.filter((p) => (Number(p.qty) || 0) === 0 && sold.has(p.id)).length;
+      })(),
       productsReused,
       partiesNew: customers.length + suppliers.length,
       partiesReused,
