@@ -314,6 +314,17 @@ function PartiesBody() {
   useEffect(() => {
     settlePendingOpenings(storedUserId(), parties);
   }, [parties]);
+  /**
+   * **مُشغّل إعادة الحساب** (٢٠ ديسمبر ٢٠٢٦): `pendingOpening` ميمو على `[pendingWrites, kind]`،
+   * والحفظ بيحفظ القيمة في `pending-opening` من غير ما `pendingWrites` تتغير في نفس اللحظة ⇒ الميمو
+   * بيفضل بالقيمة القديمة و`balanceById` كمان. العدّاد ده بيتبعت مع حدث `opening-pending-change`.
+   */
+  const [openingStamp, setOpeningStamp] = useState(0);
+  useEffect(() => {
+    const bump = () => setOpeningStamp((n) => n + 1);
+    window.addEventListener("opening-pending-change", bump);
+    return () => window.removeEventListener("opening-pending-change", bump);
+  }, []);
   const pendingOpening = useMemo(() => {
     const map = new Map<string, number>();
     // **من التخزين نفسه، مش من حالة الـhook** (٢٠ ديسمبر ٢٠٢٦): `usePendingWrites` بيحدّث حالته على
@@ -334,7 +345,7 @@ function PartiesBody() {
     // **مؤقت للتشخيص** (٢٠ ديسمبر ٢٠٢٦) — بيتشال بعد ما نعرف الأرقام.
     console.log("[DBG-balance] queue", { kind, rows: rows.length, partyWrites: map.size, map: [...map.entries()] });
     return map;
-  }, [pendingWrites, kind]);
+  }, [pendingWrites, kind, openingStamp]);
   const role = team?.me?.role ?? null;
   const showServerSummary =
     serverSummaryAllowed({ role, branchId: activeBranchId(), localTrusted: !noBalanceFigure }) &&
