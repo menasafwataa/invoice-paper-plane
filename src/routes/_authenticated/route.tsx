@@ -36,7 +36,7 @@ import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror } from "@/lib/offline-cache";
-import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
+import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange, rememberLocalInvoice } from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
 import { refreshLandedWrites } from "@/lib/sync-refresh";
 import { cacheScope, ensureScope } from "@/lib/scope";
@@ -613,6 +613,10 @@ function AppLayout() {
               // The invoice the server made from this entry is kept on the device, so it opens with
               // no connection even though it is newer than the saved lines.
               await adoptSavedInvoice(qc, user.id, saved, items).catch(() => undefined);
+              // والقوايم المحفوظة على الجهاز: `adoptSavedInvoice` بتكتب نسخة الفاتورة لوحدها، والقايمة
+              // المحفوظة كانت تفضل من غيرها، فأول إعادة فتح أوفلاين الفاتورة تغيب عن القايمة وهي متحفوظة
+              // (٢٠ ديسمبر ٢٠٢٦). **قبل** ما سطر الطابور يتمسح، زي السند والصف.
+              await rememberLocalInvoice(user.id, saved).catch(() => undefined);
               // الفاتورة اللي كانت في الطابور بقت على السيرفر: الأرصدة تتقرأ تاني قبل ما حد يفتح شاشة.
               refreshBalancesNow(qc);
               return saved;
@@ -667,6 +671,8 @@ function AppLayout() {
               // once, before anything refetches: the edit is in, so no screen may keep showing the
               // value it had before it.
               await adoptSavedInvoice(qc, user.id, saved, items);
+              // التعديل كمان: القايمة المحفوظة تتكتب بالصف اللي رجع، مش بس نسخة الفاتورة.
+              await rememberLocalInvoice(user.id, saved).catch(() => undefined);
               return saved;
             }),
           // A number the server refuses — used by a server-side save, outside the block, or invalid —

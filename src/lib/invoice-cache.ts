@@ -134,12 +134,18 @@ export async function adoptSavedInvoice(
  * نصنعش كشف من صف واحد، بنحدّث نسخة موجودة بس.
  */
 export async function rememberLocalInvoice(userId: string, row: Invoice): Promise<void> {
-  if (!userId || !row?.id || !row.party_id) return;
-  const name = `party_invoices:${row.party_id}`;
-  const saved = await readOfflineEntry<Invoice[]>(name, userId).catch(() => undefined);
-  if (!Array.isArray(saved)) return;
-  const rows = [row, ...saved.filter((x) => x?.id !== row.id)];
-  await writeOfflineEntry(userId, name, { data: rows, savedAt: Date.now(), queryKey: ["party_invoices", row.party_id] } as never);
+  if (!userId || !row?.id) return;
+  // الفاتورة النقدية من غير طرف: مفيش كشف طرف يتكتب، لكن القايمة المحفوظة عليها الصف برضه —
+  // وهي أكتر فاتورة بتتعمل، وكانت هي بالذات اللي بتغيب عن القايمة بعد إعادة الفتح أوفلاين
+  // (٢٠ ديسمبر ٢٠٢٦).
+  if (row.party_id) {
+    const name = `party_invoices:${row.party_id}`;
+    const saved = await readOfflineEntry<Invoice[]>(name, userId).catch(() => undefined);
+    if (Array.isArray(saved)) {
+      const rows = [row, ...saved.filter((x) => x?.id !== row.id)];
+      await writeOfflineEntry(userId, name, { data: rows, savedAt: Date.now(), queryKey: ["party_invoices", row.party_id] } as never);
+    }
+  }
   // والقايمة نفسها: نسخة «صفحة الفواتير» المحفوظة كانت بتفضل من غير الصف الجديد، فبعد إعادة تحميل
   // الصفحة الفاتورة تختفي لحد ما التنزيل يجيبها تاني — والمستخدم يفتكرها ضاعت ويعيد إدخالها.
   // **وتاريخ الفواتير كمان** (`invoices`/`invoices_full`): منه بتتجمع الأرصدة على الجهاز، وكان
