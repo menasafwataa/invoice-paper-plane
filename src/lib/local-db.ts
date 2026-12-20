@@ -1,5 +1,5 @@
-import initSqlJs, { type Database, type SqlJsStatic } from "sql.js";
-import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
+import type { Database, SqlJsStatic } from "sql.js";
+import initInlineSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import type { Invoice, Party, Payment, Product } from "./types";
 import { cairoDay, cairoMonth } from "./cairo-time";
 import { numberTail } from "./invoice-order";
@@ -65,22 +65,12 @@ CREATE INDEX IF NOT EXISTS i_prod_code ON products(code);
 
 let sqlPromise: Promise<SqlJsStatic> | null = null;
 
-/** للتست بس: مسار الـwasm على القرص لما يكون المشروع مش في مكانه المعتاد. */
-let wasmOverride: string | null = null;
-export function __setWasmPathOverride(p: string | null): void {
-  wasmOverride = p;
+export function __setWasmPathOverride(_p: string | null): void {
   sqlPromise = null;
 }
 
-function locateFile() {
-  if (wasmOverride) return wasmOverride;
-  const nodeCwd = (globalThis as { process?: { versions?: { node?: string }; cwd(): string } }).process;
-  if (nodeCwd?.versions?.node && wasmUrl.startsWith("/")) return nodeCwd.cwd() + wasmUrl;
-  return wasmUrl;
-}
-
 export function loadSql(): Promise<SqlJsStatic> {
-  if (!sqlPromise) sqlPromise = initSqlJs({ locateFile });
+  if (!sqlPromise) sqlPromise = initInlineSqlJs();
   return sqlPromise;
 }
 

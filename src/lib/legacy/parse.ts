@@ -1,5 +1,4 @@
-import initSqlJs from "sql.js";
-import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
+import initInlineSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import { unzipSync } from "fflate";
 import { normalizeDateMs, type NormalizedImport, type ImportedInvoice, type ImportedVoucher } from "./model";
 import { round2 } from "../format";
@@ -65,14 +64,7 @@ export function unpackToSqlite(buf: ArrayBuffer): Uint8Array | null {
 }
 
 async function openDb(bytes: Uint8Array) {
-  // In the browser Vite serves the wasm asset at wasmUrl; under vitest (node)
-  // the same URL is a project-relative path on disk.
-  const locateFile = () => {
-    const nodeCwd = (globalThis as { process?: { versions?: { node?: string }; cwd(): string } }).process;
-    if (nodeCwd?.versions?.node && wasmUrl.startsWith("/")) return nodeCwd.cwd() + wasmUrl;
-    return wasmUrl;
-  };
-  const SQL = await initSqlJs({ locateFile });
+  const SQL = await initInlineSqlJs();
   return new SQL.Database(bytes);
 }
 
