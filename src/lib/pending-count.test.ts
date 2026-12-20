@@ -19,3 +19,17 @@ describe("عدد المستندات المعلقة على الجهاز", () => {
     expect(countPendingDocuments([], [{ op: "expense" }, { op: "quotation" }, { op: "advance" }])).toBe(3);
   });
 });
+
+/**
+ * **الصفوف المحلية مش «لسه ما اترفعش»** (٢٠ ديسمبر ٢٠٢٦): في شركة فيها مستخدم واحد كل فاتورة بتفضل
+ * في الطابور، فكارت الرئيسية «شامل {n} مستند لسه ما اترفعش» كان بيكبر طول اليوم على شغل محفوظ.
+ */
+describe("عدّ المستندات المعلّقة بيتخطى المحلي", () => {
+  it("الصفوف المحلية ما بتتعدّش", () => {
+    expect(countPendingDocuments([{ local: true }, {}], [{ op: "payment", local: true }, { op: "expense" }])).toBe(2);
+  });
+
+  it("من غير علامة محلية العدد زي ما هو", () => {
+    expect(countPendingDocuments([{}], [{ op: "payment" }])).toBe(2);
+  });
+});

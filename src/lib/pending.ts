@@ -1739,9 +1739,17 @@ export async function discardPending(localId: string) {
  */
 const DOCUMENT_WRITE_OPS = new Set(["payment", "expense", "quotation", "advance"]);
 
+/**
+ * **المحلي مش «لسه ما اترفعش»** (٢٠ ديسمبر ٢٠٢٦): الكارت في الرئيسية كان بيعدّ كل صف في الطابور، وفي
+ * الشركة اللي فيها مستخدم واحد كل فاتورة بتفضل في الطابور — فالرقم يكبر طول اليوم على شغل محفوظ
+ * تمامًا. الصفوف المحلية بتتفلتر هنا. (اللي بيسأل «كام مستند على الجهاز» بيعُدّ حاجة تانية.)
+ */
 export function countPendingDocuments(
-  queue: Array<unknown>,
-  writes: Array<{ op: string }>,
+  queue: Array<{ local?: boolean }>,
+  writes: Array<{ op: string; local?: boolean }>,
 ): number {
-  return queue.length + writes.filter((w) => DOCUMENT_WRITE_OPS.has(w.op)).length;
+  return (
+    queue.filter((q) => !q.local).length +
+    writes.filter((w) => !w.local && DOCUMENT_WRITE_OPS.has(w.op)).length
+  );
 }
