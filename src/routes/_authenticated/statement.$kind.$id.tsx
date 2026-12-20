@@ -44,7 +44,7 @@ import {applyQueuedInvoiceWrites,
   usePendingPayments,
 } from "@/lib/pending";
 import { t } from "@/lib/i18n";
-import { settleSave } from "@/lib/save-deadline";
+import { settleSave, saveFailureReason } from "@/lib/save-deadline";
 import { cairoDay } from "@/lib/cairo-time";
 import { writeOrQueue } from "@/lib/write-queue";
 import { PAY_METHODS } from "@/lib/pay-methods";
@@ -591,6 +591,15 @@ function StatementBody() {
     try {
       let queued = false;
       let stillWriting = false;
+      /**
+       * **الفشل ما بيتقالش عليه «اتحفظ»** (٢٠ ديسمبر ٢٠٢٦، مينا: «كل اما اعمل سند تدوس حفظ ما حفظش»).
+       *
+       * السطر كان `await write.catch(() => "saved")`: أي فشل حقيقي (`storage full` لما ذاكرة الجهاز
+       * تتملى، أو `no signed-in user` لما الجلسة ما تتقريش) كان بيتحوّل لـ«تم حفظ السند»، والنافذة
+       * بتقفل، والسند مش موجود ولا في القايمة ولا في الرصيد — والمستخدم يشوف حفظ ساكت. دلوقتي الفشل
+       * بيتقال بسببه، والنافذة تفضل مفتوحة والمبلغ اللي كتبه زي ما هو عشان يعيد المحاولة.
+       */
+      let failed: unknown = null;
       for (const part of filled) {
         /**
          * **السقف ٣ ثواني** (٢٠ ديسمبر ٢٠٢٦): الحفظ المحلي هو الحفظ، واللي بعده في الخلفية. الوعد
@@ -617,8 +626,18 @@ function StatementBody() {
          * والـ`finally` ما بيوصلش. بعد السقف مفيش استنى تاني: الحركة محفوظة على الجهاز، والباقي
          * بيكمّل في الخلفية وبيقول كده.
          */
-        const outcome = done ? await write.catch(() => "saved" as const) : ("saved" as const);
+        if (!done) continue;
+        const outcome = await write.then(() => "saved" as const).catch((e: unknown) => {
+          failed = e;
+          return "failed" as const;
+        });
         if (outcome === "queued") queued = true;
+        if (outcome === "failed") break;
+      }
+      // الفشل بيوقف الحفظ كله: النص اللي اتكتب مش على الجهاز، والنافذة بتفضل مفتوحة.
+      if (failed) {
+        toast.error(t("السند مش على الجهاز — {why}", { why: saveFailureReason(failed) }));
+        return;
       }
       // **مش بنستنى الإبطال**: ده اللي كان بيسيب الزرار على «...» لما الشاشة بتراقب قايمة كبيرة.
       void qc.invalidateQueries({ queryKey: ["payments"] });
