@@ -471,6 +471,23 @@ function InvoiceDetail() {
       for (const ret of queuedReturns) {
         await discardPending(ret.localId ?? ret.id);
       }
+      /**
+       * **فاتورة على الجهاز: الحذف بيشيلها من الجهاز** (٢٠ ديسمبر ٢٠٢٦، مينا: مرتجع شراء ١٠٧٦٥
+       * زرار «حذف» ظاهر ومش بيعمل حاجة). في الشركة ذات المستخدم الواحد كل فاتورة بتتعمل بعد التحول
+       * للمحلي بتفضل في الطابور بعلامة `local`، فـ`isLocal` كانت بتبقى صح عليها للأبد — والزرار كان
+       * `disabled` عليها، وما كانش فيه أي مسار بيمسحها من الجهاز أصلًا. الحذف هنا: الطابور + الميرور
+       * + الكاش، ونفس اللي بيحصل للفاتورة اللي على السيرفر في الوضع المحلي.
+       */
+      if (isLocal) {
+        if (localInvoice) await discardPending(localInvoice.localId ?? invoice.id);
+        forgetInvoice(qc, invoice.id);
+        const deviceUid = storedUserId();
+        if (deviceUid) void forgetInvoiceInMirror(deviceUid, invoice.id).catch(() => undefined);
+        refreshAfterInvoiceChange(qc);
+        toast.success(t("اتحذفت من الجهاز"));
+        navigate({ to: "/invoices", replace: true });
+        return;
+      }
       // The shelf goes back up on the device now, and the reversal travels with the delete so it is
       // still right after a restart, when the invoice row itself is no longer on the phone.
       const stock = reverseStockMovements(invoiceStockMovements(invoice, items));
@@ -967,8 +984,10 @@ function InvoiceDetail() {
           <Button variant="info" className="h-14 flex-col gap-1 text-xs" onClick={pdf} disabled={busy}>
             <FileDown />  {t("مشاركة PDF")}
           </Button>
+          {/* الحذف شغال على كل فاتورة محفوظة على الجهاز. الممنوع: وهي بتتحذف دلوقتي (busy).
+              فاتورة عليها مرتجع مش ممنوعة — بتسأل وتوضح وبتمسح المرتجع معاها. */}
           {canEditDelete && (
-            <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => setConfirm(true)} disabled={busy || isLocal}>
+            <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => setConfirm(true)} disabled={busy}>
               <Trash2 />  {t("حذف")}
             </Button>
           )}
