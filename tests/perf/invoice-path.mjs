@@ -289,6 +289,43 @@ const main = async () => {
       })()`);
     };
 
+    /**
+     * وضع `--time`: زمن كل مسار من `navigationStart` لحد أول محتوى فعلي فيه أرقام.
+     * نفس التعريف اللي مراجعة ٢ بتقيس بيه، عشان ما يبقاش فيه رقمين من أداتين.
+     */
+    if (process.argv.includes("--time")) {
+      const routes = [
+        ["app-open", "/", "فاتورة بيع"],
+        ["invoices", "/invoices", "الفواتير"],
+        ["products", "/products", "الأصناف"],
+        ["new-invoice", "/new-invoice", "الصنف"],
+        ["parties", "/parties", "العملاء"],
+      ];
+      for (const [name, path, marker] of routes) {
+        await S("Page.navigate", { url: `http://127.0.0.1:${SERVE_PORT}${path}` });
+        const ready = await evaluate(`(async () => {
+          const until = Date.now() + 60000;
+          while (Date.now() < until) {
+            if (document.body && document.body.innerText.includes(${JSON.stringify(marker)})) return Math.round(performance.now());
+            await new Promise((r) => setTimeout(r, 25));
+          }
+          return -1;
+        })()`);
+        const long = await evaluate(`(window.__long ?? []).map((e) => e.dur)`);
+        phases.push({
+          name,
+          path,
+          sinceNavMs: ready,
+          longTasks: long.length,
+          maxFreezeMs: long.reduce((m, d) => Math.max(m, d), 0),
+        });
+      }
+      const out = { label: LABEL, commit: (await import("node:child_process")).execSync("git rev-parse --short HEAD").toString().trim(), phases };
+      console.log(JSON.stringify(out, null, 2));
+      ws.close();
+      return;
+    }
+
     await home();
     await runClickOpen("open-1-first", "فاتورة بيع");
     await home();
