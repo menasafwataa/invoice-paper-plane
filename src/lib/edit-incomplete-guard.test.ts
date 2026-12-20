@@ -15,6 +15,17 @@ describe("قفل الحفظ على الفاتورة الناقصة", () => {
     expect(src).toContain("const editIncomplete =");
   });
 
+  it("القفل ما يفضلش مقفول على طرف موجود على الفاتورة", () => {
+    // اسم الطرف على الفاتورة كفاية: الشاشة بتعرضه، والحفظ بيحتفظ بطرف الفاتورة.
+    expect(src).toContain("const partyVisible = !!partyId || partyName.trim().length > 0 || !!editing?.party_name;");
+    expect(src).toContain("const editMissingParty = !!edit && !!editing && !!editing.party_id && !partyVisible;");
+  });
+
+  it("والحفظ ما بيمسحش طرف الفاتورة لو الفورم فاضي", () => {
+    expect(src).toContain("party_id: partyId ?? editing?.party_id ?? null,");
+    expect(src).toContain("partyName.trim() || editing?.party_name || null,");
+  });
+
   it("كل زرار حفظ معطّل بيه", () => {
     const buttons = src.split("\n").filter((l) => l.includes("onClick={save}"));
     expect(buttons.length).toBeGreaterThan(0);

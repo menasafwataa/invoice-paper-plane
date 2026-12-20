@@ -2041,8 +2041,10 @@ function NewInvoice() {
       number: editing?.number ?? paperNumber(),
       // A draft has to print with the name it will be saved under: «فاتورة بيع» not an empty label.
       invoice_type: kind === "sale" ? (cashSale ? "cash_sale" : "credit_sale") : kind,
-      party_id: partyId,
-      party_name: noParty ? null : partyName.trim() || null,
+      // الفورم ممكن يكون لسه ما اتملاش بالطرف (الفاتورة وصلت بعد الرندر): بنحتفظ بطرف الفاتورة
+      // نفسها بدل ما الحفظ يمسحه. (٢٠ ديسمبر ٢٠٢٦)
+      party_id: partyId ?? editing?.party_id ?? null,
+      party_name: noParty ? null : partyName.trim() || editing?.party_name || null,
       party_phone: null,
       subtotal,
       discount: discountValue,
@@ -3101,7 +3103,13 @@ function NewInvoice() {
    * القاعدة: لو العميل أو البنود اللي على الفاتورة الأصلية مش محمّلين، زرار الحفظ مقفول، والسبب
    * مكتوب على الشاشة. ده أهم من أي إصلاح تاني في المسار.
    */
-  const editMissingParty = !!edit && !!editing && !!editing.party_id && !partyId;
+  /**
+   * **القفل على العميل ما يفضلش مقفول للأبد** (٢٠ ديسمبر ٢٠٢٦، مينا على vc183: «العميل مش محمّل على
+   * الجهاز — الحفظ مقفول» على فاتورة 10755). الفاتورة بتحمل `party_id` و`party_name`، فلو الاسم
+   * موجود على الفاتورة مفيش داعي نقفل: الشاشة بتعرضه، والحفظ بيحتفظ بالطرف اللي على الفاتورة.
+   */
+  const partyVisible = !!partyId || partyName.trim().length > 0 || !!editing?.party_name;
+  const editMissingParty = !!edit && !!editing && !!editing.party_id && !partyVisible;
   const editMissingItems = linesUnknown || (!!edit && !!editing && (editing.invoice_items?.length ?? 0) > 0 && items.length === 0);
   const editIncomplete = !!edit && !!editing && (editMissingParty || editMissingItems);
   const editIncompleteText = editMissingParty
