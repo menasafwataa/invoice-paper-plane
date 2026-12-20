@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
+/**
+ * حارس حذف فاتورة عليها مرتجع (٢٠ ديسمبر ٢٠٢٦، مينا: «حذف مستند ليه مرتجع ما يتمنعش — يسأل ويوضح،
+ * وبعد التأكيد يمسح المرتجع معاه»).
+ */
+const src = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/invoice.$id.tsx"), "utf8");
+const from = src.indexOf("const doDelete = async");
+const end = src.indexOf("const deleteText", from);
+const doDelete = src.slice(from, end > from ? end : src.length);
+
+describe("حذف الفاتورة مع مرتجعها", () => {
+  it("مفيش منع من أول دوسة", () => {
+    // الرفض القديم (اللي كان بيوقف الحذف) اتشال من دالة الحذف نفسها.
+    expect(doDelete).not.toContain("if (hasReturns) {");
+    expect(doDelete).not.toContain("لا يمكن حذف فاتورة لها مرتجعات");
+    expect(src).not.toContain('hasReturns ? toast.error');
+  });
+
+  it("المرتجعات المحفوظة بتتمسح قبل الفاتورة", () => {
+    const returnsLoop = doDelete.indexOf("for (const ret of returns)");
+    const queuedLoop = doDelete.indexOf("for (const ret of queuedReturns)");
+    const invoiceDelete = doDelete.indexOf('op: "invoice_delete"');
+    expect(returnsLoop).toBeGreaterThan(-1);
+    expect(queuedLoop).toBeGreaterThan(returnsLoop);
+    expect(invoiceDelete).toBeGreaterThan(queuedLoop);
+  });
+
+  it("المرتجع اللي لسه على الجهاز بيتشال من الطابور", () => {
+    expect(doDelete).toContain("await discardPending(");
+  });
+
+  it("التأكيد بيقول إن المرتجعات هتتمسح معاها", () => {
+    expect(src).toContain("عليها {n} مرتجع — هيتمسحوا معاها كمان.");
+  });
+});

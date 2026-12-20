@@ -37,7 +37,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { applyQueuedPaymentWrites, asEditedInvoice, pendingAsInvoices, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInvoices, usePendingQueue, usePendingWrites } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
 import { isLocalOnly } from "@/lib/local-only";
@@ -430,18 +430,28 @@ function InvoiceDetail() {
   const kindOf = (ty: Invoice["invoice_type"]) => (ty === "cash_sale" || ty === "credit_sale" ? "sale" : ty);
 
   const doDelete = async () => {
-    // Knowable on the device: an invoice that has returns cannot be deleted. Refused here, at the
-    // tap, instead of after the row has already gone from his screen.
-    if (hasReturns) {
-      toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً"));
-      return;
-    }
+    /**
+     * **الفاتورة اللي عليها مرتجع بتتمسح مع مرتجعها** (٢٠ ديسمبر ٢٠٢٦، مينا: «حذف مستند ليه مرتجع
+     * ما يتمنعش — يسأل ويوضح، وبعد التأكيد يمسح المرتجع معاه»). قبل كده كان بيتمنع تمامًا.
+     */
     // An edit of this invoice still waiting to be sent is moot now: the delete is what he asked for,
     // and an edit that went out after the delete would be a change to a row that is gone.
     const uid = storedUserId();
     if (uid) dropQueuedEdit(uid, invoice.id);
     setBusy(true);
     try {
+      /**
+       * المرتجع بيمشي الأول: كل مرتجع محفوظ بيتحذف بنفس مسار حذف الفاتورة (مع إرجاع حركته
+       * للمخزون)، والمرتجع اللي لسه على الجهاز بيتشال من الطابور. لو واحد منهم فشل، الفاتورة
+       * ما بتتمسحش — عشان ما نسيبهاش مرتجع بيشاور على فاتورة مش موجودة.
+       */
+      for (const ret of returns) {
+        await writeOrQueue({ op: "invoice_delete", args: { id: ret.id } });
+        forgetInvoice(qc, ret.id);
+      }
+      for (const ret of queuedReturns) {
+        await discardPending(ret.localId ?? ret.id);
+      }
       // The shelf goes back up on the device now, and the reversal travels with the delete so it is
       // still right after a restart, when the invoice row itself is no longer on the phone.
       const stock = reverseStockMovements(invoiceStockMovements(invoice, items));
@@ -488,7 +498,10 @@ function InvoiceDetail() {
   // تحدث» وفي نفس السطر يقول إن السندات مش بتتحذف — والاتنين مش صح مع بعض: سند القبض/الصرف
   // المسجل على الفاتورة **بيفضل**، فالرصيد ما بيرجعش زي الأول (وده الصح محاسبياً — الفلوس اتحركت
   // فعلًا). الرسالة بقت بتقول اللي بيحصل بالظبط (١٩ ديسمبر ٢٠٢٦).
-  const deleteText = `${t("سيتم حذف الفاتورة نهائياً وإرجاع كمياتها للمخزون")}. ${t("أي سند دفع أو قبض مسجل عليها هيفضل زي ما هو")} — ${t("احذفه من التحصيلات لو كان بالخطأ")}. ${t("هل أنت متأكد؟")}`;
+  const returnsLine = hasReturns
+    ? ` ${t("عليها {n} مرتجع — هيتمسحوا معاها كمان.", { n: String(returns.length + queuedReturns.length) })}`
+    : "";
+  const deleteText = `${t("سيتم حذف الفاتورة نهائياً وإرجاع كمياتها للمخزون")}.${returnsLine} ${t("أي سند دفع أو قبض مسجل عليها هيفضل زي ما هو")} — ${t("احذفه من التحصيلات لو كان بالخطأ")}. ${t("هل أنت متأكد؟")}`;
 
   /**
    * The account lines for a PDF, a share or a print. The screen leaves the balance off while any of
@@ -924,7 +937,7 @@ function InvoiceDetail() {
             <FileDown />  {t("مشاركة PDF")}
           </Button>
           {canEditDelete && (
-            <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => (hasReturns ? toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً")) : setConfirm(true))} disabled={busy || isLocal}>
+            <Button variant="destructive" className="h-14 flex-col gap-1 text-xs" onClick={() => setConfirm(true)} disabled={busy || isLocal}>
               <Trash2 />  {t("حذف")}
             </Button>
           )}
