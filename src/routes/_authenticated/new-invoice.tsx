@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
+import { readWrites } from "@/lib/write-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { markPrinted } from "@/lib/number-changes";
 import {
@@ -130,6 +131,7 @@ import { Money } from "@/components/app/Money";
 // الضريبة في **فاتورة قديمة** وتسيبه بمبلغه. مفيش نسبة محفوظة ولا مبلغ بيتحسب.
 import { isTaxLine, returnTaxShare } from "@/lib/tax";
 import { fixedTaxFor, reconcileTaxLine } from "@/lib/invoice-tax-line";
+import { resolveSaveParty, syncPartyFromSource } from "@/lib/invoice-party";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -503,6 +505,19 @@ function NewInvoice() {
     base?.party_id ?? ordering?.customer_id ?? null,
   );
   const [showParties, setShowParties] = useState(false);
+  /**
+   * **عميل المرتجع بيوصل بعد أول رسم** (٢٠ ديسمبر ٢٠٢٦): الحقلين بيتقراوا من `source` جوه مُهيّئ
+   * `useState` بس، و`source` بتيجي من `useQuery` بعد أول رسم — فلو الفاتورة الأصلية مش في كاش
+   * الجهاز، العميل يفضل فاضي. المزامنة دي بتملّي الفاضي بس: لو المستخدم اختار أو كتب، ما بتلمسش.
+   */
+  useEffect(() => {
+    const sync = syncPartyFromSource({ partyId, partyName, source });
+    if (!sync) return;
+    if (sync.partyId) setPartyId(sync.partyId);
+    if (sync.partyName) setPartyName(sync.partyName);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source?.id]);
+
   const costByProduct = useMemo(
     () => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])),
     [products],
@@ -2173,9 +2188,63 @@ function NewInvoice() {
       }
     }
     const name = partyName.trim();
-    if (!noParty && !name) {
-      toast.error(isPurchase ? t("اكتب اسم المورد أولاً") : t("اكتب اسم العميل أولاً"));
-      return;
+    /**
+     * **مستند آجل بلا حساب ممنوع** (٢٠ ديسمبر ٢٠٢٦): خانة الاسم بتحط `party_id` بس لو النص مطابق
+     * حرفيًا لاسم طرف موجود، فأي كتابة بإيد كانت بتتحفظ باسم بلا حساب — والفلوس تختفي من كشفه.
+     * دلوقتي: مطابق ⇒ ناخده، مش مطابق ⇒ نسأل ونضيفه، وما نكملش من غيره.
+     */
+    let savePartyId: string | null = exact?.id ?? partyId ?? null;
+    {
+      const who = resolveSaveParty({ noParty, partyId: savePartyId, name, parties });
+      if (who.kind === "empty") {
+        toast.error(isPurchase ? t("اكتب اسم المورد أولاً") : t("اكتب اسم العميل أولاً"));
+        return;
+      }
+      if (who.kind === "missing") {
+        const word = isPurchase ? t("مورد") : t("عميل");
+        const add = await askConfirm({
+          message: t("«{name}» مش في قايمة {word} اللي على الجهاز. أضيفه ك{word} جديد وأكمّل الحفظ؟", { name, word }),
+          confirmLabel: t("أضف وأكمل"),
+          cancelLabel: t("رجوع"),
+        });
+        if (!add) {
+          // ما ترجعش من غير رسالة: صفحة ساكنة من غير توست معناها «اتحفظت» في دماغ المستخدم.
+          toast.warning(t("الفاتورة ما اتحفظتش — الاسم مش في القايمة ومحدش اتضاف"));
+          return;
+        }
+        /**
+         * **الطابور بيعمل الصف بمعرّف بيديه هو** (`upsertParty(kind, null, payload, clientId)` بيعمل
+         * `insert({ id: clientId })`)، والمعرّف ده هو اللي بنكتبه في الفاتورة. ما بنولّدش معرّف
+         * بإيدينا: `id` غير فاضي في نفس المسار معناه **تعديل** صف مش موجود.
+         */
+        const partyKind = isPurchase ? "suppliers" : "customers";
+        await writeOrQueue({
+          op: "party",
+          args: { kind: partyKind, id: null, payload: { name } as never },
+        });
+        const uid = storedUserId();
+        const parked = uid ? readWrites(uid) : [];
+        const landedId =
+          [...parked]
+            .reverse()
+            .find((w) => w.op === "party" && (w.args.payload as { name?: string } | undefined)?.name === name)?.clientId ?? null;
+        // الطابور ممكن يكون بعت الصف ومسحه في نفس اللحظة: بنسأل القايمة نفسها قبل ما نقول «مش عارف».
+        const foundId = landedId
+          ?? (await qc
+              .fetchQuery(partiesQuery(partyKind))
+              .then((rows) => rows.find((p) => p.name.trim().toLowerCase() === name.toLowerCase())?.id ?? null)
+              .catch(() => null));
+        if (!foundId) {
+          // ما نكملش بمعرّف مخترع: الفاتورة تتكتب بحساب غلط أسوأ من إنها ما تتكتبش.
+          toast.error(t("العميل اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة"));
+          return;
+        }
+        savePartyId = foundId;
+        setPartyId(foundId);
+        void qc.invalidateQueries({ queryKey: [partyKind] });
+      } else if (who.id) {
+        savePartyId = who.id;
+      }
     }
     if (!discountPct && discount > subtotal) {
       toast.error(t("الخصم أكبر من إجمالي الفاتورة"));
@@ -2329,7 +2398,7 @@ function NewInvoice() {
           args: {
             // Opening a saved quotation in the quote form edits it in place instead of making a copy.
             ...(quote ? { id: quote } : {}),
-            party_id: exact?.id ?? partyId,
+            party_id: savePartyId,
             party_name: name,
             party_phone: selected?.phone ?? null,
             items: items.map((it) => ({
@@ -2402,7 +2471,7 @@ function NewInvoice() {
         // «نقدي» على أي تعديل للمدفوع، فالشاشة توري طريقة دفع ما حصلتش لحد ما الصف يتقرا من
         // السيرفر (مني، ١٨ ديسمبر ٢٠٢٦).
         ...(editing ? (editParts === undefined ? {} : { paid_parts: editParts }) : { paid_parts: partsToSave }),
-        party_id: noParty ? null : (exact?.id ?? partyId),
+        party_id: noParty ? null : savePartyId,
         party_name: noParty ? "" : name,
         subtotal,
         discount: discountValue,
