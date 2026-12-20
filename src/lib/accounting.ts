@@ -152,8 +152,12 @@ export function partyBalanceMap(invoices: Invoice[], payments: Payment[]): Map<s
     if (!inv.party_id) continue;
     if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") add("customer", inv.party_id, Number(inv.total) - Number(inv.paid_amount));
     else if (inv.invoice_type === "purchase") add("supplier", inv.party_id, Number(inv.total) - Number(inv.paid_amount));
-    else if (inv.invoice_type === "sale_return") add("customer", inv.party_id, -Number(inv.total));
-    else if (inv.invoice_type === "purchase_return") add("supplier", inv.party_id, -Number(inv.total));
+    // **نفس حساب `partyBalance` بالحرف** (٢٠ ديسمبر ٢٠٢٦): المرتجع الكاش أثره الصافي صفر (البضاعة
+    // رجعت والكاش خرج). السطرين كانوا `-total` من غير `refund_cash`، والتعليق فوق بيقول «Same math
+    // as partyBalance» — وده بقى كذب. فاتورة ٣٠٠ مدفوع ١٠٠ + مرتجع ٣٠٠ بردّ ١٠٠: الصح ٠، والخريطة
+    // كانت تطلع −١٠٠.
+    else if (inv.invoice_type === "sale_return") add("customer", inv.party_id, returnAccountEffect(inv));
+    else if (inv.invoice_type === "purchase_return") add("supplier", inv.party_id, returnAccountEffect(inv));
   }
   for (const p of payments) {
     if (!p.party_id) continue;

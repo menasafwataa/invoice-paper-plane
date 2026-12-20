@@ -34,6 +34,7 @@ import {
   settingsQuery,
   teamQuery,
   upsertParty,
+  OpeningBalanceNotSavedError,
 } from "@/lib/data";
 import { readWrites, writeOrQueue } from "@/lib/write-queue";
 import { currentUserId } from "@/lib/session";
@@ -421,9 +422,11 @@ function PartiesBody() {
           ? t("الاسم موجود بالفعل — اختار اسم تاني")
           : e instanceof NotAllowedError
             ? t("مش مسموح بتعديل الحسابات — كلّم صاحب الحساب")
-            : isNetworkFailure(e)
-              ? t(NEEDS_CONNECTION)
-              : t("تعذر الحفظ — جرّب تاني"),
+            : e instanceof OpeningBalanceNotSavedError
+              ? t("الرصيد الافتتاحي ما اتحفظش على الحساب — جرّب تاني، ولو فضل كده قول للدعم.")
+              : isNetworkFailure(e)
+                ? t(NEEDS_CONNECTION)
+                : t("تعذر الحفظ — جرّب تاني"),
       );
     } finally {
       setSaving(false);

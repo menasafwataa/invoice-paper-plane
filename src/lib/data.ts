@@ -3157,24 +3157,53 @@ export async function deleteRow(table: TableName, id: string) {
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
+/**
+ * الرصيد الافتتاحي اتبعت ومارجعش زي ما اتبعت.
+ *
+ * الشاشة كانت بتقول «تم الحفظ» والرقم يفضل صفر — الحقل بيتكتب ومش بيتحفظ، والمستخدم ما يعرفش
+ * (٢٠ ديسمبر ٢٠٢٦). دلوقتي الحفظ بيتأكد من الرقم اللي رجع من القاعدة، ولو مختلف بيقول.
+ */
+export class OpeningBalanceNotSavedError extends Error {
+  constructor() {
+    super("opening balance not saved");
+    this.name = "OpeningBalanceNotSavedError";
+  }
+}
+
+/** هل الرقم اللي رجع من القاعدة هو اللي اتبعت؟ (مقارنة بالنص/الرقم وبفرق التقريب) */
+export function openingBalanceKept(sent: unknown, saved: unknown): boolean {
+  if (sent === undefined || sent === null) return true;
+  const a = Number(sent);
+  const b = Number(saved);
+  if (!Number.isFinite(a)) return true;
+  if (!Number.isFinite(b)) return false;
+  return Math.abs(a - b) < 0.005;
+}
+
 export async function upsertParty(
   kind: PartyKind,
   id: string | null,
   payload: Omit<Party, "id" | "created_at">,
   clientId?: string,
 ) {
+  const sentOpening = (payload as { opening_balance?: unknown }).opening_balance;
   const { data, error } = id
     ? await supabase
         .from(kind)
         .update(payload as never)
         .eq("id", id)
-        .select("id")
+        .select("id,opening_balance")
     : await supabase
         .from(kind)
         .insert((clientId ? { id: clientId, ...payload } : payload) as never)
-        .select("id");
+        .select("id,opening_balance");
   if (error) throw explain(error);
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
+  // **التحقق من الرصيد الافتتاحي**: كان بيتبعت ويرجع صفر من غير ما حد يقول.
+  if (sentOpening !== undefined) {
+    const row = (data as Array<{ opening_balance?: unknown }>)[0];
+    if (row && !openingBalanceKept(sentOpening, row.opening_balance)) throw new OpeningBalanceNotSavedError();
+  }
 }
 
 /**

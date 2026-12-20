@@ -28,6 +28,10 @@ let extraReasons: Record<string, string> = {};
 // A page that dies mid-read (timeout, dropped connection) and a table this account does not have.
 let failingTable: string | null = null;
 let missingOnAccount: string | null = null;
+// The check that asks «did the file's rows land?» cannot be made (a read that failed).
+let landedCheckFails = false;
+// The database wrote nothing at all — every row was already there.
+let nothingWritten = false;
 
 vi.mock("@/lib/offline-cache", () => ({
   // The phone keeps the lists it shows; these are what a backup taken in the street can still read.
@@ -60,6 +64,17 @@ vi.mock("@/integrations/supabase/client", () => {
         }),
         limit: async () => ({ data: rows(t), error: null }),
         maybeSingle: async () => ({ data: { store_name: "x", currency_code: "EGP", app_pin_hash: "hash" }, error: null }),
+        // `invoiceNumbersOnAccount` / `paymentsOnAccount` / `paymentIdsOnAccount` / `noneOfTheFileLanded`
+        // بيسألوا `.in()` — الشكل اللي الكود بيستدعيه فعلًا، مش شكل مختصر.
+        in: (column: string, values: string[]) => {
+          const answer = (async () => {
+            if (landedCheckFails) return { data: null, error: { message: "network request failed" } };
+            if (column === "number") return { data: [], error: null };
+            if (t === "payments") return { data: [], error: null };
+            return { data: values.map((id) => ({ id })), error: null };
+          })();
+          return Object.assign(answer, { order: () => ({ range: async () => ({ data: [], error: null }) }) });
+        },
       }),
     }),
     storage: {
@@ -84,7 +99,7 @@ vi.mock("@/integrations/supabase/client", () => {
         return Promise.resolve(
           v2Missing
             ? { data: null, error: { message: "Could not find the function public.restore_backup_v2" } }
-            : { data: { total: 5, skipped: { invoices: 1 } }, error: null },
+            : { data: { total: nothingWritten ? 0 : 5, skipped: { invoices: 1 } }, error: null },
         );
       }
       if (fn === "restore_extra_v2") {
@@ -111,7 +126,7 @@ vi.mock("@/integrations/supabase/client", () => {
   return { supabase: client };
 });
 
-import { BackupIncompleteError, backupFile, buildBackup, listCloudBackups, previewRestore, readBackupFile, readCloudBackup, restoreBackup, restoreIsClean, restoreLosses, skippedTablesWarning } from "./backup";
+import { BackupIncompleteError, backupFile, buildBackup, listCloudBackups, previewRestore, readBackupFile, readCloudBackup, restoreBackup, restoreIsClean, restoreLineFor, restoreLosses, skippedTablesWarning, foreignCompanyWarning } from "./backup";
 
 describe("backup in the app", () => {
   beforeEach(() => {
@@ -123,6 +138,8 @@ describe("backup in the app", () => {
     extraReasons = {};
     failingTable = null;
     missingOnAccount = null;
+    landedCheckFails = false;
+    nothingWritten = false;
   });
 
   it("builds the file with every table and the settings, and never uploads it", async () => {
@@ -246,6 +263,50 @@ describe("backup in the app", () => {
     const clean = await restoreBackup({ invoices: [{ id: "i1" }] });
     expect(restoreLosses(clean)).toEqual([]);
     expect(restoreIsClean(clean)).toBe(true);
+  });
+
+  it("a check that could not run is «مش متأكد», never «موجود بالفعل»", async () => {
+    // الفحص اللي بيقول إن صفوف الملف وصلت ما اتنفذش (قراءة فشلت)، والقاعدة ما كتبتش ولا صف.
+    // الكود القديم كان بياخد الفرع المتفائل فيقول للمستخدم إن النسخة «موجودة على الحساب بالفعل»
+    // والبرنامج فاضي (٢٠ ديسمبر ٢٠٢٦).
+    landedCheckFails = true;
+    nothingWritten = true;
+    const unsure = await restoreBackup({ invoices: [{ id: "i1" }] });
+    expect(unsure.warning ?? "").not.toMatch(/بالفعل/);
+    expect(unsure.warning ?? "").toMatch(/نتأكد/);
+    expect(unsure.reportUnavailable).toBe(true);
+    expect(restoreIsClean(unsure)).toBe(false);
+
+    // والسلوك اللي قبل التغيير لسه شغال: الفحص نجح ⇒ «تم» من غير تحذير.
+    landedCheckFails = false;
+    nothingWritten = false;
+    const clean = await restoreBackup({ invoices: [{ id: "i1" }] });
+    expect(clean.warning).toBeUndefined();
+    expect(restoreIsClean(clean)).toBe(true);
+  });
+
+  it("ملف من شركة تانية بيتقال قبل الاسترجاع، مش يترجع في صمت", () => {
+    // الرقم في الملف من الشركة اللي كانت مفتوحة وقت النسخ، والاسترجاع بيكتب في المفتوحة وقتها.
+    const file = (company?: string) => ({ _meta: company ? { company_id: company } : {} });
+    expect(foreignCompanyWarning(file("company-a"), "company-b")).toMatch(/شركة تانية/);
+    // نفس الشركة: مفيش كلام.
+    expect(foreignCompanyWarning(file("company-a"), "company-a")).toBeNull();
+    // ملف قديم مالوش شركة: مفيش كلام (مش هنخوّف على حاجة مش عارفينها).
+    expect(foreignCompanyWarning(file(), "company-b")).toBeNull();
+    // الشركة الحالية لسه ما اتحلدتش: مفيش كلام.
+    expect(foreignCompanyWarning(file("company-a"), null)).toBeNull();
+  });
+
+  it("الجملة اللي تتقال للمستخدم بتفرّق بين «مفيش تقرير» و«فيه صف ضاع»", () => {
+    const base = { restored: 5, extra: 0, skipped: {}, merged: {}, lost: {}, lostReasons: {}, errors: {} };
+    // استرجاع نضيف: «تم».
+    expect(restoreLineFor({ ...base })).toBe("clean");
+    // السيرفر رد بعدد من غير تقرير: مفيش ولا صف متسجل إنه ضاع — ممنوع تتقال «فيه حاجات مارجعتش».
+    expect(restoreLineFor({ ...base, reportUnavailable: true })).toBe("no-report");
+    // صفوف متسجلة إنها ضاعت ولها عدد: الجملة تقول الرقم.
+    expect(restoreLineFor({ ...base, lost: { cheques: 3 } })).toBe("lost-count");
+    // جدول السيرفر ما قدرش يكتبه خالص: مفيش عدد، فالجملة تقول «فيه حاجات».
+    expect(restoreLineFor({ ...base, errors: { warehouses: "permission denied" } })).toBe("lost-some");
   });
 
   it("takes the old count when the new restore function has not been run yet", async () => {
