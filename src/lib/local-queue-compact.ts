@@ -19,6 +19,16 @@ import type { Invoice } from "./types";
  */
 export const COMPACT_BATCH = 50;
 
+/**
+ * **الترحيل ما بيشتغلش مع الفتح** (٢٠ ديسمبر ٢٠٢٦، مينا: البرنامج بيقفل لوحده بعد كل التعديلات).
+ *
+ * ترحيل الطابور بيحرّك مئات المستندات (كل واحد ببنوده) في الخلفية أول ما البرنامج يفتح — شغل
+ * متزامن على الـmain thread وقفزة ذاكرة في أسوأ لحظة. اتقفل في بناء الرجوع: الطابور بيفضل زي ما
+ * هو، والصفوف القديمة بتتعامل زي الأول بالظبط (`pendingAsInvoices` زي ما هي). لو احتجناه بعدين،
+ * يبقى بزرار في الإعدادات وبإذن المستخدم.
+ */
+export const COMPACT_ON_START = false;
+
 export async function compactLocalQueue(userId: string, batch = COMPACT_BATCH): Promise<number> {
   if (!userId || !isLocalOnly()) return 0;
   // **نفس فلتر `pendingAsInvoices` بالحرف**: تعديل فاتورة (`kind: "update"`) أو فاتورة اتقال إنها

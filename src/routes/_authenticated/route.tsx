@@ -59,7 +59,7 @@ import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@
 import { subscribeLicense } from "@/lib/license";
 import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
 import { useAutoBackup } from "@/lib/auto-backup";
-import { compactLocalQueue } from "@/lib/local-queue-compact";
+import { COMPACT_ON_START, compactLocalQueue } from "@/lib/local-queue-compact";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -209,6 +209,9 @@ function AppLayout() {
    * ٤٠ قراءة كاملة عند الفتح. واللي بيتشال هو **الأقدم** (أول الطابور)، فأبعد حاجة عن الشاشة.
    */
   useEffect(() => {
+    // **مقفول في بناء الرجوع** (٢٠ ديسمبر ٢٠٢٦): الترحيل التلقائي كان بيشتغل مع كل فتحة على مئات
+    // المستندات. الطابور بيفضل زي ما هو؛ لو احتجناه بعدين يبقى بزرار وبإذن المستخدم.
+    if (!COMPACT_ON_START) return undefined;
     if (!user?.id) return undefined;
     let alive = true;
     const run = async () => {
