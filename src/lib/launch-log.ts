@@ -5,11 +5,15 @@
  * الـActivity، والبرنامج بيرجع يفتح من غير أي أثر. السجل ده بيسجّل كل مرة البرنامج بيتخبّى أو يبدأ:
  * وقت · الشاشة · مسودة مفتوحة ولا لأ. لما يرجع، السطر اللي قبله بيقول كان فين.
  *
+ * و«keyboard»: الكيبورد اتفتح (٢٠ ديسمبر ٢٠٢٦، مينا: كل الصور اللي فيها القفلة كان فيها كيبورد عربي
+ * مفتوح على شاشة الإدخال). لو حصل «start» بعد «keyboard» على طول، يبقى فتح الكيبورد هو اللي بيعيد
+ * تحميل الصفحة.
+ *
  * محلي بحت، وبس آخر ٢٠ سطر.
  */
 export interface LaunchEntry {
   at: number;
-  kind: "start" | "hidden" | "visible";
+  kind: "start" | "hidden" | "visible" | "keyboard";
   screen: string;
   /** مسودة فاتورة موجودة على الجهاز في اللحظة دي. */
   draft: boolean;
@@ -91,6 +95,24 @@ export function installLaunchLog(): void {
   document.addEventListener("visibilitychange", () => {
     logLaunch(document.visibilityState === "hidden" ? "hidden" : "visible");
   });
+  /**
+   * **الكيبورد** (٢٠ ديسمبر ٢٠٢٦): فتح الكيبورد بيصغّر `visualViewport`. بنسجل أول مرة في كل فتحة
+   * كيبورد (مش مع كل خانة)، عشان نعرف لو اللي بعدها إعادة تحميل.
+   */
+  const vv = (window as unknown as { visualViewport?: VisualViewport }).visualViewport;
+  if (vv) {
+    let open = false;
+    const base = vv.height;
+    vv.addEventListener("resize", () => {
+      const shrunk = vv.height < base - 120;
+      if (shrunk && !open) {
+        open = true;
+        logLaunch("keyboard");
+      } else if (!shrunk && open) {
+        open = false;
+      }
+    });
+  }
   // الرجوع من الخلفية في أندرويد بيمر من هنا كمان على بعض الأجهزة.
   window.addEventListener("pageshow", () => logLaunch("visible"));
 }

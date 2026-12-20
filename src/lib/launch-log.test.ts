@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { LAUNCH_LOG_KEY, LAUNCH_LOG_MAX, clearLaunchLog, draftOpenNow, logLaunch, readLaunchLog, resetLaunchLogForTests } from "./launch-log";
 
 /**
@@ -29,6 +31,11 @@ describe("سجل إعادة التشغيل", () => {
     expect(readLaunchLog()[0]!.draft).toBe(true);
   });
 
+  it("بيسجل فتحة الكيبورد", () => {
+    logLaunch("keyboard", "/new-invoice");
+    expect(readLaunchLog()[0]!.kind).toBe("keyboard");
+  });
+
   it(`بيسيب آخر ${LAUNCH_LOG_MAX} سطر بس`, () => {
     for (let i = 0; i < LAUNCH_LOG_MAX + 3; i += 1) logLaunch("start", `/s${i}`);
     const rows = readLaunchLog();
@@ -46,5 +53,37 @@ describe("سجل إعادة التشغيل", () => {
     logLaunch("start", "/");
     clearLaunchLog();
     expect(readLaunchLog()).toEqual([]);
+  });
+});
+
+/**
+ * **AndroidManifest**: إعادة إنشاء الـActivity = إعادة تحميل الويب فيو، والبرنامج يبان كأنه قفل.
+ * الحارس بيتأكد إن كل مفاتيح `configChanges` اللي بتمنع الإعادة موجودة، وإن الكيبورد مضبوط.
+ */
+describe("إعدادات أندرويد اللي بتمنع إعادة الإنشاء", () => {
+  const MANIFEST = readFileSync(resolve(process.cwd(), "android/app/src/main/AndroidManifest.xml"), "utf8");
+
+  it("كل مفاتيح configChanges موجودة", () => {
+    for (const key of [
+      "orientation",
+      "keyboardHidden",
+      "keyboard",
+      "screenSize",
+      "screenLayout",
+      "smallestScreenSize",
+      "uiMode",
+      "density",
+      "fontScale",
+    ]) {
+      expect(MANIFEST).toContain(key);
+    }
+  });
+
+  it("الكيبورد بيعمل resize مش إعادة رسم", () => {
+    expect(MANIFEST).toContain('android:windowSoftInputMode="adjustResize"');
+  });
+
+  it("singleTask — مفيش Activity جديدة لكل فتحة", () => {
+    expect(MANIFEST).toContain('android:launchMode="singleTask"');
   });
 });

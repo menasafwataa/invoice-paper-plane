@@ -439,7 +439,7 @@ function CrashLogBlock() {
 function LaunchLogList() {
   const [rows, setRows] = useState<LaunchEntry[]>([]);
   useEffect(() => setRows(readLaunchLog()), []);
-  const word: Record<LaunchEntry["kind"], string> = { start: "بداية", hidden: "خبْو", visible: "رجوع" };
+  const word: Record<LaunchEntry["kind"], string> = { start: "بداية", hidden: "خبْو", visible: "رجوع", keyboard: "كيبورد" };
   return (
     <div className="mt-3 border-t border-border pt-2">
       <p className="mb-1 text-xs font-bold">{t("سجل إعادة التشغيل")}</p>
