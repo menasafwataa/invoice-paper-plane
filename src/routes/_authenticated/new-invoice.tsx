@@ -129,7 +129,7 @@ import { Money } from "@/components/app/Money";
 // الضريبة اتشالت (قرار مينا، ١٩ ديسمبر ٢٠٢٦): الشاشة بتحتاج `isTaxLine` بس — عشان تعرف سطر
 // الضريبة في **فاتورة قديمة** وتسيبه بمبلغه. مفيش نسبة محفوظة ولا مبلغ بيتحسب.
 import { isTaxLine, returnTaxShare } from "@/lib/tax";
-import { reconcileTaxLine } from "@/lib/invoice-tax-line";
+import { fixedTaxFor, reconcileTaxLine } from "@/lib/invoice-tax-line";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -698,14 +698,12 @@ function NewInvoice() {
    * بإيده، المبلغ الثابت بيتشال والنسبة هي اللي بتحكم.
    */
 
-  const [fixedTax] = useState<{ name: string; amount: number } | null>(() => {
-    // **التعديل بس.** نسخ فاتورة أو عرض سعر أو تحويل من طلبية = **مستند جديد**، والجديد بيتسجل
-    // من غير ضريبة. المستند الموجود هو الوحيد اللي سطر ضريبته بيفضل — بنفس اسمه ومبلغه، من غير
-    // أي إعادة حساب (كان بيحسب النسبة المفتكَرة على الجهاز فيزوّد ١٤٪ على فاتورة قديمة).
-    if (!editing) return null;
-    const line = invoiceExtras(editing).find((e) => isTaxLine(e.name));
-    return line ? { name: line.name, amount: Number(line.amount) || 0 } : null;
-  });
+  const [fixedTax] = useState<{ name: string; amount: number } | null>(() =>
+    // **التعديل والنسخ** (٢٠ ديسمبر ٢٠٢٦): نسخ فاتورة فيها ضريبة لازم ينقلها بمبلغها. قبل كده
+    // `fixedTax` كان من `editing` بس، والـeffect بيشيل سطر الضريبة لما يكون فاضي — فنسخة ٣٠٠ +
+    // ضريبة ٣٧٫٨١ كانت تطلع ٣٠٠. عرض السعر والطلبية لسه من غير ضريبة، والجديد ما بيضيفش سطر.
+    fixedTaxFor({ editing, copying }),
+  );
   const [paid, setPaid] = useState<number>(
     editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0,
   );
