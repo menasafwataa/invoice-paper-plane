@@ -61,11 +61,41 @@ function createSupabaseFetch(supabaseUrl: string, supabaseKey: string): typeof f
 }
 
 
+/** أقصى انتظار لقفل المصادقة قبل ما نكمّل من غيره. */
+export const AUTH_LOCK_WAIT_MS = 5_000;
+
+/**
+ * قفل المصادقة بمهلة. نفس توقيع القفل اللي supabase-js بيقبله.
+ *
+ * بيستخدم `navigator.locks` لما تكون موجودة، ولو الاستحواذ عدّى `AUTH_LOCK_WAIT_MS` بيكمّل من غير
+ * قفل: تجديد توكن زيادة أهون من برنامج واقف. من غير `navigator.locks` بينفّذ على طول (زي الافتراضي).
+ */
+export async function boundedAuthLock<R>(name: string, _acquireTimeout: number, fn: () => Promise<R>): Promise<R> {
+  const locks = (typeof navigator === "undefined" ? undefined : (navigator as unknown as { locks?: { request?: (n: string, o: unknown, f: () => Promise<unknown>) => Promise<unknown> } }).locks);
+  if (!locks?.request) return fn();
+  // `fn` بيتنفّذ **مرة واحدة** بالظبط: إما جوه القفل، أو لما المهلة تعدّي — مش الاتنين.
+  let ran = false;
+  const once = async (): Promise<R | undefined> => {
+    if (ran) return undefined;
+    ran = true;
+    return fn();
+  };
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), AUTH_LOCK_WAIT_MS);
+  const locked = Promise.resolve(locks.request(name, { mode: "exclusive", signal: stop.signal }, once)).catch(() => undefined);
+  const timeout = new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), AUTH_LOCK_WAIT_MS + 50));
+  const winner = await Promise.race([locked, timeout]);
+  clearTimeout(timer);
+  if (winner === "timeout" || !ran) return (await once()) as R;
+  return winner as R;
+}
+
 function createSupabaseClient() {
   // Use import.meta.env for client-side (Vite build-time replacement)
   // Fall back to process.env for SSR (server-side rendering)
   const SUPABASE_URL = import.meta.env['VITE_SUPABASE_URL'] || process.env['SUPABASE_URL'];
   const SUPABASE_PUBLISHABLE_KEY = import.meta.env['VITE_SUPABASE_PUBLISHABLE_KEY'] || process.env['SUPABASE_PUBLISHABLE_KEY'];
+
 
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
     const missing = [
@@ -85,6 +115,13 @@ function createSupabaseClient() {
       storage: brokeredPreviewStorage(),
       persistSession: true,
       autoRefreshToken: true,
+      /**
+       * **قفل المصادقة ما يعلّقش البرنامج** (٢٠ ديسمبر ٢٠٢٦): `autoRefreshToken` بيعمل تجديد في
+       * الخلفية، وكل طلب في البرنامج بيستنى قفل المصادقة. لو التجديد مسك القفل وما ردّش (شبكة
+       * بطيئة/معلّقة)، كل قراءة على الشاشة تستنى معاه — وده شكل «البرنامج قعد ١٠ دقايق عشان يشتغل».
+       * القفل ده بيسيب الانتظار بعد `AUTH_LOCK_WAIT_MS` ويكمّل من غير القفل بدل ما يستنى للأبد.
+       */
+      lock: boundedAuthLock,
     },
   });
   // بعد ما العميل يقرا التوكن من الـhash ويثبّت الجلسة، الـhash بيتشال من العنوان: `access_token`
