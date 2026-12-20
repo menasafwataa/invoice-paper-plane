@@ -1,3 +1,4 @@
+import { showsQueueWords } from "@/lib/local-only";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -64,7 +65,7 @@ function Pricing() {
       // here must not be lost because the signal went.
       const how = await writeOrQueue({ op: "sale_prices", args: { prices } });
       setEdits({});
-      toast.success(how === "queued" ? t("الأسعار اتحفظت على الموبايل — هتتبعت لوحدها") : t("تم حفظ أسعار البيع"));
+      toast.success(how === "queued" ? (showsQueueWords() ? t("الأسعار اتحفظت على الموبايل — هتتبعت لوحدها") : t("الأسعار اتحفظت على الجهاز")) : t("تم حفظ أسعار البيع"));
       void qc.invalidateQueries({ queryKey: ["products"] });
     } catch {
       toast.error(t("تعذر حفظ الأسعار — راجعها وحاول تاني"));

@@ -1,3 +1,4 @@
+import { showsQueueWords } from "@/lib/local-only";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -276,7 +277,7 @@ function OrdersBody() {
         toast.success(t("اتلغت على الموبايل"));
       } else {
         const how = await writeOrQueue({ op: "order_cancel", args: { id: o.id } });
-        toast.success(how === "queued" ? t("اتلغت على الموبايل — هتتبعت لوحدها") : t("اتلغت الطلبية"));
+        toast.success(how === "queued" ? (showsQueueWords() ? t("اتلغت على الموبايل — هتتبعت لوحدها") : t("اتلغت الطلبية")) : t("اتلغت الطلبية"));
       }
       await qc.invalidateQueries({ queryKey: ["orders"] });
     } catch {
@@ -379,7 +380,7 @@ function OrdersBody() {
               <div className="min-w-0">
                 <p className={`text-sm font-bold ${done || canceled ? "text-muted-foreground" : ""}`}>
                   {invoiceNo(o.number)} — {o.customer_name || t("بدون عميل")}
-                  {pendingIds.has(o.id) ? (
+                  {pendingIds.has(o.id) && showsQueueWords() ? (
                     <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning">
                       {t("على الموبايل — هتتبعت")}
                     </span>
@@ -644,7 +645,7 @@ function OrderEditor({
       if (order) {
         const uid = await currentUserId();
         if (uid && replaceQueuedOrder(uid, order.id, payload)) {
-          toast.success(t("اتعدلت الطلبية على الموبايل — هتتبعت لوحدها"));
+          toast.success(showsQueueWords() ? t("اتعدلت الطلبية على الموبايل — هتتبعت لوحدها") : t("اتعدلت الطلبية"));
           onSaved();
           return;
         }
@@ -658,7 +659,9 @@ function OrderEditor({
       });
       toast.success(
         how === "queued"
-          ? t("الطلبية اتحفظت على الموبايل — هتتبعت لوحدها")
+          ? showsQueueWords()
+            ? t("الطلبية اتحفظت على الموبايل — هتتبعت لوحدها")
+            : t("الطلبية اتحفظت على الجهاز")
           : order
             ? t("تم تعديل الطلبية")
             : t("تم حفظ الطلبية"),

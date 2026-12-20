@@ -1,3 +1,4 @@
+import { showsQueueWords } from "@/lib/local-only";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { settingsQuery } from "@/lib/data";
@@ -156,7 +157,9 @@ function PriceListsPageBody() {
       const how = await writeOrQueue({ op: "price_list_default", args: { id: list.id } });
       toast.success(
         how === "queued"
-          ? t("«{n}» بقت الافتراضية على الموبايل — هتتبعت لوحدها", { n: list.name })
+          ? showsQueueWords()
+            ? t("«{n}» بقت الافتراضية على الموبايل — هتتبعت لوحدها", { n: list.name })
+            : t("«{n}» بقت الافتراضية على الجهاز", { n: list.name })
           : t("«{n}» بقت القايمة الافتراضية", { n: list.name }),
       );
     } catch (error) {

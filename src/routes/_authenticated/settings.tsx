@@ -1,3 +1,4 @@
+import { showsQueueWords } from "@/lib/local-only";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { activeCompanyId } from "@/lib/scope";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -529,7 +530,7 @@ function NotifySection() {
       });
       // الحفظ اتم على الجهاز خلاص: تحديث القايمة بيمشي في الخلفية، والزرار ما يستناش الشبكة.
       void qc.invalidateQueries({ queryKey: ["team"] });
-      toast.success(how === "queued" ? t("التنبيهات اتحفظت على الموبايل — هتتبعت لوحدها") : t("تم حفظ التنبيهات"));
+      toast.success(how === "queued" ? (showsQueueWords() ? t("التنبيهات اتحفظت على الموبايل — هتتبعت لوحدها") : t("التنبيهات اتحفظت على الجهاز")) : t("تم حفظ التنبيهات"));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ — جرّب تاني"));
     } finally {

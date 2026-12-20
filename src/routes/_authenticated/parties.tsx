@@ -1,3 +1,4 @@
+import { showsQueueWords } from "@/lib/local-only";
 import { ExportButton } from "@/components/app/ExportXlsx";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { Money } from "@/components/app/Money";
@@ -837,7 +838,7 @@ function PartiesBody() {
                 className="min-w-0 flex-1"
               >
                 <p className="truncate font-bold">
-                  {(p as PendingParty).pending && (
+                  {(p as PendingParty).pending && showsQueueWords() && (
                     <span className="me-1 inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
                       {t("بانتظار الإرسال")}
                     </span>
@@ -992,7 +993,7 @@ function PartiesBody() {
               </div>
             </div>
           )}
-      {pendingDocs > 0 && (
+      {pendingDocs > 0 && showsQueueWords() && (
             <div className="border-t border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
               {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: String(pendingDocs) })}
             </div>

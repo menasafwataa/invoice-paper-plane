@@ -1,3 +1,4 @@
+import { showsQueueWords } from "@/lib/local-only";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
@@ -355,7 +356,7 @@ function WarehousesPageBody() {
                   const row = tr.product_id ? products.find((p) => p.id === tr.product_id) : undefined;
                   return row ? formatStockQty({ ...row, qty: Number(tr.qty) }) : formatQty(tr.qty);
                 })()}
-                {tr.pending ? (
+                {tr.pending && showsQueueWords() ? (
                   <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning">
                     {t("على الموبايل — هتتبعت")}
                   </span>
