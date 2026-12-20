@@ -1782,14 +1782,32 @@ export function setDownloadMode(on: boolean): void {
  * القاعدة: **شاشة مفتوحة مستنية على المفتاح (observers > 0) ⇒ مهلتها العادية. صفر مستمعين ⇒
  * `ensureQueryData` بتاع الدورة** (اللي ما بيعملش observer) وليه مهلة التنزيل الطويلة.
  */
-let walkClient: { getQueryCache: () => { find: (o: { queryKey: string[] }) => { getObserversCount: () => number } | undefined } } | null = null;
+let walkClient: {
+  getQueryCache: () => {
+    find: (o: { queryKey: string[] }) =>
+      | { getObserversCount: () => number; state?: { data?: unknown } }
+      | undefined;
+  };
+} | null = null;
 export function setWalkClient(client: unknown): void {
   walkClient = (client ?? null) as typeof walkClient;
 }
+
+/**
+ * القراءة دي تاخد مهلة التنزيل الطويلة؟
+ *
+ * القاعدة: **مفيش حاجة على الجهاز تخدم بيها** ⇒ مهلتها الطويلة، سواء شاشة مستنية أو الدورة.
+ * فيه نسخة على الجهاز ⇒ الشاشة تاخد نسختها في ٢٠٠ مللي زي العادي.
+ *
+ * قبل كده كان المعيار «فيه مستمع؟»: قايمة مالهاش نسخة والشاشة مستنياها (الفريق، التنبيهات) كانت
+ * تاخد مهلة الشاشة القصيرة، تفشل على ٦ كيلو/ث، وتتحسب ناقصة ⇒ الدورة تتعاد كل ٥ دقايق للأبد.
+ */
 export function isWalkRead(key: string): boolean {
   try {
-    const observers = walkClient?.getQueryCache().find({ queryKey: [key] })?.getObserversCount() ?? 0;
-    return observers === 0;
+    const query = walkClient?.getQueryCache().find({ queryKey: [key] });
+    const observers = query?.getObserversCount() ?? 0;
+    const hasData = Boolean(query?.state?.data);
+    return observers === 0 || !hasData;
   } catch {
     return true;
   }

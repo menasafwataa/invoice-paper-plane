@@ -790,6 +790,9 @@ async function fetchAllRowsResumable<T>(
     const rows = await fetchRangeWithRetry<T>(list, select, order, ascending, from, RESUME_PAGE, signal, onlyMine);
     out.push(...rows);
     pages += 1;
+    // **تنزيل ملغي ما بيكتبش** (٢٠ ديسمبر ٢٠٢٦): بعد ما السقف يلغي المحاولة، الصفحة اللي كانت في
+    // الطيران كانت تكتب مصفوفة أقصر فوق اللي كتبها التشغيل الجديد. مفيش كتابة بعد الإلغاء.
+    if (signal?.aborted) return out;
     if (pages % 4 === 0 || rows.length < RESUME_PAGE) await savePartialList(userId, list, out, expected);
     if (rows.length < RESUME_PAGE) break;
     if (expected !== null && out.length >= expected) break;

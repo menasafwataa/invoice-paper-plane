@@ -125,6 +125,7 @@ describe("الكتابة على قايمة الفواتير واحدة", () => {
   it("التمييز بعدد المستمعين على المفتاح، مش علم عام", () => {
     const src = read("src/lib/offline-cache.ts");
     expect(src).toContain("getObserversCount");
+    expect(src).toContain("return observers === 0 || !hasData;");
     expect(src).not.toContain("let walkRead = false;");
     expect(src).toContain("downloadMode && isWalkRead(key)");
   });
@@ -150,5 +151,11 @@ describe("نسخة على الجهاز مش ناقصة", () => {
     const src = readFileSync(resolve(process.cwd(), "src/lib/warmup.ts"), "utf8");
     expect(src).not.toContain("isNotLoaded(key) || fromDevice.has(key)");
     expect(src).toContain("some((key) => isNotLoaded(key));");
+  });
+});
+describe("تنزيل ملغي ما بيكتبش", () => {
+  it("الكتابة الجزئية بتتخطى بعد الإلغاء", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/lib/data.ts"), "utf8");
+    expect(src).toContain("if (signal?.aborted) return out;");
   });
 });
