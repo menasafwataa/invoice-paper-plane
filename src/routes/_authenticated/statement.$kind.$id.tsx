@@ -627,10 +627,18 @@ function StatementBody() {
          * بيكمّل في الخلفية وبيقول كده.
          */
         if (!done) continue;
-        const outcome = await write.then(() => "saved" as const).catch((e: unknown) => {
+        /**
+         * **التلات حالات محفوظة** (`saved` · `queued` · `failed`): `.then(() => "saved")` كان بيمسح
+         * `queued`، ومعناها إن `markMoneyCopyStale()` ما بقاش بيتنادى — سند على الجهاز أو في
+         * الطابور كان بيعدّي من غير ما يعلّم إن نسخة الفلوس قديمة، والرصيد يبان محدّث وهو مش محدّث.
+         */
+        let outcome: "saved" | "queued" | "failed" = "saved";
+        try {
+          outcome = await write;
+        } catch (e) {
           failed = e;
-          return "failed" as const;
-        });
+          outcome = "failed";
+        }
         if (outcome === "queued") queued = true;
         if (outcome === "failed") break;
       }
