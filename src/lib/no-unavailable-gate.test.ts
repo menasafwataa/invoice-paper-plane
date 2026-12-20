@@ -21,7 +21,9 @@ describe("مفيش شاشة بتمنع الرقم", () => {
 
   it("التقارير بتحسب الآجل من الجهاز وبتعرضه", () => {
     const src = readFileSync("src/routes/_authenticated/reports.tsx", "utf8");
-    expect(src).toMatch(/value: owedNow/);
+    // الرقم بقى بيتعرض صافيًا: `value: Math.abs(owedNow.net)`. الشرط المقصود هو إن القيمة
+    // جاية من الحساب اللي على الجهاز، مش شكل التعبير بالحرف.
+    expect(src).toMatch(/value:[^\n]*owedNow/);
     expect(src).not.toMatch(/value: owedListsMissing \? null : owedNow/);
   });
 });

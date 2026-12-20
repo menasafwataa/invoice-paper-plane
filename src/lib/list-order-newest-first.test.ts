@@ -55,8 +55,10 @@ describe("the lists that arrive from the server arrive newest first", () => {
   for (const [name, column] of NEWEST_FIRST_READS) {
     it(`${name} asks for the newest row first`, () => {
       const body = queryBody(name);
-      expect(body, `${name} does not read ${column} newest first`).toContain(`"${column}", false`);
-      expect(body).not.toContain(`"${column}", true`);
+      // الترتيب بيتكتب على سطرين لما النداء بياخد أكثر من أرجومنت (created_at ثم false)،
+      // فالمطابقة بقت على النص مع سماح بسطر جديد — الشرط نفسه ما اتغيّرش: أحدث أولًا.
+      expect(body, `${name} does not read ${column} newest first`).toMatch(new RegExp(`"${column}",\\s*false`));
+      expect(body, `${name} reads ${column} oldest first`).not.toMatch(new RegExp(`"${column}",\\s*true`));
     });
   }
 
