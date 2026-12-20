@@ -41,6 +41,7 @@ import { createSyncScheduler } from "@/lib/sync-scheduler";
 import { refreshLandedWrites } from "@/lib/sync-refresh";
 import { cacheScope, ensureScope } from "@/lib/scope";
 import { enforceRoleScope, scopeWipePending, unsentOlderThanDeadline } from "@/lib/role-scope";
+import { askConfirm } from "@/components/app/ask-confirm";
 import { HEAVY_QUIET_MS, scheduleWarmUp } from "@/lib/warmup";
 import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
@@ -254,19 +255,17 @@ function AppLayout() {
           const stale = unsentOlderThanDeadline(user.id);
           if (stale.length > 0) {
             const list = stale.map((s) => `• ${s.label}`).join("\n");
-            // **مفيش سؤال أصلي** (`window.confirm` ممنوع في البرنامج): الرسالة بتيجي باللي هيتشال
-            // بالاسم والتاريخ، والمسح ما بيحصلش غير لما يدوس «امسحهم».
-            const me = team.me;
-            toast.error(`${t("فيه حركات لسه ما اتبعتتش من أكتر من 7 أيام:")}\n${list}`, {
-              duration: 15000,
-              action: {
-                label: t("امسحهم وكمّل"),
-                onClick: () => {
-                  enforceRoleScope({ userId: user.id, role: me.role, companyId: me.company_id, discardUnsent: true });
-                  void qc.invalidateQueries();
-                },
-              },
+            // **سؤال جوه البرنامج، مش `window.confirm`**: في الـAPK الدالة دي بترجّع `false` فورًا من
+            // غير نافذة (المشروع كله ممنوع فيه `confirm`/`alert` — `no-native-confirm.test.ts`)،
+            // يعني السؤال ده كان هيترد عليه «لأ» في السكوت والسطر العالق يقفل المسح للأبد.
+            const ok = await askConfirm({
+              message: `${t("فيه حركات لسه ما اتبعتتش من أكتر من 7 أيام:")}\n${list}`,
+              title: t("حركات لسه ما اتبعتتش"),
+              confirmLabel: t("شيل وامسح"),
+              cancelLabel: t("إلغاء"),
+              danger: true,
             });
+            if (ok) outcome = enforceRoleScope({ userId: user.id, role: team.me.role, companyId: team.me.company_id, discardUnsent: true });
           }
         }
         if (outcome === "blocked") {
