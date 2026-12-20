@@ -312,7 +312,12 @@ function PartiesBody() {
    */
   const pendingOpening = useMemo(() => {
     const map = new Map<string, number>();
-    for (const w of pendingWrites) {
+    // **من التخزين نفسه، مش من حالة الـhook** (٢٠ ديسمبر ٢٠٢٦): `usePendingWrites` بيحدّث حالته على
+    // `oqueue-change` بس، والحفظ كان بيرسم الشاشة قبل الحدث — فالخريطة تطلع فاضية والرقم ما يتحركش.
+    // القراءة المتزامنة هنا مضمونة عند كل رسمة، و`pendingWrites` فاضل كمُشغّل لإعادة الحساب.
+    const uid = storedUserId();
+    const rows = uid ? readWrites(uid) : pendingWrites;
+    for (const w of rows) {
       if (w.op !== "party") continue;
       const args = w.args as { kind?: string; id?: string | null; payload?: { opening_balance?: unknown } };
       if (!args?.id || args.kind !== kind) continue;
