@@ -335,7 +335,7 @@ function ReportsBody() {
         [t("المشتريات (بعد مرتجع الشراء)"), `${moneyWithCurrency(r.purchases, settings)}`],
         [t("مرتجع الشراء"), `${moneyWithCurrency(purchaseReturns, settings)}`],
         [t("عدد مستندات الشراء"), String(purchaseCount)],
-        [t("مدفوعات للموردين"), `${moneyWithCurrency(supplierMoney.paid, settings)}`],
+        [t("مدفوعات للموردين"), `${moneyWithCurrency(r.supplierPaid, settings)}`],
         ...(supplierMoney.back > 0 ? [[t("مرتجع من موردين"), `${moneyWithCurrency(supplierMoney.back, settings)}`] as [string, string]] : []),
       ]
     : [];
@@ -362,7 +362,7 @@ function ReportsBody() {
         // one. The text used to call the gross figure «المشتريات» while the PDF called the net one
         // that, so the two exports of one report named two different numbers the same thing.
         t("المشتريات (بعد مرتجع الشراء): {v0}\nمرتجع الشراء: {v1}\n", { v0: moneyWithCurrency(r.purchases, settings), v1: moneyWithCurrency(purchaseReturns, settings) }) +
-        t("عدد مستندات الشراء: {n}\nمدفوعات للموردين: {v0}", { n: purchaseCount, v0: moneyWithCurrency(supplierMoney.paid, settings) }) +
+        t("عدد مستندات الشراء: {n}\nمدفوعات للموردين: {v0}", { n: purchaseCount, v0: moneyWithCurrency(r.supplierPaid, settings) }) +
         (supplierMoney.back > 0 ? t("\nمرتجع من موردين: {v0}", { v0: moneyWithCurrency(supplierMoney.back, settings) }) : "") +
         (scopeLine ? `\n${scopeLine}` : "") +
         (incompleteNote ? `\n${incompleteNote}` : "") +
@@ -375,7 +375,7 @@ function ReportsBody() {
       (r.bonusValue > 0 ? t("بونص مجاني (بقيمة البيع): {v0}\n", { v0: moneyWithCurrency(r.bonusValue, settings) }) : "") +
       t("بيع: {v0}\nمرتجع: {v1}\nصافي البيع: {v2}\n", { v0: moneyWithCurrency(r.sales, settings), v1: moneyWithCurrency(r.returns, settings), v2: moneyWithCurrency(netSales, settings) }) +
       t("صافي المشتريات: {v0}\nالمصروفات: {v1}\n", { v0: moneyWithCurrency(r.purchases, settings), v1: moneyWithCurrency(r.expenses, settings) }) +
-      t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: moneyWithCurrency(r.collections, settings), v1: moneyWithCurrency(supplierMoney.paid, settings) }) +
+      t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: moneyWithCurrency(r.collections, settings), v1: moneyWithCurrency(r.supplierPaid, settings) }) +
       t("الربح الإجمالي: {v0}\nصافي الربح: {v1}\nعدد فواتير البيع: {count}", {
         v0: profitIsUnknown(r.grossProfit, r.uncostedLines)
           ? t("مش معروف — {n} بند من غير تكلفة", { n: String(r.uncostedLines) })
@@ -443,7 +443,7 @@ function ReportsBody() {
     { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: vouchers("in"), hint: t("السندات لوحدها") },
     // كاش رجع للعملاء في الفترة — سطر لوحده، والمحصّل فوق ناقصه.
     { label: t("رد كاش لعميل"), value: r.refundCash, icon: Undo2, cls: "text-warning", link: inv("sale_return"), hint: t("مرتجعات اتردّ كاشها — مخصومة من المحصّل") },
-    { label: t("مدفوعات للموردين"), value: supplierMoney.paid, icon: Landmark, cls: "text-info", link: vouchers("out") },
+    { label: t("مدفوعات للموردين"), value: r.supplierPaid, icon: Landmark, cls: "text-info", link: vouchers("out") },
   ];
 
   /**
@@ -622,7 +622,8 @@ function ReportsBody() {
           <MetricCard label={t("مرتجع الشراء")} value={purchaseReturns} icon={Undo2} cls="text-destructive" link={purchases} currency={currencyOf(settings)} />
           {/* العدد مش فلوس: كان بيطلع «٢ ج.م» على الشاشة (٢٠ ديسمبر ٢٠٢٦). الإكسل والنص كانوا صح. */}
           <MetricCard label={t("عدد مستندات الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} currency={currencyOf(settings)} count />
-          <MetricCard label={t("مدفوعات للموردين")} value={supplierMoney.paid} icon={HandCoins} cls="text-success" link={vouchers("out")} hint={supplierMoney.back > 0 ? t("ومرتجع من موردين {v}", { v: moneyWithCurrency(supplierMoney.back, settings) }) : undefined} currency={currencyOf(settings)} />
+          {/* رقم واحد للسطر: صافي اللي خرج للموردين (`r.supplierPaid`)، زي الإكسل والواتساب بالحرف (٢٠ ديسمبر ٢٠٢٦). */}
+          <MetricCard label={t("مدفوعات للموردين")} value={r.supplierPaid} icon={HandCoins} cls="text-success" link={vouchers("out")} hint={supplierMoney.back > 0 ? t("منها {v} رجعت من مرتجع شراء", { v: moneyWithCurrency(supplierMoney.back, settings) }) : undefined} currency={currencyOf(settings)} />
         </div>
       ) : (
       <div className="mt-3 grid grid-cols-2 gap-2.5">
