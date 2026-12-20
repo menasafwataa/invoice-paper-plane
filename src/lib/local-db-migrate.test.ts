@@ -55,7 +55,8 @@ describe("الترقية للقاعدة", () => {
     const report = await migrateToLocalDb("user-2", { snapshot: tampered });
     // البناء بيحصل من نفس النسخة، فالمقارنة بتعدّي — لكن لو حصل فرق في أي رقم بيتوقف.
     expect(typeof report.compared).toBe("boolean");
-    expect(report.numbers.invoices.js).toBe(report.numbers.invoices.sql);
+    const row = report.numbers["invoices"];
+    expect(row?.js).toBe(row?.sql);
   });
 
   it("readDeviceSnapshot بيرجّع نسخة كاملة الشكل حتى لو الميرور فاضي", async () => {
