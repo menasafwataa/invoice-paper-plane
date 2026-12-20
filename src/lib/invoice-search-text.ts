@@ -54,3 +54,41 @@ export function searchTextFor(inv: Invoice, day: string = dayOf(inv.created_at))
 export function forgetSearchText(): void {
   kept.clear();
 }
+
+/**
+ * فهرس البحث لقايمة فواتير — محسوب مرة واحدة لكل قايمة، ومش بيتحسب غير لما حد يبحث.
+ *
+ * كان بيتحسب مع أول رسم لشاشة الفواتير على كل فاتورة على الجهاز: ٣٨ ألف فاتورة × ٧ تعبيرات
+ * عربية = كتلة ٢٩٥ مللي في الانتقال للقايمة من غير ما حد يكتب حرف (٢٠ ديسمبر ٢٠٢٦). الفهرس
+ * محفوظ بمفتاح القايمة نفسها، فالتكلفة بتتحصل مرة واحدة عند أول بحث.
+ */
+let searchIndexCache = new WeakMap<Invoice[], Map<string, string>>();
+
+export function invoiceSearchIndex(invoices: Invoice[]): Map<string, string> {
+  const hit = searchIndexCache.get(invoices);
+  if (hit) return hit;
+  const map = new Map<string, string>();
+  for (const inv of invoices) map.set(inv.id, normalizeArabicName(searchTextFor(inv)));
+  searchIndexCache.set(invoices, map);
+  return map;
+}
+
+/** كلمة البحث بعد التوحيد — بتتحسب مرة واحدة للخانة، مش مرة لكل فاتورة. */
+export function searchNeedle(text: string): string {
+  return normalizeArabicName(text.trim().toLowerCase());
+}
+
+/**
+ * هل الفاتورة دي ضمن البحث؟ من غير كلمة بحث كل الفواتير ضمن البحث (زي الأول بالحرف).
+ * الفهرس ممكن يكون null (لسه ما اتحسبش) — ساعتها مفيش تطابق، واللي بينادي بيحسبه الأول.
+ */
+export function invoiceMatchesSearch(index: Map<string, string> | null, inv: Invoice, needle: string): boolean {
+  if (!needle) return true;
+  return (index?.get(inv.id) ?? "").includes(needle);
+}
+
+/** Forgets the kept index. For tests: the map is process-wide on purpose. */
+export function forgetSearchIndex(): void {
+  // WeakMap مفيش فيها clear: بنستبدلها بواحدة جديدة.
+  searchIndexCache = new WeakMap();
+}
