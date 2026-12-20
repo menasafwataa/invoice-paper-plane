@@ -244,9 +244,28 @@ const ACTIONS = [
   },
 ] as const;
 
+/**
+ * **الشاشة ما تعلّقش على قايمة مالهاش نسخة** (٢٠ ديسمبر ٢٠٢٦): `Home` كانت بتعلّق (suspense) على ست
+ * كويريهات، واللي مالهاش نسخة على الجهاز بيستنى الطلب الحقيقي — على ٦ كيلو/ث ده spinner دقايق.
+ * دلوقتي: لو فيه قايمة لسه ما نزلتش، الشاشة تقول «لسه بتنزّل» **من غير أي رقم** — صفر أو رسم فاضي
+ * بيقراه المستخدم «مافيش بيانات»، وده أسوأ من إنه يستنى.
+ */
+function HomeDownloading({ labels }: { labels: string[] }) {
+  return (
+    <div className="space-y-3">
+      <div className="rounded-2xl border border-border bg-card p-6 text-center shadow-card">
+        <p className="font-display text-base font-extrabold">{t("البيانات لسه بتنزّل")}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {labels.length ? t("لسه جاي: {lists}", { lists: labels.join(" · ") }) : t("لحظة…")}
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function Home() {
   // النداء ده محلي (ملخص الرئيسية كله من مستندات الجهاز)، وبيتنادى عشان خطوة التنزيل تفضل زي ما هي.
-  useSuspenseQuery(homeSummaryQuery());
+  const summaryQ = useQuery(homeSummaryQuery());
   // أحدث الفواتير من نفس المصدر اللي شاشة الفواتير وكشف الحساب بيقروا منه: المحلي واللي لسه ما
   // اتبعتش. قبل كده كانت أول ٦ صفوف من السيرفر لوحدها، فأي فاتورة لسه على الجهاز أو أي قراءة رجعت
   // فاضية كانت بتخلي الرئيسية تقول «لا توجد فواتير» والحساب فيه فواتير.
@@ -256,12 +275,32 @@ function Home() {
   // Stock with the queued invoices applied, the same figure the inventory screen shows, so the
   // low-stock count here cannot disagree with it while a sale is still waiting to be sent.
   const products = useProductsWithPending();
-  const { data: settings } = useSuspenseQuery(settingsQuery());
-  const { data: team } = useSuspenseQuery(teamQuery());
-  const { data: notifications } = useSuspenseQuery(notificationsQuery());
-  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
-  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
-  const { data: cheques } = useSuspenseQuery(chequesQuery());
+  const settingsQ = useQuery(settingsQuery());
+  const teamQ = useQuery(teamQuery());
+  const notificationsQ = useQuery(notificationsQuery());
+  const customersQ = useQuery(partiesQuery("customers"));
+  const suppliersQ = useQuery(partiesQuery("suppliers"));
+  const chequesQ = useQuery(chequesQuery());
+  /**
+   * مفيش نسخة على الجهاز ولسه ما وصلش ⇒ حالة تنزيل صريحة، **من غير أرقام**. القايمة اللي ليها نسخة
+   * بتتعرض عادي وهي بتتحدّث في الخلفية.
+   */
+  const waiting = [
+    summaryQ.isPending ? t("ملخص الرئيسية") : null,
+    settingsQ.isPending ? t("الإعدادات") : null,
+    teamQ.isPending ? t("الفريق") : null,
+    notificationsQ.isPending ? t("التنبيهات") : null,
+    customersQ.isPending ? t("العملاء") : null,
+    suppliersQ.isPending ? t("الموردين") : null,
+    chequesQ.isPending ? t("الشيكات") : null,
+  ].filter((x): x is string => Boolean(x));
+  if (waiting.length) return <HomeDownloading labels={waiting} />;
+  const settings = settingsQ.data!;
+  const team = teamQ.data!;
+  const notifications = notificationsQ.data!;
+  const customers = customersQ.data!;
+  const suppliers = suppliersQ.data!;
+  const cheques = chequesQ.data!;
   const { data: orders } = useQuery({ ...ordersQuery(), placeholderData: [] as Order[] });
   // Orders he has not opened yet: counted on this phone, cleared when he opens the orders screen.
   const { unseenCount } = useOrdersSeen(orders);

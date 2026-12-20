@@ -159,3 +159,16 @@ describe("تنزيل ملغي ما بيكتبش", () => {
     expect(src).toContain("if (signal?.aborted) throw new NeedsConnectionError();");
   });
 });
+
+describe("الشاشة الأولى ما تعلّقش على قايمة مالهاش نسخة", () => {
+  it("Home بتستخدم useQuery وبتعرض حالة تنزيل صريحة من غير أرقام", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/index.tsx"), "utf8");
+    expect(src).not.toContain("useSuspenseQuery(settingsQuery())");
+    expect(src).not.toContain("useSuspenseQuery(teamQuery())");
+    expect(src).not.toContain("useSuspenseQuery(notificationsQuery())");
+    expect(src).toContain("HomeDownloading");
+    expect(src).toContain("البيانات لسه بتنزّل");
+    // ممنوع placeholderData على الأرقام: صفر بيتقري «مافيش بيانات».
+    expect(src).not.toContain("placeholderData: 0");
+  });
+});
