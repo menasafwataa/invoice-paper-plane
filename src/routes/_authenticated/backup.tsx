@@ -23,7 +23,8 @@ import {
   restoreBackup,
   VoucherCheckUnavailableError,
   restoreFailureReason,
-  restoreIsClean,
+  restoreLineFor,
+  foreignCompanyWarning,
   restoreLosses,
   saveLocalBackup,
   skippedTablesWarning,
@@ -40,6 +41,7 @@ import { isPaid } from "@/lib/license";
 import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
 import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
 import { lastBackupFileLine, markBackupFileSaved, needsBackupReminder } from "@/lib/backup-last-file";
+import { activeCompanyId } from "@/lib/scope";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -118,7 +120,7 @@ function BackupPageBody() {
   // نتيجة الاسترجاع على الموبايل: بيفضل على الشاشة عشان يقول اللي رجع واللي ناقص.
   const [localRestore, setLocalRestore] = useState<LocalRestoreResult | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
-  const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null } | null>(null);
+  const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null; company: string | null } | null>(null);
   /** الفحص فشل: الملف مستني قرار المستخدم — «جرّب تاني» أو «كمّل على مسؤوليتي». */
   const [askNoCheck, setAskNoCheck] = useState<object | null>(null);
   // What the last restore could not bring back. It stays on the screen until he dismisses it: a
@@ -462,7 +464,7 @@ function BackupPageBody() {
       const comparison = await previewCountsOrNull(parsed);
       setCounts(comparison);
       if (!comparison) toast.warning(t("مقارنة النسخة باللي عندك مش متاحة دلوقتي — الملف نفسه اتقرأ على الموبايل، والاسترجاع هيمشي."), { duration: 12_000 });
-      setConfirm({ parsed, label, partial: partialBackupWarning(parsed) });
+      setConfirm({ parsed, label, partial: partialBackupWarning(parsed), company: foreignCompanyWarning(parsed, activeCompanyId()) });
     } catch (e) {
       toast.error(`${t("تعذر قراءة النسخة")}: ${restoreFailureReason(e)}`, { duration: 12_000 });
     } finally {
@@ -521,7 +523,7 @@ function BackupPageBody() {
       if (!comparison) toast.warning(t("مقارنة النسخة باللي عندك مش متاحة دلوقتي — الملف نفسه اتقرأ على الموبايل، والاسترجاع هيمشي."), { duration: 12_000 });
       // A file taken without a connection restores what it has and nothing else; that is said before
       // he taps «استرجاع», not discovered later.
-      setConfirm({ parsed, label: file.name, partial: partialBackupWarning(parsed) });
+      setConfirm({ parsed, label: file.name, partial: partialBackupWarning(parsed), company: foreignCompanyWarning(parsed, activeCompanyId()) });
     } catch (e) {
       toast.error(`${t("تعذر قراءة النسخة")}: ${restoreFailureReason(e)}`, { duration: 12_000 });
     } finally {
@@ -544,25 +546,28 @@ function BackupPageBody() {
       // No report is not the same as nothing lost: the database answered with a bare count, so the
       // screen says the count is all we have instead of letting it read like a clean restore.
       setReportMissing(Boolean(r.reportUnavailable) && losses.length === 0);
-      const lostRows = losses.reduce((sum, x) => sum + x.rows, 0);
       // Clean means the database said nothing failed and nothing is missing. Anything else is
       // «خلص، بس…» — never a plain success over a restore that lost a table.
-      if (!restoreIsClean(r)) {
+      const line = restoreLineFor(r);
+      if (line === "clean") {
+        toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
+      } else {
+        const lostRows = losses.reduce((sum, x) => sum + x.rows, 0);
         toast.warning(
-          // The count is only honest when every missing line has one. A table the database could not
-          // write at all has no count, so the sentence says «فيه حاجات» instead of a smaller number.
-          lostRows > 0 && losses.every((l) => l.rows > 0)
-            ? t("اتسترجع {restored} سجل، بس {lost} سجل مارجعش — التفاصيل تحت الزرار", {
+          line === "no-report"
+            ? t("اتسترجع {restored} سجل، بس مفيش تقرير كامل من السيرفر — راجع التفاصيل تحت الزرار", {
                 restored: String(r.restored),
-                lost: String(lostRows),
               })
-            : t("اتسترجع {restored} سجل، بس فيه حاجات مارجعتش — التفاصيل تحت الزرار", {
-                restored: String(r.restored),
-              }),
+            : line === "lost-count"
+              ? t("اتسترجع {restored} سجل، بس {lost} سجل مارجعش — التفاصيل تحت الزرار", {
+                  restored: String(r.restored),
+                  lost: String(lostRows),
+                })
+              : t("اتسترجع {restored} سجل، بس فيه حاجات مارجعتش — التفاصيل تحت الزرار", {
+                  restored: String(r.restored),
+                }),
           { duration: 12_000 },
         );
-      } else {
-        toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
       }
       // A restore that could not leave its own guard behind says so here: the next run of the same
       // file would duplicate the account's documents.
@@ -1144,6 +1149,9 @@ function BackupPageBody() {
             )}
             {confirm?.partial && (
               <p className="text-[11px] font-semibold leading-relaxed text-warning">{confirm.partial}</p>
+            )}
+            {confirm?.company && (
+              <p className="text-[11px] font-semibold leading-relaxed text-warning">{confirm.company}</p>
             )}
             {restoreProgress && (
               <div className="space-y-1" aria-live="polite">

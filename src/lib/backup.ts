@@ -8,6 +8,7 @@ import { NETWORK_WORDS, isOnline } from "@/lib/offline-errors";
 import { lastUserId, readLinesMirror, readOfflineEntry } from "@/lib/offline-cache";
 import { readQueue } from "@/lib/offline-queue";
 import { readWrites } from "@/lib/write-queue";
+import { activeCompanyId } from "@/lib/scope";
 
 /**
  * Backup and restore run in the app itself, on the Supabase client it already has, so the same code
@@ -85,8 +86,14 @@ export const BACKUP_TABLES: readonly string[] = [...TABLES, ...EXTRA_TABLES];
  */
 export const BACKUP_COVERAGE: readonly string[] = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES, "app_settings"];
 
-/** Copies kept on the device. Small enough to never crowd the phone. */
-export const KEEP_LOCAL = 2;
+/**
+ * Copies kept on the device.
+ *
+ * **عشرة، زي ما مينا وافق** (٦ ديسمبر ٢٠٢٦، ٠٢:٥١): «آخر ١٠ نسخ يومية، والأقدم بيتمسح». الرقم ده كان
+ * اتنزّل لـ٢ من غير قرار، ومعناه إن خطأ في نسختين يودّي آخر عشرة أيام. عشر ملفات مضغوطة مش حمل
+ * على تليفون.
+ */
+export const KEEP_LOCAL = 10;
 
 export type BackupWhere = "phone" | "account";
 
@@ -337,6 +344,12 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
      * والحساب فاضي. المفتاح ده هو اللي بيخلّي الاسترجاع يعرف إنه في حساب تاني فيعيد الترقيم.
      */
     account_id: await currentAccountId(),
+    /**
+     * **أي شركة** (٢٠ ديسمبر ٢٠٢٦): النسخة بتتاخد من الشركة النشطة بس (RLS على `my_company_id()`)،
+     * والاسترجاع بيرجع في الشركة النشطة وقت الاسترجاع. مستخدم عنده أكتر من شركة لو نقل الملف بينهم
+     * كان بيرجع داتا شركة جوه شركة تانية من غير ما حد يقول. المفتاح ده هو اللي بيخلي الشاشة تقول.
+     */
+    company_id: activeCompanyId(),
     lines,
     skipped,
     device,
@@ -597,6 +610,8 @@ export async function buildDeviceBackup(
     // مالهاش وجود على الموبايل أصلًا، فلو دخلوا في `complete` كل نسخة جهاز تبقى «ناقصة» والنسخة
     // اليومية توقف. اللي بيقرا الملف يشوف القايمة دي ويعرف إنها على السيرفر بس.
     server_only: unavailable,
+    // أي شركة: نسخة الجهاز بتتاخد من الشركة النشطة، والاسترجاع بيرجع في النشطة وقت الاسترجاع.
+    company_id: activeCompanyId(),
     complete: missing.length === 0 && !pendingUnread,
     // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
     ...(pendingUnread ? { pending_unread: true } : {}),
@@ -1171,6 +1186,25 @@ export function restoreIsClean(result: RestoreResult): boolean {
   return !result.reportUnavailable && restoreLosses(result).length === 0;
 }
 
+/**
+ * الجملة اللي تستاهلها نتيجة الاسترجاع — قبل أي تفاصيل.
+ *
+ * **«مفيش تقرير» مش «فيه حاجات مارجعتش»** (٢٠ ديسمبر ٢٠٢٦): لما السيرفر يرد بعدد من غير تفاصيل
+ * (ميجريشن ناقص)، أو لما الفحص اللي بعد الكتابة ما يتنفّذش، مفيش ولا صف متسجل إنه ضاع. الكلام عن
+ * «حاجات مارجعتش» وانت مش عارف حاجة كذب في الاتجاه التاني، زي ما «تم» على استرجاع ناقص كذب.
+ */
+export type RestoreLine = "clean" | "no-report" | "lost-count" | "lost-some";
+
+export function restoreLineFor(result: RestoreResult): RestoreLine {
+  const losses = restoreLosses(result);
+  if (restoreIsClean(result)) return "clean";
+  if (result.reportUnavailable && losses.length === 0) return "no-report";
+  const rows = losses.reduce((n, x) => n + x.rows, 0);
+  // The count is only honest when every missing line has one. A table the database could not write
+  // at all has no count, so the sentence says «فيه حاجات» instead of a smaller number.
+  return rows > 0 && losses.every((l) => l.rows > 0) ? "lost-count" : "lost-some";
+}
+
 export interface RestoreProgress {
   done: number;
   total: number;
@@ -1318,12 +1352,46 @@ function withAlreadyThere(result: RestoreResult): RestoreResult {
 }
 
 /**
+ * الفحص اللي بيقول إن الصفوف وصلت ما اتنفذش (قراءة فشلت، نت قطع، رفض).
+ *
+ * ده مش نجاح ومش «موجود بالفعل»: الحالة الوحيدة اللي بنقول فيها «تم» هي اللي اتأكدنا فيها.
+ * الاسترجاع بيتساب زي ما هو مكتوب، والمستخدم بيتقاله إننا ما قدرناش نتأكد — والفحص بيتعمل
+ * تاني لما يفتح البرنامج، أو لما يعيد المحاولة.
+ */
+function unconfirmed(result: RestoreResult): RestoreResult {
+  const rows = result.restored > 0 ? ` (${result.restored} صف)` : "";
+  return {
+    ...result,
+    reportUnavailable: true,
+    warning: `الاسترجاع خلص${rows}، بس ما قدرناش نتأكد إن البيانات رجعت — اتأكد من النت وافتح البرنامج، ولو فيه حاجة ناقصة جرّب تاني.`,
+  };
+}
+
+/**
  * الحساب اللي الملف طلّع منه، من `_meta`، أو `null` لملف قديم مالوش المفتاح.
  */
 export function backupAccountId(file: Record<string, unknown>): string | null {
   const meta = file["_meta"] as { account_id?: unknown } | undefined;
   const id = typeof meta?.account_id === "string" ? meta.account_id.trim() : "";
   return id || null;
+}
+
+/**
+ * ملف من **شركة** تانية لنفس الحساب.
+ *
+ * الرقم في الملف جاي من الشركة اللي كانت مفتوحة وقت النسخ، والاسترجاع بيكتب في الشركة المفتوحة وقت
+ * الاسترجاع (`my_company_id()`). مستخدم عنده أكتر من شركة لو نقل الملف بينهم، داتا شركة تترجع جوه
+ * شركة تانية — والأرقام مش هتصادم كلها، فالخلط بيمشي في صمت (٢٠ ديسمبر ٢٠٢٦).
+ *
+ * `null` لما مفيش تعارض: ملف قديم مالوش `company_id`، أو نفس الشركة، أو الشركة الحالية مش معروفة بعد.
+ * ده تحذير مش منع: الاسترجاع على شركة جديدة (بعد حذف البيانات أو على جهاز جديد) شرعي، والشركة
+ * بتاخد رقم جديد.
+ */
+export function foreignCompanyWarning(file: object, current: string | null): string | null {
+  const meta = (file as Record<string, unknown>)["_meta"] as { company_id?: unknown } | undefined;
+  const from = typeof meta?.company_id === "string" ? meta.company_id.trim() : "";
+  if (!from || !current || from === current) return null;
+  return "النسخة دي من شركة تانية — هتترجع في الشركة المفتوحة دلوقتي، مش في اللي اتاخدت منها.";
 }
 
 /** ملف طالع من حساب تاني: `id`sـه بتتصادم مع صفوف لسه موجودة في الحساب القديم. */
@@ -1369,6 +1437,8 @@ export async function restoreBackup(
    */
   const foreign = isForeignBackup(backupAccountId(file as Record<string, unknown>), await currentAccountId());
   const first = await restoreOnce(file, onProgress, opts);
+  // ما قدرناش نتأكد إن الصفوف وصلت: ممنوع تتقال «تم» ولا «موجود بالفعل».
+  if (first.unverified) return unconfirmed(first.result);
   // الدفتر كله موجود بالفعل: مفيش ترقيم جديد. الترقيم هنا كان بيكتب سندات النسخة فوق سندات
   // الحساب، لأن الفاتورة بتتصادم برقمها والسند مالوش رقم.
   if (first.result.alreadyThere && !foreign) return withAlreadyThere(first.result);
@@ -1381,6 +1451,7 @@ export async function restoreBackup(
   const fresh = remapIds(file as Record<string, unknown>);
   if (fresh.rows === 0) throw new Error("restore wrote nothing");
   const second = await restoreOnce(fresh.data, onProgress, opts);
+  if (second.unverified) return unconfirmed(second.result);
   if (second.wroteNothing) {
     // ملف من حساب تاني ما اترجعش: السبب مختلف عن «الحساب فيه البيانات بالفعل»، والرسالة تقوله.
     throw new Error(foreign ? "foreign backup restored nothing" : "restore wrote nothing");
@@ -1545,7 +1616,7 @@ async function restoreOnce(
   file: object,
   onProgress?: (p: RestoreProgress) => void,
   opts: { proceedWithoutVoucherCheck?: boolean } = {},
-): Promise<{ result: RestoreResult; wroteNothing: boolean }> {
+): Promise<{ result: RestoreResult; wroteNothing: boolean; unverified: boolean }> {
   const client = supabase as unknown as RpcClient;
   await ensureCompanyForRestore();
   const [products, customers, suppliers] = (await Promise.all(MERGE_TABLES.map((x) => existingNames(x)))) as [Map<string, string>, Map<string, string>, Map<string, string>];
@@ -1659,11 +1730,16 @@ async function restoreOnce(
   // Counted from the account itself, not from the returned total: `app_settings` is a row that is
   // updated rather than skipped, so a restore that skipped every product, customer and invoice still
   // answers with a number above zero.
-  const wroteNothing = fileRows > 0 ? (await noneOfTheFileLanded(parsed)) === true : false;
+  // **الفحص اللي ما اتنفذش مش نجاح** (٢٠ ديسمبر ٢٠٢٦): `null` كانت بتتحوّل `false`، فالاسترجاع
+  // بيتعامل معاه كأنه كتب — والشاشة تقول «النسخة دي موجودة على الحساب بالفعل» على حساب فاضي.
+  // `null` بقت «مش متأكد» وبتتقال زي ما هي، مش بتتقرا نجاح.
+  const landed = fileRows > 0 ? await noneOfTheFileLanded(parsed) : false;
+  const wroteNothing = landed === true;
   const alreadyThere = Boolean(already && already.invoicesByNumber > 0 && already.invoicesByNumber === (Array.isArray(prepared["invoices"]) ? (prepared["invoices"] as unknown[]).length : 0));
   return {
     result: { restored: core + extra, extra, skipped, merged, lost, lostReasons, errors, reportUnavailable, alreadyThere },
     wroteNothing,
+    unverified: landed === null,
   };
 }
 
