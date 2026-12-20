@@ -2,9 +2,9 @@ import { useMemo } from "react";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { stockQuery, teamQuery } from "./data";
 import { applyWarehouseMovements, pendingAsInvoices, usePendingQueue, usePendingWrites, useWarehousesWithPending } from "./pending";
-import { invoiceStockMovements, queuedCountMovements, queuedDeleteMovements, queuedTransferMovements } from "./local-ledger";
+import { invoiceStockMovements, pendingCountQuantities, queuedCountMovements, queuedDeleteMovements, queuedTransferMovements } from "./local-ledger";
 import { activeBranchId, knownBranches } from "./scope";
-import { computeBranchView, narrowed, stockByBranch, type BranchStockFigure, type BranchView } from "./branch-scope";
+import { applyCountsToBranchFigures, computeBranchView, narrowed, stockByBranch, type BranchStockFigure, type BranchView } from "./branch-scope";
 
 /**
  * The branch scope of the screen: the role, the branch a rep is assigned to, the branch the device
@@ -38,6 +38,6 @@ export function useBranchStock(view: BranchView): Map<string, BranchStockFigure>
       ...queuedCountMovements(writes),
       ...pendingAsInvoices(queue).flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
     ]);
-    return stockByBranch(rows, warehouses, view.branchId);
+    return applyCountsToBranchFigures(stockByBranch(rows, warehouses, view.branchId), pendingCountQuantities(writes));
   }, [view.filtering, view.scoped, view.branchId, stock, warehouses, writes, queue]);
 }

@@ -159,3 +159,16 @@ export function companyBalanceNote(kind?: "customers" | "suppliers" | string | n
   // شاشة مش عن طرف (سجل، حركة صنف، تحصيلات قبل ما النوع يتحدد): ما تقولش «رصيد العميل» على غير العملاء.
   return "الأرقام دي للشركة كلها.";
 }
+
+export function applyCountsToBranchFigures(
+  figures: Map<string, BranchStockFigure>,
+  counts: Map<string, number>,
+): Map<string, BranchStockFigure> {
+  if (counts.size === 0) return figures;
+  const out = new Map(figures);
+  for (const [productId, qty] of counts) {
+    const cur = out.get(productId) ?? { qty: 0, unplaced: 0 };
+    out.set(productId, { ...cur, qty });
+  }
+  return out;
+}
