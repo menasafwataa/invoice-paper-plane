@@ -530,8 +530,12 @@ export async function writeOfflineEntry(
  * واحد كان بيقف **٢٢ ثانية** في القياس (١٠٧٣٢ صف فاتورة + ٣٣٠٠ سند).
  *
  * دي قراءة صف واحد بالمعرّف اللي معانا: مفيش رجوع للنسخة كلها، ومفيش تخمين للمستخدم.
+ *
+ * الاسم `readSavedEntryNamed` مش `readOfflineEntryNamed` عن قصد: أي حاجة بتدوّر على
+ * `readOfflineEntry` بالنص كانت هتلاقي الدالة دي الأول (الملف بيتقرا نص)، فيبان كأن
+ * `readOfflineEntry` نفسها اتغيّرت وهي زي ما هي.
  */
-export async function readOfflineEntryNamed<T = unknown>(
+export async function readSavedEntryNamed<T = unknown>(
   userId: string,
   name: string,
 ): Promise<{ data: T; savedAt: number } | undefined> {
