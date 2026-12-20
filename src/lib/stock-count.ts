@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { flushOfflineCache, isOfflineNow } from "@/lib/offline-cache";
+import { isLocalOnly } from "@/lib/local-only";
 
 /**
  * What happens to the products list right after a stocktake is accepted.
@@ -10,7 +11,7 @@ import { flushOfflineCache, isOfflineNow } from "@/lib/offline-cache";
  * products screen after a reload. With no connection the list is written to the device as it stands.
  */
 export async function settleStocktake(qc: QueryClient, userId: string | null): Promise<"refetched" | "saved"> {
-  if (!isOfflineNow()) {
+  if (!isOfflineNow() && !isLocalOnly()) {
     await qc.invalidateQueries({ queryKey: ["products"] });
     return "refetched";
   }

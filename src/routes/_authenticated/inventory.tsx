@@ -3,11 +3,12 @@ import { PermissionGate } from "@/components/app/NotAllowed";
 import { Money } from "@/components/app/Money";
 import { ExportXlsx } from "@/components/app/ExportXlsx";
 import type { ReactNode } from "react";
+import type { AppSettings } from "@/lib/types";
 import { cairoDay } from "@/lib/cairo-time";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState, useEffect } from "react";
+import { memo, useCallback, useMemo, useState, useEffect } from "react";
 import { AlertTriangle, FileDown, MessageCircle, Printer } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -251,6 +252,16 @@ function InventoryBody() {
     }
     setStocktake(true);
   };
+  const onRowCount = useCallback((id: string, systemQty: number, typed: number) => {
+    setBases((b) => (b[id] === undefined ? { ...b, [id]: systemQty } : b));
+    setCounts((c) => {
+      const factor = products.find((p) => p.id === id)?.unit2_factor;
+      return { ...c, [id]: typedToBase(typed, units[id] ?? "base", factor) };
+    });
+  }, [products, units]);
+  const onRowUnit = useCallback((id: string, u: CountUnit) => {
+    setUnits((m) => ({ ...m, [id]: u }));
+  }, []);
   const sorted = (rows: Product[]) => {
     const byName = (a: Product, b: Product) => a.name.localeCompare(b.name, "ar");
     // The day the item was added, then the id, so two items added in the same second keep one order.
@@ -265,17 +276,21 @@ function InventoryBody() {
     if (sort === "qtyDesc") return [...rows].sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0) || byName(a, b));
     return [...rows].sort(byName);
   };
-  const filtered = sorted(
-    shownProducts.filter((p) => (!lowOnly || isLowStock(p)) && (!s || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns))),
+  const filtered = useMemo(
+    () =>
+      sorted(
+        shownProducts.filter((p) => (!lowOnly || isLowStock(p)) && (!s || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns))),
+      ),
+    [shownProducts, lowOnly, s, ns, sort],
   );
-  const low = stockUnknown ? [] : shownProducts.filter(isLowStock);
-  const stockCounts = stockAlertCounts(shownProducts);
+  const low = useMemo(() => (stockUnknown ? [] : shownProducts.filter(isLowStock)), [shownProducts, stockUnknown]);
+  const stockCounts = useMemo(() => stockAlertCounts(shownProducts), [shownProducts]);
   // قيمة المخزون = مجموع قيم الصفوف زي ما بتتعرض (كل صف بيتقرّب لقرشين). الجمع الخام كان
   // بيدي إجمالي مختلف عن مجموع الصفوف: صفوف 3.34 × 3 = 10.02 وإجمالي 10. نفس قاعدة إجمالي الأرباح.
-  const value = round2(shownProducts.reduce((t, p) => t + round2(Number(p.qty) * Number(p.cost_price)), 0));
+  const value = useMemo(() => round2(shownProducts.reduce((t, p) => t + round2(Number(p.qty) * Number(p.cost_price)), 0)), [shownProducts]);
   // An item with quantity and no purchase price adds nothing to that total, so the figure would read
   // as "this stock is worth less" when the truth is "nobody priced it". It is named instead.
-  const uncostedStock = shownProducts.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0));
+  const uncostedStock = useMemo(() => shownProducts.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0)), [shownProducts]);
 
   // **الطباعة بتطبع اللي على الشاشة**: كانت بتطبع `shownProducts` كلها، فورقة «محتاج إعادة طلب»
   // تطلع فيها كل الأصناف (سكر وشاي، إجمالي ٧٠٠) والقايمة تحتها صنف واحد (١٠٠) — نفس الفلتر،
@@ -284,7 +299,7 @@ function InventoryBody() {
   // **الورق بياخد تحذيرات الشاشة**: الشاشة بتقول «{n} صنف بكمية من غير سعر شراء — قيمتهم مش محسوبة»،
   // والورق/PDF/الواتساب كانوا بيطبعوا «قيمة المخزون ٤٠٬٠٠٠» وسطورهم «0.00» بلا حرف بيقول كده.
   // ورقة مخزون بتتبعت للمحاسب برقم ناقص = غلطة بيتحاسب عليها.
-  const uncostedShown = filtered.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0));
+  const uncostedShown = useMemo(() => filtered.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0)), [filtered]);
   const paperNotes = [
     productsMissing ? t("قايمة الأصناف لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
     stockUnknown ? t("أرصدة الفروع لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
@@ -441,9 +456,49 @@ function InventoryBody() {
         </div>
       )}
       <div className="mt-3 space-y-2">
-        {filtered.map((p) => {
-          const isLow = isLowStock(p);
-          return (
+        {filtered.map((p) => (
+          <StockRow
+            key={p.id}
+            p={p}
+            settings={settings}
+            stocktake={stocktake}
+            stockUnknown={stockUnknown}
+            count={counts[p.id]}
+            unit={units[p.id]}
+            base={bases[p.id]}
+            onCount={onRowCount}
+            onUnit={onRowUnit}
+          />
+        ))}
+        {filtered.length === 0 && (productsMissing || stockUnknown ? <NotLoadedState what={stockUnknown ? t("أرصدة الفروع") : t("الأصناف")} queryKey={stockUnknown ? ["product_stock"] : ["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف خلصت أو وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>)}
+      </div>
+    </div>
+  );
+}
+
+const StockRow = memo(function StockRow({
+  p,
+  settings,
+  stocktake,
+  stockUnknown,
+  count,
+  unit,
+  base,
+  onCount,
+  onUnit,
+}: {
+  p: Product;
+  settings: AppSettings;
+  stocktake: boolean;
+  stockUnknown: boolean;
+  count: number | undefined;
+  unit: CountUnit | undefined;
+  base: number | undefined;
+  onCount: (id: string, systemQty: number, typed: number) => void;
+  onUnit: (id: string, unit: CountUnit) => void;
+}) {
+  const isLow = isLowStock(p);
+  return (
             <Link key={p.id} to="/product-movement" search={{ id: p.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">
@@ -466,10 +521,10 @@ function InventoryBody() {
                           type="button"
                           onClick={(e) => {
                             e.preventDefault();
-                            setUnits((m) => ({ ...m, [p.id]: u }));
+                            onUnit(p.id, u);
                           }}
                           className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
-                            (units[p.id] ?? "base") === u ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
+                            (unit ?? "base") === u ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
                           }`}
                         >
                           {u === "base" ? p.unit : p.unit2_name}
@@ -479,21 +534,18 @@ function InventoryBody() {
                   )}
                   <NumberField
                     className="h-9 w-24 text-center"
-                    placeholder={formatQty(baseToTyped(Number(p.qty), units[p.id] ?? "base", p.unit2_factor))}
-                    value={baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor)}
+                    placeholder={formatQty(baseToTyped(Number(p.qty), unit ?? "base", p.unit2_factor))}
+                    value={baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor)}
                     // **عدّ صفر ≠ مش معدود**: الخانة كانت بتفرّغ الصفر، فاللي عدّ الصنف وطلع منه صفر
                     // كان بيشوف الخانة فاضية والرقم القديم في الـplaceholder — كأنه ما عدّش (١٩ ديسمبر ٢٠٢٦).
-                    emptyWhenZero={counts[p.id] === undefined}
-                    onValue={(v) => {
-                      setBases((b) => (b[p.id] === undefined ? { ...b, [p.id]: Number(p.qty) } : b));
-                      setCounts((c) => ({ ...c, [p.id]: typedToBase(v, units[p.id] ?? "base", p.unit2_factor) }));
-                    }}
+                    emptyWhenZero={count === undefined}
+                    onValue={(v) => onCount(p.id, Number(p.qty), v)}
                     onClick={(e) => e.preventDefault()}
                   />
                   {hasUnit2(p) && (
                     <p className="text-[10px] text-muted-foreground">1 {p.unit2_name} = {formatQty(Number(p.unit2_factor))} {p.unit}</p>
                   )}
-                  {counts[p.id] !== undefined && (
+                  {count !== undefined && (
                     <p className="max-w-[13rem] text-end text-[10px] font-semibold text-muted-foreground">
                       {countLine({
                         baseUnit: p.unit,
@@ -501,13 +553,13 @@ function InventoryBody() {
                         factor: p.unit2_factor,
                         costPrice: Number(p.cost_price),
                         systemQty: Number(p.qty),
-                        baseQty: bases[p.id] ?? Number(p.qty),
-                        typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
-                        unit: units[p.id] ?? "base",
+                        baseQty: base ?? Number(p.qty),
+                        typed: baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor),
+                        unit: unit ?? "base",
                       }).text}
                     </p>
                   )}
-                  {counts[p.id] !== undefined && (() => {
+                  {count !== undefined && (() => {
                     // قيمة الفرق تحت السطر: بالفلوس لو الصنف ليه سعر شراء، وبصراحة لو مالهوش.
                     const line = countLine({
                       baseUnit: p.unit,
@@ -515,9 +567,9 @@ function InventoryBody() {
                       factor: p.unit2_factor,
                       costPrice: Number(p.cost_price),
                       systemQty: Number(p.qty),
-                      baseQty: bases[p.id] ?? Number(p.qty),
-                      typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
-                      unit: units[p.id] ?? "base",
+                      baseQty: base ?? Number(p.qty),
+                      typed: baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor),
+                      unit: unit ?? "base",
                     });
                     if (Math.abs(line.diffBase) <= 0.0005) return null;
                     return (
@@ -537,13 +589,8 @@ function InventoryBody() {
                 </span>
               )}
             </Link>
-          );
-        })}
-        {filtered.length === 0 && (productsMissing || stockUnknown ? <NotLoadedState what={stockUnknown ? t("أرصدة الفروع") : t("الأصناف")} queryKey={stockUnknown ? ["product_stock"] : ["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف خلصت أو وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>)}
-      </div>
-    </div>
   );
-}
+});
 
 function Stat({ label, value, danger }: { label: string; value: ReactNode; danger?: boolean }) {
   return (

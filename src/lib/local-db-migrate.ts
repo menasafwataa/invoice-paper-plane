@@ -85,7 +85,9 @@ export async function migrateToLocalDb(
 
   // 3. المقارنة بالقرش.
   const { month, day } = samplePeriods(invoices);
-  const report = compareWithJs(db, snapshot, {
+  let compared: ReturnType<typeof compareWithJs>;
+  try {
+    compared = compareWithJs(db, snapshot, {
     count: invoices.length,
     sales: invoices.reduce((s, i) => s + salesEffect(i), 0),
     paid: invoices.reduce((s, i) => s + (Number(i.paid_amount) || 0), 0),
@@ -94,7 +96,15 @@ export async function migrateToLocalDb(
     monthSales: salesInMonth(invoices, month),
     day,
     daySales: salesOnDay(invoices, day),
-  });
+    });
+  } finally {
+    try {
+      db.close();
+    } catch {
+      /* القاعدة اتقفلت خلاص */
+    }
+  }
+  const report = compared;
 
   // 4. العلم بيتكتب بس لو كل رقم طابق.
   if (report.ok && userId) {
