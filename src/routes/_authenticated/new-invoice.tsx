@@ -36,6 +36,7 @@ import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
 import { isLocalOnly } from "@/lib/local-only";
+import { resolveEditTarget } from "@/lib/edit-target";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
 import { adoptSavedInvoice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
@@ -86,7 +87,7 @@ import { paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
 import type { Payment } from "@/lib/types";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { matchParties, nearPartyMatches, partyIndex } from "@/lib/party-search";
-import { isNotLoaded, writeOfflineEntry } from "@/lib/offline-cache";
+import { isNotLoaded, readOfflineEntry, writeOfflineEntry } from "@/lib/offline-cache";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { isNetworkFailure, userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -426,7 +427,32 @@ function NewInvoice() {
     ...invoiceQuery(return_of ?? ""),
     enabled: !!return_of,
   });
-  const editing = edit ? (editTarget ?? null) : null;
+  /**
+   * **التعديل بيدوّر على الفاتورة في كل المصادر** (٢٠ ديسمبر ٢٠٢٦): نداء الفاتورة، الطابور، قايمة
+   * الفواتير في الكاش، ونسخة الجهاز — أول واحد فيه الفاتورة هو اللي بيفتح. قبل كده كان بيعتمد على
+   * نداء واحد، فأي فشل فيه كان بيقول «الفاتورة مش موجودة» والفاتورة موجودة في شاشة العرض.
+   */
+  const queuedForEdit = useMemo(() => pendingAsInvoices(pendingQueueForDraft), [pendingQueueForDraft]);
+  const listForEdit = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? null;
+  const resolvedEdit = useMemo(
+    () => (edit ? resolveEditTarget({ id: edit, cached: editTarget, queued: queuedForEdit, list: listForEdit }) : null),
+    [edit, editTarget, queuedForEdit, listForEdit],
+  );
+  // نسخة الجهاز للفاتورة نفسها: بتتقري مرة واحدة لو مفيش حاجة فوق.
+  const [deviceEdit, setDeviceEdit] = useState<Invoice | null>(null);
+  useEffect(() => {
+    if (!edit || resolvedEdit) return undefined;
+    let alive = true;
+    void readOfflineEntry<Invoice>(`invoice:${edit}`)
+      .then((row) => {
+        if (alive && row) setDeviceEdit(row);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [edit, resolvedEdit]);
+  const editing = edit ? (resolvedEdit ?? deviceEdit ?? null) : null;
   /**
    * **مسار التعديل ما يفتحش شاشة فاضية** (٢٠ ديسمبر ٢٠٢٦، مينا: داس تعديل على فاتورة محفوظة ففتحت
    * فاتورة جديدة فاضية — مفيش بنود ولا عميل ولا أرقام).
