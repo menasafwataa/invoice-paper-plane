@@ -605,7 +605,7 @@ function ProductsPageBody() {
                 </button>
               )}
               <div className="min-w-0 flex-1">
-                <p className="truncate font-bold">{p.name}</p>
+                <p className="whitespace-normal break-words leading-tight font-bold">{p.name}</p>
                 {/* الشارات تحت الاسم، مش جواه: الاسم الطويل بياخد «…» وبياكل اللي بعده،
                     فالصنف الموقوف كان بيبان من غير العلامة اللي بتقول إنه موقوف. */}
                 {((isPendingProduct(p) && !isLocalOnly()) || isStopped(p)) && (

@@ -295,7 +295,7 @@ function ChequesLoaded() {
       <button key={c.id} type="button" onClick={() => startEdit(c)} className="w-full rounded-xl border border-border bg-card p-3 text-start shadow-card active:scale-[0.99]">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold">{c.customer_name || t("بدون اسم")}</p>
+            <p className="whitespace-normal break-words text-sm font-bold">{c.customer_name || t("بدون اسم")}</p>
             <p className="mt-0.5 truncate text-xs text-muted-foreground">
               {c.cheque_number ? `${t("شيك")} ${c.cheque_number}` : t("بدون رقم")}
               {c.bank ? ` · ${c.bank}` : ""}

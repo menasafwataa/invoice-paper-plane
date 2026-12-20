@@ -830,14 +830,14 @@ function PartiesBody() {
           return (
             <div
               key={p.id}
-              className="flex items-center gap-1 rounded-xl border border-border bg-card p-3.5 shadow-card"
+              className="flex items-center gap-0.5 rounded-xl border border-border bg-card p-3.5 shadow-card"
             >
               <Link
                 to="/statement/$kind/$id"
                 params={{ kind, id: p.id }}
                 className="min-w-0 flex-1"
               >
-                <p className="truncate font-bold">
+                <p className="whitespace-normal break-words leading-tight font-bold">
                   {(p as PendingParty).pending && showsQueueWords() && (
                     <span className="me-1 inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
                       {t("بانتظار الإرسال")}
@@ -876,6 +876,7 @@ function PartiesBody() {
               <Button
                 variant="ghost"
                 size="icon"
+                className="size-8 shrink-0"
                 aria-label={t("واتساب")}
                 disabled={balancesMissing}
                 onClick={() =>
@@ -899,7 +900,7 @@ function PartiesBody() {
               >
                 <MessageCircle className="text-whatsapp" />
               </Button>
-              <Button asChild variant="ghost" size="icon" aria-label={t("كشف حساب")}>
+              <Button asChild variant="ghost" size="icon" className="size-8 shrink-0" aria-label={t("كشف حساب")}>
                 <Link to="/statement/$kind/$id" params={{ kind, id: p.id }}>
                   <FileText className="text-info" />
                 </Link>
@@ -909,6 +910,7 @@ function PartiesBody() {
                   <Button
                     variant="ghost"
                     size="icon"
+                    className="size-8 shrink-0"
                     aria-label={t("تعديل")}
                     onClick={() => openEdit(p)}
                   >
@@ -917,6 +919,7 @@ function PartiesBody() {
                   <Button
                     variant="ghost"
                     size="icon"
+                    className="size-8 shrink-0"
                     aria-label={(p.active ?? true) ? t("إيقاف") : t("تشغيل")}
                     onClick={() => void toggleActive(p)}
                   >
@@ -925,6 +928,7 @@ function PartiesBody() {
                   <Button
                     variant="ghost"
                     size="icon"
+                    className="size-8 shrink-0"
                     aria-label={t("حذف")}
                     onClick={() => setToDelete(p)}
                   >
