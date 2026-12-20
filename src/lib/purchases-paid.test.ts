@@ -59,4 +59,20 @@ describe("مدفوعات للموردين", () => {
     );
     expect(r.supplierPaid).toBe(350);
   });
+
+  it("مرتجع شراء كاش: الكاش في refund_cash مش في paid_amount (اللي بيسيب ٤٥٠)", () => {
+    // `paidAmountOnSave` بترجّع صفر لأي مرتجع، فالكاش اللي رجع من المورد في `refund_cash` بس.
+    const r = buildReport(
+      [
+        inv({ id: "p", total: 450, paid_amount: 450 }),
+        inv({ id: "r", invoice_type: "purchase_return", total: 150, paid_amount: 0, refund_kind: "cash", refund_cash: 150 }),
+      ],
+      [],
+      [],
+      "all",
+      new Date(),
+    );
+    expect(r.supplierPaid).toBe(300);
+    expect(r.purchaseReturns).toBe(150);
+  });
 });

@@ -942,7 +942,9 @@ export function buildReport(
       r.purchases -= total;
       r.purchaseReturns += total;
       // فلوس رجعت من المورد مع المرتجع: بتنزل من المدفوع.
-      r.supplierPaid -= Number(inv.paid_amount) || 0;
+      // **الكاش في `refund_cash` مش في `paid_amount`** (٢٠ ديسمبر ٢٠٢٦): `paidAmountOnSave` بترجّع
+      // صفر لأي مرتجع، فالسطر ده كان بيخصم صفر دايمًا. جانب البيع بيعملها صح من الأول.
+      r.supplierPaid -= (Number(inv.paid_amount) || 0) + (Number(inv.refund_cash) || 0);
     }
   }
   for (const p of payments) {

@@ -147,7 +147,8 @@ function ReportsBody() {
       if (!inRange(inv.created_at, range, now, win)) continue;
       const amount = Number(inv.paid_amount) || 0;
       if (inv.invoice_type === "purchase") paid += amount;
-      else back += amount;
+      // المرتجع: المدفوع عليه صفر دايمًا، والكاش اللي رجع من المورد في `refund_cash`.
+      else back += amount + (Number(inv.refund_cash) || 0);
     }
     for (const p of payments) {
       if (p.party_type !== "supplier") continue;
