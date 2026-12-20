@@ -790,9 +790,11 @@ async function fetchAllRowsResumable<T>(
     const rows = await fetchRangeWithRetry<T>(list, select, order, ascending, from, RESUME_PAGE, signal, onlyMine);
     out.push(...rows);
     pages += 1;
-    // **تنزيل ملغي ما بيكتبش** (٢٠ ديسمبر ٢٠٢٦): بعد ما السقف يلغي المحاولة، الصفحة اللي كانت في
-    // الطيران كانت تكتب مصفوفة أقصر فوق اللي كتبها التشغيل الجديد. مفيش كتابة بعد الإلغاء.
-    if (signal?.aborted) return out;
+    // **تنزيل ملغي ما بيكتبش وبيقول إنه فشل** (٢٠ ديسمبر ٢٠٢٦): بعد ما السقف يلغي المحاولة، الصفحة
+    // اللي كانت في الطيران كانت تكتب مصفوفة أقصر فوق اللي كتبها التشغيل الجديد. وممنوع كمان نرجّع
+    // المصفوفة الناقصة «بنجاح»: المتصل بيعلّم القايمة «كاملة» ويكتب العلامة — فتنزيل ٧٠٠ كيلو من
+    // ٢٠ ميجا يبقى «تم»، والأرصدة والتقارير تتحسب من ٣٪ من الصفوف.
+    if (signal?.aborted) throw new NeedsConnectionError();
     if (pages % 4 === 0 || rows.length < RESUME_PAGE) await savePartialList(userId, list, out, expected);
     if (rows.length < RESUME_PAGE) break;
     if (expected !== null && out.length >= expected) break;

@@ -1806,8 +1806,13 @@ export function isWalkRead(key: string): boolean {
   try {
     const query = walkClient?.getQueryCache().find({ queryKey: [key] });
     const observers = query?.getObserversCount() ?? 0;
-    const hasData = Boolean(query?.state?.data);
-    return observers === 0 || !hasData;
+    /**
+     * **`state.data` مش دليل على وجود نسخة**: القراءة الفاشلة بترجّع fallback (`{me:null,members:[]}`)
+     * وهو truthy، فمن المحاولة التانية `team` كانت تتحسب «عندها نسخة» ⇒ مهلة ٤ ثواني ⇒ تفشل على
+     * ٦ كيلو/ث ⇒ تتحسب ناقصة ⇒ الدورة تتعاد للأبد. `isNotLoaded` هي اللي بتجاوب السؤال ده بالظبط:
+     * true لما مفيش حاجة حقيقية على الجهاز، وبتتطفي على إجابة حقيقية أو نسخة بتخدم.
+     */
+    return observers === 0 || isNotLoaded(key);
   } catch {
     return true;
   }
