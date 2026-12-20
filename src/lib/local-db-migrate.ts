@@ -1,5 +1,5 @@
 import { LOCAL_DB_READY_KEY } from "./local-db-flags";
-import { readSavedListLoose, writeOfflineEntry } from "./offline-cache";
+import { readSavedListLoose, removeOfflineEntry, writeOfflineEntry } from "./offline-cache";
 import { buildLocalDb, compareWithJs, type SnapshotForDb } from "./local-db";
 import { salesEffect, salesInMonth, salesOnDay } from "./accounting";
 import { cairoMonth, cairoDay } from "./cairo-time";
@@ -112,6 +112,7 @@ export async function migrateToLocalDb(
       data: { version: 1, at: Date.now(), rows, month, day },
       savedAt: Date.now(),
     }).catch(() => undefined);
+    await removeOfflineEntry(userId, PRE_DB_BACKUP_ENTRY).catch(() => false);
   }
 
   return {

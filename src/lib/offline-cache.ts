@@ -589,6 +589,24 @@ export async function writeOfflineEntryOnly(userId: string, name: string, entry:
   if (snapshotCache && snapshotCache.uid === userId) snapshotCache = { ...snapshotCache, marker };
 }
 
+export async function removeOfflineEntry(userId: string, name: string): Promise<boolean> {
+  if (!userId || !name) return false;
+  const db = await openDb();
+  if (!db) {
+    const snap = await read(userId);
+    if (!(name in snap)) return true;
+    delete snap[name];
+    await writeEntries(userId, snap, [], [name]);
+    return true;
+  }
+  const ok = await entriesPut(db, entryPrefix(userId), {} as OfflineSnapshot, [], [name]);
+  if (snapshotCache && snapshotCache.uid === userId) {
+    delete snapshotCache.snap[name];
+    snapshotCache = { ...snapshotCache, marker: await storageMarker(userId) };
+  }
+  return ok;
+}
+
 async function lastUser(): Promise<string | null> {
   const db = await openDb();
   if (db) {

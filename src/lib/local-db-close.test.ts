@@ -10,6 +10,7 @@ vi.mock("./offline-cache", () => ({
   readSavedListLoose: async () => [],
   writeOfflineEntry: async () => undefined,
   readOfflineEntry: async () => undefined,
+  removeOfflineEntry: async () => true,
 }));
 
 import { migrateToLocalDb } from "./local-db-migrate";
