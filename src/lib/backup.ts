@@ -239,6 +239,36 @@ export interface BackupProgress {
  */
 const BACKUP_PAGE_TIMEOUT_MS = 20_000;
 
+const NO_ID_TABLES = new Set(["product_stock", "company_settings", "member_targets", "app_settings"]);
+
+function stableRowId(seed: string): string {
+  let a = 0x811c9dc5;
+  let b = 0x01000193;
+  for (let i = 0; i < seed.length; i++) {
+    const code = seed.charCodeAt(i);
+    a = (a ^ code) >>> 0;
+    a = Math.imul(a, 0x01000193) >>> 0;
+    b = (b + Math.imul(code + i, 0x9e3779b1)) >>> 0;
+  }
+  const hex = (n: number) => n.toString(16).padStart(8, "0");
+  const body = `${hex(a)}${hex(b)}${hex((a ^ b) >>> 0)}${hex((a + b) >>> 0)}`;
+  return `${body.slice(0, 8)}-${body.slice(8, 12)}-4${body.slice(13, 16)}-8${body.slice(17, 20)}-${body.slice(20, 32)}`;
+}
+
+export function withStableIds(backup: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...backup };
+  for (const [table, value] of Object.entries(out)) {
+    if (table.startsWith("_") || !Array.isArray(value) || NO_ID_TABLES.has(table)) continue;
+    out[table] = value.map((row) => {
+      if (!row || typeof row !== "object") return row;
+      const record = row as Record<string, unknown>;
+      if (typeof record["id"] === "string" && record["id"]) return record;
+      return { ...record, id: stableRowId(`${table}:${JSON.stringify(record)}`) };
+    });
+  }
+  return out;
+}
+
 export async function buildBackup(onProgress?: (p: BackupProgress) => void): Promise<Record<string, unknown>> {
   const backup: Record<string, unknown> = {};
   const skipped: string[] = [];
@@ -335,6 +365,10 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
   for (const t of mandatory) {
     if (!(t in backup) && !missing.includes(t)) missing.push(t);
   }
+  const withIds = withStableIds(backup);
+  for (const key of Object.keys(backup)) delete backup[key];
+  Object.assign(backup, withIds);
+
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,

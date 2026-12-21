@@ -42,6 +42,7 @@ import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
 import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
 import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
+import { readRestoreProgress, restoreProgressText, type RestoreProgress } from "@/lib/restore-progress";
 import { localRestoreLine } from "@/lib/local-restore-line";
 import { lastBackupFileLine, markBackupFileSaved, needsBackupReminder } from "@/lib/backup-last-file";
 import { activeCompanyId } from "@/lib/scope";
@@ -129,6 +130,8 @@ function BackupPageBody() {
   // What the last restore could not bring back. It stays on the screen until he dismisses it: a
   // restore that lost rows must not look like one that worked.
   const [restoreLoss, setRestoreLoss] = useState<RestoreLoss[]>([]);
+  const [resume, setResume] = useState<RestoreProgress | null>(null);
+  const resumeRef = useRef<HTMLInputElement>(null);
   // آخر مرة نزّل ملف نسخة فعلًا (مش نسخة داخلية). رقم بيتقرا من التخزين العادي، وبيتحدث بعد كل تنزيل.
   const [lastFileTick, setLastFileTick] = useState(0);
   const lastFileLine = useMemo(
@@ -487,6 +490,39 @@ function BackupPageBody() {
    * ده اللي بيخلي «البيانات ترجع على الموبايل» حقيقة: الملف هو المصدر، والشاشات بتقرا من المرايا
    * اللي اتكتبت هنا. الاسترجاع على السيرفر فضل زرار منفصل، مش الطريق الافتراضي.
    */
+  useEffect(() => {
+    const read = () => setResume(readRestoreProgress(user.id));
+    read();
+    window.addEventListener("restore-progress-change", read);
+    return () => window.removeEventListener("restore-progress-change", read);
+  }, [user.id]);
+
+  const resumeRestore = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !resume) return;
+    setRestoring("resume");
+    try {
+      const parsed = await readBackupFile(file);
+      const r = await restoreToDevice(parsed, { userId: user.id, only: resume.remaining, label: resume.label });
+      setLocalRestore(r);
+      await qc.invalidateQueries();
+      await refresh(true);
+      const left = readRestoreProgress(user.id);
+      setResume(left);
+      if (!left) toast.success(t("الاسترجاع كمّل — {n} سجل", { n: String(r.totalRows) }));
+      else
+        toast.warning(
+          t("كمّل {n} جدول، وفاضل {m}", { n: String(r.written.length), m: String(left.remaining.length) }),
+          { duration: 14_000 },
+        );
+    } catch (err) {
+      toast.error(`${t("تعذر الاسترجاع على الموبايل")}: ${restoreFailureReason(err)}`, { duration: 14_000 });
+    } finally {
+      setRestoring(null);
+    }
+  };
+
   const restoreOnPhone = async () => {
     if (!fileInfo?.parsed) return;
     setRestoring("phone");
@@ -934,6 +970,32 @@ function BackupPageBody() {
         onChange={(e) => void onPick(e)}
       />
       <p className="mt-2 text-xs text-muted-foreground">{t("اختار نسخة من ملفات الموبايل أو من درايف.")}</p>
+
+      {resume && (
+        <div className="mt-2 rounded-xl border border-warning/40 bg-warning-soft p-3">
+          <p className="text-xs font-bold text-accent-foreground">
+            {t("الاسترجاع اللي قبل كده ما كمّلش — {state}", { state: restoreProgressText(resume) })}
+          </p>
+          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            {t("اختار نفس الملف تاني، وهنكتب الجداول اللي فاضلة بس — اللي اتكتب ما بيتكررش.")}
+          </p>
+          <Button
+            variant="outline"
+            className="mt-2 w-full"
+            onClick={() => resumeRef.current?.click()}
+            disabled={restoring !== null}
+          >
+            {restoring === "resume" ? <Loader2 className="animate-spin" /> : <FileUp />}  {t("كمّل الاسترجاع")}
+          </Button>
+          <input
+            ref={resumeRef}
+            type="file"
+            accept=".gz,.json,application/gzip,application/json"
+            className="hidden"
+            onChange={(e) => void resumeRestore(e)}
+          />
+        </div>
+      )}
 
       <p className="mt-3 rounded-xl bg-warning-soft p-3 text-xs text-accent-foreground">
         {t("نصيحة: ارفع نسخة جديدة قبل استرجاع نسخة قديمة حتى لا تفقد بياناتك الأخيرة.")}

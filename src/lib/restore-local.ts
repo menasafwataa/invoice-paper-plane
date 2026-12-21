@@ -3,6 +3,13 @@ import { backupNumbers, numbersDiff, type BackupNumbers } from "./backup-numbers
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 import { activeCompanyId } from "./scope";
 import { t } from "./i18n";
+import {
+  clearRestoreProgress,
+  readRestoreProgress,
+  restoreTables,
+  writeRestoreProgress,
+  type RestoreProgress,
+} from "./restore-progress";
 
 /**
  * الاسترجاع على الموبايل، من غير سيرفر.
@@ -35,7 +42,7 @@ export interface LocalRestoreResult {
 
 export async function restoreToDevice(
   parsed: object,
-  opts: { userId: string; now?: number },
+  opts: { userId: string; now?: number; only?: string[]; label?: string },
 ): Promise<LocalRestoreResult> {
   const userId = opts.userId;
   if (!userId) throw new Error("مفيش مستخدم معروف على الجهاز — الاسترجاع ما بيكتبش في مكان مجهول");
@@ -77,37 +84,75 @@ export async function restoreToDevice(
     return Array.isArray(rows) ? rows : null;
   };
 
+  const allTables = restoreTables();
+  const target = new Set(opts.only && opts.only.length > 0 ? opts.only : allTables);
+  const previous = opts.only && opts.only.length > 0 ? readRestoreProgress(userId) : null;
+  const progress: RestoreProgress = {
+    at: now,
+    label: opts.label ?? previous?.label ?? "",
+    done: previous?.done ?? [],
+    remaining: previous?.remaining ?? [...allTables],
+    total: allTables.length,
+  };
+  writeRestoreProgress(userId, progress);
+  const settled = (table: string) => {
+    progress.done = [...new Set([...progress.done, table])];
+    progress.remaining = progress.remaining.filter((name) => name !== table);
+    writeRestoreProgress(userId, progress);
+  };
+  const writeOne = async (table: string, write: () => Promise<void>) => {
+    if (!target.has(table)) return false;
+    try {
+      await write();
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
   for (const [table, key] of Object.entries(DEVICE_COPIES)) {
     const rows = rowsOf(table);
     if (!rows) {
       missing.push(table);
+      if (target.has(table)) settled(table);
       continue;
     }
-    await writeOfflineEntry(userId, key, { data: rows, savedAt: now });
+    if (!target.has(table)) continue;
+    const ok = await writeOne(table, () => writeOfflineEntry(userId, key, { data: rows, savedAt: now }));
+    if (!ok) continue;
     written.push({ table, rows: rows.length });
+    settled(table);
   }
 
   // بنود الفواتير: الشاشات والتقارير بتقراها من مفتاحها المستقل.
   const items = rowsOf("invoice_items");
-  if (items) {
-    await writeOfflineEntry(userId, "invoice_items", { data: items, savedAt: now });
-    written.push({ table: "invoice_items", rows: items.length });
-  } else {
+  if (!items) {
     missing.push("invoice_items");
+    if (target.has("invoice_items")) settled("invoice_items");
+  } else if (target.has("invoice_items")) {
+    const ok = await writeOne("invoice_items", () => writeOfflineEntry(userId, "invoice_items", { data: items, savedAt: now }));
+    if (ok) {
+      written.push({ table: "invoice_items", rows: items.length });
+      settled("invoice_items");
+    }
   }
 
   // الإعدادات: صف واحد في التطبيق، والملف بيشيلها كقايمة.
   const settings = rowsOf("app_settings");
-  if (settings && settings.length) {
-    await writeOfflineEntry(userId, "settings", { data: settings[0], savedAt: now });
-    written.push({ table: "app_settings", rows: 1 });
-  } else {
+  if (!settings || settings.length === 0) {
     missing.push("app_settings");
+    if (target.has("app_settings")) settled("app_settings");
+  } else if (target.has("app_settings")) {
+    const ok = await writeOne("app_settings", () => writeOfflineEntry(userId, "settings", { data: settings[0], savedAt: now }));
+    if (ok) {
+      written.push({ table: "app_settings", rows: 1 });
+      settled("app_settings");
+    }
   }
 
   // الفروع: مكانها في scope.ts مش في مرايا القوايم، والكتابة بتحافظ على فروع الشركات التانية.
   const branches = rowsOf("branches");
-  if (branches) {
+  if (target.has("branches") && branches) {
     try {
       const key = `scope-branches-v1:${userId}`;
       const existing = JSON.parse(localStorage.getItem(key) ?? "{}") as Record<string, unknown[]>;
@@ -119,9 +164,12 @@ export async function restoreToDevice(
       }
       localStorage.setItem(key, JSON.stringify(byCompany));
       written.push({ table: "branches", rows: branches.length });
+      settled("branches");
     } catch {
       missing.push("branches");
     }
+  } else if (target.has("branches")) {
+    settled("branches");
   }
   // ملف قديم بلا فروع مش «ناقص»: الفروع مرآة جهاز مش قايمة، والاسترجاع بيشتغل من غيرها.
 
@@ -157,6 +205,7 @@ export async function restoreToDevice(
   const fileNumbers = only(backupNumbers(data));
   const deviceNumbers = only(backupNumbers(back));
   const diffs = numbersDiff(fileNumbers, deviceNumbers);
+  if (progress.remaining.length === 0) clearRestoreProgress(userId);
 
   return {
     written,
