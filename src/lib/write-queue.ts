@@ -499,7 +499,7 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
         const opening = Number((w.args.payload as { qty?: number }).qty) || 0;
         if (id && opening > 0) {
           const row = movementRow({ productId: id, before: 0, after: opening, kind: "opening", reference: null });
-          if (row) await saveStockMovement({ ...row, id: clientId }).catch(() => undefined);
+          if (row) await saveStockMovement({ ...row, id: clientId });
         }
       }
       return saved;
