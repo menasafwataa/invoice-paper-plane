@@ -36,6 +36,42 @@ export function traceStocktake(step: StocktakeTraceRow["step"], text: string): v
   }
 }
 
+
+/**
+ * **كتابة مؤجّلة** (٢١ ديسمبر ٢٠٢٦): الكتابة في التخزين مع كل سطر كانت بتتنادى مع كل خانة جرد،
+ * وقراءة ٣٠٠ سطر + `JSON.stringify` + كتابة متزامنة على تليفون بطيء = تجميد الشاشة. السطور بتتجمع
+ * في الرام وبتتكتب مرة واحدة بعد هدوء قصير (أو فورًا لما الجرد يتعتمد).
+ */
+let pendingRows: StocktakeTraceRow[] | null = null;
+let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+export function flushStocktakeTrace(): void {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  const rows = pendingRows;
+  pendingRows = null;
+  if (!rows) return;
+  try {
+    store()?.setItem(STOCKTAKE_TRACE_KEY, JSON.stringify(rows.slice(-STOCKTAKE_TRACE_MAX)));
+  } catch {
+    return;
+  }
+}
+
+export function traceStocktakeSoon(step: StocktakeTraceRow["step"], text: string, quietMs = 700): void {
+  const ls = store();
+  if (!ls) return;
+  const base = pendingRows ?? readStocktakeTrace();
+  pendingRows = [...base, { at: Date.now(), step, text: text.slice(0, 400) }].slice(-STOCKTAKE_TRACE_MAX);
+  if (flushTimer !== null) return;
+  flushTimer = setTimeout(() => {
+    flushTimer = null;
+    flushStocktakeTrace();
+  }, quietMs);
+}
+
 export function clearStocktakeTrace(): void {
   try {
     store()?.removeItem(STOCKTAKE_TRACE_KEY);

@@ -37,7 +37,7 @@ import { isNegativeStock, stockAlertCounts, stockAlertLabel, stockAlertSentence,
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
 import { baseToTyped, countLine, keptOnly, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
-import { readStocktakeTrace, traceStocktake } from "@/lib/stocktake-trace";
+import { flushStocktakeTrace, readStocktakeTrace, traceStocktake, traceStocktakeSoon } from "@/lib/stocktake-trace";
 import { readSavedListLoose } from "@/lib/offline-cache";
 import { readWrites } from "@/lib/write-queue";
 import type { Invoice } from "@/lib/types";
@@ -191,13 +191,18 @@ function InventoryBody() {
   }, []);
   useEffect(() => {
     if (!draftUser || !stocktake) return;
-    saveStocktakeDraft(draftUser, counts, bases, units);
+    // **الكتابة مؤجّلة** (٢١ ديسمبر ٢٠٢٦): كانت بتتكتب مع كل خانة جرد، ومع ٥٠٠ صنف ده `JSON.stringify`
+    // كبير + كتابة متزامنة على كل ضغطة. الكتابة بتحصل بعد هدوء قصير، وبتتكتب فورًا عند الاعتماد.
+    const t = setTimeout(() => saveStocktakeDraft(draftUser, counts, bases, units), 800);
+    return () => clearTimeout(t);
   }, [draftUser, stocktake, counts, bases, units]);
   useEffect(() => {
     if (!stocktake) return;
     if (narrowed(shownView)) setBranchChoice("all");
   }, [stocktake, shownView.filtering, shownView.scoped, shownView.branchId]);
   const applyStocktake = async () => {
+    flushStocktakeTrace();
+    if (draftUser) saveStocktakeDraft(draftUser, counts, bases, units);
     const changes = products.filter((p) => counts[p.id] !== undefined && counts[p.id] !== Number(p.qty));
     if (changes.length === 0) {
       setStocktake(false);
@@ -308,7 +313,7 @@ function InventoryBody() {
     const product = products.find((p) => p.id === id);
     const factor = product?.unit2_factor;
     const base = typedToBase(typed, units[id] ?? "base", factor);
-    traceStocktake("input", `${product?.name ?? id} · مكتوب ${typed} · وحدة ${units[id] ?? "base"} · معامل ${factor ?? 1} · أساسي ${base} · النظام ${systemQty}`);
+    traceStocktakeSoon("input", `${product?.name ?? id} · مكتوب ${typed} · وحدة ${units[id] ?? "base"} · معامل ${factor ?? 1} · أساسي ${base} · النظام ${systemQty}`);
     setCounts((c) => ({ ...c, [id]: base }));
   }, [products, units]);
   const onRowUnit = useCallback((id: string, u: CountUnit) => {
@@ -685,12 +690,14 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
 
   const load = useCallback(() => {
     let list = readStocktakeHistory();
-    if (!list.length) {
-      const seeded = seedFromTrace(readStocktakeTrace());
-      if (seeded.length) {
-        writeStocktakeHistory(seeded);
-        list = seeded;
-      }
+    // **دمج مش استبدال** (٢١ ديسمبر ٢٠٢٦): الجردات اللي في سجل الأخطاء بتتضاف للسجل الجديد حتى لو
+    // فيه جردات مسجّلة بالفعل، عشان جردة قديمة ما تضيعش لما الـ٣٠٠ سطر يطردوها.
+    const seeded = seedFromTrace(readStocktakeTrace());
+    const known = new Set(list.map((r) => r.id));
+    const missing = seeded.filter((r) => !known.has(r.id));
+    if (missing.length) {
+      list = [...list, ...missing];
+      writeStocktakeHistory(list);
     }
     setRows([...list].sort((a, b) => b.at - a.at));
   }, []);
