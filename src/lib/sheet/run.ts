@@ -40,6 +40,7 @@ export async function runSheetImport(
     throw new Error(message || "تعذر الاستيراد");
   }
   const out = data as { created?: number; updated?: number; rows?: number; dropped?: string[] } | null;
+  if (!out || typeof out !== "object") throw new Error("السيرفر ما رجّعش نتيجة الاستيراد — مفيش حاجة اتسجلت");
   return {
     created: Number(out?.created ?? 0),
     updated: Number(out?.updated ?? 0),

@@ -20,6 +20,11 @@ import {
 } from "@/lib/sheet/table";
 import { buildSheetPlan, rowsToWrite, type ExistingRow, type PlannedRow } from "@/lib/sheet/plan";
 import type { ImportOutcome } from "@/lib/sheet/run";
+import { runSheetImport } from "@/lib/sheet/run";
+import { applySheetImportLocally } from "@/lib/sheet/local-apply";
+import { isLocalOnly } from "@/lib/local-only";
+import { isNetworkFailure } from "@/lib/offline-errors";
+import { storedUserId } from "@/lib/auth-session";
 import { writeOrQueue } from "@/lib/write-queue";
 import { t } from "@/lib/i18n";
 import { userMessage } from "@/lib/user-error";
@@ -158,16 +163,28 @@ function ImportSheetPage() {
     setPhase("importing");
     setLastError(null);
     try {
-      const how = await writeOrQueue({ op: "sheet_import", args: { kind, rows: toWrite } });
-      setQueued(how === "queued");
-      setOutcome({ created: plan.stats.create, updated: plan.stats.update, rows: toWrite.length, dropped: [] });
+      if (isLocalOnly()) {
+        const done = await applySheetImportLocally(storedUserId() ?? "", kind, toWrite);
+        setQueued(false);
+        setOutcome(done);
+        await qc.invalidateQueries();
+        setPhase("done");
+        toast.success(t("تم الاستيراد"));
+        return;
+      }
+      try {
+        const done = await runSheetImport(kind, toWrite);
+        setQueued(false);
+        setOutcome(done);
+      } catch (e) {
+        if (!isNetworkFailure(e)) throw e;
+        const how = await writeOrQueue({ op: "sheet_import", args: { kind, rows: toWrite } });
+        setQueued(how === "queued");
+        setOutcome({ created: plan.stats.create, updated: plan.stats.update, rows: toWrite.length, dropped: [] });
+      }
       await qc.invalidateQueries();
       setPhase("done");
-      toast.success(
-        how === "queued"
-          ? t("الاستيراد اتحفظ على الموبايل — هيتنفذ على السيرفر لوحده")
-          : t("تم الاستيراد"),
-      );
+      toast.success(queued ? t("الاستيراد اتحفظ على الموبايل — هيتنفذ على السيرفر لوحده") : t("تم الاستيراد"));
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
       setLastError(reason);
