@@ -634,12 +634,6 @@ export function usePendingWrites(): QueuedWrite[] {
   const snapshot = useCallback(() => (uid ? readWrites(uid) : EMPTY_WRITES), [uid]);
   const server = useCallback(() => EMPTY_WRITES, []);
   return useSyncExternalStore(subscribeWrites, snapshot, server);
-  /**
-   * **كل الصفوف بترجع، والمحلي بيتفلتر عند العدّاد بس** (٢٠ ديسمبر ٢٠٢٦): الفلترة هنا كانت بتشيل
-   * الصفوف المحلية من شاشاتها كمان — السند/المصروف يتحفظ وما يظهرش ولا يحرّك رصيد لحد ما البرنامج
-   * يتقفل ويتفتح. الشاشات بتقرا كل حاجة؛ «لسه ما اتبعتتش» بس هو اللي بيتخطى المحلي.
-   */
-  return writes;
 }
 
 /**

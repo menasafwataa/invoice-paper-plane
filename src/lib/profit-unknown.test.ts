@@ -55,7 +55,10 @@ describe("a profit card with no cost to work from", () => {
     const invoices = [inv({ id: "i1", total: 1000, invoice_items: [line({ unit_cost: 0, total: 600 }), line({ unit_cost: 0, total: 400 })] })];
     const rank = profitRanking(invoices, [], "custom", win)!;
 
-    expect(rank.items).toHaveLength(0);
+    // البند ظاهر ومتوسّم «بلا تكلفة» بدل ما يختفي، وربحه صفر مش داخل في رقم الربح.
+    expect(rank.items).toHaveLength(1);
+    expect(rank.items[0]!.uncosted).toBe(true);
+    expect(rank.items[0]!.profit).toBe(0);
     expect(rank.skippedLines).toBe(2);
     expect(unknownProfitLines(rank, "item")).toBe(2);
     // The invoice list still holds the invoice, with a profit of exactly zero: that zero is the
