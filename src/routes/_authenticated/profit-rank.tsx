@@ -14,7 +14,7 @@ import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { useNotLoaded } from "@/lib/offline-status";
 
-import { formatMoney } from "@/lib/format";
+import { moneyWithCurrency } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
@@ -179,7 +179,7 @@ function ProfitRankLoaded() {
                   <span className="block text-xs text-muted-foreground">{t("{n} وحدة", { n: String(r.units) })}</span>
                   {r.uncosted && (
                     <span className="mt-1 inline-block rounded-md bg-warning-soft px-1.5 py-0.5 text-[10px] font-bold text-accent-foreground">
-                      {t("بلا تكلفة — مبيع بـ{v}، مش داخل في رقم الربح", { v: formatMoney(Number(r.uncostedSales) || 0) })}
+                      {t("بلا تكلفة — مبيع بـ{v}، مش داخل في رقم الربح", { v: moneyWithCurrency(Number(r.uncostedSales) || 0, settings) })}
                     </span>
                   )}
                 </span>
