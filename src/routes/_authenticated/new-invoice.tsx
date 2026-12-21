@@ -1,6 +1,7 @@
 import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { noteScreenCost } from "@/lib/screen-cost";
 import { toast } from "sonner";
 import {
   Calculator as CalculatorIcon,
@@ -620,6 +621,22 @@ function NewInvoice() {
     const c = (costByProduct.get(productId ?? "") ?? 0) * (Number(factor) || 1);
     return c > 0 ? round2(c) : null;
   };
+
+  /**
+   * **قياس شاشة الفاتورة على جهازه** (٢١ ديسمبر ٢٠٢٦، مينا: «تجميل أثناء كتابة فاتورة»). شاشة الجرد
+   * بتبعت قياسها من زمان (`noteScreenCost`)، والفاتورة لأ — فكنا بنخمّن. السطر ده بيسجل زمن الرسم
+   * وعدد البنود، **مرة كل ثانية بالكتير**، عشان القياس نفسه ما يبقاش حمل على مسار الكتابة.
+   */
+  const renderStart = useRef(0);
+  renderStart.current = typeof performance !== "undefined" ? performance.now() : 0;
+  const lastCost = useRef(0);
+  useEffect(() => {
+    const now = Date.now();
+    if (now - lastCost.current < 1000) return;
+    lastCost.current = now;
+    const took = typeof performance !== "undefined" ? Math.round(performance.now() - renderStart.current) : 0;
+    noteScreenCost("new-invoice", `بنود ${items.length} · رسم ${took}ms`);
+  });
 
   const [items, setItems] = useState<InvoiceItem[]>(() => {
     if (copying)
