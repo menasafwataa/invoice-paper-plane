@@ -222,7 +222,7 @@ function InventoryBody() {
         8_000,
       ).catch(() => null);
       if (written === null) for (const p of changes) failedIds.add(p.id);
-      const after = await readSavedEntryNamed<Product[]>(uid ?? "", "products").catch(() => undefined);
+      const after = await withDeadline(readSavedEntryNamed<Product[]>(uid ?? "", "products").catch(() => undefined), 3_000).catch(() => undefined);
       const afterRows = Array.isArray(after?.data) ? after!.data : [];
       traceStocktake("after", `اتكتب ${written ?? "فشل"} · ${changes.slice(0, 3).map((p) => `${p.name}: ${Number(afterRows.find((x) => x.id === p.id)?.qty)}`).join(" · ")}`);
     } finally {
@@ -237,7 +237,7 @@ function InventoryBody() {
     }
     // Online: refetch. Offline: write the list to the device - invalidating there left the products
     // screen on the quantity from before the count while the stock screen already showed the new one.
-    await settleStocktake(qc, await currentUserId()).catch(() => undefined);
+    await withDeadline(settleStocktake(qc, await currentUserId()), 4_000).catch(() => undefined);
     if (failedIds.size > 0) {
       // اللي فشل بس هو اللي بيفضل معدود؛ الباقي اتسجل وبيتمسح.
       setCounts((c) => keptOnly(c, failedIds));

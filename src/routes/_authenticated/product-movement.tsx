@@ -4,6 +4,7 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
+import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
 import { productMovementsQuery, productTransfersQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { usePendingMovementRows, useProductsWithPending, useStockMovementsWithPending } from "@/lib/pending";
@@ -312,13 +313,14 @@ function ProductMovementBody() {
   // البحث بالعربي بيتوحّد زي شاشة الأصناف: «شاى» بيلاقي «شاي»، «باميه» بيلاقي «بامية».
   const ns = normalizeArabicName(s);
   const list = products.filter((p) => !s || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns));
+  const [visible, setVisible] = useState(LIST_PAGE);
   return (
     <div>
       <PageHeader back title={t("حركة الصنف")} />
       <BranchLine view={branchView} scope="company" companyNote="حركة الصنف دي لكل الشركة. الرصيد اللي فوق إجمالي كل الفروع." />
       <SearchBox value={search} onChange={setSearch} placeholder={t("ابحث عن صنف...")} />
       <div className="mt-3 space-y-2">
-        {list.map((p) => (
+        {windowOf(list, visible).map((p) => (
           <button key={p.id} type="button" onClick={() => navigate({ search: { id: p.id }, replace: true })} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-start shadow-card">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.name}</p>
@@ -327,6 +329,11 @@ function ProductMovementBody() {
             <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
           </button>
         ))}
+        {hasMore(list.length, visible) && (
+          <Button variant="outline" className="w-full" onClick={() => setVisible((n) => nextWindow(n, list.length))}>
+            {t("اعرض {n} كمان", { n: String(Math.min(LIST_PAGE, list.length - visible)) })}
+          </Button>
+        )}
         {list.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{t("لا توجد أصناف")}</EmptyState>)}
       </div>
     </div>
