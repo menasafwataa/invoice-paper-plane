@@ -1,7 +1,10 @@
 import { rememberLocalProductQtysLoose } from "./local-products";
 
-export const COUNT_APPLY_DEADLINE_MS = 20_000;
-
+/**
+ * **مفيش مهلة على كتابة الجرد** (٢١ ديسمبر ٢٠٢٦، مينا). كان فيه سقف ٢٠ ثانية، والسجل بتاعه ورّى إن
+ * الكتابة عدّته: «الحفظ خد وقت أطول من المسموح» ثم «اتكتب ٠». الكتابة على **قرص الجهاز**، ومهلتها
+ * معناها إن الجرد بيرجع لورا من غير سبب. اللي بيتأجل هو الشبكة، مش القرص.
+ */
 export interface CountApplyResult {
   saved: string[];
   failed: Array<{ id: string; name: string; reason: "missing" | "rejected" | "timeout" | "error" }>;
@@ -17,28 +20,15 @@ export async function applyCountedQuantities(
   userId: string,
   counts: Map<string, number>,
   names: Map<string, string>,
-  opts: { deadlineMs?: number } = {},
 ): Promise<CountApplyResult> {
-  const deadlineMs = opts.deadlineMs ?? COUNT_APPLY_DEADLINE_MS;
   const nameOf = (id: string) => names.get(id) ?? id;
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), deadlineMs);
-  });
   try {
-    const outcome = await Promise.race([
-      rememberLocalProductQtysLoose(userId, counts).catch(() => "error" as const),
-      timeout,
-    ]);
-    if (outcome === "timeout" || outcome === "error") {
+    const outcome = await rememberLocalProductQtysLoose(userId, counts).catch(() => "error" as const);
+    if (outcome === "error") {
       return {
         saved: [],
-        timedOut: outcome === "timeout",
-        failed: [...counts.keys()].map((id) => ({
-          id,
-          name: nameOf(id),
-          reason: outcome === "timeout" ? ("timeout" as const) : ("error" as const),
-        })),
+        timedOut: false,
+        failed: [...counts.keys()].map((id) => ({ id, name: nameOf(id), reason: "error" as const })),
       };
     }
     const failed: CountApplyResult["failed"] = [
@@ -50,7 +40,11 @@ export async function applyCountedQuantities(
       })),
     ];
     return { saved: outcome.saved, failed, timedOut: false };
-  } finally {
-    if (timer !== null) clearTimeout(timer);
+  } catch {
+    return {
+      saved: [],
+      timedOut: false,
+      failed: [...counts.keys()].map((id) => ({ id, name: nameOf(id), reason: "error" as const })),
+    };
   }
 }

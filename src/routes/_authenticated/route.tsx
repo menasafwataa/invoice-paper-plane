@@ -74,14 +74,18 @@ export const Route = createFileRoute("/_authenticated")({
       ? ({ id: stored.user.id, email: stored.user.email ?? "" } as User)
       : null) as User | null;
     if (!user) {
-      // Nothing on the device (a fresh install, or the session was cleared): the client may still
-      // have one it read from its own storage, and it answers without a request.
+      /**
+       * **سقف واحد على كل التحقق من الجلسة** (٢١ ديسمبر ٢٠٢٦، مينا: «شاشة فاضية النت بطيء» أول فتح).
+       * الشاشة الهيكلية (`PendingScreen`) هي اللي بتظهر طول ما `beforeLoad` ما خلصش — فكل انتظار هنا
+       * بيتحوّل لشاشة واقفة. السقف الكلي ١٫٨ ثانية: بعدها البرنامج بياخد قراره (يدخل بالجهاز أو
+       * يروح للدخول) بدل ما يفضل معلّق.
+       */
       const session = await withDeadline(
         supabase.auth
           .getSession()
           .then(({ data }) => data.session)
           .catch(() => null),
-        3000,
+        800,
       ).catch(() => null);
       user = session?.user ?? null;
     }
@@ -96,7 +100,7 @@ export const Route = createFileRoute("/_authenticated")({
           .getUser()
           .then(({ data, error }) => (error ? null : data.user))
           .catch(() => null),
-        1500,
+        1000,
       ).catch(() => null);
     }
     if (!user) {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { COUNT_APPLY_DEADLINE_MS, applyCountedQuantities } from "./count-apply";
+import { applyCountedQuantities } from "./count-apply";
 
 const slow = vi.hoisted(() => ({ delayMs: 0 }));
 vi.mock("./local-products", async (importOriginal) => {
@@ -48,27 +48,22 @@ describe("كتابة كميات الجرد: سلوك المهلة والفشل �
     expect(saved?.find((p) => p.id === "p1")?.qty).toBe(0);
   });
 
-  it("كتابة بطيئة أطول من المهلة ⇒ فشل بالمهلة، ما بترميش، والأسماء موجودة", async () => {
-    slow.delayMs = 60;
+  it("**كتابة بطيئة بتكمل** — مفيش مهلة على القرص (٢١ ديسمبر ٢٠٢٦)", async () => {
+    // السجل الحقيقي عند مينا: «الحفظ خد وقت أطول من المسموح» بعد ٢١ ثانية، والكمية اتكتبت ٠.
+    slow.delayMs = 250;
     try {
-      const out = await applyCountedQuantities(UID, new Map([["p1", 0]]), names, { deadlineMs: 5 });
-      expect(out.timedOut).toBe(true);
-      expect(out.saved).toEqual([]);
-      expect(out.failed[0]).toMatchObject({ id: "p1", name: "كبدة", reason: "timeout" });
+      const out = await applyCountedQuantities(UID, new Map([["p1", 0]]), names);
+      expect(out.saved).toEqual(["p1"]);
+      expect(out.timedOut).toBe(false);
+      const saved = await readSavedListLoose<{ id: string; qty: number }>(PRODUCTS_ENTRY as never);
+      expect(saved?.find((p) => p.id === "p1")?.qty).toBe(0);
     } finally {
       slow.delayMs = 0;
     }
   });
 
-  it("المهلة الافتراضية ٢٠ ثانية، والكتابة البطيئة العادية بتنجح تحتها", async () => {
-    expect(COUNT_APPLY_DEADLINE_MS).toBe(20_000);
-    slow.delayMs = 60;
-    try {
-      const out = await applyCountedQuantities(UID, new Map([["p1", 0]]), names);
-      expect(out.timedOut).toBe(false);
-      expect(out.saved).toEqual(["p1"]);
-    } finally {
-      slow.delayMs = 0;
-    }
+  it("مفيش مهلة افتراضية على القرص — كل كتابة بتكمل", async () => {
+    const out = await applyCountedQuantities(UID, new Map([["p1", 1]]), names);
+    expect(out.saved).toEqual(["p1"]);
   });
 });

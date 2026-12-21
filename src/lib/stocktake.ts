@@ -128,3 +128,14 @@ export function stocktakeSummary(lines: SummaryLine[]): string {
   const more = changed.length > 3 ? ` وكمان ${changed.length - 3}` : "";
   return `${changed.length} صنف هيتغير: ${names}${more}${moved ? ` · ${moved} فيهم حصلت عليهم حركة أثناء الجرد` : ""}`;
 }
+
+/**
+ * **رقم للعرض في السجل، وممنوع `NaN`** (٢١ ديسمبر ٢٠٢٦): سجل الجرد عند مينا كان بيطبع `NaN` بعد أي
+ * فشل قراءة (`Number(undefined)`)، واللي بيقرا السجل بيفتكر إن الرقم اتغيّر. الرقم الغلط ما يتطبعش:
+ * لو مش رقم حقيقي بنقول «—».
+ */
+export function qtyText(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const n = Number(value);
+  return Number.isFinite(n) ? String(n) : "—";
+}

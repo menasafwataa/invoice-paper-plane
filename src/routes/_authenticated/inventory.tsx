@@ -17,6 +17,7 @@ import { usePendingStockCounts, useProductsWithPending, useWarehousesWithPending
 import { settleStocktake } from "@/lib/stock-count";
 import { rememberLocalProductQtys } from "@/lib/local-products";
 import { applyCountedQuantities } from "@/lib/count-apply";
+import { qtyText } from "@/lib/stocktake";
 import { withDeadline } from "@/lib/offline-errors";
 import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
@@ -256,7 +257,9 @@ function InventoryBody() {
       const written = applied.saved.length;
       const after = await withDeadline(readSavedEntryNamed<Product[]>(uid ?? "", "products").catch(() => undefined), 3_000).catch(() => undefined);
       const afterRows = Array.isArray(after?.data) ? after!.data : [];
-      traceStocktake("after", `اتكتب ${written ?? "فشل"} · ${changes.slice(0, 3).map((p) => `${p.name}: ${Number(afterRows.find((x) => x.id === p.id)?.qty)}`).join(" · ")}`);
+      // **ممنوع `NaN` في السجل** (٢١ ديسمبر ٢٠٢٦): لو القراءة الراجعة ناقصة، السطر بيقول «—» مش
+      // `NaN` — الرقم اللي بيقراه مينا في السجل لازم يكون رقم أو شرطة.
+      traceStocktake("after", `اتكتب ${written ?? "فشل"} · ${changes.slice(0, 3).map((p) => `${p.name}: ${qtyText(afterRows.find((x) => x.id === p.id)?.qty)}`).join(" · ")}`);
     } finally {
       setSaving(false);
     }
