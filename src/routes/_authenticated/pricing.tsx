@@ -1,9 +1,10 @@
+import { EMPTY_SETTINGS } from "@/lib/types";
 import { showsQueueWords } from "@/lib/local-only";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Calculator } from "lucide-react";
@@ -45,9 +46,10 @@ function Pricing() {
   // **«لم يُبع لهذا التاجر» كدبة لما الفواتير مش على الجهاز**: `lastPartyPrices` بتقرا من
   // قايمة فاضية فبتطلع لكل صنف «مفيش سعر» — والمندوب يظبط سعر غلط (١٨ ديسمبر ٢٠٢٦).
   const invoicesMissing = useNotLoaded("invoices");
-  const { data: settings } = useSuspenseQuery(settingsQuery());
-  const { data: invoices } = useSuspenseQuery(invoicesQuery());
-  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: settingsData } = useQuery(settingsQuery());
+  const settings = settingsData ?? EMPTY_SETTINGS;
+  const { data: invoices = [] } = useQuery(invoicesQuery());
+  const { data: customers = [] } = useQuery(partiesQuery("customers"));
   const qc = useQueryClient();
   const [mode, setMode] = useState(settings.pricing_mode);
   const [partyName, setPartyName] = useState("");
