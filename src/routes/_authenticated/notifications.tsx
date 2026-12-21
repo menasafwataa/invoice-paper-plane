@@ -56,6 +56,22 @@ function NotificationsPage() {
    * One alert is read when he opens that alert, not the whole list when the screen opens: otherwise
    * every row goes quiet the moment he looks and he can never tell what is new.
    */
+  // **٥٠ تنبيه في أول رسم والباقي مع السحب** (٢١ ديسمبر ٢٠٢٦): نفس نمط الأصناف والعملاء.
+  const [shown, setShown] = useState(LIST_PAGE);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShown((n) => nextWindow(n, notifications.length));
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shown, notifications.length]);
+
   const markOne = (n: AppNotification) => {
     const uid = me?.user_id;
     if (!uid || n.read_by?.includes(uid)) return;
@@ -81,21 +97,7 @@ function NotificationsPage() {
     );
   }
 
-  // **٥٠ تنبيه في أول رسم والباقي مع السحب** (٢١ ديسمبر ٢٠٢٦): نفس نمط الأصناف والعملاء.
-  const [shown, setShown] = useState(LIST_PAGE);
-  const moreRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const el = moreRef.current;
-    if (!el || typeof IntersectionObserver === "undefined") return undefined;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting)) setShown((n) => nextWindow(n, notifications.length));
-      },
-      { rootMargin: "200px" },
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [shown, notifications.length]);
+
 
   return (
     <div>
