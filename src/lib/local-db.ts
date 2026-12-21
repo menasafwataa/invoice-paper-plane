@@ -1,5 +1,6 @@
 import type { Database, SqlJsStatic } from "sql.js";
 import initInlineSqlJs from "sql.js/dist/sql-wasm-inline.js";
+import { logCrash, screenNow } from "./crash-log";
 import type { Invoice, Party, Payment, Product } from "./types";
 import { cairoDay, cairoMonth } from "./cairo-time";
 import { numberTail } from "./invoice-order";
@@ -77,8 +78,36 @@ export function localDbBytes(): number {
   return lastExportBytes;
 }
 
+/**
+ * **فشل تهيئة الـwasm ما يكسرش شاشة** (٢١ ديسمبر ٢٠٢٦، مينا): على تليفونه الـWebView رمى
+ * `Aborted(both async and sync fetching of the wasm failed)`، والخطأ طلع لحد الشاشة. هنا الفشل
+ * بيتسجل بكود `wasm-init` في سجل الأخطاء، وبيترمي خطأ واضح — واللي بينادي (الجلسة/الشاشة) بيرجع
+ * للكاش بدل ما يقف.
+ */
+export class WasmInitError extends Error {
+  constructor(cause: string) {
+    super(`local database engine could not start: ${cause}`);
+    this.name = "WasmInitError";
+  }
+}
+
+let wasmLogged = false;
+
 export function loadSql(): Promise<SqlJsStatic> {
-  if (!sqlPromise) sqlPromise = initInlineSqlJs();
+  if (!sqlPromise) {
+    sqlPromise = (async () => {
+      try {
+        return await initInlineSqlJs();
+      } catch (e) {
+        const detail = String((e as Error)?.message ?? e);
+        if (!wasmLogged) {
+          wasmLogged = true;
+          logCrash({ kind: "error", message: `wasm-init: ${detail}`.slice(0, 300), screen: screenNow() });
+        }
+        throw new WasmInitError(detail.slice(0, 200));
+      }
+    })();
+  }
   return sqlPromise;
 }
 

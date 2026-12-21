@@ -1,4 +1,16 @@
 import initInlineSqlJs from "sql.js/dist/sql-wasm-inline.js";
+import { logCrash, screenNow } from "../crash-log";
+
+/** تهيئة المحرك: فشلها بيتسجل بكود `wasm-init` وبيترمي خطأ واضح بدل ما يطلع للشاشة. */
+async function startSql() {
+  try {
+    return await initInlineSqlJs();
+  } catch (e) {
+    const detail = String((e as Error)?.message ?? e);
+    logCrash({ kind: "error", message: `wasm-init: ${detail}`.slice(0, 300), screen: screenNow() });
+    throw new Error(`local database engine could not start: ${detail.slice(0, 200)}`);
+  }
+}
 import { unzipSync } from "fflate";
 import { normalizeDateMs, type NormalizedImport, type ImportedInvoice, type ImportedVoucher } from "./model";
 import { round2 } from "../format";
@@ -64,7 +76,7 @@ export function unpackToSqlite(buf: ArrayBuffer): Uint8Array | null {
 }
 
 async function openDb(bytes: Uint8Array) {
-  const SQL = await initInlineSqlJs();
+  const SQL = await startSql();
   return new SQL.Database(bytes);
 }
 
