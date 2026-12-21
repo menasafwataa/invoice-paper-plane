@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
+import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { invoicesWithLinesSinceQuery, settingsQuery } from "@/lib/data";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
@@ -53,6 +54,10 @@ function ItemSearch() {
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState(false);
+  // **نتايج البحث بتترسم ٥٠ صف والباقي مع السحب** (٢١ ديسمبر ٢٠٢٦): بحث باسم عام كان بيرسم آلاف
+  // الصفوف مرة واحدة. الإجمالي تحت بيفضل محسوب على كل النتايج، مش على المعروض.
+  const [shown, setShown] = useState(LIST_PAGE);
+  const moreRef = useRef<HTMLDivElement | null>(null);
 
   const rows = useMemo(() => {
     // نفس توحيد البحث العربي (همزات/تاء مربوطة/ياء/تشكيل): «كرتونه» لازم تلاقي «كرتونة».
@@ -144,7 +149,7 @@ function ItemSearch() {
             <span className="text-center">{t("السعر")}</span>
             <span className="text-center">{t("الإجمالي")}</span>
           </div>
-          {rows.map((r) => (
+          {windowOf(rows, shown).map((r) => (
             <Link
               key={r.key}
               to="/invoice/$id"
@@ -164,6 +169,11 @@ function ItemSearch() {
               <span className={`whitespace-nowrap text-center font-bold ${moneyTone(r.total, r.total < 0 ? "text-destructive" : "")}`}><Money value={r.total} settings={settings} /></span>
             </Link>
           ))}
+          {hasMore(rows.length, shown) && (
+            <div ref={moreRef} className="border-t border-border py-2 text-center text-xs text-muted-foreground" data-testid="item-search-more">
+              {t("معروض {a} من {b} — اسحب لتحميل الباقي", { a: String(Math.min(shown, rows.length)), b: String(rows.length) })}
+            </div>
+          )}
           <div className="grid grid-cols-[minmax(0,1fr)_52px_76px_80px] items-center gap-1 border-t-2 border-primary bg-primary-soft px-2 py-2 text-xs font-bold text-primary">
             <span>{t("الإجمالي")}</span>
             <span className="whitespace-nowrap text-center">
