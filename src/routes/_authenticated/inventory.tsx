@@ -38,7 +38,12 @@ import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
 import { baseToTyped, countLine, keptOnly, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
 import { readStocktakeTrace, traceStocktake } from "@/lib/stocktake-trace";
+import { readSavedListLoose } from "@/lib/offline-cache";
+import { readWrites } from "@/lib/write-queue";
+import type { Invoice } from "@/lib/types";
 import {
+  movementsAfter,
+  movementsSentence,
   readStocktakeHistory,
   recordStocktake,
   restorePlan,
@@ -691,6 +696,8 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
   }, []);
 
   const plan = picked ? restorePlan(picked, products) : [];
+  const [moves, setMoves] = useState<ReturnType<typeof movementsAfter> | null>(null);
+  const [accepted, setAccepted] = useState(false);
 
   const restore = async () => {
     if (!picked || plan.length === 0) return;
@@ -744,7 +751,18 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                   key={r.id}
                   type="button"
                   className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-start ${picked?.id === r.id ? "bg-primary/10" : ""}`}
-                  onClick={() => setPicked(picked?.id === r.id ? null : r)}
+                  onClick={() => {
+                    const next = picked?.id === r.id ? null : r;
+                    setPicked(next);
+                    setAccepted(false);
+                    setMoves(null);
+                    if (next) {
+                      void (async () => {
+                        const invoices = (await readSavedListLoose<Invoice>("invoices").catch(() => undefined)) ?? [];
+                        setMoves(movementsAfter(next, invoices, readWrites(storedUserId() ?? "")));
+                      })();
+                    }
+                  }}
                 >
                   <span dir="ltr">{new Date(r.at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</span>
                   <span className="font-semibold">{t("{n} صنف", { n: String(r.items.length) })}</span>
@@ -763,7 +781,24 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                   </div>
                 ))}
               </div>
-              <Button className="mt-2 w-full" size="sm" onClick={() => void restore()} disabled={busy || plan.length === 0}>
+              {moves && (
+                <p className={`mt-1 text-[11px] font-bold ${moves.total > 0 ? "text-destructive" : "text-muted-foreground"}`}>
+                  {movementsSentence(moves)}
+                  {moves.items.length > 0 ? ` — ${moves.items.slice(0, 5).join(" · ")}` : ""}
+                </p>
+              )}
+              {moves && moves.total > 0 && (
+                <label className="mt-2 flex items-start gap-2 text-[11px]">
+                  <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-0.5" />
+                  <span>{t("فاهم إن الحركات دي هتتأثر — كمّل الاسترجاع")}</span>
+                </label>
+              )}
+              <Button
+                className="mt-2 w-full"
+                size="sm"
+                onClick={() => void restore()}
+                disabled={busy || plan.length === 0 || (!!moves && moves.total > 0 && !accepted)}
+              >
                 {busy ? t("جارٍ الاسترجاع...") : t("رجّع الجرد ده ({n} صنف)", { n: String(plan.length) })}
               </Button>
             </div>

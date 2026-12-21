@@ -6,6 +6,8 @@ import {
   pushStocktake,
   readStocktakeHistory,
   recordStocktake,
+  movementsAfter,
+  movementsSentence,
   restorePlan,
   restoreSummary,
   seedFromTrace,
@@ -67,6 +69,33 @@ describe("سجل الجردات", () => {
       ["صنف تاني", 3, -1],
     ]);
     expect(seeded[1]!.items[0]!.name).toBe("جردة تانية");
+  });
+
+  it("حركات بعد الجردة بتتحسب بأنواعها", () => {
+    const record = rec("r", 1_700_000_000_000, [["كبدة", 0, 27], ["بامية", 0, 4]]);
+    const after = 1_700_000_000_000 + 60_000;
+    const invoices = [
+      { created_at: new Date(after).toISOString(), invoice_type: "credit_sale", invoice_items: [{ product_id: "p0", product_name: "كبدة" }] },
+      { created_at: new Date(after + 1000).toISOString(), invoice_type: "purchase", invoice_items: [{ product_id: "p0", product_name: "كبدة" }] },
+      { created_at: new Date(after + 2000).toISOString(), invoice_type: "sale_return", invoice_items: [{ product_id: "p1", product_name: "بامية" }] },
+      { created_at: new Date(after + 3000).toISOString(), invoice_type: "credit_sale", invoice_items: [{ product_id: "zzz", product_name: "صنف تاني" }] },
+      { created_at: new Date(1_699_999_000_000).toISOString(), invoice_type: "credit_sale", invoice_items: [{ product_id: "p0", product_name: "كبدة" }] },
+    ];
+    const m = movementsAfter(record, invoices, [{ op: "stock_count", createdAt: after + 5000, args: { id: "p0" } }]);
+    expect(m.sales).toBe(1);
+    expect(m.purchases).toBe(1);
+    expect(m.returns).toBe(1);
+    expect(m.counts).toBe(1);
+    expect(m.total).toBe(4);
+    expect(m.items).toContain("كبدة");
+    expect(movementsSentence(m)).toContain("هيمسح أثرها");
+  });
+
+  it("مفيش حركات ⇒ الرسالة بتقول مفيش", () => {
+    const record = rec("r", 1_700_000_000_000, [["كبدة", 0, 27]]);
+    const m = movementsAfter(record, [], []);
+    expect(m.total).toBe(0);
+    expect(movementsSentence(m)).toContain("مفيش حركات");
   });
 
   it("المعاينة بتقول اللي هيتغيّر بس، وبتلاقي الصنف بالاسم لو المعرّف مش موجود", () => {

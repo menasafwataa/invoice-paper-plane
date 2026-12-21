@@ -119,3 +119,77 @@ export function restoreSummary(rows: RestoreRow[]): string {
   const first = rows.slice(0, 3).map((r) => `${r.name}: ${r.from}→${r.to}`).join(" · ");
   return `${rows.length} صنف هيتغيّر — ${first}${rows.length > 3 ? " …" : ""}`;
 }
+
+export interface MovementAfter {
+  total: number;
+  sales: number;
+  purchases: number;
+  returns: number;
+  counts: number;
+  items: string[];
+}
+
+/**
+ * **الحركات اللي حصلت بعد الجردة** (٢١ ديسمبر ٢٠٢٦، مينا): الاسترجاع بيكتب الكمية المطلقة، فلو
+ * فيه بيع أو شراء أو مرتجع أو جرد تاني بعد الجردة دي، الكتابة هتمسح أثرهم. عشان كده المعاينة
+ * لازم تقولهم قبل أي ضغطة، والاسترجاع ما يبقاش بضغطة واحدة لو فيه حركة.
+ */
+export function movementsAfter(
+  record: StocktakeRecord,
+  invoices: Array<{
+    created_at?: string | null;
+    invoice_type?: string | null;
+    invoice_items?: Array<{ product_id?: string | null; product_name?: string | null }> | null;
+  }>,
+  writes: Array<{ op?: string; createdAt?: number; args?: unknown }> = [],
+): MovementAfter {
+  const ids = new Set(record.items.map((i) => i.id).filter(Boolean));
+  const names = new Set(record.items.map((i) => i.name));
+  const touched = (line: { product_id?: string | null; product_name?: string | null }) =>
+    (line.product_id && ids.has(line.product_id)) || (line.product_name ? names.has(line.product_name) : false);
+
+  const out: MovementAfter = { total: 0, sales: 0, purchases: 0, returns: 0, counts: 0, items: [] };
+  const seen = new Set<string>();
+  const note = (line: { product_id?: string | null; product_name?: string | null }) => {
+    const key = String(line.product_id ?? line.product_name ?? "");
+    if (key && !seen.has(key) && out.items.length < 10) {
+      seen.add(key);
+      out.items.push(String(line.product_name ?? key));
+    }
+  };
+
+  for (const inv of invoices) {
+    const at = inv.created_at ? Date.parse(inv.created_at) : NaN;
+    if (!Number.isFinite(at) || at <= record.at) continue;
+    const lines = (inv.invoice_items ?? []).filter(touched);
+    if (!lines.length) continue;
+    const type = String(inv.invoice_type ?? "");
+    if (type === "cash_sale" || type === "credit_sale") out.sales += 1;
+    else if (type === "purchase") out.purchases += 1;
+    else if (type === "sale_return" || type === "purchase_return") out.returns += 1;
+    else continue;
+    out.total += 1;
+    lines.forEach(note);
+  }
+
+  for (const w of writes) {
+    if (w.op !== "stock_count") continue;
+    const at = Number(w.createdAt ?? 0);
+    if (!(at > record.at)) continue;
+    const writeId = (w.args as { id?: string | null } | undefined)?.id;
+    if (writeId && ids.size && !ids.has(writeId)) continue;
+    out.counts += 1;
+    out.total += 1;
+  }
+  return out;
+}
+
+export function movementsSentence(m: MovementAfter): string {
+  if (m.total === 0) return "مفيش حركات مخزون على الأصناف دي بعد الجردة";
+  const parts: string[] = [];
+  if (m.sales) parts.push(`${m.sales} بيع`);
+  if (m.purchases) parts.push(`${m.purchases} شراء`);
+  if (m.returns) parts.push(`${m.returns} مرتجع`);
+  if (m.counts) parts.push(`${m.counts} جرد`);
+  return `${m.total} حركة مخزون بعد الجردة (${parts.join(" · ")}) — الاسترجاع هيمسح أثرها`;
+}
