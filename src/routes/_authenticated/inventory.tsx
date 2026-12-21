@@ -174,6 +174,10 @@ function InventoryBody() {
     if (!draftUser || !stocktake) return;
     saveStocktakeDraft(draftUser, counts, bases, units);
   }, [draftUser, stocktake, counts, bases, units]);
+  useEffect(() => {
+    if (!stocktake) return;
+    if (narrowed(shownView)) setBranchChoice("all");
+  }, [stocktake, shownView.filtering, shownView.scoped, shownView.branchId]);
   const applyStocktake = async () => {
     const changes = products.filter((p) => counts[p.id] !== undefined && counts[p.id] !== Number(p.qty));
     if (changes.length === 0) {
