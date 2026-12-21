@@ -8,7 +8,7 @@ import { cairoDay } from "@/lib/cairo-time";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { memo, useCallback, useMemo, useState, useEffect } from "react";
+import { memo, useCallback, useMemo, useRef, useState, useEffect } from "react";
 import { AlertTriangle, FileDown, MessageCircle, Printer } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -86,6 +86,11 @@ function Inventory() {
   return <InventoryBody />;
 }
 
+const newId = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`;
+
 function InventoryBody() {
   const branchView = useBranchView();
   // The active branch by default, or another one, or all of them. The stock figure here is a number
@@ -126,7 +131,7 @@ function InventoryBody() {
   // بتحوّل خريطة فاضية لصفر — كل صنف «خلص»، وقيمة المخزون ٠٫٠٠، والجرد بيتكتب على صفر
   // (١٨ ديسمبر ٢٠٢٦).
   const stockMissing = useNotLoaded("product_stock");
-  const stockUnknown = narrowed(shownView) && stockMissing;
+  const stockUnknown = narrowed(shownView) && stockMissing && !!branchFigures;
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
@@ -145,6 +150,7 @@ function InventoryBody() {
   // a difference against it, so a sale that lands before the count reaches the server is kept.
   const [bases, setBases] = useState<Record<string, number>>({});
   const [saving, setSaving] = useState(false);
+  const countIds = useRef<Map<string, string>>(new Map());
   // مسودة الجرد بتترجع لما الشاشة تفتح تاني: اللي كتبه ما يضيعش لو خرج يجيب حاجة ورجع.
   const [draftUser, setDraftUser] = useState<string | null>(null);
   useEffect(() => {
@@ -170,7 +176,12 @@ function InventoryBody() {
   }, [draftUser, stocktake, counts, bases, units]);
   const applyStocktake = async () => {
     const changes = products.filter((p) => counts[p.id] !== undefined && counts[p.id] !== Number(p.qty));
-    if (changes.length === 0) { setStocktake(false); return; }
+    if (changes.length === 0) {
+      setStocktake(false);
+      if (draftUser) clearStocktakeDraft(draftUser);
+      countIds.current = new Map();
+      return;
+    }
     if (changes.some((p) => !(Number(counts[p.id]) >= 0))) {
       toast.error(t("في كمية بالسالب في الجرد — صحّحها الأول"));
       return;
@@ -185,7 +196,9 @@ function InventoryBody() {
     try {
       for (const p of changes) {
         try {
-          if ((await writeOrQueue({ op: "stock_count", args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } })) === "queued") queued++;
+          const stableId = countIds.current.get(p.id) ?? newId();
+          countIds.current.set(p.id, stableId);
+          if ((await writeOrQueue({ op: "stock_count", clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } })) === "queued") queued++;
         } catch {
           failedIds.add(p.id);
         }
@@ -223,6 +236,7 @@ function InventoryBody() {
     setUnits({});
     setStocktake(false);
     if (draftUser) clearStocktakeDraft(draftUser);
+    countIds.current = new Map();
     if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) وبيتحدّث لوحده", { n: String(changes.length) }));
     else toast.success(t("تم اعتماد الجرد ({n} صنف)", { n: String(changes.length) }));
   };

@@ -6,7 +6,7 @@ import { interstitialAtBreak } from "@/lib/ads";
 import { markMoneyCopyStale, refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { createFileRoute, Link, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { RouteError } from "@/components/app/RouteError";
 import { toast } from "sonner";
 import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
@@ -248,6 +248,7 @@ function StatementBody() {
   ]);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
+  const partIds = useRef<string[]>([]);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [editing, setEditing] = useState<Payment | null>(null);
@@ -621,12 +622,18 @@ function StatementBody() {
        * بيتقال بسببه، والنافذة تفضل مفتوحة والمبلغ اللي كتبه زي ما هو عشان يعيد المحاولة.
        */
       let failed: unknown = null;
+      if (partIds.current.length !== filled.length) {
+        partIds.current = filled.map(() => newId());
+      }
+      let index = -1;
       for (const part of filled) {
+        index += 1;
+        const stableId = partIds.current[index]!;
         /**
          * **السقف ٣ ثواني** (٢٠ ديسمبر ٢٠٢٦): الحفظ المحلي هو الحفظ، واللي بعده في الخلفية. الوعد
          * بيكمّل لو عدّى السقف — الشاشة ما بتستناهش.
          */
-        const write = writeOrQueue({ op: "payment", args: {
+        const write = writeOrQueue({ op: "payment", clientId: stableId, args: {
           party_type: partyType,
           party_id: party.id,
           party_name: party.name,
@@ -675,6 +682,7 @@ function StatementBody() {
       // after a customer paid it off; the read now happens when the write lands.
       if (queued) markMoneyCopyStale();
       else refreshAfterMoneyChange(qc);
+      partIds.current = [];
       setPayOpen(false);
       setParts([{ amount: 0, method: "نقدي", reference: "" }]);
       setNote("");

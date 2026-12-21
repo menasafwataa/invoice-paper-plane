@@ -237,12 +237,13 @@ function announceQueueChange() {
 
 /** The queue was written. Nothing changed ⇒ nothing to announce: every listener would rebuild the
  *  same numbers from the same rows. */
-function writeAll(userId: string, q: QueuedWrite[]): boolean {
+export function writeQueuedRows(userId: string, q: QueuedWrite[]): boolean {
   let text: string;
   try {
     text = JSON.stringify(q);
     if (store()?.getItem(KEY(userId)) === text) return true;
     store()?.setItem(KEY(userId), text);
+    if (store()?.getItem(KEY(userId)) !== text) return false;
   } catch {
     return false;
   }
@@ -250,6 +251,8 @@ function writeAll(userId: string, q: QueuedWrite[]): boolean {
   else quietPending = true;
   return true;
 }
+
+const writeAll = writeQueuedRows;
 
 /**
  * A queued voucher edit or delete names an existing row, so replaying it is safe: an edit sets the
@@ -639,14 +642,14 @@ export function clearLocalFlags(userId: string): number {
   return local.length;
 }
 
-export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
+export async function writeOrQueue(w: WriteOp & { clientId?: string }): Promise<"saved" | "queued"> {
   /**
    * **محلي بالكامل**: الحركة بتتحفظ على الجهاز وبتقف. مفيش طلب سيرفر، مفيش طابور إرسال، مفيش رفض.
    * الصف بيفضل في المخزن بعلامة `local` عشان النسخة الاحتياطية تشيله، وعدّاد «لسه ما اتبعتتش»
    * ما بيعدّهوش.
    */
   if (!mayPush()) {
-    const localId = newId();
+    const localId = w.clientId ?? newId();
     /**
      * **من الجهاز، مش من الشبكة** (٢٠ ديسمبر ٢٠٢٦): `await currentUserId()` في مسار الحفظ كان بيسيب
      * زرار الحفظ على «...» — والوعد ده بيتحل بعد قراءة جلسة. `storedUserId()` بترجّع المستخدم من
@@ -664,6 +667,7 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
     }
     // **مفيش مستخدم ⇒ مفيش حفظ**: الرجوع بـ«saved» من غير ما نكتب حاجة هو ضياع شغل بثقة زائفة.
     if (!uidLocal) throw new Error("no signed-in user: the move is not on the device");
+    if (uidLocal && readWrites(uidLocal).some((r) => r.clientId === localId)) return "saved";
     if (uidLocal) {
       const parked = writeAll(uidLocal, [
         ...readWrites(uidLocal),
@@ -673,9 +677,10 @@ export async function writeOrQueue(w: WriteOp): Promise<"saved" | "queued"> {
     }
     return "saved";
   }
-  const clientId = newId();
+  const clientId = w.clientId ?? newId();
   // Reading who is signed in must never be the reason a save fails: it answers from the device.
   const uid = await currentUserId();
+  if (uid && readWrites(uid).some((r) => r.clientId === clientId)) return "saved";
   // The write is on the device first and the screen moves on at once; the queue sends it in the
   // background, retries it, and tells him when it has landed. Nothing here waits on the network.
   // What the device can know for itself is refused before it gets here (an invoice with returns is

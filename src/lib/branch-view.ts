@@ -4,6 +4,7 @@ import { stockQuery, teamQuery } from "./data";
 import { applyWarehouseMovements, pendingAsInvoices, usePendingQueue, usePendingWrites, useWarehousesWithPending } from "./pending";
 import { invoiceStockMovements, pendingCountQuantities, queuedCountMovements, queuedDeleteMovements, queuedTransferMovements } from "./local-ledger";
 import { activeBranchId, knownBranches } from "./scope";
+import { isLocalOnly } from "./local-only";
 import { applyCountsToBranchFigures, computeBranchView, narrowed, stockByBranch, type BranchStockFigure, type BranchView } from "./branch-scope";
 
 /**
@@ -29,8 +30,9 @@ export function useBranchStock(view: BranchView): Map<string, BranchStockFigure>
   const writes = usePendingWrites();
   // Shelves, not money: the queued sales that name a warehouse move that warehouse's figure.
   const queue = usePendingQueue();
+  const local = isLocalOnly();
   return useMemo(() => {
-    if (!narrowed(view) || !view.branchId) return null;
+    if (!branchStockApplies(view, local) || !view.branchId) return null;
     const rows = applyWarehouseMovements(stock, [
       ...queuedTransferMovements(writes),
       ...queuedDeleteMovements(writes),
@@ -39,5 +41,10 @@ export function useBranchStock(view: BranchView): Map<string, BranchStockFigure>
       ...pendingAsInvoices(queue).flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
     ]);
     return applyCountsToBranchFigures(stockByBranch(rows, warehouses, view.branchId), pendingCountQuantities(writes));
-  }, [view.filtering, view.scoped, view.branchId, stock, warehouses, writes, queue]);
+  }, [view.filtering, view.scoped, view.branchId, stock, warehouses, writes, queue, local]);
+}
+
+export function branchStockApplies(view: BranchView, local: boolean): boolean {
+  if (local) return false;
+  return narrowed(view) && !!view.branchId;
 }
