@@ -371,6 +371,7 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
       error++;
       continue;
     }
+    if (kind === "products") delete values["qty"];
     planned.push({ rowNumber: row.rowNumber, action: "update", values: values as unknown as SheetValues, changes, name });
     update++;
   }

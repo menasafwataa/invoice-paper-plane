@@ -201,3 +201,24 @@ describe("مطابقة العملاء بالاسم والموبايل", () => {
     expect(p.rows[0]?.reason).toContain("مسجل باسم تاني");
   });
 });
+
+describe("الشيت ما بيكتبش كمية صنف موجود", () => {
+  it("عمود الكمية بيتشال من صف التحديث — الكمية بتيجي من الجرد والحركات", () => {
+    const rows = [
+      ["الاسم", "الكمية", "سعر البيع"],
+      ["شاي", "50", "20"],
+    ];
+    const plan = buildSheetPlan({
+      kind: "products",
+      headers: rows[0]!,
+      rows: rows.slice(1).map((cells, i) => ({ rowNumber: i + 2, cells })),
+      mapping: ["name", "qty", "sale_price"],
+      existing: [{ id: "p1", name: "شاي", sale_price: 15 } as ExistingRow],
+      isAdmin: true,
+    });
+    const update = plan.rows.find((r) => r.action === "update");
+    expect(update).toBeTruthy();
+    expect((update!.values as { qty?: number }).qty).toBeUndefined();
+    expect((update!.values as { sale_price?: number }).sale_price).toBe(20);
+  });
+});
