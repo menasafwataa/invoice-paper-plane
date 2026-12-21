@@ -561,7 +561,7 @@ function InventoryBody() {
   );
 }
 
-const StockRow = memo(function StockRow({
+export const StockRow = memo(function StockRow({
   p,
   settings,
   stocktake,
@@ -590,10 +590,17 @@ const StockRow = memo(function StockRow({
     setDraft(null);
   };
   return (
-            <Link key={p.id} to="/product-movement" search={{ id: p.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
+            /**
+             * **الصف مش لينك** (٢١ ديسمبر ٢٠٢٦، مينا: «كل مربع بيدخلني على حركة الصنف»): الحركة
+             * بتتفتح من **اسم الصنف** بس. خانة الكمية أو الوحدة أو أي حاجة تانية ما بتوديش على حاجة —
+             * قبل كده الصف كله كان `<Link>`، فأي دوسة جوه خانة الجرد كانت بتطلع من الشاشة.
+             */
+            <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">
-                  {p.name}
+                  <Link to="/product-movement" search={{ id: p.id }} className="underline-offset-4 hover:underline">
+                    {p.name}
+                  </Link>
                   {isNegativeStock(p) && (
                     <span className="ms-1.5 rounded-md bg-destructive-soft px-1.5 py-0.5 text-[10px] font-bold text-destructive">
                       {t("مخزون سالب")}
@@ -678,7 +685,7 @@ const StockRow = memo(function StockRow({
                   {stockUnknown ? "—" : formatStockQty(p)}
                 </span>
               )}
-            </Link>
+            </div>
   );
 });
 
