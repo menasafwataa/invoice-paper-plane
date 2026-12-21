@@ -37,7 +37,16 @@ import { isNegativeStock, stockAlertCounts, stockAlertLabel, stockAlertSentence,
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
 import { baseToTyped, countLine, keptOnly, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
-import { traceStocktake } from "@/lib/stocktake-trace";
+import { readStocktakeTrace, traceStocktake } from "@/lib/stocktake-trace";
+import {
+  readStocktakeHistory,
+  recordStocktake,
+  restorePlan,
+  restoreSummary,
+  seedFromTrace,
+  writeStocktakeHistory,
+  type StocktakeRecord,
+} from "@/lib/stocktake-history";
 import { noteScreenCost } from "@/lib/screen-cost";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { readSavedEntryNamed } from "@/lib/offline-cache";
@@ -247,6 +256,13 @@ function InventoryBody() {
       toast.error(t("تعذر تحديث {n} صنف — الكميات لسه على الشاشة، اعتمد تاني", { n: String(failedIds.size) }));
       return;
     }
+    recordStocktake({
+      id: `c-${Date.now()}`,
+      at: Date.now(),
+      items: changes
+        .filter((p) => !failedIds.has(p.id))
+        .map((p) => ({ id: p.id, name: String(p.name), qty: Number(counts[p.id] ?? 0), systemQty: Number(p.qty) })),
+    });
     setCounts({});
     setBases({});
     setUnits({});
@@ -446,6 +462,7 @@ function InventoryBody() {
           {saving ? t("جارٍ الحفظ...") : stocktake ? t("اعتماد الجرد") : t("بدء جرد المخزون")}
         </Button>
       )}
+      {isAdmin && <StocktakeHistoryPanel products={products} />}
       <Button className="mt-3 w-full" variant="info" onClick={print} disabled={products.length === 0}>
         <Printer />  {t("طباعة تقرير المخزون")}
       </Button>
@@ -645,6 +662,114 @@ function Stat({ label, value, danger }: { label: string; value: ReactNode; dange
     <div className={`rounded-xl border bg-card p-3 text-center shadow-card ${danger ? "border-destructive" : "border-border"}`}>
       <p className="text-[11px] text-muted-foreground">{label}</p>
       <p className={`mt-1 text-base font-bold ${danger ? "text-destructive" : ""}`}>{value}</p>
+    </div>
+  );
+}
+
+/**
+ * **الجردات السابقة** (٢١ ديسمبر ٢٠٢٦، مينا): كل جردة اتعملت محفوظة بالوقت وأصنافها والأرقام
+ * اللي اتكتبت فيها، وتقدر ترجّعها بضغطة. الاسترجاع بيكتب جرد عادي على الجهاز وبيدخل الطابور،
+ * وبيوري الأول إيه اللي هيتغيّر من كام لكام قبل ما يوافق.
+ */
+function StocktakeHistoryPanel({ products }: { products: Product[] }) {
+  const qc = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [rows, setRows] = useState<StocktakeRecord[]>([]);
+  const [picked, setPicked] = useState<StocktakeRecord | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    let list = readStocktakeHistory();
+    if (!list.length) {
+      const seeded = seedFromTrace(readStocktakeTrace());
+      if (seeded.length) {
+        writeStocktakeHistory(seeded);
+        list = seeded;
+      }
+    }
+    setRows([...list].sort((a, b) => b.at - a.at));
+  }, []);
+
+  const plan = picked ? restorePlan(picked, products) : [];
+
+  const restore = async () => {
+    if (!picked || plan.length === 0) return;
+    setBusy(true);
+    try {
+      const batch = plan.map((r) => ({
+        op: "stock_count" as const,
+        clientId: `rc-${Date.now().toString(36)}-${r.id.slice(0, 6)}`,
+        args: { id: r.id, qty: r.to, base: r.from, warehouseId: null },
+      }));
+      await writeOrQueueAll(batch);
+      await rememberLocalProductQtys(storedUserId() ?? "", new Map(plan.map((r) => [r.id, r.to] as const)));
+      qc.setQueryData<Product[]>(productsQuery().queryKey, (old) =>
+        old ? old.map((p) => {
+          const hit = plan.find((r) => r.id === p.id);
+          return hit ? { ...p, qty: hit.to } : p;
+        }) : old,
+      );
+      toast.success(t("اترجّع الجرد ({n} صنف)", { n: String(plan.length) }));
+      setPicked(null);
+      load();
+    } catch {
+      toast.error(t("تعذر استرجاع الجرد — الكميات ما اتغيّرتش"));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-2">
+      <Button
+        variant="ghost"
+        size="sm"
+        className="w-full"
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next) load();
+        }}
+      >
+        {t("الجردات السابقة")}
+      </Button>
+      {open && (
+        <div className="mt-1 rounded-xl border border-border bg-muted/30 p-2.5 text-xs">
+          {rows.length === 0 ? (
+            <p className="text-muted-foreground">{t("مفيش جردات محفوظة على الجهاز")}</p>
+          ) : (
+            <div className="space-y-1">
+              {rows.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-start ${picked?.id === r.id ? "bg-primary/10" : ""}`}
+                  onClick={() => setPicked(picked?.id === r.id ? null : r)}
+                >
+                  <span dir="ltr">{new Date(r.at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</span>
+                  <span className="font-semibold">{t("{n} صنف", { n: String(r.items.length) })}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {picked && (
+            <div className="mt-2 rounded-lg border border-border bg-background p-2">
+              <p className="font-bold">{restoreSummary(plan)}</p>
+              <div className="mt-1 max-h-40 space-y-0.5 overflow-auto">
+                {plan.slice(0, 50).map((r) => (
+                  <div key={r.id} className="flex items-center justify-between gap-2 text-muted-foreground">
+                    <span>{r.name}</span>
+                    <span className="tabular-nums" dir="ltr">{r.from} → {r.to}</span>
+                  </div>
+                ))}
+              </div>
+              <Button className="mt-2 w-full" size="sm" onClick={() => void restore()} disabled={busy || plan.length === 0}>
+                {busy ? t("جارٍ الاسترجاع...") : t("رجّع الجرد ده ({n} صنف)", { n: String(plan.length) })}
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
