@@ -19,7 +19,7 @@ const screen = stripComments(readFileSync(resolve(process.cwd(), "src/routes/_au
 describe("خانة الجرد والصفر", () => {
   it("الصفر بيفضل مكتوب لما الصنف اتعدّ صفر", () => {
     // `emptyWhenZero` مربوط بغياب العدّ، مش بقيمته
-    const wiring = [...screen.matchAll(/emptyWhenZero=\{([^}]*)\}/g)].map((m) => m[1].trim());
+    const wiring = [...screen.matchAll(/emptyWhenZero=\{([^}]*)\}/g)].map((m) => (m[1] ?? "").trim());
     expect(wiring.length, "خانة الجرد لازم تحدّد emptyWhenZero صراحة").toBeGreaterThan(0);
     for (const expr of wiring) {
       expect(expr, "الخانة بتتفرّغ على الصفر — الصفر عدّ مش فراغ").not.toMatch(/===\s*0\b/);
