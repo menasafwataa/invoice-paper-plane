@@ -95,6 +95,7 @@ import { invoicesQuery, partiesQuery } from "@/lib/data";
 import { readWrites } from "@/lib/write-queue";
 import { openWhatsapp, rememberLogoFile } from "@/lib/share";
 import { navReport, navStats, readNavList, type NavEntry } from "@/lib/nav-timing";
+import { readAppMemory, readPeak } from "@/lib/memory-usage";
 import { openExternal } from "@/lib/native-bridge";
 import { featureUnlocked } from "@/lib/license";
 import { PUBLIC_ORDER_LIVE, publicOrderLink } from "@/lib/public-order";
@@ -283,6 +284,19 @@ function NavTimingPanel() {
     const used = mem?.usedJSHeapSize;
     return typeof used === "number" ? Math.round((used / 1024 / 1024) * 10) / 10 : null;
   })();
+  const [pss, setPss] = useState<number | null>(null);
+  const [peak, setPeak] = useState<number>(() => readPeak());
+  useEffect(() => {
+    let alive = true;
+    void readAppMemory().then((mb) => {
+      if (!alive || mb === null) return;
+      setPss(mb);
+      setPeak(readPeak());
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(report);
@@ -306,6 +320,18 @@ function NavTimingPanel() {
           <span className="text-muted-foreground">{t("ذاكرة مستخدمة")}</span>
           <span className="font-semibold tabular-nums" dir="ltr">
             {heap === null ? t("المتصفح مش بيقولها") : `${heap} MB`}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-muted-foreground">{t("ذاكرة البرنامج")}</span>
+          <span className="font-semibold tabular-nums" dir="ltr">
+            {pss === null ? t("مش متاحة برّه التطبيق") : `${pss} MB`}
+          </span>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-muted-foreground">{t("أعلى ذاكرة من آخر فتحة")}</span>
+          <span className="font-semibold tabular-nums" dir="ltr">
+            {peak > 0 ? `${peak} MB` : t("—")}
           </span>
         </div>
         {loaded.perList.map((l) => (
