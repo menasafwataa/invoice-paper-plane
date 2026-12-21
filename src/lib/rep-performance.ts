@@ -14,6 +14,7 @@
  * كل الدوال نقيّة: صفوف محفوظة على الجهاز داخلة، أرقام خارجة. مفيش سيرفر في الطريق.
  */
 
+import { buildReport } from "./accounting";
 import { cairoDay } from "./cairo-time";
 import { invoiceCash, paymentCash } from "./rep-settlement";
 import type { Invoice, Payment } from "./types";
@@ -113,14 +114,15 @@ export function repPerformance(input: PerformanceInput): RepPerformance[] {
     } else if (inv.invoice_type === "sale_return") {
       r.returns += Number(inv.total) || 0;
     }
-    // نفس دالة كاش المبيعات اللي شاشة العهدة بتستخدمها، عشان الرقمين ما يختلفوش.
-    const ref = (inv as { ref_invoice_id?: string | null }).ref_invoice_id;
-    r.collected += invoiceCash(inv, ref ? byId.get(ref) ?? null : null);
   }
-  for (const p of input.payments) {
-    if (!p.created_by) continue;
-    if (!inWindow(p.created_at, input.fromDay, input.toDay)) continue;
-    row(p.created_by).collected += paymentCash(p);
+  for (const id of input.memberIds) {
+    const mine = input.invoices.filter((inv) => inv.created_by === id && inWindow(inv.created_at, input.fromDay, input.toDay));
+    const myPayments = input.payments.filter((p) => p.created_by === id && inWindow(p.created_at, input.fromDay, input.toDay));
+    const report = buildReport(mine as Invoice[], [], [], "all", new Date(), myPayments as Payment[]);
+    const r = row(id);
+    r.sales = report.sales;
+    r.returns = report.returns;
+    r.collected = report.cashIn;
   }
 
   const out = input.memberIds.map((id) => byMember.get(id)!);
