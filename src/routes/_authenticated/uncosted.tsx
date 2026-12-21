@@ -4,8 +4,9 @@ import { useMemo } from "react";
 import { settingsQuery } from "@/lib/data";
 import { Money } from "@/components/app/Money";
 import { formatQty } from "@/lib/format";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChevronLeft } from "lucide-react";
+import { LIST_PAGE, hasMore, windowOf } from "@/lib/list-window";
 import { invoicesWithLinesSinceQuery, productsQuery } from "@/lib/data";
 import { usePendingInvoices } from "@/lib/pending";
 import { normalizeArabicName } from "@/lib/party-search";
@@ -101,6 +102,22 @@ function UncostedPageBody() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<UncostedSort>("name");
+  // **٥٠ صف وبس في أول رسم**، والباقي مع السحب (٢١ ديسمبر ٢٠٢٦): القايمة كانت بترسم كل الأصناف مرة
+  // واحدة، وده بيتحسّ بطء على جهاز فيه آلاف الأصناف. نفس نمط الأصناف والعملاء.
+  const [shown, setShown] = useState(LIST_PAGE);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShown((n) => n + LIST_PAGE);
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shown]);
   const costFill = useCostBackfill();
 
   // الحساب بيمشي على كل فاتورة وكل بند (عند مينا ١٠ آلاف فاتورة و٦٠ ألف بند): من غير `useMemo`
@@ -157,7 +174,7 @@ function UncostedPageBody() {
         ))}
       </div>
       <div className="mt-3 space-y-2">
-        {list.map((r) => (
+        {windowOf(list, shown).map((r) => (
           <Link
             key={r.productId ?? r.name}
             to="/products"
@@ -173,6 +190,11 @@ function UncostedPageBody() {
             <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
           </Link>
         ))}
+        {hasMore(list.length, shown) && (
+          <div ref={moreRef} className="py-2 text-center text-xs text-muted-foreground" data-testid="uncosted-more">
+            {t("معروض {a} من {b} — اسحب لتحميل الباقي", { a: String(Math.min(shown, list.length)), b: String(list.length) })}
+          </div>
+        )}
         {list.length === 0 && <EmptyState>{t("مفيش أصناف من غير تكلفة في الفترة دي")}</EmptyState>}
       </div>
     </div>
