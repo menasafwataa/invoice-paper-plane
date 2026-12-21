@@ -36,6 +36,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(LicenseStorePlugin.class);
         registerPlugin(AppUpdatePlugin.class);
         registerPlugin(RemindersPlugin.class);
+        registerPlugin(MemoryPlugin.class);
         super.onCreate(savedInstanceState);
 
         // The app's own pages come from https://localhost while the data lives on another host, so
