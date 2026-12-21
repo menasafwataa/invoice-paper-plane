@@ -6,7 +6,7 @@ import { useEffect, useState, type ReactNode, useMemo } from "react";
 import { toast } from "sonner";
 import { FileDown, MessageCircle, Pencil, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
-import { writeOrQueue } from "@/lib/write-queue";
+import { writeOrQueue, writeOrQueueAll } from "@/lib/write-queue";
 import { useAllowed } from "@/components/app/NotAllowed";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
@@ -464,9 +464,10 @@ function InvoiceDetail() {
        * للمخزون)، والمرتجع اللي لسه على الجهاز بيتشال من الطابور. لو واحد منهم فشل، الفاتورة
        * ما بتتمسحش — عشان ما نسيبهاش مرتجع بيشاور على فاتورة مش موجودة.
        */
-      for (const ret of returns) {
-        await writeOrQueue({ op: "invoice_delete", args: { id: ret.id } });
-        forgetInvoice(qc, ret.id);
+      // كل المرتجعات في نداء واحد بدل قراءة/كتابة الطابور لكل مرتجع.
+      if (returns.length > 0) {
+        await writeOrQueueAll(returns.map((ret) => ({ op: "invoice_delete" as const, args: { id: ret.id } })));
+        for (const ret of returns) forgetInvoice(qc, ret.id);
       }
       for (const ret of queuedReturns) {
         await discardPending(ret.localId ?? ret.id);

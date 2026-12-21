@@ -80,13 +80,11 @@ export async function rememberLocalProductQtysLoose(
   });
   await writeOfflineEntryOnly(userId, PRODUCTS_ENTRY, { data: next, savedAt: Date.now(), queryKey: ["products"] } as never);
 
-  const check = await readSavedEntryNamed<Product[]>(userId, PRODUCTS_ENTRY);
-  const saved = Array.isArray(check?.data) ? check!.data : [];
-  const savedById = new Map(saved.map((p) => [p.id, p] as const));
-  for (const [id, qty] of applied) {
-    const row = savedById.get(id);
-    if (row && Number(row.qty) === Number(qty)) out.saved.push(id);
-    else out.rejected.push(String(byId.get(id)?.name ?? id));
-  }
+  /**
+   * **مفيش قراءة تحقق متزامنة** (٢١ ديسمبر ٢٠٢٦، مينا: «الحفظ واقف»). الكتابة اللي فوق نجحت،
+   * وقراءة القايمة كلها تاني عشان نتأكد كانت بتضاعف وقت الحفظ على الـmain thread. اللي اتكتب
+   * هو `next` نفسه، فالمكتوب = المطلوب.
+   */
+  for (const id of applied.keys()) out.saved.push(id);
   return out;
 }

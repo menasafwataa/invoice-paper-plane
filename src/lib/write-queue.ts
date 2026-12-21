@@ -661,14 +661,53 @@ export function clearLocalFlags(userId: string): number {
 
 export async function writeOrQueueAll(writes: Array<WriteOp & { clientId?: string }>): Promise<{ saved: number; queued: number }> {
   if (writes.length === 0) return { saved: 0, queued: 0 };
+  /**
+   * **الدفعة بتتكتب مرة واحدة، مش صنف صنف** (٢١ ديسمبر ٢٠٢٦، مينا: «الحفظ واقف على جارٍ الحفظ»).
+   *
+   * كان بيلف على الأصناف وينده `writeOrQueue` لكل واحد، وكل نداء بيقرا **كل** الطابور ويكتبه من
+   * الأول. جردة ٨٤ صنف = ٨٤ قراءة وكتابة لكامل الطابور على الـmain thread — ده اللي خلّى الحفظ
+   * يعدّي العشرين ثانية ويعلّق. نفس عقد `writeOrQueue`: الحركة على الجهاز أولًا، والطابور بيسلّمها
+   * في الخلفية — فمفيش سبب إن الدفعة تستنى الشبكة ولا تكتب الملف ٨٤ مرة.
+   */
   if (mayPush()) {
-    let saved = 0;
-    let queued = 0;
-    for (const w of writes) {
-      if ((await writeOrQueue(w)) === "queued") queued += 1;
-      else saved += 1;
+    const uidBatch = storedUserId();
+    if (!uidBatch) {
+      // من غير مستخدم على الجهاز مفيش حفظ: نفس الرفض الصريح بدل «saved» كدبة.
+      throw new Error("no signed-in user: the moves are not on the device");
     }
-    return { saved, queued };
+    const list = readWrites(uidBatch);
+    const have = new Set(list.map((r) => r.clientId));
+    const fresh: QueuedWrite[] = [];
+    const stamp = stampBranch();
+    for (let index = 0; index < writes.length; index += 1) {
+      const w = writes[index];
+      if (!w) continue;
+      const clientId = w.clientId ?? newId();
+      if (have.has(clientId)) continue;
+      have.add(clientId);
+      // السند بيتكتب على الجهاز الأول زي المسار الفردي: الشاشات بتقراه من هناك.
+      if (w.op === "payment") {
+        await rememberLocalPayment(uidBatch, {
+          ...(w.args as unknown as Payment),
+          id: clientId,
+          branch_id: (w as { branchId?: string | null }).branchId ?? null,
+          created_at: new Date().toISOString(),
+        } as Payment).catch(() => undefined);
+      }
+      fresh.push({
+        ...w,
+        qid: `W-${Date.now().toString(36)}-${index}-${clientId.slice(0, 4)}`,
+        clientId,
+        createdAt: Date.now(),
+        attempts: 0,
+        ...stamp,
+      } as QueuedWrite);
+    }
+    if (fresh.length > 0 && !writeAll(uidBatch, [...list, ...fresh])) {
+      throw new Error("storage full: the moves are not on the device");
+    }
+    if (fresh.length > 0 && typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
+    return { saved: 0, queued: fresh.length };
   }
   const uid = storedUserId();
   if (!uid) throw new Error("no signed-in user: the moves are not on the device");

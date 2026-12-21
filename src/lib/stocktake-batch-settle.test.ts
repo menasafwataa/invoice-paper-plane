@@ -36,6 +36,23 @@ describe("الجرد: دفعة واحدة، والصفوف بتقرا من ال�
     setItem.mockRestore();
   });
 
+  it("نفس الدفعة وهي ONLINE: كتابة واحدة برضه، ومفيش نداء سيرفر في المسار", async () => {
+    setLocalOnly(false);
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const writes = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({
+      op: "stock_count" as const,
+      clientId: `on${n}`,
+      args: { id: `p${n}`, qty: 3, base: 0, warehouseId: null },
+    }));
+    const out = await writeOrQueueAll(writes);
+    const queueWrites = setItem.mock.calls.filter(([key]) => String(key).startsWith("owrites-v1:"));
+    // صنف صنف كان بيكتب الملف ٨ مرات؛ دفعة واحدة = مرة.
+    expect(queueWrites.length).toBe(1);
+    expect(out.queued).toBe(8);
+    expect(readWrites(UID).filter((w) => w.op === "stock_count")).toHaveLength(8);
+    setItem.mockRestore();
+  });
+
   it("نفس الدفعة تاني ما بتكررش", async () => {
     const writes = [{ op: "stock_count" as const, clientId: "c1", args: { id: "p1", qty: 0, base: -27, warehouseId: null } }];
     await writeOrQueueAll(writes);
@@ -44,4 +61,21 @@ describe("الجرد: دفعة واحدة، والصفوف بتقرا من ال�
   });
 
 
+});
+
+describe("حفظ دفعة كبيرة: رقم، مش إحساس", () => {
+  it("٢٠٠ عنصر في أقل من ٣٠٠ مللي (ONLINE)", async () => {
+    setLocalOnly(false);
+    const writes = Array.from({ length: 200 }, (_, n) => ({
+      op: "stock_count" as const,
+      clientId: `perf${n}`,
+      args: { id: `p${n}`, qty: n, base: 0, warehouseId: null },
+    }));
+    const t0 = performance.now();
+    const out = await writeOrQueueAll(writes);
+    const ms = performance.now() - t0;
+    expect(out.queued).toBe(200);
+    expect(readWrites(UID).filter((w) => w.op === "stock_count")).toHaveLength(200);
+    expect(ms).toBeLessThan(300);
+  });
 });

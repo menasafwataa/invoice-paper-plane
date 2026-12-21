@@ -46,7 +46,7 @@ import {applyQueuedInvoiceWrites,
 import { t } from "@/lib/i18n";
 import { settleSave, saveFailureReason } from "@/lib/save-deadline";
 import { cairoDay } from "@/lib/cairo-time";
-import { writeOrQueue } from "@/lib/write-queue";
+import { writeOrQueueAll, writeOrQueue } from "@/lib/write-queue";
 import { PAY_METHODS } from "@/lib/pay-methods";
 import { settleWithin } from "@/lib/prefetch";
 import { useDenied } from "@/components/app/NotAllowed";
@@ -506,10 +506,9 @@ function StatementBody() {
     try {
       // A split voucher goes as one document: every part of it is removed, never one of them.
       const doomed = voucherParts(p);
-      let queued = false;
-      for (const part of doomed) {
-        if ((await writeOrQueue({ op: "payment_delete", args: { id: part.id } })) === "queued") queued = true;
-      }
+      // كل أجزاء السند في نداء واحد: الدفعة كانت بتقرا الطابور كله وتكتبه لكل جزء.
+      const outcome = await writeOrQueueAll(doomed.map((part) => ({ op: "payment_delete" as const, args: { id: part.id } })));
+      const queued = outcome.queued > 0;
       const gone = new Set(doomed.map((x) => x.id));
       qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => !gone.has(x.id)));
       void qc.invalidateQueries({ queryKey: ["payments"] });
