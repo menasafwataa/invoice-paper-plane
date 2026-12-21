@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, ChevronLeft, Lock, MessageCircle, MessageCircleOff } from "lucide-react";
+import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { agingBuckets, type Aging } from "@/lib/accounting";
@@ -114,6 +115,21 @@ function RemindersLoaded() {
   }, [customers, invoices, payments]);
   const list = useMemo(() => todayReminders(rows), [rows]);
   const [prefs, setPrefs] = useState(readPrefs);
+  // **٥٠ صف في أول رسم والباقي مع السحب** (٢١ ديسمبر ٢٠٢٦): القايمة كانت بترسم كل العملاء مرة واحدة.
+  const [shown, setShown] = useState(LIST_PAGE);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShown((n) => nextWindow(n, list.length));
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shown, list.length]);
   const unlocked = featureUnlocked("advancedReports");
 
   // المنبّه اليومي بيتظبط بالعدد الحالي كل ما الشاشة تفتح — عشان الإشعار ما يقولش رقم قديم،
@@ -199,7 +215,7 @@ function RemindersLoaded() {
         </EmptyState>
       ) : (
         <div className="space-y-2">
-          {list.map((row) => (
+          {windowOf(list, shown).map((row) => (
             <div key={row.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-2.5 shadow-card">
               <Link to="/statement/$kind/$id" params={{ kind: "customer", id: row.id }} className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{row.name}</p>
@@ -222,6 +238,11 @@ function RemindersLoaded() {
               )}
             </div>
           ))}
+          {hasMore(list.length, shown) && (
+            <div ref={moreRef} className="py-2 text-center text-xs text-muted-foreground" data-testid="reminders-more">
+              {t("معروض {a} من {b} — اسحب لتحميل الباقي", { a: String(Math.min(shown, list.length)), b: String(list.length) })}
+            </div>
+          )}
         </div>
       )}
       <p className="mt-3 text-[11px] text-muted-foreground">
