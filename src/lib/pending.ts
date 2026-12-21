@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
 import type { DocCounts, ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
@@ -371,11 +371,60 @@ export function pendingInvoiceParties(
   return out;
 }
 
+/** الحركات اللي بتخص قايمة الحسابات. */
+const isPartyWrite = (w: QueuedWrite): boolean => w.op === "party" || w.op === "party_delete";
+
+/** الحركات اللي بتخص قايمة الأصناف. */
+const isProductWrite = (w: QueuedWrite): boolean =>
+  w.op === "product" || w.op === "product_delete" || w.op === "product_stop" || w.op === "product_categories";
+
+/**
+ * الحركات اللي كانت في الطابور ومبقتش فيه: وصلت السيرفر (أو اتشالت).
+ *
+ * دالة نقية، عشان القاعدة تتحاكم لوحدها من غير رسمة.
+ */
+export function landedWrites(
+  before: QueuedWrite[],
+  after: QueuedWrite[],
+  isMine: (w: QueuedWrite) => boolean,
+): string[] {
+  const now = new Set(after.filter(isMine).map((w) => w.clientId));
+  return before
+    .filter(isMine)
+    .filter((w) => !now.has(w.clientId))
+    .map((w) => w.clientId);
+}
+
+/**
+ * **الصف اللي اتشال من الطابور لازم القايمة تقرا تاني عشان تلاقيه** (٢١ ديسمبر ٢٠٢٦).
+ *
+ * العيب اللي ده بيقفله: على جهاز جديد، أول عميل بيتحفظ، الصف بيبان «بانتظار الإرسال» من الطابور،
+ * وبعد لحظة الطابور بيبعته ويفضى. ساعتها `applyQueuedPartyWrites` مبقتش تضيفه، وقراءة القايمة
+ * القديمة (staleTime ٣٠ ثانية) لسه فاضية ⇒ الشاشة ترجع «معروض ٠ من ٠ — لا توجد بيانات» والعميل
+ * موجود على السيرفر. القياس: ٢١ ديسمبر، حساب جديد، القايمة ٠ من ٠ والسيرفر فيه الصفين.
+ *
+ * القاعدة: الحركة اللي بتخرج من الطابور = فيه صف جديد على السيرفر، فالقايمة تتقرا من جديد.
+ */
+export function useRefreshWhenLanded(isMine: (w: QueuedWrite) => boolean, key: string): void {
+  const qc = useQueryClient();
+  const writes = usePendingWrites();
+  const seen = useRef<QueuedWrite[] | null>(null);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = writes;
+    // أول رسمة: مفيش "قبل" نقارن بيه. القايمة ببتدي قراءتها بنفسها.
+    if (!before) return;
+    if (landedWrites(before, writes, isMine).length === 0) return;
+    void qc.invalidateQueries({ queryKey: [key] });
+  }, [writes, qc, key, isMine]);
+}
+
 /** Every account, including the ones still on the device. What the accounts screen reads. */
 export function usePartiesWithPending(kind: PartyKind): Party[] {
   const { data } = useSuspenseQuery(partiesQuery(kind));
   const writes = usePendingWrites();
   const queue = usePendingQueue();
+  useRefreshWhenLanded(isPartyWrite, kind);
   return useMemo(
     () => [...pendingInvoiceParties(queue, data, kind), ...applyQueuedPartyWrites(data, writes, kind)],
     [data, writes, queue, kind],
@@ -1733,6 +1782,7 @@ export function useProductsWithPending(): Product[] {
   const queue = usePendingQueue();
   const pending = useMemo(() => pendingAsInvoices(queue), [queue]);
   const writes = usePendingWrites();
+  useRefreshWhenLanded(isProductWrite, "products");
   return useMemo(
     () =>
       applyPendingSalePrices(
