@@ -3,6 +3,26 @@ import { markLocalDbBlocked } from "./local-db-flags";
 import { readDeviceSnapshot } from "./local-db-migrate";
 import type { SnapshotForDb } from "./local-db";
 import type { Invoice } from "./types";
+import { isNativeApp } from "./native-bridge";
+import { adoptNativeEngine } from "./local-db-native";
+
+const NATIVE_REFUSED_KEY = "native-db-refused:v1";
+
+function nativeRefused(): boolean {
+  try {
+    return localStorage.getItem(NATIVE_REFUSED_KEY) === "1";
+  } catch {
+    return true;
+  }
+}
+
+function noteNativeRefused(): void {
+  try {
+    localStorage.setItem(NATIVE_REFUSED_KEY, "1");
+  } catch {
+    return;
+  }
+}
 
 /**
  * **قاعدة الجهاز للجلسة الواحدة** (٢٠ ديسمبر ٢٠٢٦): كل شاشة هتقرا من القاعدة بتشترك في نفس البناء —
@@ -36,7 +56,15 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
         const client = createLocalDbClient();
         await client.init(snapshot);
         started.client = client;
-        return client;
+        if (isNativeApp() && !nativeRefused()) {
+          const native = await adoptNativeEngine({
+            reference: client,
+            snapshot,
+            onRefused: () => noteNativeRefused(),
+          });
+          if (native) started.client = native;
+        }
+        return started.client;
       } catch {
         await markLocalDbBlocked(userId, { reason: "error" }).catch(() => undefined);
         return null;
