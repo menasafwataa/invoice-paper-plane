@@ -76,9 +76,12 @@ export function queuedTransferMovements(writes: QueuedWrite[]): StockMovement[] 
  * warehouses screen and the branch figure on the stock screen — kept the number from before: two
  * screens, two quantities for the same item, exactly the defect he hates most.
  */
-export function queuedCountMovements(writes: QueuedWrite[]): StockMovement[] {
+export function queuedCountMovements(writes: QueuedWrite[], loggedClientIds?: ReadonlySet<string>): StockMovement[] {
   return writes
     .filter((w): w is Extract<QueuedWrite, { op: "stock_count" }> => w.op === "stock_count")
+    // **الحركة اللي اتسجلت في سجل الجهاز ما بتتحسبش تاني من الطابور** (٢١ ديسمبر ٢٠٢٦): الجرد بقى
+    // ليه حركة دايمة، فحسابها من الطابور كمان بيضاعف الفرق.
+    .filter((w) => !(loggedClientIds && w.clientId && loggedClientIds.has(w.clientId)))
     .flatMap((w) => {
       const after = Number(w.args.qty) || 0;
       const before = Number(w.args.base ?? w.args.qty) || 0;

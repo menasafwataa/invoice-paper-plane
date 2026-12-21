@@ -17,6 +17,7 @@ import { usePendingStockCounts, useProductsWithPending, useWarehousesWithPending
 import { settleStocktake } from "@/lib/stock-count";
 import { rememberLocalProductQtys } from "@/lib/local-products";
 import { applyCountedQuantities } from "@/lib/count-apply";
+import { appendStockLog, countLogRow } from "@/lib/stock-log";
 import { withDeadline } from "@/lib/offline-errors";
 import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
@@ -254,6 +255,28 @@ function InventoryBody() {
         toast.error(t("تعذر تحديث {n} صنف: {names} — {why}", { n: String(names.length), names: names.slice(0, 3).join(" · "), why }));
       }
       const written = applied.saved.length;
+      /**
+       * **حركة الجرد بتتسجل على الجهاز كحركة دايمة** (٢١ ديسمبر ٢٠٢٦، قرار مينا: الرصيد = مجموع
+       * الحركات). قبل كده كانت حركتها في الطابور بس، فأول ما الـwrite يتشال الحركة تختفي والرقم
+       * يفضل — فشاشة تقول ٠ وشاشة تقول −١٢. الـ`clientId` نفسه اللي في الطابور، فما تتعدّش مرتين.
+       * فشل التسجيل ما بيفشّلش الجرد: الرقم اتكتب، والسطر بيتسجل في المحاولة اللي بعدها.
+       */
+      if (applied.saved.length > 0) {
+        const savedSet = new Set(applied.saved);
+        const rows = changes
+          .filter((p) => savedSet.has(p.id))
+          .map((p) =>
+            countLogRow({
+              id: `cnt-${countIds.current.get(p.id) ?? p.id}`,
+              productId: p.id,
+              before: Number(before.get(p.id) ?? 0),
+              after: Number(counts[p.id] ?? 0),
+              clientId: countIds.current.get(p.id) ?? null,
+              warehouseId: countWarehouse,
+            }),
+          );
+        await appendStockLog(uid ?? "", rows).catch(() => undefined);
+      }
       const after = await withDeadline(readSavedEntryNamed<Product[]>(uid ?? "", "products").catch(() => undefined), 3_000).catch(() => undefined);
       const afterRows = Array.isArray(after?.data) ? after!.data : [];
       traceStocktake("after", `اتكتب ${written ?? "فشل"} · ${changes.slice(0, 3).map((p) => `${p.name}: ${Number(afterRows.find((x) => x.id === p.id)?.qty)}`).join(" · ")}`);
