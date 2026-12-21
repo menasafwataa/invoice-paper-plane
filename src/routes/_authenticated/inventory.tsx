@@ -270,6 +270,22 @@ function InventoryBody() {
     // Online: refetch. Offline: write the list to the device - invalidating there left the products
     // screen on the quantity from before the count while the stock screen already showed the new one.
     await withDeadline(settleStocktake(qc, await currentUserId()), 4_000).catch(() => undefined);
+    /**
+     * **الجردة بتتسجل مهما حصل** (٢١ ديسمبر ٢٠٢٦، مينا): التسجيل كان بعد `return` بتاع الفشل، فأي صنف
+     * ما اتكتبش كان بيمنع تسجيل الجردة كلها — يعني جردة كاملة تضيع من السجل. الكميات كلها في الطابور
+     * أصلاً، فالسجل بيتكتب هنا لكل الأصناف، والفاشل بيتعلّم.
+     */
+    recordStocktake({
+      id: `c-${Date.now()}`,
+      at: Date.now(),
+      items: changes.map((p) => ({
+        id: p.id,
+        name: String(p.name),
+        qty: Number(counts[p.id] ?? 0),
+        systemQty: Number(p.qty),
+        ...(failedIds.has(p.id) ? { failed: true } : {}),
+      })),
+    });
     if (failedIds.size > 0) {
       // اللي فشل بس هو اللي بيفضل معدود؛ الباقي اتسجل وبيتمسح.
       setCounts((c) => keptOnly(c, failedIds));
@@ -279,13 +295,6 @@ function InventoryBody() {
       toast.error(t("تعذر تحديث {n} صنف — الكميات لسه على الشاشة، اعتمد تاني", { n: String(failedIds.size) }));
       return;
     }
-    recordStocktake({
-      id: `c-${Date.now()}`,
-      at: Date.now(),
-      items: changes
-        .filter((p) => !failedIds.has(p.id))
-        .map((p) => ({ id: p.id, name: String(p.name), qty: Number(counts[p.id] ?? 0), systemQty: Number(p.qty) })),
-    });
     setCounts({});
     setBases({});
     setUnits({});

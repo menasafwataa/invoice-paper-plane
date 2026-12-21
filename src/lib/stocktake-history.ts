@@ -5,6 +5,8 @@ export interface StocktakeItem {
   qty: number;
   /** رقم النظام وقت الجرد، للعرض في الملخص. */
   systemQty: number;
+  /** الصنف اللي ما اتكتبش على قائمة الجهاز وقت الاعتماد — الجردة بتتسجل برضه. */
+  failed?: boolean;
 }
 
 export interface StocktakeRecord {
