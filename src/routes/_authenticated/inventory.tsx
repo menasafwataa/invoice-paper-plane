@@ -15,7 +15,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { productsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { usePendingStockCounts, useProductsWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { settleStocktake } from "@/lib/stock-count";
-import { rememberLocalProductQtys, rememberLocalProductQtysLoose } from "@/lib/local-products";
+import { rememberLocalProductQtys } from "@/lib/local-products";
+import { applyCountedQuantities } from "@/lib/count-apply";
 import { withDeadline } from "@/lib/offline-errors";
 import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
@@ -236,27 +237,23 @@ function InventoryBody() {
         for (const p of changes) failedIds.add(p.id);
       }
       const uid = storedUserId();
-      const loose = await withDeadline(
-        rememberLocalProductQtysLoose(uid ?? "", new Map(changes.map((p) => [p.id, Number(counts[p.id])] as const))),
-        20_000,
-      ).catch(() => null);
-      if (loose === null) {
-        for (const p of changes) failedIds.add(p.id);
-      } else {
-        const rejectedNames = new Set([...loose.missing, ...loose.rejected]);
-        for (const p of changes) {
-          if (loose.missing.includes(p.id) || loose.rejected.includes(String(p.name)) || rejectedNames.has(p.id)) failedIds.add(p.id);
-        }
-        const names = changes.filter((p) => failedIds.has(p.id)).map((p) => String(p.name));
-        if (names.length > 0) {
-          const why = loose.missing.includes(changes.find((p) => failedIds.has(p.id))?.id ?? "")
+      const applied = await applyCountedQuantities(
+        uid ?? "",
+        new Map(changes.map((p) => [p.id, Number(counts[p.id])] as const)),
+        new Map(changes.map((p) => [p.id, String(p.name)] as const)),
+      );
+      for (const bad of applied.failed) failedIds.add(bad.id);
+      if (applied.failed.length > 0) {
+        const names = applied.failed.map((f) => f.name);
+        const why = applied.timedOut
+          ? "الحفظ خد وقت أطول من المسموح"
+          : applied.failed.some((f) => f.reason === "missing")
             ? "الصنف مش في قائمة الجهاز"
             : "الكمية مرفوضة";
-          traceStocktake("after", `فشل ${names.length}: ${names.slice(0, 5).join(" · ")} — ${why}`);
-          toast.error(t("تعذر تحديث {n} صنف: {names} — {why}", { n: String(names.length), names: names.slice(0, 3).join(" · "), why }));
-        }
+        traceStocktake("after", `فشل ${names.length}: ${names.slice(0, 5).join(" · ")} — ${why}`);
+        toast.error(t("تعذر تحديث {n} صنف: {names} — {why}", { n: String(names.length), names: names.slice(0, 3).join(" · "), why }));
       }
-      const written = loose === null ? null : loose.saved.length;
+      const written = applied.saved.length;
       const after = await withDeadline(readSavedEntryNamed<Product[]>(uid ?? "", "products").catch(() => undefined), 3_000).catch(() => undefined);
       const afterRows = Array.isArray(after?.data) ? after!.data : [];
       traceStocktake("after", `اتكتب ${written ?? "فشل"} · ${changes.slice(0, 3).map((p) => `${p.name}: ${Number(afterRows.find((x) => x.id === p.id)?.qty)}`).join(" · ")}`);
