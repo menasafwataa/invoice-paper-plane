@@ -72,8 +72,25 @@ describe("مسار الاعتماد في الشاشة (نصي)", () => {
     expect(src).toContain("} finally {\n      setSaving(false);\n    }");
   });
 
-  it("الكتابة على قايمة الأصناف مرة واحدة بمهلة", () => {
-    expect(src).toContain("rememberLocalProductQtys(uid ?? \"\", new Map(changes.map");
-    expect(src).toContain("8_000,");
+  const body = src.split("\n").filter((l) => !/^\s*import\b/.test(l)).join("\n");
+
+  it("مفيش كتابة على قايمة الأصناف جوه onChange أو مع كل ضغطة", () => {
+    const handlers = body.split("onChange").slice(1);
+    expect(handlers.length).toBeGreaterThan(0);
+    for (const h of handlers) {
+      expect(h.slice(0, 400)).not.toContain("rememberLocalProductQtys");
+    }
+  });
+
+  it("كتابة واحدة لقايمة الأصناف عند الاعتماد بمهلة ٢٠ ثانية", () => {
+    const loose = body.match(/rememberLocalProductQtysLoose\(/g) ?? [];
+    const strict = body.match(/\brememberLocalProductQtys\(/g) ?? [];
+    expect(loose.length).toBe(1);
+    expect(strict.length).toBe(1);
+    const i = body.indexOf("rememberLocalProductQtysLoose(");
+    const window = body.slice(i, i + 400);
+    expect(window).toContain("new Map(changes.map");
+    expect(window).toContain("20_000");
+    expect(window).not.toContain("8_000");
   });
 });
