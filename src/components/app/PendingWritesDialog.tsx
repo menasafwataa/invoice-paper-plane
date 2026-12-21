@@ -37,8 +37,6 @@ export function PendingWritesDialog({
    * **في الوضع المحلي مفيش شاشة «مستند مش بيتبعت»** (٢٠ ديسمبر ٢٠٢٦، مينا): الشركة ذات المستخدم
    * الواحد مفيش فيها إرسال، فالطابور القديم ما بيتعرضش ولا بيتفتح — والمستندات نفسها ما بتتلمسش.
    */
-  if (isLocalOnly()) return null;
-
   const { data: settings } = useQuery(settingsQuery());
   const [rows, setRows] = useState<QueuedWrite[]>([]);
   const [invoices, setInvoices] = useState<QueuedInvoice[]>([]);
@@ -98,6 +96,11 @@ export function PendingWritesDialog({
       onChanged();
     }
   };
+
+  // **الشاشة دي مالهاش لازمة في الوضع المحلي** (٢٠ ديسمبر ٢٠٢٦): الشركة ذات المستخدم الواحد مفيش
+  // فيها إرسال، فالطابور القديم ما بيتعرضش. الشرط بيتقاس **بعد** الهوكس مش قبلهم: `return` قبل
+  // الهوكس بيكسر ترتيبها لو الحالة اتغيّرت بعد ما الشاشة اتفتحت.
+  if (isLocalOnly()) return null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
