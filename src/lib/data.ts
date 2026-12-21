@@ -3927,7 +3927,7 @@ export async function addWantedItem(w: {
   order_id?: string | null;
   note?: string | null;
 }): Promise<void> {
-  const { error } = await fromAny("wanted_items").insert({
+  const { data, error } = await fromAny("wanted_items").insert({
     customer_id: w.customer_id,
     customer_name: w.customer_name,
     product_id: w.product_id,
@@ -3936,8 +3936,9 @@ export async function addWantedItem(w: {
     qty: w.qty,
     order_id: w.order_id ?? null,
     note: w.note ?? null,
-  });
+  }).select("id");
   if (error) throw error;
+  rowBack<unknown>(data, "الصنف المطلوب");
 }
 
 export async function setWantedStatus(id: string, status: WantedItem["status"]): Promise<void> {
@@ -3961,8 +3962,9 @@ export async function addVisit(
   clientId?: string,
 ) {
   // The id comes from the device when the visit waited there, so a replay hits the same row.
-  const { error } = await fromAny("customer_visits").insert(clientId ? { id: clientId, ...v } : v);
+  const { data, error } = await fromAny("customer_visits").insert(clientId ? { id: clientId, ...v } : v).select("id");
   if (error) throw error;
+  rowBack<unknown>(data, "الزيارة");
 }
 
 /** Quantity promotions. Everyone in the company reads them (cached for offline); only owner/manager can change them. */
@@ -3985,8 +3987,9 @@ export async function savePromotion(p: Omit<Promotion, "id" | "created_at"> & { 
     : newId
       ? fromAny("promotions").upsert({ id: newId, ...row }, { onConflict: "id", ignoreDuplicates: true })
       : fromAny("promotions").insert(row);
-  const { error } = await q;
+  const { data, error } = await q.select("id");
   if (error) throw error;
+  rowBack<unknown>(data, "العرض");
 }
 
 export async function deletePromotion(id: string) {
@@ -4017,8 +4020,9 @@ export async function addAdvance(a: {
   amount: number;
   note: string | null;
 }) {
-  const { error } = await fromAny("rep_advances").insert(a);
+  const { data, error } = await fromAny("rep_advances").insert(a).select("id");
   if (error) throw error;
+  rowBack<unknown>(data, "العهدة");
 }
 
 export const targetsQuery = () =>
