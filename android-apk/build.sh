@@ -95,7 +95,8 @@ java -version 2>&1 | head -1
 # Tools: Capacitor, plus Bun (the app's lockfile is Bun's, so npm cannot install the app).
 echo "== tools ==" 
 npm --prefix android-apk install --no-audit --no-fund
-BUN="$PWD/android-apk/node_modules/.bin/bun"
+# **مفيش bun** (٢١ ديسمبر ٢٠٢٦): البناء كان بيعتمد على `bun` كـdependency بينزّل binary، وده أول
+# حاجة بتفشل على runner نضيف. البناء كله بقى npm: نفس الـlockfile، نفس الأمر، أداة واحدة أقل.
 
 # == نسختان من نفس الكوميت =====================================================
 # العادية (ADS=on، الافتراضي) فيها إعلانات، وأمازون (ADS=off) من غير أي إعلان: مفيش مكتبة
@@ -118,17 +119,12 @@ fi
 # Build the web app as a static copy (APK_BUILD=1 switches on the single-page shell, see
 # vite.config.ts) so the APK carries it and opens with no network.
 echo "== building the web app =="
-# **أداة واحدة مش شرط** (٢١ ديسمبر ٢٠٢٦): البناء كان بيفشل لو `bun` مش موجود أو اتشال من الـrunner،
-# من غير أي علاقة بالكود. لو مش موجود بنكمّل بـnpm بنفس الـlockfile، ونقول كده في السجل.
-if [ -x "$BUN" ]; then
-  "$BUN" install
-  RUN="$BUN"
-elif command -v npm >/dev/null 2>&1; then
-  echo "== bun is not installed here: installing and building with npm instead =="
+# **npm بس** (٢١ ديسمبر ٢٠٢٦): مفيش `bun` في المسار خالص. `npm ci` من الـlockfile، ولو القفل مش
+# متزامن بنكمّل بـ`npm install` وبنقول كده في السجل بدل ما البناء يقع على أداة واحدة.
+if command -v npm >/dev/null 2>&1; then
   npm ci --no-audit --no-fund || npm install --no-audit --no-fund
-  RUN=npm
 else
-  echo "::error::neither bun nor npm is available on this runner"
+  echo "::error::npm is not available on this runner"
   exit 1
 fi
 # When this copy was made, and from which commit. Both are compiled into the bundle, so the app can
@@ -138,7 +134,7 @@ export VITE_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export VITE_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo "")"
 printf 'time=%s\ncommit=%s\n' "$VITE_BUILD_TIME" "$VITE_COMMIT" > build-stamp.txt
 echo "build stamp: $VITE_BUILD_TIME $VITE_COMMIT"
-APK_BUILD=1 "$RUN" run build
+APK_BUILD=1 npm run build
 test -f .output/public/_shell.html
 rm -rf www && mkdir -p www
 cp -r .output/public/. www/
