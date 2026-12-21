@@ -1,3 +1,4 @@
+import { useReadTimeout } from "@/lib/read-timeout";
 import { downloadModeOn } from "@/lib/offline-cache";
 import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -218,15 +219,14 @@ function InvoiceDetail() {
   const localCopyNote = queuedEdit ? t("نسخة محلية — التعديل لسه ما اتبعتش للسيرفر") : undefined;
   const invoiceRead = useQuery({ ...invoiceQuery(id), enabled: !isLocal });
 
-  const [readTimedOut, setReadTimedOut] = useState(false);
-  useEffect(() => {
-    if (!invoiceRead.isPending) {
-      setReadTimedOut(false);
-      return undefined;
-    }
-    const timer = setTimeout(() => setReadTimedOut(true), 2000);
-    return () => clearTimeout(timer);
-  }, [invoiceRead.isPending]);
+  /**
+   * **سطر الانتظار بيتقال مرة واحدة للفاتورة الواحدة، وبعد ثانيتين ما بيرجعش** (٢١ ديسمبر ٢٠٢٦، مينا:
+   * «الفاتورة لسه بتتقرا من الجهاز» ووقف). الحالة القديمة كانت `boolean` بتترجع `false` كل مرة
+   * القراءة تخرج من `pending` وترجع له — فأي إعادة محاولة كانت بتبدأ العدّ من الأول، والشاشة تقدر
+   * تفضل على السطر ده بلا نهاية. دلوقتي الحالة مربوطة بمعرّف الفاتورة: بعد ثانيتين على الفاتورة دي،
+   * الشاشة ما ترجعش للسطر ده أبدًا، وتعرض اللي في إيدها أو رسالة خطأ بزرار محاولة.
+   */
+  const readTimedOut = useReadTimeout(id, 2000);
   /**
    * التعديل المعلّق بيتطبق فوق اللي جاي من السيرفر كمان، مش على نسخة الجهاز بس. الجهاز ممكن ما يكونش
    * حامل نسخة محفوظة للفاتورة، وساعتها الشاشة كانت بترسم نسخة السيرفر القديمة وهي فوقها بتقول «نسخة
