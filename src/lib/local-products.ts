@@ -9,6 +9,11 @@ export async function rememberLocalProductQtys(userId: string, counts: Map<strin
   const entry = await readSavedEntryNamed<Product[]>(userId, PRODUCTS_ENTRY);
   const rows = entry?.data;
   if (!Array.isArray(rows)) throw new Error("the products list is not on the device: the counted quantity is not saved");
+  for (const [id, qty] of counts) {
+    if (!Number.isFinite(Number(qty)) || Number(qty) < 0) {
+      throw new Error(`العدد المتعدّد للصنف ${id} سالب — الجرد ما بيكتبش رقم سالب`);
+    }
+  }
   const known = new Set(rows.map((p) => p.id));
   for (const id of counts.keys()) if (!known.has(id)) throw new Error("the counted product is not in the device list");
   let changed = 0;

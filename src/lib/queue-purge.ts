@@ -45,11 +45,19 @@ export async function purgeLegacyQueue(userId: string): Promise<PurgeReport> {
   }
 
   for (const w of readWrites(userId)) {
-    // الجرد اللي فشل: أثر المخزون ما اتعملش (الصف فشل قبل ما يتطبق)، فمسحه من الطابور آمن.
-    if (w.op === "stock_count") {
-      dropWrite(userId, w.qid);
-      report.stockCounts.push(w.qid);
-    }
+    if (w.op !== "stock_count") continue;
+    /**
+     * **الجرد ما يتشالش غير لو فشل فعلًا والصنف نفسه مش موجود** (٢١ ديسمبر ٢٠٢٦، مينا).
+     *
+     * قبل كده كل جرد كان بيتشال من الطابور هنا، فأصناف صفّرها بالجرد رجعت سالب أول فتحة بعد
+     * التحديث: الكمية المتعدّدة كانت في الطابور بس، ولما اتشالت الشاشة رجعت تقرا الكمية القديمة.
+     * الجرد المعلّق (لسه ما اتبعتش) أو المرفوض لسبب تاني **بيفضل** — هو الكمية الصح على الجهاز.
+     */
+    const reason = String(w.refused ?? w.lastError ?? "");
+    const gone = /not found|no rows|مش موجود|غير موجود/i.test(reason);
+    if (!gone) continue;
+    dropWrite(userId, w.qid);
+    report.stockCounts.push(w.qid);
   }
   return report;
 }
