@@ -844,7 +844,7 @@ function SettingsPageBody() {
       );
       // Nothing here waits on the server: the patch is on the device and the send happens in the
       // background, so a preference saves with or without a connection.
-      if (!queueSettings(user.id, patch)) toast.warning(t("الإعدادات اتغيرت، بس الجهاز مش قادر يحفظها بعد ما تقفل البرنامج — جرّب تاني."));
+      const stored = queueSettings(user.id, patch);
       void flushSettings(user.id);
       if (changingPin) sessionStorage.setItem(`pin-unlocked:${user.id}`, "1");
       setCurrentPin("");
@@ -854,7 +854,8 @@ function SettingsPageBody() {
       // السبب كان السطر ده: الحفظ بيتم على الجهاز في السطور اللي فوق، وبعدين الزرار يستنى
       // رد السيرفر قبل ما يرجع من حالة التحميل. بقى في الخلفية، والزرار يرجع فورًا.
       void qc.invalidateQueries({ queryKey: ["settings"] }).catch(() => undefined);
-      toast.success(t("تم حفظ الإعدادات"));
+      if (stored) toast.success(t("تم حفظ الإعدادات"));
+      else toast.warning(t("الإعدادات اتغيرت على الشاشة، بس الجهاز مش قادر يحفظها بعد ما تقفل البرنامج — جرّب تاني."));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حفظ الإعدادات"));
     } finally {
