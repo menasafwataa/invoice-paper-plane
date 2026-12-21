@@ -207,11 +207,28 @@ function store(): Storage | null {
   }
 }
 
+/**
+ * آخر قراءة للطابور: نفس النص ⇒ **نفس المصفوفة**، ومن غير `JSON.parse` تاني.
+ *
+ * سببين، والاتنين مهمين (٢٠ ديسمبر ٢٠٢٦):
+ * - **الأداء**: `readWrites` بقت بتتنادى وقت كل رسمة (الشاشات بتقرا الطابور عشان تعرض الرقم الصح
+ *   قبل ما حدث `oqueue-change` يوصل). من غير الكاش، كل رسمة = parse للطابور كله.
+ * - **المرجع الثابت**: `useSyncExternalStore` بيعيد الرسم لو `getSnapshot` رجّع مرجع جديد في كل
+ *   نداء. المصفوفة المحفوظة هي نفسها ما دام النص ما اتغيّرش، فمفيش إعادة رسم لا نهائية.
+ *
+ * الكاش بيتبطّل لوحده: أي كتابة بتغيّر النص، والنص المختلف معناه parse جديد.
+ */
+const writesCache = new Map<string, { raw: string | null; rows: QueuedWrite[] }>();
+
 export function readWrites(userId: string): QueuedWrite[] {
   try {
-    const raw = store()?.getItem(KEY(userId));
+    const raw = store()?.getItem(KEY(userId)) ?? null;
+    const hit = writesCache.get(userId);
+    if (hit && hit.raw === raw) return hit.rows;
     const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(parsed) ? (parsed as QueuedWrite[]) : [];
+    const rows = Array.isArray(parsed) ? (parsed as QueuedWrite[]) : [];
+    writesCache.set(userId, { raw, rows });
+    return rows;
   } catch {
     return [];
   }
