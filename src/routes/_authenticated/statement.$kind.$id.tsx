@@ -526,6 +526,8 @@ function StatementBody() {
       return;
     }
     setSaving(true);
+    let editedCount = 0;
+    let deleted = 0;
     try {
       const old = new Date(editing.created_at);
       // اليوم بيوم القاهرة، زي كل رقم في البرنامج. بناء اللحظة الجديدة بإزاحة أيام كاملة على اللحظة
@@ -540,7 +542,6 @@ function StatementBody() {
       const existing = voucherParts(editing);
       const kept = new Set(filled.map((p) => p.id).filter(Boolean) as string[]);
       let queued = false;
-      let deleted = 0;
       const send = async (w: Parameters<typeof writeOrQueue>[0]) => {
         if ((await writeOrQueue(w)) === "queued") queued = true;
       };
@@ -561,7 +562,13 @@ function StatementBody() {
           throw e;
         }
       }
+      if (partIds.current.length !== filled.length) {
+        partIds.current = filled.map(() => newId());
+      }
+      let editIndex = -1;
       for (const part of filled) {
+        editIndex += 1;
+        const stableId = partIds.current[editIndex]!;
         const reference = needsReference(part.method) ? part.reference.trim() || null : null;
         if (part.id) {
           const patch: Parameters<typeof updatePayment>[1] = { amount: part.amount, ...directionField, notes: note.trim() || null, method: part.method, reference };
@@ -572,8 +579,9 @@ function StatementBody() {
           // becomes a voucher with parts instead of a second loose row.
           if (groupId && !editing.group_id && part.id === editing.id) patch.group_id = groupId;
           await send({ op: "payment_update", args: { id: part.id, patch } });
+          editedCount += 1;
         } else {
-          await send({ op: "payment", args: {
+          await send({ op: "payment", clientId: stableId, args: {
             party_type: partyType,
             party_id: party.id,
             party_name: party.name,
@@ -591,9 +599,20 @@ function StatementBody() {
       void qc.invalidateQueries({ queryKey: ["payments"] });
       if (queued) markMoneyCopyStale();
       else refreshAfterMoneyChange(qc);
+      partIds.current = [];
       closeDialog();
       toast.success(queued ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم تعديل السند"));
     } catch (e) {
+      if (editedCount > 0 || deleted > 0) {
+        void qc.invalidateQueries({ queryKey: ["payments"] });
+        refreshAfterMoneyChange(qc);
+        toast.error(
+          t("اتغيّر {n} جزء من السند والباقي ما اتغيّرش — راجع كشف الحساب", {
+            n: String(editedCount + deleted),
+          }),
+        );
+        return;
+      }
       toast.error(e instanceof NotAllowedError ? t("مش مسموح بتعديل السند ده — كلّم صاحب الحساب") : t("تعذر تعديل السند"));
     } finally {
       setSaving(false);

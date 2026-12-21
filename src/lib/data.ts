@@ -2881,13 +2881,26 @@ export async function reserveInvoiceNumbers(count: number): Promise<{ first: num
   return { first: Number(row.first_seq), last: Number(row.last_seq) };
 }
 
+export class NoRowBackError extends Error {
+  constructor(what: string) {
+    super(`السيرفر ما رجّعش ${what} بعد الحفظ — الحفظ ما تمّش أو صلاحية القراءة بتمنع التأكيد`);
+    this.name = "NoRowBackError";
+  }
+}
+
+function rowBack<T>(data: unknown, what: string): T {
+  const row = Array.isArray(data) ? data[0] : data;
+  if (row === null || row === undefined) throw new NoRowBackError(what);
+  return row as T;
+}
+
 export async function saveInvoice(invoice: NewInvoice, items: InvoiceItem[]): Promise<Invoice> {
   const { data, error } = await supabase.rpc("save_invoice", {
     p_invoice: invoice as never,
     p_items: invoiceLines(items),
   });
   if (error) throw error;
-  return data as unknown as Invoice;
+  return rowBack<Invoice>(data, "الفاتورة");
 }
 
 /**
@@ -2917,7 +2930,7 @@ export async function saveInvoiceOnce(
     p_payment: (payment ?? null) as never,
   });
   if (error) throw explain(error);
-  const saved = data as unknown as Invoice;
+  const saved = rowBack<Invoice>(data, "الفاتورة");
   // The manager and the owner hear about an item that went out at or below its cost. The invoice is
   // already saved: this never blocks it, and a failure here is silent.
   void alertBelowCost(saved, items).catch(() => undefined);
@@ -3148,7 +3161,7 @@ export async function updateInvoice(
     }
     throw error;
   }
-  return data as unknown as Invoice;
+  return rowBack<Invoice>(data, "الفاتورة المعدّلة");
 }
 
 export async function deleteInvoice(id: string) {

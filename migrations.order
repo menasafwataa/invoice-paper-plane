@@ -186,3 +186,4 @@ supabase/migrations/20261220150000_transfer_within_product_qty.sql
 supabase/migrations/20261220210000_delete_check_money.sql
 supabase/migrations/20261220220000_preview_tables_match_backup.sql
 supabase/migrations/20261220230000_member_cash_purchase_return.sql
+supabase/migrations/20261221020000_import_qty_insert_only.sql
