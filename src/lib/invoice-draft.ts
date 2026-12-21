@@ -16,6 +16,12 @@ import type { DraftPart } from "./paid-parts";
 export interface InvoiceDraft {
   version: 1;
   invoiceId: string;
+  /**
+   * **نوع الفاتورة** (٢١ ديسمبر ٢٠٢٦، مينا: مسودة فاتورة شراء رجعت فاتورة بيع). النوع كان بيتقرا من
+   * رابط الشاشة بس (`?type=purchase`)، والمسودة ما كانتش بتحفظه — فمسودة شراء كانت بترجع بيع،
+   * والفلوس تتحسب على العميل بدل المورد. من غيره المسودة مش مسودة.
+   */
+  invoiceType?: string | null;
   /** When it was written, so a stale draft can say so if that is ever wanted. */
   savedAt: number;
   items: InvoiceItem[];
@@ -52,6 +58,7 @@ export function readInvoiceDraft(invoiceId: string): InvoiceDraft | null {
     return {
       version: 1,
       invoiceId,
+      invoiceType: typeof d.invoiceType === "string" ? d.invoiceType : null,
       savedAt: Number(d.savedAt) || 0,
       items: d.items as InvoiceItem[],
       partyName: typeof d.partyName === "string" ? d.partyName : "",
@@ -121,4 +128,18 @@ export function clearInvoiceDraft(invoiceId: string): void {
 
 export function hasInvoiceDraft(invoiceId: string): boolean {
   return readInvoiceDraft(invoiceId) !== null;
+}
+
+/**
+ * **مسودة نوعها غير نوع الشاشة ما تترجعش** (٢١ ديسمبر ٢٠٢٦): مسودة شراء كانت بترجع على شاشة بيع
+ * فبتتحول لبيع. القاعدة: لو المسودة شايلة نوع، لازم يطابق نوع الشاشة اللي هتترجع عليها؛ ولو مش
+ * شايلة نوع (مسودة قديمة) بنقبلها زي الأول عشان ما نضيّعش شغل قديم.
+ */
+export function draftTypeMatches(draft: Pick<InvoiceDraft, "invoiceType">, screenType: string | null | undefined): boolean {
+  const saved = draft?.invoiceType ?? null;
+  if (!saved) return true;
+  const screen = screenType ?? "sale";
+  // «بيع» في الشاشة بيتفرّع لنقدي/آجل — والمسودة بتشيل النوع اللي الشاشة كتبته.
+  if (screen === "sale") return saved === "sale" || saved === "cash_sale" || saved === "credit_sale";
+  return saved === screen;
 }

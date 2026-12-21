@@ -56,7 +56,8 @@ describe("an unsaved edit on the device", () => {
     expect(writeInvoiceDraft(draft())).toBe(true);
     const read = readInvoiceDraft("inv-1");
     expect(read).not.toBeNull();
-    expect(read).toEqual(draft());
+    // النوع بقى جزء من المسودة (٢١ ديسمبر ٢٠٢٦): مسودة شراء ما ترجعش بيع.
+    expect(read).toEqual({ ...draft(), invoiceType: null });
     expect(read?.items[0]?.product_name).toBe("شيبسي");
     expect(read?.paidSplit).toEqual([{ amount: 50, method: "cash", reference: "" }]);
   });

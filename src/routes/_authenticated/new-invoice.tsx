@@ -45,6 +45,7 @@ import {
   clearInvoiceDraft,
   newInvoiceDraftKey,
   readInvoiceDraft,
+  draftTypeMatches,
   readNewInvoiceDraft,
   writeInvoiceDraft,
   type InvoiceDraft,
@@ -1086,6 +1087,8 @@ function NewInvoice() {
 
   /** مسودة محفوظة بتتحط على الشاشة — نفس الخطوات للتعديل وللفاتورة الجديدة. */
   const applyDraft = (kept: InvoiceDraft) => {
+    // نوع مختلف = مش مسودة الشاشة دي: ما بنطبّقهاش، عشان فاتورة شراء ما تتحولش لبيع.
+    if (!draftTypeMatches(kept, kind)) return;
     setItems(kept.items);
     setPartyName(kept.partyName);
     setPartyId(kept.partyId);
@@ -1118,7 +1121,8 @@ function NewInvoice() {
       if (!kept) {
         // فاتورة جديدة: المسودة بتتعرض كسؤال، مش بتترجع لوحدها.
         const offered = newDraftKey ? readNewInvoiceDraft(newDraftKey) : null;
-        if (offered) setOfferedDraft(offered);
+        // مسودة نوعها مختلف بتستنى على شاشتها: ما تتقدّمش كبيع.
+        if (offered && draftTypeMatches(offered, kind)) setOfferedDraft(offered);
         return;
       }
       applyDraft(kept);
@@ -1141,6 +1145,8 @@ function NewInvoice() {
       writeInvoiceDraft({
         version: 1,
         invoiceId: draftKey,
+        // نوع الفاتورة جزء من المسودة: مسودة شراء ما ترجعش بيع.
+        invoiceType: kind,
         savedAt: Date.now(),
         items,
         partyName,
@@ -2004,6 +2010,69 @@ function NewInvoice() {
           : it,
       ),
     );
+  /**
+   * **الكتابة في خانة رقم ما بتبنيش الشاشة كلها مع كل حرف** (٢١ ديسمبر ٢٠٢٦، مينا: «تجميل أثناء كتابة
+   * فاتورة» وهو بيكتب في خانة السعر). الخانة بتحتفظ بالنص اللي بيكتبه فورًا (ده جوه `NumberField`)،
+   * والرقم بيوصل لبنود الفاتورة **بعد ٢٥٠ مللي من آخر حرف** أو عند الخروج من الخانة — فالإجماليات
+   * بتتحدّث بعد ما يخلص، مش ١١ مرة في الثانية.
+   */
+  const itemWriteTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const itemWriteValues = useRef(new Map<string, number>());
+  const scheduleItemWrite = (key: string, value: number, apply: (n: number) => void) => {
+    itemWriteValues.current.set(key, value);
+    const timers = itemWriteTimers.current;
+    const prev = timers.get(key);
+    if (prev) clearTimeout(prev);
+    timers.set(
+      key,
+      setTimeout(() => {
+        timers.delete(key);
+        const latest = itemWriteValues.current.get(key);
+        if (latest !== undefined) apply(latest);
+      }, 250),
+    );
+  };
+  const flushItemWrite = (key: string, apply: (n: number) => void) => {
+    const timers = itemWriteTimers.current;
+    const prev = timers.get(key);
+    if (prev) {
+      clearTimeout(prev);
+      timers.delete(key);
+    }
+    const latest = itemWriteValues.current.get(key);
+    if (latest !== undefined) {
+      itemWriteValues.current.delete(key);
+      apply(latest);
+    }
+  };
+  /** قبل أي حفظ: اللي اتكتب وما وصلش للبنود بيتطبق فورًا. */
+  const flushAllItemWrites = () => {
+    for (const [key, value] of [...itemWriteValues.current.entries()]) {
+      const timer = itemWriteTimers.current.get(key);
+      if (timer) clearTimeout(timer);
+      itemWriteTimers.current.delete(key);
+      itemWriteValues.current.delete(key);
+      const [kind, rawIdx] = key.split(":");
+      const idx = Number(rawIdx);
+      if (kind === "qty") setQty(idx, value);
+      else if (kind === "price") setPrice(idx, value);
+    }
+  };
+
+  /** تطبيق السعر + تحذير «أقل من سعر الشراء» — مرة واحدة بعد ما يخلص كتابة، مش مع كل حرف. */
+  const applyPrice = (idx: number, v: number) => {
+    setPrice(idx, v);
+    const it = items[idx];
+    if (!it) return;
+    const warn = priceVsCost(v, liveLineCost(it, costByProduct), Number(it.discount) || 0);
+    if (warn) {
+      toast.warning(
+        t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: moneyWithCurrency(warn.cost, settings) }),
+        { id: "price-below-cost", duration: 2000 },
+      );
+    }
+  };
+
   // What each item costs per base unit, so a line sold by the carton is measured against the carton.
   // After a network failure (not a refusal by the server), keep the invoice on the device under the
   // same key. Returns true when it was parked.
@@ -2333,6 +2402,8 @@ function NewInvoice() {
   }, [saving]);
 
   const save = async () => {
+    // أي رقم لسه في خانة ما وصلش للبنود بيتطبق قبل الحفظ.
+    flushAllItemWrites();
     /**
      * **الحارس الأخير**: أي مسار حفظ (زرار، حوار دفع، Enter) بيتوقف لو الفاتورة ناقصة. الزرار
      * مقفول، وده بيقفل المسار حتى لو حاجة نادت `save` من مكان تاني.
@@ -3858,7 +3929,11 @@ function NewInvoice() {
                     className="!h-6 !px-0 text-center !text-[13px] tabular-nums"
                     dir="ltr"
                     value={Number(it.qty) || 0}
-                    onValue={(v) => { markChosen(idx); setQty(idx, v); }}
+                    onValue={(v) => {
+                      markChosen(idx);
+                      scheduleItemWrite(`qty:${idx}`, v, (n) => setQty(idx, n));
+                    }}
+                    onBlur={() => flushItemWrite(`qty:${idx}`, (n) => setQty(idx, n))}
                     aria-label={t("الكمية")}
                   />
                   {/* بعد تبديل الوحدة الرقم بيبقى كسر (٠٫١٧ كرتونة) وهو صح رياضيًا بس مربك:
@@ -3889,21 +3964,9 @@ function NewInvoice() {
                     value={Number(it.price) || 0}
                     onValue={(v) => {
                       markChosen(idx);
-                      setPrice(idx, v);
-                      const warn = priceVsCost(
-                        v,
-                        liveLineCost(it, costByProduct),
-                        Number(it.discount) || 0,
-                      );
-                      if (warn) {
-                        toast.warning(
-                          t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", {
-                            v0: moneyWithCurrency(warn.cost, settings),
-                          }),
-                          { id: "price-below-cost", duration: 2000 },
-                        );
-                      }
+                      scheduleItemWrite(`price:${idx}`, v, (n) => applyPrice(idx, n));
                     }}
+                    onBlur={() => flushItemWrite(`price:${idx}`, (n) => applyPrice(idx, n))}
                     aria-label={t("السعر")}
                   />
                 </td>
