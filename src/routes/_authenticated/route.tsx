@@ -1,4 +1,5 @@
 import { logBoundaryError } from "@/lib/boundary-log";
+import { noteLaunchCounts } from "@/lib/launch-log";
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
 import { forgetRoleOnDevice, roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
 import { forgetPermissionCache, refreshMyPermissions } from "@/lib/permissions-api";
@@ -263,6 +264,7 @@ function AppLayout() {
   useEffect(() => {
     // الشل بيفتح: لحد ما الفريق يوصل، مفيش إرسال.
     setTeamUnknown();
+    void noteLaunchCounts();
   }, []);
   useEffect(() => {
     // **مش بنقرر قبل ما الفريق يوصل**: «مفيش بيانات» مش «مستخدم واحد». القرار بيتاخد على بيانات

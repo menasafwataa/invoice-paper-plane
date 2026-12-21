@@ -25,6 +25,8 @@ export interface LaunchEntry {
   peakMB?: number;
   /** حجم ملف قاعدة الجهاز لما تكون موجودة (ميجا). */
   dbMB?: number;
+  /** أعداد المستندات على الجهاز ومجاميع الأرصدة كما يحسبها الجهاز. */
+  counts?: string;
 }
 
 export const LAUNCH_LOG_KEY = "launch-log-v1";
@@ -90,6 +92,20 @@ export function logLaunch(kind: LaunchEntry["kind"], screen: string = screenNow(
     return row;
   } catch {
     return null;
+  }
+}
+
+export async function noteLaunchCounts(): Promise<void> {
+  try {
+    const { deviceCounts, deviceCountsLine } = await import("./device-counts");
+    const line = deviceCountsLine(await deviceCounts());
+    const rows = readLaunchLog();
+    const at = rows.map((row) => row.kind).lastIndexOf("start");
+    if (at < 0) return;
+    rows[at] = { ...rows[at]!, counts: line };
+    store()?.setItem(LAUNCH_LOG_KEY, JSON.stringify(rows));
+  } catch {
+    /* القياس مساعد، مش شرط لفتح البرنامج */
   }
 }
 
