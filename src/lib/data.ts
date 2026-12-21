@@ -2736,6 +2736,38 @@ export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>,
       if (error) throw error;
     }
   }
+  await verifySettingsSaved(uid, cid, patch);
+}
+
+async function verifySettingsSaved(uid: string, cid: string | null, patch: Record<string, unknown>) {
+  const companyKeys = Object.keys(patch).filter((k) => (COMPANY_SETTING_FIELDS as readonly string[]).includes(k));
+  const userKeys = Object.keys(patch).filter((k) => !(COMPANY_SETTING_FIELDS as readonly string[]).includes(k));
+  const check = (rows: Array<Record<string, unknown>>, keys: string[], what: string) => {
+    const row = rows[0];
+    if (!row) throw new NoRowBackError(what);
+    for (const k of keys) {
+      if (k === "store_name" && cid) continue;
+      const want = patch[k];
+      const got = row[k];
+      if (typeof want === "number" || typeof got === "number") {
+        if (Math.abs(Number(want) - Number(got)) > 0.0001) throw new NoRowBackError(what);
+      } else if (String(want ?? "") !== String(got ?? "")) {
+        throw new NoRowBackError(what);
+      }
+    }
+  };
+  if (userKeys.length > 0) {
+    const { data, error } = await fromAny("app_settings").select(userKeys.join(",")).eq("user_id", uid).limit(1);
+    if (error) throw error;
+    check((data ?? []) as Array<Record<string, unknown>>, userKeys, "الإعدادات");
+  }
+  if (cid && companyKeys.length > 0) {
+    const keys = companyKeys.filter((k) => k !== "store_name");
+    if (keys.length === 0) return;
+    const { data, error } = await fromAny("company_settings").select(keys.join(",")).eq("company_id", cid).limit(1);
+    if (error) throw error;
+    check((data ?? []) as Array<Record<string, unknown>>, keys, "إعدادات الشركة");
+  }
 }
 
 export interface NewInvoice {
@@ -3715,10 +3747,16 @@ export async function setNotifyThresholds(
   invoiceOver: number,
   discountPct: number,
 ) {
-  const { error } = await fromAny("companies")
+  const { data, error } = await fromAny("companies")
     .update({ notify_invoice_over: invoiceOver, notify_discount_pct: discountPct })
-    .eq("id", companyId);
+    .eq("id", companyId)
+    .select("notify_invoice_over,notify_discount_pct");
   if (error) throw error;
+  const row = (data ?? [])[0] as { notify_invoice_over?: number; notify_discount_pct?: number } | undefined;
+  if (!row) throw new NoRowBackError("حدود التنبيه");
+  if (Number(row.notify_invoice_over) !== Number(invoiceOver) || Number(row.notify_discount_pct) !== Number(discountPct)) {
+    throw new NoRowBackError("حدود التنبيه");
+  }
 }
 
 /** Uploads an expense receipt photo and returns its storage path. */
@@ -3785,10 +3823,11 @@ export async function saveQuotation(
     total: q.total,
     notes: q.notes,
   };
-  const { error } = q.id
-    ? await fromAny("quotations").update(payload).eq("id", q.id)
-    : await fromAny("quotations").insert(clientId ? { id: clientId, ...payload } : payload);
+  const { data, error } = q.id
+    ? await fromAny("quotations").update(payload).eq("id", q.id).select("id")
+    : await fromAny("quotations").insert(clientId ? { id: clientId, ...payload } : payload).select("id");
   if (error) throw error;
+  rowBack<unknown>(data, "عرض السعر");
 }
 
 export async function deleteQuotation(id: string) {
@@ -4057,6 +4096,22 @@ export async function setMemberTarget(
     salary,
   });
   if (error) throw error;
+  const { data: back, error: readError } = await fromAny("member_targets")
+    .select("target,commission_pct,salary")
+    .eq("company_id", companyId)
+    .eq("user_id", userId)
+    .eq("month", month)
+    .limit(1);
+  if (readError) throw readError;
+  const row = (back ?? [])[0] as { target?: number; commission_pct?: number; salary?: number } | undefined;
+  if (!row) throw new NoRowBackError("هدف المندوب");
+  if (
+    Math.abs(Number(row.target) - Number(target)) > 0.0001 ||
+    Math.abs(Number(row.commission_pct) - Number(commissionPct)) > 0.0001 ||
+    Math.abs(Number(row.salary ?? 0) - Number(salary)) > 0.0001
+  ) {
+    throw new NoRowBackError("هدف المندوب");
+  }
 }
 
 /** Uploads the company logo and returns its storage path. */
