@@ -144,8 +144,13 @@ function StatementBody() {
   const branchView = useBranchView();
   // كشف الحساب بيقرا حركات الطرف نفسه من السيرفر: عدد محدود من الصفوف بدل تحميل كل فواتير الشركة
   // (اللي بيعدّي الـ٤ ثواني على شبكة بطيئة ويرجع بنسخة قديمة محفوظة على الجهاز).
-  const ownInvoices = useSuspenseQuery(partyInvoicesQuery(params.id));
-  const ownPayments = useSuspenseQuery(partyPaymentsQuery(params.id));
+  /**
+   * **الكشف ما بيستناش السيرفر** (٢١ ديسمبر ٢٠٢٦): الاتنين دول كانوا `useSuspenseQuery`، ففتح كشف
+   * عميل كان بيقف على قراءة صفوفه من السيرفر قبل ما يرسم أي حاجة. الجهاز عنده المستندات (القايمة
+   * الكبيرة + الطابور)، والدالتين تحت بيقبلوا `undefined` ويبنوا من اللي موجود.
+   */
+  const ownInvoices = useQuery(partyInvoicesQuery(params.id));
+  const ownPayments = useQuery(partyPaymentsQuery(params.id));
   const qc = useQueryClient();
   /**
    * نفس مستندات القايمة، مش صفوف السيرفر لوحدها.
