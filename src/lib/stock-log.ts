@@ -1,4 +1,4 @@
-import { readSavedList, writeOfflineEntryOnly } from "./offline-cache";
+import { readSavedEntryNamed, writeOfflineEntryOnly } from "./offline-cache";
 
 /**
  * **سجل حركات المخزون على الجهاز** (٢١ ديسمبر ٢٠٢٦، قرار مينا: «الرصيد = مجموع الحركات المسجلة»).
@@ -30,10 +30,22 @@ export interface StockLogRow {
 
 const r3 = (n: number) => Math.round((Number(n) || 0) * 1000) / 1000;
 
-/** سطور السجل من الجهاز، أو `undefined` لو السجل مش موجود خالص (مش نفسه «فاضي»). */
-export async function readStockLog(): Promise<StockLogRow[] | undefined> {
-  const rows = await readSavedList<StockLogRow>(STOCK_LOG_KEY).catch(() => undefined);
+/**
+ * سطور السجل من الجهاز، أو `undefined` لو السجل مش موجود خالص (مش نفسه «فاضي»).
+ * `userId` بيتاخد من المستخدم اللي فاتح البرنامج، فالسجل بيتقرا من نسخته هو.
+ */
+export async function readStockLog(userId?: string): Promise<StockLogRow[] | undefined> {
+  const uid = userId ?? (await lastUserIdSafe());
+  if (!uid) return undefined;
+  const entry = await readSavedEntryNamed<StockLogRow[]>(uid, STOCK_LOG_KEY).catch(() => undefined);
+  const rows = entry?.data;
   return Array.isArray(rows) ? rows : undefined;
+}
+
+async function lastUserIdSafe(): Promise<string | undefined> {
+  const { lastUserId } = await import("./offline-cache");
+  const uid = await lastUserId().catch(() => null);
+  return uid ?? undefined;
 }
 
 /**
@@ -111,12 +123,49 @@ export function queuedCountsNotInLog(
   return (queued ?? []).filter((w) => w?.op === "stock_count" && !(w.clientId && logged.has(w.clientId)));
 }
 
-/** الحفظ: بيرجّع السجل اللي اتكتب فعلًا. */
+/**
+ * **التقليم ما بيغيّرش مجموع الحركات** (٢١ ديسمبر ٢٠٢٦). لو السجل عدّى السقف، الأقدم بيتحوّل لسطر
+ * **افتتاحي** لكل صنف بفرقه — مش بيتشال بالسكوت. من غير كده، تقليم السجل بيقلّل مجموع الحركات
+ * والرصيد يبوظ من غير ما حد يعرف.
+ */
+export function trimStockLog(rows: StockLogRow[], max: number = STOCK_LOG_MAX): StockLogRow[] {
+  const list = rows ?? [];
+  const limit = Math.max(1, Math.floor(max));
+  if (list.length <= limit) return list;
+  // بنسيب مكان لسطور الافتتاحي اللي هتتعمل.
+  const keepCount = Math.max(1, limit - 1);
+  const dropped = list.slice(0, list.length - keepCount);
+  const kept = list.slice(list.length - keepCount);
+  const opening = new Map<string, { before: number; after: number; at: string }>();
+  for (const r of dropped) {
+    if (!r?.product_id) continue;
+    const prev = opening.get(r.product_id);
+    const delta = (Number(r.qty_after) || 0) - (Number(r.qty_before) || 0);
+    if (!prev) opening.set(r.product_id, { before: 0, after: r3(delta), at: r.at });
+    else opening.set(r.product_id, { before: prev.before, after: r3(prev.after + delta), at: prev.at });
+  }
+  const openingRows: StockLogRow[] = [...opening.entries()]
+    .filter(([, v]) => Math.abs(v.after - v.before) > 0.0005)
+    .map(([productId, v]) => ({
+      id: `opening-${productId}`,
+      product_id: productId,
+      qty_before: r3(v.before),
+      qty_after: r3(v.after),
+      kind: "opening",
+      at: v.at,
+      client_id: null,
+      warehouse_id: null,
+    }));
+  // سطر افتتاحي قديم لنفس الصنف بيتشال ويتحسب من الأول مع اللي اتشال.
+  const keptWithoutOldOpening = kept.filter((r) => r.kind !== "opening" || !opening.has(r.product_id));
+  return [...openingRows, ...keptWithoutOldOpening].slice(-limit);
+}
+
+/** الحفظ: بيرجّع السجل اللي اتكتب فعلًا (على القرص، مش في الذاكرة). */
 export async function appendStockLog(userId: string, incoming: StockLogRow[]): Promise<StockLogRow[]> {
   if (!userId) throw new Error("no signed-in user: the stock movement is not saved");
-  const existing = (await readStockLog()) ?? [];
-  const merged = mergeStockLog(existing, incoming);
-  const capped = merged.length > STOCK_LOG_MAX ? merged.slice(merged.length - STOCK_LOG_MAX) : merged;
-  await writeOfflineEntryOnly(userId, STOCK_LOG_KEY, { data: capped, savedAt: Date.now() });
-  return capped;
+  const existing = (await readStockLog(userId)) ?? [];
+  const merged = trimStockLog(mergeStockLog(existing, incoming));
+  await writeOfflineEntryOnly(userId, STOCK_LOG_KEY, { data: merged, savedAt: Date.now() });
+  return merged;
 }
