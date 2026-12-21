@@ -438,6 +438,15 @@ function Home() {
         )}
       </header>
 
+      {/* **التنبيه فوق الكروت مش تحتها** (٢١ ديسمبر ٢٠٢٦): الرقم اللي فوق بيتقرا الأول، واللي
+          بيشرح إنه للشركة كلها لازم يبقى قبله — قبل كده كان تحت الكروت، فاللي بيشوف ١٥٠٠ ما كانش
+          بيعرف إنها كل الفروع غير لما ينزل لتحت. الأرقام نفسها ما اتغيّرتش. */}
+      {branchView.multi && (
+        <p className="mb-2.5 rounded-xl border border-border bg-muted p-2.5 text-xs font-semibold text-muted-foreground">
+          {t("أرقام الرئيسية (المبيعات والأرصدة) للشركة كلها، مش لفرع واحد. آخر الفواتير تحت للفرع الحالي. للأرقام بالفرع افتح التقارير.")}
+        </p>
+      )}
+
       <div className="grid grid-cols-2 gap-2.5">
         <Link
           to="/invoices"
@@ -524,12 +533,6 @@ function Home() {
           {t("أرقام من نسخة محفوظة — {at}", { at: formatDateTime(new Date(invoicesCopyAt).toISOString()) })}
         </p>
       ) : null}
-
-      {branchView.multi && (
-        <p className="mt-2 rounded-xl border border-border bg-muted p-2.5 text-xs text-muted-foreground">
-          {t("أرقام الرئيسية (المبيعات والأرصدة) للشركة كلها، مش لفرع واحد. آخر الفواتير تحت للفرع الحالي. للأرقام بالفرع افتح التقارير.")}
-        </p>
-      )}
 
       {stockAlertTotal(stockCounts) > 0 && (
         <Link
