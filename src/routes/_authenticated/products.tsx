@@ -3,7 +3,7 @@ import { PermissionGate } from "@/components/app/NotAllowed";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { cairoDay } from "@/lib/cairo-time";
 import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Ban, Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, RotateCcw, ScanLine, Trash2 } from "lucide-react";
 import { DuplicateNameError, NotAllowedError, categoriesQuery, productsQuery, settingsQuery, teamQuery, upsertProduct, type ProductCategory } from "@/lib/data";
@@ -11,6 +11,7 @@ import { startCostBackfill, useCostBackfill } from "@/lib/cost-backfill";
 import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
 import { unchangedProduct, type ProductPayload, type ProductRow } from "@/lib/product-form";
 import { isPrimaryField } from "@/lib/product-fields";
+import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { currentUserId } from "@/lib/session";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { nextItemCode } from "@/lib/item-code";
@@ -400,6 +401,10 @@ function ProductsPageBody() {
   // The same way the other lists sort: by name, by how much is on the shelf, or by what that stock
   // is worth. The printed list keeps the order on screen, so the paper matches the phone.
   const shown = sortProducts(list, sort);
+  // **الأصناف بتترسم ٥٠ صف وبس**، والباقي بينزل مع السحب (٢١ ديسمبر ٢٠٢٦): الشاشة كانت بترسم كل
+  // الأصناف مرة واحدة، وده اللي بيتحسّ بطء أو تجميد على جهاز فيه آلاف الأصناف. نفس نمط العملاء.
+  const [shownCount, setShownCount] = useState(LIST_PAGE);
+  const moreRef = useRef<HTMLDivElement | null>(null);
 
   /**
    * الأصناف وهي لسه بتنزّل (٢٠ ديسمبر ٢٠٢٦): الشاشة كانت تقول «لا توجد أصناف — أضف أول صنف» وهي
@@ -407,6 +412,19 @@ function ProductsPageBody() {
    */
   const warm = useWarmState();
   const downloading = warm.running || leftUndone(storedUserId() ?? "") || needsAnyDownload(storedUserId() ?? "");
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShownCount((n) => nextWindow(n, shown.length));
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shownCount, shown.length]);
+
   const presence = listPresence({ rows: list.length, busy: listBusy, downloading });
 
   const togglePick = (id: string) => setSelected((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
@@ -587,7 +605,7 @@ function ProductsPageBody() {
         </button>
       </div>
       <div className="mt-3 space-y-2">
-        {shown.map((p) => {
+        {windowOf(shown, shownCount).map((p) => {
           const alert = stockAlert(p);
           return (
             <div
@@ -651,6 +669,11 @@ function ProductsPageBody() {
             </div>
           );
         })}
+        {hasMore(shown.length, shownCount) && (
+          <div ref={moreRef} className="py-2 text-center text-xs text-muted-foreground" data-testid="products-more">
+            {t("معروض {a} من {b} — اسحب لتحميل الباقي", { a: String(Math.min(shownCount, shown.length)), b: String(shown.length) })}
+          </div>
+        )}
         {list.length === 0 &&
           (notLoaded ? (
             <NotLoadedState what={t("الأصناف")} queryKey={["products"]} />
