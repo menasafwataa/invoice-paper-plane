@@ -37,6 +37,8 @@ import { isNegativeStock, stockAlertCounts, stockAlertLabel, stockAlertSentence,
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
 import { baseToTyped, countLine, keptOnly, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
+import { traceStocktake } from "@/lib/stocktake-trace";
+import { readSavedEntryNamed } from "@/lib/offline-cache";
 import { hasUnit2 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 
@@ -190,6 +192,7 @@ function InventoryBody() {
       toast.error(t("في كمية بالسالب في الجرد — صحّحها الأول"));
       return;
     }
+    traceStocktake("counts", `مدخلات ${Object.keys(counts).length} · تغييرات ${changes.length} · ${changes.slice(0, 3).map((p) => `${p.name}: ${Number(p.qty)}→${counts[p.id]}`).join(" · ")}`);
     setSaving(true);
     // The counted number shows at once: a stocktake is done in a shop, and the shop is where the
     // signal is missing. It goes to the queue when it cannot reach the server, never back at him.
@@ -203,6 +206,7 @@ function InventoryBody() {
           const stableId = countIds.current.get(p.id) ?? newId();
           countIds.current.set(p.id, stableId);
           if ((await writeOrQueue({ op: "stock_count", clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } })) === "queued") queued++;
+          traceStocktake("write", `${p.name} · مطلوب ${counts[p.id] ?? 0} · النظام ${Number(p.qty)}`);
         } catch {
           failedIds.add(p.id);
         }
@@ -213,6 +217,9 @@ function InventoryBody() {
         8_000,
       ).catch(() => null);
       if (written === null) for (const p of changes) failedIds.add(p.id);
+      const after = await readSavedEntryNamed<Product[]>(uid ?? "", "products").catch(() => undefined);
+      const afterRows = Array.isArray(after?.data) ? after!.data : [];
+      traceStocktake("after", `اتكتب ${written ?? "فشل"} · ${changes.slice(0, 3).map((p) => `${p.name}: ${Number(afterRows.find((x) => x.id === p.id)?.qty)}`).join(" · ")}`);
     } finally {
       setSaving(false);
     }
@@ -274,7 +281,9 @@ function InventoryBody() {
     setBases((b) => (b[id] === undefined ? { ...b, [id]: systemQty } : b));
     setCounts((c) => {
       const factor = products.find((p) => p.id === id)?.unit2_factor;
-      return { ...c, [id]: typedToBase(typed, units[id] ?? "base", factor) };
+      const base = typedToBase(typed, units[id] ?? "base", factor);
+      traceStocktake("input", `${products.find((p) => p.id === id)?.name ?? id} · مكتوب ${typed} · وحدة ${units[id] ?? "base"} · معامل ${factor ?? 1} · أساسي ${base} · النظام ${systemQty}`);
+      return { ...c, [id]: base };
     });
   }, [products, units]);
   const onRowUnit = useCallback((id: string, u: CountUnit) => {
