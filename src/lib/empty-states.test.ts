@@ -15,6 +15,7 @@ const rank = (over: Partial<ProfitRanking>): ProfitRanking => ({
   invoices: [],
   skippedLines: 0,
   skippedSales: 0,
+  totalProfit: 0,
   ...over,
 });
 

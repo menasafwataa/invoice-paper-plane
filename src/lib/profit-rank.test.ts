@@ -101,10 +101,14 @@ describe("profit ranking", () => {
     expect(rank.items.map((r) => r.name)).toEqual(["مسعّر"]);
   });
 
-  it("never reads the item's card cost: a line that stored none stays out of the ranking", () => {
+  it("never reads the item's card cost: the line shows as «بلا تكلفة» and its profit stays out", () => {
     const it = line({ product_name: "بكارت", total: 100, unit_cost: 0 });
     const rank = profitRanking([inv({ id: "a", invoice_items: [it] })], [prod("p1", 70)], "custom", win)!;
-    expect(rank.items).toEqual([]);
+    // البند ظاهر ومتوسّم بدل ما يختفي بصمت، وربحه مش داخل في رقم الربح.
+    expect(rank.items.map((r) => r.name)).toEqual(["بكارت"]);
+    expect(rank.items[0]!.uncosted).toBe(true);
+    expect(rank.items[0]!.profit).toBe(0);
+    expect(rank.totalProfit).toBe(0);
     expect(it.unit_cost).toBe(0);
   });
 

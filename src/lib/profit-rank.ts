@@ -1,4 +1,4 @@
-import { documentProfit, inRange, lineHasCost, lineProfit, type RangeWindow, type ReportRange } from "@/lib/accounting";
+import { buildReport, documentProfit, inRange, lineHasCost, lineProfit, type RangeWindow, type ReportRange } from "@/lib/accounting";
 import { formatMoney, invoiceNo, round2 } from "@/lib/format";
 import type { Invoice, Product } from "@/lib/types";
 import { t } from "@/lib/i18n";
@@ -19,6 +19,10 @@ export interface RankedItem {
   sales?: number;
   /** هامش الربح كنسبة من المبيعات، أو null لو مفيش مبيعات (يطلع «مش معروف» مش ٠٪). */
   margin?: number | null;
+  /** بند من غير تكلفة مسجلة: بيظهر في الترتيب متوسّم، وربحه مش داخل في رقم الربح. */
+  uncosted?: boolean;
+  /** اللي اتباع بالبند ده من غير تكلفة (بيتقال في الوسم). */
+  uncostedSales?: number;
 }
 
 /** هامش الربح: نسبة من المبيعات، و`null` لما المبيعات صفر — الصفر هنا مش نسبة. */
@@ -66,6 +70,8 @@ export interface ProfitRanking {
    */
   skippedLines: number;
   skippedSales: number;
+  /** رقم الربح اللي بيتعرض: من `buildReport` نفسه، مش حساب تاني. */
+  totalProfit: number;
 }
 
 /**
@@ -171,12 +177,29 @@ function computeRanking(
     byInvoice.set(key, cur);
   }
 
+  for (const inv of invoices) {
+    if (!inRange(inv.created_at, range, now, win)) continue;
+    const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
+    if (!sign) continue;
+    for (const it of inv.invoice_items ?? []) {
+      if (lineHasCost(it)) continue;
+      const itemKey = it.product_id ?? `name:${it.product_name}`;
+      const row = byItem.get(itemKey) ?? { name: it.product_name, productId: null, profit: 0, units: 0, lines: 0 };
+      if (!row.productId && it.product_id) row.productId = it.product_id;
+      row.uncosted = true;
+      row.uncostedSales = (row.uncostedSales ?? 0) + sign * (Number(it.total) || 0);
+      row.sales = (row.sales ?? 0) + sign * (Number(it.total) || 0);
+      row.units += sign * (Number(it.qty) || 0);
+      byItem.set(itemKey, row);
+    }
+  }
+  const report = buildReport(invoices, [], products, range, now, [], win);
   const items = [...byItem.values()]
     .map((r) => ({ ...r, margin: marginPct(r.profit, r.sales ?? 0) }))
     .sort((a, b) => b.profit - a.profit || a.name.localeCompare(b.name, "ar"));
   // Only invoices whose sale line was seen: a return with no original in the period has no row of its own.
   const rankedInvoices = [...byInvoice.values()].filter((v) => v.label).sort((a, b) => b.profit - a.profit);
-  return { items, invoices: rankedInvoices, skippedLines, skippedSales };
+  return { items, invoices: rankedInvoices, skippedLines, skippedSales, totalProfit: round2(report.grossProfit) };
 }
 
 /**
