@@ -1430,6 +1430,51 @@ export function usePartyBalanceMapLoose(): PartyBalanceView | null {
   );
 }
 
+/**
+ * **الرصيد اللي على الشاشة من الجهاز وحده** (٢١ ديسمبر ٢٠٢٦، طلب مينا: «حل جذري للتجميد»).
+ *
+ * `usePartyBalanceMap` بيستنى ست استعلامات — منهم `party_balances` نفسها — قبل ما الشاشة ترسم أي
+ * حاجة، فأي بطء أو انقطاع في الشبكة بيوقف الشاشة على السيرفر. `usePartyBalanceMapLoose` شال الانتظار
+ * لكنه لسه بيستنى صفوف السيرفر قبل ما يطلّع رقم، فبدون شبكة الرقم يفضل «—» للأبد.
+ *
+ * هنا الرقم جاهز بمجرد ما قوايم الجهاز تكون موجودة: العملاء والموردين والفواتير والسندات. صفوف
+ * السيرفر بتتقرا في الخلفية للمقارنة بس (`disagreements`)، ومش شرط لظهور الرقم — ولو وصلت مختلفة،
+ * الرقم المعروض ما بيتغيّرش: الجهاز يكسب (القاعدة الذهبية).
+ */
+export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
+  const server = useQuery(partyBalancesQuery());
+  const serverInvoices = useQuery(invoicesQuery());
+  const serverPayments = useQuery(paymentsQuery());
+  const customers = useQuery(partiesQuery("customers"));
+  const suppliers = useQuery(partiesQuery("suppliers"));
+  const counts = useQuery(docCountsQuery());
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  const localPayments = useLocalPendingPayments();
+  const ready =
+    serverInvoices.data !== undefined &&
+    serverPayments.data !== undefined &&
+    customers.data !== undefined &&
+    suppliers.data !== undefined;
+  return useMemo(
+    () =>
+      ready
+        ? partyBalanceMapOf({
+            server: server.data as PartyBalancesRows,
+            serverInvoices: serverInvoices.data as Invoice[],
+            serverPayments: serverPayments.data as Payment[],
+            customers: customers.data as Party[],
+            suppliers: suppliers.data as Party[],
+            counts: (counts.data ?? null) as DocCounts | null,
+            queue,
+            writes,
+            localPayments,
+          })
+        : null,
+    [ready, server.data, serverInvoices.data, serverPayments.data, customers.data, suppliers.data, counts.data, queue, writes, localPayments],
+  );
+}
+
 export function usePartyBalanceMapIfReady(): PartyBalanceView | null {
   const server = useQuery({ ...partyBalancesQuery(), enabled: false });
   const serverInvoices = useQuery({ ...invoicesQuery(), enabled: false });

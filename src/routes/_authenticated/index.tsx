@@ -55,7 +55,7 @@ import { stockAlertCounts, stockAlertSentence, stockAlertTotal } from "@/lib/sto
 import type { Order } from "@/lib/types";
 
 import { isLocalOnly } from "@/lib/local-only";
-import { countPendingDocuments, useInvoicesWithPending, usePartyBalanceMap, usePendingQueue, usePendingWrites, useProductsWithPending } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPending, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites, useProductsWithPending } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -281,7 +281,8 @@ function Home() {
   const { unseenCount } = useOrdersSeen(orders);
   // Per-party balances come from the database (party_balances), not from a download of every
   // invoice and payment, so the tiles keep the owed/credit split without the heavy lists.
-  const balMap = usePartyBalanceMap();
+  // الرقم من الجهاز وحده: الرئيسية ما تستناش السيرفر عشان ترسم.
+  const balMap = usePartyBalanceMapDeviceFirst();
   // A tile whose figure is not on the device must not read 0: zeros look like real money.
   // The two sales figures are built from the invoices on the device, and the two balances from the
   // parties on it. A dash belongs only where that list is genuinely absent - not where a summary
@@ -296,7 +297,7 @@ function Home() {
   // order of the hooks is the state of the screen.
   const customersMissing = useNotLoaded("customers");
   const suppliersMissing = useNotLoaded("suppliers");
-  const partiesMissing = customersMissing || suppliersMissing;
+  const partiesMissing = customersMissing || suppliersMissing || balMap === null;
   const invoicesCopyAt = useServedSavedAt("invoices");
   // الأرقام دي محسوبة من مستندات الجهاز (رصيد افتتاحي + فواتير + سندات + الطابور)، فبتظهر أوفلاين
   // زي أونلاين. «—» تفضل بس لما مفيش نسخة محفوظة أصلاً: صفر مكان رقم حقيقي أسوأ من شرطة.
@@ -356,6 +357,8 @@ function Home() {
   const side = (list: typeof customers, kind: "customer" | "supplier") => {
     let owed = 0;
     let credit = 0;
+    // القوايم لسه ما وصلتش: صفر هنا معناه «مفيش فلوس»، والصح إن البطاقة تقول «—» (partiesMissing).
+    if (!balMap) return { owed: 0, credit: 0, net: 0 };
     for (const p of list) {
       const bal = displayedBalance(balMap, kind, p.id, p.opening_balance, undefined);
       if (bal > 0) owed += bal;
