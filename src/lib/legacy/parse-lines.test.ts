@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import initSqlJs from "sql.js";
 import wasmUrl from "sql.js/dist/sql-wasm.wasm?url";
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
 import { parseBackup } from "./parse";
 
 /**
@@ -18,7 +20,9 @@ const BILL_DATE = Date.UTC(2025, 5, 1);
 async function legacyDb(opts: { lineGuid: boolean }): Promise<ArrayBuffer> {
   const locateFile = () => {
     const node = (globalThis as { process?: { versions?: { node?: string }; cwd(): string } }).process;
-    if (node?.versions?.node && wasmUrl.startsWith("/")) return node.cwd() + wasmUrl;
+    // في نود المسار بيتحسب من `cwd` **وبيتحل لينك `node_modules`**: بناء المسار من `wasmUrl` بيدوّر
+    // على مجلد `@fs` مش موجود لما `node_modules` يكون لينك، والتست بيفشل في بيئة نضيفة (٢١ ديسمبر ٢٠٢٦).
+    if (node?.versions?.node) return realpathSync(resolve(node.cwd(), "node_modules/sql.js/dist/sql-wasm.wasm"));
     return wasmUrl;
   };
   const SQL = await initSqlJs({ locateFile });
