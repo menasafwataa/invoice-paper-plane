@@ -101,6 +101,7 @@ function ProductMovementBody() {
    * بتقراش هوكس الطابور بنفسها. من غيرها الكمية بتتغيّر والسطر اللي بيشرحها مش موجود.
    */
   const pendingRows = usePendingMovementRows(id ?? "", whName);
+  const [visible, setVisible] = useState(LIST_PAGE);
 
   if (selected) {
     // A request that failed leaves the list undefined forever; that is not a loading state.
@@ -313,7 +314,6 @@ function ProductMovementBody() {
   // البحث بالعربي بيتوحّد زي شاشة الأصناف: «شاى» بيلاقي «شاي»، «باميه» بيلاقي «بامية».
   const ns = normalizeArabicName(s);
   const list = products.filter((p) => !s || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns));
-  const [visible, setVisible] = useState(LIST_PAGE);
   return (
     <div>
       <PageHeader back title={t("حركة الصنف")} />
