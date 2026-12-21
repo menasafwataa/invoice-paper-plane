@@ -4,8 +4,7 @@ import { useSuspenseQuery } from "@tanstack/react-query";
 import { ChevronLeft, FileDown, HandCoins, Printer, UserCog, Users } from "lucide-react";
 import { toast } from "sonner";
 import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
-import { balancesTrusted, displayedBalance,
-} from "@/lib/accounting";
+import { balancesTrusted, displayedBalance, type PartyBalances } from "@/lib/accounting";
 import { round2, currencyOf } from "@/lib/format";
 import { accountsSummaryHtml, accountsSummaryText, notesText, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -14,10 +13,13 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { PageHeader } from "@/components/app/PageHeader";
 import { deviceAllows } from "@/lib/role-gate";
 
-import { usePartyBalanceMap } from "@/lib/pending";
+import { usePartyBalanceMapDeviceFirst } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { settleWithin } from "@/lib/prefetch";
 import { useDenied } from "@/components/app/NotAllowed";
+
+/** قوايم الجهاز لسه ما وصلتش: مفيش رقم، و`balancesTrusted` بترجّع false فالشاشة تقول «—». */
+const EMPTY_BALANCES = { map: new Map<string, number>(), withOpening: false } as unknown as PartyBalances;
 
 export const Route = createFileRoute("/_authenticated/accounts")({
   head: () => ({
@@ -53,9 +55,13 @@ function AccountsBody() {
   // دايماً، والنتيجة هي اللي بتتجمع.
   const customersMissing = useNotLoaded("customers");
   const suppliersMissing = useNotLoaded("suppliers");
-  const partiesMissing = customersMissing || suppliersMissing;
+  const partiesMissingBase = customersMissing || suppliersMissing;
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
-  const balMap = usePartyBalanceMap();
+  // الرصيد من الجهاز وحده: الحسابات ما تستناش السيرفر. صفوف السيرفر للمقارنة بس.
+  const balMapDevice = usePartyBalanceMapDeviceFirst();
+  const balMap = balMapDevice ?? EMPTY_BALANCES;
+  // الرقم مش محسوب على الجهاز بعد: الأرصدة تحت ناقصة، مش صفر.
+  const partiesMissing = partiesMissingBase || balMapDevice === null;
   const { data: settings } = useSuspenseQuery(settingsQuery());
   // القدرة اللي `permissions.ts` معرّفها للفلوس: المالك والمدير بس. المندوب بيشوف لافتة.
   const canSeeCompanyBalances = deviceAllows(user?.id ?? null, "seeCompanyBalances");

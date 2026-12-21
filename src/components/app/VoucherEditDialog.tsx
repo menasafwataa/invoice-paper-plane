@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { directionOf, voucherEffect } from "@/lib/accounting";
 import { formatMoney, moneyWithCurrency } from "@/lib/format";
 import { balanceSide, sideAmount } from "@/lib/share";
-import { usePartyBalanceMap } from "@/lib/pending";
+import { usePartyBalanceMapDeviceFirst } from "@/lib/pending";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { writeOrQueue } from "@/lib/write-queue";
 import type { Payment } from "@/lib/types";
@@ -36,7 +36,8 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
   const [saving, setSaving] = useState(false);
   // What this voucher leaves behind, the same two lines the statement shows while he types: the
   // screen he edits from and the statement must not disagree about the same receipt.
-  const balances = usePartyBalanceMap();
+  // الرصيد من الجهاز: النافذة ما تستناش السيرفر عشان تقول «الرصيد بعد».
+  const balances = usePartyBalanceMapDeviceFirst();
   // **`useQuery` مش `useSuspenseQuery`** (٢٠ ديسمبر ٢٠٢٦): الديالوج ده بيتفتح فوق شاشة شغالة،
   // والـsuspense جواه بيوقف الشجرة كلها لو الإعدادات مش في الكاش (أول فتح، أو أوفلاين) ⇒ الشاشة
   // اللي وراه تتبدّل بالـfallback. `Money` و`currencyOf` بياخدوا `undefined` ويقولوا العملة
@@ -112,7 +113,7 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
           <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<DateField value={day} onChange={setDay} /></label>
           {(() => {
             if (!payment || amount === 0) return null;
-            const current = balances.map.get(`${payment.party_type}:${payment.party_id}`);
+            const current = balances?.map.get(`${payment.party_type}:${payment.party_id}`);
             // No figure on the device for this party: say nothing rather than print a number
             // nobody computed.
             if (current === undefined) return null;

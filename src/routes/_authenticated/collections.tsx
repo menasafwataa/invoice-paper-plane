@@ -7,8 +7,7 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, FileDown, HandCoins, Lock, MessageCircle, MessageCircleOff, Printer, Sheet } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
-import { agingBuckets, balancesTrusted, displayedBalance, type Aging,
-} from "@/lib/accounting";
+import { agingBuckets, balancesTrusted, displayedBalance, type Aging, type PartyBalances } from "@/lib/accounting";
 import { round2, formatDateTime, currencyOf, moneyWithCurrency } from "@/lib/format";
 import { moneyTone } from "@/components/app/Money";
 import { collectionsHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
@@ -24,13 +23,16 @@ import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 
-import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePartyBalanceMap, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { bucketTotals, headlineTotal } from "@/lib/collections-total";
 import { moneyListsOnDevice } from "@/lib/paper-account";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
 import { useDenied } from "@/components/app/NotAllowed";
+
+/** قوايم الجهاز لسه ما وصلتش: مفيش رقم، و`balancesTrusted` بترجّع false فالشاشة تقول «—». */
+const EMPTY_BALANCES = { map: new Map<string, number>(), withOpening: false } as unknown as PartyBalances;
 
 export const Route = createFileRoute("/_authenticated/collections")({
   head: () => ({
@@ -103,7 +105,9 @@ function CollectionsLoaded() {
     [writes, paymentsRead.data],
   );
   // الأرصدة من الجهاز كذلك، عشان الرقم في الهيدر وفي صف الطرف يبقوا من نفس المصدر.
-  const balMap = usePartyBalanceMap();
+  // الرصيد من الجهاز وحده: التحصيل ما يستناش السيرفر عشان يعرض أرقام.
+  const balMapDevice = usePartyBalanceMapDeviceFirst();
+  const balMap = balMapDevice ?? EMPTY_BALANCES;
   /**
    * فهرسة مرة واحدة: كل طرف ومستنداته. `agingBuckets` بتتنادى لكل طرف بمستنداته هو، فالشاشة
    * بتمشي على كل فاتورة مرة واحدة بدل ما كل طرف يمشي على كل فواتير الشركة (٢٠٤ طرف × ٩٣٠٠ فاتورة).
@@ -142,7 +146,7 @@ function CollectionsLoaded() {
   // Balances not on the device must not read as "nothing owed — great!", and a balance built from
   // an old saved party list must not read as a current one.
   const notLoaded =
-    useNotLoaded("party_balances") || !balancesTrusted(balMap, kind);
+    !balancesTrusted(balMap, kind);
   // A dash belongs only where the list the rows are built from is not on the phone at all. A server
   // list that has not answered is not that: the rows below are computed here from the documents.
   const customersListMissing = useNotLoaded("customers");
