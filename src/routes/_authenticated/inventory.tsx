@@ -323,14 +323,25 @@ function InventoryBody() {
     }
     setStocktake(true);
   };
+  /**
+   * **الدالة دي ثابتة عمدًا** (٢١ ديسمبر ٢٠٢٦، «تجميد أثناء الجرد»). كانت معتمدة على `products`
+   * و`units`، والـ`products` مصفوفة جديدة كل رسم — فالدالة كانت بتتغيّر كل رسم، و`memo` بتاع الصفوف
+   * ما كانش بيفيد: **الخمسين صف بيترسموا من أول وجديد عند كل اعتماد خانة**. القياس قبل: ٣٣ مللي
+   * للخانة على السيرفر (٥-١٠ أضعاف على الموبايل). القيم المتغيّرة بتتقرا من `ref` وقت النداء.
+   */
+  const productsRef = useRef(products);
+  productsRef.current = products;
+  const unitsRef = useRef(units);
+  unitsRef.current = units;
   const onRowCount = useCallback((id: string, systemQty: number, typed: number) => {
     setBases((b) => (b[id] === undefined ? { ...b, [id]: systemQty } : b));
-    const product = products.find((p) => p.id === id);
+    const product = productsRef.current.find((p) => p.id === id);
     const factor = product?.unit2_factor;
-    const base = typedToBase(typed, units[id] ?? "base", factor);
-    traceStocktakeSoon("input", `${product?.name ?? id} · مكتوب ${typed} · وحدة ${units[id] ?? "base"} · معامل ${factor ?? 1} · أساسي ${base} · النظام ${systemQty}`);
+    const unitNow = unitsRef.current[id] ?? "base";
+    const base = typedToBase(typed, unitNow, factor);
+    traceStocktakeSoon("input", `${product?.name ?? id} · مكتوب ${typed} · وحدة ${unitNow} · معامل ${factor ?? 1} · أساسي ${base} · النظام ${systemQty}`);
     setCounts((c) => ({ ...c, [id]: base }));
-  }, [products, units]);
+  }, []);
   const onRowUnit = useCallback((id: string, u: CountUnit) => {
     setUnits((m) => ({ ...m, [id]: u }));
   }, []);
