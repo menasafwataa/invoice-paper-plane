@@ -61,8 +61,9 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { useWarmState } from "@/lib/warmup";
 import { t } from "@/lib/i18n";
-import { useBranchView } from "@/lib/branch-view";
-import { filterByBranch } from "@/lib/branch-scope";
+import { useBranchStock, useBranchView } from "@/lib/branch-view";
+import { filterByBranch, narrowed } from "@/lib/branch-scope";
+import { homeStockSource } from "@/lib/home-stock";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -381,7 +382,21 @@ function Home() {
     [allInvoices, branchView],
   );
   // «خلص من المخزون» و«وصل حد الطلب» حاجتين مختلفتين، وكل واحدة ليها جملتها على الشاشة.
-  const stockCounts = stockAlertCounts(products);
+  /**
+   * **تنبيه المخزون في الرئيسية بنفس رقم شاشة المخزون** (٢١ ديسمبر ٢٠٢٦): الرئيسية كانت بتعدّ على
+   * كمية الشركة كلها، والمخزون بيفلتر على الفرع المختار — فكارت فوق يقول «٣ أصناف خلصت» والقايمة
+   * تحته ما فيها ولا واحد. دلوقتي الاتنين من نفس المصدر.
+   *
+   * **وأرصدة الفروع مش على الجهاز ≠ صفر**: لو الفلتر شغال والأرصدة مش متحمّلة، ما بنقولش رقم
+   * (بنخفي التنبيه) بدل ما نقول «كل الأصناف خلصت».
+   */
+  const branchFigures = useBranchStock(branchView);
+  const branchStockMissing = useNotLoaded("product_stock");
+  const stockSource = useMemo(
+    () => homeStockSource(products, branchFigures, { narrowed: narrowed(branchView), figuresMissing: branchStockMissing }),
+    [products, branchFigures, branchView, branchStockMissing],
+  );
+  const stockCounts = stockAlertCounts(stockSource);
 
   // Every tile opens the list its number was built from, on the same days.
   const todayKey = cairoDay(new Date());
