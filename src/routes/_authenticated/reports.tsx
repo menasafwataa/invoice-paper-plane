@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { noteMemorySample } from "@/lib/memory-trim";
 import { totalSideWord } from "@/lib/accounting";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Banknote, ChevronLeft, FileDown, FileText, HandCoins, Hourglass, Landmark, Lock, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
@@ -22,7 +22,7 @@ import { profitIsUnknown, profitRanking, unknownProfitLines } from "@/lib/profit
 import { rateText, repPerformance, type RepPerformance } from "@/lib/rep-performance";
 import { capabilities, roleOf } from "@/lib/permissions";
 import { formatMoney, moneyWithCurrency, currencyOf, formatDate, formatQty, round2 } from "@/lib/format";
-import type { Invoice, Payment } from "@/lib/types";
+import { EMPTY_SETTINGS, type Invoice, type Payment } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { ExportXlsx } from "@/components/app/ExportXlsx";
@@ -106,7 +106,7 @@ function ReportsBody() {
     return () => clearInterval(timer);
   }, []);
 
-  const { data: savedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
+  const { data: savedInvoices = [] } = useQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
   // A sale made with no signal is still today's sale: the report counts it before it is sent,
   // exactly as the invoices list already shows it.
   const queue = usePendingQueue();
@@ -133,11 +133,11 @@ function ReportsBody() {
       ),
     [allInvoices, isPurchaseReport],
   );
-  const { data: allExpenses } = useSuspenseQuery(expensesQuery());
+  const { data: allExpenses = [] } = useQuery(expensesQuery());
   const expenses = useMemo(() => filterByBranch(allExpenses, branchView), [allExpenses, branchView]);
-  const { data: products } = useSuspenseQuery(productsQuery());
-  const { data: settings } = useSuspenseQuery(settingsQuery());
-  const { data: allPayments } = useSuspenseQuery(paymentsQuery());
+  const { data: products = [] } = useQuery(productsQuery());
+  const { data: settings = EMPTY_SETTINGS } = useQuery(settingsQuery());
+  const { data: allPayments = [] } = useQuery(paymentsQuery());
   const payments = useMemo(() => filterByBranch(allPayments, branchView), [allPayments, branchView]);
   /**
    * «دلوقتي» بتتقري مرة عند فتح الشاشة، وده كمان بيخلي الحدود (اليوم/الشهر) ثابتة والشاشة مفتوحة.
@@ -174,7 +174,7 @@ function ReportsBody() {
   }, [payments, invoices, range, now, win]);
   // «آجل مستحق» على الكارت لازم يقول نفس رقم شاشة التحصيلات، والكارت بيفتح الشاشة دي. الرقم القديم
   // (آجل الفترة من غير رصيد افتتاحي ومن غير مرتجعات) كان بيطلع ٧٠٠ والشاشة بتقول ٩٠٠.
-  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: customers = [] } = useQuery(partiesQuery("customers"));
   // «آجل مستحق» بيتحسب على الجهاز من الفواتير والسندات، زي شاشة التحصيلات بالحرف. كان بياخد رقم
   // السيرفر (`party_aging`) لما يكون كامل، وده كان بيفتح باب رقمين لنفس الحاجة: صف قديم على السيرفر
   // ضد مستندات على الجهاز. دلوقتي المستندات هي المصدر، والسيرفر فضل نسخة احتياطية لباقي العملاء.
@@ -226,8 +226,9 @@ function ReportsBody() {
   }, [customers, queue, writes, owedInvoices.data, owedPayments.data]);
   // الأرباح لكل صنف ولكل عميل ميزة مدفوعة، والكروت بتفضل في مكانها مقفولة — مش مخفية.
   const profitUnlocked = featureUnlocked("advancedReports");
-  const { data: team } = useSuspenseQuery(teamQuery());
-  const { data: targets } = useSuspenseQuery(targetsQuery());
+  const { data: teamData } = useQuery(teamQuery());
+  const team = teamData ?? null;
+  const { data: targets } = useQuery(targetsQuery());
   // A list the phone never downloaded answers with nothing, and nothing reads as a zero on this
   // screen: «التحصيلات» and «المصروفات» showed 0 in a busy month beside invoice figures that were
   // right. The two lists that feed those tiles say when they are missing.
@@ -272,7 +273,8 @@ function ReportsBody() {
    * الشهر ٣٠ ج بدل ٤٨٤ ج، والعمولة وأفضل مندوب وأفضل صنف بيتحسبوا من نفس اليوم. الشهر بيتقرا من
    * قايمة الشهر نفسها (نفس استعلام الشاشة، بنفس فلتر الفرع والطابور)، والفترة تفضل للتقارير بس.
    */
-  const { data: monthSavedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso("month", now)));
+  const { data: monthSavedInvoices = [] } = useQuery(invoicesWithLinesSinceQuery(reportFromIso("month", now)));
+
   const monthInvoices = useMemo(
     () => filterByBranch(applyQueuedInvoiceWrites(monthSavedInvoices, queue, writes), branchView),
     [monthSavedInvoices, queue, writes, branchView],
