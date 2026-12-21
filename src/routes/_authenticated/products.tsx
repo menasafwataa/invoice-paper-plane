@@ -2,7 +2,7 @@ import { ExportButton } from "@/components/app/ExportXlsx";
 import { PermissionGate } from "@/components/app/NotAllowed";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { cairoDay } from "@/lib/cairo-time";
-import { useIsFetching, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Ban, Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, RotateCcw, ScanLine, Trash2 } from "lucide-react";
@@ -19,7 +19,7 @@ import { parseNumber, round2, formatQty, moneyWithCurrency } from "@/lib/format"
 import { Money } from "@/components/app/Money";
 import { downloadXlsx } from "@/lib/xlsx";
 import type { Product } from "@/lib/types";
-import { formatStockQty, hasUnit2, isStopped, stockAlert } from "@/lib/types";
+import { formatStockQty, hasUnit2, isStopped, stockAlert, EMPTY_SETTINGS } from "@/lib/types";
 import { stockAlertLabel } from "@/lib/stock-alert";
 import { stockInSecondUnitText, unitPreviewText, unitPreviewWarning } from "@/lib/unit-preview";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -142,14 +142,15 @@ function ProductsPageBody() {
   // The list shows stock with queued invoices applied; the edit form must write the server's own qty,
   // or saving would write the pending figure and the queue would then apply those invoices a second time.
   const products = useProductsWithPending();
-  const { data: serverProducts } = useSuspenseQuery(productsQuery());
+  const { data: serverProducts = [] } = useQuery(productsQuery());
   const notLoaded = useNotLoaded("products");
   // Old sale lines still without a cost, filled in the background from each item's last purchase
   // invoice. Shown here because this is the screen where he entered the cost and was told to retry.
   const costFill = useCostBackfill();
   const listBusy = useIsFetching({ queryKey: ["products"] }) > 0;
-  const { data: team } = useSuspenseQuery(teamQuery());
-  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const { data: team } = useQuery(teamQuery());
+  const { data: settingsData } = useQuery(settingsQuery());
+  const settings = settingsData ?? EMPTY_SETTINGS;
   const branchView = useBranchView();
   const branchStock = useBranchStock(branchView);
   // Including the categories made on the device and not sent yet.
