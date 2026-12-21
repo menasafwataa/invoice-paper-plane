@@ -1,6 +1,4 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readOfflineEntry, resetOfflineCacheForTests, writeOfflineEntry } from "./offline-cache";
 import { rememberLocalProductQty, rememberLocalProductQtys } from "./local-products";
@@ -65,32 +63,8 @@ describe("اعتماد الجرد على الجهاز", () => {
   });
 });
 
-describe("مسار الاعتماد في الشاشة (نصي)", () => {
-  const src = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/inventory.tsx"), "utf8");
-
-  it("الحفظ في try/finally: الزرار بيفك في كل الحالات", () => {
-    expect(src).toContain("} finally {\n      setSaving(false);\n    }");
-  });
-
-  const body = src.split("\n").filter((l) => !/^\s*import\b/.test(l)).join("\n");
-
-  it("مفيش كتابة على قايمة الأصناف جوه onChange أو مع كل ضغطة", () => {
-    const handlers = body.split("onChange").slice(1);
-    expect(handlers.length).toBeGreaterThan(0);
-    for (const h of handlers) {
-      expect(h.slice(0, 400)).not.toContain("rememberLocalProductQtys");
-    }
-  });
-
-  it("كتابة واحدة لقايمة الأصناف عند الاعتماد بمهلة ٢٠ ثانية", () => {
-    const loose = body.match(/rememberLocalProductQtysLoose\(/g) ?? [];
-    const strict = body.match(/\brememberLocalProductQtys\(/g) ?? [];
-    expect(loose.length).toBe(1);
-    expect(strict.length).toBe(1);
-    const i = body.indexOf("rememberLocalProductQtysLoose(");
-    const window = body.slice(i, i + 400);
-    expect(window).toContain("new Map(changes.map");
-    expect(window).toContain("20_000");
-    expect(window).not.toContain("8_000");
-  });
-});
+/**
+ * مسار الاعتماد بقى مقيس بالسلوك في `count-apply.test.ts` (كتابة واحدة عند الاعتماد، مهلة ٢٠ ثانية،
+ * وفشل جزئي بالأسماء). الحارس النصي القديم على كود الشاشة اتشال: بيقارن نص الكود، وبيكسر مع أي
+ * إعادة تسمية شريفة من غير ما يثبت سلوك.
+ */

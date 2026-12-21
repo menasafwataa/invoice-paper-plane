@@ -5,6 +5,7 @@ import {
   STOCKTAKE_HISTORY_MAX,
   pushStocktake,
   readStocktakeHistory,
+  recordCountedStocktake,
   recordStocktake,
   movementsAfter,
   movementsSentence,
@@ -69,6 +70,21 @@ describe("سجل الجردات", () => {
       ["صنف تاني", 3, -1],
     ]);
     expect(seeded[1]!.items[0]!.name).toBe("جردة تانية");
+  });
+
+  it("جردة فيها صنف فاشل بتتسجل بكل أصنافها والفاشل معلّم", () => {
+    const items = [
+      { id: "p1", name: "كبدة", qty: 0, systemQty: 27 },
+      { id: "p2", name: "بامية", qty: 3, systemQty: 4 },
+      { id: "p3", name: "صنف مش في القائمة", qty: 0, systemQty: 9 },
+    ];
+    const saved = recordCountedStocktake(items, new Set(["p3"]), 1_700_000_000_000);
+    expect(saved).not.toBeNull();
+    const back = readStocktakeHistory();
+    expect(back).toHaveLength(1);
+    expect(back[0]!.items).toHaveLength(3);
+    expect(back[0]!.items.filter((i) => i.failed)).toEqual([{ id: "p3", name: "صنف مش في القائمة", qty: 0, systemQty: 9, failed: true }]);
+    expect(back[0]!.items.find((i) => i.id === "p1")?.qty).toBe(0);
   });
 
   it("حركات بعد الجردة بتتحسب بأنواعها", () => {

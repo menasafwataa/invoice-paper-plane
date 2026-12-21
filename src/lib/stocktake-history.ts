@@ -195,3 +195,22 @@ export function movementsSentence(m: MovementAfter): string {
   if (m.counts) parts.push(`${m.counts} جرد`);
   return `${m.total} حركة مخزون بعد الجردة (${parts.join(" · ")}) — الاسترجاع هيمسح أثرها`;
 }
+
+/**
+ * تسجيل الجردة بعد الاعتماد: **كل الأصناف اللي اتعدّت** بتتسجل، والفاشل بيتعلّم — عشان الجردة ما
+ * تضيعش من السجل لما صنف واحد ما يتكتبش على قائمة الجهاز.
+ */
+export function recordCountedStocktake(
+  items: Array<{ id: string; name: string; qty: number; systemQty: number }>,
+  failedIds: Set<string> = new Set(),
+  at = Date.now(),
+): StocktakeRecord | null {
+  if (!items.length) return null;
+  const record: StocktakeRecord = {
+    id: `c-${at}`,
+    at,
+    items: items.map((i) => ({ ...i, ...(failedIds.has(i.id) ? { failed: true } : {}) })),
+  };
+  recordStocktake(record);
+  return record;
+}

@@ -46,7 +46,7 @@ import {
   movementsAfter,
   movementsSentence,
   readStocktakeHistory,
-  recordStocktake,
+  recordCountedStocktake,
   restorePlan,
   restoreSummary,
   seedFromTrace,
@@ -275,17 +275,10 @@ function InventoryBody() {
      * ما اتكتبش كان بيمنع تسجيل الجردة كلها — يعني جردة كاملة تضيع من السجل. الكميات كلها في الطابور
      * أصلاً، فالسجل بيتكتب هنا لكل الأصناف، والفاشل بيتعلّم.
      */
-    recordStocktake({
-      id: `c-${Date.now()}`,
-      at: Date.now(),
-      items: changes.map((p) => ({
-        id: p.id,
-        name: String(p.name),
-        qty: Number(counts[p.id] ?? 0),
-        systemQty: Number(p.qty),
-        ...(failedIds.has(p.id) ? { failed: true } : {}),
-      })),
-    });
+    recordCountedStocktake(
+      changes.map((p) => ({ id: p.id, name: String(p.name), qty: Number(counts[p.id] ?? 0), systemQty: Number(p.qty) })),
+      failedIds,
+    );
     if (failedIds.size > 0) {
       // اللي فشل بس هو اللي بيفضل معدود؛ الباقي اتسجل وبيتمسح.
       setCounts((c) => keptOnly(c, failedIds));
