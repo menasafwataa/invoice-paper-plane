@@ -1,9 +1,10 @@
+import { EMPTY_SETTINGS } from "@/lib/types";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
 import { balanceTone, custodySideWord, custodyTone } from "@/lib/accounting";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileDown, Plus, Printer, Wallet } from "lucide-react";
@@ -73,15 +74,15 @@ function Custody() {
 }
 
 function CustodyBody() {
-  const { data: advances } = useSuspenseQuery(advancesQuery());
+  const { data: advances = [] } = useQuery(advancesQuery());
   const branchView = useBranchView();
   // A list the device has nothing for must not read as "nothing recorded".
   const advancesMissing = useNotLoaded("advances");
   const [closeDate, setCloseDate] = useState(() => localDay(new Date().toISOString()));
   // المستندات اللي بيتحسب منها كاش كل مندوب، من نسخة الجهاز: فواتير وسندات ومصاريف.
-  const { data: invoices } = useSuspenseQuery(invoicesQuery());
-  const { data: payments } = useSuspenseQuery(paymentsQuery());
-  const { data: expenses } = useSuspenseQuery(expensesQuery());
+  const { data: invoices = [] } = useQuery(invoicesQuery());
+  const { data: payments = [] } = useQuery(paymentsQuery());
+  const { data: expenses = [] } = useQuery(expensesQuery());
   const invoicesMissing = useNotLoaded("invoices");
   const paymentsMissing = useNotLoaded("payments");
   const expensesMissing = useNotLoaded("expenses");
@@ -95,8 +96,9 @@ function CustodyBody() {
   // وتسوية المندوب غلط (مني، ١٨ ديسمبر ٢٠٢٦).
   const pendingQueue = usePendingQueue();
   const queuedExpenses = usePendingExpenses();
-  const { data: settings } = useSuspenseQuery(settingsQuery());
-  const { data: team } = useSuspenseQuery(teamQuery());
+  const { data: settingsData } = useQuery(settingsQuery());
+  const settings = settingsData ?? EMPTY_SETTINGS;
+  const { data: team } = useQuery(teamQuery());
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [member, setMember] = useState("");
