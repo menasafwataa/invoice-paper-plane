@@ -20,7 +20,7 @@ import { withDeadline } from "@/lib/offline-errors";
 import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
 import { currentUserId } from "@/lib/session";
-import { writeOrQueue } from "@/lib/write-queue";
+import { writeOrQueueAll } from "@/lib/write-queue";
 import { moneyWithCurrency, currencyOf, formatQty, round2 } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
@@ -201,15 +201,17 @@ function InventoryBody() {
     const failedIds = new Set<string>();
     let queued = 0;
     try {
-      for (const p of changes) {
-        try {
-          const stableId = countIds.current.get(p.id) ?? newId();
-          countIds.current.set(p.id, stableId);
-          if ((await writeOrQueue({ op: "stock_count", clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } })) === "queued") queued++;
-          traceStocktake("write", `${p.name} · مطلوب ${counts[p.id] ?? 0} · النظام ${Number(p.qty)}`);
-        } catch {
-          failedIds.add(p.id);
-        }
+      const batch = changes.map((p) => {
+        const stableId = countIds.current.get(p.id) ?? newId();
+        countIds.current.set(p.id, stableId);
+        traceStocktake("write", `${p.name} · مطلوب ${counts[p.id] ?? 0} · النظام ${Number(p.qty)}`);
+        return { op: "stock_count" as const, clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } };
+      });
+      try {
+        const done = await writeOrQueueAll(batch);
+        queued += done.queued;
+      } catch {
+        for (const p of changes) failedIds.add(p.id);
       }
       const uid = storedUserId();
       const written = await withDeadline(

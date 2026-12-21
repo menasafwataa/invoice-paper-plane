@@ -642,6 +642,43 @@ export function clearLocalFlags(userId: string): number {
   return local.length;
 }
 
+export async function writeOrQueueAll(writes: Array<WriteOp & { clientId?: string }>): Promise<{ saved: number; queued: number }> {
+  if (writes.length === 0) return { saved: 0, queued: 0 };
+  if (mayPush()) {
+    let saved = 0;
+    let queued = 0;
+    for (const w of writes) {
+      if ((await writeOrQueue(w)) === "queued") queued += 1;
+      else saved += 1;
+    }
+    return { saved, queued };
+  }
+  const uid = storedUserId();
+  if (!uid) throw new Error("no signed-in user: the moves are not on the device");
+  const list = readWrites(uid);
+  const have = new Set(list.map((r) => r.clientId));
+  const fresh: QueuedWrite[] = [];
+  const stamp = stampBranch();
+  writes.forEach((w, index) => {
+    const clientId = w.clientId ?? newId();
+    if (have.has(clientId)) return;
+    have.add(clientId);
+    fresh.push({
+      ...w,
+      qid: `L-${Date.now().toString(36)}-${index}-${clientId.slice(0, 4)}`,
+      clientId,
+      createdAt: Date.now(),
+      attempts: 0,
+      local: true,
+      ...stamp,
+    } as QueuedWrite);
+  });
+  if (fresh.length > 0 && !writeQueuedRows(uid, [...list, ...fresh])) {
+    throw new Error("storage full: the moves are not on the device");
+  }
+  return { saved: fresh.length, queued: 0 };
+}
+
 export async function writeOrQueue(w: WriteOp & { clientId?: string }): Promise<"saved" | "queued"> {
   /**
    * **محلي بالكامل**: الحركة بتتحفظ على الجهاز وبتقف. مفيش طلب سيرفر، مفيش طابور إرسال، مفيش رفض.
