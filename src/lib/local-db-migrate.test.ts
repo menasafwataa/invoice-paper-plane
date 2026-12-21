@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
 import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { stripComments } from "@/test/strip-comments";
 import { migrateToLocalDb, readDeviceSnapshot } from "./local-db-migrate";
 import { __setWasmPathOverride } from "./local-db";
 import { writeOfflineEntry, readOfflineEntry, readSavedListLoose } from "./offline-cache";
@@ -43,9 +45,19 @@ describe("الترقية للقاعدة", () => {
     expect(report.compared).toBe(true);
     expect(report.diffs).toEqual([]);
     expect(report.rows.invoices).toBe(400);
-    // النسخة الاحتياطية موجودة في مفتاح لوحده.
+    // **النسخة الاحتياطية بتتشال بعد ما المقارنة تعدي** (٢١ ديسمبر ٢٠٢٦): كانت بتفضل على الجهاز
+    // للأبد، يعني نسخة تانية من كل البيانات بتاكل مساحة. الحارس بقى يثبت السلوك الجديد: بتتكتب قبل
+    // الترقية، وبتتشال بعد ما المقارنة تطلع بصفر فرق.
     const backup = await readOfflineEntry("backup:pre-localdb");
-    expect(backup).toBeTruthy();
+    expect(backup, "النسخة الاحتياطية فضلت بعد ترقية ناجحة").toBeFalsy();
+    // ولسه بتتكتب قبل المقارنة (الترتيب في الكود: كتابة النسخة ثم المقارنة ثم الشيل).
+    const code = stripComments(readFileSync(resolve(process.cwd(), "src/lib/local-db-migrate.ts"), "utf8"));
+    const wrote = code.indexOf("PRE_DB_BACKUP_ENTRY");
+    const compared = code.indexOf("compareWithJs(");
+    const removed = code.indexOf("removeOfflineEntry(");
+    expect(wrote).toBeGreaterThan(-1);
+    expect(compared).toBeGreaterThan(wrote);
+    expect(removed, "مفيش شيل للنسخة الاحتياطية بعد المقارنة").toBeGreaterThan(compared);
   });
 
   it("لو رقم اختلف: ما بنعلّمش الجهاز إنه جاهز", async () => {
