@@ -44,6 +44,28 @@ export interface AuditLogRow {
   created_at?: string | null;
 }
 
+/**
+ * **الجرد اللي لسه في الطابور بيتحسب كحركة في الفحص** (٢١ ديسمبر ٢٠٢٦): الاعتماد بيكتب الرقم في
+ * قايمة الأصناف ويسيب حركة `stock_count` في الطابور. من غير السطور دي، «فحص الأرصدة» بيعدّ كل صنف
+ * اتجرد «رصيده ≠ مجموع حركاته» — الفحص نفسه بيقول رقم غلط، واللي بيقراه بيشك في البرنامج.
+ */
+export function countWritesAsLog(writes: ReadonlyArray<{ op?: string; args?: unknown }>): AuditLogRow[] {
+  const out: AuditLogRow[] = [];
+  for (const w of writes ?? []) {
+    if (w?.op !== "stock_count") continue;
+    const args = (w.args ?? {}) as { id?: string | null; qty?: number; base?: number };
+    const id = args.id;
+    if (!id) continue;
+    out.push({
+      product_id: id,
+      qty_before: Number(args.base ?? 0) || 0,
+      qty_after: Number(args.qty ?? 0) || 0,
+      kind: "count",
+    });
+  }
+  return out;
+}
+
 export interface AuditInput {
   products: Product[];
   invoices: Invoice[];

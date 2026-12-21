@@ -13,8 +13,8 @@ import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { useQueryClient } from "@tanstack/react-query";
 import type { InvoiceItem } from "@/lib/types";
 import { formatDateTime, formatQty } from "@/lib/format";
-import { useProductsWithPending } from "@/lib/pending";
-import { AUDIT_LABELS, auditBooks, linesLookMissing, type AuditIssue, type AuditKind, type AuditLogRow } from "@/lib/balance-audit";
+import { useProductsWithPending, usePendingWrites } from "@/lib/pending";
+import { AUDIT_LABELS, auditBooks, countWritesAsLog, linesLookMissing, type AuditIssue, type AuditKind, type AuditLogRow } from "@/lib/balance-audit";
 import { readSavedList } from "@/lib/offline-cache";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -126,7 +126,10 @@ function BalanceAuditBody() {
     }),
     [linesMissing, itemsKnown, productsMissing, logKnown, invoices],
   );
-  const result = useMemo(() => auditBooks({ products, invoices, log }, coverage), [products, invoices, log, coverage]);
+  // الجرد اللي لسه ما اتبعتش حركته في الطابور — من غيرها كل صنف اتجرد يطلع «رصيده ≠ مجموع حركاته».
+  const pendingWrites = usePendingWrites();
+  const logWithQueue = useMemo(() => [...log, ...countWritesAsLog(pendingWrites)], [log, pendingWrites]);
+  const result = useMemo(() => auditBooks({ products, invoices, log: logWithQueue }, coverage), [products, invoices, logWithQueue, coverage]);
   const missing = !allInvoices && !isError;
   // فحص التكرار: قراءة بس، وبيتحسب من كل الفواتير في كل مرة — فأي فاتورة جديدة بتتفحص لوحدها.
   const duplicates = useMemo(() => findDuplicatePairs(invoices), [invoices]);
