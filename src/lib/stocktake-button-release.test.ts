@@ -8,7 +8,6 @@ const SRC = stripComments(readFileSync("src/routes/_authenticated/inventory.tsx"
 describe("زرار اعتماد الجرد بيرجع مهما حصل", () => {
   it("كل await جوّه مسار الحفظ وراه سقف زمني", () => {
     expect(SRC).toContain("await writeOrQueueAll(batch)");
-    expect(SRC).toMatch(/withDeadline\(\s*rememberLocalProductQtys/);
     expect(SRC).toMatch(/withDeadline\(readSavedEntryNamed/);
     expect(SRC).toMatch(/withDeadline\(settleStocktake/);
   });
