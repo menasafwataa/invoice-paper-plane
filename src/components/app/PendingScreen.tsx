@@ -22,7 +22,10 @@ export function PendingScreen() {
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     setWaited(false);
-    const timer = setTimeout(() => setWaited(true), 7000);
+    // **ثانيتين مش سبع** (٢١ ديسمبر ٢٠٢٦، مينا: «شاشة أول فتح على النت البطيء»). الشاشة اللي
+    // بتقول «لسه بنحاول» كانت بتسكت سبع ثواني، وده بيقرا كأن البرنامج واقف. القاعدة اللي اتفقنا
+    // عليها: مفيش شاشة تقول «بيتقرا» أكتر من ثانية.
+    const timer = setTimeout(() => setWaited(true), 2000);
     return () => clearTimeout(timer);
   }, [pathname]);
 
@@ -55,6 +58,14 @@ export function PendingScreen() {
             {isOnline() ? t("النت بطيء — لسه بنحاول.") : t("مفيش نت — لسه بنحاول.")}{" "}
             <button type="button" className="underline" onClick={() => void router.invalidate()}>
               {t("إعادة المحاولة")}
+            </button>
+            {" · "}
+            {/*
+              **إعادة المحاولة مش الطريق الوحيد للدخول** (٢١ ديسمبر ٢٠٢٦). الرئيسية بتقرا من
+              الجهاز، فبتفتح باللي موجود حتى لو التنزيل لسه شغال — والزرار ده بيدخل عليه على طول.
+            */}
+            <button type="button" className="underline" onClick={() => void router.navigate({ to: "/", replace: true })}>
+              {t("افتح الرئيسية")}
             </button>
           </p>
         )}

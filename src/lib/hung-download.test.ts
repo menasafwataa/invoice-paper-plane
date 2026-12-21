@@ -84,6 +84,7 @@ describe("a screen waiting on the download is never silent", () => {
     expect(stripComments(pending)).not.toContain("if (workedBefore) {");
     expect(pending).toContain('aria-busy="true"');
     expect(pending).toContain("waited &&");
+    expect(pending).toContain("2000");
     expect(pending).toContain('{t("إعادة المحاولة")}');
     expect(pending).toContain("void router.invalidate()");
   });
