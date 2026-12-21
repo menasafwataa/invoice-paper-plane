@@ -38,6 +38,8 @@ import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
 import { baseToTyped, countLine, keptOnly, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
 import { traceStocktake } from "@/lib/stocktake-trace";
+import { noteScreenCost } from "@/lib/screen-cost";
+import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { readSavedEntryNamed } from "@/lib/offline-cache";
 import { hasUnit2 } from "@/lib/types";
 import { Button } from "@/components/ui/button";
@@ -140,6 +142,7 @@ function InventoryBody() {
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<StockSort>("newest");
+  const [visible, setVisible] = useState(LIST_PAGE);
   const { low: lowParam } = Route.useSearch();
   // Arriving from the «أصناف منخفضة» tile: show only what reached its order limit.
   const [lowOnly, setLowOnly] = useState(!!lowParam);
@@ -281,12 +284,11 @@ function InventoryBody() {
   };
   const onRowCount = useCallback((id: string, systemQty: number, typed: number) => {
     setBases((b) => (b[id] === undefined ? { ...b, [id]: systemQty } : b));
-    setCounts((c) => {
-      const factor = products.find((p) => p.id === id)?.unit2_factor;
-      const base = typedToBase(typed, units[id] ?? "base", factor);
-      traceStocktake("input", `${products.find((p) => p.id === id)?.name ?? id} · مكتوب ${typed} · وحدة ${units[id] ?? "base"} · معامل ${factor ?? 1} · أساسي ${base} · النظام ${systemQty}`);
-      return { ...c, [id]: base };
-    });
+    const product = products.find((p) => p.id === id);
+    const factor = product?.unit2_factor;
+    const base = typedToBase(typed, units[id] ?? "base", factor);
+    traceStocktake("input", `${product?.name ?? id} · مكتوب ${typed} · وحدة ${units[id] ?? "base"} · معامل ${factor ?? 1} · أساسي ${base} · النظام ${systemQty}`);
+    setCounts((c) => ({ ...c, [id]: base }));
   }, [products, units]);
   const onRowUnit = useCallback((id: string, u: CountUnit) => {
     setUnits((m) => ({ ...m, [id]: u }));
@@ -305,13 +307,20 @@ function InventoryBody() {
     if (sort === "qtyDesc") return [...rows].sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0) || byName(a, b));
     return [...rows].sort(byName);
   };
-  const filtered = useMemo(
-    () =>
-      sorted(
-        shownProducts.filter((p) => (!lowOnly || isLowStock(p)) && (!s || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns))),
-      ),
-    [shownProducts, lowOnly, s, ns, sort],
-  );
+  const renderCount = useRef(0);
+  renderCount.current += 1;
+  const filtered = useMemo(() => {
+    const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const rows = sorted(
+      shownProducts.filter((p) => (!lowOnly || isLowStock(p)) && (!s || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns))),
+    );
+    const took = Math.round(((typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt) * 10) / 10;
+    noteScreenCost("inventory", `أصناف ${shownProducts.length} · معروض ${rows.length} · بناء القايمة ${took}ms · رسم ${renderCount.current} · وضع ${narrowed(shownView) ? "فرع" : "كل الفروع"} · بحث ${s ? "نعم" : "لا"}`);
+    return rows;
+  }, [shownProducts, lowOnly, s, ns, sort]);
+  useEffect(() => {
+    setVisible(LIST_PAGE);
+  }, [s, sort, lowOnly, shownView.branchId, shownView.scoped, shownView.filtering]);
   const low = useMemo(() => (stockUnknown ? [] : shownProducts.filter(isLowStock)), [shownProducts, stockUnknown]);
   const stockCounts = useMemo(() => stockAlertCounts(shownProducts), [shownProducts]);
   // قيمة المخزون = مجموع قيم الصفوف زي ما بتتعرض (كل صف بيتقرّب لقرشين). الجمع الخام كان
@@ -485,7 +494,7 @@ function InventoryBody() {
         </div>
       )}
       <div className="mt-3 space-y-2">
-        {filtered.map((p) => (
+        {windowOf(filtered, visible).map((p) => (
           <StockRow
             key={p.id}
             p={p}
@@ -499,6 +508,11 @@ function InventoryBody() {
             onUnit={onRowUnit}
           />
         ))}
+        {hasMore(filtered.length, visible) && (
+          <Button variant="outline" className="w-full" onClick={() => setVisible((n) => nextWindow(n, filtered.length))}>
+            {t("اعرض {n} كمان", { n: String(Math.min(LIST_PAGE, filtered.length - visible)) })}
+          </Button>
+        )}
         {filtered.length === 0 && (productsMissing || stockUnknown ? <NotLoadedState what={stockUnknown ? t("أرصدة الفروع") : t("الأصناف")} queryKey={stockUnknown ? ["product_stock"] : ["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف خلصت أو وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>)}
       </div>
     </div>
@@ -527,6 +541,12 @@ const StockRow = memo(function StockRow({
   onUnit: (id: string, unit: CountUnit) => void;
 }) {
   const isLow = isLowStock(p);
+  const [draft, setDraft] = useState<number | null>(null);
+  const commit = () => {
+    if (draft === null) return;
+    onCount(p.id, Number(p.qty), draft);
+    setDraft(null);
+  };
   return (
             <Link key={p.id} to="/product-movement" search={{ id: p.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
@@ -564,11 +584,10 @@ const StockRow = memo(function StockRow({
                   <NumberField
                     className="h-9 w-24 text-center"
                     placeholder={formatQty(baseToTyped(Number(p.qty), unit ?? "base", p.unit2_factor))}
-                    value={baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor)}
-                    // **عدّ صفر ≠ مش معدود**: الخانة كانت بتفرّغ الصفر، فاللي عدّ الصنف وطلع منه صفر
-                    // كان بيشوف الخانة فاضية والرقم القديم في الـplaceholder — كأنه ما عدّش (١٩ ديسمبر ٢٠٢٦).
-                    emptyWhenZero={count === undefined}
-                    onValue={(v) => onCount(p.id, Number(p.qty), v)}
+                    value={draft ?? baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor)}
+                    emptyWhenZero={count === undefined && draft === null}
+                    onValue={setDraft}
+                    onBlur={commit}
                     onClick={(e) => e.preventDefault()}
                   />
                   {hasUnit2(p) && (

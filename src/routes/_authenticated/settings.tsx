@@ -129,6 +129,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { TeamSection } from "@/components/app/TeamSection";
 import { clearCrashLog, memoryNow, readCrashLog, type CrashEntry } from "@/lib/crash-log";
 import { clearStocktakeTrace, readStocktakeTrace, stocktakeTraceText } from "@/lib/stocktake-trace";
+import { readScreenCost, screenCostText } from "@/lib/screen-cost";
 import { clearLaunchLog, readLaunchLog, type LaunchEntry } from "@/lib/launch-log";
 import { PermissionsSection } from "@/components/app/PermissionsSection";
 import { useSignOut } from "@/hooks/use-sign-out";
@@ -421,6 +422,31 @@ function CrashLogBlock() {
           {t("امسح التتبع")}
         </Button>
       </div>
+      {readScreenCost().length > 0 && (
+        <div className="mb-2 rounded-xl border border-border p-2 text-xs">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="font-semibold">{t("قياسات الشاشات")}</span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(screenCostText())
+                  .then(() => toast.success(t("اتنسخ")))
+                  .catch(() => toast.error(t("تعذر النسخ — اكتب الرسالة من الشاشة")));
+              }}
+            >
+              {t("انسخ")}
+            </Button>
+          </div>
+          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10px]" dir="ltr">
+            {readScreenCost()
+              .slice(-6)
+              .map((r) => `${r.screen} · ${r.text}`)
+              .join("\n")}
+          </pre>
+        </div>
+      )}
       {rows.length === 0 ? (
         <p className="text-sm text-muted-foreground">{t("مفيش أخطاء مسجلة")}</p>
       ) : (
