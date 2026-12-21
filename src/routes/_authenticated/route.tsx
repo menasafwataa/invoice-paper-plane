@@ -1,3 +1,4 @@
+import { logBoundaryError } from "@/lib/boundary-log";
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
 import { forgetRoleOnDevice, roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
 import { forgetPermissionCache, refreshMyPermissions } from "@/lib/permissions-api";
@@ -721,11 +722,11 @@ function AppLayout() {
               }
               // The invoice the server made from this entry is kept on the device, so it opens with
               // no connection even though it is newer than the saved lines.
-              await adoptSavedInvoice(qc, user.id, saved, items).catch(() => undefined);
+              await adoptSavedInvoice(qc, user.id, saved, items).catch((e) => logBoundaryError(e, "adoptSavedInvoice"));
               // والقوايم المحفوظة على الجهاز: `adoptSavedInvoice` بتكتب نسخة الفاتورة لوحدها، والقايمة
               // المحفوظة كانت تفضل من غيرها، فأول إعادة فتح أوفلاين الفاتورة تغيب عن القايمة وهي متحفوظة
               // (٢٠ ديسمبر ٢٠٢٦). **قبل** ما سطر الطابور يتمسح، زي السند والصف.
-              await rememberLocalInvoice(user.id, saved).catch(() => undefined);
+              await rememberLocalInvoice(user.id, saved).catch((e) => logBoundaryError(e, "rememberLocalInvoice"));
               // الفاتورة اللي كانت في الطابور بقت على السيرفر: الأرصدة تتقرأ تاني قبل ما حد يفتح شاشة.
               refreshBalancesNow(qc);
               return saved;
@@ -761,7 +762,7 @@ function AppLayout() {
                 ...(rows ?? []).filter((x) => x.id !== row.id),
               ]);
               void writeOfflineEntry(user.id, "payments", { data: qc.getQueryData(["payments"]), savedAt: Date.now() })
-                .catch(() => undefined);
+                .catch((e) => logBoundaryError(e, "payments copy"));
             }
           },
           (id, inv, items, paidParts, expected) =>
@@ -781,7 +782,7 @@ function AppLayout() {
               // value it had before it.
               await adoptSavedInvoice(qc, user.id, saved, items);
               // التعديل كمان: القايمة المحفوظة تتكتب بالصف اللي رجع، مش بس نسخة الفاتورة.
-              await rememberLocalInvoice(user.id, saved).catch(() => undefined);
+              await rememberLocalInvoice(user.id, saved).catch((e) => logBoundaryError(e, "rememberLocalInvoice edit"));
               return saved;
             }),
           // A number the server refuses — used by a server-side save, outside the block, or invalid —

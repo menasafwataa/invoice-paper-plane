@@ -96,8 +96,8 @@ describe("ترتيب: الكتابة قبل المسح", () => {
   const queue = readFileSync(resolve(process.cwd(), "src/lib/offline-queue.ts"), "utf8");
 
   it("route.tsx: adopt ← القايمة المحفوظة ← قراءة الأرصدة", () => {
-    const adopt = route.indexOf("await adoptSavedInvoice(qc, user.id, saved, items).catch(() => undefined);");
-    const list = route.indexOf("await rememberLocalInvoice(user.id, saved).catch(() => undefined);");
+    const adopt = route.indexOf("await adoptSavedInvoice(qc, user.id, saved, items)");
+    const list = route.indexOf("await rememberLocalInvoice(user.id, saved)");
     const balances = route.indexOf("refreshBalancesNow(qc);", adopt);
     expect(adopt).toBeGreaterThan(-1);
     expect(list).toBeGreaterThan(adopt);

@@ -87,6 +87,7 @@ import { rememberedLock, rememberLock } from "./settings-fallback";
 import { movementRow } from "./stock-movements";
 import { readWrites, writeOrQueue } from "./write-queue";
 import { invoicesDelta, savedInvoices, stampDeltaMark } from "./delta-sync";
+import { logBoundaryError } from "./boundary-log";
 import { isLocalOnly } from "./local-only";
 import { clearMissingDeviceCopy, rememberLocalInvoice } from "./invoice-cache";
 
@@ -2543,8 +2544,8 @@ export const invoiceQuery = (id: string) =>
           // الفاتورة تتفتح أونلاين، والشارة بتتشال أول ما تنجح.
           void writeOfflineEntry(liveUid, `invoice:${live.id}`, { data: live, savedAt: Date.now() })
             .then(() => clearMissingDeviceCopy(liveUid, live.id))
-            .catch(() => undefined);
-          void rememberLocalInvoice(liveUid, live).catch(() => undefined);
+            .catch((e) => logBoundaryError(e, "live invoice copy"));
+          void rememberLocalInvoice(liveUid, live).catch((e) => logBoundaryError(e, "live invoice list copy"));
         }
         return live;
       } catch (e) {
@@ -3232,7 +3233,7 @@ export async function recordOpeningStock(productId: string, qty: number): Promis
   if (!(amount > 0)) return;
   const row = movementRow({ productId, before: 0, after: amount, kind: "opening" });
   if (!row) return;
-  await writeOrQueue({ op: "stock_movement", args: row }).catch(() => undefined);
+  await writeOrQueue({ op: "stock_movement", args: row }).catch((e) => logBoundaryError(e, "recordOpeningStock"));
 }
 
 /** Creates products typed directly in an invoice; returns their ids by name. */
