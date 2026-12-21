@@ -1772,6 +1772,10 @@ export function markNotLoaded(key: string): void {
   for (const listener of notLoadedListeners) listener();
 }
 
+export function markListLoaded(key: string): void {
+  clearNotLoaded(key);
+}
+
 function clearNotLoaded(key: string): void {
   if (!notLoaded.delete(key)) return;
   notLoadedVersion += 1;

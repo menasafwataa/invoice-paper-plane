@@ -239,6 +239,12 @@ export function isSlowLink(): boolean {
  * فالشرط: **مافيش حد بيقرا المفتاح ده دلوقتي** — ولا شاشة معلّقة عليه، ولا قراءة في الهوا. ساعتها
  * بس المسح آمن، والتنزيل بيمشي على حاله.
  */
+const LOCAL_NO_FETCH = new Set(["invoices_page", "invoices", "invoice_items"]);
+
+export function stepRunsHere(step: { key: string }): boolean {
+  return !(isLocalOnly() && LOCAL_NO_FETCH.has(step.key));
+}
+
 export function dropBeforeDownload(qc: QueryClient, key: string): boolean {
   const query = qc.getQueryCache().find({ queryKey: [key] });
   if (!query) return false;
@@ -859,7 +865,7 @@ export async function startWarmUp(
   // بس الكارت لازم يفضل يعرض زرار التنزيل طول ما الفواتير وأصنافها مش موجودة — الأرصدة والتقارير
   // كلها بتتحسب منها (٢٠ ديسمبر ٢٠٢٦).
   const heavyMissing = WARM_STEPS.some(
-    (step) => step.heavy && keysOf(step).some((key) => isNotLoaded(key)),
+    (step) => step.heavy && stepRunsHere(step) && keysOf(step).some((key) => isNotLoaded(key)),
   );
   setLeftUndone(userId, !complete || heavyMissing);
   // الحفظ الجماعي بيكمّل في الخلفية، وما بيمنعش أي شاشة من الفتح.

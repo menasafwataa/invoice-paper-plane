@@ -18,6 +18,7 @@ import {
   storedDataEpoch,
   isOfflineNow,
   markListLive,
+  markListLoaded,
   markServedFromDevice,
   readLinesMirror,
   linesToken,
@@ -3621,8 +3622,14 @@ export const productTransfersQuery = (productId: string) =>
 export const activityQuery = () =>
   queryOptions({
     queryKey: ["activity_log"],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async (): Promise<ActivityEntry[]> => {
+      const uid = storedUserId() ?? "";
+      if (uid && isLocalOnly()) {
+        const local = await readOfflineEntry<ActivityEntry[]>("activity", uid).catch(() => undefined);
+        markListLoaded("activity");
+        return Array.isArray(local) ? local : [];
+      }
+      return withOfflineFallback(
         "activity",
         async (): Promise<ActivityEntry[]> => {
           const { data, error } = await fromAny("activity_log")
@@ -3633,7 +3640,8 @@ export const activityQuery = () =>
           return (data ?? []) as ActivityEntry[];
         },
         [] as ActivityEntry[],
-      ),
+      );
+    },
   });
 
 /** Manager notifications (admin only). */
