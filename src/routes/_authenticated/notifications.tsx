@@ -3,6 +3,8 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { useEffect, useRef, useState } from "react";
+import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { BadgePercent, Bell, ChevronLeft, CreditCard, FileWarning, TrendingDown } from "lucide-react";
 import { markNotificationsRead, notificationsQuery, teamQuery } from "@/lib/data";
 import type { AppNotification } from "@/lib/types";
@@ -79,11 +81,27 @@ function NotificationsPage() {
     );
   }
 
+  // **٥٠ تنبيه في أول رسم والباقي مع السحب** (٢١ ديسمبر ٢٠٢٦): نفس نمط الأصناف والعملاء.
+  const [shown, setShown] = useState(LIST_PAGE);
+  const moreRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const el = moreRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return undefined;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShown((n) => nextWindow(n, notifications.length));
+      },
+      { rootMargin: "200px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [shown, notifications.length]);
+
   return (
     <div>
       <PageHeader back title={t("التنبيهات")} />
       <div className="space-y-2">
-        {notifications.map((n) => {
+        {windowOf(notifications, shown).map((n) => {
           const isUnread = !n.read_by?.includes(me?.user_id ?? "");
           // Every alert we write is about one invoice, and the row carries its id: tapping it opens
           // that invoice. An alert with nothing to open must not look tappable.
@@ -115,6 +133,11 @@ function NotificationsPage() {
             </Link>
           );
         })}
+        {hasMore(notifications.length, shown) && (
+          <div ref={moreRef} className="py-2 text-center text-xs text-muted-foreground" data-testid="notifications-more">
+            {t("معروض {a} من {b} — اسحب لتحميل الباقي", { a: String(Math.min(shown, notifications.length)), b: String(notifications.length) })}
+          </div>
+        )}
         {notifications.length === 0 && (notificationsMissing ? <NotLoadedState what={t("التنبيهات")} queryKey={["notifications"]} /> : <EmptyState>{t("لا توجد تنبيهات بعد")}</EmptyState>)}
       </div>
     </div>
