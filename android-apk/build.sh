@@ -118,7 +118,19 @@ fi
 # Build the web app as a static copy (APK_BUILD=1 switches on the single-page shell, see
 # vite.config.ts) so the APK carries it and opens with no network.
 echo "== building the web app =="
-"$BUN" install
+# **أداة واحدة مش شرط** (٢١ ديسمبر ٢٠٢٦): البناء كان بيفشل لو `bun` مش موجود أو اتشال من الـrunner،
+# من غير أي علاقة بالكود. لو مش موجود بنكمّل بـnpm بنفس الـlockfile، ونقول كده في السجل.
+if [ -x "$BUN" ]; then
+  "$BUN" install
+  RUN="$BUN"
+elif command -v npm >/dev/null 2>&1; then
+  echo "== bun is not installed here: installing and building with npm instead =="
+  npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+  RUN=npm
+else
+  echo "::error::neither bun nor npm is available on this runner"
+  exit 1
+fi
 # When this copy was made, and from which commit. Both are compiled into the bundle, so the app can
 # say which build it is (الإعدادات ← الدعم ← عن البرنامج) and can compare itself with the build the
 # download page offers. The same two values go to build-stamp.txt for the publishing step.
@@ -126,7 +138,7 @@ export VITE_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export VITE_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo "")"
 printf 'time=%s\ncommit=%s\n' "$VITE_BUILD_TIME" "$VITE_COMMIT" > build-stamp.txt
 echo "build stamp: $VITE_BUILD_TIME $VITE_COMMIT"
-APK_BUILD=1 "$BUN" run build
+APK_BUILD=1 "$RUN" run build
 test -f .output/public/_shell.html
 rm -rf www && mkdir -p www
 cp -r .output/public/. www/
