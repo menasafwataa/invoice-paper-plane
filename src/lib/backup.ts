@@ -27,6 +27,7 @@ const TABLES = ["products", "customers", "suppliers", "invoices", "invoice_items
  * older account is skipped and named in `_meta.skipped`, instead of breaking the whole backup.
  */
 const EXTRA_TABLES = [
+  "invoice_number_blocks",
   "quotations",
   "customer_visits",
   "cheques",

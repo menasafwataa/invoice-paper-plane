@@ -94,3 +94,10 @@ describe("زرار «كمّل الاسترجاع» على شاشة النسخة"
     expect(backupScreen).toContain("only: resume.remaining");
   });
 });
+
+describe("النسخة بتحمل أرقام الفواتير المحجوزة", () => {
+  it("invoice_number_blocks في جداول النسخة", async () => {
+    const { BACKUP_TABLES } = await import("@/lib/backup");
+    expect([...BACKUP_TABLES]).toContain("invoice_number_blocks");
+  });
+});
