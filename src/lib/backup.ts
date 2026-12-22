@@ -810,8 +810,16 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
          * `req.onsuccess` بس، فمعاملة بتفشل (مساحة/إحباط) كانت بترجّع نتيجة نجاح. النسخة الاحتياطية
          * تتقال «اتحفظت» وهي مش موجودة، والحساب يتمسح بعدها. دلوقتي الفشل بيرفض.
          */
+        /**
+         * **الوعد بيحل على `oncomplete` مش على نجاح الطلب** (٢٢ ديسمبر ٢٠٢٦): الطلب بينجح قبل ما
+         * المعاملة تتعهد، فمعاملة بتتقفل بعد كده كانت بترجّع «نجحت». النسخة تتقال محفوظة وهي مش
+         * على القرص، وبعدها محو الحساب يمسح اللي مالوش نسخة.
+         */
+        let result: T;
         let failed: Error | null = null;
-        req.onsuccess = () => resolve(req.result);
+        req.onsuccess = () => {
+          result = req.result;
+        };
         req.onerror = () => reject(req.error ?? new Error("storage error"));
         t.onabort = () => {
           failed = (t.error as Error | null) ?? new Error("storage transaction aborted");
@@ -821,7 +829,10 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
           failed = (t.error as Error | null) ?? new Error("storage transaction failed");
           reject(failed);
         };
-        t.oncomplete = () => db.close();
+        t.oncomplete = () => {
+          db.close();
+          resolve(result);
+        };
       }),
   );
 }
