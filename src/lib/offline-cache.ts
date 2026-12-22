@@ -1215,6 +1215,17 @@ export function linesToken(userId: string): LinesToken {
   return { scope: linesScopeKey(userId), gen: linesGeneration };
 }
 
+/**
+ * **النسخة المقروءة من البنود بتتشال من الرام** (٢٢ ديسمبر ٢٠٢٦).
+ *
+ * `parsedLines` بيفضل ماسك **كل** البنود (٦٧ ألف سطر ≈ ٢٤ ميجا) بعد ما الشاشة اللي طلبتها تقفل —
+ * نسخة تانية جنب كاش الاستعلامات. اللي في التخزين ما بيتلمسش: أي قراءة بعد كده بترجع تقرا من
+ * التخزين تاني (١١٦ مللي).
+ */
+export function releaseLinesMirror(): void {
+  parsedLines = null;
+}
+
 export async function readLinesMirror(userId?: string | null): Promise<LinesMirror | undefined> {
   const uid = userId ?? (await lastUser());
   if (!uid) return undefined;

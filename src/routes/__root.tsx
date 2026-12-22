@@ -20,7 +20,7 @@ import { registerServiceWorker } from "@/lib/pwa";
 import { langInfo, t } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { installNativeFetch } from "@/lib/native-fetch";
-import { installCrashLog, startMemoryWatch } from "@/lib/crash-log";
+import { installCrashLog, startDeathWatch, startMemoryWatch } from "@/lib/crash-log";
 import { installLaunchLog } from "@/lib/launch-log";
 
 import appCss from "../styles.css?url";
@@ -225,6 +225,7 @@ function RootComponent() {
     installCrashLog();
     // قياس الذاكرة كل ٣٠ ثانية: البرنامج بيقفل من غير خطأ JS ⇒ النظام قاتله، والرقم ده بيقولنا كام.
     startMemoryWatch();
+    startDeathWatch();
     // **سجل إعادة التشغيل**: سجل الأخطاء بيقول لو فيه استثناء. لو فاضي، أندرويد هو اللي بيقفل
     // الـWebView — والسجل ده بيسجّل الشاشة والمسودة في كل خبْو وبداية (٢٠ ديسمبر ٢٠٢٦).
     installLaunchLog();

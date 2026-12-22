@@ -402,9 +402,28 @@ function CrashLogBlock() {
    */
   const memRows = readMemoryLog();
   const peak = memRows.reduce((max, r) => Math.max(max, r.peakMB || 0, r.usedMB || 0), 0);
-  const text = rows
-    .map((r) => `${new Date(r.at).toLocaleString("en-GB")} · ${r.kind} · ${r.screen ?? "—"}\n${r.message}${r.stack ? `\n${r.stack}` : ""}`)
-    .join("\n\n");
+  /**
+   * **النسخ بياخد كل حاجة مع بعض** (٢٢ ديسمبر ٢٠٢٦): الخطأ + ذاكرة آخر ٤٠ قياس + سجل إعادة
+   * التشغيل (آخر شاشة ومسودة مفتوحة) + علامة الموت. مينا بيبعت نص واحد ونشوف السبب من جهازه بدل
+   * ما نسأله «كان على أنهي شاشة».
+   */
+  const text = [
+    rows
+      .map((r) => `${new Date(r.at).toLocaleString("en-GB")} · ${r.kind} · ${r.screen ?? "—"}\n${r.message}${r.stack ? `\n${r.stack}` : ""}`)
+      .join("\n\n") || "مفيش أخطاء مسجلة",
+    "",
+    "— الذاكرة —",
+    memRows
+      .slice(0, 12)
+      .map((r) => `${new Date(r.at).toLocaleString("en-GB")} · ${r.usedMB} / ${r.limitMB} ميجا · قمة ${r.peakMB} · ${r.screen ?? "—"}`)
+      .join("\n") || "مفيش قياسات",
+    "",
+    "— إعادة التشغيل —",
+    readLaunchLog()
+      .slice(-10)
+      .map((r) => `${new Date(r.at).toLocaleString("en-GB")} · ${r.kind} · ${r.screen || "—"}${r.draft ? " · draft" : ""}`)
+      .join("\n") || "مفيش سطور",
+  ].join("\n");
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text || "مفيش أخطاء مسجلة");

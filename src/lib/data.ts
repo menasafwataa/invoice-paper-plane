@@ -408,8 +408,18 @@ export const partiesQuery = (kind: PartyKind) =>
     // بيسافر مع النسخة. القاعدة: أونلاين السيرفر الأول (٣٠ ثانية زي باقي البرنامج)، والنسخة
     // المحفوظة للقراءة الأوفلاين بس (مني، 15 ديسمبر 2026).
     staleTime: 30_000,
-    queryFn: () =>
-      withOfflineFallback(
+    /**
+     * **الطرفين من الجهاز في الوضع المحلي، ومفيش إعادة محاولة** (٢٢ ديسمبر ٢٠٢٦): شاشة الفاتورة
+     * بتفتح القايمتين، وكل واحدة كانت بتروح للسيرفر الأول بـ`retry: 3` — دقيقة انتظار قبل ما ترسم.
+     */
+    retry: false,
+    queryFn: async () => {
+      const uid = storedUserId();
+      if (uid && isLocalOnly()) {
+        const local = await readOfflineEntry<Party[]>(kind, uid).catch(() => undefined);
+        return Array.isArray(local) ? local : [];
+      }
+      return withOfflineFallback(
         kind,
         async (signal) => {
           // **`credit_limit` على العملاء بس** (١٩ ديسمبر ٢٠٢٦): الجدول `suppliers` ما فيهوش العمود،
@@ -456,7 +466,8 @@ export const partiesQuery = (kind: PartyKind) =>
           return rows.map((r) => ({ ...r, opening_balance: 0, credit_limit: 0 }));
         },
         [] as Party[],
-      ),
+      );
+    },
   });
 
 /**
@@ -1875,21 +1886,30 @@ export function lastLinesMirrorError(): string | null {
 export const invoiceItemsQuery = () =>
   queryOptions({
     queryKey: ["invoice_items"],
-    // نفس السبب: بنود سنة كاملة ما تتنزّلش مع كل شاشة (الـstaleTime اللي تحت ١٠ دقايق أصلًا).
-    queryFn: () =>
-      withOfflineFallback(
+    /**
+     * **البنود من الجهاز في الوضع المحلي، ومفيش ثلاث محاولات في الطريق** (٢٢ ديسمبر ٢٠٢٦، مينا:
+     * «فتح فاتورة دقيقة كاملة»). القايمة ١٢٫٥ ميجا، وكانت بـ`NO_DEADLINE` و`retry: 3` — يعني الشاشة
+     * اللي بتفتحها تستنى دقيقة قبل ما ترسم حاجة.
+     */
+    retry: false,
+    queryFn: () => {
+      const uid = storedUserId();
+      if (uid && isLocalOnly()) {
+        return readOfflineEntry<InvoiceItem[]>("invoice_items", uid).then((rows) => (Array.isArray(rows) ? rows : []));
+      }
+      return withOfflineFallback(
         "invoice_items",
         (signal) => fetchAllRows<InvoiceItem>("invoice_items", "*", "invoice_id", true, signal, true),
         [] as InvoiceItem[],
-        NO_DEADLINE,
+        NETWORK_WAIT_MS,
         undefined,
         // A page that fails must not be answered with a half list: the read retries, and the screen
         // shows «لسه بتنزل» with a button instead of a backup that quietly lost nine thousand
         // invoices' lines.
         true,
-      ),
+      );
+    },
     staleTime: 10 * 60_000,
-    retry: 3,
     retryDelay: (attempt: number) => Math.min(2000 * (attempt + 1), 8000),
   });
 
@@ -2047,7 +2067,21 @@ export const purchasePriceItemsQuery = (name: string) =>
 export const paymentsQuery = () =>
   queryOptions({
     queryKey: ["payments", scopeKey()],
+    /**
+     * **الجهاز الأول، ومفيش انتظار بلا سقف** (٢٢ ديسمبر ٢٠٢٦، مينا: «فتح فاتورة دقيقة كاملة»).
+     *
+     * كانت بـ`NO_DEADLINE` وبتروح للسيرفر الأول: شاشة الفاتورة بتفتحها، فكانت بتستنى سحب **كل**
+     * السندات قبل ما ترسم. القاعدة: نسخة الجهاز ترد فورًا، والسيرفر يحدّث في الخلفية.
+     */
+    retry: false,
     queryFn: async () => {
+      const uid = storedUserId();
+      if (uid && isLocalOnly()) {
+        const local = await readOfflineEntry<Payment[]>("payments", uid).catch(() => undefined);
+        const rows = Array.isArray(local) ? local : [];
+        markListComplete("payments", rows.length);
+        return filterRowsForRep(rows, await repScopeNow());
+      }
       const rows = await withOfflineFallback(
         "payments",
         async (signal) => {
@@ -2056,7 +2090,7 @@ export const paymentsQuery = () =>
           return rows;
         },
         [] as Payment[],
-        NO_DEADLINE,
+        NETWORK_WAIT_MS,
       );
       void confirmStoredCopy("payments", rows.length);
       return filterRowsForRep(rows, await repScopeNow());

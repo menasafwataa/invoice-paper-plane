@@ -1,5 +1,5 @@
 import { logBoundaryError } from "@/lib/boundary-log";
-import { noteLaunchCounts } from "@/lib/launch-log";
+import { draftOpenNow, noteLaunchCounts } from "@/lib/launch-log";
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
 import { forgetRoleOnDevice, roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
 import { forgetPermissionCache, refreshMyPermissions } from "@/lib/permissions-api";
@@ -40,8 +40,8 @@ import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { startLocalDbMigration } from "@/lib/local-db-start";
-import { releaseSnapshotCache } from "@/lib/offline-cache";
-import { AUTO_TRIM, memoryNowMB, noteMemorySample, overMemoryLimit, trimHeavyMemory } from "@/lib/memory-trim";
+import { releaseLinesMirror, releaseSnapshotCache } from "@/lib/offline-cache";
+import { AUTO_TRIM, memoryNowMB, noteMemorySample, noteTrimmed, shouldTrim, trimHeavyMemory } from "@/lib/memory-trim";
 import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange, rememberLocalInvoice } from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
@@ -197,17 +197,28 @@ function AppLayout() {
       const now = memoryNowMB();
       // بنسجّل القمة كل ٣٠ ثانية. التفضية التلقائية متوقفة (AUTO_TRIM) لحد ما نعرف سبب القفلة.
       noteMemorySample(now);
-      if (!AUTO_TRIM || !overMemoryLimit(now)) return;
+      // **التفضية الآمنة** (٢٢ ديسمبر ٢٠٢٦): فوق السقف، وبعد تهدئة، و**بلا مساس بأي شغل مفتوح**.
+      if (!AUTO_TRIM || !shouldTrim(now)) return;
+      // فاتورة بيتكتب فيها أو بتتعدّل: مفيش تفضية خالص. الشغل اللي لسه ما اتحفظش يفضل في الرام.
+      if (draftOpenNow()) return;
       trimHeavyMemory({
         releaseSnapshot: () => releaseSnapshotCache(),
         dropQueries: () => {
           // الثقيل: الفواتير · بنودها (٦٧ ألف سطر) · السندات · المخزون · وكل فاتورة مفتوحة
           // محفوظة لوحدها ببنودها. الشاشة اللي محتاجة حاجة منهم بتقراها تاني من التخزين.
           for (const key of ["invoices", "invoices_page", "invoices_recent", "invoice_items", "payments", "product_stock", "invoice", "returns_of", "party_invoices", "party_items"]) {
-            qc.removeQueries({ queryKey: [key], exact: false });
+            // **اللي ليه شاشة مفتوحة ما بيتلمسش**: `removeQueries` على استعلام شغال بيخلّي الشاشة
+            // ترجع تحمّله من أول وجديد في عز ما هو مستخدم — وده اللي كان بيعمل حلقة التفضية.
+            for (const q of qc.getQueryCache().findAll({ queryKey: [key] })) {
+              if (q.getObserversCount() > 0) continue;
+              qc.removeQueries({ queryKey: q.queryKey, exact: true });
+            }
           }
+          // نسخة البنود المقروءة (٢٤ ميجا) بتتشال دايمًا: مش شغل محفوظ، والتخزين فيه الأصل.
+          releaseLinesMirror();
         },
       });
+      noteTrimmed();
     }, 30_000);
     return () => clearInterval(timer);
   }, [user, qc]);

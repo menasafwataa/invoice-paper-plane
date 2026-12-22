@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
 import { readOfflineEntry, releaseSnapshotCache, resetOfflineCacheForTests, snapshotCacheKeys, writeOfflineEntry } from "./offline-cache";
-import { AUTO_TRIM, noteMemorySample, overMemoryLimit, peakMemoryMB, resetPeakMemoryForTests, trimHeavyMemory, TRIM_ABOVE_MB } from "./memory-trim";
+import { AUTO_TRIM, noteMemorySample, noteTrimmed, overMemoryLimit, peakMemoryMB, resetPeakMemoryForTests, resetTrimForTests, shouldTrim, trimHeavyMemory, TRIM_ABOVE_MB, TRIM_BACKOFF_MS } from "./memory-trim";
 import type { Invoice, Payment } from "./types";
 
 /**
@@ -63,10 +63,22 @@ describe("نسخة الجهاز في الذاكرة", () => {
 });
 
 describe("حد الذاكرة", () => {
-  it("التفضية التلقائية متوقفة، والسقف فوق البصمة الحقيقية", () => {
-    // ٢٠ ديسمبر ٢٠٢٦: البصمة على جهاز مينا ١٨٩.٨ ميجا، والحد كان ١٥٠ — التفضية كانت بتشتغل على
-    // طول وكل مرة تعيد التحميل. القرار: مفيش تفضية تلقائية لحد ما نعرف سبب القفلة.
-    expect(AUTO_TRIM).toBe(false);
+  it("التفضية شغالة بس فوق بصمته وبتهدّي، والسقف فوق البصمة الحقيقية", () => {
+    // ٢٢ ديسمبر ٢٠٢٦: البصمة على جهازه ١٨٩٫٨ ميجا والنظام قتل العملية عند ٣٦٨. السقف ٢٤٠ بينهم،
+    // والتفضية شغالة بس **بتهدّي دقيقتين** بعد كل مرة — الحلقة القديمة (تفضية على طول) هي اللي
+    // كانت بتخلي البرنامج يعيد التحميل باستمرار.
+    expect(AUTO_TRIM).toBe(true);
+    resetTrimForTests();
+    const T = 10_000_000;
+    expect(shouldTrim({ usedMB: TRIM_ABOVE_MB + 1, limitMB: 1964 }, T)).toBe(true);
+    // بعد التفضية: نفس الرقم مش بيفضّي تاني قبل التهدئة.
+    noteTrimmed(T);
+    expect(shouldTrim({ usedMB: TRIM_ABOVE_MB + 1, limitMB: 1964 }, T + TRIM_BACKOFF_MS - 1)).toBe(false);
+    expect(shouldTrim({ usedMB: TRIM_ABOVE_MB + 1, limitMB: 1964 }, T + TRIM_BACKOFF_MS)).toBe(true);
+    // تحت السقف: مفيش تفضية أصلًا، ولو النبضة مش عارفة الرقم مفيش تفضية.
+    resetTrimForTests();
+    expect(shouldTrim({ usedMB: 189.8, limitMB: 1964 }, T)).toBe(false);
+    expect(shouldTrim(null, T)).toBe(false);
     expect(TRIM_ABOVE_MB).toBeGreaterThan(189.8);
     expect(overMemoryLimit({ usedMB: TRIM_ABOVE_MB + 1, limitMB: 1964 })).toBe(true);
     expect(overMemoryLimit({ usedMB: 189.8, limitMB: 1964 })).toBe(false);

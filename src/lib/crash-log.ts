@@ -11,8 +11,8 @@
  */
 export interface CrashEntry {
   at: number;
-  /** خطأ JS · وعد مرفوض · حدود الخطأ في React. */
-  kind: "error" | "rejection" | "boundary";
+  /** خطأ JS · وعد مرفوض · حدود الخطأ في React · **العملية اتقتلت** (النظام، مش الكود). */
+  kind: "error" | "rejection" | "boundary" | "killed";
   message: string;
   stack?: string | undefined;
   /** الشاشة اللي كان عليها (المسار). */
@@ -184,4 +184,93 @@ export function readMemoryLog(): MemorySample[] {
 /** للاختبارات: بيسمح بالتثبيت تاني بعد تصفير السجل. */
 export function resetCrashLogForTests(): void {
   installed = false;
+}
+
+/**
+ * **علامة الموت** (٢٢ ديسمبر ٢٠٢٦، مينا: «شغال عادي وفجأة يتجمد وبعد كده يفصل ويقفل خالص»).
+ *
+ * لما أندرويد يقتل عملية الـWebView (ذاكرة) مفيش خطأ JS بيتسجل خالص — السجل بيفضل فاضي وأحنا
+ * بنخمّن. النبضة دي بتتكتب على الجهاز كل دقيقة (مفتاح واحد صغير، بيتكتب فوق نفسه) وفيه: الشاشة
+ * اللي كان عليها والرام لحظتها. لو البرنامج فتح تاني ولقى نبضة **مش متعلّمة «قفل نضيف»** يبقى
+ * اللي حصل قبلها قتل، وبيتسجل سطر في سجل الأخطاء بالشاشة والرقم.
+ *
+ * الكتابة كل دقيقة مش كل نبضة: النبضة في الرام كل ٢٠ ثانية (رخيصة)، والقرص بيتكتب عليه كل تالت
+ * نبضة — أخف حاجة بتفضل تعيش بعد القتل.
+ */
+export interface DeathBeat {
+  at: number;
+  screen?: string | undefined;
+  usedMB?: number | undefined;
+  peakMB?: number | undefined;
+  /** الإغلاق كان نضيف (الصفحة اتخفت/اتقفلت) — يعني اللي بعده مش موت. */
+  clean?: boolean | undefined;
+}
+
+export const DEATH_BEAT_KEY = "crash-death-v1";
+export const HEARTBEAT_MS = 20_000;
+const BEAT_WRITE_MS = 60_000;
+
+let beatTimer: ReturnType<typeof setInterval> | undefined;
+let lastBeat: DeathBeat | null = null;
+let lastWriteAt = 0;
+
+export function readDeathBeat(): DeathBeat | null {
+  try {
+    const raw = store()?.getItem(DEATH_BEAT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as DeathBeat;
+    return parsed && typeof parsed === "object" && Number.isFinite(parsed.at) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDeathBeat(beat: DeathBeat, force = false): void {
+  lastBeat = beat;
+  const now = Date.now();
+  if (!force && now - lastWriteAt < BEAT_WRITE_MS) return;
+  lastWriteAt = now;
+  try {
+    store()?.setItem(DEATH_BEAT_KEY, JSON.stringify(beat));
+  } catch {
+    /* التخزين رفض: النبضة تحسين، ما توقفش البرنامج */
+  }
+}
+
+/** النبضة الدورية + قراءة النبضة اللي فاتت عشان نعرف مات ولا لأ. مرة واحدة بس. */
+export function startDeathWatch(intervalMs = HEARTBEAT_MS): void {
+  if (typeof window === "undefined" || beatTimer) return;
+  const previous = readDeathBeat();
+  if (previous && !previous.clean) {
+    logCrash({
+      kind: "killed",
+      message: `البرنامج قفل من غير إغلاق نضيف — الشاشة: ${previous.screen ?? "—"} · الرام: ${previous.usedMB ?? "?"} ميجا · القمة: ${previous.peakMB ?? "?"} ميجا`,
+      screen: previous.screen,
+      ...(previous.usedMB ? { memory: { usedMB: previous.usedMB, limitMB: previous.peakMB ?? previous.usedMB } } : {}),
+    });
+  }
+  const beat = (force = false) => {
+    const mem = memoryNow();
+    writeDeathBeat({ at: Date.now(), screen: screenNow(), usedMB: mem?.usedMB, peakMB: peakMB || mem?.usedMB }, force);
+  };
+  beat(true);
+  beatTimer = setInterval(() => beat(), intervalMs);
+  // إغلاق نضيف: الصفحة بتتخفي أو تتقفل → اللي بعد كده مش قتل.
+  const markClean = () => {
+    const mem = memoryNow();
+    writeDeathBeat({ ...(lastBeat ?? { at: Date.now() }), at: Date.now(), screen: screenNow(), usedMB: mem?.usedMB, peakMB: peakMB || mem?.usedMB, clean: true }, true);
+  };
+  window.addEventListener("pagehide", markClean);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") markClean();
+    else beat(true);
+  });
+}
+
+/** للاختبارات: بيوقف النبضة وبيصفّر الحالة عشان التثبيت يتكرر. */
+export function resetDeathWatchForTests(): void {
+  if (beatTimer) clearInterval(beatTimer);
+  beatTimer = undefined;
+  lastBeat = null;
+  lastWriteAt = 0;
 }

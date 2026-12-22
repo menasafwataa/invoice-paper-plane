@@ -2,11 +2,15 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   CRASH_LOG_KEY,
   CRASH_LOG_MAX,
+  DEATH_BEAT_KEY,
   clearCrashLog,
   installCrashLog,
   logCrash,
   readCrashLog,
+  readDeathBeat,
   resetCrashLogForTests,
+  resetDeathWatchForTests,
+  startDeathWatch,
 } from "./crash-log";
 
 /**
@@ -64,5 +68,41 @@ describe("سجل الأخطاء على الجهاز", () => {
     const rows = readCrashLog();
     expect(rows.some((r) => r.kind === "error" && r.message.includes("خطأ من المتصفح"))).toBe(true);
     expect(rows.some((r) => r.kind === "rejection" && r.message.includes("وعد مرفوض من المتصفح"))).toBe(true);
+  });
+});
+
+describe("علامة الموت", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    resetDeathWatchForTests();
+    resetCrashLogForTests();
+  });
+
+  it("نبضة من غير إغلاق نضيف = البرنامج اتقتل، والسطر بيقول الشاشة والرام", () => {
+    // ٢٢ ديسمبر ٢٠٢٦: أندرويد قتل العملية ومفيش خطأ JS — النبضة اللي على الجهاز هي الدليل الوحيد.
+    localStorage.setItem(DEATH_BEAT_KEY, JSON.stringify({ at: Date.now() - 30_000, screen: "/new-invoice", usedMB: 291.4, peakMB: 368 }));
+    startDeathWatch(60_000);
+    const rows = readCrashLog();
+    expect(rows.length).toBe(1);
+    expect(rows[0]!.kind).toBe("killed");
+    expect(rows[0]!.screen).toBe("/new-invoice");
+    expect(rows[0]!.message).toContain("291.4");
+    expect(rows[0]!.message).toContain("368");
+    resetDeathWatchForTests();
+  });
+
+  it("نبضة متعلّمة «قفل نضيف» مش موت — مفيش سطر", () => {
+    localStorage.setItem(DEATH_BEAT_KEY, JSON.stringify({ at: Date.now() - 30_000, screen: "/invoices", usedMB: 150, clean: true }));
+    startDeathWatch(60_000);
+    expect(readCrashLog().length).toBe(0);
+    resetDeathWatchForTests();
+  });
+
+  it("النبضة نفسها بتتكتب على الجهاز، وبتشيل الشاشة", () => {
+    startDeathWatch(60_000);
+    const beat = readDeathBeat();
+    expect(beat).not.toBeNull();
+    expect(typeof beat!.at).toBe("number");
+    resetDeathWatchForTests();
   });
 });
