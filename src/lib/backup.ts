@@ -205,6 +205,30 @@ async function readTablePage(t: string, from: number): Promise<{ data: unknown[]
   return first;
 }
 
+/**
+ * **الصفحة اللي تفشل بتتطلب تاني على نفس المكان** (٢٢ ديسمبر ٢٠٢٦): النسخة كانت بتسيب الجدول كله
+ * أول ما صفحة واحدة تفشل، فترجع لمرآة الجهاز — وهي ناقصة أصلًا — أو تعلن الجدول ناقص. مينا بعت
+ * نسخة ناقصة وهو مش شايف. صفحة وقعت على شبكة موبايل مش معناها إن الجدول مش موجود؛ بتتطلب تاني
+ * بنفس `from` وبفاصل بيكبر، وبعد كده بس الجدول بيتحسب ناقص.
+ */
+const PAGE_TRIES = 3;
+const PAGE_RETRY_MS = 300;
+
+async function readTablePageRetrying(
+  t: string,
+  from: number,
+  tries = PAGE_TRIES,
+): Promise<{ data: unknown[] | null; error: { message: string } | null }> {
+  let last = await readTablePage(t, from);
+  for (let attempt = 1; attempt < tries && last.error; attempt++) {
+    // جدول مش على الحساب مش هيتغير بالاستنى: بيتسجّل من أول مرة.
+    if (missingTable(last.error.message)) return last;
+    await new Promise((r) => setTimeout(r, PAGE_RETRY_MS * attempt));
+    last = await readTablePage(t, from);
+  }
+  return last;
+}
+
 /** The backup stopped because a table could not be read in full: nothing was written. */
 export class BackupIncompleteError extends Error {
   constructor(readonly table: string, detail: string) {
@@ -274,6 +298,16 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
   const skipped: string[] = [];
   const device: string[] = [];
   const missing: string[] = [];
+  /** جداول رجعت من الجهاز أو اعلنت ناقصة — بندور عليها تاني في الآخر. */
+  const fellBack = new Set<string>();
+  /**
+   * **جهاز من غير نت ما يستناش ٦ مرات على كل جدول** (٢٢ ديسمبر ٢٠٢٦): جدول فشل تمامًا معناه إن
+   * الوصلة واقعة، فاللي بعده بيتقرا مرة واحدة من غير ما نستنى — والمرور الأخير بيتشال خالص. من غير
+   * كده نسخة أوفلاين كانت بتقعد دقيقة كاملة بتستنى شبكة مش موجودة.
+   */
+  let offline = false;
+  /** جداول اتقرأت من السيرفر فعلًا: لو ولا واحد، يبقى النت مش موجود والمرور الأخير ملوش لازمة. */
+  let serverTables = 0;
   const total = TABLES.length + EXTRA_TABLES.length;
   let done = 0;
   for (const t of [...TABLES, ...EXTRA_TABLES]) {
@@ -282,7 +316,7 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
     let read = 0;
     try {
       for (let from = 0; ; from += 1000) {
-        const { data, error } = await readTablePage(t, from);
+        const { data, error } = await readTablePageRetrying(t, from, offline ? 1 : PAGE_TRIES);
         if (error) throw new Error(error.message);
         rows.push(...(data ?? []));
         read = rows.length;
@@ -290,12 +324,15 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
         if ((data ?? []).length < 1000) break;
       }
       backup[t] = rows;
+      offline = false;
+      serverTables += 1;
     } catch (e) {
       const message = (e as Error)?.message ?? "";
       // A table this account does not have (an older database) must not cost him the whole backup.
       if (missingTable(message)) {
         skipped.push(t);
       } else {
+        offline = true;
         // No connection, or a read that did not finish: the device copy is the backup he can still
         // take in the street. When the device has nothing either, the table is named as missing and
         // the file says so - never a quiet, short backup that looks complete.
@@ -303,8 +340,10 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
         if (fromDevice) {
           backup[t] = fromDevice;
           device.push(t);
+          fellBack.add(t);
         } else {
           missing.push(t);
+          fellBack.add(t);
         }
       }
     }
@@ -314,6 +353,32 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
     done += 1;
     onProgress?.({ table: t, rows: read, tablesDone: done, tablesTotal: total });
   }
+  /**
+   * **وبعد ما كل حاجة اتقرأت، بنسأل السيرفر تاني عن الجداول اللي رجعت من الجهاز** (٢٢ ديسمبر ٢٠٢٦).
+   * وصلة قطعت لصفحة واحدة بترجع عادة قبل ما النسخة تخلص، وجدول مقروء من السيرفر هو الجدول كله مش
+   * المرآة الناقصة. اللي ينجح هنا بيتشال من `device`، واللي يفشل بيفضل على نسخة الجهاز والملف
+   * بيقول كده بالاسم.
+   */
+  for (const t of serverTables === 0 ? [] : fellBack) {
+    try {
+      const rows: unknown[] = [];
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await readTablePageRetrying(t, from);
+        if (error) throw new Error(error.message);
+        rows.push(...(data ?? []));
+        onProgress?.({ table: t, rows: rows.length, tablesDone: done, tablesTotal: total });
+        if ((data ?? []).length < 1000) break;
+      }
+      backup[t] = rows;
+      const at = device.indexOf(t);
+      if (at >= 0) device.splice(at, 1);
+      const gone = missing.indexOf(t);
+      if (gone >= 0) missing.splice(gone, 1);
+    } catch {
+      // بيفضل زي ما هو: نسخة الجهاز أو ناقص بالاسم — والحالتين مكتوبين في `_meta`.
+    }
+  }
+
   // Every column, so a setting added later is not silently left out of his only backup. The PIN
   // hash is stripped: it is a way into the app, not data.
   const { data: settings, error: sErr } = await supabase.from("app_settings").select("*").maybeSingle();
