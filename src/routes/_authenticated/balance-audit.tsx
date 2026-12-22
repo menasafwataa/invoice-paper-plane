@@ -1,9 +1,10 @@
+import { cashRefundCases } from "@/lib/cash-refund-audit";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Copy, Search } from "lucide-react";
 import { toast } from "sonner";
-import { invoicesQuery, invoicesWithLinesSinceQuery } from "@/lib/data";
+import { invoicesQuery, invoicesWithLinesSinceQuery, paymentsQuery, partiesQuery } from "@/lib/data";
 import { duplicateConfidence, duplicateDetail, findDuplicatePairs } from "@/lib/duplicate-invoices";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -11,7 +12,7 @@ import { dropQueuedEdit } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { useQueryClient } from "@tanstack/react-query";
-import type { InvoiceItem } from "@/lib/types";
+import type { Invoice, InvoiceItem, Party, Payment } from "@/lib/types";
 import { formatDateTime, formatQty } from "@/lib/format";
 import { useProductsWithPending, usePendingWrites } from "@/lib/pending";
 import { AUDIT_LABELS, auditBooks, countWritesAsLog, linesLookMissing, type AuditIssue, type AuditKind, type AuditLogRow } from "@/lib/balance-audit";
@@ -76,6 +77,13 @@ function BalanceAuditBody() {
   // «الفواتير ببنودها» لوحده كان بيخبّي الفواتير اللي مفيهاش بنود، وهي بالظبط اللي بندوّر عليها.
   const { data: allInvoices, isError } = useQuery(invoicesQuery());
   const branchView = useBranchView();
+  // **تشخيص مرتجعات الكاش** (٢٢ ديسمبر ٢٠٢٦): قراءة بس. بيعرض الحالات اللي الكاش فيها بيتحسب مرتين.
+  const { data: allPayments = [] } = useQuery(paymentsQuery());
+  const { data: customers = [] } = useQuery(partiesQuery("customers"));
+  const cashRefund = useMemo(
+    () => cashRefundCases({ invoices: (allInvoices ?? []) as Invoice[], payments: allPayments as Payment[], customers: customers as Party[] }),
+    [allInvoices, allPayments, customers],
+  );
   const { data: withLines } = useQuery(invoicesWithLinesSinceQuery(null));
   const [copied, setCopied] = useState(false);
   // سجل حركات المخزون (جرد/تعديل يدوي) من نسخة الجهاز: بيدخل في «مجموع الحركات» جنب الفواتير،
@@ -187,6 +195,44 @@ function BalanceAuditBody() {
     <div>
       <PageHeader back title={t("فحص الأرصدة")} subtitle={canDelete ? t("قراءة بس — الحذف اللي تحت متاح للمالك والمدير") : t("قراءة بس — وبتشوف فواتيرك إنت بس، مش دفاتر الشركة كلها")} />
       <BranchLine view={branchView} />
+      <div className="mb-3 rounded-xl border border-border bg-card p-3">
+        <p className="text-sm font-bold">{t("مرتجعات كاش مشكوك فيها")}</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {cashRefund.rows.length === 0
+            ? t("مفيش حالات — مفيش مرتجع كاش مربوط بأصل بيتحسب مرتين.")
+            : t("{n} حالة · إجمالي الفرق {v}", { n: String(cashRefund.rows.length), v: String(cashRefund.totalDiff) })}
+        </p>
+        {cashRefund.rows.length > 0 && (
+          <div className="mt-2 overflow-auto">
+            <table className="w-full text-[11px]" dir="rtl">
+              <thead className="text-muted-foreground">
+                <tr>
+                  <th className="p-1 text-start">{t("العميل")}</th>
+                  <th className="p-1">{t("الفاتورة")}</th>
+                  <th className="p-1">{t("المرتجع")}</th>
+                  <th className="p-1">{t("الكاش")}</th>
+                  <th className="p-1">{t("الرصيد اليوم")}</th>
+                  <th className="p-1">{t("الصح")}</th>
+                  <th className="p-1">{t("الفرق")}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {cashRefund.rows.slice(0, 50).map((r, i) => (
+                  <tr key={`${r.partyId}-${r.returnNumber ?? i}`} className="border-t border-border">
+                    <td className="p-1">{r.partyName}</td>
+                    <td className="p-1 text-center">{r.invoiceNumber ?? "—"}</td>
+                    <td className="p-1 text-center">{r.returnNumber ?? "—"}</td>
+                    <td className="p-1 text-center">{r.cash}</td>
+                    <td className="p-1 text-center">{r.today}</td>
+                    <td className="p-1 text-center">{r.correct}</td>
+                    <td className="p-1 text-center font-semibold">{r.diff}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
       {missing ? (
         <NotLoadedState what={t("الفواتير")} queryKey={["invoices_lines_since", "all"]} />
       ) : (
