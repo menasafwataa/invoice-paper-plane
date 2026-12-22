@@ -1,5 +1,42 @@
 import { readSavedEntryNamed, writeOfflineEntryOnly } from "./offline-cache";
-import type { Product } from "./types";
+import { stockSign } from "./accounting";
+import type { InvoiceItem, Product } from "./types";
+
+/**
+ * **فرق المخزون عند الحفظ — جاهز ومقفول** (٢٢ ديسمبر ٢٠٢٦، بانتظار «أيوه» من مينا).
+ *
+ * العيب: `rememberLocalProductQtys` متنادى من شاشة الجرد بس، وحفظ الفاتورة ما بيكتبش `products.qty`
+ * ولا صف حركة. أثر الفاتورة على المخزون موجود **وقت العرض** بس (`applyPendingStock` بتضيف حركة
+ * اللي لسه في الطابور)، فأول ما الفاتورة تخرج من الطابور الأثر يختفي — وده اللي مينا شافه في
+ * فواتير شراء النهاردة.
+ *
+ * الفلاج ده مقفول: الرقم اللي على شاشته ما بيتغيّرش قبل موافقته.
+ */
+export const APPLY_STOCK_ON_SAVE = false;
+
+/** الحركة المتوقعة لفاتورة على المخزون، بالوحدة الأساسية: شراء ومرتجع بيع بيزوّدوا، الباقي بينقص. */
+export function stockDeltaForInvoice(
+  invoiceType: string | null | undefined,
+  items: Array<Pick<InvoiceItem, "product_id" | "qty" | "unit_factor">> | null | undefined,
+): Map<string, number> {
+  const sign = stockSign((invoiceType ?? "") as never);
+  const out = new Map<string, number>();
+  for (const it of items ?? []) {
+    if (!it?.product_id) continue;
+    const qty = Number(it.qty) || 0;
+    const factor = Number(it.unit_factor) || 1;
+    if (!qty) continue;
+    out.set(it.product_id, (out.get(it.product_id) ?? 0) + sign * qty * factor);
+  }
+  return out;
+}
+
+/** الرقم الجديد للصنف بعد الحركة — سالب ممنوع: بيقول بدل ما يكتب رقم مستحيل. */
+export function qtyAfterDelta(current: number, delta: number): number {
+  const next = Math.round((Number(current) + Number(delta)) * 1000) / 1000;
+  if (next < 0) throw new Error("الحركة بتنزّل المخزون تحت الصفر");
+  return next;
+}
 
 export const PRODUCTS_ENTRY = "products";
 
