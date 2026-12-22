@@ -145,5 +145,8 @@ export function voucherRowsNotInList(
   listedIds: Set<string>,
 ): Payment[] {
   if (!Array.isArray(copy)) return [];
-  return copy.filter((p) => !!p?.id && !listedIds.has(p.id) && (sync[p.id]?.sync as string | undefined) !== "failed");
+  // **المرفوض مش محسوب** (٢٢ ديسمبر ٢٠٢٦): الفلتر كان بيسأل عن `"failed"` — وهي كلمة **مش موجودة**
+  // في البرنامج؛ القيمة اللي بتتكتب فعلًا `"refused"`. يعني السند اللي السيرفر رفضه كان بيفضل محسوب
+  // في الرصيد **نهائي**، والعميل يبان عليه أقل من اللي عليه. النوع هنا مكتوب صح فـTypeScript يمسكها.
+  return copy.filter((p) => !!p?.id && !listedIds.has(p.id) && sync[p.id]?.sync !== "refused");
 }

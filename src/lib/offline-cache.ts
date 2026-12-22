@@ -1088,6 +1088,13 @@ const LINES_KEY = (userId: string) => `${VERSION}:lines:${userId}`;
  */
 const LINES_META_KEY = (userId: string) => `${VERSION}:lines-meta:${userId}`;
 
+/**
+ * **بصمة أعمدة ميرور البنود** (٢٢ ديسمبر ٢٠٢٦). الميرور المحفوظ على جهاز نزل قبل ما `promo_kind` و
+ * `promo_name` يتضافوا، فأرقام العروض والبونص بتفضل صفر عنده حتى بعد إصلاح الأعمدة — لازم تنزيل جديد.
+ * رفع الرقم ده بيخلّي الميرور القديم **ما يتخدمش**، والتنزيل يعيد بناءه بالأعمدة الجديدة.
+ */
+export const LINES_SCHEMA = "lines-v2-promo";
+
 /** كم مرة اتقرا نص الميرور كله — للتستات بس. */
 let linesFullReads = 0;
 export function linesFullReadsForTests(): number {
@@ -1140,6 +1147,8 @@ export interface LinesMirror {
    * older version) or with a different one is never served, even when it could not be deleted.
    */
   scope?: string;
+  /** بصمة الأعمدة اللي الميرور اتنزل بيها (`LINES_SCHEMA`). */
+  schema?: string;
   rows: Invoice[];
   /** The start of the window that was saved (ISO), or null when every line ever written was. */
   fromIso: string | null;
@@ -1251,6 +1260,8 @@ export async function readLinesMirror(userId?: string | null): Promise<LinesMirr
     if (!Array.isArray(v?.rows)) return undefined;
     // Unscoped (older version) or from another company / epoch: not served. The next fetch rebuilds it.
     if (v.scope !== scopeNow) return undefined;
+    // **ميرور نزل بأعمدة قديمة**: ما يتخدمش، والتنزيل يعيد بناءه (وإلا أرقام العروض تفضل صفر).
+    if ((v as { schema?: string }).schema !== LINES_SCHEMA) return undefined;
     if (Number.isFinite(stamp)) parsedLines = { uid, savedAt: stamp, mirror: v };
     // بطاقة قديمة/ناقصة: تتصلّح من النص اللي اتقرا دلوقتي، فالنداء الجاي يبقى رخيص.
     if (!meta || !Number.isFinite(stamp) || meta.savedAt !== stamp) {
@@ -1358,7 +1369,7 @@ export async function writeLinesMirror(
   if (tk.scope === null || tk.gen !== linesGeneration || tk.scope !== linesScopeKey(userId)) return;
   if (wiping) await wiping;
   if (tk.scope === null || tk.gen !== linesGeneration || tk.scope !== linesScopeKey(userId)) return;
-  const snap: LinesMirror = { scope: tk.scope, rows, fromIso, savedAt: Date.now() };
+  const snap: LinesMirror = { scope: tk.scope, rows, fromIso, savedAt: Date.now(), schema: LINES_SCHEMA } as LinesMirror;
   await writeLinesText(LINES_KEY(userId), JSON.stringify(snap));
   // البطاقة **بعد** الأجزاء: قراءة بعد كده بتعرف إن فيه نسخة بنفس التوقيع من غير ما تقراها.
   await writeRawKey(LINES_META_KEY(userId), JSON.stringify({ savedAt: snap.savedAt, scope: snap.scope }));

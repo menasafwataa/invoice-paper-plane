@@ -125,7 +125,7 @@ async function fetchPage(afterId: string | null, shouldStop?: () => boolean): Pr
          * بترجع ١ (الكرتونة ١٢ تتحسب ١)، ومن غير `unit`/`promo_discount` السطر أوفلاين مش زي
          * السطر أونلاين. مصدرين مختلفين لنفس الجدول = رقمين مختلفين على نفس الشاشة.
          */
-        .select("id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_cost,promo_discount,unit_factor")
+        .select("id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_cost,promo_discount,promo_kind,promo_name,unit_factor")
         .order("id", { ascending: true })
         .limit(PAGE);
       if (afterId) query = query.gt("id", afterId);

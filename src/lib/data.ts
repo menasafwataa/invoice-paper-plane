@@ -239,7 +239,13 @@ export const ITEM_DOWNLOAD_COLS =
   // **`unit_factor` لازم**: كل `documentProfit` و`productMovements` بيقروا `unit_factor`؛ من غيره
   // بيرجع ١ لكل سطر — فصنف الكرتونة ١٢ كان بيطلع «مباع ٦» بدل ٧٢ و«رصيد أول ٧٨» بدل ١٤٤، على
   // الشاشات والتقارير **أونلاين وأوفلاين** (المرايا بتستخدم نفس الأعمدة). بايت واحد في الصف.
-  "id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_cost,promo_discount,unit_factor";
+  /**
+   * **`promo_kind` و`promo_name` لازمين** (٢٢ ديسمبر ٢٠٢٦): `accounting.ts` بيقرا `promo_kind === "bonus"`
+   * و`promo_name` عشان يحسب «بونص مجاني» و«خصم عرض»، والعمودين ما كانوش بينزلوا خالص — فالأرقام دي
+   * كانت **صفر على طول** أونلاين وأوفلاين، وبتتعرض على الشاشة والورق. بايتين في الصف أغلى من تقرير
+   * أرباح غلط.
+   */
+  "id,invoice_id,product_id,product_name,qty,price,total,discount,unit,unit_cost,promo_discount,promo_kind,promo_name,unit_factor";
 export const PRODUCT_DOWNLOAD_COLS =
   "id,name,code,category_id,unit,unit2_name,unit2_factor,unit2_price,sale_price,cost_price,qty,min_qty,stopped_at,created_at";
 
@@ -1632,7 +1638,13 @@ async function fetchInvoicesWithLines(
  * صفر مكان الحقيقة أسوأ من الاعتراف بالنقص.
  */
 export function attachLinesToInvoices(headers: Invoice[], items: InvoiceItem[], fromIso: string | null): Invoice[] {
-  if (headers.length === 0 || items.length === 0) return [];
+  /**
+   * **الفاتورة اللي بلا بنود بتفضل** (٢٢ ديسمبر ٢٠٢٦): الدالة كانت بترمي أي فاتورة مالهاش سطور في
+   * المخزن اللي على الجهاز — والفواتير المستوردة بلا بنود كانت **تختفي من التقرير خالص** على مسار
+   * الجهاز (مبيعات وعدد فواتير أقل من الأونلاين). مسار السيرفر بيرجّعها بـ`invoice_items: []`،
+   * و`buildReport` عندها فرع للي بلا بنود، فالمسارين بقوا زي بعض.
+   */
+  if (headers.length === 0) return [];
   const byInvoice = new Map<string, InvoiceItem[]>();
   for (const it of items) {
     const key = it.invoice_id;
@@ -1644,9 +1656,7 @@ export function attachLinesToInvoices(headers: Invoice[], items: InvoiceItem[], 
   const out: Invoice[] = [];
   for (const head of headers) {
     if (fromIso && head.created_at < fromIso) continue;
-    const lines = byInvoice.get(head.id);
-    if (!lines || lines.length === 0) continue;
-    out.push({ ...head, invoice_items: lines });
+    out.push({ ...head, invoice_items: byInvoice.get(head.id) ?? [] });
   }
   return out;
 }
@@ -2073,10 +2083,17 @@ export const docCountsQuery = () =>
       withOfflineFallback<DocCounts | null>(
         "doc_counts",
         async (): Promise<DocCounts> => {
+          /**
+           * **العدّاد بنفس نطاق القايمة** (٢٢ ديسمبر ٢٠٢٦): العدّ كان بيعدّ **كل الشركة**، والقوايم اللي
+           * بيتحسب منها الرصيد بتتفلتر للمندوب (`filterRowsForRep`). الفرق بين الاتنين كان بيطلع
+           * «ناقص N مستند» على شاشة العملاء **دايم**، والمندوب يتعلم يتجاهل التحذير — فلما يكون ناقص
+           * مستند فعلًا مش هيبص له.
+           */
+          const scope = await repScopeNow();
           const countOf = async (table: "invoices" | "payments") => {
-            const { count, error } = await supabase
-              .from(table)
-              .select("id", { count: "exact", head: true });
+            let query = supabase.from(table).select("id", { count: "exact", head: true });
+            if (scope.filtering && scope.userId) query = query.eq("created_by", scope.userId);
+            const { count, error } = await query;
             if (error) throw error;
             return count ?? 0;
           };
