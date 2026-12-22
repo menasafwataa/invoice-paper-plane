@@ -777,7 +777,9 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
         ...(w.args as unknown as Payment),
         id: localId,
         branch_id: (w as { branchId?: string | null }).branchId ?? null,
-        created_at: new Date().toISOString(),
+        // **اليوم اللي مينا اختاره للسند بيفضل** (٢٢ ديسمبر ٢٠٢٦): كان بيتكتب «النهاردة» دايمًا،
+        // فسند بتاريخ قديم كان بيتحفظ بتاريخ تاني على الجهاز وبيبان في كشف الحساب في يوم غلط.
+        created_at: (w.args as Payment).created_at ?? new Date().toISOString(),
       } as Payment).catch(() => undefined);
     }
     // **مفيش مستخدم ⇒ مفيش حفظ**: الرجوع بـ«saved» من غير ما نكتب حاجة هو ضياع شغل بثقة زائفة.
@@ -808,7 +810,7 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
         ...(w.args as unknown as Payment),
         id: clientId,
         branch_id: (w as { branchId?: string | null }).branchId ?? null,
-        created_at: new Date().toISOString(),
+        created_at: (w.args as Payment).created_at ?? new Date().toISOString(),
       } as Payment).catch(() => undefined);
     }
     const parked = writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
