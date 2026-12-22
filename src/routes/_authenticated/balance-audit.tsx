@@ -30,6 +30,7 @@ import { askConfirm } from "@/components/app/ask-confirm";
 import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
 import { useDenied } from "@/components/app/NotAllowed";
 import { CashPaidFixPreview } from "@/components/app/CashPaidFixPreview";
+import { StatementVoucherGapPreview } from "@/components/app/StatementVoucherGapPreview";
 
 /**
  * «فحص الأرصدة» — قراءة بس.
@@ -413,6 +414,9 @@ function BalanceAuditBody() {
 
       {/* معاينة عيب #١: قراءة وعرض بس — مفيش أي كتابة هنا. */}
       <CashPaidFixPreview />
+
+      {/* معاينة سندات القبض الغايبة من الكشف: قراءة وعرض بس. */}
+      <StatementVoucherGapPreview />
     </div>
   );
 }
