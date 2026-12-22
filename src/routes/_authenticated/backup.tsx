@@ -766,6 +766,11 @@ function BackupPageBody() {
                   invoices: String(lineProgress.invoices),
                 })}
               </p>
+              {lineProgress.retrying && (
+                <p className="mt-1 text-[11px] font-semibold text-warning">
+                  {t("الشبكة وقعت — بيحاول تاني من نفس المكان. اللي نزل محفوظ، والزرار بيوقف.")}
+                </p>
+              )}
               <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-border">
                 <div
                   className="h-full rounded-full bg-primary transition-all"

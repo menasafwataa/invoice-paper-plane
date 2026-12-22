@@ -27,6 +27,8 @@ export interface LinesProgress {
   /** How many lines the server says it has (0 when it did not say). */
   total: number;
   done: boolean;
+  /** الصفحة وقعت وبنستنى قبل ما نطلبها تاني — الشاشة بتقول كده بدل ما تبان واقفة. */
+  retrying?: boolean;
 }
 
 type LineRow = { id: string; invoice_id?: string | null };
@@ -74,10 +76,28 @@ const save = async (rows: LineRow[]): Promise<void> => {
   await writeOfflineEntry(uid, "invoice_items", { data: rows, savedAt: Date.now() } as never);
 };
 
-/** One page, with a deadline and a retry. A page that still fails ends this run, keeping what landed. */
-async function fetchPage(afterId: string | null): Promise<LineRow[]> {
+/** الفاصل بين محاولتين لنفس الصفحة، وبيكبر لحد السقف. */
+const RETRY_BASE_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** بينام، بس الزرار بيتسمع منه كل ثانية: الإيقاف لازم يردّ فورًا مش بعد الفاصل كله. */
+async function waitOrStop(ms: number, shouldStop?: () => boolean): Promise<boolean> {
+  const until = Date.now() + ms;
+  while (Date.now() < until) {
+    if (shouldStop?.()) return true;
+    await sleep(Math.min(1_000, until - Date.now()));
+  }
+  return shouldStop?.() === true;
+}
+
+/** One page, with a deadline and a retry. `null` means the user stopped while it was failing. */
+async function fetchPage(afterId: string | null, shouldStop?: () => boolean): Promise<LineRow[] | null> {
   let lastError: unknown;
   for (let attempt = 0; attempt <= PAGE_RETRIES; attempt++) {
+    // الإيقاف بيتسمع منه بين المحاولات كمان، مش بعد ما التلاتة تخلص.
+    if (shouldStop?.()) return null;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), PAGE_TIMEOUT_MS);
     try {
@@ -104,12 +124,39 @@ async function fetchPage(afterId: string | null): Promise<LineRow[]> {
       return (data ?? []) as LineRow[];
     } catch (e) {
       lastError = e;
-      await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+      if (await waitOrStop(800 * (attempt + 1), shouldStop)) return null;
     } finally {
       clearTimeout(timer);
     }
   }
   throw lastError instanceof Error ? lastError : new Error("page failed");
+}
+
+/**
+ * **الصفحة اللي تفشل بتتطلب تاني على نفس المكان، لحد ما تنزل أو المستخدم يوقف** (٢٢ ديسمبر ٢٠٢٦).
+ *
+ * كان: ٣ محاولات وبعدها `throw` — والتنزيل يقف عند صفحة، واللي نزل محفوظ بس الناقص يفضل ناقص
+ * لحد ما حد يدوس تاني. على شبكة موبايل صفحة واحدة بتفشل عادي، والمفروض ما تكلّفش التنزيل كله.
+ * مفيش أي مسح هنا: الصفوف اللي في الليد بتفضل زي ما هي، والـcursor ما بيتحركش إلا بعد صفحة نزلت.
+ */
+async function fetchPageUntilItLands(
+  afterId: string | null,
+  shouldStop?: () => boolean,
+  onWaiting?: (waiting: boolean) => void,
+): Promise<{ page: LineRow[]; stopped: boolean }> {
+  let wait = RETRY_BASE_MS;
+  for (;;) {
+    if (shouldStop?.()) return { page: [], stopped: true };
+    try {
+      const page = await fetchPage(afterId, shouldStop);
+      if (page === null) return { page: [], stopped: true };
+      return { page, stopped: false };
+    } catch {
+      onWaiting?.(true);
+      if (await waitOrStop(wait, shouldStop)) return { page: [], stopped: true };
+      wait = Math.min(wait * 2, RETRY_MAX_MS);
+    }
+  }
 }
 
 async function serverCount(): Promise<number> {
@@ -136,19 +183,31 @@ export async function syncInvoiceLines(opts: {
   const total = await serverCount();
   let pages = 0;
   let stopped = false;
-  opts.onProgress?.({ ...heldCount(rows, carried), total, done: false });
+  const report = (retrying = false) =>
+    opts.onProgress?.({
+      ...heldCount(rows, carried),
+      total,
+      done: false,
+      ...(retrying ? { retrying: true } : {}),
+    });
+  report();
   for (;;) {
     if (opts.shouldStop?.()) {
       stopped = true;
       break;
     }
-    const page = await fetchPage(cursor);
+    const got = await fetchPageUntilItLands(cursor, opts.shouldStop, (waiting) => report(waiting));
+    if (got.stopped) {
+      stopped = true;
+      break;
+    }
+    const page = got.page;
     if (page.length === 0) break;
     rows.push(...page);
     cursor = String(page[page.length - 1]?.id ?? cursor ?? "");
     pages += 1;
     if (pages % SAVE_EVERY_PAGES === 0) await save(rows);
-    opts.onProgress?.({ ...heldCount(rows, carried), total, done: false });
+    report();
     if (page.length < PAGE) break;
   }
   await save(rows);
