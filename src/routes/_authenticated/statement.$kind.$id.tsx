@@ -20,6 +20,7 @@ import { NumberField } from "@/components/app/NumberField";
 import { paperPaymentsFor, statementRowsForPrint } from "@/lib/paper-account";
 import { statementInvoicesFor, statementPaymentsFor } from "@/lib/statement-docs";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
+import { statementPdfFile } from "@/lib/statement-pdf";
 import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfPages, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { getPaper } from "@/lib/print-settings";
@@ -392,8 +393,16 @@ function StatementBody() {
     if (refusePaper()) return;
     setPdfBusy(true);
     try {
-      // الكشف الطويل بيتصدّر ورقة ورقة: صورة واحدة بطول ٢٠ ألف بكسل كانت بتفشل فوق ~٦٤٦ حركة.
-      const { result, file } = await sharePdfPages(pagesHtml(), `${t("كشف حساب")}-${party.name}.pdf`);
+      /**
+       * **الكشف بقى نص مش صورة** (٢٢ ديسمبر ٢٠٢٦): ١٣ صفحة صور = ٤٫١ ميجا، والنص مش قابل للبحث،
+       * والملف base64 على الجسر بيفشل. الورقة النصية ~٢٦ كيلو لنفس الشغل.
+       */
+      const file = await statementPdfFile(
+        printableRows as never,
+        { title: docTitle, subtitle, balance, balanceSide: balance === null ? null : sideOf(balance), currency: currencyOf(settings), storeName: settings?.store_name ?? null },
+        `${t("كشف حساب")}-${party.name}.pdf`,
+      );
+      const result = await shareOrDownloadFile(file);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
       if (result === "needs-tap") {
         toast(t("الملف جاهز"), {
@@ -430,9 +439,18 @@ function StatementBody() {
     }
     setWaBusy(true);
     try {
-      const r = await sharePdfToWhatsapp(html(), `${t("كشف حساب")}-${party.name}.pdf`, text(), party.phone, settings.whatsapp_country_code);
+      const pdfFile = await statementPdfFile(
+        printableRows as never,
+        { title: docTitle, subtitle, balance, balanceSide: balance === null ? null : sideOf(balance), currency: currencyOf(settings), storeName: settings?.store_name ?? null },
+        `${t("كشف حساب")}-${party.name}.pdf`,
+      );
+      const shared = await shareOrDownloadFile(pdfFile);
+      const r = shared === "shared" ? "shared" : shared === "downloaded" ? "chat-opened" : "failed";
+      if (r === "chat-opened") openWhatsapp(text(), party.phone, settings.whatsapp_country_code);
+      // **كل نتيجة بتقال بمعناها** (٢٢ ديسمبر ٢٠٢٦): «فاتح المحادثة» مش نجاح لو الملف ما اتبعتش.
       if (r === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
-      else toast.success(t("الملف اتحمّل — اربطه في المحادثة اللي فتحت"));
+      else if (r === "chat-opened") toast.success(t("الملف اتحمّل على الجهاز — اربطه في المحادثة اللي فتحت"));
+      else toast.error(t("الملف ما اتبعتش — المشاركة فشلت على الجهاز ده"));
     } catch {
       toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
     } finally {

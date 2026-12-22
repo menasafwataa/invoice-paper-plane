@@ -215,11 +215,20 @@ export function whatsappUrl(text: string, phone?: string | null, countryCode = "
  * attached) when it can carry a file, otherwise the file is downloaded and WhatsApp opens on the
  * customer's chat with the text ready, so he only has to attach it. Nothing leaves without his tap.
  */
-export async function sharePdfToWhatsapp(inner: string, fileName: string, text: string, phone?: string | null, countryCode = "20"): Promise<"shared" | "chat-opened"> {
+export async function sharePdfToWhatsapp(inner: string, fileName: string, text: string, phone?: string | null, countryCode = "20"): Promise<"shared" | "chat-opened" | "failed"> {
   const { result } = await sharePdf(inner, fileName);
   if (result === "shared") return "shared";
-  openExternal(whatsappUrl(text, phone, countryCode));
-  return "chat-opened";
+  /**
+   * **الفشل ما يتقالش عليه «فتحت واتساب»** (٢٢ ديسمبر ٢٠٢٦، مينا: «مشاركة الواتساب مش شغالة»).
+   * قبل كده أي نتيجة غير "shared" كانت بتفتح المحادثة **بالكلام بس** — الشاشة تبان شغالة والملف
+   * ما اتبعتش. دلوقتي: لو الشيت فشل بنقول فشل، ولو الملف اتنزّل على الجهاز بنقول إنه محتاج يتشبك
+   * بإيده. الفتح بالكلام لوحده مش نجاح.
+   */
+  if (result === "downloaded") {
+    openExternal(whatsappUrl(text, phone, countryCode));
+    return "chat-opened";
+  }
+  return "failed";
 }
 
 export function openWhatsapp(text: string, phone?: string | null, countryCode?: string) {
@@ -1631,7 +1640,7 @@ type DocGeometry = {
   atoms: Array<[number, number]>;
 };
 
-export async function renderDocImage(inner: string): Promise<{ dataUrl: string; width: number; height: number } & DocGeometry> {
+export async function renderDocImage(inner: string, size?: { pixelRatio?: number; quality?: number }): Promise<{ dataUrl: string; width: number; height: number } & DocGeometry> {
   const { toJpeg } = await import("html-to-image");
   const wrapper = document.createElement("div");
   Object.assign(wrapper.style, { position: "fixed", left: "-10000px", top: "0", width: `${paperWidthPx(getPaper())}px`, pointerEvents: "none" });
@@ -1656,8 +1665,14 @@ export async function renderDocImage(inner: string): Promise<{ dataUrl: string; 
     const sheetHeight = Math.max(1, page.scrollHeight);
     // كانفس المتصفح بيسقط فوق ٣٢٧٦٧ بكسل: كشف حساب فوق ~٦٤٦ حركة كان بيطلع «تعذر إنشاء الملف».
     // النسبة بتنزل لحد ما الورقة تدخل في السقف، والورق نفسه ما بيتغيّرش.
-    const ratio = Math.min(2, Math.max(0.2, 32000 / sheetHeight));
-    const opts = { pixelRatio: ratio, backgroundColor: "#ffffff", quality: 0.92, width, height: sheetHeight };
+    /**
+     * **سقف للحجم في مسار الـPDF** (٢٢ ديسمبر ٢٠٢٦): كشف ١٣ صفحة طلع ٤٫١ ميجا صور، و`sharePdf` في
+     * التطبيق بيبعت الملف base64 على الجسر — ٥٫٥ ميجا نص على عملية قريبة من حد الذاكرة. الشيت بيرجع
+     * فشل، والزرار بيفتح واتساب بالكلام بس من غير الملف (وده اللي مينا شافه).
+     */
+    const cap = size?.pixelRatio ?? 2;
+    const ratio = Math.min(cap, Math.max(0.2, 32000 / sheetHeight));
+    const opts = { pixelRatio: ratio, backgroundColor: "#ffffff", quality: size?.quality ?? 0.92, width, height: sheetHeight };
     // first pass warms up fonts/images (Safari often returns an empty first frame)
     await toJpeg(page, opts).catch(() => undefined);
     const dataUrl = await toJpeg(page, opts);
@@ -1736,11 +1751,11 @@ export async function renderDocCanvas(inner: string, widthPx: number, cssWidthPx
   }
 }
 
-export type ShareResult = "shared" | "downloaded" | "cancelled" | "needs-tap";
+export type ShareResult = "shared" | "downloaded" | "cancelled" | "needs-tap" | "failed";
 
 /** Builds an A4 PDF file from the document (JPEG pages keep it small enough for WhatsApp). */
 export async function buildPdfFile(inner: string, fileName: string): Promise<File> {
-  const [{ dataUrl, width, height, cuts, header, head, items, atoms }, { jsPDF }] = await Promise.all([renderDocImage(inner), import("jspdf")]);
+  const [{ dataUrl, width, height, cuts, header, head, items, atoms }, { jsPDF }] = await Promise.all([renderDocImage(inner, PDF_SIZE), import("jspdf")]);
   const paper = getPaper();
   if (paper !== "a4") {
     // Receipt paper: one page as wide as the roll and as tall as the receipt.
@@ -1834,7 +1849,7 @@ export async function shareOrDownloadFile(file: File): Promise<ShareResult> {
       return "shared";
     } catch {
       toast.error(t("تعذر فتح المشاركة. حاول تاني."));
-      return "cancelled";
+      return "failed";
     }
   }
   if (navigator.canShare?.({ files: [file] })) {
@@ -1870,6 +1885,13 @@ export async function sharePdf(inner: string, fileName: string, paper: Paper = "
   return { result: await shareOrDownloadFile(file), file };
 }
 
+/**
+ * **حجم ورقة الـPDF** (٢٢ ديسمبر ٢٠٢٦): ١٫٢٥ بكسل/نقطة و٠٫٧ جودة — نفس الشكل على الشاشة والورق،
+ * وحجم أقل بكتير. الرقم اللي بيهم: الملف بيتحول base64 ويمشي على جسر التطبيق، فكل ميجا زيادة في
+ * الملف = ١٫٣ ميجا نص في الرام.
+ */
+const PDF_SIZE = { pixelRatio: 1.25, quality: 0.7 };
+
 /** A PDF whose pages are already separate sheets (a long statement), one A4 page each. */
 export async function sharePdfPages(inners: string[], fileName: string): Promise<{ result: ShareResult; file: File }> {
   if (inners.length <= 1) return sharePdf(inners[0] ?? "", fileName, "a4");
@@ -1882,7 +1904,7 @@ export async function sharePdfPages(inners: string[], fileName: string): Promise
     const pageH = pdf.internal.pageSize.getHeight();
     for (let i = 0; i < inners.length; i++) {
       // كل صفحة ورقة كاملة لوحدها: الرسم بيفضل صغير مهما طال الكشف، ومفيش كانفس واحد طويل.
-      const { dataUrl, width, height } = await renderDocImage(inners[i] ?? "");
+      const { dataUrl, width, height } = await renderDocImage(inners[i] ?? "", PDF_SIZE);
       if (i > 0) pdf.addPage();
       const imgH = (height * pageW) / width;
       if (imgH <= pageH + 1) pdf.addImage(dataUrl, "JPEG", 0, 0, pageW, imgH);
