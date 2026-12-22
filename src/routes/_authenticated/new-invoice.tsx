@@ -2983,11 +2983,17 @@ function NewInvoice() {
       // invoice he just made (it is newer than the saved lines of the reports, so those cannot
       // answer for it either).
       try {
+        // **نسخة الجهاز ليها سقف** (٢٢ ديسمبر ٢٠٢٦): الفاتورة محفوظة خلاص على السيرفر/الطابور،
+        // وكتابة النسخة المحلية ما يصحّش تعلّق الشاشة. لو ما خلصتش، الطابور بيكمّل في الخلفية.
         const adoptUid = await currentUserId();
         if (adoptUid) {
-          await adoptSavedInvoice(qc, adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
-          // والكشف كمان: نسخة الطرف المحفوظة كانت بتفضل من غير الفاتورة دي.
-          await rememberLocalInvoice(adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
+          await withSaveDeadline(
+            (async () => {
+              await adoptSavedInvoice(qc, adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
+              // والكشف كمان: نسخة الطرف المحفوظة كانت بتفضل من غير الفاتورة دي.
+              await rememberLocalInvoice(adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
+            })(),
+          );
         }
       } catch (copyError) {
         // الفشل ما يتسابش في السكوت: محاولة تانية، ولو فشلت برضه بتتسجل عشان تبان في السجل.
@@ -2995,8 +3001,12 @@ function NewInvoice() {
         try {
           const retryUid = await currentUserId();
           if (retryUid) {
-            await adoptSavedInvoice(qc, retryUid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
-            await rememberLocalInvoice(retryUid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
+            await withSaveDeadline(
+              (async () => {
+                await adoptSavedInvoice(qc, retryUid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
+                await rememberLocalInvoice(retryUid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
+              })(),
+            );
           }
         } catch (retryError) {
           console.warn("invoice device copy retry failed", inv.id, retryError);

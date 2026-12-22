@@ -646,8 +646,15 @@ function AppLayout() {
     }, 2500);
     // An app kept open in the background is opened again without remounting this screen, and that
     // is the moment he is about to walk out of coverage.
+    /**
+     * **الرجوع من الخلفية رخيص** (٢٢ ديسمبر ٢٠٢٦، مينا: «خرجت للشات ورجعت في أقل من دقيقة، اتجمد على
+     * طول»). كان كل رجوع بيبدأ دورة تسخين جديدة (قراءات + نداءات) فوق الشاشة اللي لسه بترسم —
+     * والتنزيل أصلًا شغال من أول ما البرنامج فتح. الرجوع ما بيعملش حاجة: الشاشات بتقرا من الذاكرة،
+     * والتنزيل بيكمّل على حاله.
+     */
     const onVisible = () => {
-      if (document.visibilityState === "visible") scheduleWarmUp(qc, user.id);
+      // مفيش نداء شبكة ولا تسخين هنا: الرجوع بيعيد الرسم من اللي في الذاكرة.
+      if (document.visibilityState === "visible") return;
     };
     document.addEventListener("visibilitychange", onVisible);
     // القايمة نزلت في الخلفية: الشاشات تقراها من غير ما حد يدوس حاجة.
@@ -986,8 +993,8 @@ function AppLayout() {
       if (document.visibilityState !== "visible" || !navigator.onLine) return;
       // A cycle held while the app was in the background starts now, and a queue that is waiting
       // gets its chance the moment he is back — as before, through the same single gate.
+      // مش «urgent»: الطابور بيدور بدورته، والرجوع مش سبب لنداء شبكة فوري على الشاشة.
       scheduler.onVisible();
-      scheduler.request({ urgent: true });
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => {
