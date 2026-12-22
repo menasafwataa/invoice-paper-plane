@@ -127,3 +127,23 @@ export async function migrateQueuedPayments(userId: string, queued: Payment[]): 
   writePaymentSync(userId, all);
   return missing.length;
 }
+
+/**
+ * **السند ما يغيبش من الرصيد في اللحظة اللي بين الجهاز والسيرفر** (٢٢ ديسمبر ٢٠٢٦، مينا: سند قبض
+ * ١٠٠٠ على عميل عليه ١٠٠٠، الرصيد فضل ١٠٠٠).
+ *
+ * القاعدة القديمة كانت «اللي حالته مش `sent`»: أول ما السند يوصل السيرفر بيتعلّم `sent`، فيخرج من
+ * هنا — وهو لسه **مش** في قايمة السندات اللي في الذاكرة (القراءة اللي بعد الإرسال لسه ما وصلتش).
+ * في الفترة دي السند مش محسوب في أي حاجة، والرصيد يرجع لرقمه القديم لحد ما القايمة تتحدّث.
+ *
+ * القاعدة الجديدة: السند بيتشال من هنا **بس لما يبقى ظاهر في القايمة**. طول ما هو مش في القايمة،
+ * بيتحسب من نسخة الجهاز — مرة واحدة بس، لأن `partyBalanceMapOf` بيتخطى أي سند موجود في القايمة.
+ */
+export function voucherRowsNotInList(
+  copy: Payment[] | undefined,
+  sync: Record<string, PaymentSyncRow>,
+  listedIds: Set<string>,
+): Payment[] {
+  if (!Array.isArray(copy)) return [];
+  return copy.filter((p) => !!p?.id && !listedIds.has(p.id) && sync[p.id]?.sync !== "failed");
+}

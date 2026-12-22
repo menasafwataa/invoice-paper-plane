@@ -9,7 +9,7 @@ import { storedUserId } from "./auth-session";
 import { numberTail } from "./invoice-order";
 import { cairoDay } from "./cairo-time";
 import { readOfflineEntry } from "./offline-cache";
-import { readPaymentSync } from "./local-payments";
+import { readPaymentSync, voucherRowsNotInList } from "./local-payments";
 import {
   invoiceStockMovements,
   productDeltas,
@@ -1319,6 +1319,8 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
  */
 export function useLocalPendingPayments(): Payment[] {
   const [rows, setRows] = useState<Payment[]>([]);
+  // القايمة اللي في الذاكرة: السند اللي فيها محسوب من السيرفر، واللي مش فيها بيتحسب من نسخة الجهاز.
+  const { data: listedPayments } = useQuery({ ...paymentsQuery(), enabled: false });
   useEffect(() => {
     let alive = true;
     const read = () => {
@@ -1327,7 +1329,8 @@ export function useLocalPendingPayments(): Payment[] {
         if (!uid) return;
         const copy = await readOfflineEntry<Payment[]>("payments", uid).catch(() => undefined);
         const sync = readPaymentSync(uid);
-        const rowsOut = (Array.isArray(copy) ? copy : []).filter((p) => !!p?.id && sync[p.id] && sync[p.id]!.sync !== "sent");
+        const listed = new Set((listedPayments ?? []).map((p) => p?.id).filter(Boolean) as string[]);
+        const rowsOut = voucherRowsNotInList(copy, sync, listed);
         if (alive) setRows(rowsOut);
       })();
     };
@@ -1358,7 +1361,8 @@ export function useLocalPendingPayments(): Payment[] {
       window.removeEventListener("payments-local-change", read);
       window.removeEventListener("oqueue-change", onQueueChange);
     };
-  }, []);
+    // القايمة جزء من الحساب: لما توصل، السند يخرج من هنا ويدخل من السيرفر — من غير فجوة.
+  }, [listedPayments]);
   return rows;
 }
 
