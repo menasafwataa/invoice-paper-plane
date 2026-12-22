@@ -130,6 +130,57 @@ export function installCrashLog(): void {
   });
 }
 
+/**
+ * **قياس الذاكرة كل دقيقة** (٢٢ ديسمبر ٢٠٢٦): مينا بيقول «بيطلع من البرنامج ويقفل» ومفيش أي خطأ
+ * JS في السجل — يعني النظام قاتله (ذاكرة)، مش كود كسر. السطر ده بيسجّل الذاكرة المستخدمة والحد
+ * الأعلى اللي وصلت له كل دقيقة، فلو الجهاز قتل البرنامج نعرف كان واقف على كام.
+ *
+ * النوع `memory` مش خطأ: بيتسجل في نفس السجل بس مش بيتعدّ في «الأخطاء».
+ */
+export interface MemorySample {
+  at: number;
+  usedMB: number;
+  limitMB: number;
+  /** أعلى رقم وصلت له الجلسة دي. */
+  peakMB: number;
+  screen?: string | undefined;
+}
+
+export const MEMORY_LOG_KEY = "crash-memory-v1";
+export const MEMORY_LOG_MAX = 40;
+
+let peakMB = 0;
+let memoryTimer: ReturnType<typeof setInterval> | undefined;
+
+export function startMemoryWatch(intervalMs = 60_000): void {
+  if (memoryTimer || typeof window === "undefined") return;
+  const tick = () => {
+    const now = memoryNow();
+    if (!now) return;
+    peakMB = Math.max(peakMB, now.usedMB);
+    try {
+      const raw = store()?.getItem(MEMORY_LOG_KEY);
+      const list = raw ? (JSON.parse(raw) as MemorySample[]) : [];
+      const next = [{ at: Date.now(), usedMB: now.usedMB, limitMB: now.limitMB, peakMB, screen: screenNow() }, ...(Array.isArray(list) ? list : [])].slice(0, MEMORY_LOG_MAX);
+      store()?.setItem(MEMORY_LOG_KEY, JSON.stringify(next));
+    } catch {
+      /* التخزين رفض: القياس ما يوقفش البرنامج */
+    }
+  };
+  tick();
+  memoryTimer = setInterval(tick, intervalMs);
+}
+
+export function readMemoryLog(): MemorySample[] {
+  try {
+    const raw = store()?.getItem(MEMORY_LOG_KEY);
+    const list = raw ? (JSON.parse(raw) as MemorySample[]) : [];
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
 /** للاختبارات: بيسمح بالتثبيت تاني بعد تصفير السجل. */
 export function resetCrashLogForTests(): void {
   installed = false;

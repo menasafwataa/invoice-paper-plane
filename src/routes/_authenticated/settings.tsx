@@ -128,7 +128,7 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TeamSection } from "@/components/app/TeamSection";
-import { clearCrashLog, memoryNow, readCrashLog, type CrashEntry } from "@/lib/crash-log";
+import { clearCrashLog, memoryNow, readCrashLog, readMemoryLog, type CrashEntry } from "@/lib/crash-log";
 import { clearStocktakeTrace, readStocktakeTrace, stocktakeTraceText } from "@/lib/stocktake-trace";
 import { readScreenCost, screenCostText } from "@/lib/screen-cost";
 import { clearLaunchLog, readLaunchLog, type LaunchEntry } from "@/lib/launch-log";
@@ -395,6 +395,13 @@ function CrashLogBlock() {
   const [copied, setCopied] = useState(false);
   useEffect(() => setRows(readCrashLog()), []);
   const memory = memoryNow();
+  /**
+   * **عدّاد الذاكرة كل دقيقة** (٢٢ ديسمبر ٢٠٢٦، مينا: البرنامج بيطلع من نفسه وبيتقفل). الهدف اللي
+   * اتفقنا عليه **أقل من ٥٠ ميجا**؛ السطور دي بتقول الرقم الحقيقي من جهازه كل دقيقة وآخر شاشة كان
+   * عليها، عشان لو النظام قتل البرنامج نعرف كان واقف على كام.
+   */
+  const memRows = readMemoryLog();
+  const peak = memRows.reduce((max, r) => Math.max(max, r.peakMB || 0, r.usedMB || 0), 0);
   const text = rows
     .map((r) => `${new Date(r.at).toLocaleString("en-GB")} · ${r.kind} · ${r.screen ?? "—"}\n${r.message}${r.stack ? `\n${r.stack}` : ""}`)
     .join("\n\n");
@@ -419,6 +426,34 @@ function CrashLogBlock() {
           {memory ? `${memory.usedMB} / ${memory.limitMB} MB` : t("المتصفح مش بيقولها")}
         </span>
       </div>
+      {memRows.length > 0 && (
+        <div className="mb-2 rounded-xl border border-border p-2 text-xs">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="font-semibold">
+              {t("عدّاد الذاكرة كل دقيقة")} · <span dir="ltr">peak {Math.round(peak * 10) / 10} MB</span>
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                void navigator.clipboard
+                  .writeText(memRows.map((r) => `${new Date(r.at).toLocaleTimeString("en-GB")} · ${r.usedMB} MB · peak ${r.peakMB} · ${r.screen ?? "—"}`).join("\n"))
+                  .then(() => toast.success(t("اتنسخ")))
+                  .catch(() => toast.error(t("تعذر النسخ — اكتب الرسالة من الشاشة")));
+              }}
+            >
+              {t("انسخ")}
+            </Button>
+          </div>
+          <p className="text-muted-foreground">{t("الهدف: أقل من 50 ميجا. الرقم بيتقاس كل دقيقة وآخر شاشة معاه.")}</p>
+          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10px]" dir="ltr">
+            {memRows
+              .slice(0, 12)
+              .map((r) => `${new Date(r.at).toLocaleTimeString("en-GB")} · ${r.usedMB} MB · peak ${r.peakMB} · ${r.screen ?? "—"}`)
+              .join("\n")}
+          </pre>
+        </div>
+      )}
       <div className="mb-2 rounded-xl border border-border p-2 text-xs">
         <div className="mb-1 flex items-center justify-between gap-2">
           <span className="font-semibold">{t("تتبع الجرد")}</span>
