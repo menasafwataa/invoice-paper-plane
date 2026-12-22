@@ -3360,7 +3360,7 @@ export async function setPartyActive(kind: PartyKind, id: string, active: boolea
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
 }
 
-export async function savePayment(p: Omit<Payment, "id" | "created_at"> & { id?: string }) {
+export async function savePayment(p: Omit<Payment, "id" | "created_at"> & { id?: string; created_at?: string }) {
   // fromAny: method and reference are newer than the generated Database types.
   // The row comes back so the device can hold the voucher the server actually wrote - with its own
   // date and id - before the pending entry that carried it is cleared.

@@ -1859,3 +1859,33 @@ export function balanceFigureTrusted(input: {
   if (!input.counts) return false;
   return input.counts.invoices === input.invoicesOnDevice && input.counts.payments === input.paymentsOnDevice;
 }
+
+/**
+ * **رقم الرصيد الواحد** (٢٢ ديسمبر ٢٠٢٦، مينا: الكارت بيقول ١٠٠٠ والكشف بيقول ‎−١٠٠٠ في نفس اللحظة).
+ *
+ * كان الرصيد بيتحسب بطريقتين: القايمة بتجمع أثر كل مستند (`devicePartyBalances`)، والكشف بيبني صفوف
+ * وبيجمعها بالترتيب (`statementRows`). الطريقتين مش مضمون إنهم يتفقوا — وأي فرق بينهم معناه إن
+ * المستخدم يشوف رقمين مختلفين لنفس العميل في نفس الثانية.
+ *
+ * من هنا بقى فيه **دالة واحدة**: الكشف والقايمة والسند بياخدوا رقمهم من هنا. والدالة دي هي نفسها
+ * الكشف: آخر صف من صفوفه. فمستحيل يتفقوا غلط.
+ */
+export function partyBalanceOf(input: {
+  partyId: string;
+  partyType: PartyType;
+  opening: number;
+  invoices: Invoice[];
+  payments: Payment[];
+  cheques?: Cheque[];
+}): number {
+  const rows = statementRows(
+    input.partyId,
+    Number(input.opening) || 0,
+    input.invoices ?? [],
+    input.payments ?? [],
+    input.partyType,
+    input.cheques ?? [],
+  );
+  const last = rows.length > 0 ? rows[rows.length - 1] : undefined;
+  return last ? Number(last.balance) || 0 : Number(input.opening) || 0;
+}

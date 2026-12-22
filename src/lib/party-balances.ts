@@ -1,4 +1,4 @@
-import { uniqueInvoicesByIdentity, voucherEffect } from "./accounting";
+import { uniqueInvoicesByIdentity, voucherEffect, partyBalanceOf } from "./accounting";
 import { invoiceEffect } from "./pending";
 import type { Invoice, Payment } from "./types";
 import type { PartyBalancesRows } from "./accounting";
@@ -54,22 +54,49 @@ export function devicePartyBalances(input: {
   for (const c of input.customers) add(balanceKey("customer", c.id), Number(c.opening_balance) || 0);
   for (const s of input.suppliers) add(balanceKey("supplier", s.id), Number(s.opening_balance) || 0);
 
-  // **مستند واحد = حركة واحدة** (٢٠ ديسمبر ٢٠٢٦): نسخة الطابور ونسخة السيرفر لنفس المستند كانتا
-  // بيتحسبوا مرتين، فرصيد العميل في القايمة يختلف عن اللي الفاتورة بتطبعه.
-  for (const inv of uniqueInvoicesByIdentity(input.invoices as never)) {
-    const partyId = inv.party_id;
-    if (!partyId) continue;
-    const effect = invoiceEffect(inv);
-    if (!effect) continue;
-    add(balanceKey(effect.side, partyId), effect.amount);
+  /**
+   * **كل طرف بياخد رقمه من نفس دالة الكشف** (٢٢ ديسمبر ٢٠٢٦، مينا: الكارت ١٠٠٠ والكشف ‎−١٠٠٠).
+   *
+   * قبل كده القايمة كانت بتجمع أثر كل مستند لوحده، والكشف بيبني صفوف ويجمعها — طريقتين ممكن
+   * يختلفوا. دلوقتي: تجميع واحد لمستندات كل طرف (مرور واحد على الفواتير والسندات)، وبعدها رقم واحد
+   * من `partyBalanceOf` — نفس اللي الكشف بيستخدمه، فمستحيل يختلفوا.
+   *
+   * التجميع مرة واحدة مقصود: دالة لكل طرف على القوايم الكاملة كانت هتبقى ٢٠٥ طرف × ١٤ ألف مستند.
+   */
+  const invoicesByParty = new Map<string, BalanceInvoice[]>();
+  for (const inv of input.invoices) {
+    const id = inv?.party_id;
+    if (!id) continue;
+    const bucket = invoicesByParty.get(id);
+    if (bucket) bucket.push(inv);
+    else invoicesByParty.set(id, [inv]);
   }
-
+  const paymentsByParty = new Map<string, BalancePayment[]>();
   for (const pay of input.payments) {
-    if (!pay.party_id) continue;
-    const side = pay.party_type === "supplier" ? "supplier" : "customer";
-    add(balanceKey(side, pay.party_id), voucherEffect(pay.party_type, pay.direction, Number(pay.amount) || 0));
+    const id = pay?.party_id;
+    if (!id) continue;
+    const bucket = paymentsByParty.get(id);
+    if (bucket) bucket.push(pay);
+    else paymentsByParty.set(id, [pay]);
   }
-
+  const sideOf = (type: "customer" | "supplier") => {
+    const list = type === "customer" ? input.customers : input.suppliers;
+    for (const p of list) {
+      const key = balanceKey(type, p.id);
+      map.set(
+        key,
+        partyBalanceOf({
+          partyId: p.id,
+          partyType: type,
+          opening: Number(p.opening_balance) || 0,
+          invoices: (invoicesByParty.get(p.id) ?? []) as never,
+          payments: (paymentsByParty.get(p.id) ?? []) as never,
+        }),
+      );
+    }
+  };
+  sideOf("customer");
+  sideOf("supplier");
   return map;
 }
 

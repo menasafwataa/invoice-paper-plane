@@ -46,6 +46,7 @@ import {applyQueuedInvoiceWrites,
 import { t } from "@/lib/i18n";
 import { settleSave, saveFailureReason } from "@/lib/save-deadline";
 import { cairoDay } from "@/lib/cairo-time";
+import { voucherCreatedAt } from "@/lib/voucher-date";
 import { writeOrQueueAll, writeOrQueue } from "@/lib/write-queue";
 import { PAY_METHODS } from "@/lib/pay-methods";
 import { settleWithin } from "@/lib/prefetch";
@@ -261,6 +262,8 @@ function StatementBody() {
   // a voucher with no invoice stays a plain receipt against the party's balance.
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
   const [editDate, setEditDate] = useState("");
+  /** تاريخ السند الجديد: ظاهر من الأول، افتراضيًا النهاردة (٢٢ ديسمبر ٢٠٢٦، مينا: «السند مفيهوش تاريخ»). */
+  const [voucherDay, setVoucherDay] = useState(() => cairoDay(new Date()));
   const [toDelete, setToDelete] = useState<Payment | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [waBusy, setWaBusy] = useState(false);
@@ -596,6 +599,8 @@ function StatementBody() {
             reference,
             group_id: groupId,
             invoice_id: invoiceId,
+            // اليوم اللي اختاره: بيتحفظ على السند. لو ساب النهاردة، وقت الحفظ هو التاريخ (زي ما كان).
+            ...(voucherCreatedAt(voucherDay) === undefined ? {} : { created_at: voucherCreatedAt(voucherDay) as string }),
           } });
         }
       }
@@ -1030,7 +1035,14 @@ function StatementBody() {
               );
             })()}
             <Input placeholder={t("ملاحظات (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
-            {editing && <label className="block space-y-1 text-xs text-muted-foreground">{t("التاريخ")}<DateField value={editDate} onChange={setEditDate} /></label>}
+            {/*
+              **التاريخ ظاهر على السند الجديد كمان** (٢٢ ديسمبر ٢٠٢٦). كان بيظهر في التعديل بس،
+              فمينا بيعمل سند قبض ومش شايف تاريخ — والتاريخ كان متخزن ومطبوع أصلًا.
+            */}
+            <label className="block space-y-1 text-xs text-muted-foreground">
+              {t("التاريخ")}
+              <DateField value={editing ? editDate : voucherDay} onChange={editing ? setEditDate : setVoucherDay} />
+            </label>
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
             <Button onClick={editing ? saveEdit : pay} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>

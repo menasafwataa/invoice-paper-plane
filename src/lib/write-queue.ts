@@ -691,7 +691,7 @@ export async function writeOrQueueAll(writes: Array<WriteOp & { clientId?: strin
           ...(w.args as unknown as Payment),
           id: clientId,
           branch_id: (w as { branchId?: string | null }).branchId ?? null,
-          created_at: new Date().toISOString(),
+          created_at: (w.args as Payment).created_at ?? new Date().toISOString(),
         } as Payment).catch(() => undefined);
       }
       fresh.push({

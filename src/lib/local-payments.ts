@@ -145,5 +145,5 @@ export function voucherRowsNotInList(
   listedIds: Set<string>,
 ): Payment[] {
   if (!Array.isArray(copy)) return [];
-  return copy.filter((p) => !!p?.id && !listedIds.has(p.id) && sync[p.id]?.sync !== "failed");
+  return copy.filter((p) => !!p?.id && !listedIds.has(p.id) && (sync[p.id]?.sync as string | undefined) !== "failed");
 }
