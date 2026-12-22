@@ -1,46 +1,45 @@
 import { describe, expect, it } from "vitest";
-
-import { adjustmentAfterLog, countRows, loggedDelta, movementRow } from "./stock-movements";
+import { balancesFromMovements, movementsForInvoice, reconcileBalances, reversalOf } from "./stock-movements";
 
 /**
- * A count and a hand-typed quantity changed the number on the item and left nothing behind, so
- * «حركة الصنف» showed a difference between the opening balance and reality with no reason next to
- * it. Each change is a line now, and the line has to agree with itself.
+ * **سجل الحركات** (٢٢ ديسمبر ٢٠٢٦): الرصيد = مجموع الحركات، وكل مستند بيتسجل مرة واحدة،
+ * والتعديل بيعكس القديم ويكتب جديد، والمسح بيعكس بس.
  */
-describe("the line a stock change leaves", () => {
-  it("a count from 100 to 95 leaves one line, and its numbers add up", () => {
-    const row = movementRow({ productId: "p1", before: 100, after: 95, kind: "count", reference: "2026-12-14" });
-    expect(row).toMatchObject({ product_id: "p1", qty_before: 100, qty_after: 95, delta: -5, kind: "count" });
-    expect(row!.delta).toBe(row!.qty_after - row!.qty_before);
+const line = (id: string, qty: number, factor = 1) => ({ product_id: id, qty, unit: "كرتونة", unit_factor: factor });
+
+describe("حركات المخزون", () => {
+  it("شراء بيزوّد، والبيع بينقص، والوحدة بتتضرب في معاملها", () => {
+    const buy = movementsForInvoice({ docId: "inv1", invoiceType: "purchase", items: [line("p1", 2, 12), line("p1", 3)], at: "2026-12-22", sign: 1 });
+    expect(buy.length).toBe(1); // نفس الصنف = حركة واحدة
+    expect(buy[0]!.baseDelta).toBe(27);
+    const sell = movementsForInvoice({ docId: "inv2", invoiceType: "cash_sale", items: [line("p1", 2, 12)], at: "2026-12-22", sign: -1 });
+    expect(sell[0]!.baseDelta).toBe(-24);
   });
 
-  it("a hand-typed change from 95 to 90 leaves a manual line", () => {
-    const row = movementRow({ productId: "p1", before: 95, after: 90, kind: "manual" });
-    expect(row).toMatchObject({ delta: -5, kind: "manual" });
+  it("نفس المستند ما بيسجلش حركتين: المعرّف مشتق من المستند والصنف والاتجاه", () => {
+    const a = movementsForInvoice({ docId: "inv1", invoiceType: "purchase", items: [line("p1", 1)], at: "x", sign: 1 });
+    const b = movementsForInvoice({ docId: "inv1", invoiceType: "purchase", items: [line("p1", 1)], at: "y", sign: 1 });
+    expect(a[0]!.id).toBe(b[0]!.id);
   });
 
-  it("leaves nothing when the quantity did not move", () => {
-    expect(movementRow({ productId: "p1", before: 100, after: 100, kind: "count" })).toBeNull();
+  it("تعديل = عكس + حركة جديدة، والرصيد بيرجع صح", () => {
+    const first = movementsForInvoice({ docId: "inv1", invoiceType: "purchase", items: [line("p1", 5)], at: "t1", sign: 1 });
+    expect(balancesFromMovements(first).get("p1")).toBe(5);
+    const undo = first.map((r) => reversalOf(r, "t2", 1));
+    const again = movementsForInvoice({ docId: "inv1", invoiceType: "purchase", items: [line("p1", 8)], at: "t2", sign: 1, seq: 2 });
+    expect(balancesFromMovements([...first, ...undo, ...again]).get("p1")).toBe(8);
   });
 
-  it("counts one line per changed item, and none for the ones that matched", () => {
-    const rows = countRows(
-      [
-        { productId: "p1", before: 100, after: 95 },
-        { productId: "p2", before: 40, after: 40 },
-        { productId: "p3", before: 10, after: 12 },
-      ],
-      "2026-12-14",
-    );
-    expect(rows.map((r) => [r.product_id, r.delta])).toEqual([["p1", -5], ["p3", 2]]);
+  it("مسح = عكس، والرصيد يرجع زي ما كان", () => {
+    const first = movementsForInvoice({ docId: "inv9", invoiceType: "cash_sale", items: [line("p1", 3)], at: "t1", sign: -1 });
+    const undo = first.map((r) => reversalOf(r, "t2"));
+    expect(balancesFromMovements([...first, ...undo]).get("p1")).toBe(0);
+    expect(undo[0]!.reverses).toBe(first[0]!.id);
   });
 
-  it("takes what the log explains off the unexplained difference", () => {
-    const rows = [{ delta: -5 }, { delta: -5 }];
-    expect(loggedDelta(rows)).toBe(-10);
-    // A difference of ten, all of it logged: nothing vague is left to show.
-    expect(adjustmentAfterLog(-10, rows)).toBe(0);
-    // History recorded before the log existed stays on the vague line.
-    expect(adjustmentAfterLog(-15, rows)).toBe(-5);
+  it("الفرق بين المخزّن والمحسوب بيتقال، مش بيتصلّح لوحده", () => {
+    const rows = reconcileBalances(new Map([["p1", 0], ["p2", 5]]), new Map([["p1", 27], ["p2", 5]]));
+    expect(rows.length).toBe(1);
+    expect(rows[0]).toEqual({ productId: "p1", stored: 0, computed: 27, delta: 27 });
   });
 });
