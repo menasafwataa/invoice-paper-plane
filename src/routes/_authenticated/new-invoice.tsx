@@ -89,7 +89,7 @@ import { copyAsOf } from "@/lib/paper-balance";
 import { paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
 import type { Payment } from "@/lib/types";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
-import { matchParties, nearPartyMatches, partyIndex } from "@/lib/party-search";
+import { matchParties, nearPartyMatches, partyIndex, normalizeArabicName } from "@/lib/party-search";
 import { isNotLoaded, readOfflineEntry, writeOfflineEntry } from "@/lib/offline-cache";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { isNetworkFailure, userFacingError } from "@/lib/offline-errors";
@@ -2199,8 +2199,31 @@ function NewInvoice() {
     // A customer typed on this invoice: he is created when the invoice is saved, so he has no history
     // yet and his account starts at zero. This used to print «الرصيد غير متاح» (Mena, 14 Dec 2026).
     if (!inv.party_id) {
-      const bal = paperAccountFor({ invoice: inv, partyType: side, openingBalance: 0, invoices: [], payments: [] });
-      return bal ?? undefined;
+      /**
+       * **اسم مكتوب بالإيد مش معناه «الحساب السابق صفر»** (٢٢ ديسمبر ٢٠٢٦): الورق كان بيطبع «الحساب
+       * السابق ٠٫٠٠» كرقم مؤكد لفاتورة باسم مكتوب من غير اختيار من القايمة — ولو الاسم ده لعميل
+       * موجود وعليه فلوس، الورقة اللي بتتسلّم للعميل بتقول معليهوش حاجة.
+       *
+       * بنحاول نلاقيه بالاسم الأول (نفس توحيد الحروف العربي)، ولو لقيته بنستخدم رصيده الحقيقي.
+       */
+      const typed = normalizeArabicName(String(inv.party_name ?? "").trim());
+      const match = typed ? parties.find((p) => normalizeArabicName(String(p.name ?? "").trim()) === typed) ?? null : null;
+      if (match) {
+        const [hisInvoices, hisPayments] = await Promise.all([
+          qc.ensureQueryData(partyInvoicesQuery(match.id)).catch(() => null),
+          qc.ensureQueryData(partyPaymentsQuery(match.id)).catch(() => null),
+        ]);
+        const known = paperAccountFor({
+          invoice: inv,
+          partyType: side,
+          openingBalance: Number(match.opening_balance) || 0,
+          invoices: hisInvoices ?? [],
+          payments: hisPayments ?? [],
+        });
+        if (known) return known;
+      }
+      // اسم جديد فعلًا: مفيش تاريخ، ومفيش رقم يتطبع. «—» مش صفر.
+      return null;
     }
     // The party's own rows on the device — his invoices and his receipts — whatever the company-wide
     // balance list is doing. «حساب سابق» needs his history, not every customer's balance.

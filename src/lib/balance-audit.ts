@@ -197,7 +197,8 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput, coverag
         detail: `الرصيد ${signed(qty, p.unit)} ومفيش أي فاتورة مسجّلة عليه — غالباً رصيد افتتاحي أو استيراد.`,
         productId: p.id,
       });
-      continue;
+      // **مفيش `continue` هنا** (٢٢ ديسمبر ٢٠٢٦): كان بيقفز فوق مطابقة «الرصيد ≠ الحركات»، فأي صنف
+      // برصيد افتتاحي أو جردة بس كان بياخد ملاحظة «مفيش فاتورة» وفرقه الحقيقي ما بيتكشفش أبدًا.
     }
     if (hasLines && Math.abs(r3(qty - sum)) > 0.0005 && can("stock-mismatch", { products: true, lines: true, log: true })) {
       issues.push({
