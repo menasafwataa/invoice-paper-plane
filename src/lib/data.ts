@@ -1470,13 +1470,45 @@ async function fetchPartyPayments(partyId: string): Promise<Payment[]> {
 export const partyPaymentsQuery = (partyId: string) =>
   queryOptions({
     queryKey: ["party_payments", partyId, scopeKey()],
-    queryFn: async () =>
-      filterRowsForRep(
-        await withOfflineFallback("payments", () => fetchPartyPayments(partyId), [] as Payment[], undefined, `party_payments:${partyId}`),
-        await repScopeNow(),
-      ),
+    /**
+     * **سندات الطرف من نفس مصدر الكارت** (٢٢ ديسمبر ٢٠٢٦، مينا: «سند القبض مش بيأثر على رصيد العميل»).
+     *
+     * الكشف كان بيقرا نسخة سندات **خاصة بالطرف** (`party_payments:<id>`)، والسند لما بيتحفظ بيتكتب
+     * فيها **بس لو كانت موجودة** — يعني عميل عمره ما اتفتح كشفه على الموبايل كانت سنداته ما تظهرش في
+     * كشفه أبدًا، والكشف يقول رصيد قديم والكارت يقول الرصيد الصح.
+     *
+     * القاعدة: الكشف والكارت رقم واحد. بنضم لسندات الطرف أي سند على **نسخة السندات العامة** بتاعته
+     * (اللي الكارت بيحسب منها)، بنفس المعرّف، فما فيش سند بيتحسب مرتين.
+     */
+    queryFn: async () => {
+      const listed = await withOfflineFallback(
+        "payments",
+        () => fetchPartyPayments(partyId),
+        [] as Payment[],
+        undefined,
+        `party_payments:${partyId}`,
+      );
+      const mine = await localVouchersOfParty(partyId);
+      const seen = new Set(listed.map((p) => p?.id).filter(Boolean) as string[]);
+      const extra = mine.filter((p) => p?.id && !seen.has(p.id));
+      return filterRowsForRep(extra.length ? [...listed, ...extra] : listed, await repScopeNow());
+    },
     staleTime: 30_000,
   });
+
+/**
+ * السندات اللي على **نسخة الجهاز العامة** لطرف واحد — نفس اللي رصيد الكارت بيتحسب منها.
+ * قراءة بس: مفيش كتابة ومفيش شبكة، ولو الجهاز مش لاقي النسخة بترجّع فاضي.
+ */
+async function localVouchersOfParty(partyId: string): Promise<Payment[]> {
+  try {
+    const copy = await readOfflineEntry<Payment[]>("payments").catch(() => undefined);
+    if (!Array.isArray(copy)) return [];
+    return copy.filter((p) => p && p.party_id === partyId);
+  } catch {
+    return [];
+  }
+}
 
 /** The returns written against one invoice (a small, exact list instead of the whole history). */
 export const invoiceReturnsQuery = (invoiceId: string) =>
