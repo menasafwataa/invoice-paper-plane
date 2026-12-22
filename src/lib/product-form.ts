@@ -8,7 +8,12 @@ export interface ProductPayload {
   name: string;
   code: string | null;
   unit: string;
-  cost_price: number;
+  /**
+   * **مش موجودة لما الخانة تكون مخفية** (٢٢ ديسمبر ٢٠٢٦): المندوب ما بيشوفش التكلفة، والحفظ ما
+   * بيبعتهاش عشان ما يمسحش تكلفة الصنف (٩d99bac). فالمقارنة لازم تعرف تفرق بين «التكلفة زي ما هي»
+   * و«مفيش تكلفة في الحفظ» — اللي مش موجود ما بيتقارنش.
+   */
+  cost_price?: number;
   sale_price: number;
   qty: number;
   min_qty: number;
@@ -41,7 +46,7 @@ export function unchangedProduct(existing: ProductRow, payload: ProductPayload):
     String(existing.name ?? "") === payload.name &&
     str(existing.code) === payload.code &&
     (str(existing.unit) ?? "قطعة") === payload.unit &&
-    num(existing.cost_price) === payload.cost_price &&
+    (payload.cost_price === undefined || num(existing.cost_price) === payload.cost_price) &&
     num(existing.sale_price) === payload.sale_price &&
     num(existing.qty) === payload.qty &&
     num(existing.min_qty) === payload.min_qty &&
