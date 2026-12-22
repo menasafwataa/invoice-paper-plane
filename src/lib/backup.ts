@@ -791,6 +791,30 @@ async function streamBackupFile(
   return new Blob(parts, { type: "application/gzip" });
 }
 
+/**
+ * **النسخة كاملة ولا ناقصة؟ — من غير ما نعمل نسخة** (٢٢ ديسمبر ٢٠٢٦، طلب مينا: «يعرف بنفسه من غير ما
+ * يسأل»). الدالة بتقرا الجداول واحدة واحدة زي البناء بالظبط، بس **من غير تحويل ولا ضغط ولا كتابة
+ * ملف** — يعني تكلفتها قراءة بس، والشاشة تقدر تقول الحقيقة في سطر.
+ *
+ * `missing` = جداول المفروض تكون على الموبايل ومش موجودة (ودي اللي بتخلي `_meta.complete` false).
+ * `serverOnly` = جداول مالهاش وجود على الموبايل أصلًا (زي `companies`) — ما بتخليش النسخة ناقصة.
+ */
+export async function deviceBackupCoverage(): Promise<{ missing: string[]; serverOnly: string[] }> {
+  const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES];
+  const missing: string[] = [];
+  const serverOnly: string[] = [];
+  for (const t of tables) {
+    const rows = await deviceRows(t).catch(() => undefined);
+    if (rows) continue;
+    if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
+    else serverOnly.push(t);
+  }
+  const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings").catch(() => undefined);
+  const settingsRows = Array.isArray(saved) ? saved : saved ? [saved] : [];
+  if (settingsRows.length === 0) missing.push("app_settings");
+  return { missing, serverOnly };
+}
+
 export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void): Promise<BackupResult> {
   const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES];
   const total = tables.length;

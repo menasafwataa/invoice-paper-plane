@@ -30,7 +30,7 @@ vi.mock("@/lib/offline-cache", () => ({
 vi.mock("@/lib/offline-queue", () => ({ readQueue: vi.fn(() => []) }));
 vi.mock("@/lib/write-queue", () => ({ readWrites: vi.fn(() => []) }));
 
-const { BACKUP_COVERAGE, DEVICE_COPIES, deviceBackupFile, readBackupFile } = await import("./backup");
+const { BACKUP_COVERAGE, DEVICE_COPIES, deviceBackupCoverage, deviceBackupFile, readBackupFile } = await import("./backup");
 
 beforeEach(() => {
   for (const k of Object.keys(mirror)) delete mirror[k];
@@ -59,5 +59,13 @@ describe("نسخة الجهاز الكاملة", () => {
     const meta = parsed["_meta"] as { server_only?: string[] };
     expect(meta.server_only ?? []).toContain("companies");
     expect(built.complete).toBe(true);
+  });
+
+  it("والفحص السريع بيقول نفس الحاجة من غير ما يبني ملف", async () => {
+    const { missing } = await deviceBackupCoverage();
+    expect(missing).toEqual([]);
+    delete mirror["payments"];
+    const after = await deviceBackupCoverage();
+    expect(after.missing).toContain("payments");
   });
 });

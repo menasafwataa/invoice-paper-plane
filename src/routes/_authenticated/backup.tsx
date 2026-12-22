@@ -33,6 +33,7 @@ import {
   type RestoreLoss,
   newerThanFile,
   newerFileWarning,
+  deviceBackupCoverage,
 } from "@/lib/backup";
 import { backupNumbers } from "@/lib/backup-numbers";
 import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
@@ -205,6 +206,23 @@ function BackupPageBody() {
    * that has never downloaded a whole table, and it says what it is before it runs.
    */
   const [incompleteNote, setIncompleteNote] = useState<string | null>(null);
+  /**
+   * **حالة الاكتمال ظاهرة دايمًا** (٢٢ ديسمبر ٢٠٢٦، طلب مينا): قبل كده `complete` كانت في الملف بس،
+   * واللي بيبعت نسخة ناقصة ما كانش شايف إنها ناقصة. السطر ده بيقرا الجداول (قراءة بس، من غير بناء
+   * ملف ولا ضغط) ويقول: كاملة، ولا ناقصة واسم كل جدول ناقص.
+   */
+  const [coverage, setCoverage] = useState<{ missing: string[]; serverOnly: string[] } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void deviceBackupCoverage()
+      .then((c) => {
+        if (alive) setCoverage(c);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, []);
   const makeFromServer = useCallback(async () => {
     setBusy("server");
     setIncompleteNote(null);
@@ -731,6 +749,21 @@ function BackupPageBody() {
       {incompleteNote && (
         <div className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3">
           <p className="text-xs font-bold text-warning">{incompleteNote}</p>
+        </div>
+      )}
+      {coverage && (
+        <div
+          className={`mb-3 rounded-xl border p-3 ${coverage.missing.length === 0 ? "border-success/50 bg-success/10" : "border-warning/50 bg-warning/10"}`}
+          role="status"
+        >
+          <p className={`text-xs font-bold ${coverage.missing.length === 0 ? "text-success" : "text-warning"}`}>
+            {coverage.missing.length === 0
+              ? t("نسخة الجهاز: كاملة ✓ — كل جداول البرنامج موجودة على الموبايل")
+              : t("نسخة الجهاز: ناقصة — ناقص: {tables}", { tables: coverage.missing.join(" · ") })}
+          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {t("النسخة اليومية التلقائية بتتحفظ لما تكون كاملة. الجداول اللي على السيرفر بس (زي الشركة والأدوار) مالهاش وجود على الموبايل ومش بتنقص النسخة.")}
+          </p>
         </div>
       )}
       <PageHeader back title={t("النسخ الاحتياطي")} subtitle={repScope ? t("نسخة من شغلك انت") : t("على جهازك أو درايف")} />
