@@ -1,83 +1,73 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import type { Invoice, Party, Payment } from "./types";
-import { partyBalanceMapOf } from "./pending";
+import { describe, expect, it } from "vitest";
+import { devicePartyBalances } from "./party-balances";
+import type { Invoice, Payment } from "./types";
 
 /**
- * **السند بيغيّر الرصيد فعلًا** (٢١ ديسمبر ٢٠٢٦، مينا: «كل اما اعمل سند تدوس حفظ ما حفظش»).
+ * **سند القبض لازم يتحرك في الرصيد** (٢٢ ديسمبر ٢٠٢٦، مينا: «سند القبض مش بيأثر على رصيد العميل»).
  *
- * الحارس ده بيقيس النتيجة مش الزرار: فاتورة آجلة على العميل، وبعدها سند قبض ⇒ الرصيد ينقص بقيمة
- * السند. وسند صرف لمورد ⇒ اللي علينا ينقص. ولو السند مش في المصدر، الرصيد يفضل زي ما هو (يعني
- * «اتحفظ» من غير ما يتغير حاجة تبقى كذبة).
+ * عميل عليه ١٠٠٠، دفع ٣٠٠ بسند قبض → الرصيد ٧٠٠. ونفس الحكاية في الاتجاه التاني: مورد ليه ١٠٠٠،
+ * سند صرف ٣٠٠ → ٧٠٠.
  */
-const invoice = (id: string, type: string, partyId: string, total: number, paid = 0): Invoice =>
-  ({
-    id,
-    number: Number(id.replace(/\D/g, "")) || 1,
-    invoice_type: type,
-    party_id: partyId,
-    party_name: partyId,
-    total,
-    paid_amount: paid,
-    created_at: "2026-12-20T10:00:00Z",
-    stock_applied: false,
-    invoice_items: [],
-  }) as unknown as Invoice;
+const customer = { id: "c1", opening_balance: 0 } as never;
+const supplier = { id: "s1", opening_balance: 0 } as never;
 
-const voucher = (id: string, partyId: string, amount: number, direction: "in" | "out", partyType: "customer" | "supplier"): Payment =>
-  ({
-    id,
-    party_type: partyType,
-    party_id: partyId,
-    party_name: partyId,
-    amount,
-    direction,
-    created_at: "2026-12-21T10:00:00Z",
-    notes: null,
-    method: "نقدي",
-    reference: null,
-    branch_id: null,
-  }) as unknown as Payment;
+const sale = {
+  id: "i1",
+  invoice_type: "credit_sale",
+  total: 1000,
+  paid_amount: 0,
+  party_id: "c1",
+  created_at: "2026-12-20T10:00:00Z",
+  invoice_items: [],
+} as unknown as Invoice;
 
-const base = (invoices: Invoice[], payments: Payment[], customers: Party[], suppliers: Party[]) => ({
-  server: { rows: [], withOpening: true } as never,
-  serverInvoices: invoices,
-  serverPayments: payments,
-  customers,
-  suppliers,
-  counts: null,
-  queue: [],
-  writes: [],
-});
+const purchase = {
+  id: "i2",
+  invoice_type: "purchase",
+  total: 1000,
+  paid_amount: 0,
+  party_id: "s1",
+  created_at: "2026-12-20T10:00:00Z",
+  invoice_items: [],
+} as unknown as Invoice;
 
-const customer = [{ id: "c1", name: "عميل", opening_balance: 0 } as unknown as Party];
-const supplier = [{ id: "s1", name: "مورد", opening_balance: 0 } as unknown as Party];
+const receipt = {
+  id: "p1",
+  party_type: "customer",
+  party_id: "c1",
+  amount: 300,
+  direction: "in",
+  created_at: "2026-12-21T10:00:00Z",
+} as unknown as Payment;
 
-beforeEach(() => localStorage.clear());
+const paymentOut = {
+  id: "p2",
+  party_type: "supplier",
+  party_id: "s1",
+  amount: 300,
+  direction: "out",
+  created_at: "2026-12-21T10:00:00Z",
+} as unknown as Payment;
 
-describe("السند بيغيّر رصيد الطرف", () => {
-  it("فاتورة آجلة ١٠٠٠ على العميل ⇒ رصيده ١٠٠٠", () => {
-    const view = partyBalanceMapOf(base([invoice("i1", "credit_sale", "c1", 1000)], [], customer, []) as never);
-    expect(view.map.get("customer:c1")).toBe(1000);
+describe("سند القبض وسند الصرف في الرصيد", () => {
+  it("عميل عليه ١٠٠٠ وسند قبض ٣٠٠ → ٧٠٠", () => {
+    const map = devicePartyBalances({ customers: [customer], suppliers: [], invoices: [sale], payments: [receipt] });
+    expect(map.get("customer:c1")).toBe(700);
   });
 
-  it("سند قبض ٤٠٠ من نفس العميل ⇒ الرصيد ٦٠٠", () => {
-    const view = partyBalanceMapOf(
-      base([invoice("i1", "credit_sale", "c1", 1000)], [voucher("p1", "c1", 400, "in", "customer")], customer, []) as never,
-    );
-    expect(view.map.get("customer:c1")).toBe(600);
+  it("مورد ليه ١٠٠٠ وسند صرف ٣٠٠ → ٧٠٠", () => {
+    const map = devicePartyBalances({ customers: [], suppliers: [supplier], invoices: [purchase], payments: [paymentOut] });
+    expect(map.get("supplier:s1")).toBe(700);
   });
 
-  it("فاتورة شراء ٥٠٠ على المورد ⇒ ٥٠٠ (اللي علينا) · وسند صرف ٢٠٠ ⇒ ٣٠٠", () => {
-    const before = partyBalanceMapOf(base([invoice("i2", "purchase", "s1", 500)], [], [], supplier) as never);
-    expect(before.map.get("supplier:s1")).toBe(500);
-    const after = partyBalanceMapOf(
-      base([invoice("i2", "purchase", "s1", 500)], [voucher("p2", "s1", 200, "out", "supplier")], [], supplier) as never,
-    );
-    expect(after.map.get("supplier:s1")).toBe(300);
+  it("بدون السند الرصيد يفضل ١٠٠٠ — يعني السند هو اللي بيحرّكه", () => {
+    const map = devicePartyBalances({ customers: [customer], suppliers: [], invoices: [sale], payments: [] });
+    expect(map.get("customer:c1")).toBe(1000);
   });
 
-  it("سند مش موجود في المصدر: الرصيد ما بيتغيّرش (يعني «اتحفظ» من غيره كذبة)", () => {
-    const view = partyBalanceMapOf(base([invoice("i1", "credit_sale", "c1", 1000)], [], customer, []) as never);
-    expect(view.map.get("customer:c1")).toBe(1000);
+  it("سند بقبض باتجاه مقلوب بيزوّد الرصيد بدل ما ينقّصه (ما ينفعش يتعدّى)", () => {
+    const wrong = { ...receipt, direction: "out" } as unknown as Payment;
+    const map = devicePartyBalances({ customers: [customer], suppliers: [], invoices: [sale], payments: [wrong] });
+    expect(map.get("customer:c1")).toBe(1300);
   });
 });

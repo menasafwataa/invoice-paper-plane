@@ -16,8 +16,13 @@ import type { Invoice, InvoiceItem, Product, StockLog } from "./types";
  * والحركة اللي موجودة ما بتتكتبش تاني.
  */
 
-/** الأنواع اللي بتحرّك المخزون. */
-const STOCK_TYPES = new Set(["sale", "purchase", "sale_return", "purchase_return"]);
+/**
+ * الأنواع اللي بتحرّك المخزون.
+ *
+ * **`"sale"` كان نوع مش موجود** (٢٢ ديسمبر ٢٠٢٦): البرنامج بيسمي البيع `cash_sale` و`credit_sale`،
+ * فكل فواتير البيع كانت مستبعدة من التسوية وحركتها الناقصة ما كانتش هتتكتب أبدًا.
+ */
+const STOCK_TYPES = new Set(["cash_sale", "credit_sale", "purchase", "sale_return", "purchase_return"]);
 
 export interface ReconcileMovement {
   invoiceId: string;

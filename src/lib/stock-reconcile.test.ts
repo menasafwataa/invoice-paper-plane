@@ -26,7 +26,7 @@ describe("إصلاح المخزون", () => {
   });
 
   it("فاتورة بيع: الإشارة سالبة", () => {
-    const invoices = [inv("i2", "sale", [line("p1", 3)])];
+    const invoices = [inv("i2", "cash_sale", [line("p1", 3)])];
     const missing = missingInvoiceMovements(expectedInvoiceMovements(invoices, itemsOf(invoices)), new Set());
     expect(missing[0]?.qty).toBe(-3);
   });
