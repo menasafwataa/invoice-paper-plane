@@ -41,7 +41,7 @@ import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
 import { logBoundaryError } from "@/lib/boundary-log";
-import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
+import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyPurchaseCostToDevice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
   clearInvoiceDraft,
   newInvoiceDraftKey,
@@ -3004,6 +3004,10 @@ function NewInvoice() {
        * بنفس الدالة اللي بتحسب الفاتورة المعلّقة، بدل ما الكمية تستنى قايمة الأصناف تترجع من
        * السيرفر — فمينا يشوف صنف اشتراه وكميته صفر.
        */
+      // سعر الشراء في كارت الصنف: فاتورة شراء جديدة بس (التعديل للسيرفر، عنده شرط «الأحدث»).
+      if (!editing && isPurchase) {
+        applyPurchaseCostToDevice(qc, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedLines);
+      }
       if (editing) {
         // تعديل: الفرق بين الحالتين بس — الكمية القديمة متضمّنة في `products.qty` خلاص.
         applyInvoiceStockEdit(

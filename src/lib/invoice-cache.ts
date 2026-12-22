@@ -119,6 +119,44 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
 }
 
 /**
+ * **سعر الشراء في كارت الصنف بيتحدّث مع فاتورة الشراء** (٢٢ ديسمبر ٢٠٢٦، مينا: «اشتريت بـ٥٥٠، فسعر
+ * الشراء اللي في الصنف يبقى ٥٥٠ لوحده»).
+ *
+ * السيرفر بيعمل ده أصلًا (`_write_invoice_items` في ميجريشن `20261219114000` بتكتب
+ * `products.cost_price` من أحدث فاتورة شراء)، لكن قايمة الأصناف على الجهاز كانت بتفضل بالتكلفة
+ * القديمة لحد ما تترجع من السيرفر — نفس نمط الكمية والرصيد.
+ *
+ * **سعر الشراء بس**: سعر البيع ما بيتلمسش، والفواتير القديمة تكلفتها مثبتة على سطرها.
+ * والتعديل ما بيلمسش الكارت من هنا: السيرفر عنده شرط «أحدث فاتورة شراء للصنف»، والجهاز ما يعرفوش.
+ */
+export function applyPurchaseCostToDevice(qc: QueryClient, invoice: Invoice, items: InvoiceItem[]): void {
+  if (invoice.invoice_type !== "purchase") return;
+  const costs = new Map<string, number>();
+  for (const it of items) {
+    if (!it.product_id) continue;
+    const price = Number(it.price);
+    if (!(price > 0)) continue;
+    const factor = Number(it.unit_factor) || 1;
+    const disc = Math.min(Math.max(Number(it.discount) || 0, 0), 100);
+    // نفس حساب `lastSupplierPurchasePrices`: خصم السطر جزء من التكلفة، والسعر لكل وحدة أساس.
+    costs.set(it.product_id, Math.round(((price * (1 - disc / 100)) / factor) * 10000) / 10000);
+  }
+  if (costs.size === 0) return;
+  qc.setQueriesData<Product[]>({ queryKey: ["products"] }, (rows) => {
+    if (!Array.isArray(rows)) return rows;
+    let touched = false;
+    const next = rows.map((p) => {
+      const cost = costs.get(p.id);
+      if (cost === undefined || Number(p.cost_price) === cost) return p;
+      touched = true;
+      // سعر البيع زي ما هو — التكلفة بس.
+      return { ...p, cost_price: cost };
+    });
+    return touched ? next : rows;
+  });
+}
+
+/**
  * **السند اللي اتكتب للتوّ بيدخل قايمة السندات فورًا** (٢٢ ديسمبر ٢٠٢٦، مينا: «سند قبض ٤٠٠ على رصيد
  * ٤٠٠ والرصيد لسه ٤٠٠ لحد ما قفلت البرنامج وفتحته»).
  *

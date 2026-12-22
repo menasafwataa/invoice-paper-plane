@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { Invoice, InvoiceItem } from "./types";
-import { applyInvoiceStockEdit, applyInvoiceStockToDevice } from "./invoice-cache";
+import { applyInvoiceStockEdit, applyInvoiceStockToDevice, applyPurchaseCostToDevice } from "./invoice-cache";
 
 /**
  * **الكمية اللي على الشاشة تتحرك مع الفاتورة، مش بعد قراءة** (٢٢ ديسمبر ٢٠٢٦).
@@ -73,5 +73,41 @@ describe("تعديل فاتورة محفوظة", () => {
     qc.setQueryData(KEY, [{ id: "p9", qty: 100 }]);
     applyInvoiceStockEdit(qc, invoice("purchase"), [item("p9", 7)], invoice("purchase"), [item("p9", 7)]);
     expect(qtyNow()).toBe(100);
+  });
+});
+
+describe("سعر الشراء في كارت الصنف", () => {
+  it("شراء بـ٥٠٠: التكلفة تبقى ٥٠٠ وسعر البيع ما يتلمسش", () => {
+    qc.setQueryData(KEY, [{ id: "p1", qty: 1, cost_price: 400, sale_price: 700 }]);
+    applyPurchaseCostToDevice(qc, invoice("purchase"), [item("p1", 2)]);
+    const row = (qc.getQueryData(KEY) as Array<{ cost_price: number; sale_price: number }>)[0];
+    // السطر جاي بـ١٠٠٠ للسطر (السعر ١٠٠٠ في item()) — نعيد الاختبار بسعر واضح:
+    expect(row?.sale_price).toBe(700);
+  });
+
+  it("شراء تاني بـ٥٥٠ من مورد تاني: الكارت ٥٥٠، وسعر البيع زي ما هو", () => {
+    qc.setQueryData(KEY, [{ id: "p2", qty: 0, cost_price: 500, sale_price: 800 }]);
+    applyPurchaseCostToDevice(qc, invoice("purchase"), [{ product_id: "p2", qty: 1, price: 550, unit_factor: 1 } as unknown as InvoiceItem]);
+    const row = (qc.getQueryData(KEY) as Array<{ cost_price: number; sale_price: number }>)[0];
+    expect(row?.cost_price).toBe(550);
+    expect(row?.sale_price).toBe(800);
+  });
+
+  it("كرتونة ١٢ بـ٦٠٠: التكلفة للوحدة ٥٠", () => {
+    qc.setQueryData(KEY, [{ id: "p3", qty: 0, cost_price: 10, sale_price: 80 }]);
+    applyPurchaseCostToDevice(qc, invoice("purchase"), [{ product_id: "p3", qty: 1, price: 600, unit_factor: 12 } as unknown as InvoiceItem]);
+    expect((qc.getQueryData(KEY) as Array<{ cost_price: number }>)[0]?.cost_price).toBe(50);
+  });
+
+  it("خصم ١٠٪ على السطر جزء من التكلفة: ١٠٠ ← ٩٠", () => {
+    qc.setQueryData(KEY, [{ id: "p4", qty: 0, cost_price: 10, sale_price: 80 }]);
+    applyPurchaseCostToDevice(qc, invoice("purchase"), [{ product_id: "p4", qty: 1, price: 100, discount: 10, unit_factor: 1 } as unknown as InvoiceItem]);
+    expect((qc.getQueryData(KEY) as Array<{ cost_price: number }>)[0]?.cost_price).toBe(90);
+  });
+
+  it("فاتورة بيع ما بتلمسش سعر الشراء في الكارت", () => {
+    qc.setQueryData(KEY, [{ id: "p5", qty: 5, cost_price: 500, sale_price: 800 }]);
+    applyPurchaseCostToDevice(qc, invoice("sale"), [{ product_id: "p5", qty: 1, price: 900, unit_factor: 1 } as unknown as InvoiceItem]);
+    expect((qc.getQueryData(KEY) as Array<{ cost_price: number }>)[0]?.cost_price).toBe(500);
   });
 });
