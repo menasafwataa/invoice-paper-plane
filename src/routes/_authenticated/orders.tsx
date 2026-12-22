@@ -25,6 +25,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { isStopped, type InvoiceItem, type Order, type Product, type AppSettings } from "@/lib/types";
+import { orderCanBeDeleted } from "@/lib/order-rules";
 
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
@@ -288,6 +289,15 @@ function OrdersBody() {
   };
 
   const remove = async (o: Order) => {
+    /**
+     * **طلبية بقت فاتورة ما بتتمسحش** (٢٢ ديسمبر ٢٠٢٦، مراجعة المدفوعات #١٦): الحذف كان بيمشي على
+     * أي طلبية، فطلبية اتحوّلت لفاتورة بتتمسح من قايمة الطلبيات وسجل الفاتورة يفضل معلّق على
+     * `invoice_id` مش موجود. الفاتورة نفسها ما بتتمسحش من هنا — دي شاشة الطلبيات.
+     */
+    if (!orderCanBeDeleted(o)) {
+      toast.error(t("الطلبية دي بقت فاتورة — الحذف من شاشة الفواتير، مش من هنا."));
+      return;
+    }
     if (!(await askConfirm({ message: t("حذف الطلبية {n}؟", { n: invoiceNo(o.number) }), confirmLabel: t("امسح"), cancelLabel: t("رجوع"), danger: true }))) return;
     // An order that never reached the server is dropped from the device, not asked of the server.
     if (pendingIds.has(o.id)) {
