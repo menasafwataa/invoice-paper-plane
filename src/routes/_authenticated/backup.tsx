@@ -204,8 +204,10 @@ function BackupPageBody() {
    * The server copy, on demand only. The device is the first answer; this button exists for the phone
    * that has never downloaded a whole table, and it says what it is before it runs.
    */
+  const [incompleteNote, setIncompleteNote] = useState<string | null>(null);
   const makeFromServer = useCallback(async () => {
     setBusy("server");
+    setIncompleteNote(null);
     try {
       const { file, skipped, device, missing, complete } = await backupFile((p) =>
         setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
@@ -221,6 +223,11 @@ function BackupPageBody() {
         const parts: string[] = [];
         if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: missing.join("، ") }));
         if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: device.join("، ") }));
+        /**
+         * **التحذير بيفضل على الشاشة، مش توست بيختفي** (٢٢ ديسمبر ٢٠٢٦): مينا بعت نسخة ناقصة وهو
+         * مش شايف إنها ناقصة — `complete:false` كانت في الملف بس.
+         */
+        setIncompleteNote(t("نسخة ناقصة — {parts}", { parts: parts.join(" · ") }));
         toast.warning(t("نسخة ناقصة — {parts}", { parts: parts.join(" · ") }), { duration: 20_000 });
       }
       setSaving(true);
@@ -721,6 +728,11 @@ function BackupPageBody() {
   // والدور المش معروف = مقفول (مش مفتوح).
   return (
     <div>
+      {incompleteNote && (
+        <div className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3">
+          <p className="text-xs font-bold text-warning">{incompleteNote}</p>
+        </div>
+      )}
       <PageHeader back title={t("النسخ الاحتياطي")} subtitle={repScope ? t("نسخة من شغلك انت") : t("على جهازك أو درايف")} />
 
       {repScope && (
