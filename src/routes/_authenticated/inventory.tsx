@@ -232,17 +232,31 @@ function InventoryBody() {
         return { op: "stock_count" as const, clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } };
       });
       try {
-        const done = await writeOrQueueAll(batch);
-        queued += done.queued;
+        /**
+         * **الكتابة على الجهاز ليها سقف كمان** (٢٢ ديسمبر ٢٠٢٦): مينا شاف «جارٍ الحفظ...» واقف على
+         * شاشة مفيهاش فروق أصلًا — يعني الحفظ كان مستني كتابة على التخزين ما رجعتش. السقف هنا مش
+         * لرفض الحفظ: اللي اتكتب بيتكتب، واللي ما خلصش بيتقال للمستخدم صريح بدل زرار واقف للأبد.
+         */
+        const done = await withDeadline(writeOrQueueAll(batch), 8_000).catch(() => null);
+        if (done) queued += done.queued;
+        else for (const p of changes) failedIds.add(p.id);
       } catch {
         for (const p of changes) failedIds.add(p.id);
       }
       const uid = storedUserId();
-      const applied = await applyCountedQuantities(
-        uid ?? "",
-        new Map(changes.map((p) => [p.id, Number(counts[p.id])] as const)),
-        new Map(changes.map((p) => [p.id, String(p.name)] as const)),
-      );
+      const applied =
+        (await withDeadline(
+          applyCountedQuantities(
+            uid ?? "",
+            new Map(changes.map((p) => [p.id, Number(counts[p.id])] as const)),
+            new Map(changes.map((p) => [p.id, String(p.name)] as const)),
+          ),
+          8_000,
+        ).catch(() => null)) ?? {
+          saved: [],
+          failed: changes.map((p) => ({ id: p.id, name: String(p.name), reason: "timeout" as const })),
+          timedOut: true,
+        };
       for (const bad of applied.failed) failedIds.add(bad.id);
       if (applied.failed.length > 0) {
         const names = applied.failed.map((f) => f.name);
@@ -498,7 +512,11 @@ function InventoryBody() {
       })()}
       {isAdmin && (
         <Button className="mt-3 w-full" variant={stocktake ? "default" : "outline"} onClick={startOrApplyStocktake} disabled={saving}>
-          {saving ? t("جارٍ الحفظ...") : stocktake ? t("اعتماد الجرد") : t("بدء جرد المخزون")}
+          {saving
+            ? t("جارٍ الحفظ...")
+            : stocktake
+              ? t("اعتماد الجرد")
+              : t("بدء جرد المخزون")}
         </Button>
       )}
       {isAdmin && <StocktakeHistoryPanel products={products} />}
