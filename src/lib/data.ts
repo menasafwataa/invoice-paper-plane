@@ -3237,14 +3237,20 @@ export async function upsertProduct(
  * الرصيد الافتتاحي لصنف جديد: بيتكتب معاه **حركة افتتاحية** في سجل الحركات، فالرقم عنده سبب
  * وتاريخ بدل ما يبقى `qty` صامت (اللي كان بيسيب «رصيد افتتاحي غير مفسّر» — مين، ١٧ ديسمبر ٢٠٢٦).
  */
+/** معرّف على الجهاز، بنفس شكل `write-queue` (UUID v4). */
+const newClientId = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`;
+
 export async function recordOpeningStock(productId: string, qty: number): Promise<void> {
   const amount = Math.round((Number(qty) || 0) * 1000) / 1000;
   if (!(amount > 0)) return;
   const row = movementRow({ productId, before: 0, after: amount, kind: "opening" });
   if (!row) return;
   // المعرّف بيتولد هنا عشان السجل على الجهاز يعرف يشيل علامة `pending` لما الحركة ترفع.
-  const clientId = newId();
-  void rememberPendingStockMovement(row, clientId);
+  const clientId = newClientId();
+  void rememberPendingStockMovement(row as { id?: string | null; created_at?: string | null; pending?: boolean }, clientId);
   await writeOrQueue({ op: "stock_movement", args: row, clientId }).catch((e) => logBoundaryError(e, "recordOpeningStock"));
 }
 
@@ -3439,7 +3445,7 @@ export const stockMovementsQuery = (productId: string) =>
           const rows = (data ?? []) as StockLog[];
           // نفس الصفوف بتتجمّع في سجل واحد على الجهاز: النسخة الاحتياطية بتقرا المفتاح العام
           // `stock_movements`، والمفتاح لكل صنف لوحده مكانش بيملاه أبدًا (٢٢ ديسمبر ٢٠٢٦).
-          void rememberStockLog(rows);
+          void rememberStockLog(rows as Array<{ id?: string | null; created_at?: string | null; pending?: boolean }>);
           return rows;
         },
         [] as StockLog[],

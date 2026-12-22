@@ -21,7 +21,7 @@ type Row = { id?: string | null; created_at?: string | null; pending?: boolean }
 const newestFirst = (a: Row, b: Row) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? ""));
 
 /** Merges what the server just returned into the device's log, newest first, no duplicates by id. */
-export async function rememberStockLog(rows: Row[]): Promise<void> {
+export async function rememberStockLog(rows: readonly Row[]): Promise<void> {
   try {
     const withIds = rows.filter((r) => r && r.id);
     if (!withIds.length) return;

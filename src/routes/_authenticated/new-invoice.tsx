@@ -40,6 +40,7 @@ import { isLocalOnly } from "@/lib/local-only";
 import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
+import { logBoundaryError } from "@/lib/boundary-log";
 import { adoptSavedInvoice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
   clearInvoiceDraft,
@@ -2971,20 +2972,17 @@ function NewInvoice() {
       // so correcting a price cannot restate how the customer paid.
       // An edit that moved the paid amount keeps the split in step with it, so the invoice never
       // shows methods that add up to a different figure than the one paid.
-      if (editing && editedParts !== undefined) {
-        try {
-          await withSaveDeadline(savePaidParts(inv.id, editedParts));
-        } catch {
-          toast.error(t("الفاتورة اتعدلت — تعذر تحديث طرق الدفع"));
-        }
-      }
-      if (!editing) {
-        try {
-          await withSaveDeadline(savePaidParts(inv.id, partsToSave));
-        } catch {
-          toast.error(t("الفاتورة اتحفظت — تعذر تسجيل طرق الدفع"));
-        }
-      }
+      /**
+       * **طرق الدفع ما بتحبسش الشاشة** (٢٢ ديسمبر ٢٠٢٦، مينا: «أول ما أدوس حفظ بياخد وقت في
+       * القراية»). كانت `await` لنداء سيرفر تاني بعد الفاتورة، فالرجوع كان بيستنى شبكتين ورا
+       * بعض. الفاتورة محفوظة خلاص، والطرق صف تاني بيتكتب في الخلفية — وفشلها بيتقال زي ما كان.
+       */
+      const partsWrite = editing && editedParts !== undefined
+        ? savePaidParts(inv.id, editedParts).catch(() => toast.error(t("الفاتورة اتعدلت — تعذر تحديث طرق الدفع")))
+        : !editing
+          ? savePaidParts(inv.id, partsToSave).catch(() => toast.error(t("الفاتورة اتحفظت — تعذر تسجيل طرق الدفع")))
+          : Promise.resolve();
+      void partsWrite;
       // The invoice is on the device the moment it is saved. The screen that opens next reads this
       // key, and without it a just-created invoice asks the server for its own lines and dies on a
       // connection that is not there — the invoice he made a second ago, refusing to open.
@@ -3005,39 +3003,34 @@ function NewInvoice() {
       // person leaves the screen, and a phone that goes offline a minute later could not open the
       // invoice he just made (it is newer than the saved lines of the reports, so those cannot
       // answer for it either).
-      try {
-        // **نسخة الجهاز ليها سقف** (٢٢ ديسمبر ٢٠٢٦): الفاتورة محفوظة خلاص على السيرفر/الطابور،
-        // وكتابة النسخة المحلية ما يصحّش تعلّق الشاشة. لو ما خلصتش، الطابور بيكمّل في الخلفية.
-        const adoptUid = await currentUserId();
-        if (adoptUid) {
-          await withSaveDeadline(
-            (async () => {
-              await adoptSavedInvoice(qc, adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
-              // والكشف كمان: نسخة الطرف المحفوظة كانت بتفضل من غير الفاتورة دي.
-              await rememberLocalInvoice(adoptUid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
-            })(),
-          );
-        }
-      } catch (copyError) {
-        // الفشل ما يتسابش في السكوت: محاولة تانية، ولو فشلت برضه بتتسجل عشان تبان في السجل.
-        console.warn("invoice device copy failed", inv.id, copyError);
+      /**
+       * **نسخة الجهاز في الخلفية، وفشلها بيبان** (٢٢ ديسمبر ٢٠٢٦). الفاتورة محفوظة على السيرفر
+       * أو في الطابور قبل السطر ده، وكتابتها على الجهاز مش سبب يوقف الرجوع — بس مسار بيحفظ فلوس
+       * ما يصحّش يفشل في السكوت: محاولة تانية، وبعدها الشارة على الفاتورة **وسطر في سجل الأخطاء**.
+       */
+      const adoptUid = await currentUserId().catch(() => null);
+      const deviceCopy = (async () => {
+        const write = async (uid: string) => {
+          await adoptSavedInvoice(qc, uid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
+          // والكشف كمان: نسخة الطرف المحفوظة كانت بتفضل من غير الفاتورة دي.
+          await rememberLocalInvoice(uid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
+        };
+        if (!adoptUid) return;
         try {
-          const retryUid = await currentUserId();
-          if (retryUid) {
-            await withSaveDeadline(
-              (async () => {
-                await adoptSavedInvoice(qc, retryUid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
-                await rememberLocalInvoice(retryUid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
-              })(),
-            );
+          await write(adoptUid);
+        } catch (copyError) {
+          console.warn("invoice device copy failed", inv.id, copyError);
+          try {
+            await write(adoptUid);
+          } catch (retryError) {
+            console.warn("invoice device copy retry failed", inv.id, retryError);
+            // ما فشلتش في السكوت: الشارة على شاشة الفواتير + سطر في سجل الأخطاء.
+            noteMissingDeviceCopy(adoptUid, inv.id);
+            logBoundaryError(retryError, `invoice-device-copy:${inv.id}`);
           }
-        } catch (retryError) {
-          console.warn("invoice device copy retry failed", inv.id, retryError);
-          const noteUid = await currentUserId().catch(() => null);
-          // ما فشلتش في السكوت: الشارة على شاشة الفواتير بتقول إن الفاتورة محتاجة نت تفتح مرة.
-          if (noteUid) noteMissingDeviceCopy(noteUid, inv.id);
         }
-      }
+      })();
+      void deviceCopy;
       // The order this invoice came from is done now, and remembers which invoice it became. A failure
       // here never undoes the saved invoice: it only leaves the order marked as still waiting.
       if (order && !editing) {
@@ -3097,8 +3090,12 @@ function NewInvoice() {
       // The task is finished and the screen has moved on: the one place a full-screen ad belongs.
       interstitialAtBreak();
       void qc.invalidateQueries();
-      // الأرصدة اللي الفاتورة دي حركتها: تتقرأ تاني دلوقتي، مش لما شاشة تفتح بعد شوية.
-      refreshBalancesNow(qc);
+      /**
+       * الأرصدة اللي الفاتورة دي حركتها: تتقرأ تاني، بس بعد ثانية ونص — كانت بتتبعت في نفس لحظة
+       * `navigate` مع `invalidateQueries()` لكل حاجة، فأربع قراءات بتزاحم تحميل شاشة الفاتورة
+       * الجديدة. التأخير بسيط بالقصد: الرصيد اللي بيشوفه بعد الحفظ لازم يبقى صح.
+       */
+      setTimeout(() => refreshBalancesNow(qc), 1_500);
     } catch (e) {
       // The type change is the one step that stops the save: nothing else was written, the invoice is
       // still as it was, and saying so is the difference between a save that failed and a save that
