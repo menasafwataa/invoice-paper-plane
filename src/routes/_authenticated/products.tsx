@@ -168,7 +168,13 @@ function ProductsPageBody() {
   }, [qc]);
   const { id: focusId } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
+  // **البحث بيتأخر ٢٥٠ مللي** (٢٢ ديسمبر ٢٠٢٦): الفلترة كانت بتتنفّذ مع كل حرف على القايمة كلها.
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchInput), 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
   const [sort, setSort] = useState<ProductSort>("newest");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);

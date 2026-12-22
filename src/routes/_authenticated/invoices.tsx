@@ -188,7 +188,13 @@ function InvoicesPage() {
   const shownView = viewForChoice(branchView, branchChoice);
   const [filter, setFilter] = useState<InvoiceType | "all">("all");
   const [sort, setSort] = useState<InvoiceSort>("newest");
+  // **البحث بيتأخر ٢٥٠ مللي** (٢٢ ديسمبر ٢٠٢٦): الفلترة كانت بتتنفّذ مع كل حرف على القايمة كلها.
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchInput), 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
   // Cards on screen: the first 100, then 200 more per tap on عرض المزيد. The count belongs to the
   // current search and filters, so changing either starts again from the first 100 instead of
   // re-rendering the thousands of cards he had already expanded.
@@ -343,7 +349,7 @@ function InvoicesPage() {
       />
       {/* فواتير اتحفظت على السيرفر بس نسختها ما اتكتبتش على الجهاز. */}
       <MissingDeviceCopyNotice />
-      <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو التاريخ أو رقم الفاتورة أو المبلغ")} />
+      <SearchBox value={searchInput} onChange={setSearchInput} placeholder={t("بحث بالاسم أو التاريخ أو رقم الفاتورة أو المبلغ")} />
       <div className="mt-3 flex flex-wrap gap-1.5">
         {FILTERS.map((f) => (
           <Button key={f.key} size="chip" variant={filter === f.key ? "chipActive" : "chip"} onClick={() => setFilter(f.key)}>

@@ -3,7 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { cairoDay } from "@/lib/cairo-time";
 import { Money } from "@/components/app/Money";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, FileDown, HandCoins, Lock, MessageCircle, MessageCircleOff, Printer, Sheet } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
@@ -67,7 +67,13 @@ const BUCKETS: Array<[BucketKey, string, string]> = [
 function CollectionsLoaded() {
   const branchView = useBranchView();
   const [kind, setKind] = useState<PartyKind>("customers");
+  // **البحث بيتأخر ٢٥٠ مللي** (٢٢ ديسمبر ٢٠٢٦): الفلترة كانت بتتنفّذ مع كل حرف على القايمة كلها.
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchInput), 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
   const [bucket, setBucket] = useState<BucketKey | null>(null);
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
@@ -351,7 +357,7 @@ function CollectionsLoaded() {
       )}
 
       <div className="mt-3 flex min-w-0 gap-2">
-        <div className="min-w-0 flex-1"><SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} /></div>
+        <div className="min-w-0 flex-1"><SearchBox value={searchInput} onChange={setSearchInput} placeholder={t("بحث بالاسم أو الهاتف...")} /></div>
         <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("طباعة")} onClick={printList} disabled={list.length === 0 || localListsMissing}><Printer className="size-5" /></Button>
         <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("مشاركة PDF")} onClick={() => void pdfList()} disabled={list.length === 0 || localListsMissing}><FileDown className="size-5" /></Button>
         <ExportButton onExport={csvList} disabled={list.length === 0 || localListsMissing}><Sheet className="size-5" /></ExportButton>
