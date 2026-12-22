@@ -129,11 +129,33 @@ export async function askUsbPermission(deviceId: number): Promise<boolean> {
   return !!res?.granted;
 }
 
+/**
+ * **«البلوتوث مقفول» بقت سؤال، مش رسالة** (٢٢ ديسمبر ٢٠٢٦، مينا: بيقف يطبع ويقولي افتحه من الإعدادات).
+ *
+ * أندرويد عنده نافذة بتسأل المستخدم «تشغّل البلوتوث؟» — بنفتحها من هنا بدل ما نبعته لإعدادات
+ * الموبايل. لو وافق، الطباعة بتكمل لوحدها؛ ولو رفض، الرسالة اللي هو شايفها بتفضل زي ما هي.
+ */
+export async function askBluetoothOn(): Promise<boolean> {
+  try {
+    const res = await call<{ enabled?: boolean }>("requestEnable");
+    return !!res?.enabled;
+  } catch {
+    return false;
+  }
+}
+
 /** Sends the ESC/POS bytes to whichever printer he picked. */
 export async function sendToPrinter(printer: SavedPrinter, bytes: Uint8Array): Promise<void> {
   const data = toBase64(bytes);
   if (printer.kind === "bt") {
-    await call("btPrint", { data, address: printer.address });
+    try {
+      await call("btPrint", { data, address: printer.address });
+    } catch (error) {
+      // البلوتوث مقفول: بنسأله يشغّله مرة واحدة، ولو شغّله بنطبع على طول.
+      if (failureOf(error) !== "off") throw error;
+      if (!(await askBluetoothOn())) throw error;
+      await call("btPrint", { data, address: printer.address });
+    }
     return;
   }
   if (printer.kind === "lan") {
