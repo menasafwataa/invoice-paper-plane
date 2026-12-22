@@ -263,6 +263,38 @@ export async function syncInvoiceLines(opts: {
     report();
     if (page.length < PAGE) break;
   }
+  /**
+   * **الصفوف اللي اتشالت من السيرفر بتتشال من الجهاز** (٢٢ ديسمبر ٢٠٢٦، مراجعة المدفوعات #٢١):
+   * التنزيل كان بيضيف بس — فاتورة/بند اتمسح على السيرفر كان يفضل على الجهاز للأبد، والتقارير
+   * أوفلاين تحسبه. العدّاد اللي السيرفر بيرجّعه هو الفرق الوحيد اللي نقدر نشوفه من غير تنزيل كامل:
+   * لو الجهاز شايل صفوف أكتر من اللي السيرفر بيقوله، النسخة المحلية غلط ⇒ إعادة تنزيل من الأول مرة
+   * واحدة (بعد ما كان ناقص، مش كل مرة).
+   */
+  if (!stopped && total > 0 && rows.length > total && !opts.fromScratch) {
+    rows.length = 0;
+    cursor = null;
+    pages = 0;
+    saveAt = SAVE_EVERY_PAGES_FIRST;
+    saveStep = SAVE_EVERY_PAGES_FIRST;
+    for (;;) {
+      if (opts.shouldStop?.()) {
+        stopped = true;
+        break;
+      }
+      const got = await fetchPageUntilItLands(cursor, opts.shouldStop, (waiting) => report(waiting));
+      if (got.stopped) {
+        stopped = true;
+        break;
+      }
+      const page = got.page;
+      if (page.length === 0) break;
+      rows.push(...page);
+      cursor = String(page[page.length - 1]?.id ?? cursor ?? "");
+      pages += 1;
+      report();
+      if (page.length < PAGE) break;
+    }
+  }
   await save(rows);
   const held = heldCount(rows, carried);
   const result = { rows: held.rows, invoices: held.invoices, stopped };
