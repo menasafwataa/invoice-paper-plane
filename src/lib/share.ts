@@ -333,9 +333,13 @@ export function accountLines(
   // «المدفوع» في كل مستند (قاعدة مينا، ٢٠ ديسمبر ٢٠٢٦): على المرتجع مفيش فلوس اتحصّلت، فالسطر
   // بيظهر بـ«٠» — غيابه كان بيخلي ورقة المرتجع ٣ أو ٤ سطور بدل الخمسة.
   // على الفاتورة: اللي اتحسب فعلًا = مدفوعها + أي سند مربوط بيها (مش `paid_amount` لوحده).
-  const paidShown = isReturn ? 0 : bal ? round2((Number(invoice.total) || 0) - bal.effect) : Number(invoice.paid_amount) || 0;
+  /**
+   * **«المدفوع» ما يطبعش صفر وهو مش عارف** (٢٢ ديسمبر ٢٠٢٦): كان بياخد `paid_amount` لوحده لما الرصيد
+   * مش متاح، والسند المربوط مش داخل — فالورقة تقول مدفوع أقل من الحقيقة. دلوقتي «—» زي أي رقم ناقص.
+   */
+  const paidShown: number | null = isReturn ? 0 : bal ? round2((Number(invoice.total) || 0) - bal.effect) : null;
   // من غير حساب خالص (بيع سريع باسم مكتوب) مفيش بلوك رصيد أصلًا، فمافيش «مدفوع» على المرتجع.
-  if (!isReturn || hasParty) out.push({ label: t("المدفوع"), value: money(paidShown) });
+  if (!isReturn || hasParty) out.push({ label: t("المدفوع"), value: paidShown === null ? unavailable : money(paidShown) });
   if (hasParty) out.push({ label: bal ? withSide(t("الباقي"), bal.current) : t("الباقي"), value: bal ? figure(bal.current) : unavailable, strong: true });
   else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : remainingOf(invoice)), strong: true });
   return out;

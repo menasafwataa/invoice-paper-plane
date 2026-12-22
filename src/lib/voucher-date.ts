@@ -1,4 +1,4 @@
-import { cairoDay } from "./cairo-time";
+import { cairoDay, cairoSameTimeOn } from "./cairo-time";
 
 /**
  * **تاريخ السند بيتخزن زي ما اختاره، والوقت بيفضل وقت الحفظ** (٢٢ ديسمبر ٢٠٢٦، مينا: «السند مفيهوش
@@ -12,9 +12,8 @@ export function voucherCreatedAt(day: string, now: Date = new Date()): string | 
   const wanted = (day ?? "").trim();
   if (!wanted) return undefined;
   if (wanted === cairoDay(now)) return undefined;
-  const [year, month, date] = wanted.split("-").map((n) => Number(n));
-  if (!year || !month || !date) return undefined;
-  const at = new Date(year, month - 1, date, now.getHours(), now.getMinutes(), now.getSeconds(), 0);
-  if (Number.isNaN(at.getTime())) return undefined;
-  return at.toISOString();
+  // **بتوقيت القاهرة مش توقيت الموبايل** (٢٢ ديسمبر ٢٠٢٦): السند بتاريخ تاني كان بيتخزن بلحظة
+  // بتوقيت الجهاز، فاليوم القاهري بيقع غلط في الكشف والتقارير. نفس الدالة اللي الفواتير بتستخدمها.
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(wanted)) return undefined;
+  return cairoSameTimeOn(wanted, now);
 }
