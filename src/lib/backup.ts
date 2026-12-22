@@ -713,8 +713,22 @@ function tx<T>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequ
       new Promise<T>((resolve, reject) => {
         const t = db.transaction(STORE, mode);
         const req = run(t.objectStore(STORE));
+        /**
+         * **المعاملة اللي بتتقفل قبل ما تتكتب مش «نجحت»** (٢٢ ديسمبر ٢٠٢٦): كان الحل على
+         * `req.onsuccess` بس، فمعاملة بتفشل (مساحة/إحباط) كانت بترجّع نتيجة نجاح. النسخة الاحتياطية
+         * تتقال «اتحفظت» وهي مش موجودة، والحساب يتمسح بعدها. دلوقتي الفشل بيرفض.
+         */
+        let failed: Error | null = null;
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error ?? new Error("storage error"));
+        t.onabort = () => {
+          failed = (t.error as Error | null) ?? new Error("storage transaction aborted");
+          reject(failed);
+        };
+        t.onerror = () => {
+          failed = (t.error as Error | null) ?? new Error("storage transaction failed");
+          reject(failed);
+        };
         t.oncomplete = () => db.close();
       }),
   );
@@ -734,6 +748,11 @@ export async function saveLocalBackup(file: File): Promise<BackupCopy> {
   const now = new Date().toISOString();
   const row: StoredSnapshot = { id: file.name, name: file.name, createdTime: now, size: file.size, blob: file };
   await tx("readwrite", (s) => s.put(row));
+  // **التحقق قبل ما نقول «اتحفظت»**: القراءة بعد الكتابة هي الدليل الوحيد إن النسخة موجودة فعلًا.
+  const back = await tx<StoredSnapshot | undefined>("readonly", (s) => s.get(row.id) as IDBRequest<StoredSnapshot | undefined>);
+  if (!back || Number(back.size) !== Number(row.size)) {
+    throw new Error("the backup is not on the device after saving");
+  }
   const all = await listLocalBackups();
   for (const old of all.slice(KEEP_LOCAL)) {
     await tx("readwrite", (s) => s.delete(old.id));

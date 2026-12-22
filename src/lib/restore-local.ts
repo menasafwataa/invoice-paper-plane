@@ -160,6 +160,13 @@ export async function restoreToDevice(
       for (const row of branches) {
         const cid = String((row as { company_id?: unknown }).company_id ?? "");
         if (!cid) continue;
+        /**
+         * **الاسترجاع بيتكرر بنفس الفروع** (٢٢ ديسمبر ٢٠٢٦): كان بيضيف الصفوف على اللي موجود، فكل
+         * استرجاع تاني بيكرّر الفروع. بنضيف اللي مش موجود بس (بالمعرّف).
+         */
+        const seen = new Set(((byCompany[cid] ?? []) as Array<{ id?: string }>).map((b) => b?.id).filter(Boolean) as string[]);
+        const rowId = (row as { id?: string }).id;
+        if (rowId && seen.has(rowId)) continue;
         byCompany[cid] = [...(byCompany[cid] ?? []), row];
       }
       localStorage.setItem(key, JSON.stringify(byCompany));
