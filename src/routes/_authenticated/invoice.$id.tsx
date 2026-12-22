@@ -480,6 +480,17 @@ function InvoiceDetail() {
        * + الكاش، ونفس اللي بيحصل للفاتورة اللي على السيرفر في الوضع المحلي.
        */
       if (isLocal) {
+        /**
+         * **البضاعة بترجع للمخزون كمان** (٢٢ ديسمبر ٢٠٢٦): الحذف المحلي كان بيشيل الفاتورة من الطابور
+         * والميرور بس، من غير `reverseStockMovements` — فحذف فاتورة محلية كان بيسيب نقص في مخزون
+         * الجهاز للأبد. نفس اللي المسار التاني بيعمله.
+         */
+        const localStock = reverseStockMovements(invoiceStockMovements(invoice, items));
+        if (localStock.length > 0) {
+          // نفس مسار الحذف اللي على السيرفر: الحركة العكسية بتتكتب في السجل المحلي، والقوايم
+          // والشاشات بتقراها من هناك — فالكمية ترجع من غير ما نلمس صف الصنف بإيدينا.
+          await writeOrQueue({ op: "invoice_delete", args: { id: invoice.id, stock: localStock } });
+        }
         if (localInvoice) await discardPending(localInvoice.localId ?? invoice.id);
         forgetInvoice(qc, invoice.id);
         const deviceUid = storedUserId();

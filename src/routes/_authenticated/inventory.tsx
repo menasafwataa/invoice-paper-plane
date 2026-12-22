@@ -236,7 +236,13 @@ function InventoryBody() {
         const stableId = countIds.current.get(p.id) ?? newId();
         countIds.current.set(p.id, stableId);
         traceStocktake("write", `${p.name} · مطلوب ${counts[p.id] ?? 0} · النظام ${Number(p.qty)}`);
-        return { op: "stock_count" as const, clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } };
+        /**
+         * **الجرد رقم مطلق** (٢٢ ديسمبر ٢٠٢٦): `base` كان اللي على شاشة الجهاز، و`apply_stock_count`
+         * بتحسب `qty + (server_now − base)` — فلو القايمة على الجهاز قديمة بأيام، كل حركة بعد النسخة
+         * القديمة بتتضاف على الكمية المعدودة والجرد يتزحزح. بنبعت `base = qty` فالفرق يطلع صفر
+         * والكمية المعدودة هي الرصيد بالظبط، والفرق عن السيرفر بيتحمّل على المخزن اللي اتعدّ فيه.
+         */
+        return { op: "stock_count" as const, clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: counts[p.id] ?? 0, warehouseId: countWarehouse } };
       });
       try {
         /**
