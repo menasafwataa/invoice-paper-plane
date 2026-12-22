@@ -1,5 +1,6 @@
 import { clearPendingStockLog } from "./stock-log-mirror";
 import { noteScreenCost } from "./screen-cost";
+import { noteSyncId } from "./sync-id-map";
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, cancelOrder, deleteCategoryRow, deleteInvoice, deleteOrder, deletePriceList,
@@ -1056,6 +1057,13 @@ async function runWritePass(userId: string, isOnline: () => boolean): Promise<Wr
       // A voucher that has just landed goes to the screens and to the copy on the device before the
       // entry that carried it is cleared: the phone may lose the signal in that moment, and the
       // account statement then has to work out the balance with the receipt already in it.
+      /**
+       * **إقرار المزامنة**: المستند ده بقى على السيرفر بمعرّف تاني. بنسجّل الربط، فالحساب يعرف إن
+       * نسخة الجهاز ونسخة السيرفر مستند واحد (كان بيتحسب مرتين: ٣٥٧٠ بدل ٣٦٢٠).
+       */
+      if (landed && typeof landed === "object" && "id" in landed) {
+        noteSyncId(userId, entry.clientId, String((landed as { id?: unknown }).id ?? ""));
+      }
       if (entry.op === "payment" && landed && typeof landed === "object" && "id" in landed && typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("oqueue-payment-landed", { detail: landed }));
       }

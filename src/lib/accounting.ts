@@ -1,6 +1,7 @@
 import { savedCopyProvablyCurrent, servedSavedAt } from "./offline-cache";
 import type { Cheque, Invoice, InvoiceItem, InvoiceType, PartyKind, Payment, PartyType, PaymentDirection, Product, Expense } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
+import { serverIdOf } from "./sync-id-map";
 
 import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
@@ -120,17 +121,43 @@ export function stockSign(type: InvoiceType): 1 | -1 {
  * المفتاح: النوع + رقم المستند (الفواتير والمرتجعات ليها أرقام؛ السندات لأ فبتفضل بالمعرّف). لو فيه
  * أكتر من نسخة بناخد اللي الشاشة بتعرضها (نفس معرّف المستند) وإلا الأحدث تعديلًا.
  */
+/** مفتاح كل مستند له رقم، بمعرّفه — عشان النسخة المحلية تعرف تاخد مفتاح نسخة السيرفر. */
+function numberedKeysById(invoices: Invoice[]): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const inv of invoices ?? []) {
+    if (!inv?.id) continue;
+    const number = inv.number == null ? "" : String(inv.number).trim();
+    if (number) map.set(inv.id, `${inv.invoice_type}:${number}`);
+  }
+  return map;
+}
+
+/**
+ * **هوية المستند**: رقمه لو موجود. والنسخة اللي اتعملت على الجهاز (بلا رقم) بتاخد **مفتاح نسخة
+ * السيرفر** لما يكون فيه **إقرار مزامنة** يربط المعرّفين — يعني مستند واحد، مش تخمين من الحقول.
+ * من غير إقرار، كل نسخة تفضل مستند لوحدها (ومرتجعين حقيقيين متساويين يفضلوا اتنين).
+ */
+function identityKeyOf(inv: Invoice, numberedById: Map<string, string>): string | null {
+  if (!inv) return null;
+  const number = inv.number == null ? "" : String(inv.number).trim();
+  const serverId = serverIdOf(inv.id);
+  if (serverId && inv.id && serverId !== inv.id) {
+    const mapped = numberedById.get(serverId);
+    if (mapped) return mapped;
+    return `id:${serverId}`;
+  }
+  if (number) return `${inv.invoice_type}:${number}`;
+  return inv.id ? `id:${inv.id}` : null;
+}
+
 export function uniqueInvoicesByIdentity(invoices: Invoice[], preferredId?: string | null): Invoice[] {
   // المفتاح بيتبني من رقم المستند أو معرّفه. الصف اللي مالوش الاتنين **ما بيتجمّعش مع غيره**:
   // قبل كده كان المفتاح `id:undefined` لكل الصفوف من غير رقم، فأربع فواتير مختلفة (بيع ومرتجع
   // ومشتريات ومرتجع مشتريات) بقت صف واحد وحساب واحد — رصيد العميل طلع ٢٠٠ بدل ٧٠٠ في حارس
   // `party-balances`. اللي مالوش هوية يفضل صف لوحده، لأن دمج مستندين في حركة واحدة أسوأ من
   // تكرار حركة.
-  const keyOf = (inv: Invoice): string | null => {
-    const number = inv.number == null ? "" : String(inv.number).trim();
-    if (number) return `${inv.invoice_type}:${number}`;
-    return inv.id ? `id:${inv.id}` : null;
-  };
+  const numberedById = numberedKeysById(invoices);
+  const keyOf = (inv: Invoice): string | null => identityKeyOf(inv, numberedById);
   const kept = new Map<string, Invoice>();
   const unkeyed: Invoice[] = [];
   for (const inv of invoices) {
@@ -1551,8 +1578,11 @@ export function invoiceBalance(
    * القاعدة: المفتاح هو النوع + رقم المستند (والسندات مالهاش أرقام فبتفضل بالمعرّف). لو فيه أكتر
    * من نسخة، بناخد اللي الشاشة بتعرضه (نفس معرّف الفاتورة) وإلا الأحدث تعديلًا.
    */
-  const identity = (inv: Invoice) =>
-    inv.number ? `${inv.invoice_type}:${String(inv.number).trim()}` : `id:${inv.id}`;
+  /**
+   * **المستند الواحد ليه مفتاح واحد**: رقم المستند لو موجود، وإلا **معرّف السيرفر** من إقرار
+   * المزامنة (النسخة اللي على الجهاز بلا رقم بتبقى نفس مستند نسخة السيرفر — `sync-id-map`).
+   */
+  const identity = (inv: Invoice) => identityKeyOf(inv, numberedKeysById(invoices)) ?? `id:${inv.id}`;
   const newest = new Map<string, Invoice>();
   for (const inv of invoices) {
     const key = identity(inv);

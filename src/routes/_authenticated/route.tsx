@@ -61,6 +61,7 @@ import { adsTrialOn, applyAdsPolicy, setBannerBlocked, setBannerScreen } from "@
 import { subscribeLicense } from "@/lib/license";
 import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
 import { useAutoBackup } from "@/lib/auto-backup";
+import { loadSyncIds } from "@/lib/sync-id-map";
 import { COMPACT_ON_START, compactLocalQueue } from "@/lib/local-queue-compact";
 
 export const Route = createFileRoute("/_authenticated")({
@@ -184,6 +185,12 @@ function AppLayout() {
    * ميجا على موبايل ٢ جيجا. لو عدّينا السقف بنفضّي اللي بيتكرر (نسخة الجهاز + كاش الاستعلامات
    * الثقيل) بدل ما نستنى النظام يقتلنا. مفيش بيانات بتتمسح: كلها في التخزين.
    */
+  // **إقرارات المزامنة تتقرا مرة واحدة عند الفتح**: بيها الحساب يعرف إن نسخة الجهاز ونسخة السيرفر
+  // لنفس المستند مستند واحد (وإلا بيتحسب مرتين — ٣٥٧٠ بدل ٣٦٢٠).
+  useEffect(() => {
+    if (!user?.id) return;
+    loadSyncIds(user.id);
+  }, [user?.id]);
   useEffect(() => {
     if (!user) return undefined;
     const timer = setInterval(() => {
