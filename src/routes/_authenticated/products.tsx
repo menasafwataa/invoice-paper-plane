@@ -258,6 +258,12 @@ function ProductsPageBody() {
       unit2_price: form.unit2_name.trim() && parseNumber(form.unit2_price) > 0 ? parseNumber(form.unit2_price) : null,
       category_id: form.category_id || null,
     } as ProductPayload;
+    /**
+     * **التكلفة مش موجودة لما الخانة مخفية، وده مقصود**: الصف اللي بيتبعت للسيرفر **ما فيهوش**
+     * `cost_price` خالص (مش صفر)، فتكلفة الصنف بتفضل زي ما هي. الـcast هنا لأن نوع الكتابة قديم
+     * وبيفترض إن الصف كامل؛ اللي بيتبعت فعليًا هو `payload` زي ما هو.
+     */
+    const writePayload = payload as unknown as Omit<Product, "id" | "created_at">;
     // An untouched form is not a change: nothing is queued and nothing is sent.
     if (editing && unchangedProduct(editing as unknown as ProductRow, payload)) {
       setOpen(false);
@@ -269,7 +275,7 @@ function ProductsPageBody() {
       // so a second edit never becomes a change to a row the server has not got yet.
       if (editing && isPendingProduct(editing)) {
         const uid = await currentUserId();
-        if (uid && replaceQueuedProduct(uid, editing.id, payload)) {
+        if (uid && replaceQueuedProduct(uid, editing.id, writePayload)) {
           setOpen(false);
           toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
           // The list is read again at once: a screen opened before the queue is sent must not keep
@@ -279,7 +285,7 @@ function ProductsPageBody() {
           return;
         }
       }
-      const outcome = await writeOrQueue({ op: "product", args: { id: editing?.id ?? null, payload, qtyBefore: editing ? Number(editing.qty) : null } });
+      const outcome = await writeOrQueue({ op: "product", args: { id: editing?.id ?? null, payload: writePayload, qtyBefore: editing ? Number(editing.qty) : null } });
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
