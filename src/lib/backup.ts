@@ -433,6 +433,7 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
   const withIds = withStableIds(backup);
   for (const key of Object.keys(backup)) delete backup[key];
   Object.assign(backup, withIds);
+  withoutReconcileMovements(backup);
   // نفس الطابور ونفس الشكل في النسختين: نسخة السيرفر كانت بتطلع من غير المستندات اللي لسه ما
   // اترفعتش، وملف بيشبه الكامل وهو ناقص هو اللي ضيّع شغل اليوم.
   const pendingUnread = await attachPending(backup);
@@ -652,6 +653,20 @@ async function attachPending(backup: Record<string, unknown>): Promise<boolean> 
   }
 }
 
+
+/**
+ * **حركات الإصلاح ما بتخرجش في النسخة** (٢٢ ديسمبر ٢٠٢٦، قرار مينا): الحركات اللي مسار إصلاح المخزون
+ * بيكتبها على الجهاز (`kind: 'invoice'`) مش موجودة في جدول السيرفر (الـcheck constraint فيه أربعة
+ * أنواع بس)، فلو خرجت في الملف، الاسترجاع بيرفض الصف والدفعة كلها تقع.
+ *
+ * والاسترجاع مش خسران حاجة: المسار بيبني الحركات دي تاني من الفواتير نفسها.
+ */
+function withoutReconcileMovements(backup: Record<string, unknown>): void {
+  const rows = backup["stock_movements"];
+  if (!Array.isArray(rows)) return;
+  backup["stock_movements"] = rows.filter((r) => (r as { kind?: string } | null)?.kind !== "invoice");
+}
+
 export async function backupFile(onProgress?: (p: BackupProgress) => void): Promise<BackupResult> {
   const backup = await buildBackup(onProgress);
   const meta = backup["_meta"] as
@@ -709,6 +724,7 @@ export async function buildDeviceBackup(
   const linesRows = Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0;
   /** الطابور مش مقروء؟ الملف بيتعلّم ناقص، والشاشة بتقول كده بدل ما تعلن نجاح. */
   const pendingUnread = await attachPending(backup);
+  withoutReconcileMovements(backup);
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,

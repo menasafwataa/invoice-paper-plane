@@ -91,3 +91,17 @@ describe("سطر «لسه ما اترفعش» على الرئيسية", () => {
     expect(HOME).toMatch(/pendingDocs > 0/);
   });
 });
+
+describe("حركات إصلاح المخزون في الملف", () => {
+  it("ما بتخرجش في النسخة: السيرفر بيرفض النوع ده", async () => {
+    mirror["stock_movements"] = [
+      { id: "m1", product_id: "p1", kind: "count", delta: 5, qty_before: 0, qty_after: 5, created_at: "2026-12-20T10:00:00Z" },
+      { id: "m2", product_id: "p1", invoice_id: "i1", kind: "invoice", delta: 10, qty_before: 5, qty_after: 15, created_at: "2026-12-20T11:00:00Z" },
+    ];
+    const backup = await buildDeviceBackup();
+    const rows = backup["stock_movements"] as Array<{ id: string; kind: string }>;
+    expect(rows.map((r) => r.id)).toEqual(["m1"]);
+    // والحركة العادية لسه موجودة — مش بنشيل السجل كله.
+    expect(rows.some((r) => r.kind === "count")).toBe(true);
+  });
+});

@@ -556,11 +556,17 @@ export interface StockLog {
   qty_before: number;
   qty_after: number;
   delta: number;
-  kind: "count" | "manual" | "opening" | "import";
+  /**
+   * `invoice` **مش موجود في جدول السيرفر** (الـcheck constraint فيه أربعة بس). الحركات دي بتتعمل
+   * على الجهاز من مسار إصلاح المخزون، وعمرها ما بتترفع، والاسترجاع بيتخطاها.
+   */
+  kind: "count" | "manual" | "opening" | "import" | "invoice";
   note: string | null;
   reference: string | null;
   created_by?: string | null;
   created_at: string;
   /** وقت ما الحركة اتنفذت على القاعدة فعلاً (بيختلف عن created_at للحركات الأوفلاين). */
   applied_at?: string | null;
+  /** الفاتورة اللي الحركة دي ناتجة عنها (حركات الإصلاح بس — مش بترفع للسيرفر). */
+  invoice_id?: string | null;
 }
