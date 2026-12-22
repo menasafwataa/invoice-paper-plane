@@ -31,6 +31,7 @@ import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
 import { useDenied } from "@/components/app/NotAllowed";
 import { CashPaidFixPreview } from "@/components/app/CashPaidFixPreview";
 import { StatementVoucherGapPreview } from "@/components/app/StatementVoucherGapPreview";
+import { StockReconcilePreview } from "@/components/app/StockReconcilePreview";
 
 /**
  * «فحص الأرصدة» — قراءة بس.
@@ -417,6 +418,9 @@ function BalanceAuditBody() {
 
       {/* معاينة سندات القبض الغايبة من الكشف: قراءة وعرض بس. */}
       <StatementVoucherGapPreview />
+
+      {/* معاينة تسوية المخزون: الرصيد من المستندات مقابل اللي على الجهاز — قراءة وعرض بس. */}
+      <StockReconcilePreview />
     </div>
   );
 }
