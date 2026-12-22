@@ -8,6 +8,7 @@ import { computeRepScope, currentRepScope, filterRowsForRep, roleOnDevice, saveR
 import { warmLogo } from "./share";
 import { effectiveLogoPath, shouldCarryOverLogo } from "./company-logo";
 import { cairoDay } from "./cairo-time";
+import { rememberStockLog } from "./stock-log-mirror";
 import {
   FIGURE_WAIT_MS,
   NO_DEADLINE,
@@ -3432,7 +3433,11 @@ export const stockMovementsQuery = (productId: string) =>
             .order("created_at", { ascending: false })
             .limit(500);
           if (error) throw error;
-          return (data ?? []) as StockLog[];
+          const rows = (data ?? []) as StockLog[];
+          // نفس الصفوف بتتجمّع في سجل واحد على الجهاز: النسخة الاحتياطية بتقرا المفتاح العام
+          // `stock_movements`، والمفتاح لكل صنف لوحده مكانش بيملاه أبدًا (٢٢ ديسمبر ٢٠٢٦).
+          void rememberStockLog(rows);
+          return rows;
         },
         [] as StockLog[],
         undefined,
