@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balancesFromMovements, movementsForInvoice, reconcileBalances, reversalOf } from "./stock-movements";
+import { balancesFromMovements, movementsForInvoice, movementsForReturn, openingMovements, reconcileBalances, reversalOf } from "./stock-movements";
 
 /**
  * **سجل الحركات** (٢٢ ديسمبر ٢٠٢٦): الرصيد = مجموع الحركات، وكل مستند بيتسجل مرة واحدة،
@@ -41,5 +41,37 @@ describe("حركات المخزون", () => {
     const rows = reconcileBalances(new Map([["p1", 0], ["p2", 5]]), new Map([["p1", 27], ["p2", 5]]));
     expect(rows.length).toBe(1);
     expect(rows[0]).toEqual({ productId: "p1", stored: 0, computed: 27, delta: 27 });
+  });
+});
+
+describe("المعامل والمرتجع والافتتاحي", () => {
+  it("الحركة بتحمل معاملها: تغيير كارت الصنف بعدين ما بيغيّرش التاريخ", () => {
+    const old = movementsForInvoice({ docId: "a", invoiceType: "purchase", items: [{ product_id: "p1", qty: 1, unit: "كرتونة", unit_factor: 12 }], at: "t1", sign: 1 });
+    expect(old[0]!.factor).toBe(12);
+    // كارت الصنف بقى ١٥ — الحركة القديمة زي ما هي.
+    expect(old[0]!.baseDelta).toBe(12);
+  });
+
+  it("مرتجع كامل بيرجّع الرصيد صفر بمعامل الأصل", () => {
+    const buy = movementsForInvoice({ docId: "inv1", invoiceType: "purchase", items: [{ product_id: "p1", qty: 2, unit: "كرتونة", unit_factor: 12 }], at: "t1", sign: 1 });
+    const back = movementsForReturn({ original: buy, docId: "ret1", at: "t2" });
+    expect(balancesFromMovements([...buy, ...back]).get("p1")).toBe(0);
+    expect(back[0]!.factor).toBe(12);
+  });
+
+  it("مرتجع جزئي بيعكس الجزء بس", () => {
+    const buy = movementsForInvoice({ docId: "inv1", invoiceType: "purchase", items: [{ product_id: "p1", qty: 10, unit_factor: 1 }], at: "t1", sign: 1 });
+    const back = movementsForReturn({ original: buy, docId: "ret2", at: "t2", baseQtyByProduct: new Map([["p1", 4]]) });
+    expect(balancesFromMovements([...buy, ...back]).get("p1")).toBe(6);
+  });
+
+  it("الرصيد الافتتاحي حركة واحدة لكل صنف، وببصمة تمنع التكرار", () => {
+    const rows = openingMovements([{ id: "p1", qty: 10 }, { id: "p2", qty: 0 }], "2026-12-22");
+    expect(rows.length).toBe(1);
+    expect(rows[0]!.baseDelta).toBe(10);
+    expect(rows[0]!.id).toContain("migration-1");
+    // تشغيل تاني: نفس المعرّف، فمفيش حركة تانية.
+    const again = openingMovements([{ id: "p1", qty: 10 }], "2026-12-23");
+    expect(again[0]!.id).toBe(rows[0]!.id);
   });
 });

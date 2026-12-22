@@ -15,7 +15,7 @@
  */
 import type { InvoiceItem } from "./types";
 
-export type StockDocKind = "invoice" | "stocktake" | "manual";
+export type StockDocKind = "invoice" | "stocktake" | "manual" | "opening";
 
 export interface StockMovementRow {
   /** ثابت ومشتق من المستند: نفس المستند ما بيسجلش حركتين. */
@@ -139,4 +139,76 @@ export function reconcileBalances(stored: Map<string, number>, computed: Map<str
 
 export function round3(n: number): number {
   return Math.round((Number(n) || 0) * 1000) / 1000;
+}
+
+/**
+ * **المرتجع بيعكس حركة الأصل، ما يعيدش حسابها** (٢٢ ديسمبر ٢٠٢٦): مرتجع فاتورة قديمة بيتحسب
+ * بمعامل **الأصل** مش بمعامل الصنف النهاردة. غير كده رصيد ما يرجعش لصفر بعد مرتجع كامل.
+ *
+ * `share` هي نسبة المرتجع من الأصل (١ = الكل). الأثر = عكس جزء من أثر الأصل.
+ */
+export function movementsForReturn(input: {
+  original: StockMovementRow[];
+  docId: string;
+  docNumber?: string | null;
+  at: string;
+  /** كمية كل صنف في المرتجع، بالوحدة الأساسية. لو مش موجودة، المرتجع كامل. */
+  baseQtyByProduct?: Map<string, number>;
+  seq?: number;
+}): StockMovementRow[] {
+  const seq = input.seq ?? 0;
+  const out: StockMovementRow[] = [];
+  for (const row of input.original) {
+    const wanted = input.baseQtyByProduct?.get(row.productId);
+    const base = Math.abs(row.baseDelta);
+    const share = wanted === undefined ? base : Math.min(Math.abs(wanted), base);
+    if (!share) continue;
+    const sign = row.baseDelta >= 0 ? -1 : 1;
+    out.push({
+      ...row,
+      id: movementId("invoice", input.docId, row.productId, sign as 1 | -1, seq),
+      // المعامل والوحدة من الأصل: الحركة بتحمل معاملها هي، مش معامل النهاردة.
+      qty: round3(share / (row.factor || 1)),
+      baseDelta: round3(share * sign),
+      docId: input.docId,
+      docNumber: input.docNumber ?? null,
+      at: input.at,
+      reverses: row.id,
+    });
+  }
+  return out;
+}
+
+/**
+ * **الرصيد الافتتاحي حركة** (٢٢ ديسمبر ٢٠٢٦): أصناف مينا رصيدها جاي من رقم مكتوب في خانة الكمية
+ * زمان. من غير حركة افتتاحية، كل صنف ليه رصيد بيتحسب **فرق** ويتصلّح غلط.
+ *
+ * الهجرة بتتكتب مرة واحدة ببصمة (`migration-1`): لو اشتغلت تاني، نفس معرّف الحركة يمنع التكرار.
+ */
+export const OPENING_MIGRATION_TAG = "migration-1";
+
+export function openingMovements(
+  products: Array<{ id: string; qty?: number | string | null; unit?: string | null }>,
+  at: string,
+): StockMovementRow[] {
+  const out: StockMovementRow[] = [];
+  for (const p of products) {
+    const qty = round3(Number(p.qty) || 0);
+    if (!qty) continue;
+    out.push({
+      id: `opening:${OPENING_MIGRATION_TAG}:${p.id}`,
+      productId: p.id,
+      unit: p.unit ?? null,
+      // الرقم المخزّن بالوحدة الأساسية أصلًا: الحركة الافتتاحية معاملها ١.
+      factor: 1,
+      qty,
+      baseDelta: qty,
+      docKind: "opening",
+      docId: OPENING_MIGRATION_TAG,
+      docNumber: null,
+      at,
+      reverses: null,
+    });
+  }
+  return out;
 }
