@@ -752,16 +752,117 @@ export async function buildDeviceBackup(
 }
 
 /** The device-only copy, as a file ready to share. Nothing here can touch the network. */
-export async function deviceBackupFile(
-  onProgress?: (p: BackupProgress) => void,
-): Promise<BackupResult> {
-  const backup = await buildDeviceBackup(onProgress);
-  const meta = backup["_meta"] as { missing?: string[]; complete?: boolean; pending_unread?: boolean } | undefined;
-  const missing = meta?.missing ?? [];
-  const pendingUnread = meta?.pending_unread === true;
-  const bytes = await gzip(JSON.stringify(backup));
-  const complete = meta?.complete ?? missing.length === 0;
-  const file = new File([bytes as unknown as BlobPart], backupName(new Date(), !complete), {
+/**
+ * **النسخة بتتكتب جدول جدول** (٢٢ ديسمبر ٢٠٢٦، مينا: «البرنامج بيطلع من نفسه ويقفل»).
+ *
+ * البناء القديم كان بيلم ~٢٥ جدول ككائنات JS في الرام، وبعدين `JSON.stringify` بيحوّلهم **سطر واحد**،
+ * وبعدين الضغط بياخد نسخة تالتة. على جهازه ده كان ٤٩٧ ميجا، وأندرويد قتل العملية من غير أي خطأ.
+ *
+ * هنا: كل جدول بيتقرا، بيتحوّل نص، بيتكتب على الضغط، **ويتشال من الرام** قبل اللي بعده. القاعدة
+ * كلها مش موجودة في الرام في لحظة واحدة أبدًا — أكبر حاجة موجودة في أي لحظة هي أكبر جدول لوحده.
+ * الملف الناتج نفسه JSON مضغوط بنفس الشكل، فالاسترجاع ما بيفرقش.
+ */
+async function streamBackupFile(
+  produce: (write: (key: string, value: unknown) => Promise<void>) => Promise<void>,
+): Promise<Blob> {
+  const parts: BlobPart[] = [];
+  const encoder = new TextEncoder();
+  const stream = new CompressionStream("gzip");
+  const writer = stream.writable.getWriter();
+  const pumped = (async () => {
+    const reader = stream.readable.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) parts.push(value as unknown as BlobPart);
+    }
+  })();
+  let first = true;
+  const raw = (text: string) => writer.write(encoder.encode(text));
+  const write = async (key: string, value: unknown) => {
+    await raw(`${first ? "" : ","}${JSON.stringify(key)}:${JSON.stringify(value)}`);
+    first = false;
+  };
+  await raw("{");
+  await produce(write);
+  await raw("}");
+  await writer.close();
+  await pumped;
+  return new Blob(parts, { type: "application/gzip" });
+}
+
+export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void): Promise<BackupResult> {
+  const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES];
+  const total = tables.length;
+  // Two different gaps, said differently: a table the app mirrors and the phone has not downloaded
+  // yet (the copy is short today and can be whole tomorrow), and a table that never lives on the
+  // phone at all (companies, memberships, the activity log) — only the server copy carries those.
+  const missing: string[] = [];
+  const unavailable: string[] = [];
+  let done = 0;
+  let linesRows = 0;
+  let pendingUnread = false;
+  const blob = await streamBackupFile(async (write) => {
+    for (const t of tables) {
+      onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
+      let rows: unknown[] | undefined;
+      let count = 0;
+      try {
+        rows = await deviceRows(t);
+        count = rows?.length ?? 0;
+      } catch {
+        // جدول ما اتقراش: الملف بيمشي والناقص بيتقال بالاسم، مش يوقف النسخة كلها.
+        rows = undefined;
+      }
+      if (rows) {
+        await write(t, rows);
+        if (t === "invoice_items") linesRows = count;
+      } else if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
+      else unavailable.push(t);
+      // **الجلسة بتتشال قبل اللي بعده**: ده اللي بيخلي القاعدة كلها ما تبقاش في الرام في لحظة.
+      rows = undefined;
+      done += 1;
+      onProgress?.({ table: t, rows: count, tablesDone: done, tablesTotal: total });
+    }
+    const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings").catch(() => undefined);
+    const settingsRows = Array.isArray(saved) ? saved : saved ? [saved] : [];
+    if (settingsRows.length) await write("app_settings", settingsRows.map((r) => withoutSecrets(r as Record<string, unknown>)));
+    else missing.push("app_settings");
+    // المستندات اللي لسه ما اترفعتش: في صندوق صغير، واللي فيه بس هو اللي بيتكتب.
+    const pendingBox: Record<string, unknown> = {};
+    pendingUnread = await attachPending(pendingBox);
+    if (pendingBox["_pending"]) await write("_pending", pendingBox["_pending"]);
+    // Where the lines in this file came from and how old they are: this copy is taken off the phone
+    // alone, so the source is the phone's mirror and the date is when that mirror was last written -
+    // not when the file was made. Anyone holding the file can tell how fresh the paper is.
+    const linesMirror = await readLinesMirror().catch(() => undefined);
+    await write("_meta", {
+      exported_at: new Date().toISOString(),
+      version: 4,
+      skipped: [],
+      device: [],
+      missing,
+      unavailable,
+      // **اللي مش على الموبايل خالص، مكتوب بالاسم في الملف.** `complete` بتسأل عن `missing` بس
+      // (اللي كان المفروض ينزل ومش نازل) — وده مقصود: جداول زي `companies` و`company_members`
+      // مالهاش وجود على الموبايل أصلًا، فلو دخلوا في `complete` كل نسخة جهاز تبقى «ناقصة» والنسخة
+      // اليومية توقف. اللي بيقرا الملف يشوف القايمة دي ويعرف إنها على السيرفر بس.
+      server_only: unavailable,
+      // أي شركة: نسخة الجهاز بتتاخد من الشركة النشطة، والاسترجاع بيرجع في النشطة وقت الاسترجاع.
+      company_id: activeCompanyId(),
+      complete: missing.length === 0 && !pendingUnread,
+      // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
+      ...(pendingUnread ? { pending_unread: true } : {}),
+      source: "device",
+      lines: {
+        source: linesRows ? "device" : "none",
+        at: linesMirror?.savedAt ? new Date(linesMirror.savedAt).toISOString() : null,
+        rows: linesRows,
+      },
+    });
+  });
+  const complete = missing.length === 0 && !pendingUnread;
+  const file = new File([blob as unknown as BlobPart], backupName(new Date(), !complete), {
     type: "application/gzip",
   });
   return { file, skipped: [], device: [], missing, pendingUnread, complete };

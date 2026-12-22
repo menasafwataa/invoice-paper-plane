@@ -35,6 +35,21 @@ export function logoPublicUrl(path: string | null | undefined): string | null {
 const logoBytes = new Map<string, string>();
 
 /**
+ * **حد للصور اللي في الرام** (٢٢ ديسمبر ٢٠٢٦): الشعار كان بيتحفظ لكل شركة ويفضل للأبد في الجلسة.
+ * شعار ٥١٢ بكسل بـbase64 ممكن يوصل ١٠٠ كيلو، ومش كل الشركات على جهاز واحد — بس اللي بيتفتح
+ * بيتحفظ وما بيتشالش. دلوقتي آخر ٤ شعارات بس؛ اللي برّه بيتقري من التخزين وقت الطباعة.
+ */
+const LOGO_KEEP = 4;
+
+function trimLogoCache(): void {
+  while (logoBytes.size > LOGO_KEEP) {
+    const oldest = logoBytes.keys().next().value as string | undefined;
+    if (oldest === undefined) return;
+    logoBytes.delete(oldest);
+  }
+}
+
+/**
  * A logo chosen on this phone that has not been uploaded yet.
  *
  * The printed page is the one place the new logo has to show up immediately: a shop that sets its
@@ -80,6 +95,7 @@ export async function rememberPendingLogoFile(file: File): Promise<void> {
 export async function hydrateLogoCache(): Promise<void> {
   try {
     for (const row of await readLogos()) logoBytes.set(row.url, row.dataUrl);
+    trimLogoCache();
   } catch {
     // A phone that cannot read its own storage prints the logo the way it did before.
   }
@@ -88,6 +104,7 @@ export async function hydrateLogoCache(): Promise<void> {
 /** Keeps the bytes on the device from now on: memory for this run, storage for the next one. */
 function keepLogo(url: string, dataUrl: string): void {
   logoBytes.set(url, dataUrl);
+  trimLogoCache();
   void saveLogo(url, dataUrl).catch(() => undefined);
 }
 

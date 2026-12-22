@@ -14,6 +14,12 @@ export const getRouter = () => {
     defaultOptions: {
       queries: {
         staleTime: 30_000,
+        /**
+         * **اللي مفيش شاشة بتستخدمه يتشال بسرعة** (٢٢ ديسمبر ٢٠٢٦): الافتراضي ٥ دقايق، ومعناها إن
+         * قايمة الفواتير (١٠٦٠١) وبنودها (٦٧ ألف) بيفضلوا في الرام دقايق بعد ما تسيب الشاشة.
+         * دقيقة ونص بعد آخر استخدام، واللي محتاجهم بعد كده بيقراهم من نسخة الجهاز.
+         */
+        gcTime: 90_000,
         // Run the query function even with no connection: it answers from the saved copy instead of waiting forever.
         networkMode: "offlineFirst",
         // A screen that answered from the device, or said it needs the connection, is not a

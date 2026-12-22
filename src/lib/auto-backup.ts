@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { useWarmState } from "@/lib/warmup";
+import { draftOpenNow } from "@/lib/launch-log";
 import { backupFile, deviceBackupFile, saveLocalBackup } from "./backup";
 import { driveStatus, uploadToDrive } from "./drive";
 import { isPaid } from "./license";
@@ -204,10 +205,33 @@ export function useAutoBackup(userId: string | null | undefined): void {
     // الدورة شغّالة؟ نستنى سكونها. بناء النسخة (٢٥ جدول + gzip) على الخيط الرئيسي وسط التنزيل
     // هو نفس التعليق اللي بنشيله (٢٠ ديسمبر ٢٠٢٦).
     if (warm.running) return;
-    const timer = setTimeout(() => void runAutoBackup(userId), AUTO_BACKUP_DELAY_MS);
-    return () => clearTimeout(timer);
+    /**
+     * **مش وهي بيكتب فاتورة** (٢٢ ديسمبر ٢٠٢٦، مينا: «البرنامج بيطلع من نفسه ويقفل»). بناء النسخة
+     * بيمر على كل جداول الجهاز؛ لو فيه مسودة فاتورة مفتوحة بنستنى ٥ دقايق ونسأل تاني، بدل ما
+     * نحطّ الحمل في نفس اللحظة اللي بيكتب فيها.
+     */
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelled = false;
+    const schedule = (delay: number) => {
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        if (draftOpenNow()) {
+          schedule(AUTO_BACKUP_RETRY_MS);
+          return;
+        }
+        void runAutoBackup(userId);
+      }, delay);
+    };
+    schedule(AUTO_BACKUP_DELAY_MS);
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [userId, warm.running]);
 }
 
 /** تأخير النسخة التلقائية عن سكون الدورة. */
 export const AUTO_BACKUP_DELAY_MS = 60_000;
+
+/** فيه مسودة مفتوحة؟ نستنى ده ونشوف تاني. */
+export const AUTO_BACKUP_RETRY_MS = 5 * 60_000;
