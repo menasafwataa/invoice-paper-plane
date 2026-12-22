@@ -122,10 +122,14 @@ echo "== building the web app =="
 # **npm بس** (٢١ ديسمبر ٢٠٢٦): مفيش `bun` في المسار خالص. `npm ci` من الـlockfile، ولو القفل مش
 # متزامن بنكمّل بـ`npm install` وبنقول كده في السجل بدل ما البناء يقع على أداة واحدة.
 #
-# **البصمة تمنع بناء على مكتبات قديمة** (٢٢ ديسمبر ٢٠٢٦): `npm ci` كل بناء كان بياخد ٢٠ دقيقة
-# (بيمسح node_modules ويعيد التنزيل). بنخزّن sha256 بتاع `package-lock.json` في `.deps-stamp` جوه
-# `node_modules`؛ لو مطابق، المكتبات دي هي بتاعة نفس القفل بالظبط ونعدّي. أي اختلاف في القفل (أو
-# ستامب ناقص) ⇒ `npm ci` عادي.
+# **البصمة تمنع بناء على مكتبات قديمة، والأرشيف بيمنع إعادة التنزيل** (٢٢ ديسمبر ٢٠٢٦).
+#
+# `npm ci` كل بناء كان بياخد ٢٠+ دقيقة، وأي إعادة تشغيل للساندبوكس بتمسح `node_modules` فالعملية
+# تبدأ من الصفر. الترتيب: لو المكتبات موجودة والبصمة مطابقة → عدّي؛ غير كده لو فيه أرشيف محفوظ في
+# `~/deps-cache` بنفس البصمة → فكّه (ثواني) واتأكد منه بـ`tsc`؛ غير كده `npm ci` عادي.
+# البصمة بتتحفظ **بره** `node_modules` (`.deps-stamp` في جذر الريبو) عشان ما تتمسحش معاه.
+DEPS_STAMP_FILE=".deps-stamp"
+DEPS_CACHE="${HOME}/deps-cache"
 deps_stamp() {
   if command -v sha256sum >/dev/null 2>&1; then
     sha256sum package-lock.json | cut -d' ' -f1
@@ -136,12 +140,26 @@ deps_stamp() {
 if command -v npm >/dev/null 2>&1; then
   want=""
   [ -f package-lock.json ] && want="$(deps_stamp)"
-  have="$(cat node_modules/.deps-stamp 2>/dev/null || true)"
-  if [ -d node_modules ] && [ -n "$want" ] && [ "$want" = "$have" ]; then
+  have="$(cat "$DEPS_STAMP_FILE" 2>/dev/null || true)"
+  cached="$(cat "$DEPS_CACHE/stamp" 2>/dev/null || true)"
+  if [ -d node_modules ] && [ -f node_modules/.bin/tsc ] && [ -n "$want" ] && [ "$want" = "$have" ]; then
     echo "== deps: node_modules matches package-lock.json ($want) - npm ci skipped =="
+  elif [ -n "$want" ] && [ -f "$DEPS_CACHE/node_modules.tgz" ] && [ "$want" = "$cached" ]; then
+    echo "== deps: restoring the saved node_modules ($want) =="
+    rm -rf node_modules
+    mkdir -p node_modules
+    tar -xzf "$DEPS_CACHE/node_modules.tgz" -C node_modules
+    if npx tsc --noEmit > /tmp/deps-check.log 2>&1; then
+      echo "== deps: restored copy passed the type check =="
+    else
+      echo "== deps: restored copy failed the type check - npm ci =="
+      rm -rf node_modules
+      npm ci --no-audit --no-fund --prefer-offline || npm install --no-audit --no-fund --prefer-offline
+    fi
+    [ -n "$want" ] && printf '%s\n' "$want" > "$DEPS_STAMP_FILE"
   else
     npm ci --no-audit --no-fund --prefer-offline || npm install --no-audit --no-fund --prefer-offline
-    [ -n "$want" ] && printf '%s\n' "$want" > node_modules/.deps-stamp
+    [ -n "$want" ] && printf '%s\n' "$want" > "$DEPS_STAMP_FILE"
   fi
 else
   echo "::error::npm is not available on this runner"

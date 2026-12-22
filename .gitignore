@@ -52,3 +52,4 @@ android-apk/*.keystore
 android-apk/*.keystore.b64
 android-apk/*.jks
 *.apk
+.deps-stamp
