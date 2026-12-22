@@ -365,7 +365,19 @@ function PartiesBody() {
    */
   const [shownRows, setShownRows] = useState(50);
   const moreRef = useRef<HTMLDivElement | null>(null);
+  /**
+   * **البحث بيتأخر ٢٥٠ مللي** (٢٢ ديسمبر ٢٠٢٦، بموافقة صريحة من صاحب الحساب).
+   *
+   * الخانة بتتكتب فورًا، والفلترة بتتنفّذ بعد ما يبطّل كتابة — **الفلترة على الاسم والتليفون بس**.
+   * مفيش أي لمس لـ`balView` ولا `displayedBalance` ولا الـdeps بتاعتهم: الرصيد بيتحسب زي ما هو
+   * بالحرف، والحارس اللي بيضمن ده إن مفيش حاجة من دول في الـdiff.
+   */
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchInput), 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
   const [sort, setSort] = useState<PartySort>("recent");
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Party | null>(null);
@@ -779,7 +791,7 @@ function PartiesBody() {
           })}
         </p>
       )}
-      <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو الهاتف...")} />
+      <SearchBox value={searchInput} onChange={setSearchInput} placeholder={t("بحث بالاسم أو الهاتف...")} />
       <div className="mt-2">
         <p className="mb-1 text-[11px] text-muted-foreground">
           {t("الترتيب")}:{" "}
