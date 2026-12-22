@@ -1,3 +1,4 @@
+import { round2 } from "@/lib/accounting";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -159,7 +160,8 @@ function ChequesLoaded() {
   }, [cheques, today]);
 
   const totals = useMemo(() => {
-    const sum = (list: Cheque[]) => list.reduce((n, c) => n + Number(c.amount || 0), 0);
+    // **مجموع الشيكات مقرّب** (٢٢ ديسمبر ٢٠٢٦): الجمع الخام كان بيطلع قرش زيادة/ناقص عن مجموع الصفوف.
+    const sum = (list: Cheque[]) => round2(list.reduce((n, c) => n + round2(Number(c.amount || 0)), 0));
     const month = today.slice(0, 7);
     return {
       pending: sum(groups.pending),

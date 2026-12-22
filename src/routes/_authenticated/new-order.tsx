@@ -145,7 +145,9 @@ function NewOrder() {
       salePrice: Number(p.sale_price) || 0,
     });
 
-  const total = items.reduce((sum, it) => sum + (Number(it.total) || 0), 0);
+  // **الإجمالي مقرّب زي الفواتير** (٢٢ ديسمبر ٢٠٢٦): الجمع الخام كان ممكن يختلف عن مجموع الصفوف
+  // بقرش واحد، ورقم الطلبية لازم يساوي مجموع سطورها.
+  const total = round2(items.reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));
   const pieces = items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
 
   const addLine = (p: Product) => {
