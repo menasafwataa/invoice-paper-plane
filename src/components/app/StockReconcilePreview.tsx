@@ -85,21 +85,20 @@ export function StockReconcilePreview() {
           "بين كل صنف: الرصيد اللي على الجهاز، والرصيد اللي بتقوله مستنداته (فواتير ومرتجعات). الاستيراد دخّل الأصناف بصفر، فالفروق هنا هي أثر الفواتير القديمة. مفيش أي تعديل اتعمل.",
         )}
       </p>
-      <div className="mt-2 flex gap-2">
+      <div className="mt-2">
         <Button size="sm" disabled={busy} onClick={() => void run()}>
           {busy ? t("بيحسب…") : t("احسب")}
-        </Button>
-        <Button size="sm" variant="outline" disabled={!data} onClick={() => void copyNumbers()}>
-          {copied ? t("اتنسخ") : t("انسخ الأرقام")}
         </Button>
       </div>
       {data && (
         <>
-          <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl bg-secondary/40 p-3 text-xs">
-            <p>{t("أصناف")}: <b>{String(data.total)}</b></p>
-            <p>{t("أصناف رصيدها مختلف")}: <b>{String(data.rows.length)}</b></p>
-            <p>{t("أصناف رصيدها المحسوب سالب")}: <b>{String(data.negatives)}</b></p>
-          </div>
+          {/* العدد واضح في سطر واحد فوق زرار النسخ: صورة واحدة تكفي لو مش عايز ينسخ. */}
+          <p className="mt-2 rounded-xl bg-secondary/40 p-3 text-sm font-semibold">
+            {t("{total} صنف · {diff} مختلف · {neg} سالب", { total: String(data.total), diff: String(data.rows.length), neg: String(data.negatives) })}
+          </p>
+          <Button className="mt-2" size="sm" variant="outline" disabled={!data} onClick={() => void copyNumbers()}>
+            {copied ? t("اتنسخ") : t("انسخ الأرقام")}
+          </Button>
           {data.rows.length > 0 && (
             <div className="mt-2 overflow-x-auto">
               <table className="w-full text-[11px]" dir="rtl">
