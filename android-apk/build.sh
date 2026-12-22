@@ -555,6 +555,30 @@ fi
 
 ls -l "$(dirname "$APK_OUT")"
 
+# **التوقيع بـapksigner، مش اللي بيعمله gradle** (٢٢ ديسمبر ٢٠٢٦، مينا: «الحزمة تبدو غير صالحة»).
+# gradle وقّع v1 بس، وأندرويد ١١+ بيرفض v1 لوحده — يعني كل بناء من vc233 لـvc235 ما كانش بيتثبت
+# أصلًا. هنا: zipalign ثم apksigner بـv1+v2+v3، وبوابة ترفض النشر لو v2 أو v3 مش true.
+BUILD_TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -1)"
+if [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/apksigner" ]; then
+  "$BUILD_TOOLS/zipalign" -p -f 4 "$APK_OUT" "$APK_OUT.aligned"
+  "$BUILD_TOOLS/apksigner" sign \
+    --ks "$PINNED_KEYSTORE" --ks-pass "pass:$PINNED_STORE_PASSWORD" \
+    --key-pass "pass:$PINNED_KEY_PASSWORD" --ks-key-alias "$PINNED_KEY_ALIAS" \
+    --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+    --out "$APK_OUT.signed" "$APK_OUT.aligned"
+  mv "$APK_OUT.signed" "$APK_OUT"
+  rm -f "$APK_OUT.aligned"
+  echo "== apksigner verify =="
+  "$BUILD_TOOLS/apksigner" verify --print-certs -v "$APK_OUT"
+  "$BUILD_TOOLS/apksigner" verify -v "$APK_OUT" 2>/dev/null | grep -q "v2 scheme.*true" \
+    || { echo "::error::the APK has no v2 signature — Android 11+ will refuse it"; exit 1; }
+  "$BUILD_TOOLS/apksigner" verify -v "$APK_OUT" 2>/dev/null | grep -q "v3 scheme.*true" \
+    || { echo "::error::the APK has no v3 signature — Android 11+ will refuse it"; exit 1; }
+else
+  echo "::error::apksigner is missing from the build-tools: the APK would be v1-only and uninstallable"
+  exit 1
+fi
+
 # Print the certificate the APK actually carries, so two runs can be compared in the log without a
 # phone: the line has to read the same SHA-256 fingerprint every time.
 # Printing the certificate is a convenience, not part of the build: nothing in this block may fail
