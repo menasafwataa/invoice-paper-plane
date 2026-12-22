@@ -12,12 +12,24 @@ import { currentUserId } from "./session";
  */
 
 /** Rows per request. Small enough that a page is seconds even on a weak link. */
-const PAGE = 500;
+const PAGE = 300;
 /** One page may not hang: it fails and is retried. */
 const PAGE_TIMEOUT_MS = 20_000;
 const PAGE_RETRIES = 3;
-/** How many pages between two writes to the device. A kill loses at most this much. */
-const SAVE_EVERY_PAGES = 4;
+/**
+ * **الكتابة بتقلّ كل ما الليد يكبر** (٢٢ ديسمبر ٢٠٢٦). كان كل ٤ صفحات بيكتب المصفوفة المتراكمة
+ * كلها: على ١٠٧٣٤ فاتورة ده O(n²) على الـmain thread — آلاف الميجابايت مكتوبة، GC شغال على طول،
+ * وأندرويد بيقتل البرنامج. بقى: ٤ صفحات في الأول، وبعدين كل ما الليد يكبر الفاصل بيتضاعف لحد ٣٢
+ * صفحة. اللي بيضيع لو الجهاز قُتل = أقصى ٣٢ صفحة، والاستكمال بيكمّل من آخر صفحة محفوظة.
+ */
+const SAVE_EVERY_PAGES_FIRST = 4;
+const SAVE_EVERY_PAGES_MAX = 32;
+
+/** صفحة الحفظ الجاية: ٤، ١٢، ٢٨، ٦٠… (الفاصل بيتضاعف لحد ٣٢). */
+const nextSaveAt = (pages: number, step: number): { at: number; step: number } => {
+  const next = step >= SAVE_EVERY_PAGES_MAX ? SAVE_EVERY_PAGES_MAX : step * 2;
+  return { at: pages + next, step: next };
+};
 
 export interface LinesProgress {
   /** Lines in hand. */
@@ -139,6 +151,35 @@ async function fetchPage(afterId: string | null, shouldStop?: () => boolean): Pr
  * لحد ما حد يدوس تاني. على شبكة موبايل صفحة واحدة بتفشل عادي، والمفروض ما تكلّفش التنزيل كله.
  * مفيش أي مسح هنا: الصفوف اللي في الليد بتفضل زي ما هي، والـcursor ما بيتحركش إلا بعد صفحة نزلت.
  */
+/**
+ * **التنزيل بيسيب الشاشة للمستخدم** (٢٢ ديسمبر ٢٠٢٦، مينا: «تجميد على كل الشاشات»). الكتابة والقراءة
+ * على نفس المخزن، فالتنزيل الشغال في الخلفية بيقعد في سكة الشاشة. بقى: أي لمسة/تمرير/كتابة بتوقف
+ * التنزيل، وبيكمّل لما الجهاز يسكن ٣ ثواني — واللي نزل محفوظ زي ما هو.
+ */
+const QUIET_MS = 3_000;
+let lastTouchAt = 0;
+let watchedWindow: unknown = null;
+const markTouch = () => {
+  lastTouchAt = Date.now();
+};
+function watchTouches(): void {
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+  if (watchedWindow === window) return;
+  watchedWindow = window;
+  for (const event of ["pointerdown", "keydown", "wheel", "touchstart", "scroll"]) {
+    window.addEventListener(event, markTouch, { passive: true });
+  }
+}
+
+/** يستنى لحد ما الجهاز يسكن، وبردو بيسمع منه زرار الإيقاف. `true` = المستخدم وقف. */
+async function waitForQuiet(shouldStop?: () => boolean): Promise<boolean> {
+  while (Date.now() - lastTouchAt < QUIET_MS) {
+    if (shouldStop?.()) return true;
+    await sleep(500);
+  }
+  return shouldStop?.() === true;
+}
+
 async function fetchPageUntilItLands(
   afterId: string | null,
   shouldStop?: () => boolean,
@@ -176,6 +217,7 @@ export async function syncInvoiceLines(opts: {
   shouldStop?: () => boolean;
   fromScratch?: boolean;
 } = {}): Promise<{ rows: number; invoices: number; stopped: boolean }> {
+  watchTouches();
   const rows = opts.fromScratch ? [] : await rowsOf();
   // The mirror counts too, so the progress line and the badge above it never disagree.
   const carried = opts.fromScratch ? [] : await mirrorLineRows();
@@ -183,6 +225,8 @@ export async function syncInvoiceLines(opts: {
   const total = await serverCount();
   let pages = 0;
   let stopped = false;
+  let saveAt = SAVE_EVERY_PAGES_FIRST;
+  let saveStep = SAVE_EVERY_PAGES_FIRST;
   const report = (retrying = false) =>
     opts.onProgress?.({
       ...heldCount(rows, carried),
@@ -196,6 +240,10 @@ export async function syncInvoiceLines(opts: {
       stopped = true;
       break;
     }
+    if (await waitForQuiet(opts.shouldStop)) {
+      stopped = true;
+      break;
+    }
     const got = await fetchPageUntilItLands(cursor, opts.shouldStop, (waiting) => report(waiting));
     if (got.stopped) {
       stopped = true;
@@ -206,7 +254,12 @@ export async function syncInvoiceLines(opts: {
     rows.push(...page);
     cursor = String(page[page.length - 1]?.id ?? cursor ?? "");
     pages += 1;
-    if (pages % SAVE_EVERY_PAGES === 0) await save(rows);
+    if (pages >= saveAt) {
+      await save(rows);
+      const next = nextSaveAt(pages, saveStep);
+      saveAt = next.at;
+      saveStep = next.step;
+    }
     report();
     if (page.length < PAGE) break;
   }
