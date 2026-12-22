@@ -299,6 +299,23 @@ export interface WarmState {
  * that accepts the connection and says nothing was enough to freeze the download on a real phone
  * (Mena, 14 December 2026). Past this limit the step counts as failed, by name, and the walk goes on.
  */
+/**
+ * **سقف الخطوة، ومؤقّته بيتشال مهما حصل** (٢٢ ديسمبر ٢٠٢٦، مراجعة المدفوعات #٧): الخطوة اللي بتخلص
+ * قبل السقف كانت بتسيب مؤقّت شغال بيرفض وعد محدش بيستناه — وعد مرفوض بلا معالج، ومؤقّت زيادة مع كل
+ * خطوة. الـ`finally` بيضمن إن المؤقّت بيتشال في النجاح والفشل والسقف.
+ */
+export async function withStepDeadline<T>(work: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timed = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`step timeout: ${label}`)), ms);
+  });
+  try {
+    return await Promise.race([work, timed]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 const STEP_LIMIT_MS = 180_000;
 
 /**
@@ -687,12 +704,12 @@ export async function startWarmUp(
        * والدورة تتعاد من أولها في كل فتحة.
        */
       let timedOut = false;
-      await Promise.race([
-        step.ensure(qc, userId),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error(`step timeout: ${step.key}`)), limit),
-        ),
-      ]).catch((e: unknown) => {
+      /**
+       * **المؤقّت بيتشال في `finally`** (٢٢ ديسمبر ٢٠٢٦، مراجعة المدفوعات #٧): الخطوة اللي بتخلص قبل
+       * السقف كانت بتسيب مؤقّت شغال بيرفض وعد محدش بيستناه — وعد مرفوض بلا معالج، ومع كل خطوة
+       * مؤقّت زيادة. بيتشال دلوقتي في كل الحالات.
+       */
+      await withStepDeadline(step.ensure(qc, userId), limit, step.key).catch((e: unknown) => {
         /**
          * **أي سقف على خطوة ثقيلة/قابلة للاستكمال = تأجيل، مش فشل** (٢٠ ديسمبر ٢٠٢٦): الخطوة نفسها
          * بترمي «invoices list did not finish downloading» لما تعدّي سقفها الداخلي، والشرط القديم
