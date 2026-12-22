@@ -156,7 +156,14 @@ function InventoryBody() {
   const { data: team } = useSuspenseQuery(teamQuery());
   const qc = useQueryClient();
   const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
+  // **البحث بيتأخر ٢٥٠ مللي** (٢٢ ديسمبر ٢٠٢٦، مينا: القايمة بتتجمد وهو بيكتب «بداي»). كل حرف كان
+  // بيفلتر ٣٩٠ صنف ويرسمهم من الأول. الخانة بتتكتب فورًا، والفلترة بتتنفّذ بعد ما يبطّل كتابة.
+  const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearch(searchInput), 250);
+    return () => clearTimeout(timer);
+  }, [searchInput]);
   const [sort, setSort] = useState<StockSort>("newest");
   const [visible, setVisible] = useState(LIST_PAGE);
   const { low: lowParam } = Route.useSearch();
@@ -548,7 +555,7 @@ function InventoryBody() {
         </div>
       )}
       <div className="mt-3">
-        <SearchBox value={search} onChange={setSearch} placeholder={t("بحث عن صنف...")} />
+        <SearchBox value={searchInput} onChange={setSearchInput} placeholder={t("بحث عن صنف...")} />
       </div>
       <div className="mt-2">
         <p className="mb-1 text-[11px] text-muted-foreground">
