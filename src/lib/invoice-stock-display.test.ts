@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { Invoice, InvoiceItem } from "./types";
-import { applyInvoiceStockToDevice } from "./invoice-cache";
+import { applyInvoiceStockEdit, applyInvoiceStockToDevice } from "./invoice-cache";
 
 /**
  * **الكمية اللي على الشاشة تتحرك مع الفاتورة، مش بعد قراءة** (٢٢ ديسمبر ٢٠٢٦).
@@ -53,5 +53,25 @@ describe("كمية الصنف بعد الفاتورة", () => {
     qc.setQueryData(KEY, [{ id: "p4", qty: 7 }]);
     applyInvoiceStockToDevice(qc, invoice("sale_return"), [item("p4", 3)]);
     expect(qtyNow()).toBe(10);
+  });
+});
+
+describe("تعديل فاتورة محفوظة", () => {
+  it("بيع من ٣ لـ٥: بيتخصم ٢ بس مش ٥", () => {
+    qc.setQueryData(KEY, [{ id: "p9", qty: 100 }]);
+    applyInvoiceStockEdit(
+      qc,
+      invoice("sale"),
+      [item("p9", 3)],
+      invoice("sale"),
+      [item("p9", 5)],
+    );
+    expect(qtyNow()).toBe(98);
+  });
+
+  it("تعديل ما غيّرش الكمية: مفيش أي حركة", () => {
+    qc.setQueryData(KEY, [{ id: "p9", qty: 100 }]);
+    applyInvoiceStockEdit(qc, invoice("purchase"), [item("p9", 7)], invoice("purchase"), [item("p9", 7)]);
+    expect(qtyNow()).toBe(100);
   });
 });

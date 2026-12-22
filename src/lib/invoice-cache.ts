@@ -67,7 +67,30 @@ export function rememberInvoice(qc: QueryClient, invoice: Invoice): void {
  * — مفيش حساب تاني بالتوازي. وأول قراءة من السيرفر بتستبدل القايمة كلها، فمافيش جمع مزدوج.
  */
 export function applyInvoiceStockToDevice(qc: QueryClient, invoice: Invoice, items: InvoiceItem[]): void {
-  const delta = productDeltas(invoiceStockMovements(invoice, items));
+  applyStockDelta(qc, productDeltas(invoiceStockMovements(invoice, items)), invoice.warehouse_id ?? null);
+}
+
+/**
+ * **تعديل فاتورة محفوظة: الفرق بس** (٢٢ ديسمبر ٢٠٢٦). الكمية اللي في `products.qty` على الجهاز
+ * متضمّنة الفاتورة الأصلية خلاص؛ لو التعديل طبّق الكمية الجديدة كلها، السطر اللي اتغيّر من ٣ لـ٥
+ * كان بيزوّد ٥ بدل ٢. الحساب هنا = حركة الجديد ناقص حركة القديم، بنفس دالة الفاتورة.
+ */
+export function applyInvoiceStockEdit(
+  qc: QueryClient,
+  before: Invoice,
+  beforeItems: InvoiceItem[],
+  after: Invoice,
+  afterItems: InvoiceItem[],
+): void {
+  const oldDeltas = productDeltas(invoiceStockMovements(before, beforeItems));
+  const newDeltas = productDeltas(invoiceStockMovements(after, afterItems));
+  const delta = new Map<string, number>();
+  for (const [product, qty] of oldDeltas) delta.set(product, (delta.get(product) ?? 0) - qty);
+  for (const [product, qty] of newDeltas) delta.set(product, (delta.get(product) ?? 0) + qty);
+  applyStockDelta(qc, delta, after.warehouse_id ?? null);
+}
+
+function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseId: string | null): void {
   if (delta.size === 0) return;
   qc.setQueriesData<Product[]>({ queryKey: ["products"] }, (rows) => {
     if (!Array.isArray(rows)) return rows;
@@ -85,7 +108,7 @@ export function applyInvoiceStockToDevice(qc: QueryClient, invoice: Invoice, ite
     if (!Array.isArray(rows)) return rows;
     let touched = false;
     const next = rows.map((r) => {
-      if (r.warehouse_id !== (invoice.warehouse_id ?? null)) return r;
+      if ((r.warehouse_id ?? null) !== warehouseId) return r;
       const change = delta.get(r.product_id);
       if (!change) return r;
       touched = true;
