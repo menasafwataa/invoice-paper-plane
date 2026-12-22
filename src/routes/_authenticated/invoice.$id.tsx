@@ -217,7 +217,20 @@ function InvoiceDetail() {
    * the paper and the books disagreed and only the screen knew.
    */
   const localCopyNote = queuedEdit ? t("نسخة محلية — التعديل لسه ما اتبعتش للسيرفر") : undefined;
-  const invoiceRead = useQuery({ ...invoiceQuery(id), enabled: !isLocal });
+  /**
+   * **الفاتورة المحفوظة للتوّ بتتعرض من الكاش، مش بعد قراءة** (٢٢ ديسمبر ٢٠٢٦). الحفظ بيكتبها في
+   * `["invoice", id]` قبل ما الشاشة تتنقل؛ الشاشة كانت بتتجاهل الكاش وتستنى قراءة الجهاز، فالمستخدم
+   * يقف على «الفاتورة لسه بتتقرا من الجهاز…» على فاتورة عنده. `initialData` بيعرضها في نفس اللحظة،
+   * والقراءة بتكمل في الخلفية.
+   */
+  const invoiceCache = useQueryClient();
+  const cachedInvoice = invoiceCache.getQueryData<Invoice>(["invoice", id]);
+  // `placeholderData` مش `initialData`: بتتعرض فورًا وبتفضل تُقرأ في الخلفية (بسقفها).
+  const invoiceRead = useQuery({
+    ...invoiceQuery(id),
+    enabled: !isLocal,
+    ...(cachedInvoice ? { placeholderData: cachedInvoice } : {}),
+  });
 
   /**
    * **سطر الانتظار بيتقال مرة واحدة للفاتورة الواحدة، وبعد ثانيتين ما بيرجعش** (٢١ ديسمبر ٢٠٢٦، مينا:

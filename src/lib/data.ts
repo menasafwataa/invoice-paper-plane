@@ -2534,7 +2534,13 @@ export const invoiceQuery = (id: string) =>
       // at all was downloaded on this phone.
       const notHere = async (): Promise<InvoiceOfflineError> =>
         new InvoiceOfflineError((await readLinesMirror()) ? "older" : "missing");
-      const saved = await onDevice();
+      /**
+       * **قراءة الجهاز ليها سقف ثانية واحدة** (٢٢ ديسمبر ٢٠٢٦، سكرين شوت مينا: «الفاتورة لسه بتتقرا
+       * من الجهاز…» وقفت على فاتورة ١١٧٠ ج.م). المفتاح `invoice:<id>` سريع، لكن لو مش مكتوب
+       * (فاتورة اتكتبت للتوّ ونسختها لسه ما نزلتش) الكود كان بيروح لمرآة البنود **كلها** — ١٤ ميجا.
+       * اللي عدّى الثانية، الشاشة بتكمّل بالكاش أو بالسيرفر بدل ما تعلّق.
+       */
+      const saved = await withDeadline(onDevice(), 1_000);
       if (saved) {
         servedFromDevice.add(id);
         return saved;

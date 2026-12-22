@@ -9,11 +9,25 @@ import { useEffect, useState } from "react";
  * هنا العدّ بيبدأ مرة واحدة لكل مفتاح (معرّف الفاتورة): بعد `ms` الشاشة بتعرف إن المفتاح ده خلص
  * وقته، وما بترجعش تستنى تاني لنفس المفتاح. مفتاح جديد (فاتورة تانية) بيبدأ عدّ جديد.
  */
+/**
+ * **اللي خلص وقته بيفضل خلص**: الحالة كانت في الكومبوننت، فأي إعادة تركيب للشاشة (remount) بتصفّر
+ * العدّ وترجّع سطر «لسه بتتقرا» من الأول — وده اللي خلّاه يفضل للأبد مع مينا (٢٢ ديسمبر ٢٠٢٦).
+ * المفاتيح اللي خلص وقتها بتتسجل هنا، والشاشة ما ترجعش تستنى نفس الفاتورة تاني.
+ */
+const expiredKeys = new Set<string>();
+
 export function useReadTimeout(key: string, ms = 2000): boolean {
-  const [expiredFor, setExpiredFor] = useState<string | null>(null);
+  const [done, setDone] = useState(() => expiredKeys.has(key));
   useEffect(() => {
-    const timer = setTimeout(() => setExpiredFor(key), ms);
+    if (expiredKeys.has(key)) {
+      setDone(true);
+      return;
+    }
+    const timer = setTimeout(() => {
+      expiredKeys.add(key);
+      setDone(true);
+    }, ms);
     return () => clearTimeout(timer);
   }, [key, ms]);
-  return expiredFor === key;
+  return done || expiredKeys.has(key);
 }
