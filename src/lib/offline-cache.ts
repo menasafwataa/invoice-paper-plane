@@ -1260,8 +1260,12 @@ export async function readLinesMirror(userId?: string | null): Promise<LinesMirr
     if (!Array.isArray(v?.rows)) return undefined;
     // Unscoped (older version) or from another company / epoch: not served. The next fetch rebuilds it.
     if (v.scope !== scopeNow) return undefined;
-    // **ميرور نزل بأعمدة قديمة**: ما يتخدمش، والتنزيل يعيد بناءه (وإلا أرقام العروض تفضل صفر).
-    if ((v as { schema?: string }).schema !== LINES_SCHEMA) return undefined;
+    /**
+     * **ميرور نزل بأعمدة قديمة**: ما يتخدمش عشان التنزيل يعيد بناءه بأرقام العروض.
+     * **بس في الوضع المحلي مفيش تنزيل خالص** (`warmup.ts`: البنود ما بتنسحبش في الوضع المحلي)، فلو
+     * رفضناه هنا الميرور يضيع بلا بديل. القاعدة: نرفضه **بس** لما يكون فيه تنزيل ممكن.
+     */
+    if ((v as { schema?: string }).schema !== LINES_SCHEMA && !isLocalOnly()) return undefined;
     if (Number.isFinite(stamp)) parsedLines = { uid, savedAt: stamp, mirror: v };
     // بطاقة قديمة/ناقصة: تتصلّح من النص اللي اتقرا دلوقتي، فالنداء الجاي يبقى رخيص.
     if (!meta || !Number.isFinite(stamp) || meta.savedAt !== stamp) {
