@@ -52,7 +52,7 @@ import type { AppSettings } from "@/lib/types";
 import { isNetworkFailure, isOnline, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { writeOrQueue } from "@/lib/write-queue";
 import { dropPendingLogo, getPendingLogo, putPendingLogo } from "@/lib/pending-logo";
-import { rememberPendingLogoFile, setPendingLogo } from "@/lib/share";
+import { rememberPendingLogoFile, setPendingLogo, shareOrDownloadFile } from "@/lib/share";
 import {
   getLogoSize,
   getPaper,
@@ -452,18 +452,42 @@ function CrashLogBlock() {
         <div className="mb-2 rounded-xl border border-border p-2 text-xs">
           <div className="mb-1 flex items-center justify-between gap-2">
             <span className="font-semibold">{t("قياسات الشاشات")}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                void navigator.clipboard
-                  .writeText(screenCostText())
-                  .then(() => toast.success(t("اتنسخ")))
-                  .catch(() => toast.error(t("تعذر النسخ — اكتب الرسالة من الشاشة")));
-              }}
-            >
-              {t("انسخ")}
-            </Button>
+            <div className="flex items-center gap-1">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  void navigator.clipboard
+                    .writeText(screenCostText())
+                    .then(() => toast.success(t("اتنسخ")))
+                    .catch(() => toast.error(t("تعذر النسخ — اكتب الرسالة من الشاشة")));
+                }}
+              >
+                {t("انسخ")}
+              </Button>
+              {/*
+                **مشاركة القياس** (٢٢ ديسمبر ٢٠٢٦): النسخ لوحده ما بيفيدش من على الموبايل. الزرار ده
+                بيبعت نفس النص على واتساب/أي حاجة — عشان الأرقام توصل من جهازه هو، مش تقدير من عندنا.
+              */}
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const text = screenCostText();
+                  if (!text) {
+                    toast.error(t("مفيش قياسات لسه — افتح كام شاشة وجرّب"));
+                    return;
+                  }
+                  void shareOrDownloadFile(new File([text], "screen-cost.txt", { type: "text/plain" }))
+                    .then((how) => {
+                      if (how === "downloaded") toast.success(t("تم تنزيل الملف"));
+                    })
+                    .catch(() => toast.error(t("تعذر الإرسال — جرّب «انسخ»")));
+                }}
+              >
+                {t("شارك")}
+              </Button>
+            </div>
           </div>
           <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10px]" dir="ltr">
             {readScreenCost()
