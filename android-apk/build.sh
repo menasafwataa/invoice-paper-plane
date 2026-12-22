@@ -579,6 +579,12 @@ else
   exit 1
 fi
 
+# **اسم الملف بيحمل الإصدار** (٢٢ ديسمبر ٢٠٢٦، مينا: «الحزمة غير صالحة» وكروم كان بينزّل
+# `app-release (3).apk`). اسم ثابت = تنزيلات متراكمة بنفس الاسم، ومينا بيدوس على القديمة.
+NAMED_APK="$(dirname "$APK_OUT")/mandoub-${VERSION_NAME}-vc${VERSION_CODE}.apk"
+cp "$APK_OUT" "$NAMED_APK"
+echo "named artifact: $NAMED_APK"
+
 # Print the certificate the APK actually carries, so two runs can be compared in the log without a
 # phone: the line has to read the same SHA-256 fingerprint every time.
 # Printing the certificate is a convenience, not part of the build: nothing in this block may fail
