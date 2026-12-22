@@ -244,7 +244,12 @@ function ProductsPageBody() {
       name: form.name.trim(),
       code: form.code.trim() || null,
       unit: form.unit.trim() || "قطعة",
-      cost_price: parseNumber(form.cost_price),
+      /**
+       * **التكلفة ما تتبعتش خالص لو مش مسموح** (٢٢ ديسمبر ٢٠٢٦): الخانة مخفية عن المندوب وعمود
+       * `cost_price` مش بينزل على جهازه، فكان بيتبعت `0` — وأي تعديل اسم من مندوب كان **بيمسح
+       * تكلفة الصنف** على السيرفر. مش بنبعته، فالصف بيسيب قيمته زي ما هي.
+       */
+      ...(showCost ? { cost_price: parseNumber(form.cost_price) } : {}),
       sale_price: parseNumber(form.sale_price),
       qty: parseNumber(form.qty),
       min_qty: parseNumber(form.min_qty),

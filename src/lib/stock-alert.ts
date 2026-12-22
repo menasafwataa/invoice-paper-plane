@@ -19,7 +19,12 @@ export function stockAlertCounts(
 ): StockAlertCounts {
   const counts: StockAlertCounts = { out: 0, low: 0, negative: 0 };
   for (const p of products) {
-    if ((Number(p.qty) || 0) < 0) counts.negative += 1;
+    // **الصنف السالب مش «خلص» كمان** (٢٢ ديسمبر ٢٠٢٦): كان بيتعدّ في الاتنين، فالسطر يقول
+    // «١ سالب · ١ خلص» وهو صنف واحد. السالب ليه عدّاده، والخلص والمنخفض ليهم عدّادهم.
+    if ((Number(p.qty) || 0) < 0) {
+      counts.negative += 1;
+      continue;
+    }
     const alert = stockAlert(p);
     if (alert === "out") counts.out += 1;
     else if (alert === "low") counts.low += 1;
