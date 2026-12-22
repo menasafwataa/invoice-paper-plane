@@ -6,6 +6,7 @@ import { getDir, getLang, t } from "./i18n";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
 import { getPaper as storedPaper, pageCss, paperWidthPx, printableWidthMm, pxToMm, type Paper } from "./print-settings";
+import { withDeadline } from "./offline-errors";
 
 /** A document can ask for a specific paper (the invoice PDF is always A4); otherwise the device setting applies. */
 let paperOverride: Paper | null = null;
@@ -1521,10 +1522,19 @@ async function inlineImages(root: HTMLElement): Promise<void> {
     images.map(async (img) => {
       const src = img.getAttribute("src") ?? "";
       if (!src || src.startsWith("data:")) return;
+      // **الصورة اللي على الجهاز الأول، والشبكة بسقف** (٢٢ ديسمبر ٢٠٢٦، مينا: «المشاركة بتاخد
+      // ٢٠ ثانية»). `await fetch(src)` كان بلا مهلة: لوجو مش متخزّن = المشاركة واقفة على نت ضعيف.
+      const keptFirst = logoBytes.get(src);
+      if (keptFirst) {
+        img.src = keptFirst;
+        await img.decode?.().catch(() => undefined);
+        return;
+      }
       try {
-        const response = await fetch(src, { mode: "cors", credentials: "omit" });
-        if (!response.ok) throw new Error(`status ${response.status}`);
-        const blob = await response.blob();
+        const response = await withDeadline(fetch(src, { mode: "cors", credentials: "omit" }), 1_500);
+        if (!response || !response.ok) throw new Error("logo did not arrive");
+        const blob = await withDeadline(response.blob(), 1_500);
+        if (!blob) throw new Error("logo bytes did not arrive");
         const dataUrl = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onload = () => resolve(String(reader.result));
