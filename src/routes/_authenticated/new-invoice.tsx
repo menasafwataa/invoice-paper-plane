@@ -1,6 +1,7 @@
 import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { renderTrace } from "@/lib/render-trace";
 import { noteScreenCost } from "@/lib/screen-cost";
 import { toast } from "sonner";
 import {
@@ -386,6 +387,9 @@ function NewInvoice() {
   const serverSuppliers = suppliersQuery.data ?? [];
   const customers = useMemo(() => applyQueuedPartyWrites(serverCustomers, pendingWrites, "customers"), [serverCustomers, pendingWrites]);
   const suppliers = useMemo(() => applyQueuedPartyWrites(serverSuppliers, pendingWrites, "suppliers"), [serverSuppliers, pendingWrites]);
+  // قياس خطوات الرسم: بيسجّل وقت كل خطوة لما الرسم يعدّي ٥٠٠ مللي (render-trace).
+  const rt = renderTrace("new-invoice");
+  rt.mark("parties");
   /**
    * **من الكاش بس — مش اشتراك** (٢٠ ديسمبر ٢٠٢٦): `useQuery(invoicesQuery())` هنا كان بيخلي شاشة
    * الإدخال تشترك في القايمة كلها، وعلى جهاز بلا نسخة كاملة بيبدأ تنزيل ~٢٠ ميجا في الذاكرة —
@@ -511,6 +515,7 @@ function NewInvoice() {
     () => (source ? [source, ...returnsOfSource, ...queuedReturnsOfSource] : invoices),
     [source, returnsOfSource, queuedReturnsOfSource, invoices],
   );
+  rt.mark("invoices+lines");
   // Converting a quotation: same party/items/discount/extras as a brand-new invoice draft.
   const quoting = quote ? (quotations.find((q) => q.id === quote) ?? null) : null;
   // An order being invoiced: same customer and lines, and the type is picked here in «دفع».
@@ -613,6 +618,7 @@ function NewInvoice() {
     () => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])),
     [products],
   );
+  rt.mark("costs");
 
   /**
    * The cost frozen onto a sale line at the moment it is saved: the item's cost today, scaled to the
@@ -638,6 +644,7 @@ function NewInvoice() {
     lastCost.current = now;
     const took = typeof performance !== "undefined" ? Math.round(performance.now() - renderStart.current) : 0;
     noteScreenCost("new-invoice", `بنود ${items.length} · رسم ${took}ms`);
+    rt.flush(took);
   });
 
   const [items, setItems] = useState<InvoiceItem[]>(() => {
@@ -901,6 +908,7 @@ function NewInvoice() {
     () => new Map(products.map((p) => [p.id, { unit: p.unit }])),
     [products],
   );
+  rt.mark("promo");
   // The local day, not the UTC one: between midnight and 2 AM in Cairo `toISOString` still says
   // yesterday, so a new invoice defaulted to yesterday and the quantity promotions were checked
   // against yesterday's dates.
@@ -1333,6 +1341,7 @@ function NewInvoice() {
   // Re-read when a lookup lands, so a price written on this screen is on the next render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const storedPrices = useMemo(() => allStoredPurchasePrices(selected?.name ?? null), [otherPrices, selected?.name]);
+  rt.mark("prices");
   const [lastPick, setLastPick] = useState<{ id: string; name: string } | null>(null);
   const { data: pickedLines, isError: pickedLinesFailed } = useQuery({
     queryKey: ["purchase_lines_pick", lastPick?.id],
@@ -1419,6 +1428,7 @@ function NewInvoice() {
     () => productMatches.filter((p) => !isStopped(p)),
     [productMatches],
   );
+  rt.mark("search");
   // A typed name that reads the same as one item (ة/ه, ي/ى, alef forms) is that item, never a new
   // one: otherwise the invoice creates a twin and the sale is not linked to the item's cost.
   const productsMissing = useNotLoaded("products");
