@@ -305,7 +305,10 @@ export async function verifyCodeWith(
         "الكود غلط أو متعدّل، أو معمول لجهاز تاني. راجع الحروف والأرقام، واتأكد إن البصمة اللي بعتها هي بصمة الجهاز ده.",
     };
   }
-  if (new Date(`${expires}T23:59:59`).getTime() < Date.now()) {
+  // **نفس الوقت اللي الترخيص بيتحاسب بيه** (٢٢ ديسمبر ٢٠٢٦، مراجعة #١٧): هنا كان `Date.now()`،
+  // فكود بيخلص وهو على جهاز ساعته ورا كان بيعدّي من هنا، وبعدها `isPaid()` تقفله — قرارين متضادين
+  // على نفس الكود. `effectiveNow()` = ساعة الجهاز أو أرضية السيرفر لو أعلى.
+  if (new Date(`${expires}T23:59:59`).getTime() < effectiveNow()) {
     return {
       ok: false,
       reason: `الكود ده انتهت صلاحيته في ${formatDateLong(expires)}. محتاج كود جديد.`,
@@ -620,5 +623,5 @@ export function licenseProblemText(kind: LicenseProblem): string {
 
 /** أيام فاضلة على الانتهاء، سالب لو انتهى. */
 export function daysLeft(lic: License): number {
-  return Math.ceil((new Date(`${lic.expires}T23:59:59`).getTime() - Date.now()) / 86400000);
+  return Math.ceil((new Date(`${lic.expires}T23:59:59`).getTime() - effectiveNow()) / 86400000);
 }
