@@ -8,7 +8,7 @@ import { computeRepScope, currentRepScope, filterRowsForRep, roleOnDevice, saveR
 import { warmLogo } from "./share";
 import { effectiveLogoPath, shouldCarryOverLogo } from "./company-logo";
 import { cairoDay } from "./cairo-time";
-import { rememberStockLog } from "./stock-log-mirror";
+import { rememberPendingStockMovement, rememberStockLog } from "./stock-log-mirror";
 import {
   FIGURE_WAIT_MS,
   NO_DEADLINE,
@@ -3242,7 +3242,10 @@ export async function recordOpeningStock(productId: string, qty: number): Promis
   if (!(amount > 0)) return;
   const row = movementRow({ productId, before: 0, after: amount, kind: "opening" });
   if (!row) return;
-  await writeOrQueue({ op: "stock_movement", args: row }).catch((e) => logBoundaryError(e, "recordOpeningStock"));
+  // المعرّف بيتولد هنا عشان السجل على الجهاز يعرف يشيل علامة `pending` لما الحركة ترفع.
+  const clientId = newId();
+  void rememberPendingStockMovement(row, clientId);
+  await writeOrQueue({ op: "stock_movement", args: row, clientId }).catch((e) => logBoundaryError(e, "recordOpeningStock"));
 }
 
 /** Creates products typed directly in an invoice; returns their ids by name. */

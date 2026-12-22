@@ -20,7 +20,7 @@ vi.mock("@/lib/offline-cache", () => ({
 }));
 vi.mock("@/lib/session", () => ({ currentUserId: async () => "u1" }));
 
-import { rememberStockLog, STOCK_LOG_CAP } from "./stock-log-mirror";
+import { clearPendingStockLog, rememberPendingStockMovement, rememberStockLog, STOCK_LOG_CAP } from "./stock-log-mirror";
 
 const row = (id: string, created_at: string) => ({ id, created_at, delta: 1, product_id: "p1" });
 
@@ -59,5 +59,29 @@ describe("سجل الحركات على الجهاز", () => {
     writes.length = 0;
     await rememberStockLog([{ created_at: "2026-12-01T10:00:00Z" } as never]);
     expect(writes).toHaveLength(0);
+  });
+});
+
+describe("الحركة اللي على الجهاز والنت واقع", () => {
+  it("بتدخل السجل فورًا بعلامة pending، والعلامة بتتشال لما ترفع", async () => {
+    store.clear();
+    writes.length = 0;
+    await rememberPendingStockMovement({ delta: 5, product_id: "p1" }, "q-1");
+    const before = store.get("stock_movements") as Array<{ id: string; pending?: boolean }>;
+    expect(before).toHaveLength(1);
+    expect(before[0]).toMatchObject({ id: "q-1", pending: true });
+    await clearPendingStockLog("q-1");
+    const after = store.get("stock_movements") as Array<{ id: string; pending?: boolean }>;
+    expect(after).toHaveLength(1);
+    expect(after[0].pending).toBeUndefined();
+  });
+
+  it("الحركة المعلّقة ما بتمسحش اللي اتأكد قبله", async () => {
+    store.clear();
+    writes.length = 0;
+    await rememberStockLog([row("m1", "2026-12-01T10:00:00Z")]);
+    await rememberPendingStockMovement({ delta: 2 }, "q-2");
+    const saved = store.get("stock_movements") as Array<{ id: string; pending?: boolean }>;
+    expect(saved.map((r) => r.id).sort()).toEqual(["m1", "q-2"]);
   });
 });

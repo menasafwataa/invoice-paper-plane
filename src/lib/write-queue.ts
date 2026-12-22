@@ -1,3 +1,4 @@
+import { clearPendingStockLog } from "./stock-log-mirror";
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, cancelOrder, deleteCategoryRow, deleteInvoice, deleteOrder, deletePriceList,
@@ -362,7 +363,12 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
     case "visit": return addVisit(w.args, clientId);
     // The log line is written with the change, so a count made in a shop with no signal leaves its
     // trace too - and the clientId makes a replay land on the same row.
-    case "stock_movement": return saveStockMovement({ ...w.args, id: clientId });
+    case "stock_movement": {
+      const landed = await saveStockMovement({ ...w.args, id: clientId });
+      // وصلت: علامة «مش متأكد» بتتشال من سجل الجهاز.
+      void clearPendingStockLog(clientId);
+      return landed;
+    }
     case "stock_count": {
       // إعادة الإرسال بعد رد ضايع ما تطبّقش الجرد تاني: الفرق بيتحسب من الرقم اللي في القاعدة،
       // فتطبيقه مرتين بيبعّد الكمية عن الواقع بالفرق كله من غير أي رسالة. صف الحركة بيتكتب بنفس
