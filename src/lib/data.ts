@@ -1,3 +1,4 @@
+import { permissionAllowedOnDevice } from "./permissions-api";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { saveErrorKind, saveErrorMessage } from "./save-errors";
@@ -266,7 +267,13 @@ export const productsQuery = () =>
         return Array.isArray(local) ? local : [];
       }
       const owner = roleOnDevice(uid) === "owner";
-      const allowed = owner || allowsOnDevice(uid, "purchase_cost");
+      /**
+       * **مصدر الصلاحية الحيّ** (٢٢ ديسمبر ٢٠٢٦): `allowsOnDevice` كانت بتقرا كاش
+       * (`permissions-v1:`) محدش بيكتبه — فكل مستخدم مش مالك كان بيتحرم من التكلفة، والأرباح تطلع
+       * «مش معروف». `permissionAllowedOnDevice` بتقرا اللي `refreshMyPermissions` بيكتبه فعلًا
+       * وبتحسب الدور كمان.
+       */
+      const allowed = owner || permissionAllowedOnDevice(uid, "purchase_cost");
       const cols = (allowed
         ? PRODUCT_DOWNLOAD_COLS
         : PRODUCT_DOWNLOAD_COLS.split(",")
