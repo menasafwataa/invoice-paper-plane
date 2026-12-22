@@ -42,6 +42,32 @@ const countInvoices = (rows: LineRow[]): number => {
   return ids.size;
 };
 
+/**
+ * The one counter for «بنود كام فاتورة على الجهاز».
+ *
+ * The screen counted this twice: once from the device (`linesOnDevice`, which knows about the
+ * reports mirror) and once from the download's own progress (`countInvoices`, which only knows the
+ * downloader's copy). A phone that already held the year read «من الموبايل ٣٤٠ فاتورة» above a
+ * progress line saying «بنود ٠ فاتورة» — two numbers for the same thing, so neither was trusted.
+ * Both call sites go through here now, so there is one rule: the downloader's copy if it has rows,
+ * otherwise the mirror.
+ */
+const heldCount = (rows: LineRow[], carried: LineRow[]): { rows: number; invoices: number } => {
+  const use = rows.length ? rows : carried;
+  return { rows: use.length, invoices: countInvoices(use) };
+};
+
+/** The reports mirror's lines, shaped like `invoice_items` rows so one counter reads both. */
+const mirrorLineRows = async (): Promise<LineRow[]> => {
+  const mirror = await readLinesMirror().catch(() => undefined);
+  const out: LineRow[] = [];
+  for (const inv of mirror?.rows ?? []) {
+    const id = String(inv.id);
+    for (const _ of inv.invoice_items ?? []) out.push({ id, invoice_id: id });
+  }
+  return out;
+};
+
 const save = async (rows: LineRow[]): Promise<void> => {
   const uid = await currentUserId();
   if (!uid) return;
@@ -104,11 +130,13 @@ export async function syncInvoiceLines(opts: {
   fromScratch?: boolean;
 } = {}): Promise<{ rows: number; invoices: number; stopped: boolean }> {
   const rows = opts.fromScratch ? [] : await rowsOf();
+  // The mirror counts too, so the progress line and the badge above it never disagree.
+  const carried = opts.fromScratch ? [] : await mirrorLineRows();
   let cursor = rows.length ? String(rows[rows.length - 1]?.id ?? "") || null : null;
   const total = await serverCount();
   let pages = 0;
   let stopped = false;
-  opts.onProgress?.({ rows: rows.length, invoices: countInvoices(rows), total, done: false });
+  opts.onProgress?.({ ...heldCount(rows, carried), total, done: false });
   for (;;) {
     if (opts.shouldStop?.()) {
       stopped = true;
@@ -120,11 +148,12 @@ export async function syncInvoiceLines(opts: {
     cursor = String(page[page.length - 1]?.id ?? cursor ?? "");
     pages += 1;
     if (pages % SAVE_EVERY_PAGES === 0) await save(rows);
-    opts.onProgress?.({ rows: rows.length, invoices: countInvoices(rows), total, done: false });
+    opts.onProgress?.({ ...heldCount(rows, carried), total, done: false });
     if (page.length < PAGE) break;
   }
   await save(rows);
-  const result = { rows: rows.length, invoices: countInvoices(rows), stopped };
+  const held = heldCount(rows, carried);
+  const result = { rows: held.rows, invoices: held.invoices, stopped };
   opts.onProgress?.({ ...result, total, done: true });
   return result;
 }
@@ -139,17 +168,6 @@ export async function syncInvoiceLines(opts: {
  */
 export async function linesOnDevice(): Promise<{ rows: number; invoices: number }> {
   const rows = await rowsOf();
-  if (rows.length) return { rows: rows.length, invoices: countInvoices(rows) };
-  const mirror = await readLinesMirror().catch(() => undefined);
-  const mirrorRows = mirror?.rows ?? [];
-  // The mirror is a list of invoices with their lines, so the invoice is the row's own id here -
-  // `invoice_id` is on a line, not on the invoice it belongs to.
-  let lines = 0;
-  const invoices = new Set<string>();
-  for (const inv of mirrorRows) {
-    const items = inv.invoice_items ?? [];
-    if (items.length) invoices.add(String(inv.id));
-    lines += items.length;
-  }
-  return { rows: lines, invoices: invoices.size };
+  // The mirror is only read when the downloader's own copy is empty - same rule as `heldCount`.
+  return heldCount(rows, rows.length ? [] : await mirrorLineRows());
 }
