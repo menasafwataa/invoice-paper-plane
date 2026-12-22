@@ -50,6 +50,25 @@ async function compute(): Promise<{ rows: Row[]; negatives: number; total: numbe
 export function StockReconcilePreview() {
   const [data, setData] = useState<{ rows: Row[]; negatives: number; total: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+  /**
+   * **«انسخ الأرقام»** (٢٢ ديسمبر ٢٠٢٦): الجدول ده هو اللي بيتقارن بجرد مينا، وقاعدة البيانات مش
+   * موصولة، فبدل صورة تُقرا بالعين، نص واحد يتبعت زي ما هو.
+   */
+  const copyNumbers = async () => {
+    if (!data) return;
+    const text = [
+      `أصناف ${data.total} · مختلفة ${data.rows.length} · سالبة ${data.negatives}`,
+      ...data.rows.map((r) => `${r.name}: على الجهاز ${formatQty(r.current)} · من المستندات ${formatQty(r.computed)} · الفرق ${formatQty(r.delta)}`),
+    ].join("\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      /* التخزين رفض النسخ: الجدول على الشاشة زي ما هو */
+    }
+  };
   const run = async () => {
     setBusy(true);
     try {
@@ -66,9 +85,14 @@ export function StockReconcilePreview() {
           "بين كل صنف: الرصيد اللي على الجهاز، والرصيد اللي بتقوله مستنداته (فواتير ومرتجعات). الاستيراد دخّل الأصناف بصفر، فالفروق هنا هي أثر الفواتير القديمة. مفيش أي تعديل اتعمل.",
         )}
       </p>
-      <Button className="mt-2" size="sm" disabled={busy} onClick={() => void run()}>
-        {busy ? t("بيحسب…") : t("احسب")}
-      </Button>
+      <div className="mt-2 flex gap-2">
+        <Button size="sm" disabled={busy} onClick={() => void run()}>
+          {busy ? t("بيحسب…") : t("احسب")}
+        </Button>
+        <Button size="sm" variant="outline" disabled={!data} onClick={() => void copyNumbers()}>
+          {copied ? t("اتنسخ") : t("انسخ الأرقام")}
+        </Button>
+      </div>
       {data && (
         <>
           <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl bg-secondary/40 p-3 text-xs">
