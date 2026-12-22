@@ -121,8 +121,28 @@ fi
 echo "== building the web app =="
 # **npm بس** (٢١ ديسمبر ٢٠٢٦): مفيش `bun` في المسار خالص. `npm ci` من الـlockfile، ولو القفل مش
 # متزامن بنكمّل بـ`npm install` وبنقول كده في السجل بدل ما البناء يقع على أداة واحدة.
+#
+# **البصمة تمنع بناء على مكتبات قديمة** (٢٢ ديسمبر ٢٠٢٦): `npm ci` كل بناء كان بياخد ٢٠ دقيقة
+# (بيمسح node_modules ويعيد التنزيل). بنخزّن sha256 بتاع `package-lock.json` في `.deps-stamp` جوه
+# `node_modules`؛ لو مطابق، المكتبات دي هي بتاعة نفس القفل بالظبط ونعدّي. أي اختلاف في القفل (أو
+# ستامب ناقص) ⇒ `npm ci` عادي.
+deps_stamp() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum package-lock.json | cut -d' ' -f1
+  else
+    shasum -a 256 package-lock.json | cut -d' ' -f1
+  fi
+}
 if command -v npm >/dev/null 2>&1; then
-  npm ci --no-audit --no-fund || npm install --no-audit --no-fund
+  want=""
+  [ -f package-lock.json ] && want="$(deps_stamp)"
+  have="$(cat node_modules/.deps-stamp 2>/dev/null || true)"
+  if [ -d node_modules ] && [ -n "$want" ] && [ "$want" = "$have" ]; then
+    echo "== deps: node_modules matches package-lock.json ($want) - npm ci skipped =="
+  else
+    npm ci --no-audit --no-fund --prefer-offline || npm install --no-audit --no-fund --prefer-offline
+    [ -n "$want" ] && printf '%s\n' "$want" > node_modules/.deps-stamp
+  fi
 else
   echo "::error::npm is not available on this runner"
   exit 1
