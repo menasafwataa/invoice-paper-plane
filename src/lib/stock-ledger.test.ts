@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { balancesFromMovements, movementsForInvoice, movementsForReturn, openingMovements, reconcileBalances, reversalOf } from "./stock-movements";
+import { balancesFromMovements, movementsForInvoice, movementsForReturn, openingMovements, reconcileBalances, reversalOf } from "./stock-ledger";
 
 /**
  * **سجل الحركات** (٢٢ ديسمبر ٢٠٢٦): الرصيد = مجموع الحركات، وكل مستند بيتسجل مرة واحدة،
@@ -60,7 +60,7 @@ describe("المعامل والمرتجع والافتتاحي", () => {
   });
 
   it("مرتجع جزئي بيعكس الجزء بس", () => {
-    const buy = movementsForInvoice({ docId: "inv1", invoiceType: "purchase", items: [{ product_id: "p1", qty: 10, unit_factor: 1 }], at: "t1", sign: 1 });
+    const buy = movementsForInvoice({ docId: "inv1", invoiceType: "purchase", items: [{ product_id: "p1", qty: 10, unit: "علبة", unit_factor: 1 }], at: "t1", sign: 1 });
     const back = movementsForReturn({ original: buy, docId: "ret2", at: "t2", baseQtyByProduct: new Map([["p1", 4]]) });
     expect(balancesFromMovements([...buy, ...back]).get("p1")).toBe(6);
   });
