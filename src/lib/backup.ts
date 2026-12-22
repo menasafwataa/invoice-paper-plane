@@ -368,6 +368,9 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
   const withIds = withStableIds(backup);
   for (const key of Object.keys(backup)) delete backup[key];
   Object.assign(backup, withIds);
+  // نفس الطابور ونفس الشكل في النسختين: نسخة السيرفر كانت بتطلع من غير المستندات اللي لسه ما
+  // اترفعتش، وملف بيشبه الكامل وهو ناقص هو اللي ضيّع شغل اليوم.
+  const pendingUnread = await attachPending(backup);
 
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
@@ -388,7 +391,8 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
     skipped,
     device,
     missing,
-    complete: device.length === 0 && missing.length === 0,
+    complete: device.length === 0 && missing.length === 0 && !pendingUnread,
+    ...(pendingUnread ? { pending_unread: true } : {}),
   };
   return backup;
 }
@@ -555,19 +559,48 @@ async function withPageDeadline<T extends { abortSignal?: (s: AbortSignal) => T 
   }
 }
 
+/**
+ * المستندات اللي لسه ما اترفعتش: كانت **غايبة عن الملف** لأن الملف بيقرا مرايا الجهاز بس،
+ * والمستند اللي اتعمل أوفلاين بيفضل في الطابور مش في المرايا. ملف من غيرهم بيضيّع شغل اليوم اللي
+ * اتعمل من غير نت — وهو كمان الفرق الوحيد بين أرقام الشاشة وأرقام السيرفر.
+ *
+ * بيتحفظ **للقراءة بس** (`_pending`)، والاسترجاع بيتخطاه: إعادة رفع مستندات من ملف قديم قرار
+ * منفصل. ونسختين من الملف (الجهاز والسيرفر) بيشيلوه بنفس الشكل من الدالة دي — شكلين لنفس الحاجة
+ * معناهم إن اللي بيقرا الملف لازم يعرف مين اللي كتبه.
+ *
+ * بترجّع `true` لما الطابور مش مقروء: الملف بيتعلّم ناقص، والشاشة بتقول كده بدل ما تعلن نجاح.
+ */
+async function attachPending(backup: Record<string, unknown>): Promise<boolean> {
+  try {
+    // من الجهاز بس: `lastUserId` بيسأل Supabase لما التخزين فاضي، ونسخة الجهاز ممنوع تنادي الشبكة.
+    const uid = await lastUserId();
+    const queued = uid ? readQueue(uid) : [];
+    const pendingWrites = uid ? readWrites(uid) : [];
+    if (queued.length || pendingWrites.length) {
+      backup["_pending"] = { at: new Date().toISOString(), invoices: queued, writes: pendingWrites };
+    }
+    return false;
+  } catch {
+    // الطابور مش مقروء. الملف بيمشي (نسخة ناقصة أحسن من مفيش نسخة)، **بس بيتعلّم ناقص**:
+    // ملف بيشبه الكامل وفيه مستندات ناقصة أخطر من مفيش ملف — اللي بيرجّعه بيثق فيه.
+    return true;
+  }
+}
+
 export async function backupFile(onProgress?: (p: BackupProgress) => void): Promise<BackupResult> {
   const backup = await buildBackup(onProgress);
   const meta = backup["_meta"] as
-    | { skipped?: string[]; device?: string[]; missing?: string[]; complete?: boolean }
+    | { skipped?: string[]; device?: string[]; missing?: string[]; complete?: boolean; pending_unread?: boolean }
     | undefined;
   const device = meta?.device ?? [];
   const missing = meta?.missing ?? [];
   const bytes = await gzip(JSON.stringify(backup));
-  const complete = meta?.complete ?? (device.length === 0 && missing.length === 0);
+  const pendingUnread = meta?.pending_unread === true;
+  const complete = meta?.complete ?? (device.length === 0 && missing.length === 0 && !pendingUnread);
   const file = new File([bytes as unknown as BlobPart], backupName(new Date(), !complete), {
     type: "application/gzip",
   });
-  return { file, skipped: meta?.skipped ?? [], device, missing, complete };
+  return { file, skipped: meta?.skipped ?? [], device, missing, pendingUnread, complete };
 }
 
 /**
@@ -610,28 +643,7 @@ export async function buildDeviceBackup(
   const linesMirror = await readLinesMirror().catch(() => undefined);
   const linesRows = Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0;
   /** الطابور مش مقروء؟ الملف بيتعلّم ناقص، والشاشة بتقول كده بدل ما تعلن نجاح. */
-  let pendingUnread = false;
-  /**
-   * المستندات اللي لسه ما اترفعتش: كانت **غايبة عن الملف** لأن الملف بيقرا مرايا الجهاز بس،
-   * والمستند اللي اتعمل أوفلاين بيفضل في الطابور مش في المرايا. ملف من غيرهم بيضيّع شغل اليوم اللي
-   * اتعمل من غير نت — وهو كمان الفرق الوحيد بين أرقام الشاشة وأرقام السيرفر.
-   *
-   * بيتحفظ **للقراءة بس** (`_pending`)، والاسترجاع بيتخطاه: إعادة رفع مستندات من ملف قديم قرار
-   * منفصل.
-   */
-  try {
-    // من الجهاز بس: `storedUserId` بيسأل Supabase لما التخزين فاضي، ونسخة الجهاز ممنوع تنادي الشبكة.
-    const uid = await lastUserId();
-    const queued = uid ? readQueue(uid) : [];
-    const pendingWrites = uid ? readWrites(uid) : [];
-    if (queued.length || pendingWrites.length) {
-      backup["_pending"] = { at: new Date().toISOString(), invoices: queued, writes: pendingWrites };
-    }
-  } catch {
-    // الطابور مش مقروء. الملف بيمشي (نسخة ناقصة أحسن من مفيش نسخة)، **بس بيتعلّم ناقص**:
-    // ملف بيشبه الكامل وفيه مستندات ناقصة أخطر من مفيش ملف — اللي بيرجّعه بيثق فيه.
-    pendingUnread = true;
-  }
+  const pendingUnread = await attachPending(backup);
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,
