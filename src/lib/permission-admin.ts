@@ -351,3 +351,22 @@ export function keysForScreen(rows: PermissionKeyRow[] | undefined): Array<{ key
 export function canManageTeam(): boolean {
   return featureUnlocked("multiUser");
 }
+
+/**
+ * **الصلاحية اللي رجعت لافتراضي الدور بتتشال من الجدول** (٢٢ ديسمبر ٢٠٢٦).
+ *
+ * الحفظ كان بيكتب اللي اتغيّر عن افتراضي الدور بس، وما بيمسحش الصف القديم — فالمالك يقفل صلاحية
+ * (ترجع لافتراضي الدور) والصف اللي كان مفتوحًا بيفضل، و`can()` تفضل تقول مسموح. الشاشة تقول
+ * مقفولة والتنفيذ مفتوح.
+ */
+export async function clearUserPermissionRows(companyId: string, userId: string, keys: string[]): Promise<number> {
+  const list = [...new Set(keys.filter(Boolean))];
+  if (!list.length) return 0;
+  const { error } = await anyFrom("user_permissions")
+    .delete()
+    .eq("company_id", companyId)
+    .eq("user_id", userId)
+    .in("permission_key", list);
+  if (error) throw error;
+  return list.length;
+}

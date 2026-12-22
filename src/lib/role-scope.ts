@@ -87,7 +87,14 @@ export function readRoleStamp(userId: string | null | undefined): RoleStamp | nu
     if (!raw) return null;
     const v = JSON.parse(raw) as RoleStamp;
     if (!v || typeof v.role !== "string") return null;
-    return { role: roleOf(v.role), companyId: String(v.companyId ?? ""), at: Number(v.at) || 0 };
+    // **`blockedSince` ما تتشالش** (٢٢ ديسمبر ٢٠٢٦): كانت بتترمي هنا، فـ`scopeWipePending()` ترجّع
+    // `false` دايمًا وكود مسح نسخة الشركة القديمة ما بيشتغلش أبدًا.
+    return {
+      role: roleOf(v.role),
+      companyId: String(v.companyId ?? ""),
+      at: Number(v.at) || 0,
+      ...(Number(v.blockedSince) ? { blockedSince: Number(v.blockedSince) } : {}),
+    };
   } catch {
     return null;
   }

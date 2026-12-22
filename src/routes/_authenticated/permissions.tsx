@@ -46,6 +46,7 @@ import {
   userBaseline,
   type PermissionInvite,
   type StaffRole,
+  clearUserPermissionRows,
 } from "@/lib/permission-admin";
 
 /**
@@ -246,8 +247,17 @@ function PermissionsBody({
         onSave={async (values) => {
           const inherited = roleBaseline(member.role as StaffRole, rows);
           const changed = changedKeys(values, inherited);
+          /**
+           * **الصفوف اللي رجعت لافتراضي الدور بتتشال** (٢٢ ديسمبر ٢٠٢٦): كانت بتفضل في الجدول،
+           * فالصلاحية تبان مقفولة في الشاشة ومسموحة في التنفيذ.
+           */
+          const changedSet = new Set<string>(changed);
+          const backToDefault = rows.map((r) => r.permission_key).filter((key) => !changedSet.has(key));
           const ok = await run(
-            () => saveUserPermissionRows(companyId, member.user_id, changed.map((key) => ({ key, allowed: values[key] }))),
+            async () => {
+              await clearUserPermissionRows(companyId, member.user_id, backToDefault);
+              return saveUserPermissionRows(companyId, member.user_id, changed.map((key) => ({ key, allowed: values[key] })));
+            },
             changed.length ? t("اتحفظت صلاحيات {name}", { name: nameOf(member) }) : t("مفيش تغيير"),
           );
           if (ok) setView({ k: "users" });
