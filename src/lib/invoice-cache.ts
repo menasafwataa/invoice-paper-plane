@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { Invoice, InvoiceItem } from "./types";
+import type { Invoice, InvoiceItem, Payment, Product, ProductStock } from "./types";
 import { markOfflineStale, markListLive, readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { invoiceStockMovements, productDeltas } from "./local-ledger";
 
 /** What the screens keep in the query cache about invoices, and how to keep it right after a delete. */
 
@@ -52,6 +53,69 @@ export function rememberInvoice(qc: QueryClient, invoice: Invoice): void {
     return [invoice, ...rest].sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
   };
   eachListCopy(qc, put);
+}
+
+/**
+ * **كمية الصنف بتتحرك على الجهاز في نفس لحظة حفظ الفاتورة** (٢٢ ديسمبر ٢٠٢٦، مينا: «فاتورة الشراء
+ * أصنافها مش مسمّعة في المخزون»).
+ *
+ * السيرفر بيعمل الشغل بتاعه (`qty = qty - v_sign * s.q`)، لكن شاشة الفاتورة ما كانتش بتلمس قايمة
+ * الأصناف على الجهاز خالص: الكمية تفضل زي ما هي لحد ما القايمة تترجع من السيرفر (فتح شاشة الأصناف
+ * أو إعادة تشغيل)، فمينا يشوف صنف اشتراه وكميته صفر.
+ *
+ * الحساب هنا **بنفس الدالة** اللي بتحسب الفاتورة المعلّقة (`invoiceStockMovements` + `productDeltas`)
+ * — مفيش حساب تاني بالتوازي. وأول قراءة من السيرفر بتستبدل القايمة كلها، فمافيش جمع مزدوج.
+ */
+export function applyInvoiceStockToDevice(qc: QueryClient, invoice: Invoice, items: InvoiceItem[]): void {
+  const delta = productDeltas(invoiceStockMovements(invoice, items));
+  if (delta.size === 0) return;
+  qc.setQueriesData<Product[]>({ queryKey: ["products"] }, (rows) => {
+    if (!Array.isArray(rows)) return rows;
+    let touched = false;
+    const next = rows.map((p) => {
+      const change = delta.get(p.id);
+      if (!change) return p;
+      touched = true;
+      return { ...p, qty: Number(p.qty) + change };
+    });
+    return touched ? next : rows;
+  });
+  // ونفس الحركة على صفوف المخزن اللي الشاشة بتعرضها، لو كانت محمّلة.
+  qc.setQueriesData<ProductStock[]>({ queryKey: ["product_stock"] }, (rows) => {
+    if (!Array.isArray(rows)) return rows;
+    let touched = false;
+    const next = rows.map((r) => {
+      if (r.warehouse_id !== (invoice.warehouse_id ?? null)) return r;
+      const change = delta.get(r.product_id);
+      if (!change) return r;
+      touched = true;
+      return { ...r, qty: Number(r.qty) + change };
+    });
+    return touched ? next : rows;
+  });
+}
+
+/**
+ * **السند اللي اتكتب للتوّ بيدخل قايمة السندات فورًا** (٢٢ ديسمبر ٢٠٢٦، مينا: «سند قبض ٤٠٠ على رصيد
+ * ٤٠٠ والرصيد لسه ٤٠٠ لحد ما قفلت البرنامج وفتحته»).
+ *
+ * رصيد الطرف على الشاشة بيتحسب من المستندات اللي على الجهاز (`partyBalanceMapOf`) — مش من رقم
+ * السيرفر. السند كان بيتحفظ، والإبطال/القراءة الجديدة بتحصل في الخلفية؛ الشاشة اللي بتعرض الرصيد
+ * كانت بتقرا القايمة القديمة (من غير السند) لحد ما تفتح تاني، فالرقم يفضل زي ما هو.
+ *
+ * الدالة دي بتحط الصف في مكانه في القايمة في نفس اللحظة، فالمجموع يتغيّر معاه.
+ */
+export function rememberPayment(qc: QueryClient, payment: Payment, partyId?: string | null): void {
+  const put = (rows: Payment[]): Payment[] => {
+    const rest = rows.filter((row) => row?.id !== payment.id);
+    return [payment, ...rest].sort((a, b) =>
+      (a.created_at ?? "") < (b.created_at ?? "") ? 1 : (a.created_at ?? "") > (b.created_at ?? "") ? -1 : 0,
+    );
+  };
+  qc.setQueryData<Payment[]>(["payments"], (rows) => (rows ? put(rows) : rows));
+  if (partyId) {
+    qc.setQueriesData<Payment[]>({ queryKey: ["party_payments", partyId] }, (rows) => (rows ? put(rows) : rows));
+  }
 }
 
 /**

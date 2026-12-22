@@ -3,7 +3,7 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { interstitialAtBreak } from "@/lib/ads";
-import { markMoneyCopyStale, refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { markMoneyCopyStale, refreshAfterMoneyChange, rememberPayment } from "@/lib/invoice-cache";
 import { createFileRoute, Link, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -705,6 +705,36 @@ function StatementBody() {
       }
       // **مش بنستنى الإبطال**: ده اللي كان بيسيب الزرار على «...» لما الشاشة بتراقب قايمة كبيرة.
       void qc.invalidateQueries({ queryKey: ["payments"] });
+      /**
+       * **والسند نفسه بيدخل القايمة اللي الرصيد بيتحسب منها، في نفس اللحظة** (٢٢ ديسمبر ٢٠٢٦).
+       * الإبطال والقراءة الجديدة بيكمّلوا في الخلفية، والشاشة كانت بتعرض المجموع القديم لحد ما
+       * البرنامج يتقفل ويتفتح — الرصيد ٤٠٠ بعد سند ٤٠٠.
+       */
+      let writtenIndex = -1;
+      for (const part of filled) {
+        writtenIndex += 1;
+        const rowId = partIds.current[writtenIndex];
+        if (!rowId) continue;
+        rememberPayment(
+          qc,
+          {
+            id: rowId,
+            party_type: partyType,
+            party_id: party.id,
+            party_name: party.name,
+            amount: part.amount,
+            direction: (directionField as { direction?: string }).direction ?? null,
+            method: part.method,
+            reference: null,
+            notes: note.trim() || null,
+            group_id: groupId,
+            invoice_id: invoiceId,
+            created_at: new Date().toISOString(),
+            branch_id: null,
+          } as unknown as Payment,
+          party.id,
+        );
+      }
       // A receipt taken with no connection, or one the queue has not sent yet, is not in the
       // server's balance. Reading the balance here raced the send and the due came straight back
       // after a customer paid it off; the read now happens when the write lands.

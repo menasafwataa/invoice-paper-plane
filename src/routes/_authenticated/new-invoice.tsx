@@ -41,7 +41,7 @@ import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
 import { logBoundaryError } from "@/lib/boundary-log";
-import { adoptSavedInvoice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
+import { adoptSavedInvoice, applyInvoiceStockToDevice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
   clearInvoiceDraft,
   newInvoiceDraftKey,
@@ -2999,6 +2999,12 @@ function NewInvoice() {
       // **بالبنود** (٢٠ ديسمبر ٢٠٢٦): الصف اللي راجع من التعديل هو الفاتورة من غير بنودها، فالقايمة
       // كانت بتتكتب ببنود فاضية `[]` — وأي حساب بعدها بياخد الكمية القديمة = ٠.
       rememberInvoice(qc, { ...inv, invoice_items: savedLines } as unknown as Invoice);
+      /**
+       * **والكمية تتحرك على الجهاز في نفس اللحظة** (٢٢ ديسمبر ٢٠٢٦): الشراء بيزوّد والبيع بيخصم
+       * بنفس الدالة اللي بتحسب الفاتورة المعلّقة، بدل ما الكمية تستنى قايمة الأصناف تترجع من
+       * السيرفر — فمينا يشوف صنف اشتراه وكميته صفر.
+       */
+      applyInvoiceStockToDevice(qc, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedLines);
       // And written to the device itself, now: the screen's own cache entry is dropped when the
       // person leaves the screen, and a phone that goes offline a minute later could not open the
       // invoice he just made (it is newer than the saved lines of the reports, so those cannot
