@@ -1,4 +1,5 @@
 import { clearPendingStockLog } from "./stock-log-mirror";
+import { noteScreenCost } from "./screen-cost";
 import { supabase } from "@/integrations/supabase/client";
 import {
   NotAllowedError, addAdvance, addVisit, addWarehouse, cancelOrder, deleteCategoryRow, deleteInvoice, deleteOrder, deletePriceList,
@@ -741,7 +742,22 @@ export async function writeOrQueueAll(writes: Array<WriteOp & { clientId?: strin
   return { saved: fresh.length, queued: 0 };
 }
 
+/**
+ * **كل حفظ بيتقاس** (٢٢ ديسمبر ٢٠٢٦): مينا بيقول «الحفظ بياخد وقت» ومفيش رقم يقول كام. السطر ده
+ * بيسجّل زمن الحفظ كله وأي عملية بطيئة جواه، في نفس سجل قياسات الشاشات.
+ */
 export async function writeOrQueue(w: WriteOp & { clientId?: string }): Promise<"saved" | "queued"> {
+  const started = typeof performance !== "undefined" ? performance.now() : Date.now();
+  try {
+    return await writeOrQueueInner(w);
+  } finally {
+    const took = (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
+    // **كل حفظ بيتكتب، حتى السريع**: الرقم المطلوب هو الحفظ العادي واخد كام، مش البطيء بس.
+    noteScreenCost("save", `حفظ ${Math.round(took)}ms · ${w.op}`);
+  }
+}
+
+async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"saved" | "queued"> {
   /**
    * **محلي بالكامل**: الحركة بتتحفظ على الجهاز وبتقف. مفيش طلب سيرفر، مفيش طابور إرسال، مفيش رفض.
    * الصف بيفضل في المخزن بعلامة `local` عشان النسخة الاحتياطية تشيله، وعدّاد «لسه ما اتبعتتش»

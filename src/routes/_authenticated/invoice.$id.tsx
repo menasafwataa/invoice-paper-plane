@@ -996,7 +996,15 @@ function InvoiceDetail() {
           {canEditDelete && !hasReturns && (
             <Button
               className="h-14 flex-col gap-1 text-xs"
-              onClick={() => navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), edit: invoice.id } })}
+              onClick={() => {
+                // وقت الضغطة: شاشة التعديل بتقيس منه وتكتب السطر في سجل القياسات.
+                try {
+                  sessionStorage.setItem("edit-open-at", String(Date.now()));
+                } catch {
+                  /* القياس مساعد */
+                }
+                void navigate({ to: "/new-invoice", search: { type: kindOf(invoice.invoice_type), edit: invoice.id } });
+              }}
             >
               <Pencil />  {t("تعديل")}
             </Button>

@@ -2,6 +2,10 @@ import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { renderTrace } from "@/lib/render-trace";
+import { timed } from "@/lib/flow-trace";
+
+/** علامة وقت الضغطة على «تعديل» — الشاشة الجاية بتقيس منها. */
+export const EDIT_OPEN_MARK = "edit-open-at";
 import { noteScreenCost } from "@/lib/screen-cost";
 import { toast } from "sonner";
 import {
@@ -645,6 +649,21 @@ function NewInvoice() {
     const took = typeof performance !== "undefined" ? Math.round(performance.now() - renderStart.current) : 0;
     noteScreenCost("new-invoice", `بنود ${items.length} · رسم ${took}ms`);
     rt.flush(took);
+    /**
+     * **فتح التعديل بيتقاس** (٢٢ ديسمبر ٢٠٢٦، مينا: «التعديل بياخد وقت»): الضغطة بتسجّل وقتها،
+     * والشاشة لما الفاتورة تبقى جاهزة بتكتب الفرق — سطر واحد كل مرة، حتى لو كان سريع.
+     */
+    if (edit && editing) {
+      try {
+        const at = Number(sessionStorage.getItem(EDIT_OPEN_MARK) || 0);
+        if (at) {
+          sessionStorage.removeItem(EDIT_OPEN_MARK);
+          noteScreenCost("edit-open", `فتح تعديل ${Math.max(0, Math.round(now - at))}ms · بنود ${editing.invoice_items?.length ?? 0}`);
+        }
+      } catch {
+        /* القياس مساعد */
+      }
+    }
   });
 
   const [items, setItems] = useState<InvoiceItem[]>(() => {
@@ -2435,7 +2454,7 @@ function NewInvoice() {
     return () => clearTimeout(timer);
   }, [saving]);
 
-  const save = async () => {
+  const saveInner = async () => {
     // أي رقم لسه في خانة ما وصلش للبنود بيتطبق قبل الحفظ.
     flushAllItemWrites();
     /**
@@ -3184,6 +3203,12 @@ function NewInvoice() {
       setSaving(false);
     }
   };
+
+  /**
+   * **الحفظ بيتقاس كل مرة** (٢٢ ديسمبر ٢٠٢٦، مينا: «الحفظ بياخد وقت»): من ضغطة «دفع» لحد ما الفاتورة
+   * تتكتب وتقفل — سطر واحد في سجل قياسات الشاشات، حتى لو كان سريع.
+   */
+  const save = () => timed("save", "حفظ كامل", saveInner, 0);
 
   /** «حفظ» in the question: save, and only then leave. A save that fails keeps him here. */
   const leaveSaving = async () => {

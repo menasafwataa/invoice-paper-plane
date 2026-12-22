@@ -4,6 +4,7 @@ import { getPaper, getPrintRoute, mmToPx, printableWidthMm, setPrintRoute, type 
 import { openRawbt, rawbtImageLink, rawbtLink, rawbtSupported } from "@/lib/rawbt";
 import { printHtml, renderDocCanvas } from "@/lib/share";
 import { cairoStamp } from "@/lib/cairo-time";
+import { flowTrace } from "@/lib/flow-trace";
 import { printerMessage, printerNativeSupported, savedPrinterConfig, sendToPrinter, type SavedPrinter } from "@/lib/receipt-printer";
 import { ThermalPrintError, bleSupported, escPosRaster, failureText, headDots, pickPrinter, printCanvasToSaved, savedPrinter } from "@/lib/thermal-ble";
 
@@ -79,10 +80,15 @@ export async function printDocPages(pages: string[], opts?: { text?: string }): 
   if (nativePrinter) {
     try {
       const pagePaper = paperOfWidth(nativePrinter.widthMm);
+      const trace = flowTrace("print", "طباعة صفحات", 0);
       for (const page of pages) {
-        const canvas = await renderDocCanvas(page, headDots(nativePrinter.widthMm), mmToPx(printableWidthMm(pagePaper)));
-        await sendToPrinter(nativePrinter, escPosRaster(canvas));
+        const canvas = await trace.time("draw", () =>
+          renderDocCanvas(page, headDots(nativePrinter.widthMm), mmToPx(printableWidthMm(pagePaper))),
+        );
+        const bytes = await trace.time("raster", () => escPosRaster(canvas));
+        await trace.time("send", () => sendToPrinter(nativePrinter, bytes));
       }
+      trace.flush();
       toast.success(t("اتبعتت للطابعة"));
       return true;
     } catch (error) {
@@ -222,8 +228,14 @@ export async function printDoc(inner: string, opts?: { text?: string }): Promise
     const waiting = toast.loading(t("بيجهز الإيصال ويبعته للطابعة…"));
     try {
       const pagePaper = paperOfWidth(nativePrinter.widthMm);
-      const canvas = await renderDocCanvas(inner, headDots(nativePrinter.widthMm), mmToPx(printableWidthMm(pagePaper)));
-      await sendToPrinter(nativePrinter, escPosRaster(canvas));
+      // الطباعة بتتقاس تلات خطوات، كل مرة: تجهيز الورقة · تحويلها لصورة · الإرسال للطابعة.
+      const trace = flowTrace("print", "طباعة", 0);
+      const canvas = await trace.time("draw", () =>
+        renderDocCanvas(inner, headDots(nativePrinter.widthMm), mmToPx(printableWidthMm(pagePaper))),
+      );
+      const bytes = await trace.time("raster", () => escPosRaster(canvas));
+      await trace.time("send", () => sendToPrinter(nativePrinter, bytes));
+      trace.flush();
       toast.success(t("اتبعتت للطابعة"), { id: waiting });
       return true;
     } catch (error) {
