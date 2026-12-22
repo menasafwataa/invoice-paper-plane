@@ -54,7 +54,7 @@ const writes = [
 vi.mock("@/lib/offline-queue", async (io) => ({ ...(await io<typeof import("./offline-queue")>()), readQueue: () => queue }));
 vi.mock("@/lib/write-queue", async (io) => ({ ...(await io<typeof import("./write-queue")>()), readWrites: () => writes }));
 
-import { buildDeviceBackup, readBackupFile, deviceBackupFile } from "./backup";
+import { buildDeviceBackup, readBackupFile, deviceBackupFile, withoutReconcileMovements } from "./backup";
 import { restoreToDevice } from "./restore-local";
 
 const HOME = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/index.tsx"), "utf8");
@@ -100,8 +100,10 @@ describe("حركات إصلاح المخزون في الملف", () => {
     ];
     const backup = await buildDeviceBackup();
     const rows = backup["stock_movements"] as Array<{ id: string; kind: string }>;
-    expect(rows.map((r) => r.id)).toEqual(["m1"]);
-    // والحركة العادية لسه موجودة — مش بنشيل السجل كله.
-    expect(rows.some((r) => r.kind === "count")).toBe(true);
+    // **الملف كامل**: الحركتين جواه — مينفعش حد يقول النسخة ناقصة.
+    expect(rows.map((r) => r.id).sort()).toEqual(["m1", "m2"]);
+    // واللي بيروح للسيرفر بس هو اللي يقدر يقبله.
+    const forServer = withoutReconcileMovements({ stock_movements: rows })["stock_movements"] as Array<{ id: string }>;
+    expect(forServer.map((r) => r.id)).toEqual(["m1"]);
   });
 });

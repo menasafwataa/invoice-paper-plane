@@ -433,7 +433,6 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
   const withIds = withStableIds(backup);
   for (const key of Object.keys(backup)) delete backup[key];
   Object.assign(backup, withIds);
-  withoutReconcileMovements(backup);
   // نفس الطابور ونفس الشكل في النسختين: نسخة السيرفر كانت بتطلع من غير المستندات اللي لسه ما
   // اترفعتش، وملف بيشبه الكامل وهو ناقص هو اللي ضيّع شغل اليوم.
   const pendingUnread = await attachPending(backup);
@@ -655,16 +654,17 @@ async function attachPending(backup: Record<string, unknown>): Promise<boolean> 
 
 
 /**
- * **حركات الإصلاح ما بتخرجش في النسخة** (٢٢ ديسمبر ٢٠٢٦، قرار مينا): الحركات اللي مسار إصلاح المخزون
- * بيكتبها على الجهاز (`kind: 'invoice'`) مش موجودة في جدول السيرفر (الـcheck constraint فيه أربعة
- * أنواع بس)، فلو خرجت في الملف، الاسترجاع بيرفض الصف والدفعة كلها تقع.
+ * **حركات إصلاح المخزون بتخرج في الملف، وما بتترفعش للسيرفر** (٢٢ ديسمبر ٢٠٢٦).
  *
- * والاسترجاع مش خسران حاجة: المسار بيبني الحركات دي تاني من الفواتير نفسها.
+ * قرار مينا: النسخة الاحتياطية تشيل **كل حاجة** — مينفعش حد يقول النسخة ناقصة. لكن الحركات دي
+ * (`kind: 'invoice'`) مش موجودة في جدول السيرفر (الـcheck constraint فيه أربعة أنواع بس)، فلو
+ * اتبعتت في دفعة الاسترجاع السيرفر يرفضها. الفلترة بتحصل **وقت الإرسال** بس: الملف كامل، والجهاز
+ * بيسترجعها، والسيرفر ما بيشوفهاش — ومسار إصلاح المخزون بيبنيها تاني من الفواتير.
  */
-function withoutReconcileMovements(backup: Record<string, unknown>): void {
-  const rows = backup["stock_movements"];
-  if (!Array.isArray(rows)) return;
-  backup["stock_movements"] = rows.filter((r) => (r as { kind?: string } | null)?.kind !== "invoice");
+export function withoutReconcileMovements(tables: Record<string, unknown>): Record<string, unknown> {
+  const rows = tables["stock_movements"];
+  if (!Array.isArray(rows)) return tables;
+  return { ...tables, stock_movements: rows.filter((r) => (r as { kind?: string } | null)?.kind !== "invoice") };
 }
 
 export async function backupFile(onProgress?: (p: BackupProgress) => void): Promise<BackupResult> {
@@ -724,7 +724,6 @@ export async function buildDeviceBackup(
   const linesRows = Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0;
   /** الطابور مش مقروء؟ الملف بيتعلّم ناقص، والشاشة بتقول كده بدل ما تعلن نجاح. */
   const pendingUnread = await attachPending(backup);
-  withoutReconcileMovements(backup);
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,
@@ -1790,6 +1789,8 @@ async function restoreOnce(
     if (CORE_TABLES.includes(k) || k === "app_settings" || k === "_meta" || OWN_STEP.has(k)) continue;
     extraPayload[k] = v;
   }
+  // الملف فيه كل الحركات؛ السيرفر بياخد اللي يقبلها بس (شوف `withoutReconcileMovements`).
+  Object.assign(extraPayload, withoutReconcileMovements(extraPayload));
   const total = steps.length + 1;
   let done = 0;
   onProgress?.({ done, total, label: steps[0]?.label ?? "" });
