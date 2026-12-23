@@ -98,6 +98,9 @@ export function DateField({ value, onChange, mode = "date", id, className, wrapp
         value={value}
         onChange={(e) => onChange(e.target.value)}
         tabIndex={-1}
+        // **نص المتصفح الأصلي (mm/dd/yyyy) ما يبانش** (٢٣ ديسمبر ٢٠٢٦): `opacity-0` لوحدها ما كانتش
+        // كفاية على كل بناء، فالنص كان بيظهر «YYYY/MM/DD». النص بيتشال من جذوره كمان.
+        style={{ WebkitTextFillColor: "transparent", color: "transparent" }}
         className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
         {...rest}
       />

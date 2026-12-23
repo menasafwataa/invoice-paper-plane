@@ -25,14 +25,19 @@ export function Money({
   // الصفر محايد: مفيش فلوس اتحركت، فمفيش رقم عريض أسود بيشد العين.
   const zero = Math.abs(Number(value) || 0) < 0.004;
   return (
-    // **الوحدة ما تركبهاش على الرقم** (٢٣ ديسمبر ٢٠٢٦): في كارت ضيّق كان الرقم والوحدة بيخرجوا
-    // برة الكارت والوحدة تركب على الرقم. `max-w-full` بيخلّي الوحدة تنزل سطر بدل ما تتراكب،
-    // والرقم بيفضل كامل. الوحدة نفسها `shrink-0` فمش بتتقطع أبدًا.
+    /**
+     * **الوحدة ما تركبهاش على الرقم** (٢٣ ديسمبر ٢٠٢٦).
+     *
+     * في كشف الحساب كانت «ج.م» بتتطبع حرف فوق حرف فوق الرقم: الرقم والوحدة في سطر عربي، والقارئ
+     * بيدي للوحدة عرض حرف واحد فبتنكسر «ج» / «.م». الحل مش `flex-wrap` (ده اللي كسرها) — الحل
+     * **عزل الاتجاه**: كل جزء `unicode-bidi:isolate` في اتجاهه (الرقم LTR، الوحدة RTL)، والسطر
+     * كله `nowrap` فمفيش كسر ولا ترتيب بيدخل على التاني.
+     */
     <span
-      className={`inline-flex max-w-full flex-wrap items-baseline${zero ? " text-muted-foreground" : ""}${className ? ` ${className}` : ""}`}
+      className={`inline-flex max-w-full items-baseline whitespace-nowrap${zero ? " text-muted-foreground" : ""}${className ? ` ${className}` : ""}`}
     >
-      <span className="min-w-0">{formatMoney(value)}</span>{" "}
-      <span className="shrink-0 text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
+      <span dir="ltr" style={{ unicodeBidi: "isolate" }}>{formatMoney(value)}</span>{" "}
+      <span dir="rtl" style={{ unicodeBidi: "isolate" }} className="shrink-0 whitespace-nowrap text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
       {after ? <span className="ms-1 text-[0.7em] font-normal opacity-75">{after}</span> : null}
     </span>
   );
