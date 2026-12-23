@@ -1,4 +1,7 @@
 {
+"مدفوعات موردين": "Supplier payments",
+"نقدية {a} · تحصيل {b} · مصاريف {c} · موردين {e} · تسليم {d}": "Cash {a} · collected {b} · expenses {c} · suppliers {e} · handed over {d}",
+
 "الفاتورة محفوظة على الجهاز وتقدر تطبعها وتشاركها دلوقتي.": "The invoice is saved on the phone. You can print and share it now.",
 
   "\n------------------------\nالرصيد النهائي: {v0} {currency}": "\n------------------------\nFinal Balance: {v0} {currency}",

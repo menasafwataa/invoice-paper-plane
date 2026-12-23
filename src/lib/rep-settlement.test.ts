@@ -58,7 +58,9 @@ describe("rep settlement", () => {
       }),
     );
     const row = settlementOf(rows, A)!;
-    expect(row.spent).toBe(300);
+    // **فلوس بضاعة، مش مصروف** (٣٤٢): ٤٥٠ شراء − ١٥٠ مرتجع كاش = ٣٠٠ خرجت للمورد، والمصروفات صفر.
+    expect(row.spent).toBe(0);
+    expect(row.supplierPaid).toBe(300);
     expect(row.difference).toBe(-300);
   });
 
@@ -100,7 +102,9 @@ describe("rep settlement", () => {
     // 300 + 200: المرتجع ٥٠ ما بيخصمش (السند هو اللي بيخصم، وهو محسوب في `collected`)
     expect(a.cashSales).toBe(500);
     expect(a.collected).toBe(120); // 150 − 30
-    expect(a.spent).toBe(1069); // 70 مصاريف + 999 كاش لمورد
+    // ٧٠ مصروفات بس. الـ٩٩٩ اللي راحوا لمورد سطر لوحدهم (٣٤٢) — الرصيد تحت زي ما هو.
+    expect(a.spent).toBe(70);
+    expect(a.supplierPaid).toBe(999);
     // 600 + 500 + 120 − 1069
     expect(a.difference).toBe(151);
     expect(settlementFigure(a.difference)).toEqual({ side: "on", amount: 151 });

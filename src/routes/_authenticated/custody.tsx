@@ -208,6 +208,7 @@ function CustodyBody() {
       cashSales: row.cashSales,
       collected: row.collected,
       spent: row.spent,
+      supplierPaid: row.supplierPaid,
       handed: row.custodyOpen,
       inHand: row.difference,
     };
@@ -397,6 +398,11 @@ function CustodyBody() {
                   <p>{t("مبيعات نقدية")}: <span className="tabular-nums">{moneyWithCurrency(c.cashSales, settings)}</span></p>
                   <p>+ {t("تحصيلات")}: <span className="tabular-nums">{moneyWithCurrency(c.collected, settings)}</span></p>
                   <p>− {t("مصاريف")}: <span className="tabular-nums">{moneyWithCurrency(c.spent, settings)}</span></p>
+                  {/* **فلوس اشتغل بها مش مصروف** (٣٤٢): شراء نقدي ٥٠ كان بيتقرا «مصاريف» هنا و«٠» في
+                      تقرير المصروفات. السطر ده بيفصل الاتنين، والرصيد زي ما هو. */}
+                  {Math.abs(c.supplierPaid) > 0.004 && (
+                    <p>− {t("مدفوعات موردين")}: <span className="tabular-nums">{moneyWithCurrency(c.supplierPaid, settings)}</span></p>
+                  )}
                   <p>+ {t("تسليم عهدة")}: <span className="tabular-nums">{moneyWithCurrency(c.handed, settings)}</span></p>
                 </div>
               ) : (
@@ -426,7 +432,7 @@ function CustodyBody() {
                   <p className="text-xs font-bold">{nameOf(m.user_id)}</p>
                   <p className="text-[10px] text-muted-foreground">
                     {c
-                      ? t("نقدية {a} · تحصيل {b} · مصاريف {c} · تسليم {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings) })
+                      ? t("نقدية {a} · تحصيل {b} · مصاريف {c} · موردين {e} · تسليم {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings), e: moneyWithCurrency(c.supplierPaid, settings) })
                       : t("مش محسوب")}
                   </p>
                 </div>

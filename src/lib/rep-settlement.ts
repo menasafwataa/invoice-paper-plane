@@ -97,8 +97,14 @@ export interface RepSettlement {
   cashSales: number;
   /** سندات تحصيل العملاء، ناقص السندات المعاكسة (فلوس رجعت للعميل). */
   collected: number;
-  /** مصاريفه. */
+  /** مصاريفه — **المصروفات بس**، مش فلوس اشتغل بها. */
   spent: number;
+  /**
+   * **فلوس خرجت لشراء بضاعة، مش مصروف** (٢٤ ديسمبر ٢٠٢٦، ٣٤٢): فاتورة شراء نقدي ٥٠ كانت بتظهر
+   * «مصاريف ٥٠» في العهدة، وتقرير المصروفات يقول ٠ — تصنيفين لنفس الـ٥٠، وصافي الربح بيتبني على
+   * واحد منهم. القرار: المدفوع للموردين سطر لوحده، والمصروفات تفضل مصروفات.
+   */
+  supplierPaid: number;
   /** موجب: كاش في إيده. سالب: الشركة مدينة له. */
   difference: number;
 }
@@ -182,6 +188,7 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
         cashSales: 0,
         collected: 0,
         spent: 0,
+        supplierPaid: 0,
         difference: 0,
       };
       byMember.set(id, r);
@@ -214,7 +221,7 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
     // `payment = null`)، و`invoiceCash` بترجّع صفر لأي فاتورة شراء، فالمدفوع على الشراء كان ما
     // بيتحسبش في «اللي صرفه» خالص: نفس الـ١٠٠٠ مدفوعة للمورد كفاتورة شراء كانت بتطلّع «صرفه ٠»
     // والفرق ٠، وكمندوب كان بيتطالب بفلوس دفعها (مني، ١٨ ديسمبر ٢٠٢٦).
-    if (inv.invoice_type === "purchase") row(owner).spent += cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts);
+    if (inv.invoice_type === "purchase") row(owner).supplierPaid += cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts);
     /**
      * **مرتجع الشراء فلوس رجعت لإيده** (٢٠ ديسمبر ٢٠٢٦): كان مفيش فرع للمرتجع خالص، فمندوب اشترى
      * بـ٤٥٠ ورجّع بـ١٥٠ كاش كان بيتطالب بالـ٤٥٠ كلها. نفس تعبير `accounting.ts` بالحرف
@@ -222,14 +229,14 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
      * حتى لو `paid_amount` على المرتجع صفر دلوقتي.
      */
     if (inv.invoice_type === "purchase_return") {
-      row(owner).spent -= cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts) + (Number(inv.refund_cash) || 0);
+      row(owner).supplierPaid -= cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts) + (Number(inv.refund_cash) || 0);
     }
   }
   for (const p of input.payments) {
     const owner = p.created_by || NO_REP_ID;
     if (!within(p.created_at, input)) continue;
     // سند المورد فلوس خرجت من إيده، فبيتحسب في «اللي صرفه» — زي `member_cash` بالحرف.
-    if (p.party_type === "supplier") row(owner).spent += supplierCash(p);
+    if (p.party_type === "supplier") row(owner).supplierPaid += supplierCash(p);
     else row(owner).collected += paymentCash(p);
   }
   for (const e of input.expenses) {
@@ -241,7 +248,7 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
   const out = input.memberIds.map((id) => row(id));
   // صف «بدون مندوب» بيظهر بس لما يكون فيه حركة فعلية — مفيش سطر فاضي في التسوية.
   const orphan = byMember.get(NO_REP_ID);
-  if (orphan && (orphan.cashSales || orphan.collected || orphan.spent || orphan.custodyIn || orphan.custodyBack)) {
+  if (orphan && (orphan.cashSales || orphan.collected || orphan.spent || orphan.supplierPaid || orphan.custodyIn || orphan.custodyBack)) {
     out.push(orphan);
   }
   for (const r of out) {
@@ -251,7 +258,9 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
     r.cashSales = round2(r.cashSales);
     r.collected = round2(r.collected);
     r.spent = round2(r.spent);
-    r.difference = round2(r.custodyOpen + r.cashSales + r.collected - r.spent);
+    r.supplierPaid = round2(r.supplierPaid);
+    // الرصيد زي ما هو: الفلوس الخارجة كلها بتتخصم، بس كل واحدة باسمها على الشاشة.
+    r.difference = round2(r.custodyOpen + r.cashSales + r.collected - r.spent - r.supplierPaid);
   }
   return out;
 }
