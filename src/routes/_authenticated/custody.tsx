@@ -110,6 +110,8 @@ function CustodyBody() {
   const [member, setMember] = useState("");
   const [kind, setKind] = useState<"give" | "settle">("give");
   const [amount, setAmount] = useState(0);
+  // «اكتب المبلغ الأول» بعد ما يلمس الخانة ويسيبها فاضية، مش أول ما النافذة تفتح (٣٣٠).
+  const [amountTouched, setAmountTouched] = useState(false);
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState("");
@@ -557,12 +559,19 @@ function CustodyBody() {
             </select>
             <label className="block space-y-1 text-xs text-muted-foreground">
               {t("المبلغ")}
-              <NumberField placeholder={t("مثلاً قيمة العهدة")} value={amount} onValue={setAmount} />
+              <NumberField
+                placeholder={t("مثلاً قيمة العهدة")}
+                value={amount}
+                onValue={(v) => {
+                  setAmountTouched(true);
+                  setAmount(v);
+                }}
+              />
             </label>
             <Input placeholder={t("ملاحظة (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            {(!member || !(Number(amount) > 0)) && (
+            {(!member || (amountTouched && !(Number(amount) > 0))) && (
               <p className="w-full text-center text-xs font-semibold text-muted-foreground">
                 {!member ? t("اختار المندوب الأول") : t("اكتب المبلغ الأول")}
               </p>

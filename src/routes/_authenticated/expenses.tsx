@@ -93,6 +93,11 @@ function ExpensesPageBody() {
   const qc = useQueryClient();
   const [desc, setDesc] = useState("");
   const [amount, setAmount] = useState(0);
+  /**
+   * **«اكتب المبلغ الأول» مش أول حاجة يشوفها** (٢٤ ديسمبر ٢٠٢٦، ٣٣٠): السطر كان ظاهر من أول ما
+   * الفورم يفتح، قبل أي لمس — تحذير على حاجة ما عملش. بقى بيظهر بعد ما يلمس خانة المبلغ ويسيبها فاضية.
+   */
+  const [amountTouched, setAmountTouched] = useState(false);
   const [category, setCategory] = useState(DEFAULT_EXPENSE_CATEGORY);
   // «قسم جديد» opens a text box; otherwise the category is picked from what the shop already uses.
   const [newCategory, setNewCategory] = useState(false);
@@ -288,7 +293,15 @@ function ExpensesPageBody() {
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="exp-amount">{t("المبلغ")}</Label>
-          <NumberField id="exp-amount" placeholder={t("مثلاً قيمة المصروف")} value={amount} onValue={setAmount} />
+          <NumberField
+            id="exp-amount"
+            placeholder={t("مثلاً قيمة المصروف")}
+            value={amount}
+            onValue={(v) => {
+              setAmountTouched(true);
+              setAmount(v);
+            }}
+          />
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="exp-cat">{t("التصنيف")}</Label>
@@ -339,7 +352,7 @@ function ExpensesPageBody() {
           <Camera /> {receipt ? t("صورة الإيصال جاهزة — {name}", { name: receipt.name }) : t("إرفاق صورة إيصال (اختياري)")}
         </Button>
         {/* An expense of zero is not an expense: the button waits for a real amount, and says so. */}
-        {!(Number(amount) > 0) && <p className="text-center text-xs font-semibold text-muted-foreground">{t("اكتب المبلغ الأول")}</p>}
+        {amountTouched && !(Number(amount) > 0) && <p className="text-center text-xs font-semibold text-muted-foreground">{t("اكتب المبلغ الأول")}</p>}
         <Button className="w-full" onClick={add} disabled={saving || !(Number(amount) > 0)}>
           <Plus /> {saving ? "..." : editing ? t("حفظ التعديل") : t("إضافة مصروف")}
         </Button>
