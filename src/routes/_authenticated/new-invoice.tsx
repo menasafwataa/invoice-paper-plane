@@ -1310,8 +1310,15 @@ function NewInvoice() {
   // The paid amount this save writes: the invoice's own figure, unless the screen changed نقدي/آجل.
   // The «المدفوع» box on an edit: a figure he typed replaces the invoice's paid amount.
   const paidBoxShown = !!editing && !isQuote && !isReturnType && !cashMode;
+  /**
+   * **اللي بيكتبه في «المدفوع» هو اللي بيتحفظ — حتى على نقدي** (٢٤ ديسمبر ٢٠٢٦، ٣٣٢): الشرط كان
+   * `!cashMode`، ففاتورة نقدي مدفوعة ٣٠ من ٥٣، لمّا كتب ٢٠ في نافذة «دفع» الرقم اترمى: «الباقي» فضل
+   * ٢٣ والمدفوع اتحفظ ٣٠. النافذة نفسها بتفتح على المدفوع المحفوظ وبتسجّل اللمس (`paidTouchedRef`)،
+   * فالمطلوب إن أي رقم مكتوب فيها يعدّي — مش إن الخانة تظهر أو تختفي.
+   */
+  const editedPaidAllowed = !!editing && !isQuote && !isReturnType;
   const editedPaid =
-    paidBoxShown && editing && Math.abs((Number(paid) || 0) - (Number(editing.paid_amount) || 0)) > 0.004
+    editedPaidAllowed && paidTouchedRef.current && editing && Math.abs((Number(paid) || 0) - (Number(editing.paid_amount) || 0)) > 0.004
       ? Math.max(Number(paid) || 0, 0)
       : null;
   const paidToSave = paidAmountOnSave({

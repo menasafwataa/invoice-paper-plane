@@ -952,7 +952,13 @@ function InvoiceDetail() {
         <div className="mt-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3 text-xs text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
           {/* **مفيش وعد بإرسال** (٢٠ ديسمبر ٢٠٢٦، مينا): الشركة ذات المستخدم الواحد مفيش فيها إرسال
               خالص، فالنص القديم «وبتتبعت لوحدها» كان بيوعد بحاجة مش موجودة. */}
-          <p>{t("الفاتورة محفوظة على الجهاز. رقمها نهائي وتقدر تطبعها وتشاركها دلوقتي.")}</p>
+          {/* **مفيش وعد برقم مش موجود** (٢٤ ديسمبر ٢٠٢٦، ٣٣١): السطر كان بيقول «رقمها نهائي» على فاتورة
+              رقمها ضاع، فالشاشة كانت بتطمّن على حاجة عكس اللي فوقها. الكلام عن الرقم بيتقال بس لما يبقى فيه رقم. */}
+          <p>
+            {(localInvoice?.number ?? invoice?.number)
+              ? t("الفاتورة محفوظة على الجهاز. رقمها نهائي وتقدر تطبعها وتشاركها دلوقتي.")
+              : t("الفاتورة محفوظة على الجهاز وتقدر تطبعها وتشاركها دلوقتي.")}
+          </p>
           {/* A send that has not succeeded yet stays quiet here. Only one that stopped trying says
               why, in his words, with the server's own text under it so it can be read out. */}
           {localInvoice?.lastError && !isLocalOnly() && (
