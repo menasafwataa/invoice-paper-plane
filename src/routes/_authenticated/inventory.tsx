@@ -64,6 +64,7 @@ import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
 import { useDenied } from "@/components/app/NotAllowed";
+import { isLocalOnly } from "@/lib/local-only";
 
 type StockSort = "newest" | "name" | "qtyAsc" | "qtyDesc";
 // الأحدث فوق (P55): آخر صنف اتضاف (أو آخر جرد اتسجل) هو أول واحد في القايمة.
@@ -433,8 +434,8 @@ function InventoryBody() {
   // ورقة مخزون بتتبعت للمحاسب برقم ناقص = غلطة بيتحاسب عليها.
   const uncostedShown = useMemo(() => filtered.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0)), [filtered]);
   const paperNotes = [
-    productsMissing ? t("قايمة الأصناف لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
-    stockUnknown ? t("أرصدة الفروع لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
+    productsMissing && !isLocalOnly() ? t("قايمة الأصناف لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
+    stockUnknown && !isLocalOnly() ? t("أرصدة الفروع لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
     uncostedShown.length > 0
       ? `${arabicCount(uncostedShown.length, "صنف", "صنفين", "أصناف")} بكمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده`
       : "",

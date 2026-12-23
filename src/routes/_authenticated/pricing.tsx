@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 
 import { t } from "@/lib/i18n";
 import { settleWithin } from "@/lib/prefetch";
+import { isLocalOnly } from "@/lib/local-only";
 
 export const Route = createFileRoute("/_authenticated/pricing")({
   head: () => ({
@@ -103,7 +104,7 @@ function Pricing() {
                 <p className="truncate font-bold">{p.name}</p>
                 <p className="text-xs text-muted-foreground">{t("الشراء:")} <Money value={p.cost_price} settings={settings} />  {t("• الوحدة:")} {p.unit}</p>
                 {mode === "party" && party && (
-                  invoicesMissing ? (
+                  invoicesMissing && !isLocalOnly() ? (
                     <p className="flex items-center gap-1 text-xs font-semibold text-warning">
                       {t("آخر سعر مش متاح — الفواتير لسه ما نزلتش على الجهاز.")} <DownloadNowButton />
                     </p>

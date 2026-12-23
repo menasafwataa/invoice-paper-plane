@@ -748,7 +748,7 @@ function InvoiceDetail() {
           {t("بنود الفاتورة دي مش محفوظة على الجهاز — الأصناف والكميات ناقصة. افتحها والنت شغال عشان تنزّل بنودها قبل الطباعة.")}
         </p>
       )}
-      {productsMissing && (
+      {productsMissing && !isLocalOnly() && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الفاتورة بتتطبع من سطورها زي ما هي، والأرقام اللي جوه الفاتورة مش متأثرة.")}
         </p>

@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { settleWithin } from "@/lib/prefetch";
 import { useDenied } from "@/components/app/NotAllowed";
+import { isLocalOnly } from "@/lib/local-only";
 
 const RANGE_LABELS: Array<[ReportRange, string]> = [["today", "اليوم"], ["month", "الشهر"], ["all", "الكل"]];
 
@@ -142,7 +143,7 @@ function UncostedPageBody() {
     <div>
       <PageHeader back title={t("أصناف من غير تكلفة")} />
       <BranchLine view={branchView} />
-      {productsMissing && (
+      {productsMissing && !isLocalOnly() && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}
         </p>

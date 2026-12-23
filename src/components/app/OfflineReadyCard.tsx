@@ -6,6 +6,7 @@ import { formatDateTime } from "@/lib/format";
 import { t } from "@/lib/i18n";
 import { useLastSyncedAt, useOnlineNow } from "@/lib/offline-status";
 import { leftUndone, needsWarmUp, startWarmUp, useWarmState } from "@/lib/warmup";
+import { isLocalOnly } from "@/lib/local-only";
 
 /**
  * The one place that says whether the phone actually holds the data, and when it last did.
@@ -122,7 +123,7 @@ export function OfflineReadyCard() {
           </Button>
         )}
       </div>
-      {!online && (
+      {!online && !isLocalOnly() && (
         <p className="mt-2 text-[11px] font-semibold text-warning">
           {t("محتاج نت عشان ينزّل — الشبكة مش موجودة دلوقتي.")}
         </p>

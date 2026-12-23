@@ -32,6 +32,7 @@ import { errorHint } from "@/lib/errors";
 import { useNotLoaded } from "@/lib/offline-status";
 import { settleWithin } from "@/lib/prefetch";
 import { useDenied } from "@/components/app/NotAllowed";
+import { isLocalOnly } from "@/lib/local-only";
 
 export const Route = createFileRoute("/_authenticated/price-lists")({
   head: () => ({
@@ -231,7 +232,7 @@ function PriceListsPageBody() {
         )}
       </p>
 
-      {listsMissing && (
+      {listsMissing && !isLocalOnly() && (
         <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("قوائم الأسعار لسه ما نزلتش على الجهاز — القايمة تحت ناقصة، متسجّلش من الأول.")}
         </p>

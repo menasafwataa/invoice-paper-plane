@@ -40,6 +40,7 @@ import { BranchLine } from "@/components/app/BranchScope";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { useDenied } from "@/components/app/NotAllowed";
+import { isLocalOnly } from "@/lib/local-only";
 
 export const Route = createFileRoute("/_authenticated/reports")({
   head: () => ({
@@ -448,7 +449,7 @@ function ReportsBody() {
       icon: Hourglass,
       cls: "text-warning",
       link: { to: "/collections" },
-      hint: owedListsMissing
+      hint: owedListsMissing && !isLocalOnly()
         ? t("الرقم من اللي على الموبايل — قايمة العملاء أو الفواتير لسه ما نزلتش كاملة")
         : t("{side} · إجمالي {owed} · أرصدة دائنة {credit} — كل الفروع، زي شاشة التحصيلات", {
             side: totalSideWord(owedNow.net, "customer"),

@@ -28,6 +28,7 @@ import { BranchLine } from "@/components/app/BranchScope";
 import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
 import { settleWithin } from "@/lib/prefetch";
+import { isLocalOnly } from "@/lib/local-only";
 
 export const Route = createFileRoute("/_authenticated/profits")({
   head: () => ({
@@ -186,7 +187,7 @@ function ProfitsLoaded() {
   return (
     <div>
       <PageHeader back title={t("تقرير الأرباح")} />
-      {productsMissing && (
+      {productsMissing && !isLocalOnly() && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}
         </p>

@@ -889,7 +889,7 @@ export async function startWarmUp(
   void flushOfflineCache(qc, userId).catch(() => undefined);
   // نفس شرط `complete`: خطوة اتلغت معناها إن حاجة ما نزلتش، والرسالة ما تقولش «نزلت».
   if (complete) toast.success(t("القوايم الأساسية نزلت على الموبايل — التطبيق هيشتغل من غير نت. تاريخ الفواتير لسه بينزل."));
-  else if (failedLabels.length)
+  else if (failedLabels.length && !isLocalOnly())
     // Which list, by name: «الباقي هيكمل» alone hides a table that never landed.
     toast(
       t("ما نزلش: {list} — جرّب تاني لما الشبكة تبقى أحسن.", {

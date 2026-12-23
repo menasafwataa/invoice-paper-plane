@@ -1,6 +1,7 @@
 import { RefreshCw } from "lucide-react";
 import { isNotLoaded } from "@/lib/offline-cache";
 import { t } from "@/lib/i18n";
+import { isLocalOnly } from "@/lib/local-only";
 
 /**
  * **شاشة لسه بتنزّل — مش أرقام** (٢٠ ديسمبر ٢٠٢٦).
@@ -42,6 +43,8 @@ export function missingLists(keys: string[]): string[] {
 }
 
 export function ScreenDownloading({ lists = [] }: { lists?: string[] }) {
+  // الجهاز هو المصدر: مفيش «بيانات بتنزّل» تمنع شاشة صاحب الحساب المحلي.
+  if (isLocalOnly()) return null;
   return (
     <div className="grid min-h-[50vh] place-items-center p-4">
       <div className="rounded-2xl border border-border bg-card p-6 text-center shadow-card">

@@ -1,5 +1,6 @@
 import { t } from "@/lib/i18n";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
+import { isLocalOnly } from "@/lib/local-only";
 
 /**
  * «القايمة لسه بتنزّل» — بدل ما شاشة تقول «٠ من ٠ — لا توجد بيانات — أضف أول عميل» وهي لسه بتنزّل.
@@ -8,6 +9,11 @@ import { DownloadNowButton } from "@/components/app/DownloadNowButton";
  * ضاع. وزرار التنزيل جنبها عشان ما يبقاش الكلام حيطة من غير حل.
  */
 export function ListDownloading({ what }: { what: string }) {
+  /**
+   * **صاحب الجهاز ما يقولوش «لسه بتنزّل»** (٢٣ ديسمبر ٢٠٢٦، ٢٤٦/٢٦٣): في الوضع المحلي الجهاز هو
+   * المصدر — القايمة الفاضية معناها «مفيش»، ورسالة «لسه بتنزّل» بتقول له إن بياناته مش موجودة.
+   */
+  if (isLocalOnly()) return null;
   return (
     <div
       role="status"

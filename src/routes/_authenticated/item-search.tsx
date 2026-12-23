@@ -17,6 +17,7 @@ import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
+import { isLocalOnly } from "@/lib/local-only";
 
 export const Route = createFileRoute("/_authenticated/item-search")({
   head: () => ({
@@ -185,7 +186,7 @@ function ItemSearch() {
         </div>
       )}
 
-      {linesMissing && (
+      {linesMissing && !isLocalOnly() && (
         <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("بنود الفواتير لسه ما نزلتش على الجهاز — البحث ده ناقص، ومش معناه إن الصنف ماباعش.")}
         </p>

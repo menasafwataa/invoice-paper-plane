@@ -524,12 +524,12 @@ function Home() {
           {t("شامل {n} تغيير لسه ما اترفعش — اضغط تشوف كل واحد وسببه", { n: arabicCount(pendingDocs, "تغيير", "تغييرين", "تغييرات") })}
         </button>
       ) : null}
-      {homeMissing({ invoicesMissing, partiesMissing }) && (
+      {!isLocalOnly() && homeMissing({ invoicesMissing, partiesMissing }) && (
         <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("أرقام الرئيسية دي مش متحمّلة على الموبايل — محتاجة نت مرة واحدة.")}
         </p>
       )}
-      {alertsMissing && (
+      {!isLocalOnly() && alertsMissing && (
         <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t(
             "تنبيهات الشيكات والمخزون والطلبيات مش متحمّلة على الموبايل — ممكن يكون فيه تنبيه مش ظاهر. محتاجة نت مرة واحدة.",
