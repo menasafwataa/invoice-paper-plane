@@ -3657,6 +3657,7 @@ function NewInvoice() {
             ref={searchRef}
             enterKeyHint="next"
             className="h-11"
+            aria-label={t("الصنف")}
             value={productSearch}
             onChange={(e) => {
               setProductSearch(e.target.value);
@@ -3726,6 +3727,7 @@ function NewInvoice() {
               className="h-11"
               inputMode="decimal"
               enterKeyHint="next"
+              aria-label={t("الكمية")}
               value={pickQty}
               onChange={(e) => setPickQty(e.target.value)}
               onKeyDown={onEnterAdd}
@@ -3737,12 +3739,14 @@ function NewInvoice() {
               className="h-11"
               inputMode="decimal"
               enterKeyHint="done"
+              aria-label={t("السعر")}
               value={pickPrice}
               onChange={(e) => setPickPrice(e.target.value)}
               onKeyDown={onEnterAdd}
             />
           </div>
-          <Button type="submit" className="gbtn h-11 gap-1 px-4" disabled={!productSearch.trim()}>
+          {/* الزرار في نفس سطر الخانات: ارتفاع واحد ومحاذاة على آخر السطر، مش طالع فوقهم. */}
+          <Button type="submit" className="gbtn mt-auto h-11 gap-1 self-end px-4" disabled={!productSearch.trim()}>
             <Plus className="size-5" /> {t("ضيف")}
           </Button>
         </div>
