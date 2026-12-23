@@ -123,7 +123,7 @@ function Privacy() {
           سهم رجوع ولا بار، والنص بيبدأ من نص الكارت. بار علوي بسهم رجوع + إنها الصفحة الرسمية. */}
       <div className="mb-3 flex items-center justify-between">
         <Link to="/" className="flex items-center gap-1 text-sm font-bold text-primary">
-          <ChevronRight className="size-4" /> {t("رجوع")}
+          <ChevronRight className="size-4 ltr:rotate-180" /> {t("رجوع")}
         </Link>
         <span className="text-xs text-muted-foreground">{t("الصفحة الرسمية للبرنامج")}</span>
       </div>

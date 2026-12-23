@@ -175,7 +175,9 @@ export const Route = createFileRoute("/_authenticated")({
   pendingComponent: PendingScreen,
 });
 
-const NO_TABS = ["/new-invoice", "/invoice/", "/statement/"];
+// «طلبية جديدة» شاشة تحرير كاملة زي الفاتورة: شريط الحفظ بتاعها `fixed bottom-0`، فشريط
+// التنقّل كان بيطلع تحته والزرار يغطي التنقّل (٢٣ ديسمبر ٢٠٢٦).
+const NO_TABS = ["/new-invoice", "/invoice/", "/statement/", "/new-order"];
 
 function AppLayout() {
   const { user } = Route.useRouteContext();

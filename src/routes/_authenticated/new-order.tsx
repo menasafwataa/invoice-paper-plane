@@ -3,19 +3,7 @@ import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-quer
 import { useMemo, useRef, useState } from "react";
 import { useNotLoaded } from "@/lib/offline-status";
 import { toast } from "sonner";
-import {
-  Calculator as CalculatorIcon,
-  Copy,
-  FileDown,
-  FileInput,
-  Mic,
-  MoreVertical,
-  Printer,
-  ScanLine,
-  Search,
-  StickyNote,
-  Trash2,
-} from "lucide-react";
+import { Calculator as CalculatorIcon, Copy, FileDown, FileInput, Mic, MoreVertical, Printer, ScanLine, Search, StickyNote, Trash2, ChevronRight } from "lucide-react";
 import {
   invoiceQuery,
   partiesQuery,
@@ -334,7 +322,7 @@ function NewOrder() {
       {/* الخلفية الخضرا بتملا الشاشة من ورا المحتوى، بدل ما الكارت يخرج بالـ-mx-4 بره الحاوية
           اللي بتقص الأطراف (main فيه overflow-x-hidden)، وده اللي كان بيقطع أول حرفين من كل عنوان
           على اليمين على أي موبايل. */}
-      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 bg-orders" />
+      <div aria-hidden className="pointer-events-none fixed inset-0 -z-10 bg-background" />
       <style>{`
         .no input:not([type=checkbox]),.no select,.no textarea{border:2px solid var(--primary);border-radius:12px;background:var(--card)}
         .no .gbtn{background:var(--primary);color:var(--primary-foreground);border-radius:12px;font-weight:700}
@@ -349,6 +337,16 @@ function NewOrder() {
 
       {/* هيدر أخضر زي الأصل: اسم العميل وكوده */}
       <div className="relative flex h-16 items-center justify-center bg-primary text-primary-foreground">
+        {/* **سهم رجوع زي كل الشاشات** (٢٣ ديسمبر ٢٠٢٦): كان فيه قايمة ⋮ بس، واللي بيدخل الشاشة
+            مش لاقي طريقة ترجع. الرجوع للطلبيات، وهو نفس اللي في القايمة. */}
+        <button
+          type="button"
+          aria-label={t("رجوع")}
+          onClick={() => void navigate({ to: "/orders" })}
+          className="absolute start-3 grid size-9 place-items-center rounded-full"
+        >
+          <ChevronRight className="size-5 ltr:rotate-180" />
+        </button>
         <button
           type="button"
           aria-label={t("خيارات")}
@@ -552,7 +550,7 @@ function NewOrder() {
       </div>
 
       {/* الصف السفلي زي الفاتورة: الأزرار المدورة (استيراد/صوت/باركود) جانب زر الحفظ الكبير */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-orders px-3 pb-3 pt-2 safe-bottom">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-3 pb-3 pt-2 shadow-float safe-bottom">
         <div className="flex items-center gap-2">
           <div className="flex gap-2">
             <button
