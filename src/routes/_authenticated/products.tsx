@@ -644,8 +644,17 @@ function ProductsPageBody() {
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  {t("سعر البيع:")} <Money value={p.sale_price} settings={settings} />
-                  {showCost && <>  {t("• الشراء:")} <Money value={p.cost_price} settings={settings} /></>}
+                  {/* **صفر مش سعر** (٢٣ ديسمبر ٢٠٢٦): «سعر البيع: 0 ج.م» بيتقري «مجاني»، وفيه بانر
+                      فوق بيقول إن فيه أصناف من غير تكلفة — فالبرنامج عارف إنه ناقص. */}
+                  {t("سعر البيع:")}{" "}
+                  {Number(p.sale_price) > 0 ? <Money value={p.sale_price} settings={settings} /> : t("من غير سعر")}
+                  {showCost && (
+                    <>
+                      {"  "}
+                      {t("• الشراء:")}{" "}
+                      {Number(p.cost_price) > 0 ? <Money value={p.cost_price} settings={settings} /> : t("من غير سعر")}
+                    </>
+                  )}
                 </p>
                 <p className={`text-xs ${alert ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
@@ -670,7 +679,15 @@ function ProductsPageBody() {
                     {isStopped(p) ? <RotateCcw className="text-primary" /> : <Ban className="text-muted-foreground" />}
                   </Button>
                   <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>
-                  <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => (Number(p.qty) !== 0 ? setStockedDelete(p) : setToDelete(p))}><Trash2 className="text-destructive" /></Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("حذف {name}", { name: p.name })}
+                    title={t("حذف {name}", { name: p.name })}
+                    onClick={() => (Number(p.qty) !== 0 ? setStockedDelete(p) : setToDelete(p))}
+                  >
+                    <Trash2 className="text-destructive" />
+                  </Button>
                 </>
               )}
             </div>
