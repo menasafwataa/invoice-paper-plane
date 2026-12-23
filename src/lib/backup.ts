@@ -951,44 +951,74 @@ export function readItemsCoverage(uid: string | null | undefined): { expected: n
 export async function fillInvoiceItemsMirror(
   onProgress?: (rows: number, expected: number) => void,
 ): Promise<{ rows: number; expected: number }> {
+  const uid = (await lastUserId()) ?? undefined;
+  if (!uid) return { rows: 0, expected: 0 };
+  const coverageKey = `items-coverage:v1:${uid}`;
+  const cursorKey = `items-cursor:v1:${uid}`;
+  /**
+   * **مرة واحدة، وتكمّل من حيث وقفت** (٢٣ ديسمبر ٢٠٢٦، مينا: «٦٧٤٣١ سطر على نت بطيء»).
+   * - لو البنود كلها موجودة: مفيش أي تنزيل تاني (العلامة المحلية بتقول كده).
+   * - لو النت قطع في النص: المؤشر (`items-cursor`) بيقول آخر صفحة وصلت، والمرة الجاية بتكمل منها،
+   *   مش من الأول.
+   * - والكتابة على الجهاز بتحصل كل ٢٠ ألف صف: اللي نزل بيتحفظ، مش يستنى الآخر.
+   */
+  const saved = readItemsCoverage(uid);
+  if (saved.complete && saved.expected > 0) {
+    onProgress?.(saved.rows, saved.expected);
+    return { rows: saved.rows, expected: saved.expected };
+  }
   const counted = (await withPageDeadline(
     supabase.from("invoice_items" as never).select("id", { count: "exact", head: true }),
   ).catch(() => null)) as { count?: number } | null;
-  const expected = Number(counted?.count ?? 0);
-  const uid = (await lastUserId()) ?? undefined;
+  const expected = Number(counted?.count ?? saved.expected ?? 0);
   const existing = await readOfflineEntry<unknown>("invoice_items", uid).catch(() => undefined);
   const byId = new Map<string, unknown>();
   for (const row of Array.isArray(existing) ? existing : []) {
     const id = (row as { id?: unknown })?.id;
     if (typeof id === "string" && id) byId.set(id, row);
   }
-  const before = byId.size;
-  for (let from = 0; from < 5_000_000; from += 1000) {
-    const page = await readTablePage("invoice_items", from).catch(() => null);
-    const data = page && !page.error ? (page.data ?? []) : null;
-    if (!data || data.length === 0) break;
-    for (const row of data) {
-      const id = (row as { id?: unknown })?.id;
-      if (typeof id === "string" && id) byId.set(id, row);
-    }
-    onProgress?.(byId.size, Math.max(expected, byId.size));
-    if (data.length < 1000) break;
-  }
-  // العلامة بتتخزن على الجهاز: النسخة بتقراها من غير أي سؤال للسيرفر.
+  let from = 0;
   try {
-    if (uid) {
-      localStorage.setItem(`items-coverage:v1:${uid}`, JSON.stringify({ expected: Math.max(expected, byId.size), rows: byId.size, at: Date.now() }));
-    }
+    from = Number(localStorage.getItem(cursorKey) ?? 0) || 0;
   } catch {
-    /* العلامة مساعدة */
+    from = 0;
   }
-  if (uid && byId.size > before) {
+  const flush = async (cursor: number) => {
     await writeOfflineEntryOnly(uid, "invoice_items", {
       data: [...byId.values()],
       savedAt: Date.now(),
       queryKey: ["invoice_items"],
     } as never).catch(() => undefined);
+    try {
+      localStorage.setItem(cursorKey, String(cursor));
+      localStorage.setItem(
+        coverageKey,
+        JSON.stringify({ expected: Math.max(expected, byId.size), rows: byId.size, at: Date.now() }),
+      );
+    } catch {
+      /* العلامة مساعدة */
+    }
+  };
+  let sinceFlush = 0;
+  for (;;) {
+    const page = await readTablePage("invoice_items", from).catch(() => null);
+    const data = page && !page.error ? (page.data ?? []) : null;
+    // صفحة فشلت (نت قطع): بنقف ونحتفظ باللي نزل — المرة الجاية بتكمّل من نفس المكان.
+    if (!data || data.length === 0) break;
+    for (const row of data) {
+      const id = (row as { id?: unknown })?.id;
+      if (typeof id === "string" && id) byId.set(id, row);
+    }
+    from += data.length;
+    sinceFlush += data.length;
+    onProgress?.(byId.size, Math.max(expected, byId.size));
+    if (sinceFlush >= 20_000) {
+      await flush(from);
+      sinceFlush = 0;
+    }
+    if (data.length < 1000) break;
   }
+  await flush(from);
   return { rows: byId.size, expected: Math.max(expected, byId.size) };
 }
 
