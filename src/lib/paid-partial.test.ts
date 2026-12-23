@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { paidFromInput } from "./paid-parts";
 import { paidAmountOnSave } from "./invoice-edit-save";
+import { remainingOf } from "./accounting";
+import { accountLines } from "./share";
 
 /**
  * **المدفوع = اللي المستخدم كتبه** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦).
@@ -39,5 +41,25 @@ describe("الحفظ بياخد نفس الرقم", () => {
   it("نفس الحالة من الكاشير (نفس الدالة)", () => {
     const paid = paidAmountOnSave({ isReturn: false, editing: null, paidNow: cash(24, 10), kind: "cash", total: 24 });
     expect(paid).toBe(10);
+  });
+});
+
+describe("الفاتورة الجزئية كاملة: ٢٤ والفايدة ١٠", () => {
+  const total = 24;
+  const paid = paidAmountOnSave({ isReturn: false, editing: null, paidNow: cash(total, 10), kind: "cash", total });
+
+  it("المحفوظ ١٠ والباقي ١٤", () => {
+    expect(paid).toBe(10);
+    expect(remainingOf({ total, paid_amount: paid })).toBe(14);
+  });
+
+  it("والورقة المطبوعة بتقول نفس الرقمين", () => {
+    const invoice = { id: "i", invoice_type: "sale", total, paid_amount: paid, party_id: null, party_name: "نقدي", refund_cash: 0 } as never;
+    const lines = accountLines(invoice, undefined, ((n: unknown) => String(n)) as never, (() => "") as never);
+    expect(lines.map((l) => [l.label, l.value])).toEqual([
+      ["إجمالي الفاتورة", "24"],
+      ["المدفوع", "10"],
+      ["الباقي", "14"],
+    ]);
   });
 });
