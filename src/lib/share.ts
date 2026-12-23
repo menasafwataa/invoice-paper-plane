@@ -868,7 +868,7 @@ function invoiceHtmlThermal(
         const q = blankCell(it.qty) ? "—" : pnum(qtyText(it.qty));
         const price = blankCell(it.price) ? "—" : cellMoney(it.price);
         const total = blankCell(it.total) ? "—" : cellMoney(it.total);
-        return `<tr class="n"><td class="name" colspan="2">${name}</td></tr><tr class="q"><td class="calc">${q}${it.unit ? ` ${escapeHtml(it.unit)}` : ""} × ${price}</td><td class="num money">${total}</td></tr>`;
+        return `<tr class="n"><td class="name" colspan="2">${name}</td></tr><tr class="q"><td class="calc"><span dir="ltr">${q}${it.unit ? ` ${escapeHtml(it.unit)}` : ""} × ${price}</span></td><td class="num money">${total}</td></tr>`;
       }
       return `<tr><td class="ix">${i + 1}</td><td class="name">${name}</td><td class="num">${blankCell(it.qty) ? "—" : pnum(qtyText(it.qty))}${it.unit ? ` <span class="u">${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${blankCell(it.price) ? "—" : cellMoney(it.price)}</td><td class="num money">${blankCell(it.total) ? "—" : cellMoney(it.total)}</td></tr>`;
     })
