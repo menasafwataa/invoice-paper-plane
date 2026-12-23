@@ -7,11 +7,15 @@
  *
  * The rule this file protects: a field that is required must never be one of the folded ones.
  */
-export const PRODUCT_PRIMARY_KEYS = ["name", "sale_price", "qty"] as const;
+/**
+ * **سعر الشراء بقى في الفورم الأساسي** (٢٣ ديسمبر ٢٠٢٦): كان مخبّي ورا «تفاصيل أكتر»، فأي صنف
+ * بيتضاف بالسرعة بيتسجل بتكلفة صفر — والأرباح والتقارير بتطلع غلط، والقايمة بتقول «الشراء: 0 ج.م»
+ * اللي بتتقري «مجاني». ظاهر ومش إجباري: الحفظ ما يتقفلش لو مش عارفه.
+ */
+export const PRODUCT_PRIMARY_KEYS = ["name", "sale_price", "cost_price", "qty"] as const;
 export const PRODUCT_MORE_KEYS = [
   "code",
   "unit",
-  "cost_price",
   "min_qty",
   "unit2_name",
   "unit2_factor",
