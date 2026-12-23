@@ -884,6 +884,12 @@ function NewInvoice() {
   const [paid, setPaid] = useState<number>(
     editing && editing.invoice_type !== "cash_sale" ? Number(editing.paid_amount) : 0,
   );
+  /**
+   * **آخر رقم كتبه في «المدفوع» قبل ما React يعيد الرسم** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦): الحقل بيسلّم
+   * الرقم عند الخروج منه، ودوسة «حفظ» بتيجي في نفس اللحظة — فالحفظ كان بيقرا الحالة القديمة
+   * (الإجمالي) ويكتبها، والحوار كان بيعرض الرقم الصح. الـref بيتكتب لحظة الكتابة، والحفظ بيقرا منه.
+   */
+  const paidRef = useRef(paid);
   const [notes, setNotes] = useState(
     editing?.notes ??
       copying?.notes ??
@@ -2534,6 +2540,20 @@ function NewInvoice() {
     // أي رقم لسه في خانة ما وصلش للبنود بيتطبق قبل الحفظ.
     flushAllItemWrites();
     /**
+     * **المدفوع اللي بيتحفظ هو اللي مكتوب في الخانة دلوقتي** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦): الحفظ كان
+     * بيقرا `paid` من الرندر اللي قبله (لأن الكتابة بتتسلّم مع الخروج من الحقل ودوسة الحفظ بتيجي
+     * معاها)، ففاتورة ٢٤ دفع منها ١٠ كانت بتتحفظ ٢٤. الرقم بيتقرا من الـref لحظة الحفظ.
+     */
+    const paidLive = Math.max(Number(paidRef.current) || 0, 0);
+    const paidSaveNow = paidAmountOnSave({
+      isReturn: isReturnType,
+      editing,
+      paidNow: paidFromInput({ cashMode, total, partsTotal: paidSplit.length ? splitTotal : 0, typed: paidLive }),
+      kind: screenKind,
+      total,
+      editedPaid,
+    });
+    /**
      * **الحارس الأخير**: أي مسار حفظ (زرار، حوار دفع، Enter) بيتوقف لو الفاتورة ناقصة. الزرار
      * مقفول، وده بيقفل المسار حتى لو حاجة نادت `save` من مكان تاني.
      */
@@ -2818,12 +2838,12 @@ function NewInvoice() {
         method: method === "credit" ? "" : t(METHODS.find((m) => m.key === method)?.label ?? ""),
         amount: paidNow,
       };
-      const partsToSave = normalizePaidParts(paidSplit, paidNow, methodPart);
+      const partsToSave = normalizePaidParts(paidSplit, paidSaveNow, methodPart);
       // تقسيم الشاشة بالمبلغ اللي هيتحفظ فعلاً — مش paidNow: نقدي/آجل ممكن يغيّر المدفوع في
       // التعديل، والتقسيم لازم يساوي المدفوع اللي في نفس الحفظ.
-      const screenParts = normalizePaidParts(paidSplit, paidToSave, {
+      const screenParts = normalizePaidParts(paidSplit, paidSaveNow, {
         method: methodPart.method,
-        amount: paidToSave,
+        amount: paidSaveNow,
       });
       /**
        * تقسيم الطرق اللي التعديل بيكتبه. لمس الطرق على الشاشة (أو مسودة رجعت) معناه إن الشاشة هي
@@ -2836,6 +2856,7 @@ function NewInvoice() {
           : partsAfterPaidChange(editing.paid_parts, paidToSave)
         : undefined;
       const payload = {
+        // اللي اتحسب لحظة الحفظ، مش اللي في الرندر القديم.
         invoice_type: noParty ? "cash_sale" : type,
         // التعديل بيسيب تقسيم الفاتورة المحفوظ زي ما هو — إلا لو الشاشة لمست الطرق (`editParts`)،
         // أو المدفوع نفسه اتغيّر فالتقسيم بيتحرك معاه (`partsAfterPaidChange`): طريقة واحدة بتفضل
@@ -2854,7 +2875,7 @@ function NewInvoice() {
         total,
         // An edit keeps the money that was already recorded; «دفع» is the only place it moves —
         // unless the screen changed نقدي/آجل, which is a change of what is owed, not a receipt.
-        paid_amount: paidToSave,
+        paid_amount: paidSaveNow,
         // The method used to be written into the notes as free text; it lives in paid_parts now.
         notes: notes.trim() || null,
         ref_invoice_id: source?.id ?? null,
@@ -3652,7 +3673,10 @@ function NewInvoice() {
           <NumberField
             className="h-10 w-36 text-center"
             value={paid}
-            onValue={setPaid}
+            onValue={(v) => {
+              paidRef.current = v;
+              setPaid(v);
+            }}
             placeholder={t("سيبه فاضي لو مفيش")}
           />
           {/* نفس السطر على الفاتورة الجديدة كمان، مش على التعديل بس: مثال مينا (فاتورة ٥٠٠٠ ودفع
@@ -4872,7 +4896,10 @@ function NewInvoice() {
                   // invoice's own paid amount, so showing the parts total here said 800 while the line
                   // above it said المدفوع 700. One figure, the one that gets written.
                   value={paidSplit.length > 0 ? Number(paidToSave) || 0 : paid}
-                  onValue={setPaid}
+                  onValue={(v) => {
+                    paidRef.current = v;
+                    setPaid(v);
+                  }}
                   placeholder={t("سيبه فاضي لو مفيش")}
                 />
               </Row>
