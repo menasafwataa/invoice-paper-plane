@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, FileDown, HandCoins, Lock, MessageCircle, MessageCircleOff, Printer, Sheet } from "lucide-react";
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { partiesFromInvoices } from "@/lib/parties-derived";
 import { agingBuckets, balancesTrusted, displayedBalance, type Aging, type PartyBalances } from "@/lib/accounting";
 import { round2, formatDateTime, currencyOf, moneyWithCurrency, arabicCount} from "@/lib/format";
 import { moneyTone } from "@/components/app/Money";
@@ -75,14 +76,27 @@ function CollectionsLoaded() {
     return () => clearTimeout(timer);
   }, [searchInput]);
   const [bucket, setBucket] = useState<BucketKey | null>(null);
-  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
-  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  const { data: customersRaw } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliersRaw } = useSuspenseQuery(partiesQuery("suppliers"));
   // أعمار الديون بتتحسب على الجهاز من مستنداته — بنفس `agingBuckets` اللي كانت بتبقى المسار البديل.
   // قبل كده الشاشة كانت بتقرا `party_aging` من السيرفر الأول، فالسيرفر كان هو مصدر رقم الفلوس:
   // صف قديم على السيرفر كان بيطلّع رقم غير اللي على المستندات، وأوفلاين كان الرقم آخر نسخة محفوظة.
   // دلوقتي المستندات اللي على الجهاز هي المصدر، و`party_aging` فضلت على القاعدة كنسخة احتياطية
   // لباقي العملاء وكمقارنة.
   const invoicesRead = useQuery(invoicesQuery());
+  /**
+   * **نفس مصدر `/parties`** (٢٣ ديسمبر ٢٠٢٦، ٢٨٨): القايمة الرسمية فاضية على جهاز محلي، والشاشة كانت
+   * بتعدّ صفر عميل وتقول «مفيش مستحقات» وفيه عميل عليه ٣٨. لو القايمة فاضية بنستخرج الأطراف من
+   * فواتير الجهاز بدالة واحدة (`partiesFromInvoices`) — نفس اللي `/parties` بتعمله.
+   */
+  const customers = useMemo(
+    () => (customersRaw.length > 0 ? customersRaw : partiesFromInvoices(invoicesRead.data ?? [], "customer")),
+    [customersRaw, invoicesRead.data],
+  );
+  const suppliers = useMemo(
+    () => (suppliersRaw.length > 0 ? suppliersRaw : partiesFromInvoices(invoicesRead.data ?? [], "supplier")),
+    [suppliersRaw, invoicesRead.data],
+  );
   const paymentsRead = useQuery(paymentsQuery());
   /**
    * الحساب على الجهاز من غير القوايم = صفر لكل طرف، و«مفيش مستحقات — ممتاز!» على شغل عمره شهور.
