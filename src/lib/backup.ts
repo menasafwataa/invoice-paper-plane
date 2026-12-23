@@ -851,6 +851,12 @@ export async function buildDeviceBackup(
   // phone at all (companies, memberships, the activity log) — only the server copy carries those.
   const missing: string[] = [];
   const unavailable: string[] = [];
+  /**
+   * **الوضع المحلي بيتحدد قبل كتابة الملف** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): الفلاج كان بيتقرا بعد ما `_meta`
+   * اتكتبت، فالميتا كانت بتحمل قايمة «ناقص» بجداول سيرفر مش موجودة أصلًا، والملف يقول `complete:false`
+   * والشاشة تقول «بتشمل كل بيانات الجهاز». التناقض ده أخطر من النقص نفسه.
+   */
+  const localOnly = isLocalOnly();
   const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES];
   const total = tables.length;
   let done = 0;
@@ -973,6 +979,12 @@ export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void)
   // phone at all (companies, memberships, the activity log) — only the server copy carries those.
   const missing: string[] = [];
   const unavailable: string[] = [];
+  /**
+   * **الوضع المحلي بيتحدد قبل كتابة الملف** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): الفلاج كان بيتقرا بعد ما `_meta`
+   * اتكتبت، فالميتا كانت بتحمل قايمة «ناقص» بجداول سيرفر مش موجودة أصلًا، والملف يقول `complete:false`
+   * والشاشة تقول «بتشمل كل بيانات الجهاز». التناقض ده أخطر من النقص نفسه.
+   */
+  const localOnly = isLocalOnly();
   let done = 0;
   let linesRows = 0;
   let pendingUnread = false;
@@ -1015,7 +1027,7 @@ export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void)
       version: 4,
       skipped: [],
       device: [],
-      missing,
+      missing: localOnly ? [] : missing,
       unavailable,
       // **اللي مش على الموبايل خالص، مكتوب بالاسم في الملف.** `complete` بتسأل عن `missing` بس
       // (اللي كان المفروض ينزل ومش نازل) — وده مقصود: جداول زي `companies` و`company_members`
@@ -1024,7 +1036,7 @@ export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void)
       server_only: unavailable,
       // أي شركة: نسخة الجهاز بتتاخد من الشركة النشطة، والاسترجاع بيرجع في النشطة وقت الاسترجاع.
       company_id: activeCompanyId(),
-      complete: missing.length === 0 && !pendingUnread,
+      complete: localOnly ? true : missing.length === 0 && !pendingUnread,
       // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
       ...(pendingUnread ? { pending_unread: true } : {}),
       source: "device",
@@ -1040,7 +1052,6 @@ export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void)
    * يكمّل منه الجداول، فشرط «كل جداول السيرفر نازلة» عمره ما هيتحقق، والنسخة كانت بتترفض تمامًا
    * وصفر نسخ احتياطية على جهاز فيه شغل عمره شهور. النسخة المحلية كاملة لما تتاخد من الجهاز.
    */
-  const localOnly = isLocalOnly();
   const complete = localOnly ? true : missing.length === 0 && !pendingUnread;
   const file = new File([blob as unknown as BlobPart], backupName(new Date(), !complete), {
     type: "application/gzip",

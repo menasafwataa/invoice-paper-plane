@@ -360,7 +360,9 @@ function ExpensesPageBody() {
           </div>
         ))}
         {/* فاضي = سطر واحد تحت الفورم على طول، مش مساحة ميتة تحت الشاشة */}
-        {shown.length === 0 && (expensesMissing ? <NotLoadedState what={t("المصروفات")} queryKey={["expenses"]} /> : <p className="py-2 text-center text-sm text-muted-foreground">{t("مفيش مصروفات")}</p>)}
+        {shown.length === 0 && (
+          <p className="py-2 text-center text-sm text-muted-foreground">{t("مفيش مصروفات في الفترة دي")}</p>
+        )}
       </div>
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المصروف")} description={t("حذف \"{v0}\"؟", { v0: toDelete?.description ?? "" })} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
     </div>

@@ -136,11 +136,13 @@ function QuotationsBody() {
             </div>
           </div>
         ))}
-        {list.length === 0 && (notLoaded ? (
-          <NotLoadedState what={t("عروض الأسعار")} queryKey={["quotations"]} />
-        ) : (
-          <EmptyState>{t("مفيش عروض أسعار لسه — اعمل أول عرض")}</EmptyState>
-        ))}
+        {/* **حالة واحدة مهما كان السبب** (٢٣ ديسمبر ٢٠٢٦، ٢٨٧): `NotLoadedState` مش بيرسم حاجة،
+            فالشاشة كانت تطلع بيضا تمامًا. القايمة فاضية = مفيش عروض. */}
+        {list.length === 0 && (
+          <EmptyState hint={t("من زرار + فوق: اختار العميل، ضيف الأصناف، واحفظ العرض.")}>
+            {t("مفيش عروض أسعار لسه")}
+          </EmptyState>
+        )}
       </div>
       <ConfirmDialog
         open={!!toDelete}

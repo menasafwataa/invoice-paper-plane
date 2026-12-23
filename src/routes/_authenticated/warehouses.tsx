@@ -313,7 +313,7 @@ function WarehousesPageBody() {
             </div>
           );
         })}
-        {warehouses.length === 0 && (warehousesMissing ? <NotLoadedState what={t("المخازن")} queryKey={["warehouses"]} /> : <EmptyState>{t("مفيش مخازن لسه")}</EmptyState>)}
+        {warehouses.length === 0 && <EmptyState>{t("مفيش مخازن لسه")}</EmptyState>}
       </div>
 
       {!stockMissing && allocationLines.length > 0 && (
@@ -371,7 +371,7 @@ function WarehousesPageBody() {
             <p className="text-xs text-muted-foreground">{formatDateTime(tr.created_at)}</p>
           </div>
         ))}
-        {transfers.length === 0 && (transfersMissing ? <NotLoadedState what={t("التحويلات")} queryKey={["stock_transfers"]} /> : <EmptyState>{t("مفيش تحويلات لسه")}</EmptyState>)}
+        {transfers.length === 0 && <EmptyState>{t("مفيش تحويلات لسه")}</EmptyState>}
       </div>
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
