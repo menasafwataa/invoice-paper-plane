@@ -65,3 +65,27 @@ export function applySavedStock(
     return { ...p, qty: round3((Number(p.qty) || 0) + delta) };
   });
 }
+
+/**
+ * **مصدر واحد للرصيد**: كل صنف ← رقمه المخزّن (الافتتاحي) + حركة **كل** المستندات.
+ *
+ * المستندات بتيجي من الطابور ومن المحفوظ، وبتتكرر بمعرّفها: المستند الواحد بيتحسب مرة واحدة
+ * (مني، ٢٣ ديسمبر ٢٠٢٦: «امنع التكرار بالـid، مش باستثناء صفوف كاملة»).
+ */
+export function documentStockMap(
+  products: Array<Pick<Product, "id" | "qty">>,
+  documents: Invoice[],
+): Map<string, number> {
+  const seen = new Set<string>();
+  const deltas = new Map<string, number>();
+  for (const doc of documents) {
+    if (!doc || !doc.id || seen.has(doc.id)) continue;
+    seen.add(doc.id);
+    for (const [productId, delta] of invoiceDeltas(doc)) {
+      deltas.set(productId, round3((deltas.get(productId) ?? 0) + delta));
+    }
+  }
+  const out = new Map<string, number>();
+  for (const p of products) out.set(p.id, round3((Number(p.qty) || 0) + (deltas.get(p.id) ?? 0)));
+  return out;
+}

@@ -3,10 +3,10 @@ import { PermissionGate } from "@/components/app/NotAllowed";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { cairoDay } from "@/lib/cairo-time";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Ban, Check, CheckSquare, ChevronLeft, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, RotateCcw, ScanLine, Trash2 } from "lucide-react";
-import { DuplicateNameError, NotAllowedError, categoriesQuery, productsQuery, settingsQuery, teamQuery, upsertProduct, type ProductCategory } from "@/lib/data";
+import { DuplicateNameError, NotAllowedError, categoriesQuery, invoicesQuery, productsQuery, settingsQuery, teamQuery, upsertProduct, type ProductCategory } from "@/lib/data";
 import { startCostBackfill, useCostBackfill } from "@/lib/cost-backfill";
 import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
 import { unchangedProduct, type ProductPayload, type ProductRow } from "@/lib/product-form";
@@ -35,7 +35,8 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { nameTaken } from "@/lib/name-check";
-import { isPendingProduct, useCategoriesWithPending, useProductsWithPending } from "@/lib/pending";
+import { isPendingProduct, pendingAsInvoices, useCategoriesWithPending, usePendingQueue, useProductsWithPending } from "@/lib/pending";
+import { documentStockMap } from "@/lib/stock-onhand";
 import { isLocalOnly } from "@/lib/local-only";
 import { startPurchaseCostBackfill } from "@/lib/purchase-cost-backfill";
 import { t } from "@/lib/i18n";
@@ -141,8 +142,24 @@ function ProductsPageBody() {
   const visibleFields = showCost ? FIELDS : FIELDS.filter(([key]) => key !== "cost_price");
   // The list shows stock with queued invoices applied; the edit form must write the server's own qty,
   // or saving would write the pending figure and the queue would then apply those invoices a second time.
-  const products = useProductsWithPending();
+  const productsWithPending = useProductsWithPending();
+  /**
+   * **الرصيد من المستندات، مش من رقم مخزّن** (٢٣ ديسمبر ٢٠٢٦): `products.qty` هو الافتتاحي اللي اتكتب
+   * في الفورم (الحفظ ما بيطبّقش المخزون بانتظار موافقة مينا)، فأي بيع أو شراء لازم يتحسب وقت العرض.
+   * دالة واحدة (`documentStockMap`) بتحسب الرقم من كل المستندات — الطابور والمحفوظ، dedupe بالـid —
+   * وكل الشاشات بتقرا منها.
+   */
   const { data: serverProducts = [] } = useQuery(productsQuery());
+  const { data: savedDocs = [] } = useQuery({ ...invoicesQuery(), enabled: isLocalOnly() });
+  const queueDocs = usePendingQueue();
+  const stockQty = useMemo(
+    () => documentStockMap(serverProducts, [...savedDocs, ...pendingAsInvoices(queueDocs)]),
+    [serverProducts, savedDocs, queueDocs],
+  );
+  const products = useMemo(
+    () => productsWithPending.map((p) => (stockQty.has(p.id) ? { ...p, qty: stockQty.get(p.id) as number } : p)),
+    [productsWithPending, stockQty],
+  );
   const notLoaded = useNotLoaded("products");
   // Old sale lines still without a cost, filled in the background from each item's last purchase
   // invoice. Shown here because this is the screen where he entered the cost and was told to retry.

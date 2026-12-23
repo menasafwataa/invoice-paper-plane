@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applySavedStock, invoiceDeltas, savedStockDeltas } from "./stock-onhand";
+import { applySavedStock, documentStockMap, invoiceDeltas, savedStockDeltas } from "./stock-onhand";
 import type { Invoice, Product } from "./types";
 
 /**
@@ -73,5 +73,27 @@ describe("رصيد المخزون = المخزّن + حركة المستندات
     expect(qtyOf(rows, "p9")).toBe(7);
     expect(qtyOf(products, "p1")).toBe(5);
     expect(savedStockDeltas([doc("s1", "cash_sale", [["p1", 2]])]).get("p1")).toBe(-2);
+  });
+});
+
+describe("documentStockMap — مصدر واحد لكل الشاشات", () => {
+  it("نفس المستند مرتين (طابور + محفوظ) بيتحسب مرة واحدة", () => {
+    const sale = doc("s1", "cash_sale", [["p1", 2]]);
+    const map = documentStockMap([{ id: "p1", qty: 10 }], [sale, { ...sale }]);
+    expect(map.get("p1")).toBe(8);
+  });
+
+  it("الافتتاحي المخزّن + كل المستندات: ١٠ − ٢ − ١ + ١ + ١٠ = ١٨", () => {
+    const docs = [
+      doc("s1", "cash_sale", [["p1", 2]]),
+      doc("s2", "credit_sale", [["p1", 1]]),
+      doc("r1", "sale_return", [["p1", 1]]),
+      doc("b1", "purchase", [["p1", 10]]),
+    ];
+    expect(documentStockMap([{ id: "p1", qty: 10 }], docs).get("p1")).toBe(18);
+  });
+
+  it("صنف مالهوش مستندات بيفضل على رقمه المخزّن", () => {
+    expect(documentStockMap([{ id: "p9", qty: 7 }], [doc("s1", "cash_sale", [["p1", 2]])]).get("p9")).toBe(7);
   });
 });
