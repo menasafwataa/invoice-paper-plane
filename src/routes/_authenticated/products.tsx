@@ -807,7 +807,16 @@ function ProductsPageBody() {
               </Button>
             </div>
           ) : (
-            <EmptyState>{t("مفيش أصناف — ضيف أول صنف")}</EmptyState>
+            <EmptyState
+              hint={t("الصنف اللي بتكتبه هنا هو اللي هتبيعه في الفواتير.")}
+              action={
+                <Button className="rounded-xl bg-primary-fill px-4 py-2 text-sm font-bold text-primary-foreground" onClick={() => openNew()}>
+                  {t("صنف جديد")}
+                </Button>
+              }
+            >
+              {t("مفيش أصناف — ضيف أول صنف")}
+            </EmptyState>
           ))}
       </div>
 

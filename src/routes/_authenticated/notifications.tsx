@@ -142,7 +142,7 @@ function NotificationsPage() {
         )}
         {notifications.length === 0 && (notificationsMissing ? <NotLoadedState what={t("التنبيهات")} queryKey={["notifications"]} /> : <EmptyState>
               {t("مفيش تنبيهات دلوقتي")}
-              <span className="mt-1 block text-xs">{t("هيوصلك هنا تنبيه لما يحصل حاجة محتاجة انتباهك.")}</span>
+              <span className="mt-1 block text-xs">{t("أول ما يحصل حاجة تهمك هتلاقيها هنا.")}</span>
             </EmptyState>)}
       </div>
     </div>

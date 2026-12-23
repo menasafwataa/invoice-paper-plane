@@ -998,8 +998,14 @@ function PartiesBody() {
             // عميل دلوقتي يفتكر البرنامج ضيّعه.
             <ListDownloading what={isSupplier ? t("الموردين") : t("العملاء")} />
           ) : (
-            <EmptyState>
-              {t("مفيش بيانات — ضيف أول")} {isSupplier ? t("مورد") : t("عميل")}
+            <EmptyState
+              action={
+                <Button className="rounded-xl bg-primary-fill px-4 py-2 text-sm font-bold text-primary-foreground" onClick={() => openNew()}>
+                  {isSupplier ? t("مورد جديد") : t("عميل جديد")}
+                </Button>
+              }
+            >
+              {isSupplier ? t("مفيش موردين لسه — ضيف أول مورد") : t("مفيش عملاء لسه — ضيف أول عميل")}
             </EmptyState>
           ))}
         {/* الباقي بينزل مع التمرير: علامة تحت آخر صف، أول ما تبان الشاشة بتزيد ٥٠. */}

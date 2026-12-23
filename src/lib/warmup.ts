@@ -896,5 +896,5 @@ export async function startWarmUp(
         list: failedSteps.map((f) => `الخطوة ${f.n} من ${WARM_STEPS.length} — ${f.label}`).join("، "),
       }),
     );
-  else toast(t("نزّل البيانات الأساسية — الباقي هيكمل لما الشبكة تبقى أحسن."));
+  else toast(t("البيانات لسه بتنزل في الخلفية — تقدر تكمل عادي."));
 }
