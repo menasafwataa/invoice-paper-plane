@@ -606,7 +606,30 @@ function BackupPageBody() {
       // الحكم بالأرقام مش بالاكتمال: `complete` يعني الجداول موجودة، و`verified` يعني اللي اتكتب
       // هو اللي في الملف. التلخيص الأخضر بيتقال على التاني بس (٢٠ ديسمبر ٢٠٢٦).
       const line = localRestoreLine(r);
-      if (line === "verified") {
+      /**
+       * **«نجحت» ممنوعة لو الفواتير رجعت بلا بنودها** (٢٤ ديسمبر ٢٠٢٦): ملف مينا كان فيه ٢٠٠٠ بند
+       * لـ١٠٧٣٤ فاتورة، والاسترجاع كان بيقول «البيانات رجعت». الورق بيقول النجاح، والحقيقة إن ٩٠٠٠
+       * فاتورة رجعت فاضية — والبرنامج محلي، فالملف ده أمانه الوحيد.
+       */
+      const parsedInvoices = Array.isArray((fileInfo.parsed as { invoices?: unknown[] })?.invoices)
+        ? ((fileInfo.parsed as { invoices: Array<{ id?: string }> }).invoices)
+        : [];
+      const parsedLines = Array.isArray((fileInfo.parsed as { invoice_items?: unknown[] })?.invoice_items)
+        ? ((fileInfo.parsed as { invoice_items: Array<{ invoice_id?: string }> }).invoice_items)
+        : [];
+      const linesByInvoice = new Set(parsedLines.map((l) => l?.invoice_id).filter(Boolean) as string[]);
+      const withLines = parsedInvoices.filter((i) => i?.id && linesByInvoice.has(i.id)).length;
+      const withoutLines = Math.max(parsedInvoices.length - withLines, 0);
+      if (line === "verified" && withoutLines > 0) {
+        toast.warning(
+          t("رجعت {n} سجل — بس {withLines} فاتورة ببنودها و{withoutLines} من غير بنود. الفواتير دي هتفتح فاضية.", {
+            n: String(r.totalRows),
+            withLines: String(withLines),
+            withoutLines: String(withoutLines),
+          }),
+          { duration: 20_000 },
+        );
+      } else if (line === "verified") {
         toast.success(t("البيانات رجعت على الموبايل ({n} سجل)", { n: String(r.totalRows) }));
       } else if (line === "missing") {
         toast.warning(

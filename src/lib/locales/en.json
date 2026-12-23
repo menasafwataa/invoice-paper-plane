@@ -1,4 +1,6 @@
 {
+"رجعت {n} سجل — بس {withLines} فاتورة ببنودها و{withoutLines} من غير بنود. الفواتير دي هتفتح فاضية.": "Restored {n} records — but only {withLines} invoices have their lines and {withoutLines} have none. Those invoices will open empty.",
+
 "مدفوعات موردين": "Supplier payments",
 "نقدية {a} · تحصيل {b} · مصاريف {c} · موردين {e} · تسليم {d}": "Cash {a} · collected {b} · expenses {c} · suppliers {e} · handed over {d}",
 
