@@ -174,7 +174,7 @@ function ProductMovementBody() {
     // **السجل كله مش صفوف الفترة**: `unexplainedStock` بتحسب من كل حركات الفواتير، فلو الطرف
     // التاني اتغذّى بصفوف الفترة بس، الجرد اللي قبل الفترة كان بيتحسب «مفسّر» ويتغيّر الرقم بمجرد
     // تغيير الفترة — وهو مطبوع تحت عنوان «قبل أي فاتورة أو تحويل» (١٨ ديسمبر ٢٠٢٦).
-    const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(Number(selected.qty), all), log) : 0;
+    const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(liveQty, all), log) : 0;
     const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
     // السطر بيقول الكمية بالوحدة اللي اتباعت بيها، ومعاها أثرها على الرصيد بالوحدة الأساسية.
     const moveQty = (m: (typeof moves)[number]) => {
@@ -200,7 +200,7 @@ function ProductMovementBody() {
         ([
           [t("داخل"), `${formatQty(totalIn)} ${selected.unit}`],
           [t("خارج"), `${formatQty(totalOut)} ${selected.unit}`],
-          [t("الرصيد الحالي"), `${formatQty(selected.qty)} ${selected.unit}`],
+          [t("الرصيد الحالي"), `${formatQty(liveQty)} ${selected.unit}`],
         ] as Array<[string, string]>)
           .concat(moves.map((m) => [`${moveLabel(m)} • ${formatDateTime(m.date)}`, moveQty(m)] as [string, string]))
           .concat(adjustment ? [[t("رصيد افتتاحي"), `${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}`] as [string, string]] : []),
