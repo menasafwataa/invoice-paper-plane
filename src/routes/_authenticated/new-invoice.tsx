@@ -1703,6 +1703,9 @@ function NewInvoice() {
     setPick(null);
     setPickQty("");
     setPickPrice("");
+    // الـref بيتفضّى مع الخانات: قيمة سطر قديم ما تتسربش للي بعده.
+    pickQtyRef.current = "";
+    pickPriceRef.current = "";
     // Back in the item field, keyboard up, so the next item starts typing straight away.
     searchRef.current?.focus();
   };
@@ -1794,6 +1797,9 @@ function NewInvoice() {
     setProductSearch(p.name);
     setPickQty("1");
     setPickPrice(String(priceFor(p)));
+    // نفس القيمة في الـref: الحساب بيقرا منه، ولازم يبقى متزامن مع الخانة.
+    pickQtyRef.current = "1";
+    pickPriceRef.current = String(priceFor(p));
     // The quantity, with the number pad up and the 1 already selected, so one digit replaces it.
     requestAnimationFrame(() => {
       qtyRef.current?.focus();
