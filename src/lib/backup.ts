@@ -7,7 +7,8 @@ import { t } from "@/lib/i18n";
 import { NETWORK_WORDS, isOnline } from "@/lib/offline-errors";
 import { lastUserId, readLinesMirror, readOfflineEntry, writeOfflineEntryOnly } from "@/lib/offline-cache";
 import { readQueue } from "@/lib/offline-queue";
-import { readWrites } from "@/lib/write-queue";
+import { readWrites, type QueuedWrite } from "@/lib/write-queue";
+import { queuedCountMovements, queuedTransferMovements } from "@/lib/local-ledger";
 import { activeCompanyId } from "@/lib/scope";
 import { isLocalOnly } from "@/lib/local-only";
 
@@ -221,12 +222,69 @@ function queueRowsFor(table: string, uid: string | undefined): unknown[] {
     if (table === "stock_movements") {
       // **حركات المخزون في الطابور** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): بدونها النسخة بتحفظ رصيد الصنف بس،
       // والاسترجاع يرجّع صنف ١٠ و«داخل ٠ · خارج ٠ · مفيش حركات» — أرقام غلط بعد كل استرجاع.
-      return writes
+      const written = writes
         .filter((w) => w.op === "stock_movement")
         .map((w) => {
           const a = w.args as { id?: string; payload?: Record<string, unknown> };
           return { ...(a.payload ?? {}), id: a.id ?? w.clientId, created_at: new Date(w.createdAt).toISOString() };
         });
+      /**
+       * **التحويل والجرد حركة برضه** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤). الاتنين بيتكتبوا في الطابور كـ`transfer`
+       * و`stock_count`، مش كـ`stock_movement`، فكانوا بيغيبوا عن الملف: تحويل اتعمل على الجهاز يرجع
+       * بعد الاسترجاع كأنه ما حصلش، والجرد المعتمد يرجع بكمية قديمة. الحساب هنا من نفس دالتين
+       * الشاشات (`queuedTransferMovements` / `queuedCountMovements`) — مفيش حساب تاني للحركة.
+       */
+      const transfers = queuedTransferMovements(writes).map((m, i) => ({
+        id: `q:transfer:${i}`,
+        product_id: m.productId,
+        warehouse_id: m.warehouseId ?? null,
+        qty: m.qty,
+        kind: m.source,
+        created_at: new Date().toISOString(),
+      }));
+      const counts = queuedCountMovements(writes).map((m, i) => ({
+        id: `q:count:${i}`,
+        product_id: m.productId,
+        warehouse_id: m.warehouseId ?? null,
+        qty: m.qty,
+        kind: m.source,
+        created_at: new Date().toISOString(),
+      }));
+      return [...written, ...transfers, ...counts];
+    }
+    if (table === "product_stock") {
+      /**
+       * **أرصدة المخازن في الوضع المحلي** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): صف `product_stock` بيتكتب في الطابور
+       * جوه `stock_count` (`args.qty` و`args.warehouseId`)، والجدول المحفوظ بيفضل فاضي. النسخة كانت
+       * تطلع من غير أرصدة مخازن، والاسترجاع يرجّع صنف بلا رف. آخر جرد لكل (صنف · مخزن) هو الصح.
+       */
+      const latest = new Map<string, { product_id: string; warehouse_id: string | null; qty: number }>();
+      for (const w of writes) {
+        if (w.op !== "stock_count") continue;
+        latest.set(`${w.args.id}|${w.args.warehouseId ?? ""}`, {
+          product_id: w.args.id,
+          warehouse_id: w.args.warehouseId ?? null,
+          qty: w.args.qty,
+        });
+      }
+      return [...latest.values()];
+    }
+    if (table === "stock_transfers") {
+      /**
+       * **التحويلات بين المخازن في الوضع المحلي** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): الجدول بيتقرا من المرايا
+       * المحفوظة، والتحويل اللي اتعمل على الجهاز بيفضل في الطابور (`op: transfer`) — فالنسخة كانت
+       * تطلع «كاملة» وفيها صفر تحويلات، والاسترجاع يرجّع مخازن بأرقام مش مطابقة للورق.
+       */
+      return writes
+        .filter((w): w is Extract<QueuedWrite, { op: "transfer" }> => w.op === "transfer")
+        .map((w) => ({
+          id: `q:transfer:${w.clientId}`,
+          product_id: w.args.productId,
+          from_warehouse: w.args.from,
+          to_warehouse: w.args.to,
+          qty: w.args.qty,
+          created_at: new Date(w.createdAt).toISOString(),
+        }));
     }
     if (table === "expenses") {
       return writes

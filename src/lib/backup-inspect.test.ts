@@ -26,7 +26,8 @@ describe("reading a backup file on the phone", () => {
     });
     expect(info.complete).toBe(false);
     expect(info.warning).toContain("ناقصة");
-    expect(info.warning).toContain("invoices");
+    // الأسماء بقت بالعربي على الشاشة (`backupTableLabel`) — التحذير لازم يسمّي الناقص زي ما مينا يقراه.
+    expect(info.warning).toContain("الفواتير");
   });
 
   it("never invents a date or a completeness the file does not carry", () => {

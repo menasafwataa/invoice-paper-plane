@@ -25,6 +25,8 @@ vi.mock("@/integrations/supabase/client", () => {
 
 const mirror: Record<string, unknown> = {};
 vi.mock("@/lib/offline-cache", () => ({
+  // النسخة بتقرا بمعرّف المستخدم (٣٠٢): من غيره بتطلع فاضية.
+  lastUserId: vi.fn(async () => "u1"),
   readOfflineEntry: vi.fn(async (key: string) => mirror[key]),
   readLinesMirror: vi.fn(async () => undefined),
 }));

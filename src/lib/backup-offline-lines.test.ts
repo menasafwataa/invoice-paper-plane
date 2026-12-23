@@ -49,6 +49,8 @@ vi.mock("@/integrations/supabase/client", () => {
 });
 
 vi.mock("@/lib/offline-cache", () => ({
+  // النسخة بتقرا بمعرّف المستخدم (٣٠٢): من غيره بتطلع فاضية.
+  lastUserId: vi.fn(async () => "u1"),
   readOfflineEntry: vi.fn(async (key: string) =>
     key === "invoices" ? [{ id: "i1", number: "CS-1", total: 1500 }] : undefined,
   ),
