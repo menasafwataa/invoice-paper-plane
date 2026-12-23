@@ -4863,11 +4863,15 @@ function NewInvoice() {
               <Row label={kind === "purchase" ? t("المدفوع للمورد") : t("المدفوع")}>
                 <NumberField
                   className="h-10 w-36 text-center"
-                  readOnly={cashMode || paidSplit.length > 0}
+                  // **النقدي بياخد مبلغ أقل** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦): الحقل كان `readOnly` في وضع
+                  // النقدي وقيمته `paidToSave` (الإجمالي)، فاللي بيكتبه المستخدم بيتكتب فوقه في
+                  // الرندر اللي بعده والفاتورة بتتحفظ بالإجمالي. دلوقتي الحقل مفتوح وبيقرا من
+                  // الحالة اللي بتتحفظ. الأجزاء بس هي اللي بتقفل الحقل (لأن المبلغ ساعتها مجموعها).
+                  readOnly={paidSplit.length > 0}
                   // The figure that will actually be saved, not the parts' sum: an edit keeps the
                   // invoice's own paid amount, so showing the parts total here said 800 while the line
                   // above it said المدفوع 700. One figure, the one that gets written.
-                  value={cashMode || paidSplit.length > 0 ? Number(paidToSave) || 0 : paid}
+                  value={paidSplit.length > 0 ? Number(paidToSave) || 0 : paid}
                   onValue={setPaid}
                   placeholder={t("سيبه فاضي لو مفيش")}
                 />
