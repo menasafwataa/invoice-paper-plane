@@ -19,6 +19,10 @@ export function onboardingDone(): boolean {
   }
 }
 
+export function markOnboardingSeen() {
+  markDone();
+}
+
 function markDone() {
   try {
     localStorage.setItem(KEY, "1");

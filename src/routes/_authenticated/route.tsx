@@ -25,7 +25,7 @@ import { RouteError } from "@/components/app/RouteError";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { ConfirmHost } from "@/components/app/ask-confirm";
-import { Onboarding, onboardingDone } from "@/components/app/Onboarding";
+import { Onboarding, markOnboardingSeen, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, invoiceItemsQuery, reconcileListMarks } from "@/lib/data";
@@ -501,7 +501,14 @@ function AppLayout() {
 
   useEffect(() => {
     setUnlocked(sessionStorage.getItem(unlockKey) === "1");
-    setShowOnboarding(!onboardingDone());
+    // ٢٣ ديسمبر ٢٠٢٦: «شافه مرة واحدة» معناها مرة واحدة بالظبط — التسجيل بيحصل وقت **العرض**،
+    // فلو المستخدم قفل التطبيق أو اتقلب لصفحة تانية قبل ما يدوس «تخطي»، ما يرجعش تاني.
+    if (!onboardingDone()) {
+      markOnboardingSeen();
+      setShowOnboarding(true);
+    } else {
+      setShowOnboarding(false);
+    }
   }, [unlockKey]);
 
   /**

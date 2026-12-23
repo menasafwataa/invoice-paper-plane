@@ -120,14 +120,16 @@
   --popover: oklch(0.995 0.003 85);
   --popover-foreground: oklch(0.22 0.03 200);
   --primary: oklch(0.5 0.09 183);
+  /* **هامش ٢٧٤** (٢٣ ديسمبر ٢٠٢٦): «سند قبض» اتقاس 4.28:1 على 0.56 — الفرق بين الحساب والبكسل
+     في الاسكرين شوت. الدرجات دي كلها فوق ٥:١، فالفرق ما يوقعش تحت ٤٫٥. */
   /* **لون التعبئة الصلبة** (٢٧٢، ٢٣ ديسمبر ٢٠٢٦): `--primary` و`--success` و`--warning` و`--info`
      بيستخدموا كمان كنصوص على خلفية فاتحة، فلازم يفضلوا فاتحين. التعبئة اللي عليها كتابة بيضا
      ليها توكن لوحده، وكل واحد مقاس على ٤٫٥:١ مع الأبيض. */
-  --primary-fill: oklch(0.5 0.09 183);
-  --destructive-fill: oklch(0.575 0.19 27);
-  --success-fill: oklch(0.54 0.14 150);
-  --warning-fill: oklch(0.56 0.14 65);
-  --info-fill: oklch(0.545 0.1 225);
+  --primary-fill: oklch(0.48 0.09 183);
+  --destructive-fill: oklch(0.55 0.19 27);
+  --success-fill: oklch(0.5 0.14 150);
+  --warning-fill: oklch(0.53 0.14 65);
+  --info-fill: oklch(0.52 0.1 225);
 
   --primary-foreground: oklch(0.99 0.005 180);
   --primary-soft: oklch(0.93 0.04 180);
