@@ -15,8 +15,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ShieldCheck, UserCog } from "lucide-react";
 import { teamQuery } from "@/lib/data";
+import { PERMISSION_KEYS, permissionDefault, permissionState } from "@/lib/permissions-device";
 import { roleOf } from "@/lib/permissions";
-import { PERMISSION_KEYS, permissionState } from "@/lib/permissions-device";
 import {
   clearUserPermissions,
   fetchCompanyPermissions,
@@ -70,7 +70,15 @@ export function PermissionsSection() {
   const withDraft = (key: string): boolean => {
     if (key in draft) return draft[key] === true;
     const [kind = "", id = "", permission = ""] = key.split("|");
-    return kind === "role" ? rows.roles[`${id}:${permission}`] === true : rows.users[`${id}:${permission}`] === true;
+    if (kind === "role") {
+      const stored = rows.roles[`${id}:${permission}`];
+      if (typeof stored === "boolean") return stored;
+      // **الافتراضي مش «مقفول»** (٢٣ ديسمبر ٢٠٢٦، ١٩٩): الصف اللي مالوش استثناء كان بيترسم مقفول،
+      // والشاشة نفسها بتقول «افتراضي مفتوح» — فصاحب الحساب يشوف كل حاجة مقفولة وهو ما قفلش حاجة.
+      // اللي ما اتحددش بياخد افتراضي دوره بالحرف زي القاعدة.
+      return permissionDefault(roleOf(id), permission);
+    }
+    return rows.users[`${id}:${permission}`] === true;
   };
   const isSet = (key: string): boolean => {
     const [kind = "", id = "", permission = ""] = key.split("|");
