@@ -1,9 +1,10 @@
 import { useMemo } from "react";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { stockQuery, teamQuery } from "./data";
+import { invoicesQuery, stockQuery, teamQuery } from "./data";
 import { applyWarehouseMovements, pendingAsInvoices, usePendingQueue, usePendingWrites, useWarehousesWithPending } from "./pending";
 import { invoiceStockMovements, pendingCountQuantities, queuedCountMovements, queuedDeleteMovements, queuedTransferMovements } from "./local-ledger";
 import { activeBranchId, knownBranches } from "./scope";
+import type { Invoice, ProductStock } from "./types";
 import { isLocalOnly } from "./local-only";
 import { applyCountsToBranchFigures, computeBranchView, narrowed, stockByBranch, type BranchStockFigure, type BranchView } from "./branch-scope";
 
@@ -26,6 +27,14 @@ export function useBranchView(): BranchView {
  */
 export function useBranchStock(view: BranchView): Map<string, BranchStockFigure> | null {
   const { data: stock = [] } = useQuery(stockQuery());
+  /**
+   * **المستندات المحفوظة كمان، مش الطابور بس** (٢٣ ديسمبر ٢٠٢٦، ٣٠٩): كتابة الرصيد عند الحفظ مقفولة
+   * (`APPLY_STOCK_ON_SAVE`)، فـ`product_stock` بيفضل رقم ما قبل البيع. شاشة الأصناف بتصلّح ده بأنها
+   * بتجمع حركة كل المستندات، وشاشة المخزون كانت بتجمع الطابور بس — فصنف اتباع منه ٧ (١٠ ← ٣) كان
+   * يبان **٣** في الأصناف و**١٠** في المخزون، وقيمة المخزون ١٠٠ بدل ٣٠. رقمين لرقم واحد = العيب
+   * اللي مينا بيكرهه أكتر من أي حاجة، فالمصدر هنا بقى نفس مصدر الأصناف.
+   */
+  const { data: savedInvoices = [] } = useQuery(invoicesQuery());
   const warehouses = useWarehousesWithPending();
   const writes = usePendingWrites();
   // Shelves, not money: the queued sales that name a warehouse move that warehouse's figure.
@@ -33,15 +42,41 @@ export function useBranchStock(view: BranchView): Map<string, BranchStockFigure>
   const local = isLocalOnly();
   return useMemo(() => {
     if (!branchStockApplies(view, local) || !view.branchId) return null;
-    const rows = applyWarehouseMovements(stock, [
-      ...queuedTransferMovements(writes),
-      ...queuedDeleteMovements(writes),
-      // جرد أوفلاين في الطابور: رصيد المخزن اللي اتعدّ فيه بيتحرّك بالفرق زي ما السيرفر هيعمله.
-      ...queuedCountMovements(writes),
-      ...pendingAsInvoices(queue).flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
-    ]);
-    return applyCountsToBranchFigures(stockByBranch(rows, warehouses, view.branchId), pendingCountQuantities(writes));
-  }, [view.filtering, view.scoped, view.branchId, stock, warehouses, writes, queue, local]);
+    return branchFiguresFor({
+      stock,
+      savedInvoices,
+      writes,
+      queue,
+      warehouses,
+      branchId: view.branchId,
+    });
+  }, [view.filtering, view.scoped, view.branchId, stock, warehouses, writes, queue, local, savedInvoices]);
+}
+
+/**
+ * **رقم الفرع من نفس مصدر رقم الصنف** (٢٣ ديسمبر ٢٠٢٦، ٣٠٩). دالة خالصة عشان تتقاس: نفس الجمع
+ * اللي شاشة الأصناف بتعمله (كل مستند محفوظ + الطابور) بيتطبّق على أرصدة المخازن.
+ */
+export function branchFiguresFor(input: {
+  stock: ProductStock[];
+  savedInvoices: Invoice[];
+  writes: Parameters<typeof queuedTransferMovements>[0];
+  queue: Parameters<typeof pendingAsInvoices>[0];
+  warehouses: Array<{ id: string; branch_id?: string | null }>;
+  branchId: string;
+}): Map<string, BranchStockFigure> {
+  const rows = applyWarehouseMovements(input.stock, [
+    ...input.savedInvoices.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
+    ...queuedTransferMovements(input.writes),
+    ...queuedDeleteMovements(input.writes),
+    // جرد أوفلاين في الطابور: رصيد المخزن اللي اتعدّ فيه بيتحرّك بالفرق زي ما السيرفر هيعمله.
+    ...queuedCountMovements(input.writes),
+    ...pendingAsInvoices(input.queue).flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
+  ]);
+  return applyCountsToBranchFigures(
+    stockByBranch(rows, input.warehouses as never, input.branchId),
+    pendingCountQuantities(input.writes),
+  );
 }
 
 export function branchStockApplies(view: BranchView, local: boolean): boolean {
