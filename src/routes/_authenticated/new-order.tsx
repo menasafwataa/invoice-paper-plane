@@ -519,7 +519,9 @@ function NewOrder() {
                   </div>
                   <div>
                     <p className="lbl">{t("الإجمالي")}</p>
-                    <p className="flex h-10 items-center justify-end pe-1 text-sm font-bold tabular-nums">
+                    {/* **الرقم وعملته في سطر واحد** (٢٣ ديسمبر ٢٠٢٦): الخانة الضيقة كانت بتعمل
+                        «0» في سطر و«ج.م» في سطر تحته. خط أصغر شوية، ومن غير قص. */}
+                    <p className="flex h-10 min-w-0 items-center justify-end overflow-hidden pe-1 text-xs font-bold whitespace-nowrap tabular-nums">
                       <Money value={Number(it.total) || 0} settings={settings} />
                     </p>
                   </div>
