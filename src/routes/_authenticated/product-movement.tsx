@@ -168,7 +168,7 @@ function ProductMovementBody() {
       .filter((r) => r.kind === "opening")
       .sort((a, b) => new Date(a.applied_at || a.created_at).getTime() - new Date(b.applied_at || b.created_at).getTime())
       .pop();
-    const chain = movementChain(liveQty, logRows, moves, openingRow ? Number(openingRow.qty_after) : storedQty);
+    const chain = movementChain(liveQty, logRows, moves, isLocalOnly() ? storedQty : openingRow ? Number(openingRow.qty_after) : storedQty);
     const opening = chain.opening;
     const timeline = chain.rows;
     // What the log explains comes off the vague line: a counted 100→95 is its own line now, not an

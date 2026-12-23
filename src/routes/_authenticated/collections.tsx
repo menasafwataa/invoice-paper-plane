@@ -96,12 +96,18 @@ function CollectionsLoaded() {
    * فواتير الجهاز بدالة واحدة (`partiesFromInvoices`) — نفس اللي `/parties` بتعمله.
    */
   const customers = useMemo(
-    () => (customersRaw.length > 0 ? customersRaw : partiesFromInvoices(invoicesRead.data ?? [], "customer")),
-    [customersRaw, invoicesRead.data],
+    () =>
+      customersRaw.length > 0
+        ? customersRaw
+        : partiesFromInvoices((isLocalOnly() ? localInvoices : (invoicesRead.data ?? [])) as never, "customer"),
+    [customersRaw, invoicesRead.data, localInvoices],
   );
   const suppliers = useMemo(
-    () => (suppliersRaw.length > 0 ? suppliersRaw : partiesFromInvoices(invoicesRead.data ?? [], "supplier")),
-    [suppliersRaw, invoicesRead.data],
+    () =>
+      suppliersRaw.length > 0
+        ? suppliersRaw
+        : partiesFromInvoices((isLocalOnly() ? localInvoices : (invoicesRead.data ?? [])) as never, "supplier"),
+    [suppliersRaw, invoicesRead.data, localInvoices],
   );
   const paymentsRead = useQuery({ ...paymentsQuery(), enabled: !isLocalOnly() });
   /**

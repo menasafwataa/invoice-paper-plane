@@ -1,4 +1,4 @@
-import { showsQueueWords } from "@/lib/local-only";
+import { isLocalOnly, showsQueueWords } from "@/lib/local-only";
 import { readAll } from "@/lib/read-all";
 import { ExportButton } from "@/components/app/ExportXlsx";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
@@ -236,8 +236,10 @@ function PartiesBody() {
     userId: storedUserId() ?? "",
     companyId: activeCompanyId() ?? "",
     branchId: COMPANY_WIDE_BRANCH,
-    invoicesRows: serverInvoiceRows,
-    paymentsRows: serverPaymentRows,
+    // **في الوضع المحلي العدّاد بيعدّ اللي على الجهاز** (٢٣ ديسمبر ٢٠٢٦، ٢٩٤): كان بياخد أرقام
+    // السيرفر (صفر) فيقول «٠ فاتورة و٠ سند» والقايمة فيها صفوف.
+    invoicesRows: isLocalOnly() ? (savedRowCounts.data?.invoices ?? 0) : serverInvoiceRows,
+    paymentsRows: isLocalOnly() ? (savedRowCounts.data?.payments ?? 0) : serverPaymentRows,
     savedRows: savedRowCounts.data,
     dataVersion: getCurrentDataVersion(),
   });
