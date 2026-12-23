@@ -307,7 +307,7 @@ function OrdersBody() {
   };
 
   return (
-    <div className="-mx-4 min-h-screen bg-orders px-4 pb-6">
+    <div className="-mx-4 min-h-screen bg-background px-4 pb-6">
       <PageHeader
         back
         title={t("طلبيات")}

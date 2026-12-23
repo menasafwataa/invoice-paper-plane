@@ -688,7 +688,9 @@ function ProductsPageBody() {
                     title={t("حذف {name}", { name: p.name })}
                     onClick={() => (Number(p.qty) !== 0 ? setStockedDelete(p) : setToDelete(p))}
                   >
-                    <Trash2 className="text-destructive" />
+                    {/* إجراء تدميري: آخر أيقونة في الصف، وبلون هادي — الأحمر الصارخ كان بيشد
+                        الضغط الغلط (٢٣ ديسمبر ٢٠٢٦). التأكيد بيفضل، وبيسمّي الصنف. */}
+                    <Trash2 className="text-muted-foreground" />
                   </Button>
                 </>
               )}
