@@ -321,10 +321,19 @@ export function accountLines(
     // بيفضل على الرصيد الحقيقي (اللي بيرجّع الكاش بيقلّ عنه بقيمة الكاش)، و«ردّ كاش» سطر إضافي
     // بيشرح الفرق — فالورقة بتقول السطور الخمسة كلها وكل رقم له تفسير.
     const shown = isReturn ? -(Number(invoice.total) || 0) : Number(invoice.total) || 0;
-    out.push({
-      label: t("الإجمالي"),
-      value: bal ? figure(round2(bal.previous + shown)) : unavailable,
-    });
+    const total = round2((Number(bal?.previous) || 0) + shown);
+    /**
+     * **السطر بيتكتب لما يقول حاجة** (٢٣ ديسمبر ٢٠٢٦): على عميل مالوش حساب سابق، «إجمالي الفاتورة»
+     * و«الإجمالي» بيطلعوا نفس الرقم بالحرف — تلات سطور بنفس الـ٥٠٦ فوق بعض. السطر ده موجود عشان
+     * يفسّر القفزة من الفاتورة للمدفوع لما فيه حساب سابق؛ من غيره رقم مكرر بيشوّش.
+     */
+    const addsSomething = isReturn || Math.abs(Number(bal?.previous) || 0) >= 0.005;
+    if (addsSomething) {
+      out.push({
+        label: t("الإجمالي"),
+        value: bal ? figure(total) : unavailable,
+      });
+    }
   }
   if (isReturn && hasParty) {
     const cash = Math.max(Number(invoice.refund_cash) || 0, 0);
