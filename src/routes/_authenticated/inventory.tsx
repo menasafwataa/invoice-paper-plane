@@ -457,7 +457,7 @@ function InventoryBody() {
           <Stat label={t("قيمة المخزون")} value={productsMissing || stockUnknown ? "—" : <Money value={value} settings={settings} />} />
           {!productsMissing && !stockUnknown && uncostedStock.length > 0 && (
             <p className="col-span-2 text-xs text-muted-foreground">
-              {t("{n} صنف عندك بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
+              {t("{n} أصناف عندها كمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
                 n: String(uncostedStock.length),
               })}
             </p>

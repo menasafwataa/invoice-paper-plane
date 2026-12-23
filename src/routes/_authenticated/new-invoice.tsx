@@ -3723,7 +3723,7 @@ function NewInvoice() {
             />
           </div>
           <Button type="submit" className="gbtn h-11 gap-1 px-4" disabled={!productSearch.trim()}>
-            <Plus className="size-5" /> {t("اضف")}
+            <Plus className="size-5" /> {t("ضيف")}
           </Button>
         </div>
       </form>
@@ -3989,7 +3989,7 @@ function NewInvoice() {
           {items.length === 0 && (
             <tr>
               <td colSpan={5} className="py-6 text-sm text-muted-foreground">
-                {t("أضف أصنافا للفاتورة")}
+                {t("ضيف أصناف للفاتورة")}
               </td>
             </tr>
           )}
