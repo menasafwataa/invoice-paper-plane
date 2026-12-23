@@ -417,8 +417,8 @@ export function partialBackupWarning(backup: object): string | null {
   const missing = meta.missing ?? [];
   if (meta.complete !== false && device.length === 0 && missing.length === 0) return null;
   const parts: string[] = [];
-  if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: missing.join("، ") }));
-  if (device.length) parts.push(t("من كاش الموبايل: {tables}", { tables: device.join("، ") }));
+  if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: tablesText(missing) }));
+  if (device.length) parts.push(t("من كاش الموبايل: {tables}", { tables: tablesText(device) }));
   return t("النسخة دي ناقصة — {parts}.", { parts: parts.join(" · ") });
 }
 
@@ -460,6 +460,24 @@ export function backupTableLabel(table: string): string {
 }
 
 /**
+ * أسماء الجداول اللي تتحط في جملة للمستخدم: كلها بالعربي.
+ *
+ * «ناقص خالص: invoices, products, parties» كانت بتحط أسماء جداول إنجليزي جوه جملة عربية
+ * (٢٣ ديسمبر ٢٠٢٦). الجدول اللي مالهوش اسم عربي معروف بيتحسب عدّاد («٢ جدول تاني») بدل ما يطلع خام.
+ */
+export function tablesText(list: string[]): string {
+  const named: string[] = [];
+  let unknown = 0;
+  for (const raw of list) {
+    const label = BACKUP_TABLE_LABELS[raw] ? t(BACKUP_TABLE_LABELS[raw] as string) : "";
+    if (label) named.push(label);
+    else unknown++;
+  }
+  if (unknown > 0) named.push(t("{n} جدول تاني", { n: unknown }));
+  return named.join("، ");
+}
+
+/**
  * What a backup file holds, read on the phone with no connection at all: the tables, how many
  * records in each, the date the copy was taken, and whether it was complete when it was made.
  * Nothing here touches the network, and nothing here changes a single row.
@@ -498,7 +516,7 @@ export function inspectBackup(parsed: object): BackupInspection {
 
 export function skippedTablesWarning(skipped: string[]): string | null {
   if (skipped.length === 0) return null;
-  return t("النسخة ناقصة جداول مش موجودة على الحساب: {tables}", { tables: skipped.join(", ") });
+  return t("النسخة ناقصة جداول مش موجودة على الحساب: {tables}", { tables: tablesText(skipped) });
 }
 
 function backupName(when = new Date(), partial = false): string {
@@ -1597,7 +1615,9 @@ async function restoreBranches(
   });
   if (missing) {
     // الفروع هتفضل زي ما هي على فرع واحد، وده لازم يتقال مش يتسكت عليه.
-    errors["branches"] = "الاسترجاع مش متجهز على قاعدة البيانات لسه (restore_document_branches) — المستندات رجعت على فرع واحد مش على فروعها";
+    // اسم الدالة في الكونسول بس: المستخدم مش محتاج يعرف `restore_document_branches`.
+    console.warn("[restore] restore_document_branches", error?.message ?? error);
+    errors["branches"] = t("الاسترجاع مش متجهز على قاعدة البيانات لسه — المستندات رجعت على فرع واحد مش على فروعها");
     return;
   }
   if (error) {
@@ -1630,7 +1650,9 @@ async function restoreLogs(
     notifications: data["notifications"] ?? [],
   });
   if (missing) {
-    errors["activity_log"] = `الاسترجاع مش متجهز على قاعدة البيانات لسه (restore_logs) — ${logRows} حركة و${noteRows} إشعار ما رجعوش`;
+    // اسم الدالة في الكونسول بس (نفس القاعدة فوق).
+    console.warn("[restore] restore_logs", error?.message ?? error);
+    errors["activity_log"] = t("الاسترجاع مش متجهز على قاعدة البيانات لسه — {log} حركة و{note} إشعار ما رجعوش", { log: logRows, note: noteRows });
     return 0;
   }
   if (error) {

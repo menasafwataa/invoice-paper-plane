@@ -33,6 +33,7 @@ import {
   type RestoreLoss,
   newerThanFile,
   newerFileWarning,
+  tablesText,
 } from "@/lib/backup";
 import { backupNumbers } from "@/lib/backup-numbers";
 import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
@@ -219,8 +220,8 @@ function BackupPageBody() {
         toast.success(t("اتحفظت نسخة على الموبايل: {name}", { name: file.name }), { duration: 8000 });
       } else {
         const parts: string[] = [];
-        if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: missing.join("، ") }));
-        if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: device.join("، ") }));
+        if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: tablesText(missing) }));
+        if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: tablesText(device) }));
         toast.warning(t("نسخة ناقصة — {parts}", { parts: parts.join(" · ") }), { duration: 20_000 });
       }
       setSaving(true);

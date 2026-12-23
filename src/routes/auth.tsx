@@ -219,12 +219,12 @@ function AuthPage() {
             {t("مفيش نت دلوقتي — أول مرة على الجهاز محتاجة اتصال بالإنترنت.")}
           </div>
         )}
-        <Button className="mt-6 w-full" onClick={() => void startOnDevice()}>
+        <Button className="mt-6 h-11 w-full" onClick={() => void startOnDevice()}>
           {t("ابدأ على الجهاز ده")}
         </Button>
         <Button
           variant="outline"
-          className="mt-2 w-full"
+          className="mt-2 h-11 w-full"
           onClick={() => {
             markAutoTried();
             setFirstRun(false);
@@ -359,7 +359,7 @@ function AuthPage() {
               </>
             ) : (
               <button type="button" className="text-primary" onClick={() => setMode("signin")}>
-                {t("لدي حساب — تسجيل الدخول")}
+                {t("عندي حساب — تسجيل الدخول")}
               </button>
             )}
           </div>
