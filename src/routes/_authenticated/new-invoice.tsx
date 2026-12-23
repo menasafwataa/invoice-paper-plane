@@ -2152,6 +2152,18 @@ function NewInvoice() {
     }
     setPayOpen(true);
   };
+  /**
+   * **تأكيد النسخ جوّه الشاشة، مش توست** (٢٣ ديسمبر ٢٠٢٦): التوست كان بيقع فوق «بيع سريع بدون
+   * عميل» ويغطيه. السطر ده بيظهر تحت خانة العميل — مكان الحاجة اللي هو محتاج يعملها بعد النسخ —
+   * وبيختفي لوحده.
+   */
+  const [copiedLines, setCopiedLines] = useState(false);
+  // بيختفي لوحده بعد ٦ ثواني، أو أول ما يكتب اسم العميل (الحاجة اللي السطر بيطلبها اتعملت).
+  useEffect(() => {
+    if (!copiedLines) return;
+    const timer = setTimeout(() => setCopiedLines(false), 6000);
+    return () => clearTimeout(timer);
+  }, [copiedLines]);
   const [calcOpen, setCalcOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [lookupOpen, setLookupOpen] = useState(false);
@@ -2422,7 +2434,7 @@ function NewInvoice() {
       typeof crypto !== "undefined" && "randomUUID" in crypto
         ? crypto.randomUUID()
         : `k-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    toast.success(t("تم نسخ البنود في فاتورة جديدة"));
+    setCopiedLines(true);
   };
 
   /**
@@ -3494,6 +3506,12 @@ function NewInvoice() {
             </Button>
           )}
         </div>
+      )}
+
+      {copiedLines && (
+        <p className="mb-1 rounded-lg bg-success/10 px-2 py-1 text-[11px] font-semibold text-success" role="status">
+          {isPurchase ? t("البنود اتنسخت — اكتب اسم المورد") : t("البنود اتنسخت — اكتب اسم العميل")}
+        </p>
       )}
 
       <div className="mb-2 grid grid-cols-[minmax(0,1fr)_auto] gap-2">

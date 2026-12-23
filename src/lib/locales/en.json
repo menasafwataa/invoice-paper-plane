@@ -2189,5 +2189,7 @@
   "ضيف صنف واحد على الأقل قبل الدفع": "Add at least one item before paying",
   "اسم المورد لسه فاضي — اقفل النافذة واكتبه في خانة «المورد» فوق، أو اختار «شراء بدون مورد»": "The supplier name is needed first - close the window and type it, or pick «Buy without a supplier»",
   "اسم العميل لسه فاضي — اقفل النافذة واكتبه في خانة «العميل» فوق، أو اختار «بيع سريع بدون عميل»": "Needs the customer name first — close the window and enter it, or choose “Quick sale with no customer”",
-  "شامل {n} تغيير لسه ما اترفعش — اضغط تشوف كل واحد وسببه": "{n} changes were not uploaded — tap to see each one and why"
+  "شامل {n} تغيير لسه ما اترفعش — اضغط تشوف كل واحد وسببه": "{n} changes were not uploaded — tap to see each one and why",
+  "البنود اتنسخت — اكتب اسم العميل": "The lines were copied — type the customer name",
+  "البنود اتنسخت — اكتب اسم المورد": "The lines were copied — type the supplier name"
 }
