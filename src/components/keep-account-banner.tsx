@@ -48,7 +48,7 @@ export function KeepAccountBanner({ userId, hasDocuments = false }: { userId: st
   if (!show) return null;
 
   return (
-    <div className="mb-2 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-[12px] leading-relaxed">
+    <div className="relative z-0 mb-2 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-[12px] leading-relaxed">
       <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" />
       <div className="min-w-0 flex-1">
         <p className="font-bold">{t("بياناتك محفوظة على الجهاز ده بس")}</p>

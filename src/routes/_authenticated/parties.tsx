@@ -837,7 +837,7 @@ function PartiesBody() {
         </div>
       )}
       <div className="mt-2 overflow-hidden rounded-xl border border-border bg-card shadow-card">
-        <div className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-b border-border bg-card/95 px-3 py-2 text-[11px] font-semibold text-muted-foreground backdrop-blur sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
+        <div className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_minmax(6.5rem,auto)] items-center gap-x-2 border-b border-border bg-card/95 px-3 py-2 text-[11px] font-semibold text-muted-foreground backdrop-blur sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
           <span>{t("الاسم")}</span>
           <span className="text-start">{t("المستحق")}</span>
           <span className="col-span-2 text-end sm:col-span-1 sm:w-[7.5rem] sm:text-center">{t("إجراءات")}</span>
@@ -847,7 +847,7 @@ function PartiesBody() {
           return (
             <div
               key={p.id}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border/60 px-3 py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_9rem_auto]"
+              className="grid grid-cols-[minmax(0,1fr)_minmax(6.5rem,auto)] items-center gap-x-2 gap-y-1 border-b border-border/60 px-3 py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_9rem_auto]"
             >
               <Link
                 to="/statement/$kind/$id"
@@ -872,7 +872,7 @@ function PartiesBody() {
               <Link
                 to="/statement/$kind/$id"
                 params={{ kind, id: p.id }}
-                className="block text-start"
+                className="block min-w-0 text-start"
               >
                 <span className="block text-[11px] font-medium text-muted-foreground">
                   {noBalanceFigure
@@ -1134,12 +1134,20 @@ function PartiesBody() {
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
             />
+            {/* الهاتف في الفورم الأساسي: البرنامج بيستخدمه في واتساب، ومن غير ما يتسجل
+                الميزة نفسها مش شغالة — فمكانه مش ورا «تفاصيل أكتر» (٢٣ ديسمبر ٢٠٢٦). */}
+            <Input
+              placeholder={t("رقم الهاتف")}
+              inputMode="tel"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            />
             <button
               type="button"
               className="w-full text-start text-xs font-bold text-primary underline underline-offset-4"
               onClick={() => setMore((v) => !v)}
             >
-              {more ? t("إخفاء التفاصيل") : t("تفاصيل أكتر (الهاتف، الكود، العنوان، رصيد افتتاحي، قايمة الأسعار، حد الائتمان)")}
+              {more ? t("إخفاء التفاصيل") : t("تفاصيل أكتر")}
             </button>
             {more && (
             <>
@@ -1149,12 +1157,6 @@ function PartiesBody() {
               dir="ltr"
               value={form.code}
               onChange={(e) => setForm({ ...form, code: e.target.value })}
-            />
-            <Input
-              placeholder={t("رقم الهاتف")}
-              inputMode="tel"
-              value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
             />
             <Input
               placeholder={t("العنوان")}

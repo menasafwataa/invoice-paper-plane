@@ -28,8 +28,8 @@ export function Money({
     <span
       className={`inline-flex items-baseline whitespace-nowrap${zero ? " text-muted-foreground" : ""}${className ? ` ${className}` : ""}`}
     >
-      <span>{formatMoney(value)}</span>{" "}
-      <span className="text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
+      <span className="min-w-0">{formatMoney(value)}</span>{" "}
+      <span className="shrink-0 text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
       {after ? <span className="ms-1 text-[0.7em] font-normal opacity-75">{after}</span> : null}
     </span>
   );
