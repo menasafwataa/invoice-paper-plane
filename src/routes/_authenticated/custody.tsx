@@ -116,10 +116,17 @@ function CustodyBody() {
   // it can recognise, so an unnamed member shows the first letters of the id, never a blank word.
   const nameOf = (id: string | null | undefined) => {
     const m = id ? members.find((x) => x.user_id === id) : undefined;
-    const name = String(m?.display_name ?? "").trim() || String(m?.rep_code ?? "").trim();
-    // **كود خام مش اسم**: «fb305a» كان بيطلع عنوان رئيسي في ٤ أماكن (٢٣ ديسمبر ٢٠٢٦). من غير اسم
-    // بيبقى «مندوب» وبعده الكود كتفصيلة صغيرة — العنوان يفضل مفهوم.
-    return name || (id ? `${t("مندوب")} ${String(id).slice(0, 6)}` : t("مندوب"));
+    /**
+     * **كود خام مش اسم** (٢٣ ديسمبر ٢٠٢٦): الكود `fb305a` كان بيطلع عنوان رئيسي في ٤ كروت، لأن
+     * السطر ده كان بياخد `rep_code` كأنه اسم. من غير اسم، العنوان بيبقى **«مندوب»** — كلمة مفهومة
+     * تقول إن ده شخص — والكود بيتحط جنبها للتمييز بس. السبب الجذري إن فيه عضو فريق من غير
+     * `display_name` متزامن؛ والـfallback لازم يفضل مفهوم لحد ما يوصل.
+     */
+    const name = String(m?.display_name ?? "").trim();
+    if (name) return name;
+    const code = String(m?.rep_code ?? "").trim();
+    if (code) return `${t("مندوب")} ${code}`;
+    return id ? `${t("مندوب")} ${String(id).slice(0, 6)}` : t("مندوب");
   };
 
   const pendingWrites = usePendingWrites();
