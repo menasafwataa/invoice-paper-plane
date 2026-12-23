@@ -1255,9 +1255,13 @@ export const productMovementsQuery = (productId: string) =>
             invoice_items: (r.invoice_items ?? []).filter((it) => it.product_id === productId),
           }));
         }
+        // **الوضع المحلي: مفيش سيرفر يسأله** (٢٣ ديسمبر ٢٠٢٦، ٢٧٠): الشاشة كانت بتفضل «جارٍ تحميل
+        // الحركات...» للأبد لأن القراءة بتروح للسيرفر اللي مش موجود. الصنف اللي مالوش حركة على
+        // الجهاز ليه قايمة فاضية، مش شاشة مستنية.
+        if (isLocalOnly()) return [];
         throw new NeedsConnectionError(NEEDS_CONNECTION_PAGE);
       };
-      if (isOfflineNow()) return fromDevice();
+      if (isLocalOnly() || isOfflineNow()) return fromDevice();
       // الصفحات بتيجي ورا بعض (١٠٠٠ في الصفحة)، فالسقف على القراءة كلها مش على صفحة واحدة.
       const bounded = await withDeadline(fetchAllPages(), MOVEMENTS_WAIT_MS);
       // شبكة معلّقة: حركة الصنف اللي على الجهاز بدل شاشة مستنية للأبد.

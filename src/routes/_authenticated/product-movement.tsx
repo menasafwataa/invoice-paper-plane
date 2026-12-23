@@ -3,7 +3,7 @@ import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
 import { productMovementsQuery, productTransfersQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
@@ -101,11 +101,19 @@ function ProductMovementBody() {
    * بتقراش هوكس الطابور بنفسها. من غيرها الكمية بتتغيّر والسطر اللي بيشرحها مش موجود.
    */
   const pendingRows = usePendingMovementRows(id ?? "", whName);
+  const [movesGaveUp, setMovesGaveUp] = useState(false);
+  useEffect(() => {
+    if (itemInvoices !== undefined) return undefined;
+    const timer = setTimeout(() => setMovesGaveUp(true), 3000);
+    return () => clearTimeout(timer);
+  }, [itemInvoices, id]);
   const [visible, setVisible] = useState(LIST_PAGE);
 
   if (selected) {
     // A request that failed leaves the list undefined forever; that is not a loading state.
-    const loadingMoves = itemInvoices === undefined && !movesFailed;
+    // **مفيش لودنج أبدي** (٢٣ ديسمبر ٢٠٢٦، ٢٧٠): أي قراءة بتعدّي ٣ ثواني بتسيب الجدول يظهر فاضي
+    // برسالته، بدل سبينر ما بيخلصش. الحارس على الشاشة نفسها، مش على الاستعلام الواحد.
+    const loadingMoves = itemInvoices === undefined && !movesFailed && !movesGaveUp;
     const all = productMovements(selected.id, itemInvoices ?? []);
     const win = periodWindow(period);
     // **الكارت بيمشي على نفس سلسلة القايمة**، مش على الفواتير لوحدها: `movementWindow` مش بتعرف
