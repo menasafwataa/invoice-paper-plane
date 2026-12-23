@@ -36,7 +36,8 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { nameTaken } from "@/lib/name-check";
 import { isPendingProduct, pendingAsInvoices, useCategoriesWithPending, usePendingQueue, useProductsWithPending } from "@/lib/pending";
-import { documentStockMap } from "@/lib/stock-onhand";
+import { documentStockMap, invoiceDeltas } from "@/lib/stock-onhand";
+import { readQueue } from "@/lib/offline-queue";
 import { isLocalOnly } from "@/lib/local-only";
 import { startPurchaseCostBackfill } from "@/lib/purchase-cost-backfill";
 import { t } from "@/lib/i18n";
@@ -151,15 +152,37 @@ function ProductsPageBody() {
    */
   const { data: serverProducts = [] } = useQuery(productsQuery());
   const { data: savedDocs = [] } = useQuery({ ...invoicesQuery(), enabled: isLocalOnly() });
-  const queueDocs = usePendingQueue();
-  const stockQty = useMemo(
-    () => documentStockMap(serverProducts, [...savedDocs, ...pendingAsInvoices(queueDocs)]),
-    [serverProducts, savedDocs, queueDocs],
+  /**
+   * **الطابور بيتقرا من الجهاز على طول** (٢٣ ديسمبر ٢٠٢٦): هوك الطابور بيقرا جوه `useEffect`، فأول
+   * رسم بييجي فاضي ولو الحالة اتغيّرت بعدها الرقم بيفضل على قيمته القديمة — والقايمة كانت بتفضل
+   * على `products.qty` المخزّن (٥) وفيه ٣ فواتير فيها ٦ من نفس الصنف. `readQueue` متزامنة.
+   */
+  const queueDocs = useMemo(
+    () => {
+      const uid = storedUserId();
+      return uid ? readQueue(uid) : [];
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [productsWithPending, savedDocs],
   );
-  const products = useMemo(
-    () => productsWithPending.map((p) => (stockQty.has(p.id) ? { ...p, qty: stockQty.get(p.id) as number } : p)),
-    [productsWithPending, stockQty],
-  );
+  const products = useMemo(() => {
+    const docs = [...savedDocs, ...pendingAsInvoices(queueDocs)];
+    // القايمة الجاية من الهوك معمول عليها أثر الطابور بالفعل — بنشيله قبل ما نضيف أثر كل المستندات
+    // عشان المستند ما يتحسبش مرتين.
+    const queuedDelta = new Map<string, number>();
+    const seen = new Set<string>();
+    for (const doc of pendingAsInvoices(queueDocs)) {
+      if (seen.has(doc.id)) continue;
+      seen.add(doc.id);
+      for (const [pid, d] of invoiceDeltas(doc)) queuedDelta.set(pid, (queuedDelta.get(pid) ?? 0) + d);
+    }
+    const base = productsWithPending.map((p) => ({
+      ...p,
+      qty: (Number(p.qty) || 0) - (queuedDelta.get(p.id) ?? 0),
+    }));
+    const stockQty = documentStockMap(base, docs);
+    return base.map((p) => ({ ...p, qty: stockQty.get(p.id) ?? p.qty }));
+  }, [productsWithPending, savedDocs, queueDocs]);
   const notLoaded = useNotLoaded("products");
   // Old sale lines still without a cost, filled in the background from each item's last purchase
   // invoice. Shown here because this is the screen where he entered the cost and was told to retry.
