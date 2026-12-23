@@ -78,7 +78,8 @@ export function saveLocalSession(userId: string): void {
   const store = storage();
   if (!store) return;
   try {
-    store.setItem(LOCAL_SESSION_KEY, JSON.stringify({ user: { id: userId }, local: true }));
+    // الدور جوّه التوكن: الجهاز المحلي مالوش سيرفر يسأله «أنا مين»، وصاحب الجهاز هو المالك.
+    store.setItem(LOCAL_SESSION_KEY, JSON.stringify({ user: { id: userId, role: "owner" }, local: true }));
   } catch {
     /* جهاز رافض التخزين: من غير جلسة، والبرنامج هيقول إنه مش قادر يحفظ */
   }

@@ -92,6 +92,7 @@ import { readWrites, writeOrQueue } from "./write-queue";
 import { invoicesDelta, savedInvoices, stampDeltaMark } from "./delta-sync";
 import { logBoundaryError } from "./boundary-log";
 import { isLocalOnly } from "./local-only";
+import { localOwnerTeam } from "./local-owner";
 import { clearMissingDeviceCopy, rememberLocalInvoice } from "./invoice-cache";
 
 /** True when the database does not have a function yet (its SQL has not been run). */
@@ -4325,6 +4326,14 @@ export const teamQuery = () =>
     // السيرفر بس، فجهاز فتح أول مرة وهو أوفلاين كان بيفضل بلا دور — وفلتر المندوب ما يشتغلش،
     // فيشوف مستندات مندوب تاني لو النسخة القديمة فيها شغل حد غيره (قاسه التشغيل: P75).
     queryFn: async () => {
+      // **الجهاز المحلي مالهوش أعضاء غير المالك** (٢٣ ديسمبر ٢٠٢٦): القراءة من `company_members`
+      // كانت بترجع فاضية، فالشاشات اللي بتسأل «أنا مالك؟» كانت بتقول لأ — وشاشة الصلاحيات تطلع
+      // فاضية. الحكم هنا قبل أي نداء، فمفيش طلب بيفشل في وضع مالوش فيه سيرفر أصلًا.
+      const localTeam = localOwnerTeam();
+      if (localTeam) {
+        saveRoleOnDevice(localTeam.me.user_id, localTeam.me.role);
+        return localTeam;
+      }
       const team = await withOfflineFallback(
         "team",
         async (): Promise<{

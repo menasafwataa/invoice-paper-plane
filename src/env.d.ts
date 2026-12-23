@@ -14,3 +14,5 @@ interface ImportMetaEnv {
 
 /** الـAPK بيتبني كـSPA (`APK_BUILD=1`)، والقايمة دي بتقول للكود يتعامل مع الصفحة كقالب. */
 declare const __APK_SPA__: boolean | undefined;
+/** علامة البناء: رقم النسخة + أول ٧ حروف من هاش الكوميت. بتتحقن وقت البناء. */
+declare const __BUILD__: string | undefined;

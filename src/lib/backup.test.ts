@@ -206,8 +206,8 @@ describe("backup in the app", () => {
     const { file, skipped } = await backupFile();
     expect(skipped).toEqual(["cheques"]);
     expect(file.size).toBeGreaterThan(0);
-    // The words the screen shows carry the table name; nothing is skipped silently.
-    expect(skippedTablesWarning(skipped)).toContain("cheques");
+    // The words the screen show name the missing table in the shop owner's words; nothing is skipped silently.
+    expect(skippedTablesWarning(skipped)).toContain("الشيكات");
     expect(skippedTablesWarning([])).toBeNull();
   });
 

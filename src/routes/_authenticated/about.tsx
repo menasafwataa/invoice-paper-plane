@@ -71,6 +71,12 @@ function AboutPage() {
         <p className="mt-1 text-xs text-muted-foreground">
           {t("النسخة")} <span dir="ltr">{APP_VERSION_NAME}</span>
         </p>
+        {/* علامة البناء: المراجع بيقول «أنا على البناء الفلاني» من الشاشة، مش من التخمين. */}
+        {typeof __BUILD__ !== "undefined" && __BUILD__ ? (
+          <p className="mt-1 text-[11px] text-muted-foreground" data-testid="build-stamp">
+            {t("البناء")} <span dir="ltr">{__BUILD__}</span>
+          </p>
+        ) : null}
       </div>
       <StoreUpdateRow />
       <p className="lbl mb-1">{t("التحميل")}</p>

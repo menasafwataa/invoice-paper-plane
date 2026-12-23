@@ -108,6 +108,15 @@ case "$ADS_MODE" in
   on|off) ;;
   *) echo "::error::ADS must be on or off (got '$ADS_MODE')"; exit 1 ;;
 esac
+# **اللبس الصامت أخطر من الغلط** (٢٣ ديسمبر ٢٠٢٦): السكربت بياخد `ADS`، واللي بيشغّله بـ
+# `VITE_STORE=amazon` بس كان بيطلع نسخة عادية بإذن تثبيت التطبيقات، والبوابة ترفضها في الآخر بلا
+# سبب واضح. دلوقتي البناء بيرفض من الأول ويقول السبب، وبيطبع سطر واحد يقول هو بيبني إيه.
+if [ "${VITE_STORE:-}" = "amazon" ] && [ "$ADS_MODE" != "off" ]; then
+  echo "::error::VITE_STORE=amazon مع ADS=on — نسخة المتجر بتتبني بـ ADS=off (اللي بيشيل إذن تثبيت التطبيقات والإعلانات). شغّلها: ADS=off VITE_STORE=amazon bash android-apk/build.sh"
+  exit 1
+fi
+echo "== build kind: $( [ "$ADS_MODE" = "off" ] && echo "store (ADS=off · VITE_STORE=${VITE_STORE:-unset} · ad-free · no install-apps permission)" || echo "normal (ADS=on · updates install the APK itself)" ) =="
+
 if [ "$ADS_MODE" = "off" ]; then
   export VITE_ADS="off"
   # نسخة أمازون تحديثها من المتجر نفسه: ما بتثبتش ملفات APK، فإذن تثبيت التطبيقات بيتشال منها

@@ -8,6 +8,29 @@
 // hosting already compresses at the edge.
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { execSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+
+/**
+ * **علامة البناء** (٢٣ ديسمبر ٢٠٢٦): المراجع كان بيسأل «أنا على أي بناء؟» وما كانش فيه جواب على
+ * الشاشة، فالتحقق كان بيقف على التخمين. الرقم ده بيتحسب وقت البناء: النسخة + أول ٧ حروف من هاش
+ * الكوميت، وبيظهر في شاشة «حول».
+ */
+function buildStamp(): string {
+  let version = "";
+  try {
+    version = String(JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version ?? "");
+  } catch {
+    version = "";
+  }
+  let hash = "";
+  try {
+    hash = execSync("git rev-parse --short=7 HEAD", { encoding: "utf8" }).trim();
+  } catch {
+    hash = "";
+  }
+  return [version, hash].filter(Boolean).join(" · ") || "dev";
+}
 
 // The Android build (android-apk/build.sh) sets APK_BUILD=1 to get a static copy of the app:
 // one HTML shell plus the scripts, which the APK carries inside itself so it opens with no network.
@@ -22,9 +45,10 @@ export default defineConfig({
     ...(apk ? { spa: { enabled: true } } : {}),
   },
   vite: {
+    define: { __BUILD__: JSON.stringify(buildStamp()) },
     // `__APK_SPA__` بيوصّل للكود إن ده بناء SPA (الـAPK)، فالصفحة المحفوظة تبقى القالب بس من غير
     // محتوى متعمول لمسار. الموقع المنشور (من غير APK_BUILD) ما بيتغيّرش.
-    ...(apk ? { define: { __APK_SPA__: "true" } } : {}),
+    ...(apk ? { define: { __APK_SPA__: "true", __BUILD__: JSON.stringify(buildStamp()) } } : {}),
     // React وreact-dom في chunk واحد باسم ثابت، مش مدفونين في chunk الترجمة (٢٠ ديسمبر ٢٠٢٦).
     // كان React بيتجمّع جوه `i18n-*.js`، فأي خليط من كاش قديم بيدّي نسختين React وقت التشغيل.
     build: {

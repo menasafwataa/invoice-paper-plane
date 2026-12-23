@@ -28,6 +28,7 @@ import {
   type CompanyPermissions,
 } from "@/lib/permissions-api";
 import { isOfflineNow } from "@/lib/offline-cache";
+import { isLocalOnly } from "@/lib/local-only";
 import { userMessage } from "@/lib/user-error";
 import { t } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
@@ -50,7 +51,9 @@ export function PermissionsSection() {
   // المالك بيقرا صفوف الشركة كلها (سياسة الجدولين بتسمح له)؛ غيره بيشوف حكمه هو من الكاش/السيرفر.
   const saved = useQuery({
     queryKey: ["company_permissions", companyId],
-    enabled: isOwner && !!companyId,
+    // الجهاز المحلي مالوش `company_permissions` على أي سيرفر: القراءة بتفشل بلا داعي، والصفوف
+    // بتبني من الافتراضي (كله مفتوح للمالك) زي ما الليبل بيقول.
+    enabled: isOwner && !!companyId && !isLocalOnly(),
     queryFn: () => fetchCompanyPermissions(companyId),
     retry: false,
   });

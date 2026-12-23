@@ -36,7 +36,7 @@ const BASELINE: Record<string, number> = {
   "src/routes/_authenticated/profits.tsx": 0,
   "src/routes/_authenticated/quotations.tsx": 0,
   "src/routes/_authenticated/reports.tsx": 0,
-  "src/routes/_authenticated/settings.tsx": 1,
+  "src/routes/_authenticated/settings.tsx": 0,
   "src/routes/_authenticated/statement.$kind.$id.tsx": 0,
   "src/routes/_authenticated/uncosted.tsx": 0,
   "src/routes/_authenticated/warehouses.tsx": 0,
