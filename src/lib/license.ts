@@ -414,6 +414,18 @@ export function isPaid(): boolean {
   return problem === null && activeLicense() !== null;
 }
 
+/**
+ * **هل قرينا نسخة الترخيص الدائمة على الجهاز؟** (٢٣ ديسمبر ٢٠٢٦)
+ *
+ * `hydrateLicense()` بيقرا نسخة الجهاز (SharedPreferences) بعد أول رسم، لأن الـWebView بيتمسح مع
+ * التحديث. يعني في أول لحظة بعد تحديث، الذاكرة المحلية فاضية والواجهة كانت بترسم «النسخة مجانية»
+ * وشاشة التفعيل، وبعد لحظة الحالة الحقيقية توصل. المستخدم يشوف التفعيل بيلغي مع كل تحديث، وهو في
+ * الحقيقة بيبان قبل ما يُقرا. الواجهة بتسأل السؤال ده الأول، ومبتقولش «مقفول» قبل الجواب.
+ */
+export function licenseReady(): boolean {
+  return hydrated;
+}
+
 export function featureUnlocked(feature: PaidFeature): boolean {
   return isPaid() && PAID_FEATURES.includes(feature);
 }

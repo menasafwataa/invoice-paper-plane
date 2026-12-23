@@ -567,24 +567,6 @@ function ReportsBody() {
           {t("تقرير الأرباح لكل صنف ولكل عميل")}
         </Link>
       )}
-      {!isPurchaseReport && !profitUnlocked && (
-        // الميزة ظاهرة ومقفولة، مش مخفية ومش مستبدلة بكارت واحد: نفس الكارتين اللي بيشوفهم المدفوع،
-        // وعليهم قفل، والدوس بيودي على شاشة التفعيل.
-        <div className="mt-2 grid grid-cols-2 gap-2.5">
-          <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
-            <Lock className="size-5 text-muted-foreground" />
-            <p className="mt-1.5 text-xs text-muted-foreground">{t("الصنف الأكثر ربحاً")}</p>
-            <p className="text-sm font-bold text-muted-foreground">{t("تتفتح بالتفعيل")}</p>
-            <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
-          </Link>
-          <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
-            <Lock className="size-5 text-muted-foreground" />
-            <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
-            <p className="text-sm font-bold text-muted-foreground">{t("تتفتح بالتفعيل")}</p>
-            <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
-          </Link>
-        </div>
-      )}
       {!isPurchaseReport && profitUnlocked && (
       <div className="mt-2 grid grid-cols-2 gap-2.5">
         {unknownItems > 0 ? (
@@ -622,6 +604,24 @@ function ReportsBody() {
       </div>
       )}
       {!isPurchaseReport && <DeadStockBlock invoices={invoices} products={products} currency={currencyOf(settings)} />}
+      {!isPurchaseReport && !profitUnlocked && (
+        // الميزة ظاهرة ومقفولة، مش مخفية ومش مستبدلة بكارت واحد: نفس الكارتين اللي بيشوفهم المدفوع،
+        // وعليهم قفل، والدوس بيودي على شاشة التفعيل.
+        <div className="mt-2 grid grid-cols-2 gap-2.5">
+          <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
+            <Lock className="size-5 text-muted-foreground" />
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("الصنف الأكثر ربحاً")}</p>
+            <p className="text-sm font-bold text-muted-foreground">{t("تتفتح بالتفعيل")}</p>
+            <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
+          </Link>
+          <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
+            <Lock className="size-5 text-muted-foreground" />
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
+            <p className="text-sm font-bold text-muted-foreground">{t("تتفتح بالتفعيل")}</p>
+            <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
+          </Link>
+        </div>
+      )}
       {isPurchaseReport ? (
         <Link to="/invoices" search={purchases.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
           <p className="text-sm opacity-90">{t("صافي المشتريات (بعد مرتجع الشراء)")}</p>
@@ -788,9 +788,9 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
       {dead.length > 0 ? (
         <ul className="mt-2 divide-y divide-border text-sm">
           {dead.map((p) => (
-            <li key={p.id} className="flex items-center justify-between py-1.5">
-              <span className="truncate">{p.name}</span>
-              <span className="text-xs text-muted-foreground">
+            <li key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-2 py-1.5">
+              <span className="min-w-0 break-words">{p.name}</span>
+              <span className="whitespace-normal text-end text-xs text-muted-foreground">
                 {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — {formatQty(qtyOf(p))} {p.unit} (<Money value={qtyOf(p) * Number(p.cost_price)} settings={{ currency }} />)
               </span>
             </li>
