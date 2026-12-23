@@ -10,7 +10,22 @@
 export function registerServiceWorker() {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
   if (!import.meta.env.PROD) return;
-  navigator.serviceWorker.register("/sw.js").catch(() => {
-    /* offline shell unavailable; the app still works online */
-  });
+  navigator.serviceWorker
+    .register("/sw.js")
+    .then((reg) => {
+      /**
+       * **تحديث تلقائي** (٢٣ ديسمبر ٢٠٢٦): من غير كده، اللي فاتح البرنامج بيفضل شايف النسخة القديمة
+       * من الكاش ويقول «مفيش حاجة اتصلحت» — المراجع اضطر يمسح الكاش والـSW بنفسه عشان يشوف الباندل
+       * الجديد. الـSW بيعمل `skipWaiting` و`clients.claim`، والناقص كان إحنا نسأله عن نسخة جديدة.
+       */
+      const check = () => void reg.update().catch(() => undefined);
+      check();
+      window.addEventListener("focus", check);
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") check();
+      });
+    })
+    .catch(() => {
+      /* offline shell unavailable; the app still works online */
+    });
 }
