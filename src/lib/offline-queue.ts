@@ -240,12 +240,22 @@ function announceQueueChange() {
  * كان بيطلع من `save()` **قبل** التوست وقبل التنقل: الشاشة تقف ساكتة والفاتورة تضيع (مراجعة ٦).
  */
 function write(userId: string, q: QueuedInvoice[]): boolean {
+  /**
+   * **مفيش تخزين = مفيش حفظ** (٢٣ ديسمبر ٢٠٢٦، مينا: «ده فعلا بيحصل معايا أنا» — سند قبض اتطبع
+   * واختفى بعد إعادة التحميل).
+   *
+   * كان `storage()?.setItem(...)` بـ`?.`: لو `localStorage` مش متاح (تخزين مقفول في الـWebView،
+   * وضع خاص) الكتابة **ما كانتش بتحصل** والدالة ترجّع `true` — فالشاشة تقول «اتحفظت على الجهاز»،
+   * وتقفل، والرقم بيتصرف، والمستند مش موجود.
+   */
+  const store = storage();
+  if (!store) return false;
   let text: string;
   try {
     text = JSON.stringify(q);
     // نفس المحتوى: مفيش حاجة اتغيرت، فمفيش حدث — كل مستمع كان هيعيد بناء نفس الأرقام من نفس الصفوف.
-    if (storage()?.getItem(KEY(userId)) === text) return true;
-    storage()?.setItem(KEY(userId), text);
+    if (store.getItem(KEY(userId)) === text) return true;
+    store.setItem(KEY(userId), text);
   } catch {
     return false;
   }
