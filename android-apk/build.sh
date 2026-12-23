@@ -633,7 +633,13 @@ fi
 # `app-release (3).apk`). اسم ثابت = تنزيلات متراكمة بنفس الاسم، ومينا بيدوس على القديمة.
 NAMED_APK="$(dirname "$APK_OUT")/mandoub-${VERSION_NAME}-vc${VERSION_CODE}.apk"
 cp "$APK_OUT" "$NAMED_APK"
+# **نسخة بالاسم الثابت كمان** (٢٣ ديسمبر ٢٠٢٦): لينكات الفيديوهات والبوستات بتستخدم
+# `releases/latest/download/app-release.apk`، ولما الاسم بقى يحمل الإصدار اللينك ده رجّع ٤٠٤.
+# الملف بيتنسخ بالاسمين، فاللينك الثابت يفضل شغال للأبد والتحميلات بتتعدّ.
+FIXED_APK="$(dirname "$APK_OUT")/app-release.apk"
+cp "$APK_OUT" "$FIXED_APK"
 echo "named artifact: $NAMED_APK"
+echo "fixed-name artifact: $FIXED_APK"
 
 # **دليل من الـAPK نفسه، مش من المانيفست المصدر** (٢٣ ديسمبر ٢٠٢٦، رفض أمازون: «Request Install
 # package permission»). الفحص فوق بيقرا `AndroidManifest.xml` بتاع المصدر؛ الـmerger ممكن يرجّع

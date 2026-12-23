@@ -218,6 +218,16 @@ function queueRowsFor(table: string, uid: string | undefined): unknown[] {
         .filter((w) => w.op === "payment")
         .map((w) => ({ ...((w.args as { payload?: Record<string, unknown> }).payload ?? {}), id: (w.args as { id?: string }).id ?? w.clientId }));
     }
+    if (table === "stock_movements") {
+      // **حركات المخزون في الطابور** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): بدونها النسخة بتحفظ رصيد الصنف بس،
+      // والاسترجاع يرجّع صنف ١٠ و«داخل ٠ · خارج ٠ · مفيش حركات» — أرقام غلط بعد كل استرجاع.
+      return writes
+        .filter((w) => w.op === "stock_movement")
+        .map((w) => {
+          const a = w.args as { id?: string; payload?: Record<string, unknown> };
+          return { ...(a.payload ?? {}), id: a.id ?? w.clientId, created_at: new Date(w.createdAt).toISOString() };
+        });
+    }
     if (table === "expenses") {
       return writes
         .filter((w) => w.op === "expense")

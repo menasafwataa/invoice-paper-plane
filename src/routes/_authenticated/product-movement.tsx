@@ -4,6 +4,7 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { isLocalOnly } from "@/lib/local-only";
 import { documentStockMap, readDeviceQueue } from "@/lib/stock-onhand";
 import { pendingAsInvoices } from "@/lib/pending";
+import { useReadAll } from "@/lib/read-all";
 import { storedUserId } from "@/lib/auth-session";
 import type { QueuedInvoice } from "@/lib/offline-queue";
 import type { Invoice } from "@/lib/types";
@@ -103,7 +104,8 @@ function ProductMovementBody() {
   const productsMissing = useNotLoaded("products");
   const transfersMissing = useNotLoaded("stock_transfers");
   // Only this item's own lines: the movement list needs them, and the invoice headers never had them.
-  const { data: itemInvoices, isError: movesFailed } = useQuery({ ...productMovementsQuery(id ?? ""), enabled: !!id });
+  const { data: itemInvoices, isError: movesFailed } = useQuery({ ...productMovementsQuery(id ?? ""), enabled: !!id && !isLocalOnly() });
+  const allDeviceInvoices = useReadAll<Invoice>("invoices");
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const branchView = useBranchView();
   const { data: transfers } = useQuery({ ...productTransfersQuery(id ?? ""), enabled: !!id });
@@ -138,7 +140,13 @@ function ProductMovementBody() {
     const liveQty = stockQty.has(selected.id) ? Number(stockQty.get(selected.id)) : Number(selected.qty);
     // الرصيد المخزّن (الافتتاحي اللي اتكتب في الفورم) — السلسلة بتبدأ منه، مش من رقم مشتق.
     const storedQty = Number((rawProducts.find((p) => p.id === selected.id)?.qty ?? selected.qty) || 0);
-    const all = productMovements(selected.id, itemInvoices ?? [], isLocalOnly());
+    // **الحركات من نفس مصدر القايمة** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): بعد الاسترجاع الفواتير على الجهاز مش على
+    // السيرفر، فقراءة السيرفر كانت بتطلع «مفيش حركات» وصنف ١٠ بلا حركة.
+    const all = productMovements(
+      selected.id,
+      isLocalOnly() ? (allDeviceInvoices as Invoice[]) : (itemInvoices ?? []),
+      isLocalOnly(),
+    );
     const win = periodWindow(period);
     // **الكارت بيمشي على نفس سلسلة القايمة**، مش على الفواتير لوحدها: `movementWindow` مش بتعرف
     // صفوف السجل (جرد/تعديل/رصيد أول المدة)، فكان «رصيد أول الفترة» يطلع مساوي للرصيد الحالي
