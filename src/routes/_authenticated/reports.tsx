@@ -564,7 +564,7 @@ function ReportsBody() {
       <PeriodPicker value={period} onChange={setPeriod} />
       <AllPeriodsNote shown={!win} />
       {!isPurchaseReport && (
-        <Link to="/profits" className="mt-2 block rounded-xl border border-primary/40 bg-primary-soft p-3 text-center text-sm font-bold text-primary shadow-card">
+        <Link to="/profits" className="mt-2 block rounded-xl border border-primary/40 bg-primary-soft p-3 text-center text-sm font-bold text-primary-deep shadow-card">
           {t("تقرير الأرباح لكل صنف ولكل عميل")}
         </Link>
       )}

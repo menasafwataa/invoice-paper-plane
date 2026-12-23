@@ -175,7 +175,7 @@ function ItemSearch() {
               {t("معروض {a} من {b} — اسحب لتحميل الباقي", { a: String(Math.min(shown, rows.length)), b: String(rows.length) })}
             </div>
           )}
-          <div className="grid grid-cols-[minmax(0,1fr)_52px_76px_80px] items-center gap-1 border-t-2 border-primary bg-primary-soft px-2 py-2 text-xs font-bold text-primary">
+          <div className="grid grid-cols-[minmax(0,1fr)_52px_76px_80px] items-center gap-1 border-t-2 border-primary bg-primary-soft px-2 py-2 text-xs font-bold text-primary-deep">
             <span>{t("الإجمالي")}</span>
             <span className="whitespace-nowrap text-center">
               {totals.qty === null ? "—" : `${formatQty(totals.qty)} ${totals.unit}`}

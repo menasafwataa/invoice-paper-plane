@@ -574,7 +574,7 @@ function Home() {
       {unseenCount > 0 && (
         <Link
           to="/orders"
-          className="mt-3 flex items-center gap-2 rounded-xl bg-primary-soft p-3 text-sm font-semibold text-primary"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-primary-soft p-3 text-sm font-semibold text-primary-deep"
         >
           <ClipboardList className="size-4 shrink-0" />{" "}
           {t("عندك {n} طلبية جديدة — عرض الطلبيات", { n: unseenCount })}

@@ -141,7 +141,7 @@ function UncostedPageBody() {
 
   return (
     <div>
-      <PageHeader back title={t("أصناف من غير تكلفة")} />
+      <PageHeader back title={t("بنود من غير تكلفة")} />
       <BranchLine view={branchView} />
       {productsMissing && !isLocalOnly() && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
@@ -206,7 +206,7 @@ function UncostedPageBody() {
               </Button>
             </div>
           ) : (
-            <EmptyState>{t("مفيش أصناف من غير تكلفة في الفترة دي")}</EmptyState>
+            <EmptyState hint={t("البند = سطر في فاتورة، والصنف = مادة في قايمة الأصناف. الصفحة دي بتعدّ البنود.")}>{t("مفيش بنود من غير تكلفة في الفترة دي")}</EmptyState>
           ))}
       </div>
     </div>

@@ -31,7 +31,7 @@ export function PinLock({ pinHash, userId, onUnlock, onSignOut }: { pinHash: str
 
   return (
     <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-background p-6">
-      <div className="grid size-16 place-items-center rounded-2xl bg-primary-soft text-primary">
+      <div className="grid size-16 place-items-center rounded-2xl bg-primary-soft text-primary-deep">
         <Lock className="size-8" />
       </div>
       <h1 className="mt-4 text-2xl font-bold">{t("البرنامج مقفل")}</h1>

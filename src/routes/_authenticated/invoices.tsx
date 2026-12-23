@@ -390,7 +390,7 @@ function InvoicesPage() {
         </div>
       </div>
       {(typesParam || fromParam || toParam) && (
-        <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary-soft p-2.5 text-xs font-semibold text-primary">
+        <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary-soft p-2.5 text-xs font-semibold text-primary-deep">
           <span>{t("فلتر: {what} — {n} فاتورة", { what: filterWhat(), n: arabicCount(sorted.length, "فاتورة", "فاتورتين", "فواتير") })}</span>
           <Link to="/invoices" search={{}} className="shrink-0 underline">{t("مسح الفلتر")}</Link>
         </div>

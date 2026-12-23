@@ -414,7 +414,7 @@ function OrdersBody() {
                   <X className="size-3" /> {t("ملغية")}
                 </span>
               ) : (
-                <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary">{statusLabel(o)}</span>
+                <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-deep">{statusLabel(o)}</span>
               )}
               {markedIds.has(o.id) ? (
                 <span className="shrink-0 rounded-md bg-destructive-fill px-2 py-0.5 text-[11px] font-bold text-destructive-foreground">{t("جديد")}</span>

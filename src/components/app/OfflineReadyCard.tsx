@@ -47,7 +47,7 @@ export function OfflineReadyCard() {
   return (
     <div className="mt-3 rounded-xl border border-border bg-card p-3 shadow-card">
       <div className="flex items-start gap-2">
-        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary">
+        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-primary-soft text-primary-deep">
           <CloudDownload className="size-4" />
         </span>
         <div className="min-w-0 flex-1">

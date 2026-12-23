@@ -602,7 +602,12 @@ function ProductsPageBody() {
           search={{ range: "all" }}
           className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep"
         >
-          <span>{t("فيه أصناف من غير سعر شراء — سجّله عشان الربح يبان")}</span>
+          <span>
+            {t("أصناف من غير سعر شراء — سجّله عشان الربح يبان")}
+            <span className="mt-0.5 block text-[11px] font-normal">
+              {t("ده عدّ أصناف في القايمة. البنود اللي في الفواتير ليها عدّ تاني في التقارير.")}
+            </span>
+          </span>
           <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />
         </Link>
       )}

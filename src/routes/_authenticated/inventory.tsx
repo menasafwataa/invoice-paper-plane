@@ -494,7 +494,7 @@ function InventoryBody() {
       </div>
       {!productsMissing && !stockUnknown && uncostedStock.length > 0 && (
         <p className="mt-1.5 text-xs leading-snug text-muted-foreground">
-          {t("{n} أصناف عندها كمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
+          {t("{n} أصناف عليها رصيد وسعرها صفر — قيمتها مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
             n: arabicCount(uncostedStock.length, "صنف", "صنفين", "أصناف"),
           })}
         </p>
