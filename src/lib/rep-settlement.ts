@@ -228,6 +228,18 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
      * (`cashPaid(paid_amount) + refund_cash`) — والمعادلة واحدة في العميل والسيرفر والتقارير،
      * حتى لو `paid_amount` على المرتجع صفر دلوقتي.
      */
+    /**
+     * **مرتجع بيع كاش: فلوس خرجت من إيده** (٢٤ ديسمبر ٢٠٢٦، ٣٤٥): على السيرفر الحفظ بيكتب سند صرف
+     * للمرتجع الكاش، والبرنامج محلي — فمفيش سند بيتكتب، والخزنة كانت تفضل زي ما هي (٠) بينما رصيد
+     * العميل بيتخصم. القاعدة: الكاش اللي رجع مع مرتجع بيع بيتخصم من التحصيل، ولو المرتجع مش مربوط
+     * بفاتورة أصل الكاش هو إجمالي المرتجع.
+     */
+    if (inv.invoice_type === "sale_return") {
+      const refunded = Number((inv as { refund_cash?: number | null }).refund_cash) || 0;
+      const kind = String((inv as { refund_kind?: string | null }).refund_kind ?? "");
+      // المرتجع القديم اللي مالوش `refund_kind` ما بنخترعش إنه كاش.
+      if (kind === "cash" && refunded > 0) row(owner).collected -= refunded;
+    }
     if (inv.invoice_type === "purchase_return") {
       row(owner).supplierPaid -= cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts) + (Number(inv.refund_cash) || 0);
     }

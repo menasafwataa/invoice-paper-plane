@@ -230,3 +230,25 @@ describe("قفل اليوم تراكمي", () => {
     expect(upTo.difference).toBe(1500);
   });
 });
+
+/**
+ * **مرتجع بيع كاش بيخرج من الخزنة** (٢٤ ديسمبر ٢٠٢٦، ٣٤٥): من غير فاتورة أصل، الكاش هو إجمالي
+ * المرتجع. قبل الإصلاح الخزنة كانت تفضل صفر والعميل حسابه بيتخصم.
+ */
+describe("مرتجع بيع كاش على الجهاز", () => {
+  it("بيتخصم من التحصيل حتى لو مش مربوط بفاتورة أصل", () => {
+    const rows = settleReps(
+      empty({
+        advances: [{ member_id: A, kind: "give", amount: 100, created_at: "2026-12-15T09:00:00+02:00" }],
+        invoices: [
+          { id: "ret-1", invoice_type: "sale_return", total: 23, paid_amount: 0, refund_kind: "cash", refund_cash: 23, created_at: "2026-12-15T12:00:00+02:00", created_by: A } as never,
+        ],
+        payments: [],
+        expenses: [],
+      }),
+    );
+    const a = settlementOf(rows, A)!;
+    expect(a.collected).toBe(-23);
+    expect(a.difference).toBe(77);
+  });
+});
