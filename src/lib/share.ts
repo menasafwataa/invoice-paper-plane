@@ -645,6 +645,20 @@ const RECEIPT_TABLE_CSS = `<style>
   .rc.narrow .bkt td{font-size:9px;padding:1px}
   .rc.narrow .note{font-size:9px}
   .rc.narrow .kv .k,.rc.narrow .kv .v{font-size:11px;padding:2px 3px}
+  /* **رأس العمود بيلتف بدل ما يتقطع** (٢٣ ديسمبر ٢٠٢٦): «القيمة (ج.م)» في خانة ٤٢px مع `nowrap`
+     كانت بتطلع «القيمة (ج» — نص مقطوع في رأس العمود. على ٥٨ مم بس؛ على ٨٠ مم بيدخل. */
+  .rc.narrow th{white-space:normal;overflow-wrap:anywhere}
+  /* اسم الصنف الطويل بيلتف على سطرين بدل ما يتقطع في نصه. */
+  .rc.narrow td.name{white-space:normal;word-break:break-word;overflow-wrap:anywhere}
+  /* **السطر ما ينقسمش بين ورقتين** (٢٣ ديسمبر ٢٠٢٦): كشف الحساب على A4 كان بيقسم السطر نصين،
+     وسطر التاريخ بيطلع لوحده في أول ورقة تانية. الفاتورة كان عندها الحماية دي، والكشف لأ. */
+  .rc tr{break-inside:avoid;page-break-inside:avoid}
+  .rc table.acc{break-inside:avoid;page-break-inside:avoid}
+  .rc .ft{break-inside:avoid;page-break-inside:avoid}
+  /* رأس المستند بيتكرر أعلى كل ورقة: المستند كله بيلف في جدول، والـthead بيطبع في كل صفحة. */
+  .rc table.sheet{margin:0;border-collapse:collapse;table-layout:auto;width:100%}
+  .rc table.sheet>thead>tr>td,.rc table.sheet>tbody>tr>td{border:0;padding:0;background:none;text-align:start;white-space:normal;font-size:inherit}
+  .rc table.sheet>thead{display:table-header-group}
 </style>`;
 
 /**
@@ -676,8 +690,12 @@ const p2 = (n: number) => String(n).padStart(2, "0");
 // رقم على الورق لازم يتقري زي نفس الرقم في البرنامج.
 const pdate = (value: string | Date) =>
   formatDate(value instanceof Date ? value.toISOString() : value);
-const pstamp = (value: string | Date = new Date()) =>
-  `<span style="direction:ltr;unicode-bidi:isolate">${formatDateTime(value instanceof Date ? value.toISOString() : value)}</span>`;
+const pstamp = (value: string | Date = new Date()) => {
+  // **«ص» ما تنزلش لوحدها على الورق** (٢٣ ديسمبر ٢٠٢٦): في خانة ضيقة على ٥٨ مم كان التاريخ بيتقسم
+  // «02:10» في سطر و«ص» في سطر تاني. المسافة قبل ص/م بقت غير قابلة للكسر — على الورق بس.
+  const stamp = formatDateTime(value instanceof Date ? value.toISOString() : value).replace(/ ([صم])$/, "\u00A0$1");
+  return `<span style="direction:ltr;unicode-bidi:isolate">${stamp}</span>`;
+};
 
 /** A number in an LTR isolate: a sign stays on its own side of the digits inside a right-to-left line. */
 const pnum = (v: string) => `<span style="direction:ltr;unicode-bidi:isolate">${v}</span>`;
@@ -740,7 +758,23 @@ const narrowPaper = () => getPaper() === "thermal58";
 /** Column width that follows the paper, like the receipt's own `narrow ? {...} : {...}`. */
 const colWidth = (wide: number, narrow: number) => (narrowPaper() ? narrow : wide);
 
-const docShell = (inner: string) => `${RECEIPT_TABLE_CSS}<div class="doc rc${narrowPaper() ? " narrow" : ""}" dir="${getDir()}" lang="${getLang()}">${inner}</div>`;
+/**
+ * A printed sheet: the identity block (store, title, date/account boxes) in a real table head, so it
+ * repeats at the top of every page on A4, and the rest of the document in the body.
+ *
+ * كشف حساب من ٣ ورقات كان بيطلع الورقة التانية والتالتة بأعمدة من غير اسم المتجر ولا اسم العميل
+ * (٢٣ ديسمبر ٢٠٢٦). نفس حل الفاتورة: `thead` بيتطبع أعلى كل صفحة. المستندات اللي مفيهاش جدول
+ * (سند قصير) بتفضل زي ما هي.
+ */
+const docShell = (inner: string) => {
+  const at = inner.indexOf("<table");
+  const head = at > 0 ? inner.slice(0, at) : "";
+  const body = at > 0 ? inner.slice(at) : inner;
+  const wrapped = head
+    ? `<table class="sheet"><thead><tr><td>${head}</td></tr></thead><tbody><tr><td>${body}</td></tr></tbody></table>`
+    : body;
+  return `${RECEIPT_TABLE_CSS}<div class="doc rc${narrowPaper() ? " narrow" : ""}" dir="${getDir()}" lang="${getLang()}">${wrapped}</div>`;
+};
 
 /**
  * Thermal receipt, drawn as the boxed table the shop already reads: identity on one line, a title
