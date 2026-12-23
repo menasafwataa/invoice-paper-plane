@@ -266,8 +266,12 @@ function PriceListsPageBody() {
                     </span>
                   )}
                 </p>
+                {/* **صفر مش عدّاد** (٢٣ ديسمبر ٢٠٢٦): «0 صنف بسعر في القايمة» كانت بتتقري كأن
+                    القايمة فيها صنف. الصفر ليه جملة بتقول إن مفيش حاجة مسعّرة. */}
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {t("{n} صنف بسعر في القايمة", { n: countOf.get(list.id) ?? 0 })}
+                  {(countOf.get(list.id) ?? 0) === 0
+                    ? t("مفيش أصناف مسعّرة في القايمة")
+                    : t("{n} صنف بسعر في القايمة", { n: countOf.get(list.id) ?? 0 })}
                 </p>
               </button>
               <div className="flex shrink-0 gap-1">

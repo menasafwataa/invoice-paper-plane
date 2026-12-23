@@ -342,8 +342,8 @@ function CollectionsLoaded() {
             <Lock className="size-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold">{t("أعمار الديون (30 / 60 / 90+ يوم)")}</p>
-              <p className="text-[11px] text-muted-foreground">{t("مين متأخر من إمتى — وكمان تذكيرات النهاردة وإشعار يومي. اتفتح بالتفعيل.")}</p>
-              <p className="mt-0.5 text-[11px] font-semibold text-primary">{t("اتفتح بالتفعيل — 50 ج.م في الشهر")}</p>
+              <p className="text-[11px] text-muted-foreground">{t("مين متأخر من إمتى — وكمان تذكيرات النهاردة وإشعار يومي. تتفتح بالتفعيل.")}</p>
+              <p className="mt-0.5 text-[11px] font-semibold text-primary">{t("تتفتح بالتفعيل — 50 ج.م في الشهر")}</p>
             </div>
             <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
           </div>
@@ -394,12 +394,8 @@ function CollectionsLoaded() {
                 ))}
               <span className={`shrink-0 text-base font-bold tabular-nums ${moneyTone(aging.owed, "text-destructive")}`}><Money value={aging.owed} settings={settings} /></span>
             </div>
-            {!agingUnlocked && (
-              <Link to="/settings" search={{ sec: "general" }} className="mt-2 flex items-center gap-1.5 rounded-lg border border-dashed border-border px-2 py-1.5">
-                <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-[11px] text-muted-foreground">{t("أعمار الدين (30 / 60 / 90+) — اتفتح بالتفعيل")}</span>
-              </Link>
-            )}
+            {/* **قفل مرة واحدة فوق، مش جوه كل صف** (٢٣ ديسمبر ٢٠٢٦): كل عميل كان شايل بانر
+                «تتفتح بالتفعيل» تحته، فالصفحة كلها تكرار لنفس الجملة. البانر فوق بيقولها مرة. */}
             {agingUnlocked && (
             <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="mt-2 flex items-center gap-1.5">
               {BUCKETS.map(([key, label, cls]) => (

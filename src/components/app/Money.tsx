@@ -24,8 +24,9 @@ export function Money({
 }) {
   // الصفر محايد: مفيش فلوس اتحركت، فمفيش رقم عريض أسود بيشد العين.
   const zero = Math.abs(Number(value) || 0) < 0.004;
-  // الصفر بيتخفّف بالشفافية مش بلون: «text-muted-foreground» كان بيبقى غامق على كارت أخضر غامق
-  // (تباين ١٫٠٥:١ في «صافي المشتريات»)، والشفافية بتشتغل على أي خلفية (٢٣ ديسمبر ٢٠٢٦).
+  // **الصفر بيتخفّف بالشفافية مش بلون** (٢٣ ديسمبر ٢٠٢٦): كلاس اللون الغامق كان بيغلب أبيض الكارت
+  // الأخضر، فـ«0 ج.م» في «صافي المشتريات» طلع تباين ١٫٠٥:١ — رقم مش مقروء. الشفافية بتورّث لون
+  // السطر نفسه، فبتشتغل على أي خلفية: أبيض ٧٥٪ على `--primary` (oklch(0.5 0.09 183)) = ٥٫٠٣:١.
   return (
     /**
      * **الوحدة ما تركبهاش على الرقم** (٢٣ ديسمبر ٢٠٢٦).
@@ -36,7 +37,7 @@ export function Money({
      * كله `nowrap` فمفيش كسر ولا ترتيب بيدخل على التاني.
      */
     <span
-      className={`inline-flex max-w-full items-baseline whitespace-nowrap${zero ? " opacity-60" : ""}${className ? ` ${className}` : ""}`}
+      className={`inline-flex max-w-full items-baseline whitespace-nowrap${zero ? " opacity-75" : ""}${className ? ` ${className}` : ""}`}
     >
       <span dir="ltr" style={{ unicodeBidi: "isolate" }}>{formatMoney(value)}</span>{" "}
       <span dir="rtl" style={{ unicodeBidi: "isolate" }} className="shrink-0 whitespace-nowrap text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>

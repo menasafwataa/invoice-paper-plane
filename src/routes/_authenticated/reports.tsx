@@ -643,7 +643,7 @@ function ReportsBody() {
         <div className="mt-3 grid grid-cols-2 gap-2.5">
           <MetricCard label={t("مرتجع الشراء")} value={purchaseReturns} icon={Undo2} cls="text-destructive" link={purchases} currency={currencyOf(settings)} />
           {/* العدد مش فلوس: كان بيطلع «٢ ج.م» على الشاشة (٢٠ ديسمبر ٢٠٢٦). الإكسل والنص كانوا صح. */}
-          <MetricCard label={t("عدد مستندات الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} currency={currencyOf(settings)} count />
+          <MetricCard label={t("عدد مستندات الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} currency={currencyOf(settings)} count unit="مستند" />
           {/* رقم واحد للسطر: صافي اللي خرج للموردين (`r.supplierPaid`)، زي الإكسل والواتساب بالحرف (٢٠ ديسمبر ٢٠٢٦). */}
           <MetricCard label={t("مدفوعات للموردين")} value={r.supplierPaid} icon={HandCoins} cls="text-success" link={vouchers("out")} hint={supplierMoney.back > 0 ? t("منها {v} رجعت من مرتجع شراء", { v: moneyWithCurrency(supplierMoney.back, settings) }) : undefined} currency={currencyOf(settings)} />
         </div>
@@ -906,7 +906,11 @@ type MetricLink =
   | { to: "/profits" };
 
 /** One figure of the report: a card that opens the list it was built from. */
-function MetricCard({ label, value, icon: Icon, cls, link, hint, currency, count = false }: { label: string; value: number | null; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined; currency: string; count?: boolean }) {
+/**
+ * **العدّاد بيتقال بالوحدة بتاعته** (٢٣ ديسمبر ٢٠٢٦): «عدد مستندات الشراء» كان بيطلع رقم مجرّد
+ * جنب كروت الفلوس، والمراجع قراه «0 ج.م» — وحدة فلوس على عدّاد مستندات. العدّاد بيقول وحدته.
+ */
+function MetricCard({ label, value, icon: Icon, cls, link, hint, currency, count = false, unit }: { label: string; value: number | null; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined; currency: string; count?: boolean; unit?: string }) {
   const card = "rounded-xl border border-border bg-card p-3.5 shadow-card";
   const body = (
     <>
@@ -916,7 +920,10 @@ function MetricCard({ label, value, icon: Icon, cls, link, hint, currency, count
         <p className="text-lg font-bold text-muted-foreground">{t("غير متاح")}</p>
       ) : (
         count ? (
-          <p className={`text-lg font-bold ${cls}`}>{Math.round(value)}</p>
+          <p className={`text-lg font-bold ${cls}`}>
+            {Math.round(value)}
+            {unit ? ` ${t(unit)}` : ""}
+          </p>
         ) : (
           <p className={`text-lg font-bold ${moneyTone(value, cls)}`}><Money value={value} settings={{ currency }} /></p>
         )
