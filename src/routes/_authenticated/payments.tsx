@@ -8,7 +8,9 @@ import { toast } from "sonner";
 import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
 import { useDenied } from "@/components/app/NotAllowed";
 import { PendingScreen } from "@/components/app/PendingScreen";
-import { NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { NotAllowedError, invoicesQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { partiesFromInvoices } from "@/lib/parties-derived";
+import { isLocalOnly } from "@/lib/local-only";
 import { usePaymentSyncMap, usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { dayStart, directionOf, voucherBalanceAfter } from "@/lib/accounting";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
@@ -136,8 +138,22 @@ function PaymentsPageBody() {
   const pendingPayments = usePendingPayments();
   const syncMap = usePaymentSyncMap();
   const paymentsMissing = useNotLoaded("payments");
-  const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
-  const { data: suppliers } = useSuspenseQuery(partiesQuery("suppliers"));
+  const { data: customersRaw } = useSuspenseQuery(partiesQuery("customers"));
+  const { data: suppliersRaw } = useSuspenseQuery(partiesQuery("suppliers"));
+  /**
+   * **نفس مصدر شاشة العملاء** (٢٣ ديسمبر ٢٠٢٦، ٢٩٩): المودال كان بيقرا القايمة الرسمية لوحدها، وهي
+   * فاضية على جهاز محلي — فكان بيقول «مفيش أسماء محفوظة» وفيه عميلين عليهم أرصدة. لو القايمة فاضية
+   * بنستخرج الأطراف من فواتير الجهاز بنفس دالة `/parties`.
+   */
+  const { data: allInvoicesForPicker } = useQuery({ ...invoicesQuery(), enabled: isLocalOnly() });
+  const customers = useMemo(
+    () => (customersRaw.length > 0 ? customersRaw : partiesFromInvoices(allInvoicesForPicker ?? [], "customer")),
+    [customersRaw, allInvoicesForPicker],
+  );
+  const suppliers = useMemo(
+    () => (suppliersRaw.length > 0 ? suppliersRaw : partiesFromInvoices(allInvoicesForPicker ?? [], "supplier")),
+    [suppliersRaw, allInvoicesForPicker],
+  );
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   // This month until he picks another day, week, month or two dates. Everything is on the device, so it works offline.
