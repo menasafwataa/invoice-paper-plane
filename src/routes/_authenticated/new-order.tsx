@@ -482,7 +482,7 @@ function NewOrder() {
             else addMissing();
           }}
         >
-          + {t("اضف")}
+          + {t("ضيف")}
         </button>
 
         {items.length > 0 && (
