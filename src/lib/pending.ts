@@ -1264,7 +1264,11 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
   for (const inv of pendingAsInvoices(queue)) {
     if (inv.refund_kind !== "cash") continue;
     const cash = Number(inv.refund_cash) || 0;
-    if (cash > 0) add(inv.invoice_type === "purchase_return" ? "supplier" : "customer", inv.party_id, cash);
+    // **الإشارة بالسالب** (٢٤ ديسمبر ٢٠٢٦، ٣٣٣): السيرفر بيكتب السند بمبلغ سالب واتجاه `out`
+    // (`20261222090000_refund_cash_direction.sql`)، فأثره على العميل `-cash`. هنا كان `+cash`،
+    // فمرتجع كاش ١٥ على عميل رصيده صفر كان يطلّعه «١٥ لنا» بدل «١٥ علينا» — والفورم نفسه كان
+    // بيقول الصح قبل الحفظ. فلوس خرجت من الخزنة، مش دخلت.
+    if (cash > 0) add(inv.invoice_type === "purchase_return" ? "supplier" : "customer", inv.party_id, -cash);
   }
   // An edit to an invoice already on the server moves it by the difference between the two states.
   const invoiceById = invoiceIndex(serverInvoices);
