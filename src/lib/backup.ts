@@ -11,6 +11,7 @@ import { readWrites, type QueuedWrite } from "@/lib/write-queue";
 import { queuedCountMovements, queuedTransferMovements } from "@/lib/local-ledger";
 import { activeCompanyId } from "@/lib/scope";
 import { isLocalOnly } from "@/lib/local-only";
+import { documentStockMap } from "@/lib/stock-onhand";
 
 /**
  * Backup and restore run in the app itself, on the Supabase client it already has, so the same code
@@ -348,6 +349,25 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
   const rows = await readOfflineEntry<unknown>(key, uid);
   const base = Array.isArray(rows) ? rows : rows && typeof rows === "object" ? [rows] : undefined;
   const merged = mergeRows(table, base, uid);
+  if (table === "products" && merged) {
+    /**
+     * **رصيد الصنف في الملف = الرصيد اللي على الشاشة** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): `products.qty` المخزّن
+     * بيفضل رقم الافتتاحي لأن كتابة الرصيد عند الحفظ مقفولة، والشاشات بتحسب الرصيد من المستندات.
+     * النسخة كانت بتاخد الرقم المخزّن (١٠) والجهاز يقول ٣ — فاسترجاعها يرجع رصيد غلط مع فاتورة
+     * البيع موجودة. الحساب هنا بنفس دالة الشاشات (`documentStockMap`).
+     */
+    const saved = (await savedRowsRaw("invoices", uid)) ?? [];
+    const queued = (uid ? readQueue(uid) : [])
+      .filter((q) => q?.invoice && !q.invoiceSent)
+      .map((q) => ({ ...q.invoice, id: q.localId, invoice_items: q.items ?? [] }));
+    const docs = [...saved, ...queued] as never[];
+    const qtyOf = documentStockMap(merged as Array<{ id: string; qty: number }>, docs);
+    return (merged as Array<Record<string, unknown>>).map((row) => {
+      const id = String(row["id"] ?? "");
+      const qty = qtyOf.get(id);
+      return qty === undefined ? row : { ...row, qty };
+    });
+  }
   if (table === "stock_movements" && (!merged || merged.length === 0)) {
     /**
      * **حركات المخزون من المستندات** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): مفيش جدول حركات مكتوب على الجهاز —
