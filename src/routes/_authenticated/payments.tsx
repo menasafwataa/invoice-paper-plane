@@ -12,7 +12,7 @@ import { NotAllowedError, invoicesQuery, partiesQuery, partyInvoicesQuery, party
 import { useReadAll } from "@/lib/read-all";
 import type { Invoice } from "@/lib/types";
 import { partiesFromInvoices } from "@/lib/parties-derived";
-import { usePaymentSyncMap, usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import { usePartiesWithPending, usePaymentSyncMap, usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { dayStart, directionOf, voucherBalanceAfter } from "@/lib/accounting";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { isNotLoaded } from "@/lib/offline-cache";
@@ -139,8 +139,15 @@ function PaymentsPageBody() {
   const pendingPayments = usePendingPayments();
   const syncMap = usePaymentSyncMap();
   const paymentsMissing = useNotLoaded("payments");
-  const { data: customersRaw } = useSuspenseQuery(partiesQuery("customers"));
-  const { data: suppliersRaw } = useSuspenseQuery(partiesQuery("suppliers"));
+  /**
+   * **نفس قايمة شاشة العملاء بالحرف** (٢٣ ديسمبر ٢٠٢٦، ٣١٧): المودال كان بيقرا الجداول الرسمية
+   * (`partiesQuery`) لوحدها، والقايمة على الجهاز المحلي فاضية — فجهاز فيه عميل واحد («معروض ١ من ١»
+   * في شاشة العملاء) كان بيقول «مفيش أسماء محفوظة على الجهاز بعد» ومستحيل تعمل سند قبض.
+   * الشاشة بتقرا `usePartiesWithPending` — نفس اللي `/parties` بتقرا بيه (الجدول + الطابور + الأطراف
+   * المستخرجة من المستندات).
+   */
+  const customersRaw = usePartiesWithPending("customers");
+  const suppliersRaw = usePartiesWithPending("suppliers");
   /**
    * **نفس مصدر شاشة العملاء** (٢٣ ديسمبر ٢٠٢٦، ٢٩٩): المودال كان بيقرا القايمة الرسمية لوحدها، وهي
    * فاضية على جهاز محلي — فكان بيقول «مفيش أسماء محفوظة» وفيه عميلين عليهم أرصدة. لو القايمة فاضية

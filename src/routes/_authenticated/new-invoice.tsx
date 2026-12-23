@@ -896,6 +896,9 @@ function NewInvoice() {
    * الرقم عند الخروج منه، ودوسة «حفظ» بتيجي في نفس اللحظة — فالحفظ كان بيقرا الحالة القديمة
    * (الإجمالي) ويكتبها، والحوار كان بيعرض الرقم الصح. الـref بيتكتب لحظة الكتابة، والحفظ بيقرا منه.
    */
+  const paidRef = useRef(paid);
+  /** هل اتكتب في خانة المدفوع؟ «فاضي» غير «صفر» (٢٨٩). */
+  const paidTouchedRef = useRef(false);
   /**
    * **الخانة بتفتح على المدفوع المحفوظ** (٢٣ ديسمبر ٢٠٢٦، ٣١٥): الفاتورة بتوصل من الجهاز بعد أول
    * رندر، فالـ`useState` بياخد صفر قبلها ويفضل صفر — فالتعديل كان بيفتح الخانة فاضية (أو بالإجمالي)
@@ -907,9 +910,6 @@ function NewInvoice() {
     const stored = Math.max(Number(editing.paid_amount) || 0, 0);
     if (stored > 0) setPaid(stored);
   }, [editing?.id, editing?.paid_amount]);
-  const paidRef = useRef(paid);
-  /** هل اتكتب في خانة المدفوع؟ «فاضي» غير «صفر» (٢٨٩). */
-  const paidTouchedRef = useRef(false);
   const [notes, setNotes] = useState(
     editing?.notes ??
       copying?.notes ??
