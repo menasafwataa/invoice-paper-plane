@@ -463,19 +463,17 @@ function InventoryBody() {
       <PageHeader title={t("المخزون")} />
       <BranchLine view={shownView} />
       <BranchChoiceChips view={branchView} value={branchChoice} onChange={setBranchChoice} />
-      <div className="grid grid-cols-3 gap-2">
+      {/*
+        **التلاتة على سطر واحد بنفس الارتفاع** (٢٣ ديسمبر ٢٠٢٦): التحذير اللي كان جوّه كارت
+        «قيمة المخزون» كان بيطوّل الكارت، والصف كله بيتمدد معاه — والكارت التالت (زرار) بيوسّط
+        محتواه رأسياً، فنزل ٣٢px عن التانيين. التحذير نزل تحت الشبكة، والشبكة `items-start`.
+      */}
+      <div className="grid grid-cols-3 items-start gap-2">
         <Link to="/products" className="block">
           <Stat label={t("عدد الأصناف")} value={productsMissing ? "—" : String(products.length)} />
         </Link>
         <Link to="/products" className="block">
           <Stat label={t("قيمة المخزون")} value={productsMissing || stockUnknown ? "—" : <Money value={value} settings={settings} />} />
-          {!productsMissing && !stockUnknown && uncostedStock.length > 0 && (
-            <p className="col-span-2 text-xs text-muted-foreground">
-              {t("{n} أصناف عندها كمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
-                n: String(uncostedStock.length),
-              })}
-            </p>
-          )}
         </Link>
         <button type="button" className="block text-start" onClick={() => setLowOnly((v) => !v)} aria-pressed={lowOnly}>
           {/* **قايمة الأصناف مش على الجهاز ≠ صفر أصناف منخفضة**: البلاطة كانت بتقرا «٠» والتنبيه
@@ -487,6 +485,13 @@ function InventoryBody() {
           />
         </button>
       </div>
+      {!productsMissing && !stockUnknown && uncostedStock.length > 0 && (
+        <p className="mt-1.5 text-xs leading-snug text-muted-foreground">
+          {t("{n} أصناف عندها كمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
+            n: arabicCount(uncostedStock.length, "صنف", "صنفين", "أصناف"),
+          })}
+        </p>
+      )}
       {isAdmin && stocktake && (
         <div className="mt-3 rounded-xl border border-primary bg-primary-soft p-3">
           <div className="flex items-center justify-between gap-2">
