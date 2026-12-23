@@ -245,7 +245,7 @@ function ImportLegacyPage() {
             {phase === "parsing" ? t("بيقرأ الملف...") : t("اختار ملف النسخة الاحتياطية")}
           </Button>
           <p className="text-xs text-muted-foreground">
-            {t("بيدعم نسخ برنامج المبيعات على أندرويد. لو برنامجك صيغة تانية ابعتهالنا ونضيفها. الملف بيتقري على جهازك ومش بيترفع قبل موافقتك.")}
+            {t("بيدعم نسخ برنامج المبيعات على أندرويد. لو برنامجك صيغة تانية ابعتهالنا ونضيفها. الملف بيتقرا على جهازك ومش بيترفع غير بموافقتك.")}
           </p>
           <div className="rounded-lg border border-border/70 bg-background p-3 text-xs leading-relaxed">
             <p className="font-semibold">{t("عندك ملف Excel أو CSV؟")}</p>

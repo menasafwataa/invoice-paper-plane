@@ -575,13 +575,13 @@ function ReportsBody() {
             <Lock className="size-5 text-muted-foreground" />
             <p className="mt-1.5 text-xs text-muted-foreground">{t("الصنف الأكثر ربحاً")}</p>
             <p className="text-sm font-bold text-muted-foreground">{t("اتفتح بالتفعيل")}</p>
-            <p className="mt-0.5 text-[11px] text-primary">{t("50 جنيه في الشهر")}</p>
+            <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
           </Link>
           <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
             <Lock className="size-5 text-muted-foreground" />
             <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
             <p className="text-sm font-bold text-muted-foreground">{t("اتفتح بالتفعيل")}</p>
-            <p className="mt-0.5 text-[11px] text-primary">{t("50 جنيه في الشهر")}</p>
+            <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
           </Link>
         </div>
       )}
