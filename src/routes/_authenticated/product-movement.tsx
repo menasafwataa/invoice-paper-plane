@@ -3,6 +3,7 @@ import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { isLocalOnly } from "@/lib/local-only";
 import { documentStockMap, readDeviceQueue } from "@/lib/stock-onhand";
+import { pendingAsInvoices } from "@/lib/pending";
 import { storedUserId } from "@/lib/auth-session";
 import type { QueuedInvoice } from "@/lib/offline-queue";
 import type { Invoice } from "@/lib/types";
@@ -96,7 +97,7 @@ function ProductMovementBody() {
     return uid ? readDeviceQueue(uid) : [];
   }, [products, savedDocs]);
   const stockQty = useMemo(
-    () => documentStockMap(rawProducts.length ? rawProducts : products, [...savedDocs, ...(queueDocs as unknown as Invoice[])]),
+    () => documentStockMap(rawProducts.length ? rawProducts : products, [...savedDocs, ...pendingAsInvoices(queueDocs as never)]),
     [rawProducts, products, savedDocs, queueDocs],
   );
   const productsMissing = useNotLoaded("products");

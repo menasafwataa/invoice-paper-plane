@@ -5,7 +5,7 @@ import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
 import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
 import { NETWORK_WORDS, isOnline } from "@/lib/offline-errors";
-import { lastUserId, readLinesMirror, readOfflineEntry } from "@/lib/offline-cache";
+import { lastUserId, readLinesMirror, readOfflineEntry, writeOfflineEntryOnly } from "@/lib/offline-cache";
 import { readQueue } from "@/lib/offline-queue";
 import { readWrites } from "@/lib/write-queue";
 import { activeCompanyId } from "@/lib/scope";
@@ -1824,6 +1824,73 @@ export class VoucherCheckUnavailableError extends Error {
   }
 }
 
+
+/**
+ * **الاسترجاع في الوضع المحلي** (٢٣ ديسمبر ٢٠٢٦، ٣٠٣).
+ *
+ * الاسترجاع كان بيمشي على `restore_backup_v2` على السيرفر، والـguard بتاع الوضع المحلي بيرمي
+ * `LocalOnlyNetworkError` عند أول جدول — فالنسخة ما بترجعش خالص، والتأمين الوحيد للمستخدم بيبقى صفر.
+ * هنا الصفوف بتتكتب في **نفس المكان اللي الشاشات بتقرا منه** (كاش الجهاز)، من غير أي نداء شبكة.
+ */
+const LOCAL_RESTORE_KEYS: Array<[string, string]> = [
+  ["products", "products"],
+  ["product_categories", "product_categories"],
+  ["customers", "customers"],
+  ["suppliers", "suppliers"],
+  ["invoices", "invoices"],
+  ["invoice_items", "invoice_items"],
+  ["payments", "payments"],
+  ["expenses", "expenses"],
+  ["quotations", "quotations"],
+  ["customer_visits", "visits"],
+  ["cheques", "cheques"],
+  ["price_lists", "price_lists"],
+  ["price_list_prices", "price_list_prices"],
+  ["rep_advances", "advances"],
+  ["promotions", "promotions"],
+  ["warehouses", "warehouses"],
+  ["product_stock", "product_stock"],
+  ["stock_transfers", "stock_transfers"],
+  ["stock_movements", "stock_movements"],
+  ["orders", "orders"],
+  ["notifications", "notifications"],
+  ["app_settings", "settings"],
+];
+
+async function restoreLocally(
+  file: Record<string, unknown>,
+  onProgress?: (p: RestoreProgress) => void,
+): Promise<RestoreResult> {
+  const uid = await lastUserId();
+  if (!uid) throw new Error(t("مفيش مستخدم على الجهاز — افتح البرنامج تاني"));
+  const steps = LOCAL_RESTORE_KEYS.filter(([table]) => Array.isArray(file[table]) && (file[table] as unknown[]).length > 0);
+  let restored = 0;
+  let done = 0;
+  const skipped: Record<string, number> = {};
+  for (const [table, key] of steps) {
+    const rows = file[table] as unknown[];
+    onProgress?.({ done, total: steps.length, label: table });
+    // **الطابور فوق الجدول**: اللي على الجهاز دلوقتي بيكسب، والنسخة بتضيف اللي مش موجود (بالمعرّف).
+    const existing = await readOfflineEntry<unknown[]>(key, uid).catch(() => undefined);
+    const base = Array.isArray(existing) ? existing : [];
+    const byId = new Map<string, unknown>();
+    base.forEach((r, i) => byId.set(((r as { id?: string })?.id ?? `#${i}`) as string, r));
+    for (const row of rows) {
+      const id = (row as { id?: string })?.id;
+      if (typeof id === "string" && id && byId.has(id)) {
+        skipped[table] = (skipped[table] ?? 0) + 1;
+        continue;
+      }
+      byId.set(typeof id === "string" && id ? id : `#n${byId.size}`, row);
+      restored += 1;
+    }
+    await writeOfflineEntryOnly(uid, key, { data: [...byId.values()], savedAt: Date.now() });
+    done += 1;
+    onProgress?.({ done, total: steps.length, label: table });
+  }
+  return { restored, extra: 0, skipped, merged: skipped, lost: {}, lostReasons: {}, errors: {} };
+}
+
 export async function restoreBackup(
   file: object,
   onProgress?: (p: RestoreProgress) => void,
@@ -1831,6 +1898,10 @@ export async function restoreBackup(
   opts: { proceedWithoutVoucherCheck?: boolean } = {},
 ): Promise<RestoreResult> {
   await refuseMissingIds(file as Record<string, unknown>);
+  /**
+   * **محلي بالكامل: الاسترجاع بيكتب على الجهاز** — مفيش نداء سيرفر، ومفيش Guard بيرمي في نص الطريق.
+   */
+  if (isLocalOnly()) return restoreLocally(file as Record<string, unknown>, onProgress);
   /**
    * **نسخة من حساب تاني مش «موجودة عندك بالفعل»** (١٩ ديسمبر ٢٠٢٦): الـ`id`s عالمية، فصفوف لسه في
    * الحساب القديم بتخلّي الحساب الجديد يتخطى كل حاجة. والكود كان بيرجع بدري على `alreadyThere`
