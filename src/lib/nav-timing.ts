@@ -152,3 +152,56 @@ export function watchNavigation(router: {
     recordNav(from, to, elapsed);
   });
 }
+
+/**
+ * اسم الشاشة بالعربي من مسارها.
+ *
+ * شاشة «قياسات التنقل» كانت بتعرض `/new-invoice` و`/product-movement` و`/install-stats` لصاحب محل
+ * مصري (٢٣ ديسمبر ٢٠٢٦). الخريطة في مكان واحد: أي مسار جديد يتضاف هنا مرة واحدة، واللي مش معروف
+ * بيرجع زي ما هو بدل ما يختفي.
+ */
+export const SCREEN_NAMES: Record<string, string> = {
+  "/": "الرئيسية",
+  "/invoices": "الفواتير",
+  "/new-invoice": "فاتورة جديدة",
+  "/invoice/:id": "فاتورة",
+  "/statement/:kind/:id": "كشف حساب",
+  "/parties": "العملاء والموردين",
+  "/products": "الأصناف",
+  "/item-search": "بحث الأصناف",
+  "/inventory": "المخزون",
+  "/warehouses": "المخازن والتحويلات",
+  "/product-movement": "حركة صنف",
+  "/collections": "التحصيلات",
+  "/accounts": "الحسابات",
+  "/payments": "السندات",
+  "/expenses": "المصروفات",
+  "/reports": "التقارير",
+  "/profits": "الأرباح",
+  "/profit-rank": "ترتيب الأرباح",
+  "/custody": "العهدة والسلف",
+  "/cheques": "الشيكات",
+  "/visits": "الزيارات",
+  "/orders": "الطلبيات",
+  "/new-order": "طلبية جديدة",
+  "/quotations": "عروض الأسعار",
+  "/price-lists": "قوائم الأسعار",
+  "/promotions": "عروض الكميات",
+  "/reminders": "التذكيرات",
+  "/notifications": "التنبيهات",
+  "/settings": "الإعدادات",
+  "/backup": "النسخة الاحتياطية",
+  "/activity": "سجل النشاط",
+  "/uncosted": "أصناف من غير تكلفة",
+  "/balance-audit": "فحص الأرصدة",
+  "/install-stats": "الأجهزة",
+  "/permissions": "الصلاحيات",
+  "/companies": "الشركات والفروع",
+  "/activation-requests": "طلبات التفعيل",
+  "/about": "عن البرنامج",
+};
+
+export function screenName(path: string): string {
+  const clean = String(path ?? "").split("?")[0] ?? "";
+  return SCREEN_NAMES[clean] ?? clean;
+}

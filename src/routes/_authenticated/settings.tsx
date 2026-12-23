@@ -96,7 +96,7 @@ import { auditInvoicesWithoutParty, partyAuditLine } from "@/lib/party-audit";
 import { invoicesQuery, partiesQuery } from "@/lib/data";
 import { readWrites } from "@/lib/write-queue";
 import { openWhatsapp, rememberLogoFile } from "@/lib/share";
-import { navReport, navStats, readNavList, type NavEntry } from "@/lib/nav-timing";
+import { navReport, navStats, readNavList, type NavEntry, screenName } from "@/lib/nav-timing";
 import { readAppMemory, readPeak } from "@/lib/memory-usage";
 import { openExternal } from "@/lib/native-bridge";
 import { featureUnlocked } from "@/lib/license";
@@ -349,16 +349,16 @@ function NavTimingPanel() {
             <thead className="text-xs text-muted-foreground">
               <tr>
                 <th className="py-1 text-start">{t("الشاشة")}</th>
-                <th className="py-1 text-center">{t("آخر")}</th>
-                <th className="py-1 text-center">{t("متوسط")}</th>
-                <th className="py-1 text-center">{t("أسوأ")}</th>
+                <th className="py-1 text-center">{t("آخر (مللي ثانية)")}</th>
+                <th className="py-1 text-center">{t("متوسط (مللي ثانية)")}</th>
+                <th className="py-1 text-center">{t("أسوأ (مللي ثانية)")}</th>
                 <th className="py-1 text-center">{t("مرات")}</th>
               </tr>
             </thead>
             <tbody>
               {stats.map((s) => (
                 <tr key={s.screen} className="border-t border-border/60">
-                  <td className="py-1 text-start font-semibold" dir="ltr">{s.screen}</td>
+                  <td className="py-1 text-start font-semibold">{screenName(s.screen)}</td>
                   <td className="py-1 text-center tabular-nums">{s.last}</td>
                   <td className="py-1 text-center font-bold tabular-nums">{s.avg}</td>
                   <td className="py-1 text-center tabular-nums">{s.worst}</td>
@@ -367,7 +367,9 @@ function NavTimingPanel() {
               ))}
             </tbody>
           </table>
-          <p className="text-[11px] text-muted-foreground">{t("الأرقام بالمللي ثانية. متوسط أعلى من 1000 يعني الشاشة دي بتاخد أكتر من ثانية على الموبايل ده.")}</p>
+          <p className="text-[11px] text-muted-foreground">
+            {t("الأرقام بالمللي ثانية — أقل = أسرع. متوسط أعلى من 1000 يعني الشاشة دي بتاخد أكتر من ثانية على الموبايل ده.")}
+          </p>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" onClick={() => setRows(readNavList())}>
               <RefreshCw /> {t("تحديث")}
@@ -1017,8 +1019,8 @@ function SettingsPageBody() {
   const ALIASES: Record<string, string> = {
     team: "company",
     users: "company",
-    navigation: "general",
-    perf: "general",
+    navigation: "perf",
+    perf: "perf",
     devices: "general",
     install: "general",
     privacy: "support",
@@ -1270,12 +1272,13 @@ function SettingsPageBody() {
                 />
               </Field>
               <Field label={t("كود دولة واتساب")}>
+                {/* «20» لوحدها مش واضحة: + ولا من غير + ولا 0020؟ المثال بقى بيقول الشكل. */}
                 <Input
                   value={countryCode}
                   onChange={(e) => setCountryCode(e.target.value)}
                   inputMode="numeric"
                   dir="ltr"
-                  placeholder="20"
+                  placeholder="+20"
                 />
               </Field>
               {canEditLogo && (
