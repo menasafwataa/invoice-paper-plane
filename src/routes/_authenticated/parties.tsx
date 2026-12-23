@@ -78,7 +78,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMapLoose, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMapDeviceFirst, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
@@ -161,7 +161,12 @@ function PartiesBody() {
   // السندات اللي لسه على الجهاز بتتضاف فوق رقم السيرفر.
   // الأرصدة **مش** suspense: الشاشة بترسم الأسماء فورًا، والرقم بيوصل ورا. اللي لسه ما وصلش
   // بيتكتب «—» (تحت)، مش صفر.
-  const balView = usePartyBalanceMapLoose();
+  /**
+   * **نفس دالة الرئيسية** (٢٣ ديسمبر ٢٠٢٦، ٣١٤): الشاشة كانت بتقرا `usePartyBalanceMapLoose` والرئيسية
+   * `usePartyBalanceMapDeviceFirst` — مسارين لرقم واحد، والنتيجة ١٠٠ في الكشف و٠ في القايمة. الرقم
+   * بقى من نفس الـhook اللي الرئيسية بتستخدمه.
+   */
+  const balView = usePartyBalanceMapDeviceFirst();
   // رصيد لسه ما وصلش: خريطة فاضية و`withOpening: false` — والعمود بيكتب «—» مش صفر (تحت).
   const balMap = balView ?? { map: new Map<string, number>(), withOpening: false, disagreements: [], missingDocs: 0 };
   const [showDisagreements, setShowDisagreements] = useState(false);
@@ -258,6 +263,15 @@ function PartiesBody() {
    * تطبيع تاني، عشان ما ندمجش «محمد علي» و«محمد على». الأرصدة لهؤلاء تفضل «غير متاح» (تحت)،
    * لأن القايمة نفسها ناقصة.
    */
+  /** افتتاحي كل طرف من صفوف الجهاز (عملاء وموردين) — مصدر واحد للافتتاحي. */
+  const openingOf = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const p of [...parties, ...otherParties] as Array<{ id?: string; opening_balance?: unknown }>) {
+      const id = p?.id;
+      if (id) map.set(id, Number(p.opening_balance) || 0);
+    }
+    return map;
+  }, [parties, otherParties]);
   const derivedParties = useMemo<Party[]>(() => {
     if (parties.length > 0) return [];
     const kindOf = (type: string): "customer" | "supplier" | null =>
@@ -279,12 +293,14 @@ function PartiesBody() {
         name: name || "—",
         phone: inv.party_phone ?? null,
         party_type: partyType,
-        opening_balance: 0,
+        // **الافتتاحي ما بيضيعش** (٢٣ ديسمبر ٢٠٢٦، ٣١٤): الطرف المستخرج كان بياخد صفر، فعميل
+        // افتتاحيه ١٠٠ كان يبان ٠ في القايمة و١٠٠ في الكشف. الافتتاحي من صف الطرف على الجهاز.
+        opening_balance: openingOf.get(inv.party_id ?? "") ?? 0,
         created_at: inv.created_at,
       } as unknown as Party);
     }
     return out;
-  }, [allInvoices, parties.length, partyType]);
+  }, [allInvoices, parties.length, partyType, openingOf]);
   /** اللي بيترسم فعلًا: القايمة الرسمية لو نزلت، وإلا المستخرجة من فواتير الجهاز. */
   const rows = parties.length > 0 ? parties : derivedParties;
   const showingPartial = parties.length === 0 && derivedParties.length > 0;
