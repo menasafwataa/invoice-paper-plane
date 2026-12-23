@@ -516,7 +516,12 @@ function Home() {
           onClick={() => window.dispatchEvent(new Event("open-pending-writes"))}
           className="mt-2 w-full rounded-xl bg-muted p-2.5 text-start text-[11px] font-semibold leading-relaxed text-muted-foreground"
         >
-          {t("شامل {n} مستند لسه ما اترفعش — اضغط تشوف كل واحد وسببه", { n: arabicCount(pendingDocs, "مستند", "مستندين", "مستندات") })}
+          {/*
+            **نفس كلمة البانر** (٢٣ ديسمبر ٢٠٢٦): الطابور كان بيتقال بثلاث كلمات في نفس الوقت —
+            «مستند» في الكارت، «تغيير» في البانر، «حركة» في التوست — واللي بيقرا يفتكرهم تلات
+            حاجات مختلفة. الكلمة واحدة: **تغيير**.
+          */}
+          {t("شامل {n} تغيير لسه ما اترفعش — اضغط تشوف كل واحد وسببه", { n: arabicCount(pendingDocs, "تغيير", "تغييرين", "تغييرات") })}
         </button>
       ) : null}
       {homeMissing({ invoicesMissing, partiesMissing }) && (
