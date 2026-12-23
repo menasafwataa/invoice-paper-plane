@@ -1,6 +1,7 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
+import { isLocalOnly } from "@/lib/local-only";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -308,7 +309,10 @@ function ProductMovementBody() {
             </p>
           )}
           {loadingMoves && <EmptyState>{t("جارٍ تحميل الحركات...")}</EmptyState>}
-          {!loadingMoves && timeline.length === 0 && (movesFailed || transfersMissing ? (
+          {/* **الجهاز هو المصدر** (٢٣ ديسمبر ٢٠٢٦، ٢٨٢): `NotLoadedState` بترجع null في الوضع
+              المحلي، فالشاشة كانت بتسيب مساحة فاضية بلا أي كلام. في وضع الجهاز مفيش «لسه ما نزلتش»:
+              الجدول فاضي معناها «مفيش حركات»، وبتتقال. */}
+          {!loadingMoves && timeline.length === 0 && ((movesFailed || transfersMissing) && !isLocalOnly() ? (
             <NotLoadedState what={t("حركات الصنف")} queryKey={["product_movements", selected.id]} />
           ) : (
             <EmptyState hint={t("أول ما تبيع أو تشتري الصنف ده، حركته هتظهر هنا بسلسلة رصيد.")}>

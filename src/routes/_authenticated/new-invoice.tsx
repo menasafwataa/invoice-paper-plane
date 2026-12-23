@@ -2375,6 +2375,21 @@ function NewInvoice() {
       toast.error(t("ضيف صنف واحد على الأقل"));
       return;
     }
+    /**
+     * **المدفوع أكبر من الإجمالي: رفض، مش تصليح صامت** (٢٣ ديسمبر ٢٠٢٦، قرار مينا، ٢٨٦).
+     *
+     * في النقدي «المدفوع» معناه اللي اتحصّل على الفاتورة دي، فمبلغ أكبر من إجماليها مستحيل —
+     * ولو حفظناه أو خصمنا الزيادة من رصيده بنبقى حرّكنا فلوس من غير قراره. الباب هنا، قبل أي كتابة.
+     */
+    if (cashMode && typedPaid > total + 0.004) {
+      toast.error(
+        t("المدفوع ({a}) أكبر من إجمالي الفاتورة ({b}). عدّل المبلغ.", {
+          a: moneyWithCurrency(typedPaid, settings),
+          b: moneyWithCurrency(total, settings),
+        }),
+      );
+      return;
+    }
     if (!(await unsavedPrintOk())) return;
     try {
       const inv = draftInvoice();
