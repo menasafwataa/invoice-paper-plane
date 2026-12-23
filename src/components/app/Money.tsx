@@ -24,6 +24,8 @@ export function Money({
 }) {
   // الصفر محايد: مفيش فلوس اتحركت، فمفيش رقم عريض أسود بيشد العين.
   const zero = Math.abs(Number(value) || 0) < 0.004;
+  // الصفر بيتخفّف بالشفافية مش بلون: «text-muted-foreground» كان بيبقى غامق على كارت أخضر غامق
+  // (تباين ١٫٠٥:١ في «صافي المشتريات»)، والشفافية بتشتغل على أي خلفية (٢٣ ديسمبر ٢٠٢٦).
   return (
     /**
      * **الوحدة ما تركبهاش على الرقم** (٢٣ ديسمبر ٢٠٢٦).
@@ -34,7 +36,7 @@ export function Money({
      * كله `nowrap` فمفيش كسر ولا ترتيب بيدخل على التاني.
      */
     <span
-      className={`inline-flex max-w-full items-baseline whitespace-nowrap${zero ? " text-muted-foreground" : ""}${className ? ` ${className}` : ""}`}
+      className={`inline-flex max-w-full items-baseline whitespace-nowrap${zero ? " opacity-60" : ""}${className ? ` ${className}` : ""}`}
     >
       <span dir="ltr" style={{ unicodeBidi: "isolate" }}>{formatMoney(value)}</span>{" "}
       <span dir="rtl" style={{ unicodeBidi: "isolate" }} className="shrink-0 whitespace-nowrap text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
