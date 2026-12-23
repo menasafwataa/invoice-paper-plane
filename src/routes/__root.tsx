@@ -260,7 +260,7 @@ function RootComponent() {
       {/* **التوست تحت الهيدر مش فوقه** (٢٣ ديسمبر ٢٠٢٦): كان «اتحفظ على الجهاز وبيتبعت لوحده»
           بيقع فوق اسم العميل في كشف الحساب، والمستخدم بيتأكد من الاسم قبل ما يمشي. الإزاحة بتنزّله
           تحت الهيدر الثابت، فالتوست والبَانَر ما بيتقابلوش. */}
-      <Toaster position="top-center" offset={72} mobileOffset={72} dir={langInfo(lang).dir} richColors />
+      <Toaster position="top-center" offset={190} mobileOffset={190} dir={langInfo(lang).dir} richColors />
     </QueryClientProvider>
   );
 }
