@@ -13,7 +13,7 @@ import { productsQuery, settingsQuery, stockQuery, teamQuery, transfersQuery, wa
 import { useStockWithPending, useTransfersWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
-import { formatDateTime, formatQty, moneyWithCurrency } from "@/lib/format";
+import { formatDateTime, formatQty, moneyWithCurrency, arabicCount } from "@/lib/format";
 import { baseToTyped, typedToBase, type CountUnit } from "@/lib/stocktake";
 import { stockAllocation, stockValue, transferAvailable, warehouseLoad } from "@/lib/warehouse-stock";
 import { NumberField } from "@/components/app/NumberField";
@@ -284,7 +284,7 @@ function WarehousesPageBody() {
                   <span className="text-xs text-muted-foreground">
                     {stockMissing
                       ? "—"
-                      : t("{n} صنف · {v}", { n: lines.length, v: moneyWithCurrency(money.value, settings) })}
+                      : `${arabicCount(lines.length, "صنف", "صنفين", "أصناف")} · ${moneyWithCurrency(money.value, settings)}`}
                     {!stockMissing && money.unpriced > 0 ? ` · ${t("{n} من غير سعر شراء", { n: String(money.unpriced) })}` : ""}
                   </span>
                   {isAdmin && w.kind === "vehicle" && (

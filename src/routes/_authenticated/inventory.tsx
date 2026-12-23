@@ -23,7 +23,7 @@ import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
 import { currentUserId } from "@/lib/session";
 import { writeOrQueueAll } from "@/lib/write-queue";
-import { moneyWithCurrency, currencyOf, formatQty, formatDate, round2 } from "@/lib/format";
+import { moneyWithCurrency, currencyOf, formatQty, formatDate, round2, arabicCount } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { getPaper } from "@/lib/print-settings";
@@ -418,7 +418,7 @@ function InventoryBody() {
     productsMissing ? t("قايمة الأصناف لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
     stockUnknown ? t("أرصدة الفروع لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
     uncostedShown.length > 0
-      ? t("{n} صنف بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده", { n: String(uncostedShown.length) })
+      ? `${arabicCount(uncostedShown.length, "صنف", "صنفين", "أصناف")} بكمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده`
       : "",
   ].filter(Boolean) as string[];
   // A4 ورقة واحدة سايب المتصفح يقسّمها؛ التقسيم ٥٥ صف للحراري بس.
@@ -501,7 +501,7 @@ function InventoryBody() {
             )}
             {money.unpriced > 0 && (
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                {t("{n} صنف من غير سعر شراء — قيمته مش محسوبة في الرقم ده", { n: String(money.unpriced) })}
+                {`${arabicCount(money.unpriced, "صنف", "صنفين", "أصناف")} من غير سعر شراء — قيمتها مش محسوبة في الرقم ده`}
               </p>
             )}
             <div className="mt-1 space-y-0.5">
