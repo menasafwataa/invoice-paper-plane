@@ -1087,24 +1087,32 @@ function SettingsPageBody() {
               title={t("اللغة")}
               hint={t("لغة شاشات البرنامج والفواتير المطبوعة والمشاركة")}
             >
-              <Select
-                value={getLang()}
-                onValueChange={(v) => void changeLanguage(v as Lang)}
-                disabled={langBusy}
-              >
-                <SelectTrigger aria-label={t("اللغة")}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="max-h-80">
-                  {SELECTABLE_LANGUAGES.map((l) => (
-                    <SelectItem key={l.code} value={l.code}>
-                      <span lang={l.code} dir={l.dir}>
-                        {l.name}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {/* **قايمة بعنصر واحد مش اختيار** (٢٣ ديسمبر ٢٠٢٦): «اللغة» كانت منسدلة جواها
+                  «العربية» بس، والسهم بيوعد باختيار مش موجود. لما تبقى لغة واحدة، السطر بيقولها. */}
+              {SELECTABLE_LANGUAGES.length > 1 ? (
+                <Select
+                  value={getLang()}
+                  onValueChange={(v) => void changeLanguage(v as Lang)}
+                  disabled={langBusy}
+                >
+                  <SelectTrigger aria-label={t("اللغة")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-80">
+                    {SELECTABLE_LANGUAGES.map((l) => (
+                      <SelectItem key={l.code} value={l.code}>
+                        <span lang={l.code} dir={l.dir}>
+                          {l.name}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+                  {SELECTABLE_LANGUAGES.map((l) => l.name).join(" · ")}
+                </p>
+              )}
             </Section>
 
             <Section
@@ -1481,7 +1489,7 @@ function SettingsPageBody() {
                       {receiptPrinter ? printerLabel(receiptPrinter) : t("لسه مفيش طابعة متختارة")}
                     </p>
                   </div>
-                  <Button variant="outline" size="sm" onClick={() => setPrinterOpen(true)}>
+                  <Button variant="outline" size="sm" className="shrink-0" onClick={() => setPrinterOpen(true)}>
                     <Printer className="size-4" /> {receiptPrinter ? t("تغيير") : t("اختيار")}
                   </Button>
                 </div>

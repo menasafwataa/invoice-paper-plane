@@ -16,7 +16,7 @@ import { toast } from "sonner";
 import { ShieldCheck, UserCog } from "lucide-react";
 import { teamQuery } from "@/lib/data";
 import { roleOf } from "@/lib/permissions";
-import { PERMISSION_KEYS, permissionDefault, permissionState } from "@/lib/permissions-device";
+import { PERMISSION_KEYS, permissionState } from "@/lib/permissions-device";
 import {
   clearUserPermissions,
   fetchCompanyPermissions,
@@ -161,7 +161,7 @@ export function PermissionsSection() {
         {t("إنت صاحب الحساب: كل حاجة مفتوحة لك ومش بتتقفل. اللي تحدد هنا بيحكم الشاشات وقراءة البيانات وتنزيلها على جهاز كل دور.")}
       </p>
       {offline && (
-        <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] font-semibold text-warning-foreground">
+        <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] font-semibold text-warning">
           {t("الصلاحيات محتاجة نت عشان تتحفظ — اللي على الشاشة هو آخر حاجة محفوظة.")}
         </p>
       )}
@@ -188,8 +188,10 @@ export function PermissionsSection() {
                     aria-label={`${t(ROLE_LABEL[r] ?? r)} — ${t(k.label)}`}
                   />
                   <span className="text-[9px] text-muted-foreground">
+                    {/* **كلمة واحدة للحالة** (٢٣ ديسمبر ٢٠٢٦): كان مكتوب «افتراضي مفتوح» تحت مفتاح
+                        مقفول، فالاثنين بيتناقضوا. المفتاح نفسه بيعكس الحالة الحقيقية (المحفوظة أو
+                        الافتراضية)، فالسطر ده بيكتب اسم الدور بس. */}
                     {t(ROLE_LABEL[r] ?? r)}
-                    {isSet(key) ? "" : ` · ${permissionDefault(r, k.key) ? t("افتراضي مفتوح") : t("افتراضي مقفول")}`}
                   </span>
                 </span>
               );
