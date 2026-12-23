@@ -449,7 +449,7 @@ function OrdersBody() {
           </div>
           );
         })}
-        {filter !== "purchase" && shown.length === 0 && (notLoaded ? <NotLoadedState what={t("الطلبيات")} queryKey={["orders"]} /> : <EmptyState>{t("لا توجد طلبيات بعد")}</EmptyState>)}
+        {filter !== "purchase" && shown.length === 0 && (notLoaded ? <NotLoadedState what={t("الطلبيات")} queryKey={["orders"]} /> : <EmptyState>{t("مفيش طلبيات لسه")}</EmptyState>)}
       </div>
       <Dialog open={!!waOrder} onOpenChange={(v) => { if (!v) setWaOrder(null); }}>
         <DialogContent className="max-h-[88vh] max-w-sm overflow-y-auto">

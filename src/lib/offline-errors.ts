@@ -312,11 +312,21 @@ export function errorDetail(e: unknown): string {
  * قاعدته إن أي حاجة غريبة على الشاشة = عيب. التفاصيل الكاملة بتتسجل في الـconsole للتشخيص
  * (`errorDetail`), واللي بيظهر رسالة عربية بس، من غير أي اسم نوع استثناء ولا كود.
  */
+/**
+ * نص مطوّرين: رسالة React المصغّرة، لينك react.dev، أو أي جملة إنجليزية من مكتبة.
+ *
+ * شاشة الخطأ كانت بتعرض «Minified React error #310; visit https://react.dev/errors/310 …» لصاحب
+ * المحل (٢٣ ديسمبر ٢٠٢٦). ده كلام موجّه لمطوّر، مش سبب يقدر يعمله حاجة — بيتكتب في الكونسول بس.
+ */
+const DEVELOPER_TEXT =
+  /minified react error|react\.dev\/errors|https?:\/\/|invariant violation|maximum update depth|is not a function|cannot read propert|undefined is not|stack trace|unhandled/i;
+
 export function userFacingDetail(e: unknown): string {
   const err = e as { message?: unknown } | null;
   const raw = String(err?.message ?? (typeof e === "string" ? e : "")).trim();
   // شيل أي بادئة بصيغة نوع استثناء: «NeedsConnectionError: …» أو «TypeError: …».
   const withoutName = raw.replace(/^[A-Za-z_$][\w$.]*(?:Error|Exception)\b\s*:?\s*/i, "").trim();
+  if (DEVELOPER_TEXT.test(raw)) return "";
   const arabic = /[\u0600-\u06FF]/.test(withoutName) ? withoutName : "";
   if (!arabic) {
     return "السبب مش واضح على الشاشة — جرّب تاني، ولو فضل الخطأ ابعتلنا صورة الشاشة.";

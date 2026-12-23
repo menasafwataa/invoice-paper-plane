@@ -81,15 +81,15 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
                 ? t(
                     "أرقام الشاشة دي لسه ما نزلتش على الجهاز — اضغط إعادة المحاولة، وهتنزل أول ما الشبكة تسرّع.",
                   )
-                : t("حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية.")}
+                : t("حصلت مشكلة في تحميل الصفحة — جرّب تاني.")}
         </p>
-        {!loading && (
+        {!loading && shown ? (
           <p
             className="mx-auto mt-3 max-w-full break-words rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
           >
             {shown}
           </p>
-        )}
+        ) : null}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
