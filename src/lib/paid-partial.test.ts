@@ -78,3 +78,17 @@ describe("٢٨٩: خانة فاضية مش صفر", () => {
     expect(paidFromInput({ cashMode: false, total: 12, partsTotal: 0, typed: 0, touched: false })).toBe(0);
   });
 });
+
+describe("٢٩٦: تعديل فاتورة نقدية ما بيمسّش المدفوع", () => {
+  const editing = { invoice_type: "cash_sale", total: 24, paid_amount: 10 };
+  it("زاد الإجمالي ٢٤ → ٣٦: المدفوع يفضل ١٠", () => {
+    expect(paidAmountOnSave({ isReturn: false, editing, paidNow: 0, kind: "cash", total: 36 })).toBe(10);
+  });
+  it("قلّ الإجمالي ٢٤ → ١٢: المدفوع يفضل ١٠ (مش ١٢ ومش ٣٦)", () => {
+    expect(paidAmountOnSave({ isReturn: false, editing, paidNow: 0, kind: "cash", total: 12 })).toBe(10);
+  });
+  it("فاتورة قديمة نقدي بمدفوع صفر: تفضل زي السلوك القديم (الإجمالي)", () => {
+    const legacy = { invoice_type: "cash_sale", total: 24, paid_amount: 0 };
+    expect(paidAmountOnSave({ isReturn: false, editing: legacy, paidNow: 0, kind: "cash", total: 24 })).toBe(24);
+  });
+});

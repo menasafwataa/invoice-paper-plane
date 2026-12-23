@@ -2926,6 +2926,9 @@ function NewInvoice() {
       // waits on the network for it. The same attempt keeps the same number (a retry never burns a
       // second one). No block yet (never online, or the server lacks the function): the number comes
       // from the server after sending, as it always did.
+      // **التعديل بيحافظ على رقمه** (٢٣ ديسمبر ٢٠٢٦، ٢٩٥): الحفظ كان بيبعت تعديل من غير رقم، والصف
+      // اللي على الجهاز بياخد الرقم من الحمولة — فالفاتورة كانت تتحوّل «مسودة» وتفقد رقمها.
+      if (editing && editing.number) Object.assign(payload, { number: editing.number });
       if (!editing) {
         const numberUid = await currentUserId();
         const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
