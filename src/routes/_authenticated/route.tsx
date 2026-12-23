@@ -1111,15 +1111,23 @@ function AppLayout() {
   }
 
   return (
-    <div className="mx-auto min-h-screen max-w-lg px-4">
+    {/*
+      **الهوامش على المحتوى، مش على الحاوية** (٢٣ ديسمبر ٢٠٢٦).
+
+      `px-4` كانت على الحاوية (٥١٢px)، والهيدر والتابات جواها `-mx-4` عشان ياخدوا العرض كله —
+      فكانوا بيخرجوا ١٦px برة الحاوية من كل ناحية، والقص في RTL بيبان على اليمين: عنوان الشاشة
+      والتاب وخانة البحث والكارت الأخضر مقطوعين. لما الهوامش تبقى على `<main>`، `-mx-4` بترجّع
+      العنصر لحد الحاوية بالظبط ومفيش خروج.
+    */}
+    <div className="mx-auto min-h-screen max-w-lg">
       {/* وضع التجربة بيتكتب فوق كل الشاشات، عشان ما يتنساش شغال بعد ما يتأكد إن الإعلانات بتظهر */}
       {adsTrialOn() && (
-        <div className="mb-1 rounded-md bg-warning px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
+        <div className="mx-4 mb-1 rounded-md bg-warning px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
           {t("وضع تجربة: الإعلانات شغالة")}
         </div>
       )}
       <ActiveSessionGuard />
-      <main className={`${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
+      <main className={`px-4 ${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
         {user && <KeepAccountBanner userId={user.id} hasDocuments={documentsOnDevice > 0} />}
         {/* كارت «ما نزلش: الخطوة ٢٢ من ٣٠» — دورة تنزيل من وضع السيرفر، مالهاش وجود محليًا. */}
         {!isLocalOnly() && <WarmProgress />}
