@@ -5,7 +5,7 @@ import { cairoDay } from "@/lib/cairo-time";
 import { useIsFetching, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Ban, Check, CheckSquare, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, RotateCcw, ScanLine, Trash2 } from "lucide-react";
+import { Ban, Check, CheckSquare, ChevronLeft, FileSpreadsheet, FolderPlus, MoveHorizontal, Pencil, Plus, RotateCcw, ScanLine, Trash2 } from "lucide-react";
 import { DuplicateNameError, NotAllowedError, categoriesQuery, productsQuery, settingsQuery, teamQuery, upsertProduct, type ProductCategory } from "@/lib/data";
 import { startCostBackfill, useCostBackfill } from "@/lib/cost-backfill";
 import { dropQueuedProduct, replaceQueuedProduct, writeOrQueue } from "@/lib/write-queue";
@@ -589,6 +589,23 @@ function ProductsPageBody() {
                 : t("{n} بند قديم لسه من غير تكلفة — التصليح هيكمّل لوحده أول ما النت يرجع", { n: String(costFill.remaining) })}
         </div>
       )}
+      {/*
+        ٢٦٨ (٢٣ ديسمبر ٢٠٢٦): شاشة «أصناف من غير تكلفة» موجودة (`/uncosted`) وليها مداخل من
+        التقارير والأرباح — بس كلها مشروطة بوجود بنود من غير تكلفة، فمفيش مدخل ثابت من الشاشات
+        اللي المالك بيدوّر فيها (الأصناف والمخزون). السطر ده مدخل ثابت، وبيظهر بس لما يكون فيه
+        صنف مسجّل من غير سعر شراء. **من غير رقم**: رقم الشاشة نفسها محسوب من بنود البيع، ورقم
+        تاني هنا لنفس الحكاية = رقمين لحاجة واحدة.
+      */}
+      {list.some((p) => !(Number(p.cost_price) > 0)) && (
+        <Link
+          to="/uncosted"
+          search={{ range: "all" }}
+          className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
+        >
+          <span>{t("فيه أصناف من غير سعر شراء — سجّله عشان الربح يبان")}</span>
+          <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />
+        </Link>
+      )}
       <SearchBox
         value={search}
         onChange={setSearch}
@@ -642,7 +659,18 @@ function ProductsPageBody() {
                   {selected.includes(p.id) ? <Check className="size-4" /> : null}
                 </button>
               )}
-              <div className="min-w-0 flex-1">
+              {/*
+                ٢٦٩ (٢٣ ديسمبر ٢٠٢٦): الاسم كان نص عادي — الصنف في «الأصناف» مش بيفتح حاجة، ونفس
+                الصنف في «المخزون» لينك بيفتح «حركة الصنف». الكارت هنا بقى هو اللينك: الاسم والسعر
+                والكمية كلهم بيفتحوا حركة الصنف. أزرار الصف (حركة/إيقاف/تعديل/حذف) برّه اللينك،
+                فمفيش دوسة على زرار بتطلع من الشاشة (نفس قاعدة المخزون).
+              */}
+              <Link
+                to="/product-movement"
+                search={{ id: p.id }}
+                className="min-w-0 flex-1"
+                aria-label={t("حركة الصنف: {name}", { name: p.name })}
+              >
                 <p className="whitespace-normal break-words leading-tight font-bold">{p.name}</p>
                 {/* الشارات تحت الاسم، مش جواه: الاسم الطويل بياخد «…» وبياكل اللي بعده،
                     فالصنف الموقوف كان بيبان من غير العلامة اللي بتقول إنه موقوف. */}
@@ -674,7 +702,7 @@ function ProductsPageBody() {
                   {stockText(p, branchView, branchStock)}{alert ? ` — ${stockAlertLabel(alert)}` : ""}
                   {hasUnit2(p) ? ` — ${p.unit2_name}: ${formatQty(Number(p.unit2_factor))} ${p.unit}${p.unit2_price ? ` / ${moneyWithCurrency(Number(p.unit2_price), settings)}` : ""}` : ""}
                 </p>
-              </div>
+              </Link>
               {!isPendingProduct(p) && (
                 <Button asChild variant="ghost" size="icon" aria-label={t("حركة الصنف")}>
                   <Link to="/product-movement" search={{ id: p.id }}><MoveHorizontal className="text-primary" /></Link>
@@ -739,7 +767,16 @@ function ProductsPageBody() {
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[90vh] max-w-sm overflow-y-auto pb-24">
+        {/*
+          ٢٦٦ (٢٣ ديسمبر ٢٠٢٦): النافذة كانت `pb-24` — ٩٦px حشو تحت الفوتر، يعني ~١٠٥px مساحة
+          بيضا فاضية تحت أزرار «حفظ/إلغاء» ومفيش حاجة فيها. الحشو ده كان متحطّ كـ«مساحة للشريط
+          السفلي»، والشريط مش جوّه النافذة أصلًا (النافذة modal فوق كل حاجة). شيلناه، والنافذة
+          بقت تاخد ارتفاع محتواها زي أي نافذة تانية.
+          وكمان سطر «تفاصيل أكتر» كان ملزوق في الفوتر وحروفه متقطعة من تحت: زوّدنا له `py-1`
+          و`leading-relaxed` (سطر أطول بيشيل الألف واللام الهابطة والخط اللي تحته)، وفصلناه عن
+          الأزرار بحشو الفوتر.
+        */}
+        <DialogContent className="max-h-[90vh] max-w-sm overflow-y-auto pb-6">
           <DialogHeader className="text-start sm:text-start"><DialogTitle>{editing ? t("تعديل صنف") : t("صنف جديد")}</DialogTitle></DialogHeader>
           <div className="grid grid-cols-2 gap-2.5">
             {visibleFields.filter(([key]) => isPrimaryField(key)).map(([key, label, numeric]) => (
@@ -779,10 +816,10 @@ function ProductsPageBody() {
           </div>
           <button
             type="button"
-            className="mt-1 w-full text-start text-xs font-bold text-primary underline underline-offset-4"
+            className="mt-1 w-full py-1 text-start text-xs font-bold leading-relaxed text-primary underline underline-offset-2"
             onClick={() => setMore((v) => !v)}
           >
-            {more ? t("إخفاء التفاصيل") : t("تفاصيل أكتر (الكود، سعر الشراء، حد الطلب، وحدة تانية، القسم)")}
+            {more ? t("إخفاء التفاصيل") : t("تفاصيل أكتر (الكود، سعر الشراء، حد الطلب، وحدة القياس، القسم)")}
           </button>
           {more && (
           <div className="grid grid-cols-2 gap-2.5">
@@ -846,7 +883,7 @@ function ProductsPageBody() {
           )}
           {/* The save button rides at the bottom of the dialog: a folded form opens, and the button
               is on screen without scrolling - and it is never hidden behind the bottom bar. */}
-          <DialogFooter className="sticky bottom-0 -mx-4 -mb-4 gap-2 border-t border-border bg-card px-4 py-2 sm:justify-start">
+          <DialogFooter className="sticky bottom-0 -mx-6 -mb-6 gap-2 border-t border-border bg-card px-6 py-3 sm:justify-start">
             <Button onClick={save} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
             <Button variant="outline" onClick={() => setOpen(false)}>{t("إلغاء")}</Button>
           </DialogFooter>

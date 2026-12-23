@@ -4968,7 +4968,22 @@ function NewInvoice() {
             )}
             {!noParty && (
               <Row label={isPurchase ? t("المورد") : t("العميل")}>
-                <Input readOnly className="h-10 w-44 bg-muted" value={partyName} />
+                {/*
+                  **الخانة بتتكتب هنا** (٢٣ ديسمبر ٢٠٢٦): كانت `readOnly`، والرسالة اللي تحتها
+                  بتقول «اقفل النافذة واكتبه في خانة العميل فوق» — يعني بتطلّع المستخدم من النافذة
+                  تاني وتقوله يكتب في خانة هي أصلًا قصاده. دلوقتي الخانة نفسها بتتكتب، والرسالة
+                  بتقول «اكتب اسم العميل هنا».
+                */}
+                <Input
+                  className="h-10 w-44"
+                  value={partyName}
+                  onChange={(e) => {
+                    setPartyName(e.target.value);
+                    setPartyId(null);
+                  }}
+                  placeholder={isPurchase ? t("اسم المورد") : t("اسم العميل")}
+                  aria-label={isPurchase ? t("اسم المورد") : t("اسم العميل")}
+                />
               </Row>
             )}
             {!noParty && !partyName.trim() && (
@@ -4977,8 +4992,8 @@ function NewInvoice() {
               <p className="text-xs font-bold text-destructive">
                 {t(
                   isPurchase
-                    ? "اسم المورد لسه فاضي — اقفل النافذة واكتبه في خانة «المورد» فوق، أو اختار «شراء بدون مورد»"
-                    : "اسم العميل لسه فاضي — اقفل النافذة واكتبه في خانة «العميل» فوق، أو اختار «بيع سريع بدون عميل»",
+                    ? "اكتب اسم المورد هنا — أو اختار «شراء بدون مورد»"
+                    : "اكتب اسم العميل هنا — أو اختار «بيع سريع بدون عميل»",
                 )}
               </p>
             )}

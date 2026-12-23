@@ -1078,7 +1078,6 @@
   "تعذر قراءة النسخة": "Couldn't read the backup",
   "تغيير": "change",
   "تغيير دور عضو": "Member role change",
-  "تفاصيل أكتر (الكود، سعر الشراء، حد الطلب، وحدة تانية، القسم)": "More details (code, purchase price, reorder level, second unit, category)",
   "تفاصيل أكتر": "More details",
   "تفاصيل الشيك": "Cheque details",
   "تفعيل": "Activate",
@@ -2187,9 +2186,13 @@
   "مسح البحث": "Clear the search",
   "مفيش أصناف مطابقة للبحث": "No items match this search",
   "ضيف صنف واحد على الأقل قبل الدفع": "Add at least one item before paying",
-  "اسم المورد لسه فاضي — اقفل النافذة واكتبه في خانة «المورد» فوق، أو اختار «شراء بدون مورد»": "The supplier name is needed first - close the window and type it, or pick «Buy without a supplier»",
-  "اسم العميل لسه فاضي — اقفل النافذة واكتبه في خانة «العميل» فوق، أو اختار «بيع سريع بدون عميل»": "Needs the customer name first — close the window and enter it, or choose “Quick sale with no customer”",
   "شامل {n} تغيير لسه ما اترفعش — اضغط تشوف كل واحد وسببه": "{n} changes were not uploaded — tap to see each one and why",
   "البنود اتنسخت — اكتب اسم العميل": "The lines were copied — type the customer name",
-  "البنود اتنسخت — اكتب اسم المورد": "The lines were copied — type the supplier name"
+  "البنود اتنسخت — اكتب اسم المورد": "The lines were copied — type the supplier name",
+  "اكتب اسم المورد هنا — أو اختار «شراء بدون مورد»": "Type the supplier name here — or choose “buy without a supplier”",
+  "اكتب اسم العميل هنا — أو اختار «بيع سريع بدون عميل»": "Type the customer name here — or choose “quick sale without a customer”",
+  "اسم المورد": "Supplier name",
+  "تفاصيل أكتر (الكود، سعر الشراء، حد الطلب، وحدة القياس، القسم)": "More details (code, purchase price, reorder level, unit of measure, category)",
+  "حركة الصنف: {name}": "Item movement: {name}",
+  "فيه أصناف من غير سعر شراء — سجّله عشان الربح يبان": "Some items have no purchase price — record it so the profit shows"
 }

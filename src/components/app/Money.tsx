@@ -36,10 +36,16 @@ export function Money({
      * **عزل الاتجاه**: كل جزء `unicode-bidi:isolate` في اتجاهه (الرقم LTR، الوحدة RTL)، والسطر
      * كله `nowrap` فمفيش كسر ولا ترتيب بيدخل على التاني.
      */
+    /**
+     * **المسافة بين الرقم والوحدة لازم تبقى عنصر flex** (٢٣ ديسمبر ٢٠٢٦): كان بينهم `{" "}` — وده
+     * نص أبيض جوّه `inline-flex`، والـflex بيتجاهل النصوص البيضا، فمفيش مسافة خالص: «ج.م» كانت
+     * بتركب على الرقم (المراجع قاسها: الرقم عند 541 والوحدة عند 530). `gap-[0.22em]` بتدي مسافة
+     * من حجم الرقم نفسه، فتظبط مع أي مقاس وأي عملة.
+     */
     <span
-      className={`inline-flex max-w-full items-baseline whitespace-nowrap${zero ? " opacity-75" : ""}${className ? ` ${className}` : ""}`}
+      className={`inline-flex max-w-full items-baseline gap-[0.22em] whitespace-nowrap${zero ? " opacity-75" : ""}${className ? ` ${className}` : ""}`}
     >
-      <span dir="ltr" style={{ unicodeBidi: "isolate" }}>{formatMoney(value)}</span>{" "}
+      <span dir="ltr" style={{ unicodeBidi: "isolate" }}>{formatMoney(value)}</span>
       <span dir="rtl" style={{ unicodeBidi: "isolate" }} className="shrink-0 whitespace-nowrap text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
       {after ? <span className="ms-1 text-[0.7em] font-normal opacity-75">{after}</span> : null}
     </span>
