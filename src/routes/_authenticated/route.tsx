@@ -1,4 +1,5 @@
 import { logBoundaryError } from "@/lib/boundary-log";
+import { arabicCount } from "@/lib/format";
 import { noteLaunchCounts } from "@/lib/launch-log";
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
 import { forgetRoleOnDevice, roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
@@ -912,11 +913,16 @@ function AppLayout() {
         // that has failed over and over speaks, and it says why.
         const stuckWrites = readWrites(user.id).filter((x) => x.attempts >= 5);
         if (stuckWrites.length > 0) {
+          /**
+           * **التوست بيقول الحالة بالعربي وبس** (٢٣ ديسمبر ٢٠٢٦): كان «{n} حركة مش بتوصل — {why}»
+           * و`why` هو نص السيرفر الخام، فمينا شاف في كل شاشة:
+           * «6 حركة مش بتوصل ومحتاجة تدخل منك — The project's backend is paused or unreachable».
+           * التفاصيل مكانها الكونسول؛ اللي على الشاشة سطر واحد مفهوم.
+           */
+          console.warn("[stuck-writes]", stuckWrites.length, String(stuckWrites[0]?.lastError ?? "").slice(0, 200));
           toast.error(
-            t("{n} حركة مش بتوصل ومحتاجة تدخل منك — {why}", {
-              n: stuckWrites.length,
-              // The server's own words: a generic «فشل» is exactly what he asked us to stop showing.
-              why: String(stuckWrites[0]?.lastError ?? "").slice(0, 140) || t("السبب مش معروف"),
+            t("{n} حركة مش بتوصل — السيرفر مش متاح", {
+              n: arabicCount(stuckWrites.length, "حركة", "حركتين", "حركات"),
             }),
           );
         }
@@ -1214,7 +1220,13 @@ function AppLayout() {
             className="mx-auto mb-2 flex w-full max-w-lg items-center justify-between gap-2 rounded-xl bg-destructive px-3 py-2.5 text-start text-xs font-bold text-destructive-foreground shadow-card"
           >
             <span>
-              {t("{n} مستند مش بيتبعت ومحتاج تدخل منك — اضغط تشوف السبب", { n: refusedDocs })}
+              {/*
+                **«تغيير» مش «مستند»** (٢٣ ديسمبر ٢٠٢٦): اللي في الطابور أطراف وأصناف وسندات، مش
+                مستندات فواتير بس — والعدّاد بيقول عدد التغييرات.
+              */}
+              {t("{n} تغيير لسه ما اترفعش — اضغط تشوف السبب", {
+                n: arabicCount(refusedDocs, "تغيير", "تغييرين", "تغييرات"),
+              })}
             </span>
             <span className="shrink-0 rounded-lg bg-white/20 px-2 py-1 text-[11px]">{t("افتح")}</span>
           </button>

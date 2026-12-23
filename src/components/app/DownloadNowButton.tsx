@@ -3,6 +3,8 @@ import { useRouteContext } from "@tanstack/react-router";
 import { CloudDownload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
+import { arabicCount } from "@/lib/format";
+import { toast } from "sonner";
 import { useOnlineNow } from "@/lib/offline-status";
 import { startWarmUp, useWarmState } from "@/lib/warmup";
 
@@ -29,15 +31,35 @@ export function DownloadNowButton({ what }: { what?: string }) {
     );
   }
   const failed = warm.failedLabels.length > 0 && !warm.running;
+  // التفاصيل اللي بتتبعت للدعم: أرقام الخطوات وأسماء القوايم ونص السيرفر الخام — مش على الشاشة.
+  const failedSteps = warm.failedSteps?.length
+    ? warm.failedSteps.map((f) => `الخطوة ${f.n} — ${f.label}`)
+    : warm.failedLabels;
+  const failedCount = failedSteps.length;
+  const failedDetail = `${failedSteps.join("، ")}${warm.lastError ? `\n${warm.lastError}` : ""}`;
   return (
     <span className="mt-1 inline-flex flex-col items-stretch">
+      {/*
+        **أرقام الخطوات مش على شاشة المستخدم** (٢٣ ديسمبر ٢٠٢٦): السطر كان بيقول «ما نزلش: الخطوة ٤ —
+        العملاء، الخطوة ١٠ — قوايم الأسعار، الخطوة ١٨ — الفريق…» وجنبه نص السيرفر الخام. الظاهر بقى
+        عدّاد واحد بالمقصود، والدوس بينسخ التفاصيل كاملة (الخطوات + نص السيرفر) للدعم.
+      */}
       {failed && (
-        <span className="mb-1 rounded-lg bg-destructive/10 px-2 py-1 text-[11px] font-semibold text-destructive">
-          {t("ما نزلش: {list}", {
-            list: (warm.failedSteps?.length ? warm.failedSteps.map((f) => `الخطوة ${f.n} — ${f.label}`) : warm.failedLabels).join("، "),
+        <button
+          type="button"
+          title={failedDetail}
+          onClick={() => {
+            void navigator.clipboard
+              .writeText(failedDetail)
+              .then(() => toast.success(t("الأسباب اتنسخت — ابعتها للدعم")))
+              .catch(() => toast.error(t("مش قادر أنسخ — جرّب تاني")));
+          }}
+          className="mb-1 rounded-lg bg-destructive/10 px-2 py-1 text-start text-[11px] font-semibold text-destructive"
+        >
+          {t("{n} حاجات لسه ما اترفعتش — اضغط تشوفها", {
+            n: arabicCount(failedCount, "حاجة", "حاجتين", "حاجات"),
           })}
-          {warm.lastError ? ` — ${warm.lastError.slice(0, 90)}` : ""}
-        </span>
+        </button>
       )}
     <Button
       size="sm"

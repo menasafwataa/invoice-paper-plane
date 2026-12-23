@@ -1076,7 +1076,7 @@
   "تعذر قراءة الملف": "Couldn't read the file",
   "تعذر قراءة النسخ المحفوظة على الجهاز — افتح الشاشة تاني": "Couldn't read the backups saved on the phone — open the screen again",
   "تعذر قراءة النسخة": "Couldn't read the backup",
-  "تغيير": "Change",
+  "تغيير": "change",
   "تغيير دور عضو": "Member role change",
   "تفاصيل أكتر (الكود، سعر الشراء، حد الطلب، وحدة تانية، القسم)": "More details (code, purchase price, reorder level, second unit, category)",
   "تفاصيل أكتر": "More details",
@@ -2164,5 +2164,18 @@
   "العملاء والموردين والأصناف من ملف إكسل أو CSV": "Customers, suppliers and items from an Excel or CSV file",
   "اختار ملف إكسل أو CSV": "Choose an Excel or CSV file",
   "أدوات": "Tools",
-  "قفل البرنامج والخصوصية": "Lock the app with a passcode"
+  "قفل البرنامج والخصوصية": "Lock the app with a passcode",
+  "{n} حاجات لسه ما اترفعتش — اضغط تشوفها": "{n} things were not uploaded — tap to see them",
+  "حاجة": "thing",
+  "حاجتين": "two things",
+  "حاجات": "things",
+  "الأسباب اتنسخت — ابعتها للدعم": "The reasons were copied — send them to support",
+  "مش قادر أنسخ — جرّب تاني": "Could not copy — try again",
+  "{n} حركة مش بتوصل — السيرفر مش متاح": "{n} changes are not getting through — the server is unavailable",
+  "حركة": "change",
+  "حركتين": "two changes",
+  "حركات": "changes",
+  "{n} تغيير لسه ما اترفعش — اضغط تشوف السبب": "{n} changes were not uploaded — tap to see why",
+  "تغييرين": "two changes",
+  "تغييرات": "changes"
 }
