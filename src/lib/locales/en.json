@@ -2162,5 +2162,6 @@
   "استيراد عملاء وأصناف من إكسل": "Import customers and items from Excel",
   "استيراد من إكسل": "Import from Excel",
   "العملاء والموردين والأصناف من ملف إكسل أو CSV": "Customers, suppliers and items from an Excel or CSV file",
-  "اختار ملف إكسل أو CSV": "Choose an Excel or CSV file"
+  "اختار ملف إكسل أو CSV": "Choose an Excel or CSV file",
+  "أدوات": "Tools"
 }

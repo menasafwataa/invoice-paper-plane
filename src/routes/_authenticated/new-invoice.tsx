@@ -18,6 +18,7 @@ import {
   TrendingDown,
   Trash2,
   Wallet,
+  Wrench,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
@@ -2113,6 +2114,15 @@ function NewInvoice() {
   const [calcOpen, setCalcOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [lookupOpen, setLookupOpen] = useState(false);
+  /**
+   * **الأدوات في نافذة، والشريط رجع صفّين** (٢٣ ديسمبر ٢٠٢٦).
+   *
+   * الشريط السفلي في الفاتورة كان تلات صفوف (الإجمالي + الحفظ والأيقونات + صف الأدوات السبعة)
+   * وارتفاعه **٢٠٦px من ٧٢٠** (٢٨٫٦٪ من الشاشة) — على أهم شاشة في البرنامج. الأدوات السبعة
+   * (حاسبة · طباعة · PDF · ملحوظة · استعلام سعر · نسخ لفاتورة) بقت جوه نافذة بزرار «أدوات» في
+   * نفس صف الأيقونات، والشريط نزل صف كامل. كل أداة لسه ضغطة واحدة، ومفيش وظيفة اتشالت.
+   */
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [lookupQuery, setLookupQuery] = useState("");
   const [lookupProductId, setLookupProductId] = useState<string | null>(null);
   /** The line he tapped: تعديل / حذف / إلغاء, the way he does it on his old app. */
@@ -4203,38 +4213,60 @@ function NewInvoice() {
                 </span>
               </div>
             )}
+            {/* الأدوات السبعة هنا، مش في صف تحته: نفس الارتفاع، صف أقل (٢٣ ديسمبر ٢٠٢٦). */}
+            <div className="flex shrink-0 flex-col items-center gap-0.5">
+              <Button
+                size="icon"
+                variant="outline"
+                className="size-11 rounded-xl"
+                aria-label={t("أدوات")}
+                onClick={() => setToolsOpen(true)}
+              >
+                <Wrench className="size-5" />
+              </Button>
+              <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                {t("أدوات")}
+              </span>
+            </div>
           </div>
 
-          {/* His seven tools, right to left in the order he gave them, each with its own word. */}
-          <div className="mt-2 grid grid-cols-6 items-stretch gap-1.5">
-            <ToolButton label={t("حاسبة")} onClick={() => setCalcOpen(true)}>
-              <CalculatorIcon className="size-5" />
-            </ToolButton>
-            <ToolButton label={t("طباعة")} onClick={() => void doPrint()}>
-              <Printer className="size-5" />
-            </ToolButton>
-            <ToolButton label="PDF" onClick={() => void doPdf()}>
-              <FileDown className="size-5" />
-            </ToolButton>
-            <ToolButton label={t("ملحوظة")} onClick={() => setNoteOpen(true)}>
-              <StickyNote className="size-5" />
-            </ToolButton>
-            <ToolButton label={t("استعلام سعر")} onClick={() => setLookupOpen(true)}>
-              <Search className="size-5" />
-            </ToolButton>
-            {/* One action, not two: these lines, carried into another new invoice.
-                **مش على مرتجع** (٢٣ ديسمبر ٢٠٢٦): المرتجع مابيتنسخش في فاتورة، والزرار كان بيوعد
-                بحاجة مالهاش معنى في الشاشة اللي هو فيها. */}
-            {!isReturnType && (
-              <ToolButton label={t("نسخ لفاتورة")} onClick={copyLines}>
-                <Copy className="size-5" />
-              </ToolButton>
-            )}
-          </div>
         </div>
       </div>
 
       {scanning && <BarcodeScanner onScan={handleScan} onClose={() => setScanning(false)} />}
+
+      {/* أدوات الفاتورة: نفس السبعة، بترتيب مينا، في نافذة بدل صف في الشريط. */}
+      <Dialog open={toolsOpen} onOpenChange={setToolsOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>{t("أدوات")}</DialogTitle>
+          </DialogHeader>
+          <div className="grid grid-cols-3 gap-2">
+            <ToolButton label={t("حاسبة")} onClick={() => { setToolsOpen(false); setCalcOpen(true); }}>
+              <CalculatorIcon className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("طباعة")} onClick={() => { setToolsOpen(false); void doPrint(); }}>
+              <Printer className="size-5" />
+            </ToolButton>
+            <ToolButton label="PDF" onClick={() => { setToolsOpen(false); void doPdf(); }}>
+              <FileDown className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("ملحوظة")} onClick={() => { setToolsOpen(false); setNoteOpen(true); }}>
+              <StickyNote className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("استعلام سعر")} onClick={() => { setToolsOpen(false); setLookupOpen(true); }}>
+              <Search className="size-5" />
+            </ToolButton>
+            {/* One action, not two: these lines, carried into another new invoice.
+                **مش على مرتجع**: المرتجع مابيتنسخش في فاتورة. */}
+            {!isReturnType && (
+              <ToolButton label={t("نسخ لفاتورة")} onClick={() => { setToolsOpen(false); copyLines(); }}>
+                <Copy className="size-5" />
+              </ToolButton>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Calculator open={calcOpen} onClose={() => setCalcOpen(false)} />
 
