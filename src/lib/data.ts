@@ -2545,7 +2545,10 @@ export function invoiceFromQueued(q: QueuedInvoice): Invoice {
     total: q.invoice.total,
     // سند الزيادة بيتحسب سند لوحده (`pendingExtraPayments`)، مش مدفوع على الفاتورة: الفاتورة كانت
     // تطبع «مدفوع ١٣٠٠» على إجمالي ١٠٠٠ والسيرفر يحفظ ١٠٠٠ + سند ٣٠٠ (عيب ١١، ١٨ ديسمبر ٢٠٢٦).
-    paid_amount: q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount,
+    // **المدفوع اللي اتكتب في الفاتورة، مش الإجمالي** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦): الطابور كان بيحوّل
+    // كل نقدي لـ«مدفوع = الإجمالي»، ففاتورة ٢٤ دفع منها ١٠ كانت بتتعرض «مدفوع ٢٤» والباقي ٠ —
+    // وهي لسه ما اتبعتتش، يعني كل قراءة (الشاشة والورق والخزنة والرصيد) بتعدي من هنا.
+    paid_amount: Math.max(Number(q.invoice.paid_amount) || 0, 0),
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,

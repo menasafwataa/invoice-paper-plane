@@ -86,7 +86,8 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     // بيكتبه **سند منفصل** — فإضافته هنا كانت بتخلي الفاتورة المعلّقة تطبع «مدفوع ١٣٠٠» على إجمالي
     // ١٠٠٠، والورق يختلف عن اللي السيرفر هيحفظه (عيب ١١ من مراجعة الحساب المكرر). أثر الرصيد جاي
     // من السند نفسه (شوف `pendingExtraPayments`)، والمدفوع على الفاتورة هو مدفوعها.
-    paid_amount: q.invoice.invoice_type === "cash_sale" ? q.invoice.total : q.invoice.paid_amount,
+    // نفس قاعدة `invoiceFromQueued`: المدفوع اللي في الطابور هو المدفوع، مش الإجمالي (٢٨٦).
+    paid_amount: Math.max(Number(q.invoice.paid_amount) || 0, 0),
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,
