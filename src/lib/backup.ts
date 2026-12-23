@@ -630,10 +630,25 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
   // the file has to be able to tell which of the two it holds.
   const linesMirror = await readLinesMirror().catch(() => undefined);
   const linesFromDevice = device.includes("invoice_items");
+  /**
+   * **النسخة بتقول تغطية البنود، مش عددها بس** (٢٤ ديسمبر ٢٠٢٦): ملف فيه ٢٠٠٠ بند لـ١٠٧٣٤ فاتورة
+   * كان بيقول «تمت» — ومينا فاكر إنه أمانه الوحيد. التغطية بتتحسب هنا وتتحفظ في `_meta`، والاسترجاع
+   * والشاشة بيقروا منها.
+   */
+  const invoiceRowsForLines = Array.isArray(backup["invoices"]) ? (backup["invoices"] as Array<{ id?: string }>) : [];
+  const lineRowsForCoverage = Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as Array<{ invoice_id?: string }>) : [];
+  const invoiceIds = new Set(invoiceRowsForLines.map((r) => r?.id).filter(Boolean) as string[]);
+  const coveredIds = new Set(lineRowsForCoverage.map((l) => l?.invoice_id).filter(Boolean) as string[]);
+  const covered = [...invoiceIds].filter((id) => coveredIds.has(id)).length;
+  const coverage = invoiceIds.size ? covered / invoiceIds.size : 1;
   const lines = {
     source: linesFromDevice ? "device" : backup["invoice_items"] ? "server" : "none",
     at: linesFromDevice ? (linesMirror?.savedAt ? new Date(linesMirror.savedAt).toISOString() : null) : new Date().toISOString(),
-    rows: Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0,
+    rows: lineRowsForCoverage.length,
+    invoices: invoiceIds.size,
+    covered,
+    // ٠ = مفيش ولا فاتورة ليها بنود، ١ = كلهم.
+    coverage: Math.round(coverage * 1000) / 1000,
   };
   /**
    * **الجداول اللي ملف من غيرها مش نسخة.** قايمة `missing` بتتكوّن من الجداول اللي ليها مرآة على
