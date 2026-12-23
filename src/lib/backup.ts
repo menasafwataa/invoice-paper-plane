@@ -958,6 +958,15 @@ export async function buildDeviceBackup(
   const linesRows = Array.isArray(backup["invoice_items"]) ? (backup["invoice_items"] as unknown[]).length : 0;
   /** الطابور مش مقروء؟ الملف بيتعلّم ناقص، والشاشة بتقول كده بدل ما تعلن نجاح. */
   const pendingUnread = await attachPending(backup);
+  /**
+   * **`complete` بيتقرا من الملف نفسه** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤، مينا: «اتأكد بالفحص على الملف نفسه،
+   * مش بمتغير»). الجداول اللي المفروض تكون في النسخة بتتأكد من **الكائن اللي هيتكتب**: جدول غايب
+   * من الملف = ناقص، حتى لو الكود افتكره اتقرا. القايمة بتتكتب في الميتا كمان عشان اللي يفتح
+   * الملف يشوف بعينه إيه اللي اتأكد وإيه اللي غايب.
+   */
+  const requiredInFile = tables.filter((t) => DEVICE_COPIES[t] || t === "invoice_items");
+  const absentFromFile = requiredInFile.filter((t) => !(t in backup));
+  for (const t of absentFromFile) if (!missing.includes(t)) missing.push(t);
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,
@@ -973,6 +982,9 @@ export async function buildDeviceBackup(
     // أي شركة: نسخة الجهاز بتتاخد من الشركة النشطة، والاسترجاع بيرجع في النشطة وقت الاسترجاع.
     company_id: activeCompanyId(),
     complete: missing.length === 0 && !pendingUnread,
+    // إثبات من الملف: الجداول المطلوبة اللي اتأكد وجودها، واللي غاب منها.
+    checked_in_file: requiredInFile.length - absentFromFile.length,
+    absent_from_file: absentFromFile,
     // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
     ...(pendingUnread ? { pending_unread: true } : {}),
     source: "device",

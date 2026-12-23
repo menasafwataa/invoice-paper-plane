@@ -68,4 +68,19 @@ describe("نسخة الجهاز وفيها تحويل وجرد لسه في ال�
     );
     expect(rows.filter((r) => r["kind"] === "count")).toHaveLength(1);
   });
+
+  it("و`complete` بيتحقق من الملف: جدول مخازن غايب ← ناقص ومسمّى", async () => {
+    writes.length = 0; // مفيش طابور، والجداول المحفوظة فاضية
+    const backup = await buildDeviceBackup();
+    const meta = backup["_meta"] as { complete?: boolean; absent_from_file?: string[] };
+    expect(meta.absent_from_file).toEqual(expect.arrayContaining(["product_stock", "stock_transfers"]));
+    expect(meta.complete).toBe(false);
+  });
+
+  it("ولما التحويل والجرد يكونوا في الملف، ما يبقوش في الغايب", async () => {
+    const backup = await buildDeviceBackup();
+    const meta = backup["_meta"] as { absent_from_file?: string[] };
+    expect(meta.absent_from_file ?? []).not.toContain("product_stock");
+    expect(meta.absent_from_file ?? []).not.toContain("stock_transfers");
+  });
 });

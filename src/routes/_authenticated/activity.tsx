@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { memberLabel } from "@/lib/member-name";
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { ChevronLeft, FileText, Receipt, Wallet } from "lucide-react";
@@ -59,7 +60,7 @@ function ActivityPage() {
   const nameOf = (id: string) => {
     if (id === me?.user_id) return t("أنت");
     const m = team?.members.find((x) => x.user_id === id);
-    return m?.display_name || m?.rep_code || id.slice(0, 6);
+    return memberLabel(m);
   };
   const list = entries.filter((e) => filter === "all" || e.entity === filter);
   /**

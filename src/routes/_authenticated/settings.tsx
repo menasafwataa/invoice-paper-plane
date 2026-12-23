@@ -422,7 +422,7 @@ function CrashLogBlock() {
     "— الذاكرة —",
     memRows
       .slice(0, 12)
-      .map((r) => `${new Date(r.at).toLocaleString("en-GB")} · ${r.usedMB} / ${r.limitMB} ميجا · قمة ${r.peakMB} · ${r.screen ?? "—"}`)
+      .map((r) => `${new Date(r.at).toLocaleString("en-GB")} · ${r.usedMB} / ${r.limitMB} ميجا · ${t("الذروة")} ${r.peakMB} · ${r.screen ?? "—"}`)
       .join("\n") || "مفيش قياسات",
     "",
     "— إعادة التشغيل —",
@@ -456,14 +456,14 @@ function CrashLogBlock() {
         <div className="mb-2 rounded-xl border border-border p-2 text-xs">
           <div className="mb-1 flex items-center justify-between gap-2">
             <span className="font-semibold">
-              {t("عدّاد الذاكرة كل دقيقة")} · <span dir="ltr">peak {Math.round(peak * 10) / 10} MB</span>
+              {t("عدّاد الذاكرة كل دقيقة")} · <span dir="ltr">{t("الذروة")} {Math.round(peak * 10) / 10} MB</span>
             </span>
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
                 void navigator.clipboard
-                  .writeText(memRows.map((r) => `${new Date(r.at).toLocaleTimeString("en-GB")} · ${r.usedMB} MB · peak ${r.peakMB} · ${r.screen ?? "—"}`).join("\n"))
+                  .writeText(memRows.map((r) => `${new Date(r.at).toLocaleTimeString("en-GB")} · ${r.usedMB} MB · ${t("الذروة")} ${r.peakMB} · ${r.screen ?? "—"}`).join("\n"))
                   .then(() => toast.success(t("اتنسخ")))
                   .catch(() => toast.error(t("تعذر النسخ — اكتب الرسالة من الشاشة")));
               }}
@@ -475,7 +475,7 @@ function CrashLogBlock() {
           <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10px]" dir="ltr">
             {memRows
               .slice(0, 12)
-              .map((r) => `${new Date(r.at).toLocaleTimeString("en-GB")} · ${r.usedMB} MB · peak ${r.peakMB} · ${r.screen ?? "—"}`)
+              .map((r) => `${new Date(r.at).toLocaleTimeString("en-GB")} · ${r.usedMB} MB · ${t("الذروة")} ${r.peakMB} · ${r.screen ?? "—"}`)
               .join("\n")}
           </pre>
         </div>
