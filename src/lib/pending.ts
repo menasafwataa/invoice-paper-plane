@@ -35,7 +35,7 @@ import {
   normalizePartyBalancesRows,
   type BalanceDisagreement,
 } from "./party-balances";
-import type { Cheque, Expense, Invoice, InvoiceType, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, Promotion, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
+import type { Cheque, Expense, Invoice, InvoiceItem, InvoiceType, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, Promotion, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -1864,7 +1864,41 @@ export function useProductsWithPending(): Product[] {
    * اتزامن مش في الميرور، فبناخد قايمة السيرفر زي ما هي لما الجهاز ما يكونش عنده حاجة.
    */
   const serverInvoicesForStock = useQuery(invoicesQuery());
-  const savedInvoices = deviceInvoices.length > 0 ? deviceInvoices : ((serverInvoicesForStock.data ?? []) as Invoice[]);
+  const baseInvoices = deviceInvoices.length > 0 ? deviceInvoices : ((serverInvoicesForStock.data ?? []) as Invoice[]);
+  /**
+   * **كل مستند على الجهاز، حتى اللي اتعلّم «اتبعت»** (٢٤ ديسمبر ٢٠٢٦، ٣٣٩): الطابور بيفضل شايل
+   * الفاتورة، و`pendingAsInvoices` بتستثني اللي `invoiceSent`، ولو الفاتورة دي مش في ميرور الجهاز
+   * كمان (الوضع المحلي) **محدش بيحسبها** — فالشراء ١٠ والبيع ٢ ما بيحركوش الأصناف، بينما حركة الصنف
+   * (اللي بتقرا قايمة تانية) بتوريهم. بنضمّ صفوف الطابور كلها للمستندات؛ اللي لسه معلّق بيتحسب مرة
+   * واحدة لأن `applySavedStockAfterCounts` بتستثني معرّفات الطابور (`queuedIds`).
+   */
+  const queueForStock = usePendingQueue();
+  const queueInvoices = useMemo(
+    () =>
+      queueForStock
+        .filter((q) => q?.invoice && q.kind !== "update")
+        .map(
+          (q) =>
+            ({
+              id: q.localId,
+              ...q.invoice,
+              created_at: q.invoice.created_at ?? new Date(q.createdAt).toISOString(),
+              invoice_items: (q.items ?? []) as InvoiceItem[],
+            }) as unknown as Invoice,
+        ),
+    [queueForStock],
+  );
+  const savedInvoices = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Invoice[] = [];
+    for (const inv of [...baseInvoices, ...queueInvoices]) {
+      const key = String(inv?.id ?? "");
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(inv);
+    }
+    return out;
+  }, [baseInvoices, queueInvoices]);
   const queuedIds = useMemo(() => new Set(queue.map((q) => q.localId)), [queue]);
   // لحظة كل عدّ معتمد: الرصيد المعروض بيبدأ منها، والمستندات اللي بعدها بس هي اللي بتتحرك عليه.
   const countTimes = useCountTimes(storedUserId());
