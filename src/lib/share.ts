@@ -838,11 +838,25 @@ function invoiceHtmlThermal(
   const isoDate = formatDate(invoice.created_at);
   const partyName = invoice.party_name ? escapeHtml(invoice.party_name) : "—";
 
+  /**
+   * ٥٨ مم: سطرين للصنف بدل خمس خانات.
+   *
+   * الورقة ١٨١px، والخانات الرقمية الثابتة (رقم · كمية · سعر · إجمالي) كانت بتاخد ١٢٧px، فيفضل
+   * ٥٤px للاسم = ٤ حروف عربية. «جبنة رومي ١ كجم» كانت بتطلع ٦ سطور في عمود ٥٤px. كل برامج الكاشير
+   * على ٥٨ مم بتطبع الصنف على سطر والكمية × السعر = الإجمالي على السطر اللي بعده، ورقم السطر مش
+   * محتاجينه (٢٣ ديسمبر ٢٠٢٦). ٨٠ مم زي ما هي — عندها مكان للأعمدة الخمسة.
+   */
   const itemRows = items
-    .map(
-      (it, i) =>
-        `<tr><td class="ix">${i + 1}</td><td class="name">${escapeHtml((it.product_name ?? "").trim() || "—")}${Number(it.discount) > 0 ? `<span class="note">خصم ${pctText(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td class="num${narrow ? " qty" : ""}">${blankCell(it.qty) ? "—" : pnum(qtyText(it.qty))}${it.unit ? `${narrow ? `<span class="u blk">` : ` <span class="u">`}${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${blankCell(it.price) ? "—" : cellMoney(it.price)}</td><td class="num money">${blankCell(it.total) ? "—" : cellMoney(it.total)}</td></tr>`,
-    )
+    .map((it, i) => {
+      const name = `${escapeHtml((it.product_name ?? "").trim() || "—")}${Number(it.discount) > 0 ? `<span class="note">خصم ${pctText(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}`;
+      if (narrow) {
+        const q = blankCell(it.qty) ? "—" : pnum(qtyText(it.qty));
+        const price = blankCell(it.price) ? "—" : cellMoney(it.price);
+        const total = blankCell(it.total) ? "—" : cellMoney(it.total);
+        return `<tr class="n"><td class="name" colspan="2">${name}</td></tr><tr class="q"><td class="calc">${q}${it.unit ? ` ${escapeHtml(it.unit)}` : ""} × ${price}</td><td class="num money">${total}</td></tr>`;
+      }
+      return `<tr><td class="ix">${i + 1}</td><td class="name">${name}</td><td class="num">${blankCell(it.qty) ? "—" : pnum(qtyText(it.qty))}${it.unit ? ` <span class="u">${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${blankCell(it.price) ? "—" : cellMoney(it.price)}</td><td class="num money">${blankCell(it.total) ? "—" : cellMoney(it.total)}</td></tr>`;
+    })
     .join("");
 
   // على ورقة من عدة: المجاميع بتاعة الفاتورة كلها، مش الصفوف اللي على الورقة دي.
@@ -921,6 +935,16 @@ function invoiceHtmlThermal(
   .rci td.num.qty{white-space:normal}
   .rci .u.blk{display:block;white-space:nowrap;overflow-wrap:normal;margin-inline-start:0}
   .rci td.name{text-align:start;word-break:normal;overflow-wrap:anywhere}
+  /* ٥٨ مم: الصنف سطر كامل بعرض الورقة، وتحته الكمية × السعر = الإجمالي. */
+  .rci.n2 td.name{font-weight:700;padding-bottom:1px;border-bottom:0}
+  .rci.n2 tr.q td{padding-top:0;border-top:0}
+  .rci.n2 td.calc{text-align:start;font-size:${base - 1}px;color:#333;white-space:normal;overflow-wrap:anywhere}
+  /* نفس السبب: خانتين في ١٨١px بتقصّ اسم العميل وبتزقّ التاريخ والوقت فوق بعض. على ٥٨ مم كل
+     خانة على سطرها بعرض الورقة. */
+  .rci.n2 .meta{grid-template-columns:1fr}
+  .rci.n2 .meta .c+.c{border-inline-start:0;border-top:1px solid #000}
+  /* «إجمالي الخصم» كانت بتتقص «إجمالي الكود» في خانة ضيقة: الكلمة بيلتف بدل ما تتقطع. */
+  .rci.n2 .acc .k{white-space:normal}
   .rci .acc .kv{align-items:center}
   .rci .acc .k{flex:1;min-width:0;white-space:normal}
   .rci .acc .v{flex:none;width:auto;min-width:${w.tot}px;text-align:right;white-space:nowrap;overflow-wrap:normal;word-break:keep-all}
@@ -929,7 +953,7 @@ function invoiceHtmlThermal(
 </style>`;
   const cell = (label: string, value: string, full = false) => `<div class="c${full ? " full" : ""}"><span class="k">${label}</span><span class="v">${value}</span></div>`;
 
-  return `${RECEIPT_TABLE_CSS}${sizeCss()}${css}<div class="doc rc rci" dir="${getDir()}" lang="${getLang()}">
+  return `${RECEIPT_TABLE_CSS}${sizeCss()}${css}<div class="doc rc rci${narrow ? " n2" : ""}" dir="${getDir()}" lang="${getLang()}">
     <div class="hdr">${logo}<div class="store">${store}</div>${addressLine}${phoneLine}</div>
     <div class="title">${invoiceTypeLabel(invoice)}</div>
     <div class="meta">
@@ -939,12 +963,20 @@ function invoiceHtmlThermal(
       ${page ? cell(t("صفحة"), `${pnum(String(page.index))} ${t("من")} ${pnum(String(page.total))}`, true) : ""}
     </div>
     <table>
-      <thead><tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${narrow ? t("كمية") : t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}${colUnit}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr></thead>
-      <tbody>${itemRows || `<tr><td colspan="5">${t("مفيش بنود")}</td></tr>`}
+      <thead>${
+        narrow
+          ? `<tr><th>${t("الصنف")}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr>`
+          : `<tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}${colUnit}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr>`
+      }</thead>
+      <tbody>${itemRows || `<tr><td colspan="${narrow ? 2 : 5}">${t("مفيش بنود")}</td></tr>`}
         ${
           page && !page.last
-            ? `<tr class="tot"><td></td><td class="name">${t("يتبع")}</td><td class="num"></td><td class="num">—</td><td class="num money"></td></tr>`
-            : `<tr class="tot"><td></td><td class="name">${narrow ? t("الإجمالي") : t("إجمالي البنود")}</td><td class="num">${pnum(qtyTotal)}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>`
+            ? narrow
+              ? `<tr class="tot"><td class="calc">${t("يتبع")}</td><td class="num money">—</td></tr>`
+              : `<tr class="tot"><td></td><td class="name">${t("يتبع")}</td><td class="num"></td><td class="num">—</td><td class="num money"></td></tr>`
+            : narrow
+              ? `<tr class="tot"><td class="calc">${t("الإجمالي")}${qtyTotal && qtyTotal !== "—" ? ` (${pnum(qtyTotal)})` : ""}</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>`
+              : `<tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td class="num">${pnum(qtyTotal)}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>`
         }
       </tbody>
     </table>
