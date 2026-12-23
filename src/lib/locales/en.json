@@ -1,4 +1,6 @@
 {
+"النسخة ما اتنزلتش: بنود الفواتير لسه ناقصة ({covered} من {total}). التنزيل لسه شغال — دوس «نزّل البنود» وكمّل، وبعدها اعمل النسخة.": "The copy was not made: invoice lines are still incomplete ({covered} of {total}). Run the lines download to the end, then take the copy.",
+
 "بنود الفاتورة مش على الجهاز — الأرقام اللي فوق هي المحفوظة بس. محتاج نت مرة واحدة عشان تنزّل الأصناف والكميات.": "This invoice's lines are not on the phone — the figures above are only what was saved. One connection is needed to download the items and quantities.",
 "نزّلها": "Download them",
 "مفيش نت دلوقتي — نزّلها أول ما الشبكة ترجع": "No connection right now — download them when it returns",

@@ -308,6 +308,44 @@ function BackupPageBody() {
 
   /** Builds the file, keeps a copy on the device and hands it to the share sheet. */
   const makeAndShare = useCallback(async () => {
+    /**
+     * **نسخة ناقصة البنود ممنوعة وإحنا أونلاين** (٢٤ ديسمبر ٢٠٢٦، قرار مينا): ملف فيه ٢٠٠٠ بند
+     * لـ١٠٧٣٤ فاتورة كان بيتنزّل وبيقول «تمت». لو فيه نت: بنكمّل التنزيل الأول، ولو لسه ناقص
+     * **مفيش ملف**. ولو مفيش نت: الملف بيتنزّل بتحذير — منع النسخة على جهاز بلا نت معناه صفر نسخة.
+     */
+    const online = typeof navigator === "undefined" || navigator.onLine;
+    if (online) {
+      let total = 0;
+      let covered = 0;
+      try {
+        const invoices = (await readOfflineEntry<unknown[]>("invoices").catch(() => undefined)) ?? [];
+        total = invoices.length;
+        covered = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
+      } catch {
+        /* القياس فشل: منمنعش النسخة عشان قراءة ناقصة */
+      }
+      if (total > 0 && covered < total) {
+        setBusy("lines");
+        try {
+          await syncInvoiceLines({ onProgress: (p: LinesProgress) => setLineProgress(p) }).catch(() => undefined);
+        } finally {
+          setBusy(null);
+          setLineProgress(null);
+        }
+        await measureLines();
+        const after = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
+        if (after < total) {
+          toast.error(
+            t("النسخة ما اتنزلتش: بنود الفواتير لسه ناقصة ({covered} من {total}). التنزيل لسه شغال — دوس «نزّل البنود» وكمّل، وبعدها اعمل النسخة.", {
+              covered: String(after),
+              total: String(total),
+            }),
+            { duration: 20_000 },
+          );
+          return;
+        }
+      }
+    }
     setBusy("share");
     try {
       const { file, skipped, device, missing, pendingUnread, complete } = await buildForScope((p) =>
