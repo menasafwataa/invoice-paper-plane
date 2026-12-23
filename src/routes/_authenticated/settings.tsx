@@ -811,13 +811,18 @@ function SettingsPageBody() {
       // كان بيرجّع ٠١٢٣ (أرقام عربية) وبيقرا الوقت بتوقيت الموبايل، فالسطر الوحيد ده كان بيخالف كل
       // سطر تاريخ تاني في الشاشة — والفرق اللي بيتقرا هنا هو اللي بيقول إن فيه قايمة ناقصة (١٩ ديسمبر ٢٠٢٦).
       const when = formatDateTime(new Date(d.at).toISOString());
+      const count = typeof d.count === "number" ? d.count : Number(d.saved ?? 0);
+      // **«0 · كاملة» تناقض** (٢٣ ديسمبر ٢٠٢٦): صفر حركة مش «مزامنة كاملة». العدد صفر بيقول
+      // الحقيقة بكلمة واحدة، والعدد ما بيتكررش في سطر تاني.
       const what =
-        d.kind === "unchanged"
-          ? t("فرق — مفيش جديد")
-          : d.kind === "merged"
-            ? t("فرق — جديد {n}", { n: String(d.added ?? 0) })
-            : t("كاملة");
-      const rows = typeof d.count === "number" ? ` · ${d.count}` : d.saved ? ` · ${d.saved}` : "";
+        count === 0
+          ? t("مفيش حاجة اتزامنت")
+          : d.kind === "unchanged"
+            ? t("فرق — مفيش جديد")
+            : d.kind === "merged"
+              ? t("فرق — جديد {n}", { n: String(d.added ?? 0) })
+              : t("كاملة");
+      const rows = count > 0 ? ` · ${count}` : "";
       return `${when} · ${what}${rows}`;
     } catch {
       return "";
@@ -1773,24 +1778,31 @@ function SettingsPageBody() {
               )}
             >
               <div className="space-y-1.5 text-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">{t("نسخة البرنامج")}</span>
-                  <span dir="ltr" className="font-mono text-xs">
-                    {versionLabel}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">{t("وقت البناء")}</span>
-                  <span className="text-xs">{buildLabel || t("غير معروف")}</span>
-                </div>
+                {versionLabel ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">{t("نسخة البرنامج")}</span>
+                    <span dir="ltr" className="font-mono text-xs">
+                      {versionLabel}
+                    </span>
+                  </div>
+                ) : null}
+                {/* سطر مش موجود أحسن من سطر بيقول «غير معروف» (٢٣ ديسمبر ٢٠٢٦). */}
+                {buildLabel ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">{t("وقت البناء")}</span>
+                    <span className="text-xs">{buildLabel}</span>
+                  </div>
+                ) : null}
                 {/* آخر مزامنة للفواتير: كاملة ولا فرق. لو حاجة ضاعت، ده السطر اللي بيقول من الجهاز
                     نفسه — مش محتاجين نوصل للسيرفر ولا نشوف لوج. */}
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">{t("آخر مزامنة للفواتير")}</span>
-                  <span className="text-xs" dir="rtl">
-                    {syncLabel || t("غير معروف")}
-                  </span>
-                </div>
+                {syncLabel ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">{t("آخر مزامنة للفواتير")}</span>
+                    <span className="text-xs" dir="rtl">
+                      {syncLabel}
+                    </span>
+                  </div>
+                ) : null}
                 {/* تشخيص الأداء (٢٠ ديسمبر ٢٠٢٦، طلب مينا): وضع المزامنة وعدد الفواتير على الجهاز،
                     من غير أي قراءة على السيرفر — السطرين دول بيقولوا سبب البطء من غيره. */}
                 <div className="flex items-center justify-between gap-3">

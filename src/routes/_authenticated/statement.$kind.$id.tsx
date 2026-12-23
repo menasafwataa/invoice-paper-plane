@@ -67,12 +67,12 @@ function voucherChoices(partyType: PartyType): Array<{ dir: PaymentDirection; la
   // بيقول اللي حصل: «دفعت للعميل» / «قبضت من العميل». «تحصيل» مكانه سند القبض.
   return partyType === "customer"
     ? [
-        { dir: "in", label: "قبضت من العميل" },
-        { dir: "out", label: "دفعت للعميل" },
+        { dir: "in", label: "تحصيل من العميل" },
+        { dir: "out", label: "صرف للعميل" },
       ]
     : [
-        { dir: "out", label: "دفعت للمورد" },
-        { dir: "in", label: "قبضت من المورد" },
+        { dir: "in", label: "تحصيل من المورد" },
+        { dir: "out", label: "صرف للمورد" },
       ];
 }
 
@@ -984,7 +984,7 @@ function StatementBody() {
                     </button>
                   )}
                 </div>
-                <NumberField autoFocus={i === 0} placeholder={t("سيبه فاضي لو مفيش")} value={part.amount} onValue={(v) => setParts(parts.map((x, j) => (j === i ? { ...x, amount: v } : x)))} />
+                <NumberField autoFocus={i === 0} placeholder={t("المبلغ")} value={part.amount} onValue={(v) => setParts(parts.map((x, j) => (j === i ? { ...x, amount: v } : x)))} />
                 <Select value={part.method} onValueChange={(m) => setParts(parts.map((x, j) => (j === i ? { ...x, method: m } : x)))}>
                   <SelectTrigger aria-label={t("طريقة الدفع")}>
                     <SelectValue placeholder={t("طريقة الدفع")} />

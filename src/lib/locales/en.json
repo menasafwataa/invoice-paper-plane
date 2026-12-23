@@ -2150,5 +2150,9 @@
   "نوع الطرف": "Party type",
   "{n} — صافي البيع {v}": "{n} — net sales {v}",
   "بعد هذا المرتجع:": "After this return:",
-  "بعد فاتورة الشراء:": "After this purchase invoice:"
+  "بعد فاتورة الشراء:": "After this purchase invoice:",
+  "مفيش حاجة اتزامنت": "Nothing was synced",
+  "صرف للعميل": "Pay the customer",
+  "صرف للمورد": "Pay the supplier",
+  "تحصيل من المورد": "Collect from the supplier"
 }
