@@ -1016,9 +1016,19 @@ export async function fillInvoiceItemsMirror(
   };
   let sinceFlush = 0;
   for (;;) {
-    const page = await readTablePage("invoice_items", from).catch(() => null);
+    /**
+     * **صفحة فشلت ≠ نهاية التنزيل** (٢٤ ديسمبر ٢٠٢٦): الحلقة كانت بتقف عند أول صفحة تفشل، فميرور
+     * مينا وقف عند ٢٠٠٠ بند من ٦٧٬٤٣١ — والنسخة الاحتياطية طلعت بـ٢٠٠٠ بند لـ١٠٧٣٤ فاتورة وهي
+     * بتقول «تمت». بنعيد الصفحة ٣ مرات بمهلة قبل ما نقف، واللي نزل بيتحفظ زي ما هو.
+     */
+    let page: Awaited<ReturnType<typeof readTablePage>> | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      page = await readTablePage("invoice_items", from).catch(() => null);
+      if (page && !page.error) break;
+      await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+    }
     const data = page && !page.error ? (page.data ?? []) : null;
-    // صفحة فشلت (نت قطع): بنقف ونحتفظ باللي نزل — المرة الجاية بتكمّل من نفس المكان.
+    // صفحة فشلت بعد ٣ محاولات (نت قطع): بنقف ونحتفظ باللي نزل — المرة الجاية بتكمّل من نفس المكان.
     if (!data || data.length === 0) break;
     for (const row of data) {
       const id = (row as { id?: unknown })?.id;
