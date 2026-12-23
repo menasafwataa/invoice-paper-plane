@@ -1160,6 +1160,7 @@
   "تمت زيارتهم": "Visited",
   "تمت زيارتهم اليوم": "Visited today",
   "تمت زيارتهم في الفترة": "Visited in the period",
+  "تنبيه": "Note",
   "تنبيه:": "Warning:",
   "تنبيه: {name} سيتجاوز حد الائتمان ({limit}). رصيده بعد الفاتورة: {proj}. تكمل؟": "Warning: {name} will go over the credit limit ({limit}). Balance after this invoice: {proj}. Continue?",
   "تنبيه: {n} شيك متأخر — عرض الشيكات": "Alert: {n} cheques are late — view the cheques",

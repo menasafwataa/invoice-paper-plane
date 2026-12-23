@@ -723,7 +723,9 @@ const docNotes = (notes?: string[] | undefined): string =>
 
 /** نفس التحذيرات في نص واتساب/إكسل، بنفس الكلمات اللي على الشاشة. */
 export const notesText = (notes?: string[] | undefined): string =>
-  notes && notes.length > 0 ? `\n${notes.map((n) => `⚠ ${n}`).join("\n")}` : "";
+  // **بلا رمز تعبيري في نص بيتشير**: «⚠» كان بيوصل للمستلم على واتساب كبايت بديل (�) على بعض
+  // الأجهزة (٢٣ ديسمبر ٢٠٢٦). كلمة «تنبيه:» بتوصل زي ما هي في أي ترميز.
+  notes && notes.length > 0 ? `\n${notes.map((n) => `${t("تنبيه")}: ${n}`).join("\n")}` : "";
 
 const docFoot = (id: DocIdentity, extra?: string | null) => {
   const line = [id.footer ? escapeHtml(id.footer) : "", extra ? escapeHtml(extra) : ""].filter(Boolean).join(" — ");
