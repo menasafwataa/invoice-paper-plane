@@ -2,8 +2,9 @@ import { useReadTimeout } from "@/lib/read-timeout";
 import { downloadModeOn } from "@/lib/offline-cache";
 import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type ReactNode, useMemo } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { noteScreenCost } from "@/lib/screen-cost";
 import { FileDown, MessageCircle, Pencil, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { writeOrQueue, writeOrQueueAll } from "@/lib/write-queue";
@@ -298,6 +299,13 @@ function InvoiceDetail() {
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  /**
+   * **قياس زمن الفتح** (٢٣ ديسمبر ٢٠٢٦، عيوب الأداء): «الفاتورة بعد الحفظ بتاخد وقت عشان تتفتح».
+   * الرقم بيتقاس من أول رندر لحد ما الفاتورة تبقى على الشاشة، وبيتكتب في سجل القياس اللي في
+   * الإعدادات — عشان «قبل وبعد» يبقوا أرقام من الجهاز مش تقدير.
+   */
+  const openedAt = useRef<number>(typeof performance !== "undefined" ? performance.now() : Date.now());
+  const notedOpen = useRef(false);
   const [printing, setPrinting] = useState(false);
   /**
    * A number the server refused was replaced by another one after this invoice had already gone onto
@@ -363,6 +371,13 @@ function InvoiceDetail() {
    * المرتجع اللي لسه على الجهاز ما كانش بيتحسب، فالحذف بيعدي → الفاتورة تتمسح والمرتجع يفضل
    * والمخزون يزيد من غير مستند.
    */
+  useEffect(() => {
+    if (notedOpen.current || !invoice) return;
+    notedOpen.current = true;
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    noteScreenCost("invoice", `فتح الفاتورة ${Math.round(now - openedAt.current)}ms${isLocal ? " · جهاز" : ""}`);
+  }, [invoice, isLocal]);
+
   const queuedReturns = useMemo(
     () =>
       pendingAsInvoices(queue).filter(
@@ -642,6 +657,12 @@ function InvoiceDetail() {
 
   const pdf = async () => {
     if (needLines()) return;
+    /**
+     * **«بيتجهز» من أول دوسة** (٢٣ ديسمبر ٢٠٢٦، مينا: «المشاركة بتاخد وقت قبل ما تعمل حاجة»).
+     * توليد الملف بيقرا الحساب والبنود قبل ما أي حاجة تظهر، فالشاشة كانت ساكتة ثانية أو أكتر.
+     * التوست بيظهر فورًا، والزرار بيتقفل، والملف بيتولد في الخلفية.
+     */
+    const wait = toast.loading(t("بنجهّز ملف الفاتورة…"));
     setBusy(true);
     try {
       const pb = await balanceForPaper();
@@ -663,6 +684,7 @@ function InvoiceDetail() {
     } catch {
       toast.error(t("تعذر إنشاء ملف الفاتورة — جرّب تاني"));
     } finally {
+      toast.dismiss(wait);
       setBusy(false);
     }
   };
@@ -670,6 +692,7 @@ function InvoiceDetail() {
   /** Shares the invoice PDF straight to the customer's WhatsApp chat when a phone is known. */
   const pdfWhatsapp = async () => {
     if (needLines()) return;
+    const wait = toast.loading(t("بنجهّز ملف الفاتورة…"));
     setBusy(true);
     try {
       const pb = await balanceForPaper();
@@ -695,6 +718,7 @@ function InvoiceDetail() {
     } catch {
       toast.error(t("تعذر إنشاء ملف الفاتورة — جرّب تاني"));
     } finally {
+      toast.dismiss(wait);
       setBusy(false);
     }
   };
