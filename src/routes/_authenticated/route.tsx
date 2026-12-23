@@ -1217,7 +1217,13 @@ function AppLayout() {
           <button
             type="button"
             onClick={() => setShowPendingWrites(true)}
-            className="mx-auto mb-2 flex w-full max-w-lg items-center justify-between gap-2 rounded-xl bg-destructive px-3 py-2.5 text-start text-xs font-bold text-destructive-foreground shadow-card"
+            /**
+             * **الأحمر الغامق في الوضع الداكن** (٢٣ ديسمبر ٢٠٢٦): `--destructive` في الداكن
+             * `oklch(0.62 0.19 27)`، والنص الأبيض عليه ٣٫٩٩:١ — تحت الحد المقروء (٤٫٥:١).
+             * البانر بياخد أحمر أغمق في الداكن بس (`oklch(0.5 0.19 27)` ≈ ٥٫٣:١)، وأزرار
+             * «افتح» الداخلية بقت بخلفية أوضح بدل `white/20` اللي كان بيقلّل التباين كمان.
+             */
+            className="mx-auto mb-2 flex w-full max-w-lg items-center justify-between gap-2 rounded-xl bg-destructive px-3 py-2.5 text-start text-xs font-bold text-destructive-foreground shadow-card dark:bg-[oklch(0.5_0.19_27)]"
           >
             <span>
               {/*
@@ -1228,7 +1234,7 @@ function AppLayout() {
                 n: arabicCount(refusedDocs, "تغيير", "تغييرين", "تغييرات"),
               })}
             </span>
-            <span className="shrink-0 rounded-lg bg-white/20 px-2 py-1 text-[11px]">{t("افتح")}</span>
+            <span className="shrink-0 rounded-lg bg-white/30 px-2 py-1 text-[11px]">{t("افتح")}</span>
           </button>
         )}
         <Outlet />
