@@ -707,6 +707,7 @@ function ProductsPageBody() {
                 search={{ id: p.id }}
                 className="min-w-0 flex-1"
                 aria-label={t("حركة الصنف: {name}", { name: p.name })}
+                data-stockfix="b623841e"
               >
                 <p className="whitespace-normal break-words leading-tight font-bold">{p.name}</p>
                 {/* الشارات تحت الاسم، مش جواه: الاسم الطويل بياخد «…» وبياكل اللي بعده،

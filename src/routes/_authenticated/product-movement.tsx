@@ -2,10 +2,7 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { isLocalOnly } from "@/lib/local-only";
-import { documentStockMap, readDeviceQueue } from "@/lib/stock-onhand";
-import { pendingAsInvoices } from "@/lib/pending";
 import { useReadAll } from "@/lib/read-all";
-import { storedUserId } from "@/lib/auth-session";
 import type { QueuedInvoice } from "@/lib/offline-queue";
 import type { Invoice } from "@/lib/types";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -13,7 +10,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
-import { invoicesQuery, productMovementsQuery, productTransfersQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
+import { productMovementsQuery, productTransfersQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { usePendingMovementRows, useProductsWithPending, useStockMovementsWithPending } from "@/lib/pending";
 import { adjustmentAfterLog } from "@/lib/stock-movements";
 import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
@@ -91,16 +88,14 @@ function ProductMovementBody() {
    * (١٠) وقايمة الأصناف بقت تقرا من المستندات (٥) — رقمين لنفس الصنف في شاشتين. المصدر واحد هنا كمان:
    * المخزّن + حركة كل المستندات (`documentStockMap`)، والطابور بيتقرا متزامن من الجهاز.
    */
+  /**
+   * **رقم واحد لكل الشاشات** (٢٤ ديسمبر ٢٠٢٦، ٣٣٩): الشاشة دي كانت بتبني رقمها بنفسها من الصف
+   * الخام + قايمة تانية من المستندات (`documentStockMap`)، فالصنف يطلع ١٨ هنا و٢٠ في الأصناف.
+   * الرقم بقى هو اللي `useProductsWithPending` بتحسبه: المخزّن + كل المستندات (المحفوظ + الطابور
+   * بكل مفاتيحه) + الأعداд المعتمدة. مفيش حساب تاني في الشاشة.
+   */
   const { data: rawProducts = [] } = useQuery(productsQuery());
-  const { data: savedDocs = [] } = useQuery({ ...invoicesQuery(), enabled: isLocalOnly() });
-  const queueDocs = useMemo(() => {
-    const uid = storedUserId();
-    return uid ? readDeviceQueue(uid) : [];
-  }, [products, savedDocs]);
-  const stockQty = useMemo(
-    () => documentStockMap(rawProducts.length ? rawProducts : products, [...savedDocs, ...pendingAsInvoices(queueDocs as never)]),
-    [rawProducts, products, savedDocs, queueDocs],
-  );
+  const stockQty = useMemo(() => new Map(products.map((p) => [p.id, Number(p.qty) || 0] as const)), [products]);
   const productsMissing = useNotLoaded("products");
   const transfersMissing = useNotLoaded("stock_transfers");
   // Only this item's own lines: the movement list needs them, and the invoice headers never had them.

@@ -24,8 +24,9 @@ import { refundLineOf } from "@/lib/return-refund";
 import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
-import { invoiceBalance, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
+import { invoiceBalance, linkedPaidToInvoice, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
 import { invoiceRemaining } from "./invoices";
+import { round2 } from "@/lib/format";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
 import { invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
@@ -40,7 +41,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInvoices, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInvoices, useLocalPendingPayments, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
 import { isLocalOnly } from "@/lib/local-only";
@@ -292,8 +293,37 @@ function InvoiceDetail() {
   });
   const customersRead = useQuery(partiesQuery("customers"));
   const suppliersRead = useQuery(partiesQuery("suppliers"));
-  // A voucher written on the device is part of the balance now, not after it syncs.
-  const payments = applyQueuedPaymentWrites(paymentsRead.data ?? [], writes);
+  /**
+   * **السند المربوط بالفاتورة جزء من صفحتها** (٢٤ ديسمبر ٢٠٢٦، ٣٣٧).
+   *
+   * الصفحة كانت بتقرا قايمة السندات العامة بس. سند التحصيل اللي بيكتبه الجهاز (تحصيل أوفلاين، أو
+   * سند الصرف اللي بيتكتب جوه مرتجع كاش) مش في القايمة دي، فالصفحة تقول «مدفوع ١٠ · باقي ٢٠»
+   * وكشف الحساب يقول صفر — والورق يطلع بالرقم الغلط. الحساب هنا بقى نفس مصدر الكشف: سندات
+   * الطرف + اللي على الجهاز + سندات الطابور + السندات المحلية، بمعرّف واحد لكل سند.
+   */
+  const pendingPayments = usePendingPayments();
+  const localPayments = useLocalPendingPayments();
+  const payments = useMemo(
+    () =>
+      [
+        ...applyQueuedPaymentWrites(paymentsRead.data ?? [], writes),
+        ...pendingPayments,
+        ...localPayments,
+      ].filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i),
+    [paymentsRead.data, writes, pendingPayments, localPayments],
+  );
+  /**
+   * اللي السندات المربوطة بالفاتورة حصّلته. نفس دالة قايمة الفواتير (`linkedPaidToInvoice`) عشان
+   * «الباقي» في القايمة والفاتورة والكشف يبقوا رقم واحد.
+   */
+  const linkedToInvoice = useMemo(
+    () =>
+      invoice && invoice.id
+        ? linkedPaidToInvoice(invoice.id, payments, invoice.invoice_type === "purchase" || invoice.invoice_type === "purchase_return" ? "supplier" : "customer")
+        : 0,
+    [invoice, payments],
+  );
+  const paidTotal = round2((Number(invoice?.paid_amount) || 0) + linkedToInvoice);
   const customers = customersRead.data ?? [];
   const suppliers = suppliersRead.data ?? [];
   const qc = useQueryClient();
@@ -861,7 +891,12 @@ function InvoiceDetail() {
           <span className="text-xl font-bold text-primary"><Money value={invoice.total} settings={settings} /></span>
         </div>
         {/* المرتجع مش بياخد دفع، فسطر «المدفوع» عليه بيلخبط: الرقم اللي يهم هو اللي رجع. */}
-        {!refund && <Line label={t("المدفوع")} value={<Money value={invoice.paid_amount} settings={settings} />} valueClass={moneyTone(invoice.paid_amount, "text-success")} />}
+        {!refund && <Line label={t("المدفوع")} value={<Money value={paidTotal} settings={settings} />} valueClass={moneyTone(paidTotal, "text-success")} />}
+        {/* **السند اللي سدّد الفاتورة ليه سطر** (٢٤ ديسمبر ٢٠٢٦، ٣٣٧): الطباعة والمشاركة كانت
+            بتطلع «مدفوع ١٠» على فاتورة مسددة بالكامل، والمندوب يطالب بفلوس مدفوعة. */}
+        {!refund && Math.abs(linkedToInvoice) > 0.004 && (
+          <Line label={t("سندات مرتبطة:")} value={<Money value={linkedToInvoice} settings={settings} />} valueClass="text-success" />
+        )}
         {/* المرتجع بيقول فلوسه رجعت إزاي: كاش من الخزنة، ولا إشعار دائن على الحساب. المرتجع
             القديم مالوش خيار مسجل، وبنقول عليه كده بدل ما نخترع. */}
         {refund && (
@@ -901,7 +936,7 @@ function InvoiceDetail() {
         <p className="font-bold">{t("حساب {party}", { party: purchaseSide ? t("المورد") : t("العميل") })}</p>
         <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
         <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
-        <Line label={t("المدفوع:")} value={<Money value={invoice.paid_amount} settings={settings} />} valueClass={moneyTone(invoice.paid_amount, "text-success")} />
+        <Line label={t("المدفوع:")} value={<Money value={paidTotal} settings={settings} />} valueClass={moneyTone(paidTotal, "text-success")} />
         <Line label={t("الباقي من الفاتورة:")} value={<Money value={bal.remaining} settings={settings} />} valueClass={bal.remaining > 0 ? "text-destructive-deep" : ""} />
         {Number(bal.overpaid) > 0 && (
           // اللي دفع أكتر من الفاتورة مش باقي سالب: الفلوس الزيادة راحت على الرصيد القديم، وده ظاهر

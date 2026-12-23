@@ -197,7 +197,7 @@ export function partyBalance(
   for (const inv of uniqueInvoicesByIdentity(invoices)) {
     if (inv.party_id !== partyId) continue;
     if (inv.invoice_type === returnType) bal += returnAccountEffect(inv);
-    else if (mainTypes.includes(inv.invoice_type)) bal += Number(inv.total) - Number(inv.paid_amount);
+    else if (mainTypes.includes(inv.invoice_type)) bal += (Number(inv.total) || 0) - paidOnInvoice(inv);
   }
   for (const p of payments) {
     if (p.party_id !== partyId || p.party_type !== partyType) continue;
@@ -212,6 +212,23 @@ export function partyBalance(
  * Same math as partyBalance; use it when a screen needs many balances at once
  * (a full scan per party gets slow with thousands of invoices).
  */
+/**
+ * **البيع النقدي مدفوع بالكامل** (٢٤ ديسمبر ٢٠٢٦، ٣١٤).
+ *
+ * `paid_amount` على بيع نقدي قديم مكتوب صفر، والبرنامج كله بيقراه `paid_amount || total` في التقارير
+ * (`cashIn`) — إلا حساب الرصيد، اللي كان بياخد الصفر ويحسب الفاتورة دينًا كاملًا: عميل دفع نقدي ٣٠
+ * كان بيبان عليه ٣٠ مستحقين، ومع فاتورة آجل ٣٠ تبقى القايمة ٦٠ والكشف ٣٠. رقم واحد للحساب.
+ */
+export function paidOnInvoice(inv: {
+  invoice_type?: string | null;
+  total?: number | string | null;
+  paid_amount?: number | string | null;
+}): number {
+  const paid = Number(inv.paid_amount) || 0;
+  if (inv.invoice_type !== "cash_sale") return paid;
+  return paid || Number(inv.total) || 0;
+}
+
 export function partyBalanceMap(invoices: Invoice[], payments: Payment[]): Map<string, number> {
   const map = new Map<string, number>();
   const add = (type: PartyType, id: string | null | undefined, delta: number) => {
@@ -221,8 +238,8 @@ export function partyBalanceMap(invoices: Invoice[], payments: Payment[]): Map<s
   };
   for (const inv of uniqueInvoicesByIdentity(invoices)) {
     if (!inv.party_id) continue;
-    if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") add("customer", inv.party_id, Number(inv.total) - Number(inv.paid_amount));
-    else if (inv.invoice_type === "purchase") add("supplier", inv.party_id, Number(inv.total) - Number(inv.paid_amount));
+    if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") add("customer", inv.party_id, (Number(inv.total) || 0) - paidOnInvoice(inv));
+    else if (inv.invoice_type === "purchase") add("supplier", inv.party_id, (Number(inv.total) || 0) - paidOnInvoice(inv));
     // **نفس حساب `partyBalance` بالحرف** (٢٠ ديسمبر ٢٠٢٦): المرتجع الكاش أثره الصافي صفر (البضاعة
     // رجعت والكاش خرج). السطرين كانوا `-total` من غير `refund_cash`، والتعليق فوق بيقول «Same math
     // as partyBalance» — وده بقى كذب. فاتورة ٣٠٠ مدفوع ١٠٠ + مرتجع ٣٠٠ بردّ ١٠٠: الصح ٠، والخريطة

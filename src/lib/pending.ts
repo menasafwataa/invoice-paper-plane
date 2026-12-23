@@ -13,7 +13,7 @@ import { numberTail } from "./invoice-order";
 import { cairoDay } from "./cairo-time";
 import { readOfflineEntry } from "./offline-cache";
 import { readPaymentSync, voucherRowsNotInList } from "./local-payments";
-import { applySavedStock } from "./stock-onhand";
+import { applySavedStock, readDeviceQueue } from "./stock-onhand";
 import { isLocalOnly } from "./local-only";
 import {
   invoiceStockMovements,
@@ -118,8 +118,10 @@ export function invoiceEffect(
 ): { side: "customer" | "supplier"; amount: number } | null {
   const total = Number(inv.total) || 0;
   const paid = Number(inv.paid_amount) || 0;
-  if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") return { side: "customer", amount: total - paid };
-  if (inv.invoice_type === "purchase") return { side: "supplier", amount: total - paid };
+  // **البيع النقدي مدفوع بالكامل** — نفس قاعدة `paidOnInvoice` في `accounting.ts`.
+  const paidNow = inv.invoice_type === "cash_sale" ? paid || total : paid;
+  if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") return { side: "customer", amount: total - paidNow };
+  if (inv.invoice_type === "purchase") return { side: "supplier", amount: total - paidNow };
   // **المرتجع الكاش**: أثره الصافي صفر (البضاعة رجعت والكاش خرج). كانت هنا `-total` من غير
   // `refund_cash`، فكل مرتجع كاش كان بينزّل رصيد العميل بقيمته كاملة على شاشة الجهاز — حتى بعد ما
   // الفاتورة نفسها بقت بتحمل `refund_cash` (٢٠ ديسمبر ٢٠٢٦).
@@ -1115,14 +1117,21 @@ export function usePaymentsWithPending(): Payment[] {
   const { data } = useSuspenseQuery(paymentsQuery());
   const writes = usePendingWrites();
   const queue = usePendingQueue();
+  /**
+   * **السند اللي اتكتب على الجهاز سند** (٢٤ ديسمبر ٢٠٢٦، ٣٤٥): سند الصرف اللي بيتكتب جوه مرتجع
+   * كاش (أو تحصيل أوفلاين) بيتحفظ في سندات الجهاز، وما كانش داخل في القايمة اللي التقارير
+   * بتقرا منها — فـ«إجمالي المحصّل» يفضل ٣٠ بعد ما ١٥ رجعت للعميل. القاعدة: كل سند على الجهاز
+   * داخل، بمعرّفه، مرة واحدة.
+   */
+  const local = useLocalPendingPayments();
   return useMemo(() => {
     const rows = applyQueuedPaymentWrites(data, writes);
     // الدفعة الزيادة القديمة سند على الحساب كمان، زي ما هيتبعت بالظبط.
     const extra = pendingExtraPayments(queue);
-    if (!extra.length) return rows;
     const seen = new Set(rows.map((p) => p.id));
-    return [...rows, ...extra.filter((p) => !seen.has(p.id))];
-  }, [data, writes, queue]);
+    const more = [...extra, ...local].filter((p) => p?.id && !seen.has(p.id));
+    return more.length ? [...rows, ...more] : rows;
+  }, [data, writes, queue, local]);
 }
 
 /** Every expense, including the ones still on the device. */
@@ -1256,8 +1265,31 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     const e = invoiceEffect(inv);
     if (e) add(e.side, partyId, sign * e.amount);
   };
+  /**
+   * **المستند الواحد بيتحسب مرة واحدة** (٢٤ ديسمبر ٢٠٢٦، ٣١٤).
+   *
+   * الفاتورة اللي بتتحفظ على الجهاز بتتكتب في الميرور **وفي الطابور**. الخريطة كانت بتجمع الاتنين:
+   * عميل عنده فاتورة آجل واحدة ٣٠ كان بيبان عليه **٦٠** في قايمة العملاء و٣٠ في كشف الحساب.
+   * القاعدة: صف الطابور بيتحسب بس لو مفيش مستند بنفس المعرّف أو نفس الرقم في القايمة.
+   */
+  const alreadyCounted = new Set<string>();
+  const numberKey = (n: unknown) => {
+    const tail = numberTail((n ?? null) as string | null);
+    return tail === null ? null : `#${tail}`;
+  };
+  for (const inv of (serverInvoices ?? []) as Invoice[]) {
+    if (!inv) continue;
+    if (inv.id) alreadyCounted.add(`id:${inv.id}`);
+    const nk = numberKey(inv.number);
+    if (nk) alreadyCounted.add(nk);
+  }
   // Invoices written on the device move the balance at once, not when the signal returns.
-  for (const inv of pendingAsInvoices(queue)) bump(inv, inv.party_id, 1);
+  for (const inv of pendingAsInvoices(queue)) {
+    if (alreadyCounted.has(`id:${inv.id}`)) continue;
+    const nk = numberKey((inv as { number?: string | null }).number);
+    if (nk && alreadyCounted.has(nk)) continue;
+    bump(inv, inv.party_id, 1);
+  }
   // مرتجع كاش على الجهاز: السيرفر بيكتب سند الصرف جوه نفس الحفظ، فالرصيد بيرجع زي ما كان.
   // السند ده مش موجود على الجهاز قبل المزامنة، فبيتضاف هنا — والطابور بس، عشان لما الفاتورة
   // توصل تخرج من الطابور والسند ياخد دوره من السيرفر: مفيش عدّ مزدوج ومفيش سند تاني على القاعدة.
@@ -1504,8 +1536,12 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
   const localPayments = useLocalPendingPayments();
   const invoiceRows = (serverInvoices.data?.length ? serverInvoices.data : deviceInvoices) as Invoice[];
   const paymentRows = (serverPayments.data?.length ? serverPayments.data : devicePayments) as Payment[];
+  /**
+   * **جهاز لسه ما نزّلش فواتير**: الفواتير اللي اتكتبت عليه لسه في الطابور، فاشتراط قايمة
+   * المستندات كان بيخلي الخريطة `null` والرئيسية تقول **٠** على عميل عليه ٣٠ (٢٤ ديسمبر ٢٠٢٦، ٣١٤).
+   */
   const ready =
-    invoiceRows.length > 0 &&
+    (invoiceRows.length > 0 || queue.length > 0) &&
     customers.data !== undefined &&
     suppliers.data !== undefined;
   return useMemo(
@@ -1872,7 +1908,21 @@ export function useProductsWithPending(): Product[] {
    * (اللي بتقرا قايمة تانية) بتوريهم. بنضمّ صفوف الطابور كلها للمستندات؛ اللي لسه معلّق بيتحسب مرة
    * واحدة لأن `applySavedStockAfterCounts` بتستثني معرّفات الطابور (`queuedIds`).
    */
-  const queueForStock = usePendingQueue();
+  /**
+   * **كل صفوف الطابور على الجهاز، مش مفتاح نطاق واحد** (٢٤ ديسمبر ٢٠٢٦، ٣٣٩): `usePendingQueue`
+   * بتقرا `oqueue-v2:<uid>:<cacheScope>`، والنطاق بيتحدد بعد أول رسم — فلو الصفوف مكتوبة تحت نطاق
+   * تاني، قراءة المخزون تلاقي طابور فاضي والفاتورة تختفي من الحساب. `readDeviceQueue` بتقرا كل
+   * المفاتيح وتضمّهم بمعرّف الصف.
+   */
+  const scopedQueue = usePendingQueue();
+  const queueForStock = useMemo<QueuedInvoice[]>(() => {
+    const uid = storedUserId();
+    const all = (uid ? readDeviceQueue(uid) : []) as unknown as QueuedInvoice[];
+    if (all.length === 0) return scopedQueue;
+    const seen = new Set(all.map((q) => q.localId));
+    const extra = scopedQueue.filter((q) => !seen.has(q.localId));
+    return extra.length > 0 ? [...all, ...extra] : all;
+  }, [scopedQueue]);
   const queueInvoices = useMemo(
     () =>
       queueForStock

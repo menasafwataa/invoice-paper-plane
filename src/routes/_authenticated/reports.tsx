@@ -11,7 +11,7 @@ import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, stockQuery, targetsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { Money, ProfitMoney, moneyTone, profitTone } from "@/components/app/Money";
 import { supabase } from "@/integrations/supabase/client";
-import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, useExpensesWithPending, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, useExpensesWithPending, useLocalPendingPayments, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
 import { readLinesMirror } from "@/lib/offline-cache";
 import { moneyListsOnDevice } from "@/lib/paper-account";
@@ -142,7 +142,19 @@ function ReportsBody() {
   const { data: products = [] } = useQuery(productsQuery());
   const { data: settings = EMPTY_SETTINGS } = useQuery(settingsQuery());
   const { data: allPayments = [] } = useQuery(paymentsQuery());
-  const payments = useMemo(() => filterByBranch(allPayments, branchView), [allPayments, branchView]);
+  /**
+   * **كل سند على الجهاز يدخل في الحساب** (٢٤ ديسمبر ٢٠٢٦، ٣٤٥): «إجمالي المحصّل من العملاء» فضل ٣٠
+   * بعد مرتجع كاش ١٥، لأن التقرير كان بيقرا قايمة السندات العامة بس — وسند الصرف اللي رجّع الفلوس
+   * مكتوب على الجهاز. نفس مصدر كشف الحساب: القايمة + سندات الطابور + سندات الجهاز، بمعرّف واحد.
+   */
+  const queuedPayments = usePendingPayments();
+  const localPayments = useLocalPendingPayments();
+  const payments = useMemo(() => {
+    const all = [...allPayments, ...queuedPayments, ...localPayments].filter(
+      (p, i, rows) => rows.findIndex((x) => x.id === p.id) === i,
+    );
+    return filterByBranch(all, branchView);
+  }, [allPayments, queuedPayments, localPayments, branchView]);
   /**
    * «دلوقتي» بتتقري مرة عند فتح الشاشة، وده كمان بيخلي الحدود (اليوم/الشهر) ثابتة والشاشة مفتوحة.
    */
