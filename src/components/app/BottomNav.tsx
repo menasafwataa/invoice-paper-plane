@@ -63,6 +63,12 @@ export function BottomNav() {
           <li key={tab.to}>
             <Link
               to={tab.to}
+              /**
+               * **التاب بيفتح على الكل، مش على آخر فلتر** (٢٣ ديسمبر ٢٠٢٦، المراجع ٢٥٩): تاب
+               * الفواتير كان بيفتح بـ`from/to/types` من آخر مرة، فالمستخدم يشوف فواتير النهارده
+               * بس ويافتكر إن دي كل فواتيره.
+               */
+              search={{}}
               activeOptions={{ exact: tab.to === "/" }}
               className="flex flex-col items-center gap-0.5 pt-2 pb-1 text-[11px] text-muted-foreground data-[status=active]:font-semibold data-[status=active]:text-primary"
             >

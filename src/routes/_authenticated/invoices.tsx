@@ -113,6 +113,21 @@ function InvoicesPage() {
   const navigate = useNavigate();
   const { data: settings } = useQuery(settingsQuery());
   const { types: typesParam, from: fromParam, to: toParam, branch: branchParam } = Route.useSearch();
+  /**
+   * **الفلتر بيتقال بمعناه، مش «مفلتر من شاشة تانية»** (٢٣ ديسمبر ٢٠٢٦، المراجع ٢٥٩).
+   *
+   * الشريط ده كان بيقول للمستخدم إن الشاشة اتفلترت من مكان تاني — وهو ما عملش حاجة. والأسوأ إن
+   * اللي داخل من كارت «بيع اليوم» في الرئيسية كان بيفتكر إن دي كل فواتيره. دلوقتي الشريط بيقول
+   * الفلتر اللي شغال فعلًا، وجنبه «مسح الفلتر».
+   */
+  const filterWhat = (): string => {
+    const today = cairoDay(new Date());
+    const day = (key: string) => (key === today ? t("النهارده") : key);
+    if (fromParam && toParam) return fromParam === toParam ? day(fromParam) : t("من {a} إلى {b}", { a: day(fromParam), b: day(toParam) });
+    if (fromParam) return t("من {a}", { a: day(fromParam) });
+    if (toParam) return t("إلى {b}", { b: day(toParam) });
+    return t("نوع محدد");
+  };
   // The newest invoices open the screen instantly; the rest of the history streams in behind it,
   // so search and the CSV export still cover every invoice once it has landed.
   // Not a suspense read: the screen paints from the copy on the device at once and fills in behind
@@ -376,7 +391,7 @@ function InvoicesPage() {
       </div>
       {(typesParam || fromParam || toParam) && (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary-soft p-2.5 text-xs font-semibold text-primary">
-          <span>{t("مفلتر من شاشة تانية — {n} فاتورة", { n: arabicCount(sorted.length, "فاتورة", "فاتورتين", "فواتير") })}</span>
+          <span>{t("فلتر: {what} — {n} فاتورة", { what: filterWhat(), n: arabicCount(sorted.length, "فاتورة", "فاتورتين", "فواتير") })}</span>
           <Link to="/invoices" search={{}} className="shrink-0 underline">{t("مسح الفلتر")}</Link>
         </div>
       )}
