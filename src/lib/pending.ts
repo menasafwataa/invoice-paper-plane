@@ -1856,7 +1856,15 @@ export function useProductsWithPending(): Product[] {
    * isLocalOnly()`، والراية بتتحدد بعد أول رسم — فشاشة تقرا الفواتير وشاشة لأ، ونفس الصنف يطلع
    * **١٨** في الأصناف و**٢٠** في المخزون. `useReadAll` بتقرا من الجهاز على طول (الطابور + الميرور).
    */
-  const savedInvoices = useReadAll<Invoice>("invoices");
+  const deviceInvoices = useReadAll<Invoice>("invoices");
+  /**
+   * **مستندات السيرفر بدل ما الجهاز يبقى فاضي** (٢٤ ديسمبر ٢٠٢٦، ٣٣٩): الحركة كانت بتتحسب من
+   * `useReadAll("invoices")` بس — ولو مرايا الفواتير على الجهاز فاضية، **فاتورة شراء محفوظة مش
+   * بتنزل في الأصناف ولا المخزون** بينما حركة الصنف (اللي بتقرا من القايمة) بتوريها. الشراء اللي
+   * اتزامن مش في الميرور، فبناخد قايمة السيرفر زي ما هي لما الجهاز ما يكونش عنده حاجة.
+   */
+  const serverInvoicesForStock = useQuery(invoicesQuery());
+  const savedInvoices = deviceInvoices.length > 0 ? deviceInvoices : ((serverInvoicesForStock.data ?? []) as Invoice[]);
   const queuedIds = useMemo(() => new Set(queue.map((q) => q.localId)), [queue]);
   // لحظة كل عدّ معتمد: الرصيد المعروض بيبدأ منها، والمستندات اللي بعدها بس هي اللي بتتحرك عليه.
   const countTimes = useCountTimes(storedUserId());
