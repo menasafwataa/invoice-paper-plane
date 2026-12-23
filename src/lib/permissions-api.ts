@@ -11,7 +11,7 @@
  * لسه شغال. كل كتابة هنا بترمي الخطأ، والشاشة بتقوله.
  */
 import { supabase } from "@/integrations/supabase/client";
-import { storedUserId } from "./auth-session";
+import { isLocalSession, storedUserId } from "./auth-session";
 import { roleOf, type Role } from "./permissions";
 import { roleOnDevice } from "./rep-scope";
 import {
@@ -81,6 +81,15 @@ export function permissionStateOnDevice(
   userId: string | null | undefined,
   key: string,
 ): PermissionState {
+  /**
+   * **اللي عمل حسابه على الجهاز ده هو مالكه** (٢٣ ديسمبر ٢٠٢٦، المراجع ٢٦١).
+   *
+   * المستخدم المحلي (`local-…`) مالوش صف على السيرفر ولا دور ينزل منه، فكل مفتاح كان بيرجع
+   * «مش معروف» ⇒ المخزون والحسابات والتقارير والإعدادات كلهم مقفولين بـ«الصلاحيات لسه ما نزلتش».
+   * يعني واحد نزّل البرنامج من أمازون وماعندوش نت مش قادر يعمل صنف ولا عميل — وعد «شغال من غير
+   * نت» بيتضرب في نصه. صلاحيات المالك بتتولّد على الجهاز، مش تتنزّل.
+   */
+  if (isLocalSession(userId)) return "allowed";
   if (!userId) return "unknown";
   return permissionState(readPermissionCache(userId), deviceRole(userId), key);
 }
