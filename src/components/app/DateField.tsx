@@ -56,10 +56,12 @@ export function DateField({ value, onChange, mode = "date", id, className, wrapp
   };
 
   const parts = (value || "").split("-");
+  // الشهر بيتكتب بالعربي «ديسمبر 2026»، مش «2026/12» (٢٣ ديسمبر ٢٠٢٦): التقارير كانت بتعرض
+  // الشهر بشكل واليوم بشكل تاني في نفس البرنامج. اليوم فضل 23/12/2026 — رقم رقم — والشهر اسمه.
   const shown =
     mode === "month"
       ? parts[0] && parts[1]
-        ? `${parts[0]}/${parts[1]}`
+        ? new Date(Number(parts[0]), Number(parts[1]) - 1, 1).toLocaleDateString("ar-EG-u-nu-latn", { month: "long", year: "numeric" })
         : ""
       : parts[0] && parts[1] && parts[2]
         ? `${parts[2]}/${parts[1]}/${parts[0]}`
@@ -86,7 +88,7 @@ export function DateField({ value, onChange, mode = "date", id, className, wrapp
           overlayClassName,
         )}
       >
-        <span className="min-w-0 flex-1 truncate">{shown || (mode === "month" ? "شهر/سنة" : "يوم/شهر/سنة")}</span>
+        <span dir={mode === "month" ? "rtl" : "ltr"} className="min-w-0 flex-1 truncate">{shown || (mode === "month" ? "شهر/سنة" : "يوم/شهر/سنة")}</span>
         <CalendarDays className="size-4 shrink-0 opacity-70" />
       </div>
       <Input
