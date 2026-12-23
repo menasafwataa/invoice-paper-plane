@@ -13,6 +13,19 @@ export const CURRENCY_CODES = [
   "CAD", "AUD", "NZD", "BRL", "MXN", "ARS", "COP", "CLP", "NGN", "KES", "ETB", "GHS", "ZAR", "XOF", "XAF",
 ] as const;
 
+/**
+ * كود العملة من رمزها المحفوظ.
+ *
+ * حسابات قديمة عندها الرمز «ج.م» من غير كود، فقايمة «نوع العملة» كانت تفضل فاضية («اختار العملة»)
+ * والرمز متسجل جنبها — تناقض بيوهم المستخدم إنه مختارش (٢٣ ديسمبر ٢٠٢٦).
+ */
+export function codeForSymbol(symbol: string): string {
+  const want = String(symbol ?? "").trim();
+  if (!want) return "";
+  const hit = CURRENCY_CODES.find((c) => defaultCurrencySymbol(c) === want);
+  return hit ?? "";
+}
+
 export function currencyName(code: string): string {
   try {
     return new Intl.DisplayNames([getLocale()], { type: "currency" }).of(code) ?? code;

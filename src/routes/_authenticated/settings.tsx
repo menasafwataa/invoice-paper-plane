@@ -110,8 +110,8 @@ import { userMessage } from "@/lib/user-error";
 import { supabase } from "@/integrations/supabase/client";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
-import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
-import { formatMoney, formatDateLong, formatDateTime } from "@/lib/format";
+import { CURRENCY_CODES, currencyName, defaultCurrencySymbol, codeForSymbol } from "@/lib/currencies";
+import { formatDateLong, formatDateTime } from "@/lib/format";
 import { buildInfo, buildTimeLabel } from "@/lib/build-info";
 import { FACEBOOK_PAGE_URL } from "@/lib/about";
 import { NumberField } from "@/components/app/NumberField";
@@ -695,7 +695,7 @@ function SettingsPageBody() {
   // على الجهاز مش على السيرفر: بيتحفظ في localStorage وقت الخروج من الخانة.
   const [phone, setPhone] = useState(s.phone ?? "");
   const [address, setAddress] = useState(s.address ?? "");
-  const [currencyCode, setCurrencyCode] = useState(s.currency_code ?? "");
+  const [currencyCode, setCurrencyCode] = useState(s.currency_code ?? codeForSymbol(s.currency ?? ""));
   const [currency, setCurrency] = useState(s.currency ?? "");
   const [countryCode, setCountryCode] = useState(s.whatsapp_country_code ?? "20");
   const [footer, setFooter] = useState(s.invoice_footer ?? "");
@@ -1130,7 +1130,7 @@ function SettingsPageBody() {
                 </Field>
                 <Field label={t("مثال")}>
                   <p className="flex h-10 items-center rounded-md bg-secondary px-3 text-sm font-semibold">
-                    {formatMoney(1250.5)} {currency}
+                    1,250.50 {currency}
                   </p>
                 </Field>
               </div>
@@ -1388,7 +1388,7 @@ function SettingsPageBody() {
             <Section
               icon={<Printer className="size-5 text-info" />}
               title={t("الطباعة")}
-              hint={t("مقاس الورق للطباعة وملفات PDF (يُحفظ على هذا الجهاز)")}
+              hint={t("مقاس الورق للطباعة وملفات PDF (بيتحفظ على الجهاز ده)")}
             >
               <div className="grid grid-cols-3 gap-2">
                 {PAPERS.map((p) => (

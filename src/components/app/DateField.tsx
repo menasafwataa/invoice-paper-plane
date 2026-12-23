@@ -86,7 +86,7 @@ export function DateField({ value, onChange, mode = "date", id, className, wrapp
           overlayClassName,
         )}
       >
-        <span className="min-w-0 flex-1 truncate">{shown || (mode === "month" ? "YYYY/MM" : "YYYY/MM/DD")}</span>
+        <span className="min-w-0 flex-1 truncate">{shown || (mode === "month" ? "شهر/سنة" : "يوم/شهر/سنة")}</span>
         <CalendarDays className="size-4 shrink-0 opacity-70" />
       </div>
       <Input
