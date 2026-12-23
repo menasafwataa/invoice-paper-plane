@@ -176,10 +176,11 @@ function ProductsPageBody() {
       seen.add(doc.id);
       for (const [pid, d] of invoiceDeltas(doc)) queuedDelta.set(pid, (queuedDelta.get(pid) ?? 0) + d);
     }
-    const base = productsWithPending.map((p) => ({
-      ...p,
-      qty: (Number(p.qty) || 0) - (queuedDelta.get(p.id) ?? 0),
-    }));
+    // **القايمة الجاية من الهوك هي الرصيد المخزّن زي ما هو** (مقاس على الشاشة: ٥ والطابور فيه −٦،
+    // والقايمة فضلت ٥) — يعني أثر الطابور مش مطبّق عليها، فما فيش حاجة تتشال. بنضيف أثر كل المستندات
+    // مرة واحدة بس.
+    void queuedDelta;
+    const base = productsWithPending.map((p) => ({ ...p, qty: Number(p.qty) || 0 }));
     const stockQty = documentStockMap(base, docs);
     return base.map((p) => ({ ...p, qty: stockQty.get(p.id) ?? p.qty }));
   }, [productsWithPending, savedDocs, queueDocs]);
