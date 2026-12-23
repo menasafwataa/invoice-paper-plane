@@ -1464,13 +1464,14 @@ export function reportHtml(
   const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
   const day = new Date();
   const p2 = (n: number) => String(n).padStart(2, "0");
-  const stamp = cairoStamp(day);
   const body = rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td class="money">${escapeHtml(v)}</td></tr>`).join("");
-  const sub = contact ? escapeHtml(contact) : escapeHtml(currency);
+  // **سطر تحت اسم المتجر لازم يقول حاجة**: لما مفيش تليفون ولا عنوان كان بيفضل «ج.م» لوحدها
+  // تحت الاسم — رقم من غير رقم (٢٣ ديسمبر ٢٠٢٦).
+  const sub = contact ? escapeHtml(contact) : "";
   return `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
     <div class="id"><div class="who"><div class="store">${escapeHtml(storeName)}</div><div class="sub">${sub}</div></div>${logo}</div>
     <div class="title">${t("تقرير")} — ${escapeHtml(period)}</div>
-    <div class="kv"><div class="k">${t("التاريخ")}</div><div class="v"><span style="direction:ltr;unicode-bidi:isolate">${stamp}</span></div></div>
+    <div class="kv"><div class="k">${t("التاريخ")}</div><div class="v">${pstamp(day)}</div></div>
     <table><thead><tr><th>${t("البيان")}</th><th style="width:${narrowPaper() ? 64 : 120}px">${t("القيمة")}</th></tr></thead><tbody>${body}</tbody></table>
     ${footer ? `<div class="ft">${escapeHtml(footer)}</div>` : ""}
   </div>`;

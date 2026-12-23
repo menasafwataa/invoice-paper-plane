@@ -611,7 +611,9 @@ function ProductsPageBody() {
           <FolderPlus className="inline size-3.5" /> {t("قسم")}
         </button>
       </div>
-      <div className="mt-3 space-y-2">
+      {/* **آخر كارت مش تحت شريط التنقّل** (٢٣ ديسمبر ٢٠٢٦): القايمة كانت بتخلص عند الشريط السفلي،
+          فآخر صنف كان بيتقطع وما بيتضغطش. pb-24 مساحة الشريط. */}
+      <div className="mt-3 space-y-2 pb-24">
         {windowOf(shown, shownCount).map((p) => {
           const alert = stockAlert(p);
           return (
