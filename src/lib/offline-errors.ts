@@ -450,7 +450,7 @@ export function invoiceSendProblem(e: unknown): string {
     [/violates foreign key|23503/i, "الفاتورة مربوطة بحاجة مش موجودة على السيرفر (مخزن أو عميل)"],
     [/violates check constraint|not-null constraint|null value in column|23502/i, "فيه خانة ناقصة أو قيمة مش مقبولة في الفاتورة"],
     [/duplicate key|23505/i, "الفاتورة متسجلة قبل كده على السيرفر"],
-    [/could not find the function|does not exist|42883|PGRST202/i, "دالة حفظ الفاتورة لسه مش متسطبة على السيرفر — محتاجة ملف SQL"],
+    [/could not find the function|does not exist|42883|PGRST202/i, "حفظ الفاتورة لسه مش جاهز على السيرفر — كلّم الدعم"],
     [/PGRST204|column .* does not exist/i, "فيه خانة في الفاتورة لسه مش موجودة على السيرفر"],
     [NETWORK_WORDS, "مستنية النت — هتتبعت لوحدها"],
     [/abort/i, "مستنية النت — هتتبعت لوحدها"],

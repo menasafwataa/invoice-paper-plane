@@ -90,7 +90,9 @@ function describeError(where: string, err: unknown): Error {
 function commitError(where: string, err: unknown): Error {
   const e = err as { code?: string; message?: string };
   if (e?.code === "PGRST202" || e?.code === "42883" || /could not find the function|does not exist/i.test(e?.message ?? "")) {
-    return new Error("لازم تشغّل ملف الـ SQL الجديد (commit_legacy_chunk) في محرر Supabase الأول، وبعدها كمّل الاستيراد.");
+    // اسم الدالة والملف في الكونسول بس: صاحب المحل مش هيفتح محرر SQL.
+    console.warn("[legacy] commit_legacy_chunk", e?.code, e?.message);
+    return new Error("الاستيراد لسه مش جاهز — كلّم الدعم.");
   }
   // **رسالة القاعدة الإنجليزية ما توصلش للمستخدم**: تصادم أرقام الفواتير كان بيطلع
   // `duplicate key value violates unique constraint "invoices_company_number"` بالإنجليزي

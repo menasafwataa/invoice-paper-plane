@@ -156,7 +156,7 @@ function UncostedPageBody() {
       </p>
       {costFill.status === "missing" ? (
         <p className="mt-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold leading-relaxed text-destructive">
-          {t("تصليح التكلفة مش شغال دلوقتي: قاعدة البيانات محتاجة ملف SQL. لحد ما يتشغّل، سعر الشراء اللي بتسجّله على الصنف مش هيوصل للبنود القديمة.")}
+          {t("تصليح التكلفة لسه مش جاهز — كلّم الدعم. لحد ما يجهز، سعر الشراء اللي بتسجّله على الصنف مش هيوصل للبنود القديمة.")}
         </p>
       ) : costFill.status === "stuck" && costFill.remaining > 0 ? (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
