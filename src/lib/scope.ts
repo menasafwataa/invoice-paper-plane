@@ -79,6 +79,32 @@ export function cacheScope(userId: string | null): string {
   return readStored(userId)?.company_id ?? "none";
 }
 
+/**
+ * **الفرع الافتراضي بيتولّد على الجهاز** (٢٣ ديسمبر ٢٠٢٦، المراجع: «الفرع مش معروف على الجهاز»).
+ *
+ * المستخدم اللي عمل حسابه على الجهاز ده مالوش صفوف على السيرفر، فالنطاق فضل فاضي ⇒ كل شاشة تقول
+ * «الفرع اللي شغال فيه مش معروف على الجهاز، فالأرقام لكل الفروع». ده كلام بيقول لصاحب المحل إن
+ * برنامجه ناقص، وهو مش ناقص: شركة واحدة وفرع واحد، والاتنين على الجهاز.
+ *
+ * الدالة دي بتكتب الشركة والفرع المحليين مرة واحدة وقت إنشاء الحساب المحلي. صفر نداء سيرفر.
+ */
+export function seedLocalScope(userId: string): { companyId: string; branchId: string } {
+  const companyId = `local-company-${userId.replace(/^local-/, "")}`;
+  const branchId = `local-branch-main`;
+  try {
+    localStorage.setItem(KEY(userId), JSON.stringify({ company_id: companyId, branch_id: branchId } satisfies StoredScope));
+    localStorage.setItem(
+      BRANCHES_KEY(userId),
+      JSON.stringify({ [companyId]: [{ id: branchId, name: "الفرع الرئيسي", is_default: true }] }),
+    );
+  } catch {
+    /* جهاز رافض التخزين: الشاشات هتقول «مش معروف» — أحسن من إنها تكدب */
+  }
+  memo = null;
+  memoUser = null;
+  return { companyId, branchId };
+}
+
 /** The company on screen right now, or null before the shell resolved it. */
 export function activeCompanyId(): string | null {
   return sessionUser ? (readStored(sessionUser)?.company_id ?? null) : null;
