@@ -455,6 +455,12 @@ function AppLayout() {
   const [pendingMoves, setPendingMoves] = useState(0);
   // المستندات المرفوضة: الشريط بتاعها ثابت مش بيختفي (مينا، ١٧ ديسمبر — كان بيدوس بعد ما اختفى).
   const [refusedDocs, setRefusedDocs] = useState(0);
+  /**
+   * **رقم واحد للطابور** (٢٣ ديسمبر ٢٠٢٦): الكارت في الرئيسية كان بيعدّ **كل** الطابور، والبَانَر
+   * كان بيعدّ **المرفوض** بس — فرقمين لنفس الحاجة على شاشتين، واللي بيقرا يفتكر إن في غلط.
+   * البَانَر بقى بيعرض **إجمالي الطابور** زي الكارت بالحرف؛ مين مرفوض منهم تفصيل جوه النافذة.
+   */
+  const [pendingTotal, setPendingTotal] = useState(0);
   // الحساب المقفول: المسح بيحصل مرة واحدة، أو أول ما الطابور يفضى لو كان فيه شغل وقت القفل.
   const lockedWipe = useRef(false);
   const [showPendingWrites, setShowPendingWrites] = useState(false);
@@ -698,6 +704,7 @@ function AppLayout() {
       setPendingEdits(waitingEdits());
       setPendingMoves(waitingMoves());
       setRefusedDocs(refused());
+      setPendingTotal(countPendingDocuments(readQueue(user.id), readWrites(user.id)));
       // **الطابور فضى**: النسخة اللي مستنية مسح بتتمسح فورًا، من غير ما تستنى فتحة تانية
       // (قرار المنسّق، ٢٠ ديسمبر ٢٠٢٦).
       if (readQueue(user.id).length === 0 && readWrites(user.id).length === 0) {
@@ -1231,7 +1238,7 @@ function AppLayout() {
                 مستندات فواتير بس — والعدّاد بيقول عدد التغييرات.
               */}
               {t("{n} تغيير لسه ما اترفعش — اضغط تشوف السبب", {
-                n: arabicCount(refusedDocs, "تغيير", "تغييرين", "تغييرات"),
+                n: arabicCount(pendingTotal, "تغيير", "تغييرين", "تغييرات"),
               })}
             </span>
             <span className="shrink-0 rounded-lg bg-white/30 px-2 py-1 text-[11px]">{t("افتح")}</span>
