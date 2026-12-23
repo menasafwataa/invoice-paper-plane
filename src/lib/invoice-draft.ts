@@ -137,8 +137,13 @@ export function hasInvoiceDraft(invoiceId: string): boolean {
  */
 export function draftTypeMatches(draft: Pick<InvoiceDraft, "invoiceType">, screenType: string | null | undefined): boolean {
   const saved = draft?.invoiceType ?? null;
-  if (!saved) return true;
   const screen = screenType ?? "sale";
+  /**
+   * **مسودة بلا نوع = شاشة البيع بس** (٢٣ ديسمبر ٢٠٢٦): `return true` هنا كان معناه إن أي مسودة
+   * قديمة بلا نوع بتتعرض على أي شاشة — فمسودة شراء رجعت كفاتورة بيع. المجهول بيتعامل معاملة
+   * الافتراضي (بيع)، مش معاملة «ينفع في أي حاجة».
+   */
+  if (!saved) return screen === "sale";
   // «بيع» في الشاشة بيتفرّع لنقدي/آجل — والمسودة بتشيل النوع اللي الشاشة كتبته.
   if (screen === "sale") return saved === "sale" || saved === "cash_sale" || saved === "credit_sale";
   return saved === screen;

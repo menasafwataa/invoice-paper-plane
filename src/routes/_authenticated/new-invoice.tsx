@@ -1208,8 +1208,12 @@ function NewInvoice() {
       writeInvoiceDraft({
         version: 1,
         invoiceId: draftKey,
-        // نوع الفاتورة جزء من المسودة: مسودة شراء ما ترجعش بيع.
-        invoiceType: kind,
+        /**
+         * **المسودة بتسجّل نوعها دايمًا** (٢٣ ديسمبر ٢٠٢٦): `kind` جاي من الرابط، ولو الشاشة
+         * اتفتحت من غير `?type=` كان بيتسجل `null` — والمسودة اللي بلا نوع كانت بتتعرض على **أي**
+         * شاشة، فمسودة شراء رجعت كفاتورة بيع (شكوى مينا). النوع المحلول بيتسجل مش الخام.
+         */
+        invoiceType: kind ?? (isPurchase ? "purchase" : "sale"),
         savedAt: Date.now(),
         items,
         partyName,

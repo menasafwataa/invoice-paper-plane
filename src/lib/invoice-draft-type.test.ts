@@ -24,9 +24,13 @@ describe("نوع المسودة", () => {
     expect(draftTypeMatches({ invoiceType: "credit_sale" }, "sale")).toBe(true);
   });
 
-  it("مسودة قديمة من غير نوع: مقبولة زي الأول (ما نضيّعش شغل قديم)", () => {
+  it("مسودة قديمة من غير نوع: تتعرض على شاشة البيع بس", () => {
+    // **ده كان باج** (٢٣ ديسمبر ٢٠٢٦): `return true` للمسودة اللي بلا نوع كان معناه إنها تتعرض
+    // على أي شاشة — فمسودة شراء اتسجلت بلا نوع (الشاشة اتفتحت من غير `?type=`) رجعت كفاتورة بيع،
+    // وده اللي مينا شافه. الشغل القديم ما بيضيعش: بيفضل ظاهر على شاشة البيع الافتراضية.
     expect(draftTypeMatches({ invoiceType: null }, "sale")).toBe(true);
-    expect(draftTypeMatches({}, "purchase")).toBe(true);
+    expect(draftTypeMatches({}, "sale")).toBe(true);
+    expect(draftTypeMatches({}, "purchase")).toBe(false);
   });
 
   it("مرتجع شراء على شاشة مرتجع شراء: مقبول · وعلى بيع: مرفوض", () => {
