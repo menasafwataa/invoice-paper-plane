@@ -1217,11 +1217,15 @@ export interface Movement {
   unit?: string | null;
 }
 
-export function productMovements(productId: string, invoices: Invoice[]): Movement[] {
+export function productMovements(productId: string, invoices: Invoice[], includeUnapplied = false): Movement[] {
   const rows: Movement[] = [];
   for (const inv of invoices) {
-    // An invoice that never touched the stock (pending or unapplied) is not a stock movement.
-    if (inv.stock_applied === false) continue;
+    /**
+     * **الفاتورة المحلية بتحرّك المخزون فعلاً** (٢٣ ديسمبر ٢٠٢٦): على الجهاز الحفظ ما بيطبّقش الرصيد
+     * (`APPLY_STOCK_ON_SAVE` مقفول)، فكل فاتورة محفوظة عندها `stock_applied: false` — ومعناها هنا
+     * «ما لمستش المخزون» فكانت بتتشال من «داخل/خارج» ومن سلسلة الرصيد، والصنف يفضل صفر.
+     */
+    if (inv.stock_applied === false && !includeUnapplied) continue;
     for (const it of inv.invoice_items ?? []) {
       if (it.product_id !== productId) continue;
       const qty = Number(it.qty);

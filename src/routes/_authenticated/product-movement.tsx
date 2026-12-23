@@ -115,7 +115,7 @@ function ProductMovementBody() {
     // **مفيش لودنج أبدي** (٢٣ ديسمبر ٢٠٢٦، ٢٧٠): أي قراءة بتعدّي ٣ ثواني بتسيب الجدول يظهر فاضي
     // برسالته، بدل سبينر ما بيخلصش. الحارس على الشاشة نفسها، مش على الاستعلام الواحد.
     const loadingMoves = itemInvoices === undefined && !movesFailed && !movesGaveUp;
-    const all = productMovements(selected.id, itemInvoices ?? []);
+    const all = productMovements(selected.id, itemInvoices ?? [], isLocalOnly());
     const win = periodWindow(period);
     // **الكارت بيمشي على نفس سلسلة القايمة**، مش على الفواتير لوحدها: `movementWindow` مش بتعرف
     // صفوف السجل (جرد/تعديل/رصيد أول المدة)، فكان «رصيد أول الفترة» يطلع مساوي للرصيد الحالي

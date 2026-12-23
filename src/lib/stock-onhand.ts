@@ -1,0 +1,67 @@
+import { stockSign } from "./accounting";
+import type { Invoice, InvoiceItem, Product } from "./types";
+
+/**
+ * **رصيد المخزون من المستندات** (٢٣ ديسمبر ٢٠٢٦).
+ *
+ * على الجهاز، `products.qty` بيفضل الرقم اللي اتكتب في فورم الصنف (الرصيد الافتتاحي) لأن كتابة
+ * الرصيد عند الحفظ مقفولة (`APPLY_STOCK_ON_SAVE` في `local-products.ts`) بانتظار موافقة مينا.
+ * الفواتير بتتحفظ لكن الرقم المخزّن ما بيتحركش، فالصنف اللي جاله رصيد افتتاحي ١٠ بيفضل ١٠ بعد بيع ٢،
+ * والصنف اللي ملهوش افتتاحي بيفضل صفر مهما اشتريت — و«خلص من المخزون» بتظهر على صنف مليان.
+ *
+ * الحل هنا: الرقم المعروض = الرصيد المخزّن + صافي حركة كل مستند محفوظ على الجهاز. مفيش أي كتابة:
+ * `products.qty` ما بيتغيّرش، والحقيقة واحدة لأن كل الشاشات بتقرا من الدالة دي.
+ *
+ * المستندات اللي لسه في الطابور **ما بتتحسبش هنا**: `applyPendingStock` في `pending.ts` بتحسبها
+ * بالفعل، وحسابها مرتين معناه رصيد غلط.
+ */
+
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+/** صافي أثر مستند واحد على صنف، بالوحدة الأساسية (كمية × معامل × اتجاه). */
+export function invoiceDeltas(
+  invoice: Pick<Invoice, "invoice_type" | "invoice_items"> | null | undefined,
+): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!invoice) return out;
+  const sign = stockSign(invoice.invoice_type as never);
+  for (const it of (invoice.invoice_items ?? []) as InvoiceItem[]) {
+    const id = it?.product_id;
+    if (!id) continue;
+    const qty = Number(it.qty) || 0;
+    if (!qty) continue;
+    const factor = Number(it.unit_factor) || 1;
+    out.set(id, round3((out.get(id) ?? 0) + sign * qty * factor));
+  }
+  return out;
+}
+
+/** صافي حركة كل الأصناف من المستندات المحفوظة على الجهاز، مع استثناء اللي في الطابور. */
+export function savedStockDeltas(
+  invoices: Invoice[],
+  skipIds: Set<string> = new Set(),
+): Map<string, number> {
+  const total = new Map<string, number>();
+  for (const inv of invoices) {
+    if (!inv || skipIds.has(inv.id)) continue;
+    for (const [productId, delta] of invoiceDeltas(inv)) {
+      total.set(productId, round3((total.get(productId) ?? 0) + delta));
+    }
+  }
+  return total;
+}
+
+/** الأصناف برصيدها المعروض: المخزّن + حركة المستندات. الصنف اللي مالهاش حركة يفضل زي ما هو. */
+export function applySavedStock(
+  products: Product[],
+  invoices: Invoice[],
+  skipIds: Set<string> = new Set(),
+): Product[] {
+  const deltas = savedStockDeltas(invoices, skipIds);
+  if (deltas.size === 0) return products;
+  return products.map((p) => {
+    const delta = deltas.get(p.id);
+    if (delta === undefined) return p;
+    return { ...p, qty: round3((Number(p.qty) || 0) + delta) };
+  });
+}

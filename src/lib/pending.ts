@@ -10,6 +10,8 @@ import { numberTail } from "./invoice-order";
 import { cairoDay } from "./cairo-time";
 import { readOfflineEntry } from "./offline-cache";
 import { readPaymentSync, voucherRowsNotInList } from "./local-payments";
+import { applySavedStock } from "./stock-onhand";
+import { isLocalOnly } from "./local-only";
 import {
   invoiceStockMovements,
   productDeltas,
@@ -1798,16 +1800,30 @@ export function useProductsWithPending(): Product[] {
   const queue = usePendingQueue();
   const pending = useMemo(() => pendingAsInvoices(queue), [queue]);
   const writes = usePendingWrites();
+  /**
+   * **الفواتير المحفوظة على الجهاز بتحرّك الرصيد** (٢٣ ديسمبر ٢٠٢٦): الحفظ ما بيكتبش `products.qty`
+   * (الكتابة مقفولة بانتظار موافقة مينا)، فالصنف اللي اتباع منه ٢ كان بيفضل رصيده زي ما هو.
+   * الرقم المعروض بقى = المخزّن + حركة المستندات المحفوظة (`stock-onhand.ts`)، ولو لسه في الطابور
+   * فـ`applyPendingStock` بتحسبه — عشان كده اللي في الطابور بيتستثنى هنا.
+   */
+  const { data: savedInvoices } = useQuery({ ...invoicesQuery(), enabled: isLocalOnly() });
+  const queuedIds = useMemo(() => new Set(queue.map((q) => q.localId)), [queue]);
   return useMemo(
     () =>
       applyPendingSalePrices(
         applyPendingCategoryMoves(
-          applyPendingStops(mergePendingProducts(applyPendingStock(data, pending, writes, queue), pendingAsProducts(writes)), pendingStops(writes)),
+          applyPendingStops(
+            mergePendingProducts(
+              applySavedStock(applyPendingStock(data, pending, writes, queue), savedInvoices ?? [], queuedIds),
+              pendingAsProducts(writes),
+            ),
+            pendingStops(writes),
+          ),
           pendingCategoryMoves(writes),
         ),
         pendingSalePrices(writes),
       ),
-    [data, pending, writes, queue],
+    [data, pending, writes, queue, savedInvoices, queuedIds],
   );
 }
 
