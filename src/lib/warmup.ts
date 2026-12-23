@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { fillInvoiceItemsMirror } from "@/lib/backup";
 import { isLocalOnly } from "./local-only";
 import { isCancellation, isOfflineNow, lastAbortReason } from "./offline-errors";
 import { useSyncExternalStore } from "react";
@@ -196,6 +197,18 @@ export const WARM_STEPS: WarmStep[] = [
       setWarmDetail(total > 0 ? `بنود الفواتير — ${rows} / ${total}` : `بنود الفواتير — ${rows}`);
     });
     if (!saved) throw new Error(`lines mirror not saved — ${lastLinesMirrorError() ?? "السبب غير مسجل"}`);
+    /**
+     * **وباقي البنود كلها، مرة واحدة** (٢٣ ديسمبر ٢٠٢٦، مينا: «البرنامج اللي مش بيفتح فاتورة قديمة
+     * من غير نت مش محلي»). `warmLinesMirror` بتحفظ نافذة سنة، والميرور بيحفظ بنود الفواتير اللي
+     * اتفتحت. هنا بنكمّل **كل** البنود من السيرفر صفحة ورا صفحة (بلا سقف) وبتتخزن على الجهاز،
+     * فبعد كده مفيش سؤال للسيرفر: لا في فتح فاتورة قديمة، ولا في النسخة الاحتياطية.
+     */
+    const filled = await fillInvoiceItemsMirror((rows, total) => {
+      setWarmDetail(total > 0 ? `بنود كل الفواتير — ${rows} / ${total}` : `بنود كل الفواتير — ${rows}`);
+    }).catch(() => null);
+    if (filled && filled.rows < filled.expected) {
+      throw new Error(`invoice items incomplete — ${filled.rows} / ${filled.expected}`);
+    }
   }, covers: [] },
 ];
 

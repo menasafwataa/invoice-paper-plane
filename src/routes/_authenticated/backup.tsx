@@ -8,7 +8,7 @@ import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, R
 import {
   backupFile,
   deviceBackupFile,
-  fillInvoiceItemsMirror,
+  readItemsCoverage,
   repBackupFile,
   repOmittedCount,
   type BackupProgress,
@@ -292,15 +292,16 @@ function BackupPageBody() {
        * اللي اتفتحت بس (٢٠٠٠ من ١٠٧٣٤ في نسخة مينا). هنا بنكمّل الباقي من السيرفر صفحة ورا صفحة،
        * والشاشة بتقول «بنجهّز البنود». لو النت قطع، الملف بيطلع بالناقص والميتا بتقول الرقم.
        */
-      let itemsExpected = 0;
-      if (!isLocalOnly()) {
-        onProgress({ table: t("بنود الفواتير"), rows: 0, tablesDone: 0, tablesTotal: 0 });
-        const filled = await fillInvoiceItemsMirror((rows, expected) =>
-          onProgress({ table: t("بنود الفواتير"), rows, tablesDone: 0, tablesTotal: 0 }),
-        ).catch(() => null);
-        itemsExpected = filled?.expected ?? 0;
+      /**
+       * **النسخة ما بتنزّلش حاجة** (٢٣ ديسمبر ٢٠٢٦، مينا: «نسخة بتفشل من غير نت مش نسخة»). البنود
+       * بتتنزّل في مسار التنزيل الأساسي (`warmup`). هنا بنقرا التغطية من الجهاز: لو لسه ناقصة،
+       * الشاشة تقول «جرّب بعد شوية» بدل ما تلمس السيرفر أو تدّعي الكمال.
+       */
+      const coverage = readItemsCoverage(user?.id);
+      if (!isLocalOnly() && !coverage.complete) {
+        throw new Error(t("البنود لسه بتتنزّل — جرّب بعد شوية"));
       }
-      return deviceBackupFile(onProgress, itemsExpected);
+      return deviceBackupFile(onProgress, coverage.expected);
     },
     [repScope, user?.id],
   );

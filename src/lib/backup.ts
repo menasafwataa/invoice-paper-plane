@@ -925,6 +925,21 @@ export async function backupFile(onProgress?: (p: BackupProgress) => void): Prom
  * has never downloaded is named in `missing` — the file is then marked short and the screen says so
  * instead of handing him a copy that looks complete.
  */
+/** تغطية البنود على الجهاز من العلامة المحلية — بلا أي سؤال للسيرفر. */
+export function readItemsCoverage(uid: string | null | undefined): { expected: number; rows: number; complete: boolean } {
+  if (!uid || typeof localStorage === "undefined") return { expected: 0, rows: 0, complete: false };
+  try {
+    const raw = localStorage.getItem(`items-coverage:v1:${uid}`);
+    if (!raw) return { expected: 0, rows: 0, complete: false };
+    const parsed = JSON.parse(raw) as { expected?: number; rows?: number };
+    const expected = Number(parsed.expected ?? 0);
+    const rows = Number(parsed.rows ?? 0);
+    return { expected, rows, complete: expected > 0 && rows >= expected };
+  } catch {
+    return { expected: 0, rows: 0, complete: false };
+  }
+}
+
 /**
  * **كل بنود الفواتير على الجهاز، مش اللي اتفتحت بس** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤).
  *
@@ -958,6 +973,14 @@ export async function fillInvoiceItemsMirror(
     }
     onProgress?.(byId.size, Math.max(expected, byId.size));
     if (data.length < 1000) break;
+  }
+  // العلامة بتتخزن على الجهاز: النسخة بتقراها من غير أي سؤال للسيرفر.
+  try {
+    if (uid) {
+      localStorage.setItem(`items-coverage:v1:${uid}`, JSON.stringify({ expected: Math.max(expected, byId.size), rows: byId.size, at: Date.now() }));
+    }
+  } catch {
+    /* العلامة مساعدة */
   }
   if (uid && byId.size > before) {
     await writeOfflineEntryOnly(uid, "invoice_items", {

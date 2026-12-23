@@ -36,11 +36,23 @@ export function invoiceDeltas(
   return out;
 }
 
+/**
+ * **نتيجة الحركة بتتحفظ على القايمة نفسها** (٢٣ ديسمبر ٢٠٢٦، الأداء): على حساب فيه ١٠٧٣٤ فاتورة،
+ * جمع حركة كل المستندات بيتعمل على الـmain thread في كل رندر — فشاشة «تعديل» و«فاتورة بعد الحفظ»
+ * بتتأخر. القايمة اللي بترجع من `useQuery` هي نفس المرجع لحد ما تتحدّث، فالتخزين عليها آمن:
+ * نفس القايمة = نفس النتيجة، ومن غير أي حساب تاني.
+ */
+const deltaCache = new WeakMap<object, Map<string, number>>();
+
 /** صافي حركة كل الأصناف من المستندات المحفوظة على الجهاز، مع استثناء اللي في الطابور. */
 export function savedStockDeltas(
   invoices: Invoice[],
   skipIds: Set<string> = new Set(),
 ): Map<string, number> {
+  if (skipIds.size === 0) {
+    const hit = deltaCache.get(invoices);
+    if (hit) return hit;
+  }
   const total = new Map<string, number>();
   for (const inv of invoices) {
     if (!inv || skipIds.has(inv.id)) continue;
@@ -48,6 +60,7 @@ export function savedStockDeltas(
       total.set(productId, round3((total.get(productId) ?? 0) + delta));
     }
   }
+  if (skipIds.size === 0) deltaCache.set(invoices, total);
   return total;
 }
 
