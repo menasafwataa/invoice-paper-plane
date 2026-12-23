@@ -4075,7 +4075,7 @@ function NewInvoice() {
                     onClick={() => setPayOpen(true)}
                     disabled={saving}
                   >
-                    <Wallet className="size-5" /> {t("دفع")}
+                    <Wallet className="size-5" /> {isReturnType ? t("ردّ كاش") : t("دفع")}
                   </Button>
                 )}
               </div>
@@ -4111,7 +4111,7 @@ function NewInvoice() {
                       onClick={() => setPayOpen(true)}
                       disabled={saving}
                     >
-                      <Wallet className="size-5" /> {t("دفع")}
+                      <Wallet className="size-5" /> {isReturnType ? t("ردّ كاش") : t("دفع")}
                     </Button>
                   )}
                 </div>
@@ -4122,7 +4122,7 @@ function NewInvoice() {
                 onClick={() => setPayOpen(true)}
                 disabled={saving}
               >
-                <Wallet className="size-5" /> {t("دفع")}
+                <Wallet className="size-5" /> {isReturnType ? t("ردّ كاش") : t("دفع")}
               </Button>
             ) : (
               <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
@@ -4139,7 +4139,7 @@ function NewInvoice() {
                   size="icon"
                   variant="outline"
                   className="size-11 rounded-xl"
-                  aria-label={t("دفع")}
+                  aria-label={isReturnType ? t("ردّ كاش") : t("دفع")}
                   onClick={goCollect}
                   disabled={saving}
                 >
@@ -4218,10 +4218,14 @@ function NewInvoice() {
             <ToolButton label={t("استعلام سعر")} onClick={() => setLookupOpen(true)}>
               <Search className="size-5" />
             </ToolButton>
-            {/* One action, not two: these lines, carried into another new invoice. */}
-            <ToolButton label={t("نسخ لفاتورة")} onClick={copyLines}>
-              <Copy className="size-5" />
-            </ToolButton>
+            {/* One action, not two: these lines, carried into another new invoice.
+                **مش على مرتجع** (٢٣ ديسمبر ٢٠٢٦): المرتجع مابيتنسخش في فاتورة، والزرار كان بيوعد
+                بحاجة مالهاش معنى في الشاشة اللي هو فيها. */}
+            {!isReturnType && (
+              <ToolButton label={t("نسخ لفاتورة")} onClick={copyLines}>
+                <Copy className="size-5" />
+              </ToolButton>
+            )}
           </div>
         </div>
       </div>
