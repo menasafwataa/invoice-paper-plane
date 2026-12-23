@@ -482,6 +482,12 @@ function AppLayout() {
   // الحساب المقفول: المسح بيحصل مرة واحدة، أو أول ما الطابور يفضى لو كان فيه شغل وقت القفل.
   const lockedWipe = useRef(false);
   const [showPendingWrites, setShowPendingWrites] = useState(false);
+  /**
+   * **الشريط الأحمر بيتقفل** (٢٣ ديسمبر ٢٠٢٦، مينا: «قاعد على كل الشاشات ومفيش طريقة تقفله»).
+   * الدوس على الشريط بيفتح قايمة المستندات المعلقة (زي الأول)، وعلامة × بتخفيه لبقية الجلسة —
+   * الشريط اللي مفيش منه مخرج بيغطّي شغل ويضايق من غير فايدة.
+   */
+  const [pendingBannerHidden, setPendingBannerHidden] = useState(false);
   // Each staleness notice says its piece once per change: two seconds, a fade, and gone.
   const offlineNotice = useTransientNotice(!online);
   const pendingNotice = useTransientNotice(pending > 0 || pendingMoves > 0 || pendingEdits > 0);
@@ -1245,7 +1251,7 @@ function AppLayout() {
         {/* **مفيش شريط أحمر في الوضع المحلي** (٢٠ ديسمبر ٢٠٢٦): الشركة ذات المستخدم الواحد مفيش فيها
             إرسال، فمفيش «مستند مش بيتبعت». الشريط ده كان لسه بيظهر في الشل بعد ما اتشال من شاشة
             الفواتير. */}
-        {refusedDocs > 0 && !isLocalOnly() && (
+        {refusedDocs > 0 && !isLocalOnly() && !pendingBannerHidden && (
           <button
             type="button"
             onClick={() => setShowPendingWrites(true)}
@@ -1267,6 +1273,16 @@ function AppLayout() {
               })}
             </span>
             <span className="shrink-0 rounded-lg bg-white/30 px-2 py-1 text-[11px]">{t("افتح")}</span>
+          </button>
+        )}
+        {refusedDocs > 0 && !isLocalOnly() && !pendingBannerHidden && (
+          <button
+            type="button"
+            aria-label={t("إخفاء الشريط")}
+            onClick={() => setPendingBannerHidden(true)}
+            className="mx-auto -mt-1 mb-2 block text-[11px] font-semibold text-muted-foreground underline"
+          >
+            {t("إخفاء الشريط")}
           </button>
         )}
         <Outlet />

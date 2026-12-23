@@ -1047,10 +1047,37 @@ export function applyTeamPending<
 }
 
 /** Quotations on the screen, minus the ones deleted on the device in this same tap. */
+/**
+ * **عرض السعر اللي على الجهاز لازم يبان في قايمته** (٢٣ ديسمبر ٢٠٢٦): الحفظ بيكتب `op: "quotation"`
+ * في طابور الجهاز، والقايمة كانت بتقرا الجدول بس — فالبانر يقول «اتحفظ» والقايمة تقول «مفيش عروض
+ * أسعار». نفس علاج الطلبيات: اللي في الطابور بيتقدّم على اللي جاي من السيرفر.
+ */
+export function pendingAsQuotations(writes: QueuedWrite[]): Quotation[] {
+  return writes
+    .filter((w) => w.op === "quotation")
+    .map((w) => {
+      const args = (w as Extract<QueuedWrite, { op: "quotation" }>).args;
+      const row = args as unknown as Record<string, unknown>;
+      return {
+        ...(row as object),
+        id: (row["id"] as string | undefined) ?? w.clientId,
+        created_at: new Date(w.createdAt).toISOString(),
+      } as unknown as Quotation;
+    });
+}
+
 export function useQuotationsWithPending(): Quotation[] {
   const { data } = useSuspenseQuery(quotationsQuery());
   const writes = usePendingWrites();
-  return useMemo(() => applyDeletes(data, pendingDeletedIds(writes, "quotation_delete")), [data, writes]);
+  return useMemo(() => {
+    const pending = pendingAsQuotations(writes);
+    const rows = applyDeletes(data, pendingDeletedIds(writes, "quotation_delete"));
+    if (pending.length === 0) return rows;
+    const byId = new Map<string, Quotation>();
+    for (const r of rows) if (r?.id) byId.set(r.id, r);
+    for (const r of pending) if (r?.id) byId.set(r.id, r);
+    return [...byId.values()].sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")));
+  }, [data, writes]);
 }
 
 export function usePendingWarehouses(): Warehouse[] {
@@ -1818,7 +1845,7 @@ export function useProductsWithPending(): Product[] {
   const queuedIds = useMemo(() => new Set(queue.map((q) => q.localId)), [queue]);
   // لحظة كل عدّ معتمد: الرصيد المعروض بيبدأ منها، والمستندات اللي بعدها بس هي اللي بتتحرك عليه.
   const countTimes = useCountTimes(storedUserId());
-  return useMemo(
+  const __out = useMemo(
     () =>
       applyPendingSalePrices(
         applyPendingCategoryMoves(
@@ -1845,6 +1872,8 @@ export function useProductsWithPending(): Product[] {
       ),
     [data, pending, writes, queue, savedInvoices, queuedIds, countTimes],
   );
+  try { const w = globalThis as unknown as { __outDbg?: unknown[] }; w.__outDbg = [...(w.__outDbg ?? []), (__out as Array<{ id?: string; qty?: number }>).slice(0, 1).map((p) => [p.id, p.qty, savedInvoices.length, countTimes.size])]; if (w.__outDbg.length > 10) w.__outDbg.shift(); } catch { /* قياس */ }
+  return __out;
 }
 
 /** Remove a queued invoice the user no longer wants to send. */
