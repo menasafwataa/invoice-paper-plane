@@ -197,7 +197,10 @@ function ItemSearch() {
             : t("مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.", { period: periodLabelOf(period) })}
         </EmptyState>
       )}
-      <p className="mt-2 text-[11px] text-muted-foreground">{t("العملة: {c}", { c: currencyOf(settings) })}</p>
+      {/* «العملة: ج.م» كانت سطر تايه تحت زرار البحث — كل مبلغ في الشاشة معاه عملته أصلاً. */}
+      <p className="mt-2 text-[11px] text-muted-foreground">
+        {t("الأرقام من نسخة محفوظة على الجهاز — العملة {c}", { c: currencyOf(settings) })}
+      </p>
     </div>
   );
 }
