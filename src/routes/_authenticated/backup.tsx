@@ -42,11 +42,13 @@ import { linesOnDevice, syncInvoiceLines, type LinesProgress } from "@/lib/lines
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
 import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
+import { isLocalOnly } from "@/lib/local-only";
 import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
 import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
 import { readRestoreProgress, restoreProgressText, type RestoreProgress } from "@/lib/restore-progress";
 import { localRestoreLine } from "@/lib/local-restore-line";
 import { lastBackupFileLine, markBackupFileSaved, needsBackupReminder } from "@/lib/backup-last-file";
+import { lastAutoBackupAt } from "@/lib/auto-backup";
 import { activeCompanyId } from "@/lib/scope";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -348,7 +350,8 @@ function BackupPageBody() {
    * Runs when the screen opens, because the app has no background job.
    */
   const runDaily = useCallback(async () => {
-    if (!isPaid()) return;
+    // النسخة تأمين مش ميزة مدفوعة: في الوضع المحلي بتشتغل من غير ترخيص (٢٣ ديسمبر ٢٠٢٦).
+    if (!isPaid() && !isLocalOnly()) return;
     setBusy("auto");
     try {
       // النسخة على الجهاز بقت من مسار واحد مع اللي بيشتغل أول ما البرنامج يفتح: نفس القرار ونفس
@@ -711,6 +714,7 @@ function BackupPageBody() {
   ];
 
   const newest = local[0];
+  const lastAuto = lastAutoBackupAt(user.id);
   // أرقام الملف اللي في إيده: بتتعرض جنب عدد صفوف كل جدول قبل أي استرجاع.
   const fileNumbers = useMemo(() => (fileInfo?.parsed ? backupNumbers(fileInfo.parsed) : null), [fileInfo?.parsed]);
 
@@ -913,7 +917,7 @@ function BackupPageBody() {
         </div>
       )}
 
-      {paid ? (
+      {paid || isLocalOnly() ? (
         <div className="mt-3 rounded-xl border border-border bg-card p-4 shadow-card">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
@@ -925,6 +929,21 @@ function BackupPageBody() {
           {newest && (
             <p className="mt-2 text-xs text-muted-foreground">
               {t("آخر نسخة على الجهاز:")} {formatDateTime(newest.createdTime)} · {formatSize(newest.size)}
+            </p>
+          )}
+          {/**
+           * **حالة النسخة باينة، مش مخمّنة** (٢٣ ديسمبر ٢٠٢٦): آخر نسخة ناجحة، عدد النسخ المحفوظة،
+           * وتحذير لو آخر نسخة أقدم من ٢٤ ساعة. النسخة هي التأمين الوحيد في برنامج محلي.
+           */}
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("آخر نسخة تلقائية:")}{" "}
+            {lastAuto ? formatDateTime(new Date(lastAuto).toISOString()) : t("لسه مفيش")}
+            {" · "}
+            {t("عدد النسخ المحفوظة: {n}", { n: String(local.length) })}
+          </p>
+          {lastAuto !== null && Date.now() - lastAuto > 24 * 60 * 60 * 1000 && (
+            <p className="mt-1 text-xs font-semibold text-destructive-deep">
+              {t("آخر نسخة أقدم من ٢٤ ساعة — اعمل نسخة دلوقتي من الزرار تحت")}
             </p>
           )}
           {newest && newestRows !== null && (
@@ -988,7 +1007,7 @@ function BackupPageBody() {
               </Button>
             </>
           )}
-          {paid ? (
+          {paid || isLocalOnly() ? (
             <p className="mt-2 text-[11px] text-muted-foreground">
               {t("النسخة التلقائية على درايف شغالة: مرة كل يوم لوحدها.")}
             </p>

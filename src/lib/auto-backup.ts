@@ -4,6 +4,7 @@ import { draftOpenNow } from "@/lib/launch-log";
 import { backupFile, deviceBackupFile, saveLocalBackup } from "./backup";
 import { driveStatus, uploadToDrive } from "./drive";
 import { isPaid } from "./license";
+import { isLocalOnly } from "./local-only";
 
 /**
  * النسخة الاحتياطية التلقائية على الموبايل.
@@ -111,7 +112,12 @@ let running = false;
 export async function runAutoBackup(userId: string, opts: { now?: number } = {}): Promise<AutoBackupResult> {
   const now = opts.now ?? Date.now();
   const enabled = autoBackupEnabled(userId);
-  const paid = isPaid();
+  /**
+   * **النسخة الاحتياطية مش ميزة مدفوعة — دي تأمين** (٢٣ ديسمبر ٢٠٢٦، مني): البرنامج محلي بالكامل
+   * والنسخة الوحيدة هي التأمين. ربطها بالترخيص معناه صفر نسخ لحد ما يدفع. في الوضع المحلي بتشتغل
+   * من غير ترخيص، و`license.ts` ما اتلمسش.
+   */
+  const paid = isPaid() || isLocalOnly();
   if (!shouldRunAutoBackup({ enabled, paid, lastAt: lastAutoBackupAt(userId), now, running })) {
     return { ran: false, reason: !enabled ? "off" : !paid ? "unpaid" : running ? "running" : "recent" };
   }
