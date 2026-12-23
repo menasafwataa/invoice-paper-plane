@@ -195,7 +195,18 @@ function UncostedPageBody() {
             {t("معروض {a} من {b} — اسحب لتحميل الباقي", { a: String(Math.min(shown, list.length)), b: String(list.length) })}
           </div>
         )}
-        {list.length === 0 && <EmptyState>{t("مفيش أصناف من غير تكلفة في الفترة دي")}</EmptyState>}
+        {list.length === 0 &&
+          (search.trim() ? (
+            // **مفيش نتايج ≠ مفيش أصناف** (٢٣ ديسمبر ٢٠٢٦): نفس عيلة ٢٤٦/٢٤٩.
+            <div className="py-6 text-center">
+              <p className="text-sm text-muted-foreground">{t("مفيش أصناف مطابقة للبحث")}</p>
+              <Button variant="outline" size="sm" className="mt-2" onClick={() => setSearch("")}>
+                {t("مسح البحث")}
+              </Button>
+            </div>
+          ) : (
+            <EmptyState>{t("مفيش أصناف من غير تكلفة في الفترة دي")}</EmptyState>
+          ))}
       </div>
     </div>
   );

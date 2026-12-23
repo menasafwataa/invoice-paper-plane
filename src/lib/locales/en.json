@@ -2186,5 +2186,6 @@
   "الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب المورد. تطبع كده؟": "The previous balance is not saved on this device — the sheet will print “balance unavailable” instead of the supplier account. Print it?",
   "آخر سعر للمورد": "Last supplier price",
   "مفيش نتايج للبحث ده": "No results for this search",
-  "مسح البحث": "Clear the search"
+  "مسح البحث": "Clear the search",
+  "مفيش أصناف مطابقة للبحث": "No items match this search"
 }

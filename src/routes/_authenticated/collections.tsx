@@ -410,7 +410,27 @@ function CollectionsLoaded() {
           </div>
         ))}
         {list.length === 0 &&
-          (notLoaded || localListsMissing ? (
+          (search.trim() ? (
+            /**
+             * **«مفيش نتايج» مش «مفيش مستحقات»** (٢٣ ديسمبر ٢٠٢٦): بحث مش لاقي حاجة كان بيقول
+             * «مفيش مستحقات على العملاء — تمام!» والكارت فوقه لسه بيقول ٧٥١ ج.م مستحقة. اللي
+             * بيقراها يقفل الشاشة فاكر إنه حصّل كل حاجة.
+             */
+            <div className="py-6 text-center">
+              <p className="text-sm text-muted-foreground">{t("مفيش نتايج للبحث ده")}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => {
+                  setSearchInput("");
+                  setSearch("");
+                }}
+              >
+                {t("مسح البحث")}
+              </Button>
+            </div>
+          ) : notLoaded || localListsMissing ? (
             <NotLoadedState what={t("التحصيلات")} queryKey={["party_aging"]} />
           ) : (
             <EmptyState>{isCustomer ? t("مفيش مستحقات على العملاء — تمام!") : t("مفيش مستحقات للموردين — تمام!")}</EmptyState>
