@@ -53,6 +53,11 @@
   --color-warning: var(--warning);
   /* نص التحذير على خلفية فاتحة: `--warning` نفسه لون تعبئة (3.18:1 على الكارت = مش مقروء). */
   --color-warning-deep: var(--warning-deep);
+  --color-primary-fill: var(--primary-fill);
+  --color-destructive-fill: var(--destructive-fill);
+  --color-success-fill: var(--success-fill);
+  --color-warning-fill: var(--warning-fill);
+  --color-info-fill: var(--info-fill);
   --color-warning-foreground: var(--warning-foreground);
   --color-warning-soft: var(--warning-soft);
   --color-info: var(--info);
@@ -115,6 +120,15 @@
   --popover: oklch(0.995 0.003 85);
   --popover-foreground: oklch(0.22 0.03 200);
   --primary: oklch(0.5 0.09 183);
+  /* **لون التعبئة الصلبة** (٢٧٢، ٢٣ ديسمبر ٢٠٢٦): `--primary` و`--success` و`--warning` و`--info`
+     بيستخدموا كمان كنصوص على خلفية فاتحة، فلازم يفضلوا فاتحين. التعبئة اللي عليها كتابة بيضا
+     ليها توكن لوحده، وكل واحد مقاس على ٤٫٥:١ مع الأبيض. */
+  --primary-fill: oklch(0.5 0.09 183);
+  --destructive-fill: oklch(0.575 0.19 27);
+  --success-fill: oklch(0.54 0.14 150);
+  --warning-fill: oklch(0.56 0.14 65);
+  --info-fill: oklch(0.545 0.1 225);
+
   --primary-foreground: oklch(0.99 0.005 180);
   --primary-soft: oklch(0.93 0.04 180);
   --primary-deep: oklch(0.36 0.07 185);
@@ -203,6 +217,15 @@
   --popover: oklch(0.21 0.018 200);
   --popover-foreground: oklch(0.94 0.008 85);
   --primary: oklch(0.62 0.1 183);
+  /* **لون التعبئة الصلبة** (٢٧٢، ٢٣ ديسمبر ٢٠٢٦): `--primary` و`--success` و`--warning` و`--info`
+     بيستخدموا كمان كنصوص على خلفية فاتحة، فلازم يفضلوا فاتحين. التعبئة اللي عليها كتابة بيضا
+     ليها توكن لوحده، وكل واحد مقاس على ٤٫٥:١ مع الأبيض. */
+  --primary-fill: oklch(0.54 0.1 183);
+  --destructive-fill: oklch(0.575 0.19 27);
+  --success-fill: oklch(0.54 0.14 150);
+  --warning-fill: oklch(0.56 0.14 65);
+  --info-fill: oklch(0.545 0.1 225);
+
   --primary-foreground: oklch(0.99 0.005 180);
   --primary-soft: oklch(0.3 0.045 185);
   --primary-deep: oklch(0.72 0.09 183);

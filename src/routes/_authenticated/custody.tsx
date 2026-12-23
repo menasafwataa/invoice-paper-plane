@@ -506,7 +506,7 @@ function CustodyBody() {
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold">
                 {nameOf(a.member_id)} — {a.kind === "give" ? t("تسليم عهدة") : t("تسوية")}
-                {"queued" in a && a.queued ? <span className="ms-1.5 rounded bg-warning/20 px-1.5 py-0.5 text-[10px] font-bold text-warning-foreground">{t("مش مترفع")}</span> : null}
+                {"queued" in a && a.queued ? <span className="ms-1.5 rounded bg-warning-fill/20 px-1.5 py-0.5 text-[10px] font-bold text-warning-foreground">{t("مش مترفع")}</span> : null}
               </p>
               <span className={`font-bold ${a.kind === "give" ? "text-success" : "text-destructive"}`}>{a.kind === "give" ? "+" : "−"}<Money value={a.amount} settings={settings} /></span>
             </div>

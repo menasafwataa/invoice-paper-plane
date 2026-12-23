@@ -624,13 +624,13 @@ function ReportsBody() {
         </div>
       )}
       {isPurchaseReport ? (
-        <Link to="/invoices" search={purchases.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
+        <Link to="/invoices" search={purchases.search} className="mt-3 block rounded-2xl bg-primary-fill p-5 text-primary-foreground shadow-card">
           <p className="text-sm opacity-90">{t("صافي المشتريات (بعد مرتجع الشراء)")}</p>
           <p className="mt-1 font-display text-3xl font-extrabold"><Money value={r.purchases} settings={settings} /></p>
           <p className="mt-1 text-xs opacity-80">{purchaseCount} {t("مستند شراء")} — {t("اضغط تشوفهم")}</p>
         </Link>
       ) : (
-      <Link to="/invoices" search={sales.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
+      <Link to="/invoices" search={sales.search} className="mt-3 block rounded-2xl bg-primary-fill p-5 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{t("صافي البيع")}</p>
         <p className="mt-1 font-display text-3xl font-extrabold"><Money value={netSales} settings={settings} /></p>
         {/* **الضريبة جزء من اللي اتحصّل مش دخل** (٢٠ ديسمبر ٢٠٢٦): كانت بتظهر كسطر «مصاريف إضافية (دخل)». */}

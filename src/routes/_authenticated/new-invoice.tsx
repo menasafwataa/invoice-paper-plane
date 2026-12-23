@@ -4115,7 +4115,7 @@ function NewInvoice() {
                       warning that pops up is short; this is the part that stays. */}
                   {costWarn && (
                     <span
-                      className="pointer-events-none absolute -top-1.5 start-0 z-10 grid size-4 place-items-center rounded-full bg-warning text-[10px] font-bold leading-none text-warning-foreground shadow"
+                      className="pointer-events-none absolute -top-1.5 start-0 z-10 grid size-4 place-items-center rounded-full bg-warning-fill text-[10px] font-bold leading-none text-warning-foreground shadow"
                       aria-hidden
                     >
                       !

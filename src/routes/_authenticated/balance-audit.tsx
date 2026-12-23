@@ -277,7 +277,7 @@ function BalanceAuditBody() {
                   {duplicates.map((pair) => (
                     <div key={`${pair.keep.id}-${pair.suspect.id}`} className="rounded-lg border border-border bg-background p-2.5">
                       <p className="text-xs font-bold">
-                        <span className={`me-1 rounded px-1.5 py-0.5 text-[10px] ${duplicateConfidence(pair) === "likely" ? "bg-destructive text-destructive-foreground" : "bg-warning text-warning-foreground"}`}>
+                        <span className={`me-1 rounded px-1.5 py-0.5 text-[10px] ${duplicateConfidence(pair) === "likely" ? "bg-destructive-fill text-destructive-foreground" : "bg-warning-fill text-warning-foreground"}`}>
                           {duplicateConfidence(pair) === "likely" ? t("مكررة على الأرجح") : t("مش متأكد")}
                         </span>
                         {pair.suspect.party_name?.trim() || t("بدون عميل")}

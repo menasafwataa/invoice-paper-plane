@@ -1157,7 +1157,7 @@ function AppLayout() {
     <div className="mx-auto min-h-screen max-w-lg">
       {/* وضع التجربة بيتكتب فوق كل الشاشات، عشان ما يتنساش شغال بعد ما يتأكد إن الإعلانات بتظهر */}
       {adsTrialOn() && (
-        <div className="mx-4 mb-1 rounded-md bg-warning px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
+        <div className="mx-4 mb-1 rounded-md bg-warning-fill px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
           {t("وضع تجربة: الإعلانات شغالة")}
         </div>
       )}
@@ -1200,7 +1200,7 @@ function AppLayout() {
           */}
           {offlineNotice.shown && (
             <div
-              className="rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card"
+              className="rounded-xl bg-warning-fill px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card"
             >
               {t("مفيش نت — البيانات من الموبايل")}
             </div>
@@ -1208,7 +1208,7 @@ function AppLayout() {
           {!offlineNotice.shown && pendingNotice.shown && (
             <button
               type="button"
-              className="pointer-events-auto w-full rounded-xl bg-info px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card"
+              className="pointer-events-auto w-full rounded-xl bg-info-fill px-3 py-1.5 text-center text-xs font-bold text-info-foreground shadow-card"
               onClick={() => setShowPendingWrites(true)}
             >
               {[
@@ -1248,7 +1248,7 @@ function AppLayout() {
              * البانر بياخد أحمر أغمق في الداكن بس (`oklch(0.5 0.19 27)` ≈ ٥٫٣:١)، وأزرار
              * «افتح» الداخلية بقت بخلفية أوضح بدل `white/20` اللي كان بيقلّل التباين كمان.
              */
-            className="mx-auto mb-2 flex w-full max-w-lg items-center justify-between gap-2 rounded-xl bg-destructive px-3 py-2.5 text-start text-xs font-bold text-destructive-foreground shadow-card dark:bg-[oklch(0.5_0.19_27)]"
+            className="mx-auto mb-2 flex w-full max-w-lg items-center justify-between gap-2 rounded-xl bg-destructive-fill px-3 py-2.5 text-start text-xs font-bold text-destructive-foreground shadow-card dark:bg-[oklch(0.5_0.19_27)]"
           >
             <span>
               {/*

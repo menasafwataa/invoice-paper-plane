@@ -213,7 +213,7 @@ function ProfitsLoaded() {
           <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />
         </Link>
       )}
-      <div className="mt-3 rounded-2xl bg-primary p-4 text-primary-foreground shadow-card">
+      <div className="mt-3 rounded-2xl bg-primary-fill p-4 text-primary-foreground shadow-card">
         <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}{uncosted > 0 ? ` — ${t("ناقص: {n} من غير تكلفة", { n: arabicCount(uncosted, "بند", "بندين", "بنود") })}` : ""}</p>
         <p className="mt-1 font-display text-2xl font-extrabold">
           {profitIsUnknown(totalProfit, uncosted) ? t("مش معروف") : <Money value={totalProfit} settings={settings} />}

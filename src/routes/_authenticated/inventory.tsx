@@ -705,7 +705,7 @@ export const StockRow = memo(function StockRow({
                             onUnit(p.id, u);
                           }}
                           className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
-                            (unit ?? "base") === u ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
+                            (unit ?? "base") === u ? "border-primary bg-primary-fill text-primary-foreground" : "border-border text-muted-foreground"
                           }`}
                         >
                           {u === "base" ? p.unit : p.unit2_name}

@@ -114,7 +114,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           </>
         ) : (
           <>
-            <span className="grid size-24 place-items-center rounded-3xl bg-primary text-primary-foreground shadow-card">
+            <span className="grid size-24 place-items-center rounded-3xl bg-primary-fill text-primary-foreground shadow-card">
               <Store className="size-12" />
             </span>
             <h1 className="mt-6 font-display text-2xl font-extrabold">{t("جاهز للشغل!")}</h1>

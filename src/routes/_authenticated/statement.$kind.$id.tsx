@@ -992,7 +992,7 @@ function StatementBody() {
                   type="button"
                   onClick={() => setDir(choice.dir)}
                   className={`rounded-lg px-2 py-2 text-[11px] font-bold leading-tight ${
-                    dir === choice.dir ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground"
+                    dir === choice.dir ? "bg-primary-fill text-primary-foreground shadow-sm" : "text-muted-foreground"
                   }`}
                 >
                   {t(choice.label)}

@@ -338,7 +338,7 @@ function NewOrder() {
       `}</style>
 
       {/* هيدر أخضر زي الأصل: اسم العميل وكوده */}
-      <div className="relative flex h-16 items-center justify-center bg-primary text-primary-foreground">
+      <div className="relative flex h-16 items-center justify-center bg-primary-fill text-primary-foreground">
         {/* **سهم رجوع زي كل الشاشات** (٢٣ ديسمبر ٢٠٢٦): كان فيه قايمة ⋮ بس، واللي بيدخل الشاشة
             مش لاقي طريقة ترجع. الرجوع للطلبيات، وهو نفس اللي في القايمة. */}
         <button

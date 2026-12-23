@@ -626,7 +626,7 @@ function ProductsPageBody() {
               key={c.id || "all"}
               type="button"
               onClick={() => setCat(c.id)}
-              className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold ${cat === c.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card"}`}
+              className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold ${cat === c.id ? "border-primary bg-primary-fill text-primary-foreground" : "border-border bg-card"}`}
             >
               {c.name}
             </button>
@@ -654,7 +654,7 @@ function ProductsPageBody() {
                   type="button"
                   aria-label={t("اختار الصنف")}
                   onClick={() => togglePick(p.id)}
-                  className={`grid size-6 shrink-0 place-items-center rounded-md border ${selected.includes(p.id) ? "border-primary bg-primary text-primary-foreground" : "border-border"}`}
+                  className={`grid size-6 shrink-0 place-items-center rounded-md border ${selected.includes(p.id) ? "border-primary bg-primary-fill text-primary-foreground" : "border-border"}`}
                 >
                   {selected.includes(p.id) ? <Check className="size-4" /> : null}
                 </button>

@@ -417,7 +417,7 @@ function OrdersBody() {
                 <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary">{statusLabel(o)}</span>
               )}
               {markedIds.has(o.id) ? (
-                <span className="shrink-0 rounded-md bg-destructive px-2 py-0.5 text-[11px] font-bold text-destructive-foreground">{t("جديد")}</span>
+                <span className="shrink-0 rounded-md bg-destructive-fill px-2 py-0.5 text-[11px] font-bold text-destructive-foreground">{t("جديد")}</span>
               ) : null}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">

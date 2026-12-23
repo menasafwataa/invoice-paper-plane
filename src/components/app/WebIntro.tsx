@@ -35,7 +35,7 @@ export function WebIntro({ children }: { children: ReactNode }) {
           target="_blank"
           rel="noopener noreferrer"
           onClick={markIntroSeen}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-base font-bold text-primary-foreground shadow-card"
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary-fill px-4 py-3 text-base font-bold text-primary-foreground shadow-card"
         >
           <Download className="size-4" /> {t("نزّل البرنامج")}
         </a>

@@ -437,7 +437,7 @@ function WarehousesPageBody() {
                     type="button"
                     onClick={() => setTrUnit(u)}
                     className={`flex-1 rounded-md border px-2 py-1 text-xs font-bold ${
-                      trUnit === u ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground"
+                      trUnit === u ? "border-primary bg-primary-fill text-primary-foreground" : "border-border text-muted-foreground"
                     }`}
                   >
                     {u === "base" ? transferProduct?.unit : transferProduct?.unit2_name}

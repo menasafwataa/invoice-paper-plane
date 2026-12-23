@@ -409,7 +409,7 @@ function Home() {
   return (
     <div className="pt-5">
       <header className="mb-5 flex items-center gap-3">
-        <div className="grid size-12 place-items-center rounded-xl bg-primary text-primary-foreground shadow-card">
+        <div className="grid size-12 place-items-center rounded-xl bg-primary-fill text-primary-foreground shadow-card">
           <Store className="size-6" />
         </div>
         <div className="min-w-0 flex-1">
@@ -433,7 +433,7 @@ function Home() {
           >
             <Bell className="size-5 text-primary" />
             {unreadCount > 0 && (
-              <span className="absolute -top-1.5 -end-1.5 grid min-w-5 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold text-destructive-foreground">
+              <span className="absolute -top-1.5 -end-1.5 grid min-w-5 place-items-center rounded-full bg-destructive-fill px-1 text-[10px] font-bold text-destructive-foreground">
                 {unreadCount}
               </span>
             )}

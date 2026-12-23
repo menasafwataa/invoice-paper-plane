@@ -284,7 +284,7 @@ function CollectionsLoaded() {
 
       {/* **الرقم ما يتقصّش**: `truncate` على السطر كان بيقص «ج.م» ويلزقها في الرقم في الكارت
           الأخضر (٢٣ ديسمبر ٢٠٢٦) — أهم رقم في الشاشة. الرقم والوحدة على سطر واحد بلا قص. */}
-      <div className="mt-3 min-w-0 overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground shadow-card sm:p-5">
+      <div className="mt-3 min-w-0 overflow-hidden rounded-2xl bg-primary-fill p-4 text-primary-foreground shadow-card sm:p-5">
         <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
         <p className="mt-1 font-display text-2xl font-extrabold leading-tight tabular-nums sm:text-3xl">
           {/* الرقم بيتعرض دايمًا من اللي على الموبايل؛ الناقص بيتقال في السطر تحته. */}
