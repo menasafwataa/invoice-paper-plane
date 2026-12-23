@@ -356,7 +356,7 @@ export function refreshBalancesNow(qc: QueryClient): void {
  * landed, or on the next screen that opens.
  */
 export function markMoneyCopyStale(): void {
-  void markOfflineStale(["payments", "party_payments", "activity_log", "notifications", "party_balances", "party_aging", "home_summary"]).catch(() => undefined);
+  void markOfflineStale(["payments", "party_payments", "activity_log", "notifications", "party_balances", "party_aging", "home_summary", "invoices", "products", "stock", "reports"]).catch(() => undefined);
 }
 
 /**
@@ -374,9 +374,29 @@ export function refreshAfterMoneyChange(qc: QueryClient): void {
     void qc.invalidateQueries({ queryKey: [key] });
     void qc.refetchQueries({ queryKey: [key], type: "all" }).catch(() => undefined);
   }
+  /**
+   * **بعد أي حفظ محلي: كل حاجة بتقرا الجداول اللي اتغيّرت تتعلّم «قديم» فورًا** (٢٣ ديسمبر ٢٠٢٦،
+   * طلب مينا: «احفظ سند → الأرقام تتحدّث من غير reload»). الفواتير والمرتجعات والتحويلات بتحرّك
+   * الأرصدة والتقارير والمخزون كمان، مش السندات بس. اللي بيتعلّم قديم هنا بيتقرا تاني أول ما
+   * شاشته تفتح — من غير ما نستنى رد سيرفر ولا نعمل reload.
+   */
+  for (const key of [
+    "invoices",
+    "party_invoices",
+    "products",
+    "stock",
+    "reports",
+    "profit",
+    "profit_rank",
+    "uncosted",
+    "home_summary",
+    "statement",
+  ]) {
+    void qc.invalidateQueries({ queryKey: [key] });
+  }
   // And the copy on the device: a restart reads these lists from it, and a copy written a second
   // before the receipt counted as fresh, so the customers list came back on the old balance.
-  void markOfflineStale(["payments", "party_payments", "activity_log", "notifications", "party_balances", "party_aging", "home_summary"]).catch(() => undefined);
+  void markOfflineStale(["payments", "party_payments", "activity_log", "notifications", "party_balances", "party_aging", "home_summary", "invoices", "products", "stock", "reports"]).catch(() => undefined);
   // A voucher moves what the party owes, and the customers list is not on screen while it is being
   // written: invalidating alone left it on the figure from before the receipt. The balances are read
   // again here, and the copy on the device with them.

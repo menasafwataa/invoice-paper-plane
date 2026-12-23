@@ -276,7 +276,9 @@ function RootComponent() {
       {/* **التوست تحت الهيدر مش فوقه** (٢٣ ديسمبر ٢٠٢٦): كان «اتحفظ على الجهاز وبيتبعت لوحده»
           بيقع فوق اسم العميل في كشف الحساب، والمستخدم بيتأكد من الاسم قبل ما يمشي. الإزاحة بتنزّله
           تحت الهيدر الثابت، فالتوست والبَانَر ما بيتقابلوش. */}
-      <Toaster position="top-center" offset={190} mobileOffset={190} dir={langInfo(lang).dir} richColors />
+      {/* ٢٣ ديسمبر ٢٠٢٦: كان `top-center` بإزاحة ١٩٠px — يعني بيقع بالظبط على كارت «المستحق على
+          العميل» في كشف الحساب. دلوقتي تحت، فوق شريط التنقّل، فمش بيغطي رقم ولا زرار. */}
+      <Toaster position="bottom-center" offset={84} mobileOffset={84} dir={langInfo(lang).dir} richColors />
     </QueryClientProvider>
   );
 }
