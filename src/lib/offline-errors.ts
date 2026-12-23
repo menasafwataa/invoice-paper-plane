@@ -75,6 +75,31 @@ function isServerCode(code: unknown): boolean {
 export const NETWORK_WORDS =
   /network|connection|fetch|timeout|load failed|offline|lost|reset|econnrefused|unreachable/i;
 
+/**
+ * **السيرفر نفسه مش موجود** (٢٣ ديسمبر ٢٠٢٦، مينا: كروت الفواتير بتقول «فشل الإرسال» والسيرفر واقع).
+ *
+ * Cloudflare بيرد 530 وجسمه «error code: 1016» لما الأصل ما يتردّش عليه. الرسالة دي مفيهاش كلمة من
+ * كلمات `NETWORK_WORDS` ومفيش كود PostgREST، فـ`isNetworkFailure` كانت بتقراها **رفض**: المستند
+ * بيتعلّم «محتاج تدخلك»، والمحاولات بتزيد لحد `stuck`، والسبب عطل سيرفر مش غلطة حد.
+ *
+ * الحالة دي **انقطاع**: المستند بيفضل على الجهاز، وما بتزيدش محاولاته، والشاشة تقول الحقيقة.
+ */
+const SERVER_UNREACHABLE =
+  /error code:?\s*10(?:16|20|14)|upstream_unreachable|service (?:temporarily )?unavailable|bad gateway|gateway time-?out|origin (?:is )?unreachable|web server is down/i;
+
+/** The words for a document that is safe on the device while the server itself is down. */
+export const SERVER_UNREACHABLE_NOTE = "السيرفر مش متاح دلوقتي — المستندات محفوظة على الجهاز وهتتبعت لوحدها";
+
+export function isServerUnreachable(e: unknown): boolean {
+  const err = e as { status?: number | string | null; statusCode?: number | string | null; code?: string | number | null; message?: string } | null;
+  const status = Number(err?.status ?? err?.statusCode ?? NaN);
+  if (Number.isFinite(status) && status >= 500 && status <= 599) return true;
+  // PostgREST sometimes carries the HTTP status in `code` (a number or a numeric string).
+  const asCode = Number(err?.code);
+  if (Number.isFinite(asCode) && asCode >= 500 && asCode <= 599) return true;
+  return SERVER_UNREACHABLE.test(String(err?.message ?? e ?? ""));
+}
+
 export function isOfflineNow(e: unknown): boolean {
   return e instanceof OfflineNowError;
 }
@@ -151,6 +176,8 @@ export function isNetworkFailure(e: unknown): boolean {
    * الحالة دي هي بالظبط اللي بيحصلها الرابط لما يفصل والتليفون لسه بيقول إنه متصل (واي فاي من غير
    * إنترنت)، و`navigator.onLine` ساعتها `true` فالفحص اللي فوق مش بينقذها.
    */
+  // السيرفر الواقع مش رفض: 530/1016 و5xx كلها انقطاع، قبل أي تصنيف تاني.
+  if (isServerUnreachable(e)) return true;
   return !isServerCode(err?.code) && NETWORK_WORDS.test(String(err?.message ?? e));
 }
 
@@ -421,6 +448,8 @@ export function rawProblem(e: unknown): string {
 export function invoiceSendProblem(e: unknown): string {
   const raw = String((e as { message?: string } | null)?.message ?? e ?? "").trim();
   const known: [RegExp, string][] = [
+    // السيرفر واقع: مش غلطة في المستند، والمستند محفوظ. السطر ده قبل أي سبب تاني.
+    [SERVER_UNREACHABLE, SERVER_UNREACHABLE_NOTE],
     [/invoice number is not in your reserved range|invalid invoice number/i, "رقم الفاتورة مش مقبول — هيتغير ويتحول لوحده"],
     [/duplicate key/i, "الفاتورة متسجلة قبل كده"],
     [/invalid paid amount/i, "المدفوع أكبر من إجمالي الفاتورة"],

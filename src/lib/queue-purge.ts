@@ -11,8 +11,12 @@ import type { Invoice } from "./types";
  * مستندات «مش بتتبعت» ومحاولات قديمة. القاعدة اللي بنمشي عليها:
  *
  * 1. **مفيش مستند بيتمسح.** اللي بيتشال هو صف الطابور بس، وبعد ما نتأكد إن للمستند سجل محفوظ على
- *    الجهاز (نفس الرقم أو نفس المعرّف في قايمة الفواتير المحفوظة).
+ *    الجهاز **بنفس المعرّف** في قايمة الفواتير المحفوظة.
  * 2. اللي ملوش سجل محفوظ **بيفضل في الطابور** — مش بنمسح شغل ممكن يكون الوحيد الموجود.
+ *
+ *    **المطابقة بالرقم اتشالت** (٢٣ ديسمبر ٢٠٢٦): الأرقام بتتكرر فعلًا (فاتورتين برقم 10759 عند
+ *    مينا)، فصف معلّق كان بيتشال لأن فيه فاتورة **تانية** بنفس الرقم محفوظة — يعني شغل يختفي من
+ *    الطابور من غير ما يتبعت. المعرّف بس هو اللي يقول «ده نفس المستند».
  * 3. الجرد (`stock_count`) اللي فشل بـ«product not found» أثر مخزون ما اتعملش أصلًا (الصف فشل قبل
  *    ما يتطبق)، فمسحه من الطابور مش بيغيّر أي كمية.
  */
@@ -30,12 +34,12 @@ export async function purgeLegacyQueue(userId: string): Promise<PurgeReport> {
   if (!userId || !isLocalOnly()) return report;
 
   const saved = (await readSavedListLoose<Invoice>("invoices").catch(() => undefined)) ?? [];
-  const byNumber = new Set(saved.map((i) => String(i.number ?? "")).filter(Boolean));
-  const byId = new Set(saved.map((i) => i.id));
+  const byId = new Set(saved.map((i) => String(i.id ?? "")).filter(Boolean));
 
   for (const row of readQueue(userId)) {
-    const number = String(row.invoice?.number ?? "");
-    const onDevice = byId.has(row.localId) || (number && byNumber.has(number));
+    // المعرّف بس: صف الطابور بيحمل معرّفه، والتعديل بيحمل معرّف الفاتورة اللي بيعدّلها.
+    const ids = [row.localId, (row as { invoiceId?: string }).invoiceId].filter((x): x is string => Boolean(x));
+    const onDevice = ids.some((id) => byId.has(id));
     if (!onDevice) {
       report.kept.push(row.localId);
       continue;
