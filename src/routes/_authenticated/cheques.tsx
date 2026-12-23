@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { CalendarClock, Check, Plus, Trash2, Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { chequesQuery, collectedOn, editCheque, partiesQuery, settingsQuery } from "@/lib/data";
-import { parseNumber } from "@/lib/format";
+import { parseNumber, arabicCount} from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
 import { writeOrQueue, type WriteOp } from "@/lib/write-queue";
 import { applyQueuedChequeWrites, queuedCollectPaymentId, usePendingWrites } from "@/lib/pending";
@@ -307,7 +307,7 @@ function ChequesLoaded() {
           <div className="text-end">
             <p className="text-sm font-bold tabular-nums"><Money value={Number(c.amount)} settings={settings} /></p>
             {late > 0 ? (
-              <p className="mt-0.5 text-[11px] font-bold text-destructive">{t("متأخر {n} يوم", { n: late })}</p>
+              <p className="mt-0.5 text-[11px] font-bold text-destructive">{t("متأخر {n} يوم", { n: arabicCount(late, "يوم", "يومين", "أيام") })}</p>
             ) : c.status === "pending" ? (
               <p className="mt-0.5 text-[11px] text-muted-foreground">{dayLabel(c.due_date)}</p>
             ) : null}

@@ -8,7 +8,7 @@ import { ChevronLeft, FileDown, HandCoins, Lock, MessageCircle, MessageCircleOff
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { agingBuckets, balancesTrusted, displayedBalance, type Aging, type PartyBalances } from "@/lib/accounting";
-import { round2, formatDateTime, currencyOf, moneyWithCurrency } from "@/lib/format";
+import { round2, formatDateTime, currencyOf, moneyWithCurrency, arabicCount} from "@/lib/format";
 import { moneyTone } from "@/components/app/Money";
 import { collectionsHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
 import { downloadXlsx } from "@/lib/xlsx";
@@ -372,7 +372,7 @@ function CollectionsLoaded() {
               <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="min-w-0 flex-1">
                 <p className="whitespace-normal break-words leading-tight font-bold">{p.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  {agingUnlocked ? (aging.oldestDays === null ? t("أقدم مستحق: رصيد افتتاحي") : t("أقدم مستحق منذ {n} يوم", { n: aging.oldestDays })) : null}
+                  {agingUnlocked ? (aging.oldestDays === null ? t("أقدم مستحق: رصيد افتتاحي") : t("أقدم مستحق منذ {n} يوم", { n: arabicCount(aging.oldestDays, "يوم", "يومين", "أيام") })) : null}
                   {aging.credit > 0.004 ? ` — ${t("رصيد دائن {v}", { v: moneyWithCurrency(aging.credit, settings) })}` : ""}
                 </p>
               </Link>

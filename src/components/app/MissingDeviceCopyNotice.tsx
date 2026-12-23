@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { arabicCount } from "@/lib/format";
 import { CloudOff } from "lucide-react";
 import { storedUserId } from "@/lib/auth-session";
 import { readMissingDeviceCopies } from "@/lib/invoice-cache";
@@ -27,7 +28,7 @@ export function MissingDeviceCopyNotice() {
       className="mt-3 flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-400"
     >
       <CloudOff className="size-4 shrink-0" />
-      {t("{n} فاتورة اتحفظت بس مش على الجهاز — هتتنزّل أول ما تفتحها والنت شغال.", { n: String(count) })}
+      {t("{n} فاتورة اتحفظت بس مش على الجهاز — هتتنزّل أول ما تفتحها والنت شغال.", { n: arabicCount(count, "فاتورة", "فاتورتين", "فواتير") })}
     </div>
   );
 }

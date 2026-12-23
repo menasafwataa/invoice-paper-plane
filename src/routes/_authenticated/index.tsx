@@ -48,7 +48,7 @@ import {
 import { displayedBalance, salesInMonth, salesOnDay } from "@/lib/accounting";
 import { balanceTileSide, HOME_SALE_TYPES, homeMissing, invoicesUnknown, salesTile } from "@/lib/home-tiles";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
-import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency } from "@/lib/format";
+import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, arabicCount} from "@/lib/format";
 import { Money } from "@/components/app/Money";
 import { EMPTY_SETTINGS, INVOICE_TYPE_LABELS } from "@/lib/types";
 import { stockAlertCounts, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
@@ -516,7 +516,7 @@ function Home() {
           onClick={() => window.dispatchEvent(new Event("open-pending-writes"))}
           className="mt-2 w-full rounded-xl bg-muted p-2.5 text-start text-[11px] font-semibold leading-relaxed text-muted-foreground"
         >
-          {t("شامل {n} مستند لسه ما اترفعش — اضغط تشوف كل واحد وسببه", { n: String(pendingDocs) })}
+          {t("شامل {n} مستند لسه ما اترفعش — اضغط تشوف كل واحد وسببه", { n: arabicCount(pendingDocs, "مستند", "مستندين", "مستندات") })}
         </button>
       ) : null}
       {homeMissing({ invoicesMissing, partiesMissing }) && (
@@ -657,7 +657,7 @@ function Home() {
             <div className="py-6 text-center">
               <p className="text-sm text-muted-foreground">
                 {t("الفرع اللي انت فيه مفيهوش فواتير — الشركة فيها {n} فاتورة على فروع تانية.", {
-                  n: String(allInvoices.length),
+                  n: arabicCount(allInvoices.length, "فاتورة", "فاتورتين", "فواتير"),
                 })}
               </p>
               <Link to="/invoices" search={{ branch: "all" }} className="mt-2 inline-block text-sm font-semibold text-primary">
