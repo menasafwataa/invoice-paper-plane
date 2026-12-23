@@ -415,7 +415,7 @@ function InvoicesPage() {
             {t("غير المسددة بالكامل فقط")}
           </Button>
           <div className="col-span-2">
-            <p className="mb-1 text-xs text-muted-foreground">{t("التاجر")}</p>
+            <p className="mb-1 text-xs text-muted-foreground">{t("نوع الطرف")}</p>
             <div className="flex flex-wrap gap-1.5">
               {([["all", "الكل"], ["customers", "عملاء"], ["suppliers", "موردين"]] as const).map(([k, l]) => (
                 <Button key={k} size="chip" variant={partySide === k ? "chipActive" : "chip"} onClick={() => setPartySide(k)}>

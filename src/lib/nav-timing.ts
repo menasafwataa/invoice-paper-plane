@@ -163,6 +163,8 @@ export function watchNavigation(router: {
 export const SCREEN_NAMES: Record<string, string> = {
   "/": "الرئيسية",
   "/invoices": "الفواتير",
+  "/invoice": "فاتورة",
+  "/statement": "كشف حساب",
   "/new-invoice": "فاتورة جديدة",
   "/invoice/:id": "فاتورة",
   "/statement/:kind/:id": "كشف حساب",
@@ -203,5 +205,12 @@ export const SCREEN_NAMES: Record<string, string> = {
 
 export function screenName(path: string): string {
   const clean = String(path ?? "").split("?")[0] ?? "";
-  return SCREEN_NAMES[clean] ?? clean;
+  const exact = SCREEN_NAMES[clean];
+  if (exact) return exact;
+  // مسار فيه معرّف: /statement/customers/abc-123 و/invoice/9f2 — الاسم من أول جزئين.
+  const parts = clean.split("/").filter(Boolean);
+  const head = `/${parts[0] ?? ""}`;
+  if (SCREEN_NAMES[head]) return SCREEN_NAMES[head] as string;
+  const two = `/${parts.slice(0, 2).join("/")}`;
+  return SCREEN_NAMES[two] ?? clean;
 }
