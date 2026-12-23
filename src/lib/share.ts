@@ -595,6 +595,9 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const stamp = (d: Date) => formatDateTime(d.toISOString());
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
+  // **سطر الإجمالي لازم يكون له اسم** (٢٧١، ٢٣ ديسمبر ٢٠٢٦): كان خانتين فاضيتين وبعدهم كمية وسعر
+  // «—» وإجمالي — فاللي بيستلم الورقة بيقراه صنف تاني بلا اسم (والمراجع قراه كده بالحرف: «كل صنف
+  // مرتين»). دلوقتي بيكتب «إجمالي البنود» زي الحراري بالحرف.
   const rows = items
     .map(
       (it, i) =>
@@ -650,7 +653,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     </div></td></tr></thead><tbody><tr><td>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="5">${t("مفيش بنود")}</td></tr>`}
-    <tr class="tot"><td></td><td></td><td>${qtyTotal}</td><td>—</td><td>${money(itemsTotal)}</td></tr></tbody></table>
+    <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td>${qtyTotal}</td><td>—</td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
     <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(paperFooter(invoice, settings, t("البضاعة المباعة لا تُرد ولا تُستبدل")))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
     </td></tr></tbody></table>
@@ -1497,7 +1500,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
     </div>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="5">${t("مفيش بنود")}</td></tr>`}
-    <tr class="tot"><td></td><td></td><td>${qtyTotal}</td><td></td><td>${money(subtotal)}</td></tr></tbody></table>
+    <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td>${qtyTotal}</td><td></td><td>${money(subtotal)}</td></tr></tbody></table>
     <table class="acc"><tbody>${accRows.map((r) => row(r[0], r[1], r[2])).join("")}</tbody></table>
     <div class="ft">${foot}</div>
   </div>`;
