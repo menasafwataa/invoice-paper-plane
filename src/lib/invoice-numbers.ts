@@ -1,6 +1,7 @@
 import type { InvoiceType } from "./types";
 import { readQueue, setQueuedNumber } from "./offline-queue";
 import { t } from "./i18n";
+import { isLocalOnly } from "./local-only";
 import { toast } from "sonner";
 
 /**
@@ -160,7 +161,12 @@ export async function refillNumbers(userId: string, reserve: (count: number) => 
     // **الإشعار من هنا مش من الشاشة**: شاشات تحويل العرض/الطلبية لفاتورة ما كانتش بتسمع الحدث،
     // والرسالة اللي كانت بتوصل نص إنجليزي خام من القاعدة. الرسالة عربية وواحدة، وبتظهر في أي شاشة
     // بتعمل فاتورة (مني، ١٨ ديسمبر ٢٠٢٦).
-    toast.error(t("الترقيم مش متاح دلوقتي — الفاتورة هتتحفظ من غير رقم لحد ما الاتصال يرجع"));
+    /**
+     * **الرسالة دي مش للوضع المحلي** (٢٣ ديسمبر ٢٠٢٦، ٣٠٨): البرنامج محلي بالكامل، والترقيم بيتولّد
+     * على الجهاز (`takeInvoiceNumber`) والفاتورة بتاخد رقمها عادي — فالرسالة كانت بتقول للمستخدم
+     * «فيه مشكلة» وهو شغال تمام. بتظهر بس لما الترقيم بيعتمد على السيرفر فعلًا.
+     */
+    if (!isLocalOnly()) toast.error(t("الترقيم مش متاح دلوقتي — الفاتورة هتتحفظ من غير رقم لحد ما الاتصال يرجع"));
   } finally {
     refilling = false;
   }

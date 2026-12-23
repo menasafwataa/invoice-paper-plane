@@ -1702,6 +1702,7 @@ function NewInvoice() {
 
   /** Adds the typed line (qty/price boxes) for the picked product, or a brand-new product. */
   const addLine = () => {
+    let chosen = pick;
     const name = productSearch.trim();
     if (!name) return;
     // A name typed a letter short of an item he already has is that item. «شا» next to «شاي
@@ -1713,21 +1714,24 @@ function NewInvoice() {
         ? products.filter((p) => !isStopped(p) && nameKey(p.name).startsWith(typedKey))
         : [];
     if (!pick && near.length === 1) {
+      /**
+       * **دوسة واحدة تضيف السطر** (٢٣ ديسمبر ٢٠٢٦، ٣٠٧): كان بيرجّع بعد ما يختار الصنف القريب
+       * (ويطلع توست «اختار من القايمة»)، فالمستخدم يدوس «ضيف» تاني — والدوسة الأولى بتبان كأنها
+       * ما عملتش حاجة. الاسم اللي مكتوب بيطابق صنف واحد ⇒ هو ده، ونكمّل على طول.
+       */
       const only = near[0]!;
       setPick(only);
       setProductSearch(only.name);
-      setPickQty("1");
-      setPickPrice(String(priceFor(only)));
-      // نص واضح يقول له يعمل إيه بدل ما يتكلم عن «صنف جديد» وهو بيضيف سطر في فاتورة.
-        toast.info(t("اختار «{n}» من القايمة عشان السعر والكمية يتحسبوا", { n: only.name }));
-      return;
+      if (!(parseNumber(pickQty) > 0)) setPickQty("1");
+      if (!(parseNumber(pickPrice) > 0)) setPickPrice(String(priceFor(only)));
+      chosen = only;
     }
     if (!pick && near.length > 1) {
       toast.info(t("فيه {n} أصناف بالاسم ده — اختار من الليستة", { n: String(near.length) }));
       return;
     }
     const qty = parseNumber(pickQty) > 0 ? parseNumber(pickQty) : 1;
-    const known = pick && pick.id ? pick : (exactProduct ?? exactCode ?? null);
+    const known = chosen && chosen.id ? chosen : (exactProduct ?? exactCode ?? null);
     if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
     const price =
       pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
