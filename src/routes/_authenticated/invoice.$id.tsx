@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { noteScreenCost } from "@/lib/screen-cost";
 import { FileDown, MessageCircle, Pencil, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
+import { fillInvoiceItemsMirror } from "@/lib/backup";
 import { writeOrQueue, writeOrQueueAll } from "@/lib/write-queue";
 import { useAllowed } from "@/components/app/NotAllowed";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
@@ -420,8 +421,12 @@ function InvoiceDetail() {
   // The list kept on the device carries invoice headers only, so an invoice never opened on this
   // phone has no lines offline. Printing or sharing it then would send a blank invoice.
   const linesMissing = items.length === 0 && Number(invoice.total) > 0;
-  // قراءة البنود عدّت الثانيتين: الشاشة بتعرض اللي معاها وتقول إن البنود لسه بتيجي.
-  const linesStillReading = readTimedOut && linesMissing;
+  /**
+   * **«لسه بتتقرا» ممنوعة في الوضع المحلي** (٢٤ ديسمبر ٢٠٢٦): البرنامج محلي، فمفيش حاجة بتيجي —
+   * السطر كان بيفضل على الشاشة للأبد على ٩٠٠٠ فاتورة مستوردة بنودها مش على الجهاز. الشاشة تقول
+   * الحقيقة: البنود مش هنا، ومحتاجة نت مرة واحدة.
+   */
+  const linesStillReading = readTimedOut && linesMissing && !isLocalOnly();
   const needLines = () => {
     if (!linesMissing) return false;
     toast.error(t("الفاتورة دي محتاجة نت لتحميل أصنافها — افتحها وأنت متصل"));
@@ -773,7 +778,20 @@ function InvoiceDetail() {
             **البنود بقت تنزل مرة واحدة في الخلفية** (٢٣ ديسمبر ٢٠٢٦): النص بيقول للراجل الحقيقة —
             بنودها لسه في التنزيل، مش إنها ضاعت — وإن الشاشة هتكمّل لوحدها لما توصل.
           */}
-          {t("بنودها لسه بتتنزّل — الأصناف والكميات هتظهر لوحدها أول ما التنزيل يخلص. لو محتاج تطبعها دلوقتي، خلّي النت شغال.")}
+          {t("بنود الفاتورة مش على الجهاز — الأرقام اللي فوق هي المحفوظة بس. محتاج نت مرة واحدة عشان تنزّل الأصناف والكميات.")}
+          <button
+            type="button"
+            className="mt-1 block text-[11px] font-bold text-primary underline"
+            onClick={() => {
+              if (typeof navigator !== "undefined" && !navigator.onLine) {
+                toast.error(t("مفيش نت دلوقتي — نزّلها أول ما الشبكة ترجع"));
+                return;
+              }
+              void fillInvoiceItemsMirror().then(() => qc.invalidateQueries({ queryKey: ["invoice_items"] }));
+            }}
+          >
+            {t("نزّلها")}
+          </button>
         </p>
       )}
       {productsMissing && !isLocalOnly() && (

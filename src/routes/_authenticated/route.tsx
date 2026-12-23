@@ -28,6 +28,7 @@ import { ConfirmHost } from "@/components/app/ask-confirm";
 import { Onboarding, markOnboardingSeen, onboardingDone } from "@/components/app/Onboarding";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
+import { applyImportedLinesOnce } from "@/lib/imported-lines";
 import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, invoiceItemsQuery, reconcileListMarks } from "@/lib/data";
 import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
@@ -649,6 +650,25 @@ function AppLayout() {
       if (Date.now() - lastNavigationAt() < HEAVY_QUIET_MS) return;
       void qc.ensureQueryData(invoiceItemsQuery()).catch(() => undefined);
     }, 8000);
+    return () => clearTimeout(timer);
+  }, [qc]);
+
+  /**
+   * **بنود الفواتير المستوردة: تعبئة مرة واحدة، بعد ما الشاشة ترسم** (٢٤ ديسمبر ٢٠٢٦).
+   *
+   * جهاز مينا فيه ٩٠٠٠ فاتورة مستوردة بتفتح فاضية. الملف بيوصل مع البناء (١ ميجا مضغوط)، وبيتطبّق
+   * هنا في الخلفية — **مش في مسار الفتح**، فالشاشة ما بتستناهش. المرة الجاية لو البرنامج اتقفل في
+   * النص، الدالة بتكمّل من غير ما تكرر اللي اتكتب.
+   */
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (Date.now() - lastNavigationAt() < HEAVY_QUIET_MS) return;
+      void applyImportedLinesOnce()
+        .then((report) => {
+          if (report && report.rows > 0) void qc.invalidateQueries({ queryKey: ["invoice_items"] });
+        })
+        .catch(() => undefined);
+    }, 6000);
     return () => clearTimeout(timer);
   }, [qc]);
 
