@@ -2,6 +2,10 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { isLocalOnly } from "@/lib/local-only";
+import { documentStockMap, readDeviceQueue } from "@/lib/stock-onhand";
+import { storedUserId } from "@/lib/auth-session";
+import { invoicesQuery, productsQuery } from "@/lib/data";
+import type { QueuedInvoice } from "@/lib/offline-queue";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -80,6 +84,21 @@ function ProductMovementBody() {
   const navigate = useNavigate({ from: Route.fullPath });
   // نفس المصدر اللي الرئيسية والبيع بيقروا منه: الكمية شاملة اللي في الطابور.
   const products = useProductsWithPending();
+  /**
+   * **نفس رقم قايمة الأصناف** (٢٣ ديسمبر ٢٠٢٦، ٢٩٣): الشاشة دي كانت بتقرا `products.qty` المخزّن
+   * (١٠) وقايمة الأصناف بقت تقرا من المستندات (٥) — رقمين لنفس الصنف في شاشتين. المصدر واحد هنا كمان:
+   * المخزّن + حركة كل المستندات (`documentStockMap`)، والطابور بيتقرا متزامن من الجهاز.
+   */
+  const { data: rawProducts = [] } = useQuery(productsQuery());
+  const { data: savedDocs = [] } = useQuery({ ...invoicesQuery(), enabled: isLocalOnly() });
+  const queueDocs = useMemo(() => {
+    const uid = storedUserId();
+    return uid ? readDeviceQueue(uid) : [];
+  }, [products, savedDocs]);
+  const stockQty = useMemo(
+    () => documentStockMap(rawProducts.length ? rawProducts : products, [...savedDocs, ...(queueDocs as never as QueuedInvoice[])]),
+    [rawProducts, products, savedDocs, queueDocs],
+  );
   const productsMissing = useNotLoaded("products");
   const transfersMissing = useNotLoaded("stock_transfers");
   // Only this item's own lines: the movement list needs them, and the invoice headers never had them.
@@ -115,18 +134,27 @@ function ProductMovementBody() {
     // **مفيش لودنج أبدي** (٢٣ ديسمبر ٢٠٢٦، ٢٧٠): أي قراءة بتعدّي ٣ ثواني بتسيب الجدول يظهر فاضي
     // برسالته، بدل سبينر ما بيخلصش. الحارس على الشاشة نفسها، مش على الاستعلام الواحد.
     const loadingMoves = itemInvoices === undefined && !movesFailed && !movesGaveUp;
+    const liveQty = stockQty.has(selected.id) ? Number(stockQty.get(selected.id)) : Number(selected.qty);
+    // الرصيد المخزّن (الافتتاحي اللي اتكتب في الفورم) — السلسلة بتبدأ منه، مش من رقم مشتق.
+    const storedQty = Number((rawProducts.find((p) => p.id === selected.id)?.qty ?? selected.qty) || 0);
     const all = productMovements(selected.id, itemInvoices ?? [], isLocalOnly());
     const win = periodWindow(period);
     // **الكارت بيمشي على نفس سلسلة القايمة**، مش على الفواتير لوحدها: `movementWindow` مش بتعرف
     // صفوف السجل (جرد/تعديل/رصيد أول المدة)، فكان «رصيد أول الفترة» يطلع مساوي للرصيد الحالي
     // وأول سطر في القايمة تحته يقول رقم تاني (٩٥ فوق و«٨٥ ← ٩٥» تحت — ١٨ ديسمبر ٢٠٢٦).
-    const { moves: invMoves, closing, totalIn, totalOut } = movementWindow(all, Number(selected.qty), win);
+    const { moves: invMoves, closing, totalIn: _in, totalOut: _out } = movementWindow(all, liveQty, win);
     // نفس حدود `movementWindow` بالظبط (أيام القاهرة): التحويلات وصفوف الطابور كانت بتتفلتر بنص
     // ليل الموبايل، فكانت تختلف عن سطور الفواتير في نفس القايمة ونفس الفترة.
     const inWin = (iso: string) => inDayWindow(iso, win);
     const transferRows = transferMovements(selected.id, transfers ?? [], whName).filter((m) => inWin(m.date));
     const pendingInWin = pendingRows.filter((m) => inWin(m.date));
     const moves = [...invMoves, ...transferRows, ...pendingInWin].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+    /**
+     * **«داخل/خارج» من نفس القايمة** (٢٩٣): العدّادين كانوا بيتحسبوا من فواتير السيرفر لوحدها، واللي في
+     * الطابور مش منها — فكانوا صفر والسطور موجودة. بقوا مجموع نفس `moves` المعروضة.
+     */
+    const totalIn = moves.reduce((sum, m) => sum + (Number(m.inQty) || 0) * (Number(m.unitFactor) || 1), 0);
+    const totalOut = moves.reduce((sum, m) => sum + (Number(m.outQty) || 0) * (Number(m.unitFactor) || 1), 0);
     const logKind = (k: string) => (k === "count" ? t("جرد") : k === "manual" ? t("تعديل كمية") : k === "opening" ? t("رصيد أول المدة") : t("استيراد"));
     // Only the owner/manager sees the whole company's quantity, so only they can see what it holds beyond the lines.
     // سطر «رصيد أول المدة» مش حركة: لما بنبدأ منه، ما بيتعدّش تاني في السلسلة (كان بيتحسب مرتين
@@ -139,7 +167,7 @@ function ProductMovementBody() {
       .filter((r) => r.kind === "opening")
       .sort((a, b) => new Date(a.applied_at || a.created_at).getTime() - new Date(b.applied_at || b.created_at).getTime())
       .pop();
-    const chain = movementChain(Number(selected.qty), logRows, moves, openingRow ? Number(openingRow.qty_after) : null);
+    const chain = movementChain(liveQty, logRows, moves, openingRow ? Number(openingRow.qty_after) : storedQty);
     const opening = chain.opening;
     const timeline = chain.rows;
     // What the log explains comes off the vague line: a counted 100→95 is its own line now, not an
@@ -165,7 +193,7 @@ function ProductMovementBody() {
       `${t("حركة الصنف")}: ${selected.name}\n${t("الفترة")}: ${periodLabelOf(period)}\n------------------------\n` +
       moves.map((m) => `${moveLabel(m)} • ${formatDateTime(m.date)}: ${moveQty(m)}`).join("\n") +
       (adjustment ? `\n${t("رصيد افتتاحي")}: ${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}` : "") +
-      `\n------------------------\n${t("داخل")}: ${formatQty(totalIn)}  ${t("خارج")}: ${formatQty(totalOut)}\n${t("الرصيد الحالي")}: ${formatQty(selected.qty)} ${selected.unit}`;
+      `\n------------------------\n${t("داخل")}: ${formatQty(totalIn)}  ${t("خارج")}: ${formatQty(totalOut)}\n${t("الرصيد الحالي")}: ${formatQty(liveQty)} ${selected.unit}`;
     const moveDoc = () =>
       reportHtml(
         settings.store_name || t("مبيعاتي"),
@@ -190,11 +218,11 @@ function ProductMovementBody() {
           {win && <Mini label={t("رصيد أول الفترة")} value={`${formatQty(opening)} ${selected.unit}`} cls="text-muted-foreground" />}
           <Mini label={t("داخل (فواتير)")} value={`${formatQty(totalIn)} ${selected.unit}`} cls="text-success" />
           <Mini label={t("خارج (فواتير)")} value={`${formatQty(totalOut)} ${selected.unit}`} cls="text-destructive-deep" />
-          <Mini label={win ? t("رصيد آخر الفترة") : t("الرصيد الحالي")} value={`${formatQty(win ? closing : selected.qty)} ${selected.unit}`} cls="text-primary" />
+          <Mini label={win ? t("رصيد آخر الفترة") : t("الرصيد الحالي")} value={`${formatQty(win ? closing : liveQty)} ${selected.unit}`} cls="text-primary" />
         </div>
         {(() => {
           // الرقم بالسالب أو الافتتاحي بالسالب مش خطأ عرض: بنفسّره ونقول يعمل إيه، من غير تغيير الحساب.
-          const notes = [negativeStockNote(Number(selected.qty), selected.unit), openingNote(chain.opening, selected.unit)].filter(
+          const notes = [negativeStockNote(liveQty, selected.unit), openingNote(chain.opening, selected.unit)].filter(
             (n): n is string => !!n,
           );
           if (notes.length === 0) return null;
