@@ -219,9 +219,14 @@ function InventoryBody() {
      * المستندات، فالعدّ اللي بيساوي اللي شايفه المستخدم كان يطلع «صفر فروق» — والزرار يقفل الشاشة
      * في صمت ويبان بايظ. المقارنة بقت على الصف المعروض (`shownProducts`)، والرسالة بتقول الحقيقة.
      */
-    const shownQty = new Map(shownProducts.map((p) => [p.id, Number(p.qty)] as const));
+    /**
+     * **المقارنة على الرصيد المخزّن، مش على الصف المعروض** (٢٤ ديسمبر ٢٠٢٦، ٣٤٤): `shownProducts`
+     * بتحطّ العدّ فوق الرصيد (`counted`)، فالعدّ بيبقى دايمًا «مطابق للنظام» — جرد ١٨ على صنف ٢٠
+     * قال «مفيش فروق» وقفل الشاشة. المقارنة بقت على `products` (الرصيد المخزّن).
+     */
+    const storedQty = new Map(products.map((p) => [p.id, Number(p.qty)] as const));
     const changes = products.filter(
-      (p) => counts[p.id] !== undefined && Math.abs(Number(counts[p.id]) - (shownQty.get(p.id) ?? Number(p.qty))) > 0.0001,
+      (p) => counts[p.id] !== undefined && Math.abs(Number(counts[p.id]) - (storedQty.get(p.id) ?? Number(p.qty))) > 0.0001,
     );
     if (changes.length === 0) {
       toast.success(t("العدّ مطابق للنظام — مفيش فروق"));
@@ -292,8 +297,15 @@ function InventoryBody() {
         traceStocktake("after", `فشل ${names.length}: ${names.slice(0, 5).join(" · ")} — ${why}`);
         toast.error(t("تعذر تحديث {n} صنف: {names} — {why}", { n: String(names.length), names: names.slice(0, 3).join(" · "), why }));
       }
-      // **العدّ المعتمد بقى قاعدة الرصيد من اللحظة دي**: كل الشاشات بتحسب منه + اللي بعده.
-      if (uid) rememberCounts(uid, changes.map((p) => p.id));
+      /**
+       * **العدّ ما يبقاش قاعدة إلا لو اتسجل فعلًا** (٢٤ ديسمبر ٢٠٢٦، ٣٤٤): كان بيتسجل لكل الأصناف
+       * حتى اللي فشلت، فالرصيد المعروض يبقى رقم العدّ (١٨) بينما مفيش حاجة اتكتبت — وشاشة تقول
+       * «اتلغى الجرد ومفيش حاجة اتسجلت» والرصيد لسه ١٨.
+       */
+      const savedIds = new Set(
+        (applied.saved ?? []).map((x) => (typeof x === "string" ? x : ((x as { id?: string })?.id ?? ""))).filter(Boolean),
+      );
+      if (uid && savedIds.size > 0) rememberCounts(uid, changes.filter((p) => savedIds.has(p.id)).map((p) => p.id));
       const written = applied.saved.length;
       const after = await withDeadline(readSavedEntryNamed<Product[]>(uid ?? "", "products").catch(() => undefined), 3_000).catch(() => undefined);
       const afterRows = Array.isArray(after?.data) ? after!.data : [];
@@ -376,6 +388,12 @@ function InventoryBody() {
     setCounts({});
     setBases({});
     setUnits({});
+    /**
+     * **الإلغاء بيرجّع الأرصدة فعلًا** (٢٤ ديسمبر ٢٠٢٦، ٣٤٤): الاعتماد الفاشل كان بيسيب الكميات
+     * المعدودة في كاش الأصناف، فالإلغاء بيقول «مفيش حاجة اتسجلت» والرصيد لسه رقم العدّ (١٨ بدل ٢٠).
+     * القراءة من المخزن من الأول هي اللي بترجّع الرصيد الحقيقي.
+     */
+    void qc.invalidateQueries({ queryKey: productsQuery().queryKey });
     toast.info(t("اتلغى الجرد — الأرصدة زي ما هي، ومفيش حاجة اتسجلت."));
   };
   /**
