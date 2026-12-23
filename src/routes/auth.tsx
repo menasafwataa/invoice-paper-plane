@@ -10,7 +10,7 @@ import { Download } from "lucide-react";
 
 import { t } from "@/lib/i18n";
 import { isNetworkFailure, isOnline } from "@/lib/offline-errors";
-import { storedSession } from "@/lib/auth-session";
+import { forgetLocalSession, storedSession } from "@/lib/auth-session";
 import { markAutoTried, shouldAutoEnter, startAnonymousSession } from "@/lib/anon-entry";
 import { claimActiveSession, readKicked, setKicked } from "@/lib/active-session";
 import { ANDROID_APK_URL, isNativeApp } from "@/lib/android-app";
@@ -126,8 +126,9 @@ function AuthPage() {
       navigate({ to: safePath(search.redirect), replace: true });
       return;
     }
-    if (r.error === "offline") {
-      setDetail(t("محتاج نت أول مرة بس عشان تبدأ. اتصل وجرّب تاني."));
+    if (r.error === "offline" || isNetworkFailure(r.detail)) {
+      // السيرفر واقع ≠ «سجّل بالإيميل»: صاحب المحل مالوش حساب ولا نت، والكلام ده كان بيضلّله.
+      setDetail(t("السيرفر مش متاح دلوقتي — البرنامج بيشتغل على الجهاز، جرّب تاني."));
     } else if (r.error === "disabled") {
       // Not marked as tried: when the switch is turned on later, the next open enters by itself.
       setDetail(t("الدخول الفوري مش شغال دلوقتي. سجّل بالبريد الإلكتروني."));
@@ -163,6 +164,8 @@ function AuthPage() {
         if (error) throw error;
         // الجهاز ده بقى صاحب الجلسة: أي جهاز تاني كان داخل بيتطرد لما يقرأ الصف.
         await claimActiveSession();
+        // الجلسة الحقيقية بقت مكان المحلية: المحلية كانت لصاحب محل لوحده، واللي دخل بحسابه هو صاحبه.
+        forgetLocalSession();
         setKicked(false);
         setWasKicked(false);
         navigate({ to: safePath(search.redirect), replace: true });

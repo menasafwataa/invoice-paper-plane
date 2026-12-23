@@ -60,6 +60,44 @@ export function storedSession(): StoredSession | null {
   return null;
 }
 
+/**
+ * **الجلسة المحلية** (٢٣ ديسمبر ٢٠٢٦، قرار مينا: «البرنامج محلي بالكامل»).
+ *
+ * أول فتح على جهاز جديد كان بينادي `supabase.auth.signInAnonymously()` — يعني **حساب على السيرفر**
+ * قبل ما أي شاشة تفتح. والسيرفر لما يقع، الشاشة تقول «تعذر الدخول الفوري. سجّل بالبريد الإلكتروني»
+ * لصاحب محل معندوش حساب ولا نت. القاعدة اللي مينا قالها: أي حد ينزل البرنامج يشتغل على طول.
+ *
+ * فالمستخدم بقى بيتعمل **على الجهاز** بمعرّف `local-…`، والجلسة بتتكتب في نفس المكان اللي
+ * `storedSession()` بيقرا منه — من غير أي نداء سيرفر. الدخول بالإيميل والانضمام بكود شركة هما
+ * الوحيدين اللي محتاجين نت، ووقتها `forgetLocalSession()` بيمسح المحلية عشان الجلسة الحقيقية تاخد
+ * مكانها.
+ */
+const LOCAL_SESSION_KEY = "sb-local-auth-token";
+
+export function saveLocalSession(userId: string): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    store.setItem(LOCAL_SESSION_KEY, JSON.stringify({ user: { id: userId }, local: true }));
+  } catch {
+    /* جهاز رافض التخزين: من غير جلسة، والبرنامج هيقول إنه مش قادر يحفظ */
+  }
+}
+
+export function forgetLocalSession(): void {
+  const store = storage();
+  if (!store) return;
+  try {
+    store.removeItem(LOCAL_SESSION_KEY);
+  } catch {
+    /* مش قادر يمسح: الجلسة الحقيقية بتتكتب في مفتاح العميل، والمحلية مش هتاخد مكانها */
+  }
+}
+
+export function isLocalSession(userId: string | null | undefined): boolean {
+  return typeof userId === "string" && userId.startsWith("local-");
+}
+
 export function storedUserId(): string | null {
   return storedSession()?.user?.id ?? null;
 }

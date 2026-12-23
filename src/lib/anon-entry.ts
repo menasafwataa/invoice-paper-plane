@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { isOnline } from "./offline-errors";
-import { storedSession } from "./auth-session";
+import { saveLocalSession, storedSession } from "./auth-session";
+import { setLocalOnly } from "./local-only";
 import { ensureMyCompany } from "./data";
 
 /**
@@ -16,9 +17,28 @@ import { ensureMyCompany } from "./data";
  */
 export type AnonEntry = { userId: string } | { error: "offline" | "disabled" | "failed"; detail?: string };
 
+/**
+ * المستخدم المحلي: بيتعمل على الجهاز، بيتكتب كجلسة، والوضع المحلي بيتثبّت — **من غير أي `await`**.
+ */
+export function startLocalSession(now = Date.now()): { userId: string } {
+  const id = `local-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  setLocalOnly(true);
+  saveLocalSession(id);
+  return { userId: id };
+}
+
 export async function startAnonymousSession(): Promise<AnonEntry> {
   const stored = storedSession();
   if (stored?.user?.id) return { userId: stored.user.id };
+  return startLocalSession();
+}
+
+/**
+ * حساب سيرفر (Supabase anonymous). **مش بيدخل من مسار أول فتح** — مينا قرر إن البرنامج محلي
+ * بالكامل، والدخول بالإيميل والانضمام بكود شركة هما الوحيدين اللي محتاجين سيرفر. سايبينه هنا
+ * للاتنين دول، ومش بيتنادى في «ابدأ على الجهاز ده».
+ */
+export async function startServerAnonymousSession(): Promise<AnonEntry> {
   if (!isOnline()) return { error: "offline" };
   try {
     const { data, error } = await supabase.auth.signInAnonymously();
