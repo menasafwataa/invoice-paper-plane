@@ -2147,5 +2147,8 @@
   "محتاج اسم المورد الأول — اقفل النافذة واكتبه، أو اختار «شراء بدون مورد»": "The supplier name is needed first - close the window and type it, or pick «Buy without a supplier»",
   "شراء بدون مورد": "Buy without a supplier",
   "فاتورة باسم مورد": "Invoice in a supplier's name",
-  "نوع الطرف": "Party type"
+  "نوع الطرف": "Party type",
+  "{n} — صافي البيع {v}": "{n} — net sales {v}",
+  "بعد هذا المرتجع:": "After this return:",
+  "بعد فاتورة الشراء:": "After this purchase invoice:"
 }

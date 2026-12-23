@@ -426,6 +426,20 @@ function NewInvoice() {
   const warehouses = useWarehousesWithPending();
   const { data: team } = useQuery(teamQuery());
 
+  // ارتفاع شريط الحفظ السفلي، مقيس بالبكسل — الجدول بياخد مساحة تحته بنفس القيمة.
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [barHeight, setBarHeight] = useState(144);
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const measure = () => setBarHeight(el.getBoundingClientRect().height);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
   const isQuote = kind === "quote";
   const isSale = kind === "sale" || isQuote;
   const isPurchase = kind === "purchase" || kind === "purchase_return";
@@ -3524,7 +3538,13 @@ function NewInvoice() {
           {items.length > 0 && (
             <span className="text-muted-foreground">
               {" • "}
-              {t("بعد هذه الفاتورة:")}{" "}
+              {t(
+                isReturnType
+                  ? "بعد هذا المرتجع:"
+                  : isPurchase
+                    ? "بعد فاتورة الشراء:"
+                    : "بعد هذه الفاتورة:",
+              )}{" "}
               <Money
                 value={balanceSide(balanceAfter, isPurchase) ? sideAmount(balanceAfter) : balanceAfter}
                 settings={settings}
@@ -4008,8 +4028,13 @@ function NewInvoice() {
         صفوف جدول الأصناف (وفيها زر «أضف» في قايمة الأصناف) كانت **تحت الشريط**: الضغط عليها بيروح
         للشريط، وأدوات الفحص بتقول «obscured». أي عنصر تفاعلي في آخر الصفحة كان مش قابلالضغط.
       */}
-      <div className="h-36" aria-hidden />
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-2 shadow-float safe-bottom">
+      {/* الارتفاع مقيس من الشريط نفسه، مش رقم ثابت: الشريط بيكبر لما يظهر «تعديلات مش محفوظة»
+          أو سطر الإجمالي، و`h-36` القديمة كانت بتسيبه يغطي آخر صف (٢٣ ديسمبر ٢٠٢٦). */}
+      <div style={{ height: barHeight + 12 }} aria-hidden />
+      <div
+        ref={barRef}
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-2 shadow-float safe-bottom"
+      >
         <div className="mx-auto max-w-lg">
           {editing && dirty && (
             <p className="mb-1 text-center text-[11px] font-bold text-warning">

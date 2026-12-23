@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
 import { invoicesFirstPageQuery, invoicesQuery, paymentsQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
-import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney } from "@/lib/format";
+import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney, arabicCount } from "@/lib/format";
 import { linkedPaidToInvoice, remainingOf } from "@/lib/accounting";
 import { Money, moneyTone } from "@/components/app/Money";
 import { downloadXlsx } from "@/lib/xlsx";
@@ -395,7 +395,12 @@ function InvoicesPage() {
             </>
           ) : (
             <>
-              {t("{n} فاتورة — صافي البيع {v}", { n: String(sorted.length), v: moneyWithCurrency(sums.netSales, settings) })}
+              {/* **العدّاد بيقول «مستندات»** (٢٣ ديسمبر ٢٠٢٦): «3 فاتورة» وفيهم مرتجع، والمرتجع مش
+                  فاتورة. والعدد بيلبس الصيغة الصح: مستند / مستندين / مستندات. */}
+              {t("{n} — صافي البيع {v}", {
+                n: arabicCount(sorted.length, "مستند", "مستندين", "مستندات"),
+                v: moneyWithCurrency(sums.netSales, settings),
+              })}
               {sums.purchases !== 0 && <> — {t("المشتريات {v}", { v: moneyWithCurrency(sums.purchases, settings) })}</>}
             </>
           )}
