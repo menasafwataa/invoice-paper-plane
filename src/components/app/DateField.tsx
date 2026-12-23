@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { CalendarDays } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { formatMonth } from "@/lib/format";
 
 type Props = {
   value: string;
@@ -61,7 +62,7 @@ export function DateField({ value, onChange, mode = "date", id, className, wrapp
   const shown =
     mode === "month"
       ? parts[0] && parts[1]
-        ? new Date(Number(parts[0]), Number(parts[1]) - 1, 1).toLocaleDateString("ar-EG-u-nu-latn", { month: "long", year: "numeric" })
+        ? formatMonth(value)
         : ""
       : parts[0] && parts[1] && parts[2]
         ? `${parts[2]}/${parts[1]}/${parts[0]}`

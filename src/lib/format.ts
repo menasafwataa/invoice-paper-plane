@@ -149,6 +149,20 @@ export function formatDateLong(iso: string): string {
 }
 
 /**
+ * شهر بالاسم: «ديسمبر 2026». بياخد مفتاح الشهر (YYYY-MM) أو أي لحظة.
+ *
+ * خانات الشهر كانت بترسم «2026/12» بنفسها في المكوّن، والحارس `date-one-shape` بيمنع أي تنسيق
+ * تاريخ برة الملف ده — عشان كل تواريخ البرنامج تفضل بتوقيت القاهرة وبنفس الشكل (٢٣ ديسمبر ٢٠٢٦).
+ */
+export function formatMonth(key: string): string {
+  if (!key) return "";
+  const m = /^(\d{4})-(\d{1,2})$/.exec(key);
+  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, 1) : new Date(key);
+  if (Number.isNaN(d.getTime())) return "";
+  return latinDigits(new Intl.DateTimeFormat(getLocale(), { month: "long", year: "numeric" }).format(d));
+}
+
+/**
  * مفتاح يوم (YYYY-MM-DD) زي ما البرنامج بيكتب التاريخ: «2026-12-18» → «18/12/2026».
  *
  * المفتاح ده اسم يوم، مش لحظة. `new Date("2026-12-18T00:00:00")` بيتقري بتوقيت الموبايل، فموبايل
