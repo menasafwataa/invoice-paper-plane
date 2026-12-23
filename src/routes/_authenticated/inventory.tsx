@@ -348,6 +348,18 @@ function InventoryBody() {
     setStocktake(true);
   };
   /**
+   * **الخروج من وضع الجرد** (٢٣ ديسمبر ٢٠٢٦): الزرار الوحيد كان «اعتماد الجرد»، فالمستخدم اللي دخل
+   * الجرد بالغلط أو غيّر رأيه مكنش قدامه غير إنه يعتمد أرقام نصّها. الإلغاء بيسيب الأرصدة زي ما هي
+   * وبيمسح اللي اتعدّ على الشاشة بس.
+   */
+  const cancelStocktake = () => {
+    setStocktake(false);
+    setCounts({});
+    setBases({});
+    setUnits({});
+    toast.info(t("اتلغى الجرد — الأرصدة زي ما هي، ومفيش حاجة اتسجلت."));
+  };
+  /**
    * **الدالة دي ثابتة عمدًا** (٢١ ديسمبر ٢٠٢٦، «تجميد أثناء الجرد»). كانت معتمدة على `products`
    * و`units`، والـ`products` مصفوفة جديدة كل رسم — فالدالة كانت بتتغيّر كل رسم، و`memo` بتاع الصفوف
    * ما كانش بيفيد: **الخمسين صف بيترسموا من أول وجديد عند كل اعتماد خانة**. القياس قبل: ٣٣ مللي
@@ -475,6 +487,19 @@ function InventoryBody() {
           />
         </button>
       </div>
+      {isAdmin && stocktake && (
+        <div className="mt-3 rounded-xl border border-primary bg-primary-soft p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-extrabold text-primary">{t("وضع الجرد")}</p>
+            <button type="button" onClick={cancelStocktake} className="rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-bold">
+              {t("إلغاء الجرد")}
+            </button>
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {t("اكتب الكمية اللي عدّيتها في «العدّ». اللي تسيبه فاضي ما بيتغيّرش. الرقم اللي في «بالنظام» هو اللي على الجهاز دلوقتي.")}
+          </p>
+        </div>
+      )}
       {isAdmin && stocktake && (() => {
         // ملخص قبل الاعتماد: الأصناف اللي هتتغير بس، بالفرق، ولو حصلت حركة على صنف أثناء الجرد بتتقال.
         const lines = products
@@ -520,7 +545,12 @@ function InventoryBody() {
         );
       })()}
       {isAdmin && (
-        <Button className="mt-3 w-full" variant={stocktake ? "default" : "outline"} onClick={startOrApplyStocktake} disabled={saving}>
+        <Button
+          className={`mt-3 w-full ${stocktake ? "sticky bottom-2 z-10 shadow-lg" : ""}`}
+          variant={stocktake ? "default" : "outline"}
+          onClick={startOrApplyStocktake}
+          disabled={saving}
+        >
           {saving
             ? t("جارٍ الحفظ...")
             : stocktake
@@ -671,20 +701,37 @@ export const StockRow = memo(function StockRow({
                       ))}
                     </div>
                   )}
-                  <NumberField
-                    className="h-9 w-24 text-center"
-                    placeholder={formatQty(baseToTyped(Number(p.qty), unit ?? "base", p.unit2_factor))}
-                    value={draft ?? baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor)}
-                    emptyWhenZero={count === undefined && draft === null}
-                    onValue={setDraft}
-                    onBlur={commit}
-                    onClick={(e) => e.preventDefault()}
-                  />
+                  {/* **الكمية المسجّلة ما تبقاش placeholder** (٢٣ ديسمبر ٢٠٢٦): الخانة كانت فاضية
+                      ومكتوب فيها رقم النظام رمادي، فأول ما المستخدم يكتب الرقم يختفي ويبقى مش عارف
+                      هو بيعدّ ولا بيقرا. دلوقتي فيه عمودين: «بالنظام» رقم ظاهر، و«العدّ» خانة
+                      فاضية المستخدم بيكتب فيها. */}
+                  <div className="flex flex-col items-center gap-0.5">
+                    <span className="whitespace-nowrap text-[10px] font-semibold text-muted-foreground">
+                      {t("بالنظام")} {formatQty(baseToTyped(Number(p.qty), unit ?? "base", p.unit2_factor))}
+                    </span>
+                    <NumberField
+                      className="h-9 w-24 text-center"
+                      placeholder={t("العدّ")}
+                      value={draft ?? baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor)}
+                      emptyWhenZero={count === undefined && draft === null}
+                      onValue={setDraft}
+                      onBlur={commit}
+                      onClick={(e) => e.preventDefault()}
+                    />
+                  </div>
                   {hasUnit2(p) && (
                     <p className="text-[10px] text-muted-foreground">1 {p.unit2_name} = {formatQty(Number(p.unit2_factor))} {p.unit}</p>
                   )}
                   {count !== undefined && (
-                    <p className="max-w-[13rem] text-end text-[10px] font-semibold text-muted-foreground">
+                    <p
+                      className={`w-full text-end text-xs font-bold ${
+                        (base ?? Number(p.qty)) - Number(p.qty) > 0.0005
+                          ? "text-success"
+                          : (base ?? Number(p.qty)) - Number(p.qty) < -0.0005
+                            ? "text-destructive"
+                            : "text-muted-foreground"
+                      }`}
+                    >
                       {countLine({
                         baseUnit: p.unit,
                         secondName: p.unit2_name,

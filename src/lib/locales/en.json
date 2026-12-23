@@ -2134,5 +2134,11 @@
   "• بيع:": "• Sale:",
   "• رصيد:": "• Balance:",
   "• سعر:": "• Price:",
-  "• صنف مكرر في الأصناف": "• Item repeated in the lines"
+  "• صنف مكرر في الأصناف": "• Item repeated in the lines",
+  "بالنظام": "In system",
+  "العدّ": "Count",
+  "وضع الجرد": "Stocktake mode",
+  "إلغاء الجرد": "Cancel stocktake",
+  "اكتب الكمية اللي عدّيتها في «العدّ». اللي تسيبه فاضي ما بيتغيّرش. الرقم اللي في «بالنظام» هو اللي على الجهاز دلوقتي.": "Type the quantity you counted in «Count». Anything you leave empty stays as it is. The number in «In system» is what the device has now.",
+  "اتلغى الجرد — الأرصدة زي ما هي، ومفيش حاجة اتسجلت.": "Stocktake cancelled — balances are unchanged and nothing was recorded."
 }
