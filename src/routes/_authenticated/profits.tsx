@@ -174,7 +174,7 @@ function ProfitsLoaded() {
     shown.map(([name, v]) => `${name}: ${moneyWithCurrency(v.profit, settings)}`).join("\n") +
     `\n------------------------\n${t("الإجمالي")}: ${moneyWithCurrency(totalProfit, settings)}` +
     discountRows.map(([label, value]) => `\n${label}: ${moneyWithCurrency(value, settings)}`).join("") +
-    (uncosted > 0 ? `\n${t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح.", { n: uncosted })}` : "");
+    (uncosted > 0 ? `\n${t("{n} من غير تكلفة مسجلة — مش محسوب في الربح.", { n: arabicCount(uncosted, "بند", "بندين", "بنود") })}` : "");
   const pdf = async () => {
     try {
       const { result } = await sharePdf(reportDoc(), `${t("تقرير الأرباح")}-${cairoDay(new Date())}.pdf`);

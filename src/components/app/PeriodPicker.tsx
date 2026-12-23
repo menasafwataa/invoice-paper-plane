@@ -44,6 +44,24 @@ export function newPeriod(kind: PeriodKind = "month"): PeriodState {
 /** The two dates the picked period covers, or null for «الكل». */
 export const periodWindow = (p: PeriodState): RangeWindow | null => windowOf(p.kind, { day: p.day, from: p.from, to: p.to, month: p.month });
 
+/** الشهور اللي تختار منها: آخر ١٨ شهر، والشهر المختار لو أقدم من كده. */
+function monthOptions(selected: string): string[] {
+  const [y, m] = selected.split("-").map(Number);
+  let yy = y ?? new Date().getFullYear();
+  let mm = m ?? 1;
+  const out: string[] = [];
+  for (let i = 0; i < 18; i++) {
+    out.push(`${yy}-${String(mm).padStart(2, "0")}`);
+    mm -= 1;
+    if (mm === 0) {
+      mm = 12;
+      yy -= 1;
+    }
+  }
+  if (!out.includes(selected)) out.push(selected);
+  return out;
+}
+
 export function periodLabel(p: PeriodState): string {
   const win = periodWindow(p);
   if (!win) return t("كل الفترات");
@@ -87,7 +105,19 @@ export function PeriodPicker({ value, onChange }: { value: PeriodState; onChange
           </div>
         )}
         {value.kind === "month" && (
-          <DateField mode="month" wrapperClassName="mt-2" className="h-11 text-sm" value={value.month} max={today.slice(0, 7)} onChange={(v) => v && set({ month: v })} aria-label={t("الشهر")} />
+          /* ٢٣٥ (٢٣ ديسمبر ٢٠٢٦): كان `<input type="month">`، والموبايل بيكتبه بصيغته هو —
+             «2026/12» — جنب «23/12/2026» في العهدة والفواتير. القايمة بتكتب الشهر بنفس صيغة
+             التقرير: «ديسمبر 2026». */
+          <select
+            className="mt-2 h-11 w-full rounded-md border border-input bg-background px-2 text-sm"
+            value={value.month}
+            onChange={(e) => set({ month: e.target.value })}
+            aria-label={t("الشهر")}
+          >
+            {monthOptions(value.month).map((m) => (
+              <option key={m} value={m}>{prettyMonth(m)}</option>
+            ))}
+          </select>
         )}
         {value.kind === "range" && (
           <div className="mt-2 space-y-2">

@@ -153,10 +153,13 @@ function AccountsBody() {
           </div>
           <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
         </Link>
-        <Button variant="outline" className="h-12 w-full justify-start gap-2 rounded-xl" onClick={printAll}>
+        {/* ٢٣٣ (٢٣ ديسمبر ٢٠٢٦): الاتنين كانوا `outline` بنفس شكل كروت التنقّل اللي فوقهم (أبيض،
+            `rounded-xl`، عرض الشاشة) — والفرق الوحيد إن مفيش سهم «‹»، فالمستخدم يدوس متوقعًا إنه
+            هيفتح شاشة. دلوقتي لونهم بيقول إنهم **إجراء**: خلفية ملونة خفيفة وأيقونة، مش كارت. */}
+        <Button variant="soft" className="h-12 w-full justify-start gap-2 rounded-xl font-bold" onClick={printAll}>
           <Printer className="size-5" /> {t("طباعة كشف كل العملاء والموردين (إجمالي)")}
         </Button>
-        <Button variant="outline" className="h-12 w-full justify-start gap-2 rounded-xl" onClick={() => void pdfAll()} disabled={pdfBusy}>
+        <Button variant="soft" className="h-12 w-full justify-start gap-2 rounded-xl font-bold" onClick={() => void pdfAll()} disabled={pdfBusy}>
           <FileDown className="size-5" /> {pdfBusy ? t("بيتجهّز…") : t("مشاركة الكشف PDF")}
         </Button>
         <Link to="/collections" className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-card">

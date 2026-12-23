@@ -401,7 +401,7 @@ function ReportsBody() {
         v1: moneyWithCurrency(r.netProfit, settings),
         count: r.count,
       }) +
-      (r.uncostedLines > 0 ? t("\n{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0})", { n: r.uncostedLines, v0: moneyWithCurrency(r.uncostedSales, settings) }) : "") +
+      (r.uncostedLines > 0 ? t("\n{n} من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0})", { n: arabicCount(r.uncostedLines, "بند", "بندين", "بنود"), v0: moneyWithCurrency(r.uncostedSales, settings) }) : "") +
       (scopeLine ? `\n${scopeLine}` : "") +
         (incompleteNote ? `\n${incompleteNote}` : "") +
       (note.trim() ? `\n${t("ملاحظة:")} ${note.trim()}` : "")
@@ -637,7 +637,8 @@ function ReportsBody() {
         {Math.abs(r.tax) > 0.005 && (
           <p className="mt-1 text-xs opacity-80">{t("منها ضريبة: {v}", { v: moneyWithCurrency(r.tax, settings) })}</p>
         )}
-        <p className="mt-1 text-xs opacity-80">{r.count}  {t("فاتورة بيع")} — {t("اضغط تشوفهم")}</p>
+        {/* ٢٢٧ (٢٣ ديسمبر ٢٠٢٦): «3 فاتورة بيع» ← «3 فواتير بيع»، و«1 فاتورة بيع»، و«فاتورتين». */}
+        <p className="mt-1 text-xs opacity-80">{arabicCount(r.count, t("فاتورة بيع"), t("فاتورتين بيع"), t("فواتير بيع"))} — {t("اضغط تشوفهم")}</p>
       </Link>
       )}
       {isPurchaseReport ? (
@@ -807,7 +808,10 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
             <li key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-2 py-1.5">
               <span className="min-w-0 break-words">{p.name}</span>
               <span className="whitespace-normal text-end text-xs text-muted-foreground">
-                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — <bdi>{formatQty(qtyOf(p))} {p.unit}</bdi> (<Money value={qtyOf(p) * Number(p.cost_price)} settings={{ currency }} />)
+                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — <bdi>{formatQty(qtyOf(p))} {p.unit}</bdi>{" "}
+                {/* ٢٢٦ (٢٣ ديسمبر ٢٠٢٦): القوس كان بيتقفل لوحده في سطر تاني والقيمة بتتقطع
+                    «(3,000» / «ج.م )». المبلغ والقوسين وحدة واحدة ما تتكسرش. */}
+                <span className="whitespace-nowrap">(<Money value={qtyOf(p) * Number(p.cost_price)} settings={{ currency }} />)</span>
               </span>
             </li>
           ))}

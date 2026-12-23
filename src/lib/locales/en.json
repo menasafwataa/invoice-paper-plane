@@ -2196,5 +2196,12 @@
   "حركة الصنف: {name}": "Item movement: {name}",
   "فيه أصناف من غير سعر شراء — سجّله عشان الربح يبان": "Some items have no purchase price — record it so the profit shows",
   "كلمة المرور قصيرة — 6 أحرف على الأقل": "Password too short - at least 6 characters",
-  "6 أحرف على الأقل — وأحسن لو فيها رقم وحرف.": "At least 6 characters - a number and a letter make it stronger."
+  "6 أحرف على الأقل — وأحسن لو فيها رقم وحرف.": "At least 6 characters - a number and a letter make it stronger.",
+  "فاتورتين بيع": "2 sales invoices",
+  "فواتير بيع": "sales invoices",
+  "{n} من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0})": "{n} with no recorded cost — left out of the profit (worth {v0})",
+  "{n} من غير تكلفة مسجلة — مش محسوب في الربح.": "{n} with no recorded cost — left out of the profit.",
+  "عميلين عليهم مستحقات": "2 customers owe money",
+  "عملاء عليهم مستحقات": "customers owe money",
+  "موردين لهم مستحقات": "suppliers are owed money"
 }

@@ -9,20 +9,23 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground shadow hover:bg-primary/90",
-        destructive: "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90",
+        // **الأزرار الملوّنة في الداكن** (٢٧٢، ٢٣ ديسمبر ٢٠٢٦): الكتابة البيضا على `--primary` كانت
+        // 3.37:1 وعلى `--destructive` 3.88:1 — تحت 4.5:1. الدرجة نفسها بتفضل للنصوص والروابط
+        // (`text-primary` على الكارت 5.09:1)، والخلفية الصلبة بس هي اللي بتغمق في الداكن.
+        default: "bg-primary text-primary-foreground shadow hover:bg-primary/90 dark:bg-[oklch(0.54_0.1_183)] dark:hover:bg-[oklch(0.5_0.1_183)]",
+        destructive: "bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90 dark:bg-[oklch(0.575_0.19_27)] dark:hover:bg-[oklch(0.53_0.19_27)]",
         outline:
           "border border-input bg-background shadow-sm hover:bg-accent hover:text-accent-foreground",
         secondary: "bg-secondary text-secondary-foreground shadow-sm hover:bg-secondary/80",
         ghost: "hover:bg-accent hover:text-accent-foreground",
         link: "text-primary underline-offset-4 hover:underline",
-        success: "bg-success text-success-foreground shadow-sm hover:bg-success/90",
+        success: "bg-success text-success-foreground shadow-sm hover:bg-success/90 dark:bg-[oklch(0.54_0.14_150)] dark:hover:bg-[oklch(0.5_0.14_150)]",
         whatsapp: "bg-whatsapp text-whatsapp-foreground shadow-sm hover:bg-whatsapp/90",
-        info: "bg-info text-info-foreground shadow-sm hover:bg-info/90",
-        warning: "bg-warning text-warning-foreground shadow-sm hover:bg-warning/90",
+        info: "bg-info text-info-foreground shadow-sm hover:bg-info/90 dark:bg-[oklch(0.545_0.1_225)] dark:hover:bg-[oklch(0.5_0.1_225)]",
+        warning: "bg-warning text-warning-foreground shadow-sm hover:bg-warning/90 dark:bg-[oklch(0.56_0.14_65)] dark:hover:bg-[oklch(0.52_0.14_65)]",
         soft: "bg-primary-soft text-primary-deep hover:bg-primary-soft/80",
         chip: "rounded-full border border-border bg-card text-foreground hover:bg-secondary",
-        chipActive: "rounded-full border border-primary bg-primary text-primary-foreground",
+        chipActive: "rounded-full border border-primary bg-primary text-primary-foreground dark:bg-[oklch(0.54_0.1_183)]",
       },
       size: {
         default: "h-9 px-4 py-2",
