@@ -77,7 +77,8 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     lastErrorRaw: q.lastErrorRaw,
     stuck: q.stuck,
     local: q.local,
-    number: q.invoice.number ?? null,
+    // الرقم ممكن يكون على صف الطابور نفسه مش جوه الحمولة (٣٣١): القايمة كانت بتقول «من غير رقم».
+    number: q.invoice.number ?? q.number ?? null,
     invoice_type: q.invoice.invoice_type,
     party_id: q.invoice.party_id,
     party_name: q.invoice.party_name,

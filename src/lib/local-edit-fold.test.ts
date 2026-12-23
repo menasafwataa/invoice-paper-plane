@@ -109,3 +109,26 @@ describe("ترحيل صفوف التعديل القديمة", () => {
     expect(after.some((q) => q.localId === "U-x" && q.kind === "update")).toBe(true);
   });
 });
+
+/**
+ * **الرقم بيفضل مع الفاتورة بعد التعديل** (٢٣ ديسمبر ٢٠٢٦، ٣٣١).
+ *
+ * الفاتورة بتاخد رقمها على الجهاز قبل الطباعة، والتعديل بيسيب الرقم بره الحمولة — فصف الإنشاء كان
+ * بيتبدّل بحمولة من غير رقم، والفاتورة تتحوّل «مسودة» وتفقد رقمها بعد ريفريش، والعدّاد بعدها يدّي
+ * نفس الرقم لمستند تاني. الاختبار ده بيسأل الطابور نفسه، مش الشاشة.
+ */
+describe("رقم الفاتورة بعد التعديل", () => {
+  it("الرقم اللي اتاخد على الجهاز بيفضل على صف الإنشاء بعد التعديل", () => {
+    const withNumber = { ...cash(30), number: "00001" } as NewInvoice;
+    const created = enqueueInvoice("u1", withNumber, [item(30)]);
+    expect(created.invoice.number).toBe("00001");
+
+    // تعديل زي اللي الشاشة بتبعته: حمولة من غير رقم.
+    enqueueInvoiceUpdate("u1", created.localId, cash(53), [item(53)], Date.now(), null);
+
+    const queue = readQueue("u1");
+    expect(queue).toHaveLength(1);
+    expect(queue[0]!.invoice.number).toBe("00001");
+    expect(queue[0]!.number ?? "00001").toBe("00001");
+  });
+});

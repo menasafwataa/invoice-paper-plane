@@ -2551,11 +2551,13 @@ function itemsWithTotals(items: InvoiceItem[]): InvoiceItem[] {
   return items.map((it) => ({ ...it, total: lineTotalOf(it) }));
 }
 
-/** An invoice saved on the phone that has not reached the server yet: no number, but its lines are here. */
+/** An invoice saved on the phone that has not reached the server yet: its lines and its number are here. */
 export function invoiceFromQueued(q: QueuedInvoice): Invoice {
   return {
     id: q.localId,
-    number: null,
+    // **الرقم بيتاخد على الجهاز قبل الطباعة** (٢٣ ديسمبر ٢٠٢٦، ٣٣١): السطر ده كان `null` ثابت، فالفاتورة
+    // اللي لسه ما اتبعتتش كانت بتتعرض «مسودة» على شاشتها وفي القايمة — ورقمها موجود في الطابور.
+    number: q.invoice.number ?? q.number ?? null,
     invoice_type: q.invoice.invoice_type,
     party_id: q.invoice.party_id,
     party_name: q.invoice.party_name,

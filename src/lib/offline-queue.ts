@@ -360,9 +360,16 @@ export function foldEditIntoCreation(
   if (at < 0) return false;
   const creation = queue[at]!;
   const next = [...queue];
+  // **الرقم بيفضل مع الفاتورة** (٢٣ ديسمبر ٢٠٢٦، ٣٣١): التعديل بيستبدل حمولة صف الإنشاء بحمولة الشاشة،
+  // والشاشة ما بتبعتش رقم في التعديل — فالفاتورة كانت تفقد رقمها وتتحوّل «مسودة» بعد أي تعديل،
+  // والعدّاد بعدها يدّي نفس الرقم لمستند تاني.
+  const numberKept = (invoice as { number?: string | null }).number ?? creation.invoice?.number ?? creation.number ?? null;
   next[at] = {
     ...creation,
-    invoice: paidParts === undefined ? invoice : { ...invoice, paid_parts: paidParts },
+    invoice: {
+      ...(paidParts === undefined ? invoice : { ...invoice, paid_parts: paidParts }),
+      ...(numberKept ? { number: numberKept } : {}),
+    },
     items,
     ...(number && !creation.number ? { number } : {}),
     ...(date && !creation.date ? { date } : {}),
