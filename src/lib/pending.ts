@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useReadAll } from "./read-all";
 import { useCountTimes } from "./stock-count-times";
 import { applySavedStockAfterCounts } from "./stock-onhand";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -1808,7 +1809,12 @@ export function useProductsWithPending(): Product[] {
    * الرقم المعروض بقى = المخزّن + حركة المستندات المحفوظة (`stock-onhand.ts`)، ولو لسه في الطابور
    * فـ`applyPendingStock` بتحسبه — عشان كده اللي في الطابور بيتستثنى هنا.
    */
-  const { data: savedInvoices } = useQuery({ ...invoicesQuery(), enabled: isLocalOnly() });
+  /**
+   * **مستندات الجهاز بلا شرط على راية الوضع** (٢٣ ديسمبر ٢٠٢٦، ٣٠٩): القراءة كانت `enabled:
+   * isLocalOnly()`، والراية بتتحدد بعد أول رسم — فشاشة تقرا الفواتير وشاشة لأ، ونفس الصنف يطلع
+   * **١٨** في الأصناف و**٢٠** في المخزون. `useReadAll` بتقرا من الجهاز على طول (الطابور + الميرور).
+   */
+  const savedInvoices = useReadAll<Invoice>("invoices");
   const queuedIds = useMemo(() => new Set(queue.map((q) => q.localId)), [queue]);
   // لحظة كل عدّ معتمد: الرصيد المعروض بيبدأ منها، والمستندات اللي بعدها بس هي اللي بتتحرك عليه.
   const countTimes = useCountTimes(storedUserId());

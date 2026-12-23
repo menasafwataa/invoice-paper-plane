@@ -165,25 +165,16 @@ function ProductsPageBody() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [productsWithPending, savedDocs],
   );
-  const products = useMemo(() => {
-    const docs = [...savedDocs, ...pendingAsInvoices(queueDocs)];
-    // القايمة الجاية من الهوك معمول عليها أثر الطابور بالفعل — بنشيله قبل ما نضيف أثر كل المستندات
-    // عشان المستند ما يتحسبش مرتين.
-    const queuedDelta = new Map<string, number>();
-    const seen = new Set<string>();
-    for (const doc of pendingAsInvoices(queueDocs)) {
-      if (seen.has(doc.id)) continue;
-      seen.add(doc.id);
-      for (const [pid, d] of invoiceDeltas(doc)) queuedDelta.set(pid, (queuedDelta.get(pid) ?? 0) + d);
-    }
-    // **القايمة الجاية من الهوك هي الرصيد المخزّن زي ما هو** (مقاس على الشاشة: ٥ والطابور فيه −٦،
-    // والقايمة فضلت ٥) — يعني أثر الطابور مش مطبّق عليها، فما فيش حاجة تتشال. بنضيف أثر كل المستندات
-    // مرة واحدة بس.
-    void queuedDelta;
-    const base = productsWithPending.map((p) => ({ ...p, qty: Number(p.qty) || 0 }));
-    const stockQty = documentStockMap(base, docs);
-    return base.map((p) => ({ ...p, qty: stockQty.get(p.id) ?? p.qty }));
-  }, [productsWithPending, savedDocs, queueDocs]);
+  /**
+   * **مصدر واحد: الهوك** (٢٣ ديسمبر ٢٠٢٦، ٣٠٩/٣١٩). الهوك (`useProductsWithPending`) بقى بيحسب
+   * الرصيد من كل المستندات (المحفوظة + الطابور + العدّ المعتمد)، والشاشة كانت **بتضيف نفس المستندات
+   * تاني** فوقه — فبيع ٣ ومرتجع ١ على صنف ٢٠ كان يطلع **١٦** بدل ١٨ (اتقاس على الشاشة).
+   * مفيش حساب تاني هنا: اللي جاي من الهوك هو الرقم.
+   */
+  const products = useMemo(
+    () => productsWithPending.map((p) => ({ ...p, qty: Number(p.qty) || 0 })),
+    [productsWithPending],
+  );
   const notLoaded = useNotLoaded("products");
   // Old sale lines still without a cost, filled in the background from each item's last purchase
   // invoice. Shown here because this is the screen where he entered the cost and was told to retry.

@@ -2940,7 +2940,7 @@ function NewInvoice() {
                       .filter((r) => r.id !== editing?.id)
                       .reduce((sum, r) => sum + (Number(r.refund_cash) || 0), 0)
                   : 0,
-                wantsCash: refundCash,
+                wantsCash: refundCash || refundCashLocked,
               });
               // الكاش بيروح للرصيد من سند بيكتبه السيرفر في نفس الحفظ. الفاتورة في الطابور بتحمل
               // المبلغ ده عشان رصيد الجهاز يبقى صح قبل المزامنة، ولما توصل السند بياخد دوره.
@@ -3408,6 +3408,14 @@ function NewInvoice() {
   const canPay = !isQuote;
   // هل رجّع كاش للعميل؟ إشعار دائن افتراضيًا: الخزنة ما تتلمسش غير لما يتأكد إنه رد فلوس.
   const [refundCash, setRefundCash] = useState(false);
+  /**
+   * **البيع النقدي: ردّ الكاش إجباري** (٢٣ ديسمبر ٢٠٢٦، قرار مينا): عميل دفع نقدي، فإشعار دائن على
+   * حسابه مالوش معنى — فلوسه لازم ترجع له من الخزنة، والعلامة بتتقفل في الحالة دي.
+   */
+  const refundCashLocked = isReturnType && source?.invoice_type === "cash_sale";
+  useEffect(() => {
+    if (refundCashLocked) setRefundCash(true);
+  }, [refundCashLocked]);
   // زرار الحفظ في آخر الشاشة: المرتجع وعرض السعر والتعديل بيعرضوا زرار صريح، والبيع والشراء
   // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
   const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
@@ -4326,7 +4334,8 @@ function NewInvoice() {
                   <input
                     type="checkbox"
                     className="mt-0.5 size-4 accent-[hsl(var(--primary))]"
-                    checked={refundCash}
+                    checked={refundCash || refundCashLocked}
+                    disabled={refundCashLocked}
                     onChange={(e) => setRefundCash(e.target.checked)}
                   />
                   <span>
