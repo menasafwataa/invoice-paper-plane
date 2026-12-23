@@ -29,19 +29,27 @@ describe("كروت الأرباح في التقارير مقفولة على ال
     const gate = SRC.indexOf("{!isPurchaseReport && profitUnlocked && (");
     const lockedAt = SRC.indexOf("{!isPurchaseReport && !profitUnlocked && (");
     expect(lockedAt, "مفيش حالة مقفولة").toBeGreaterThan(-1);
-    const lockedBlock = SRC.slice(lockedAt, gate);
+    // **البلوك المقفول مش لازم يكون قبل المفتوح** (٢٣ ديسمبر ٢٠٢٦): الاختبار كان بيقطع من
+    // `lockedAt` لحد `gate`، والاتنين اتعكسوا في الشاشة فبقى القطع فاضي — والاختبار يقول «الكروت
+    // مش موجودة» وهي موجودة. القطع بقى بين حالة القفل واللي بعدها.
+    const lockEnd = SRC.indexOf("{isPurchaseReport ? (", lockedAt);
+    expect(lockEnd, "مفيش نهاية لحالة القفل").toBeGreaterThan(lockedAt);
+    const lockedBlock = SRC.slice(lockedAt, lockEnd);
     // قاعدة مينا (١٧ ديسمبر): مفيش ميزة مدفوعة مخفية. الكارتين بيظهروا بأسمائهم، وعليهم قفل،
     // والدوس بيودّي على شاشة التفعيل — مش رسالة وخلاص.
-    expect(lockedBlock).toContain('t("المنتج الأكثر ربحاً")');
+    // البرنامج كله بيقول «صنف» مش «منتج» (٢٣ ديسمبر ٢٠٢٦): الكارت اتسمّى «الصنف الأكثر ربحاً»
+    // زي شاشة الأصناف وزي الكارت المفتوح. الاختبار كان لسه بيدوّر على الاسم القديم.
+    expect(lockedBlock).toContain('t("الصنف الأكثر ربحاً")');
     expect(lockedBlock).toContain('t("الفاتورة الأكثر ربحاً")');
-    expect(lockedBlock).toContain("اتفتح بالتفعيل");
+    expect(lockedBlock).toContain("تتفتح بالتفعيل");
     expect(lockedBlock).toContain('to="/settings"');
   });
 
   it("ومفيش أي رقم ربح في الحالة المقفولة", () => {
     const gate = SRC.indexOf("{!isPurchaseReport && profitUnlocked && (");
     const lockedAt = SRC.indexOf("{!isPurchaseReport && !profitUnlocked && (");
-    const lockedBlock = SRC.slice(lockedAt, gate);
+    const lockEnd = SRC.indexOf("{isPurchaseReport ? (", lockedAt);
+    const lockedBlock = SRC.slice(lockedAt, lockEnd);
     // الاسم مسموح، الرقم ممنوع: مفيش مكوّن فلوس ولا قيمة من `top` جوه الحالة المقفولة.
     expect(lockedBlock).not.toContain("ProfitMoney");
     expect(lockedBlock).not.toContain("top.item");

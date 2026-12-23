@@ -32,7 +32,7 @@ export const Route = createFileRoute("/reset-password")({
  */
 function passwordError(error: { code?: string | null; message?: string | null } | null): string {
   const m = `${error?.code ?? ""} ${error?.message ?? ""}`.toLowerCase();
-  if (/weak_password|at least 6|password should be|too short/.test(m)) return t("كلمة المرور قصيرة — ٦ أحرف على الأقل");
+  if (/weak_password|at least 6|password should be|too short/.test(m)) return t("كلمة المرور قصيرة — 6 أحرف على الأقل");
   if (/same_password|should be different|different from the old/.test(m)) return t("كلمة المرور الجديدة لازم تكون مختلفة عن القديمة");
   if (/session|jwt|flow_state|expired|invalid token|not authenticated|missing/.test(m))
     return t("الرابط انتهت صلاحيته أو مش مفتوح من الإيميل — اطلب رابط جديد من «نسيت كلمة المرور»");
@@ -103,7 +103,7 @@ function ResetPassword() {
               {show ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
             </button>
           </div>
-          <p className="text-xs text-muted-foreground">{t("٦ أحرف على الأقل — وأحسن لو فيها رقم وحرف.")}</p>
+          <p className="text-xs text-muted-foreground">{t("6 أحرف على الأقل — وأحسن لو فيها رقم وحرف.")}</p>
         </div>
         {error && (
           <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">

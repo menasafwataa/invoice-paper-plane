@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
-import { formatMoney } from "@/lib/format";
+import { Money } from "@/components/app/Money";
 import { partiesQuery } from "@/lib/data";
 import { readSavedEntryNamed } from "@/lib/offline-cache";
 import { currentUserId } from "@/lib/session";
@@ -92,9 +92,9 @@ export function StatementVoucherGapPreview() {
           <div className="mt-2 grid grid-cols-2 gap-2 rounded-xl bg-secondary/40 p-3 text-xs">
             <p>{t("عملاء متأثرين")}: <b>{String(rows.length)}</b></p>
             <p>{t("سندات")}: <b>{String(totals.vouchers)}</b></p>
-            <p>{t("إجمالي الفرق")}: <b>{formatMoney(totals.total)}</b></p>
-            <p>{t("أكبر فرق")}: <b>{biggest ? formatMoney(biggest.delta) : "—"}</b></p>
-            <p className="col-span-2">{t("أصغر فرق")}: <b>{smallest ? formatMoney(smallest.delta) : "—"}</b></p>
+            <p>{t("إجمالي الفرق")}: <b><Money value={totals.total} /></b></p>
+            <p>{t("أكبر فرق")}: <b>{biggest ? <Money value={biggest.delta} /> : "—"}</b></p>
+            <p className="col-span-2">{t("أصغر فرق")}: <b>{smallest ? <Money value={smallest.delta} /> : "—"}</b></p>
           </div>
           {rows.length === 0 ? (
             <p className="mt-2 text-xs text-muted-foreground">{t("مفيش سندات غايبة — كل سند في كشف صاحبه.")}</p>
@@ -104,7 +104,7 @@ export function StatementVoucherGapPreview() {
                 <div key={r.partyId} className="flex items-center justify-between gap-2 rounded-lg border border-border px-2 py-1 text-[11px]">
                   <span className="font-semibold">{nameOf(r.partyId)}</span>
                   <span dir="ltr" className="tabular-nums">
-                    {formatMoney(r.delta)} · {r.vouchers}
+                    <Money value={r.delta} /> · {r.vouchers}
                   </span>
                 </div>
               ))}

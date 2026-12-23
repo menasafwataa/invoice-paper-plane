@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent } from "@/components/ui/card";
 import { t } from "@/lib/i18n";
-import { formatMoney } from "@/lib/format";
+import { Money } from "@/components/app/Money";
 import { invoicesQuery, partiesQuery } from "@/lib/data";
 import { cashPaidFixPlan, cashPaidFixTotals } from "@/lib/cash-paid-fix";
 
@@ -32,8 +32,8 @@ export function CashPaidFixPreview() {
         <CardContent className="grid grid-cols-2 gap-2 p-3 text-xs">
           <p>{t("عملاء متأثرين")}: <b>{String(totals.parties)}</b></p>
           <p>{t("فواتير")}: <b>{String(totals.invoices)}</b></p>
-          <p>{t("إجمالي الفرق")}: <b>{formatMoney(totals.total)}</b></p>
-          <p>{t("أكبر فرق لعميل")}: <b>{formatMoney(totals.biggest)}</b></p>
+          <p>{t("إجمالي الفرق")}: <b><Money value={totals.total} /></b></p>
+          <p>{t("أكبر فرق لعميل")}: <b><Money value={totals.biggest} /></b></p>
         </CardContent>
       </Card>
 
@@ -48,9 +48,9 @@ export function CashPaidFixPreview() {
             <div key={row.partyId} className="rounded-xl border border-border bg-card p-3">
               <p className="text-sm font-semibold">{row.partyName || t("من غير اسم")}</p>
               <div className="mt-1 grid grid-cols-3 gap-1 text-[11px] text-muted-foreground">
-                <span>{t("دلوقتي")}: <b className="text-foreground">{formatMoney(row.before)}</b></span>
-                <span>{t("بعد التصحيح")}: <b className="text-foreground">{formatMoney(row.after)}</b></span>
-                <span>{t("الفرق")}: <b className="text-foreground">{formatMoney(row.delta)}</b></span>
+                <span>{t("دلوقتي")}: <b className="text-foreground"><Money value={row.before} /></b></span>
+                <span>{t("بعد التصحيح")}: <b className="text-foreground"><Money value={row.after} /></b></span>
+                <span>{t("الفرق")}: <b className="text-foreground"><Money value={row.delta} /></b></span>
               </div>
               <p className="mt-1 text-[11px] text-muted-foreground">{t("فواتير متأثرة: {n}", { n: String(row.invoices) })}</p>
             </div>

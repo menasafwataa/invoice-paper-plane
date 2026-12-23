@@ -37,7 +37,7 @@ export interface StatementPdfMeta {
  */
 function splitRuns(text: string): string[] {
   const out: string[] = [];
-  const re = /[0-9٠-٩][0-9٠-٩.,:/\-]*/g;
+  const re = /[0-9\u0660-\u0669][0-9\u0660-\u0669.,:/\-]*/g;
   let last = 0;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {

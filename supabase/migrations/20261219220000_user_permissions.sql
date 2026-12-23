@@ -104,7 +104,7 @@ LANGUAGE sql IMMUTABLE SET search_path = public AS $$
     ('invoice_edit_delete','تعديل وحذف الفواتير',         70),
     ('backup',            'النسخ الاحتياطي والاستعادة',   80),
     ('users',             'إدارة المستخدمين',             90),
-    ('price_lists',       'قوايم الأسعار',               100),
+    ('price_lists',       'قوائم الأسعار',               100),
     ('cheques',           'الشيكات',                     110),
     ('expenses',          'المصروفات',                   120),
     ('customers',         'العملاء',                     130),

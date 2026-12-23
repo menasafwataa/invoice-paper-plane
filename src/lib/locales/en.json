@@ -2194,5 +2194,7 @@
   "اسم المورد": "Supplier name",
   "تفاصيل أكتر (الكود، سعر الشراء، حد الطلب، وحدة القياس، القسم)": "More details (code, purchase price, reorder level, unit of measure, category)",
   "حركة الصنف: {name}": "Item movement: {name}",
-  "فيه أصناف من غير سعر شراء — سجّله عشان الربح يبان": "Some items have no purchase price — record it so the profit shows"
+  "فيه أصناف من غير سعر شراء — سجّله عشان الربح يبان": "Some items have no purchase price — record it so the profit shows",
+  "كلمة المرور قصيرة — 6 أحرف على الأقل": "Password too short - at least 6 characters",
+  "6 أحرف على الأقل — وأحسن لو فيها رقم وحرف.": "At least 6 characters - a number and a letter make it stronger."
 }
