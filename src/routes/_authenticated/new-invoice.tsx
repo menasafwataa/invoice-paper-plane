@@ -935,7 +935,15 @@ function NewInvoice() {
   const mainWarehouse = branchWarehouses.find((w) => w.kind === "main") ?? branchWarehouses[0] ?? null;
   const [warehouseId, setWarehouseId] = useState<string>(editing?.warehouse_id ?? "");
   // POS quick sale: cash only, no customer needed.
-  const [noParty, setNoParty] = useState(pos === "1" && !edit && !copy && !quote);
+  /**
+   * **فاتورة الكاشير تفضل كاشير في التعديل** (٢٧٥، ٢٣ ديسمبر ٢٠٢٦): الشاشة كانت بتفتح التعديل
+   * بـ`noParty = false` دايمًا، ففاتورة اتكتبت من غير عميل كان لازم تخترع لها اسم عشان تتعدّل —
+   * والبرنامج يرفض يحفظ تعديل على فاتورة هو نفسه أنشأها. القيمة الابتدائية بقت من الفاتورة نفسها:
+   * لو ملهاش طرف وملهاش اسم، فهي كاشير.
+   */
+  const editedIsCashier =
+    !!editing && !editing.party_id && !String(editing.party_name ?? "").trim();
+  const [noParty, setNoParty] = useState((pos === "1" && !edit && !copy && !quote) || editedIsCashier);
 
   // Quantity promotions: applied instantly (no network needed, promotions are cached), removed when the quantity drops.
   const promoUnits = useMemo(
@@ -3485,7 +3493,7 @@ function NewInvoice() {
         </div>
       )}
 
-      {isSale && !isQuote && !editing && (
+      {isSale && !isQuote && (
         <div className="mb-3 flex gap-1.5">
           <Button
             size="chip"
