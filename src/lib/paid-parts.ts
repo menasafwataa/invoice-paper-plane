@@ -91,7 +91,17 @@ export function paidFromInput(input: {
   partsTotal: number;
   typed: number;
 }): number {
-  if (input.cashMode) return Math.round((Number(input.total) || 0) * 100) / 100;
+  const total = Math.round((Number(input.total) || 0) * 100) / 100;
   const raw = input.partsTotal ? input.partsTotal : input.typed;
-  return Math.round(Math.max(Number(raw) || 0, 0) * 100) / 100;
+  const typed = Math.round(Math.max(Number(raw) || 0, 0) * 100) / 100;
+  /**
+   * **«نقدي» مش معناها «مدفوع بالكامل» لما هو كتب مبلغ** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦).
+   *
+   * الحقل كان بيتجاهل في وضع النقدي ويرجّع إجمالي الفاتورة: فاتورة ٢٤ ج.م والعميل دفع ١٠ كانت
+   * بتتحفظ «مدفوع ٢٤» — الخزنة والرصيد والورقة كلهم غلط، والعميل بياخد ورقة بتقول دفع كل حاجة.
+   * اللي بيكتبه هو الحقيقة: لو كتب أقل من الإجمالي (أو صفر) ده اللي بيتحفظ، والباقي هو اللي عليه.
+   * ولو ما كتبش حاجة (الحقل على الإجمالي زي ما بيفتح) فالنقدي مدفوع بالكامل زي الأول.
+   */
+  if (input.cashMode) return typed < total - 0.004 ? typed : total;
+  return typed;
 }

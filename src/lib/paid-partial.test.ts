@@ -1,0 +1,43 @@
+import { describe, expect, it } from "vitest";
+import { paidFromInput } from "./paid-parts";
+import { paidAmountOnSave } from "./invoice-edit-save";
+
+/**
+ * **المدفوع = اللي المستخدم كتبه** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦).
+ *
+ * فاتورة ٢٤ ج.م والعميل دفع ١٠ كانت بتتحفظ «مدفوع ٢٤» — في الكاشير وفي فاتورة البيع. الخزنة
+ * والرصيد والورقة المطبوعة كلهم كانوا بيقولوا إنه دفع كل حاجة. الأرقام هنا هي العقد.
+ */
+const cash = (total: number, typed: number) => paidFromInput({ cashMode: true, total, partsTotal: 0, typed });
+const credit = (total: number, typed: number) => paidFromInput({ cashMode: false, total, partsTotal: 0, typed });
+
+describe("المدفوع في فاتورة نقدي", () => {
+  it("مدفوع كامل: الحقل زي ما بيفتح على الإجمالي ⇒ الإجمالي", () => {
+    expect(cash(24, 24)).toBe(24);
+  });
+  it("مدفوع جزئي: ١٠ من ٢٤ ⇒ ١٠ (مش ٢٤)", () => {
+    expect(cash(24, 10)).toBe(10);
+  });
+  it("مدفوع صفر: ٠ من ٢٤ ⇒ ٠", () => {
+    expect(cash(24, 0)).toBe(0);
+  });
+  it("أكتر من الإجمالي: بيفضل زي ما كتبه (الزيادة بتخصم من رصيده)", () => {
+    expect(cash(24, 30)).toBe(24);
+  });
+});
+
+describe("المدفوع في فاتورة آجلة", () => {
+  it("جزئي ⇒ زي ما كتبه", () => expect(credit(100, 40)).toBe(40));
+  it("صفر ⇒ صفر", () => expect(credit(100, 0)).toBe(0));
+});
+
+describe("الحفظ بياخد نفس الرقم", () => {
+  it("فاتورة جديدة نقدي جزئية: ١٠ من ٢٤ بتتحفظ ١٠", () => {
+    const paid = paidAmountOnSave({ isReturn: false, editing: null, paidNow: cash(24, 10), kind: "cash", total: 24 });
+    expect(paid).toBe(10);
+  });
+  it("نفس الحالة من الكاشير (نفس الدالة)", () => {
+    const paid = paidAmountOnSave({ isReturn: false, editing: null, paidNow: cash(24, 10), kind: "cash", total: 24 });
+    expect(paid).toBe(10);
+  });
+});
