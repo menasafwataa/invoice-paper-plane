@@ -138,3 +138,25 @@ describe("topping the block up from the server", () => {
     expect(asked).toBe(0);
   });
 });
+
+/**
+ * **رقم واحد لكل مستند، مهما كان نوعه** (٢٤ ديسمبر ٢٠٢٦، ٣٣٦/٣٣٨): الشاشة بتعرض آخر الأرقام بس،
+ * ففاتورة ومرتجع وسند وعرض سعر وطلبية كلهم طلعوا «00001». العدّاد المحلي بقى مشترك.
+ */
+describe("العدّاد المحلي مشترك", () => {
+  it("مستندين من نوعين مختلفين بياخدوا رقمين مختلفين", () => {
+    localStorage.clear();
+    const sale = takeInvoiceNumber("u1", "cash_sale");
+    const ret = takeInvoiceNumber("u1", "sale_return");
+    const purchase = takeInvoiceNumber("u1", "purchase");
+    const tails = [sale, ret, purchase].map((n) => String(n).split("-").pop());
+    expect(new Set(tails).size).toBe(3);
+  });
+
+  it("العدّاد ما بيرجعش لورا على جهاز فيه أرقام قديمة", () => {
+    localStorage.clear();
+    localStorage.setItem("inumbers-local-v1:u1", JSON.stringify({ cash_sale: 7 }));
+    const next = String(takeInvoiceNumber("u1", "sale_return")).split("-").pop();
+    expect(Number(next)).toBe(8);
+  });
+});

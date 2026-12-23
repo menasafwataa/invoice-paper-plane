@@ -124,7 +124,15 @@ function readLocal(userId: string): Record<string, number> {
 
 function takeLocalNumber(userId: string, type: InvoiceType): string {
   const counters = readLocal(userId);
-  const next = (Number(counters[type]) || 0) + 1;
+  /**
+   * **رقم واحد مشترك لكل المستندات** (٢٤ ديسمبر ٢٠٢٦، ٣٣٦/٣٣٨): كل نوع كان ليه عدّاده، والشاشة
+   * بتعرض آخر الأرقام بس (`invoiceNo` بتشيل البادئة) — ففاتورة ومرتجع وسند وعرض سعر وطلبية كلهم
+   * طلعوا «00001» في نفس اليوم. العدّاد بقى واحد، وبيبدأ من أكبر رقم اتاخد قبل كده عشان ما يرجعش
+   * لورا على جهاز فيه أرقام قديمة.
+   */
+  const previous = Math.max(Number(counters["__seq"]) || 0, ...Object.entries(counters).map(([k, v]) => (k === "__seq" ? 0 : Number(v) || 0)));
+  const next = previous + 1;
+  counters["__seq"] = next;
   counters[type] = next;
   try {
     store()?.setItem(LOCAL_KEY(userId), JSON.stringify(counters));
