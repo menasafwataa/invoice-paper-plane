@@ -908,7 +908,13 @@ function InvoiceDetail() {
               <p className={localInvoice.stuck ? "font-semibold text-destructive" : ""}>
                 {localInvoice.stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {shownSendProblem(localInvoice.lastError)}
               </p>
-              {localInvoice.lastErrorRaw && <p dir="ltr" className="mt-1 text-[10px] opacity-80">{localInvoice.lastErrorRaw}</p>}
+              {/*
+                **نص السيرفر الخام ما يتعرضش على كارت الفاتورة** (٢٣ ديسمبر ٢٠٢٦): كان سطر
+                `dir="ltr"` تحت الرسالة العربية، فمينا قرا «The project's backend is paused or
+                unreachable (upstream_unreachable)» و«error code: 1016» جوه كارت عربي (١٧١ · ١٩٤).
+                العربي فوق بيقول اللي بيحصل؛ النص الخام مكانه نافذة «مستندات مش بتتبعت» اللي
+                بتتفتح بقصد عشان يتبعت للدعم.
+              */}
               {localInvoice.stuck && (
                 <Button
                   size="sm"
