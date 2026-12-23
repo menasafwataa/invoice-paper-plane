@@ -652,19 +652,34 @@ function ReportsBody() {
         {metrics.map((m) => (
           <MetricCard key={m.label} label={m.label} value={m.value} icon={m.icon} cls={m.cls} link={m.link} hint={m.hint} currency={currencyOf(settings)} />
         ))}
-        <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
-          <p className="text-xs text-muted-foreground">{t("الربح الإجمالي")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
-          <p className="text-lg font-bold text-primary">
-            {profitIsUnknown(r.grossProfit, r.uncostedLines) ? t("مش معروف") : <Money value={r.grossProfit} settings={settings} />}
-          </p>
-          {profitIsUnknown(r.grossProfit, r.uncostedLines) && (
-            <p className="text-[10px] text-muted-foreground">{t("{n} بند من غير تكلفة مسجلة — مش محسوب", { n: String(r.uncostedLines) })}</p>
-          )}
-        </Link>
-        <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
-          <p className="text-xs text-muted-foreground">{t("صافي الربح (بعد المصروفات)")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
-          <p className="text-lg font-bold text-primary"><Money value={r.netProfit} settings={settings} /></p>
-        </Link>
+        {/*
+          **الخسارة مش خضراء** (٢٣ ديسمبر ٢٠٢٦): الكارتين كانوا `border-primary` و`text-primary` مهما
+          كان الرقم — فكارت «الربح الإجمالي — ناقص ٧٠ ج.م» و«صافي الربح» طلعوا أخضر زي المكسب،
+          ومينا بيقرا اللون قبل الرقم. الإطار والنص بياخدوا `profitTone` (أخضر للمكسب، أحمر
+          للخسارة، رمادي لما يكون مش معروف)، والقيمة الغائبة تفضل رمادية.
+        */}
+        {(() => {
+          const grossKnown = !profitIsUnknown(r.grossProfit, r.uncostedLines);
+          const grossTone = grossKnown ? profitTone(r.grossProfit) : "text-muted-foreground";
+          const netTone = profitTone(r.netProfit);
+          return (
+            <>
+              <Link to="/profits" className={`rounded-xl border-2 bg-card p-3.5 shadow-card ${grossTone.replace("text-", "border-")}`}>
+                <p className="text-xs text-muted-foreground">{t("الربح الإجمالي")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
+                <p className={`text-lg font-bold ${grossTone}`}>
+                  {grossKnown ? <Money value={r.grossProfit} settings={settings} /> : t("مش معروف")}
+                </p>
+                {!grossKnown && (
+                  <p className="text-[10px] text-muted-foreground">{t("{n} بند من غير تكلفة مسجلة — مش محسوب", { n: String(r.uncostedLines) })}</p>
+                )}
+              </Link>
+              <Link to="/profits" className={`rounded-xl border-2 bg-card p-3.5 shadow-card ${netTone.replace("text-", "border-")}`}>
+                <p className="text-xs text-muted-foreground">{t("صافي الربح (بعد المصروفات)")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
+                <p className={`text-lg font-bold ${netTone}`}><Money value={r.netProfit} settings={settings} /></p>
+              </Link>
+            </>
+          );
+        })()}
       </div>
       )}
       {r.uncostedLines > 0 && (
