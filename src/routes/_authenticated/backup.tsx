@@ -1336,7 +1336,9 @@ function BackupPageBody() {
         title={t("استرجاع نسخة")}
         description={
           <div className="space-y-2 text-start">
-            <p>{t("هيضيف من النسخة اللي مش موجود عندك، ويسيب اللي عندك زي ما هو. مش هيتمسح أي شيء. محتاج نت عشان يرجع البيانات على حسابك.")}</p>
+            <p>{isLocalOnly()
+              ? t("هيضيف من النسخة اللي مش موجود عندك، ويسيب اللي عندك زي ما هو. مش هيتمسح أي شيء — ومن غير نت.")
+              : t("هيضيف من النسخة اللي مش موجود عندك، ويسيب اللي عندك زي ما هو. مش هيتمسح أي شيء. محتاج نت عشان يرجع البيانات على حسابك.")}</p>
             <p className="truncate text-[11px] text-muted-foreground" dir="ltr">{confirm?.label}</p>
             {counts && (
               <table className="w-full text-xs">

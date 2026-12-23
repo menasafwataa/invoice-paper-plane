@@ -164,10 +164,16 @@ export async function branchesFromDevice(userId?: string | null): Promise<unknow
 
 /** What the device itself can supply for a table, or undefined when it has nothing. */
 async function deviceRows(table: string): Promise<unknown[] | undefined> {
+  /**
+   * **مفتاح الجهاز لازم** (٢٣ ديسمبر ٢٠٢٦، ٣٠٢): `readOfflineEntry` من غير معرّف المستخدم بتقرا نطاق
+   * تاني (فاضي)، فالنسخة كانت بتطلع فيها `branches` بس — ١ سجل — والعملاء والأصناف والفواتير صفر،
+   * والشاشة تطمّن المستخدم وهو مش متأمّن. الشاشات بتقرا بمفتاح المستخدم، والنسخة تقرا بنفسه.
+   */
+  const uid = (await lastUserId()) ?? undefined;
   if (table === "invoice_items") {
     // The whole list first: it is the one the app mirrors for every invoice, so a backup taken
     // offline holds the paper as it is, not only the invoices someone happened to open.
-    const all = await readOfflineEntry<unknown>("invoice_items");
+    const all = await readOfflineEntry<unknown>("invoice_items", uid);
     if (Array.isArray(all) && all.length) return all;
     const mirror = await readLinesMirror();
     if (!mirror) return undefined;
@@ -184,7 +190,7 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
   }
   const key = DEVICE_COPIES[table];
   if (!key) return undefined;
-  const rows = await readOfflineEntry<unknown>(key);
+  const rows = await readOfflineEntry<unknown>(key, uid);
   if (Array.isArray(rows)) return rows;
   if (rows && typeof rows === "object") return [rows];
   return undefined;
@@ -867,7 +873,7 @@ export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void)
       done += 1;
       onProgress?.({ table: t, rows: count, tablesDone: done, tablesTotal: total });
     }
-    const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings").catch(() => undefined);
+    const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", (await lastUserId()) ?? undefined).catch(() => undefined);
     const settingsRows = Array.isArray(saved) ? saved : saved ? [saved] : [];
     if (settingsRows.length) await write("app_settings", settingsRows.map((r) => withoutSecrets(r as Record<string, unknown>)));
     else missing.push("app_settings");
