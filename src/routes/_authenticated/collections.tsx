@@ -282,9 +282,11 @@ function CollectionsLoaded() {
         </Button>
       </div>
 
+      {/* **الرقم ما يتقصّش**: `truncate` على السطر كان بيقص «ج.م» ويلزقها في الرقم في الكارت
+          الأخضر (٢٣ ديسمبر ٢٠٢٦) — أهم رقم في الشاشة. الرقم والوحدة على سطر واحد بلا قص. */}
       <div className="mt-3 min-w-0 overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground shadow-card sm:p-5">
         <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
-        <p className="mt-1 truncate font-display text-2xl font-extrabold tabular-nums sm:text-3xl">
+        <p className="mt-1 font-display text-2xl font-extrabold leading-tight tabular-nums sm:text-3xl">
           {/* الرقم بيتعرض دايمًا من اللي على الموبايل؛ الناقص بيتقال في السطر تحته. */}
           <Money value={totalOwed} settings={settings} />
         </p>
@@ -390,7 +392,7 @@ function CollectionsLoaded() {
                     <MessageCircleOff className="size-5" />
                   </Button>
                 ))}
-              <span className={`shrink-0 truncate text-base font-bold tabular-nums ${moneyTone(aging.owed, "text-destructive")}`}><Money value={aging.owed} settings={settings} /></span>
+              <span className={`shrink-0 text-base font-bold tabular-nums ${moneyTone(aging.owed, "text-destructive")}`}><Money value={aging.owed} settings={settings} /></span>
             </div>
             {!agingUnlocked && (
               <Link to="/settings" search={{ sec: "general" }} className="mt-2 flex items-center gap-1.5 rounded-lg border border-dashed border-border px-2 py-1.5">
@@ -403,7 +405,7 @@ function CollectionsLoaded() {
               {BUCKETS.map(([key, label, cls]) => (
                 <span key={key} className="min-w-0 flex-1 truncate rounded-lg bg-secondary px-1 py-1 text-center">
                   <span className="block text-[9px] text-muted-foreground">{t(label)}</span>
-                  <span className={`block truncate text-[11px] font-bold tabular-nums ${moneyTone(aging[key], cls)}`}><Money value={aging[key]} settings={settings} /></span>
+                  <span className={`block text-[11px] font-bold tabular-nums ${moneyTone(aging[key], cls)}`}><Money value={aging[key]} settings={settings} /></span>
                 </span>
               ))}
               <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
