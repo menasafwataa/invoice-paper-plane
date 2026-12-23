@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCountTimes } from "./stock-count-times";
+import { applySavedStockAfterCounts } from "./stock-onhand";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
 import type { DocCounts, ProductCategory } from "./data";
@@ -1808,13 +1810,25 @@ export function useProductsWithPending(): Product[] {
    */
   const { data: savedInvoices } = useQuery({ ...invoicesQuery(), enabled: isLocalOnly() });
   const queuedIds = useMemo(() => new Set(queue.map((q) => q.localId)), [queue]);
+  // لحظة كل عدّ معتمد: الرصيد المعروض بيبدأ منها، والمستندات اللي بعدها بس هي اللي بتتحرك عليه.
+  const countTimes = useCountTimes(storedUserId());
   return useMemo(
     () =>
       applyPendingSalePrices(
         applyPendingCategoryMoves(
           applyPendingStops(
             mergePendingProducts(
-              applySavedStock(applyPendingStock(data, pending, writes, queue), savedInvoices ?? [], queuedIds),
+              /**
+               * **العدّ المعتمد قاعدة، مش حركة** (٢٣ ديسمبر ٢٠٢٦، ٣١٨/٣٠٩): الرصيد = آخر عدّ + حركة
+               * المستندات اللي بعده. الشاشات كلها (أصناف · مخزون · حركة الصنف) بتقرا من هنا، فالجرد
+               * بيظهر في التلاتة، والبيع بعده بينقص منه.
+               */
+              applySavedStockAfterCounts(
+                applyPendingStock(data, pending, writes, queue),
+                savedInvoices ?? [],
+                countTimes,
+                queuedIds,
+              ),
               pendingAsProducts(writes),
             ),
             pendingStops(writes),
@@ -1823,7 +1837,7 @@ export function useProductsWithPending(): Product[] {
         ),
         pendingSalePrices(writes),
       ),
-    [data, pending, writes, queue, savedInvoices, queuedIds],
+    [data, pending, writes, queue, savedInvoices, queuedIds, countTimes],
   );
 }
 

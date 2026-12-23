@@ -18,6 +18,7 @@ import { settleStocktake } from "@/lib/stock-count";
 import { rememberLocalProductQtys } from "@/lib/local-products";
 import { applyCountedQuantities } from "@/lib/count-apply";
 import { qtyText } from "@/lib/stocktake";
+import { rememberCounts } from "@/lib/stock-count-times";
 import { withDeadline } from "@/lib/offline-errors";
 import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
@@ -213,8 +214,17 @@ function InventoryBody() {
   const applyStocktake = async () => {
     flushStocktakeTrace();
     if (draftUser) saveStocktakeDraft(draftUser, counts, bases, units);
-    const changes = products.filter((p) => counts[p.id] !== undefined && counts[p.id] !== Number(p.qty));
+    /**
+     * **المقارنة على الرقم اللي على الشاشة** (٢٣ ديسمبر ٢٠٢٦، ٣١٨): كانت بتتقارن بالرقم المشتق من
+     * المستندات، فالعدّ اللي بيساوي اللي شايفه المستخدم كان يطلع «صفر فروق» — والزرار يقفل الشاشة
+     * في صمت ويبان بايظ. المقارنة بقت على الصف المعروض (`shownProducts`)، والرسالة بتقول الحقيقة.
+     */
+    const shownQty = new Map(shownProducts.map((p) => [p.id, Number(p.qty)] as const));
+    const changes = products.filter(
+      (p) => counts[p.id] !== undefined && Math.abs(Number(counts[p.id]) - (shownQty.get(p.id) ?? Number(p.qty))) > 0.0001,
+    );
     if (changes.length === 0) {
+      toast.success(t("العدّ مطابق للنظام — مفيش فروق"));
       setStocktake(false);
       if (draftUser) clearStocktakeDraft(draftUser);
       countIds.current = new Map();
@@ -282,6 +292,8 @@ function InventoryBody() {
         traceStocktake("after", `فشل ${names.length}: ${names.slice(0, 5).join(" · ")} — ${why}`);
         toast.error(t("تعذر تحديث {n} صنف: {names} — {why}", { n: String(names.length), names: names.slice(0, 3).join(" · "), why }));
       }
+      // **العدّ المعتمد بقى قاعدة الرصيد من اللحظة دي**: كل الشاشات بتحسب منه + اللي بعده.
+      if (uid) rememberCounts(uid, changes.map((p) => p.id));
       const written = applied.saved.length;
       const after = await withDeadline(readSavedEntryNamed<Product[]>(uid ?? "", "products").catch(() => undefined), 3_000).catch(() => undefined);
       const afterRows = Array.isArray(after?.data) ? after!.data : [];

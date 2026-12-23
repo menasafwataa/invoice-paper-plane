@@ -142,3 +142,47 @@ export interface QueuedInvoiceLike {
   invoice?: Invoice;
   items?: InvoiceItem[];
 }
+
+/**
+ * **العدّ المعتمد بيكسب على كل حركة قبله** (٢٣ ديسمبر ٢٠٢٦، ٣١٨/٣٠٩).
+ *
+ * الجرد كان بيكتب `products.qty` والشاشات بتقرا من المستندات، فالجرد «ما بيعملش حاجة»، والرصيد
+ * يفضل رقمين لنفس الصنف. القاعدة هنا واحدة:
+ *
+ *   الرصيد = آخر عدّ معتمد + حركة المستندات اللي **بعد** العدّ
+ *
+ * ولو مفيش عدّ: الرصيد = المخزّن + حركة كل المستندات (زي الأول).
+ */
+export function applySavedStockAfterCounts(
+  products: Product[],
+  invoices: Invoice[],
+  countTimes: Map<string, number>,
+  skipIds: Set<string> = new Set(),
+): Product[] {
+  const total = savedStockDeltas(invoices, skipIds);
+  if (total.size === 0 && countTimes.size === 0) return products;
+  // حركة المستندات اللي بعد كل عدّ، لكل صنف معدود — نفس دالة الحركة (`invoiceDeltas`).
+  const afterCount = new Map<string, number>();
+  if (countTimes.size > 0) {
+    for (const inv of invoices) {
+      if (!inv || skipIds.has(inv.id)) continue;
+      const at = Date.parse(String(inv.created_at ?? ""));
+      if (!Number.isFinite(at)) continue;
+      for (const [productId, delta] of invoiceDeltas(inv)) {
+        const countAt = countTimes.get(productId);
+        if (countAt === undefined || at <= countAt) continue;
+        afterCount.set(productId, round3((afterCount.get(productId) ?? 0) + delta));
+      }
+    }
+  }
+  return products.map((p) => {
+    const countAt = countTimes.get(p.id);
+    if (countAt === undefined) {
+      const delta = total.get(p.id);
+      return delta === undefined ? p : { ...p, qty: round3((Number(p.qty) || 0) + delta) };
+    }
+    const stored = Number(p.qty) || 0;
+    const since = afterCount.get(p.id) ?? 0;
+    return { ...p, qty: round3(stored + since) };
+  });
+}
