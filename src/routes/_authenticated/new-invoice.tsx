@@ -4586,7 +4586,9 @@ function NewInvoice() {
       </Dialog>
 
       <Dialog open={payOpen} onOpenChange={setPayOpen}>
-        <DialogContent className="nv max-h-[90vh] max-w-sm overflow-y-auto border-4 border-primary">
+        {/* **النافذة بتكبر مع الشاشة** (٢٣ ديسمبر ٢٠٢٦): كانت `max-w-sm` (٣٨٤px) على شاشة ١٢٨٠ —
+            نافذة ضيقة في نص شاشة واسعة. على الموبايل زي ما هي، وعلى الشاشة الكبيرة بتاخد عرض أوسع. */}
+        <DialogContent className="nv max-h-[90vh] w-[calc(100%-2rem)] max-w-sm overflow-y-auto border-4 border-primary sm:max-w-md lg:max-w-lg">
           <DialogHeader className="text-start sm:text-start">
             <DialogTitle>{t("دفع")}</DialogTitle>
           </DialogHeader>
