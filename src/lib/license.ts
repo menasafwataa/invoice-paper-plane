@@ -426,6 +426,15 @@ export function licenseReady(): boolean {
   return hydrated;
 }
 
+/**
+ * **هل الجهاز ده محتاج قراءة قبل أي حكم؟** على الويب لأ (مفيش مخزن دائم أصلًا). على أندرويد آه،
+ * لأن نسخة الترخيص في SharedPreferences وبتتقري بعد أول رسم. الجذر بيستخدم السؤال ده عشان يستنى
+ * القراءة قبل ما يرسم أي شاشة فيها حكم على الترخيص.
+ */
+export function licenseNeedsHydration(): boolean {
+  return typeof window !== "undefined" && !!nativeBridge();
+}
+
 export function featureUnlocked(feature: PaidFeature): boolean {
   return isPaid() && PAID_FEATURES.includes(feature);
 }

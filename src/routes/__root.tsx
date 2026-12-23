@@ -8,13 +8,13 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useBoundaryLog } from "@/lib/boundary-log";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nGate, useLang } from "@/components/app/I18nGate";
 import { initTheme } from "@/lib/theme";
 import { pingInstall } from "@/lib/install-ping";
-import { hydrateLicense } from "@/lib/license";
+import { hydrateLicense, licenseNeedsHydration, licenseReady } from "@/lib/license";
 import { hydrateLogoCache } from "@/lib/share";
 import { registerServiceWorker } from "@/lib/pwa";
 import { langInfo, t } from "@/lib/i18n";
@@ -188,6 +188,7 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function RootComponent() {
+  const [licReady, setLicReady] = useState(() => !licenseNeedsHydration());
   // The install count waits for the session (see pingInstall) and tries again a few times: the first
   // attempt can land before the phone has restored the login, and that attempt is refused.
   useEffect(() => {
@@ -212,7 +213,10 @@ function RootComponent() {
   useEffect(() => {
     // The licence is restored from the phone's own store before anything reads it, so an update (or a
     // WebView storage reset) does not ask for the activation code again.
-    void hydrateLicense();
+    // **مفيش حكم على الترخيص قبل ما تتقري نسخة الجهاز** (٢٣ ديسمبر ٢٠٢٦): الـWebView بيتمسح مع
+    // التحديث، ونسخة الترخيص الدائمة بتتقري بعد أول رسم. قبل كده أول شاشة كانت تقول «النسخة مجانية»
+    // وتطلع التفعيل، وبعد لحظة يقلب — والمستخدم يحس إن التفعيل بيروح مع كل تحديث.
+    void hydrateLicense().finally(() => setLicReady(true));
     void hydrateLogoCache();
     initTheme();
     registerServiceWorker();
@@ -236,6 +240,15 @@ function RootComponent() {
   }, [router, queryClient]);
 
   const lang = useLang();
+  // لسه بنقرا نسخة الترخيص من الجهاز: منرسمش شاشة ممكن تقول «مقفول» وتقلب بعد لحظة.
+  if (!licReady && !licenseReady()) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-background" aria-busy="true">
+        <div className="size-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
+      </div>
+    );
+  }
+
   return (
     <QueryClientProvider client={queryClient}>
       <I18nGate>
