@@ -791,7 +791,7 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
             <li key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-2 py-1.5">
               <span className="min-w-0 break-words">{p.name}</span>
               <span className="whitespace-normal text-end text-xs text-muted-foreground">
-                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — {formatQty(qtyOf(p))} {p.unit} (<Money value={qtyOf(p) * Number(p.cost_price)} settings={{ currency }} />)
+                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — <bdi>{formatQty(qtyOf(p))} {p.unit}</bdi> (<Money value={qtyOf(p) * Number(p.cost_price)} settings={{ currency }} />)
               </span>
             </li>
           ))}
