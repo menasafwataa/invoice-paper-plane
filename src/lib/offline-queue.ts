@@ -1,4 +1,5 @@
 import type { InvoiceItem, PaidPart } from "./types";
+import { logActivity } from "./activity-log";
 import { isLocalOnly, mayPush } from "./local-only";
 import { DocumentDeadlineError, invoiceSendProblem, isDocumentDeadline, isNetworkFailure, isSessionProblem, rawProblem, withDeadline, cancelWhenOffline } from "./offline-errors";
 import { yieldToUi } from "./sync-scheduler";
@@ -290,6 +291,11 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
   // The same key is the same save: parking it twice (before the request, and again after a failure)
   // must leave one entry, never two sends.
   const stored = write(userId, [...readQueue(userId).filter((q) => q.localId !== entry.localId), entry]);
+  /**
+   * **الفاتورة بتتسجل في السجل من هنا** (٢٣ ديسمبر ٢٠٢٦، ٣٠٨): مسار الفاتورة مش `writeOrQueue`،
+   * فكانت الحركة الأهم في البرنامج مش بتوصل لسجل الحركة أبدًا في الوضع المحلي.
+   */
+  logActivity("invoice", { number: invoice.number ?? null, payload: invoice });
   return { ...entry, stored };
 }
 

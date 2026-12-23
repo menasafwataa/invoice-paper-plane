@@ -1,4 +1,5 @@
 import { clearPendingStockLog } from "./stock-log-mirror";
+import { logActivity } from "./activity-log";
 import { noteScreenCost } from "./screen-cost";
 import { noteSyncId } from "./sync-id-map";
 import { supabase } from "@/integrations/supabase/client";
@@ -750,7 +751,11 @@ export async function writeOrQueueAll(writes: Array<WriteOp & { clientId?: strin
 export async function writeOrQueue(w: WriteOp & { clientId?: string }): Promise<"saved" | "queued"> {
   const started = typeof performance !== "undefined" ? performance.now() : Date.now();
   try {
-    return await writeOrQueueInner(w);
+    const result = await writeOrQueueInner(w);
+    // **السجل من نفس مكان الحفظ** (٢٣ ديسمبر ٢٠٢٦، ٣٠٨): الحركة اللي اتحفظت على الجهاز بتتسجل حتى
+    // من غير شبكة — `activity_log` على السيرفر بيكتبه trigger، ومفيش سيرفر في الوضع المحلي.
+    logActivity(w.op, (w as { args?: unknown }).args);
+    return result;
   } finally {
     const took = (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
     // **كل حفظ بيتكتب، حتى السريع**: الرقم المطلوب هو الحفظ العادي واخد كام، مش البطيء بس.
