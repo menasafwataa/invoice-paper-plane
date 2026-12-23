@@ -198,7 +198,7 @@ function WarehousesPageBody() {
 
   const doTransfer = async () => {
     const v = transferBase;
-    if (!trFrom || !trTo || !trProduct || v <= 0) return void toast.error(t("اختر المخزنين والصنف واكتب كمية صحيحة"));
+    if (!trFrom || !trTo || !trProduct || v <= 0) return void toast.error(t("اختار المخزنين والصنف واكتب كمية صحيحة"));
     if (trFrom === trTo) return void toast.error(t("اختار مخزنين مختلفين"));
     // **رصيد مش معروف ≠ صفر**: من غير ما الأرصدة تبقى على الجهاز، المقارنة كانت بتقول «المتاح ٠»
     // وترفض تحويل صح. الشاشة تقول إنها مش عارفة بدل ما تخترع رقم (١٩ ديسمبر ٢٠٢٦).
@@ -225,7 +225,7 @@ function WarehousesPageBody() {
       if (isNetworkFailure(e)) toast.error(t(NEEDS_CONNECTION));
       else if (msg.includes("not enough stock")) toast.error(t("الكمية أكبر من المتوفر في المخزن المصدر"));
       else if (msg.includes("another branch")) toast.error(t("التحويل لفرع آخر من المدير فقط"));
-      else if (msg.includes("only a manager")) toast.error(t("يمكنك التحويل من سيارتك فقط"));
+      else if (msg.includes("only a manager")) toast.error(t("تقدر تحوّل من عربيتك بس"));
       else toast.error(t("تعذر التحويل — راجع الرصيد وجرّب تاني"));
     } finally {
       setBusy(false);
@@ -246,7 +246,7 @@ function WarehousesPageBody() {
       await qc.invalidateQueries({ queryKey: ["warehouses"] });
       toast.success(how === "queued" ? t("اتحذف من الموبايل — هيتشال من السيرفر لوحده") : t("تم حذف المخزن"));
     } catch (e) {
-      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حذف المخزن — احذف المخازن غير الفارغة أولاً"));
+      toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("مقدرناش نمسح المخزن — امسح المخازن اللي فيها بضاعة الأول"));
     }
   };
 
@@ -265,7 +265,7 @@ function WarehousesPageBody() {
         }
       />
       {!isAdmin && !myVehicle && (
-        <p className="mb-3 rounded-xl bg-secondary p-3 text-xs text-muted-foreground">{t("لا يوجد مخزن سيارة مرتبط بك بعد — اطلب من المدير إنشاءه.")}</p>
+        <p className="mb-3 rounded-xl bg-secondary p-3 text-xs text-muted-foreground">{t("مفيش مخزن عربية متوصّل بيك لسه — اطلب من المدير يعمله.")}</p>
       )}
       <div className="space-y-3">
         {warehouses.map((w) => {
@@ -284,7 +284,7 @@ function WarehousesPageBody() {
                   <span className="text-xs text-muted-foreground">
                     {stockMissing
                       ? "—"
-                      : t("{n} صنف • {v}", { n: lines.length, v: moneyWithCurrency(money.value, settings) })}
+                      : t("{n} صنف · {v}", { n: lines.length, v: moneyWithCurrency(money.value, settings) })}
                     {!stockMissing && money.unpriced > 0 ? ` · ${t("{n} من غير سعر شراء", { n: String(money.unpriced) })}` : ""}
                   </span>
                   {isAdmin && w.kind === "vehicle" && (
@@ -304,13 +304,13 @@ function WarehousesPageBody() {
                 </ul>
               ) : (
                 <p className="mt-2 text-xs font-semibold text-warning">
-                  {stockMissing ? t("أرصدة المخزن لسه مش متحمّلة على الموبايل — محتاجة نت مرة.") : t("لا يوجد رصيد في هذا المخزن")}
+                  {stockMissing ? t("أرصدة المخزن لسه مش متحمّلة على الموبايل — محتاجة نت مرة.") : t("مفيش رصيد في المخزن ده")}
                 </p>
               )}
             </div>
           );
         })}
-        {warehouses.length === 0 && (warehousesMissing ? <NotLoadedState what={t("المخازن")} queryKey={["warehouses"]} /> : <EmptyState>{t("لا توجد مخازن بعد")}</EmptyState>)}
+        {warehouses.length === 0 && (warehousesMissing ? <NotLoadedState what={t("المخازن")} queryKey={["warehouses"]} /> : <EmptyState>{t("مفيش مخازن لسه")}</EmptyState>)}
       </div>
 
       {!stockMissing && allocationLines.length > 0 && (
@@ -368,7 +368,7 @@ function WarehousesPageBody() {
             <p className="text-xs text-muted-foreground">{formatDateTime(tr.created_at)}</p>
           </div>
         ))}
-        {transfers.length === 0 && (transfersMissing ? <NotLoadedState what={t("التحويلات")} queryKey={["stock_transfers"]} /> : <EmptyState>{t("لا توجد تحويلات بعد")}</EmptyState>)}
+        {transfers.length === 0 && (transfersMissing ? <NotLoadedState what={t("التحويلات")} queryKey={["stock_transfers"]} /> : <EmptyState>{t("مفيش تحويلات لسه")}</EmptyState>)}
       </div>
 
       <Dialog open={addOpen} onOpenChange={setAddOpen}>
@@ -413,7 +413,7 @@ function WarehousesPageBody() {
               }}
               aria-label={t("الصنف")}
             >
-              <option value="">{t("اختر الصنف")}</option>
+              <option value="">{t("اختار الصنف")}</option>
               {products.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
             {transferProduct && (

@@ -14,9 +14,9 @@ export const Route = createFileRoute("/reset-password")({
   head: () => ({
     meta: [
       { title: "كلمة مرور جديدة — المندوب" },
-      { name: "description", content: "اختر كلمة مرور جديدة لحسابك في برنامج المندوب." },
+      { name: "description", content: "اختار كلمة مرور جديدة لحسابك في برنامج المندوب." },
       { property: "og:title", content: "كلمة مرور جديدة — المندوب" },
-      { property: "og:description", content: "اختر كلمة مرور جديدة لحسابك في برنامج المندوب." },
+      { property: "og:description", content: "اختار كلمة مرور جديدة لحسابك في برنامج المندوب." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],

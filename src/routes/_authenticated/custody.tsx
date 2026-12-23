@@ -289,7 +289,7 @@ function CustodyBody() {
   const save = async () => {
     const v = amount;
     if (!member || v <= 0) {
-      toast.error(t("اختر المندوب واكتب مبلغاً صحيحاً"));
+      toast.error(t("اختار المندوب واكتب مبلغ صحيح"));
       return;
     }
     setSaving(true);
@@ -369,7 +369,7 @@ function CustodyBody() {
             </div>
           );
         })}
-        {whoList.length === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>)}
+        {whoList.length === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("مفيش عهدة مسجلة لسه")}</EmptyState>)}
       </div>
 
       <div className="mt-4 rounded-xl border border-border bg-card p-3.5 shadow-card">
@@ -479,7 +479,7 @@ function CustodyBody() {
             </p>
           </div>
         ))}
-        {balances.size === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>)}
+        {balances.size === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("مفيش عهدة مسجلة لسه")}</EmptyState>)}
       </div>
       <h2 className="mt-5 mb-2 text-sm font-bold">{t("الحركات")}</h2>
       <div className="space-y-2">

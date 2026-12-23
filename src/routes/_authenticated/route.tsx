@@ -1152,7 +1152,7 @@ function AppLayout() {
             <div
               className="rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card"
             >
-              {t("لا يوجد اتصال — البيانات من الموبايل")}
+              {t("مفيش نت — البيانات من الموبايل")}
             </div>
           )}
           {!offlineNotice.shown && pendingNotice.shown && (

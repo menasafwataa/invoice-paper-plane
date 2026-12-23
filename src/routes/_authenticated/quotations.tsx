@@ -43,7 +43,7 @@ export const Route = createFileRoute("/_authenticated/quotations")({
 });
 
 /**
- * البوابة: صلاحية «قوايم الأسعار» مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» (١٩ ديسمبر ٢٠٢٦).
+ * البوابة: صلاحية «قوائم الأسعار» مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» (١٩ ديسمبر ٢٠٢٦).
  */
 function Quotations() {
   const denied = useDenied("price_lists", "عروض الأسعار");
@@ -139,7 +139,7 @@ function QuotationsBody() {
         {list.length === 0 && (notLoaded ? (
           <NotLoadedState what={t("عروض الأسعار")} queryKey={["quotations"]} />
         ) : (
-          <EmptyState>{t("لا توجد عروض أسعار — أنشئ أول عرض")}</EmptyState>
+          <EmptyState>{t("مفيش عروض أسعار لسه — اعمل أول عرض")}</EmptyState>
         ))}
       </div>
       <ConfirmDialog

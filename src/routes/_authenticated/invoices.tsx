@@ -520,7 +520,7 @@ function InvoicesPage() {
           // Still reading the copy on the device: "no invoices" here would be a guess, and a wrong one.
           <p className="py-8 text-center text-sm text-muted-foreground">{t("بيجيب الفواتير...")}</p>
         ) : (
-          <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>
+          <EmptyState>{t("مفيش فواتير. دوس + تعمل فاتورة جديدة.")}</EmptyState>
         ))}
         {sorted.length > shown && (
           <Button variant="outline" className="w-full" onClick={() => setExpanded({ key: listKey, n: shown + 200 })}>
@@ -554,7 +554,7 @@ function PurchasePriceResults({ query }: { query: string }) {
   if (rows.length === 0)
     return (
       <p className="py-4 text-center text-sm text-muted-foreground">
-        {isFetching ? t("جارٍ البحث...") : !online ? t("مفيش فواتير شراء بالاسم ده في نسخة الجهاز (آخر 90 يوم)") : t("لا توجد فواتير شراء بهذا الاسم")}
+        {isFetching ? t("جارٍ البحث...") : !online ? t("مفيش فواتير شراء بالاسم ده في نسخة الجهاز (آخر 90 يوم)") : t("مفيش فواتير شراء بالاسم ده")}
       </p>
     );
   return (

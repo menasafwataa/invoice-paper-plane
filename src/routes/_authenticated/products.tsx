@@ -388,7 +388,7 @@ function ProductsPageBody() {
         toast.success(t("تم العثور على: {name}", { name: match.name }), { action: { label: t("تعديل"), onClick: () => openEdit(match) } });
       } else {
         setSearch(code);
-        toast(t("لا يوجد صنف بالباركود {code}", { code: code }), { action: { label: t("إضافة"), onClick: () => openNew(code) } });
+        toast(t("مفيش صنف بالباركود {code}", { code: code }), { action: { label: t("إضافة"), onClick: () => openNew(code) } });
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -687,7 +687,7 @@ function ProductsPageBody() {
           ) : presence.downloading ? (
             <ListDownloading what={t("الأصناف")} />
           ) : (
-            <EmptyState>{t("لا توجد أصناف — أضف أول صنف")}</EmptyState>
+            <EmptyState>{t("مفيش أصناف — ضيف أول صنف")}</EmptyState>
           ))}
       </div>
 

@@ -1083,7 +1083,7 @@ function BackupPageBody() {
         ))}
 
         {loaded && local.length === 0 && cloud.length === 0 && (
-          <EmptyState>{t("لا توجد نسخ بعد — اضغط «نسخة احتياطية»")}</EmptyState>
+          <EmptyState>{t("مفيش نسخ لسه — دوس «نسخة احتياطية»")}</EmptyState>
         )}
         {!loaded && busy === "list" && <EmptyState>{t("جارٍ التحميل...")}</EmptyState>}
       </div>

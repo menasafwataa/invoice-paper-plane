@@ -74,7 +74,7 @@ export function computeBranchView(role: string | null | undefined, branchId: str
 /** The wording of the note, in his words. null when there is nothing to say. */
 export function branchNoteText(note: BranchNote): string | null {
   if (note === "branch-unknown") return "الفرع اللي شغال فيه مش معروف على الجهاز دلوقتي، فالأرقام والقوائم لكل الفروع.";
-  if (note === "name-unknown") return "اسم الفرع مش محفوظ على الجهاز لسه، بس الأرقام دي للفرع اللي اخترته.";
+  if (note === "name-unknown") return "اسم الفرع مش محفوظ على الجهاز لسه، بس الأرقام دي للفرع اللي اختارته.";
   return null;
 }
 

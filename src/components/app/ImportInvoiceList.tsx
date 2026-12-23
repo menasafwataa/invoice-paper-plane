@@ -76,7 +76,7 @@ export function ImportInvoiceList({
     return invoicesMissing ? (
       <NotLoadedState what={t("الفواتير السابقة")} queryKey={["invoices"]} />
     ) : (
-      <p className="py-4 text-center text-sm text-muted-foreground">{t("لا توجد فواتير سابقة")}</p>
+      <p className="py-4 text-center text-sm text-muted-foreground">{t("مفيش فواتير سابقة")}</p>
     );
   }
   return (

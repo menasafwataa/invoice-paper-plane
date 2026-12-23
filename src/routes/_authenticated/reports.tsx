@@ -797,7 +797,7 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
           ))}
         </ul>
       ) : (
-        <p className="mt-2 text-xs text-success">{t("ممتاز — لا توجد أصناف راكدة في هذه الفترة")}</p>
+        <p className="mt-2 text-xs text-success">{t("تمام — مفيش أصناف راكدة في الفترة دي")}</p>
       )}
     </div>
   );

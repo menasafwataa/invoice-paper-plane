@@ -415,7 +415,7 @@ function CollectionsLoaded() {
           (notLoaded || localListsMissing ? (
             <NotLoadedState what={t("التحصيلات")} queryKey={["party_aging"]} />
           ) : (
-            <EmptyState>{isCustomer ? t("لا توجد مستحقات على العملاء — ممتاز!") : t("لا توجد مستحقات للموردين — ممتاز!")}</EmptyState>
+            <EmptyState>{isCustomer ? t("مفيش مستحقات على العملاء — تمام!") : t("مفيش مستحقات للموردين — تمام!")}</EmptyState>
           ))}
       </div>
     </div>

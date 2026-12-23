@@ -1105,7 +1105,7 @@ function SettingsPageBody() {
               <Field label={t("نوع العملة")}>
                 <Select value={currencyCode} onValueChange={pickCurrency}>
                   <SelectTrigger aria-label={t("نوع العملة")}>
-                    <SelectValue placeholder={t("اختر العملة")} />
+                    <SelectValue placeholder={t("اختار العملة")} />
                   </SelectTrigger>
                   <SelectContent className="max-h-80">
                     {CURRENCY_CODES.map((c) => (
@@ -1369,7 +1369,7 @@ function SettingsPageBody() {
                 to="/price-lists"
                 className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary"
               >
-                <Tag className="size-3.5" /> {t("قوايم الأسعار وأسعار الأصناف")}
+                <Tag className="size-3.5" /> {t("قوائم الأسعار وأسعار الأصناف")}
               </Link>
             </Section>
 
@@ -1807,7 +1807,7 @@ function SettingsPageBody() {
         title={t("حذف حسابي نهائياً")}
         warnings={DELETE_ACCOUNT_WARNINGS}
         word={DELETE_ACCOUNT_WORD}
-        confirmLabel={t("احذف حسابي نهائياً")}
+        confirmLabel={t("امسح حسابي خالص")}
         onConfirm={async () => {
           // نسخة على الجهاز قبل الحذف، ومخزنها مختلف عن مخزن البيانات — ما بتتمسحش مع الحساب.
           const made = await backupFile();

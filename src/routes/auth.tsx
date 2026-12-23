@@ -89,9 +89,9 @@ function authFailure(err: unknown): { text: string; detail?: string } {
     return { text: "محاولات كتير — استنى شوية وجرّب تاني" };
   if (/invalid login/i.test(msg)) return { text: "البريد أو كلمة المرور غير صحيحة" };
   if (/not confirmed/i.test(msg))
-    return { text: "أكّد بريدك الإلكتروني أولاً من الرسالة المرسلة إليك" };
+    return { text: "أكّد بريدك من الرسالة اللي وصلتلك الأول" };
   if (/not allowed|invalid/i.test(msg) && /email/i.test(msg))
-    return { text: "عنوان البريد غير صالح — استخدم بريداً حقيقياً" };
+    return { text: "البريد ده مش صالح — اكتب بريد حقيقي" };
   if (/already registered/i.test(msg)) return { text: "هذا البريد مسجل بالفعل — سجّل الدخول" };
   if (/password/i.test(msg)) return { text: "كلمة المرور ضعيفة — استخدم 6 أحرف على الأقل" };
   if (status >= 500) return { text: "الخدمة مشغولة دلوقتي — جرّب بعد شوية" };

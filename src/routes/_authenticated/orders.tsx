@@ -623,11 +623,11 @@ function OrderEditor({
       return;
     }
     if (items.length === 0) {
-      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      toast.error(t("ضيف صنف واحد على الأقل"));
       return;
     }
     if (!customerName.trim() && !customerId) {
-      toast.error(t("اختر العميل"));
+      toast.error(t("اختار العميل"));
       return;
     }
     setBusy(true);

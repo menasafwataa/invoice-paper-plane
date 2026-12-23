@@ -188,11 +188,11 @@ function NewOrder() {
 
   const valid = (): boolean => {
     if (items.length === 0) {
-      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      toast.error(t("ضيف صنف واحد على الأقل"));
       return false;
     }
     if (!customerName.trim() && !customerId) {
-      toast.error(t("اختر العميل"));
+      toast.error(t("اختار العميل"));
       return false;
     }
     if (items.some((it) => !(Number(it.qty) > 0) || Number(it.price) < 0)) {
