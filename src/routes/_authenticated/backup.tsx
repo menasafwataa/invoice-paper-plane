@@ -217,6 +217,8 @@ function BackupPageBody() {
    * that has never downloaded a whole table, and it says what it is before it runs.
    */
   const [incompleteNote, setIncompleteNote] = useState<string | null>(null);
+  /** آخر محاولة نسخة: ناجحة ولا فاشلة وليه — بتتعرض على الشاشة. */
+  const [lastAttempt, setLastAttempt] = useState<{ at: number; ok: boolean; why?: string } | null>(null);
   /**
    * **حالة الاكتمال ظاهرة دايمًا** (٢٢ ديسمبر ٢٠٢٦، طلب مينا): قبل كده `complete` كانت في الملف بس،
    * واللي بيبعت نسخة ناقصة ما كانش شايف إنها ناقصة. السطر ده بيقرا الجداول (قراءة بس، من غير بناء
@@ -267,6 +269,8 @@ function BackupPageBody() {
         // والتذكير الأسبوعي بيفضل محسوب من آخر تنزيل.
         markBackupFileSaved(user.id, res === "downloaded" ? "download" : "share");
         setLastFileTick((n2) => n2 + 1);
+        setLastAttempt({ at: Date.now(), ok: true });
+        setLastAttempt({ at: Date.now(), ok: true });
         toast.success(t("تم تجهيز النسخة"));
       }
     } catch {
@@ -342,11 +346,18 @@ function BackupPageBody() {
         // والتذكير الأسبوعي بيفضل محسوب من آخر تنزيل.
         markBackupFileSaved(user.id, res === "downloaded" ? "download" : "share");
         setLastFileTick((n2) => n2 + 1);
+        setLastAttempt({ at: Date.now(), ok: true });
         toast.success(t("تم تجهيز النسخة"));
       }
-    } catch {
+    } catch (e) {
+      /**
+       * **الفشل بيتقال على الشاشة، مش في توست بيختفي** (٢٣ ديسمبر ٢٠٢٦، ٣٠٠): الزرار كان بيتدوس
+       * ومفيش أي أثر — لا نسخة ولا رسالة. سبب المحاولة بيتسجل ويظهر، عشان ما يبقاش فشل صامت.
+       */
       setSaving(false);
-      toast.error(t("تعذر تجهيز النسخة الاحتياطية. اتأكد من الاتصال وجرّب تاني — مفيش حاجة اتغيرت."));
+      const why = e instanceof Error ? e.message : String(e);
+      setLastAttempt({ at: Date.now(), ok: false, why });
+      toast.error(t("تعذر تجهيز النسخة: {why}", { why }), { duration: 20_000 });
     } finally {
       setProgress(null);
       setBusy(null);
@@ -845,6 +856,13 @@ function BackupPageBody() {
         </div>
       )}
 
+      {lastAttempt && (
+        <p className={`mb-2 rounded-lg border p-2 text-xs font-semibold ${lastAttempt.ok ? "border-success/50 bg-success/10 text-success" : "border-destructive/40 bg-destructive/10 text-destructive-deep"}`}>
+          {lastAttempt.ok
+            ? t("آخر محاولة: نجحت — {time}", { time: formatDateTime(new Date(lastAttempt.at).toISOString()) })
+            : t("آخر محاولة: فشلت — {why}", { why: lastAttempt.why ?? "—" })}
+        </p>
+      )}
       <Button size="xl" className="w-full" onClick={() => void makeAndShare()} disabled={busy !== null}>
         {busy === "share" || saving ? <Loader2 className="animate-spin" /> : <Share2 />}  {t("نسخة احتياطية")}
       </Button>
@@ -941,7 +959,15 @@ function BackupPageBody() {
               <p className="font-bold">{t("نسخة تلقائية على الجهاز")}</p>
               <p className="text-xs text-muted-foreground">{t("مرة كل يوم لما تفتح الشاشة — من الموبايل، من غير نت")}</p>
             </div>
-            <Switch checked={auto} onCheckedChange={toggleAuto} aria-label={t("نسخة تلقائية على الجهاز")} />
+            <Switch
+              checked={auto}
+              onCheckedChange={(on) => {
+                toggleAuto(on);
+                // **التشغيل الفوري** (٣٠٠): التوجل كان بيفتح وما بيعملش نسخة غير تاني يوم.
+                if (on) void runDaily();
+              }}
+              aria-label={t("نسخة تلقائية على الجهاز")}
+            />
           </div>
           {newest && (
             <p className="mt-2 text-xs text-muted-foreground">
