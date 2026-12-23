@@ -132,7 +132,12 @@ function CustodyBody() {
     if (name) return name;
     const code = String(m?.rep_code ?? "").trim();
     if (code) return `${t("مندوب")} ${code}`;
-    return id ? `${t("مندوب")} ${String(id).slice(0, 6)}` : t("مندوب");
+    /**
+     * **ممنوع معرّف داخلي على الشاشة** (٢٣ ديسمبر ٢٠٢٦، ٣١٠): السطر ده كان بياخد أول ٦ حروف من
+     * المعرّف، فجهاز جديد مفيهوش اسم مندوب طلّع «مندوب local-» في ٣ كروت. الـ`local-` و`UUID`
+     * و`null` حاجات داخلية: المستخدم بيشوف «مندوب» وبس، والتمييز بكود المندوب لما يبقى موجود.
+     */
+    return t("مندوب");
   };
 
   const pendingWrites = usePendingWrites();

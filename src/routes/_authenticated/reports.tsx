@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { memberLabel } from "@/lib/member-name";
 import { noteMemorySample } from "@/lib/memory-trim";
 import { totalSideWord } from "@/lib/accounting";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -835,7 +836,7 @@ function TargetsBlock({ team, targets, monthKey, salesOf, invoices, currency, mo
 }) {
   if (!team?.me) return null;
   const isAdmin = team.me.role === "owner" || team.me.role === "manager";
-  const nameOf = (id: string) => team.members.find((m) => m.user_id === id)?.display_name || team.members.find((m) => m.user_id === id)?.rep_code || id.slice(0, 6);
+  const nameOf = (id: string) => memberLabel(team.members.find((m) => m.user_id === id));
   const myTarget = targets.find((tg) => tg.user_id === team.me!.user_id && tg.month === monthKey);
   const mySales = salesOf(team.me.user_id);
   const today = cairoDay(new Date());
@@ -1009,7 +1010,7 @@ function RepPerformanceBlock({ members, invoices, payments, fromDay, toDay, peri
     () => repPerformance({ memberIds: members.map((m) => m.user_id), invoices, payments, fromDay, toDay }),
     [members, invoices, payments, fromDay, toDay],
   );
-  const nameOf = (id: string) => members.find((m) => m.user_id === id)?.display_name || members.find((m) => m.user_id === id)?.rep_code || id.slice(0, 6);
+  const nameOf = (id: string) => memberLabel(members.find((m) => m.user_id === id));
   const money = (n: number) => moneyWithCurrency(n, { currency });
   // الورق عمودين (بيان / قيمة) زي كل تقرير تاني: كل مندوب سطر، والتفاصيل في عمود القيمة.
   const sheet = () =>

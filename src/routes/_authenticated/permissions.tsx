@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ArrowRight, Copy, Plus, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { memberLabel } from "@/lib/member-name";
 import { PageHeader } from "@/components/app/PageHeader";
 import { NotAllowed } from "@/components/app/NotAllowed";
 import { myPermissionState } from "@/lib/permissions-api";
@@ -454,7 +455,7 @@ function nameOf(m: { display_name?: string | null; rep_code?: string | null; use
     const email = String(storedSession()?.user?.email ?? "").trim();
     if (email) return email;
   }
-  return m.user_id.slice(0, 6);
+  return memberLabel(m);
 }
 
 // ---------------------------------------------------------------- تاب الأدوار

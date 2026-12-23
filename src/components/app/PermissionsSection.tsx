@@ -11,6 +11,7 @@
  *  - صلاحية الشخص بتسبق صلاحية دوره: تقفيل حاجة لمندوب واحد ما بيأثرش على التاني.
  */
 import { useMemo, useState } from "react";
+import { memberLabel } from "@/lib/member-name";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ShieldCheck, UserCog } from "lucide-react";
@@ -229,7 +230,7 @@ export function PermissionsSection() {
                 variant={selected === m.user_id ? "default" : "outline"}
                 onClick={() => setSelected(selected === m.user_id ? null : m.user_id)}
               >
-                {m.display_name || m.rep_code || m.user_id.slice(0, 6)}
+                {memberLabel(m)}
               </Button>
             ))}
           </div>

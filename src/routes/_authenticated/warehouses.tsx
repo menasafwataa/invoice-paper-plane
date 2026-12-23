@@ -1,4 +1,5 @@
 import { showsQueueWords } from "@/lib/local-only";
+import { memberLabel } from "@/lib/member-name";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute } from "@tanstack/react-router";
@@ -96,7 +97,7 @@ function WarehousesPageBody() {
   const isAdmin = me?.role === "owner" || me?.role === "manager";
   const myVehicle = warehouses.find((w) => w.kind === "vehicle" && w.member_id === me?.user_id) ?? null;
   const mainWarehouse = warehouses.find((w) => w.kind === "main") ?? null;
-  const nameOf = (id: string) => members.find((m) => m.user_id === id)?.display_name || members.find((m) => m.user_id === id)?.rep_code || id.slice(0, 6);
+  const nameOf = (id: string) => memberLabel(members.find((m) => m.user_id === id));
   // Stock is per branch: with more than one branch a warehouse is shown with the branch it sits in,
   // so a transfer between branches reads as one. Quiet offline or on a one-branch company.
   const { data: companyList } = useQuery({ queryKey: ["my_companies"], queryFn: listCompanies, enabled: featureUnlocked("multiCompany"), retry: false });
