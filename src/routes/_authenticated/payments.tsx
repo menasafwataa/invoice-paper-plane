@@ -9,6 +9,8 @@ import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 
 import { useDenied } from "@/components/app/NotAllowed";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { NotAllowedError, invoicesQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery } from "@/lib/data";
+import { useReadAll } from "@/lib/read-all";
+import type { Invoice } from "@/lib/types";
 import { partiesFromInvoices } from "@/lib/parties-derived";
 import { usePaymentSyncMap, usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { dayStart, directionOf, voucherBalanceAfter } from "@/lib/accounting";
@@ -144,14 +146,23 @@ function PaymentsPageBody() {
    * فاضية على جهاز محلي — فكان بيقول «مفيش أسماء محفوظة» وفيه عميلين عليهم أرصدة. لو القايمة فاضية
    * بنستخرج الأطراف من فواتير الجهاز بنفس دالة `/parties`.
    */
-  const { data: allInvoicesForPicker } = useQuery({ ...invoicesQuery(), enabled: isLocalOnly() });
+  // **الطابور فوق الجداول** (٢٣ ديسمبر ٢٠٢٦، ٢٩٩): الفواتير على الجهاز في الطابور، وقراءة الجداول
+  // لوحدها بتطلع فاضية — فالمودال يقول «مفيش أسماء محفوظة» وفيه عميل برصيد.
+  const localInvoicesForPicker = useReadAll<Invoice>("invoices");
+  const { data: allInvoicesForPicker } = useQuery({ ...invoicesQuery(), enabled: !isLocalOnly() });
   const customers = useMemo(
-    () => (customersRaw.length > 0 ? customersRaw : partiesFromInvoices(allInvoicesForPicker ?? [], "customer")),
-    [customersRaw, allInvoicesForPicker],
+    () =>
+      customersRaw.length > 0
+        ? customersRaw
+        : partiesFromInvoices((isLocalOnly() ? localInvoicesForPicker : (allInvoicesForPicker ?? [])) as Invoice[], "customer"),
+    [customersRaw, allInvoicesForPicker, localInvoicesForPicker],
   );
   const suppliers = useMemo(
-    () => (suppliersRaw.length > 0 ? suppliersRaw : partiesFromInvoices(allInvoicesForPicker ?? [], "supplier")),
-    [suppliersRaw, allInvoicesForPicker],
+    () =>
+      suppliersRaw.length > 0
+        ? suppliersRaw
+        : partiesFromInvoices((isLocalOnly() ? localInvoicesForPicker : (allInvoicesForPicker ?? [])) as Invoice[], "supplier"),
+    [suppliersRaw, allInvoicesForPicker, localInvoicesForPicker],
   );
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();

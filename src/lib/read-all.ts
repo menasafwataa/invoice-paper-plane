@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { lastUserId, readOfflineEntry } from "./offline-cache";
 import { readQueue } from "./offline-queue";
 import { readWrites } from "./write-queue";
@@ -146,4 +147,17 @@ export async function balanceOfParty(id: string): Promise<number> {
   const map = await balancesOfParties();
   for (const [key, value] of map) if (key.endsWith(`:${id}`)) return value;
   return 0;
+}
+
+/**
+ * نفس `readAll` كخطاف للشاشات: مصدر واحد، وكاش واحد. الشاشات اللي بتعرض عملاء أو فواتير بتقرا منه
+ * بدل ما كل واحدة تنادي استعلامها — أي مكان لسه بيقرا الجداول مباشرة بيفضل شايف صفر.
+ */
+export function useReadAll<T = unknown>(kind: ReadKind): T[] {
+  const { data } = useQuery({
+    queryKey: ["read_all", kind],
+    queryFn: () => readAll(kind),
+    staleTime: 0,
+  });
+  return (data ?? []) as T[];
 }

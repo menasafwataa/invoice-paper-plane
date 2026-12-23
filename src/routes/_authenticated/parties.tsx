@@ -1,4 +1,5 @@
 import { showsQueueWords } from "@/lib/local-only";
+import { readAll } from "@/lib/read-all";
 import { ExportButton } from "@/components/app/ExportXlsx";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { Money } from "@/components/app/Money";
@@ -223,11 +224,12 @@ function PartiesBody() {
    */
   const savedRowCounts = useQuery({
     queryKey: ["saved-row-counts"],
+    // **العدّاد بيعدّ اللي على الجهاز فعلًا** (٢٣ ديسمبر ٢٠٢٦، ٢٩٤): كان بيعدّ الجداول المحفوظة،
+    // والفواتير على الجهاز عايشة في الطابور — فكان يقول «٠ فاتورة» وفيه فواتير.
     queryFn: async () => ({
-      invoices: (await readSavedList<Invoice>("invoices"))?.length ?? 0,
-      payments: (await readSavedList<Payment>("payments"))?.length ?? 0,
+      invoices: (await readAll("invoices")).length,
+      payments: (await readAll("payments")).length,
     }),
-    enabled: !isOfflineNow(),
     staleTime: 5_000,
   });
   const gateReason = figuresGateReason({
