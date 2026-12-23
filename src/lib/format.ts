@@ -78,6 +78,18 @@ export function latinDigits(s: string): string {
     .replace(/\u066b/g, ".");
 }
 
+/**
+ * عدد بالعربي: «صنف» للواحد وفوق العشرة، «صنفين» للاتنين، و«أصناف» للتلاتة للعشرة.
+ *
+ * «6 صنف · 1 فاتورة · 7 ملاحظة» في فحص الأرصدة كانت جمع غلط (٢٣ ديسمبر ٢٠٢٦).
+ */
+export function arabicCount(n: number, one: string, two: string, many: string): string {
+  const c = Math.abs(Math.trunc(n));
+  if (c === 2) return `2 ${two}`;
+  if (c >= 3 && c <= 10) return `${c} ${many}`;
+  return `${c} ${one}`;
+}
+
 export function formatMoney(n: number | string | null | undefined): string {
   // القيمة اللي بتقرّب لصفر بتتطبع «صفر»، مش «‑0»: Intl بترجّع "-0" لأي سالب بين −٠٫٠٠٥ و٠،
   // وده كان بيطلع على الشاشة وعلى الورق في فروق التكلفة وربح السطر بعد توزيع الخصم.

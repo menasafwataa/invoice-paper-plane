@@ -12,7 +12,7 @@ import { storedUserId } from "@/lib/auth-session";
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { useQueryClient } from "@tanstack/react-query";
 import type { InvoiceItem } from "@/lib/types";
-import { formatDateTime, formatQty } from "@/lib/format";
+import { formatDateTime, formatQty, moneyWithCurrency } from "@/lib/format";
 import { useProductsWithPending, usePendingWrites } from "@/lib/pending";
 import { AUDIT_LABELS, auditBooks, countWritesAsLog, linesLookMissing, type AuditIssue, type AuditKind, type AuditLogRow } from "@/lib/balance-audit";
 import { readSavedList } from "@/lib/offline-cache";
@@ -287,7 +287,7 @@ function BalanceAuditBody() {
                       </div>
                       <p className="text-[11px] text-muted-foreground">
                         {o.at ? `${t("تاريخ الحركة")}: ${o.at.slice(0, 10)}` : t("مفيش تاريخ مسجّل")}
-                        {o.impact !== o.qty ? ` · ${t("القيمة")}: ${formatQty(o.impact)}` : ""}
+                        {o.impact !== o.qty ? ` · ${t("القيمة")}: ${moneyWithCurrency(Number(o.impact), null)}` : ""}
                       </p>
                       {o.afterFirstInvoice && (
                         <p className="text-[11px] font-bold text-warning">{t("الافتتاحي ده تاريخه بعد أول فاتورة على الصنف — راجعه.")}</p>
