@@ -8,6 +8,7 @@ import { ChevronLeft, CloudDownload, FileUp, HardDriveDownload, Loader2, Lock, R
 import {
   backupFile,
   deviceBackupFile,
+  fillInvoiceItemsMirror,
   repBackupFile,
   repOmittedCount,
   type BackupProgress,
@@ -284,8 +285,23 @@ function BackupPageBody() {
 
   /** الملف اللي بيتعمل: نسخة الشركة للمالك/المدير، ونسخة المندوب لشغله هو بس. */
   const buildForScope = useCallback(
-    (onProgress: (p: BackupProgress) => void) =>
-      repScope && user?.id ? repBackupFile(user.id, onProgress) : deviceBackupFile(onProgress),
+    async (onProgress: (p: BackupProgress) => void) => {
+      if (repScope && user?.id) return repBackupFile(user.id, onProgress);
+      /**
+       * **البنود كلها قبل بناء الملف** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): الميرور على الجهاز فيه بنود الفواتير
+       * اللي اتفتحت بس (٢٠٠٠ من ١٠٧٣٤ في نسخة مينا). هنا بنكمّل الباقي من السيرفر صفحة ورا صفحة،
+       * والشاشة بتقول «بنجهّز البنود». لو النت قطع، الملف بيطلع بالناقص والميتا بتقول الرقم.
+       */
+      let itemsExpected = 0;
+      if (!isLocalOnly()) {
+        onProgress({ table: t("بنود الفواتير"), rows: 0, tablesDone: 0, tablesTotal: 0 });
+        const filled = await fillInvoiceItemsMirror((rows, expected) =>
+          onProgress({ table: t("بنود الفواتير"), rows, tablesDone: 0, tablesTotal: 0 }),
+        ).catch(() => null);
+        itemsExpected = filled?.expected ?? 0;
+      }
+      return deviceBackupFile(onProgress, itemsExpected);
+    },
     [repScope, user?.id],
   );
 

@@ -1119,7 +1119,10 @@ export async function deviceBackupCoverage(): Promise<{ missing: string[]; serve
   return { missing, serverOnly };
 }
 
-export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void): Promise<BackupResult> {
+export async function deviceBackupFile(
+  onProgress?: (p: BackupProgress) => void,
+  itemsExpected = 0,
+): Promise<BackupResult> {
   const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES];
   const total = tables.length;
   // Two different gaps, said differently: a table the app mirrors and the phone has not downloaded
@@ -1133,9 +1136,20 @@ export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void)
    * والشاشة تقول «بتشمل كل بيانات الجهاز». التناقض ده أخطر من النقص نفسه.
    */
   const localOnly = isLocalOnly();
+  /**
+   * **كل بنود الفواتير قبل ما الملف يتبني** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): الميرور على الجهاز فيه بنود
+   * الفواتير اللي اتفتحت بس. لو فيه شبكة، بنكمّل الباقي من السيرفر صفحة ورا صفحة **قبل** البناء؛
+   * لو مفيش، الملف بيطلع بالناقص والميتا بتقول كده بالرقم — مش بتدّعي الكمال.
+   */
+  /**
+   * **عدد البنود المتوقع** بييجي من الشاشة بعد ما تعبّي الميرور (`fillInvoiceItemsMirror`). الدالة
+   * دي ما بتلمسش السيرفر بنفسها: عقدها إنها بتاخد النسخة من الجهاز، ولو الشاشة ما نزّلتش البنود
+   * الملف بيطلع بالناقص والميتا بتقول كده بالرقم.
+   */
   let done = 0;
   let linesRows = 0;
   let pendingUnread = false;
+  const rowCounts: Record<string, number> = {};
   const blob = await streamBackupFile(async (write) => {
     for (const t of tables) {
       onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
@@ -1150,6 +1164,7 @@ export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void)
       }
       if (rows) {
         await write(t, rows);
+        rowCounts[t] = count;
         if (t === "invoice_items") linesRows = count;
       } else if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
       else unavailable.push(t);
@@ -1175,7 +1190,7 @@ export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void)
       version: 4,
       skipped: [],
       device: [],
-      missing: localOnly ? [] : missing,
+      missing,
       unavailable,
       // **اللي مش على الموبايل خالص، مكتوب بالاسم في الملف.** `complete` بتسأل عن `missing` بس
       // (اللي كان المفروض ينزل ومش نازل) — وده مقصود: جداول زي `companies` و`company_members`
@@ -1184,7 +1199,21 @@ export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void)
       server_only: unavailable,
       // أي شركة: نسخة الجهاز بتتاخد من الشركة النشطة، والاسترجاع بيرجع في النشطة وقت الاسترجاع.
       company_id: activeCompanyId(),
-      complete: localOnly ? true : missing.length === 0 && !pendingUnread,
+      /**
+       * **`complete` من الملف نفسه** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤، مينا: «الوعد الكداب بقى أخطر»). قبل كده
+       * كان `localOnly ? true` — يعني في الوضع المحلي الملف كان يقول «كاملة» حتى لو جداول مخازن
+       * أو بنود غايبة. دلوقتي: كاملة = مفيش جدول مطلوب غايب، ومفيش مستندات مش مقروءة، والبنود
+       * اللي في الملف = اللي على السيرفر (لما نكون عارفين الرقم).
+       */
+      complete:
+        missing.length === 0 &&
+        !pendingUnread &&
+        (itemsExpected === 0 || linesRows >= itemsExpected),
+      // عدد صفوف كل جدول جوه الملف: اللي يفتح النسخة يشوفه بعينه.
+      rows_per_table: rowCounts,
+      // البنود: كام متوقع وكام اللي في الملف — الفرق هو اللي يخلي النسخة «ناقصة».
+      items_expected: itemsExpected || null,
+      items_in_file: linesRows,
       // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
       ...(pendingUnread ? { pending_unread: true } : {}),
       source: "device",
@@ -1200,11 +1229,11 @@ export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void)
    * يكمّل منه الجداول، فشرط «كل جداول السيرفر نازلة» عمره ما هيتحقق، والنسخة كانت بتترفض تمامًا
    * وصفر نسخ احتياطية على جهاز فيه شغل عمره شهور. النسخة المحلية كاملة لما تتاخد من الجهاز.
    */
-  const complete = localOnly ? true : missing.length === 0 && !pendingUnread;
+  const complete = missing.length === 0 && !pendingUnread && (itemsExpected === 0 || linesRows >= itemsExpected);
   const file = new File([blob as unknown as BlobPart], backupName(new Date(), !complete), {
     type: "application/gzip",
   });
-  return { file, skipped: [], device: [], missing: localOnly ? [] : missing, pendingUnread, complete };
+  return { file, skipped: [], device: [], missing, pendingUnread, complete };
 }
 
 /** Reads a backup the user picked from the phone, compressed or plain. */
