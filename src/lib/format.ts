@@ -94,7 +94,9 @@ export function formatMoney(n: number | string | null | undefined): string {
   // القيمة اللي بتقرّب لصفر بتتطبع «صفر»، مش «‑0»: Intl بترجّع "-0" لأي سالب بين −٠٫٠٠٥ و٠،
   // وده كان بيطلع على الشاشة وعلى الورق في فروق التكلفة وربح السطر بعد توزيع الخصم.
   const v = Number(n) || 0;
-  return latinDigits(moneyFormat().format(Math.abs(v) < 0.005 ? 0 : v));
+  // **«-0» مش رقم** (٢٣ ديسمبر ٢٠٢٦): أي قيمة بتقرّب لصفر بتتطبع «0»، بالسالب أو من غيره.
+  const out = latinDigits(moneyFormat().format(Math.abs(v) < 0.005 ? 0 : v));
+  return out === '-0' ? '0' : out;
 }
 
 /**
