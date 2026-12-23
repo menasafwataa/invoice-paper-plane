@@ -1,3 +1,4 @@
+import { getLocale } from "@/lib/i18n";
 /**
  * علامة «القايمة دي كاملة» بتتكتب من نفس محاولة التحميل اللي جابت الصفوف.
  *
@@ -141,7 +142,8 @@ export interface GateReason {
 
 const LIST_WORD: Record<CompletenessList, string> = { invoices: "فواتير", payments: "سندات" };
 
-const num = (n: number) => new Intl.NumberFormat("en-US").format(n);
+// نفس إعداد الأرقام اللي باقي البرنامج بيستخدمه (ar-EG-u-nu-latn): أرقام لاتينية بفواصل عربية.
+const num = (n: number) => new Intl.NumberFormat(getLocale()).format(n);
 
 export function figuresGateReason(input: {
   userId: string;

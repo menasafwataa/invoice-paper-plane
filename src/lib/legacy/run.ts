@@ -1,4 +1,5 @@
 import { supabase } from "@/integrations/supabase/client";
+import { importReason } from "@/lib/db-reason";
 import type { ImportPlan } from "./plan";
 
 const fromAny = (table: string) => (supabase.from as unknown as (t: string) => any)(table);
@@ -66,17 +67,23 @@ function newBatchId(): string {
   return `${out.slice(0, 8)}-${out.slice(8, 12)}-4${out.slice(13, 16)}-8${out.slice(17, 20)}-${out.slice(20, 32)}`;
 }
 
-/** PostgREST error -> one line with everything needed to diagnose from a screenshot. */
+/**
+ * سبب فشل خطوة استيراد، بالعربي وبلا تفاصيل SQL.
+ *
+ * السطر كان بيطلع «رفع البيانات — كود 42703 — column "x" does not exist — تفاصيل: … — تلميح: …»:
+ * عربي وإنجليزي مخلوطين، واسم عمود داخلي في وش المستخدم (٢٣ ديسمبر ٢٠٢٦). الكود والتفاصيل
+ * والتلميح بيتكتبوا في الكونسول للمراجعة، والشاشة بتقول السبب وخطوته.
+ */
 function describeError(where: string, err: unknown): Error {
   const e = err as { code?: string; message?: string; details?: string; hint?: string };
-  const parts = [
-    where,
-    e?.code ? `كود ${e.code}` : null,
+  const raw = [
+    e?.code ? `code ${e.code}` : "",
     e?.message ?? String(err),
-    e?.details ? `تفاصيل: ${e.details}` : null,
-    e?.hint ? `تلميح: ${e.hint}` : null,
-  ].filter(Boolean);
-  return new Error(parts.join(" — "));
+    e?.details ? `details: ${e.details}` : "",
+    e?.hint ? `hint: ${e.hint}` : "",
+  ].filter(Boolean).join(" | ");
+  console.warn(`[legacy:${where}]`, raw);
+  return new Error(`${where} — ${importReason(String(e?.message ?? err))}`);
 }
 
 /** Like describeError, but names the cause the user can act on when the new SQL file was never run. */

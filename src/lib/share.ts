@@ -799,7 +799,7 @@ function invoiceHtmlThermal(
   const itemRows = items
     .map(
       (it, i) =>
-        `<tr><td class="ix">${i + 1}</td><td class="name">${escapeHtml((it.product_name ?? "").trim() || "—")}${Number(it.discount) > 0 ? `<span class="note">خصم ${pctText(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td class="num">${blankCell(it.qty) ? "—" : pnum(qtyText(it.qty))}${it.unit ? ` <span class="u">${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${blankCell(it.price) ? "—" : cellMoney(it.price)}</td><td class="num money">${blankCell(it.total) ? "—" : cellMoney(it.total)}</td></tr>`,
+        `<tr><td class="ix">${i + 1}</td><td class="name">${escapeHtml((it.product_name ?? "").trim() || "—")}${Number(it.discount) > 0 ? `<span class="note">خصم ${pctText(it.discount)}%</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td class="num${narrow ? " qty" : ""}">${blankCell(it.qty) ? "—" : pnum(qtyText(it.qty))}${it.unit ? `${narrow ? `<span class="u blk">` : ` <span class="u">`}${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${blankCell(it.price) ? "—" : cellMoney(it.price)}</td><td class="num money">${blankCell(it.total) ? "—" : cellMoney(it.total)}</td></tr>`,
     )
     .join("");
 
@@ -874,6 +874,10 @@ function invoiceHtmlThermal(
   .rci td.num{text-align:right;white-space:nowrap;overflow-wrap:normal;word-break:keep-all;padding-inline:${narrow ? 3 : 2}px;font-size:${moneyPx}px}
   .rci td.ix{white-space:nowrap;overflow-wrap:normal}
   .rci .u{font-size:${narrow ? base - 5 : base - 3}px;font-weight:400;margin-inline-start:1px;white-space:nowrap}
+  /* ٥٨ مم: «5 قطعة» في خانة ٢٨px كانت بتطلع فوق عمود السعر ويتقري «5 قطعة38» (٢٣ ديسمبر ٢٠٢٦).
+     الرقم في سطر والوحدة تحته في نفس الخانة، ومفيش حاجة بتعدّي على العمود اللي جنبه. */
+  .rci td.num.qty{white-space:normal}
+  .rci .u.blk{display:block;white-space:nowrap;overflow-wrap:normal;margin-inline-start:0}
   .rci td.name{text-align:start;word-break:normal;overflow-wrap:anywhere}
   .rci .acc .kv{align-items:center}
   .rci .acc .k{flex:1;min-width:0;white-space:normal}
@@ -1462,7 +1466,9 @@ function pageStyleFor(doc: Document, paper: Paper): string {
   if (paper === "a4") return pageCss("a4");
   const el = doc.querySelector(".doc") as HTMLElement | null;
   const height = el ? pxToMm(el.getBoundingClientRect().height) : 297;
-  return pageCss(paper, Math.ceil(height + 2));
+  // هامش أمان ٤ مم: الطول بالملّي مقرّب لأعلى، وطابعة الإيصالات بتسحب شوية ورق زيادة —
+  // أحسن من إن آخر سطر ينزل ورقة لوحده.
+  return pageCss(paper, Math.ceil(height + 4));
 }
 
 /** Opens the phone/computer print dialog (paired Bluetooth or Wi-Fi printers appear there). */
@@ -1479,7 +1485,20 @@ export function printHtml(inner: string) {
     // الخطوط الأول: الورق بيحمّل خطه من `/fonts.css`، وأول طبعة بعد فتح البرنامج كانت بتطلع بخط
     // النظام بمقاسات وتكسير سطور مختلف. مسار الكانفس كان بينتظر `fonts.ready` والمسار ده لأ.
     await doc.fonts?.ready;
-    // measure at the width it will print at, after fonts and images, then set the page size
+    /**
+     * **العرض الأول، وبعدين الطول** (٢٣ ديسمبر ٢٠٢٦): `.doc` من غير قواعد الورق بيفرد السطور على
+     * ٧٢٠px، فالسطور بتتكسّر أقل والطول بيتقاس أقصر من الحقيقة — وآخر سطر («البضاعة المباعة…» في
+     * الفاتورة، «الرصيد الحالي» في كشف الحساب) كان بينزل ورقة لوحده على ٥٨ مم. بنطبّق عرض الورق
+     * والخط الأول، بنستنى رسمة واحدة، وبعدها بنقيس الطول ونكتب مقاس الصفحة بيه.
+     */
+    const layout = doc.createElement("style");
+    layout.textContent = pageCss(getPaper());
+    doc.head.appendChild(layout);
+    await new Promise<void>((resolve) => {
+      const raf = doc.defaultView?.requestAnimationFrame?.bind(doc.defaultView);
+      if (raf) raf(() => resolve());
+      else setTimeout(resolve, 50);
+    });
     const style = doc.createElement("style");
     style.textContent = pageStyleFor(doc, getPaper());
     doc.head.appendChild(style);

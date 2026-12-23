@@ -379,11 +379,11 @@ function AuthPage() {
           </span>
           <span className="mt-1 block text-xs leading-5 text-muted-foreground">
             {t(
-              "دي نسخة الأندرويد اللي بتطبع على طابعة البلوتوث مباشرة من التطبيق، من غير برنامج تاني.",
+              "نسخة الموبايل بتطبع على طابعة البلوتوث مباشرة، من غير برنامج تاني.",
             )}
           </span>
           <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">
-            {t("أندرويد هيحذّرك إن التطبيق مش من Play Store — اختار «تثبيت» وكمّل.")}
+            {t("نزّلها من متجر أمازون: دوس «تحميل» وبعدها «تثبيت» — خطوة واحدة.")}
           </span>
         </a>
       )}
