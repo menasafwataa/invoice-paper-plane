@@ -65,9 +65,11 @@ export function KeepAccountBanner({ userId, hasDocuments = false }: { userId: st
   return (
     <div className="relative z-0 mb-1.5 flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-[11px]">
       <ShieldAlert className="size-3.5 shrink-0 text-warning-deep" />
-      <span className="min-w-0 flex-1 truncate font-semibold">{t("بياناتك على الجهاز ده بس")}</span>
-      <Link to="/settings" search={{ sec: "account" }} className="shrink-0 font-bold text-primary underline">
-        {t("اربط الحساب")}
+      <span className="min-w-0 flex-1 truncate font-semibold">{t("بياناتك محفوظة على الجهاز ده")}</span>
+      {/* **مش «اربط الحساب»** (٢٣ ديسمبر ٢٠٢٦): البرنامج local-only بقرار مينا، والشريط كان بيدفعه
+          يربط حساب. اللي محتاجه فعلاً نسخة احتياطية. الربط موجود في الإعدادات لمين عايز فروع. */}
+      <Link to="/backup" className="shrink-0 font-bold text-primary underline">
+        {t("نسخة احتياطية")}
       </Link>
       <button
         type="button"
