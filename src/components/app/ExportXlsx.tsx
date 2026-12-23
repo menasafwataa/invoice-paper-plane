@@ -29,7 +29,7 @@ export function ExportXlsx({
 }) {
   if (!featureUnlocked("advancedReports")) {
     return (
-      <Button asChild variant={variant} size={size} aria-label={t("تصدير Excel — بيتفتح بالتفعيل")} title={t("تصدير Excel — بيتفتح بالتفعيل")}>
+      <Button asChild variant={variant} size={size} aria-label={t("تصدير إكسل — بيتفتح بالتفعيل")} title={t("تصدير إكسل — بيتفتح بالتفعيل")}>
         <Link to="/settings" search={{ sec: "general" }}>
           <Lock className="size-4" />
           {label ? <span className="ms-1">{t(label)}</span> : null}
@@ -41,8 +41,8 @@ export function ExportXlsx({
     <Button
       variant={variant}
       size={size}
-      aria-label={t("تصدير Excel")}
-      title={t("تصدير Excel")}
+      aria-label={t("تصدير إكسل")}
+      title={t("تصدير إكسل")}
       onClick={() => void downloadXlsx(filename, rows(), sheetName)}
     >
       <FileSpreadsheet className="size-4" />
@@ -80,8 +80,8 @@ export function ExportButton({
         size={size}
         variant={variant}
         className={className}
-        aria-label={t("تصدير Excel — بيتفتح بالتفعيل")}
-        title={t("تصدير Excel — بيتفتح بالتفعيل")}
+        aria-label={t("تصدير إكسل — بيتفتح بالتفعيل")}
+        title={t("تصدير إكسل — بيتفتح بالتفعيل")}
       >
         <Link to="/settings" search={{ sec: "general" }}>
           <Lock className="size-5" />
@@ -90,7 +90,7 @@ export function ExportButton({
     );
   }
   return (
-    <Button size={size} variant={variant} className={className} aria-label={t("تصدير Excel")} onClick={onExport} disabled={disabled}>
+    <Button size={size} variant={variant} className={className} aria-label={t("تصدير إكسل")} onClick={onExport} disabled={disabled}>
       {children}
     </Button>
   );
