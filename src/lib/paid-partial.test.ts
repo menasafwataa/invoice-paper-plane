@@ -92,3 +92,17 @@ describe("٢٩٦: تعديل فاتورة نقدية ما بيمسّش المد�
     expect(paidAmountOnSave({ isReturn: false, editing: legacy, paidNow: 0, kind: "cash", total: 24 })).toBe(24);
   });
 });
+
+describe("قرار مينا ٢٣ ديسمبر: النقدي مدفوع بالكامل", () => {
+  it("نقدي بخانة فاضية ⇒ الإجمالي (والرصيد مش بيتحرك)", () => {
+    const paid = paidFromInput({ cashMode: true, total: 24, partsTotal: 0, typed: 0, touched: false });
+    expect(paid).toBe(24);
+    expect(24 - paid).toBe(0);
+  });
+  it("مسح الخانة في النقدي ⇒ ترجع الإجمالي مش صفر", () => {
+    expect(paidFromInput({ cashMode: true, total: 24, partsTotal: 0, typed: 0, touched: false })).toBe(24);
+  });
+  it("دفع جزء في النقدي مسموح لو كتبه", () => {
+    expect(paidFromInput({ cashMode: true, total: 24, partsTotal: 0, typed: 10, touched: true })).toBe(10);
+  });
+});

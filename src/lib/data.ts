@@ -43,7 +43,7 @@ import { isOnline,
 /** اللي ناقص فعلًا لما شاشة التقارير ما تلاقيش بنود على الجهاز. */
 const MISSING_LINES = "بنود الفواتير لسه ما وصلتش للجهاز — افتح الفاتورة تاني.";
 import { balanceDisagreements, devicePartyBalances, devicePartyBalancesForServer } from "./party-balances";
-import { balancesOfParties } from "./read-all";
+import { balancesOfParties, readAll } from "./read-all";
 import { belowCostLines, lineTotalOf } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
@@ -2136,6 +2136,14 @@ export const docCountsQuery = () =>
       withOfflineFallback<DocCounts | null>(
         "doc_counts",
         async (): Promise<DocCounts> => {
+          /**
+           * **في الوضع المحلي العدّاد بيعدّ اللي على الجهاز** (٢٣ ديسمبر ٢٠٢٦، ٢٩٤): كان بيعدّ من
+           * السيرفر، والبرنامج محلي بالكامل — فكان بيقول «٠ فاتورة» وفيه فواتير، ومينا يفتكر شغله ضاع.
+           */
+          if (isLocalOnly()) {
+            const [invoices, payments] = await Promise.all([readAll("invoices"), readAll("payments")]);
+            return { invoices: invoices.length, payments: payments.length } as DocCounts;
+          }
           /**
            * **العدّاد بنفس نطاق القايمة** (٢٢ ديسمبر ٢٠٢٦): العدّ كان بيعدّ **كل الشركة**، والقوايم اللي
            * بيتحسب منها الرصيد بتتفلتر للمندوب (`filterRowsForRep`). الفرق بين الاتنين كان بيطلع

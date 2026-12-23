@@ -4905,11 +4905,21 @@ function NewInvoice() {
                   // The figure that will actually be saved, not the parts' sum: an edit keeps the
                   // invoice's own paid amount, so showing the parts total here said 800 while the line
                   // above it said المدفوع 700. One figure, the one that gets written.
-                  value={paidSplit.length > 0 ? Number(paidToSave) || 0 : paid}
+                  // **النقدي مدفوع بالكامل** (مني، ٢٣ ديسمبر ٢٠٢٦): الخانة بتتملى بالإجمالي لوحدها،
+                  // وقابلة للتعديل لو دفع جزء، ولو مسحها ترجع تتملى — النقدي مدفوع.
+                  value={
+                    paidSplit.length > 0
+                      ? Number(paidToSave) || 0
+                      : cashMode && !(Number(paid) > 0)
+                        ? total
+                        : paid
+                  }
                   onValue={(v) => {
-                    paidRef.current = v;
-                    paidTouchedRef.current = true;
-                    setPaid(v);
+                    // مسح الخانة في النقدي = رجوع للإجمالي، مش صفر.
+                    const next = cashMode && !(Number(v) > 0) ? total : v;
+                    paidRef.current = next;
+                    paidTouchedRef.current = cashMode && !(Number(v) > 0) ? false : true;
+                    setPaid(next);
                   }}
                   placeholder={t("سيبه فاضي لو مفيش")}
                 />

@@ -7,8 +7,12 @@
  */
 export const AMAZON_STORE_URL = "https://www.amazon.com/gp/mas/dl/android?p=com.almandoub.app";
 
-/** الاسم القديم، بنفس المعنى الجديد: أي لينك تنزيل للمستخدم بيروح للمتجر الرسمي. */
-export const ANDROID_APK_URL = AMAZON_STORE_URL;
+/**
+ * **اللينك المباشر للملف** (٢٣ ديسمبر ٢٠٢٦): أمازون مش قناة توصيل — صفحة أمازون بترد «مفيش أجهزة
+ * متصلة» على موبايل عادي. الملف نفسه منشور على نفس استضافة الموقع، واسمه ثابت فمش بيتكسر مع كل نسخة.
+ * جنبه `apk/version.json` فيه رقم النسخة والبصمة.
+ */
+export const ANDROID_APK_URL = "https://menasafwataa.github.io/Almandoub-app/apk/mandoub.apk";
 
 /** جوه تطبيق الأندرويد نفسه مابنعرضش لينك تحميل الأندرويد. */
 export function isNativeApp(): boolean {
