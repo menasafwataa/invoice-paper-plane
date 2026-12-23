@@ -6,6 +6,7 @@ import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { t } from "@/lib/i18n";
 import { useOnlineNow } from "@/lib/offline-status";
 import { isNotLoaded } from "@/lib/offline-cache";
+import { isLocalOnly } from "@/lib/local-only";
 import { screenText } from "@/lib/screen-text";
 
 /**
@@ -35,6 +36,11 @@ function reasonOf(error: unknown, online: boolean): string {
 }
 
 export function NotLoadedState({ what, queryKey }: { what: string; queryKey?: string[] }) {
+  /**
+   * **مفيش «ما نزلتش» على جهاز صاحبه** (٢٣ ديسمبر ٢٠٢٦): في الوضع المحلي الجهاز هو المصدر — القايمة
+   * الفاضية معناها «مفيش»، مش «لسه ما نزلتش». الرسالة كانت بتقول لصاحب المحل إن برنامجه ناقص.
+   */
+  if (isLocalOnly()) return null;
   const qc = useQueryClient();
   const online = useOnlineNow();
   const [busy, setBusy] = useState(false);

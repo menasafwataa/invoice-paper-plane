@@ -41,7 +41,7 @@ import { isOnline,
 } from "./offline-errors";
 
 /** اللي ناقص فعلًا لما شاشة التقارير ما تلاقيش بنود على الجهاز. */
-const MISSING_LINES = "بنود الفواتير لسه ما نزلتش على الموبايل — دوس «نزّل» والنت شغال.";
+const MISSING_LINES = "بنود الفواتير لسه ما وصلتش للجهاز — افتح الفاتورة تاني.";
 import { balanceDisagreements, devicePartyBalances, devicePartyBalancesForServer } from "./party-balances";
 import { belowCostLines, lineTotalOf } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";

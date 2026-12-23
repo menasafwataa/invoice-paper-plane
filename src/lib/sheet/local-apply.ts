@@ -34,7 +34,7 @@ export async function applySheetImportLocally(
 
   const entry = await readSavedEntryNamed<LocalRow[]>(userId, kind).catch(() => undefined);
   if (!entry || !Array.isArray(entry.data)) {
-    throw new ImportNotAppliedError("القايمة لسه ما نزلتش على الجهاز — افتح الشاشة تاني وبعدها استورد");
+    throw new ImportNotAppliedError("افتح الشاشة اللي فيها القايمة الأول، وبعدها استورد");
   }
 
   const list: LocalRow[] = entry.data.map((r) => ({ ...r }));

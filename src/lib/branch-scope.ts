@@ -13,6 +13,7 @@
  *  - a row with no branch at all (saved before branches existed) stays visible, like on the server.
  */
 import type { ProductStock } from "./types";
+import { isLocalSession, storedUserId } from "./auth-session";
 
 export interface BranchInfo {
   id: string;
@@ -73,7 +74,11 @@ export function computeBranchView(role: string | null | undefined, branchId: str
 
 /** The wording of the note, in his words. null when there is nothing to say. */
 export function branchNoteText(note: BranchNote): string | null {
-  if (note === "branch-unknown") return "الفرع اللي شغال فيه مش معروف على الجهاز دلوقتي، فالأرقام والقوائم لكل الفروع.";
+  /**
+   * **صاحب الجهاز فرعه معروف** (٢٣ ديسمبر ٢٠٢٦): المستخدم المحلي بياخد شركة وفرع على الجهاز وقت
+   * إنشاء الحساب، فما ينفعش الشاشة تقول له إن الفرع «مش معروف» — ده كلام بيقول له إن برنامجه ناقص.
+   */
+  if (note === "branch-unknown" && !isLocalSession(storedUserId())) return "الفرع اللي شغال فيه مش معروف على الجهاز دلوقتي، فالأرقام والقوائم لكل الفروع.";
   if (note === "name-unknown") return "اسم الفرع مش محفوظ على الجهاز لسه، بس الأرقام دي للفرع اللي اختارته.";
   return null;
 }
@@ -145,7 +150,7 @@ export function viewForChoice(view: BranchView, choice: BranchChoice): BranchVie
 /** One line for a printed or shared report: which branch it is about. Empty for a one-branch company. */
 export function branchScopeText(view: BranchView): string {
   if (!view.multi) return "";
-  if (!narrowed(view)) return view.note === "branch-unknown" ? "الفرع: كل الفروع (الفرع الحالي مش معروف على الجهاز)" : "الفرع: كل الفروع";
+  if (!narrowed(view)) return view.note === "branch-unknown" && !isLocalSession(storedUserId()) ? "الفرع: كل الفروع (الفرع الحالي مش معروف على الجهاز)" : "الفرع: كل الفروع";
   const name = branchName(view.branchId, view.branches);
   return name ? `الفرع: ${name}` : "الفرع: فرع غير معروف الاسم";
 }
