@@ -384,7 +384,15 @@ export function accountLines(
    * **«المدفوع» ما يطبعش صفر وهو مش عارف** (٢٢ ديسمبر ٢٠٢٦): كان بياخد `paid_amount` لوحده لما الرصيد
    * مش متاح، والسند المربوط مش داخل — فالورقة تقول مدفوع أقل من الحقيقة. دلوقتي «—» زي أي رقم ناقص.
    */
-  const paidShown: number | null = isReturn ? 0 : bal ? round2((Number(invoice.total) || 0) - bal.effect) : null;
+  // **المدفوع ما يقولش «غير متاح» وهو معروف** (٢٣ ديسمبر ٢٠٢٦، ٢٨٥): فاتورة نقدي ٣٣ ج.م مدفوعة
+  // بالكامل كانت الورقة تطبع «المدفوع — الرصيد غير متاح» والعميل بياخد ورقة بمعلومة ناقصة. الفاتورة
+  // النقدية اللي مالهاش حساب طرف بتحمل مدفوعها في صفها نفسه (`paid_amount`) — نفس الحقل اللي الشاشة
+  // بتقرا منه — فالورقة تقرا منه بدل ما تقول مش عارف.
+  const paidShown: number | null = isReturn
+    ? 0
+    : bal
+      ? round2((Number(invoice.total) || 0) - bal.effect)
+      : round2(Number(invoice.paid_amount) || 0);
   // من غير حساب خالص (بيع سريع باسم مكتوب) مفيش بلوك رصيد أصلًا، فمافيش «مدفوع» على المرتجع.
   if (!isReturn || hasParty) out.push({ label: t("المدفوع"), value: paidShown === null ? unavailable : money(paidShown) });
   if (hasParty) out.push({ label: bal ? withSide(t("الباقي"), bal.current) : t("الباقي"), value: bal ? figure(bal.current) : unavailable, strong: true });
