@@ -245,7 +245,48 @@ kept = [l for l in x.split("\n") if "REQUEST_INSTALL_PACKAGES" not in l]
 open(manifest, "w", encoding="utf-8").write("\n".join(kept))
 print("REQUEST_INSTALL_PACKAGES removed: the store updates this copy")
 NOINSTALL
-! grep -q "REQUEST_INSTALL_PACKAGES" android/app/src/main/AndroidManifest.xml || { echo "::error::REQUEST_INSTALL_PACKAGES is still in the manifest of an ad-free (store) build"; exit 1; }
+# **إزالة قاطعة، مش سطر مشيل** (٢٣ ديسمبر ٢٠٢٦، رفض أمازون: «Request Install package permission»).
+# شيل السطر من مانيفست التطبيق مش كفاية: أي مكتبة (Capacitor أو plugin) بتعلن الصلاحية في مانيفست
+# بتاعها، والـmanifest merger بيرجّعها في الـAPK النهائي. `tools:node="remove"` بتقول للـmerger
+# يشيلها من كل مكان، والبناء بيرفض لو رجعت.
+python3 - <<'NOINSTALL_HARD'
+import re
+manifest = "android/app/src/main/AndroidManifest.xml"
+x = open(manifest, encoding="utf-8").read()
+if "xmlns:tools" not in x:
+    x = x.replace("<manifest ", '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
+if 'tools:node="remove"' not in x:
+    x = x.replace(
+        "<application",
+        '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />\n\n'
+        "    <application",
+        1,
+    )
+open(manifest, "w", encoding="utf-8").write(x)
+print("REQUEST_INSTALL_PACKAGES blocked for the merger (tools:node=remove)")
+NOINSTALL_HARD
+# والمكتبة اللي بتنزّل الـAPK وتثبّته ما تتنقلش لمصادر النسخة دي أصلًا.
+rm -f android/app/src/main/java/com/almandoub/app/AppUpdatePlugin.java \
+      android/app/src/main/java/com/almandoub/app/InstallResultReceiver.java
+python3 - <<'NOUPDATE'
+main = "android/app/src/main/java/com/almandoub/app/MainActivity.java"
+m = open(main, encoding="utf-8").read()
+m = "\n".join(l for l in m.split("\n") if "AppUpdatePlugin.class" not in l)
+open(main, "w", encoding="utf-8").write(m)
+print("update plugin unregistered: the store updates this copy")
+NOUPDATE
+! grep -q "AppUpdatePlugin" android/app/src/main/java/com/almandoub/app/MainActivity.java || { echo "::error::AppUpdatePlugin is still registered in a store build"; exit 1; }
+python3 - <<'NOPERMCHECK'
+manifest = "android/app/src/main/AndroidManifest.xml"
+x = open(manifest, encoding="utf-8").read()
+bad = [
+    l for l in x.split("\n")
+    if "REQUEST_INSTALL_PACKAGES" in l and 'tools:node="remove"' not in l
+]
+if bad:
+    raise SystemExit("::error::REQUEST_INSTALL_PACKAGES is still granted in the manifest of a store build")
+print("no granted REQUEST_INSTALL_PACKAGES line in the manifest")
+NOPERMCHECK
 test "${VITE_STORE:-}" = "amazon" || { echo "::error::the store build must be compiled with VITE_STORE=amazon so updates open the store"; exit 1; }
 else
 echo "== ads =="
