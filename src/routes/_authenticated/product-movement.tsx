@@ -5,6 +5,7 @@ import { isLocalOnly } from "@/lib/local-only";
 import { documentStockMap, readDeviceQueue } from "@/lib/stock-onhand";
 import { storedUserId } from "@/lib/auth-session";
 import type { QueuedInvoice } from "@/lib/offline-queue";
+import type { Invoice } from "@/lib/types";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
@@ -95,7 +96,7 @@ function ProductMovementBody() {
     return uid ? readDeviceQueue(uid) : [];
   }, [products, savedDocs]);
   const stockQty = useMemo(
-    () => documentStockMap(rawProducts.length ? rawProducts : products, [...savedDocs, ...(queueDocs as never as QueuedInvoice[])]),
+    () => documentStockMap(rawProducts.length ? rawProducts : products, [...savedDocs, ...(queueDocs as unknown as Invoice[])]),
     [rawProducts, products, savedDocs, queueDocs],
   );
   const productsMissing = useNotLoaded("products");

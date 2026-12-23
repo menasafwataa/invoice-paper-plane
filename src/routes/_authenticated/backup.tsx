@@ -355,9 +355,16 @@ function BackupPageBody() {
        * ومفيش أي أثر — لا نسخة ولا رسالة. سبب المحاولة بيتسجل ويظهر، عشان ما يبقاش فشل صامت.
        */
       setSaving(false);
-      const why = e instanceof Error ? e.message : String(e);
-      setLastAttempt({ at: Date.now(), ok: false, why });
-      toast.error(t("تعذر تجهيز النسخة: {why}", { why }), { duration: 20_000 });
+      /**
+       * **المستخدم ما يشوفش اسم إنجليزي** (٢٣ ديسمبر ٢٠٢٦): الرسالة عربية، والتفصيل التقني كود صغير
+       * في الآخر — بيتقال للي بيسأل، مش في وش التاجر.
+       */
+      const raw = e instanceof Error ? e.message : String(e);
+      const code = (e instanceof Error ? e.name : "Error") || "Error";
+      setLastAttempt({ at: Date.now(), ok: false, why: `${t("خطأ غير متوقع")} (${code})` });
+      // التفصيل بيتسجل في الكونسول للتشخيص، مش على الشاشة.
+      console.error("backup failed:", raw, e);
+      toast.error(t("تعذر تجهيز النسخة الاحتياطية — جرّب تاني. مفيش حاجة اتغيرت."), { duration: 20_000 });
     } finally {
       setProgress(null);
       setBusy(null);

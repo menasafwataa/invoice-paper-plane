@@ -9,6 +9,7 @@ import { lastUserId, readLinesMirror, readOfflineEntry } from "@/lib/offline-cac
 import { readQueue } from "@/lib/offline-queue";
 import { readWrites } from "@/lib/write-queue";
 import { activeCompanyId } from "@/lib/scope";
+import { isLocalOnly } from "@/lib/local-only";
 
 /**
  * Backup and restore run in the app itself, on the Supabase client it already has, so the same code
