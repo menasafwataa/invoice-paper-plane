@@ -88,7 +88,12 @@ function CustodyBody() {
   const paymentsMissing = useNotLoaded("payments");
   const expensesMissing = useNotLoaded("expenses");
   // نسخة ناقصة معناها رقم غلط مش رقم تقريبي: الشاشة تقول «—» بدل ما تجمع نص المستندات.
-  const figuresReady = !invoicesMissing && !paymentsMissing && !expensesMissing;
+  /**
+   * **الخزنة بتتحسب من الجهاز** (٢٣ ديسمبر ٢٠٢٦): `figuresReady` كانت بتسأل «القوايم نزلت من
+   * السيرفر؟» — وسؤال مالوش معنى في وضع الجهاز، فالشاشة كانت تقول «مش محسوب» و«إجمالي كاش اليوم: —»
+   * لمينا وهو شغال على الجهاز. في الوضع المحلي المستندات اللي على الجهاز **هي** المصدر.
+   */
+  const figuresReady = isLocalOnly() ? true : !invoicesMissing && !paymentsMissing && !expensesMissing;
   // Money made on this phone and not sent yet is still this rep's money.
   // الفواتير والسندات اللي على الجهاز مدموجة على السيرفر بنفس الدالة اللي كل الشاشات بتستخدمها:
   // `applyQueued*` بتطبّق تعديلات الطابور وبتمسح الممسوح وبتصفّي بالـid. قبل كده العهدة كانت
