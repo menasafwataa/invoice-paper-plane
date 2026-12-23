@@ -138,12 +138,12 @@ export function PendingWritesDialog({
                   {q.attempts > 0 ? ` · ${t("محاولات {n}", { n: q.attempts })}` : ""}
                 </p>
                 {q.lastError && <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(q.lastError)}</p>}
-                {/* نص السيرفر الخام زي ما هو — من غير ترجمة ولا تلخيص، عشان مينا يبعته بالظبط. */}
-                {q.lastErrorRaw ? (
-                  <p dir="auto" className="mt-0.5 select-all break-all rounded bg-muted p-1 font-mono text-[10px] text-muted-foreground">
-                    {q.lastErrorRaw}
-                  </p>
-                ) : (
+                {/*
+                  **نص السيرفر الخام ما يتعرضش في الصف** (٢٣ ديسمبر ٢٠٢٦): كان صندوق رمادي بخط
+                  مصغّر فيه `upstream_unreachable` و`error code: 1016` تحت كل بند — نص موجّه لمطوّر
+                  على شاشة مستخدم. العربي فوق بيقول الحالة، والنص الخام بيتنسخ بزرار «انسخ الأسباب».
+                */}
+                {!q.lastErrorRaw && (
                   <p className="mt-0.5 text-[10px] text-muted-foreground">
                     {t("مفيش نص محفوظ من السيرفر — «حاول تاني» بيسجّل النص الجديد")}
                   </p>

@@ -457,6 +457,13 @@ export function invoiceSendProblem(e: unknown): string {
       "الفاتورة دي مش بتتحول من نقدي لآجل بعد ما اتحفظت — سيبها زي ما هي، أو شيل التعديل واعملها من جديد",
     ],
     [/invoice not found/i, "الفاتورة الأصلية مش موجودة على السيرفر"],
+    /**
+     * **السيرفر واقع مش «فشل إرسال»** (٢٣ ديسمبر ٢٠٢٦): مينا شاف على الكارت «فشل الإرسال — يحاول
+     * تاني لوحده» وجنبه `The project's backend is paused or unreachable (upstream_unreachable)`
+     * و`error code: 1016`. الجملتين دول معناهم واحد: السيرفر نفسه مش متاح، والبرنامج بيحاول لوحده.
+     * الحالة تتقال مرة واحدة، بالعربي، وبالكلام ده بالظبط.
+     */
+    [/upstream_unreachable|backend is paused|paused or unreachable|error code\s*[:#]?\s*\d+|\b50[234]\b/i, "السيرفر مش متاح — هنجرّب تاني لوحده"],
     // The server refused the row itself. «فشل الإرسال — بيحاول تاني لوحده» promised a retry that can
     // never work and named nothing: these say what is wrong.
     [/row-level security|permission denied|not authorized|42501/i, "السيرفر مش سامح للحساب ده يكتب الفاتورة — محتاجة صلاحية"],
