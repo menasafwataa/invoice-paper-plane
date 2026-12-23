@@ -1,4 +1,6 @@
 import { showsQueueWords } from "@/lib/local-only";
+import { Switch } from "@/components/ui/switch";
+import { askConfirm } from "@/components/app/ask-confirm";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { activeCompanyId } from "@/lib/scope";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -1007,9 +1009,33 @@ function SettingsPageBody() {
   // كارت «الشركة والفريق» جواه الفريق وشاشة الصلاحيات: بيتشال لمين ما عندوش صلاحية المستخدمين.
   const canUsers = useAllowed("users");
   const tiles = SECTIONS.filter((x) => x.key !== "company" || canUsers !== false);
-  const current = SECTIONS.find((x) => x.key === sec);
+  /**
+   * **اللينكات القديمة توصل لقسمها** (٢٣ ديسمبر ٢٠٢٦): `/settings?sec=team` و`?sec=navigation`
+   * كانوا بيرجعوا لمركز الإعدادات لأن المفاتيح اسمها `company` و«قياسات التنقل» اتشال. أي لينك
+   * بيتبعت لمينا لازم يفتح القسم الصح، فالأسماء القديمة بتتحوّل بدل ما تضيع.
+   */
+  const ALIASES: Record<string, string> = {
+    team: "company",
+    users: "company",
+    navigation: "general",
+    perf: "general",
+    devices: "general",
+    install: "general",
+    privacy: "support",
+    help: "support",
+    about: "support",
+    lock: "security",
+    password: "security",
+    currency: "general",
+    language: "general",
+    backup: "general",
+  };
+  const wanted = ALIASES[String(sec ?? "")] ?? sec;
+  const current = SECTIONS.find((x) => x.key === wanted);
   return (
-    <div>
+    // **آخر كارت ما ينزلش تحت شريط التنقّل** (٢٣ ديسمبر ٢٠٢٦): زرار «حذف نهائي» الأحمر في
+    // «الدعم والخصوصية» كان مقصوص تحت الشريط. pb-24 مساحة الشريط.
+    <div className="pb-24">
       {current ? (
         <PageHeader back title={t(current.title)} subtitle={t(current.sub)} />
       ) : (
@@ -1039,9 +1065,9 @@ function SettingsPageBody() {
                 search={{ sec: x.key }}
                 className="flex flex-col items-center rounded-xl border border-border bg-card p-4 text-center shadow-card transition-transform active:scale-95"
               >
-                <span
-                  className={`mb-2 grid size-12 place-items-center rounded-xl text-tile-foreground ${x.tile}`}
-                >
+                {/* **بالِت واحد** (٢٣ ديسمبر ٢٠٢٦): كل قسم بلون مختلف (برتقالي/أحمر/بنّي/أخضر)
+                    كان بيوحي إن فيهم الأهم والأقل أهمية، والشكل بيبان زي تطبيق تاني. */}
+                <span className="mb-2 grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
                   <x.icon className="size-6" />
                 </span>
                 <span className="text-sm font-bold">{t(x.title)}</span>
@@ -1052,7 +1078,7 @@ function SettingsPageBody() {
             ))}
           </div>
         )}
-        {sec === "general" && (
+        {wanted === "general" && (
           <>
             <Section
               icon={<Languages className="size-5 text-primary" />}
@@ -1137,7 +1163,7 @@ function SettingsPageBody() {
             </Section>
           </>
         )}
-        {sec === "general" && (
+        {wanted === "general" && (
           <Section
             icon={<Sparkles className="size-5 text-primary" />}
             title={t("النسخة والتفعيل")}
@@ -1147,7 +1173,7 @@ function SettingsPageBody() {
           </Section>
         )}
 
-        {sec === "account" && (
+        {wanted === "account" && (
           <div className="space-y-3">
             <div className="rounded-xl border border-border bg-card p-3 text-sm">
               <p className="font-bold">{t("الحساب الحالي")}</p>
@@ -1194,7 +1220,7 @@ function SettingsPageBody() {
             </div>
           </div>
         )}
-        {sec === "company" && (
+        {wanted === "company" && (
           <>
             <Link
               to="/companies"
@@ -1381,9 +1407,9 @@ function SettingsPageBody() {
             <NotifySection />
           </>
         )}
-        {sec === "permissions" && <PermissionsSection />}
+        {wanted === "permissions" && <PermissionsSection />}
 
-        {sec === "printing" && (
+        {wanted === "printing" && (
           <>
             <Section
               icon={<Printer className="size-5 text-info" />}
@@ -1516,22 +1542,23 @@ function SettingsPageBody() {
             </Section>
           </>
         )}
-        {sec === "security" && (
+        {wanted === "security" && (
           <>
             <Section
               icon={<Lock className="size-5 text-success" />}
               title={t("قفل البرنامج برقم سري")}
               hint={t(
-                "يُطلب الرقم عند فتح البرنامج حسب اختيارك. البصمة تحتاج نسخة أندرويد المثبتة؛ في المتصفح يعمل الرقم السري.",
+                "بيطلب الرقم لما تفتح البرنامج حسب اختيارك. البصمة محتاجة نسخة أندرويد متثبتة؛ في المتصفح بيشتغل الرقم السري.",
               )}
             >
-              <div className="grid grid-cols-2 gap-2">
-                <Button variant={lockOn ? "default" : "outline"} onClick={() => setLockOn(true)}>
-                  <Lock /> {t("تفعيل القفل")}
-                </Button>
-                <Button variant={!lockOn ? "default" : "outline"} onClick={() => setLockOn(false)}>
-                  <LockOpen /> {t("بدون قفل")}
-                </Button>
+              {/* **سويتش واحد** (٢٣ ديسمبر ٢٠٢٦): كان زرارين والملوّن هو «بدون قفل»، فاللي بيقرا
+                  يفهم إن الضغط هيعمل «بدون قفل». الحالة تتقري من السويتش. */}
+              <div className="flex items-center justify-between rounded-xl border border-border p-3">
+                <span className="flex items-center gap-2 text-sm font-bold">
+                  {lockOn ? <Lock className="size-4 text-primary" /> : <LockOpen className="size-4 text-muted-foreground" />}
+                  {t("قفل البرنامج")}
+                </span>
+                <Switch checked={lockOn} onCheckedChange={setLockOn} aria-label={t("قفل البرنامج")} />
               </div>
               {lockOn && (
                 <>
@@ -1604,10 +1631,10 @@ function SettingsPageBody() {
             </Section>
           </>
         )}
-        {sec === "perf" && <NavTimingPanel />}
-        {sec === "errors" && <CrashLogBlock />}
+        {wanted === "perf" && <NavTimingPanel />}
+        {wanted === "errors" && <CrashLogBlock />}
 
-        {sec === "support" && (
+        {wanted === "support" && (
           <>
             <Link
               to="/about"
@@ -1795,9 +1822,24 @@ function SettingsPageBody() {
             <Button size="xl" className="w-full" onClick={save} disabled={saving || settingsMissing}>
               <Save /> {saving ? t("جارٍ الحفظ...") : t("حفظ الإعدادات")}
             </Button>
-            <Button variant="outline" className="w-full" onClick={signOut}>
-              <LogOut /> {t("تسجيل الخروج")}
-            </Button>
+            {/* **الخروج مش توأم «حفظ»** (٢٣ ديسمبر ٢٠٢٦): كان زرارين بنفس الحجم والشكل جنب بعض،
+                والخروج بضغطة غلط. مسافة وفاصل وسؤال الأول. */}
+            <div className="mt-5 border-t border-border pt-4">
+              <Button
+                variant="ghost"
+                className="w-full text-muted-foreground"
+                onClick={async () => {
+                  const ok = await askConfirm({
+                    message: t("تسجيل الخروج؟ بياناتك على الجهاز مش هتتمسح."),
+                    confirmLabel: t("سجّل خروج"),
+                    cancelLabel: t("رجوع"),
+                  });
+                  if (ok) signOut();
+                }}
+              >
+                <LogOut /> {t("تسجيل الخروج")}
+              </Button>
+            </div>
           </>
         )}
       </div>
