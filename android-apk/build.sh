@@ -626,6 +626,31 @@ NAMED_APK="$(dirname "$APK_OUT")/mandoub-${VERSION_NAME}-vc${VERSION_CODE}.apk"
 cp "$APK_OUT" "$NAMED_APK"
 echo "named artifact: $NAMED_APK"
 
+# **دليل من الـAPK نفسه، مش من المانيفست المصدر** (٢٣ ديسمبر ٢٠٢٦، رفض أمازون: «Request Install
+# package permission»). الفحص فوق بيقرا `AndroidManifest.xml` بتاع المصدر؛ الـmerger ممكن يرجّع
+# الصلاحية من مكتبة بعد كده. هنا بنقرا الـAPK النهائي الموقّع: لو الصلاحية موجودة، البناء يفشل
+# والملف ما يتنشرش. على نسخة المتجر بس — نسخة الـAPK المباشر بتحدّث نفسها وبتفضل محتاجة الصلاحية.
+if [ "${VITE_STORE:-}" = "amazon" ]; then
+  echo "== permissions in the built APK =="
+  PERMS=""
+  if [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/aapt2" ]; then
+    PERMS="$("$BUILD_TOOLS/aapt2" dump permissions "$NAMED_APK" 2>/dev/null || true)"
+  fi
+  if [ -z "$PERMS" ] && [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/aapt" ]; then
+    PERMS="$("$BUILD_TOOLS/aapt" dump permissions "$NAMED_APK" 2>/dev/null || true)"
+  fi
+  if [ -z "$PERMS" ]; then
+    echo "::error::could not read the APK permissions (no aapt2/aapt) — the store build cannot be proven clean"
+    exit 1
+  fi
+  printf '%s\n' "$PERMS"
+  if printf '%s' "$PERMS" | grep -q "REQUEST_INSTALL_PACKAGES"; then
+    echo "::error::REQUEST_INSTALL_PACKAGES is inside the built APK — Amazon rejects this build"
+    exit 1
+  fi
+  echo "the built APK carries no REQUEST_INSTALL_PACKAGES"
+fi
+
 # Print the certificate the APK actually carries, so two runs can be compared in the log without a
 # phone: the line has to read the same SHA-256 fingerprint every time.
 # Printing the certificate is a convenience, not part of the build: nothing in this block may fail
