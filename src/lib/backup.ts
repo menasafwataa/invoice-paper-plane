@@ -903,11 +903,17 @@ export async function deviceBackupFile(onProgress?: (p: BackupProgress) => void)
       },
     });
   });
-  const complete = missing.length === 0 && !pendingUnread;
+  /**
+   * **في الوضع المحلي الجهاز هو المصدر** (٢٣ ديسمبر ٢٠٢٦، ٢٩٨): البرنامج محلي بالكامل — مفيش سيرفر
+   * يكمّل منه الجداول، فشرط «كل جداول السيرفر نازلة» عمره ما هيتحقق، والنسخة كانت بتترفض تمامًا
+   * وصفر نسخ احتياطية على جهاز فيه شغل عمره شهور. النسخة المحلية كاملة لما تتاخد من الجهاز.
+   */
+  const localOnly = isLocalOnly();
+  const complete = localOnly ? true : missing.length === 0 && !pendingUnread;
   const file = new File([blob as unknown as BlobPart], backupName(new Date(), !complete), {
     type: "application/gzip",
   });
-  return { file, skipped: [], device: [], missing, pendingUnread, complete };
+  return { file, skipped: [], device: [], missing: localOnly ? [] : missing, pendingUnread, complete };
 }
 
 /** Reads a backup the user picked from the phone, compressed or plain. */

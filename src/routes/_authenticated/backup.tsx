@@ -144,7 +144,15 @@ function BackupPageBody() {
     [user.id, lastFileTick],
   );
   // التذكير بيتحسب من آخر **تنزيل** (مش مشاركة): أسبوع من غير ملف على الجهاز = تنبيه.
-  const backupDue = useMemo(() => needsBackupReminder(user.id), [user.id, lastFileTick]);
+  /**
+   * **التذكير الأسبوعي ما يطلعش على جهاز لسه مفتوح** (٢٣ ديسمبر ٢٠٢٦، ٢٩٨): كان بيطلع «عدّى أسبوع»
+   * على جهاز عمره دقيقتين لأن آخر تنزيل = «ولا مرة». التذكير معناه «عندك شغل ومفيش نسخة»، مش
+   * «لسه ما بدأتش».
+   */
+  const backupDue = useMemo(
+    () => needsBackupReminder(user.id) && (lastFileLine !== null || local.length > 0),
+    [user.id, lastFileTick, lastFileLine, local.length],
+  );
   const [reportMissing, setReportMissing] = useState(false);
   // The file read on the phone itself: what it holds, and whether the restore can run at all.
   const [fileInfo, setFileInfo] = useState<{ label: string; info: BackupInspection; offline: boolean; parsed: object } | null>(null);
@@ -756,7 +764,16 @@ function BackupPageBody() {
           <p className="text-xs font-bold text-warning-deep">{incompleteNote}</p>
         </div>
       )}
-      {coverage && (
+      {/**
+        * **في الوضع المحلي مفيش «ناقص»** (٢٣ ديسمبر ٢٠٢٦، ٢٩٨): الجهاز هو المصدر، وسطر واحد بيقول كده
+        * بدل بانر برتقالي بيعدّ ٢٠ جدول سيرفر مش موجود أصلًا ويخلي النسخة تبان مستحيلة.
+        */}
+      {coverage && isLocalOnly() && (
+        <div className="mb-3 rounded-xl border border-success/50 bg-success/10 p-3" role="status">
+          <p className="text-xs font-bold text-success">{t("النسخة بتشمل كل بيانات الجهاز")}</p>
+        </div>
+      )}
+      {coverage && !isLocalOnly() && (
         <div
           className={`mb-3 rounded-xl border p-3 ${coverage.missing.length === 0 ? "border-success/50 bg-success/10" : "border-warning/50 bg-warning/10"}`}
           role="status"
