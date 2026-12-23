@@ -242,11 +242,11 @@ function BalanceAuditBody() {
         <>
           {!result.complete && (
             <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-3">
-              <p className="text-xs font-bold text-warning">
+              <p className="text-xs font-bold text-warning-deep">
                 {t("الفحص مش كامل — فيه حاجة مش على الجهاز، والفحص ما قدرش يحكم عليها.")}
               </p>
               {result.skipped.length > 0 && (
-                <p className="mt-1 text-[11px] font-semibold text-warning">
+                <p className="mt-1 text-[11px] font-semibold text-warning-deep">
                   {t("الفحوصات اللي ما اتعملتش:")} {result.skipped.map((k) => AUDIT_LABELS[k]).join(" · ")}
                 </p>
               )}
@@ -270,7 +270,7 @@ function BalanceAuditBody() {
               <p className="mt-1 text-[11px] text-muted-foreground">{t("مفيش فواتير مكررة.")}</p>
             ) : (
               <>
-                <p className="mt-1 text-[11px] font-semibold text-destructive">
+                <p className="mt-1 text-[11px] font-semibold text-destructive-deep">
                   {t("{n} فاتورة ممكن تكون متسجلة مرتين — راجعها قبل أي حاجة.", { n: String(duplicates.length) })}
                 </p>
                 <div className="mt-2 space-y-2">
@@ -339,10 +339,10 @@ function BalanceAuditBody() {
                         {o.impact !== o.qty ? ` · ${t("القيمة")}: ${moneyWithCurrency(Number(o.impact), null)}` : ""}
                       </p>
                       {o.afterFirstInvoice && (
-                        <p className="text-[11px] font-bold text-warning">{t("الافتتاحي ده تاريخه بعد أول فاتورة على الصنف — راجعه.")}</p>
+                        <p className="text-[11px] font-bold text-warning-deep">{t("الافتتاحي ده تاريخه بعد أول فاتورة على الصنف — راجعه.")}</p>
                       )}
                       {o.noOtherMovements && (
-                        <p className="text-[11px] font-bold text-warning">{t("الصنف ده مالوش أي حركة تانية — الافتتاحي هو رصيده كله.")}</p>
+                        <p className="text-[11px] font-bold text-warning-deep">{t("الصنف ده مالوش أي حركة تانية — الافتتاحي هو رصيده كله.")}</p>
                       )}
                     </div>
                   </Link>

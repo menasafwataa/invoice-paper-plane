@@ -133,7 +133,7 @@ export function VoucherEditDialog({ payment, onClose }: { payment: Payment | nul
                 </div>
                 <div className="mt-1 flex items-center justify-between">
                   <span className="text-muted-foreground">{t("الرصيد بعد")}</span>
-                  <span className={`font-bold ${after > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
+                  <span className={`font-bold ${after > 0 ? (isSupplier ? "text-warning-deep" : "text-destructive-deep") : "text-success"}`}>
                     <Money value={balanceSide(after, isSupplier) ? sideAmount(after) : after} settings={settings} after={balanceSide(after, isSupplier)} />
                   </span>
                 </div>

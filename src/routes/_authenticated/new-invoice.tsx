@@ -3357,7 +3357,7 @@ function NewInvoice() {
         <PageHeader back backTo={`/invoice/${edit}`} title={t("تعديل الفاتورة")} />
         {editWaited ? (
           <>
-            <p className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm font-semibold text-destructive">
+            <p className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm font-semibold text-destructive-deep">
               {t("الفاتورة مش موجودة على الجهاز — مش هينفع تتعدّل من غيره. ارجع للفاتورة وحاول تاني لما تكون محمّلة.")}
             </p>
             <Button className="mt-3 w-full" variant="outline" onClick={() => navigate({ to: "/invoice/$id", params: { id: edit } })}>
@@ -3401,7 +3401,7 @@ function NewInvoice() {
   return (
     <div className="nv pb-44">
       {editIncomplete && (
-        <p className="mx-3 mt-2 rounded-xl border border-destructive/40 bg-destructive/10 p-2.5 text-xs font-semibold text-destructive">
+        <p className="mx-3 mt-2 rounded-xl border border-destructive/40 bg-destructive/10 p-2.5 text-xs font-semibold text-destructive-deep">
           {t("لسه بنقرا الفاتورة — {why}. الحفظ مقفول لحد ما تكتمل، عشان ما يتمسحش أي بيانات.", { why: editIncompleteText })}
         </p>
       )}
@@ -3643,7 +3643,7 @@ function NewInvoice() {
           {/* نفس السطر على الفاتورة الجديدة كمان، مش على التعديل بس: مثال مينا (فاتورة ٥٠٠٠ ودفع
               ٧٠٠٠) بيحصل على فاتورة جديدة، وده اللي بيطمنه إن الزيادة رايحة على الرصيد القديم. */}
           {Number(paid) > total + 0.004 && (
-            <p className="mt-1 text-[11px] text-warning">
+            <p className="mt-1 text-[11px] text-warning-deep">
               {t("المدفوع أكبر من الفاتورة — الزيادة {v} هتخصم من رصيد {name}", {
                 v: moneyWithCurrency(round2(Number(paid) - total), settings),
                 name: partyName.trim(),
@@ -3663,7 +3663,7 @@ function NewInvoice() {
           <span className="text-muted-foreground">{t("الرصيد الحالي:")} </span>
           <b
             className={
-              balance > 0 ? (isPurchase ? "text-warning" : "text-destructive") : "text-success"
+              balance > 0 ? (isPurchase ? "text-warning-deep" : "text-destructive-deep") : "text-success"
             }
           >
             <Money
@@ -3841,12 +3841,12 @@ function NewInvoice() {
                       )}{" "}
                       {t("• سعر:")}{" "}
                       {priceOrNull(priceFor(p)) === null || (priceFor(p) === 0 && priceOrNull(p[priceField]) === null) ? (
-                        <span className="font-semibold text-warning">{t("مش محمّل")}</span>
+                        <span className="font-semibold text-warning-deep">{t("مش محمّل")}</span>
                       ) : (
                         <Money value={priceFor(p)} settings={settings} />
                       )}
                       {duplicatedNames.has(nameKey(p.name)) && (
-                        <span className="font-semibold text-warning"> {t("• صنف مكرر في الأصناف")}</span>
+                        <span className="font-semibold text-warning-deep"> {t("• صنف مكرر في الأصناف")}</span>
                       )}
                     </p>
                   </button>
@@ -3946,7 +3946,7 @@ function NewInvoice() {
                     type="button"
                     aria-label={t("حذف البند")}
                     onClick={() => setItems((cur) => cur.filter((_, i) => i !== idx))}
-                    className="text-destructive"
+                    className="text-destructive-deep"
                   >
                     <Trash2 className="mx-auto size-4" />
                   </button>
@@ -3958,7 +3958,7 @@ function NewInvoice() {
                   <p className="flex items-center gap-1 text-[13px] font-bold leading-tight">
                     {costWarn && (
                       <TrendingDown
-                        className="size-4 shrink-0 text-destructive"
+                        className="size-4 shrink-0 text-destructive-deep"
                         aria-label={t("لا يمكن البيع بأقل من التكلفة")}
                       />
                     )}
@@ -4070,7 +4070,7 @@ function NewInvoice() {
                   )}
                   {costWarn && (
                     <p
-                      className="mt-1 block rounded bg-destructive/10 px-1 py-1 text-[11px] font-bold leading-4 text-destructive"
+                      className="mt-1 block rounded bg-destructive/10 px-1 py-1 text-[11px] font-bold leading-4 text-destructive-deep"
                       style={{ whiteSpace: "normal", lineHeight: 1.6 }}
                       role="status"
                     >
@@ -4182,7 +4182,7 @@ function NewInvoice() {
       >
         <div className="mx-auto max-w-lg">
           {editing && dirty && (
-            <p className="mb-1 text-center text-[11px] font-bold text-warning">
+            <p className="mb-1 text-center text-[11px] font-bold text-warning-deep">
               {t("فيه تعديلات مش محفوظة")}
             </p>
           )}
@@ -4535,7 +4535,7 @@ function NewInvoice() {
               {purchaseRows.length === 0 ? (
                 <div className="rounded-lg bg-muted px-3 py-2 text-xs">
                   {lookupFailed && (
-                    <p className="mb-1 font-bold text-destructive">
+                    <p className="mb-1 font-bold text-destructive-deep">
                       {t("مش قادر أجيب فواتير الشراء دلوقتي — جرّب تاني.")}
                     </p>
                   )}
@@ -4670,7 +4670,7 @@ function NewInvoice() {
                     </Button>
                     <Button
                       variant="outline"
-                      className="h-11 flex-1 border-destructive text-destructive"
+                      className="h-11 flex-1 border-destructive text-destructive-deep"
                       onClick={() => {
                         const idx = rowMenu;
                         if (idx !== null) setItems((cur) => cur.filter((_, i) => i !== idx));
@@ -4815,7 +4815,7 @@ function NewInvoice() {
                     </select>
                     <button
                       type="button"
-                      className="text-xs font-bold text-destructive"
+                      className="text-xs font-bold text-destructive-deep"
                       onClick={() => {
                         setPartsTouched(true);
                         setPaidSplit(paidSplit.filter((_, j) => j !== i));
@@ -4832,7 +4832,7 @@ function NewInvoice() {
                   })}
                 </p>
                 {Math.abs(partsDiff) > 0.004 && (
-                  <p className="text-xs font-semibold text-destructive">
+                  <p className="text-xs font-semibold text-destructive-deep">
                     {partsDiff > 0
                       ? t("الأجزاء أكبر من المدفوع بـ {v0} — قلّل الأجزاء أو زوّد المدفوع قبل الحفظ", {
                           v0: moneyWithCurrency(partsDiff, settings),
@@ -4948,7 +4948,7 @@ function NewInvoice() {
                     <button
                       type="button"
                       aria-label={t("حذف")}
-                      className="px-2 text-destructive"
+                      className="px-2 text-destructive-deep"
                       onClick={() => setExtras((l) => l.filter((_, j) => j !== i))}
                     >
                       ×
@@ -5001,7 +5001,7 @@ function NewInvoice() {
             {!noParty && !partyName.trim() && (
               // The reason «حفظ» will not save is behind the dialog, so it is said here: a toast
               // that came from another screen left the button looking dead.
-              <p className="text-xs font-bold text-destructive">
+              <p className="text-xs font-bold text-destructive-deep">
                 {t(
                   isPurchase
                     ? "اكتب اسم المورد هنا — أو اختار «شراء بدون مورد»"

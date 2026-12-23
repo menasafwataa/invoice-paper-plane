@@ -708,7 +708,7 @@ function NotifySection() {
   return (
     <section className="space-y-3 rounded-xl border border-border bg-card p-4 shadow-card">
       <div className="flex items-center gap-2 font-bold">
-        <Bell className="size-5 text-warning" /> {t("تنبيهات المدير")}
+        <Bell className="size-5 text-warning-deep" /> {t("تنبيهات المدير")}
       </div>
       <p className="-mt-1.5 text-xs text-muted-foreground">
         {t("يصلك تنبيه في شاشة التنبيهات عند تجاوز هذه الحدود. صفر يعني إيقاف التنبيه.")}
@@ -1205,7 +1205,7 @@ function SettingsPageBody() {
             </Section>
 
             <Section
-              icon={<Coins className="size-5 text-warning" />}
+              icon={<Coins className="size-5 text-warning-deep" />}
               title={t("العملة")}
               hint={t("تظهر بجانب المبالغ في الشاشات والفواتير")}
             >
@@ -1402,7 +1402,7 @@ function SettingsPageBody() {
                     <Button
                       type="button"
                       variant="ghost"
-                      className="text-destructive"
+                      className="text-destructive-deep"
                       onClick={() => void removeLogo()}
                     >
                       {t("إزالة")}
@@ -1789,13 +1789,13 @@ function SettingsPageBody() {
                 «كل الأزرار التلاتة تبقى مفصولة عن بعض بصريًا، مش تحت بعض في نفس الكارت»). وكل واحد
                 بيفتح مسار تحذيرات من ٥ خطوات + كتابة كلمة التأكيد بإيده. */}
             <Section
-              icon={<RefreshCw className="size-5 text-destructive" />}
+              icon={<RefreshCw className="size-5 text-destructive-deep" />}
               title={t("مسح النسخة المحفوظة")}
               hint={t("بيمسح اللي على الجهاز بس، ومش بينفذ من أول دوسة")}
             >
               <Button
                 variant="outline"
-                className="w-full border-destructive/40 text-destructive"
+                className="w-full border-destructive/40 text-destructive-deep"
                 onClick={() => setDanger("clear")}
               >
                 <RefreshCw /> {t("مسح النسخة المحفوظة وإعادة التحميل")}
@@ -1806,13 +1806,13 @@ function SettingsPageBody() {
             </Section>
 
             <Section
-              icon={<Trash2 className="size-5 text-destructive" />}
+              icon={<Trash2 className="size-5 text-destructive-deep" />}
               title={t("حذف بياناتي")}
               hint={t("بيمسح بيانات الشركة نهائياً — مش بينفذ من أول دوسة")}
             >
               <Button
                 variant="outline"
-                className="w-full border-destructive/40 text-destructive"
+                className="w-full border-destructive/40 text-destructive-deep"
                 onClick={() => setConfirmDelete(true)}
               >
                 <Trash2 /> {t("حذف بياناتي")}
@@ -1823,13 +1823,13 @@ function SettingsPageBody() {
             </Section>
 
             <Section
-              icon={<Trash2 className="size-5 text-destructive" />}
+              icon={<Trash2 className="size-5 text-destructive-deep" />}
               title={t("حذف حسابي نهائياً")}
               hint={t("بيمسح الحساب نفسه — مش بينفذ من أول دوسة")}
             >
               <Button
                 variant="outline"
-                className="w-full border-destructive/40 text-destructive"
+                className="w-full border-destructive/40 text-destructive-deep"
                 onClick={() => setDanger("account")}
               >
                 <Trash2 /> {t("حذف حسابي نهائياً")}

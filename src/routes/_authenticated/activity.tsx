@@ -41,7 +41,7 @@ const FILTERS = [
 
 function entityIcon(entity: string) {
   if (entity === "payments") return <Receipt className="size-4 text-success" />;
-  if (entity === "expenses") return <Wallet className="size-4 text-warning" />;
+  if (entity === "expenses") return <Wallet className="size-4 text-warning-deep" />;
   return <FileText className="size-4 text-primary" />;
 }
 
@@ -122,7 +122,7 @@ function ActivityPage() {
               <p className="text-xs text-muted-foreground">{formatDateTime(e.created_at)}</p>
               {e.note ? <p className="text-xs font-semibold text-foreground">{e.note}</p> : null}
             </div>
-            <span className={`text-xs font-bold ${e.action === "delete" ? "text-destructive" : e.action === "update" ? "text-warning" : "text-success"}`}>
+            <span className={`text-xs font-bold ${e.action === "delete" ? "text-destructive-deep" : e.action === "update" ? "text-warning-deep" : "text-success"}`}>
               {t(ACTION_LABEL[e.action])}
             </span>
             {target ? <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" /> : null}

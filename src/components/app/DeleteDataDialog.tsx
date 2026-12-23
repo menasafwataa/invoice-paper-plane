@@ -149,7 +149,7 @@ export function DeleteDataDialog({
 
         {stage === "blocked" && (
           <div className="space-y-3">
-            <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive">
+            <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive-deep">
               {reason}
             </p>
             <p className="text-xs text-muted-foreground">{t("ما اتمسحش أي حاجة.")}</p>
@@ -164,7 +164,7 @@ export function DeleteDataDialog({
             <p className="text-xs font-semibold text-muted-foreground">
               {t("تحذير {n} من {m}", { n: String(warnStep + 1), m: String(DELETE_DATA_WARNINGS.length) })}
             </p>
-            <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive">
+            <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive-deep">
               {t(DELETE_DATA_WARNINGS[warnStep] ?? "")}
             </p>
             <Button
@@ -237,7 +237,7 @@ export function DeleteDataDialog({
                     inputMode="numeric"
                     autoComplete="off"
                   />
-                  {wrongPin && <p className="text-xs text-destructive">{t("رقم السر غلط")}</p>}
+                  {wrongPin && <p className="text-xs text-destructive-deep">{t("رقم السر غلط")}</p>}
                 </div>
               )}
 
@@ -251,7 +251,7 @@ export function DeleteDataDialog({
               )}
 
               {stage === "failed" && (
-                <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive">
+                <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive-deep">
                   {reason}
                 </p>
               )}

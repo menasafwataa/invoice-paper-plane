@@ -291,7 +291,7 @@ function WarehousesPageBody() {
                     {!stockMissing && money.unpriced > 0 ? ` · ${t("{n} من غير سعر شراء", { n: String(money.unpriced) })}` : ""}
                   </span>
                   {isAdmin && w.kind === "vehicle" && (
-                    <Button variant="ghost" size="icon" aria-label={t("حذف المخزن")} onClick={() => setToDelete(w.id)}><Trash2 className="size-4 text-destructive" /></Button>
+                    <Button variant="ghost" size="icon" aria-label={t("حذف المخزن")} onClick={() => setToDelete(w.id)}><Trash2 className="size-4 text-destructive-deep" /></Button>
                   )}
                 </span>
               </div>
@@ -306,7 +306,7 @@ function WarehousesPageBody() {
                   {lines.length > 8 && <li className="py-1 text-xs text-muted-foreground">{t("و{n} صنف آخر...", { n: lines.length - 8 })}</li>}
                 </ul>
               ) : (
-                <p className="mt-2 text-xs font-semibold text-warning">
+                <p className="mt-2 text-xs font-semibold text-warning-deep">
                   {stockMissing ? t("أرصدة المخزن لسه مش متحمّلة على الموبايل — محتاجة نت مرة.") : t("مفيش رصيد في المخزن ده")}
                 </p>
               )}
@@ -320,7 +320,7 @@ function WarehousesPageBody() {
         <div className="mt-3 rounded-xl border border-dashed border-warning/60 bg-warning/5 p-3.5">
           <div className="flex items-center justify-between gap-2">
             <p className="flex items-center gap-2 font-bold">
-              <WarehouseIcon className="size-4 text-warning" />
+              <WarehouseIcon className="size-4 text-warning-deep" />
               {allocation.over ? t("المخازن أكبر من المخزون") : t("غير مخصّص لمخزن")}
             </p>
             <span className="text-xs font-semibold text-muted-foreground">
@@ -361,7 +361,7 @@ function WarehousesPageBody() {
                   return row ? formatStockQty({ ...row, qty: Number(tr.qty) }) : formatQty(tr.qty);
                 })()}
                 {tr.pending && showsQueueWords() ? (
-                  <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning">
+                  <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning-deep">
                     {t("على الموبايل — هتتبعت")}
                   </span>
                 ) : null}
@@ -425,7 +425,7 @@ function WarehousesPageBody() {
               </p>
             )}
             {stockMissing && (
-              <p className="text-[11px] font-semibold text-warning">
+              <p className="text-[11px] font-semibold text-warning-deep">
                 {t("أرصدة المخازن لسه ما نزلتش على الجهاز — محتاجة نت مرة عشان أعرف المتاح.")}
               </p>
             )}

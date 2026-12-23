@@ -494,7 +494,7 @@ function NewOrder() {
                     <span className="me-1 text-xs text-muted-foreground">{i + 1}.</span>
                     {it.product_name}
                   </p>
-                  <button type="button" aria-label={t("حذف")} onClick={() => remove(i)} className="shrink-0 p-1 text-destructive">
+                  <button type="button" aria-label={t("حذف")} onClick={() => remove(i)} className="shrink-0 p-1 text-destructive-deep">
                     <Trash2 className="size-5" />
                   </button>
                 </div>

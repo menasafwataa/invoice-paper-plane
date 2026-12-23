@@ -167,7 +167,7 @@ function ItemSearch() {
                 {formatQty(r.qty)} <span className="text-[10px] text-muted-foreground">{r.unit}</span>
               </span>
               <span className="whitespace-nowrap text-center"><Money value={r.price} settings={settings} /></span>
-              <span className={`whitespace-nowrap text-center font-bold ${moneyTone(r.total, r.total < 0 ? "text-destructive" : "")}`}><Money value={r.total} settings={settings} /></span>
+              <span className={`whitespace-nowrap text-center font-bold ${moneyTone(r.total, r.total < 0 ? "text-destructive-deep" : "")}`}><Money value={r.total} settings={settings} /></span>
             </Link>
           ))}
           {hasMore(rows.length, shown) && (

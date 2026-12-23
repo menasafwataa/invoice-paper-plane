@@ -236,7 +236,7 @@ function AuthPage() {
         >
           {t("عندي حساب — تسجيل الدخول")}
         </Button>
-        {detail && <p className="mt-4 text-sm text-destructive">{detail}</p>}
+        {detail && <p className="mt-4 text-sm text-destructive-deep">{detail}</p>}
       </div>
     );
   }

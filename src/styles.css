@@ -44,6 +44,9 @@
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive-soft: var(--destructive-soft);
+  /* نص أحمر على خلفية الكارت: `--destructive` نفسه (0.56 فاتح / 0.62 داكن) بيطلع 5.07 فاتح
+     و4.42 داكن — يعني في الوضع الداكن مش مقروء. التوكن ده للكلام بس. */
+  --color-destructive-deep: var(--destructive-deep);
   --color-success: var(--success);
   --color-success-foreground: var(--success-foreground);
   --color-success-soft: var(--success-soft);
@@ -143,6 +146,7 @@
   --destructive: oklch(0.56 0.2 27);
   --destructive-foreground: oklch(0.99 0 0);
   --destructive-soft: oklch(0.95 0.035 25);
+  --destructive-deep: oklch(0.50 0.20 27);
   --success: oklch(0.56 0.14 150);
   --success-foreground: oklch(0.99 0 0);
   --success-soft: oklch(0.95 0.045 150);
@@ -150,7 +154,7 @@
   --tone-credit: oklch(0.5 0.13 150);
   --tone-zero: oklch(0.52 0.02 200);
   --warning: oklch(0.66 0.15 65);
-  --warning-deep: oklch(0.52 0.15 65);
+  --warning-deep: oklch(0.48 0.15 65);
   --warning-foreground: oklch(0.99 0 0);
   --warning-soft: oklch(0.95 0.05 80);
   --info: oklch(0.52 0.1 225);
@@ -240,6 +244,7 @@
   --destructive: oklch(0.62 0.19 27);
   --destructive-foreground: oklch(0.99 0 0);
   --destructive-soft: oklch(0.32 0.06 27);
+  --destructive-deep: oklch(0.72 0.17 27);
   --success: oklch(0.64 0.14 150);
   --success-foreground: oklch(0.99 0 0);
   --success-soft: oklch(0.3 0.05 150);

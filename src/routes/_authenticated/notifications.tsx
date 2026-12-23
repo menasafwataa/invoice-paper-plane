@@ -33,10 +33,10 @@ export const Route = createFileRoute("/_authenticated/notifications")({
 const invoiceAlerts = ["large_invoice", "high_discount", "credit_limit", "below_cost"];
 
 function kindIcon(kind: string) {
-  if (kind === "high_discount") return <BadgePercent className="size-5 text-warning" />;
-  if (kind === "credit_limit") return <CreditCard className="size-5 text-destructive" />;
+  if (kind === "high_discount") return <BadgePercent className="size-5 text-warning-deep" />;
+  if (kind === "credit_limit") return <CreditCard className="size-5 text-destructive-deep" />;
   if (kind === "large_invoice") return <FileWarning className="size-5 text-info" />;
-  if (kind === "below_cost") return <TrendingDown className="size-5 text-destructive" />;
+  if (kind === "below_cost") return <TrendingDown className="size-5 text-destructive-deep" />;
   return <Bell className="size-5 text-primary" />;
 }
 

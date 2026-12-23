@@ -197,7 +197,7 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
           {members.map((m) => (
             <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <span>{m.display_name || m.rep_code || m.user_id.slice(0, 6)} <span className="text-xs text-muted-foreground">({t(ROLE_LABEL[m.role])})</span>{(m as { is_active?: boolean }).is_active === false && (
-                <span className="ms-1 rounded bg-destructive/10 px-1 text-[10px] font-bold text-destructive">{t("مقفول")}</span>
+                <span className="ms-1 rounded bg-destructive/10 px-1 text-[10px] font-bold text-destructive-deep">{t("مقفول")}</span>
               )}</span>
               {isOwner && m.user_id !== me.user_id && (
                 <span className="flex gap-1">
@@ -242,7 +242,7 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
                   >
                     {(m as { is_active?: boolean }).is_active === false ? t("افتح الحساب") : t("اقفل الحساب")}
                   </Button>
-                  <Button size="sm" variant="outline" className="text-destructive" disabled={busy || !canRemoveMember(roleOf(me.role), m.user_id === me.user_id)} onClick={() => setToRemove(m.user_id)}>{t("إزالة")}</Button>
+                  <Button size="sm" variant="outline" className="text-destructive-deep" disabled={busy || !canRemoveMember(roleOf(me.role), m.user_id === me.user_id)} onClick={() => setToRemove(m.user_id)}>{t("إزالة")}</Button>
                   <span className="flex w-full items-center gap-1">
                     <NumberField className="h-8 w-20" placeholder={t("الهدف")} value={targetDrafts[m.user_id]?.target ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.target ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: v, pct: d[m.user_id]?.pct ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.commission_pct ?? 0), salary: d[m.user_id]?.salary ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.salary ?? 0) } }))} />
                     <NumberField className="h-8 w-14" placeholder={t("عمولة٪")} value={targetDrafts[m.user_id]?.pct ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.commission_pct ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: d[m.user_id]?.target ?? 0, pct: v, salary: d[m.user_id]?.salary ?? 0 } }))} />

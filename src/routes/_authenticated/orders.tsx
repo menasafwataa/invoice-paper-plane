@@ -356,7 +356,7 @@ function OrdersBody() {
               <div key={stockKey(row.name)} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
                 <div className="flex items-start justify-between gap-2">
                   <p className="min-w-0 text-sm font-bold">{row.name}</p>
-                  <span className="shrink-0 rounded-md bg-destructive-soft px-2 py-0.5 text-[11px] font-semibold text-destructive">
+                  <span className="shrink-0 rounded-md bg-destructive-soft px-2 py-0.5 text-[11px] font-semibold text-destructive-deep">
                     {formatQty(row.qty)}{row.unit ? ` ${row.unit}` : ""}
                   </span>
                 </div>
@@ -391,7 +391,7 @@ function OrdersBody() {
                 <p className={`text-sm font-bold ${done || canceled ? "text-muted-foreground" : ""}`}>
                   {invoiceNo(o.number)} — {o.customer_name || t("بدون عميل")}
                   {pendingIds.has(o.id) && showsQueueWords() ? (
-                    <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning">
+                    <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning-deep">
                       {t("على الموبايل — هتتبعت")}
                     </span>
                   ) : null}
@@ -401,7 +401,7 @@ function OrdersBody() {
                 </p>
               </div>
               {!done && !canceled && owesStock(o) ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-destructive-soft px-2 py-0.5 text-[11px] font-semibold text-destructive">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-destructive-soft px-2 py-0.5 text-[11px] font-semibold text-destructive-deep">
                   <ShoppingCart className="size-3" /> {t("محتاج شراء")}
                 </span>
               ) : null}
@@ -410,7 +410,7 @@ function OrdersBody() {
                   <Check className="size-3" /> {t("اتعملت فاتورة")}
                 </span>
               ) : canceled ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-semibold text-destructive/80">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-semibold text-destructive-deep/80">
                   <X className="size-3" /> {t("ملغية")}
                 </span>
               ) : (
@@ -446,13 +446,13 @@ function OrdersBody() {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="start">
-                    <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => void cancel(o)}>
+                    <DropdownMenuItem className="text-destructive-deep focus:text-destructive-deep" onSelect={() => void cancel(o)}>
                       <X className="size-3.5" /> {t("إلغاء الطلبية")}
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}
-              <Button size="icon" variant="ghost" className="size-8 text-destructive" aria-label={t("حذف")} title={t("حذف")} onClick={() => void remove(o)}>
+              <Button size="icon" variant="ghost" className="size-8 text-destructive-deep" aria-label={t("حذف")} title={t("حذف")} onClick={() => void remove(o)}>
                 <Trash2 className="size-4" />
               </Button>
             </div>
@@ -731,7 +731,7 @@ function OrderEditor({
               </div>
             ) : null}
             {pick.trim() ? (
-              <Button size="sm" variant="outline" className="mt-1 h-8 gap-1 border-destructive/50 text-destructive" onClick={addMissing}>
+              <Button size="sm" variant="outline" className="mt-1 h-8 gap-1 border-destructive/50 text-destructive-deep" onClick={addMissing}>
                 <PackageSearch className="size-3.5" /> {t("مش موجود في المخزن — ضيفه للطلبية")}
               </Button>
             ) : null}
@@ -751,14 +751,14 @@ function OrderEditor({
                   <span className="block truncate text-sm">{it.product_name}</span>
                   {last != null ? <span className="block text-[10px] text-muted-foreground">{t("آخر سعر")} <Money value={last} settings={settings} /></span> : null}
                   {waitingOnStock(it, productsById, productsByName) ? (
-                    <span className="mt-0.5 inline-block rounded bg-destructive-soft px-1.5 py-0.5 text-[10px] font-semibold text-destructive">{t("مش متوفر")}</span>
+                    <span className="mt-0.5 inline-block rounded bg-destructive-soft px-1.5 py-0.5 text-[10px] font-semibold text-destructive-deep">{t("مش متوفر")}</span>
                   ) : arrivedSinceTyped(it, productsById, productsByName) ? (
                     <span className="mt-0.5 inline-block rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-semibold text-success">{t("اتوفر")}</span>
                   ) : null}
                 </span>
                 {warn ? (
                   <span
-                    className="grid size-4 shrink-0 place-items-center rounded-full bg-destructive/15 text-[10px] font-bold text-destructive"
+                    className="grid size-4 shrink-0 place-items-center rounded-full bg-destructive/15 text-[10px] font-bold text-destructive-deep"
                     title={t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: moneyWithCurrency(warn.cost, settings) })}
                   >
                     !
@@ -841,7 +841,7 @@ function OrderEditor({
                         </Button>
                         <Button
                           variant="outline"
-                          className="h-11 flex-1 border-destructive text-destructive"
+                          className="h-11 flex-1 border-destructive text-destructive-deep"
                           onClick={() => {
                             const idx = rowMenu;
                             if (idx !== null) setItems((l) => l.filter((_, i) => i !== idx));

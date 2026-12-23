@@ -225,7 +225,7 @@ function ProfitsLoaded() {
           {discountRows.map(([label, value]) => (
             <div key={label} className="mt-1 flex items-center justify-between gap-2 text-sm">
               <span className="truncate text-muted-foreground">{label}</span>
-              <span className={`shrink-0 font-bold ${moneyTone(value, "text-warning")}`}><Money value={value} settings={settings} /></span>
+              <span className={`shrink-0 font-bold ${moneyTone(value, "text-warning-deep")}`}><Money value={value} settings={settings} /></span>
             </div>
           ))}
         </div>
@@ -287,7 +287,7 @@ function ProfitsLoaded() {
                   {marginPct(v.profit, v.sales) === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: formatPct(marginPct(v.profit, v.sales)!) })}
                 </p>
               </div>
-              <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={v.profit} settings={settings} /></span>
+              <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive-deep")}`}><ProfitMoney value={v.profit} settings={settings} /></span>
             </div>
           ))}
         {tab === "customers" &&
@@ -301,7 +301,7 @@ function ProfitsLoaded() {
                   {marginPct(v.profit, v.sales) === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: formatPct(marginPct(v.profit, v.sales)!) })}
                 </p>
               </div>
-              <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={v.profit} settings={settings} /></span>
+              <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive-deep")}`}><ProfitMoney value={v.profit} settings={settings} /></span>
             </div>
           ))}
         {(tab === "items" ? items : customers).length === 0 && <EmptyState>{t("مفيش مبيعات في الفترة دي")}</EmptyState>}

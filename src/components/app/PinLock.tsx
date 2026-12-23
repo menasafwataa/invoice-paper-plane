@@ -58,9 +58,9 @@ export function PinLock({ pinHash, userId, onUnlock, onSignOut }: { pinHash: str
           className={`h-12 w-full rounded-xl border bg-card text-center text-xl tracking-[0.5em] outline-none focus:ring-2 focus:ring-ring/30 ${error ? "border-destructive" : "border-input"}`}
         />
         {waitLeft > 0 ? (
-          <p className="text-center text-xs text-destructive">{t("محاولات خاطئة كثيرة. انتظر {s} ثانية", { s: waitLeft })}</p>
+          <p className="text-center text-xs text-destructive-deep">{t("محاولات خاطئة كثيرة. انتظر {s} ثانية", { s: waitLeft })}</p>
         ) : (
-          error && <p className="text-xs text-destructive">{t("الرقم السري غير صحيح")}</p>
+          error && <p className="text-xs text-destructive-deep">{t("الرقم السري غير صحيح")}</p>
         )}
         <Button type="submit" size="xl" className="w-full" disabled={waitLeft > 0}>{t("فتح")}</Button>
       </form>

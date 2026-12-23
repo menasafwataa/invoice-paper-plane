@@ -370,7 +370,7 @@ function PermissionsBody({
                           {t(ROLE_LABEL[inv.role])} — {t("الصلاحيات متحفظة")} · {formatDateTime(new Date(inv.at).toISOString())}
                         </p>
                       </div>
-                      <Button size="sm" variant="ghost" className="text-destructive" disabled={busy} onClick={() => {
+                      <Button size="sm" variant="ghost" className="text-destructive-deep" disabled={busy} onClick={() => {
                         setInvites(removeInvite(companyId, inv.id));
                       }}>{t("حذف")}</Button>
                     </div>
@@ -588,7 +588,7 @@ function MemberCard({
         </div>
         <span
           className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
-            active ? "bg-success/15 text-success" : "bg-destructive/10 text-destructive"
+            active ? "bg-success/15 text-success" : "bg-destructive/10 text-destructive-deep"
           }`}
         >
           {active ? t("شغال") : t("موقوف")}
@@ -606,7 +606,7 @@ function MemberCard({
             {t("تعديل")}
           </Button>
           {active ? (
-            <Button size="sm" variant="outline" className="text-destructive" disabled={busy} onClick={() => onToggle(false)}>
+            <Button size="sm" variant="outline" className="text-destructive-deep" disabled={busy} onClick={() => onToggle(false)}>
               {t("إيقاف")}
             </Button>
           ) : (

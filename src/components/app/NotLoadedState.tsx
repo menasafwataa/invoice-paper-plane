@@ -88,8 +88,8 @@ export function NotLoadedState({ what, queryKey }: { what: string; queryKey?: st
       role="status"
       className="my-3 rounded-xl border border-dashed border-warning/60 bg-warning/10 p-4 text-center"
     >
-      <WifiOff className="mx-auto mb-1.5 size-5 text-warning" />
-      <p className="text-sm font-bold text-warning">
+      <WifiOff className="mx-auto mb-1.5 size-5 text-warning-deep" />
+      <p className="text-sm font-bold text-warning-deep">
         {t("{what} لسه مش متحمّلة على الموبايل", { what })}
       </p>
       <p className="mt-1 text-xs text-muted-foreground">
@@ -101,7 +101,7 @@ export function NotLoadedState({ what, queryKey }: { what: string; queryKey?: st
         </p>
       )}
       {reason && (
-        <p className="mt-2 rounded-lg bg-destructive/10 px-2 py-1.5 text-[11px] font-semibold text-destructive">
+        <p className="mt-2 rounded-lg bg-destructive/10 px-2 py-1.5 text-[11px] font-semibold text-destructive-deep">
           {t("آخر محاولة فشلت: {reason}", { reason })}
         </p>
       )}

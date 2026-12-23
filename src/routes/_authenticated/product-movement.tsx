@@ -188,7 +188,7 @@ function ProductMovementBody() {
         <div className={`mt-2 grid gap-2 ${win ? "grid-cols-2" : "grid-cols-3"}`}>
           {win && <Mini label={t("رصيد أول الفترة")} value={`${formatQty(opening)} ${selected.unit}`} cls="text-muted-foreground" />}
           <Mini label={t("داخل (فواتير)")} value={`${formatQty(totalIn)} ${selected.unit}`} cls="text-success" />
-          <Mini label={t("خارج (فواتير)")} value={`${formatQty(totalOut)} ${selected.unit}`} cls="text-destructive" />
+          <Mini label={t("خارج (فواتير)")} value={`${formatQty(totalOut)} ${selected.unit}`} cls="text-destructive-deep" />
           <Mini label={win ? t("رصيد آخر الفترة") : t("الرصيد الحالي")} value={`${formatQty(win ? closing : selected.qty)} ${selected.unit}`} cls="text-primary" />
         </div>
         {(() => {
@@ -200,7 +200,7 @@ function ProductMovementBody() {
           return (
             <div className="mt-2 space-y-1 rounded-xl border border-warning/60 bg-warning/10 p-2.5">
               {notes.map((n) => (
-                <p key={n} className="text-[11px] font-semibold text-warning">
+                <p key={n} className="text-[11px] font-semibold text-warning-deep">
                   {n}
                 </p>
               ))}
@@ -220,7 +220,7 @@ function ProductMovementBody() {
                   {t("كمية موجودة في الصنف قبل أي فاتورة أو تحويل")}
                 </p>
               </div>
-              <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive"}`}>{adjustment > 0 ? "+" : ""}{formatQty(adjustment)} {selected.unit}</p>
+              <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive-deep"}`}>{adjustment > 0 ? "+" : ""}{formatQty(adjustment)} {selected.unit}</p>
             </div>
           )}
           {timeline.map((row, i) => row.kind === "log" ? (
@@ -239,7 +239,7 @@ function ProductMovementBody() {
                 )}
               </div>
               <div className="text-end">
-                <p className={`font-bold ${Number(row.log.delta) > 0 ? "text-success" : "text-destructive"}`}>
+                <p className={`font-bold ${Number(row.log.delta) > 0 ? "text-success" : "text-destructive-deep"}`}>
                   <SignedQty value={Number(row.log.delta)} />
                 </p>
                 {/* **الفرق بالفلوس**: سطر الجرد كان بيقول الكمية بس، والواحد مش عارف ٦ قطع ناقصة
@@ -285,7 +285,7 @@ function ProductMovementBody() {
                   </p>
                 )}
                 {row.move.outQty > 0 && (
-                  <p className="font-bold text-destructive">
+                  <p className="font-bold text-destructive-deep">
                     <SignedQty value={-Number(row.move.outQty)} />{" "}
                     <span className="text-[11px] font-normal">{row.move.unit ?? selected.unit}</span>
                   </p>

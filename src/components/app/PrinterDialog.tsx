@@ -325,7 +325,7 @@ export function PrinterDialog({
           </div>
         </div>
 
-        {error && <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">{error}</p>}
+        {error && <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive-deep">{error}</p>}
 
         <div className="grid grid-cols-2 gap-2">
           <Button variant="outline" disabled={!native || busy === "test"} onClick={() => void test()}>
@@ -334,7 +334,7 @@ export function PrinterDialog({
           <Button onClick={save}>{t("حفظ الطابعة")}</Button>
         </div>
         {current && (
-          <Button variant="ghost" className="text-destructive" onClick={forget}>
+          <Button variant="ghost" className="text-destructive-deep" onClick={forget}>
             <Trash2 className="size-4" /> {t("نسيان الطابعة")} ({printerLabel(current)})
           </Button>
         )}

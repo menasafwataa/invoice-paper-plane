@@ -136,7 +136,7 @@ export function UpdatePrompt() {
     return (
       <div
         role="status"
-        className="mb-1 flex flex-wrap items-center justify-center gap-2 rounded-md bg-warning/15 px-3 py-1.5 text-center text-xs font-semibold text-warning"
+        className="mb-1 flex flex-wrap items-center justify-center gap-2 rounded-md bg-warning/15 px-3 py-1.5 text-center text-xs font-semibold text-warning-deep"
       >
         <span>{t("نزلت نسخة أحدث من البرنامج — دوس تحديث")}</span>
         <button

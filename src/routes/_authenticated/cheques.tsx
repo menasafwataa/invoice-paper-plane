@@ -309,7 +309,7 @@ function ChequesLoaded() {
           <div className="text-end">
             <p className="text-sm font-bold tabular-nums"><Money value={Number(c.amount)} settings={settings} /></p>
             {late > 0 ? (
-              <p className="mt-0.5 text-[11px] font-bold text-destructive">{t("متأخر {n} يوم", { n: arabicCount(late, "يوم", "يومين", "أيام") })}</p>
+              <p className="mt-0.5 text-[11px] font-bold text-destructive-deep">{t("متأخر {n} يوم", { n: arabicCount(late, "يوم", "يومين", "أيام") })}</p>
             ) : c.status === "pending" ? (
               <p className="mt-0.5 text-[11px] text-muted-foreground">{dayLabel(c.due_date)}</p>
             ) : null}
@@ -356,7 +356,7 @@ function ChequesLoaded() {
         </div>
         <div className={`rounded-xl border p-2.5 text-center shadow-card ${totals.overdue > 0 ? "border-destructive/40 bg-destructive-soft" : "border-border bg-card"}`}>
           <p className="text-[11px] text-muted-foreground">{t("متأخر")}</p>
-          <p className={`mt-0.5 text-sm font-bold tabular-nums ${moneyTone(totals.overdue, "text-destructive")}`}><Money value={totals.overdue} settings={settings} /></p>
+          <p className={`mt-0.5 text-sm font-bold tabular-nums ${moneyTone(totals.overdue, "text-destructive-deep")}`}><Money value={totals.overdue} settings={settings} /></p>
         </div>
         <div className="rounded-xl border border-border bg-card p-2.5 text-center shadow-card">
           <p className="text-[11px] text-muted-foreground">{t("محصل الشهر ده")}</p>
@@ -365,7 +365,7 @@ function ChequesLoaded() {
       </div>
 
       {groups.overdue.length > 0 && (
-        <div className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">
+        <div className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive-deep">
           <CalendarClock className="size-4 shrink-0" />
           {t("تنبيه: {n} شيك متأخر — لازم تتابعهم", { n: groups.overdue.length })}
         </div>
@@ -391,11 +391,11 @@ function ChequesLoaded() {
         ))}
       </div>
 
-      {showPending && section(t("متأخرة"), groups.overdue, "text-destructive")}
+      {showPending && section(t("متأخرة"), groups.overdue, "text-destructive-deep")}
       {showPending && section(t("مستحقة خلال 30 يوم"), groups.soon)}
       {showPending && section(t("بعد كده"), groups.later)}
       {(filter === "all" || filter === "collected") && section(t("محصلة"), groups.collected, "text-success")}
-      {(filter === "all" || filter === "returned") && section(t("مرتجعة"), groups.returned, "text-destructive")}
+      {(filter === "all" || filter === "returned") && section(t("مرتجعة"), groups.returned, "text-destructive-deep")}
 
       {cheques.length === 0 && <EmptyState>{t("مفيش شيكات مسجلة. سجّل شيك من زر «شيك جديد».")}</EmptyState>}
       {cheques.length > 0 && groups.pending.length === 0 && filter === "pending" && <EmptyState>{t("مفيش شيكات تحت التحصيل.")}</EmptyState>}
@@ -482,7 +482,7 @@ function ChequesLoaded() {
                 {editing.status !== "returned" && (
                   <Button
                     variant="outline"
-                    className="text-destructive"
+                    className="text-destructive-deep"
                     disabled={busy === editing.id}
                     onClick={() => {
                       // الدفعة اللي الشيك عملها بتتشال معاه — حتى لو التحصيل لسه في الطابور ومعندوش
@@ -503,7 +503,7 @@ function ChequesLoaded() {
                   </Button>
                 )}
               </div>
-              <Button variant="ghost" className="text-destructive" onClick={() => setToDelete(editing)}>
+              <Button variant="ghost" className="text-destructive-deep" onClick={() => setToDelete(editing)}>
                 <Trash2 className="size-4" /> {t("حذف الشيك")}
               </Button>
               <p className="text-xs text-muted-foreground">

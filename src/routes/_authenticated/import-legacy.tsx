@@ -217,7 +217,7 @@ function ImportLegacyPage() {
       <div>
         <PageHeader back title={t("استيراد بيانات من برنامج تاني")} />
         <div className="rounded-xl border border-dashed border-warning/60 bg-warning/10 p-4 text-center" role="status">
-          <p className="text-sm font-bold text-warning">{t("الاستيراد للمالك أو المدير")}</p>
+          <p className="text-sm font-bold text-warning-deep">{t("الاستيراد للمالك أو المدير")}</p>
           <p className="mt-1 text-xs text-muted-foreground">{t("كلّم المالك لو محتاج تستورد ملف.")}</p>
         </div>
       </div>
@@ -308,7 +308,7 @@ function ImportLegacyPage() {
             )}
             {plan.stats.partiesConflicts > 0 && (
               <details className="text-xs" open>
-                <summary className="cursor-pointer font-semibold text-warning">
+                <summary className="cursor-pointer font-semibold text-warning-deep">
                   {t("محتاج مراجعة")} ({plan.stats.partiesConflicts})
                 </summary>
                 <div className="mt-1 max-h-40 space-y-1 overflow-auto text-muted-foreground">
@@ -330,7 +330,7 @@ function ImportLegacyPage() {
               </p>
             ) : (
               <>
-                <p className="flex items-center gap-1.5 text-sm font-semibold text-destructive">
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-destructive-deep">
                   <TriangleAlert className="size-4" /> {t("فيه أرصدة غير متطابقة — الاستيراد متوقف لحمايتك")}
                 </p>
                 <div className="max-h-40 space-y-1 overflow-auto text-xs">
@@ -359,7 +359,7 @@ function ImportLegacyPage() {
               </button>
             )}
             {plan.warnings.map((w) => (
-              <p key={w} className="text-xs text-warning">{w}</p>
+              <p key={w} className="text-xs text-warning-deep">{w}</p>
             ))}
           </section>
 
@@ -399,13 +399,13 @@ function ImportLegacyPage() {
             </Button>
           )}
           {lastError && (
-            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive" dir="auto">
+            <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive-deep" dir="auto">
               <p className="font-bold">{t("آخر خطأ — صوّر الشاشة دي وابعتها لنا:")}</p>
               <p className="mt-1 select-all break-words">{lastError}</p>
             </div>
           )}
           {!reconPassed(plan) && failed.length > 0 && (
-            <p className="text-center text-xs text-destructive">{t("راجع الأرصدة اللي مش متطابقة الأول أو ابعتلنا الملف.")}</p>
+            <p className="text-center text-xs text-destructive-deep">{t("راجع الأرصدة اللي مش متطابقة الأول أو ابعتلنا الملف.")}</p>
           )}
           {/* **الزرار مقفول وليه سبب**: ملف فيه عملاء/أصناف بس (مفيش فواتير ولا سندات) كان
               بيسيب الزرار مقفول من غير كلمة (١٨ ديسمبر ٢٠٢٦). */}
@@ -447,7 +447,7 @@ function ImportLegacyPage() {
           )}
           {skippedNote && (
             <div className="rounded-lg border border-destructive/60 bg-destructive/5 p-3 text-start" role="alert">
-              <p className="text-xs font-bold text-destructive">{t("فيه صفوف السيرفر ماخدهاش")}</p>
+              <p className="text-xs font-bold text-destructive-deep">{t("فيه صفوف السيرفر ماخدهاش")}</p>
               <p className="mt-1 text-xs leading-relaxed">{skippedNote}</p>
               <p className="mt-1 text-[11px] text-muted-foreground">
                 {t("غالبًا ليها نفس المعرّف أو نفس الرقم عندك بالفعل. الباقي كله اتسجل، ومفيش حاجة اتمسحت.")}

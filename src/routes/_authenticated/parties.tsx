@@ -832,7 +832,7 @@ function PartiesBody() {
           لا حاجة أو نوهم إن دي القايمة الكاملة. */}
       {showingPartial && (
         <div className="mt-3 rounded-xl border border-dashed border-warning/60 bg-warning/10 p-3 text-center">
-          <p className="text-xs font-bold text-warning">
+          <p className="text-xs font-bold text-warning-deep">
             {t("القايمة نزلت جزئيًا — دي الأطراف اللي في فواتيرك على الجهاز.")}
           </p>
           <p className="mt-1 text-[11px] text-muted-foreground">
@@ -962,7 +962,7 @@ function PartiesBody() {
                     aria-label={t("حذف")}
                     onClick={() => setToDelete(p)}
                   >
-                    <Trash2 className="text-destructive" />
+                    <Trash2 className="text-destructive-deep" />
                   </Button>
                 </>
               )}
@@ -1165,7 +1165,7 @@ function PartiesBody() {
                   if (nameError) setNameError(null);
                 }}
               />
-              {nameError && <p role="alert" className="text-xs font-bold text-destructive">{nameError}</p>}
+              {nameError && <p role="alert" className="text-xs font-bold text-destructive-deep">{nameError}</p>}
             </div>
             {/* الهاتف في الفورم الأساسي: البرنامج بيستخدمه في واتساب، ومن غير ما يتسجل
                 الميزة نفسها مش شغالة — فمكانه مش ورا «تفاصيل أكتر» (٢٣ ديسمبر ٢٠٢٦). */}

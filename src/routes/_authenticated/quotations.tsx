@@ -132,7 +132,7 @@ function QuotationsBody() {
               <Button size="sm" variant="outline" onClick={() => print(q)}><Printer /> {t("طباعة")}</Button>
               <Button size="sm" variant="outline" onClick={() => void pdf(q)}><FileDown /> {t("PDF")}</Button>
               <Button size="sm" variant="outline" onClick={() => share(q)}><MessageCircle /> {t("مشاركة")}</Button>
-              <Button size="sm" variant="outline" className="text-destructive" onClick={() => setToDelete(q)}><Trash2 /> {t("حذف")}</Button>
+              <Button size="sm" variant="outline" className="text-destructive-deep" onClick={() => setToDelete(q)}><Trash2 /> {t("حذف")}</Button>
             </div>
           </div>
         ))}

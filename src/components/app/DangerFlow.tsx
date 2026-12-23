@@ -80,7 +80,7 @@ export function DangerFlow({
             <p className="text-xs font-semibold text-muted-foreground">
               {t("تحذير {n} من {m}", { n: String(step + 1), m: String(total) })}
             </p>
-            <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive">
+            <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive-deep">
               {t(warnings[step] ?? "")}
             </p>
             <Button
@@ -110,7 +110,7 @@ export function DangerFlow({
               disabled={busy}
             />
             {error && (
-              <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive">
+              <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive-deep">
                 {error}
               </p>
             )}

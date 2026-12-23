@@ -351,12 +351,12 @@ function ExpensesPageBody() {
               <p className="truncate font-bold">{e.description}</p>
               <p className="text-xs text-muted-foreground">{e.category} • {formatDateTime(e.created_at)}</p>
             </div>
-            <span className={`font-bold ${moneyTone(e.amount, "text-destructive")}`}><Money value={e.amount} settings={settings} /></span>
+            <span className={`font-bold ${moneyTone(e.amount, "text-destructive-deep")}`}><Money value={e.amount} settings={settings} /></span>
             {e.receipt_path && (
               <Button variant="ghost" size="icon" aria-label={t("عرض الإيصال")} onClick={() => void openReceipt(e.receipt_path as string)}><Paperclip className="text-info" /></Button>
             )}
             <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => startEdit(e)}><Pencil className="text-info" /></Button>
-            <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(e)}><Trash2 className="text-destructive" /></Button>
+            <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => setToDelete(e)}><Trash2 className="text-destructive-deep" /></Button>
           </div>
         ))}
         {/* فاضي = سطر واحد تحت الفورم على طول، مش مساحة ميتة تحت الشاشة */}

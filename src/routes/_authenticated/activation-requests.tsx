@@ -36,9 +36,9 @@ const STATUS_LABEL: Record<RequestStatus, string> = {
 };
 
 const STATUS_STYLE: Record<RequestStatus, string> = {
-  pending: "bg-warning/15 text-warning",
+  pending: "bg-warning/15 text-warning-deep",
   activated: "bg-success/15 text-success",
-  rejected: "bg-destructive/10 text-destructive",
+  rejected: "bg-destructive/10 text-destructive-deep",
 };
 
 /**
@@ -175,7 +175,7 @@ function ActivationRequestsScreenBody() {
                       <BadgeCheck className="size-4" />
                       {t("اتفعّل")}
                     </Button>
-                    <Button size="sm" variant="ghost" className="text-destructive" disabled={busyId === r.id} onClick={() => void mark(r, "rejected")}>
+                    <Button size="sm" variant="ghost" className="text-destructive-deep" disabled={busyId === r.id} onClick={() => void mark(r, "rejected")}>
                       {t("ارفض")}
                     </Button>
                   </div>

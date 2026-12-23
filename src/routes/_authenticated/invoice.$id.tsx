@@ -153,7 +153,7 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
               <Line
                 label={t("الباقي:")}
                 value={<Money value={invoiceRemaining(header)} settings={settings} />}
-                valueClass={invoiceRemaining(header) > 0 ? "text-destructive" : ""}
+                valueClass={invoiceRemaining(header) > 0 ? "text-destructive-deep" : ""}
               />
             </div>
             <p className="mt-2 text-[11px] text-muted-foreground">
@@ -744,7 +744,7 @@ function InvoiceDetail() {
         </p>
       )}
       {linesMissing && !linesStillReading && (
-        <p className="mt-2 rounded-xl border border-destructive/50 bg-destructive/10 p-2.5 text-xs font-semibold text-destructive">
+        <p className="mt-2 rounded-xl border border-destructive/50 bg-destructive/10 p-2.5 text-xs font-semibold text-destructive-deep">
           {t("بنود الفاتورة دي مش محفوظة على الجهاز — الأصناف والكميات ناقصة. افتحها والنت شغال عشان تنزّل بنودها قبل الطباعة.")}
         </p>
       )}
@@ -756,7 +756,7 @@ function InvoiceDetail() {
       {/* The paper already left with the old number: the sheet in the customer's hand and this
           invoice now disagree, and he is the only one who can put it right. */}
       {numberNotice && (
-        <div className="mt-3 rounded-xl border border-destructive/60 bg-destructive/10 p-3 text-xs text-destructive">
+        <div className="mt-3 rounded-xl border border-destructive/60 bg-destructive/10 p-3 text-xs text-destructive-deep">
           <p className="font-semibold">
             {t("رقمها اتغيّر من {v0} إلى {v1} بعد الطباعة — اطبعها تاني", {
               v0: invoiceNo(numberNotice.from),
@@ -784,7 +784,7 @@ function InvoiceDetail() {
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1 truncate text-sm font-bold">
                 {saleSide && priceVsCost(Number(it.price) || 0, liveLineCost(it, costById), Number(it.discount) || 0) && (
-                  <TrendingDown className="size-4 shrink-0 text-destructive" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />
+                  <TrendingDown className="size-4 shrink-0 text-destructive-deep" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />
                 )}
                 {it.product_name}
               </p>
@@ -830,7 +830,7 @@ function InvoiceDetail() {
                   : "مرتجع قديم — قبل خيار الكاش/الإشعار",
             )}
             value={<Money value={refund.amount} settings={settings} />}
-            valueClass={refund.cash ? "text-destructive" : "text-muted-foreground"}
+            valueClass={refund.cash ? "text-destructive-deep" : "text-muted-foreground"}
           />
         )}
         {/* How it was paid. An invoice from before the breakdown existed reads as paid with the
@@ -856,7 +856,7 @@ function InvoiceDetail() {
         <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
         <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
         <Line label={t("المدفوع:")} value={<Money value={invoice.paid_amount} settings={settings} />} valueClass={moneyTone(invoice.paid_amount, "text-success")} />
-        <Line label={t("الباقي من الفاتورة:")} value={<Money value={bal.remaining} settings={settings} />} valueClass={bal.remaining > 0 ? "text-destructive" : ""} />
+        <Line label={t("الباقي من الفاتورة:")} value={<Money value={bal.remaining} settings={settings} />} valueClass={bal.remaining > 0 ? "text-destructive-deep" : ""} />
         {Number(bal.overpaid) > 0 && (
           // اللي دفع أكتر من الفاتورة مش باقي سالب: الفلوس الزيادة راحت على الرصيد القديم، وده ظاهر
           // في «الرصيد الحالي» تحت. السطر ده بيقولها بالاسم بدل رقم أحمر بالسالب.
@@ -892,7 +892,7 @@ function InvoiceDetail() {
           <p>{t("التعديل محفوظ على الجهاز ولسه ماوصلش للسيرفر. اللي على الشاشة هو اللي كتبته، والفاتورة على السيرفر هتتحدّث لما التعديل يتبعت.")}</p>
           {queuedEdit.lastError && (
             <div className="mt-2 border-t border-amber-300/60 pt-2 dark:border-amber-700/60">
-              <p className={queuedEdit.stuck ? "font-semibold text-destructive" : ""}>
+              <p className={queuedEdit.stuck ? "font-semibold text-destructive-deep" : ""}>
                 {queuedEdit.stuck ? t("التعديل مش بيتبعت — محتاج تدخل منك:") : t("آخر محاولة:")} {shownSendProblem(queuedEdit.lastError)}
               </p>
               {/* نص السيرفر الخام بيتعرض مترجم زي الرسالة فوق: صف قديم محفوظ من غير ترجمة كان
@@ -929,7 +929,7 @@ function InvoiceDetail() {
               why, in his words, with the server's own text under it so it can be read out. */}
           {localInvoice?.lastError && !isLocalOnly() && (
             <div className="mt-2 border-t border-amber-300/60 pt-2 dark:border-amber-700/60">
-              <p className={localInvoice.stuck ? "font-semibold text-destructive" : ""}>
+              <p className={localInvoice.stuck ? "font-semibold text-destructive-deep" : ""}>
                 {localInvoice.stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {shownSendProblem(localInvoice.lastError)}
               </p>
               {/*

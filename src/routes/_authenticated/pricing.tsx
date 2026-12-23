@@ -105,7 +105,7 @@ function Pricing() {
                 <p className="text-xs text-muted-foreground">{t("الشراء:")} <Money value={p.cost_price} settings={settings} />  {t("• الوحدة:")} {p.unit}</p>
                 {mode === "party" && party && (
                   invoicesMissing && !isLocalOnly() ? (
-                    <p className="flex items-center gap-1 text-xs font-semibold text-warning">
+                    <p className="flex items-center gap-1 text-xs font-semibold text-warning-deep">
                       {t("آخر سعر مش متاح — الفواتير لسه ما نزلتش على الجهاز.")} <DownloadNowButton />
                     </p>
                   ) : (

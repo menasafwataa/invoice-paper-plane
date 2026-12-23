@@ -137,7 +137,7 @@ export function PendingWritesDialog({
                   {formatDateTime(new Date(q.createdAt).toISOString())}
                   {q.attempts > 0 ? ` · ${t("محاولات {n}", { n: q.attempts })}` : ""}
                 </p>
-                {q.lastError && <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(q.lastError)}</p>}
+                {q.lastError && <p className="mt-1 break-words text-[10px] text-destructive-deep">{shownSendProblem(q.lastError)}</p>}
                 {/*
                   **نص السيرفر الخام ما يتعرضش في الصف** (٢٣ ديسمبر ٢٠٢٦): كان صندوق رمادي بخط
                   مصغّر فيه `upstream_unreachable` و`error code: 1016` تحت كل بند — نص موجّه لمطوّر
@@ -230,10 +230,10 @@ export function PendingWritesDialog({
                   </p>
                 )}
                 {w.lastError && (
-                  <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(w.lastError, "movement")}</p>
+                  <p className="mt-1 break-words text-[10px] text-destructive-deep">{shownSendProblem(w.lastError, "movement")}</p>
                 )}
                 {w.refused && (
-                  <p className="mt-1 rounded bg-destructive/10 px-1.5 py-1 text-[10px] font-bold text-destructive">
+                  <p className="mt-1 rounded bg-destructive/10 px-1.5 py-1 text-[10px] font-bold text-destructive-deep">
                     {t("السيرفر رفضها — محتاجة تدخّل منك. عدّل البيانات أو جرّب تاني.")}
                   </p>
                 )}
@@ -277,7 +277,7 @@ export function PendingWritesDialog({
           {rows.length === 0 && invoices.length === 0 && sweeps.length === 0 && <p className="text-xs">{t("مفيش حاجة مستنية — كله وصل.")}</p>}
           {sweeps.length > 0 && (
             <div className="mt-3 rounded-xl border border-destructive/30 bg-destructive/5 p-2">
-              <p className="mb-1 text-xs font-bold text-destructive">{t("اتشال ومش ممكن يتحفظ")}</p>
+              <p className="mb-1 text-xs font-bold text-destructive-deep">{t("اتشال ومش ممكن يتحفظ")}</p>
               <p className="mb-2 text-[10px] text-muted-foreground">
                 {t(
                   "تعديلات السيرفر رفضها رفضًا نهائيًا (نوع الفاتورة مش ممكن يتحول). الفاتورة الأصلية زي ما هي على السيرفر، والتعديل ده مش هيتحفظ.",
@@ -294,8 +294,8 @@ export function PendingWritesDialog({
                       {t("قبل:")} {sweepSide(s.before)} — {t("بعد:")} {sweepSide(s.after)}
                     </p>
                   )}
-                  <p className="mt-1 break-words text-[10px] text-destructive">{shownSendProblem(s.reason)}</p>
-                  <p className="mt-0.5 text-[10px] font-bold text-destructive">{t("نهائي — التعديل ده مش هيتحفظ.")}</p>
+                  <p className="mt-1 break-words text-[10px] text-destructive-deep">{shownSendProblem(s.reason)}</p>
+                  <p className="mt-0.5 text-[10px] font-bold text-destructive-deep">{t("نهائي — التعديل ده مش هيتحفظ.")}</p>
                 </div>
               ))}
             </div>

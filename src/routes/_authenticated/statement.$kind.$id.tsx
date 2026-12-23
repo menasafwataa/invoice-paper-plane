@@ -902,7 +902,7 @@ function StatementBody() {
               {r.info ? (
                 <span className="text-sm font-bold text-muted-foreground">—</span>
               ) : (
-                <span className={`text-sm font-bold ${r.debit ? "text-destructive" : "text-success"}`}>{r.debit ? <>+<Money value={r.debit} settings={settings} /></> : <>-<Money value={r.credit} settings={settings} /></>}</span>
+                <span className={`text-sm font-bold ${r.debit ? "text-destructive-deep" : "text-success"}`}>{r.debit ? <>+<Money value={r.debit} settings={settings} /></> : <>-<Money value={r.credit} settings={settings} /></>}</span>
               )}
               <span className={`w-20 text-end text-sm font-semibold ${r.info ? "text-muted-foreground" : ""}`}><Money value={r.balance} settings={settings} /></span>
             </>
@@ -925,7 +925,7 @@ function StatementBody() {
                     <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); startEdit(payment); }}>
                       <Pencil className="size-4" />
                     </button>
-                    <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={(e) => { e.stopPropagation(); setToDelete(payment); }}>
+                    <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive-deep" onClick={(e) => { e.stopPropagation(); setToDelete(payment); }}>
                       <Trash2 className="size-4" />
                     </button>
                     <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance, paperParts(payment))); }}>
@@ -1025,7 +1025,7 @@ function StatementBody() {
                   {parts.length > 1 && (
                     <button
                       type="button"
-                      className="text-xs font-bold text-destructive"
+                      className="text-xs font-bold text-destructive-deep"
                       onClick={() => setParts(parts.filter((_, j) => j !== i))}
                     >
                       {t("امسح")}
@@ -1088,7 +1088,7 @@ function StatementBody() {
                   </div>
                   <div className="mt-1 flex items-center justify-between">
                     <span className="text-muted-foreground">{t("الرصيد بعد")}</span>
-                    <span className={`font-bold ${after > 0 ? (isSupplier ? "text-warning" : "text-destructive") : "text-success"}`}>
+                    <span className={`font-bold ${after > 0 ? (isSupplier ? "text-warning-deep" : "text-destructive-deep") : "text-success"}`}>
                       <Money value={balanceSide(after, isSupplier) ? sideAmount(after) : after} settings={settings} after={balanceSide(after, isSupplier)} />
                     </span>
                   </div>

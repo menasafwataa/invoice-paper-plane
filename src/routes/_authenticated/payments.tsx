@@ -344,7 +344,7 @@ function PaymentsPageBody() {
               the row is the only way the total here and the customer's statement stop disagreeing
               without him knowing why. */}
           {p.party_id ? null : (
-            <p className="mt-0.5 text-[11px] font-semibold text-warning">
+            <p className="mt-0.5 text-[11px] font-semibold text-warning-deep">
               {t("السند ده مش مربوط بعميل — المبلغ مش محسوب على رصيد حد")}
             </p>
           )}
@@ -368,12 +368,12 @@ function PaymentsPageBody() {
           ) : null}
           {/* المزامنة فشلت: السند موجود ومحسوب، وبيتعلم «مش مترفع» بسببه — مفيش سند بيختفي. */}
           {syncMap[p.id]?.sync === "refused" ? (
-            <p className="mt-1 text-[11px] font-semibold text-destructive">
+            <p className="mt-1 text-[11px] font-semibold text-destructive-deep">
               {t("مش مترفع — {why}", { why: syncMap[p.id]?.error || t("السيرفر رفضه") })}
             </p>
           ) : null}
           {waiting > 0 ? (
-            <p className={`mt-1 text-[11px] font-semibold ${waiting === parts.length ? "text-muted-foreground" : "text-warning"}`}>
+            <p className={`mt-1 text-[11px] font-semibold ${waiting === parts.length ? "text-muted-foreground" : "text-warning-deep"}`}>
               {waiting === parts.length
                 ? isLocalOnly()
                   ? t("محفوظ على الموبايل")
@@ -403,7 +403,7 @@ function PaymentsPageBody() {
         {split ? null : (
           <>
             <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={() => setEditing(p)}><Pencil className="size-4" /></button>
-            <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive" onClick={() => setToDelete(p)}><Trash2 className="size-4" /></button>
+            <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive-deep" onClick={() => setToDelete(p)}><Trash2 className="size-4" /></button>
           </>
         )}
       </div>

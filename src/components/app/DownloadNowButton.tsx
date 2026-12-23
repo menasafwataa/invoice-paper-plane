@@ -54,7 +54,7 @@ export function DownloadNowButton({ what }: { what?: string }) {
               .then(() => toast.success(t("الأسباب اتنسخت — ابعتها للدعم")))
               .catch(() => toast.error(t("مش قادر أنسخ — جرّب تاني")));
           }}
-          className="mb-1 rounded-lg bg-destructive/10 px-2 py-1 text-start text-[11px] font-semibold text-destructive"
+          className="mb-1 rounded-lg bg-destructive/10 px-2 py-1 text-start text-[11px] font-semibold text-destructive-deep"
         >
           {t("{n} حاجات لسه ما اترفعتش — اضغط تشوفها", {
             n: arabicCount(failedCount, "حاجة", "حاجتين", "حاجات"),

@@ -423,17 +423,17 @@ function ReportsBody() {
   const metrics: Array<{ label: string; value: number | null; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined }> = [
     { label: t("بيع"), value: r.sales, icon: TrendingUp, cls: "text-success", link: sales },
     { label: t("قبل الخصم (بأسعار الأصناف)"), value: r.grossSales, icon: TrendingUp, cls: "text-info", link: sales },
-    { label: t("خصم البنود"), value: r.lineDiscounts, icon: TrendingDown, cls: "text-warning", link: sales },
-    { label: t("منه: عروض الكميات"), value: r.promoDiscounts, icon: TrendingDown, cls: "text-warning", link: sales },
-    { label: t("بونص مجاني (بقيمة البيع)"), value: r.bonusValue, icon: TrendingDown, cls: "text-warning", link: sales },
-    { label: t("خصم الفاتورة"), value: r.discounts, icon: TrendingDown, cls: "text-warning", link: sales },
+    { label: t("خصم البنود"), value: r.lineDiscounts, icon: TrendingDown, cls: "text-warning-deep", link: sales },
+    { label: t("منه: عروض الكميات"), value: r.promoDiscounts, icon: TrendingDown, cls: "text-warning-deep", link: sales },
+    { label: t("بونص مجاني (بقيمة البيع)"), value: r.bonusValue, icon: TrendingDown, cls: "text-warning-deep", link: sales },
+    { label: t("خصم الفاتورة"), value: r.discounts, icon: TrendingDown, cls: "text-warning-deep", link: sales },
     { label: t("مصاريف إضافية"), value: r.extras, icon: Banknote, cls: "text-info", link: sales },
     // كل كارت بيفتح نوعه: «مرتجع» (بيع) كان بيفتح بيع + شراء، و«مرتجع الشراء» بيفتح مشتريات + مرتجع
     // شراء — الرقم في الكارت والقايمة اللي بيفتحها كانوا رقمين.
-    { label: t("مرتجع"), value: r.returns, icon: TrendingDown, cls: "text-destructive", link: inv("sale_return") },
+    { label: t("مرتجع"), value: r.returns, icon: TrendingDown, cls: "text-destructive-deep", link: inv("sale_return") },
     // البلاطة دي بتعرض صافي المشتريات (شراء − مرتجع شراء)، فالاسم بيقول كده. «المشتريات» لوحدها
     // كانت بتقرا كأنها إجمالي الشراء، والرقم اللي جنبها ناقص منه المرتجع.
-    { label: t("صافي المشتريات (بعد مرتجع الشراء)"), value: purchasesShown, icon: Truck, cls: "text-warning", link: inv("purchase,purchase_return") },
+    { label: t("صافي المشتريات (بعد مرتجع الشراء)"), value: purchasesShown, icon: Truck, cls: "text-warning-deep", link: inv("purchase,purchase_return") },
     { label: t("المصروفات"), value: r.expenses, icon: Wallet, cls: "text-info", link: { to: "/expenses", search: win ? { from: win.from, to: win.to } : {} } },
     // Customer money, in the order it happens: what was sold for cash, what was sold on credit,
     // what is still owed, and what actually came in. Each card says which of those it is.
@@ -447,7 +447,7 @@ function ReportsBody() {
       // بيتعرض موجب ومعاه «لهم/علينا/لنا» زي كارت الرئيسية بالحرف.
       value: Math.abs(owedNow.net),
       icon: Hourglass,
-      cls: "text-warning",
+      cls: "text-warning-deep",
       link: { to: "/collections" },
       hint: owedListsMissing && !isLocalOnly()
         ? t("الرقم من اللي على الموبايل — قايمة العملاء أو الفواتير لسه ما نزلتش كاملة")
@@ -460,7 +460,7 @@ function ReportsBody() {
     { label: t("إجمالي المحصّل من العملاء"), value: r.cashIn, icon: Banknote, cls: "text-success", link: vouchers("in"), hint: t("نقدي + المدفوع من الآجل + السندات") },
     { label: t("سندات قبض من العملاء"), value: r.collections, icon: HandCoins, cls: "text-success", link: vouchers("in"), hint: t("السندات لوحدها") },
     // كاش رجع للعملاء في الفترة — سطر لوحده، والمحصّل فوق ناقصه.
-    { label: t("رد كاش لعميل"), value: r.refundCash, icon: Undo2, cls: "text-warning", link: inv("sale_return"), hint: t("مرتجعات اتردّ كاشها — مخصومة من المحصّل") },
+    { label: t("رد كاش لعميل"), value: r.refundCash, icon: Undo2, cls: "text-warning-deep", link: inv("sale_return"), hint: t("مرتجعات اتردّ كاشها — مخصومة من المحصّل") },
     { label: t("مدفوعات للموردين"), value: r.supplierPaid, icon: Landmark, cls: "text-info", link: vouchers("out") },
   ];
 
@@ -643,7 +643,7 @@ function ReportsBody() {
       )}
       {isPurchaseReport ? (
         <div className="mt-3 grid grid-cols-2 gap-2.5">
-          <MetricCard label={t("مرتجع الشراء")} value={purchaseReturns} icon={Undo2} cls="text-destructive" link={purchases} currency={currencyOf(settings)} />
+          <MetricCard label={t("مرتجع الشراء")} value={purchaseReturns} icon={Undo2} cls="text-destructive-deep" link={purchases} currency={currencyOf(settings)} />
           {/* العدد مش فلوس: كان بيطلع «٢ ج.م» على الشاشة (٢٠ ديسمبر ٢٠٢٦). الإكسل والنص كانوا صح. */}
           <MetricCard label={t("عدد مستندات الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} currency={currencyOf(settings)} count unit="مستند" />
           {/* رقم واحد للسطر: صافي اللي خرج للموردين (`r.supplierPaid`)، زي الإكسل والواتساب بالحرف (٢٠ ديسمبر ٢٠٢٦). */}
@@ -794,7 +794,7 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
   return (
     <div className="mt-3 rounded-xl border border-border bg-card p-4 shadow-card">
       <div className="flex items-center justify-between gap-2">
-        <p className="flex items-center gap-2 text-sm font-bold"><PackageX className="size-4 text-warning" /> {t("أصناف راكدة")}</p>
+        <p className="flex items-center gap-2 text-sm font-bold"><PackageX className="size-4 text-warning-deep" /> {t("أصناف راكدة")}</p>
         <span className="flex gap-1">
           {[30, 60, 90].map((d) => (
             <Button key={d} size="chip" variant={days === d ? "chipActive" : "chip"} onClick={() => setDays(d)}>{d} {t("يوم")}</Button>
@@ -973,9 +973,9 @@ function MetricCard({ label, value, icon: Icon, cls, link, hint, currency, count
 function UnknownProfitCard({ label, lines, search }: { label: string; lines: number; search: { from: string; to: string } | { range: ReportRange } }) {
   return (
     <div className="rounded-xl border border-warning/50 bg-warning/10 p-3.5 shadow-card">
-      <Trophy className="size-5 text-warning" />
+      <Trophy className="size-5 text-warning-deep" />
       <p className="mt-1.5 text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 text-sm font-bold leading-snug text-warning">
+      <p className="mt-1 text-sm font-bold leading-snug text-warning-deep">
         {t("الربح مش معروف — {n} بنود من غير تكلفة", { n: String(lines) })}
       </p>
       <Link to="/uncosted" search={search} className="mt-2 inline-flex items-center gap-1 rounded-lg bg-warning px-2 py-1 text-[11px] font-bold text-primary-foreground">
@@ -1041,7 +1041,7 @@ function RepPerformanceBlock({ members, invoices, payments, fromDay, toDay, peri
           </Button>
         </span>
       </div>
-      {incomplete && <p className="mt-1 text-[11px] font-semibold text-warning">{t("المدفوعات أو المصروفات مش محمّلة على الجهاز — الأرقام ناقصة")}</p>}
+      {incomplete && <p className="mt-1 text-[11px] font-semibold text-warning-deep">{t("المدفوعات أو المصروفات مش محمّلة على الجهاز — الأرقام ناقصة")}</p>}
       <div className="mt-2 space-y-2">
         {rows.map((r: RepPerformance) => (
           <div key={r.memberId} className="rounded-lg bg-secondary p-2.5">

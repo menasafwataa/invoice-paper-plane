@@ -322,7 +322,7 @@ function PriceListsPageBody() {
                   <Button
                     size="icon"
                     variant="ghost"
-                    className="text-destructive"
+                    className="text-destructive-deep"
                     aria-label={t("حذف")}
                     onClick={() => setToDelete(list)}
                   >

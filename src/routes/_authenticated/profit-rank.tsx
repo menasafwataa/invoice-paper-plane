@@ -183,7 +183,7 @@ function ProfitRankLoaded() {
                     </span>
                   )}
                 </span>
-                <span className={`shrink-0 text-sm font-bold ${moneyTone(r.profit, r.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={r.profit} settings={settings} /></span>
+                <span className={`shrink-0 text-sm font-bold ${moneyTone(r.profit, r.profit >= 0 ? "text-success" : "text-destructive-deep")}`}><ProfitMoney value={r.profit} settings={settings} /></span>
               </Link>
             ))
           : byCustomer
@@ -198,7 +198,7 @@ function ProfitRankLoaded() {
                     {r.margin === null ? t("الهامش: مش معروف") : t("الهامش: {p}٪", { p: formatPct(r.margin) })}
                   </span>
                 </span>
-                <span className={`shrink-0 text-sm font-bold ${moneyTone(r.profit, r.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={r.profit} settings={settings} /></span>
+                <span className={`shrink-0 text-sm font-bold ${moneyTone(r.profit, r.profit >= 0 ? "text-success" : "text-destructive-deep")}`}><ProfitMoney value={r.profit} settings={settings} /></span>
               </div>
             ))
           : rank.invoices.map((r, i) => (
@@ -213,7 +213,7 @@ function ProfitRankLoaded() {
                   <span className="block truncate text-sm font-bold">{r.label}</span>
                   <span className="block text-xs text-muted-foreground">{formatDate(r.day)}</span>
                 </span>
-                <span className={`shrink-0 text-sm font-bold ${moneyTone(r.profit, r.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={r.profit} settings={settings} /></span>
+                <span className={`shrink-0 text-sm font-bold ${moneyTone(r.profit, r.profit >= 0 ? "text-success" : "text-destructive-deep")}`}><ProfitMoney value={r.profit} settings={settings} /></span>
                 <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
               </Link>
             ))}

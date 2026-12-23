@@ -749,7 +749,7 @@ function BackupPageBody() {
     <div>
       {incompleteNote && (
         <div className="mb-3 rounded-xl border border-warning/50 bg-warning/10 p-3">
-          <p className="text-xs font-bold text-warning">{incompleteNote}</p>
+          <p className="text-xs font-bold text-warning-deep">{incompleteNote}</p>
         </div>
       )}
       {coverage && (
@@ -757,7 +757,7 @@ function BackupPageBody() {
           className={`mb-3 rounded-xl border p-3 ${coverage.missing.length === 0 ? "border-success/50 bg-success/10" : "border-warning/50 bg-warning/10"}`}
           role="status"
         >
-          <p className={`text-xs font-bold ${coverage.missing.length === 0 ? "text-success" : "text-warning"}`}>
+          <p className={`text-xs font-bold ${coverage.missing.length === 0 ? "text-success" : "text-warning-deep"}`}>
             {coverage.missing.length === 0
               ? t("نسخة الجهاز: كاملة ✓ — كل جداول البرنامج موجودة على الموبايل")
               : t("نسخة الجهاز: ناقصة — ناقص: {tables}", { tables: coverage.missing.join(" · ") })}
@@ -801,7 +801,7 @@ function BackupPageBody() {
                 })}
               </p>
               {lineProgress.retrying && (
-                <p className="mt-1 text-[11px] font-semibold text-warning">
+                <p className="mt-1 text-[11px] font-semibold text-warning-deep">
                   {t("الشبكة وقعت — بيحاول تاني من نفس المكان. اللي نزل محفوظ، والزرار بيوقف.")}
                 </p>
               )}
@@ -894,7 +894,7 @@ function BackupPageBody() {
 
       {restoreLoss.length > 0 && (
         <div className="mt-3 rounded-xl border border-destructive/60 bg-destructive/5 p-4" role="alert">
-          <p className="font-bold text-destructive">{t("الاسترجاع خلص، بس فيه حاجات مارجعتش")}</p>
+          <p className="font-bold text-destructive-deep">{t("الاسترجاع خلص، بس فيه حاجات مارجعتش")}</p>
           <ul className="mt-2 space-y-1 text-xs leading-relaxed">
             {restoreLoss.map((l) => (
               <li key={l.table}>
@@ -1172,7 +1172,7 @@ function BackupPageBody() {
             </tbody>
           </table>
           {fileInfo.info.warning && (
-            <p className="mt-2 text-[11px] font-semibold leading-relaxed text-warning">{fileInfo.info.warning}</p>
+            <p className="mt-2 text-[11px] font-semibold leading-relaxed text-warning-deep">{fileInfo.info.warning}</p>
           )}
           <Button className="mt-2 w-full" size="sm" onClick={() => void restoreOnPhone()} disabled={restoring === "phone"}>
             {restoring === "phone" ? <Loader2 className="animate-spin" /> : <HardDriveDownload />}
@@ -1187,7 +1187,7 @@ function BackupPageBody() {
                 {t("رجعت {n} سجل على الموبايل", { n: String(localRestore.totalRows) })}
               </p>
               {localRestore.missing.length > 0 && (
-                <p className="font-semibold text-warning">
+                <p className="font-semibold text-warning-deep">
                   {t("ناقص في الملف: {list}", { list: localRestore.missing.map((m) => backupTableLabel(m)).join("، ") })}
                 </p>
               )}
@@ -1208,7 +1208,7 @@ function BackupPageBody() {
                   })}
                 </p>
               ) : (
-                <div className="font-semibold text-destructive">
+                <div className="font-semibold text-destructive-deep">
                   <p>{t("مش مطابق — دي الفروق بين الملف واللي على الجهاز:")}</p>
                   <ul className="mt-0.5 space-y-0.5">
                     {localRestore.diffs.slice(0, 12).map((line) => (
@@ -1237,7 +1237,7 @@ function BackupPageBody() {
             <p className="text-xs text-muted-foreground">{t("الأفضل تجرّب تاني والنت شغال.")}</p>
             <button
               type="button"
-              className="text-xs font-semibold text-destructive underline"
+              className="text-xs font-semibold text-destructive-deep underline"
               onClick={() => {
                 const pending = askNoCheck;
                 setAskNoCheck(null);
@@ -1290,18 +1290,18 @@ function BackupPageBody() {
               </table>
             )}
             {Number(counts?.conflicts?.["invoices_by_number"] ?? 0) > 0 && (
-              <p className="text-[11px] font-semibold leading-relaxed text-warning">
+              <p className="text-[11px] font-semibold leading-relaxed text-warning-deep">
                 {t("{n} فاتورة في النسخة رقمها موجود عندك بالفعل — هتتخطى هي وبنودها.", { n: String(counts?.conflicts?.["invoices_by_number"] ?? 0) })}
               </p>
             )}
             {confirm?.partial && (
-              <p className="text-[11px] font-semibold leading-relaxed text-warning">{confirm.partial}</p>
+              <p className="text-[11px] font-semibold leading-relaxed text-warning-deep">{confirm.partial}</p>
             )}
             {confirm?.newer && (
-              <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-[11px] font-bold leading-relaxed text-destructive">{confirm.newer}</p>
+              <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-[11px] font-bold leading-relaxed text-destructive-deep">{confirm.newer}</p>
             )}
             {confirm?.company && (
-              <p className="text-[11px] font-semibold leading-relaxed text-warning">{confirm.company}</p>
+              <p className="text-[11px] font-semibold leading-relaxed text-warning-deep">{confirm.company}</p>
             )}
             {restoreProgress && (
               <div className="space-y-1" aria-live="polite">

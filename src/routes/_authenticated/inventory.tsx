@@ -593,7 +593,7 @@ function InventoryBody() {
         <MessageCircle />  {t("إرسال واتساب")}
       </Button>
       {lowOnly && !productsMissing && !stockUnknown && (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold text-destructive">
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold text-destructive-deep">
           <span>{t("بتشوف الأصناف اللي خلصت أو وصلت حد الطلب بس — {n} صنف", { n: arabicCount(low.length, "صنف", "صنفين", "أصناف") })}</span>
           <button type="button" className="shrink-0 underline" onClick={() => setLowOnly(false)}>{t("عرض الكل")}</button>
         </div>
@@ -614,7 +614,7 @@ function InventoryBody() {
         </div>
       </div>
       {stockAlertTotal(stockCounts) > 0 && (
-        <div className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive">
+        <div className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive-deep">
           <AlertTriangle className="size-4" />  {t("تنبيه:")} {stockAlertSentence(stockCounts, t)}
         </div>
       )}
@@ -685,7 +685,7 @@ export const StockRow = memo(function StockRow({
                     {p.name}
                   </Link>
                   {isNegativeStock(p) && (
-                    <span className="ms-1.5 rounded-md bg-destructive-soft px-1.5 py-0.5 text-[10px] font-bold text-destructive">
+                    <span className="ms-1.5 rounded-md bg-destructive-soft px-1.5 py-0.5 text-[10px] font-bold text-destructive-deep">
                       {t("مخزون سالب")}
                     </span>
                   )}
@@ -740,7 +740,7 @@ export const StockRow = memo(function StockRow({
                         (base ?? Number(p.qty)) - Number(p.qty) > 0.0005
                           ? "text-success"
                           : (base ?? Number(p.qty)) - Number(p.qty) < -0.0005
-                            ? "text-destructive"
+                            ? "text-destructive-deep"
                             : "text-muted-foreground"
                       }`}
                     >
@@ -779,7 +779,7 @@ export const StockRow = memo(function StockRow({
                   })()}
                 </div>
               ) : (
-                <span className={`whitespace-nowrap text-lg font-bold ${isLow ? "text-destructive" : "text-primary"}`}>
+                <span className={`whitespace-nowrap text-lg font-bold ${isLow ? "text-destructive-deep" : "text-primary"}`}>
                   {/* **نفس الوحدة اللي شاشة الأصناف والمخازن بتعرض بيها**: صنف ٤٦ قطعة معامله ١٢
                       كان بيتقرا هنا «٤٦ قطعة» وهناك «٣ كرتونة و ١٠ قطعة» (١٩ ديسمبر ٢٠٢٦). */}
                   {stockUnknown ? "—" : formatStockQty(p)}
@@ -793,7 +793,7 @@ function Stat({ label, value, danger }: { label: string; value: ReactNode; dange
   return (
     <div className={`rounded-xl border bg-card p-3 text-center shadow-card ${danger ? "border-destructive" : "border-border"}`}>
       <p className="text-[11px] text-muted-foreground">{label}</p>
-      <p className={`mt-1 min-w-0 text-base font-bold ${danger ? "text-destructive" : ""}`}>{value}</p>
+      <p className={`mt-1 min-w-0 text-base font-bold ${danger ? "text-destructive-deep" : ""}`}>{value}</p>
     </div>
   );
 }
@@ -911,7 +911,7 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                 ))}
               </div>
               {moves && (
-                <p className={`mt-1 text-[11px] font-bold ${moves.total > 0 ? "text-destructive" : "text-muted-foreground"}`}>
+                <p className={`mt-1 text-[11px] font-bold ${moves.total > 0 ? "text-destructive-deep" : "text-muted-foreground"}`}>
                   {movementsSentence(moves)}
                   {moves.items.length > 0 ? ` — ${moves.items.slice(0, 5).join(" · ")}` : ""}
                 </p>

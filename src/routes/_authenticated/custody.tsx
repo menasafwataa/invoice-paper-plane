@@ -437,7 +437,7 @@ function CustodyBody() {
         return (
           <div className="mb-2 rounded-xl border border-dashed border-warning/60 bg-warning/10 p-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-xs font-bold text-warning">{t("بدون مندوب — حركة مش محسوبة على حد")}</p>
+              <p className="text-xs font-bold text-warning-deep">{t("بدون مندوب — حركة مش محسوبة على حد")}</p>
               <span className="flex gap-1">
                 <Button size="icon" variant="ghost" aria-label={t("طباعة كشف التسوية")} disabled={!figuresReady} onClick={() => void printDoc(noRepDoc())}><Printer className="size-4" /></Button>
                 <Button size="icon" variant="ghost" aria-label={t("مشاركة كشف التسوية PDF")} disabled={!figuresReady} onClick={() => void noRepPdf()}><FileDown className="size-4" /></Button>
@@ -520,7 +520,7 @@ function CustodyBody() {
                 {nameOf(a.member_id)} — {a.kind === "give" ? t("تسليم عهدة") : t("تسوية")}
                 {"queued" in a && a.queued ? <span className="ms-1.5 rounded bg-warning-fill/20 px-1.5 py-0.5 text-[10px] font-bold text-warning-foreground">{t("مش مترفع")}</span> : null}
               </p>
-              <span className={`font-bold ${a.kind === "give" ? "text-success" : "text-destructive"}`}>{a.kind === "give" ? "+" : "−"}<Money value={a.amount} settings={settings} /></span>
+              <span className={`font-bold ${a.kind === "give" ? "text-success" : "text-destructive-deep"}`}>{a.kind === "give" ? "+" : "−"}<Money value={a.amount} settings={settings} /></span>
             </div>
             <p className="text-xs text-muted-foreground">{formatDateTime(a.created_at)}{a.note ? ` — ${a.note}` : ""}</p>
           </div>

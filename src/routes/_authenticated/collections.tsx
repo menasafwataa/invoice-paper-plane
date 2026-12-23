@@ -59,9 +59,9 @@ export const Route = createFileRoute("/_authenticated/collections")({
 type BucketKey = keyof Pick<Aging, "d0_30" | "d31_60" | "d61_90" | "over90">;
 const BUCKETS: Array<[BucketKey, string, string]> = [
   ["d0_30", "حتى 30 يوم", "text-success"],
-  ["d31_60", "31–60", "text-warning"],
-  ["d61_90", "61–90", "text-warning"],
-  ["over90", "+90", "text-destructive"],
+  ["d31_60", "31–60", "text-warning-deep"],
+  ["d61_90", "61–90", "text-warning-deep"],
+  ["over90", "+90", "text-destructive-deep"],
 ];
 
 function CollectionsLoaded() {
@@ -397,7 +397,7 @@ function CollectionsLoaded() {
                     <MessageCircleOff className="size-5" />
                   </Button>
                 ))}
-              <span className={`shrink-0 text-base font-bold tabular-nums ${moneyTone(aging.owed, "text-destructive")}`}><Money value={aging.owed} settings={settings} /></span>
+              <span className={`shrink-0 text-base font-bold tabular-nums ${moneyTone(aging.owed, "text-destructive-deep")}`}><Money value={aging.owed} settings={settings} /></span>
             </div>
             {/* **قفل مرة واحدة فوق، مش جوه كل صف** (٢٣ ديسمبر ٢٠٢٦): كل عميل كان شايل بانر
                 «تتفتح بالتفعيل» تحته، فالصفحة كلها تكرار لنفس الجملة. البانر فوق بيقولها مرة. */}

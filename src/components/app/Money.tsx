@@ -88,7 +88,7 @@ export function ProfitMoney({
   return (
     <span className={`inline-flex items-baseline gap-1 whitespace-nowrap${className ? ` ${className}` : ""}`}>
       {loss ? <span className="text-[0.8em] font-bold">{t("خسارة")}</span> : null}
-      <Money value={abs} settings={settings} {...(loss ? { className: "text-destructive" } : {})} />
+      <Money value={abs} settings={settings} {...(loss ? { className: "text-destructive-deep" } : {})} />
     </span>
   );
 }
@@ -102,5 +102,5 @@ export function ProfitMoney({
 export function profitTone(value: number | string | null | undefined): string {
   const v = Number(value) || 0;
   if (Math.abs(v) < 0.004) return "text-muted-foreground";
-  return v > 0 ? "text-success" : "text-destructive";
+  return v > 0 ? "text-success" : "text-destructive-deep";
 }

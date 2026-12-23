@@ -680,7 +680,7 @@ function ProductsPageBody() {
                       <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>
                     )}
                     {isStopped(p) && (
-                      <span className="inline-block rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive">{t("موقوف — مش بيتباع")}</span>
+                      <span className="inline-block rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive-deep">{t("موقوف — مش بيتباع")}</span>
                     )}
                   </p>
                 )}
@@ -697,7 +697,7 @@ function ProductsPageBody() {
                     </>
                   )}
                 </p>
-                <p className={`text-xs ${alert ? "font-bold text-destructive" : "text-muted-foreground"}`}>
+                <p className={`text-xs ${alert ? "font-bold text-destructive-deep" : "text-muted-foreground"}`}>
                   
                   {stockText(p, branchView, branchStock)}{alert ? ` — ${stockAlertLabel(alert)}` : ""}
                   {hasUnit2(p) ? ` — ${p.unit2_name}: ${formatQty(Number(p.unit2_factor))} ${p.unit}${p.unit2_price ? ` / ${moneyWithCurrency(Number(p.unit2_price), settings)}` : ""}` : ""}
@@ -857,7 +857,7 @@ function ProductsPageBody() {
               <div className="mt-2.5 space-y-1 rounded-lg border border-border bg-muted/40 p-2.5">
                 {line && <p className="text-xs font-bold">{line}</p>}
                 {stock && <p className="text-xs text-muted-foreground">{stock}</p>}
-                {warn && <p className="text-xs font-bold text-warning">{warn}</p>}
+                {warn && <p className="text-xs font-bold text-warning-deep">{warn}</p>}
               </div>
             );
           })()}
@@ -908,7 +908,7 @@ function ProductsPageBody() {
               <div key={c.id} className="flex items-center gap-1.5">
                 <Input value={renaming[c.id] ?? c.name} onChange={(e) => setRenaming({ ...renaming, [c.id]: e.target.value })} />
                 <Button size="icon" variant="ghost" aria-label={t("حفظ الاسم")} onClick={() => renameCat(c)}><Check className="text-success" /></Button>
-                <Button size="icon" variant="ghost" aria-label={t("حذف القسم")} onClick={() => removeCat(c)}><Trash2 className="text-destructive" /></Button>
+                <Button size="icon" variant="ghost" aria-label={t("حذف القسم")} onClick={() => removeCat(c)}><Trash2 className="text-destructive-deep" /></Button>
               </div>
             ))}
             {cats.length === 0 && <p className="text-sm text-muted-foreground">{t("مفيش أقسام لسه")}</p>}

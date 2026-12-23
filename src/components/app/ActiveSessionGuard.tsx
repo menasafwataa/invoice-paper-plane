@@ -74,7 +74,7 @@ export function ActiveSessionGuard() {
   if (pending > 0) {
     return (
       <div className="fixed inset-x-2 bottom-2 z-50 rounded-xl border border-warning/60 bg-warning/10 p-3 text-center shadow-card" role="alert">
-        <p className="text-sm font-bold text-warning">
+        <p className="text-sm font-bold text-warning-deep">
           {t("فيه {n} مستند لسه ما اترفعش", { n: arabicCount(pending, "مستند", "مستندين", "مستندات") })}
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">

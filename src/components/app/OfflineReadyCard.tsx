@@ -124,7 +124,7 @@ export function OfflineReadyCard() {
         )}
       </div>
       {!online && !isLocalOnly() && (
-        <p className="mt-2 text-[11px] font-semibold text-warning">
+        <p className="mt-2 text-[11px] font-semibold text-warning-deep">
           {t("محتاج نت عشان ينزّل — الشبكة مش موجودة دلوقتي.")}
         </p>
       )}

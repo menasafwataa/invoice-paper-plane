@@ -470,7 +470,7 @@ function Home() {
         <Link
           to="/parties"
           search={{ kind: "customers" }}
-          className="rounded-xl border border-border border-s-4 border-s-destructive bg-card p-3.5 text-destructive shadow-card"
+          className="rounded-xl border border-border border-s-4 border-s-destructive bg-card p-3.5 text-destructive-deep shadow-card"
         >
           <Tile
             label={t("مستحقات العملاء")}
@@ -489,7 +489,7 @@ function Home() {
         <Link
           to="/parties"
           search={{ kind: "suppliers" }}
-          className="rounded-xl border border-border border-s-4 border-s-warning bg-card p-3.5 text-warning shadow-card"
+          className="rounded-xl border border-border border-s-4 border-s-warning bg-card p-3.5 text-warning-deep shadow-card"
         >
           <Tile
             label={t("مستحقات الموردين")}
@@ -545,7 +545,7 @@ function Home() {
       {stockAlertTotal(stockCounts) > 0 && (
         <Link
           to="/inventory"
-          className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive-deep"
         >
           <AlertTriangle className="size-4 shrink-0" />{" "}
           {t("تنبيه: {what} — عرض المخزون", { what: stockAlertSentence(stockCounts, t) })}
@@ -555,7 +555,7 @@ function Home() {
       {chequeWatch.overdue.length > 0 && (
         <Link
           to="/cheques"
-          className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive-deep"
         >
           <CalendarClock className="size-4 shrink-0" />{" "}
           {t("تنبيه: {n} شيك متأخر — عرض الشيكات", { n: chequeWatch.overdue.length })}

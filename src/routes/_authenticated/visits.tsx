@@ -220,7 +220,7 @@ function VisitsBody() {
           className={`rounded-xl border p-3 text-center shadow-card ${view === "remaining" ? "border-warning bg-warning/10" : "border-border bg-card"}`}
         >
           <p className="text-[11px] text-muted-foreground">{t("الباقي")}</p>
-          <p className="mt-1 text-xl font-bold text-warning">{visitsCount(remaining.length, windowInvoicesMissing || customersMissing)}</p>
+          <p className="mt-1 text-xl font-bold text-warning-deep">{visitsCount(remaining.length, windowInvoicesMissing || customersMissing)}</p>
           <p className="mt-0.5 text-[10px] text-muted-foreground">{t("اضغط للعرض")}</p>
         </button>
       </div>

@@ -89,7 +89,7 @@ export function ConfirmDialog({
               placeholder="••••"
               className={`text-center tracking-[0.4em] ${wrong ? "border-destructive" : ""}`}
             />
-            {wrong && <p className="text-xs text-destructive">{t("الرقم السري غير صحيح")}</p>}
+            {wrong && <p className="text-xs text-destructive-deep">{t("الرقم السري غير صحيح")}</p>}
           </form>
         )}
         <AlertDialogFooter className="gap-2 sm:justify-start">

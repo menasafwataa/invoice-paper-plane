@@ -106,7 +106,7 @@ function ResetPassword() {
           <p className="text-xs text-muted-foreground">{t("6 أحرف على الأقل — وأحسن لو فيها رقم وحرف.")}</p>
         </div>
         {error && (
-          <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+          <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive-deep">
             {error}
           </p>
         )}

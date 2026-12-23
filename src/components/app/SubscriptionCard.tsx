@@ -364,7 +364,7 @@ export function SubscriptionCard() {
           </div>
 
           {error && (
-            <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive">
+            <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs text-destructive-deep">
               {error}
             </p>
           )}
@@ -376,7 +376,7 @@ export function SubscriptionCard() {
           {license && (
             <Button
               variant="ghost"
-              className="text-destructive"
+              className="text-destructive-deep"
               onClick={() => {
                 clearLicense();
                 setOpen(false);

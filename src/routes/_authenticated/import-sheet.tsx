@@ -74,7 +74,7 @@ const ACTION_CLASS: Record<PlannedRow["action"], string> = {
   create: "bg-success/15 text-success",
   update: "bg-info/15 text-info",
   skip: "bg-secondary text-muted-foreground",
-  error: "bg-destructive/15 text-destructive",
+  error: "bg-destructive/15 text-destructive-deep",
 };
 
 function ImportSheetPage() {
@@ -313,11 +313,11 @@ function ImportSheetPage() {
               <Stat label={t("هيتضاف جديد")} value={plan.stats.create} tone="text-success" />
               <Stat label={t("هيتحدّث")} value={plan.stats.update} tone="text-info" />
               <Stat label={t("هيتخطى")} value={plan.stats.skip} />
-              <Stat label={t("فيه مشكلة")} value={plan.stats.error} tone={plan.stats.error ? "text-destructive" : undefined} />
+              <Stat label={t("فيه مشكلة")} value={plan.stats.error} tone={plan.stats.error ? "text-destructive-deep" : undefined} />
             </div>
 
             {plan.warnings.map((w) => (
-              <p key={w} className="text-xs text-warning">{w}</p>
+              <p key={w} className="text-xs text-warning-deep">{w}</p>
             ))}
 
             <div className="max-h-64 space-y-1 overflow-auto">
@@ -343,7 +343,7 @@ function ImportSheetPage() {
             )}
 
             {plan.problems.length > 0 && (
-              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive">
+              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs leading-relaxed text-destructive-deep">
                 <p className="flex items-center gap-1.5 font-bold">
                   <TriangleAlert className="size-4" /> {t("الاستيراد متوقف لحد ما المشاكل تتصلح")}
                 </p>
@@ -356,14 +356,14 @@ function ImportSheetPage() {
             )}
 
             {!online && (
-              <p className="text-xs font-semibold text-warning">
+              <p className="text-xs font-semibold text-warning-deep">
                 {t("مفيش نت — الاستيراد هيتحفظ على الموبايل وهيتنفذ على السيرفر لوحده أول ما الشبكة ترجع.")}
               </p>
             )}
           </section>
 
           {lastError && (
-            <div className="rounded-lg border-2 border-destructive bg-destructive/10 p-3 text-xs leading-relaxed text-destructive" dir="auto">
+            <div className="rounded-lg border-2 border-destructive bg-destructive/10 p-3 text-xs leading-relaxed text-destructive-deep" dir="auto">
               <p className="font-bold">{t("آخر محاولة فشلت — مفيش حاجة اتسجلت. السبب:")}</p>
               <p className="mt-1 select-all break-words">{lastError}</p>
             </div>
@@ -403,7 +403,7 @@ function ImportSheetPage() {
             </p>
           )}
           {outcome.dropped.includes("opening_balance") && (
-            <p className="text-xs text-warning">
+            <p className="text-xs text-warning-deep">
               {t("الرصيد الافتتاحي وحد الائتمان بيتسجلوا للمالك أو المدير بس — الصفوف اتسجلت من غيرهم.")}
             </p>
           )}

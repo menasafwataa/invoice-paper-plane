@@ -36,12 +36,12 @@ const settings = { currency: "ج.م" };
 
 describe("moneyTone", () => {
   it("الصفر رمادي مهما كان لونه الأصلي", () => {
-    expect(moneyTone(0, "text-destructive")).toBe("text-muted-foreground");
-    expect(moneyTone(0, "text-warning")).toBe("text-muted-foreground");
+    expect(moneyTone(0, "text-destructive-deep")).toBe("text-muted-foreground");
+    expect(moneyTone(0, "text-warning-deep")).toBe("text-muted-foreground");
   });
   it("الرقم الحقيقي بيرجع لونه", () => {
-    expect(moneyTone(100, "text-warning")).toBe("text-warning");
-    expect(moneyTone(-50, "text-destructive")).toBe("text-destructive");
+    expect(moneyTone(100, "text-warning-deep")).toBe("text-warning-deep");
+    expect(moneyTone(-50, "text-destructive-deep")).toBe("text-destructive-deep");
   });
 });
 
@@ -64,6 +64,6 @@ describe("profitTone", () => {
   it("الربح الموجب مش أحمر — ده ربح مش رصيد عميل", () => {
     expect(profitTone(120)).toBe("text-success");
     expect(profitTone(0)).toBe("text-muted-foreground");
-    expect(profitTone(-200)).toBe("text-destructive");
+    expect(profitTone(-200)).toBe("text-destructive-deep");
   });
 });

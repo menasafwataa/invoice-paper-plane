@@ -157,7 +157,7 @@ function PromotionsBody() {
               {isAdmin && (
                 <>
                   <Button size="chip" variant={p.active ? "chipActive" : "chip"} onClick={async () => { try { await writeOrQueue({ op: "promotion", args: { ...p, active: !p.active } }); await refresh(); } catch (e) { toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر التحديث")); } }}>{p.active ? t("إيقاف") : t("تشغيل")}</Button>
-                  <button type="button" aria-label={t("حذف")} className="text-destructive" onClick={async () => { try { const how = await writeOrQueue({ op: "promotion_delete", args: { id: p.id } }); await refresh(); toast.success(how === "queued" ? t("اتحذف من الموبايل — هيتشال من السيرفر لوحده") : t("اتحذف")); } catch (e) { toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف — جرّب تاني")); } }}><Trash2 className="size-4" /></button>
+                  <button type="button" aria-label={t("حذف")} className="text-destructive-deep" onClick={async () => { try { const how = await writeOrQueue({ op: "promotion_delete", args: { id: p.id } }); await refresh(); toast.success(how === "queued" ? t("اتحذف من الموبايل — هيتشال من السيرفر لوحده") : t("اتحذف")); } catch (e) { toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحذف — جرّب تاني")); } }}><Trash2 className="size-4" /></button>
                 </>
               )}
             </div>

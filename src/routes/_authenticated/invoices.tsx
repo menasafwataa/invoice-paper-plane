@@ -483,7 +483,7 @@ function InvoicesPage() {
                   خالص — وده اللي مينا شافه على كارت الفاتورة. بقى الشرط على الاتنين مع بعض. */}
               {((inv as PendingInvoice).lastError || (inv as PendingInvoice).lastErrorRaw) && (
                 <div className="mt-1">
-                  <p className={`text-[11px] ${(inv as PendingInvoice).stuck ? "font-semibold text-destructive" : "text-muted-foreground"}`}>
+                  <p className={`text-[11px] ${(inv as PendingInvoice).stuck ? "font-semibold text-destructive-deep" : "text-muted-foreground"}`}>
                     {(inv as PendingInvoice).stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {shownSendProblem((inv as PendingInvoice).lastError)}
                   </p>
                   {(inv as PendingInvoice).lastErrorRaw && (
@@ -509,8 +509,8 @@ function InvoicesPage() {
               )}
             </div>
             <div className="flex flex-col items-end gap-1">
-              <span className={`text-lg font-bold ${moneyTone(Number(inv.total), Number(inv.total) < 0 ? "text-destructive" : "text-primary")}`}><Money value={inv.total} settings={settings} /></span>
-              <button type="button" className="text-xs text-destructive underline" onClick={async (e) => { e.preventDefault(); e.stopPropagation(); if (await askConfirm({ message: t("هتتشال المسودة من جهازك — الفاتورة دي ما اتبعتتش ولا ليها رقم."), confirmLabel: t("امسح المسودة"), cancelLabel: t("رجوع"), danger: true })) void discardPending(inv.id); }}>{t("حذف")}</button>
+              <span className={`text-lg font-bold ${moneyTone(Number(inv.total), Number(inv.total) < 0 ? "text-destructive-deep" : "text-primary")}`}><Money value={inv.total} settings={settings} /></span>
+              <button type="button" className="text-xs text-destructive-deep underline" onClick={async (e) => { e.preventDefault(); e.stopPropagation(); if (await askConfirm({ message: t("هتتشال المسودة من جهازك — الفاتورة دي ما اتبعتتش ولا ليها رقم."), confirmLabel: t("امسح المسودة"), cancelLabel: t("رجوع"), danger: true })) void discardPending(inv.id); }}>{t("حذف")}</button>
             </div>
           </Link>
         ) : (
@@ -531,7 +531,7 @@ function InvoicesPage() {
               <p className="mt-1 text-sm font-bold">{invoiceNo(inv.number)}</p>
               <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDate(inv.created_at)}</p>
             </div>
-            <span className={`text-lg font-bold ${moneyTone(Number(inv.total), Number(inv.total) < 0 ? "text-destructive" : "text-primary")}`}><Money value={inv.total} settings={settings} /></span>
+            <span className={`text-lg font-bold ${moneyTone(Number(inv.total), Number(inv.total) < 0 ? "text-destructive-deep" : "text-primary")}`}><Money value={inv.total} settings={settings} /></span>
           </Link>
         )))}
         {sorted.length === 0 && (s ? (

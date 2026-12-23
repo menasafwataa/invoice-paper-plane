@@ -230,7 +230,7 @@ function PublicOrderPage() {
       </div>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-border bg-card p-3 shadow-card">
-        {error ? <p className="mb-2 text-center text-xs font-bold text-destructive">{error}</p> : null}
+        {error ? <p className="mb-2 text-center text-xs font-bold text-destructive-deep">{error}</p> : null}
         <div className="mb-2 flex items-center justify-between text-sm">
           <span className="text-muted-foreground">{lines.length ? `${lines.length} صنف` : "لسه مختارتش أصناف"}</span>
           {total > 0 ? <span className="font-bold"><Money value={total} settings={{ currency: catalog.data?.currency ?? null }} /></span> : null}
