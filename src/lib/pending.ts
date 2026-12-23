@@ -1681,8 +1681,23 @@ export function usePriceListsWithPending(): PriceList[] {
   const writes = usePendingWrites();
   return useMemo(() => {
     const rows = applyDeletes(data, pendingDeletedIds(writes, "price_list_delete"));
+    // **القايمة اللي لسه على الجهاز بتظهر في القايمة** (٢٣ ديسمبر ٢٠٢٦، ٢٨١): «قائمة جديدة» كانت
+    // بتقول «اتعملت» وهي متسجّلة في الطابور بس — فالشاشة تفضل فاضية والمستخدم مش قادر يحط أسعار.
+    // القايمة اللي في الطابور صف زي أي صف: معرّفها `clientId` اللي الجهاز دّاه قبل ما تتبعت.
+    const created: PriceList[] = [];
+    const renamed = new Map<string, string>();
+    for (const w of writes) {
+      if (w.op !== "price_list") continue;
+      const args = w.args as { id?: string; name?: string };
+      const name = String(args.name ?? "").trim();
+      if (!name) continue;
+      if (args.id) renamed.set(args.id, name);
+      else created.push({ id: w.clientId, name, is_default: false, created_at: new Date(w.createdAt).toISOString() });
+    }
+    const named = renamed.size === 0 ? rows : rows.map((l) => (renamed.has(l.id) ? { ...l, name: renamed.get(l.id) ?? l.name } : l));
+    const withCreated = created.length === 0 ? named : [...created, ...named];
     const id = pendingDefaultList(writes);
-    return id ? rows.map((l) => ({ ...l, is_default: l.id === id })) : rows;
+    return id ? withCreated.map((l) => ({ ...l, is_default: l.id === id })) : withCreated;
   }, [data, writes]);
 }
 

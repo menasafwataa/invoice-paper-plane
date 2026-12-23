@@ -106,7 +106,7 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
       toast.success(t("بنود الفاتورة دي نزلت — هتفتح من غير نت بعد كده."));
       onRetry();
     } catch {
-      toast.error(t("ما نزلتش — جرّب لما الشبكة تبقى أحسن."));
+      toast.error(t("مقدرناش نجهّزها — جرّب تاني."));
     } finally {
       setFetching(false);
     }
@@ -125,10 +125,10 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
         toast.success(t("بنود كل الفواتير نزلت على الموبايل — هتفتح من غير نت بعد كده."));
         onRetry();
       } else {
-        toast.error(t("ما نزلتش — جرّب لما الشبكة تبقى أحسن."));
+        toast.error(t("مقدرناش نجهّزها — جرّب تاني."));
       }
     } catch {
-      toast.error(t("ما نزلتش — جرّب لما الشبكة تبقى أحسن."));
+      toast.error(t("مقدرناش نجهّزها — جرّب تاني."));
     } finally {
       setFetching(false);
     }

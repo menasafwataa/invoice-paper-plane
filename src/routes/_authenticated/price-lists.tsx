@@ -139,10 +139,13 @@ function PriceListsPageBody() {
     }
     setBusy(true);
     try {
-      await writeOrQueue({ op: "price_list", args: { name, ...(editing?.id ? { id: editing.id } : {}) } });
+      const how = await writeOrQueue({ op: "price_list", args: { name, ...(editing?.id ? { id: editing.id } : {}) } });
       await refresh();
       setNameOpen(false);
-      toast.success(editing ? t("اتعدل الاسم") : t("اتعملت القايمة"));
+      // **«اتعملت» بتتقال لما القايمة تبان في الشاشة** (٢٣ ديسمبر ٢٠٢٦، ٢٨١): الرسالة كانت بتوعد
+      // بنجاح ما بيظهرش. لو الحفظ على الجهاز بس، الكلام بيقول كده بالظبط.
+      if (how === "queued") toast.success(editing ? t("اتحفظ الاسم على الجهاز") : t("اتحفظت القايمة على الجهاز"));
+      else toast.success(editing ? t("اتعدل الاسم") : t("اتعملت القايمة"));
     } catch (error) {
       toast.error(
         errorHint(error) || t("مقدرتش أحفظ القايمة"),

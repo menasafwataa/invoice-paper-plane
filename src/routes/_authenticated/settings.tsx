@@ -924,8 +924,13 @@ function SettingsPageBody() {
    */
   const versionLabel = commit ? `${APP_VERSION_NAME} (${commit})` : APP_VERSION_NAME;
   const bundle = appBuildId();
+  // **نفس علامة البناء اللي في «عن البرنامج»** (٢٣ ديسمبر ٢٠٢٦): الشاشتين كانوا بيقولوا حاجتين
+  // مختلفتين — «البناء 18a3830» هنا واسم الباندل هناك، فالمراجع ما يعرفش هو على أنهي بناء.
   const buildLabel =
-    builtAt || (bundle && bundle !== "unknown" ? bundle.split("/").pop() ?? "" : "") || "";
+    (typeof __BUILD__ !== "undefined" && __BUILD__ ? __BUILD__ : "") ||
+    builtAt ||
+    (bundle && bundle !== "unknown" ? bundle.split("/").pop() ?? "" : "") ||
+    "";
   const syncLabel = (() => {
     const delta = lastSyncLabel();
     if (delta) return delta;

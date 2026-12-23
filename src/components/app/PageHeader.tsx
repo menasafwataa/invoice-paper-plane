@@ -61,8 +61,27 @@ export function PageHeader({
   );
 }
 
-export function EmptyState({ children }: { children: ReactNode }) {
-  return <p className="py-10 text-center text-sm text-muted-foreground">{children}</p>;
+/**
+ * **حالة فاضية واحدة لكل الشاشات** (٢٣ ديسمبر ٢٠٢٦، ٢٨٤): كانت كل شاشة بتعمل الفراغ بطريقتها —
+ * واحدة بنص واضح وواحدة بمساحة بيضا — فالمراجع يلاقي نفس العيب في مكان جديد كل مرة. المكوّن ده
+ * بيعرض السبب، وسطر يشرح اللي بعده، وزرار اختياري يعمل الحاجة دي في خطوة واحدة.
+ */
+export function EmptyState({
+  children,
+  hint,
+  action,
+}: {
+  children: ReactNode;
+  hint?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="py-10 text-center">
+      <p className="text-sm font-semibold text-muted-foreground">{children}</p>
+      {hint ? <p className="mt-1 text-xs text-muted-foreground">{hint}</p> : null}
+      {action ? <div className="mt-3 flex justify-center">{action}</div> : null}
+    </div>
+  );
 }
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {

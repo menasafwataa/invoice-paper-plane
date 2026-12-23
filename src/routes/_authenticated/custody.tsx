@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { t } from "@/lib/i18n";
+import { isLocalOnly } from "@/lib/local-only";
 import { defaultCustodyMember } from "@/lib/custody-default";
 import { capabilities, roleOf } from "@/lib/permissions";
 import { NO_REP_ID, settleReps, settlementFigure, settlementOf, settlementRows } from "@/lib/rep-settlement";
@@ -388,7 +389,9 @@ function CustodyBody() {
                 </div>
               ) : (
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  {t("كاش العهدة محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل")}
+                  {/* **مفيش «نزّل» في وضع الجهاز** (٢٣ ديسمبر ٢٠٢٦): الجهاز هو المصدر، والنص ده
+                      بيوعد بتنزيل مالوش وجود. القيمة بتفضل «—» بلا وعد كاذب. */}
+                  {!isLocalOnly() ? t("كاش العهدة محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل") : t("مش محسوب")}
                 </p>
               )}
             </div>
@@ -471,7 +474,9 @@ function CustodyBody() {
                 </span>
               </div>
               {!figuresReady || !row || !fig ? (
-                <p className="mt-1 text-[11px] text-muted-foreground">{t("كشف التسوية محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل")}</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {!isLocalOnly() ? t("كشف التسوية محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل") : t("مش محسوب")}
+                </p>
               ) : (
                 <dl className="mt-2 space-y-1 text-xs">
                   {settlementSheet(m.user_id).slice(0, 4).map(([label, value]) => (

@@ -311,7 +311,9 @@ function ProductMovementBody() {
           {!loadingMoves && timeline.length === 0 && (movesFailed || transfersMissing ? (
             <NotLoadedState what={t("حركات الصنف")} queryKey={["product_movements", selected.id]} />
           ) : (
-            <EmptyState>{t("مفيش حركات للصنف ده")}</EmptyState>
+            <EmptyState hint={t("أول ما تبيع أو تشتري الصنف ده، حركته هتظهر هنا بسلسلة رصيد.")}>
+              {t("مفيش حركات للصنف ده")}
+            </EmptyState>
           ))}
         </div>
       </div>

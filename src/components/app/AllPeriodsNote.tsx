@@ -44,10 +44,10 @@ export function AllPeriodsNote({ shown }: { shown: boolean }) {
         toast.success(t("كل الفواتير نزلت على الموبايل — «الكل» بقى من أول يوم."));
         await read();
       } else {
-        toast.error(t("ما نزلتش — جرّب لما الشبكة تبقى أحسن."));
+        toast.error(t("مقدرناش نجهّزها — جرّب تاني."));
       }
     } catch {
-      toast.error(t("ما نزلتش — جرّب لما الشبكة تبقى أحسن."));
+      toast.error(t("مقدرناش نجهّزها — جرّب تاني."));
     } finally {
       setBusy(false);
     }

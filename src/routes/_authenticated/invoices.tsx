@@ -554,13 +554,24 @@ function InvoicesPage() {
               {t("مسح البحث")}
             </Button>
           </div>
-        ) : notLoaded ? (
+        ) : notLoaded && !isLocalOnly() ? (
+          // **الجهاز هو المصدر**: «لسه ما نزلتش» مش حالة موجودة في وضع محلي، وكانت بتسيب الشاشة
+          // بيضا خالص (٢٨٤). في الوضع المحلي الشاشة بتكمل للحالة الفاضية اللي ليها نص وزرار.
           <NotLoadedState what={t("الفواتير")} queryKey={["invoices_page"]} />
         ) : firstPage === undefined ? (
           // Still reading the copy on the device: "no invoices" here would be a guess, and a wrong one.
           <p className="py-8 text-center text-sm text-muted-foreground">{t("بيجيب الفواتير...")}</p>
         ) : (
-          <EmptyState>{t("مفيش فواتير. دوس + تعمل فاتورة جديدة.")}</EmptyState>
+          <EmptyState
+            hint={t("أول فاتورة بتتكتب من زرار + فوق، وبتتحسب في الحساب والمخزون فورًا.")}
+            action={
+              <Link to="/new-invoice" search={{ type: "sale" }} className="rounded-xl bg-primary-fill px-4 py-2 text-sm font-bold text-primary-foreground shadow-card">
+                {t("فاتورة جديدة")}
+              </Link>
+            }
+          >
+            {t("مفيش فواتير لسه")}
+          </EmptyState>
         ))}
         {sorted.length > shown && (
           <Button variant="outline" className="w-full" onClick={() => setExpanded({ key: listKey, n: shown + 200 })}>

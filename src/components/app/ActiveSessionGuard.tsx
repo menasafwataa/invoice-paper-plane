@@ -7,6 +7,7 @@ import { readQueue } from "@/lib/offline-queue";
 import { readWrites } from "@/lib/write-queue";
 import { supabase } from "@/integrations/supabase/client";
 import { t } from "@/lib/i18n";
+import { isLocalOnly } from "@/lib/local-only";
 
 /**
  * بيراقب جلسة الحساب: لو جهاز تاني سجّل دخول، الجهاز ده يسجّل خروج ويقول للمستخدم السبب.
@@ -65,6 +66,10 @@ export function ActiveSessionGuard() {
     // signOut ثابت الهوية من الهوك، مش محتاج يعيد تركيب المؤقّت
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // **الجهاز المحلي مالوش «فتح على جهاز تاني»** (٢٣ ديسمبر ٢٠٢٦): مفيش جلسة على سيرفر تنتهي،
+  // فشريط «مستند لسه ما اترفعش» بيوعد بحاجة مش موجودة في وضع مالوش رفع أصلًا.
+  if (isLocalOnly()) return null;
 
   if (pending > 0) {
     return (

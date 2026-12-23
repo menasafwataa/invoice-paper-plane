@@ -4536,7 +4536,7 @@ function NewInvoice() {
                 <div className="rounded-lg bg-muted px-3 py-2 text-xs">
                   {lookupFailed && (
                     <p className="mb-1 font-bold text-destructive">
-                      {t("مش قادر أجيب فواتير الشراء دلوقتي — جرب تاني لما الشبكة ترجع.")}
+                      {t("مش قادر أجيب فواتير الشراء دلوقتي — جرّب تاني.")}
                     </p>
                   )}
                   {lookupItem && Number(lookupItem.cost_price) > 0 ? (
