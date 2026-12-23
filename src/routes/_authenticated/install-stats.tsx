@@ -56,7 +56,7 @@ function InstallStatsPage() {
       {view === "not-owner" ? (
         // **مش شاشة فاضية**: اللي مش صاحب الحساب بيترجع لمركز الإعدادات بدل ما يقف قدام كارتين
         // فاضيين (٢٣ ديسمبر ٢٠٢٦). الشاشة دي مش للعملاء أصلًا.
-        <Navigate to="/settings" replace />
+        <Navigate to="/settings" search={{ sec: "general" }} replace />
       ) : view === "offline" ? (
         <EmptyState>{t("عدد الأجهزة بيتقرا من السيرفر ومش بيتخزن على الموبايل — افتح الشاشة وانت متصل.")}</EmptyState>
       ) : view === "loading" ? (
