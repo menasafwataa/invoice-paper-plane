@@ -254,6 +254,11 @@ function mergeRows(table: string, saved: unknown[] | undefined, uid: string | un
   return [...byId.values()];
 }
 
+async function savedRowsRaw(key: string, uid: string | undefined): Promise<unknown[] | undefined> {
+  const rows = await readOfflineEntry<unknown>(key, uid).catch(() => undefined);
+  return Array.isArray(rows) ? rows : rows && typeof rows === "object" ? [rows] : undefined;
+}
+
 async function deviceRows(table: string): Promise<unknown[] | undefined> {
   /**
    * **مفتاح الجهاز لازم** (٢٣ ديسمبر ٢٠٢٦، ٣٠٢): `readOfflineEntry` من غير معرّف المستخدم بتقرا نطاق
@@ -285,6 +290,34 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
   const rows = await readOfflineEntry<unknown>(key, uid);
   const base = Array.isArray(rows) ? rows : rows && typeof rows === "object" ? [rows] : undefined;
   const merged = mergeRows(table, base, uid);
+  if (table === "stock_movements" && (!merged || merged.length === 0)) {
+    /**
+     * **حركات المخزون من المستندات** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): مفيش جدول حركات مكتوب على الجهاز —
+     * الحركة بتتشتق من الفواتير. النسخة كانت تطلع من غير حركات والشاشة تقول «نسخة كاملة»،
+     * والاسترجاع يرجّع صنف ١٠ بلا حركة. هنا بنكتب الحركة المشتقة صراحة في الملف.
+     */
+    const invoices = mergeRows("invoices", await savedRowsRaw("invoices", uid), uid) ?? [];
+    const out: unknown[] = [];
+    for (const inv of invoices as Array<Record<string, unknown>>) {
+      const type = String(inv["invoice_type"] ?? "");
+      const sign = type === "purchase" || type === "sale_return" ? 1 : -1;
+      const items = Array.isArray(inv["invoice_items"]) ? (inv["invoice_items"] as Array<Record<string, unknown>>) : [];
+      for (const it of items) {
+        const pid = it["product_id"];
+        const qty = Number(it["qty"]) || 0;
+        if (!pid || !qty) continue;
+        out.push({
+          id: `inv:${String(inv["id"])}:${String(pid)}`,
+          product_id: pid,
+          qty: sign * qty * (Number(it["unit_factor"]) || 1),
+          kind: "invoice",
+          reference: inv["number"] ?? null,
+          created_at: inv["created_at"] ?? new Date().toISOString(),
+        });
+      }
+    }
+    if (out.length) return out;
+  }
   return merged && merged.length ? merged : undefined;
 }
 

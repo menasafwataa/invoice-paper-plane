@@ -156,7 +156,14 @@ function ProductMovementBody() {
     // ليل الموبايل، فكانت تختلف عن سطور الفواتير في نفس القايمة ونفس الفترة.
     const inWin = (iso: string) => inDayWindow(iso, win);
     const transferRows = transferMovements(selected.id, transfers ?? [], whName).filter((m) => inWin(m.date));
-    const pendingInWin = pendingRows.filter((m) => inWin(m.date));
+    // **صف واحد لكل فاتورة** (٢٣ ديسمبر ٢٠٢٦، ٣٠٥): فواتير الجهاز بقت جاية من `readAll` (وفيها اللي
+    // في الطابور)، وصفوف الطابور كانت بتتضاف كمان — كل فاتورة كانت بتظهر مرتين والأرقام تتضاعف.
+    const seenInvoices = new Set(
+      (isLocalOnly() ? (allDeviceInvoices as Invoice[]) : (itemInvoices ?? [])).map((i) => String(i.id)),
+    );
+    const pendingInWin = isLocalOnly()
+      ? pendingRows.filter((m) => inWin(m.date) && !seenInvoices.has(String((m as { invoiceId?: string }).invoiceId ?? "")))
+      : pendingRows.filter((m) => inWin(m.date));
     const moves = [...invMoves, ...transferRows, ...pendingInWin].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
     /**
      * **«داخل/خارج» من نفس القايمة** (٢٩٣): العدّادين كانوا بيتحسبوا من فواتير السيرفر لوحدها، واللي في

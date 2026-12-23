@@ -11,7 +11,7 @@ export function registerServiceWorker() {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
   if (!import.meta.env.PROD) return;
   navigator.serviceWorker
-    .register("/sw.js")
+    .register(`${import.meta.env.BASE_URL}sw.js`)
     .then((reg) => {
       /**
        * **تحديث تلقائي** (٢٣ ديسمبر ٢٠٢٦): من غير كده، اللي فاتح البرنامج بيفضل شايف النسخة القديمة
@@ -25,7 +25,11 @@ export function registerServiceWorker() {
         if (document.visibilityState === "visible") check();
       });
     })
-    .catch(() => {
-      /* offline shell unavailable; the app still works online */
+    .catch((e) => {
+      /**
+       * **الفشل بيبان** (٢٣ ديسمبر ٢٠٢٦، ٣٠٦): الـcatch الفاضي كان بياكل 404 — المسار كان `/sw.js`
+       * من جذر الدومين والبرنامج تحت `/Almandoub-app/`، فالـSW عمره ما اتسجّل ومفيش أوفلاين على الويب.
+       */
+      console.error("service worker registration failed:", e);
     });
 }
