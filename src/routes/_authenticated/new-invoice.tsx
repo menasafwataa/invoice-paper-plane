@@ -2272,7 +2272,9 @@ function NewInvoice() {
     // The device has nothing about this party: the sheet would print «الرصيد غير متاح» where the
     // customer's account belongs, and a sheet with a hole in it is worse than a sheet he chose to print.
     return (await askConfirm({
-      message: t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
+      message: isPurchase
+      ? t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب المورد. تطبع كده؟")
+      : t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
       confirmLabel: t("اطبع"),
       cancelLabel: t("رجوع"),
     }))
@@ -3870,7 +3872,7 @@ function NewInvoice() {
                         onClick={() => { markChosen(idx); setPrice(idx, last); }}
                         className="mt-1 rounded bg-info/10 px-1.5 py-0.5 text-[11px] font-semibold text-info"
                       >
-                        {t("آخر سعر للعميل")}: <Money value={last} settings={settings} /> — {t("دوس تحطه")}
+                        {isPurchase ? t("آخر سعر للمورد") : t("آخر سعر للعميل")}: <Money value={last} settings={settings} /> — {t("دوس تحطه")}
                       </button>
                     );
                   })()}
