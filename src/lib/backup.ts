@@ -858,7 +858,13 @@ export function restoreFailureReason(e: unknown): string {
   // A message this app wrote itself is already the sentence he needs; it must not be wrapped in
   // «سبب غير معروف».
   if (raw.startsWith("الملف ناقص معرّفات")) return raw;
-  return raw && why === t("سبب غير معروف") ? `${why}: ${raw.slice(0, 160)}` : why;
+  /**
+   * **«سبب غير معروف: unexpected token < in JSON»** (٢٣ ديسمبر ٢٠٢٦): الذيل الخام كان بيتلزق في
+   * آخر الجملة العربية، فالمستخدم بيقرا نص مطوّرين إنجليزي على شاشة عربية. السبب الخام مكانه
+   * الكونسول؛ الشاشة بتقول «سبب غير معروف» وبس.
+   */
+  if (why === t("سبب غير معروف")) console.warn("[restore]", raw.slice(0, 300));
+  return why;
 }
 
 const MERGE_TABLES = ["products", "customers", "suppliers"] as const;

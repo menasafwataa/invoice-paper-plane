@@ -21,6 +21,7 @@ import { langInfo, t } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { installNativeFetch } from "@/lib/native-fetch";
 import { installCrashLog } from "@/lib/crash-log";
+import { installErrorBarrier } from "@/lib/error-barrier";
 import { installLaunchLog } from "@/lib/launch-log";
 
 import appCss from "../styles.css?url";
@@ -209,6 +210,18 @@ function RootComponent() {
   }, []);
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
+
+  /**
+   * **الحاجز الإجباري على مستوى البرنامج** (٢٣ ديسمبر ٢٠٢٦): حدود React بتمسك اللي بيحصل جوه
+   * الرسم، واللي بيفلت (وعد مرفوض، استثناء في مؤقت، خطأ من WebView) كان بيروح للكونسول بس —
+   * فالشاشة ساكتة، أو بيسرّب نص إنجليزي. الحاجز بيعرض جملة عربية واحدة وزرار محاولة، والتفاصيل
+   * في الكونسول وسجل الأخطاء. أخطاء الشبكة مستثناة: ليها بانراتها.
+   */
+  useEffect(() => {
+    installErrorBarrier(() => {
+      void router.invalidate();
+    });
+  }, [router]);
 
   useEffect(() => {
     // The licence is restored from the phone's own store before anything reads it, so an update (or a

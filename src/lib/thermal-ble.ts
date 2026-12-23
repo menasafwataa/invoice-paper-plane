@@ -1,3 +1,4 @@
+import { humanError } from "@/lib/screen-text";
 /**
  * Printing an invoice straight to a Bluetooth thermal printer from the browser.
  *
@@ -56,8 +57,8 @@ export class ThermalPrintError extends Error {
 /** A line the screen can show as-is; the detail is for a screenshot, not for the sentence. */
 export function failureText(error: unknown): string {
   if (error instanceof ThermalPrintError) return error.message;
-  if (error instanceof Error) return error.message;
-  return MESSAGES.write;
+  // أي خطأ تاني (Web Bluetooth، الاستثناءات العامة) بيعدّي من حاجز النص: عربي بس، وإلا جملة الطابعة.
+  return humanError(error, MESSAGES.write);
 }
 
 // Services a thermal printer may expose. Chrome only lets the page touch services it asked for.

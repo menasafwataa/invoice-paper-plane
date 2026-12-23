@@ -1,3 +1,4 @@
+import { humanError, screenText } from "@/lib/screen-text";
 /**
  * The one thing a screen or a save can say when the answer needs the connection.
  *
@@ -164,8 +165,7 @@ export const SEND_FAILED = "فشل الإرسال — بيحاول تاني لو
  * exception. "TypeError: Failed to fetch" is a developer string, not a message to a rep.
  */
 export function userFacingError(e: unknown): string {
-  const msg = String((e as Error)?.message ?? e ?? "");
-  return /[\u0600-\u06FF]/.test(msg) ? msg.slice(0, 200) : SEND_FAILED;
+  return humanError(e, SEND_FAILED);
 }
 
 /**
@@ -326,12 +326,15 @@ export function userFacingDetail(e: unknown): string {
   const raw = String(err?.message ?? (typeof e === "string" ? e : "")).trim();
   // شيل أي بادئة بصيغة نوع استثناء: «NeedsConnectionError: …» أو «TypeError: …».
   const withoutName = raw.replace(/^[A-Za-z_$][\w$.]*(?:Error|Exception)\b\s*:?\s*/i, "").trim();
-  if (DEVELOPER_TEXT.test(raw)) return "";
-  const arabic = /[\u0600-\u06FF]/.test(withoutName) ? withoutName : "";
-  if (!arabic) {
-    return "السبب مش واضح على الشاشة — جرّب تاني، ولو فضل الخطأ ابعتلنا صورة الشاشة.";
-  }
-  return arabic.slice(0, 200);
+  if (DEVELOPER_TEXT.test(raw) && !/[\u0600-\u06FF]/.test(raw)) return "";
+  /**
+   * **نفس الحاجز بيتطبق هنا** (٢٣ ديسمبر ٢٠٢٦): `DEVELOPER_TEXT` كانت بتمنع نص مطوّرين إنجليزي،
+   * بس جملة عربية ملزوق فيها «error code: 1016» كانت بتعدّي زي ما هي. `screenText` بتشيل القطع
+   * التقنية من الجملة العربية وبتسيب العربي.
+   */
+  const cleaned = screenText(withoutName, "");
+  if (!cleaned) return "السبب مش واضح على الشاشة — جرّب تاني، ولو فضل الخطأ ابعتلنا صورة الشاشة.";
+  return cleaned;
 }
 
 /** React suspends by throwing the promise itself, not an Error: it has no message and no code. */

@@ -6,6 +6,7 @@ import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { t } from "@/lib/i18n";
 import { useOnlineNow } from "@/lib/offline-status";
 import { isNotLoaded } from "@/lib/offline-cache";
+import { screenText } from "@/lib/screen-text";
 
 /**
  * What a list says when the device has nothing saved for it and the server could not answer.
@@ -28,8 +29,9 @@ function reasonOf(error: unknown, online: boolean): string {
   if (/timeout|deadline|aborted/i.test(text)) return t("السيرفر ما ردّش في الوقت — الشبكة بطيئة");
   if (/permission|denied|42501|403/i.test(text)) return t("السيرفر رفض القراءة (صلاحيات)");
   if (/relation|does not exist|42P01|404/i.test(text)) return t("الجدول مش موجود على السيرفر");
-  if (text) return text.slice(0, 120);
-  return t("سبب غير معروف");
+  // **آخر سطر ما يطبعش النص الخام** (٢٣ ديسمبر ٢٠٢٦): كان بيرجّع `text.slice(0, 120)` زي ما هو،
+  // فأي رسالة إنجليزي من السيرفر كانت بتظهر تحت «مفيش حاجة نزلت».
+  return screenText(text, t("سبب غير معروف"));
 }
 
 export function NotLoadedState({ what, queryKey }: { what: string; queryKey?: string[] }) {
