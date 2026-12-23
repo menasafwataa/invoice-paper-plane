@@ -2177,5 +2177,10 @@
   "حركات": "changes",
   "{n} تغيير لسه ما اترفعش — اضغط تشوف السبب": "{n} changes were not uploaded — tap to see why",
   "تغييرين": "two changes",
-  "تغييرات": "changes"
+  "تغييرات": "changes",
+  "المورد اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة": "The supplier was added on the device but is not saved yet — try saving again in a moment",
+  "ما اتحفظش — رصيد المورد مش معروف على الجهاز": "Not saved — the supplier balance is unknown on this device",
+  "المورد مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة": "The supplier is not loaded on this device — saving is locked until the invoice is read in full",
+  "بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (المورد والتاريخ والخصم)، والبنود هتفضل زي ما هي.": "This invoice's lines are not on the device — this edit saves the header only (supplier, date, discount); the lines stay as they are.",
+  "أسعار الشراء جاية من نسخة محفوظة على الجهاز ({when}) — راجع السعر قبل ما تحفظ": "Purchase prices come from a saved copy on the device ({when}) — check the price before saving"
 }

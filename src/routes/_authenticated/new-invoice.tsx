@@ -2503,7 +2503,7 @@ function NewInvoice() {
               .catch(() => null));
         if (!foundId) {
           // ما نكملش بمعرّف مخترع: الفاتورة تتكتب بحساب غلط أسوأ من إنها ما تتكتبش.
-          toast.error(t("العميل اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة"));
+          toast.error(isPurchase ? t("المورد اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة") : t("العميل اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة"));
           return;
         }
         savePartyId = foundId;
@@ -2633,7 +2633,7 @@ function NewInvoice() {
             cancelLabel: t("رجوع"),
           }))
         ) {
-          toast.error(t("ما اتحفظش — رصيد العميل مش معروف على الجهاز"));
+          toast.error(isPurchase ? t("ما اتحفظش — رصيد المورد مش معروف على الجهاز") : t("ما اتحفظش — رصيد العميل مش معروف على الجهاز"));
           return;
         }
       } else if (limit > 0) {
@@ -3280,7 +3280,9 @@ function NewInvoice() {
   const editMissingItems = linesUnknown || (!!edit && !!editing && (editing.invoice_items?.length ?? 0) > 0 && items.length === 0);
   const editIncomplete = !!edit && !!editing && (editMissingParty || editMissingItems);
   const editIncompleteText = editMissingParty
-    ? t("العميل مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة")
+    ? (isPurchase
+        ? t("المورد مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة")
+        : t("العميل مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة"))
     : t("بنود الفاتورة مش محمّلة على الجهاز — الحفظ مقفول لحد ما تتقرا كاملة");
 
   return (
@@ -3292,7 +3294,9 @@ function NewInvoice() {
       )}
       {linesUnknown && (
         <p className="mx-3 mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
-          {t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (العميل والتاريخ والخصم)، والبنود هتفضل زي ما هي.")}
+          {isPurchase
+            ? t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (المورد والتاريخ والخصم)، والبنود هتفضل زي ما هي.")
+            : t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (العميل والتاريخ والخصم)، والبنود هتفضل زي ما هي.")}
         </p>
       )}
       <style>{`
@@ -3370,9 +3374,13 @@ function NewInvoice() {
 
       {priceCopyAt !== undefined && (
         <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
-          {t("أسعار الأصناف جاية من نسخة محفوظة على الجهاز ({when}) — راجع السعر قبل ما تحفظ", {
-            when: formatDateTime(new Date(priceCopyAt).toISOString()),
-          })}
+          {isPurchase
+            ? t("أسعار الشراء جاية من نسخة محفوظة على الجهاز ({when}) — راجع السعر قبل ما تحفظ", {
+                when: formatDateTime(new Date(priceCopyAt).toISOString()),
+              })
+            : t("أسعار الأصناف جاية من نسخة محفوظة على الجهاز ({when}) — راجع السعر قبل ما تحفظ", {
+                when: formatDateTime(new Date(priceCopyAt).toISOString()),
+              })}
         </div>
       )}
 
