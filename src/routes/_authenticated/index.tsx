@@ -231,7 +231,7 @@ const ACTIONS = [
     tile: "bg-tile-4",
   },
   {
-    title: "قوايم الأسعار",
+    title: "قوائم الأسعار",
     sub: "سعر كل صنف لكل نوع عميل",
     to: "/price-lists",
     icon: Tags,
@@ -666,7 +666,7 @@ function Home() {
             </div>
           ) : (
             <p className="py-6 text-center text-sm text-muted-foreground">
-              {t("لا توجد فواتير بعد — ابدأ بفاتورة بيع.")}
+              {t("مفيش فواتير لسه — ابدأ بفاتورة بيع.")}
             </p>
           ))}
       </div>

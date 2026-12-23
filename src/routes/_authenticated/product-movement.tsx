@@ -303,7 +303,7 @@ function ProductMovementBody() {
           {!loadingMoves && timeline.length === 0 && (movesFailed || transfersMissing ? (
             <NotLoadedState what={t("حركات الصنف")} queryKey={["product_movements", selected.id]} />
           ) : (
-            <EmptyState>{t("لا توجد حركات لهذا الصنف")}</EmptyState>
+            <EmptyState>{t("مفيش حركات للصنف ده")}</EmptyState>
           ))}
         </div>
       </div>
@@ -334,7 +334,7 @@ function ProductMovementBody() {
             {t("اعرض {n} كمان", { n: String(Math.min(LIST_PAGE, list.length - visible)) })}
           </Button>
         )}
-        {list.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{t("لا توجد أصناف")}</EmptyState>)}
+        {list.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{t("مفيش أصناف")}</EmptyState>)}
       </div>
     </div>
   );

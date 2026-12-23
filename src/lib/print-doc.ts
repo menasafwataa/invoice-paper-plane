@@ -28,6 +28,15 @@ function cancelled(error: unknown): boolean {
  */
 const paperOfWidth = (widthMm: 58 | 80): Paper => (widthMm === 58 ? "thermal58" : "thermal80");
 
+/**
+ * كمبيوتر بلا RawBT وبلا جسر التطبيق: مفيش طابعة بلوتوث يختارها، والمسار كان بيسكت خالص.
+ *
+ * مينا دوس «طباعة» على الكمبيوتر بورق ٥٨ مم فما حصلش أي حاجة: لا نافذة، لا رسالة، لا تحميل
+ * (٢٣ ديسمبر ٢٠٢٦) — البرنامج دخل مسار البلوتوث ومستنى طابعة مش موجودة. على الكمبيوتر مفيش
+ * RawBT ومفيش جسر أندرويد، فطريق الورق الوحيد هو نافذة الطباعة، وهي بتطبع بعرض الورق من الإعدادات.
+ */
+const desktopWithoutPrinterRoute = () => !rawbtSupported() && !printerNativeSupported();
+
 /** The toast that says «اطبع صفحة N من M»: واحد بعنوان ثابت، بيتقفل لما الصفحات تخلص. */
 const PAGES_TOAST = "print-pages";
 
@@ -94,6 +103,15 @@ export async function printDocPages(pages: string[], opts?: { text?: string }): 
         });
       }
     }
+  }
+
+  if (desktopWithoutPrinterRoute()) {
+    // نافذة الطباعة، ومعاها سطر يقول ليه الورق خرج منها — ممنوع منع صامت.
+    toast(t("مفيش طابعة بلوتوث على الكمبيوتر — الطباعة الحرارية بتخرج من نافذة الطباعة، اختار الطابعة من هناك."), {
+      duration: 8000,
+    });
+    printHtml(pages.join(""));
+    return false;
   }
 
   if (rawbtSupported() && getPrintRoute() === "rawbt") {
@@ -238,6 +256,14 @@ export async function printDoc(inner: string, opts?: { text?: string }): Promise
         toast.dismiss(waiting);
       }
     }
+  }
+
+  if (desktopWithoutPrinterRoute()) {
+    toast(t("مفيش طابعة بلوتوث على الكمبيوتر — الطباعة الحرارية بتخرج من نافذة الطباعة، اختار الطابعة من هناك."), {
+      duration: 8000,
+    });
+    printHtml(inner);
+    return false;
   }
 
   if (rawbtSupported() && getPrintRoute() === "rawbt") {

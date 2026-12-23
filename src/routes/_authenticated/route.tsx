@@ -62,6 +62,7 @@ import { subscribeLicense } from "@/lib/license";
 import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
 import { useAutoBackup } from "@/lib/auto-backup";
 import { COMPACT_ON_START, compactLocalQueue } from "@/lib/local-queue-compact";
+import { refusalReason } from "@/lib/db-reason";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -344,8 +345,12 @@ function AppLayout() {
    */
   useEffect(() => {
     const onRefused = (e: Event) => {
-      const reason = String((e as CustomEvent).detail?.message ?? "").trim();
-      toast.error(t("السيرفر رفض الحركة — مش هتتحفظ"), { description: reason || undefined });
+      const raw = String((e as CustomEvent).detail?.message ?? "").trim();
+      // **نص القاعدة الخام في الكونسول بس**: «duplicate key value violates unique constraint» أو
+      // «permission denied for table» كانوا بيطلعوا تحت عنوان عربي، فالرسالة كلها إنجليزي في نص
+      // عربي (٢٣ ديسمبر ٢٠٢٦). اللي على الشاشة سبب مفهوم، والتفاصيل للمراجعة في اللوج.
+      if (raw) console.warn("[refused]", raw);
+      toast.error(t("السيرفر رفض الحركة — مش هتتحفظ"), { description: refusalReason(raw) });
     };
     window.addEventListener("owrite-refused", onRefused);
     return () => window.removeEventListener("owrite-refused", onRefused);
@@ -1147,7 +1152,7 @@ function AppLayout() {
             <div
               className="rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card"
             >
-              {t("لا يوجد اتصال — البيانات من الموبايل")}
+              {t("مفيش نت — البيانات من الموبايل")}
             </div>
           )}
           {!offlineNotice.shown && pendingNotice.shown && (

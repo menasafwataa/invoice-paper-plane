@@ -88,11 +88,11 @@ function Pricing() {
           <p className="text-sm font-semibold">{t("اسم التاجر (العميل)")}</p>
           <Input list="pricing-customers" className="bg-card" placeholder={t("اكتب اسم التاجر...")} value={partyName} onChange={(e) => setPartyName(e.target.value)} />
           <datalist id="pricing-customers">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>
-          {partyName.trim() && !party && <p className="text-xs text-muted-foreground">{t("لا يوجد عميل بهذا الاسم")}</p>}
+          {partyName.trim() && !party && <p className="text-xs text-muted-foreground">{t("مفيش عميل بالاسم ده")}</p>}
         </div>
       )}
       <p className="mt-3 text-xs text-muted-foreground">
-        {mode === "global" ? t("عدّل سعر البيع العام لكل صنف") : t("يظهر آخر سعر بيع لهذا التاجر تحت كل صنف، ويمكنك تعديل السعر العام")}
+        {mode === "global" ? t("عدّل سعر البيع العام لكل صنف") : t("يظهر آخر سعر بيع للتاجر ده تحت كل صنف، وتقدر تعدّل السعر العام")}
       </p>
       <div className="mt-2 space-y-2">
         {products.map((p) => {
@@ -121,7 +121,7 @@ function Pricing() {
             </div>
           );
         })}
-        {products.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{t("لا توجد أصناف")}</EmptyState>)}
+        {products.length === 0 && (productsMissing ? <NotLoadedState what={t("الأصناف")} queryKey={["products"]} /> : <EmptyState>{t("مفيش أصناف")}</EmptyState>)}
       </div>
       <div className="fixed inset-x-0 bottom-16 z-20 px-4">
         <div className="mx-auto max-w-lg">

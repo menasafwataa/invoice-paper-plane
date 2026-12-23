@@ -77,7 +77,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
         await qc.invalidateQueries({ queryKey: settingsQuery().queryKey });
       }
     } catch {
-      toast.error(t("تعذر حفظ اسم الشركة — يمكنك كتابته من الإعدادات"));
+      toast.error(t("مقدرناش نحفظ اسم الشركة — اكتبه من الإعدادات"));
     } finally {
       setSaving(false);
       markDone();

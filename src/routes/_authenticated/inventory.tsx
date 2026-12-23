@@ -457,7 +457,7 @@ function InventoryBody() {
           <Stat label={t("قيمة المخزون")} value={productsMissing || stockUnknown ? "—" : <Money value={value} settings={settings} />} />
           {!productsMissing && !stockUnknown && uncostedStock.length > 0 && (
             <p className="col-span-2 text-xs text-muted-foreground">
-              {t("{n} صنف عندك بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
+              {t("{n} أصناف عندها كمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
                 n: String(uncostedStock.length),
               })}
             </p>
@@ -594,7 +594,7 @@ function InventoryBody() {
             {t("اعرض {n} كمان", { n: String(Math.min(LIST_PAGE, filtered.length - visible)) })}
           </Button>
         )}
-        {filtered.length === 0 && (productsMissing || stockUnknown ? <NotLoadedState what={stockUnknown ? t("أرصدة الفروع") : t("الأصناف")} queryKey={stockUnknown ? ["product_stock"] : ["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف خلصت أو وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>)}
+        {filtered.length === 0 && (productsMissing || stockUnknown ? <NotLoadedState what={stockUnknown ? t("أرصدة الفروع") : t("الأصناف")} queryKey={stockUnknown ? ["product_stock"] : ["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف خلصت أو وصلت حد الطلب") : t("مفيش أصناف — ضيفها من شاشة الأصناف")}</EmptyState>)}
       </div>
     </div>
   );

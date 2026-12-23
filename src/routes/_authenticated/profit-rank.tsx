@@ -140,7 +140,7 @@ function ProfitRankLoaded() {
       <PageHeader
         back
         title={t(
-          which === "item" ? "المنتج الأكثر ربحاً" : which === "customer" ? "العميل الأكثر ربحاً" : "الفاتورة الأكثر ربحاً",
+          which === "item" ? "الصنف الأكثر ربحاً" : which === "customer" ? "العميل الأكثر ربحاً" : "الفاتورة الأكثر ربحاً",
         )}
       />
       {productsMissing && (

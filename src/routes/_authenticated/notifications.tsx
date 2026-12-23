@@ -140,7 +140,10 @@ function NotificationsPage() {
             {t("معروض {a} من {b} — اسحب لتحميل الباقي", { a: String(Math.min(shown, notifications.length)), b: String(notifications.length) })}
           </div>
         )}
-        {notifications.length === 0 && (notificationsMissing ? <NotLoadedState what={t("التنبيهات")} queryKey={["notifications"]} /> : <EmptyState>{t("لا توجد تنبيهات بعد")}</EmptyState>)}
+        {notifications.length === 0 && (notificationsMissing ? <NotLoadedState what={t("التنبيهات")} queryKey={["notifications"]} /> : <EmptyState>
+              {t("مفيش تنبيهات دلوقتي")}
+              <span className="mt-1 block text-xs">{t("هيوصلك هنا تنبيه لما يحصل حاجة محتاجة انتباهك.")}</span>
+            </EmptyState>)}
       </div>
     </div>
   );

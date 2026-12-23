@@ -362,7 +362,7 @@ function StatementBody() {
     return (
       <div>
         <PageHeader back title={t("كشف حساب")} />
-        <EmptyState>{t("لم يتم العثور على الحساب")}</EmptyState>
+        <EmptyState>{t("مقدرناش نلاقي الحساب")}</EmptyState>
       </div>
     );
   }
@@ -885,7 +885,7 @@ function StatementBody() {
             <div key={i} className={cls}>{body}</div>
           );
         })}
-        {rows.length === 0 && (invoicesMissing ? <NotLoadedState what={t("الحركات")} queryKey={["invoices"]} /> : <EmptyState>{t("لا توجد حركات")}</EmptyState>)}
+        {rows.length === 0 && (invoicesMissing ? <NotLoadedState what={t("الحركات")} queryKey={["invoices"]} /> : <EmptyState>{t("مفيش حركات")}</EmptyState>)}
         {screenRows.length > shownRows && (
           <div className="border-t border-border p-2">
             <Button variant="outline" size="sm" className="w-full" onClick={() => setShownRows((n) => n + 100)}>
@@ -967,7 +967,7 @@ function StatementBody() {
                       className="text-xs font-bold text-destructive"
                       onClick={() => setParts(parts.filter((_, j) => j !== i))}
                     >
-                      {t("احذف")}
+                      {t("امسح")}
                     </button>
                   )}
                 </div>

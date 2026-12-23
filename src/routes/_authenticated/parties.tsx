@@ -386,7 +386,7 @@ function PartiesBody() {
   // balance, price list and credit limit are all optional, so they sit under «تفاصيل أكتر» -
   // folded, never dropped, and nothing required is ever inside the fold.
   const [more, setMore] = useState(false);
-  // قوايم الأسعار للعميل: القايمة الافتراضية بتظهر كخيار أول، والباقي اللي أنشأه.
+  // قوائم الأسعار للعميل: القايمة الافتراضية بتظهر كخيار أول، والباقي اللي أنشأه.
   const { data: priceLists = [] } = useQuery(priceListsQuery());
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<Party | null>(null);
@@ -975,7 +975,7 @@ function PartiesBody() {
             <ListDownloading what={isSupplier ? t("الموردين") : t("العملاء")} />
           ) : (
             <EmptyState>
-              {t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}
+              {t("مفيش بيانات — ضيف أول")} {isSupplier ? t("مورد") : t("عميل")}
             </EmptyState>
           ))}
         {/* الباقي بينزل مع التمرير: علامة تحت آخر صف، أول ما تبان الشاشة بتزيد ٥٠. */}

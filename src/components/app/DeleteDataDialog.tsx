@@ -22,7 +22,7 @@ import { DELETE_DATA_WARNINGS } from "@/lib/danger-warnings";
  *
  * الترتيب مقصود: أرقام من السيرفر ← كلمة التأكيد ← نسخة + مقارنة ← حذف.
  */
-const WORD = "احذف";
+const WORD = "امسح";
 
 type Stage = "checking" | "ready" | "blocked" | "backing-up" | "deleting" | "done" | "failed";
 
@@ -264,7 +264,7 @@ export function DeleteDataDialog({
               >
                 {stage === "backing-up" || stage === "deleting"
                   ? t("لحظة…")
-                  : t("احذف كل البيانات نهائياً")}
+                  : t("امسح كل البيانات خالص")}
               </Button>
               <Button
                 variant="outline"

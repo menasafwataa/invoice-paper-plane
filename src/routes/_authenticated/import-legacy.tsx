@@ -245,7 +245,7 @@ function ImportLegacyPage() {
             {phase === "parsing" ? t("بيقرأ الملف...") : t("اختار ملف النسخة الاحتياطية")}
           </Button>
           <p className="text-xs text-muted-foreground">
-            {t("يدعم حالياً نسخ برنامج المبيعات على أندرويد (SQLite). لو برنامجك صيغة تانية ابعتهالنا ونضيفها. الملف بيتقري على جهازك ولا يُرفع قبل موافقتك.")}
+            {t("بيدعم نسخ برنامج المبيعات على أندرويد. لو برنامجك صيغة تانية ابعتهالنا ونضيفها. الملف بيتقري على جهازك ومش بيترفع قبل موافقتك.")}
           </p>
           <div className="rounded-lg border border-border/70 bg-background p-3 text-xs leading-relaxed">
             <p className="font-semibold">{t("عندك ملف Excel أو CSV؟")}</p>
@@ -405,7 +405,7 @@ function ImportLegacyPage() {
             </div>
           )}
           {!reconPassed(plan) && failed.length > 0 && (
-            <p className="text-center text-xs text-destructive">{t("راجع الأرصدة غير المتطابقة أولاً أو ابعتلنا الملف.")}</p>
+            <p className="text-center text-xs text-destructive">{t("راجع الأرصدة اللي مش متطابقة الأول أو ابعتلنا الملف.")}</p>
           )}
           {/* **الزرار مقفول وليه سبب**: ملف فيه عملاء/أصناف بس (مفيش فواتير ولا سندات) كان
               بيسيب الزرار مقفول من غير كلمة (١٨ ديسمبر ٢٠٢٦). */}

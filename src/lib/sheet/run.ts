@@ -16,8 +16,7 @@ type Rpc = (
   args: Record<string, unknown>,
 ) => Promise<{ data: unknown; error: { message?: string; code?: string } | null }>;
 
-const MISSING_FUNCTION =
-  "الاستيراد محتاج ملف SQL اسمه import_master_data يتشغّل مرة واحدة على قاعدة البيانات. اطلبه من الدعم الفني وشغّله في محرر SQL، وبعدها الاستيراد هيشتغل على طول.";
+const MISSING_FUNCTION = "الاستيراد لسه مش جاهز — كلّم الدعم.";
 
 /**
  * تنفيذ الخطة في القاعدة: كل الصفوف في نداء واحد، والقاعدة بتسجلهم في عملية واحدة —

@@ -388,7 +388,7 @@ function ProductsPageBody() {
         toast.success(t("تم العثور على: {name}", { name: match.name }), { action: { label: t("تعديل"), onClick: () => openEdit(match) } });
       } else {
         setSearch(code);
-        toast(t("لا يوجد صنف بالباركود {code}", { code: code }), { action: { label: t("إضافة"), onClick: () => openNew(code) } });
+        toast(t("مفيش صنف بالباركود {code}", { code: code }), { action: { label: t("إضافة"), onClick: () => openNew(code) } });
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -572,9 +572,9 @@ function ProductsPageBody() {
           {costFill.status === "running"
             ? t("بنود قديمة من غير تكلفة بتتظبط في الخلفية…")
             : costFill.status === "missing"
-              ? t("تصليح التكلفة محتاج ملف SQL يتشغّل على قاعدة البيانات — لحد ما يتشغّل، سعر الشراء اللي بتسجّله مش هيوصل للبنود القديمة")
+              ? t("تصليح التكلفة لسه مش جاهز — كلّم الدعم. لحد ما يجهز، سعر الشراء اللي بتسجّله مش هيوصل للبنود القديمة")
               : costFill.status === "stuck"
-                ? t("{n} بند قديم من غير تكلفة — الأصناف دي مش مسجّل عليها سعر شراء ولا ليها فاتورة شراء، سجّل سعرها وهياخدوه في التصليح اللي بعده", { n: String(costFill.remaining) })
+                ? t("{n} أصناف قديمة من غير تكلفة — مش مسجّل عليها سعر شراء ولا ليها فاتورة شراء، سجّل سعرها وهياخدوه في التصليح اللي بعده", { n: String(costFill.remaining) })
                 : t("{n} بند قديم لسه من غير تكلفة — التصليح هيكمّل لوحده أول ما النت يرجع", { n: String(costFill.remaining) })}
         </div>
       )}
@@ -611,7 +611,9 @@ function ProductsPageBody() {
           <FolderPlus className="inline size-3.5" /> {t("قسم")}
         </button>
       </div>
-      <div className="mt-3 space-y-2">
+      {/* **آخر كارت مش تحت شريط التنقّل** (٢٣ ديسمبر ٢٠٢٦): القايمة كانت بتخلص عند الشريط السفلي،
+          فآخر صنف كان بيتقطع وما بيتضغطش. pb-24 مساحة الشريط. */}
+      <div className="mt-3 space-y-2 pb-24">
         {windowOf(shown, shownCount).map((p) => {
           const alert = stockAlert(p);
           return (
@@ -644,8 +646,17 @@ function ProductsPageBody() {
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  {t("سعر البيع:")} <Money value={p.sale_price} settings={settings} />
-                  {showCost && <>  {t("• الشراء:")} <Money value={p.cost_price} settings={settings} /></>}
+                  {/* **صفر مش سعر** (٢٣ ديسمبر ٢٠٢٦): «سعر البيع: 0 ج.م» بيتقري «مجاني»، وفيه بانر
+                      فوق بيقول إن فيه أصناف من غير تكلفة — فالبرنامج عارف إنه ناقص. */}
+                  {t("سعر البيع:")}{" "}
+                  {Number(p.sale_price) > 0 ? <Money value={p.sale_price} settings={settings} /> : t("من غير سعر")}
+                  {showCost && (
+                    <>
+                      {"  "}
+                      {t("• الشراء:")}{" "}
+                      {Number(p.cost_price) > 0 ? <Money value={p.cost_price} settings={settings} /> : t("من غير سعر")}
+                    </>
+                  )}
                 </p>
                 <p className={`text-xs ${alert ? "font-bold text-destructive" : "text-muted-foreground"}`}>
                   
@@ -670,7 +681,15 @@ function ProductsPageBody() {
                     {isStopped(p) ? <RotateCcw className="text-primary" /> : <Ban className="text-muted-foreground" />}
                   </Button>
                   <Button variant="ghost" size="icon" aria-label={t("تعديل")} onClick={() => openEdit(p)}><Pencil className="text-info" /></Button>
-                  <Button variant="ghost" size="icon" aria-label={t("حذف")} onClick={() => (Number(p.qty) !== 0 ? setStockedDelete(p) : setToDelete(p))}><Trash2 className="text-destructive" /></Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={t("حذف {name}", { name: p.name })}
+                    title={t("حذف {name}", { name: p.name })}
+                    onClick={() => (Number(p.qty) !== 0 ? setStockedDelete(p) : setToDelete(p))}
+                  >
+                    <Trash2 className="text-destructive" />
+                  </Button>
                 </>
               )}
             </div>
@@ -687,7 +706,7 @@ function ProductsPageBody() {
           ) : presence.downloading ? (
             <ListDownloading what={t("الأصناف")} />
           ) : (
-            <EmptyState>{t("لا توجد أصناف — أضف أول صنف")}</EmptyState>
+            <EmptyState>{t("مفيش أصناف — ضيف أول صنف")}</EmptyState>
           ))}
       </div>
 

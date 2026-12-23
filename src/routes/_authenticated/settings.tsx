@@ -110,8 +110,8 @@ import { userMessage } from "@/lib/user-error";
 import { supabase } from "@/integrations/supabase/client";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
-import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
-import { formatMoney, formatDateLong, formatDateTime } from "@/lib/format";
+import { CURRENCY_CODES, currencyName, defaultCurrencySymbol, codeForSymbol } from "@/lib/currencies";
+import { formatDateLong, formatDateTime } from "@/lib/format";
 import { buildInfo, buildTimeLabel } from "@/lib/build-info";
 import { FACEBOOK_PAGE_URL } from "@/lib/about";
 import { NumberField } from "@/components/app/NumberField";
@@ -173,7 +173,8 @@ const SECTIONS = [
   {
     key: "account",
     title: "حسابك",
-    sub: "اربط بريدك عشان بياناتك ما تضيعش",
+    // «اربط بريدك» تحت بريد مربوط بالفعل تناقض؛ الوصف بيقول اللي جواه بدل ما يطلب حاجة.
+    sub: "البريد والجهاز",
     icon: UserCog,
     tile: "bg-tile-2",
   },
@@ -199,13 +200,8 @@ const SECTIONS = [
     tile: "bg-tile-5",
   },
   { key: "security", title: "الأمان", sub: "قفل البرنامج برقم سري", icon: Lock, tile: "bg-tile-7" },
-  {
-    key: "perf",
-    title: "قياسات التنقل",
-    sub: "زمن فتح كل شاشة على الموبايل ده",
-    icon: Gauge,
-    tile: "bg-tile-5",
-  },
+  // **«قياسات التنقل» مش مكانها إعدادات التاجر** (٢٣ ديسمبر ٢٠٢٦): أداة قياس بتلخبطه. الشاشة
+  // نفسها لسه على مسارها للمطوّر، بس مفيش مربع بيوصلها من الإعدادات.
   {
     // **مربع لوحده على الشبكة الرئيسية** (٢٠ ديسمبر ٢٠٢٦، مينا: البرنامج بيقفل وهو بيكتب). اللي
     // بيقول «البرنامج بيقفل» لازم يلاقي السجل في ضغطة واحدة، مش جوّا «عام» ولا «الدعم».
@@ -699,7 +695,7 @@ function SettingsPageBody() {
   // على الجهاز مش على السيرفر: بيتحفظ في localStorage وقت الخروج من الخانة.
   const [phone, setPhone] = useState(s.phone ?? "");
   const [address, setAddress] = useState(s.address ?? "");
-  const [currencyCode, setCurrencyCode] = useState(s.currency_code ?? "");
+  const [currencyCode, setCurrencyCode] = useState(s.currency_code ?? codeForSymbol(s.currency ?? ""));
   const [currency, setCurrency] = useState(s.currency ?? "");
   const [countryCode, setCountryCode] = useState(s.whatsapp_country_code ?? "20");
   const [footer, setFooter] = useState(s.invoice_footer ?? "");
@@ -1109,7 +1105,7 @@ function SettingsPageBody() {
               <Field label={t("نوع العملة")}>
                 <Select value={currencyCode} onValueChange={pickCurrency}>
                   <SelectTrigger aria-label={t("نوع العملة")}>
-                    <SelectValue placeholder={t("اختر العملة")} />
+                    <SelectValue placeholder={t("اختار العملة")} />
                   </SelectTrigger>
                   <SelectContent className="max-h-80">
                     {CURRENCY_CODES.map((c) => (
@@ -1134,7 +1130,7 @@ function SettingsPageBody() {
                 </Field>
                 <Field label={t("مثال")}>
                   <p className="flex h-10 items-center rounded-md bg-secondary px-3 text-sm font-semibold">
-                    {formatMoney(1250.5)} {currency}
+                    1,250.50 {currency}
                   </p>
                 </Field>
               </div>
@@ -1373,7 +1369,7 @@ function SettingsPageBody() {
                 to="/price-lists"
                 className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary"
               >
-                <Tag className="size-3.5" /> {t("قوايم الأسعار وأسعار الأصناف")}
+                <Tag className="size-3.5" /> {t("قوائم الأسعار وأسعار الأصناف")}
               </Link>
             </Section>
 
@@ -1392,7 +1388,7 @@ function SettingsPageBody() {
             <Section
               icon={<Printer className="size-5 text-info" />}
               title={t("الطباعة")}
-              hint={t("مقاس الورق للطباعة وملفات PDF (يُحفظ على هذا الجهاز)")}
+              hint={t("مقاس الورق للطباعة وملفات PDF (بيتحفظ على الجهاز ده)")}
             >
               <div className="grid grid-cols-3 gap-2">
                 {PAPERS.map((p) => (
@@ -1811,7 +1807,7 @@ function SettingsPageBody() {
         title={t("حذف حسابي نهائياً")}
         warnings={DELETE_ACCOUNT_WARNINGS}
         word={DELETE_ACCOUNT_WORD}
-        confirmLabel={t("احذف حسابي نهائياً")}
+        confirmLabel={t("امسح حسابي خالص")}
         onConfirm={async () => {
           // نسخة على الجهاز قبل الحذف، ومخزنها مختلف عن مخزن البيانات — ما بتتمسحش مع الحساب.
           const made = await backupFile();

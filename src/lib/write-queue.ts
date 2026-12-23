@@ -171,7 +171,7 @@ export type QueuedWrite = WriteOp & {
 
 /**
  * الحركات اللي مالهاش `companyId` بتتعلّم `legacyScope` قبل ما تتفرج عليها الشاشة أو تتبعت.
- * دالة نقية: ما بتغيّرش اللي في التخزين، بترجّع قايمة جديدة.
+ * دالة نقية: ما بتغيّرش اللي في التخزين، بترجّع قائمة جديدة.
  */
 export function markLegacyScope(list: QueuedWrite[]): QueuedWrite[] {
   return list.map((w) => (w.companyId ? w : { ...w, legacyScope: true }));

@@ -1810,7 +1810,7 @@ function NewInvoice() {
       if (match) {
         addProduct(match);
         toast.success(t("أُضيف: {name}", { name: match.name }));
-      } else toast.error(t("لا يوجد صنف بهذا الباركود: {code}", { code: code }));
+      } else toast.error(t("مفيش صنف بالباركود ده: {code}", { code: code }));
     },
     [products, addProduct],
   );
@@ -2258,7 +2258,7 @@ function NewInvoice() {
 
   const doPrint = async () => {
     if (items.length === 0) {
-      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      toast.error(t("ضيف صنف واحد على الأقل"));
       return;
     }
     if (!(await unsavedPrintOk())) return;
@@ -2282,7 +2282,7 @@ function NewInvoice() {
 
   const doPdf = async () => {
     if (items.length === 0) {
-      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      toast.error(t("ضيف صنف واحد على الأقل"));
       return;
     }
     if (!(await unsavedPrintOk())) return;
@@ -2417,7 +2417,7 @@ function NewInvoice() {
     // move, so the stored split stays as it is.
     let editedParts: ReturnType<typeof partsAfterPaidChange>;
     if (items.length === 0) {
-      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      toast.error(t("ضيف صنف واحد على الأقل"));
       return;
     }
     // A standalone purchase return has no original invoice to take a price from, so a line whose
@@ -2440,14 +2440,14 @@ function NewInvoice() {
     {
       const who = resolveSaveParty({ noParty, partyId: savePartyId, name, parties });
       if (who.kind === "empty") {
-        toast.error(isPurchase ? t("اكتب اسم المورد أولاً") : t("اكتب اسم العميل أولاً"));
+        toast.error(isPurchase ? t("اكتب اسم المورد الأول") : t("اكتب اسم العميل الأول"));
         return;
       }
       if (who.kind === "missing") {
         const word = isPurchase ? t("مورد") : t("عميل");
         const add = await askConfirm({
           message: t("«{name}» مش في قايمة {word} اللي على الجهاز. أضيفه ك{word} جديد وأكمّل الحفظ؟", { name, word }),
-          confirmLabel: t("أضف وأكمل"),
+          confirmLabel: t("ضيف وكمّل"),
           cancelLabel: t("رجوع"),
         });
         if (!add) {
@@ -2509,7 +2509,7 @@ function NewInvoice() {
       return;
     }
     if (items.some((it) => !(it.qty > 0))) {
-      toast.error(t("الكمية يجب أن تكون أكبر من صفر"));
+      toast.error(t("الكمية لازم تكون أكبر من صفر"));
       return;
     }
     // A free line the promotion added by itself is not a price he forgot to type: asking about it
@@ -2865,7 +2865,7 @@ function NewInvoice() {
             return;
           }
           toast.success(
-            isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
+            isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
           );
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
@@ -3723,7 +3723,7 @@ function NewInvoice() {
             />
           </div>
           <Button type="submit" className="gbtn h-11 gap-1 px-4" disabled={!productSearch.trim()}>
-            <Plus className="size-5" /> {t("اضف")}
+            <Plus className="size-5" /> {t("ضيف")}
           </Button>
         </div>
       </form>
@@ -3900,7 +3900,7 @@ function NewInvoice() {
                   )}
                   {nxt && (
                     <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">
-                      {t("أضف {n} كمان وتاخد عرض", { n: formatQty(nxt.missing) })}
+                      {t("ضيف {n} كمان وتاخد عرض", { n: formatQty(nxt.missing) })}
                     </p>
                   )}
                   {costWarn && (
@@ -3989,7 +3989,7 @@ function NewInvoice() {
           {items.length === 0 && (
             <tr>
               <td colSpan={5} className="py-6 text-sm text-muted-foreground">
-                {t("أضف أصنافا للفاتورة")}
+                {t("ضيف أصناف للفاتورة")}
               </td>
             </tr>
           )}
@@ -4617,7 +4617,7 @@ function NewInvoice() {
                         setPaidSplit(paidSplit.filter((_, j) => j !== i));
                       }}
                     >
-                      {t("احذف")}
+                      {t("امسح")}
                     </button>
                   </div>
                 ))}

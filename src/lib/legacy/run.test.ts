@@ -112,9 +112,10 @@ describe("runImport commits one staged chunk at a time", () => {
     expect(upserts.length).toBe(uploadsAfterFirst);
   });
 
-  it("tells the user to run the new SQL when the chunk function does not exist", async () => {
+  it("says the import is not ready yet when the chunk function does not exist", async () => {
     failOn = { target: "products", seq: 0, error: { code: "PGRST202", message: "Could not find the function public.commit_legacy_chunk" } };
-    await expect(runImport(plan(), "co-1", "k", () => {})).rejects.toThrow(/ملف الـ SQL الجديد/);
+    // اسم الدالة بقى في الكونسول؛ اللي على الشاشة جملة واحدة مفهومة.
+    await expect(runImport(plan(), "co-1", "k", () => {})).rejects.toThrow(/كلّم الدعم/);
   });
 
   it("drops the saved position and says so when the server holds fewer invoices than planned", async () => {

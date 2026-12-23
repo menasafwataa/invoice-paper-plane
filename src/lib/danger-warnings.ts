@@ -36,4 +36,4 @@ export const DELETE_ACCOUNT_WARNINGS: string[] = [
   "قبل الحذف بيتعمل نسخة احتياطية على الموبايل، والنسخة دي مش بتتمسح مع الحساب.",
   "بعد الحذف مفيش استرجاع من الدعم. لو مش متأكد، اعمل نسخة احتياطية واقفل الشاشة.",
 ];
-export const DELETE_ACCOUNT_WORD = "احذف حسابي";
+export const DELETE_ACCOUNT_WORD = "امسح حسابي";

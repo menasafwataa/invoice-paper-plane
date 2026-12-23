@@ -366,7 +366,9 @@ describe("سجل الحركة والإشعارات في الاسترجاع", () 
     missingSteps = ["restore_logs"];
     const file = { activity_log: [{ action: "create", entity: "invoices", created_at: new Date(T0).toISOString() }] };
     const result = await restoreBackup(file);
-    expect(result.errors["activity_log"]).toContain("restore_logs");
+    // اسم الدالة بقى في الكونسول؛ اللي على الشاشة جملة عربي مفيهاش اسم دالة (٢٣ ديسمبر ٢٠٢٦).
+    expect(result.errors["activity_log"]).toContain("مش متجهز");
+    expect(result.errors["activity_log"]).not.toContain("restore_logs");
     expect(restoreIsClean(result)).toBe(false);
     expect(restoreLosses(result).map((l) => l.table)).toContain("activity_log");
   });

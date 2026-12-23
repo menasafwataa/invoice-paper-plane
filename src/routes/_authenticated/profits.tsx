@@ -303,7 +303,7 @@ function ProfitsLoaded() {
               <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={v.profit} settings={settings} /></span>
             </div>
           ))}
-        {(tab === "items" ? items : customers).length === 0 && <EmptyState>{t("لا توجد مبيعات في هذه الفترة")}</EmptyState>}
+        {(tab === "items" ? items : customers).length === 0 && <EmptyState>{t("مفيش مبيعات في الفترة دي")}</EmptyState>}
       </div>
     </div>
   );

@@ -286,7 +286,7 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
           }, target.active ? t("اتفتح الحساب") : t("اتقفل الحساب"));
         }}
       />
-      <ConfirmDialog open={!!toTransfer} onOpenChange={(o) => !o && setToTransfer(null)} title={t("نقل الملكية")} description={t("ستصبح مديراً وينتقل دور المالك لهذا العضو. لا يمكنك التراجع بنفسك.")} confirmLabel={t("نقل")} onConfirm={() => toTransfer && run(() => transferOwnership(toTransfer), t("تم نقل الملكية"))} />
+      <ConfirmDialog open={!!toTransfer} onOpenChange={(o) => !o && setToTransfer(null)} title={t("نقل الملكية")} description={t("هتبقى مدير، ودور المالك هينتقل للعضو ده. مش هتقدر ترجّعها بنفسك.")} confirmLabel={t("نقل")} onConfirm={() => toTransfer && run(() => transferOwnership(toTransfer), t("تم نقل الملكية"))} />
     </section>
   );
 }

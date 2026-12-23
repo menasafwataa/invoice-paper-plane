@@ -573,7 +573,7 @@ function ReportsBody() {
         <div className="mt-2 grid grid-cols-2 gap-2.5">
           <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
             <Lock className="size-5 text-muted-foreground" />
-            <p className="mt-1.5 text-xs text-muted-foreground">{t("المنتج الأكثر ربحاً")}</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("الصنف الأكثر ربحاً")}</p>
             <p className="text-sm font-bold text-muted-foreground">{t("اتفتح بالتفعيل")}</p>
             <p className="mt-0.5 text-[11px] text-primary">{t("50 جنيه في الشهر")}</p>
           </Link>
@@ -588,11 +588,11 @@ function ReportsBody() {
       {!isPurchaseReport && profitUnlocked && (
       <div className="mt-2 grid grid-cols-2 gap-2.5">
         {unknownItems > 0 ? (
-          <UnknownProfitCard label={t("المنتج الأكثر ربحاً")} lines={unknownItems} search={uncostedSearch} />
+          <UnknownProfitCard label={t("الصنف الأكثر ربحاً")} lines={unknownItems} search={uncostedSearch} />
         ) : (
           <Link to="/profit-rank" search={{ kind: "item", ...rankSearch }} className="block rounded-xl border border-border bg-card p-3.5 shadow-card">
             <Trophy className="size-5 text-success" />
-            <p className="mt-1.5 text-xs text-muted-foreground">{t("المنتج الأكثر ربحاً")}</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("الصنف الأكثر ربحاً")}</p>
             {top.item ? (
               <>
                 <p className="truncate text-sm font-bold">{top.item.name}</p>
@@ -797,7 +797,7 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
           ))}
         </ul>
       ) : (
-        <p className="mt-2 text-xs text-success">{t("ممتاز — لا توجد أصناف راكدة في هذه الفترة")}</p>
+        <p className="mt-2 text-xs text-success">{t("تمام — مفيش أصناف راكدة في الفترة دي")}</p>
       )}
     </div>
   );

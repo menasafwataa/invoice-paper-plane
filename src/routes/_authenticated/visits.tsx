@@ -244,7 +244,7 @@ function VisitsBody() {
             </div>
             {includesToday && (
               <Button size="sm" variant="info" disabled={busy === c.id} onClick={() => mark(c.id, c.name)}>
-                <MapPinCheck className="size-4" /> {t("تمت الزيارة")}
+                <MapPinCheck className="size-4" /> {t("سجّل زيارة")}
               </Button>
             )}
           </div>

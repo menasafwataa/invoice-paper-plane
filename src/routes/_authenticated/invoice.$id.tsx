@@ -518,7 +518,7 @@ function InvoiceDetail() {
     } catch (e) {
       const msg = (e as Error)?.message ?? "";
       if (msg.includes("has returns")) {
-        toast.error(t("لا يمكن حذف فاتورة لها مرتجعات — احذف المرتجعات أولاً"));
+        toast.error(t("مش ممكن تمسح فاتورة ليها مرتجعات — امسح المرتجعات الأول"));
       } else if (isNetworkFailure(e)) {
         toast.error(t(NEEDS_CONNECTION));
       } else {
@@ -538,7 +538,7 @@ function InvoiceDetail() {
   const returnsLine = hasReturns
     ? ` ${t("عليها {n} مرتجع — هيتمسحوا معاها كمان.", { n: String(returns.length + queuedReturns.length) })}`
     : "";
-  const deleteText = `${t("سيتم حذف الفاتورة نهائياً وإرجاع كمياتها للمخزون")}.${returnsLine} ${t("أي سند دفع أو قبض مسجل عليها هيفضل زي ما هو")} — ${t("احذفه من التحصيلات لو كان بالخطأ")}. ${t("هل أنت متأكد؟")}`;
+  const deleteText = `${t("الفاتورة هتتحذف خالص وكمياتها هترجع للمخزون")}.${returnsLine} ${t("أي سند دفع أو قبض مسجل عليها هيفضل زي ما هو")} — ${t("امسحه من التحصيلات لو كان بالغلط")}. ${t("هل أنت متأكد؟")}`;
 
   /**
    * The account lines for a PDF, a share or a print. The screen leaves the balance off while any of
@@ -651,7 +651,7 @@ function InvoiceDetail() {
       const pb = await balanceForPaper();
       if (!pb) return;
       const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
-      if (result === "shared") toast.success(t("اختر واتساب من قائمة المشاركة"));
+      if (result === "shared") toast.success(t("اختار واتساب من قايمة المشاركة"));
       if (result === "shared" || result === "downloaded") noteOnPaper();
       if (result === "downloaded") {
         toast.success(t("تم تنزيل ملف الفاتورة — سنفتح واتساب لإرفاقه"));
