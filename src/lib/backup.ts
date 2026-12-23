@@ -163,6 +163,87 @@ export async function branchesFromDevice(userId?: string | null): Promise<unknow
 }
 
 /** What the device itself can supply for a table, or undefined when it has nothing. */
+
+/**
+ * **الطابور فوق الجداول** (٢٣ ديسمبر ٢٠٢٦، ٣٠٢).
+ *
+ * البرنامج محلي بالكامل: مفيش سيرفر يفضّي الطابور، فالكتابة بتفضل في `owrites-v1` / `oqueue-v2` والجداول
+ * المحفوظة بتفضل فاضية. النسخة كانت بتقرا الجداول بس، فطلعت ١ سجل (`branches`) وفاضية من الأصناف
+ * والعملاء والفواتير — نسخة تطمّن ومش بتأمّن. هنا الطابور بيتقرا ويتراكم فوق الجداول (بإزالة التكرار
+ * بالـ`id`)، من غير أي كتابة ومن غير أي لمس لمسار الحفظ.
+ */
+function queueRowsFor(table: string, uid: string | undefined): unknown[] {
+  if (!uid) return [];
+  try {
+    if (table === "invoices" || table === "invoice_items") {
+      const queue = readQueue(uid);
+      const rows: unknown[] = [];
+      for (const q of queue) {
+        if (!q?.invoice || q.invoiceSent) continue;
+        const header = {
+          id: q.localId,
+          ...q.invoice,
+          created_at: q.invoice.created_at ?? new Date(q.createdAt).toISOString(),
+        } as Record<string, unknown>;
+        if (table === "invoices") rows.push(header);
+        else for (const it of q.items ?? []) rows.push({ ...it, invoice_id: q.localId });
+      }
+      return rows;
+    }
+    const writes = readWrites(uid);
+    if (table === "products") {
+      return writes
+        .filter((w) => w.op === "product")
+        .map((w) => {
+          const a = w.args as { id?: string | null; payload?: Record<string, unknown> };
+          return { ...(a.payload ?? {}), id: a.id ?? w.clientId, created_at: new Date(w.createdAt).toISOString() };
+        });
+    }
+    if (table === "customers" || table === "suppliers") {
+      const kind = table === "customers" ? "customers" : "suppliers";
+      return writes
+        .filter((w) => w.op === "party" && (w.args as { kind?: string }).kind === kind)
+        .map((w) => {
+          const a = w.args as { id?: string | null; payload?: Record<string, unknown> };
+          return {
+            ...(a.payload ?? {}),
+            id: a.id ?? w.clientId,
+            party_type: table === "customers" ? "customer" : "supplier",
+            created_at: new Date(w.createdAt).toISOString(),
+          };
+        });
+    }
+    if (table === "payments") {
+      return writes
+        .filter((w) => w.op === "payment")
+        .map((w) => ({ ...((w.args as { payload?: Record<string, unknown> }).payload ?? {}), id: (w.args as { id?: string }).id ?? w.clientId }));
+    }
+    if (table === "expenses") {
+      return writes
+        .filter((w) => w.op === "expense")
+        .map((w) => ({ ...((w.args as { payload?: Record<string, unknown> }).payload ?? {}), id: (w.args as { id?: string }).id ?? w.clientId }));
+    }
+  } catch {
+    // طابور مش مقروء = مفيش صفوف زيادة؛ الجداول المحفوظة هي اللي بتتحفظ.
+    return [];
+  }
+  return [];
+}
+
+/** صفوف الجدول + صفوف الطابور، بلا تكرار (الطابور يكسب لأنه الأحدث). */
+function mergeRows(table: string, saved: unknown[] | undefined, uid: string | undefined): unknown[] | undefined {
+  const queued = queueRowsFor(table, uid);
+  if (queued.length === 0) return saved;
+  const byId = new Map<string, unknown>();
+  const key = (r: unknown, i: number) => {
+    const id = (r as { id?: unknown })?.id;
+    return typeof id === "string" && id ? id : `#${i}`;
+  };
+  (saved ?? []).forEach((r, i) => byId.set(key(r, i), r));
+  queued.forEach((r, i) => byId.set(key(r, i), r));
+  return [...byId.values()];
+}
+
 async function deviceRows(table: string): Promise<unknown[] | undefined> {
   /**
    * **مفتاح الجهاز لازم** (٢٣ ديسمبر ٢٠٢٦، ٣٠٢): `readOfflineEntry` من غير معرّف المستخدم بتقرا نطاق
@@ -174,7 +255,8 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     // The whole list first: it is the one the app mirrors for every invoice, so a backup taken
     // offline holds the paper as it is, not only the invoices someone happened to open.
     const all = await readOfflineEntry<unknown>("invoice_items", uid);
-    if (Array.isArray(all) && all.length) return all;
+    const merged = mergeRows("invoice_items", Array.isArray(all) ? all : undefined, uid);
+    if (merged && merged.length) return merged;
     const mirror = await readLinesMirror();
     if (!mirror) return undefined;
     // Lines are kept only for the invoices that were opened; the mirror holds them with their invoice.
@@ -191,9 +273,9 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
   const key = DEVICE_COPIES[table];
   if (!key) return undefined;
   const rows = await readOfflineEntry<unknown>(key, uid);
-  if (Array.isArray(rows)) return rows;
-  if (rows && typeof rows === "object") return [rows];
-  return undefined;
+  const base = Array.isArray(rows) ? rows : rows && typeof rows === "object" ? [rows] : undefined;
+  const merged = mergeRows(table, base, uid);
+  return merged && merged.length ? merged : undefined;
 }
 
 function missingTable(message: string): boolean {
