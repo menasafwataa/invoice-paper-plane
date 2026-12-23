@@ -23,7 +23,7 @@ import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
 import { currentUserId } from "@/lib/session";
 import { writeOrQueueAll } from "@/lib/write-queue";
-import { moneyWithCurrency, currencyOf, formatQty, formatDate, round2, arabicCount } from "@/lib/format";
+import { moneyWithCurrency, currencyOf, formatQty, formatDate, formatTime, round2, arabicCount } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { getPaper } from "@/lib/print-settings";
@@ -429,7 +429,9 @@ function InventoryBody() {
     // نفس صفوف الشاشة (وإلا الواتساب يقول رقم الورقة والقايمة رقم تاني).
     const total = round2(filtered.reduce((sum, p) => sum + round2(Number(p.qty) * Number(p.cost_price)), 0));
     openWhatsapp(
-      `${t("تقرير المخزون")} — ${settings.store_name}\n${t("التاريخ")}: ${formatDate(new Date().toISOString())}\n------------------------\n` +
+      // اسم المحل + التاريخ + الوقت: اللي بيستلم الرسالة على واتساب مش عارف هي عن أنهي محل ولا إمتى
+      // (٢٣ ديسمبر ٢٠٢٦). والساعة بتوقيت القاهرة زي باقي البرنامج.
+      `${t("تقرير المخزون")} — ${settings.store_name}\n${t("التاريخ")}: ${formatDate(new Date().toISOString())} · ${formatTime(new Date().toISOString())}\n------------------------\n` +
         filtered.map((p) => `${p.name}: ${formatQty(Number(p.qty))} ${p.unit}`).join("\n") +
         `\n------------------------\n${t("عدد الأصناف")}: ${filtered.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}` +
         notesText(paperNotes),

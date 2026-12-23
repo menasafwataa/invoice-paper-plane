@@ -62,15 +62,26 @@ const needsReference = (method: string) => method === "شيك" || method === "ت
  * mirror, money out to him or money back from him.
  */
 function voucherChoices(partyType: PartyType): Array<{ dir: PaymentDirection; label: string }> {
+  // **كلام واحد في المودال** (٢٣ ديسمبر ٢٠٢٦): العنوان كان «سند صرف للعميل» وجوّه «تحصيل من العميل»،
+  // فالمستخدم بيقرا حاجتين متضادتين في نفس الشاشة. الاتجاه المحاسبي ما اتغيّرش — الكلام بس بقى
+  // بيقول اللي حصل: «دفعت للعميل» / «قبضت من العميل». «تحصيل» مكانه سند القبض.
   return partyType === "customer"
     ? [
-        { dir: "in", label: "تحصيل من العميل" },
-        { dir: "out", label: "إضافة مبلغ على العميل" },
+        { dir: "in", label: "قبضت من العميل" },
+        { dir: "out", label: "دفعت للعميل" },
       ]
     : [
-        { dir: "out", label: "صرف للمورد" },
-        { dir: "in", label: "تحصيل من المورد" },
+        { dir: "out", label: "دفعت للمورد" },
+        { dir: "in", label: "قبضت من المورد" },
       ];
+}
+
+/** اللي بيحصل في الرصيد بعد السند، بكلمة واحدة تحت العنوان — بدل ما المستخدم يستنتجه. */
+function voucherEffectText(partyType: PartyType, dir: PaymentDirection): string {
+  if (partyType === "customer") {
+    return dir === "out" ? "المبلغ ده هيتضاف على اللي عليه." : "المبلغ ده هينقص من اللي عليه.";
+  }
+  return dir === "out" ? "المبلغ ده هينقص من اللي له." : "المبلغ ده هيتضاف على اللي له.";
 }
 
 /**
@@ -782,11 +793,6 @@ function StatementBody() {
         <label className="space-y-1 text-xs text-muted-foreground">{t("إلى تاريخ")}<DateField value={to} onChange={setTo} /></label>
         {(from || to) && <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); }}>{t("كل الفترات")}</Button>}
       </div>
-      {pendingHere.size > 0 && (
-        <p className="mt-3 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-center text-xs font-bold text-warning">
-          {t("فيه {n} مستند على الجهاز لسه ما اترفعش — الرقم شاملهم.", { n: String(pendingHere.size) })}
-        </p>
-      )}
       <div className="mt-3 grid grid-cols-1 gap-2">
         {voucherButtons(partyType).map((choice) => (
           <Button
@@ -802,6 +808,12 @@ function StatementBody() {
           </Button>
         ))}
       </div>
+      {/* مكان التنبيه: تحت أزرار السند، مش فوقها — كان بيبان كأنه تحذير على زرار «سند قبض». */}
+      {pendingHere.size > 0 && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-center text-xs font-bold text-warning">
+          {t("فيه {n} مستند على الجهاز لسه ما اترفعش — الرقم شاملهم.", { n: String(pendingHere.size) })}
+        </p>
+      )}
       <div className="mt-2 grid grid-cols-3 gap-2">
         <Button className="h-14 flex-col gap-1 text-xs" onClick={() => void (getPaper() === "a4" ? printDoc(html(), { text: text() }) : printDocPages(pagesHtml(), { text: text() }))}><Printer />  {t("طباعة")}</Button>
         <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={() => void pdf()} disabled={pdfBusy}><FileDown /> PDF</Button>
@@ -939,6 +951,7 @@ function StatementBody() {
                 </button>
               ))}
             </div>
+            <p className="text-[11px] text-muted-foreground">{t(voucherEffectText(partyType, dir))}</p>
             <div className="space-y-1">
               <span className="text-xs font-bold text-muted-foreground">{t("على فاتورة (اختياري)")}</span>
               <Select value={invoiceId ?? "none"} onValueChange={(v) => setInvoiceId(v === "none" ? null : v)}>

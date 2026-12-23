@@ -656,6 +656,11 @@ const RECEIPT_TABLE_CSS = `<style>
   /* **السطر ما ينقسمش بين ورقتين** (٢٣ ديسمبر ٢٠٢٦): كشف الحساب على A4 كان بيقسم السطر نصين،
      وسطر التاريخ بيطلع لوحده في أول ورقة تانية. الفاتورة كان عندها الحماية دي، والكشف لأ. */
   .rc tr{break-inside:avoid;page-break-inside:avoid}
+  /* المستند كله بيلف في صف واحد في `table.sheet`، فالصف ده لازم يسمح بالقطع وإلا الحماية اللي تحته
+     بتتلغي. الصفوف الداخلية (كشف الحساب، تقرير المخزون) هي اللي ما تنقسمش. */
+  .rc table.sheet>tbody>tr{break-inside:auto;page-break-inside:auto}
+  .rc table.items>tbody>tr,.rc table.items>tbody>tr>td{break-inside:avoid;page-break-inside:avoid}
+  .rc .note{break-inside:avoid;page-break-inside:avoid}
   .rc table.acc{break-inside:avoid;page-break-inside:avoid}
   .rc .ft{break-inside:avoid;page-break-inside:avoid}
   /* رأس المستند بيتكرر أعلى كل ورقة: المستند كله بيلف في جدول، والـthead بيطبع في كل صفحة. */
