@@ -519,7 +519,27 @@ function InvoicesPage() {
             <span className={`text-lg font-bold ${moneyTone(Number(inv.total), Number(inv.total) < 0 ? "text-destructive" : "text-primary")}`}><Money value={inv.total} settings={settings} /></span>
           </Link>
         )))}
-        {sorted.length === 0 && (notLoaded ? (
+        {sorted.length === 0 && (s ? (
+          /**
+           * **بحث مش لاقي حاجة ما يعلّقش الشاشة** (٢٣ ديسمبر ٢٠٢٦): لو الصفحة الأولى لسه ما وصلتش
+           * والشاشة كانت بتفضل على «بيجيب الفواتير...» للأبد حتى مع بحث مكتوب. البحث ليه نتيجة
+           * معروفة (صفر) فبتتقال، ومعاها زرار يمسحه.
+           */
+          <div className="py-8 text-center">
+            <p className="text-sm text-muted-foreground">{t("مفيش نتايج للبحث ده")}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={() => {
+                setSearchInput("");
+                setSearch("");
+              }}
+            >
+              {t("مسح البحث")}
+            </Button>
+          </div>
+        ) : notLoaded ? (
           <NotLoadedState what={t("الفواتير")} queryKey={["invoices_page"]} />
         ) : firstPage === undefined ? (
           // Still reading the copy on the device: "no invoices" here would be a guess, and a wrong one.

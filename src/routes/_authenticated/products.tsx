@@ -707,6 +707,21 @@ function ProductsPageBody() {
             <NotLoadedState what={t("الأصناف")} queryKey={["products"]} />
           ) : presence.downloading ? (
             <ListDownloading what={t("الأصناف")} />
+          ) : search.trim() ? (
+            <div className="py-6 text-center">
+              <p className="text-sm text-muted-foreground">{t("مفيش نتايج للبحث ده")}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => {
+                  setSearchInput("");
+                  setSearch("");
+                }}
+              >
+                {t("مسح البحث")}
+              </Button>
+            </div>
           ) : (
             <EmptyState>{t("مفيش أصناف — ضيف أول صنف")}</EmptyState>
           ))}

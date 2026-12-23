@@ -973,6 +973,26 @@ function PartiesBody() {
             // لسه بتنزّل: ما نقولش «مفيش بيانات» ولا «أضف أول عميل» — ده اللي كان بيخلي اللي حفظ
             // عميل دلوقتي يفتكر البرنامج ضيّعه.
             <ListDownloading what={isSupplier ? t("الموردين") : t("العملاء")} />
+          ) : search.trim() ? (
+            /**
+             * **«مفيش نتايج» مش «مفيش بيانات»** (٢٣ ديسمبر ٢٠٢٦): بحث مش لاقي حاجة كان بيقول
+             * «مفيش بيانات — ضيف أول …» وهو عنده بيانات. ده بيكسّر ثقة المستخدم في البرنامج نفسه:
+             * يفتكر شغله ضاع. البحث ليه جملته وزرار يمسحه.
+             */
+            <div className="py-6 text-center">
+              <p className="text-sm text-muted-foreground">{t("مفيش نتايج للبحث ده")}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => {
+                  setSearchInput("");
+                  setSearch("");
+                }}
+              >
+                {t("مسح البحث")}
+              </Button>
+            </div>
           ) : (
             <EmptyState>
               {t("مفيش بيانات — ضيف أول")} {isSupplier ? t("مورد") : t("عميل")}
