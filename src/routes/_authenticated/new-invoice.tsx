@@ -833,6 +833,13 @@ function NewInvoice() {
     if (it) chosenLines.current.add(lineKey(it));
   };
   const [pickQty, setPickQty] = useState("");
+  /**
+   * **الكمية بتتقرا من الخانة نفسها لحظة الدوس** (٢٣ ديسمبر ٢٠٢٦، ٣٠٩-الكمية): الخانة كانت بتتكتب في
+   * state، ودوسة «ضيف» بتيجي مع الخروج من الحقل قبل ما الرندر يحدّث القيمة — فالسطر بيتضاف بكمية ١
+   * مهما كتب. الـref بيتكتب مع كل حرف، والحساب بيقرا منه.
+   */
+  const pickQtyRef = useRef("");
+  const pickPriceRef = useRef("");
   const [pickPrice, setPickPrice] = useState("");
   const [payOpen, setPayOpen] = useState(false);
   // **المرتجع بياخد الخصم والضريبة والمصاريف من الفاتورة الأصلية**: `source` كان ناقص من السلسلة،
@@ -1730,12 +1737,14 @@ function NewInvoice() {
       toast.info(t("فيه {n} أصناف بالاسم ده — اختار من الليستة", { n: String(near.length) }));
       return;
     }
-    const qty = parseNumber(pickQty) > 0 ? parseNumber(pickQty) : 1;
+    const qtyLive = pickQtyRef.current !== "" ? pickQtyRef.current : pickQty;
+    const priceLive = pickPriceRef.current !== "" ? pickPriceRef.current : pickPrice;
+    const qty = parseNumber(qtyLive) > 0 ? parseNumber(qtyLive) : 1;
     const known = chosen && chosen.id ? chosen : (exactProduct ?? exactCode ?? null);
     if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
     const price =
-      pickPrice.trim() !== "" ? Math.max(parseNumber(pickPrice), 0) : known ? priceFor(known) : 0;
-    if (pickPrice.trim() !== "")
+      priceLive.trim() !== "" ? Math.max(parseNumber(priceLive), 0) : known ? priceFor(known) : 0;
+    if (priceLive.trim() !== "")
       chosenLines.current.add(known ? known.id : name.trim().toLowerCase());
     // On a return, «اضف» lands on the line that is already there and stops at what is still
     // returnable of the original sale — otherwise tapping it again hands back more than was sold.
@@ -3923,7 +3932,10 @@ function NewInvoice() {
               enterKeyHint="next"
               aria-label={t("الكمية")}
               value={pickQty}
-              onChange={(e) => setPickQty(e.target.value)}
+              onChange={(e) => {
+                pickQtyRef.current = e.target.value;
+                setPickQty(e.target.value);
+              }}
               onKeyDown={onEnterAdd}
             />
           </div>
@@ -3935,7 +3947,10 @@ function NewInvoice() {
               enterKeyHint="done"
               aria-label={t("السعر")}
               value={pickPrice}
-              onChange={(e) => setPickPrice(e.target.value)}
+              onChange={(e) => {
+                pickPriceRef.current = e.target.value;
+                setPickPrice(e.target.value);
+              }}
               onKeyDown={onEnterAdd}
             />
           </div>
