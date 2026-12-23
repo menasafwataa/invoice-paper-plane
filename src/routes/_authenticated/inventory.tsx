@@ -734,7 +734,7 @@ function Stat({ label, value, danger }: { label: string; value: ReactNode; dange
   return (
     <div className={`rounded-xl border bg-card p-3 text-center shadow-card ${danger ? "border-destructive" : "border-border"}`}>
       <p className="text-[11px] text-muted-foreground">{label}</p>
-      <p className={`mt-1 text-base font-bold ${danger ? "text-destructive" : ""}`}>{value}</p>
+      <p className={`mt-1 min-w-0 text-base font-bold ${danger ? "text-destructive" : ""}`}>{value}</p>
     </div>
   );
 }

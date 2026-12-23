@@ -21,7 +21,7 @@ import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { profitIsUnknown, profitRanking, unknownProfitLines } from "@/lib/profit-rank";
 import { rateText, repPerformance, type RepPerformance } from "@/lib/rep-performance";
 import { capabilities, roleOf } from "@/lib/permissions";
-import { formatMoney, moneyWithCurrency, currencyOf, formatDate, formatQty, round2 } from "@/lib/format";
+import { formatMoney, moneyWithCurrency, currencyOf, formatDate, formatQty, round2, arabicCount } from "@/lib/format";
 import { EMPTY_SETTINGS, type Invoice, type Payment } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -395,7 +395,7 @@ function ReportsBody() {
       t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: moneyWithCurrency(r.collections, settings), v1: moneyWithCurrency(r.supplierPaid, settings) }) +
       t("الربح الإجمالي: {v0}\nصافي الربح: {v1}\nعدد فواتير البيع: {count}", {
         v0: profitIsUnknown(r.grossProfit, r.uncostedLines)
-          ? t("مش معروف — {n} بند من غير تكلفة", { n: String(r.uncostedLines) })
+          ? t("مش معروف — {n} من غير تكلفة", { n: arabicCount(r.uncostedLines, "بند", "بندين", "بنود") })
           : moneyWithCurrency(r.grossProfit, settings),
         v1: moneyWithCurrency(r.netProfit, settings),
         count: r.count,
@@ -574,13 +574,13 @@ function ReportsBody() {
           <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
             <Lock className="size-5 text-muted-foreground" />
             <p className="mt-1.5 text-xs text-muted-foreground">{t("الصنف الأكثر ربحاً")}</p>
-            <p className="text-sm font-bold text-muted-foreground">{t("اتفتح بالتفعيل")}</p>
+            <p className="text-sm font-bold text-muted-foreground">{t("تتفتح بالتفعيل")}</p>
             <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
           </Link>
           <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
             <Lock className="size-5 text-muted-foreground" />
             <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
-            <p className="text-sm font-bold text-muted-foreground">{t("اتفتح بالتفعيل")}</p>
+            <p className="text-sm font-bold text-muted-foreground">{t("تتفتح بالتفعيل")}</p>
             <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
           </Link>
         </div>

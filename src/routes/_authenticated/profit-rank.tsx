@@ -7,7 +7,7 @@ import { usePendingInvoices } from "@/lib/pending";
 import { reportFromIso, type ReportRange } from "@/lib/accounting";
 import { emptyRankText, profitRanking, profitRankingByCustomer } from "@/lib/profit-rank";
 import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
-import { formatDate, formatDayKey, currencyOf, formatPct } from "@/lib/format";
+import { formatDate, formatDayKey, currencyOf, formatPct, arabicCount } from "@/lib/format";
 import { EmptyState, PageHeader } from "@/components/app/PageHeader";
 import { BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
@@ -159,7 +159,7 @@ function ProfitRankLoaded() {
           search={win ? { from: win.from, to: win.to } : { range: rangeKey === "custom" ? "all" : rangeKey }}
           className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
         >
-          <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الترتيب. اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: String(rank.skippedLines) })}</span>
+          <span>{t("{n} من غير تكلفة مسجلة — مش محسوب في الترتيب. اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: arabicCount(rank.skippedLines, "بند", "بندين", "بنود") })}</span>
           <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />
         </Link>
       )}

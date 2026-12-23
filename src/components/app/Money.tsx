@@ -25,8 +25,11 @@ export function Money({
   // الصفر محايد: مفيش فلوس اتحركت، فمفيش رقم عريض أسود بيشد العين.
   const zero = Math.abs(Number(value) || 0) < 0.004;
   return (
+    // **الوحدة ما تركبهاش على الرقم** (٢٣ ديسمبر ٢٠٢٦): في كارت ضيّق كان الرقم والوحدة بيخرجوا
+    // برة الكارت والوحدة تركب على الرقم. `max-w-full` بيخلّي الوحدة تنزل سطر بدل ما تتراكب،
+    // والرقم بيفضل كامل. الوحدة نفسها `shrink-0` فمش بتتقطع أبدًا.
     <span
-      className={`inline-flex items-baseline whitespace-nowrap${zero ? " text-muted-foreground" : ""}${className ? ` ${className}` : ""}`}
+      className={`inline-flex max-w-full flex-wrap items-baseline${zero ? " text-muted-foreground" : ""}${className ? ` ${className}` : ""}`}
     >
       <span className="min-w-0">{formatMoney(value)}</span>{" "}
       <span className="shrink-0 text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
