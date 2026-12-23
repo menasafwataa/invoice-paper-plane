@@ -116,8 +116,17 @@ function CustodyBody() {
   // it can recognise, so an unnamed member shows the first letters of the id, never a blank word.
   const nameOf = (id: string | null | undefined) => {
     const m = id ? members.find((x) => x.user_id === id) : undefined;
-    const name = String(m?.display_name ?? "").trim() || String(m?.rep_code ?? "").trim();
-    return name || (id ? String(id).slice(0, 6) : t("مندوب"));
+    /**
+     * **كود خام مش اسم** (٢٣ ديسمبر ٢٠٢٦): الكود `fb305a` كان بيطلع عنوان رئيسي في ٤ كروت، لأن
+     * السطر ده كان بياخد `rep_code` كأنه اسم. من غير اسم، العنوان بيبقى **«مندوب»** — كلمة مفهومة
+     * تقول إن ده شخص — والكود بيتحط جنبها للتمييز بس. السبب الجذري إن فيه عضو فريق من غير
+     * `display_name` متزامن؛ والـfallback لازم يفضل مفهوم لحد ما يوصل.
+     */
+    const name = String(m?.display_name ?? "").trim();
+    if (name) return name;
+    const code = String(m?.rep_code ?? "").trim();
+    if (code) return `${t("مندوب")} ${code}`;
+    return id ? `${t("مندوب")} ${String(id).slice(0, 6)}` : t("مندوب");
   };
 
   const pendingWrites = usePendingWrites();
@@ -289,7 +298,7 @@ function CustodyBody() {
   const save = async () => {
     const v = amount;
     if (!member || v <= 0) {
-      toast.error(t("اختر المندوب واكتب مبلغاً صحيحاً"));
+      toast.error(t("اختار المندوب واكتب مبلغ صحيح"));
       return;
     }
     setSaving(true);
@@ -361,15 +370,24 @@ function CustodyBody() {
                 <p className="flex items-center gap-1.5 font-bold"><Wallet className="size-4 text-primary" /> {nameOf(m.user_id)}</p>
                 <p className={`text-lg font-bold ${c ? balanceTone(c.inHand, "rep") : "text-muted-foreground"}`}>{c ? moneyWithCurrency(c.inHand, settings) : "—"}</p>
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                {c
-                  ? t("مبيعات نقدية {a} + تحصيلات {b} − مصاريف {c} + تسليم عهدة {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings) })
-                  : t("كاش العهدة محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل")}
-              </p>
+              {/* **كل بند في سطر بإشارته** (٢٣ ديسمبر ٢٠٢٦): المعادلة في سطر واحد كانت بتخلي
+                  الإشارات بين أرقام عربية تقع في ناحية غامضة (RTL) والقارئ مش عارف بيجمع ولا بيطرح. */}
+              {c ? (
+                <div className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+                  <p>{t("مبيعات نقدية")}: <span className="tabular-nums">{moneyWithCurrency(c.cashSales, settings)}</span></p>
+                  <p>+ {t("تحصيلات")}: <span className="tabular-nums">{moneyWithCurrency(c.collected, settings)}</span></p>
+                  <p>− {t("مصاريف")}: <span className="tabular-nums">{moneyWithCurrency(c.spent, settings)}</span></p>
+                  <p>+ {t("تسليم عهدة")}: <span className="tabular-nums">{moneyWithCurrency(c.handed, settings)}</span></p>
+                </div>
+              ) : (
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  {t("كاش العهدة محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل")}
+                </p>
+              )}
             </div>
           );
         })}
-        {whoList.length === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>)}
+        {whoList.length === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("مفيش عهدة مسجلة لسه")}</EmptyState>)}
       </div>
 
       <div className="mt-4 rounded-xl border border-border bg-card p-3.5 shadow-card">
@@ -479,7 +497,7 @@ function CustodyBody() {
             </p>
           </div>
         ))}
-        {balances.size === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("لا توجد عهدة مسجلة بعد")}</EmptyState>)}
+        {balances.size === 0 && (advancesMissing ? <NotLoadedState what={t("العهدة")} queryKey={["advances"]} /> : <EmptyState>{t("مفيش عهدة مسجلة لسه")}</EmptyState>)}
       </div>
       <h2 className="mt-5 mb-2 text-sm font-bold">{t("الحركات")}</h2>
       <div className="space-y-2">

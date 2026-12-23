@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
 import { useDenied } from "@/components/app/NotAllowed";
+import { PendingScreen } from "@/components/app/PendingScreen";
 import { NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { usePaymentSyncMap, usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
 import { dayStart, directionOf, voucherBalanceAfter } from "@/lib/accounting";
@@ -70,6 +71,12 @@ export const Route = createFileRoute("/_authenticated/payments")({
   }),
   loader: ({ context: { queryClient: qc } }) =>
     settleWithin([qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(settingsQuery())]),
+  /**
+   * **الشاشة ما تبقاش فاضية وهي بتحمّل** (٢٣ ديسمبر ٢٠٢٦): المسار ده بيستنى `settleWithin` قبل ما
+   * يرسم، ومكانش ليه شاشة انتظار — فاللي يفتح «السندات» على نت بطيء كان يشوف صفحة بيضا لحد ما
+   * البيانات توصل. الهيكل العظمي بيقول إن الشاشة بتيجي، ومش بيمنع الدخول.
+   */
+  pendingComponent: PendingScreen,
   component: PaymentsPage,
 });
 

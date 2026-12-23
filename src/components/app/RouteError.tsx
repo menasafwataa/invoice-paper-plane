@@ -77,15 +77,15 @@ export function RouteError({
                 ? t(
                     "أرقام الشاشة دي لسه ما نزلتش على الجهاز — اضغط إعادة المحاولة، وهتنزل أول ما الشبكة تسرّع.",
                   )
-                : t("حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية.")}
+                : t("حصلت مشكلة في تحميل الصفحة — جرّب تاني.")}
         </p>
-        {!loading && (
+        {!loading && shown ? (
           <p
             className="mt-3 break-words rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
           >
             {shown}
           </p>
-        )}
+        ) : null}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Button
             onClick={() => {

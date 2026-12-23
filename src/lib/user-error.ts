@@ -7,12 +7,13 @@
  * cannot act on. An Arabic message passes through untouched; anything else becomes the screen's own
  * sentence, and the original goes to the console so a screenshot of the phone still leads to it.
  */
+import { humanError } from "@/lib/screen-text";
+
 export function userMessage(error: unknown, fallback: string): string {
-  const raw =
-    error instanceof Error ? error.message : typeof error === "string" ? error : "";
-  const text = raw.trim();
-  if (!text) return fallback;
-  if (/[\u0600-\u06FF]/.test(text)) return text;
-  console.warn("[user-error]", text);
-  return fallback;
+  /**
+   * **جملة عربية فيها أثر تقني مش جملة عربية** (٢٣ ديسمبر ٢٠٢٦): «error code: 1016» و
+   * «upstream_unreachable» وصلوا للشاشة ملزوقين في نصوص عربية. `screenText` بتشيل القطع التقنية
+   * من الجملة العربية، وبترجّع جملة الشاشة لما النص كله مش عربي.
+   */
+  return humanError(error, fallback);
 }

@@ -266,7 +266,11 @@ function ExpensesPageBody() {
         ) : total > 0 ? (
           <p className="font-display text-3xl font-extrabold tabular-nums"><Money value={total} settings={settings} /></p>
         ) : (
-          <p className="font-display text-lg font-bold opacity-90">{t("مفيش مصروفات")}</p>
+          // **الرقم مكان الرقم**: «مفيش مصروفات» كانت بتاخد مكان الإجمالي بخط كبير؛ الصفر هو
+          // الإجابة، والكلام مكانه تحت في القايمة (٢٣ ديسمبر ٢٠٢٦).
+          <p className="font-display text-3xl font-extrabold tabular-nums">
+            <Money value={0} settings={settings} />
+          </p>
         )}
       </div>
       <div className="mt-3">
@@ -356,7 +360,7 @@ function ExpensesPageBody() {
           </div>
         ))}
         {/* فاضي = سطر واحد تحت الفورم على طول، مش مساحة ميتة تحت الشاشة */}
-        {shown.length === 0 && (expensesMissing ? <NotLoadedState what={t("المصروفات")} queryKey={["expenses"]} /> : <p className="py-2 text-center text-sm text-muted-foreground">{t("لا توجد مصروفات")}</p>)}
+        {shown.length === 0 && (expensesMissing ? <NotLoadedState what={t("المصروفات")} queryKey={["expenses"]} /> : <p className="py-2 text-center text-sm text-muted-foreground">{t("مفيش مصروفات")}</p>)}
       </div>
       <ConfirmDialog open={!!toDelete} onOpenChange={(o) => !o && setToDelete(null)} title={t("حذف المصروف")} description={t("حذف \"{v0}\"؟", { v0: toDelete?.description ?? "" })} confirmLabel={t("حذف")} onConfirm={() => toDelete && remove(toDelete)} />
     </div>

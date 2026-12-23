@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { CalendarDays } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
+import { formatMonth } from "@/lib/format";
 
 type Props = {
   value: string;
@@ -56,10 +57,12 @@ export function DateField({ value, onChange, mode = "date", id, className, wrapp
   };
 
   const parts = (value || "").split("-");
+  // الشهر بيتكتب بالعربي «ديسمبر 2026»، مش «2026/12» (٢٣ ديسمبر ٢٠٢٦): التقارير كانت بتعرض
+  // الشهر بشكل واليوم بشكل تاني في نفس البرنامج. اليوم فضل 23/12/2026 — رقم رقم — والشهر اسمه.
   const shown =
     mode === "month"
       ? parts[0] && parts[1]
-        ? `${parts[0]}/${parts[1]}`
+        ? formatMonth(value)
         : ""
       : parts[0] && parts[1] && parts[2]
         ? `${parts[2]}/${parts[1]}/${parts[0]}`
@@ -86,7 +89,7 @@ export function DateField({ value, onChange, mode = "date", id, className, wrapp
           overlayClassName,
         )}
       >
-        <span className="min-w-0 flex-1 truncate">{shown || (mode === "month" ? "YYYY/MM" : "YYYY/MM/DD")}</span>
+        <span dir={mode === "month" ? "rtl" : "ltr"} className="min-w-0 flex-1 truncate">{shown || (mode === "month" ? "شهر/سنة" : "يوم/شهر/سنة")}</span>
         <CalendarDays className="size-4 shrink-0 opacity-70" />
       </div>
       <Input
@@ -96,6 +99,9 @@ export function DateField({ value, onChange, mode = "date", id, className, wrapp
         value={value}
         onChange={(e) => onChange(e.target.value)}
         tabIndex={-1}
+        // **نص المتصفح الأصلي (mm/dd/yyyy) ما يبانش** (٢٣ ديسمبر ٢٠٢٦): `opacity-0` لوحدها ما كانتش
+        // كفاية على كل بناء، فالنص كان بيظهر «YYYY/MM/DD». النص بيتشال من جذوره كمان.
+        style={{ WebkitTextFillColor: "transparent", color: "transparent" }}
         className="pointer-events-none absolute inset-0 h-full w-full opacity-0"
         {...rest}
       />

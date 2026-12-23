@@ -55,20 +55,21 @@ export function saveErrorMessage(kind: SaveErrorKind, code?: string | null, serv
       return "السجل ناقصه قيمة مطلوبة (زي الشركة) — الحفظ ما تمش.";
     case "refused":
       return "مش مسموح بالحفظ ده على حسابك — كلّم صاحب الحساب.";
+    // نفس القاعدة: مفيش SQL ولا جداول ولا دوال في الكلام اللي بيتقال لصاحب المحل.
     case "noTable":
-      return "الجدول ده لسه مش موجود على السيرفر — محتاج ملف الـ SQL بتاعه يتشغّل.";
     case "missingColumn":
-      return "فيه خانة في الشاشة لسه مش موجودة على السيرفر — محتاج ملف الـ SQL بتاعها يتشغّل.";
     case "noFunction":
-      return "الدالة دي لسه مش موجودة على السيرفر — محتاج ملف الـ SQL بتاعها يتشغّل.";
+      return "الحفظ مش جاهز على السيرفر لسه — كلّم الدعم.";
     case "badReference":
       return "السجل مربوط بحاجة مش موجودة على السيرفر.";
     case "duplicate":
       return "الاسم موجود بالفعل — اختار اسم تاني.";
     default: {
       const said = String(serverMessage ?? "").trim();
-      if (said) return `تعذر الحفظ: ${said.slice(0, 200)}`;
-      return code ? `تعذر الحفظ (${code})` : "تعذر الحفظ";
+      // نص السيرفر الإنجليزي ما يوصلش للشاشة؛ العربي اللي البرنامج نفسه بيرفعه يفضل زي ما هو.
+      if (said && /[\u0600-\u06FF]/.test(said)) return `تعذر الحفظ: ${said.slice(0, 200)}`;
+      if (said) console.warn("[save]", said.slice(0, 400), code ?? "");
+      return "تعذر الحفظ — جرّب تاني، ولو اتكررت كلّم الدعم";
     }
   }
 }

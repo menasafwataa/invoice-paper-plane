@@ -317,7 +317,7 @@ function OrdersBody() {
   };
 
   return (
-    <div className="-mx-4 min-h-screen bg-orders px-4 pb-6">
+    <div className="-mx-4 min-h-screen bg-background px-4 pb-6">
       <PageHeader
         back
         title={t("طلبيات")}
@@ -459,7 +459,7 @@ function OrdersBody() {
           </div>
           );
         })}
-        {filter !== "purchase" && shown.length === 0 && (notLoaded ? <NotLoadedState what={t("الطلبيات")} queryKey={["orders"]} /> : <EmptyState>{t("لا توجد طلبيات بعد")}</EmptyState>)}
+        {filter !== "purchase" && shown.length === 0 && (notLoaded ? <NotLoadedState what={t("الطلبيات")} queryKey={["orders"]} /> : <EmptyState>{t("مفيش طلبيات لسه")}</EmptyState>)}
       </div>
       <Dialog open={!!waOrder} onOpenChange={(v) => { if (!v) setWaOrder(null); }}>
         <DialogContent className="max-h-[88vh] max-w-sm overflow-y-auto">
@@ -633,11 +633,11 @@ function OrderEditor({
       return;
     }
     if (items.length === 0) {
-      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      toast.error(t("ضيف صنف واحد على الأقل"));
       return;
     }
     if (!customerName.trim() && !customerId) {
-      toast.error(t("اختر العميل"));
+      toast.error(t("اختار العميل"));
       return;
     }
     setBusy(true);

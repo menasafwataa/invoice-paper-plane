@@ -156,7 +156,7 @@ function UncostedPageBody() {
       </p>
       {costFill.status === "missing" ? (
         <p className="mt-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold leading-relaxed text-destructive">
-          {t("تصليح التكلفة مش شغال دلوقتي: قاعدة البيانات محتاجة ملف SQL. لحد ما يتشغّل، سعر الشراء اللي بتسجّله على الصنف مش هيوصل للبنود القديمة.")}
+          {t("تصليح التكلفة لسه مش جاهز — كلّم الدعم. لحد ما يجهز، سعر الشراء اللي بتسجّله على الصنف مش هيوصل للبنود القديمة.")}
         </p>
       ) : costFill.status === "stuck" && costFill.remaining > 0 ? (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
@@ -195,7 +195,18 @@ function UncostedPageBody() {
             {t("معروض {a} من {b} — اسحب لتحميل الباقي", { a: String(Math.min(shown, list.length)), b: String(list.length) })}
           </div>
         )}
-        {list.length === 0 && <EmptyState>{t("مفيش أصناف من غير تكلفة في الفترة دي")}</EmptyState>}
+        {list.length === 0 &&
+          (search.trim() ? (
+            // **مفيش نتايج ≠ مفيش أصناف** (٢٣ ديسمبر ٢٠٢٦): نفس عيلة ٢٤٦/٢٤٩.
+            <div className="py-6 text-center">
+              <p className="text-sm text-muted-foreground">{t("مفيش أصناف مطابقة للبحث")}</p>
+              <Button variant="outline" size="sm" className="mt-2" onClick={() => setSearch("")}>
+                {t("مسح البحث")}
+              </Button>
+            </div>
+          ) : (
+            <EmptyState>{t("مفيش أصناف من غير تكلفة في الفترة دي")}</EmptyState>
+          ))}
       </div>
     </div>
   );

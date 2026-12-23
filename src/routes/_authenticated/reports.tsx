@@ -21,7 +21,7 @@ import { cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { profitIsUnknown, profitRanking, unknownProfitLines } from "@/lib/profit-rank";
 import { rateText, repPerformance, type RepPerformance } from "@/lib/rep-performance";
 import { capabilities, roleOf } from "@/lib/permissions";
-import { formatMoney, moneyWithCurrency, currencyOf, formatDate, formatQty, round2 } from "@/lib/format";
+import { formatMoney, moneyWithCurrency, currencyOf, formatDate, formatQty, round2, arabicCount } from "@/lib/format";
 import { EMPTY_SETTINGS, type Invoice, type Payment } from "@/lib/types";
 import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -395,7 +395,7 @@ function ReportsBody() {
       t("سندات قبض من العملاء: {v0}\nمدفوعات للموردين: {v1}\n", { v0: moneyWithCurrency(r.collections, settings), v1: moneyWithCurrency(r.supplierPaid, settings) }) +
       t("الربح الإجمالي: {v0}\nصافي الربح: {v1}\nعدد فواتير البيع: {count}", {
         v0: profitIsUnknown(r.grossProfit, r.uncostedLines)
-          ? t("مش معروف — {n} بند من غير تكلفة", { n: String(r.uncostedLines) })
+          ? t("مش معروف — {n} من غير تكلفة", { n: arabicCount(r.uncostedLines, "بند", "بندين", "بنود") })
           : moneyWithCurrency(r.grossProfit, settings),
         v1: moneyWithCurrency(r.netProfit, settings),
         count: r.count,
@@ -567,32 +567,14 @@ function ReportsBody() {
           {t("تقرير الأرباح لكل صنف ولكل عميل")}
         </Link>
       )}
-      {!isPurchaseReport && !profitUnlocked && (
-        // الميزة ظاهرة ومقفولة، مش مخفية ومش مستبدلة بكارت واحد: نفس الكارتين اللي بيشوفهم المدفوع،
-        // وعليهم قفل، والدوس بيودي على شاشة التفعيل.
-        <div className="mt-2 grid grid-cols-2 gap-2.5">
-          <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
-            <Lock className="size-5 text-muted-foreground" />
-            <p className="mt-1.5 text-xs text-muted-foreground">{t("المنتج الأكثر ربحاً")}</p>
-            <p className="text-sm font-bold text-muted-foreground">{t("اتفتح بالتفعيل")}</p>
-            <p className="mt-0.5 text-[11px] text-primary">{t("50 جنيه في الشهر")}</p>
-          </Link>
-          <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
-            <Lock className="size-5 text-muted-foreground" />
-            <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
-            <p className="text-sm font-bold text-muted-foreground">{t("اتفتح بالتفعيل")}</p>
-            <p className="mt-0.5 text-[11px] text-primary">{t("50 جنيه في الشهر")}</p>
-          </Link>
-        </div>
-      )}
       {!isPurchaseReport && profitUnlocked && (
       <div className="mt-2 grid grid-cols-2 gap-2.5">
         {unknownItems > 0 ? (
-          <UnknownProfitCard label={t("المنتج الأكثر ربحاً")} lines={unknownItems} search={uncostedSearch} />
+          <UnknownProfitCard label={t("الصنف الأكثر ربحاً")} lines={unknownItems} search={uncostedSearch} />
         ) : (
           <Link to="/profit-rank" search={{ kind: "item", ...rankSearch }} className="block rounded-xl border border-border bg-card p-3.5 shadow-card">
             <Trophy className="size-5 text-success" />
-            <p className="mt-1.5 text-xs text-muted-foreground">{t("المنتج الأكثر ربحاً")}</p>
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("الصنف الأكثر ربحاً")}</p>
             {top.item ? (
               <>
                 <p className="truncate text-sm font-bold">{top.item.name}</p>
@@ -622,6 +604,24 @@ function ReportsBody() {
       </div>
       )}
       {!isPurchaseReport && <DeadStockBlock invoices={invoices} products={products} currency={currencyOf(settings)} />}
+      {!isPurchaseReport && !profitUnlocked && (
+        // الميزة ظاهرة ومقفولة، مش مخفية ومش مستبدلة بكارت واحد: نفس الكارتين اللي بيشوفهم المدفوع،
+        // وعليهم قفل، والدوس بيودي على شاشة التفعيل.
+        <div className="mt-2 grid grid-cols-2 gap-2.5">
+          <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
+            <Lock className="size-5 text-muted-foreground" />
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("الصنف الأكثر ربحاً")}</p>
+            <p className="text-sm font-bold text-muted-foreground">{t("تتفتح بالتفعيل")}</p>
+            <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
+          </Link>
+          <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
+            <Lock className="size-5 text-muted-foreground" />
+            <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
+            <p className="text-sm font-bold text-muted-foreground">{t("تتفتح بالتفعيل")}</p>
+            <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
+          </Link>
+        </div>
+      )}
       {isPurchaseReport ? (
         <Link to="/invoices" search={purchases.search} className="mt-3 block rounded-2xl bg-primary p-5 text-primary-foreground shadow-card">
           <p className="text-sm opacity-90">{t("صافي المشتريات (بعد مرتجع الشراء)")}</p>
@@ -643,7 +643,7 @@ function ReportsBody() {
         <div className="mt-3 grid grid-cols-2 gap-2.5">
           <MetricCard label={t("مرتجع الشراء")} value={purchaseReturns} icon={Undo2} cls="text-destructive" link={purchases} currency={currencyOf(settings)} />
           {/* العدد مش فلوس: كان بيطلع «٢ ج.م» على الشاشة (٢٠ ديسمبر ٢٠٢٦). الإكسل والنص كانوا صح. */}
-          <MetricCard label={t("عدد مستندات الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} currency={currencyOf(settings)} count />
+          <MetricCard label={t("عدد مستندات الشراء")} value={purchaseCount} icon={FileText} cls="text-info" link={purchases} currency={currencyOf(settings)} count unit="مستند" />
           {/* رقم واحد للسطر: صافي اللي خرج للموردين (`r.supplierPaid`)، زي الإكسل والواتساب بالحرف (٢٠ ديسمبر ٢٠٢٦). */}
           <MetricCard label={t("مدفوعات للموردين")} value={r.supplierPaid} icon={HandCoins} cls="text-success" link={vouchers("out")} hint={supplierMoney.back > 0 ? t("منها {v} رجعت من مرتجع شراء", { v: moneyWithCurrency(supplierMoney.back, settings) }) : undefined} currency={currencyOf(settings)} />
         </div>
@@ -652,19 +652,34 @@ function ReportsBody() {
         {metrics.map((m) => (
           <MetricCard key={m.label} label={m.label} value={m.value} icon={m.icon} cls={m.cls} link={m.link} hint={m.hint} currency={currencyOf(settings)} />
         ))}
-        <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
-          <p className="text-xs text-muted-foreground">{t("الربح الإجمالي")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
-          <p className="text-lg font-bold text-primary">
-            {profitIsUnknown(r.grossProfit, r.uncostedLines) ? t("مش معروف") : <Money value={r.grossProfit} settings={settings} />}
-          </p>
-          {profitIsUnknown(r.grossProfit, r.uncostedLines) && (
-            <p className="text-[10px] text-muted-foreground">{t("{n} بند من غير تكلفة مسجلة — مش محسوب", { n: String(r.uncostedLines) })}</p>
-          )}
-        </Link>
-        <Link to="/profits" className="rounded-xl border-2 border-primary bg-card p-3.5 shadow-card">
-          <p className="text-xs text-muted-foreground">{t("صافي الربح (بعد المصروفات)")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
-          <p className="text-lg font-bold text-primary"><Money value={r.netProfit} settings={settings} /></p>
-        </Link>
+        {/*
+          **الخسارة مش خضراء** (٢٣ ديسمبر ٢٠٢٦): الكارتين كانوا `border-primary` و`text-primary` مهما
+          كان الرقم — فكارت «الربح الإجمالي — ناقص ٧٠ ج.م» و«صافي الربح» طلعوا أخضر زي المكسب،
+          ومينا بيقرا اللون قبل الرقم. الإطار والنص بياخدوا `profitTone` (أخضر للمكسب، أحمر
+          للخسارة، رمادي لما يكون مش معروف)، والقيمة الغائبة تفضل رمادية.
+        */}
+        {(() => {
+          const grossKnown = !profitIsUnknown(r.grossProfit, r.uncostedLines);
+          const grossTone = grossKnown ? profitTone(r.grossProfit) : "text-muted-foreground";
+          const netTone = profitTone(r.netProfit);
+          return (
+            <>
+              <Link to="/profits" className={`rounded-xl border-2 bg-card p-3.5 shadow-card ${grossTone.replace("text-", "border-")}`}>
+                <p className="text-xs text-muted-foreground">{t("الربح الإجمالي")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
+                <p className={`text-lg font-bold ${grossTone}`}>
+                  {grossKnown ? <Money value={r.grossProfit} settings={settings} /> : t("مش معروف")}
+                </p>
+                {!grossKnown && (
+                  <p className="text-[10px] text-muted-foreground">{t("{n} بند من غير تكلفة مسجلة — مش محسوب", { n: String(r.uncostedLines) })}</p>
+                )}
+              </Link>
+              <Link to="/profits" className={`rounded-xl border-2 bg-card p-3.5 shadow-card ${netTone.replace("text-", "border-")}`}>
+                <p className="text-xs text-muted-foreground">{t("صافي الربح (بعد المصروفات)")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
+                <p className={`text-lg font-bold ${netTone}`}><Money value={r.netProfit} settings={settings} /></p>
+              </Link>
+            </>
+          );
+        })()}
       </div>
       )}
       {r.uncostedLines > 0 && (
@@ -788,16 +803,16 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
       {dead.length > 0 ? (
         <ul className="mt-2 divide-y divide-border text-sm">
           {dead.map((p) => (
-            <li key={p.id} className="flex items-center justify-between py-1.5">
-              <span className="truncate">{p.name}</span>
-              <span className="text-xs text-muted-foreground">
-                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — {formatQty(qtyOf(p))} {p.unit} (<Money value={qtyOf(p) * Number(p.cost_price)} settings={{ currency }} />)
+            <li key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-2 py-1.5">
+              <span className="min-w-0 break-words">{p.name}</span>
+              <span className="whitespace-normal text-end text-xs text-muted-foreground">
+                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — <bdi>{formatQty(qtyOf(p))} {p.unit}</bdi> (<Money value={qtyOf(p) * Number(p.cost_price)} settings={{ currency }} />)
               </span>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="mt-2 text-xs text-success">{t("ممتاز — لا توجد أصناف راكدة في هذه الفترة")}</p>
+        <p className="mt-2 text-xs text-success">{t("تمام — مفيش أصناف راكدة في الفترة دي")}</p>
       )}
     </div>
   );
@@ -906,7 +921,11 @@ type MetricLink =
   | { to: "/profits" };
 
 /** One figure of the report: a card that opens the list it was built from. */
-function MetricCard({ label, value, icon: Icon, cls, link, hint, currency, count = false }: { label: string; value: number | null; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined; currency: string; count?: boolean }) {
+/**
+ * **العدّاد بيتقال بالوحدة بتاعته** (٢٣ ديسمبر ٢٠٢٦): «عدد مستندات الشراء» كان بيطلع رقم مجرّد
+ * جنب كروت الفلوس، والمراجع قراه «0 ج.م» — وحدة فلوس على عدّاد مستندات. العدّاد بيقول وحدته.
+ */
+function MetricCard({ label, value, icon: Icon, cls, link, hint, currency, count = false, unit }: { label: string; value: number | null; icon: LucideIcon; cls: string; link: MetricLink; hint?: string | undefined; currency: string; count?: boolean; unit?: string }) {
   const card = "rounded-xl border border-border bg-card p-3.5 shadow-card";
   const body = (
     <>
@@ -916,7 +935,10 @@ function MetricCard({ label, value, icon: Icon, cls, link, hint, currency, count
         <p className="text-lg font-bold text-muted-foreground">{t("غير متاح")}</p>
       ) : (
         count ? (
-          <p className={`text-lg font-bold ${cls}`}>{Math.round(value)}</p>
+          <p className={`text-lg font-bold ${cls}`}>
+            {Math.round(value)}
+            {unit ? ` ${t(unit)}` : ""}
+          </p>
         ) : (
           <p className={`text-lg font-bold ${moneyTone(value, cls)}`}><Money value={value} settings={{ currency }} /></p>
         )

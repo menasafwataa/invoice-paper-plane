@@ -7,8 +7,9 @@ import { PRODUCT_MORE_KEYS, PRODUCT_PRIMARY_KEYS, PRODUCT_REQUIRED_KEYS } from "
  * and be told about a field they cannot see.
  */
 describe("the item form, folded", () => {
-  it("shows the three a shop starts with", () => {
-    expect([...PRODUCT_PRIMARY_KEYS]).toEqual(["name", "sale_price", "qty"]);
+  it("shows what a shop starts with, purchase price included", () => {
+    // سعر الشراء ظاهر من ٢٣ ديسمبر ٢٠٢٦: مخبّي كان معناه أصناف بتتسجل بتكلفة صفر.
+    expect([...PRODUCT_PRIMARY_KEYS]).toEqual(["name", "sale_price", "cost_price", "qty"]);
   });
 
   it("never folds a required field", () => {

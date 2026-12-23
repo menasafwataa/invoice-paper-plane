@@ -1,3 +1,4 @@
+import { humanError, screenText } from "@/lib/screen-text";
 /**
  * The one thing a screen or a save can say when the answer needs the connection.
  *
@@ -191,8 +192,7 @@ export const SEND_FAILED = "فشل الإرسال — بيحاول تاني لو
  * exception. "TypeError: Failed to fetch" is a developer string, not a message to a rep.
  */
 export function userFacingError(e: unknown): string {
-  const msg = String((e as Error)?.message ?? e ?? "");
-  return /[\u0600-\u06FF]/.test(msg) ? msg.slice(0, 200) : SEND_FAILED;
+  return humanError(e, SEND_FAILED);
 }
 
 /**
@@ -339,16 +339,29 @@ export function errorDetail(e: unknown): string {
  * قاعدته إن أي حاجة غريبة على الشاشة = عيب. التفاصيل الكاملة بتتسجل في الـconsole للتشخيص
  * (`errorDetail`), واللي بيظهر رسالة عربية بس، من غير أي اسم نوع استثناء ولا كود.
  */
+/**
+ * نص مطوّرين: رسالة React المصغّرة، لينك react.dev، أو أي جملة إنجليزية من مكتبة.
+ *
+ * شاشة الخطأ كانت بتعرض «Minified React error #310; visit https://react.dev/errors/310 …» لصاحب
+ * المحل (٢٣ ديسمبر ٢٠٢٦). ده كلام موجّه لمطوّر، مش سبب يقدر يعمله حاجة — بيتكتب في الكونسول بس.
+ */
+const DEVELOPER_TEXT =
+  /minified react error|react\.dev\/errors|https?:\/\/|invariant violation|maximum update depth|is not a function|cannot read propert|undefined is not|stack trace|unhandled/i;
+
 export function userFacingDetail(e: unknown): string {
   const err = e as { message?: unknown } | null;
   const raw = String(err?.message ?? (typeof e === "string" ? e : "")).trim();
   // شيل أي بادئة بصيغة نوع استثناء: «NeedsConnectionError: …» أو «TypeError: …».
   const withoutName = raw.replace(/^[A-Za-z_$][\w$.]*(?:Error|Exception)\b\s*:?\s*/i, "").trim();
-  const arabic = /[\u0600-\u06FF]/.test(withoutName) ? withoutName : "";
-  if (!arabic) {
-    return "السبب مش واضح على الشاشة — جرّب تاني، ولو فضل الخطأ ابعتلنا صورة الشاشة.";
-  }
-  return arabic.slice(0, 200);
+  if (DEVELOPER_TEXT.test(raw) && !/[\u0600-\u06FF]/.test(raw)) return "";
+  /**
+   * **نفس الحاجز بيتطبق هنا** (٢٣ ديسمبر ٢٠٢٦): `DEVELOPER_TEXT` كانت بتمنع نص مطوّرين إنجليزي،
+   * بس جملة عربية ملزوق فيها «error code: 1016» كانت بتعدّي زي ما هي. `screenText` بتشيل القطع
+   * التقنية من الجملة العربية وبتسيب العربي.
+   */
+  const cleaned = screenText(withoutName, "");
+  if (!cleaned) return "السبب مش واضح على الشاشة — جرّب تاني، ولو فضل الخطأ ابعتلنا صورة الشاشة.";
+  return cleaned;
 }
 
 /** React suspends by throwing the promise itself, not an Error: it has no message and no code. */
@@ -473,13 +486,20 @@ export function invoiceSendProblem(e: unknown): string {
       "الفاتورة دي مش بتتحول من نقدي لآجل بعد ما اتحفظت — سيبها زي ما هي، أو شيل التعديل واعملها من جديد",
     ],
     [/invoice not found/i, "الفاتورة الأصلية مش موجودة على السيرفر"],
+    /**
+     * **السيرفر واقع مش «فشل إرسال»** (٢٣ ديسمبر ٢٠٢٦): مينا شاف على الكارت «فشل الإرسال — يحاول
+     * تاني لوحده» وجنبه `The project's backend is paused or unreachable (upstream_unreachable)`
+     * و`error code: 1016`. الجملتين دول معناهم واحد: السيرفر نفسه مش متاح، والبرنامج بيحاول لوحده.
+     * الحالة تتقال مرة واحدة، بالعربي، وبالكلام ده بالظبط.
+     */
+    [/upstream_unreachable|backend is paused|paused or unreachable|error code\s*[:#]?\s*\d+|\b50[234]\b/i, "السيرفر مش متاح — هنجرّب تاني لوحده"],
     // The server refused the row itself. «فشل الإرسال — بيحاول تاني لوحده» promised a retry that can
     // never work and named nothing: these say what is wrong.
     [/row-level security|permission denied|not authorized|42501/i, "السيرفر مش سامح للحساب ده يكتب الفاتورة — محتاجة صلاحية"],
     [/violates foreign key|23503/i, "الفاتورة مربوطة بحاجة مش موجودة على السيرفر (مخزن أو عميل)"],
     [/violates check constraint|not-null constraint|null value in column|23502/i, "فيه خانة ناقصة أو قيمة مش مقبولة في الفاتورة"],
     [/duplicate key|23505/i, "الفاتورة متسجلة قبل كده على السيرفر"],
-    [/could not find the function|does not exist|42883|PGRST202/i, "دالة حفظ الفاتورة لسه مش متسطبة على السيرفر — محتاجة ملف SQL"],
+    [/could not find the function|does not exist|42883|PGRST202/i, "حفظ الفاتورة لسه مش جاهز على السيرفر — كلّم الدعم"],
     [/PGRST204|column .* does not exist/i, "فيه خانة في الفاتورة لسه مش موجودة على السيرفر"],
     [NETWORK_WORDS, "مستنية النت — هتتبعت لوحدها"],
     [/abort/i, "مستنية النت — هتتبعت لوحدها"],

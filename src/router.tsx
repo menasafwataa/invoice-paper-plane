@@ -30,10 +30,23 @@ export const getRouter = () => {
     },
   });
 
+  /**
+   * **المسار الأساسي بيتقرا من البناء** (٢٣ ديسمبر ٢٠٢٦).
+   *
+   * الراوتر مالوش `basepath`، فأي لينك مباشر لشاشة (`/invoice/<id>`) كان بيفتح شاشة البداية بدل
+   * الشاشة المطلوبة — على أي استضافة تحت مجلد (معاينة على GitHub Pages مثلًا). في الإنتاج
+   * `BASE_URL` = `/` فمفيش أي فرق في السلوك؛ في المعاينة = `/Almandoub-app/` فاللينك يشتغل.
+   *
+   * بنشيل الـslash الأخير لأن الراوتر بيقبله من غير، و`/` نفسها معناها «مفيش base».
+   */
+  const envBase = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
+  const basepath = envBase.replace(/\/+$/, "");
+
   const router = createRouter({
     routeTree,
     context: { queryClient },
     scrollRestoration: true,
+    ...(basepath ? { basepath } : {}),
     // Lets Query own freshness; set caching defaults on the QueryClient, not the router.
     defaultPreloadStaleTime: 0,
     /**

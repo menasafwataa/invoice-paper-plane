@@ -10,7 +10,7 @@ import { buildReport, inRange, documentProfit, reportFromIso, type ReportRange,
 } from "@/lib/accounting";
 import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
-import { moneyWithCurrency, currencyOf, formatQty, round2, formatPct } from "@/lib/format";
+import { moneyWithCurrency, currencyOf, formatQty, round2, formatPct, arabicCount } from "@/lib/format";
 import { Money, ProfitMoney, moneyTone } from "@/components/app/Money";
 import { marginPct, profitIsUnknown } from "@/lib/profit-rank";
 import type { Invoice } from "@/lib/types";
@@ -208,12 +208,12 @@ function ProfitsLoaded() {
           search={win ? { from: win.from, to: win.to } : { range: "all" }}
           className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
         >
-          <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح. اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: uncosted })}</span>
+          <span>{t("{n} من غير تكلفة مسجلة — مش محسوب في الربح. اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: arabicCount(uncosted, "بند", "بندين", "بنود") })}</span>
           <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />
         </Link>
       )}
       <div className="mt-3 rounded-2xl bg-primary p-4 text-primary-foreground shadow-card">
-        <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}{uncosted > 0 ? ` — ${t("ناقص: {n} بند من غير تكلفة", { n: uncosted })}` : ""}</p>
+        <p className="text-sm opacity-90">{tab === "items" ? t("ربح الأصناف") : t("ربح العميل")}{uncosted > 0 ? ` — ${t("ناقص: {n} من غير تكلفة", { n: arabicCount(uncosted, "بند", "بندين", "بنود") })}` : ""}</p>
         <p className="mt-1 font-display text-2xl font-extrabold">
           {profitIsUnknown(totalProfit, uncosted) ? t("مش معروف") : <Money value={totalProfit} settings={settings} />}
         </p>
@@ -303,7 +303,7 @@ function ProfitsLoaded() {
               <span className={`font-bold ${moneyTone(v.profit, v.profit >= 0 ? "text-success" : "text-destructive")}`}><ProfitMoney value={v.profit} settings={settings} /></span>
             </div>
           ))}
-        {(tab === "items" ? items : customers).length === 0 && <EmptyState>{t("لا توجد مبيعات في هذه الفترة")}</EmptyState>}
+        {(tab === "items" ? items : customers).length === 0 && <EmptyState>{t("مفيش مبيعات في الفترة دي")}</EmptyState>}
       </div>
     </div>
   );

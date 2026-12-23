@@ -8,19 +8,20 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useBoundaryLog } from "@/lib/boundary-log";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nGate, useLang } from "@/components/app/I18nGate";
 import { initTheme } from "@/lib/theme";
 import { pingInstall } from "@/lib/install-ping";
-import { hydrateLicense } from "@/lib/license";
+import { hydrateLicense, licenseNeedsHydration, licenseReady } from "@/lib/license";
 import { hydrateLogoCache } from "@/lib/share";
 import { registerServiceWorker } from "@/lib/pwa";
 import { langInfo, t } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
 import { installNativeFetch } from "@/lib/native-fetch";
 import { installCrashLog, startDeathWatch, startMemoryWatch } from "@/lib/crash-log";
+import { installErrorBarrier } from "@/lib/error-barrier";
 import { installLaunchLog } from "@/lib/launch-log";
 
 import appCss from "../styles.css?url";
@@ -34,16 +35,14 @@ function NotFoundComponent() {
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
-        <h2 className="mt-4 text-xl font-semibold text-foreground">{t("الصفحة غير موجودة")}</h2>
-        <p className="mt-2 text-sm text-muted-foreground">
-          {t("الصفحة التي تبحث عنها غير موجودة.")}
-        </p>
+        {/* **سطر واحد** (٢٣ ديسمبر ٢٠٢٦): كان عنوان وجملة فصحى بيقولوا نفس الحاجة مرتين. */}
+        <p className="mt-4 text-lg font-semibold text-foreground">{t("مفيش صفحة بالعنوان ده")}</p>
         <div className="mt-6">
           <Link
             to="/"
             className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90"
           >
-            {t("الرئيسية")}
+            {t("رجوع للرئيسية")}
           </Link>
         </div>
       </div>
@@ -81,15 +80,15 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
                 ? t(
                     "أرقام الشاشة دي لسه ما نزلتش على الجهاز — اضغط إعادة المحاولة، وهتنزل أول ما الشبكة تسرّع.",
                   )
-                : t("حدث خطأ. حاول مرة أخرى أو ارجع للرئيسية.")}
+                : t("حصلت مشكلة في تحميل الصفحة — جرّب تاني.")}
         </p>
-        {!loading && (
+        {!loading && shown ? (
           <p
             className="mx-auto mt-3 max-w-full break-words rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
           >
             {shown}
           </p>
-        )}
+        ) : null}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
@@ -190,6 +189,7 @@ function RootShell({ children }: { children: ReactNode }) {
 }
 
 function RootComponent() {
+  const [licReady, setLicReady] = useState(() => !licenseNeedsHydration());
   // The install count waits for the session (see pingInstall) and tries again a few times: the first
   // attempt can land before the phone has restored the login, and that attempt is refused.
   useEffect(() => {
@@ -211,10 +211,25 @@ function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const router = useRouter();
 
+  /**
+   * **الحاجز الإجباري على مستوى البرنامج** (٢٣ ديسمبر ٢٠٢٦): حدود React بتمسك اللي بيحصل جوه
+   * الرسم، واللي بيفلت (وعد مرفوض، استثناء في مؤقت، خطأ من WebView) كان بيروح للكونسول بس —
+   * فالشاشة ساكتة، أو بيسرّب نص إنجليزي. الحاجز بيعرض جملة عربية واحدة وزرار محاولة، والتفاصيل
+   * في الكونسول وسجل الأخطاء. أخطاء الشبكة مستثناة: ليها بانراتها.
+   */
+  useEffect(() => {
+    installErrorBarrier(() => {
+      void router.invalidate();
+    });
+  }, [router]);
+
   useEffect(() => {
     // The licence is restored from the phone's own store before anything reads it, so an update (or a
     // WebView storage reset) does not ask for the activation code again.
-    void hydrateLicense();
+    // **مفيش حكم على الترخيص قبل ما تتقري نسخة الجهاز** (٢٣ ديسمبر ٢٠٢٦): الـWebView بيتمسح مع
+    // التحديث، ونسخة الترخيص الدائمة بتتقري بعد أول رسم. قبل كده أول شاشة كانت تقول «النسخة مجانية»
+    // وتطلع التفعيل، وبعد لحظة يقلب — والمستخدم يحس إن التفعيل بيروح مع كل تحديث.
+    void hydrateLicense().finally(() => setLicReady(true));
     void hydrateLogoCache();
     initTheme();
     registerServiceWorker();
@@ -241,6 +256,15 @@ function RootComponent() {
   }, [router, queryClient]);
 
   const lang = useLang();
+  // لسه بنقرا نسخة الترخيص من الجهاز: منرسمش شاشة ممكن تقول «مقفول» وتقلب بعد لحظة.
+  if (!licReady && !licenseReady()) {
+    return (
+      <div className="grid min-h-screen place-items-center bg-background" aria-busy="true">
+        <div className="size-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
+      </div>
+    );
+  }
+
   return (
     <QueryClientProvider client={queryClient}>
       <I18nGate>
@@ -249,7 +273,10 @@ function RootComponent() {
           <Outlet />
         </WebIntro>
       </I18nGate>
-      <Toaster position="top-center" dir={langInfo(lang).dir} richColors />
+      {/* **التوست تحت الهيدر مش فوقه** (٢٣ ديسمبر ٢٠٢٦): كان «اتحفظ على الجهاز وبيتبعت لوحده»
+          بيقع فوق اسم العميل في كشف الحساب، والمستخدم بيتأكد من الاسم قبل ما يمشي. الإزاحة بتنزّله
+          تحت الهيدر الثابت، فالتوست والبَانَر ما بيتقابلوش. */}
+      <Toaster position="top-center" offset={190} mobileOffset={190} dir={langInfo(lang).dir} richColors />
     </QueryClientProvider>
   );
 }

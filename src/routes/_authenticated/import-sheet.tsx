@@ -33,12 +33,12 @@ import { settleWithin } from "@/lib/prefetch";
 export const Route = createFileRoute("/_authenticated/import-sheet")({
   head: () => ({
     meta: [
-      { title: "استيراد من Excel — المندوب" },
+      { title: "استيراد من إكسل — المندوب" },
       {
         name: "description",
-        content: "استورد العملاء والموردين والأصناف من ملف Excel أو CSV، مع معاينة قبل أي كتابة.",
+        content: "استورد العملاء والموردين والأصناف من ملف إكسل أو CSV، مع معاينة قبل أي كتابة.",
       },
-      { property: "og:title", content: "استيراد من Excel — المندوب" },
+      { property: "og:title", content: "استيراد من إكسل — المندوب" },
       { property: "og:description", content: "انقل عملاءك وأصنافك من أي برنامج في دقيقة." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -203,8 +203,8 @@ function ImportSheetPage() {
   return (
     <div className="space-y-4 pb-24">
       <PageHeader
-        title={t("استيراد من Excel")}
-        subtitle={t("العملاء والموردين والأصناف من ملف Excel أو CSV")}
+        title={t("استيراد من إكسل")}
+        subtitle={t("العملاء والموردين والأصناف من ملف إكسل أو CSV")}
         back
       />
 
@@ -223,7 +223,7 @@ function ImportSheetPage() {
           />
           <Button size="xl" className="w-full" disabled={phase === "reading"} onClick={() => inputRef.current?.click()}>
             {phase === "reading" ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />}
-            {phase === "reading" ? t("بيقرأ الملف...") : t("اختار ملف Excel أو CSV")}
+            {phase === "reading" ? t("بيقرأ الملف...") : t("اختار ملف إكسل أو CSV")}
           </Button>
           <p className="text-xs leading-relaxed text-muted-foreground">
             {t(

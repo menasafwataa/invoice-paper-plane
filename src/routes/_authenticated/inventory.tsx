@@ -23,7 +23,7 @@ import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
 import { currentUserId } from "@/lib/session";
 import { writeOrQueueAll } from "@/lib/write-queue";
-import { moneyWithCurrency, currencyOf, formatQty, round2 } from "@/lib/format";
+import { moneyWithCurrency, currencyOf, formatQty, formatDate, formatTime, round2, arabicCount } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { getPaper } from "@/lib/print-settings";
@@ -315,7 +315,7 @@ function InventoryBody() {
       setBases((b) => keptOnly(b, failedIds));
       setUnits((u) => keptOnly(u, failedIds));
       setStocktake(true);
-      toast.error(t("تعذر تحديث {n} صنف — الكميات لسه على الشاشة، اعتمد تاني", { n: String(failedIds.size) }));
+      toast.error(t("تعذر تحديث {n} صنف — الكميات لسه على الشاشة، اعتمد تاني", { n: arabicCount(failedIds.size, "صنف", "صنفين", "أصناف") }));
       return;
     }
     setCounts({});
@@ -324,8 +324,8 @@ function InventoryBody() {
     setStocktake(false);
     if (draftUser) clearStocktakeDraft(draftUser);
     countIds.current = new Map();
-    if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) وبيتحدّث لوحده", { n: String(changes.length) }));
-    else toast.success(t("تم اعتماد الجرد ({n} صنف)", { n: String(changes.length) }));
+    if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) وبيتحدّث لوحده", { n: arabicCount(changes.length, "صنف", "صنفين", "أصناف") }));
+    else toast.success(t("تم اعتماد الجرد ({n} صنف)", { n: arabicCount(changes.length, "صنف", "صنفين", "أصناف") }));
   };
   const s = search.trim().toLowerCase();
   // البحث بالعربي بيتوحّد زي شاشة الأصناف: «شاى» بيلاقي «شاي»، «باميه» بيلاقي «بامية».
@@ -352,6 +352,18 @@ function InventoryBody() {
       toast.info(t("الجرد على مستوى الشركة — الفرق بيتحفظ «من غير مخزن» ومش بيتحمّل على مخزن بعينه."));
     }
     setStocktake(true);
+  };
+  /**
+   * **الخروج من وضع الجرد** (٢٣ ديسمبر ٢٠٢٦): الزرار الوحيد كان «اعتماد الجرد»، فالمستخدم اللي دخل
+   * الجرد بالغلط أو غيّر رأيه مكنش قدامه غير إنه يعتمد أرقام نصّها. الإلغاء بيسيب الأرصدة زي ما هي
+   * وبيمسح اللي اتعدّ على الشاشة بس.
+   */
+  const cancelStocktake = () => {
+    setStocktake(false);
+    setCounts({});
+    setBases({});
+    setUnits({});
+    toast.info(t("اتلغى الجرد — الأرصدة زي ما هي، ومفيش حاجة اتسجلت."));
   };
   /**
    * **الدالة دي ثابتة عمدًا** (٢١ ديسمبر ٢٠٢٦، «تجميد أثناء الجرد»). كانت معتمدة على `products`
@@ -424,7 +436,7 @@ function InventoryBody() {
     productsMissing ? t("قايمة الأصناف لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
     stockUnknown ? t("أرصدة الفروع لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
     uncostedShown.length > 0
-      ? t("{n} صنف بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده", { n: String(uncostedShown.length) })
+      ? `${arabicCount(uncostedShown.length, "صنف", "صنفين", "أصناف")} بكمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده`
       : "",
   ].filter(Boolean) as string[];
   // A4 ورقة واحدة سايب المتصفح يقسّمها؛ التقسيم ٥٥ صف للحراري بس.
@@ -435,7 +447,9 @@ function InventoryBody() {
     // نفس صفوف الشاشة (وإلا الواتساب يقول رقم الورقة والقايمة رقم تاني).
     const total = round2(filtered.reduce((sum, p) => sum + round2(Number(p.qty) * Number(p.cost_price)), 0));
     openWhatsapp(
-      `${t("تقرير المخزون")} — ${settings.store_name}\n------------------------\n` +
+      // اسم المحل + التاريخ + الوقت: اللي بيستلم الرسالة على واتساب مش عارف هي عن أنهي محل ولا إمتى
+      // (٢٣ ديسمبر ٢٠٢٦). والساعة بتوقيت القاهرة زي باقي البرنامج.
+      `${t("تقرير المخزون")} — ${settings.store_name}\n${t("التاريخ")}: ${formatDate(new Date().toISOString())} · ${formatTime(new Date().toISOString())}\n------------------------\n` +
         filtered.map((p) => `${p.name}: ${formatQty(Number(p.qty))} ${p.unit}`).join("\n") +
         `\n------------------------\n${t("عدد الأصناف")}: ${filtered.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}` +
         notesText(paperNotes),
@@ -455,19 +469,17 @@ function InventoryBody() {
       <PageHeader title={t("المخزون")} />
       <BranchLine view={shownView} />
       <BranchChoiceChips view={branchView} value={branchChoice} onChange={setBranchChoice} />
-      <div className="grid grid-cols-3 gap-2">
+      {/*
+        **التلاتة على سطر واحد بنفس الارتفاع** (٢٣ ديسمبر ٢٠٢٦): التحذير اللي كان جوّه كارت
+        «قيمة المخزون» كان بيطوّل الكارت، والصف كله بيتمدد معاه — والكارت التالت (زرار) بيوسّط
+        محتواه رأسياً، فنزل ٣٢px عن التانيين. التحذير نزل تحت الشبكة، والشبكة `items-start`.
+      */}
+      <div className="grid grid-cols-3 items-start gap-2">
         <Link to="/products" className="block">
           <Stat label={t("عدد الأصناف")} value={productsMissing ? "—" : String(products.length)} />
         </Link>
         <Link to="/products" className="block">
           <Stat label={t("قيمة المخزون")} value={productsMissing || stockUnknown ? "—" : <Money value={value} settings={settings} />} />
-          {!productsMissing && !stockUnknown && uncostedStock.length > 0 && (
-            <p className="col-span-2 text-xs text-muted-foreground">
-              {t("{n} صنف عندك بكمية من غير سعر شراء — قيمتهم مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
-                n: String(uncostedStock.length),
-              })}
-            </p>
-          )}
         </Link>
         <button type="button" className="block text-start" onClick={() => setLowOnly((v) => !v)} aria-pressed={lowOnly}>
           {/* **قايمة الأصناف مش على الجهاز ≠ صفر أصناف منخفضة**: البلاطة كانت بتقرا «٠» والتنبيه
@@ -479,6 +491,26 @@ function InventoryBody() {
           />
         </button>
       </div>
+      {!productsMissing && !stockUnknown && uncostedStock.length > 0 && (
+        <p className="mt-1.5 text-xs leading-snug text-muted-foreground">
+          {t("{n} أصناف عندها كمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
+            n: arabicCount(uncostedStock.length, "صنف", "صنفين", "أصناف"),
+          })}
+        </p>
+      )}
+      {isAdmin && stocktake && (
+        <div className="mt-3 rounded-xl border border-primary bg-primary-soft p-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-extrabold text-primary">{t("وضع الجرد")}</p>
+            <button type="button" onClick={cancelStocktake} className="rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-bold">
+              {t("إلغاء الجرد")}
+            </button>
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {t("اكتب الكمية اللي عدّيتها في «العدّ». اللي تسيبه فاضي ما بيتغيّرش. الرقم اللي في «بالنظام» هو اللي على الجهاز دلوقتي.")}
+          </p>
+        </div>
+      )}
       {isAdmin && stocktake && (() => {
         // ملخص قبل الاعتماد: الأصناف اللي هتتغير بس، بالفرق، ولو حصلت حركة على صنف أثناء الجرد بتتقال.
         const lines = products
@@ -507,7 +539,7 @@ function InventoryBody() {
             )}
             {money.unpriced > 0 && (
               <p className="mt-0.5 text-[11px] text-muted-foreground">
-                {t("{n} صنف من غير سعر شراء — قيمته مش محسوبة في الرقم ده", { n: String(money.unpriced) })}
+                {`${arabicCount(money.unpriced, "صنف", "صنفين", "أصناف")} من غير سعر شراء — قيمتها مش محسوبة في الرقم ده`}
               </p>
             )}
             <div className="mt-1 space-y-0.5">
@@ -524,7 +556,12 @@ function InventoryBody() {
         );
       })()}
       {isAdmin && (
-        <Button className="mt-3 w-full" variant={stocktake ? "default" : "outline"} onClick={startOrApplyStocktake} disabled={saving}>
+        <Button
+          className={`mt-3 w-full ${stocktake ? "sticky bottom-2 z-10 shadow-lg" : ""}`}
+          variant={stocktake ? "default" : "outline"}
+          onClick={startOrApplyStocktake}
+          disabled={saving}
+        >
           {saving
             ? t("جارٍ الحفظ...")
             : stocktake
@@ -556,7 +593,7 @@ function InventoryBody() {
       </Button>
       {lowOnly && !productsMissing && !stockUnknown && (
         <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold text-destructive">
-          <span>{t("بتشوف الأصناف اللي خلصت أو وصلت حد الطلب بس — {n} صنف", { n: String(low.length) })}</span>
+          <span>{t("بتشوف الأصناف اللي خلصت أو وصلت حد الطلب بس — {n} صنف", { n: arabicCount(low.length, "صنف", "صنفين", "أصناف") })}</span>
           <button type="button" className="shrink-0 underline" onClick={() => setLowOnly(false)}>{t("عرض الكل")}</button>
         </div>
       )}
@@ -600,7 +637,7 @@ function InventoryBody() {
             {t("اعرض {n} كمان", { n: String(Math.min(LIST_PAGE, filtered.length - visible)) })}
           </Button>
         )}
-        {filtered.length === 0 && (productsMissing || stockUnknown ? <NotLoadedState what={stockUnknown ? t("أرصدة الفروع") : t("الأصناف")} queryKey={stockUnknown ? ["product_stock"] : ["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف خلصت أو وصلت حد الطلب") : t("لا توجد أصناف — أضفها من شاشة الأصناف")}</EmptyState>)}
+        {filtered.length === 0 && (productsMissing || stockUnknown ? <NotLoadedState what={stockUnknown ? t("أرصدة الفروع") : t("الأصناف")} queryKey={stockUnknown ? ["product_stock"] : ["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف خلصت أو وصلت حد الطلب") : t("مفيش أصناف — ضيفها من شاشة الأصناف")}</EmptyState>)}
       </div>
     </div>
   );
@@ -675,20 +712,37 @@ export const StockRow = memo(function StockRow({
                       ))}
                     </div>
                   )}
-                  <NumberField
-                    className="h-9 w-24 text-center"
-                    placeholder={formatQty(baseToTyped(Number(p.qty), unit ?? "base", p.unit2_factor))}
-                    value={draft ?? baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor)}
-                    emptyWhenZero={count === undefined && draft === null}
-                    onValue={setDraft}
-                    onBlur={commit}
-                    onClick={(e) => e.preventDefault()}
-                  />
+                  {/* **الكمية المسجّلة ما تبقاش placeholder** (٢٣ ديسمبر ٢٠٢٦): الخانة كانت فاضية
+                      ومكتوب فيها رقم النظام رمادي، فأول ما المستخدم يكتب الرقم يختفي ويبقى مش عارف
+                      هو بيعدّ ولا بيقرا. دلوقتي فيه عمودين: «بالنظام» رقم ظاهر، و«العدّ» خانة
+                      فاضية المستخدم بيكتب فيها. */}
+                  <div className="flex flex-col items-center gap-0.5">
+                    <span className="whitespace-nowrap text-[10px] font-semibold text-muted-foreground">
+                      {t("بالنظام")} {formatQty(baseToTyped(Number(p.qty), unit ?? "base", p.unit2_factor))}
+                    </span>
+                    <NumberField
+                      className="h-9 w-24 text-center"
+                      placeholder={t("العدّ")}
+                      value={draft ?? baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor)}
+                      emptyWhenZero={count === undefined && draft === null}
+                      onValue={setDraft}
+                      onBlur={commit}
+                      onClick={(e) => e.preventDefault()}
+                    />
+                  </div>
                   {hasUnit2(p) && (
                     <p className="text-[10px] text-muted-foreground">1 {p.unit2_name} = {formatQty(Number(p.unit2_factor))} {p.unit}</p>
                   )}
                   {count !== undefined && (
-                    <p className="max-w-[13rem] text-end text-[10px] font-semibold text-muted-foreground">
+                    <p
+                      className={`w-full text-end text-xs font-bold ${
+                        (base ?? Number(p.qty)) - Number(p.qty) > 0.0005
+                          ? "text-success"
+                          : (base ?? Number(p.qty)) - Number(p.qty) < -0.0005
+                            ? "text-destructive"
+                            : "text-muted-foreground"
+                      }`}
+                    >
                       {countLine({
                         baseUnit: p.unit,
                         secondName: p.unit2_name,
@@ -738,7 +792,7 @@ function Stat({ label, value, danger }: { label: string; value: ReactNode; dange
   return (
     <div className={`rounded-xl border bg-card p-3 text-center shadow-card ${danger ? "border-destructive" : "border-border"}`}>
       <p className="text-[11px] text-muted-foreground">{label}</p>
-      <p className={`mt-1 text-base font-bold ${danger ? "text-destructive" : ""}`}>{value}</p>
+      <p className={`mt-1 min-w-0 text-base font-bold ${danger ? "text-destructive" : ""}`}>{value}</p>
     </div>
   );
 }
@@ -790,7 +844,7 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
           return hit ? { ...p, qty: hit.to } : p;
         }) : old,
       );
-      toast.success(t("اترجّع الجرد ({n} صنف)", { n: String(plan.length) }));
+      toast.success(t("اترجّع الجرد ({n} صنف)", { n: arabicCount(plan.length, "صنف", "صنفين", "أصناف") }));
       setPicked(null);
       load();
     } catch {
@@ -839,7 +893,7 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                   }}
                 >
                   <span dir="ltr">{new Date(r.at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</span>
-                  <span className="font-semibold">{t("{n} صنف", { n: String(r.items.length) })}</span>
+                  <span className="font-semibold">{t("{n} صنف", { n: arabicCount(r.items.length, "صنف", "صنفين", "أصناف") })}</span>
                 </button>
               ))}
             </div>
@@ -873,7 +927,7 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                 onClick={() => void restore()}
                 disabled={busy || plan.length === 0 || (!!moves && moves.total > 0 && !accepted)}
               >
-                {busy ? t("جارٍ الاسترجاع...") : t("رجّع الجرد ده ({n} صنف)", { n: String(plan.length) })}
+                {busy ? t("جارٍ الاسترجاع...") : t("رجّع الجرد ده ({n} صنف)", { n: arabicCount(plan.length, "صنف", "صنفين", "أصناف") })}
               </Button>
             </div>
           )}

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Navigate, createFileRoute } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { installStatsQuery, teamQuery } from "@/lib/data";
 import { canSeeInstallStats, installStats, installStatsView } from "@/lib/install-stats";
@@ -54,11 +54,15 @@ function InstallStatsPage() {
       )}
 
       {view === "not-owner" ? (
-        <EmptyState>{t("الشاشة دي لصاحب الحساب بس")}</EmptyState>
+        // **مش شاشة فاضية**: اللي مش صاحب الحساب بيترجع لمركز الإعدادات بدل ما يقف قدام كارتين
+        // فاضيين (٢٣ ديسمبر ٢٠٢٦). الشاشة دي مش للعملاء أصلًا.
+        <Navigate to="/settings" search={{ sec: "general" }} replace />
       ) : view === "offline" ? (
         <EmptyState>{t("عدد الأجهزة بيتقرا من السيرفر ومش بيتخزن على الموبايل — افتح الشاشة وانت متصل.")}</EmptyState>
       ) : view === "loading" ? (
         <div className="space-y-2" aria-busy="true">
+          {/* كارتين فاضيين من غير كلمة = شاشة ميتة. الكلمة بتقول إن فيه قراية شغالة. */}
+          <p className="text-center text-xs text-muted-foreground">{t("بنجيب الأرقام من السيرفر…")}</p>
           <div className="h-24 animate-pulse rounded-xl border border-border bg-card" />
           <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />
         </div>

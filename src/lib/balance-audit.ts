@@ -1,3 +1,4 @@
+import { arabicCount } from "@/lib/format";
 import { cairoDay } from "./cairo-time";
 import { stockSign } from "./accounting";
 import { formatQty } from "./format";
@@ -342,11 +343,11 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput, coverag
   for (const i of issues) byKind[i.kind] += 1;
 
   const summary =
-    `${products.length} صنف · ${invoices.length} فاتورة · ` +
+    `${arabicCount(products.length, "صنف", "صنفين", "أصناف")} · ${arabicCount(invoices.length, "فاتورة", "فاتورتين", "فواتير")} · ` +
     (issues.length > 0
-      ? `${issues.length} ملاحظة`
+      ? arabicCount(issues.length, "ملاحظة", "ملاحظتين", "ملاحظات")
       : skippedKinds.length > 0
-        ? "مفيش مشاكل في اللي افحص (الفحص ناقص)"
+        ? "الفحص لسه ما كملش — جرّب تاني"
         : "مفيش مشاكل") +
     " — " +
     Object.entries(byKind)

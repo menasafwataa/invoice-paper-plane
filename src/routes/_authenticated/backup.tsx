@@ -34,6 +34,7 @@ import {
   newerThanFile,
   newerFileWarning,
   deviceBackupCoverage,
+  tablesText,
 } from "@/lib/backup";
 import { backupNumbers } from "@/lib/backup-numbers";
 import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
@@ -239,8 +240,8 @@ function BackupPageBody() {
         toast.success(t("اتحفظت نسخة على الموبايل: {name}", { name: file.name }), { duration: 8000 });
       } else {
         const parts: string[] = [];
-        if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: missing.join("، ") }));
-        if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: device.join("، ") }));
+        if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: tablesText(missing) }));
+        if (device.length) parts.push(t("من آخر نسخة على الموبايل: {tables}", { tables: tablesText(device) }));
         /**
          * **التحذير بيفضل على الشاشة، مش توست بيختفي** (٢٢ ديسمبر ٢٠٢٦): مينا بعت نسخة ناقصة وهو
          * مش شايف إنها ناقصة — `complete:false` كانت في الملف بس.
@@ -1132,7 +1133,7 @@ function BackupPageBody() {
         ))}
 
         {loaded && local.length === 0 && cloud.length === 0 && (
-          <EmptyState>{t("لا توجد نسخ بعد — اضغط «نسخة احتياطية»")}</EmptyState>
+          <EmptyState>{t("مفيش نسخ لسه — دوس «نسخة احتياطية»")}</EmptyState>
         )}
         {!loaded && busy === "list" && <EmptyState>{t("جارٍ التحميل...")}</EmptyState>}
       </div>

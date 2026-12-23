@@ -1,4 +1,7 @@
 import { showsQueueWords } from "@/lib/local-only";
+import { Switch } from "@/components/ui/switch";
+import { askConfirm } from "@/components/app/ask-confirm";
+import { PendingScreen } from "@/components/app/PendingScreen";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { activeCompanyId } from "@/lib/scope";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -94,7 +97,7 @@ import { auditInvoicesWithoutParty, partyAuditLine } from "@/lib/party-audit";
 import { invoicesQuery, partiesQuery } from "@/lib/data";
 import { readWrites } from "@/lib/write-queue";
 import { openWhatsapp, rememberLogoFile } from "@/lib/share";
-import { navReport, navStats, readNavList, type NavEntry } from "@/lib/nav-timing";
+import { navReport, navStats, readNavList, type NavEntry, screenName } from "@/lib/nav-timing";
 import { readAppMemory, readPeak } from "@/lib/memory-usage";
 import { openExternal } from "@/lib/native-bridge";
 import { featureUnlocked } from "@/lib/license";
@@ -110,8 +113,8 @@ import { userMessage } from "@/lib/user-error";
 import { supabase } from "@/integrations/supabase/client";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
-import { CURRENCY_CODES, currencyName, defaultCurrencySymbol } from "@/lib/currencies";
-import { formatMoney, formatDateLong, formatDateTime } from "@/lib/format";
+import { CURRENCY_CODES, currencyName, defaultCurrencySymbol, codeForSymbol } from "@/lib/currencies";
+import { formatDateLong, formatDateTime } from "@/lib/format";
 import { buildInfo, buildTimeLabel } from "@/lib/build-info";
 import { FACEBOOK_PAGE_URL } from "@/lib/about";
 import { NumberField } from "@/components/app/NumberField";
@@ -158,6 +161,12 @@ export const Route = createFileRoute("/_authenticated/settings")({
   validateSearch: (search: Record<string, unknown>) => ({
     sec: typeof search["sec"] === "string" ? (search["sec"] as string) : undefined,
   }),
+  /**
+   * **الإعدادات ما تبقاش فاضية وهي بتحمّل** (٢٣ ديسمبر ٢٠٢٦): الأقسام بتقرا بـ`useSuspenseQuery`،
+   * ومن غير شاشة انتظار على المسار كانت بتعرض بياض لحد ما الإعدادات توصل — بالظبط على
+   * `settings?sec=account` اللي المراجع وقف عليه.
+   */
+  pendingComponent: PendingScreen,
   component: SettingsPage,
 });
 
@@ -173,7 +182,8 @@ const SECTIONS = [
   {
     key: "account",
     title: "حسابك",
-    sub: "اربط بريدك عشان بياناتك ما تضيعش",
+    // «اربط بريدك» تحت بريد مربوط بالفعل تناقض؛ الوصف بيقول اللي جواه بدل ما يطلب حاجة.
+    sub: "البريد والجهاز",
     icon: UserCog,
     tile: "bg-tile-2",
   },
@@ -198,14 +208,9 @@ const SECTIONS = [
     icon: Printer,
     tile: "bg-tile-5",
   },
-  { key: "security", title: "الأمان", sub: "قفل البرنامج برقم سري", icon: Lock, tile: "bg-tile-7" },
-  {
-    key: "perf",
-    title: "قياسات التنقل",
-    sub: "زمن فتح كل شاشة على الموبايل ده",
-    icon: Gauge,
-    tile: "bg-tile-5",
-  },
+  { key: "security", title: "الأمان", sub: "قفل البرنامج والخصوصية", icon: Lock, tile: "bg-tile-7" },
+  // **«قياسات التنقل» مش مكانها إعدادات التاجر** (٢٣ ديسمبر ٢٠٢٦): أداة قياس بتلخبطه. الشاشة
+  // نفسها لسه على مسارها للمطوّر، بس مفيش مربع بيوصلها من الإعدادات.
   {
     // **مربع لوحده على الشبكة الرئيسية** (٢٠ ديسمبر ٢٠٢٦، مينا: البرنامج بيقفل وهو بيكتب). اللي
     // بيقول «البرنامج بيقفل» لازم يلاقي السجل في ضغطة واحدة، مش جوّا «عام» ولا «الدعم».
@@ -351,16 +356,16 @@ function NavTimingPanel() {
             <thead className="text-xs text-muted-foreground">
               <tr>
                 <th className="py-1 text-start">{t("الشاشة")}</th>
-                <th className="py-1 text-center">{t("آخر")}</th>
-                <th className="py-1 text-center">{t("متوسط")}</th>
-                <th className="py-1 text-center">{t("أسوأ")}</th>
+                <th className="py-1 text-center">{t("آخر (مللي ثانية)")}</th>
+                <th className="py-1 text-center">{t("متوسط (مللي ثانية)")}</th>
+                <th className="py-1 text-center">{t("أسوأ (مللي ثانية)")}</th>
                 <th className="py-1 text-center">{t("مرات")}</th>
               </tr>
             </thead>
             <tbody>
               {stats.map((s) => (
                 <tr key={s.screen} className="border-t border-border/60">
-                  <td className="py-1 text-start font-semibold" dir="ltr">{s.screen}</td>
+                  <td className="py-1 text-start font-semibold">{screenName(s.screen)}</td>
                   <td className="py-1 text-center tabular-nums">{s.last}</td>
                   <td className="py-1 text-center font-bold tabular-nums">{s.avg}</td>
                   <td className="py-1 text-center tabular-nums">{s.worst}</td>
@@ -369,7 +374,9 @@ function NavTimingPanel() {
               ))}
             </tbody>
           </table>
-          <p className="text-[11px] text-muted-foreground">{t("الأرقام بالمللي ثانية. متوسط أعلى من 1000 يعني الشاشة دي بتاخد أكتر من ثانية على الموبايل ده.")}</p>
+          <p className="text-[11px] text-muted-foreground">
+            {t("الأرقام بالمللي ثانية — أقل = أسرع. متوسط أعلى من 1000 يعني الشاشة دي بتاخد أكتر من ثانية على الموبايل ده.")}
+          </p>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" onClick={() => setRows(readNavList())}>
               <RefreshCw /> {t("تحديث")}
@@ -753,7 +760,7 @@ function SettingsPageBody() {
   // على الجهاز مش على السيرفر: بيتحفظ في localStorage وقت الخروج من الخانة.
   const [phone, setPhone] = useState(s.phone ?? "");
   const [address, setAddress] = useState(s.address ?? "");
-  const [currencyCode, setCurrencyCode] = useState(s.currency_code ?? "");
+  const [currencyCode, setCurrencyCode] = useState(s.currency_code ?? codeForSymbol(s.currency ?? ""));
   const [currency, setCurrency] = useState(s.currency ?? "");
   const [countryCode, setCountryCode] = useState(s.whatsapp_country_code ?? "20");
   const [footer, setFooter] = useState(s.invoice_footer ?? "");
@@ -865,13 +872,18 @@ function SettingsPageBody() {
       // كان بيرجّع ٠١٢٣ (أرقام عربية) وبيقرا الوقت بتوقيت الموبايل، فالسطر الوحيد ده كان بيخالف كل
       // سطر تاريخ تاني في الشاشة — والفرق اللي بيتقرا هنا هو اللي بيقول إن فيه قايمة ناقصة (١٩ ديسمبر ٢٠٢٦).
       const when = formatDateTime(new Date(d.at).toISOString());
+      const count = typeof d.count === "number" ? d.count : Number(d.saved ?? 0);
+      // **«0 · كاملة» تناقض** (٢٣ ديسمبر ٢٠٢٦): صفر حركة مش «مزامنة كاملة». العدد صفر بيقول
+      // الحقيقة بكلمة واحدة، والعدد ما بيتكررش في سطر تاني.
       const what =
-        d.kind === "unchanged"
-          ? t("فرق — مفيش جديد")
-          : d.kind === "merged"
-            ? t("فرق — جديد {n}", { n: String(d.added ?? 0) })
-            : t("كاملة");
-      const rows = typeof d.count === "number" ? ` · ${d.count}` : d.saved ? ` · ${d.saved}` : "";
+        count === 0
+          ? t("مفيش حاجة اتزامنت")
+          : d.kind === "unchanged"
+            ? t("فرق — مفيش جديد")
+            : d.kind === "merged"
+              ? t("فرق — جديد {n}", { n: String(d.added ?? 0) })
+              : t("كاملة");
+      const rows = count > 0 ? ` · ${count}` : "";
       return `${when} · ${what}${rows}`;
     } catch {
       return "";
@@ -1065,9 +1077,33 @@ function SettingsPageBody() {
   // كارت «الشركة والفريق» جواه الفريق وشاشة الصلاحيات: بيتشال لمين ما عندوش صلاحية المستخدمين.
   const canUsers = useAllowed("users");
   const tiles = SECTIONS.filter((x) => x.key !== "company" || canUsers !== false);
-  const current = SECTIONS.find((x) => x.key === sec);
+  /**
+   * **اللينكات القديمة توصل لقسمها** (٢٣ ديسمبر ٢٠٢٦): `/settings?sec=team` و`?sec=navigation`
+   * كانوا بيرجعوا لمركز الإعدادات لأن المفاتيح اسمها `company` و«قياسات التنقل» اتشال. أي لينك
+   * بيتبعت لمينا لازم يفتح القسم الصح، فالأسماء القديمة بتتحوّل بدل ما تضيع.
+   */
+  const ALIASES: Record<string, string> = {
+    team: "company",
+    users: "company",
+    navigation: "perf",
+    perf: "perf",
+    devices: "general",
+    install: "general",
+    privacy: "support",
+    help: "support",
+    about: "support",
+    lock: "security",
+    password: "security",
+    currency: "general",
+    language: "general",
+    backup: "general",
+  };
+  const wanted = ALIASES[String(sec ?? "")] ?? sec;
+  const current = SECTIONS.find((x) => x.key === wanted);
   return (
-    <div>
+    // **آخر كارت ما ينزلش تحت شريط التنقّل** (٢٣ ديسمبر ٢٠٢٦): زرار «حذف نهائي» الأحمر في
+    // «الدعم والخصوصية» كان مقصوص تحت الشريط. pb-24 مساحة الشريط.
+    <div className="pb-24">
       {current ? (
         <PageHeader back title={t(current.title)} subtitle={t(current.sub)} />
       ) : (
@@ -1097,9 +1133,9 @@ function SettingsPageBody() {
                 search={{ sec: x.key }}
                 className="flex flex-col items-center rounded-xl border border-border bg-card p-4 text-center shadow-card transition-transform active:scale-95"
               >
-                <span
-                  className={`mb-2 grid size-12 place-items-center rounded-xl text-tile-foreground ${x.tile}`}
-                >
+                {/* **بالِت واحد** (٢٣ ديسمبر ٢٠٢٦): كل قسم بلون مختلف (برتقالي/أحمر/بنّي/أخضر)
+                    كان بيوحي إن فيهم الأهم والأقل أهمية، والشكل بيبان زي تطبيق تاني. */}
+                <span className="mb-2 grid size-12 place-items-center rounded-xl bg-primary/10 text-primary">
                   <x.icon className="size-6" />
                 </span>
                 <span className="text-sm font-bold">{t(x.title)}</span>
@@ -1110,31 +1146,39 @@ function SettingsPageBody() {
             ))}
           </div>
         )}
-        {sec === "general" && (
+        {wanted === "general" && (
           <>
             <Section
               icon={<Languages className="size-5 text-primary" />}
               title={t("اللغة")}
               hint={t("لغة شاشات البرنامج والفواتير المطبوعة والمشاركة")}
             >
-              <Select
-                value={getLang()}
-                onValueChange={(v) => void changeLanguage(v as Lang)}
-                disabled={langBusy}
-              >
-                <SelectTrigger aria-label={t("اللغة")}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="max-h-80">
-                  {SELECTABLE_LANGUAGES.map((l) => (
-                    <SelectItem key={l.code} value={l.code}>
-                      <span lang={l.code} dir={l.dir}>
-                        {l.name}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {/* **قايمة بعنصر واحد مش اختيار** (٢٣ ديسمبر ٢٠٢٦): «اللغة» كانت منسدلة جواها
+                  «العربية» بس، والسهم بيوعد باختيار مش موجود. لما تبقى لغة واحدة، السطر بيقولها. */}
+              {SELECTABLE_LANGUAGES.length > 1 ? (
+                <Select
+                  value={getLang()}
+                  onValueChange={(v) => void changeLanguage(v as Lang)}
+                  disabled={langBusy}
+                >
+                  <SelectTrigger aria-label={t("اللغة")}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="max-h-80">
+                    {SELECTABLE_LANGUAGES.map((l) => (
+                      <SelectItem key={l.code} value={l.code}>
+                        <span lang={l.code} dir={l.dir}>
+                          {l.name}
+                        </span>
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
+                  {SELECTABLE_LANGUAGES.map((l) => l.name).join(" · ")}
+                </p>
+              )}
             </Section>
 
             <Section
@@ -1163,7 +1207,7 @@ function SettingsPageBody() {
               <Field label={t("نوع العملة")}>
                 <Select value={currencyCode} onValueChange={pickCurrency}>
                   <SelectTrigger aria-label={t("نوع العملة")}>
-                    <SelectValue placeholder={t("اختر العملة")} />
+                    <SelectValue placeholder={t("اختار العملة")} />
                   </SelectTrigger>
                   <SelectContent className="max-h-80">
                     {CURRENCY_CODES.map((c) => (
@@ -1188,14 +1232,14 @@ function SettingsPageBody() {
                 </Field>
                 <Field label={t("مثال")}>
                   <p className="flex h-10 items-center rounded-md bg-secondary px-3 text-sm font-semibold">
-                    {formatMoney(1250.5)} {currency}
+                    1,250.50 {currency}
                   </p>
                 </Field>
               </div>
             </Section>
           </>
         )}
-        {sec === "general" && (
+        {wanted === "general" && (
           <Section
             icon={<Sparkles className="size-5 text-primary" />}
             title={t("النسخة والتفعيل")}
@@ -1205,7 +1249,7 @@ function SettingsPageBody() {
           </Section>
         )}
 
-        {sec === "account" && (
+        {wanted === "account" && (
           <div className="space-y-3">
             <div className="rounded-xl border border-border bg-card p-3 text-sm">
               <p className="font-bold">{t("الحساب الحالي")}</p>
@@ -1252,7 +1296,7 @@ function SettingsPageBody() {
             </div>
           </div>
         )}
-        {sec === "company" && (
+        {wanted === "company" && (
           <>
             <Link
               to="/companies"
@@ -1302,12 +1346,13 @@ function SettingsPageBody() {
                 />
               </Field>
               <Field label={t("كود دولة واتساب")}>
+                {/* «20» لوحدها مش واضحة: + ولا من غير + ولا 0020؟ المثال بقى بيقول الشكل. */}
                 <Input
                   value={countryCode}
                   onChange={(e) => setCountryCode(e.target.value)}
                   inputMode="numeric"
                   dir="ltr"
-                  placeholder="20"
+                  placeholder="+20"
                 />
               </Field>
               {canEditLogo && (
@@ -1427,7 +1472,7 @@ function SettingsPageBody() {
                 to="/price-lists"
                 className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary"
               >
-                <Tag className="size-3.5" /> {t("قوايم الأسعار وأسعار الأصناف")}
+                <Tag className="size-3.5" /> {t("قوائم الأسعار وأسعار الأصناف")}
               </Link>
             </Section>
 
@@ -1439,14 +1484,14 @@ function SettingsPageBody() {
             <NotifySection />
           </>
         )}
-        {sec === "permissions" && <PermissionsSection />}
+        {wanted === "permissions" && <PermissionsSection />}
 
-        {sec === "printing" && (
+        {wanted === "printing" && (
           <>
             <Section
               icon={<Printer className="size-5 text-info" />}
               title={t("الطباعة")}
-              hint={t("مقاس الورق للطباعة وملفات PDF (يُحفظ على هذا الجهاز)")}
+              hint={t("مقاس الورق للطباعة وملفات PDF (بيتحفظ على الجهاز ده)")}
             >
               <div className="grid grid-cols-3 gap-2">
                 {PAPERS.map((p) => (
@@ -1510,7 +1555,7 @@ function SettingsPageBody() {
                       {receiptPrinter ? printerLabel(receiptPrinter) : t("لسه مفيش طابعة متختارة")}
                     </p>
                   </div>
-                  <Button variant="outline" size="sm" onClick={() => setPrinterOpen(true)}>
+                  <Button variant="outline" size="sm" className="shrink-0" onClick={() => setPrinterOpen(true)}>
                     <Printer className="size-4" /> {receiptPrinter ? t("تغيير") : t("اختيار")}
                   </Button>
                 </div>
@@ -1574,22 +1619,23 @@ function SettingsPageBody() {
             </Section>
           </>
         )}
-        {sec === "security" && (
+        {wanted === "security" && (
           <>
             <Section
               icon={<Lock className="size-5 text-success" />}
               title={t("قفل البرنامج برقم سري")}
               hint={t(
-                "يُطلب الرقم عند فتح البرنامج حسب اختيارك. البصمة تحتاج نسخة أندرويد المثبتة؛ في المتصفح يعمل الرقم السري.",
+                "بيطلب الرقم لما تفتح البرنامج حسب اختيارك. البصمة محتاجة نسخة أندرويد متثبتة؛ في المتصفح بيشتغل الرقم السري.",
               )}
             >
-              <div className="grid grid-cols-2 gap-2">
-                <Button variant={lockOn ? "default" : "outline"} onClick={() => setLockOn(true)}>
-                  <Lock /> {t("تفعيل القفل")}
-                </Button>
-                <Button variant={!lockOn ? "default" : "outline"} onClick={() => setLockOn(false)}>
-                  <LockOpen /> {t("بدون قفل")}
-                </Button>
+              {/* **سويتش واحد** (٢٣ ديسمبر ٢٠٢٦): كان زرارين والملوّن هو «بدون قفل»، فاللي بيقرا
+                  يفهم إن الضغط هيعمل «بدون قفل». الحالة تتقري من السويتش. */}
+              <div className="flex items-center justify-between rounded-xl border border-border p-3">
+                <span className="flex items-center gap-2 text-sm font-bold">
+                  {lockOn ? <Lock className="size-4 text-primary" /> : <LockOpen className="size-4 text-muted-foreground" />}
+                  {t("قفل البرنامج")}
+                </span>
+                <Switch checked={lockOn} onCheckedChange={setLockOn} aria-label={t("قفل البرنامج")} />
               </div>
               {lockOn && (
                 <>
@@ -1662,10 +1708,10 @@ function SettingsPageBody() {
             </Section>
           </>
         )}
-        {sec === "perf" && <NavTimingPanel />}
-        {sec === "errors" && <CrashLogBlock />}
+        {wanted === "perf" && <NavTimingPanel />}
+        {wanted === "errors" && <CrashLogBlock />}
 
-        {sec === "support" && (
+        {wanted === "support" && (
           <>
             <Link
               to="/about"
@@ -1793,24 +1839,31 @@ function SettingsPageBody() {
               )}
             >
               <div className="space-y-1.5 text-sm">
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">{t("نسخة البرنامج")}</span>
-                  <span dir="ltr" className="font-mono text-xs">
-                    {versionLabel}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">{t("وقت البناء")}</span>
-                  <span className="text-xs">{buildLabel || t("غير معروف")}</span>
-                </div>
+                {versionLabel ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">{t("نسخة البرنامج")}</span>
+                    <span dir="ltr" className="font-mono text-xs">
+                      {versionLabel}
+                    </span>
+                  </div>
+                ) : null}
+                {/* سطر مش موجود أحسن من سطر بيقول «غير معروف» (٢٣ ديسمبر ٢٠٢٦). */}
+                {buildLabel ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">{t("وقت البناء")}</span>
+                    <span className="text-xs">{buildLabel}</span>
+                  </div>
+                ) : null}
                 {/* آخر مزامنة للفواتير: كاملة ولا فرق. لو حاجة ضاعت، ده السطر اللي بيقول من الجهاز
                     نفسه — مش محتاجين نوصل للسيرفر ولا نشوف لوج. */}
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-muted-foreground">{t("آخر مزامنة للفواتير")}</span>
-                  <span className="text-xs" dir="rtl">
-                    {syncLabel || t("غير معروف")}
-                  </span>
-                </div>
+                {syncLabel ? (
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-muted-foreground">{t("آخر مزامنة للفواتير")}</span>
+                    <span className="text-xs" dir="rtl">
+                      {syncLabel}
+                    </span>
+                  </div>
+                ) : null}
                 {/* تشخيص الأداء (٢٠ ديسمبر ٢٠٢٦، طلب مينا): وضع المزامنة وعدد الفواتير على الجهاز،
                     من غير أي قراءة على السيرفر — السطرين دول بيقولوا سبب البطء من غيره. */}
                 <div className="flex items-center justify-between gap-3">
@@ -1853,9 +1906,24 @@ function SettingsPageBody() {
             <Button size="xl" className="w-full" onClick={save} disabled={saving || settingsMissing}>
               <Save /> {saving ? t("جارٍ الحفظ...") : t("حفظ الإعدادات")}
             </Button>
-            <Button variant="outline" className="w-full" onClick={signOut}>
-              <LogOut /> {t("تسجيل الخروج")}
-            </Button>
+            {/* **الخروج مش توأم «حفظ»** (٢٣ ديسمبر ٢٠٢٦): كان زرارين بنفس الحجم والشكل جنب بعض،
+                والخروج بضغطة غلط. مسافة وفاصل وسؤال الأول. */}
+            <div className="mt-5 border-t border-border pt-4">
+              <Button
+                variant="ghost"
+                className="w-full text-muted-foreground"
+                onClick={async () => {
+                  const ok = await askConfirm({
+                    message: t("تسجيل الخروج؟ بياناتك على الجهاز مش هتتمسح."),
+                    confirmLabel: t("سجّل خروج"),
+                    cancelLabel: t("رجوع"),
+                  });
+                  if (ok) signOut();
+                }}
+              >
+                <LogOut /> {t("تسجيل الخروج")}
+              </Button>
+            </div>
           </>
         )}
       </div>
@@ -1865,7 +1933,7 @@ function SettingsPageBody() {
         title={t("حذف حسابي نهائياً")}
         warnings={DELETE_ACCOUNT_WARNINGS}
         word={DELETE_ACCOUNT_WORD}
-        confirmLabel={t("احذف حسابي نهائياً")}
+        confirmLabel={t("امسح حسابي خالص")}
         onConfirm={async () => {
           // نسخة على الجهاز قبل الحذف، ومخزنها مختلف عن مخزن البيانات — ما بتتمسحش مع الحساب.
           const made = await backupFile();

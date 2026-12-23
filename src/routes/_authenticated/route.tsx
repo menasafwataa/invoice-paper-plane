@@ -1,4 +1,5 @@
 import { logBoundaryError } from "@/lib/boundary-log";
+import { arabicCount } from "@/lib/format";
 import { draftOpenNow, noteLaunchCounts } from "@/lib/launch-log";
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
 import { forgetRoleOnDevice, roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
@@ -63,6 +64,7 @@ import { ActiveSessionGuard } from "@/components/app/ActiveSessionGuard";
 import { useAutoBackup } from "@/lib/auto-backup";
 import { loadSyncIds } from "@/lib/sync-id-map";
 import { COMPACT_ON_START, compactLocalQueue } from "@/lib/local-queue-compact";
+import { refusalReason } from "@/lib/db-reason";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -175,7 +177,9 @@ export const Route = createFileRoute("/_authenticated")({
   pendingComponent: PendingScreen,
 });
 
-const NO_TABS = ["/new-invoice", "/invoice/", "/statement/"];
+// «طلبية جديدة» شاشة تحرير كاملة زي الفاتورة: شريط الحفظ بتاعها `fixed bottom-0`، فشريط
+// التنقّل كان بيطلع تحته والزرار يغطي التنقّل (٢٣ ديسمبر ٢٠٢٦).
+const NO_TABS = ["/new-invoice", "/invoice/", "/statement/", "/new-order"];
 
 function AppLayout() {
   const { user } = Route.useRouteContext();
@@ -362,8 +366,12 @@ function AppLayout() {
    */
   useEffect(() => {
     const onRefused = (e: Event) => {
-      const reason = String((e as CustomEvent).detail?.message ?? "").trim();
-      toast.error(t("السيرفر رفض الحركة — مش هتتحفظ"), { description: reason || undefined });
+      const raw = String((e as CustomEvent).detail?.message ?? "").trim();
+      // **نص القاعدة الخام في الكونسول بس**: «duplicate key value violates unique constraint» أو
+      // «permission denied for table» كانوا بيطلعوا تحت عنوان عربي، فالرسالة كلها إنجليزي في نص
+      // عربي (٢٣ ديسمبر ٢٠٢٦). اللي على الشاشة سبب مفهوم، والتفاصيل للمراجعة في اللوج.
+      if (raw) console.warn("[refused]", raw);
+      toast.error(t("السيرفر رفض الحركة — مش هتتحفظ"), { description: refusalReason(raw) });
     };
     window.addEventListener("owrite-refused", onRefused);
     return () => window.removeEventListener("owrite-refused", onRefused);
@@ -923,11 +931,16 @@ function AppLayout() {
         // that has failed over and over speaks, and it says why.
         const stuckWrites = readWrites(user.id).filter((x) => x.attempts >= 5);
         if (stuckWrites.length > 0) {
+          /**
+           * **التوست بيقول الحالة بالعربي وبس** (٢٣ ديسمبر ٢٠٢٦): كان «{n} حركة مش بتوصل — {why}»
+           * و`why` هو نص السيرفر الخام، فمينا شاف في كل شاشة:
+           * «6 حركة مش بتوصل ومحتاجة تدخل منك — The project's backend is paused or unreachable».
+           * التفاصيل مكانها الكونسول؛ اللي على الشاشة سطر واحد مفهوم.
+           */
+          console.warn("[stuck-writes]", stuckWrites.length, String(stuckWrites[0]?.lastError ?? "").slice(0, 200));
           toast.error(
-            t("{n} حركة مش بتوصل ومحتاجة تدخل منك — {why}", {
-              n: stuckWrites.length,
-              // The server's own words: a generic «فشل» is exactly what he asked us to stop showing.
-              why: String(stuckWrites[0]?.lastError ?? "").slice(0, 140) || t("السبب مش معروف"),
+            t("{n} حركة مش بتوصل — السيرفر مش متاح", {
+              n: arabicCount(stuckWrites.length, "حركة", "حركتين", "حركات"),
             }),
           );
         }
@@ -1121,16 +1134,33 @@ function AppLayout() {
     );
   }
 
+  /**
+   * **الهوامش على المحتوى، مش على الحاوية** (٢٣ ديسمبر ٢٠٢٦).
+   *
+   * `px-4` كانت على الحاوية (٥١٢px)، والهيدر والتابات جواها `-mx-4` عشان ياخدوا العرض كله —
+   * فكانوا بيخرجوا ١٦px برة الحاوية من كل ناحية، والقص في RTL بيبان على اليمين: عنوان الشاشة
+   * والتاب وخانة البحث والكارت الأخضر مقطوعين. لما الهوامش تبقى على `<main>`، `-mx-4` بترجّع
+   * العنصر لحد الحاوية بالظبط ومفيش خروج.
+   *
+   * **تعليق JSX مش JS مش ينفع هنا** (٢٣ ديسمبر ٢٠٢٦): `{/* … *\/}` بعد `return (` وقبل `<div>`
+   * مش تعبير JSX صالح، فـ`tsc` كان بيرمي ٥ أخطاء والملف كله بيتقري غلط — وده الـlayout، يعني
+   * التطبيق كله ما بيرسمش. التعليق مكانه فوق `return`.
+   */
   return (
-    <div className="mx-auto min-h-screen max-w-lg px-4">
+    <div className="mx-auto min-h-screen max-w-lg">
       {/* وضع التجربة بيتكتب فوق كل الشاشات، عشان ما يتنساش شغال بعد ما يتأكد إن الإعلانات بتظهر */}
       {adsTrialOn() && (
-        <div className="mb-1 rounded-md bg-warning px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
+        <div className="mx-4 mb-1 rounded-md bg-warning px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
           {t("وضع تجربة: الإعلانات شغالة")}
         </div>
       )}
       <ActiveSessionGuard />
-      <main className={`${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
+      {/*
+        **المساحة تحت المحتوى = ارتفاع الشريط الفعلي + ١٢px** (٢٣ ديسمبر ٢٠٢٦): كانت `pb-24` رقم ثابت
+        (٩٦px) محجوز للشريط مهما كان طوله — على موبايل الشريط بياخد ٢٠٦px من ٧٢٠، والفرق ده كان
+        بيتبهدل في آخر الشاشة. `--bottom-nav-h` بيتكتب من `BottomNav` بعد القياس.
+      */}
+      <main className={`px-4 ${showTabs ? "pb-[calc(var(--bottom-nav-h,3.5rem)_+_0.75rem)]" : "pb-6"} min-w-0 overflow-x-hidden`}>
         {user && <KeepAccountBanner userId={user.id} hasDocuments={documentsOnDevice > 0} />}
         {/* كارت «ما نزلش: الخطوة ٢٢ من ٣٠» — دورة تنزيل من وضع السيرفر، مالهاش وجود محليًا. */}
         {!isLocalOnly() && <WarmProgress />}
@@ -1165,7 +1195,7 @@ function AppLayout() {
             <div
               className="rounded-xl bg-warning px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card"
             >
-              {t("لا يوجد اتصال — البيانات من الموبايل")}
+              {t("مفيش نت — البيانات من الموبايل")}
             </div>
           )}
           {!offlineNotice.shown && pendingNotice.shown && (
@@ -1208,7 +1238,13 @@ function AppLayout() {
             className="mx-auto mb-2 flex w-full max-w-lg items-center justify-between gap-2 rounded-xl bg-destructive px-3 py-2.5 text-start text-xs font-bold text-destructive-foreground shadow-card"
           >
             <span>
-              {t("{n} مستند مش بيتبعت ومحتاج تدخل منك — اضغط تشوف السبب", { n: refusedDocs })}
+              {/*
+                **«تغيير» مش «مستند»** (٢٣ ديسمبر ٢٠٢٦): اللي في الطابور أطراف وأصناف وسندات، مش
+                مستندات فواتير بس — والعدّاد بيقول عدد التغييرات.
+              */}
+              {t("{n} تغيير لسه ما اترفعش — اضغط تشوف السبب", {
+                n: arabicCount(refusedDocs, "تغيير", "تغييرين", "تغييرات"),
+              })}
             </span>
             <span className="shrink-0 rounded-lg bg-white/20 px-2 py-1 text-[11px]">{t("افتح")}</span>
           </button>

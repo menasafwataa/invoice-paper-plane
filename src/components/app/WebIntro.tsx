@@ -48,7 +48,7 @@ export function WebIntro({ children }: { children: ReactNode }) {
         </button>
       </div>
       <p className="mt-4 text-xs leading-5 text-muted-foreground">
-        {t("النسخة بتاعة أندرويد بس. أندرويد هيحذّرك إن التطبيق مش من Play Store، اختار «تثبيت» وكمّل.")}
+        {t("من متجر أمازون: دوس «تحميل» وبعدها «تثبيت» — التطبيق بيطبع على طابعة البلوتوث مباشرة.")}
       </p>
     </main>
   );

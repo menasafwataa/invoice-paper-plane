@@ -1768,7 +1768,7 @@ function clearServed(key: string): void {
 /**
  * A list with nothing saved on the device and no answer from the server comes back as an empty
  * list, so the screen can still open. That empty list is a lie unless the screen says so, and
- * "لا توجد فواتير" while the invoices are simply not downloaded is the worst of them. Every key
+ * "مفيش فواتير" while the invoices are simply not downloaded is the worst of them. Every key
  * that was answered with a substituted empty value is recorded here until a real answer arrives.
  */
 const notLoaded = new Set<string>();

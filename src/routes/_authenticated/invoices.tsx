@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
 import { invoicesFirstPageQuery, invoicesQuery, paymentsQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
-import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney } from "@/lib/format";
+import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney, arabicCount } from "@/lib/format";
 import { linkedPaidToInvoice, remainingOf } from "@/lib/accounting";
 import { Money, moneyTone } from "@/components/app/Money";
 import { downloadXlsx } from "@/lib/xlsx";
@@ -376,7 +376,7 @@ function InvoicesPage() {
       </div>
       {(typesParam || fromParam || toParam) && (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary-soft p-2.5 text-xs font-semibold text-primary">
-          <span>{t("مفلتر من شاشة تانية — {n} فاتورة", { n: String(sorted.length) })}</span>
+          <span>{t("مفلتر من شاشة تانية — {n} فاتورة", { n: arabicCount(sorted.length, "فاتورة", "فاتورتين", "فواتير") })}</span>
           <Link to="/invoices" search={{}} className="shrink-0 underline">{t("مسح الفلتر")}</Link>
         </div>
       )}
@@ -388,14 +388,19 @@ function InvoicesPage() {
             // here and calling it «صافي البيع» is a figure of the phone, not of the book — and the
             // download may be hung, so it also has to offer a way to try again.
             <>
-              {t("لسه بتنزّل باقي القايمة — {n} فاتورة على الموبايل لحد دلوقتي.", { n: String(sorted.length) })}{" "}
+              {t("لسه بتنزّل باقي القايمة — {n} فاتورة على الموبايل لحد دلوقتي.", { n: arabicCount(sorted.length, "فاتورة", "فاتورتين", "فواتير") })}{" "}
               <button type="button" className="underline" onClick={() => void fullHistory.refetch()}>
                 {t("جرّب تاني")}
               </button>
             </>
           ) : (
             <>
-              {t("{n} فاتورة — صافي البيع {v}", { n: String(sorted.length), v: moneyWithCurrency(sums.netSales, settings) })}
+              {/* **العدّاد بيقول «مستندات»** (٢٣ ديسمبر ٢٠٢٦): «3 فاتورة» وفيهم مرتجع، والمرتجع مش
+                  فاتورة. والعدد بيلبس الصيغة الصح: مستند / مستندين / مستندات. */}
+              {t("{n} — صافي البيع {v}", {
+                n: arabicCount(sorted.length, "مستند", "مستندين", "مستندات"),
+                v: moneyWithCurrency(sums.netSales, settings),
+              })}
               {sums.purchases !== 0 && <> — {t("المشتريات {v}", { v: moneyWithCurrency(sums.purchases, settings) })}</>}
             </>
           )}
@@ -415,7 +420,7 @@ function InvoicesPage() {
             {t("غير المسددة بالكامل فقط")}
           </Button>
           <div className="col-span-2">
-            <p className="mb-1 text-xs text-muted-foreground">{t("التاجر")}</p>
+            <p className="mb-1 text-xs text-muted-foreground">{t("نوع الطرف")}</p>
             <div className="flex flex-wrap gap-1.5">
               {([["all", "الكل"], ["customers", "عملاء"], ["suppliers", "موردين"]] as const).map(([k, l]) => (
                 <Button key={k} size="chip" variant={partySide === k ? "chipActive" : "chip"} onClick={() => setPartySide(k)}>
@@ -514,17 +519,37 @@ function InvoicesPage() {
             <span className={`text-lg font-bold ${moneyTone(Number(inv.total), Number(inv.total) < 0 ? "text-destructive" : "text-primary")}`}><Money value={inv.total} settings={settings} /></span>
           </Link>
         )))}
-        {sorted.length === 0 && (notLoaded ? (
+        {sorted.length === 0 && (s ? (
+          /**
+           * **بحث مش لاقي حاجة ما يعلّقش الشاشة** (٢٣ ديسمبر ٢٠٢٦): لو الصفحة الأولى لسه ما وصلتش
+           * والشاشة كانت بتفضل على «بيجيب الفواتير...» للأبد حتى مع بحث مكتوب. البحث ليه نتيجة
+           * معروفة (صفر) فبتتقال، ومعاها زرار يمسحه.
+           */
+          <div className="py-8 text-center">
+            <p className="text-sm text-muted-foreground">{t("مفيش نتايج للبحث ده")}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-2"
+              onClick={() => {
+                setSearchInput("");
+                setSearch("");
+              }}
+            >
+              {t("مسح البحث")}
+            </Button>
+          </div>
+        ) : notLoaded ? (
           <NotLoadedState what={t("الفواتير")} queryKey={["invoices_page"]} />
         ) : firstPage === undefined ? (
           // Still reading the copy on the device: "no invoices" here would be a guess, and a wrong one.
           <p className="py-8 text-center text-sm text-muted-foreground">{t("بيجيب الفواتير...")}</p>
         ) : (
-          <EmptyState>{t("لا توجد فواتير. اضغط + لإنشاء فاتورة جديدة.")}</EmptyState>
+          <EmptyState>{t("مفيش فواتير. دوس + تعمل فاتورة جديدة.")}</EmptyState>
         ))}
         {sorted.length > shown && (
           <Button variant="outline" className="w-full" onClick={() => setExpanded({ key: listKey, n: shown + 200 })}>
-            {t("عرض المزيد — باقي {n} فاتورة", { n: String(sorted.length - shown) })}
+            {t("عرض المزيد — باقي {n} فاتورة", { n: arabicCount(sorted.length - shown, "فاتورة", "فاتورتين", "فواتير") })}
           </Button>
         )}
       </div>
@@ -554,7 +579,7 @@ function PurchasePriceResults({ query }: { query: string }) {
   if (rows.length === 0)
     return (
       <p className="py-4 text-center text-sm text-muted-foreground">
-        {isFetching ? t("جارٍ البحث...") : !online ? t("مفيش فواتير شراء بالاسم ده في نسخة الجهاز (آخر 90 يوم)") : t("لا توجد فواتير شراء بهذا الاسم")}
+        {isFetching ? t("جارٍ البحث...") : !online ? t("مفيش فواتير شراء بالاسم ده في نسخة الجهاز (آخر 90 يوم)") : t("مفيش فواتير شراء بالاسم ده")}
       </p>
     );
   return (

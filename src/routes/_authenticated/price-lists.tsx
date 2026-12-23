@@ -15,7 +15,7 @@ import {
   productsQuery,
   savePriceList,
 } from "@/lib/data";
-import { formatMoney, parseNumber } from "@/lib/format";
+import { formatMoney, parseNumber, arabicCount} from "@/lib/format";
 import { isStopped, type PriceList } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -36,9 +36,9 @@ import { useDenied } from "@/components/app/NotAllowed";
 export const Route = createFileRoute("/_authenticated/price-lists")({
   head: () => ({
     meta: [
-      { title: "قوايم الأسعار — المندوب" },
+      { title: "قوائم الأسعار — المندوب" },
       { name: "description", content: "قوايم أسعار البيع لكل نوع عميل، وسعر كل صنف في كل قايمة." },
-      { property: "og:title", content: "قوايم الأسعار — المندوب" },
+      { property: "og:title", content: "قوائم الأسعار — المندوب" },
       { property: "og:description", content: "سعر كل صنف في كل قايمة أسعار." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -55,10 +55,10 @@ export const Route = createFileRoute("/_authenticated/price-lists")({
 
 /**
  * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
- * قوايم الأسعار: صلاحية «قوايم الأسعار».
+ * قوائم الأسعار: صلاحية «قوائم الأسعار».
  */
 function PriceListsPage() {
-  const denied = useDenied("price_lists", "قوايم الأسعار");
+  const denied = useDenied("price_lists", "قوائم الأسعار");
   if (denied) return denied;
   return <PriceListsPageBody />;
 }
@@ -71,7 +71,7 @@ function PriceListsPageBody() {
   const lists = usePriceListsWithPending();
   const prices = usePriceListPricesWithPending();
   const { data: products } = useSuspenseQuery(productsQuery());
-  // نفس الحكاية: «مفيش قوايم» وهو شايف قايمة فاضية بيخليه يعمل قايمة جديدة بدل اللي عنده.
+  // نفس الحكاية: «مفيش قوايم» وهو شايف قايمة فاضية بيخليه يعمل قائمة جديدة بدل اللي عنده.
   // نفس القاعدة: الهوكس بتتندى دايماً، والجمع بعدها.
   const listsMissingLists = useNotLoaded("price_lists");
   const listsMissingProducts = useNotLoaded("products");
@@ -129,7 +129,7 @@ function PriceListsPageBody() {
 
   const saveName = async () => {
     if (!canEdit) {
-      toast.error(t("قوايم الأسعار للمالك أو المدير بس"));
+      toast.error(t("قوائم الأسعار للمالك أو المدير بس"));
       return;
     }
     if (!name.trim()) {
@@ -214,12 +214,12 @@ function PriceListsPageBody() {
   return (
     <div>
       <PageHeader
-        title={t("قوايم الأسعار")}
+        title={t("قوائم الأسعار")}
         back
         actions={
           canEdit ? (
             <Button size="sm" onClick={startNew}>
-              <Plus className="size-4" /> {t("قايمة جديدة")}
+              <Plus className="size-4" /> {t("قائمة جديدة")}
             </Button>
           ) : null
         }
@@ -233,15 +233,15 @@ function PriceListsPageBody() {
 
       {listsMissing && (
         <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
-          {t("قوايم الأسعار لسه ما نزلتش على الجهاز — القايمة تحت ناقصة، متسجّلش من الأول.")}
+          {t("قوائم الأسعار لسه ما نزلتش على الجهاز — القايمة تحت ناقصة، متسجّلش من الأول.")}
         </p>
       )}
 
       {lists.length === 0 &&
         (listsMissing ? (
           // «مفيش قوايم» كانت كذبة لما القوايم مش نازلة: اللافتة فوق بتقول ناقصة والسطر تحت بيدعوه
-          // يعمل قايمة جديدة — والنتيجة قايمة مكررة (١٩ ديسمبر ٢٠٢٦).
-          <NotLoadedState what={t("قوايم الأسعار")} queryKey={["price_lists"]} />
+          // يعمل قائمة جديدة — والنتيجة قايمة مكررة (١٩ ديسمبر ٢٠٢٦).
+          <NotLoadedState what={t("قوائم الأسعار")} queryKey={["price_lists"]} />
         ) : (
           <EmptyState>{t("مفيش قوايم. اعمل قايمة «تجزئة» وابدأ تحط الأسعار.")}</EmptyState>
         ))}
@@ -266,8 +266,12 @@ function PriceListsPageBody() {
                     </span>
                   )}
                 </p>
+                {/* **صفر مش عدّاد** (٢٣ ديسمبر ٢٠٢٦): «0 صنف بسعر في القايمة» كانت بتتقري كأن
+                    القايمة فيها صنف. الصفر ليه جملة بتقول إن مفيش حاجة مسعّرة. */}
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  {t("{n} صنف بسعر في القايمة", { n: countOf.get(list.id) ?? 0 })}
+                  {(countOf.get(list.id) ?? 0) === 0
+                    ? t("مفيش أصناف مسعّرة في القايمة")
+                    : t("{n} صنف بسعر في القايمة", { n: arabicCount(countOf.get(list.id) ?? 0, "صنف", "صنفين", "أصناف") })}
                 </p>
               </button>
               <div className="flex shrink-0 gap-1">
@@ -377,7 +381,7 @@ function PriceListsPageBody() {
       <Dialog open={nameOpen} onOpenChange={setNameOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{editing ? t("اسم القايمة") : t("قايمة جديدة")}</DialogTitle>
+            <DialogTitle>{editing ? t("اسم القايمة") : t("قائمة جديدة")}</DialogTitle>
           </DialogHeader>
           <div>
             <Label htmlFor="list-name" className="text-xs font-bold">

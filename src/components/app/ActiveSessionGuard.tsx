@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { arabicCount } from "@/lib/format";
 import { useSignOut } from "@/hooks/use-sign-out";
 import { activeSessionState, claimIfNobodyYet, setKicked } from "@/lib/active-session";
 import { isOnline } from "@/lib/offline-errors";
@@ -69,7 +70,7 @@ export function ActiveSessionGuard() {
     return (
       <div className="fixed inset-x-2 bottom-2 z-50 rounded-xl border border-warning/60 bg-warning/10 p-3 text-center shadow-card" role="alert">
         <p className="text-sm font-bold text-warning">
-          {t("فيه {n} مستند لسه ما اترفعش", { n: String(pending) })}
+          {t("فيه {n} مستند لسه ما اترفعش", { n: arabicCount(pending, "مستند", "مستندين", "مستندات") })}
         </p>
         <p className="mt-1 text-[11px] text-muted-foreground">
           {t("الحساب اتفتح على جهاز تاني، بس مش هنسجّل خروج قبل ما المستندات دي توصل — سيب النت شغال شوية.")}

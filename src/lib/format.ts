@@ -78,11 +78,25 @@ export function latinDigits(s: string): string {
     .replace(/\u066b/g, ".");
 }
 
+/**
+ * عدد بالعربي: «صنف» للواحد وفوق العشرة، «صنفين» للاتنين، و«أصناف» للتلاتة للعشرة.
+ *
+ * «6 صنف · 1 فاتورة · 7 ملاحظة» في فحص الأرصدة كانت جمع غلط (٢٣ ديسمبر ٢٠٢٦).
+ */
+export function arabicCount(n: number, one: string, two: string, many: string): string {
+  const c = Math.abs(Math.trunc(n));
+  if (c === 2) return `2 ${two}`;
+  if (c >= 3 && c <= 10) return `${c} ${many}`;
+  return `${c} ${one}`;
+}
+
 export function formatMoney(n: number | string | null | undefined): string {
   // القيمة اللي بتقرّب لصفر بتتطبع «صفر»، مش «‑0»: Intl بترجّع "-0" لأي سالب بين −٠٫٠٠٥ و٠،
   // وده كان بيطلع على الشاشة وعلى الورق في فروق التكلفة وربح السطر بعد توزيع الخصم.
   const v = Number(n) || 0;
-  return latinDigits(moneyFormat().format(Math.abs(v) < 0.005 ? 0 : v));
+  // **«-0» مش رقم** (٢٣ ديسمبر ٢٠٢٦): أي قيمة بتقرّب لصفر بتتطبع «0»، بالسالب أو من غيره.
+  const out = latinDigits(moneyFormat().format(Math.abs(v) < 0.005 ? 0 : v));
+  return out === '-0' ? '0' : out;
 }
 
 /**
@@ -134,6 +148,20 @@ export function formatDateLong(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   return latinDigits(longFormatter.format(d));
+}
+
+/**
+ * شهر بالاسم: «ديسمبر 2026». بياخد مفتاح الشهر (YYYY-MM) أو أي لحظة.
+ *
+ * خانات الشهر كانت بترسم «2026/12» بنفسها في المكوّن، والحارس `date-one-shape` بيمنع أي تنسيق
+ * تاريخ برة الملف ده — عشان كل تواريخ البرنامج تفضل بتوقيت القاهرة وبنفس الشكل (٢٣ ديسمبر ٢٠٢٦).
+ */
+export function formatMonth(key: string): string {
+  if (!key) return "";
+  const m = /^(\d{4})-(\d{1,2})$/.exec(key);
+  const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, 1) : new Date(key);
+  if (Number.isNaN(d.getTime())) return "";
+  return latinDigits(new Intl.DateTimeFormat(getLocale(), { month: "long", year: "numeric" }).format(d));
 }
 
 /**

@@ -8,7 +8,7 @@ import { ChevronLeft, FileDown, HandCoins, Lock, MessageCircle, MessageCircleOff
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { agingBuckets, balancesTrusted, displayedBalance, type Aging, type PartyBalances } from "@/lib/accounting";
-import { round2, formatDateTime, currencyOf, moneyWithCurrency } from "@/lib/format";
+import { round2, formatDateTime, currencyOf, moneyWithCurrency, arabicCount} from "@/lib/format";
 import { moneyTone } from "@/components/app/Money";
 import { collectionsHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
 import { downloadXlsx } from "@/lib/xlsx";
@@ -282,9 +282,11 @@ function CollectionsLoaded() {
         </Button>
       </div>
 
+      {/* **الرقم ما يتقصّش**: `truncate` على السطر كان بيقص «ج.م» ويلزقها في الرقم في الكارت
+          الأخضر (٢٣ ديسمبر ٢٠٢٦) — أهم رقم في الشاشة. الرقم والوحدة على سطر واحد بلا قص. */}
       <div className="mt-3 min-w-0 overflow-hidden rounded-2xl bg-primary p-4 text-primary-foreground shadow-card sm:p-5">
         <p className="text-sm opacity-90">{isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}</p>
-        <p className="mt-1 truncate font-display text-2xl font-extrabold tabular-nums sm:text-3xl">
+        <p className="mt-1 font-display text-2xl font-extrabold leading-tight tabular-nums sm:text-3xl">
           {/* الرقم بيتعرض دايمًا من اللي على الموبايل؛ الناقص بيتقال في السطر تحته. */}
           <Money value={totalOwed} settings={settings} />
         </p>
@@ -340,8 +342,8 @@ function CollectionsLoaded() {
             <Lock className="size-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0 flex-1">
               <p className="text-sm font-bold">{t("أعمار الديون (30 / 60 / 90+ يوم)")}</p>
-              <p className="text-[11px] text-muted-foreground">{t("مين متأخر من إمتى — وكمان تذكيرات النهاردة وإشعار يومي. اتفتح بالتفعيل.")}</p>
-              <p className="mt-0.5 text-[11px] font-semibold text-primary">{t("اتفتح بالتفعيل — 50 جنيه في الشهر")}</p>
+              <p className="text-[11px] text-muted-foreground">{t("مين متأخر من إمتى — وكمان تذكيرات النهاردة وإشعار يومي. تتفتح بالتفعيل.")}</p>
+              <p className="mt-0.5 text-[11px] font-semibold text-primary">{t("تتفتح بالتفعيل — 50 ج.م في الشهر")}</p>
             </div>
             <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
           </div>
@@ -370,7 +372,7 @@ function CollectionsLoaded() {
               <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="min-w-0 flex-1">
                 <p className="whitespace-normal break-words leading-tight font-bold">{p.name}</p>
                 <p className="text-xs text-muted-foreground">
-                  {agingUnlocked ? (aging.oldestDays === null ? t("أقدم مستحق: رصيد افتتاحي") : t("أقدم مستحق منذ {n} يوم", { n: aging.oldestDays })) : null}
+                  {agingUnlocked ? (aging.oldestDays === null ? t("أقدم مستحق: رصيد افتتاحي") : t("أقدم مستحق منذ {n} يوم", { n: arabicCount(aging.oldestDays, "يوم", "يومين", "أيام") })) : null}
                   {aging.credit > 0.004 ? ` — ${t("رصيد دائن {v}", { v: moneyWithCurrency(aging.credit, settings) })}` : ""}
                 </p>
               </Link>
@@ -390,20 +392,16 @@ function CollectionsLoaded() {
                     <MessageCircleOff className="size-5" />
                   </Button>
                 ))}
-              <span className={`shrink-0 truncate text-base font-bold tabular-nums ${moneyTone(aging.owed, "text-destructive")}`}><Money value={aging.owed} settings={settings} /></span>
+              <span className={`shrink-0 text-base font-bold tabular-nums ${moneyTone(aging.owed, "text-destructive")}`}><Money value={aging.owed} settings={settings} /></span>
             </div>
-            {!agingUnlocked && (
-              <Link to="/settings" search={{ sec: "general" }} className="mt-2 flex items-center gap-1.5 rounded-lg border border-dashed border-border px-2 py-1.5">
-                <Lock className="size-3.5 shrink-0 text-muted-foreground" />
-                <span className="text-[11px] text-muted-foreground">{t("أعمار الدين (30 / 60 / 90+) — اتفتح بالتفعيل")}</span>
-              </Link>
-            )}
+            {/* **قفل مرة واحدة فوق، مش جوه كل صف** (٢٣ ديسمبر ٢٠٢٦): كل عميل كان شايل بانر
+                «تتفتح بالتفعيل» تحته، فالصفحة كلها تكرار لنفس الجملة. البانر فوق بيقولها مرة. */}
             {agingUnlocked && (
             <Link to="/statement/$kind/$id" params={{ kind, id: p.id }} className="mt-2 flex items-center gap-1.5">
               {BUCKETS.map(([key, label, cls]) => (
                 <span key={key} className="min-w-0 flex-1 truncate rounded-lg bg-secondary px-1 py-1 text-center">
                   <span className="block text-[9px] text-muted-foreground">{t(label)}</span>
-                  <span className={`block truncate text-[11px] font-bold tabular-nums ${moneyTone(aging[key], cls)}`}><Money value={aging[key]} settings={settings} /></span>
+                  <span className={`block text-[11px] font-bold tabular-nums ${moneyTone(aging[key], cls)}`}><Money value={aging[key]} settings={settings} /></span>
                 </span>
               ))}
               <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" />
@@ -412,10 +410,30 @@ function CollectionsLoaded() {
           </div>
         ))}
         {list.length === 0 &&
-          (notLoaded || localListsMissing ? (
+          (search.trim() ? (
+            /**
+             * **«مفيش نتايج» مش «مفيش مستحقات»** (٢٣ ديسمبر ٢٠٢٦): بحث مش لاقي حاجة كان بيقول
+             * «مفيش مستحقات على العملاء — تمام!» والكارت فوقه لسه بيقول ٧٥١ ج.م مستحقة. اللي
+             * بيقراها يقفل الشاشة فاكر إنه حصّل كل حاجة.
+             */
+            <div className="py-6 text-center">
+              <p className="text-sm text-muted-foreground">{t("مفيش نتايج للبحث ده")}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => {
+                  setSearchInput("");
+                  setSearch("");
+                }}
+              >
+                {t("مسح البحث")}
+              </Button>
+            </div>
+          ) : notLoaded || localListsMissing ? (
             <NotLoadedState what={t("التحصيلات")} queryKey={["party_aging"]} />
           ) : (
-            <EmptyState>{isCustomer ? t("لا توجد مستحقات على العملاء — ممتاز!") : t("لا توجد مستحقات للموردين — ممتاز!")}</EmptyState>
+            <EmptyState>{isCustomer ? t("مفيش مستحقات على العملاء — تمام!") : t("مفيش مستحقات للموردين — تمام!")}</EmptyState>
           ))}
       </div>
     </div>

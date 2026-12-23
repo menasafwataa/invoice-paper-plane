@@ -20,20 +20,22 @@ export function errorHint(error: unknown): string {
   const code = typeof e?.code === "string" ? e.code : "";
   const raw = errorText(error, "");
 
-  if (code === "PGRST205" || /could not find the table/i.test(message)) {
-    return `الجدول مش موجود في قاعدة البيانات — شغّل ملف الـ SQL بتاعه مرة واحدة${raw ? ` (${raw})` : ""}`;
-  }
-  if (code === "42P01") {
-    return `الجدول مش موجود في قاعدة البيانات — شغّل ملف الـ SQL بتاعه مرة واحدة (${raw})`;
+  // **مفيش SQL ولا أسماء جداول في وش صاحب المحل** (٢٣ ديسمبر ٢٠٢٦): الجمل اللي كانت بتقوله
+  // «شغّل ملف الـ SQL في محرر SQL» بتفضح البرنامج ومحدش بيعملها. التفاصيل الخام في الكونسول.
+  const support = "الخدمة دي لسه مش جاهزة — كلّم الدعم";
+  if (code === "PGRST205" || code === "42P01" || /could not find the table/i.test(message)) {
+    console.warn("[error]", raw);
+    return support;
   }
   if (code === "42501" || /row-level security/i.test(message)) {
-    return `الصلاحيات مش مسمحة للعملية دي — صلاحيات الجدول (RLS) ناقصة في قاعدة البيانات (${raw})`;
+    console.warn("[error]", raw);
+    return "مش مسموح لك بالإجراء ده — كلّم صاحب الحساب";
   }
-  if (code === "23502") {
-    return `فيه خانة مطلوبة فاضية في الجدول (${raw})`;
-  }
+  if (code === "23502") return "فيه خانة مطلوبة فاضية — كمّل البيانات وجرّب تاني";
   if (code === "PGRST204" || /column .* does not exist|could not find the .* column/i.test(message)) {
-    return `الجدول في قاعدة البيانات ناقصه خانة — شغّل ملف الـ SQL بتاعه تاني (${raw})`;
+    console.warn("[error]", raw);
+    return support;
   }
-  return raw;
+  if (raw) console.warn("[error]", raw);
+  return "تعذر الحفظ — جرّب تاني، ولو اتكررت كلّم الدعم";
 }

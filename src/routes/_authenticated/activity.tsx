@@ -144,7 +144,7 @@ function ActivityPage() {
             // والحركة موجودة على السيرفر (١٩ ديسمبر ٢٠٢٦).
             <NotLoadedState what={t("سجل النشاط")} queryKey={["activity"]} />
           ) : (
-            <EmptyState>{t("لا يوجد نشاط مسجل بعد")}</EmptyState>
+            <EmptyState>{t("مفيش نشاط متسجل لسه")}</EmptyState>
           ))}
       </div>
     </div>

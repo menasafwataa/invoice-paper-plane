@@ -119,7 +119,7 @@ export const WARM_STEPS: WarmStep[] = [
   // here is a screen that asks for the network once - the same defect as the customers list.
   { key: "cheques", label: "الشيكات", ensure: (qc) => qc.ensureQueryData(chequesQuery()) },
   { key: "orders", label: "الطلبات", ensure: (qc) => qc.ensureQueryData(ordersQuery()) },
-  { key: "price_lists", label: "قوايم الأسعار", ensure: (qc) => qc.ensureQueryData(priceListsQuery()) },
+  { key: "price_lists", label: "قوائم الأسعار", ensure: (qc) => qc.ensureQueryData(priceListsQuery()) },
   { key: "expenses", label: "المصروفات", ensure: (qc) => qc.ensureQueryData(expensesQuery()) },
   {
     key: "quotations",

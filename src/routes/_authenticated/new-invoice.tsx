@@ -23,6 +23,7 @@ import {
   TrendingDown,
   Trash2,
   Wallet,
+  Wrench,
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
@@ -434,6 +435,20 @@ function NewInvoice() {
   // Includes a warehouse made on the device that has not reached the server yet.
   const warehouses = useWarehousesWithPending();
   const { data: team } = useQuery(teamQuery());
+
+  // ارتفاع شريط الحفظ السفلي، مقيس بالبكسل — الجدول بياخد مساحة تحته بنفس القيمة.
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [barHeight, setBarHeight] = useState(144);
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const measure = () => setBarHeight(el.getBoundingClientRect().height);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const isQuote = kind === "quote";
   const isSale = kind === "sale" || isQuote;
@@ -1840,7 +1855,7 @@ function NewInvoice() {
       if (match) {
         addProduct(match);
         toast.success(t("أُضيف: {name}", { name: match.name }));
-      } else toast.error(t("لا يوجد صنف بهذا الباركود: {code}", { code: code }));
+      } else toast.error(t("مفيش صنف بالباركود ده: {code}", { code: code }));
     },
     [products, addProduct],
   );
@@ -2126,9 +2141,29 @@ function NewInvoice() {
   // Seven small tools, in his order, each doing its own job. Nothing here blocks a sale: a tool that
   // cannot do its thing says so and leaves the invoice exactly as it was.
   const notesRef = useRef<HTMLTextAreaElement | null>(null);
+  /**
+   * **«دفع» على فاتورة فاضية ما يفتحش نافذة دفع** (٢٣ ديسمبر ٢٠٢٦): الزرار كان بيفتح نافذة بإجمالي
+   * صفر وبيطلب بيانات دفع على لا حاجة. الدفع ليه معنى بعد ما يبقى فيه بند واحد على الأقل.
+   */
+  const openPay = () => {
+    if (items.length === 0) {
+      toast.error(t("ضيف صنف واحد على الأقل قبل الدفع"));
+      return;
+    }
+    setPayOpen(true);
+  };
   const [calcOpen, setCalcOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [lookupOpen, setLookupOpen] = useState(false);
+  /**
+   * **الأدوات في نافذة، والشريط رجع صفّين** (٢٣ ديسمبر ٢٠٢٦).
+   *
+   * الشريط السفلي في الفاتورة كان تلات صفوف (الإجمالي + الحفظ والأيقونات + صف الأدوات السبعة)
+   * وارتفاعه **٢٠٦px من ٧٢٠** (٢٨٫٦٪ من الشاشة) — على أهم شاشة في البرنامج. الأدوات السبعة
+   * (حاسبة · طباعة · PDF · ملحوظة · استعلام سعر · نسخ لفاتورة) بقت جوه نافذة بزرار «أدوات» في
+   * نفس صف الأيقونات، والشريط نزل صف كامل. كل أداة لسه ضغطة واحدة، ومفيش وظيفة اتشالت.
+   */
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [lookupQuery, setLookupQuery] = useState("");
   const [lookupProductId, setLookupProductId] = useState<string | null>(null);
   /** The line he tapped: تعديل / حذف / إلغاء, the way he does it on his old app. */
@@ -2301,7 +2336,9 @@ function NewInvoice() {
     // The device has nothing about this party: the sheet would print «الرصيد غير متاح» where the
     // customer's account belongs, and a sheet with a hole in it is worse than a sheet he chose to print.
     return (await askConfirm({
-      message: t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
+      message: isPurchase
+      ? t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب المورد. تطبع كده؟")
+      : t("الرصيد السابق مش محفوظ على الجهاز — الورقة هتطلع بـ «الرصيد غير متاح» بدل حساب العميل. تطبع كده؟"),
       confirmLabel: t("اطبع"),
       cancelLabel: t("رجوع"),
     }))
@@ -2311,7 +2348,7 @@ function NewInvoice() {
 
   const doPrint = async () => {
     if (items.length === 0) {
-      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      toast.error(t("ضيف صنف واحد على الأقل"));
       return;
     }
     if (!(await unsavedPrintOk())) return;
@@ -2335,7 +2372,7 @@ function NewInvoice() {
 
   const doPdf = async () => {
     if (items.length === 0) {
-      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      toast.error(t("ضيف صنف واحد على الأقل"));
       return;
     }
     if (!(await unsavedPrintOk())) return;
@@ -2470,7 +2507,7 @@ function NewInvoice() {
     // move, so the stored split stays as it is.
     let editedParts: ReturnType<typeof partsAfterPaidChange>;
     if (items.length === 0) {
-      toast.error(t("أضف صنفاً واحداً على الأقل"));
+      toast.error(t("ضيف صنف واحد على الأقل"));
       return;
     }
     // A standalone purchase return has no original invoice to take a price from, so a line whose
@@ -2493,14 +2530,14 @@ function NewInvoice() {
     {
       const who = resolveSaveParty({ noParty, partyId: savePartyId, name, parties });
       if (who.kind === "empty") {
-        toast.error(isPurchase ? t("اكتب اسم المورد أولاً") : t("اكتب اسم العميل أولاً"));
+        toast.error(isPurchase ? t("اكتب اسم المورد الأول") : t("اكتب اسم العميل الأول"));
         return;
       }
       if (who.kind === "missing") {
         const word = isPurchase ? t("مورد") : t("عميل");
         const add = await askConfirm({
           message: t("«{name}» مش في قايمة {word} اللي على الجهاز. أضيفه ك{word} جديد وأكمّل الحفظ؟", { name, word }),
-          confirmLabel: t("أضف وأكمل"),
+          confirmLabel: t("ضيف وكمّل"),
           cancelLabel: t("رجوع"),
         });
         if (!add) {
@@ -2532,7 +2569,7 @@ function NewInvoice() {
               .catch(() => null));
         if (!foundId) {
           // ما نكملش بمعرّف مخترع: الفاتورة تتكتب بحساب غلط أسوأ من إنها ما تتكتبش.
-          toast.error(t("العميل اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة"));
+          toast.error(isPurchase ? t("المورد اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة") : t("العميل اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة"));
           return;
         }
         savePartyId = foundId;
@@ -2562,7 +2599,7 @@ function NewInvoice() {
       return;
     }
     if (items.some((it) => !(it.qty > 0))) {
-      toast.error(t("الكمية يجب أن تكون أكبر من صفر"));
+      toast.error(t("الكمية لازم تكون أكبر من صفر"));
       return;
     }
     // A free line the promotion added by itself is not a price he forgot to type: asking about it
@@ -2662,7 +2699,7 @@ function NewInvoice() {
             cancelLabel: t("رجوع"),
           }))
         ) {
-          toast.error(t("ما اتحفظش — رصيد العميل مش معروف على الجهاز"));
+          toast.error(isPurchase ? t("ما اتحفظش — رصيد المورد مش معروف على الجهاز") : t("ما اتحفظش — رصيد العميل مش معروف على الجهاز"));
           return;
         }
       } else if (limit > 0) {
@@ -2918,7 +2955,7 @@ function NewInvoice() {
             return;
           }
           toast.success(
-            isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("لا يوجد اتصال — الفاتورة محفوظة على الجهاز وستُرسل تلقائياً عند عودة الإنترنت"),
+            isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
           );
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
@@ -3332,7 +3369,9 @@ function NewInvoice() {
   const editMissingItems = linesUnknown || (!!edit && !!editing && (editing.invoice_items?.length ?? 0) > 0 && items.length === 0);
   const editIncomplete = !!edit && !!editing && (editMissingParty || editMissingItems);
   const editIncompleteText = editMissingParty
-    ? t("العميل مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة")
+    ? (isPurchase
+        ? t("المورد مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة")
+        : t("العميل مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة"))
     : t("بنود الفاتورة مش محمّلة على الجهاز — الحفظ مقفول لحد ما تتقرا كاملة");
 
   return (
@@ -3344,7 +3383,9 @@ function NewInvoice() {
       )}
       {linesUnknown && (
         <p className="mx-3 mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
-          {t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (العميل والتاريخ والخصم)، والبنود هتفضل زي ما هي.")}
+          {isPurchase
+            ? t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (المورد والتاريخ والخصم)، والبنود هتفضل زي ما هي.")
+            : t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (العميل والتاريخ والخصم)، والبنود هتفضل زي ما هي.")}
         </p>
       )}
       <style>{`
@@ -3422,9 +3463,13 @@ function NewInvoice() {
 
       {priceCopyAt !== undefined && (
         <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
-          {t("أسعار الأصناف جاية من نسخة محفوظة على الجهاز ({when}) — راجع السعر قبل ما تحفظ", {
-            when: formatDateTime(new Date(priceCopyAt).toISOString()),
-          })}
+          {isPurchase
+            ? t("أسعار الشراء جاية من نسخة محفوظة على الجهاز ({when}) — راجع السعر قبل ما تحفظ", {
+                when: formatDateTime(new Date(priceCopyAt).toISOString()),
+              })
+            : t("أسعار الأصناف جاية من نسخة محفوظة على الجهاز ({when}) — راجع السعر قبل ما تحفظ", {
+                when: formatDateTime(new Date(priceCopyAt).toISOString()),
+              })}
         </div>
       )}
 
@@ -3441,11 +3486,11 @@ function NewInvoice() {
               setPartyName("");
             }}
           >
-            {t("بيع سريع بدون عميل")}
+            {isPurchase ? t("شراء بدون مورد") : t("بيع سريع بدون عميل")}
           </Button>
           {noParty && (
             <Button size="chip" variant="chip" onClick={() => setNoParty(false)}>
-              {t("فاتورة باسم عميل")}
+              {isPurchase ? t("فاتورة باسم مورد") : t("فاتورة باسم عميل")}
             </Button>
           )}
         </div>
@@ -3600,7 +3645,13 @@ function NewInvoice() {
           {items.length > 0 && (
             <span className="text-muted-foreground">
               {" • "}
-              {t("بعد هذه الفاتورة:")}{" "}
+              {t(
+                isReturnType
+                  ? "بعد هذا المرتجع:"
+                  : isPurchase
+                    ? "بعد فاتورة الشراء:"
+                    : "بعد هذه الفاتورة:",
+              )}{" "}
               <Money
                 value={balanceSide(balanceAfter, isPurchase) ? sideAmount(balanceAfter) : balanceAfter}
                 settings={settings}
@@ -3713,6 +3764,7 @@ function NewInvoice() {
             ref={searchRef}
             enterKeyHint="next"
             className="h-11"
+            aria-label={t("الصنف")}
             value={productSearch}
             onChange={(e) => {
               setProductSearch(e.target.value);
@@ -3782,6 +3834,7 @@ function NewInvoice() {
               className="h-11"
               inputMode="decimal"
               enterKeyHint="next"
+              aria-label={t("الكمية")}
               value={pickQty}
               onChange={(e) => setPickQty(e.target.value)}
               onKeyDown={onEnterAdd}
@@ -3793,13 +3846,15 @@ function NewInvoice() {
               className="h-11"
               inputMode="decimal"
               enterKeyHint="done"
+              aria-label={t("السعر")}
               value={pickPrice}
               onChange={(e) => setPickPrice(e.target.value)}
               onKeyDown={onEnterAdd}
             />
           </div>
-          <Button type="submit" className="gbtn h-11 gap-1 px-4" disabled={!productSearch.trim()}>
-            <Plus className="size-5" /> {t("اضف")}
+          {/* الزرار في نفس سطر الخانات: ارتفاع واحد ومحاذاة على آخر السطر، مش طالع فوقهم. */}
+          <Button type="submit" className="gbtn mt-auto h-11 gap-1 self-end px-4" disabled={!productSearch.trim()}>
+            <Plus className="size-5" /> {t("ضيف")}
           </Button>
         </div>
       </form>
@@ -3904,7 +3959,7 @@ function NewInvoice() {
                         onClick={() => { markChosen(idx); setPrice(idx, last); }}
                         className="mt-1 rounded bg-info/10 px-1.5 py-0.5 text-[11px] font-semibold text-info"
                       >
-                        {t("آخر سعر للعميل")}: <Money value={last} settings={settings} /> — {t("دوس تحطه")}
+                        {isPurchase ? t("آخر سعر للمورد") : t("آخر سعر للعميل")}: <Money value={last} settings={settings} /> — {t("دوس تحطه")}
                       </button>
                     );
                   })()}
@@ -3976,7 +4031,7 @@ function NewInvoice() {
                   )}
                   {nxt && (
                     <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">
-                      {t("أضف {n} كمان وتاخد عرض", { n: formatQty(nxt.missing) })}
+                      {t("ضيف {n} كمان وتاخد عرض", { n: formatQty(nxt.missing) })}
                     </p>
                   )}
                   {costWarn && (
@@ -4065,7 +4120,13 @@ function NewInvoice() {
           {items.length === 0 && (
             <tr>
               <td colSpan={5} className="py-6 text-sm text-muted-foreground">
-                {t("أضف أصنافا للفاتورة")}
+                {t(
+                  kind === "sale_return"
+                    ? "ضيف أصنافًا لمرتجع البيع"
+                    : kind === "purchase_return"
+                      ? "ضيف أصنافًا لمرتجع الشراء"
+                      : "ضيف أصنافًا للفاتورة",
+                )}
               </td>
             </tr>
           )}
@@ -4078,8 +4139,13 @@ function NewInvoice() {
         صفوف جدول الأصناف (وفيها زر «أضف» في قايمة الأصناف) كانت **تحت الشريط**: الضغط عليها بيروح
         للشريط، وأدوات الفحص بتقول «obscured». أي عنصر تفاعلي في آخر الصفحة كان مش قابلالضغط.
       */}
-      <div className="h-36" aria-hidden />
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-2 shadow-float safe-bottom">
+      {/* الارتفاع مقيس من الشريط نفسه، مش رقم ثابت: الشريط بيكبر لما يظهر «تعديلات مش محفوظة»
+          أو سطر الإجمالي، و`h-36` القديمة كانت بتسيبه يغطي آخر صف (٢٣ ديسمبر ٢٠٢٦). */}
+      <div style={{ height: barHeight + 12 }} aria-hidden />
+      <div
+        ref={barRef}
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-2 shadow-float safe-bottom"
+      >
         <div className="mx-auto max-w-lg">
           {editing && dirty && (
             <p className="mb-1 text-center text-[11px] font-bold text-warning">
@@ -4117,10 +4183,10 @@ function NewInvoice() {
                   <Button
                     variant="outline"
                     className="h-12 shrink-0 gap-1 rounded-xl px-4 text-base"
-                    onClick={() => setPayOpen(true)}
+                    onClick={openPay}
                     disabled={saving}
                   >
-                    <Wallet className="size-5" /> {t("دفع")}
+                    <Wallet className="size-5" /> {isReturnType ? t("ردّ كاش") : t("دفع")}
                   </Button>
                 )}
               </div>
@@ -4153,10 +4219,10 @@ function NewInvoice() {
                     <Button
                       variant="outline"
                       className="h-12 shrink-0 gap-1 rounded-xl px-4 text-base"
-                      onClick={() => setPayOpen(true)}
+                      onClick={openPay}
                       disabled={saving}
                     >
-                      <Wallet className="size-5" /> {t("دفع")}
+                      <Wallet className="size-5" /> {isReturnType ? t("ردّ كاش") : t("دفع")}
                     </Button>
                   )}
                 </div>
@@ -4164,10 +4230,10 @@ function NewInvoice() {
             ) : canPay ? (
               <Button
                 className="gbtn h-12 flex-1 gap-1 text-base"
-                onClick={() => setPayOpen(true)}
+                onClick={openPay}
                 disabled={saving}
               >
-                <Wallet className="size-5" /> {t("دفع")}
+                <Wallet className="size-5" /> {isReturnType ? t("ردّ كاش") : t("دفع")}
               </Button>
             ) : (
               <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
@@ -4184,7 +4250,7 @@ function NewInvoice() {
                   size="icon"
                   variant="outline"
                   className="size-11 rounded-xl"
-                  aria-label={t("دفع")}
+                  aria-label={isReturnType ? t("ردّ كاش") : t("دفع")}
                   onClick={goCollect}
                   disabled={saving}
                 >
@@ -4244,34 +4310,60 @@ function NewInvoice() {
                 </span>
               </div>
             )}
+            {/* الأدوات السبعة هنا، مش في صف تحته: نفس الارتفاع، صف أقل (٢٣ ديسمبر ٢٠٢٦). */}
+            <div className="flex shrink-0 flex-col items-center gap-0.5">
+              <Button
+                size="icon"
+                variant="outline"
+                className="size-11 rounded-xl"
+                aria-label={t("أدوات")}
+                onClick={() => setToolsOpen(true)}
+              >
+                <Wrench className="size-5" />
+              </Button>
+              <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                {t("أدوات")}
+              </span>
+            </div>
           </div>
 
-          {/* His seven tools, right to left in the order he gave them, each with its own word. */}
-          <div className="mt-2 grid grid-cols-6 items-stretch gap-1.5">
-            <ToolButton label={t("حاسبة")} onClick={() => setCalcOpen(true)}>
-              <CalculatorIcon className="size-5" />
-            </ToolButton>
-            <ToolButton label={t("طباعة")} onClick={() => void doPrint()}>
-              <Printer className="size-5" />
-            </ToolButton>
-            <ToolButton label="PDF" onClick={() => void doPdf()}>
-              <FileDown className="size-5" />
-            </ToolButton>
-            <ToolButton label={t("ملحوظة")} onClick={() => setNoteOpen(true)}>
-              <StickyNote className="size-5" />
-            </ToolButton>
-            <ToolButton label={t("استعلام سعر")} onClick={() => setLookupOpen(true)}>
-              <Search className="size-5" />
-            </ToolButton>
-            {/* One action, not two: these lines, carried into another new invoice. */}
-            <ToolButton label={t("نسخ لفاتورة")} onClick={copyLines}>
-              <Copy className="size-5" />
-            </ToolButton>
-          </div>
         </div>
       </div>
 
       {scanning && <BarcodeScanner onScan={handleScan} onClose={() => setScanning(false)} />}
+
+      {/* أدوات الفاتورة: نفس السبعة، بترتيب مينا، في نافذة بدل صف في الشريط. */}
+      <Dialog open={toolsOpen} onOpenChange={setToolsOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader className="text-start sm:text-start">
+            <DialogTitle>{t("أدوات")}</DialogTitle>
+          </DialogHeader>
+          <div className="grid grid-cols-3 gap-2">
+            <ToolButton label={t("حاسبة")} onClick={() => { setToolsOpen(false); setCalcOpen(true); }}>
+              <CalculatorIcon className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("طباعة")} onClick={() => { setToolsOpen(false); void doPrint(); }}>
+              <Printer className="size-5" />
+            </ToolButton>
+            <ToolButton label="PDF" onClick={() => { setToolsOpen(false); void doPdf(); }}>
+              <FileDown className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("ملحوظة")} onClick={() => { setToolsOpen(false); setNoteOpen(true); }}>
+              <StickyNote className="size-5" />
+            </ToolButton>
+            <ToolButton label={t("استعلام سعر")} onClick={() => { setToolsOpen(false); setLookupOpen(true); }}>
+              <Search className="size-5" />
+            </ToolButton>
+            {/* One action, not two: these lines, carried into another new invoice.
+                **مش على مرتجع**: المرتجع مابيتنسخش في فاتورة. */}
+            {!isReturnType && (
+              <ToolButton label={t("نسخ لفاتورة")} onClick={() => { setToolsOpen(false); copyLines(); }}>
+                <Copy className="size-5" />
+              </ToolButton>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Calculator open={calcOpen} onClose={() => setCalcOpen(false)} />
 
@@ -4693,7 +4785,7 @@ function NewInvoice() {
                         setPaidSplit(paidSplit.filter((_, j) => j !== i));
                       }}
                     >
-                      {t("احذف")}
+                      {t("امسح")}
                     </button>
                   </div>
                 ))}
@@ -4859,7 +4951,11 @@ function NewInvoice() {
               // The reason «حفظ» will not save is behind the dialog, so it is said here: a toast
               // that came from another screen left the button looking dead.
               <p className="text-xs font-bold text-destructive">
-                {t("محتاج اسم العميل الأول — اقفل النافذة واكتبه، أو اختار «بيع سريع بدون عميل»")}
+                {t(
+                  isPurchase
+                    ? "اسم المورد لسه فاضي — اقفل النافذة واكتبه في خانة «المورد» فوق، أو اختار «شراء بدون مورد»"
+                    : "اسم العميل لسه فاضي — اقفل النافذة واكتبه في خانة «العميل» فوق، أو اختار «بيع سريع بدون عميل»",
+                )}
               </p>
             )}
             {!isReturnType && (

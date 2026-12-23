@@ -128,7 +128,9 @@ describe("failureText", () => {
   it("speaks to the shop owner in Arabic", () => {
     const text = failureText(new ThermalPrintError("no-writable"));
     expect(text).toContain("الطابعة");
-    expect(failureText(new Error("boom"))).toBe("boom");
+    // **نص إنجليزي ما يوصلش للشاشة** (٢٣ ديسمبر ٢٠٢٦): كان `"boom"` بيرجع زي ما هو. التفاصيل
+    // الخام مكانها الكونسول؛ اللي على الشاشة جملة الطابعة العربية.
+    expect(failureText(new Error("boom"))).toContain("الطابعة");
     expect(failureText(undefined)).toContain("الطابعة");
   });
 });

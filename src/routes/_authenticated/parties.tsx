@@ -43,7 +43,7 @@ import { currentUserId } from "@/lib/session";
 import { nameTaken } from "@/lib/name-check";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { balanceFigureTrusted, displayedBalance, dayKey, partyBalanceTone, totalSideWord } from "@/lib/accounting";
-import { moneyWithCurrency, parseNumber, round2, currencyOf } from "@/lib/format";
+import { moneyWithCurrency, parseNumber, round2, currencyOf, arabicCount} from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadXlsx } from "@/lib/xlsx";
 import { accountsSummaryHtml, accountsSummaryText, openWhatsapp, shareText } from "@/lib/share";
@@ -386,7 +386,7 @@ function PartiesBody() {
   // balance, price list and credit limit are all optional, so they sit under «تفاصيل أكتر» -
   // folded, never dropped, and nothing required is ever inside the fold.
   const [more, setMore] = useState(false);
-  // قوايم الأسعار للعميل: القايمة الافتراضية بتظهر كخيار أول، والباقي اللي أنشأه.
+  // قوائم الأسعار للعميل: القايمة الافتراضية بتظهر كخيار أول، والباقي اللي أنشأه.
   const { data: priceLists = [] } = useQuery(priceListsQuery());
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<Party | null>(null);
@@ -787,7 +787,7 @@ function PartiesBody() {
         // a customer read 2,325 here while the database had another figure.
         <p className="mt-2 rounded-md bg-warning/10 px-2 py-1 text-[11px] text-warning">
           {t("مستندات الموبايل لسه بتنزل — ناقص {n} مستند، والأرقام ممكن تكون ناقصة لحد ما تكمّل", {
-            n: String(balMap.missingDocs),
+            n: arabicCount(balMap.missingDocs, "مستند", "مستندين", "مستندات"),
           })}
         </p>
       )}
@@ -837,7 +837,7 @@ function PartiesBody() {
         </div>
       )}
       <div className="mt-2 overflow-hidden rounded-xl border border-border bg-card shadow-card">
-        <div className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 border-b border-border bg-card/95 px-3 py-2 text-[11px] font-semibold text-muted-foreground backdrop-blur sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
+        <div className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_minmax(6.5rem,auto)] items-center gap-x-2 border-b border-border bg-card/95 px-3 py-2 text-[11px] font-semibold text-muted-foreground backdrop-blur sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
           <span>{t("الاسم")}</span>
           <span className="text-start">{t("المستحق")}</span>
           <span className="col-span-2 text-end sm:col-span-1 sm:w-[7.5rem] sm:text-center">{t("إجراءات")}</span>
@@ -847,7 +847,7 @@ function PartiesBody() {
           return (
             <div
               key={p.id}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b border-border/60 px-3 py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_9rem_auto]"
+              className="grid grid-cols-[minmax(0,1fr)_minmax(6.5rem,auto)] items-center gap-x-2 gap-y-1 border-b border-border/60 px-3 py-2.5 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_9rem_auto]"
             >
               <Link
                 to="/statement/$kind/$id"
@@ -872,7 +872,7 @@ function PartiesBody() {
               <Link
                 to="/statement/$kind/$id"
                 params={{ kind, id: p.id }}
-                className="block text-start"
+                className="block min-w-0 text-start"
               >
                 <span className="block text-[11px] font-medium text-muted-foreground">
                   {noBalanceFigure
@@ -973,9 +973,29 @@ function PartiesBody() {
             // لسه بتنزّل: ما نقولش «مفيش بيانات» ولا «أضف أول عميل» — ده اللي كان بيخلي اللي حفظ
             // عميل دلوقتي يفتكر البرنامج ضيّعه.
             <ListDownloading what={isSupplier ? t("الموردين") : t("العملاء")} />
+          ) : search.trim() ? (
+            /**
+             * **«مفيش نتايج» مش «مفيش بيانات»** (٢٣ ديسمبر ٢٠٢٦): بحث مش لاقي حاجة كان بيقول
+             * «مفيش بيانات — ضيف أول …» وهو عنده بيانات. ده بيكسّر ثقة المستخدم في البرنامج نفسه:
+             * يفتكر شغله ضاع. البحث ليه جملته وزرار يمسحه.
+             */
+            <div className="py-6 text-center">
+              <p className="text-sm text-muted-foreground">{t("مفيش نتايج للبحث ده")}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-2"
+                onClick={() => {
+                  setSearchInput("");
+                  setSearch("");
+                }}
+              >
+                {t("مسح البحث")}
+              </Button>
+            </div>
           ) : (
             <EmptyState>
-              {t("لا توجد بيانات — أضف أول")} {isSupplier ? t("مورد") : t("عميل")}
+              {t("مفيش بيانات — ضيف أول")} {isSupplier ? t("مورد") : t("عميل")}
             </EmptyState>
           ))}
         {/* الباقي بينزل مع التمرير: علامة تحت آخر صف، أول ما تبان الشاشة بتزيد ٥٠. */}
@@ -1026,7 +1046,7 @@ function PartiesBody() {
           )}
       {pendingDocs > 0 && showsQueueWords() && (
             <div className="border-t border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
-              {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: String(pendingDocs) })}
+              {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: arabicCount(pendingDocs, "مستند", "مستندين", "مستندات") })}
             </div>
           )}
       {gateReason.code === "ok-device" && !noBalanceFigure ? (
@@ -1134,12 +1154,20 @@ function PartiesBody() {
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
             />
+            {/* الهاتف في الفورم الأساسي: البرنامج بيستخدمه في واتساب، ومن غير ما يتسجل
+                الميزة نفسها مش شغالة — فمكانه مش ورا «تفاصيل أكتر» (٢٣ ديسمبر ٢٠٢٦). */}
+            <Input
+              placeholder={t("رقم الهاتف")}
+              inputMode="tel"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            />
             <button
               type="button"
               className="w-full text-start text-xs font-bold text-primary underline underline-offset-4"
               onClick={() => setMore((v) => !v)}
             >
-              {more ? t("إخفاء التفاصيل") : t("تفاصيل أكتر (الهاتف، الكود، العنوان، رصيد افتتاحي، قايمة الأسعار، حد الائتمان)")}
+              {more ? t("إخفاء التفاصيل") : t("تفاصيل أكتر")}
             </button>
             {more && (
             <>
@@ -1149,12 +1177,6 @@ function PartiesBody() {
               dir="ltr"
               value={form.code}
               onChange={(e) => setForm({ ...form, code: e.target.value })}
-            />
-            <Input
-              placeholder={t("رقم الهاتف")}
-              inputMode="tel"
-              value={form.phone}
-              onChange={(e) => setForm({ ...form, phone: e.target.value })}
             />
             <Input
               placeholder={t("العنوان")}

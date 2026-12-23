@@ -90,7 +90,7 @@ export const PERMISSION_KEYS = [
   { key: "invoice_edit_delete", label: "تعديل وحذف الفواتير", sort: 70 },
   { key: "backup", label: "النسخ الاحتياطي والاستعادة", sort: 80 },
   { key: "users", label: "إدارة المستخدمين", sort: 90 },
-  { key: "price_lists", label: "قوايم الأسعار", sort: 100 },
+  { key: "price_lists", label: "قوائم الأسعار", sort: 100 },
   { key: "cheques", label: "الشيكات", sort: 110 },
   { key: "expenses", label: "المصروفات", sort: 120 },
   { key: "customers", label: "العملاء", sort: 130 },

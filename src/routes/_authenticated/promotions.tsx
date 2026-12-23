@@ -44,7 +44,7 @@ const todayStr = () => cairoDay(new Date());
 type Kind = "percent" | "amount" | "bonus";
 
 /**
- * البوابة: العروض بتغيّر أسعار البيع، وصلاحيتها هي صلاحية «قوايم الأسعار». من غيرها الشاشة تقول
+ * البوابة: العروض بتغيّر أسعار البيع، وصلاحيتها هي صلاحية «قوائم الأسعار». من غيرها الشاشة تقول
  * «مش متاح لك» بدل ما تفتح وتسمح بتعديل الأسعار لمين ما عندوش الصلاحية (مراجعة ١٩ ديسمبر ٢٠٢٦).
  */
 function Promotions() {
@@ -80,7 +80,7 @@ function PromotionsBody() {
   const add = async () => {
     const mq = minQty;
     const v = value;
-    if (!productId) { toast.error(t("اختر الصنف")); return; }
+    if (!productId) { toast.error(t("اختار الصنف")); return; }
     if (mq <= 0 || v <= 0) { toast.error(t("اكتب الكمية والقيمة")); return; }
     if (kind === "percent" && v > 100) { toast.error(t("النسبة لا تزيد عن 100")); return; }
     setSaving(true);
@@ -141,7 +141,7 @@ function PromotionsBody() {
         notLoaded ? (
           <NotLoadedState what={t("عروض الكميات")} queryKey={["promotions"]} />
         ) : (
-          <EmptyState>{isAdmin ? t("لا توجد عروض. أضف أول عرض كميات من النموذج أعلاه.") : t("لا توجد عروض. المدير لم يضف عروضا بعد.")}</EmptyState>
+          <EmptyState>{isAdmin ? t("مفيش عروض. ضيف أول عرض كميات من الفورم اللي فوق.") : t("مفيش عروض. المدير ما ضافش عروض لسه.")}</EmptyState>
         )
       ) : (
         <div className="mt-3 space-y-2">

@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { t } from "@/lib/i18n";
 import { useAllowed } from "@/components/app/NotAllowed";
 import { BarChart3, Home, Package, Settings, ShoppingCart, Users } from "lucide-react";
@@ -30,8 +31,30 @@ export function BottomNav() {
     "/settings": settings,
   };
   const tabs = TABS.filter((tab) => gated[tab.to] !== false);
+  /**
+   * **ارتفاع الشريط بيتقاس، مش بيتخمّن** (٢٣ ديسمبر ٢٠٢٦).
+   *
+   * الشاشة كانت بتحجز مسافة تحتها بـ`pb-24` (٩٦px) للشريط، والشريط نفسه بيطول ويقصر مع
+   * `env(safe-area-inset-bottom)` وشريط الإعلان وعدد التابات. النتيجة: على موبايل الشريط بياخد
+   * حوالي خُمس الشاشة (٢٠٦px من ٧٢٠) والمساحة المحجوزة تحته أكبر من اللازم، وعلى موبايل تاني
+   * المحتوى بيتغطى. الرقم اللي بيتحط في `--bottom-nav-h` هو الارتفاع الحقيقي، والمحتوى بيحجز
+   * عليه +١٢px بس.
+   */
+  const navRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const set = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0) document.documentElement.style.setProperty("--bottom-nav-h", `${h}px`);
+    };
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [tabs.length]);
   return (
-    <nav className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 shadow-float backdrop-blur safe-bottom">
+    <nav ref={navRef} className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 shadow-float backdrop-blur safe-bottom">
       <ul
         className="mx-auto grid max-w-lg"
         style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}

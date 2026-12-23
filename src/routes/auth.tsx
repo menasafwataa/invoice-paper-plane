@@ -89,9 +89,9 @@ function authFailure(err: unknown): { text: string; detail?: string } {
     return { text: "محاولات كتير — استنى شوية وجرّب تاني" };
   if (/invalid login/i.test(msg)) return { text: "البريد أو كلمة المرور غير صحيحة" };
   if (/not confirmed/i.test(msg))
-    return { text: "أكّد بريدك الإلكتروني أولاً من الرسالة المرسلة إليك" };
+    return { text: "أكّد بريدك من الرسالة اللي وصلتلك الأول" };
   if (/not allowed|invalid/i.test(msg) && /email/i.test(msg))
-    return { text: "عنوان البريد غير صالح — استخدم بريداً حقيقياً" };
+    return { text: "البريد ده مش صالح — اكتب بريد حقيقي" };
   if (/already registered/i.test(msg)) return { text: "هذا البريد مسجل بالفعل — سجّل الدخول" };
   if (/password/i.test(msg)) return { text: "كلمة المرور ضعيفة — استخدم 6 أحرف على الأقل" };
   if (status >= 500) return { text: "الخدمة مشغولة دلوقتي — جرّب بعد شوية" };
@@ -222,12 +222,12 @@ function AuthPage() {
             {t("مفيش نت دلوقتي — أول مرة على الجهاز محتاجة اتصال بالإنترنت.")}
           </div>
         )}
-        <Button className="mt-6 w-full" onClick={() => void startOnDevice()}>
+        <Button className="mt-6 h-11 w-full" onClick={() => void startOnDevice()}>
           {t("ابدأ على الجهاز ده")}
         </Button>
         <Button
           variant="outline"
-          className="mt-2 w-full"
+          className="mt-2 h-11 w-full"
           onClick={() => {
             markAutoTried();
             setFirstRun(false);
@@ -362,7 +362,7 @@ function AuthPage() {
               </>
             ) : (
               <button type="button" className="text-primary" onClick={() => setMode("signin")}>
-                {t("لدي حساب — تسجيل الدخول")}
+                {t("عندي حساب — تسجيل الدخول")}
               </button>
             )}
           </div>
@@ -382,11 +382,11 @@ function AuthPage() {
           </span>
           <span className="mt-1 block text-xs leading-5 text-muted-foreground">
             {t(
-              "دي نسخة الأندرويد اللي بتطبع على طابعة البلوتوث مباشرة من التطبيق، من غير برنامج تاني.",
+              "نسخة الموبايل بتطبع على طابعة البلوتوث مباشرة، من غير برنامج تاني.",
             )}
           </span>
           <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">
-            {t("أندرويد هيحذّرك إن التطبيق مش من Play Store — اختار «تثبيت» وكمّل.")}
+            {t("نزّلها من متجر أمازون: دوس «تحميل» وبعدها «تثبيت» — خطوة واحدة.")}
           </span>
         </a>
       )}

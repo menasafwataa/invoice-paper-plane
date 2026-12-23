@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bell, ChevronLeft, Lock, MessageCircle, MessageCircleOff } from "lucide-react";
+import { Bell, ChevronLeft, Lock, MessageCircle, MessageCircleOff, Sparkles } from "lucide-react";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
@@ -171,9 +171,14 @@ function RemindersLoaded() {
           <p className="mt-1 text-xs text-muted-foreground">
             {t("إشعار يومي بعملاء عليهم آجل، وكل واحد برسالة واتساب جاهزة. التذكير اليدوي من شاشة التحصيلات مجاني.")}
           </p>
-          <Link to="/settings" search={{ sec: "general" }} className="mt-3 inline-block text-xs font-semibold text-primary">
-            {t("اتفتح بالتفعيل")}
-          </Link>
+          {/* **نفس شكل باقي الشاشات المدفوعة** (٢٣ ديسمبر ٢٠٢٦): كان لينك صغير من غير سعر ولا
+              زرار، وباقي البرنامج بيعرض «50 ج.م في الشهر» وزرار «فعّل النسخة المدفوعة». */}
+          <p className="mt-2 text-xs font-semibold text-primary">{t("اتفتح بالتفعيل — 50 ج.م في الشهر")}</p>
+          <Button asChild className="mt-3">
+            <Link to="/settings" search={{ sec: "general" }}>
+              <Sparkles className="size-4" /> {t("فعّل النسخة المدفوعة")}
+            </Link>
+          </Button>
         </div>
       </div>
     );

@@ -486,8 +486,8 @@ export function partialBackupWarning(backup: object): string | null {
   const missing = meta.missing ?? [];
   if (meta.complete !== false && device.length === 0 && missing.length === 0) return null;
   const parts: string[] = [];
-  if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: missing.join("، ") }));
-  if (device.length) parts.push(t("من كاش الموبايل: {tables}", { tables: device.join("، ") }));
+  if (missing.length) parts.push(t("ناقص خالص: {tables}", { tables: tablesText(missing) }));
+  if (device.length) parts.push(t("من كاش الموبايل: {tables}", { tables: tablesText(device) }));
   return t("النسخة دي ناقصة — {parts}.", { parts: parts.join(" · ") });
 }
 
@@ -529,6 +529,24 @@ export function backupTableLabel(table: string): string {
 }
 
 /**
+ * أسماء الجداول اللي تتحط في جملة للمستخدم: كلها بالعربي.
+ *
+ * «ناقص خالص: invoices, products, parties» كانت بتحط أسماء جداول إنجليزي جوه جملة عربية
+ * (٢٣ ديسمبر ٢٠٢٦). الجدول اللي مالهوش اسم عربي معروف بيتحسب عدّاد («٢ جدول تاني») بدل ما يطلع خام.
+ */
+export function tablesText(list: string[]): string {
+  const named: string[] = [];
+  let unknown = 0;
+  for (const raw of list) {
+    const label = BACKUP_TABLE_LABELS[raw] ? t(BACKUP_TABLE_LABELS[raw] as string) : "";
+    if (label) named.push(label);
+    else unknown++;
+  }
+  if (unknown > 0) named.push(t("{n} جدول تاني", { n: unknown }));
+  return named.join("، ");
+}
+
+/**
  * What a backup file holds, read on the phone with no connection at all: the tables, how many
  * records in each, the date the copy was taken, and whether it was complete when it was made.
  * Nothing here touches the network, and nothing here changes a single row.
@@ -567,7 +585,7 @@ export function inspectBackup(parsed: object): BackupInspection {
 
 export function skippedTablesWarning(skipped: string[]): string | null {
   if (skipped.length === 0) return null;
-  return t("النسخة ناقصة جداول مش موجودة على الحساب: {tables}", { tables: skipped.join(", ") });
+  return t("النسخة ناقصة جداول مش موجودة على الحساب: {tables}", { tables: tablesText(skipped) });
 }
 
 function backupName(when = new Date(), partial = false): string {
@@ -901,9 +919,9 @@ export async function readBackupFile(file: File): Promise<object> {
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error("Invalid backup file");
+    throw new Error(t("الملف مش نسخة احتياطية صالحة"));
   }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid backup file");
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(t("الملف مش نسخة احتياطية صالحة"));
   return parsed as object;
 }
 
@@ -990,7 +1008,7 @@ export async function saveLocalBackup(file: File): Promise<BackupCopy> {
 
 export async function readLocalBackup(id: string): Promise<File> {
   const row = await tx<StoredSnapshot | undefined>("readonly", (s) => s.get(id) as IDBRequest<StoredSnapshot | undefined>);
-  if (!row) throw new Error("Backup not found");
+  if (!row) throw new Error(t("النسخة مش موجودة على الحساب"));
   return new File([row.blob], row.name, { type: "application/gzip" });
 }
 
@@ -1029,9 +1047,9 @@ export async function readCloudBackup(fileId: string): Promise<object> {
   const userId = await currentUserId();
   // Only a file in this user's own folder can be read (the path is built here, and the storage rules check it too).
   const { data, error } = await supabase.storage.from(BUCKET).download(`${userId}/${fileId}`);
-  if (error || !data) throw new Error(error?.message ?? "Backup not found");
+  if (error || !data) throw new Error(error?.message ?? t("النسخة مش موجودة على الحساب"));
   const parsed = JSON.parse(await gunzip(new Uint8Array(await data.arrayBuffer()))) as unknown;
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Invalid backup file");
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(t("الملف مش نسخة احتياطية صالحة"));
   return parsed as object;
 }
 
@@ -1067,6 +1085,8 @@ async function ensureCompanyForRestore(): Promise<void> {
  */
 export function restoreFailureReason(e: unknown): string {
   const raw = String((e as { message?: string } | null)?.message ?? e ?? "").trim();
+  // جملة كتبها البرنامج بنفسه بالعربي هي المطلوبة؛ ما تتلفش بـ«سبب غير معروف».
+  if (/[\u0600-\u06FF]/.test(raw)) return raw;
   const m = raw.toLowerCase();
   let why: string;
   if (/foreign backup restored nothing/.test(m)) why = t("النسخة دي لحساب تاني — ومعرفتش أرجّع صفوفها. جرّبها على الحساب اللي طلّعتها منه.");
@@ -1085,7 +1105,13 @@ export function restoreFailureReason(e: unknown): string {
   // A message this app wrote itself is already the sentence he needs; it must not be wrapped in
   // «سبب غير معروف».
   if (raw.startsWith("الملف ناقص معرّفات")) return raw;
-  return raw && why === t("سبب غير معروف") ? `${why}: ${raw.slice(0, 160)}` : why;
+  /**
+   * **«سبب غير معروف: unexpected token < in JSON»** (٢٣ ديسمبر ٢٠٢٦): الذيل الخام كان بيتلزق في
+   * آخر الجملة العربية، فالمستخدم بيقرا نص مطوّرين إنجليزي على شاشة عربية. السبب الخام مكانه
+   * الكونسول؛ الشاشة بتقول «سبب غير معروف» وبس.
+   */
+  if (why === t("سبب غير معروف")) console.warn("[restore]", raw.slice(0, 300));
+  return why;
 }
 
 const MERGE_TABLES = ["products", "customers", "suppliers"] as const;
@@ -1369,7 +1395,7 @@ export async function previewRestore(parsed: object): Promise<RestorePreview> {
   await ensureCompanyForRestore();
   // Called as a method of the client: a detached `rpc` loses its `this` and fails unsent.
   const { data: preview, error } = await (supabase as unknown as RpcClient).rpc("restore_backup_preview", { p_data: parsed });
-  if (error) throw new Error(error.message ?? "preview failed");
+  if (error) throw new Error(error.message ?? t("معاينة النسخة فشلت — جرّب تاني"));
   return preview as RestorePreview;
 }
 
@@ -1814,7 +1840,7 @@ async function callRestoreStep(
   const { data, error } = await client.rpc(fn, { p_data: payload });
   if (error) {
     if (functionNotThere(error)) return { report: null, missing: true, error: null };
-    return { report: null, missing: false, error: error.message ?? "restore failed" };
+    return { report: null, missing: false, error: error.message ?? t("الاسترجاع فشل — جرّب تاني") };
   }
   return { report: (data ?? null) as StepReport | null, missing: false, error: null };
 }
@@ -1842,7 +1868,9 @@ async function restoreBranches(
   });
   if (missing) {
     // الفروع هتفضل زي ما هي على فرع واحد، وده لازم يتقال مش يتسكت عليه.
-    errors["branches"] = "الاسترجاع مش متجهز على قاعدة البيانات لسه (restore_document_branches) — المستندات رجعت على فرع واحد مش على فروعها";
+    // اسم الدالة في الكونسول بس: المستخدم مش محتاج يعرف `restore_document_branches`.
+    console.warn("[restore] restore_document_branches", error);
+    errors["branches"] = t("الاسترجاع مش متجهز على قاعدة البيانات لسه — المستندات رجعت على فرع واحد مش على فروعها");
     return;
   }
   if (error) {
@@ -1875,7 +1903,9 @@ async function restoreLogs(
     notifications: data["notifications"] ?? [],
   });
   if (missing) {
-    errors["activity_log"] = `الاسترجاع مش متجهز على قاعدة البيانات لسه (restore_logs) — ${logRows} حركة و${noteRows} إشعار ما رجعوش`;
+    // اسم الدالة في الكونسول بس (نفس القاعدة فوق).
+    console.warn("[restore] restore_logs", error);
+    errors["activity_log"] = t("الاسترجاع مش متجهز على قاعدة البيانات لسه — {log} حركة و{note} إشعار ما رجعوش", { log: logRows, note: noteRows });
     return 0;
   }
   if (error) {
@@ -1943,14 +1973,14 @@ async function restoreOnce(
       }
     } else {
       if (v2.error && !functionNotThere(v2.error)) {
-        const e = new Error(v2.error.message ?? "restore failed");
+        const e = new Error(v2.error.message ?? t("الاسترجاع فشل — جرّب تاني"));
         (e as Error & { step?: string }).step = step.label;
         throw Object.assign(e, { doneSteps: done, totalSteps: total });
       }
       reportUnavailable = true;
       const { data, error } = await client.rpc("restore_backup", { p_data: step.payload });
       if (error) {
-        const e = new Error(error.message ?? "restore failed");
+        const e = new Error(error.message ?? t("الاسترجاع فشل — جرّب تاني"));
         (e as Error & { step?: string }).step = step.label;
         throw Object.assign(e, { doneSteps: done, totalSteps: total });
       }
@@ -1989,7 +2019,7 @@ async function restoreOnce(
       }
     } else {
       if (v2.error && !functionNotThere(v2.error)) {
-        const err = new Error(v2.error.message ?? "restore failed");
+        const err = new Error(v2.error.message ?? t("الاسترجاع فشل — جرّب تاني"));
         (err as Error & { step?: string }).step = "الباقي";
         throw Object.assign(err, { doneSteps: done, totalSteps: total });
       }

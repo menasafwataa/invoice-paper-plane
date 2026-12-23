@@ -245,15 +245,15 @@ function ImportLegacyPage() {
             {phase === "parsing" ? t("بيقرأ الملف...") : t("اختار ملف النسخة الاحتياطية")}
           </Button>
           <p className="text-xs text-muted-foreground">
-            {t("يدعم حالياً نسخ برنامج المبيعات على أندرويد (SQLite). لو برنامجك صيغة تانية ابعتهالنا ونضيفها. الملف بيتقري على جهازك ولا يُرفع قبل موافقتك.")}
+            {t("بيدعم نسخ برنامج المبيعات على أندرويد. لو برنامجك صيغة تانية ابعتهالنا ونضيفها. الملف بيتقرا على جهازك ومش بيترفع غير بموافقتك.")}
           </p>
           <div className="rounded-lg border border-border/70 bg-background p-3 text-xs leading-relaxed">
-            <p className="font-semibold">{t("عندك ملف Excel أو CSV؟")}</p>
+            <p className="font-semibold">{t("عندك ملف إكسل أو CSV؟")}</p>
             <p className="mt-0.5 text-muted-foreground">
-              {t("العملاء والموردين والأصناف بس، من أي ملف Excel — من غير فواتير.")}
+              {t("العملاء والموردين والأصناف بس، من أي ملف إكسل — من غير فواتير.")}
             </p>
             <Link to="/import-sheet" className="mt-1 block font-semibold text-primary">
-              {t("استيراد عملاء وأصناف من Excel")}
+              {t("استيراد عملاء وأصناف من إكسل")}
             </Link>
           </div>
           {savedProgress && (
@@ -405,7 +405,7 @@ function ImportLegacyPage() {
             </div>
           )}
           {!reconPassed(plan) && failed.length > 0 && (
-            <p className="text-center text-xs text-destructive">{t("راجع الأرصدة غير المتطابقة أولاً أو ابعتلنا الملف.")}</p>
+            <p className="text-center text-xs text-destructive">{t("راجع الأرصدة اللي مش متطابقة الأول أو ابعتلنا الملف.")}</p>
           )}
           {/* **الزرار مقفول وليه سبب**: ملف فيه عملاء/أصناف بس (مفيش فواتير ولا سندات) كان
               بيسيب الزرار مقفول من غير كلمة (١٨ ديسمبر ٢٠٢٦). */}

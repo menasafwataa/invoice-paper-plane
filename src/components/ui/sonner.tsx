@@ -5,7 +5,12 @@ type ToasterProps = React.ComponentProps<typeof Sonner>;
 const Toaster = ({ ...props }: ToasterProps) => {
   return (
     <Sonner
-      className="toaster group"
+      /**
+       * **التوست فوق كل حاجة** (٢٣ ديسمبر ٢٠٢٦): نافذة الدفع `z-50` والتوست كان بيتقص تحتها،
+       * فرسالة «ضيف صنف واحد على الأقل» كانت بتظهر ورا النافذة. التوست إشعار نظام لازم يبان
+       * مهما كان مفتوح — الرقم فوق أي نافذة أو شيت في البرنامج.
+       */
+      className="toaster group !z-[9999]"
       toastOptions={{
         classNames: {
           toast:
