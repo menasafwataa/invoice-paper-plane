@@ -2368,7 +2368,7 @@ function NewInvoice() {
       const inv = draftInvoice();
       // A sheet with no number is one he cannot hand to a customer: worth one question, never a
       // silent «مسودة» on paper that leaves the shop.
-      if (!inv.number && !(await askConfirm({ message: t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"), confirmLabel: t("اطبع"), cancelLabel: t("رجوع") }))) return;
+      if (!inv.number) { toast.error(t("الفاتورة من غير رقم — مش هتطبع. جرّب تحفظها تاني.")); return; }
       const bal = await draftBalance(inv);
       if (bal === null) return;
       // الورق من إعداد الجهاز، مش "a4" ثابت: الفاتورة الجديدة كانت بتتطبع بتصميم A4 على رول حراري
@@ -2390,7 +2390,7 @@ function NewInvoice() {
     if (!(await unsavedPrintOk())) return;
     try {
       const inv = draftInvoice();
-      if (!inv.number && !(await askConfirm({ message: t("الجهاز مالوش أرقام محجوزة — الورقة هتطلع من غير رقم. تطبع كده؟"), confirmLabel: t("اطبع"), cancelLabel: t("رجوع") }))) return;
+      if (!inv.number) { toast.error(t("الفاتورة من غير رقم — مش هتطبع. جرّب تحفظها تاني.")); return; }
       const bal = await draftBalance(inv);
       if (bal === null) return;
       const { file } = await sharePdf(

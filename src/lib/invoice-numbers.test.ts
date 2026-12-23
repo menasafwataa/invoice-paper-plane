@@ -27,14 +27,17 @@ describe("invoice numbers taken on the device", () => {
     expect(formatInvoiceNumber("purchase", 123456)).toBe("PU-123456");
   });
 
-  it("hands out the block in order, then nothing", () => {
+  it("hands out the block in order, then a local number — never nothing", () => {
     addBlock(uid, 500, 502);
     expect(numbersLeft(uid)).toBe(3);
     expect(takeInvoiceNumber(uid, "cash_sale")).toBe("CS-00500");
     expect(takeInvoiceNumber(uid, "credit_sale")).toBe("CR-00501");
     expect(takeInvoiceNumber(uid, "purchase")).toBe("PU-00502");
-    // The block is spent: no number, never a repeat of one already written on a paper.
-    expect(takeInvoiceNumber(uid, "cash_sale")).toBeNull();
+    /**
+     * البلوك خلص: الرقم بييجي من سلسلة الجهاز ببادئة `L`، مش `null`. ورقة من غير رقم مش ورقة
+     * (٢٣ ديسمبر ٢٠٢٦، ٢٥٧) — والبادئة تمنع أي التباس مع أرقام السيرفر.
+     */
+    expect(takeInvoiceNumber(uid, "cash_sale")).toBe("L-CS-00001");
     expect(numbersLeft(uid)).toBe(0);
     expect(readBlocks(uid)).toEqual([]);
   });

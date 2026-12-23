@@ -89,11 +89,48 @@ export function addBlock(userId: string, first: number, last: number) {
 export function takeInvoiceNumber(userId: string, type: InvoiceType, repCode?: string | null): string | null {
   const blocks = readBlocks(userId);
   const first = blocks[0];
-  if (!first) return null;
+  /**
+   * **مفيش ورقة من غير رقم** (٢٣ ديسمبر ٢٠٢٦، المراجع ٢٥٧).
+   *
+   * كان: مفيش بلوك محجوز ⇒ `null` ⇒ فاتورة محفوظة ومدفوعة برقم «مسودة»، والطباعة بتسأل «تطبع من
+   * غير رقم؟» وتسمح. على جهاز محلي بالكامل مفيش بلوك ولا سيرفر، فالورقة كانت بتطلع بلا رقم.
+   *
+   * دلوقتي: الجهاز بيدّي رقم من سلسلة محلية بتزيد على الجهاز (`L-CS-00001`) — **البادئة `L`** عشان
+   * ما تتلخبطش أبدًا مع أرقام السيرفر لو البلوك وصل بعدين.
+   */
+  if (!first) return takeLocalNumber(userId, type);
   const seq = first.next;
   const rest = first.next >= first.last ? blocks.slice(1) : [{ next: first.next + 1, last: first.last }, ...blocks.slice(1)];
   writeBlocks(userId, rest);
   return formatInvoiceNumber(type, seq, repCode);
+}
+
+/**
+ * سلسلة أرقام محلية للجهاز: عدّاد لكل نوع، بيتحفظ على الجهاز، وما بيرجعش لورا أبدًا.
+ * الرقم اللي اتدفع عليه ما بيتغيّرش، فالعدّاد بيمشي لقدام حتى لو فاتورة اتلغت.
+ */
+const LOCAL_KEY = (userId: string) => `inumbers-local-v1:${userId}`;
+
+function readLocal(userId: string): Record<string, number> {
+  try {
+    const raw = store()?.getItem(LOCAL_KEY(userId));
+    const v = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+function takeLocalNumber(userId: string, type: InvoiceType): string {
+  const counters = readLocal(userId);
+  const next = (Number(counters[type]) || 0) + 1;
+  counters[type] = next;
+  try {
+    store()?.setItem(LOCAL_KEY(userId), JSON.stringify(counters));
+  } catch {
+    /* التخزين رفض: الرقم ده لسه صالح للورقة اللي في إيده */
+  }
+  return formatInvoiceNumber(type, next, "L");
 }
 
 let refilling = false;
