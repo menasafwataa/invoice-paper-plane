@@ -1,5 +1,5 @@
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail, userFacingDetail } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/button";
 import { BottomNav } from "@/components/app/BottomNav";
@@ -40,6 +40,28 @@ export function RouteError({
   useEffect(() => {
     if (!loading) console.warn("[route-error]", detail);
   }, [detail, loading]);
+  /**
+   * **إعادة محاولة واحدة لوحدها** (٢٣ ديسمبر ٢٠٢٦): شاشة الفاتورة كانت بتقع في أول رندر
+   * (`React #310`) وبعدين **إعادة المحاولة بتفتحها سليمة** — يعني الشاشة كانت ميتة والمستخدم
+   * مش عارف إن دوسة واحدة كفاية. دي مش إصلاح للجذر، ده يمنع شاشة ميتة لحد ما الجذر يتقفل.
+   *
+   * مرة واحدة بس لكل خطأ (`resetKey`)، عشان ما تبقاش حلقة إعادة محاولة على خطأ حقيقي ثابت.
+   */
+  const resetRef = useRef<string>("");
+  useEffect(() => {
+    if (loading || offline) return;
+    const key = `${detail}`;
+    if (resetRef.current === key) return;
+    resetRef.current = key;
+    const timer = setTimeout(() => {
+      try {
+        reset();
+      } catch {
+        /* إعادة المحاولة تحسين: لو رفضت، الشاشة تفضل زي ما هي */
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [detail, loading, offline, reset]);
   return (
     <div className={`grid min-h-[50vh] place-items-center px-4 text-center${withNav ? " pb-24" : ""}`}>
       <div className="max-w-sm">
