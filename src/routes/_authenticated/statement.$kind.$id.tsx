@@ -442,8 +442,10 @@ function StatementBody() {
     setWaBusy(true);
     try {
       const r = await sharePdfToWhatsapp(html(), `${t("كشف حساب")}-${party.name}.pdf`, text(), party.phone, settings.whatsapp_country_code);
-      if (r === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
-      else toast.success(t("الملف اتحمّل — اربطه في المحادثة اللي فتحت"));
+      if (r === "failed") toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
+      else if (r === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
+      // الملف نزل فعلًا قبل ما المحادثة تفتح — نقولها بالترتيب ده عشان محدش يفتكر إن التصدير بايظ.
+      else toast.success(t("الملف نزل في التنزيلات — اربطه في المحادثة اللي فتحت"));
     } catch {
       toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
     } finally {

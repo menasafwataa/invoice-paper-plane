@@ -197,8 +197,25 @@ export function whatsappUrl(text: string, phone?: string | null, countryCode = "
  * attached) when it can carry a file, otherwise the file is downloaded and WhatsApp opens on the
  * customer's chat with the text ready, so he only has to attach it. Nothing leaves without his tap.
  */
-export async function sharePdfToWhatsapp(inner: string, fileName: string, text: string, phone?: string | null, countryCode = "20"): Promise<"shared" | "chat-opened"> {
-  const { result } = await sharePdf(inner, fileName);
+export async function sharePdfToWhatsapp(
+  inner: string,
+  fileName: string,
+  text: string,
+  phone?: string | null,
+  countryCode = "20",
+): Promise<"shared" | "chat-opened" | "failed"> {
+  /**
+   * **مفيش تاب بيتفتح قبل ما الملف يتعمل** (٢٣ ديسمبر ٢٠٢٦): الزرار كان بيفتح `wa.me` في تاب،
+   * والمستخدم يشوف تاب فاضي ويفتكر إن التصدير بايظ — والملف مكانش نزل. دلوقتي: الملف الأول، ولو
+   * فشل بنقول السبب ومش بنفتح أي حاجة؛ ولو نزل بنقول «الملف نزل في التنزيلات» وبعدها المحادثة.
+   */
+  let result: Awaited<ReturnType<typeof sharePdf>>["result"];
+  try {
+    ({ result } = await sharePdf(inner, fileName));
+  } catch (error) {
+    console.warn("[pdf]", error instanceof Error ? error.message : String(error));
+    return "failed";
+  }
   if (result === "shared") return "shared";
   openExternal(whatsappUrl(text, phone, countryCode));
   return "chat-opened";
