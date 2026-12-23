@@ -3989,7 +3989,13 @@ function NewInvoice() {
           {items.length === 0 && (
             <tr>
               <td colSpan={5} className="py-6 text-sm text-muted-foreground">
-                {t("ضيف أصناف للفاتورة")}
+                {t(
+                  kind === "sale_return"
+                    ? "ضيف أصنافًا لمرتجع البيع"
+                    : kind === "purchase_return"
+                      ? "ضيف أصنافًا لمرتجع الشراء"
+                      : "ضيف أصنافًا للفاتورة",
+                )}
               </td>
             </tr>
           )}

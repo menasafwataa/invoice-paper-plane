@@ -2140,5 +2140,8 @@
   "وضع الجرد": "Stocktake mode",
   "إلغاء الجرد": "Cancel stocktake",
   "اكتب الكمية اللي عدّيتها في «العدّ». اللي تسيبه فاضي ما بيتغيّرش. الرقم اللي في «بالنظام» هو اللي على الجهاز دلوقتي.": "Type the quantity you counted in «Count». Anything you leave empty stays as it is. The number in «In system» is what the device has now.",
-  "اتلغى الجرد — الأرصدة زي ما هي، ومفيش حاجة اتسجلت.": "Stocktake cancelled — balances are unchanged and nothing was recorded."
+  "اتلغى الجرد — الأرصدة زي ما هي، ومفيش حاجة اتسجلت.": "Stocktake cancelled — balances are unchanged and nothing was recorded.",
+  "ضيف أصنافًا لمرتجع البيع": "Add items to the sales return",
+  "ضيف أصنافًا لمرتجع الشراء": "Add items to the purchase return",
+  "ضيف أصنافًا للفاتورة": "Add items to the invoice"
 }
