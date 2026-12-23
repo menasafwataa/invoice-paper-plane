@@ -85,7 +85,10 @@ function ExpensesPageBody() {
   const inPeriod = useMemo(() => newestFirst(expenses.filter((e) => inRange(e.created_at, range, now, win))), [expenses, range, now, win]);
   const periodText = periodLabel(period);
   // A total of zero from a list that never downloaded is the lie this screen must not tell.
-  const expensesMissing = useNotLoaded("expenses");
+  // **بس القايمة اللي لسه في الطابور هي على الجهاز** (٢٣ ديسمبر ٢٠٢٦، ٣٢٢): `useNotLoaded` بتتكلم عن
+  // النسخة اللي نزلت من السيرفر بس، فكانت بتحط «—» فوق شاشة فيها مصروفات مكتوبة هنا ومستنية ترفع.
+  // الصفر يبان صفر، والمصروف يبان رقمه؛ «—» تفضل للحالة اللي مفيش فيها حاجة على الجهاز خالص.
+  const expensesMissing = useNotLoaded("expenses") && allExpenses.length === 0;
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const qc = useQueryClient();
   const [desc, setDesc] = useState("");

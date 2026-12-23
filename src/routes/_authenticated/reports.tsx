@@ -11,7 +11,7 @@ import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, stockQuery, targetsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { Money, ProfitMoney, moneyTone, profitTone } from "@/components/app/Money";
 import { supabase } from "@/integrations/supabase/client";
-import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, useExpensesWithPending, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { useNotLoaded } from "@/lib/offline-status";
 import { readLinesMirror } from "@/lib/offline-cache";
 import { moneyListsOnDevice } from "@/lib/paper-account";
@@ -135,7 +135,9 @@ function ReportsBody() {
       ),
     [allInvoices, isPurchaseReport],
   );
-  const { data: allExpenses = [] } = useQuery(expensesQuery());
+  // **المصروفات من نفس مصدر شاشة المصروفات** (٢٣ ديسمبر ٢٠٢٦، ٣٢٣): القراءة الخام بتشوف اللي نزل من
+  // السيرفر بس، فمصروف اتسجل على الجهاز كان بيدي ٠ هنا ورقمه على شاشته — و«صافي الربح» بيتحسب عليه.
+  const allExpenses = useExpensesWithPending();
   const expenses = useMemo(() => filterByBranch(allExpenses, branchView), [allExpenses, branchView]);
   const { data: products = [] } = useQuery(productsQuery());
   const { data: settings = EMPTY_SETTINGS } = useQuery(settingsQuery());
@@ -234,7 +236,8 @@ function ReportsBody() {
   // A list the phone never downloaded answers with nothing, and nothing reads as a zero on this
   // screen: «التحصيلات» and «المصروفات» showed 0 in a busy month beside invoice figures that were
   // right. The two lists that feed those tiles say when they are missing.
-  const expensesMissing = useNotLoaded("expenses");
+  // نفس قاعدة شاشة المصروفات: «ناقصة» معناها مفيش حاجة على الجهاز خالص، مش إن النسخة المنزّلة فاضية.
+  const expensesMissing = useNotLoaded("expenses") && allExpenses.length === 0;
   // الأصناف كمان: من غيرها أرقام الأرباح والكميات ناقصة — والسطر بيقول كده بدل ما تبقى أصفار.
   const productsMissing = useNotLoaded("products");
   // وقايمة العملاء: «آجل مستحق» بيتحسب على الأطراف، فمن غيرها الرقم ناقص.
