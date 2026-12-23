@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { MessageCircle, ShieldCheck } from "lucide-react";
+import { ChevronRight, MessageCircle, ShieldCheck } from "lucide-react";
 import { openWhatsapp } from "@/lib/share";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
@@ -119,6 +119,14 @@ const SECTIONS: Block[] = [
 function Privacy() {
   return (
     <div className="mx-auto max-w-lg px-4 py-6">
+      {/* **الصفحة كان ليها مدخل ومفيش خروج** (٢٣ ديسمبر ٢٠٢٦): اللي بيفتحها من لينك مش لاقي
+          سهم رجوع ولا بار، والنص بيبدأ من نص الكارت. بار علوي بسهم رجوع + إنها الصفحة الرسمية. */}
+      <div className="mb-3 flex items-center justify-between">
+        <Link to="/" className="flex items-center gap-1 text-sm font-bold text-primary">
+          <ChevronRight className="size-4" /> {t("رجوع")}
+        </Link>
+        <span className="text-xs text-muted-foreground">{t("الصفحة الرسمية للبرنامج")}</span>
+      </div>
       <div className="rounded-xl border border-border bg-card p-4 shadow-card">
         <div className="flex items-center gap-2 text-primary">
           <ShieldCheck className="size-5" />
