@@ -890,6 +890,8 @@ function NewInvoice() {
    * (الإجمالي) ويكتبها، والحوار كان بيعرض الرقم الصح. الـref بيتكتب لحظة الكتابة، والحفظ بيقرا منه.
    */
   const paidRef = useRef(paid);
+  /** هل اتكتب في خانة المدفوع؟ «فاضي» غير «صفر» (٢٨٩). */
+  const paidTouchedRef = useRef(false);
   const [notes, setNotes] = useState(
     editing?.notes ??
       copying?.notes ??
@@ -1282,7 +1284,7 @@ function NewInvoice() {
    * the party's previous balance, and the printed invoice carries it on its own «المدفوع» line —
    * Mena's five-line layout (10 December 2026), no separate voucher.
    */
-  const paidNow = paidFromInput({ cashMode, total, partsTotal: paidSplit.length ? splitTotal : 0, typed: typedPaid });
+  const paidNow = paidFromInput({ cashMode, total, partsTotal: paidSplit.length ? splitTotal : 0, typed: typedPaid, touched: paidTouchedRef.current });
   // The paid amount this save writes: the invoice's own figure, unless the screen changed نقدي/آجل.
   // The «المدفوع» box on an edit: a figure he typed replaces the invoice's paid amount.
   const paidBoxShown = !!editing && !isQuote && !isReturnType && !cashMode;
@@ -2548,7 +2550,7 @@ function NewInvoice() {
     const paidSaveNow = paidAmountOnSave({
       isReturn: isReturnType,
       editing,
-      paidNow: paidFromInput({ cashMode, total, partsTotal: paidSplit.length ? splitTotal : 0, typed: paidLive }),
+      paidNow: paidFromInput({ cashMode, total, partsTotal: paidSplit.length ? splitTotal : 0, typed: paidLive, touched: paidTouchedRef.current }),
       kind: screenKind,
       total,
       editedPaid,
@@ -3675,6 +3677,7 @@ function NewInvoice() {
             value={paid}
             onValue={(v) => {
               paidRef.current = v;
+              paidTouchedRef.current = true;
               setPaid(v);
             }}
             placeholder={t("سيبه فاضي لو مفيش")}
@@ -4898,6 +4901,7 @@ function NewInvoice() {
                   value={paidSplit.length > 0 ? Number(paidToSave) || 0 : paid}
                   onValue={(v) => {
                     paidRef.current = v;
+                    paidTouchedRef.current = true;
                     setPaid(v);
                   }}
                   placeholder={t("سيبه فاضي لو مفيش")}

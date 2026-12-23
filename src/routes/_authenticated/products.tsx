@@ -36,7 +36,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 
 import { nameTaken } from "@/lib/name-check";
 import { isPendingProduct, pendingAsInvoices, useCategoriesWithPending, usePendingQueue, useProductsWithPending } from "@/lib/pending";
-import { documentStockMap, invoiceDeltas } from "@/lib/stock-onhand";
+import { documentStockMap, invoiceDeltas, readDeviceQueue } from "@/lib/stock-onhand";
 import { readQueue } from "@/lib/offline-queue";
 import { isLocalOnly } from "@/lib/local-only";
 import { startPurchaseCostBackfill } from "@/lib/purchase-cost-backfill";
@@ -160,7 +160,7 @@ function ProductsPageBody() {
   const queueDocs = useMemo(
     () => {
       const uid = storedUserId();
-      return uid ? readQueue(uid) : [];
+      return uid ? (readDeviceQueue(uid) as never as ReturnType<typeof readQueue>) : [];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [productsWithPending, savedDocs],

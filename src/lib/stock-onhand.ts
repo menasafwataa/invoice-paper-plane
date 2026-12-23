@@ -89,3 +89,43 @@ export function documentStockMap(
   for (const p of products) out.set(p.id, round3((Number(p.qty) || 0) + (deltas.get(p.id) ?? 0)));
   return out;
 }
+
+/**
+ * **كل صفوف الطابور للجهاز، مهما كان مفتاح الشركة** (٢٣ ديسمبر ٢٠٢٦).
+ *
+ * `readQueue(userId)` بتقرا مفتاح واحد مبني على «نطاق الكاش» الحالي، والنطاق بيتحدد بعد الرسم الأول،
+ * فالشاشة كانت بتقرا مفتاح `…:none` وتلاقيه فاضي وترجع لرقم المخزون المخزّن. هنا بنقرا كل مفاتيح
+ * `oqueue-v2:<userId>:*` ونجمعهم بمعرّف الصف — القايمة اللي على الجهاز هي اللي بتتحسب.
+ */
+export function readDeviceQueue(userId: string): QueuedInvoiceLike[] {
+  if (typeof localStorage === "undefined" || !userId) return [];
+  const prefix = `oqueue-v2:${userId}:`;
+  const out: QueuedInvoiceLike[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < localStorage.length; i += 1) {
+    const key = localStorage.key(i);
+    if (!key || !key.startsWith(prefix)) continue;
+    let rows: unknown;
+    try {
+      rows = JSON.parse(localStorage.getItem(key) ?? "[]");
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(rows)) continue;
+    for (const row of rows as QueuedInvoiceLike[]) {
+      if (!row?.localId || seen.has(row.localId)) continue;
+      seen.add(row.localId);
+      out.push(row);
+    }
+  }
+  return out;
+}
+
+/** أقل شكل محتاجه الحساب من صف الطابور. */
+export interface QueuedInvoiceLike {
+  localId: string;
+  invoiceSent?: boolean;
+  kind?: string;
+  invoice?: Invoice;
+  items?: InvoiceItem[];
+}

@@ -90,6 +90,14 @@ export function paidFromInput(input: {
   total: number;
   partsTotal: number;
   typed: number;
+  /**
+   * هل المستخدم كتب في الخانة أصلًا؟ (٢٣ ديسمبر ٢٠٢٦، ٢٨٩)
+   *
+   * «فاضي» مش صفر: الخانة اللي ما اتلمستش معناها «دفع كامل» في النقدي، والخانة اللي اتكتب فيها
+   * صفر معناها صفر. من غير التفرقة دي، فاتورة نقدية بخانة فاضية اتحفظت «مدفوع ٠» والعميل بقى
+   * عليه دين وهو دافع كاش.
+   */
+  touched?: boolean;
 }): number {
   const total = Math.round((Number(input.total) || 0) * 100) / 100;
   const raw = input.partsTotal ? input.partsTotal : input.typed;
@@ -102,6 +110,9 @@ export function paidFromInput(input: {
    * اللي بيكتبه هو الحقيقة: لو كتب أقل من الإجمالي (أو صفر) ده اللي بيتحفظ، والباقي هو اللي عليه.
    * ولو ما كتبش حاجة (الحقل على الإجمالي زي ما بيفتح) فالنقدي مدفوع بالكامل زي الأول.
    */
-  if (input.cashMode) return typed < total - 0.004 ? typed : total;
+  if (input.cashMode) {
+    if (input.touched === false) return total;
+    return typed < total - 0.004 ? typed : total;
+  }
   return typed;
 }

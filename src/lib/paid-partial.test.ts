@@ -63,3 +63,18 @@ describe("الفاتورة الجزئية كاملة: ٢٤ والفايدة ١٠
     ]);
   });
 });
+
+describe("٢٨٩: خانة فاضية مش صفر", () => {
+  it("نقدي والخانة ما اتلمستش ⇒ المدفوع = الإجمالي", () => {
+    expect(paidFromInput({ cashMode: true, total: 12, partsTotal: 0, typed: 0, touched: false })).toBe(12);
+  });
+  it("نقدي والعميل كتب صفر بنفسه ⇒ المدفوع صفر", () => {
+    expect(paidFromInput({ cashMode: true, total: 12, partsTotal: 0, typed: 0, touched: true })).toBe(0);
+  });
+  it("نقدي وكتب ٥ من ١٢ ⇒ ٥", () => {
+    expect(paidFromInput({ cashMode: true, total: 12, partsTotal: 0, typed: 5, touched: true })).toBe(5);
+  });
+  it("آجل والخانة فاضية ⇒ صفر", () => {
+    expect(paidFromInput({ cashMode: false, total: 12, partsTotal: 0, typed: 0, touched: false })).toBe(0);
+  });
+});
