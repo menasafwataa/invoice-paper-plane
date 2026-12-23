@@ -187,7 +187,7 @@ function ItemSearch() {
       )}
 
       {linesMissing && !isLocalOnly() && (
-        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("بنود الفواتير لسه ما نزلتش على الجهاز — البحث ده ناقص، ومش معناه إن الصنف ماباعش.")}
         </p>
       )}

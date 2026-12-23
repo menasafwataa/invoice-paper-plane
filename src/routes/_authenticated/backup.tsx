@@ -832,7 +832,7 @@ function BackupPageBody() {
         {lastFileLine}
       </p>
       {backupDue && (
-        <p className="mt-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-center text-[11px] font-semibold leading-relaxed text-warning-foreground">
+        <p className="mt-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-center text-[11px] font-semibold leading-relaxed text-warning-deep-foreground">
           {t("عدّى أسبوع من غير ما تنزّل نسخة على ملف — نزّل واحدة النهاردة، النسخ اللي جوه التطبيق بتتمسح مع بيانات الموقع.")}
         </p>
       )}
@@ -1104,7 +1104,7 @@ function BackupPageBody() {
         ))}
 
         {cloudMissing && (
-          <p className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs font-semibold text-warning-foreground">
+          <p className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs font-semibold text-warning-deep-foreground">
             {t("نسخ الحساب مش ظاهرة دلوقتي — اللي فوق دي نسخ الجهاز بس. افتح الشاشة وانت متصل عشان تشوفهم.")}
           </p>
         )}

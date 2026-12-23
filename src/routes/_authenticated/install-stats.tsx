@@ -48,7 +48,7 @@ function InstallStatsPage() {
     <div>
       <PageHeader back title={t("الأجهزة")} />
       {missingNow && (
-        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("الأرقام دي مش نازلة على الجهاز — مش معناها إن مفيش أجهزة. افتح الشاشة والنت شغال.")}
         </p>
       )}

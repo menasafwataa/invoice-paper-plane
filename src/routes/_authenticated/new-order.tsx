@@ -377,7 +377,7 @@ function NewOrder() {
         <div>
           <p className="lbl">{t("اسم العميل")}</p>
           {partiesMissing && (
-            <p className="mb-1 rounded-lg border border-warning/50 bg-warning/10 p-2 text-[11px] font-semibold text-warning">
+            <p className="mb-1 rounded-lg border border-warning/50 bg-warning/10 p-2 text-[11px] font-semibold text-warning-deep">
               {t("قايمة العملاء لسه ما نزلتش على الجهاز — مش هتلاقي عميل تختاره. نزّلها الأول من الإعدادات.")}
             </p>
           )}

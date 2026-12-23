@@ -107,7 +107,7 @@ export function VoiceOrderDialog({
                   </div>
                 )}
                 {parsed.unmatched.length > 0 && (
-                  <p className="rounded-lg bg-warning/10 p-2 text-xs font-semibold text-warning">
+                  <p className="rounded-lg bg-warning/10 p-2 text-xs font-semibold text-warning-deep">
                     {t("مش لاقي الأصناف دي في المخزن: {list}", {
                       list: parsed.unmatched.join("، "),
                     })}

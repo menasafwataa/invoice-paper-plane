@@ -197,7 +197,7 @@ function VisitsBody() {
       <PeriodPicker value={period} onChange={setPeriod} />
       {!isToday && <p className="mt-2 text-center text-xs text-muted-foreground">{periodLabel(period)}</p>}
       {windowInvoicesMissing && (
-        <div className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+        <div className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
           {t("فواتير الفترة مش محمّلة على الهاتف — الأرقام ناقصة. افتح التقارير لنفس الفترة مرة واحدة وأنت متصل.")}
         </div>
       )}
@@ -225,7 +225,7 @@ function VisitsBody() {
         </button>
       </div>
       {!isLocalOnly() && pendingOnly.length > 0 && (
-        <p className="mt-2 rounded-xl border border-warning/40 bg-warning/10 p-2 text-center text-[11px] font-semibold text-warning">
+        <p className="mt-2 rounded-xl border border-warning/40 bg-warning/10 p-2 text-center text-[11px] font-semibold text-warning-deep">
           {t("{n} فاتورة لسه ما اتبعتتش — هتتحسب زيارة أول ما تتبعت", { n: pendingOnly.length })}
         </p>
       )}

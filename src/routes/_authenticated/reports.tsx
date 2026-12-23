@@ -532,7 +532,7 @@ function ReportsBody() {
       <PageHeader title={t("التقارير")} />
       <BranchLine view={branchView} />
       {incompleteNote && (
-        <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+        <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
           {incompleteNote}
         </div>
       )}
@@ -688,7 +688,7 @@ function ReportsBody() {
         <Link
           to="/uncosted"
           search={win ? { from: win.from, to: win.to } : { range: "all" }}
-          className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
+          className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep"
         >
           <span>{t("{n} بند من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0}). اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: r.uncostedLines, v0: moneyWithCurrency(r.uncostedSales, settings) })}</span>
           <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />

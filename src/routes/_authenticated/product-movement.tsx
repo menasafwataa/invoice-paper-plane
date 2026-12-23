@@ -295,7 +295,7 @@ function ProductMovementBody() {
             </Link>
           ))}
           {chain.broken && (
-            <p className="rounded-xl border border-dashed border-warning/60 bg-warning/10 p-3 text-xs text-warning">
+            <p className="rounded-xl border border-dashed border-warning/60 bg-warning/10 p-3 text-xs text-warning-deep">
               {t("السلسلة مش مظبوطة: فيه حركة على الصنف مش مسجلة في السجل — الأرقام تحت مش ماشية ورا بعضها.")}
             </p>
           )}

@@ -62,7 +62,7 @@ export function StaleDataBanner({ suppress = false }: { suppress?: boolean } = {
   return (
     <div
       role="status"
-      className="pointer-events-auto flex items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs text-warning shadow-card"
+      className="pointer-events-auto flex items-center justify-between gap-2 rounded-xl border border-warning/40 bg-warning/10 px-3 py-1.5 text-xs text-warning-deep shadow-card"
     >
       <span>
         {oldest > 0

@@ -225,7 +225,7 @@ export function PendingWritesDialog({
                 {/* **قبل الإرسال، مش بعده**: حركة من غير شركة مسجلة بتتبعت على الشركة النشطة،
                     والرقم بيتغيّر من غير ما حد يعرف. ما بنوقفهاش — بنقولها. */}
                 {w.legacyScope && (
-                  <p className="mt-1 rounded bg-warning/10 px-1.5 py-1 text-[10px] font-bold text-warning">
+                  <p className="mt-1 rounded bg-warning/10 px-1.5 py-1 text-[10px] font-bold text-warning-deep">
                     {t("حركة قديمة من غير شركة مسجّلة — هتتبعت على الشركة الحالية")}
                   </p>
                 )}

@@ -160,8 +160,10 @@ export function PermissionsSection() {
       <p className="text-xs leading-relaxed text-muted-foreground">
         {t("إنت صاحب الحساب: كل حاجة مفتوحة لك ومش بتتقفل. اللي تحدد هنا بيحكم الشاشات وقراءة البيانات وتنزيلها على جهاز كل دور.")}
       </p>
+      {/* ١٩٨ (٢٣ ديسمبر ٢٠٢٦): النص كان `text-warning-deep` على خلفية `bg-warning/10` — **1.5:1**،
+          يعني مش مقروء خالص. النص بقى بلون النص العادي، والأصفر فضل في الحدّ والأيقونة بس. */}
       {offline && (
-        <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-[11px] font-semibold text-warning">
+        <p className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-[11px] font-semibold text-foreground">
           {t("الصلاحيات محتاجة نت عشان تتحفظ — اللي على الشاشة هو آخر حاجة محفوظة.")}
         </p>
       )}

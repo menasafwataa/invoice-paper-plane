@@ -525,12 +525,12 @@ function Home() {
         </button>
       ) : null}
       {!isLocalOnly() && homeMissing({ invoicesMissing, partiesMissing }) && (
-        <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+        <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("أرقام الرئيسية دي مش متحمّلة على الموبايل — محتاجة نت مرة واحدة.")}
         </p>
       )}
       {!isLocalOnly() && alertsMissing && (
-        <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+        <p className="mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t(
             "تنبيهات الشيكات والمخزون والطلبيات مش متحمّلة على الموبايل — ممكن يكون فيه تنبيه مش ظاهر. محتاجة نت مرة واحدة.",
           )}
@@ -564,7 +564,7 @@ function Home() {
       {chequeWatch.overdue.length === 0 && chequeWatch.dueSoon.length > 0 && (
         <Link
           to="/cheques"
-          className="mt-3 flex items-center gap-2 rounded-xl bg-warning/10 p-3 text-sm font-semibold text-warning"
+          className="mt-3 flex items-center gap-2 rounded-xl bg-warning/10 p-3 text-sm font-semibold text-warning-deep"
         >
           <CalendarClock className="size-4 shrink-0" />{" "}
           {t("{n} شيك مستحق خلال أسبوع", { n: chequeWatch.dueSoon.length })}

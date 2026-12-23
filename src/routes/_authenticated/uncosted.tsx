@@ -144,11 +144,11 @@ function UncostedPageBody() {
       <PageHeader back title={t("أصناف من غير تكلفة")} />
       <BranchLine view={branchView} />
       {productsMissing && !isLocalOnly() && (
-        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}
         </p>
       )}
-      <p className="rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+      <p className="rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
         {t("{n} بند في {c} صنف ({p}) اتسابوا من الربح لأن مفيش تكلفة مسجّلة. اللي قدامه فاتورة شراء بتاريخ قبل البيع بيتصلّح لوحده؛ واللي مفيش قدامه فاتورة بياخد سعر شراء الصنف مرة واحدة وبيتجمّد بعدها.", {
           n: String(lines),
           c: String(rows.length),
@@ -160,7 +160,7 @@ function UncostedPageBody() {
           {t("تصليح التكلفة لسه مش جاهز — كلّم الدعم. لحد ما يجهز، سعر الشراء اللي بتسجّله على الصنف مش هيوصل للبنود القديمة.")}
         </p>
       ) : costFill.status === "stuck" && costFill.remaining > 0 ? (
-        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
           {t("{n} بند لسه من غير تكلفة — مفيش فاتورة شراء ولا سعر على كارت الصنف، فمفيش حاجة تتاخد منها.", { n: String(costFill.remaining) })}
         </p>
       ) : null}

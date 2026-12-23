@@ -3394,7 +3394,7 @@ function NewInvoice() {
         </p>
       )}
       {linesUnknown && (
-        <p className="mx-3 mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+        <p className="mx-3 mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {isPurchase
             ? t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (المورد والتاريخ والخصم)، والبنود هتفضل زي ما هي.")
             : t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (العميل والتاريخ والخصم)، والبنود هتفضل زي ما هي.")}
@@ -3434,7 +3434,7 @@ function NewInvoice() {
       />
 
       {offeredDraft && (
-        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
           <span>{t("فيه فاتورة لسه مكتوبة على الجهاز — تكمّلها؟")}</span>
           <span className="flex shrink-0 gap-1">
             <button
@@ -3461,7 +3461,7 @@ function NewInvoice() {
         </div>
       )}
       {draftNotice && (
-        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
           <span>{t("رجّعنا التعديلات اللي كانت مفتوحة على الفاتورة دي — لسه ما اتحفظتش")}</span>
           <button
             type="button"
@@ -3474,7 +3474,7 @@ function NewInvoice() {
       )}
 
       {priceCopyAt !== undefined && (
-        <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+        <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
           {isPurchase
             ? t("أسعار الشراء جاية من نسخة محفوظة على الجهاز ({when}) — راجع السعر قبل ما تحفظ", {
                 when: formatDateTime(new Date(priceCopyAt).toISOString()),
@@ -4003,7 +4003,7 @@ function NewInvoice() {
                       );
                     if (other && other.supplier)
                       return (
-                        <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] font-semibold text-warning">
+                        <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] font-semibold text-warning-deep">
                           {t("آخر سعر من {name} — {date}", {
                             name: other.supplier,
                             date: other.at ? formatDate(other.at) : "",
@@ -4052,7 +4052,7 @@ function NewInvoice() {
                     </p>
                   )}
                   {nxt && (
-                    <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning">
+                    <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning-deep">
                       {t("ضيف {n} كمان وتاخد عرض", { n: formatQty(nxt.missing) })}
                     </p>
                   )}

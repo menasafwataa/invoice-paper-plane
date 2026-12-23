@@ -371,14 +371,14 @@ function ChequesLoaded() {
         </div>
       )}
       {groups.overdue.length === 0 && groups.soon.length > 0 && (
-        <div className="mt-3 flex items-center gap-2 rounded-xl bg-warning/10 p-3 text-sm font-semibold text-warning">
+        <div className="mt-3 flex items-center gap-2 rounded-xl bg-warning/10 p-3 text-sm font-semibold text-warning-deep">
           <CalendarClock className="size-4 shrink-0" />
           {t("فيه {n} شيك مستحق خلال 30 يوم", { n: groups.soon.length })}
         </div>
       )}
 
       {chequesMissing && (
-        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("سجل الشيكات لسه ما نزلش على الجهاز — القايمة تحت ناقصة، متسجّلش من الأول.")}
         </p>
       )}

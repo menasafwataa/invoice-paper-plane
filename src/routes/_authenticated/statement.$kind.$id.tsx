@@ -127,7 +127,7 @@ export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
 function StatementError({ error, reset }: ErrorComponentProps) {
   return (
     <div>
-      <p className="mx-4 mt-4 rounded-xl border border-warning/50 bg-warning/10 p-3 text-center text-sm font-bold text-warning">
+      <p className="mx-4 mt-4 rounded-xl border border-warning/50 bg-warning/10 p-3 text-center text-sm font-bold text-warning-deep">
         {t("السند والفاتورة محفوظين على الجهاز — الكشف محتاج يفتح تاني.")}
       </p>
       <RouteError error={error} reset={reset} withNav={false} />
@@ -858,7 +858,7 @@ function StatementBody() {
       </div>
       {/* مكان التنبيه: تحت أزرار السند، مش فوقها — كان بيبان كأنه تحذير على زرار «سند قبض». */}
       {pendingHere.size > 0 && (
-        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-center text-xs font-bold text-warning">
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-center text-xs font-bold text-warning-deep">
           {t("فيه {n} مستند على الجهاز لسه ما اترفعش — الرقم شاملهم.", { n: String(pendingHere.size) })}
         </p>
       )}

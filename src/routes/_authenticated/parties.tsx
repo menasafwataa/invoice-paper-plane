@@ -789,7 +789,7 @@ function PartiesBody() {
         // The number is the device's own sum over the documents it holds, so a missing document is a
         // missing amount. That is said on the same screen as the number, never left to be discovered:
         // a customer read 2,325 here while the database had another figure.
-        <p className="mt-2 rounded-md bg-warning/10 px-2 py-1 text-[11px] text-warning">
+        <p className="mt-2 rounded-md bg-warning/10 px-2 py-1 text-[11px] text-warning-deep">
           {t("مستندات الموبايل لسه بتنزل — ناقص {n} مستند، والأرقام ممكن تكون ناقصة لحد ما تكمّل", {
             n: arabicCount(balMap.missingDocs, "مستند", "مستندين", "مستندات"),
           })}
@@ -1057,7 +1057,7 @@ function PartiesBody() {
         <p className="mx-1 mt-2 text-[11px] leading-relaxed text-muted-foreground">{gateReason.detail}</p>
       ) : null}
       {!figuresTrusted && gateWhy ? (
-        <p className="mx-1 mt-2 rounded-xl bg-warning/10 p-2.5 text-[11px] font-semibold leading-relaxed text-warning">
+        <p className="mx-1 mt-2 rounded-xl bg-warning/10 p-2.5 text-[11px] font-semibold leading-relaxed text-warning-deep">
           {docsOnDevice > 0
             ? t("الرقم ده من {docs} مستند على الجهاز، وفيه {pending} لسه ما نزلش — السبب: {why}", {
                 docs: String(docsOnDevice),

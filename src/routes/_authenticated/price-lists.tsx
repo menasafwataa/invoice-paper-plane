@@ -233,7 +233,7 @@ function PriceListsPageBody() {
       </p>
 
       {listsMissing && !isLocalOnly() && (
-        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+        <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("قوائم الأسعار لسه ما نزلتش على الجهاز — القايمة تحت ناقصة، متسجّلش من الأول.")}
         </p>
       )}

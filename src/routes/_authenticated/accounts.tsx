@@ -126,7 +126,7 @@ function AccountsBody() {
         </p>
       )}
       {partiesMissing && (
-        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("قايمة العملاء والموردين لسه ما نزلتش على الجهاز — الأرقام والقوايم تحت ناقصة، مش صفر.")}
         </p>
       )}

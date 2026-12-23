@@ -749,7 +749,7 @@ function InvoiceDetail() {
         </p>
       )}
       {productsMissing && !isLocalOnly() && (
-        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الفاتورة بتتطبع من سطورها زي ما هي، والأرقام اللي جوه الفاتورة مش متأثرة.")}
         </p>
       )}

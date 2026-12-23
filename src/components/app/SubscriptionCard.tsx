@@ -141,7 +141,7 @@ export function SubscriptionCard() {
   return (
     <>
       {problem && (
-        <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-xs font-semibold leading-relaxed text-warning">
+        <div className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-3 text-xs font-semibold leading-relaxed text-warning-deep">
           {t(licenseProblemText(problem))}
         </div>
       )}

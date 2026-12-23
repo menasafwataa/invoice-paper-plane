@@ -579,7 +579,7 @@ function ProductsPageBody() {
       />
       <BranchLine view={branchView} extra="قيمة المخزون والترتيب بالكمية أو بالقيمة على إجمالي الشركة، مش على الفرع." />
       {costFill.status !== "idle" && costFill.status !== "done" && (
-        <div className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning">
+        <div className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
           {costFill.status === "running"
             ? t("بنود قديمة من غير تكلفة بتتظبط في الخلفية…")
             : costFill.status === "missing"
@@ -600,7 +600,7 @@ function ProductsPageBody() {
         <Link
           to="/uncosted"
           search={{ range: "all" }}
-          className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
+          className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep"
         >
           <span>{t("فيه أصناف من غير سعر شراء — سجّله عشان الربح يبان")}</span>
           <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />

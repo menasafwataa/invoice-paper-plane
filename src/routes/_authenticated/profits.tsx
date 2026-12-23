@@ -188,7 +188,7 @@ function ProfitsLoaded() {
     <div>
       <PageHeader back title={t("تقرير الأرباح")} />
       {productsMissing && !isLocalOnly() && (
-        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}
         </p>
       )}
@@ -207,7 +207,7 @@ function ProfitsLoaded() {
         <Link
           to="/uncosted"
           search={win ? { from: win.from, to: win.to } : { range: "all" }}
-          className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning"
+          className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep"
         >
           <span>{t("{n} من غير تكلفة مسجلة — مش محسوب في الربح. اضغط تشوف الأصناف وتسجّل سعر الشراء.", { n: arabicCount(uncosted, "بند", "بندين", "بنود") })}</span>
           <ChevronLeft className="size-4 shrink-0 ltr:rotate-180" />
