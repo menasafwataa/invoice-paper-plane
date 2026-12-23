@@ -326,8 +326,13 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
    */
   const uid = (await lastUserId()) ?? undefined;
   if (table === "invoice_items") {
-    // The whole list first: it is the one the app mirrors for every invoice, so a backup taken
-    // offline holds the paper as it is, not only the invoices someone happened to open.
+    /**
+     * **بنود الفواتير: من الميرور الكامل، بلا سقف** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤، مينا: «نسخة بتشيل ٢٠٠٠ بند
+     * من ١٠٧٣٤ مش نسخة، دي فخ»). الميرور على الجهاز كان بيحفظ بنود الفواتير اللي اتفتحت بس
+     * (`LAZY_AT_START`)، فنسخة الجهاز تطلع بجزء من البنود. الحل: `fillInvoiceItemsMirror` بتملا
+     * الميرور بكل البنود من السيرفر (صفحة ورا صفحة) **قبل** بناء الملف، والنسخة نفسها بتفضل
+     * بتقرا من الجهاز بس — عقد «النسخة ما بتلمسش السيرفر» زي ما هو.
+     */
     const all = await readOfflineEntry<unknown>("invoice_items", uid);
     const merged = mergeRows("invoice_items", Array.isArray(all) ? all : undefined, uid);
     if (merged && merged.length) return merged;
@@ -920,6 +925,50 @@ export async function backupFile(onProgress?: (p: BackupProgress) => void): Prom
  * has never downloaded is named in `missing` — the file is then marked short and the screen says so
  * instead of handing him a copy that looks complete.
  */
+/**
+ * **كل بنود الفواتير على الجهاز، مش اللي اتفتحت بس** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤).
+ *
+ * الميرور بيحفظ بنود الفواتير اللي المستخدم فتحها. قبل بناء النسخة، الدالة دي بتنزّل **كل** الصفوف
+ * من السيرفر صفحة ورا صفحة (١٠٠٠ في الصفحة، بلا سقف) وبتدمجهم في ميرور `invoice_items` بالمعرّف.
+ * النسخة نفسها بتفضل بتقرا من الجهاز، فلو النت قطع في النص، الملف بيطلع بالنص اللي وصل — والميتا
+ * بتقول كده (`items_expected` و`items_in_device`) بدل ما تدّعي الكمال.
+ */
+export async function fillInvoiceItemsMirror(
+  onProgress?: (rows: number, expected: number) => void,
+): Promise<{ rows: number; expected: number }> {
+  const counted = (await withPageDeadline(
+    supabase.from("invoice_items" as never).select("id", { count: "exact", head: true }),
+  ).catch(() => null)) as { count?: number } | null;
+  const expected = Number(counted?.count ?? 0);
+  const uid = (await lastUserId()) ?? undefined;
+  const existing = await readOfflineEntry<unknown>("invoice_items", uid).catch(() => undefined);
+  const byId = new Map<string, unknown>();
+  for (const row of Array.isArray(existing) ? existing : []) {
+    const id = (row as { id?: unknown })?.id;
+    if (typeof id === "string" && id) byId.set(id, row);
+  }
+  const before = byId.size;
+  for (let from = 0; from < 5_000_000; from += 1000) {
+    const page = await readTablePage("invoice_items", from).catch(() => null);
+    const data = page && !page.error ? (page.data ?? []) : null;
+    if (!data || data.length === 0) break;
+    for (const row of data) {
+      const id = (row as { id?: unknown })?.id;
+      if (typeof id === "string" && id) byId.set(id, row);
+    }
+    onProgress?.(byId.size, Math.max(expected, byId.size));
+    if (data.length < 1000) break;
+  }
+  if (uid && byId.size > before) {
+    await writeOfflineEntryOnly(uid, "invoice_items", {
+      data: [...byId.values()],
+      savedAt: Date.now(),
+      queryKey: ["invoice_items"],
+    } as never).catch(() => undefined);
+  }
+  return { rows: byId.size, expected: Math.max(expected, byId.size) };
+}
+
 export async function buildDeviceBackup(
   onProgress?: (p: BackupProgress) => void,
 ): Promise<Record<string, unknown>> {
@@ -985,6 +1034,15 @@ export async function buildDeviceBackup(
     // إثبات من الملف: الجداول المطلوبة اللي اتأكد وجودها، واللي غاب منها.
     checked_in_file: requiredInFile.length - absentFromFile.length,
     absent_from_file: absentFromFile,
+    /**
+     * **عدد صفوف كل جدول جوه الملف** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): أي حد يفتح النسخة يشوف بعينه إن
+     * البنود ٦٤٢٠٠ مش ٢٠٠٠، من غير ما يعدّ ولا يثق في كلام الشاشة.
+     */
+    rows_per_table: Object.fromEntries(
+      Object.entries(backup)
+        .filter(([k]) => k !== "_meta")
+        .map(([k, v]) => [k, Array.isArray(v) ? v.length : 0]),
+    ),
     // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
     ...(pendingUnread ? { pending_unread: true } : {}),
     source: "device",

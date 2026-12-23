@@ -850,6 +850,13 @@ function PartiesBody() {
           <span className="text-start">{t("المستحق")}</span>
           <span className="col-span-2 text-end sm:col-span-1 sm:w-[7.5rem] sm:text-center">{t("إجراءات")}</span>
         </div>
+        {/* **حالة فاضية بكلام** (٢٣ ديسمبر ٢٠٢٦، ٣١٢): جهاز جديد كان بيعرض عناوين الجدول وبس، من غير
+            أي كلمة تقول إن مفيش عملاء ولا إن فيه زرار يضيف. العنوان الفاضي شكله عطل، مش شاشة فاضية. */}
+        {presence.empty && (
+          <EmptyState>
+            {isSupplier ? t("مفيش موردين لسه — اضغط + مورد جديد") : t("مفيش عملاء لسه — اضغط + عميل جديد")}
+          </EmptyState>
+        )}
         {list.slice(0, shownRows).map((p) => {
           const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id));
           return (

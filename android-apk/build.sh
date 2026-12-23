@@ -674,6 +674,23 @@ if [ -n "${EXPECTED_BUNDLE:-}" ] && [ "$BUNDLE_APK_NAME" != "$EXPECTED_BUNDLE" ]
 fi
 echo "the APK carries the bundle this build produced: $BUNDLE_APK_NAME"
 
+# **رقم النسخة جوّه الملف لازم يطابق رقم النسخة اللي في المستودع** (٢٣ ديسمبر ٢٠٢٦، مينا: «الإعدادات
+# بتقول ١٫٩٫٢٣٧ والـAPK ١٫٩٫٢٤٠»). الرقم بيتكتب في `build.gradle` من `VERSION_NAME`/`VERSION_CODE`،
+# والملف اللي على الجهاز بياخده من `VERSION_NAME` — فلو الاتنين مختلفين يبقى فيه رقمين للبرنامج.
+if [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/aapt2" ]; then
+  BADGING=$("$BUILD_TOOLS/aapt2" dump badging "$NAMED_APK" 2>/dev/null | head -1)
+  BUILT_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
+  BUILT_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
+  echo "version in the APK: $BUILT_NAME ($BUILT_CODE) · in the repo: $VERSION_NAME ($VERSION_CODE)"
+  if [ "$BUILT_CODE" != "$VERSION_CODE" ] || [ "$BUILT_NAME" != "$VERSION_NAME" ]; then
+    echo "::error::the APK says $BUILT_NAME ($BUILT_CODE) but android-apk/VERSION_NAME says $VERSION_NAME ($VERSION_CODE) — the phone would show two versions"
+    exit 1
+  fi
+else
+  echo "::error::aapt2 is missing: the APK version cannot be verified"
+  exit 1
+fi
+
 # **دليل من الـAPK نفسه، مش من المانيفست المصدر** (٢٣ ديسمبر ٢٠٢٦، رفض أمازون: «Request Install
 # package permission»). الفحص فوق بيقرا `AndroidManifest.xml` بتاع المصدر؛ الـmerger ممكن يرجّع
 # الصلاحية من مكتبة بعد كده. هنا بنقرا الـAPK النهائي الموقّع: لو الصلاحية موجودة، البناء يفشل
