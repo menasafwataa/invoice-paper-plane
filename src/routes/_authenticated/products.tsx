@@ -809,7 +809,7 @@ function ProductsPageBody() {
                     </Link>
                   </div>
                 ) : (
-                  <Input inputMode={numeric ? "decimal" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+                  <Input aria-label={t(label)} inputMode={numeric ? "decimal" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
                 )}
               </div>
             ))}
@@ -834,13 +834,13 @@ function ProductsPageBody() {
                 </Label>
                 {key === "code" ? (
                   <div className="flex gap-2">
-                    <Input className="flex-1" inputMode="text" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+                    <Input className="flex-1" aria-label={t(label)} inputMode="text" value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
                     <Button type="button" variant="outline" size="icon" aria-label={t("مسح الباركود بالكاميرا")} onClick={() => setFormScanning(true)}>
                       <ScanLine className="size-5" />
                     </Button>
                   </div>
                 ) : (
-                  <Input inputMode={numeric ? "decimal" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
+                  <Input aria-label={t(label)} inputMode={numeric ? "decimal" : "text"} value={form[key]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} />
                 )}
               </div>
             ))}

@@ -1156,6 +1156,7 @@ function PartiesBody() {
             <div className="space-y-1">
               <Input
                 placeholder={t("الاسم *")}
+                aria-label={t("الاسم")}
                 value={form.name}
                 aria-invalid={nameError ? true : undefined}
                 className={nameError ? "border-destructive" : undefined}
@@ -1170,6 +1171,7 @@ function PartiesBody() {
                 الميزة نفسها مش شغالة — فمكانه مش ورا «تفاصيل أكتر» (٢٣ ديسمبر ٢٠٢٦). */}
             <Input
               placeholder={t("رقم الهاتف")}
+              aria-label={t("رقم الهاتف")}
               inputMode="tel"
               value={form.phone}
               onChange={(e) => setForm({ ...form, phone: e.target.value })}

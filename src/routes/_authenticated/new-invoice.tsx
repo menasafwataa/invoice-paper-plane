@@ -4235,7 +4235,7 @@ function NewInvoice() {
                 </label>
                 <div className="flex gap-2">
                   <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
-                    {saving ? t("جارٍ الحفظ...") : t("حفظ المرتجع")}
+                    {saving ? t("جارٍ الحفظ...") : t("حفظ")}
                   </Button>
                   {canPay && (
                     <Button
