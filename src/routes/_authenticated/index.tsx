@@ -292,7 +292,7 @@ function Home() {
   // الصفر بيبقى حقيقي بس لما خطوة «كل الفواتير» تكون خلصت والقايمة فاضية فعلاً.
   const warm = useWarmState();
   const invoicesStepDone = warm.finishedLabels.includes("كل الفواتير");
-  const salesUnavailable = invoicesUnknown({ missing: invoicesMissing, count: allInvoices.length, stepDone: invoicesStepDone });
+  const salesUnavailable = invoicesUnknown({ missing: invoicesMissing, count: allInvoices.length, stepDone: invoicesStepDone, localOnly: isLocalOnly() });
   // Both called, always: a hook on the right of || is skipped when the left one answers, and the
   // order of the hooks is the state of the screen.
   const customersMissing = useNotLoaded("customers");

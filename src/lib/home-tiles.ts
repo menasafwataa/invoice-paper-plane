@@ -45,7 +45,14 @@ export function balanceTileSide(
  * صفر وده مش رقم حقيقي. الفرق بيتعرف من خطوة التنزيل: لو خطوة «كل الفواتير» خلصت والقايمة فاضية،
  * الشركة فعلاً مفيهاش فواتير والصفر صح. لو ما خلصتش والقايمة فاضية، الرقم «غير متاح».
  */
-export function invoicesUnknown(input: { missing: boolean; count: number; stepDone: boolean }): boolean {
+export function invoicesUnknown(input: { missing: boolean; count: number; stepDone: boolean; localOnly?: boolean }): boolean {
+  /**
+   * **صفر معلوم مش «مش عارف»** (٢٣ ديسمبر ٢٠٢٦، المراجع: «بيع اليوم» بيطلع «—» على جهاز جديد).
+   *
+   * في الوضع المحلي الجهاز هو المصدر: مفيش فاتورة على الجهاز يعني صفر، مش رقم ناقص. «—» كانت
+   * بتظهر لمستخدم جديد بدل «٠ ج.م»، وهو بيقراها «البرنامج مش عارف» في حين إنه عارف.
+   */
+  if (input.localOnly) return false;
   if (input.missing) return true;
   return input.count === 0 && !input.stepDone;
 }
