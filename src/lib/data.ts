@@ -43,6 +43,7 @@ import { isOnline,
 /** اللي ناقص فعلًا لما شاشة التقارير ما تلاقيش بنود على الجهاز. */
 const MISSING_LINES = "بنود الفواتير لسه ما وصلتش للجهاز — افتح الفاتورة تاني.";
 import { balanceDisagreements, devicePartyBalances, devicePartyBalancesForServer } from "./party-balances";
+import { balancesOfParties } from "./read-all";
 import { belowCostLines, lineTotalOf } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
@@ -1062,6 +1063,19 @@ export const partyBalancesQuery = () =>  queryOptions({
       withOfflineFallback(
         "party_balances",
         async (): Promise<PartyBalancesRows> => {
+          /**
+           * **في الوضع المحلي الرصيد من الجهاز** (٢٣ ديسمبر ٢٠٢٦): مفيش سيرفر يجاوب، و`party_aging`
+           * كان بيرجّع فاضي «بنجاح» فالشاشات تقول صفر. الأرصدة بتتحسب من نفس صفوف `readAll`
+           * (`balancesOfParties`) — نفس دالة `/parties`.
+           */
+          if (isLocalOnly()) {
+            const map = await balancesOfParties();
+            const rows = [...map.entries()].map(([key, balance]) => {
+              const [party_type, party_id] = key.split(":");
+              return { party_type: party_type as PartyBalanceRow["party_type"], party_id: party_id ?? "", balance };
+            });
+            return { rows, withOpening: true };
+          }
           // الشكل اللي راجع من الدالة مش مضمون: صف واحد غريب ما يوقّعش الشاشة (بيتصفّى في
           // normalizePartyBalancesRows)، وهنا بس بنتأكد إن اللي بنعمله map مصفوفة فعلًا.
           const rowsOf = (rows: PartyBalanceRow[] | null): PartyBalanceRow[] =>
