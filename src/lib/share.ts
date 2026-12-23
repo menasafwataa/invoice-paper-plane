@@ -645,7 +645,7 @@ const RECEIPT_TABLE_CSS = `<style>
   .rc.narrow .bkt td{font-size:9px;padding:1px}
   .rc.narrow .note{font-size:9px}
   .rc.narrow .kv .k,.rc.narrow .kv .v{font-size:11px;padding:2px 3px}
-  /* **رأس العمود بيلتف بدل ما يتقطع** (٢٣ ديسمبر ٢٠٢٦): «القيمة (ج.م)» في خانة ٤٢px مع `nowrap`
+  /* **رأس العمود بيلتف بدل ما يتقطع** (٢٣ ديسمبر ٢٠٢٦): «القيمة (ج.م)» في خانة ٤٢px مع nowrap
      كانت بتطلع «القيمة (ج» — نص مقطوع في رأس العمود. على ٥٨ مم بس؛ على ٨٠ مم بيدخل. */
   .rc.narrow th{white-space:normal;overflow-wrap:anywhere}
   /* اسم الصنف الطويل بيلتف على سطرين بدل ما يتقطع في نصه. */
@@ -659,6 +659,9 @@ const RECEIPT_TABLE_CSS = `<style>
   .rc table.sheet{margin:0;border-collapse:collapse;table-layout:auto;width:100%}
   .rc table.sheet>thead>tr>td,.rc table.sheet>tbody>tr>td{border:0;padding:0;background:none;text-align:start;white-space:normal;font-size:inherit}
   .rc table.sheet>thead{display:table-header-group}
+  /* رأس أي جدول جوه المستند بيتكرر كمان: «كشف كل العملاء والموردين» أعمدة اسمه/رصيده لازم تفضل
+     فوق كل صفحة، مش في الأولى بس. */
+  .rc table>thead{display:table-header-group}
 </style>`;
 
 /**

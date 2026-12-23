@@ -62,7 +62,7 @@ function ResetPassword() {
     const { error: failed } = await supabase.auth.updateUser({ password });
     setBusy(false);
     if (failed) {
-      const why = passwordError(failed);
+      const why = passwordError({ code: failed.code ?? null, message: failed.message ?? null });
       setError(why);
       toast.error(why);
       return;

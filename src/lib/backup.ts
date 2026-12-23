@@ -1616,7 +1616,7 @@ async function restoreBranches(
   if (missing) {
     // الفروع هتفضل زي ما هي على فرع واحد، وده لازم يتقال مش يتسكت عليه.
     // اسم الدالة في الكونسول بس: المستخدم مش محتاج يعرف `restore_document_branches`.
-    console.warn("[restore] restore_document_branches", error?.message ?? error);
+    console.warn("[restore] restore_document_branches", error);
     errors["branches"] = t("الاسترجاع مش متجهز على قاعدة البيانات لسه — المستندات رجعت على فرع واحد مش على فروعها");
     return;
   }
@@ -1651,7 +1651,7 @@ async function restoreLogs(
   });
   if (missing) {
     // اسم الدالة في الكونسول بس (نفس القاعدة فوق).
-    console.warn("[restore] restore_logs", error?.message ?? error);
+    console.warn("[restore] restore_logs", error);
     errors["activity_log"] = t("الاسترجاع مش متجهز على قاعدة البيانات لسه — {log} حركة و{note} إشعار ما رجعوش", { log: logRows, note: noteRows });
     return 0;
   }
