@@ -47,6 +47,17 @@ export type SaveParty =
  * القاعدة: **مستند آجل بلا حساب ممنوع.** لو الاسم مطابق لطرف موجود، ناخده؛ لو مش موجود، الحفظ
  * بيقف وبيطلب إضافته. قبل كده كان بيتحفظ بـ`party_id: null` والاسم بس، والفلوس تختفي من كشفه.
  */
+/**
+ * **الفاتورة من غير طرف = «بيع سريع بدون عميل»** (٢٧٥ و٢٧٨، ٢٣ ديسمبر ٢٠٢٦).
+ *
+ * القاعدة كانت متكررة في كل شاشة لوحدها: الإنشاء بيعرفها، والتعديل والمرتجع لأ — فالاتنين كانوا
+ * بيرفضوا يحفظوا فاتورة كاشير ويطلبوا اسم عميل. المكان الوحيد اللي بيعرّف «كاشير» هو الدالة دي،
+ * و`resolveSaveParty` بتعدّي `noParty` من غير اسم — فالقاعدة واحدة من أول الشاشة لآخرها.
+ */
+export function isCashierInvoice(inv: { party_id?: string | null; party_name?: string | null } | null | undefined): boolean {
+  return !!inv && !inv.party_id && !String(inv.party_name ?? "").trim();
+}
+
 export function resolveSaveParty(args: {
   noParty: boolean;
   partyId: string | null;

@@ -145,7 +145,7 @@ import { Money } from "@/components/app/Money";
 import { isTaxLine, returnTaxShare } from "@/lib/tax";
 import { fixedTaxFor, reconcileTaxLine } from "@/lib/invoice-tax-line";
 import { perfLog } from "@/lib/perf-log";
-import { resolveSaveParty, syncPartyFromSource } from "@/lib/invoice-party";
+import { isCashierInvoice, resolveSaveParty, syncPartyFromSource } from "@/lib/invoice-party";
 import {
   EXTRA_CHARGE_PRESETS,
   INVOICE_TYPE_LABELS,
@@ -614,6 +614,8 @@ function NewInvoice() {
   const priceField: "sale_price" | "cost_price" = isPurchase ? "cost_price" : "sale_price";
 
   const base = editing ?? source ?? copying ?? quoting;
+  // قاعدة الكاشير في مكان واحد: `isCashierInvoice` في `lib/invoice-party.ts` (٢٧٥ و٢٧٨).
+  const isCashierDoc = isCashierInvoice;
   // An order carries the customer as customer_name/customer_id, an invoice as party_name/party_id.
   const [partyName, setPartyName] = useState(base?.party_name ?? ordering?.customer_name ?? "");
   const [partyId, setPartyId] = useState<string | null>(
@@ -626,6 +628,8 @@ function NewInvoice() {
    * الجهاز، العميل يفضل فاضي. المزامنة دي بتملّي الفاضي بس: لو المستخدم اختار أو كتب، ما بتلمسش.
    */
   useEffect(() => {
+    // ٢٧٨: مرتجع فاتورة كاشير بيفتح كاشير — زي التعديل بالحرف.
+    if (isCashierDoc(source)) setNoParty(true);
     const sync = syncPartyFromSource({ partyId, partyName, source });
     if (!sync) return;
     if (sync.partyId) setPartyId(sync.partyId);
@@ -941,9 +945,9 @@ function NewInvoice() {
    * والبرنامج يرفض يحفظ تعديل على فاتورة هو نفسه أنشأها. القيمة الابتدائية بقت من الفاتورة نفسها:
    * لو ملهاش طرف وملهاش اسم، فهي كاشير.
    */
-  const editedIsCashier =
-    !!editing && !editing.party_id && !String(editing.party_name ?? "").trim();
-  const [noParty, setNoParty] = useState((pos === "1" && !edit && !copy && !quote) || editedIsCashier);
+  const [noParty, setNoParty] = useState(
+    (pos === "1" && !edit && !copy && !quote) || isCashierDoc(base),
+  );
 
   // Quantity promotions: applied instantly (no network needed, promotions are cached), removed when the quantity drops.
   const promoUnits = useMemo(
