@@ -1488,15 +1488,24 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
   const server = useQuery(partyBalancesQuery());
   const serverInvoices = useQuery(invoicesQuery());
   const serverPayments = useQuery(paymentsQuery());
+  /**
+   * **مستندات الجهاز لما السيرفر ما يرجّعش حاجة** (٢٤ ديسمبر ٢٠٢٦، ٣١٤/٣٤١): الرصيد كان بيتحسب من
+   * `invoicesQuery()` — وفي الوضع المحلي القايمة دي فاضية (السيرفر مش مصدر)، فالرصيد يطلع ٠ في
+   * الرئيسية و«٣٠» في كشف الحساب. الجهاز هو المصدر: بنقرا مستنداته بنفس دالة `readAll` اللي شاشة
+   * المنتجات بتستعملها.
+   */
+  const deviceInvoices = useReadAll<Invoice>("invoices");
+  const devicePayments = useReadAll<Payment>("payments");
   const customers = useQuery(partiesQuery("customers"));
   const suppliers = useQuery(partiesQuery("suppliers"));
   const counts = useQuery(docCountsQuery());
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   const localPayments = useLocalPendingPayments();
+  const invoiceRows = (serverInvoices.data?.length ? serverInvoices.data : deviceInvoices) as Invoice[];
+  const paymentRows = (serverPayments.data?.length ? serverPayments.data : devicePayments) as Payment[];
   const ready =
-    serverInvoices.data !== undefined &&
-    serverPayments.data !== undefined &&
+    invoiceRows.length > 0 &&
     customers.data !== undefined &&
     suppliers.data !== undefined;
   return useMemo(
@@ -1504,8 +1513,8 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
       ready
         ? partyBalanceMapOf({
             server: server.data as PartyBalancesRows,
-            serverInvoices: serverInvoices.data as Invoice[],
-            serverPayments: serverPayments.data as Payment[],
+            serverInvoices: invoiceRows,
+            serverPayments: paymentRows,
             customers: customers.data as Party[],
             suppliers: suppliers.data as Party[],
             counts: (counts.data ?? null) as DocCounts | null,

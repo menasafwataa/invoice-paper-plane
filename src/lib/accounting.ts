@@ -1,4 +1,5 @@
 import { savedCopyProvablyCurrent, servedSavedAt } from "./offline-cache";
+import { isLocalOnly } from "./local-only";
 import type { Cheque, Invoice, InvoiceItem, InvoiceType, PartyKind, Payment, PartyType, PaymentDirection, Product, Expense } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 import { serverIdOf } from "./sync-id-map";
@@ -373,6 +374,13 @@ export function balancesFromCopy(): boolean {
  * than a number made of one fresh part and one stale part.
  */
 export function balancesTrusted(balances: PartyBalances, kind: PartyKind): boolean {
+  /**
+   * **في الوضع المحلي الأرقام محسوبة على الجهاز، مش نسخة من السيرفر** (٢٤ ديسمبر ٢٠٢٦، ٣٤٣):
+   * `servedSavedAt` بتتكلم عن نسخة نازلة من السيرفر — والبرنامج المحلي بيحسب الرصيد من مستنداته،
+   * فمفيش «نسخة» تتقارن. النتيجة كانت إن كشف الحسابات المطبوع بيطلع «لا توجد بيانات» و«الإجمالي ٠»
+   * بينما كشف العميل الواحد بيطبع ٣٠ صح.
+   */
+  if (isLocalOnly()) return true;
   const balancesCopy = servedSavedAt("party_balances") !== undefined;
   const listCopy = servedSavedAt(kind) !== undefined;
   // The sum is built by walking the party list and reading a figure per party, so the two halves
