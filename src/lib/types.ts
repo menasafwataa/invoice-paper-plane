@@ -280,6 +280,12 @@ export interface MemberTarget {
 export interface Payment {
   /** The branch this row belongs to. Null/absent on rows saved before branches existed. */
   branch_id?: string | null;
+  /**
+   * **رقم السند** (٢٤ ديسمبر ٢٠٢٤، ٣٣٥): السندات كانت بتتحفظ من غير رقم، فالقايمة وكشف الحساب
+   * بيعرضوا «سند قبض» بلا رقم بينما الفواتير ليها أرقام. الرقم بيتولّد على الجهاز من نفس العدّاد
+   * المشترك، والسندات القديمة بتاخده مرة واحدة بترتيب تاريخها.
+   */
+  number?: string | null;
   id: string;
   party_type: PartyType;
   party_id: string | null;

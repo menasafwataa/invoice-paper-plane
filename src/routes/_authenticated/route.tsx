@@ -29,6 +29,7 @@ import { Onboarding, markOnboardingSeen, onboardingDone } from "@/components/app
 import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { applyImportedLinesOnce } from "@/lib/imported-lines";
+import { numberExistingReceipts } from "@/lib/doc-numbers";
 import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, invoiceItemsQuery, reconcileListMarks } from "@/lib/data";
 import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
@@ -663,6 +664,11 @@ function AppLayout() {
   useEffect(() => {
     const timer = setTimeout(() => {
       if (Date.now() - lastNavigationAt() < HEAVY_QUIET_MS) return;
+      void numberExistingReceipts()
+        .then((r) => {
+          if (r && r.assigned > 0) void qc.invalidateQueries({ queryKey: ["payments"] });
+        })
+        .catch(() => undefined);
       void applyImportedLinesOnce()
         .then((report) => {
           if (report && report.rows > 0) void qc.invalidateQueries({ queryKey: ["invoice_items"] });

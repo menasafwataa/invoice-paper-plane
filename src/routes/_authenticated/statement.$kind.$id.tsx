@@ -2,6 +2,8 @@ import { ExportButton } from "@/components/app/ExportXlsx";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
+import { storedUserId } from "@/lib/auth-session";
+import { nextReceiptNumber } from "@/lib/doc-numbers";
 import { interstitialAtBreak } from "@/lib/ads";
 import { markMoneyCopyStale, refreshAfterMoneyChange, rememberPayment } from "@/lib/invoice-cache";
 import { createFileRoute, Link, type ErrorComponentProps } from "@tanstack/react-router";
@@ -617,7 +619,11 @@ function StatementBody() {
           await send({ op: "payment_update", args: { id: part.id, patch } });
           editedCount += 1;
         } else {
+          const voucherUid = storedUserId();
           await send({ op: "payment", clientId: stableId, args: {
+            // **السند ليه رقم** (٢٤ ديسمبر ٢٠٢٦، ٣٣٥): من نفس العدّاد المشترك، فما يتكررش مع فاتورة
+            // ولا مع سند تاني.
+            ...(voucherUid ? { number: nextReceiptNumber(voucherUid) } : {}),
             party_type: partyType,
             party_id: party.id,
             party_name: party.name,
