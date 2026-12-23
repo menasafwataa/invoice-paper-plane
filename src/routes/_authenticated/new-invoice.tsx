@@ -2111,6 +2111,17 @@ function NewInvoice() {
   // Seven small tools, in his order, each doing its own job. Nothing here blocks a sale: a tool that
   // cannot do its thing says so and leaves the invoice exactly as it was.
   const notesRef = useRef<HTMLTextAreaElement | null>(null);
+  /**
+   * **«دفع» على فاتورة فاضية ما يفتحش نافذة دفع** (٢٣ ديسمبر ٢٠٢٦): الزرار كان بيفتح نافذة بإجمالي
+   * صفر وبيطلب بيانات دفع على لا حاجة. الدفع ليه معنى بعد ما يبقى فيه بند واحد على الأقل.
+   */
+  const openPay = () => {
+    if (items.length === 0) {
+      toast.error(t("ضيف صنف واحد على الأقل قبل الدفع"));
+      return;
+    }
+    setPayOpen(true);
+  };
   const [calcOpen, setCalcOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [lookupOpen, setLookupOpen] = useState(false);
@@ -4096,7 +4107,7 @@ function NewInvoice() {
                   <Button
                     variant="outline"
                     className="h-12 shrink-0 gap-1 rounded-xl px-4 text-base"
-                    onClick={() => setPayOpen(true)}
+                    onClick={openPay}
                     disabled={saving}
                   >
                     <Wallet className="size-5" /> {isReturnType ? t("ردّ كاش") : t("دفع")}
@@ -4132,7 +4143,7 @@ function NewInvoice() {
                     <Button
                       variant="outline"
                       className="h-12 shrink-0 gap-1 rounded-xl px-4 text-base"
-                      onClick={() => setPayOpen(true)}
+                      onClick={openPay}
                       disabled={saving}
                     >
                       <Wallet className="size-5" /> {isReturnType ? t("ردّ كاش") : t("دفع")}
@@ -4143,7 +4154,7 @@ function NewInvoice() {
             ) : canPay ? (
               <Button
                 className="gbtn h-12 flex-1 gap-1 text-base"
-                onClick={() => setPayOpen(true)}
+                onClick={openPay}
                 disabled={saving}
               >
                 <Wallet className="size-5" /> {isReturnType ? t("ردّ كاش") : t("دفع")}
@@ -4866,8 +4877,8 @@ function NewInvoice() {
               <p className="text-xs font-bold text-destructive">
                 {t(
                   isPurchase
-                    ? "محتاج اسم المورد الأول — اقفل النافذة واكتبه، أو اختار «شراء بدون مورد»"
-                    : "محتاج اسم العميل الأول — اقفل النافذة واكتبه، أو اختار «بيع سريع بدون عميل»",
+                    ? "اسم المورد لسه فاضي — اقفل النافذة واكتبه في خانة «المورد» فوق، أو اختار «شراء بدون مورد»"
+                    : "اسم العميل لسه فاضي — اقفل النافذة واكتبه في خانة «العميل» فوق، أو اختار «بيع سريع بدون عميل»",
                 )}
               </p>
             )}

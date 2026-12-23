@@ -1754,7 +1754,6 @@
   "مجموع الكميات": "Total quantities",
   "محاولات {n}": "Attempts {n}",
   "محاولات خاطئة كثيرة. انتظر {s} ثانية": "Too many incorrect attempts. Wait {s} seconds",
-  "محتاج اسم العميل الأول — اقفل النافذة واكتبه، أو اختار «بيع سريع بدون عميل»": "Needs the customer name first — close the window and enter it, or choose “Quick sale with no customer”",
   "محتاج تكون مسجّل دخول عشان تبعت طلب التفعيل.": "You need to be signed in to send the activation request.",
   "محتاج شراء": "Needs buying",
   "محتاج مراجعة": "Needs a look",
@@ -2138,7 +2137,6 @@
   "ضيف أصنافًا لمرتجع البيع": "Add items to the sales return",
   "ضيف أصنافًا لمرتجع الشراء": "Add items to the purchase return",
   "ضيف أصنافًا للفاتورة": "Add items to the invoice",
-  "محتاج اسم المورد الأول — اقفل النافذة واكتبه، أو اختار «شراء بدون مورد»": "The supplier name is needed first - close the window and type it, or pick «Buy without a supplier»",
   "شراء بدون مورد": "Buy without a supplier",
   "فاتورة باسم مورد": "Invoice in a supplier's name",
   "نوع الطرف": "Party type",
@@ -2187,5 +2185,8 @@
   "آخر سعر للمورد": "Last supplier price",
   "مفيش نتايج للبحث ده": "No results for this search",
   "مسح البحث": "Clear the search",
-  "مفيش أصناف مطابقة للبحث": "No items match this search"
+  "مفيش أصناف مطابقة للبحث": "No items match this search",
+  "ضيف صنف واحد على الأقل قبل الدفع": "Add at least one item before paying",
+  "اسم المورد لسه فاضي — اقفل النافذة واكتبه في خانة «المورد» فوق، أو اختار «شراء بدون مورد»": "The supplier name is needed first - close the window and type it, or pick «Buy without a supplier»",
+  "اسم العميل لسه فاضي — اقفل النافذة واكتبه في خانة «العميل» فوق، أو اختار «بيع سريع بدون عميل»": "Needs the customer name first — close the window and enter it, or choose “Quick sale with no customer”"
 }
