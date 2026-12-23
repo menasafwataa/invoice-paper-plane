@@ -90,14 +90,20 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
     onDone();
   };
 
+  /**
+   * **أول ضغطة في أي مكان تقفل الكاروسيل** (٢٣ ديسمبر ٢٠٢٦): كان طبقة `fixed inset-0` بتغطي
+   * البرنامج كله، والمراجع داس «ضيف» فالمتصفح قال `element was still obscured` — يعني أول تجربة
+   * في البرنامج كانت «الزرار مش شغال». دلوقتي أي دوسة على الشاشة تعدّيه، وأزراره هي بس اللي
+   * بتوقف الانتشار.
+   */
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-background">
+    <div className="fixed inset-0 z-50 flex flex-col bg-background" onClick={skip}>
       <div className="flex justify-end p-4">
         <button type="button" onClick={skip} className="text-sm font-semibold text-muted-foreground">
           {t("تخطي")}
         </button>
       </div>
-      <div className="flex flex-1 flex-col items-center justify-center px-8 text-center">
+      <div className="flex flex-1 flex-col items-center justify-center px-8 text-center" onClick={(e) => e.stopPropagation()}>
         {slide ? (
           <>
             <span className={`grid size-24 place-items-center rounded-3xl text-tile-foreground shadow-card ${slide.tile}`}>
@@ -125,7 +131,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
           </>
         )}
       </div>
-      <div className="flex flex-col items-center gap-4 px-8 pb-10 safe-bottom">
+      <div className="flex flex-col items-center gap-4 px-8 pb-10 safe-bottom" onClick={(e) => e.stopPropagation()}>
         <div className="flex gap-1.5" aria-hidden="true">
           {[...SLIDES, null].map((_, i) => (
             <span key={i} className={`h-1.5 rounded-full transition-all ${i === step ? "w-6 bg-primary" : "w-1.5 bg-border"}`} />

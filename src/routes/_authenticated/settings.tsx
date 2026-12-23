@@ -1773,7 +1773,7 @@ function SettingsPageBody() {
                 {t("استيراد بيانات من برنامج تاني")}
               </Link>
               <Link to="/import-sheet" className="block text-sm font-semibold text-primary">
-                {t("استيراد عملاء وأصناف من Excel")}
+                {t("استيراد عملاء وأصناف من إكسل")}
               </Link>
               <Link to="/balance-audit" className="block text-sm font-semibold text-primary">
                 {t("فحص الأرصدة (كل الأصناف والفواتير)")}

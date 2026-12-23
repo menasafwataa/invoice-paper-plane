@@ -985,7 +985,7 @@
   "تسوية": "Settlement",
   "تسوية عهدة": "Custody settlement",
   "تشغيل": "Turn on",
-  "تصدير إكسل": "Export Excel",
+  "تصدير إكسل": "Export to Excel",
   "تصدير Excel بيتفتح بالتفعيل — من الإعدادات.": "Excel export unlocks with activation — from settings.",
   "تصدير إكسل — بيتفتح بالتفعيل": "Export Excel - opens with activation",
   "تصدير PDF": "Export PDF",
@@ -2203,5 +2203,7 @@
   "{n} من غير تكلفة مسجلة — مش محسوب في الربح.": "{n} with no recorded cost — left out of the profit.",
   "عميلين عليهم مستحقات": "2 customers owe money",
   "عملاء عليهم مستحقات": "customers owe money",
-  "موردين لهم مستحقات": "suppliers are owed money"
+  "موردين لهم مستحقات": "suppliers are owed money",
+  "اكتب الاسم الأول — الاسم اللي هيتطبع على الفاتورة": "Type the name first - the name that will print on the invoice",
+  "بياناتك على الجهاز ده بس": "Your data is on this device only"
 }

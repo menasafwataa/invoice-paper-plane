@@ -580,7 +580,7 @@ function InventoryBody() {
       <ExportXlsx
         filename={`${t("تقرير المخزون")}-${cairoDay(new Date())}`}
         sheetName={t("المخزون")}
-        label={t("تصدير Excel")}
+        label={t("تصدير إكسل")}
         size="default"
         variant="outline"
         rows={() => [

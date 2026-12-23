@@ -20,9 +20,13 @@ export const CURRENCY_CODES = [
  * والرمز متسجل جنبها — تناقض بيوهم المستخدم إنه مختارش (٢٣ ديسمبر ٢٠٢٦).
  */
 export function codeForSymbol(symbol: string): string {
-  const want = String(symbol ?? "").trim();
+  // **المقارنة بتهرب من النقط والمسافات** (١٩٦، ٢٣ ديسمبر ٢٠٢٦): الإعدادات بتخزّن الرمز اللي
+  // المستخدم كتبه، و«ج.م.» أو «ج. م» مش «ج.م» بالحرف — فحقل العملة في الإعدادات كان بيفضل فاضي
+  // («اختار العملة») والبرنامج كله شغال بالجنيه.
+  const norm = (v: string) => String(v ?? "").replace(/[.\s\u200f\u200e]/g, "").trim();
+  const want = norm(symbol);
   if (!want) return "";
-  const hit = CURRENCY_CODES.find((c) => defaultCurrencySymbol(c) === want);
+  const hit = CURRENCY_CODES.find((c) => norm(defaultCurrencySymbol(c)) === want);
   return hit ?? "";
 }
 

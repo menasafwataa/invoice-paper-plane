@@ -382,6 +382,9 @@ function PartiesBody() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Party | null>(null);
   const [form, setForm] = useState(EMPTY);
+  // ١٩١ (٢٣ ديسمبر ٢٠٢٦): «اكتب الاسم» كان توست بيطير، ونافذة الدفع بتكتب رسالتها تحت الخانة
+  // نفسها. الشكل بقى واحد: رسالة حمرا جوّه النافذة، وبتختفي أول ما تكتب.
+  const [nameError, setNameError] = useState<string | null>(null);
   // «طفل يعرف يتعامل معاها»: a new customer asks for the name. Phone, code, address, opening
   // balance, price list and credit limit are all optional, so they sit under «تفاصيل أكتر» -
   // folded, never dropped, and nothing required is ever inside the fold.
@@ -416,9 +419,10 @@ function PartiesBody() {
 
   const save = async () => {
     if (!form.name.trim()) {
-      toast.error(t("اكتب الاسم"));
+      setNameError(t("اكتب الاسم الأول — الاسم اللي هيتطبع على الفاتورة"));
       return;
     }
+    setNameError(null);
     // Known on the device (the saved list and what still waits to be sent): refuse a duplicate here.
     {
       const uid = await currentUserId();
@@ -1149,11 +1153,19 @@ function PartiesBody() {
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-2.5">
-            <Input
-              placeholder={t("الاسم *")}
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-            />
+            <div className="space-y-1">
+              <Input
+                placeholder={t("الاسم *")}
+                value={form.name}
+                aria-invalid={nameError ? true : undefined}
+                className={nameError ? "border-destructive" : undefined}
+                onChange={(e) => {
+                  setForm({ ...form, name: e.target.value });
+                  if (nameError) setNameError(null);
+                }}
+              />
+              {nameError && <p role="alert" className="text-xs font-bold text-destructive">{nameError}</p>}
+            </div>
             {/* الهاتف في الفورم الأساسي: البرنامج بيستخدمه في واتساب، ومن غير ما يتسجل
                 الميزة نفسها مش شغالة — فمكانه مش ورا «تفاصيل أكتر» (٢٣ ديسمبر ٢٠٢٦). */}
             <Input

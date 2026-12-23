@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ShieldAlert, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { t } from "@/lib/i18n";
-import { dismissAsk, dismissForever, isDismissedForever, noteFirstOpen, readDismissed, shouldAskForContact } from "@/lib/keep-account";
+import { dismissForever, isDismissedForever, noteFirstOpen, readDismissed, shouldAskForContact } from "@/lib/keep-account";
 
 /**
  * تنبيه حفظ الحساب: بعد أسبوع من أول استخدام، ولو لسه مفيش بريد ولا رقم مربوط، بيقول للمستخدم إن
@@ -11,6 +11,9 @@ import { dismissAsk, dismissForever, isDismissedForever, noteFirstOpen, readDism
  */
 export function KeepAccountBanner({ userId, hasDocuments = false }: { userId: string; hasDocuments?: boolean }) {
   const [show, setShow] = useState(false);
+  // ٢٣ ديسمبر ٢٠٢٦: البانر كان بيتكرر في كل شاشة وياخد ٣ سطور من فوق. بقى **سطر واحد**،
+  // وبيظهر **مرة واحدة في الجلسة** — أول شاشة بس.
+  const SESSION_KEY = "keep-account-banner-shown";
 
   useEffect(() => {
     let alive = true;
@@ -29,16 +32,28 @@ export function KeepAccountBanner({ userId, hasDocuments = false }: { userId: st
         hasContact = false;
       }
       if (!alive) return;
-      setShow(
-        shouldAskForContact({
-          now: Date.now(),
-          firstOpenAt,
-          dismissedAt: readDismissed(userId),
-          hasContact,
-          hasDocuments,
-          neverAsk: false,
-        }),
-      );
+      const ask = shouldAskForContact({
+        now: Date.now(),
+        firstOpenAt,
+        dismissedAt: readDismissed(userId),
+        hasContact,
+        hasDocuments,
+        neverAsk: false,
+      });
+      let alreadyThisSession = false;
+      try {
+        alreadyThisSession = sessionStorage.getItem(SESSION_KEY) === "1";
+      } catch {
+        /* private mode: مفيش تذكّر، والبانر يظهر عادي */
+      }
+      if (ask && !alreadyThisSession) {
+        try {
+          sessionStorage.setItem(SESSION_KEY, "1");
+        } catch {
+          /* private mode */
+        }
+      }
+      setShow(ask && !alreadyThisSession);
     })();
     return () => {
       alive = false;
@@ -48,44 +63,23 @@ export function KeepAccountBanner({ userId, hasDocuments = false }: { userId: st
   if (!show) return null;
 
   return (
-    <div className="relative z-0 mb-2 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-[12px] leading-relaxed">
-      <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" />
-      <div className="min-w-0 flex-1">
-        <p className="font-bold">{t("بياناتك محفوظة على الجهاز ده بس")}</p>
-        <p className="text-muted-foreground">
-          {t("لو مسحت بيانات المتصفح أو غيّرت الموبايل هتضيع. اعمل حساب عشان تبقى مضمونة.")}
-        </p>
-        <Link
-          to="/settings"
-          search={{ sec: "account" }}
-          className="mt-1 inline-block font-bold text-primary underline"
-        >
-          {t("اربط الحساب")}
-        </Link>
-      </div>
-      <div className="flex shrink-0 flex-col items-center gap-1">
-        <button
-          type="button"
-          aria-label={t("بعدين")}
-          className="rounded p-1 text-muted-foreground"
-          onClick={() => {
-            dismissAsk(userId);
-            setShow(false);
-          }}
-        >
-          <X className="size-4" />
-        </button>
-        <button
-          type="button"
-          className="whitespace-nowrap text-[10px] font-bold text-muted-foreground underline"
-          onClick={() => {
-            dismissForever(userId);
-            setShow(false);
-          }}
-        >
-          {t("ما تشوفهاش تاني")}
-        </button>
-      </div>
+    <div className="relative z-0 mb-1.5 flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-[11px]">
+      <ShieldAlert className="size-3.5 shrink-0 text-warning" />
+      <span className="min-w-0 flex-1 truncate font-semibold">{t("بياناتك على الجهاز ده بس")}</span>
+      <Link to="/settings" search={{ sec: "account" }} className="shrink-0 font-bold text-primary underline">
+        {t("اربط الحساب")}
+      </Link>
+      <button
+        type="button"
+        aria-label={t("ما تشوفهاش تاني")}
+        className="shrink-0 rounded p-0.5 text-muted-foreground"
+        onClick={() => {
+          dismissForever(userId);
+          setShow(false);
+        }}
+      >
+        <X className="size-3.5" />
+      </button>
     </div>
   );
 }
