@@ -939,12 +939,12 @@ function invoiceHtmlThermal(
       ${page ? cell(t("صفحة"), `${pnum(String(page.index))} ${t("من")} ${pnum(String(page.total))}`, true) : ""}
     </div>
     <table>
-      <thead><tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}${colUnit}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr></thead>
+      <thead><tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${narrow ? t("كمية") : t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}${colUnit}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr></thead>
       <tbody>${itemRows || `<tr><td colspan="5">${t("مفيش بنود")}</td></tr>`}
         ${
           page && !page.last
             ? `<tr class="tot"><td></td><td class="name">${t("يتبع")}</td><td class="num"></td><td class="num">—</td><td class="num money"></td></tr>`
-            : `<tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td class="num">${pnum(qtyTotal)}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>`
+            : `<tr class="tot"><td></td><td class="name">${narrow ? t("الإجمالي") : t("إجمالي البنود")}</td><td class="num">${pnum(qtyTotal)}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>`
         }
       </tbody>
     </table>
