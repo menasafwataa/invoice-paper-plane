@@ -48,15 +48,30 @@ function createSupabaseFetch(supabaseUrl: string, supabaseKey: string): typeof f
         if (Number.isFinite(stamp)) noteServerTime(stamp);
         return res;
       });
+    /**
+     * **مفيش انتظار بلا سقف** (٢٣ ديسمبر ٢٠٢٦): طلب شبكة معلّق كان بيسيب الشاشة متجمّدة بعد الحفظ.
+     * القاعدة: القراءة (GET/HEAD) ليها مهلة **٢ ثانية** — الشاشة ما تستناش أكتر من كده، والبيانات
+     * على الجهاز أصلًا. الكتابة (POST/PATCH/DELETE) ليها مهلة **١٥ ثانية**: قصّرها أكتر من كده كان
+     * هيخلي السيرفر ينفّذ العملية والعميل يفتكرها فشلت، فالسجل يتبعت تاني وتتكرر الفاتورة — الكتابة
+     * المتأخرة أرحم من كتابة مكررة.
+     */
+    const isRead = !(init?.method ?? "GET").match(/^(POST|PUT|PATCH|DELETE)$/i);
+    const ms = isRead ? 2000 : 15000;
+    const withDeadline = (target: RequestInfo | URL): Promise<Response> => {
+      if (init?.signal) return fetch(target, { ...init, headers });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), ms);
+      return fetch(target, { ...init, headers, signal: ctrl.signal }).finally(() => clearTimeout(timer));
+    };
     if (serverUrl) {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       if (url.startsWith(`${publicUrl}/`)) {
         const target = serverUrl + url.slice(publicUrl.length);
         const request = typeof input === 'string' || input instanceof URL ? target : new Request(target, input);
-        return withServerTime(fetch(request, { ...init, headers }));
+        return withServerTime(withDeadline(request));
       }
     }
-    return withServerTime(fetch(input, { ...init, headers }));
+    return withServerTime(withDeadline(input));
   };
 }
 
