@@ -1,6 +1,7 @@
 import { showsQueueWords } from "@/lib/local-only";
 import { Switch } from "@/components/ui/switch";
 import { askConfirm } from "@/components/app/ask-confirm";
+import { PendingScreen } from "@/components/app/PendingScreen";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { activeCompanyId } from "@/lib/scope";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -160,6 +161,12 @@ export const Route = createFileRoute("/_authenticated/settings")({
   validateSearch: (search: Record<string, unknown>) => ({
     sec: typeof search["sec"] === "string" ? (search["sec"] as string) : undefined,
   }),
+  /**
+   * **الإعدادات ما تبقاش فاضية وهي بتحمّل** (٢٣ ديسمبر ٢٠٢٦): الأقسام بتقرا بـ`useSuspenseQuery`،
+   * ومن غير شاشة انتظار على المسار كانت بتعرض بياض لحد ما الإعدادات توصل — بالظبط على
+   * `settings?sec=account` اللي المراجع وقف عليه.
+   */
+  pendingComponent: PendingScreen,
   component: SettingsPage,
 });
 

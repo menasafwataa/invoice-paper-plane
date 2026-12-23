@@ -1127,7 +1127,12 @@ function AppLayout() {
         </div>
       )}
       <ActiveSessionGuard />
-      <main className={`px-4 ${showTabs ? "pb-24" : "pb-6"} min-w-0 overflow-x-hidden`}>
+      {/*
+        **المساحة تحت المحتوى = ارتفاع الشريط الفعلي + ١٢px** (٢٣ ديسمبر ٢٠٢٦): كانت `pb-24` رقم ثابت
+        (٩٦px) محجوز للشريط مهما كان طوله — على موبايل الشريط بياخد ٢٠٦px من ٧٢٠، والفرق ده كان
+        بيتبهدل في آخر الشاشة. `--bottom-nav-h` بيتكتب من `BottomNav` بعد القياس.
+      */}
+      <main className={`px-4 ${showTabs ? "pb-[calc(var(--bottom-nav-h,3.5rem)_+_0.75rem)]" : "pb-6"} min-w-0 overflow-x-hidden`}>
         {user && <KeepAccountBanner userId={user.id} hasDocuments={documentsOnDevice > 0} />}
         {/* كارت «ما نزلش: الخطوة ٢٢ من ٣٠» — دورة تنزيل من وضع السيرفر، مالهاش وجود محليًا. */}
         {!isLocalOnly() && <WarmProgress />}
