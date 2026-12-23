@@ -330,6 +330,13 @@ function CustodyBody() {
         title={t("العهدة والسلف")}
         actions={isAdmin ? <Button onClick={() => { setMember(defaultCustodyMember(me, members)); setOpen(true); }}><Plus /> {t("حركة جديدة")}</Button> : undefined}
       />
+      {/* ٢٧٧ (٢٣ ديسمبر ٢٠٢٦): زر «حركة جديدة» بيختفي لحساب مش مدير من غير أي كلمة، فالشاشة تبان
+          أقسام فاضية بلا أي إجراء. السطر ده بيقول مين اللي بيسلّم العهدة. */}
+      {!isAdmin && (
+        <p className="mt-2 rounded-xl border border-border bg-card p-3 text-xs font-semibold text-muted-foreground">
+          {t("تسليم العهدة والتسويات بتتعمل من صاحب الحساب أو المدير — عندك هنا الأرصدة والحركات بس.")}
+        </p>
+      )}
       <BranchLine
         view={branchView}
         scope="company"
@@ -513,6 +520,11 @@ function CustodyBody() {
             <p className="text-xs text-muted-foreground">{formatDateTime(a.created_at)}{a.note ? ` — ${a.note}` : ""}</p>
           </div>
         ))}
+        {shown.length === 0 && (
+          <EmptyState>
+            {search.trim() ? t("مفيش حركات بالبحث ده") : t("مفيش حركات عهدة لسه — أول تسليم هيبان هنا.")}
+          </EmptyState>
+        )}
       </div>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-sm">

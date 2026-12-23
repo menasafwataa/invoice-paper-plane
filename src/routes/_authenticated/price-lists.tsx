@@ -244,7 +244,21 @@ function PriceListsPageBody() {
           // يعمل قائمة جديدة — والنتيجة قايمة مكررة (١٩ ديسمبر ٢٠٢٦).
           <NotLoadedState what={t("قوائم الأسعار")} queryKey={["price_lists"]} />
         ) : (
-          <EmptyState>{t("مفيش قوايم. اعمل قايمة «تجزئة» وابدأ تحط الأسعار.")}</EmptyState>
+          /* ٢٧٦ (٢٣ ديسمبر ٢٠٢٦): الشاشة كانت بتقول «اعمل قايمة» ومفيش زرار — والحالة الفاضية
+             ما كانتش بتقول مين اللي يقدر يعملها. دلوقتي الزر جوّه الحالة، ولو الدور مش مسموح
+             السطر بيقول السبب بدل ما يفضل فاضي. */
+          <div className="space-y-2">
+            <EmptyState>{t("مفيش قوايم. اعمل قايمة «تجزئة» وابدأ تحط الأسعار.")}</EmptyState>
+            {canEdit ? (
+              <Button className="w-full" onClick={startNew}>
+                <Plus className="size-4" /> {t("اعمل أول قايمة")}
+              </Button>
+            ) : (
+              <p className="rounded-xl border border-border bg-card p-3 text-xs font-semibold text-muted-foreground">
+                {t("قوايم الأسعار بتتعمل من صاحب الحساب أو المدير — حسابك بيستخدم القوايم اللي بتتحدد له.")}
+              </p>
+            )}
+          </div>
         ))}
 
       <div className="space-y-2">

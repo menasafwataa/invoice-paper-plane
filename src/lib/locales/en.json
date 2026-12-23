@@ -2205,5 +2205,10 @@
   "عملاء عليهم مستحقات": "customers owe money",
   "موردين لهم مستحقات": "suppliers are owed money",
   "اكتب الاسم الأول — الاسم اللي هيتطبع على الفاتورة": "Type the name first - the name that will print on the invoice",
-  "بياناتك على الجهاز ده بس": "Your data is on this device only"
+  "بياناتك على الجهاز ده بس": "Your data is on this device only",
+  "اعمل أول قايمة": "Create the first price list",
+  "قوايم الأسعار بتتعمل من صاحب الحساب أو المدير — حسابك بيستخدم القوايم اللي بتتحدد له.": "Price lists are created by the account owner or a manager — your account uses the lists assigned to it.",
+  "تسليم العهدة والتسويات بتتعمل من صاحب الحساب أو المدير — عندك هنا الأرصدة والحركات بس.": "Custody handovers and settlements are done by the account owner or a manager — you can see the balances and movements here.",
+  "مفيش حركات عهدة لسه — أول تسليم هيبان هنا.": "No custody movements yet — the first handover will show here.",
+  "مفيش حركات بالبحث ده": "No movements match this search"
 }
