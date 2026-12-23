@@ -2143,5 +2143,8 @@
   "اتلغى الجرد — الأرصدة زي ما هي، ومفيش حاجة اتسجلت.": "Stocktake cancelled — balances are unchanged and nothing was recorded.",
   "ضيف أصنافًا لمرتجع البيع": "Add items to the sales return",
   "ضيف أصنافًا لمرتجع الشراء": "Add items to the purchase return",
-  "ضيف أصنافًا للفاتورة": "Add items to the invoice"
+  "ضيف أصنافًا للفاتورة": "Add items to the invoice",
+  "محتاج اسم المورد الأول — اقفل النافذة واكتبه، أو اختار «شراء بدون مورد»": "The supplier name is needed first - close the window and type it, or pick «Buy without a supplier»",
+  "شراء بدون مورد": "Buy without a supplier",
+  "فاتورة باسم مورد": "Invoice in a supplier's name"
 }

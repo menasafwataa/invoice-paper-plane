@@ -3365,11 +3365,11 @@ function NewInvoice() {
               setPartyName("");
             }}
           >
-            {t("بيع سريع بدون عميل")}
+            {isPurchase ? t("شراء بدون مورد") : t("بيع سريع بدون عميل")}
           </Button>
           {noParty && (
             <Button size="chip" variant="chip" onClick={() => setNoParty(false)}>
-              {t("فاتورة باسم عميل")}
+              {isPurchase ? t("فاتورة باسم مورد") : t("فاتورة باسم عميل")}
             </Button>
           )}
         </div>
@@ -4789,7 +4789,11 @@ function NewInvoice() {
               // The reason «حفظ» will not save is behind the dialog, so it is said here: a toast
               // that came from another screen left the button looking dead.
               <p className="text-xs font-bold text-destructive">
-                {t("محتاج اسم العميل الأول — اقفل النافذة واكتبه، أو اختار «بيع سريع بدون عميل»")}
+                {t(
+                  isPurchase
+                    ? "محتاج اسم المورد الأول — اقفل النافذة واكتبه، أو اختار «شراء بدون مورد»"
+                    : "محتاج اسم العميل الأول — اقفل النافذة واكتبه، أو اختار «بيع سريع بدون عميل»",
+                )}
               </p>
             )}
             {!isReturnType && (
