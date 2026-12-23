@@ -641,6 +641,39 @@ cp "$APK_OUT" "$FIXED_APK"
 echo "named artifact: $NAMED_APK"
 echo "fixed-name artifact: $FIXED_APK"
 
+# **الباندل اللي جوّه الملف لازم يكون الباندل اللي اتبنى** (٢٣ ديسمبر ٢٠٢٦). أول بناء لـvc240 طلع
+# بنفس أصول vc239 لأن نسخة الويب ما اتحدّثتش جوّه مشروع أندرويد: الملف اسمه جديد وجواه كود قديم،
+# وأي فحص على اسم الملف أو على `versionCode` كان هيعدّيه. الفحص هنا بيقرا الـAPK نفسه: اسم
+# `index-*.js` جوّاه لازم يطابق اسم الباندل في `www/` (اللي اتبنى في السكربت ده) وفي النسخة
+# المنسوخة لمشروع أندرويد. أي اختلاف = البناء فاشل ومفيش ملف يتنشر.
+echo "== the bundle inside the APK =="
+BUNDLE_WWW=$(ls ../www/assets/index-*.js 2>/dev/null | head -1)
+BUNDLE_CAP=$(ls android/app/src/main/assets/public/assets/index-*.js 2>/dev/null | head -1)
+if [ -z "$BUNDLE_WWW" ]; then
+  echo "::error::no index-*.js in www/: the web build is missing, so the APK cannot be checked"
+  exit 1
+fi
+BUNDLE_WWW_NAME=$(basename "$BUNDLE_WWW")
+BUNDLE_CAP_NAME=$(basename "${BUNDLE_CAP:-}")
+BUNDLE_APK_NAME=$(unzip -l "$NAMED_APK" 2>/dev/null | sed -n 's#.*assets/public/assets/\(index-[A-Za-z0-9_-]*\.js\).*#\1#p' | head -1)
+echo "www: $BUNDLE_WWW_NAME"
+echo "cap copy: ${BUNDLE_CAP_NAME:-nothing}"
+echo "inside the APK: ${BUNDLE_APK_NAME:-nothing}"
+if [ "$BUNDLE_CAP_NAME" != "$BUNDLE_WWW_NAME" ]; then
+  echo "::error::cap copy did not refresh the web assets (www has $BUNDLE_WWW_NAME, android/ has ${BUNDLE_CAP_NAME:-nothing}) — this APK would carry stale code"
+  exit 1
+fi
+if [ "$BUNDLE_APK_NAME" != "$BUNDLE_WWW_NAME" ]; then
+  echo "::error::the APK carries '${BUNDLE_APK_NAME:-nothing}' but the build produced '$BUNDLE_WWW_NAME' — stale code inside a new file, so it is not published"
+  exit 1
+fi
+# الاختياري: الباندل المنشور على gh-pages، لو البناء اتبعت له الاسم.
+if [ -n "${EXPECTED_BUNDLE:-}" ] && [ "$BUNDLE_APK_NAME" != "$EXPECTED_BUNDLE" ]; then
+  echo "::error::the APK carries '$BUNDLE_APK_NAME' but the published web bundle is '$EXPECTED_BUNDLE'"
+  exit 1
+fi
+echo "the APK carries the bundle this build produced: $BUNDLE_APK_NAME"
+
 # **دليل من الـAPK نفسه، مش من المانيفست المصدر** (٢٣ ديسمبر ٢٠٢٦، رفض أمازون: «Request Install
 # package permission»). الفحص فوق بيقرا `AndroidManifest.xml` بتاع المصدر؛ الـmerger ممكن يرجّع
 # الصلاحية من مكتبة بعد كده. هنا بنقرا الـAPK النهائي الموقّع: لو الصلاحية موجودة، البناء يفشل
