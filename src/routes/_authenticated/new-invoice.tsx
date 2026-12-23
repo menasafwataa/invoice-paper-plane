@@ -1484,6 +1484,12 @@ function NewInvoice() {
    */
   const searchTerm = useDebouncedValue(productSearch, 150);
   const productIndex = useProductIndex(products);
+  /**
+   * **فهرس الصنف بالمعرّف** (٢٣ ديسمبر ٢٠٢٦، التجميد): كل سطر في الفاتورة كان بيدوّر على صنفه بـ
+   * `products.find` جوه الرسم — على ٣٩٠ صنف و٢٠ سطر ده ~٧٨٠٠ مقارنة **مع كل حرف** بيتكتب في أي خانة.
+   * الخريطة بتتبني مرة لما الأصناف تتغيّر، والبحث بقى O(1) للسطر.
+   */
+  const productById = useMemo(() => new Map(products.map((p) => [p.id, p] as const)), [products]);
   const { rows: productMatches, more: productMore } = useMemo(
     () => searchProducts(productIndex, searchTerm, nameKey),
     [productIndex, searchTerm],
@@ -1963,7 +1969,7 @@ function NewInvoice() {
   const setUnit = (idx: number, second: boolean) => {
     const it = items[idx];
     if (!it?.product_id) return;
-    const prod = products.find((p) => p.id === it.product_id);
+    const prod = productById.get(it.product_id);
     if (!prod || !hasUnit2(prod)) return;
     const fromFactor = Number(it.unit_factor) || 1;
     const toFactor = second ? Number(prod.unit2_factor) || 1 : 1;
@@ -2000,7 +2006,7 @@ function NewInvoice() {
   const applyUnit = (idx: number, second: boolean) => {
     const it = items[idx];
     if (!it?.product_id) return;
-    const prod = products.find((p) => p.id === it.product_id);
+    const prod = productById.get(it.product_id);
     if (!prod || !hasUnit2(prod)) return;
     // **الكمية بتتحوّل مع الوحدة**: كانت بتفضل زي ما هي، فسطر ٢ قطعة × ٩٥ = ١٩٠ بعد دوسة
     // «كرتونة (١٢)» كان ٢ كرتونة × ١٬١٤٠ = ٢٬٢٨٠ والمخزون يتخصم ٢٤ بدل ٢ — ضغطة واحدة تضاعف
@@ -3994,7 +4000,7 @@ function NewInvoice() {
         </thead>
         <tbody>
           {items.map((it, idx) => {
-            const prod = it.product_id ? products.find((p) => p.id === it.product_id) : undefined;
+            const prod = it.product_id ? productById.get(it.product_id) : undefined;
             const nxt = isSale && !editing ? nextPromo(it, promos, today) : null;
             // Selling at or below what the item cost: shown on the line while he types. Never blocks.
             const costWarn = isSale

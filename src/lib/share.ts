@@ -430,7 +430,12 @@ function paperFooter(
   fallback: string,
 ): string {
   if (isReturnType(invoice.invoice_type)) return t("إثبات رد بضاعة — المستند ده مش فاتورة بيع");
-  return settings?.invoice_footer || fallback;
+  /**
+   * **«البضاعة المباعة لا تُرد ولا تُستبدل» ما بقتش افتراضية** (٢٣ ديسمبر ٢٠٢٦، ٣١٣): البرنامج نفسه
+   * فيه مرتجع بيع وبيحسبه — ورقة بتقول عكس البرنامج بتعرّض التاجر لمشكلة مع عميله. النص بيطلع بس لو
+   * التاجر كتبه في «تذييل الفاتورة» في الإعدادات.
+   */
+  return settings?.invoice_footer ?? fallback;
 }
 
 export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance, note?: string): string {
@@ -609,10 +614,17 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const rows = items
     .map(
       (it, i) =>
-        `<tr><td>${i + 1}</td><td class="name">${escapeHtml((it.product_name ?? "").trim() || "—")}${it.unit ? `<span class="note">${escapeHtml(it.unit)}</span>` : ""}${Number(it.discount) > 0 ? ` <span class="note">(−${pctText(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${qtyCell(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${moneyCell(it.price)}</td><td>${moneyCell(it.total)}</td></tr>`,
+        `<tr><td>${i + 1}</td><td class="name">${escapeHtml((it.product_name ?? "").trim() || "—")}${Number(it.discount) > 0 ? ` <span class="note">(−${pctText(it.discount)}%)</span>` : ""}${it.promo_name ? `<span class="note">🎁 ${escapeHtml(it.promo_name)}</span>` : ""}</td><td>${qtyCell(it.qty)}${it.unit ? ` ${escapeHtml(it.unit)}` : ""}</td><td>${moneyCell(it.price)}</td><td>${moneyCell(it.total)}</td></tr>`,
     )
     .join("");
   const qtyTotal = totalQtyText(items);
+  /**
+   * **الوحدة مع الإجمالي، مرة واحدة** (٢٣ ديسمبر ٢٠٢٦، ٣١٣، مينا: «الرقم ٣ تحت الكمية والشرطة تحت
+   * السعر — العميل بيقراها ٣ إيه؟»). لو كل البنود نفس الوحدة بتتكتب جنب الرقم، ولو مختلفة تفضل
+   * الأرقام بس، وخانة السعر في سطر الإجمالي بتفضل فاضية بدل الشرطة.
+   */
+  const unitsInItems = [...new Set(items.map((it) => (it.unit ?? "").trim()).filter(Boolean))];
+  const totalUnit = unitsInItems.length === 1 ? unitsInItems[0] : "";
   const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
   // **الرقم الضريبي اتشال من الورق** (قرار مينا، ١٩ ديسمبر ٢٠٢٦): الحقل اتشال من الإعدادات
   // والضريبة نفسها اتشالت من الفواتير — رقم ضريبي على ورقة مالهاش ضريبة لبس. أي قيمة قديمة
@@ -661,9 +673,9 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     </div></td></tr></thead><tbody><tr><td>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="5">${t("مفيش بنود")}</td></tr>`}
-    <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td>${qtyTotal}</td><td>—</td><td>${money(itemsTotal)}</td></tr></tbody></table>
+    <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td>${qtyTotal}${totalUnit ? ` ${escapeHtml(totalUnit)}` : ""}</td><td></td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
-    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(paperFooter(invoice, settings, t("البضاعة المباعة لا تُرد ولا تُستبدل")))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
+    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(paperFooter(invoice, settings, ""))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
     </td></tr></tbody></table>
   </div>`;
 }
@@ -1050,7 +1062,7 @@ function invoiceHtmlThermal(
               : `<tr class="tot"><td></td><td class="name">${t("يتبع")}</td><td class="num"></td><td class="num">—</td><td class="num money"></td></tr>`
             : narrow
               ? `<tr class="tot"><td class="calc">${t("الإجمالي")}${qtyTotal && qtyTotal !== "—" ? ` (${pnum(qtyTotal)})` : ""}</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>`
-              : `<tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td class="num">${pnum(qtyTotal)}</td><td class="num">—</td><td class="num money">${cellMoney(itemsTotal)}</td></tr>`
+              : `<tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td class="num">${pnum(qtyTotal)}</td><td class="num"></td><td class="num money">${cellMoney(itemsTotal)}</td></tr>`
         }
       </tbody>
     </table>

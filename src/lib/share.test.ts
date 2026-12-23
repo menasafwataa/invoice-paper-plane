@@ -331,12 +331,19 @@ describe("no empty cell in the printed tables", () => {
     expect(html).toContain("قطعة");
   });
 
-  it("the totals row has no empty box on either paper", () => {
+  it("the totals row says the unit once and leaves the price cell empty", () => {
     const a4 = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, undefined, "a4");
     const th = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, undefined, "thermal80");
-    // مكان السعر في سطر الإجمالي: شرطة صريحة، مش مستطيل فاضي العميل يشوفه.
-    expect(a4).toMatch(/<tr class="tot">.*?>—<.*?<\/tr>/);
-    expect(th).toMatch(/<tr class="tot">.*?>—<.*?<\/tr>/);
+    /**
+     * **٣١٣** (٢٣ ديسمبر ٢٠٢٦، مينا): سطر الإجمالي كان «٣» تحت الكمية و«—» تحت السعر، والعميل
+     * يقراها «٣ إيه؟». بقى الرقم **مع الوحدة** في خانة واحدة، وخانة السعر فاضية بلا شرطة.
+     */
+    for (const html of [a4, th]) {
+      const row = /<tr class="tot">.*?<\/tr>/.exec(html)?.[0] ?? "";
+      expect(row).toContain("إجمالي البنود");
+      expect(row).not.toContain(">—<");
+      expect(row).toMatch(/>\s*\d+\s*[^<]*</);
+    }
   });
 
   it("no green on the A4 sheet: the account highlight is a rule and bold, and zero is grey", () => {
