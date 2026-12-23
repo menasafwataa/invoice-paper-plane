@@ -207,12 +207,6 @@ function ProductsPageBody() {
   useEffect(() => {
     void startPurchaseCostBackfill(qc);
   }, [qc]);
-  // DEBUG-TEMP: بيبان على الشاشة لحد ما نعرف الأرقام بتيجي منين
-  const dbgLine = isLocalOnly()
-    ? `DBG q=${queueDocs.length} saved=${savedDocs.length} docs=${savedDocs.length + pendingAsInvoices(queueDocs).length} :: ` +
-      productsWithPending.slice(0, 4).map((p) => `${(p.id || "").slice(0, 6)}=${Number(p.qty)}`).join(" ") +
-      " :: " + products.slice(0, 4).map((p) => `${(p.id || "").slice(0, 6)}=${Number(p.qty)}`).join(" ")
-    : "";
   const { id: focusId } = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
   // **البحث بيتأخر ٢٥٠ مللي** (٢٢ ديسمبر ٢٠٢٦): الفلترة كانت بتتنفّذ مع كل حرف على القايمة كلها.
@@ -602,7 +596,6 @@ function ProductsPageBody() {
 
   return (
     <div>
-      {dbgLine ? <p className="mb-1 break-all rounded bg-yellow-200 p-1 text-[9px] text-black">{dbgLine}</p> : null}
       <PageHeader
         back
         title={t("الأصناف")}
