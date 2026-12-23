@@ -663,6 +663,16 @@ const RECEIPT_TABLE_CSS = `<style>
   .rc .note{break-inside:avoid;page-break-inside:avoid}
   .rc table.acc{break-inside:avoid;page-break-inside:avoid}
   .rc .ft{break-inside:avoid;page-break-inside:avoid}
+  /* **تقرير ٥٨ مم: مفيش عمودين** — الهيدر والتاريخ والبيانات كل واحد على سطر بعرض الورقة. */
+  .rc.narrow .id{display:block;padding:0 2px 3px}
+  .rc.narrow .id .logo{display:block;margin:0 auto 3px;max-width:100%}
+  .rc.narrow .store,.rc.narrow .sub{overflow-wrap:anywhere;word-break:break-word}
+  .rc.narrow .title{white-space:normal;overflow-wrap:anywhere}
+  .rc.narrow .kv{display:block}
+  .rc.narrow .kv .k{white-space:normal;width:auto}
+  .rc.narrow .kv .v{width:auto;border-inline-start:0;border-top:1px solid #000;text-align:end}
+  .rc.narrow table.report tr.n td{border-bottom:0}
+  .rc.narrow table.report tr.q td{border-top:0;text-align:end;font-weight:700;padding:1px 4px 3px}
   /* رأس المستند بيتكرر أعلى كل ورقة: المستند كله بيلف في جدول، والـthead بيطبع في كل صفحة. */
   .rc table.sheet{margin:0;border-collapse:collapse;table-layout:auto;width:100%}
   .rc table.sheet>thead>tr>td,.rc table.sheet>tbody>tr>td{border:0;padding:0;background:none;text-align:start;white-space:normal;font-size:inherit}
@@ -1509,15 +1519,34 @@ export function reportHtml(
   const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
   const day = new Date();
   const p2 = (n: number) => String(n).padStart(2, "0");
-  const body = rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td class="money">${escapeHtml(v)}</td></tr>`).join("");
+  /**
+   * ٥٨ مم: مفيش عمودين. البيان سطر بعرض الورقة، والقيمة على السطر اللي بعده.
+   *
+   * التقرير على ٤٨ مم كان بيطبع عمودين ثابتين: البيان بيتقطع من الشمال («بيع» / «سعار الأصناف)»)،
+   * والأرقام تطبع فوق الأسماء («506» فوق «بيع»)، والهيدر نصه برة الورقة، والسطر اللي قيمته صفر
+   * يطلع «ج.م» لوحدها بعد ما الرقم يتقطع (٢٣ ديسمبر ٢٠٢٦). نفس حل الفاتورة.
+   */
+  const narrow = narrowPaper();
+  const body = narrow
+    ? rows
+        .map(
+          ([k, v]) =>
+            `<tr class="n"><td class="name" colspan="2">${escapeHtml(k)}</td></tr><tr class="q"><td class="calc" colspan="2">${escapeHtml(v)}</td></tr>`,
+        )
+        .join("")
+    : rows.map(([k, v]) => `<tr><td class="name">${escapeHtml(k)}</td><td class="money">${escapeHtml(v)}</td></tr>`).join("");
   // **سطر تحت اسم المتجر لازم يقول حاجة**: لما مفيش تليفون ولا عنوان كان بيفضل «ج.م» لوحدها
   // تحت الاسم — رقم من غير رقم (٢٣ ديسمبر ٢٠٢٦).
   const sub = contact ? escapeHtml(contact) : "";
-  return `${RECEIPT_TABLE_CSS}<div class="doc rc" dir="${getDir()}" lang="${getLang()}">
+  return `${RECEIPT_TABLE_CSS}<div class="doc rc${narrow ? " narrow" : ""}" dir="${getDir()}" lang="${getLang()}">
     <div class="id"><div class="who"><div class="store">${escapeHtml(storeName)}</div><div class="sub">${sub}</div></div>${logo}</div>
     <div class="title">${t("تقرير")} — ${escapeHtml(period)}</div>
     <div class="kv"><div class="k">${t("التاريخ")}</div><div class="v">${pstamp(day)}</div></div>
-    <table><thead><tr><th>${t("البيان")}</th><th style="width:${narrowPaper() ? 64 : 120}px">${t("القيمة")}</th></tr></thead><tbody>${body}</tbody></table>
+    <table class="report"><thead>${
+      narrow
+        ? `<tr><th colspan="2">${t("البيان")}</th></tr>`
+        : `<tr><th>${t("البيان")}</th><th style="width:120px">${t("القيمة")}</th></tr>`
+    }</thead><tbody>${body}</tbody></table>
     ${footer ? `<div class="ft">${escapeHtml(footer)}</div>` : ""}
   </div>`;
 }
