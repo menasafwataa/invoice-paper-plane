@@ -77,3 +77,13 @@ export function stockOrNull(value: unknown): number | null {
 export function useProductIndex(products: Product[]): IndexedProduct[] {
   return useMemo(() => buildProductIndex(products), [products]);
 }
+
+/**
+ * **رسالة نافذة الأصناف** (٢٥ ديسمبر ٢٠٢٦، vc275): «مفيش صنف بالاسم ده» كانت بتظهر والنافذة فاضية
+ * وقبل ما حد يكتب حرف — فتبان كأن البحث رفض صنفًا. الرسالة دي بتتقال **بس** لما يكون في نص مكتوب.
+ */
+export type ProductsEmptyKind = "no-match" | "no-products";
+
+export function productsEmptyMessage(search: string | null | undefined): { kind: ProductsEmptyKind } {
+  return { kind: String(search ?? "").trim() ? "no-match" : "no-products" };
+}

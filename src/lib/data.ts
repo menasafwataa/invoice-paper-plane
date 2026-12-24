@@ -276,7 +276,13 @@ export const productsQuery = () =>
       // فالأصناف كانت بتتقرا من السيرفر (فاضي على الجهاز) — وقايمة الأسعار ترد «مفيش صنف بالاسم ده»
       // لأي صنف موجود. نفس القاعدة اللي اتصلحت في شاشات الأرصدة.
       if (productsFromDevice(uid, mayPush())) {
-        const local = await readOfflineEntry<Product[]>("products", uid).catch(() => undefined);
+        /**
+         * **`readAll` مش `readOfflineEntry`** (٢٥ ديسمبر ٢٠٢٦، vc275): النسخة المحفوظة على الجهاز
+         * ما فيهاش الأصناف اللي لسه في الطابور — فصنف اتعمل على الجهاز في نفس الجلسة كان ظاهر في
+         * شاشة الأصناف وغايب عن قوائم الأسعار (النافذة فاضية والرسالة «مفيش صنف بالاسم ده» قبل أي
+         * كتابة). `readAll("products")` بتدمج المحفوظ مع كتابات الطابور.
+         */
+        const local = (await readAll("products").catch(() => [])) as Product[];
         return Array.isArray(local) ? local : [];
       }
       const owner = roleOnDevice(uid) === "owner";

@@ -27,6 +27,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { t } from "@/lib/i18n";
 import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
 import { storedUserId } from "@/lib/auth-session";
+import { productsEmptyMessage } from "@/lib/product-search";
 import { normalizeArabicName } from "@/lib/party-search";
 import { errorHint } from "@/lib/errors";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -390,7 +391,15 @@ function PriceListsPageBody() {
                 </div>
               );
             })}
-            {shown.length === 0 && <EmptyState>{t("مفيش صنف بالاسم ده.")}</EmptyState>}
+            {shown.length === 0 && (
+              // **«مفيش صنف بالاسم ده» مش بتتقال قبل ما يكتب** (٢٥ ديسمبر ٢٠٢٦، vc275): كانت
+              // بتظهر والنافذة فاضية، فتبان كأن البحث رفض صنفًا لم يُكتب بعد.
+              <EmptyState>
+                {productsEmptyMessage(search).kind === "no-match"
+                  ? t("مفيش صنف بالاسم ده.")
+                  : t("مفيش أصناف على الجهاز — نزّل البيانات الأول")}
+              </EmptyState>
+            )}
           </div>
         </DialogContent>
       </Dialog>
