@@ -1,17 +1,28 @@
 /**
  * الصلاحيات على الجهاز: نفس مفاتيح القاعدة بالحرف، ونفس الافتراضيات، و«مش معروف» مش تخمين.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PERMISSION_KEYS, permissionDefault, permissionLabel, permissionState } from "./permissions-device";
 
-const SQL = readFileSync(resolve(process.cwd(), "supabase/migrations/20261219220000_user_permissions.sql"), "utf8");
+/**
+ * أحدث تعريف لـ`permission_keys()`: الملفات بترتيب الاسم، وآخر ملف بيعرّف الدالة هو الحكم.
+ * (ميجريشن ٢٤ ديسمبر زوّد مفتاح «فواتير الشراء»، فالقايمة اتغيّرت والقاعدة هي المرجع.)
+ */
+function newestSql(name: string): string {
+  const dir = resolve(process.cwd(), "supabase/migrations");
+  const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+  const withFn = files.filter((f) => readFileSync(resolve(dir, f), "utf8").includes(`FUNCTION public.${name}`));
+  return readFileSync(resolve(dir, withFn[withFn.length - 1]!), "utf8");
+}
+const SQL = newestSql("permission_keys");
 
 describe("مفاتيح الصلاحيات", () => {
   it("مطابقة بالحرف لقايمة permission_keys() في القاعدة", () => {
-    const inSql = [...SQL.matchAll(/\('([a-z_]+)',\s*'([^']+)',\s*(\d+)\)/g)].map((m) => ({ key: m[1], label: m[2], sort: Number(m[3]) }));
-    expect(inSql.length).toBe(20);
+    const body = SQL.slice(SQL.indexOf("FUNCTION public.permission_keys"));
+    const inSql = [...body.matchAll(/\('([a-z_]+)',\s*'([^']+)',\s*(\d+)\)/g)].map((m) => ({ key: m[1], label: m[2], sort: Number(m[3]) }));
+    expect(inSql.length).toBe(PERMISSION_KEYS.length);
     expect(PERMISSION_KEYS.map((k) => ({ key: k.key, label: k.label, sort: k.sort }))).toEqual(inSql);
   });
 
@@ -26,9 +37,10 @@ describe("الافتراضي", () => {
     for (const k of PERMISSION_KEYS) expect(permissionDefault("owner", k.key)).toBe(true);
   });
 
-  it("المندوب: الموردين وتكلفة الشراء مقفولين، والباقي مفتوح", () => {
+  it("المندوب: الموردين وتكلفة الشراء وفواتير الشراء مقفولين، والباقي مفتوح", () => {
     expect(permissionDefault("rep", "suppliers")).toBe(false);
     expect(permissionDefault("rep", "purchase_cost")).toBe(false);
+    expect(permissionDefault("rep", "purchase_invoices")).toBe(false);
     expect(permissionDefault("rep", "products")).toBe(true);
     expect(permissionDefault("rep", "backup")).toBe(true);
   });
