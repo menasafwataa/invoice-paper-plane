@@ -1072,10 +1072,22 @@ export interface PartyBalanceRow {
  * the database the older `party_balances()` answers and the opening balance still has to come from
  * the party row on the device - which is how a stale copy turned a zero balance into -39,765.
  */
+/**
+ * هل الرقم اللي رجع محتاج يتعاد حسابه من المستندات؟
+ *
+ * في الوضع المحلي الرصيد بيتحسب من مستندات الجهاز. الصف المحفوظ ممكن يرجع **فاضي** أو
+ * `withOpening: false` (نسخة قديمة، أو سقوط على النسخة المحفوظة)، وساعتها كل عميل قديم يبان صفر
+ * في القايمة والرئيسية والتحصيلات بينما الكشف — اللي بيحسب من المستندات — يطلع الرقم الصح.
+ * (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٠ على vc254)
+ */
+export function balancesNeedRecompute(res: { rows: unknown[]; withOpening: boolean }, localOnly: boolean): boolean {
+  return localOnly && (res.rows.length === 0 || !res.withOpening);
+}
+
 export const partyBalancesQuery = () =>  queryOptions({
     queryKey: ["party_balances"],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      const res = await withOfflineFallback(
         "party_balances",
         async (): Promise<PartyBalancesRows> => {
           /**
@@ -1110,7 +1122,21 @@ export const partyBalancesQuery = () =>  queryOptions({
         },
         { rows: [], withOpening: false },
         FIGURE_WAIT_MS,
-      ),
+      );
+      if (!balancesNeedRecompute(res, isLocalOnly())) return res;
+      /**
+       * **الرقم من المستندات** (٢٤ ديسمبر ٢٠٢٦): نفس دالة الكشف (`balancesOfParties`)، فالقايمة
+       * والرئيسية والتحصيلات والكشف كلهم بيقروا رقم واحد. مفيش backfill: الحساب بيحصل من أول فتح.
+       */
+      const map = await balancesOfParties();
+      return {
+        rows: [...map.entries()].map(([key, balance]) => {
+          const [party_type, party_id] = key.split(":");
+          return { party_type: party_type as PartyBalanceRow["party_type"], party_id: party_id ?? "", balance };
+        }),
+        withOpening: true,
+      };
+    },
     staleTime: 30_000,
   });
 
