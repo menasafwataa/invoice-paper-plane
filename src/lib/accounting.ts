@@ -367,7 +367,18 @@ export function displayedBalance(
   const pendingDelta = pendingOpening === undefined ? 0 : round2(Number(pendingOpening) - (Number(opening) || 0));
   // **نفس تقريب السيرفر، في آخر خطوة**: `party_balances_full` بترجّع مقرّبة، والصفر والافتتاحي
   // اللي بيتجمعوا هنا ممكن يخلّوا الرقم ١٠٠٠٫٠٠٥ على الشاشة و١٠٠٠٫٠١ في الكشف. رقم واحد للحساب.
-  if (balances.withOpening) return round2(stored + pendingDelta);
+  /**
+   * **الطرف اللي لسه مالوش صف على السيرفر** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٠ على vc247).
+   *
+   * `withOpening` معناه «الرقم الراجع من السيرفر شامل الافتتاحي خلاص». وده صح للطرف اللي عنده صف.
+   * لكن عميل جديد اتولد على الجهاز لسه **مالوش صف في `balances`**، فـ`stored` = ٠ — والشرط كان
+   * بيرمي افتتاحي ٢٠٠ خالص، فالقايمة والفاتورة يقولوا ٠ والكشف يقول ٢٠٠.
+   * القاعدة: الافتتاحي بيتحسب مرة واحدة بس — جوّه `stored` لو الطرف عنده صف، أو من صفه لو لسه.
+   */
+  if (balances.withOpening) {
+    const hasStoredRow = balances.map.has(`${partyType}:${partyId}`);
+    return round2(stored + (hasStoredRow ? 0 : Number(opening) || 0) + pendingDelta);
+  }
   // The opening balance may only be added from a list the server answered for. When the party list
   // on screen is the device copy, this number is one fresh part plus one stale part - the exact mix
   // that brought back a pre-import opening balance as a current figure. Callers must ask
