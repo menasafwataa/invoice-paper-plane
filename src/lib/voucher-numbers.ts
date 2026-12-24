@@ -121,3 +121,35 @@ export function voucherNumberFor(companyId: string, payment: VoucherLike, ls: St
   const after = assignVoucherNumbers(companyId, [payment], ls);
   return voucherNumberOf(after, payment.id);
 }
+
+/**
+ * **الأرقام بترجع مع النسخة** (قرار مينا، ٢٤ ديسمبر ٢٠٢٦): سند اترجع على جهاز جديد برقم جديد
+ * معناه ورق طلع قبل كده بقى مالوش مقابل في البرنامج. الدمج بيحترم اللي على الجهاز: سند ليه رقم
+ * ما بيتغيّرش، والعداد بياخد الأكبر من الاتنين عشان الرقم اللي بعده ما يعيدش رقم اتطبع.
+ */
+export function mergeVoucherNumbers(
+  companyId: string,
+  incoming: Partial<VoucherNumberStore> | null | undefined,
+  ls: Storage | null = store(),
+): VoucherNumberStore {
+  const current = readVoucherNumbers(companyId, ls);
+  const byId = { ...current.byId };
+  for (const [id, number] of Object.entries(incoming?.byId ?? {})) {
+    if (!id || typeof number !== "string" || !number) continue;
+    if (!byId[id]) byId[id] = number;
+  }
+  const last = {
+    in: Math.max(current.last.in, Number(incoming?.last?.in) || 0),
+    out: Math.max(current.last.out, Number(incoming?.last?.out) || 0),
+  };
+  // العدّاد ما ينزلش تحت أعلى رقم مكتوب، حتى لو الملف جاي من جهاز عدّاده أقل.
+  for (const number of Object.values(byId)) {
+    const m = /^([A-Z]{2})-(\d+)$/.exec(number);
+    if (!m) continue;
+    const dir = m[1] === "RC" ? "in" : m[1] === "PV" ? "out" : null;
+    if (dir) last[dir] = Math.max(last[dir], Number(m[2]) || 0);
+  }
+  const next = { byId, last };
+  write(companyId, next, ls);
+  return next;
+}
