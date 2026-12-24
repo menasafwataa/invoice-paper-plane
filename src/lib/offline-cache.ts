@@ -392,7 +392,17 @@ async function readEntryNamed<T>(name: string): Promise<{ data: T; savedAt: numb
     return entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
   }
   const key = entryPrefix(userId) + name;
-  const rev = await metaStamp(db, entryPrefix(userId));
+  /**
+   * **بصمة لكل اسم، مش بصمة واحدة للكل** (٢٤ ديسمبر ٢٠٢٦، قياس التهنيج).
+   *
+   * البصمة العامة (`${prefix}rev`) بتتغيّر مع **أي** كتابة، فحفظ سند واحد كان بيلغي كاش كل
+   * القوايم — والقراءة اللي بعده بتعيد نسخ الميجابايتات من IndexedDB. القياس: ١٠٩٢ مللي في
+   * `onsuccess` + ٨٢٧ مللي `garbage collector` في تنقلة واحدة.
+   *
+   * دلوقتي: الكتابة بتكتب بصمة للاسم اللي اتغيّر (`rev:<name>`)، والقراءة بتقارن ببصمة الاسم.
+   * الأجهزة القديمة اللي معندهاش بصمة اسم بتقع على البصمة العامة زي الأول — مفيش كسر.
+   */
+  const rev = (await metaGet(db, `${key}.rev`)) || (await metaStamp(db, entryPrefix(userId)));
   if (rev) {
     const hit = entryCache.get(key);
     if (hit && hit.rev === rev) return hit.entry as { data: T; savedAt: number } | undefined;
@@ -422,10 +432,14 @@ async function entriesPut(
         else store.delete(prefix + name);
       }
       for (const name of removeNames) store.delete(prefix + name);
-      tx.objectStore(DB_META).put(
-        `${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
-        `${prefix}rev`,
-      );
+      const stamp = `${Date.now()}:${Math.random().toString(36).slice(2, 8)}`;
+      const meta = tx.objectStore(DB_META);
+      meta.put(stamp, `${prefix}rev`);
+      /**
+       * بصمة لكل اسم اتكتب (٢٤ ديسمبر ٢٠٢٦): القراءة بتقارن ببصمة الاسم، فكتابة سند واحد ما
+       * بتلغيش كاش قوايم تانية ما اتغيّرتش.
+       */
+      for (const name of names) meta.put(stamp, `${prefix}${name}.rev`);
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => resolve(false);
       tx.onabort = () => resolve(false);
@@ -435,9 +449,22 @@ async function entriesPut(
   });
 }
 
-/** The stamp of this user's copy: a few bytes, and it changes on every write from any tab. */
-async function metaStamp(db: IDBDatabase, prefix: string): Promise<string> {
+/** One small value out of the meta store, or "" when it was never written. */
+async function metaGet(db: IDBDatabase, key: string): Promise<string> {
   return new Promise<string>((resolve) => {
+    try {
+      const tx = db.transaction(DB_META, "readonly");
+      const req = tx.objectStore(DB_META).get(key);
+      req.onsuccess = () => resolve(typeof req.result === "string" ? req.result : "");
+      req.onerror = () => resolve("");
+    } catch {
+      resolve("");
+    }
+  });
+}
+
+/** The stamp of this user's copy: a few bytes, and it changes on every write from any tab. */
+async function metaStamp(db: IDBDatabase, prefix: string): Promise<string> {  return new Promise<string>((resolve) => {
     try {
       const tx = db.transaction(DB_META, "readonly");
       const req = tx.objectStore(DB_META).get(`${prefix}rev`);
