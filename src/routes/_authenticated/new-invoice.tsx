@@ -130,7 +130,7 @@ import { mergeAddedLine } from "@/lib/invoice-lines";
 import { saveActionFor } from "@/lib/invoice-save-button";
 import { seedReturnLines } from "@/lib/return-lines";
 import { REQUIRE_RETURN_PRICE, firstLineMissingPrice } from "@/lib/return-price-required";
-import { refundPlan } from "@/lib/return-refund";
+import { refundPlan, cashRefundBlockReason } from "@/lib/return-refund";
 import { repriceUntouchedLines } from "@/lib/invoice-reprice";
 import {
   formatDate,
@@ -3013,7 +3013,7 @@ function NewInvoice() {
                       .filter((r) => r.id !== editing?.id)
                       .reduce((sum, r) => sum + (Number(r.refund_cash) || 0), 0)
                   : 0,
-                wantsCash: refundCash || refundCashLocked,
+                wantsCash: !refundBlockReason && (refundCash || refundCashLocked),
               });
               // الكاش بيروح للرصيد من سند بيكتبه السيرفر في نفس الحفظ. الفاتورة في الطابور بتحمل
               // المبلغ ده عشان رصيد الجهاز يبقى صح قبل المزامنة، ولما توصل السند بياخد دوره.
@@ -3491,9 +3491,20 @@ function NewInvoice() {
    * حسابه مالوش معنى — فلوسه لازم ترجع له من الخزنة، والعلامة بتتقفل في الحالة دي.
    */
   const refundCashLocked = isReturnType && source?.invoice_type === "cash_sale";
+  /**
+   * **الفاتورة غير المدفوعة: الخانة متعطلة** (٢٤ ديسمبر ٢٠٢٦، قرار مينا). العلامة كانت بتتقبل
+   * وتتجاهل: إشعار دائن بيمسح الدين، ومفيش كاش بيخرج، والتقرير بيقول «رد كاش = ٠» — العميل يبقى
+   * خد الاتنين. السبب مكتوب جنب الخانة من نفس الدالة اللي المستند والتقرير بيستخدموها.
+   */
+  const refundBlockReason = cashRefundBlockReason({
+    isReturn: isReturnType,
+    hasSource: !!source,
+    sourcePaid: source ? Number(source.paid_amount) || 0 : null,
+  });
   useEffect(() => {
     if (refundCashLocked) setRefundCash(true);
-  }, [refundCashLocked]);
+    if (refundBlockReason) setRefundCash(false);
+  }, [refundCashLocked, refundBlockReason]);
   // زرار الحفظ في آخر الشاشة: المرتجع وعرض السعر والتعديل بيعرضوا زرار صريح، والبيع والشراء
   // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
   const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
@@ -4412,8 +4423,8 @@ function NewInvoice() {
                   <input
                     type="checkbox"
                     className="mt-0.5 size-4 accent-[hsl(var(--primary))]"
-                    checked={refundCash || refundCashLocked}
-                    disabled={refundCashLocked}
+                    checked={!refundBlockReason && (refundCash || refundCashLocked)}
+                    disabled={refundCashLocked || !!refundBlockReason}
                     onChange={(e) => setRefundCash(e.target.checked)}
                   />
                   <span>
@@ -4425,6 +4436,9 @@ function NewInvoice() {
                         ? t("لو سايبه من غير علامة، المبلغ بيتسجل إشعار دائن على حساب المورد.")
                         : t("لو سايبه من غير علامة، المبلغ بيتسجل إشعار دائن على حساب العميل.")}
                     </span>
+                    {refundBlockReason && (
+                      <span className="mt-1 block text-xs font-semibold text-destructive-deep">{refundBlockReason}</span>
+                    )}
                   </span>
                 </label>
                 <div className="flex gap-2">
