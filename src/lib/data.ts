@@ -3,6 +3,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { saveErrorKind, saveErrorMessage } from "./save-errors";
 import { DOWNLOAD_CAP_BYTES, downloadBytesUsed, noteDownloadBytes, overDownloadCap } from "./download-stats";
 import { storedUserId } from "./auth-session";
+import { permissionStateOnDevice } from "./permissions-api";
 import { computeRepScope, currentRepScope, filterRowsForRep, roleOnDevice, saveRoleOnDevice } from "./rep-scope";
 import { warmLogo } from "./share";
 import { effectiveLogoPath, shouldCarryOverLogo } from "./company-logo";
@@ -2084,6 +2085,7 @@ export type ChequeDraft = Pick<
 >;
 
 export async function saveCheque(c: ChequeDraft, newId?: string) {
+  guardCommand("cheques");
   // معرّف من الجهاز زي السند: الطابور والفحص السريع بيبعتوا نفس المستند مرتين، وبنفس المعرّف
   // التاني بيقع على الأول (كان شيك ٥٠٠٠ يطلع صفين = ١٠٠٠٠ في شاشة الشيكات).
   const { data, error } = newId
@@ -2096,6 +2098,7 @@ export async function saveCheque(c: ChequeDraft, newId?: string) {
 }
 
 export async function updateCheque(id: string, patch: Partial<Cheque>) {
+  guardCommand("cheques");
   const { data, error } = await fromAny("cheques").update(patch).eq("id", id).select("id");
   if (error) throw error;
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
@@ -2132,6 +2135,7 @@ export function collectedOn(now: Date = new Date()): string {
  * money is already there - not a failure.
  */
 export async function collectCheque(c: Cheque, paymentId?: string) {
+  guardCommand("cheques");
   // **يوم التحصيل هو يوم الضغط، مش يوم المزامنة.** الشيك اللي بيتحصّل أوفلاين بيتسجل على يوم الضغط
   // على الشاشة (`pendingAsPayments` بتقرا `w.createdAt`)، ولما الطابور يتزامن بعدين كان السند
   // و`collected_at` بيتكتبوا بالنهاردة: تحصيل ٣٠ ديسمبر بيتزامن ٢ يناير ينتقل من ديسمبر ليناير في
@@ -2221,6 +2225,7 @@ export async function returnCheque(c: Cheque, paymentId?: string) {
 }
 
 export async function deleteCheque(c: Cheque, paymentId?: string) {
+  guardCommand("cheques");
   const payId = c.payment_id ?? paymentId ?? null;
   if (payId) {
     // **`select("id")`**: الـRLS بترجّع نجاح بصفر صفوف، فالوصل كان بيفضل على حساب العميل
@@ -2313,6 +2318,7 @@ export const priceListPricesForQuery = (listId: string | null) =>
   });
 
 export async function savePriceList(name: string, id?: string, newId?: string) {
+  guardCommand("price_lists");
   const clean = name.trim();
   if (!clean) throw new Error("الاسم فاضي");
   const { data, error } = id
@@ -2327,6 +2333,7 @@ export async function savePriceList(name: string, id?: string, newId?: string) {
 }
 
 export async function deletePriceList(id: string) {
+  guardCommand("price_lists");
   const { data, error } = await fromAny("price_lists").delete().eq("id", id).select("id");
   if (error) throw error;
   // No error and no row back: the server refused it, so it is not deleted.
@@ -2690,6 +2697,7 @@ export const settingsQuery = () =>
  * و«أ» ما استلمتش، والطابور اتمسح (١٨ ديسمبر ٢٠٢٦).
  */
 export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>, companyId?: string | null) {
+  guardCommand("settings");
   // The stored session answers with no connection; asking the server for the user is a round trip
   // that made saving a local preference impossible offline.
   // Who is signed in is read from the device: asking the auth API is a network round trip in the
@@ -2873,6 +2881,20 @@ export async function customerCreditStatus(
 export class DuplicateNameError extends Error {}
 /** The row was not changed: no permission, or it is gone. Supabase reports 0 rows as success. */
 export class NotAllowedError extends Error {}
+
+/**
+ * **حارس الأمر** (٢٤ ديسمبر ٢٠٢٦): كشف الصلاحيات بيقول لكل أمر «يفتح» أو «مقفول»، والحكم ده
+ * لازم يكون حقيقي مش ورقة. الحارس بيقف في أول دالة الكتابة نفسها — مش على الزرار — فمهما كان
+ * المسار اللي وصّل للأمر (شاشة، طابور أوفلاين، نداء داخلي)، الأمر المقفول ما بيتنفذش.
+ *
+ * «مش معروف» (أول فتحة أوفلاين قبل ما الصلاحيات تنزل) = مسموح: ما نمنعش شغل حلال بسبب جهاز لسه
+ * ما نزّلش حكمه، والسيرفر لسه بيرفض اللي مش من حقه.
+ */
+function guardCommand(key: string): void {
+  if (permissionStateOnDevice(storedUserId(), key) === "denied") {
+    throw new NotAllowedError(`not_allowed:${key}`);
+  }
+}
 
 /** Turns a database error into the two cases the screens can explain to him. */
 function explain(error: { code?: string | null; message?: string | null; details?: string | null }): Error {
@@ -3154,6 +3176,7 @@ export async function updateInvoice(
   items: InvoiceItem[],
   expectedUpdatedAt?: string | null,
 ): Promise<Invoice> {
+  guardCommand("invoice_edit_delete");
   const wanted = invoice.invoice_type;
   const sale = (t: string | undefined | null) => t === "cash_sale" || t === "credit_sale";
   if (sale(wanted)) {
@@ -3199,6 +3222,7 @@ export async function updateInvoice(
 }
 
 export async function deleteInvoice(id: string) {
+  guardCommand("invoice_edit_delete");
   const { error } = await supabase.rpc("delete_invoice", { p_id: id });
   if (error) throw error;
 }
@@ -3354,6 +3378,7 @@ export async function upsertParty(
  * المسدود كان لازم يكون له مخرج: يتوقف، يختفي من القوايم الجديدة، وتاريخه يفضل زي ما هو.
  */
 export async function setPartyActive(kind: PartyKind, id: string, active: boolean) {
+  guardCommand("customers");
   const { data, error } = await supabase.from(kind).update({ active } as never).eq("id", id).select("id");
   if (error) throw explain(error);
   // مفيش صف راجع = مفيش صلاحية (RLS بترجّع نجاح بصفر صفوف)، مش إن الحفظ تم.
@@ -3376,6 +3401,7 @@ export async function updatePayment(
   // instead of a second loose row that looks like another receipt.
   patch: Partial<Pick<Payment, "amount" | "direction" | "notes" | "created_at" | "method" | "reference" | "group_id" | "invoice_id">>,
 ) {
+  guardCommand("collections");
   // select("id") so a voucher the database refused (no permission) is not reported as saved.
   const { data, error } = await fromAny("payments").update(patch).eq("id", id).select("id");
   if (error) throw error;
@@ -3383,6 +3409,7 @@ export async function updatePayment(
 }
 
 export async function saveExpense(e: Omit<Expense, "id" | "created_at"> & { id?: string }) {
+  guardCommand("expenses");
   // fromAny: receipt_path is newer than the generated Database types.
   // الصف بيرجع: الطابور بيكتب بعده `expense_update` يربط صورة الإيصال بـ`receipt_path`، وكان
   // `insert` من غير `select` بيرجّع `void` فالمعرّف دايمًا `undefined` والصورة تفضل في مخزن الجهاز.
@@ -3437,6 +3464,7 @@ export async function updateExpense(
   id: string,
   patch: Partial<Omit<Expense, "id" | "created_at">>,
 ) {
+  guardCommand("expenses");
   // `select("id")`: RLS بترجّع «نجاح» بصفر صفوف، فالشاشة كانت بتقول «تم الحفظ» والمصروف ما اتغيّرش.
   const { data, error } = await fromAny("expenses").update(patch).eq("id", id).select("id");
   if (error) throw error;
@@ -3467,6 +3495,7 @@ export const warehousesQuery = () =>
 
 /** Creates a vehicle warehouse for a rep (admin only). */
 export async function addWarehouse(name: string, memberId: string | null, id?: string) {
+  guardCommand("stock");
   // The id is made on the device when the warehouse waits there, so a retry cannot make a second one.
   const { error } = await fromAny("warehouses").insert(
     id
@@ -3536,6 +3565,7 @@ export async function setProductStopped(id: string, stoppedAt: string | null) {
 }
 
 export async function removeWarehouse(id: string) {
+  guardCommand("stock");
   const { data, error } = await fromAny("warehouses").delete().eq("id", id).select("id");
   if (error) throw error;
   // No error and no row back: the server refused it, so it is not deleted.
@@ -3565,6 +3595,7 @@ export async function transferStock(
   qty: number,
   requestId?: string,
 ) {
+  guardCommand("stock");
   // With a request id the server does it once: the same id sent again (an answer that was lost, a
   // second tap) is answered as done and moves nothing.
   const { error } = requestId
@@ -3900,6 +3931,7 @@ export async function saveOrder(o: {
   status?: Order["status"];
   notes: string | null;
 }, insertId?: string): Promise<Order | null> {
+  guardCommand("orders");
   const payload: Record<string, unknown> = {
     customer_id: o.customer_id,
     customer_name: o.customer_name,
@@ -3924,6 +3956,7 @@ export async function saveOrder(o: {
 }
 
 export async function deleteOrder(id: string) {
+  guardCommand("orders");
   const { data, error } = await fromAny("orders").delete().eq("id", id).select("id");
   if (error) throw error;
   // No error and no row back: the server refused it, so it is not deleted.
@@ -4010,6 +4043,7 @@ export async function addVisit(
   v: { customer_id: string | null; customer_name: string; note: string | null },
   clientId?: string,
 ) {
+  guardCommand("visits");
   // The id comes from the device when the visit waited there, so a replay hits the same row.
   const { data, error } = await fromAny("customer_visits").insert(clientId ? { id: clientId, ...v } : v).select("id");
   if (error) throw error;
@@ -4029,6 +4063,7 @@ export const promotionsQuery = () =>
   });
 
 export async function savePromotion(p: Omit<Promotion, "id" | "created_at"> & { id?: string }, newId?: string) {
+  guardCommand("price_lists");
   const { id, ...row } = p;
   // معرّف من الجهاز للعرض الجديد: إرسالين متوازيين لنفس العرض كانوا بيعملوا صفين.
   const q = id
@@ -4042,6 +4077,7 @@ export async function savePromotion(p: Omit<Promotion, "id" | "created_at"> & { 
 }
 
 export async function deletePromotion(id: string) {
+  guardCommand("price_lists");
   const { data, error } = await fromAny("promotions").delete().eq("id", id).select("id");
   if (error) throw error;
   // No error and no row back: the server refused it, so it is not deleted.
@@ -4343,6 +4379,7 @@ export async function ensureJoinCodes(): Promise<{
 }
 
 export async function setMemberRole(userId: string, role: MemberRole) {
+  guardCommand("users");
   const { data, error } = await fromAny("company_members").update({ role }).eq("user_id", userId).select("user_id");
   if (error) throw error;
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
@@ -4358,6 +4395,7 @@ export async function assignMemberBranch(userId: string, branchId: string) {
 }
 
 export async function removeMember(userId: string) {
+  guardCommand("users");
   const { data, error } = await fromAny("company_members").delete().eq("user_id", userId).select("user_id");
   if (error) throw error;
   if (!data || (data as unknown[]).length === 0) throw new NotAllowedError("no rows");
