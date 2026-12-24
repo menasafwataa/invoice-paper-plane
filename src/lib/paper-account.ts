@@ -160,3 +160,28 @@ export function balanceGapFor(args: {
   if (!args.invoicesKnown) return "invoices";
   return null;
 }
+
+/**
+ * **سند واحد = صف واحد** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٦١).
+ *
+ * السند بيقرا سندات الطرف من السيرفر ومن الطابور؛ ونفس السند ممكن يكون في الاتنين بمعرّفين مختلفين
+ * (معرّف الجهاز ومعرّف السيرفر). النتيجة: كل سند قديم بيتخصم مرتين، فورق «قبل التحصيل» بيطلع أقل
+ * من الكشف بمجموع السندات السابقة (٤٨٨ مقابل ٥١٨ في `RC-00003`).
+ *
+ * الفلترة بالمعرّف **وببصمة السند**: الطرف + المبلغ بالسنت + التاريخ + المرجع.
+ */
+export function uniqueVouchers<T extends { id?: string | null; party_id?: string | null; amount?: unknown; created_at?: string | null; reference?: string | null }>(
+  rows: T[],
+): T[] {
+  const seen = new Set<string>();
+  const out: T[] = [];
+  for (const row of rows) {
+    const print = `${row?.party_id ?? ""}|${Math.round((Number(row?.amount) || 0) * 100)}|${row?.created_at ?? ""}|${row?.reference ?? ""}`;
+    const id = row?.id ? String(row.id) : "";
+    if ((id && seen.has(id)) || seen.has(print)) continue;
+    if (id) seen.add(id);
+    seen.add(print);
+    out.push(row);
+  }
+  return out;
+}

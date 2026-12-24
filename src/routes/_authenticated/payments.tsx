@@ -310,7 +310,13 @@ function PaymentsPageBody() {
       queue,
       writes,
     ).filter((i) => i.party_id === p.party_id);
-    const receipts = [...pendingPayments.filter((x) => x.party_id === p.party_id), ...ownPayments];
+    /**
+     * **سند واحد = صف واحد** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٦١ على vc248): السند `RC-00003` طبع «قبل ٤٨٨»
+     * والكشف «٥١٨» — فرق ٣٠ = مجموع السندين اللي قبله. السند كان بيجمع سندات الطرف من السيرفر
+     * والطابور، ونفس السند موجود في الاتنين بمعرّفين (معرّف الجهاز ومعرّف السيرفر) — فكل سند قديم
+     * بيتخصم مرتين. الفلترة هنا بالمعرّف **وبصمة السند** (الطرف + المبلغ + التاريخ + المرجع).
+     */
+    const receipts = uniqueVouchers([...pendingPayments.filter((x) => x.party_id === p.party_id), ...ownPayments]);
     // The statement keeps one row per voucher; it is keyed by whichever part came first there, so
     // any part of this voucher finds the same closing balance.
     for (const part of parts) {

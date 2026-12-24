@@ -463,10 +463,16 @@ export const partiesQuery = (kind: PartyKind) =>
             }),
             myRole().catch(() => null),
           ]);
-          // A rep's balances come from his own invoices and vouchers only, so the company-wide
-          // opening balance is hidden from him (it is one number on the shared customer row).
+          /**
+           * **الافتتاحي ما يتصفّرش للمندوب** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٠ على vc248).
+           *
+           * كان بيتصفّر عشان «الافتتاحي رقم على صف العميل المشترك مش من شغل المندوب». لكن الكشف
+           * بيعرضه (٥١٨)، والقايمة كانت بتقول ١٨ — نفس العميل برقمين في نفس البرنامج، والفرق ٥٠٠
+           * من فلوسه. القاعدة اللي مينا طالبها: رقم واحد للحساب في كل شاشة. حد الائتمان بيفضل
+           * مخفي (ده سياسة الشركة مش رصيد العميل).
+           */
           if (role !== "rep") return rows;
-          return rows.map((r) => ({ ...r, opening_balance: 0, credit_limit: 0 }));
+          return rows.map((r) => ({ ...r, credit_limit: 0 }));
         },
         [] as Party[],
       );
