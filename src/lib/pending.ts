@@ -1949,7 +1949,14 @@ export function useProductsWithPending(): Product[] {
     }
     return out;
   }, [baseInvoices, queueInvoices]);
-  const queuedIds = useMemo(() => new Set(queue.map((q) => q.localId)), [queue]);
+  /**
+   * **المستند اللي بيتستثنى من القايمة هو اللي `applyPendingStock` حسبه فعلًا** (٢٤ ديسمبر ٢٠٢٦، ٣٣٩).
+   *
+   * كان بيستثني **كل** صفوف الطابور (`queue`)، و`applyPendingStock` بتحسب `pendingAsInvoices` بس —
+   * واللي اتعلّم «اتبعت» (`invoiceSent`) مش منها. فالفاتورة تتحسب مستند في القايمة، وتتشال من الحساب
+   * كطابور، ومحدش يحسبها: صنف ٢٠ اتباع منه ٢ فضل **٢٠**. الاستثناء بقى على اللي اتحسب بس.
+   */
+  const queuedIds = useMemo(() => new Set(pending.map((q) => q.id)), [pending]);
   // لحظة كل عدّ معتمد: الرصيد المعروض بيبدأ منها، والمستندات اللي بعدها بس هي اللي بتتحرك عليه.
   const countTimes = useCountTimes(storedUserId());
   const __out = useMemo(

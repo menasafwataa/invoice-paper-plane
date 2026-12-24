@@ -97,10 +97,23 @@ function ProductMovementBody() {
     const uid = storedUserId();
     return uid ? readDeviceQueue(uid) : [];
   }, [products, savedDocs]);
-  const stockQty = useMemo(
-    () => documentStockMap(rawProducts.length ? rawProducts : products, [...savedDocs, ...pendingAsInvoices(queueDocs as never)]),
-    [rawProducts, products, savedDocs, queueDocs],
-  );
+  /**
+   * **نفس المستندات اللي شاشة الأصناف بتحسبها** (٢٤ ديسمبر ٢٠٢٦، ٣٣٩/٣٤٦): القايمة هنا كانت
+   * `pendingAsInvoices` بس — واللي اتعلّم «اتبعت» مش منها، فالبيه يبان من غير البيع: الرصيد ٢٠
+   * والحركة تقول −٢، والسلسلة تخترع «رصيد افتتاحي +٢٢». كل صفوف الطابور بقت داخلة، بمعرّف واحد
+   * (اللي في الميرور واللي في الطابور مش مستندين).
+   */
+  const stockQty = useMemo(() => {
+    const seen = new Set<string>();
+    const docs: Invoice[] = [];
+    for (const inv of [...savedDocs, ...queueDocs] as Invoice[]) {
+      const key = String((inv as { id?: string })?.id ?? "");
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      docs.push(inv);
+    }
+    return documentStockMap(rawProducts.length ? rawProducts : products, docs);
+  }, [rawProducts, products, savedDocs, queueDocs]);
   const productsMissing = useNotLoaded("products");
   const transfersMissing = useNotLoaded("stock_transfers");
   // Only this item's own lines: the movement list needs them, and the invoice headers never had them.
