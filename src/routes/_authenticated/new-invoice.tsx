@@ -43,7 +43,8 @@ import { enqueueInvoice, enqueueInvoiceUpdate, queuedUpdateFor, readQueue, remov
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
-import { isLocalOnly } from "@/lib/local-only";
+import { isLocalOnly, mayPush } from "@/lib/local-only";
+import { useReadAll } from "@/lib/read-all";
 import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
@@ -1152,12 +1153,19 @@ function NewInvoice() {
    * والكشف صح. القاعدة اللي مينا طلبها: **مصدر واحد** — الشاشة بتاخد نفس دالة الكشف.
    */
   const cheques = qc.getQueryData<Cheque[]>(chequesQuery().queryKey) ?? [];
+  /**
+   * **المستندات من الجهاز في الوضع المحلي** (٢٤ ديسمبر ٢٠٢٦، vc269): `invoices` فوق بيتقرا من كاش
+   * `invoicesQuery`، واللي بيبقى **فاضي** على جهاز مالوش سيرفر — فحساب الكشف كان بيشوف السندات بس
+   * وميشوفش فواتير الشراء ولا مرتجعاتها (سطر الفاتورة كان أقل ٣٠٠ بالظبط).
+   */
+  const deviceInvoices = useReadAll<Invoice>("invoices");
+  const statementInvoices = mayPush() ? invoices : deviceInvoices;
   const statementBalance = useMemo(() => {
     if (!selected) return 0;
     const opening = Number(selected.opening_balance) || 0;
-    const rows = statementRows(selected.id, opening, invoices, payments, partyType, cheques);
+    const rows = statementRows(selected.id, opening, statementInvoices, payments, partyType, cheques);
     return rows.length > 0 ? rows[rows.length - 1]!.balance : opening;
-  }, [selected, invoices, payments, partyType, cheques]);
+  }, [selected, statementInvoices, payments, partyType, cheques]);
   const balance = selected ? statementBalance : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
   const cashSale = isSale && saleKind === "cash";
