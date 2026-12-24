@@ -1,8 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowRight, Copy, Plus, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { ArrowRight, ChevronLeft, Copy, Plus, ShieldCheck, UserPlus, Users } from "lucide-react";
 import { PageHeader } from "@/components/app/PageHeader";
 import { NotAllowed } from "@/components/app/NotAllowed";
 import { myPermissionState } from "@/lib/permissions-api";
@@ -286,6 +286,11 @@ function PermissionsBody({
   return (
     <div className="pb-24">
       <PageHeader back title={t("الصلاحيات")} subtitle={t("إيه اللي كل دور يشوفه، ومين شغال ومين موقوف")} />
+      {/* كشف الصلاحيات الشامل (٢٤ ديسمبر ٢٠٢٦): كل شاشة وكل أمر بحالاته التلاتة، مطبوع. */}
+      <Link to="/permission-report" className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-sm font-semibold">
+        <span className="flex items-center gap-2"><ShieldCheck className="size-4 text-primary" /> {t("كشف الصلاحيات الشامل")}</span>
+        <ChevronLeft className="size-4 text-muted-foreground ltr:rotate-180" />
+      </Link>
 
       <Tabs value={view.k} onValueChange={(v) => setView({ k: v === "users" ? "users" : "roles" })}>
         <TabsList className="grid w-full grid-cols-2">
