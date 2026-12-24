@@ -9,6 +9,8 @@ import { toast } from "sonner";
 import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
 import { useDenied } from "@/components/app/NotAllowed";
 import { PendingScreen } from "@/components/app/PendingScreen";
+import { statementInvoicesFor } from "@/lib/statement-docs";
+import { applyQueuedInvoiceWrites, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { NotAllowedError, invoicesQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { useReadAll } from "@/lib/read-all";
 import type { Invoice } from "@/lib/types";
@@ -145,6 +147,10 @@ function PaymentsPageBody() {
   const branchView = useBranchView();
   const payments = useMemo(() => filterByBranch(allPayments, branchView), [allPayments, branchView]);
   const pendingInvoices = usePendingInvoices();
+  /** قايمة الشركة والسجل عشان السند يقرا نفس مستندات الكشف (عيب ٣٦١). */
+  const companyInvoices = useQuery({ ...invoicesQuery(), enabled: false }).data ?? null;
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
   const pendingPayments = usePendingPayments();
   const syncMap = usePaymentSyncMap();
   const paymentsMissing = useNotLoaded("payments");
@@ -291,7 +297,20 @@ function PaymentsPageBody() {
     if (isNotLoaded("invoices") || isNotLoaded("payments")) return null;
     const [ownInvoices, ownPayments] = await Promise.all([qc.ensureQueryData(partyInvoicesQuery(p.party_id)), qc.ensureQueryData(partyPaymentsQuery(p.party_id))]);
     if (isNotLoaded("invoices") || isNotLoaded("payments")) return null;
-    const invoices = [...pendingInvoices.filter((i) => i.party_id === p.party_id), ...ownInvoices];
+    /**
+     * **نفس مستندات الكشف بالحرف** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٦١).
+     *
+     * سند `RC-00002` طبع «قبل ٥٠٨ · بعد ٤٩٨» وكشف نفس العميل «٥٢٨ ← ٥١٨» — فرق ٢٠ بالظبط،
+     * وهو مرتجع البيع `00003`. السند كان بيقرا صفوف الطرف من السيرفر + الطابور بس، والكشف بيقرا
+     * `statementInvoicesFor` (صفوف الطرف **وقايمة الشركة**) ثم `applyQueuedInvoiceWrites` — فالمرتجع
+     * اللي في القايمة الكبيرة كان موجود في الكشف وغايب عن الورق. رقمين لنفس الحساب لازم يخرجوا من
+     * نفس الدالة، وإلا يختلفوا.
+     */
+    const invoices = applyQueuedInvoiceWrites(
+      statementInvoicesFor([...pendingInvoices.filter((i) => i.party_id === p.party_id), ...ownInvoices], companyInvoices, p.party_id),
+      queue,
+      writes,
+    ).filter((i) => i.party_id === p.party_id);
     const receipts = [...pendingPayments.filter((x) => x.party_id === p.party_id), ...ownPayments];
     // The statement keeps one row per voucher; it is keyed by whichever part came first there, so
     // any part of this voucher finds the same closing balance.
