@@ -1570,9 +1570,66 @@ function keepUnsynced(previous: unknown, incoming: unknown[], ids: Set<string>):
   return keep.length ? [...keep, ...incoming] : incoming;
 }
 
+/**
+ * **الوضع المحلي: الصف اللي على الجهاز ما بيتكتبش تاني** (٢٤ ديسمبر ٢٠٢٦، قياس التهنيج).
+ *
+ * `persistOfflineCache` بيتنادى مع أي تغيير في كاش الكويري — وده بيحصل عند **كل تنقلة**، لأن كل
+ * كويري بيرجع قيمته (من الجهاز نفسه في الوضع المحلي). `writeSnapshotNow` كانت بعدها:
+ * تقرا النسخة كلها (فك ١٣ ميجا) → تكتب ١١ قايمة تاني (منهم قايمة الـ١٠٨٣٧ فاتورة) → ترفع البصمة →
+ * كاش القراءة يسقط → الشاشة اللي بعدها تفك الـ١٣ ميجا من جديد. ده كان أوضح أثر في البروفايل:
+ * `onsuccess` بتاع offline-cache ٨٥٦ مللي + `garbage collector` ٦٨٧ مللي في تنقلة واحدة.
+ *
+ * في الوضع المحلي مفيش رد سيرفر يتكتب: اللي في الكاش جه من الجهاز. فبنسأل سؤال رخيص الأول —
+ * الصفوف دي موجودة على الجهاز ولا لأ؟ (`getKey` بترجّع المفتاح من غير ما تفك القيمة). لو كلها
+ * موجودة، مفيش أي كتابة ومفيش قراءة للنسخة أصلاً. الصفوف الناقصة (أول تعبئة، أو استرجاع) بتتكتب
+ * زي الأول بالظبط.
+ */
+async function everyTrackedListOnDevice(db: IDBDatabase, prefix: string, qc: QueryClient): Promise<boolean> {
+  const wanted: string[] = [];
+  for (const q of qc.getQueryCache().getAll()) {
+    const k = q.queryKey;
+    if (!Array.isArray(k) || k.length === 0) continue;
+    const base = String(k[0]);
+    if (!(OFFLINE_KEYS as readonly string[]).includes(base)) continue;
+    if (q.state.status !== "success" || q.state.data === undefined) continue;
+    if (isNotLoaded(base)) continue;
+    wanted.push(k.length === 1 ? base : `${base}:${k.slice(1).map((part) => String(part)).join(":")}`);
+  }
+  if (wanted.length === 0) return true;
+  // كل اسم في معاملة لوحده: معاملة واحدة بتقفل لو ما بين النداءات `await`، والـ`getKey` ما بتفكش
+  // القيمة فتكلفتها كام بايت.
+  const found = await Promise.all(
+    wanted.map(
+      (name) =>
+        new Promise<boolean>((resolve) => {
+          try {
+            const tx = db.transaction(DB_ENTRIES, "readonly");
+            const req = tx.objectStore(DB_ENTRIES).getKey(prefix + name);
+            req.onsuccess = () => resolve(req.result !== undefined && req.result !== null);
+            req.onerror = () => resolve(false);
+            tx.onabort = () => resolve(false);
+          } catch {
+            resolve(false);
+          }
+        }),
+    ),
+  );
+  return found.every(Boolean);
+}
+
 async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> {
   {
     await (async () => {
+      if (isLocalOnly()) {
+        const db = await openDb();
+        if (db) {
+          const onDevice = await everyTrackedListOnDevice(db, entryPrefix(userId), qc).catch(() => false);
+          if (onDevice) {
+            await setLastUser(userId);
+            return;
+          }
+        }
+      }
       // Merge into what is already saved: a list that is not currently loaded (or whose last
       // fetch failed) keeps its older entry instead of being dropped from the mirror.
       const snap = await currentSnapshot(userId);
