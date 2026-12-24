@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -52,7 +53,15 @@ export const Route = createFileRoute("/_authenticated/import-sheet")({
       qc.ensureQueryData(categoriesQuery()),
       qc.ensureQueryData(teamQuery()).catch(() => null),
     ]),
-  component: ImportSheetPage,
+  /**
+   * **بوابة الصلاحية** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت مفتوحة لأي حد داخل الحساب. كشف الصلاحيات
+   * بيقول «مقفول» على الشاشة دي، فلازم تكون مقفولة فعلاً — وإلا الكشف بيوعد بحاجة البرنامج ما بيعملهاش.
+   */
+  component: () => (
+    <PermissionGate permission="settings">
+      <ImportSheetPage />
+    </PermissionGate>
+  ),
 });
 
 type Phase = "pick" | "reading" | "map" | "importing" | "done";

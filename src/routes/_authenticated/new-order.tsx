@@ -1,4 +1,5 @@
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -69,7 +70,15 @@ export const Route = createFileRoute("/_authenticated/new-order")({
       qc.ensureQueryData(productsQuery()),
       qc.ensureQueryData(settingsQuery()),
     ]),
-  component: NewOrder,
+  /**
+   * **بوابة الصلاحية** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت مفتوحة لأي حد داخل الحساب. كشف الصلاحيات
+   * بيقول «مقفول» على الشاشة دي، فلازم تكون مقفولة فعلاً — وإلا الكشف بيوعد بحاجة البرنامج ما بيعملهاش.
+   */
+  component: () => (
+    <PermissionGate permission="orders">
+      <NewOrder />
+    </PermissionGate>
+  ),
 });
 
 function NewOrder() {

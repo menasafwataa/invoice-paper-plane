@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
@@ -25,7 +26,15 @@ export const Route = createFileRoute("/_authenticated/import-legacy")({
       { name: "description", content: "انقل الأصناف والعملاء والموردين والفواتير من نسخة احتياطية لبرنامج تاني." },
     ],
   }),
-  component: ImportLegacyPage,
+  /**
+   * **بوابة الصلاحية** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت مفتوحة لأي حد داخل الحساب. كشف الصلاحيات
+   * بيقول «مقفول» على الشاشة دي، فلازم تكون مقفولة فعلاً — وإلا الكشف بيوعد بحاجة البرنامج ما بيعملهاش.
+   */
+  component: () => (
+    <PermissionGate permission="settings">
+      <ImportLegacyPage />
+    </PermissionGate>
+  ),
 });
 
 const STAGE_LABELS: Record<RunProgress["stage"], string> = {

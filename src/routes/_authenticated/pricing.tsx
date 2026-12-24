@@ -1,4 +1,5 @@
 import { EMPTY_SETTINGS } from "@/lib/types";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { showsQueueWords } from "@/lib/local-only";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
@@ -35,7 +36,15 @@ export const Route = createFileRoute("/_authenticated/pricing")({
   }),
   loader: ({ context: { queryClient: qc } }) =>
     settleWithin([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(partiesQuery("customers"))]),
-  component: Pricing,
+  /**
+   * **بوابة الصلاحية** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت مفتوحة لأي حد داخل الحساب. كشف الصلاحيات
+   * بيقول «مقفول» على الشاشة دي، فلازم تكون مقفولة فعلاً — وإلا الكشف بيوعد بحاجة البرنامج ما بيعملهاش.
+   */
+  component: () => (
+    <PermissionGate permission="products">
+      <Pricing />
+    </PermissionGate>
+  ),
 });
 
 function Pricing() {

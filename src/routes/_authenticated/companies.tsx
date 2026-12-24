@@ -1,4 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -37,7 +38,15 @@ export const Route = createFileRoute("/_authenticated/companies")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  component: CompaniesPage,
+  /**
+   * **بوابة الصلاحية** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت مفتوحة لأي حد داخل الحساب. كشف الصلاحيات
+   * بيقول «مقفول» على الشاشة دي، فلازم تكون مقفولة فعلاً — وإلا الكشف بيوعد بحاجة البرنامج ما بيعملهاش.
+   */
+  component: () => (
+    <PermissionGate permission="settings">
+      <CompaniesPage />
+    </PermissionGate>
+  ),
 });
 
 /**
