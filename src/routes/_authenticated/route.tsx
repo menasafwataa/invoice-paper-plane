@@ -135,14 +135,28 @@ export const Route = createFileRoute("/_authenticated")({
     void (async () => {
       // Which company this device works in: the copy and the queue are keyed by it, and the
       // server's answers depend on it too.
-      await withDeadline(ensureScope(user.id), 3000).catch(() => undefined);
+      /**
+       * **الوضع المحلي: مفيش سيرفر نسأله، فمفيش انتظار** (٢٤ ديسمبر ٢٠٢٦، قياس التهنيج).
+       *
+       * `ensureScope` بينادي `my_companies` على السيرفر، و`dataEpochQuery` بيقرا رقم النسخة من
+       * السيرفر. في شركة مستخدم واحد مفيش حاجة منهم بترجع: الاتنين بيقعدوا مهلتهم كاملة (٣ + ٢.٥
+       * ثانية) وبعدها بيرجعوا فاضي — والنسخة اللي على الجهاز هي الصح أصلاً. القياس أوفلاين:
+       * `/invoices` ٣.٢ ثانية و`/payments` ٧.٣ ثانية لحد ما الشاشة تبقى صالحة.
+       *
+       * في الوضع المحلي بنعدّي الاتنين، والنسخة بتتحمّل زي ما هي.
+       */
+      if (!isLocalOnly()) {
+        await withDeadline(ensureScope(user.id), 3000).catch(() => undefined);
+      }
       // The cache is an optimisation: it must never be the reason a screen cannot open.
       // Which data the company is on now. A copy saved under a different epoch is data about a
       // company that no longer exists (an import replaced it, or it was wiped) and is thrown away.
-      const epoch = await withDeadline(
-        context.queryClient.ensureQueryData(dataEpochQuery()).catch(() => null),
-        2500,
-      ).catch(() => null);
+      const epoch = isLocalOnly()
+        ? null
+        : await withDeadline(
+            context.queryClient.ensureQueryData(dataEpochQuery()).catch(() => null),
+            2500,
+          ).catch(() => null);
       // Only a copy that is about to be thrown away is worth a refetch here. Everything else on the
       // screen is already stale from the time it was hydrated, so it refetches on mount by itself -
       // invalidating every query at this point only starts a second wave of reads, and every answer
