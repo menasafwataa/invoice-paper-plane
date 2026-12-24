@@ -985,12 +985,45 @@ export async function markOfflineStale(names: string[], userId: string | null = 
   if (names.length === 0) return;
   const uid = userId ?? storedUserId() ?? (await lastUser());
   if (!uid) return;
-  const snap = await currentSnapshot(uid);
-  const touched = names.filter((n) => snap[n]);
-  if (touched.length === 0) return;
+  /**
+   * **الوسم بيتكتب على الأسماء المطلوبة بس** (٢٤ ديسمبر ٢٠٢٦، قياس التهنيج).
+   *
+   * الدالة كانت بتقرا **النسخة كلها** (`currentSnapshot` → كل صف في المخزن: قايمة لكل شاشة،
+   * وصف لكل فاتورة اتفتحت، وصف لكل طرف) عشان تحط `staleAt` على صف أو اتنين. على جهاز مينا ده
+   * آلاف الصفوف وميجابايتات، وبيحصل **عند كل تنقلة بين الشاشات** لأن الكويري بيفشل (مفيش نت)
+   * فبينادى الوسم. القياس بـ٤× throttling: التنقلة ١٠٩–٥٢٢ مللي، وأغلبها في `onsuccess` بتاع
+   * IndexedDB و`garbage collector` — نسخ الصفوف كلها وإعادة كتابتها.
+   *
+   * القراءة بقت على الأسماء المطلوبة بس، والكتابة على نفس الأسماء. نفس النتيجة بالحرف، من غير
+   * ما الصفوف التانية تتحرك.
+   */
+  const db = await openDb();
   const at = Date.now();
-  for (const name of touched) snap[name] = { ...snap[name]!, staleAt: at };
-  await writeEntries(uid, snap, touched);
+  if (!db) {
+    const snap = await read(uid);
+    const touched = names.filter((n) => snap[n]);
+    if (touched.length === 0) return;
+    for (const name of touched) snap[name] = { ...snap[name]!, staleAt: at };
+    await writeEntries(uid, snap, touched);
+    return;
+  }
+  const prefix = entryPrefix(uid);
+  const touched: Record<string, OfflineEntry> = {};
+  for (const name of names) {
+    const entry = await entryGet(db, prefix + name);
+    if (entry) touched[name] = { ...entry, staleAt: at };
+  }
+  const putNames = Object.keys(touched);
+  if (putNames.length === 0) return;
+  const ok = await entriesPut(db, prefix, touched as OfflineSnapshot, putNames);
+  if (!ok) return;
+  if (snapshotCache && snapshotCache.uid === uid) {
+    for (const name of putNames) {
+      const row = touched[name];
+      if (row && snapshotCache.snap[name]) snapshotCache.snap[name] = row;
+    }
+    snapshotCache = { ...snapshotCache, marker: await storageMarker(uid) };
+  }
 }
 
 /**
