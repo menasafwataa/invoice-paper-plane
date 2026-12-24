@@ -1102,10 +1102,33 @@ export async function markAllOfflineStale(userId: string): Promise<void> {
 export async function readSavedListLoose<T>(key: OfflineKey): Promise<T[] | undefined> {
   try {
     const userId = storedUserId() ?? (await lastUser());
-    const snap = await read(userId);
-    let best: T[] | undefined;
-    for (const [name, entry] of Object.entries(snap)) {
-      if (name !== key && !name.startsWith(`${key}:`)) continue;
+    if (!userId) return undefined;
+    const db = await openDb();
+    if (!db) {
+      const snap = await read(userId);
+      let loose: T[] | undefined;
+      for (const [name, entry] of Object.entries(snap)) {
+        if (name !== key && !name.startsWith(`${key}:`)) continue;
+        if (Array.isArray(entry?.data) && (!loose || (entry.data as unknown[]).length > loose.length)) {
+          loose = entry.data as T[];
+        }
+      }
+      return loose;
+    }
+    /**
+     * **قراءة قايمة واحدة مش النسخة كلها** (٢٤ ديسمبر ٢٠٢٦، قياس التنقل).
+     *
+     * الدالة كانت بتقرا **النسخة كلها** (`read` → كل صف في المخزن) عشان تلاقي قايمة واحدة — وده
+     * على جهاز مينا آلاف الصفوف وميجابايتات، في كل شاشة تطلب قايمة محفوظة. القياس على vc253:
+     * `onsuccess` بتاع offline-cache ٦٨٨ مللي + GC ٣٩٩ في تنقلة واحدة، والتنقل فضل ٣١٣–٤٥٨.
+     *
+     * دلوقتي: الصف بالاسم الأول (`entryGet`)، وبعدها اللي تحت البادئة بس (`entriesRead(prefix)`).
+     */
+    const prefix = entryPrefix(userId);
+    const exact = await entryGet(db, prefix + key);
+    let best = Array.isArray(exact?.data) ? (exact.data as T[]) : undefined;
+    const named = await entriesRead(db, `${prefix}${key}:`);
+    for (const entry of Object.values(named ?? {})) {
       if (Array.isArray(entry?.data) && (!best || (entry.data as unknown[]).length > best.length)) {
         best = entry.data as T[];
       }
@@ -1118,9 +1141,7 @@ export async function readSavedListLoose<T>(key: OfflineKey): Promise<T[] | unde
 
 export async function readSavedList<T>(key: OfflineKey): Promise<T[] | undefined> {
   try {
-    const userId = storedUserId() ?? (await lastUser());
-    const snap = await read(userId);
-    const entry = snap[key];
+    const entry = await readEntryNamed<T>(key);
     if (!entry || !Array.isArray(entry.data)) return undefined;
     return entry.data as T[];
   } catch {
