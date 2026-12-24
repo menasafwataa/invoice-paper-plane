@@ -28,6 +28,7 @@ export function stockAlertCounts(
     const alert = stockAlert(p);
     if (alert === "out") counts.out += 1;
     else if (alert === "low") counts.low += 1;
+    // «الرصيد مش متسجل» مش «خلص»: ما بيتعدّش في التنبيه. الصنف اللي مش متتابع ما يستاهلش تحذير.
   }
   return counts;
 }
@@ -40,8 +41,8 @@ export function isNegativeStock(p: { qty?: number | null }): boolean {
 }
 
 /** What is written next to the item itself: «خلص من المخزون» or «وصل حد الطلب». */
-export const stockAlertLabel = (alert: "out" | "low"): string =>
-  alert === "out" ? "خلص من المخزون" : "وصل حد الطلب";
+export const stockAlertLabel = (alert: "out" | "low" | "unrecorded"): string =>
+  alert === "out" ? "خلص من المخزون" : alert === "unrecorded" ? "الرصيد مش متسجل" : "وصل حد الطلب";
 
 /**
  * The line above the list: only the part that has a number, and both parts when both happened.

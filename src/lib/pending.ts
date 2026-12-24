@@ -2072,6 +2072,24 @@ export function useProductsWithPending(): Product[] {
    * صفوف الطابور الأول، وبعدين نطبّق حركات المستندات على القايمة الكاملة.
    */
   const withPendingItems = useMemo(() => mergePendingProducts(data, pendingAsProducts(writes)), [data, writes]);
+  /**
+   * **الأصناف اللي عمرها ما اتسجل لها رصيد** (٢٤ ديسمبر ٢٠٢٦): أي بند في فاتورة (بيع أو شراء) أو عدّ
+   * معتمد معناه إن الرصيد اتسجل. اللي مفيش له ولا واحد منهم بياخد «الرصيد مش متسجل» بدل «خلص».
+   */
+  const everRecorded = useMemo(() => {
+    const ids = new Set<string>(countTimes.keys());
+    for (const inv of savedInvoices ?? []) {
+      for (const it of (inv?.invoice_items ?? []) as Array<{ product_id?: string | null }>) {
+        if (it?.product_id) ids.add(String(it.product_id));
+      }
+    }
+    for (const q of queue) {
+      for (const it of (q?.items ?? []) as Array<{ product_id?: string | null }>) {
+        if (it?.product_id) ids.add(String(it.product_id));
+      }
+    }
+    return ids;
+  }, [countTimes, savedInvoices, queue]);
   const __out = useMemo(
     () =>
       applyPendingSalePrices(
@@ -2109,7 +2127,7 @@ export function useProductsWithPending(): Product[] {
           pendingCategoryMoves(writes),
         ),
         pendingSalePrices(writes),
-      ),
+      ).map((p) => ({ ...p, qty_recorded: everRecorded.has(String((p as { id?: string }).id ?? "")) })),
     [data, pending, writes, queue, savedInvoices, queuedIds, countTimes],
   );
   try { const w = globalThis as unknown as { __outDbg?: unknown[] }; w.__outDbg = [...(w.__outDbg ?? []), (__out as Array<{ id?: string; qty?: number }>).slice(0, 1).map((p) => [p.id, p.qty, savedInvoices.length, countTimes.size])]; if (w.__outDbg.length > 10) w.__outDbg.shift(); } catch { /* قياس */ }

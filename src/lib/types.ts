@@ -513,7 +513,7 @@ export function invoiceTypeLabel(inv: Invoice): string {
 }
 
 /** What the shelf says about one item: nothing on it, low, or nothing to say. */
-export type StockAlert = "out" | "low" | null;
+export type StockAlert = "out" | "low" | "unrecorded" | null;
 
 /**
  * The shelf state of one item, said as two different facts.
@@ -528,7 +528,7 @@ export type StockAlert = "out" | "low" | null;
  * fire for 393 of 401 items and mean nothing.
  */
 export function stockAlert(
-  p: Pick<Product, "qty" | "min_qty" | "cost_price"> & { stopped_at?: string | null },
+  p: Pick<Product, "qty" | "min_qty" | "cost_price"> & { stopped_at?: string | null; qty_recorded?: boolean },
 ): StockAlert {
   // **الصنف المتوقف مش «خلص»**: كان بيتعدّ في تنبيه الرئيسية وفي بلاطة «أصناف منخفضة» وفي `?low=1`،
   // فشركة عندها صنفين متوقفين رصيدهم صفر كانت تقرا «٢ صنف خلص من المخزون» ومفيش تصرف على شاشة
@@ -538,7 +538,12 @@ export function stockAlert(
   const min = Number(p.min_qty) || 0;
   const stocked = (Number(p.cost_price) || 0) > 0 || qty > 0;
   if (!stocked) return null;
-  if (qty <= 0) return "out";
+  /**
+   * **صفر مش «خلص» لو عمره ما اتسجل له رصيد** (٢٤ ديسمبر ٢٠٢٦، طلب مينا): الأصناف اللي حركتها قليلة
+   * بيجيبها كل فترة، فمش بيتابع رصيدها. الرسالة الحمرا بتخوّفه على بضاعة عنده. الفرق بين «إنت خلصت
+   * من الصنف» و«إنت مش بتتابع رصيد الصنف ده» — عرض بس، مفيش رقم بيتغيّر، والبيع بيمشي.
+   */
+  if (qty <= 0) return p.qty_recorded === false ? "unrecorded" : "out";
   return qty <= min ? "low" : null;
 }
 
