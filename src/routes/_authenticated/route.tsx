@@ -26,6 +26,8 @@ import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { ConfirmHost } from "@/components/app/ask-confirm";
 import { Onboarding, markOnboardingSeen, onboardingDone } from "@/components/app/Onboarding";
+import { FirstOpen } from "@/components/app/FirstOpen";
+import { firstOpenDone } from "@/lib/first-open";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { applyImportedLinesOnce } from "@/lib/imported-lines";
@@ -502,6 +504,11 @@ function AppLayout() {
   const unlockKey = `pin-unlocked:${user.id}`;
   const [unlocked, setUnlocked] = useState<boolean | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  /**
+   * **أول فتح** (٢٤ ديسمبر ٢٠٢٦): الاسم والرقم قبل أي حاجة تانية — قبل شاشة التعريف، لأن الاسم
+   * بيروح على الورق. الاتنين على الجهاز بس، والشاشة بتقفل لوحدها بعد الحفظ.
+   */
+  const [showFirstOpen, setShowFirstOpen] = useState(false);
   // التنبيهات عائمة، فالمحتوى بياخد مسافة سفلية وقت ظهورها بدل ما تتغطى سطر منه.
   const lastActive = useRef(Date.now());
   const hasPin = !!settings?.app_pin_hash;
@@ -517,6 +524,11 @@ function AppLayout() {
     } else {
       setShowOnboarding(false);
     }
+    /**
+     * **أول فتح** (٢٤ ديسمبر ٢٠٢٦): الاسم والرقم قبل شاشة التعريف، لأن الاسم بيروح على الورق.
+     * الاتنين على الجهاز بس.
+     */
+    setShowFirstOpen(!firstOpenDone(user.id));
   }, [unlockKey]);
 
   /**
@@ -1314,6 +1326,7 @@ function AppLayout() {
         <Outlet />
       </main>
       {showTabs && <BottomNav />}
+      {showFirstOpen && <FirstOpen userId={user.id} onDone={() => setShowFirstOpen(false)} />}
       {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
       <ConfirmHost />
       <PendingWritesDialog
