@@ -39,7 +39,7 @@ import { migrateQueuedPayments } from "@/lib/local-payments";
 import { pendingAsPayments } from "@/lib/pending";
 import { startCostBackfill } from "@/lib/cost-backfill";
 import { clearLocalFlags, flushWrites, readWrites } from "@/lib/write-queue";
-import { migrateLocalQueueToDevice } from "@/lib/queue-migrate";
+import { migrateLocalQueueToDevice, queueMigrationEnabled } from "@/lib/queue-migrate";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
@@ -752,6 +752,9 @@ function AppLayout() {
    */
   useEffect(() => {
     if (!isLocalOnly()) return;
+    // **مقفول افتراضيًا** (٢٤ ديسمبر ٢٠٢٦): الترحيل بيمسح من الطابور ويكتب في قاعدة الجهاز، فمش
+    // بيتشغّل غير لما الفلاج يتفتح صريح في بناء الويب. الـAPK مقفول دايمًا (شوف `queue-migrate.ts`).
+    if (!queueMigrationEnabled()) return;
     let alive = true;
     void (async () => {
       const r = await migrateLocalQueueToDevice(user.id).catch(() => null);

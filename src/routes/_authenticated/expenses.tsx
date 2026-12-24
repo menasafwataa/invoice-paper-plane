@@ -271,7 +271,14 @@ function ExpensesPageBody() {
         {/* No expenses is not «0»: a confident zero looks like a month he spent nothing in, when it
             may simply be a month he has not recorded yet. */}
         {expensesMissing ? (
-          <p className="font-display text-3xl font-extrabold">—</p>
+          /**
+           * **«0 ج.م» زي باقي البرنامج** (٢٤ ديسمبر ٢٠٢٦، من قياس المراجع): كان بيطلع «—» في نفس
+           * المكان اللي كل شاشة تانية بتكتب فيه «0 ج.م»، فالإجمالي يبان مختلف عن باقي البرنامج.
+           * الصفر بيتكتب زي ما هو، والتحذير إن القايمة لسه ما نزلتش بيتقال تحته بكلام صريح.
+           */
+          <p className="font-display text-3xl font-extrabold tabular-nums">
+            <Money value={total} settings={settings} />
+          </p>
         ) : total > 0 ? (
           <p className="font-display text-3xl font-extrabold tabular-nums"><Money value={total} settings={settings} /></p>
         ) : (

@@ -31,8 +31,39 @@ export const Route = createFileRoute("/_authenticated/activity")({
   component: ActivityPage,
 });
 
-const ENTITY_LABEL: Record<string, string> = { invoices: "فاتورة", payments: "سند", expenses: "مصروف" };
-const ACTION_LABEL: Record<ActivityEntry["action"], string> = { create: "أنشأ", update: "عدّل", delete: "حذف" };
+/**
+ * **أسماء عربية لكل كيان في السجل** (٢٤ ديسمبر ٢٠٢٦، من قياس المراجع): `customers` و`products`
+ * كانوا بيطلعوا إنجليزي جوّه جملة عربية، لأن الجدول ما كانش فيهم. أي كيان مش في الجدول بيتكتب
+ * بالعربي اللي في `ENTITY_FALLBACK`، ولو مش معروف خالص بيفضل زي ما هو بدل ما يختفي.
+ */
+const ENTITY_LABEL: Record<string, string> = {
+  invoices: "فاتورة",
+  payments: "سند",
+  expenses: "مصروف",
+  customers: "عميل",
+  suppliers: "مورد",
+  products: "صنف",
+  quotations: "عرض سعر",
+  orders: "طلبية",
+  stock_movements: "حركة مخزون",
+  warehouses: "مخزن",
+  categories: "تصنيف",
+  advances: "سلفة",
+  cheques: "شيك",
+  visits: "زيارة",
+  price_lists: "قايمة أسعار",
+  company_settings: "إعدادات",
+  memberships: "عضو",
+};
+/**
+ * **الفعل بيتبع الفاعل** (٢٤ ديسمبر ٢٠٢٦): «أنت أنشأ customers» ناقصة تاء الخطاب. الصف اللي فاعله
+ * المستخدم نفسه بياخد «أنشأت»، والصف اللي فاعله حد تاني بياخد «أنشأ».
+ */
+const ACTION_LABEL: Record<ActivityEntry["action"], { self: string; other: string }> = {
+  create: { self: "أنشأت", other: "أنشأ" },
+  update: { self: "عدّلت", other: "عدّل" },
+  delete: { self: "حذفت", other: "حذف" },
+};
 const FILTERS = [
   { key: "all", label: "الكل" },
   { key: "invoices", label: "الفواتير" },
@@ -118,13 +149,13 @@ function ActivityPage() {
             {entityIcon(e.entity)}
             <div className="min-w-0 flex-1">
               <p className="text-sm font-semibold">
-                {nameOf(e.actor)} {t(ACTION_LABEL[e.action])} {t(ENTITY_LABEL[e.entity] ?? e.entity)}
+                {nameOf(e.actor)} {t(e.actor === me?.user_id ? ACTION_LABEL[e.action].self : ACTION_LABEL[e.action].other)} {t(ENTITY_LABEL[e.entity] ?? e.entity)}
               </p>
               <p className="text-xs text-muted-foreground">{formatDateTime(e.created_at)}</p>
               {e.note ? <p className="text-xs font-semibold text-foreground">{e.note}</p> : null}
             </div>
             <span className={`text-xs font-bold ${e.action === "delete" ? "text-destructive-deep" : e.action === "update" ? "text-warning-deep" : "text-success"}`}>
-              {t(ACTION_LABEL[e.action])}
+              {t(e.actor === me?.user_id ? ACTION_LABEL[e.action].self : ACTION_LABEL[e.action].other)}
             </span>
             {target ? <ChevronLeft className="size-4 shrink-0 text-muted-foreground ltr:rotate-180" /> : null}
             </>

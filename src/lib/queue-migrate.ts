@@ -19,6 +19,22 @@ import { dropWrite, readWrites, writeQueuedRows, type QueuedWrite } from "./writ
 const PHASE_ONE = new Set(["product", "party", "order", "quotation"]);
 
 /**
+ * **الترحيل ورا فلاج، مقفول افتراضيًا** (٢٤ ديسمبر ٢٠٢٤، قرار المنسّق): مقارنة الأرقام المالية لسه
+ * ما اتعملتش، وبيانات مينا سنتين شغل. الفلاج بيتفتح في بناء الويب بس (اللي المراجع بيقيس عليه)،
+ * و**بيقفل في بناء الـAPK** — فبيانات تليفونه ما تتلمسش قبل ما المقارنة تخلص.
+ *
+ * التفعيل: `VITE_QUEUE_MIGRATE=1` وقت البناء. الـAPK (`__APK_SPA__`) بيقفلها مهما كانت القيمة.
+ */
+export function queueMigrationEnabled(): boolean {
+  try {
+    if (typeof __APK_SPA__ !== "undefined" && __APK_SPA__) return false;
+  } catch {
+    /* مش بناء APK */
+  }
+  return String(import.meta.env?.VITE_QUEUE_MIGRATE ?? "") === "1";
+}
+
+/**
  * **الترحيل قابل للتراجع** (٢٤ ديسمبر ٢٠٢٦): كل عملية بتتطبّق بتتنسخ هنا قبل ما تتشال من الطابور،
  * فلو الأرقام طلعت بفرق قرش واحد بنرجّع الطابور زي ما كان بأمر واحد. النسخة دي على الجهاز، وبتتمسح
  * لما الترحيل يثبت (أمر منفصل).

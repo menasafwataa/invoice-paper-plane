@@ -785,7 +785,15 @@ function identityOf(settings: AppSettings | null | undefined, storeName?: string
 }
 
 /** Printed money, dates and stamps: Latin digits like the invoice, whatever the app language. */
-const pmoney = (n: number | string | null | undefined) => (Number(n) || 0).toLocaleString("en-US", { maximumFractionDigits: 2 });
+/**
+ * **«−0» مش رقم على الورق** (٢٤ ديسمبر ٢٠٢٦، من قياس المراجع): `(-0.001).toLocaleString("en-US", …)`
+ * بترجّع `"-0"`، وطبع «رصيد افتتاحي −0» على كشف بيروح للمدير. أي قيمة بتقرّب لصفر بتتطبع `0`.
+ */
+const pmoney = (n: number | string | null | undefined) => {
+  const v = Number(n) || 0;
+  const out = (Math.abs(v) < 0.005 ? 0 : v).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  return out === "-0" ? "0" : out;
+};
 const p2 = (n: number) => String(n).padStart(2, "0");
 // الورق بيطبع التاريخ زي الشاشة: 18/12/2026 (و18/12/2026 11:01 ص لو محتاج وقت)، مش ISO.
 // رقم على الورق لازم يتقري زي نفس الرقم في البرنامج.

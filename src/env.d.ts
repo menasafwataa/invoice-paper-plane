@@ -10,6 +10,8 @@ interface ImportMetaEnv {
   readonly VITE_ADS_TRIAL?: string;
   readonly VITE_BUILD_TIME?: string;
   readonly VITE_COMMIT?: string;
+  /** يفتح ترحيل الطابور المحلي (٢٤ ديسمبر ٢٠٢٦). مقفول افتراضيًا ومقفول في الـAPK دايمًا. */
+  readonly VITE_QUEUE_MIGRATE?: string;
 }
 
 /** الـAPK بيتبني كـSPA (`APK_BUILD=1`)، والقايمة دي بتقول للكود يتعامل مع الصفحة كقالب. */
