@@ -79,7 +79,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartyBalanceMapDeviceFirst, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartiesWithPendingLoose, usePartyBalanceMapDeviceFirst, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
@@ -152,9 +152,13 @@ function PartiesBody() {
   const parties = usePartiesWithPending(kind);
   // The other side of the ledger, so the footer can total both without a second screen. Loaded here
   // rather than below because the disagreement list names parties from both sides.
-  const { data: otherParties = [] } = useQuery(
-    partiesQuery(isSupplier ? "customers" : "suppliers"),
-  );
+  /**
+   * **الطرف التاني بنفس مصدر القايمة** (٢٤ ديسمبر ٢٠٢٦): كان `useQuery(partiesQuery(...))` — صفوف
+   * القاعدة بس. في الوضع المحلي القاعدة مش مصدر، والعملاء اللي في الطابور مش موجودين فيها، فإجمالي
+   * العملاء في صفحة الموردين كان **٠** وفي صفحة العملاء **١٧٨**. نفس دالة القايمة (`…Loose`: القايمة
+   * + الطابور) للطرفين.
+   */
+  const otherParties = usePartiesWithPendingLoose(isSupplier ? "customers" : "suppliers");
   const otherNames = new Map(otherParties.map((p) => [p.id, p.name]));
   // الرصيد بييجي من السيرفر (party_balances) زي الرئيسية و«كل الحسابات»، وكشف الحساب بيحسب نفس
   // المعادلة من حركات الطرف نفسه. قبل كده الاتنين كانوا بيقروا تحميل كامل لكل فواتير الشركة،
