@@ -58,6 +58,7 @@ import {
   readNewInvoiceDraft,
   writeInvoiceDraft,
   type InvoiceDraft,
+  shouldWriteDraft,
 } from "@/lib/invoice-draft";
 import {
   allStoredPurchasePrices,
@@ -1312,7 +1313,15 @@ function NewInvoice() {
    */
   useEffect(() => {
     const draftKey = edit ?? newDraftKey;
-    if (!draftKey || cleanSnapshot.current === null || !dirtyRef.current) return undefined;
+    // **بنود من مستند تاني = شغل مستحق الحفظ** (٢٥ ديسمبر ٢٠٢٦، vc273): المرتجع/النسخ/التحويل
+    // بيتعمّر لوحده والشاشة بتتعلّم «نضيفة»، فمسودته ما كانتش بتتكتب وتضيع في السكوت.
+    const seededFromSource = Boolean(return_of || copy || quote || order);
+    if (
+      !draftKey ||
+      cleanSnapshot.current === null ||
+      !shouldWriteDraft({ dirty: dirtyRef.current, seededFromSource, itemsCount: items.length })
+    )
+      return undefined;
     const writeNow = () => {
       writeInvoiceDraft({
         version: 1,

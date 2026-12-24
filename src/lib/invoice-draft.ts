@@ -148,3 +148,24 @@ export function draftTypeMatches(draft: Pick<InvoiceDraft, "invoiceType">, scree
   if (screen === "sale") return saved === "sale" || saved === "cash_sale" || saved === "credit_sale";
   return saved === screen;
 }
+
+/**
+ * **مسودة المستند اللي بيتعمّر لوحده** (٢٥ ديسمبر ٢٠٢٦، vc273).
+ *
+ * شاشة المرتجع/النسخ/التحويل بتتعمّر **من مستند تاني** مش بكتابة إيد، وبعد التعمير بتتعلّم «نضيفة»
+ * (`cleanSnapshot = snapshot`). وشرط كتابة المسودة كان «الشاشة متغيّرة» بس — فمرتجع شراء ٤ بنود
+ * كان بيتخرج منه وما بيتكتبش له مسودة، والشاشة ترجع فاضية في السكوت.
+ *
+ * القاعدة: **بنود موجودة + المستند جاي من مستند تاني ⇒ يتكتب له مسودة** حتى لو محدش غيّر حاجة.
+ * شاشة فاضية ما بتكتبش مسودة (عشان ما نعرضش مسودة فاضية على المستخدم).
+ */
+export function shouldWriteDraft(input: {
+  /** الشاشة اتغيّرت بإيد المستخدم. */
+  dirty: boolean;
+  /** المستند اتعمّر من مستند تاني (مرتجع، نسخ، عرض سعر، تحويل من طلبية). */
+  seededFromSource: boolean;
+  itemsCount: number;
+}): boolean {
+  if (input.dirty) return true;
+  return input.seededFromSource && input.itemsCount > 0;
+}
