@@ -2199,15 +2199,23 @@ async function restoreLocally(
     // **الطابور فوق الجدول**: اللي على الجهاز دلوقتي بيكسب، والنسخة بتضيف اللي مش موجود (بالمعرّف).
     const existing = await readOfflineEntry<unknown[]>(key, uid).catch(() => undefined);
     const base = Array.isArray(existing) ? existing : [];
+    /**
+     * **الإعدادات مالهاش `id`، فمفتاحها ثابت** (٢٤ ديسمبر ٢٠٢٦، قياس المراجع): الصفوف اللي بلا
+     * معرّف كانت بتاخد `#n0`، `#n1`… كل استعادة، فبعد استيرادين الكاش فيه صفّين — و١٠ استعادات =
+     * ١٠ صفوف، وأول واحد هو اللي بيتقرا. الجدول اللي صفه واحد (`app_settings`) مفتاحه ثابت،
+     * فالاستعادة بتستبدل مش بتضيف.
+     */
+    const singleRow = table === "app_settings";
     const byId = new Map<string, unknown>();
     base.forEach((r, i) => byId.set(((r as { id?: string })?.id ?? `#${i}`) as string, r));
+    if (singleRow) byId.clear();
     for (const row of rows) {
       const id = (row as { id?: string })?.id;
       if (typeof id === "string" && id && byId.has(id)) {
         skipped[table] = (skipped[table] ?? 0) + 1;
         continue;
       }
-      byId.set(typeof id === "string" && id ? id : `#n${byId.size}`, row);
+      byId.set(typeof id === "string" && id ? id : singleRow ? "#settings" : `#n${byId.size}`, row);
       restored += 1;
     }
     await writeOfflineEntryOnly(uid, key, { data: [...byId.values()], savedAt: Date.now() });
