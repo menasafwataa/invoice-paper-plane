@@ -329,7 +329,29 @@ async function entriesRead(db: IDBDatabase, prefix: string): Promise<OfflineSnap
  * That is what kept a screen at two seconds after the copy was already on the device (Mena,
  * 16 December 2026). The records are stored one per list, so one list is one read.
  */
+/**
+ * **كل قراءة صف بتمر من الكاش** (٢٤ ديسمبر ٢٠٢٦، قياس التنقل).
+ *
+ * الكاش كان في `readEntryNamed` بس، واللي بيقرا بـ`entryGet` على طول (`readSavedListLoose`، خطوط
+ * الفواتير، الأرصدة) كان بيفك القايمة من IndexedDB في كل تنقلة: `onsuccess` ٣٩٦ مللي + GC ٣٩٦
+ * في الدوسة الواحدة على vc254، والتنقل فضل ~٣٢٠ مللي.
+ *
+ * الكاش هنا بيغطي كل المستدعين: بصمة صغيرة للاسم، ولو زي اللي في الكاش مفيش فك خالص.
+ */
 async function entryGet(db: IDBDatabase, key: string): Promise<OfflineEntry | null> {
+  const cut = key.indexOf("|");
+  const prefix = cut >= 0 ? key.slice(0, cut + 1) : "";
+  const rev = prefix ? (await metaGet(db, `${key}.rev`)) || (await metaStamp(db, prefix)) : "";
+  if (rev) {
+    const hit = entryCache.get(key);
+    if (hit && hit.rev === rev) return (hit.entry as OfflineEntry | undefined) ?? null;
+  }
+  const entry = await entryGetRaw(db, key);
+  if (rev) entryCache.set(key, { rev, entry: entry ?? undefined });
+  return entry;
+}
+
+async function entryGetRaw(db: IDBDatabase, key: string): Promise<OfflineEntry | null> {
   return new Promise<OfflineEntry | null>((resolve) => {
     try {
       const tx = db.transaction(DB_ENTRIES, "readonly");
