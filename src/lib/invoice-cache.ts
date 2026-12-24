@@ -2,7 +2,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice, InvoiceItem, Payment, Product, ProductStock } from "./types";
 import { markOfflineStale, markListLive, readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 import { invoiceStockMovements, productDeltas } from "./local-ledger";
-import { APPLY_STOCK_ON_SAVE, rememberLocalProductQtys } from "./local-products";
+import { APPLY_STOCK_ON_SAVE } from "./local-products";
+import { writeOrQueue } from "./write-queue";
 import { storedUserId } from "./auth-session";
 
 /** What the screens keep in the query cache about invoices, and how to keep it right after a delete. */
@@ -115,9 +116,27 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
     });
     return touched ? next : rows;
   });
+  /**
+   * **الكتابة بتمشي في نفس السكة اللي شاشة الأصناف بتكتب فيها** (٢٤ ديسمبر ٢٠٢٦، قياس المراجع).
+   *
+   * `rememberLocalProductQtys` بتكتب مدخل `products` في الميرور — والصنف في الوضع المحلي عايش في
+   * طابور الكتابة (`owrites-v1`) مش في الميرور، فالحفظ كان بيعدّل الذاكرة وخلاص: مفيش ولا عملية
+   * `product` بتتكتب، والرقم يفضل ٢٠. السكة اللي بتشتغل فعلًا هي `writeOrQueue({op:"product"})`
+   * بنفس شكل شاشة الأصناف (`payload` + `qtyBefore`)، فالصف بيدخل الطابور ويتكتب على السيرفر بعدها.
+   */
   if (APPLY_STOCK_ON_SAVE && applied.size > 0) {
     const uid = storedUserId();
-    if (uid) void rememberLocalProductQtys(uid, applied).catch(() => undefined);
+    if (uid) {
+      const rows = qc.getQueryData<Product[]>(["products"]) ?? [];
+      const byId = new Map(rows.map((p) => [p.id, p] as const));
+      for (const [id, qty] of applied) {
+        const row = byId.get(id);
+        if (!row) continue;
+        const before = Math.round((qty - (delta.get(id) ?? 0)) * 1000) / 1000;
+        const { id: _id, created_at: _created, ...payload } = row as unknown as Record<string, unknown> & { id: string; created_at?: string };
+        void writeOrQueue({ op: "product", args: { id, payload: { ...payload, qty } as never, qtyBefore: before } }).catch(() => undefined);
+      }
+    }
   }
   // ونفس الحركة على صفوف المخزن اللي الشاشة بتعرضها، لو كانت محمّلة.
   qc.setQueriesData<ProductStock[]>({ queryKey: ["product_stock"] }, (rows) => {
