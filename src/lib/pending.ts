@@ -508,10 +508,20 @@ export function applyPendingStock(
   pending: PendingInvoice[],
   writes: QueuedWrite[] = [],
   queue: QueuedInvoice[] = [],
+  /**
+   * **الحركة العكسية للحذف تتحسب مرة واحدة بس** (٢٤ ديسمبر ٢٠٢٦): الفاتورة المحذوفة بتتشال من
+   * القايمة اللي الشاشة بتحسب عليها، فحركتها الأصلية ما بقتش موجودة. لو الحركة العكسية اتضافت كمان،
+   * الرجوع بيتحسب مرتين: صنف ٢٠ → بيع ٢ → حذف كان بيطلع **٢٢** بدل ٢٠.
+   *
+   * الدالة دي بتستقبل معرّفات المستندات اللي حركتها **لسه بتتحسب** فوق الرقم المخزّن. العكس بيتضاف
+   * للحذف اللي أصله لسه في الحساب بس. لو مش متبعتة (نداء قديم)، السلوك القديم زي ما هو.
+   */
+  appliedDocIds?: Set<string>,
 ): Product[] {
+  const reversals = queuedDeleteMovements(writes, appliedDocIds);
   const movements = [
     ...pending.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
-    ...queuedDeleteMovements(writes),
+    ...reversals,
   ];
   // تعديل فاتورة محفوظة: الفرق بس (القديم مقابل الجديد). الفاتورة الأصلية متضمّنة في `products.qty`
   // بالفعل، فلو ما اتضافش الفرق هنا المخزون يفضل زي ما هو والفاتورة تقول كمية تانية.
@@ -2039,7 +2049,18 @@ export function useProductsWithPending(): Product[] {
                * الرقم تبقى حساب مزدوج — اللي بيتحسب هنا الطابور بس (اللي لسه ما اتكتبش).
                */
               applySavedStockAfterCounts(
-                applyPendingStock(withPendingItems, pending, writes, queue),
+                applyPendingStock(
+                  withPendingItems,
+                  pending,
+                  writes,
+                  queue,
+                  // المستندات اللي حركتها لسه بتتحسب فوق الرقم المخزّن — العكس بيتضاف لها بس.
+                  new Set(
+                    (APPLY_STOCK_ON_SAVE ? beforeCutoverDocs(savedInvoices ?? [], stockCutover) : (savedInvoices ?? [])).map(
+                      (i) => i.id,
+                    ),
+                  ),
+                ),
                 APPLY_STOCK_ON_SAVE ? beforeCutoverDocs(savedInvoices ?? [], stockCutover) : (savedInvoices ?? []),
                 countTimes,
                 queuedIds,

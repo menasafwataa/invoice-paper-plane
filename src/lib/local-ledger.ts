@@ -100,9 +100,18 @@ export function pendingCountQuantities(writes: QueuedWrite[]): Map<string, numbe
 }
 
 /** The stock reversals of the invoices deleted on the device and not yet removed on the server. */
-export function queuedDeleteMovements(writes: QueuedWrite[]): StockMovement[] {
+export function queuedDeleteMovements(
+  writes: QueuedWrite[],
+  /**
+   * **بس الحذف اللي أصله لسه في الحساب** (٢٤ ديسمبر ٢٠٢٦): الفاتورة المحذوفة بتتشال من القايمة اللي
+   * الشاشة بتحسب عليها، فحركتها الأصلية اختفت. الحركة العكسية بتتضاف لما الفاتورة **لسه** في الحساب
+   * (وضع المزامنة: السيرفر شايلها). من غير الفلتر دي، الرجوع بيتحسب مرتين: ٢٠ → بيع ٢ → حذف = ٢٢.
+   */
+  keepInvoiceIds?: Set<string>,
+): StockMovement[] {
   return writes
     .filter((w): w is Extract<QueuedWrite, { op: "invoice_delete" }> => w.op === "invoice_delete")
+    .filter((w) => (keepInvoiceIds ? keepInvoiceIds.has(w.args.id) : true))
     .flatMap((w) => w.args.stock ?? []);
 }
 
