@@ -132,6 +132,7 @@ import {
   type PayKind,
 } from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
+import { applyPendingItemWrites, applyPriceWrite, applyQtyWrite } from "@/lib/item-writes";
 import { saveActionFor } from "@/lib/invoice-save-button";
 import { seedReturnLines } from "@/lib/return-lines";
 import { REQUIRE_RETURN_PRICE, firstLineMissingPrice } from "@/lib/return-price-required";
@@ -2040,22 +2041,19 @@ function NewInvoice() {
   const setQty = (idx: number, qty: number) => {
     const cur = items[idx];
     const max = source && cur?.product_id ? returnable.get(cur.product_id) : undefined;
+    let maxLine: number | undefined;
     if (max !== undefined) {
       // returnable is in base units; compare in the line's own unit.
       const factor = Number(cur?.unit_factor) || 1;
-      const maxLine = max / factor;
+      maxLine = max / factor;
       if (qty > maxLine) {
         toast.warning(t("لا يمكن إرجاع أكثر من {n} من هذا الصنف", { n: formatQty(maxLine) }));
         qty = maxLine;
       }
     }
-    setItems((list) =>
-      list.map((it, i) =>
-        i === idx && qty > 0
-          ? { ...it, qty, total: lineTotal(qty, it.price, Number(it.discount) || 0) }
-          : it,
-      ),
-    );
+    // نفس الحساب اللي الحفظ بيستخدمه: `applyQtyWrite` — دالة واحدة، فالسطر على الشاشة واللي بيتحفظ
+    // مستحيل يختلفوا (٢٤ ديسمبر ٢٠٢٦).
+    setItems((list) => list.map((it, i) => (i === idx ? applyQtyWrite(it, qty, maxLine) : it)));
   };
   const setDisc = (idx: number, d: number) =>
     setItems((cur) =>
@@ -2221,17 +2219,7 @@ function NewInvoice() {
   // السعر بيتقرّب خانتين **لحظة الإدخال**: عمود السعر في القاعدة numeric بخانتين، فلو خزّنّا 10.005
   // الشاشة تقول 20.01 والسيرفر يحفظ 20.02 — رقم ظاهر ورقم محفوظ مختلفين على نفس السطر.
   const setPrice = (idx: number, price: number) =>
-    setItems((cur) =>
-      cur.map((it, i) =>
-        i === idx
-          ? {
-              ...it,
-              price: Math.max(round2(price), 0),
-              total: lineTotal(it.qty, Math.max(price, 0), Number(it.discount) || 0),
-            }
-          : it,
-      ),
-    );
+    setItems((cur) => cur.map((it, i) => (i === idx ? applyPriceWrite(it, price) : it)));
   /**
    * **الكتابة في خانة رقم ما بتبنيش الشاشة كلها مع كل حرف** (٢١ ديسمبر ٢٠٢٦، مينا: «تجميل أثناء كتابة
    * فاتورة» وهو بيكتب في خانة السعر). الخانة بتحتفظ بالنص اللي بيكتبه فورًا (ده جوه `NumberField`)،
@@ -2240,6 +2228,9 @@ function NewInvoice() {
    */
   const itemWriteTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const itemWriteValues = useRef(new Map<string, number>());
+  /** الحفظ اللي مستني الرندر الجاي بعد تطبيق الكتابات المعلّقة (vc270). */
+  const pendingSave = useRef(false);
+  const saveGate = useRef<{ promise: Promise<void>; release: () => void } | null>(null);
   const scheduleItemWrite = (key: string, value: number, apply: (n: number) => void) => {
     itemWriteValues.current.set(key, value);
     const timers = itemWriteTimers.current;
@@ -2267,18 +2258,34 @@ function NewInvoice() {
       apply(latest);
     }
   };
-  /** قبل أي حفظ: اللي اتكتب وما وصلش للبنود بيتطبق فورًا. */
+  /**
+   * قبل أي حفظ: اللي اتكتب وما وصلش للبنود بيتطبق فورًا.
+   *
+   * **بترجّع القائمة بعد الكتابات** (٢٤ ديسمبر ٢٠٢٦، vc270): `setQty`/`setPrice` تحديث حالة
+   * غير متزامن، فالحفظ كان بيكمّل بـ`items` من رندر قديم — مرتجع ١ قطعة كان بيتحفظ ٥. القائمة
+   * الراجعة بتتحسب بنفس `applyQtyWrite`/`applyPriceWrite` ونفس سقف المرتجع.
+   */
   const flushAllItemWrites = () => {
-    for (const [key, value] of [...itemWriteValues.current.entries()]) {
+    const pending = new Map(itemWriteValues.current);
+    for (const key of pending.keys()) {
       const timer = itemWriteTimers.current.get(key);
       if (timer) clearTimeout(timer);
       itemWriteTimers.current.delete(key);
       itemWriteValues.current.delete(key);
+    }
+    if (pending.size === 0) return items;
+    // الشاشة تتحدّث برضه (وبنفس التحذير)، والحفظ بياخد القائمة المحسوبة تحت.
+    for (const [key, value] of pending) {
       const [kind, rawIdx] = key.split(":");
       const idx = Number(rawIdx);
       if (kind === "qty") setQty(idx, value);
       else if (kind === "price") setPrice(idx, value);
     }
+    return applyPendingItemWrites(items, pending, (line) => {
+      const max = source && line?.product_id ? returnable.get(line.product_id) : undefined;
+      if (max === undefined) return undefined;
+      return max / (Number(line?.unit_factor) || 1);
+    });
   };
 
   /** تطبيق السعر + تحذير «أقل من سعر الشراء» — مرة واحدة بعد ما يخلص كتابة، مش مع كل حرف. */
@@ -2705,8 +2712,31 @@ function NewInvoice() {
   }, [saving]);
 
   const saveInner = async () => {
-    // أي رقم لسه في خانة ما وصلش للبنود بيتطبق قبل الحفظ.
-    flushAllItemWrites();
+    /**
+     * **الحفظ بيقرا البنود بعد الكتابات المعلّقة، من رندر جديد** (٢٤ ديسمبر ٢٠٢٦، vc270): رقم
+     * اتكتب في الخانة وداس «حفظ» قبل الـ٢٥٠ مللي كان بيتحفظ بالرقم القديم. بنطبّق الكتابات، وبنستنى
+     * الرندر اللي بعدها ونكمّل منه — عشان **كل** الأرقام (البنود، الإجمالي، الخصم، المدفوع) تتحسب
+     * من نفس القائمة. اللي نادى الحفظ بيفضل مستني: الحفظ ما بيرجعش قبل ما يخلص فعلاً.
+     */
+    if (saveGate.current) {
+      await saveGate.current.promise;
+      return;
+    }
+    const itemsAtSave = flushAllItemWrites();
+    if (itemsAtSave !== items) {
+      if (!saveGate.current) {
+        let release: () => void = () => {};
+        const promise = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        saveGate.current = { promise, release };
+      }
+      const gate = saveGate.current;
+      pendingSave.current = true;
+      setItems(itemsAtSave);
+      await gate.promise;
+      return;
+    }
     /**
      * **المدفوع اللي بيتحفظ هو اللي مكتوب في الخانة دلوقتي** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦): الحفظ كان
      * بيقرا `paid` من الرندر اللي قبله (لأن الكتابة بتتسلّم مع الخروج من الحقل ودوسة الحفظ بتيجي
@@ -3507,6 +3537,21 @@ function NewInvoice() {
    * **الحفظ بيتقاس كل مرة** (٢٢ ديسمبر ٢٠٢٦، مينا: «الحفظ بياخد وقت»): من ضغطة «دفع» لحد ما الفاتورة
    * تتكتب وتقفل — سطر واحد في سجل قياسات الشاشات، حتى لو كان سريع.
    */
+  /**
+   * الحفظ اللي اتأجل رندر واحد (عشان الكتابات المعلّقة توصل للبنود) بيكمّل من هنا — بالـ`saveInner`
+   * بتاع الرندر الجديد، يعني ببنود وإجماليات محسوبة من نفس القائمة (٢٤ ديسمبر ٢٠٢٦، vc270).
+   */
+  useEffect(() => {
+    if (!pendingSave.current) return;
+    pendingSave.current = false;
+    const gate = saveGate.current;
+    void saveInner().finally(() => {
+      saveGate.current = null;
+      gate?.release();
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items]);
+
   const save = () => timed("save", "حفظ كامل", saveInner, 0);
 
   /** «حفظ» in the question: save, and only then leave. A save that fails keeps him here. */
