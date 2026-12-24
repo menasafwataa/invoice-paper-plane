@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { useReadAll } from "./read-all";
+import { useDeviceInvoiceLines, useReadAll } from "./read-all";
 import { useCountTimes } from "./stock-count-times";
 import { applySavedStockAfterCounts } from "./stock-onhand";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
+import { attachLinesToInvoices, categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
 import type { DocCounts, ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, writeQueuedRows, type QueuedWrite } from "./write-queue";
@@ -2052,7 +2052,24 @@ export function useProductsWithPending(): Product[] {
    * رندر لما السيرفر لسه ما ردّش، فمرجع `baseInvoices` بيتغيّر → `savedInvoices` → `everRecorded`
    * بيتحسبوا من الأول في كل ضغطة حرف (٣١ مللي × ٧٠ ألف بند على بيانات مينا).
    */
-  const baseInvoices = deviceInvoices.length > 0 ? deviceInvoices : (serverInvoicesForStock.data ?? EMPTY_INVOICES);
+  /**
+   * **البنود من مخزنها** (٢٤ ديسمبر ٢٠٢٦، بلاغ مينا: «فاتورة المشتريات مش بتزوّد المخزون»).
+   *
+   * `useReadAll("invoices")` بتقرا قايمة الفواتير اللي على الجهاز، والقايمة دي بتتنزّل بأعمدة الرأس
+   * بس (`INVOICE_DOWNLOAD_COLS`) — **بلا بنود**. وحساب المخزون بيمشي على بنود المستندات، فكل مستند
+   * محفوظ كان بيدّي **صفر حركة**؛ اللي بيتحسب بس هو اللي لسه في الطابور. فصنف اتشرى ٥ في فاتورة
+   * محفوظة كان يفضل ٠، والبيع كمان ما بينقصش.
+   *
+   * البنود موجودة على الجهاز في `invoice_items` (مخزن البنود). بنضمّها للقايمة قبل الحساب.
+   */
+  const deviceLines = useDeviceInvoiceLines();
+  const baseInvoices = useMemo(() => {
+    const rows = deviceInvoices.length > 0 ? deviceInvoices : (serverInvoicesForStock.data ?? EMPTY_INVOICES);
+    if (deviceLines.length === 0) return rows;
+    const missing = rows.some((r) => !(r?.invoice_items && r.invoice_items.length > 0));
+    if (!missing) return rows;
+    return attachLinesToInvoices(rows, deviceLines, null);
+  }, [deviceInvoices, serverInvoicesForStock.data, deviceLines]);
   /**
    * **كل مستند على الجهاز، حتى اللي اتعلّم «اتبعت»** (٢٤ ديسمبر ٢٠٢٦، ٣٣٩): الطابور بيفضل شايل
    * الفاتورة، و`pendingAsInvoices` بتستثني اللي `invoiceSent`، ولو الفاتورة دي مش في ميرور الجهاز

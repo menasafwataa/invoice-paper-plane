@@ -184,3 +184,23 @@ export function useReadAll<T = unknown>(kind: ReadKind): T[] {
   }, [kind, data]);
   return (data ?? []) as T[];
 }
+
+/**
+ * **بنود الفواتير من مخزن الجهاز** (٢٤ ديسمبر ٢٠٢٦، بلاغ مينا التاني: «فاتورة المشتريات مش بتزوّد
+ * المخزون»).
+ *
+ * قايمة الفواتير اللي على الجهاز بتتنزّل بأعمدة الرأس بس (`INVOICE_DOWNLOAD_COLS`) — **من غير
+ * بنود**. فحساب المخزون اللي بيمشي على القايمة دي كان بياخد صفر حركة من كل مستند محفوظ، والحركة
+ * الوحيدة اللي بتتحسب هي اللي لسه في الطابور. والبنود موجودة على الجهاز في مخزنها (`invoice_items`).
+ */
+export function useDeviceInvoiceLines(): InvoiceItem[] {
+  const { data } = useQuery({
+    queryKey: ["read_all", "invoice_items"],
+    queryFn: async () => {
+      const saved = await readOfflineEntry<InvoiceItem[]>("invoice_items").catch(() => undefined);
+      return Array.isArray(saved) ? saved : [];
+    },
+    staleTime: 30_000,
+  });
+  return data ?? [];
+}
