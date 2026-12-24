@@ -6,9 +6,6 @@ import { describe, expect, it } from "vitest";
  */
 describe("الأرقام على الورق", () => {
   it("أي قيمة بتقرّب لصفر بتتطبع 0 مش −0", async () => {
-    const mod = await import("@/lib/share");
-    const html = mod.reportHtml ? null : null;
-    void html;
     // الدالة الداخلية مش مصدّرة، فبنقيس نفس الصيغة اللي بقت جواها: القيمة السالبة الصغيرة.
     const pmoneyLike = (n: number) => {
       const v = Number(n) || 0;

@@ -483,7 +483,8 @@ function PartiesBody() {
       price_list_id: p.price_list_id ?? "",
     });
     // المكان المحفوظ بيظهر في الفورم على طول (لو فيه).
-    setPartyLocation(storedUserId() ? partyLocationOf(storedUserId(), p.id) : null);
+    const uidForLocation = storedUserId();
+    setPartyLocation(uidForLocation ? partyLocationOf(uidForLocation, p.id) : null);
     setLocationNote("");
     setOpen(true);
   };
@@ -565,7 +566,8 @@ function PartiesBody() {
           );
           if (write) {
             try {
-              savePartyLocation(uid, String(write.args.id ?? write.clientId), pendingLocation);
+              const writeId = (write.args as { id?: string | null }).id ?? write.clientId;
+              savePartyLocation(uid, String(writeId), pendingLocation);
             } catch {
               /* المكان اختياري: فشله ما يمنعش حفظ الطرف */
             }
