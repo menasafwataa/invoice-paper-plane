@@ -36,7 +36,8 @@ export type PermissionKey =
   | "visits"
   | "collections"
   | "settings"
-  | "activations";
+  | "activations"
+  | "purchase_invoices";
 
 /**
  * نفس `permission_keys()` في القاعدة بالحرف (المفتاح والاسم والترتيب). اختبار
@@ -64,6 +65,7 @@ export const PERMISSION_KEYS: ReadonlyArray<{ key: PermissionKey; label: string;
   { key: "collections", label: "التحصيلات", sort: 180 },
   { key: "settings", label: "الإعدادات", sort: 190 },
   { key: "activations", label: "طلبات التفعيل", sort: 200 },
+  { key: "purchase_invoices", label: "فواتير الشراء", sort: 210 },
 ];
 
 const LABELS: Record<string, string> = Object.fromEntries(PERMISSION_KEYS.map((k) => [k.key, k.label]));
@@ -89,7 +91,9 @@ export interface PermissionCache {
  */
 export function permissionDefault(role: Role, key: string): boolean {
   if (role === "owner") return true;
-  if (role === "rep" && (key === "suppliers" || key === "purchase_cost")) return false;
+  // المندوب: الموردين وتكلفة الشراء وفواتير الشراء مقفولين. المدير مفتوح له كل حاجة (قرار مينا
+  // ٢٤ ديسمبر: ما نقفلش المدير، ممكن نكسر شغل شركة كاملة بيه).
+  if (role === "rep" && (key === "suppliers" || key === "purchase_cost" || key === "purchase_invoices")) return false;
   return true;
 }
 

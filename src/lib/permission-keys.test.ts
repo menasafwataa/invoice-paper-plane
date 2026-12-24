@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   PERMISSION_KEYS,
@@ -25,10 +25,19 @@ import {
  * أو يشيل علامة عن صلاحية ويفضل الحكم القديم. الاختبار بيقارن الاتنين من الملفين نفسهما.
  */
 
-const KEYS_SQL = readFileSync("supabase/migrations/20261219220000_user_permissions.sql", "utf8");
+/**
+ * أحدث تعريف لكل دالة في القاعدة: الملفات بترتيب الاسم، وآخر ملف بيعرّف الدالة هو الحكم — مش اسم
+ * ملف ثابت، لأن ميجريشن ٢٤ ديسمبر (فواتير الشراء) زوّد مفتاح وغيّر الافتراضي.
+ */
+function newestSql(name: string): string {
+  const dir = "supabase/migrations";
+  const files = readdirSync(dir).filter((f) => f.endsWith(".sql")).sort();
+  const withFn = files.filter((f) => readFileSync(`${dir}/${f}`, "utf8").includes(`FUNCTION public.${name}`));
+  return readFileSync(`${dir}/${withFn[withFn.length - 1]!}`, "utf8");
+}
+const KEYS_SQL = newestSql("permission_keys");
 const ACTIVE_SQL = readFileSync("supabase/migrations/20261219230000_member_active.sql", "utf8");
-// الافتراضي معرّف في ميجريشن ٢١:٠٠ (role_permissions) مش في ٢٢:٠٠.
-const DEFAULT_SQL = readFileSync("supabase/migrations/20261219210000_role_permissions.sql", "utf8");
+const DEFAULT_SQL = newestSql("permission_default");
 
 /** المفاتيح من `permission_keys()` في الميجريشن: (key, label, sort). */
 function keysFromSql(): Array<{ key: string; label: string; sort: number }> {
@@ -38,15 +47,15 @@ function keysFromSql(): Array<{ key: string; label: string; sort: number }> {
   let m: RegExpExecArray | null;
   while ((m = re.exec(body))) {
     rows.push({ key: m[1]!, label: m[2]!, sort: Number(m[3]) });
-    if (rows.length >= 20) break;
+    if (rows.length >= 40) break;
   }
   return rows;
 }
 
 describe("قايمة الصلاحيات", () => {
-  it("عشرين مفتاح زي القاعدة بالحرف والترتيب", () => {
+  it("المفاتيح زي القاعدة بالحرف والترتيب", () => {
     const fromSql = keysFromSql();
-    expect(fromSql).toHaveLength(20);
+    expect(fromSql).toHaveLength(PERMISSION_KEYS.length);
     expect(PERMISSION_KEYS.map((k) => k.key)).toEqual(fromSql.map((r) => r.key));
     expect(PERMISSION_KEYS.map((k) => k.label)).toEqual(fromSql.map((r) => r.label));
     expect(PERMISSION_KEYS.map((k) => k.sort)).toEqual(fromSql.map((r) => r.sort));
@@ -57,19 +66,19 @@ describe("قايمة الصلاحيات", () => {
     expect(permissionLabel("nope")).toBe("nope");
   });
 
-  it("الافتراضي زي permission_default: المندوب مقفول له الموردين والتكلفة بس", () => {
+  it("الافتراضي زي permission_default: المندوب مقفول له الموردين والتكلفة وفواتير الشراء", () => {
     const closedForRep = PERMISSION_KEY_LIST.filter((k) => !permissionDefault("rep", k));
-    expect(closedForRep).toEqual(["suppliers", "purchase_cost"]);
+    expect(closedForRep).toEqual(["suppliers", "purchase_cost", "purchase_invoices"]);
     expect(PERMISSION_KEY_LIST.every((k) => permissionDefault("owner", k))).toBe(true);
     expect(PERMISSION_KEY_LIST.every((k) => permissionDefault("manager", k))).toBe(true);
     // القاعدة نفسها بتقول نفس الكلام.
-    expect(DEFAULT_SQL).toMatch(/'suppliers',\s*'purchase_cost'[\s\S]{0,80}false/);
+    expect(DEFAULT_SQL).toMatch(/'suppliers',\s*'purchase_cost',\s*'purchase_invoices'[\s\S]{0,80}false/);
     // والمالك مش بيتقفل في can().
     expect(ACTIVE_SQL).toMatch(/v_role = 'owner' THEN RETURN true/);
   });
 
-  it("الخريطة الافتراضية كاملة: ٢٠ مفتاح", () => {
-    expect(Object.keys(defaultPermissionMap("rep"))).toHaveLength(20);
+  it("الخريطة الافتراضية كاملة: مفتاح لكل مفتاح في القايمة", () => {
+    expect(Object.keys(defaultPermissionMap("rep"))).toHaveLength(PERMISSION_KEY_LIST.length);
   });
 });
 

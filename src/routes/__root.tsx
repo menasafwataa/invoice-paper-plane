@@ -14,6 +14,7 @@ import { Toaster } from "@/components/ui/sonner";
 import { I18nGate, useLang } from "@/components/app/I18nGate";
 import { initTheme } from "@/lib/theme";
 import { pingInstall } from "@/lib/install-ping";
+import { noteDeviceOpen } from "@/lib/device-open";
 import { hydrateLicense, licenseNeedsHydration, licenseReady } from "@/lib/license";
 import { hydrateLogoCache } from "@/lib/share";
 import { registerServiceWorker } from "@/lib/pwa";
@@ -193,6 +194,11 @@ function RootComponent() {
   // The install count waits for the session (see pingInstall) and tries again a few times: the first
   // attempt can land before the phone has restored the login, and that attempt is refused.
   useEffect(() => {
+    /**
+     * **سجل الفتح بيتكتب الأول، من غير شبكة** (٢٤ ديسمبر ٢٠٢٦): معرّف الجهاز والنسخة وأول/آخر فتح
+     * وعدد الفتحات — على الجهاز بس. الفتح ما بيستناش أي إرسال، والفشل بيسكت.
+     */
+    noteDeviceOpen();
     let stopped = false;
     const run = async (tries: number) => {
       if (stopped) return;

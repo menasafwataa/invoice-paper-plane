@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { ChevronLeft, Trophy } from "lucide-react";
@@ -59,7 +60,15 @@ export const Route = createFileRoute("/_authenticated/profit-rank")({
       qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso(deps.range, new Date(), deps.from && deps.to ? { from: deps.from, to: deps.to } : null))),
       qc.ensureQueryData(productsQuery()),
     ]),
-  component: ProfitRankPage,
+  /**
+   * **بوابة الصلاحية** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت مفتوحة لأي حد داخل الحساب. كشف الصلاحيات
+   * بيقول «مقفول» على الشاشة دي، فلازم تكون مقفولة فعلاً — وإلا الكشف بيوعد بحاجة البرنامج ما بيعملهاش.
+   */
+  component: () => (
+    <PermissionGate permission="profits">
+      <ProfitRankPage />
+    </PermissionGate>
+  ),
 });
 
 function ProfitRankPage() {

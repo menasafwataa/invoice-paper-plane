@@ -11,6 +11,7 @@ import { readWrites, type QueuedWrite } from "@/lib/write-queue";
 import { queuedCountMovements, queuedTransferMovements } from "@/lib/local-ledger";
 import { activeCompanyId } from "@/lib/scope";
 import { isLocalOnly } from "@/lib/local-only";
+import { mergeVoucherNumbers, readVoucherNumbers } from "@/lib/voucher-numbers";
 import { applySavedStockAfterCounts } from "@/lib/stock-onhand";
 import { countTimesOf } from "@/lib/stock-count-times";
 import { deriveInvoiceMovements } from "@/lib/stock-movements-derive";
@@ -722,6 +723,8 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
      * والحساب فاضي. المفتاح ده هو اللي بيخلّي الاسترجاع يعرف إنه في حساب تاني فيعيد الترقيم.
      */
     account_id: await currentAccountId(),
+    // أرقام السندات بتمشي مع أي نسخة، من السيرفر أو من الجهاز.
+    voucher_numbers: readVoucherNumbers(activeCompanyId() ?? "device"),
     /**
      * **أي شركة** (٢٠ ديسمبر ٢٠٢٦): النسخة بتتاخد من الشركة النشطة بس (RLS على `my_company_id()`)،
      * والاسترجاع بيرجع في الشركة النشطة وقت الاسترجاع. مستخدم عنده أكتر من شركة لو نقل الملف بينهم
@@ -1202,6 +1205,11 @@ export async function buildDeviceBackup(
     // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
     ...(pendingUnread ? { pending_unread: true } : {}),
     source: "device",
+    /**
+     * **أرقام السندات** (٢٤ ديسمبر ٢٠٢٦): الرقم بيتولّد على الجهاز، فلو ما مشيش مع النسخة، السند
+     * اللي اترجع على جهاز جديد بياخد رقم تاني والورق اللي طلع قبل كده ما بقاش له مقابل.
+     */
+    voucher_numbers: readVoucherNumbers(activeCompanyId() ?? "device"),
     lines: {
       source: linesRows ? "device" : "none",
       at: linesMirror?.savedAt ? new Date(linesMirror.savedAt).toISOString() : null,
@@ -2308,6 +2316,18 @@ export async function restoreBackup(
   opts: { proceedWithoutVoucherCheck?: boolean } = {},
 ): Promise<RestoreResult> {
   await refuseMissingIds(file as Record<string, unknown>);
+  /**
+   * **أرقام السندات بترجع مع الاسترجاع** (٢٤ ديسمبر ٢٠٢٦): الرقم جزء من السند — ورقة اطُبعت برقم
+   * لازم تلاقي سندها بنفس الرقم على الجهاز الجديد. الدمج بيحترم اللي على الجهاز (سند ليه رقم ما
+   * بيتغيّرش) وبياخد أعلى عدّاد، فالرقم اللي بعده ما يعيدش رقم اتطبع.
+   *
+   * **قبل الرجوع المحلي**: الوضع المحلي بيرجع بدري (`restoreLocally`)، فأرقام السندات لازم تندمج
+   * قبله وإلا ما تندمجش خالص في النسخة اللي مالهاش سيرفر.
+   */
+  const savedNumbers = (file as { _meta?: { voucher_numbers?: unknown } })["_meta"]?.voucher_numbers;
+  if (savedNumbers && typeof savedNumbers === "object") {
+    mergeVoucherNumbers(activeCompanyId() ?? "device", savedNumbers as never);
+  }
   /**
    * **محلي بالكامل: الاسترجاع بيكتب على الجهاز** — مفيش نداء سيرفر، ومفيش Guard بيرمي في نص الطريق.
    */

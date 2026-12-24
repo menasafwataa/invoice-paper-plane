@@ -37,6 +37,7 @@ import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authen
 import { Route as AuthenticatedOrdersRouteImport } from './routes/_authenticated/orders'
 import { Route as AuthenticatedPartiesRouteImport } from './routes/_authenticated/parties'
 import { Route as AuthenticatedPaymentsRouteImport } from './routes/_authenticated/payments'
+import { Route as AuthenticatedPermissionReportRouteImport } from './routes/_authenticated/permission-report'
 import { Route as AuthenticatedPermissionsRouteImport } from './routes/_authenticated/permissions'
 import { Route as AuthenticatedPriceListsRouteImport } from './routes/_authenticated/price-lists'
 import { Route as AuthenticatedPricingRouteImport } from './routes/_authenticated/pricing'
@@ -202,6 +203,12 @@ const AuthenticatedPaymentsRoute = AuthenticatedPaymentsRouteImport.update({
   path: '/payments',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPermissionReportRoute =
+  AuthenticatedPermissionReportRouteImport.update({
+    id: '/permission-report',
+    path: '/permission-report',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedPermissionsRoute =
   AuthenticatedPermissionsRouteImport.update({
     id: '/permissions',
@@ -324,6 +331,7 @@ export interface FileRoutesByFullPath {
   '/orders': typeof AuthenticatedOrdersRoute
   '/parties': typeof AuthenticatedPartiesRoute
   '/payments': typeof AuthenticatedPaymentsRoute
+  '/permission-report': typeof AuthenticatedPermissionReportRoute
   '/permissions': typeof AuthenticatedPermissionsRoute
   '/price-lists': typeof AuthenticatedPriceListsRoute
   '/pricing': typeof AuthenticatedPricingRoute
@@ -370,6 +378,7 @@ export interface FileRoutesByTo {
   '/orders': typeof AuthenticatedOrdersRoute
   '/parties': typeof AuthenticatedPartiesRoute
   '/payments': typeof AuthenticatedPaymentsRoute
+  '/permission-report': typeof AuthenticatedPermissionReportRoute
   '/permissions': typeof AuthenticatedPermissionsRoute
   '/price-lists': typeof AuthenticatedPriceListsRoute
   '/pricing': typeof AuthenticatedPricingRoute
@@ -419,6 +428,7 @@ export interface FileRoutesById {
   '/_authenticated/orders': typeof AuthenticatedOrdersRoute
   '/_authenticated/parties': typeof AuthenticatedPartiesRoute
   '/_authenticated/payments': typeof AuthenticatedPaymentsRoute
+  '/_authenticated/permission-report': typeof AuthenticatedPermissionReportRoute
   '/_authenticated/permissions': typeof AuthenticatedPermissionsRoute
   '/_authenticated/price-lists': typeof AuthenticatedPriceListsRoute
   '/_authenticated/pricing': typeof AuthenticatedPricingRoute
@@ -469,6 +479,7 @@ export interface FileRouteTypes {
     | '/orders'
     | '/parties'
     | '/payments'
+    | '/permission-report'
     | '/permissions'
     | '/price-lists'
     | '/pricing'
@@ -515,6 +526,7 @@ export interface FileRouteTypes {
     | '/orders'
     | '/parties'
     | '/payments'
+    | '/permission-report'
     | '/permissions'
     | '/price-lists'
     | '/pricing'
@@ -563,6 +575,7 @@ export interface FileRouteTypes {
     | '/_authenticated/orders'
     | '/_authenticated/parties'
     | '/_authenticated/payments'
+    | '/_authenticated/permission-report'
     | '/_authenticated/permissions'
     | '/_authenticated/price-lists'
     | '/_authenticated/pricing'
@@ -790,6 +803,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPaymentsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/permission-report': {
+      id: '/_authenticated/permission-report'
+      path: '/permission-report'
+      fullPath: '/permission-report'
+      preLoaderRoute: typeof AuthenticatedPermissionReportRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/permissions': {
       id: '/_authenticated/permissions'
       path: '/permissions'
@@ -943,6 +963,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedOrdersRoute: typeof AuthenticatedOrdersRoute
   AuthenticatedPartiesRoute: typeof AuthenticatedPartiesRoute
   AuthenticatedPaymentsRoute: typeof AuthenticatedPaymentsRoute
+  AuthenticatedPermissionReportRoute: typeof AuthenticatedPermissionReportRoute
   AuthenticatedPermissionsRoute: typeof AuthenticatedPermissionsRoute
   AuthenticatedPriceListsRoute: typeof AuthenticatedPriceListsRoute
   AuthenticatedPricingRoute: typeof AuthenticatedPricingRoute
@@ -987,6 +1008,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedOrdersRoute: AuthenticatedOrdersRoute,
   AuthenticatedPartiesRoute: AuthenticatedPartiesRoute,
   AuthenticatedPaymentsRoute: AuthenticatedPaymentsRoute,
+  AuthenticatedPermissionReportRoute: AuthenticatedPermissionReportRoute,
   AuthenticatedPermissionsRoute: AuthenticatedPermissionsRoute,
   AuthenticatedPriceListsRoute: AuthenticatedPriceListsRoute,
   AuthenticatedPricingRoute: AuthenticatedPricingRoute,

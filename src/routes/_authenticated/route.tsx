@@ -26,6 +26,8 @@ import { PendingScreen } from "@/components/app/PendingScreen";
 import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { ConfirmHost } from "@/components/app/ask-confirm";
 import { Onboarding, markOnboardingSeen, onboardingDone } from "@/components/app/Onboarding";
+import { FirstOpen } from "@/components/app/FirstOpen";
+import { firstOpenDone } from "@/lib/first-open";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { applyImportedLinesOnce } from "@/lib/imported-lines";
@@ -503,6 +505,25 @@ function AppLayout() {
   const unlockKey = `pin-unlocked:${user.id}`;
   const [unlocked, setUnlocked] = useState<boolean | null>(null);
   const [showOnboarding, setShowOnboarding] = useState(false);
+  /**
+   * **أول فتح** (٢٤ ديسمبر ٢٠٢٦): الاسم والرقم قبل أي حاجة تانية — قبل شاشة التعريف، لأن الاسم
+   * بيروح على الورق. الاتنين على الجهاز بس، والشاشة بتقفل لوحدها بعد الحفظ.
+   */
+  const [showFirstOpen, setShowFirstOpen] = useState(false);
+  /**
+   * **التعريف مرة واحدة، وأول فتح مرة واحدة** (٢٤ ديسمبر ٢٠٢٦): «شافه مرة واحدة» معناها مرة واحدة
+   * بالظبط — التسجيل بيحصل وقت **العرض**، فلو المستخدم قفل التطبيق قبل ما يدوس «تخطي» ما يرجعش
+   * تاني. وأول فتح (الاسم والرقم) بيتعرض قبل شاشة التعريف لأن الاسم بيروح على الورق.
+   */
+  useEffect(() => {
+    if (!onboardingDone()) {
+      markOnboardingSeen();
+      setShowOnboarding(true);
+    } else {
+      setShowOnboarding(false);
+    }
+    setShowFirstOpen(!firstOpenDone(user.id));
+  }, [user.id]);
   // التنبيهات عائمة، فالمحتوى بياخد مسافة سفلية وقت ظهورها بدل ما تتغطى سطر منه.
   const lastActive = useRef(Date.now());
   const hasPin = !!settings?.app_pin_hash;
@@ -510,14 +531,6 @@ function AppLayout() {
 
   useEffect(() => {
     setUnlocked(sessionStorage.getItem(unlockKey) === "1");
-    // ٢٣ ديسمبر ٢٠٢٦: «شافه مرة واحدة» معناها مرة واحدة بالظبط — التسجيل بيحصل وقت **العرض**،
-    // فلو المستخدم قفل التطبيق أو اتقلب لصفحة تانية قبل ما يدوس «تخطي»، ما يرجعش تاني.
-    if (!onboardingDone()) {
-      markOnboardingSeen();
-      setShowOnboarding(true);
-    } else {
-      setShowOnboarding(false);
-    }
   }, [unlockKey]);
 
   /**
@@ -1344,6 +1357,7 @@ function AppLayout() {
         <Outlet />
       </main>
       {showTabs && <BottomNav />}
+      {showFirstOpen && <FirstOpen userId={user.id} onDone={() => setShowFirstOpen(false)} />}
       {showOnboarding && <Onboarding onDone={() => setShowOnboarding(false)} />}
       <ConfirmHost />
       <PendingWritesDialog

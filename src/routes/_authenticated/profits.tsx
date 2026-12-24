@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { shopName } from "@/lib/share";
+import { PermissionGate } from "@/components/app/NotAllowed";
 import { cairoDay } from "@/lib/cairo-time";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
@@ -47,7 +48,15 @@ export const Route = createFileRoute("/_authenticated/profits")({
       qc.ensureQueryData(productsQuery()),
       qc.ensureQueryData(settingsQuery()),
     ]),
-  component: ProfitsPage,
+  /**
+   * **بوابة الصلاحية** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت مفتوحة لأي حد داخل الحساب. كشف الصلاحيات
+   * بيقول «مقفول» على الشاشة دي، فلازم تكون مقفولة فعلاً — وإلا الكشف بيوعد بحاجة البرنامج ما بيعملهاش.
+   */
+  component: () => (
+    <PermissionGate permission="profits">
+      <ProfitsPage />
+    </PermissionGate>
+  ),
 });
 
 function ProfitsPage() {
