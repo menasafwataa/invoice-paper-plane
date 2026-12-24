@@ -134,7 +134,7 @@ import {
 import { mergeAddedLine } from "@/lib/invoice-lines";
 import { applyPendingItemWrites, applyPriceWrite, applyQtyWrite } from "@/lib/item-writes";
 import { saveActionFor } from "@/lib/invoice-save-button";
-import { seedReturnLines } from "@/lib/return-lines";
+import { seedDecision, seedReturnLines } from "@/lib/return-lines";
 import { REQUIRE_RETURN_PRICE, firstLineMissingPrice } from "@/lib/return-price-required";
 import { refundPlan, cashRefundBlockReason } from "@/lib/return-refund";
 import { repriceUntouchedLines } from "@/lib/invoice-reprice";
@@ -868,13 +868,18 @@ function NewInvoice() {
    */
   const itemsNow = useRef(items);
   itemsNow.current = items;
-  const filledFromSource = useRef(!return_of || Boolean(source));
+  /**
+   * **التعمير بيفضل يحاول** (٢٤ ديسمبر ٢٠٢٦، vc271): قبل كده أول محاولة كانت بتقفل الباب — لو أول
+   * نسخة من الفاتورة الأصلية وصلت بلا بنود، الشاشة تفضل فاضية حتى بعد ما البنود توصل. دلوقتي القرار
+   * في `seedDecision`: «استنى» لما مفيش بنود، «سيبها» لو فيها شغل بإيده، و«عمّر» لو لسه فاضية أو
+   * لسه زي ما عمرناها — ويعيد التعمير لو نسخة أوفى (بنود أكتر) وصلت.
+   */
+  const seededLines = useRef<InvoiceItem[] | null>(null);
   useEffect(() => {
-    if (!source || filledFromSource.current) return;
-    filledFromSource.current = true;
-    if (itemsNow.current.length > 0) return;
+    if (!source) return;
     const lines = seedReturnLines(source, returnable, freezeCost);
-    if (lines.length === 0) return;
+    if (seedDecision(itemsNow.current, seededLines.current, lines) !== "seed") return;
+    seededLines.current = lines;
     setItems(lines);
     // Nothing was typed here: a draft the original invoice filled is not work he can lose.
     const settle = setTimeout(() => {
@@ -882,7 +887,7 @@ function NewInvoice() {
     }, 0);
     return () => clearTimeout(settle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source]);
+  }, [source, returnable]);
   const [productSearch, setProductSearch] = useState("");
   const searchRef = useRef<HTMLInputElement | null>(null);
   const qtyRef = useRef<HTMLInputElement | null>(null);

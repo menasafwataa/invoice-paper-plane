@@ -66,3 +66,37 @@ export function seedReturnLines(
     .filter((i) => i.qty > 0)
     .map((i) => ({ ...i, total: lineTotal(i.qty, i.price, i.discount ?? 0) }));
 }
+
+/**
+ * **قرار تعمير شاشة المرتجع من الفاتورة الأصلية** (٢٤ ديسمبر ٢٠٢٦، vc271).
+ *
+ * الإفكت كان بيقفل الباب من أول محاولة: لو أول نسخة من الفاتورة وصلت **بلا بنود** (لسه بتتقري، أو
+ * نسخة قديمة على الجهاز، أو استيراد)، كان بيسجّل إنه حاول وخلاص — والفاتورة الكاملة توصل بعدها
+ * والشاشة تفضل فاضية للأبد.
+ *
+ * القاعدة: `wait` معناها «لسه مفيش بنود، جرّب تاني لما يوصل مصدر أوفى»، و`keep` معناها «الشاشة فيها
+ * شغل بإيده — ما نلمسوش»، و`seed` معناها «عمّرها».
+ */
+export type SeedDecision = "seed" | "wait" | "keep";
+
+const sameLines = (a: InvoiceItem[], b: InvoiceItem[]): boolean =>
+  a.length === b.length &&
+  a.every(
+    (it, i) =>
+      (it.product_id ?? null) === (b[i]?.product_id ?? null) &&
+      Number(it.qty) === Number(b[i]?.qty) &&
+      Number(it.price) === Number(b[i]?.price) &&
+      (Number(it.discount) || 0) === (Number(b[i]?.discount) || 0),
+  );
+
+export function seedDecision(
+  current: InvoiceItem[],
+  seeded: InvoiceItem[] | null,
+  lines: InvoiceItem[],
+): SeedDecision {
+  const untouched = current.length === 0 || (seeded !== null && sameLines(current, seeded));
+  if (!untouched) return "keep";
+  if (lines.length === 0) return "wait";
+  if (current.length > 0 && sameLines(current, lines)) return "keep";
+  return "seed";
+}
