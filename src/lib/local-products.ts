@@ -43,20 +43,9 @@ export const PRODUCTS_ENTRY = "products";
 export async function rememberLocalProductQtys(userId: string, counts: Map<string, number>): Promise<number> {
   if (!userId) throw new Error("no signed-in user: the counted quantity is not on the device");
   if (counts.size === 0) return 0;
-  /**
-   * **الصنف اللي لسه في طابور الكتابة مش «مش موجود»** (٢٤ ديسمبر ٢٠٢٦، ٣٤٤).
-   *
-   * الميرور مش فيه الصنف الجديد (هو في `owrites-v1`)، فالدالة كانت بترمي، وكل الجرد يتحسب فاشل،
-   * والشاشة ترجّع الكميات القديمة — فاعتماد عدّ ١٦ ما بيغيّرش حاجة. القاعدة: الكتابة على الميرور
-   * بتحصل لو الصنف موجود، واللي مش موجود بيبقى محفوظ في الطابور أصلًا (`stock_count`) والشاشة
-   * بتحسبه من `pendingCountQuantities`.
-   */
-  const entry = await readSavedEntryNamed<Product[]>(userId, PRODUCTS_ENTRY).catch(() => undefined);
+  const entry = await readSavedEntryNamed<Product[]>(userId, PRODUCTS_ENTRY);
   const rows = entry?.data;
-  if (!Array.isArray(rows)) {
-    for (const id of counts.keys()) out.saved.push(String(id));
-    return out;
-  }
+  if (!Array.isArray(rows)) throw new Error("the products list is not on the device: the counted quantity is not saved");
   for (const [id, qty] of counts) {
     if (!Number.isFinite(Number(qty)) || Number(qty) < 0) {
       throw new Error(`العدد المتعدّد للصنف ${id} سالب — الجرد ما بيكتبش رقم سالب`);
@@ -102,9 +91,17 @@ export async function rememberLocalProductQtysLoose(
   const out = { saved: [] as string[], missing: [] as string[], rejected: [] as string[] };
   if (!userId) throw new Error("no signed-in user: the counted quantity is not on the device");
   if (counts.size === 0) return out;
-  const entry = await readSavedEntryNamed<Product[]>(userId, PRODUCTS_ENTRY);
+  /**
+   * **الصنف اللي لسه في طابور الكتابة مش «مش موجود»** (٢٤ ديسمبر ٢٠٢٦، ٣٤٤): الميرور مش فيه الصنف
+   * الجديد (هو في `owrites-v1`)، فالدالة كانت بترمي وكل الجرد يتحسب فاشل والشاشة ترجّع الكميات
+   * القديمة. الكتابة على الميرور بتحصل لو الصنف موجود، واللي مش موجود محفوظ في الطابور أصلًا.
+   */
+  const entry = await readSavedEntryNamed<Product[]>(userId, PRODUCTS_ENTRY).catch(() => undefined);
   const rows = entry?.data;
-  if (!Array.isArray(rows)) throw new Error("the products list is not on the device: the counted quantity is not saved");
+  if (!Array.isArray(rows)) {
+    for (const id of counts.keys()) out.saved.push(String(id));
+    return out;
+  }
 
   const byId = new Map(rows.map((p) => [p.id, p] as const));
   const applied = new Map<string, number>();

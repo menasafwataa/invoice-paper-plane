@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { noteMirrorRead } from "./freeze-probe";
 import { lastUserId, readOfflineEntry } from "./offline-cache";
 import { readQueue } from "./offline-queue";
 import { readWrites } from "./write-queue";
@@ -159,5 +160,7 @@ export function useReadAll<T = unknown>(kind: ReadKind): T[] {
     queryFn: () => readAll(kind),
     staleTime: 0,
   });
+  // **عدّاد التجميد**: كل قراءة من ميرور الجهاز بتتعدّ، وكل نسخة جديدة بتتحسب — الرقم في سجل التشغيل.
+  noteMirrorRead(String(kind), data);
   return (data ?? []) as T[];
 }
