@@ -770,6 +770,38 @@ function NewInvoice() {
     return () => clearTimeout(settle);
   }, [ordering, products]);
   /**
+   * **التحويل من عرض سعر بيفتح فاضي** (٢٤ ديسمبر ٢٠٢٦، من قياس المراجع): عرض السعر بييجي من
+   * `quotationsQuery` بعد الرندر الأول، و`useState` بيقرا `quoting` وقتها وهو `null` — فالشاشة تفتح
+   * «فاتورة بيع» بلا عميل ولا أصناف وإجمالي صفر. نفس اللي بيحصل مع الطلبية، وليها إفكت فوق.
+   * الإفكت ده بيملّي الفورم لما العرض يوصل، وبس لو لسه فاضي (ما كتبش حاجة بنفسه).
+   */
+  const filledFromQuote = useRef(Boolean(quoting));
+  useEffect(() => {
+    if (!quoting || filledFromQuote.current) return;
+    filledFromQuote.current = true;
+    const lines = (quoting.items ?? []).map((i) => {
+      const item = i.product_id ? products.find((p) => p.id === i.product_id) : undefined;
+      const factor =
+        Number(i.unit_factor) > 1 ? Number(i.unit_factor) : unitFactorFor(item, i.unit);
+      return {
+        product_id: i.product_id,
+        product_name: i.product_name,
+        unit: i.unit,
+        qty: Number(i.qty),
+        price: Number(i.price),
+        discount: Number(i.discount) || 0,
+        unit_factor: factor,
+        total: lineTotal(Number(i.qty), Number(i.price), Number(i.discount) || 0),
+      } as InvoiceItem;
+    });
+    setItems((current) => (current.length ? current : lines));
+    const q = quoting as unknown as { party_id?: string | null; party_name?: string | null };
+    setPartyName((current) => current || q.party_name || "");
+    setPartyId((current) => current ?? q.party_id ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quoting, products]);
+
+  /**
    * **الفاتورة بتوصل بعد الرندر الأول في الوضع المحلي** (٢٠ ديسمبر ٢٠٢٦): الـ`useState` بيبني الفورم
    * مرة واحدة، فلو `editing` كان null ساعتها الفورم بيفضل فاضي (عميل فاضي، بنود فاضية، إجمالي ٠) على
    * فاتورة حقيقية — والحفظ كان ممكن يمسحها. الفورم بيتبني تاني لما الفاتورة توصل، وبس لو المستخدم
