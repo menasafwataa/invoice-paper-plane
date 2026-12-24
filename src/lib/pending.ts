@@ -1980,6 +1980,9 @@ export function usePendingProducts(): PendingProduct[] {
   return useMemo(() => pendingAsProducts(writes), [writes]);
 }
 
+/** مصفوفة فاضية واحدة للكل — مرجع ثابت عشان الميموهات ما تفقدش قيمتها كل رندر. */
+const EMPTY_INVOICES: Invoice[] = [];
+
 export function useProductsWithPending(): Product[] {
   const { data } = useSuspenseQuery(productsQuery());
   const queue = usePendingQueue();
@@ -2025,7 +2028,12 @@ export function useProductsWithPending(): Product[] {
    * اتزامن مش في الميرور، فبناخد قايمة السيرفر زي ما هي لما الجهاز ما يكونش عنده حاجة.
    */
   const serverInvoicesForStock = useQuery(invoicesQuery());
-  const baseInvoices = deviceInvoices.length > 0 ? deviceInvoices : ((serverInvoicesForStock.data ?? []) as Invoice[]);
+  /**
+   * **مصفوفة فاضية ثابتة، مش `?? []`** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٨): `?? []` بيعمل مصفوفة جديدة كل
+   * رندر لما السيرفر لسه ما ردّش، فمرجع `baseInvoices` بيتغيّر → `savedInvoices` → `everRecorded`
+   * بيتحسبوا من الأول في كل ضغطة حرف (٣١ مللي × ٧٠ ألف بند على بيانات مينا).
+   */
+  const baseInvoices = deviceInvoices.length > 0 ? deviceInvoices : (serverInvoicesForStock.data ?? EMPTY_INVOICES);
   /**
    * **كل مستند على الجهاز، حتى اللي اتعلّم «اتبعت»** (٢٤ ديسمبر ٢٠٢٦، ٣٣٩): الطابور بيفضل شايل
    * الفاتورة، و`pendingAsInvoices` بتستثني اللي `invoiceSent`، ولو الفاتورة دي مش في ميرور الجهاز
