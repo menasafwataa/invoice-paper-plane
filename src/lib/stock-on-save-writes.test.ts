@@ -28,12 +28,14 @@ function storedOps(): Array<{ op: string; args: { id?: string | null; qtyBefore?
 describe("حفظ فاتورة بيع ٢ على صنف ٢٠", () => {
   it("بيكتب عملية product بـ qty 18 و qtyBefore 20 في owrites-v1", async () => {
     localStorage.clear();
+    // **جلسة على الجهاز**: `writeOrQueue` بيرجع من غير ما يكتب لو مفيش مستخدم مسجّل.
+    localStorage.setItem("sb-test-auth-token", JSON.stringify({ access_token: "t", refresh_token: "r", user: { id: UID } }));
     localStorage.setItem(`owrites-v1:${UID}`, JSON.stringify([]));
     const qc = new QueryClient();
     qc.setQueryData(["products"], [product]);
     applyInvoiceStockToDevice(qc, invoice, items);
     // الكتابة في الطابور غير متزامنة (writeOrQueue) — بنستنى دورة واحدة.
-    await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 300));
     const ops = storedOps();
     const qtyOps = ops.filter((o) => o.op === "product" && o.args.id === "p1");
     console.log("ops:", JSON.stringify(qtyOps.map((o) => ({ op: o.op, id: o.args.id, qtyBefore: o.args.qtyBefore, qty: o.args.payload?.qty }))));
