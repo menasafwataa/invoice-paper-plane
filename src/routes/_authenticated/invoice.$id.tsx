@@ -20,7 +20,8 @@ import { FULL_HISTORY_DAYS, LINES_WINDOW_DAYS, warmLinesMirror } from "@/lib/dat
 const MIRROR_MONTHS = Math.max(1, Math.round(LINES_WINDOW_DAYS / 30));
 import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
 import { copyAsOf } from "@/lib/paper-balance";
-import { balanceGapFor, paperAccountFor, paperPaymentsFor, partyRowsKnown } from "@/lib/paper-account";
+import { balanceGapFor, openingForPaper, paperAccountFor, paperPaymentsFor, partyRowsKnown } from "@/lib/paper-account";
+import { readPendingOpenings } from "@/lib/pending-opening";
 import { refundLineOf } from "@/lib/return-refund";
 import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -683,7 +684,8 @@ function InvoiceDetail() {
           ? paperAccountFor({
           invoice: inv,
           partyType: side,
-          openingBalance: Number(p.opening_balance) || 0,
+          // الافتتاحي المحلي (لسه ما اتبعتش) الأول، وإلا صف الطرف — عيب ٣٤٧.
+          openingBalance: openingForPaper(p.opening_balance, readPendingOpenings(storedUserId() ?? "").get(p.id)),
           invoices: invs,
           // His own receipts when they answered, else the company-wide list on the device, else
           // «الرصيد غير متاح». Never the invoices alone.

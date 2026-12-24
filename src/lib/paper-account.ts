@@ -31,6 +31,20 @@ export interface PaperAccountSources {
  *    balance list was not. The balance is computable from the rows the device already holds; asking
  *    for a list the paper does not need is what left a hole in the sheet (Mena, 14 December 2026).
  */
+/**
+ * **الافتتاحي اللي على الجهاز ولسه ما اتبعتش** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٤٧): رصيد العميل الافتتاحي
+ * بيتكتب في مخزن محلي (`pending-opening`) قبل ما ينزل في صف الطرف، والشاشات بتقراه
+ * (`displayedBalance`) — والورق كان بياخد `p.opening_balance` الخام (صفر)، ففاتورة عميل افتتاحي ٥٠٠
+ * كانت تطبع «الحساب السابق ٣٠» والكشف يقول ٥٣٠. رقم واحد: المحلي لو موجود، وإلا الصف.
+ */
+export function openingForPaper(
+  rowOpening: number | string | null | undefined,
+  pendingOpening: number | undefined,
+): number {
+  if (pendingOpening !== undefined && Number.isFinite(Number(pendingOpening))) return Number(pendingOpening);
+  return Number(rowOpening) || 0;
+}
+
 export function paperAccountFor(sources: PaperAccountSources): InvoiceBalance | null {
   const { invoice } = sources;
   if (!invoice.party_id) {

@@ -93,7 +93,8 @@ import {
   warehousesQuery,
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
-import { paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
+import { openingForPaper, paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
+import { readPendingOpenings } from "@/lib/pending-opening";
 import type { Payment } from "@/lib/types";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { matchParties, nearPartyMatches, partyIndex, normalizeArabicName } from "@/lib/party-search";
@@ -2434,7 +2435,7 @@ function NewInvoice() {
         const known = paperAccountFor({
           invoice: inv,
           partyType: side,
-          openingBalance: Number(match.opening_balance) || 0,
+          openingBalance: openingForPaper(match.opening_balance, readPendingOpenings(storedUserId() ?? "").get(match.id)),
           invoices: hisInvoices ?? [],
           payments: hisPayments ?? [],
         });
@@ -2486,7 +2487,7 @@ function NewInvoice() {
       const bal = paperAccountFor({
         invoice: inv,
         partyType: side,
-        openingBalance: Number(party.opening_balance) || 0,
+        openingBalance: openingForPaper(party.opening_balance, readPendingOpenings(storedUserId() ?? "").get(party.id)),
         invoices: invs,
         payments: paysKnown,
       });
