@@ -196,6 +196,7 @@ import {
   usePendingPayments,
   usePendingWrites,
   useProductsWithPending,
+  useStockFiguresPending,
   useWarehousesWithPending,
   pendingAsOrders,
   pendingAsQuotations,
@@ -383,6 +384,8 @@ function NewInvoice() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const products = useProductsWithPending();
+  /** المخزون لسه بيتحمّل؟ الشاشة تقولها بالكلام بدل «متوفر: ٠» على كل صنف (عيب ٣٥٩). */
+  const stockPending = useStockFiguresPending();
   // None of the draft's lists suspends. A phone that has not finished downloading them yet is a
   // phone that has to open the draft anyway: the customer name, the items and the paper are made
   // from what is here, and an empty promotion or quotation list costs a suggestion, not the screen.
@@ -4056,6 +4059,10 @@ function NewInvoice() {
                           الجهاز بيبان «مش محمّل»، مش 0 — صفر سعر معناه بيع بخسارة. */}
                       {branchView.filtering ? (
                         stockText(p, branchView, branchStock)
+                      ) : stockPending ? (
+                        // **مش صفر** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٩): الرقم لسه بيتحمّل — «متوفر: ٠» على كل
+                        // صنف معناها «مفيش بضاعة» وهو عنده.
+                        t("المخزون لسه بيتحمّل")
                       ) : priceOrNull(p.qty) === null ? (
                         t("الكمية مش محمّلة")
                       ) : (

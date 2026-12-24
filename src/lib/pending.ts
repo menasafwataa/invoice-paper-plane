@@ -1983,6 +1983,25 @@ export function usePendingProducts(): PendingProduct[] {
 /** مصفوفة فاضية واحدة للكل — مرجع ثابت عشان الميموهات ما تفقدش قيمتها كل رندر. */
 const EMPTY_INVOICES: Invoice[] = [];
 
+/**
+ * **«متوفر: ٠» لما الرقم لسه ما وصلش** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٩).
+ *
+ * الأصناف كانت بتتعرض كلها «متوفر: ٠» في شاشة الفاتورة: الرصيد المعروض = المخزّن + حركة المستندات،
+ * ولما مستندات الجهاز تكون فاضية وقايمة السيرفر لسه بتتحمّل، الحساب بيرجع صفر لكل صنف — رقم كدبة
+ * معناه «مفيش بضاعة»، واللي بيقراه يطلب شراء أو يبيع وهو مش عارف.
+ *
+ * الدالة دي بتقول «لسه بيتحمّل» بدل ما تقول صفر، والشاشة تكتبها بالكلام.
+ */
+export function stockFiguresPending(deviceInvoiceCount: number, serverPending: boolean): boolean {
+  return deviceInvoiceCount === 0 && serverPending;
+}
+
+export function useStockFiguresPending(): boolean {
+  const deviceInvoices = useReadAll<Invoice>("invoices");
+  const serverInvoicesForStock = useQuery(invoicesQuery());
+  return stockFiguresPending(deviceInvoices.length, serverInvoicesForStock.isPending);
+}
+
 export function useProductsWithPending(): Product[] {
   const { data } = useSuspenseQuery(productsQuery());
   const queue = usePendingQueue();
