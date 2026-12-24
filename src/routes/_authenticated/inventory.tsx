@@ -228,8 +228,19 @@ function InventoryBody() {
     const changes = products.filter(
       (p) => counts[p.id] !== undefined && Math.abs(Number(counts[p.id]) - (storedQty.get(p.id) ?? Number(p.qty))) > 0.0001,
     );
+    /**
+     * **«مفيش فروق» ما يعنيش «مفيش جردة»** (٢٤ ديسمبر ٢٠٢٦، ٣٤٤): المراجع عدّ ١٦ على صنف ١٨ واعتمد،
+     * وما اتكتبش ولا صف — لا في الجردات ولا في الطابور — والرسالة قالت «مطابق». العدّ نفسه مستند:
+     * بيتسجّل في السجل والجردات حتى لو الفرق صفر، والرسالة بتقول الرقمين بدل كلمة مطمّنة.
+     */
     if (changes.length === 0) {
-      toast.success(t("العدّ مطابق للنظام — مفيش فروق"));
+      const countedIds = Object.keys(counts).filter((id) => counts[id] !== undefined);
+      traceStocktake("counts", `مفيش فروق · معدود ${countedIds.length} · ${countedIds.slice(0, 3).map((id) => `${id}: ${Number(counts[id])}`).join(" · ")}`);
+      toast.success(
+        countedIds.length === 0
+          ? t("مفيش كمية متعدّدة — اكتب العدّ الأول")
+          : t("العدّ مطابق للنظام — مفيش فروق ({n} صنف)", { n: String(countedIds.length) }),
+      );
       setStocktake(false);
       if (draftUser) clearStocktakeDraft(draftUser);
       countIds.current = new Map();
