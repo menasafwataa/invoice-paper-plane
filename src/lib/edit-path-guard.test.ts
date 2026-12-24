@@ -13,8 +13,14 @@ const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
 describe("شاشة الفاتورة: سطر الانتظار ما يعلّقش", () => {
   const src = read("src/routes/_authenticated/invoice.$id.tsx");
 
-  it("فيها مهلة ٢ ثانية قبل ما تقرر", () => {
-    expect(src).toContain("setTimeout(() => setReadTimedOut(true), 2000)");
+  /**
+   * **التست ده كان بيدوّر على كود اتشال** (٢٤ ديسمبر ٢٠٢٦): كان بيتأكد إن السطر فيه
+   * `setTimeout(() => setReadTimedOut(true), 2000)`، والمهلة اتنقلت لهوك `useReadTimeout` بعد ما
+   * السطر فضل معلّق مع مينا. السلوك نفسه متغطي في `read-timeout.test.ts`؛ اللي بيتأكد هنا إن
+   * الشاشة **بتستعمل** الهوك بمهلة ثانيتين — مش نص الكود الداخلي بتاعه.
+   */
+  it("بتستعمل مهلة القراءة (ثانيتين) من الهوك", () => {
+    expect(src).toContain("useReadTimeout(id, 2000)");
   });
 
   it("سطر الانتظار مشروط بالمهلة — بعدها الشاشة بتكمل باللي متاح", () => {
