@@ -1,4 +1,5 @@
 import { useReadTimeout } from "@/lib/read-timeout";
+import { INVOICE_LINES_PAGE, linesShownNote, visibleLines } from "@/lib/invoice-lines-page";
 import { downloadModeOn } from "@/lib/offline-cache";
 import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -243,6 +244,8 @@ function InvoiceDetail() {
    * الشاشة ما ترجعش للسطر ده أبدًا، وتعرض اللي في إيدها أو رسالة خطأ بزرار محاولة.
    */
   const readTimedOut = useReadTimeout(id, 2000);
+  // عدد السطور المعروضة على الشاشة (مش في الحساب ولا على الورق).
+  const [shownLines, setShownLines] = useState(INVOICE_LINES_PAGE);
   /**
    * التعديل المعلّق بيتطبق فوق اللي جاي من السيرفر كمان، مش على نسخة الجهاز بس. الجهاز ممكن ما يكونش
    * حامل نسخة محفوظة للفاتورة، وساعتها الشاشة كانت بترسم نسخة السيرفر القديمة وهي فوقها بتقول «نسخة
@@ -428,6 +431,19 @@ function InvoiceDetail() {
         <PageHeader back backTo="/invoices" title={t("فاتورة")} />
         {/* **مفيش شاشة تنزيل**: سطر واحد بيقول إن الفاتورة لسه بتتقرا، واللي حواليها بيفضل ظاهر. */}
         <p className="px-4 py-6 text-sm text-muted-foreground">{t("الفاتورة لسه بتتقرا من الجهاز…")}</p>
+        {/**
+         * **مفيش انتظار من غير مخرج** (٢٤ ديسمبر ٢٠٢٦، مينا وقف على السطر ده): السطر لوحده معناه
+         * إنه لو المؤقّت ما اشتغلش لأي سبب، مفيش أي حاجة يدوسها. الزرار موجود من أول ثانية.
+         */}
+        <div className="px-4 pb-6">
+          <button
+            type="button"
+            className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold"
+            onClick={() => void invoiceRead.refetch()}
+          >
+            {t("جرّب تقراها تاني")}
+          </button>
+        </div>
       </div>
     );
   }
@@ -441,7 +457,16 @@ function InvoiceDetail() {
       <div>
         <PageHeader back backTo="/invoices" title={t("فاتورة")} />
         <EmptyState>{t("الفاتورة مش موجودة على الجهاز")}</EmptyState>
-        <div className="text-center"><Link to="/invoices" className="text-primary">{t("كل الفواتير")}</Link></div>
+        <div className="space-y-2 text-center">
+          <button
+            type="button"
+            className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold"
+            onClick={() => void invoiceRead.refetch()}
+          >
+            {t("جرّب تقراها تاني")}
+          </button>
+          <div><Link to="/invoices" className="text-primary">{t("كل الفواتير")}</Link></div>
+        </div>
       </div>
     );
   }
@@ -855,7 +880,7 @@ function InvoiceDetail() {
         <p className="text-sm text-muted-foreground">{purchaseSide ? t("المورد") : t("العميل")}: {invoice.party_name || t("نقدي")}</p>
       </div>
       <div className="mt-3 space-y-2">
-        {items.map((it) => (
+        {visibleLines(items, shownLines).map((it) => (
           <div key={it.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1 truncate text-sm font-bold">
@@ -878,6 +903,20 @@ function InvoiceDetail() {
             <span className="font-bold"><Money value={it.total} settings={settings} /></span>
           </div>
         ))}
+        {/**
+         * **٦٠ ألف سطر مش بيتعرضوا كلهم في نفس اللحظة** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت بترسم سطر
+         * لكل بند، وفاتورة مستوردة بآلاف البنود بتقفل الموبايل (والشاشة تفضل فاضية). أول
+         * `INVOICE_LINES_PAGE` سطر بس، والباقي بزرار — والإجماليات لسه محسوبة من كل البنود.
+         */}
+        {linesShownNote(items.length, shownLines) && (
+          <button
+            type="button"
+            className="w-full rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold"
+            onClick={() => setShownLines(items.length)}
+          >
+            {linesShownNote(items.length, shownLines)}
+          </button>
+        )}
       </div>
       <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
         <Line label={t("الإجمالي الفرعي")} value={<Money value={invoice.subtotal} settings={settings} />} />
