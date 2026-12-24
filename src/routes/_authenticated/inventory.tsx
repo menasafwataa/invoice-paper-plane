@@ -383,7 +383,7 @@ function InventoryBody() {
     setStocktake(false);
     if (draftUser) clearStocktakeDraft(draftUser);
     countIds.current = new Map();
-    if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) وبيتحدّث لوحده", { n: arabicCount(changes.length, "صنف", "صنفين", "أصناف") }));
+    if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n}) وبيتحدّث لوحده", { n: arabicCount(changes.length, "صنف", "صنفين", "أصناف") }));
     else toast.success(t("تم اعتماد الجرد ({n})", { n: arabicCount(changes.length, "صنف", "صنفين", "أصناف") }));
   };
   const s = search.trim().toLowerCase();
@@ -880,7 +880,15 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
     // فيه جردات مسجّلة بالفعل، عشان جردة قديمة ما تضيعش لما الـ٣٠٠ سطر يطردوها.
     const seeded = seedFromTrace(readStocktakeTrace());
     const known = new Set(list.map((r) => r.id));
-    const missing = seeded.filter((r) => !known.has(r.id));
+    /**
+     * **جردة واحدة = سطر واحد** (٢٤ ديسمبر ٢٠٢٦): السجل المرمّم من التتبع بيدخل بمعرّف مختلف عن
+     * الجردة المسجّلة، فجرْدتين كانوا بيطلعوا **٣ سطور**. المطابقة بقت بالوقت كمان (أي سطرين
+     * فرقهم أقل من ٥ ثواني هو نفس الجردة).
+     */
+    const times = list.map((r) => Number(r.at) || 0);
+    const missing = seeded.filter(
+      (r) => !known.has(r.id) && !times.some((t) => Math.abs(t - (Number(r.at) || 0)) < 5_000),
+    );
     if (missing.length) {
       list = [...list, ...missing];
       writeStocktakeHistory(list);
