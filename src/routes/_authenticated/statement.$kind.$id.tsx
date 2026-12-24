@@ -800,8 +800,12 @@ function StatementBody() {
   const balCls = balanceTone(balance ?? 0, isSupplier ? "supplier" : "customer");
 
   return (
-    // pb-44: مساحة لشريط الرصيد الثابت + الشريط السفلي للبرنامج تحته (١٩ ديسمبر ٢٠٢٦).
-    <div className="pb-44">
+    /**
+     * **مساحة كافية لشريط الرصيد الثابت** (٢٤ ديسمبر ٢٠٢٦): `pb-44` (١٧٦ بكسل) كانت بتسيب زرار
+     * «عرض المزيد» تحت الشريط — فالقايمة تفضل مقطوعة عند ٥٠ حركة، والرقم فوق (من آخر حركة) يخالف
+     * آخر سطر ظاهر. الشريط ثابت على الشاشة، فلازم مساحة أكبر منه + شريط التنقل.
+     */
+    <div className="pb-56">
       <PageHeader
         back
         title={party.name}
@@ -865,7 +869,11 @@ function StatementBody() {
       {/* مكان التنبيه: تحت أزرار السند، مش فوقها — كان بيبان كأنه تحذير على زرار «سند قبض». */}
       {pendingHere.size > 0 && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 px-3 py-2 text-center text-xs font-bold text-warning-deep">
-          {t("فيه {n} مستند على الجهاز لسه ما اترفعش — الرقم شاملهم.", { n: String(pendingHere.size) })}
+          {/**
+           * **«لسه ما اترفعش» مش صح في برنامج محلي** (٢٤ ديسمبر ٢٠٢٤): المستند مش منتظر رفع، هو
+           * محفوظ على الجهاز. الكلام بقى يقول الحقيقة: المستندات على الجهاز والرقم شاملها.
+           */}
+          {t("فيه {n} مستند على الجهاز — الرقم شاملهم.", { n: String(pendingHere.size) })}
         </p>
       )}
       <div className="mt-2 grid grid-cols-3 gap-2">
@@ -898,6 +906,20 @@ function StatementBody() {
         <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">
           <span>{t("البيان")}</span><span>{t("الحركة")}</span><span className="w-20 text-end">{t("الرصيد")}</span>
         </div>
+        {/**
+         * **القايمة مقطوعة؟ تتقال، مش تتفهم غلط** (٢٤ ديسمبر ٢٠٢٦): الرقم فوق محسوب من آخر حركة في
+         * الكشف كله، والقايمة بتتعرض ٥٠ حركة في المرة. العميل كان يشوف آخر سطر ظاهر ٥٬١٩٢ وفوق
+         * ٥٬٣٤٦ ويحسبها غلطة. السطر ده بيقول الفرق منين.
+         */}
+        {screenRows.length > shownRows && (
+          <p className="border-b border-border bg-warning/10 px-3 py-2 text-[11px] font-semibold leading-relaxed text-warning-deep">
+            {t("الكشف فيه {total} حركة، ومعروض منها {shown} — فاضل {rest}. الرصيد فوق بيخص آخر حركة في الكشف كله.", {
+              total: String(screenRows.length),
+              shown: String(shownRows),
+              rest: String(screenRows.length - shownRows),
+            })}
+          </p>
+        )}
         {screenRows.slice(0, shownRows).map((r, i) => {
           const body = (
             <>
