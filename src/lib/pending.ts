@@ -948,6 +948,34 @@ export function applyQueuedVisitWrites(server: Visit[], writes: QueuedWrite[]): 
  * because it is read from the queue and not from the screen's own cache.
  */
 export function pendingAsStockMovements(writes: QueuedWrite[]): StockLog[] {
+  /**
+   * **الجرد حركة في السجل** (٢٤ ديسمبر ٢٠٢٦، ٣٤٤): صف الجرد بيتحفظ كـ`stock_count`، والدالة كانت
+   * بتحوّل `stock_movement` بس — فالجردة ما كانتش بتظهر كسطر، والسلسلة تحسب فرقها على الافتتاحي
+   * (بقى +18 بدل +20). كل عدّ بيدخل هنا كسطر «جرد» بالكمية اللي قبل واللي بعد.
+   */
+  const counts = writes
+    .filter((w): w is Extract<QueuedWrite, { op: "stock_count" }> => w.op === "stock_count")
+    .map((w) => {
+      const before = Number(w.args.base ?? 0) || 0;
+      const after = Number(w.args.qty ?? 0) || 0;
+      return {
+        id: w.clientId,
+        client_id: w.clientId,
+        product_id: w.args.id,
+        warehouse_id: w.args.warehouseId ?? null,
+        qty_before: before,
+        qty_after: after,
+        delta: Math.round((after - before) * 1000) / 1000,
+        kind: "count",
+        note: null,
+        reference: null,
+        created_at: new Date(w.createdAt).toISOString(),
+      } as unknown as StockLog;
+    });
+  return [...counts, ...pendingAsStockMovementsOf(writes)];
+}
+
+function pendingAsStockMovementsOf(writes: QueuedWrite[]): StockLog[] {
   return writes
     .filter((w) => w.op === "stock_movement")
     .map((w) => {

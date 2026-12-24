@@ -361,7 +361,7 @@ function InventoryBody() {
     if (draftUser) clearStocktakeDraft(draftUser);
     countIds.current = new Map();
     if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n} صنف) وبيتحدّث لوحده", { n: arabicCount(changes.length, "صنف", "صنفين", "أصناف") }));
-    else toast.success(t("تم اعتماد الجرد ({n} صنف)", { n: arabicCount(changes.length, "صنف", "صنفين", "أصناف") }));
+    else toast.success(t("تم اعتماد الجرد ({n})", { n: arabicCount(changes.length, "صنف", "صنفين", "أصناف") }));
   };
   const s = search.trim().toLowerCase();
   // البحث بالعربي بيتوحّد زي شاشة الأصناف: «شاى» بيلاقي «شاي»، «باميه» بيلاقي «بامية».
