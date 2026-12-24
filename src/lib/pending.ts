@@ -3,7 +3,7 @@ import { useDeviceInvoiceLines, useReadAll } from "./read-all";
 import { useCountTimes } from "./stock-count-times";
 import { applySavedStockAfterCounts } from "./stock-onhand";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { attachLinesToInvoices, categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
+import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
 import type { DocCounts, ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, writeQueuedRows, type QueuedWrite } from "./write-queue";
@@ -2002,6 +2002,31 @@ export function useStockFiguresPending(): boolean {
   return stockFiguresPending(deviceInvoices.length, serverInvoicesForStock.isPending);
 }
 
+/**
+ * **البنود اللي على الجهاز بلا سطور بتاخد سطورها من مخزن البنود، واللي عندها سطور بتفضل زي ما هي**
+ * (٢٤ ديسمبر ٢٠٢٦).
+ *
+ * `attachLinesToInvoices` بتكتب سطور المستند من المخزن و**بتفضّي اللي مش موجود فيه** — والفاتورة اللي
+ * اتولدت على الجهاز للتو (شراء ٥ حالًا) سطورها في صفها بس، لسه ما دخلتش مخزن البنود. لو استخدمناها
+ * زي ما هي، الشراء الجديد ياخد صفر حركة تاني — نفس العيب اللي بنصلحه. فالقاعدة هنا: سطور المستند لو
+ * موجودة، وإلا سطور المخزن.
+ */
+function withMirrorLines(rows: Invoice[], lines: InvoiceItem[]): Invoice[] {
+  const byInvoice = new Map<string, InvoiceItem[]>();
+  for (const it of lines) {
+    const key = it?.invoice_id;
+    if (!key) continue;
+    const bucket = byInvoice.get(key);
+    if (bucket) bucket.push(it);
+    else byInvoice.set(key, [it]);
+  }
+  return rows.map((r) => {
+    if (r?.invoice_items && r.invoice_items.length > 0) return r;
+    const own = byInvoice.get(r.id);
+    return own ? { ...r, invoice_items: own } : r;
+  });
+}
+
 export function useProductsWithPending(): Product[] {
   const { data } = useSuspenseQuery(productsQuery());
   const queue = usePendingQueue();
@@ -2068,7 +2093,7 @@ export function useProductsWithPending(): Product[] {
     if (deviceLines.length === 0) return rows;
     const missing = rows.some((r) => !(r?.invoice_items && r.invoice_items.length > 0));
     if (!missing) return rows;
-    return attachLinesToInvoices(rows, deviceLines, null);
+    return withMirrorLines(rows, deviceLines);
   }, [deviceInvoices, serverInvoicesForStock.data, deviceLines]);
   /**
    * **كل مستند على الجهاز، حتى اللي اتعلّم «اتبعت»** (٢٤ ديسمبر ٢٠٢٦، ٣٣٩): الطابور بيفضل شايل

@@ -38,6 +38,22 @@ const product = (id: string, qty: number): Product => ({ id, name: `صنف ${id}
 const purchase = (id: string, productId: string, qty: number, partyType = "supplier"): Invoice =>
   ({ id, number: id, invoice_type: "purchase", party_type: partyType, party_id: "s-1", party_name: "مورد", invoice_items: [item(productId, qty)], stock_applied: false, created_at: "2026-12-24T10:00:00.000Z" }) as unknown as Invoice;
 
+function withMirror(rows: Invoice[], lines: InvoiceItem[]): Invoice[] {
+  const byInvoice = new Map<string, InvoiceItem[]>();
+  for (const it of lines) {
+    const key = it?.invoice_id;
+    if (!key) continue;
+    const bucket = byInvoice.get(key);
+    if (bucket) bucket.push(it);
+    else byInvoice.set(key, [it]);
+  }
+  return rows.map((r) => {
+    if (r?.invoice_items && r.invoice_items.length > 0) return r;
+    const own = byInvoice.get(r.id);
+    return own ? { ...r, invoice_items: own } : r;
+  });
+}
+
 describe("السيناريوهات الخمسة لفاتورة الشراء", () => {
   it("١) شراء ٥ لصنف رصيده ٠ ← ٥", () => {
     const out = compose({ data: [product("p1", 0)], savedInvoices: [purchase("i1", "p1", 5)] });
@@ -86,5 +102,16 @@ describe("السيناريوهات الخمسة لفاتورة الشراء", ()
     // بعد الإصلاح: البنود بتتضم من مخزنها قبل الحساب.
     const withLines = attachLinesToInvoices([headOnly], lines, null);
     expect(compose({ data: [product("p1", 0)], savedInvoices: withLines }).get("p1")).toBe(5);
+  });
+
+  it("٨) الفاتورة اللي اتولدت للتو سطورها في صفها ومش في مخزن البنود بعد ← ٥ (مش صفر)", () => {
+    // نفس منطق الشاشة: السطور الموجودة في الصف بتفضل، والناقصة بس بتاخد من المخزن.
+    const fresh = purchase("i9", "p1", 5);
+    const serverRow = { ...purchase("i1", "p2", 3), invoice_items: [] } as unknown as Invoice;
+    const lines = [{ id: "l1", invoice_id: "i1", product_id: "p2", qty: 3, unit_factor: 1, price: 10, total: 30, discount: 0 }] as unknown as InvoiceItem[];
+    const merged = withMirror([fresh, serverRow], lines);
+    const out = compose({ data: [product("p1", 0), product("p2", 0)], savedInvoices: merged });
+    expect(out.get("p1")).toBe(5);
+    expect(out.get("p2")).toBe(3);
   });
 });
