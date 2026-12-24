@@ -12,7 +12,7 @@ import type { InvoiceItem, Product } from "./types";
  *
  * الفلاج ده مقفول: الرقم اللي على شاشته ما بيتغيّرش قبل موافقته.
  */
-export const APPLY_STOCK_ON_SAVE = true;
+export const APPLY_STOCK_ON_SAVE = false;
 
 /** الحركة المتوقعة لفاتورة على المخزون، بالوحدة الأساسية: شراء ومرتجع بيع بيزوّدوا، الباقي بينقص. */
 export function stockDeltaForInvoice(

@@ -13,7 +13,7 @@ import { numberTail } from "./invoice-order";
 import { cairoDay } from "./cairo-time";
 import { readOfflineEntry } from "./offline-cache";
 import { readPaymentSync, voucherRowsNotInList } from "./local-payments";
-import { applySavedStock, readDeviceQueue } from "./stock-onhand";
+import { applySavedStock, documentStockMap, readDeviceQueue } from "./stock-onhand";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { beforeCutover, stockCutoverAt } from "./stock-cutover";
 import { isLocalOnly } from "./local-only";
@@ -1959,6 +1959,11 @@ export function useProductsWithPending(): Product[] {
   const queuedIds = useMemo(() => new Set(queue.map((q) => q.localId)), [queue]);
   // لحظة كل عدّ معتمد: الرصيد المعروض بيبدأ منها، والمستندات اللي بعدها بس هي اللي بتتحرك عليه.
   const countTimes = useCountTimes(storedUserId());
+  /**
+   * **رصيد الصنف = مجموع الحركات المسجلة** (٢٤ ديسمبر ٢٠٢٦، قاعدة مينا): نفس الدالة اللي شاشة
+   * حركة الصنف بتستخدمها، وبنفس المستندات (الميرور + كل صفوف الطابور، بمعرّف واحد).
+   */
+  const stockMap = useMemo(() => documentStockMap(data, savedInvoices ?? []), [data, savedInvoices]);
   // **سقف تشغيل الرصيد المخزّن** (٢٤ ديسمبر ٢٠٢٦): المستندات الأقدم منه بتتحسب وقت العرض زي الأول.
   const stockCutover = useMemo(() => (APPLY_STOCK_ON_SAVE ? stockCutoverAt(storedUserId()) : null), []);
   const __out = useMemo(
@@ -1973,16 +1978,16 @@ export function useProductsWithPending(): Product[] {
                * بيظهر في التلاتة، والبيع بعده بينقص منه.
                */
               /**
-               * **المستند المحفوظ بقى جوّه الرصيد المخزّن** (٢٤ ديسمبر ٢٠٢٦): لما `APPLY_STOCK_ON_SAVE`
-               * اشتغل، الحفظ بيخصم/يزوّد `products.qty` نفسه. فإضافة حركة المستندات المحفوظة فوق
-               * الرقم تبقى حساب مزدوج — اللي بيتحسب هنا الطابور بس (اللي لسه ما اتكتبش).
+               * **رصيد الصنف = مجموع الحركات المسجلة** (٢٤ ديسمبر ٢٠٢٦، قاعدة مينا).
+               *
+               * نفس الدالة اللي شاشة حركة الصنف بتستخدمها (`documentStockMap`) وبنفس المستندات:
+               * الميرور + كل صفوف الطابور (بما فيهم اللي اتعلّم «اتبعت»)، بمعرّف واحد. الأصناف
+               * والمخزون والتقرير المطبوع بقوا يقراوا الرقم ده — مفيش كتابة على الكمية المخزّنة.
                */
-              applySavedStockAfterCounts(
-                applyPendingStock(data, pending, writes, queue),
-                APPLY_STOCK_ON_SAVE ? beforeCutoverDocs(savedInvoices ?? [], stockCutover) : (savedInvoices ?? []),
-                countTimes,
-                queuedIds,
-              ),
+              data.map((p) => {
+                const qty = stockMap.get(p.id);
+                return qty === undefined ? p : { ...p, qty };
+              }),
               pendingAsProducts(writes),
             ),
             pendingStops(writes),
@@ -1991,7 +1996,7 @@ export function useProductsWithPending(): Product[] {
         ),
         pendingSalePrices(writes),
       ),
-    [data, pending, writes, queue, savedInvoices, queuedIds, countTimes],
+    [data, pending, writes, queue, savedInvoices, queuedIds, countTimes, stockMap],
   );
   try { const w = globalThis as unknown as { __outDbg?: unknown[] }; w.__outDbg = [...(w.__outDbg ?? []), (__out as Array<{ id?: string; qty?: number }>).slice(0, 1).map((p) => [p.id, p.qty, savedInvoices.length, countTimes.size])]; if (w.__outDbg.length > 10) w.__outDbg.shift(); } catch { /* قياس */ }
   return __out;

@@ -144,7 +144,11 @@ function ProductMovementBody() {
     // **مفيش لودنج أبدي** (٢٣ ديسمبر ٢٠٢٦، ٢٧٠): أي قراءة بتعدّي ٣ ثواني بتسيب الجدول يظهر فاضي
     // برسالته، بدل سبينر ما بيخلصش. الحارس على الشاشة نفسها، مش على الاستعلام الواحد.
     const loadingMoves = itemInvoices === undefined && !movesFailed && !movesGaveUp;
-    const liveQty = stockQty.has(selected.id) ? Number(stockQty.get(selected.id)) : Number(selected.qty);
+    /**
+     * **الرقم من نفس القايمة اللي الأصناف والمخزون بيقروا منها** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت
+     * بتبني رقمها بنفسها، فلما القايمة اتصلحت كانت دي آخر واحدة تفضل على حسابها القديم.
+     */
+    const liveQty = Number(selected.qty);
     // الرصيد المخزّن (الافتتاحي اللي اتكتب في الفورم) — السلسلة بتبدأ منه، مش من رقم مشتق.
     const storedQty = Number((rawProducts.find((p) => p.id === selected.id)?.qty ?? selected.qty) || 0);
     // **الحركات من نفس مصدر القايمة** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): بعد الاسترجاع الفواتير على الجهاز مش على
