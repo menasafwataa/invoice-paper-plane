@@ -5,6 +5,7 @@ import {
   formatVoucherNumber,
   readVoucherNumbers,
   voucherDirectionOf,
+  mergeVoucherNumbers,
   voucherNumberOf,
 } from "./voucher-numbers";
 
@@ -83,5 +84,23 @@ describe("رقم السند", () => {
     ls.setItem("voucher-numbers-v1:c9", "{not json");
     expect(readVoucherNumbers("c9", ls)).toEqual(emptyStore());
     expect(assignVoucherNumbers("c9", [], ls)).toEqual(emptyStore());
+  });
+
+  it("النسخة بترجع الأرقام، وسند ليه رقم ما بيتغيّرش", () => {
+    const ls = memoryStore();
+    assignVoucherNumbers("c1", [voucher("a", "2026-12-01T09:00:00Z")], ls);
+    const merged = mergeVoucherNumbers("c1", { byId: { a: "RC-00009", b: "RC-00004" }, last: { in: 9, out: 0 } }, ls);
+    // الموجود على الجهاز بيفوز، والناقص بيدخل.
+    expect(voucherNumberOf(merged, "a")).toBe("RC-00001");
+    expect(voucherNumberOf(merged, "b")).toBe("RC-00004");
+    // والعداد بياخد الأعلى، فالسند اللي بعده بياخد ١٠ مش ٢.
+    const nextOne = assignVoucherNumbers("c1", [voucher("c", "2026-12-05T09:00:00Z")], ls);
+    expect(voucherNumberOf(nextOne, "c")).toBe("RC-00010");
+  });
+
+  it("ملف قديم من غير أرقام ما بيلخبطش العدّاد", () => {
+    const ls = memoryStore();
+    expect(mergeVoucherNumbers("c1", null, ls).last).toEqual({ in: 0, out: 0 });
+    expect(mergeVoucherNumbers("c1", { byId: { x: "bad" } }, ls).byId).toEqual({ x: "bad" });
   });
 });
