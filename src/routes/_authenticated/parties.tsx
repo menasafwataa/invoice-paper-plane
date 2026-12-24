@@ -360,10 +360,17 @@ function PartiesBody() {
     for (const w of rows) {
       if (w.op !== "party") continue;
       const args = w.args as { kind?: string; id?: string | null; payload?: { opening_balance?: unknown } };
-      if (!args?.id || args.kind !== kind) continue;
+      if (args.kind !== kind) continue;
+      /**
+       * **عميل جديد لسه في الطابور** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٠): السطر ده كان بيرفض أي كتابة من غير
+       * `id` — يعني عميل جديد برصيد افتتاحي ٢٠٠ ما كانش بيدخل الخريطة، والقايمة تعرض صفر. والصف
+       * اللي `applyQueuedPartyWrites` بتعمله بمعرّفه `clientId` — فالمفتاح هنا نفس المعرّف.
+       */
+      const key = args?.id ?? w.clientId;
+      if (!key) continue;
       const value = args.payload?.opening_balance;
       if (value === undefined || value === null || !Number.isFinite(Number(value))) continue;
-      map.set(args.id, Number(value));
+      map.set(key, Number(value));
     }
     return map;
   }, [pendingWrites, kind, openingStamp]);
