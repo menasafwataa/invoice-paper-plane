@@ -50,7 +50,9 @@ export type PrinterFailure =
   | "off"
   | "permission"
   | "none"
+  | "notpaired"
   | "connect"
+  | "timeout"
   | "write"
   | "data"
   | "network"
@@ -61,7 +63,9 @@ const MESSAGES: Record<PrinterFailure, string> = {
   off: "البلوتوث مقفول. افتحه من إعدادات الموبايل وجرب تاني.",
   permission: "البرنامج محتاج صلاحية البلوتوث. وافق عليها من النافذة اللي هتظهر وجرب تاني.",
   none: "مفيش طابعة متختارة. اختارها من الإعدادات → طابعة الإيصالات.",
+  notpaired: "الطابعة مش مقترنة بالموبايل. اقترنها الأول من إعدادات البلوتوث في الموبايل، وبعدين اختارها من الإعدادات → طابعة الإيصالات.",
   connect: "مقدرتش أوصل بالطابعة. اتأكد إنها شغالة وجنبك ومش متوصلة بجهاز أو تطبيق تاني.",
+  timeout: "الطابعة مش بترد. اتأكد إنها شغالة ومش موصولة بجهاز أو تطبيق تاني، وقرّب منها وجرب تاني.",
   write: "الطابعة قطعت الاتصال في نص الطباعة. شوف ورقها وبطاريتها وجرب تاني.",
   data: "الإيصال طويل زيادة على الطابعة. جرّب تطبعه على صفحتين.",
   network: "مقدرتش أوصل للطابعة على الشبكة. اتأكد إن الموبايل على نفس الواي فاي وإن الـ IP صح.",
@@ -83,6 +87,8 @@ function failureOf(error: unknown): PrinterFailure {
   if (raw.includes("BT_NO_PERMISSION")) return "permission";
   if (raw.includes("BT_UNSUPPORTED")) return "unsupported";
   if (raw.includes("BT_NO_DEVICE")) return "none";
+  if (raw.includes("BT_NOT_PAIRED")) return "notpaired";
+  if (raw.includes("BT_CONNECT_TIMEOUT")) return "timeout";
   if (raw.includes("BT_CONNECT_FAILED")) return "connect";
   if (raw.includes("BT_WRITE_FAILED")) return "write";
   if (raw.includes("BT_EMPTY")) return "data";
@@ -144,25 +150,51 @@ export async function askBluetoothOn(): Promise<boolean> {
   }
 }
 
+/**
+ * **أقصى وقت للطبعة الواحدة** (٢٤ ديسمبر ٢٠٢٦). الطباعة كانت بتفضل مستنية للأبد لما الطابعة تكون
+ * مشتركة مع جهاز تاني أو مقفولة: `BluetoothSocket.connect()` في النيتف من غير مهلة، والواجهة
+ * بتفضل على «بيطبع» ومفيش رسالة. المهلة دي بتضمن إنه يقول له حاجة في كل الحالات.
+ */
+export const PRINT_DEADLINE_MS = 20_000;
+
+/**
+ * The work, or a clear failure after `ms`. On a timeout the native socket is closed first: a socket
+ * still stuck in `connect()` would make the next attempt fail too.
+ */
+async function withDeadline<T>(work: Promise<T>, ms: number = PRINT_DEADLINE_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      void call("disconnect").catch(() => undefined);
+      reject(new PrinterError("timeout"));
+    }, ms);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 /** Sends the ESC/POS bytes to whichever printer he picked. */
 export async function sendToPrinter(printer: SavedPrinter, bytes: Uint8Array): Promise<void> {
   const data = toBase64(bytes);
   if (printer.kind === "bt") {
     try {
-      await call("btPrint", { data, address: printer.address });
+      await withDeadline(call("btPrint", { data, address: printer.address }));
     } catch (error) {
       // البلوتوث مقفول: بنسأله يشغّله مرة واحدة، ولو شغّله بنطبع على طول.
       if (failureOf(error) !== "off") throw error;
       if (!(await askBluetoothOn())) throw error;
-      await call("btPrint", { data, address: printer.address });
+      await withDeadline(call("btPrint", { data, address: printer.address }));
     }
     return;
   }
   if (printer.kind === "lan") {
-    await call("tcpPrint", { data, host: printer.host, port: printer.port || 9100 });
+    await withDeadline(call("tcpPrint", { data, host: printer.host, port: printer.port || 9100 }));
     return;
   }
-  await call("usbPrint", { data, deviceId: await usbTarget(printer) });
+  await withDeadline(call("usbPrint", { data, deviceId: await usbTarget(printer) }));
 }
 
 /**

@@ -55,6 +55,11 @@ import java.util.UUID;
 public class ReceiptPrinterPlugin extends Plugin {
     /** The standard serial port profile every SPP thermal printer advertises. */
     private static final UUID SPP_UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
+    /**
+     * أقصى وقت للاتصال بالطابعة (٢٤ ديسمبر ٢٠٢٦). `BluetoothSocket.connect()` من غير مهلة: طابعة
+     * مشتركة مع جهاز تاني أو مقفولة بتخلي النداء معلّق، والواجهة بتفضل مستنية من غير رسالة.
+     */
+    private static final long BT_CONNECT_TIMEOUT_MS = 12000;
     private static final String USB_PERMISSION = "com.almandoub.app.USB_PERMISSION";
 
     private BluetoothSocket socket;
@@ -192,6 +197,7 @@ public class ReceiptPrinterPlugin extends Plugin {
                 BluetoothSocket s = socket;
                 if (s == null || !s.isConnected() || connectedAddress == null || !connectedAddress.equals(address)) {
                     closeBluetooth();
+                    final boolean[] timedOut = { false };
                     try {
                         BluetoothDevice device = a.getRemoteDevice(address);
                         try {
@@ -199,8 +205,36 @@ public class ReceiptPrinterPlugin extends Plugin {
                         } catch (SecurityException ignored) {
                             // Discovery is best-effort; a running scan only slows the connect.
                         }
+                        // طابعة مش مقترنة: الرسالة تقول له يقترنها، مش «مقدرتش أوصل».
+                        if (device.getBondState() != BluetoothDevice.BOND_BONDED) {
+                            closeBluetooth();
+                            call.reject("BT_NOT_PAIRED");
+                            return;
+                        }
                         s = device.createRfcommSocketToServiceRecord(SPP_UUID);
-                        s.connect();
+                        final BluetoothSocket pending = s;
+                        final java.util.Timer watchdog = new java.util.Timer();
+                        watchdog.schedule(new java.util.TimerTask() {
+                            @Override
+                            public void run() {
+                                timedOut[0] = true;
+                                try {
+                                    pending.close();
+                                } catch (Exception ignored) {
+                                    // Already closed.
+                                }
+                            }
+                        }, BT_CONNECT_TIMEOUT_MS);
+                        try {
+                            s.connect();
+                        } finally {
+                            watchdog.cancel();
+                        }
+                        if (timedOut[0]) {
+                            closeBluetooth();
+                            call.reject("BT_CONNECT_TIMEOUT");
+                            return;
+                        }
                         socket = s;
                         connectedAddress = address;
                     } catch (SecurityException e) {
@@ -209,7 +243,7 @@ public class ReceiptPrinterPlugin extends Plugin {
                         return;
                     } catch (Exception e) {
                         closeBluetooth();
-                        call.reject("BT_CONNECT_FAILED", String.valueOf(e.getMessage()));
+                        call.reject(timedOut[0] ? "BT_CONNECT_TIMEOUT" : "BT_CONNECT_FAILED", String.valueOf(e.getMessage()));
                         return;
                     }
                 }

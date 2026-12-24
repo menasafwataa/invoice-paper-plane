@@ -1643,7 +1643,8 @@ function NewInvoice() {
     if (isPurchase && !isReturnType) {
       const fromSupplier = supplierPurchase.get(p.id);
       if (fromSupplier) return fromSupplier.price;
-      const fromAnyone = readStoredPurchasePrice(p.id);
+      // المورد بيتبعت مع القراءة، وإلا النص بيقول «مورد تاني» على سعر المورد نفسه (٢٤ ديسمبر ٢٠٢٦).
+      const fromAnyone = readStoredPurchasePrice(p.id, selected?.name ?? null);
       if (fromAnyone) return fromAnyone.price;
     }
     // A return keeps the price of the sale it returns; everything else follows the one chain:
@@ -1664,6 +1665,12 @@ function NewInvoice() {
    * gets priced at all — a customer's own order link carries no prices, so every line arrives at
    * zero. A price somebody typed is never touched; that is what `chosenLines` is for.
    */
+  /**
+   * **آخر سعر حطّته الشاشة بنفسها لكل سطر** (٢٤ ديسمبر ٢٠٢٦). سعر المورد مش سعر كارت الصنف، فالسطر
+   * اللي جاي من سعر المورد القديم كان بيتقرا «سعر اختاره هو» وما بيتحدّثش لما المورد يتغيّر —
+   * والتحسّن كان بيحصل بس لو الصنف اتضاف بعد اختيار المورد.
+   */
+  const autoPriceRef = useRef(new Map<string, number>());
   useEffect(() => {
     if (editing || source) return;
     setItems((cur) =>
@@ -1675,10 +1682,22 @@ function NewInvoice() {
         },
         (id) => Number(products.find((x) => x.id === id)?.[priceField]) || 0,
         (it) => chosenLines.current.has(lineKey(it)),
+        (it) => autoPriceRef.current.get(lineKey(it)),
       ),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [partyId, partyPrices, listPriceMap, products, priceField, editing, source]);
+  }, [partyId, partyPrices, listPriceMap, products, priceField, editing, source, isPurchase, supplierPurchase]);
+
+  // بيتسجل بعد التسعير: الرندر اللي المورد بيتغيّر فيه بيلاقي أسعار المورد القديم في السجل.
+  useEffect(() => {
+    const snap = new Map<string, number>();
+    for (const it of items) {
+      if (!it.product_id) continue;
+      const p = productById.get(it.product_id);
+      if (p) snap.set(lineKey(it), round2(priceFor(p)));
+    }
+    autoPriceRef.current = snap;
+  });
 
   // الأمر الصوتي: الكلام بيتقرا لعميل وأصناف، وبعد ما العميل يتظبط السطور بتتحسب على قايمته.
   const [voiceOpen, setVoiceOpen] = useState(false);

@@ -34,12 +34,22 @@ export function repriceUntouchedLines<T extends Row>(
   next: (productId: string) => number | null | undefined,
   ownDefault: (productId: string) => number,
   chosen?: (item: T) => boolean,
+  /**
+   * **السعر اللي الشاشة نفسها حطّاه على السطر ده** (٢٤ ديسمبر ٢٠٢٦). من غيره، سطر اتسعّر من المورد
+   * القديم كان بيتقرا «سعر اختاره هو» — لأن سعر المورد مش سعر كارت الصنف — فمش بيتحدّث لما المورد
+   * يتغيّر، والتحسّن كان بيحصل بس لو الصنف اتضاف بعد اختيار المورد.
+   */
+  autoPrice?: (item: T) => number | null | undefined,
 ): T[] {
   let changed = false;
   const out = items.map((it) => {
     if (!it.product_id) return it;
     if (chosen?.(it)) return it;
-    if (!isUntouchedPrice(Number(it.price) || 0, ownDefault(it.product_id))) return it;
+    const auto = autoPrice?.(it);
+    const untouched =
+      isUntouchedPrice(Number(it.price) || 0, ownDefault(it.product_id)) ||
+      (auto !== undefined && auto !== null && Math.abs((Number(it.price) || 0) - (Number(auto) || 0)) < 0.005);
+    if (!untouched) return it;
     const price = round2(Number(next(it.product_id)) || 0);
     if (!(price > 0) || price === (Number(it.price) || 0)) return it;
     changed = true;

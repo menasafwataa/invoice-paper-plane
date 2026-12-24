@@ -89,3 +89,20 @@ describe("repriceUntouchedLines", () => {
     expect(out[1]!.price).toBe(9);
   });
 });
+
+describe("سعر المورد القديم مش سعر اختاره هو", () => {
+  const row = (price: number) => ({ product_id: "p1", product_name: "صنف", qty: 1, price, discount: 0, total: price });
+  it("السطر اللي لسه على سعر المورد القديم بيتحسب بسعر المورد الجديد", () => {
+    const out = repriceUntouchedLines([row(120)], () => 150, () => 100, undefined, () => 120);
+    expect(out[0]!.price).toBe(150);
+    expect(out[0]!.total).toBe(150);
+  });
+  it("والسعر اللي كتبه بإيده ما بيتغيّرش", () => {
+    const out = repriceUntouchedLines([row(133)], () => 150, () => 100, undefined, () => 120);
+    expect(out[0]!.price).toBe(133);
+  });
+  it("ومن غير السعر القديم، السطر مش بيتلمس زي الأول", () => {
+    const out = repriceUntouchedLines([row(120)], () => 150, () => 100);
+    expect(out[0]!.price).toBe(120);
+  });
+});
