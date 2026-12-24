@@ -988,7 +988,12 @@ function InvoiceDetail() {
           <span className="font-bold">{t("الرصيد بعد الفاتورة:")}</span>
           <span className="text-lg font-bold text-primary"><Money value={bal.current} settings={settings} /></span>
         </div>
-        {bal.asOf && <p className="text-[11px] text-muted-foreground">{t("الأرقام من نسخة على الجهاز بتاريخ")} {bal.asOf}</p>}
+        {/**
+          * **السطر ده اتشال** (٢٤ ديسمبر ٢٠٢٦): «الأرقام من نسخة على الجهاز بتاريخ…» كان بيطلع على
+          * أرقام **صح** (بعد ما الرصيد بقى من نفس مصدر الكشف)، فبقى يوهم المستخدم إن الورقة قديمة.
+          * السطر مالوش معنى لما الرقم صح، ووجوده أسوأ من غيابه.
+          */
+        null}
       </div>
       ) : (
         <div className="mt-3 rounded-xl border border-border bg-card p-4 text-xs text-muted-foreground shadow-card">

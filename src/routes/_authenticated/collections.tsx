@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
 import { partiesFromInvoices } from "@/lib/parties-derived";
 import { useReadAll } from "@/lib/read-all";
-import { isLocalOnly } from "@/lib/local-only";
+import { isLocalOnly, mayPush } from "@/lib/local-only";
 import { agingBuckets, balancesTrusted, displayedBalance, type Aging, type PartyBalances } from "@/lib/accounting";
 import { round2, formatDateTime, currencyOf, moneyWithCurrency, arabicCount} from "@/lib/format";
 import { moneyTone } from "@/components/app/Money";
@@ -91,7 +91,7 @@ function CollectionsLoaded() {
   // الجداول لوحدها بتطلع صفر — «مفيش مستحقات» وفيه عميل عليه ١٠٠. `useReadAll` هي نفس دالة `readAll`.
   const localInvoices = useReadAll<Invoice>("invoices");
   const localPayments = useReadAll<Payment>("payments");
-  const invoicesRead = useQuery({ ...invoicesQuery(), enabled: !isLocalOnly() });
+  const invoicesRead = useQuery({ ...invoicesQuery(), enabled: mayPush() });
   /**
    * **نفس مصدر `/parties`** (٢٣ ديسمبر ٢٠٢٦، ٢٨٨): القايمة الرسمية فاضية على جهاز محلي، والشاشة كانت
    * بتعدّ صفر عميل وتقول «مفيش مستحقات» وفيه عميل عليه ٣٨. لو القايمة فاضية بنستخرج الأطراف من
@@ -101,17 +101,17 @@ function CollectionsLoaded() {
     () =>
       customersRaw.length > 0
         ? customersRaw
-        : partiesFromInvoices((isLocalOnly() ? localInvoices : (invoicesRead.data ?? [])) as never, "customer"),
+        : partiesFromInvoices((mayPush() ? (invoicesRead.data ?? []) : localInvoices) as never, "customer"),
     [customersRaw, invoicesRead.data, localInvoices],
   );
   const suppliers = useMemo(
     () =>
       suppliersRaw.length > 0
         ? suppliersRaw
-        : partiesFromInvoices((isLocalOnly() ? localInvoices : (invoicesRead.data ?? [])) as never, "supplier"),
+        : partiesFromInvoices((mayPush() ? (invoicesRead.data ?? []) : localInvoices) as never, "supplier"),
     [suppliersRaw, invoicesRead.data, localInvoices],
   );
-  const paymentsRead = useQuery({ ...paymentsQuery(), enabled: !isLocalOnly() });
+  const paymentsRead = useQuery({ ...paymentsQuery(), enabled: mayPush() });
   /**
    * الحساب على الجهاز من غير القوايم = صفر لكل طرف، و«مفيش مستحقات — ممتاز!» على شغل عمره شهور.
    * سند أو فاتورة مش متقريّة مش صفر: الرقم «غير متاح» والزرار بيقول ينزّل إيه.
@@ -127,7 +127,7 @@ function CollectionsLoaded() {
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   const invoices = useMemo(
-    () => (isLocalOnly() ? localInvoices : applyQueuedInvoiceWrites(invoicesRead.data ?? [], queue, writes)),
+    () => (mayPush() ? applyQueuedInvoiceWrites(invoicesRead.data ?? [], queue, writes) : localInvoices),
     [queue, writes, invoicesRead.data, localInvoices],
   );
   // **السند اللي على الجهاز ما يتحسبش مرتين**: `rememberLocalPayment` بيكتبه في نسخة الجهاز
@@ -135,7 +135,7 @@ function CollectionsLoaded() {
   // عليه ٥٠٠٠ وسند قبض ١٠٠٠ أوفلاين كان رصيده ٣٠٠٠ بدل ٤٠٠٠ (مني، ١٨ ديسمبر ٢٠٢٦).
   // `applyQueuedPaymentWrites` بتصفّي بالـid وبتطبّق تعديلات ومسوح الطابور.
   const payments = useMemo(
-    () => (isLocalOnly() ? localPayments : applyQueuedPaymentWrites(paymentsRead.data ?? [], writes)),
+    () => (mayPush() ? applyQueuedPaymentWrites(paymentsRead.data ?? [], writes) : localPayments),
     [writes, paymentsRead.data, localPayments],
   );
   // الأرصدة من الجهاز كذلك، عشان الرقم في الهيدر وفي صف الطرف يبقوا من نفس المصدر.
