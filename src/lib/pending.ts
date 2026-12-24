@@ -1906,7 +1906,28 @@ export function usePendingProducts(): PendingProduct[] {
 export function useProductsWithPending(): Product[] {
   const { data } = useSuspenseQuery(productsQuery());
   const queue = usePendingQueue();
-  const pending = useMemo(() => pendingAsInvoices(queue), [queue]);
+  /**
+   * **كل صفوف الطابور على الجهاز، مش مفتاح نطاق واحد** (٢٤ ديسمبر ٢٠٢٦، ٣٣٩): `usePendingQueue`
+   * بتقرا `oqueue-v2:<uid>:<cacheScope>`، والنطاق بيتحدد بعد أول رسم — فلو الصفوف مكتوبة تحت نطاق
+   * تاني، قراءة المخزون تلاقي طابور فاضي والفاتورة تختفي من الحساب. `readDeviceQueue` بتقرا كل
+   * المفاتيح وتضمّهم بمعرّف الصف.
+   */
+  const scopedQueue = usePendingQueue();
+  const queueForStock = useMemo<QueuedInvoice[]>(() => {
+    const uid = storedUserId();
+    const all = (uid ? readDeviceQueue(uid) : []) as unknown as QueuedInvoice[];
+    if (all.length === 0) return scopedQueue;
+    const seen = new Set(all.map((q) => q.localId));
+    const extra = scopedQueue.filter((q) => !seen.has(q.localId));
+    return extra.length > 0 ? [...all, ...extra] : all;
+  }, [scopedQueue]);
+  /**
+   * **الطابور المقروء بالمعرّف مش بالنطاق** (٢٤ ديسمبر ٢٠٢٦، دليل التخزين): الفاتورة على جهاز
+   * المراجع مكتوبة تحت `oqueue-v2:<uid>:local-company-…`، و`readQueue` بتقرا مفتاح نطاق واحد —
+   * فلو النطاق اختلف، الطابور يبان فاضي والبيع ما بيتحسبش: الأصناف ٢٠ وحركة الصنف ١٨.
+   * الحساب بقى على القايمة الكاملة (`queueForStock`).
+   */
+  const pending = useMemo(() => pendingAsInvoices(queueForStock), [queueForStock]);
   const writes = usePendingWrites();
   /**
    * **الفواتير المحفوظة على الجهاز بتحرّك الرصيد** (٢٣ ديسمبر ٢٠٢٦): الحفظ ما بيكتبش `products.qty`
@@ -1935,21 +1956,6 @@ export function useProductsWithPending(): Product[] {
    * (اللي بتقرا قايمة تانية) بتوريهم. بنضمّ صفوف الطابور كلها للمستندات؛ اللي لسه معلّق بيتحسب مرة
    * واحدة لأن `applySavedStockAfterCounts` بتستثني معرّفات الطابور (`queuedIds`).
    */
-  /**
-   * **كل صفوف الطابور على الجهاز، مش مفتاح نطاق واحد** (٢٤ ديسمبر ٢٠٢٦، ٣٣٩): `usePendingQueue`
-   * بتقرا `oqueue-v2:<uid>:<cacheScope>`، والنطاق بيتحدد بعد أول رسم — فلو الصفوف مكتوبة تحت نطاق
-   * تاني، قراءة المخزون تلاقي طابور فاضي والفاتورة تختفي من الحساب. `readDeviceQueue` بتقرا كل
-   * المفاتيح وتضمّهم بمعرّف الصف.
-   */
-  const scopedQueue = usePendingQueue();
-  const queueForStock = useMemo<QueuedInvoice[]>(() => {
-    const uid = storedUserId();
-    const all = (uid ? readDeviceQueue(uid) : []) as unknown as QueuedInvoice[];
-    if (all.length === 0) return scopedQueue;
-    const seen = new Set(all.map((q) => q.localId));
-    const extra = scopedQueue.filter((q) => !seen.has(q.localId));
-    return extra.length > 0 ? [...all, ...extra] : all;
-  }, [scopedQueue]);
   const queueInvoices = useMemo(
     () =>
       queueForStock
