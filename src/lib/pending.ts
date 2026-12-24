@@ -2199,7 +2199,6 @@ export function useProductsWithPending(): Product[] {
       ).map((p) => ({ ...p, qty_recorded: everRecorded.has(String((p as { id?: string }).id ?? "")) })),
     [data, pending, writes, queue, savedInvoices, queuedIds, countTimes],
   );
-  try { const w = globalThis as unknown as { __outDbg?: unknown[] }; w.__outDbg = [...(w.__outDbg ?? []), (__out as Array<{ id?: string; qty?: number }>).slice(0, 1).map((p) => [p.id, p.qty, savedInvoices.length, countTimes.size])]; if (w.__outDbg.length > 10) w.__outDbg.shift(); } catch { /* قياس */ }
   return __out;
 }
 

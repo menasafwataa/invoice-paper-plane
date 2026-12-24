@@ -1,7 +1,7 @@
 import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, useDeferredValue } from "react";
 import { renderTrace } from "@/lib/render-trace";
 import { timed } from "@/lib/flow-trace";
 
@@ -1578,6 +1578,13 @@ function NewInvoice() {
     () => productMatches.filter((p) => !isStopped(p)),
     [productMatches],
   );
+  /**
+   * **الكتابة في خانة الصنف ما تستناش رسم القايمة** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٨).
+   *
+   * الخانة بتترسم من الحالة فورًا، وقايمة الاقتراحات بتترسم من القيمة المتأخرة — فالحرف بيظهر في
+   * مكانه، والقايمة تيجي بعده بلحظة بدل ما توقف الإدخال.
+   */
+  const deferredMatches = useDeferredValue(sellableMatches);
   rt.mark("search");
   // A typed name that reads the same as one item (ة/ه, ي/ى, alef forms) is that item, never a new
   // one: otherwise the invoice creates a twin and the sale is not linked to the item's cost.
@@ -4041,9 +4048,9 @@ function NewInvoice() {
               )}
             </p>
           )}
-          {ps && !pick && sellableMatches.length > 0 && (
+          {ps && !pick && deferredMatches.length > 0 && (
             <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
-              {sellableMatches.map((p) => (
+              {deferredMatches.map((p) => (
                 <li key={p.id}>
                   <button
                     type="button"
