@@ -165,7 +165,13 @@ export function shouldWriteDraft(input: {
   /** المستند اتعمّر من مستند تاني (مرتجع، نسخ، عرض سعر، تحويل من طلبية). */
   seededFromSource: boolean;
   itemsCount: number;
+  /**
+   * الخط الأساسي («نضيف») اتسجّل. قبل كده ما كانتش بتتكتب مسودة خالص: المرتجع اللي بيتعمّر من
+   * الأصل بيتخرج منه وما بيتكتبش حاجة ويرجع فاضي (٢٥ ديسمبر ٢٠٢٦، vc274).
+   */
+  baselineReady: boolean;
 }): boolean {
   if (input.dirty) return true;
+  // بنود جاية من مستند: تتكتب فورًا، مش تستنى تعديل.
   return input.seededFromSource && input.itemsCount > 0;
 }

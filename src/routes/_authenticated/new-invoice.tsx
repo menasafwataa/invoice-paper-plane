@@ -1318,11 +1318,15 @@ function NewInvoice() {
     const seededFromSource = Boolean(return_of || copy || quote || order);
     if (
       !draftKey ||
-      cleanSnapshot.current === null ||
-      !shouldWriteDraft({ dirty: dirtyRef.current, seededFromSource, itemsCount: items.length })
+      !shouldWriteDraft({
+        dirty: dirtyRef.current,
+        seededFromSource,
+        itemsCount: items.length,
+        baselineReady: cleanSnapshot.current !== null,
+      })
     )
       return undefined;
-    const writeNow = () => {
+    const writeWith = (list: InvoiceItem[]) => {
       writeInvoiceDraft({
         version: 1,
         invoiceId: draftKey,
@@ -1333,7 +1337,7 @@ function NewInvoice() {
          */
         invoiceType: kind ?? (isPurchase ? "purchase" : "sale"),
         savedAt: Date.now(),
-        items,
+        items: list,
         partyName,
         partyId,
         saleKind,
@@ -1350,8 +1354,15 @@ function NewInvoice() {
         noParty,
       });
     };
-    writeNow();
-    // ولو الجهاز قفل الشاشة أو خرج من البرنامج: الكتابة الأخيرة كمان.
+    /**
+     * **آخر رقم مكتوب لازم يكون في المسودة** (٢٥ ديسمبر ٢٠٢٦، vc274): خانة الكمية/السعر بتأجّل
+     * الكتابة ٢٥٠ مللي، فاللي بيتكتب في آخر لحظة قبل الخروج كان بيضيع والمسودة ترجع بالرقم القديم.
+     */
+    const writeNow = () => {
+      const pending = new Map(itemWriteValues.current);
+      writeWith(pending.size ? applyPendingItemWrites(itemsNow.current, pending) : itemsNow.current);
+    };
+    writeWith(items);
     window.addEventListener("visibilitychange", writeNow);
     window.addEventListener("pagehide", writeNow);
     return () => {

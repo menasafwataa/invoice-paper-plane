@@ -272,7 +272,10 @@ export const productsQuery = () =>
        * الشاشة اللي بتقرا الأصناف كانت بتستنى قراءة السيرفر (و`useProductsWithPending` بتعلّق الشاشة
        * لحد ما ترجع) — فشاشة الفاتورة الجديدة كانت بتجمّد في إيد مينا وهو بيكتب اسم الصنف.
        */
-      if (uid && isLocalOnly()) {
+      // **`!mayPush()` مش `isLocalOnly()`** (٢٥ ديسمبر ٢٠٢٦، vc274): الوضع ممكن يكون `unknown`،
+      // فالأصناف كانت بتتقرا من السيرفر (فاضي على الجهاز) — وقايمة الأسعار ترد «مفيش صنف بالاسم ده»
+      // لأي صنف موجود. نفس القاعدة اللي اتصلحت في شاشات الأرصدة.
+      if (productsFromDevice(uid, mayPush())) {
         const local = await readOfflineEntry<Product[]>("products", uid).catch(() => undefined);
         return Array.isArray(local) ? local : [];
       }
@@ -4672,4 +4675,15 @@ export async function transferOwnership(userId: string) {
 export async function deleteMyAccount() {
   const { error } = await supabase.rpc("delete_my_account" as never);
   if (error) throw error;
+}
+
+/**
+ * **الأصناف من الجهاز لما مفيش دفع للسيرفر** (٢٥ ديسمبر ٢٠٢٦، vc274).
+ *
+ * الشرط كان `isLocalOnly()`، والوضع ممكن يكون `unknown` — فشاشة قوائم الأسعار كانت بتقرا أصناف
+ * السيرفر (فاضية على الجهاز) وتقول «مفيش صنف بالاسم ده» لأي صنف موجود. القاعدة واحدة في البرنامج:
+ * `!mayPush()`.
+ */
+export function productsFromDevice(uid: string | null | undefined, canPush: boolean): boolean {
+  return !!uid && !canPush;
 }

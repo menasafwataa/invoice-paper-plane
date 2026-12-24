@@ -1,24 +1,35 @@
 import { describe, expect, it } from "vitest";
+import { productsFromDevice } from "./data";
 import { shouldWriteDraft } from "./invoice-draft";
 
 /**
- * **مسودة المستند اللي بيتعمّر لوحده** (٢٥ ديسمبر ٢٠٢٦، vc273): مرتجع شراء ٤ بنود كان بيتخرج منه
- * وما بيتكتبش له مسودة (الشاشة «نضيفة» لأنها اتعمّرت من الأصل مش بإيده)، فيرجع يلاقيها فاضية.
+ * **مسودة المستند المعمّر + أصناف الجهاز** (٢٥ ديسمبر ٢٠٢٦، vc274).
  */
 describe("كتابة مسودة المستند المعمّر", () => {
-  it("بنود من مستند أصل + مفيش تغيير بإيد ⇒ بيتكتب مسودة", () => {
-    expect(shouldWriteDraft({ dirty: false, seededFromSource: true, itemsCount: 4 })).toBe(true);
+  it("بنود من مستند أصل + مفيش تغيير بإيد ⇒ بيتكتب مسودة فورًا (حتى قبل ما الخط الأساسي يتسجّل)", () => {
+    expect(shouldWriteDraft({ dirty: false, seededFromSource: true, itemsCount: 4, baselineReady: false })).toBe(true);
   });
 
-  it("شاشة فاضية معمّرة ⇒ ما بتكتبش مسودة", () => {
-    expect(shouldWriteDraft({ dirty: false, seededFromSource: true, itemsCount: 0 })).toBe(false);
-  });
-
-  it("شاشة جديدة فاضية ⇒ ما بتكتبش مسودة", () => {
-    expect(shouldWriteDraft({ dirty: false, seededFromSource: false, itemsCount: 0 })).toBe(false);
+  it("شاشة فاضية ⇒ ما بتكتبش مسودة", () => {
+    expect(shouldWriteDraft({ dirty: false, seededFromSource: true, itemsCount: 0, baselineReady: true })).toBe(false);
+    expect(shouldWriteDraft({ dirty: false, seededFromSource: false, itemsCount: 0, baselineReady: true })).toBe(false);
   });
 
   it("أي تغيير بإيد ⇒ بيتكتب مسودة زي الأول", () => {
-    expect(shouldWriteDraft({ dirty: true, seededFromSource: false, itemsCount: 1 })).toBe(true);
+    expect(shouldWriteDraft({ dirty: true, seededFromSource: false, itemsCount: 1, baselineReady: true })).toBe(true);
+  });
+});
+
+describe("أصناف الشاشة من الجهاز", () => {
+  it("وضع غير معروف (مش مسموح بالدفع) ⇒ من الجهاز", () => {
+    expect(productsFromDevice("u1", false)).toBe(true);
+  });
+
+  it("مسموح بالدفع ⇒ من السيرفر", () => {
+    expect(productsFromDevice("u1", true)).toBe(false);
+  });
+
+  it("مفيش مستخدم ⇒ من السيرفر (نفس السلوك القديم)", () => {
+    expect(productsFromDevice(null, false)).toBe(false);
   });
 });
