@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { installStatsQuery, teamQuery } from "@/lib/data";
 import { canSeeInstallStats, installStats, installStatsView } from "@/lib/install-stats";
+import { readDeviceOpen, shortDeviceId } from "@/lib/device-open";
 import { formatDateLong } from "@/lib/format";
 import { Card, EmptyState, PageHeader } from "@/components/app/PageHeader";
 import { t } from "@/lib/i18n";
@@ -43,10 +44,41 @@ function InstallStatsPage() {
   const online = useOnlineNow();
   // Offline the read never settles: the screen showed its skeleton for ever, with no word about why.
   const view = installStatsView({ allowed, online, isPending, isError, hasStats: !!stats });
+  // سجل الجهاز اللي في إيده: بيتقرا من المخزن المحلي، فبيبان من غير نت.
+  const deviceOpen = readDeviceOpen();
 
   return (
     <div>
       <PageHeader back title={t("الأجهزة")} />
+      {/* **الجهاز ده** (٢٤ ديسمبر ٢٠٢٦): معرّف الجهاز والنسخة وأول/آخر فتح وعدد الفتحات — من سجل
+          الجهاز، فبيبان أوفلاين برضه. مفيش اسم ولا تليفون ولا أي حاجة عن الشغل. */}
+      {deviceOpen && (
+        <Card className="mb-3">
+          <p className="lbl mb-1">{t("الجهاز ده")}</p>
+          <div className="space-y-1 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground">{t("معرّف الجهاز")}</span>
+              <span className="font-semibold tabular-nums" dir="ltr">{shortDeviceId(deviceOpen.deviceId)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground">{t("نسخة البرنامج")}</span>
+              <span className="font-semibold" dir="ltr">{deviceOpen.version || "—"}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground">{t("أول فتح")}</span>
+              <span className="font-semibold tabular-nums">{formatDateLong(deviceOpen.firstOpenAt)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground">{t("آخر فتح")}</span>
+              <span className="font-semibold tabular-nums">{formatDateLong(deviceOpen.lastOpenAt)}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-muted-foreground">{t("عدد الفتحات")}</span>
+              <span className="font-semibold tabular-nums" dir="ltr">{deviceOpen.opens}</span>
+            </div>
+          </div>
+        </Card>
+      )}
       {missingNow && (
         <p className="mb-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning">
           {t("الأرقام دي مش نازلة على الجهاز — مش معناها إن مفيش أجهزة. افتح الشاشة والنت شغال.")}
