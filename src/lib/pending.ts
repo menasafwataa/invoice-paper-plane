@@ -16,7 +16,7 @@ import { readPaymentSync, voucherRowsNotInList } from "./local-payments";
 import { applySavedStock, readDeviceQueue } from "./stock-onhand";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { beforeCutover, stockCutoverAt } from "./stock-cutover";
-import { isLocalOnly } from "./local-only";
+import { isLocalOnly, mayPush } from "./local-only";
 import {
   invoiceStockMovements,
   productDeltas,
@@ -1665,6 +1665,22 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
   const devicePayments = useReadAll<Payment>("payments");
   const customers = useQuery(partiesQuery("customers"));
   const suppliers = useQuery(partiesQuery("suppliers"));
+  /**
+   * **صفوف الأطراف اللي الشاشة شايفاها** (٢٤ ديسمبر ٢٠٢٦، vc263).
+   *
+   * `partiesQuery` في الوضع المحلي بيقرا المدخل المحفوظ — واللي بيبقى **فاضي** لأن الأطراف لسه
+   * في طابور الكتابة (`op:"party"`). فالخريطة كانت بتتبني بلا صفوف: الافتتاحي مش موجود خالص،
+   * والمستندات لوحدها هي اللي بتتحسب ⇒ عميل افتتاحي ٤٠٠ وفاتورة ١٠ كان يبان **١٠**.
+   * `readAll("parties")` بيدمج الطابور (نفس مصدر القايمة)، فالصفوف بتيجي كاملة بالافتتاحي.
+   */
+  const deviceParties = useReadAll<Party>("parties");
+  const deviceFirst = !mayPush();
+  const customerRows = deviceFirst
+    ? deviceParties.filter((p) => (p as { party_type?: string }).party_type !== "supplier")
+    : ((customers.data ?? []) as Party[]);
+  const supplierRows = deviceFirst
+    ? deviceParties.filter((p) => (p as { party_type?: string }).party_type === "supplier")
+    : ((suppliers.data ?? []) as Party[]);
   const counts = useQuery(docCountsQuery());
   const queue = usePendingQueue();
   const writes = usePendingWrites();
@@ -1677,8 +1693,7 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
    */
   const ready =
     (invoiceRows.length > 0 || queue.length > 0) &&
-    customers.data !== undefined &&
-    suppliers.data !== undefined;
+    (deviceFirst ? deviceParties.length > 0 : customers.data !== undefined && suppliers.data !== undefined);
   return useMemo(
     () =>
       ready
@@ -1686,8 +1701,8 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
             server: server.data as PartyBalancesRows,
             serverInvoices: invoiceRows,
             serverPayments: paymentRows,
-            customers: customers.data as Party[],
-            suppliers: suppliers.data as Party[],
+            customers: customerRows,
+            suppliers: supplierRows,
             counts: (counts.data ?? null) as DocCounts | null,
             queue,
             writes,
