@@ -1,4 +1,6 @@
 import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } from "./types";
+import { readFirstOpen } from "./first-open";
+import { storedUserId } from "./auth-session";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
@@ -767,12 +769,30 @@ export interface DocIdentity {
 }
 
 function identityOf(settings: AppSettings | null | undefined, storeName?: string | null): DocIdentity {
+  /**
+   * **الاسم والرقم من أول فتح** (٢٤ ديسمبر ٢٠٢٦): اللي اتكتب في شاشة أول فتح بيتحفظ على الجهاز بس،
+   * فمينفعش يتبعت للإعدادات على السيرفر. الورق بياخده من الجهاز لما الإعدادات تبقى فاضية — الاسم
+   * بيطلع على الفاتورة والسند، والبيانات نفسها ما بتخرجش من الموبايل.
+   */
+  const identity = firstOpenIdentity();
+  const repName = settings?.rep_name || identity?.name || "";
+  const repPhone = settings?.rep_phone || identity?.phone || "";
   return {
     storeName: settings?.store_name || storeName || t("مبيعاتي"),
     contact: [settings?.phone, settings?.address].filter(Boolean).join(" — "),
     logoUrl: logoSrc(settings?.logo_path),
-    footer: [settings?.rep_name, settings?.rep_phone].filter(Boolean).join(" "),
+    footer: [repName, repPhone].filter(Boolean).join(" "),
   };
+}
+
+/** هوية أول فتح من مخزن الجهاز — `null` لو لسه ما اتكتبتش أو المخزن مش متاح. */
+function firstOpenIdentity(): { name: string; phone: string } | null {
+  try {
+    const userId = storedUserId();
+    return userId ? readFirstOpen(userId) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Printed money, dates and stamps: Latin digits like the invoice, whatever the app language. */
