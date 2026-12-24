@@ -2,6 +2,7 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { isLocalOnly } from "@/lib/local-only";
+import { APPLY_STOCK_ON_SAVE } from "@/lib/local-products";
 import { documentStockMap, readDeviceQueue } from "@/lib/stock-onhand";
 import { pendingAsInvoices } from "@/lib/pending";
 import { storedUserId } from "@/lib/auth-session";
@@ -98,7 +99,11 @@ function ProductMovementBody() {
     return uid ? readDeviceQueue(uid) : [];
   }, [products, savedDocs]);
   const stockQty = useMemo(
-    () => documentStockMap(rawProducts.length ? rawProducts : products, [...savedDocs, ...pendingAsInvoices(queueDocs as never)]),
+    /**
+     * **المستند المحفوظ بقى جوّه الرصيد المخزّن** (٢٤ ديسمبر ٢٠٢٦): الحفظ بيحرّك `products.qty`، فإضافة
+     * حركة المستندات المحفوظة فوقه حساب مزدوج. اللي بيتضاف هنا الطابور بس.
+     */
+    () => documentStockMap(rawProducts.length ? rawProducts : products, APPLY_STOCK_ON_SAVE ? pendingAsInvoices(queueDocs as never) : [...savedDocs, ...pendingAsInvoices(queueDocs as never)]),
     [rawProducts, products, savedDocs, queueDocs],
   );
   const productsMissing = useNotLoaded("products");

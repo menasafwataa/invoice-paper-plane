@@ -2,6 +2,8 @@ import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice, InvoiceItem, Payment, Product, ProductStock } from "./types";
 import { markOfflineStale, markListLive, readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 import { invoiceStockMovements, productDeltas } from "./local-ledger";
+import { APPLY_STOCK_ON_SAVE, rememberLocalProductQtys } from "./local-products";
+import { storedUserId } from "./auth-session";
 
 /** What the screens keep in the query cache about invoices, and how to keep it right after a delete. */
 
@@ -92,6 +94,14 @@ export function applyInvoiceStockEdit(
 
 function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseId: string | null): void {
   if (delta.size === 0) return;
+  /**
+   * **الرقم المخزّن بيتغيّر، مش الذاكرة بس** (٢٤ ديسمبر ٢٠٢٦، بموافقة مينا).
+   *
+   * الحساب هنا كان بيعدّل نسخة الاستعلام في الذاكرة، وأول إعادة تحميل ترجّع الرقم القديم — فالصنف
+   * يفضل ٢٠ بعد بيع ٢، وشاشة الأصناف تقرا ٢٠ وحركة الصنف تقرا ١٨. بموافقة مينا على
+   * `APPLY_STOCK_ON_SAVE` الرقم المخزّن نفسه بيتكتب، والافتتاحي بيفضل زي ما المندوب دخّله.
+   */
+  const applied = new Map<string, number>();
   qc.setQueriesData<Product[]>({ queryKey: ["products"] }, (rows) => {
     if (!Array.isArray(rows)) return rows;
     let touched = false;
@@ -99,10 +109,16 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
       const change = delta.get(p.id);
       if (!change) return p;
       touched = true;
-      return { ...p, qty: Number(p.qty) + change };
+      const qty = Math.round((Number(p.qty) + change) * 1000) / 1000;
+      applied.set(p.id, qty);
+      return { ...p, qty };
     });
     return touched ? next : rows;
   });
+  if (APPLY_STOCK_ON_SAVE && applied.size > 0) {
+    const uid = storedUserId();
+    if (uid) void rememberLocalProductQtys(uid, applied).catch(() => undefined);
+  }
   // ونفس الحركة على صفوف المخزن اللي الشاشة بتعرضها، لو كانت محمّلة.
   qc.setQueriesData<ProductStock[]>({ queryKey: ["product_stock"] }, (rows) => {
     if (!Array.isArray(rows)) return rows;

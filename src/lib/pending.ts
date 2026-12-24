@@ -14,6 +14,7 @@ import { cairoDay } from "./cairo-time";
 import { readOfflineEntry } from "./offline-cache";
 import { readPaymentSync, voucherRowsNotInList } from "./local-payments";
 import { applySavedStock, readDeviceQueue } from "./stock-onhand";
+import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { isLocalOnly } from "./local-only";
 import {
   invoiceStockMovements,
@@ -1963,9 +1964,14 @@ export function useProductsWithPending(): Product[] {
                * المستندات اللي بعده. الشاشات كلها (أصناف · مخزون · حركة الصنف) بتقرا من هنا، فالجرد
                * بيظهر في التلاتة، والبيع بعده بينقص منه.
                */
+              /**
+               * **المستند المحفوظ بقى جوّه الرصيد المخزّن** (٢٤ ديسمبر ٢٠٢٦): لما `APPLY_STOCK_ON_SAVE`
+               * اشتغل، الحفظ بيخصم/يزوّد `products.qty` نفسه. فإضافة حركة المستندات المحفوظة فوق
+               * الرقم تبقى حساب مزدوج — اللي بيتحسب هنا الطابور بس (اللي لسه ما اتكتبش).
+               */
               applySavedStockAfterCounts(
                 applyPendingStock(data, pending, writes, queue),
-                savedInvoices ?? [],
+                APPLY_STOCK_ON_SAVE ? [] : (savedInvoices ?? []),
                 countTimes,
                 queuedIds,
               ),
