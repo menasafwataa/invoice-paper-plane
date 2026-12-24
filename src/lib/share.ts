@@ -1219,10 +1219,28 @@ function statementTotals(rows: StatementRow[]): { debit: number; credit: number 
   return { debit: round(debit), credit: round(credit) };
 }
 
-/** سطرين الإجماليين، بنفس شكل سطر «الرصيد النهائي» — بيطلعوا على ٥٨ و٨٠مم زي A4. */
-function statementTotalsRows(rows: StatementRow[], cur: string): string {
+/** مجموع صفوف الترحيل (الرصيد الافتتاحي/السابق) — بيتطبع سطر لوحده، مش جوه مدين/دائن. */
+export function statementCarriedTotal(rows: StatementRow[]): number {
+  let carried = 0;
+  for (const r of rows) {
+    if (!isCarriedRow(r)) continue;
+    carried += (Number(r.debit) || 0) - (Number(r.credit) || 0);
+  }
+  return Math.round(carried * 100) / 100;
+}
+
+/**
+ * سطور الإجماليات، بنفس شكل سطر «الرصيد النهائي» — بتطلع على ٥٨ و٨٠مم زي A4.
+ *
+ * **الرصيد الافتتاحي سطر لوحده** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥١): السطور فوق بتقول «رصيد افتتاحي +٥٠٠»
+ * والإجماليات كانت «مدين ٧٠ · دائن ٤٠» — أي حد يجمع العمودين على الورق بيطلع ٣٠ والرصيد تحته ٥٣٠.
+ * السطر ده بيخلّي الحساب يقفل: افتتاحي + مدين − دائن = الرصيد.
+ */
+export function statementTotalsRows(rows: StatementRow[], cur: string): string {
   const { debit, credit } = statementTotals(rows);
-  return kvRow(t("إجمالي مدين"), `${pmoney(debit)} ${cur}`) + kvRow(t("إجمالي دائن"), `${pmoney(credit)} ${cur}`);
+  const carried = statementCarriedTotal(rows);
+  const carriedRow = carried !== 0 ? kvRow(t("رصيد افتتاحي"), `${pmoney(carried)} ${cur}`) : "";
+  return carriedRow + kvRow(t("إجمالي مدين"), `${pmoney(debit)} ${cur}`) + kvRow(t("إجمالي دائن"), `${pmoney(credit)} ${cur}`);
 }
 
 export function statementHtml(
