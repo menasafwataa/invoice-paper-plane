@@ -18,6 +18,7 @@ import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { useOrdersSeen } from "@/lib/orders-seen";
+import { orderAmount, orderState, sortOrders, type OrderSort } from "@/lib/orders-sort";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -71,7 +72,6 @@ const ORDER_FILTERS = [
 type OrderFilter = (typeof ORDER_FILTERS)[number]["key"];
 
 /** How the orders list is ordered — the same ideas the other lists use: newest, biggest, by name. */
-type OrderSort = "newest" | "oldest" | "amountDesc" | "amountAsc" | "name";
 const ORDER_SORTS: Array<[OrderSort, string]> = [
   ["newest", "الأحدث"],
   ["oldest", "الأقدم"],
@@ -79,23 +79,6 @@ const ORDER_SORTS: Array<[OrderSort, string]> = [
   ["amountAsc", "المبلغ الأقل"],
   ["name", "أبجدي"],
 ];
-
-/** What the order is worth: the sum of its own lines, the figure the row shows. */
-const orderAmount = (o: Order) => (o.items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0);
-
-function sortOrders(rows: Order[], sort: OrderSort): Order[] {
-  const out = [...rows];
-  const byName = (a: Order, b: Order) => (a.customer_name ?? "").localeCompare(b.customer_name ?? "", "ar");
-  if (sort === "oldest") return out.sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
-  if (sort === "amountDesc") return out.sort((a, b) => orderAmount(b) - orderAmount(a) || byName(a, b));
-  if (sort === "amountAsc") return out.sort((a, b) => orderAmount(a) - orderAmount(b) || byName(a, b));
-  if (sort === "name") return out.sort(byName);
-  return out.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
-}
-
-/** Done is what conversion produces; cancelled is its own state, never counted as still waiting. */
-const orderState = (o: Order): "open" | "done" | "canceled" =>
-  o.status === "canceled" ? "canceled" : o.invoice_id || o.status === "done" ? "done" : "open";
 
 /**
  * Which warehouse item a line is. A line typed by hand has no product id yet, so it is found by its
@@ -390,7 +373,22 @@ function OrdersBody() {
           const done = orderState(o) === "done";
           const canceled = orderState(o) === "canceled";
           return (
-          <div key={o.id} className={`rounded-xl border p-3.5 shadow-card ${done || canceled ? "border-dashed border-border bg-secondary/40" : "border-border bg-card"}`}>
+          /**
+           * **كل حالة بلونها** (٢٤ ديسمبر ٢٠٢٦، طلب مينا: «كل صنف بلون مختلف»): لسه = كهرماني،
+           * خلصت = أخضر، اتلغت = رمادي بخط متقطع. الألوان دي مش ألوان أنواع المستندات (الفاتورة
+           * البرتقالي/الأخضر/الأزرق والتطبيق تركواز)، فالحالة ما تتلبسش على نوع المستند.
+           * والشارة المكتوبة جنبها هي اللي بتقول الحالة بالكلام — مش اللون لوحده.
+           */
+          <div
+            key={o.id}
+            className={`rounded-xl border border-s-4 p-3.5 shadow-card ${
+              canceled
+                ? "border-dashed border-border border-s-muted-foreground/40 bg-secondary/40"
+                : done
+                  ? "border-success/40 border-s-success bg-success/5"
+                  : "border-warning/50 border-s-warning bg-warning/5"
+            }`}
+          >
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <p className={`text-sm font-bold ${done || canceled ? "text-muted-foreground" : ""}`}>
@@ -411,15 +409,15 @@ function OrdersBody() {
                 </span>
               ) : null}
               {done ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-success/15 px-2 py-0.5 text-[11px] font-semibold text-success">
                   <Check className="size-3" /> {t("اتعملت فاتورة")}
                 </span>
               ) : canceled ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-secondary px-2 py-0.5 text-[11px] font-semibold text-destructive-deep/80">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground line-through">
                   <X className="size-3" /> {t("ملغية")}
                 </span>
               ) : (
-                <span className="shrink-0 rounded-md bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary-deep">{statusLabel(o)}</span>
+                <span className="shrink-0 rounded-md bg-warning/20 px-2 py-0.5 text-[11px] font-bold text-warning-deep">{statusLabel(o)}</span>
               )}
               {markedIds.has(o.id) ? (
                 <span className="shrink-0 rounded-md bg-destructive-fill px-2 py-0.5 text-[11px] font-bold text-destructive-foreground">{t("جديد")}</span>
