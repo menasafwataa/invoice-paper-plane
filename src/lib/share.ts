@@ -716,7 +716,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       <div class="l rep">${a4RepLine(settings)}</div>
     </div></td></tr></thead><tbody><tr><td>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="5">${t("مفيش بنود")}</td></tr>`}
+    <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
     <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td>${qtyTotal}${totalUnit ? ` ${escapeHtml(totalUnit)}` : ""}</td><td></td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
     <div class="ft">${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(paperFooter(invoice, settings, ""))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
@@ -1152,7 +1152,7 @@ function invoiceHtmlThermal(
           ? `<tr><th>${t("الصنف")}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr>`
           : `<tr><th style="width:${w.ix}px">#</th><th>${t("الصنف")}</th><th style="width:${w.qty}px">${t("الكمية")}</th><th style="width:${w.price}px">${t("السعر")}${colUnit}</th><th style="width:${w.tot}px">${t("الإجمالي")}${colUnit}</th></tr>`
       }</thead>
-      <tbody>${itemRows || `<tr><td colspan="${narrow ? 2 : 5}">${t("مفيش بنود")}</td></tr>`}
+      <tbody>${itemRows || `<tr><td colspan="${narrow ? 2 : 5}">${t("لا توجد بنود")}</td></tr>`}
         ${
           page && !page.last
             ? narrow
@@ -1339,7 +1339,9 @@ export function statementHtml(
       pmoney(r.balance),
     ]),
     undefined,
-    t("مفيش حركات"),
+    // **مفيش عامية على ورقة بتطلع للعميل** (قرار مينا، ٢٤ ديسمبر ٢٠٢٦): «مفيش حركات» بقت
+    // «لا توجد حركات». نص المستند المطبوع فصحى، والعامية مكانها الشاشة.
+    t("لا توجد حركات"),
   );
   const total = kvRow(
     t("الرصيد الحالي"),
@@ -1655,7 +1657,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
       <div class="l">${escapeHtml(settings?.phone || "")}</div>
     </div>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
-    <tbody>${rows || `<tr><td colspan="5">${t("مفيش بنود")}</td></tr>`}
+    <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
     <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td>${qtyTotal}</td><td></td><td>${money(subtotal)}</td></tr></tbody></table>
     <table class="acc"><tbody>${accRows.map((r) => row(r[0], r[1], r[2])).join("")}</tbody></table>
     <div class="ft">${foot}</div>
@@ -1677,7 +1679,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
       money(it.total),
     ]),
     ["", t("الإجمالي"), qtyTotal, "", money(subtotal)],
-    t("مفيش بنود"),
+    t("لا توجد بنود"),
   );
   const account = accRows.map(([k, v, hl]) => kvRow(k, hl ? `<b>${v}</b>` : v)).join("");
   const notes = q.notes ? kvRow(t("ملاحظات"), escapeHtml(q.notes)) : "";
@@ -2257,7 +2259,7 @@ export function orderHtml(
   <p class="muted">${t("طلبية")}${info.deliveryDate ? ` — ${t("التسليم")}: ${formatDate(info.deliveryDate)}` : ""}</p>
   <p class="muted">${t("العميل")}: ${escapeHtml(info.customerName || t("نقدي"))}${info.customerPhone ? ` — ${escapeHtml(info.customerPhone)}` : ""}</p>
   <table><thead><tr><th style="width:24px">#</th><th>${t("الصنف")}</th><th style="width:58px">${t("الكمية")}</th><th style="width:84px">${t("السعر")}</th><th style="width:96px">${t("الإجمالي")}</th></tr></thead>
-  <tbody>${rows || `<tr><td colspan="5">${t("مفيش بنود")}</td></tr>`}
+  <tbody>${rows || `<tr><td colspan="5">${t("لا توجد بنود")}</td></tr>`}
   <tr class="tot"><td></td><td class="nm">${t("الإجمالي")}</td><td class="n">${totalQtyText(items)}</td><td></td><td class="m">${money(total)}</td></tr></tbody></table>
   ${info.notes ? `<p class="muted">${escapeHtml(info.notes)}</p>` : ""}
   <div class="foot">${escapeHtml(settings?.store_name || "")}</div>
