@@ -1,3 +1,4 @@
+import { storedUserId } from "@/lib/auth-session";
 /**
  * **آخر رصيد افتتاحي كتبه المستخدم، لكل طرف** (٢٠ ديسمبر ٢٠٢٦).
  *
@@ -62,6 +63,17 @@ export function rememberPendingOpening(uid: string | null, partyId: string | nul
  * الصف وصل من السيرفر بالقيمة اللي كنا مستنيينها: القيمة المعلّقة اتسوّت وبتتشال.
  * الصف اللي لسه بالقيمة القديمة ما بيمسحش حاجة — القيمة المعلّقة تفضل معروضة.
  */
+/**
+ * **الافتتاحي المحلي لكل طرف، مرة واحدة** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٠).
+ *
+ * الافتتاحي بيتكتب في المخزن المحلي قبل ما ينزل في صف الطرف، و`parties.tsx` وحده كان بيقراه —
+ * فشاشة التحصيلات والرئيسية وفاتورة جديدة كانوا بياخدوا صف بصفر: «إجمالي المستحق ٣٠» بدل ٥٣٠.
+ * دالة واحدة للكل، وتتنادى مرة في `useMemo` مش لكل صف.
+ */
+export function pendingOpeningsNow(): Map<string, number> {
+  return readPendingOpenings(storedUserId() ?? "");
+}
+
 export function settlePendingOpenings(uid: string | null, rows: Array<{ id?: string | null; opening_balance?: unknown }>): void {
   if (!uid || rows.length === 0) return;
   const map = readPendingOpenings(uid);

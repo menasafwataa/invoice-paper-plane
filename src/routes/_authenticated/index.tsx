@@ -1,3 +1,4 @@
+import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { shopName } from "@/lib/share";
 import { useIsFetching, useQuery, useSuspenseQuery } from "@tanstack/react-query";
@@ -288,6 +289,7 @@ function Home() {
   // invoice and payment, so the tiles keep the owed/credit split without the heavy lists.
   // الرقم من الجهاز وحده: الرئيسية ما تستناش السيرفر عشان ترسم.
   const balMap = usePartyBalanceMapDeviceFirst();
+  const pendingOpenings = useMemo(() => pendingOpeningsNow(), []);
   // A tile whose figure is not on the device must not read 0: zeros look like real money.
   // The two sales figures are built from the invoices on the device, and the two balances from the
   // parties on it. A dash belongs only where that list is genuinely absent - not where a summary
@@ -365,7 +367,7 @@ function Home() {
     // القوايم لسه ما وصلتش: صفر هنا معناه «مفيش فلوس»، والصح إن البطاقة تقول «—» (partiesMissing).
     if (!balMap) return { owed: 0, credit: 0, net: 0 };
     for (const p of list) {
-      const bal = displayedBalance(balMap, kind, p.id, p.opening_balance, undefined);
+      const bal = displayedBalance(balMap, kind, p.id, p.opening_balance, pendingOpenings.get(p.id));
       if (bal > 0) owed += bal;
       else credit -= bal;
     }

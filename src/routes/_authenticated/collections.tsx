@@ -1,3 +1,4 @@
+import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { ExportButton } from "@/components/app/ExportXlsx";
 import { shopName } from "@/lib/share";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -141,6 +142,7 @@ function CollectionsLoaded() {
   // الرصيد من الجهاز وحده: التحصيل ما يستناش السيرفر عشان يعرض أرقام.
   const balMapDevice = usePartyBalanceMapDeviceFirst();
   const balMap = balMapDevice ?? EMPTY_BALANCES;
+  const pendingOpenings = useMemo(() => pendingOpeningsNow(), []);
   /**
    * فهرسة مرة واحدة: كل طرف ومستنداته. `agingBuckets` بتتنادى لكل طرف بمستنداته هو، فالشاشة
    * بتمشي على كل فاتورة مرة واحدة بدل ما كل طرف يمشي على كل فواتير الشركة (٢٠٤ طرف × ٩٣٠٠ فاتورة).
@@ -197,7 +199,7 @@ function CollectionsLoaded() {
   // letting one quietly stand in for the other.
   const rows = parties.map((p) => ({
     party: p,
-    balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, undefined)),
+    balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpenings.get(p.id))),
     aging:
       agingMap.get(`${partyType}:${p.id}`) ??
       agingBuckets(p.id, p.opening_balance, invoices, payments, partyType),

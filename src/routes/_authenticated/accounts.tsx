@@ -1,8 +1,9 @@
+import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { shopName } from "@/lib/share";
 import { cairoDay } from "@/lib/cairo-time";
 import { useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { ChevronLeft, FileDown, HandCoins, Printer, UserCog, Users } from "lucide-react";
 import { toast } from "sonner";
 import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
@@ -62,6 +63,7 @@ function AccountsBody() {
   // الرصيد من الجهاز وحده: الحسابات ما تستناش السيرفر. صفوف السيرفر للمقارنة بس.
   const balMapDevice = usePartyBalanceMapDeviceFirst();
   const balMap = balMapDevice ?? EMPTY_BALANCES;
+  const pendingOpenings = useMemo(() => pendingOpeningsNow(), []);
   // الرقم مش محسوب على الجهاز بعد: الأرصدة تحت ناقصة، مش صفر.
   const partiesMissing = partiesMissingBase || balMapDevice === null;
   const { data: settings } = useSuspenseQuery(settingsQuery());
@@ -74,7 +76,7 @@ function AccountsBody() {
       !balancesTrusted(balMap, type === "customer" ? "customers" : "suppliers")
         ? []
         : list
-            .map((p) => ({ name: p.name, phone: p.phone, balance: round2(displayedBalance(balMap, type, p.id, p.opening_balance, undefined)) }))
+            .map((p) => ({ name: p.name, phone: p.phone, balance: round2(displayedBalance(balMap, type, p.id, p.opening_balance, pendingOpenings.get(p.id))) }))
             .filter((r) => Math.abs(r.balance) > 0.004);
     const store = shopName(settings);
     const sections = [

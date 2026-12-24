@@ -1,3 +1,4 @@
+import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -1129,6 +1130,7 @@ function NewInvoice() {
   // device already has and never fetches every customer's balance to draw a name list.
   const balanceView = usePartyBalanceMapIfReady();
   const balMap = balanceView ?? { map: new Map<string, number>(), withOpening: true, disagreements: [], missingDocs: 0 };
+  const pendingOpenings = useMemo(() => pendingOpeningsNow(), []);
   // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي، السطر ما يظهرش لحد ما يوصل.
   // الأرصدة مش موثوقة لو الخدمة لسه ما اشتغلتش والنسخة اللي على الجهاز قديمة: السطر ما يظهرش.
   // The item list answered from the copy on the device instead of the server: the prices on this
@@ -1137,7 +1139,7 @@ function NewInvoice() {
   // رصيد العميل محسوب من مستندات الجهاز، فبيظهر أوفلاين زي أونلاين. «—» بس لما مفيش نسخة محفوظة.
   const balancesMissing = balanceView === null;
   const balance = selected
-    ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance, undefined)
+    ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance, pendingOpenings.get(selected.id))
     : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
   const cashSale = isSale && saleKind === "cash";
@@ -3778,7 +3780,7 @@ function NewInvoice() {
                             {" "}
                             {t("• رصيد:")}{" "}
                             <Money
-                              value={displayedBalance(balMap, partyType, p.id, p.opening_balance, undefined)}
+                              value={displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpenings.get(p.id))}
                               settings={settings}
                             />
                           </>
