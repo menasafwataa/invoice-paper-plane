@@ -9,7 +9,7 @@ import { Money } from "@/components/app/Money";
 import { replaceQueuedOrder, writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
-import { dropPendingOrder, useOrdersWithPending, usePendingOrderIds, usePendingOrders } from "@/lib/pending";
+import { dropPendingOrder, useOrdersWithPending, usePendingOrderIds, usePendingOrders, useProductsWithPending } from "@/lib/pending";
 import { currentUserId } from "@/lib/session";
 import { invoiceNo, round2, formatQty, formatDate, isRealDay, moneyWithCurrency } from "@/lib/format";
 import { openWhatsapp, orderWhatsappText, shareText } from "@/lib/share";
@@ -110,7 +110,7 @@ function productForLine(it: InvoiceItem, byId: Map<string, Product>, byName: Map
 }
 
 /** Still waiting on stock: the item is not in the warehouse, or the warehouse cannot cover the line. */
-function waitingOnStock(it: InvoiceItem, byId: Map<string, Product>, byName: Map<string, Product>): boolean {
+export function waitingOnStock(it: InvoiceItem, byId: Map<string, Product>, byName: Map<string, Product>): boolean {
   const p = productForLine(it, byId, byName);
   if (!p) return true;
   return (Number(p.qty) || 0) < (Number(it.qty) || 0);
@@ -152,7 +152,12 @@ function OrdersBody() {
   }, [unseenKey]);
   const markedIds = new Set(marked);
   const { data: settings } = useSuspenseQuery(settingsQuery());
-  const { data: products } = useSuspenseQuery(productsQuery());
+  /**
+   * **الصنف اللي لسه في الطابور مش «مش موجود»** (٢٤ ديسمبر ٢٠٢٦، قياس المراجع: طلبية ٢ قطعة
+   * وصنف متوفر ٢٠ وبرضه «محتاج شراء»): القايمة كانت بتتقرا من المرآة بس، والصنف الجديد بيتكتب في
+   * `owrites-v1`. `useProductsWithPending` بتضم اللي في الطابور، فالسطر بيتقارن بالمخزون الحقيقي.
+   */
+  const products = useProductsWithPending();
   const { data: customers } = useSuspenseQuery(partiesQuery("customers"));
   const notLoaded = useNotLoaded("orders");
   // **قايمة الأصناف مش على الجهاز ≠ كل طلبية محتاجة شراء**: `waitingOnStock` بترجع `true`
