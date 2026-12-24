@@ -39,6 +39,7 @@ import { migrateQueuedPayments } from "@/lib/local-payments";
 import { pendingAsPayments } from "@/lib/pending";
 import { startCostBackfill } from "@/lib/cost-backfill";
 import { clearLocalFlags, flushWrites, readWrites } from "@/lib/write-queue";
+import { migrateLocalQueueToDevice } from "@/lib/queue-migrate";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
