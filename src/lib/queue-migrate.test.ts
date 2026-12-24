@@ -120,3 +120,19 @@ describe("ترحيل المرحلة ١: من الطابور لقاعدة الج�
     expect(r.applied).toBe(3);
   });
 });
+
+describe("الترحيل قابل للتراجع", () => {
+  it("التراجع بيرجّع الطابور زي ما كان بالحرف", async () => {
+    const { migrateLocalQueueToDevice, migratedWrites, rollbackLocalQueueMigration } = await import("./queue-migrate");
+    const { readWrites } = await import("./write-queue");
+    const before = readWrites(UID).map((w) => w.qid).sort();
+    await migrateLocalQueueToDevice(UID);
+    expect(migratedWrites(UID)).toHaveLength(4);
+    const back = rollbackLocalQueueMigration(UID);
+    const after = readWrites(UID).map((w) => w.qid).sort();
+    // eslint-disable-next-line no-console
+    console.log(`ROLLBACK restored=${back} queue=${after.length}`);
+    expect(back).toBe(4);
+    expect(after).toEqual(before);
+  });
+});

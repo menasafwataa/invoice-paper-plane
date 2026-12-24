@@ -1,5 +1,5 @@
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
-import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
+import { dropWrite, readWrites, writeQueuedRows, type QueuedWrite } from "./write-queue";
 
 /**
  * **العملية المحلية بتتطبّق على قاعدة الجهاز وتتشال من الطابور** (٢٤ ديسمبر ٢٠٢٦، قرار المنسّق).
@@ -17,6 +17,52 @@ import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
  * بالمعرّف، فتطبيق نفس العملية مرتين ما بيعملش صفين.
  */
 const PHASE_ONE = new Set(["product", "party", "order", "quotation"]);
+
+/**
+ * **الترحيل قابل للتراجع** (٢٤ ديسمبر ٢٠٢٦): كل عملية بتتطبّق بتتنسخ هنا قبل ما تتشال من الطابور،
+ * فلو الأرقام طلعت بفرق قرش واحد بنرجّع الطابور زي ما كان بأمر واحد. النسخة دي على الجهاز، وبتتمسح
+ * لما الترحيل يثبت (أمر منفصل).
+ */
+export const MIGRATED_LOG_KEY = "queue-migrated-v1";
+
+const logKey = (userId: string) => `${MIGRATED_LOG_KEY}:${userId}`;
+
+function readLog(userId: string): QueuedWrite[] {
+  if (typeof localStorage === "undefined" || !userId) return [];
+  try {
+    const raw = localStorage.getItem(logKey(userId));
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    return Array.isArray(parsed) ? (parsed as QueuedWrite[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLog(userId: string, rows: QueuedWrite[]): void {
+  if (typeof localStorage === "undefined" || !userId) return;
+  localStorage.setItem(logKey(userId), JSON.stringify(rows));
+}
+
+/** العمليات اللي اترحلت واتشالت من الطابور — للمراجعة أو للتراجع. */
+export function migratedWrites(userId: string): QueuedWrite[] {
+  return readLog(userId);
+}
+
+/**
+ * **تراجع**: بترجّع الطابور زي ما كان قبل الترحيل. صفوف المرآة بتفضل (نفس البيانات، والـidempotent
+ * بيمنع التكرار)، فالتراجع ما بيمسحش حاجة — بيرجّع الطابور بس.
+ */
+export function rollbackLocalQueueMigration(userId: string): number {
+  const log = readLog(userId);
+  if (!userId || log.length === 0) return 0;
+  const current = readWrites(userId);
+  const have = new Set(current.map((w) => w.qid));
+  const missing = log.filter((w) => !have.has(w.qid));
+  if (missing.length === 0) return 0;
+  writeQueuedRows(userId, [...current, ...missing]);
+  writeLog(userId, []);
+  return missing.length;
+}
 
 /** المرآة اللي كل نوع بيتكتب فيها. */
 const MIRROR: Record<string, string[]> = {
@@ -101,7 +147,10 @@ export async function migrateLocalQueueToDevice(userId: string): Promise<Migrate
     }
     // **بعد نجاح الكتابة بس**: العملية تتشال. لو الشيل فشل، الصف بيفضل في المرآة والطابور — والـ
     // idempotent بيمنع التكرار في المحاولة اللي بعدها.
-    if (dropWrite(userId, w.qid)) out.applied += 1;
+    if (dropWrite(userId, w.qid)) {
+      writeLog(userId, [...readLog(userId), w]);
+      out.applied += 1;
+    }
     else {
       out.kept += 1;
       out.failed.push({ op: w.op, id, reason: "queue drop failed" });
