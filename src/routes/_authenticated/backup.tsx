@@ -222,6 +222,11 @@ function BackupPageBody() {
   /** آخر محاولة نسخة: ناجحة ولا فاشلة وليه — بتتعرض على الشاشة. */
   const [lastAttempt, setLastAttempt] = useState<{ at: number; ok: boolean; why?: string } | null>(null);
   /**
+   * **سطر ثابت بيقول البنود واقفة فين** (٢٤ ديسمبر ٢٠٢٦، قرار مينا: «أي شرط بيمنع مينا من حاجة لازم
+   * يقول له ليه على الشاشة بشكل ثابت»). قبل كده التنزيل كان بيقفل الزرار، والرسالة توست بيختفي.
+   */
+  const [linesNote, setLinesNote] = useState<string | null>(null);
+  /**
    * **حالة الاكتمال ظاهرة دايمًا** (٢٢ ديسمبر ٢٠٢٦، طلب مينا): قبل كده `complete` كانت في الملف بس،
    * واللي بيبعت نسخة ناقصة ما كانش شايف إنها ناقصة. السطر ده بيقرا الجداول (قراءة بس، من غير بناء
    * ملف ولا ضغط) ويقول: كاملة، ولا ناقصة واسم كل جدول ناقص.
@@ -326,7 +331,19 @@ function BackupPageBody() {
         /* القياس فشل: منمنعش النسخة عشان قراءة ناقصة */
       }
       if (total > 0 && covered < total) {
+        /**
+         * **بنكمّل البنود، ولو ما كمّلتش الملف بيطلع برضه** (٢٤ ديسمبر ٢٠٢٦، قرار مينا): الشرط كان
+         * بيرجع **بلا ملف** لما التغطية أقل من عدد الفواتير. مينا كان عنده ١٠٣٨٨ من ١٠٧٣٤، فالشرط
+         * بيتحقق دايمًا، والزرار بقى ما بيعملش حاجة والرسالة توست بيختفي. مفيش نسخة أسوأ بكتير من
+         * نسخة ناقصة — والحماية مكانها فحص البنود قبل الاستعادة، مش منع التصدير.
+         */
         setBusy("lines");
+        setLinesNote(
+          t("بننزّل بنود الفواتير: {covered} من {total} — التنزيل شغال", {
+            covered: String(covered),
+            total: String(total),
+          }),
+        );
         try {
           await syncInvoiceLines({ onProgress: (p: LinesProgress) => setLineProgress(p) }).catch(() => undefined);
         } finally {
@@ -335,16 +352,14 @@ function BackupPageBody() {
         }
         await measureLines();
         const after = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
-        if (after < total) {
-          toast.error(
-            t("النسخة ما اتنزلتش: بنود الفواتير لسه ناقصة ({covered} من {total}). التنزيل لسه شغال — دوس «نزّل البنود» وكمّل، وبعدها اعمل النسخة.", {
-              covered: String(after),
-              total: String(total),
-            }),
-            { duration: 20_000 },
-          );
-          return;
-        }
+        setLinesNote(
+          after < total
+            ? t("البنود لسه بتتنزل ({covered} من {total} فاتورة) — النسخة هتطلع بالتحذير. جرّب تصدّر تاني بعد شوية.", {
+                covered: String(after),
+                total: String(total),
+              })
+            : null,
+        );
       }
     }
     setBusy("share");
@@ -353,6 +368,15 @@ function BackupPageBody() {
         setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
       );
       setServerCopy(!complete);
+      /**
+       * **البنود في الملف اللي طلع**: نفس الدالة اللي شاشة الاستعادة بتستخدمها، فالسطر واحد في
+       * المكانين. التحذير بيفضل على الشاشة، والملف بيتنزّل زي ما هو.
+       */
+      const cov = itemsCoverage(file);
+      if (!cov.ok) {
+        setLinesNote(`${itemsCoverageLine(cov)} ${t("جرّب تصدّر تاني بعد شوية.")}`);
+        toast.warning(itemsCoverageLine(cov), { duration: 20_000 });
+      }
       // شفافية نسخة المندوب: الصفوف اللي اتشالت لأنها مالهاش مالك بتتقال بالرقم، مش بتختفي في صمت.
       if (repScope) setOmitted(await repOmittedCount(file));
       // A table this account does not have is left out of the file. That is said here, loudly,
@@ -967,6 +991,11 @@ function BackupPageBody() {
           {lastAttempt.ok
             ? t("آخر محاولة: نجحت — {time}", { time: formatDateTime(new Date(lastAttempt.at).toISOString()) })
             : t("آخر محاولة: فشلت — {why}", { why: lastAttempt.why ?? "—" })}
+        </p>
+      )}
+      {linesNote && (
+        <p className="mb-2 rounded-lg border border-warning/40 bg-warning/10 p-2 text-xs font-semibold leading-relaxed text-warning-deep-foreground" role="status">
+          {linesNote}
         </p>
       )}
       <Button size="xl" className="w-full" onClick={() => void makeAndShare()} disabled={busy !== null}>
