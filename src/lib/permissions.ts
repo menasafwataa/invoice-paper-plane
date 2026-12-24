@@ -101,6 +101,12 @@ export const PERMISSION_KEYS = [
   { key: "collections", label: "التحصيلات", sort: 180 },
   { key: "settings", label: "الإعدادات", sort: 190 },
   { key: "activations", label: "طلبات التفعيل", sort: 200 },
+  /**
+   * **فواتير الشراء** (مينا، ٢٣ ديسمبر ٢٠٢٦): «المندوب والمشرف مايشوفوش أي حاجة تخص الموردين ولا
+   * فواتير الشراء». الموردين كان لهم مفتاح، وفواتير الشراء ما كانش لهم — فكانت بتظهر للمندوب من
+   * شاشة الفواتير والتقارير. المفتاح ده بند في الكشف، وصاحب الحساب بيفتحه لمين يشاء.
+   */
+  { key: "purchase_invoices", label: "فواتير الشراء", sort: 210 },
 ] as const;
 
 export type PermissionKey = (typeof PERMISSION_KEYS)[number]["key"];
@@ -127,7 +133,7 @@ export function permissionLabel(key: string): string {
  */
 export function permissionDefault(role: Role, key: PermissionKey): boolean {
   if (role === "owner") return true;
-  if (role === "rep" && (key === "suppliers" || key === "purchase_cost")) return false;
+  if (role === "rep" && (key === "suppliers" || key === "purchase_cost" || key === "purchase_invoices")) return false;
   return true;
 }
 
