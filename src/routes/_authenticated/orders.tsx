@@ -1,7 +1,7 @@
 import { showsQueueWords } from "@/lib/local-only";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, Fragment } from "react";
 import { toast } from "sonner";
 import { CalendarDays, Check, MessageCircle, MoreVertical, PackageSearch, Plus, ShoppingCart, Trash2, Truck, X } from "lucide-react";
 import { ordersQuery, partiesQuery, partyInvoicesQuery, priceListPricesForQuery, priceListsQuery, productsQuery, settingsQuery } from "@/lib/data";
@@ -367,20 +367,45 @@ function OrdersBody() {
             ) : null}
           </div>
         ) : null}
-        {shown.map((o) => {
+        {/**
+         * **عنوان تصنيف مكتوب فوق كل مجموعة** (٢٤ ديسمبر ٢٠٢٦، مينا: «تصنيف من فوق اقصد»): الاسم
+         * والعدد في سطر مميز بلون الحالة، وبيتثبت وانت بتنزل لو المجموعة طويلة. الترتيب من
+         * `sortOrders`: مفتوحة ← اتحولت لفاتورة ← ملغية.
+         */}
+        {shown.map((o, i) => {
+          const groupState = orderState(o);
+          const prev = i > 0 ? shown[i - 1] : undefined;
+          const prevState = prev ? orderState(prev) : null;
+          const showHeader = groupState !== prevState;
           // An order that became an invoice is finished work: it stays in the list, faded, with a
           // tick on it, so he can tell at a glance what is still waiting and what already moved.
           const done = orderState(o) === "done";
           const canceled = orderState(o) === "canceled";
           return (
-          /**
+          <Fragment key={o.id}>
+          {showHeader && (
+            <p
+              className={`sticky top-0 z-10 mt-2 mb-1 flex items-center justify-between rounded-lg border px-3 py-1.5 text-xs font-bold ${
+                groupState === "canceled"
+                  ? "border-border bg-muted text-muted-foreground"
+                  : groupState === "done"
+                    ? "border-success/40 bg-success/10 text-success"
+                    : "border-warning/50 bg-warning/15 text-warning-deep"
+              }`}
+            >
+              <span>
+                {groupState === "open" ? t("مفتوحة") : groupState === "done" ? t("اتحولت لفاتورة") : t("ملغية")}
+              </span>
+              <span className="tabular-nums">{shown.filter((x) => orderState(x) === groupState).length}</span>
+            </p>
+          )}
+          {/**
            * **كل حالة بلونها** (٢٤ ديسمبر ٢٠٢٦، طلب مينا: «كل صنف بلون مختلف»): لسه = كهرماني،
            * خلصت = أخضر، اتلغت = رمادي بخط متقطع. الألوان دي مش ألوان أنواع المستندات (الفاتورة
            * البرتقالي/الأخضر/الأزرق والتطبيق تركواز)، فالحالة ما تتلبسش على نوع المستند.
            * والشارة المكتوبة جنبها هي اللي بتقول الحالة بالكلام — مش اللون لوحده.
-           */
+           */}
           <div
-            key={o.id}
             className={`rounded-xl border border-s-4 p-3.5 shadow-card ${
               canceled
                 ? "border-dashed border-border border-s-muted-foreground/40 bg-secondary/40"
@@ -460,6 +485,7 @@ function OrdersBody() {
               </Button>
             </div>
           </div>
+          </Fragment>
           );
         })}
         {filter !== "purchase" && shown.length === 0 && (
