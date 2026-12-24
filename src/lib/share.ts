@@ -577,7 +577,9 @@ const A4_INVOICE_CSS = `<style>
   .inv2{font-size:13px;color:#000}
   .inv2 table{margin:0;font-size:13px}
   .inv2 .hd{display:grid;grid-template-columns:1fr 1fr 1fr;row-gap:10px;font-weight:700;padding:4px 2px 12px;border-bottom:1px solid #000;margin-bottom:14px}
-  .inv2 .hd .c{text-align:center}.inv2 .hd .l{text-align:end}
+  .inv2 .hd .c{text-align:center}.inv2 .hd .l{text-align:end;overflow-wrap:anywhere}
+  /* سطر المندوب: أصغر من اسم الشركة، تحتيه في نفس العمود. */
+  .inv2 .hd .rep{font-weight:600;font-size:11px;color:#222}
   .inv2 .hd img{max-height:44px;max-width:140px;vertical-align:middle}
   .inv2 table.items th{background:#f1f1f1;color:#000;border:1px solid #bbb;padding:6px;font-weight:600}
   .inv2 table.items td{border:1px solid #bbb;padding:6px;text-align:center;white-space:nowrap}
@@ -606,6 +608,15 @@ const A4_INVOICE_CSS = `<style>
   .inv2 .z,.rci .z{color:#666;font-weight:400}
   .inv2 .ft{border-top:1px solid #000;margin-top:0;padding:8px 8px 4px;font-size:12px;text-align:start}
 </style>`;
+
+/**
+ * سطر المندوب على A4: **تحت اسم الشركة في الترويسة** (٢٤ ديسمبر ٢٠٢٦، عيب ٢٥٤). كان تحت التذييل،
+ * فكان بيبان كأنه آخر سطر في الورقة بعيد عن هوية المحل.
+ */
+function a4RepLine(settings: AppSettings | null | undefined): string {
+  const who = repIdentity(settings);
+  return [who.name ? escapeHtml(who.name) : "", who.phone ? pnum(escapeHtml(who.phone)) : ""].filter(Boolean).join(" ");
+}
 
 /** A4 layout: header row, bordered items table with a totals row, then the account block. */
 function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, balIn?: InvoiceBalance, note?: string): string {
@@ -699,15 +710,16 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     <table class="sheet"><thead><tr><td><div class="hd">
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
-      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(shopName(settings))}</div>
+      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${storeNameHtml(settings)}</div>
       <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}</div>
       <div class="c">${iso}</div>
+      <div class="l rep">${a4RepLine(settings)}</div>
     </div></td></tr></thead><tbody><tr><td>
     <table class="items"><thead><tr><th style="width:36px">${t("م")}</th><th>${t("الصنف")}</th><th style="width:90px">${t("الكمية")}</th><th style="width:90px">${t("السعر")}</th><th style="width:100px">${t("الإجمالي")}</th></tr></thead>
     <tbody>${rows || `<tr><td colspan="5">${t("مفيش بنود")}</td></tr>`}
     <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td>${qtyTotal}${totalUnit ? ` ${escapeHtml(totalUnit)}` : ""}</td><td></td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
-    <div class="ft">${repIdentity(settings).phone ? `<div>${escapeHtml(repIdentity(settings).phone)}</div>` : ""}${repIdentity(settings).name ? `<div>${escapeHtml(repIdentity(settings).name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(paperFooter(invoice, settings, ""))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
+    <div class="ft">${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(paperFooter(invoice, settings, ""))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
     </td></tr></tbody></table>
   </div>`;
 }
@@ -797,6 +809,8 @@ export interface DocIdentity {
   contact: string;
   logoUrl: string | null;
   footer: string;
+  /** اسم ورقم المندوب — بيتطبعوا تحت اسم الشركة في الترويسة، مش في التذييل (عيب ٢٥٤). */
+  rep: string;
 }
 
 function identityOf(settings: AppSettings | null | undefined, storeName?: string | null): DocIdentity {
@@ -812,7 +826,10 @@ function identityOf(settings: AppSettings | null | undefined, storeName?: string
     storeName: shopName(settings) || storeName || "",
     contact: [settings?.phone, settings?.address].filter(Boolean).join(" — "),
     logoUrl: logoSrc(settings?.logo_path),
-    footer: [repName, repPhone].filter(Boolean).join(" "),
+    // سطر المندوب انتقل للترويسة تحت اسم الشركة: كان في التذييل، والكشف المجمّع كان بيطلع
+    // «تجربة 01000000000» في آخر ورقة كأنه اسم المحل (٢٤ ديسمبر ٢٠٢٦).
+    footer: "",
+    rep: [repName, repPhone].filter(Boolean).join(" "),
   };
 }
 
@@ -863,9 +880,19 @@ const pnum = (v: string) => `<span style="direction:ltr;unicode-bidi:isolate">${
 
 const kvRow = (k: string, v: string) => `<div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div>`;
 
+/** اسم المحل على الورق: لو فاضي، الورقة تقول كده وتطلب الاسم — مش تطلع بترويسة فاضية (عيب ٢٥٤). */
+export function storeNameHtml(settings: { store_name?: string | null } | null | undefined): string {
+  const name = shopName(settings);
+  if (name) return escapeHtml(name);
+  return `${escapeHtml(t("اسم المحل غير مسجّل"))}<span class="note"> ${escapeHtml(t("سجّله من الإعدادات"))}</span>`;
+}
+
 function docHead(id: DocIdentity, title: string, meta: Array<[string, string]> = []): string {
   const logo = id.logoUrl ? `<img class="logo" src="${escapeHtml(id.logoUrl)}" alt="" crossorigin="anonymous" />` : "";
-  return `<div class="id"><div class="who"><div class="store">${escapeHtml(id.storeName)}</div>${id.contact ? `<div class="sub">${id.contact.split(" — ").map((part) => pnum(escapeHtml(part))).join(" — ")}</div>` : ""}</div>${logo}</div>
+  const rep = id.rep
+    ? `<div class="sub rep">${id.rep.split(" ").filter(Boolean).map((part) => (/^[\d+\-\s]+$/.test(part) ? pnum(escapeHtml(part)) : escapeHtml(part))).join(" ")}</div>`
+    : "";
+  return `<div class="id"><div class="who"><div class="store">${id.storeName ? escapeHtml(id.storeName) : storeNameHtml(null)}</div>${id.contact ? `<div class="sub">${id.contact.split(" — ").map((part) => pnum(escapeHtml(part))).join(" — ")}</div>` : ""}${rep}</div>${logo}</div>
     <div class="title">${title}</div>
     ${meta.map(([k, v]) => kvRow(k, v)).join("")}`;
 }
@@ -1267,6 +1294,17 @@ export function statementTotalsRows(rows: StatementRow[], cur: string): string {
   return carriedRow + kvRow(t("إجمالي مدين"), `${pmoney(debit)} ${cur}`) + kvRow(t("إجمالي دائن"), `${pmoney(credit)} ${cur}`);
 }
 
+/**
+ * الحركة في كشف الحساب: **مفيش «−0»** (٢٤ ديسمبر ٢٠٢٦، عيب ٢٥٤). سطر مرتجع ردّ الكاش كان بيطلع
+ * «−0 ج.م» والرصيد ما بيتحركش — رقم بإشارة على حاجة مفيش فيها فلوس. الشاشة والورق بياخدوا من هنا.
+ */
+export function statementMove(debit: number | string | null | undefined, credit: number | string | null | undefined): string {
+  const d = Math.abs(Number(debit) || 0) >= 0.005 ? Number(debit) : 0;
+  const c = Math.abs(Number(credit) || 0) >= 0.005 ? Number(credit) : 0;
+  if (!d && !c) return pmoney(0);
+  return d ? `+${pmoney(d)}` : `−${pmoney(c)}`;
+}
+
 export function statementHtml(
   title: string,
   partyName: string,
@@ -1297,7 +1335,7 @@ export function statementHtml(
     [{ label: t("البيان"), kind: "name" }, { label: `${t("الحركة")} (${cur})`, kind: "money", width: colWidth(96, 60) }, { label: `${t("الرصيد")} (${cur})`, kind: "money", width: colWidth(100, 64) }],
     rows.map((r) => [
       `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
-      r.info ? "" : r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
+      r.info ? "" : statementMove(r.debit, r.credit),
       pmoney(r.balance),
     ]),
     undefined,
@@ -1342,7 +1380,7 @@ export function statementPagesHtml(
       cols,
       slice.map((r) => [
         `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
-        r.info ? "" : r.debit ? `+${pmoney(r.debit)}` : `−${pmoney(r.credit)}`,
+        r.info ? "" : statementMove(r.debit, r.credit),
         pmoney(r.balance),
       ]),
     );

@@ -934,6 +934,9 @@ function StatementBody() {
               </div>
               {r.info ? (
                 <span className="text-sm font-bold text-muted-foreground">—</span>
+              ) : !(Math.abs(Number(r.debit) || 0) >= 0.005 || Math.abs(Number(r.credit) || 0) >= 0.005) ? (
+                // الحركة صفر: مفيش «−0» (عيب ٢٥٤) — نفس قاعدة الورق في `statementMove`.
+                <span className="text-sm font-bold text-muted-foreground">0</span>
               ) : (
                 <span className={`text-sm font-bold ${r.debit ? "text-destructive-deep" : "text-success"}`}>{r.debit ? <>+<Money value={r.debit} settings={settings} /></> : <>-<Money value={r.credit} settings={settings} /></>}</span>
               )}

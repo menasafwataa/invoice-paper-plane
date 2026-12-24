@@ -11,7 +11,7 @@ import type { Invoice, Party, Payment } from "./types";
  */
 const party = (id: string): Party => ({ id, name: id, opening_balance: 0 }) as unknown as Party;
 const invoice = (id: string, total: number): Invoice =>
-  ({ id, party_id: "c1", invoice_type: "cash_sale", total, paid_amount: 0, created_at: "2026-12-17T10:00:00Z" }) as unknown as Invoice;
+  ({ id, party_id: "c1", invoice_type: "credit_sale", total, paid_amount: 0, created_at: "2026-12-17T10:00:00Z" }) as unknown as Invoice;
 
 const customers = [party("c1")];
 const suppliers: Party[] = [];
@@ -54,7 +54,9 @@ describe("أرصدة المستندات بتتبني مرة واحدة", () => {
     const a = build();
     const b = build();
     const key = "customer:c1";
-    // 500 + 700 على العميل c1 (فاتورتين نقدي مدفوع صفر)
+    // 500 + 700 على العميل c1 (فاتورتين آجل). الفيكسترة كانت «نقدي مدفوع صفر» — حالة التطبيق
+    // مابينتجههاش: الفاتورة النقدية بتتحفظ `paid_amount = total` (`paidForKind`)، فالحساب كان
+    // بيرجّع ٠ والتست بيسقط على حالة مستحيلة (٢٤ ديسمبر ٢٠٢٦).
     expect(a.map.get(key)).toBe(1200);
     expect(b.map.get(key)).toBe(a.map.get(key));
     // وماب الأساس ما بيشاركش: التعديل على نتيجة نداء مش بيوصل للنداء اللي بعده
