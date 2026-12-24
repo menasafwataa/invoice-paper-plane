@@ -5,6 +5,8 @@ import { lastUserId, readOfflineEntry } from "./offline-cache";
 import { readQueue } from "./offline-queue";
 import { readWrites } from "./write-queue";
 import { devicePartyBalances } from "./party-balances";
+import { readPendingOpenings } from "./pending-opening";
+import { openingForPaper } from "./paper-account";
 import type { Expense, Invoice, InvoiceItem, Party, Payment, Product } from "./types";
 
 /**
@@ -102,8 +104,25 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
   }
   if (kind === "parties") {
     const fresh = (name: string): Party[] | undefined => freshPartyRows.get(name);
-    const customers = fresh("customers") ?? (await savedRows<Party>(ENTRY["customers"]!, user));
-    const suppliers = fresh("suppliers") ?? (await savedRows<Party>(ENTRY["suppliers"]!, user));
+    /**
+     * **الافتتاحي من مخزنه، زي ما الكشف بيعمله** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٠ على 1.9.257).
+     *
+     * صف الطرف القديم (اتعمل على 1.9.251) شايل ٠، والـ٥٠٠ بتاعته في مخزن `pending-opening`. الكشف
+     * وفاتورة جديدة بياخدوا `openingForPaper(صف، المخزن)`، والخريطة كانت بتاخد الصف زي ما هو ⇒
+     * القايمة والرئيسية ٠. **نفس المصدر، مش مصدر تالت.**
+     */
+    const openings = user ? readPendingOpenings(user) : new Map<string, number>();
+    const withOpening = (rows: Party[]): Party[] =>
+      openings.size === 0
+        ? rows
+        : rows.map((p) => {
+            const id = String((p as { id?: string | null }).id ?? "");
+            const pending = openings.get(id);
+            if (pending === undefined) return p;
+            return { ...p, opening_balance: openingForPaper((p as { opening_balance?: number | string | null }).opening_balance, pending) };
+          });
+    const customers = withOpening(fresh("customers") ?? (await savedRows<Party>(ENTRY["customers"]!, user)));
+    const suppliers = withOpening(fresh("suppliers") ?? (await savedRows<Party>(ENTRY["suppliers"]!, user)));
     const queued = user
       ? readWrites(user)
           .filter((w) => w.op === "party")
@@ -119,7 +138,7 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
       : [];
     const customersQ = queued.filter((p) => (p as { party_type?: string }).party_type !== "supplier");
     const suppliersQ = queued.filter((p) => (p as { party_type?: string }).party_type === "supplier");
-    return [...merge(customers, customersQ), ...merge(suppliers, suppliersQ)];
+    return [...merge(customers, withOpening(customersQ)), ...merge(suppliers, withOpening(suppliersQ))];
   }
   if (kind === "products") {
     const saved = await savedRows<Product>(ENTRY["products"]!, user);

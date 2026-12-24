@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { devicePartyBalances } from "./party-balances";
+import { openingForPaper } from "./paper-account";
 import { balancesNeedRecompute } from "./data";
 import type { Invoice, Party } from "./types";
 
@@ -42,5 +43,28 @@ describe("الحالة اللي المراجع قاسها: طرف قديم + ا�
 
   it("القايمة والرئيسية والتحصيلات بتاخد ٥٣٠ — نفس رقم الكشف", () => {
     expect(map.get("customer:c1")).toBe(530);
+  });
+});
+
+/**
+ * **الطرف القديم: الـ٥٠٠ في مخزن `pending-opening` مش في صف الطرف** (٢٤ ديسمبر ٢٠٢٦، 1.9.257).
+ *
+ * صف أحمد علي (اتعمل على 1.9.251) شايل `opening_balance: 0`، والكشف بيطبع ٥٠٠ لأنه بياخد
+ * `openingForPaper(صف، المخزن)`. الخريطة كانت بتاخد الصف زي ما هو ⇒ القايمة ٠.
+ */
+describe("الافتتاحي من مخزن pending-opening زي الكشف", () => {
+  it("صف بصفر + مخزن ٥٠٠ ⇒ الرصيد ٥٠٠", () => {
+    const store = new Map([["c1", 500]]);
+    const row = { id: "c1", name: "أحمد علي", opening_balance: 0 } as unknown as Party;
+    const opening = openingForPaper(row.opening_balance, store.get(String(row.id)));
+    const map = devicePartyBalances({ customers: [{ ...row, opening_balance: opening }], suppliers: [], invoices: [], payments: [] });
+    expect(map.get("customer:c1")).toBe(500);
+  });
+
+  it("صف فيه ٢٠٠ والمخزن فاضي ⇒ ٢٠٠ زي ما هو", () => {
+    const row = { id: "c2", name: "سعيد", opening_balance: 200 } as unknown as Party;
+    const opening = openingForPaper(row.opening_balance, undefined);
+    const map = devicePartyBalances({ customers: [{ ...row, opening_balance: opening }], suppliers: [], invoices: [], payments: [] });
+    expect(map.get("customer:c2")).toBe(200);
   });
 });
