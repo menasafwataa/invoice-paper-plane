@@ -678,6 +678,16 @@ function BackupPageBody() {
     try {
       const r = await restoreToDevice(fileInfo.parsed, { userId: user.id });
       setLocalRestore(r);
+      /**
+       * **الملف القديم مفيهوش حركات مخزون** (٢٤ ديسمبر ٢٠٢٦): بنشتقها من بنود الفواتير، والرقم
+       * بيتقال — مش صفر بصمت.
+       */
+      if ((r.movementsDerived ?? 0) > 0) {
+        toast.info(
+          t("الملف مفيهوش حركات مخزون — اشتقيت {n} حركة من بنود الفواتير.", { n: String(r.movementsDerived ?? 0) }),
+          { duration: 20_000 },
+        );
+      }
       await qc.invalidateQueries();
       await refresh(true);
       // الحكم بالأرقام مش بالاكتمال: `complete` يعني الجداول موجودة، و`verified` يعني اللي اتكتب

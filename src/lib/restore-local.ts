@@ -3,6 +3,7 @@ import { backupNumbers, numbersDiff, type BackupNumbers } from "./backup-numbers
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 import { activeCompanyId } from "./scope";
 import { t } from "./i18n";
+import { deriveInvoiceMovements } from "./stock-movements-derive";
 import {
   clearRestoreProgress,
   readRestoreProgress,
@@ -38,6 +39,11 @@ export interface LocalRestoreResult {
   diffs: string[];
   /** الحكم: النسخة كاملة ومطابقة. */
   verified: boolean;
+  /**
+   * **حركات مخزون مشتقة من الفواتير** (٢٤ ديسمبر ٢٠٢٦): الملف القديم مفيهوش `stock_movements`،
+   * فبنشتقها من بنود الفواتير المستوردة. الرقم بيتقال للمستخدم — مش صفر بصمت.
+   */
+  movementsDerived?: number;
 }
 
 export async function restoreToDevice(
@@ -153,6 +159,32 @@ export async function restoreToDevice(
     }
   }
 
+  /**
+   * **الملف القديم مفيهوش حركات مخزون → بنشتقها من بنود الفواتير** (٢٤ ديسمبر ٢٠٢٦).
+   *
+   * ملف ١١ ديسمبر مفيهوش جدول `stock_movements`، فالاستعادة كانت بتسيب شاشة الحركة فاضية
+   * («مفيش حركات») والمخزون يفضل بالرقم المخزّن وحده — يعني البيع مش باين في الحركة. الاشتقاق
+   * بيستخدم نفس دالة التصدير، والرقم بيتقال في نتيجة الاستعادة.
+   */
+  let movementsDerived = 0;
+  const fileMovements = rowsOf("stock_movements");
+  if ((!fileMovements || fileMovements.length === 0) && target.has("stock_movements")) {
+    const invs = (rowsOf("invoices") ?? []) as Array<Record<string, unknown>>;
+    const lines = (items ?? []) as Array<Record<string, unknown> & { invoice_id?: string | null; product_id?: string | null }>;
+    const derived = deriveInvoiceMovements(invs, lines);
+    if (derived.length) {
+      const ok = await writeOne("stock_movements", () =>
+        writeOfflineEntry(userId, "stock_movements", { data: derived, savedAt: now }),
+      );
+      if (ok) {
+        movementsDerived = derived.length;
+        written.push({ table: "stock_movements", rows: derived.length });
+        const at = missing.indexOf("stock_movements");
+        if (at >= 0) missing.splice(at, 1);
+      }
+    }
+  }
+
   // الإعدادات: صف واحد في التطبيق، والملف بيشيلها كقايمة.
   const settings = rowsOf("app_settings");
   if (!settings || settings.length === 0) {
@@ -240,5 +272,6 @@ export async function restoreToDevice(
     deviceNumbers,
     diffs,
     verified: missing.length === 0 && diffs.length === 0,
+    movementsDerived,
   };
 }

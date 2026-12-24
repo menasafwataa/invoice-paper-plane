@@ -2436,10 +2436,19 @@ function NewInvoice() {
     // **قراءة من الكاش بس** (مش اشتراك): الشاشة ما بتفتحش تنزيل ولا بتستنى قايمة.
     const cachedAll = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? [];
     const queuedInvoices = pendingAsInvoices(pendingQueueForDraft);
+    /**
+     * **التكرار بالمعرّف بـ`Set`، مش `findIndex`** (٢٤ ديسمبر ٢٠٢٦): القايمة كلها (١٠٧٣٤ فاتورة)
+     * كانت بتتقارن كل صف بكل صف — O(n²) جوّه الحفظ نفسه، وده جزء من التجميد. نفس النتيجة، O(n).
+     */
+    const seenIds = new Set<string>();
     const invs = savedInvs
-      ? [...savedInvs, ...[...cachedAll, ...queuedInvoices].filter((i) => i.party_id === inv.party_id)].filter(
-          (x, i, all) => all.findIndex((y) => y.id === x.id) === i,
-        )
+      ? [...savedInvs, ...[...cachedAll, ...queuedInvoices].filter((i) => i.party_id === inv.party_id)].filter((x) => {
+          const id = String((x as { id?: string })?.id ?? "");
+          if (!id) return true;
+          if (seenIds.has(id)) return false;
+          seenIds.add(id);
+          return true;
+        })
       : savedInvs;
     const pays = [...payments, ...devicePayments].filter((p) => p.party_id === inv.party_id);
     // His own saved receipts, or the company-wide list the download fills: an empty list is not
@@ -3359,7 +3368,16 @@ function NewInvoice() {
       navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
       // The task is finished and the screen has moved on: the one place a full-screen ad belongs.
       interstitialAtBreak();
-      void qc.invalidateQueries();
+      /**
+       * **التحديث بعد الحفظ على قد اللي اتغيّر، مش «كل حاجة»** (٢٤ ديسمبر ٢٠٢٦): `invalidateQueries()`
+       * بلا مفتاح كان بيخلّي كل قايمة (فواتير · بنود · أصناف · مخزون · أطراف · سندات) تتقرا من
+       * الميرور من أول وجديد في نفس لحظة فتح شاشة الفاتورة — على ١٠٧٣٤ فاتورة ده تجميد.
+       * اللي بيتحدّث هنا هو اللي الفاتورة بتحرّكه فعلًا؛ الباقي (عروض · طلبيات · إشعارات · زيارات)
+       * بيتحدّث في مكانه، والأرصدة بعد ثانية ونص زي ما كانت.
+       */
+      for (const key of ["invoices", "invoice_items", "products", "product_stock", "parties", "payments", "settings"]) {
+        void qc.invalidateQueries({ queryKey: [key] });
+      }
       /**
        * الأرصدة اللي الفاتورة دي حركتها: تتقرأ تاني، بس بعد ثانية ونص — كانت بتتبعت في نفس لحظة
        * `navigate` مع `invalidateQueries()` لكل حاجة، فأربع قراءات بتزاحم تحميل شاشة الفاتورة

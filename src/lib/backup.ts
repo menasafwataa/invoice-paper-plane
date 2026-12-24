@@ -13,6 +13,7 @@ import { activeCompanyId } from "@/lib/scope";
 import { isLocalOnly } from "@/lib/local-only";
 import { applySavedStockAfterCounts } from "@/lib/stock-onhand";
 import { countTimesOf } from "@/lib/stock-count-times";
+import { deriveInvoiceMovements } from "@/lib/stock-movements-derive";
 import { beforeCutover, stockCutoverAt } from "@/lib/stock-cutover";
 import { APPLY_STOCK_ON_SAVE } from "@/lib/local-products";
 import { storedUserId } from "@/lib/auth-session";
@@ -433,26 +434,8 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
      * الحركة بتتشتق من الفواتير. النسخة كانت تطلع من غير حركات والشاشة تقول «نسخة كاملة»،
      * والاسترجاع يرجّع صنف ١٠ بلا حركة. هنا بنكتب الحركة المشتقة صراحة في الملف.
      */
-    const invoices = mergeRows("invoices", await savedRowsRaw("invoices", uid), uid) ?? [];
-    const out: unknown[] = [];
-    for (const inv of invoices as Array<Record<string, unknown>>) {
-      const type = String(inv["invoice_type"] ?? "");
-      const sign = type === "purchase" || type === "sale_return" ? 1 : -1;
-      const items = Array.isArray(inv["invoice_items"]) ? (inv["invoice_items"] as Array<Record<string, unknown>>) : [];
-      for (const it of items) {
-        const pid = it["product_id"];
-        const qty = Number(it["qty"]) || 0;
-        if (!pid || !qty) continue;
-        out.push({
-          id: `inv:${String(inv["id"])}:${String(pid)}`,
-          product_id: pid,
-          qty: sign * qty * (Number(it["unit_factor"]) || 1),
-          kind: "invoice",
-          reference: inv["number"] ?? null,
-          created_at: inv["created_at"] ?? new Date().toISOString(),
-        });
-      }
-    }
+    const invoices = (mergeRows("invoices", await savedRowsRaw("invoices", uid), uid) ?? []) as Array<Record<string, unknown>>;
+    const out = deriveInvoiceMovements(invoices);
     if (out.length) return out;
   }
   return merged && merged.length ? merged : undefined;
