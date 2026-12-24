@@ -84,6 +84,7 @@ import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 import { storedUserId } from "@/lib/auth-session";
+import { clearPartyLocation, locationLabel, mapLinkFor, partyLocationOf, savePartyLocation } from "@/lib/party-location";
 import { partyHasFoldedData } from "@/lib/party-form";
 import { settleWithin } from "@/lib/prefetch";
 
@@ -403,6 +404,52 @@ function PartiesBody() {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Party | null>(null);
   const [form, setForm] = useState(EMPTY);
+  /**
+   * **مكان الطرف على الخريطة** (٢٤ ديسمبر ٢٠٢٦): اختياري، ومحفوظ على الجهاز، و**الإذن بيتطلب لما
+   * يدوس الزرار بس** — مش أول ما الشاشة تفتح. مفيش مكان = مفيش سطر في الفورم ولا في الكارت.
+   */
+  const [partyLocation, setPartyLocation] = useState<ReturnType<typeof partyLocationOf>>(null);
+  const [locationNote, setLocationNote] = useState("");
+  const captureLocation = () => {
+    const uid = storedUserId();
+    if (!uid) {
+      setLocationNote(t("مفيش مستخدم معروف على الجهاز — المكان ما اتسجلش"));
+      return;
+    }
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setLocationNote(t("الجهاز ده مش بيدّي مكان"));
+      return;
+    }
+    setLocationNote(t("بنجيب المكان..."));
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        if (editing?.id) {
+          // طرف محفوظ: المكان بيتكتب على طول ويظهر في الكارت.
+          try {
+            setPartyLocation(savePartyLocation(uid, editing.id, { lat, lng, label: form.address || "" }));
+            setLocationNote(t("اتسجّل مكان الطرف"));
+          } catch (e) {
+            setLocationNote(e instanceof Error ? t(e.message) : t("المكان ما اتسجلش"));
+          }
+          return;
+        }
+        // طرف جديد: لسه مالهوش معرّف — المكان بيتسجل لما الحفظ يخلص.
+        setPendingLocation({ lat, lng, label: form.address || "" });
+        setLocationNote(t("المكان اتسجل — هيتحفظ مع الطرف"));
+      },
+      (err) => {
+        setLocationNote(
+          err && err.code === 1
+            ? t("من غير إذن المكان ما نقدرش نسجله — تقدر تكمّل عادي")
+            : t("مقدرناش نجيب المكان — جرّب تاني"),
+        );
+      },
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
+    );
+  };
+  const [pendingLocation, setPendingLocation] = useState<{ lat: number; lng: number; label: string } | null>(null);
   // ١٩١ (٢٣ ديسمبر ٢٠٢٦): «اكتب الاسم» كان توست بيطير، ونافذة الدفع بتكتب رسالتها تحت الخانة
   // نفسها. الشكل بقى واحد: رسالة حمرا جوّه النافذة، وبتختفي أول ما تكتب.
   const [nameError, setNameError] = useState<string | null>(null);
@@ -435,6 +482,9 @@ function PartiesBody() {
       credit_limit: Number(p.credit_limit ?? 0),
       price_list_id: p.price_list_id ?? "",
     });
+    // المكان المحفوظ بيظهر في الفورم على طول (لو فيه).
+    setPartyLocation(storedUserId() ? partyLocationOf(storedUserId(), p.id) : null);
+    setLocationNote("");
     setOpen(true);
   };
 
@@ -504,6 +554,24 @@ function PartiesBody() {
         );
       }
       if (outcome === "queued") {
+        /**
+         * **مكان الطرف الجديد بيتحفظ بمعرّف الكتابة** (٢٤ ديسمبر ٢٠٢٦): الطرف اللي لسه في الطابور
+         * معرّفه هو `clientId` بتاع الكتابة (نفس اللي المرايا بتستخدمه)، فالمكان يتسجل عليه.
+         */
+        const uid = storedUserId();
+        if (uid && pendingLocation && !editing?.id) {
+          const write = readWrites(uid).find(
+            (w) => w.op === "party" && String((w.args.payload as { name?: string }).name ?? "") === form.name.trim(),
+          );
+          if (write) {
+            try {
+              savePartyLocation(uid, String(write.args.id ?? write.clientId), pendingLocation);
+            } catch {
+              /* المكان اختياري: فشله ما يمنعش حفظ الطرف */
+            }
+          }
+        }
+        setPendingLocation(null);
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
         interstitialAtBreak();
@@ -1231,6 +1299,39 @@ function PartiesBody() {
               value={form.address}
               onChange={(e) => setForm({ ...form, address: e.target.value })}
             />
+            {/**
+             * **مكان العميل/المورد** (طلب مينا، ٢٢ و٢٤ ديسمبر ٢٠٢٦): اختياري تمامًا، و**الإذن
+             * بيتطلب عند الاستخدام بس** — لما يدوس الزرار، مش أول ما الشاشة تفتح. مفيش مكان
+             * متسجل = مفيش سطر، ومفيش طلب إذن.
+             */}
+            <div className="space-y-1">
+              <button
+                type="button"
+                className="w-full text-start text-xs font-bold text-primary underline underline-offset-4"
+                onClick={() => void captureLocation()}
+              >
+                {partyLocation ? t("غيّر مكان العميل على الخريطة") : t("سجّل مكان العميل على الخريطة")}
+              </button>
+              {partyLocation ? (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <a href={mapLinkFor(partyLocation)} target="_blank" rel="noreferrer" className="font-semibold text-primary underline">
+                    {locationLabel(partyLocation)}
+                  </a>
+                  <button
+                    type="button"
+                    className="text-xs text-destructive-deep underline"
+                    onClick={() => {
+                      const uid = storedUserId();
+                      if (uid && editing) clearPartyLocation(uid, editing.id);
+                      setPartyLocation(null);
+                    }}
+                  >
+                    {t("امسح المكان")}
+                  </button>
+                </div>
+              ) : null}
+              {locationNote ? <p className="text-xs text-muted-foreground">{locationNote}</p> : null}
+            </div>
             {isAdmin && (
               <label className="block space-y-1">
                 <span className="text-xs text-muted-foreground">{t("رصيد افتتاحي")}</span>
