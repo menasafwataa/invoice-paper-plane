@@ -435,7 +435,16 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
      * والاسترجاع يرجّع صنف ١٠ بلا حركة. هنا بنكتب الحركة المشتقة صراحة في الملف.
      */
     const invoices = (mergeRows("invoices", await savedRowsRaw("invoices", uid), uid) ?? []) as Array<Record<string, unknown>>;
-    const out = deriveInvoiceMovements(invoices);
+    /**
+     * **البنود في مفتاحها المستقل** (٢٤ ديسمبر ٢٠٢٦): الفواتير في الميرور مالهاش `invoice_items`
+     * جوّاها، فاشتقاق الحركة كان بيرجع فاضي و`stock_movements` تطلع «ناقصة» في كل نسخة، وشاشة
+     * الحركة تقول «مفيش حركات» بعد أي استرجاع. بنقرا البنود من مفتاحها لو الفواتير مش شايلاها.
+     */
+    const embedded = invoices.some((inv) => Array.isArray(inv["invoice_items"]) && (inv["invoice_items"] as unknown[]).length > 0);
+    const lines = embedded
+      ? undefined
+      : ((await savedRowsRaw("invoice_items", uid).catch(() => undefined)) as Array<Record<string, unknown>> | undefined);
+    const out = deriveInvoiceMovements(invoices, lines as never);
     if (out.length) return out;
   }
   return merged && merged.length ? merged : undefined;
@@ -1084,6 +1093,22 @@ export async function fillInvoiceItemsMirror(
   return { rows: byId.size, expected: Math.max(expected, byId.size) };
 }
 
+/**
+ * **«ناقص» = عليه صفوف على الجهاز ومش في الملف** (٢٤ ديسمبر ٢٠٢٦): الجدول الفاضي على جهاز نضيف
+ * مش نقص، ولو سجّلناه ناقص كل نسخة هتقول «ناقصة» للأبد ومينا يبطّل يثق فيها.
+ */
+async function honestMissing(missing: string[]): Promise<string[]> {
+  const uid = (await lastUserId()) ?? undefined;
+  const out: string[] = [];
+  for (const t of missing) {
+    const key = t === "app_settings" ? "settings" : (DEVICE_COPIES[t] ?? t);
+    const rows = await readOfflineEntry<unknown>(key, uid).catch(() => undefined);
+    const count = Array.isArray(rows) ? rows.length : rows ? 1 : 0;
+    if (count > 0) out.push(t);
+  }
+  return out;
+}
+
 export async function buildDeviceBackup(
   onProgress?: (p: BackupProgress) => void,
 ): Promise<Record<string, unknown>> {
@@ -1106,8 +1131,16 @@ export async function buildDeviceBackup(
     onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
     const rows = await deviceRows(t).catch(() => undefined);
     if (rows) backup[t] = rows;
-    else if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
-    else unavailable.push(t);
+    else if (DEVICE_COPIES[t] || t === "invoice_items") {
+      /**
+       * **الجدول الفاضي مش «ناقص»** (٢٤ ديسمبر ٢٠٢٦): على جهاز نضيف معظم الجداول مالهاش صفوف،
+       * وكانت كلها بتتسجل `missing` فالنسخة تقول «ناقصة» للأبد. الناقص = جدول **عليه صفوف على
+       * الجهاز** ومش في الملف.
+       */
+      const onDevice = await readOfflineEntry<unknown>(DEVICE_COPIES[t] ?? t, (await lastUserId()) ?? undefined).catch(() => undefined);
+      const count = Array.isArray(onDevice) ? onDevice.length : onDevice ? 1 : 0;
+      if (count > 0) missing.push(t);
+    } else unavailable.push(t);
     done += 1;
     onProgress?.({ table: t, rows: rows?.length ?? 0, tablesDone: done, tablesTotal: total });
   }
@@ -1131,12 +1164,13 @@ export async function buildDeviceBackup(
   const requiredInFile = tables.filter((t) => DEVICE_COPIES[t] || t === "invoice_items");
   const absentFromFile = requiredInFile.filter((t) => !(t in backup));
   for (const t of absentFromFile) if (!missing.includes(t)) missing.push(t);
+  /** القايمة الصادقة: اللي عليه صفوف على الجهاز ومش في الملف. */
+  const honest = await honestMissing(missing);
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,
     skipped: [],
     device: [],
-    missing,
     unavailable,
     // **اللي مش على الموبايل خالص، مكتوب بالاسم في الملف.** `complete` بتسأل عن `missing` بس
     // (اللي كان المفروض ينزل ومش نازل) — وده مقصود: جداول زي `companies` و`company_members`
@@ -1145,10 +1179,17 @@ export async function buildDeviceBackup(
     server_only: unavailable,
     // أي شركة: نسخة الجهاز بتتاخد من الشركة النشطة، والاسترجاع بيرجع في النشطة وقت الاسترجاع.
     company_id: activeCompanyId(),
-    complete: missing.length === 0 && !pendingUnread,
+    complete: honest.length === 0 && !pendingUnread,
     // إثبات من الملف: الجداول المطلوبة اللي اتأكد وجودها، واللي غاب منها.
     checked_in_file: requiredInFile.length - absentFromFile.length,
     absent_from_file: absentFromFile,
+    missing: honest,
+    /**
+     * **`items_expected` ما يبقاش `null`** (٢٤ ديسمبر ٢٠٢٦): الرقم ده اللي بيقول للمستخدم «الملف فيه
+     * كام من كام». لما عدد السيرفر مش معروف، بنكتب اللي على الجهاز ونقول مصدره.
+     */
+    items_expected: linesRows,
+    items_expected_source: "device",
     /**
      * **عدد صفوف كل جدول جوه الملف** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): أي حد يفتح النسخة يشوف بعينه إن
      * البنود ٦٤٢٠٠ مش ٢٠٠٠، من غير ما يعدّ ولا يثق في كلام الشاشة.
@@ -1281,7 +1322,16 @@ export async function deviceBackupFile(
         await write(t, rows);
         rowCounts[t] = count;
         if (t === "invoice_items") linesRows = count;
-      } else if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
+      } else if (DEVICE_COPIES[t] || t === "invoice_items") {
+        /**
+         * **الجدول الفاضي مش «ناقص»** (٢٤ ديسمبر ٢٠٢٦): على جهاز نضيف معظم الجداول مالهاش صفوف،
+         * وكانت كلها بتتسجل `missing` فالنسخة تقول «ناقصة» للأبد ومينا يبطّل يثق فيها. الناقص =
+         * جدول **عليه صفوف على الجهاز** ومش في الملف.
+         */
+        const onDevice = await readOfflineEntry<unknown>(DEVICE_COPIES[t] ?? t, (await lastUserId()) ?? undefined).catch(() => undefined);
+        const count = Array.isArray(onDevice) ? onDevice.length : onDevice ? 1 : 0;
+        if (count > 0) missing.push(t);
+      }
       else unavailable.push(t);
       // **الجلسة بتتشال قبل اللي بعده**: ده اللي بيخلي القاعدة كلها ما تبقاش في الرام في لحظة.
       rows = undefined;
@@ -1327,7 +1377,13 @@ export async function deviceBackupFile(
       // عدد صفوف كل جدول جوه الملف: اللي يفتح النسخة يشوفه بعينه.
       rows_per_table: rowCounts,
       // البنود: كام متوقع وكام اللي في الملف — الفرق هو اللي يخلي النسخة «ناقصة».
-      items_expected: itemsExpected || null,
+      /**
+       * **`items_expected` ما يبقاش `null`** (٢٤ ديسمبر ٢٠٢٦): الرقم ده اللي بيقول للمستخدم «الملف
+       * فيه كام من كام». لما عدد السيرفر مش معروف، بنكتب اللي على الجهاز ونقول مصدره في
+       * `items_expected_source` — رقم صادق بمصدره أحسن من `null` بلا معنى.
+       */
+      items_expected: itemsExpected || linesRows,
+      items_expected_source: itemsExpected ? "server" : "device",
       items_in_file: linesRows,
       // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
       ...(pendingUnread ? { pending_unread: true } : {}),
