@@ -3,7 +3,7 @@ import { Store } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { t } from "@/lib/i18n";
-import { firstNameOk, firstPhoneOk, saveFirstOpen } from "@/lib/first-open";
+import { firstNameOk, firstPhoneOk, saveFirstOpen, skipFirstOpen } from "@/lib/first-open";
 
 /**
  * **شاشة أول فتح** (مينا، ٢٣–٢٤ ديسمبر ٢٠٢٦): الاسم ورقم التليفون، الاتنين إلزاميين.
@@ -79,6 +79,18 @@ export function FirstOpen({ userId, onDone }: { userId: string; onDone: () => vo
           </p>
           <Button type="submit" className="w-full" size="xl" disabled={!ready}>
             {t("حفظ ومتابعة")}
+          </Button>
+          {/* **مخرج دائم** (٢٤ ديسمبر ٢٠٢٦، قرار مينا): البرنامج يفتح ويشتغل على طول. */}
+          <Button
+            type="button"
+            variant="ghost"
+            className="w-full"
+            onClick={() => {
+              skipFirstOpen(userId);
+              onDone();
+            }}
+          >
+            {t("بعدين")}
           </Button>
           <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
             {t("الاسم والرقم بيتحفظوا على الموبايل بس، ومش بيتبعتوا لأي حاجة.")}

@@ -91,3 +91,32 @@ export function saveFirstOpen(
     return false;
   }
 }
+
+/**
+ * **«بعدين»** (٢٤ ديسمبر ٢٠٢٦، قرار مينا): اللوحة كانت بتظهر في نص الشغل (وهو بيفتح التقارير)
+ * وبتغطي الشاشة، وخانتين وزرار واحد — مفيش مخرج. مينا طالب إن البرنامج يفتح ويشتغل على طول.
+ *
+ * «بعدين» بتسجّل إنه اتخطى (عشان ما تظهرش تاني في نص شغل)، والبيانات تتطلب في وقت مناسب —
+ * أول نسخة احتياطية أو أول تفعيل — مش وهي بتفتح شاشة.
+ */
+export function skipFirstOpen(userId: string | null | undefined, ls: Storage | null = store(), now: string = new Date().toISOString()): boolean {
+  if (!userId) return false;
+  try {
+    ls?.setItem(KEY(userId), JSON.stringify({ skipped: true, at: now }));
+    return ls?.getItem(KEY(userId)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** اتخطى أول فتح (وماتطلبش تاني في نص الشغل)؟ */
+export function firstOpenSkipped(userId: string | null | undefined, ls: Storage | null = store()): boolean {
+  if (!userId) return false;
+  try {
+    const raw = ls?.getItem(KEY(userId));
+    if (!raw) return false;
+    return (JSON.parse(raw) as { skipped?: boolean } | null)?.skipped === true;
+  } catch {
+    return false;
+  }
+}

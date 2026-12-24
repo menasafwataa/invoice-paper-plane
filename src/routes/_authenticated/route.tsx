@@ -27,7 +27,7 @@ import { PendingWritesDialog } from "@/components/app/PendingWritesDialog";
 import { ConfirmHost } from "@/components/app/ask-confirm";
 import { Onboarding, markOnboardingSeen, onboardingDone } from "@/components/app/Onboarding";
 import { FirstOpen } from "@/components/app/FirstOpen";
-import { firstOpenDone } from "@/lib/first-open";
+import { firstOpenDone, firstOpenSkipped } from "@/lib/first-open";
 import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { applyImportedLinesOnce } from "@/lib/imported-lines";
@@ -522,7 +522,8 @@ function AppLayout() {
     } else {
       setShowOnboarding(false);
     }
-    setShowFirstOpen(!firstOpenDone(user.id));
+    // **اتخطى = ما تتطلبش في نص الشغل** (٢٤ ديسمبر ٢٠٢٦): البيانات تتطلب في وقت مناسب بعدين.
+    setShowFirstOpen(!firstOpenDone(user.id) && !firstOpenSkipped(user.id));
   }, [user.id]);
   // التنبيهات عائمة، فالمحتوى بياخد مسافة سفلية وقت ظهورها بدل ما تتغطى سطر منه.
   const lastActive = useRef(Date.now());
