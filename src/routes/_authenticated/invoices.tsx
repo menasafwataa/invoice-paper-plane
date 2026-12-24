@@ -1,4 +1,5 @@
 import { ExportButton } from "@/components/app/ExportXlsx";
+import { useAllowed } from "@/components/app/NotAllowed";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { shownSendProblem } from "@/lib/offline-errors";
 import { compareNewest, compareOldest } from "@/lib/invoice-order";
@@ -247,6 +248,8 @@ function InvoicesPage() {
   const s = search.trim().toLowerCase();
   // A link from another screen names the invoice types it counted, e.g. cash_sale,credit_sale.
   const allowedTypes = useMemo(() => (typesParam ? new Set(typesParam.split(",").filter(Boolean)) : null), [typesParam]);
+  // مفتاح «فواتير الشراء»: مقفول ⇒ المشتريات ومرتجعاتها مش ظاهرة (ده الافتراضي للمندوب).
+  const canSeePurchases = useAllowed("purchase_invoices") !== false;
 
   // The text each invoice is searched by, built once per data change.
   // It used to be rebuilt for every invoice on every keystroke, with three Intl formatters per
@@ -259,6 +262,13 @@ function InvoicesPage() {
   const filtered = useMemo(
     () =>
       filterByBranch(invoices, shownView).filter((inv) => {
+        /**
+         * **فواتير الشراء** (مينا، ٢٣ ديسمبر ٢٠٢٦: «المندوب والمشرف مايشوفوش أي حاجة تخص الموردين
+         * ولا فواتير الشراء»): الصفوف دي بتختفي من القايمة والمجاميع لما المفتاح مقفول. المفتاح
+         * بند في كشف الصلاحيات، وصاحب الحساب بيفتحه — مش قاعدة ثابتة.
+         * «مش معروف» (أول فتحة أوفلاين) بتتعامل كمسموح: ما نخبّيش بيانات عن حد من غير دليل.
+         */
+        if (!canSeePurchases && (inv.invoice_type === "purchase" || inv.invoice_type === "purchase_return")) return false;
         if (filter !== "all" && inv.invoice_type !== filter) return false;
         if (allowedTypes && !allowedTypes.has(inv.invoice_type)) return false;
         const day = localDay(inv.created_at);
@@ -279,7 +289,7 @@ function InvoicesPage() {
         if (payKind === "credit" && cashRow) return false;
         return invoiceMatchesSearch(searchText, inv, needle);
       }),
-    [invoices, shownView, searchText, filter, from, to, unpaidOnly, partySide, payKind, s, allowedTypes, fromParam, toParam, needle],
+    [invoices, shownView, searchText, filter, from, to, unpaidOnly, partySide, payKind, s, allowedTypes, fromParam, toParam, needle, canSeePurchases],
   );
 
   // An edit still on the device is a document the books do not have yet: the row says so. The queue
