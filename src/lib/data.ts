@@ -43,7 +43,7 @@ import { isOnline,
 /** اللي ناقص فعلًا لما شاشة التقارير ما تلاقيش بنود على الجهاز. */
 const MISSING_LINES = "بنود الفواتير لسه ما وصلتش للجهاز — افتح الفاتورة تاني.";
 import { balanceDisagreements, devicePartyBalances, devicePartyBalancesForServer } from "./party-balances";
-import { balancesOfParties, readAll } from "./read-all";
+import { balancesOfParties, notePartiesRows, readAll } from "./read-all";
 import { belowCostLines, lineTotalOf } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
@@ -420,7 +420,9 @@ export const partiesQuery = (kind: PartyKind) =>
       const uid = storedUserId();
       if (uid && isLocalOnly()) {
         const local = await readOfflineEntry<Party[]>(kind, uid).catch(() => undefined);
-        return Array.isArray(local) ? local : [];
+        const rows = Array.isArray(local) ? local : [];
+        notePartiesRows(kind, rows);
+        return rows;
       }
       return withOfflineFallback(
         kind,
@@ -471,8 +473,10 @@ export const partiesQuery = (kind: PartyKind) =>
            * من فلوسه. القاعدة اللي مينا طالبها: رقم واحد للحساب في كل شاشة. حد الائتمان بيفضل
            * مخفي (ده سياسة الشركة مش رصيد العميل).
            */
-          if (role !== "rep") return rows;
-          return rows.map((r) => ({ ...r, credit_limit: 0 }));
+          const shown = role !== "rep" ? rows : rows.map((r) => ({ ...r, credit_limit: 0 }));
+          // نفس الصفوف اللي الشاشة بتشوفها — الحساب بياخدها بدل النسخة المحفوظة (عيب ٣٥٠).
+          notePartiesRows(kind, shown);
+          return shown;
         },
         [] as Party[],
       );

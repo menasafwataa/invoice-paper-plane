@@ -67,6 +67,24 @@ function queuedInvoices(user: string | undefined): Invoice[] {
     );
 }
 
+/**
+ * **صفوف الأطراف اللي الشاشة شافتها** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٠ على vc250).
+ *
+ * القايمة والتحصيلات والكشف المجمّع بيقروا الأرصدة من `readAll("parties")` — وده بيقرا **نسخة
+ * الجهاز المحفوظة**، واللي ممكن تكون اتكتبت وفيها `opening_balance: 0` (اتكتبت زمان، أو الطرف
+ * اتولد من الطابور). ونفس اللحظة، صف الطرف اللي الشاشة والكشف بيقروه فيه الافتتاحي الصح — فالكشف
+ * يقول ٤٥٢ والقايمة تقول ٤٨.
+ *
+ * الحل: أي صفوف أطراف بترجع من `partiesQuery` بتتسجّل هنا، والحساب بيفضّلها على النسخة المحفوظة.
+ * صف واحد للحساب، وهو اللي الشاشة شايفاه.
+ */
+const freshPartyRows = new Map<string, Party[]>();
+
+export function notePartiesRows(kind: string, rows: Party[] | null | undefined): void {
+  if (!Array.isArray(rows)) return;
+  freshPartyRows.set(kind, rows);
+}
+
 export async function readAll(kind: ReadKind): Promise<unknown[]> {
   const user = await uid();
   if (kind === "invoices") {
@@ -83,8 +101,9 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
     return merge(saved, queued);
   }
   if (kind === "parties") {
-    const customers = await savedRows<Party>(ENTRY["customers"]!, user);
-    const suppliers = await savedRows<Party>(ENTRY["suppliers"]!, user);
+    const fresh = (name: string): Party[] | undefined => freshPartyRows.get(name);
+    const customers = fresh("customers") ?? (await savedRows<Party>(ENTRY["customers"]!, user));
+    const suppliers = fresh("suppliers") ?? (await savedRows<Party>(ENTRY["suppliers"]!, user));
     const queued = user
       ? readWrites(user)
           .filter((w) => w.op === "party")
