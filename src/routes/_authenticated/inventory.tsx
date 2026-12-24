@@ -374,7 +374,7 @@ function InventoryBody() {
       setBases((b) => keptOnly(b, failedIds));
       setUnits((u) => keptOnly(u, failedIds));
       setStocktake(true);
-      toast.error(t("تعذر تحديث {n} صنف — الكميات لسه على الشاشة، اعتمد تاني", { n: arabicCount(failedIds.size, "صنف", "صنفين", "أصناف") }));
+      toast.error(t("تعذر تحديث {n} — الكميات لسه على الشاشة، اعتمد تاني", { n: arabicCount(failedIds.size, "صنف", "صنفين", "أصناف") }));
       return;
     }
     setCounts({});
@@ -658,7 +658,7 @@ function InventoryBody() {
       </Button>
       {lowOnly && !productsMissing && !stockUnknown && (
         <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold text-destructive-deep">
-          <span>{t("بتشوف الأصناف اللي خلصت أو وصلت حد الطلب بس — {n} صنف", { n: arabicCount(low.length, "صنف", "صنفين", "أصناف") })}</span>
+          <span>{t("بتشوف الأصناف اللي خلصت أو وصلت حد الطلب بس — {n}", { n: arabicCount(low.length, "صنف", "صنفين", "أصناف") })}</span>
           <button type="button" className="shrink-0 underline" onClick={() => setLowOnly(false)}>{t("عرض الكل")}</button>
         </div>
       )}
@@ -917,7 +917,7 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
           return hit ? { ...p, qty: hit.to } : p;
         }) : old,
       );
-      toast.success(t("اترجّع الجرد ({n} صنف)", { n: arabicCount(plan.length, "صنف", "صنفين", "أصناف") }));
+      toast.success(t("اترجّع الجرد ({n})", { n: arabicCount(plan.length, "صنف", "صنفين", "أصناف") }));
       setPicked(null);
       load();
     } catch {
@@ -966,7 +966,7 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                   }}
                 >
                   <span dir="ltr">{new Date(r.at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</span>
-                  <span className="font-semibold">{t("{n} صنف", { n: arabicCount(r.items.length, "صنف", "صنفين", "أصناف") })}</span>
+                  <span className="font-semibold">{t("{n}", { n: arabicCount(r.items.length, "صنف", "صنفين", "أصناف") })}</span>
                 </button>
               ))}
             </div>
@@ -1000,7 +1000,7 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                 onClick={() => void restore()}
                 disabled={busy || plan.length === 0 || (!!moves && moves.total > 0 && !accepted)}
               >
-                {busy ? t("جارٍ الاسترجاع...") : t("رجّع الجرد ده ({n} صنف)", { n: arabicCount(plan.length, "صنف", "صنفين", "أصناف") })}
+                {busy ? t("جارٍ الاسترجاع...") : t("رجّع الجرد ده ({n})", { n: arabicCount(plan.length, "صنف", "صنفين", "أصناف") })}
               </Button>
             </div>
           )}
