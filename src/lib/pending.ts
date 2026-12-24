@@ -1676,10 +1676,10 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
   const deviceParties = useReadAll<Party>("parties");
   const deviceFirst = !mayPush();
   const customerRows = deviceFirst
-    ? deviceParties.filter((p) => (p as { party_type?: string }).party_type !== "supplier")
+    ? deviceParties.filter((p) => !!p && (p as { party_type?: string }).party_type !== "supplier")
     : ((customers.data ?? []) as Party[]);
   const supplierRows = deviceFirst
-    ? deviceParties.filter((p) => (p as { party_type?: string }).party_type === "supplier")
+    ? deviceParties.filter((p) => !!p && (p as { party_type?: string }).party_type === "supplier")
     : ((suppliers.data ?? []) as Party[]);
   const counts = useQuery(docCountsQuery());
   const queue = usePendingQueue();

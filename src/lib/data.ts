@@ -402,6 +402,12 @@ function isMissingColumn(e: unknown): boolean {
   );
 }
 
+/** تاريخ ISO من قيمة مش مضمونة — بترجّع النهاردة بدل ما ترمي. */
+function safeIso(value: unknown): string {
+  const d = new Date(value as string | number);
+  return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+}
+
 export const partiesQuery = (kind: PartyKind) =>
   queryOptions({
     queryKey: [kind],
@@ -441,7 +447,9 @@ export const partiesQuery = (kind: PartyKind) =>
             clientId: w.clientId,
             qid: w.qid,
             party_type: kind === "suppliers" ? "supplier" : "customer",
-            created_at: new Date(w.createdAt).toISOString(),
+            // تاريخ مش صالح كان بيرمي `RangeError` جوه `partiesQuery` (suspense) ⇒ **شاشة بيضاء**
+            // على أي جهاز فيه كتابة طابور قديمة. التاريخ هنا للعرض بس، والقيمة الغلط تتكتب النهاردة.
+            created_at: safeIso(w.createdAt),
           } as unknown as Party);
         }
         const rows = [...saved.filter((r) => !queued.has(String(r?.id ?? ""))), ...queued.values()];

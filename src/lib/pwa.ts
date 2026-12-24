@@ -20,6 +20,21 @@ export function registerServiceWorker() {
        */
       const check = () => void reg.update().catch(() => undefined);
       check();
+      /**
+       * **مفيش شاشة بيضا من نسخة قديمة** (٢٤ ديسمبر ٢٠٢٦، vc268): اتقاس على جهاز فيه بيانات إن
+       * service worker قديم بيسلّم شل قديم فالصفحة تفضل بيضا. الحماية: لو فيه نسخة مستنية، بنقولها
+       * تاخد الدور فورًا؛ ولما التحكم يتغيّر بنعمل reload **مرة واحدة** — البرنامج يفتح على الجديد
+       * بدل ما المستخدم يمسح الكاش بإيده.
+       */
+      if (reg.waiting) reg.waiting.postMessage({ type: "SKIP_WAITING" });
+      if (!(window as { __swReloaded?: boolean }).__swReloaded) {
+        navigator.serviceWorker.addEventListener("controllerchange", () => {
+          const w = window as { __swReloaded?: boolean };
+          if (w.__swReloaded) return;
+          w.__swReloaded = true;
+          window.location.reload();
+        });
+      }
       window.addEventListener("focus", check);
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState === "visible") check();

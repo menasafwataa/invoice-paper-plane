@@ -82,6 +82,12 @@ function queuedInvoices(user: string | undefined): Invoice[] {
  */
 const freshPartyRows = new Map<string, Party[]>();
 
+/** تاريخ ISO من قيمة مش مضمونة — بترجّع النهاردة بدل ما ترمي. */
+function safeIso(value: unknown): string {
+  const d = new Date(value as string | number);
+  return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+}
+
 export function notePartiesRows(kind: string, rows: Party[] | null | undefined): void {
   if (!Array.isArray(rows)) return;
   freshPartyRows.set(kind, rows);
@@ -127,7 +133,10 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
      * المحفوظين** في سلة العملاء ⇒ رصيد المورد يتكوّن من الحركات بس (‎−٧٠٠ بدل ٢٠٬٢٧٩).
      */
     const tag = (rows: Party[], party_type: "customer" | "supplier"): Party[] =>
-      rows.map((r) => ((r as { party_type?: string }).party_type ? r : ({ ...r, party_type } as Party)));
+      (Array.isArray(rows) ? rows : [])
+        // صف فاضي أو مش كائن (نسخة قديمة/طابور نصه مكتوب) بيتشال بدل ما يوقّع الشاشة.
+        .filter((r) => !!r && typeof r === "object")
+        .map((r) => ((r as { party_type?: string }).party_type ? r : ({ ...r, party_type } as Party)));
     const customers = tag(withOpening(fresh("customers") ?? (await savedRows<Party>(ENTRY["customers"]!, user))), "customer");
     const suppliers = tag(withOpening(fresh("suppliers") ?? (await savedRows<Party>(ENTRY["suppliers"]!, user))), "supplier");
     const queued = user

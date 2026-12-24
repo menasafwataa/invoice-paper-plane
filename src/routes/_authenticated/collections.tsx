@@ -197,13 +197,17 @@ function CollectionsLoaded() {
   //  - aging: the unpaid debts split into age buckets, which is what you actually chase.
   // They differ whenever a party has a credit balance, so the screen shows both instead of
   // letting one quietly stand in for the other.
-  const rows = parties.map((p) => ({
-    party: p,
-    balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpenings.get(p.id))),
-    aging:
-      agingMap.get(`${partyType}:${p.id}`) ??
-      agingBuckets(p.id, p.opening_balance, invoices, payments, partyType),
-  }));
+  /**
+   * **«المستحق» = الرصيد بالحرف** (٢٤ ديسمبر ٢٠٢٦، vc268): القايمة والرئيسية والكشف بيقولوا ٥٠٠ لأحمد
+   * علي، والتحصيلات كانت بتقول **٥١٠** — `agingBuckets` بتحسب المستحق من المستندات وحدها (سند القبض
+   * بيتحسب بإشارة تانية)، فالرقم يختلف عن الرصيد بنفس الطرف. الشاشة دي بتطارد فلوس: الرقم اللي فيها
+   * لازم يكون نفس الرقم اللي في القايمة. الأعمدة (٣٠/٦٠/٩٠) تفضل من `agingBuckets` — دي أعمار الدين.
+   */
+  const rows = parties.map((p) => {
+    const balance = round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpenings.get(p.id)));
+    const aging = agingMap.get(`${partyType}:${p.id}`) ?? agingBuckets(p.id, p.opening_balance, invoices, payments, partyType);
+    return { party: p, balance, aging: { ...aging, owed: round2(Math.max(balance, 0)) } };
+  });
   const owing = rows.filter((r) => r.aging.owed > 0.004).sort((a, b) => b.aging.owed - a.aging.owed);
 
   const s = search.trim().toLowerCase();
