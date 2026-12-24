@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { noteMirrorRead } from "./freeze-probe";
 import { lastUserId, readOfflineEntry } from "./offline-cache";
@@ -154,13 +155,32 @@ export async function balanceOfParty(id: string): Promise<number> {
  * نفس `readAll` كخطاف للشاشات: مصدر واحد، وكاش واحد. الشاشات اللي بتعرض عملاء أو فواتير بتقرا منه
  * بدل ما كل واحدة تنادي استعلامها — أي مكان لسه بيقرا الجداول مباشرة بيفضل شايف صفر.
  */
+/**
+ * آخر بيانات اتعدّت لكل قايمة — على مستوى الوحدة مش المكوّن: إعادة تركيب الشاشة بتعمل `useRef` جديد،
+ * والعدّاد كان بيزوّد مع إن البيانات هي هي (نفس المرجع من الكاش).
+ */
+const lastCounted = new Map<string, unknown>();
+
 export function useReadAll<T = unknown>(kind: ReadKind): T[] {
   const { data } = useQuery({
     queryKey: ["read_all", kind],
     queryFn: () => readAll(kind),
-    staleTime: 0,
+    /**
+     * **مش صفر** (٢٤ ديسمبر ٢٠٢٦): `staleTime: 0` كان بيخلي كل تنقلة وكل رجوع للتاب يعيد قراءة
+     * ميرور الجهاز كامل، والمرجع الجديد بيرمي كل `useMemo` تحته (أرصدة، مخزون، فواتير). ٣٠ ثانية
+     * زي باقي البرنامج، والإبطال (`invalidateQueries`) بيفضل شغال — فالجديد بيظهر فورًا.
+     */
+    staleTime: 30_000,
   });
-  // **عدّاد التجميد**: كل قراءة من ميرور الجهاز بتتعدّ، وكل نسخة جديدة بتتحسب — الرقم في سجل التشغيل.
-  noteMirrorRead(String(kind), data);
+  /**
+   * **العدّاد بيعدّ قراءة حقيقية، مش رسم** (٢٤ ديسمبر ٢٠٢٦): `noteMirrorRead` كانت في جسم الرندر،
+   * فأي رسم كان بيزوّد الرقم — ٦١٥ «قراءة» في الدقيقة كانت في الحقيقة ٦١٥ رسم. بقت في إفكت بيتنفذ
+   * لما البيانات نفسها تتغيّر (مرجع جديد)، والرقم بقى معبّر. سطر السجل نفسه زي ما هو.
+   */
+  useEffect(() => {
+    if (lastCounted.get(kind) === data) return;
+    lastCounted.set(kind, data);
+    noteMirrorRead(String(kind), data);
+  }, [kind, data]);
   return (data ?? []) as T[];
 }
