@@ -132,6 +132,7 @@ import {
   type PayKind,
 } from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
+import { createSaveGate } from "@/lib/save-gate";
 import { applyPendingItemWrites, applyPriceWrite, applyQtyWrite } from "@/lib/item-writes";
 import { saveActionFor } from "@/lib/invoice-save-button";
 import { seedDecision, seedReturnLines } from "@/lib/return-lines";
@@ -2235,7 +2236,7 @@ function NewInvoice() {
   const itemWriteValues = useRef(new Map<string, number>());
   /** الحفظ اللي مستني الرندر الجاي بعد تطبيق الكتابات المعلّقة (vc270). */
   const pendingSave = useRef(false);
-  const saveGate = useRef<{ promise: Promise<void>; release: () => void } | null>(null);
+  const saveGate = useRef(createSaveGate());
   const scheduleItemWrite = (key: string, value: number, apply: (n: number) => void) => {
     itemWriteValues.current.set(key, value);
     const timers = itemWriteTimers.current;
@@ -2723,23 +2724,16 @@ function NewInvoice() {
      * الرندر اللي بعدها ونكمّل منه — عشان **كل** الأرقام (البنود، الإجمالي، الخصم، المدفوع) تتحسب
      * من نفس القائمة. اللي نادى الحفظ بيفضل مستني: الحفظ ما بيرجعش قبل ما يخلص فعلاً.
      */
-    if (saveGate.current) {
-      await saveGate.current.promise;
+    if (saveGate.current.pending) {
+      await saveGate.current.open();
       return;
     }
     const itemsAtSave = flushAllItemWrites();
     if (itemsAtSave !== items) {
-      if (!saveGate.current) {
-        let release: () => void = () => {};
-        const promise = new Promise<void>((resolve) => {
-          release = resolve;
-        });
-        saveGate.current = { promise, release };
-      }
-      const gate = saveGate.current;
+      const gate = saveGate.current.open();
       pendingSave.current = true;
       setItems(itemsAtSave);
-      await gate.promise;
+      await gate;
       return;
     }
     /**
@@ -3549,11 +3543,10 @@ function NewInvoice() {
   useEffect(() => {
     if (!pendingSave.current) return;
     pendingSave.current = false;
-    const gate = saveGate.current;
-    void saveInner().finally(() => {
-      saveGate.current = null;
-      gate?.release();
-    });
+    // **البوابة تتفتح قبل النداء** (٢٥ ديسمبر ٢٠٢٦، vc272): قبل كده النداء الجديد كان بيلاقيها لسه
+    // مقفولة فيستنى نفسه للأبد — الزرار يتداس ومفيش مستند ومفيش رسالة.
+    const release = saveGate.current.resume();
+    void saveInner().finally(() => release?.());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
