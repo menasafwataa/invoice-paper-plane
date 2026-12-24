@@ -733,7 +733,8 @@ function NewInvoice() {
         return {
           product_id: i.product_id,
           product_name: i.product_name,
-          unit: i.unit,
+          // الوحدة من سطر الطلبية، ولو فاضي من الصنف نفسه (٢٤ ديسمبر: «()» فاضية على فاتورة محوّلة من طلبية)
+          unit: i.unit || item?.unit || "",
           qty: Number(i.qty),
           price: Number(i.price),
           discount: Number(i.discount) || 0,
@@ -778,7 +779,7 @@ function NewInvoice() {
       return {
         product_id: item?.id ?? i.product_id,
         product_name: i.product_name,
-        unit: i.unit,
+        unit: i.unit || item?.unit || "",
         qty: Number(i.qty),
         price: Number(i.price),
         discount: Number(i.discount) || 0,
@@ -812,7 +813,7 @@ function NewInvoice() {
       return {
         product_id: item?.id ?? i.product_id,
         product_name: i.product_name,
-        unit: i.unit,
+        unit: i.unit || item?.unit || "",
         qty: Number(i.qty),
         price: Number(i.price),
         discount: Number(i.discount) || 0,
