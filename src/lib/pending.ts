@@ -1058,7 +1058,7 @@ export function markQueuedOrderInvoiced(userId: string, orderId: string, invoice
     const args = w.args as { id?: string; payload: Record<string, unknown> };
     if ((args.id ?? w.clientId) !== orderId) return w;
     hit = true;
-    return { ...w, args: { ...args, payload: { ...args.payload, status: "done", invoice_id: invoiceId } } } as QueuedWrite;
+    return { ...w, args: { ...args, payload: { ...args.payload, status: "done", invoice_id: invoiceId } } } as unknown as QueuedWrite;
   });
   if (hit) writeQueuedRows(userId, next);
   return hit;
@@ -1075,7 +1075,7 @@ export function markQueuedQuotationInvoiced(userId: string, quotationId: string,
     const id = (args["id"] as string | undefined) ?? w.clientId;
     if (id !== quotationId) return w;
     hit = true;
-    return { ...w, args: { ...args, invoice_id: invoiceId } } as QueuedWrite;
+    return { ...w, args: { ...args, invoice_id: invoiceId } } as unknown as QueuedWrite;
   });
   if (hit) writeQueuedRows(userId, next);
   return hit;
