@@ -889,8 +889,21 @@ function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry): void 
   // the row from before the receipt, and a screen that believed it was fresh showed that number
   // as if nothing had happened.
   const updatedAt = entry.staleAt ? 0 : entry.savedAt;
-  if (entry.queryKey) qc.setQueryData(entry.queryKey, entry.data, { updatedAt });
-  else if ((OFFLINE_KEYS as readonly string[]).includes(name)) qc.setQueryData([name], entry.data, { updatedAt });
+  const key = entry.queryKey ?? ((OFFLINE_KEYS as readonly string[]).includes(name) ? [name] : null);
+  if (!key) return;
+  /**
+   * **اللي على الشاشة أصلاً ما بيتحطش تاني** (٢٤ ديسمبر ٢٠٢٦، قياس التنقل).
+   *
+   * `hydrateOfflineCache` بتتنادى من `beforeLoad` بتاع الشل، وده بيعيد التنفيذ مع **كل تنقلة**.
+   * فكان كل انتقال بين شاشتين بيعيد حقن القوايم كلها في كاش الاستعلامات: مرجع جديد لكل قايمة،
+   * وكل `useMemo` تحتها بيتحسب من الأول (أرصدة، مخزون، فواتير) — ده ٣١٦–٥٧٢ مللي للدوسة الواحدة
+   * في القياس، وlong tasks لحد ٤٤٨ مللي.
+   *
+   * الحقن وظيفته يملأ الفاضي مش يكتب فوق اللي موجود: لو الكاش عنده قيمة للقايمة دي، الشاشة
+   * شايفاها بالفعل، ومفيش داعي نبدّلها بنسخة أقدم من الجهاز.
+   */
+  if (qc.getQueryData(key) !== undefined) return;
+  qc.setQueryData(key, entry.data, { updatedAt });
 }
 
 /**
@@ -915,6 +928,12 @@ async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient):
   const loaded: OfflineSnapshot = {};
   let any = false;
   for (const name of wanted) {
+    /**
+     * **ما بنقراش قايمة الشاشة شايفاها** (٢٤ ديسمبر ٢٠٢٦، قياس التنقل): الحقن بيتنادى مع كل تنقلة
+     * (`beforeLoad`)، فكان بيفك قايمة الـ١٠٨٣٧ فاتورة من IndexedDB من جديد كل مرة — ٧٢٣ مللي في
+     * `onsuccess` + ٦٣٧ مللي GC في دوسة واحدة. القايمة اللي في الكاش مش محتاجة قراءة أصلاً.
+     */
+    if (qc.getQueryData([name]) !== undefined) continue;
     const entry = await entryGet(db, prefix + name);
     if (!entry) continue;
     any = true;
