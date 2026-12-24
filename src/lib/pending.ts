@@ -38,6 +38,8 @@ import {
   type BalanceDisagreement,
 } from "./party-balances";
 import type { Cheque, Expense, Invoice, InvoiceItem, InvoiceType, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, Promotion, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
+import { openingForPaper } from "./paper-account";
+import { readPendingOpenings } from "./pending-opening";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -1266,6 +1268,14 @@ export interface PartyBalanceSources {
   writes: QueuedWrite[];
   /** سندات اتكتبت على الجهاز ولسه ما اترفعتش — بتتحسب زي اللي في الطابور، وبتتدبل معاه بالـid. */
   localPayments?: Payment[];
+  /**
+   * **الرصيد الافتتاحي من مخزنه على الجهاز** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٠ على vc249).
+   *
+   * الافتتاحي بيتحفظ في `pending-opening` وقت إدخاله، وصف الطرف على الجهاز ممكن يبقى صفر (اتكتب
+   * زمان، أو اتولد من الطابور). الكشف بياخده من `openingForPaper(صف، المخزن)` — والقايمة
+   * والتحصيلات والكشف المجمّع ما كانوش بياخدوه، فبقوا أقل من الكشف بالافتتاحي بالظبط.
+   */
+  openings?: Map<string, number>;
 }
 
 /**
@@ -1298,6 +1308,7 @@ function deviceBase(
   suppliers: Party[],
   serverInvoices: Invoice[],
   serverPayments: Payment[],
+  openings?: Map<string, number>,
 ): Map<string, number> {
   const hit =
     deviceBaseCache &&
@@ -1307,7 +1318,12 @@ function deviceBase(
     deviceBaseCache.payments === serverPayments;
   // نسخة: الطبقة اللي فوق بتعدّل الماب، والأساس لازم يفضل نضيف للنداء اللي بعده.
   if (hit) return new Map(deviceBaseCache!.map);
-  const map = devicePartyBalances({ customers, suppliers, invoices: serverInvoices, payments: serverPayments });
+  // الافتتاحي من مخزنه لو موجود: نفس القاعدة اللي الكشف بيطبع بيها (`openingForPaper`).
+  const withOpening = (rows: Party[]): Party[] =>
+    openings && openings.size > 0
+      ? rows.map((p) => ({ ...p, opening_balance: openingForPaper(p.opening_balance, openings.get(String(p.id ?? ""))) }))
+      : rows;
+  const map = devicePartyBalances({ customers: withOpening(customers), suppliers: withOpening(suppliers), invoices: serverInvoices, payments: serverPayments });
   deviceBaseBuildsCount += 1;
   deviceBaseCache = { customers, suppliers, invoices: serverInvoices, payments: serverPayments, map: new Map(map) };
   return map;
@@ -1348,7 +1364,7 @@ function beforeCutoverDocs(docs: Invoice[], cutover: number | null): Invoice[] {
 export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView {
   const { server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes } = input;
 
-  const device = deviceBase(customers, suppliers, serverInvoices, serverPayments);
+  const device = deviceBase(customers, suppliers, serverInvoices, serverPayments, input.openings);
   /**
    * The number on screen is the device's own sum over the documents it holds — no server call in
    * the path that draws it. The server's rows are read for one thing only: to say where the two
@@ -1661,6 +1677,7 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
             queue,
             writes,
             localPayments,
+            openings: readPendingOpenings(storedUserId() ?? ""),
           })
         : null,
     [ready, server.data, serverInvoices.data, serverPayments.data, customers.data, suppliers.data, counts.data, queue, writes, localPayments],

@@ -1456,7 +1456,13 @@ export function voucherHtml(
       : "";
   const reference = !split && payment.method && payment.reference ? kvRow(t("المرجع"), escapeHtml(payment.reference)) : "";
   const notes = payment.notes ? kvRow(t("ملاحظات"), escapeHtml(payment.notes)) : "";
-  return docShell(`${docHead(id, isReceipt ? t("سند قبض") : t("سند صرف"), meta)}${account}${method}${reference}${notes}${docFoot(id)}`);
+  /**
+   * **تذييل السند هو تذييل الشركة المحفوظ** (٢٤ ديسمبر ٢٠٢٦): السند كان بيطبع اسم/رقم «أول فتح»
+   * («محل النور 01000000000») بينما الفاتورة بتطبع التذييل اللي في الإعدادات. تذييل واحد لكل الورق،
+   * والهوية بتفضل بديل لما مفيش تذييل مكتوب.
+   */
+  const voucherFoot = settings?.invoice_footer ? { ...id, footer: settings.invoice_footer } : id;
+  return docShell(`${docHead(id, isReceipt ? t("سند قبض") : t("سند صرف"), meta)}${account}${method}${reference}${notes}${docFoot(voucherFoot)}`);
 }
 
 export interface AccountsSection {
