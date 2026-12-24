@@ -277,7 +277,30 @@ function InventoryBody() {
          * شاشة مفيهاش فروق أصلًا — يعني الحفظ كان مستني كتابة على التخزين ما رجعتش. السقف هنا مش
          * لرفض الحفظ: اللي اتكتب بيتكتب، واللي ما خلصش بيتقال للمستخدم صريح بدل زرار واقف للأبد.
          */
-        const done = await withDeadline(writeOrQueueAll(batch), 8_000).catch(() => null);
+        /**
+         * **الجرد كتابة مستقلة** (٢٤ ديسمبر ٢٠٢٦، ٣٤٤): الجردة كانت بتتحفظ كـ`stock_count` بس، ولو
+         * الصنف في طابور الكتابة الصف بيتدمج/يضيع، والسجل يفضل فاضي والافتتاحي يتلفّق. بقى معاها
+         * **سطر حركة «جرد» مستقل** لكل صنف — بيفضل في السجل حتى لو الأمر الأساسي اتعالج بطريقة تانية.
+         */
+        const logRows = changes.map((p) => {
+          const before = Number(bases[p.id] ?? Number(p.qty)) || 0;
+          const after = Number(counts[p.id]) || 0;
+          return {
+            op: "stock_movement" as const,
+            clientId: newId(),
+            args: {
+              product_id: p.id,
+              warehouse_id: countWarehouse,
+              qty_before: before,
+              qty_after: after,
+              delta: Math.round((after - before) * 1000) / 1000,
+              kind: "count" as const,
+              note: null,
+              reference: null,
+            },
+          };
+        });
+        const done = await withDeadline(writeOrQueueAll([...batch, ...logRows]), 8_000).catch(() => null);
         if (done) queued += done.queued;
         else for (const p of changes) failedIds.add(p.id);
       } catch {

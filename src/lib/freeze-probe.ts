@@ -34,6 +34,25 @@ function flush() {
   const now = Date.now();
   const seconds = Math.max(1, Math.round((now - state.since) / 1000));
   const heap = heapMb();
+  const line =
+    `[تجميد] ${seconds}s · قراءات الميرور ${state.reads} (${Math.round((state.reads / seconds) * 60)}/دقيقة) · نسخ حية ${state.copies} · ` +
+    `أحداث ${state.events} · أطول ${Math.round(state.worstMs)}ms${state.worstWhat ? ` (${state.worstWhat})` : ""}` +
+    (heap === null ? " · الذاكرة غير متاحة" : ` · ذاكرة ${heap} ميجا`);
+  /**
+   * **السطر بيدخل سجل التشغيل كمان** (٢٤ ديسمبر ٢٠٢٦): الكونسول مش بيتقري على تليفون مينا. السجل
+   * اللي بيفضل بعد إعادة التشغيل (`launch-log-v1`) هو اللي بنشوفه لما البرنامج يقفل — فالسطر بيتكتب
+   * هناك كمان، وبيفضل بعد القفلة.
+   */
+  try {
+    const key = "launch-log-v1";
+    const raw = localStorage.getItem(key);
+    const rows = raw ? (JSON.parse(raw) as unknown[]) : [];
+    rows.push({ at: Date.now(), kind: "freeze", screen: "", note: line });
+    while (rows.length > 20) rows.shift();
+    localStorage.setItem(key, JSON.stringify(rows));
+  } catch {
+    /* جهاز ما بيكتبش: الكونسول يكفي */
+  }
   // eslint-disable-next-line no-console
   console.log(
     `[تجميد] ${seconds}s · قراءات الميرور ${state.reads} (${Math.round((state.reads / seconds) * 60)}/دقيقة) · نسخ حية ${state.copies} · ` +
