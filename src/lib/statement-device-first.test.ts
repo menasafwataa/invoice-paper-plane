@@ -24,6 +24,11 @@ describe("كشف الحساب من الجهاز", () => {
     const withServer = statementRows("c1", 0, statementInvoicesFor([invoice("i1", 500), invoice("i2", 700)], companyRows, "c1"), [], "customer", []);
     const deviceOnly = statementRows("c1", 0, statementInvoicesFor(undefined, companyRows, "c1"), [], "customer", []);
     expect(deviceOnly.at(-1)?.balance).toBe(withServer.at(-1)?.balance);
-    expect(deviceOnly.at(-1)?.balance).toBe(1200);
+    /**
+     * **البيع النقدي مدفوع، فالكشف ما يعدّهوش دين** (٢٤ ديسمبر ٢٠٢٦، تدقيق الفلوس): الفاتورتين
+     * نقدي بـ`paid_amount = 0` (زي المستورد)، و`partyBalance` بيعدّهم مدفوعين — فالكشف كان بيقول
+     * ١٢٠٠ والحساب بيقول صفر. الرقمين بقوا واحد، والاتنين صفر.
+     */
+    expect(deviceOnly.at(-1)?.balance).toBe(0);
   });
 });

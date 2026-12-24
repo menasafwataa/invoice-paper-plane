@@ -334,9 +334,18 @@ export interface PartyBalances {
  * ففاتورة إجماليها 100.1 ومدفوع 33.35 بتطلع 66.74999999999999 على شاشة و66.75 على التانية. الرقم
  * اللي بيختلف بين شاشتين هو أسوأ نوع عيب في البرنامج ده، فالحساب بقى واحد في مكان واحد.
  */
-export function remainingOf(invoice: { total?: number | null; paid_amount?: number | null }): number {
+export function remainingOf(invoice: {
+  invoice_type?: string | null;
+  total?: number | null;
+  paid_amount?: number | null;
+}): number {
   const total = Number(invoice.total) || 0;
-  const paid = Number(invoice.paid_amount) || 0;
+  /**
+   * **الباقي بيمشي على نفس قاعدة المدفوع** (٢٤ ديسمبر ٢٠٢٦، تدقيق الفلوس): البيع النقدي القديم
+   * `paid_amount = 0`، و`paidOnInvoice` بتعتبره مدفوع بالكامل — والرصيد بيمشي على القاعدة دي،
+   * والباقي هنا كان بياخد الصفر الخام فورقة الفاتورة تقول «باقي ١٠٠» والحساب يقول صفر.
+   */
+  const paid = paidOnInvoice(invoice);
   return round2(Math.max(total - paid, 0));
 }
 
@@ -457,7 +466,9 @@ export function statementRows(
       const label = `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim();
       const total = round2(Number(inv.total) || 0);
       if (total !== 0) rows.push({ date: inv.created_at, label, debit: total > 0 ? total : 0, credit: total < 0 ? -total : 0, invoiceId: inv.id });
-      const paid = round2(Number(inv.paid_amount) || 0);
+      // **نفس قاعدة المدفوع** (٢٤ ديسمبر ٢٠٢٦، تدقيق الفلوس): بيع نقدي قديم بـ`paid_amount = 0`
+      // كان بيطلع في الكشف دين كامل، والرصيد بيعدّه مدفوع — فختام الكشف يختلف عن رصيد الطرف.
+      const paid = round2(paidOnInvoice(inv));
       if (paid !== 0) {
         const parts = inv.paid_parts?.length
           ? { parts: inv.paid_parts.map((part) => ({ method: part.method ?? null, amount: Number(part.amount) || 0, reference: part.reference ?? null })) }
