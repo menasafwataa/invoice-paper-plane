@@ -88,7 +88,7 @@ describe("balance side labels", () => {
   it("the printed account block labels a credit balance as علينا for a customer", () => {
     const bal = { previous: 500, effect: 0, remaining: 0, current: -1000 };
     const html = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, bal, "a4");
-    expect(html).toMatch(/الباقي[^<]*\(لكم\)/);
+    expect(html).toMatch(/رصيد الحساب بعد الفاتورة[^<]*\(لكم\)/);
   });
   it("the statement print carries the side label", () => {
     const html = statementHtml("كشف", "عميل", [], -1000, "ج.م", "(علينا)");
@@ -276,7 +276,11 @@ describe("A4 sheet follows the old program", () => {
     // بنقيس على عنوان السطر نفسه (`class="k">…`)، مش على أي كلمة في البلوك: قيمة سطر تاني ممكن
     // تحتوي نفس الكلمة.
     // سطر «الإجمالي» (السابق + الفاتورة) اتشال: كان بيطبع نفس رقم «الحساب الحالي» تحته بالحرف.
-    const at = ["الحساب السابق (عليكم)", "إجمالي الفاتورة", "الإجمالي", "المدفوع", "الباقي (عليكم)"].map(
+    /**
+     * **الرقمين باسمهم** (٢٤ ديسمبر ٢٠٢٦، قرار مينا): الورق بيطبع «الباقي من الفاتورة» و«رصيد الحساب
+     * بعد الفاتورة». الرقم ما اتغيّرش — الاسم اللي كان مضلّل («الباقي» لرصيد الحساب) هو اللي اتصلح.
+     */
+    const at = ["الحساب السابق (عليكم)", "إجمالي الفاتورة", "الإجمالي", "المدفوع", "الباقي من الفاتورة", "رصيد الحساب بعد الفاتورة (عليكم)"].map(
       (l) => acc.indexOf(`class="k">${l}`),
     );
     expect(at.every((n) => n >= 0)).toBe(true);

@@ -406,8 +406,19 @@ export function accountLines(
       : round2(Number(invoice.paid_amount) || 0);
   // من غير حساب خالص (بيع سريع باسم مكتوب) مفيش بلوك رصيد أصلًا، فمافيش «مدفوع» على المرتجع.
   if (!isReturn || hasParty) out.push({ label: t("المدفوع"), value: paidShown === null ? unavailable : money(paidShown) });
-  if (hasParty) out.push({ label: bal ? withSide(t("الباقي"), bal.current) : t("الباقي"), value: bal ? figure(bal.current) : unavailable, strong: true });
-  else out.push({ label: t("الباقي"), value: money(isReturn ? 0 : remainingOf(invoice)), strong: true });
+  /**
+   * **الرقمين على الورق، كل واحد باسمه** (٢٤ ديسمبر ٢٠٢٦، قرار مينا).
+   *
+   * الرقم (١٨) صح — رصيد الحساب بعد الفاتورة — بس اسمه كان «الباقي»، فبيتلغبط مع «باقي الفاتورة»
+   * اللي الشاشة بتقوله (٨). دلوقتي الورق بيطبع الاتنين: «الباقي من الفاتورة» (إجمالي الفاتورة ناقص
+   * المدفوع) و«رصيد الحساب بعد الفاتورة» (اللي عليه فعلاً). الرقم ما اتغيّرش، الاسم اللي اتغيّر.
+   */
+  if (hasParty) {
+    out.push({ label: t("الباقي من الفاتورة"), value: money(isReturn ? 0 : remainingOf(invoice)) });
+    out.push({ label: bal ? withSide(t("رصيد الحساب بعد الفاتورة"), bal.current) : t("رصيد الحساب بعد الفاتورة"), value: bal ? figure(bal.current) : unavailable, strong: true });
+  } else {
+    out.push({ label: t("الباقي"), value: money(isReturn ? 0 : remainingOf(invoice)), strong: true });
+  }
   return out;
 }
 
