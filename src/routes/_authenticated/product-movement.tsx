@@ -3,6 +3,7 @@ import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { isLocalOnly } from "@/lib/local-only";
 import { APPLY_STOCK_ON_SAVE } from "@/lib/local-products";
+import { beforeCutover, stockCutoverAt } from "@/lib/stock-cutover";
 import { documentStockMap, readDeviceQueue } from "@/lib/stock-onhand";
 import { pendingAsInvoices } from "@/lib/pending";
 import { storedUserId } from "@/lib/auth-session";
@@ -87,6 +88,7 @@ function ProductMovementBody() {
   const navigate = useNavigate({ from: Route.fullPath });
   // نفس المصدر اللي الرئيسية والبيع بيقروا منه: الكمية شاملة اللي في الطابور.
   const products = useProductsWithPending();
+  const stockCutover = useMemo(() => (APPLY_STOCK_ON_SAVE ? stockCutoverAt(storedUserId()) : null), []);
   /**
    * **نفس رقم قايمة الأصناف** (٢٣ ديسمبر ٢٠٢٦، ٢٩٣): الشاشة دي كانت بتقرا `products.qty` المخزّن
    * (١٠) وقايمة الأصناف بقت تقرا من المستندات (٥) — رقمين لنفس الصنف في شاشتين. المصدر واحد هنا كمان:
@@ -103,7 +105,7 @@ function ProductMovementBody() {
      * **المستند المحفوظ بقى جوّه الرصيد المخزّن** (٢٤ ديسمبر ٢٠٢٦): الحفظ بيحرّك `products.qty`، فإضافة
      * حركة المستندات المحفوظة فوقه حساب مزدوج. اللي بيتضاف هنا الطابور بس.
      */
-    () => documentStockMap(rawProducts.length ? rawProducts : products, APPLY_STOCK_ON_SAVE ? pendingAsInvoices(queueDocs as never) : [...savedDocs, ...pendingAsInvoices(queueDocs as never)]),
+    () => documentStockMap(rawProducts.length ? rawProducts : products, [...savedDocs.filter((inv) => beforeCutover((inv as Invoice).created_at, stockCutover)), ...pendingAsInvoices(queueDocs as never)]),
     [rawProducts, products, savedDocs, queueDocs],
   );
   const productsMissing = useNotLoaded("products");

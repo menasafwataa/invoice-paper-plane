@@ -15,6 +15,7 @@ import { readOfflineEntry } from "./offline-cache";
 import { readPaymentSync, voucherRowsNotInList } from "./local-payments";
 import { applySavedStock, readDeviceQueue } from "./stock-onhand";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
+import { beforeCutover, stockCutoverAt } from "./stock-cutover";
 import { isLocalOnly } from "./local-only";
 import {
   invoiceStockMovements,
@@ -1242,6 +1243,11 @@ function paymentIndex(rows: Payment[] | undefined | null): Map<string, Payment> 
 }
 
 /** The balance map built from the rows the device holds, with the queue's own moves on top. */
+function beforeCutoverDocs(docs: Invoice[], cutover: number | null): Invoice[] {
+  if (cutover === null) return [];
+  return docs.filter((inv) => beforeCutover(inv?.created_at, cutover));
+}
+
 export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView {
   const { server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes } = input;
 
@@ -1953,6 +1959,8 @@ export function useProductsWithPending(): Product[] {
   const queuedIds = useMemo(() => new Set(queue.map((q) => q.localId)), [queue]);
   // لحظة كل عدّ معتمد: الرصيد المعروض بيبدأ منها، والمستندات اللي بعدها بس هي اللي بتتحرك عليه.
   const countTimes = useCountTimes(storedUserId());
+  // **سقف تشغيل الرصيد المخزّن** (٢٤ ديسمبر ٢٠٢٦): المستندات الأقدم منه بتتحسب وقت العرض زي الأول.
+  const stockCutover = useMemo(() => (APPLY_STOCK_ON_SAVE ? stockCutoverAt(storedUserId()) : null), []);
   const __out = useMemo(
     () =>
       applyPendingSalePrices(
@@ -1971,7 +1979,7 @@ export function useProductsWithPending(): Product[] {
                */
               applySavedStockAfterCounts(
                 applyPendingStock(data, pending, writes, queue),
-                APPLY_STOCK_ON_SAVE ? [] : (savedInvoices ?? []),
+                APPLY_STOCK_ON_SAVE ? beforeCutoverDocs(savedInvoices ?? [], stockCutover) : (savedInvoices ?? []),
                 countTimes,
                 queuedIds,
               ),
