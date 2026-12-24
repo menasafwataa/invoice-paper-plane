@@ -80,3 +80,71 @@ export const COMMAND_KEYS: Record<string, PermissionKey | null> = {
   // العهدة والسلف: على مفتاح المخزون زي شاشتها.
   addAdvance: "stock",
 };
+
+/**
+ * اسم كل أمر بالعربي للكشف. الأسماء هنا مش في الشاشة: الشاشة لو فيها أسماء الأوامر، البحث اللي
+ * بيربط الأمر بالشاشات (`scripts/permission-catalog.mjs`) هيفتكر إن كل أمر بيتنادى من الكشف.
+ */
+function commandLabel(id: string): string {
+  return t(COMMAND_LABELS[id] ?? id);
+}
+
+export const COMMAND_LABELS: Record<string, string> = {
+  saveInvoice: "حفظ فاتورة",
+  saveInvoiceOnce: "حفظ فاتورة مرة واحدة",
+  setInvoiceKind: "تغيير نوع الفاتورة",
+  updateInvoice: "تعديل فاتورة",
+  deleteInvoice: "حذف فاتورة",
+  savePayment: "حفظ سند",
+  updatePayment: "تعديل سند",
+  savePaidParts: "حفظ أجزاء مدفوعة",
+  saveCheque: "حفظ شيك",
+  updateCheque: "تعديل شيك",
+  collectCheque: "تحصيل شيك",
+  deleteCheque: "حذف شيك",
+  saveExpense: "حفظ مصروف",
+  updateExpense: "تعديل مصروف",
+  savePriceList: "حفظ قايمة أسعار",
+  deletePriceList: "حذف قايمة أسعار",
+  setDefaultPriceList: "تعيين القايمة الافتراضية",
+  setListPrice: "تسعير قايمة",
+  setCustomerPriceList: "قايمة أسعار عميل",
+  savePartialList: "حفظ قايمة جزئية",
+  updateSalePrices: "تحديث أسعار البيع",
+  savePromotion: "حفظ عرض",
+  deletePromotion: "حذف عرض",
+  createProducts: "إضافة أصناف",
+  setProductCategories: "تصنيفات الأصناف",
+  deleteCategoryRow: "حذف تصنيف",
+  setProductQty: "تعديل كمية صنف",
+  setProductStopped: "إيقاف صنف",
+  deleteRow: "حذف سطر",
+  saveStockMovement: "حركة مخزون",
+  transferStock: "تحويل مخزون",
+  addWarehouse: "إضافة مخزن",
+  removeWarehouse: "حذف مخزن",
+  recordOpeningStock: "رصيد افتتاحي",
+  saveOrder: "حفظ طلبية",
+  deleteOrder: "حذف طلبية",
+  markOrderInvoiced: "تحويل طلبية لفاتورة",
+  addWantedItem: "إضافة صنف مطلوب",
+  setWantedStatus: "حالة صنف مطلوب",
+  saveQuotation: "حفظ عرض سعر",
+  deleteQuotation: "حذف عرض سعر",
+  markQuotationInvoiced: "تحويل عرض لفاتورة",
+  addVisit: "تسجيل زيارة",
+  setMemberRole: "تغيير دور عضو",
+  removeMember: "إزالة عضو",
+  transferOwnership: "نقل الملكية",
+  setMemberTarget: "هدف عضو",
+  assignMemberBranch: "فرع عضو",
+  saveSettings: "حفظ الإعدادات",
+  saveCompanyLogo: "حفظ شعار الشركة",
+  setNotifyThresholds: "حدود التنبيه",
+  markNotificationsRead: "تعليم التنبيهات مقروءة",
+  restorePreview: "فحص نسخة للاسترجاع",
+  setPartyActive: "إيقاف/تشغيل طرف",
+  deleteMyData: "حذف بياناتي",
+  deleteMyAccount: "حذف حسابي",
+  addAdvance: "سلفة",
+};

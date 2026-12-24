@@ -44,6 +44,7 @@ export const SCREENS: ScreenEntry[] = [
   { id: "orders", path: "/orders", title: "طلبيات", gate: "orders" },
   { id: "parties", path: "/parties", title: "العملاء والموردين", gate: null },
   { id: "payments", path: "/payments", title: "السندات والمدفوعات", gate: "collections" },
+  { id: "permission-report", path: "/permission-report", title: "كشف الصلاحيات", gate: "users" },
   { id: "permissions", path: "/permissions", title: "الصلاحيات", gate: "users" },
   { id: "price-lists", path: "/price-lists", title: "قوايم الأسعار", gate: "price_lists" },
   { id: "pricing", path: "/pricing", title: "ضبط سعر البيع", gate: "products" },
