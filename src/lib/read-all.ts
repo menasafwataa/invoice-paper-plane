@@ -131,6 +131,11 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
             return {
               ...(a.payload ?? {}),
               id: a.id ?? w.clientId,
+              // **كل معرّفات الطرف** (٢٤ ديسمبر ٢٠٢٦، 1.9.259): المستندات ممكن تكون مكتوبة بمعرّف
+              // غير اللي الصف شايله (الفاتورة بتاخد `clientId` وقت الإنشاء، والتعديل بيمشي على
+              // `args.id`). بنحتفظ بالاتنين على الصف عشان الحساب يلاقي المستندات مهما كان مفتاحها.
+              clientId: w.clientId,
+              qid: w.qid,
               party_type: a.kind === "suppliers" ? "supplier" : "customer",
               created_at: new Date(w.createdAt).toISOString(),
             } as unknown as Party;
@@ -174,11 +179,34 @@ export async function balancesOfParties(): Promise<Map<string, number>> {
     readAll("invoices") as Promise<Invoice[]>,
     readAll("payments") as Promise<Payment[]>,
   ]);
+  /**
+   * **المستند بيلاقي طرفه مهما كان مفتاحه** (٢٤ ديسمبر ٢٠٢٦، 1.9.259).
+   *
+   * الفاتورة بتتكتب بمعرّف، وصف الطرف ممكن يكون شايل معرّف تاني (`clientId` أو `qid` بتاع عملية
+   * الإنشاء). لما الاتنين يختلفوا، الافتتاحي بيقعد على مفتاح والمستندات على مفتاح، واللي بيظهر في
+   * القايمة هو مفتاح المستندات — ٠. كل معرّف بيتحوّل لمعرّف الصف قبل الحساب، والافتتاحي بيتحسب مرة
+   * واحدة لأنه على الصف نفسه.
+   */
+  const canonical = new Map<string, string>();
+  for (const p of parties) {
+    const row = p as { id?: string; clientId?: string; qid?: string };
+    const id = String(row.id ?? "");
+    if (!id) continue;
+    for (const alias of [row.id, row.clientId, row.qid]) {
+      const key = String(alias ?? "");
+      if (key) canonical.set(key, id);
+    }
+  }
+  const relink = <T extends { party_id?: string | null }>(rows: T[]): T[] =>
+    rows.map((r) => {
+      const to = r.party_id ? canonical.get(r.party_id) : undefined;
+      return to && to !== r.party_id ? ({ ...r, party_id: to } as T) : r;
+    });
   return devicePartyBalances({
     customers: parties.filter((p) => (p as { party_type?: string }).party_type !== "supplier"),
     suppliers: parties.filter((p) => (p as { party_type?: string }).party_type === "supplier"),
-    invoices: invoices as never,
-    payments: payments as never,
+    invoices: relink(invoices as Array<{ party_id?: string | null }>) as never,
+    payments: relink(payments as Array<{ party_id?: string | null }>) as never,
   });
 }
 
