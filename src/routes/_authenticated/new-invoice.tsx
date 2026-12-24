@@ -2735,7 +2735,13 @@ function NewInvoice() {
     {
       const who = resolveSaveParty({ noParty, partyId: savePartyId, name, parties });
       if (who.kind === "empty") {
-        toast.error(isPurchase ? t("اكتب اسم المورد الأول") : t("اكتب اسم العميل الأول"));
+        // **الرسالة تقول الحل، مش الأمر** (٢٤ ديسمبر ٢٠٢٦): «اكتب اسم العميل الأول» كانت بتسأل
+        // حاجة، والشاشة نفسها فيها خيار تاني (بيع سريع بدون عميل). الرسالة بقت بتقول الاتنين.
+        toast.error(
+          isPurchase
+            ? t("اختار «شراء بدون مورد»، أو اكتب اسم المورد")
+            : t("اختار «بيع سريع بدون عميل»، أو اكتب اسم العميل"),
+        );
         return;
       }
       if (who.kind === "missing") {
