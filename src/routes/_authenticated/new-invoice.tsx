@@ -5112,7 +5112,11 @@ function NewInvoice() {
                 />
               </Row>
             )}
-            {!isReturnType && !cashMode && paidSplit.length === 0 && (
+            {/**
+              * **النقدي بيسمح بتقسيم الدفع** (٢٤ ديسمبر ٢٠٢٦، قرار مينا، عيب ٣٥٧): عميل بيدفع جزء
+              * كاش وجزء فيزا في نفس الفاتورة. الشرط كان `!cashMode` فالنقدي كان بيقفل التقسيم خالص.
+              */}
+            {!isReturnType && paidSplit.length === 0 && (
               <button
                 type="button"
                 className="text-xs font-bold text-primary"
