@@ -78,7 +78,15 @@ export const Route = createFileRoute("/_authenticated/permissions")({
   loader: ({ context: { queryClient } }) => {
     void queryClient.ensureQueryData(teamQuery()).catch(() => null);
   },
-  component: PermissionsPage,
+  /**
+   * **بوابة الصلاحية** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت مفتوحة لأي حد داخل الحساب. كشف الصلاحيات
+   * بيقول «مقفول» على الشاشة دي، فلازم تكون مقفولة فعلاً — وإلا الكشف بيوعد بحاجة البرنامج ما بيعملهاش.
+   */
+  component: () => (
+    <PermissionGate permission="users">
+      <PermissionsPage />
+    </PermissionGate>
+  ),
 });
 
 type View =
