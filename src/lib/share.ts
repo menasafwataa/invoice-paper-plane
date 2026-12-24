@@ -435,12 +435,17 @@ function isReturnType(type: string): boolean {
  * عكس المستند نفسه، وبتقف قدام العميل في اللحظة اللي هو مستلم فيها فلوسه أو بضاعته (١٩ ديسمبر ٢٠٢٦).
  * على المرتجع بنطبع سطر الرد، وما بنطبعش فوتر البيع المخصص كمان — نفس الجملة ممكن تكون مكتوبة فيه.
  */
-function paperFooter(
+export function paperFooter(
   invoice: Invoice,
   settings: { invoice_footer?: string | null } | null | undefined,
   fallback: string,
 ): string {
-  if (isReturnType(invoice.invoice_type)) return t("إثبات رد بضاعة — المستند ده مش فاتورة بيع");
+  /**
+   * **الصيغة حسب النوع** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٤): نفس السطر كان بيطلع على مرتجع **الشراء** كمان،
+   * والمستند بيروح للمورد بيقول له «مش فاتورة بيع». النص بقى بيقول نوعه.
+   */
+  if (invoice.invoice_type === "purchase_return") return t("إثبات رد بضاعة للمورد — المستند ده مش فاتورة شراء");
+  if (invoice.invoice_type === "sale_return") return t("إثبات رد بضاعة — المستند ده مش فاتورة بيع");
   /**
    * **«البضاعة المباعة لا تُرد ولا تُستبدل» ما بقتش افتراضية** (٢٣ ديسمبر ٢٠٢٦، ٣١٣): البرنامج نفسه
    * فيه مرتجع بيع وبيحسبه — ورقة بتقول عكس البرنامج بتعرّض التاجر لمشكلة مع عميله. النص بيطلع بس لو
@@ -657,7 +662,12 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
   const linesDiff = Math.round((itemsTotal - (Number(invoice.subtotal) || 0)) * 100) / 100;
   const showLinesDiff = Math.abs(linesDiff) > 0.01;
   const acc = [
-    Number(invoice.discount) > 0 || extras.length > 0 || showLinesDiff ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
+    /**
+     * **«إجمالي البنود» مرة واحدة** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٦): السطر كان بيتطبع آخر جدول الأصناف
+     * وكمان أول بلوك الحساب. بلوك الحساب بقى يبدأ بالحساب السابق، والسطر فضل في مكانه في الجدول.
+     * (فرق البنود بيفضل — ده تفسير مش تكرار.)
+     */
+    showLinesDiff ? row(t("إجمالي البنود"), money(invoice.subtotal)) : "",
     // الفرق بيتكتب كلام مش إشارة: «−70» في ورقة عربية بتتقرا «70-» ومحدش يعرف مين أنقص من مين.
     showLinesDiff
       ? row(
