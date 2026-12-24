@@ -313,6 +313,11 @@ export interface Payment {
    * sharing one group_id, so it prints, edits and deletes as one receipt. Null = a whole voucher.
    */
   group_id?: string | null;
+  /**
+   * **رقم السند** — عرض وطباعة بس، مش عمود في القاعدة: الرقم بيتولّد على الجهاز وبيتخزن في خزنته
+   * (`voucher-numbers.ts`)، والصف ده بيمشي مع السند للورق. عيب ٣٣٥، ٢٤ ديسمبر ٢٠٢٦.
+   */
+  voucher_no?: string | null;
   created_by?: string;
 }
 

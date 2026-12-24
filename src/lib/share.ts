@@ -1357,6 +1357,9 @@ export function voucherHtml(
   const before = after === null ? null : after - effect;
   const moneyRow = (label: string, value: number) => `<div class="kv"><div class="k">${label}</div><div class="v money">${pnum(`${pmoney(value)} ${cur}`)}</div></div>`;
   const meta: Array<[string, string]> = [
+    // **رقم السند على الورق** (عيب ٣٣٥): الورق كان بيطلع من غير رقم، فما ينفعش يتقال عليه حاجة.
+    // الرقم بييجي مع السند من `voucher-numbers.ts`؛ سند لسه مالوش رقم بيتطبع من غير السطر ده.
+    ...(payment.voucher_no ? ([[t("رقم السند"), escapeHtml(String(payment.voucher_no))]] as Array<[string, string]>) : []),
     [t("التاريخ"), pstamp(payment.created_at)],
     [isReceipt ? t("استلمنا من") : t("دفعنا إلى"), escapeHtml(partyName)],
   ];

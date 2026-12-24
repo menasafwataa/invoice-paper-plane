@@ -24,6 +24,8 @@ import { statementInvoicesFor, statementPaymentsFor } from "@/lib/statement-docs
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { statementPdfFile } from "@/lib/statement-pdf";
 import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfPages, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
+import { voucherNumberFor } from "@/lib/voucher-numbers";
+import { activeCompanyId } from "@/lib/scope";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { getPaper } from "@/lib/print-settings";
 import { downloadXlsx } from "@/lib/xlsx";
@@ -503,9 +505,12 @@ function StatementBody() {
 
   const printableVoucher = (p: Payment): Payment => {
     const list = voucherParts(p).filter((x) => (Number(x.amount) || 0) > 0);
-    if (list.length < 2) return p;
+    // **رقم السند** (عيب ٣٣٥): الورق اللي بيتطبع من كشف الحساب كان من غير رقم برضه. الرقم من نفس
+    // خزنة الجهاز اللي شاشة السندات بتستخدمها، فالسند بيطلع بنفس الرقم من المكانين.
+    const number = voucherNumberFor(activeCompanyId() ?? "device", p);
+    if (list.length < 2) return { ...p, voucher_no: number };
     const methods = [...new Set(list.map((x) => x.method).filter((m): m is string => !!m))];
-    return { ...p, amount: list.reduce((sum, x) => sum + (Number(x.amount) || 0), 0), method: methods.join(" + "), reference: null };
+    return { ...p, voucher_no: number, amount: list.reduce((sum, x) => sum + (Number(x.amount) || 0), 0), method: methods.join(" + "), reference: null };
   };
 
   const startEdit = (p: Payment) => {

@@ -29,6 +29,8 @@ import { Input } from "@/components/ui/input";
 import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import type { Payment } from "@/lib/types";
+import { assignVoucherNumbers, voucherNumberOf } from "@/lib/voucher-numbers";
+import { activeCompanyId } from "@/lib/scope";
 
 import { t } from "@/lib/i18n";
 import { isLocalOnly } from "@/lib/local-only";
@@ -114,6 +116,12 @@ const voucherView = (parts: Payment[]): Payment => {
     reference: null,
   };
 };
+
+/** السند زي ما بيطلع على الورق، ومعاه رقمه عشان الورق ما يطلعش من غير رقم. */
+function withNumber(parts: Payment[], number?: string | null): Payment {
+  const view = voucherView(parts);
+  return { ...view, voucher_no: number ?? view.voucher_no ?? null };
+}
 
 /** The parts as the printed voucher needs them, so the paper shows the breakdown. */
 const paperParts = (parts: Payment[]) =>
@@ -242,6 +250,13 @@ function PaymentsPageBody() {
   // The paper is the period, not the view: it carries every voucher of the period with the two
   // totals that go with them, so the sheet a rep hands over always adds up on its own.
   const paperVouchers = useMemo(() => groupVouchers(periodRows), [periodRows]);
+  /**
+   * **رقم السند** (عيب ٣٣٥، ٢٤ ديسمبر ٢٠٢٦): السند كان بيطلع من غير رقم. الرقم بيتولّد على الجهاز
+   * مرة واحدة ويثبت في خزنته (`voucher-numbers.ts`)، وبيتحسب على **كل** سندات الشركة مش الشهر اللي
+   * على الشاشة، عشان سند الشهر اللي فات ياخد رقمه بالتاريخ مش رقم جديد كل ما نفتح فترة.
+   */
+  const companyId = activeCompanyId() ?? "device";
+  const voucherNumbers = useMemo(() => assignVoucherNumbers(companyId, allPayments), [companyId, allPayments]);
   const onPhone = useMemo(() => new Set(pendingPayments.map((p) => p.id)), [pendingPayments]);
 
   // **الفلوس الداخلة والخارجة بإشارة المبلغ مش بالاتجاه لوحده**: سند إرجاع كاش مرتجع بيتسجل بمبلغ
@@ -291,7 +306,7 @@ function PaymentsPageBody() {
       const p = parts[0]!;
       const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
       const balanceAfter = await voucherBalance(parts);
-      await printDoc(voucherHtml(settings, voucherView(parts), p.party_name || party?.name || t("بدون عميل"), balanceAfter, paperParts(parts)));
+      await printDoc(voucherHtml(settings, withNumber(parts, voucherNumberOf(voucherNumbers, p.id)), p.party_name || party?.name || t("بدون عميل"), balanceAfter, paperParts(parts)));
     } catch {
       toast.error(t("تعذر تجهيز السند للطباعة — جرّب تاني"));
     }
@@ -307,7 +322,7 @@ function PaymentsPageBody() {
     try {
       const balanceAfter = await voucherBalance(parts);
       const { result } = await sharePdf(
-        voucherHtml(settings, voucherView(parts), name, balanceAfter, paperParts(parts)),
+        voucherHtml(settings, withNumber(parts, voucherNumberOf(voucherNumbers, p.id)), name, balanceAfter, paperParts(parts)),
         `${directionOf(p) === "in" ? t("سند قبض") : t("سند صرف")}-${name}.pdf`,
       );
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
@@ -367,6 +382,7 @@ function PaymentsPageBody() {
           </p>
           <p className="truncate text-xs text-muted-foreground">
             {directionOf(p) === "in" ? t("سند قبض") : t("سند صرف")}
+            {voucherNumberOf(voucherNumbers, p.id) ? ` ${voucherNumberOf(voucherNumbers, p.id)}` : ""}
             {p.method ? ` • ${p.method}` : ""}
             {p.reference ? ` • ${p.reference}` : ""}
             {" • "}
