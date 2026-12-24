@@ -1,4 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { shopName } from "@/lib/share";
 import { Money, moneyTone } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";

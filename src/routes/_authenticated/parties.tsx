@@ -1,4 +1,5 @@
 import { isLocalOnly, showsQueueWords } from "@/lib/local-only";
+import { shopName } from "@/lib/share";
 import { readAll } from "@/lib/read-all";
 import { ExportButton } from "@/components/app/ExportXlsx";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";

@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { shopName } from "@/lib/share";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Bell, ChevronLeft, Lock, MessageCircle, MessageCircleOff, Sparkles } from "lucide-react";

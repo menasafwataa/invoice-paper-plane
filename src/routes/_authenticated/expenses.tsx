@@ -1,4 +1,5 @@
 import { ExportButton } from "@/components/app/ExportXlsx";
+import { shopName } from "@/lib/share";
 import { newestFirst } from "@/lib/invoice-order";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money, moneyTone } from "@/components/app/Money";

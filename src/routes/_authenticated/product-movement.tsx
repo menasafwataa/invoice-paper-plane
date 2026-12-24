@@ -1,4 +1,5 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
+import { shopName } from "@/lib/share";
 import { Money } from "@/components/app/Money";
 import { useNotLoaded } from "@/lib/offline-status";
 import { isLocalOnly } from "@/lib/local-only";

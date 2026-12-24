@@ -1,4 +1,5 @@
 import { ExportButton } from "@/components/app/ExportXlsx";
+import { shopName } from "@/lib/share";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { cairoDay } from "@/lib/cairo-time";
 import { Money } from "@/components/app/Money";

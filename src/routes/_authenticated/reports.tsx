@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { shopName } from "@/lib/share";
 import { memberLabel } from "@/lib/member-name";
 import { noteMemorySample } from "@/lib/memory-trim";
 import { totalSideWord } from "@/lib/accounting";

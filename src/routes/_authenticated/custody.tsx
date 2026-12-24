@@ -1,4 +1,5 @@
 import { EMPTY_SETTINGS } from "@/lib/types";
+import { shopName } from "@/lib/share";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { Money } from "@/components/app/Money";
 import { balanceTone, custodySideWord, custodyTone } from "@/lib/accounting";
