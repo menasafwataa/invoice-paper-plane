@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { displayedBalance } from "./accounting";
 import { applyQueuedPartyWrites, partyBalanceMapOf, pendingInvoiceParties } from "./pending";
-import type { QueuedWrite } from "./offline-queue";
+import type { QueuedWrite } from "./write-queue";
 import type { Invoice, Party } from "./types";
 import { stripComments } from "@/test/strip-comments";
 
