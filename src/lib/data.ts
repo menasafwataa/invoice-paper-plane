@@ -30,8 +30,7 @@ import {
   writeOfflineEntry,
   saveLinesFromQuery,
   withOfflineFallback,
-  writeLinesMirror,
-} from "./offline-cache";
+  writeLinesMirror, clearNotLoaded } from "./offline-cache";
 import { isOnline,
   InvoiceOfflineError,
   NEEDS_CONNECTION_PAGE,
@@ -96,6 +95,7 @@ import { logBoundaryError } from "./boundary-log";
 import { isLocalOnly } from "./local-only";
 import { localOwnerTeam } from "./local-owner";
 import { clearMissingDeviceCopy, rememberLocalInvoice } from "./invoice-cache";
+import { readPendingSettings } from "./settings-sync";
 
 /** True when the database does not have a function yet (its SQL has not been run). */
 function missingFunction(e: { code?: string | null; message?: string } | null | undefined): boolean {
@@ -2757,11 +2757,23 @@ export const settingsQuery = () =>
       // مفيش نسخة إعدادات على الجهاز؟ بنرجع القيمة الافتراضية بدل ما نرمي — بس بقفل الجهاز
       // المتذكّر، عشان الافتراضي (بصمة PIN فاضية) ما يفتحش البرنامج على حد. (م٤، ١٧ ديسمبر ٢٠٢٦)
       const lock = rememberedLock();
+      /**
+       * **إعدادات الجهاز هي الإعدادات** (٢٤ ديسمبر ٢٠٢٦): زر «حفظ الإعدادات» كان مقفول في كل
+       * صفحات الإعدادات، والفاتورة بتطبع ترويسة بلا اسم شركة. السبب: على جهاز مفيش منه قراءة
+       * للسيرفر (شركة مستخدم واحد، أو جهاز جديد لسه ما نزّلش) الدالة بترجع القيمة الافتراضية
+       * وتعلّم «الإعدادات مش متحمّلة» — والزر مربوط بالعلامة دي، والحفظ اللي بيتكتب على الجهاز
+       * ما كانش بيتقرا تاني، فالحقل يفضل فاضي.
+       * دلوقتي: اللي اتحفظ على الجهاز بيتطبّق فوق الافتراضي، ولو مفيش سيرفر نقرا منه خلاص
+       * مفيش «مش متحمّل» — الجهاز نفسه هو المصدر.
+       */
+      const deviceUid = storedUserId();
+      const devicePatch = deviceUid ? readPendingSettings(deviceUid) : null;
       const fallback: AppSettings = {
         ...EMPTY_SETTINGS,
-        app_pin_hash: lock.hash,
-        lock_timeout_minutes: lock.timeout,
-        pin_for_delete: lock.pinForDelete,
+        ...((devicePatch ?? {}) as Partial<AppSettings>),
+        app_pin_hash: lock.hash ?? (devicePatch?.app_pin_hash as string | null | undefined) ?? null,
+        lock_timeout_minutes: lock.timeout ?? (devicePatch?.lock_timeout_minutes as number | undefined) ?? EMPTY_SETTINGS.lock_timeout_minutes,
+        pin_for_delete: lock.pinForDelete ?? (devicePatch?.pin_for_delete as boolean | undefined) ?? false,
       };
       return withOfflineFallback("settings", async (): Promise<AppSettings> => {
         const { data, error } = await supabase.from("app_settings").select("*").maybeSingle();
@@ -2818,7 +2830,15 @@ export const settingsQuery = () =>
         // والقفل: بصمة الـPIN والمهلة بيتذكروا على الجهاز، فالافتراضي بعد كده ما بيفتحش البرنامج.
         rememberLock({ hash: merged.app_pin_hash ?? null, timeout: merged.lock_timeout_minutes ?? -1, pinForDelete: !!merged.pin_for_delete });
         return merged;
-      }, fallback);
+      }, fallback).then((out) => {
+        /**
+         * **مفيش سيرفر نقرا منه، فمفيش «الإعدادات مش متحمّلة»** (٢٤ ديسمبر ٢٠٢٦): العلامة دي كانت
+         * بتقفل زر «حفظ الإعدادات» في كل الصفحات على جهاز الشركة الواحدة، والفاتورة تطبع بلا اسم
+         * شركة. الجهاز هو المصدر، والقيم اللي اتحفظت عليه هي اللي بترجع.
+         */
+        if (isLocalOnly()) clearNotLoaded("settings");
+        return out;
+      });
     },
   });
 

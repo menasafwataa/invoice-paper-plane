@@ -978,7 +978,13 @@ function SettingsPageBody() {
   const save = async () => {
     // الحفظ بيبعت الإعدادات كلها. لو الإعدادات مش على الجهاز، الشاشة شايفة القيم الافتراضية — والحفظ
     // عليها بيمسح اسم المتجر والعملة اللي على السيرفر. الأول ننزّل، وبعدين نحفظ.
-    if (settingsMissing) return void toast.error(t("الإعدادات لسه ما نزلتش على الجهاز — نزّلها الأول قبل الحفظ"));
+    /**
+     * **الحفظ ما يتقفلش على جهاز مفيش منه قراءة** (٢٤ ديسمبر ٢٠٢٦): كان الزر مقفول في كل صفحات
+     * الإعدادات على جهاز الشركة الواحدة (وفاتورة بيع بتطبع ترويسة بلا اسم شركة). التحذير لسه في
+     * مكانه لما يكون فيه سيرفر والنسخة ناقصة — لأن الحفظ ساعتها يكتب قيم الشاشة الافتراضية فوق
+     * اللي على السيرفر. على جهاز محلي مفيش سيرفر، والجهاز هو المصدر.
+     */
+    if (settingsMissing && !isLocalOnly()) return void toast.error(t("الإعدادات لسه ما نزلتش على الجهاز — نزّلها الأول قبل الحفظ"));
     if (!storeName.trim()) return void toast.error(t("اكتب اسم الشركة"));
     const changingPin = !!newPin.trim();
     if (lockOn && !hasPin && !changingPin)
@@ -1908,7 +1914,7 @@ function SettingsPageBody() {
 
         {current && (
           <>
-            <Button size="xl" className="w-full" onClick={save} disabled={saving || settingsMissing}>
+            <Button size="xl" className="w-full" onClick={save} disabled={saving || (settingsMissing && !isLocalOnly())}>
               <Save /> {saving ? t("جارٍ الحفظ...") : t("حفظ الإعدادات")}
             </Button>
             {/* **الخروج مش توأم «حفظ»** (٢٣ ديسمبر ٢٠٢٦): كان زرارين بنفس الحجم والشكل جنب بعض،

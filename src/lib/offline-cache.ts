@@ -1802,7 +1802,7 @@ export function markListLoaded(key: string): void {
   clearNotLoaded(key);
 }
 
-function clearNotLoaded(key: string): void {
+export function clearNotLoaded(key: string): void {
   if (!notLoaded.delete(key)) return;
   notLoadedVersion += 1;
   for (const listener of notLoadedListeners) listener();
