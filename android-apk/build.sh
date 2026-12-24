@@ -647,10 +647,20 @@ echo "fixed-name artifact: $FIXED_APK"
 # `index-*.js` جوّاه لازم يطابق اسم الباندل في `www/` (اللي اتبنى في السكربت ده) وفي النسخة
 # المنسوخة لمشروع أندرويد. أي اختلاف = البناء فاشل ومفيش ملف يتنشر.
 echo "== the bundle inside the APK =="
-BUNDLE_WWW=$(ls ../www/assets/index-*.js 2>/dev/null | head -1)
-BUNDLE_CAP=$(ls android/app/src/main/assets/public/assets/index-*.js 2>/dev/null | head -1)
+# **الحاجز ده كان بيقتل البناء بصمت** (٢٤ ديسمبر ٢٠٢٦). الـCWD هنا `android/` (من `cd android` فوق)،
+# والمسار التاني كان مكتوب `android/app/...` فبقى `android/android/app/...` — مش موجود. `ls` بيرجع ٢،
+# و`2>/dev/null` بيخفي السبب، و`pipefail` + `set -e` بيوقفوا السكربت فورًا: البناء يموت بعد ما الـAPK
+# يتعمل، ومن غير كلمة واحدة. دلوقتي: المسارات من `android/`، والـglob ما بيفشلش، ولو مفيش ملف
+# الرسالة بتقول المسار اللي دوّر فيه وأول ١٠ أسماء فيه.
+listing() { ls -1 "$1" 2>/dev/null | head -10 | tr '\n' ' ' || true; }
+BUNDLE_WWW=$(ls ../www/assets/index-*.js 2>/dev/null | head -1 || true)
+BUNDLE_CAP=$(ls app/src/main/assets/public/assets/index-*.js 2>/dev/null | head -1 || true)
 if [ -z "$BUNDLE_WWW" ]; then
-  echo "::error::no index-*.js in www/: the web build is missing, so the APK cannot be checked"
+  echo "::error::no index-*.js in $(cd .. && pwd)/www/assets — the web build is missing, so the APK cannot be checked. Files there: $(listing ../www/assets)"
+  exit 1
+fi
+if [ -z "$BUNDLE_CAP" ]; then
+  echo "::error::no index-*.js in $(pwd)/app/src/main/assets/public/assets — the capacitor copy is missing. Files there: $(listing app/src/main/assets/public/assets)"
   exit 1
 fi
 BUNDLE_WWW_NAME=$(basename "$BUNDLE_WWW")
