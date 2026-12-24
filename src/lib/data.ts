@@ -92,7 +92,7 @@ import { movementRow } from "./stock-movements";
 import { readWrites, writeOrQueue } from "./write-queue";
 import { invoicesDelta, savedInvoices, stampDeltaMark } from "./delta-sync";
 import { logBoundaryError } from "./boundary-log";
-import { isLocalOnly } from "./local-only";
+import { isLocalOnly, mayPush } from "./local-only";
 import { localOwnerTeam } from "./local-owner";
 import { clearMissingDeviceCopy, rememberLocalInvoice } from "./invoice-cache";
 import { readPendingSettings } from "./settings-sync";
@@ -1131,7 +1131,13 @@ export const partyBalancesQuery = () =>  queryOptions({
         { rows: [], withOpening: false },
         FIGURE_WAIT_MS,
       );
-      if (!balancesNeedRecompute(res, isLocalOnly())) return res;
+      /**
+       * **«مش عارف» مش «مزامنة»** (٢٤ ديسمبر ٢٠٢٦، 1.9.257): الحالة الافتراضية للوضع `unknown` لحد ما
+       * الشل يعلن قرار الشركة. ومعناها إن السيرفر مش مصدر أرقام دلوقتي — لكن `isLocalOnly()` بترجّع
+       * false فيها، فالشرط القديم كان بيرجّع كاش `party_balances` الفاضي (`{rows: [], withOpening:false}`)
+       * وكل عميل قديم يطلع ٠. القاعدة: الأرقام من المستندات إلا لما الإرسال يكون مسموح فعلًا (`sync`).
+       */
+      if (!balancesNeedRecompute(res, !mayPush())) return res;
       /**
        * **الرقم من المستندات** (٢٤ ديسمبر ٢٠٢٦): نفس دالة الكشف (`balancesOfParties`)، فالقايمة
        * والرئيسية والتحصيلات والكشف كلهم بيقروا رقم واحد. مفيش backfill: الحساب بيحصل من أول فتح.
