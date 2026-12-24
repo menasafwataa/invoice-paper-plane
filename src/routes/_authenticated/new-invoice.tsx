@@ -77,6 +77,7 @@ import {
   partiesQuery,
   partyItemsQuery,
   paymentsQuery,
+  chequesQuery,
   productsQuery,
   promotionsQuery,
   notifyLargeInvoiceOnce,
@@ -96,7 +97,7 @@ import {
 import { copyAsOf } from "@/lib/paper-balance";
 import { openingForPaper, paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
 import { readPendingOpenings } from "@/lib/pending-opening";
-import type { Payment } from "@/lib/types";
+import type { Cheque, Payment } from "@/lib/types";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { matchParties, nearPartyMatches, partyIndex, normalizeArabicName } from "@/lib/party-search";
 import { isNotLoaded, readOfflineEntry, writeOfflineEntry } from "@/lib/offline-cache";
@@ -115,6 +116,7 @@ import {
   addStockDeltas,
   stockDeltaBetween,
   remainingOf,
+  statementRows,
 } from "@/lib/accounting";
 import { balanceSide, sideAmount, invoiceHtml, invoicePagesHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
@@ -1142,9 +1144,21 @@ function NewInvoice() {
   const priceCopyAt = useServedSavedAt("products");
   // رصيد العميل محسوب من مستندات الجهاز، فبيظهر أوفلاين زي أونلاين. «—» بس لما مفيش نسخة محفوظة.
   const balancesMissing = balanceView === null;
-  const balance = selected
-    ? displayedBalance(balMap, partyType, selected.id, selected.opening_balance, pendingOpenings.get(selected.id))
-    : 0;
+  /**
+   * **الرصيد اللي على الشاشة = رقم الكشف بالحرف** (٢٤ ديسمبر ٢٠٢٦، vc263).
+   *
+   * السطر ده كان بياخد من `displayedBalance` + خريطة الأرصدة، والكشف بياخد من `statementRows` —
+   * رقمين لنفس الطرف: المورد اللي عليه ٢٠٬٢٧٩ ظهر هنا ٧٠٠ (مرتجع بيزوّد، وسند وافتتاحي مش داخلين)،
+   * والكشف صح. القاعدة اللي مينا طلبها: **مصدر واحد** — الشاشة بتاخد نفس دالة الكشف.
+   */
+  const cheques = qc.getQueryData<Cheque[]>(chequesQuery().queryKey) ?? [];
+  const statementBalance = useMemo(() => {
+    if (!selected) return 0;
+    const opening = Number(selected.opening_balance) || 0;
+    const rows = statementRows(selected.id, opening, invoices, payments, partyType, cheques);
+    return rows.length > 0 ? rows[rows.length - 1]!.balance : opening;
+  }, [selected, invoices, payments, partyType, cheques]);
+  const balance = selected ? statementBalance : 0;
   const isReturnType = type === "sale_return" || type === "purchase_return";
   const cashSale = isSale && saleKind === "cash";
   const cashPurchase = type === "purchase" && purchaseKind === "cash";
