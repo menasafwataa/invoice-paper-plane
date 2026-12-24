@@ -741,6 +741,32 @@ function AppLayout() {
     };
   }, [qc, router, user.id]);
 
+  /**
+   * **ترحيل الطابور المحلي لقاعدة الجهاز** (٢٤ ديسمبر ٢٠٢٦، قرار المنسّق): الأصناف والعملاء
+   * والطلبيات وعروض الأسعار كانت بتفضل في `owrites-v1` للأبد (`runWritePass` بيتخطّى كل صف `local`
+   * — `write-queue.ts:1045`)، فالبرنامج كان عنده مصدرين للبيانات. المرحلة ١ بتنقل الأربعة لقاعدة
+   * الجهاز وتشيلهم من الطابور، والمرايا تبقى المصدر الوحيد. المرحلة ٢ (فلوس ومخزون) لسه على مسارها.
+   *
+   * مرة واحدة لكل جلسة، وفي الوضع المحلي بس: مع المزامنة الصفوف ليها مسار سيرفر، والترحيل هيسرقها.
+   */
+  useEffect(() => {
+    if (!isLocalOnly()) return;
+    let alive = true;
+    void (async () => {
+      const r = await migrateLocalQueueToDevice(user.id).catch(() => null);
+      if (!alive || !r || r.applied === 0) return;
+      for (const key of ["products", "customers", "suppliers", "orders", "quotations", "party_balances"]) {
+        void qc.invalidateQueries({ queryKey: [key] });
+      }
+      if (r.failed.length > 0) {
+        logBoundaryError(new Error(`queue-migrate: ${r.failed.length} failed`), "queue-migrate");
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [qc, user.id]);
+
   useEffect(() => {
     // Edits to existing invoices are not invoices waiting to be sent, so the banner counts creates only.
     /**
