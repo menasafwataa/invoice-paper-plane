@@ -195,9 +195,12 @@ import {
   usePendingWrites,
   useProductsWithPending,
   useWarehousesWithPending,
+  pendingAsOrders,
+  pendingAsQuotations,
 } from "@/lib/pending";
 import { openingPrice } from "@/lib/pricing";
 import { t } from "@/lib/i18n";
+import { productByName } from "@/lib/product-by-name";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { withServerBranch } from "@/lib/branch-pin";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
@@ -431,7 +434,17 @@ function NewInvoice() {
    * **عرض السعر بيتقرا لما يتحوّل، مش مع كل فتحة** (٢٠ ديسمبر ٢٠٢٦): شاشة الإدخال بتفتح في ١.٣ ثانية
    * ومينا بيقفل فيها وهو بيكتب. القايمة دي مش محتاجة إلا لو الشاشة جاية تحوّل عرض سعر (`quote`).
    */
-  const { data: quotations = [] } = useQuery({ ...quotationsQuery(), enabled: !!quote });
+  const { data: serverQuotations = [] } = useQuery({ ...quotationsQuery(), enabled: !!quote });
+  /**
+   * **عرض السعر اللي لسه في الطابور بيتحوّل** (٢٤ ديسمبر ٢٠٢٦، قياس المراجع): الحفظ بيكتب
+   * `op: "quotation"` في `owrites-v1`، والقايمة كانت بتقرا الجدول بس — فالتحويل من عرض اتكتب على
+   * الجهاز كان بيفتح فاتورة فاضية. اللي في الطابور بيتقدّم على اللي جاي من السيرفر.
+   */
+  const quotations = useMemo(() => {
+    if (!quote) return serverQuotations;
+    const queued = pendingAsQuotations(pendingWrites).filter((q) => q.id === quote);
+    return queued.length ? [...queued, ...serverQuotations] : serverQuotations;
+  }, [serverQuotations, pendingWrites, quote]);
   // Includes a warehouse made on the device that has not reached the server yet.
   const warehouses = useWarehousesWithPending();
   const { data: team } = useQuery(teamQuery());
@@ -538,7 +551,13 @@ function NewInvoice() {
   // Converting a quotation: same party/items/discount/extras as a brand-new invoice draft.
   const quoting = quote ? (quotations.find((q) => q.id === quote) ?? null) : null;
   // An order being invoiced: same customer and lines, and the type is picked here in «دفع».
-  const { data: orderRows } = useQuery({ ...ordersQuery(), enabled: !!order });
+  const { data: serverOrderRows } = useQuery({ ...ordersQuery(), enabled: !!order });
+  /** نفس علاج العرض: الطلبية اللي لسه في الطابور لازم تتلاقى (٢٤ ديسمبر ٢٠٢٦). */
+  const orderRows = useMemo(() => {
+    if (!order) return serverOrderRows;
+    const queued = pendingAsOrders(pendingWrites).filter((o) => o.id === order);
+    return queued.length ? [...queued, ...(serverOrderRows ?? [])] : serverOrderRows;
+  }, [serverOrderRows, pendingWrites, order]);
   const ordering = order ? (orderRows?.find((o) => o.id === order) ?? null) : null;
   /** Quantity of each product still returnable from the original invoice, in BASE units. */
   const returnable = useMemo(() => {
@@ -746,11 +765,11 @@ function NewInvoice() {
     const lines = (ordering.items ?? []).map((i) => {
       // An order line says «كرتونة» but always carries factor 1. Copying that into the invoice made
       // the sale deduct pieces: the item's own carton size answers instead.
-      const item = i.product_id ? products.find((p) => p.id === i.product_id) : undefined;
+      const item = i.product_id ? products.find((p) => p.id === i.product_id) : productByName(products, i.product_name);
       const factor =
         Number(i.unit_factor) > 1 ? Number(i.unit_factor) : unitFactorFor(item, i.unit);
       return {
-        product_id: i.product_id,
+        product_id: item?.id ?? i.product_id,
         product_name: i.product_name,
         unit: i.unit,
         qty: Number(i.qty),
@@ -780,11 +799,11 @@ function NewInvoice() {
     if (!quoting || filledFromQuote.current) return;
     filledFromQuote.current = true;
     const lines = (quoting.items ?? []).map((i) => {
-      const item = i.product_id ? products.find((p) => p.id === i.product_id) : undefined;
+      const item = i.product_id ? products.find((p) => p.id === i.product_id) : productByName(products, i.product_name);
       const factor =
         Number(i.unit_factor) > 1 ? Number(i.unit_factor) : unitFactorFor(item, i.unit);
       return {
-        product_id: i.product_id,
+        product_id: item?.id ?? i.product_id,
         product_name: i.product_name,
         unit: i.unit,
         qty: Number(i.qty),
