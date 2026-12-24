@@ -1987,12 +1987,19 @@ export function useProductsWithPending(): Product[] {
   const countTimes = useCountTimes(storedUserId());
   // **سقف تشغيل الرصيد المخزّن** (٢٤ ديسمبر ٢٠٢٦): المستندات الأقدم منه بتتحسب وقت العرض زي الأول.
   const stockCutover = useMemo(() => (APPLY_STOCK_ON_SAVE ? stockCutoverAt(storedUserId()) : null), []);
+  /**
+   * **الصنف اللي لسه في طابور الكتابة لازم يدخل الحساب قبل الحركات** (٢٤ ديسمبر ٢٠٢٦، من قياس المراجع).
+   *
+   * الصنف الجديد مش في `data` (الميرور) — هو في `owrites-v1`. فـ`applyPendingStock` كانت بتدور عليه
+   * في قايمة مفيهوش، والبيع ما بيتحسبش، وبعدها `pendingAsProducts` تضيفه بـ٢٠. الترتيب بقى: نضم
+   * صفوف الطابور الأول، وبعدين نطبّق حركات المستندات على القايمة الكاملة.
+   */
+  const withPendingItems = useMemo(() => mergePendingProducts(data, pendingAsProducts(writes)), [data, writes]);
   const __out = useMemo(
     () =>
       applyPendingSalePrices(
         applyPendingCategoryMoves(
           applyPendingStops(
-            mergePendingProducts(
               /**
                * **العدّ المعتمد قاعدة، مش حركة** (٢٣ ديسمبر ٢٠٢٦، ٣١٨/٣٠٩): الرصيد = آخر عدّ + حركة
                * المستندات اللي بعده. الشاشات كلها (أصناف · مخزون · حركة الصنف) بتقرا من هنا، فالجرد
@@ -2004,13 +2011,11 @@ export function useProductsWithPending(): Product[] {
                * الرقم تبقى حساب مزدوج — اللي بيتحسب هنا الطابور بس (اللي لسه ما اتكتبش).
                */
               applySavedStockAfterCounts(
-                applyPendingStock(data, pending, writes, queue),
+                applyPendingStock(withPendingItems, pending, writes, queue),
                 APPLY_STOCK_ON_SAVE ? beforeCutoverDocs(savedInvoices ?? [], stockCutover) : (savedInvoices ?? []),
                 countTimes,
                 queuedIds,
               ),
-              pendingAsProducts(writes),
-            ),
             pendingStops(writes),
           ),
           pendingCategoryMoves(writes),
