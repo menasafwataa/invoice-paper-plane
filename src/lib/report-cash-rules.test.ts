@@ -62,3 +62,39 @@ describe("البيع النقدي والمحصّل", () => {
     expect(r.cashIn).toBe(1000);
   });
 });
+
+/**
+ * **عيب ٣٤٥ (٢٤ ديسمبر ٢٠٢٦): الكاش الواحد بيتخصم مرتين من «إجمالي المحصّل من العملاء».**
+ *
+ * حفظ المرتجع الكاش بيكتب سند صرف بمبلغ سالب للعميل في نفس الحفظ، والمرتجع نفسه شايل `refund_cash`.
+ * سطر المرتجع بيخصم الكاش من المحصّل، والسند السالب كان بيتعدّ تحصيل بالسالب كمان ⇒ المحصّل ينقص
+ * ضعف الرد. الرقم على الشاشة كان بيتغيّر لوحده لما السند يوصل.
+ */
+describe("رد الكاش بيتخصم مرة واحدة", () => {
+  const refundVoucher = (amount: number) =>
+    ({ id: "v1", party_type: "customer", party_id: "c1", amount, direction: null, created_at: "2026-12-10T10:00:00" }) as never;
+
+  it("مرتجع ٣٠ على فاتورة مدفوعة ١٠: «رد كاش» ١٠ والمحصّل ناقص ١٠ بالظبط", () => {
+    const invoices = [
+      inv({ id: "s", invoice_type: "cash_sale", total: 30, paid_amount: 30 }),
+      inv({ id: "s2", invoice_type: "credit_sale", total: 30, paid_amount: 10 }),
+      inv({ id: "r", invoice_type: "sale_return", total: 30, refund_kind: "cash", refund_cash: 10, ref_invoice_id: "s2" }),
+    ];
+    // ٤٠ اتحصّلوا − ١٠ رجعوا كاش = ٣٠
+    const withoutVoucher = buildReport(invoices, [], [], "all", new Date());
+    expect(withoutVoucher.refundCash).toBe(10);
+    expect(withoutVoucher.cashIn).toBe(30);
+
+    // والسند اللي السيرفر بيكتبه جوه نفس الحفظ ما يغيّرش الرقم
+    const withVoucher = buildReport(invoices, [], [], "all", new Date(), [refundVoucher(-10)], undefined as never);
+    expect(withVoucher.refundCash).toBe(10);
+    expect(withVoucher.cashIn).toBe(30);
+    expect(withVoucher.collections).toBe(0);
+  });
+
+  it("سند استرداد يدوي (اتجاه out) لسه بيتخصم من المحصّل", () => {
+    const manual = { id: "m1", party_type: "customer", party_id: "c1", amount: 15, direction: "out", created_at: "2026-12-10T10:00:00" } as never;
+    const r = buildReport([inv({ invoice_type: "cash_sale", total: 100, paid_amount: 100 })], [], [], "all", new Date(), [manual], undefined as never);
+    expect(r.cashIn).toBe(85);
+  });
+});

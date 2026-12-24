@@ -1026,6 +1026,17 @@ export function buildReport(
   }
   for (const p of payments) {
     if (!inRange(p.created_at, range, now, win)) continue;
+    /**
+     * **سند صرف المرتجع مش تحصيل** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٤٥).
+     *
+     * حفظ المرتجع الكاش بيكتب سند صرف بمبلغ **سالب** للعميل جوه نفس الحفظ
+     * (`20261212120000_return_refund_kind.sql:193`)، والمرتجع نفسه شايل `refund_cash`. سطر المرتجع
+     * فوق بيخصم الكاش من المحصّل، والسند السالب كان بيتعدّ تحصيل بالسالب كمان ⇒ الكاش الواحد بيتخصم
+     * مرتين: مرتجع ١٠ كاش على محصّل ١٠ كان يطلع المحصّل **−١٠** بدل صفر.
+     *
+     * السندات اليدوية (سند استرداد باتجاه `out`) مالهاش `refund_cash`، فبتفضل محسوبة هنا زي ما هي.
+     */
+    if (p.party_type === "customer" && Number(p.amount) < 0) continue;
     // Net of refunds: a voucher in the opposite direction takes the money back out.
     const cash = -voucherEffect(p.party_type, p.direction, p.amount);
     if (p.party_type === "customer") r.collections += cash;
