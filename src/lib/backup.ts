@@ -13,6 +13,31 @@ import { activeCompanyId } from "@/lib/scope";
 import { isLocalOnly } from "@/lib/local-only";
 import { applySavedStockAfterCounts } from "@/lib/stock-onhand";
 import { countTimesOf } from "@/lib/stock-count-times";
+import { beforeCutover, stockCutoverAt } from "@/lib/stock-cutover";
+import { APPLY_STOCK_ON_SAVE } from "@/lib/local-products";
+import { storedUserId } from "@/lib/auth-session";
+/**
+ * **مين المستندات اللي حركتها بقت جوّه `products.qty`؟** (٢٤ ديسمبر ٢٠٢٦).
+ *
+ * الشاشة بتتخطى المستندات اللي بعد السقف (`pending.ts:2090`) لأن الحفظ حرّك الرقم المخزّن. الملف
+ * كان بيبعت الطابور بس، فحركة المستندات المحفوظة بتتحسب مرتين — ورقم الملف يخالف رقم الشاشة.
+ * الدالة دي هي القاعدة نفسها، مكتوبة مرة واحدة عشان تتختبر لوحدها.
+ */
+export function exportStockSkipIds(input: {
+  applyStockOnSave: boolean;
+  cutover: number | null;
+  saved: Array<{ id?: string | null; created_at?: string | null }>;
+  queuedIds: string[];
+}): Set<string> {
+  const out = new Set<string>(input.queuedIds);
+  if (!input.applyStockOnSave || input.cutover === null) return out;
+  for (const doc of input.saved) {
+    if (beforeCutover(doc?.created_at, input.cutover)) continue;
+    if (doc?.id) out.add(String(doc.id));
+  }
+  return out;
+}
+
 
 /**
  * Backup and restore run in the app itself, on the Supabase client it already has, so the same code
@@ -376,7 +401,19 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
      * في المرآة، والشاشة تحسب المستندات تاني فوقه — الصنف ٢٠ اللي اتباع منه ٢ يرجّع **١٦** بدل ١٨.
      */
     const countTimes = countTimesOf(uid);
-    const queuedIds = new Set(queued.map((q) => String(q.id)));
+    /**
+     * **نفس قاعدة الشاشة** (٢٤ ديسمبر ٢٠٢٦): لما كتابة الكمية شغالة، الحفظ بيحط حركة المستند جوّه
+     * `products.qty`، والشاشة بتتخطى المستندات اللي بعد السقف (`pending.ts:2090`). الملف كان بيبعت
+     * الطابور بس كـ`skipIds`، فحركة المستندات المحفوظة بتتحسب مرتين في النسخة — رقم على الشاشة
+     * ورقم تاني في الملف، والملف هو اللي بيرجع بالاستعادة.
+     */
+    const cutover = APPLY_STOCK_ON_SAVE ? stockCutoverAt(uid ?? storedUserId()) : null;
+    const queuedIds = exportStockSkipIds({
+      applyStockOnSave: APPLY_STOCK_ON_SAVE,
+      cutover,
+      saved: saved as Array<{ id?: string | null; created_at?: string | null }>,
+      queuedIds: queued.map((q) => String(q.id)),
+    });
     const shown = applySavedStockAfterCounts(
       merged as never[],
       docs as never[],
