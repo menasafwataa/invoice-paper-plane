@@ -1081,7 +1081,15 @@ export interface PartyBalanceRow {
  * (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٠ على vc254)
  */
 export function balancesNeedRecompute(res: { rows: unknown[]; withOpening: boolean }, localOnly: boolean): boolean {
-  return localOnly && (res.rows.length === 0 || !res.withOpening);
+  /**
+   * **في الوضع المحلي الرقم دايمًا من المستندات** (٢٤ ديسمبر ٢٠٢٦، قياس 1.9.255).
+   *
+   * أول محاولة كانت «لو الصف فاضي أو `withOpening: false`». القياس عليها: طرف اتعمل على 1.9.251
+   * صفه **مش فاضي** — موجود بقيمة قديمة (٠) و`withOpening: true` — ففضل ٠ في القايمة وكشفه ٥٠٠.
+   * الشرط ده مش بيتحقق للطرف القديم أبدًا. القاعدة: الصف المخزّن مش مصدر في الوضع المحلي.
+   */
+  void res;
+  return localOnly;
 }
 
 export const partyBalancesQuery = () =>  queryOptions({

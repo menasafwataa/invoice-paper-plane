@@ -19,8 +19,13 @@ describe("صف الأرصدة الفاضي في الوضع المحلي", () => 
     expect(balancesNeedRecompute({ rows: [{ party_type: "customer", party_id: "c1", balance: 10 }], withOpening: false }, true)).toBe(true);
   });
 
-  it("صف كامل من الحساب المحلي ⇒ ما بيتلمسش", () => {
-    expect(balancesNeedRecompute({ rows: [{ party_type: "customer", party_id: "c1", balance: 530 }], withOpening: true }, true)).toBe(false);
+  it("صف مخزّن بقيمة قديمة و`withOpening: true` ⇒ يتعاد حسابه برضه (الطرف القديم من 1.9.251)", () => {
+    // ده بالحرف اللي كسّر أول محاولة: الصف مش فاضي، بس قيمته ٠ والكشف بيقول ٥٠٠.
+    expect(balancesNeedRecompute({ rows: [{ party_type: "customer", party_id: "c1", balance: 0 }], withOpening: true }, true)).toBe(true);
+  });
+
+  it("صف كامل من الحساب المحلي ⇒ برضه من المستندات (مصدر واحد)", () => {
+    expect(balancesNeedRecompute({ rows: [{ party_type: "customer", party_id: "c1", balance: 530 }], withOpening: true }, true)).toBe(true);
   });
 
   it("وضع المزامنة (مش محلي) ⇒ ما نتدخلش في رقم السيرفر", () => {
