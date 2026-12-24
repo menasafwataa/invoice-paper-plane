@@ -1,4 +1,4 @@
-import { isLocalOnly } from "./local-only";
+import { isLocalOnly, mayPush } from "./local-only";
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
 import { NeedsConnectionError, NETWORK_WAIT_MS, isNetworkFailure, withDeadlineAbort } from "./offline-errors";
@@ -1858,7 +1858,7 @@ export function isOfflineNow(): boolean {
  * الدالة دي بتسأل: نتكلم مع السيرفر دلوقتي؟ لو لأ، القراءة بتاخد نسخة الجهاز فورًا.
  */
 function serverReadable(): boolean {
-  return !isLocalOnly() && isOfflineNow();
+  return mayPush() && isOfflineNow();
 }
 
 /* ---- figures and lists that came from the device copy instead of the server ---- */
@@ -2273,7 +2273,13 @@ export async function withOfflineFallback<T>(
     }
     return undefined;
   };
-  if (isOfflineNow() || isLocalOnly()) {
+  /**
+   * **«مش عارف» زي «محلي» في القراءة** (٢٤ ديسمبر ٢٠٢٦، vc261): الوضع الافتراضي `unknown` لحد ما الشل
+   * يعلن قرار الشركة، و`isLocalOnly()` بترجّع false فيها — فالشاشة كانت بتعمل طلب شبكة على جهاز
+   * محلي بالكامل، تستناه، وتقول «النت بطيء — لسه بنحاول» قبل ما ترجع لنسخة الجهاز. أي وضع مش
+   * `sync` معناها مفيش سيرفر يتسأل: نقرا من الجهاز على طول.
+   */
+  if (isOfflineNow() || !mayPush()) {
     // Offline (or a company with no server to read from): do not wait on a request that cannot
     // finish. Use the saved copy, else the empty value.
     const copy = await saved();

@@ -418,7 +418,8 @@ export const partiesQuery = (kind: PartyKind) =>
     retry: false,
     queryFn: async () => {
       const uid = storedUserId();
-      if (uid && isLocalOnly()) {
+      // «مش عارف» زي «محلي»: القايمة من الجهاز، مفيش طلب شبكة على جهاز مالوش سيرفر.
+      if (uid && !mayPush()) {
         const local = await readOfflineEntry<Party[]>(kind, uid).catch(() => undefined);
         const rows = Array.isArray(local) ? local : [];
         notePartiesRows(kind, rows);
@@ -1103,7 +1104,8 @@ export const partyBalancesQuery = () =>  queryOptions({
            * كان بيرجّع فاضي «بنجاح» فالشاشات تقول صفر. الأرصدة بتتحسب من نفس صفوف `readAll`
            * (`balancesOfParties`) — نفس دالة `/parties`.
            */
-          if (isLocalOnly()) {
+          // «مش عارف» زي «محلي»: مفيش سيرفر يتسأل، فالرقم من الجهاز.
+          if (!mayPush()) {
             const map = await balancesOfParties();
             const rows = [...map.entries()].map(([key, balance]) => {
               const [party_type, party_id] = key.split(":");
