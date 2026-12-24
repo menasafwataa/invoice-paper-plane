@@ -382,6 +382,26 @@ export function usePartiesWithPending(kind: PartyKind): Party[] {
   );
 }
 
+/**
+ * نفس القايمة، بس من غير suspense: بترجّع اللي على الجهاز دلوقتي وبتكمّل لوحدها لما الباقي يوصل.
+ *
+ * **الرئيسية كانت بتعدّ على صفوف القاعدة بس** (٢٤ ديسمبر ٢٠٢٦، عيب ٣١٤): العميل الجديد بيتعمل
+ * عملية في الطابور (`op: "party"` من `new-invoice.tsx`)، فالفاتورة بتشيل `party_id` بمعرّف العملية
+ * وبتزوّد رصيده في خريطة الأرصدة — والقايمة اللي الرئيسية بتلف عليها مفيهاش الصف، فالكارت كان
+ * يقول **0** وشاشة العملاء تقول الرقم الصح لنفس الحساب. الرقم واحد، فالمصدر واحد: نفس تجميع
+ * `usePartiesWithPending` بالحرف، من غير ما الشاشة تستنى حد.
+ */
+export function usePartiesWithPendingLoose(kind: PartyKind): Party[] {
+  const { data } = useQuery(partiesQuery(kind));
+  const writes = usePendingWrites();
+  const queue = usePendingQueue();
+  const rows = data ?? [];
+  return useMemo(
+    () => [...pendingInvoiceParties(queue, rows, kind), ...applyQueuedPartyWrites(rows, writes, kind)],
+    [rows, writes, queue, kind],
+  );
+}
+
 /** Expenses with the queued edits applied and the queued deletes taken out. */
 export function applyQueuedExpenseWrites(server: Expense[], writes: QueuedWrite[]): Expense[] {
   const patches = new Map<string, Partial<Expense>>();

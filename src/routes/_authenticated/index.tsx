@@ -55,7 +55,7 @@ import { stockAlertCounts, stockAlertSentence, stockAlertTotal } from "@/lib/sto
 import type { Order } from "@/lib/types";
 
 import { isLocalOnly } from "@/lib/local-only";
-import { countPendingDocuments, useInvoicesWithPending, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites, useProductsWithPending } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPendingLoose, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites, useProductsWithPending } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -261,8 +261,15 @@ function Home() {
   const settingsQ = useQuery(settingsQuery());
   const teamQ = useQuery(teamQuery());
   const notificationsQ = useQuery(notificationsQuery());
-  const customersQ = useQuery(partiesQuery("customers"));
-  const suppliersQ = useQuery(partiesQuery("suppliers"));
+  /**
+   * **نفس ليستة شاشة العملاء/الموردين** (٢٤ ديسمبر ٢٠٢٦، عيب ٣١٤): صفوف القاعدة **+ الطرفين اللي
+   * لسه في طابور الكتابة**. الرئيسية كانت بتقرا `partiesQuery` لوحدها، فالعميل الجديد اللي بيتعمل
+   * مع فاتورة لسه ما اترفعتش (عملية `op: "party"`) كان بيغيب عن الجمع تمامًا: كارت «مستحقات
+   * العملاء» يقول 0 والقايمة تقول الرقم الصح لنفس الحساب. النداء ده مابيستناش حد — الطابور قراءة
+   * محلية، فالشاشة بتفتح زي ما هي.
+   */
+  const customers = usePartiesWithPendingLoose("customers");
+  const suppliers = usePartiesWithPendingLoose("suppliers");
   const chequesQ = useQuery(chequesQuery());
   /**
    * **مفيش بوابة** (٢٠ ديسمبر ٢٠٢٦، مينا: «البيانات لسه بتنزل دي مش عايزين اي حاجه تبان منها خالص»):
@@ -273,8 +280,6 @@ function Home() {
   const settings = settingsQ.data ?? EMPTY_SETTINGS;
   const team = teamQ.data ?? null;
   const notifications = notificationsQ.data ?? [];
-  const customers = customersQ.data ?? [];
-  const suppliers = suppliersQ.data ?? [];
   const cheques = chequesQ.data ?? [];
   const { data: orders } = useQuery({ ...ordersQuery(), placeholderData: [] as Order[] });
   // Orders he has not opened yet: counted on this phone, cleared when he opens the orders screen.
