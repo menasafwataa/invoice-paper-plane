@@ -707,7 +707,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     <tbody>${rows || `<tr><td colspan="5">${t("مفيش بنود")}</td></tr>`}
     <tr class="tot"><td></td><td class="name">${t("إجمالي البنود")}</td><td>${qtyTotal}${totalUnit ? ` ${escapeHtml(totalUnit)}` : ""}</td><td></td><td>${money(itemsTotal)}</td></tr></tbody></table>
     <div class="tail"><table class="acc"><tbody>${acc}</tbody></table>
-    <div class="ft">${settings?.rep_phone ? `<div>${escapeHtml(settings.rep_phone)}</div>` : ""}${settings?.rep_name ? `<div>${escapeHtml(settings.rep_name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(paperFooter(invoice, settings, ""))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
+    <div class="ft">${repIdentity(settings).phone ? `<div>${escapeHtml(repIdentity(settings).phone)}</div>` : ""}${repIdentity(settings).name ? `<div>${escapeHtml(repIdentity(settings).name)}</div>` : ""}${invoice.notes ? `<div>${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : ""}<div>${escapeHtml(paperFooter(invoice, settings, ""))}</div>${note ? `<div style="font-weight:700;margin-top:4px">${escapeHtml(note)}</div>` : ""}<div style="font-size:11px;color:#444;margin-top:4px">${pstamp(day)}</div></div></div>
     </td></tr></tbody></table>
   </div>`;
 }
@@ -824,6 +824,16 @@ function firstOpenIdentity(): { name: string; phone: string } | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * اسم ورقم اللي بيطبع على **الفاتورة**: الإعدادات الأول، وبعدها اللي اتكتب في شاشة أول فتح (على
+ * الجهاز بس). الفاتورة كانت بتقرا `settings.rep_name` على طول، فالاسم اللي اتكتب أول مرة ما كانش
+ * بيوصل للفاتورة — السندات وكشوف الحساب كانوا بياخدوه من `identityOf`، والفاتورة لأ (٢٤ ديسمبر ٢٠٢٦).
+ */
+function repIdentity(settings: AppSettings | null | undefined): { name: string; phone: string } {
+  const identity = firstOpenIdentity();
+  return { name: settings?.rep_name || identity?.name || "", phone: settings?.rep_phone || identity?.phone || "" };
 }
 
 /** Printed money, dates and stamps: Latin digits like the invoice, whatever the app language. */
@@ -1037,7 +1047,8 @@ function invoiceHtmlThermal(
     }),
   ].join("");
 
-  const rep = [settings?.rep_name ? escapeHtml(settings.rep_name) : "", settings?.rep_phone ? `<span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(settings.rep_phone)}</span>` : ""].filter(Boolean).join(" ");
+  const who = repIdentity(settings);
+  const rep = [who.name ? escapeHtml(who.name) : "", who.phone ? `<span style="direction:ltr;unicode-bidi:isolate">${escapeHtml(who.phone)}</span>` : ""].filter(Boolean).join(" ");
   const notes = invoice.notes ? `<div class="notes">${t("ملاحظات:")} ${escapeHtml(invoice.notes)}</div>` : "";
 
   const ts = textScale();
