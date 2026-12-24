@@ -48,6 +48,7 @@ import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/au
 import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
 import { readRestoreProgress, restoreProgressText, type RestoreProgress } from "@/lib/restore-progress";
 import { localRestoreLine } from "@/lib/local-restore-line";
+import { itemsCoverage, itemsCoverageLine } from "@/lib/restore-items-check";
 import { lastBackupFileLine, markBackupFileSaved, needsBackupReminder } from "@/lib/backup-last-file";
 import { lastAutoBackupAt } from "@/lib/auto-backup";
 import { activeCompanyId } from "@/lib/scope";
@@ -821,6 +822,12 @@ function BackupPageBody() {
   const lastAuto = lastAutoBackupAt(user.id);
   // أرقام الملف اللي في إيده: بتتعرض جنب عدد صفوف كل جدول قبل أي استرجاع.
   const fileNumbers = useMemo(() => (fileInfo?.parsed ? backupNumbers(fileInfo.parsed) : null), [fileInfo?.parsed]);
+  /**
+   * **البنود قبل الاستعادة** (٢٤ ديسمبر ٢٠٢٦): المخزون بيتحسب من البنود، فنسخة رؤوسها كاملة وبنودها
+   * ناقصة بترجّع أرصدة صح ومخزون غلط. الفحص بيتقرا من الملف نفسه، والرقمين بيتقالوا قبل الضغط.
+   */
+  const confirmItems = useMemo(() => (confirm?.parsed ? itemsCoverage(confirm.parsed) : null), [confirm?.parsed]);
+  const fileItems = useMemo(() => (fileInfo?.parsed ? itemsCoverage(fileInfo.parsed) : null), [fileInfo?.parsed]);
 
   // أرقام آخر نسخة على الموبايل، من غير ما يفتحها: بتقرا الملف مرة واحدة وتتحسب.
   useEffect(() => {
@@ -1321,6 +1328,11 @@ function BackupPageBody() {
           {fileInfo.info.warning && (
             <p className="mt-2 text-[11px] font-semibold leading-relaxed text-warning-deep">{fileInfo.info.warning}</p>
           )}
+          {fileItems && !fileItems.ok && (
+            <p className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-[11px] font-bold leading-relaxed text-destructive-deep">
+              {itemsCoverageLine(fileItems)}
+            </p>
+          )}
           <Button className="mt-2 w-full" size="sm" onClick={() => void restoreOnPhone()} disabled={restoring === "phone"}>
             {restoring === "phone" ? <Loader2 className="animate-spin" /> : <HardDriveDownload />}
             {t("رجّع النسخة على الموبايل")}
@@ -1445,6 +1457,11 @@ function BackupPageBody() {
             )}
             {confirm?.partial && (
               <p className="text-[11px] font-semibold leading-relaxed text-warning-deep">{confirm.partial}</p>
+            )}
+            {confirmItems && !confirmItems.ok && (
+              <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-[11px] font-bold leading-relaxed text-destructive-deep">
+                {itemsCoverageLine(confirmItems)}
+              </p>
             )}
             {confirm?.newer && (
               <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-[11px] font-bold leading-relaxed text-destructive-deep">{confirm.newer}</p>
