@@ -6,7 +6,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
 import type { DocCounts, ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
-import { dropWrite, readWrites, type QueuedWrite } from "./write-queue";
+import { dropWrite, readWrites, writeQueuedRows, type QueuedWrite } from "./write-queue";
 import { currentUserId } from "./session";
 import { storedUserId } from "./auth-session";
 import { numberTail } from "./invoice-order";
@@ -1036,10 +1036,49 @@ export function pendingAsOrders(writes: QueuedWrite[]): Order[] {
         delivery_date: args.payload.delivery_date,
         status: (args.payload.status ?? "open") as Order["status"],
         notes: args.payload.notes,
-        invoice_id: null,
+        invoice_id: (args.payload as { invoice_id?: string | null }).invoice_id ?? null,
         created_at: new Date(w.createdAt).toISOString(),
       };
     });
+}
+
+/**
+ * **الطلبية اللي لسه في الطابور بتتعلم «تمت» على الجهاز** (٢٤ ديسمبر ٢٠٢٦).
+ *
+ * `markOrderInvoiced` في `data.ts` بتعمل `update` على السيرفر — والطلبية اللي لسه في `owrites-v1`
+ * مالهاش صف هناك، فالتحديث بيرجع من غير خطأ وبمن غير أثر: الطلبية تفضل «مفتوحة» في القايمة، ومينا
+ * يعمل منها فاتورة تانية، ورقم يتضاعف. الكتابة في الطابور هي المصدر في الوضع المحلي، فبتتحدّث هي كمان.
+ */
+export function markQueuedOrderInvoiced(userId: string, orderId: string, invoiceId: string): boolean {
+  if (!userId || !orderId) return false;
+  const rows = readWrites(userId);
+  let hit = false;
+  const next = rows.map((w) => {
+    if (w.op !== "order") return w;
+    const args = w.args as { id?: string; payload: Record<string, unknown> };
+    if ((args.id ?? w.clientId) !== orderId) return w;
+    hit = true;
+    return { ...w, args: { ...args, payload: { ...args.payload, status: "done", invoice_id: invoiceId } } };
+  });
+  if (hit) writeQueuedRows(userId, next);
+  return hit;
+}
+
+/** نفس الحكاية لعرض السعر: `invoice_id` بيتكتب في الكتابة اللي في الطابور كمان. */
+export function markQueuedQuotationInvoiced(userId: string, quotationId: string, invoiceId: string): boolean {
+  if (!userId || !quotationId) return false;
+  const rows = readWrites(userId);
+  let hit = false;
+  const next = rows.map((w) => {
+    if (w.op !== "quotation") return w;
+    const args = w.args as Record<string, unknown>;
+    const id = (args["id"] as string | undefined) ?? w.clientId;
+    if (id !== quotationId) return w;
+    hit = true;
+    return { ...w, args: { ...args, invoice_id: invoiceId } };
+  });
+  if (hit) writeQueuedRows(userId, next);
+  return hit;
 }
 
 /** Drops an order that never reached the server: there is nothing on the server to delete. */

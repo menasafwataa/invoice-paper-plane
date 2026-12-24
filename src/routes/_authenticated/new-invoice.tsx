@@ -197,6 +197,8 @@ import {
   useWarehousesWithPending,
   pendingAsOrders,
   pendingAsQuotations,
+  markQueuedOrderInvoiced,
+  markQueuedQuotationInvoiced,
 } from "@/lib/pending";
 import { openingPrice } from "@/lib/pricing";
 import { t } from "@/lib/i18n";
@@ -3297,6 +3299,9 @@ function NewInvoice() {
       // The order this invoice came from is done now, and remembers which invoice it became. A failure
       // here never undoes the saved invoice: it only leaves the order marked as still waiting.
       if (order && !editing) {
+        // الطلبية اللي لسه في الطابور مالهاش صف على السيرفر: بتتعلم «تمت» على الجهاز كمان.
+        const queuedUidForOrder = storedUserId();
+        if (queuedUidForOrder) markQueuedOrderInvoiced(queuedUidForOrder, order, inv.id);
         // The invoice is saved already: the order is told in the background, and a failure says so
         // without holding the screen.
         void markOrderInvoiced(order, inv.id)
@@ -3306,6 +3311,8 @@ function NewInvoice() {
       // The quotation this invoice came from is used up: leaving it open let a second tap invoice
       // the same offer again, and the customer owed the money twice.
       if (quote && !editing && !isQuote) {
+        const queuedUidForQuote = storedUserId();
+        if (queuedUidForQuote) markQueuedQuotationInvoiced(queuedUidForQuote, quote, inv.id);
         void markQuotationInvoiced(quote, inv.id)
           .then(() => qc.invalidateQueries({ queryKey: ["quotations"] }))
           .catch(() => toast.error(t("الفاتورة اتحفظت — تعذر تعليم عرض السعر")));
