@@ -1146,10 +1146,12 @@ function NewInvoice() {
    */
   const newDraftKey = useMemo(
     () =>
-      !edit && !copy && !quote && pos !== "1"
+      // **الطلبية كمان** (٢٤ ديسمبر ٢٠٢٦): التحويل من طلبية كان بياخد مفتاح مسودة، فمسودة فاضية
+      // محفوظة من زيارة قديمة بترجع فوق السطور اللي الطلبية ملّتها — والفاتورة تفتح فاضية.
+      !edit && !copy && !quote && !order && pos !== "1"
         ? newInvoiceDraftKey(activeCompanyId(), activeBranchId())
         : null,
-    [edit, copy, quote, pos],
+    [edit, copy, quote, order, pos],
   );
   /** مسودة فاتورة جديدة موجودة وبتستنّى موافقته: مبنرجّعهاش من غير ما نقوله. */
   const [offeredDraft, setOfferedDraft] = useState<InvoiceDraft | null>(null);
