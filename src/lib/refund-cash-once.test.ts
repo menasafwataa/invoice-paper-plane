@@ -20,12 +20,17 @@ const ret = {
   invoice_items: [],
 } as unknown as Invoice;
 
+/**
+ * **شكل السند اللي السيرفر بيكتبه فعلًا** (٢٥ ديسمبر ٢٠٢٦): مبلغ **سالب** واتجاه `in` —
+ * `20261212120000_return_refund_kind.sql:190-193`. التست كان مكتوب بمبلغ موجب واتجاه `out` (شكل
+ * قديم)، وشرط الاستثناء في `buildReport` بيتعرّف على السالب، فكان بيفشل على كود سليم.
+ */
 const refundVoucher = {
   id: "p1",
   party_type: "customer",
   party_id: "c1",
-  amount: 200,
-  direction: "out",
+  amount: -200,
+  direction: "in",
   created_at: "2026-12-20T10:00:00Z",
 } as unknown as Payment;
 

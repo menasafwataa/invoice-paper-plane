@@ -1122,6 +1122,28 @@ export function buildReport(
      * السندات اليدوية (سند استرداد باتجاه `out`) مالهاش `refund_cash`، فبتفضل محسوبة هنا زي ما هي.
      */
     if (p.party_type === "customer" && Number(p.amount) < 0) continue;
+    /**
+     * **سند ردّ كاش المورد** (٢٥ ديسمبر ٢٠٢٦): نفس العيب اللي اتصلح للعميل، على جانب المورد.
+     * السيرفر بيكتب سند المورد **بمبلغ موجب واتجاه `in`** (`20261212120000_return_refund_kind.sql:196`)،
+     * والمرتجع نفسه شايل `refund_cash` اللي بيتخصم من «المدفوع للموردين» فوق. فالنتيجة كانت الخصم
+     * مرتين: مرتجع شراء ٢٠٠ بكاش ٢٠٠ كان ينقص ٤٠٠.
+     *
+     * الشرط هنا مش الشكل لوحده: لازم يكون في **مرتجع شراء لنفس المورد في نفس الفترة بنفس مبلغ
+     * `refund_cash`** — عشان السند اليدوي (استرداد من مورد بلا مرتجع) يفضل محسوب زي ما هو.
+     */
+    if (p.party_type === "supplier" && Number(p.amount) > 0 && directionOf(p) === "in") {
+      const refunded = Math.abs(Number(p.amount) || 0);
+      // نفس مصدر الرقم: `allDocs` لما الشاشة بتبعتها، وإلا فواتير التقرير نفسها — كده أي مستدعي
+      // (تقرير، تصدير، تست) بياخد نفس النتيجة بدل ما الرقم يتغيّر مع اللي نادى.
+      const matched = (allDocs.length > 0 ? allDocs : invoices).some(
+        (d) =>
+          d.invoice_type === "purchase_return" &&
+          d.party_id === p.party_id &&
+          Math.abs((Number(d.refund_cash) || 0) - refunded) < 0.005 &&
+          inRange(d.created_at, range, now, win),
+      );
+      if (matched) continue;
+    }
     // Net of refunds: a voucher in the opposite direction takes the money back out.
     const cash = -voucherEffect(p.party_type, p.direction, p.amount);
     if (p.party_type === "customer") r.collections += cash;
