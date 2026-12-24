@@ -1364,7 +1364,22 @@ function beforeCutoverDocs(docs: Invoice[], cutover: number | null): Invoice[] {
 export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView {
   const { server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes } = input;
 
-  const device = deviceBase(customers, suppliers, serverInvoices, serverPayments, input.openings);
+  /**
+   * **الافتتاحي من طابور الأطراف كمان** (٢٤ ديسمبر ٢٠٢٦، vc260): صف الطرف على الجهاز ممكن يكون
+   * بصفر والافتتاحي لسه في عملية `op:"party"` في الطابور. `readAll` بياخده من هناك، والخريطة كانت
+   * بتاخده من مخزن `pending-opening` بس (فاضي على أجهزة كتير) ⇒ القايمة تقول ٠ والكشف ٤٠٠.
+   */
+  const openingsFromWrites = new Map<string, number>();
+  for (const w of writes ?? []) {
+    if (w?.op !== "party" || !w.args) continue;
+    const a = w.args as { id?: string | null; payload?: { opening_balance?: unknown } };
+    const value = Number(a.payload?.opening_balance);
+    if (!Number.isFinite(value)) continue;
+    const id = String(a.id ?? (w as { clientId?: string }).clientId ?? "");
+    if (id) openingsFromWrites.set(id, value);
+  }
+  const openings = new Map<string, number>([...(input.openings ?? new Map()), ...openingsFromWrites]);
+  const device = deviceBase(customers, suppliers, serverInvoices, serverPayments, openings);
   /**
    * The number on screen is the device's own sum over the documents it holds — no server call in
    * the path that draws it. The server's rows are read for one thing only: to say where the two
