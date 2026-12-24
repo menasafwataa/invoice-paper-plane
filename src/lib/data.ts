@@ -421,7 +421,30 @@ export const partiesQuery = (kind: PartyKind) =>
       // «مش عارف» زي «محلي»: القايمة من الجهاز، مفيش طلب شبكة على جهاز مالوش سيرفر.
       if (uid && !mayPush()) {
         const local = await readOfflineEntry<Party[]>(kind, uid).catch(() => undefined);
-        const rows = Array.isArray(local) ? local : [];
+        const saved = Array.isArray(local) ? local : [];
+        /**
+         * **الأطراف اللي في الطابور جزء من القايمة** (٢٤ ديسمبر ٢٠٢٦، vc265): الطرف اللي بيتعمل
+         * على الجهاز بيتكتب في `owrites-v1` بس (مفيش سيرفر يفرّغه)، والمدخل المحفوظ بيفضل فاضي.
+         * القراءة كانت بترجّع المدخل وحده ⇒ الشاشة تعرض من `usePartiesWithPending`، لكن **أي حد
+         * بياخد صفوف الأطراف من هنا** (رصيد الفاتورة، الورق، خريطة الأرصدة) يشوف صفر — والافتتاحي
+         * يختفي أول ما يبقى للطرف مستند.
+         */
+        const queued = new Map<string, Party>();
+        for (const w of readWrites(uid)) {
+          if (w?.op !== "party" || !w.args) continue;
+          if (w.args.kind !== kind) continue;
+          const id = w.args.id ?? w.clientId;
+          if (!id) continue;
+          queued.set(String(id), {
+            ...((w.args.payload ?? {}) as object),
+            id: String(id),
+            clientId: w.clientId,
+            qid: w.qid,
+            party_type: kind === "suppliers" ? "supplier" : "customer",
+            created_at: new Date(w.createdAt).toISOString(),
+          } as unknown as Party);
+        }
+        const rows = [...saved.filter((r) => !queued.has(String(r?.id ?? ""))), ...queued.values()];
         notePartiesRows(kind, rows);
         return rows;
       }
