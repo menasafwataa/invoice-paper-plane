@@ -372,6 +372,9 @@ function ProductsPageBody() {
       if (isPendingProduct(p)) {
         const uid = await currentUserId();
         if (uid) dropQueuedProduct(uid, p.id);
+        // **القايمة تتحدّث فورًا** (٢٥ ديسمبر ٢٠٢٦، vc276): «تم حذف الصنف» كان بيتقال والصنف لسه
+        // ظاهر لحد الريفريش — الشاشة لازم تشيله في نفس اللحظة.
+        qc.setQueryData<Product[]>(["products"], (old) => (old ?? []).filter((x) => x.id !== p.id));
         toast.success(t("تم حذف الصنف"));
         return;
       }

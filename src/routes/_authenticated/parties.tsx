@@ -39,6 +39,8 @@ import {
   upsertParty,
   OpeningBalanceNotSavedError,
 } from "@/lib/data";
+import { roleOnDevice } from "@/lib/rep-scope";
+import { usePriceListsWithPending } from "@/lib/pending";
 import { readWrites, writeOrQueue } from "@/lib/write-queue";
 import { readPendingOpenings, rememberPendingOpening, settlePendingOpenings } from "@/lib/pending-opening";
 import { currentUserId } from "@/lib/session";
@@ -326,7 +328,15 @@ function PartiesBody() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
   // Editing and deleting accounts is the owner's or a manager's job: the database refuses it for a rep.
-  const isAdmin = team?.me?.role === "owner" || team?.me?.role === "manager";
+  /**
+   * **صاحب الحساب على الجهاز يعدّل** (٢٥ ديسمبر ٢٠٢٦، vc276): الدور جاي من `team` اللي بيتقرا من
+   * السيرفر — وعلى جهاز في وضع محلي بيرجع فاضي، فزرار «تعديل» و«حذف» ما كانوا موجودين خالص
+   * لصاحب الحساب. بنقرا الدور من الجهاز كمان.
+   */
+  const isAdmin =
+    team?.me?.role === "owner" ||
+    team?.me?.role === "manager" ||
+    roleOnDevice(storedUserId() ?? null) === "owner";
   // ملخص أرصدة مؤكد من السيرفر بنداء واحد — بيتعرض بس للمالك/المدير على «كل الفروع» ولما الأرقام
   // المحلية مش موثوقة. مش كشف حركة ولا إجمالي أوفلاين: اسمه بيقول هو إيه.
   const { data: serverBalances } = useQuery(partyBalancesQuery());
@@ -475,7 +485,9 @@ function PartiesBody() {
   // folded, never dropped, and nothing required is ever inside the fold.
   const [more, setMore] = useState(false);
   // قوائم الأسعار للعميل: القايمة الافتراضية بتظهر كخيار أول، والباقي اللي أنشأه.
-  const { data: priceLists = [] } = useQuery(priceListsQuery());
+  // **القوايم اللي على الجهاز كمان** (٢٥ ديسمبر ٢٠٢٦، vc276): `priceListsQuery` بيرجّع المحفوظ بس،
+  // فقايمة اتعملت على الجهاز ما كانتش بتظهر في منسدلة العميل — «القايمة الافتراضية» بس.
+  const priceLists = usePriceListsWithPending();
   const [saving, setSaving] = useState(false);
   const [toDelete, setToDelete] = useState<Party | null>(null);
 

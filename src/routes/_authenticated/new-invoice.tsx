@@ -1686,6 +1686,11 @@ function NewInvoice() {
   const { data: listPrices = [], isFetched: listPricesFetched } = useQuery(
     priceListPricesForQuery(chosenList),
   );
+  /** اسم القايمة اللي السعر بيتحسب منها — الشاشة تقول السعر جاي منين (٢٥ ديسمبر ٢٠٢٦، vc276). */
+  const chosenListName = useMemo(
+    () => (chosenList ? (priceLists.find((l) => l.id === chosenList)?.name ?? null) : null),
+    [chosenList, priceLists],
+  );
   const listPriceMap = useMemo(() => {
     const map = new Map<string, number>();
     // حارس زيادة: السطور المفروض كلها للقايمة المختارة، وأي سطر من قايمة تانية ميتحطش.
@@ -3765,6 +3770,14 @@ function NewInvoice() {
         }
       />
 
+      {/* **السعر جاي منين** (٢٥ ديسمبر ٢٠٢٦، vc276): الشاشة تقول القايمة المستخدمة للعميل ده. */}
+      {listMode && (
+        <div className="mb-2 rounded-xl border border-border bg-secondary px-3 py-1.5 text-xs font-semibold text-muted-foreground">
+          {chosenListName
+            ? t("قايمة الأسعار: {name}", { name: chosenListName })
+            : t("مفيش قايمة أسعار للعميل ده — الأسعار من سعر البيع")}
+        </div>
+      )}
       {offeredDraft && (
         <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
           <span>{t("فيه فاتورة لسه مكتوبة على الجهاز — تكمّلها؟")}</span>
