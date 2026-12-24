@@ -15,7 +15,7 @@ import { NotAllowedError, invoicesQuery, partiesQuery, partyInvoicesQuery, party
 import { useReadAll } from "@/lib/read-all";
 import type { Invoice } from "@/lib/types";
 import { partiesFromInvoices } from "@/lib/parties-derived";
-import { usePartiesWithPending, usePaymentSyncMap, usePaymentsWithPending, usePendingInvoices, usePendingPayments } from "@/lib/pending";
+import { usePartiesWithPending, usePaymentSyncMap, usePaymentsWithPending, usePendingPayments } from "@/lib/pending";
 import { dayStart, directionOf, voucherBalanceAfter } from "@/lib/accounting";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { isNotLoaded } from "@/lib/offline-cache";
@@ -146,7 +146,6 @@ function PaymentsPageBody() {
   const allPayments = usePaymentsWithPending();
   const branchView = useBranchView();
   const payments = useMemo(() => filterByBranch(allPayments, branchView), [allPayments, branchView]);
-  const pendingInvoices = usePendingInvoices();
   /** قايمة الشركة والسجل عشان السند يقرا نفس مستندات الكشف (عيب ٣٦١). */
   const companyInvoices = useQuery({ ...invoicesQuery(), enabled: false }).data ?? null;
   const queue = usePendingQueue();
@@ -307,7 +306,7 @@ function PaymentsPageBody() {
      * نفس الدالة، وإلا يختلفوا.
      */
     const invoices = applyQueuedInvoiceWrites(
-      statementInvoicesFor([...pendingInvoices.filter((i) => i.party_id === p.party_id), ...ownInvoices], companyInvoices, p.party_id),
+      statementInvoicesFor(ownInvoices, companyInvoices, p.party_id),
       queue,
       writes,
     ).filter((i) => i.party_id === p.party_id);
