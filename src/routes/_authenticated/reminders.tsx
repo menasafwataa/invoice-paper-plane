@@ -152,7 +152,7 @@ function RemindersLoaded() {
     // **المبلغ نفسه مش رمز العملة**: كان بيتبعت `currencyOf(settings)` في خانة المبلغ، فكل تذكير
     // كان بيطلع «الرصيد المستحق: ج.م.» من غير رقم (١٨ ديسمبر ٢٠٢٦).
     openWhatsapp(
-      reminderText(row, settings.store_name || t("مبيعاتي"), moneyWithCurrency(row.owed, settings)),
+      reminderText(row, shopName(settings), moneyWithCurrency(row.owed, settings)),
       row.phone,
       settings.whatsapp_country_code,
     );

@@ -218,7 +218,7 @@ function CustodyBody() {
   const shown = list.filter((a) => !q || `${nameOf(a.member_id)} ${a.note ?? ""}`.toLowerCase().includes(q));
   const doc = () =>
     reportHtml(
-      settings.store_name || t("مبيعاتي"),
+      shopName(settings),
       t("العهدة والسلف"),
       [...balances.entries()]
         .map(([id, bal]) => [nameOf(id), moneyWithCurrency(bal, settings)] as [string, string])
@@ -257,7 +257,7 @@ function CustodyBody() {
   };
   const settlementDoc = (id: string) =>
     reportHtml(
-      settings.store_name || t("مبيعاتي"),
+      shopName(settings),
       t("كشف تسوية — {name}", { name: nameOf(id) }),
       settlementSheet(id),
       currencyOf(settings),
@@ -285,7 +285,7 @@ function CustodyBody() {
   };
   const noRepDoc = () =>
     reportHtml(
-      settings.store_name || t("مبيعاتي"),
+      shopName(settings),
       t("كشف تسوية — {name}", { name: t("بدون مندوب") }),
       noRepSheet(),
       currencyOf(settings),

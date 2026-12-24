@@ -224,7 +224,7 @@ function ProductMovementBody() {
       `\n------------------------\n${t("داخل")}: ${formatQty(totalIn)}  ${t("خارج")}: ${formatQty(totalOut)}\n${t("الرصيد الحالي")}: ${formatQty(liveQty)} ${selected.unit}`;
     const moveDoc = () =>
       reportHtml(
-        settings.store_name || t("مبيعاتي"),
+        shopName(settings),
         `${t("حركة الصنف")} — ${selected.name} — ${periodLabelOf(period)}`,
         ([
           [t("داخل"), `${formatQty(totalIn)} ${selected.unit}`],

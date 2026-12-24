@@ -75,7 +75,7 @@ function AccountsBody() {
         : list
             .map((p) => ({ name: p.name, phone: p.phone, balance: round2(displayedBalance(balMap, type, p.id, p.opening_balance, undefined)) }))
             .filter((r) => Math.abs(r.balance) > 0.004);
-    const store = settings.store_name || t("مبيعاتي");
+    const store = shopName(settings);
     const sections = [
       { title: t("العملاء"), balanceLabel: t("المستحق على العميل"), rows: rows(customers, "customer") },
       { title: t("الموردين"), balanceLabel: t("المستحق للمورد"), rows: rows(suppliers, "supplier") },

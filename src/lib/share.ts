@@ -19,6 +19,15 @@ import { paginate } from "./pdf-pages";
 import { readLogos, saveLogo } from "./logo-store";
 
 /** Public URL of the company logo (the branding bucket is public). */
+/**
+ * **اسم المحل اللي بيطبع على الورق** (٢٤ ديسمبر ٢٠٢٦): كان `settings?.store_name || "مبيعاتي"` — اسم
+ * محل مش موجود بيتطبع على كشف حساب بيروح للمدير أو العميل. «مبيعاتي» كانت اسم قديم اتساب كافتراضي.
+ * الدالة دي بترجّع الاسم المسجّل بس، ومن غير اسم بترجّع **فاضي** — والمستند ما يطبعش السطر خالص.
+ */
+export function shopName(settings: { store_name?: string | null } | null | undefined): string {
+  return String(settings?.store_name ?? "").trim();
+}
+
 export function logoPublicUrl(path: string | null | undefined): string | null {
   if (!path) return null;
   const { data } = supabase.storage.from("branding").getPublicUrl(path);
@@ -443,7 +452,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
   const lines = items.map((it, i) => `${i + 1}. ${it.product_name}${Number(it.discount) > 0 ? ` (−${pctText(it.discount)}%)` : ""}${it.promo_name ? ` 🎁 ${it.promo_name}` : ""} × ${formatQty(it.qty)} = ${formatMoney(it.total)}`);
   const party = isPurchaseSide(invoice.invoice_type) ? t("المورد") : t("العميل");
   return (
-    `${settings?.store_name || t("مبيعاتي")}\n` +
+    `${shopName(settings)}\n` +
     (settings?.phone || settings?.address ? `${[settings?.phone, settings?.address].filter(Boolean).join(" — ")}\n` : "") +
     `${invoiceTypeLabel(invoice)} ${t("رقم:")} ${invoiceNo(invoice.number)}\n` +
     `${party}: ${invoice.party_name || t("نقدي")}\n` +
@@ -491,7 +500,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
  * line. Numbers are Latin digits with two decimals, like the invoice he sends.
  */
 export function orderWhatsappText(order: Order, settings: AppSettings | null): string {
-  const shop = settings?.store_name || t("مبيعاتي");
+  const shop = shopName(settings);
   const cur = currencyOf(settings);
   const num2 = (n: number | string) => latinDigits((Number(n) || 0).toFixed(2));
   const money = (n: number | string) => `${num2(n)}${cur ? ` ${cur}` : ""}`;
@@ -667,7 +676,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
     <table class="sheet"><thead><tr><td><div class="hd">
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
-      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
+      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(shopName(settings))}</div>
       <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}</div>
       <div class="c">${iso}</div>
     </div></td></tr></thead><tbody><tr><td>
@@ -768,7 +777,7 @@ export interface DocIdentity {
 
 function identityOf(settings: AppSettings | null | undefined, storeName?: string | null): DocIdentity {
   return {
-    storeName: settings?.store_name || storeName || t("مبيعاتي"),
+    storeName: shopName(settings) || storeName || "",
     contact: [settings?.phone, settings?.address].filter(Boolean).join(" — "),
     logoUrl: logoSrc(settings?.logo_path),
     footer: [settings?.rep_name, settings?.rep_phone].filter(Boolean).join(" "),
@@ -915,7 +924,7 @@ function invoiceHtmlThermal(
 
   const logoUrl = logoSrc(settings?.logo_path);
   const logo = logoUrl ? `<img class="logo" src="${escapeHtml(logoUrl)}" alt="" crossorigin="anonymous" />` : "";
-  const store = escapeHtml(settings?.store_name || t("مبيعاتي"));
+  const store = escapeHtml(shopName(settings));
   // One real line each for the address and the phone, so a long name or address wraps by words
   // under the name instead of being squeezed beside the logo one word per line.
   const addressLine = settings?.address ? `<div class="sub">${escapeHtml(settings.address)}</div>` : "";
@@ -1513,7 +1522,7 @@ export function quotationHtml(q: Quotation, settings: AppSettings | null, paper:
     <div class="hd">
       <div>${t("العميل")}: ${escapeHtml(q.party_name || t("نقدي"))}</div>
       <div class="c">${t("عرض سعر")}</div>
-      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(settings?.store_name || t("مبيعاتي"))}</div>
+      <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${escapeHtml(shopName(settings))}</div>
       <div>${t("الرقم:")} ${escapeHtml(q.number || "")}</div>
       <div class="c"><span style="direction:ltr;unicode-bidi:isolate">${iso}</span></div>
       <div class="l">${escapeHtml(settings?.phone || "")}</div>
@@ -1560,7 +1569,7 @@ export function quotationText(q: Quotation, settings: AppSettings | null): strin
   for (const e of extras) money.push(`${e.name}: ${formatMoney(e.amount)}`);
   money.push(`${t("الصافي:")} ${formatMoney(q.total)} ${currencyOf(settings)}`);
   return (
-    `${settings?.store_name || t("مبيعاتي")}\n${t("عرض سعر")} ${q.number || ""}\n${t("العميل")}: ${q.party_name || ""}\n${formatDateTime(q.created_at)}\n------------------------\n` +
+    `${shopName(settings)}\n${t("عرض سعر")} ${q.number || ""}\n${t("العميل")}: ${q.party_name || ""}\n${formatDateTime(q.created_at)}\n------------------------\n` +
     lines.join("\n") +
     `\n------------------------\n${money.join("\n")}` +
     (q.notes ? `\n${t("ملاحظات:")} ${q.notes}` : "")
@@ -2117,7 +2126,7 @@ export function orderHtml(
   tr.tot td{background:#f1f1f1;font-weight:700}
   .foot{margin-top:16px;text-align:center;color:#6b7777;font-size:12px}
   </style></head><body>
-  <h2>${escapeHtml(settings?.store_name || t("مبيعاتي"))}</h2>
+  <h2>${escapeHtml(shopName(settings))}</h2>
   <p class="muted">${t("طلبية")}${info.deliveryDate ? ` — ${t("التسليم")}: ${formatDate(info.deliveryDate)}` : ""}</p>
   <p class="muted">${t("العميل")}: ${escapeHtml(info.customerName || t("نقدي"))}${info.customerPhone ? ` — ${escapeHtml(info.customerPhone)}` : ""}</p>
   <table><thead><tr><th style="width:24px">#</th><th>${t("الصنف")}</th><th style="width:58px">${t("الكمية")}</th><th style="width:84px">${t("السعر")}</th><th style="width:96px">${t("الإجمالي")}</th></tr></thead>

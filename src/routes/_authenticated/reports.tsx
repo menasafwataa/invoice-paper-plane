@@ -372,7 +372,7 @@ function ReportsBody() {
       ]
     : [];
   const reportDoc = () =>
-    reportHtml(settings.store_name || t("مبيعاتي"), periodLabel, figuresOf(), currencyOf(settings), logoSrc(settings.logo_path),
+    reportHtml(shopName(settings), periodLabel, figuresOf(), currencyOf(settings), logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),
       [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
 
@@ -570,7 +570,7 @@ function ReportsBody() {
           toDay={win ? cairoDay(win.to) : null}
           periodLabel={periodLabel}
           currency={currencyOf(settings)}
-          storeName={settings.store_name || t("مبيعاتي")}
+          storeName={shopName(settings)}
           logo={logoSrc(settings.logo_path)}
           contact={[settings.phone, settings.address].filter(Boolean).join(" — ")}
           incomplete={figuresIncomplete || invoicesMissing || paymentsMissing}

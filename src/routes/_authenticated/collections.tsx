@@ -239,7 +239,7 @@ function CollectionsLoaded() {
   const printList = () =>
     void printDoc(
       collectionsHtml(
-        settings.store_name || t("مبيعاتي"),
+        shopName(settings),
         isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين"),
         listRows(),
         currencyOf(settings),
@@ -251,14 +251,14 @@ function CollectionsLoaded() {
     );
 
   const collectionsText = () =>
-    `${settings.store_name || t("مبيعاتي")}\n${isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}\n------------------------\n` +
+    `${shopName(settings)}\n${isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين")}\n------------------------\n` +
     listRows().map((r, i) => `${i + 1}. ${r.name}: ${moneyWithCurrency(r.owed, settings)}`).join("\n") +
     `\n------------------------\n${t("الإجمالي")}: ${moneyWithCurrency(totalOwed, settings)}` +
     notesText(paperNotes);
 
   const listDoc = () =>
     collectionsHtml(
-      settings.store_name || t("مبيعاتي"),
+      shopName(settings),
       isCustomer ? t("إجمالي المستحق على العملاء") : t("إجمالي المستحق للموردين"),
       listRows(),
       currencyOf(settings),
@@ -286,7 +286,7 @@ function CollectionsLoaded() {
   const remind = (p: Party, aging: Aging) => {
     const text = t("عميلنا الكريم {name}، تحية طيبة وبعد.\nنود تذكيركم بالرصيد المستحق لدى {store} حتى اليوم: {owed}.\nنرجو التفضل بالسداد في أقرب وقت، وشكراً لتعاونكم الدائم.", {
       name: p.name,
-      store: settings.store_name || t("مبيعاتي"),
+      store: shopName(settings),
       // العملة جوه `moneyWithCurrency`: السطر كان بيطبع «12,345.00 ج.م ج.م».
       owed: moneyWithCurrency(aging.owed, settings),
     });

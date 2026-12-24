@@ -714,7 +714,7 @@ function PartiesBody() {
     allTotal: round2(parties.reduce((sum, p) => sum + displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id)), 0)),
   });
   const printSummary = () => {
-    const store = settings.store_name || t("مبيعاتي");
+    const store = shopName(settings);
     const sections = [summarySection()];
     void printDoc(accountsSummaryHtml(store, sections, currencyOf(settings), settings), {
       text: accountsSummaryText(store, sections, currencyOf(settings)),
@@ -723,7 +723,7 @@ function PartiesBody() {
   const shareSummary = async () => {
     const r = await shareText(
       accountsSummaryText(
-        settings.store_name || t("مبيعاتي"),
+        shopName(settings),
         [summarySection()],
         currencyOf(settings),
       ),
@@ -941,12 +941,12 @@ function PartiesBody() {
                     ? openWhatsapp(
                         isSupplier
                           ? t("المستحق لكم عند {store}: {v}.", {
-                              store: settings.store_name || t("مبيعاتي"),
+                              store: shopName(settings),
                               v: moneyWithCurrency(Math.abs(bal), settings),
                             })
                           : t("عميلنا الكريم {name}، المستحق عليكم لـ{store}: {v}.", {
                               name: p.name,
-                              store: settings.store_name || t("مبيعاتي"),
+                              store: shopName(settings),
                               v: moneyWithCurrency(Math.abs(bal), settings),
                             }),
                         p.phone,

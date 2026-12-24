@@ -152,7 +152,7 @@ function ProfitsLoaded() {
   const shown = tab === "items" ? items : customers;
   const reportDoc = () =>
     reportHtml(
-      settings.store_name || t("مبيعاتي"),
+      shopName(settings),
       `${t("تقرير الأرباح")} — ${rangeLabel}`,
       ([
         [

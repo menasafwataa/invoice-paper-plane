@@ -1,4 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { shopName } from "@/lib/share";
 import { useIsFetching, useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { settleWithin } from "@/lib/prefetch";
@@ -418,7 +419,7 @@ function Home() {
         </div>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-2xl font-extrabold leading-tight">
-            {settings.store_name || t("مبيعاتي")}
+            {shopName(settings)}
           </h1>
           {settings.rep_name ? (
             <p className="truncate text-sm font-semibold text-info">

@@ -346,7 +346,7 @@ function PaymentsPageBody() {
     const chunks = Math.max(1, Math.ceil(rows.length / per));
     return Array.from({ length: chunks }, (_, i) => {
       const part = rows.slice(i * per, (i + 1) * per);
-      return reportHtml(settings.store_name || t("مبيعاتي"), `${t("السندات")} — ${periodLabel(period)}${chunks > 1 ? ` (${i + 1}/${chunks})` : ""}`, i === chunks - 1 ? part.concat(totals) : part, currencyOf(settings), logoSrc(settings.logo_path), [settings.phone, settings.address].filter(Boolean).join(" — "), [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
+      return reportHtml(shopName(settings), `${t("السندات")} — ${periodLabel(period)}${chunks > 1 ? ` (${i + 1}/${chunks})` : ""}`, i === chunks - 1 ? part.concat(totals) : part, currencyOf(settings), logoSrc(settings.logo_path), [settings.phone, settings.address].filter(Boolean).join(" — "), [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
     });
   };
   const listText = () =>

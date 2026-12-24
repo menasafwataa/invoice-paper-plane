@@ -129,7 +129,7 @@ function ExpensesPageBody() {
   const shownTotal = shown.reduce((sum, e) => sum + Number(e.amount), 0);
   const doc = () =>
     reportHtml(
-      settings.store_name || t("مبيعاتي"),
+      shopName(settings),
       `${t("المصروفات")} — ${periodText}`,
       shown
         .map((e) => [`${e.description} (${e.category}) — ${formatDateTime(e.created_at)}`, `${moneyWithCurrency(Number(e.amount), settings)}`] as [string, string])
