@@ -121,8 +121,15 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
             if (pending === undefined) return p;
             return { ...p, opening_balance: openingForPaper((p as { opening_balance?: number | string | null }).opening_balance, pending) };
           });
-    const customers = withOpening(fresh("customers") ?? (await savedRows<Party>(ENTRY["customers"]!, user)));
-    const suppliers = withOpening(fresh("suppliers") ?? (await savedRows<Party>(ENTRY["suppliers"]!, user)));
+    /**
+     * **كل صف بيقول نوعه** (٢٤ ديسمبر ٢٠٢٦، vc266): القايمة بترجّع العملاء وبعدهم الموردين في مصفوفة
+     * واحدة بلا علامة، فأي حد بيفصلهم بـ`party_type` (خريطة الأرصدة) كان بيحط **كل الموردين
+     * المحفوظين** في سلة العملاء ⇒ رصيد المورد يتكوّن من الحركات بس (‎−٧٠٠ بدل ٢٠٬٢٧٩).
+     */
+    const tag = (rows: Party[], party_type: "customer" | "supplier"): Party[] =>
+      rows.map((r) => ((r as { party_type?: string }).party_type ? r : ({ ...r, party_type } as Party)));
+    const customers = tag(withOpening(fresh("customers") ?? (await savedRows<Party>(ENTRY["customers"]!, user))), "customer");
+    const suppliers = tag(withOpening(fresh("suppliers") ?? (await savedRows<Party>(ENTRY["suppliers"]!, user))), "supplier");
     const queued = user
       ? readWrites(user)
           .filter((w) => w.op === "party")
