@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { offlineStorageKey, readOfflineEntry, resetOfflineCacheForTests, serializeSnapshot } from "./offline-cache";
-import { rememberLocalInvoice } from "./invoice-cache";
+import { flushPendingLocalInvoices, rememberLocalInvoice } from "./invoice-cache";
 import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { devicePartyBalances } from "./party-balances";
 import type { Invoice, InvoiceItem, Payment } from "./types";
@@ -59,6 +59,9 @@ describe("المرتجع بعد إعادة الفتح", () => {
     resetOfflineCacheForTests();
 
     await rememberLocalInvoice(USER, saleReturn);
+    // **قوايم الجهاز بتتكتب بعد الحفظ** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٦٠): الكتابة اتنقلت بره
+    // مسار الحفظ، فالاختبار بينتظر الدورة اللي بتكتبها — الحارس زي ما هو، التوقيت بقى لاحق.
+    await flushPendingLocalInvoices();
 
     // «إعادة الفتح»: قراءة جديدة من نسخة الجهاز.
     resetOfflineCacheForTests();
@@ -73,6 +76,9 @@ describe("المرتجع بعد إعادة الفتح", () => {
     seeded({ invoices: { data: [sale], savedAt: 1 } });
     resetOfflineCacheForTests();
     await rememberLocalInvoice(USER, saleReturn);
+    // **قوايم الجهاز بتتكتب بعد الحفظ** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٦٠): الكتابة اتنقلت بره
+    // مسار الحفظ، فالاختبار بينتظر الدورة اللي بتكتبها — الحارس زي ما هو، التوقيت بقى لاحق.
+    await flushPendingLocalInvoices();
     resetOfflineCacheForTests();
     const invoices = (await readOfflineEntry<Invoice[]>("invoices", USER)) ?? [];
 

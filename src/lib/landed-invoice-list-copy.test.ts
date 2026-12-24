@@ -7,7 +7,7 @@ import {
   resetOfflineCacheForTests,
   serializeSnapshot,
 } from "./offline-cache";
-import { rememberLocalInvoice } from "./invoice-cache";
+import { flushPendingLocalInvoices, rememberLocalInvoice } from "./invoice-cache";
 import type { Invoice } from "./types";
 
 /**
@@ -55,6 +55,9 @@ describe("الفاتورة اللي وصلت: القايمة المحفوظة ع
 
     const landed = invoice("3", "p-1", "2026-12-20T09:00:00.000Z");
     await rememberLocalInvoice(USER, landed);
+    // **قوايم الجهاز بتتكتب بعد الحفظ** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٦٠): الكتابة اتنقلت بره
+    // مسار الحفظ، فالاختبار بينتظر الدورة اللي بتكتبها — الحارس زي ما هو، التوقيت بقى لاحق.
+    await flushPendingLocalInvoices();
 
     const copy = await readOfflineEntry<Invoice[]>("invoices", USER);
     expect(copy?.map((r) => r.id)).toEqual(["3", "2", "1"]);
@@ -66,6 +69,9 @@ describe("الفاتورة اللي وصلت: القايمة المحفوظة ع
 
     // الفاتورة النقدية هي أكتر فاتورة بتتعمل، وكانت هي اللي بتغيب عن القايمة.
     await rememberLocalInvoice(USER, invoice("9", null, "2026-12-20T09:00:00.000Z", 500));
+    // **قوايم الجهاز بتتكتب بعد الحفظ** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٦٠): الكتابة اتنقلت بره
+    // مسار الحفظ، فالاختبار بينتظر الدورة اللي بتكتبها — الحارس زي ما هو، التوقيت بقى لاحق.
+    await flushPendingLocalInvoices();
 
     const copy = await readOfflineEntry<Invoice[]>("invoices", USER);
     expect(copy?.map((r) => r.id)).toEqual(["9", "1"]);
@@ -78,6 +84,9 @@ describe("الفاتورة اللي وصلت: القايمة المحفوظة ع
     resetOfflineCacheForTests();
 
     await rememberLocalInvoice(USER, invoice("7", "p-3", "2026-12-19T09:00:00.000Z", 1250));
+    // **قوايم الجهاز بتتكتب بعد الحفظ** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٦٠): الكتابة اتنقلت بره
+    // مسار الحفظ، فالاختبار بينتظر الدورة اللي بتكتبها — الحارس زي ما هو، التوقيت بقى لاحق.
+    await flushPendingLocalInvoices();
 
     const copy = await readOfflineEntry<Invoice[]>("invoices", USER);
     expect(copy).toHaveLength(1);

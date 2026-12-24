@@ -5,6 +5,7 @@ import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { writeOrQueue } from "./write-queue";
 import { storedUserId } from "./auth-session";
+import { yieldToUi } from "./sync-scheduler";
 
 /** What the screens keep in the query cache about invoices, and how to keep it right after a delete. */
 
@@ -293,35 +294,87 @@ export async function adoptSavedInvoice(
  * موجودة في `invoices` وغايبة عن كشف العميل تمامًا («لا توجد حركات»). نفس قاعدة السندات: ما
  * نصنعش كشف من صف واحد، بنحدّث نسخة موجودة بس.
  */
+/**
+ * **قوايم الجهاز بتتكتب بعد الحفظ، مش جواه** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٦٠: «بدوس حفظ معلق وتجميد»).
+ *
+ * الدالة دي كانت بتقرا وتكتب خمس قوايم كاملة على التوالي: `party_invoices:<id>` و`invoices`
+ * و`invoices_full` و`invoices_page` و`invoices_recent`. على جهاز فيه ١٠٨٣٧ فاتورة (٤.٦ ميجا نص)
+ * القياس كان **٣٠٢ مللي**، و`route.tsx` بينتظرها بـ`await` في مسار «حفظ التعديل» و«حفظ الدفع» —
+ * فالحفظ يقف. والقياس على نفس الجهاز: كتابة قايمة واحدة ١٣٢ مللي، و`markOfflineStale` بتقرا
+ * النسخة كلها.
+ *
+ * دلوقتي: الحفظ بيرجع فورًا، والقوايم بتتجمّع (صف واحد لكل فاتورة مهما اتحفظت مرات) وبتتكتب
+ * بعدين في الخلفية، قايمة واحدة بين كل `yieldToUi` عشان الواجهة تتنفس. الفاتورة نفسها مكتوبة
+ * على الجهاز من `adoptSavedInvoice` (مفتاح `invoice:<id>`) — يعني مفيش صف بيضيع لو التطبيق اتقفل.
+ */
 export async function rememberLocalInvoice(userId: string, row: Invoice): Promise<void> {
   if (!userId || !row?.id) return;
-  // الفاتورة النقدية من غير طرف: مفيش كشف طرف يتكتب، لكن القايمة المحفوظة عليها الصف برضه —
-  // وهي أكتر فاتورة بتتعمل، وكانت هي بالذات اللي بتغيب عن القايمة بعد إعادة الفتح أوفلاين
-  // (٢٠ ديسمبر ٢٠٢٦).
-  if (row.party_id) {
-    const name = `party_invoices:${row.party_id}`;
-    const saved = await readOfflineEntry<Invoice[]>(name, userId).catch(() => undefined);
-    if (Array.isArray(saved)) {
-      const rows = [row, ...saved.filter((x) => x?.id !== row.id)];
-      await writeOfflineEntry(userId, name, { data: rows, savedAt: Date.now(), queryKey: ["party_invoices", row.party_id] } as never);
+  const queued = pendingListRows.get(userId) ?? new Map<string, Invoice>();
+  queued.set(row.id, row);
+  pendingListRows.set(userId, queued);
+  scheduleListFlush();
+}
+
+/** الصفوف المستنية تتكتب في قوايم الجهاز، مستخدم ← معرّف الفاتورة ← الصف. */
+const pendingListRows = new Map<string, Map<string, Invoice>>();
+let listFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let listFlushRunning = false;
+
+function scheduleListFlush(): void {
+  if (listFlushTimer !== null || listFlushRunning) return;
+  listFlushTimer = setTimeout(() => {
+    listFlushTimer = null;
+    void flushPendingLocalInvoices();
+  }, 0);
+  // التطبيق بيتقفل؟ الصفوف تتكتب قبل ما يروح — الكتابة سريعة، والمستخدم مش مستني حاجة.
+  if (typeof window !== "undefined" && !listFlushHooked) {
+    listFlushHooked = true;
+    window.addEventListener("pagehide", () => {
+      void flushPendingLocalInvoices();
+    });
+  }
+}
+let listFlushHooked = false;
+
+/**
+ * بيكتب الصفوف المستنية في قوايم الجهاز، قايمة واحدة في كل دورة. بيتنادى من المؤقت، ومن
+ * `pagehide`، ومن الاختبارات — وفي كل الحالات بيرجع بسرعة لو مفيش حاجة مستنية.
+ */
+export async function flushPendingLocalInvoices(): Promise<void> {
+  if (listFlushRunning) return;
+  const batch = [...pendingListRows.entries()].filter(([, rows]) => rows.size > 0);
+  if (batch.length === 0) return;
+  listFlushRunning = true;
+  for (const [userId, rows] of batch) {
+    pendingListRows.delete(userId);
+    const fresh = [...rows.values()];
+    for (const row of fresh) {
+      if (row.party_id) {
+        const name = `party_invoices:${row.party_id}`;
+        const saved = await readOfflineEntry<Invoice[]>(name, userId).catch(() => undefined);
+        if (Array.isArray(saved)) {
+          const next = [row, ...saved.filter((x) => x?.id !== row.id)];
+          await writeOfflineEntry(userId, name, { data: next, savedAt: Date.now(), queryKey: ["party_invoices", row.party_id] } as never);
+        }
+        await yieldToUi();
+      }
     }
+    for (const listName of ["invoices", "invoices_full", "invoices_page", "invoices_recent"]) {
+      const listCopy = await readOfflineEntry<Invoice[]>(listName, userId).catch(() => undefined);
+      if (!Array.isArray(listCopy)) continue;
+      const ids = new Set(fresh.map((r) => r.id));
+      const merged = [...fresh, ...listCopy.filter((x) => !ids.has(x?.id))].sort((a, b) =>
+        a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
+      );
+      await writeOfflineEntry(userId, listName, { data: merged, savedAt: Date.now(), queryKey: [listName] } as never);
+      await yieldToUi();
+    }
+    void markOfflineStale(
+      ["party_balances", "party_aging", "home_summary", "doc_counts", "invoices", "invoices_full", "invoices_recent", "invoices_page"],
+      userId,
+    ).catch(() => undefined);
   }
-  // والقايمة نفسها: نسخة «صفحة الفواتير» المحفوظة كانت بتفضل من غير الصف الجديد، فبعد إعادة تحميل
-  // الصفحة الفاتورة تختفي لحد ما التنزيل يجيبها تاني — والمستخدم يفتكرها ضاعت ويعيد إدخالها.
-  // **وتاريخ الفواتير كمان** (`invoices`/`invoices_full`): منه بتتجمع الأرصدة على الجهاز، وكان
-  // بيفضل من غير الصف الجديد، فأول إعادة فتح للبرنامج كان الرصيد يرجع للي قبل الفاتورة.
-  for (const listName of ["invoices", "invoices_full", "invoices_page", "invoices_recent"]) {
-    const listCopy = await readOfflineEntry<Invoice[]>(listName, userId).catch(() => undefined);
-    if (!Array.isArray(listCopy)) continue;
-    const listRows = [row, ...listCopy.filter((x) => x?.id !== row.id)].sort((a, b) =>
-      a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
-    );
-    await writeOfflineEntry(userId, listName, { data: listRows, savedAt: Date.now(), queryKey: [listName] } as never);
-  }
-  void markOfflineStale(
-    ["party_balances", "party_aging", "home_summary", "doc_counts", "invoices", "invoices_full", "invoices_recent", "invoices_page"],
-    userId,
-  ).catch(() => undefined);
+  listFlushRunning = false;
 }
 
 /**
