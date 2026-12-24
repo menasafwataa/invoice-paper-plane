@@ -707,7 +707,8 @@ const RECEIPT_TABLE_CSS = `<style>
   .rc .id{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:0 3px 4px}
   .rc .id .logo{max-height:44px;max-width:40mm}
   .rc .who{text-align:start;min-width:0}
-  .rc .store{font-size:15px;font-weight:800;line-height:1.2;overflow-wrap:anywhere}
+  /* **اسم الشركة أصغر من باقي الترويسة** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٥): كان 15px/800 — أكبر من «فاتورة آجل» والرقم والتاريخ. */
+  .rc .store{font-size:12px;font-weight:700;line-height:1.2;overflow-wrap:anywhere}
   .rc .sub{font-size:11px;margin-top:1px}
   .rc .title{border:1px solid #000;text-align:center;font-size:13px;font-weight:700;padding:4px 3px}
   .rc .kv{display:flex;border:1px solid #000;margin-top:-1px}
@@ -1047,7 +1048,8 @@ function invoiceHtmlThermal(
   .rci{font-size:${base}px;line-height:1.3}
   .rci .hdr{text-align:center;padding:0 2px 4px;margin-bottom:4px;border-bottom:1px solid #000}
   .rci .hdr .logo{display:block;margin:0 auto 3px;max-width:100%;max-height:${Math.round(44 * logoScale())}px}
-  .rci .hdr .store{font-size:${base + 3}px;font-weight:800;line-height:1.25;overflow-wrap:anywhere;word-break:break-word}
+  /* نفس القاعدة على الحراري: اسم الشركة مش أكبر خط في الإيصال. */
+  .rci .hdr .store{font-size:${base - 1}px;font-weight:700;line-height:1.25;overflow-wrap:anywhere;word-break:break-word}
   .rci .hdr .sub{font-size:${base - 1}px;margin-top:1px}
   .rci .title{font-size:${base + 2}px;font-weight:800;padding:3px 2px;background:#000;color:#fff}
   .rci .meta{display:grid;grid-template-columns:1fr 1fr;border:1px solid #000;border-top:0}

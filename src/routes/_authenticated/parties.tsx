@@ -1337,7 +1337,13 @@ function PartiesBody() {
                 className="w-full text-start text-xs font-bold text-primary underline underline-offset-4"
                 onClick={() => void captureLocation()}
               >
-                {partyLocation ? t("غيّر مكان العميل على الخريطة") : t("سجّل مكان العميل على الخريطة")}
+                {isSupplier
+                  ? partyLocation
+                    ? t("غيّر مكان المورد على الخريطة")
+                    : t("سجّل مكان المورد على الخريطة")
+                  : partyLocation
+                    ? t("غيّر مكان العميل على الخريطة")
+                    : t("سجّل مكان العميل على الخريطة")}
               </button>
               {partyLocation ? (
                 <div className="flex items-center justify-between gap-2 text-xs">
