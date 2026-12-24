@@ -1,7 +1,7 @@
 import { Navigate, createFileRoute } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { installStatsQuery, teamQuery } from "@/lib/data";
-import { canSeeInstallStats, installStats, installStatsView } from "@/lib/install-stats";
+import { canSeeInstallStats, deviceStats, installStats, installStatsView } from "@/lib/install-stats";
 import { readDeviceOpen, shortDeviceId } from "@/lib/device-open";
 import { formatDateLong } from "@/lib/format";
 import { Card, EmptyState, PageHeader } from "@/components/app/PageHeader";
@@ -41,6 +41,11 @@ function InstallStatsPage() {
     enabled: allowed,
   });
   const stats = rows ? installStats(rows) : null;
+  /**
+   * **سطر لكل جهاز** (٢٤ ديسمبر ٢٠٢٦): معرّف الجهاز، الإصدار، أول فتح، آخر فتح، عدد الفتحات.
+   * الصفوف جاية من `install_pings` بعد ميجريشن العمودين؛ وصف قديم مالوش `opens` بيتحسب فتحة واحدة.
+   */
+  const devices = rows ? deviceStats(rows) : [];
   const online = useOnlineNow();
   // Offline the read never settles: the screen showed its skeleton for ever, with no word about why.
   const view = installStatsView({ allowed, online, isPending, isError, hasStats: !!stats });
@@ -125,6 +130,46 @@ function InstallStatsPage() {
             <p className="mb-3 text-center text-xs text-muted-foreground">
               {t("آخر فتح:")} {formatDateLong(stats.lastOpen)}
             </p>
+          )}
+
+          {devices.length > 0 && (
+            <>
+              <p className="lbl mb-1">{t("الأجهزة")}</p>
+              <div className="mb-3 overflow-hidden rounded-xl border border-border bg-card">
+                <table className="w-full text-xs">
+                  <thead className="bg-secondary">
+                    <tr>
+                      <th className="px-2 py-2 text-start font-bold">{t("الجهاز")}</th>
+                      <th className="px-2 py-2 text-center font-bold">{t("الإصدار")}</th>
+                      <th className="px-2 py-2 text-center font-bold">{t("أول فتح")}</th>
+                      <th className="px-2 py-2 text-center font-bold">{t("آخر فتح")}</th>
+                      <th className="px-2 py-2 text-center font-bold">{t("فتحات")}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {devices.map((d) => (
+                      <tr key={d.deviceId} className="border-t border-border">
+                        <td className="px-2 py-2 font-semibold tabular-nums" dir="ltr" title={d.deviceId}>
+                          {d.short}
+                        </td>
+                        <td className="px-2 py-2 text-center" dir="ltr" title={d.version}>
+                          {d.version.length > 10 ? d.version.slice(0, 7) : d.version}
+                        </td>
+                        <td className="px-2 py-2 text-center tabular-nums text-muted-foreground">
+                          {d.firstOpen ? formatDateLong(d.firstOpen) : "—"}
+                        </td>
+                        <td className="px-2 py-2 text-center tabular-nums text-muted-foreground">
+                          {d.lastOpen ? formatDateLong(d.lastOpen) : "—"}
+                        </td>
+                        <td className="px-2 py-2 text-center font-semibold tabular-nums" dir="ltr">
+                          {d.opens}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
 
           <p className="lbl mb-1">{t("الإصدارات")}</p>

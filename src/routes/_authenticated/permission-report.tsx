@@ -10,7 +10,7 @@ import { myPermissionState, fetchCompanyPermissions, type CompanyPermissions } f
 import { roleOf, ROLE_LABEL, type Role } from "@/lib/permissions";
 import { settingsQuery, teamQuery } from "@/lib/data";
 import { COMMANDS, SCREENS } from "@/lib/permission-catalog.generated";
-import { COMMAND_KEYS, COMMAND_LABELS } from "@/lib/permission-command-keys";
+import { COMMAND_KEYS, COMMAND_LABELS, UI_COMMANDS } from "@/lib/permission-command-keys";
 import { STATE_LABEL, allowedFor, commandState, screenState, type AccessState, type Person } from "@/lib/permission-matrix";
 import { printDoc } from "@/lib/print-doc";
 import { reportHtml, logoSrc } from "@/lib/share";
@@ -51,6 +51,12 @@ function PermissionReportPage() {
   if (denied) return denied;
   return <ReportBody />;
 }
+
+/**
+ * كل الأوامر اللي بتظهر في الكشف: أوامر الكتابة من الكتالوج المولّد من `data.ts`، + أوامر الواجهة
+ * (طباعة/مشاركة/تصدير) اللي مش بتكتب في القاعدة.
+ */
+const ALL_COMMANDS: Array<{ id: string; screens: string[] }> = [...COMMANDS, ...UI_COMMANDS];
 
 interface Member {
   user_id: string;
@@ -95,7 +101,7 @@ function ReportBody() {
   const linesFor = (p: Person): Array<[string, string]> => {
     const out: Array<[string, string]> = [];
     for (const screen of SCREENS) {
-      const cmds = COMMANDS.filter((c) => c.screens.includes(screen.id));
+      const cmds = ALL_COMMANDS.filter((c) => c.screens.includes(screen.id));
       const keys = cmds.map((c) => COMMAND_KEYS[c.id] ?? null);
       const state = screenState(data, p, screen.gate, keys);
       out.push([`${screen.title}  (${screen.path})`, STATE_LABEL[state]]);
@@ -170,7 +176,7 @@ function ReportBody() {
           {person ? (
             <div className="overflow-hidden rounded-xl border border-border bg-card">
               {SCREENS.map((screen) => {
-                const cmds = COMMANDS.filter((c) => c.screens.includes(screen.id));
+                const cmds = ALL_COMMANDS.filter((c) => c.screens.includes(screen.id));
                 const keys = cmds.map((c) => COMMAND_KEYS[c.id] ?? null);
                 const state = screenState(data, person, screen.gate, keys);
                 return (

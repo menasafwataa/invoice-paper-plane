@@ -8,6 +8,21 @@ export type PingRow = {
   device_id: string;
   app_version?: string | null;
   last_seen_at: string;
+  /** أول مرة الجهاز ظهر، لو القاعدة فيها العمود الجديد. */
+  created_at?: string | null;
+  first_open_at?: string | null;
+  /** عدد فتحات الصف (جهاز + إصدار). صف قديم مالوش قيمة = فتحة واحدة. */
+  opens?: number | null;
+};
+
+/** سطر جهاز واحد في الشاشة: مين، بأنهي إصدار، فتح إمتى أول وآخر مرة، وكام مرة. */
+export type DeviceStat = {
+  deviceId: string;
+  short: string;
+  version: string;
+  firstOpen: string;
+  lastOpen: string;
+  opens: number;
 };
 
 export type VersionStat = {
@@ -94,4 +109,44 @@ export function installStatsView(input: {
   if (input.isPending) return "loading";
   if (input.isError) return "error";
   return input.hasStats ? "ready" : "empty";
+}
+
+/**
+ * **سطر لكل جهاز** (٢٤ ديسمبر ٢٠٢٦): الجدول كان بيرصّ الإصدارات بس، فسؤال «الجهاز ده فتح كام مرة
+ * وأول مرة إمتى» ما كانش ليه جواب. الصفوف في القاعدة واحدة لكل (جهاز + إصدار)، فبنجمعها هنا:
+ * أول فتح = أقدم `first_open_at` (وإلا `created_at`، وإلا `last_seen_at`)، وآخر فتح = الأحدث،
+ * وعدد الفتحات = مجموع عدّادات الإصدارات (والصف اللي مالوش عدّاد بيتحسب فتحة واحدة).
+ *
+ * الأحدث فتحًا الأول، واللي مالوش معرّف جهاز بيتشال — سطر من غير جهاز مش رقم يتقال.
+ */
+export function deviceStats(rows: PingRow[]): DeviceStat[] {
+  const byDevice = new Map<string, { firstOpen: string; lastOpen: string; opens: number; version: string; versionSeen: string }>();
+  for (const r of rows) {
+    const id = String(r.device_id ?? "").trim();
+    if (!id) continue;
+    const seen = r.last_seen_at || "";
+    const first = r.first_open_at || r.created_at || seen;
+    const opens = Number(r.opens);
+    const slot = byDevice.get(id) ?? { firstOpen: first, lastOpen: seen, opens: 0, version: "", versionSeen: "" };
+    if (first && (!slot.firstOpen || first < slot.firstOpen)) slot.firstOpen = first;
+    if (seen && (!slot.lastOpen || seen > slot.lastOpen)) slot.lastOpen = seen;
+    slot.opens += Number.isFinite(opens) && opens > 0 ? opens : 1;
+    // الإصدار اللي الجهاز ظهر بيه آخر مرة هو اللي يتقال عليه.
+    const version = (r.app_version || "").trim() || "غير معروف";
+    if (!slot.versionSeen || seen >= slot.versionSeen) {
+      slot.version = version;
+      slot.versionSeen = seen;
+    }
+    byDevice.set(id, slot);
+  }
+  return [...byDevice.entries()]
+    .map(([deviceId, v]) => ({
+      deviceId,
+      short: deviceId.replace(/-/g, "").slice(0, 8) || "—",
+      version: v.version || "غير معروف",
+      firstOpen: v.firstOpen,
+      lastOpen: v.lastOpen,
+      opens: v.opens,
+    }))
+    .sort((a, b) => (a.lastOpen < b.lastOpen ? 1 : a.lastOpen > b.lastOpen ? -1 : 0));
 }

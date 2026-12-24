@@ -9,6 +9,49 @@ import { t } from "./i18n";
  */
 import type { PermissionKey } from "./permissions";
 
+/**
+ * **أوامر الواجهة اللي مش دوال كتابة** (٢٤ ديسمبر ٢٠٢٦): الطباعة والتصدير والمشاركة مش في `data.ts`
+ * لأنها مش بتكتب في القاعدة، فما كانتش ظاهرة في الكشف. مينا طلب «كل أمر في البرنامج»، فهي داخلة
+ * بوصفها **بلا مفتاح**: مفتوح لكل من يفتح الشاشة، والكشف بيقول كده صريح بدل ما يخبّيها.
+ *
+ * الشاشات اللي كل أمر فيها متأخدة من الكود نفسه (بحث عن `printDoc`/`sharePdf`/`openWhatsapp`/csv
+ * في ملفات الشاشات)، مش من قايمة مكتوبة على المزاج.
+ */
+export interface UiCommand {
+  id: string;
+  screens: string[];
+}
+
+export const UI_COMMANDS: UiCommand[] = [
+  {
+    id: "printDocument",
+    screens: [
+      "accounts", "collections", "custody", "expenses", "inventory", "invoice.$id",
+      "new-invoice", "new-order", "parties", "payments", "product-movement", "profits",
+      "quotations", "reports", "statement.$kind.$id",
+    ],
+  },
+  {
+    id: "sharePdf",
+    screens: [
+      "accounts", "collections", "custody", "expenses", "inventory", "invoice.$id",
+      "new-invoice", "new-order", "payments", "profits", "quotations", "reports",
+      "statement.$kind.$id",
+    ],
+  },
+  {
+    id: "shareWhatsapp",
+    screens: [
+      "collections", "inventory", "invoice.$id", "orders", "parties", "payments",
+      "product-movement", "profits", "reminders", "reports", "settings", "statement.$kind.$id",
+    ],
+  },
+  {
+    id: "exportCsv",
+    screens: ["collections", "expenses", "statement.$kind.$id"],
+  },
+];
+
 export const COMMAND_KEYS: Record<string, PermissionKey | null> = {
   // الفواتير: الإنشاء لكل مندوب (شغله)، والتعديل والحذف مفتاح لوحده.
   saveInvoice: null,
@@ -81,6 +124,11 @@ export const COMMAND_KEYS: Record<string, PermissionKey | null> = {
   deleteMyAccount: null,
   // العهدة والسلف: على مفتاح المخزون زي شاشتها.
   addAdvance: "stock",
+  // أوامر الواجهة: مالهاش مفتاح — بتتفتح مع الشاشة اللي جواها.
+  printDocument: null,
+  sharePdf: null,
+  shareWhatsapp: null,
+  exportCsv: null,
 };
 
 /**
@@ -149,4 +197,8 @@ export const COMMAND_LABELS: Record<string, string> = {
   deleteMyData: "حذف بياناتي",
   deleteMyAccount: "حذف حسابي",
   addAdvance: "سلفة",
+  printDocument: "طباعة",
+  sharePdf: "مشاركة PDF",
+  shareWhatsapp: "مشاركة واتساب",
+  exportCsv: "تصدير CSV",
 };

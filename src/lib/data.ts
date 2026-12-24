@@ -4107,6 +4107,12 @@ export interface InstallRow {
   app_version: string | null;
   created_at: string;
   last_seen_at: string;
+  /**
+   * **أول فتح وعدد الفتحات** (٢٤ ديسمبر ٢٠٢٦): العمودين بيتكتبوا من `record_install_ping` في كل فتح.
+   * صف قديم من قبل الميجريشن مالوش قيمة، والشاشة بتحسبها من `created_at` بدل ما تقول صفر.
+   */
+  first_open_at?: string | null;
+  opens?: number | null;
 }
 
 export const installStatsQuery = () =>
