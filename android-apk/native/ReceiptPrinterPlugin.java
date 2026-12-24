@@ -23,6 +23,8 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
+import com.getcapacitor.annotation.ActivityCallback;
+import androidx.activity.result.ActivityResult;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
@@ -146,6 +148,52 @@ public class ReceiptPrinterPlugin extends Plugin {
         }
         JSObject ret = new JSObject();
         ret.put("devices", arr);
+        call.resolve(ret);
+    }
+
+    /**
+     * **بيسأل أندرويد يشغّل البلوتوث** (٢٢ ديسمبر ٢٠٢٦، منقول ٢٤ ديسمبر): الكود ده كان في نسخة
+     * `android/app/...` اللي **مش بتتبني** — `build.sh` بينسخ `android-apk/native/*.java`، فـ
+     * `askBluetoothOn()` في الـJS كانت بتنادي دالة مش موجودة في أي APK. اتنقلت هنا.
+     */
+    @PluginMethod
+    public void requestEnable(PluginCall call) {
+        BluetoothAdapter a = adapter();
+        if (a == null) {
+            call.reject("BT_UNSUPPORTED");
+            return;
+        }
+        try {
+            if (a.isEnabled()) {
+                JSObject ret = new JSObject();
+                ret.put("enabled", true);
+                call.resolve(ret);
+                return;
+            }
+        } catch (SecurityException e) {
+            call.reject("BT_NO_PERMISSION");
+            return;
+        }
+        try {
+            Intent intent = new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE);
+            startActivityForResult(call, intent, "enableResult");
+        } catch (Exception e) {
+            call.reject("BT_ENABLE_FAILED", String.valueOf(e.getMessage()));
+        }
+    }
+
+    @ActivityCallback
+    private void enableResult(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        BluetoothAdapter a = adapter();
+        boolean on = false;
+        try {
+            on = a != null && a.isEnabled();
+        } catch (SecurityException ignored) {
+            // مش مسموح يقرا الحالة: بنعتبرها مقفولة.
+        }
+        JSObject ret = new JSObject();
+        ret.put("enabled", on);
         call.resolve(ret);
     }
 

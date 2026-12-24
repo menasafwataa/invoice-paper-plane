@@ -1,3 +1,4 @@
+import { askLocationPermissionOnce } from "@/lib/location-permission";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   Outlet,
@@ -193,6 +194,10 @@ function RootComponent() {
   const [licReady, setLicReady] = useState(() => !licenseNeedsHydration());
   // The install count waits for the session (see pingInstall) and tries again a few times: the first
   // attempt can land before the phone has restored the login, and that attempt is refused.
+  // إذن المكان مرة واحدة عند أول فتح (٢٤ ديسمبر ٢٠٢٦) — مش أول ما يدوس على الزرار.
+  useEffect(() => {
+    askLocationPermissionOnce();
+  }, []);
   useEffect(() => {
     /**
      * **سجل الفتح بيتكتب الأول، من غير شبكة** (٢٤ ديسمبر ٢٠٢٦): معرّف الجهاز والنسخة وأول/آخر فتح

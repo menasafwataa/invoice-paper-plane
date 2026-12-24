@@ -69,12 +69,22 @@ describe("نسخة الجهاز وفيها تحويل وجرد لسه في ال�
     expect(rows.filter((r) => r["kind"] === "count")).toHaveLength(1);
   });
 
-  it("و`complete` بيتحقق من الملف: جدول مخازن غايب ← ناقص ومسمّى", async () => {
+  /**
+   * **التست ده كان قديم، والكود هو الصح** (٢٤ ديسمبر ٢٠٢٦). اتكتب مع `c6fa26a9` بيفترض إن أي جدول
+   * غايب من الملف = `complete: false`. بعديه بـ`da68f933` («`complete` متحقق من الملف نفسه»، ٣٠٤)
+   * القاعدة بقت: الناقص = جدول **عليه صفوف على الجهاز** ومش في الملف. السبب إن كل نسخة جهاز كانت
+   * بتطلع «ناقصة» للأبد (جداول مالهاش وجود على الموبايل) والنسخة اليومية تقف.
+   * الاسم في الملف بيفضل موجود، واللي بيتغيّر هو الحكم على «كاملة».
+   */
+  it("و`complete` بيتحقق من الملف: الجدول الغايب مسمّى، والملف كامل لأن مفيش صف على الجهاز", async () => {
     writes.length = 0; // مفيش طابور، والجداول المحفوظة فاضية
     const backup = await buildDeviceBackup();
-    const meta = backup["_meta"] as { complete?: boolean; absent_from_file?: string[] };
+    const meta = backup["_meta"] as { complete?: boolean; absent_from_file?: string[]; missing?: string[] };
     expect(meta.absent_from_file).toEqual(expect.arrayContaining(["product_stock", "stock_transfers"]));
-    expect(meta.complete).toBe(false);
+    // مفيش صف على الجهاز ولا في الطابور ← مفيش حاجة ضاعت.
+    expect(meta.missing ?? []).not.toContain("product_stock");
+    expect(meta.missing ?? []).not.toContain("stock_transfers");
+    expect(meta.complete).toBe(true);
   });
 
   it("ولما التحويل والجرد يكونوا في الملف، ما يبقوش في الغايب", async () => {

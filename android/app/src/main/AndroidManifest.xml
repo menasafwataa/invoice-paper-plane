@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
         <uses-permission android:name="android.permission.CAMERA" />
+  <!-- مكان العميل/المورد على الخريطة (٢٤ ديسمبر ٢٠٢٦): من غيرهم navigator.geolocation ما بيرجعش حاجة في الـWebView. -->
+  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <!-- تذكيرات النهاردة: إشعار محلي يومي، وإعادة جدولته بعد ريستارت الموبايل -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

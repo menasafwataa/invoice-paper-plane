@@ -84,7 +84,7 @@ import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 import { storedUserId } from "@/lib/auth-session";
-import { clearPartyLocation, locationLabel, mapLinkFor, partyLocationOf, savePartyLocation } from "@/lib/party-location";
+import { clearPartyLocation, locationLabel, mapLinkFor, partyLocationOf, readPartyLocations, savePartyLocation } from "@/lib/party-location";
 import { partyHasFoldedData } from "@/lib/party-form";
 import { settleWithin } from "@/lib/prefetch";
 
@@ -409,6 +409,12 @@ function PartiesBody() {
    * يدوس الزرار بس** — مش أول ما الشاشة تفتح. مفيش مكان = مفيش سطر في الفورم ولا في الكارت.
    */
   const [partyLocation, setPartyLocation] = useState<ReturnType<typeof partyLocationOf>>(null);
+  // كل أماكن العملاء/الموردين على الجهاز، مقروءة مرة واحدة للقايمة (مش قراءة لكل صف).
+  const partyLocations = useMemo(() => {
+    const uid = storedUserId();
+    return uid ? readPartyLocations(uid) : {};
+    // المكان بيتغيّر من الشيت بس، فالحالة دي هي اللي بتعيد القراءة.
+  }, [partyLocation]);
   const [locationNote, setLocationNote] = useState("");
   const captureLocation = () => {
     const uid = storedUserId();
@@ -946,6 +952,12 @@ function PartiesBody() {
         )}
         {list.slice(0, shownRows).map((p) => {
           const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id));
+          /**
+           * **مكان العميل/المورد في الكارت** (طلب مينا، ٢٤ ديسمبر ٢٠٢٦): كان في شيت التعديل بس.
+           * الخريطة نفسها مش هنا — الكارت بيعرض الاسم، ودوسة عليه تفتح الخريطة في تاب جديد.
+           * القراءة من خريطة واحدة اتحسبت مرة (`partyLocations`)، مش قراءة لكل صف.
+           */
+          const where = partyLocations[p.id];
           return (
             <div
               key={p.id}
@@ -970,6 +982,19 @@ function PartiesBody() {
                   <span dir="ltr">{p.phone}</span>
                 </p>
               )}
+                {where && (
+                  <span
+                    role="link"
+                    className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-primary underline"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      window.open(mapLinkFor(where), "_blank");
+                    }}
+                  >
+                    📍 {locationLabel(where)}
+                  </span>
+                )}
               </Link>
               <Link
                 to="/statement/$kind/$id"
