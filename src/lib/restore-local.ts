@@ -118,7 +118,23 @@ export async function restoreToDevice(
       continue;
     }
     if (!target.has(table)) continue;
-    const ok = await writeOne(table, () => writeOfflineEntry(userId, key, { data: rows, savedAt: now }));
+    /**
+     * **المرآة بتاخد الرقم المخزّن، مش المعروض** (٢٤ ديسمبر ٢٠٢٦): ملف النسخة بيقول الرقم اللي على
+     * الشاشة (`qty` = ١٨)، والشاشات بتحسبه تاني من المستندات (`applySavedStockAfterCounts`). لو
+     * الاسترجاع كتب ١٨ في المرآة، الفاتورة (−٢) تتحسب فوقه والشاشة تقول ١٦. فبنكتب `qty_stored`
+     * (الرقم المخزّن الأصلي = ٢٠) في المرآة، والملف يفضل بيوري ١٨ للناس.
+     * ملف قديم مفيهوش `qty_stored` بياخد `qty` زي الأول.
+     */
+    const writeRows =
+      table === "products"
+        ? (rows as Array<Record<string, unknown>>).map((row) => {
+            const stored = row["qty_stored"];
+            if (typeof stored !== "number" || !Number.isFinite(stored)) return row;
+            const { qty_stored: _drop, ...rest } = row;
+            return { ...rest, qty: stored };
+          })
+        : rows;
+    const ok = await writeOne(table, () => writeOfflineEntry(userId, key, { data: writeRows, savedAt: now }));
     if (!ok) continue;
     written.push({ table, rows: rows.length });
     settled(table);

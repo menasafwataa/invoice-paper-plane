@@ -11,7 +11,8 @@ import { readWrites, type QueuedWrite } from "@/lib/write-queue";
 import { queuedCountMovements, queuedTransferMovements } from "@/lib/local-ledger";
 import { activeCompanyId } from "@/lib/scope";
 import { isLocalOnly } from "@/lib/local-only";
-import { documentStockMap } from "@/lib/stock-onhand";
+import { applySavedStockAfterCounts } from "@/lib/stock-onhand";
+import { countTimesOf } from "@/lib/stock-count-times";
 
 /**
  * Backup and restore run in the app itself, on the Supabase client it already has, so the same code
@@ -366,11 +367,27 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
       .filter((q) => q?.invoice && !q.invoiceSent)
       .map((q) => ({ ...q.invoice, id: q.localId, invoice_items: q.items ?? [] }));
     const docs = [...saved, ...queued] as never[];
-    const qtyOf = documentStockMap(merged as Array<{ id: string; qty: number }>, docs);
-    return (merged as Array<Record<string, unknown>>).map((row) => {
+    /**
+     * **نفس دالة الشاشات بالحرف** (٢٤ ديسمبر ٢٠٢٦): الملف لازم يقول الرقم اللي مينا شايفه — بما فيه
+     * الجرد. `documentStockMap` بتحسب المخزّن + كل المستندات، وبعد الجرد الشاشة بتحسب من لحظة العدّ
+     * بس (`applySavedStockAfterCounts`). فالملف كان بيقول ١٤ والشاشة ١٦.
+     *
+     * وكمان بيتكتب **الرقم المخزّن الأصلي** في `qty_stored`: من غير كده الاسترجاع بيكتب الرقم المعروض
+     * في المرآة، والشاشة تحسب المستندات تاني فوقه — الصنف ٢٠ اللي اتباع منه ٢ يرجّع **١٦** بدل ١٨.
+     */
+    const countTimes = countTimesOf(uid);
+    const queuedIds = new Set(queued.map((q) => String(q.id)));
+    const shown = applySavedStockAfterCounts(
+      merged as never[],
+      docs as never[],
+      countTimes,
+      queuedIds,
+    ) as unknown as Array<Record<string, unknown>>;
+    const storedQty = new Map((merged as Array<Record<string, unknown>>).map((r) => [String(r["id"] ?? ""), Number(r["qty"]) || 0]));
+    return shown.map((row) => {
       const id = String(row["id"] ?? "");
-      const qty = qtyOf.get(id);
-      return qty === undefined ? row : { ...row, qty };
+      const stored = storedQty.get(id);
+      return { ...row, qty_stored: stored === undefined ? Number(row["qty"]) || 0 : stored };
     });
   }
   if (table === "stock_movements" && (!merged || merged.length === 0)) {
