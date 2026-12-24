@@ -54,3 +54,36 @@ export function refundLineOf(inv: {
   if (kind === "account") return { label: "account", amount: round2(Number(inv.total) || 0), cash: false };
   return { label: "legacy", amount: round2(Number(inv.total) || 0), cash: false };
 }
+
+/**
+ * **الخانة متعطلة ولا لأ؟** (٢٤ ديسمبر ٢٠٢٦، قرار مينا).
+ *
+ * مرتجع على فاتورة **آجل غير مدفوعة** كان بياخد علامة «ردّ الكاش للعميل من الخزنة» ويتجاهلها في
+ * الحساب: إشعار دائن بيمسح الدين، ومفيش حركة كاش، و«رد كاش لعميل» في التقرير = صفر. العميل يبقى
+ * خد الاتنين: البضاعة اترجعت والدين اتشال، ومفيش كاش خرج — والعلامة بتوهم إنه خرج.
+ *
+ * القرار: الخانة **تتعطل** على الفاتورة اللي ما اتدفعش فيها حاجة، والسبب يتكتب جنبها. اللي محتاج
+ * كاش فعلاً يعمله حركة صرف نقدي منفصلة. ودي دالة واحدة بتحكم الشاشة والمستند والتقرير، عشان
+ * الثلاثة ما يختلفوش.
+ */
+export const CASH_REFUND_BLOCKED_REASON = "الفاتورة مش مدفوعة — مفيش كاش اتدفع يترد";
+
+export function cashRefundBlocked(o: {
+  isReturn: boolean;
+  /** فيه فاتورة أصلية مربوطة؟ من غير أصل مفيش مدفوع نعرف نحسب عليه، فالسقف هو إجمالي المرتجع. */
+  hasSource: boolean;
+  /** المدفوع على الفاتورة الأصلية. */
+  sourcePaid: number | null | undefined;
+}): boolean {
+  if (!o.isReturn || !o.hasSource) return false;
+  return round2(Math.max(Number(o.sourcePaid) || 0, 0)) <= 0;
+}
+
+/** السبب اللي بيتكتب جنب الخانة، أو `null` لو الخانة شغالة. */
+export function cashRefundBlockReason(o: {
+  isReturn: boolean;
+  hasSource: boolean;
+  sourcePaid: number | null | undefined;
+}): string | null {
+  return cashRefundBlocked(o) ? CASH_REFUND_BLOCKED_REASON : null;
+}
