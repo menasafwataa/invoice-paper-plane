@@ -39,7 +39,7 @@ import {
 } from "@/lib/data";
 import { ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { reserveInvoiceNumbers } from "@/lib/data";
-import { enqueueInvoice, enqueueInvoiceUpdate, queuedUpdateFor, readQueue, removeQueued } from "@/lib/offline-queue";
+import { dropLocalQueued, enqueueInvoice, enqueueInvoiceUpdate, queuedUpdateFor, readQueue } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
@@ -3548,7 +3548,10 @@ function NewInvoice() {
       finalizeOrderSave(inv.id, "written");
       // The server has it: it no longer waits on the device.
       if (queuedUid) {
-        removeQueued(queuedUid, saveKey.current);
+        // **مش `removeQueued`** (٢٥ ديسمبر ٢٠٢٦): ده بيكتب المعرّف في `oqueue-deleted-v1`، والقارئ
+        // بيعتبر أي معرّف هناك مستند متمسوح — فالفاتورة اللي لسه محفوظة كانت تختفي بعد أي حفظ.
+        // الصف بيتشال لأنه اتحفظ، وده مش حذف.
+        dropLocalQueued(queuedUid, [saveKey.current]);
         queuedUid = null;
       }
       // save_invoice ignores the key it does not know, so the breakdown is written here, on the row
@@ -3830,7 +3833,9 @@ function NewInvoice() {
           return;
         }
       }
-      if (queuedUid && !editing) removeQueued(queuedUid, saveKey.current);
+      // نفس القاعدة: الصف بيتشال (هيترجع يتسجل في `keepFailedSave`) من غير ما يتسجل «محذوف» —
+      // كان هنا إن فاتورة اتحفظت على الجهاز بعد انقطاع تتحوّل لمحذوفة أول ما الرفض/الانقطاع يحصل.
+      if (queuedUid && !editing) dropLocalQueued(queuedUid, [saveKey.current]);
       const queued = queuedUid ? false : await keepFailedSave(e);
       if (queued)
         toast.success(
