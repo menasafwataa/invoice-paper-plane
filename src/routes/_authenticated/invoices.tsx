@@ -9,7 +9,7 @@ import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-re
 import { invoicesFirstPageQuery, invoicesQuery, paymentsQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney, arabicCount } from "@/lib/format";
-import { linkedPaidToInvoice, remainingOf } from "@/lib/accounting";
+import { linkedPaidToInvoice, paidOnInvoice, remainingOf } from "@/lib/accounting";
 import { Money, moneyTone } from "@/components/app/Money";
 import { downloadXlsx } from "@/lib/xlsx";
 import { invoiceMatchesSearch, invoiceSearchIndex, searchNeedle } from "@/lib/invoice-search-text";
@@ -341,7 +341,8 @@ function InvoicesPage() {
         Number(inv.discount),
         Number(inv.extra_total) || 0,
         Number(inv.total),
-        Number(inv.paid_amount),
+        // نفس قاعدة الرصيد: البيع النقدي القديم بـ paid_amount = 0 مدفوع بالكامل، والشيت كان بيقول ٠.
+        paidOnInvoice(inv),
         remainingWithLinked(inv),
         inv.notes ?? "",
       ]),
