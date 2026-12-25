@@ -1150,6 +1150,13 @@ export function buildReport(
     else r.supplierPaid += cash;
   }
   r.cashIn += r.collections;
+  /**
+   * **المحصّل ما ينزلش تحت الصفر** (٢٥ ديسمبر ٢٠٢٦، مراجعة الفلوس): مرتجع كاش ١٥٠ لعميل رصيده ٠
+   * كان بيطلّع «إجمالي المحصّل من العملاء = −١٥٠» على التقارير — رقم سالب مالوش سطر يفسّره، ومينا
+   * بيقارن أرقامه بالبرنامج القديم. الرد نفسه ليه سطره («رد كاش لعميل» من `refundCash`)، فالمحصّل
+   * بيقف عند صفر. مفيش صفر صامت: اللي رجع باين في سطره بالرقم.
+   */
+  if (r.cashIn < 0) r.cashIn = 0;
   r.expenses = expenses.filter((e) => inRange(e.created_at, range, now, win)).reduce((s, e) => s + Number(e.amount), 0);
   r.netProfit = r.grossProfit - r.expenses;
   return r;
