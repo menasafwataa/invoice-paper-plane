@@ -3345,6 +3345,7 @@ function NewInvoice() {
             ),
           )
         : await withSaveDeadline(withServerBranch(activeBranchId(), () => saveInvoiceOnce(payload, savedItems, saveKey.current, null)));
+      orderTrace("save:written", { order, editing, invoiceId: inv.id });
       // The server has it: it no longer waits on the device.
       if (queuedUid) {
         removeQueued(queuedUid, saveKey.current);
