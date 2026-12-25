@@ -327,6 +327,39 @@ export async function restoreToDevice(
    * كانت بتتكتب بعدد صفوف الاسترجاع بتتقفل على العدد ده، فأي مستند جديد ما يظهرش. الاسترجاع جهاز
    * جديد كامل — العلامة تتشال خالص، والقايمة تتحسب من اللي على الجهاز + الطابور.
    */
+  /**
+   * **فهرس المستندات بيتبني من الجداول بعد الاسترجاع** (٢٥ ديسمبر ٢٠٢٦، ٨ جولات: الفاتورة المسترجعة
+   * في القايمة وصفحتها «الفاتورة مش موجودة على الجهاز»).
+   *
+   * الشاشة بتفتح الفاتورة من مفتاحها `invoice:<id>` الأول (سرعة)، والاسترجاع كان بيكتب جدول
+   * `invoices` بس — فالمفتاح مش موجود، والقراءة بالمعرّف تقع على القايمة اللي ممكن تكون اتقرتش قبل
+   * الكتابة. هنا بنبني المفاتيح من الجداول نفسها بعد الكتابة، **ومعاها بنودها**، فأول قراءة تلاقيها.
+   * الأحدث ٥٠٠ بس: المفاتيح في `localStorage` (٥ ميجا)، والأقدم بيتقرا من القايمة زي ما هو.
+   */
+  try {
+    const invs = (rowsOf("invoices") ?? []) as Array<Record<string, unknown>>;
+    const lines = (rowsOf("invoice_items") ?? []) as Array<Record<string, unknown>>;
+    const byInvoice = new Map<string, Array<Record<string, unknown>>>();
+    for (const line of lines) {
+      const key = String(line["invoice_id"] ?? "");
+      if (!key) continue;
+      const list = byInvoice.get(key);
+      if (list) list.push(line);
+      else byInvoice.set(key, [line]);
+    }
+    const newest = [...invs]
+      .sort((a, b) => String(b["created_at"] ?? "").localeCompare(String(a["created_at"] ?? "")))
+      .slice(0, 500);
+    for (const inv of newest) {
+      const id = String(inv["id"] ?? "");
+      if (!id) continue;
+      const withLines = { ...inv, invoice_items: byInvoice.get(id) ?? [] };
+      await writeOfflineEntry(userId, `invoice:${id}`, { data: withLines, savedAt: now }).catch(() => undefined);
+    }
+  } catch {
+    /* الفهرس مش أولوية الاسترجاع: الجداول اتكتبت، والقايمة بتقرا منها */
+  }
+
   invalidateListMarks(userId);
   /**
    * **العدّاد بيبدأ من أقصى رقم في الملف** (٢٥ ديسمبر ٢٠٢٦): مرتجع جديد خد `00005` وهو نفس رقم مرتجع
