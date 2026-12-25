@@ -173,6 +173,7 @@ import {
 } from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
 import { DateField } from "@/components/app/DateField";
+import { useAllowed } from "@/components/app/NotAllowed";
 import { PageHeader } from "@/components/app/PageHeader";
 import { VoiceOrderDialog } from "@/components/app/VoiceOrderDialog";
 import type { VoiceOrder } from "@/lib/voice-order";
@@ -480,8 +481,18 @@ function NewInvoice() {
   }, []);
 
   const isQuote = kind === "quote";
-  const isSale = kind === "sale" || isQuote;
-  const isPurchase = kind === "purchase" || kind === "purchase_return";
+  /**
+   * **نوع الشراء بيتقفل قبل ما الشاشة تتبني** (٢٥ ديسمبر ٢٠٢٦، مراجعة الصلاحيات): النوع جاي من
+   * `search.type` في الـURL، ومكانش فيه أي فحص — فالمندوب يفتح `?type=purchase`، يكتب مورد بنفسه،
+   * يملا الفاتورة كلها، وبعدين **الحفظ يترفض من القاعدة** (أو أوفلاين تدخل الطابور وتفضل مرفوضة
+   * للأبد). القفل هنا: النوع يتحوّل لبيع، وسطر فوق الشاشة يقول السبب.
+   */
+  const purchaseAllowed = useAllowed("purchase_invoices");
+  const askedPurchase = kind === "purchase" || kind === "purchase_return";
+  const purchaseDenied = askedPurchase && purchaseAllowed === false;
+  const effectiveKind = purchaseDenied ? "sale" : kind;
+  const isSale = effectiveKind === "sale" || isQuote;
+  const isPurchase = !purchaseDenied && (kind === "purchase" || kind === "purchase_return");
   // An edit, a copy or a return reads its own invoice with its lines - the loader already put it in
   // the cache, so the form starts filled even with no connection. Nothing here waits on the whole
   // history: that load never settled on his ten thousand invoices.
@@ -3431,6 +3442,11 @@ function NewInvoice() {
       orderTrace("save:order", { order, editing, invoiceId: inv.id, uid: storedUserId() });
       if (order && !editing) {
         /**
+         * **أي استثناء بعد الحفظ بيتكتب في الترايس** (٢٥ ديسمبر ٢٠٢٦): القياس على vc290 ورّانا
+         * `save:enter` بـ`order` سليم و`mark:enter` مش ظاهر خالص — يعني حاجة قبل البلوك ده رمت أو
+         * خرجت. الرسالة والـstack بيتكتبوا في `save:error`، و`mark:done` بيتكتب في `finally`.
+         */
+        /**
          * **الخريطة بتتكتب الأول** (٢٥ ديسمبر ٢٠٢٦، vc289): كانت بتتكتب بعد `markQueuedOrderInvoiced`
          * و`markOrderInvoicedOnDevice`، وأي واحدة فيهم لو رمت استثناء (الشركة المحلية مالهاش سيرفر)
          * الخريطة ما كانتش تتكتب أبدًا ⇒ الطلبية تفضل «مفتوحة» للأبد والزرار يفضل يظهر — ودوسة تانية
@@ -3457,6 +3473,7 @@ function NewInvoice() {
         void markOrderInvoiced(order, inv.id)
           .then(() => qc.invalidateQueries({ queryKey: ["orders"] }))
           .catch(() => toast.error(t("الفاتورة اتحفظت — تعذر تعليم الطلبية")));
+        orderTrace("mark:done", { order, key: queuedUidForOrder ? `order-done-v1:${queuedUidForOrder}` : null });
       }
       // The quotation this invoice came from is used up: leaving it open let a second tap invoice
       // the same offer again, and the customer owed the money twice.

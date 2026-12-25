@@ -333,9 +333,24 @@ function Home() {
     const dueSoon = pending.filter((c) => c.due_date >= today && c.due_date <= soonKey);
     return { overdue, dueSoon };
   }, [cheques]);
+  /**
+   * **أزرار الشراء والموردين بتحترم المفتاح** (٢٥ ديسمبر ٢٠٢٦، مراجعة الصلاحيات): الرئيسية كانت
+   * بتعرض «فاتورة شراء» و«مرتجع شراء» و«الموردين» لكل مندوب، ومحدش بيسأل عن الصلاحية — فيدوس،
+   * يبني فاتورة كاملة، وبعدين الحفظ يترفض. القفل قبل الشغل، مش بعده.
+   * `useAllowed` بترجّع `null` وهي لسه بتقرا — بنسيب الزرار ظاهر في الحالة دي (ما نخبيش عن المالك).
+   */
+  const canPurchaseInvoices = useAllowed("purchase_invoices");
+  const canSuppliers = useAllowed("suppliers");
+  const visibleActions = ACTIONS.filter((a) => {
+    const type = (a as { type?: string }).type;
+    const kind = (a as { kind?: string }).kind;
+    if (type === "purchase" || type === "purchase_return") return canPurchaseInvoices !== false;
+    if (kind === "suppliers") return canSuppliers !== false;
+    return true;
+  });
   const actions = isAdmin
     ? [
-        ...ACTIONS,
+        ...visibleActions,
         {
           title: "سجل النشاط",
           sub: "من عمل إيه",
@@ -344,7 +359,7 @@ function Home() {
           tile: "bg-tile-7",
         } as const,
       ]
-    : ACTIONS;
+    : visibleActions;
 
   // بيع اليوم والشهر من مستندات الجهاز نفسها (فواتير السيرفر + الطابور): فواتير البيع **صافي بعد
   // المرتجعات** (قرار مينا ١٣ ديسمبر)، على يوم/شهر القاهرة. الرقم بيشتغل أوفلاين زي الأرصدة —
