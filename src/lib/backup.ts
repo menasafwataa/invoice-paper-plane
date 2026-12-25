@@ -385,7 +385,12 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
        * أرقام (RC-00001 · PV-00001). هنا بنولّده بنفس الدالة بالحرف، مش بنسخة تانية من المنطق.
        */
       try {
-        const store = assignVoucherNumbers(activeCompanyId() ?? "", local as never);
+        /**
+         * **مفتاح الشركة ما يبقاش فاضي** (٢٥ ديسمبر ٢٠٢٦): `activeCompanyId() ?? ""` كان بيكتب عدّاد
+         * الأرقام في `voucher-numbers-v1:` بلاحقة فاضية، والشاشة بتقرا `voucher-numbers-v1:<company>`
+         * — مخزنين، والرقم بيتولّد مرتين (RC-00002 في الملف مقابل RC-00004 على الشاشة).
+         */
+        const store = assignVoucherNumbers(activeCompanyId() || (await lastUserId()) || "local", local as never);
         return local.map((row) => ({
           ...row,
           number: (row["number"] as string | null | undefined) ?? voucherNumberOf(store, String(row["id"] ?? "")),
@@ -2492,13 +2497,33 @@ async function restoreLocally(
     const byId = new Map<string, unknown>();
     base.forEach((r, i) => byId.set(((r as { id?: string })?.id ?? `#${i}`) as string, r));
     if (singleRow) byId.clear();
+    /**
+     * **الصف المستورد لازم يشيل حقول الفلترة والترتيب** (٢٥ ديسمبر ٢٠٢٦): السندات في النسخة كانت
+     * بتنزل بلا `created_at` ولا `branch_id`، فصفحة السندات تطلع فاضية والعدّاد يقول «٤ سند» —
+     * والصفوف موجودة. الحقل الغايب بيخفي الصف في السكوت، فبنكمّله هنا من وقت تصدير النسخة نفسه
+     * (أقرب وقت معروف) ومن غير ما نلمس أي قيمة موجودة.
+     */
+    const exportedAt = (() => {
+      const meta = (file["_meta"] ?? {}) as { exportedAt?: unknown; exported_at?: unknown; createdAt?: unknown };
+      const pick = [meta.exportedAt, meta.exported_at, meta.createdAt].find((v) => typeof v === "string" && v) as string | undefined;
+      const raw = pick ?? "";
+      return raw && !Number.isNaN(new Date(raw).getTime()) ? raw : null;
+    })();
+    const withKeys = (table: string, row: unknown): unknown => {
+      if (!row || typeof row !== "object") return row;
+      const r = { ...(row as Record<string, unknown>) };
+      if (!r["created_at"] && exportedAt) r["created_at"] = exportedAt;
+      if (!("branch_id" in r)) r["branch_id"] = null;
+      if (table === "payments" && !("number" in r)) r["number"] = null;
+      return r;
+    };
     for (const row of rows) {
       const id = (row as { id?: string })?.id;
       if (typeof id === "string" && id && byId.has(id)) {
         skipped[table] = (skipped[table] ?? 0) + 1;
         continue;
       }
-      byId.set(typeof id === "string" && id ? id : singleRow ? "#settings" : `#n${byId.size}`, row);
+      byId.set(typeof id === "string" && id ? id : singleRow ? "#settings" : `#n${byId.size}`, withKeys(table, row));
       restored += 1;
     }
     await writeOfflineEntryOnly(uid, key, { data: [...byId.values()], savedAt: Date.now() });

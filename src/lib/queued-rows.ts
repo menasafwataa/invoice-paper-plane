@@ -18,5 +18,14 @@ export function paymentRowFromWrite(write: QueuedPaymentWrite): Payment | null {
   const { id, payload: _ignored, ...rest } = args as { id?: string; payload?: unknown };
   const rowId = (typeof id === "string" && id) || write.clientId || "";
   if (!rowId) return null;
-  return { ...(rest as object), id: rowId } as Payment;
+  const row = { ...(rest as Record<string, unknown>), id: rowId };
+  /**
+   * **الصف لازم يشيل الحقول اللي القوايم بتفلتر وبتترتب بيها** (٢٥ ديسمبر ٢٠٢٦): السندات المسترجعة
+   * كانت بتنزل بلا `created_at` ولا `branch_id`، فقايمة السندات كانت بترتّب بالتاريخ فترمي الصفوف
+   * دي وتطلع فاضية — والعدّاد فوقها يقول «٤ سند». الحقل الغايب بيخفي الصف في السكوت، فالحقلين
+   * موجودين دايمًا: `created_at` من وقت الكتابة، و`branch_id` بـ`null` صريح لما السند مش على فرع.
+   */
+  if (!row["created_at"]) row["created_at"] = (write as { createdAt?: string }).createdAt ?? new Date().toISOString();
+  if (!("branch_id" in row)) row["branch_id"] = null;
+  return row as unknown as Payment;
 }
