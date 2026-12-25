@@ -107,3 +107,26 @@ describe("فاتورة شراء آجل بتوصل لرصيد المورد", () =
     expect(displayedBalance(map, "supplier", "s1", 0, undefined)).toBe(1000);
   });
 });
+
+/**
+ * **رصيد المورد لما الفاتورة تكون في الطابور بس** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع: فاتورة شراء ٢٠٠
+ * في الكاش وقايمة الموردين «المستحق ٠»).
+ *
+ * الاختبار ده بيثبت إن الخريطة نفسها بتحسب المورد صح لو الصف وصلها (من القايمة أو من الطابور) —
+ * يعني الصفر مش عيب في حساب الرصيد، عيب في المستند اللي ما وصلش للخريطة.
+ */
+describe("رصيد المورد من الطابور", () => {
+  it("فاتورة شراء في الطابور بس ⇒ المورد ٢٠٠", () => {
+    const queuedPurchase = {
+      localId: "L-PU-00003",
+      local: true,
+      kind: "invoice",
+      createdAt: 3,
+      invoice: { ...purchase, id: undefined } as never,
+      items: [],
+    } as unknown as QueuedInvoice;
+    const map = build([], [queuedPurchase]);
+    // ٤٠٠ افتتاحي المورد + ٦٠٠ شراء من الطابور
+    expect(displayedBalance(map, "supplier", "s1", 0, undefined)).toBe(1000);
+  });
+});
