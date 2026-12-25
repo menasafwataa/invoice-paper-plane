@@ -1,4 +1,5 @@
-import { clearOfflineMirror } from "./offline-cache";
+import { clearOfflineMirror, settleMirrorWipe, wipeAllLocalScopes } from "./offline-cache";
+import { isLocalOnly } from "./local-only";
 import { writeQueuedRows } from "./write-queue";
 
 /**
@@ -48,6 +49,16 @@ function isKept(key: string): boolean {
 export async function wipeMyDataOnDevice(userId: string): Promise<number> {
   if (!userId) return 0;
   clearOfflineMirror(userId);
+  /**
+   * **المسح بيتنفّذ فعلًا قبل ما الدالة ترجع** (٢٥ ديسمبر ٢٠٢٦، قياس مينا: «امسح كل البيانات» →
+   * مفيش حذف، الفواتير لسه، ومفيش رسالة نجاح ولا خطأ).
+   *
+   * السببين: (١) مسح سجلات IndexedDB كان بيمشي في الخلفية والدالة بترجع قبله، (٢) وكان بيمسح نطاق
+   * المعرّف الحالي بس — والجهاز كان فيه معرّف محلي تاني البيانات مكتوبة تحته. دلوقتي بنمسح كل
+   * النطاقات المحلية وبنستنى المسح.
+   */
+  if (isLocalOnly()) await wipeAllLocalScopes();
+  await settleMirrorWipe();
   // الطابور بيتفضّى صراحةً كمان: المرآة مش شايلاه، والكتابة فيه بتتمسح بكتابة قايمة فاضية.
   try {
     writeQueuedRows(userId, []);

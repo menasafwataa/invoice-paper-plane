@@ -116,9 +116,16 @@ export function DeleteDataDialog({
       if (!mayPush()) {
         const uid = storedUserId();
         if (!uid) throw new Error("no user");
-        await wipeMyDataOnDevice(uid);
+        /**
+         * **نتيجة صريحة** (٢٥ ديسمبر ٢٠٢٦، مينا: «الزر بيقفل كأنه نجح ومفيش حذف»): الحذف المحلي
+         * بيرجّع عدد المفاتيح اللي اتشالت. لو صفر، الحذف **ما حصلش** — والرسالة تقول كده، مش
+         * «تم». والزرار ما يقولش نجاح وهو مش عارف.
+         */
+        const removed = await wipeMyDataOnDevice(uid);
         qc.clear();
         setStage("done");
+        if (removed > 0) toast.success(t("اتمسح {n} مفتاح من الجهاز", { n: String(removed) }), { duration: 8000 });
+        else toast.warning(t("ما اتمسحش حاجة — مفيش بيانات على الجهاز بالمعرّف ده، أو التخزين رافض المسح."), { duration: 10_000 });
         return;
       }
       await deleteMyData();

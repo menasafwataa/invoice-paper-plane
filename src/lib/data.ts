@@ -1065,7 +1065,12 @@ export const invoicesQuery = () =>
         } catch {
           /* العدّاد تحسين، مش شرط لفتح القايمة */
         }
-        markListComplete("invoices", merged.length);
+        /**
+         * **قراءة فاشلة مش قايمة فاضية** (٢٥ ديسمبر ٢٠٢٦): لو قراءة الجهاز رجعت `undefined`، ما
+         * بنكتبش علامة «كاملة · ٠ صف» — دي اللي كانت بتخلّي الشاشة تقول «مفيش فواتير» والكاش فيه
+         * الفاتورة، وتفضل كده بعد الريفريش.
+         */
+        if (Array.isArray(local)) markListComplete("invoices", merged.length);
         return filterRowsForRep(merged, await repScopeNow());
       }
       if (uid && isOnline()) {

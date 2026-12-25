@@ -1983,6 +1983,48 @@ async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> 
  * be downloaded again. Nothing that exists only on the device lives here: queued invoices, queued
  * writes and their receipt photos are kept elsewhere, and the caller refuses to run while any exist.
  */
+/**
+ * **استنى مسح المرآة الفعلي** (٢٥ ديسمبر ٢٠٢٦): `clearOfflineMirror` بتمسح سجلات IndexedDB في
+ * الخلفية، و«حذف بياناتي» كانت بترجع وتقول خلص والمسح لسه ما نزلش — أو ما نزلش خالص.
+ */
+export async function settleMirrorWipe(): Promise<void> {
+  if (wiping) await wiping;
+}
+
+/**
+ * **كل نُسخ الجهاز المحلية** (٢٥ ديسمبر ٢٠٢٦). الجهاز الواحد قدر يكون فيه أكتر من معرّف محلي
+ * (قبل إصلاح المعرّف الثابت)، والحذف بيمسح النطاق الحالي بس — فالفواتير القديمة كانت تفضل.
+ * الدالة دي بتمسح سجلات كل معرّف `local-…` على الجهاز، وبرجّع عدد السجلات اللي اتشالت.
+ */
+export async function wipeAllLocalScopes(): Promise<number> {
+  const db = await openDb();
+  if (!db) return 0;
+  const prefix = `${VERSION}:u:local-`;
+  let count = 0;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction([DB_ENTRIES, DB_META], "readwrite");
+      const req = tx.objectStore(DB_ENTRIES).openCursor(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        cursor.delete();
+        count += 1;
+        cursor.continue();
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  entryCache.clear();
+  snapshotCache = null;
+  parsedLines = null;
+  return count;
+}
+
 export function clearOfflineMirror(userId: string): void {
   if (!userId) return;
   try {

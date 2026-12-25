@@ -77,6 +77,14 @@ export function bumpWriteSeq(userId: string): void {
 }
 
 export function saveCompleteMark(userId: string, mark: CompleteMark): void {
+  /**
+   * **علامة على شركة فاضية مش علامة** (٢٥ ديسمبر ٢٠٢٦، مقاس: `list-complete-v1:…:invoices` =
+   * `{"companyId":"","rows":0,"windowed":false}` — القايمة اتنفّذت قبل ما الـscope يتحل، رجعت صفر،
+   * واتخزنت كإنها كاملة، فالشاشة فضلت تقول «مفيش فواتير» والبيانات في الكاش).
+   *
+   * علامة بلاش شركة بتقول «صفر صف» على أي شركة — فما تتكتبش خالص.
+   */
+  if (!userId || !mark.companyId) return;
   try {
     localStorage.setItem(key(userId, mark.list), JSON.stringify({ ...mark, seq: currentWriteSeq(userId) }));
   } catch {
@@ -124,6 +132,8 @@ export function clearCompleteMark(userId: string, list: CompletenessList): void 
 /** هل العلامة دي بتخص نفس القايمة ونفس النطاق ونفس نسخة البيانات وبنفس عدد الصفوف؟ */
 export function markCovers(mark: CompleteMark | null, want: Scope): boolean {
   if (!mark) return false;
+  // علامة بلا شركة (أو سؤال بلا شركة) ما تغطّيش حاجة — دي كانت بتخلّي «صفر» يلزق بعد الريفريش.
+  if (!mark.companyId || !want.companyId) return false;
   if (mark.list !== want.list) return false;
   if (mark.companyId !== want.companyId) return false;
   if ((mark.branchId ?? null) !== (want.branchId ?? null)) return false;
