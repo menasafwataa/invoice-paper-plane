@@ -48,7 +48,7 @@ import {
   teamQuery,
   warehousesQuery,
 } from "@/lib/data";
-import { displayedBalance, salesInMonth, salesOnDay } from "@/lib/accounting";
+import { displayedBalance, salesBreakdown } from "@/lib/accounting";
 import { balanceTileSide, HOME_SALE_TYPES, homeMissing, invoicesUnknown, salesTile } from "@/lib/home-tiles";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, arabicCount} from "@/lib/format";
@@ -365,13 +365,21 @@ function Home() {
   // بيع اليوم والشهر من مستندات الجهاز نفسها (فواتير السيرفر + الطابور): فواتير البيع **صافي بعد
   // المرتجعات** (قرار مينا ١٣ ديسمبر)، على يوم/شهر القاهرة. الرقم بيشتغل أوفلاين زي الأرصدة —
   // السيرفر بقى فحص مش مصدر. قبل كده كان رقم السيرفر (إجمالي بدون خصم مرتجعات) + الطابور.
-  const { today, month } = useMemo(
-    () => ({
-      today: salesOnDay(allInvoices, cairoDay(new Date())),
-      month: salesInMonth(allInvoices, cairoMonth(new Date())),
-    }),
-    [allInvoices],
-  );
+  /**
+   * **مبيعات · مرتجعات · صافي — تلاتة، مش رقم واحد بالسالب** (٢٥ ديسمبر ٢٠٢٦، مراجع vc307):
+   * يوم فيه مرتجع ١٥٠ وبس كان بيعرض «بيع اليوم = −١٥٠». مفيش بيع بالسالب.
+   */
+  const { today, month } = useMemo(() => {
+    const d = cairoDay(new Date());
+    const m = cairoMonth(new Date());
+    return {
+      today: salesBreakdown(allInvoices, (i) => cairoDay(i.created_at) === d),
+      month: salesBreakdown(allInvoices, (i) => cairoMonth(i.created_at) === m),
+    };
+  }, [allInvoices]);
+  /** سطر تحت الكارت: المرتجعات والصافي، وبيظهر بس لما فيه مرتجع. */
+  const splitNote = (b: { returns: number; net: number }) =>
+    b.returns > 0 ? `${t("مرتجعات")} ${b.returns} · ${t("الصافي")} ${b.net}` : undefined;
 
   // The tiles show the same figure the accounts screen prints: the balances added up as they are,
   // so a customer in credit brings the total down by that credit. Showing only the positive side
@@ -481,14 +489,24 @@ function Home() {
           search={{ types: HOME_SALE_TYPES, from: todayKey, to: todayKey, branch: "all" }}
           className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
         >
-          <Tile label={t("بيع اليوم")} value={salesTile(today, salesUnavailable).value} settings={settings} />
+          <Tile
+            label={t("بيع اليوم")}
+            value={salesTile(today.sales, salesUnavailable).value}
+            note={splitNote(today)}
+            settings={settings}
+          />
         </Link>
         <Link
           to="/invoices"
           search={{ types: HOME_SALE_TYPES, from: monthStartKey, to: todayKey, branch: "all" }}
           className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
         >
-          <Tile label={t("بيع الشهر")} value={salesTile(month, salesUnavailable).value} settings={settings} />
+          <Tile
+            label={t("بيع الشهر")}
+            value={salesTile(month.sales, salesUnavailable).value}
+            note={splitNote(month)}
+            settings={settings}
+          />
         </Link>
         <Link
           to="/parties"

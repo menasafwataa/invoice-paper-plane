@@ -1989,6 +1989,30 @@ export function salesEffect(inv: Invoice): number {
   return 0;
 }
 
+/**
+ * **المبيعات والمرتجعات والصافي — تلاتة مش رقم واحد بالسالب** (٢٥ ديسمبر ٢٠٢٦، مراجع vc307).
+ *
+ * «بيع اليوم» كان بيعرض صافي بعد المرتجعات، فيوم فيه مرتجع ١٥٠ وبس كان بيقول **«بيع اليوم = −١٥٠»**.
+ * مفيش «بيع» بالسالب: البيع موجب دايمًا، والمرتجع سطر لوحده، والصافي هو اللي بيقلّ.
+ */
+export function salesBreakdown(
+  invoices: Invoice[],
+  filter: (inv: Invoice) => boolean,
+): { sales: number; returns: number; net: number } {
+  let sales = 0;
+  let returns = 0;
+  for (const i of invoices ?? []) {
+    if (!i) continue;
+    if (!filter(i)) continue;
+    const effect = salesEffect(i);
+    if (effect >= 0) sales += effect;
+    else returns += -effect;
+  }
+  const s = round2(sales);
+  const r = round2(returns);
+  return { sales: s, returns: r, net: round2(s - r) };
+}
+
 export function salesOnDay(invoices: Invoice[], day: string, by?: string): number {
   let sum = 0;
   for (const i of invoices ?? []) {
