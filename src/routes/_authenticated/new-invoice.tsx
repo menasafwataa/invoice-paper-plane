@@ -122,7 +122,7 @@ import {
   statementRows,
 } from "@/lib/accounting";
 import { balanceSide, sideAmount, invoiceHtml, invoicePagesHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
-import { normalizePaidParts, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
+import { normalizePaidParts, paidBoxBlank, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import {
   balanceAfterEdit,
   balanceStaysPut,
@@ -5434,15 +5434,23 @@ function NewInvoice() {
                   value={
                     paidSplit.length > 0
                       ? Number(paidToSave) || 0
-                      : cashMode && !(Number(paid) > 0)
+                      : // الخانة بتتملى بالإجمالي في النقدي **لحد ما حد يكتب فيها**؛ بعد كده الرقم
+                        // اللي مكتوب هو اللي يبان — ولو صفر.
+                        cashMode && !paidTouchedRef.current && !(Number(paid) > 0)
                         ? total
                         : paid
                   }
                   onValue={(v) => {
-                    // مسح الخانة في النقدي = رجوع للإجمالي، مش صفر.
-                    const next = cashMode && !(Number(v) > 0) ? total : v;
+                    /**
+                     * **مسح الخانة في النقدي = رجوع للإجمالي، والصفر المكتوب = صفر** (٢٥ ديسمبر ٢٠٢٦).
+                     * كان الشرط `!(Number(v) > 0)`، فالـ«٠» كان بيتقري «فاضي» ويترجع للإجمالي:
+                     * فاتورة نقدية ١٠٠٠ كتب فيها صفر كانت بتتحفظ مدفوع ١٠٠٠، وكشف الحساب يقول
+                     * «مدفوع مع الفاتورة ١٠٠٠» والشاشة تقول «مدفوع ٠».
+                     */
+                    const blank = paidBoxBlank(v);
+                    const next = cashMode && blank ? total : v;
                     paidRef.current = next;
-                    paidTouchedRef.current = cashMode && !(Number(v) > 0) ? false : true;
+                    paidTouchedRef.current = cashMode && blank ? false : true;
                     setPaid(next);
                   }}
                   placeholder={t("سيبه فاضي لو مفيش")}

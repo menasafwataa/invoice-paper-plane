@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { invoiceEffect, pendingAsInvoices } from "./pending";
+import { paidBoxBlank, paidFromInput } from "./paid-parts";
 import type { QueuedInvoice } from "./offline-queue";
 
 /**
@@ -88,5 +89,28 @@ describe("مفاتيح الفاتورة قبل الطابور وبعده", () =>
     expect(row.payment_recorded).toBe(true);
     expect(row.branch_id).toBe("b1");
     expect(row.notes).toBe("ملاحظة");
+  });
+});
+
+/**
+ * **«مدفوع ٠» على فاتورة نقدية** (٢٥ ديسمبر ٢٠٢٦، مقاس على vc304): الشاشة كانت بتقرا أي صفر في
+ * خانة «المدفوع» كأن الخانة فاضية، فترجّع الإجمالي وتتحفظ مدفوع ١٠٠٠. القرار كله في
+ * `paidBoxBlank` + `paidFromInput` — وده اللي الشاشة بتعمله بالحرف.
+ */
+describe("خانة «المدفوع» في النقدي", () => {
+  const save = (typed: string | number) => {
+    const touched = !paidBoxBlank(typed);
+    return paidFromInput({ cashMode: true, total: 1000, partsTotal: 0, typed: Number(typed) || 0, touched });
+  };
+  it("صفر مكتوب بيتحفظ صفر — والعميل عليه ١٠٠٠", () => {
+    expect(paidBoxBlank("0")).toBe(false);
+    expect(save("0")).toBe(0);
+  });
+  it("خانة فاضية في النقدي = مدفوع بالكامل (زي الأول)", () => {
+    expect(paidBoxBlank("")).toBe(true);
+    expect(save("")).toBe(1000);
+  });
+  it("جزء مدفوع أقل من الإجمالي بيتحفظ زي ما هو", () => {
+    expect(save("10")).toBe(10);
   });
 });

@@ -85,6 +85,19 @@ export function partsAfterPaidChange(existing: PaidPart[] | null | undefined, ne
  * total: money collected above the invoice comes off the party's previous balance (Mena, 10 December
  * 2026), and holding it down here left the split disagreeing with the paid amount on the same invoice.
  */
+/**
+ * **«فاضي» مش «صفر»** (٢٥ ديسمبر ٢٠٢٦، عيب «مدفوع ٠» على vc304).
+ *
+ * الشاشة كانت بتقرر بـ`!(Number(v) > 0)`: أي صفر بيتقري «فاضي»، فيتحوّل للإجمالي ويتحفظ
+ * «مدفوع ١٠٠٠» على فاتورة كتب فيها صاحبها صفر. `Number("")` و`Number("0")` الاتنين صفر —
+ * والفرق بينهم هو الفرق بين «مادفعش» و«مكتبتش حاجة».
+ *
+ * الفراغ هو `""` بس. أي رقم كتبه المستخدم — ولو صفر — قيمة حقيقية.
+ */
+export function paidBoxBlank(v: string | number | null | undefined): boolean {
+  return v === "" || v === null || v === undefined;
+}
+
 export function paidFromInput(input: {
   cashMode: boolean;
   total: number;

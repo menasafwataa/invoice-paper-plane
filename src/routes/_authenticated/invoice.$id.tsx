@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { noteScreenCost } from "@/lib/screen-cost";
+import { traceEnabled } from "@/lib/order-done";
 import { FileDown, MessageCircle, Pencil, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { fillInvoiceItemsMirror } from "@/lib/backup";
@@ -994,6 +995,15 @@ function InvoiceDetail() {
           )
         )}
         {invoice.notes && <p className="pt-1 text-xs text-muted-foreground">{t("ملاحظات:")} {invoice.notes}</p>}
+        {/* **سطر القياس** (٢٥ ديسمبر ٢٠٢٦): المراجع بيقيس «مدفوع ٠» من غير ما يفتح IndexedDB.
+            بيظهر بس لما التتبع يكون مفتوح (`?trace=order`)، فمش بيزحم شاشة صاحب المحل. */}
+        {traceEnabled() && (
+          <p className="pt-1 font-mono text-[10px] leading-relaxed text-muted-foreground" dir="ltr">
+            paid_amount={Number(invoice.paid_amount) || 0} · payment_recorded=
+            {invoice.payment_recorded === true ? "true" : invoice.payment_recorded === false ? "false" : "absent"} · total=
+            {Number(invoice.total) || 0}
+          </p>
+        )}
       </div>
       {canSeeBalances && (bal ? (
       <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">

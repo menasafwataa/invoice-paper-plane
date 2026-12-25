@@ -40,7 +40,7 @@ export const orderDoneKey = (uid: string): string => KEY(uid);
  */
 const TRACE_FLAG = "order-trace-on";
 
-function traceEnabled(): boolean {
+export function traceEnabled(): boolean {
   if (typeof window === "undefined" || typeof window.location === "undefined") return false;
   try {
     if (/[?&]trace=order\b/.test(window.location.search)) {
