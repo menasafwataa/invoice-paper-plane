@@ -324,6 +324,20 @@ function InvoicesPage() {
     return { netSales: round2(sales - returns), purchases: round2(purchases - purchaseReturns) };
   }, [sorted]);
 
+  /**
+   * **فجوة في ترقيم الفواتير تتقال مرة واحدة** (٢٥ ديسمبر ٢٠٢٦، vc286 — قرار مينا).
+   *
+   * الأرقام مابتتكررش بعد الحذف (ده اللي بيحمي من التضارب بعد أي استرجاع)، فالقايمة ممكن تقفز من
+   * 00015 لـ00023 بعد ما فواتير تجارب تتمسح. من غير شرح، المستخدم يفتكر إن فيه فواتير ضايعة.
+   */
+  const numberGap = useMemo(() => {
+    const nums = sorted.map((inv) => Number(inv.number)).filter((n) => Number.isFinite(n) && n > 0);
+    if (nums.length < 2) return 0;
+    const lo = Math.min(...nums);
+    const hi = Math.max(...nums);
+    return Math.max(0, hi - lo + 1 - new Set(nums).size);
+  }, [sorted]);
+
   const listKey = `${s}|${filter}|${from}|${to}|${unpaidOnly ? 1 : 0}|${partySide}|${payKind}|${typesParam ?? ""}|${sort}`;
   // أول ٥٠ صف بس في أول رسم، والباقي بزرار «عرض المزيد» — رسم ١٠٠ صف مرة واحدة كان بياخد
   // جزء من الوقت اللي الشاشة بتفتح فيه (Mena، 16 ديسمبر).
@@ -587,6 +601,11 @@ function InvoicesPage() {
           <Button variant="outline" className="w-full" onClick={() => setExpanded({ key: listKey, n: shown + 200 })}>
             {t("عرض المزيد — باقي {n} فاتورة", { n: arabicCount(sorted.length - shown, "فاتورة", "فاتورتين", "فواتير") })}
           </Button>
+        )}
+        {numberGap > 0 && (
+          <p className="px-1 pt-2 text-center text-[11px] leading-relaxed text-muted-foreground">
+            {t("الأرقام بتكمل من آخر رقم اتستخدم — الفواتير المحذوفة مابتاخدش رقمها تاني.")}
+          </p>
         )}
       </div>
 

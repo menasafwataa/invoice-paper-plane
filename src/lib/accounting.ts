@@ -1199,8 +1199,10 @@ export function priceVsCost(price: number, unitCost: number, lineDiscountPct = 0
   if (cost <= 0) return null;
   const pct = Math.min(Math.max(Number(lineDiscountPct) || 0, 0), 100);
   const net = round2((Number(price) || 0) * (1 - pct / 100));
-  if (net > cost) return null;
-  return { kind: net < cost ? "below" : "at", net, cost: round2(cost), diff: round2(cost - net) };
+  // **المساوي مش أقل** (٢٥ ديسمبر ٢٠٢٦، vc286): تحذير «لا يمكن البيع بأقل من التكلفة» كان بيطلع
+  // على البيع بسعر التكلفة بالحرف (١٠ شراء و١٠ بيع)، والمندوب يفتكر إنه بيبيع بخسارة وهو مش كده.
+  if (net >= cost) return null;
+  return { kind: "below", net, cost: round2(cost), diff: round2(cost - net) };
 }
 
 /** One sale line that went out at or below what the item cost. */
