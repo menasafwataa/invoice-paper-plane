@@ -1399,24 +1399,42 @@ export const recentInvoicesQuery = () =>
 export const invoicesFirstPageQuery = (limit = 300) =>
   queryOptions({
     queryKey: ["invoices_page", limit, scopeKey()],
-    // ده اللي شاشة الفواتير بترسم منه فعلًا — وكان آخر مكان بيسرّب شغل مندوب تاني للمندوب (P75).
-    queryFn: async () =>
-      filterRowsForRep(
-        await withOfflineFallback(
-          "invoices_page",
-          async () => {
-            const { data, error } = await supabase
-              .from("invoices")
-              .select("*")
-              .order("created_at", { ascending: false })
-              .limit(limit);
-            if (error) throw error;
-            return (data ?? []) as unknown as Invoice[];
-          },
-          [] as Invoice[],
-        ),
-        await repScopeNow(),
-      ),
+    /**
+     * **الصفحة مشتقّة، مش مصدر** (٢٦ ديسمبر ٢٠٢٦، قرار الوالد بعد خريطة المفاتيح).
+     *
+     * الصفحة كانت بتقرا نسختها المحفوظة `invoices_page:300:<scope>` — وهي نفسها اللي الـflush كان
+     * بيكتب عليها صف واحد فوق الـ٣٠٠، فالقايمة كانت ترجع مستند واحد بعد أي تنقّل. دلوقتي الصفحة
+     * بتتاخد من **المصدر الواحد** `invoicesForScreen` (المرآة + الطابور)، والنتيجة اللي بترجع من
+     * السيرفر بتتضم لها. مفيش أي كتابة مستقلة في `invoices_page` تاني.
+     */
+    queryFn: async () => {
+      const uid = storedUserId() ?? "";
+      const scope = await repScopeNow();
+      const fromServer = await withOfflineFallback(
+        "invoices_page",
+        async () => {
+          const { data, error } = await supabase
+            .from("invoices")
+            .select("*")
+            .order("created_at", { ascending: false })
+            .limit(limit);
+          if (error) throw error;
+          return (data ?? []) as unknown as Invoice[];
+        },
+        [] as Invoice[],
+      ).catch(() => [] as Invoice[]);
+      const onDevice = await invoicesForScreen(uid).catch(() => [] as Invoice[]);
+      const seen = new Set<string>();
+      const merged: Invoice[] = [];
+      for (const row of [...onDevice, ...(Array.isArray(fromServer) ? fromServer : [])]) {
+        const id = row?.id ? String(row.id) : "";
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        merged.push(row);
+      }
+      merged.sort((a, b) => (a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0));
+      return filterRowsForRep(merged.slice(0, limit), scope);
+    },
     staleTime: 30_000,
   });
 
@@ -1656,11 +1674,26 @@ export const partyInvoicesQuery = (partyId: string) =>
     // This party's own rows are saved on the device under their own name, so a statement opens with
     // its rows and its balance without waiting for a link that is not there.
     // كشف الحساب كان بيورّي للمندوب فواتير مندوبين تانيين على نفس العميل (P75).
-    queryFn: async () =>
-      filterRowsForRep(
-        await withOfflineFallback("invoices", () => fetchPartyInvoices(partyId), [] as Invoice[], undefined, `party_invoices:${partyId}`),
-        await repScopeNow(),
-      ),
+    queryFn: async () => {
+      /**
+       * **كشف الطرف ما يوريش فواتير طرف تاني** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع: `party_invoices`
+       * بتاع المورد فيه فاتورة بيع على العميل، والعميل صفر).
+       *
+       * `withOfflineFallback("invoices", …, exactName)` بيرجع — لو مفيش نسخة للطرف نفسه — **قايمة
+       * الشركة كلها**، وهي مش فلترة. فالطرف اللي مفيش له نسخة كان بياخد فواتير غيره. الفلترة هنا
+       * بتضمن إن الصفوف اللي بتوصل الشاشة كلها `party_id` بتاع الطرف ده، سواء جت من السيرفر أو من
+       * نسخة الجهاز.
+       */
+      const rows = await withOfflineFallback(
+        "invoices",
+        () => fetchPartyInvoices(partyId),
+        [] as Invoice[],
+        undefined,
+        `party_invoices:${partyId}`,
+      );
+      const mine = (Array.isArray(rows) ? rows : []).filter((r) => String(r?.party_id ?? "") === String(partyId));
+      return filterRowsForRep(mine, await repScopeNow());
+    },
     staleTime: 30_000,
   });
 

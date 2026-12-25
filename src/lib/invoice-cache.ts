@@ -411,38 +411,31 @@ async function flushOnce(): Promise<void> {
         await yieldToUi();
       }
     }
-    for (const listName of ["invoices", "invoices_full", "invoices_page", "invoices_recent"]) {
-      /**
-       * **قايمة مش موجودة = قايمة فاضية، مش «ما نكتبش»** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: على
-       * بروفايل نضيف، فاتورة شراء اتعملت والشاشة والمخزون اتحركوا، وفي IDB `invoices` فيها
-       * **فاتورتين seed بس** — الفاتورة الجديدة عمرها ما اتكتبت).
-       *
-       * `readOfflineEntry` بترجّع `undefined` لما القايمة ما اتكتبتش قبل كده (جهاز/بروفايل جديد)،
-       * و`continue` هنا كان معناه: أول فاتورة على أي جهاز نضيف ما تتسجلش أبدًا. المصدر الواحد
-       * بيبدأ بقايمة فاضية.
-       */
+    /**
+     * **مصدر واحد: `invoices` بس** (٢٦ ديسمبر ٢٠٢٦، قرار الوالد بعد خريطة المفاتيح).
+     *
+     * كان الـflush بيكتب ٤ قوايم: `invoices` و`invoices_full` و`invoices_page` و`invoices_recent`.
+     * و`invoices_page` كان بيقرا النسخة **المجرّدة** ويكتب على المفتاح **المقيّد**
+     * `invoices_page:300:<scope>` — يعني بيدمج مع قايمة مش هي اللي الشاشة بتقرا منها، ولو المجرّدة
+     * فاضية بيكتب صف واحد فوق الـ٣٠٠ صف. ده كان بيمسح القايمة بعد أي تنقّل.
+     *
+     * القاعدة الجديدة: القايمة اللي على الجهاز اسمها `invoices`، وبس. `invoices_page` بقى **مشتق**
+     * منها في `invoicesFirstPageQuery`، فممنوع أي كتابة فيه من هنا. `invoices_full` اتشال (مفيش
+     * شاشة بتقرا منه).
+     */
+    for (const listName of ["invoices", "invoices_recent"]) {
       const listCopy = await readOfflineEntry<Invoice[]>(listName, userId).catch(() => undefined);
       const base = Array.isArray(listCopy) ? listCopy : [];
       const ids = new Set(fresh.map((r) => r.id));
       const merged = [...fresh, ...base.filter((x) => !ids.has(x?.id))].sort((a, b) =>
         a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
       );
-      await writeOfflineEntry(userId, listName, { data: merged, savedAt: Date.now(), queryKey: [listName] } as never);
       /**
-       * **صفحة الفواتير بتتقرا بمفتاح فيه حدّ ونطاق** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع: القايمة
-       * بتعرض مستند واحد بعد أي تنقّل، والكاش فيه اتنين).
-       *
-       * الشاشة بتقرا `["invoices_page", 300, scope]` — أي اسم `invoices_page:300:owner` — والكتابة
-       * هنا كانت بتحط الاسم المجرّد `invoices_page`، فالصفحة ما كانتش بتشوف الفاتورة الجديدة أبدًا
-       * (وكانت بتعرض اللي كتبته نسخة قديمة). بنكتب الاتنين: المجرّد، والمفتاح اللي الشاشة بتطلبه.
+       * **ممنوع كتابة قايمة أقصر من اللي موجودة.** لو القراءة رجعت فاضية والصفوف الجديدة أقل من
+       * الموجود، ده مش حذف — ده قراءة فشلت. منكتبش.
        */
-      if (listName === "invoices_page") {
-        await writeOfflineEntry(userId, listName, {
-          data: merged,
-          savedAt: Date.now(),
-          queryKey: ["invoices_page", 300, invoicePageScope()],
-        } as never);
-      }
+      if (merged.length < base.length) continue;
+      await writeOfflineEntry(userId, listName, { data: merged, savedAt: Date.now(), queryKey: [listName] } as never);
       await yieldToUi();
     }
     const map = pendingListRows.get(userId);

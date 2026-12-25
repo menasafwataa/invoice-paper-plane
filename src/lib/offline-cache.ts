@@ -2268,6 +2268,36 @@ function markLive(): void {
   for (const listener of liveListeners) listener();
 }
 
+
+/** القوايم اللي بتتكتب مرة بالاسم المجرّد ومرة باللاحقة (`invoices` / `invoices:owner`). */
+const SCOPED_LIST_KEYS = new Set(["invoices", "invoices_page", "payments", "party_invoices"]);
+
+/**
+ * اتحاد النسخة المجرّدة مع أحدث نسخة باللاحقة، بالمعرّف. بيرجّع `undefined` لو مفيش نسخة باللاحقة.
+ */
+async function unionWithScopedCopy(
+  key: string,
+  bare: Array<Record<string, unknown>>,
+): Promise<Array<Record<string, unknown>> | undefined> {
+  const userId = storedUserId() ?? (await lastUser());
+  const db = userId ? await openDb() : null;
+  if (!db || !userId) return undefined;
+  const scoped = await newestEntryWithPrefix(db, entryPrefix(userId) + `${key}:`).catch(() => undefined);
+  const rows = scoped && Array.isArray(scoped.data) ? (scoped.data as Array<Record<string, unknown>>) : undefined;
+  if (!rows || rows.length === 0) return undefined;
+  const seen = new Set<string>();
+  const out: Array<Record<string, unknown>> = [];
+  for (const row of [...rows, ...bare]) {
+    const id = String(row?.["id"] ?? "");
+    if (id && seen.has(id)) continue;
+    if (id) seen.add(id);
+    out.push(row);
+  }
+  const at = (r: Record<string, unknown>) => String(r?.["created_at"] ?? "");
+  out.sort((a, b) => (at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0));
+  return out;
+}
+
 /** The saved copy for key with the time it was saved. */
 async function readCopy<T>(key: OfflineKey, exactName?: string): Promise<{ data: T; savedAt: number } | undefined> {
   // One party's own rows are saved under their own name. They are read by that name first: the
@@ -2279,7 +2309,25 @@ async function readCopy<T>(key: OfflineKey, exactName?: string): Promise<{ data:
     if (exact) return exact;
   }
   const own = await readEntryNamed<T>(key).catch(() => undefined);
-  if (own) return own;
+  if (own) {
+    /**
+     * **فضاءين مفاتيح لنفس القايمة** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع على vc364: `invoices` فيها صف
+     * واحد و`invoices:owner` فيها اتنين، و`invoices_page` واحد و`invoices_page:300:owner` اتنين).
+     *
+     * الـpersister بيكتب على الاسم باللاحقة (`invoices:owner`)، وبعض الكتابات بتحط الاسم المجرّد
+     * (`invoices`). القراءة كانت بتاخد المجرّد بس ⇒ الشاشة تعرض مستند واحد والبيانات موجودة.
+     * القاعدة هنا: القايمة بتتقرا **اتحاد** الاتنين، والاتحاد بيتكتب على المجرّد (ترحيل)، فالمستخدم
+     * اللي عنده بيانات على المجرّد ما يخسرهاش.
+     */
+    if (SCOPED_LIST_KEYS.has(key) && Array.isArray(own.data)) {
+      const union = await unionWithScopedCopy(key, own.data as Array<Record<string, unknown>>);
+      if (union && union.length > (own.data as unknown[]).length) {
+        void writeOfflineEntryOnly(storedUserId() ?? "", key, { data: union, savedAt: Date.now() }).catch(() => undefined);
+        return { data: union as unknown as T, savedAt: Date.now() };
+      }
+    }
+    return own;
+  }
   // A list keyed with a parameter is stored as `invoices_page:300`: any saved copy of it will do.
   const userId = storedUserId() ?? (await lastUser());
   const db = userId ? await openDb() : null;
