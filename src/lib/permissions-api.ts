@@ -15,6 +15,7 @@ import { isLocalSession, storedUserId } from "./auth-session";
 import { roleOf, type Role } from "./permissions";
 import { roleOnDevice } from "./rep-scope";
 import {
+import { readRoleStamp } from "./role-scope";
   permissionState,
   type PermissionCache,
   type PermissionState,
@@ -140,7 +141,11 @@ export async function refreshMyPermissions(
       if (key && typeof row?.allowed === "boolean") rows[key] = row.allowed;
     }
   }
-  const cache: PermissionCache = { companyId, at: Date.now(), rows };
+  /**
+   * **الدور بيتكتب جوه الكاش** (٢٥ ديسمبر ٢٠٢٦): من غيره `permissionState` ما تعرفش الكاش ده اتعمل
+   * لأي دور، فما تقدرش تتجاهله لما الدور يتغيّر — والحماية تبقى ميتة. ده كان الثغرة في أول محاولة.
+   */
+  const cache: PermissionCache = { companyId, at: Date.now(), role: readRoleStamp(userId)?.role ?? null, rows };
   writePermissionCache(userId, cache);
   return cache;
 }

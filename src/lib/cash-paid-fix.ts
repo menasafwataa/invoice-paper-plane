@@ -1,3 +1,4 @@
+import { paidOnInvoice } from "./accounting";
 import type { Invoice, Party } from "./types";
 
 /**
@@ -11,12 +12,13 @@ import type { Invoice, Party } from "./types";
  * القاعدة، والفرق. مفيش أي كتابة هنا — القرار لمينا.
  */
 
-/** القاعدة الواحدة: النقدي المدفوع صفر معناه مدفوع كامل. */
-export const paidOf = (inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount">): number => {
-  const paid = Number(inv.paid_amount) || 0;
-  if (paid) return paid;
-  return inv.invoice_type === "cash_sale" ? Number(inv.total) || 0 : 0;
-};
+/**
+ * **القاعدة من مكان واحد** (٢٥ ديسمبر ٢٠٢٦): كانت نسخة تالتة من `paidOnInvoice` — والنسخ بتختلف.
+ * الفاتورة الجديدة (`payment_recorded`) المدفوع فيها هو `paid_amount` بالحرف، والقديمة على قاعدة
+ * «النقدي مدفوع بالكامل». الشاشة دي بتقارن قبل/بعد، فلازم تقرا نفس قاعدة البرنامج.
+ */
+export const paidOf = (inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount"> & { payment_recorded?: boolean | null }): number =>
+  paidOnInvoice(inv);
 
 /** أثر الفاتورة على رصيد الطرف، بنفس قاعدة `invoiceEffect` وبقاعدة الدفع الموحّدة. */
 const effect = (inv: Invoice, paid: (i: Invoice) => number): { side: "customer" | "supplier"; amount: number } | null => {

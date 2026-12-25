@@ -1052,7 +1052,13 @@ export function buildReport(
       r.tax += taxOnInvoice(inv);
       r.count++;
       if (inv.invoice_type === "cash_sale") {
-        r.cashIn += Number(inv.paid_amount) || total;
+        /**
+         * **المدفوع من القاعدة الواحدة** (٢٥ ديسمبر ٢٠٢٦): كان `Number(paid_amount) || total` —
+         * ففاتورة نقدية جديدة بـ«المدفوع = ٠» كانت تتحسب **كاش ١٠٠٠** في التقارير، والكشف يقول
+         * «مدفوع مع الفاتورة −١٠٠٠» وهي ما حصلتش. الفواتير القديمة زي ما هي (`paidOnInvoice` بتحفظ
+         * لها القاعدة القديمة)، والجديدة بتقرا المدفوع الحقيقي.
+         */
+        r.cashIn += paidOnInvoice(inv);
         // البيع النقدي بقيمة الفاتورة كاملة، مش المدفوع.
         r.cashSales += total;
       } else {

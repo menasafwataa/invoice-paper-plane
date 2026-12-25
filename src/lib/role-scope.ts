@@ -31,7 +31,6 @@ import { saveRoleOnDevice } from "./rep-scope";
 import { cairoDay } from "./cairo-time";
 import { readQueue, removeQueued } from "./offline-queue";
 import { dropWrite, readWrites } from "./write-queue";
-import { forgetPermissionCache } from "./permissions-api";
 
 export interface RoleStamp {
   role: Role;
@@ -128,12 +127,10 @@ export function enforceRoleScope(input: {
   // مصدر واحد للدور: نفس المفتاح اللي الفلترة بتقرا منه.
   saveRoleOnDevice(input.userId, role);
   /**
-   * **تغيير الدور بيمسح كاش الصلاحيات** (٢٥ ديسمبر ٢٠٢٦): الكاش كان بيفضل حكم من الدور القديم —
-   * فمندوب اترقّى مدير بيفتح من غير نت يلاقي «مش مسموح» في كل شاشة ورسالة «صاحب الحساب قافل عليك»
-   * وهي كذب، ومدير اترجّع مندوب بيفضل شايف فواتير المناديب والتكلفة. الكاش بيتشال لحظة ما الدور
-   * يتغيّر، والافتراضي بيتحسب من الدور الجديد لحد ما الفريق ينزل.
+   * **تغيير الدور بيلغي حكم الكاش** (٢٥ ديسمبر ٢٠٢٦): الكاش بقى شايل الدور اللي اتكتب بيه،
+   * و`permissionState` بتتجاهله لو الدور مختلف — فمندوب اترقّى مدير ما يتقفلش عليه البرنامج أوفلاين،
+   * ومدير اترجّع مندوب ما يفضلش شايف فواتير المناديب والتكلفة. (المقارنة في `permissions-device`.)
    */
-  if (!previous || previous.role !== role) forgetPermissionCache(input.userId);
   if (!previous) {
     writeRoleStamp(input.userId, { role, companyId, at: Date.now() });
     return "first";
