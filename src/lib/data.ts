@@ -3103,6 +3103,22 @@ export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>,
     else userPatch[k] = v;
   }
 
+  /**
+   * **الكتابة على الجهاز الأول** (٢٥ ديسمبر ٢٠٢٦، قياس مينا: تغيير العملة لـ«ر.س» → «تم الحفظ» →
+   * بعد الريلود رجعت «ج.م»، وسطر `["settings","none"]` لسه `currency: "ج.م"` و`user_id: ""`).
+   *
+   * المرآة كانت بعد نداءات السيرفر، وفي الوضع المحلي أول نداء بيرمي (`app_settings` مش موجود) —
+   * فالتغيير عمره ما وصل التخزين. الكتابة على القاعدة المحلية بقت قبل السيرفر: الإعدادات ملك الجهاز،
+   * والسيرفر بياخدها بعده لو فيه اتصال.
+   */
+  try {
+    const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", uid).catch(() => undefined);
+    const base = saved && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
+    await writeOfflineEntry(uid, "settings", { data: { ...base, ...patch, user_id: uid }, savedAt: Date.now() });
+  } catch {
+    /* المرآة لو فشلت مش هتمنع الحفظ على السيرفر — بس في الوضع المحلي هي الحفظ نفسه */
+  }
+
   if (Object.keys(userPatch).length > 0) {
     // fromAny: logo_path is newer than the generated Database types.
     const { error } = await fromAny("app_settings").update(userPatch).eq("user_id", uid);
@@ -3130,13 +3146,6 @@ export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>,
    * الإعدادات، و`_meta.missing` يقول «ناقص» في كل مرة، وعلى جهاز جديد بعد الاسترجاع التذييل واسم
    * المحل بيرجعوا فاضيين. **الإعدادات جزء من بيانات المحل زي الفواتير.**
    */
-  try {
-    const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", uid).catch(() => undefined);
-    const base = saved && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
-    await writeOfflineEntry(uid, "settings", { data: { ...base, ...patch }, savedAt: Date.now() });
-  } catch {
-    /* المرآة مش أولوية الحفظ: السيرفر أخد التغيير */
-  }
   // **اسم الشركة في مكان واحد**: الإعدادات بتكتب `company_settings.store_name` (اللي بيطبع)،
   // وشاشة الفريق بتكتب `companies.name` (اللي في شاشة الشركات **ولينك الطلبية اللي العميل
   // بيفتحه**). فحساب جديد يكتب اسمه في الإعدادات كان يفضل `companies.name = ""`، وصفحة الطلب
