@@ -26,3 +26,16 @@ describe("قراءة صف مكتوب في سكوب شركة تانية", () => {
     expect(row?.id).toBe("abc");
   });
 });
+
+describe("صف مكتوب بسكوب none قبل ما الشركة تتحدد", () => {
+  it("بيتلاقى والقراءة بسكوب شركة", async () => {
+    // الشركة اتحددت على الجهاز (القراءة هتبني مفتاحها بيها)
+    localStorage.setItem("scope-v1:u-scope-fallback", JSON.stringify({ company_id: "local-company-x" }));
+    localStorage.setItem(
+      `ocache-v2:u:${USER}:none`,
+      JSON.stringify({ "invoice:zzz": { data: { id: "zzz", number: "00010" }, savedAt: Date.now() } }),
+    );
+    const row = await readOfflineEntry<{ id: string }>("invoice:zzz", USER);
+    expect(row?.id).toBe("zzz");
+  });
+});

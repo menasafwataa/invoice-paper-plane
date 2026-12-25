@@ -1212,20 +1212,27 @@ async function readEntryAcrossScopes<T>(name: string, userId: string): Promise<T
   } catch {
     /* التخزين مش متاح */
   }
-  if (db) {
-    for (const k of await entryKeys(db, userPrefix)) {
-      const rest = k.slice(userPrefix.length);
-      const at = rest.indexOf("|");
-      if (at > 0) scopes.add(rest.slice(0, at));
-    }
-  }
+  /**
+   * **مفيش مسح لكل مفاتيح المستخدم** (٢٥ ديسمبر ٢٠٢٦): المسح كان بيكلّف أكتر من سقف الثانية اللي
+   * شاشة الفاتورة بتستناه، فالقراءة كانت بترجع فاضي قبل ما توصل. السكوبات المعروفة كفاية:
+   * الحالي، و`none`، واللي في `scope-branches-v1`، واللي في مفاتيح التخزين.
+   */
   for (const scope of scopes) {
     const prefix = `${VERSION}:u:${userId}:${scope}|`;
     if (prefix === entryPrefix(userId)) continue;
     if (db) {
       const entry = await entryGet(db, prefix + name);
       const data = entry && "data" in entry ? entry.data : undefined;
-      if (data !== undefined) return data as T;
+      if (data !== undefined) {
+        /**
+         * **الصف بيتنقل لسكوب الشركة أول ما يتلاقى** (٢٥ ديسمبر ٢٠٢٦): الاسترجاع بيكتب تحت `none`
+         * (الشركة لسه ما اتحددتش)، والشاشة بتقرا بسكوب الشركة. بدل ما كل قراءة تدوّر في السكوبات،
+         * أول قراءة ناجحة بتنسخ الصف للسكوب الحالي — الهجرة بتحصل مرة واحدة، من غير مسح ولا إعادة
+         * كتابة للتاريخ كله.
+         */
+        void writeOfflineEntryOnly(userId, name, { data, savedAt: Date.now() }).catch(() => undefined);
+        return data as T;
+      }
       continue;
     }
     // من غير IndexedDB: النسخة محفوظة كنص لكل سكوب، فبيتقرا سكوب سكوب (مش `read(userId)` اللي بيقرا
