@@ -3122,8 +3122,14 @@ function NewInvoice() {
           : partsAfterPaidChange(editing.paid_parts, paidToSave)
         : undefined;
       const payload = {
-        // اللي اتحسب لحظة الحفظ، مش اللي في الرندر القديم.
-        invoice_type: noParty ? "cash_sale" : type,
+        /**
+         * **`noParty` ما يغيّرش نوع المستند** (٢٥ ديسمبر ٢٠٢٦، P0): كان `noParty ? "cash_sale" : type`،
+         * فأي **مرتجع** من غير طرف (وده الطبيعي — المرتجع بيتم على العميل اللي في الفاتورة الأصلية،
+         * والاختيار ممكن يفضل فاضي) بيتحفظ **فاتورة نقدية**. القياس: مرتجع بيع من `?type=sale_return`
+         * اتحفظ «فاتورة نقدية 00043» والمخزون **نقص** بدل ما يزيد، والـ`return_of` ضاع.
+         * الحكم على النوع: البيع بلا طرف = نقدي (زي ما كان)؛ وغير البيع بيفضل نوعه.
+         */
+        invoice_type: noParty && isSale ? "cash_sale" : type,
         // التعديل بيسيب تقسيم الفاتورة المحفوظ زي ما هو — إلا لو الشاشة لمست الطرق (`editParts`)،
         // أو المدفوع نفسه اتغيّر فالتقسيم بيتحرك معاه (`partsAfterPaidChange`): طريقة واحدة بتفضل
         // باسمها بالمبلغ الجديد، وأكتر من طريقة ما بتتقسمش بالاختراع. قبل كده الطابور كان بيكتب
@@ -3185,6 +3191,21 @@ function NewInvoice() {
           ? {}
           : { created_at: cairoSameTimeOn(invDate) }),
       };
+      /**
+       * **اللي بيتحفظ فعلًا، في الترايس** (٢٥ ديسمبر ٢٠٢٦، مينا: «دي فلوس ناس»): الشاشة والورقة
+       * والقاعدة كانوا بيقروا أرقام من نداءين مختلفين. السطر ده بيثبت الرقم اللي رايح للقاعدة، مش
+       * اللي على الشاشة — فالتقرير الجاي يبان فيه الفرق من أول مرة.
+       */
+      orderTrace("save:payload", {
+        invoice_type: (payload as { invoice_type?: string }).invoice_type ?? null,
+        total: Number((payload as { total?: number }).total) || 0,
+        paid: Number((payload as { paid_amount?: number }).paid_amount) || 0,
+        ref_invoice_id: (payload as { ref_invoice_id?: string | null }).ref_invoice_id ?? null,
+        noParty,
+        kind,
+        type,
+        isSale,
+      });
       // A new invoice gets its final number here, on the device, from the block the server reserved
       // for this user: the paper that prints carries the number the server will keep, and nothing
       // waits on the network for it. The same attempt keeps the same number (a retry never burns a
