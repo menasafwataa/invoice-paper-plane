@@ -2472,6 +2472,33 @@ const LOCAL_RESTORE_KEYS: Array<[string, string]> = [
   ["app_settings", "settings"],
 ];
 
+/**
+ * **كل صف مستورد بيشيل حقول الفلترة والترتيب** (٢٥ ديسمبر ٢٠٢٦).
+ *
+ * القياس على vc303: بعد الاسترجاع، الـ٤ سندات في الكاش و`created_at` فيهم **MISSING** — فالفلوس
+ * اترجعت والقايمة بتقول «مفيش سندات». السبب إن التكميل كان في `restoreLocally` بس، والجهاز اللي
+ * بيسترجع وفيه شركة بيمشي في مسار تاني. الفلترة بقت على **الملف كله** قبل أي مسار، فما فيش مسار
+ * بينجو من غير الحقول.
+ */
+export function fillRestoreKeys(file: Record<string, unknown>): Record<string, unknown> {
+  const meta = (file["_meta"] ?? {}) as { exportedAt?: unknown; exported_at?: unknown; createdAt?: unknown };
+  const pick = [meta.exportedAt, meta.exported_at, meta.createdAt].find((v) => typeof v === "string" && v) as string | undefined;
+  const exportedAt = pick && !Number.isNaN(new Date(pick).getTime()) ? pick : null;
+  const out: Record<string, unknown> = { ...file };
+  for (const [table, value] of Object.entries(file)) {
+    if (!Array.isArray(value)) continue;
+    out[table] = value.map((row) => {
+      if (!row || typeof row !== "object") return row;
+      const r = { ...(row as Record<string, unknown>) };
+      if (!r["created_at"]) r["created_at"] = exportedAt ?? "1970-01-01T00:00:00.000Z";
+      if (!("branch_id" in r)) r["branch_id"] = null;
+      if (table === "payments" && !("number" in r)) r["number"] = null;
+      return r;
+    });
+  }
+  return out;
+}
+
 async function restoreLocally(
   file: Record<string, unknown>,
   onProgress?: (p: RestoreProgress) => void,
@@ -2546,6 +2573,11 @@ export async function restoreBackup(
   /** المستخدم دوس «كمّل على مسؤوليتي» بعد ما الفحص فشل. مفيش افتراضي غير كده. */
   opts: { proceedWithoutVoucherCheck?: boolean } = {},
 ): Promise<RestoreResult> {
+  /**
+   * **الملف بيتظبّط مرة واحدة قبل أي مسار** (٢٥ ديسمبر ٢٠٢٦): مسار الجهاز المحلي ومسار الشركة
+   * الاتنين بياخدوا نفس الصفوف المكمّلة، فما فيش مسار بيرجّع سند بلا تاريخ.
+   */
+  file = fillRestoreKeys(file as Record<string, unknown>);
   await refuseMissingIds(file as Record<string, unknown>);
   /**
    * **أرقام السندات بترجع مع الاسترجاع** (٢٤ ديسمبر ٢٠٢٦): الرقم جزء من السند — ورقة اطُبعت برقم
