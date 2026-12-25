@@ -899,9 +899,25 @@ export async function savePartialList<T>(userId: string, list: "invoices" | "pay
     const current = await readOfflineEntry<T[]>(name).catch(() => undefined);
     const legacy = Array.isArray(current) ? current : await readOfflineEntry<T[]>(list).catch(() => undefined);
     const kept = Array.isArray(legacy) ? legacy.length : 0;
-    if (rows.length >= kept) {
+    /**
+     * **الدمج، مش الاستبدال** (٢٦ ديسمبر ٢٠٢٦، قرار الوالد): مسار التنزيل كان بيكتب صفوف السيرفر
+     * فوق قايمة الجهاز. أي صف على الجهاز مش موجود في السيرفر (فاتورة لسه ما اترفعتش، أو شغل محلي)
+     * كان بيتمسح مع كل تنزيل — وده اللي كان بيمسح شغل حقيقي عند المستخدمين.
+     *
+     * دلوقتي: صفوف السيرفر + كل صف على الجهاز مش موجود فيهم. الحذف الحقيقي بيمشي بمساره
+     * (`forgetInvoice` / حذف الطرف)، مش بالتنزيل.
+     */
+    const serverIds = new Set((rows as Array<{ id?: string }>).map((r) => String(r?.id ?? "")));
+    const deviceOnly = Array.isArray(legacy)
+      ? (legacy as Array<{ id?: string }>).filter((r) => {
+          const id = String(r?.id ?? "");
+          return id && !serverIds.has(id);
+        })
+      : [];
+    const merged = [...(rows as unknown[]), ...deviceOnly] as T[];
+    if (merged.length >= kept) {
       // staleAt: النسخة دي ناقصة، فأي شاشة تقراها لازم تسأل السيرفر تاني (وعلامة الاكتمال ما بتمنحش ثقة).
-      await writeOfflineEntry(userId, name, { data: rows, savedAt: Date.now(), staleAt: Date.now() } as never);
+      await writeOfflineEntry(userId, name, { data: merged, savedAt: Date.now(), staleAt: Date.now() } as never);
     }
     writeResumeMarker(userId, list, { rows: rows.length, expected, at: Date.now() });
   } catch {
