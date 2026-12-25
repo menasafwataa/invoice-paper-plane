@@ -3190,6 +3190,12 @@ function NewInvoice() {
         // An edit keeps the money that was already recorded; «دفع» is the only place it moves —
         // unless the screen changed نقدي/آجل, which is a change of what is owed, not a receipt.
         paid_amount: paidSaveNow,
+        /**
+         * **«المدفوع اتسجّل»** (٢٥ ديسمبر ٢٠٢٦): من هنا ورايح، `paid_amount` بيتكتب صريح (حتى لو صفر)،
+         * فالصفر معناه «مادفعش» مش «مش مسجّل». الفواتير القديمة مالهاش الحقل ده، فبتفضل على القاعدة
+         * القديمة (النقدي مدفوع بالكامل) — أرصدة قديمة ما تتغيّرش.
+         */
+        payment_recorded: true,
         // The method used to be written into the notes as free text; it lives in paid_parts now.
         notes: notes.trim() || null,
         ref_invoice_id: source?.id ?? null,

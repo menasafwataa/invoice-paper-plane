@@ -29,7 +29,7 @@ import {
   warehouseStockKey,
   type StockMovement,
 } from "./local-ledger";
-import { lineTotalOf, pendingMovementRows, returnAccountEffect, voucherEffect, type Movement, type PartyBalances, type PartyBalancesRows } from "./accounting";
+import { lineTotalOf, paidOnInvoice, pendingMovementRows, returnAccountEffect, voucherEffect, type Movement, type PartyBalances, type PartyBalancesRows } from "./accounting";
 import {
   balanceDisagreements,
   devicePartyBalances,
@@ -119,12 +119,15 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
  * use, in one place, so the queued overlay cannot invent a fourth version of it.
  */
 export function invoiceEffect(
-  inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount"> & { refund_cash?: number | null },
+  inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount"> & { refund_cash?: number | null; payment_recorded?: boolean | null },
 ): { side: "customer" | "supplier"; amount: number } | null {
   const total = Number(inv.total) || 0;
-  const paid = Number(inv.paid_amount) || 0;
-  // **البيع النقدي مدفوع بالكامل** — نفس قاعدة `paidOnInvoice` في `accounting.ts`.
-  const paidNow = inv.invoice_type === "cash_sale" ? paid || total : paid;
+  /**
+   * **المدفوع من دالة واحدة** (٢٥ ديسمبر ٢٠٢٦): القاعدة كانت مكتوبة هنا **مرة تانية** بالحرف
+   * (`cash_sale ? paid || total : paid`) جنب `paidOnInvoice` في `accounting.ts` — فتصليح واحدة
+   * بيسيب التانية، والشاشة والورق يختلفوا. المصدر بقى `paidOnInvoice` بس.
+   */
+  const paidNow = paidOnInvoice(inv);
   if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") return { side: "customer", amount: total - paidNow };
   if (inv.invoice_type === "purchase") return { side: "supplier", amount: total - paidNow };
   // **المرتجع الكاش**: أثره الصافي صفر (البضاعة رجعت والكاش خرج). كانت هنا `-total` من غير

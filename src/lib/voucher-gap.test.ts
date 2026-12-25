@@ -12,7 +12,20 @@ import type { Invoice, Party, Payment } from "./types";
  * في أي مكان.
  */
 const customer = { id: "c1", name: "عميل", opening_balance: 0 } as unknown as Party;
-const invoice = { id: "i1", party_id: "c1", invoice_type: "cash_sale", total: 1000, paid_amount: 0, created_at: "2026-12-20T10:00:00Z" } as unknown as Invoice;
+/**
+ * **`payment_recorded: true`** (٢٥ ديسمبر ٢٠٢٦): الفواتير الجديدة بتسجّل `paid_amount` صريح، فالصفر
+ * معناه «مادفعش» — العميل مديون ١٠٠٠. الفواتير القديمة (بلا الحقل) بتفضل على قاعدة «النقدي مدفوع
+ * بالكامل»، فما حدش رصيده بيتغيّر.
+ */
+const invoice = {
+  id: "i1",
+  party_id: "c1",
+  invoice_type: "cash_sale",
+  total: 1000,
+  paid_amount: 0,
+  payment_recorded: true,
+  created_at: "2026-12-20T10:00:00Z",
+} as unknown as Invoice;
 const voucher = { id: "v1", party_type: "customer", party_id: "c1", party_name: "عميل", amount: 1000, direction: "in", created_at: "2026-12-22T10:00:00Z" } as unknown as Payment;
 
 describe("سند قبض ١٠٠٠ على عميل عليه ١٠٠٠", () => {

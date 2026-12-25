@@ -223,8 +223,19 @@ export function paidOnInvoice(inv: {
   invoice_type?: string | null;
   total?: number | string | null;
   paid_amount?: number | string | null;
+  payment_recorded?: boolean | null;
 }): number {
   const paid = Number(inv.paid_amount) || 0;
+  /**
+   * **`paid_amount` صفر مكتوب صراحة يعني «مادفعش»** (٢٥ ديسمبر ٢٠٢٦).
+   *
+   * قاعدة «البيع النقدي مدفوع بالكامل» موجودة للبيانات القديمة: فواتير نقدية قديمة مكتوب فيها
+   * `paid_amount: 0` لأن حد ماكانش بيسجّل المدفوع. تغيير القاعدة على الكل كان هيحوّل كل فاتورة
+   * نقدية قديمة لمديونية — أرصدة ناس تتغيّر بلا سبب. فالحقل `payment_recorded` بيتكتب على
+   * الفواتير **الجديدة** بس: لما يكون `true`، المدفوع هو `paid_amount` بالحرف (حتى لو صفر)،
+   * وغير كده القاعدة القديمة زي ما هي. القديم ما بيتغيّرش، والجديد بيتسجّل صح.
+   */
+  if (inv.payment_recorded === true) return paid;
   if (inv.invoice_type !== "cash_sale") return paid;
   return paid || Number(inv.total) || 0;
 }

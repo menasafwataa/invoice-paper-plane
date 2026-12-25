@@ -109,33 +109,61 @@ export function orderTraceFromDevice(): OrderTraceRow[] {
   }
 }
 
-function read(uid: string): Record<string, string> {
+/**
+ * **الخريطة بتشيل حالة، مش رقم فاتورة** (٢٥ ديسمبر ٢٠٢٦، قرار الوالد): الفاتورة اللي لسه في الطابور
+ * مالهاش معرّف، فكتابة رقم فاتورة كانت بتطلع `"undefined"` — علامة فاسدة تخبّي الطلبية بدل ما تحميها.
+ * الشكل الجديد: `{ done: true, invoiceId: "<id>" | null }`. الشكل القديم (نص = رقم فاتورة) بيتقرا
+ * كمان، فأي جهاز عنده بيانات قديمة ما يضيّعش طلباته.
+ */
+export type OrderDoneValue = { done: true; invoiceId: string | null };
+
+function read(uid: string): Record<string, unknown> {
   if (typeof localStorage === "undefined") return {};
   try {
     const raw = localStorage.getItem(orderDoneKeyOf(uid));
     const parsed = raw ? JSON.parse(raw) : {};
-    return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
   } catch {
     return {};
   }
 }
 
-/** الطلبية بقت فاتورة `invoiceId` — يتكتب على الجهاز فورًا. */
-export function markOrderDoneOnDevice(uid: string, orderId: string, invoiceId: string): void {
+const JUNK = new Set(["", "undefined", "null", "nan"]);
+
+/** رقم فاتورة صالح، أو `null` — «غير معروف» مش «صفر». */
+function usableInvoiceId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const v = value.trim();
+  return JUNK.has(v.toLowerCase()) ? null : v;
+}
+
+/** قيمة الخريطة ⇒ «تمت» + رقم الفاتورة لو معروف. الشكلين مقروءين. */
+function parseDone(value: unknown): { done: boolean; invoiceId: string | null } {
+  if (typeof value === "string") {
+    const id = usableInvoiceId(value);
+    return { done: !!id, invoiceId: id };
+  }
+  if (value && typeof value === "object") {
+    const obj = value as { done?: unknown; invoiceId?: unknown };
+    return { done: obj.done === true, invoiceId: usableInvoiceId(obj.invoiceId) };
+  }
+  return { done: false, invoiceId: null };
+}
+
+/** الطلبية بقت فاتورة — الحالة بتتكتب على الجهاز فورًا، ورقم الفاتورة لو معروف. */
+export function markOrderDoneOnDevice(uid: string, orderId: string, invoiceId: string | null): void {
   /**
-   * **قيمة غير صالحة ما تتكتبش** (٢٥ ديسمبر ٢٠٢٦): القياس على vc302 لقى الخريطة فيها
-   * `{"<order>":"undefined"}` — `String(undefined)` اتكتبت كأنها رقم فاتورة، والقايمة بعدها تعاملت
-   * مع الطلبية على إنها «تمت» برقم فاتورة مش موجود. العلامة اللي كانت المفروض تحمي الطلبية بقت هي
-   * اللي تخبّيها. اللي مش رقم فاتورة حقيقي ما يتكتبش خالص — والطلبية تفضل ظاهرة.
+   * **مفيش `"undefined"` في الخريطة** (٢٥ ديسمبر ٢٠٢٦): القياس على vc302 لقى `{"<order>":"undefined"}`
+   * — `String(undefined)` اتكتبت كأنها رقم فاتورة، والطلبية اختفت من التبويبات. الحالة بتتكتب
+   * كحالة (`done`)، والرقم بيتكتب لو موجود، وإلا `null` صريح.
    */
-  const usable = String(invoiceId ?? "").trim();
-  const junk = !usable || usable === "undefined" || usable === "null" || usable === "NaN";
-  orderTrace("mark:called", { uid, orderId, invoiceId, key: orderDoneKeyOf(uid), skipped: !orderId || junk });
-  if (!orderId || junk) return;
-  invoiceId = usable;
+  const id = usableInvoiceId(invoiceId);
+  orderTrace("mark:called", { uid, orderId, invoiceId, key: orderDoneKeyOf(uid), skipped: !orderId });
+  if (!orderId) return;
   try {
     const map = read(uid);
-    map[orderId] = invoiceId;
+    const previous = parseDone(map[orderId]);
+    map[orderId] = { done: true, invoiceId: id ?? previous.invoiceId } satisfies OrderDoneValue;
     localStorage.setItem(orderDoneKeyOf(uid), JSON.stringify(map));
     orderTrace("mark:written", { key: orderDoneKeyOf(uid), map, raw: localStorage.getItem(orderDoneKeyOf(uid)) });
   } catch (e) {
@@ -146,7 +174,7 @@ export function markOrderDoneOnDevice(uid: string, orderId: string, invoiceId: s
 
 /** رقم الفاتورة اللي الطلبية بقتها، أو `null`. */
 export function invoiceOfOrderOnDevice(uid: string, orderId: string): string | null {
-  return read(uid)[orderId] ?? null;
+  return parseDone(read(uid)[orderId]).invoiceId;
 }
 
 /** تلبيس الحالة على الصفوف اللي جاية من أي مصدر. صف ليه `invoice_id` من الأصل بيفضل زي ما هو. */
@@ -161,14 +189,14 @@ export function applyOrderDone<T extends Pick<Order, "id" | "status"> & { invoic
   });
   if (Object.keys(map).length === 0) return rows as T[];
   return rows.map((r) => {
-    const raw = map[String(r.id ?? "")];
+    const state = parseDone(map[String(r.id ?? "")]);
     /**
-     * **قيمة فاسدة ما تبقاش فلتر** (٢٥ ديسمبر ٢٠٢٦): صف في الخريطة قيمته `"undefined"` كان بيحوّل
-     * الطلبية لـ«تمت» برقم فاتورة مش موجود — والطلبية تختفي من التبويبات. الخريطة اللي فيها حالة
-     * غير صالحة ما تحكمش على الصف: الصف يفضل زي ما هو، ظاهر.
+     * **حالة غير صالحة ما تبقاش فلتر** (٢٥ ديسمبر ٢٠٢٦): قيمة زي `"undefined"` ما بتحوّلش الطلبية
+     * «تمت» برقم مش موجود، وما بتخبّيهاش — الصف يفضل زي ما هو، ظاهر.
      */
-    const inv = typeof raw === "string" && raw.trim() && raw !== "undefined" && raw !== "null" ? raw : null;
-    if (!inv || r.invoice_id) return r;
-    return { ...r, invoice_id: inv, status: "done" as T["status"] };
+    if (!state.done) return r;
+    if (r.invoice_id) return r;
+    // «تمت» بلا رقم فاتورة معروف: الحالة تتعلّم، والرقم يفضل `null` لحد ما المزامنة تجيبه.
+    return { ...r, invoice_id: state.invoiceId, status: "done" as T["status"] };
   });
 }
