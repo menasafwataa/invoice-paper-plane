@@ -3388,16 +3388,34 @@ function NewInvoice() {
         navigate({ to: "/invoice/$id", params: { id: editing.id } });
         return;
       }
-      const inv = editing
-        ? await withSaveDeadline(
-            updateInvoice(
-              editing.id,
-              payload,
-              savedItems,
-              (editing as { updated_at?: string | null }).updated_at ?? null,
-            ),
-          )
-        : await withSaveDeadline(withServerBranch(activeBranchId(), () => saveInvoiceOnce(payload, savedItems, saveKey.current, null)));
+      /**
+       * **الحفظ اللي بيرمي بعد ما الفاتورة اتكتبت على الجهاز** (٢٥ ديسمبر ٢٠٢٦): الترايس على vc295
+       * وقف عند `save:payload` — لا `save:written` ولا `mark:enter` — والفاتورة موجودة (00046).
+       * يعني `withSaveDeadline` قطع النداء بعد ما الصف دخل الطابور، والاستثناء طار قبل تعليم الطلبية
+       * فبقيت «مفتوحة» للأبد. دلوقتي: لو النداء رمى **والصف في الطابور فعلًا**، بنكمّل بالصف
+       * الموجود بدل ما نبلع تعليم الطلبية. لو مش في الطابور، الاستثناء بيطلع زي ما كان.
+       */
+      let inv: Invoice;
+      try {
+        inv = editing
+          ? await withSaveDeadline(
+              updateInvoice(
+                editing.id,
+                payload,
+                savedItems,
+                (editing as { updated_at?: string | null }).updated_at ?? null,
+              ),
+            )
+          : await withSaveDeadline(withServerBranch(activeBranchId(), () => saveInvoiceOnce(payload, savedItems, saveKey.current, null)));
+      } catch (writeError) {
+        const err = writeError as { message?: string };
+        orderTrace("save:error", { where: "write", message: String(err?.message ?? writeError) });
+        const uidForQueue = storedUserId();
+        const queuedRow = uidForQueue ? readQueue(uidForQueue).find((q) => q.localId === saveKey.current) : undefined;
+        if (!queuedRow) throw writeError;
+        orderTrace("save:fromQueue", { localId: queuedRow.localId });
+        inv = { ...(queuedRow.invoice as Invoice), id: queuedRow.localId };
+      }
       orderTrace("save:written", { order, editing, invoiceId: inv.id });
       // The server has it: it no longer waits on the device.
       if (queuedUid) {
