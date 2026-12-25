@@ -1243,6 +1243,49 @@ async function readEntryAcrossScopes<T>(name: string, userId: string): Promise<T
     const data = snap?.[name]?.data;
     if (data !== undefined) return data as T;
   }
+  /**
+   * **المعرّف المحلي بيتغيّر، والبيانات بتفضل عليه** (٢٥ ديسمبر ٢٠٢٦، P0 من المراجعة: بعد الريلود
+   * كل الشاشات صفر و`doc_counts` صفر، والمخزن فيه ٣٠ فاتورة).
+   *
+   * المعرّف المحلي (`local-<وقت>-<عشوائي>`) بيتولّد من جديد لما الجلسة المحفوظة ما تتقريش، والصفوف
+   * بتفضل مكتوبة تحت المعرّف القديم. و`readAll` و`invoicesQuery` بينادوا معرّفين مختلفين (`lastUser`
+   * و`storedUserId`)، فالصفوف تحت معرّف تالت ما بتتقراش من أي مسار.
+   *
+   * المعرّفات `local-*` مش حسابات: كلها ملفات على **نفس الجهاز** لنفس اللي شغّال عليه. فآخر محاولة
+   * قراءة هي نفس الاسم تحت أي معرّف محلي تاني — والصف بيتنسخ للمعرّف الحالي أول ما يتلاقى.
+   * الشرط: المعرّف الحالي نفسه محلي. حساب سيرفر ما بيقراش ملف محلي.
+   */
+  if (!userId.startsWith("local-")) return undefined;
+  const otherLocal = (owner: string) => owner.startsWith("local-") && owner !== userId;
+  const suffix = `|${name}`;
+  if (db) {
+    const all = await entryKeys(db, `${VERSION}:u:`);
+    for (const k of all) {
+      if (!k.endsWith(suffix)) continue;
+      const rest = k.slice(`${VERSION}:u:`.length);
+      if (!otherLocal(rest.slice(0, rest.indexOf(":")))) continue;
+      const entry = await entryGet(db, k);
+      const data = entry && "data" in entry ? entry.data : undefined;
+      if (data !== undefined) {
+        void writeOfflineEntryOnly(userId, name, { data, savedAt: Date.now() }).catch(() => undefined);
+        return data as T;
+      }
+    }
+    return undefined;
+  }
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(`${VERSION}:u:`) || k.includes("|")) continue;
+      const rest = k.slice(`${VERSION}:u:`.length);
+      if (!otherLocal(rest.slice(0, rest.indexOf(":")))) continue;
+      const snap = JSON.parse(localStorage.getItem(k) ?? "{}") as Record<string, { data?: unknown } | undefined>;
+      const data = snap?.[name]?.data;
+      if (data !== undefined) return data as T;
+    }
+  } catch {
+    /* التخزين مش متاح */
+  }
   return undefined;
 }
 

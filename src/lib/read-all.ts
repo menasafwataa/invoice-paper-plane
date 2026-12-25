@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { noteMirrorRead } from "./freeze-probe";
+import { storedUserId } from "./auth-session";
 import { lastUserId, readOfflineEntry } from "./offline-cache";
 import { readQueue } from "./offline-queue";
 import { readWrites } from "./write-queue";
@@ -33,8 +34,14 @@ const ENTRY: Record<string, string> = {
 };
 
 async function uid(): Promise<string | undefined> {
+  /**
+   * **نفس المعرّف اللي الشاشات بتقرا بيه** (٢٥ ديسمبر ٢٠٢٦، P0 من المراجعة: `doc_counts` صفر
+   * والقايمة صفر بعد الريلود). هنا كان `lastUserId()` بس، و`invoicesQuery` بتاخد `storedUserId()`.
+   * لما الاتنين يختلفوا، `readAll` بيقرا معرّف والعدادات بتتحسب من صفوفه = صفر، والقايمة بتقرا
+   * معرّف تاني. الجلسة الأول، وبعدها آخر مستخدم — نفس ترتيب `readEntryNamed`.
+   */
   try {
-    return (await lastUserId()) ?? undefined;
+    return storedUserId() ?? (await lastUserId()) ?? undefined;
   } catch {
     return undefined;
   }
