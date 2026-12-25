@@ -119,7 +119,16 @@ export function DeleteDataDialog({
     setWrongPin(false);
     setStage("backing-up");
     try {
-      const copy = await backupBeforeDelete(verdict.counts);
+      /**
+       * **مهلة ٣٠ ثانية على النسخة الاحتياطية** (٢٥ ديسمبر ٢٠٢٦، vc287): الخطوة كانت بتعلّق للأبد
+       * على جهاز فيه حركات في الطابور، من غير رسالة ولا تايم أوت.
+       */
+      const copy = await Promise.race([
+        backupBeforeDelete(verdict.counts),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error(t("النسخة الاحتياطية خدت أكتر من ٣٠ ثانية — مفيش حذف."))), 30_000),
+        ),
+      ]);
       setBackupName(copy.name);
       // المقارنة بالأعداد تمّت؛ المبالغ بتتم لو الدالة على القاعدة متنفذة. لما ما تتمّش، بتتقال
       // هنا — قبل الحذف — مش بعد ما المستخدم يمسح على أمل إن النسخة متطابقة.
@@ -160,9 +169,9 @@ export function DeleteDataDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={(o) =>
-        stage === "backing-up" || stage === "deleting" ? null : onOpenChange(o)
-      }
+      // **الإغلاق شغال في أي لحظة** (٢٥ ديسمبر ٢٠٢٦، vc287): كان بيتبلوك وسط «بنجهّز النسخة
+      // الاحتياطية…»، والمستخدم يفضل محبوس في شاشة الحذف لحد ما يعمل تحديث للصفحة.
+      onOpenChange={(o) => onOpenChange(o)}
     >
       <DialogContent className="max-h-[85vh] w-[calc(100%-1.5rem)] max-w-sm overflow-y-auto rounded-2xl">
         <DialogHeader>

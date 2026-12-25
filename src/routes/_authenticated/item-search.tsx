@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
@@ -42,13 +42,24 @@ function ItemSearch() {
   const [period, setPeriod] = useState<PeriodState>(() => newPeriod("month"));
   const win = periodWindow(period);
   const range: ReportRange = win ? "custom" : "all";
-  const { data: allInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
+  /**
+   * **الشاشة ما بتقعش لما بنود الفواتير مش على الجهاز** (٢٥ ديسمبر ٢٠٢٦، vc287).
+   *
+   * كانت `useSuspenseQuery` على استعلام بيرمي `NeedsConnectionError` لما البنود مش محمّلة، فشاشة
+   * «بحث الأصناف» كانت تطلع «تعذر تحميل الصفحة» كل مرة — والبحث أصلًا مالوش لازمة بالبنود عشان
+   * يفتح. دلوقتي: استعلام عادي، ولو فشل البحث بيدوّر في اللي موجود ويقول الحقيقة في سطر.
+   */
+  const { data: allInvoices = [], isError: linesUnavailable } = useQuery({
+    ...invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)),
+    throwOnError: false,
+    retry: false,
+  });
   // **الفرع**: باقي الشاشات (التقارير/الأرباح/المخزون) بتفلتر بالفرع، وبحث الصنف كان بيجمع
   // فروع الشركة كلها في رقم واحد من غير ما يقول (١٨ ديسمبر ٢٠٢٦).
   const branchView = useBranchView();
   const invoices = useMemo(() => filterByBranch(allInvoices, branchView), [allInvoices, branchView]);
   // بنود الفواتير مش على الجهاز ⇒ البحث بيدوّر في لا شيء، فـ«مفيش بنود بالاسم ده» تبقى كدبة.
-  const linesMissing = useNotLoaded("invoices_lines_since");
+  const linesMissing = useNotLoaded("invoices_lines_since") || linesUnavailable;
   const { data: settings } = useSuspenseQuery(settingsQuery());
   // Whose invoices the item is looked for in: what a customer bought, or what a supplier sold him.
   const [side, setSide] = useState<Side>("customers");

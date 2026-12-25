@@ -95,7 +95,7 @@ import { APP_VERSION_NAME } from "@/lib/about";
 import { readQueue } from "@/lib/offline-queue";
 import { isLocalOnly } from "@/lib/local-only";
 import { auditInvoicesWithoutParty, partyAuditLine } from "@/lib/party-audit";
-import { invoicesQuery, partiesQuery } from "@/lib/data";
+import { docCountsQuery, invoicesQuery, partiesQuery } from "@/lib/data";
 import { readWrites } from "@/lib/write-queue";
 import { openWhatsapp, rememberLogoFile } from "@/lib/share";
 import { navReport, navStats, readNavList, type NavEntry, screenName } from "@/lib/nav-timing";
@@ -894,21 +894,28 @@ function SettingsPageBody() {
    * عدد الفواتير اللي على الجهاز — عدّاد تشخيص بس. في الوضع المحلي الكويري ده بيقرا من الجهاز
    * ومش بينادي السيرفر، فالسطر ما بيبطّأش الشاشة.
    */
-  const deviceInvoicesAllQ = useQuery(invoicesQuery());
-  const deviceInvoiceCount = deviceInvoicesAllQ.data?.length;
+  /**
+   * **نفس مصدر عدّاد المستندات** (٢٥ ديسمبر ٢٠٢٦، vc287): كان بياخد `invoicesQuery()` — القايمة
+   * المحفوظة، واللي في الطابور مش جوّاها — فشاشة الدعم كانت تقول «٠ فاتورة» والقايمة فيها ١٢.
+   * `docCountsQuery` بيقرا من `readAll` (المحفوظ + الطابور)، ونفس الدالة بتغذّي شاشة العملاء.
+   */
+  const docCountsQ = useQuery(docCountsQuery());
+  const deviceInvoiceCount = docCountsQ.data?.invoices;
   /**
    * **فحص الفواتير اللي من غير طرف** (٢٠ ديسمبر ٢٠٢٦): مسار التعديل كان ممكن يحفظ فاتورة بـparty_id
    * فاضي. الرقم ده من الجهاز، والإصلاح قرار مينا — الفحص ما بيغيّرش أي حاجة.
    */
+  // نفس قايمة الفواتير اللي الشاشة بتقراها للفحص ده (قراءة بس، مش عدّاد).
+  const invoicesQ = useQuery(invoicesQuery());
   const customersQ = useQuery(partiesQuery("customers"));
   const suppliersQ = useQuery(partiesQuery("suppliers"));
   const partyAudit = useMemo(
     () =>
-      auditInvoicesWithoutParty(deviceInvoicesAllQ.data ?? [], [
+      auditInvoicesWithoutParty(invoicesQ.data ?? [], [
         ...(customersQ.data ?? []),
         ...(suppliersQ.data ?? []),
       ]),
-    [deviceInvoicesAllQ.data, customersQ.data, suppliersQ.data],
+    [invoicesQ.data, customersQ.data, suppliersQ.data],
   );
   const commit = build.commit;
   const builtAt = buildTimeLabel(build);

@@ -1,5 +1,5 @@
 import { useRouter, type ErrorComponentProps } from "@tanstack/react-router";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail, userFacingDetail } from "@/lib/offline-errors";
 import { Button } from "@/components/ui/button";
 import { BottomNav } from "@/components/app/BottomNav";
@@ -48,6 +48,9 @@ export function RouteError({
    * مرة واحدة بس لكل خطأ (`resetKey`)، عشان ما تبقاش حلقة إعادة محاولة على خطأ حقيقي ثابت.
    */
   const resetRef = useRef<string>("");
+  const retriedRef = useRef<string>("");
+  const [retried, setRetried] = useState(0);
+  const [stillBroken, setStillBroken] = useState(false);
   useEffect(() => {
     if (loading || offline) return;
     const key = `${detail}`;
@@ -77,7 +80,9 @@ export function RouteError({
                 ? t(
                     "حصل خطأ في الشاشة دي — اضغط إعادة المحاولة. ولو فضل، ابعتلنا صورة الشاشة.",
                   )
-                : t("حصلت مشكلة في تحميل الصفحة — جرّب تاني.")}
+                : stillBroken
+                  ? t("لسه فيه مشكلة — إعادة المحاولة ما ظبطتهاش. جرّب «إعادة تحميل البرنامج».")
+                  : t("حصلت مشكلة في تحميل الصفحة — جرّب تاني.")}
         </p>
         {!loading && shown ? (
           <p
@@ -87,14 +92,32 @@ export function RouteError({
           </p>
         ) : null}
         <div className="mt-5 flex flex-wrap justify-center gap-2">
+          {/**
+            * **«إعادة المحاولة» بتعيد فعلًا، ولو فشلت تاني بتقول حاجة تانية** (٢٥ ديسمبر ٢٠٢٦، vc287).
+            *
+            * المراجع داس «إعادة المحاولة» في شاشة بحث الأصناف وما حصلش أي حاجة: `router.invalidate()`
+            * + `reset()` بيعيدوا الرسم، ولو الخطأ في الرسم نفسه بيرجع نفس الشاشة بالحرف — فالمستخدم
+            * بيدوس ويستنى ومفيش رد فعل. دلوقتي: محاولة تانية بتقرا البيانات من جديد، ولو رجع نفس
+            * الخطأ بنفس الرسالة بنقول «لسه فيه مشكلة» وبنعرض زرار إعادة تحميل البرنامج.
+            */}
           <Button
             onClick={() => {
+              const key = `${detail}`;
+              setRetried((n) => n + 1);
+              retriedRef.current = key;
               void router.invalidate();
               reset();
+              // لو الخطأ رجع بنفس الرسالة خلال ٤ ثواني، الشاشة هتقول إن فيه مشكلة لسه.
+              window.setTimeout(() => setStillBroken(retriedRef.current === key), 4000);
             }}
           >
             {t("إعادة المحاولة")}
           </Button>
+          {stillBroken && (
+            <Button variant="outline" onClick={() => window.location.reload()}>
+              {t("إعادة تحميل البرنامج")}
+            </Button>
+          )}
           <Button variant="outline" onClick={() => void router.navigate({ to: "/" })}>
             {t("الرئيسية")}
           </Button>
