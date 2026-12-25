@@ -122,8 +122,17 @@ function read(uid: string): Record<string, string> {
 
 /** الطلبية بقت فاتورة `invoiceId` — يتكتب على الجهاز فورًا. */
 export function markOrderDoneOnDevice(uid: string, orderId: string, invoiceId: string): void {
-  orderTrace("mark:called", { uid, orderId, invoiceId, key: orderDoneKeyOf(uid), skipped: !orderId || !invoiceId });
-  if (!orderId || !invoiceId) return;
+  /**
+   * **قيمة غير صالحة ما تتكتبش** (٢٥ ديسمبر ٢٠٢٦): القياس على vc302 لقى الخريطة فيها
+   * `{"<order>":"undefined"}` — `String(undefined)` اتكتبت كأنها رقم فاتورة، والقايمة بعدها تعاملت
+   * مع الطلبية على إنها «تمت» برقم فاتورة مش موجود. العلامة اللي كانت المفروض تحمي الطلبية بقت هي
+   * اللي تخبّيها. اللي مش رقم فاتورة حقيقي ما يتكتبش خالص — والطلبية تفضل ظاهرة.
+   */
+  const usable = String(invoiceId ?? "").trim();
+  const junk = !usable || usable === "undefined" || usable === "null" || usable === "NaN";
+  orderTrace("mark:called", { uid, orderId, invoiceId, key: orderDoneKeyOf(uid), skipped: !orderId || junk });
+  if (!orderId || junk) return;
+  invoiceId = usable;
   try {
     const map = read(uid);
     map[orderId] = invoiceId;
@@ -152,7 +161,13 @@ export function applyOrderDone<T extends Pick<Order, "id" | "status"> & { invoic
   });
   if (Object.keys(map).length === 0) return rows as T[];
   return rows.map((r) => {
-    const inv = map[String(r.id ?? "")];
+    const raw = map[String(r.id ?? "")];
+    /**
+     * **قيمة فاسدة ما تبقاش فلتر** (٢٥ ديسمبر ٢٠٢٦): صف في الخريطة قيمته `"undefined"` كان بيحوّل
+     * الطلبية لـ«تمت» برقم فاتورة مش موجود — والطلبية تختفي من التبويبات. الخريطة اللي فيها حالة
+     * غير صالحة ما تحكمش على الصف: الصف يفضل زي ما هو، ظاهر.
+     */
+    const inv = typeof raw === "string" && raw.trim() && raw !== "undefined" && raw !== "null" ? raw : null;
     if (!inv || r.invoice_id) return r;
     return { ...r, invoice_id: inv, status: "done" as T["status"] };
   });
