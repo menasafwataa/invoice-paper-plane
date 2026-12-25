@@ -2507,13 +2507,19 @@ async function restoreLocally(
     const exportedAt = (() => {
       const meta = (file["_meta"] ?? {}) as { exportedAt?: unknown; exported_at?: unknown; createdAt?: unknown };
       const pick = [meta.exportedAt, meta.exported_at, meta.createdAt].find((v) => typeof v === "string" && v) as string | undefined;
+      /**
+       * **النسخ القديمة كمان** (٢٥ ديسمبر ٢٠٢٦): النسخ اللي اتعملت قبل النهاردة ممكن تكون بلا وقت
+       * تصدير خالص. الصف بلا `created_at` بيختفي من أي قايمة بتترتب بالتاريخ — يعني السندات تفضل
+       * ناقصة لمينا لو استرجع نسخة قديمة. فالقيمة **دايمًا موجودة**: وقت التصدير، وإلا أقدم تاريخ
+       * ممكن (`1970`) — ظاهر في آخر القايمة، لكن **مش مختفي**.
+       */
       const raw = pick ?? "";
       return raw && !Number.isNaN(new Date(raw).getTime()) ? raw : null;
     })();
     const withKeys = (table: string, row: unknown): unknown => {
       if (!row || typeof row !== "object") return row;
       const r = { ...(row as Record<string, unknown>) };
-      if (!r["created_at"] && exportedAt) r["created_at"] = exportedAt;
+      if (!r["created_at"]) r["created_at"] = exportedAt ?? "1970-01-01T00:00:00.000Z";
       if (!("branch_id" in r)) r["branch_id"] = null;
       if (table === "payments" && !("number" in r)) r["number"] = null;
       return r;
