@@ -254,8 +254,11 @@ function PartiesBody() {
     branchId: COMPANY_WIDE_BRANCH,
     // **في الوضع المحلي العدّاد بيعدّ اللي على الجهاز** (٢٣ ديسمبر ٢٠٢٦، ٢٩٤): كان بياخد أرقام
     // السيرفر (صفر) فيقول «٠ فاتورة و٠ سند» والقايمة فيها صفوف.
-    invoicesRows: isLocalOnly() ? (savedRowCounts.data?.invoices ?? 0) : serverInvoiceRows,
-    paymentsRows: isLocalOnly() ? (savedRowCounts.data?.payments ?? 0) : serverPaymentRows,
+    // **`!mayPush()` مش `isLocalOnly()`** (٢٥ ديسمبر ٢٠٢٦، vc281): الوضع ممكن يكون `unknown` —
+    // و`isLocalOnly()` بترجّع false وقتها، فالعدّاد كان بياخد أرقام السيرفر وهي مش فيها المستندات
+    // اللي على الجهاز (ولا اللي في الطابور). نفس قاعدة الأرصدة: مالناش ندفع ⇒ نعدّ على الجهاز.
+    invoicesRows: !mayPush() ? (savedRowCounts.data?.invoices ?? 0) : serverInvoiceRows,
+    paymentsRows: !mayPush() ? (savedRowCounts.data?.payments ?? 0) : serverPaymentRows,
     savedRows: savedRowCounts.data,
     dataVersion: getCurrentDataVersion(),
   });

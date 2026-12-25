@@ -363,11 +363,12 @@ function PaymentsPageBody() {
     try {
       const outcome = await writeOrQueue({ op: "payment_delete", args: { id: p.id } });
       qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => x.id !== p.id));
-      if (outcome === "saved") {
-        // **مش بنستنى الإبطال** (٢٠ ديسمبر ٢٠٢٦): إعادة قراءة القوايم كانت بتسيب الزرار على «...».
-        void qc.invalidateQueries({ queryKey: ["payments"] });
-        refreshAfterMoneyChange(qc);
-      }
+      // **الحذف في الطابور بيمشي على نفس مسار الحفظ** (٢٥ ديسمبر ٢٠٢٦، vc281): كان بيتخطّى
+      // التحديث لما الحذف يتخزّن على الجهاز (`outcome === "queued"`)، فعدّاد المستندات في تذييل
+      // شاشة العملاء فضل «٤ سند» بعد ما السند اتشال والرصيد رجع — والعدّاد بيقرا من الجهاز،
+      // والجهاز اتغيّر. الأرقام بتتحدّث في الحالتين.
+      void qc.invalidateQueries({ queryKey: ["payments"] });
+      refreshAfterMoneyChange(qc);
       toast.success(outcome === "queued" ? t("اتحفظ على الجهاز وبيتبعت لوحده") : t("تم حذف السند"));
     } catch (e) {
       toast.error(e instanceof NotAllowedError ? t("مش مسموح بحذف السند ده — كلّم صاحب الحساب") : t("تعذر حذف السند"));

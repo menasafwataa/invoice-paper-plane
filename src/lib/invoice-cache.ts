@@ -479,6 +479,10 @@ export function refreshAfterMoneyChange(qc: QueryClient): void {
     "uncosted",
     "home_summary",
     "statement",
+    // **عدّادات المستندات** (٢٥ ديسمبر ٢٠٢٦، vc281): «١٢ فاتورة و٤ سند» فضل زي ما هو بعد حذف سند،
+    // لأن `doc_counts` و`saved-row-counts` مكانوش في قايمة الإبطال دي خالص.
+    "doc_counts",
+    "saved-row-counts",
   ]) {
     void qc.invalidateQueries({ queryKey: [key] });
   }
