@@ -1021,6 +1021,23 @@ export function downloadInvoicesInBackground(uid: string, onlyMine: string | nul
   return capped;
 }
 
+/**
+ * **قايمة الفواتير اللي الشاشة بتقراها — دالة واحدة** (٢٥ ديسمبر ٢٠٢٦): الجهاز + الطابور،
+ * بتوحيد المعرّف ومفتاح الحفظ. القايمة والعدّادات والرئيسية وصفحة الفاتورة كلهم بيقروا من هنا.
+ */
+export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
+  const local = uid ? await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined) : undefined;
+  const rows = Array.isArray(local) ? local : [];
+  if (!uid) return rows;
+  let queued: Invoice[] = [];
+  try {
+    queued = pendingAsInvoices(readQueue(uid)) as unknown as Invoice[];
+  } catch {
+    queued = [];
+  }
+  return withPendingRows(rows, queued);
+}
+
 export const invoicesQuery = () =>
   queryOptions({
 
@@ -2322,7 +2339,16 @@ export const docCountsQuery = () =>
      * لسه ما نزلتش بتظهر في شريط التنزيل، مش في العدّاد.
      */
     queryFn: async () => {
-      const [invoices, payments] = await Promise.all([readAll("invoices"), readAll("payments")]);
+      /**
+       * **نفس مصدر القايمة بالحرف** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: القايمة تعرض فاتورتين و
+       * `doc_counts` يقول ٠، والرئيسية `{}`). العدّاد كان بيقرا `readAll` — وده مسار تالت غير
+       * `invoicesQuery` وغير `local-db`. القاعدة: رقم واحد، دالة واحدة.
+       */
+      const uid = storedUserId() ?? "";
+      const [invoices, payments] = await Promise.all([
+        invoicesForScreen(uid).catch(() => readAll("invoices").catch(() => [])),
+        readAll("payments").catch(() => []),
+      ]);
       return { invoices: invoices.length, payments: payments.length } as DocCounts;
     },
     staleTime: 60_000,
