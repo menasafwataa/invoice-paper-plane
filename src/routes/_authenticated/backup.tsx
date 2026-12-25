@@ -921,7 +921,7 @@ function BackupPageBody() {
         */}
       {coverage && isLocalOnly() && (
         <div className="mb-3 rounded-xl border border-success/50 bg-success/10 p-3" role="status">
-          <p className="text-xs font-bold text-success">{t("النسخة بتشمل كل بيانات الجهاز")}</p>
+          <p className="text-xs font-bold text-success">{t("النسخة بتشمل بياناتك الأساسية — ولو فيه حاجة ناقصة هتشوفها قبل ما ترجّع")}</p>
         </div>
       )}
       {coverage && !isLocalOnly() && (
@@ -1312,7 +1312,9 @@ function BackupPageBody() {
 
         {cloudMissing && (
           <p className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-xs font-semibold text-warning-deep-foreground">
-            {t("نسخ الحساب مش ظاهرة دلوقتي — اللي فوق دي نسخ الجهاز بس. افتح الشاشة وانت متصل عشان تشوفهم.")}
+            {isLocalOnly()
+              ? t("نسخ الحساب مش متاحة في الوضع المحلي — اللي فوق دي نسخ الجهاز.")
+              : t("نسخ الحساب مش ظاهرة دلوقتي — اللي فوق دي نسخ الجهاز بس. افتح الشاشة وانت متصل عشان تشوفهم.")}
           </p>
         )}
 
