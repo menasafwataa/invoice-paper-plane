@@ -12,6 +12,7 @@ import { queuedCountMovements, queuedTransferMovements } from "@/lib/local-ledge
 import { activeCompanyId } from "@/lib/scope";
 import { isLocalOnly } from "@/lib/local-only";
 import { assignVoucherNumbers, mergeVoucherNumbers, readVoucherNumbers, voucherNumberOf } from "@/lib/voucher-numbers";
+import { displayInvoiceNumber } from "@/lib/invoice-numbers";
 import { applySavedStockAfterCounts } from "@/lib/stock-onhand";
 import { countTimesOf } from "@/lib/stock-count-times";
 import { deriveInvoiceMovements } from "@/lib/stock-movements-derive";
@@ -378,6 +379,15 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
         return local;
       }
     }
+  }
+  /**
+   * **الفواتير من نفس مصدر الشاشات، وبرقمها المعروض** (٢٥ ديسمبر ٢٠٢٦): الملف كان بيطلع
+   * `L-CR-00004` والشاشة `00004`. `readAll("invoices")` بترجّع المحفوظ + الطابور، والرقم بيمر على
+   * `displayInvoiceNumber` — نفس الشكل اللي المستخدم شافه، فالاسترجاع يرجّع مستندات بأرقامها.
+   */
+  if (table === "invoices") {
+    const local = (await import("./read-all").then((m) => m.readAll("invoices")).catch(() => [])) as Array<Record<string, unknown>>;
+    if (local.length) return local.map((row) => ({ ...row, number: displayInvoiceNumber(row["number"] as string | null) }));
   }
   if (table === "invoice_items") {
     /**

@@ -66,6 +66,19 @@ export function formatInvoiceNumber(type: InvoiceType, seq: number, repCode?: st
   return `${repCode ? `${repCode}-` : ""}${PREFIX[type] ?? "PR"}-${digits.padStart(Math.max(5, digits.length), "0")}`;
 }
 
+/**
+ * **الرقم اللي المستخدم بيشوفه** (٢٥ ديسمبر ٢٠٢٦): على الجهاز الرقم بيبدأ بـ`L-CS-`/`L-CR-` لحد ما
+ * السيرفر يدّي الرقم الحقيقي. النسخة الاحتياطية كانت بتصدّر `L-CR-00004` والشاشة بتوري `00004` —
+ * رقمين لنفس المستند، والاسترجاع بيرجّع مستندات بأرقام غير اللي المالك شافها. الدالة دي هي المصدر
+ * الواحد للشكل المعروض، والنسخة بتستخدمها زي الشاشة.
+ */
+export function displayInvoiceNumber(number: string | null | undefined): string | null {
+  const raw = String(number ?? "").trim();
+  if (!raw) return null;
+  const local = raw.match(/^L-[A-Za-z]{2}-(.+)$/);
+  return local ? local[1] : raw;
+}
+
 function store(): Storage | null {
   try {
     return typeof localStorage !== "undefined" ? localStorage : null;
