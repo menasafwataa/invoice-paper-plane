@@ -333,7 +333,13 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
     // **الشركة مع الفاتورة**: فاتورة اتعملت في شركة «أ» أوفلاين واتتبعت بعد التبديل لـ«ب» كانت
     // تتكتب على «ب»، لأن السيرفر بياخد الشركة من الجلسة وقت الإرسال (١٨ ديسمبر ٢٠٢٦).
     ...(activeCompanyId() ? { companyId: activeCompanyId() as string } : {}),
-    invoice,
+    /**
+     * **الفاتورة المحلية ليها مالك** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: صف 00006 في المخزن **مفيش فيه
+     * `created_by` خالص**). `rowVisibleToRep` بترجّع `false` لأي صف بلا مالك لما فلترة المندوب شغالة،
+     * وعلى جهاز نضيف الدور لسه مش معروف فبتفضل شغالة ⇒ الفاتورة مسجلة والرئيسية ما بتحسبهاش وبيع
+     * اليوم ناقص. اللي بيحفظ هو صاحب الجهاز، فالصف ليه.
+     */
+    invoice: { ...invoice, created_by: (invoice as { created_by?: string | null }).created_by ?? userId } as typeof invoice,
     items,
     attempts: 0,
     ...(orderId ? { orderId } : {}),
@@ -499,7 +505,13 @@ export function enqueueInvoiceUpdate(
     ...(updatedAt ? { updatedAt } : {}),
     ...(number ? { number } : {}),
     ...(date ? { date } : {}),
-    invoice,
+    /**
+     * **الفاتورة المحلية ليها مالك** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: صف 00006 في المخزن **مفيش فيه
+     * `created_by` خالص**). `rowVisibleToRep` بترجّع `false` لأي صف بلا مالك لما فلترة المندوب شغالة،
+     * وعلى جهاز نضيف الدور لسه مش معروف فبتفضل شغالة ⇒ الفاتورة مسجلة والرئيسية ما بتحسبهاش وبيع
+     * اليوم ناقص. اللي بيحفظ هو صاحب الجهاز، فالصف ليه.
+     */
+    invoice: { ...invoice, created_by: (invoice as { created_by?: string | null }).created_by ?? userId } as typeof invoice,
     items,
     attempts: 0,
     ...(paidParts === undefined ? {} : { paidParts }),

@@ -309,6 +309,22 @@ export async function adoptSavedInvoice(
  */
 export async function rememberLocalInvoice(userId: string, row: Invoice): Promise<void> {
   if (!userId || !row?.id) return;
+  /**
+   * **نسخة الفاتورة نفسها تتكتب هنا كمان** (٢٥ ديسمبر ٢٥ ٢٠٢٦، قياس المراجع: عدد مفاتيح
+   * `…|invoice:<id>` للشركة الحالية **صفر** ⇒ صفحة الفاتورة تقول «مش موجودة على الجهاز»).
+   *
+   * `invoice:<id>` كان بيتكتب من `adoptSavedInvoice` بس، وهي بتتنادى في مسار رد السيرفر. في الوضع
+   * المحلي مفيش رد، فالمفتاح عمره ما اتكتب. القوايم كانت بتتكتب (عشان كده الفاتورة تبان في
+   * القايمة) والفاتورة نفسها لأ. الكتابة هنا سريعة: صف واحد بمفتاحه.
+   */
+  // نفس الحكاية: الصف اللي بيتكتب على الجهاز لازم يكون له مالك.
+  const owned = { ...row, created_by: (row as { created_by?: string | null }).created_by ?? userId } as Invoice;
+  row = owned;
+  const key = `invoice:${row.id}`;
+  const already = await readOfflineEntry<Invoice>(key, userId).catch(() => undefined);
+  if (!already || JSON.stringify(already) !== JSON.stringify(row)) {
+    await writeOfflineEntry(userId, key, { data: row, savedAt: Date.now() }).catch(() => undefined);
+  }
   const queued = pendingListRows.get(userId) ?? new Map<string, Invoice>();
   queued.set(row.id, row);
   pendingListRows.set(userId, queued);

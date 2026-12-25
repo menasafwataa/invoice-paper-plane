@@ -1270,15 +1270,25 @@ async function readEntryAcrossScopes<T>(name: string, userId: string): Promise<T
    * قراءة هي نفس الاسم تحت أي معرّف محلي تاني — والصف بيتنسخ للمعرّف الحالي أول ما يتلاقى.
    * الشرط: المعرّف الحالي نفسه محلي. حساب سيرفر ما بيقراش ملف محلي.
    */
-  if (!userId.startsWith("local-")) return undefined;
+  /**
+   * **آخر محاولة: نفس الاسم تحت أي سكوب لنفس المستخدم، وأي معرّف محلي على الجهاز** (٢٥ ديسمبر
+   * ٢٠٢٦، قياس المراجع: عدد مفاتيح `…|invoice:<id>` للشركة الحالية **صفر**، وشركة تانية على نفس
+   * الجهاز عندها عشرات ⇒ صفحة الفاتورة تقول «مش موجودة على الجهاز»).
+   *
+   * السكوبات المعروفة (`none` + `scope-branches-v1` + مفاتيح localStorage) مش كلها: الشركة اللي
+   * اتكتبت فيها الفاتورة ممكن تكون اتشالت من السجل. المفتاح نفسه هو الدليل، فبندوّر في مفاتيح
+   * المستخدم كلها. المعرّفات `local-*` التانية برضه مقبولة: كلها ملفات على نفس الجهاز.
+   */
   const otherLocal = (owner: string) => owner.startsWith("local-") && owner !== userId;
+  const sameUser = (owner: string) => owner === userId;
   const suffix = `|${name}`;
   if (db) {
     const all = await entryKeys(db, `${VERSION}:u:`);
     for (const k of all) {
       if (!k.endsWith(suffix)) continue;
       const rest = k.slice(`${VERSION}:u:`.length);
-      if (!otherLocal(rest.slice(0, rest.indexOf(":")))) continue;
+      const owner = rest.slice(0, rest.indexOf(":"));
+      if (!sameUser(owner) && !(userId.startsWith("local-") && otherLocal(owner))) continue;
       const entry = await entryGet(db, k);
       const data = entry && "data" in entry ? entry.data : undefined;
       if (isEmpty(data)) {

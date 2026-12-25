@@ -79,8 +79,16 @@ export function formatInvoiceNumber(type: InvoiceType, seq: number, repCode?: st
 export function displayInvoiceNumber(number: string | null | undefined): string | null {
   const raw = String(number ?? "").trim();
   if (!raw) return null;
-  const local = raw.match(/^L-[A-Za-z]{2}-(.+)$/);
-  return local ? local[1] : raw;
+  /**
+   * **الرقم المؤقت بيفضل متعلّم** (٢٥ ديسمبر ٢٥ ٢٠٢٦، قياس المراجع: فاتورتين على نفس الجهاز
+   * طلعوا **00005** الاتنين). الشاشة كانت بتشيل البادئة `L-CS-` وتوري آخر ٥ أرقام، فالرقم المحلي
+   * المؤقت (`L-CS-00005`) يبان زي رقم حقيقي جاي من جهاز تاني (`00005`) — تصادم في العرض مش في
+   * التخزين، ومينا بيشوف رقمين لنفس المستند.
+   *
+   * القاعدة: الرقم المحلي بيتعرض ببادئته (`L-CS-00005`) لحد ما يتزامن وياخد رقم السيرفر. الرقم
+   * الحقيقي زي ما هو.
+   */
+  return raw;
 }
 
 function store(): Storage | null {
