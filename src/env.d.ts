@@ -18,3 +18,5 @@ interface ImportMetaEnv {
 declare const __APK_SPA__: boolean | undefined;
 /** علامة البناء: رقم النسخة + أول ٧ حروف من هاش الكوميت. بتتحقن وقت البناء. */
 declare const __BUILD__: string | undefined;
+/** وقت البناء بالـISO، بيتحقق من `vite.config.ts` — مش من متغيرات البيئة. */
+declare const __BUILD_TIME__: string | undefined;

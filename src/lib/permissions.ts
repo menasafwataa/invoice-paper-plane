@@ -132,18 +132,13 @@ export function permissionLabel(key: string): string {
  * `user_permissions` بيغلب الاتنين — الترتيب ده هو نفسه اللي في `can()`.
  */
 export function permissionDefault(role: Role, key: PermissionKey): boolean {
-  if (role === "owner") return true;
-  // **فواتير المناديب التانيين مقفولة كمان** (٢٥ ديسمبر ٢٠٢٦، قاعدة مينا: «المندوب يشوف فواتيره هو
-  // وتقاريره هو بس»). نفس القاعدة في `permissions-device.ts` — الاتنين لازم يتغيّروا مع بعض.
-  if (
-    role === "rep" &&
-    (key === "suppliers" ||
-      key === "purchase_cost" ||
-      key === "purchase_invoices" ||
-      key === "other_reps_invoices")
-  )
-    return false;
-  return true;
+  /**
+   * **مصدر واحد للافتراضي** (٢٥ ديسمبر ٢٠٢٦): كان فيه نسختين من الدالة دي — واحدة هنا وواحدة في
+   * `permissions-device.ts` — وكل واحدة بتقرا من مكان. ده نفس عيب «مصدرين لنفس الرقم»: تعدّل واحدة
+   * وتنسى التانية، فالشاشة تقول حاجة والقفل يقول حاجة. القاعدة بقت في `permissions-device.ts` بس،
+   * والدالة دي بتفوّض لها.
+   */
+  return devicePermissionDefault(role, key);
 }
 
 /** خريطة كاملة (٢٠ مفتاح) بقيمة واحدة لكل مفتاح — اللي الشاشة بتشتغل عليه. */

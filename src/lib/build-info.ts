@@ -27,7 +27,13 @@ export function buildInfo(): BuildInfo {
    * حتى لما المتغيّر متمرّر للبناء. اتقاس على vc288: «1.9.288 (51c8de9c)» وتحتها «dev».
    */
   const commit = String(import.meta.env.VITE_COMMIT ?? "").trim();
-  const stamp = String(import.meta.env.VITE_BUILD_TIME ?? "").trim();
+  /**
+   * **وقت البناء من `__BUILD_TIME__`** (٢٥ ديسمبر ٢٠٢٦): `VITE_BUILD_TIME` ما بيوصلش لـ`import.meta.env`
+   * في بناء الويب، فالشاشة قالت «dev» على تلات بناءات ورا بعض. القيمة بقت تُحقن من `vite.config.ts`
+   * وقت البناء نفسه، والمتغير القديم بيفضل احتياطيًا لبناء الـAPK.
+   */
+  const injected = typeof __BUILD_TIME__ !== "undefined" ? String(__BUILD_TIME__) : "";
+  const stamp = (injected || String(import.meta.env.VITE_BUILD_TIME ?? "")).trim();
   return { commit, builtAt: stamp ? Date.parse(stamp) : NaN };
 }
 

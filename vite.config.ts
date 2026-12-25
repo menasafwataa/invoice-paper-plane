@@ -45,10 +45,20 @@ export default defineConfig({
     ...(apk ? { spa: { enabled: true } } : {}),
   },
   vite: {
-    define: { __BUILD__: JSON.stringify(buildStamp()) },
+    /**
+     * **وقت البناء بيتحقق هنا، مش من `import.meta.env`** (٢٥ ديسمبر ٢٠٢٦): الشاشة كانت بتقول
+     * «وقت البناء: dev» على ١.٩.٢٨٧/٢٨٨/٢٨٩ — المتغير `VITE_BUILD_TIME` ما بيوصلش لـ`import.meta.env`
+     * في البناء ده، والقراءة بترجع undefined. القيمة هنا بتتحسب وقت البناء نفسه، فمفيش حالة «مش موجودة».
+     */
+    define: {
+      __BUILD__: JSON.stringify(buildStamp()),
+      __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    },
     // `__APK_SPA__` بيوصّل للكود إن ده بناء SPA (الـAPK)، فالصفحة المحفوظة تبقى القالب بس من غير
     // محتوى متعمول لمسار. الموقع المنشور (من غير APK_BUILD) ما بيتغيّرش.
-    ...(apk ? { define: { __APK_SPA__: "true", __BUILD__: JSON.stringify(buildStamp()) } } : {}),
+    ...(apk
+      ? { define: { __APK_SPA__: "true", __BUILD__: JSON.stringify(buildStamp()), __BUILD_TIME__: JSON.stringify(new Date().toISOString()) } }
+      : {}),
     // React وreact-dom في chunk واحد باسم ثابت، مش مدفونين في chunk الترجمة (٢٠ ديسمبر ٢٠٢٦).
     // كان React بيتجمّع جوه `i18n-*.js`، فأي خليط من كاش قديم بيدّي نسختين React وقت التشغيل.
     build: {
