@@ -3088,6 +3088,30 @@ export const settingsQuery = () =>
  * فيه شركتين: حفظ اسم لشركة «أ» أوفلاين، وتبديل لـ«ب» قبل ما يتبعت ⇒ **اسم «ب» بقى اسم «أ»**،
  * و«أ» ما استلمتش، والطابور اتمسح (١٨ ديسمبر ٢٠٢٦).
  */
+/**
+ * **مرآة الإعدادات على قاعدة الجهاز** (٢٥ ديسمبر ٢٠٢٦، قياس مينا: تغيير العملة لـ«ر.س» → «تم الحفظ»
+ * → بعد الريلود رجعت «ج.م»، وسطر `["settings","none"]` لسه `currency: "ج.م"` و`user_id: ""`).
+ *
+ * الإعدادات كانت بتتكتب على الجهاز **جوه `saveSettings` بس**، وشاشة الإعدادات ما بتناديش
+ * `saveSettings` أصلًا — بتنادي `queueSettings` (باتش معلّق في `localStorage`) و`flushSettings`
+ * (السيرفر). في الوضع المحلي مفيش سيرفر ⇒ التغيير عمره ما وصل القاعدة. الدالة دي هي المكان الواحد
+ * اللي بيكتب السطر، وبتتنادى من الاتنين.
+ */
+export async function mirrorSettingsOnDevice(
+  userId: string,
+  patch: Partial<Omit<AppSettings, "user_id">>,
+): Promise<boolean> {
+  if (!userId) return false;
+  try {
+    const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", userId).catch(() => undefined);
+    const base = saved && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
+    await writeOfflineEntry(userId, "settings", { data: { ...base, ...patch, user_id: userId }, savedAt: Date.now() });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>, companyId?: string | null) {
   guardCommand("settings");
   // The stored session answers with no connection; asking the server for the user is a round trip
@@ -3108,21 +3132,7 @@ export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>,
     else userPatch[k] = v;
   }
 
-  /**
-   * **الكتابة على الجهاز الأول** (٢٥ ديسمبر ٢٠٢٦، قياس مينا: تغيير العملة لـ«ر.س» → «تم الحفظ» →
-   * بعد الريلود رجعت «ج.م»، وسطر `["settings","none"]` لسه `currency: "ج.م"` و`user_id: ""`).
-   *
-   * المرآة كانت بعد نداءات السيرفر، وفي الوضع المحلي أول نداء بيرمي (`app_settings` مش موجود) —
-   * فالتغيير عمره ما وصل التخزين. الكتابة على القاعدة المحلية بقت قبل السيرفر: الإعدادات ملك الجهاز،
-   * والسيرفر بياخدها بعده لو فيه اتصال.
-   */
-  try {
-    const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", uid).catch(() => undefined);
-    const base = saved && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
-    await writeOfflineEntry(uid, "settings", { data: { ...base, ...patch, user_id: uid }, savedAt: Date.now() });
-  } catch {
-    /* المرآة لو فشلت مش هتمنع الحفظ على السيرفر — بس في الوضع المحلي هي الحفظ نفسه */
-  }
+  await mirrorSettingsOnDevice(uid, patch);
 
   if (Object.keys(userPatch).length > 0) {
     // fromAny: logo_path is newer than the generated Database types.

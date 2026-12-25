@@ -189,3 +189,28 @@ describe("an app signed with a foreign key is recognised", () => {
     expect(signatureAccepted("AA:BB:CC")).toBe(false);
   });
 });
+
+/**
+ * **«التفعيل يعيش مع التحديث»** (٢٥ ديسمبر ٢٠٢٦، قرار مينا).
+ *
+ * الحالة اللي بتضيّع الترخيص: التفعيل بيحصل وبصمة الجهاز من الـWebView (`web:…`) لأن بلجن البصمة ما
+ * ردّش، وبعد تحديث البلجن بيرد فالبصمة بقت `android:…`. التحقق كان بياخد البصمة الحالية ⇒ الكود
+ * ما يتحققش أبدًا ⇒ العميل يفضل مقفول للأبد (ومفتاح الأكواد ضايع). القاعدة: التحقق بياخد البصمة
+ * **المخزّنة مع الترخيص**، والبصمة الحالية بتتستخدم بس لكود جديد.
+ */
+describe("الترخيص بيعيش مع التحديث", () => {
+  it("اتفعّل ببصمة web وبعدها البصمة بقت android — لسه مدفوع", async () => {
+    installPhone(GOOD);
+    const activationFp = "ABCDE-12345"; // بصمة وقت التفعيل (من الـWebView)
+    const code = generateCode("201227525066", "2027-12-05", activationFp);
+    saveLicense({ code, expires: "2027-12-05", phone: "201227525066", device: activationFp, device_source: "stored" });
+
+    // بعد التحديث: بصمة أندرويد الحقيقية مختلفة تمامًا عن اللي الكود اتوقّع عليها.
+    expect(await deviceFingerprint()).not.toBe(activationFp);
+
+    expect(await verifyStoredLicense()).toBe(true);
+    expect(isPaid()).toBe(true);
+    expect(licenseProblem()).toBeNull();
+    expect(savedLicense()?.device).toBe(activationFp);
+  });
+});

@@ -122,6 +122,13 @@ export interface License {
   phone: string;
   /** بصمة الجهاز اللي الكود مقفول عليها. */
   device: string;
+  /**
+   * **مصدر البصمة وقت التفعيل** (٢٥ ديسمبر ٢٠٢٦): `native` = من أندرويد نفسه، `stored` = من
+   * الـWebView (بلجن البصمة ما ردّش). بيحدد هل المقارنة بالبصمة الحالية دليل على جهاز تاني ولا لأ:
+   * لو التفعيل اتعمل ببصمة `stored`، اختلافها بعد التحديث مش دليل على نقل الترخيص.
+   * السجلات القديمة (من غير الحقل) بتتعامل `stored` — عشان ما تقفلش عميل دافع.
+   */
+  device_source?: "native" | "stored";
 }
 
 const B32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // من غير 0/O/1/I عشان الكود يتقرأ بالتليفون
@@ -275,9 +282,18 @@ export function setPublicKeyForTests(b64: string | null): void {
 export async function verifyCodeWith(
   raw: string,
   publicKeyB64: string,
+  /**
+   * **البصمة اللي الكود اتوقّع عليها** (٢٥ ديسمبر ٢٠٢٦، قرار مينا: «التفعيل يعيش مع التحديث»).
+   *
+   * التحقق وقت الفتح كان بياخد بصمة الجهاز **الحالية**؛ ولو البصمة اتغيّرت مرة (تفعيل على نسخة
+   * بلجن البصمة فيها ما بيردش ⇒ `web:…`، وبعد التحديث بقى `android:…`) الكود ما بيتحققش أبدًا
+   * والعميل يفضل مقفول للأبد — ومفتاح الأكواد ضايع فمفيش كود بديل. البصمة الحالية بتتستخدم **بس**
+   * لما كود جديد بيتدخل أول مرة؛ بعد كده التحقق بياخد البصمة المخزّنة مع الترخيص.
+   */
+  deviceOverride?: string | null,
 ): Promise<{ ok: true; license: License } | { ok: false; reason: string }> {
   const code = normalizeCode(raw);
-  const device = await deviceFingerprint();
+  const device = deviceOverride || (await deviceFingerprint());
   if (!code) return { ok: false, reason: "اكتب الكود الأول." };
   const parts = code.split(".");
   if (parts.length === 3)
@@ -443,7 +459,9 @@ export function featureUnlocked(feature: PaidFeature): boolean {
 }
 
 export function saveLicense(lic: License): void {
-  const raw = JSON.stringify(lic);
+  // المصدر بيتسجل مع الترخيص أول مرة، وبيفضل زي ما هو بعد كده (إعادة الكتابة ما تغيّرش تاريخ التفعيل).
+  const record: License = { ...lic, device_source: lic.device_source ?? (lastFingerprintSource() === "native" ? "native" : "stored") };
+  const raw = JSON.stringify(record);
   try {
     localStorage.setItem(STORE_KEY, raw);
   } catch {
@@ -601,7 +619,21 @@ export async function verifyStoredLicense(): Promise<boolean> {
     return false;
   }
   // ٢) الكود: التوقيع والبصمة والتاريخ — نفس تحقق شاشة التفعيل بالحرف.
-  const checked = await verifyCode(stored.code);
+  /**
+   * التحقق بالبصمة اللي الكود اتوقّع عليها (شوف `verifyCodeWith`)، **إلا** لما البصمة الحالية
+   * والبصمة المخزّنة الاتنين من أندرويد نفسه — ساعتها الاختلاف دليل حقيقي على جهاز تاني (ترخيص
+   * اتحوّل من موبايل لموبايل)، وبنقفل زي الأول.
+   */
+  /**
+   * البصمة الحالية بتتقرا الأول (وبتحدد مصدرها)، وبعدها القرار:
+   * - **ترقية بصمة** (التفعيل كان ببصمة الـWebView والنهارده أندرويد بيرد) ⇒ نتحقق بالبصمة المخزّنة،
+   *   وإلا العميل الدافع يفضل مقفول للأبد ومفتاح الأكواد ضايع.
+   * - **أي حالة تانية** ⇒ التحقق بالبصمة الحالية زي الأول، فالترخيص اللي اتنقل من موبايل لموبايل
+   *   بيتقفل.
+   */
+  const currentFp = await deviceFingerprint();
+  const migrating = lastFingerprintSource() === "native" && (stored.device_source ?? "stored") !== "native";
+  const checked = await verifyCodeWith(stored.code, publicKeyInUse, migrating ? stored.device : currentFp);
   if (!checked.ok) {
     // موبايل رفض يدّي رقمه، فالبصمة جت من الـWebView ومش دليل على جهاز تاني: بنسيب الترخيص
     // زي ما هو بدل ما نقفل تفعيل مدفوع على شك. القفل بيحصل لما البصمة تكون من أندرويد نفسه.
