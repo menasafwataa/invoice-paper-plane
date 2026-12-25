@@ -482,8 +482,10 @@ function OrdersBody() {
                   </DropdownMenuContent>
                 </DropdownMenu>
               ) : null}
-              <Button size="icon" variant="ghost" className="size-8 text-destructive-deep" aria-label={t("حذف")} title={t("حذف")} onClick={() => void remove(o)}>
-                <Trash2 className="size-4" />
+              {/* **الحذف بالنص مش أيقونة صامتة** (٢٥ ديسمبر ٢٠٢٦، مينا): أيقونة سلة جنب «تعديل»
+                  و«حوّلها فاتورة» محدش بيلاقيها. */}
+              <Button size="sm" variant="ghost" className="h-8 gap-1 text-destructive-deep" onClick={() => void remove(o)}>
+                <Trash2 className="size-3.5" /> {t("حذف")}
               </Button>
             </div>
           </div>
