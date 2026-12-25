@@ -440,7 +440,16 @@ async function hydrateDeviceActivation(): Promise<void> {
   try {
     const fp = currentDeviceFp ?? (await deviceFingerprint());
     currentDeviceFp = fp;
-    const hit = DEVICE_ACTIVATIONS.find((a) => a.device === fp);
+    /**
+     * **المطابقة بعد تجريد أي بادئة** (٢٥ ديسمبر ٢٠٢٦، بعد ما مينا ثبّت vc351 وفضل بيطلب كود).
+     *
+     * الشاشة بتعرض البصمة بلا بادئة، لكن فيه مسارات بتحمل الهوية بصيغة `android:…` أو `web:…`
+     * (زي اللي كانت بتخلي الترخيص يتمسح لما البصمة تتغيّر). فالمقارنة بتشيل أي بادئة قبل `:`،
+     * وبتشيل الشرطة والمسافات، وتقارن حروف كبيرة — يعني نفس البصمة بأي صيغة بتتطابق.
+     */
+    const norm = (v: string) =>
+      String(v).split(":").pop()!.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    const hit = DEVICE_ACTIVATIONS.find((a) => norm(a.device) === norm(fp));
     if (!hit) {
       deviceLicense = null;
       return;
@@ -483,6 +492,12 @@ export function activeLicense(): License | null {
  * الكود حتى مع مشكلة ساعة — يعني القفل ما كانش بيمنع حاجة.
  */
 export function isPaid(): boolean {
+  /**
+   * **تفعيل الجهاز المثبّت بيكسب أي مشكلة** (٢٥ ديسمبر ٢٠٢٦): القايمة مكتوبة جوه الكود بقرار من
+   * صاحب البرنامج، فمفيش معنى إن `problem` (بصمة قديمة/بناء غريب/ساعة) يقفل جهاز متفعّل صريح.
+   * من غير السطر ده، مينا ثبّت vc351 وفضل بيطلب كود لأن `problem` كان متسجّل من ترخيص قديم.
+   */
+  if (deviceLicense) return true;
   return problem === null && activeLicense() !== null;
 }
 

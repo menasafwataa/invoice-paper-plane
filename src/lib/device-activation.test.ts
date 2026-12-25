@@ -30,6 +30,15 @@ describe("قايمة تفعيل الأجهزة", () => {
     expect(isPaid()).toBe(true);
   });
 
+  it("نفس البصمة ببادئة المنصة (android: / web:) ⇒ مدفوع برضه", async () => {
+    for (const fp of ["android:WN5M7-PZR5A", "web:WN5M7-PZR5A", "wn5m7pzr5a", "WN5M7 PZR5A"]) {
+      setDeviceFingerprintForTests(fp);
+      await hydrateLicense();
+      expect(activeLicense()?.expires).toBe("2027-12-05");
+      expect(isPaid()).toBe(true);
+    }
+  });
+
   it("بصمة تانية ⇒ مجاني", async () => {
     setDeviceFingerprintForTests("ZZZZZ-99999");
     await hydrateLicense();
