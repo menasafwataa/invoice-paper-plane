@@ -2069,8 +2069,28 @@ export async function renderDocImage(inner: string, size?: { pixelRatio?: number
      * ما ردّتش أو الخط علّق — والحالة كانت بتفضل على التوست للأبد. الاتنين بقى لهم سقف: الملف
      * بيتولد باللي وصل، والمستخدم بياخد ورقته.
      */
-    await Promise.race([inlineImages(page).catch(() => undefined), new Promise((r) => setTimeout(r, 6000))]);
-    await Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => setTimeout(r, 3000))]);
+    const slow = async (work: Promise<unknown>, ms: number, what: string): Promise<void> => {
+      let done = false;
+      await Promise.race([
+        work.catch(() => undefined),
+        new Promise((r) =>
+          setTimeout(() => {
+            if (done) return;
+            /**
+             * **السقف بيتسجّل، مش بيمرّ ساكت** (٢٦ ديسمبر ٢٠٢٦، قرار الوالد): لو الصور أو الخطوط
+             * ما وصلوش في الوقت، الملف بيطلع باللي وصل — وبنكتب في سجل الأخطاء عشان نعرف لو ده
+             * بيتكرر على أجهزة المستخدمين.
+             */
+            void import("./boundary-log").then((m) => m.logBoundaryError(new Error(`PDF: ${what} لم توصل في ${ms}ms`), "pdf-render")).catch(() => undefined);
+            r(undefined);
+          }, ms),
+        ),
+      ]).finally(() => {
+        done = true;
+      });
+    };
+    await slow(inlineImages(page), 6000, "الصور");
+    await slow(document.fonts?.ready ?? Promise.resolve(), 3000, "الخطوط");
     await waitForImages(page);
     // The sheet is the paper: if the drawing still needs more room than the paper gives it, the paper
     // grows for the shot. In RTL an overflow runs off the LEFT edge, outside the captured frame, so
@@ -2150,8 +2170,28 @@ export async function renderDocCanvas(inner: string, widthPx: number, cssWidthPx
      * ما ردّتش أو الخط علّق — والحالة كانت بتفضل على التوست للأبد. الاتنين بقى لهم سقف: الملف
      * بيتولد باللي وصل، والمستخدم بياخد ورقته.
      */
-    await Promise.race([inlineImages(page).catch(() => undefined), new Promise((r) => setTimeout(r, 6000))]);
-    await Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => setTimeout(r, 3000))]);
+    const slow = async (work: Promise<unknown>, ms: number, what: string): Promise<void> => {
+      let done = false;
+      await Promise.race([
+        work.catch(() => undefined),
+        new Promise((r) =>
+          setTimeout(() => {
+            if (done) return;
+            /**
+             * **السقف بيتسجّل، مش بيمرّ ساكت** (٢٦ ديسمبر ٢٠٢٦، قرار الوالد): لو الصور أو الخطوط
+             * ما وصلوش في الوقت، الملف بيطلع باللي وصل — وبنكتب في سجل الأخطاء عشان نعرف لو ده
+             * بيتكرر على أجهزة المستخدمين.
+             */
+            void import("./boundary-log").then((m) => m.logBoundaryError(new Error(`PDF: ${what} لم توصل في ${ms}ms`), "pdf-render")).catch(() => undefined);
+            r(undefined);
+          }, ms),
+        ),
+      ]).finally(() => {
+        done = true;
+      });
+    };
+    await slow(inlineImages(page), 6000, "الصور");
+    await slow(document.fonts?.ready ?? Promise.resolve(), 3000, "الخطوط");
     await waitForImages(page);
     const opts = { pixelRatio: ratio, backgroundColor: "#ffffff", width: cssWidthPx, height: page.scrollHeight };
     // One capture, not two: a receipt is a tall page and every capture is a full repaint, which is
