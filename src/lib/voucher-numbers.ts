@@ -40,6 +40,27 @@ function store(): Storage | null {
   }
 }
 
+/** رقم التسلسل جوه الرقم المطبوع: «RC-00042» ⇒ 42. */
+export function voucherSeqOf(number: string | null | undefined): number {
+  const m = /(\d+)\s*$/.exec(String(number ?? "").trim());
+  return m ? Number(m[1]) : 0;
+}
+
+/**
+ * **العدّاد ما ينزلش تحت أعلى رقم موجود أبدًا** (٢٥ ديسمبر ٢٠٢٦): بعد استرجاع نسخة، السندات بتيجي
+ * بأرقامها (RC-00001 · RC-00002) والخزنة فاضية، فالعدّاد يبدأ من صفر — وأول سند جديد بياخد
+ * **RC-00001**، رقم مطبوع على ورقة قبل كده. القياس: بعد الاسترجاع طلع سند جديد بـRC-00001 وفيه
+ * سند قديم بنفس الرقم. القاعدة: العدّاد بيترفع لأعلى رقم موجود في الخزنة، مش بيثق في `last` لوحدها.
+ */
+function raiseFloor(value: VoucherNumberStore): VoucherNumberStore {
+  const last = { in: Number(value.last?.in) || 0, out: Number(value.last?.out) || 0 };
+  for (const num of Object.values(value.byId ?? {})) {
+    const dir: VoucherDirection = /^pv/i.test(String(num)) ? "out" : "in";
+    last[dir] = Math.max(last[dir], voucherSeqOf(num));
+  }
+  return { byId: value.byId, last };
+}
+
 export function emptyStore(): VoucherNumberStore {
   return { byId: {}, last: { in: 0, out: 0 } };
 }
@@ -101,7 +122,7 @@ export function assignVoucherNumbers(
   payments: VoucherLike[],
   ls: Storage | null = store(),
 ): VoucherNumberStore {
-  const current = readVoucherNumbers(companyId, ls);
+  const current = raiseFloor(readVoucherNumbers(companyId, ls));
   /**
    * **الرقم المخزّن على السند بيغلب التوليد** (٢٥ ديسمبر ٢٠٢٦): بيتحط في الخزنة الأول، وبعدها
    * التوليد بيكمّل الناقص بس. الرقم اللي اتطبع على ورقة ما بيتغيّرش مهما اتغيّر ترتيب القايمة.
@@ -110,7 +131,8 @@ export function assignVoucherNumbers(
   if (stored.length) {
     const withStored = { byId: { ...current.byId }, last: { ...current.last } };
     for (const p of stored) withStored.byId[p.id] = String(p.number).trim();
-    write(companyId, withStored, ls);
+    // **الرقم المخزّن بيرفع العدّاد كمان** (٢٥ ديسمبر ٢٠٢٦): من غيره أول سند جديد بياخد رقم مطبوع.
+    write(companyId, raiseFloor(withStored), ls);
     return assignVoucherNumbers(companyId, payments, ls);
   }
   const missing = payments
