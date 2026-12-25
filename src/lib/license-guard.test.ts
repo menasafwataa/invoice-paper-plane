@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import {
   activeLicense,
   clearLicense,
+  savedLicense,
   deviceFingerprint,
   isPaid,
   licenseProblem,
@@ -142,6 +143,11 @@ describe("the licence on the device is checked again, not trusted as written", (
     expect(await verifyStoredLicense()).toBe(false);
     expect(isPaid()).toBe(false);
     expect(licenseProblem()).toBe("foreign-build");
+    /**
+     * **والترخيص بيفضل على الجهاز** (٢٥ ديسمبر ٢٠٢٦، قرار مينا): القفل مؤقت، والمسح مالوش رجعة —
+     * ومفتاح الأكواد ضايع، فالعميل اللي دفع مش قادر ياخد كود بديل.
+     */
+    expect(savedLicense()).not.toBeNull();
   });
 
   it("keeps a genuine licence paid on our own build", async () => {
