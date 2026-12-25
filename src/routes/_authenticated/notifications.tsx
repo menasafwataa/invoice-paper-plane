@@ -12,6 +12,7 @@ import { formatDateTime } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 
 import { t } from "@/lib/i18n";
+import { isLocalOnly } from "@/lib/local-only";
 import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/notifications")({
@@ -144,8 +145,18 @@ function NotificationsPage() {
             تنبيهات — كانت بتطلع شاشة بيضا تمامًا. القايمة فاضية = مفيش تنبيهات. */}
         {notifications.length === 0 && (
           <EmptyState>
-            {t("مفيش تنبيهات دلوقتي")}
-            <span className="mt-1 block text-xs">{t("أول ما يحصل حاجة تهمك هتلاقيها هنا.")}</span>
+            {/**
+             * **«مفيش تنبيهات» مش صح في الوضع المحلي** (٢٥ ديسمبر ٢٠٢٦): التنبيهات بتتولد على السيرفر
+             * (`alertBelowCost` وغيرها)، والوضع المحلي مالهاش سيرفر — فالقايمة فاضية **دايمًا**،
+             * والشاشة كانت بتقول للمالك «مفيش تنبيهات» وهو شايف صنف تحت الحد وفاتورة كبيرة. التحذير
+             * ده بيمنع الشاشة من إنها تطمّن على حاجة مش بتتحسب.
+             */}
+            {isLocalOnly() ? t("التنبيهات بتتحسب على السيرفر — مش متاحة في الوضع المحلي") : t("مفيش تنبيهات دلوقتي")}
+            <span className="mt-1 block text-xs">
+              {isLocalOnly()
+                ? t("الأصناف اللي تحت حد الطلب بتظهر في المخزون، والتحذيرات بتظهر وقت الحفظ.")
+                : t("أول ما يحصل حاجة تهمك هتلاقيها هنا.")}
+            </span>
           </EmptyState>
         )}
       </div>
