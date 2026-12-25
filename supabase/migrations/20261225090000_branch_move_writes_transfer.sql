@@ -24,7 +24,6 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   cid uuid := public.my_company_id();
   v_old uuid;
-  v_wh uuid;
   v_move uuid;
   r record;
 BEGIN
@@ -32,24 +31,40 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.branches WHERE id = p_branch AND company_id = cid) THEN RAISE EXCEPTION 'branch is not in this company'; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.company_members WHERE user_id = p_user AND company_id = cid) THEN RAISE EXCEPTION 'not a member of this company'; END IF;
 
-  SELECT branch_id INTO v_old FROM public.company_members WHERE user_id = p_user AND company_id = cid;
-  SELECT id INTO v_wh FROM public.warehouses WHERE company_id = cid AND kind = 'vehicle' AND member_id = p_user LIMIT 1;
+  /**
+   * **`branch_id = NULL` = الفرع الرئيسي** (٢٥ ديسمبر ٢٠٢٦): العمود بيتضاف من غير default، و`join_company`
+   * مش بيكتبه — فكل مندوب انضم بكود انضمام عنده NULL. والكود كان بيشترط `v_old IS NOT NULL`، يعني
+   * **الحالة الأكثر شيوعًا كانت بتفوّت من غير أي سطر تحويل** والترigger لسه بينقل `product_stock.branch_id`
+   * — نفس العيب اللي الميجريشن جاي يصلحه. والدليل إن NULL = الرئيسي: `my_branch_id()` بيرجّع الفرع
+   * الافتراضي للحالة دي، و`_warehouse_default_branch` بيسجّل عربية المندوب على الرئيسي.
+   */
+  SELECT coalesce(m.branch_id, (SELECT b.id FROM public.branches b
+                                 WHERE b.company_id = cid AND b.is_default LIMIT 1))
+    INTO v_old
+    FROM public.company_members m
+   WHERE m.user_id = p_user AND m.company_id = cid;
 
-  -- البضاعة اللي في العربية بتتحرك معاها: سطر لكل صنف كميته مش صفر.
-  IF v_wh IS NOT NULL AND v_old IS NOT NULL AND v_old IS DISTINCT FROM p_branch THEN
+  /**
+   * **كل عربياته، مش واحدة** (٢٥ ديسمبر ٢٠٢٦): `LIMIT 1` كان بيمسك عربية واحدة، لكن آخر الدالة بيعمل
+   * `UPDATE warehouses` على كل عربياته — فبضاعة العربية التانية كانت بتتنقل من غير سطر. مفيش UNIQUE
+   * بيمنع مندوب من أكتر من عربية، فاللوب على الكل هو الصح.
+   */
+  IF v_old IS NOT NULL AND v_old IS DISTINCT FROM p_branch THEN
     v_move := gen_random_uuid();
     FOR r IN
-      SELECT ps.product_id, p.name, ps.qty
+      SELECT ps.product_id, p.name, ps.qty, ps.warehouse_id
         FROM public.product_stock ps
         JOIN public.products p ON p.id = ps.product_id
-       WHERE ps.warehouse_id = v_wh AND coalesce(ps.qty, 0) <> 0
+        JOIN public.warehouses w ON w.id = ps.warehouse_id
+       WHERE w.company_id = cid AND w.kind = 'vehicle' AND w.member_id = p_user
+         AND coalesce(ps.qty, 0) <> 0
     LOOP
       -- سطر واحد، `branch_id` = الفرع اللي البضاعة خرجت منه — نفس شكل `transfer_stock` بالحرف.
       -- «الداخل» بيتسجل في `product_stock.branch_id` بالترigger، مش كسطر تاني.
       INSERT INTO public.stock_transfers
         (company_id, created_by, from_warehouse, to_warehouse, product_id, product_name, qty, branch_id, request_id)
       VALUES
-        (cid, auth.uid(), v_wh, v_wh, r.product_id, r.name, abs(r.qty), v_old, v_move);
+        (cid, auth.uid(), r.warehouse_id, r.warehouse_id, r.product_id, r.name, abs(r.qty), v_old, v_move);
     END LOOP;
   END IF;
 
