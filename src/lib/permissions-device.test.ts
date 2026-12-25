@@ -37,12 +37,20 @@ describe("الافتراضي", () => {
     for (const k of PERMISSION_KEYS) expect(permissionDefault("owner", k.key)).toBe(true);
   });
 
-  it("المندوب: الموردين وتكلفة الشراء وفواتير الشراء مقفولين، والباقي مفتوح", () => {
+  /**
+   * **قرار مينا (٢٥ ديسمبر ٢٠٢٦):** المندوب ممنوع افتراضيًا من **إدارة المستخدمين والإعدادات
+   * والنسخة الاحتياطية** — ما يديرش مستخدمين، ولا يغيّر إعدادات الشركة، ولا ياخد نسخة من شغل
+   * الشركة كله. المالك بيفتحهم لو حب. تعديل/حذف فواتير المندوب نفسه سايبينها مفتوحة.
+   */
+  it("المندوب: الموردين وتكلفة الشراء وفواتير الشراء وإدارة المستخدمين والإعدادات والنسخة مقفولين", () => {
     expect(permissionDefault("rep", "suppliers")).toBe(false);
     expect(permissionDefault("rep", "purchase_cost")).toBe(false);
     expect(permissionDefault("rep", "purchase_invoices")).toBe(false);
+    expect(permissionDefault("rep", "users")).toBe(false);
+    expect(permissionDefault("rep", "settings")).toBe(false);
+    expect(permissionDefault("rep", "backup")).toBe(false);
     expect(permissionDefault("rep", "products")).toBe(true);
-    expect(permissionDefault("rep", "backup")).toBe(true);
+    expect(permissionDefault("rep", "invoice_edit_delete")).toBe(true);
   });
 
   it("المدير مفتوح له كل حاجة افتراضيًا", () => {
