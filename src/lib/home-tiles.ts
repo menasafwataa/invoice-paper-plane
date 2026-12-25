@@ -66,6 +66,24 @@ export function balanceTile(net: number, partiesMissing: boolean): TileState {
 }
 
 /** Whether anything on the home screen is missing from the device, and so worth a line. */
+/**
+ * **أرصدة الأطراف «مش معروفة» ولا صفر؟** (٢٥ ديسمبر ٢٥٢٦، مراجع vc311: شاشة العملاء ٠ والرئيسية «—»).
+ *
+ * الرئيسية كانت بتعتبر خريطة الأرصدة الناقصة (`balMap === null`) «مش معروفة» ودايمًا — والخريطة
+ * بتبدأ `null` لحد ما تتولد. في الوضع المحلي الجهاز هو المصدر: مفيش أرصدة محسوبة يعني صفر، مش «—».
+ * شاشة العملاء بقت ٠، والرئيسية لازم تقرا نفس الحكم.
+ */
+export function partiesUnknown(input: {
+  customersMissing: boolean;
+  suppliersMissing: boolean;
+  balanceMapReady: boolean;
+  localOnly?: boolean;
+}): boolean {
+  if (input.customersMissing || input.suppliersMissing) return true;
+  if (input.balanceMapReady) return false;
+  return !input.localOnly;
+}
+
 export function homeMissing(input: { invoicesMissing: boolean; partiesMissing: boolean }): boolean {
   return input.invoicesMissing || input.partiesMissing;
 }

@@ -49,7 +49,7 @@ import {
   warehousesQuery,
 } from "@/lib/data";
 import { displayedBalance, salesBreakdown } from "@/lib/accounting";
-import { balanceTileSide, HOME_SALE_TYPES, homeMissing, invoicesUnknown, salesTile } from "@/lib/home-tiles";
+import { balanceTileSide, HOME_SALE_TYPES, homeMissing, invoicesUnknown, partiesUnknown, salesTile } from "@/lib/home-tiles";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, arabicCount} from "@/lib/format";
 import { Money } from "@/components/app/Money";
@@ -305,7 +305,16 @@ function Home() {
   // order of the hooks is the state of the screen.
   const customersMissing = useNotLoaded("customers");
   const suppliersMissing = useNotLoaded("suppliers");
-  const partiesMissing = customersMissing || suppliersMissing || balMap === null;
+  /**
+   * **الرئيسية بتقرا نفس حكم شاشة العملاء** (٢٥ ديسمبر ٢٠٢٦): `balMap === null` كانت «مش معروفة»
+   * على طول، والشاشة التانية بتقول ٠ على نفس الجهاز. صفر هو صفر.
+   */
+  const partiesMissing = partiesUnknown({
+    customersMissing,
+    suppliersMissing,
+    balanceMapReady: balMap !== null,
+    localOnly: isLocalOnly(),
+  });
   const invoicesCopyAt = useServedSavedAt("invoices");
   // الأرقام دي محسوبة من مستندات الجهاز (رصيد افتتاحي + فواتير + سندات + الطابور)، فبتظهر أوفلاين
   // زي أونلاين. «—» تفضل بس لما مفيش نسخة محفوظة أصلاً: صفر مكان رقم حقيقي أسوأ من شرطة.
