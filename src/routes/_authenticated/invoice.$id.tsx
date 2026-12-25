@@ -1005,8 +1005,10 @@ function InvoiceDetail() {
         )}
         {invoice.notes && <p className="pt-1 text-xs text-muted-foreground">{t("ملاحظات:")} {invoice.notes}</p>}
         {/* **سطر القياس** (٢٥ ديسمبر ٢٠٢٦): المراجع بيقيس «مدفوع ٠» من غير ما يفتح IndexedDB.
-            بيظهر بس لما التتبع يكون مفتوح (`?trace=order`)، فمش بيزحم شاشة صاحب المحل. */}
-        {traceEnabled() && (
+            **وبناء الإنتاج ممنوع يعرضه** (٢٥ ديسمبر ٢٠٢٦، شكوى العميل: أسماء حقول داخلية على شاشة
+            الفاتورة). `traceEnabled()` بتتخزن على الجهاز، فأي جهاز اتفتح عليه `?trace=order` مرة كان
+            بيفضل يوري السطر للأبد. القيد بـ`DEV` بيقفله في البناء النازل للناس. */}
+        {import.meta.env.DEV && traceEnabled() && (
           <p className="pt-1 font-mono text-[10px] leading-relaxed text-muted-foreground" dir="ltr">
             paid_amount={Number(invoice.paid_amount) || 0} · payment_recorded=
             {invoice.payment_recorded === true ? "true" : invoice.payment_recorded === false ? "false" : "absent"} · total=

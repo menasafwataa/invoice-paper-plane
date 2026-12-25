@@ -47,6 +47,7 @@ import { balancesOfParties, notePartiesRows, readAll } from "./read-all";
 import { belowCostLines, lineTotalOf } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
+import { pendingAsInvoices, pendingAsPayments } from "./pending";
 import { currentUserId } from "./session";
 import { clearResumeMarker, readResumeMarker, resumeFrom, writeResumeMarker } from "./resumable-list";
 import { COMPANY_WIDE_BRANCH, clearCompleteMark, clearGateNote, countProvesCopyComplete, getCurrentDataVersion, markCovers, proofOutcome, readCompleteMark, saveCompleteMark, saveGateNote, setCurrentDataVersion } from "./list-completeness";
@@ -98,6 +99,19 @@ import { localOwnerTeam } from "./local-owner";
 import { clearMissingDeviceCopy, rememberLocalInvoice } from "./invoice-cache";
 import { readPendingSettings } from "./settings-sync";
 import { applyOrderDone } from "./order-done";
+
+/**
+ * **القايمة = المحفوظ على الجهاز + الطابور** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع على vc316).
+ *
+ * في الوضع المحلي كان الفرع بيقرا مرآة `invoices` بس — ففاتورة اتعملت للتوّ (`L-CS-00011` · ٥٠٠)
+ * موجودة في الطابور، والمرآة لسه ١٢ صف، والقايمة بتقول «٠ فاتورة النهاردة». والعلامة كانت بتتكتب
+ * بعدد المرآة (١٢) فتأكد القفل. **الطابور جزء من البيانات، مش مرحلة انتقالية**: بيتحط في القايمة
+ * قبل المحفوظ، والمكرر بالمعرّف بيتشال.
+ */
+export function withPendingRows<T extends { id: string }>(saved: T[], pending: T[]): T[] {
+  const seen = new Set(saved.map((row) => row.id));
+  return [...pending.filter((row) => !seen.has(row.id)), ...saved];
+}
 
 /** True when the database does not have a function yet (its SQL has not been run). */
 function missingFunction(e: { code?: string | null; message?: string } | null | undefined): boolean {
@@ -997,6 +1011,7 @@ export function downloadInvoicesInBackground(uid: string, onlyMine: string | nul
 
 export const invoicesQuery = () =>
   queryOptions({
+
     queryKey: ["invoices", scopeKey()],
     /**
      * ممنوع التاريخ كله يتنزّل تاني مع كل شاشة.
@@ -1027,8 +1042,9 @@ export const invoicesQuery = () =>
       if (uid && isLocalOnly()) {
         const local = await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined);
         const rows = Array.isArray(local) ? local : [];
-        markListComplete("invoices", rows.length);
-        return filterRowsForRep(rows, await repScopeNow());
+        const merged = withPendingRows(rows, pendingAsInvoices(readQueue(uid)) as unknown as Invoice[]);
+        markListComplete("invoices", merged.length);
+        return filterRowsForRep(merged, await repScopeNow());
       }
       if (uid && isOnline()) {
         const scope = await repScopeNow();
@@ -2209,8 +2225,9 @@ export const paymentsQuery = () =>
       if (uid && isLocalOnly()) {
         const local = await readOfflineEntry<Payment[]>("payments", uid).catch(() => undefined);
         const rows = Array.isArray(local) ? local : [];
-        markListComplete("payments", rows.length);
-        return filterRowsForRep(rows, await repScopeNow());
+        const merged = withPendingRows(rows, pendingAsPayments(readWrites(uid)));
+        markListComplete("payments", merged.length);
+        return filterRowsForRep(merged, await repScopeNow());
       }
       const rows = await withOfflineFallback(
         "payments",

@@ -33,6 +33,15 @@ export interface CompleteMark {
    * أرقام الأرصدة هي أرقام السيرفر — مش إن كل تفاصيل كل مستند على الجهاز مطابقة.
    */
   proof?: "count" | "balances";
+  /**
+   * **بصمة نسخة البيانات على الجهاز وقت ما العلامة اتكتبت** (٢٥ ديسمبر ٢٠٢٦، قياس vc316).
+   *
+   * العلامة كانت مفتاحها **عدد الصفوف**، والعدد مش بيقول حاجة عن إن البيانات اتغيرت: بعد استرجاع
+   * ١٢ فاتورة، الصف الـ١٣ بيتكتب في الطابور والقايمة فاكرة إن «١٢ = كاملة» فما بتعرضهوش. البصمة
+   * عدّاد كتابة واحد بيزيد مع أي كتابة أو استرجاع — فأي تغيير بيبطّل العلامة، وأول ما البيانات
+   * تفضل زي ما هي العلامة تفضل شغالة.
+   */
+  seq?: number;
   at: number;
 }
 
@@ -45,10 +54,31 @@ export interface Scope {
 }
 
 const key = (userId: string, list: CompletenessList) => `list-complete-v1:${userId}:${list}`;
+const seqKey = (userId: string) => `write-seq-v1:${userId}`;
+
+/** بصمة الكتابة الحالية على الجهاز. أي كتابة أو استرجاع بيزيدها، وكل العلامات القديمة بتبطل. */
+export function currentWriteSeq(userId: string): number {
+  try {
+    const raw = localStorage.getItem(seqKey(userId));
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** **الكتابة بتغيّر البصمة** — العلامة اللي اتكتبت قبلها مالهاش قيمة بعدها. */
+export function bumpWriteSeq(userId: string): void {
+  try {
+    localStorage.setItem(seqKey(userId), String(currentWriteSeq(userId) + 1));
+  } catch {
+    /* مفيش تخزين: العلامة أصلاً مش محفوظة */
+  }
+}
 
 export function saveCompleteMark(userId: string, mark: CompleteMark): void {
   try {
-    localStorage.setItem(key(userId, mark.list), JSON.stringify(mark));
+    localStorage.setItem(key(userId, mark.list), JSON.stringify({ ...mark, seq: currentWriteSeq(userId) }));
   } catch {
     /* a phone with no storage still works; it just cannot prove completeness */
   }
@@ -59,7 +89,13 @@ export function readCompleteMark(userId: string, list: CompletenessList): Comple
     const raw = localStorage.getItem(key(userId, list));
     if (!raw) return null;
     const m = JSON.parse(raw) as CompleteMark;
-    return m && m.list === list ? m : null;
+    if (!m || m.list !== list) return null;
+    /**
+     * **البصمة اختلفت يعني البيانات اتغيرت بعد العلامة** — القايمة ما تعتبرش نفسها كاملة، وتنزّل
+     * تاني. ده اللي بيمنع الصف الجديد إنه يتخبى ورا عدد قديم.
+     */
+    if ((m.seq ?? -1) !== currentWriteSeq(userId)) return null;
+    return m;
   } catch {
     return null;
   }
@@ -74,6 +110,7 @@ export function readCompleteMark(userId: string, list: CompletenessList): Comple
  */
 export function invalidateListMarks(userId: string): void {
   for (const list of ["invoices", "payments"] as const) clearCompleteMark(userId, list);
+  bumpWriteSeq(userId);
 }
 
 export function clearCompleteMark(userId: string, list: CompletenessList): void {
