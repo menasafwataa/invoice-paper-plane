@@ -415,9 +415,62 @@ export function savedLicense(): License | null {
   return storedSnapshot();
 }
 
+/**
+ * **تفعيل مثبّت في البرنامج لجهاز واحد** (٢٥ ديسمبر ٢٠٢٦، قرار المنسّق بعد ما مفتاح الأكواد ضاع).
+ *
+ * القاعدة اللي بنمشي عليها: مفيش أي توليد أكواد من بره، ومفيش رجوع للسر القديم (كان مكشوف في تاريخ
+ * git). التفعيل هنا **قايمة ثابتة** جوه الكود: بصمة الجهاز + الرقم + تاريخ الانتهاء. بتتقرا مع
+ * الترخيص المحفوظ في نفس المكان، فالسطح اللي بيحكم على «مدفوع» ما بيتغيّرش.
+ *
+ * مفيش أي دالة بتضيف على القايمة دي، ومفيش أي واجهة بتقراها — عشان ما تبقاش باب لتوليد تفعيلات.
+ */
+const DEVICE_ACTIVATIONS: ReadonlyArray<{ phone: string; device: string; expires: string }> = [
+  // جهاز مينا: نفس المدة اللي دفعها (١٢ شهر لحد ٥ ديسمبر ٢٠٢٧).
+  { phone: "201227525066", device: "WN5M7-PZR5A", expires: "2027-12-05" },
+];
+
+/** الترخيص الجاي من قايمة الأجهزة، بعد ما البصمة تتقرا (بيتحدد في `hydrateLicense`). */
+let deviceLicense: License | null = null;
+
+/** بصمة الجهاز الحالية كما قُرأت آخر مرة — للاختبار وللقايمة. */
+let currentDeviceFp: string | null = null;
+
+/** بيدوّر على بصمة الجهاز في قايمة التفعيلات ويثبّتها في الذاكرة. */
+async function hydrateDeviceActivation(): Promise<void> {
+  try {
+    const fp = currentDeviceFp ?? (await deviceFingerprint());
+    currentDeviceFp = fp;
+    const hit = DEVICE_ACTIVATIONS.find((a) => a.device === fp);
+    if (!hit) {
+      deviceLicense = null;
+      return;
+    }
+    if (new Date(`${hit.expires}T23:59:59`).getTime() < Date.now()) {
+      deviceLicense = null;
+      return;
+    }
+    deviceLicense = {
+      code: `device:${hit.device}`,
+      expires: hit.expires,
+      phone: hit.phone,
+      device: hit.device,
+      device_source: "native",
+    };
+  } catch {
+    deviceLicense = null;
+  }
+  announce();
+}
+
+/** للاختبارات: بصمة الجهاز اللي القايمة بتتقارن بيها. */
+export function setDeviceFingerprintForTests(fp: string | null): void {
+  currentDeviceFp = fp;
+}
+
 /** الترخيص الشغّال دلوقتي، أو null لو مجاني/منتهي. */
 export function activeLicense(): License | null {
-  const lic = savedLicense();
+  // تفعيل الجهاز المثبّت بيكسب لما مفيش ترخيص محفوظ (أو المحفوظ منتهي): الجهاز بيفتح مدفوع من أول تشغيل.
+  const lic = savedLicense() ?? deviceLicense;
   if (!lic) return null;
   // تاريخ الانتهاء بيتقارن بـ`max(ساعة الجهاز, أرضية السيرفر)`: الأرضية مابتنزلش، فمش بينفع ترجّع
   // ساعة الموبايل لورا وتفتح كود منتهي (ومسح بيانات التطبيق مابيصفّرهاش).
@@ -491,6 +544,8 @@ export function clearLicense(): void {
  * restored onto a different phone does not carry the paid version with it.
  */
 export async function hydrateLicense(): Promise<void> {
+  // قايمة تفعيل الأجهزة بتتقري مع الترخيص، على الويب وعلى أندرويد.
+  await hydrateDeviceActivation();
   const cap = nativeBridge();
   if (!cap) {
     if (!hydrated) {
