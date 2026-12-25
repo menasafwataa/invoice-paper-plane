@@ -1081,7 +1081,10 @@ function PartiesBody() {
                   <FileText className="text-info" />
                 </Link>
               </Button>
-              {isAdmin && !(p as PendingParty).pending && (
+              {/* **العميل اللي لسه على الجهاز بيتعدّل ويتشال كمان** (٢٥ ديسمبر ٢٠٢٦، vc277):
+                  الشرط كان بيخفي الأزرار لأي طرف لسه في الطابور (`pending`)، وكل عميل اتعمل على
+                  الجهاز في وضع محلي في الطابور — فالشاشة كانت بلا «تعديل» ولا «حذف» خالص. */}
+              {isAdmin && (
                 <>
                   <Button
                     variant="ghost"

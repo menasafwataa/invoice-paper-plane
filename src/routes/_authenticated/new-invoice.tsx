@@ -1671,7 +1671,13 @@ function NewInvoice() {
   };
 
   // قايمة أسعار العميل: هي الافتراضي في الفاتورة، وآخر سعر للعميل بيظهر جنب السطر كمرجع.
-  const listMode = settings.pricing_mode === "list" && !isPurchase;
+  /**
+   * **قايمة العميل بتحكم حتى لو الوضع العام «سعر بيع»** (٢٥ ديسمبر ٢٠٢٦، vc277): الشرط كان
+   * `settings.pricing_mode === "list"` بس، فعميل متسجل عليه قايمة «جملة» كان السطر بيطلع بسعر
+   * البيع العادي — سعر غلط على العميل. القاعدة: فيه قايمة للعميل ⇒ تتطبق؛ مفيش ⇒ سعر البيع.
+   */
+  const partyHasList = !!(selected as { price_list_id?: string | null } | null)?.price_list_id;
+  const listMode = !isPurchase && (settings.pricing_mode === "list" || partyHasList);
   const { data: priceLists = [] } = useQuery({ ...priceListsQuery(), enabled: listMode });
   // قايمة العميل، وإلا الافتراضية. أسعار القايمة دي بس اللي بتتقري.
   const chosenList = useMemo(
