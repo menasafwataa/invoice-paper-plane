@@ -47,9 +47,15 @@ describe("the fuller prompt", () => {
     expect(shouldPromptAboutDeviceOnly({ userId: id, deviceOnly: true, hasDocuments: true })).toBe(false);
   });
 
-  it("keeps one account's answer away from another's", () => {
-    markPromptShown("user-1");
-    expect(shouldPromptAboutDeviceOnly({ userId: "user-2", deviceOnly: true, hasDocuments: true })).toBe(true);
+  it("مرة واحدة على الجهاز — حساب تاني على نفس الجهاز ما يفتحش المودال تاني", () => {
+    /**
+     * القرار (٢٥ ديسمبر ٢٠٢٦): التحذير مطلوب، والتكرار لأ. المودال كان بيتكرر لأنه مربوط بمعرّف
+     * المستخدم، والجهاز كان بيغيّر معرّفه. بقى مربوط بالجهاز كمان، فمرة واحدة تكفي.
+     */
+    expect(shouldPromptAboutDeviceOnly({ userId: "u1", deviceOnly: true, hasDocuments: true })).toBe(true);
+    markPromptShown("u1");
+    expect(shouldPromptAboutDeviceOnly({ userId: "u1", deviceOnly: true, hasDocuments: true })).toBe(false);
+    expect(shouldPromptAboutDeviceOnly({ userId: "u2", deviceOnly: true, hasDocuments: true })).toBe(false);
   });
 });
 

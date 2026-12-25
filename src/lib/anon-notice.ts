@@ -22,6 +22,13 @@ export function isDeviceOnlyAccount(user: AccountIdentity | null | undefined): b
 
 /** One key per account: two people on the same device do not share what was already shown. */
 const promptKey = (userId: string) => `anon-prompt-v1:${userId}`;
+/**
+ * **مرة واحدة على الجهاز، مش لكل معرّف** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: المودال بيتكرر ويقطع الشغل).
+ *
+ * العلامة كانت لكل `userId`، والجهاز كان بيغيّر معرّفه المحلي (قبل إصلاح المعرّف الثابت) — فكل
+ * معرّف جديد يفتح المودال من أول وجديد. القاعدة اللي طلبها مينا: التحذير مطلوب، التكرار لأ.
+ */
+const devicePromptKey = "anon-prompt-v1:device";
 const bannerKey = (userId: string) => `anon-banner-hidden-v1:${userId}`;
 
 function readFlag(key: string): boolean {
@@ -55,11 +62,12 @@ export function shouldPromptAboutDeviceOnly(input: {
   hasDocuments: boolean;
 }): boolean {
   if (!input.deviceOnly || !input.hasDocuments) return false;
-  return !readFlag(promptKey(input.userId));
+  return !readFlag(devicePromptKey) && !readFlag(promptKey(input.userId));
 }
 
 export function markPromptShown(userId: string): void {
   writeFlag(promptKey(userId));
+  writeFlag(devicePromptKey);
 }
 
 /** The banner stays until he hides it, or until he links an account and it stops being true. */
