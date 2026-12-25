@@ -2473,7 +2473,9 @@ function NewInvoice() {
       id: editing?.id ?? "draft",
       number: editing?.number ?? paperNumber(),
       // A draft has to print with the name it will be saved under: «فاتورة بيع» not an empty label.
-      invoice_type: kind === "sale" ? (cashSale ? "cash_sale" : "credit_sale") : kind,
+      // **النوع المحوّل هو اللي بيتحفظ** (٢٥ ديسمبر ٢٠٢٦): `kind` الخام فضل `purchase`، فالشاشة
+      // كانت تترسم كأنها بيع والحفظ يبعت شراء ⇒ رفض من السيرفر. اللي على الشاشة هو اللي بيتحفظ.
+      invoice_type: effectiveKind === "sale" ? (cashSale ? "cash_sale" : "credit_sale") : effectiveKind,
       // الفورم ممكن يكون لسه ما اتملاش بالطرف (الفاتورة وصلت بعد الرندر): بنحتفظ بطرف الفاتورة
       // نفسها بدل ما الحفظ يمسحه. (٢٠ ديسمبر ٢٠٢٦)
       party_id: partyId ?? editing?.party_id ?? null,
