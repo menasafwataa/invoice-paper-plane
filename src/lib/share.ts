@@ -2,7 +2,7 @@ import type { AppSettings, Invoice, InvoiceItem, Order, Payment, Quotation } fro
 import { readFirstOpen } from "./first-open";
 import { storedUserId } from "./auth-session";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
-import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, round2 } from "./format";
+import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, moneyWithCurrency, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { getDir, getLang, t } from "./i18n";
 import { cairoDay, cairoStamp } from "./cairo-time";
@@ -472,7 +472,12 @@ export function paperFooter(
 
 export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?: InvoiceBalance, note?: string): string {
   const items = invoice.invoice_items ?? [];
-  const lines = items.map((it, i) => `${i + 1}. ${it.product_name}${Number(it.discount) > 0 ? ` (−${pctText(it.discount)}%)` : ""}${it.promo_name ? ` 🎁 ${it.promo_name}` : ""} × ${formatQty(it.qty)} = ${formatMoney(it.total)}`);
+  /**
+   * **سطر الصنف في واتساب بالعملة زي باقي الأرقام** (٢٥ ديسمبر ٢٠٢٦، المراجع: «1. صنف ن × 1 = 150»
+   * بلا عملة، والإجماليات بعملة). الرسالة الواحدة لازم تقرا بنفس الشكل: كل مبلغ جنبه عملته.
+   */
+  const money = (n: number | string | null | undefined) => moneyWithCurrency(n, settings);
+  const lines = items.map((it, i) => `${i + 1}. ${it.product_name}${Number(it.discount) > 0 ? ` (−${pctText(it.discount)}%)` : ""}${it.promo_name ? ` 🎁 ${it.promo_name}` : ""} × ${formatQty(it.qty)} = ${money(it.total)}`);
   const party = isPurchaseSide(invoice.invoice_type) ? t("المورد") : t("العميل");
   return (
     `${shopName(settings)}\n` +

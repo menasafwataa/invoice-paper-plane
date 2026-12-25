@@ -32,7 +32,7 @@ import { invoiceRemaining } from "./invoices";
 import { round2 } from "@/lib/format";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
-import { invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp } from "@/lib/share";
 import { totalQtyLabel } from "@/lib/invoice-qty";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
@@ -805,24 +805,23 @@ function InvoiceDetail() {
     try {
       const pb = await balanceForPaper();
       if (!pb) return;
-      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
-      if (result === "shared") toast.success(t("اختار واتساب من قايمة المشاركة"));
-      if (result === "shared" || result === "downloaded") noteOnPaper();
-      if (result === "downloaded") {
-        toast.success(t("تم تنزيل ملف الفاتورة — سنفتح واتساب لإرفاقه"));
-        openWhatsapp(t("فاتورة {n}", { n: invoiceNo(invoice.number) }), invoice.party_phone, settings?.whatsapp_country_code);
-      }
-      if (result === "needs-tap") {
-        toast(t("ملف الفاتورة جاهز"), {
-          duration: 30_000,
-          action: {
-            label: t("مشاركة"),
-            onClick: async () => {
-              if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
-            },
-          },
-        });
-      }
+      /**
+       * **الملف الأول، وبعدها المحادثة** (٢٥ ديسمبر ٢٠٢٦، المراجع: «PDF واتساب» في الفاتورة كان بيفتح
+       * `wa.me` بنص بس — «فاتورة 00001» — من غير مرفق ولا لينك، فيبان كأنه بعت وهو ما بعتش).
+       * دلوقتي بيستخدم نفس مسار كشف الحساب: الملف يتعمل ويتشارك؛ لو المنصة ما بتشاركش ملفات،
+       * الملف بيتنزّل والرسالة تقول إنه محتاج يتشبك بإيده — مش تفتح محادثة فاضية وتسمى نجاح.
+       */
+      const outcome = await sharePdfToWhatsapp(
+        invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote),
+        t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }),
+        invoiceText(pb.inv, settings, pb.bal, localCopyNote),
+        invoice.party_phone,
+        settings?.whatsapp_country_code,
+      );
+      if (outcome !== "failed") noteOnPaper();
+      if (outcome === "shared") toast.success(t("اختار واتساب من قايمة المشاركة"));
+      else if (outcome === "chat-opened") toast.success(t("الملف اتحمّل على الجهاز — اربطه في المحادثة اللي فتحت"));
+      else toast.error(t("الملف ما اتبعتش — المشاركة فشلت على الجهاز ده"));
     } catch {
       toast.error(t("تعذر إنشاء ملف الفاتورة — جرّب تاني"));
     } finally {

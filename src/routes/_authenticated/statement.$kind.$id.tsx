@@ -24,7 +24,7 @@ import { paperPaymentsFor, statementRowsForPrint } from "@/lib/paper-account";
 import { statementInvoicesFor, statementPaymentsFor } from "@/lib/statement-docs";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { statementPdfFile } from "@/lib/statement-pdf";
-import { balanceSide, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfPages, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
+import { balanceSide, buildPdfFile, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfPages, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { voucherNumberFor } from "@/lib/voucher-numbers";
 import { activeCompanyId } from "@/lib/scope";
 import { printDoc, printDocPages } from "@/lib/print-doc";
@@ -440,6 +440,26 @@ function StatementBody() {
   const printableRows = statementRowsForPrint(rows, !paymentsUnknown);
   const sideOf = (n: number) => balanceSide(n, isSupplier);
   const html = () => statementHtml(docTitle, subtitle, printableRows, balance, currencyOf(settings), balance === null ? "" : sideOf(balance), settings);
+  /**
+   * **ورقة الكشف: نص الأول، وصورة لو النص ما اتعملش** (٢٥ ديسمبر ٢٠٢٦، المراجع: «PDF» في كشف
+   * الحساب فاشل ١٠٠٪ — توست «تعذر إنشاء الملف» وصفر ملف). بناء النص بيعتمد على خط مدمج بيتجاب من
+   * `/fonts/plex-arabic.ttf`؛ لو الفetch ده فشل أو jsPDF رفض الخط، الكشف مايقفش خالص — بيرجع لورقة
+   * صورة زي باقي المستندات، وبيقول إنها صورة. ورقة أثقل أحسن من زرار ميت.
+   */
+  const statementFile = async (): Promise<File> => {
+    const fileName = `${t("كشف حساب")}-${party.name}.pdf`;
+    try {
+      return await statementPdfFile(
+        printableRows as never,
+        { title: docTitle, subtitle, balance, balanceSide: balance === null ? null : sideOf(balance), currency: currencyOf(settings), storeName: settings?.store_name ?? null },
+        fileName,
+      );
+    } catch (error) {
+      console.warn("[statement-pdf]", error instanceof Error ? `${error.name}: ${error.message}` : String(error));
+      toast(t("الملف اتعمل صورة — النص مش قابل للبحث على الجهاز ده"), { duration: 6000 });
+      return buildPdfFile(html(), fileName);
+    }
+  };
   const pagesHtml = () => statementPagesHtml(docTitle, subtitle, printableRows, balance, currencyOf(settings), balance === null ? "" : sideOf(balance), settings);
   /** ورقة فيها «الرصيد غير متاح» مقصودة؛ ورقة فيها رقم ناقص السندات مش مقصودة. */
   const refusePaper = (): boolean => {
@@ -456,11 +476,7 @@ function StatementBody() {
        * **الكشف بقى نص مش صورة** (٢٢ ديسمبر ٢٠٢٦): ١٣ صفحة صور = ٤٫١ ميجا، والنص مش قابل للبحث،
        * والملف base64 على الجسر بيفشل. الورقة النصية ~٢٦ كيلو لنفس الشغل.
        */
-      const file = await statementPdfFile(
-        printableRows as never,
-        { title: docTitle, subtitle, balance, balanceSide: balance === null ? null : sideOf(balance), currency: currencyOf(settings), storeName: settings?.store_name ?? null },
-        `${t("كشف حساب")}-${party.name}.pdf`,
-      );
+      const file = await statementFile();
       const result = await shareOrDownloadFile(file);
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
       if (result === "needs-tap") {
@@ -498,11 +514,7 @@ function StatementBody() {
     }
     setWaBusy(true);
     try {
-      const pdfFile = await statementPdfFile(
-        printableRows as never,
-        { title: docTitle, subtitle, balance, balanceSide: balance === null ? null : sideOf(balance), currency: currencyOf(settings), storeName: settings?.store_name ?? null },
-        `${t("كشف حساب")}-${party.name}.pdf`,
-      );
+      const pdfFile = await statementFile();
       const shared = await shareOrDownloadFile(pdfFile);
       const r = shared === "shared" ? "shared" : shared === "downloaded" ? "chat-opened" : "failed";
       if (r === "chat-opened") openWhatsapp(text(), party.phone, settings.whatsapp_country_code);
