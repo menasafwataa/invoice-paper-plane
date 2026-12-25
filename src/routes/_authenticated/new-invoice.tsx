@@ -3255,6 +3255,30 @@ function NewInvoice() {
       // from the server after sending, as it always did.
       // **التعديل بيحافظ على رقمه** (٢٣ ديسمبر ٢٠٢٦، ٢٩٥): الحفظ كان بيبعت تعديل من غير رقم، والصف
       // اللي على الجهاز بياخد الرقم من الحمولة — فالفاتورة كانت تتحوّل «مسودة» وتفقد رقمها.
+      /**
+       * **مخرج واحد لتعليم الطلبية** (٢٥ ديسمبر ٢٠٢٦): الترايس على vc301 ورّانا `save:enter` و
+       * `save:payload` وبعدهم **مفيش `save:written`**، و`order-done-v1` عمرها ما اتكتبت. السبب إن
+       * الفاتورة في الوضع المحلي بتتحفظ في الطابور و**بترجع** قبل البلوك اللي بيكتب خريطة «الطلبية
+       * تمت» — فالطلبية تفضل «مفتوحة» للأبد والزرار يفضل يظهر، ودوسة تانية = فاتورة مكررة.
+       * الدالة دي هي المكان الوحيد اللي بيكتب الحالة، وبتتنادى من **كل** مخرج بيحفظ فاتورة،
+       * وبعدها بس بيحصل الرجوع. وكل مخرج بيسجّل اسمه في الترايس عشان نعرف خرج منين.
+       */
+      const finalizeOrderSave = (invoiceId: string, exit: string) => {
+        orderTrace(`save:exit:${exit}`, { order: order ?? null, editing, invoiceId });
+        if (!order || editing) return;
+        const orderUid = storedUserId() ?? "";
+        orderTrace("mark:queued", { order, invoiceId, uid: orderUid || "local" });
+        try {
+          markOrderDoneOnDevice(orderUid, order, invoiceId);
+        } catch (e) {
+          orderTrace("save:error", { where: "markOrderDoneOnDevice", message: String((e as Error)?.message ?? e) });
+        }
+        try {
+          if (orderUid) markQueuedOrderInvoiced(orderUid, order, invoiceId);
+        } catch (e) {
+          orderTrace("save:error", { where: "markQueuedOrderInvoiced", message: String((e as Error)?.message ?? e) });
+        }
+      };
       if (editing && editing.number) Object.assign(payload, { number: editing.number });
       if (!editing) {
         const numberUid = await currentUserId();
@@ -3349,27 +3373,7 @@ function NewInvoice() {
           toast.success(
             isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
           );
-          /**
-           * **الطلبية بقت فاتورة — الخريطة بتتكتب هنا كمان** (٢٥ ديسمبر ٢٠٢٦): الترايس على vc301 ورّانا
-           * `save:enter` و`save:payload` وبعدهم **مفيش `save:written`**، و`order-done-v1` عمرها ما اتكتبت.
-           * السبب: الفاتورة في الوضع المحلي بتتحفظ في الطابور و**بترجع من هنا** قبل البلوك اللي بيكتب
-           * خريطة «الطلبية تمت» تحت — فالطلبية تفضل «مفتوحة» للأبد والزرار يفضل يظهر، ودوسة تانية =
-           * فاتورة مكررة. الحالة بتتكتب في كل مخرج بيحفظ الفاتورة، مش في مخرج واحد بس.
-           */
-          const orderUid = storedUserId() ?? "";
-          if (order && !editing) {
-            orderTrace("mark:queued", { order, invoiceId: payload.id, uid: orderUid || "local" });
-            try {
-              markOrderDoneOnDevice(orderUid, order, String(payload.id));
-            } catch (e) {
-              orderTrace("save:error", { where: "markOrderDoneOnDevice-queue", message: String((e as Error)?.message ?? e) });
-            }
-            try {
-              if (orderUid) markQueuedOrderInvoiced(orderUid, order, String(payload.id));
-            } catch (e) {
-              orderTrace("save:error", { where: "markQueuedOrderInvoiced-queue", message: String((e as Error)?.message ?? e) });
-            }
-          }
+          finalizeOrderSave(String(payload.id), "offline");
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
           return;
@@ -3404,27 +3408,7 @@ function NewInvoice() {
             pushNotification("credit_limit", creditAlertText(numberRef.current?.number), null).catch(() => undefined);
           }
           toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وبتتبعت لوحدها"));
-          /**
-           * **الطلبية بقت فاتورة — الخريطة بتتكتب هنا كمان** (٢٥ ديسمبر ٢٠٢٦): الترايس على vc301 ورّانا
-           * `save:enter` و`save:payload` وبعدهم **مفيش `save:written`**، و`order-done-v1` عمرها ما اتكتبت.
-           * السبب: الفاتورة في الوضع المحلي بتتحفظ في الطابور و**بترجع من هنا** قبل البلوك اللي بيكتب
-           * خريطة «الطلبية تمت» تحت — فالطلبية تفضل «مفتوحة» للأبد والزرار يفضل يظهر، ودوسة تانية =
-           * فاتورة مكررة. الحالة بتتكتب في كل مخرج بيحفظ الفاتورة، مش في مخرج واحد بس.
-           */
-          const orderUid = storedUserId() ?? "";
-          if (order && !editing) {
-            orderTrace("mark:queued", { order, invoiceId: payload.id, uid: orderUid || "local" });
-            try {
-              markOrderDoneOnDevice(orderUid, order, String(payload.id));
-            } catch (e) {
-              orderTrace("save:error", { where: "markOrderDoneOnDevice-queue", message: String((e as Error)?.message ?? e) });
-            }
-            try {
-              if (orderUid) markQueuedOrderInvoiced(orderUid, order, String(payload.id));
-            } catch (e) {
-              orderTrace("save:error", { where: "markQueuedOrderInvoiced-queue", message: String((e as Error)?.message ?? e) });
-            }
-          }
+          finalizeOrderSave(String(payload.id), "queue");
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
           window.dispatchEvent(new Event("oqueue-flush"));
@@ -3479,6 +3463,7 @@ function NewInvoice() {
         inv = { ...(queuedRow.invoice as Invoice), id: queuedRow.localId };
       }
       orderTrace("save:written", { order, editing, invoiceId: inv.id });
+      finalizeOrderSave(inv.id, "written");
       // The server has it: it no longer waits on the device.
       if (queuedUid) {
         removeQueued(queuedUid, saveKey.current);
