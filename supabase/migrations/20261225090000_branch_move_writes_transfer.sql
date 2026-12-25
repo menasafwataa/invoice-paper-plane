@@ -13,10 +13,9 @@
 --
 -- **الشكل زي التحويلات الموجودة بالحرف** (`transfer_stock` في 20261209100000_branch_scope.sql:171-174):
 -- سطر لكل صنف، `branch_id` = **الفرع اللي البضاعة خرجت منه**. وبناءً على كده **نقل الفرع بيتكتب
--- بسطرين لكل صنف** — واحد بـ`branch_id` = الفرع القديم (خارج)، وواحد = الفرع الجديد (داخل)،
--- **مربوطين بنفس `request_id`** (العمود الموجود من 20261209120000_sync_live_functions.sql:11) عشان
--- يبانوا حركة واحدة في التقرير. سطر واحد بالفرع الجديد كان هيخلي رصيد فرع ينقص من غير سطر مقابل —
--- وده بالظبط العيب اللي بنصلّحه.
+-- **سطر واحد**، `branch_id` = الفرع القديم، و`request_id` واحد لكل عملية (العمود من
+-- 20261209120000_sync_live_functions.sql:11). «الداخل» مش سطر: زي التحويل العادي بالحرف، بيتسجل في
+-- `product_stock.branch_id` بالترigger.
 -- `from_warehouse` و`to_warehouse` الاتنين = عربية المندوب: البضاعة ما اتنقلتش بين مخازن، العربية
 -- نفسها غيّرت فرع.
 
@@ -45,16 +44,12 @@ BEGIN
         JOIN public.products p ON p.id = ps.product_id
        WHERE ps.warehouse_id = v_wh AND coalesce(ps.qty, 0) <> 0
     LOOP
-      -- خارج من الفرع القديم
+      -- سطر واحد، `branch_id` = الفرع اللي البضاعة خرجت منه — نفس شكل `transfer_stock` بالحرف.
+      -- «الداخل» بيتسجل في `product_stock.branch_id` بالترigger، مش كسطر تاني.
       INSERT INTO public.stock_transfers
         (company_id, created_by, from_warehouse, to_warehouse, product_id, product_name, qty, branch_id, request_id)
       VALUES
         (cid, auth.uid(), v_wh, v_wh, r.product_id, r.name, abs(r.qty), v_old, v_move);
-      -- داخل للفرع الجديد (نفس الكمية ونفس الصنف ونفس الحركة)
-      INSERT INTO public.stock_transfers
-        (company_id, created_by, from_warehouse, to_warehouse, product_id, product_name, qty, branch_id, request_id)
-      VALUES
-        (cid, auth.uid(), v_wh, v_wh, r.product_id, r.name, abs(r.qty), p_branch, v_move);
     END LOOP;
   END IF;
 
