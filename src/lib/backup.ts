@@ -403,6 +403,16 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     // الخاصة دي النسخة الاحتياطية بتطلع من غير فروع، والاسترجاع بيرجّع فواتير بلا فرع.
     return branchesFromDevice();
   }
+  /**
+   * **`app_settings` على الجهاز مفتاحها `settings`** (٢٥ ديسمبر ٢٠٢٦): `DEVICE_COPIES` مفيهاش
+   * `settings`، فـ`deviceRows("settings")` كانت بترجع `undefined` دايمًا ⇒ `missing: ["app_settings"]`
+   * في كل نسخة و`complete: false` واسم الملف «partial» على جهاز محلي فيه إعدادات محفوظة فعلًا.
+   */
+  if (table === "settings") {
+    const saved = await readOfflineEntry<unknown>("settings", uid).catch(() => undefined);
+    const rows = Array.isArray(saved) ? saved : saved && typeof saved === "object" ? [saved] : undefined;
+    return rows && rows.length ? rows : undefined;
+  }
   const key = DEVICE_COPIES[table];
   if (!key) return undefined;
   /**
