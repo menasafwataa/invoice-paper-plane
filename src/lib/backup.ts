@@ -6,6 +6,7 @@ import { listLegacyBackups, loadLegacyBackup } from "@/lib/backup.functions";
 import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
 import { NETWORK_WORDS, isOnline } from "@/lib/offline-errors";
+import { currentUserId as sessionUserId } from "@/lib/session";
 import { lastUserId, readLinesMirror, readOfflineEntry, writeOfflineEntryOnly } from "@/lib/offline-cache";
 import { readQueue } from "@/lib/offline-queue";
 import { readWrites, type QueuedWrite } from "@/lib/write-queue";
@@ -2142,6 +2143,11 @@ export interface RestoreResult {
    * جدول بيكشف العيب من أول نظرة، من غير ما حد يفتح IndexedDB.
    */
   counts?: Record<string, number>;
+  /**
+   * اللي اتقرا فعلًا بعد الكتابة، بنفس دالة الشاشات. `counts` = المكتوب، `readBack` = المقروء.
+   * الرقمين مختلفين = اللي بيكتب مش اللي بيقرا.
+   */
+  readBack?: Record<string, number>;
   extra: number;
   /** Something the restore could not do that the user must hear about (not a lost row). */
   warning?: string;
@@ -2540,7 +2546,15 @@ async function restoreLocally(
   file: Record<string, unknown>,
   onProgress?: (p: RestoreProgress) => void,
 ): Promise<RestoreResult> {
-  const uid = await lastUserId();
+  /**
+   * **نفس دالة المستخدم اللي القرّاء بيستخدموها** (٢٥ ديسمبر ٢٠٢٦، مراجع vc307).
+   *
+   * الاسترجاع كان بيكتب بـ`lastUserId()`، والقرّاء (`readOfflineEntry`) بيدوّروا على
+   * `storedUserId() ?? lastUser()` — **مصدرين للمستخدم نفسه**. لو الجهاز عليه جلسة محلية والـ
+   * `last` لسه على حساب قديم (أو العكس)، الاسترجاع بيكتب في مخزن ومحدش بيقرا منه: القايمة «٠ سند»
+   * والصفوف موجودة.
+   */
+  const uid = (await sessionUserId().catch(() => null)) ?? (await lastUserId());
   if (!uid) throw new Error(t("مفيش مستخدم على الجهاز — افتح البرنامج تاني"));
   const steps = LOCAL_RESTORE_KEYS.filter(([table]) => Array.isArray(file[table]) && (file[table] as unknown[]).length > 0);
   let restored = 0;
@@ -2608,15 +2622,26 @@ async function restoreLocally(
    * المراجع من غير ما يفتح IndexedDB. لو الأعداد هنا صح والقايمة فاضية، العيب في القراءة؛ ولو
    * الأعداد هنا صفر، العيب في الكتابة. ولو المستخدم مختلف عن اللي الشاشات بتقرا بيه، ده السبب.
    */
+  /**
+   * **قراءة راجعة بنفس مسار الشاشات** (٢٥ ديسمبر ٢٠٢٦): بعد الكتابة، الصفوف بتتقرا تاني بـ
+   * `readOfflineEntry` — نفس الدالة اللي القوايم بتستخدمها. الفرق بين المكتوب والمقروء هو العيب
+   * نفسه، وبيبان في رقم واحد بدل ما حد يفتح IndexedDB.
+   */
+  const readBack: Record<string, number> = {};
+  for (const [table, key] of steps) {
+    if (!counts[table]) continue;
+    const rows = await readOfflineEntry<unknown[]>(key, uid).catch(() => undefined);
+    readBack[table] = Array.isArray(rows) ? rows.length : 0;
+  }
   try {
     await writeOfflineEntryOnly(uid, "restore-stamp", {
-      data: { userId: uid, at: new Date().toISOString(), counts, restored },
+      data: { userId: uid, at: new Date().toISOString(), counts, readBack, restored },
       savedAt: Date.now(),
     });
   } catch {
     /* البصمة للتشخيص: فشلها ما يفشّلش استرجاع نجح */
   }
-  return { restored, counts, extra: 0, skipped, merged: skipped, lost: {}, lostReasons: {}, errors: {} };
+  return { restored, counts, readBack, extra: 0, skipped, merged: skipped, lost: {}, lostReasons: {}, errors: {} };
 }
 
 export async function restoreBackup(
