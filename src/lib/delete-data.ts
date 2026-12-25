@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { backupFile, partialBackupWarning, readBackupFile, saveLocalBackup, type BackupCopy } from "@/lib/backup";
 import { moneyMismatches } from "@/lib/backup-numbers";
+import { isLocalOnly } from "@/lib/local-only";
 
 /**
  * الحذف النهائي: الأرقام اللي بتتعرض قبل الحذف، والنسخة الاحتياطية اللي لازم تتم الأول.
@@ -158,7 +159,16 @@ export async function backupBeforeDelete(counts: CountMap): Promise<BackupCopy &
   // without a connection - even one that happens to match the counts - is refused, and the screen
   // says a full copy has to come first.
   const partial = partialBackupWarning(parsed);
-  if (!complete || device.length > 0 || missing.length > 0 || partial) {
+  /**
+   * **الوضع المحلي: الجهاز هو المصدر، فنسخته كاملة بتعريفه** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع:
+   * «حذف بياناتي» على الويب بيعلّق على «بيتعمل النسخة الاحتياطية» للأبد — لأن النسخة كانت لازم
+   * تيجي من السيرفر، والسيرفر مش موجود في الوضع المحلي).
+   *
+   * القاعدة: النسخة بتتبني من الجهاز، وتتقرا تاني وتتحقق، وتتحفظ في التخزين المحلي — والتنزيل
+   * خطوة إضافية مش شرط للحذف. النقص الحقيقي (جدول عليه صفوف ومش في الملف) لسه بيمنع.
+   */
+  const deviceOnly = isLocalOnly() && device.length === 0 && missing.length === 0 && !partial;
+  if ((!complete && !deviceOnly) || device.length > 0 || missing.length > 0 || partial) {
     const tables = [...new Set([...device, ...missing])];
     const which = tables.length ? ` (${tables.join("، ")})` : "";
     throw new DeleteBackupError(
