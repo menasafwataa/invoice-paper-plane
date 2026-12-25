@@ -512,10 +512,19 @@ function InvoiceDetail() {
   // His invoices count as known when either copy answers — his own, or the company list on the
   // device. Requiring his own was the whole defect: offline that one is empty for every party whose
   // statement he never opened, and the screen said «غير متاح» about a customer it had every row for.
+  /**
+   * **الشرط بيتحسب من وجود البيانات فعلًا** (٢٥ ديسمبر ٢٠٢٦، مراجع vc312): فاتورة لعميل عنده فاتورة
+   * واحدة **على نفس الجهاز**، والشاشة بتقول «الرصيد مش ظاهر لأن فواتير العميل ده لسه مش على
+   * الموبايل» — وكارت العميل والتقارير بيقولوا ٥٠ في نفس اللحظة.
+   *
+   * العدّاد كان `devicePartyInvoices.length` بس (قايمة الشركة المفلترة)، والقايمة المدمجة
+   * (`partyInvoices`: نسخة الجهاز + الطابور + المحلية + قراءة الطرف) ممكن يكون فيها الصف والعدّاد
+   * ده لسه صفر. الحكم على المدمجة — هي اللي الشاشة بتحسب منها.
+   */
   const invoicesKnown = partyRowsKnown(
     partyInvoicesRead.data?.length,
     partyInvoicesMissing,
-    devicePartyInvoices.length,
+    partyInvoices.length,
   );
   // Only the side this invoice belongs to. A sale needs the customer list, a purchase needs the
   // supplier list — asking for both is what killed a customer's account block while the supplier
