@@ -1904,6 +1904,14 @@ function NewInvoice() {
   const addLine = () => {
     let chosen = pick;
     const name = productSearch.trim();
+    /**
+     * **اللي مكتوب في الخانات دلوقتي، من الـref قبل الحالة** (٢٥ ديسمبر ٢٠٢٦، P0 «ضيف»):
+     * القياس على باندلين: كمية ٦٠ وسعر ١٠٠ ودوسة «ضيف» ⇒ **مفيش سطر** والخانة ترجع ١. السبب إن
+     * فرع «صنف واحد بالاسم» بيقرا `pickQty` من الحالة (اللي لسه ما اتعمّلتش) فبيحسبها صفر ويكتب ١
+     * فوق اللي المستخدم كاتبه. الـref هو اللي بيتحدّث مع كل حرف، فالحكم عليه.
+     */
+    const qtyTyped = pickQtyRef.current !== "" ? pickQtyRef.current : pickQty;
+    const priceTyped = pickPriceRef.current !== "" ? pickPriceRef.current : pickPrice;
     if (!name) return;
     // A name typed a letter short of an item he already has is that item. «شا» next to «شاي
     // العروسة» used to become a second item with no stock and no cost, and the sale then touched
@@ -1922,16 +1930,23 @@ function NewInvoice() {
       const only = near[0]!;
       setPick(only);
       setProductSearch(only.name);
-      if (!(parseNumber(pickQty) > 0)) setPickQty("1");
-      if (!(parseNumber(pickPrice) > 0)) setPickPrice(String(priceFor(only)));
+      // ما نكتبش فوق اللي المستخدم كاتبه: القيمة الافتراضية للحالة الفاضية بس.
+      if (!(parseNumber(qtyTyped) > 0)) {
+        setPickQty("1");
+        pickQtyRef.current = "1";
+      }
+      if (!(parseNumber(priceTyped) > 0)) {
+        setPickPrice(String(priceFor(only)));
+        pickPriceRef.current = String(priceFor(only));
+      }
       chosen = only;
     }
     if (!pick && near.length > 1) {
       toast.info(t("فيه {n} أصناف بالاسم ده — اختار من الليستة", { n: String(near.length) }));
       return;
     }
-    const qtyLive = pickQtyRef.current !== "" ? pickQtyRef.current : pickQty;
-    const priceLive = pickPriceRef.current !== "" ? pickPriceRef.current : pickPrice;
+    const qtyLive = qtyTyped;
+    const priceLive = priceTyped;
     const qty = parseNumber(qtyLive) > 0 ? parseNumber(qtyLive) : 1;
     const known = chosen && chosen.id ? chosen : (exactProduct ?? exactCode ?? null);
     if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
