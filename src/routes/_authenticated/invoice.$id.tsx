@@ -26,7 +26,7 @@ import { refundLineOf } from "@/lib/return-refund";
 import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
-import { invoiceBalance, linkedPaidToInvoice, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
+import { invoiceBalance, linkedPaidToInvoice, liveLineCost, paidOnInvoice, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
 import { invoiceRemaining } from "./invoices";
 import { round2 } from "@/lib/format";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
@@ -152,7 +152,7 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
             </p>
             <div className="mt-2 space-y-1 text-sm">
               <Line label={t("الإجمالي:")} value={<Money value={header.total} settings={settings} />} />
-              <Line label={t("المدفوع:")} value={<Money value={header.paid_amount} settings={settings} />} />
+              <Line label={t("المدفوع:")} value={<Money value={paidOnInvoice(header)} settings={settings} />} />
               {/* نفس قاعدة قايمة الفواتير: المرتجع مالهوش «باقي»، والفاتورة المدفوعة بالكامل صفر.
                   قبل كده كان بيستخدم `remainingOf` على الهيدر، فمرتجع كان بيقول إجماليه كأنه دين. */}
               <Line
@@ -327,7 +327,9 @@ function InvoiceDetail() {
         : 0,
     [invoice, payments],
   );
-  const paidTotal = round2((Number(invoice?.paid_amount) || 0) + linkedToInvoice);
+  // **المدفوع بنفس قاعدة الرصيد** (٢٥ ديسمبر ٢٠٢٦): البيع النقدي القديم بـ`paid_amount = 0` مدفوع
+  // بالكامل في الحساب والكشف، وكان هنا بيطلع «المدفوع ٠» جنب «الباقي ٠» على نفس الشاشة.
+  const paidTotal = round2((invoice ? paidOnInvoice(invoice) : 0) + linkedToInvoice);
   const customers = customersRead.data ?? [];
   const suppliers = suppliersRead.data ?? [];
   const qc = useQueryClient();

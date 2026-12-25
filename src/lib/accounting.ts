@@ -1636,7 +1636,14 @@ export function invoiceBalance(
 ): InvoiceBalance {
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
   const total = Number(invoice.total) || 0;
-  const paid = Number(invoice.paid_amount) || 0;
+  /**
+   * **نفس قاعدة المدفوع اللي الكشف والرصيد بيمشوا عليها** (٢٥ ديسمبر ٢٠٢٦).
+   *
+   * كان بياخد `paid_amount` الخام: بيع نقدي قديم (استيراد/استرجاع) مكتوب `paid_amount = 0` كان
+   * الكشف وقايمة العملاء يقولوا الرصيد زي ما هو، وبلوك حساب الفاتورة والورق يقولوا إن العميل زاد
+   * عليه إجمالي الفاتورة كله — رقمين لنفس الحساب في نفس اللحظة، والورق هو اللي بيتسلّم للعميل.
+   */
+  const paid = paidOnInvoice(invoice);
   // الأثر على الحساب بإشارته (ممكن يكون سالب لو دفع أكتر من الفاتورة)، والباقي من الفاتورة نفسها
   // مينفعش يبقى سالب: اللي زاد مش دين، ده فلوس راحت على الرصيد القديم.
   const net = isReturn ? 0 : total - paid;
@@ -1694,7 +1701,7 @@ export function invoiceBalance(
     if (inv.party_id !== invoice.party_id) continue;
     let delta = 0;
     if (inv.invoice_type === returnType) delta = returnAccountEffect(inv);
-    else if (mainTypes.includes(inv.invoice_type)) delta = (Number(inv.total) || 0) - (Number(inv.paid_amount) || 0);
+    else if (mainTypes.includes(inv.invoice_type)) delta = (Number(inv.total) || 0) - paidOnInvoice(inv);
     else continue;
     moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta, number: inv.number ?? null });
   }
@@ -1793,11 +1800,15 @@ export function agingBuckets(
   const open = Number(opening) || 0;
   if (open > 0) debts.push({ at: 0, amount: open });
   else credits += -open;
-  for (const inv of invoices) {
+  // **مستند واحد = حركة واحدة، ونفس قاعدة المدفوع** (٢٥ ديسمبر ٢٠٢٦): كان بيلف على القايمة الخام،
+  // فنسخة الجهاز ونسخة السيرفر لنفس المستند بتتحسب مرتين، والبيع النقدي القديم بـ`paid_amount = 0`
+  // بيتحسب دين كامل. النتيجة: عميل رصيده صفر (أو دائن) بتطلع خانات أعماره «٢٤٠ في ٣٠ يوم» — والرقم
+  // ده هو اللي بيتطالب بيه العميل في المكالمة وفي رسالة الواتساب.
+  for (const inv of uniqueInvoicesByIdentity(invoices)) {
     if (inv.party_id !== partyId) continue;
     if (inv.invoice_type === returnType) credits += returnCredit(inv);
     else if (mainTypes.includes(inv.invoice_type)) {
-      const net = round2((Number(inv.total) || 0) - (Number(inv.paid_amount) || 0));
+      const net = round2((Number(inv.total) || 0) - paidOnInvoice(inv));
       // An invoice paid past its total is money in the account, exactly as partyBalance reads it.
       // Dropping that difference made «مستحق» disagree with «الرصيد» for the same party; carried as
       // credit, the age buckets add up to the balance itself.
