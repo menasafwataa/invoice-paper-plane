@@ -132,6 +132,7 @@ import {
   paidAmountOnSave,
   storedKindOf,
   type PayKind,
+  cashWithoutPartyRefusal,
   editSaveGate,
 } from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
@@ -2864,6 +2865,20 @@ function NewInvoice() {
      */
     if (editIncomplete) {
       toast.error(t("الفاتورة لسه بتتقرا — الحفظ مقفول لحد ما تكتمل"));
+      return;
+    }
+    /**
+     * **نقدي من غير عميل: تدفعها كاملة أو تختار عميل** (٢٥ ديسمبر ٢٠٢٦): الباقي على فاتورة بلا
+     * طرف ماكانش بيتحسب في أي رصيد — رقم على شاشة الفاتورة وبس.
+     */
+    const cashGate = cashWithoutPartyRefusal({
+      invoiceType: type,
+      hasParty: !!partyId,
+      total,
+      paid: paidSaveNow,
+    });
+    if (cashGate) {
+      toast.error(t(cashGate));
       return;
     }
     savedOk.current = false;

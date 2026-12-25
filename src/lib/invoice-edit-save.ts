@@ -240,3 +240,26 @@ export function editSaveGate(input: {
   if (input.missingItems) return { blocked: true, why: "items" };
   return { blocked: false, why: null };
 }
+
+/**
+ * **فاتورة نقدي من غير عميل لازم تندفع بالكامل** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع على vc306).
+ *
+ * بيع سريع بدون عميل: صنف ٣٠٠، مدفوع ١٠٠. صفحة الفاتورة قالت «الباقي ٢٠٠ والرصيد بعد الفاتورة ٢٠٠»،
+ * بس `partyBalance` بتتخطى أي فاتورة بلا `party_id`، فالـ٢٠٠ مش موجودين في أي حساب — لا مستحقات
+ * العملاء ولا آجل مستحق. رقم على شاشة واحدة وبس، والعميل اسمه «نقدي» وهو مش عميل.
+ *
+ * القرار: «نقدي» مش طرف. إما تدفعها كاملة، أو تختار عميل يتحمّل الباقي عليه.
+ */
+export function cashWithoutPartyRefusal(input: {
+  invoiceType: string;
+  hasParty: boolean;
+  total: number;
+  paid: number;
+}): string | null {
+  if (input.hasParty) return null;
+  if (input.invoiceType !== "cash_sale") return null;
+  const total = Number(input.total) || 0;
+  const paid = Number(input.paid) || 0;
+  if (paid >= total - 0.004) return null;
+  return "فاتورة نقدي من غير عميل لازم تندفع بالكامل — أو اختار عميل عشان الباقي يتحسب عليه";
+}
