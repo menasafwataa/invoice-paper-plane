@@ -217,3 +217,26 @@ export function balanceStaysPut(input: {
 export function formIsDirty(clean: string | null, current: string): boolean {
   return clean !== null && current !== clean;
 }
+
+/**
+ * **بوابة الحفظ في التعديل** (٢٥ ديسمبر ٢٠٢٦، مراجع الفلوس على vc306).
+ *
+ * شاشة تعديل فاتورة **آجل** كانت بتفتح كأنها **نقدي** لحد ما الفاتورة توصل، لأن نوع الشاشة
+ * `useState` بيتقرا من `editing` وهي لسه `undefined` فأخد الافتراضي «نقدي». دوسة حفظ في التانية دي
+ * بتحوّل الفاتورة نقدي وتسمح الدين من رصيد العميل.
+ *
+ * البوابة كانت `!!edit && !!editing && (...)`: **لما `editing` مش موجودة الشرط بيبقى false —
+ * أي الحفظ مفتوح بالظبط في اللحظة اللي فيها الخطر**.
+ */
+export function editSaveGate(input: {
+  editRequested: boolean;
+  loaded: boolean;
+  missingParty: boolean;
+  missingItems: boolean;
+}): { blocked: boolean; why: "loading" | "party" | "items" | null } {
+  if (!input.editRequested) return { blocked: false, why: null };
+  if (!input.loaded) return { blocked: true, why: "loading" };
+  if (input.missingParty) return { blocked: true, why: "party" };
+  if (input.missingItems) return { blocked: true, why: "items" };
+  return { blocked: false, why: null };
+}

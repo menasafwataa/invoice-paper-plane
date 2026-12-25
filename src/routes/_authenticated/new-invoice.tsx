@@ -132,6 +132,7 @@ import {
   paidAmountOnSave,
   storedKindOf,
   type PayKind,
+  editSaveGate,
 } from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
 import { createSaveGate } from "@/lib/save-gate";
@@ -3934,8 +3935,16 @@ function NewInvoice() {
   const partyVisible = !!partyId || partyName.trim().length > 0 || !!editing?.party_name;
   const editMissingParty = !!edit && !!editing && !!editing.party_id && !partyVisible;
   const editMissingItems = linesUnknown || (!!edit && !!editing && (editing.invoice_items?.length ?? 0) > 0 && items.length === 0);
-  const editIncomplete = !!edit && !!editing && (editMissingParty || editMissingItems);
-  const editIncompleteText = editMissingParty
+  const editGate = editSaveGate({
+    editRequested: !!edit,
+    loaded: !!editing,
+    missingParty: editMissingParty,
+    missingItems: editMissingItems,
+  });
+  const editIncomplete = editGate.blocked;
+  const editIncompleteText = editGate.why === "loading"
+    ? t("الفاتورة لسه بتتحمّل من الجهاز")
+    : editMissingParty
     ? (isPurchase
         ? t("المورد مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة")
         : t("العميل مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة"))
