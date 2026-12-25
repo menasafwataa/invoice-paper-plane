@@ -457,6 +457,20 @@ function InvoiceDetail() {
    * بـ«مفيش» قبل ما الصف يوصل، والشاشة بتاخد «مفيش» على إنها الحقيقة. الشاشة بقت تعيد القراءة
    * لوحدها ٣ مرات بقفلة قصيرة، وتقول «لسه بتتقرا» بدل «مش موجودة» لحد ما تجرب كفاية.
    */
+  /**
+   * **مهلة أخيرة: «مش موجودة» بدل «لسه بتتقرا» للأبد** (٢٥ ديسمبر ٢٠٢٦، المراجع: فاتورة محذوفة أو
+   * id مش موجود كان بيفضل على «الفاتورة لسه بتتقرا» بلا نهاية). بعد ٣ ثواني من غير فاتورة، الشاشة
+   * بتبطّل تقول «بتتقرا» وتقول الحقيقة مع طريق رجوع.
+   */
+  const [gaveUp, setGaveUp] = useState(false);
+  useEffect(() => {
+    if (invoice) {
+      setGaveUp(false);
+      return;
+    }
+    const timer = setTimeout(() => setGaveUp(true), 3000);
+    return () => clearTimeout(timer);
+  }, [invoice, id]);
   const [autoTries, setAutoTries] = useState(0);
   useEffect(() => {
     if (invoice || invoiceRead.isPending || invoiceRead.error) return;
@@ -468,7 +482,7 @@ function InvoiceDetail() {
     return () => clearTimeout(timer);
   }, [invoice, invoiceRead, autoTries]);
 
-  if (!isLocal && invoiceRead.isPending && !readTimedOut) {
+  if (!isLocal && invoiceRead.isPending && !readTimedOut && !gaveUp) {
     /**
      * **ممنوع صناديق فاضية** (٢٠ ديسمبر ٢٠٢٦): كانت تلات مستطيلات نابضة من غير كلمة واحدة — مينا شافها
      * وحسبها «الفاتورة اختفت». الشاشة تقول بالكلام إنها لسه بتحمّل، واسم اللي بتستناه، ومفيش صناديق
@@ -501,7 +515,7 @@ function InvoiceDetail() {
       return <InvoiceOfflineNotice error={e} onRetry={() => void invoiceRead.refetch()} />;
     }
     if (e) return <RouteError error={e as Error} reset={() => void invoiceRead.refetch()} withNav={false} />;
-    if (autoTries < 3) {
+    if (autoTries < 3 && !gaveUp) {
       return (
         <div>
           <PageHeader back backTo="/invoices" title={t("فاتورة")} />
