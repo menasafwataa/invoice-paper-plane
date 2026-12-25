@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Printer, ShieldCheck } from "lucide-react";
 import { PageHeader, Card } from "@/components/app/PageHeader";
 import { NotAllowed, useDenied } from "@/components/app/NotAllowed";
+import { featureUnlocked } from "@/lib/license";
 import { myPermissionState, fetchCompanyPermissions, type CompanyPermissions } from "@/lib/permissions-api";
 import { roleOf, ROLE_LABEL, type Role } from "@/lib/permissions";
 import { settingsQuery, teamQuery } from "@/lib/data";
@@ -49,6 +50,22 @@ const CHIP: Record<AccessState, string> = {
 function PermissionReportPage() {
   const denied = useDenied("users", "كشف الصلاحيات");
   if (denied) return denied;
+  /**
+   * **الكشف ده بيخص النسخة المدفوعة** (٢٥ ديسمبر ٢٠٢٦): بيعرض صلاحيات كل الناس في الشركة، وده
+   * `multiUser` نفسه — وهو في `PAID_FEATURES` (`license.ts:29`). بلا فحص، حساب مجاني على شركة
+   * فيها مناديب كان بيشوف الكشف كامل. البوابة بعد بوابة الصلاحية، فالاتنين لازم يعدّوا.
+   */
+  if (!featureUnlocked("multiUser")) {
+    return (
+      <div>
+        <PageHeader back title={t("كشف الصلاحيات")} />
+        <div className="mx-auto max-w-lg p-6 text-center text-sm leading-6 text-muted-foreground">
+          <p className="mb-1 font-semibold text-foreground">{t("كشف الصلاحيات في النسخة المدفوعة")}</p>
+          <p>{t("الكشف بيوضّح صلاحيات كل الناس في الشركة — وده ضمن «تعدد المستخدمين والمناديب».")}</p>
+        </div>
+      </div>
+    );
+  }
   return <ReportBody />;
 }
 

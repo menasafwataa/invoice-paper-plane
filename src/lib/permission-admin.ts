@@ -190,53 +190,9 @@ export async function updateMember(
 
 // ---------------------------------------------------------------- can() على الجهاز
 
-const CAN_CACHE_KEY = (userId: string) => `perm-can-v1:${userId}`;
-
-export interface PermissionCache {
-  at: number;
-  map: Record<string, boolean>;
-}
-
-export function readPermissionCache(userId: string | null | undefined): PermissionCache | null {
-  if (!userId || typeof localStorage === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(CAN_CACHE_KEY(userId));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as PermissionCache;
-    if (!parsed || typeof parsed !== "object" || !parsed.map) return null;
-    return { at: Number(parsed.at) || 0, map: parsed.map };
-  } catch {
-    return null;
-  }
-}
-
-export function writePermissionCache(userId: string | null | undefined, map: Record<string, boolean>): void {
-  if (!userId || typeof localStorage === "undefined") return;
-  try {
-    localStorage.setItem(CAN_CACHE_KEY(userId), JSON.stringify({ at: Date.now(), map } satisfies PermissionCache));
-  } catch {
-    // مساحة مش متاحة: الشاشات هتسأل السيرفر كل مرة، ومفيش قفل غلط.
-  }
-}
-
-/**
- * الصلاحيات الفعلية للمستخدم اللي على الجهاز، من `can()` نفسها — مش من نسخة تانية للحساب.
- * العشرين نداء صغيّرين مرة واحدة في الجلسة، والنتيجة بتتحفظ على الجهاز للأوفلاين.
- */
-export async function loadMyPermissions(): Promise<Record<string, boolean>> {
-  const uid = storedUserId();
-  const results = await Promise.all(
-    PERMISSION_KEY_LIST.map(async (key) => {
-      const { data, error } = await supabase.rpc("can" as never, { p_key: key } as never);
-      if (error) throw error;
-      return [key, data === true] as const;
-    }),
-  );
-  const map: Record<string, boolean> = {};
-  for (const [key, allowed] of results) map[key] = allowed;
-  writePermissionCache(uid, map);
-  return map;
-}
+// **الكاش القديم `perm-can-v1` و`loadMyPermissions` اتشالوا** (٢٥ ديسمبر ٢٠٢٦): كانوا نسخة تانية من
+// `permissions-api.ts` بمفتاح تاني (`perms-v1:` هو الحيّ) — ومحدش بيناديهم، فكانوا بيسيبوا كاش بقيم
+// قديمة على الجهاز من غير ما حد يقراه. مصدر الحكم واحد: `myPermissionState` من `permissions-api`.
 
 // ---------------------------------------------------------------- الدعوات (على المالك)
 

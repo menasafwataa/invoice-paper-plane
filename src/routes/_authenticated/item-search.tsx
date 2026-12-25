@@ -9,6 +9,7 @@ import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, ty
 import { inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { round2, currencyOf, formatDate, formatQty, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
+import { useAllowed } from "@/components/app/NotAllowed";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { useNotLoaded } from "@/lib/offline-status";
 import { SearchBox } from "@/components/app/SearchBox";
@@ -74,6 +75,14 @@ function ItemSearch() {
   const { data: settings } = useSuspenseQuery(settingsQuery());
   // Whose invoices the item is looked for in: what a customer bought, or what a supplier sold him.
   const [side, setSide] = useState<Side>("customers");
+  /**
+   * **جانب الموردين بيتقفل بالصلاحيتين مع بعض** (٢٥ ديسمبر ٢٠٢٦): التاب كان بيرسم دايمًا وصفر فحص،
+   * فالمندوب يدوس «فواتير الموردين» ويلاقي **قايمة فاضية** — والمالك يفتكر الشركة ما اشترتش حاجة.
+   * دلوقتي محتاج `suppliers` **و** `purchase_invoices`، ولو مقفول بيبان **مقفول مع السبب** مش قايمة
+   * فاضية. جانب العملاء مفتوح دايمًا: المندوب لازم يعرف صنفه اتباع لمين وبكام.
+   * `null` = لسه مش معروف، وبنعامله مسموح زي `useAllowed` بالظبط.
+   */
+  const suppliersGate = useAllowed("suppliers") !== false && useAllowed("purchase_invoices") !== false;
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState(false);
@@ -136,10 +145,21 @@ function ItemSearch() {
         <Button size="chip" variant={side === "customers" ? "chipActive" : "chip"} className="flex-1" onClick={() => setSide("customers")}>
           {t("فواتير العملاء")}
         </Button>
-        <Button size="chip" variant={side === "suppliers" ? "chipActive" : "chip"} className="flex-1" onClick={() => setSide("suppliers")}>
+        <Button
+          size="chip"
+          variant={side === "suppliers" ? "chipActive" : "chip"}
+          className="flex-1"
+          disabled={!suppliersGate}
+          onClick={() => setSide("suppliers")}
+        >
           {t("فواتير الموردين")}
         </Button>
       </div>
+      {!suppliersGate && (
+        <p className="mt-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-5 text-muted-foreground">
+          {t("فواتير الموردين مقفولة — محتاجة صلاحية «الموردين» و«فواتير الشراء»")}
+        </p>
+      )}
       <div className="mt-2">
         <PeriodPicker value={period} onChange={setPeriod} />
       </div>
