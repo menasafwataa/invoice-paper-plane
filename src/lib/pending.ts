@@ -74,10 +74,24 @@ export function rowsWithQueue<T>(saved: T[], queued: T[]): T[] {
 export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
   // An edit is not a new invoice: it changes one that is already on the server.
   return queue.filter((q) => q.kind !== "update" && !q.invoiceSent).map((q) => ({
+    /**
+     * **كل حقول الفاتورة تعدّي، مش قايمة مختارة** (٢٥ ديسمبر ٢٠٢٦).
+     *
+     * الصف كان بيتبني حقل حقل، فأي حقل مش مذكور بالاسم بيتوه. `payment_recorded` كان أول واحد
+     * دفع التمن: الفاتورة بتتكتب في الطابور بيه، والصف اللي الشاشات بتقرا منه بيطلع من غيره،
+     * فـ`paidOnInvoice` ترجع للقاعدة القديمة (نقدي = مدفوع بالكامل) — الشاشة تقول «مدفوع ٠»
+     * والكشف يقول «مدفوع مع الفاتورة = ١٠٠٠» على نفس الفاتورة.
+     *
+     * الـspread بيخلي أي حقل جديد يتضاف على الفاتورة يعدّي لوحده، من غير ما حد يفتكر يضيفه هنا.
+     * اللي تحت الـspread هو الحقول اللي **بتتحسب** على الجهاز، مش بتتنقل زي ما هي.
+     */
+    ...(q.invoice as unknown as Partial<PendingInvoice>),
     id: q.localId,
     localId: q.localId,
     pending: true as const,
-    branch_id: q.branchId ?? null,
+    // فرع الطابور بيكسب لو موجود؛ لو مش موجود، فرع الفاتورة نفسها يفضل (كان بيتمسح لـnull
+    // والـspread فوق بيجيبه — الترتيب هنا هو اللي بيحدد).
+    branch_id: q.branchId ?? (q.invoice as unknown as { branch_id?: string | null }).branch_id ?? null,
     lastError: q.lastError,
     lastErrorRaw: q.lastErrorRaw,
     stuck: q.stuck,
@@ -99,6 +113,10 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     // من السند نفسه (شوف `pendingExtraPayments`)، والمدفوع على الفاتورة هو مدفوعها.
     // نفس قاعدة `invoiceFromQueued`: المدفوع اللي في الطابور هو المدفوع، مش الإجمالي (٢٨٦).
     paid_amount: Math.max(Number(q.invoice.paid_amount) || 0, 0),
+    // **العلامة لازم تعدّي مع الصف**: من غيرها `paidOnInvoice` بتشوفها فاضية على صف الطابور
+    // وترجع للقاعدة القديمة (نقدي = مدفوع بالكامل)، فكشف الحساب يقول «مدفوع ١٠٠٠» على فاتورة
+    // مدفوعة صفر — والشاشة (اللي بتقرا `paid_amount` خام) تقول «مدفوع ٠».
+    payment_recorded: q.invoice.payment_recorded ?? null,
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,

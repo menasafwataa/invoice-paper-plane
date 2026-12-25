@@ -167,6 +167,16 @@ export interface Invoice {
   extra_total?: number | null;
   total: number;
   paid_amount: number;
+  /**
+   * **«المدفوع اتسجّل»** (٢٥ ديسمبر ٢٠٢٦): الفاتورة الجديدة بتكتب `paid_amount` صريح (حتى لو صفر)،
+   * فالصفر معناه «مادفعش». الفواتير القديمة مالهاش الحقل، فبتفضل على القاعدة القديمة (النقدي مدفوع
+   * بالكامل) — أرصدة قديمة ما تتغيّرش.
+   *
+   * الحقل لازم يعدّي في **كل** إعادة بناء للصف (الطابور، التعديل، الميرور)، وإلا `paidOnInvoice`
+   * بتشوفه فاضي وترجع للقاعدة القديمة: الشاشة تقرا `paid_amount` خام وتقول «مدفوع ٠»، والكشف يقرا
+   * من الطابور ويقول «مدفوع مع الفاتورة = الإجمالي» — رقمين لنفس الفاتورة.
+   */
+  payment_recorded?: boolean | null;
   /** How the paid amount was split across methods. Breakdown only — never a second figure. */
   paid_parts?: PaidPart[] | null;
   notes: string | null;

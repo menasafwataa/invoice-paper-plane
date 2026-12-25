@@ -2673,6 +2673,11 @@ function itemsWithTotals(items: InvoiceItem[]): InvoiceItem[] {
 /** An invoice saved on the phone that has not reached the server yet: its lines and its number are here. */
 export function invoiceFromQueued(q: QueuedInvoice): Invoice {
   return {
+    /**
+     * **كل حقول الفاتورة تعدّي** (٢٥ ديسمبر ٢٠٢٦): نفس سبب `pendingAsInvoices` — القايمة الصريحة
+     * كانت بترمي `payment_recorded`، فأي حقل جديد بيتوه في الطابور.
+     */
+    ...(q.invoice as unknown as Partial<Invoice>),
     id: q.localId,
     // **الرقم بيتاخد على الجهاز قبل الطباعة** (٢٣ ديسمبر ٢٠٢٦، ٣٣١): السطر ده كان `null` ثابت، فالفاتورة
     // اللي لسه ما اتبعتتش كانت بتتعرض «مسودة» على شاشتها وفي القايمة — ورقمها موجود في الطابور.
@@ -2692,6 +2697,8 @@ export function invoiceFromQueued(q: QueuedInvoice): Invoice {
     // كل نقدي لـ«مدفوع = الإجمالي»، ففاتورة ٢٤ دفع منها ١٠ كانت بتتعرض «مدفوع ٢٤» والباقي ٠ —
     // وهي لسه ما اتبعتتش، يعني كل قراءة (الشاشة والورق والخزنة والرصيد) بتعدي من هنا.
     paid_amount: Math.max(Number(q.invoice.paid_amount) || 0, 0),
+    // نفس سبب `pendingAsInvoices`: العلامة بتضيع في إعادة بناء الصف، والمدفوع بيرجع للإجمالي.
+    payment_recorded: q.invoice.payment_recorded ?? null,
     notes: q.invoice.notes,
     stock_applied: false,
     ref_invoice_id: q.invoice.ref_invoice_id ?? null,
@@ -2747,6 +2754,8 @@ async function deviceInvoice(id: string): Promise<Invoice | undefined> {
     ),
     total: edit.invoice.total,
     paid_amount: edit.invoice.paid_amount,
+    // التعديل بيحافظ على العلامة زي ما كانت: تعديل فاتورة مدفوعة صفر ما يحوّلهاش لمدفوعة بالكامل.
+    payment_recorded: edit.invoice.payment_recorded ?? saved.payment_recorded ?? null,
     notes: edit.invoice.notes,
     ref_invoice_id: edit.invoice.ref_invoice_id ?? null,
     refund_kind: edit.invoice.refund_kind ?? null,
