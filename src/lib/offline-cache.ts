@@ -1217,12 +1217,23 @@ async function readEntryAcrossScopes<T>(name: string, userId: string): Promise<T
    * شاشة الفاتورة بتستناه، فالقراءة كانت بترجع فاضي قبل ما توصل. السكوبات المعروفة كفاية:
    * الحالي، و`none`، واللي في `scope-branches-v1`، واللي في مفاتيح التخزين.
    */
+  /**
+   * **القايمة الفاضية مش بتكسب على قايمة فيها صفوف** (٢٥ ديسمبر ٢٠٢٦، قرار المراجع): الصف اللي
+   * اتلقى `[]` كان بيوقف السلسلة، فمعرّف محلي عنده صف فاضي كان بيحجب ٣٠ فاتورة تحت معرّف تاني.
+   * الفاضي بيتسجّل كاحتياطي وبنكمّل؛ ولو مفيش صف فيه صفوف في أي مكان، الفاضي هو الإجابة.
+   */
+  let firstEmpty: unknown;
+  const isEmpty = (v: unknown) => Array.isArray(v) && v.length === 0;
   for (const scope of scopes) {
     const prefix = `${VERSION}:u:${userId}:${scope}|`;
     if (prefix === entryPrefix(userId)) continue;
     if (db) {
       const entry = await entryGet(db, prefix + name);
       const data = entry && "data" in entry ? entry.data : undefined;
+      if (isEmpty(data)) {
+        if (firstEmpty === undefined) firstEmpty = data;
+        continue;
+      }
       if (data !== undefined) {
         /**
          * **الصف بيتنقل لسكوب الشركة أول ما يتلاقى** (٢٥ ديسمبر ٢٠٢٦): الاسترجاع بيكتب تحت `none`
@@ -1241,6 +1252,10 @@ async function readEntryAcrossScopes<T>(name: string, userId: string): Promise<T
     if (!raw) continue;
     const snap = JSON.parse(raw) as Record<string, { data?: unknown } | undefined>;
     const data = snap?.[name]?.data;
+    if (isEmpty(data)) {
+      if (firstEmpty === undefined) firstEmpty = data;
+      continue;
+    }
     if (data !== undefined) return data as T;
   }
   /**
@@ -1266,12 +1281,16 @@ async function readEntryAcrossScopes<T>(name: string, userId: string): Promise<T
       if (!otherLocal(rest.slice(0, rest.indexOf(":")))) continue;
       const entry = await entryGet(db, k);
       const data = entry && "data" in entry ? entry.data : undefined;
+      if (isEmpty(data)) {
+        if (firstEmpty === undefined) firstEmpty = data;
+        continue;
+      }
       if (data !== undefined) {
         void writeOfflineEntryOnly(userId, name, { data, savedAt: Date.now() }).catch(() => undefined);
         return data as T;
       }
     }
-    return undefined;
+    return firstEmpty as T | undefined;
   }
   try {
     for (let i = 0; i < localStorage.length; i += 1) {
@@ -1281,12 +1300,16 @@ async function readEntryAcrossScopes<T>(name: string, userId: string): Promise<T
       if (!otherLocal(rest.slice(0, rest.indexOf(":")))) continue;
       const snap = JSON.parse(localStorage.getItem(k) ?? "{}") as Record<string, { data?: unknown } | undefined>;
       const data = snap?.[name]?.data;
+      if (isEmpty(data)) {
+        if (firstEmpty === undefined) firstEmpty = data;
+        continue;
+      }
       if (data !== undefined) return data as T;
     }
   } catch {
     /* التخزين مش متاح */
   }
-  return undefined;
+  return firstEmpty as T | undefined;
 }
 
 /**
@@ -1338,13 +1361,21 @@ export async function readOfflineEntry<T = unknown>(
   // The signed-in user first: «last user» is whoever used the phone before, and a second user on the
   // same phone must not read the first one's saved lists.
   // سجل واحد بالاسم، من غير ما تتقرا النسخة كلها عشان قايمة واحدة.
+  /**
+   * **الصف الفاضي ما بيوقفش السلسلة** (٢٥ ديسمبر ٢٠٢٦، قرار المراجع): كان `if (entry) return
+   * entry.data` بيرجّع `[]` فورًا، فصف فاضي تحت المعرّف الحالي بيحجب ٣٠ فاتورة تحت معرّف محلي تاني.
+   * الفاضي بيبقى احتياطي: بنكمّل، ولو مفيش أي صف فيه صفوف في أي مكان، بنرجّعه هو.
+   */
+  const emptyList = (v: unknown) => Array.isArray(v) && v.length === 0;
   const entry = await readEntryNamed<T>(key).catch(() => undefined);
-  if (entry) return entry.data;
+  if (entry && !emptyList(entry.data)) return entry.data;
   const uid = userId ?? storedUserId() ?? (await lastUser());
   const direct = (await read(uid))[key]?.data as T | undefined;
-  if (direct !== undefined) return direct;
+  if (direct !== undefined && !emptyList(direct)) return direct;
   const viaScope = await readEntryAcrossScopes<T>(key, uid).catch(() => undefined);
   if (viaScope !== undefined) return viaScope;
+  if (entry) return entry.data;
+  if (direct !== undefined) return direct;
   /**
    * **المستندات بالمعرّف: مطابقة آخر المفتاح** — الفاتورة والسند بيتكتبوا بمفتاح فيهم السكوب،
    * والقراءة بتيجي بسكوب تاني. المعرّف فريد، فمطابقة الجزء الأخير بتحل الحالة مهما كان السكوب.

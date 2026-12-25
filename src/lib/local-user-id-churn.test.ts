@@ -50,3 +50,22 @@ describe("حساب سيرفر ما بيقراش ملف محلي", () => {
     expect(rows).toBeUndefined();
   });
 });
+
+describe("صف فاضي تحت المعرّف الحالي", () => {
+  it("ما بيحجبش صف فيه صفوف تحت معرّف محلي قديم", async () => {
+    localStorage.setItem(`ocache-v2:u:${NOW}:none`, JSON.stringify({ invoices: { data: [], savedAt: Date.now() } }));
+    localStorage.setItem(
+      `ocache-v2:u:${OLD}:none`,
+      JSON.stringify({ invoices: { data: [{ id: "a" }, { id: "b" }, { id: "c" }], savedAt: Date.now() } }),
+    );
+    const rows = await readOfflineEntry<{ id: string }[]>("invoices", NOW);
+    expect(rows?.length).toBe(3);
+  });
+
+  it("ولو كل المعرّفات فاضية، الفاضي هو الإجابة", async () => {
+    localStorage.setItem(`ocache-v2:u:${NOW}:none`, JSON.stringify({ invoices: { data: [], savedAt: Date.now() } }));
+    localStorage.setItem(`ocache-v2:u:${OLD}:none`, JSON.stringify({ invoices: { data: [], savedAt: Date.now() } }));
+    const rows = await readOfflineEntry<{ id: string }[]>("invoices", NOW);
+    expect(rows).toEqual([]);
+  });
+});

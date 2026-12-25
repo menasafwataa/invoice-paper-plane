@@ -1,8 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { installStatsQuery, teamQuery } from "@/lib/data";
-import { canSeeInstallStats, installStats } from "@/lib/install-stats";
 import { ChevronLeft, Download, Store } from "lucide-react";
 import { BrandIcon } from "@/components/app/BrandIcon";
 import logo from "@/assets/logo.png";
@@ -64,23 +61,6 @@ function StoreUpdateRow() {
   );
 }
 
-/** عدد الأجهزة اللي فتحت البرنامج — من عدّاد البرنامج نفسه (قرار مينا: يفضل على السيرفر زي ما هو). */
-function DevicesRow() {
-  const { data: team } = useQuery(teamQuery());
-  const allowed = canSeeInstallStats(team?.me?.role ?? null);
-  const { data: rows } = useQuery({ ...installStatsQuery(), enabled: allowed });
-  const devices = rows ? (installStats(rows)?.devices ?? null) : null;
-  if (!allowed) return null;
-  return (
-    <div className="mb-3 flex items-center justify-between rounded-xl border border-border bg-card px-3 py-3">
-      <span className="text-sm font-bold">{t("أجهزة فتحت البرنامج")}</span>
-      <span dir="ltr" className="text-sm font-extrabold">
-        {devices === null ? "—" : devices}
-      </span>
-    </div>
-  );
-}
-
 function AboutPage() {
   return (
     <div>
@@ -99,7 +79,6 @@ function AboutPage() {
         ) : null}
       </div>
       <StoreUpdateRow />
-      <DevicesRow />
       <p className="lbl mb-1">{t("التحميل")}</p>
       <div className="mb-3 overflow-hidden rounded-xl border border-border bg-card">
         {DOWNLOAD_LINKS.map((l) => (
