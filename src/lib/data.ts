@@ -9,6 +9,7 @@ import { computeRepScope, currentRepScope, filterRowsForRep, roleOnDevice, saveR
 import { warmLogo } from "./share";
 import { effectiveLogoPath, shouldCarryOverLogo } from "./company-logo";
 import { cairoDay } from "./cairo-time";
+import { raiseNumberFloor } from "./invoice-numbers";
 import { rememberPendingStockMovement, rememberStockLog } from "./stock-log-mirror";
 import {
   FIGURE_WAIT_MS,
@@ -1054,6 +1055,16 @@ export const invoicesQuery = () =>
         const local = await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined);
         const rows = Array.isArray(local) ? local : [];
         const merged = withPendingRows(rows, pendingAsInvoices(readQueue(uid)) as unknown as Invoice[]);
+        /**
+         * **أرضية الأرقام بتترفع أول ما القايمة تتحمّل** (٢٥ ديسمبر ٢٠٢٦): `raiseNumberFloor` كانت
+         * بتتنادى بعد الاسترجاع بس. جهاز فيه مستندات بأرقام أعلى من العدّاد كان يفضل يطلّع أرقام
+         * ممكن تتصادم. الرفع ده بيعدّل العدّاد بس — مفيش أي كتابة على مستند موجود.
+         */
+        try {
+          raiseNumberFloor(uid, merged.map((i) => (i as { number?: string | null }).number ?? null));
+        } catch {
+          /* العدّاد تحسين، مش شرط لفتح القايمة */
+        }
         markListComplete("invoices", merged.length);
         return filterRowsForRep(merged, await repScopeNow());
       }

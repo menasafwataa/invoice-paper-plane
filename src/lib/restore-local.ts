@@ -424,6 +424,36 @@ export async function restoreToDevice(
     /* الأرقام مش أولوية الاسترجاع: لو الحساب فشل، المستندات اتكتبت زي ما هي */
   }
 
+  /**
+   * **الشغل المعلّق اللي في الملف بيرجع للطابور** (٢٥ ديسمبر ٢٠٢٦، قرار المراجع: «اقراه في
+   * الاسترجاع، متشيلهوش»).
+   *
+   * النسخة الاحتياطية بتكتب `_pending` (فواتير وسندات لسه ما اترفعتش) للقراءة بس، والاسترجاع كان
+   * بيتخطاه — يعني مستندات اتعملت أوفلاين تفضل في الملف وتضيع من البرنامج. الشغل المعلّق جزء من
+   * بيانات المستخدم: بيتحط في الطابور زي ما هو، وما بيمسحش أي صف موجود.
+   */
+  try {
+    const box = (file as { _pending?: { invoices?: unknown[]; writes?: unknown[] } })._pending;
+    const pendingInvoices = Array.isArray(box?.invoices) ? box!.invoices : [];
+    const pendingWrites = Array.isArray(box?.writes) ? box!.writes : [];
+    if (pendingInvoices.length || pendingWrites.length) {
+      const { readQueue, writeQueueRows } = await import("./offline-queue");
+      if (pendingInvoices.length) {
+        const have = new Set(readQueue(userId).map((q) => q.localId));
+        const add = (pendingInvoices as Array<{ localId?: string }>).filter((q) => q?.localId && !have.has(q.localId));
+        if (add.length) writeQueueRows(userId, [...readQueue(userId), ...(add as never[])]);
+      }
+      if (pendingWrites.length) {
+        const { readWrites, writeQueuedRows } = await import("./write-queue");
+        const have = new Set(readWrites(userId).map((w) => w.qid));
+        const add = (pendingWrites as Array<{ qid?: string }>).filter((w) => w?.qid && !have.has(w.qid));
+        if (add.length) writeQueuedRows(userId, [...readWrites(userId), ...(add as never[])]);
+      }
+    }
+  } catch {
+    /* الشغل المعلّق مش أولوية: المستندات المسترجعة اتكتبت خلاص */
+  }
+
   return {
     written,
     missing,

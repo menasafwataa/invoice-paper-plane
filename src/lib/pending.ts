@@ -73,7 +73,15 @@ export function rowsWithQueue<T>(saved: T[], queued: T[]): T[] {
 
 export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
   // An edit is not a new invoice: it changes one that is already on the server.
-  return queue.filter((q) => q.kind !== "update" && !q.invoiceSent).map((q) => ({
+  /**
+   * **الصف اللي في المخزن ما يتشالش من القايمة عشان علامة إرسال** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع:
+   * فاتورة مخزّنة `pending` ومش ظاهرة في `/invoices` ولا محسوبة في بيع اليوم).
+   *
+   * الفلتر كان بيشيل أي صف `invoiceSent`، وفي الوضع المحلي مفيش إرسال أصلًا — فصف اتعلّم من محاولة
+   * قديمة يختفي من الشاشة ويفضل في المخزن. الفاتورة المحلية (`local`) بتفضل في القايمة دايمًا؛
+   * والصف اللي اتقال إنه اتبعت ومش محلي بيتشال زي الأول.
+   */
+  return queue.filter((q) => q.kind !== "update" && !(q.invoiceSent && !q.local)).map((q) => ({
     /**
      * **كل حقول الفاتورة تعدّي، مش قايمة مختارة** (٢٥ ديسمبر ٢٠٢٦).
      *

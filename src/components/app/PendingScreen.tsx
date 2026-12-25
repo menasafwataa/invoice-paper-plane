@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { isOnline } from "@/lib/offline-errors";
+import { isLocalOnly } from "@/lib/local-only";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 
@@ -55,7 +56,12 @@ export function PendingScreen() {
         */}
         {waited && (
           <p className="pt-1 text-center text-xs text-muted-foreground">
-            {isOnline() ? t("النت بطيء — لسه بنحاول.") : t("مفيش نت — لسه بنحاول.")}{" "}
+            {/*
+              **برنامج محلي ما بيقولش «النت بطيء»** (٢٥ ديسمبر ٢٠٢٥/٢٠٢٦، قياس المراجع: ٥–٩ ثواني
+              سكلتون مع صفر طلبات شبكة). الوضع المحلي مالوش سيرفر أصلًا، فالرسالة كانت بتلوم شبكة
+              مش موجودة وتضلّل المستخدم. المحلي بيقول إنه لسه بيجهّز، وبس.
+            */}
+            {isLocalOnly() ? t("لسه بنجهّز الشاشة…") : isOnline() ? t("النت بطيء — لسه بنحاول.") : t("مفيش نت — لسه بنحاول.")}{" "}
             <button type="button" className="underline" onClick={() => void router.invalidate()}>
               {t("إعادة المحاولة")}
             </button>

@@ -251,6 +251,15 @@ function adoptLegacyQueue(userId: string): void {
   for (const k of found) ls.removeItem(k);
 }
 
+/**
+ * **كتابة الطابور كما هو** (٢٥ ديسمبر ٢٠٢٦): الاسترجاع بيرجّع الشغل المعلّق اللي في الملف
+ * (`_pending`)، ولازم يحطه في نفس الطابور اللي القراءة بتقرا منه.
+ */
+export function writeQueueRows(userId: string, rows: QueuedInvoice[]): boolean {
+  if (!userId) return false;
+  return write(userId, rows);
+}
+
 export function readQueue(userId: string): QueuedInvoice[] {
   try {
     adoptLegacyQueue(userId);
