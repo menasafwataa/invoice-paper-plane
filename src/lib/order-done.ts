@@ -28,13 +28,40 @@ const traceOn =
 
 type OrderTraceRow = { step: string; at: string; data: Record<string, unknown> };
 
+const TRACE_KEY = "order-trace-v1";
+
 export function orderTrace(step: string, data: Record<string, unknown> = {}): void {
   if (!traceOn) return;
   const w = window as unknown as { __orderTrace?: OrderTraceRow[] };
   const row = { step, at: new Date().toISOString(), data };
-  w.__orderTrace = [...(w.__orderTrace ?? []), row];
+  const next = [...(w.__orderTrace ?? []), row];
+  w.__orderTrace = next;
+  /**
+   * **السجل بيفضل بعد الريلود** (٢٥ ديسمبر ٢٠٢٦): كان في الذاكرة بس، فأي حفظ بيعمل تنقّل بيمسح
+   * التتبع — والمراجع كان بيقرا ٤ مداخل بس ويستنتج غلط. دلوقتي بيتكتب على الجهاز، وآخر ٢٠٠ مدخل.
+   */
+  try {
+    localStorage.setItem(TRACE_KEY, JSON.stringify(next.slice(-200)));
+  } catch {
+    // مساحة مش متاحة: السجل في الذاكرة زي الأول.
+  }
   // eslint-disable-next-line no-console
   console.log("[order]", step, data);
+}
+
+/** السجل المحفوظ من الجلسة اللي فاتت، عشان `?trace=order` يوريه من أول مرة. */
+export function orderTraceFromDevice(): OrderTraceRow[] {
+  if (!traceOn || typeof localStorage === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(TRACE_KEY);
+    const rows = raw ? (JSON.parse(raw) as OrderTraceRow[]) : [];
+    if (!Array.isArray(rows)) return [];
+    const w = window as unknown as { __orderTrace?: OrderTraceRow[] };
+    w.__orderTrace = rows;
+    return rows;
+  } catch {
+    return [];
+  }
 }
 
 function read(uid: string): Record<string, string> {
