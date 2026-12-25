@@ -2746,6 +2746,9 @@ function NewInvoice() {
   }, [saving]);
 
   const saveInner = async () => {
+    // **`save:enter` قبل أي شرط** (٢٥ ديسمبر ٢٠٢٦): التتبع كان بيتسجل بعد الحفظ بس، فمش عارفين
+    // إذا كان مسار الحفظ وصل هنا أصلًا وبأي `order`. المدخل ده بيجاوب السؤال ده من أول سطر.
+    orderTrace("save:enter", { order: order ?? null, editing: !!editing, hasOrderRow: !!orderRows });
     /**
      * **الحفظ بيقرا البنود بعد الكتابات المعلّقة، من رندر جديد** (٢٤ ديسمبر ٢٠٢٦، vc270): رقم
      * اتكتب في الخانة وداس «حفظ» قبل الـ٢٥٠ مللي كان بيتحفظ بالرقم القديم. بنطبّق الكتابات، وبنستنى
@@ -3434,6 +3437,7 @@ function NewInvoice() {
          * = فاتورة مكررة. الحالة اللي الشاشة بتقراها بتتكتب الأول، والباقي بعدها في try/catch.
          */
         const queuedUidForOrder = storedUserId();
+        orderTrace("mark:enter", { uid: queuedUidForOrder ?? null, order, invoiceId: inv.id });
         if (queuedUidForOrder) markOrderDoneOnDevice(queuedUidForOrder, order, inv.id);
         try {
           // الطلبية اللي لسه في الطابور مالهاش صف على السيرفر: بتتعلم «تمت» على الجهاز كمان.
