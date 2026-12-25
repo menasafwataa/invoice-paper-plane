@@ -2061,8 +2061,16 @@ export async function renderDocImage(inner: string, size?: { pixelRatio?: number
     // The same inlining the thermal capture does: a picture the canvas cannot read is dropped from
     // the shot, so the PDF lost the logo while the receipt kept it. Here the bytes are put into the
     // document first — from the network, or from the copy this phone already keeps.
-    await inlineImages(page);
-    await document.fonts?.ready;
+    /**
+     * **مفيش انتظار بلا سقف في مسار الـPDF** (٢٦ ديسمبر ٢٠٢٦، قياس: «مشاركة PDF» على vc364 وقف
+     * ٢٥ ثانية على توست «بنجهّز ملف الفاتورة…» وطلع **٠ blob** — كان شغال على 1.9.342).
+     *
+     * `inlineImages` (بتنزّل صور الفاتورة) و`document.fonts.ready` ممكن ما يخلصوش أبدًا لو صورة
+     * ما ردّتش أو الخط علّق — والحالة كانت بتفضل على التوست للأبد. الاتنين بقى لهم سقف: الملف
+     * بيتولد باللي وصل، والمستخدم بياخد ورقته.
+     */
+    await Promise.race([inlineImages(page).catch(() => undefined), new Promise((r) => setTimeout(r, 6000))]);
+    await Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => setTimeout(r, 3000))]);
     await waitForImages(page);
     // The sheet is the paper: if the drawing still needs more room than the paper gives it, the paper
     // grows for the shot. In RTL an overflow runs off the LEFT edge, outside the captured frame, so
@@ -2134,8 +2142,16 @@ export async function renderDocCanvas(inner: string, widthPx: number, cssWidthPx
   wrapper.appendChild(page);
   document.body.appendChild(wrapper);
   try {
-    await inlineImages(page);
-    await document.fonts?.ready;
+    /**
+     * **مفيش انتظار بلا سقف في مسار الـPDF** (٢٦ ديسمبر ٢٠٢٦، قياس: «مشاركة PDF» على vc364 وقف
+     * ٢٥ ثانية على توست «بنجهّز ملف الفاتورة…» وطلع **٠ blob** — كان شغال على 1.9.342).
+     *
+     * `inlineImages` (بتنزّل صور الفاتورة) و`document.fonts.ready` ممكن ما يخلصوش أبدًا لو صورة
+     * ما ردّتش أو الخط علّق — والحالة كانت بتفضل على التوست للأبد. الاتنين بقى لهم سقف: الملف
+     * بيتولد باللي وصل، والمستخدم بياخد ورقته.
+     */
+    await Promise.race([inlineImages(page).catch(() => undefined), new Promise((r) => setTimeout(r, 6000))]);
+    await Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => setTimeout(r, 3000))]);
     await waitForImages(page);
     const opts = { pixelRatio: ratio, backgroundColor: "#ffffff", width: cssWidthPx, height: page.scrollHeight };
     // One capture, not two: a receipt is a tall page and every capture is a full repaint, which is
