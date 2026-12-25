@@ -2858,10 +2858,18 @@ async function deviceInvoice(id: string): Promise<Invoice | undefined> {
    * `rememberLocalInvoice` بتكتب `invoice:<id>` **بمعرّف المستخدم**، والقراءة هنا كانت من غير
    * معرّف — يعني نطاق تاني. بنقرا بالنطاق الصح، وبنرجع للنطاق القديم لو مفيش معرّف.
    */
+  /**
+   * **المسار السريع الأول، والمرآة بعد كده** (٢٦ ديسمبر ٢٠٢٦، قياس: فتح فاتورة **١٤٠٩ مللي** على
+   * ١٠ آلاف فاتورة، والهدف ثانية).
+   *
+   * `?? invoiceFromLinesMirror(id)` كانت جوه نفس التعبير: لو مفتاح الفاتورة مش مكتوب، بندخل على
+   * **مرآة البنود كلها** (١٤ ميجا) — جوه سقف الثانية — فالشاشة تستنى الثانية كاملة قبل ما تجيب
+   * القايمة. دلوقتي: المفتاح بس في المسار السريع (قراءة واحدة بالمعرّف)، والمرآة بتبقى في المسار
+   * البطيء اللي بيتنادى بعد السقف.
+   */
   const saved =
     (uid ? await readOfflineEntry<Invoice>(`invoice:${id}`, uid).catch(() => undefined) : undefined) ??
-    (await readOfflineEntry<Invoice>(`invoice:${id}`)) ??
-    (await invoiceFromLinesMirror(id));
+    (await readOfflineEntry<Invoice>(`invoice:${id}`).catch(() => undefined));
   if (!uid) return saved;
   const queue = readQueue(uid);
   // Made here and not sent: this is the invoice the person is looking at, so it opens from here.
