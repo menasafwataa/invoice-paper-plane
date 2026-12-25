@@ -144,12 +144,14 @@ public class AdMobPlugin extends Plugin {
                 new AppOpenAd.AppOpenAdLoadCallback() {
                     @Override
                     public void onAdLoaded(AppOpenAd ad) {
+                        noteAttempt("app-open", AdMobIds.APP_OPEN_UNIT, true, "");
                         showAppOpen(ad);
                     }
 
                     @Override
                     public void onAdFailedToLoad(LoadAdError error) {
                         // No fill or no network: the app carries on, and the next launch tries again.
+                        noteAttempt("app-open", AdMobIds.APP_OPEN_UNIT, false, error == null ? "" : (error.getCode() + ": " + error.getMessage()));
                     }
                 }
             );
@@ -247,6 +249,28 @@ public class AdMobPlugin extends Plugin {
                     );
 
                     banner = view;
+                    /**
+                     * نتيجة تحميل البانر كمان — دي أهم واحدة لأنها اللي بتظهر أول ما البرنامج يفتح.
+                     */
+                    view.setAdListener(
+                        new com.google.android.gms.ads.AdListener() {
+                            @Override
+                            public void onAdLoaded() {
+                                noteAttempt("banner", AdMobIds.BANNER_UNIT, true, "");
+                            }
+
+                            @Override
+                            public void onAdFailedToLoad(LoadAdError error) {
+                                noteAttempt(
+                                    "banner",
+                                    AdMobIds.BANNER_UNIT,
+                                    false,
+                                    error == null ? "" : (error.getCode() + ": " + error.getMessage())
+                                );
+                            }
+                        }
+                    );
+                    noteAttempt("banner", AdMobIds.BANNER_UNIT, false, "requested");
                     view.loadAd(new AdRequest.Builder().build());
                 } catch (Throwable ignored) {
                     // no banner: the app keeps its full height
@@ -285,6 +309,7 @@ public class AdMobPlugin extends Plugin {
                     public void onAdLoaded(InterstitialAd ad) {
                         loadingInterstitial = false;
                         interstitial = ad;
+                        noteAttempt("interstitial", AdMobIds.INTERSTITIAL_UNIT, true, "");
                     }
 
                     @Override
@@ -292,6 +317,7 @@ public class AdMobPlugin extends Plugin {
                         // No fill, no network, no ad: the next break point tries again.
                         loadingInterstitial = false;
                         interstitial = null;
+                        noteAttempt("interstitial", AdMobIds.INTERSTITIAL_UNIT, false, error == null ? "" : (error.getCode() + ": " + error.getMessage()));
                     }
                 }
             );
@@ -401,5 +427,40 @@ public class AdMobPlugin extends Plugin {
             // an ad that cannot show is not news the rep needs
         }
         call.resolve(result);
+    }
+
+    /**
+     * **آخر محاولة تحميل إعلان** (٢٥ ديسمبر ٢٥٢٦): بنسجّل النوع والوحدة والنتيجة وكود الخطأ من الـSDK
+     * في SharedPreferences، وبنعرضها في شاشة «عن البرنامج». من غير السطر ده، «مفيش إعلانات» مش
+     * بيتفرّق بين عيب في البناء وحساب AdMob مش جاهز أو «no fill».
+     */
+    private void noteAttempt(String type, String unit, boolean ok, String detail) {
+        try {
+            prefs().edit()
+                .putString("lastType", type)
+                .putString("lastUnit", unit)
+                .putString("lastOk", ok ? "1" : "0")
+                .putString("lastDetail", detail == null ? "" : detail)
+                .putString("lastAt", String.valueOf(System.currentTimeMillis()))
+                .apply();
+        } catch (Throwable ignored) {
+            // diagnostics must never break an ad call
+        }
+    }
+
+    /** {type, unit, ok, detail, at} — آخر محاولة تحميل، أو {} لو لسه مفيش. */
+    @PluginMethod
+    public void getLastAttempt(PluginCall call) {
+        final JSObject out = new JSObject();
+        try {
+            out.put("type", prefs().getString("lastType", ""));
+            out.put("unit", prefs().getString("lastUnit", ""));
+            out.put("ok", "1".equals(prefs().getString("lastOk", "")));
+            out.put("detail", prefs().getString("lastDetail", ""));
+            out.put("at", prefs().getString("lastAt", ""));
+        } catch (Throwable ignored) {
+            // an empty answer is fine
+        }
+        call.resolve(out);
     }
 }

@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/app/PageHeader";
 import { APP_VERSION_NAME, DOWNLOAD_LINKS, SOCIAL_LINKS } from "@/lib/about";
 import { isNativeApp, openExternal, updateNative } from "@/lib/native-bridge";
 import { t } from "@/lib/i18n";
+import { lastAdAttempt } from "@/lib/ads";
 
 /**
  * «عن البرنامج»: الاسم والنسخة وحسابات المندوب على السوشيال.
@@ -62,6 +63,20 @@ function StoreUpdateRow() {
 }
 
 function AboutPage() {
+  /**
+   * **آخر محاولة تحميل إعلان** (٢٥ ديسمبر ٢٠٢٦): سطر واحد يقول النوع والوحدة والنتيجة وكود الخطأ من
+   * الـSDK — عشان «مفيش إعلانات» تتشخّص من سكرين شوت، من غير log ولا كابل.
+   */
+  const [adAttempt, setAdAttempt] = useState<{ type: string; unit: string; ok: boolean; detail: string; at: number } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void lastAdAttempt().then((a) => {
+      if (alive) setAdAttempt(a);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
   return (
     <div>
       <PageHeader back title={t("عن البرنامج")} />
@@ -78,6 +93,14 @@ function AboutPage() {
           </p>
         ) : null}
       </div>
+      {adAttempt ? (
+        <p className="mb-2 text-center text-[11px] text-muted-foreground" data-testid="ad-attempt">
+          {t("آخر محاولة إعلان")}: <span dir="ltr">{adAttempt.type}</span> ·{" "}
+          <span dir="ltr">{adAttempt.unit.split("/").pop() ?? adAttempt.unit}</span> ·{" "}
+          {adAttempt.ok ? t("نجح") : t("فشل")}
+          {adAttempt.detail ? ` · ${adAttempt.detail}` : ""}
+        </p>
+      ) : null}
       <StoreUpdateRow />
       <p className="lbl mb-1">{t("التحميل")}</p>
       <div className="mb-3 overflow-hidden rounded-xl border border-border bg-card">

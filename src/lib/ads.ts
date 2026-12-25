@@ -150,3 +150,36 @@ export function setBannerBlocked(value: boolean): void {
 export function interstitialAtBreak(): void {
   call("showInterstitial");
 }
+
+/**
+ * **آخر محاولة تحميل إعلان، من الـSDK نفسه** (٢٥ ديسمبر ٢٠٢٦): النوع (بانر/بيني/app-open) · الوحدة ·
+ * النتيجة · كود الخطأ · الوقت. بتتعرض في «عن البرنامج» عشان نفرّق بين عيب في البناء وحساب AdMob
+ * مش جاهز أو «no fill» — من غير ما نطلب من حد log ولا كابل.
+ */
+export interface AdAttempt {
+  type: string;
+  unit: string;
+  ok: boolean;
+  detail: string;
+  at: number;
+}
+
+export async function lastAdAttempt(): Promise<AdAttempt | null> {
+  const bridge = (typeof window === "undefined" ? undefined : (window as unknown as { Capacitor?: CapacitorBridge }).Capacitor);
+  if (!bridge?.nativePromise) return null;
+  try {
+    const res = (await bridge.nativePromise("AdMob", "getLastAttempt", {})) as
+      | { type?: string; unit?: string; ok?: boolean; detail?: string; at?: string }
+      | undefined;
+    if (!res?.type) return null;
+    return {
+      type: String(res.type),
+      unit: String(res.unit ?? ""),
+      ok: res.ok === true,
+      detail: String(res.detail ?? ""),
+      at: Number(res.at ?? 0) || 0,
+    };
+  } catch {
+    return null;
+  }
+}
