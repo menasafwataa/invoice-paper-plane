@@ -1027,6 +1027,21 @@ export function pendingAsWarehouses(writes: QueuedWrite[]): Warehouse[] {
 export function pendingAsOrders(writes: QueuedWrite[]): Order[] {
   return writes
     .filter((w) => w.op === "order")
+    /**
+     * **الطلبية اللي بقت فاتورة مابقتش «مستنية»** (٢٥ ديسمبر ٢٠٢٦، vc286 — طلب مينا: «الطلبية لازم
+     * تخرج من الطابور بعد التحويل»).
+     *
+     * الكتابة في الطابور بتفضل موجودة (الطلبية نفسها لسه ما اتبعتتش للسيرفر في الوضع المحلي)، بس
+     * معناها «شغل مستني» خلاص مش صح: الفاتورة اتحفظت وهي اللي بقت المستند. من غير الفلتر ده الشاشة
+     * كانت تفضل تقول «لسه ١» وتعدّها في `pendingOrderIds` للأبد.
+     */
+    .filter((w) => {
+      const payload = ((w as Extract<QueuedWrite, { op: "order" }>).args.payload ?? {}) as {
+        invoice_id?: string | null;
+        status?: string | null;
+      };
+      return !payload.invoice_id && payload.status !== "done";
+    })
     .map((w) => {
       const args = (w as Extract<QueuedWrite, { op: "order" }>).args;
       return {
