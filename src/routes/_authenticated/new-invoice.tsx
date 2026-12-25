@@ -173,7 +173,7 @@ import {
 } from "@/lib/types";
 import { applyPromotions, nextPromo } from "@/lib/promotions";
 import { DateField } from "@/components/app/DateField";
-import { useAllowed } from "@/components/app/NotAllowed";
+import { useAllowed, useDenied } from "@/components/app/NotAllowed";
 import { PageHeader } from "@/components/app/PageHeader";
 import { VoiceOrderDialog } from "@/components/app/VoiceOrderDialog";
 import type { VoiceOrder } from "@/lib/voice-order";
@@ -330,9 +330,20 @@ const METHOD_CHOICES = METHODS.filter((m) => m.key !== "credit");
  * number.
  */
 function NewInvoiceGate() {
-  const { copy, return_of, order } = Route.useSearch();
+  const { copy, return_of, order, type: askedKind } = Route.useSearch();
   const id = copy ?? return_of;
   const { data, isError } = useQuery({ ...invoiceQuery(id ?? ""), enabled: !!id });
+  /**
+   * **المنع ما يتحوّلش لنوع تاني** (٢٥ ديسمبر ٢٠٢٦، P0): الشاشة كانت بتستقبل `?type=purchase`،
+   * تلاقي الصلاحية مقفولة، **وتحوّل النوع لبيع وتكمّل**. النتيجة: فاتورة شراء بتتحفظ **بيع** —
+   * المخزون ينقص بدل ما يزيد، والتكلفة ما تتسجلش، ورصيد المورد ما يتحركش، ورصيد عميل وهمي يزيد.
+   * ومفيش رسالة. دلوقتي: أي فتح لنوع شراء (جديد · مرتجع · نسخة · **تعديل فاتورة شراء موجودة**)
+   * بيتحجب بشاشة «مش مسموح» — والفاتورة الأصلية ما تتلمسش.
+   */
+  const purchaseGate = useDenied("purchase_invoices", "فواتير الشراء");
+  const askedPurchase = askedKind === "purchase" || askedKind === "purchase_return";
+  const editingPurchase = data?.invoice_type === "purchase" || data?.invoice_type === "purchase_return";
+  if ((askedPurchase || editingPurchase) && purchaseGate) return purchaseGate;
   // An order is invoiced here: wait for it, so the draft starts with its customer and lines.
   const { data: orderRows, isError: orderFailed } = useQuery({
     ...ordersQuery(),
@@ -487,12 +498,14 @@ function NewInvoice() {
    * يملا الفاتورة كلها، وبعدين **الحفظ يترفض من القاعدة** (أو أوفلاين تدخل الطابور وتفضل مرفوضة
    * للأبد). القفل هنا: النوع يتحوّل لبيع، وسطر فوق الشاشة يقول السبب.
    */
-  const purchaseAllowed = useAllowed("purchase_invoices");
-  const askedPurchase = kind === "purchase" || kind === "purchase_return";
-  const purchaseDenied = askedPurchase && purchaseAllowed === false;
-  const effectiveKind = purchaseDenied ? "sale" : kind;
+  /**
+   * **مفيش تحويل نوع** (٢٥ ديسمبر ٢٠٢٦، P0): كان `effectiveKind = purchaseDenied ? "sale" : kind` —
+   * فطلب شراء بلا صلاحية كان بيتحفظ **بيع**. البوابة بقت في `NewInvoiceGate` (شاشة «مش مسموح»
+   * وخلاص)، والنوع هنا هو اللي المستخدم طلبه بالحرف.
+   */
+  const effectiveKind = kind;
   const isSale = effectiveKind === "sale" || isQuote;
-  const isPurchase = !purchaseDenied && (kind === "purchase" || kind === "purchase_return");
+  const isPurchase = kind === "purchase" || kind === "purchase_return";
   // An edit, a copy or a return reads its own invoice with its lines - the loader already put it in
   // the cache, so the form starts filled even with no connection. Nothing here waits on the whole
   // history: that load never settled on his ten thousand invoices.
