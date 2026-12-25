@@ -480,7 +480,32 @@ export function statementRows(
   for (const inv of uniqueInvoicesByIdentity((invoices ?? []).filter(Boolean))) {
     if (!inv || inv.party_id !== partyId) continue;
     if (inv.invoice_type === returnType) {
-      rows.push({ date: inv.created_at, label: `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim(), debit: 0, credit: returnCredit(inv), invoiceId: inv.id });
+      /**
+       * **المرتجع بكامله + الكاش اللي رجع، سطرين** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع على vc304).
+       *
+       * السطر كان بيطلع **٠** على مرتجع ٢٠٠ «ردّ كاش للعميل»: `returnCredit` بترجّع الصافي
+       * (٢٠٠ − ٢٠٠ = ٠)، فالمستند موجود في القايمة ومش موجود في الكشف. صاحب المحل ما يقدرش
+       * يدافع عن ورقة فيها حركة صفر، والعميل مش شايف إنه رجّع حاجة.
+       *
+       * القاعدة: **أي مستند في القايمة يبان في الكشف بقيمته**، حتى لو أثره الصافي صفر. الصافي
+       * نفسه ما اتغيّرش — السطرين مجموعهما نفس رقم `returnAccountEffect` بالحرف.
+       */
+      const net = round2(returnCredit(inv));
+      const cash = Math.max(Number(inv.refund_cash) || 0, 0);
+      const gross = round2(net + cash);
+      const label = `${INVOICE_TYPE_LABELS[inv.invoice_type]} ${invoiceNo(inv.number)}`.trim();
+      if (cash > 0 && gross !== 0) {
+        rows.push({ date: inv.created_at, label, debit: gross < 0 ? -gross : 0, credit: gross > 0 ? gross : 0, invoiceId: inv.id });
+        rows.push({
+          date: inv.created_at,
+          label: `${t("ردّ كاش مرتجع")} ${invoiceNo(inv.number)}`.trim(),
+          debit: cash,
+          credit: 0,
+          invoiceId: inv.id,
+        });
+      } else {
+        rows.push({ date: inv.created_at, label, debit: 0, credit: net, invoiceId: inv.id });
+      }
     } else if (mainTypes.includes(inv.invoice_type)) {
       // الفاتورة سطر بقيمتها الكاملة، والمدفوع معاها سطر لوحده — مش سطر واحد بالصافي.
       // مينا بيرجع للكشف يشوف اتحاسب على إيه واتحصّل منه إيه؛ السطر الصافي بيخفي الاتنين.
