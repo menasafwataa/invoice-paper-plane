@@ -1,3 +1,4 @@
+import { useAllowed } from "@/components/app/NotAllowed";
 import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { shopName } from "@/lib/share";
