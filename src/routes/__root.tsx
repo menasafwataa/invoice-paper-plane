@@ -14,7 +14,8 @@ import { useBoundaryLog } from "@/lib/boundary-log";
 import { Toaster } from "@/components/ui/sonner";
 import { I18nGate, useLang } from "@/components/app/I18nGate";
 import { initTheme } from "@/lib/theme";
-import { pingInstall } from "@/lib/install-ping";
+import { appVersion, pingInstall } from "@/lib/install-ping";
+import { retryIntake } from "@/lib/intake-send";
 import { noteDeviceOpen } from "@/lib/device-open";
 import { hydrateLicense, licenseNeedsHydration, licenseReady } from "@/lib/license";
 import { hydrateLogoCache } from "@/lib/share";
@@ -234,6 +235,9 @@ function RootComponent() {
      * وعدد الفتحات — على الجهاز بس. الفتح ما بيستناش أي إرسال، والفشل بيسكت.
      */
     noteDeviceOpen();
+    // صفحة الاستقبال: لو البيانات اتسجلت والنت كان مقفول، بنبعت الطلب لصاحب البرنامج دلوقتي
+    // في الخلفية (شيت «طلبات البرامج»). مفيش انتظار ومفيش رسالة — الفشل بيسكت.
+    retryIntake(appVersion());
     let stopped = false;
     const run = async (tries: number) => {
       if (stopped) return;
