@@ -1,7 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useLocalRows } from "@/lib/local-rows";
-import type { Invoice } from "@/lib/types";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
