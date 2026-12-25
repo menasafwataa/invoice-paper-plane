@@ -376,10 +376,19 @@ export async function flushPendingLocalInvoices(): Promise<void> {
       }
     }
     for (const listName of ["invoices", "invoices_full", "invoices_page", "invoices_recent"]) {
+      /**
+       * **قايمة مش موجودة = قايمة فاضية، مش «ما نكتبش»** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: على
+       * بروفايل نضيف، فاتورة شراء اتعملت والشاشة والمخزون اتحركوا، وفي IDB `invoices` فيها
+       * **فاتورتين seed بس** — الفاتورة الجديدة عمرها ما اتكتبت).
+       *
+       * `readOfflineEntry` بترجّع `undefined` لما القايمة ما اتكتبتش قبل كده (جهاز/بروفايل جديد)،
+       * و`continue` هنا كان معناه: أول فاتورة على أي جهاز نضيف ما تتسجلش أبدًا. المصدر الواحد
+       * بيبدأ بقايمة فاضية.
+       */
       const listCopy = await readOfflineEntry<Invoice[]>(listName, userId).catch(() => undefined);
-      if (!Array.isArray(listCopy)) continue;
+      const base = Array.isArray(listCopy) ? listCopy : [];
       const ids = new Set(fresh.map((r) => r.id));
-      const merged = [...fresh, ...listCopy.filter((x) => !ids.has(x?.id))].sort((a, b) =>
+      const merged = [...fresh, ...base.filter((x) => !ids.has(x?.id))].sort((a, b) =>
         a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
       );
       await writeOfflineEntry(userId, listName, { data: merged, savedAt: Date.now(), queryKey: [listName] } as never);

@@ -103,7 +103,7 @@ import { readPendingOpenings } from "@/lib/pending-opening";
 import type { Cheque, Payment } from "@/lib/types";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { matchParties, nearPartyMatches, partyIndex, normalizeArabicName } from "@/lib/party-search";
-import { isNotLoaded, readOfflineEntry, writeOfflineEntry } from "@/lib/offline-cache";
+import { isNotLoaded, lastUserId, readOfflineEntry, writeOfflineEntry } from "@/lib/offline-cache";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { isNetworkFailure, userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -627,6 +627,25 @@ function NewInvoice() {
       ? "credit"
       : "cash",
   );
+  /**
+   * **التعديل بيفتح على نوع الفاتورة الأصلي** (٢٥ ديسمبر ٢٠٢٦، P0 فلوس: فاتورة آجل ٣٠٠ → «تعديل»
+   * فتحت و«نقدي» مختارة، والحفظ كان هيحوّلها نقدية مدفوعة وينقص رصيد العميل ٣٠٠).
+   *
+   * الـ`useState` بيقرا `editing` وقت أول رسم — والفاتورة بتوصل من القراءة بعد الرسم الأول، فالحالة
+   * تفضل على الافتراضي «نقدي» للأبد. الإفكت ده بيثبّت النوع أول ما الفاتورة توصل، ومرة واحدة بس
+   * (لو المستخدم غيّره بنفسه بعد كده، اختياره هو اللي يفضل).
+   */
+  const kindSeeded = useRef(false);
+  useEffect(() => {
+    if (kindSeeded.current || !editing) return;
+    kindSeeded.current = true;
+    if (editing.invoice_type === "credit_sale") setSaleKind("credit");
+    else if (editing.invoice_type === "cash_sale") setSaleKind("cash");
+    if (editing.invoice_type === "purchase") {
+      const total = Number(editing.total) || 0;
+      setPurchaseKind(total > 0 && Number(editing.paid_amount) >= total - 0.004 ? "cash" : "credit");
+    }
+  }, [editing]);
   // A purchase is one type in the database: cash means paid in full when it is saved, credit means
   // it lands on the supplier's balance. Editing reads it back from what was paid.
   const [purchaseKind, setPurchaseKind] = useState<"cash" | "credit">(() => {
@@ -3592,7 +3611,13 @@ function NewInvoice() {
        * أو في الطابور قبل السطر ده، وكتابتها على الجهاز مش سبب يوقف الرجوع — بس مسار بيحفظ فلوس
        * ما يصحّش يفشل في السكوت: محاولة تانية، وبعدها الشارة على الفاتورة **وسطر في سجل الأخطاء**.
        */
-      const adoptUid = await currentUserId().catch(() => null);
+      /**
+       * **الكتابة على الجهاز ما تتعلّقش على معرّف واحد** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: فاتورة
+       * شراء اتعملت والشاشة والمخزون اتحركوا، وفي IDB `invoices` فيها فاتورتين seed بس).
+       * `currentUserId()` لو رجّع null كان `return` بيسيب الكتابة كلها — المستند يفضل في الطابور
+       * والذاكرة بس. آخر مستخدم على الجهاز هو نفس صاحب البيانات، فبنستخدمه كاحتياطي.
+       */
+      const adoptUid = (await currentUserId().catch(() => null)) ?? (await lastUserId().catch(() => null));
       const deviceCopy = (async () => {
         const write = async (uid: string) => {
           await adoptSavedInvoice(qc, uid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
