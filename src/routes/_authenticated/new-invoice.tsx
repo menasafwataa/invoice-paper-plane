@@ -2787,11 +2787,18 @@ function NewInvoice() {
      * معاها)، ففاتورة ٢٤ دفع منها ١٠ كانت بتتحفظ ٢٤. الرقم بيتقرا من الـref لحظة الحفظ.
      */
     const paidLive = Math.max(Number(paidRef.current) || 0, 0);
+    /**
+     * **`editingTotal` هنا كمان** (٢٥ ديسمبر ٢٠٢٦): الرقم اللي بيتحفظ فعلًا هو اللي بيطلع من النداء ده،
+     * والنداء التاني (سطر ~١٤٤٩) بيروح للورقة والمسودة. أول ما الإصلاح اتحط في التاني بس، القياس
+     * على vc294 طلّع فاتورة نقدي ٥٠ مدفوعة ٥٠ اتعدّلت لـ٧٠ ⇒ المدفوع فضل ٥٠. **مصدر واحد للرقم،
+     * والاتنين لازم يشوفوا الإجمالي القديم.**
+     */
     const paidSaveNow = paidAmountOnSave({
       isReturn: isReturnType,
       editing,
       paidNow: paidFromInput({ cashMode, total, partsTotal: paidSplit.length ? splitTotal : 0, typed: paidLive, touched: paidTouchedRef.current }),
       kind: screenKind,
+      editingTotal: Number(editing?.total) || 0,
       total,
       editedPaid,
     });
