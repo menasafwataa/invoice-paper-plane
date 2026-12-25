@@ -1125,7 +1125,17 @@ export function ordersForScreen(
   writes: QueuedWrite[],
   uid: string | null,
 ): Order[] {
-  return applyOrderDone(mergeOrders(data ?? [], pending, writes), uid);
+  const merged = mergeOrders(data ?? [], pending, writes);
+  // `mergeOrders` بتحط صفوف الطابور الأول ومش بتنزّل التكرار: نفس الطلبية تطلع مرتين (صف طابور
+  // مفتوح + صف قايمة). الشاشة لازم تشوف صف واحد لكل طلبية — الأول (الطابور) هو الأحدث.
+  const seen = new Set<string>();
+  const deduped = merged.filter((o) => {
+    const id = String(o.id ?? "");
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+  return applyOrderDone(deduped, uid);
 }
 
 export function useOrdersWithPending(): Order[] {
