@@ -433,6 +433,22 @@ function InvoiceDetail() {
       ),
     [queue, writes, id],
   );
+  /**
+   * **الرابط المباشر بيعيد المحاولة لوحده** (٢٥ ديسمبر ٢٠٢٦، المراجع: `/invoice/<id>` بيقول «الفاتورة
+   * مش موجودة على الجهاز» وبعد الضغط على «جرّب تقراها تاني» بتظهر). السبب إن قراءة الجهاز بتخلص
+   * بـ«مفيش» قبل ما الصف يوصل، والشاشة بتاخد «مفيش» على إنها الحقيقة. الشاشة بقت تعيد القراءة
+   * لوحدها ٣ مرات بقفلة قصيرة، وتقول «لسه بتتقرا» بدل «مش موجودة» لحد ما تجرب كفاية.
+   */
+  const [autoTries, setAutoTries] = useState(0);
+  useEffect(() => {
+    if (invoice || invoiceRead.isPending || invoiceRead.error) return;
+    if (autoTries >= 3) return;
+    const timer = setTimeout(() => {
+      setAutoTries((n) => n + 1);
+      void invoiceRead.refetch();
+    }, 200 * (autoTries + 1));
+    return () => clearTimeout(timer);
+  }, [invoice, invoiceRead, autoTries]);
 
   if (!isLocal && invoiceRead.isPending && !readTimedOut) {
     /**
@@ -467,6 +483,14 @@ function InvoiceDetail() {
       return <InvoiceOfflineNotice error={e} onRetry={() => void invoiceRead.refetch()} />;
     }
     if (e) return <RouteError error={e as Error} reset={() => void invoiceRead.refetch()} withNav={false} />;
+    if (autoTries < 3) {
+      return (
+        <div>
+          <PageHeader back backTo="/invoices" title={t("فاتورة")} />
+          <p className="px-4 py-6 text-sm text-muted-foreground">{t("الفاتورة لسه بتتقرا من الجهاز…")}</p>
+        </div>
+      );
+    }
     return (
       <div>
         <PageHeader back backTo="/invoices" title={t("فاتورة")} />
