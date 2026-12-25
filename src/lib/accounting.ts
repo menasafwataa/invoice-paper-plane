@@ -1638,7 +1638,10 @@ export function invoiceBalance(
 ): InvoiceBalance {
   const isReturn = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
   const total = Number(invoice.total) || 0;
-  const paid = Number(invoice.paid_amount) || 0;
+  // **مصدر واحد للمدفوع** (٢٥ ديسمبر ٢٠٢٦، قائمة المراجع): البيع النقدي القديم بيتخزّن `paid_amount = 0`
+  // وهو مدفوع بالكامل، و`paidOnInvoice` هي اللي بتعرف القاعدة دي. القراءة الخام هنا كانت بتخلي
+  // «أثر الفاتورة» و«الزيادة» يخالفوا الباقي والرصيد لنفس الفاتورة.
+  const paid = paidOnInvoice(invoice);
   // الأثر على الحساب بإشارته (ممكن يكون سالب لو دفع أكتر من الفاتورة)، والباقي من الفاتورة نفسها
   // مينفعش يبقى سالب: اللي زاد مش دين، ده فلوس راحت على الرصيد القديم.
   const net = isReturn ? 0 : total - paid;
@@ -1696,7 +1699,7 @@ export function invoiceBalance(
     if (inv.party_id !== invoice.party_id) continue;
     let delta = 0;
     if (inv.invoice_type === returnType) delta = returnAccountEffect(inv);
-    else if (mainTypes.includes(inv.invoice_type)) delta = (Number(inv.total) || 0) - (Number(inv.paid_amount) || 0);
+    else if (mainTypes.includes(inv.invoice_type)) delta = (Number(inv.total) || 0) - paidOnInvoice(inv);
     else continue;
     moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta, number: inv.number ?? null });
   }
@@ -1799,7 +1802,7 @@ export function agingBuckets(
     if (inv.party_id !== partyId) continue;
     if (inv.invoice_type === returnType) credits += returnCredit(inv);
     else if (mainTypes.includes(inv.invoice_type)) {
-      const net = round2((Number(inv.total) || 0) - (Number(inv.paid_amount) || 0));
+      const net = round2((Number(inv.total) || 0) - paidOnInvoice(inv));
       // An invoice paid past its total is money in the account, exactly as partyBalance reads it.
       // Dropping that difference made «مستحق» disagree with «الرصيد» for the same party; carried as
       // credit, the age buckets add up to the balance itself.
