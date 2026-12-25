@@ -2515,6 +2515,29 @@ export const priceListPricesForQuery = (listId: string | null) =>
  * **سعر قايمة على الجهاز كصف حقيقي** (٢٥ ديسمبر ٢٠٢٦، vc278): في الوضع المحلي الكتابة كانت بتروح
  * الطابور بس، فالشاشة تقول «مفيش أصناف مسعّرة» والنسخة الاحتياطية تصدّر الجدول فاضي.
  */
+/**
+ * **الطلبية «تمت» على الجهاز كصف حقيقي** (٢٥ ديسمبر ٢٠٢٦، vc283).
+ *
+ * المراجع حوّل طلبية لفاتورة على vc281: الفاتورة اتحفظت، بس الطلبية فضلت «مفتوحة» وفيها زرار
+ * «حوّلها فاتورة» تاني — دوسة تانية = فاتورة مكررة ومخزون يتخصم مرتين. السبب: `markOrderInvoiced`
+ * بتكتب على السيرفر، والشركة المحلية مالهاش سيرفر؛ و`markQueuedOrderInvoiced` بتلمس الطابور بس،
+ * والطلبية اللي اتبعتت خلاص مش في الطابور. النسخة اللي على الجهاز (اللي `ordersQuery` بتقراها)
+ * مكانش حد بيعلّمها حاجة.
+ */
+export async function markOrderInvoicedOnDevice(orderId: string, invoiceId: string): Promise<void> {
+  const uid = await currentUserId().catch(() => null);
+  if (!uid || !orderId) return;
+  const saved = (await readOfflineEntry<Order[]>("orders", uid).catch(() => undefined)) ?? [];
+  if (!saved.length) return;
+  let hit = false;
+  const next = saved.map((o) => {
+    if (o.id !== orderId) return o;
+    hit = true;
+    return { ...o, status: "done" as Order["status"], invoice_id: invoiceId };
+  });
+  if (hit) await writeOfflineEntry(uid, "orders", { data: next, savedAt: Date.now() }).catch(() => undefined);
+}
+
 export async function saveListPriceOnDevice(listId: string, productId: string, price: number): Promise<void> {
   const uid = await currentUserId().catch(() => null);
   if (!uid || !listId || !productId) return;

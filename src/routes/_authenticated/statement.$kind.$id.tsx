@@ -15,7 +15,8 @@ import { FileDown, FileSpreadsheet, HandCoins, MessageCircle, Pencil, Printer, S
 import { chequesQuery, invoicesQuery, NotAllowedError, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, settingsQuery, updatePayment } from "@/lib/data";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
-import type { Payment, PaymentDirection, PartyType } from "@/lib/types";
+import type { Invoice, Payment, PaymentDirection, PartyType } from "@/lib/types";
+import { readAll } from "@/lib/read-all";
 import { directionOf, normalDirection, statementDisplayOrder, statementInRange, statementRows, voucherEffect, balanceTone } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -178,16 +179,41 @@ function StatementBody() {
    * (مينا، 16 ديسمبر 2026). الاتنين بقوا على نفس المستندات دلوقتي.
    */
   const { data: companyInvoices = null } = useQuery({ ...invoicesQuery(), enabled: false });
+  /**
+   * **الرصيد النهائي من كل حركات العميل، مش من اللي محمّل** (٢٥ ديسمبر ٢٠٢٦، vc283).
+   *
+   * مينا شاف كشف عميل: فوق «المستحق 150»، ونفس العميل في شاشة الفاتورة «الرصيد بعد الفاتورة 3,370»،
+   * والشريط نفسه بيقول «الكشف فيه 313 حركة ومعروض منها 50». السبب: الكشف كان بيبني صفوفه من
+   * `partyInvoicesQuery` (صفوف السيرفر للطرف) والقايمة الكبيرة **لو كانت متحمّلة** — ولو مش متحمّلة
+   * كان يفضل على صفوف السيرفر الناقصة، فآخر رصيد في الكشف يطلع رقم تالت غير القايمة والفاتورة.
+   * دلوقتي: مستندات الطرف بتتقرا من **الجهاز** (كل الفواتير والسندات، والطابور داخل)، فمصدر واحد
+   * للرقم في الكشف والقايمة والفاتورة.
+   */
+  const { data: devicePartyInvoices = null } = useQuery({
+    queryKey: ["statement_device_invoices", params.id],
+    queryFn: async () => ((await readAll("invoices")) as Invoice[]).filter((r) => r && r.party_id === params.id),
+    staleTime: 30_000,
+    enabled: !companyInvoices,
+  });
+  const { data: devicePartyPayments = null } = useQuery({
+    queryKey: ["statement_device_payments", params.id],
+    queryFn: async () => ((await readAll("payments")) as Payment[]).filter((r) => r && r.party_id === params.id),
+    staleTime: 30_000,
+  });
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   const pendingPayments = usePendingPayments();
   // Queued creates, edits and deletes count here at once: the statement moves with the phone.
   const invoices = useMemo(
     () =>
-      applyQueuedInvoiceWrites(statementInvoicesFor(ownInvoices.data, companyInvoices, params.id), queue, writes).filter(
+      applyQueuedInvoiceWrites(
+        statementInvoicesFor(ownInvoices.data, companyInvoices ?? devicePartyInvoices, params.id),
+        queue,
+        writes,
+      ).filter(
         (i) => i.party_id === params.id,
       ),
-    [ownInvoices.data, companyInvoices, queue, writes, params.id],
+    [ownInvoices.data, companyInvoices, devicePartyInvoices, queue, writes, params.id],
   );
   const { data: cheques } = useSuspenseQuery(chequesQuery());
   // نفس الحكاية: الاتنين بيتندوا كل رندر. `||` بينادي التاني بس لو الأول false، فعدد الهوكس
@@ -211,14 +237,14 @@ function StatementBody() {
    */
   const statementPays = paperPaymentsFor(
     ownPayments.data,
-    qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null,
+    qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? devicePartyPayments ?? null,
     !paymentsNotLoaded,
   );
   const paymentsUnknown = statementPays === null;
   // ونفس القاعدة للسندات: اللي على الجهاز بيتضاف لصفوف الطرف بدل ما يتساب بره الكشف.
   const statementPaysAll = statementPaymentsFor(
     statementPays,
-    qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null,
+    qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? devicePartyPayments ?? null,
     params.id,
   );
   // **السند اللي لسه في الطابور جزء من الكشف**: مرتجع كاش أوفلاين بيسجّل سند، والكشف كان بيقرا
@@ -916,15 +942,11 @@ function StatementBody() {
          * الكشف كله، والقايمة بتتعرض ٥٠ حركة في المرة. العميل كان يشوف آخر سطر ظاهر ٥٬١٩٢ وفوق
          * ٥٬٣٤٦ ويحسبها غلطة. السطر ده بيقول الفرق منين.
          */}
-        {screenRows.length > shownRows && (
-          <p className="border-b border-border bg-warning/10 px-3 py-2 text-[11px] font-semibold leading-relaxed text-warning-deep">
-            {t("الكشف فيه {total} حركة، ومعروض منها {shown} — فاضل {rest}. الرصيد فوق بيخص آخر حركة في الكشف كله.", {
-              total: String(screenRows.length),
-              shown: String(shownRows),
-              rest: String(screenRows.length - shownRows),
-            })}
-          </p>
-        )}
+        {/**
+          * **شريط «الكشف فيه ٣١٣ حركة ومعروض منها ٥٠» اتشال** (٢٥ ديسمبر ٢٠٢٦، vc283 — طلب مينا:
+          * «ما يظهرش تاني؛ مفيش داعي يقول للمستخدم إن الرقم اللي قدامه غلط»). الرقم فوق بقى من كل
+          * الحركات، واللي مش معروض بيتفتح بـ«عرض المزيد» تحت.
+          */}
         {screenRows.slice(0, shownRows).map((r, i) => {
           const body = (
             <>

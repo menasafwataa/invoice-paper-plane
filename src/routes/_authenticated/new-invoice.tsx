@@ -72,6 +72,7 @@ import {
   invoiceQuery,
   invoicesQuery,
   markOrderInvoiced,
+  markOrderInvoicedOnDevice,
   markQuotationInvoiced,
   ordersQuery,
   returnInvoicesQuery,
@@ -3436,6 +3437,9 @@ function NewInvoice() {
         // الطلبية اللي لسه في الطابور مالهاش صف على السيرفر: بتتعلم «تمت» على الجهاز كمان.
         const queuedUidForOrder = storedUserId();
         if (queuedUidForOrder) markQueuedOrderInvoiced(queuedUidForOrder, order, inv.id);
+        // **وعلى الجهاز كمان** (٢٥ ديسمبر ٢٠٢٦، vc283): الطلبية اللي خلصت من الطابور (اتبعتت أو
+        // الشركة محلية) مكانت بتفضل «مفتوحة» للأبد، والزرار يفضل يظهر — ودوسة تانية = فاتورة مكررة.
+        void markOrderInvoicedOnDevice(order, inv.id).then(() => qc.invalidateQueries({ queryKey: ["orders"] }));
         // The invoice is saved already: the order is told in the background, and a failure says so
         // without holding the screen.
         void markOrderInvoiced(order, inv.id)
