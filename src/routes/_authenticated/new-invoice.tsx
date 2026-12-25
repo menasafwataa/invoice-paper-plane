@@ -3394,6 +3394,17 @@ function NewInvoice() {
       if (!editing && isPurchase) {
         applyPurchaseCostToDevice(qc, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedLines);
       }
+      /**
+       * **الحفظ خلص — وأي استثناء بعده ممنوع يوقّف تعليم الطلبية** (٢٥ ديسمبر ٢٠٢٦).
+       *
+       * الترايس على vc290: `save:enter` بـ`order` سليم والفاتورة اتسجلت 00039، وبعد كده **مفيش
+       * `save:order` ولا `mark:enter`** والخريطة `order-done-v1` فضلت `null` — يعني الطلبية فضلت
+       * مفتوحة للأبد والزرار يظهر تاني (ودوسة تانية = فاتورة مكررة). الحاجة الوحيدة بين الكتابة
+       * وبين تعليم الطلبية كانت **تطبيق المخزون على الجهاز** (`applyInvoiceStockToDevice` /
+       * `applyInvoiceStockEdit`) ونسخة الجهاز — وكلهم مش جوه `try`. دلوقتي ملفوفين، والفشل بيتكتب
+       * في `save:error` بدل ما يبلع الطلبية.
+       */
+      try {
       if (editing) {
         // تعديل: الفرق بين الحالتين بس — الكمية القديمة متضمّنة في `products.qty` خلاص.
         applyInvoiceStockEdit(
@@ -3438,6 +3449,15 @@ function NewInvoice() {
         }
       })();
       void deviceCopy;
+      } catch (postSaveError) {
+        const err = postSaveError as { message?: string; stack?: string };
+        orderTrace("save:error", {
+          where: "after-write",
+          message: String(err?.message ?? postSaveError),
+          stack: String(err?.stack ?? "").slice(0, 600),
+        });
+        logBoundaryError(postSaveError, `invoice-after-save:${inv.id}`);
+      }
       // The order this invoice came from is done now, and remembers which invoice it became. A failure
       // here never undoes the saved invoice: it only leaves the order marked as still waiting.
       orderTrace("save:order", { order, editing, invoiceId: inv.id, uid: storedUserId() });
