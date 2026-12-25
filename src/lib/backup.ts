@@ -2601,6 +2601,17 @@ async function restoreLocally(
       if (!r["created_at"]) r["created_at"] = exportedAt ?? "1970-01-01T00:00:00.000Z";
       if (!("branch_id" in r)) r["branch_id"] = null;
       if (table === "payments" && !("number" in r)) r["number"] = null;
+      /**
+       * **الصف المستورد ليه مالك** (٢٥ ديسمبر ٢٠٢٦، مراجع vc313: بعد الاستعادة القايمة «٠ سند»
+       * والصفوف في الكاش).
+       *
+       * `rowVisibleToRep` بترجّع **false** لأي صف بلا `created_by` لما الفلترة شغالة، والفلترة
+       * شغالة إلا لو الدور مالك أو مدير — وعلى **جهاز نضيف** الدور لسه مش معروف، فبتفضل شغالة.
+       * يعني كل صف مستورد بيتشال من كل قايمة، والصفوف موجودة.
+       *
+       * اللي بيسترجع هو صاحب البيانات، فالصف المستورد ليه. الصف اللي له مالك في الملف بيفضل مالكه.
+       */
+      if (!r["created_by"]) r["created_by"] = uid;
       return r;
     };
     for (const row of rows) {

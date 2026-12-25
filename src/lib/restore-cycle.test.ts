@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { restoreBackup } from "./backup";
 import { readOfflineEntry, resetOfflineCacheForTests } from "./offline-cache";
 import { setLocalOnly } from "./local-only";
+import { filterRowsForRep } from "./rep-scope";
 
 /**
  * **دورة الاستعادة كوحدة** (٢٥ ديسمبر ٢٠٢٦، مراجع vc307).
@@ -92,5 +93,24 @@ describe("جلسة على الجهاز ومستخدم أخير مختلف", () =
     expect(r.counts).toMatchObject({ invoices: 1 });
     const asSession = await readOfflineEntry<unknown[]>("invoices", sessionUser);
     expect(asSession).toHaveLength(1);
+  });
+});
+
+/**
+ * **الصف المستورد لازم يبان في القايمة** (٢٥ ديسمبر ٢٠٢٦، مراجع vc313: «٠ سند» والصفوف في الكاش).
+ */
+describe("الصف المستورد مالكه اللي استرجع", () => {
+  it("السند المستورد بياخد created_by = مستخدم الاستعادة", async () => {
+    setLocalOnly(true);
+    await restoreBackup(JSON.parse(JSON.stringify(file)));
+    const rows = await readOfflineEntry<Array<Record<string, unknown>>>("payments", USER);
+    expect(rows![0]!["created_by"]).toBe(USER);
+  });
+  it("وبيعدّي فلتر المندوب بدل ما يتشال", async () => {
+    setLocalOnly(true);
+    await restoreBackup(JSON.parse(JSON.stringify(file)));
+    const rows = await readOfflineEntry<Array<Record<string, unknown>>>("payments", USER);
+    const visible = filterRowsForRep(rows as never[], { filtering: true, userId: USER });
+    expect(visible).toHaveLength(1);
   });
 });
