@@ -9,6 +9,7 @@ import { recordNumberChange, wasPrinted } from "./number-changes";
 import type { NewInvoice } from "./data";
 import { activeBranchId, activeCompanyId, cacheScope } from "./scope";
 import { withServerBranch } from "./branch-pin";
+import { invalidateListMarks } from "./list-completeness";
 
 /**
  * Invoices saved with no connection wait here (localStorage, per user) and are sent
@@ -307,6 +308,11 @@ function write(userId: string, q: QueuedInvoice[]): boolean {
   }
   if (quietWrites === 0) announceQueueChange();
   else quietPending = true;
+  /**
+   * **الكتابة بتبطّل «القايمة كاملة»** (٢٥ ديسمبر ٢٠٢٦): القايمة كانت فاكرة إنها كاملة بعد الاسترجاع
+   * (١٢ فاتورة · ٤ سند)، فكل مستند جديد بيتكتب في الطابور وما بيظهرش. الطابور جزء من البيانات.
+   */
+  invalidateListMarks(userId);
   return true;
 }
 

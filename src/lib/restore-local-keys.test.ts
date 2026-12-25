@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { restoreToDevice } from "./restore-local";
 import { readOfflineEntry, resetOfflineCacheForTests } from "./offline-cache";
+import { enqueueInvoice } from "./offline-queue";
+import { readCompleteMark, saveCompleteMark } from "./list-completeness";
 
 /**
  * **الاسترجاع من الشاشة: الصفوف بمفاتيحها، والجداول من الملف** (٢٥ ديسمبر ٢٠٢٦).
@@ -73,5 +75,35 @@ describe("restoreToDevice — نفس مسار الشاشة", () => {
     expect(r.skipped).not.toContain("party_attachments");
     const rows = (await readOfflineEntry<Array<Record<string, unknown>>>("party_attachments", USER)) ?? [];
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe("علامة «القايمة كاملة» ما تقفلش القايمة على عدد قديم", () => {
+  const mark = () => ({
+    list: "invoices" as const,
+    companyId: "co",
+    branchId: null,
+    dataVersion: "v",
+    rows: 12,
+    windowed: false,
+    at: Date.now(),
+  });
+
+  it("الاسترجاع بيشيل العلامة — جهاز جديد كامل مش تحميل صفحة أولى", async () => {
+    saveCompleteMark(USER, mark());
+    expect(readCompleteMark(USER, "invoices")).toBeTruthy();
+    await restoreToDevice(copy(), { userId: USER });
+    expect(readCompleteMark(USER, "invoices")).toBeNull();
+    expect(readCompleteMark(USER, "payments")).toBeNull();
+  });
+
+  it("أي كتابة في الطابور بتشيل العلامة — المستند الجديد لازم يبان", () => {
+    saveCompleteMark(USER, mark());
+    enqueueInvoice(
+      USER,
+      { invoice_type: "credit_sale", total: 400, paid_amount: 100, party_id: "c1" } as never,
+      [] as never,
+    );
+    expect(readCompleteMark(USER, "invoices")).toBeNull();
   });
 });

@@ -11,6 +11,7 @@ import {
   writeRestoreProgress,
   type RestoreProgress,
 } from "./restore-progress";
+import { invalidateListMarks } from "./list-completeness";
 
 /**
  * الاسترجاع على الموبايل، من غير سيرفر.
@@ -320,6 +321,12 @@ export async function restoreToDevice(
   const deviceNumbers = only(backupNumbers(back));
   const diffs = numbersDiff(fileNumbers, deviceNumbers);
   if (progress.remaining.length === 0) clearRestoreProgress(userId);
+  /**
+   * **الاسترجاع مش «تحميل صفحة أولى»** (٢٥ ديسمبر ٢٠٢٦): بعد ما يكتب، علامة «القايمة كاملة» اللي
+   * كانت بتتكتب بعدد صفوف الاسترجاع بتتقفل على العدد ده، فأي مستند جديد ما يظهرش. الاسترجاع جهاز
+   * جديد كامل — العلامة تتشال خالص، والقايمة تتحسب من اللي على الجهاز + الطابور.
+   */
+  invalidateListMarks(userId);
 
   return {
     written,

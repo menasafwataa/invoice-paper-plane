@@ -65,6 +65,17 @@ export function readCompleteMark(userId: string, list: CompletenessList): Comple
   }
 }
 
+/**
+ * **أي كتابة على الجهاز بتبطّل «القايمة كاملة»** (٢٥ ديسمبر ٢٠٢٦، مقاس على الكاش).
+ *
+ * العلامة كانت بتتكتب بعد الاسترجاع بعدد صفوف الاسترجاع (١٢ فاتورة · ٤ سند)، وبعد كده كل مستند
+ * جديد بيتكتب في الطابور وما بيظهرش في القايمة، لأن القايمة فاكرة إنها «خلاص كاملة». الطابور جزء
+ * من البيانات، مش مرحلة انتقالية — فأول ما الجهاز يتكتب فيه حاجة، العلامة تتشال.
+ */
+export function invalidateListMarks(userId: string): void {
+  for (const list of ["invoices", "payments"] as const) clearCompleteMark(userId, list);
+}
+
 export function clearCompleteMark(userId: string, list: CompletenessList): void {
   try {
     localStorage.removeItem(key(userId, list));
