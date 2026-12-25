@@ -15,11 +15,11 @@ import { isLocalSession, storedUserId } from "./auth-session";
 import { roleOf, type Role } from "./permissions";
 import { roleOnDevice } from "./rep-scope";
 import {
-import { readRoleStamp } from "./role-scope";
   permissionState,
   type PermissionCache,
   type PermissionState,
 } from "./permissions-device";
+import { readRoleStamp } from "./role-scope";
 
 const KEY = (userId: string) => `perms-v1:${userId}`;
 
