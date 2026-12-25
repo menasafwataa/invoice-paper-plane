@@ -42,6 +42,7 @@ import {
 import {
   deleteMyAccount,
   logoUrl,
+  mirrorSettingsOnDevice,
   saveSettings,
   setNotifyThresholds,
   installStatsQuery,
@@ -1036,6 +1037,14 @@ function SettingsPageBody() {
       // Nothing here waits on the server: the patch is on the device and the send happens in the
       // background, so a preference saves with or without a connection.
       const stored = queueSettings(user.id, patch);
+      /**
+       * **السطر على قاعدة الجهاز هنا** (٢٥ ديسمبر ٢٠٢٦، قياس مينا: العملة ترجع «ج.م» بعد الريلود
+       * و`["settings","none"]` فيه `currency: "ج.م"` و`user_id: ""`).
+       *
+       * الشاشة كانت بتكتب باتش معلّق في `localStorage` بس، والمرآة كانت جوه `saveSettings` اللي
+       * الشاشة ما بتناديش. في الوضع المحلي مفيش سيرفر ياخد الباتش ⇒ التغيير عمره ما وصل القاعدة.
+       */
+      const mirrored = await mirrorSettingsOnDevice(user.id, patch);
       void flushSettings(user.id);
       if (changingPin) sessionStorage.setItem(`pin-unlocked:${user.id}`, "1");
       setCurrentPin("");
@@ -1045,7 +1054,7 @@ function SettingsPageBody() {
       // السبب كان السطر ده: الحفظ بيتم على الجهاز في السطور اللي فوق، وبعدين الزرار يستنى
       // رد السيرفر قبل ما يرجع من حالة التحميل. بقى في الخلفية، والزرار يرجع فورًا.
       void qc.invalidateQueries({ queryKey: ["settings"] }).catch(() => undefined);
-      if (stored) toast.success(t("تم حفظ الإعدادات"));
+      if (stored && mirrored) toast.success(t("تم حفظ الإعدادات"));
       else toast.warning(t("الإعدادات اتغيرت على الشاشة، بس الجهاز مش قادر يحفظها بعد ما تقفل البرنامج — جرّب تاني."));
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حفظ الإعدادات"));
