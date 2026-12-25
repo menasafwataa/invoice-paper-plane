@@ -887,11 +887,21 @@ export async function savePartialList<T>(userId: string, list: "invoices" | "pay
     // الجزئي ما بيصغّرش النسخة اللي على الجهاز: محاولة تنزيل اتقطعت عند ٢٠٠٠ صف كانت بتمسح نسخة
     // كاملة من ٣٨٩٧، والشاشة تقول «ناقص 1897 مستند» على جهاز كان كامل (مينا، 16 ديسمبر). التقدّم
     // بيتسجّل في علامة الاستكمال، والبيانات الكاملة تفضل للقراءة لحد ما التنزيل يعدّيها.
-    const current = await readOfflineEntry<T[]>(list).catch(() => undefined);
-    const kept = Array.isArray(current) ? current.length : 0;
+    /**
+     * **نفس اسم القايمة اللي كل حد بيكتب ويقرا بيه** (٢٦ ديسمبر ٢٠٢٦، قياس حي: `invoices` المجرّد
+     * فضل صف واحد بعد كل تعديل على الـflush).
+     *
+     * `savePartialList` كان بيكتب الاسم **المجرّد** `invoices`، والـpersister والـflush بيكتبوا
+     * `invoices:<scope>` — فهو الكاتب التالت اللي بيعمل مساحة تانية. دلوقتي بيقرا ويكتب نفس الاسم
+     * المقيّد، والقراءة القديمة (المجرّد) بتتاخد كأساس عشان ما نضيّعش نسخة موجودة.
+     */
+    const name = `${list}:${scopeKey()}`;
+    const current = await readOfflineEntry<T[]>(name).catch(() => undefined);
+    const legacy = Array.isArray(current) ? current : await readOfflineEntry<T[]>(list).catch(() => undefined);
+    const kept = Array.isArray(legacy) ? legacy.length : 0;
     if (rows.length >= kept) {
       // staleAt: النسخة دي ناقصة، فأي شاشة تقراها لازم تسأل السيرفر تاني (وعلامة الاكتمال ما بتمنحش ثقة).
-      await writeOfflineEntry(userId, list, { data: rows, savedAt: Date.now(), staleAt: Date.now() } as never);
+      await writeOfflineEntry(userId, name, { data: rows, savedAt: Date.now(), staleAt: Date.now() } as never);
     }
     writeResumeMarker(userId, list, { rows: rows.length, expected, at: Date.now() });
   } catch {
