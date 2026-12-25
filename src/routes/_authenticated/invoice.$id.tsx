@@ -401,8 +401,8 @@ function InvoiceDetail() {
    * `null` (لسه مش معروف) بيتعامل كمسموح — نفس قاعدة `useAllowed` في باقي الشاشات، وحماية
    * السيرفر مكانها لوحدها.
    */
-  const canEditDelete = useAllowed("invoice_edit_delete") !== false;
-  const canSeeBalances = useAllowed("party_balances") !== false;
+  const canEditDelete = useAllowed("invoice_edit_delete") === true;
+  const canSeeBalances = useAllowed("party_balances") === true;
 
   // Opens at the top, exactly like tapping an invoice from the invoices list: the header card with
   // the number, date and customer is the first thing he sees, even when the screen he came from was

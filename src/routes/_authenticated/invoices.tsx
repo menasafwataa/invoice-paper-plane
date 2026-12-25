@@ -266,7 +266,7 @@ function InvoicesPage() {
   // A link from another screen names the invoice types it counted, e.g. cash_sale,credit_sale.
   const allowedTypes = useMemo(() => (typesParam ? new Set(typesParam.split(",").filter(Boolean)) : null), [typesParam]);
   // مفتاح «فواتير الشراء»: مقفول ⇒ المشتريات ومرتجعاتها مش ظاهرة (ده الافتراضي للمندوب).
-  const canSeePurchases = useAllowed("purchase_invoices") !== false;
+  const canSeePurchases = useAllowed("purchase_invoices") === true;
 
   // The text each invoice is searched by, built once per data change.
   // It used to be rebuilt for every invoice on every keystroke, with three Intl formatters per

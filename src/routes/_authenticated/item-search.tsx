@@ -82,7 +82,7 @@ function ItemSearch() {
    * فاضية. جانب العملاء مفتوح دايمًا: المندوب لازم يعرف صنفه اتباع لمين وبكام.
    * `null` = لسه مش معروف، وبنعامله مسموح زي `useAllowed` بالظبط.
    */
-  const suppliersGate = useAllowed("suppliers") !== false && useAllowed("purchase_invoices") !== false;
+  const suppliersGate = useAllowed("suppliers") === true && useAllowed("purchase_invoices") === true;
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState(false);

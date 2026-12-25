@@ -139,7 +139,7 @@ function ProductsPageBody() {
    * «أسعار الشراء والتكلفة» صلاحية: مقفولة ⇒ الحقل والعمود مش موجودين خالص، مش معطّلين.
    * والرقم نفسه ما بينزلش على الجهاز أصلًا لما الصلاحية مقفولة (`can()` في الـRLS).
    */
-  const showCost = useAllowed("purchase_cost") !== false;
+  const showCost = useAllowed("purchase_cost") === true;
   const visibleFields = showCost ? FIELDS : FIELDS.filter(([key]) => key !== "cost_price");
   // The list shows stock with queued invoices applied; the edit form must write the server's own qty,
   // or saving would write the pending figure and the queue would then apply those invoices a second time.
