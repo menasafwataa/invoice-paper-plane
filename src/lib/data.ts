@@ -3087,6 +3087,21 @@ export async function saveSettings(patch: Partial<Omit<AppSettings, "user_id">>,
     );
     if (error) throw error;
   }
+  /**
+   * **الإعدادات بتتكتب على الجهاز كمان** (٢٥ ديسمبر ٢٠٢٦، قياس vc319: نسخة ٢٨٣ سجل بلا
+   * `app_settings`، والتذييل واسم الشركة مش في الملف).
+   *
+   * الحفظ كان بيروح للسيرفر بس، ومفيش مرآة على الجهاز — فالنسخة الاحتياطية ماكانش عندها منين تاخد
+   * الإعدادات، و`_meta.missing` يقول «ناقص» في كل مرة، وعلى جهاز جديد بعد الاسترجاع التذييل واسم
+   * المحل بيرجعوا فاضيين. **الإعدادات جزء من بيانات المحل زي الفواتير.**
+   */
+  try {
+    const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", uid).catch(() => undefined);
+    const base = saved && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
+    await writeOfflineEntry(uid, "settings", { data: { ...base, ...patch }, savedAt: Date.now() });
+  } catch {
+    /* المرآة مش أولوية الحفظ: السيرفر أخد التغيير */
+  }
   // **اسم الشركة في مكان واحد**: الإعدادات بتكتب `company_settings.store_name` (اللي بيطبع)،
   // وشاشة الفريق بتكتب `companies.name` (اللي في شاشة الشركات **ولينك الطلبية اللي العميل
   // بيفتحه**). فحساب جديد يكتب اسمه في الإعدادات كان يفضل `companies.name = ""`، وصفحة الطلب

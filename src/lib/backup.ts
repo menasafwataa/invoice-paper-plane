@@ -1291,6 +1291,35 @@ export async function fillInvoiceItemsMirror(
  * **«ناقص» = عليه صفوف على الجهاز ومش في الملف** (٢٤ ديسمبر ٢٠٢٦): الجدول الفاضي على جهاز نضيف
  * مش نقص، ولو سجّلناه ناقص كل نسخة هتقول «ناقصة» للأبد ومينا يبطّل يثق فيها.
  */
+/**
+ * **الإعدادات بتتقرا من كل مصدر ممكن** (٢٥ ديسمبر ٢٠٢٦، قياس vc319: ملف كامل ٢٨٣ سجل بلا
+ * `app_settings`، والتذييل واسم الشركة مش في الملف).
+ *
+ * `lastUserId()` مش دايماً نفس المستخدم اللي الإعدادات اتحفظت تحته (جهاز فيه جلسة محلية وحساب قديم،
+ * أو مستخدم اتغيّر بعد آخر كتابة). فالمفتاح بيتقرا بمعرّف آخر كتابة، وبمعرّف الجلسة، وبلا معرّف —
+ * وأول واحد بيرجّع صفوف هو اللي بيتحط في الملف. **الإعدادات أغلى من إنها تضيع على تخمين معرّف.**
+ */
+async function readSettingsRows(): Promise<Record<string, unknown> | unknown[] | undefined> {
+  const candidates: Array<string | undefined> = [];
+  try {
+    candidates.push((await lastUserId()) ?? undefined);
+  } catch {
+    /* مفيش معرّف محفوظ */
+  }
+  try {
+    const sessionUser = storedUserId();
+    if (sessionUser) candidates.push(sessionUser);
+  } catch {
+    /* جلسة مش متاحة */
+  }
+  candidates.push(undefined);
+  for (const uid of candidates) {
+    const row = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", uid).catch(() => undefined);
+    if (row) return row;
+  }
+  return undefined;
+}
+
 async function honestMissing(missing: string[]): Promise<string[]> {
   const uid = (await lastUserId()) ?? undefined;
   const out: string[] = [];
@@ -1343,7 +1372,7 @@ export async function buildDeviceBackup(
    * بتقرا نطاق تاني (فاضي)، فـ`app_settings` كانت تطلع «ناقصة» في كل نسخة والملف يقول
    * `complete: false` رغم إن الإعدادات على الجهاز.
    */
-  const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", (await lastUserId()) ?? undefined).catch(() => undefined);
+  const saved = await readSettingsRows();
   const settingsRows = Array.isArray(saved) ? saved : saved ? [saved] : [];
   if (settingsRows.length) backup["app_settings"] = settingsRows.map((r) => withoutSecrets(r as Record<string, unknown>));
   else missing.push("app_settings");
@@ -1490,7 +1519,7 @@ export async function deviceBackupCoverage(): Promise<{ missing: string[]; serve
    * بتقرا نطاق تاني (فاضي)، فـ`app_settings` كانت تطلع «ناقصة» في كل نسخة والملف يقول
    * `complete: false` رغم إن الإعدادات على الجهاز.
    */
-  const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", (await lastUserId()) ?? undefined).catch(() => undefined);
+  const saved = await readSettingsRows();
   const settingsRows = Array.isArray(saved) ? saved : saved ? [saved] : [];
   if (settingsRows.length === 0) missing.push("app_settings");
   return { missing, serverOnly };
@@ -1559,7 +1588,7 @@ export async function deviceBackupFile(
       done += 1;
       onProgress?.({ table: t, rows: count, tablesDone: done, tablesTotal: total });
     }
-    const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", (await lastUserId()) ?? undefined).catch(() => undefined);
+    const saved = await readSettingsRows();
     const settingsRows = Array.isArray(saved) ? saved : saved ? [saved] : [];
     if (settingsRows.length) await write("app_settings", settingsRows.map((r) => withoutSecrets(r as Record<string, unknown>)));
     else missing.push("app_settings");
