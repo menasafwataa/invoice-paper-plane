@@ -120,7 +120,14 @@ function OrdersBody() {
   // Including the ones still on the device: an order taken with no signal is in this list at once.
   const orders = useOrdersWithPending();
   const pendingOrders = usePendingOrders();
-  const pendingIds = useMemo(() => new Set(pendingOrders.map((o) => o.id)), [pendingOrders]);
+  /**
+   * **«لسه ما اتبعتتش» مش معناها «مش موجودة»** (٢٥ ديسمبر ٢٠٢٦): الطلبية المحوّلة بقت جزء من
+   * القايمة (عشان تظهر في «تمت»)، بس ما تتعدّش شغل مستني — الفاتورة اتحفظت وهي المستند.
+   */
+  const pendingIds = useMemo(
+    () => new Set(pendingOrders.filter((o) => !o.invoice_id && o.status !== "done").map((o) => o.id)),
+    [pendingOrders],
+  );
   // Orders that arrived since he last opened this screen. Opening it clears the badge; the rows
   // stay marked for this visit so he can see which ones they were.
   const { unseen, markSeen } = useOrdersSeen(orders);

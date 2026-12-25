@@ -1298,6 +1298,12 @@ export interface UncostedItem {
   qty: number;
   /** What those lines sold for, so the profit report can say what it left out. */
   sales: number;
+  /**
+   * **صنف في المخزن بسعر شراء صفر ومبيعش** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: صنف له رصيد وسعره صفر
+   * مش ظاهر في الشاشة). الشاشة كانت بتعدّ بنود الفواتير بس، فالصنف اللي لسه ما اتباعش ما بيظهرش
+   * أبدًا — والتكلفة بتاعته تفضل صفر في تقرير الربح أول ما يتباع. الصف ده مالوش بنود: `lines: 0`.
+   */
+  stockOnly?: boolean;
 }
 
 /**
@@ -1331,6 +1337,25 @@ export function uncostedItems(invoices: Invoice[], products: Product[], range: R
       cur.sales += sign * Number(it.total);
       out.set(key, cur);
     }
+  }
+  /**
+   * **الأصناف اللي في المخزن وسعرها صفر** (٢٥ ديسمبر ٢٠٢٦): الشاشة اسمها «بنود من غير تكلفة»، لكن
+   * الصنف اللي لسه ما اتباعش مالهوش بنود — فما كانش بيظهر خالص، والتكلفة بتاعته تفضل صفر أول ما
+   * يتباع. الصنف اللي له رصيد (`qty > 0`) وسعر شراء صفر بيتضاف كصف بدون بنود.
+   */
+  for (const p of products) {
+    const id = String(p.id ?? "");
+    if (!id || out.has(id)) continue;
+    if ((Number(p.cost_price) || 0) > 0) continue;
+    if ((Number((p as { qty?: number }).qty) || 0) <= 0) continue;
+    out.set(id, {
+      productId: id,
+      name: p.name,
+      lines: 0,
+      qty: Number((p as { qty?: number }).qty) || 0,
+      sales: 0,
+      stockOnly: true,
+    });
   }
   return [...out.values()].sort((a, b) => b.lines - a.lines || a.name.localeCompare(b.name, "ar"));
 }
