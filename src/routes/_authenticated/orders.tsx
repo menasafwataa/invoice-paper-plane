@@ -455,7 +455,7 @@ function OrdersBody() {
                 <CalendarDays className="size-3.5" /> {t("تعديل")}
               </Button>
               {orderState(o) === "open" ? (
-                <Button size="sm" className="gbtn h-8 gap-1" disabled={busy === o.id || (pendingOrderIds.has(o.id) && !o.invoice_id)} onClick={() => void convert(o)}>
+                <Button size="sm" className="gbtn h-8 gap-1" disabled={busy === o.id} onClick={() => void convert(o)}>
                   <Truck className="size-3.5" /> {busy === o.id ? t("...") : t("حوّلها فاتورة")}
                 </Button>
               ) : o.invoice_id ? (

@@ -223,7 +223,7 @@ import { cairoDay, cairoSameTimeOn } from "@/lib/cairo-time";
 import { INVOICE_METHODS } from "@/lib/pay-methods";
 import { itemNote, partyNote } from "@/lib/new-invoice-notes";
 import { unitSwitchLine, unitSwitchPrice, unitSwitchQty } from "@/lib/unit-switch";
-import { markOrderDoneOnDevice } from "@/lib/order-done";
+import { markOrderDoneOnDevice, orderTrace } from "@/lib/order-done";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
 function ToolButton({
@@ -3434,6 +3434,7 @@ function NewInvoice() {
       void deviceCopy;
       // The order this invoice came from is done now, and remembers which invoice it became. A failure
       // here never undoes the saved invoice: it only leaves the order marked as still waiting.
+      orderTrace("save:order", { order, editing, invoiceId: inv.id, uid: storedUserId() });
       if (order && !editing) {
         // الطلبية اللي لسه في الطابور مالهاش صف على السيرفر: بتتعلم «تمت» على الجهاز كمان.
         const queuedUidForOrder = storedUserId();
