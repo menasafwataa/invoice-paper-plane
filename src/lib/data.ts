@@ -694,7 +694,13 @@ async function confirmStoredCopy(list: "invoices" | "payments", rows: number): P
     // شوية بدل ما نكتب علامة بلا نسخة ونحرق فرصة الأرقام تظهر.
     // كويري نسخة البيانات ممكن يكون محفوظ وطازج فما بيشتغلش، والقيمة في الجلسة تفضل فاضية.
     // في الحالة دي بنستخدم البصمة المحفوظة على الجهاز — نفس اللي اتحقق منها في أول التشغيل.
-    const dataVersion = (await waitForDataVersion(3000)) || (storedDataEpoch(userId) ?? "");
+    /**
+     * **في الوضع المحلي الجهاز هو الأصل** (٢٥ ديسمبر ٢٠٢٦، مراجع vc307: جهاز نضيف فاضي بيقول
+     * «غير متاح» بدل صفر). نسخة البيانات بتيجي من السيرفر، ومفيش سيرفر — فالمارك ماكانش بيتكتب
+     * أبدًا، وكل الإجماليات تفضل «غير متاح» على جهاز مافيهوش ولا مستند. صفر هو صفر.
+     */
+    const dataVersion =
+      (await waitForDataVersion(3000)) || (storedDataEpoch(userId) ?? "") || (isLocalOnly() ? "local" : "");
     if (!dataVersion) return;
     const scope = {
       list,
@@ -770,7 +776,12 @@ export async function reconcileListMarks(): Promise<void> {
       try {
         const copy = await readSavedList<unknown>(list);
         const rows = copy ? copy.length : 0;
-        if (rows > 0) {
+        /**
+         * **القايمة الموجودة والفاضية غير القايمة المش موجودة** (٢٥ ديسمبر ٢٠٢٦): الشرط كان
+         * `rows > 0`، فجهاز نضيف عنده قايمة فاضية (٠ صف) ماكانش بيكتب علامة الاكتمال، والشاشة
+         * تقول «غير متاح» بدل صفر.
+         */
+        if (copy !== undefined && copy !== null) {
           await confirmStoredCopy(list, rows);
           break;
         }
