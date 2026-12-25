@@ -16,7 +16,7 @@ const voucher = (id: string): Payment =>
     id,
     party_type: "supplier",
     party_id: "s1",
-    party_name: "محمود عليان",
+    party_name: "عميل تجريبي ١",
     amount: 500,
     direction: "out",
     notes: null,

@@ -14,7 +14,7 @@ import { paidFromInput } from "./paid-parts";
  */
 const round = (n: number) => Math.round(n * 100) / 100;
 
-describe("supplier: invoice 7,193 settled with 10,000 (PU-10648, وليد عادل)", () => {
+describe("supplier: invoice 7,193 settled with 10,000 (PU-10648, عميل تجريبي ٢)", () => {
   const total = 7193;
   const paid = 10000;
 
@@ -49,7 +49,7 @@ describe("supplier: invoice 7,193 settled with 10,000 (PU-10648, وليد عاد
   });
 });
 
-describe("customer: invoice 11,821.50 settled with 21,000 (محمود عليان)", () => {
+describe("customer: invoice 11,821.50 settled with 21,000 (عميل تجريبي ١)", () => {
   const total = 11821.5;
   const paid = 21000;
   // The debt already on his account when the invoice was written.

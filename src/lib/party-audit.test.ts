@@ -15,8 +15,8 @@ const party = (id: string, name: string) => ({ id, name }) as unknown as Party;
 describe("فحص الفواتير بلا طرف", () => {
   it("بيعدّ اللي اسمه بيطابق طرف واحد بس كـ«ينفع يترجع»", () => {
     const audit = auditInvoicesWithoutParty(
-      [inv("1", "محمود عليان"), inv("2", "هانز جبرة")],
-      [party("p1", "محمود عليان"), party("p2", "هانز جبرة")],
+      [inv("1", "عميل تجريبي ١"), inv("2", "هانز جبرة")],
+      [party("p1", "عميل تجريبي ١"), party("p2", "هانز جبرة")],
     );
     expect(audit.missing).toHaveLength(2);
     expect(audit.repairable).toHaveLength(2);

@@ -3440,7 +3440,7 @@ export class StaleEditError extends Error {
  * writes paid = the new total for نقدي and 0 for آجل, and update_invoice then keeps that rule on the
  * invoice's new total. Switching second meant two writes whose first one already rewrote the money,
  * and a switch that failed left the invoice looking saved with the old type — the save Mena made on
- * عطا نجع الطواب that came back as it was.
+ * مورد تجريبي ١ that came back as it was.
  *
  * A switch that fails now stops the edit before anything is written: the invoice is exactly as it
  * was, and the screen says why instead of reporting a save that did not happen.

@@ -64,7 +64,7 @@ beforeEach(async () => {
 
 describe("السند بيتحفظ على الجهاز قبل أي كلام مع السيرفر", () => {
   it("الصف موجود في نسخة الجهاز قبل المزامنة، وحالته «مستني»", async () => {
-    await writeOrQueue(voucher("s1", "محمود عليان", 500) as never);
+    await writeOrQueue(voucher("s1", "عميل تجريبي ١", 500) as never);
     const rows = await copyRows();
     expect(rows.map((r) => r.party_id)).toEqual(["s1"]);
     const queued = readWrites("u1")[0]!;
@@ -72,7 +72,7 @@ describe("السند بيتحفظ على الجهاز قبل أي كلام مع 
   });
 
   it("المزامنة فشلت: السند بيفضل ومكتوب عليه «مش مترفع» بسببه", async () => {
-    await writeOrQueue(voucher("s2", "وليد عادل", 700) as never);
+    await writeOrQueue(voucher("s2", "عميل تجريبي ٢", 700) as never);
     const clientId = readWrites("u1")[0]!.clientId;
     paymentError = Object.assign(new Error("new row violates row-level security"), { code: "42501" });
     await flushWrites("u1", () => true);
@@ -94,8 +94,8 @@ describe("السند بيتحفظ على الجهاز قبل أي كلام مع 
   });
 
   it("سندين لموردين مختلفين + إعادة فتح: الاتنين موجودين", async () => {
-    await writeOrQueue(voucher("s1", "محمود عليان", 500) as never);
-    await writeOrQueue(voucher("s2", "وليد عادل", 700) as never);
+    await writeOrQueue(voucher("s1", "عميل تجريبي ١", 500) as never);
+    await writeOrQueue(voucher("s2", "عميل تجريبي ٢", 700) as never);
     paymentError = new Error("timeout");
     await flushWrites("u1", () => true);
     // «إعادة الفتح»: قراءة من التخزين مباشرة

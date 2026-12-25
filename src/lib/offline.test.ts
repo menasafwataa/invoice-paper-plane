@@ -544,11 +544,11 @@ describe("an edit that pays more than the invoice", () => {
 
   // A purchase of 11,821.50 that he settled with 21,000: the invoice carries the whole 21,000 and the
   // 9,178.50 above it is the party's credit. Nothing else is written — a voucher beside a paid figure
-  // is the same money twice, which is what put 9,178.50 on محمود عليان's account twice on 10 December.
+  // is the same money twice, which is what put 9,178.50 on عميل تجريبي ١'s account twice on 10 December.
   const paidAbove = (total: number, paid: number): NewInvoice => ({
     invoice_type: "purchase",
     party_id: "s1",
-    party_name: "وليد عادل",
+    party_name: "عميل تجريبي ٢",
     subtotal: total,
     discount: 0,
     total,
@@ -617,7 +617,7 @@ describe("an edit that pays more than the invoice", () => {
     id: "pay-10649",
     party_type: "customer" as const,
     party_id: "c1",
-    party_name: "محمود عليان",
+    party_name: "عميل تجريبي ١",
     amount: 9178.5,
     notes: "دفعة مع تعديل فاتورة",
     method: null,

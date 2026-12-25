@@ -46,8 +46,8 @@ beforeEach(() => {
 
 describe("السند بيفضل بعد إعادة الفتح", () => {
   it("سندين لموردين مختلفين بيتكتبوا في نسخة الجهاز اللي إعادة الفتح بتقراها", async () => {
-    await writeOrQueue(voucher("s1", "محمود عليان", 500) as never);
-    await writeOrQueue(voucher("s2", "وليد عادل", 700) as never);
+    await writeOrQueue(voucher("s1", "عميل تجريبي ١", 500) as never);
+    await writeOrQueue(voucher("s2", "عميل تجريبي ٢", 700) as never);
     const r = await flushWrites("u1", () => true);
     expect(r.sent).toBe(2);
     expect(readWrites("u1")).toHaveLength(0);

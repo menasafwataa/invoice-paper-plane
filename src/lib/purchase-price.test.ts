@@ -13,7 +13,7 @@ const inv = (o: Partial<Invoice>): Invoice =>
     id: o.id ?? "i",
     invoice_type: "purchase",
     party_id: "s1",
-    party_name: "محمود عليان",
+    party_name: "عميل تجريبي ١",
     created_at: "2026-12-01T10:00:00Z",
     ...o,
   }) as unknown as Invoice;
@@ -68,7 +68,7 @@ describe("newest purchase line across suppliers", () => {
       product_id: "p1",
       price: 70,
       created_at: "2026-12-07T10:00:00Z",
-      party_name: "محمود عليان",
+      party_name: "عميل تجريبي ١",
     },
     {
       product_name: "برشا بانيه",
@@ -80,7 +80,7 @@ describe("newest purchase line across suppliers", () => {
   ];
 
   it("returns the first matching line, which is the newest", () => {
-    expect(newestPurchaseLine(lines, "p1", "")?.party_name).toBe("محمود عليان");
+    expect(newestPurchaseLine(lines, "p1", "")?.party_name).toBe("عميل تجريبي ١");
   });
 
   it("falls back to the name for a line with no product id", () => {
@@ -90,7 +90,7 @@ describe("newest purchase line across suppliers", () => {
         product_id: null,
         price: 39.17,
         created_at: "2026-12-07T10:00:00Z",
-        party_name: "محمود عليان",
+        party_name: "عميل تجريبي ١",
       },
     ];
     expect(newestPurchaseLine(named, null, "برجر بداية")?.price).toBe(39.17);
@@ -105,13 +105,13 @@ describe("price kept on the device", () => {
   it("comes back for the same product", () => {
     writeStoredPurchasePrice("p1", {
       price: 70,
-      supplier: "محمود عليان",
+      supplier: "عميل تجريبي ١",
       at: "2026-12-07T10:00:00Z",
       sameSupplier: false,
     });
     const read = readStoredPurchasePrice("p1");
     expect(read?.price).toBe(70);
-    expect(read?.supplier).toBe("محمود عليان");
+    expect(read?.supplier).toBe("عميل تجريبي ١");
   });
 
   it("says nothing for a product never seen", () => {
@@ -119,10 +119,10 @@ describe("price kept on the device", () => {
   });
 
   it("بيعرف إن السعر من نفس المورد، وميقولش «مورد تاني» على سعره", () => {
-    writeStoredPurchasePrice("p2", { price: 90, supplier: "محمود عليان", at: "2026-12-07T10:00:00Z", sameSupplier: false });
+    writeStoredPurchasePrice("p2", { price: 90, supplier: "عميل تجريبي ١", at: "2026-12-07T10:00:00Z", sameSupplier: false });
     // نفس المورد (بمسافات وحروف مختلفة) → نفس المورد
-    expect(readStoredPurchasePrice("p2", "  محمود   عليان ")?.sameSupplier).toBe(true);
-    expect(allStoredPurchasePrices("محمود عليان")["p2"]?.sameSupplier).toBe(true);
+    expect(readStoredPurchasePrice("p2", "  عميل   تجريبي  ١ ")?.sameSupplier).toBe(true);
+    expect(allStoredPurchasePrices("عميل تجريبي ١")["p2"]?.sameSupplier).toBe(true);
     // مورد تاني → لأ
     expect(readStoredPurchasePrice("p2", "مورد آخر")?.sameSupplier).toBe(false);
     expect(allStoredPurchasePrices("مورد آخر")["p2"]?.sameSupplier).toBe(false);

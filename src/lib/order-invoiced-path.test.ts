@@ -17,7 +17,7 @@ const queuedOrder: Order = {
   id: "o-1",
   number: null,
   customer_id: "c-1",
-  customer_name: "وليد عادل",
+  customer_name: "عميل تجريبي ٢",
   customer_phone: null,
   items: [],
   delivery_date: null,

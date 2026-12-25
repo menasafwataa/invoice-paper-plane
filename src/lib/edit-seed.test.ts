@@ -19,7 +19,7 @@ const invoice = (type: Invoice["invoice_type"], paid: number) =>
     number: "10752",
     invoice_type: type,
     party_id: "party-1",
-    party_name: "محمود عليان",
+    party_name: "عميل تجريبي ١",
     total: 1055,
     paid_amount: paid,
     notes: "ملاحظة",
@@ -40,7 +40,7 @@ describe("بذرة التعديل لكل نوع فاتورة", () => {
       const inv = invoice(type, paid);
       const header = seedHeaderFromInvoice(inv);
       const items = seedItemsFromInvoice(inv, freeze);
-      expect(header.partyName).toBe("محمود عليان");
+      expect(header.partyName).toBe("عميل تجريبي ١");
       expect(header.partyId).toBe("party-1");
       expect(items).toHaveLength(2);
       expect(items.reduce((s, i) => s + i.total, 0)).toBe(1055);
@@ -51,7 +51,7 @@ describe("بذرة التعديل لكل نوع فاتورة", () => {
   it("فاتورة من غير بنودها: البذرة فاضية (والحفظ مقفول في الشاشة)", () => {
     const bare = { ...invoice("cash_sale", 1055), invoice_items: [] } as unknown as Invoice;
     expect(seedItemsFromInvoice(bare, freeze)).toHaveLength(0);
-    expect(seedHeaderFromInvoice(bare).partyName).toBe("محمود عليان");
+    expect(seedHeaderFromInvoice(bare).partyName).toBe("عميل تجريبي ١");
   });
 });
 

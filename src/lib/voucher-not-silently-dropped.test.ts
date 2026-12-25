@@ -32,7 +32,7 @@ import { flushWrites, readWrites, writeOrQueue } from "./write-queue";
 
 const pay = {
   op: "payment" as const,
-  args: { party_type: "supplier" as const, party_id: "s1", party_name: "محمود عليان", amount: 500, direction: "out" as const, notes: null, method: "نقدي", reference: null, group_id: null, invoice_id: null },
+  args: { party_type: "supplier" as const, party_id: "s1", party_name: "عميل تجريبي ١", amount: 500, direction: "out" as const, notes: null, method: "نقدي", reference: null, group_id: null, invoice_id: null },
 };
 
 beforeEach(() => {
