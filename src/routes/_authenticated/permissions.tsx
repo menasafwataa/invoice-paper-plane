@@ -166,6 +166,12 @@ function PermissionsBody({
 
   const list = keysForScreen(keys.data);
   const rows = roleRows.data ?? [];
+  /**
+   * **الجدول الفاضي مش رسالة** (٢٥ ديسمبر ٢٦، مراجعة الصلاحيات): السيرفر لما يقع، `roleRows`
+   * بتفشل (retry: false) و`rows` تبقى [] فالشاشة تعرض العناوين وبس — المالك يفتكر إن مفيش
+   * صلاحيات في البرنامج. باقي البرنامج بيقول «محتاج نت»؛ دي كانت الشاشة الوحيدة الساكتة.
+   */
+  const rolesFailed = !roleRows.isPending && roleRows.data === undefined;
   const perUser = userRows.data ?? [];
   // الدعوات على الجهاز: في حالة عشان الحذف والإضافة يظهروا فورًا (useMemo بـ[view] كان بيخلي
   // حذف دعوة وانت في نفس التاب ما يتشافش).
@@ -314,6 +320,22 @@ function PermissionsBody({
         </TabsList>
 
         <TabsContent value="roles" className="mt-3">
+          {rolesFailed && (
+            <div className="mb-3 rounded-xl border border-border bg-secondary p-3 text-sm">
+              <p className="font-semibold">{t("الصلاحيات محتاجة نت")}</p>
+              <p className="mt-1 text-muted-foreground">
+                {t("مش قادرين نقرا صلاحيات الفريق من السيرفر دلوقتي. اللي على الجهاز شغال زي ما هو — جرّب تحديث لما النت يرجع.")}
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                className="mt-2"
+                onClick={() => void roleRows.refetch()}
+              >
+                {t("حدّث")}
+              </Button>
+            </div>
+          )}
           <RolesTab
             list={list}
             rows={rows}
