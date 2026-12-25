@@ -70,10 +70,14 @@ import { useAutoBackup } from "@/lib/auto-backup";
 import { loadSyncIds } from "@/lib/sync-id-map";
 import { COMPACT_ON_START, compactLocalQueue } from "@/lib/local-queue-compact";
 import { refusalReason } from "@/lib/db-reason";
+import { traceNow, traceOpen, traceSince } from "@/lib/open-trace";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
   beforeLoad: async ({ location, context }) => {
+    // **تتبّع مسار الفتح** (٢٥ ديسمبر ٢٠٢٦، vc282): `?trace=open` وبعدها `__openTrace` في الكونسول.
+    const tOpen = traceNow();
+    traceOpen("beforeLoad:start");
     // Who is signed in is answered by the device first. A rep who signed in once opens the app with
     // no connection, and the app does not go looking for a token refresh on the way in: that is the
     // request that used to end on the login screen with no network to finish it.
@@ -114,6 +118,7 @@ export const Route = createFileRoute("/_authenticated")({
     if (!user) {
       throw redirect({ to: "/auth", search: { redirect: location.href } });
     }
+    traceSince("beforeLoad:user", tOpen, user.id.slice(0, 8));
     // The copy on the device goes up first. A screen that waits out a network deadline before
     // showing numbers the phone already holds is the freeze he calls «البرنامج بيهنج», and the copy
     // is only ever read under the company the device already stored: with no stored scope there is
@@ -188,6 +193,7 @@ export const Route = createFileRoute("/_authenticated")({
        */
       releaseSnapshotCache();
     })();
+    traceSince("beforeLoad:done", tOpen);
     return { user };
   },
   component: AppLayout,

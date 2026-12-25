@@ -1,21 +1,31 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { describe, expect, it } from "vitest";
-import { stripComments } from "@/test/strip-comments";
+import { describe, expect, it, vi } from "vitest";
 
 /**
- * **`doc_counts` ما تفشلش بسبب السقف المشترك** (١٩ ديسمبر ٢٠٢٦): العدّان (`invoices` و`payments`)
- * كانوا بيتنفّذوا **واحد ورا التاني** جوه `withOfflineFallback` بسقف واحد (`FIGURE_WAIT_MS`). العدّ
- * الأول لو خد السقف كله، التاني بيطلع من غير وقت والخطوة تتسجّل فاشلة كل مرة.
+ * **عدّاد المستندات من الجهاز، مش من السيرفر** (٢٥ ديسمبر ٢٠٢٦، vc282).
+ *
+ * كان بيعدّ من السيرفر في وضع `sync` بمهلة ١٥ ثانية (`FIGURE_WAIT_MS`)، فأي شاشة بتستنى العدّاد
+ * كانت تقف ١٥ ثانية على شاشة بيضا. دلوقتي بيعدّ من الجهاز (`readAll`، والطابور داخل)، صفر شبكة.
  */
-const src = readFileSync(resolve(process.cwd(), "src/lib/data.ts"), "utf8");
+vi.mock("./read-all", () => ({
+  readAll: vi.fn(async (key: string) =>
+    key === "invoices" ? [{ id: "a" }, { id: "b" }, { id: "c" }] : [{ id: "p1" }],
+  ),
+}));
 
-describe("عدّ المستندات", () => {
-  it("العدّين بيتنفّذوا بالتوازي", () => {
-    expect(src).toContain('await Promise.all([countOf("invoices"), countOf("payments")])');
+describe("عدّاد المستندات", () => {
+  it("بيعدّ اللي على الجهاز ويرجّع الأرقام صح", async () => {
+    const { docCountsQuery } = await import("./data");
+    const q = docCountsQuery();
+    const out = await (q.queryFn as (ctx: unknown) => Promise<{ invoices: number; payments: number }>)({});
+    expect(out).toEqual({ invoices: 3, payments: 1 });
   });
 
-  it("مفيش رجوع للتنفيذ التسلسلي", () => {
-    expect(stripComments(src)).not.toContain('{ invoices: await countOf("invoices"), payments: await countOf("payments") }');
+  it("مفيش أي نداء سيرفر في تعريف الاستعلام", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/lib/data.ts", "utf8");
+    const at = src.indexOf("export const docCountsQuery =");
+    const body = src.slice(at, src.indexOf("\nexport ", at + 10));
+    expect(body).not.toContain("supabase");
+    expect(body).toContain('readAll("invoices")');
   });
 });

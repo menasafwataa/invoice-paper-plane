@@ -2230,42 +2230,21 @@ export interface DocCounts {
 export const docCountsQuery = () =>
   queryOptions({
     queryKey: ["doc_counts"],
-    queryFn: () =>
-      withOfflineFallback<DocCounts | null>(
-        "doc_counts",
-        async (): Promise<DocCounts> => {
-          /**
-           * **في الوضع المحلي العدّاد بيعدّ اللي على الجهاز** (٢٣ ديسمبر ٢٠٢٦، ٢٩٤): كان بيعدّ من
-           * السيرفر، والبرنامج محلي بالكامل — فكان بيقول «٠ فاتورة» وفيه فواتير، ومينا يفتكر شغله ضاع.
-           */
-          if (isLocalOnly()) {
-            const [invoices, payments] = await Promise.all([readAll("invoices"), readAll("payments")]);
-            return { invoices: invoices.length, payments: payments.length } as DocCounts;
-          }
-          /**
-           * **العدّاد بنفس نطاق القايمة** (٢٢ ديسمبر ٢٠٢٦): العدّ كان بيعدّ **كل الشركة**، والقوايم اللي
-           * بيتحسب منها الرصيد بتتفلتر للمندوب (`filterRowsForRep`). الفرق بين الاتنين كان بيطلع
-           * «ناقص N مستند» على شاشة العملاء **دايم**، والمندوب يتعلم يتجاهل التحذير — فلما يكون ناقص
-           * مستند فعلًا مش هيبص له.
-           */
-          const scope = await repScopeNow();
-          const countOf = async (table: "invoices" | "payments") => {
-            let query = supabase.from(table).select("id", { count: "exact", head: true });
-            if (scope.filtering && scope.userId) query = query.eq("created_by", scope.userId);
-            const { count, error } = await query;
-            if (error) throw error;
-            return count ?? 0;
-          };
-          // **العدّين بالتوازي، مش واحد ورا التاني** (١٩ ديسمبر ٢٠٢٦): الاتنين كانوا بيمشوا على
-          // سقف واحد (`FIGURE_WAIT_MS`)، فالعدّ الأول لو خد وقته كله التاني كان يطلع من غير وقت
-          // ويظهر «فشل» في التنزيل — وده اللي كان بيخلي خطوة «عدد المستندات» تفشل كل مرة على نت
-          // بطيء. نفس الرقمين، بس في نفس اللحظة.
-          const [invoices, payments] = await Promise.all([countOf("invoices"), countOf("payments")]);
-          return { invoices, payments };
-        },
-        null,
-        FIGURE_WAIT_MS,
-      ),
+    /**
+     * **العدّاد بيعدّ اللي على الجهاز دايمًا** (٢٥ ديسمبر ٢٠٢٦، vc282).
+     *
+     * مينا: «البرنامج يفتح من بيانات التليفون على طول». كان العدّاد بيسأل السيرفر في وضع `sync`
+     * بمهلة `FIGURE_WAIT_MS` = **١٥ ثانية** — وأي شاشة بتستنى العدّاد كانت تقف ١٥ ثانية على شاشة
+     * بيضا مكتوب تحتها «النت بطيء — لسه بنحاول». والعدّاد أصلًا بيعدّ حاجة تانية غير اللي على
+     * الشاشة (السيرفر) — فمصدرين لنفس الرقم.
+     *
+     * دلوقتي: مصدر واحد، من الجهاز (`readAll` بيدمج الطابور)، صفر انتظار شبكة. المستندات اللي
+     * لسه ما نزلتش بتظهر في شريط التنزيل، مش في العدّاد.
+     */
+    queryFn: async () => {
+      const [invoices, payments] = await Promise.all([readAll("invoices"), readAll("payments")]);
+      return { invoices: invoices.length, payments: payments.length } as DocCounts;
+    },
     staleTime: 60_000,
   });
 

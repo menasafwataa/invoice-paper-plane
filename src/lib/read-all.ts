@@ -94,11 +94,36 @@ export function notePartiesRows(kind: string, rows: Party[] | null | undefined):
   freshPartyRows.set(kind, rows);
 }
 
+/**
+ * **الصفوف اللي اتشالت على الجهاز ولسه ما وصلتش السيرفر** (٢٥ ديسمبر ٢٠٢٦، vc282).
+ *
+ * الحذف في الطابور كان بيتكتب في القايمة وبيتشال من الشاشة (`setQueryData`)، **بس `readAll` مكانش
+ * بيشيله**: بيقرا المحفوظ ويزوّد عليه اللي في الطابور، ومابيطبّقش أي حذف. النتيجة: عدّاد المستندات
+ * بيفضل زي ما هو بعد الحذف، والسند اللي اتحذف **يرجع في كشف الحساب** بعد إعادة الفتح — بالظبط اللي
+ * حصل مع PV-00003 (اتحذف على vc280 ورجع على vc281).
+ */
+export function applyDeletes<T extends { id?: unknown }>(rows: readonly T[], gone: ReadonlySet<string>): T[] {
+  if (gone.size === 0) return rows as T[];
+  return rows.filter((r) => !gone.has(String(r?.id ?? "")));
+}
+
+/** أكواد الحذف اللي في الطابور دلوقتي. */
+function queuedDeletes(user: string | null | undefined, ops: readonly string[]): Set<string> {
+  const ids = new Set<string>();
+  if (!user) return ids;
+  for (const w of readWrites(user)) {
+    if (!ops.includes(w.op)) continue;
+    const id = String((w as { args?: { id?: unknown } }).args?.id ?? "");
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
 export async function readAll(kind: ReadKind): Promise<unknown[]> {
   const user = await uid();
   if (kind === "invoices") {
     const saved = await savedRows<Invoice>(ENTRY["invoices"]!, user);
-    return merge(saved, queuedInvoices(user));
+    return applyDeletes(merge(saved, queuedInvoices(user)), queuedDeletes(user, ["invoice_delete"]));
   }
   if (kind === "payments") {
     const saved = await savedRows<Payment>(ENTRY["payments"]!, user);
@@ -110,7 +135,7 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
           .map((w) => paymentRowFromWrite(w))
           .filter((p): p is Payment => !!p)
       : [];
-    return merge(saved, queued);
+    return applyDeletes(merge(saved, queued), queuedDeletes(user, ["payment_delete"]));
   }
   if (kind === "parties") {
     const fresh = (name: string): Party[] | undefined => freshPartyRows.get(name);

@@ -22,7 +22,9 @@ const KNOWN_WITHOUT_LOCAL = new Set([
 
 // تعبيرات نمطية مش نصوص: الاستدعاء ممكن يكون withOfflineFallback<T>(...) بنوع عام، والنص الحرفي
 // كان بيفوّته ويطلع false positive (اتصلح بعد ما ظهر في docCountsQuery وinvoiceReturnsQuery).
-const LOCAL_TOKENS = [/withOfflineFallback[<(]/, /readSavedList\(/, /readOfflineEntry\(/, /readLinesMirror\(/, /isOfflineNow\(/];
+// `readAll(` قراءة من الجهاز بالمعنى الكامل: بتقرا المحفوظ وبتدمج الطابور (٢٥ ديسمبر ٢٠٢٦، vc282 —
+// عدّاد المستندات بقى يقرا من الجهاز بس، فمكانش بيعدّي الحارس رغم إنه بقى أسرع مسار في البرنامج).
+const LOCAL_TOKENS = [/withOfflineFallback[<(]/, /readAll\(/, /readSavedList\(/, /readOfflineEntry\(/, /readLinesMirror\(/, /isOfflineNow\(/];
 
 const walk = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));

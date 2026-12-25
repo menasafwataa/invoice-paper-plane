@@ -5,6 +5,7 @@ import { NeedsConnectionError, NETWORK_WAIT_MS, isNetworkFailure, withDeadlineAb
 import { storedUserId } from "./auth-session";
 import { cacheScope } from "./scope";
 import { noteDownloadRequest } from "./download-stats";
+import { traceNow, traceOpen, traceSince } from "./open-trace";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -2067,6 +2068,14 @@ const liveAttempts = new Map<string, AbortController>();
  * (Mena، 16 ديسمبر 2026). اللي بعده بياخد ٨٠٠ مللي، والمهلة الكاملة للقراءات اللي مالهاش نسخة.
  */
 const COPY_FIRST_WAIT_MS = 200;
+/**
+ * **سقف انتظار الشبكة على مسار الفتح** (٢٥ ديسمبر ٢٠٢٦، vc282 — قاعدة مينا: «البرنامج يفتح من
+ * بيانات التليفون على طول»). أي قراءة شاشة كانت بتستنى `NETWORK_WAIT_MS` (٤ ثواني) أو
+ * `FIGURE_WAIT_MS` (١٥ ثانية) قبل ما ترسم — والنتيجة شاشة بيضا وسطر «النت بطيء — لسه بنحاول».
+ * الشاشة بترسم من اللي على الجهاز بعد ٣٠٠ مللي بالكتير، والقراءة بتكمّل في الخلفية.
+ * القراءة اللي مش على مسار الفتح (التنزيل و`strictOnline`) مابتتلمسش.
+ */
+const OPEN_PATH_WAIT_MS = 300;
 
 /**
  * Whether the link itself is down, as opposed to the phone believing it is online.
@@ -2296,7 +2305,9 @@ export async function withOfflineFallback<T>(
   // النسخة موجودة: سقف الانتظار ٨٠٠ مللي لكل قراءة، مش بس اللي من غير مهلة. من غير كده أي قراءة
   // بمهلة ٤ ثواني كانت بتقعد تستنى السيرفر على شبكة ميتة قبل ما ترسم من النسخة (الفواتير أوفلاين
   // كانت ٤.٩ ثانية وأونلاين ٠.٩).
-  const copyFirstBudget = earlyCopy ? Math.min(waitMs === 0 ? COPY_FIRST_WAIT_MS : waitMs, COPY_FIRST_WAIT_MS) : waitMs;
+  const openPath = !downloadMode && !strictOnline;
+  const baseBudget = openPath ? Math.min(waitMs, OPEN_PATH_WAIT_MS) : waitMs;
+  const copyFirstBudget = earlyCopy ? Math.min(baseBudget === 0 ? COPY_FIRST_WAIT_MS : baseBudget, COPY_FIRST_WAIT_MS) : baseBudget;
   // A list with nothing saved on the device is «not on the phone» from the moment the read starts,
   // not only once it has failed (P57): the notice the screens show has to stay up while the download
   // is still running, instead of appearing only after it gave up. It comes down on a real answer,
@@ -2341,6 +2352,7 @@ export async function withOfflineFallback<T>(
       down.stop();
     }
     if (live === null) {
+      traceOpen(`read:${key}`, `deadline ${deadline}ms`);
       // The deadline passed with nothing back: the link is down, not just this list.
       linkDown();
       if (strictOnline && !isOfflineNow()) throw new NeedsConnectionError();
@@ -2353,6 +2365,7 @@ export async function withOfflineFallback<T>(
       throw new NeedsConnectionError();
     }
     linkUp();
+    traceOpen(`read:${key}`, `live after ${deadline}ms`);
     clearServed(key);
     clearNotLoaded(key);
     markLive();
