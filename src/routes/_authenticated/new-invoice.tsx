@@ -3455,7 +3455,15 @@ function NewInvoice() {
          */
         const queuedUidForOrder = storedUserId();
         orderTrace("mark:enter", { uid: queuedUidForOrder ?? null, order, invoiceId: inv.id });
-        if (queuedUidForOrder) markOrderDoneOnDevice(queuedUidForOrder, order, inv.id);
+        try {
+          // **مكانش جوه try** (٢٥ ديسمبر ٢٠٢٦): لو رمت استثناء متزامن، `saveInner` يرفض بعد ما
+          // الفاتورة اتحفظت — الشاشة تفضل «بتحفظ» والطلبية تفضل مفتوحة. دلوقتي بتتسجل في الترايس.
+          if (queuedUidForOrder) markOrderDoneOnDevice(queuedUidForOrder, order, inv.id);
+        } catch (e) {
+          const err = e as { message?: string };
+          orderTrace("save:error", { where: "markOrderDoneOnDevice", message: String(err?.message ?? e) });
+          logBoundaryError(e, `order-done-map:${order}`);
+        }
         try {
           // الطلبية اللي لسه في الطابور مالهاش صف على السيرفر: بتتعلم «تمت» على الجهاز كمان.
           if (queuedUidForOrder) markQueuedOrderInvoiced(queuedUidForOrder, order, inv.id);
