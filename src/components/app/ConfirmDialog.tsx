@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { settingsQuery } from "@/lib/data";
 import { hashPin } from "@/lib/pin";
+import { storedUserId } from "@/lib/auth-session";
 import { t } from "@/lib/i18n";
 
 /**
@@ -50,7 +51,12 @@ export function ConfirmDialog({
 
   const confirm = async () => {
     if (needPin && settings) {
-      if ((await hashPin(pin, settings.user_id)) !== settings.app_pin_hash) {
+      /**
+       * **نفس المفتاح اللي القفل بيستخدمه** (٢٥ ديسمبر ٢٠٢٦): القفل (`route.tsx:1393`) بيهش الرقم
+       * بـ`user.id` من الجلسة، والتأكيد كان بيهشه بـ`settings.user_id`. لو الاتنين مختلفين (بيحصل في
+       * الوضع المحلي)، الرقم الصح بيتقبل في القفل ويترفض في تأكيد الحذف — فالحماية تمنع الحذف خلاص.
+       */
+      if ((await hashPin(pin, storedUserId() ?? settings.user_id)) !== settings.app_pin_hash) {
         setWrong(true);
         setPin("");
         return;

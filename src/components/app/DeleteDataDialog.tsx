@@ -133,7 +133,12 @@ export function DeleteDataDialog({
   const confirm = async () => {
     if (!canDelete || !verdict) return;
     if (needPin && settings) {
-      if ((await hashPin(pin, settings.user_id)) !== settings.app_pin_hash) {
+      /**
+       * **نفس المفتاح اللي القفل بيستخدمه** (٢٥ ديسمبر ٢٠٢٦): القفل (`route.tsx:1393`) بيهش الرقم
+       * بـ`user.id` من الجلسة، والتأكيد كان بيهشه بـ`settings.user_id`. لو الاتنين مختلفين (بيحصل في
+       * الوضع المحلي)، الرقم الصح بيتقبل في القفل ويترفض في تأكيد الحذف — فالحماية تمنع الحذف خلاص.
+       */
+      if ((await hashPin(pin, storedUserId() ?? settings.user_id)) !== settings.app_pin_hash) {
         setWrongPin(true);
         setPin("");
         return;
