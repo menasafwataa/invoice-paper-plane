@@ -208,6 +208,7 @@ import {
   pendingAsQuotations,
   markQueuedOrderInvoiced,
   markQueuedQuotationInvoiced,
+  usePriceListsWithPending,
 } from "@/lib/pending";
 import { openingPrice } from "@/lib/pricing";
 import { t } from "@/lib/i18n";
@@ -1678,7 +1679,10 @@ function NewInvoice() {
    */
   const partyHasList = !!(selected as { price_list_id?: string | null } | null)?.price_list_id;
   const listMode = !isPurchase && (settings.pricing_mode === "list" || partyHasList);
-  const { data: priceLists = [] } = useQuery({ ...priceListsQuery(), enabled: listMode });
+  // **القوايم اللي على الجهاز كمان** (٢٥ ديسمبر ٢٠٢٦، vc279): `priceListsQuery` بيرجّع المحفوظ بس،
+  // فقايمة اتعملت على الجهاز ما كانتش موجودة هنا — والسطر كان يقول «مفيش قايمة أسعار للعميل ده»
+  // والسعر نفسه جاي من القايمة. البانر لازم يقرا نفس المصدر اللي السعر بيقرا منه.
+  const priceLists = usePriceListsWithPending();
   // قايمة العميل، وإلا الافتراضية. أسعار القايمة دي بس اللي بتتقري.
   const chosenList = useMemo(
     () =>

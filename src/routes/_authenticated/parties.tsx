@@ -40,6 +40,7 @@ import {
   OpeningBalanceNotSavedError,
 } from "@/lib/data";
 import { roleOnDevice } from "@/lib/rep-scope";
+import { mayPush } from "@/lib/local-only";
 import { usePriceListsWithPending } from "@/lib/pending";
 import { readWrites, writeOrQueue } from "@/lib/write-queue";
 import { readPendingOpenings, rememberPendingOpening, settlePendingOpenings } from "@/lib/pending-opening";
@@ -188,6 +189,8 @@ function PartiesBody() {
   // id was printed instead of the name.
   const nameOf = (id: string) =>
     parties.find((p) => p.id === id)?.name ?? otherNames.get(id) ?? null;
+  /** **رقم التليفون جنب رقم السيرفر** (٢٥ ديسمبر ٢٠٢٦، vc279): من غير الرقم مينا مش عارف يطابق الطرف. */
+  const phoneOf = (id: string) => parties.find((p) => p.id === id)?.phone ?? null;
   // الرصيد مش على الجهاز: ما نكتبش صفر مكان رقم حقيقي.
   // أرصدة السيرفر. لو الخدمة الجديدة لسه ما اشتغلتش واللستة دي نسخة محفوظة على الجهاز، الرصيد
   // مش معروف: الشاشة تقول «—» بدل ما تجمع رقم افتتاحي قديم مع حركة جديدة.
@@ -1232,7 +1235,10 @@ function PartiesBody() {
           {/* A half-downloaded phone disagrees with the server by definition. Saying «السيرفر بيقول رقم
               مختلف» before the lists have landed turns a download in progress into a scare about the
               numbers, so the warning waits for the walk to finish (Mena, 14 December 2026). */}
-          {balMap.disagreements.length > 0 && !downloadStillRunning && (
+          {/* **الشريط مش مكانه في الوضع المحلي** (٢٥ ديسمبر ٢٠٢٦، vc279): السيرفر مش مصدر حقيقة على
+              جهاز المندوب، فتحذير «السيرفر بيقول رقم مختلف» بيقلق بلا سبب. التفاصيل لسه في نافذة
+              «فحص الأرصدة» اللي بتفتح من التحصيلات. */}
+          {mayPush() && balMap.disagreements.length > 0 && !downloadStillRunning && (
             <button
               type="button"
               className="block w-full whitespace-normal rounded-t-xl border-b border-warning/40 bg-warning/10 px-3 py-2.5 text-start text-[11px] font-semibold leading-relaxed text-foreground"
@@ -1281,6 +1287,9 @@ function PartiesBody() {
                           id: d.partyId.slice(0, 8),
                         })}
                       </p>
+                      {phoneOf(d.partyId) && (
+                        <p className="text-[11px] text-muted-foreground" dir="ltr">{phoneOf(d.partyId)}</p>
+                      )}
                       <p className="text-muted-foreground">
                         {t("على الشاشة: {a} · السيرفر: {b} · الفرق: {c}", {
                           a: moneyWithCurrency(d.device, settings),
