@@ -1182,6 +1182,54 @@ export async function lastUserId(): Promise<string | null> {
   }
 }
 
+/**
+ * **الاسم بيتقرا من أي سكوب مسجّل على الجهاز** (٢٥ ديسمبر ٢٠٢٦، بيانات الجهاز: فاتورة مسترجعة
+ * مكتوبة تحت `...:u:<user>:local-company-…|invoice:<id>` والقراءة بتدوّر في سكوب تاني فترجع فاضية —
+ * «الفاتورة مش موجودة على الجهاز» وهي مكتوبة بالكامل).
+ *
+ * مفتاح الصف = `${userKey}|${name}`، و`userKey` جواه **الشركة** (`cacheScope`). الشركة بتتغيّر بين
+ * الكتابة والقراءة (استرجاع بيحددها، وفتح جديد لسه ما حددهاش) — فالاسم نفسه بيتلاقى في سكوب تاني.
+ * القراءة بتجرّب: سكوب الشركة الحالي، و«none»، وكل شركة مسجّلة للمستخدم ده. **اسم واحد، أي سكوب.**
+ */
+async function readEntryAcrossScopes<T>(name: string, userId: string): Promise<T | undefined> {
+  const scopes = new Set<string>(["none"]);
+  try {
+    const stored = localStorage.getItem(`scope-branches-v1:${userId}`);
+    if (stored) for (const cid of Object.keys(JSON.parse(stored) as Record<string, unknown>)) scopes.add(cid);
+  } catch {
+    /* مفيش سكوبات مسجّلة */
+  }
+  // **وكل سكوب اتكتب فيه للمستخدم ده فعلًا** — من مفاتيح التخزين نفسها، مش من سجل منفصل ممكن يكون ناقص.
+  try {
+    const prefix = `${VERSION}:u:${userId}:`;
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(prefix) && !k.includes("|")) scopes.add(k.slice(prefix.length));
+    }
+  } catch {
+    /* التخزين مش متاح */
+  }
+  const db = await openDb();
+  for (const scope of scopes) {
+    const prefix = `${VERSION}:u:${userId}:${scope}|`;
+    if (prefix === entryPrefix(userId)) continue;
+    if (db) {
+      const entry = await entryGet(db, prefix + name);
+      const data = entry && "data" in entry ? entry.data : undefined;
+      if (data !== undefined) return data as T;
+      continue;
+    }
+    // من غير IndexedDB: النسخة محفوظة كنص لكل سكوب، فبيتقرا سكوب سكوب (مش `read(userId)` اللي بيقرا
+    // السكوب الحالي بس).
+    const raw = localStorage.getItem(`${VERSION}:u:${userId}:${scope}`);
+    if (!raw) continue;
+    const snap = JSON.parse(raw) as Record<string, { data?: unknown } | undefined>;
+    const data = snap?.[name]?.data;
+    if (data !== undefined) return data as T;
+  }
+  return undefined;
+}
+
 export async function readOfflineEntry<T = unknown>(
   key: string,
   userId: string | null = null,
@@ -1192,7 +1240,9 @@ export async function readOfflineEntry<T = unknown>(
   const entry = await readEntryNamed<T>(key).catch(() => undefined);
   if (entry) return entry.data;
   const uid = userId ?? storedUserId() ?? (await lastUser());
-  return (await read(uid))[key]?.data as T | undefined;
+  const direct = (await read(uid))[key]?.data as T | undefined;
+  if (direct !== undefined) return direct;
+  return readEntryAcrossScopes<T>(key, uid).catch(() => undefined);
 }
 
 /* ---- invoice lines kept for the reports and profits screens ---- */
