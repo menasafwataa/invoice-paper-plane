@@ -1,5 +1,5 @@
 import { dropLocalQueued, readQueue } from "./offline-queue";
-import { rememberLocalInvoice } from "./invoice-cache";
+import { flushPendingLocalInvoices, rememberLocalInvoice } from "./invoice-cache";
 import { pendingAsInvoices } from "./pending";
 import { isLocalOnly } from "./local-only";
 import type { Invoice } from "./types";
@@ -80,6 +80,16 @@ export async function applyQueuedLocally(userId: string, localId: string): Promi
   if (!row?.id) return false;
   try {
     await rememberLocalInvoice(userId, row);
+    /**
+     * **القوايم بتتكتب دلوقتي، مش على مؤقت** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: فاتورة محفوظة موجودة
+     * في `invoices_full` بس ومش في `invoices:owner` اللي القايمة بتقرا منه، و`doc_counts` بيعدّ
+     * واحدة من تلاتة).
+     *
+     * `rememberLocalInvoice` بتكتب صف الفاتورة فورًا، والقوايم بتتأجّل لـ`setTimeout(0)` — وأي
+     * تنقّل أو ريلود قبل المؤقت بيضيّع الصف من القوايم. النداء ده بيستنى الكتابة قبل ما الصف يتشال
+     * من الطابور، فمفيش لحظة يكون فيها المستند مش في القايمة ولا في الطابور.
+     */
+    await flushPendingLocalInvoices();
   } catch {
     return false;
   }

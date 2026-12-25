@@ -14,6 +14,8 @@ const remembered: string[] = [];
 let failFor: string | null = null;
 
 vi.mock("./invoice-cache", () => ({
+  // القوايم بتتكتب فورًا بعد الصف (٢٥ ديسمبر ٢٠٢٦) — الاختبار بيعمل حساب للنداء ده.
+  flushPendingLocalInvoices: vi.fn(async () => undefined),
   rememberLocalInvoice: vi.fn(async (_userId: string, row: { id?: string }) => {
     if (failFor && row?.id === failFor) throw new Error("device copy refused");
     if (row?.id) remembered.push(row.id);
