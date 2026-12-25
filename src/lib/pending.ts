@@ -40,6 +40,7 @@ import {
 import type { Cheque, Expense, Invoice, InvoiceItem, InvoiceType, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, Promotion, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
 import { openingForPaper } from "./paper-account";
 import { readPendingOpenings } from "./pending-opening";
+import { applyOrderDone } from "./order-done";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -1114,11 +1115,31 @@ export function mergeOrders(server: Order[], pending: Order[], writes: QueuedWri
   return fresh.length ? [...fresh, ...rows] : rows;
 }
 
+/**
+ * **صفوف شاشة الطلبيات** — نفس التركيبة اللي الشاشة بتستخدمها، نقيّة عشان تتختبر كمسار كامل:
+ * دمج الطابور الأول، وبعده تلبيس «الطلبية بقت فاتورة».
+ */
+export function ordersForScreen(
+  data: Order[] | undefined,
+  pending: Order[],
+  writes: QueuedWrite[],
+  uid: string | null,
+): Order[] {
+  return applyOrderDone(mergeOrders(data ?? [], pending, writes), uid);
+}
+
 export function useOrdersWithPending(): Order[] {
   const { data } = useSuspenseQuery(ordersQuery());
   const pending = usePendingOrders();
   const writes = usePendingWrites();
-  return useMemo(() => mergeOrders(data, pending, writes), [data, pending, writes]);
+  /**
+   * **الخريطة بتتلبّس بعد الدمج، مش قبله** (٢٥ ديسمبر ٢٠٢٦، vc285).
+   *
+   * `mergeOrders` بيدي صف الطابور أولوية على صف القايمة — والطلبية اللي لسه ما اتبعتتش صفها في
+   * الطابور بحالة «مفتوحة»، فكان بيرجّع الحالة القديمة ويمسح تعليم «تمت» اللي جاي من `ordersQuery`.
+   * الشاشة كانت بتقرا من هنا، فمكانتش بتشوف الخريطة أبدًا.
+   */
+  return useMemo(() => ordersForScreen(data, pending, writes, storedUserId() ?? null), [data, pending, writes]);
 }
 
 /**
