@@ -4578,7 +4578,13 @@ function NewInvoice() {
             </ul>
           )}
         </div>
-        <div className="mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+        {/**
+          * **صف «الكمية/السعر/ضيف» فوق قايمة الاقتراحات** (٢٥ ديسمبر ٢٠٢٦، القياس: أول دوسة على
+          * «ضيف» بتقفل القايمة بس، والدوسة التانية بتنجح — على ٤ باندلات). القايمة المفتوحة
+          * `absolute z-20` وطولها لحد ٢٨٨ بكسل، فبتنزل فوق الصف ده بالظبط: أول دوسة بتقع عليها.
+          * الصف بقى `relative z-30` فبياخد الدوسة دايمًا، والقايمة بتتقفل جوه `addLine` زي ما هي.
+          */}
+        <div className="relative z-30 mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
           <div>
             <p className="lbl">{t("الكمية")}</p>
             <Input
