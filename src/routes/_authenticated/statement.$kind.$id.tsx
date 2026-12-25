@@ -203,6 +203,22 @@ function StatementBody() {
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   const pendingPayments = usePendingPayments();
+  /**
+   * **الحذف بيتطبّق على الكشف كمان** (٢٥ ديسمبر ٢٠٢٦، vc283): سند اتحذف واختفى من قايمة السندات،
+   * وفضل في الكشف والرصيد ما اتحركش. القايمة بتحذف الصف من الكاش، والكشف بيبني صفوفه من
+   * `partyPaymentsQuery` (صفوف السيرفر) + نسخة الجهاز — والاتنين لسه فيهم السند. القاعدة: الطابور
+   * هو الحقيقة، والحذف اللي فيه بيتطبّق على كل قراءة.
+   */
+  const deletedIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const w of writes) {
+      if (w.op === "payment_delete" || w.op === "invoice_delete") {
+        const id = String((w.args as { id?: unknown }).id ?? "");
+        if (id) ids.add(id);
+      }
+    }
+    return ids;
+  }, [writes]);
   // Queued creates, edits and deletes count here at once: the statement moves with the phone.
   const invoices = useMemo(
     () =>
@@ -210,9 +226,10 @@ function StatementBody() {
         statementInvoicesFor(ownInvoices.data, companyInvoices ?? devicePartyInvoices, params.id),
         queue,
         writes,
-      ).filter(
-        (i) => i.party_id === params.id,
-      ),
+      )
+        .filter((i) => i.party_id === params.id)
+        // الفاتورة المحذوفة كمان: نفس القاعدة.
+        .filter((i) => !deletedIds.has(String(i.id))),
     [ownInvoices.data, companyInvoices, devicePartyInvoices, queue, writes, params.id],
   );
   const { data: cheques } = useSuspenseQuery(chequesQuery());
@@ -253,8 +270,9 @@ function StatementBody() {
     () =>
       [...applyQueuedPaymentWrites(statementPaysAll ?? [], writes), ...pendingPayments]
         .filter((p) => p.party_id === params.id)
+        .filter((p) => !deletedIds.has(String(p.id)))
         .filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i),
-    [statementPaysAll, writes, pendingPayments, params.id],
+    [statementPaysAll, writes, pendingPayments, params.id, deletedIds],
   );
   /**
    * A voucher this phone has just sent, put on the screen the moment the server takes it.
