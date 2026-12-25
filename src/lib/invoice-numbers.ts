@@ -191,6 +191,37 @@ function readFloor(userId: string): Record<string, number> {
 }
 
 /** أعلى رقم اتاخد لنوع المستند ده (أو لأي نوع، لو `__seq`). */
+/**
+ * **أرقام المستندات المسترجعة بترفع العدّاد** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: مرتجع جديد خد 00005
+ * وهو نفس رقم مرتجع مسترجع).
+ *
+ * العدّاد والأرضية بيتخزّنوا على الجهاز، والاسترجاع بيكتب المستندات بس — فالعدّاد يفضل على ٠ والرقم
+ * الجديد يبدأ من ١ ويصطدم بأرقام موجودة. **رقم مستند مكرر في نفس الجهاز = مينا بيشاور على فاتورة
+ * ويفتكرها تانية.** القاعدة: بعد أي استرجاع، أقصى رقم موجود في البيانات هو الأرضية — والعدّاد
+ * المخزّن لو أقل منه، الأقصى يحكم.
+ */
+export function raiseNumberFloor(userId: string, numbers: Array<string | null | undefined>): number {
+  let max = numberFloor(userId);
+  for (const raw of numbers) {
+    const digits = String(raw ?? "").match(/(\d+)\s*$/);
+    if (!digits) continue;
+    const seq = Number(digits[1]);
+    if (Number.isFinite(seq) && seq > max) max = seq;
+  }
+  if (max <= 0) return max;
+  try {
+    const floor = readFloor(userId);
+    floor["__seq"] = Math.max(Number(floor["__seq"]) || 0, max);
+    store()?.setItem(FLOOR_KEY(userId), JSON.stringify(floor));
+    const counters = readLocal(userId);
+    counters["__seq"] = Math.max(Number(counters["__seq"]) || 0, max);
+    store()?.setItem(LOCAL_KEY(userId), JSON.stringify(counters));
+  } catch {
+    /* التخزين رفض: الأرضية هتتعوّض من العدّاد */
+  }
+  return max;
+}
+
 export function numberFloor(userId: string, type?: InvoiceType): number {
   const floor = readFloor(userId);
   const all = Object.values(floor).map((v) => Number(v) || 0);

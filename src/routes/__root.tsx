@@ -1,5 +1,5 @@
 import { askLocationPermissionOnce } from "@/lib/location-permission";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import {
   Outlet,
   Link,
@@ -159,6 +159,36 @@ declare const __APK_SPA__: boolean | undefined;
 /** بناء الـAPK بيطلع صفحة واحدة (SPA): القالب المحفوظ لازم يبقى فاضي من محتوى أي مسار. */
 const SPA_SHELL = typeof __APK_SPA__ !== "undefined" && __APK_SPA__ === true;
 
+/**
+ * **أي حفظ بيحدّث القايمة فورًا** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: القايمة كانت بتاخد ~دقيقة قبل ما
+ * تعرض فاتورة اتحفظت للتوّ — ٢٣ صف بعد ٣ ثواني، ٢٤ بعد دقيقة).
+ *
+ * الحفظ بيكتب في الطابور ويطلق `oqueue-change`، بس محدش كان بيسمعه غير نافذة «مستندات معلّقة»،
+ * والقايمة تفضل على الكاش لحد ما `staleTime` يخلص. مينا بيحفظ، يروح للقايمة، مش لاقيها، فيعملها
+ * تاني — فواتير مكررة على عميل حقيقي.
+ *
+ * الإبطال بحد أدنى ٣٠٠ مللي: دورة المزامنة بتطلق الحدث كذا مرة، وما نعملش عاصفة إبطال.
+ */
+function QueueChangeRefresh() {
+  const qc = useQueryClient();
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onQueueChange = () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = null;
+        void qc.invalidateQueries();
+      }, 300);
+    };
+    window.addEventListener("oqueue-change", onQueueChange);
+    return () => {
+      window.removeEventListener("oqueue-change", onQueueChange);
+      if (timer) clearTimeout(timer);
+    };
+  }, [qc]);
+  return null;
+}
+
 function RootShell({ children }: { children: ReactNode }) {
   // في بناء الـAPK الصفحة المحفوظة (`_shell.html`) بتتخدم لكل المسارات. لو اتخبز فيها محتوى
   // المسار `/`، أي مسار تاني بيتحمّل بعدها بيعمل hydration على شجرة مختلفة (#418) وبعدها #310 —
@@ -278,6 +308,7 @@ function RootComponent() {
 
   return (
     <QueryClientProvider client={queryClient}>
+      <QueueChangeRefresh />
       <I18nGate>
         <WebIntro>
           {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}

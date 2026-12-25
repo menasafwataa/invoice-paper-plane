@@ -12,6 +12,7 @@ import {
   type RestoreProgress,
 } from "./restore-progress";
 import { invalidateListMarks } from "./list-completeness";
+import { raiseNumberFloor } from "./invoice-numbers";
 
 /**
  * الاسترجاع على الموبايل، من غير سيرفر.
@@ -327,6 +328,20 @@ export async function restoreToDevice(
    * جديد كامل — العلامة تتشال خالص، والقايمة تتحسب من اللي على الجهاز + الطابور.
    */
   invalidateListMarks(userId);
+  /**
+   * **العدّاد بيبدأ من أقصى رقم في الملف** (٢٥ ديسمبر ٢٠٢٦): مرتجع جديد خد `00005` وهو نفس رقم مرتجع
+   * مسترجع، لأن العدّاد على الجهاز كان صفر والاسترجاع بيكتب المستندات بس. الأرقام من الفواتير
+   * والسندات المسترجعة بترفع الأرضية، فالرقم الجاي = الأقصى + ١.
+   */
+  try {
+    const numbers = [
+      ...((rowsOf("invoices") ?? []) as Array<Record<string, unknown>>).map((r) => r["number"] as string | null),
+      ...((rowsOf("payments") ?? []) as Array<Record<string, unknown>>).map((r) => r["number"] as string | null),
+    ];
+    raiseNumberFloor(userId, numbers);
+  } catch {
+    /* الأرقام مش أولوية الاسترجاع: لو الحساب فشل، المستندات اتكتبت زي ما هي */
+  }
 
   return {
     written,
