@@ -3416,7 +3416,7 @@ function NewInvoice() {
           toast.success(
             isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
           );
-          finalizeOrderSave(String(payload.id), "offline");
+          finalizeOrderSave(parked.localId, "offline");
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
           return;
@@ -3451,7 +3451,12 @@ function NewInvoice() {
             pushNotification("credit_limit", creditAlertText(numberRef.current?.number), null).catch(() => undefined);
           }
           toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وبتتبعت لوحدها"));
-          finalizeOrderSave(String(payload.id), "queue");
+          /**
+           * **معرّف الفاتورة اللي في الطابور** (٢٥ ديسمبر ٢٠٢٦): `payload.id` مش موجود في الوضع
+           * المحلي، و`String(undefined)` كانت تتكتب «undefined» وترجع `invoiceId: null` في ماركر
+           * الطلبية — فالطلبية تختفي من التبويبات. اللي اتحفظ فعلًا هو `parked.localId`.
+           */
+          finalizeOrderSave(parked.localId, "queue");
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
           window.dispatchEvent(new Event("oqueue-flush"));
@@ -3642,7 +3647,14 @@ function NewInvoice() {
           // **حتى من غير مستخدم** (٢٥ ديسمبر ٢٠٢٦): في الوضع المحلي `storedUserId()` بترجع `null`،
           // والشرط ده كان بيمنع الكتابة ⇒ الطلبية تفضل «مفتوحة» بعد ما بقت فاتورة. الدالة بتستخدم
           // مفتاح `local` لما مفيش مستخدم، فالشرط اتشال.
-          markOrderDoneOnDevice(queuedUidForOrder ?? "", order, inv.id);
+          /**
+           * **الرقم اللي الفاتورة اتسجلت بيه فعلًا** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: الطلبية بتتحول
+           * فاتورة والماركر `{"done":true,"invoiceId":null}` والطلبية تختفي من التبويبات).
+           *
+           * في الوضع المحلي الفاتورة بتتحفظ في الطابور، ومعرّفها `localId` مش `id` — فـ`inv.id`
+           * كان `undefined`، والماركر يتكتب بلا رقم. الماركر بياخد `localId` لو `id` مش موجود.
+           */
+          markOrderDoneOnDevice(queuedUidForOrder ?? "", order, inv.id ?? (inv as { localId?: string }).localId ?? "");
         } catch (e) {
           const err = e as { message?: string };
           orderTrace("save:error", { where: "markOrderDoneOnDevice", message: String(err?.message ?? e) });
