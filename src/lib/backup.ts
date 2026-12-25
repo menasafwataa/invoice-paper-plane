@@ -353,6 +353,17 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
    * والشاشة تطمّن المستخدم وهو مش متأمّن. الشاشات بتقرا بمفتاح المستخدم، والنسخة تقرا بنفسه.
    */
   const uid = (await lastUserId()) ?? undefined;
+  /**
+   * **السندات من نفس مصدر الشاشات** (٢٥ ديسمبر ٢٠٢٦): المراجع صدّر نسخة على جهاز نضيف
+   * فيها سند صرف ١٠٠، فطلع في الملف **صفين كل واحد `{"id":"..."}` وبس** — بلا مبلغ ولا طرف ولا تاريخ.
+   * السبب: `DEVICE_COPIES.payments` بيقرا ميرور `payments` (فاضي في الوضع المحلي) و`mergeRows` بيزوّد
+   * صفوف ناقصة من الطابور. `readAll("payments")` بتبني الصف كامل من `paymentRowFromWrite` — نفس اللي
+   * الشاشة بتقراه. النسخة لازم تقرا من نفس المصدر، وإلا كل استرجاع يرجّع سند فاضي.
+   */
+  if (table === "payments") {
+    const local = (await import("./read-all").then((m) => m.readAll("payments")).catch(() => [])) as unknown[];
+    if (local.length) return local;
+  }
   if (table === "invoice_items") {
     /**
      * **بنود الفواتير: من الميرور الكامل، بلا سقف** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤، مينا: «نسخة بتشيل ٢٠٠٠ بند
@@ -361,8 +372,23 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
      * الميرور بكل البنود من السيرفر (صفحة ورا صفحة) **قبل** بناء الملف، والنسخة نفسها بتفضل
      * بتقرا من الجهاز بس — عقد «النسخة ما بتلمسش السيرفر» زي ما هو.
      */
+    /**
+     * **البنود من فواتير نفس المصدر** (٢٥ ديسمبر ٢٠٢٦): في الوضع المحلي الفاتورة وبنودها في الطابور،
+     * وميرور `invoice_items` فاضي — فالنسخة كانت تطلع ببند واحد من فاتورتين (بند فاتورة الشراء ضايع)،
+     * وحركة المخزون بتتشتق من بند واحد. `readAll("invoices")` بترجّع كل فاتورة ببنودها.
+     */
+    const fromInvoices = (await import("./read-all")
+      .then((m) => m.readAll("invoices"))
+      .catch(() => [])) as Array<Record<string, unknown>>;
+    const flat = fromInvoices.flatMap((inv) =>
+      (Array.isArray(inv["invoice_items"]) ? (inv["invoice_items"] as Array<Record<string, unknown>>) : []).map((it) => ({
+        ...it,
+        invoice_id: (it["invoice_id"] as string | undefined) ?? (inv["id"] as string | undefined),
+      })),
+    );
     const all = await readOfflineEntry<unknown>("invoice_items", uid);
     const merged = mergeRows("invoice_items", Array.isArray(all) ? all : undefined, uid);
+    if (flat.length && (!merged || merged.length < flat.length)) return flat;
     if (merged && merged.length) return merged;
     const mirror = await readLinesMirror();
     if (!mirror) return undefined;
@@ -435,7 +461,15 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
      * الحركة بتتشتق من الفواتير. النسخة كانت تطلع من غير حركات والشاشة تقول «نسخة كاملة»،
      * والاسترجاع يرجّع صنف ١٠ بلا حركة. هنا بنكتب الحركة المشتقة صراحة في الملف.
      */
-    const invoices = (mergeRows("invoices", await savedRowsRaw("invoices", uid), uid) ?? []) as Array<Record<string, unknown>>;
+    /**
+     * **حركات المخزون من نفس مصدر الفواتير** (٢٥ ديسمبر ٢٠٢٦): كانت بتتشتق من الميرور المحفوظ بس،
+     * وفاتورة الشراء اللي في الطابور ما كانتش تدخل — فحركة الشراء (٣ قطع) ناقصة من الملف وواحد بس
+     * موجود. `readAll("invoices")` بترجّع المحفوظ + الطابور ببنودهم.
+     */
+    const liveInvoices = (await import("./read-all").then((m) => m.readAll("invoices")).catch(() => [])) as Array<Record<string, unknown>>;
+    const invoices = (liveInvoices.length
+      ? liveInvoices
+      : (mergeRows("invoices", await savedRowsRaw("invoices", uid), uid) ?? [])) as Array<Record<string, unknown>>;
     /**
      * **البنود في مفتاحها المستقل** (٢٤ ديسمبر ٢٠٢٦): الفواتير في الميرور مالهاش `invoice_items`
      * جوّاها، فاشتقاق الحركة كان بيرجع فاضي و`stock_movements` تطلع «ناقصة» في كل نسخة، وشاشة
