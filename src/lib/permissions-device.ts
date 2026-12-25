@@ -82,6 +82,14 @@ export interface PermissionCache {
   companyId: string;
   /** وقت النزول — للعرض وللتشخيص بس؛ الحكم مش بيتغيّر بالوقت. */
   at: number;
+  /**
+   * **الدور اللي الكاش اتكتب بيه** (٢٥ ديسمبر ٢٠٢٦): الكاش كان بيحكم من غير ما يعرف الدور اللي
+   * اتكتب فيه — فمندوب اتقفل عليه الموردين والشراء، ولما يترقّى مدير ويفتح البرنامج من غير نت،
+   * الكاش القديم يفضل يقفل عليه ٢١ صلاحية من ٢١ ويقول له **«صاحب الحساب قافل عليك»** وهي كذب.
+   * والعكس أخطر: مدير اترجّع مندوب وهو في الشارع، الكاش القديم يفضل يفتح له فواتير المناديب
+   * والتكلفة والموردين — **سحب صلاحية مش بيسحبها**.
+   */
+  role?: string | null;
   rows: Partial<Record<string, boolean>>;
 }
 
@@ -118,7 +126,14 @@ export function permissionState(
   role: Role | null | undefined,
   key: string,
 ): PermissionState {
-  const stored = cache?.rows?.[key];
+  /**
+   * **الكاش بيسرّع، مش بيحكم** (٢٥ ديسمبر ٢٠٢٦): لو الكاش اتكتب لدور تاني غير الدور الحالي، صفوفه
+   * مش حكم على المستخدم ده — بنرجّع لافتراضي الدور الحالي لحد ما الفريق ينزل من السيرفر.
+   * من غير كده: ترقية أو تنزيل دور مش بتسري على الجهاز، وسحب صلاحية ما بيسحبش.
+   */
+  const cacheRole = cache?.role ?? null;
+  const sameRole = !cacheRole || !role || cacheRole === role;
+  const stored = sameRole ? cache?.rows?.[key] : undefined;
   if (typeof stored === "boolean") return stored ? "allowed" : "denied";
   if (role) return permissionDefault(role, key) ? "allowed" : "denied";
   return "unknown";
