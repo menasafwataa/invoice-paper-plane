@@ -8,6 +8,7 @@ import { devicePartyBalances } from "./party-balances";
 import { readPendingOpenings } from "./pending-opening";
 import { openingForPaper } from "./paper-account";
 import type { Expense, Invoice, InvoiceItem, Party, Payment, Product } from "./types";
+import { paymentRowFromWrite } from "./queued-rows";
 
 /**
  * **مصدر قراءة واحد** (٢٣ ديسمبر ٢٠٢٦).
@@ -104,7 +105,10 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
     const queued = user
       ? readWrites(user)
           .filter((w) => w.op === "payment")
-          .map((w) => ({ ...((w.args as { payload?: object }).payload ?? {}), id: (w.args as { id?: string }).id ?? w.clientId }) as Payment)
+          // **حقول السند مسطّحة مش جوه `payload`** (٢٥ ديسمبر ٢٠٢٦، vc280): القراءة من `payload`
+          // كانت بتطلع صف بلا مبلغ ولا طرف، فالرصيد ما بيتحركش بعد «اتحفظ».
+          .map((w) => paymentRowFromWrite(w))
+          .filter((p): p is Payment => !!p)
       : [];
     return merge(saved, queued);
   }
