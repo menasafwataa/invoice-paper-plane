@@ -81,3 +81,29 @@ describe("رصيد الطرف ما يتضاعفش", () => {
     expect(after).toBe(1000);
   });
 });
+
+/**
+ * **ناحية المورد** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: فاتورة شراء آجل ٢٠٠ اتحفظت فعلًا، والقايمة
+ * والكشف قالوا ٠ للمورد). صف الجهاز كان بلا `party_id` وصف الطابور شايله — فتوحيد الصفين بمفتاح
+ * الحفظ خلّى الصف اللي بيتحسب هو اللي بلا طرف.
+ */
+describe("فاتورة شراء آجل بتوصل لرصيد المورد", () => {
+  it("صف الجهاز بلا طرف + صف الطابور فيه طرف ⇒ الفاتورة بتتحسب على المورد", () => {
+    const devicePurchase = {
+      ...purchase,
+      client_id: "L-PU-00003",
+      party_id: null,
+    } as unknown as Invoice;
+    const queuedPurchase = {
+      localId: "L-PU-00003",
+      local: true,
+      kind: "invoice",
+      createdAt: 2,
+      invoice: { ...purchase, id: undefined } as never,
+      items: [],
+    } as unknown as QueuedInvoice;
+    const map = build([devicePurchase], [queuedPurchase]);
+    // ٤٠٠ افتتاحي المورد + ٦٠٠ فاتورة الشراء — المهم إن الفاتورة بقت محسوبة على الطرف.
+    expect(displayedBalance(map, "supplier", "s1", 0, undefined)).toBe(1000);
+  });
+});

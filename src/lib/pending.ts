@@ -1482,6 +1482,12 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     const tail = numberTail((n ?? null) as string | null);
     return tail === null ? null : `#${tail}`;
   };
+  /**
+   * صف الجهاز اللي بيحمل نفس مفتاح الحفظ — بنحتاجه عشان نعرف مين فيهم اللي شايل الطرف.
+   * (٢٥ ديسمبر ٢٠٢٦: فاتورة شراء آجل ٢٠٠ اختفت من رصيد المورد بعد توحيد الصفين بمفتاح الحفظ —
+   * صف الجهاز كان من غير `party_id`، فبقى الصف اللي بيتحسب وما بيمسّش أي طرف.)
+   */
+  const deviceByClientId = new Map<string, Invoice>();
   for (const inv of (serverInvoices ?? []) as Invoice[]) {
     if (!inv) continue;
     if (inv.id) alreadyCounted.add(`id:${inv.id}`);
@@ -1495,11 +1501,26 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
      * بيوحّد الصفين.
      */
     const cid = (inv as { client_id?: string | null }).client_id;
-    if (cid) alreadyCounted.add(`id:${cid}`);
+    if (cid) {
+      alreadyCounted.add(`id:${cid}`);
+      deviceByClientId.set(cid, inv);
+    }
   }
   // Invoices written on the device move the balance at once, not when the signal returns.
   for (const inv of pendingAsInvoices(queue)) {
-    if (alreadyCounted.has(`id:${inv.id}`)) continue;
+    if (alreadyCounted.has(`id:${inv.id}`)) {
+      /**
+       * **الصف اللي شايل الطرف هو اللي بيتحسب** (٢٥ ديسمبر ٢٠٢٦): صف الجهاز ممكن يكون بلا
+       * `party_id` (النسخة المحفوظة بتبني الصف من حقول بأسمائها، والطرف ممكن يتوه)، وساعتها
+       * المستند بيتحسب على مفيش طرف — فرصيد المورد يطلع صفر والكشف ما يلاقيش حركة.
+       * لو صف الجهاز بلا طرف وصف الطابور فيه طرف، بنحسب صف الطابور.
+       */
+      const deviceRow = deviceByClientId.get(String(inv.id));
+      if (deviceRow && !deviceRow.party_id && inv.party_id) {
+        bump(inv, inv.party_id, 1);
+      }
+      continue;
+    }
     const nk = numberKey((inv as { number?: string | null }).number);
     if (nk && alreadyCounted.has(nk)) continue;
     bump(inv, inv.party_id, 1);
