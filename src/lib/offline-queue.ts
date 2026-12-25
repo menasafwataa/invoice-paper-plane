@@ -186,7 +186,52 @@ export function parseQueue(text: string | null): QueuedInvoice[] {
  */
 function adoptLegacyQueue(userId: string): void {
   const ls = storage();
-  if (!ls || cacheScope(userId) === "none") return;
+  if (!ls) return;
+  const scope = cacheScope(userId);
+  /**
+   * **الطابور ما يضيعش لما الشركة تبقى مش معروفة** (٢٥ ديسمبر ٢٠٢٦، مراجع vc305: ٧ صفوف في
+   * `oqueue-v2` مش ظاهرين في أي قايمة ولا رصيد).
+   *
+   * المفتاح `oqueue-v2:<user>:<company>`، والنقل من `none` للشركة موجود — لكن **الاتجاه التاني
+   * ماكانش موجود**: صفوف اتكتبت والشركة معروفة، وبعد الاسترجاع (أو مسح النطاق) الشركة بقت `none`
+   * فالمفتاح اللي بيتقرا مبقاش هو اللي فيه الصفوف. الطابور مش بيتفرّغ (مفيش سيرفر)، فالصفوف تفضل
+   * هناك للأبد — مش في قايمة، ولا في رصيد، ولا ليها زرار مسح.
+   *
+   * لما الشركة مش معروفة مفيش شركة نعزل عنها، فبنلم كل مفاتيح نفس المستخدم. لما تكون معروفة
+   * العزل زي ما هو: `none` بس اللي بيتنقل.
+   */
+  const allKeys = (): string[] => {
+    const out: string[] = [];
+    try {
+      for (let i = 0; i < ls.length; i += 1) {
+        const k = ls.key(i);
+        if (k && k.startsWith(`oqueue-v2:${userId}:`)) out.push(k);
+      }
+    } catch {
+      /* a storage that refuses to list still reads the one key it is asked for */
+    }
+    return out;
+  };
+  if (scope === "none") {
+    const keys = [`oqueue-v1:${userId}`, ...allKeys()];
+    const unique = [...new Set(keys)].filter((k) => k !== KEY(userId));
+    if (unique.length === 0) return;
+    let moved: QueuedInvoice[] = [];
+    const found: string[] = [];
+    for (const k of unique) {
+      const raw = ls.getItem(k);
+      if (raw === null) continue;
+      found.push(k);
+      moved = moved.concat(parseQueue(raw));
+    }
+    if (found.length === 0) return;
+    const current = parseQueue(ls.getItem(KEY(userId)));
+    const have = new Set(current.map((q) => q.localId));
+    const merged = [...current, ...moved.filter((q) => !have.has(q.localId))];
+    ls.setItem(KEY(userId), JSON.stringify(merged));
+    for (const k of found) ls.removeItem(k);
+    return;
+  }
   const keys = [`oqueue-v1:${userId}`, `oqueue-v2:${userId}:none`];
   let moved: QueuedInvoice[] = [];
   const found: string[] = [];
