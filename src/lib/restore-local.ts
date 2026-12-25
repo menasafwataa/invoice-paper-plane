@@ -377,6 +377,37 @@ export async function restoreToDevice(
     /* الفهرس مش أولوية الاسترجاع: الجداول اتكتبت، والقايمة بتقرا منها */
   }
 
+  /**
+   * **تنضيف جداول المخزون قبل ما تتكتب** (٢٥ ديسمبر ٢٠٢٦، بيانات الجهاز: `product_stock` صفين
+   * متطابقين لنفس المنتج ونفس المستودع، وحركة مخزون stub من غير `product_id`/`qty`/`kind`).
+   *
+   * التكرار هو أصل مضاعفة الرقم (١١٤ = ٥٧×٢): أي جمع على `product_stock` بيعدّ الصف مرتين. والحركة
+   * الـstub مش حركة — بتتحسب صفر وتلخبط أي مجموع. **صف واحد لكل (منتج، مستودع)، والـstub يتشال.**
+   */
+  try {
+    const stock = rowsOf("product_stock") as Array<Record<string, unknown>> | null;
+    if (stock && stock.length) {
+      const seen = new Set<string>();
+      const deduped = stock.filter((row) => {
+        const key = `${String(row["product_id"] ?? "")}|${String(row["warehouse_id"] ?? "")}`;
+        if (!row["product_id"]) return false;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      await writeOfflineEntry(userId, "product_stock", { data: deduped, savedAt: now }).catch(() => undefined);
+    }
+    const moves = rowsOf("stock_movements") as Array<Record<string, unknown>> | null;
+    if (moves && moves.length) {
+      const real = moves.filter((row) => row["product_id"] && typeof row["qty"] === "number" && row["kind"]);
+      if (real.length !== moves.length) {
+        await writeOfflineEntry(userId, "stock_movements", { data: real, savedAt: now }).catch(() => undefined);
+      }
+    }
+  } catch {
+    /* جداول المخزون مش أولوية الاسترجاع */
+  }
+
   invalidateListMarks(userId);
   /**
    * **العدّاد بيبدأ من أقصى رقم في الملف** (٢٥ ديسمبر ٢٠٢٦): مرتجع جديد خد `00005` وهو نفس رقم مرتجع

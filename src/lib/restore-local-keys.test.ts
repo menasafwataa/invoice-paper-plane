@@ -45,6 +45,15 @@ const file = {
   party_attachments: [{ id: "pa-1", party_id: "c1", name: "عقد.pdf" }],
   /** الصنف زي ما على الجهاز: الرقم المعروض ٥٧ والمخزّن ٠. */
   products: [{ id: "pr-1", name: "بطاطس", price: 10, qty: 0, qty_stored: 0, qty_shown: 57, qty_mismatch: true }],
+  /** صفوف مخزون مكررة + حركة stub — زي ما على الجهاز بالحرف. */
+  product_stock: [
+    { id: "ps-1", product_id: "pr-1", warehouse_id: "w-1", qty: 57 },
+    { id: "ps-2", product_id: "pr-1", warehouse_id: "w-1", qty: 57 },
+  ],
+  stock_movements: [
+    { id: "m-stub", created_at: "2026-12-24T14:20:22.685Z" },
+    { id: "m-1", kind: "count", product_id: "pr-1", qty: 57, created_at: "2026-12-24T14:20:22.685Z" },
+  ],
 };
 
 const copy = () => JSON.parse(JSON.stringify(file));
@@ -118,5 +127,21 @@ describe("كمية الصنف بعد الاسترجاع", () => {
     expect(Number(rows[0]!["qty"])).toBe(57);
     expect(rows[0]!["qty_shown"]).toBeUndefined();
     expect(rows[0]!["qty_mismatch"]).toBeUndefined();
+  });
+});
+
+describe("جداول المخزون بعد الاسترجاع", () => {
+  it("صف واحد لكل (منتج، مستودع) — التكرار بيتشال", async () => {
+    await restoreToDevice(copy(), { userId: USER });
+    const rows = (await readOfflineEntry<Array<Record<string, unknown>>>("product_stock", USER)) ?? [];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!["product_id"]).toBe("pr-1");
+  });
+
+  it("الحركة الـstub (بلا صنف/كمية/نوع) مش بتتكتب", async () => {
+    await restoreToDevice(copy(), { userId: USER });
+    const rows = (await readOfflineEntry<Array<Record<string, unknown>>>("stock_movements", USER)) ?? [];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!["id"]).toBe("m-1");
   });
 });

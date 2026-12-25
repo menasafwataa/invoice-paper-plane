@@ -604,7 +604,15 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
        * `qty_mismatch: true` مع الاتنين. الاسترجاع بيرجّع `qty_stored` (زي ما كان)، والمستخدم بيشوف
        * إن في حاجة مش متزامنة بدل ما الرقمين يتخبوا ورا بعض.
        */
-      return { ...row, qty: shown0, qty_stored: stored0, qty_shown: shown0, qty_mismatch: Math.abs(shown0 - stored0) > 0.0001 };
+      /**
+       * **الرقم المخزّن هو المرجع** (٢٥ ديسمبر ٢٠٢٦، قرار المراجع على بيانات حقيقية: بطاطس مالوش ولا
+       * حركة مخزون، فحساب الرصيد من الحركات لازم يطلع صفر — والشاشة كانت بتقول ٠ والملف ١١٤ =
+       * ٥٧×٢ من `product_stock` المكرر).
+       *
+       * الرقم اللي بيتكتب في الملف هو **المخزّن**، ومفيش `qty_shown`/`qty_mismatch` تانيين: رقم واحد
+       * للصنف في الملف وفي الاسترجاع وفي الشاشة. الحركات تتحسب منه بعد كده، مش العكس.
+       */
+      return { ...row, qty: stored0, qty_stored: stored0 };
     });
   }
   if (table === "stock_movements" && (!merged || merged.length === 0)) {

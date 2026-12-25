@@ -485,6 +485,17 @@ function InventoryBody() {
   // قيمة المخزون = مجموع قيم الصفوف زي ما بتتعرض (كل صف بيتقرّب لقرشين). الجمع الخام كان
   // بيدي إجمالي مختلف عن مجموع الصفوف: صفوف 3.34 × 3 = 10.02 وإجمالي 10. نفس قاعدة إجمالي الأرباح.
   const value = useMemo(() => round2(shownProducts.reduce((t, p) => t + round2(Number(p.qty) * Number(p.cost_price)), 0)), [shownProducts]);
+  /**
+   * **إجمالي البيع** (٢٥ ديسمبر ٢٠٢٦، طلب مينا: «المخزون خليه بسعرين — التكلفة وسعر البيع»).
+   *
+   * نفس الكمية بالحرف اللي بتتحسب بيها التكلفة (`p.qty` اللي الشاشة بتعرضه) — مش رقم مخزّن تاني —
+   * فضربها في `sale_price` بيدي القيمة بسعر البيع. الرقمين جنب بعض بيقولوا للمحل نفس الكمية
+   * بتساوي كام لو بعتها وكام لو كلفتك.
+   */
+  const saleValue = useMemo(
+    () => round2(shownProducts.reduce((t, p) => t + round2(Number(p.qty) * Number(p.sale_price)), 0)),
+    [shownProducts],
+  );
   // An item with quantity and no purchase price adds nothing to that total, so the figure would read
   // as "this stock is worth less" when the truth is "nobody priced it". It is named instead.
   const uncostedStock = useMemo(() => shownProducts.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0)), [shownProducts]);
@@ -539,12 +550,15 @@ function InventoryBody() {
         «قيمة المخزون» كان بيطوّل الكارت، والصف كله بيتمدد معاه — والكارت التالت (زرار) بيوسّط
         محتواه رأسياً، فنزل ٣٢px عن التانيين. التحذير نزل تحت الشبكة، والشبكة `items-start`.
       */}
-      <div className="grid grid-cols-3 items-start gap-2">
+      <div className="grid grid-cols-2 items-start gap-2 sm:grid-cols-4">
         <Link to="/products" className="block">
           <Stat label={t("عدد الأصناف")} value={productsMissing ? "—" : String(products.length)} />
         </Link>
         <Link to="/products" className="block">
-          <Stat label={t("قيمة المخزون")} value={productsMissing || stockUnknown ? "—" : <Money value={value} settings={settings} />} />
+          <Stat label={t("إجمالي التكلفة")} value={productsMissing || stockUnknown ? "—" : <Money value={value} settings={settings} />} />
+        </Link>
+        <Link to="/products" className="block">
+          <Stat label={t("إجمالي البيع")} value={productsMissing || stockUnknown ? "—" : <Money value={saleValue} settings={settings} />} />
         </Link>
         <button type="button" className="block text-start" onClick={() => setLowOnly((v) => !v)} aria-pressed={lowOnly}>
           {/* **قايمة الأصناف مش على الجهاز ≠ صفر أصناف منخفضة**: البلاطة كانت بتقرا «٠» والتنبيه
@@ -754,7 +768,12 @@ export const StockRow = memo(function StockRow({
                     </span>
                   )}
                 </p>
-                <p className="text-xs text-muted-foreground">{p.unit}  {t("• بيع:")} <Money value={p.sale_price} settings={settings} /></p>
+                {/* **السعرين مع بعض** (٢٥ ديسمبر ٢٠٢٦، طلب مينا): التكلفة والبيع جنب بعض في الكارت،
+                    كل واحد بيتعدل لوحده من صفحة الصنف. */}
+                <p className="text-xs text-muted-foreground">
+                  {p.unit}  {t("• التكلفة:")} <Money value={p.cost_price} settings={settings} />  {t("• بيع:")}{" "}
+                  <Money value={p.sale_price} settings={settings} />
+                </p>
               </div>
               {stocktake ? (
                 <div className="flex flex-col items-end gap-1">
