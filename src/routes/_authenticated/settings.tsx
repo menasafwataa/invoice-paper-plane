@@ -84,6 +84,7 @@ import {
 } from "@/lib/danger-warnings";
 import { backupFile, saveLocalBackup } from "@/lib/backup";
 import { DeleteDataDialog } from "@/components/app/DeleteDataDialog";
+import { mayPush } from "@/lib/local-only";
 import { OrderLinkCard } from "@/components/app/OrderLinkCard";
 import { PrinterDialog } from "@/components/app/PrinterDialog";
 import { SubscriptionCard } from "@/components/app/SubscriptionCard";
@@ -1824,7 +1825,9 @@ function SettingsPageBody() {
                 <Trash2 /> {t("حذف بياناتي")}
               </Button>
               <p className="text-xs text-muted-foreground">
-                {t("يمسح كل الفواتير والعملاء والموردين والأصناف والسندات نهائياً. لا يمكن التراجع.")}
+                {!mayPush()
+                  ? t("على الجهاز: بيمسح كل الفواتير والعملاء والموردين والأصناف والسندات من الموبايل — النسخ الاحتياطية بتفضل زي ما هي، فتقدر ترجّع منها.")
+                  : t("يمسح كل الفواتير والعملاء والموردين والأصناف والسندات نهائياً. لا يمكن التراجع.")}
               </p>
             </Section>
 

@@ -11,10 +11,14 @@ import {
   judgeCheck,
   readDeleteCheck,
   COUNTED_ROWS,
+  type CountMap,
   type CheckVerdict,
 } from "@/lib/delete-data";
 import { t } from "@/lib/i18n";
 import { DELETE_DATA_WARNINGS } from "@/lib/danger-warnings";
+import { mayPush } from "@/lib/local-only";
+import { deviceDeleteCounts, wipeMyDataOnDevice } from "@/lib/wipe-device";
+import { storedUserId } from "@/lib/auth-session";
 
 /**
  * حذف كل البيانات: الشاشة بتقول اللي هيتمسح بالأرقام، وبتعمل نسخة احتياطية وتتأكد منها
@@ -65,6 +69,19 @@ export function DeleteDataDialog({
     let alive = true;
     (async () => {
       try {
+        /**
+         * **الوضع المحلي: الأرقام من الجهاز، والحذف على الجهاز** (٢٥ ديسمبر ٢٠٢٦، vc285).
+         *
+         * `delete_my_data` دالة على السيرفر، والشركة المحلية مالهاش سيرفر — فالزر كان بيقف عند
+         * «مش قادر أقرأ التقرير». والأرقام اللي بتتعرض هي اللي على الجهاز فعلًا.
+         */
+        if (!mayPush()) {
+          const counts = (await deviceDeleteCounts()) as CountMap;
+          if (!alive) return;
+          setVerdict({ counts, blocked: null });
+          setStage("ready");
+          return;
+        }
         const rows = await readDeleteCheck();
         if (!alive) return;
         const v = judgeCheck(rows);
@@ -122,6 +139,15 @@ export function DeleteDataDialog({
     }
     setStage("deleting");
     try {
+      if (!mayPush()) {
+        // المسح على الجهاز: المرآة + الطابور + مفاتيح المستخدم. النسخ الاحتياطية والجلسة ما بتتلمسش.
+        const uid = storedUserId();
+        if (!uid) throw new Error("no user");
+        await wipeMyDataOnDevice(uid);
+        qc.clear();
+        setStage("done");
+        return;
+      }
       await deleteMyData();
       await qc.invalidateQueries();
       setStage("done");
@@ -195,7 +221,7 @@ export function DeleteDataDialog({
                   >
                     <span className="text-sm">{t(row.label)}</span>
                     <span className="text-sm font-semibold tabular-nums">
-                      {verdict.counts[row.table] ?? 0}
+                      {(verdict.counts[row.table] ?? 0) < 0 ? "—" : (verdict.counts[row.table] ?? 0)}
                     </span>
                   </div>
                 ))}
