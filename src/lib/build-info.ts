@@ -21,8 +21,13 @@ export interface BuildInfo {
 }
 
 export function buildInfo(): BuildInfo {
-  const commit = String(import.meta.env["VITE_COMMIT"] ?? "").trim();
-  const stamp = String(import.meta.env["VITE_BUILD_TIME"] ?? "").trim();
+  /**
+   * **قراءة بنقطة مش بأقواس مربعة** (٢٥ ديسمبر ٢٠٢٦): Vite بيستبدل `import.meta.env.VITE_X` وقت البناء
+   * حرفيًا؛ القراءة بـ`["VITE_X"]` مش بتتستبدل، فبترجع `undefined` والشاشة تقول «وقت البناء: dev»
+   * حتى لما المتغيّر متمرّر للبناء. اتقاس على vc288: «1.9.288 (51c8de9c)» وتحتها «dev».
+   */
+  const commit = String(import.meta.env.VITE_COMMIT ?? "").trim();
+  const stamp = String(import.meta.env.VITE_BUILD_TIME ?? "").trim();
   return { commit, builtAt: stamp ? Date.parse(stamp) : NaN };
 }
 

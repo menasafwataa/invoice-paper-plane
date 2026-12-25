@@ -39,7 +39,9 @@ import { storedUserId } from "@/lib/auth-session";
 import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } from "@/lib/number-changes";
 import { BranchBadge } from "@/components/app/BranchScope";
 import { knownBranches } from "@/lib/scope";
-import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice } from "@/lib/types";
+import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice, type Party, type Payment, type Product } from "@/lib/types";
+import { isLocalOnly } from "@/lib/local-only";
+import { useLocalRows } from "@/lib/local-rows";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -47,7 +49,6 @@ import { Button } from "@/components/ui/button";
 import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInvoices, useLocalPendingPayments, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
-import { isLocalOnly } from "@/lib/local-only";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { paidPartLabel } from "@/lib/paid-parts";
 
@@ -232,9 +233,15 @@ function InvoiceDetail() {
   const invoiceCache = useQueryClient();
   const cachedInvoice = invoiceCache.getQueryData<Invoice>(["invoice", id]);
   // `placeholderData` مش `initialData`: بتتعرض فورًا وبتفضل تُقرأ في الخلفية (بسقفها).
+  /**
+   * **في الوضع المحلي صفر طلبات سيرفر** (٢٥ ديسمبر ٢٠٢٦): الشاشة دي لوحدها كانت بتفتح ٧ استعلامات
+   * شبكة، وكل واحد بيتكرر ٣ مرات، فالمستخدم واقف على شاشة بتضرب ~٣٨ طلب في ٤ ثواني. البيانات
+   * بتتقرا من مخزن الجهاز (`useLocalRows` → `readAll`) بدل السيرفر.
+   */
+  const device = isLocalOnly();
   const invoiceRead = useQuery({
     ...invoiceQuery(id),
-    enabled: !isLocal,
+    enabled: !isLocal && !device,
     ...(cachedInvoice ? { placeholderData: cachedInvoice } : {}),
   });
 
@@ -257,17 +264,19 @@ function InvoiceDetail() {
     (isLocal ? localInvoice : invoiceRead.data && queuedEdit ? asEditedInvoice(invoiceRead.data, queuedEdit) : invoiceRead.data) ??
     undefined;
   // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
-  const { data: products = [] } = useQuery(productsQuery());
+  const { data: serverProducts = [] } = useQuery({ ...productsQuery(), enabled: !device });
+  const { data: deviceProducts = [] } = useLocalRows<Product>("products", device);
+  const products = device ? deviceProducts : serverProducts;
   // بيانات الأصناف مش على الجهاز: الفاتورة نفسها (اسم/سعر/وحدة) جاية من سطورها، فالتنبيه للكاشير
   // في الشاشة بس — ومش بيروح على الورق. (مين، ١٧ ديسمبر ٢٠٢٦)
   const productsMissing = useNotLoaded("products");
   const { data: settings = null } = useQuery(settingsQuery());
-  const { data: returns = [] } = useQuery({ ...invoiceReturnsQuery(id), enabled: !isLocal });
+  const { data: returns = [] } = useQuery({ ...invoiceReturnsQuery(id), enabled: !isLocal && !device });
   // Only this party's invoices: the balance line filters by party anyway, and this is a fraction
   // of the history. It stays empty for a cash invoice with no party.
   const partyInvoicesRead = useQuery({
     ...partyInvoicesQuery(invoice?.party_id ?? ""),
-    enabled: !!invoice?.party_id,
+    enabled: !!invoice?.party_id && !device,
   });
   // The account block is worked out on the device, from the copy the phone holds: offline the query
   // above answers from that same copy instead of the server, and this invoice and anything else
@@ -289,15 +298,19 @@ function InvoiceDetail() {
     ...devicePartyInvoices,
     ...queuedParty,
   ].filter((inv, i, all) => all.findIndex((x) => x.id === inv.id) === i);
-  const paymentsRead = useQuery(paymentsQuery());
+  const paymentsRead = useQuery({ ...paymentsQuery(), enabled: !device });
+  const devicePayments = useLocalRows<Payment>("payments", device);
   // This party's own receipts: the paper's «حساب سابق» needs his vouchers, not every voucher in the
   // company, and this query keeps its rows on the device for the party it belongs to.
   const partyPaymentsRead = useQuery({
     ...partyPaymentsQuery(invoice?.party_id ?? ""),
-    enabled: !!invoice?.party_id,
+    enabled: !!invoice?.party_id && !device,
   });
-  const customersRead = useQuery(partiesQuery("customers"));
-  const suppliersRead = useQuery(partiesQuery("suppliers"));
+  const customersRead = useQuery({ ...partiesQuery("customers"), enabled: !device });
+  const suppliersRead = useQuery({ ...partiesQuery("suppliers"), enabled: !device });
+  const deviceParties = useLocalRows<Party>("parties", device);
+  const customers = device ? (deviceParties.data ?? []).filter((p) => (p as { party_type?: string }).party_type !== "supplier") : (customersRead.data ?? []);
+  const suppliers = device ? (deviceParties.data ?? []).filter((p) => (p as { party_type?: string }).party_type === "supplier") : (suppliersRead.data ?? []);
   /**
    * **السند المربوط بالفاتورة جزء من صفحتها** (٢٤ ديسمبر ٢٠٢٦، ٣٣٧).
    *
@@ -311,11 +324,11 @@ function InvoiceDetail() {
   const payments = useMemo(
     () =>
       [
-        ...applyQueuedPaymentWrites(paymentsRead.data ?? [], writes),
+        ...applyQueuedPaymentWrites(device ? (devicePayments.data ?? []) : (paymentsRead.data ?? []), writes),
         ...pendingPayments,
         ...localPayments,
       ].filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i),
-    [paymentsRead.data, writes, pendingPayments, localPayments],
+    [paymentsRead.data, devicePayments.data, device, writes, pendingPayments, localPayments],
   );
   /**
    * اللي السندات المربوطة بالفاتورة حصّلته. نفس دالة قايمة الفواتير (`linkedPaidToInvoice`) عشان
@@ -329,8 +342,6 @@ function InvoiceDetail() {
     [invoice, payments],
   );
   const paidTotal = round2((Number(invoice?.paid_amount) || 0) + linkedToInvoice);
-  const customers = customersRead.data ?? [];
-  const suppliers = suppliersRead.data ?? [];
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [confirm, setConfirm] = useState(false);
@@ -510,10 +521,10 @@ function InvoiceDetail() {
   // list was still downloading (Mena, 14 December 2026, invoice 10688).
   const sideList = purchaseSide ? "suppliers" : "customers";
   const sideListReady =
-    (purchaseSide ? suppliersRead.data : customersRead.data) !== undefined && !isNotLoaded(sideList);
+    (device || (purchaseSide ? suppliersRead.data : customersRead.data) !== undefined) && !isNotLoaded(sideList);
   // A list with no copy on the device answers empty and marked not-loaded: reading that as zero
   // would print a balance that ignores money already paid.
-  const paymentsReady = paymentsRead.data !== undefined && !isNotLoaded("payments");
+  const paymentsReady = (device || paymentsRead.data !== undefined) && !isNotLoaded("payments");
   const balanceGap = balanceGapFor({
     partyId: invoice.party_id,
     sideListReady,
