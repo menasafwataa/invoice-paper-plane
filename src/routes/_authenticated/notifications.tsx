@@ -1,18 +1,22 @@
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { BadgePercent, Bell, ChevronLeft, CreditCard, FileWarning, TrendingDown } from "lucide-react";
 import { markNotificationsRead, notificationsQuery, teamQuery } from "@/lib/data";
-import type { AppNotification } from "@/lib/types";
+import type { AppNotification, Invoice } from "@/lib/types";
 import { formatDateTime } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 
 import { t } from "@/lib/i18n";
 import { isLocalOnly } from "@/lib/local-only";
+import { localNotifications } from "@/lib/local-notifications";
+import { useProductsWithPending } from "@/lib/pending";
+import { useReadAll } from "@/lib/read-all";
+import { settingsQuery } from "@/lib/data";
 import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/notifications")({
@@ -42,7 +46,27 @@ function kindIcon(kind: string) {
 }
 
 function NotificationsPage() {
-  const { data: notifications } = useSuspenseQuery(notificationsQuery());
+  const { data: serverNotifications } = useSuspenseQuery(notificationsQuery());
+  /**
+   * **في الوضع المحلي التنبيهات بتتحسب على الجهاز** (٢٥ ديسمبر ٢٠٢٦): نفس المصادر اللي شاشة
+   * المخزون والفواتير بتقرا منها، ونفس حد الفاتورة الكبيرة من الإعدادات.
+   */
+  const localMode = isLocalOnly();
+  const productsForAlerts = useProductsWithPending();
+  const invoicesForAlerts = useReadAll<Invoice>("invoices");
+  const { data: alertSettings } = useQuery(settingsQuery());
+  const localRows = useMemo(
+    () =>
+      localMode
+        ? localNotifications({
+            products: productsForAlerts,
+            invoices: invoicesForAlerts,
+            over: (alertSettings as { notify_invoice_over?: number | null } | undefined)?.notify_invoice_over ?? null,
+          })
+        : [],
+    [localMode, productsForAlerts, invoicesForAlerts, alertSettings],
+  );
+  const notifications = localMode ? localRows : serverNotifications;
   const notificationsMissing = useNotLoaded("notifications");
   const { data: team } = useSuspenseQuery(teamQuery());
   // Without the team list every role reads as "rep", which would refuse the screen to its owner.
@@ -151,10 +175,10 @@ function NotificationsPage() {
              * والشاشة كانت بتقول للمالك «مفيش تنبيهات» وهو شايف صنف تحت الحد وفاتورة كبيرة. التحذير
              * ده بيمنع الشاشة من إنها تطمّن على حاجة مش بتتحسب.
              */}
-            {isLocalOnly() ? t("التنبيهات بتتحسب على السيرفر — مش متاحة في الوضع المحلي") : t("مفيش تنبيهات دلوقتي")}
+            {t("مفيش تنبيهات دلوقتي")}
             <span className="mt-1 block text-xs">
-              {isLocalOnly()
-                ? t("الأصناف اللي تحت حد الطلب بتظهر في المخزون، والتحذيرات بتظهر وقت الحفظ.")
+              {localMode
+                ? t("بتتحسب على الجهاز: صنف تحت حد الطلب · مخزون سالب · فاتورة فوق الحد.")
                 : t("أول ما يحصل حاجة تهمك هتلاقيها هنا.")}
             </span>
           </EmptyState>
