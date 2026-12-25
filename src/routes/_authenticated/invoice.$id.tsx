@@ -352,6 +352,24 @@ function InvoiceDetail() {
    * الرقم بيتقاس من أول رندر لحد ما الفاتورة تبقى على الشاشة، وبيتكتب في سجل القياس اللي في
    * الإعدادات — عشان «قبل وبعد» يبقوا أرقام من الجهاز مش تقدير.
    */
+  /**
+   * **الشريط السفلي الثابت ما يغطّيش صف الأزرار** (٢٥ ديسمبر ٢٠٢٦، القياس: الدوسة على «عمل مرتجع»
+   * راحت على «تعديل»، وأداة القياس قالت «مغطّى بزرار تاني»). الشريط `fixed bottom-0` وارتفاعه
+   * ~٨٠ بكسل، وصف «دفع / عمل مرتجع / نسخ» هو آخر حاجة في الصفحة — فكان بيقعد تحته والضغط عليه
+   * بيروح للشريط. المساحة بتتقاس من الشريط نفسه (بيكبر مع الأزرار وسطر التحذير) مش رقم ثابت.
+   */
+  const barRef = useRef<HTMLDivElement | null>(null);
+  const [barHeight, setBarHeight] = useState(96);
+  useEffect(() => {
+    const el = barRef.current;
+    if (!el) return;
+    const measure = () => setBarHeight(el.getBoundingClientRect().height);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const openedAt = useRef<number>(typeof performance !== "undefined" ? performance.now() : Date.now());
   const notedOpen = useRef(false);
   const [printing, setPrinting] = useState(false);
@@ -1187,7 +1205,9 @@ function InvoiceDetail() {
         </Button>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
+      {/* مساحة بقدر الشريط الثابت: آخر صف في الصفحة (دفع · عمل مرتجع · نسخ) ما يبقاش تحته. */}
+      <div style={{ height: barHeight + 12 }} aria-hidden />
+      <div ref={barRef} className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
         {/*
           **«تعديل» زرار أساسي في الشريط** (٢٠ ديسمبر ٢٠٢٦، مينا: شاشة الفاتورة المحفوظة فيها ٥ أزرار
           ومفيش تعديل). القاعدة: الفاتورة تتفتح للتعديل كأنها فاتورة جديدة بكل حقولها — فالتعديل
