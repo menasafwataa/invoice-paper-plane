@@ -1999,8 +1999,16 @@ function NewInvoice() {
     const qty = parseNumber(qtyLive) > 0 ? parseNumber(qtyLive) : 1;
     const known = chosen && chosen.id ? chosen : (exactProduct ?? exactCode ?? null);
     if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
-    const price =
-      priceLive.trim() !== "" ? Math.max(parseNumber(priceLive), 0) : known ? priceFor(known) : 0;
+    /**
+     * **السطر ما يدخلش بسعر صفر وصنفه ليه سعر** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: سطر «ضيف» دخل
+     * بسعر ٠ وصنفه ليه سعر بيع، والتطبيق سأل «فيه صنف سعره صفر. تحفظ؟»).
+     *
+     * السبب: خانة السعر بترجع «0» في الحالة (مش فاضية)، فالكود كان بيعتبرها «سعر كتبه المستخدم»
+     * ويكتب ٠. القاعدة: **صفر مش سعر** — لو الصنف معروف وله سعر، السطر بياخده. الصفر يبقى مقصود
+     * بس لما الصنف مش في القايمة ومالوش سعر أصلًا.
+     */
+    const typedPrice = priceLive.trim() !== "" ? Math.max(parseNumber(priceLive), 0) : 0;
+    const price = typedPrice > 0 ? typedPrice : known ? priceFor(known) : 0;
     if (priceLive.trim() !== "")
       chosenLines.current.add(known ? known.id : name.trim().toLowerCase());
     // On a return, «اضف» lands on the line that is already there and stops at what is still
