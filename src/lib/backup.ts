@@ -518,7 +518,12 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
        * و٠ في الملف». الرقم المخزّن بيتحفظ في `qty_stored` عشان الاسترجاع يرجّع اللي كان، والشاشة
        * تحسب المستندات فوقه زي ما بتعمل دايمًا.
        */
-      return { ...row, qty: shown0, qty_stored: stored0, qty_shown: shown0 };
+      /**
+       * **الفرق بين الرقمين مش عيب يتخبى** (٢٥ ديسمبر ٢٠٢٦): لو المخزّن ≠ المعروض، الملف بيقول
+       * `qty_mismatch: true` مع الاتنين. الاسترجاع بيرجّع `qty_stored` (زي ما كان)، والمستخدم بيشوف
+       * إن في حاجة مش متزامنة بدل ما الرقمين يتخبوا ورا بعض.
+       */
+      return { ...row, qty: shown0, qty_stored: stored0, qty_shown: shown0, qty_mismatch: Math.abs(shown0 - stored0) > 0.0001 };
     });
   }
   if (table === "stock_movements" && (!merged || merged.length === 0)) {
