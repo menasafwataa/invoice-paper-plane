@@ -5,6 +5,7 @@ import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { writeOrQueue } from "./write-queue";
 import { storedUserId } from "./auth-session";
+import { roleOnDevice } from "./rep-scope";
 import { yieldToUi } from "./sync-scheduler";
 
 /** What the screens keep in the query cache about invoices, and how to keep it right after a delete. */
@@ -331,6 +332,20 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
   scheduleListFlush();
 }
 
+
+/** نطاق الصفحة زي ما `scopeKey()` بتحسبه — نفس القيمة، محسوبة هنا لتجنّب الاعتماد الدائري. */
+function invoicePageScope(): string {
+  try {
+    const userId = storedUserId();
+    if (!userId) return "none";
+    const role = roleOnDevice(userId);
+    if (role === "owner" || role === "manager") return role;
+    return "self";
+  } catch {
+    return "none";
+  }
+}
+
 /** الصفوف المستنية تتكتب في قوايم الجهاز، مستخدم ← معرّف الفاتورة ← الصف. */
 const pendingListRows = new Map<string, Map<string, Invoice>>();
 let listFlushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -357,12 +372,33 @@ let listFlushHooked = false;
  * `pagehide`، ومن الاختبارات — وفي كل الحالات بيرجع بسرعة لو مفيش حاجة مستنية.
  */
 export async function flushPendingLocalInvoices(): Promise<void> {
-  if (listFlushRunning) return;
+  /**
+   * **الكتابة بتيجي في الدور، ما بترجعش فاضية** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع على vc363: فاتورتين
+   * ورا بعض، وبعد الريفريش واحدة بس — والتانية ضاعت من الكاش والطابور).
+   *
+   * كان هنا `if (listFlushRunning) return;`: النداء التاني (اللي `applyQueuedLocally` بتستناه بعد
+   * الحفظ) كان يرجع **فورًا** وهو لسه ما كتبش، وبعده الصف بيتشال من الطابور — فلو الريفريش/التنقّل
+   * حصل قبل دورة الكتابة الجاية، المستند يبقى مش في القايمة ولا في الطابور. دلوقتي النداءات بتصطف
+   * في سلسلة واحدة، وكل نداء بيستنى اللي قبله، وبعدها بيكتب اللي لسه مستني.
+   */
+  const run = listFlushChain.then(() => flushOnce()).then(() => flushOnce());
+  listFlushChain = run.catch(() => undefined);
+  return run;
+}
+
+/** سلسلة الكتابة: نداء واحد في المرة، والباقي مستني دوره. */
+let listFlushChain: Promise<void> = Promise.resolve();
+
+async function flushOnce(): Promise<void> {
   const batch = [...pendingListRows.entries()].filter(([, rows]) => rows.size > 0);
   if (batch.length === 0) return;
   listFlushRunning = true;
   for (const [userId, rows] of batch) {
-    pendingListRows.delete(userId);
+    /**
+     * **الصف ما يتشالش من «المستني» قبل ما يتكتب فعلًا** (٢٦ ديسمبر ٢٠٢٦): كان بيتشال من الماب قبل
+     * الكتابة، فأي ريلود في نص الكتابة يخليه مش في الماب ولا في القايمة. دلوقتي بيتشال بعد الكتابة،
+     * وبس الصفوف اللي اتكتبت — اللي اتضاف في النص بيفضل مستني.
+     */
     const fresh = [...rows.values()];
     for (const row of fresh) {
       if (row.party_id) {
@@ -392,7 +428,27 @@ export async function flushPendingLocalInvoices(): Promise<void> {
         a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
       );
       await writeOfflineEntry(userId, listName, { data: merged, savedAt: Date.now(), queryKey: [listName] } as never);
+      /**
+       * **صفحة الفواتير بتتقرا بمفتاح فيه حدّ ونطاق** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع: القايمة
+       * بتعرض مستند واحد بعد أي تنقّل، والكاش فيه اتنين).
+       *
+       * الشاشة بتقرا `["invoices_page", 300, scope]` — أي اسم `invoices_page:300:owner` — والكتابة
+       * هنا كانت بتحط الاسم المجرّد `invoices_page`، فالصفحة ما كانتش بتشوف الفاتورة الجديدة أبدًا
+       * (وكانت بتعرض اللي كتبته نسخة قديمة). بنكتب الاتنين: المجرّد، والمفتاح اللي الشاشة بتطلبه.
+       */
+      if (listName === "invoices_page") {
+        await writeOfflineEntry(userId, listName, {
+          data: merged,
+          savedAt: Date.now(),
+          queryKey: ["invoices_page", 300, invoicePageScope()],
+        } as never);
+      }
       await yieldToUi();
+    }
+    const map = pendingListRows.get(userId);
+    if (map) {
+      for (const row of fresh) map.delete(row.id);
+      if (map.size === 0) pendingListRows.delete(userId);
     }
     void markOfflineStale(
       ["party_balances", "party_aging", "home_summary", "doc_counts", "invoices", "invoices_full", "invoices_recent", "invoices_page"],
