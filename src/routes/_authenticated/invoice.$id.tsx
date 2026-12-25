@@ -32,7 +32,7 @@ import { invoiceRemaining } from "./invoices";
 import { round2 } from "@/lib/format";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
-import { invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf, sharePdfToWhatsapp } from "@/lib/share";
+import { invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { totalQtyLabel } from "@/lib/invoice-qty";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
@@ -824,21 +824,38 @@ function InvoiceDetail() {
       const pb = await balanceForPaper();
       if (!pb) return;
       /**
-       * **الملف الأول، وبعدها المحادثة** (٢٥ ديسمبر ٢٠٢٦، المراجع: «PDF واتساب» في الفاتورة كان بيفتح
-       * `wa.me` بنص بس — «فاتورة 00001» — من غير مرفق ولا لينك، فيبان كأنه بعت وهو ما بعتش).
-       * دلوقتي بيستخدم نفس مسار كشف الحساب: الملف يتعمل ويتشارك؛ لو المنصة ما بتشاركش ملفات،
-       * الملف بيتنزّل والرسالة تقول إنه محتاج يتشبك بإيده — مش تفتح محادثة فاضية وتسمى نجاح.
+       * **مفيش أي تنقّل من الزرار ده** (٢٥ ديسمبر ٢٠٢٦، P0 من القياس: «PDF واتساب» كان يولّد الملف
+       * وبعدها يفتح `wa.me/?text=` ويرمي الملف، **ويعمل reload للصفحة** فيضيّع المستندات المحلية).
+       *
+       * القاعدة الجديدة: الزرار بيجهّز الملف وبيشاركه من قايمة المشاركة (اللي بتوصّله واتساب بمرفق).
+       * لو الجهاز ما بيدعّمش مشاركة ملفات، الملف بيتنزّل والرسالة تقول كده، وجنبها **زرار «افتح
+       * واتساب»** — التنقّل بيحصل بدوسة منه هو، مش من الزرار، والصفحة ما بتتبدّلش لوحدها أبدًا.
        */
-      const outcome = await sharePdfToWhatsapp(
+      const { result, file } = await sharePdf(
         invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote),
         t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }),
-        invoiceText(pb.inv, settings, pb.bal, localCopyNote),
-        invoice.party_phone,
-        settings?.whatsapp_country_code,
+        "a4",
       );
-      if (outcome !== "failed") noteOnPaper();
-      if (outcome === "shared") toast.success(t("اختار واتساب من قايمة المشاركة"));
-      else if (outcome === "chat-opened") toast.success(t("الملف اتحمّل على الجهاز — اربطه في المحادثة اللي فتحت"));
+      if (result !== "failed") noteOnPaper();
+      if (result === "shared") toast.success(t("اختار واتساب من قايمة المشاركة"));
+      else if (result === "downloaded")
+        toast.success(t("ملف الفاتورة اتنزّل على الجهاز — اربطه في المحادثة"), {
+          duration: 30_000,
+          action: {
+            label: t("افتح واتساب"),
+            onClick: () => openWhatsapp(invoiceText(pb.inv, settings, pb.bal, localCopyNote), invoice.party_phone, settings?.whatsapp_country_code),
+          },
+        });
+      else if (result === "needs-tap")
+        toast(t("ملف الفاتورة جاهز"), {
+          duration: 30_000,
+          action: {
+            label: t("مشاركة"),
+            onClick: async () => {
+              if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
+            },
+          },
+        });
       else toast.error(t("الملف ما اتبعتش — المشاركة فشلت على الجهاز ده"));
     } catch {
       toast.error(t("تعذر إنشاء ملف الفاتورة — جرّب تاني"));
@@ -893,6 +910,11 @@ function InvoiceDetail() {
           .filter(Boolean)
           .join(" · ")}
       />
+      {!String(settings?.store_name ?? "").trim() && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
+          {t("اسم المحل غير مسجّل — سجّله من الإعدادات عشان يطلع على الورق (الورق ما بيطبعش التحذير ده)")}
+        </p>
+      )}
       {/* الرأس موجود على الجهاز والبنود مش موجودة: الشاشة كانت بتعرض فاتورة كاملة من غير بنود
           ومن غير أي تحذير (٢٠ ديسمبر ٢٠٢٦). الطباعة والمشاركة بيتقفلوا (`needLines`)، والباقي
           إن الشاشة تقول الحقيقة بدل ما تبين فاتورة ناقصة كأنها كاملة. */}

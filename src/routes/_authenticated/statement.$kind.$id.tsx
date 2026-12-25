@@ -24,7 +24,7 @@ import { paperPaymentsFor, statementRowsForPrint } from "@/lib/paper-account";
 import { statementInvoicesFor, statementPaymentsFor } from "@/lib/statement-docs";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { statementPdfFile } from "@/lib/statement-pdf";
-import { balanceSide, buildPdfFile, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfPages, sharePdfToWhatsapp, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
+import { balanceSide, buildPdfFile, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfPages, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
 import { voucherNumberFor } from "@/lib/voucher-numbers";
 import { activeCompanyId } from "@/lib/scope";
 import { printDoc, printDocPages } from "@/lib/print-doc";
@@ -516,11 +516,17 @@ function StatementBody() {
     try {
       const pdfFile = await statementFile();
       const shared = await shareOrDownloadFile(pdfFile);
-      const r = shared === "shared" ? "shared" : shared === "downloaded" ? "chat-opened" : "failed";
-      if (r === "chat-opened") openWhatsapp(text(), party.phone, settings.whatsapp_country_code);
-      // **كل نتيجة بتقال بمعناها** (٢٢ ديسمبر ٢٠٢٦): «فاتح المحادثة» مش نجاح لو الملف ما اتبعتش.
-      if (r === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
-      else if (r === "chat-opened") toast.success(t("الملف اتحمّل على الجهاز — اربطه في المحادثة اللي فتحت"));
+      /**
+       * **الزرار ما ينقّلش الصفحة** (٢٥ ديسمبر ٢٠٢٦، P0: فتح `wa.me` من جوه الزرار كان بيعمل reload
+       * وبيضيّع المستندات المحلية). الملف الأول، والمحادثة بتتفتح بدوسة من المستخدم على زرار في
+       * الرسالة — نفس اللي في شاشة الفاتورة.
+       */
+      if (shared === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
+      else if (shared === "downloaded")
+        toast.success(t("الملف اتحمّل على الجهاز — اربطه في المحادثة"), {
+          duration: 30_000,
+          action: { label: t("افتح واتساب"), onClick: () => openWhatsapp(text(), party.phone, settings.whatsapp_country_code) },
+        });
       else toast.error(t("الملف ما اتبعتش — المشاركة فشلت على الجهاز ده"));
     } catch {
       toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
@@ -877,6 +883,11 @@ function StatementBody() {
           </ExportButton>
         }
       />
+      {!String(settings?.store_name ?? "").trim() && (
+        <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
+          {t("اسم المحل غير مسجّل — سجّله من الإعدادات عشان يطلع على الورق (الورق ما بيطبعش التحذير ده)")}
+        </p>
+      )}
       <BranchLine view={branchView} scope="company" kind={kind} />
       <div className="rounded-2xl border border-border bg-card p-4 text-center shadow-card">
         {balance === null ? (

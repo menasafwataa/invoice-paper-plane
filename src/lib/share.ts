@@ -894,11 +894,15 @@ const pnum = (v: string) => `<span style="direction:ltr;unicode-bidi:isolate">${
 
 const kvRow = (k: string, v: string) => `<div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div>`;
 
-/** اسم المحل على الورق: لو فاضي، الورقة تقول كده وتطلب الاسم — مش تطلع بترويسة فاضية (عيب ٢٥٤). */
+/**
+ * اسم المحل على الورق.
+ *
+ * **التحذير مش بيتطبع على ورق العميل** (٢٥ ديسمبر ٢٠٢٦، القياس: كشف العميل طلع فوقه «اسم المحل غير
+ * مسجّل — سجّله من الإعدادات»). ده كلام لصاحب المحل، مش للمستلم — الورقة اللي بتوصل لعميل ما ينفعش
+ * يكون فيها ملاحظة داخلية. الورقة بتطلع بترويسة فاضية، والتنبيه بيظهر **على الشاشة** بس.
+ */
 export function storeNameHtml(settings: { store_name?: string | null } | null | undefined): string {
-  const name = shopName(settings);
-  if (name) return escapeHtml(name);
-  return `${escapeHtml(t("اسم المحل غير مسجّل"))}<span class="note"> ${escapeHtml(t("سجّله من الإعدادات"))}</span>`;
+  return escapeHtml(shopName(settings) ?? "");
 }
 
 function docHead(id: DocIdentity, title: string, meta: Array<[string, string]> = []): string {
@@ -1877,24 +1881,57 @@ export function printHtml(inner: string) {
       return;
     }
     /**
-     * شريط المعاينة: بيتحط جوه الورقة نفسها عشان يفضل معاها لو الاتنين اتحركوا، ومستثنى من
-     * الطباعة بقاعدة `@media print` — الورقة بتطلع من غيره.
+     * **الشريط بره الورقة** (٢٥ ديسمبر ٢٠٢٦، المراجع: «طباعة» و«إغلاق» لازم يكونوا خارج مستند
+     * الطباعة مش جواه). الشريط بقى عنصر في صفحة البرنامج فوق المعاينة، مش جوه الـiframe — فالورقة
+     * اللي بتتطبع ما فيهاش أي زرار، مهما كانت قواعد الطباعة.
      */
-    const barCss = doc.createElement("style");
-    barCss.textContent =
-      `.pv-bar{position:fixed;top:0;inset-inline:0;display:flex;gap:8px;justify-content:center;align-items:center;padding:8px;background:#1d7471;color:#fff;z-index:9;font-family:inherit}` +
-      `.pv-bar button{flex:1;max-width:170px;height:40px;border-radius:10px;border:0;background:#fff;color:#1d7471;font-weight:700;font-size:14px;font-family:inherit}` +
-      `.pv-bar button.pv-close{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.65)}` +
-      `@media screen{body{padding-top:64px}}@media print{.pv-bar{display:none!important}body{padding-top:0!important}}`;
-    doc.head.appendChild(barCss);
-    const bar = doc.createElement("div");
-    bar.className = "pv-bar";
-    bar.setAttribute("dir", getDir());
-    bar.innerHTML = `<button type="button" id="pv-print">${t("طباعة")}</button><button type="button" id="pv-close" class="pv-close">${t("إغلاق")}</button>`;
-    doc.body.appendChild(bar);
-    const closePreview = () => iframe.remove();
-    bar.querySelector("#pv-close")?.addEventListener("click", closePreview);
-    bar.querySelector("#pv-print")?.addEventListener("click", () => iframe.contentWindow?.print());
+    const bar = document.createElement("div");
+    Object.assign(bar.style, {
+      position: "fixed",
+      top: "0",
+      left: "0",
+      right: "0",
+      display: "flex",
+      gap: "8px",
+      justifyContent: "center",
+      alignItems: "center",
+      padding: "8px",
+      background: "#1d7471",
+      zIndex: "10000",
+      fontFamily: "inherit",
+      direction: getDir(),
+    });
+    const mkButton = (label: string, style: Partial<CSSStyleDeclaration>, onClick: () => void) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      Object.assign(b.style, {
+        flex: "1",
+        maxWidth: "170px",
+        height: "40px",
+        borderRadius: "10px",
+        border: "0",
+        background: "#fff",
+        color: "#1d7471",
+        fontWeight: "700",
+        fontSize: "14px",
+        fontFamily: "inherit",
+        cursor: "pointer",
+        ...style,
+      } as Partial<CSSStyleDeclaration>);
+      b.addEventListener("click", onClick);
+      return b;
+    };
+    const closePreview = () => {
+      bar.remove();
+      iframe.remove();
+    };
+    bar.appendChild(mkButton(t("طباعة"), {}, () => iframe.contentWindow?.print()));
+    bar.appendChild(mkButton(t("إغلاق"), { background: "transparent", color: "#fff", border: "1px solid rgba(255,255,255,.65)" }, closePreview));
+    document.body.appendChild(bar);
+    // الورقة تبدأ تحت الشريط، مش وراه.
+    iframe.style.top = "56px";
+    iframe.style.height = "calc(100% - 56px)";
     // شبكة أمان: المعاينة ما تفضلش مفتوحة على الشاشة لو المستخدم سابها.
     setTimeout(closePreview, 10 * 60_000);
     return;
