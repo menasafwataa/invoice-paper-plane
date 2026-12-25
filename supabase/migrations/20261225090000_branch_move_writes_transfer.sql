@@ -11,8 +11,14 @@
 -- زي ما كانت. عربية فاضية = صفر سطور (مفيش حركات وهمية). والانتقال ورجوع في نفس اليوم = سطرين،
 -- لأن البضاعة اتحركت مرتين فعلًا؛ إلغاء واحد منهم بيخلّي مجموع الحركات ما يساويش الرصيد.
 --
--- **ملاحظة تصميم:** `from_warehouse` و`to_warehouse` الاتنين = عربية المندوب، لأن البضاعة ما
--- اتنقلتش بين مخازن — العربية نفسها غيّرت فرع. `branch_id` في السطر = الفرع الجديد.
+-- **الشكل زي التحويلات الموجودة بالحرف** (`transfer_stock` في 20261209100000_branch_scope.sql:171-174):
+-- سطر لكل صنف، `branch_id` = **الفرع اللي البضاعة خرجت منه**. وبناءً على كده **نقل الفرع بيتكتب
+-- بسطرين لكل صنف** — واحد بـ`branch_id` = الفرع القديم (خارج)، وواحد = الفرع الجديد (داخل)،
+-- **مربوطين بنفس `request_id`** (العمود الموجود من 20261209120000_sync_live_functions.sql:11) عشان
+-- يبانوا حركة واحدة في التقرير. سطر واحد بالفرع الجديد كان هيخلي رصيد فرع ينقص من غير سطر مقابل —
+-- وده بالظبط العيب اللي بنصلّحه.
+-- `from_warehouse` و`to_warehouse` الاتنين = عربية المندوب: البضاعة ما اتنقلتش بين مخازن، العربية
+-- نفسها غيّرت فرع.
 
 CREATE OR REPLACE FUNCTION public.assign_member_branch(p_user uuid, p_branch uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -20,6 +26,7 @@ DECLARE
   cid uuid := public.my_company_id();
   v_old uuid;
   v_wh uuid;
+  v_move uuid;
   r record;
 BEGIN
   IF cid IS NULL OR NOT public.is_company_admin(cid) THEN RAISE EXCEPTION 'admins only'; END IF;
@@ -30,17 +37,24 @@ BEGIN
   SELECT id INTO v_wh FROM public.warehouses WHERE company_id = cid AND kind = 'vehicle' AND member_id = p_user LIMIT 1;
 
   -- البضاعة اللي في العربية بتتحرك معاها: سطر لكل صنف كميته مش صفر.
-  IF v_wh IS NOT NULL AND v_old IS DISTINCT FROM p_branch THEN
+  IF v_wh IS NOT NULL AND v_old IS NOT NULL AND v_old IS DISTINCT FROM p_branch THEN
+    v_move := gen_random_uuid();
     FOR r IN
       SELECT ps.product_id, p.name, ps.qty
         FROM public.product_stock ps
         JOIN public.products p ON p.id = ps.product_id
        WHERE ps.warehouse_id = v_wh AND coalesce(ps.qty, 0) <> 0
     LOOP
+      -- خارج من الفرع القديم
       INSERT INTO public.stock_transfers
-        (company_id, created_by, from_warehouse, to_warehouse, product_id, product_name, qty, branch_id)
+        (company_id, created_by, from_warehouse, to_warehouse, product_id, product_name, qty, branch_id, request_id)
       VALUES
-        (cid, auth.uid(), v_wh, v_wh, r.product_id, r.name, abs(r.qty), p_branch);
+        (cid, auth.uid(), v_wh, v_wh, r.product_id, r.name, abs(r.qty), v_old, v_move);
+      -- داخل للفرع الجديد (نفس الكمية ونفس الصنف ونفس الحركة)
+      INSERT INTO public.stock_transfers
+        (company_id, created_by, from_warehouse, to_warehouse, product_id, product_name, qty, branch_id, request_id)
+      VALUES
+        (cid, auth.uid(), v_wh, v_wh, r.product_id, r.name, abs(r.qty), p_branch, v_move);
     END LOOP;
   END IF;
 
