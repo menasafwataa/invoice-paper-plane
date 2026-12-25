@@ -1,3 +1,4 @@
+import { traceOn } from "./trace-flag";
 /**
  * **تتبّع زمني لمسار الفتح** (٢٥ ديسمبر ٢٠٢٦، vc282 — طلب مينا: «أول ما بيفتح بياخد وقت طويل»).
  *
@@ -6,20 +7,23 @@
  *
  * الاستخدام: افتح البرنامج بـ`?trace=open`، وبعد ما الشاشة تظهر اكتب في الكونسول `__openTrace`.
  */
-const enabled =
-  typeof window !== "undefined" && typeof window.location !== "undefined" && /[?&]trace=open\b/.test(window.location.search);
+/**
+ * **وقت كل نداء، مش وقت التحميل** (٢٥ ديسمبر ٢٠٢٦): نفس عيب `?trace=order` و`?trace=number`.
+ * التفاصيل في `trace-flag.ts`.
+ */
+const enabled = (): boolean => traceOn("open");
 
 type Mark = { step: string; ms: number; extra?: string | undefined };
 const marks: Mark[] = [];
-const t0 = enabled && typeof performance !== "undefined" ? performance.now() : 0;
+const t0 = enabled() && typeof performance !== "undefined" ? performance.now() : 0;
 
 export function openTraceEnabled(): boolean {
-  return enabled;
+  return enabled();
 }
 
 /** سجّل خطوة على مسار الفتح. من غير `?trace=open` الدالة بترجع فورًا. */
 export function traceOpen(step: string, extra?: string): void {
-  if (!enabled) return;
+  if (!enabled()) return;
   const ms = Math.round(performance.now() - t0);
   marks.push({ step, ms, extra });
   (window as unknown as { __openTrace?: Mark[] }).__openTrace = marks;
@@ -27,11 +31,11 @@ export function traceOpen(step: string, extra?: string): void {
 
 /** الوقت من بداية التتبّع بالمللي — لقياس مدة خطوة واحدة. */
 export function traceNow(): number {
-  return enabled ? performance.now() : 0;
+  return enabled() ? performance.now() : 0;
 }
 
 /** سجّل مدة خطوة ابتدت في `start` (ناتج `traceNow`). */
 export function traceSince(step: string, start: number, extra?: string): void {
-  if (!enabled) return;
+  if (!enabled()) return;
   traceOpen(step, `${Math.round(performance.now() - start)}ms${extra ? ` · ${extra}` : ""}`);
 }

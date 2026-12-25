@@ -3,6 +3,7 @@ import { readQueue, setQueuedNumber } from "./offline-queue";
 import { t } from "./i18n";
 import { isLocalOnly } from "./local-only";
 import { toast } from "sonner";
+import { traceOn } from "./trace-flag";
 
 /**
  * Invoice numbers taken on the device, from a block the server reserved for this user. The number is
@@ -23,11 +24,14 @@ const KEY = (userId: string) => `inumbers-v1:${userId}`;
  * بيسجّل كل رقم بيتصدر: من فين (بلوك السيرفر / السلسلة المحلية)، والعدّاد والأرضية قبل وبعد،
  * ومفتاح التخزين. الكونسول: `__numberTrace`.
  */
-const numberTraceOn =
-  typeof window !== "undefined" && typeof window.location !== "undefined" && /[?&]trace=number\b/.test(window.location.search);
+/**
+ * **وقت كل نداء، مش وقت التحميل** (٢٥ ديسمبر ٢٠٢٦): كان `const` بيتحسب مرة واحدة، فأي فتح من غير
+ * `?trace=number` كان بيسيب التتبّع ميت للأبد (نفس عيب `?trace=order`). التفاصيل في `trace-flag.ts`.
+ */
+const numberTraceOn = (): boolean => traceOn("number");
 
 export function numberTrace(step: string, data: Record<string, unknown>): void {
-  if (!numberTraceOn) return;
+  if (!numberTraceOn()) return;
   const w = window as unknown as { __numberTrace?: unknown[] };
   const row = { step, at: new Date().toISOString(), ...data };
   w.__numberTrace = [...(w.__numberTrace ?? []), row];

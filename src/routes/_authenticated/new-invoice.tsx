@@ -1916,7 +1916,14 @@ function NewInvoice() {
   /** Adds the typed line (qty/price boxes) for the picked product, or a brand-new product. */
   const addLine = () => {
     let chosen = pick;
-    const name = productSearch.trim();
+    /**
+     * **الاسم من الخانة نفسها، زي الكمية** (٢٥ ديسمبر ٢٥ ديسمبر ٢٠٢٦): مسار الكتابة الحرة كان بيفشل
+     * بنمط متناوب (٥/٩) ومسار الاختيار من القايمة بينجح (٩/٩). السبب إن `productSearch` حالة بتتأخر
+     * عن اللي مكتوب قدام المستخدم، و`onChange` بتعمل `setPick(null)` مع كل حرف — فأول دوسة بتحوّل
+     * النص لصنف والتانية بتقرا حالة لسه ما اتزامنتش. القيمة في عنصر الإدخال هي الحقيقة.
+     */
+    const nameDom = ((searchRef.current as HTMLInputElement | null)?.value ?? "").trim();
+    const name = nameDom || productSearch.trim();
     /**
      * **اللي مكتوب في الخانات دلوقتي، من الـref قبل الحالة** (٢٥ ديسمبر ٢٠٢٦، P0 «ضيف»):
      * القياس على باندلين: كمية ٦٠ وسعر ١٠٠ ودوسة «ضيف» ⇒ **مفيش سطر** والخانة ترجع ١. السبب إن
@@ -1932,7 +1939,14 @@ function NewInvoice() {
     const qtyDom = Number((qtyRef.current as HTMLInputElement | null)?.value ?? "");
     const qtyTyped = Number.isFinite(qtyDom) && qtyDom > 0 ? String(qtyDom) : pickQtyRef.current !== "" ? pickQtyRef.current : pickQty;
     const priceTyped = pickPriceRef.current !== "" ? pickPriceRef.current : pickPrice;
-    if (!name) return;
+    /**
+     * **الدوسة ما تضيعش في السكوت** (٢٥ ديسمبر ٢٠٢٦): كان `return` من غير أي رسالة، فالمستخدم يدوس
+     * «ضيف» وما يحصلش حاجة ويعدّها عيب. لو مفيش اسم ومفيش صنف مختار، بنقول له.
+     */
+    if (!name && !chosen) {
+      toast.info(t("اكتب اسم الصنف أو اختاره من الليستة"));
+      return;
+    }
     // A name typed a letter short of an item he already has is that item. «شا» next to «شاي
     // العروسة» used to become a second item with no stock and no cost, and the sale then touched
     // nothing real. One match is offered and filled; several are left to him to pick from the list.
