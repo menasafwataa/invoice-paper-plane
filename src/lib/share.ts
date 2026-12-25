@@ -430,10 +430,15 @@ export function accountLines(
  * and a purchase keeps the shop's own wording, exactly as the A4 purchase already did.
  */
 export function paperSide(amount: number, purchaseSide: boolean): string {
-  if (purchaseSide) return balanceSide(amount, purchaseSide);
-  const value = Number(amount) || 0;
-  if (Math.abs(value) < 0.004) return "";
-  return value > 0 ? t("(عليكم)") : t("(لكم)");
+  /**
+   * **اتجاه واحد لكل المستندات** (٢٥ ديسمبر ٢٠٢٦، vc286 — طلب مينا).
+   *
+   * الورق كان بيلبس الاتجاه بكلمتين تانيين («عليكم/لكم» من ناحية العميل)، والشاشة والكشف بيلبسوه
+   * («لنا/علينا» من ناحية المحل). النتيجة: مرتجع رصيده ‎-15 طلع على الورق «(لكم) 15» — يعني عكس
+   * اللي الشاشة والكشف بيقولوه. القاعدة: **دالة واحدة** (`balanceSide`) للشاشة والكشف وكل مستند:
+   * فاتورة بيع · مرتجع · سند قبض · سند صرف · فاتورة شراء.
+   */
+  return balanceSide(amount, purchaseSide);
 }
 
 /** مرتجع (بيع أو شراء): التأثير على الحساب مش إجمالي الفاتورة. */
