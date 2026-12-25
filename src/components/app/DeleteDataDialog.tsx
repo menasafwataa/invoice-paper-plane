@@ -44,6 +44,8 @@ export function DeleteDataDialog({
   const [stage, setStage] = useState<Stage>("checking");
   const [verdict, setVerdict] = useState<CheckVerdict | null>(null);
   const [reason, setReason] = useState("");
+  /** النسخة فشلت — الحذف لسه متاح بقرار المستخدم. */
+  const [backupFailed, setBackupFailed] = useState(false);
   const [word, setWord] = useState("");
   const [pin, setPin] = useState("");
   const [wrongPin, setWrongPin] = useState(false);
@@ -107,6 +109,27 @@ export function DeleteDataDialog({
 
   const canDelete = stage === "ready" && word.trim() === WORD && !!verdict && !verdict.blocked;
 
+  /** الحذف نفسه — بيتنادى بعد نسخة ناجحة، أو بعد ما المستخدم يختار «امسح من غير نسخة». */
+  const doDelete = async () => {
+    setStage("deleting");
+    try {
+      if (!mayPush()) {
+        const uid = storedUserId();
+        if (!uid) throw new Error("no user");
+        await wipeMyDataOnDevice(uid);
+        qc.clear();
+        setStage("done");
+        return;
+      }
+      await deleteMyData();
+      await qc.invalidateQueries();
+      setStage("done");
+    } catch {
+      setReason(t("تعذر حذف البيانات. تأكد من الاتصال وحاول مرة أخرى."));
+      setStage("failed");
+    }
+  };
+
   const confirm = async () => {
     if (!canDelete || !verdict) return;
     if (needPin && settings) {
@@ -139,31 +162,20 @@ export function DeleteDataDialog({
       }
     } catch (e) {
       setReason(
-        t("مفيش حذف — النسخة الاحتياطية ما تمّتش: {reason}", {
+        t("النسخة الاحتياطية ما تمّتش: {reason}", {
           reason: (e as Error)?.message ?? "",
         }),
       );
+      /**
+       * **الحذف ما يتوقفش على النسخة** (٢٥ ديسمبر ٢٠٢٦، مينا): كان الطريق الوحيد مسدود — النسخة
+       * بتفشل، والحذف ممنوع، والمستخدم محبوس في شاشة. دلوقتي النسخة الفاشلة بتتقال بصراحة،
+       * والقرار قراره: «امسح من غير نسخة» زرار واضح.
+       */
+      setBackupFailed(true);
       setStage("failed");
       return;
     }
-    setStage("deleting");
-    try {
-      if (!mayPush()) {
-        // المسح على الجهاز: المرآة + الطابور + مفاتيح المستخدم. النسخ الاحتياطية والجلسة ما بتتلمسش.
-        const uid = storedUserId();
-        if (!uid) throw new Error("no user");
-        await wipeMyDataOnDevice(uid);
-        qc.clear();
-        setStage("done");
-        return;
-      }
-      await deleteMyData();
-      await qc.invalidateQueries();
-      setStage("done");
-    } catch {
-      setReason(t("تعذر حذف البيانات. تأكد من الاتصال وحاول مرة أخرى."));
-      setStage("failed");
-    }
+    await doDelete();
   };
 
   return (
@@ -289,6 +301,19 @@ export function DeleteDataDialog({
                 <p className="rounded-xl bg-destructive/10 p-3 text-sm font-semibold text-destructive-deep">
                   {reason}
                 </p>
+              )}
+              {stage === "failed" && backupFailed && (
+                <div className="space-y-1">
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {t("النسخة الاحتياطية ما تمّتش — لو مسحت دلوقتي، مفيش رجوع. تقدر تجرب النسخة تاني، أو تمسح على مسؤوليتك.")}
+                  </p>
+                  <Button variant="outline" className="w-full" onClick={() => void confirm()}>
+                    {t("جرّب النسخة تاني")}
+                  </Button>
+                  <Button variant="destructive" className="w-full" onClick={() => void doDelete()}>
+                    {t("امسح من غير نسخة")}
+                  </Button>
+                </div>
               )}
 
               <Button
