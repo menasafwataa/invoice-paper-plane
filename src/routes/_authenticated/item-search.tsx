@@ -1,5 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
+import { useLocalRows } from "@/lib/local-rows";
+import type { Invoice } from "@/lib/types";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
@@ -49,17 +51,27 @@ function ItemSearch() {
    * «بحث الأصناف» كانت تطلع «تعذر تحميل الصفحة» كل مرة — والبحث أصلًا مالوش لازمة بالبنود عشان
    * يفتح. دلوقتي: استعلام عادي، ولو فشل البحث بيدوّر في اللي موجود ويقول الحقيقة في سطر.
    */
-  const { data: allInvoices = [], isError: linesUnavailable } = useQuery({
+  /**
+   * **في الوضع المحلي البنود من الجهاز** (٢٥ ديسمبر ٢٠٢٦): الاستعلام ده بيقرا بنود الفواتير من
+   * السيرفر، والشركة المحلية مالهاش سيرفر — فالبحث كان بيرجّع «0 بند» على صنف موجود، والمستخدم
+   * يفتكر إنه مش عنده. البنود بتتقرا من `readAll("invoices")` (المحفوظ + الطابور) في الوضع ده.
+   */
+  const deviceMode = isLocalOnly();
+  const { data: serverInvoices = [], isError: linesUnavailable } = useQuery({
     ...invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)),
     throwOnError: false,
     retry: false,
+    enabled: !deviceMode,
   });
+  const { data: deviceInvoices = [] } = useLocalRows<Invoice>("invoices", deviceMode);
+  const allInvoices = deviceMode ? deviceInvoices : serverInvoices;
   // **الفرع**: باقي الشاشات (التقارير/الأرباح/المخزون) بتفلتر بالفرع، وبحث الصنف كان بيجمع
   // فروع الشركة كلها في رقم واحد من غير ما يقول (١٨ ديسمبر ٢٠٢٦).
   const branchView = useBranchView();
   const invoices = useMemo(() => filterByBranch(allInvoices, branchView), [allInvoices, branchView]);
   // بنود الفواتير مش على الجهاز ⇒ البحث بيدوّر في لا شيء، فـ«مفيش بنود بالاسم ده» تبقى كدبة.
-  const linesMissing = useNotLoaded("invoices_lines_since") || linesUnavailable;
+  // في الوضع المحلي البنود موجودة على الجهاز، فمفيش «ناقصة» تتقال.
+  const linesMissing = !deviceMode && (useNotLoaded("invoices_lines_since") || linesUnavailable);
   const { data: settings } = useSuspenseQuery(settingsQuery());
   // Whose invoices the item is looked for in: what a customer bought, or what a supplier sold him.
   const [side, setSide] = useState<Side>("customers");
