@@ -557,7 +557,21 @@ function PaymentsPageBody() {
       </div>
       <div className="mt-2 space-y-2">
         {vouchers.map(({ view, parts }) => row(view, parts))}
-        {list.length === 0 && (paymentsMissing ? <NotLoadedState what={t("السندات")} queryKey={["payments"]} /> : <EmptyState>{t("مفيش سندات بالفلتر ده")}</EmptyState>)}
+        {list.length === 0 && (paymentsMissing ? <NotLoadedState what={t("السندات")} queryKey={["payments"]} /> : (
+          /**
+           * **«مفيش سندات» مش دايمًا معناها مفيش سندات** (٢٥ ديسمبر ٢٥ ديسمبر ٢٠٢٦): القايمة بتتفلتر
+           * بالفترة والفرع، والعدّاد فوق بيعدّ الجهاز كله. بعد استرجاع نسخة قديمة كان العدّاد يقول
+           * «٤ سند» والقايمة تقول «مفيش سندات بالفلتر ده» — والاتنين صح، والمستخدم يفهم إن السندات
+           * ضاعت. لما يكون فيه سندات برّه الفترة المختارة، الشاشة بتقولها بالرقم بدل ما تنفي وجودها.
+           */
+          periodRows.length === 0 && payments.length > 0 ? (
+            <EmptyState hint={t("وسّع الفترة من فوق عشان تشوفهم")}>
+              {t("مفيش سند في الفترة المختارة — فيه {n} سند برّاها", { n: String(payments.length) })}
+            </EmptyState>
+          ) : (
+            <EmptyState>{t("مفيش سندات بالفلتر ده")}</EmptyState>
+          )
+        ))}
       </div>
       <div className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">
         <HandCoins className="size-4" /> {t("اضغط على اسم صاحب السند تفتح كشف حسابه.")}
