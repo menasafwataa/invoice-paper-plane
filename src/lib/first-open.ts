@@ -25,6 +25,15 @@ function store(): Storage | null {
   }
 }
 
+/** مخزن الجلسة: «بعدين» بيتسجل هنا، فبيموت مع الفتحة. */
+function sessionStore(): Storage | null {
+  try {
+    return typeof sessionStorage !== "undefined" ? sessionStorage : null;
+  } catch {
+    return null;
+  }
+}
+
 /** الاسم: حرفين على الأقل بعد التشذيب. */
 export function firstNameOk(value: string | null | undefined): boolean {
   return String(value ?? "").trim().length >= 2;
@@ -99,8 +108,13 @@ export function saveFirstOpen(
  * «بعدين» بتسجّل إنه اتخطى (عشان ما تظهرش تاني في نص شغل)، والبيانات تتطلب في وقت مناسب —
  * أول نسخة احتياطية أو أول تفعيل — مش وهي بتفتح شاشة.
  */
-export function skipFirstOpen(userId: string | null | undefined, ls: Storage | null = store(), now: string = new Date().toISOString()): boolean {
+export function skipFirstOpen(userId: string | null | undefined, ls: Storage | null = sessionStore(), now: string = new Date().toISOString()): boolean {
   if (!userId) return false;
+  /**
+   * **«بعدين» للجلسة دي بس** (قرار مينا، ٢٥ ديسمبر ٢٠٢٦): الشاشة ما تقفلش البرنامج، بس بترجع
+   * تاني في الفتحة الجاية لحد ما البيانات تتكتب. كان التخطي بيتحفظ على الجهاز للأبد، فالشاشة
+   * كانت تختفي خلاص — والبيانات ما توصلش.
+   */
   try {
     ls?.setItem(KEY(userId), JSON.stringify({ skipped: true, at: now }));
     return ls?.getItem(KEY(userId)) !== null;
@@ -110,7 +124,7 @@ export function skipFirstOpen(userId: string | null | undefined, ls: Storage | n
 }
 
 /** اتخطى أول فتح (وماتطلبش تاني في نص الشغل)؟ */
-export function firstOpenSkipped(userId: string | null | undefined, ls: Storage | null = store()): boolean {
+export function firstOpenSkipped(userId: string | null | undefined, ls: Storage | null = sessionStore()): boolean {
   if (!userId) return false;
   try {
     const raw = ls?.getItem(KEY(userId));
