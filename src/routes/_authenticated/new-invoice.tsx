@@ -2491,6 +2491,20 @@ function NewInvoice() {
    * **«دفع» على فاتورة فاضية ما يفتحش نافذة دفع** (٢٣ ديسمبر ٢٠٢٦): الزرار كان بيفتح نافذة بإجمالي
    * صفر وبيطلب بيانات دفع على لا حاجة. الدفع ليه معنى بعد ما يبقى فيه بند واحد على الأقل.
    */
+  /**
+   * **سبب منع الحفظ، مكتوب تحت زرار الحفظ** (٢٥ ديسمبر ٢٥ ٢٠٢٦، المراجع: صنف + «دفع» + «حفظ» من
+   * غير عميل ⇒ مفيش أي رسالة، والفاتورة ما اتسجلتش، وبعدها ظهر برومبت المسودة). التوست كان بيطلع
+   * والنافذة مفتوحة فوقه، فالمستخدم ما شافوش وحسب إنه سجّل. السبب بقى سطر ثابت جوه النافذة جنب
+   * زرار الحفظ، وبيختفي أول ما الشرط يتحقق.
+   */
+  const saveBlockerHere = (() => {
+    if (items.length === 0) return t("ضيف صنف واحد على الأقل");
+    if (!noParty && !partyId && !partyName.trim())
+      return isPurchase
+        ? t("اختار «شراء بدون مورد»، أو اكتب اسم المورد")
+        : t("اختار «بيع سريع بدون عميل»، أو اكتب اسم العميل");
+    return null;
+  })();
   const openPay = () => {
     if (items.length === 0) {
       toast.error(t("ضيف صنف واحد على الأقل قبل الدفع"));
@@ -5786,8 +5800,13 @@ function NewInvoice() {
                 {t("لسه بيتحفظ — الشغل اللي كتبته محفوظ على الجهاز، وممكن تقفل النافذة.")}
               </p>
             )}
+            {saveBlockerHere && (
+              <p className="rounded-lg border border-destructive/50 bg-destructive/10 p-2 text-xs font-semibold leading-relaxed text-destructive-deep">
+                {t("الحفظ مش هينفع: {reason}", { reason: saveBlockerHere })}
+              </p>
+            )}
             <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-background pt-2">
-              <Button className="gbtn h-11" onClick={save} disabled={saving}>
+              <Button className="gbtn h-11" onClick={save} disabled={saving || !!saveBlockerHere}>
                 {saving ? t("جارٍ الحفظ...") : t("حفظ")}
               </Button>
               <Button
