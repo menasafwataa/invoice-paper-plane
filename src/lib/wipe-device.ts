@@ -1,5 +1,6 @@
 import { clearOfflineMirror, settleMirrorWipe, wipeAllLocalScopes } from "./offline-cache";
 import { isLocalOnly } from "./local-only";
+import { storedUserId } from "./auth-session";
 import { writeQueuedRows } from "./write-queue";
 
 /**
@@ -94,7 +95,24 @@ export async function wipeMyDataOnDevice(userId: string): Promise<number> {
  */
 export async function deviceDeleteCounts(): Promise<Record<string, number>> {
   const { readAll } = await import("./read-all");
-  const invoices = (await readAll("invoices").catch(() => [])) as Array<{ invoice_items?: unknown[] }>;
+  const { pendingAsInvoices } = await import("./pending");
+  const { readQueue } = await import("./offline-queue");
+  /**
+   * **العدّ من نفس مصدر المستندات** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: الملخص قال «٢ فاتورة» والموجود
+   * ٣ — فاتورة الشراء `L-PU-00003` كانت لسه في الطابور). القوايم بتقرا (الجهاز + الطابور)، وملخص
+   * الحذف كان بيقرا الجهاز بس — فمستند بيتحسب في القايمة ومش بيتحسب في التحذير.
+   */
+  const savedInvoices = (await readAll("invoices").catch(() => [])) as Array<{ invoice_items?: unknown[] }>;
+  const queuedInvoices = (() => {
+    try {
+      const uid = storedUserId();
+      return uid ? (pendingAsInvoices(readQueue(uid)) as unknown as Array<{ invoice_items?: unknown[] }>) : [];
+    } catch {
+      return [];
+    }
+  })();
+  const seen = new Set(savedInvoices.map((r) => String((r as { id?: string }).id ?? "")));
+  const invoices = [...savedInvoices, ...queuedInvoices.filter((r) => !seen.has(String((r as { id?: string }).id ?? "")))];
   const parties = (await readAll("parties").catch(() => [])) as Array<{ party_type?: string }>;
   // المفاتيح أسماء الجداول زي `COUNTED_ROWS` بالحرف. `-1` معناها «مش مقروء على الجهاز» والشاشة
   // بتعرضها «—»، عشان ما نكتبش صفر كاذب.
