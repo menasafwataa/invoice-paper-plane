@@ -1,0 +1,77 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { restoreToDevice } from "./restore-local";
+import { readOfflineEntry, resetOfflineCacheForTests } from "./offline-cache";
+
+/**
+ * **الاسترجاع من الشاشة: الصفوف بمفاتيحها، والجداول من الملف** (٢٥ ديسمبر ٢٠٢٦).
+ *
+ * المقاس على `b300` بعد vc315: القايمة «٠ سند» · `created_at` MISSING ×٤ · الكمية ٠ · فاتورة 00004
+ * «مش موجودة على الجهاز». السبب: شاشة النسخة بتنادي `restoreToDevice` في `restore-local.ts`، وكانت
+ * بتكتب الصفوف زي ما هي بقايمة جداول ثابتة — لا `created_at` ولا `created_by`، وأي جدول بره القايمة
+ * بيتشال. الاختبار ده بيمشي على نفس الدالة اللي الشاشة بتناديها، بصفوف من الملف الحقيقي.
+ */
+const USER = "u-local-restore";
+
+const file = {
+  _meta: { exported_at: "2026-12-24T10:00:00.000Z" },
+  invoices: [
+    {
+      id: "inv-4",
+      number: "00004",
+      invoice_type: "credit_sale",
+      party_id: "c1",
+      total: 400,
+      paid_amount: 100,
+      created_at: "2026-12-24T09:00:00.000Z",
+    },
+  ],
+  invoice_items: [{ id: "it-1", invoice_id: "inv-4", product_id: "pr-1", qty: 2, price: 200, total: 400 }],
+  /** السند ده زي `RC-00002`: بيشاور على فاتورة مش في الملف، ومفيهوش `created_at` ولا `created_by`. */
+  payments: [
+    {
+      id: "pay-rc2",
+      party_type: "customer",
+      party_id: "c1",
+      amount: 100,
+      direction: "in",
+      method: "نقدي",
+      invoice_id: "f234a126-eb63-4026-8108-081e784efb49",
+    },
+  ],
+  customers: [{ id: "c1", name: "أحمد علي" }],
+  /** جدول مش في القايمة الثابتة: المطلوب إنه يتكتب زي أي جدول. */
+  party_attachments: [{ id: "pa-1", party_id: "c1", name: "عقد.pdf" }],
+};
+
+const copy = () => JSON.parse(JSON.stringify(file));
+
+beforeEach(() => {
+  localStorage.clear();
+  resetOfflineCacheForTests();
+});
+
+describe("restoreToDevice — نفس مسار الشاشة", () => {
+  it("السند المستورد بياخد created_at من وقت التصدير و created_by", async () => {
+    await restoreToDevice(copy(), { userId: USER });
+    const rows = (await readOfflineEntry<Array<Record<string, unknown>>>("payments", USER)) ?? [];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!["created_at"]).toBe("2026-12-24T10:00:00.000Z");
+    expect(rows[0]!["created_by"]).toBe(USER);
+  });
+
+  it("الفاتورة وبنودها بيتكتبوا، والبنود بتلاقي فاتورتها", async () => {
+    await restoreToDevice(copy(), { userId: USER });
+    const invoices = (await readOfflineEntry<Array<Record<string, unknown>>>("invoices", USER)) ?? [];
+    const items = (await readOfflineEntry<Array<Record<string, unknown>>>("invoice_items", USER)) ?? [];
+    expect(invoices).toHaveLength(1);
+    expect(items.filter((i) => i["invoice_id"] === "inv-4")).toHaveLength(1);
+  });
+
+  it("أي جدول في الملف بيتكتب — حتى لو مش في القايمة الثابتة", async () => {
+    const r = await restoreToDevice(copy(), { userId: USER });
+    expect(r.written.map((w) => w.table)).toContain("party_attachments");
+    expect(r.skipped).not.toContain("party_attachments");
+    const rows = (await readOfflineEntry<Array<Record<string, unknown>>>("party_attachments", USER)) ?? [];
+    expect(rows).toHaveLength(1);
+  });
+});

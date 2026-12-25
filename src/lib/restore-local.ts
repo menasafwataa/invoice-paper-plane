@@ -1,4 +1,4 @@
-import { DEVICE_COPIES } from "./backup";
+import { DEVICE_COPIES, fillRestoreKeys } from "./backup";
 import { backupNumbers, numbersDiff, type BackupNumbers } from "./backup-numbers";
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 import { activeCompanyId } from "./scope";
@@ -46,6 +46,30 @@ export interface LocalRestoreResult {
   movementsDerived?: number;
 }
 
+/**
+ * **كل صف مستورد بياخد مفاتيحه** (٢٥ ديسمبر ٢٠٢٦، قياس `b300` على vc315).
+ *
+ * الشاشة بتنادي `restoreToDevice`، مش `restoreBackup` — فإصلاحات `fillRestoreKeys`/`withKeys` في
+ * `backup.ts` كانت في دالة تانية. المقاس على الجهاز: `created_at` MISSING ×٤ والسندات «٠» بعد
+ * الاسترجاع. القاعدة: **الصف بيتكتب بمفاتيحه كاملة** — `created_at` (من وقت التصدير لو ناقص) و
+ * `created_by` (مالكه = اللي بيسترجع)، و`branch_id` لو ناقص. صف بلا مالك مش بيظهر في أي قايمة
+ * لما التصفية تكون شغالة، وصف بلا تاريخ مش بيترتب ولا بيتحسب.
+ */
+export function withRestoreKeys(file: Record<string, unknown>, userId: string): Record<string, unknown> {
+  const keyed = fillRestoreKeys(file);
+  const out: Record<string, unknown> = { ...keyed };
+  for (const [table, value] of Object.entries(keyed)) {
+    if (!Array.isArray(value)) continue;
+    out[table] = value.map((row) => {
+      if (!row || typeof row !== "object") return row;
+      const r = { ...(row as Record<string, unknown>) };
+      if (!r["created_by"]) r["created_by"] = userId;
+      return r;
+    });
+  }
+  return out;
+}
+
 export async function restoreToDevice(
   parsed: object,
   opts: { userId: string; now?: number; only?: string[]; label?: string },
@@ -53,7 +77,7 @@ export async function restoreToDevice(
   const userId = opts.userId;
   if (!userId) throw new Error("مفيش مستخدم معروف على الجهاز — الاسترجاع ما بيكتبش في مكان مجهول");
   const now = opts.now ?? Date.now();
-  const data = parsed as Record<string, unknown>;
+  let data = parsed as Record<string, unknown>;
 
   /**
    * **ملف مش بتاع الحساب ده ما بيترجعش.**
@@ -81,6 +105,12 @@ export async function restoreToDevice(
     throw new Error(t("النسخة دي مش بتاعت الحساب ده — ما اتغيرش حاجة على جهازك."));
   }
 
+  /**
+   * **المفاتيح قبل أي كتابة** — `created_at` و`created_by` على كل صف، مرة واحدة للفايل كله، قبل ما
+   * أي مسار يكتب. الصفوف بتتكتب زي ما هي، فالتكميل لازم يحصل هنا مش في القارئ.
+   */
+  data = withRestoreKeys(data, userId);
+
   const written: Array<{ table: string; rows: number }> = [];
   const missing: string[] = [];
   const skipped: string[] = [];
@@ -90,7 +120,12 @@ export async function restoreToDevice(
     return Array.isArray(rows) ? rows : null;
   };
 
-  const allTables = restoreTables();
+  /**
+   * **الجداول من الملف، مش من قايمة ثابتة** (٢٥ ديسمبر ٢٠٢٦): أي جدول شايله الملف بيتكتب، وأي جدول
+   * جديد يتضاف بعدين يسترجع لوحده من غير ما حد يفتكر يضيفه هنا.
+   */
+  const fileTables = Object.keys(data).filter((k) => !k.startsWith("_") && Array.isArray(data[k]));
+  const allTables = [...new Set([...restoreTables(), ...fileTables])];
   const target = new Set(opts.only && opts.only.length > 0 ? opts.only : allTables);
   const previous = opts.only && opts.only.length > 0 ? readRestoreProgress(userId) : null;
   const progress: RestoreProgress = {
@@ -228,10 +263,34 @@ export async function restoreToDevice(
   }
   // ملف قديم بلا فروع مش «ناقص»: الفروع مرآة جهاز مش قايمة، والاسترجاع بيشتغل من غيرها.
 
+  /**
+   * **كل جدول في الملف ليه مكان على الجهاز** (٢٥ ديسمبر ٢٠٢٦): اللي مالوش مرآة معروفة بيتكتب بمفتاحه،
+   * مش بيتشال في صمت.
+   */
+  const handled = new Set<string>([...Object.keys(DEVICE_COPIES), "invoice_items", "app_settings", "branches"]);
+  for (const table of fileTables) {
+    if (handled.has(table)) continue;
+    if (!target.has(table)) continue;
+    const rows = rowsOf(table);
+    if (!rows || rows.length === 0) {
+      settled(table);
+      continue;
+    }
+    const ok = await writeOne(table, () => writeOfflineEntry(userId, table, { data: rows, savedAt: now }));
+    if (ok) {
+      written.push({ table, rows: rows.length });
+      settled(table);
+    } else {
+      skipped.push(table);
+    }
+  }
+
   const known = new Set<string>([...Object.keys(DEVICE_COPIES), "invoice_items", "app_settings", "branches"]);
+  const writtenTablesSet = new Set(written.map((w) => w.table));
   for (const table of Object.keys(data)) {
     if (table.startsWith("_")) continue;
     if (known.has(table)) continue;
+    if (writtenTablesSet.has(table)) continue;
     skipped.push(table);
   }
 
