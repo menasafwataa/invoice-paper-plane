@@ -542,11 +542,19 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
         merged as never[],
         docs as never[],
         countTimes,
-        [],
+        // **`Set` مش مصفوفة** (٢٥ ديسمبر ٢٠٢٦): `applySavedStockAfterCounts` بتنادي `skipIds.has`،
+        // فتمرير `[]` كان بيرمي استثناء، والالتقاط بيكتب الصفوف المخزّنة زي ما هي — فـ`qty` تطلع
+        // صفر والشاشة ٥٧، و`qty_stored`/`qty_mismatch` ما يتكتبوش خالص.
+        new Set<string>(),
       ) as unknown as Array<Record<string, unknown>>;
     } catch {
-      // الحساب فشل: الصفوف المخزّنة بتتكتب زي ما هي، والجدول ما يغيبش.
-      return merged as Array<Record<string, unknown>>;
+      // الحساب فشل: الصفوف المخزّنة بتتكتب زي ما هي، والجدول ما يغيبش — وبعلامة إن الرقم مش محسوب.
+      return (merged as Array<Record<string, unknown>>).map((row) => ({
+        ...row,
+        qty_stored: Number(row["qty"]) || 0,
+        qty_shown: Number(row["qty"]) || 0,
+        qty_mismatch: false,
+      }));
     }
     const storedQty = new Map((merged as Array<Record<string, unknown>>).map((r) => [String(r["id"] ?? ""), Number(r["qty"]) || 0]));
     /**
