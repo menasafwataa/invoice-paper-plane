@@ -60,10 +60,14 @@ export async function pingInstall(): Promise<PingOutcome> {
   try {
     const { data } = await supabase.auth.getSession();
     if (!data.session) return "retry";
-    // **الشركة لازم تتبعت**: العمود `company_id` في `install_pings` مش ليه default، والـupsert
-    // كان بيروح من غيرها ⇒ 403 RLS في كل فتح والعدّاد فاضي.
-    const companyId = activeCompanyId();
-    if (!companyId) return "retry";
+    /**
+     * **مفيش شركة في العدّاد** (٢٥ ديسمبر ٢٠٢٦، قرار مينا: «العدّاد للبرنامج مش للسيرفر»).
+     * العدّاد بيبعت: معرّف عشوائي + المنصة + الإصدار. **بس.** مفيش `company_id`، ومفيش أي بيانات
+     * عمل (أسماء/مبالغ/أعداد فواتير) — الشركة دي بيانات صاحب الحساب ومش محتاجينها عشان نعدّ جهاز.
+     * الدالة `record_install_ping` أصلًا بتاخد تلات باراميترز بس، والشركة بتتحدد جوّاها لو احتاجتها
+     * القاعدة.
+     */
+    if (!activeCompanyId()) return "retry";
     // **دالة السيرفر بدل الـupsert المباشر** (٢٠ ديسمبر ٢٠٢٦): الصف اللي بيتعارض معاه الـupsert
     // مش مرئي للمستخدم تحت سياسة الـSELECT (محتاجة `is_company_admin` و`show_install_stats`)،
     // فأول ping لشركة بيعدّي والتاني بيرجع 42501 — والعدّاد بيسجل صف واحد لكل جهاز في أحسن حال.
@@ -78,19 +82,11 @@ export async function pingInstall(): Promise<PingOutcome> {
     if (error) {
       const code = String((error as { code?: string }).code ?? "");
       // الدالة لسه ما اتنزلتش على القاعدة: بنكمّل بالـupsert القديم بدل ما نقفل العدّاد خالص.
-      if (code === "PGRST202" || code === "42883") {
-        const { error: upsertError } = await fromAny("install_pings").upsert(
-          {
-            company_id: companyId,
-            device_id: id,
-            platform: platform(),
-            app_version: appVersion(),
-            last_seen_at: new Date().toISOString(),
-          },
-          { onConflict: "company_id,device_id,app_version" },
-        );
-        return pingOutcomeFor(upsertError);
-      }
+      /**
+       * **مفيش upsert بديل** (٢٥ ديسمبر ٢٠٢٦): البديل القديم كان بيبعت `company_id` — وده بيانات
+       * الشركة. القاعدة الجديدة: العدّاد مابيبعتش أي حاجة عن الحساب. فلو الدالة مش موجودة على
+       * القاعدة، العدّاد بيسكت (ومحدش يشوف حاجة) — والأرقام ما بتتلوثش ببيانات عمل.
+       */
       return pingOutcomeFor(error);
     }
     return "sent";
