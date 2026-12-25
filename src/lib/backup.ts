@@ -405,8 +405,20 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
   }
   const key = DEVICE_COPIES[table];
   if (!key) return undefined;
-  const rows = await readOfflineEntry<unknown>(key, uid);
-  const base = Array.isArray(rows) ? rows : rows && typeof rows === "object" ? [rows] : undefined;
+  /**
+   * **الأصناف من نفس مصدر الشاشات** (٢٥ ديسمبر ٢٠٢٦): ميرور `products` فاضي في الوضع المحلي، فـ`base`
+   * تطلع `undefined` وبلوك حساب الرصيد كله بيتخطى — والصنف يتكتب `qty: 0` والشاشة تقول ٢.
+   * `readAll("products")` بترجّع المحفوظ + الطابور، وبعدها نفس `documentStockMap` بتحسب المعروض.
+   */
+  let base: unknown[] | undefined;
+  if (table === "products") {
+    const local = (await import("./read-all").then((m) => m.readAll("products")).catch(() => [])) as unknown[];
+    if (local.length) base = local;
+  }
+  if (!base) {
+    const rows = await readOfflineEntry<unknown>(key, uid);
+    base = Array.isArray(rows) ? rows : rows && typeof rows === "object" ? [rows] : undefined;
+  }
   const merged = mergeRows(table, base, uid);
   if (table === "products" && merged) {
     /**
