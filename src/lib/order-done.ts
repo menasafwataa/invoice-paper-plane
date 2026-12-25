@@ -33,6 +33,20 @@ const TRACE_KEY = "order-trace-v1";
 export function orderTrace(step: string, data: Record<string, unknown> = {}): void {
   if (!traceOn) return;
   const w = window as unknown as { __orderTrace?: OrderTraceRow[] };
+  /**
+   * **السجل بيتقرا من الجهاز أول مرة** (٢٥ ديسمبر ٢٠٢٦): `w.__orderTrace` بيبدأ `undefined` بعد كل
+   * إعادة تحميل، فكان بيكتب مصفوفة جديدة **ويمسح اللي محفوظ** — والمراجع كان بيقرا آخر ٥ مداخل بس
+   * ويستنتج إن `save:written` مش موجود. القراءة من المخزن قبل الكتابة بتخلّي السجل كامل.
+   */
+  if (!w.__orderTrace) {
+    try {
+      const raw = localStorage.getItem(TRACE_KEY);
+      const saved = raw ? (JSON.parse(raw) as OrderTraceRow[]) : [];
+      if (Array.isArray(saved)) w.__orderTrace = saved;
+    } catch {
+      // مخزن مقفول: بنبدأ من الأول.
+    }
+  }
   const row = { step, at: new Date().toISOString(), data };
   const next = [...(w.__orderTrace ?? []), row];
   w.__orderTrace = next;

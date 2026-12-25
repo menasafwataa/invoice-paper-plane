@@ -468,6 +468,30 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
      * الميرور المحفوظ + الطابور بلا بنود، فحساب المخزون بيرجع صفر والصنف يتكتب `qty: 0` والشاشة ٥٧.
      */
     const liveDocs = (await import("./read-all").then((m) => m.readAll("invoices")).catch(() => [])) as Array<Record<string, unknown>>;
+    /**
+     * **البنود بتتعلّق بالفواتير قبل الحساب** (٢٥ ديسمبر ٢٠٢٦): قايمة الفواتير على الجهاز بتتنزّل
+     * برؤوس بس، فحساب المخزون كان بيدّي صفر لكل صنف ⇒ `qty: 0` والشاشة ٥٨. نفس قاعدة الشاشة:
+     * سطور المستند لو موجودة، وإلا سطور المخزن.
+     */
+    if (liveDocs.length) {
+      const mirror = (await readOfflineEntry<unknown>("invoice_items", uid).catch(() => undefined)) as
+        | Array<Record<string, unknown>>
+        | undefined;
+      const byInvoice = new Map<string, Array<Record<string, unknown>>>();
+      for (const it of Array.isArray(mirror) ? mirror : []) {
+        const key = String(it["invoice_id"] ?? "");
+        if (!key) continue;
+        const bucket = byInvoice.get(key);
+        if (bucket) bucket.push(it);
+        else byInvoice.set(key, [it]);
+      }
+      for (const inv of liveDocs) {
+        const own = inv["invoice_items"];
+        if (Array.isArray(own) && own.length > 0) continue;
+        const lines = byInvoice.get(String(inv["id"] ?? ""));
+        if (lines) inv["invoice_items"] = lines;
+      }
+    }
     const saved = (await savedRowsRaw("invoices", uid)) ?? [];
     const queued = (uid ? readQueue(uid) : [])
       .filter((q) => q?.invoice && !q.invoiceSent)
@@ -489,17 +513,13 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
      * ورقم تاني في الملف، والملف هو اللي بيرجع بالاستعادة.
      */
     const cutover = APPLY_STOCK_ON_SAVE ? stockCutoverAt(uid ?? storedUserId()) : null;
-    const queuedIds = exportStockSkipIds({
-      applyStockOnSave: APPLY_STOCK_ON_SAVE,
-      cutover,
-      saved: saved as Array<{ id?: string | null; created_at?: string | null }>,
-      queuedIds: queued.map((q) => String(q.id)),
-    });
+    void cutover;
+    // **`queuedIds` فاضية**: الطابور داخل في `docs` خلاص، فتمريره تاني بيستثني حركته من الحساب.
     const shown = applySavedStockAfterCounts(
       merged as never[],
       docs as never[],
       countTimes,
-      queuedIds,
+      [],
     ) as unknown as Array<Record<string, unknown>>;
     const storedQty = new Map((merged as Array<Record<string, unknown>>).map((r) => [String(r["id"] ?? ""), Number(r["qty"]) || 0]));
     /**
