@@ -93,6 +93,7 @@ import { readWrites, writeOrQueue } from "./write-queue";
 import { invoicesDelta, savedInvoices, stampDeltaMark } from "./delta-sync";
 import { logBoundaryError } from "./boundary-log";
 import { isLocalOnly, mayPush } from "./local-only";
+import { upsertListPriceRow } from "./price-draft";
 import { localOwnerTeam } from "./local-owner";
 import { clearMissingDeviceCopy, rememberLocalInvoice } from "./invoice-cache";
 import { readPendingSettings } from "./settings-sync";
@@ -2530,6 +2531,18 @@ export const priceListPricesForQuery = (listId: string | null) =>
       }
     },
   });
+
+/**
+ * **سعر قايمة على الجهاز كصف حقيقي** (٢٥ ديسمبر ٢٠٢٦، vc278): في الوضع المحلي الكتابة كانت بتروح
+ * الطابور بس، فالشاشة تقول «مفيش أصناف مسعّرة» والنسخة الاحتياطية تصدّر الجدول فاضي.
+ */
+export async function saveListPriceOnDevice(listId: string, productId: string, price: number): Promise<void> {
+  const uid = await currentUserId().catch(() => null);
+  if (!uid || !listId || !productId) return;
+  const saved = (await readOfflineEntry<PriceListPrice[]>("price_list_prices", uid).catch(() => undefined)) ?? [];
+  const next = upsertListPriceRow(saved, listId, productId, Math.max(0, Math.round(price * 100) / 100));
+  await writeOfflineEntry(uid, "price_list_prices", { data: next, savedAt: Date.now() }).catch(() => undefined);
+}
 
 export async function savePriceList(name: string, id?: string, newId?: string) {
   guardCommand("price_lists");

@@ -1,7 +1,7 @@
-import { showsQueueWords } from "@/lib/local-only";
+import { mayPush, showsQueueWords } from "@/lib/local-only";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { settingsQuery } from "@/lib/data";
+import { saveListPriceOnDevice, settingsQuery } from "@/lib/data";
 import { Money } from "@/components/app/Money";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, Pencil, Plus, Search, Tag, Trash2 } from "lucide-react";
@@ -28,6 +28,7 @@ import { t } from "@/lib/i18n";
 import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
 import { storedUserId } from "@/lib/auth-session";
 import { productsEmptyMessage } from "@/lib/product-search";
+import { setDraftPrice, takeDraftPrices } from "@/lib/price-draft";
 import { normalizeArabicName } from "@/lib/party-search";
 import { errorHint } from "@/lib/errors";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -192,6 +193,21 @@ function PriceListsPageBody() {
     }
   };
 
+  /**
+   * **الكتابة في خانة السعر بتتحفظ عند قفل اللوحة كمان** (٢٥ ديسمبر ٢٠٢٦، vc278): الحفظ كان على
+   * `blur` بس، وقفل اللوحة بيشيل الخانة من الشجرة من غير `blur` — الرقم يضيع والقايمة تفضل «مفيش
+   * أصناف مسعّرة».
+   */
+  const draftPrices = useRef(new Map<string, string>());
+  const flushDraftPrices = () => {
+    for (const p of takeDraftPrices(draftPrices.current)) void setPrice(p.listId, p.productId, p.value);
+  };
+  useEffect(() => () => flushDraftPrices(), []);
+  // قفل اللوحة بيشيل الخانات من الشجرة — المسودة بتتفضّى هنا، مش بس عند `blur`.
+  useEffect(() => {
+    if (!openList) flushDraftPrices();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openList]);
   const setPrice = async (listId: string, productId: string, value: string) => {
     // Arabic digits and «١٢٫٥» read the way they do everywhere else: Number() turned them into NaN
     // (nothing saved, no word said) and read a comma decimal «12,5» as 125.
@@ -203,6 +219,10 @@ function PriceListsPageBody() {
     try {
       // On the device first: a price typed in a shop must not wait on the signal.
       await writeOrQueue({ op: "list_price", args: { listId, productId, price } });
+      // **وصف حقيقي على الجهاز كمان** (٢٥ ديسمبر ٢٠٢٦، vc278): الطابور لوحده معناه إن الشاشة
+      // تقول «مفيش أصناف مسعّرة» والنسخة الاحتياطية تصدّر الجدول فاضي.
+      if (!mayPush()) await saveListPriceOnDevice(listId, productId, price);
+      await refresh();
     } catch (error) {
       toast.error(errorHint(error) || t("مقدرتش أحفظ السعر"));
     }
@@ -377,9 +397,13 @@ function PriceListsPageBody() {
                   <Input
                     key={`${p.id}-${current ?? "none"}`}
                     defaultValue={current === undefined ? "" : String(current)}
+                    onChange={(e) => {
+                      if (openList) setDraftPrice(draftPrices.current, openList.id, p.id, e.target.value.trim());
+                    }}
                     onBlur={(e) => {
                       if (!openList) return;
                       const next = e.target.value.trim();
+                      draftPrices.current.delete(`${openList.id}:${p.id}`);
                       if (next === "" && current === undefined) return;
                       void setPrice(openList.id, p.id, next === "" ? "0" : next);
                     }}
