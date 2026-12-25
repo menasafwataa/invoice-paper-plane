@@ -15,3 +15,17 @@ describe("nextItemCode", () => {
     expect(nextItemCode([{ code: " 12 " }])).toBe("13");
   });
 });
+
+/**
+ * **جهاز نضيف: «صنف جديد» مش بيفتح** (٢٥ ديسمبر ٢٠٢٦). `openNew` بينادي `nextItemCode(products)`
+ * قبل `setOpen(true)`؛ و`products` ممكن تكون `undefined` قبل ما الكويري يرجّع، و`for...of` على
+ * `undefined` بترمي — فالدوسة ما بتعملش أي حاجة.
+ */
+describe("nextItemCode والقايمة لسه ما وصلتش", () => {
+  it("undefined ⇒ ترجع أول كود بدل ما ترمي", () => {
+    expect(nextItemCode(undefined)).toBe("1");
+  });
+  it("null ⇒ نفس الحاجة", () => {
+    expect(nextItemCode(null)).toBe("1");
+  });
+});
