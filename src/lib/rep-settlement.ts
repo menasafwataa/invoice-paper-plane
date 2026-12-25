@@ -97,6 +97,12 @@ export interface RepSettlement {
   cashSales: number;
   /** سندات تحصيل العملاء، ناقص السندات المعاكسة (فلوس رجعت للعميل). */
   collected: number;
+  /**
+   * **فلوس رجعت للعميل مع مرتجع كاش** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: مرتجع نقدي ١٠٠ كان بيطلع
+   * «تحصيلات −100» و«اللي رجّعه 0»). كان بيتخصم من `collected`، فالتحصيل يبان بالسالب ومفيش سطر
+   * بيقول إن الفلوس دي خرجت في مرتجع. بقى سطر لوحده، وبيتخصم في الفرق زي أي فلوس خارجة.
+   */
+  returned: number;
   /** مصاريفه — **المصروفات بس**، مش فلوس اشتغل بها. */
   spent: number;
   /**
@@ -187,6 +193,7 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
         custodyOpen: 0,
         cashSales: 0,
         collected: 0,
+        returned: 0,
         spent: 0,
         supplierPaid: 0,
         difference: 0,
@@ -238,7 +245,7 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
       const refunded = Number((inv as { refund_cash?: number | null }).refund_cash) || 0;
       const kind = String((inv as { refund_kind?: string | null }).refund_kind ?? "");
       // المرتجع القديم اللي مالوش `refund_kind` ما بنخترعش إنه كاش.
-      if (kind === "cash" && refunded > 0) row(owner).collected -= refunded;
+      if (kind === "cash" && refunded > 0) row(owner).returned += refunded;
     }
     if (inv.invoice_type === "purchase_return") {
       row(owner).supplierPaid -= cashPaid(Number(inv.paid_amount) || 0, inv.paid_parts) + (Number(inv.refund_cash) || 0);
@@ -269,10 +276,11 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
     r.custodyOpen = round2(r.custodyIn - r.custodyBack);
     r.cashSales = round2(r.cashSales);
     r.collected = round2(r.collected);
+    r.returned = round2(r.returned);
     r.spent = round2(r.spent);
     r.supplierPaid = round2(r.supplierPaid);
     // الرصيد زي ما هو: الفلوس الخارجة كلها بتتخصم، بس كل واحدة باسمها على الشاشة.
-    r.difference = round2(r.custodyOpen + r.cashSales + r.collected - r.spent - r.supplierPaid);
+    r.difference = round2(r.custodyOpen + r.cashSales + r.collected - r.returned - r.spent - r.supplierPaid);
   }
   return out;
 }
@@ -316,7 +324,8 @@ export function settlementRows(
     [labels.custody, money(r.custodyIn)],
     [labels.collected, money(r.cashSales + r.collected)],
     [labels.spent, money(r.spent)],
-    [labels.returned, money(r.custodyBack)],
+    // «اللي رجّعه» = تسويات العهدة + مرتجعات كاش للعملاء. الورق لازم يجمع على «الفرق».
+    [labels.returned, money(r.custodyBack + r.returned)],
     [
       labels.difference,
       fig.side === "even" ? labels.even : `${fig.side === "on" ? labels.on : labels.for} ${money(fig.amount)}`,
