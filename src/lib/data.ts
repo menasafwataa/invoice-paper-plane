@@ -2713,6 +2713,24 @@ export function invoiceFromQueued(q: QueuedInvoice): Invoice {
 }
 
 /**
+ * **الفاتورة من قايمة الفواتير المحفوظة** (٢٥ ديسمبر ٢٠٢٦، مراجع الورق على vc305).
+ *
+ * الفاتورة المسترجعة موجودة في قايمة الجهاز (`ocache-v2:invoices`) وبس — مفيش مفتاح `invoice:<id>`
+ * ليها. فشاشة الفاتورة كانت تقرا المفتاح والمرآة، تلقى فاضي، وتقول «الفاتورة مش موجودة على الجهاز»
+ * وهي ظاهرة في القايمة. المستند اللي بيتعرض لازم يتفتح.
+ */
+export async function invoiceFromCachedList(id: string): Promise<Invoice | undefined> {
+  const uid = await currentUserId();
+  if (!uid) return undefined;
+  for (const name of ["invoices", "invoices_full"]) {
+    const list = await readOfflineEntry<Invoice[]>(name, uid).catch(() => undefined);
+    const hit = list?.find((row) => row?.id === id);
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/**
  * The invoice as this phone knows it: an invoice it made and has not sent yet, an edit it has not
  * sent yet laid over the copy it saved, or the saved copy. Undefined when the phone has none.
  */
@@ -2787,6 +2805,16 @@ export const invoiceQuery = (id: string) =>
       if (saved) {
         servedFromDevice.add(id);
         return saved;
+      }
+      /**
+       * **بعد سقف الثانية، ودلوقتي بس، نشوف قايمة الفواتير المحفوظة** (٢٥ ديسمبر ٢٠٢٦): الفاتورة
+       * المسترجعة في القايمة ومش في مفتاحها، فالشاشة كانت تقول «مش موجودة على الجهاز». القايمة
+       * ممكن تكون كبيرة، فبتتقري بعد ما المسار السريع يفشل — مش قبله.
+       */
+      const listed = await invoiceFromCachedList(id).catch(() => undefined);
+      if (listed) {
+        servedFromDevice.add(id);
+        return listed;
       }
       if (isOfflineNow()) throw await notHere();
       try {
