@@ -1806,8 +1806,33 @@ function pageStyleFor(doc: Document, paper: Paper): string {
 /** Opens the phone/computer print dialog (paired Bluetooth or Wi-Fi printers appear there). */
 export function printHtml(inner: string) {
   const iframe = document.createElement("iframe");
-  iframe.setAttribute("aria-hidden", "true");
-  Object.assign(iframe.style, { position: "fixed", width: "0", height: "0", border: "0", left: "0", bottom: "0" });
+  /**
+   * **معاينة جوه البرنامج، مش حوار طباعة بيعلّق الشاشة** (٢٥ ديسمبر ٢٠٢٦، المراجع: «طباعة» كانت
+   * بتجمّد التبويب ومفيش مخرج غير قفله). السبب إن الورقة كانت بتتطبع في iframe مخفي بحجم صفر،
+   * والمتصفح بيفتح حواره المانع فوق صفحة مش شايفها — الصفحة بتفضل معلّقة والمستخدم مش عارف يعمل إيه.
+   *
+   * دلوقتي الورقة بتتعرض على الشاشة (نفس المستند اللي هيتطبع، بنفس مقاس الورق المختار)، وفوقها
+   * زرارين: «طباعة» بيفتح حوار المتصفح لما هو يدوسه، و«إغلاق» بيرجّعه للفاتورة. الطباعة ما بتبدأش
+   * لوحدها، فمفيش حوار بيظهر من غير طلب.
+   */
+  const nativePrint = isNativeApp();
+  if (nativePrint) iframe.setAttribute("aria-hidden", "true");
+  else iframe.setAttribute("title", t("معاينة الطباعة"));
+  Object.assign(
+    iframe.style,
+    nativePrint
+      ? { position: "fixed", width: "0", height: "0", border: "0", left: "0", bottom: "0" }
+      : {
+          position: "fixed",
+          inset: "0",
+          width: "100%",
+          height: "100%",
+          border: "0",
+          background: "#fff",
+          zIndex: "9999",
+        },
+  );
+  if (!nativePrint) iframe.setAttribute("title", t("معاينة الطباعة"));
   document.body.appendChild(iframe);
   const doc = iframe.contentDocument!;
   doc.open();
@@ -1846,9 +1871,28 @@ export function printHtml(inner: string) {
       setTimeout(() => iframe.remove(), 1000);
       return;
     }
-    iframe.contentWindow?.focus();
-    iframe.contentWindow?.print();
-    setTimeout(() => iframe.remove(), 60_000);
+    /**
+     * شريط المعاينة: بيتحط جوه الورقة نفسها عشان يفضل معاها لو الاتنين اتحركوا، ومستثنى من
+     * الطباعة بقاعدة `@media print` — الورقة بتطلع من غيره.
+     */
+    const barCss = doc.createElement("style");
+    barCss.textContent =
+      `.pv-bar{position:fixed;top:0;inset-inline:0;display:flex;gap:8px;justify-content:center;align-items:center;padding:8px;background:#1d7471;color:#fff;z-index:9;font-family:inherit}` +
+      `.pv-bar button{flex:1;max-width:170px;height:40px;border-radius:10px;border:0;background:#fff;color:#1d7471;font-weight:700;font-size:14px;font-family:inherit}` +
+      `.pv-bar button.pv-close{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.65)}` +
+      `@media screen{body{padding-top:64px}}@media print{.pv-bar{display:none!important}body{padding-top:0!important}}`;
+    doc.head.appendChild(barCss);
+    const bar = doc.createElement("div");
+    bar.className = "pv-bar";
+    bar.setAttribute("dir", getDir());
+    bar.innerHTML = `<button type="button" id="pv-print">${t("طباعة")}</button><button type="button" id="pv-close" class="pv-close">${t("إغلاق")}</button>`;
+    doc.body.appendChild(bar);
+    const closePreview = () => iframe.remove();
+    bar.querySelector("#pv-close")?.addEventListener("click", closePreview);
+    bar.querySelector("#pv-print")?.addEventListener("click", () => iframe.contentWindow?.print());
+    // شبكة أمان: المعاينة ما تفضلش مفتوحة على الشاشة لو المستخدم سابها.
+    setTimeout(closePreview, 10 * 60_000);
+    return;
   };
   // give fonts a moment to load, then wait for the logo and any other images before printing
   setTimeout(() => void waitForImages(doc).then(go), 600);

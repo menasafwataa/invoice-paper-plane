@@ -221,6 +221,23 @@ function InvoicesPage() {
   const [unpaidOnly, setUnpaidOnly] = useState(false);
   // Whose invoices: a customer's or a supplier's. Purchase types are the supplier side.
   const [partySide, setPartySide] = useState<"all" | "customers" | "suppliers">("all");
+  /**
+   * **فلتر عميل/مورد بالاسم** (٢٥ ديسمبر ٢٠٢٦، المراجع: «مفيش فلتر عميل بالاسم»، و«نوع الطرف»
+   * بيفرّق عميل/مورد بس). الخيارات من الفواتير اللي على الشاشة نفسها: مفيش قايمة عملاء كاملة
+   * لازم تتحمّل عشان تفلتر، والفلتر بيعرض اللي عنده فواتير فعلًا.
+   */
+  const [partyFilter, setPartyFilter] = useState("");
+  const partyKeyOf = (inv: Invoice) => (inv.party_id ? `id:${inv.party_id}` : `name:${inv.party_name ?? ""}`);
+  const partyOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const inv of invoices) {
+      if (!inv.party_id && !inv.party_name) continue;
+      const key = partyKeyOf(inv);
+      if (!map.has(key)) map.set(key, inv.party_name || t("نقدي"));
+    }
+    return [...map.entries()].sort((a, b) => a[1].localeCompare(b[1], "ar"));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [invoices]);
   // Cash or credit: the invoice type itself, so nothing new has to be stored.
   const [payKind, setPayKind] = useState<"all" | "cash" | "credit">("all");
   const [priceOpen, setPriceOpen] = useState(false);
@@ -280,6 +297,7 @@ function InvoicesPage() {
         const supplierSide = inv.invoice_type === "purchase" || inv.invoice_type === "purchase_return";
         if (partySide === "customers" && supplierSide) return false;
         if (partySide === "suppliers" && !supplierSide) return false;
+        if (partyFilter && partyKeyOf(inv) !== partyFilter) return false;
         // «نقدي/آجل» هو المدفوع مش نوع المستند: المشتريات نوعها `purchase` والفرق في المدفوع،
         // فالفلتر كان بيخفي كل مشترى نقدي (مني، ١٨ ديسمبر ٢٠٢٦). للبيع النوع هو الصح، وللشراء
         // المتبقي هو اللي بيقول.
@@ -289,7 +307,7 @@ function InvoicesPage() {
         if (payKind === "credit" && cashRow) return false;
         return invoiceMatchesSearch(searchText, inv, needle);
       }),
-    [invoices, shownView, searchText, filter, from, to, unpaidOnly, partySide, payKind, s, allowedTypes, fromParam, toParam, needle, canSeePurchases],
+    [invoices, shownView, searchText, filter, from, to, unpaidOnly, partySide, partyFilter, payKind, s, allowedTypes, fromParam, toParam, needle, canSeePurchases],
   );
 
   // An edit still on the device is a document the books do not have yet: the row says so. The queue
@@ -306,6 +324,20 @@ function InvoicesPage() {
     else rows.sort(compareNewest);
     return rows;
   }, [filtered, sort]);
+  /**
+   * **الرقم اللي بيتكرر في العرض بيتقال مع نوعه** (٢٥ ديسمبر ٢٠٢٦، المراجع: ٣ فواتير برقم 00001 في
+   * «الكل»). الترقيم في التخزين فريد لأنه بيحمل بادئة النوع (CS-00001 · CR-00001 · PU-00001)،
+   * بس الشاشة بتعرض الأرقام لوحدها (`invoiceNo` بتشيل البادئة) — فثلاث فواتير مختلفة بتبان رقم واحد
+   * مكرر. اللي بيتكرر في القايمة المعروضة بيتكتب بنوعه قدامه، والباقي بيفضل رقم زي ما هو.
+   */
+  const repeatedNumbers = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const inv of sorted) {
+      const n = invoiceNo(inv.number);
+      if (n) counts.set(n, (counts.get(n) ?? 0) + 1);
+    }
+    return new Set([...counts.entries()].filter(([, c]) => c > 1).map(([n]) => n));
+  }, [sorted]);
   // The line under the list used to add every row as it stands: a sale, its return and a purchase all
   // went in positive, so a day with a 1,000 return read higher than a day without it. Sales are net
   // of their returns, purchases are their own line, and the two are never added together.
@@ -338,10 +370,29 @@ function InvoicesPage() {
     return Math.max(0, hi - lo + 1 - new Set(nums).size);
   }, [sorted]);
 
-  const listKey = `${s}|${filter}|${from}|${to}|${unpaidOnly ? 1 : 0}|${partySide}|${payKind}|${typesParam ?? ""}|${sort}`;
-  // أول ٥٠ صف بس في أول رسم، والباقي بزرار «عرض المزيد» — رسم ١٠٠ صف مرة واحدة كان بياخد
+  const listKey = `${s}|${filter}|${from}|${to}|${unpaidOnly ? 1 : 0}|${partySide}|${partyFilter}|${payKind}|${typesParam ?? ""}|${sort}`;  // أول ٥٠ صف بس في أول رسم، والباقي بزرار «عرض المزيد» — رسم ١٠٠ صف مرة واحدة كان بياخد
   // جزء من الوقت اللي الشاشة بتفتح فيه (Mena، 16 ديسمبر).
   const shown = expanded.key === listKey ? expanded.n : 50;
+  /**
+   * **فلتر شغّال مش نفس الكتاب الفاضي** (٢٥ ديسمبر ٢٠٢٦، المراجع: فلتر تاريخ بيرجع صفر كان بيقول
+   * «مفيش فواتير لسه — أول فاتورة بتتكتب من زرار +»). النص ده بيوعد المستخدم إن دفتره فاضي وهو مش
+   * فاضي، والصح إن الشاشة تقول «مفيش فواتير في المدى ده» وتدّي طريق يرجع منه للكل.
+   */
+  const anyFilter =
+    filter !== "all" || Boolean(from || to || fromParam || toParam || typesParam) || unpaidOnly || partySide !== "all" || payKind !== "all" || partyFilter !== "";
+  const clearFilters = () => {
+    setFilter("all");
+    setFrom("");
+    setTo("");
+    setUnpaidOnly(false);
+    setPartySide("all");
+    setPartyFilter("");
+    setPayKind("all");
+    setSearchInput("");
+    setSearch("");
+    // فلتر جاي في الرابط (من كارت في الرئيسية أو من شاشة تانية) بيتشال بالتنقل.
+    if (fromParam || toParam || typesParam) void navigate({ to: "/invoices", search: {} });
+  };
 
   const exportCsv = () =>
     downloadXlsx(`${t("الفواتير")}-${localDay(new Date())}.xlsx`, [
@@ -395,7 +446,7 @@ function InvoicesPage() {
             {t(f.label)}
           </Button>
         ))}
-        <Button size="chip" variant={showFilters || from || to || unpaidOnly || partySide !== "all" || payKind !== "all" ? "chipActive" : "chip"} onClick={() => setShowFilters((v) => !v)}>
+        <Button size="chip" variant={showFilters || from || to || unpaidOnly || partySide !== "all" || payKind !== "all" || partyFilter ? "chipActive" : "chip"} onClick={() => setShowFilters((v) => !v)}>
           <SlidersHorizontal className="size-3.5" /> {t("فلاتر")}
         </Button>
       </div>
@@ -469,6 +520,22 @@ function InvoicesPage() {
             </div>
           </div>
           <div className="col-span-2">
+            <p className="mb-1 text-xs text-muted-foreground">{t("عميل / مورد")}</p>
+            <select
+              className="h-11 w-full px-3 text-sm"
+              value={partyFilter}
+              onChange={(e) => setPartyFilter(e.target.value)}
+              aria-label={t("عميل / مورد")}
+            >
+              <option value="">{t("الكل")}</option>
+              {partyOptions.map(([key, name]) => (
+                <option key={key} value={key}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="col-span-2">
             <p className="mb-1 text-xs text-muted-foreground">{t("طريقة الدفع")}</p>
             <div className="flex flex-wrap gap-1.5">
               {([["all", "الكل"], ["cash", "نقدي"], ["credit", "آجل"]] as const).map(([k, l]) => (
@@ -478,8 +545,8 @@ function InvoicesPage() {
               ))}
             </div>
           </div>
-          {(from || to || unpaidOnly || partySide !== "all" || payKind !== "all") && (
-            <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); setUnpaidOnly(false); setPartySide("all"); setPayKind("all"); }}>
+          {(from || to || unpaidOnly || partySide !== "all" || payKind !== "all" || partyFilter) && (
+            <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); setUnpaidOnly(false); setPartySide("all"); setPayKind("all"); setPartyFilter(""); }}>
               {t("مسح الفلاتر")}
             </Button>
           )}
@@ -552,7 +619,11 @@ function InvoicesPage() {
                   </span>
                 </>
               )}
-              <p className="mt-1 text-sm font-bold">{invoiceNo(inv.number)}</p>
+              <p className="mt-1 text-sm font-bold">
+                {repeatedNumbers.has(invoiceNo(inv.number))
+                  ? `${t(INVOICE_TYPE_LABELS[inv.invoice_type])} ${invoiceNo(inv.number)}`
+                  : invoiceNo(inv.number)}
+              </p>
               <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDate(inv.created_at)}</p>
             </div>
             <span className={`text-lg font-bold ${moneyTone(Number(inv.total), Number(inv.total) < 0 ? "text-destructive-deep" : "text-primary")}`}><Money value={inv.total} settings={settings} /></span>
@@ -585,6 +656,14 @@ function InvoicesPage() {
         ) : firstPage === undefined ? (
           // Still reading the copy on the device: "no invoices" here would be a guess, and a wrong one.
           <p className="py-8 text-center text-sm text-muted-foreground">{t("بيجيب الفواتير...")}</p>
+        ) : anyFilter ? (
+          <div className="py-8 text-center">
+            <p className="text-sm font-semibold text-muted-foreground">{t("مفيش فواتير في المدى ده")}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t("الفلتر اللي مختاره مش لاقي حاجة — جرّب مدى أوسع أو امسحه.")}</p>
+            <Button variant="outline" size="sm" className="mt-2" onClick={clearFilters}>
+              {t("مسح الفلاتر")}
+            </Button>
+          </div>
         ) : (
           <EmptyState
             hint={t("أول فاتورة بتتكتب من زرار + فوق، وبتتحسب في الحساب والمخزون فورًا.")}

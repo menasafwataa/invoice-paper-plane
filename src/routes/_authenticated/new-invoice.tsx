@@ -1254,10 +1254,13 @@ function NewInvoice() {
     () =>
       // **الطلبية كمان** (٢٤ ديسمبر ٢٠٢٦): التحويل من طلبية كان بياخد مفتاح مسودة، فمسودة فاضية
       // محفوظة من زيارة قديمة بترجع فوق السطور اللي الطلبية ملّتها — والفاتورة تفتح فاضية.
-      !edit && !copy && !quote && !order && pos !== "1"
+      // **المرتجع من فاتورة كمان** (٢٥ ديسمبر ٢٠٢٦، المراجع: «عمل مرتجع» من جوه فاتورة كان بيفتح
+      // المرتجع جاهز وفوقه «فيه فاتورة لسه مكتوبة — تكمّلها؟»). المرتجع بيتبني من فاتورته، فمسودة
+      // فاضية محفوظة من زيارة قديمة مالهاش علاقة بيه — زي الطلبية بالظبط.
+      !edit && !copy && !quote && !order && !return_of && pos !== "1"
         ? newInvoiceDraftKey(activeCompanyId(), activeBranchId())
         : null,
-    [edit, copy, quote, order, pos],
+    [edit, copy, quote, order, return_of, pos],
   );
   /** مسودة فاتورة جديدة موجودة وبتستنّى موافقته: مبنرجّعهاش من غير ما نقوله. */
   const [offeredDraft, setOfferedDraft] = useState<InvoiceDraft | null>(null);
@@ -2076,15 +2079,23 @@ function NewInvoice() {
   const onPickProduct = (p: Product) => {
     setPick(p);
     setProductSearch(p.name);
-    setPickQty("1");
+    /**
+     * **الكمية اللي كتبها المستخدم بتفضل** (٢٥ ديسمبر ٢٠٢٦، المراجع: اختيار الصنف من الاقتراحات
+     * كان بيرجّع الكمية ١). الاختيار بيغيّر الصنف والسعر، مش الرقم اللي اتكتب بإيده — كان بيضيع
+     * عليه كل مرة يكتب الكمية الأول وبعدها يختار الصنف. الافتراضي ١ بيتحط بس لما الخانة فاضية.
+     */
+    const typedQty = (pickQtyRef.current ?? "").trim();
+    const keepQty = parseNumber(typedQty) > 0;
+    setPickQty(keepQty ? typedQty : "1");
     setPickPrice(String(priceFor(p)));
     // نفس القيمة في الـref: الحساب بيقرا منه، ولازم يبقى متزامن مع الخانة.
-    pickQtyRef.current = "1";
+    pickQtyRef.current = keepQty ? typedQty : "1";
     pickPriceRef.current = String(priceFor(p));
-    // The quantity, with the number pad up and the 1 already selected, so one digit replaces it.
+    // The quantity, with the number pad up. A 1 he never typed is selected so one digit replaces it;
+    // a number he typed stays as it is, so he does not retype it.
     requestAnimationFrame(() => {
       qtyRef.current?.focus();
-      qtyRef.current?.select();
+      if (!keepQty) qtyRef.current?.select();
     });
   };
   const onEnterAdd = (e: { key: string; preventDefault: () => void }) => {
@@ -4066,9 +4077,9 @@ function NewInvoice() {
         </div>
       )}
       {offeredDraft && (
-        <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
           <span>{t("فيه فاتورة لسه مكتوبة على الجهاز — تكمّلها؟")}</span>
-          <span className="flex shrink-0 gap-1">
+          <span className="flex shrink-0 flex-wrap gap-1">
             <button
               type="button"
               className="rounded-lg border border-warning/60 px-2 py-1"
@@ -4079,15 +4090,35 @@ function NewInvoice() {
             >
               {t("كمّلها")}
             </button>
+            {/*
+              **المسودة القديمة لازم تتشال** (٢٥ ديسمبر ٢٠٢٦، المراجع: «مفيش زرار إلغاء/حذف للمسودة»،
+              والرسالة بتطلع كل مرة). «امسح المسودة» بيمسحها من الجهاز خلاص، مش بس بيخفي السؤال.
+            */}
+            <button
+              type="button"
+              className="rounded-lg border border-destructive/60 px-2 py-1 text-destructive-deep"
+              onClick={async () => {
+                if (
+                  await askConfirm({
+                    message: t("المسودة دي هتتشال من جهازك خلاص — مفيش رجوع فيها."),
+                    confirmLabel: t("امسح المسودة"),
+                    cancelLabel: t("رجوع"),
+                    danger: true,
+                  })
+                ) {
+                  if (newDraftKey) clearInvoiceDraft(newDraftKey);
+                  setOfferedDraft(null);
+                }
+              }}
+            >
+              {t("امسح المسودة")}
+            </button>
             <button
               type="button"
               className="rounded-lg border border-warning/60 px-2 py-1"
-              onClick={() => {
-                if (newDraftKey) clearInvoiceDraft(newDraftKey);
-                setOfferedDraft(null);
-              }}
+              onClick={() => setOfferedDraft(null)}
             >
-              {t("ابدأ جديدة")}
+              {t("بعدين")}
             </button>
           </span>
         </div>
@@ -4381,7 +4412,7 @@ function NewInvoice() {
         </div>
       )}
 
-      {branchWarehouses.length > 1 && (
+      {(branchWarehouses.length > 1 || (isPurchase && branchWarehouses.length > 0)) && (
         <div className="mb-2">
           <p className="lbl">{t("المخزن")}</p>
           {editing ? (
@@ -4398,7 +4429,7 @@ function NewInvoice() {
                 {t("مخزن الفاتورة ما بيتغيرش بعد الحفظ — لنقل المخزون استخدم شاشة المخازن")}
               </p>
             </>
-          ) : (
+          ) : branchWarehouses.length > 1 ? (
             <select
               className="h-11 w-full px-3 text-sm"
               value={warehouseId || mainWarehouse?.id || ""}
@@ -4411,6 +4442,22 @@ function NewInvoice() {
                 </option>
               ))}
             </select>
+          ) : (
+            /**
+             * **فاتورة الشراء بتقول المخزون بيروح فين** (٢٥ ديسمبر ٢٠٢٦، المراجع: فاتورة الشراء
+             * ملهاش اختيار مخزن، والسؤال «المخزون بيروح فين؟» مفتوح في الواجهة). الشركة اللي عندها
+             * مخزن واحد مش محتاجة تختار، بس محتاجة تعرف — فالسطر بيسمّي المخزن اللي البضاعة هتدخله.
+             */
+            <>
+              <p className="flex h-11 items-center rounded-xl border border-border bg-secondary px-3 text-sm font-semibold">
+                {mainWarehouse?.name ?? branchWarehouses[0]?.name ?? t("المخزن الرئيسي")}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {isReturnType
+                  ? t("البضاعة بتخرج من المخزن ده — المخزون بيتحدّث عليه بعد الحفظ")
+                  : t("البضاعة بتدخل المخزن ده — المخزون بيتحدّث عليه بعد الحفظ")}
+              </p>
+            </>
           )}
         </div>
       )}
@@ -4464,9 +4511,22 @@ function NewInvoice() {
                         t("المخزون لسه بيتحمّل")
                       ) : priceOrNull(p.qty) === null ? (
                         t("الكمية مش محمّلة")
-                      ) : (
-                        `${t("متوفر:")} ${formatStockQty(p)}`
-                      )}{" "}
+                      ) : (() => {
+                          /**
+                           * **مخزون بالسالب بيتقال عليه** (٢٥ ديسمبر ٢٠٢٦، المراجع: «متوفر: -١ قطعة»
+                           * من غير تحذير). الرقم السالب مش رصيد، ده فرق محتاج جرد — فبيتعرض بلون
+                           * التحذير وبكلمة صريحة، مش زي أي رقم عادي.
+                           */
+                          const fig = branchView.filtering && branchStock ? branchStock.get(p.id) : null;
+                          const shownQty = fig ? fig.qty : priceOrNull(p.qty);
+                          return shownQty !== null && shownQty < 0 ? (
+                            <span className="font-semibold text-destructive-deep">
+                              {t("متوفر:")} {formatStockQty(p)} — {t("تحت الصفر، راجع الجرد")}
+                            </span>
+                          ) : (
+                            `${t("متوفر:")} ${formatStockQty(p)}`
+                          );
+                        })()}{" "}
                       {t("• سعر:")}{" "}
                       {priceOrNull(priceFor(p)) === null || (priceFor(p) === 0 && priceOrNull(p[priceField]) === null) ? (
                         <span className="font-semibold text-warning-deep">{t("مش محمّل")}</span>
