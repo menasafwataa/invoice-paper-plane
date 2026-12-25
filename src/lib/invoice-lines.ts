@@ -33,6 +33,15 @@ function sameLine<T extends Row>(items: T[], line: Row): T | undefined {
  * than the customer bought — the line stops at the cap instead of doubling the return.
  */
 export function mergeAddedLine<T extends Row>(items: T[], line: T, cap?: number): T[] {
+  /**
+   * **سطر بصفر قطعة مش سطر** (٢٥ ديسمبر ٢٠٢٦، القياس: دوسة واحدة على «ضيف» طلعت «القطع ٠»).
+   *
+   * أي مسار بيوصل هنا بكمية صفر أو سالبة (خانة فاضية، حالة React لسه ما اتزامنتش، معامل وحدة
+   * ناقص) بيتحوّل لسطر بكمية ١ — نفس اللي بيحصل لما تكون الخانة فاضية. الحاجز في مكان واحد: كل
+   * السطور بتدخل الجدول من هنا، فالضمان مش مشروط بمسار معيّن.
+   */
+  const askedQty = Number(line.qty);
+  if (!(askedQty > 0)) line = { ...line, qty: 1, total: lineTotal(1, Number(line.price), Number(line.discount) || 0) };
   const same = sameLine(items, line);
   if (!same) {
     if (cap === undefined) return [...items, line];

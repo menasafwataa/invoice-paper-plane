@@ -1254,13 +1254,10 @@ function NewInvoice() {
     () =>
       // **الطلبية كمان** (٢٤ ديسمبر ٢٠٢٦): التحويل من طلبية كان بياخد مفتاح مسودة، فمسودة فاضية
       // محفوظة من زيارة قديمة بترجع فوق السطور اللي الطلبية ملّتها — والفاتورة تفتح فاضية.
-      // **المرتجع من فاتورة كمان** (٢٥ ديسمبر ٢٠٢٦، المراجع: «عمل مرتجع» من جوه فاتورة كان بيفتح
-      // المرتجع جاهز وفوقه «فيه فاتورة لسه مكتوبة — تكمّلها؟»). المرتجع بيتبني من فاتورته، فمسودة
-      // فاضية محفوظة من زيارة قديمة مالهاش علاقة بيه — زي الطلبية بالظبط.
-      !edit && !copy && !quote && !order && !return_of && pos !== "1"
+      !edit && !copy && !quote && !order && pos !== "1"
         ? newInvoiceDraftKey(activeCompanyId(), activeBranchId())
         : null,
-    [edit, copy, quote, order, return_of, pos],
+    [edit, copy, quote, order, pos],
   );
   /** مسودة فاتورة جديدة موجودة وبتستنّى موافقته: مبنرجّعهاش من غير ما نقوله. */
   const [offeredDraft, setOfferedDraft] = useState<InvoiceDraft | null>(null);
@@ -1343,8 +1340,15 @@ function NewInvoice() {
       cleanSnapshot.current = snapshotRef.current();
       const kept = edit ? readInvoiceDraft(edit) : null;
       if (!kept) {
-        // فاتورة جديدة: المسودة بتتعرض كسؤال، مش بتترجع لوحدها.
-        const offered = newDraftKey ? readNewInvoiceDraft(newDraftKey) : null;
+        /**
+         * **فاتورة جديدة: المسودة بتتعرض كسؤال** — إلا المرتجع الجاي من فاتورة (٢٥ ديسمبر ٢٠٢٦).
+         *
+         * المحاولة الأولى كانت تشيل مفتاح المسودة للمرتجع خالص (`newDraftKey = null`)، وده كسر
+         * تعبئة البنود: المرتجع فتح فاضي (رجرشن vc337). الدرس: المرتجع بيمسك في مساره القديم
+         * بالحرف — السطور والخصم والضريبة بيتعمّروا في مسودة الشاشة. اللي يتغيّر هو **السؤال بس**:
+         * ما نعرضش مسودة قديمة فوق مرتجع مبني من فاتورته. مفتاح المسودة بيفضل زي ما هو. ‏
+         */
+        const offered = newDraftKey && !return_of ? readNewInvoiceDraft(newDraftKey) : null;
         // مسودة نوعها مختلف بتستنى على شاشتها: ما تتقدّمش كبيع.
         if (offered && draftTypeMatches(offered, kind)) setOfferedDraft(offered);
         return;
@@ -1353,7 +1357,7 @@ function NewInvoice() {
       setDraftNotice(true);
     }, 0);
     return () => clearTimeout(settle);
-  }, [edit, newDraftKey]);
+  }, [edit, newDraftKey, return_of]);
 
   /**
    * **المسودة بتتكتب مع كل تغيير، مش بعد فترة سكون** (٢٠ ديسمبر ٢٠٢٦).
