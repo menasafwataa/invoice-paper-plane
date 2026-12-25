@@ -4198,7 +4198,29 @@ export const ordersQuery = () =>
       );
       // **الطلبية اللي بقت فاتورة** (٢٥ ديسمبر ٢٠٢٦، vc284): الحالة بتتلبّس من خريطة الجهاز، فمهما
       // كانت النسخة اللي اتقرت قديمة، الطلبية المحوّلة بتظهر «تمت» ولها رقم فاتورة.
-      return filterRowsForRep(applyOrderDone(rows, storedUserId() ?? null), await repScopeNow());
+      /**
+       * **رقمين قبل أي إصلاح** (٢٥ ديسمبر ٢٠٢٦): القايمة كانت بتطلع «الكل ٠» والصف موجود في الكاش،
+       * فمش عارفين الاستعلام رجّع فاضي ولا الفلتر شاله. الرقمين بيتحفظوا على `window.__ordersRead`
+       * ويتطبعوا في الكونسول: **كام صف رجع من القراءة، وكام بعد فلتر المندوب**.
+       */
+      const scoped = await repScopeNow();
+      const afterDone = applyOrderDone(rows, storedUserId() ?? null);
+      const filtered = filterRowsForRep(afterDone, scoped);
+      try {
+        const w = window as unknown as { __ordersRead?: Record<string, unknown> };
+        w.__ordersRead = {
+          read: rows.length,
+          afterOrderDone: afterDone.length,
+          afterRepFilter: filtered.length,
+          repFiltering: !!scoped?.filtering,
+          at: new Date().toISOString(),
+        };
+        // eslint-disable-next-line no-console
+        console.info("[orders]", w.__ordersRead);
+      } catch {
+        // مفيش window (سيرفر): الأرقام مش محتاجة.
+      }
+      return filtered;
     },
   });
 
