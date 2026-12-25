@@ -171,10 +171,27 @@ export async function restoreToDevice(
     const writeRows =
       table === "products"
         ? (rows as Array<Record<string, unknown>>).map((row) => {
+            /**
+             * **رقم واحد للكمية، والرقم اللي المستخدم شايفه** (٢٥ ديسمبر ٢٥٢٦، بيانات الجهاز: صنف
+             * `qty: 0` · `qty_shown: 57` · `qty_mismatch: true` بعد الاسترجاع — رقمين متناقضين على
+             * نفس الشاشة). الترتيب: الرقم المخزّن، وبعده المعروض، وبعده `qty` — والصف بيدخل بلا
+             * `qty_shown`/`qty_mismatch` عشان الشاشة ما تعرضش رقمين.
+             */
             const stored = row["qty_stored"];
-            if (typeof stored !== "number" || !Number.isFinite(stored)) return row;
-            const { qty_stored: _drop, ...rest } = row;
-            return { ...rest, qty: stored };
+            const shown = row["qty_shown"];
+            const raw = row["qty"];
+            const pick =
+              typeof stored === "number" && Number.isFinite(stored) && stored !== 0
+                ? stored
+                : typeof shown === "number" && Number.isFinite(shown) && shown !== 0
+                  ? shown
+                  : typeof stored === "number" && Number.isFinite(stored)
+                    ? stored
+                    : typeof raw === "number" && Number.isFinite(raw)
+                      ? raw
+                      : 0;
+            const { qty_stored: _s, qty_shown: _sh, qty_mismatch: _m, ...rest } = row;
+            return { ...rest, qty: pick };
           })
         : rows;
     const ok = await writeOne(table, () => writeOfflineEntry(userId, key, { data: writeRows, savedAt: now }));

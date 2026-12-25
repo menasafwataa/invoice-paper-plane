@@ -43,6 +43,8 @@ const file = {
   customers: [{ id: "c1", name: "أحمد علي" }],
   /** جدول مش في القايمة الثابتة: المطلوب إنه يتكتب زي أي جدول. */
   party_attachments: [{ id: "pa-1", party_id: "c1", name: "عقد.pdf" }],
+  /** الصنف زي ما على الجهاز: الرقم المعروض ٥٧ والمخزّن ٠. */
+  products: [{ id: "pr-1", name: "بطاطس", price: 10, qty: 0, qty_stored: 0, qty_shown: 57, qty_mismatch: true }],
 };
 
 const copy = () => JSON.parse(JSON.stringify(file));
@@ -105,5 +107,16 @@ describe("علامة «القايمة كاملة» ما تقفلش القايم�
       [] as never,
     );
     expect(readCompleteMark(USER, "invoices")).toBeNull();
+  });
+});
+
+describe("كمية الصنف بعد الاسترجاع", () => {
+  it("رقم واحد: الكمية = الرقم المعروض، ومفيش qty_shown/qty_mismatch على الصف", async () => {
+    await restoreToDevice(copy(), { userId: USER });
+    const rows = (await readOfflineEntry<Array<Record<string, unknown>>>("products", USER)) ?? [];
+    expect(rows).toHaveLength(1);
+    expect(Number(rows[0]!["qty"])).toBe(57);
+    expect(rows[0]!["qty_shown"]).toBeUndefined();
+    expect(rows[0]!["qty_mismatch"]).toBeUndefined();
   });
 });

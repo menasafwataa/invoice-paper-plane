@@ -472,9 +472,28 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     const local = (await import("./read-all").then((m) => m.readAll("products")).catch(() => [])) as unknown[];
     if (local.length) base = local;
   }
+  /**
+   * **قراءة الجدول من نفس مصدر الشاشات، وبأي معرّف مستخدم** (٢٥ ديسمبر ٢٠٢٦، بيانات الجهاز:
+   * ١١ صنفًا في الكاش و`products` مش في الملف، و`stock_movements`/`product_stock` كمان).
+   *
+   * النسخة كانت بتقرا ميرور واحد بمعرّف `lastUserId()`. الشاشات بتقرا من `readAll` (المحفوظ +
+   * الطابور) وبمعرّف الجلسة — فجدول زي `products` يطلع «مش متاح» والصنف يضيع من النسخة، والاسترجاع
+   * مايقدرش يرجّعه. القاعدة: **نفس مصدر الشاشة، وبأي معرّف من الاتنين** — أول واحد بيرجّع صفوف.
+   */
   if (!base) {
-    const rows = await readOfflineEntry<unknown>(key, uid);
-    base = Array.isArray(rows) ? rows : rows && typeof rows === "object" ? [rows] : undefined;
+    const viaScreens = (await import("./read-all").then((m) => m.readAll(table as never)).catch(() => [])) as unknown[];
+    if (viaScreens.length) base = viaScreens;
+  }
+  if (!base) {
+    const readFor = async (who: string | undefined) => {
+      const rows = await readOfflineEntry<unknown>(key, who).catch(() => undefined);
+      return Array.isArray(rows) ? rows : rows && typeof rows === "object" ? [rows] : undefined;
+    };
+    base = await readFor(uid);
+    if (!base) {
+      const sessionUser = storedUserId() ?? undefined;
+      if (sessionUser && sessionUser !== uid) base = await readFor(sessionUser);
+    }
   }
   const merged = mergeRows(table, base, uid);
   /**
