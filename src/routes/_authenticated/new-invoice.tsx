@@ -1446,15 +1446,28 @@ function NewInvoice() {
     editedPaidAllowed && paidTouchedRef.current && editing && Math.abs((Number(paid) || 0) - (Number(editing.paid_amount) || 0)) > 0.004
       ? Math.max(Number(paid) || 0, 0)
       : null;
-  const paidToSave = paidAmountOnSave({
-    isReturn: isReturnType,
-    editing,
-    paidNow,
-    kind: screenKind,
-    editingTotal: Number(editing?.total) || 0,
-    total,
-    editedPaid,
-  });
+  /**
+   * **نداء واحد للمدفوع** (٢٥ ديسمبر ٢٠٢٦): كان فيه نداءين — واحد للورقة والمسودة وواحد للحفظ —
+   * والإصلاح اتحط في واحد منهم بس، ففاتورة نقدي ٥٠ مدفوعة اتعدّلت لـ٧٠ والمدفوع فضل ٥٠ في القاعدة
+   * و٧٠ على الورقة. الرقم بيتحسب من هنا مرة واحدة، والاتنين بياخدوا نفس الناتج.
+   */
+  const computePaid = () =>
+    paidAmountOnSave({
+      isReturn: isReturnType,
+      editing,
+      paidNow: paidFromInput({
+        cashMode,
+        total,
+        partsTotal: paidSplit.length ? splitTotal : 0,
+        typed: Math.max(Number(paidRef.current) || 0, 0),
+        touched: paidTouchedRef.current,
+      }),
+      kind: screenKind,
+      editingTotal: Number(editing?.total) || 0,
+      total,
+      editedPaid,
+    });
+  const paidToSave = computePaid();
   /**
    * The parts are how the paid amount was split across methods, not a second paid amount: the
    * «المدفوع» figure is the money, the parts say where it came from. When the two disagree it is said
@@ -2815,15 +2828,8 @@ function NewInvoice() {
      * على vc294 طلّع فاتورة نقدي ٥٠ مدفوعة ٥٠ اتعدّلت لـ٧٠ ⇒ المدفوع فضل ٥٠. **مصدر واحد للرقم،
      * والاتنين لازم يشوفوا الإجمالي القديم.**
      */
-    const paidSaveNow = paidAmountOnSave({
-      isReturn: isReturnType,
-      editing,
-      paidNow: paidFromInput({ cashMode, total, partsTotal: paidSplit.length ? splitTotal : 0, typed: paidLive, touched: paidTouchedRef.current }),
-      kind: screenKind,
-      editingTotal: Number(editing?.total) || 0,
-      total,
-      editedPaid,
-    });
+    // نفس الدالة بالحرف اللي بتحسب `paidToSave` — مصدر واحد للرقم.
+    const paidSaveNow = computePaid();
     /**
      * **الحارس الأخير**: أي مسار حفظ (زرار، حوار دفع، Enter) بيتوقف لو الفاتورة ناقصة. الزرار
      * مقفول، وده بيقفل المسار حتى لو حاجة نادت `save` من مكان تاني.

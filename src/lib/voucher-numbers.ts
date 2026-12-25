@@ -73,6 +73,12 @@ export interface VoucherLike {
   direction?: string | null;
   party_type?: string | null;
   amount?: number | null;
+  /**
+   * **الرقم المكتوب على السند وقت إنشائه** (٢٥ ديسمبر ٢٠٢٦): `statement` بيكتب `nextReceiptNumber`
+   * في الصف، والقوايم كانت بتتجاهله وتولّد رقماً تانياً من الترتيب — فالسند الواحد كان `RC-00004`
+   * على الشاشة و`RC-00002` في النسخة الاحتياطية. الرقم اللي على السند هو المصدر.
+   */
+  number?: string | null;
 }
 
 /**
@@ -96,6 +102,17 @@ export function assignVoucherNumbers(
   ls: Storage | null = store(),
 ): VoucherNumberStore {
   const current = readVoucherNumbers(companyId, ls);
+  /**
+   * **الرقم المخزّن على السند بيغلب التوليد** (٢٥ ديسمبر ٢٠٢٦): بيتحط في الخزنة الأول، وبعدها
+   * التوليد بيكمّل الناقص بس. الرقم اللي اتطبع على ورقة ما بيتغيّرش مهما اتغيّر ترتيب القايمة.
+   */
+  const stored = payments.filter((p) => p?.id && typeof p.number === "string" && String(p.number).trim() !== "" && !current.byId[p.id]);
+  if (stored.length) {
+    const withStored = { byId: { ...current.byId }, last: { ...current.last } };
+    for (const p of stored) withStored.byId[p.id] = String(p.number).trim();
+    write(companyId, withStored, ls);
+    return assignVoucherNumbers(companyId, payments, ls);
+  }
   const missing = payments
     .filter((p) => p?.id && !current.byId[p.id])
     .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)));

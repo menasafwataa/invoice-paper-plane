@@ -470,6 +470,12 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     base = Array.isArray(rows) ? rows : rows && typeof rows === "object" ? [rows] : undefined;
   }
   const merged = mergeRows(table, base, uid);
+  /**
+   * **حساب رصيد الصنف ما يوقّعش الجدول** (٢٥ ديسمبر ٢٠٢٦، P0): على vc296 اختفى `products` كله من
+   * الملف (٠ من ١١ صنف، `missing:["products"]`) — لأن حساب الرصيد (`applySavedStockAfterCounts`)
+   * رمى، والالتقاط اللي حوالين قراءة الجدول حوّله لـ«الجدول ناقص». **جدول كامل بيضيع عشان رقم.**
+   * القاعدة: لو الحساب فشل، الصفوف زي ما هي بتتكتب — رقم مخزّن أفضل من جدول غايب.
+   */
   if (table === "products" && merged) {
     /**
      * **رصيد الصنف في الملف = الرصيد اللي على الشاشة** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): `products.qty` المخزّن
@@ -530,12 +536,18 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     const cutover = APPLY_STOCK_ON_SAVE ? stockCutoverAt(uid ?? storedUserId()) : null;
     void cutover;
     // **`queuedIds` فاضية**: الطابور داخل في `docs` خلاص، فتمريره تاني بيستثني حركته من الحساب.
-    const shown = applySavedStockAfterCounts(
-      merged as never[],
-      docs as never[],
-      countTimes,
-      [],
-    ) as unknown as Array<Record<string, unknown>>;
+    let shown: Array<Record<string, unknown>>;
+    try {
+      shown = applySavedStockAfterCounts(
+        merged as never[],
+        docs as never[],
+        countTimes,
+        [],
+      ) as unknown as Array<Record<string, unknown>>;
+    } catch {
+      // الحساب فشل: الصفوف المخزّنة بتتكتب زي ما هي، والجدول ما يغيبش.
+      return merged as Array<Record<string, unknown>>;
+    }
     const storedQty = new Map((merged as Array<Record<string, unknown>>).map((r) => [String(r["id"] ?? ""), Number(r["qty"]) || 0]));
     /**
      * **`qty` في الملف = الرقم المخزّن زي ما هو** (٢٥ ديسمبر ٢٠٢٦): القياس على vc292 طلّع `qty: 0`
@@ -1330,6 +1342,18 @@ export async function buildDeviceBackup(
   const absentFromFile = requiredInFile.filter((t) => !(t in backup));
   for (const t of absentFromFile) if (!missing.includes(t)) missing.push(t);
   /** القايمة الصادقة: اللي عليه صفوف على الجهاز ومش في الملف. */
+  /**
+   * **جدول أساسي غايب = التصدير يفشل بصوت عالي** (٢٥ ديسمبر ٢٠٢٦): على vc296 الجدول `products`
+   * اختفى والملف اتحفظ باسم `-partial` وكأنه نسخة. **نسخة ناقصة أسوأ من مفيش نسخة، لأنها بتطمّن.**
+   * الجداول دي لو غابت، الملف ما بيتكتبش خالص — والشاشة تقول السبب.
+   */
+  const CORE_TABLES = ["products", "invoices", "invoice_items", "customers", "suppliers", "payments"] as const;
+  const coreMissing = CORE_TABLES.filter((t) => !Array.isArray(backup[t]));
+  if (coreMissing.length > 0) {
+    throw new Error(
+      t("النسخة ما اتعملتش — جداول أساسية ناقصة: {tables}", { tables: coreMissing.join(" · ") }),
+    );
+  }
   const honest = await honestMissing(missing);
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
