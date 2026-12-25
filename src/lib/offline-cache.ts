@@ -1199,17 +1199,26 @@ async function readEntryAcrossScopes<T>(name: string, userId: string): Promise<T
   } catch {
     /* مفيش سكوبات مسجّلة */
   }
-  // **وكل سكوب اتكتب فيه للمستخدم ده فعلًا** — من مفاتيح التخزين نفسها، مش من سجل منفصل ممكن يكون ناقص.
+  const db = await openDb();
+  // **وكل سكوب اتكتب فيه للمستخدم ده فعلًا** — من مفاتيح التخزين نفسها، مش من سجل منفصل ممكن يكون
+  // ناقص. في المتصفح الصفوف في IndexedDB (مفيش مفاتيح localStorage)، فالقراءة من فهرس الـIndexedDB
+  // كمان: أي مفتاح شكله `<prefix><scope>|<name>` بيدّي سكوب.
+  const userPrefix = `${VERSION}:u:${userId}:`;
   try {
-    const prefix = `${VERSION}:u:${userId}:`;
     for (let i = 0; i < localStorage.length; i += 1) {
       const k = localStorage.key(i);
-      if (k && k.startsWith(prefix) && !k.includes("|")) scopes.add(k.slice(prefix.length));
+      if (k && k.startsWith(userPrefix) && !k.includes("|")) scopes.add(k.slice(userPrefix.length));
     }
   } catch {
     /* التخزين مش متاح */
   }
-  const db = await openDb();
+  if (db) {
+    for (const k of await entryKeys(db, userPrefix)) {
+      const rest = k.slice(userPrefix.length);
+      const at = rest.indexOf("|");
+      if (at > 0) scopes.add(rest.slice(0, at));
+    }
+  }
   for (const scope of scopes) {
     const prefix = `${VERSION}:u:${userId}:${scope}|`;
     if (prefix === entryPrefix(userId)) continue;

@@ -1424,7 +1424,12 @@ export async function buildDeviceBackup(
       t("النسخة ما اتعملتش — جداول أساسية ناقصة: {tables}", { tables: coreMissing.join(" · ") }),
     );
   }
-  const honest = await honestMissing(missing);
+  /**
+   * **«ناقص» = مش في الملف فعلًا** (٢٥ ديسمبر ٢٠٢٦، ملف vc322: فيه `products` و`stock_movements`،
+   * و`missing` لسه فيه `app_settings`). القايمة كانت بتتحسب من قراءة تانية للجهاز مش من الملف نفسه،
+   * فأي فرق بين القراءتين بيطلع تقرير كاذب. الحكم بقى على الملف: **الجدول اللي في الملف مش ناقص**.
+   */
+  const honest = (await honestMissing(missing)).filter((t) => !(t in backup));
   backup["_meta"] = {
     exported_at: new Date().toISOString(),
     version: 4,
