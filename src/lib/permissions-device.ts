@@ -114,6 +114,24 @@ export function permissionDefault(role: Role, key: string): boolean {
       key === "other_reps_invoices")
   )
     return false;
+  /**
+   * **المشرف: شغل مناديبه مفتوح، وفلوس الشركة مقفولة** (٢٥ ديسمبر ٢٠٢٦، قرار مينا بالحرف).
+   */
+  if (role === "supervisor") {
+    return !(
+      key === "suppliers" ||
+      key === "purchase_cost" ||
+      key === "purchase_invoices" ||
+      key === "profits" ||
+      key === "cheques" ||
+      key === "collections" ||
+      key === "invoice_edit_delete" ||
+      key === "backup" ||
+      key === "users" ||
+      key === "settings" ||
+      key === "price_lists"
+    );
+  }
   return true;
 }
 

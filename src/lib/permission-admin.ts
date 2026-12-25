@@ -26,7 +26,8 @@ import {
 /** الجداول دي مش في الأنواع المولّدة، فبنقراها بالشكل ده (نفس أسلوب `data.ts`). */
 const anyFrom = (table: string) => (supabase.from as unknown as (t: string) => any)(table);
 
-export type StaffRole = "manager" | "rep";
+/** الأدوار اللي ليها صفوف صلاحيات. المالك مش منها: بيشوف كل حاجة بالتعريف. */
+export type StaffRole = "manager" | "supervisor" | "rep";
 
 export interface PermissionKeyRow {
   key: string;

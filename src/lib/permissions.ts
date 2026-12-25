@@ -14,11 +14,15 @@
  * والدوال هنا نقيّة: دور داخلة، قرار خارجة.
  */
 
-export type Role = "owner" | "manager" | "rep";
+/**
+ * **أربعة أدوار** (٢٥ ديسمبر ٢٠٢٦، قرار مينا): مالك · مدير · مشرف · مندوب.
+ * «المشرف» كان في الكلام بس — صفر ذكر في الكود، والشاشة كانت بتعمل عمودين.
+ */
+export type Role = "owner" | "manager" | "supervisor" | "rep";
 
 /** الدور زي ما هو في القاعدة، وأي حاجة غريبة أو مجهولة بتتعامل كأقل صلاحية (مندوب). */
 export function roleOf(value: string | null | undefined): Role {
-  return value === "owner" || value === "manager" || value === "rep" ? value : "rep";
+  return value === "owner" || value === "manager" || value === "supervisor" || value === "rep" ? value : "rep";
 }
 
 export interface Capabilities {
@@ -38,13 +42,18 @@ export interface Capabilities {
 
 export function capabilities(role: Role): Capabilities {
   const admin = role === "owner" || role === "manager";
+  /**
+   * **المشرف مش مدير** (٢٥ ديسمبر ٢٠٢٦، قرار مينا): بيشوف المناديب **المتعيّنين عليه** وشغلهم،
+   * مش الشركة كلها. `seeAllDocuments` مقفولة له، و`seeRepReports` مفتوحة — والتصفية على مناديبه.
+   */
+  const supervisor = role === "supervisor";
   return {
     manageTeam: role === "owner",
     manageCompany: admin,
     seeAllDocuments: admin,
-    seeRepReports: admin,
+    seeRepReports: admin || supervisor,
     setTargets: role === "owner",
-    seeCompanyBalances: admin,
+    seeCompanyBalances: admin || supervisor,
   };
 }
 
@@ -55,7 +64,7 @@ export function capabilities(role: Role): Capabilities {
 export function canChangeRole(actor: Role, target: Role, next: Role): boolean {
   if (actor !== "owner") return false;
   if (target === "owner" || next === "owner") return false;
-  return next === "manager" || next === "rep";
+  return next === "manager" || next === "supervisor" || next === "rep";
 }
 
 /** إزالة عضو: المالك بس، وما بيشيلش نفسه. */

@@ -93,3 +93,46 @@ export function localEffective(
   }
   return out;
 }
+
+/**
+ * **مناديب المشرف** (٢٥ ديسمبر ٢٠٢٦، قرار مينا): «اللي تحته = اللي متعيّن عليه».
+ *
+ * **الافتراضي مافيش حد — مش الكل.** مشرف لسه ما اتعيّنش له حد ما بيشوفش ولا فاتورة. الافتراضي
+ * «الكل» كان هيدي كل مشرف جديد صلاحية على شغل الشركة كلها من أول ثانية.
+ */
+const SUP_KEY = (companyId: string) => `supervisor-reps-v1:${companyId}`;
+
+export function readSupervisedReps(companyId: string, supervisorId: string): string[] {
+  if (!companyId || !supervisorId) return [];
+  try {
+    const raw = storage()?.getItem(SUP_KEY(companyId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const list = parsed?.[supervisorId];
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+export function setSupervisedReps(companyId: string, supervisorId: string, repIds: string[]): void {
+  if (!companyId || !supervisorId) return;
+  let all: Record<string, string[]> = {};
+  try {
+    const raw = storage()?.getItem(SUP_KEY(companyId));
+    if (raw) all = JSON.parse(raw) as Record<string, string[]>;
+  } catch {
+    all = {};
+  }
+  all[supervisorId] = [...new Set(repIds.filter((x) => typeof x === "string" && x))];
+  try {
+    storage()?.setItem(SUP_KEY(companyId), JSON.stringify(all));
+  } catch {
+    /* a device that refuses to store keeps the value for this render only */
+  }
+}
+
+/** يشوف شغل المندوب ده ولا لأ. مشرف بلا تعيين = مفيش. */
+export function supervisorSeesRep(companyId: string, supervisorId: string, repId: string): boolean {
+  return readSupervisedReps(companyId, supervisorId).includes(repId);
+}

@@ -36,7 +36,7 @@ import { t } from "@/lib/i18n";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
-const ROLE_LABEL: Record<string, string> = { owner: "المالك", manager: "مدير", rep: "مندوب" };
+const ROLE_LABEL: Record<string, string> = { owner: "المالك", manager: "مدير", supervisor: "مشرف", rep: "مندوب" };
 
 type Draft = Record<string, boolean>;
 
@@ -117,7 +117,7 @@ export function PermissionsSection() {
       toast.success(next ? t("اتفتحت") : t("اتقفلت"));
       if (!isLocalOnly()) {
         try {
-          if (kind === "role") await saveRolePermission(companyId, id as "manager" | "rep", permission, next);
+          if (kind === "role") await saveRolePermission(companyId, id as "manager" | "supervisor" | "rep", permission, next);
           else await saveUserPermission(companyId, id, permission, next);
           await qc.invalidateQueries({ queryKey: ["company_permissions", companyId] });
           if (userId) await refreshMyPermissions(userId, companyId).catch(() => undefined);
@@ -219,7 +219,7 @@ export function PermissionsSection() {
         {PERMISSION_KEYS.map((k) => (
           <div key={k.key} className="flex items-center justify-between gap-2 border-b border-border/60 py-1.5 last:border-0">
             <span className="min-w-0 flex-1 text-sm">{t(k.label)}</span>
-            {(["manager", "rep"] as const).map((r) => {
+            {(["manager", "supervisor", "rep"] as const).map((r) => {
               const key = `role|${r}|${k.key}`;
               const on = withDraft(key);
               return (
