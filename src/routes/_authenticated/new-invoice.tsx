@@ -4384,7 +4384,7 @@ function NewInvoice() {
                     {costWarn && (
                       <TrendingDown
                         className="size-4 shrink-0 text-destructive-deep"
-                        aria-label={t("لا يمكن البيع بأقل من التكلفة")}
+                        aria-label={t("تحذير: بتبيع بأقل من التكلفة")}
                       />
                     )}
                     <span>{it.product_name}</span>
@@ -4499,7 +4499,7 @@ function NewInvoice() {
                       style={{ whiteSpace: "normal", lineHeight: 1.6 }}
                       role="status"
                     >
-                      {t("لا يمكن البيع بأقل من التكلفة")} — {t("الشراء:")}{" "}
+                      {t("تحذير: بتبيع بأقل من التكلفة")} — {t("الشراء:")}{" "}
                       <Money value={costWarn.cost} settings={settings} />
                     </p>
                   )}

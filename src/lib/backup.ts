@@ -11,7 +11,7 @@ import { readWrites, type QueuedWrite } from "@/lib/write-queue";
 import { queuedCountMovements, queuedTransferMovements } from "@/lib/local-ledger";
 import { activeCompanyId } from "@/lib/scope";
 import { isLocalOnly } from "@/lib/local-only";
-import { mergeVoucherNumbers, readVoucherNumbers } from "@/lib/voucher-numbers";
+import { assignVoucherNumbers, mergeVoucherNumbers, readVoucherNumbers, voucherNumberOf } from "@/lib/voucher-numbers";
 import { applySavedStockAfterCounts } from "@/lib/stock-onhand";
 import { countTimesOf } from "@/lib/stock-count-times";
 import { deriveInvoiceMovements } from "@/lib/stock-movements-derive";
@@ -361,8 +361,23 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
    * الشاشة بتقراه. النسخة لازم تقرا من نفس المصدر، وإلا كل استرجاع يرجّع سند فاضي.
    */
   if (table === "payments") {
-    const local = (await import("./read-all").then((m) => m.readAll("payments")).catch(() => [])) as unknown[];
-    if (local.length) return local;
+    const local = (await import("./read-all").then((m) => m.readAll("payments")).catch(() => [])) as Array<Record<string, unknown>>;
+    if (local.length) {
+      /**
+       * **رقم السند** (٢٥ ديسمبر ٢٠٢٦): الرقم مش عمود في الصف — الشاشة بتولّده من
+       * `assignVoucherNumbers` على كل السندات (`payments.tsx:266`). فالملف كان بيطلع ٣ سندات بلا
+       * أرقام (RC-00001 · PV-00001). هنا بنولّده بنفس الدالة بالحرف، مش بنسخة تانية من المنطق.
+       */
+      try {
+        const store = assignVoucherNumbers(activeCompanyId() ?? "", local as never);
+        return local.map((row) => ({
+          ...row,
+          number: (row["number"] as string | null | undefined) ?? voucherNumberOf(store, String(row["id"] ?? "")),
+        }));
+      } catch {
+        return local;
+      }
+    }
   }
   if (table === "invoice_items") {
     /**
@@ -471,10 +486,17 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
       queuedIds,
     ) as unknown as Array<Record<string, unknown>>;
     const storedQty = new Map((merged as Array<Record<string, unknown>>).map((r) => [String(r["id"] ?? ""), Number(r["qty"]) || 0]));
+    /**
+     * **`qty` في الملف = الرقم المخزّن زي ما هو** (٢٥ ديسمبر ٢٠٢٦): القياس على vc292 طلّع `qty: 0`
+     * لكل الـ١١ صنف والشاشة بتقول ٥٧ — لأن الرقم المحسوب من المستندات بيرجع صفر لما المستندات
+     * ناقصة. الرقم المخزّن هو اللي بيتسترجع، فهو اللي بيتكتب؛ والرقم المحسوب بيتحفظ في `qty_shown`
+     * للعلم بس. الاسترجاع بيرجّع اللي كان، والشاشة بتحسب زي ما بتحسب دايمًا.
+     */
     return shown.map((row) => {
       const id = String(row["id"] ?? "");
       const stored = storedQty.get(id);
-      return { ...row, qty_stored: stored === undefined ? Number(row["qty"]) || 0 : stored };
+      const saved = stored === undefined ? Number(row["qty"]) || 0 : stored;
+      return { ...row, qty: saved, qty_stored: saved, qty_shown: Number(row["qty"]) || 0 };
     });
   }
   if (table === "stock_movements" && (!merged || merged.length === 0)) {
@@ -510,7 +532,16 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
           Record<string, unknown>
         >);
     const out = deriveInvoiceMovements(invoices, lines as never);
-    if (out.length) return out;
+    /**
+     * **مفيش صف حركة ناقص في الملف** (٢٥ ديسمبر ٢٠٢٦): القياس على vc292 طلّع صف حركة فيه `id` و
+     * `created_at` بس. صف مشتق بلا صنف ولا كمية مش حركة — بيتشال، والحركة الحقيقية بس هي اللي تتكتب.
+     */
+    const real = out.filter((m) => {
+      const row = m as Record<string, unknown>;
+      const product = String(row["product_id"] ?? "");
+      return product !== "" && row["qty"] !== undefined && row["qty"] !== null;
+    });
+    if (real.length) return real;
   }
   return merged && merged.length ? merged : undefined;
 }

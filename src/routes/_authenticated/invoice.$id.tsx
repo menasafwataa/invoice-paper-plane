@@ -837,7 +837,7 @@ function InvoiceDetail() {
         title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) || t("مسودة") })}
         subtitle={[
           invoiceTypeLabel(invoice),
-          totalQtyLabel(invoice.invoice_items ?? []) ? t("الأصناف: {n}", { n: totalQtyLabel(invoice.invoice_items ?? [])! }) : "",
+          totalQtyLabel(invoice.invoice_items ?? []) ? t("القطع: {n}", { n: totalQtyLabel(invoice.invoice_items ?? [])! }) : "",
         ]
           .filter(Boolean)
           .join(" · ")}
@@ -910,7 +910,7 @@ function InvoiceDetail() {
             <div className="min-w-0 flex-1">
               <p className="flex items-center gap-1 truncate text-sm font-bold">
                 {saleSide && priceVsCost(Number(it.price) || 0, liveLineCost(it, costById), Number(it.discount) || 0) && (
-                  <TrendingDown className="size-4 shrink-0 text-destructive-deep" aria-label={t("لا يمكن البيع بأقل من التكلفة")} />
+                  <TrendingDown className="size-4 shrink-0 text-destructive-deep" aria-label={t("تحذير: بتبيع بأقل من التكلفة")} />
                 )}
                 {it.product_name}
               </p>
