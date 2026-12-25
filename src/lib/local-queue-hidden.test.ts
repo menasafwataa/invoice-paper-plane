@@ -46,7 +46,10 @@ describe("مفيش طابور إرسال في الوضع المحلي", () => {
     const src = read("src/lib/queue-purge.ts");
     expect(src).toContain("if (!onDevice) {");
     expect(src).toContain("report.kept.push(row.localId)");
-    expect(src).toContain("removeQueued(userId, row.localId)");
+    // **مش `removeQueued`**: ده بيكتب في `oqueue-deleted-v1`، والقارئ يعتبر المستند متمسوح
+    // (٢٥ ديسمبر ٢٠٢٦ — الفواتير كانت تختفي بعد فتح شاشة التقارير).
+    expect(src).toContain("dropLocalQueued(userId, [row.localId])");
+    expect(stripComments(src)).not.toContain("removeQueued(userId, row.localId)");
     // مفيش حذف لمستند من قايمة الفواتير في التنضيف.
     expect(stripComments(src)).not.toContain("forgetInvoice");
     expect(stripComments(src)).not.toContain("invoice_delete");

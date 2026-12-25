@@ -1,4 +1,4 @@
-import { readQueue, removeQueued } from "./offline-queue";
+import { dropLocalQueued, readQueue } from "./offline-queue";
 import { dropWrite, readWrites } from "./write-queue";
 import { readSavedListLoose } from "./offline-cache";
 import { isLocalOnly } from "./local-only";
@@ -44,7 +44,13 @@ export async function purgeLegacyQueue(userId: string): Promise<PurgeReport> {
       report.kept.push(row.localId);
       continue;
     }
-    removeQueued(userId, row.localId);
+    /**
+     * **شيل الصف من غير ما يتسجل «محذوف»** (٢٥ ديسمبر ٢٠٢٦): `removeQueued` بيكتب المعرّف في
+     * `oqueue-deleted-v1`، والقارئ بيعتبر أي معرّف هناك مستند متمسوح — فكانت الفاتورة المحفوظة
+     * تختفي من القايمة أول ما تفتح شاشة التقارير (اللي بتحمّل القايمة كاملة فيصير `onDevice` صح).
+     * الصف هنا بيتشال لأنه محفوظ على الجهاز، وده مش حذف.
+     */
+    dropLocalQueued(userId, [row.localId]);
     report.dropped.push(row.localId);
   }
 
