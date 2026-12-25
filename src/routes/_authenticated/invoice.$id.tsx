@@ -32,6 +32,7 @@ import { round2 } from "@/lib/format";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
 import { invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { totalQtyLabel } from "@/lib/invoice-qty";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
 import { storedUserId } from "@/lib/auth-session";
@@ -818,7 +819,18 @@ function InvoiceDetail() {
 
   return (
     <div className="pb-24">
-      <PageHeader back backTo="/invoices" title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) || t("مسودة") })} subtitle={invoiceTypeLabel(invoice)} />
+      {/* **تحت رقم الفاتورة: مجموع الكميات** (٢٥ ديسمبر ٢٠٢٦، vc281 — طلب مينا). نفس رقم الورق. */}
+      <PageHeader
+        back
+        backTo="/invoices"
+        title={t("فاتورة {v0}", { v0: invoiceNo(invoice.number) || t("مسودة") })}
+        subtitle={[
+          invoiceTypeLabel(invoice),
+          totalQtyLabel(invoice.invoice_items ?? []) ? t("الأصناف: {n}", { n: totalQtyLabel(invoice.invoice_items ?? [])! }) : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      />
       {/* الرأس موجود على الجهاز والبنود مش موجودة: الشاشة كانت بتعرض فاتورة كاملة من غير بنود
           ومن غير أي تحذير (٢٠ ديسمبر ٢٠٢٦). الطباعة والمشاركة بيتقفلوا (`needLines`)، والباقي
           إن الشاشة تقول الحقيقة بدل ما تبين فاتورة ناقصة كأنها كاملة. */}

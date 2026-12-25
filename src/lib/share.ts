@@ -473,6 +473,8 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
     `${shopName(settings)}\n` +
     (settings?.phone || settings?.address ? `${[settings?.phone, settings?.address].filter(Boolean).join(" — ")}\n` : "") +
     `${invoiceTypeLabel(invoice)} ${t("رقم:")} ${invoiceNo(invoice.number)}\n` +
+    // **تحت الرقم: مجموع الكميات** (٢٥ ديسمبر ٢٠٢٦، vc281 — طلب مينا: «رقم مسلسل وتحت ورقم عدد الأصناف»).
+    (totalQtyText(items) !== "—" ? `${t("الأصناف:")} ${totalQtyText(items)}\n` : "") +
     `${party}: ${invoice.party_name || t("نقدي")}\n` +
     `${t("التاريخ:")} ${formatDate(invoice.created_at)}\n` +
     `------------------------\n` +
@@ -711,7 +713,9 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
       <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${storeNameHtml(settings)}</div>
-      <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}</div>
+      <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}${
+        qtyTotal && qtyTotal !== "—" ? `<div style="font-weight:700">${t("الأصناف:")} ${escapeHtml(qtyTotal)}</div>` : ""
+      }</div>
       <div class="c">${iso}</div>
       <div class="l rep">${a4RepLine(settings)}</div>
     </div></td></tr></thead><tbody><tr><td>
@@ -1141,7 +1145,12 @@ function invoiceHtmlThermal(
     <div class="hdr">${logo}<div class="store">${store}</div>${addressLine}${phoneLine}</div>
     <div class="title">${invoiceTypeLabel(invoice)}</div>
     <div class="meta">
-      ${cell(t("الرقم"), invoice.number ? escapeHtml(invoiceNo(invoice.number)) : "")}
+      ${cell(
+        t("الرقم"),
+        `${invoice.number ? escapeHtml(invoiceNo(invoice.number)) : ""}${
+          qtyTotal && qtyTotal !== "—" ? `<div style="font-weight:700">${t("الأصناف:")} ${escapeHtml(qtyTotal)}</div>` : ""
+        }`,
+      )}
       ${cell(t("التاريخ"), `<span style="direction:ltr;unicode-bidi:isolate">${formatDateTime(invoice.created_at)}</span>`)}
       ${cell(purchaseSide ? t("المورد") : t("عميل"), partyName, true)}
       ${page ? cell(t("صفحة"), `${pnum(String(page.index))} ${t("من")} ${pnum(String(page.total))}`, true) : ""}
