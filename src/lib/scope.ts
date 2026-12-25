@@ -110,6 +110,17 @@ export function activeCompanyId(): string | null {
   return sessionUser ? (readStored(sessionUser)?.company_id ?? null) : null;
 }
 
+/**
+ * **معرّف الشركة اللي بيتبني عليه مفتاح أرقام السندات — من مكان واحد** (٢٥ ديسمبر ٢٠٢٦).
+ *
+ * كان `backup.ts` بيكتب `activeCompanyId() ?? ""` (مفتاح بلاحقة فاضية) والشاشة `activeCompanyId() ?? "device"`
+ * — مخزنين للأرقام، فالرقم بيتولّد مرتين: RC-00002 في الملف وRC-00004 على الشاشة. القاعدة: اللي
+ * بيولّد رقم سند واللي بيصدّره بياخدوا المعرّف من هنا، ومفيش مفتاح بيتكتب بلاحقة فاضية تاني.
+ */
+export function voucherCompanyId(): string {
+  return activeCompanyId() ?? "device";
+}
+
 /** The branch on screen right now. */
 export function activeBranchId(): string | null {
   return sessionUser ? (readStored(sessionUser)?.branch_id ?? null) : null;

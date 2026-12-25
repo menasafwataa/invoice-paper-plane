@@ -34,7 +34,7 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import type { Payment } from "@/lib/types";
 import { assignVoucherNumbers, voucherNumberOf } from "@/lib/voucher-numbers";
-import { activeCompanyId } from "@/lib/scope";
+import { activeCompanyId, voucherCompanyId } from "@/lib/scope";
 
 import { t } from "@/lib/i18n";
 import { isLocalOnly } from "@/lib/local-only";
@@ -262,7 +262,7 @@ function PaymentsPageBody() {
    * مرة واحدة ويثبت في خزنته (`voucher-numbers.ts`)، وبيتحسب على **كل** سندات الشركة مش الشهر اللي
    * على الشاشة، عشان سند الشهر اللي فات ياخد رقمه بالتاريخ مش رقم جديد كل ما نفتح فترة.
    */
-  const companyId = activeCompanyId() ?? "device";
+  const companyId = voucherCompanyId();
   const voucherNumbers = useMemo(() => assignVoucherNumbers(companyId, allPayments), [companyId, allPayments]);
   const onPhone = useMemo(() => new Set(pendingPayments.map((p) => p.id)), [pendingPayments]);
 

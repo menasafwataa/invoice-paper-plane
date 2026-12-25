@@ -1,3 +1,4 @@
+import { voucherCompanyId } from "./scope";
 import { cairoDay } from "./cairo-time";
 import { supabase } from "@/integrations/supabase/client";
 import { remapIds, rowsWithoutId } from "./backup-remap";
@@ -390,7 +391,7 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
          * الأرقام في `voucher-numbers-v1:` بلاحقة فاضية، والشاشة بتقرا `voucher-numbers-v1:<company>`
          * — مخزنين، والرقم بيتولّد مرتين (RC-00002 في الملف مقابل RC-00004 على الشاشة).
          */
-        const store = assignVoucherNumbers(activeCompanyId() || (await lastUserId()) || "local", local as never);
+        const store = assignVoucherNumbers(voucherCompanyId(), local as never);
         return local.map((row) => ({
           ...row,
           number: (row["number"] as string | null | undefined) ?? voucherNumberOf(store, String(row["id"] ?? "")),
