@@ -264,22 +264,37 @@ function queueRowsFor(table: string, uid: string | undefined): unknown[] {
        * بعد الاسترجاع كأنه ما حصلش، والجرد المعتمد يرجع بكمية قديمة. الحساب هنا من نفس دالتين
        * الشاشات (`queuedTransferMovements` / `queuedCountMovements`) — مفيش حساب تاني للحركة.
        */
-      const transfers = queuedTransferMovements(writes).map((m, i) => ({
-        id: `q:transfer:${i}`,
-        product_id: m.productId,
-        warehouse_id: m.warehouseId ?? null,
-        qty: m.qty,
-        kind: m.source,
-        created_at: new Date().toISOString(),
-      }));
-      const counts = queuedCountMovements(writes).map((m, i) => ({
-        id: `q:count:${i}`,
-        product_id: m.productId,
-        warehouse_id: m.warehouseId ?? null,
-        qty: m.qty,
-        kind: m.source,
-        created_at: new Date().toISOString(),
-      }));
+      /**
+       * **الحركة المشتقة بتاخد وقت العملية نفسها، مش وقت التصدير** (٢٥ ديسمبر ٢٠٢٥/٢٠٢٦): القياس
+       * على vc295 طلّع حركة `q:count:0` بـ`created_at` = لحظة التصدير — حركة مخزون مالهاش وجود
+       * بتاريخها الحقيقي. `writes` فيها `createdAt` لكل عملية، فبناخده منها؛ ولو مش موجود،
+       * العملية ما تتكتبش بدل ما تتكتب بوقت غلط.
+       */
+      const atOf = (clientId: string | undefined): string | null => {
+        if (!clientId) return null;
+        const w = writes.find((x) => x.clientId === clientId);
+        return w ? new Date(w.createdAt).toISOString() : null;
+      };
+      const transfers = queuedTransferMovements(writes)
+        .map((m, i) => ({
+          id: `q:transfer:${i}`,
+          product_id: m.productId,
+          warehouse_id: m.warehouseId ?? null,
+          qty: m.qty,
+          kind: m.source,
+          created_at: m.createdAt ?? atOf(m.clientId),
+        }))
+        .filter((row) => row.created_at !== null);
+      const counts = queuedCountMovements(writes)
+        .map((m, i) => ({
+          id: `q:count:${i}`,
+          product_id: m.productId,
+          warehouse_id: m.warehouseId ?? null,
+          qty: m.qty,
+          kind: m.source,
+          created_at: m.createdAt ?? atOf(m.clientId),
+        }))
+        .filter((row) => row.created_at !== null);
       return [...written, ...transfers, ...counts];
     }
     if (table === "product_stock") {

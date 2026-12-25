@@ -25,6 +25,10 @@ export interface StockMovement {
   /** In base units: positive brings stock in, negative takes it out. */
   qty: number;
   source: StockSource;
+  /** وقت العملية نفسها (ISO) — بيتكتب في النسخة الاحتياطية بدل وقت التصدير. */
+  createdAt?: string;
+  /** معرّف الكتابة في الطابور اللي الحركة جاية منها. */
+  clientId?: string;
 }
 
 const key = (warehouse: string, product: string) => `${warehouse}:${product}`;
@@ -64,7 +68,14 @@ export function queuedTransferMovements(writes: QueuedWrite[]): StockMovement[] 
   return writes
     .filter((w): w is Extract<QueuedWrite, { op: "transfer" }> => w.op === "transfer")
     .sort((a, b) => a.createdAt - b.createdAt)
-    .flatMap((w) => transferStockMovements(w.args.from, w.args.to, w.args.productId, w.args.qty));
+    .flatMap((w) =>
+      transferStockMovements(w.args.from, w.args.to, w.args.productId, w.args.qty).map((m) => ({
+        ...m,
+        // وقت العملية نفسها — النسخة الاحتياطية كانت بتكتب وقت التصدير.
+        createdAt: new Date(w.createdAt).toISOString(),
+        clientId: w.clientId,
+      })),
+    );
 }
 
 /**
@@ -84,7 +95,16 @@ export function queuedCountMovements(writes: QueuedWrite[]): StockMovement[] {
       const before = Number(w.args.base ?? w.args.qty) || 0;
       const change = Math.round((after - before) * 1000) / 1000;
       if (change === 0) return [];
-      return [{ productId: w.args.id, warehouseId: w.args.warehouseId ?? null, qty: change, source: "count" as const }];
+      return [
+        {
+          productId: w.args.id,
+          warehouseId: w.args.warehouseId ?? null,
+          qty: change,
+          source: "count" as const,
+          createdAt: new Date(w.createdAt).toISOString(),
+          clientId: w.clientId,
+        },
+      ];
     });
 }
 
