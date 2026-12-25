@@ -828,16 +828,23 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
   // Every column, so a setting added later is not silently left out of his only backup. The PIN
   // hash is stripped: it is a way into the app, not data.
   const { data: settings, error: sErr } = await supabase.from("app_settings").select("*").maybeSingle();
-  if (sErr) {
-    const saved = await deviceRows("settings").catch(() => undefined);
-    if (saved) {
-      backup["app_settings"] = saved.map((r) => withoutSecrets(r as Record<string, unknown>));
-      device.push("app_settings");
-    } else {
-      missing.push("app_settings");
-    }
+  /**
+   * **الإعدادات بتتصدّر من الجهاز لو السيرفر ما رجّعهاش** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: نسخة
+   * كاملة ٢٦٤ سجل رجعت من غير تذييل ولا اسم شركة ولا مقاس ورق — لأن `app_settings` ما كانش في الملف
+   * أصلًا، و`_meta.missing = ["app_settings"]`).
+   *
+   * الكود كان بيسأل السيرفر، وبيقع على الجهاز **بس لو السيرفر رجّع خطأ**. في الوضع المحلي السيرفر
+   * بيرد بلا صفوف وبلا خطأ، فالإعدادات كانت بتضيع في صمت — والملف يقول «ناقص» بدل ما ياخدها من
+   * الجهاز. القاعدة: **لو السيرفر ما جابش صف، الجهاز هو المصدر** — والصف الفاضي بيتكتب فاضي.
+   */
+  const fromServer = !sErr && settings ? [settings as Record<string, unknown>] : undefined;
+  const fromDevice = fromServer ? undefined : await deviceRows("settings").catch(() => undefined);
+  const settingsRows = fromServer ?? (fromDevice && fromDevice.length ? (fromDevice as Record<string, unknown>[]) : undefined);
+  if (settingsRows) {
+    backup["app_settings"] = settingsRows.map((r) => withoutSecrets(r as Record<string, unknown>));
+    if (!fromServer) device.push("app_settings");
   } else {
-    backup["app_settings"] = settings ? [withoutSecrets(settings as Record<string, unknown>)] : [];
+    missing.push("app_settings");
   }
 
   for (const t of REFERENCE_TABLES) {

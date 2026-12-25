@@ -789,7 +789,18 @@ export async function reconcileListMarks(): Promise<void> {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const copy = await readSavedList<unknown>(list);
-        const rows = copy ? copy.length : 0;
+        /**
+         * **العدد اللي العلامة بتتكتب بيه = اللي الشاشة بترسمه** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع:
+         * القايمة ٢٠ والعلامة ١٩). المرآة لوحدها ناقصة صف الطابور، فأي شاشة تصدّق الرقم كحد أقصى
+         * تقص آخر مستند. الطابور بيتحسب مع المرآة هنا كمان، مش في الواجهة بس.
+         */
+        const markUser = storedUserId() ?? "";
+        const pendingRows = markUser
+          ? list === "invoices"
+            ? pendingAsInvoices(readQueue(markUser)).length
+            : pendingAsPayments(readWrites(markUser)).length
+          : 0;
+        const rows = (copy ? copy.length : 0) + pendingRows;
         /**
          * **رجوع** (٢٥ ديسمبر ٢٠٢٦، انحدار على vc313): كنت خليت القايمة الفاضية تتأكد كمان، وفي
          * الوضع المحلي مارك «مكتملة» على قايمة فاضية معناه إن الكويري يبطّل يجيب الجديد — والمرتجع
@@ -1860,6 +1871,12 @@ async function invoicesWithLinesSinceRows(fromIso: string | null): Promise<Invoi
     if (isOfflineNow()) {
       const rows = await fromDevice();
       if (rows) return rows;
+      /**
+       * **جهاز محلي فاضي = «مفيش»، مش خطأ** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: `/uncosted` بتقع بـ
+       * «حصل خطأ في الشاشة دي»). الشاشة كانت بتستقبل استثناء لما بنود الفواتير مش على الجهاز،
+       * والراوت بيعرض شاشة خطأ. في الوضع المحلي مفيش سيرفر يجيب منها، والقايمة الفاضية هي الحقيقة.
+       */
+      if (isLocalOnly()) return [];
       // **باسم اللي ناقص، مش نص عام** (٢٠ ديسمبر ٢٠٢٦): الشاشة كانت تقول «الصفحة دي محتاجة نت»
       // واللي ناقص فعلًا بنود الفواتير. الاسم بيمكّن مينا يعرف ينزّل إيه بدل ما يفتكر إن البرنامج
       // عايز شبكة.
@@ -1878,10 +1895,13 @@ async function invoicesWithLinesSinceRows(fromIso: string | null): Promise<Invoi
       // نفس القاعدة: اللي على الجهاز أولى من رسالة «محتاجة نت».
       const fallback = await fromDevice();
       if (fallback) return fallback;
+      if (isLocalOnly()) return [];
       throw new NeedsConnectionError(MISSING_LINES);
     } catch (e) {
       const rows = await fromDevice();
       if (rows) return rows;
+      // نفس القاعدة في مسار الاستثناء: محلي فاضي = قايمة فاضية، مش شاشة خطأ.
+      if (isLocalOnly()) return [];
       throw e;
     }
 }
