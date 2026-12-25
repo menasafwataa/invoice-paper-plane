@@ -2824,9 +2824,18 @@ export async function invoiceFromCachedList(id: string): Promise<Invoice | undef
  * sent yet laid over the copy it saved, or the saved copy. Undefined when the phone has none.
  */
 async function deviceInvoice(id: string): Promise<Invoice | undefined> {
-  const saved =
-    (await readOfflineEntry<Invoice>(`invoice:${id}`)) ?? (await invoiceFromLinesMirror(id));
   const uid = await currentUserId();
+  /**
+   * **القراءة بنفس النطاق اللي الكتابة بتكتب بيه** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: `/invoice/<id>`
+   * لفاتورة ليها صف في `invoices:owner` بتقول «الفاتورة مش موجودة على الجهاز»).
+   *
+   * `rememberLocalInvoice` بتكتب `invoice:<id>` **بمعرّف المستخدم**، والقراءة هنا كانت من غير
+   * معرّف — يعني نطاق تاني. بنقرا بالنطاق الصح، وبنرجع للنطاق القديم لو مفيش معرّف.
+   */
+  const saved =
+    (uid ? await readOfflineEntry<Invoice>(`invoice:${id}`, uid).catch(() => undefined) : undefined) ??
+    (await readOfflineEntry<Invoice>(`invoice:${id}`)) ??
+    (await invoiceFromLinesMirror(id));
   if (!uid) return saved;
   const queue = readQueue(uid);
   // Made here and not sent: this is the invoice the person is looking at, so it opens from here.
