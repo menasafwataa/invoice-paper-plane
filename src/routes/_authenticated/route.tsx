@@ -5,6 +5,7 @@ import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tans
 import { forgetRoleOnDevice, roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
 import { forgetPermissionCache, refreshMyPermissions } from "@/lib/permissions-api";
 import { storedUserId } from "@/lib/auth-session";
+import { startLocalSession } from "@/lib/anon-entry";
 import { AnonymousNotice } from "@/components/app/AnonymousNotice";
 import { isDeviceOnlyAccount } from "@/lib/anon-notice";
 import { countPendingDocuments, usePendingQueue, usePendingWrites } from "@/lib/pending";
@@ -114,6 +115,27 @@ export const Route = createFileRoute("/_authenticated")({
           .catch(() => null),
         1000,
       ).catch(() => null);
+    }
+    if (!user) {
+      /**
+       * **الجهاز اللي اشتغل قبل كده ما يترميش على شاشة الدخول** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع:
+       * بروفايلات محلية بقت كلها تحوّل لـ/aut بعد النشر).
+       *
+       * البرنامج محلي بالكامل، ومفيش سبب إن جهاز عليه معرّف محلي (`local-device-id:v1`) أو مثبّت
+       * عليه الوضع المحلي يروح لشاشة الدخول لمجرد إن الجلسة ما اتقراتش في اللحظة دي. بنعيد الجلسة
+       * المحلية من نفس المعرّف الثابت، وبنكمّل — بدل ما نحبس المستخدم بره شغله.
+       */
+      const localDevice = (() => {
+        try {
+          return localStorage.getItem("local-device-id:v1") ?? null;
+        } catch {
+          return null;
+        }
+      })();
+      if (localDevice || isLocalOnly()) {
+        const local = startLocalSession();
+        user = { id: local.userId, email: "" } as User;
+      }
     }
     if (!user) {
       throw redirect({ to: "/auth", search: { redirect: location.href } });
