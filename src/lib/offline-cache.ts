@@ -1246,6 +1246,48 @@ async function readEntryAcrossScopes<T>(name: string, userId: string): Promise<T
   return undefined;
 }
 
+/**
+ * **الصف بيتلاقى بالمعرّف مهما كان السكوب** (٢٥ ديسمبر ٢٠٢٦، P0 من المراجع: تعديل أي فاتورة محفوظة
+ * «الفاتورة مش موجودة على الجهاز»، والفاتورة نفسها مش داخلة في كشف الحساب ولا مبيعات اليوم).
+ *
+ * المفتاح جواه السكوب (`ocache-v2:u:<user>:<scope>|<name>`)، والسكوب بيتغيّر بين الكتابة والقراءة
+ * (استرجاع بيكتب و`activeCompanyId()` لسه فاضي = `none`، وبعدين الشاشة بتقرا بسكوب الشركة). المعرّف
+ * نفسه فريد، فمش محتاج سكوب يحدده: **بنطابق آخر جزء من المفتاح (`|invoice:<id>`) في كل مفاتيح
+ * المستخدم**، ونرجّع أول صف فيه بيانات.
+ */
+async function readEntryByIdAnyScope<T>(name: string, userId: string): Promise<T | undefined> {
+  const suffix = `|${name}`;
+  const db = await openDb();
+  if (db) {
+    const keys = await entryKeys(db, `${VERSION}:u:${userId}:`);
+    const hit = keys.find((k) => k.endsWith(suffix));
+    if (hit) {
+      const entry = await entryGet(db, hit);
+      const data = entry && "data" in entry ? entry.data : undefined;
+      if (data !== undefined) {
+        void writeOfflineEntryOnly(userId, name, { data, savedAt: Date.now() }).catch(() => undefined);
+        return data as T;
+      }
+    }
+    return undefined;
+  }
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith(`${VERSION}:u:${userId}:`) || !k.endsWith(suffix)) continue;
+      const snap = JSON.parse(localStorage.getItem(k) ?? "{}") as Record<string, { data?: unknown } | undefined>;
+      const data = snap?.[name]?.data;
+      if (data !== undefined) {
+        void writeOfflineEntryOnly(userId, name, { data, savedAt: Date.now() }).catch(() => undefined);
+        return data as T;
+      }
+    }
+  } catch {
+    /* التخزين مش متاح */
+  }
+  return undefined;
+}
+
 export async function readOfflineEntry<T = unknown>(
   key: string,
   userId: string | null = null,
@@ -1258,7 +1300,14 @@ export async function readOfflineEntry<T = unknown>(
   const uid = userId ?? storedUserId() ?? (await lastUser());
   const direct = (await read(uid))[key]?.data as T | undefined;
   if (direct !== undefined) return direct;
-  return readEntryAcrossScopes<T>(key, uid).catch(() => undefined);
+  const viaScope = await readEntryAcrossScopes<T>(key, uid).catch(() => undefined);
+  if (viaScope !== undefined) return viaScope;
+  /**
+   * **المستندات بالمعرّف: مطابقة آخر المفتاح** — الفاتورة والسند بيتكتبوا بمفتاح فيهم السكوب،
+   * والقراءة بتيجي بسكوب تاني. المعرّف فريد، فمطابقة الجزء الأخير بتحل الحالة مهما كان السكوب.
+   */
+  if (key.startsWith("invoice:")) return readEntryByIdAnyScope<T>(key, uid).catch(() => undefined);
+  return undefined;
 }
 
 /* ---- invoice lines kept for the reports and profits screens ---- */

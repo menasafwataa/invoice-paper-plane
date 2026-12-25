@@ -39,3 +39,17 @@ describe("صف مكتوب بسكوب none قبل ما الشركة تتحدد", 
     expect(row?.id).toBe("zzz");
   });
 });
+
+describe("فاتورة مكتوبة بسكوب مختلف تمامًا", () => {
+  it("بتتلاقى بالمعرّف مهما كان السكوب اللي في المفتاح", async () => {
+    // السكوب الحالي شركة، والصف مكتوب تحت شركة تانية (أو none) — المعرّف هو الحكم.
+    localStorage.setItem("scope-v1:u-scope-fallback", JSON.stringify({ company_id: "local-company-now" }));
+    localStorage.setItem(
+      `ocache-v2:u:${USER}:local-company-old`,
+      JSON.stringify({ "invoice:id-42": { data: { id: "id-42", total: 400 }, savedAt: Date.now() } }),
+    );
+    const row = await readOfflineEntry<{ id: string; total: number }>("invoice:id-42", USER);
+    expect(row?.id).toBe("id-42");
+    expect(row?.total).toBe(400);
+  });
+});

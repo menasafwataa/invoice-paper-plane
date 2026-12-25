@@ -2771,10 +2771,20 @@ export function invoiceFromQueued(q: QueuedInvoice): Invoice {
 export async function invoiceFromCachedList(id: string): Promise<Invoice | undefined> {
   const uid = await currentUserId();
   if (!uid) return undefined;
+  /**
+   * **الطابور الأول، وبالبنود** (٢٥ ديسمبر ٢٠٢٦، P0: «تعديل» بيقول «الفاتورة مش موجودة على الجهاز»
+   * لفاتورة اتعملت في نفس الجلسة). الشاشة كانت بتاخد صف القايمة **بلا بنوده**، وشاشة التعديل بترفض
+   * صف بلا بنود — فالصف موجود والرسالة بتقول مش موجود.
+   */
+  const queue = readQueue(uid);
+  const queued = queue.find((q) => q.localId === id && q.kind !== "update" && !q.invoiceSent);
+  if (queued) return invoiceFromQueued(queued);
+  const items = (await readOfflineEntry<Array<Record<string, unknown>>>("invoice_items", uid).catch(() => undefined)) ?? [];
+  const mine = items.filter((row) => row["invoice_id"] === id);
   for (const name of ["invoices", "invoices_full"]) {
     const list = await readOfflineEntry<Invoice[]>(name, uid).catch(() => undefined);
     const hit = list?.find((row) => row?.id === id);
-    if (hit) return hit;
+    if (hit) return { ...hit, invoice_items: mine } as Invoice;
   }
   return undefined;
 }
