@@ -1910,7 +1910,14 @@ function NewInvoice() {
      * فرع «صنف واحد بالاسم» بيقرا `pickQty` من الحالة (اللي لسه ما اتعمّلتش) فبيحسبها صفر ويكتب ١
      * فوق اللي المستخدم كاتبه. الـref هو اللي بيتحدّث مع كل حرف، فالحكم عليه.
      */
-    const qtyTyped = pickQtyRef.current !== "" ? pickQtyRef.current : pickQty;
+    /**
+     * **الرقم من الخانة نفسها لحظة الدوس** (٢٥ ديسمبر ٢٠٢٦، «ضيف» بتضيع بنمط متناوب): الحالة
+     * والـref الاتنين ممكن يتأخروا عن اللي مكتوب قدام المستخدم — أي إعادة رسم بتكتب «1» في الخانة
+     * (زرار المنتج بيعمل focus+select للكمية) بتغلب القيمة المكتوبة، فدوسة بتضيع واللي بعدها بتنجح.
+     * القيمة المقروءة من عنصر الإدخال هي الحقيقة الوحيدة اللي مفيش بينها وبين المستخدم وسيط.
+     */
+    const qtyDom = Number((qtyRef.current as HTMLInputElement | null)?.value ?? "");
+    const qtyTyped = Number.isFinite(qtyDom) && qtyDom > 0 ? String(qtyDom) : pickQtyRef.current !== "" ? pickQtyRef.current : pickQty;
     const priceTyped = pickPriceRef.current !== "" ? pickPriceRef.current : pickPrice;
     if (!name) return;
     // A name typed a letter short of an item he already has is that item. «شا» next to «شاي
