@@ -5,7 +5,7 @@ import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { writeOrQueue } from "./write-queue";
 import { storedUserId } from "./auth-session";
-import { roleOnDevice } from "./rep-scope";
+import { roleOnDevice, scopeKey } from "./rep-scope";
 import { yieldToUi } from "./sync-scheduler";
 
 /** What the screens keep in the query cache about invoices, and how to keep it right after a delete. */
@@ -423,7 +423,17 @@ async function flushOnce(): Promise<void> {
      * منها في `invoicesFirstPageQuery`، فممنوع أي كتابة فيه من هنا. `invoices_full` اتشال (مفيش
      * شاشة بتقرا منه).
      */
-    for (const listName of ["invoices", "invoices_recent"]) {
+    for (const listBase of ["invoices", "invoices_recent"] as const) {
+      /**
+       * **الكتابة على نفس الاسم اللي الـpersister بيكتب عليه** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc365:
+       * `invoices` = ١ صف و`invoices:owner` = ٢، والقايمة بتعرض ١).
+       *
+       * الـpersister بيسمّي القايمة `invoices:<scope>` (من مفتاح الاستعلام `["invoices", scope]`)،
+       * والـflush كان بيكتب الاسم **المجرّد** `invoices` — فبقى فيه كاتبان ومساحتان: واحد بيبني
+       * قايمة من صف واحد (الطابور) ويكتبها على المجرّد، والتاني بيكتب القايمة الحقيقية على المقيّد.
+       * الشاشة كانت بتقرا المجرّد ⇒ صف واحد. دلوقتي الاسم واحد: `invoices:<scope>`.
+       */
+      const listName = `${listBase}:${scopeKey()}`;
       const listCopy = await readOfflineEntry<Invoice[]>(listName, userId).catch(() => undefined);
       const base = Array.isArray(listCopy) ? listCopy : [];
       const ids = new Set(fresh.map((r) => r.id));
@@ -435,7 +445,11 @@ async function flushOnce(): Promise<void> {
        * الموجود، ده مش حذف — ده قراءة فشلت. منكتبش.
        */
       if (merged.length < base.length) continue;
-      await writeOfflineEntry(userId, listName, { data: merged, savedAt: Date.now(), queryKey: [listName] } as never);
+      await writeOfflineEntry(userId, listName, {
+        data: merged,
+        savedAt: Date.now(),
+        queryKey: [listBase, scopeKey()],
+      } as never);
       await yieldToUi();
     }
     const map = pendingListRows.get(userId);

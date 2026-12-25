@@ -1026,7 +1026,18 @@ export function downloadInvoicesInBackground(uid: string, onlyMine: string | nul
  * بتوحيد المعرّف ومفتاح الحفظ. القايمة والعدّادات والرئيسية وصفحة الفاتورة كلهم بيقروا من هنا.
  */
 export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
-  const local = uid ? await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined) : undefined;
+  /**
+   * **القايمة بتتقرا من الاسم اللي بتتكتب بيه** (٢٦ ديسمبر ٢٠٢٦): الـpersister والـflush بيكتبوا
+   * `invoices:<scope>`؛ القراءة كانت من المجرّد `invoices` (صف واحد من الطابور). المقيّد الأول،
+   * والمجرّد احتياطي لأجهزة قديمة.
+   */
+  const scoped = uid ? await readOfflineEntry<Invoice[]>(`invoices:${scopeKey()}`, uid).catch(() => undefined) : undefined;
+  const bare = Array.isArray(scoped) && scoped.length > 0
+    ? scoped
+    : uid
+      ? await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined)
+      : undefined;
+  const local = bare;
   const rows = Array.isArray(local) ? local : [];
   if (!uid) return rows;
   let queued: Invoice[] = [];
