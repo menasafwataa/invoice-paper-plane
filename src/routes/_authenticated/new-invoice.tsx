@@ -3427,14 +3427,27 @@ function NewInvoice() {
       // here never undoes the saved invoice: it only leaves the order marked as still waiting.
       orderTrace("save:order", { order, editing, invoiceId: inv.id, uid: storedUserId() });
       if (order && !editing) {
-        // الطلبية اللي لسه في الطابور مالهاش صف على السيرفر: بتتعلم «تمت» على الجهاز كمان.
+        /**
+         * **الخريطة بتتكتب الأول** (٢٥ ديسمبر ٢٠٢٦، vc289): كانت بتتكتب بعد `markQueuedOrderInvoiced`
+         * و`markOrderInvoicedOnDevice`، وأي واحدة فيهم لو رمت استثناء (الشركة المحلية مالهاش سيرفر)
+         * الخريطة ما كانتش تتكتب أبدًا ⇒ الطلبية تفضل «مفتوحة» للأبد والزرار يفضل يظهر — ودوسة تانية
+         * = فاتورة مكررة. الحالة اللي الشاشة بتقراها بتتكتب الأول، والباقي بعدها في try/catch.
+         */
         const queuedUidForOrder = storedUserId();
-        if (queuedUidForOrder) markQueuedOrderInvoiced(queuedUidForOrder, order, inv.id);
-        // **وعلى الجهاز كمان** (٢٥ ديسمبر ٢٠٢٦، vc283): الطلبية اللي خلصت من الطابور (اتبعتت أو
-        // الشركة محلية) مكانت بتفضل «مفتوحة» للأبد، والزرار يفضل يظهر — ودوسة تانية = فاتورة مكررة.
-        void markOrderInvoicedOnDevice(order, inv.id).then(() => qc.invalidateQueries({ queryKey: ["orders"] }));
-        // الخريطة اللي مالهاش علاقة بنسخة الطلبية اللي هتتقرا — دي اللي بتخلي الحالة «تمت» على الشاشة.
         if (queuedUidForOrder) markOrderDoneOnDevice(queuedUidForOrder, order, inv.id);
+        try {
+          // الطلبية اللي لسه في الطابور مالهاش صف على السيرفر: بتتعلم «تمت» على الجهاز كمان.
+          if (queuedUidForOrder) markQueuedOrderInvoiced(queuedUidForOrder, order, inv.id);
+        } catch (e) {
+          logBoundaryError(e, `order-queued-done:${order}`);
+        }
+        try {
+          // **وعلى الجهاز كمان** (٢٥ ديسمبر ٢٠٢٦، vc283): الطلبية اللي خلصت من الطابور (اتبعتت أو
+          // الشركة محلية) مكانت بتفضل «مفتوحة» للأبد، والزرار يفضل يظهر — ودوسة تانية = فاتورة مكررة.
+          void markOrderInvoicedOnDevice(order, inv.id).then(() => qc.invalidateQueries({ queryKey: ["orders"] }));
+        } catch (e) {
+          logBoundaryError(e, `order-device-done:${order}`);
+        }
         // The invoice is saved already: the order is told in the background, and a failure says so
         // without holding the screen.
         void markOrderInvoiced(order, inv.id)
