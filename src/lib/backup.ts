@@ -1155,7 +1155,12 @@ export async function buildDeviceBackup(
     done += 1;
     onProgress?.({ table: t, rows: rows?.length ?? 0, tablesDone: done, tablesTotal: total });
   }
-  const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings").catch(() => undefined);
+  /**
+   * **الإعدادات بمفتاح المستخدم** (٢٥ ديسمبر ٢٠٢٦، vc287): `readOfflineEntry` من غير معرّف مستخدم
+   * بتقرا نطاق تاني (فاضي)، فـ`app_settings` كانت تطلع «ناقصة» في كل نسخة والملف يقول
+   * `complete: false` رغم إن الإعدادات على الجهاز.
+   */
+  const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", (await lastUserId()) ?? undefined).catch(() => undefined);
   const settingsRows = Array.isArray(saved) ? saved : saved ? [saved] : [];
   if (settingsRows.length) backup["app_settings"] = settingsRows.map((r) => withoutSecrets(r as Record<string, unknown>));
   else missing.push("app_settings");
@@ -1285,7 +1290,12 @@ export async function deviceBackupCoverage(): Promise<{ missing: string[]; serve
     if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
     else serverOnly.push(t);
   }
-  const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings").catch(() => undefined);
+  /**
+   * **الإعدادات بمفتاح المستخدم** (٢٥ ديسمبر ٢٠٢٦، vc287): `readOfflineEntry` من غير معرّف مستخدم
+   * بتقرا نطاق تاني (فاضي)، فـ`app_settings` كانت تطلع «ناقصة» في كل نسخة والملف يقول
+   * `complete: false` رغم إن الإعدادات على الجهاز.
+   */
+  const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", (await lastUserId()) ?? undefined).catch(() => undefined);
   const settingsRows = Array.isArray(saved) ? saved : saved ? [saved] : [];
   if (settingsRows.length === 0) missing.push("app_settings");
   return { missing, serverOnly };
