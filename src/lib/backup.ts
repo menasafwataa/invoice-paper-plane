@@ -442,9 +442,17 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
      * الحركة تقول «مفيش حركات» بعد أي استرجاع. بنقرا البنود من مفتاحها لو الفواتير مش شايلاها.
      */
     const embedded = invoices.some((inv) => Array.isArray(inv["invoice_items"]) && (inv["invoice_items"] as unknown[]).length > 0);
+    /**
+     * **البنود من الطابور كمان** (٢٥ ديسمبر ٢٠٢٦، vc287): على جهاز محلي، الفاتورة بتتحفظ في الطابور
+     * وميرور البنود على الجهاز بيبقى فاضي — فاشتقاق الحركة كان بيرجع [] و`stock_movements` تطلع
+     * «ناقصة» في الملف، والصنف يتكتب `qty: 0` بدل ٣ اللي على الشاشة. البنود بتتقرا من نفس مصدر
+     * الفواتير: المحفوظ + الطابور.
+     */
     const lines = embedded
       ? undefined
-      : ((await savedRowsRaw("invoice_items", uid).catch(() => undefined)) as Array<Record<string, unknown>> | undefined);
+      : ((mergeRows("invoice_items", await savedRowsRaw("invoice_items", uid).catch(() => undefined), uid) ?? []) as Array<
+          Record<string, unknown>
+        >);
     const out = deriveInvoiceMovements(invoices, lines as never);
     if (out.length) return out;
   }
