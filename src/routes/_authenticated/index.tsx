@@ -586,11 +586,8 @@ function Home() {
           )}
         </p>
       )}
-      {!homeMissing({ invoicesMissing, partiesMissing }) && invoicesCopyAt ? (
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          {t("أرقام من نسخة محفوظة — {at}", { at: formatDateTime(new Date(invoicesCopyAt).toISOString()) })}
-        </p>
-      ) : null}
+      {/* شريط «الأرقام من نسخة محفوظة» اتشال (٢٥ ديسمبر ٢٠٢٦): مينا طلب إن أي شريط اتصال/مزامنة
+          يختفي — وفي برنامج محلي مفيش «نسخة محفوظة» أصلًا، دي أرقام الجهاز نفسه. */}
 
       {stockAlertTotal(stockCounts) > 0 && (
         <Link
