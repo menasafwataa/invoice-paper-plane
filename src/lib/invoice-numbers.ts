@@ -16,6 +16,24 @@ export interface NumberBlock {
 }
 
 const KEY = (userId: string) => `inumbers-v1:${userId}`;
+
+/**
+ * **تتبع الترقيم** (`?trace=number`) — مينا: «الرقم بيتكرر بعد الحذف».
+ *
+ * بيسجّل كل رقم بيتصدر: من فين (بلوك السيرفر / السلسلة المحلية)، والعدّاد والأرضية قبل وبعد،
+ * ومفتاح التخزين. الكونسول: `__numberTrace`.
+ */
+const numberTraceOn =
+  typeof window !== "undefined" && typeof window.location !== "undefined" && /[?&]trace=number\b/.test(window.location.search);
+
+export function numberTrace(step: string, data: Record<string, unknown>): void {
+  if (!numberTraceOn) return;
+  const w = window as unknown as { __numberTrace?: unknown[] };
+  const row = { step, at: new Date().toISOString(), ...data };
+  w.__numberTrace = [...(w.__numberTrace ?? []), row];
+  // eslint-disable-next-line no-console
+  console.log("[number]", step, data);
+}
 /**
  * A block is this big, and a new one is asked for when fewer than REFILL_BELOW numbers are left.
  *
@@ -99,11 +117,25 @@ export function takeInvoiceNumber(userId: string, type: InvoiceType, repCode?: s
    * دلوقتي: الجهاز بيدّي رقم من سلسلة محلية بتزيد على الجهاز (`L-CS-00001`) — **البادئة `L`** عشان
    * ما تتلخبطش أبدًا مع أرقام السيرفر لو البلوك وصل بعدين.
    */
-  if (!first) return takeLocalNumber(userId, type);
-  const seq = first.next;
-  const rest = first.next >= first.last ? blocks.slice(1) : [{ next: first.next + 1, last: first.last }, ...blocks.slice(1)];
+  if (!first) {
+    const n = takeLocalNumber(userId, type);
+    numberTrace("take:local", { type, number: n, key: LOCAL_KEY(userId), floor: numberFloor(userId), local: readLocal(userId) });
+    return n;
+  }
+  // **الأرضية على مسار البلوك كمان**: رقم من بلوك السيرفر بيتكتب في الأرضية، فأي إصدار محلي بعده
+  // ما ينزلش تحتيه.
+  const floor = numberFloor(userId);
+  const seq = Math.max(first.next, floor + 1);
+  if (seq > first.last) {
+    // البلوك خلص قبل الرقم المطلوب: بنكمّل من السلسلة المحلية (اللي بتحترم الأرضية).
+    return takeLocalNumber(userId, type);
+  }
+  const rest = seq >= first.last ? blocks.slice(1) : [{ next: seq + 1, last: first.last }, ...blocks.slice(1)];
   writeBlocks(userId, rest);
-  return formatInvoiceNumber(type, seq, repCode);
+  bumpFloor(userId, type, seq);
+  const out = formatInvoiceNumber(type, seq, repCode);
+  numberTrace("take:block", { type, number: out, seq, blockNext: first.next, blockLast: first.last, floor: numberFloor(userId) });
+  return out;
 }
 
 /**
@@ -122,6 +154,45 @@ function readLocal(userId: string): Record<string, number> {
   }
 }
 
+/**
+ * **أرضية الأرقام: الرقم ما ينقصش أبدًا** (٢٥ ديسمبر ٢٠٢٦، vc287 — طلب مينا).
+ *
+ * المراجع شاف مرتجع ماخد 00024، اتمسح، والفاتورة اللي بعده خدت 00024 تاني. القاعدة: العدّاد بيمشي
+ * لقدام بس. الأرضية دي بتتكتب مع كل رقم بيتصدر (محلي أو من بلوك السيرفر)، والإصدار الجاي بياخد
+ * `max(الأرضية, العدّاد المحلي) + 1` — فحذف آخر مستند ما بيرجّعش الرقم.
+ */
+const FLOOR_KEY = (userId: string) => `inumbers-floor-v1:${userId}`;
+
+function readFloor(userId: string): Record<string, number> {
+  try {
+    const raw = store()?.getItem(FLOOR_KEY(userId));
+    const v = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    return v && typeof v === "object" ? v : {};
+  } catch {
+    return {};
+  }
+}
+
+/** أعلى رقم اتاخد لنوع المستند ده (أو لأي نوع، لو `__seq`). */
+export function numberFloor(userId: string, type?: InvoiceType): number {
+  const floor = readFloor(userId);
+  const all = Object.values(floor).map((v) => Number(v) || 0);
+  if (!type) return Math.max(0, ...all, Number(floor["__seq"]) || 0);
+  return Math.max(Number(floor[type]) || 0, Number(floor["__seq"]) || 0);
+}
+
+function bumpFloor(userId: string, type: InvoiceType, seq: number): void {
+  if (!Number.isFinite(seq) || seq <= 0) return;
+  const floor = readFloor(userId);
+  floor[type] = Math.max(Number(floor[type]) || 0, seq);
+  floor["__seq"] = Math.max(Number(floor["__seq"]) || 0, seq);
+  try {
+    store()?.setItem(FLOOR_KEY(userId), JSON.stringify(floor));
+  } catch {
+    /* التخزين رفض: الأرضية هتتعوّض من العدّاد المحلي */
+  }
+}
+
 function takeLocalNumber(userId: string, type: InvoiceType): string {
   const counters = readLocal(userId);
   /**
@@ -130,10 +201,16 @@ function takeLocalNumber(userId: string, type: InvoiceType): string {
    * طلعوا «00001» في نفس اليوم. العدّاد بقى واحد، وبيبدأ من أكبر رقم اتاخد قبل كده عشان ما يرجعش
    * لورا على جهاز فيه أرقام قديمة.
    */
-  const previous = Math.max(Number(counters["__seq"]) || 0, ...Object.entries(counters).map(([k, v]) => (k === "__seq" ? 0 : Number(v) || 0)));
+  const previous = Math.max(
+    Number(counters["__seq"]) || 0,
+    ...Object.entries(counters).map(([k, v]) => (k === "__seq" ? 0 : Number(v) || 0)),
+    // الأرضية: الرقم اللي اتصدر قبل كده ما بيرجعش تاني حتى لو المستند اتمسح.
+    numberFloor(userId),
+  );
   const next = previous + 1;
   counters["__seq"] = next;
   counters[type] = next;
+  bumpFloor(userId, type, next);
   try {
     store()?.setItem(LOCAL_KEY(userId), JSON.stringify(counters));
   } catch {
