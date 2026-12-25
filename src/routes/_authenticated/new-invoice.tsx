@@ -3555,7 +3555,10 @@ function NewInvoice() {
         try {
           // **مكانش جوه try** (٢٥ ديسمبر ٢٠٢٦): لو رمت استثناء متزامن، `saveInner` يرفض بعد ما
           // الفاتورة اتحفظت — الشاشة تفضل «بتحفظ» والطلبية تفضل مفتوحة. دلوقتي بتتسجل في الترايس.
-          if (queuedUidForOrder) markOrderDoneOnDevice(queuedUidForOrder, order, inv.id);
+          // **حتى من غير مستخدم** (٢٥ ديسمبر ٢٠٢٦): في الوضع المحلي `storedUserId()` بترجع `null`،
+          // والشرط ده كان بيمنع الكتابة ⇒ الطلبية تفضل «مفتوحة» بعد ما بقت فاتورة. الدالة بتستخدم
+          // مفتاح `local` لما مفيش مستخدم، فالشرط اتشال.
+          markOrderDoneOnDevice(queuedUidForOrder ?? "", order, inv.id);
         } catch (e) {
           const err = e as { message?: string };
           orderTrace("save:error", { where: "markOrderDoneOnDevice", message: String(err?.message ?? e) });

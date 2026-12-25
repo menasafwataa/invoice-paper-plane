@@ -14,6 +14,15 @@ import type { Order } from "./types";
  */
 const KEY = (uid: string) => `order-done-v1:${uid}`;
 
+/**
+ * **الخريطة بتتكتب حتى لو مفيش مستخدم** (٢٥ ديسمبر ٢٠٢٦): في الوضع المحلي `storedUserId()` بترجع
+ * `null`، و`markOrderDoneOnDevice` كانت بترجع من غير ما تكتب. النتيجة: الطلبية تتحول فاتورة وتفضل
+ * «مفتوحة» للأبد، والزرار يفضل ظاهر، ودوسة تانية = فاتورة مكررة. دلوقتي مفتاح واحد ثابت للجهاز
+ * (`local`) بيتكتب ويتقرا بيه، فالحالة متسجلة حتى من غير مستخدم.
+ */
+export const LOCAL_ORDER_UID = "local";
+export const orderDoneKeyOf = (uid: string | null | undefined): string => KEY(uid || LOCAL_ORDER_UID);
+
 /** **مفتاح التخزين بالحرف** — بيتطبع في التتبع عشان المراجع يقراه من المتصفح مباشرة. */
 export const orderDoneKey = (uid: string): string => KEY(uid);
 
@@ -23,15 +32,37 @@ export const orderDoneKey = (uid: string): string => KEY(uid);
  * بيسجّل: لحظة الحفظ، هل `markOrderInvoicedOnDevice` اتندت وبإيه، إيه اللي في الخريطة بعد الكتابة،
  * وإيه اللي `ordersForScreen` شافته وقت الرسم. الكونسول: `__orderTrace` · والمفتاح في `key`.
  */
-const traceOn =
-  typeof window !== "undefined" && typeof window.location !== "undefined" && /[?&]trace=order\b/.test(window.location.search);
+/**
+ * **التتبع بيتقاس وقت كل نداء، مش وقت تحميل الملف** (٢٥ ديسمبر ٢٠٢٦): كان `traceOn` ثابت بيتحسب مرة
+ * واحدة أول ما الملف يتحمّل. المراجع بيفتح البرنامج من غير `?trace=order` وبيدخل الشاشة بعدها، فالملف
+ * اتحمّل والشرط `false` وفضل `false` للأبد — والسجل طلع `[]` على vc299 بعد ما كان فيه مداخل على vc297.
+ * دلوقتي: الشرط بيتقاس كل نداء، وأول ما يتشاف مرة بيتحفظ في الجهاز عشان التنقّل جوه البرنامج يكمّله.
+ */
+const TRACE_FLAG = "order-trace-on";
+
+function traceEnabled(): boolean {
+  if (typeof window === "undefined" || typeof window.location === "undefined") return false;
+  try {
+    if (/[?&]trace=order\b/.test(window.location.search)) {
+      localStorage.setItem(TRACE_FLAG, "1");
+      return true;
+    }
+  } catch {
+    return /[?&]trace=order\b/.test(window.location.search);
+  }
+  try {
+    return localStorage.getItem(TRACE_FLAG) === "1";
+  } catch {
+    return false;
+  }
+}
 
 type OrderTraceRow = { step: string; at: string; data: Record<string, unknown> };
 
 const TRACE_KEY = "order-trace-v1";
 
 export function orderTrace(step: string, data: Record<string, unknown> = {}): void {
-  if (!traceOn) return;
+  if (!traceEnabled()) return;
   const w = window as unknown as { __orderTrace?: OrderTraceRow[] };
   /**
    * **السجل بيتقرا من الجهاز أول مرة** (٢٥ ديسمبر ٢٠٢٦): `w.__orderTrace` بيبدأ `undefined` بعد كل
@@ -65,7 +96,7 @@ export function orderTrace(step: string, data: Record<string, unknown> = {}): vo
 
 /** السجل المحفوظ من الجلسة اللي فاتت، عشان `?trace=order` يوريه من أول مرة. */
 export function orderTraceFromDevice(): OrderTraceRow[] {
-  if (!traceOn || typeof localStorage === "undefined") return [];
+  if (!traceEnabled() || typeof localStorage === "undefined") return [];
   try {
     const raw = localStorage.getItem(TRACE_KEY);
     const rows = raw ? (JSON.parse(raw) as OrderTraceRow[]) : [];
@@ -79,9 +110,9 @@ export function orderTraceFromDevice(): OrderTraceRow[] {
 }
 
 function read(uid: string): Record<string, string> {
-  if (!uid || typeof localStorage === "undefined") return {};
+  if (typeof localStorage === "undefined") return {};
   try {
-    const raw = localStorage.getItem(KEY(uid));
+    const raw = localStorage.getItem(orderDoneKeyOf(uid));
     const parsed = raw ? JSON.parse(raw) : {};
     return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
   } catch {
@@ -91,15 +122,15 @@ function read(uid: string): Record<string, string> {
 
 /** الطلبية بقت فاتورة `invoiceId` — يتكتب على الجهاز فورًا. */
 export function markOrderDoneOnDevice(uid: string, orderId: string, invoiceId: string): void {
-  orderTrace("mark:called", { uid, orderId, invoiceId, key: uid ? KEY(uid) : null, skipped: !uid || !orderId || !invoiceId });
-  if (!uid || !orderId || !invoiceId) return;
+  orderTrace("mark:called", { uid, orderId, invoiceId, key: orderDoneKeyOf(uid), skipped: !orderId || !invoiceId });
+  if (!orderId || !invoiceId) return;
   try {
     const map = read(uid);
     map[orderId] = invoiceId;
-    localStorage.setItem(KEY(uid), JSON.stringify(map));
-    orderTrace("mark:written", { key: KEY(uid), map, raw: localStorage.getItem(KEY(uid)) });
+    localStorage.setItem(orderDoneKeyOf(uid), JSON.stringify(map));
+    orderTrace("mark:written", { key: orderDoneKeyOf(uid), map, raw: localStorage.getItem(orderDoneKeyOf(uid)) });
   } catch (e) {
-    orderTrace("mark:failed", { key: KEY(uid), error: String((e as Error)?.message ?? e) });
+    orderTrace("mark:failed", { key: orderDoneKeyOf(uid), error: String((e as Error)?.message ?? e) });
     // التخزين مقفول: مفيش حاجة تتكتب، والصف هيفضل مفتوح — والسيرفر بيعلمه لو موجود.
   }
 }
@@ -111,15 +142,14 @@ export function invoiceOfOrderOnDevice(uid: string, orderId: string): string | n
 
 /** تلبيس الحالة على الصفوف اللي جاية من أي مصدر. صف ليه `invoice_id` من الأصل بيفضل زي ما هو. */
 export function applyOrderDone<T extends Pick<Order, "id" | "status"> & { invoice_id?: string | null }>(rows: readonly T[], uid: string | null): T[] {
-  const map = uid ? read(uid) : {};
+  const map = read(uid);
   orderTrace("render:apply", {
     uid,
-    key: uid ? KEY(uid) : null,
+    key: orderDoneKeyOf(uid),
     mapKeys: Object.keys(map),
     rowIds: rows.map((r) => String(r.id ?? "")),
     alreadyDone: rows.filter((r) => !!r.invoice_id).map((r) => String(r.id ?? "")),
   });
-  if (!uid) return rows as T[];
   if (Object.keys(map).length === 0) return rows as T[];
   return rows.map((r) => {
     const inv = map[String(r.id ?? "")];
