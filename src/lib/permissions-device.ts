@@ -93,7 +93,19 @@ export function permissionDefault(role: Role, key: string): boolean {
   if (role === "owner") return true;
   // المندوب: الموردين وتكلفة الشراء وفواتير الشراء مقفولين. المدير مفتوح له كل حاجة (قرار مينا
   // ٢٤ ديسمبر: ما نقفلش المدير، ممكن نكسر شغل شركة كاملة بيه).
-  if (role === "rep" && (key === "suppliers" || key === "purchase_cost" || key === "purchase_invoices")) return false;
+  /**
+   * **فواتير المناديب التانيين مقفولة كمان** (٢٥ ديسمبر ٢٠٢٦): قاعدة مينا «المندوب يشوف فواتيره هو
+   * وتقاريره هو بس». المفتاح كان مفتوح افتراضيًا، فالسيرفر كان بيبعت للمندوب فواتير كل المناديب
+   * والفلاتر على الجهاز بس هي اللي بتخفيهم. المفتاح بيفضل موجود، والمالك يفتحه لو عايز.
+   */
+  if (
+    role === "rep" &&
+    (key === "suppliers" ||
+      key === "purchase_cost" ||
+      key === "purchase_invoices" ||
+      key === "other_reps_invoices")
+  )
+    return false;
   return true;
 }
 

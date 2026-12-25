@@ -133,7 +133,16 @@ export function permissionLabel(key: string): string {
  */
 export function permissionDefault(role: Role, key: PermissionKey): boolean {
   if (role === "owner") return true;
-  if (role === "rep" && (key === "suppliers" || key === "purchase_cost" || key === "purchase_invoices")) return false;
+  // **فواتير المناديب التانيين مقفولة كمان** (٢٥ ديسمبر ٢٠٢٦، قاعدة مينا: «المندوب يشوف فواتيره هو
+  // وتقاريره هو بس»). نفس القاعدة في `permissions-device.ts` — الاتنين لازم يتغيّروا مع بعض.
+  if (
+    role === "rep" &&
+    (key === "suppliers" ||
+      key === "purchase_cost" ||
+      key === "purchase_invoices" ||
+      key === "other_reps_invoices")
+  )
+    return false;
   return true;
 }
 

@@ -68,11 +68,11 @@ describe("قايمة الصلاحيات", () => {
 
   it("الافتراضي زي permission_default: المندوب مقفول له الموردين والتكلفة وفواتير الشراء", () => {
     const closedForRep = PERMISSION_KEY_LIST.filter((k) => !permissionDefault("rep", k));
-    expect(closedForRep).toEqual(["suppliers", "purchase_cost", "purchase_invoices"]);
+    expect(closedForRep).toEqual(["suppliers", "purchase_cost", "other_reps_invoices", "purchase_invoices"]);
     expect(PERMISSION_KEY_LIST.every((k) => permissionDefault("owner", k))).toBe(true);
     expect(PERMISSION_KEY_LIST.every((k) => permissionDefault("manager", k))).toBe(true);
     // القاعدة نفسها بتقول نفس الكلام.
-    expect(DEFAULT_SQL).toMatch(/'suppliers',\s*'purchase_cost',\s*'purchase_invoices'[\s\S]{0,80}false/);
+    expect(DEFAULT_SQL).toMatch(/'suppliers',\s*'purchase_cost',\s*'purchase_invoices',\s*'other_reps_invoices'[\s\S]{0,80}false/);
     // والمالك مش بيتقفل في can().
     expect(ACTIVE_SQL).toMatch(/v_role = 'owner' THEN RETURN true/);
   });
