@@ -111,6 +111,12 @@ export function permissionDefault(role: Role, key: string): boolean {
     (key === "suppliers" ||
       key === "purchase_cost" ||
       key === "purchase_invoices" ||
+      /**
+       * **الأرباح مقفولة للمندوب افتراضيًا** (٢٥ ديسمبر ٢٠٢٦، مراجعة الصلاحيات: `profits.tsx` بتسأل
+       * المفتاح، والمفتاح كان بيرجع مسموح للمندوب — ١٧ من ٢١ — حتى مع `purchase_cost` مقفول. يعني
+       * المندوب يشوف الربح، ومنه التكلفة غير مباشرة. نفس قاعدة التكلفة وفواتير الشراء.
+       */
+      key === "profits" ||
       key === "other_reps_invoices")
   )
     return false;
