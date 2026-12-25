@@ -1330,6 +1330,20 @@ export const recentInvoicesQuery = () =>
         await withOfflineFallback(
           "invoices_recent",
           async () => {
+            /**
+             * **الرئيسية في الوضع المحلي من نفس قايمة الفواتير** (٢٥ ديسمبر ٢٠٢٦، قياس vc323: فاتورة
+             * 00017 آجل ٤٠٠/١٠٠ — كارت العميل «المستحق ٣٠٠» صح، والرئيسية «بيع اليوم ٠» و«أحدث
+             * الفواتير» آخرها 00015). الفرع ده كان بيروح للسيرفر، وهو فاضي في الوضع المحلي، فالقايمة
+             * تفضل قديمة. نفس المصدر (المحفوظ + الطابور) = نفس الصفوف.
+             */
+            const localUid = storedUserId();
+            if (localUid && isLocalOnly()) {
+              const local = (await readOfflineEntry<Invoice[]>("invoices", localUid).catch(() => undefined)) ?? [];
+              const merged = withPendingRows(local, pendingAsInvoices(readQueue(localUid)) as unknown as Invoice[]);
+              return [...merged]
+                .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
+                .slice(0, 6);
+            }
             const { data, error } = await supabase
               .from("invoices")
               .select("*")
