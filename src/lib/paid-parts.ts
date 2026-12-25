@@ -112,7 +112,13 @@ export function paidFromInput(input: {
    */
   if (input.cashMode) {
     if (input.touched === false) return total;
-    return typed < total - 0.004 ? typed : total;
+    /**
+     * **المبلغ اللي كتبه هو الحقيقة، حتى لو أكبر من الإجمالي** (٢٥ ديسمبر ٢٠٢٦). كان
+     * `typed < total ? typed : total` بيقص الزيادة في صمت: فاتورة ١٠ والعميل دفع ٥٠٠ كانت بتتحفظ
+     * مدفوع ١٠، والـ٤٩٠ بتختفي من الحساب كله. قرار مينا (١٠ ديسمبر ٢٠٢٦، ٢:٢١ م): المدفوع فلوس
+     * اتحصّلت، والزيادة بتتخصم من رصيد الطرف القديم — و`invoiceBalance` بيحسبها كـ`overpaid`.
+     */
+    return typed;
   }
   return typed;
 }
