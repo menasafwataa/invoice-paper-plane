@@ -150,12 +150,27 @@ function ReportsBody() {
    */
   const queuedPayments = usePendingPayments();
   const localPayments = useLocalPendingPayments();
+  /**
+   * **السند المحذوف مش في التقرير** (٢٥ ديسمبر ٢٠٢٦، vc284): «مدفوعات للموردين ٢,٢٠٠» والصح ٢٬٠٠٠ —
+   * ٤ سندات صرف تجربة (٤ × ٥٠) اتحذفوا وفضلوا محسوبين. الحذف بيتم في الطابور، والتقرير كان بيجمع
+   * القايمة + سندات الطابور من غير ما يطبّق الحذف. الطابور هو الحقيقة، والحذف بيتطبّق على كل قارئ.
+   */
+  // `writes` فوق في نفس الكومبوننت — بنعيد استخدامه، مش تعريف تاني.
+  const deletedPaymentIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const w of writes) {
+      if (w.op !== "payment_delete") continue;
+      const id = String((w.args as { id?: unknown }).id ?? "");
+      if (id) ids.add(id);
+    }
+    return ids;
+  }, [writes]);
   const payments = useMemo(() => {
-    const all = [...allPayments, ...queuedPayments, ...localPayments].filter(
-      (p, i, rows) => rows.findIndex((x) => x.id === p.id) === i,
-    );
+    const all = [...allPayments, ...queuedPayments, ...localPayments]
+      .filter((p, i, rows) => rows.findIndex((x) => x.id === p.id) === i)
+      .filter((p) => !deletedPaymentIds.has(String(p.id)));
     return filterByBranch(all, branchView);
-  }, [allPayments, queuedPayments, localPayments, branchView]);
+  }, [allPayments, queuedPayments, localPayments, branchView, deletedPaymentIds]);
   /**
    * «دلوقتي» بتتقري مرة عند فتح الشاشة، وده كمان بيخلي الحدود (اليوم/الشهر) ثابتة والشاشة مفتوحة.
    */

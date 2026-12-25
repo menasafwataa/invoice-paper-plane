@@ -223,6 +223,7 @@ import { cairoDay, cairoSameTimeOn } from "@/lib/cairo-time";
 import { INVOICE_METHODS } from "@/lib/pay-methods";
 import { itemNote, partyNote } from "@/lib/new-invoice-notes";
 import { unitSwitchLine, unitSwitchPrice, unitSwitchQty } from "@/lib/unit-switch";
+import { markOrderDoneOnDevice } from "@/lib/order-done";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
 function ToolButton({
@@ -3440,6 +3441,8 @@ function NewInvoice() {
         // **وعلى الجهاز كمان** (٢٥ ديسمبر ٢٠٢٦، vc283): الطلبية اللي خلصت من الطابور (اتبعتت أو
         // الشركة محلية) مكانت بتفضل «مفتوحة» للأبد، والزرار يفضل يظهر — ودوسة تانية = فاتورة مكررة.
         void markOrderInvoicedOnDevice(order, inv.id).then(() => qc.invalidateQueries({ queryKey: ["orders"] }));
+        // الخريطة اللي مالهاش علاقة بنسخة الطلبية اللي هتتقرا — دي اللي بتخلي الحالة «تمت» على الشاشة.
+        if (queuedUidForOrder) markOrderDoneOnDevice(queuedUidForOrder, order, inv.id);
         // The invoice is saved already: the order is told in the background, and a failure says so
         // without holding the screen.
         void markOrderInvoiced(order, inv.id)

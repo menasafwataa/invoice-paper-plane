@@ -231,7 +231,9 @@ function OrdersBody() {
 
   const convert = async (o: Order) => {
     if (o.invoice_id) {
-      toast.error(t("الطلبية دي اتعملت فاتورة قبل كده"));
+      // **رسالة تقول رقم الفاتورة** (٢٥ ديسمبر ٢٠٢٦، vc284): «اتعملت قبل كده» مش كفاية — لازم
+      // يعرف هي بقت أنهي فاتورة، وإلا يدوّر عليها بنفسه.
+      toast.error(t("الطلبية دي اتحوّلت بالفعل لفاتورة — مش هتتحوّل تاني"));
       return;
     }
     if (pendingOrderIds.has(o.id)) {

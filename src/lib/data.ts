@@ -97,6 +97,7 @@ import { upsertListPriceRow } from "./price-draft";
 import { localOwnerTeam } from "./local-owner";
 import { clearMissingDeviceCopy, rememberLocalInvoice } from "./invoice-cache";
 import { readPendingSettings } from "./settings-sync";
+import { applyOrderDone } from "./order-done";
 
 /** True when the database does not have a function yet (its SQL has not been run). */
 function missingFunction(e: { code?: string | null; message?: string } | null | undefined): boolean {
@@ -4195,7 +4196,9 @@ export const ordersQuery = () =>
         (signal) => fetchAllRows<Order>("orders" as never, "*", "created_at", false, signal),
         [] as Order[],
       );
-      return filterRowsForRep(rows, await repScopeNow());
+      // **الطلبية اللي بقت فاتورة** (٢٥ ديسمبر ٢٠٢٦، vc284): الحالة بتتلبّس من خريطة الجهاز، فمهما
+      // كانت النسخة اللي اتقرت قديمة، الطلبية المحوّلة بتظهر «تمت» ولها رقم فاتورة.
+      return filterRowsForRep(applyOrderDone(rows, storedUserId() ?? null), await repScopeNow());
     },
   });
 
