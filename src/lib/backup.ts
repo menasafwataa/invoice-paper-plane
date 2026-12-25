@@ -462,11 +462,17 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
      * النسخة كانت بتاخد الرقم المخزّن (١٠) والجهاز يقول ٣ — فاسترجاعها يرجع رصيد غلط مع فاتورة
      * البيع موجودة. الحساب هنا بنفس دالة الشاشات (`documentStockMap`).
      */
+    /**
+     * **المستندات من نفس مصدر شاشة المخزون** (٢٥ ديسمبر ٢٠٢٦): الشاشة بتحسب الرقم من
+     * `readAll("invoices")` (المحفوظ + الطابور **ببنودهم**) + الجرد المعلّق. النسخة كانت بتاخد
+     * الميرور المحفوظ + الطابور بلا بنود، فحساب المخزون بيرجع صفر والصنف يتكتب `qty: 0` والشاشة ٥٧.
+     */
+    const liveDocs = (await import("./read-all").then((m) => m.readAll("invoices")).catch(() => [])) as Array<Record<string, unknown>>;
     const saved = (await savedRowsRaw("invoices", uid)) ?? [];
     const queued = (uid ? readQueue(uid) : [])
       .filter((q) => q?.invoice && !q.invoiceSent)
       .map((q) => ({ ...q.invoice, id: q.localId, invoice_items: q.items ?? [] }));
-    const docs = [...saved, ...queued] as never[];
+    const docs = (liveDocs.length ? liveDocs : [...saved, ...queued]) as never[];
     /**
      * **نفس دالة الشاشات بالحرف** (٢٤ ديسمبر ٢٠٢٦): الملف لازم يقول الرقم اللي مينا شايفه — بما فيه
      * الجرد. `documentStockMap` بتحسب المخزّن + كل المستندات، وبعد الجرد الشاشة بتحسب من لحظة العدّ
@@ -505,8 +511,14 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     return shown.map((row) => {
       const id = String(row["id"] ?? "");
       const stored = storedQty.get(id);
-      const saved = stored === undefined ? Number(row["qty"]) || 0 : stored;
-      return { ...row, qty: saved, qty_stored: saved, qty_shown: Number(row["qty"]) || 0 };
+      const stored0 = stored === undefined ? Number(row["qty"]) || 0 : stored;
+      const shown0 = Number(row["qty"]) || 0;
+      /**
+       * **`qty` = الرقم اللي على الشاشة** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع): «بطاطس ٥٧ على الشاشة
+       * و٠ في الملف». الرقم المخزّن بيتحفظ في `qty_stored` عشان الاسترجاع يرجّع اللي كان، والشاشة
+       * تحسب المستندات فوقه زي ما بتعمل دايمًا.
+       */
+      return { ...row, qty: shown0, qty_stored: stored0, qty_shown: shown0 };
     });
   }
   if (table === "stock_movements" && (!merged || merged.length === 0)) {
