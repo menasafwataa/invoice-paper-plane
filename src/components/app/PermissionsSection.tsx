@@ -28,6 +28,7 @@ import {
   saveUserPermission,
   type CompanyPermissions,
 } from "@/lib/permissions-api";
+import { readLocalMatrix, setLocalPermission } from "@/lib/permissions-local";
 import { isOfflineNow } from "@/lib/offline-cache";
 import { isLocalOnly } from "@/lib/local-only";
 import { userMessage } from "@/lib/user-error";
@@ -62,11 +63,22 @@ export function PermissionsSection() {
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft>({});
   const [busy, setBusy] = useState<string | null>(null);
+  /** بيتغيّر بعد كل كتابة محلية، فالقراءة من localStorage تتعاد والصفوف تترسم من جديد. */
+  const [localRev, setLocalRev] = useState(0);
 
   const offline = isOfflineNow();
+  /**
+   * **المصفوفة المحلية فوق اللي من السيرفر** (٢٥ ديسمبر ٢٠٢٦): في الوضع المحلي `saved.data` فاضية
+   * (القراءة مقفولة أصلًا)، فكل المفاتيح كانت بتبني من الافتراضي وكل دوسة ترمي. اللي على الجهاز
+   * بيكسب — هو اللي المالك داس عليه.
+   */
+  const localMatrix = useMemo(() => readLocalMatrix(companyId), [companyId, localRev]);
   const rows = useMemo<CompanyPermissions>(
-    () => ({ roles: { ...(saved.data?.roles ?? {}) }, users: { ...(saved.data?.users ?? {}) } }),
-    [saved.data],
+    () => ({
+      roles: { ...(saved.data?.roles ?? {}), ...localMatrix.roles },
+      users: { ...(saved.data?.users ?? {}), ...localMatrix.users },
+    }),
+    [saved.data, localMatrix],
   );
   const withDraft = (key: string): boolean => {
     if (key in draft) return draft[key] === true;
@@ -91,11 +103,28 @@ export function PermissionsSection() {
     setDraft((d) => ({ ...d, [key]: next }));
     setBusy(key);
     try {
-      if (kind === "role") await saveRolePermission(companyId, id as "manager" | "rep", permission, next);
-      else await saveUserPermission(companyId, id, permission, next);
-      await qc.invalidateQueries({ queryKey: ["company_permissions", companyId] });
-      if (userId) await refreshMyPermissions(userId, companyId).catch(() => undefined);
+      /**
+       * **الصلاحيات بتتحفظ على الجهاز، مش على السيرفر** (٢٥ ديسمبر ٢٠٢٦، سكرين شوت مينا).
+       *
+       * الشاشة دي بتفتح وتتقفل على نفس الجهاز، والمالك بيحفظ اختياره على جهازه. الحفظ كان
+       * `upsert` على السيرفر وبس، فكل دوسة في الوضع المحلي بترمي وتقول «محتاج نت، ومفيش حاجة
+       * اتغيرت» — والبرنامج محلي بالكامل، فالمفتاح كان مستحيل يتحفظ.
+       *
+       * المحلي الأول دايمًا. لو فيه سيرفر، المزامنة بتحصل في الخلفية وما تمنعش الحفظ.
+       */
+      setLocalPermission(companyId, kind === "role" ? "role" : "user", id, permission, next);
+      setLocalRev((n) => n + 1);
       toast.success(next ? t("اتفتحت") : t("اتقفلت"));
+      if (!isLocalOnly()) {
+        try {
+          if (kind === "role") await saveRolePermission(companyId, id as "manager" | "rep", permission, next);
+          else await saveUserPermission(companyId, id, permission, next);
+          await qc.invalidateQueries({ queryKey: ["company_permissions", companyId] });
+          if (userId) await refreshMyPermissions(userId, companyId).catch(() => undefined);
+        } catch {
+          // السيرفر مش موجود: الاختيار محفوظ على الجهاز زي ما هو، والشاشة ما تقولش إنه ضاع.
+        }
+      }
     } catch (e) {
       // الحكم ما اتغيّرش على السيرفر: الشاشة بترجع للحالة القديمة بدل ما تعرض نجاح كاذب.
       setDraft((d) => {

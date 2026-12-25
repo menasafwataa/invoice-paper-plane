@@ -36,6 +36,7 @@ import {
   newerFileWarning,
   deviceBackupCoverage,
   tablesText,
+  restoreCountLine,
 } from "@/lib/backup";
 import { backupNumbers } from "@/lib/backup-numbers";
 import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
@@ -802,7 +803,16 @@ function BackupPageBody() {
       // «خلص، بس…» — never a plain success over a restore that lost a table.
       const line = restoreLineFor(r);
       if (line === "clean") {
-        toast.success(t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }));
+        /**
+         * **الأعداد اللي رجعت، مش رقم واحد** (٢٥ ديسمبر ٢٠٢٦): «تم استرجاع ٤ سند · ٥٧ صنف · ١٢ فاتورة».
+         * الرقم الواحد ما بيفرّقش بين عيب كتابة وعيب قراءة؛ ده بيفرّق.
+         */
+        const what = restoreCountLine(r.counts);
+        toast.success(
+          what
+            ? t("تم استرجاع البيانات بنجاح — {what}", { what })
+            : t("تم استرجاع البيانات بنجاح ({restored} سجل)", { restored: r.restored }),
+        );
       } else {
         const lostRows = losses.reduce((sum, x) => sum + x.rows, 0);
         toast.warning(

@@ -2134,6 +2134,14 @@ export async function previewCountsOrNull(parsed: object): Promise<RestorePrevie
  */
 export interface RestoreResult {
   restored: number;
+  /**
+   * **عدد الصفوف اللي اتكتبت فعليًا لكل جدول** (٢٥ ديسمبر ٢٠٢٦).
+   *
+   * «اتسترجع ٣٧ سجل» رقم واحد ما بيقولش لمينا ولا للمراجع إيه اللي رجع: الاسترجاع بيرجّع أعداد
+   * مختلفة لكل جدول، والفرق بين «٤ سند» و«٠ سند» هو الفرق بين عيب كتابة وعيب قراءة. الرقم لكل
+   * جدول بيكشف العيب من أول نظرة، من غير ما حد يفتح IndexedDB.
+   */
+  counts?: Record<string, number>;
   extra: number;
   /** Something the restore could not do that the user must hear about (not a lost row). */
   warning?: string;
@@ -2162,6 +2170,35 @@ export interface RestoreResult {
    * while it has an entry.
    */
   errors: Record<string, string>;
+}
+
+/**
+ * **سطر الأعداد اللي بيقول إيه اللي رجع بالظبط** (٢٥ ديسمبر ٢٠٢٦): «٤ سند · ٥٧ صنف · ١٢ فاتورة».
+ * رقم واحد («اتسترجع ٣٧ سجل») ما بيكشفش عيب كتابة من عيب قراءة؛ الأعداد لكل جدول بتكشفه.
+ */
+export function restoreCountLine(counts: Record<string, number> | undefined): string {
+  const labels: Record<string, string> = {
+    invoices: "فاتورة",
+    payments: "سند",
+    products: "صنف",
+    invoice_items: "بند",
+    customers: "عميل",
+    suppliers: "مورد",
+    expenses: "مصروف",
+    orders: "طلبية",
+    stock_movements: "حركة مخزون",
+    quotations: "عرض سعر",
+    cheques: "شيك",
+    visits: "زيارة",
+    warehouses: "مخزن",
+    product_stock: "رصيد صنف",
+  };
+  return Object.entries(counts ?? {})
+    .filter(([, n]) => Number(n) > 0)
+    .sort((a, b) => Number(b[1]) - Number(a[1]))
+    .slice(0, 5)
+    .map(([table, n]) => `${Number(n)} ${labels[table] ?? table}`)
+    .join(" · ");
 }
 
 /** One table a restore could not bring back, ready to be shown as a line on the screen. */
@@ -2509,6 +2546,7 @@ async function restoreLocally(
   let restored = 0;
   let done = 0;
   const skipped: Record<string, number> = {};
+  const counts: Record<string, number> = {};
   for (const [table, key] of steps) {
     const rows = file[table] as unknown[];
     onProgress?.({ done, total: steps.length, label: table });
@@ -2559,12 +2597,26 @@ async function restoreLocally(
       }
       byId.set(typeof id === "string" && id ? id : singleRow ? "#settings" : `#n${byId.size}`, withKeys(table, row));
       restored += 1;
+      counts[table] = (counts[table] ?? 0) + 1;
     }
     await writeOfflineEntryOnly(uid, key, { data: [...byId.values()], savedAt: Date.now() });
     done += 1;
     onProgress?.({ done, total: steps.length, label: table });
   }
-  return { restored, extra: 0, skipped, merged: skipped, lost: {}, lostReasons: {}, errors: {} };
+  /**
+   * **بصمة الاسترجاع على الجهاز** (٢٥ ديسمبر ٢٠٢٦): المستخدم والعدد والتوقيت، في مفتاح واحد بيقراه
+   * المراجع من غير ما يفتح IndexedDB. لو الأعداد هنا صح والقايمة فاضية، العيب في القراءة؛ ولو
+   * الأعداد هنا صفر، العيب في الكتابة. ولو المستخدم مختلف عن اللي الشاشات بتقرا بيه، ده السبب.
+   */
+  try {
+    await writeOfflineEntryOnly(uid, "restore-stamp", {
+      data: { userId: uid, at: new Date().toISOString(), counts, restored },
+      savedAt: Date.now(),
+    });
+  } catch {
+    /* البصمة للتشخيص: فشلها ما يفشّلش استرجاع نجح */
+  }
+  return { restored, counts, extra: 0, skipped, merged: skipped, lost: {}, lostReasons: {}, errors: {} };
 }
 
 export async function restoreBackup(
