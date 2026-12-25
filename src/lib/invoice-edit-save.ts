@@ -69,6 +69,8 @@ export function paidAmountOnSave(input: {
    * replaces it; it never adds to it, and it is held between nothing and the total.
    */
   editedPaid?: number | null;
+  /** الإجمالي **قبل** التعديل: بيه بنعرف الفاتورة كانت مدفوعة بالكامل ولا جزئيًا. */
+  editingTotal?: number | null;
 }): number {
   if (input.isReturn) return 0;
   if (input.editing && input.editedPaid != null && Number.isFinite(input.editedPaid)) {
@@ -107,7 +109,15 @@ export function paidAmountOnSave(input: {
        * فالرقم بقى `max(المسجّل، الإجمالي)`: بيتحرّك مع الإجمالي لفوق، و**الزيادة المسجّلة بتفضل
        * زيادة** (فلوس اتحصّلت فعلًا) — مش بنمسحها.
        */
-      return Math.round(Math.max(recorded, all) * 100) / 100;
+      /**
+       * **مدفوعة بالكامل تفضل مدفوعة بالكامل · وجزئيًا تفضل جزئيًا** (مينا، ٢٥ ديسمبر ٢٠٢٦):
+       * - نقدي ٥٠ مدفوعة ٥٠ → الإجمالي ٧٠ ⇒ المدفوع ٧٠ (الباقي صفر).
+       * - نقدي ٢٤ مدفوعة ١٠ → الإجمالي ٣٠ ⇒ المدفوع ١٠ (الباقي ٢٠) — مفيش فلوس اتولدت.
+       * الحكم على **الإجمالي القديم**: مسجّل ≥ القديم − ٠٫٠٠٤ ⇒ كانت بالكامل.
+       */
+      const oldTotal = Math.max(Number(input.editingTotal) || 0, 0);
+      const wasFullyPaid = oldTotal > 0 && recorded >= oldTotal - 0.004;
+      return Math.round(Math.max(wasFullyPaid ? all : recorded, 0) * 100) / 100;
     }
     // آجل: the invoice's own paid figure, held only at zero from below. An edit that lowers the
     // total under it keeps the money as it was recorded: the difference is a credit on the party's

@@ -1451,6 +1451,7 @@ function NewInvoice() {
     editing,
     paidNow,
     kind: screenKind,
+    editingTotal: Number(editing?.total) || 0,
     total,
     editedPaid,
   });
