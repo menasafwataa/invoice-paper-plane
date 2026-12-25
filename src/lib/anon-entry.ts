@@ -22,12 +22,49 @@ export type AnonEntry = { userId: string } | { error: "offline" | "disabled" | "
  * المستخدم المحلي: بيتعمل على الجهاز، بيتكتب كجلسة، والوضع المحلي بيتثبّت — **من غير أي `await`**.
  */
 export function startLocalSession(now = Date.now()): { userId: string } {
-  const id = `local-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  /**
+   * **معرّف الجهاز بيتولد مرة واحدة وما يتغيّرش أبدًا** (٢٥ ديسمبر ٢٠٢٦، قياس مينا: بيانات مكتوبة
+   * تحت `local-my3aa40y-…` والجلسة بقت `local-my3b21fr-…` في نفس الفتحة ⇒ التقارير صفر، القايمة
+   * «مفيش فواتير»، الرئيسية صفر، و«الرصيد غير متاح»).
+   *
+   * الدالة كانت بتولّد معرّف جديد **كل نداء**، فأي نداء تاني في نص الشغل (بعد ما قراءة الجلسة
+   * تفشل لحظة، أو تاب تاني) كان بيعمل شركة جديدة — وكل اللي اتكتب قبل كده يبقى غير مرئي.
+   * المفتاح ده بيتكتب أول مرة بس، وكل نداء بعده بيرجّع نفس المعرّف.
+   */
+  const existing = readDeviceId() ?? localIdFromSession();
+  const id = existing ?? `local-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+  if (!existing) writeDeviceId(id);
   setLocalOnly(true);
   saveLocalSession(id);
   // الشركة والفرع بيتولّدوا على الجهاز: مفيش شاشة تقول «مش معروف» لصاحب الجهاز.
   seedLocalScope(id);
   return { userId: id };
+}
+
+/** مفتاح معرّف الجهاز: بيتكتب أول مرة، وما بيتمسحش إلا بمسح بيانات البرنامج. */
+const DEVICE_ID_KEY = "local-device-id:v1";
+
+function readDeviceId(): string | null {
+  try {
+    const raw = localStorage.getItem(DEVICE_ID_KEY);
+    return raw && /^local-/.test(raw) ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeDeviceId(id: string): void {
+  try {
+    localStorage.setItem(DEVICE_ID_KEY, id);
+  } catch {
+    /* مش قادر يكتب: الجلسة نفسها بتحمل المعرّف، والنداء الجاي بياخده منها */
+  }
+}
+
+/** الجلسة المحفوظة لو كانت محلية — القراءة اللي بعدها بترجع نفس المعرّف حتى لو المفتاح الأساسي ضاع. */
+function localIdFromSession(): string | null {
+  const id = storedSession()?.user?.id;
+  return id && /^local-/.test(id) ? id : null;
 }
 
 export async function startAnonymousSession(): Promise<AnonEntry> {

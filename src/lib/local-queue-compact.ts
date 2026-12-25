@@ -59,3 +59,29 @@ export async function compactLocalQueue(userId: string, batch = COMPACT_BATCH): 
   // (والرجوع بـ0 بيوقف الحلقة بدل ما تعيد نفس الدفعة ٤٠ مرة).
   return dropLocalQueued(userId, moved) ? moved.length : 0;
 }
+
+/**
+ * **صف واحد من الطابور بيتطبّق على قاعدة الجهاز فورًا** (٢٥ ديسمبر ٢٠٢٦، قياس مينا: فاتورتين →
+ * ريلود → واحدة بس في `entries`، و`doc_counts` = 0 و`home_summary` = {}).
+ *
+ * الحفظ في الوضع المحلي بيدخل الطابور بس (`enqueueInvoice`) وبينتقل للقايمة في دورة ترحيل مقطوعة
+ * (`COMPACT_ON_START = false`)، فكل قارئ لقاعدة الجهاز — العدادات، ملخص الرئيسية، صفحة الفاتورة،
+ * العهدة — بيشوف صفر أو رقم قديم، والقايمة بس هي اللي بتقرا من الكاش فبتعرض المستند.
+ *
+ * الدالة دي بتعمل الصف الواحد **في نفس لحظة الحفظ** (await، مش مؤقت): نسخة الجهاز الأول، وبعد ما
+ * تثبت بس بيتشال من الطابور. لو الكتابة فشلت الصف يفضل في الطابور — مفيش مستند بيتمسح.
+ */
+export async function applyQueuedLocally(userId: string, localId: string): Promise<boolean> {
+  if (!userId || !localId) return false;
+  const entry = readQueue(userId).find((q) => q.localId === localId);
+  if (!entry) return false;
+  if (entry.kind === "update" || entry.invoiceSent) return false;
+  const row = (pendingAsInvoices([entry]) as unknown as Invoice[])[0];
+  if (!row?.id) return false;
+  try {
+    await rememberLocalInvoice(userId, row);
+  } catch {
+    return false;
+  }
+  return dropLocalQueued(userId, [localId]);
+}

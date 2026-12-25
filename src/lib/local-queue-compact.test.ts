@@ -21,8 +21,9 @@ vi.mock("./invoice-cache", () => ({
 }));
 
 const { enqueueInvoice, readQueue } = await import("./offline-queue");
-const { compactLocalQueue, COMPACT_BATCH } = await import("./local-queue-compact");
+const { applyQueuedLocally, compactLocalQueue, COMPACT_BATCH } = await import("./local-queue-compact");
 const { setLocalOnly } = await import("./local-only");
+const { readDeleted } = await import("./offline-queue");
 
 const UID = "user-compact";
 
@@ -104,5 +105,40 @@ describe("الطابور المحلي بيتفضّى", () => {
     setLocalOnly(false);
     await expect(compactLocalQueue(UID)).resolves.toBe(0);
     expect(localLeft()).toBe(3);
+  });
+});
+
+/**
+ * **الحفظ المحلي بيتطبّق على قاعدة الجهاز في نفس اللحظة** (٢٥ ديسمبر ٢٠٢٦).
+ *
+ * القياس اللي الحارس ده بيثبّته: فاتورة محفوظة في الوضع المحلي لازم تبقى موجودة في نسخة الجهاز
+ * (اللي العدادات وملخص الرئيسية وصفحة الفاتورة بيقروا منها) بعد الحفظ فورًا — مش في الطابور بس.
+ * وكمان: الصف بيتشال من الطابور **من غير** ما يتسجل في `oqueue-deleted-v1` (ده كان بيخفي المستند).
+ */
+describe("صف الطابور بيتطبّق على الجهاز فورًا", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    remembered.length = 0;
+    failFor = null;
+    setLocalOnly(true);
+  });
+
+  it("بيكتب نسخة الجهاز ويشيل الصف من غير علامة حذف", async () => {
+    seed(1);
+    const id = readQueue(UID)[0]?.localId ?? "";
+    const ok = await applyQueuedLocally(UID, id);
+    expect(ok).toBe(true);
+    expect(remembered).toEqual([id]);
+    expect(localLeft()).toBe(0);
+    expect(readDeleted(UID)).not.toContain(id);
+  });
+
+  it("لو نسخة الجهاز فشلت، الصف بيفضل في الطابور", async () => {
+    seed(1);
+    const id = readQueue(UID)[0]?.localId ?? "";
+    failFor = id;
+    const ok = await applyQueuedLocally(UID, id);
+    expect(ok).toBe(false);
+    expect(localLeft()).toBe(1);
   });
 });

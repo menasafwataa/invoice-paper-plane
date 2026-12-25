@@ -44,6 +44,7 @@ import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
 import { isLocalOnly, mayPush } from "@/lib/local-only";
+import { applyQueuedLocally } from "@/lib/local-queue-compact";
 import { useReadAll } from "@/lib/read-all";
 import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
@@ -3447,6 +3448,10 @@ function NewInvoice() {
             setSaving(false);
             return;
           }
+          // **الصف بيتطبّق على قاعدة الجهاز هنا، مش في ترحيل مؤجّل** (٢٥ ديسمبر ٢٠٢٦): العدادات
+          // وملخص الرئيسية وصفحة الفاتورة بيقروا من قاعدة الجهاز، فمن غير الخطوة دي المستند يبقى
+          // في الطابور بس والشاشات تقول صفر.
+          if (isLocalOnly()) await applyQueuedLocally(uid, parked.localId);
           toast.success(
             isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
           );
@@ -3484,6 +3489,8 @@ function NewInvoice() {
             // number he has, which is the number on the paper and the one the server will keep.
             pushNotification("credit_limit", creditAlertText(numberRef.current?.number), null).catch(() => undefined);
           }
+          // نفس السبب: القاعدة المحلية بتتكتب دلوقتي، والطابور بيتفضّى بعدها.
+          if (isLocalOnly()) await applyQueuedLocally(queuedUid, parked.localId);
           toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وبتتبعت لوحدها"));
           /**
            * **معرّف الفاتورة اللي في الطابور** (٢٥ ديسمبر ٢٠٢٦): `payload.id` مش موجود في الوضع
