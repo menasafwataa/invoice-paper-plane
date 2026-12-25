@@ -1485,8 +1485,17 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
   for (const inv of (serverInvoices ?? []) as Invoice[]) {
     if (!inv) continue;
     if (inv.id) alreadyCounted.add(`id:${inv.id}`);
-    const nk = numberKey(inv.number);
-    if (nk) alreadyCounted.add(nk);
+    /**
+     * **مفتاح الحفظ كمان** (٢٥ ديسمبر ٢٠٢٦، قياس: رصيد عميل ٨٠٠ بقى ١٫٨٠٠ بعد إضافة مورد،
+     * والفرق ١٫٠٠٠ = فاتورته بالظبط).
+     *
+     * الفاتورة اللي بتتحفظ على الجهاز بتتكتب في القايمة بمعرّفها، وفي الطابور بمعرّف الحفظ
+     * (`localId`). لو الاتنين اختلفوا، الفلتر بالـid والرقم ما بيمسكهمش — فالمستند الواحد
+     * بيتحسب مرتين في الخريطة، والكشف (اللي بيحسب بطريقة تانية) يفضل صح. المفتاح ده هو اللي
+     * بيوحّد الصفين.
+     */
+    const cid = (inv as { client_id?: string | null }).client_id;
+    if (cid) alreadyCounted.add(`id:${cid}`);
   }
   // Invoices written on the device move the balance at once, not when the signal returns.
   for (const inv of pendingAsInvoices(queue)) {
