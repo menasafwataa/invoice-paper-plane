@@ -46,3 +46,34 @@ describe("كتابة قوايم الجهاز بعد الحفظ", () => {
 function invoice(id: string, created_at: string, total: number): Invoice {
   return { id, number: id, invoice_type: "cash_sale", party_id: null, party_name: null, total, paid_amount: 0, created_at } as unknown as Invoice;
 }
+
+/**
+ * **الكتابة بالدور، والصفحة بمفتاحها** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع على vc363: فاتورتين ورا بعض،
+ * بعد الريلود واحدة بس — والكاش فيه الاتنين، والقايمة بتعرض مستند واحد).
+ *
+ * حارسين: (١) نداء الكتابة التاني **ما يرجعش قبل ما يكتب** (كان `if (listFlushRunning) return`)،
+ * (٢) صفحة الفواتير بتتكتب بالمفتاح اللي الشاشة بتقرا بيه (`invoices_page:300:<scope>`).
+ */
+describe("الكتابة بالدور + مفتاح صفحة الفواتير", () => {
+  it("نداءين متزامنين بيكتبوا الاتنين، مش واحد", async () => {
+    await writeOfflineEntry(USER, "invoices", { data: [], savedAt: Date.now(), queryKey: ["invoices"] } as never);
+    await rememberLocalInvoice(USER, invoice("x", "2026-12-20T09:00:00.000Z", 250));
+    const first = flushPendingLocalInvoices();
+    await rememberLocalInvoice(USER, invoice("y", "2026-12-21T09:00:00.000Z", 300));
+    const second = flushPendingLocalInvoices();
+    await Promise.all([first, second]);
+    const list = (await readOfflineEntry<Invoice[]>("invoices", USER)) as Invoice[];
+    expect(list.map((r) => r.id).sort()).toEqual(["x", "y"]);
+  });
+
+  it("الصفحة بتتكتب بالمفتاح اللي الشاشة بتقرا بيه", async () => {
+    // القايمة المصفّحة موجودة بالمفتاح اللي الشاشة بتقرا بيه، وفاضية.
+    const scopedKey = { queryKey: ["invoices_page", 300, "owner"] } as never;
+    await writeOfflineEntry(USER, "invoices_page", { data: [], savedAt: Date.now(), queryKey: ["invoices_page", 300, "owner"] } as never);
+    await rememberLocalInvoice(USER, invoice("p1", "2026-12-22T09:00:00.000Z", 400));
+    await flushPendingLocalInvoices();
+    const scoped = (await readOfflineEntry<Invoice[]>("invoices_page", USER, scopedKey)) as Invoice[] | undefined;
+    // قبل الإصلاح: الكتابة كانت بتحط الاسم المجرّد، والمفتاح اللي الشاشة بتقرا بيه يفضل فاضي.
+    expect(Array.isArray(scoped) ? scoped.map((r) => r.id) : []).toContain("p1");
+  });
+});
