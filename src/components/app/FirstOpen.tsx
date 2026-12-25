@@ -60,6 +60,10 @@ export function FirstOpen({ userId, onDone }: { userId: string; onDone: () => vo
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={t("اسمك أو اسم المحل")}
+              // **الخانة الناقصة تتعلم** (٢٥ ديسمبر ٢٠٢٦): الرسالة كانت تقول «اكتب الاسم» من غير ما
+              // تقول فين؛ بقى الخانة نفسها بإطار أحمر وبتاخد التركيز.
+              aria-invalid={!okName}
+              className={!okName ? "border-destructive ring-1 ring-destructive/40" : undefined}
             />
           </label>
           <label className="block space-y-1 text-xs text-muted-foreground">
@@ -71,6 +75,8 @@ export function FirstOpen({ userId, onDone }: { userId: string; onDone: () => vo
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="01xxxxxxxxx"
+              aria-invalid={okName && !okPhone}
+              className={okName && !okPhone ? "border-destructive ring-1 ring-destructive/40" : undefined}
             />
           </label>
           {/* الزرار المقفول لازم يقول السبب: بنكتب اللي ناقص تحت الخانات على طول. */}
