@@ -543,11 +543,14 @@ function PaymentsPageBody() {
     <div>
       <PageHeader back title={t("السندات والمدفوعات")} />
       <BranchLine view={branchView} />
-      <div className="mt-2 grid grid-cols-2 gap-2">
-        <Button variant="success" className="h-11 w-full gap-1.5" onClick={() => { setPickSearch(""); setPicker("customers"); }}>
+      {/* **شكل واحد لنفس النوع** (٢٦ ديسمبر ٢٠٢٦): الزرارين دول نفس الحاجة (إنشاء سند)، وكان واحد
+          أخضر مليان والتاني أبيض بحدود — فبيتقروا كأنهم مش نفس المستوى. الاتنين بقوا بنفس الشكل،
+          والفرق بينهم في النص والأيقونة بس. */}
+      <div className="mt-3 grid grid-cols-2 gap-2.5">
+        <Button className="h-11 w-full gap-1.5" onClick={() => { setPickSearch(""); setPicker("customers"); }}>
           <HandCoins className="size-4" /> {t("سند قبض")}
         </Button>
-        <Button variant="outline" className="h-11 w-full gap-1.5" onClick={() => { setPickSearch(""); setPicker("suppliers"); }}>
+        <Button className="h-11 w-full gap-1.5" onClick={() => { setPickSearch(""); setPicker("suppliers"); }}>
           <HandCoins className="size-4" /> {t("سند صرف")}
         </Button>
       </div>
