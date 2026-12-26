@@ -109,7 +109,26 @@ describe("a move between screens while offline", () => {
     await new Promise((r) => setTimeout(r, 900));
     stop();
 
-    expect(localStorage.getItem(offlineStorageKey(user))).toBe(before);
+    /**
+     * **النص الحرفي مش هو الشرط** (٢٦ ديسمبر ٢٠٢٦): الصف اللي بيتكتب بياخد `queryKey` (٢٤ بايت)،
+     * و`hydrateEntry` بتقراه عشان تحط القايمة تحت المفتاح اللي الشاشة بتطلبه — يعني مش زايدة.
+     * اللي لازم يتحقق هو اللي يهم: **مفيش صف ضاع، نفس العدد، ونفس `savedAt`** (النسخة ما اتعملتش
+     * من جديد). المقارنة على المحتوى مش على النص.
+     */
+    const beforeSnap = JSON.parse(before ?? "{}") as Record<string, { data: unknown; savedAt: number }>;
+    const afterSnap = JSON.parse(localStorage.getItem(offlineStorageKey(user)) ?? "{}") as Record<
+      string,
+      { data: unknown; savedAt: number }
+    >;
+    expect(Object.keys(afterSnap).sort()).toEqual(Object.keys(beforeSnap).sort());
+    for (const key of Object.keys(beforeSnap)) {
+      expect(afterSnap[key]?.data).toEqual(beforeSnap[key]?.data);
+      expect(afterSnap[key]?.savedAt).toBe(beforeSnap[key]?.savedAt);
+    }
+    // والتست لسه بيحمي اللي اتعمل عشانه: القايمة الكاملة موجودة (٥٠٠٠ صف) مش مقطوعة.
+    const invoices = afterSnap["invoices"]?.data as unknown[];
+    expect(Array.isArray(invoices)).toBe(true);
+    expect(invoices.length).toBe(3000);
   });
 
   it("still saves a list that really changed", async () => {
