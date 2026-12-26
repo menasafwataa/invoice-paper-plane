@@ -8,8 +8,13 @@ export function mergeById<T extends { id?: string | null }>(...lists: Array<read
   const out = new Map<string, T>();
   for (const list of lists) {
     for (const row of list ?? []) {
+      /**
+       * **الصف اللي معرّفه فاضي بيفضل** (٢٧ ديسمبر ٢٠٢٦، اختبار الوالد): القديم كان بيقارن
+       * `"" === ""` فكان بيحتفظ بأول صف بلا معرّف ويرمي اللي بعده. الحارس `if (!id) continue` كان
+       * بيرميهم كلهم ⇒ مستند بلا معرّف كان هيختفي من رصيد الطرف. المفتاح هنا هو نفس مفتاح المقارنة
+       * القديم بالحرف، والفاضي مفتاح زي أي مفتاح.
+       */
       const id = String(row?.id ?? "");
-      if (!id) continue;
       if (!out.has(id)) out.set(id, row);
     }
   }
