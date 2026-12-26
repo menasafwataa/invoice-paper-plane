@@ -41,7 +41,14 @@ const DB_META = "meta";
  */
 const LOCAL_COPY_LIMIT = 1_000_000;
 /** How many opened invoices keep their lines in the copy. The oldest are dropped first. */
-export const INVOICE_ENTRY_LIMIT = 200;
+/**
+ * **سقف صفوف المستندات** (٢٦ ديسمبر ٢٠٢٦): كان ٢٠٠ — يعني على جهاز فيه ١٠ آلاف فاتورة، أي صف
+ * `invoice:<id>` غير آخر ٢٠٠ كان **بيتمسح من الجهاز** مع كل كتابة نسخة. صف المستند هو الحقيقة
+ * (القوايم مرايا)، فمسحه فقد بيانات حقيقي. السقف اترفع، **والصفوف الحديثة ما بتتمسحش أبدًا** —
+ * اللي بيتشال هو القديم اللي عدّى عليه شهر ومعندناش مساحة.
+ */
+export const INVOICE_ENTRY_LIMIT = 2000;
+const INVOICE_ENTRY_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Query keys mirrored offline; each matches the query key used in data.ts. */
 /** Deadline for the server figures (balances, home totals, aging): small answers, slow link. */
@@ -677,6 +684,26 @@ async function writeEntries(
  * One entry written on its own, so the copy the screen reads is the row the server just returned
  * instead of the one it had before the edit.
  */
+/**
+ * **«اتحفظ» معناها: الصف اتقرا بعد ما اتكتب** (٢٦ ديسمبر ٢٠٢٦، مينا: «بيقول حفظ ويرجع مش موجود»).
+ *
+ * الكتابة على المخزن غير متزامنة، واللي بيتقال للمستخدم لازم يكون عن اللي **اتكتب فعلًا**، مش عن
+ * اللي كنا ناويين نكتبه. الدالة دي بتكتب، وتقرا الصف تاني، وتقارن المعرّف والوقت.
+ */
+export async function writeOfflineEntryVerified(
+  userId: string,
+  name: string,
+  entry: OfflineEntry,
+): Promise<boolean> {
+  await writeOfflineEntry(userId, name, entry);
+  const back = await readSavedEntryNamed<{ id?: string }>(userId, name).catch(() => undefined);
+  if (!back) return false;
+  const wroteId = (entry.data as { id?: string } | null)?.id;
+  const backId = (back.data as { id?: string } | null)?.id;
+  if (wroteId && backId !== wroteId) return false;
+  return Number(back.savedAt) === Number(entry.savedAt);
+}
+
 export async function writeOfflineEntry(
   userId: string,
   name: string,
@@ -1941,11 +1968,24 @@ function slimInvoices(rows: Invoice[]): Invoice[] {
  * bigger than it was at the start - and so is everything that walks it. A fixed number of recent
  * invoices is what the reports and a re-opened invoice actually need.
  */
-function capInvoiceEntries(snap: OfflineSnapshot): string[] {
+/** اتحاد صفوف بالـid: صفوف الجهاز اللي مش في القايمة الجديدة بتفضل (٢٦ ديسمبر ٢٠٢٦). */
+function unionRowsById(previous: unknown, incoming: unknown[]): unknown[] {
+  const have = new Set(incoming.map((r) => (r as { id?: string } | null)?.id).filter(Boolean));
+  const kept = (Array.isArray(previous) ? previous : []).filter((r) => {
+    const id = (r as { id?: string } | null)?.id;
+    return !!id && !have.has(id);
+  });
+  return kept.length ? [...incoming, ...kept] : incoming;
+}
+
+function capInvoiceEntries(snap: OfflineSnapshot, now = Date.now()): string[] {
   const invoices = Object.keys(snap).filter((name) => name.startsWith("invoice:"));
   if (invoices.length <= INVOICE_ENTRY_LIMIT) return [];
   invoices.sort((a, b) => (snap[a]?.savedAt ?? 0) - (snap[b]?.savedAt ?? 0));
-  const dropped = invoices.slice(0, invoices.length - INVOICE_ENTRY_LIMIT);
+  // اللي اتكتب في الشهر الأخير ما بيتشالش — ممكن يكون ده المستند اللي لسه بيتعدّل أو ما اترفعش.
+  const droppable = invoices.filter((name) => now - (snap[name]?.savedAt ?? 0) > INVOICE_ENTRY_KEEP_MS);
+  const excess = invoices.length - INVOICE_ENTRY_LIMIT;
+  const dropped = droppable.slice(0, excess);
   for (const name of dropped) delete (snap as Record<string, unknown>)[name];
   return dropped;
 }
@@ -2110,11 +2150,26 @@ async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> 
             : q.state.data;
         const savedAt = served ?? (q.state.dataUpdatedAt || Date.now());
         const previous = snap[name];
-        // سندات لسه ما اترفعتش ما بتتمسحش برد السيرفر (شوف keepUnsynced فوق).
+        /**
+         * **السند اللي على الجهاز ما بيتشالش بقايمة ناقصة** (٢٦ ديسمبر ٢٠٢٦، مينا: «بحفظ السند
+         * ويقول اتحفظ، وأرجع ألاقيه مش موجود»).
+         *
+         * القايمة دي بتيجي من كاش الكويري، والكاش ممكن يكون لسه ما شافش السند (قراءة قديمة، أو
+         * إبطال ما لحقش). قبل كده كانت الحماية مربوطة بـ`sync !== "sent"` — فأول ما السند يتعلّم
+         * «مترفع» بيخرج من الحماية، والكتابة الجاية تمسحه من الجهاز.
+         * القاعدة دلوقتي: **اتحاد بالـid**. أي صف على الجهاز مش موجود في القايمة **يفضل** — إلا لو
+         * جه طلب حذف صريح (البرنامج ما بيمسحش سندات؛ بيلغي شيك ويسجّل الحالة).
+         */
         if (Array.isArray(data) && (base === "payments" || base === "party_payments")) {
           const unsynced = unsyncedPaymentIds(userId);
-          if (unsynced.size > 0) data = keepUnsynced(previous?.data, data as unknown[], unsynced);
+          const merged = keepUnsynced(previous?.data, data as unknown[], unsynced) as unknown[];
+          data = unionRowsById(previous?.data, merged);
         }
+        /**
+         * **الجهاز أحدث من الكاش ⇒ الكاش ما بيكتبش فوقه.** القايمة اللي في الكاش ممكن تكون من
+         * قبل حفظ/تعديل، وكتابتها بترجّع الصف القديم مكان الجديد.
+         */
+        if (previous && Number(previous.savedAt) > Number(savedAt)) continue;
         // A screen that only re-read what the device already had writes nothing. Rewriting the
         // whole copy after every visit is what made moving between screens heavy.
         if (previous && previous.data === data && previous.savedAt === savedAt) continue;
@@ -2146,6 +2201,8 @@ async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> 
           const savedAt = q.state.dataUpdatedAt || Date.now();
           const previous = snap[`invoice:${k[1]}`];
           if (previous && previous.data === q.state.data && previous.savedAt === savedAt) continue;
+          // صف المستند على الجهاز أحدث من نسخة الكاش: التعديل اللي اتكتب ما بيتمسحش.
+          if (previous && Number(previous.savedAt) > Number(savedAt)) continue;
           snap[`invoice:${k[1]}`] = { data: q.state.data, savedAt };
           names.push(`invoice:${k[1]}`);
           changed = true;

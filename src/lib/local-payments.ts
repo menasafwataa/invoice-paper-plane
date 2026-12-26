@@ -78,6 +78,14 @@ async function upsertCopy(userId: string, name: string, row: Payment, queryKey: 
 export async function rememberLocalPayment(userId: string, row: Payment): Promise<void> {
   if (!userId || !row?.id) return;
   await upsertCopy(userId, PAYMENTS_KEY, row, ["payments"]);
+  /**
+   * **السند اللي بيقول «اتحفظ» لازم يتقرا بعد الكتابة** (٢٦ ديسمبر ٢٠٢٦، مينا: «بحفظ السند ويقول
+   * اتحفظ، وأرجع ألاقيه مش موجود»). بنقرا المخزن تاني ونتأكد إن الصف موجود بمعرّفه؛ لو مش موجود
+   * بنرمي خطأ، والشاشة تقول «ما اتحفظش» بدل ما تطمّن على حاجة مش مكتوبة.
+   */
+  const back = await readSavedEntryNamed<Payment[]>(userId, PAYMENTS_KEY).catch(() => undefined);
+  const persisted = Array.isArray(back?.data) && back!.data.some((x) => x?.id === row.id);
+  if (!persisted) throw new Error("السند ما اتكتبش على الجهاز — الحفظ ما تمّش");
   if (row.party_id) {
     const partyCopy = await readSavedEntryNamed<Payment[]>(userId, partyKey(row.party_id)).then((e) => e?.data).catch(() => undefined);
     // نسخة طرف مش موجودة ما بتتعملش من صف واحد: كشف بسند واحد بلا تاريخ أسوأ من كشف لسه ما نزلش.

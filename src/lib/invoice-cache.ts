@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice, InvoiceItem, Payment, Product, ProductStock } from "./types";
-import { markOfflineStale, markListLive, readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { markOfflineStale, markListLive, readOfflineEntry, writeOfflineEntry, writeOfflineEntryVerified } from "./offline-cache";
 import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { writeOrQueue } from "./write-queue";
@@ -282,7 +282,14 @@ export async function adoptSavedInvoice(
   const row = { ...saved, invoice_items: lines } as Invoice;
   qc.setQueryData(["invoice", id], row);
   rememberInvoice(qc, row);
-  await writeOfflineEntry(userId, `invoice:${id}`, { data: row, savedAt: Date.now() });
+  /**
+   * **«اتحفظ» بعد ما نتأكد** (٢٦ ديسمبر ٢٠٢٦): التعديل كان بيقول «اتحفظ» والفاتورة ترجع مش متعدلة،
+   * لأن اللي اتكتب ما كانش بيتقرا تاني. بنكتب، بنقرا، وبنقارن — ولو مش متطابق بنرمي خطأ عشان
+   * الشاشة تقول الحقيقة بدل ما تطمّن.
+   */
+  const stamp = Date.now();
+  const written = await writeOfflineEntryVerified(userId, `invoice:${id}`, { data: row, savedAt: stamp });
+  if (!written) throw new Error("الفاتورة ما اتكتبتش على الجهاز — الحفظ ما تمّش");
   // النسخة اتكتبت: الفاتورة مش ناقصة على الجهاز تاني.
   clearMissingDeviceCopy(userId, id);
 }
