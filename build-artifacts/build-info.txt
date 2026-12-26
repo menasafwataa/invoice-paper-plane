@@ -1,0 +1,5 @@
+versionCode=396
+versionName=1.9.396
+commit=867029efb41eeb1a4ff4c2e9f85733d849d1de3e
+built=2026-12-26T20:46:10Z
+file=mandoub-1.9.396-vc396.apk
