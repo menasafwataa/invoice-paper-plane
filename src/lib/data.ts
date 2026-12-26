@@ -2060,25 +2060,32 @@ async function invoicesWithLinesFromDevice(fromIso: string | null): Promise<Invo
    * القاعدة: القارئ يقرا من اللي الكاتب بيكتب فيه. بنكمّل من صفوف المستندات، وبناخد البنود من
    * `invoice_items` اللي جوّه الصف لو موجودة.
    */
-  if ((items ?? []).length > 0) return attached;
   const uid = storedUserId() ?? "";
   if (!uid) return attached;
   const docs = await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]);
   if (docs.length === 0) return attached;
   /**
-   * **البند جوه صف المستند من غير `invoice_id`** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc372: التقرير بقى
-   * ١٬١٥٠ و٤ فواتير، بس `/uncosted` لسه «0 بند» مع إن ٣ بنود `unit_cost = null`). مفاتيح البند
-   * المخزّن: `product_id, product_name, unit, qty, price, total, unit_factor, unit_cost` — **مفيش
-   * `invoice_id`**. و`attachLinesToInvoices` بيربط السطر بالفاتورة عن طريق `invoice_id`، فكل بند
-   * كان بيروح لفاتورة مش معروفة والفاتورة تطلع **بلا بنود**. الهيدر لوحده بيكفي التقرير (بيجمع من
-   * رأس الفاتورة)، لكن أي حاجة بتعدّ **البنود** (`/uncosted`، التصدير) كانت بتلاقي صفر.
-   * الربط والتجميع بقوا في `invoiceItemsFromDocuments` — مصدر واحد لكل قارئ للبنود.
+   * **صف المستند بيدخل التقرير دايمًا** (٢٧ ديسمبر ٢٠٢٦، قياس المراجع: تقرير الشهر ١٬٩٠٠ و٣ فواتير
+   * والرئيسية ٣٬١٥٠ و٦ — الفرق ١٬٢٥٠ في ٣ فواتير مستوردة). الشرط القديم كان بيرجع بدري لما قايمة
+   * `invoice_items` فيها أي سطر، فالفواتير اللي عايشة في صفوف المستندات بس ما كانتش بتتضاف أبدًا،
+   * والرقم يطلع ناقص بثقة زائفة. الرأس لوحده كفاية للتقرير (بيجمع `invoice.total`).
    */
-  const lines = (await invoiceItemsFromDocuments(uid)) as unknown as InvoiceItem[];
-  if (lines.length === 0) return attached;
   const have = new Set((headers ?? []).map((h) => h.id));
   const extra = docs.filter((d) => d && d.id && !have.has(d.id));
-  return attachLinesToInvoices([...(headers ?? []), ...extra], lines, fromIso);
+  if (extra.length === 0) return attached;
+  // البنود: قايمة `invoice_items` الأول، وبعدها بنود صف المستند نفسه، وبعدها بنود المستندات لما
+  // القايمة تبقى فاضية (زي ما كانت) — من غير ما نعدّ نفس السطر مرتين.
+  const listLines = (items ?? []) as InvoiceItem[];
+  const inline: InvoiceItem[] = [];
+  for (const d of extra) {
+    const its = (d as { invoice_items?: InvoiceItem[] }).invoice_items;
+    for (const it of its ?? []) {
+      if (!it) continue;
+      inline.push((it as { invoice_id?: string }).invoice_id ? it : ({ ...it, invoice_id: d.id } as InvoiceItem));
+    }
+  }
+  const docLines = listLines.length > 0 ? [] : ((await invoiceItemsFromDocuments(uid).catch(() => [] as InvoiceItem[])) as InvoiceItem[]);
+  return attachLinesToInvoices([...(headers ?? []), ...extra], [...listLines, ...inline, ...docLines], fromIso);
 }
 
 export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>

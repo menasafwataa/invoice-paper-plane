@@ -2230,5 +2230,6 @@
   "تسليم العهدة والتسويات بتتعمل من صاحب الحساب أو المدير — عندك هنا الأرصدة والحركات بس.": "Custody handovers and settlements are done by the account owner or a manager — you can see the balances and movements here.",
   "مفيش حركات عهدة لسه — أول تسليم هيبان هنا.": "No custody movements yet — the first handover will show here.",
   "مفيش حركات بالبحث ده": "No movements match this search",
+  "{n} فاتورة بنودها مش على الجهاز — الإجمالي محسوب من رأس الفاتورة": "{n} invoices have no lines on this phone — the total is counted from the invoice header",
   "إجمالي الكاش في اليد لحد {d}: {v}": "Cash in hand up to {d}: {v}"
 }

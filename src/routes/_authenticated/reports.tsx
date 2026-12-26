@@ -298,9 +298,17 @@ function ReportsBody() {
     partiesMissing ? t("العملاء") : "",
   ].filter(Boolean) as string[];
   const figuresIncomplete = missingLists.length > 0;
-  const incompleteNote = figuresIncomplete
-    ? t("{v0} مش محمّلة على الجهاز — الأرقام ناقصة", { v0: missingLists.join("، ") })
-    : "";
+  /**
+   * **الفاتورة اللي بنودها مش على الجهاز ما تسقطش من الرقم، وبتتقال** (٢٧ ديسمبر ٢٠٢٦): الإجمالي
+   * بيتجمع من رأس الفاتورة (`invoice.total`)، والسطر ده بيقول للمستخدم إن فيه فواتير بنودها ناقصة
+   * بدل ما يشوف رقم أقل من الرئيسية ويسكت.
+   */
+  const noLinesCount = invoices.filter((i) => (i.invoice_items ?? []).length === 0).length;
+  const noLinesNote =
+    noLinesCount > 0 ? t("{n} فاتورة بنودها مش على الجهاز — الإجمالي محسوب من رأس الفاتورة", { n: String(noLinesCount) }) : "";
+  const incompleteNote = [figuresIncomplete ? t("{v0} مش محمّلة على الجهاز — الأرقام ناقصة", { v0: missingLists.join("، ") }) : "", noLinesNote]
+    .filter(Boolean)
+    .join(" · ");
   // The month the target is measured on is the Cairo month, the same one the database counts in.
   const monthKey = cairoMonth(now);
   const monthFrom = firstOfMonth(monthKey);
