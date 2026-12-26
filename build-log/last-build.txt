@@ -1,0 +1,182 @@
+result: failed (1)
+commit: b758681
+
+JAVA_HOME=/usr/lib/jvm/temurin-21-jdk-amd64
+openjdk version "21.0.13.1" 2026-11-17 LTS
+== tools ==
+
+added 94 packages in 1s
+== build kind: normal (ADS=on · updates install the APK itself) ==
+== building the web app ==
+npm warn deprecated whatwg-encoding@2.0.0: Use @exodus/bytes instead for a more spec-conformant and faster implementation
+npm warn deprecated tsconfck@3.1.6: unmaintained
+npm warn deprecated domexception@4.0.0: Use your platform's native DOMException instead
+npm warn deprecated abab@2.0.6: Use your platform's native atob() and btoa() methods instead
+npm warn deprecated @esbuild-kit/esm-loader@2.6.5: Merged into tsx: https://tsx.hirok.io
+npm warn deprecated @esbuild-kit/core-utils@3.3.2: Merged into tsx: https://tsx.hirok.io
+npm warn deprecated recharts@2.15.4: 1.x and 2.x branches are no longer active. Bump to Recharts v3 to receive latest features and bugfixes. See https://github.com/recharts/recharts/wiki/3.0-migration-guide
+npm warn deprecated eslint@9.39.5: This version is no longer supported. Please see https://eslint.org/version-support for other options.
+
+added 585 packages in 8s
+npm warn install-scripts 4 packages have install scripts not yet covered by allowScripts:
+npm warn install-scripts   esbuild@0.18.20 (postinstall: node install.js)
+npm warn install-scripts   core-js@3.51.0 (postinstall: node -e "try{require('./postinstall')}catch(e){}")
+npm warn install-scripts   esbuild@0.25.12 (postinstall: node install.js)
+npm warn install-scripts   esbuild@0.28.2 (postinstall: node install.js)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+== tests: money and save tests before the build (25 files) ==
+
+> tanstack_start_ts@1.9.390 test
+> vitest run src/lib/mirror-does-not-erase.test.ts src/lib/offline-cache.test.ts src/lib/offline-cache-speed.test.ts src/lib/snapshot-identity.test.ts src/lib/saved-invoice-opens-offline.test.ts src/lib/invoice-cache.test.ts src/lib/accounting.test.ts src/lib/party-balances.test.ts src/lib/party-balances-local.test.ts src/lib/party-balances-server.test.ts src/lib/party-balances-shape.test.ts src/lib/party-balance-device-first.test.ts src/lib/party-balance-double-count.test.ts src/lib/party-balance-opening.test.ts src/lib/party-balance-opening-sign.test.ts src/lib/party-balance-optional.test.ts src/lib/home-party-balance.test.ts src/lib/balance-base-cache.test.ts src/lib/landed-payment-copy.test.ts src/lib/purchase-linked-payment.test.ts src/lib/payments-quotations-guard.test.ts src/lib/paper-payments-required.test.ts src/lib/doc-count-refresh.test.ts src/lib/doc-counts-parallel.test.ts src/lib/lines-mirror-scope.test.ts
+
+
+[1m[30m[46m RUN [49m[39m[22m [36mv4.1.12 [39m[90m/home/runner/work/invoice-paper-plane/invoice-paper-plane[39m
+
+ [32m✓[39m src/lib/lines-mirror-scope.test.ts [2m([22m[2m16 tests[22m[2m)[22m[32m 115[2mms[22m[39m
+ [31m❯[39m src/lib/accounting.test.ts [2m([22m[2m87 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 41[2mms[22m[39m
+     [32m✓[39m splits gross, line discounts, promo discounts, bonus and invoice discount[32m 2[2mms[22m[39m
+     [32m✓[39m purchases and sale returns add stock[32m 0[2mms[22m[39m
+     [32m✓[39m sales and purchase returns remove stock[32m 0[2mms[22m[39m
+     [32m✓[39m reads the party own running balance at that voucher[32m 1[2mms[22m[39m
+     [32m✓[39m is unknown, not zero, when the voucher is not among the rows[32m 0[2mms[22m[39m
+     [32m✓[39m is unknown when the party has no rows at all[32m 0[2mms[22m[39m
+     [32m✓[39m adds the unpaid part of credit sales, subtracts returns and receipts[32m 0[2mms[22m[39m
+     [32m✓[39m moves the balance exactly like the same voucher with no invoice[32m 0[2mms[22m[39m
+     [32m✓[39m counts sale returns as incoming stock[32m 0[2mms[22m[39m
+     [32m✓[39m gross profit is sale revenue minus cost minus discount, net subtracts expenses[32m 0[2mms[22m[39m
+     [32m✓[39m reports gross sales, discounts and extras separately[32m 0[2mms[22m[39m
+     [32m✓[39m a full return of a discounted sale takes the profit back to zero[32m 0[2mms[22m[39m
+     [32m✓[39m a half return gives back half of the invoice discount[32m 0[2mms[22m[39m
+     [32m✓[39m counts only the lines inside the window, the same ones the report banner counts[32m 3[2mms[22m[39m
+     [32m✓[39m a stored cost is used exactly as it was saved[32m 1[2mms[22m[39m
+     [32m✓[39m a stored zero stays uncosted: today's card cost is not a historical fact[32m 0[2mms[22m[39m
+     [32m✓[39m a line with no stored cost stays uncosted, whatever its unit factor[32m 0[2mms[22m[39m
+     [32m✓[39m profit of an old line is its own frozen cost, so a price change today cannot move it[32m 0[2mms[22m[39m
+     [32m✓[39m uses the latest price sold to that party[32m 0[2mms[22m[39m
+     [32m✓[39m uses the net price after a manual line discount[32m 0[2mms[22m[39m
+     [32m✓[39m quantity-promotion discounts live in the same percentage, newest invoice wins[32m 0[2mms[22m[39m
+     [32m✓[39m free bonus units (price 0) never become the price reference[32m 0[2mms[22m[39m
+     [32m✓[39m purchase side reads that supplier's purchase invoices only[32m 0[2mms[22m[39m
+     [32m✓[39m no history with the party means no reference price[32m 0[2mms[22m[39m
+     [32m✓[39m the excess becomes a credit balance in the party's favor[32m 0[2mms[22m[39m
+     [32m✓[39m splits cash sales from credit sales, and keeps the total collected as their sum with the vouchers[32m 0[2mms[22m[39m
+     [32m✓[39m counts only the picked period, like the rest of the report[32m 0[2mms[22m[39m
+     [32m✓[39m a carton line carries its own saved cost; without one it is uncosted[32m 0[2mms[22m[39m
+     [32m✓[39m replaces a leading 0 with the store country code[32m 0[2mms[22m[39m
+     [32m✓[39m previous + unpaid part = current, ignoring later records[32m 1[2mms[22m[39m
+     [32m✓[39m counts the movements written in the same second, the way the statement does[32m 0[2mms[22m[39m
+     [32m✓[39m leaves a cheque stamped at the same noon out of the invoice's previous balance, like the statement[32m 0[2mms[22m[39m
+     [32m✓[39m a return lowers the balance by its total[32m 0[2mms[22m[39m
+     [32m✓[39m shows one line for the voucher, with the sum of its parts and their methods[32m 1[2mms[22m[39m
+     [32m✓[39m counts the money once: three parts of one voucher equal one plain voucher of the same total[32m 0[2mms[22m[39m
+     [32m✓[39m keeps separate vouchers separate, and a cheque reads as a cheque[32m 0[2mms[22m[39m
+     [32m✓[39m a part's date is the voucher's earliest part[32m 0[2mms[22m[39m
+     [32m✓[39m carries earlier balance forward and drops rows after the end date[32m 0[2mms[22m[39m
+     [32m✓[39m no range keeps all rows[32m 0[2mms[22m[39m
+     [32m✓[39m count in the customer balance through the invoice total and add to profit[32m 0[2mms[22m[39m
+     [32m✓[39m matches partyBalance for every party and type[32m 0[2mms[22m[39m
+     [32m✓[39m gives the same balance from the party's invoices as from all of them[32m 0[2mms[22m[39m
+     [32m✓[39m starts a report range before the first of the Cairo month, and leaves all of history unbounded[32m 1[2mms[22m[39m
+     [32m✓[39m is left out of profit and counted, instead of showing the whole sale as profit[32m 0[2mms[22m[39m
+     [32m✓[39m still uses a stored snapshot, even when the product's cost changed since[32m 0[2mms[22m[39m
+     [32m✓[39m counts a zero product cost as no cost[32m 0[2mms[22m[39m
+     [32m✓[39m leaves the supplier's balance alone, with no payment row on top[32m 0[2mms[22m[39m
+     [32m✓[39m puts a credit purchase on the supplier's balance[32m 0[2mms[22m[39m
+     [32m✓[39m a single day is one day[32m 0[2mms[22m[39m
+     [32m✓[39m a week runs Saturday to Friday[32m 0[2mms[22m[39m
+     [32m✓[39m a month covers its own last day[32m 0[2mms[22m[39m
+     [32m✓[39m two dates in the wrong order are put right[32m 0[2mms[22m[39m
+     [32m✓[39m كل الفترات has no window[32m 0[2mms[22m[39m
+[31m     [31m×[31m a custom window includes both ends and nothing outside[39m[32m 8[2mms[22m[39m
+     [32m✓[39m keeps today's quantity when the period ends today[32m 1[2mms[22m[39m
+     [32m✓[39m takes back what happened after a past period[32m 0[2mms[22m[39m
+     [32m✓[39m a period with no movement opens and closes the same[32m 0[2mms[22m[39m
+     [32m✓[39m all time opens at zero and closes at the real quantity[32m 0[2mms[22m[39m
+     [32m✓[39m skips invoices that never touched the stock[32m 0[2mms[22m[39m
+     [32m✓[39m shows what the lines do not explain, and nothing when they add up[32m 0[2mms[22m[39m
+     [32m✓[39m lists transfers as zero-quantity rows[32m 1[2mms[22m[39m
+     [32m✓[39m warns when a line sells at or below cost, with the difference per unit[32m 0[2mms[22m[39m
+     [32m✓[39m counts the line discount, because that money is not taken[32m 0[2mms[22m[39m
+     [32m✓[39m measures a carton against what a carton cost, not a single piece[32m 0[2mms[22m[39m
+     [32m✓[39m says nothing about an item nobody priced for purchase[32m 0[2mms[22m[39m
+     [32m✓[39m picks out only the sale lines that went at or below cost, for the manager alert[32m 1[2mms[22m[39m
+     [32m✓[39m uses the server figure as it is when the server already added the opening balance[32m 1[2mms[22m[39m
+     [32m✓[39m adds the opening balance only while the party list is the server's[32m 0[2mms[22m[39m
+     [32m✓[39m refuses a number that mixes a live figure with a party list saved on the device[32m 0[2mms[22m[39m
+     [32m✓[39m never shows a two-part figure once either part is a saved copy[32m 0[2mms[22m[39m
+     [32m✓[39m shows the saved copy once both halves are copies, the opening balance is inside it, and the copy is provably current[32m 0[2mms[22m[39m
+     [32m✓[39m refuses that same saved figure when the copy cannot be proven current[32m 0[2mms[22m[39m
+     [32m✓[39m refuses a live balance figure totalled over a saved party list, even with the opening balance inside it[32m 0[2mms[22m[39m
+     [32m✓[39m says the figure is a copy even when the cached answer claims it is complete[32m 0[2mms[22m[39m
+     [32m✓[39m shows the invoice at its full value and the payment on its own line[32m 1[2mms[22m[39m
+     [32m✓[39m gives an invoice paid in full both lines, closing on zero[32m 0[2mms[22m[39m
+     [32m✓[39m ends on the same figure as the balance when invoices, a return and receipts are mixed[32m 0[2mms[22m[39m
+     [32m✓[39m agrees with the balance when an invoice was paid past its total[32m 0[2mms[22m[39m
+     [32m✓[39m agrees with the balance on a normal account too[32m 0[2mms[22m[39m
+     [32m✓[39m keeps the number every voucher that already existed always had[32m 0[2mms[22m[39m
+     [32m✓[39m adds a refund to the balance instead of taking from it[32m 0[2mms[22m[39m
+     [32m✓[39m adds a refund from a supplier to what we owe, the mirror of paying him[32m 0[2mms[22m[39m
+     [32m✓[39m leaves an overpayment past zero as the party's credit, which is the rule he chose[32m 0[2mms[22m[39m
+     [32m✓[39m puts a refund on the raising side of the statement and closes on the party balance[32m 0[2mms[22m[39m
+     [32m✓[39m puts a count typed offline in the place it was applied, not the time it was typed[32m 0[2mms[22m[39m
+     [32m✓[39m orders and dates by applied_at: a count typed 08:39 and applied 10:05 goes above the 10:00 invoice[32m 0[2mms[22m[39m
+     [32m✓[39m keeps the chain whole when the log explains the item exactly[32m 0[2mms[22m[39m
+ [32m✓[39m src/lib/paper-payments-required.test.ts [2m([22m[2m10 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/lib/landed-payment-copy.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 14[2mms[22m[39m
+ [32m✓[39m src/lib/party-balance-double-count.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/lib/mirror-does-not-erase.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/lib/home-party-balance.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/lib/invoice-cache.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 111[2mms[22m[39m
+ [32m✓[39m src/lib/offline-cache-speed.test.ts [2m([22m[2m6 tests[22m[2m)[22m[33m 1912[2mms[22m[39m
+     [33m[2m✓[22m[39m does not rewrite the copy when the screen only read what was already saved [33m 909[2mms[22m[39m
+     [33m[2m✓[22m[39m still saves a list that really changed [33m 902[2mms[22m[39m
+ [32m✓[39m src/lib/party-balances-local.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/lib/offline-cache.test.ts [2m([22m[2m7 tests[22m[2m)[22m[33m 1816[2mms[22m[39m
+     [33m[2m✓[22m[39m keeps the entries of lists that are not loaded when it saves [33m 906[2mms[22m[39m
+     [33m[2m✓[22m[39m is not written to the mirror as if it were the real list [33m 902[2mms[22m[39m
+ [32m✓[39m src/lib/party-balances.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/lib/balance-base-cache.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/lib/party-balances-shape.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/lib/party-balance-optional.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/lib/saved-invoice-opens-offline.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m src/lib/party-balance-device-first.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/lib/purchase-linked-payment.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 8[2mms[22m[39m
+ [32m✓[39m src/lib/doc-counts-parallel.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 199[2mms[22m[39m
+ [32m✓[39m src/lib/party-balance-opening-sign.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/lib/payments-quotations-guard.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 5[2mms[22m[39m
+ [32m✓[39m src/lib/party-balances-server.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 4[2mms[22m[39m
+ [32m✓[39m src/lib/snapshot-identity.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 11[2mms[22m[39m
+ [32m✓[39m src/lib/party-balance-opening.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 3[2mms[22m[39m
+ [32m✓[39m src/lib/doc-count-refresh.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 7[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m src/lib/accounting.test.ts[2m > [22mreport windows[2m > [22ma custom window includes both ends and nothing outside
+[31m[1mAssertionError[22m: expected false to be true // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- true[39m
+[31m+ false[39m
+
+[36m [2m❯[22m src/lib/accounting.test.ts:[2m518:74[22m[39m
+    [90m516|[39m     const at = (y: number, m: number, d: number, h = 0, min = 0) => ne…
+    [90m517|[39m     expect(inRange(at(2026, 11, 1), "custom", new Date(), win)).toBe(t…
+    [90m518|[39m     expect(inRange(at(2026, 11, 10, 23, 59), "custom", new Date(), win…
+    [90m   |[39m                                                                          [31m^[39m
+    [90m519|[39m     expect(inRange(at(2026, 10, 30, 23, 0), "custom", new Date(), win)…
+    [90m520|[39m     expect(inRange(at(2026, 11, 11), "custom", new Date(), win)).toBe(…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m24 passed[39m[22m[90m (25)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m208 passed[39m[22m[90m (209)[39m
+[2m   Start at [22m 16:39:58
+[2m   Duration [22m 6.39s[2m (transform 1.37s, setup 886ms, import 4.41s, tests 4.31s, environment 6.24s)[22m
+
+
+::error file=/home/runner/work/invoice-paper-plane/invoice-paper-plane/src/lib/accounting.test.ts,title=src/lib/accounting.test.ts > report windows > a custom window includes both ends and nothing outside,line=518,column=74::AssertionError: expected false to be true // Object.is equality%0A%0A- Expected%0A+ Received%0A%0A- true%0A+ false%0A%0A ❯ src/lib/accounting.test.ts:518:74%0A%0A
+::error::money/save tests failed — no APK is built
