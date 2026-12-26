@@ -9,8 +9,13 @@ import type { Invoice, Party, Payment } from "./types";
  * اختلف، الجهاز يكسب. الاختبار على الدالة اللي بتبني الخريطة، مش على الشاشة.
  */
 const party = (id: string): Party => ({ id, name: id, opening_balance: 0 }) as unknown as Party;
+/**
+ * **آجل مش نقدي** (٢٦ ديسمبر ٢٠٢٦): قاعدة ٢٥ ديسمبر إن البيع النقدي القديم اللي `paid_amount` بتاعه
+ * صفر **مدفوع بالكامل** (عشان ما تتحوّلش فواتير قديمة لمديونية). ففاتورة نقدية في الاختبار كانت
+ * بتطلع أثر صفر — والاختبار يقصد «على العميل فلوس»، ودي حالة الآجل.
+ */
 const invoice = (id: string, total: number): Invoice =>
-  ({ id, party_id: "c1", invoice_type: "cash_sale", total, paid_amount: 0, created_at: "2026-12-21T10:00:00Z" }) as unknown as Invoice;
+  ({ id, party_id: "c1", invoice_type: "credit_sale", total, paid_amount: 0, created_at: "2026-12-21T10:00:00Z" }) as unknown as Invoice;
 
 const build = (server: unknown) =>
   partyBalanceMapOf({

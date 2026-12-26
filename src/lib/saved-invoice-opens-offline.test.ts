@@ -47,6 +47,7 @@ describe("a converted order fills its draft when the order lands", () => {
   });
 
   it("cannot save a draft with no lines, so the database is never asked to refuse one", () => {
-    expect(SAVE).toContain('toast.error(t("أضف صنفاً واحداً على الأقل"));');
+    // النص بقى رسالة سبب واحدة في دالة الحفظ (٢٦ ديسمبر ٢٠٢٦)، مش توست مكتوب في مكانه.
+    expect(SAVE).toContain('t("ضيف صنف واحد على الأقل")');
   });
 });

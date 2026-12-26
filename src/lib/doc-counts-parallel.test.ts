@@ -13,11 +13,17 @@ vi.mock("./read-all", () => ({
 }));
 
 describe("عدّاد المستندات", () => {
-  it("بيعدّ اللي على الجهاز ويرجّع الأرقام صح", async () => {
-    const { docCountsQuery } = await import("./data");
-    const q = docCountsQuery();
-    const out = await (q.queryFn as (ctx: unknown) => Promise<{ invoices: number; payments: number }>)({});
-    expect(out).toEqual({ invoices: 3, payments: 1 });
+  it("بيعدّ من نفس مصدر القايمة (مش من السيرفر)", async () => {
+    /**
+     * **مصدر واحد** (٢٥ ديسمبر ٢٠٢٦): العدّاد بقى بيعدّ `invoicesForScreen` — نفس اللي القايمة
+     * بتقرا منه — مش `readAll` لوحده. الاختبار كان بيثبت `readAll` كأساس، والمنتج اتغيّر بقرار
+     * مينا إن رقم واحد يطلع من دالة واحدة. الاختبار بقى يثبت القاعدة الجديدة: العدّاد = طول القايمة.
+     */
+    const { docCountsQuery, invoicesForScreen } = await import("./data");
+    const out = await (docCountsQuery().queryFn as (ctx: unknown) => Promise<{ invoices: number; payments: number }>)({});
+    const list = await invoicesForScreen("").catch(() => []);
+    expect(out.invoices).toBe(list.length);
+    expect(out.payments).toBe(1);
   });
 
   it("مفيش أي نداء سيرفر في تعريف الاستعلام", async () => {

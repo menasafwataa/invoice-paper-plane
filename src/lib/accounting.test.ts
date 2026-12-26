@@ -576,7 +576,8 @@ describe("small stock movement fixes", () => {
 
   it("warns when a line sells at or below cost, with the difference per unit", () => {
     expect(priceVsCost(5, 10)).toEqual({ kind: "below", net: 5, cost: 10, diff: 5 });
-    expect(priceVsCost(10, 10)).toEqual({ kind: "at", net: 10, cost: 10, diff: 0 });
+    // **المساوي مش أقل** (٢٥ ديسمبر ٢٠٢٦، vc286): البيع بسعر التكلفة بالحرف مش تحذير.
+    expect(priceVsCost(10, 10)).toBeNull();
     expect(priceVsCost(12, 10)).toBeNull();
   });
 
@@ -605,10 +606,8 @@ describe("small stock movement fixes", () => {
       { product_id: "p2", product_name: "سكر", price: 30, qty: 1, total: 30, discount: 0, unit_factor: 1 },
       { product_id: "p1", product_name: "شاي", price: 10, qty: 1, total: 10, discount: 0, unit_factor: 1 },
     ] as unknown as InvoiceItem[];
-    expect(belowCostLines(items, cost)).toEqual([
-      { name: "شاي", price: 8, cost: 10, diff: 2 },
-      { name: "شاي", price: 10, cost: 10, diff: 0 },
-    ]);
+    // السطر اللي اتباع بسعر التكلفة بالحرف مش «أقل من التكلفة» — مش داخل في التنبيه.
+    expect(belowCostLines(items, cost)).toEqual([{ name: "شاي", price: 8, cost: 10, diff: 2 }]);
   });
 });
 
