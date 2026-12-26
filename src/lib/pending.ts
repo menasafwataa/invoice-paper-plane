@@ -2373,6 +2373,12 @@ export function countPendingDocuments(
   queue: Array<{ local?: boolean }>,
   writes: Array<{ op: string; local?: boolean }>,
 ): number {
+  /**
+   * **الوضع المحلي مفيش فيه «مستني الإرسال»** (٢٦ ديسمبر ٢٠٢٦، قرار الوالد): الصف محفوظ على الجهاز
+   * وخلاص. الصفوف القديمة اللي اتكتبت قبل الإصلاح (بلا `local`) كانت بتفضل تتحسب، فالبانر يقول
+   * «٢ لسه ما اترفعوش» للأبد.
+   */
+  if (isLocalOnly()) return 0;
   return (
     queue.filter((q) => !q.local).length +
     writes.filter((w) => !w.local && DOCUMENT_WRITE_OPS.has(w.op)).length

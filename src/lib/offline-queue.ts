@@ -336,7 +336,12 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
     // A key from the screen keeps the same save key for a retry that already reached the server.
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
     // **الفاتورة محلية** (٢٠ ديسمبر ٢٠٢٦): بتفضل على الجهاز ومش بتتحسب «مستنية الإرسال».
-    ...(mayPush() ? {} : { local: true }),
+    /**
+     * **في الوضع المحلي الصف محفوظ، مش «مستني الإرسال»** (٢٦ ديسمبر ٢٠٢٦، قرار الوالد): الوضع
+     * المحلي مالوش سيرفر، فوسم الانتظار عمره ما هيتقفل والباب يفضل يقول «٢ لسه ما اترفعوش».
+     * الميكانيزم نفسه شغال زي ما هو لما يكون فيه سيرفر.
+     */
+    ...(!isLocalOnly() && mayPush() ? {} : { local: true }),
     createdAt: now,
     ...(activeBranchId() ? { branchId: activeBranchId() as string } : {}),
     // **الشركة مع الفاتورة**: فاتورة اتعملت في شركة «أ» أوفلاين واتتبعت بعد التبديل لـ«ب» كانت
