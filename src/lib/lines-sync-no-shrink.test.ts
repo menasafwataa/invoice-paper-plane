@@ -29,17 +29,16 @@ vi.mock("@/lib/offline-cache", () => ({
 vi.mock("@/lib/session", () => ({ currentUserId: async () => "u-1" }));
 vi.mock("@/lib/local-only", () => ({ isLocalOnly: () => localOnly }));
 vi.mock("@/integrations/supabase/client", () => {
-  let page = 0;
   const chain: Record<string, unknown> = {
     select: () => chain,
     order: () => chain,
     limit: () => chain,
     gt: () => chain,
-    abortSignal: async () => {
-      const data = pages[page] ?? [];
-      page += 1;
-      return { data, error: null };
-    },
+    /**
+     * الصفحات بتتسحب من الطابور بـ`shift` مش بعدّاد: العدّاد كان بيفضل شغال بين التستات، فالتست
+     * التالت كان بيبدأ من صفحة ٥ وياخد ٥ صفحات بس (١٥٠٠ بدل ٣٠٠٠). `pages` بتتفرّغ في `beforeEach`.
+     */
+    abortSignal: async () => ({ data: pages.shift() ?? [], error: null }),
     // عدّاد السيرفر (`serverCount`) بيمر من نفس السلسلة وينتهي بـ`await`.
     then: (res: (v: unknown) => unknown) => Promise.resolve({ count: serverTotal, error: null }).then(res),
   };
