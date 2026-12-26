@@ -174,6 +174,21 @@ else
   echo "::error::npm is not available on this runner"
   exit 1
 fi
+# **الاختبارات بوابة قبل البناء** (٢٦ ديسمبر ٢٠٢٦، طلب مينا): الـCI كان بيطلع «أخضر» وهو ما شغّلش
+# ولا اختبار — البناء بينجح والعيب بيوصل للموبايل. الاختبارات بقت جوه سكربت البناء نفسه (مش في
+# ملف الـworkflow: توكن النشر مالوش صلاحية `workflow`، فأي تعديل هناك بيترفض عند الدفع).
+# لو اختبار واحد حمرا، مفيش APK.
+if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
+  echo "== tests: running the suite before the build =="
+  if ! npm test; then
+    echo "::error::tests failed — no APK is built"
+    exit 1
+  fi
+  echo "== tests: green =="
+else
+  echo "::error::tests could not run (no node_modules) — refusing to build without them"
+  exit 1
+fi
 # When this copy was made, and from which commit. Both are compiled into the bundle, so the app can
 # say which build it is (الإعدادات ← الدعم ← عن البرنامج) and can compare itself with the build the
 # download page offers. The same two values go to build-stamp.txt for the publishing step.
