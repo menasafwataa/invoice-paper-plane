@@ -41,7 +41,7 @@ import { flushQueue, foldQueuedUpdatesIntoCreations, readQueue, sweepImpossibleE
 import { migrateQueuedPayments } from "@/lib/local-payments";
 import { pendingAsPayments } from "@/lib/pending";
 import { startCostBackfill } from "@/lib/cost-backfill";
-import { clearLocalFlags, flushWrites, readWrites } from "@/lib/write-queue";
+import { clearLocalFlags, flushWrites, queuedByOp, readWrites } from "@/lib/write-queue";
 import { migrateLocalQueueToDevice, queueMigrationEnabled } from "@/lib/queue-migrate";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
@@ -378,6 +378,15 @@ function AppLayout() {
       if (local && user.id) void purgeLegacyQueue(user.id).catch(() => undefined);
       // شركة فيها أكتر من مندوب: أي صف اتخزن محلي وقت ما الفريق ما كانش معروف يرجع يتبعت.
       if (!local) clearLocalFlags(user.id);
+      /**
+       * **إيه اللي لسه في الطابور؟** (٢٦ ديسمبر ٢٠٢٦) عدّاد مؤقت بيكتب كل `op` وكام صف في سجل
+       * القياسات، في الوضع المحلي بس. الهدف صفر؛ والرقم هو اللي بيقول إيه اللي محتاج كتابة محلية.
+       */
+      if (local && user.id) {
+        const byOp = queuedByOp(user.id);
+        const total = Object.values(byOp).reduce((a, b) => a + b, 0);
+        if (total > 0) noteScreenCost("queue", `محلي: ${total} صف · ${Object.entries(byOp).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
+      }
     } catch {
       setTeamUnknown();
     }

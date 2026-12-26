@@ -682,6 +682,20 @@ const isPartyNameConflict = (e: unknown, entry: QueuedWrite) =>
  * **الصفوف اللي اتخزنت محلي ووقت الفريق مش معروف** (٢٠ ديسمبر ٢٠٢٦): لو الفريق قال بعدها إن الشركة
  * فيها أكتر من مندوب، العلامة بتتشال فترجع تتبعت — بدل ما تفضل محلية للأبد من غير ما حد يعرف.
  */
+/**
+ * **عدّاد تشخيصي مؤقت** (٢٦ ديسمبر ٢٠٢٦): كل `op` وكام صف لسه في الطابور في الوضع المحلي.
+ * الهدف إنه يوصل صفر بعد ما الكتابة المحلية تروح مخزن الجهاز؛ الرقم ده هو اللي هيقول إيه اللي فضل
+ * بدل التخمين. بيتشال بعد ما نوصل لصفر.
+ */
+export function queuedByOp(userId: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const w of readWrites(userId)) {
+    const key = String((w as { op?: string }).op ?? "?");
+    out[key] = (out[key] ?? 0) + 1;
+  }
+  return out;
+}
+
 export function clearLocalFlags(userId: string): number {
   const list = readWrites(userId);
   const local = list.filter((w) => w.local);
