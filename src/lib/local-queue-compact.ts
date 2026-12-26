@@ -89,7 +89,8 @@ export async function applyQueuedLocally(userId: string, localId: string): Promi
      * تنقّل أو ريلود قبل المؤقت بيضيّع الصف من القوايم. النداء ده بيستنى الكتابة قبل ما الصف يتشال
      * من الطابور، فمفيش لحظة يكون فيها المستند مش في القايمة ولا في الطابور.
      */
-    await flushPendingLocalInvoices();
+    // الحفظ ما بيستناش القوايم: صف المستند مكتوب فوق، والقوايم بتلحق في الخلفية (٢٦ ديسمبر ٢٠٢٦).
+    await flushPendingLocalInvoices({ background: true });
   } catch {
     return false;
   }

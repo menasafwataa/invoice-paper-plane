@@ -378,7 +378,25 @@ let listFlushHooked = false;
  * بيكتب الصفوف المستنية في قوايم الجهاز، قايمة واحدة في كل دورة. بيتنادى من المؤقت، ومن
  * `pagehide`، ومن الاختبارات — وفي كل الحالات بيرجع بسرعة لو مفيش حاجة مستنية.
  */
-export async function flushPendingLocalInvoices(): Promise<void> {
+export async function flushPendingLocalInvoices(opts?: { background?: boolean }): Promise<void> {
+  /**
+   * **الحفظ ما بيستناش إعادة كتابة القوايم** (٢٦ ديسمبر ٢٠٢٦، شكوى مينا: «الحفظ بياخد خمس ثواني»).
+   *
+   * الـflush بيكتب ٣ قوايم (`invoices_full` · `invoices` · `invoices_recent`) وكل واحدة **القايمة
+   * كلها**: على بيانات مينا ١٠٬٨٠٥ فاتورة = ٢٤٫٦٩ ميجا للقايمة، يعني ~٧٤ ميجا في الحفظ الواحد.
+   * ده اللي كان بيوقف الشاشة خمس ثواني.
+   *
+   * والمكتوب ده **مش محتاج** يوقف الحفظ: صف المستند (`invoice:<id>`) بيتكتب في `rememberLocalInvoice`
+   * قبل النداء ده، و`invoicesForScreen` في `data.ts` بتعمل اتحاد الأسماء الأربعة **وبتخلّي صف
+   * المستند يكسب على صف القايمة دايمًا**. يعني الفاتورة ظاهرة على طول، والقوايم كاشات بتلحق بعدها.
+   *
+   * فالمسار اللي بيستناه الحفظ (`background: true`) بيرجع بعد صف المستند، والقوايم بتتكتب بعد
+   * ١٫٥ ثانية — بعد ما الشاشة تكون رجعت. باقي النداءات (استرجاع، ترحيل) بتستنى زي ما كانت.
+   */
+  if (opts?.background) {
+    scheduleBackgroundFlush();
+    return;
+  }
   /**
    * **الكتابة بتيجي في الدور، ما بترجعش فاضية** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع على vc363: فاتورتين
    * ورا بعض، وبعد الريفريش واحدة بس — والتانية ضاعت من الكاش والطابور).
@@ -391,6 +409,30 @@ export async function flushPendingLocalInvoices(): Promise<void> {
   const run = listFlushChain.then(() => flushOnce()).then(() => flushOnce());
   listFlushChain = run.catch(() => undefined);
   return run;
+}
+
+/** تأجيل كتابة القوايم في مسار الحفظ — بعد ما الشاشة ترجع. */
+const BACKGROUND_FLUSH_MS = 1500;
+let backgroundFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleBackgroundFlush(): void {
+  if (backgroundFlushTimer !== null) return;
+  /**
+   * **وقت فراغ الأول** (٢٦ ديسمبر ٢٠٢٦): الكتابة ~٧٤ ميجا، فلو نزلت في نص رسم شاشة الفواتير هتبان
+   * كأن الحفظ لسه شغال. `requestIdleCallback` بتخليها تستنى الفراغ، والحد الأقصى ٤ ثواني عشان
+   * القوايم ما تتأخرش أكتر من كده لو الجهاز مش فاضي.
+   */
+  const run = () => {
+    backgroundFlushTimer = null;
+    void listFlushChain.then(() => flushOnce()).catch(() => undefined);
+  };
+  const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number })
+    .requestIdleCallback;
+  if (typeof idle === "function") {
+    backgroundFlushTimer = idle(run, { timeout: 4000 }) as unknown as ReturnType<typeof setTimeout>;
+    return;
+  }
+  backgroundFlushTimer = setTimeout(run, BACKGROUND_FLUSH_MS);
 }
 
 /** سلسلة الكتابة: نداء واحد في المرة، والباقي مستني دوره. */
