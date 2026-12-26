@@ -1039,8 +1039,31 @@ export function replaceQueuedProduct(userId: string, id: string, payload: Parame
  * Throws away one queued write. For a row the server keeps refusing: it will never go through, and
  * while it waits it is counted in every balance on the device.
  */
+/**
+ * **ممنوع يتشال صف مستند ما اترفعش** (٢٦ ديسمبر ٢٠٢٦، قرار الوالد).
+ *
+ * الحادثة: سند صرف اتعرض «على الجهاز» وحرّك ٥ شاشات، وقعد في الطابور ٤٠ دقيقة، وبعدها اختفى
+ * تمامًا بعد إعادة فتح. الحارس هنا بيمنع أي مسار — قديم أو جديد — يشيل صف **لسه ما اترفعش ولسه
+ * ما اتطبّقش**. الاستثناء الوحيد: صف `sent === true` (اترفع فعلًا) أو صف `applied` (اتكتب في مخزن
+ * الجهاز خلاص، زي السند المحلي) — دول مالهمش لازمة في الطابور.
+ */
 export function dropWrite(userId: string, qid: string): boolean {
   const q = readWrites(userId);
+  const row = q.find((w) => w.qid === qid);
+  if (!row) return false;
+  const settled = (row as { sent?: boolean }).sent === true || (row as { applied?: boolean }).applied === true;
+  if (!settled) {
+    /**
+     * السطر في `launch-log` (نفس سجل القياسات اللي المراجع بيقراه من الجهاز) — عشان لو حصل تاني
+     * نعرف مين حاول يشيله، مش نخمّن.
+     */
+    try {
+      noteScreenCost("queue", `رفض شيل صف مش مرفوع · ${String((row as { op?: string }).op ?? "?")} · ${qid}`);
+    } catch {
+      /* السجل ما يمنعش الحارس */
+    }
+    return false;
+  }
   const next = q.filter((w) => w.qid !== qid);
   if (next.length === q.length) return false;
   writeAll(userId, next);
