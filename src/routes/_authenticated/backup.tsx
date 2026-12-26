@@ -310,10 +310,14 @@ function BackupPageBody() {
        * بتتنزّل في مسار التنزيل الأساسي (`warmup`). هنا بنقرا التغطية من الجهاز: لو لسه ناقصة،
        * الشاشة تقول «جرّب بعد شوية» بدل ما تلمس السيرفر أو تدّعي الكمال.
        */
+      /**
+       * **الملف بيطلع باللي موجود، دائمًا** (٢٦ ديسمبر ٢٠٢٦، مينا: «الزرار رمادي ومش قادر أعمل نسخة»).
+       *
+       * كان بيرمي «البنود لسه بتتنزّل — جرّب بعد شوية» لما التغطية ناقصة، والزرار بيقفل طول التنزيل.
+       * النتيجة: على جهاز لسه بينزّل، **مفيش نسخة احتياطية خالص** — والنسخة هي طريق الاسترجاع
+       * الوحيد. القاعدة: الملف بيتطلّع، والميتا والتقرير بيقولوا إن فيه بنود لسه نازلة.
+       */
       const coverage = readItemsCoverage(user?.id);
-      if (!isLocalOnly() && !coverage.complete) {
-        throw new Error(t("البنود لسه بتتنزّل — جرّب بعد شوية"));
-      }
       return deviceBackupFile(onProgress, coverage.expected);
     },
     [repScope, user?.id],
@@ -1024,7 +1028,9 @@ function BackupPageBody() {
           {linesNote}
         </p>
       )}
-      <Button size="xl" className="w-full" onClick={() => void makeAndShare()} disabled={busy !== null}>
+      {/* **التنزيل ما يقفلش زرار النسخة** (٢٦ ديسمبر ٢٠٢٦): القفل كان على أي `busy`، والتنزيل بيفضل
+          شغال ساعات — فمينا ما كانش يقدر يعمل نسخة أصلًا. القفل بقى على الحفظ/البناء بس. */}
+      <Button size="xl" className="w-full" onClick={() => void makeAndShare()} disabled={saving || busy === "share"}>
         {busy === "share" || saving ? <Loader2 className="animate-spin" /> : <Share2 />}  {t("نسخة احتياطية")}
       </Button>
       {/* سطر ثابت: «آخر نسخة نزّلتها» أو إنه لسه ما نزّلش. النسخ اللي تحت جوه التطبيق مش بديل عنه. */}
