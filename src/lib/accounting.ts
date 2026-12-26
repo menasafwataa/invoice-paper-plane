@@ -1806,7 +1806,33 @@ export function invoiceBalance(
     for (const m of moves) if (m.at < at) previous += m.delta;
   }
   previous = round2(previous);
-  return { previous, effect, remaining, ...extra, current: round2(previous + effect) };
+  /**
+   * **سند القبض على الحساب بيدخل رصيد الفاتورة** (٢٦ ديسمبر ٢٠٢٦، عيب فلوس مقيس).
+   *
+   * `effect` بيخصم السندات **المربوطة بالفاتورة** بس (`linkedPaidToInvoice`)، و`previous` بيجمع
+   * اللي قبل الفاتورة. فسند قبض اتعمل **بعد** الفاتورة على الحساب (مش مربوط بيها) ما كانش يدخل لا
+   * هنا ولا هناك: فاتورة آجل ١٠٠٠ مدفوع ٤٠٠، وبعدها سند ٢٠٠ ⇒ الورق يقول «الرصيد بعد الفاتورة ٦٠٠»
+   * والكشف والرئيسية يقولوا ٤٠٠. العميل عليه ٤٠٠ والورق بيطارد ٦٠٠.
+   *
+   * القاعدة (قرار الوالد): الرقم المطبوع على الورقة = نفس الرقم في كشف الحساب. فبنجمع السندات اللي
+   * بعد الفاتورة في ترتيب الكشف، **ما عدا** اللي `effect` حسبها خلاص (المربوطة بالفاتورة) عشان ما
+   * نخصمهمش مرتين. الفواتير اللي بعد الفاتورة مش داخلة: السؤال «الرصيد بعد **هذه** الفاتورة».
+   */
+  const countedInEffect = new Set(
+    (payments ?? [])
+      .filter((p) => p && p.invoice_id === invoice.id && (partyType === "customer" ? p.direction !== "out" : p.direction === "out"))
+      .map((p) => p.id),
+  );
+  let after = 0;
+  if (index >= 0) {
+    for (let i = index + 1; i < moves.length; i++) {
+      const m = moves[i]!;
+      if (m.isInvoice) continue;
+      if (countedInEffect.has(m.id)) continue;
+      after += m.delta;
+    }
+  }
+  return { previous, effect, remaining, ...extra, current: round2(previous + effect + after) };
 }
 
 /** Limit statement rows to a date range (yyyy-mm-dd, inclusive); earlier rows collapse into one carried-forward row. */
