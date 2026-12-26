@@ -2,6 +2,7 @@ import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, useDeferredValue } from "react";
+import { applyPurchaseCosts, setsPurchaseCost } from "@/lib/purchase-cost";
 import { renderTrace } from "@/lib/render-trace";
 import { timed } from "@/lib/flow-trace";
 
@@ -3635,6 +3636,15 @@ function NewInvoice() {
         ...it,
         total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
       }));
+      /**
+       * **فاتورة الشراء بتحدّث سعر شراء الصنف** (٢٦ ديسمبر ٢٠٢٦): قاعدة مينا المسجّلة (١٦ ديسمبر،
+       * مؤكدة ٢٢ ديسمبر) — آخر سعر شراء، صافي بعد خصم السطر، على الوحدة الأساسية، وأوفلاين.
+       * بتتنادى **بعد** ما الفاتورة تتحفظ فعلًا، فلو الحفظ فشل مفيش سعر بيتغيّر. البنود هي اللي
+       * اتحفظت (`savedLines`) مش اللي على الشاشة.
+       */
+      if (setsPurchaseCost(inv.invoice_type)) {
+        void applyPurchaseCosts({ invoice_type: inv.invoice_type, invoice_items: savedLines }).catch(() => undefined);
+      }
       qc.setQueryData(["invoice", inv.id], {
         ...inv,
         invoice_items: savedLines,
