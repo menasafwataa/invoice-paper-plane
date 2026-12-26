@@ -2020,7 +2020,15 @@ async function invoicesWithLinesFromDevice(fromIso: string | null): Promise<Invo
   const lines: InvoiceItem[] = [];
   for (const doc of docs) {
     const its = (doc as unknown as { invoice_items?: InvoiceItem[] }).invoice_items;
-    if (Array.isArray(its)) lines.push(...its);
+    if (!Array.isArray(its)) continue;
+    /**
+     * **البند جوه صف المستند من غير `invoice_id`** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc372: التقرير بقى
+     * ١٬١٥٠ و٤ فواتير، بس `/uncosted` لسه «0 بند» مع إن ٣ بنود `unit_cost = null`). مفاتيح البند
+     * المخزّن: `product_id, product_name, unit, qty, price, total, unit_factor, unit_cost` — **مفيش
+     * `invoice_id`**. و`attachLinesToInvoices` بيربط بالسطور عن طريق `invoice_id`، فكل بند بيروح
+     * لفاتورة مش معروفة والفاتورة تطلع **بلا بنود**. الهيدر لوحده بيكفي التقرير، والبند محتاج الربط.
+     */
+    lines.push(...its.map((it) => ({ ...it, invoice_id: it.invoice_id ?? doc.id })));
   }
   if (lines.length === 0) return attached;
   const have = new Set((headers ?? []).map((h) => h.id));
