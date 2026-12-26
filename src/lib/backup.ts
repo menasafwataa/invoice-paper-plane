@@ -7,7 +7,7 @@ import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
 import { NETWORK_WORDS, isOnline } from "@/lib/offline-errors";
 import { currentUserId as sessionUserId } from "@/lib/session";
-import { lastUserId, readLinesMirror, readOfflineEntry, writeOfflineEntryOnly } from "@/lib/offline-cache";
+import { invoiceItemsFromDocuments, lastUserId, readLinesMirror, readOfflineEntry, writeOfflineEntryOnly } from "@/lib/offline-cache";
 import { readQueue } from "@/lib/offline-queue";
 import { readWrites, type QueuedWrite } from "@/lib/write-queue";
 import { queuedCountMovements, queuedTransferMovements } from "@/lib/local-ledger";
@@ -1244,8 +1244,21 @@ export async function fillInvoiceItemsMirror(
    * محاولة شبكة ولا انتظار.
    */
   if (isLocalOnly()) {
-    const onDevice = await readOfflineEntry<unknown>("invoice_items", uid).catch(() => undefined);
-    const n = Array.isArray(onDevice) ? onDevice.length : 0;
+    /**
+     * **البنود بتيجي من صفوف المستندات** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc373: التصدير واقف على
+     * «0 من 3» بنود). قايمة `invoice_items` مفيش حد بيكتبها في الوضع المحلي — الحفظ بيكتب البنود
+     * جوّه صف الفاتورة (`invoice:<id>`). فالميرور كان بيتقري فاضي والتصدير يطلع من غير بنود.
+     * بنجمّعها من الصفوف، وبنكتبها في `invoice_items` كمان عشان أي قارئ قديم يلاقيها.
+     */
+    const fromDocs = await invoiceItemsFromDocuments(uid).catch(() => []);
+    if (fromDocs.length > 0) {
+      await writeOfflineEntryOnly(uid, "invoice_items", {
+        data: fromDocs,
+        savedAt: Date.now(),
+        queryKey: ["invoice_items"],
+      } as never).catch(() => undefined);
+    }
+    const n = fromDocs.length;
     onProgress?.(n, n);
     return { rows: n, expected: n };
   }

@@ -398,6 +398,32 @@ async function newestEntryWithPrefix(db: IDBDatabase, prefix: string): Promise<O
  * لكن صف المستند نفسه (`invoice:<id>`) بيتكتب **مع كل حفظ**. الدالة دي بترجّع الصفوف دي كلها —
  * احتياطي لما القوايم تطلع فاضية والبيانات موجودة.
  */
+/**
+ * **بنود الفواتير من صفوف المستندات** (٢٦ ديسمبر ٢٠٢٦).
+ *
+ * الحفظ بيكتب الفاتورة وبنودها في صف واحد (`invoice:<id>`)، ومش بيكتب قايمة `invoice_items` خالص.
+ * كل قارئ للبنود (التقرير، `/uncosted`، والتصدير) لازم يقرا من نفس المكان ده — دالة واحدة، مصدر واحد.
+ *
+ * والبند المخزّن **مالوش `invoice_id`**، فبنحطه من صف الفاتورة نفسه؛ من غيره السطر بيروح لفاتورة
+ * مش معروفة والفاتورة تطلع بلا بنود.
+ */
+export async function invoiceItemsFromDocuments(userId: string): Promise<Array<Record<string, unknown>>> {
+  if (!userId) return [];
+  const docs = await readEntriesWithPrefix<Record<string, unknown>>(userId, "invoice:").catch(() => []);
+  const out: Array<Record<string, unknown>> = [];
+  for (const doc of docs) {
+    const lines = doc?.["invoice_items"];
+    if (!Array.isArray(lines)) continue;
+    const id = typeof doc["id"] === "string" ? (doc["id"] as string) : "";
+    for (const line of lines) {
+      if (!line || typeof line !== "object") continue;
+      const row = line as Record<string, unknown>;
+      out.push(row["invoice_id"] ? row : { ...row, invoice_id: id });
+    }
+  }
+  return out;
+}
+
 export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix: string): Promise<T[]> {
   if (!userId || !prefix) return [];
   const db = await openDb().catch(() => null);
