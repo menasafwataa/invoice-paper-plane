@@ -2320,7 +2320,16 @@ export async function shareOrDownloadFile(file: File): Promise<ShareResult> {
       return "shared";
     } catch (e) {
       const name = (e as DOMException)?.name;
-      if (name === "AbortError") return "cancelled";
+      /**
+       * **الإلغاء ما يبقاش «فشلت»** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع: على سطح المكتب، المشاركة بتفتح
+       * وتتقفل من غير مكان حفظ، فالبرنامج يقول «فشلت» ومفيش ملف — مع إن التحميل المباشر شغال
+       * ومجرّب). لو المشاركة اتلغت أو رمت، بننزّل الملف بـ`a[download]` ونقول «اتنزّل في التنزيلات».
+       * النسخة الاحتياطية هي الحماية الوحيدة للبيانات في الوضع المحلي؛ «مفيش ملف» مش إجابة.
+       */
+      if (name === "AbortError") {
+        downloadFile(file);
+        return "downloaded";
+      }
       if (name === "NotAllowedError") return "needs-tap";
       /* other failures: fall through to download */
     }
