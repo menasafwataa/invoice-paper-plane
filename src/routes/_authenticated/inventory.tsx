@@ -31,7 +31,7 @@ import { getPaper } from "@/lib/print-settings";
 import { toast } from "sonner";
 import { BranchChoiceChips, BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
-import { useInventoryRows } from "@/lib/inventory-source";
+import { inventoryValue, useInventoryRows } from "@/lib/inventory-source";
 import { narrowed, viewForChoice, type BranchChoice } from "@/lib/branch-scope";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
@@ -493,7 +493,8 @@ function InventoryBody() {
   const low = useMemo(() => (stockUnknown ? [] : shownProducts.filter(isLowStock)), [shownProducts, stockUnknown]);
   // قيمة المخزون = مجموع قيم الصفوف زي ما بتتعرض (كل صف بيتقرّب لقرشين). الجمع الخام كان
   // بيدي إجمالي مختلف عن مجموع الصفوف: صفوف 3.34 × 3 = 10.02 وإجمالي 10. نفس قاعدة إجمالي الأرباح.
-  const value = useMemo(() => round2(shownProducts.reduce((t, p) => t + round2(Number(p.qty) * Number(p.cost_price)), 0)), [shownProducts]);
+  const totals = useMemo(() => inventoryValue(shownProducts), [shownProducts]);
+  const value = totals.cost;
   /**
    * **إجمالي البيع** (٢٥ ديسمبر ٢٠٢٦، طلب مينا: «المخزون خليه بسعرين — التكلفة وسعر البيع»).
    *
@@ -501,10 +502,7 @@ function InventoryBody() {
    * فضربها في `sale_price` بيدي القيمة بسعر البيع. الرقمين جنب بعض بيقولوا للمحل نفس الكمية
    * بتساوي كام لو بعتها وكام لو كلفتك.
    */
-  const saleValue = useMemo(
-    () => round2(shownProducts.reduce((t, p) => t + round2(Number(p.qty) * Number(p.sale_price)), 0)),
-    [shownProducts],
-  );
+  const saleValue = totals.sale;
   // An item with quantity and no purchase price adds nothing to that total, so the figure would read
   // as "this stock is worth less" when the truth is "nobody priced it". It is named instead.
   const uncostedStock = useMemo(() => shownProducts.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0)), [shownProducts]);
@@ -517,12 +515,27 @@ function InventoryBody() {
   // والورق/PDF/الواتساب كانوا بيطبعوا «قيمة المخزون ٤٠٬٠٠٠» وسطورهم «0.00» بلا حرف بيقول كده.
   // ورقة مخزون بتتبعت للمحاسب برقم ناقص = غلطة بيتحاسب عليها.
   const uncostedShown = useMemo(() => filtered.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0)), [filtered]);
+  /**
+   * **الورق بياخد الرقمين** (٢٦ ديسمبر ٢٠٢٦، بند ٤٠): مينا طلب كل صنف بسعرين، وفوقهم إجمالي
+   * التكلفة وإجمالي البيع. الشاشة كان فيها الرقمين، والورق/PDF/الواتساب بيطبعوا التكلفة بس —
+   * فاللي بياخد الورقة يشوف نص الحقيقة. القيمة السالبة سطر لوحده (مش مدفونة في الصافي).
+   */
+  const paperTotals = useMemo(() => inventoryValue(filtered), [filtered]);
+  const totalsLines = (v: ReturnType<typeof inventoryValue>) =>
+    [
+      `${t("قيمة المخزون بسعر البيع")}: ${moneyWithCurrency(v.sale, settings)}`,
+      `${t("الفرق (بيع − تكلفة)")}: ${moneyWithCurrency(v.diff, settings)}`,
+      v.negativeCost < 0
+        ? `${t("قيمة الأصناف السالبة (على جنب)")}: ${moneyWithCurrency(v.negativeCost, settings)}`
+        : "",
+    ].filter(Boolean) as string[];
   const paperNotes = [
     productsMissing && !isLocalOnly() ? t("قايمة الأصناف لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
     stockUnknown && !isLocalOnly() ? t("أرصدة الفروع لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
     uncostedShown.length > 0
       ? `${arabicCount(uncostedShown.length, "صنف", "صنفين", "أصناف")} بكمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده`
       : "",
+    ...totalsLines(paperTotals),
   ].filter(Boolean) as string[];
   // A4 ورقة واحدة سايب المتصفح يقسّمها؛ التقسيم ٥٥ صف للحراري بس.
   const print = () => void (getPaper() === "a4"
@@ -536,7 +549,8 @@ function InventoryBody() {
       // (٢٣ ديسمبر ٢٠٢٦). والساعة بتوقيت القاهرة زي باقي البرنامج.
       `${t("تقرير المخزون")} — ${settings.store_name}\n${t("التاريخ")}: ${formatDate(new Date().toISOString())} · ${formatTime(new Date().toISOString())}\n------------------------\n` +
         filtered.map((p) => `${p.name}: ${formatQty(Number(p.qty))} ${p.unit}`).join("\n") +
-        `\n------------------------\n${t("عدد الأصناف")}: ${filtered.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}` +
+        `\n------------------------\n${t("عدد الأصناف")}: ${filtered.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}\n` +
+        totalsLines(paperTotals).join("\n") +
         notesText(paperNotes),
     );
   };
@@ -579,11 +593,23 @@ function InventoryBody() {
           />
         </button>
       </div>
-      {!productsMissing && !stockUnknown && uncostedStock.length > 0 && (
+      {!productsMissing && !stockUnknown && (
         <p className="mt-1.5 text-xs leading-snug text-muted-foreground">
-          {t("{n} أصناف عليها رصيد وسعرها صفر — قيمتها مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
-            n: arabicCount(uncostedStock.length, "صنف", "صنفين", "أصناف"),
-          })}
+          {t("الفرق (بيع − تكلفة):")} <Money value={totals.diff} settings={settings} />
+          {totals.negativeCost < 0 ? (
+            <>
+              {" · "}
+              {t("قيمة الأصناف السالبة (على جنب):")} <Money value={totals.negativeCost} settings={settings} />
+            </>
+          ) : null}
+          {uncostedStock.length > 0 ? (
+            <>
+              {" · "}
+              {t("{n} أصناف عليها رصيد وسعرها صفر — قيمتها مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
+                n: arabicCount(uncostedStock.length, "صنف", "صنفين", "أصناف"),
+              })}
+            </>
+          ) : null}
         </p>
       )}
       {isAdmin && stocktake && (

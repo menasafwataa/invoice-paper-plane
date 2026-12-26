@@ -64,3 +64,31 @@ export function useInventoryRows(view: BranchView): InventorySource {
   const counts = useMemo(() => (stockUnknown ? null : stockAlertCounts(rows)), [rows, stockUnknown]);
   return { products, rows, counts, productsMissing, stockUnknown };
 }
+
+/**
+ * **قيمة المخزون برقمين** (٢٦ ديسمبر ٢٠٢٦، بند ٤٠): نفس الكمية × التكلفة، ونفسها × سعر البيع،
+ * والفرق بينهم. وبرضه قيمة الأصناف السالبة في سطر مستقل، لأن جمعها في الصافي بيدفن رقم غلط
+ * جوّه رقم كبير؛ وعدد الأصناف اللي ليها رصيد ومفيش لها سعر شراء (قيمتها مش محسوبة، فالرقم ناقص).
+ */
+export function inventoryValue(rows: Product[]): {
+  cost: number;
+  sale: number;
+  diff: number;
+  uncosted: number;
+  negativeCost: number;
+} {
+  const round2 = (n: number) => Math.round(n * 100) / 100;
+  let cost = 0;
+  let sale = 0;
+  let negativeCost = 0;
+  let uncosted = 0;
+  for (const p of rows) {
+    const qty = Number(p.qty) || 0;
+    const lineCost = round2(qty * (Number(p.cost_price) || 0));
+    cost += lineCost;
+    sale += round2(qty * (Number(p.sale_price) || 0));
+    if (qty < 0) negativeCost += lineCost;
+    if (qty > 0 && !(Number(p.cost_price) > 0)) uncosted += 1;
+  }
+  return { cost: round2(cost), sale: round2(sale), diff: round2(sale - cost), uncosted, negativeCost: round2(negativeCost) };
+}
