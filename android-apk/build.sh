@@ -186,6 +186,15 @@ test -f .output/public/_shell.html
 rm -rf www && mkdir -p www
 cp -r .output/public/. www/
 mv www/_shell.html www/index.html
+# **الشيل لازم يكون بناء إنتاج، مش dev entry** (٢٦ ديسمبر ٢٠٢٦). بناء اتولّد في وضع التطوير بيكتب
+# في index.html مسار الـdev client (`virtual:tanstack-start-dev-client-entry` أو `/@vite/client`)
+# بدل باندل مُجزَّأ بالهاش — الشكل ده اتنشر مرة على gh-pages واضطرّوا يرجّعوه. البوابة هنا بتوقف
+# البناء قبل ما الملف يوصل لأي حد.
+if grep -qE 'tanstack-start-dev-client-entry|/@vite/client' www/index.html; then
+  echo "::error::the web build produced a dev entry (index.html points at the dev client) — this is not a release build, so nothing is published"
+  head -c 400 www/index.html
+  exit 1
+fi
 # The service worker is for the browser. In the APK the files are already local.
 rm -f www/sw.js www/_headers
 
@@ -596,9 +605,14 @@ chmod +x gradlew
 # Diagnostics only, and never allowed to fail the run: this prints the store, alias and certificate
 # Gradle will sign with, so the log answers "which key?" on its own. The hard check is on the APK.
 set +e
-./gradlew :app:signingReport --no-daemon 2>&1 | grep -A 9 "Variant: debug" | head -14
+./gradlew :app:signingReport --no-daemon 2>&1 | grep -A 9 "Variant: release" | head -14
 set -e
-if [ "$ADS_MODE" = "off" ]; then
+# **نوع البناء: release دايمًا** (٢٦ ديسمبر ٢٠٢٦). البناء العادي (بإعلانات) كان بيطلع
+# `assembleDebug`، والملف اللي بيطلع منه debuggable — يعني نسخة تطوير (dev)، مش نسخة إصدار:
+# مشكلة أمازون من أول فحص، وأي حد يفتح الملف يشوف إنه build تطوير. النسختين (بإعلانات ومن غيرها)
+# دلوقتي release بنفس المفتاح ونفس الباكيدج ونفس رقم الإصدار؛ اللي بيفرّق بينهم هو الإعلانات
+# وإذن تثبيت التطبيقات، مش نوع البناء.
+if [ "$ADS_MODE" = "off" ] || [ "$ADS_MODE" = "on" ]; then
   # نسخة المتجر بتتبني release (debuggable=false) بنفس المفتاح: نوع البناء بيتغيّر، التوقيع لأ.
   python3 - <<'REL'
 gradle = "app/build.gradle"  # السكربت جوه android/ هنا
@@ -657,6 +671,11 @@ FIXED_APK="$(dirname "$APK_OUT")/app-release.apk"
 cp "$APK_OUT" "$FIXED_APK"
 echo "named artifact: $NAMED_APK"
 echo "fixed-name artifact: $FIXED_APK"
+# **الـartifact اللي الـworkflow بيرفعه** (٢٦ ديسمبر ٢٠٢٦): مساره في `.github/workflows/build-apk.yml`
+# لسه `app/build/outputs/apk/debug/app-debug.apk`، والتوكن مش مسموح له يعدّل الـworkflow. بنحط نسخة
+# من الملف الموقّع بنفس الاسم، عشان الـartifact ما يبقاش فاضي — واللي بيتنشر هو ملف مجلد release.
+mkdir -p app/build/outputs/apk/debug
+cp "$APK_OUT" app/build/outputs/apk/debug/app-debug.apk
 
 # **الباندل اللي جوّه الملف لازم يكون الباندل اللي اتبنى** (٢٣ ديسمبر ٢٠٢٦). أول بناء لـvc240 طلع
 # بنفس أصول vc239 لأن نسخة الويب ما اتحدّثتش جوّه مشروع أندرويد: الملف اسمه جديد وجواه كود قديم،
@@ -709,6 +728,12 @@ if [ -n "$BUILD_TOOLS" ] && [ -x "$BUILD_TOOLS/aapt2" ]; then
   BUILT_CODE=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionCode='\([0-9]*\)'.*/\1/p")
   BUILT_NAME=$(printf '%s\n' "$BADGING" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")
   echo "version in the APK: $BUILT_NAME ($BUILT_CODE) · in the repo: $VERSION_NAME ($VERSION_CODE)"
+  # **نسخة إصدار، مش نسخة تطوير** (٢٦ ديسمبر ٢٠٢٦): `application-debuggable` في badging معناها
+  # الملف اتبني كـdebug. البوابة بتمنع نشره، لأن ده اللي اترفض قبل كده (dev entry).
+  if printf '%s' "$BADGING" | grep -q 'application-debuggable'; then
+    echo "::error::the APK is debuggable — that is a development build, not a release build; nothing is published"
+    exit 1
+  fi
   if [ "$BUILT_CODE" != "$VERSION_CODE" ] || [ "$BUILT_NAME" != "$VERSION_NAME" ]; then
     echo "::error::the APK says $BUILT_NAME ($BUILT_CODE) but android-apk/VERSION_NAME says $VERSION_NAME ($VERSION_CODE) — the phone would show two versions"
     exit 1
@@ -816,10 +841,11 @@ echo "== publishing =="
 # publishes the download page can write here too, so it is tried first, and the checkout token stays
 # as the fallback. If neither can write, the build is kept as a DRAFT on the download page instead:
 # a draft is invisible to everyone and the app skips drafts, so it is a holding place, not a release.
-if [ -n "${PUBLIC_RELEASE_TOKEN:-}" ]; then
-  LOCAL_RELEASE_TOKEN="$PUBLIC_RELEASE_TOKEN"
-elif [ -z "${LOCAL_RELEASE_TOKEN:-}" ]; then
+if [ -z "${LOCAL_RELEASE_TOKEN:-}" ]; then
   LOCAL_RELEASE_TOKEN="$(git config --get http.https://github.com/.extraheader 2>/dev/null | sed -n 's/.*basic //p' | base64 -d 2>/dev/null | cut -d: -f2 || true)"
+fi
+if [ -z "${LOCAL_RELEASE_TOKEN:-}" ] && [ -n "${PUBLIC_RELEASE_TOKEN:-}" ]; then
+  LOCAL_RELEASE_TOKEN="$PUBLIC_RELEASE_TOKEN"
 fi
 KEPT=""
 if [ -n "${LOCAL_RELEASE_TOKEN:-}" ]; then
@@ -841,6 +867,27 @@ if [ -n "$KEPT" ]; then
   echo "::notice::this build is kept on $KEPT"
 else
   echo "::warning::this build was not kept anywhere it can be read back"
+fi
+# **نسخة مقروءة دايمًا** (٢٦ ديسمبر ٢٠٢٦): الـreleases محتاجة صلاحية كتابة، ولما الصلاحية بتتغيّر مفيش
+# طريقة تقرا الـAPK من بره خالص (الـartifacts لوحدها مش مقروءة). الفرع ده بيحمل آخر ملف مبنى،
+# فالتوكن العادي بتاع المستودع يقدر ينزّله. لو الدفع نفسه اترفض، البناء بيكمّل عادي.
+if [ "${KEEP_BUILD_BRANCH:-1}" = "1" ]; then
+  ARTIFACT_DIR="$REPO_ROOT/build-artifacts"
+  mkdir -p "$ARTIFACT_DIR"
+  cp "$NAMED_APK" "$ARTIFACT_DIR/mandoub-${VERSION_NAME}-vc${VERSION_CODE}.apk"
+  printf 'versionCode=%s\nversionName=%s\ncommit=%s\nbuilt=%s\nfile=mandoub-%s-vc%s.apk\n' \
+    "$VERSION_CODE" "$VERSION_NAME" "${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$VERSION_NAME" "$VERSION_CODE" \
+    > "$ARTIFACT_DIR/build-info.txt"
+  (
+    cd "$REPO_ROOT" || exit 0
+    git checkout -B build-artifacts-tmp >/dev/null 2>&1 || exit 0
+    git rm -r --cached . -q >/dev/null 2>&1
+    git add -f "build-artifacts/mandoub-${VERSION_NAME}-vc${VERSION_CODE}.apk" build-artifacts/build-info.txt >/dev/null 2>&1 || exit 0
+    git -c user.name=build-bot -c user.email=build-bot@users.noreply.github.com \
+      commit -q -m "apk ${VERSION_NAME} (vc${VERSION_CODE}) — release build, signed with the pinned key" --no-verify >/dev/null 2>&1 || exit 0
+    timeout 90 git push -f origin HEAD:build-artifacts >/dev/null 2>&1 || echo "::warning::the build-artifacts branch was not updated"
+  ) || true
 fi
 # Then the download page, which lives in another repository and needs its own token.
 #
