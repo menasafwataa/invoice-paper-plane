@@ -423,7 +423,7 @@ async function flushOnce(): Promise<void> {
      * منها في `invoicesFirstPageQuery`، فممنوع أي كتابة فيه من هنا. `invoices_full` اتشال (مفيش
      * شاشة بتقرا منه).
      */
-    for (const listBase of ["invoices", "invoices_recent"] as const) {
+    for (const listBase of ["invoices_full", "invoices", "invoices_recent"] as const) {
       /**
        * **الكتابة على نفس الاسم اللي الـpersister بيكتب عليه** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc365:
        * `invoices` = ١ صف و`invoices:owner` = ٢، والقايمة بتعرض ١).

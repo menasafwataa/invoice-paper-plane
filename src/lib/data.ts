@@ -1057,13 +1057,19 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
    * `invoices:<scope>`؛ القراءة كانت من المجرّد `invoices` (صف واحد من الطابور). المقيّد الأول،
    * والمجرّد احتياطي لأجهزة قديمة.
    */
+  /**
+   * **المصدر الكامل هو `invoices_full`** (٢٦ ديسمبر ٢٠٢٦، قياس حي: `invoices_full` فيه ٤ مستندات
+   * و`invoices:owner` فيه ٢ — المرتجع وفاتورة الشراء مش بيوصلوا للشاشة).
+   *
+   * `invoicesQuery` قراءة **فرقية** (مفتاحها فيه scope) بترجّع الجديد بس؛ `invoicesFullQuery`
+   * مفتاحه `["invoices_full"]` وبيرجّع التاريخ كله. الترتيب: الكامل، ثم المقيّد، ثم المجرّد
+   * (أجهزة قديمة). المفتاح نفسه مقفول على المستخدم والشركة (`userKey` فيها `cacheScope`)، فمفيش
+   * خلط بين الشركات.
+   */
+  const full = uid ? await readOfflineEntry<Invoice[]>("invoices_full", uid).catch(() => undefined) : undefined;
   const scoped = uid ? await readOfflineEntry<Invoice[]>(`invoices:${scopeKey()}`, uid).catch(() => undefined) : undefined;
-  const bare = Array.isArray(scoped) && scoped.length > 0
-    ? scoped
-    : uid
-      ? await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined)
-      : undefined;
-  const local = bare;
+  const pick = (v: Invoice[] | undefined) => (Array.isArray(v) && v.length > 0 ? v : undefined);
+  const local = pick(full) ?? pick(scoped) ?? (uid ? await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined) : undefined);
   const rows = Array.isArray(local) ? local : [];
   if (!uid) return rows;
   let queued: Invoice[] = [];
