@@ -66,4 +66,54 @@ describe("the mirror never erases a device row", () => {
       expect(doc?.id).toBe(String(i));
     }
   });
+
+  it("a partial invoice list from the cache never shrinks the device list", async () => {
+    const full = Array.from({ length: 100 }, (_, i) => ({ id: `inv-${i}`, total: 100 }));
+    localStorage.setItem(
+      offlineStorageKey(USER),
+      serializeSnapshot({ invoices: { data: full, savedAt: Date.now() - 60_000, queryKey: ["invoices"] } }),
+    );
+    const qc = new QueryClient();
+    qc.setQueryData(["invoices"], full.slice(0, 20));
+
+    await flushOfflineCache(qc, USER);
+
+    const rows = await readOfflineEntry<Array<{ id: string }>>("invoices", USER);
+    expect(ids(rows).length).toBe(100);
+  });
+
+  it("the same rule on invoices_full and its scoped name", async () => {
+    const full = Array.from({ length: 50 }, (_, i) => ({ id: `f-${i}` }));
+    localStorage.setItem(
+      offlineStorageKey(USER),
+      serializeSnapshot({
+        invoices_full: { data: full, savedAt: Date.now() - 60_000 },
+        "invoices_full:owner": { data: full, savedAt: Date.now() - 60_000 },
+      }),
+    );
+    const qc = new QueryClient();
+    qc.setQueryData(["invoices_full"], full.slice(0, 5));
+    qc.setQueryData(["invoices_full", "owner"], full.slice(0, 5));
+
+    await flushOfflineCache(qc, USER);
+
+    const a = await readOfflineEntry<Array<{ id: string }>>("invoices_full", USER);
+    const b = await readOfflineEntry<Array<{ id: string }>>("invoices_full:owner", USER);
+    expect(ids(a).length).toBe(50);
+    expect(ids(b).length).toBe(50);
+  });
+
+  it("a bigger list still replaces the device copy", async () => {
+    localStorage.setItem(
+      offlineStorageKey(USER),
+      serializeSnapshot({ invoices: { data: [{ id: "old" }], savedAt: Date.now() - 60_000 } }),
+    );
+    const qc = new QueryClient();
+    qc.setQueryData(["invoices"], [{ id: "old" }, { id: "new-1" }, { id: "new-2" }]);
+
+    await flushOfflineCache(qc, USER);
+
+    const rows = await readOfflineEntry<Array<{ id: string }>>("invoices", USER);
+    expect(ids(rows)).toEqual(expect.arrayContaining(["old", "new-1", "new-2"]));
+  });
 });

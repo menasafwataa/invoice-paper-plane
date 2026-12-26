@@ -1968,6 +1968,31 @@ function slimInvoices(rows: Invoice[]): Invoice[] {
  * bigger than it was at the start - and so is everything that walks it. A fixed number of recent
  * invoices is what the reports and a re-opened invoice actually need.
  */
+/**
+ * **الفواتير اللي المستخدم مسحها** (٢٦ ديسمبر ٢٠٢٦): الاتحاد ما يرجّعش فاتورة اتمسحت. بنقرا طابور
+ * الكتابة على الجهاز ونشيل أي معرّف عليه عملية `invoice_delete`. الحذف الصريح هو الاستثناء الوحيد
+ * لقاعدة «الكتابة من الكاش ما تنقصش اللي على الجهاز».
+ */
+function deletedInvoiceIds(userId: string): Set<string> {
+  const out = new Set<string>();
+  try {
+    if (typeof localStorage === "undefined") return out;
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || !key.startsWith("oqueue-v2:")) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const rows = JSON.parse(raw) as Array<{ op?: string; args?: { id?: string } }>;
+      for (const row of Array.isArray(rows) ? rows : []) {
+        if (row?.op === "invoice_delete" && row.args?.id) out.add(String(row.args.id));
+      }
+    }
+  } catch {
+    /* الطابور مش مقروء: بنكمل بالاتحاد الكامل — الأهم ما نضيّعش فاتورة */
+  }
+  return out;
+}
+
 /** اتحاد صفوف بالـid: صفوف الجهاز اللي مش في القايمة الجديدة بتفضل (٢٦ ديسمبر ٢٠٢٦). */
 function unionRowsById(previous: unknown, incoming: unknown[]): unknown[] {
   const have = new Set(incoming.map((r) => (r as { id?: string } | null)?.id).filter(Boolean));
@@ -2164,6 +2189,27 @@ async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> 
           const unsynced = unsyncedPaymentIds(userId);
           const merged = keepUnsynced(previous?.data, data as unknown[], unsynced) as unknown[];
           data = unionRowsById(previous?.data, merged);
+        }
+        /**
+         * **الكتابة من الكاش ما تنقصش اللي على الجهاز أبدًا** (٢٦ ديسمبر ٢٠٢٦، مينا: «في فواتير
+         * مش موجودة»).
+         *
+         * القايمة في الكاش ممكن تكون **جزئية**: صفحة، أو مقصوصة بفلتر فرع/مندوب. كتابتها فوق مرآة
+         * الجهاز كانت بتحط الجزئية مكان الكاملة، والفواتير تختفي من القايمة — ومن الأربع أسماء
+         * كلهم، فالاتحاد في `invoicesForScreen` كمان بيطلع ناقص. القاعدة دلوقتي:
+         * **اتحاد بالـid** لأسماء الفواتير والسندات، و**أي قايمة** الجديد منها أقل من الموجود على
+         * الجهاز ما تنقصهوش. الاستثناء الوحيد: معرّف عليه حذف صريح في الطابور.
+         */
+        if (Array.isArray(data) && Array.isArray(previous?.data)) {
+          const incoming = data as unknown[];
+          const kept = previous!.data as unknown[];
+          const unionAlways =
+            base.startsWith("invoices") || base === "payments" || base === "party_payments";
+          if (unionAlways || incoming.length < kept.length) {
+            const deleted = base.startsWith("invoices") ? deletedInvoiceIds(userId) : new Set<string>();
+            const alive = kept.filter((r) => !deleted.has(String((r as { id?: string } | null)?.id ?? "")));
+            data = unionRowsById(alive, incoming);
+          }
         }
         /**
          * **الجهاز أحدث من الكاش ⇒ الكاش ما بيكتبش فوقه.** القايمة اللي في الكاش ممكن تكون من
