@@ -311,18 +311,7 @@ export async function syncInvoiceLines(opts: {
  * backup screen called the copy short.
  */
 export async function linesOnDevice(): Promise<{ rows: number; invoices: number }> {
-  /**
-   * **«اللي على الجهاز» ≠ «اللي نزل في الجلسة دي»** (٢٦ ديسمبر ٢٠٢٦، مينا: العدّاد رجع من ١٠٣٨٨ لـ٧٥).
-   *
-   * كان بياخد مخزن التنزيل (`rowsOf`) ويرجع للمرآة **بس لو المخزن فاضي** — فأول ما الجلسة تبدأ من
-   * جديد، الرقم يبان ٧٥ والجهاز فيه آلاف البنود. الرقم اللي الشاشة بتقوله لازم يبقى **اللي على
-   * الجهاز فعلًا**: الأكبر بين اللي في اليد واللي محفوظ في المرآة.
-   */
   const rows = await rowsOf();
-  const held = heldCount(rows, []);
-  const saved = heldCount([], await mirrorLineRows());
-  return {
-    rows: Math.max(held.rows, saved.rows),
-    invoices: Math.max(held.invoices, saved.invoices),
-  };
+  // The mirror is only read when the downloader's own copy is empty - same rule as `heldCount`.
+  return heldCount(rows, rows.length ? [] : await mirrorLineRows());
 }

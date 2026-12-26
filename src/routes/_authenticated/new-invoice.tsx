@@ -2046,20 +2046,7 @@ function NewInvoice() {
     }
     const qtyLive = qtyTyped;
     const priceLive = priceTyped;
-    /**
-     * **الكمية السالبة بتترفض، مش بتتحوّل لـ١** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع: كتب «−2» في فاتورة
-     * بيع، ودوس «ضيف» فدخل السطر بكمية **١** من غير أي رسالة — وتاني بقى ٢).
-     *
-     * التحويل الصامت لقيمة المستخدم في برنامج فلوس ممنوع: اللي بيكتب سالب يقصد مرتجع أو خصم،
-     * والنتيجة كانت **فاتورة بيع موجبة** على العميل. الفاضي بس هو اللي بياخد ١.
-     */
-    const typedQty = String(qtyLive ?? "").trim();
-    const qtyNumber = parseNumber(typedQty);
-    if (typedQty !== "" && !(qtyNumber > 0)) {
-      toast.error(t("الكمية لازم تكون أكبر من صفر"));
-      return;
-    }
-    const qty = qtyNumber > 0 ? qtyNumber : 1;
+    const qty = parseNumber(qtyLive) > 0 ? parseNumber(qtyLive) : 1;
     const known = chosen && chosen.id ? chosen : (exactProduct ?? exactCode ?? null);
     if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
     /**
