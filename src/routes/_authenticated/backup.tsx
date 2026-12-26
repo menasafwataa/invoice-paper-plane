@@ -687,7 +687,40 @@ function BackupPageBody() {
     if (!fileInfo?.parsed) return;
     setRestoring("phone");
     try {
+      /**
+       * **نسخة أمان من الحالة الحالية قبل أي استرجاع** (٢٦ ديسمبر ٢٠٢٦، قرار مينا): الاسترجاع بقى
+       * دمج (مفيش صف بيتشال)، بس لو حصل أي حاجة غلط، لازم يبقى فيه نسخة من «قبل». بتتاخد تلقائيًا
+       * على الجهاز، ولو فشلت الاسترجاع ما بيكملش — ما بنسترجعش على حالة مفيش منها رجوع.
+       */
+      let safety = false;
+      try {
+        // نسخة **حالية** على الجهاز، بغض النظر عن إعداد النسخة التلقائية: الاسترجاع ما يبدأش من
+        // غير نقطة رجوع.
+        const built = await deviceBackupFile();
+        await saveLocalBackup(built.file);
+        safety = true;
+      } catch {
+        safety = false;
+      }
+      if (!safety) {
+        toast.error(t("ما قدرتش آخد نسخة أمان من الحالة الحالية — الاسترجاع ما اتمّش."), { duration: 12_000 });
+        setRestoring(null);
+        return;
+      }
+      toast.info(t("خدت نسخة أمان من الحالة الحالية قبل الاسترجاع."), { duration: 6_000 });
       const r = await restoreToDevice(fileInfo.parsed, { userId: user.id });
+      /**
+       * **أرقام الدمج** (٢٦ ديسمبر ٢٠٢٦): الاسترجاع دمج مش استبدال — لازم نقول إيه اللي حصل بالظبط.
+       */
+      const mergedLine =
+        r.mergedAdded === undefined
+          ? null
+          : t("الدمج: اتضاف {a} · اتحدّث {u} · فضل زي ما هو على الجهاز {k}", {
+              a: String(r.mergedAdded),
+              u: String(r.mergedUpdated ?? 0),
+              k: String(r.mergedKept ?? 0),
+            });
+      if (mergedLine) toast.info(mergedLine, { duration: 20_000 });
       setLocalRestore(r);
       /**
        * **الملف القديم مفيهوش حركات مخزون** (٢٤ ديسمبر ٢٠٢٦): بنشتقها من بنود الفواتير، والرقم
