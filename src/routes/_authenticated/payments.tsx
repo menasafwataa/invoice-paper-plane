@@ -6,7 +6,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
+import { ChevronLeft, HandCoins, MessageCircle, Pencil, Plus, Printer, Share2, Trash2 } from "lucide-react";
 import { useDenied } from "@/components/app/NotAllowed";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { statementInvoicesFor } from "@/lib/statement-docs";
@@ -608,7 +608,28 @@ function PaymentsPageBody() {
                 </Link>
               ))}
             {(picker === "suppliers" ? suppliers : customers).length === 0 && (
-              <p className="py-3 text-center text-xs text-muted-foreground">{t("مفيش أسماء محفوظة على الجهاز بعد")}</p>
+              /**
+               * **سند قبض على جهاز فيه صفر عملاء: خطوة واحدة، مش طريق مسدود** (٢٦ ديسمبر ٢٠٢٦).
+               * الشاشة كانت بتقول «مفيش أسماء محفوظة على الجهاز بعد» وخلاص — مفيش زرار، ومفيش
+               * كلام يقول إن الحل هو عميل جديد. دلوقتي بتقول السبب والخطوة اللي بعدها، والزرار
+               * بيفتح شاشة العملاء **وفورم العميل مفتوح** (`?new=1`)، والسند يتحفظ على حسابه بعدها.
+               */
+              <div className="space-y-2 py-3 text-center">
+                <p className="text-xs text-muted-foreground">
+                  {picker === "suppliers"
+                    ? t("مفيش موردين على الجهاز لسه — اعمل مورد الأول، وبعدها سند الصرف يتحفظ على حسابه.")
+                    : t("مفيش عملاء على الجهاز لسه — اعمل عميل الأول، وبعدها سند القبض يتحفظ على حسابه.")}
+                </p>
+                <Button asChild size="sm" className="gap-1">
+                  <Link
+                    to="/parties"
+                    search={{ kind: picker === "suppliers" ? "suppliers" : "customers", new: true }}
+                    onClick={() => setPicker(null)}
+                  >
+                    <Plus /> {picker === "suppliers" ? t("أضف مورد") : t("أضف عميل")}
+                  </Link>
+                </Button>
+              </div>
             )}
           </div>
         </DialogContent>
