@@ -484,6 +484,30 @@ export async function invoiceItemsFromDocuments(userId: string): Promise<Array<R
   return out;
 }
 
+/**
+ * **صفوف المستندات بكاش في الذاكرة** (٢٦ ديسمبر ٢٠٢٦، قياس: مسح ١٠٬٨٠٥ مستند `invoice:` =
+ * ١٨٩–١٩٤ مللي في متصفح على الكمبيوتر، والصفوف الحقيقية أكبر من كده ٥ مرات — يعني ثانية أو أكتر
+ * على تليفون. `invoicesForScreen` بتعمل المسح ده في **كل نداء**، والتنقل بيعيد النداء
+ * (`staleTime: 0`)، فكل شاشة كانت بتدفع التمن كامل من غير ما يكون فيه جديد.
+ *
+ * الكاش بيتبطّ بالمستخدم، وبيتفرّغ من مكان الكتابة الوحيد (`writeOfflineEntryOnly`) لما يتكتب أي
+ * `invoice:<id>` — يعني أي حفظ أو تعديل بيبطّله، ومفيش صف قديم بيفضل في الذاكرة.
+ */
+let invoiceDocsCache: { uid: string; rows: unknown[] } | null = null;
+
+export async function readInvoiceDocuments<T = unknown>(userId: string): Promise<T[]> {
+  if (!userId) return [];
+  if (invoiceDocsCache && invoiceDocsCache.uid === userId) return invoiceDocsCache.rows as T[];
+  const rows = await readEntriesWithPrefix<T>(userId, "invoice:");
+  invoiceDocsCache = { uid: userId, rows: rows as unknown[] };
+  return rows;
+}
+
+/** بطّل كاش المستندات — بيتنادى من الكتابة (حفظ/تعديل) ومن أي مسح للتخزين. */
+export function forgetInvoiceDocuments(): void {
+  invoiceDocsCache = null;
+}
+
 export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix: string): Promise<T[]> {
   if (!userId || !prefix) return [];
   const db = await openDb().catch(() => null);
@@ -710,6 +734,8 @@ async function writeEntries(
   putNames: string[],
   removeNames: string[] = [],
 ): Promise<void> {
+  // الاسترجاع بيكتب مستندات بالجملة: الكاش يتفرّغ قبل الكتابة.
+  forgetInvoiceDocuments();
   const put = await namesAllowedToShrink(userId, snap, putNames);
   if (!put.length && !removeNames.length) return;
   const db = await openDb();
@@ -839,6 +865,7 @@ export async function writeOfflineEntryOnly(
     console.warn("offline mirror: the record was not written, the copy stays as it was");
     return;
   }
+  if (name.startsWith("invoice:")) forgetInvoiceDocuments();
   if (snapshotCache && snapshotCache.uid === userId) snapshotCache.snap[name] = entry;
   const marker = await storageMarker(userId);
   if (snapshotCache && snapshotCache.uid === userId) snapshotCache = { ...snapshotCache, marker };
@@ -2490,6 +2517,7 @@ export async function wipeAllLocalScopes(): Promise<number> {
   entryCache.clear();
   snapshotCache = null;
   parsedLines = null;
+  forgetInvoiceDocuments();
   return count;
 }
 
@@ -2506,6 +2534,7 @@ export function clearOfflineMirror(userId: string): void {
   snapshotCache = null;
   parsedLines = null;
   entryCache.clear();
+  forgetInvoiceDocuments();
   linesGeneration++;
   bumpLinesNonce(userId);
   lastLiveAt = 0;

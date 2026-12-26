@@ -26,6 +26,7 @@ import {
   markServedFromDevice,
   readLinesMirror,
   linesToken,
+  readInvoiceDocuments,
   readEntriesWithPrefix,
   invoiceItemsFromDocuments,
   readOfflineEntry,
@@ -1101,7 +1102,7 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
    * بنقرا صفوف المستندات نفسها — ده المصدر اللي ما بيغلطش.
    */
   if (union.length === 0 && uid) {
-    const docs = await readEntriesWithPrefix<Invoice>(uid, "invoice:").catch(() => [] as Invoice[]);
+    const docs = await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]);
     for (const row of docs) {
       const id = String(row?.id ?? "");
       if (!id || seen.has(id)) continue;
@@ -1119,7 +1120,7 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
    * على القايمة والرئيسية والإجماليات. القاعدة: أحدث كتابة تكسب — والمستند هو اللي بيتكتب آخر.
    */
   if (uid) {
-    const docs = await readEntriesWithPrefix<Invoice>(uid, "invoice:").catch(() => [] as Invoice[]);
+    const docs = await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]);
     if (docs.length > 0) {
       const byId = new Map<string, Invoice>();
       for (const row of union) {
@@ -2062,7 +2063,7 @@ async function invoicesWithLinesFromDevice(fromIso: string | null): Promise<Invo
   if ((items ?? []).length > 0) return attached;
   const uid = storedUserId() ?? "";
   if (!uid) return attached;
-  const docs = await readEntriesWithPrefix<Invoice>(uid, "invoice:").catch(() => [] as Invoice[]);
+  const docs = await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]);
   if (docs.length === 0) return attached;
   /**
    * **البند جوه صف المستند من غير `invoice_id`** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc372: التقرير بقى
