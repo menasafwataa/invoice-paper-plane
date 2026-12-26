@@ -22,7 +22,7 @@ import { markPaymentSyncFailed, markPaymentSynced, rememberLocalPayment } from "
 import { movementRow } from "./stock-movements";
 import { cairoDay } from "./cairo-time";
 import { currentUserId } from "./session";
-import { activeBranchId, activeCompanyId } from "./scope";
+import { activeBranchId, activeCompanyId, knownBranches } from "./scope";
 import { withServerBranch } from "./branch-pin";
 import { DocumentDeadlineError, isDocumentDeadline, isNetworkFailure, isSessionProblem, withDeadline, cancelWhenOffline, isOfflineNow } from "./offline-errors";
 import { yieldToUi } from "./sync-scheduler";
@@ -193,8 +193,24 @@ export function writeRetryDelayMs(attempts: number): number {
 }
 
 function stampBranch(): { branchId?: string; companyId?: string } {
-  const b = activeBranchId();
+  /**
+   * **مفيش حركة تتسجل بلا فرع** (٢٦ ديسمبر ٢٠٢٦، بيانات مينا: ٤ فواتير و١٤ سند `branch_id = null`،
+   * كلها من ٢٠ ديسمبر). `activeBranchId()` بتقرا الفرع من نطاق الجلسة؛ لو النطاق ضاع (استرجاع، تبديل
+   * شركة، جلسة محلية) بترجع `null`، و`stampBranch` كانت بتحط `null` — فالمستند بيتحفظ بلا فرع، وشاشة
+   * المورد اللي بتفلتر بالفرع ما بتشوفهوش، والرصيد يختلف بين شاشة وكشف حساب.
+   *
+   * الاحتياطي: أول فرع معروف على الجهاز للشركة الحالية (نفس النسخة اللي الشاشات بتقرا منها).
+   */
+  let b = activeBranchId();
   const c = activeCompanyId();
+  if (!b) {
+    try {
+      const list = knownBranches();
+      b = (list.find((x) => x.is_default) ?? list[0])?.id ?? null;
+    } catch {
+      b = null;
+    }
+  }
   // **الشركة بتتسجل مع الحركة**: السيرفر بياخد الشركة من الجلسة وقت الإرسال، فحركة اتعملت في
   // شركة «أ» أوفلاين واتتبعت بعد التبديل لـ«ب» كانت تروح لـ«ب».
   return { ...(b ? { branchId: b } : {}), ...(c ? { companyId: c } : {}) };
