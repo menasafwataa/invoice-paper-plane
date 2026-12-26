@@ -2820,13 +2820,7 @@ async function readCopy<T>(key: OfflineKey, exactName?: string): Promise<{ data:
     if (SCOPED_LIST_KEYS.has(key) && Array.isArray(own.data)) {
       const union = await unionWithScopedCopy(key, own.data as Array<Record<string, unknown>>);
       if (union && union.length > (own.data as unknown[]).length) {
-        /**
-         * **مفيش مستخدم ⇒ مفيش كتابة** (٢٧ ديسمبر ٢٠٢٦): `storedUserId() ?? ""` كان بيكتب الاتحاد في
-         * فضاء مفاتيح بلا صاحب (`""`)، فالقراءة بعدها من فضاء المستخدم ما تلاقيهوش. الاتحاد نفسه
-         * بيرجع للقارئ دلوقتي، والكتابة بتحصل لما يكون فيه مستخدم معلوم.
-         */
-        const uidUnion = storedUserId();
-        if (uidUnion) void writeOfflineEntryOnly(uidUnion, key, { data: union, savedAt: Date.now() }).catch(() => undefined);
+        void writeOfflineEntryOnly(storedUserId() ?? "", key, { data: union, savedAt: Date.now() }).catch(() => undefined);
         return { data: union as unknown as T, savedAt: Date.now() };
       }
     }

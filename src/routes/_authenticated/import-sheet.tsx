@@ -173,13 +173,7 @@ function ImportSheetPage() {
     setLastError(null);
     try {
       if (isLocalOnly()) {
-        /**
-         * **من غير مستخدم مفيش استيراد** (٢٧ ديسمبر ٢٠٢٦): `?? ""` كان بيحفظ الصفوف في فضاء بلا
-         * صاحب، فالشاشة تقول «تم الاستيراد» والقايمة تفضل فاضية. بنرمي سبب واضح والكارت بيقوله.
-         */
-        const uidImport = storedUserId();
-        if (!uidImport) throw new Error("مفيش مستخدم على الجهاز — الاستيراد ما اتحفظش");
-        const done = await applySheetImportLocally(uidImport, kind, toWrite);
+        const done = await applySheetImportLocally(storedUserId() ?? "", kind, toWrite);
         setQueued(false);
         setOutcome(done);
         await qc.invalidateQueries();

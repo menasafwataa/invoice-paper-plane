@@ -39,7 +39,7 @@ import {
 } from "./party-balances";
 import type { Cheque, Expense, Invoice, InvoiceItem, InvoiceType, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, Promotion, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
 import { openingForPaper } from "./paper-account";
-import { pendingOpeningsNow } from "./pending-opening";
+import { readPendingOpenings } from "./pending-opening";
 import { applyOrderDone } from "./order-done";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
@@ -1821,8 +1821,7 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
             queue,
             writes,
             localPayments,
-            // نفس دالة الشاشات التانية (`pendingOpeningsNow`): مفيش قراءة لفضاء `""`.
-            openings: pendingOpeningsNow(),
+            openings: readPendingOpenings(storedUserId() ?? ""),
           })
         : null,
     /**

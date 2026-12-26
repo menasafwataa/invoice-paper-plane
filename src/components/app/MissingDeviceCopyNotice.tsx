@@ -16,11 +16,7 @@ import { t } from "@/lib/i18n";
 export function MissingDeviceCopyNotice() {
   const [count, setCount] = useState(0);
   useEffect(() => {
-    const read = () => {
-      // مفيش مستخدم على الجهاز ⇒ مفيش فضاء مفاتيح نتكلم عنه؛ الشارة ما تظهرش بدل ما تقرا فضاء `""`.
-      const uid = storedUserId();
-      setCount(uid ? readMissingDeviceCopies(uid).length : 0);
-    };
+    const read = () => setCount(readMissingDeviceCopies(storedUserId() ?? "").length);
     read();
     window.addEventListener("missing-copy-change", read);
     return () => window.removeEventListener("missing-copy-change", read);
