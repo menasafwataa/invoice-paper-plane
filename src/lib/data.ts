@@ -1066,10 +1066,30 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
    * (أجهزة قديمة). المفتاح نفسه مقفول على المستخدم والشركة (`userKey` فيها `cacheScope`)، فمفيش
    * خلط بين الشركات.
    */
-  const full = uid ? await readOfflineEntry<Invoice[]>("invoices_full", uid).catch(() => undefined) : undefined;
-  const scoped = uid ? await readOfflineEntry<Invoice[]>(`invoices:${scopeKey()}`, uid).catch(() => undefined) : undefined;
-  const pick = (v: Invoice[] | undefined) => (Array.isArray(v) && v.length > 0 ? v : undefined);
-  const local = pick(full) ?? pick(scoped) ?? (uid ? await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined) : undefined);
+  /**
+   * **اتحاد كل مساحات الأسماء، مش أول واحدة فيها صفوف** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc368:
+   * الفاتورة اتكتبت في `invoices_full:owner` و`invoices_recent:owner` بس، والقايمة فضلت مستند واحد
+   * لأنها كانت بتقرا `invoices_full` **المجرّد**).
+   *
+   * الـpersister بيكتب `invoices_full` (مفتاح استعلام بلا scope)، والـflush بيكتب
+   * `invoices_full:<scope>` و`invoices:<scope>`. أي اختيار لأول اسم فيه صفوف بيخفي الباقي. القاعدة:
+   * **الاتحاد بالمعرّف** — أي صف على الجهاز تحت أي اسم من الأربعة بيظهر.
+   */
+  const names = [`invoices_full:${scopeKey()}`, "invoices_full", `invoices:${scopeKey()}`, "invoices"];
+  const seen = new Set<string>();
+  const union: Invoice[] = [];
+  for (const name of names) {
+    const list = uid ? await readOfflineEntry<Invoice[]>(name, uid).catch(() => undefined) : undefined;
+    if (!Array.isArray(list)) continue;
+    for (const row of list) {
+      const id = String(row?.id ?? "");
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      union.push(row);
+    }
+  }
+  union.sort((a, b) => (String(a?.created_at ?? "") < String(b?.created_at ?? "") ? 1 : String(a?.created_at ?? "") > String(b?.created_at ?? "") ? -1 : 0));
+  const local = union;
   const rows = Array.isArray(local) ? local : [];
   if (!uid) return rows;
   let queued: Invoice[] = [];
@@ -2930,6 +2950,17 @@ export async function invoiceFromCachedList(id: string): Promise<Invoice | undef
     const hit = list?.find((row) => row?.id === id);
     if (hit) return { ...hit, invoice_items: mine } as Invoice;
   }
+  /**
+   * **الصف اللي في القايمة بيفتح** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc368: القايمة فيها الفاتورة،
+   * وبالدوس عليها «الفاتورة مش موجودة على الجهاز»).
+   *
+   * `invoice:<id>` مش مكتوب لكل صف (الميرور بيكتبه للفواتير اللي اتفتحت)، والقوايم نفسها بتتقرا
+   * بأسماء تانية (`invoices_full` الكامل، أو `invoices:<scope>`). القراءة هنا من **نفس دالة
+   * القايمة** — أي صف معروض على الشاشة لازم يتفتح، مهما كان اسم المفتاح اللي جه منه.
+   */
+  const rows = await invoicesForScreen(uid).catch(() => [] as Invoice[]);
+  const fromList = rows.find((row) => String(row?.id ?? "") === String(id));
+  if (fromList) return { ...fromList, invoice_items: mine } as Invoice;
   return undefined;
 }
 
