@@ -10,7 +10,8 @@ import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { formatDateTime, invoiceNo } from "@/lib/format";
 import { Money } from "@/components/app/Money";
-import { quotationHtml, quotationText, sharePdf, shareText } from "@/lib/share";
+import { buildPdfFile, openWhatsapp, quotationHtml, quotationText, sharePdf, shareText } from "@/lib/share";
+import { shareFileToPhone } from "@/lib/share-file";
 import { printDoc } from "@/lib/print-doc";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -82,6 +83,25 @@ function QuotationsBody() {
       toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
     }
   };
+  /**
+   * **عرض السعر بيتبعت كمرفق على واتساب** (٢٦ ديسمبر ٢٠٢٦). الشاشة كان فيها «PDF» و«مشاركة» بس،
+   * ومفيش زرار واتساب خالص — والمقاس على vc370 إن «PDF» بينزّل ملف واحد ومفيش مرفق بيتبعت.
+   */
+  const whatsapp = async (q: Quotation) => {
+    try {
+      const file = await buildPdfFile(quotationHtml(q, settings), `${t("عرض سعر")}-${invoiceNo(q.number) || q.id.slice(0, 8)}.pdf`);
+      const result = await shareFileToPhone(file);
+      if (result === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
+      else if (result === "downloaded")
+        toast(t("الملف اتحمّل على الجهاز — لازم تبعته بإيدك في المحادثة"), {
+          duration: 30_000,
+          ...(q.party_phone ? { action: { label: t("افتح واتساب"), onClick: () => openWhatsapp(quotationText(q, settings), q.party_phone) } } : {}),
+        });
+      else if (result === "failed") toast.error(t("تعذر فتح المشاركة — جرّب تاني"));
+    } catch {
+      toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
+    }
+  };
   const remove = async (q: Quotation) => {
     try {
       // The quotation leaves the screen now; the server hears about it in the background.
@@ -132,6 +152,7 @@ function QuotationsBody() {
               <Button size="sm" variant="outline" onClick={() => print(q)}><Printer /> {t("طباعة")}</Button>
               <Button size="sm" variant="outline" onClick={() => void pdf(q)}><FileDown /> {t("PDF")}</Button>
               <Button size="sm" variant="outline" onClick={() => share(q)}><MessageCircle /> {t("مشاركة")}</Button>
+              <Button size="sm" variant="whatsapp" onClick={() => void whatsapp(q)}><MessageCircle /> {t("واتساب بالمرفق")}</Button>
               <Button size="sm" variant="outline" className="text-destructive-deep" onClick={() => setToDelete(q)}><Trash2 /> {t("حذف")}</Button>
             </div>
           </div>

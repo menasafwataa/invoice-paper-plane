@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { noteScreenCost } from "@/lib/screen-cost";
 import { traceEnabled } from "@/lib/order-done";
-import { FileDown, MessageCircle, Pencil, Printer, TrendingDown, Trash2 } from "lucide-react";
+import { FileDown, HandCoins, MessageCircle, Pencil, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
 import { fillInvoiceItemsMirror } from "@/lib/backup";
 import { writeOrQueue, writeOrQueueAll } from "@/lib/write-queue";
@@ -32,7 +32,8 @@ import { invoiceRemaining } from "./invoices";
 import { round2 } from "@/lib/format";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import { Money, moneyTone } from "@/components/app/Money";
-import { invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { buildPdfFile, invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
+import { shareFileToPhone } from "@/lib/share-file";
 import { totalQtyLabel } from "@/lib/invoice-qty";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { dropQueuedEdit, queuedUpdateFor, retryQueued } from "@/lib/offline-queue";
@@ -373,18 +374,48 @@ function InvoiceDetail() {
    * ~٨٠ بكسل، وصف «دفع / عمل مرتجع / نسخ» هو آخر حاجة في الصفحة — فكان بيقعد تحته والضغط عليه
    * بيروح للشريط. المساحة بتتقاس من الشريط نفسه (بيكبر مع الأزرار وسطر التحذير) مش رقم ثابت.
    */
-  const barRef = useRef<HTMLDivElement | null>(null);
+  const [barEl, setBarEl] = useState<HTMLDivElement | null>(null);
   const [barHeight, setBarHeight] = useState(96);
   useEffect(() => {
-    const el = barRef.current;
-    if (!el) return;
-    const measure = () => setBarHeight(el.getBoundingClientRect().height);
+    /**
+     * **القياس بيبدأ لما الشريط يبقى موجود فعلًا** (٢٦ ديسمبر ٢٠٢٦، القياس على vc370: الارتفاع
+     * فضل ٩٦ وهو الحقيقي ١٣٨ — الإفكت كان بيقرا `barRef.current` مرة واحدة قبل ما الفاتورة ترسم،
+     * فما كانش فيه عنصر ولا `ResizeObserver`، والمساحة المحجوزة تحته فضلت أقل من الشريط بـ٤٢ بكسل
+     * — وده اللي كان بيحطّ صف «دفع» تحت الشريط). الـref بقى حالة، فأول ما الشريط يتركّب القياس
+     * يشتغل ويتابع أي تغيير في ارتفاعه.
+     */
+    if (!barEl) return;
+    const measure = () => setBarHeight(barEl.getBoundingClientRect().height);
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const ro = new ResizeObserver(measure);
-    ro.observe(el);
+    ro.observe(barEl);
     return () => ro.disconnect();
-  }, []);
+  }, [barEl]);
+  /**
+   * **التوست ما يغطّيش صف «دفع»** (٢٦ ديسمبر ٢٠٢٦، القياس على vc370: مركز «دفع» عند ٧٥٥، والتوست
+   * من ٧٤٥ لـ٨٤٣ — `elementFromPoint` رجّع التوست، يعني الدوسة عليه بتضيع). التوست ثابت على ٨٤
+   * بكسل من تحت، والصف ده أعلى من الشريط. بنرفع التوست لقمة آخر صف أزرار مقاس من الشاشة نفسها،
+   * فالشريط والصف الاتنين يبقوا تحت التوست مش تحته.
+   */
+  const payRowRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const lift = () => {
+      // أسوأ حالة هي آخر الصفحة: صف الأزرار بيقف فوق الشريط بالظبط. التوست لازم يبقى فوق
+      // الاتنين، فالمسافة = ارتفاع الشريط + ارتفاع الصف + هامش.
+      const rowH = payRowRef.current?.getBoundingClientRect().height ?? 0;
+      const px = Math.max(84, Math.round(barHeight + rowH + 24));
+      document.documentElement.style.setProperty("--toast-lift", `${px}px`);
+      document.documentElement.setAttribute("data-toast-lift", "");
+    };
+    lift();
+    window.addEventListener("resize", lift);
+    return () => {
+      window.removeEventListener("resize", lift);
+      document.documentElement.removeAttribute("data-toast-lift");
+      document.documentElement.style.removeProperty("--toast-lift");
+    };
+  }, [barHeight]);
   const openedAt = useRef<number>(typeof performance !== "undefined" ? performance.now() : Date.now());
   const notedOpen = useRef(false);
   const [printing, setPrinting] = useState(false);
@@ -844,7 +875,12 @@ function InvoiceDetail() {
     }
   };
 
-  /** Shares the invoice PDF straight to the customer's WhatsApp chat when a phone is known. */
+  /**
+   * **«PDF واتساب» بيبعت الملف نفسه، مش تنزيل** (٢٦ ديسمبر ٢٠٢٦، القياس على vc370: تنزيل ١ ·
+   * مرفقات ٠ · التوست «اربطه في المحادثة»). المسار بقى `shareFileToPhone`: جسر التطبيق في الـAPK،
+   * وقايمة مشاركة المتصفح بملف في المتصفح، ولو الجهاز مش بيدعم مشاركة ملفات الملف ينزل والرسالة
+   * تقول بالنص إنه لازم يتبعت بإيده — مفيش «اتبعت» على حاجة ما اتبعتتش.
+   */
   const pdfWhatsapp = async () => {
     if (needLines()) return;
     const wait = toast.loading(t("بنجهّز ملف الفاتورة…"));
@@ -852,40 +888,26 @@ function InvoiceDetail() {
     try {
       const pb = await balanceForPaper();
       if (!pb) return;
-      /**
-       * **مفيش أي تنقّل من الزرار ده** (٢٥ ديسمبر ٢٠٢٦، P0 من القياس: «PDF واتساب» كان يولّد الملف
-       * وبعدها يفتح `wa.me/?text=` ويرمي الملف، **ويعمل reload للصفحة** فيضيّع المستندات المحلية).
-       *
-       * القاعدة الجديدة: الزرار بيجهّز الملف وبيشاركه من قايمة المشاركة (اللي بتوصّله واتساب بمرفق).
-       * لو الجهاز ما بيدعّمش مشاركة ملفات، الملف بيتنزّل والرسالة تقول كده، وجنبها **زرار «افتح
-       * واتساب»** — التنقّل بيحصل بدوسة منه هو، مش من الزرار، والصفحة ما بتتبدّلش لوحدها أبدًا.
-       */
-      const { result, file } = await sharePdf(
+      const file = await buildPdfFile(
         invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote),
         t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }),
-        "a4",
       );
-      if (result !== "failed") noteOnPaper();
-      if (result === "shared") toast.success(t("اختار واتساب من قايمة المشاركة"));
-      else if (result === "downloaded")
-        toast.success(t("ملف الفاتورة اتنزّل على الجهاز — اربطه في المحادثة"), {
+      const result = await shareFileToPhone(file);
+      if (result === "shared") {
+        noteOnPaper();
+        toast.success(t("اختار واتساب من قائمة المشاركة"));
+      } else if (result === "downloaded") {
+        noteOnPaper();
+        toast(t("الملف اتحمّل على الجهاز — لازم تبعته بإيدك في المحادثة"), {
           duration: 30_000,
           action: {
             label: t("افتح واتساب"),
             onClick: () => openWhatsapp(invoiceText(pb.inv, settings, pb.bal, localCopyNote), invoice.party_phone, settings?.whatsapp_country_code),
           },
         });
-      else if (result === "needs-tap")
-        toast(t("ملف الفاتورة جاهز"), {
-          duration: 30_000,
-          action: {
-            label: t("مشاركة"),
-            onClick: async () => {
-              if ((await shareOrDownloadFile(file)) === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
-            },
-          },
-        });
-      else toast.error(t("الملف ما اتبعتش — المشاركة فشلت على الجهاز ده"));
+      } else if (result === "failed") {
+        toast.error(t("الملف ما اتبعتش — المشاركة فشلت على الجهاز ده"));
+      }
     } catch {
       toast.error(t("تعذر إنشاء ملف الفاتورة — جرّب تاني"));
     } finally {
@@ -1229,23 +1251,7 @@ function InvoiceDetail() {
           عيب»). الشبكة كانت مخفية بـ`isLocal`، وفي الشركة ذات المستخدم الواحد كل فاتورة محلية — يعني
           «دفع» و«عمل مرتجع» و«نسخ الفاتورة» كانوا مختفيين على كل فاتورة. القاعدة: الزراير ظاهرة
           على أي فاتورة محفوظة؛ اللي بيمنع بس إنها بتتكتب دلوقتي (busy) أو الصلاحية. */}
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        {/* Money on the account is taken where money is written: the party's statement, with the
-            receipt open. Only when there is a balance to pay against. */}
-        {canSeeBalances && invoice.party_id && bal && Math.abs(Number(bal.current)) > 0.004 && (
-          <Button
-            variant="outline"
-            onClick={() =>
-              navigate({
-                to: "/statement/$kind/$id",
-                params: { kind: purchaseSide ? "suppliers" : "customers", id: invoice.party_id! },
-                search: { pay: true },
-              })
-            }
-          >
-            {t("دفع")}
-          </Button>
-        )}
+      <div ref={payRowRef} className="mt-3 grid grid-cols-2 gap-2">
         {canReturn && (
           <Button variant="outline" onClick={() => navigate({ to: "/new-invoice", search: { type: invoice.invoice_type === "purchase" ? "purchase_return" : "sale_return", return_of: invoice.id } })}>
             {t("عمل مرتجع")}
@@ -1258,13 +1264,34 @@ function InvoiceDetail() {
 
       {/* مساحة بقدر الشريط الثابت: آخر صف في الصفحة (دفع · عمل مرتجع · نسخ) ما يبقاش تحته. */}
       <div style={{ height: barHeight + 12 }} aria-hidden />
-      <div ref={barRef} className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
+      <div ref={setBarEl} className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 shadow-float safe-bottom">
         {/*
           **«تعديل» زرار أساسي في الشريط** (٢٠ ديسمبر ٢٠٢٦، مينا: شاشة الفاتورة المحفوظة فيها ٥ أزرار
           ومفيش تعديل). القاعدة: الفاتورة تتفتح للتعديل كأنها فاتورة جديدة بكل حقولها — فالتعديل
           بيقعد أول زرار في الشريط، مش مخبّي فوق.
         */}
-        <div className={`mx-auto grid max-w-lg gap-2 ${canEditDelete ? "grid-cols-3" : "grid-cols-4"}`}>
+        <div className="mx-auto grid max-w-lg grid-cols-4 gap-2">
+          {/*
+            **«دفع» في الشريط، مش فوقه** (٢٦ ديسمبر ٢٠٢٦، القياس على vc370: الزرار عند ٧٣٧–٧٧٣
+            والشريط الثابت فوقه من ٧٥٦، والتوست من ٧٤٥ — يعني الزرار كان مغطّى بالشريط والتوست مع بعض،
+            و`elementFromPoint` على مركزه رجّع «تعديل» مرة والتوست مرة). الزرار اللي بيتحاسب على
+            الفاتورة لازم يبقى في الشريط الثابت مع باقي الأزرار: مش بيتحرك مع السكرول، ومش بيغطيه
+            توست، وموجود في كل فاتورة عليها رصيد.
+          */}
+          {canSeeBalances && invoice.party_id && bal && Math.abs(Number(bal.current)) > 0.004 && (
+            <Button
+              className="h-14 flex-col gap-1 text-xs"
+              onClick={() =>
+                navigate({
+                  to: "/statement/$kind/$id",
+                  params: { kind: purchaseSide ? "suppliers" : "customers", id: invoice.party_id! },
+                  search: { pay: true },
+                })
+              }
+            >
+              <HandCoins />  {t("دفع")}
+            </Button>
+          )}
           {/*
             **فاتورة عليها مرتجع ما تتعدلش** (١٩ ديسمبر ٢٠٢٦، لسه ساري): المرتجع اتحسب على بنود
             الفاتورة الأصلية ومخزونه وفلوسه اتحركوا، فتعديل الأصل بعد كده بيسيب المرتجع على حساب قديم.
