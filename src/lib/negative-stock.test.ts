@@ -15,8 +15,10 @@ describe("المخزون السالب", () => {
       { qty: 0, min_qty: 0, cost_price: 10 },
       { qty: 5, min_qty: 2, cost_price: 10 },
     ]);
+    // **السالب مش «خلص»** (٢٦ ديسمبر ٢٠٢٦، بند ٢٧): الصنف السالب عدّاد لوحده، واللي خلص
+    // اللي كميته صفر بالظبط. قبل كده كان بيتعدّ في الاتنين — «١ سالب · ٢ خلص» على صنفين.
     expect(counts.negative).toBe(1);
-    expect(counts.out).toBe(2); // السالب كمان «خلص»، وده مقصود
+    expect(counts.out).toBe(1);
     expect(stockAlertSentence(counts, t)).toContain("1 صنف مخزونه سالب");
   });
 

@@ -1,52 +1,67 @@
 import type { Product } from "@/lib/types";
 import { stockAlert } from "@/lib/types";
 
-/** How many items ran out, and how many only reached their reorder limit. */
+/**
+ * **عدّادات المخزون — تعريف واحد للرئيسية والمخزون والتقارير** (٢٦ ديسمبر ٢٠٢٦، بند ٢٧).
+ *
+ * كان فيه أكتر من عدّاد لنفس الأصناف، وكل واحد بيعدّ حاجة تانية:
+ *  - «صنف مخزونه سالب» = الكمية **أقل من صفر**.
+ *  - «صنف خلص» = الكمية **صفر بالظبط** — مش «أقل من أو يساوي».
+ *  - «وصل حد الطلب» = فيه كمية أكبر من صفر وواقفة عند حد الطلب أو تحته.
+ *  - «الرصيد مش متسجل» = صفر على صنف عمره ما اتسجل له رصيد: مش «خلص»، لأنه مش بيتتابع.
+ *
+ * التعريفات دي كلها في `stockAlert` في `types.ts` — العدّاد هنا بيجمعها بس. أي شاشة بتعرض رقم
+ * مخزون بتقرا من هنا (عن طريق `useInventoryRows` في `inventory-source.ts`)، فمستحيل رقمين يختلفوا.
+ */
 export interface StockAlertCounts {
-  out: number;
-  low: number;
-  /**
-   * أصناف مخزونها **سالب** (اتباع أكتر من اللي موجود).
-   *
-   * القرار (٢٠ ديسمبر ٢٠٢٦): البيع يعدّي عادي — البيع الأوفلاين ما يتوقفش — والصنف **يتعلّم**
-   * ويظهر، ومايتحطّش CHECK على `product_stock` لأنه هيكسر الطابور. فالتعليم هنا هو الحارس.
-   */
+  /** أصناف مخزونها **سالب** (اتباع أكتر من اللي موجود). */
   negative: number;
+  /** أصناف خلصت: الكمية صفر بالظبط. */
+  out: number;
+  /** أصناف وصلت حد الطلب. */
+  low: number;
+  /** صفر على صنف عمره ما اتسجل له رصيد — مش «خلص». */
+  unrecorded: number;
+  /** كل اللي محتاج متابعة = السالب + اللي خلص + حد الطلب + مش متسجل. ده اللي قايمة `?low=1` بتعرضه. */
+  attention: number;
+  /** عدد الصفوف اللي اتعدّت (بعد استثناء المتوقف وغير المسعّر اللي مالوش رصيد). */
+  total: number;
 }
 
 export function stockAlertCounts(
-  products: Array<Pick<Product, "qty" | "min_qty" | "cost_price">>,
+  products: Array<Pick<Product, "qty" | "min_qty" | "cost_price"> & { stopped_at?: string | null; qty_recorded?: boolean }>,
 ): StockAlertCounts {
-  const counts: StockAlertCounts = { out: 0, low: 0, negative: 0 };
+  const counts: StockAlertCounts = { negative: 0, out: 0, low: 0, unrecorded: 0, attention: 0, total: products.length };
   for (const p of products) {
-    // **الصنف السالب مش «خلص» كمان** (٢٢ ديسمبر ٢٠٢٦): كان بيتعدّ في الاتنين، فالسطر يقول
-    // «١ سالب · ١ خلص» وهو صنف واحد. السالب ليه عدّاده، والخلص والمنخفض ليهم عدّادهم.
-    if ((Number(p.qty) || 0) < 0) {
-      counts.negative += 1;
-      continue;
-    }
     const alert = stockAlert(p);
-    if (alert === "out") counts.out += 1;
-    else if (alert === "low") counts.low += 1;
-    // «الرصيد مش متسجل» مش «خلص»: ما بيتعدّش في التنبيه. الصنف اللي مش متتابع ما يستاهلش تحذير.
+    if (alert === null) continue;
+    counts[alert] += 1;
+    counts.attention += 1;
   }
   return counts;
 }
 
-export const stockAlertTotal = (counts: StockAlertCounts): number => counts.out + counts.low;
+/** فيه حاجة تستاهل تنبيه؟ (السالب لوحده كفاية — قبل كده البانر ما كانش يظهر لو مفيش «خلص».) */
+export const stockAlertTotal = (counts: StockAlertCounts): number => counts.attention;
 
 /** الصنف اللي رصيده تحت الصفر: شارة على الصنف نفسه، مش رقم في سطر بس. */
 export function isNegativeStock(p: { qty?: number | null }): boolean {
   return (Number(p.qty) || 0) < 0;
 }
 
-/** What is written next to the item itself: «خلص من المخزون» or «وصل حد الطلب». */
-export const stockAlertLabel = (alert: "out" | "low" | "unrecorded"): string =>
-  alert === "out" ? "خلص من المخزون" : alert === "unrecorded" ? "الرصيد مش متسجل" : "وصل حد الطلب";
+/** What is written next to the item itself: «مخزونه سالب», «خلص من المخزون» or «وصل حد الطلب». */
+export const stockAlertLabel = (alert: Exclude<ReturnType<typeof stockAlert>, null>): string =>
+  alert === "negative"
+    ? "مخزونه سالب"
+    : alert === "out"
+      ? "خلص من المخزون"
+      : alert === "unrecorded"
+        ? "الرصيد مش متسجل"
+        : "وصل حد الطلب";
 
 /**
- * The line above the list: only the part that has a number, and both parts when both happened.
- * «1 صنف خلص من المخزون · 2 صنف وصل حد الطلب».
+ * The line above the list: only the part that has a number, and every part when several happened.
+ * «1 صنف مخزونه سالب · 1 صنف خلص من المخزون · 2 صنف وصل حد الطلب».
  */
 export function stockAlertSentence(
   counts: StockAlertCounts,
@@ -56,5 +71,6 @@ export function stockAlertSentence(
   if (counts.negative > 0) parts.push(t("{n} صنف مخزونه سالب", { n: counts.negative }));
   if (counts.out > 0) parts.push(t("{n} صنف خلص من المخزون", { n: counts.out }));
   if (counts.low > 0) parts.push(t("{n} صنف وصل حد الطلب", { n: counts.low }));
+  if (counts.unrecorded > 0) parts.push(t("{n} صنف رصيده مش متسجل", { n: counts.unrecorded }));
   return parts.join(" · ");
 }
