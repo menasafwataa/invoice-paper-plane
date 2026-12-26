@@ -1785,8 +1785,22 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   const localPayments = useLocalPendingPayments();
-  const invoiceRows = (serverInvoices.data?.length ? serverInvoices.data : deviceInvoices) as Invoice[];
-  const paymentRows = (serverPayments.data?.length ? serverPayments.data : devicePayments) as Payment[];
+  /**
+   * **الوضع المحلي: الرصيد من الجهاز دايمًا — السيرفر ما بيتسألش** (٢٦ ديسمبر ٢٠٢٦، عيب مينا:
+   * «حسابات الموردين والعملاء كلها اتلخبطت»).
+   *
+   * كان الشرط `serverX.data?.length ? server : device` — يعني أول ما كويري الفواتير/السندات يرجّع
+   * أي صفوف، الخريطة تتبني منها هي، ومستندات الجهاز تتشال من الحساب. في الوضع المحلي ده معناه:
+   * الرئيسية وشاشة العملاء تحسب من قايمة ناقصة/قديمة، وكشف الحساب يحسب من مستندات الجهاز —
+   * **نفس العميل ورقمين مختلفين**، من غير ما حاجة تتكتب غلط. وده كمان مخالف لقاعدة مينا: البرنامج
+   * ما بيسألش سيرفر في الوضع المحلي.
+   *
+   * القاعدة دلوقتي: في الوضع المحلي المصدر هو الجهاز، دائمًا. بره الوضع المحلي (سيرفر حقيقي)
+   * القايمة اللي رجّعها السيرفر هي المرجع زي الأول.
+   */
+  const localOnly = isLocalOnly();
+  const invoiceRows = (localOnly || !serverInvoices.data?.length ? deviceInvoices : serverInvoices.data) as Invoice[];
+  const paymentRows = (localOnly || !serverPayments.data?.length ? devicePayments : serverPayments.data) as Payment[];
   /**
    * **جهاز لسه ما نزّلش فواتير**: الفواتير اللي اتكتبت عليه لسه في الطابور، فاشتراط قايمة
    * المستندات كان بيخلي الخريطة `null` والرئيسية تقول **٠** على عميل عليه ٣٠ (٢٤ ديسمبر ٢٠٢٦، ٣١٤).
@@ -1810,7 +1824,32 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
             openings: readPendingOpenings(storedUserId() ?? ""),
           })
         : null,
-    [ready, server.data, serverInvoices.data, serverPayments.data, customers.data, suppliers.data, counts.data, queue, writes, localPayments],
+    /**
+     * **كل مصدر بيغذّي الخريطة في الاعتماديات** (٢٦ ديسمبر ٢٠٢٦): كانت ناقصة `invoiceRows` و
+     * `paymentRows` و`deviceInvoices` و`devicePayments` و`deviceParties` و`ready` — فسند بيتكتب على
+     * الجهاز كان ممكن يغيّر القايمة اللي الحساب بيتحسب منها من غير ما الخريطة تتحسب تاني، والرقم
+     * القديم يفضل على الشاشة لحد ما حاجة تانية تتغيّر.
+     */
+    [
+      ready,
+      localOnly,
+      invoiceRows,
+      paymentRows,
+      deviceInvoices,
+      devicePayments,
+      deviceParties,
+      customerRows,
+      supplierRows,
+      server.data,
+      serverInvoices.data,
+      serverPayments.data,
+      customers.data,
+      suppliers.data,
+      counts.data,
+      queue,
+      writes,
+      localPayments,
+    ],
   );
 }
 
