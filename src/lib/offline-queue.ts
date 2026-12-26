@@ -260,6 +260,19 @@ export function writeQueueRows(userId: string, rows: QueuedInvoice[]): boolean {
   return write(userId, rows);
 }
 
+/**
+ * **حجم الطابور على الجهاز** (٢٦ ديسمبر ٢٠٢٦): الحفظ بيكتب الطابور كله في `localStorage` (متزامن)،
+ * و`readQueue` بتفكّه ٣–٤ مرات في نفس الحفظ. على تليفون فيه طابور كبير ده وقت محسوس، وبنسجّله في
+ * التتبع عشان الرقم يبان بدل ما يتخمّن. قياس بس.
+ */
+export function queueSizeChars(userId: string): number {
+  try {
+    return (storage()?.getItem(KEY(userId)) ?? "").length;
+  } catch {
+    return -1;
+  }
+}
+
 export function readQueue(userId: string): QueuedInvoice[] {
   try {
     adoptLegacyQueue(userId);

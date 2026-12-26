@@ -41,7 +41,7 @@ import {
 } from "@/lib/data";
 import { ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { reserveInvoiceNumbers } from "@/lib/data";
-import { dropLocalQueued, enqueueInvoice, enqueueInvoiceUpdate, queuedUpdateFor, readQueue } from "@/lib/offline-queue";
+import { dropLocalQueued, enqueueInvoice, enqueueInvoiceUpdate, queueSizeChars, queuedUpdateFor, readQueue } from "@/lib/offline-queue";
 import type { NewInvoice as NewInvoiceData } from "@/lib/data";
 import { writeOrQueue } from "@/lib/write-queue";
 import { duplicateNameKeys, nameKey, uniqueByName } from "@/lib/name-match";
@@ -3562,6 +3562,7 @@ function NewInvoice() {
           }
           // نفس السبب: القاعدة المحلية بتتكتب دلوقتي، والطابور بيتفضّى بعدها.
           mark("enqueue");
+          orderTrace("save:queue", { chars: queueSizeChars(queuedUid) });
           if (isLocalOnly()) {
             await applyQueuedLocally(queuedUid, parked.localId);
             mark("local-apply");
