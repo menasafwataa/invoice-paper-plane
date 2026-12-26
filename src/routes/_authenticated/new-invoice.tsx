@@ -953,6 +953,8 @@ function NewInvoice() {
     const it = items[idx];
     if (it) chosenLines.current.add(lineKey(it));
   };
+  /** عدد الأصناف اللي الاسم بيلاقيها — بيتقال سطر تحت الخانة، مش فقاعة فوق الأرقام. */
+  const [nearHint, setNearHint] = useState<number | null>(null);
   const [pickQty, setPickQty] = useState("");
   /**
    * **الكمية بتتقرا من الخانة نفسها لحظة الدوس** (٢٣ ديسمبر ٢٠٢٦، ٣٠٩-الكمية): الخانة كانت بتتكتب في
@@ -2035,7 +2037,11 @@ function NewInvoice() {
       chosen = only;
     }
     if (!pick && near.length > 1) {
-      toast.info(t("فيه {n} أصناف بالاسم ده — اختار من الليستة", { n: String(near.length) }));
+      /**
+       * **السطر تحت الخانة، مش فقاعة فوق الإجمالي** (٢٦ ديسمبر ٢٠٢٦، صور مينا): التوست كان بيقعد
+       * فوق شريط «القطع · الإجمالي» ويخبّي الأرقام. التنبيه بقى سطر جوّه الشاشة تحت خانة الصنف.
+       */
+      setNearHint(near.length);
       return;
     }
     const qtyLive = qtyTyped;
@@ -4558,6 +4564,8 @@ function NewInvoice() {
       )}
 
       <form className="contents" onSubmit={onPickerSubmit}>
+        {/* الصف والقايمة في حاوية واحدة: القايمة تبدأ **تحت الصف** مش فوق اللافتات (٢٦ ديسمبر ٢٠٢٦). */}
+        <div className="relative">
         <div className="relative mb-2">
           <p className="lbl">{t("الصنف")}</p>
           <Input
@@ -4569,9 +4577,15 @@ function NewInvoice() {
             onChange={(e) => {
               setProductSearch(e.target.value);
               setPick(null);
+              setNearHint(null);
             }}
             onKeyDown={onEnterAdd}
           />
+          {nearHint !== null && (
+            <p className="mb-1 text-xs font-semibold text-primary">
+              {t("فيه {n} أصناف بالاسم ده — اختار من الليستة", { n: String(nearHint) })}
+            </p>
+          )}
           {ps && !pick && sellableMatches.length === 0 && itemNoteHere !== "none" && (
             <p className="mb-1 text-xs text-muted-foreground">
               {itemNoteHere === "missing" ? t("قايمة الأصناف لسه مش على الموبايل — محتاجة نت مرة واحدة") : t("بيدوّر على الأصناف…")}
@@ -4582,6 +4596,57 @@ function NewInvoice() {
               )}
             </p>
           )}
+
+        </div>
+        {/**
+          * **صف «الكمية/السعر/ضيف» فوق قايمة الاقتراحات** (٢٥ ديسمبر ٢٠٢٦، القياس: أول دوسة على
+          * «ضيف» بتقفل القايمة بس، والدوسة التانية بتنجح — على ٤ باندلات). القايمة المفتوحة
+          * `absolute z-20` وطولها لحد ٢٨٨ بكسل، فبتنزل فوق الصف ده بالظبط: أول دوسة بتقع عليها.
+          * الصف بقى `relative z-30` فبياخد الدوسة دايمًا، والقايمة بتتقفل جوه `addLine` زي ما هي.
+          *
+          * **وبعدين القايمة نفسها اتنقلت تحت الصف** (٢٦ ديسمبر ٢٠٢٦، صور مينا على ٣٦٠–٤١٠px): كانت
+          * `absolute top-full` جوّه خانة الاسم، فكانت بتبدأ **فوق لافتات «الكمية» و«السعر»** وتتراكب
+          * معاهم. دلوقتي الحاوية `relative` بتضمّ الصف كله والقايمة جوّاها بـ`top-full`، فبتبدأ تحت
+          * الصف — واللافتات والخانات فوقها مفيش حاجة بتغطيها. شريط الإجمالي `fixed z-30` فبيفضل
+          * فوق القايمة كمان.
+          */}
+        <div className="relative z-30 mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
+          <div>
+            <p className="lbl">{t("الكمية")}</p>
+            <Input
+              ref={qtyRef}
+              className="h-11"
+              inputMode="decimal"
+              enterKeyHint="next"
+              aria-label={t("الكمية")}
+              value={pickQty}
+              onChange={(e) => {
+                pickQtyRef.current = e.target.value;
+                setPickQty(e.target.value);
+              }}
+              onKeyDown={onEnterAdd}
+            />
+          </div>
+          <div>
+            <p className="lbl">{t("السعر")}</p>
+            <Input
+              className="h-11"
+              inputMode="decimal"
+              enterKeyHint="done"
+              aria-label={t("السعر")}
+              value={pickPrice}
+              onChange={(e) => {
+                pickPriceRef.current = e.target.value;
+                setPickPrice(e.target.value);
+              }}
+              onKeyDown={onEnterAdd}
+            />
+          </div>
+          {/* الزرار في نفس سطر الخانات: ارتفاع واحد ومحاذاة على آخر السطر، مش طالع فوقهم. */}
+          <Button type="submit" className="gbtn mt-auto h-11 gap-1 self-end px-4" disabled={!productSearch.trim()}>
+            <Plus className="size-5" /> {t("ضيف")}
+          </Button>
+        </div>
           {ps && !pick && deferredMatches.length > 0 && (
             <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card">
               {deferredMatches.map((p) => (
@@ -4642,49 +4707,6 @@ function NewInvoice() {
               )}
             </ul>
           )}
-        </div>
-        {/**
-          * **صف «الكمية/السعر/ضيف» فوق قايمة الاقتراحات** (٢٥ ديسمبر ٢٠٢٦، القياس: أول دوسة على
-          * «ضيف» بتقفل القايمة بس، والدوسة التانية بتنجح — على ٤ باندلات). القايمة المفتوحة
-          * `absolute z-20` وطولها لحد ٢٨٨ بكسل، فبتنزل فوق الصف ده بالظبط: أول دوسة بتقع عليها.
-          * الصف بقى `relative z-30` فبياخد الدوسة دايمًا، والقايمة بتتقفل جوه `addLine` زي ما هي.
-          */}
-        <div className="relative z-30 mb-3 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
-          <div>
-            <p className="lbl">{t("الكمية")}</p>
-            <Input
-              ref={qtyRef}
-              className="h-11"
-              inputMode="decimal"
-              enterKeyHint="next"
-              aria-label={t("الكمية")}
-              value={pickQty}
-              onChange={(e) => {
-                pickQtyRef.current = e.target.value;
-                setPickQty(e.target.value);
-              }}
-              onKeyDown={onEnterAdd}
-            />
-          </div>
-          <div>
-            <p className="lbl">{t("السعر")}</p>
-            <Input
-              className="h-11"
-              inputMode="decimal"
-              enterKeyHint="done"
-              aria-label={t("السعر")}
-              value={pickPrice}
-              onChange={(e) => {
-                pickPriceRef.current = e.target.value;
-                setPickPrice(e.target.value);
-              }}
-              onKeyDown={onEnterAdd}
-            />
-          </div>
-          {/* الزرار في نفس سطر الخانات: ارتفاع واحد ومحاذاة على آخر السطر، مش طالع فوقهم. */}
-          <Button type="submit" className="gbtn mt-auto h-11 gap-1 self-end px-4" disabled={!productSearch.trim()}>
-            <Plus className="size-5" /> {t("ضيف")}
-          </Button>
         </div>
       </form>
 
