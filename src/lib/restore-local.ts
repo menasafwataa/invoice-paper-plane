@@ -24,53 +24,6 @@ import { raiseNumberFloor } from "./invoice-numbers";
  * اللي بيتكتب: كل جدول ليه مرايا على الجهاز (`DEVICE_COPIES`)، وبنود الفواتير، والإعدادات. أي جدول
  * في الملف مالهوش مكان على الجهاز بيتقال اسمه في `skipped` — ما بنسيبوش يختفي في صمت.
  */
-/**
- * **الاسترجاع بيدمج، مش بيستبدل** (٢٦ ديسمبر ٢٠٢٦، قرار مينا).
- *
- * الاسترجاع كان بيكتب صفوف الملف مكان اللي على الجهاز — فاسترجاع نسخة أقدم (٠٥:١٥) بيمسح كل حاجة
- * اتعملت بعدها. القاعدة الجديدة في جداول الفلوس: صف على الجهاز ومش في الملف **يفضل**، وصف في
- * الاتنين ياخد **الأحدث** (`updated_at`). ولو الملف مالوش وقت للصف، **اللي على الجهاز يكسب** —
- * الأصل اللي شغّال عليه أحفظ من نسخة مش متأكد من عمرها.
- */
-const MONEY_TABLES = new Set(["invoices", "invoice_items", "payments", "parties"]);
-
-export async function mergeMoneyRows(
-  userId: string,
-  key: string,
-  incoming: unknown[],
-): Promise<{ rows: unknown[]; added: number; updated: number; kept: number }> {
-  const current = await readOfflineEntry<unknown[]>(key, userId).catch(() => undefined);
-  const onDevice = Array.isArray(current) ? current : [];
-  if (onDevice.length === 0) return { rows: incoming, added: incoming.length, updated: 0, kept: 0 };
-  const byId = new Map<string, Record<string, unknown>>();
-  for (const row of onDevice) {
-    const id = String((row as { id?: unknown } | null)?.id ?? "");
-    if (id) byId.set(id, row as Record<string, unknown>);
-  }
-  let added = 0;
-  let updated = 0;
-  let kept = 0;
-  for (const row of incoming) {
-    const id = String((row as { id?: unknown } | null)?.id ?? "");
-    if (!id) continue;
-    const previous = byId.get(id);
-    if (!previous) {
-      byId.set(id, row as Record<string, unknown>);
-      added += 1;
-      continue;
-    }
-    const previousAt = String(previous["updated_at"] ?? "");
-    const nextAt = String((row as Record<string, unknown>)["updated_at"] ?? "");
-    if (nextAt && (!previousAt || nextAt > previousAt)) {
-      byId.set(id, row as Record<string, unknown>);
-      updated += 1;
-    } else {
-      kept += 1;
-    }
-  }
-  return { rows: [...byId.values()], added, updated, kept };
-}
-
 export interface LocalRestoreResult {
   /** اللي اتكتب فعلاً، بعدد صفوفه. */
   written: Array<{ table: string; rows: number }>;
@@ -93,14 +46,6 @@ export interface LocalRestoreResult {
    * فبنشتقها من بنود الفواتير المستوردة. الرقم بيتقال للمستخدم — مش صفر بصمت.
    */
   movementsDerived?: number;
-  /**
-   * **أرقام الدمج** (٢٦ ديسمبر ٢٠٢٦): الاسترجاع بقى دمج مش استبدال. `mergedAdded` صفوف جديدة من
-   * الملف، `mergedUpdated` صفوف الملف كانت أحدث فحلّت محل اللي على الجهاز، و`mergedKept` صفوف على
-   * الجهاز فضلت زي ما هي (أحدث من الملف أو الملف مالوش وقت).
-   */
-  mergedAdded?: number;
-  mergedUpdated?: number;
-  mergedKept?: number;
 }
 
 /**
@@ -169,10 +114,6 @@ export async function restoreToDevice(
   data = withRestoreKeys(data, userId);
 
   const written: Array<{ table: string; rows: number }> = [];
-  // أرقام الدمج: اتضاف · اتحدّث · فضل نسخة الجهاز (٢٦ ديسمبر ٢٠٢٦).
-  let mergedAdded = 0;
-  let mergedUpdated = 0;
-  let mergedKept = 0;
   const missing: string[] = [];
   const skipped: string[] = [];
 
@@ -253,16 +194,7 @@ export async function restoreToDevice(
             return { ...rest, qty: pick };
           })
         : rows;
-    const merged = MONEY_TABLES.has(table)
-      ? await mergeMoneyRows(userId, key, writeRows as unknown[]).catch(() => null)
-      : null;
-    if (merged) {
-      mergedAdded += merged.added;
-      mergedUpdated += merged.updated;
-      mergedKept += merged.kept;
-    }
-    const finalRows = (merged ? merged.rows : writeRows) as typeof writeRows;
-    const ok = await writeOne(table, () => writeOfflineEntry(userId, key, { data: finalRows, savedAt: now }));
+    const ok = await writeOne(table, () => writeOfflineEntry(userId, key, { data: writeRows, savedAt: now }));
     if (!ok) continue;
     written.push({ table, rows: rows.length });
     settled(table);
@@ -274,14 +206,7 @@ export async function restoreToDevice(
     missing.push("invoice_items");
     if (target.has("invoice_items")) settled("invoice_items");
   } else if (target.has("invoice_items")) {
-    const mergedItems = await mergeMoneyRows(userId, "invoice_items", items).catch(() => null);
-    if (mergedItems) {
-      mergedAdded += mergedItems.added;
-      mergedUpdated += mergedItems.updated;
-      mergedKept += mergedItems.kept;
-    }
-    const itemRows = (mergedItems ? mergedItems.rows : items) as typeof items;
-    const ok = await writeOne("invoice_items", () => writeOfflineEntry(userId, "invoice_items", { data: itemRows, savedAt: now }));
+    const ok = await writeOne("invoice_items", () => writeOfflineEntry(userId, "invoice_items", { data: items, savedAt: now }));
     if (ok) {
       written.push({ table: "invoice_items", rows: items.length });
       settled("invoice_items");
@@ -540,8 +465,5 @@ export async function restoreToDevice(
     diffs,
     verified: missing.length === 0 && diffs.length === 0,
     movementsDerived,
-    mergedAdded,
-    mergedUpdated,
-    mergedKept,
   };
 }

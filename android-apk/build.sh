@@ -208,7 +208,6 @@ MONEY_TESTS=(
   src/lib/doc-count-refresh.test.ts
   src/lib/doc-counts-parallel.test.ts
   src/lib/lines-mirror-scope.test.ts
-  src/lib/restore-merge.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="
