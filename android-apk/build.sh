@@ -670,7 +670,12 @@ cp "$APK_OUT" "$NAMED_APK"
 # `releases/latest/download/app-release.apk`، ولما الاسم بقى يحمل الإصدار اللينك ده رجّع ٤٠٤.
 # الملف بيتنسخ بالاسمين، فاللينك الثابت يفضل شغال للأبد والتحميلات بتتعدّ.
 FIXED_APK="$(dirname "$APK_OUT")/app-release.apk"
-cp "$APK_OUT" "$FIXED_APK"
+# **نسخة الإصدار باسمها الأصلي بالفعل** (٢٦ ديسمبر ٢٠٢٦): نوع البناء بقى release، فمسار الـAPK هو
+# `.../apk/release/app-release.apk` — نفس اسم الملف الثابت. `cp` بينفسه على نفسه بيرجع خطأ ويوقف
+# البناء بعد ما الملف يتعمل ويتوقّع. فبننسخ بس لما يكون المسارين مختلفين.
+if [ "$FIXED_APK" != "$APK_OUT" ]; then
+  cp "$APK_OUT" "$FIXED_APK"
+fi
 echo "named artifact: $NAMED_APK"
 echo "fixed-name artifact: $FIXED_APK"
 # **الـartifact اللي الـworkflow بيرفعه** (٢٦ ديسمبر ٢٠٢٦): مساره في `.github/workflows/build-apk.yml`
