@@ -2224,6 +2224,16 @@ function NewInvoice() {
   );
 
   const setQty = (idx: number, qty: number) => {
+    /**
+     * **الكمية السالبة بتترفض بصوت** (٢٦ ديسمبر ٢٠٢٦، قائمة العيوب: «كمية سالبة في فاتورة بيع
+     * بتتحول لـ١ بصمت»). `applyQtyWrite` بترجع السطر زي ما هو لأي كمية ≤ ٠، فالسطر الجديد اللي
+     * بدايته ١ كان بيفضل **١** — يعني الرقم اللي المستخدم كتبه اتغيّر من غير ما حد يقول له.
+     * مفيش تحويل ومفيش تجاهل صامت: رسالة، والسطر ما بيتغيّرش.
+     */
+    if (!(qty > 0)) {
+      toast.warning(t("الكمية لازم تكون أكبر من صفر"));
+      return;
+    }
     const cur = items[idx];
     const max = source && cur?.product_id ? returnable.get(cur.product_id) : undefined;
     let maxLine: number | undefined;
