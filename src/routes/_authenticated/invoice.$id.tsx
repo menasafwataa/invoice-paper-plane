@@ -240,9 +240,16 @@ function InvoiceDetail() {
    * بتتقرا من مخزن الجهاز (`useLocalRows` → `readAll`) بدل السيرفر.
    */
   const device = isLocalOnly();
+  /**
+   * **قراءة الفاتورة شغالة في الوضع المحلي كمان** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc369: القايمة فيها
+   * الفاتورة، وبفتحها «الفاتورة مش موجودة على الجهاز»).
+   *
+   * الشاشة كانت بتقرا **الطابور بس** في الوضع المحلي (`localInvoice`)، والفاتورة اللي اتحفظت خلاص
+   * وخرجت من الطابور ماكانش ليها مصدر خالص. `invoiceQuery` نفسها بتقرا الجهاز الأول بسقف ثانية،
+   * وبعدها القايمة المحفوظة — فهي المصدر الصح في الحالتين.
+   */
   const invoiceRead = useQuery({
     ...invoiceQuery(id),
-    enabled: !isLocal && !device,
     ...(cachedInvoice ? { placeholderData: cachedInvoice } : {}),
   });
 
@@ -262,7 +269,7 @@ function InvoiceDetail() {
    * محلية — التعديل لسه ما اتبعتش»: تناقض في نفس الشاشة (مينا، ١٦ ديسمبر ٢٠٢٦).
    */
   const invoice: Invoice | undefined =
-    (isLocal ? localInvoice : invoiceRead.data && queuedEdit ? asEditedInvoice(invoiceRead.data, queuedEdit) : invoiceRead.data) ??
+    (localInvoice ?? (invoiceRead.data && queuedEdit ? asEditedInvoice(invoiceRead.data, queuedEdit) : invoiceRead.data)) ??
     undefined;
   // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
   const { data: serverProducts = [] } = useQuery({ ...productsQuery(), enabled: !device });
