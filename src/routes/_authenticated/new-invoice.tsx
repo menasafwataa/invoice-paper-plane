@@ -3444,6 +3444,18 @@ function NewInvoice() {
           } as unknown as Invoice;
           qc.setQueryData(["invoice", editing.id], merged);
           rememberInvoice(qc, merged);
+          /**
+           * **التعديل بيتكتب على صف المستند، مش على الشاشة بس** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc375:
+           * تعديل ٢→٤ بان على الشاشة ورجع ٢ بعد الريلود، والمخزون فضل ٨ بدل ٦).
+           *
+           * المسار ده (تعديل والتعديل لسه معلّق) كان بيكتب التعديل في الطابور والكاش بس — وصف
+           * المستند (`invoice:<id>`) بيفضل نسخة قديمة. وكل حاجة بتقرا من صف المستند: القايمة،
+           * حساب المخزون، والكشف. فالكتابة دي بتخلي «اللي على الشاشة» هو «اللي على الجهاز».
+           */
+          const editUid = storedUserId() ?? (await lastUserId().catch(() => null));
+          if (editUid) {
+            await writeOfflineEntry(editUid, `invoice:${editing.id}`, { data: merged, savedAt: Date.now() }).catch(() => undefined);
+          }
           toast.success(t("اتحفظ التعديل على الجهاز وبيتبعت لوحده"));
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id } });
