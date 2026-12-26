@@ -104,6 +104,19 @@ export const OFFLINE_KEYS = [
 ] as const;
 export type OfflineKey = (typeof OFFLINE_KEYS)[number];
 
+/**
+ * **قوايم مش بتتحفظ على الجهاز** (٢٦ ديسمبر ٢٠٢٦، طلب من مينا).
+ *
+ * `doc_counts` رقم **محسوب لحظيًا** من الصفوف اللي على الجهاز (`docCountsQuery`)، مش حقيقة بتتخزن.
+ * كان بيتحفظ كصف مرآة (`…|doc_counts`) بيتكتب مرة وبعدها بيقف على `{"invoices":0,"payments":0}`
+ * — والاسترجاع كان بيحقنه في الكاش كقيمة «محفوظة»، فأي حد بيقيس التخزين يشوف أصفار مالهاش علاقة
+ * بالصفوف الموجودة. الصف ده بيتشال: مفيش كتابة، مفيش حقن، والصف القديم بيتمسح من الأجهزة.
+ */
+export const NOT_MIRRORED: readonly string[] = ["doc_counts"];
+function isMirrored(base: string): boolean {
+  return (OFFLINE_KEYS as readonly string[]).includes(base) && !NOT_MIRRORED.includes(base);
+}
+
 export interface OfflineEntry {
   data: unknown;
   savedAt: number;
@@ -967,6 +980,48 @@ export function copyWasStaleAtStart(): boolean {
   return staleFromOtherEpoch;
 }
 
+/**
+ * **مسح صفوف المرآة القديمة** (٢٦ ديسمبر ٢٠٢٦): `doc_counts` كان بيتحفظ على الأجهزة من قبل، والصف
+ * المتجمّد بيفضل في التخزين وبيتقري كأنه قيمة. بيتشال مرة واحدة مع كل بداية — رخيص، والمفتاح بس.
+ */
+async function purgeNotMirrored(userId: string): Promise<void> {
+  const db = await openDb().catch(() => null);
+  if (!db) return;
+  const prefix = entryPrefix(userId);
+  const keys = await entryKeys(db, prefix).catch(() => [] as string[]);
+  const doomed = keys.filter((k) => {
+    const name = k.slice(prefix.length);
+    const base = name.includes("|") ? name.slice(name.lastIndexOf("|") + 1) : name;
+    return NOT_MIRRORED.includes(base);
+  });
+  for (const k of doomed) {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(DB_ENTRIES, "readwrite");
+        tx.objectStore(DB_ENTRIES).delete(k);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+        tx.onabort = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+  const ls = localStore();
+  if (ls) {
+    for (const k of Object.keys(ls)) {
+      const base = k.includes("|") ? k.slice(k.lastIndexOf("|") + 1) : k;
+      if (NOT_MIRRORED.includes(base)) {
+        try {
+          ls.removeItem(k);
+        } catch {
+          /* ignore */
+        }
+      }
+    }
+  }
+}
+
 export async function hydrateOfflineCache(
   qc: QueryClient,
   userId: string,
@@ -987,6 +1042,7 @@ export async function hydrateOfflineCache(
     return;
   }
   staleFromOtherEpoch = false;
+  await purgeNotMirrored(userId).catch(() => undefined);
   await hydrateSnapshot(qc, userId);
   stampEpoch(userId, epoch);
 }
@@ -1014,8 +1070,10 @@ function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry): void 
   // the row from before the receipt, and a screen that believed it was fresh showed that number
   // as if nothing had happened.
   const updatedAt = entry.staleAt ? 0 : entry.savedAt;
-  const key = entry.queryKey ?? ((OFFLINE_KEYS as readonly string[]).includes(name) ? [name] : null);
+  const key = entry.queryKey ?? (isMirrored(name) ? [name] : null);
   if (!key) return;
+  // صف محفوظ من قبل لقايمة مش بتتحفظ: ما بيتحطش في الكاش، بيتشال (شوف NOT_MIRRORED).
+  if (NOT_MIRRORED.includes(String(key[0]))) return;
   /**
    * **اللي على الشاشة أصلاً ما بيتحطش تاني** (٢٤ ديسمبر ٢٠٢٦، قياس التنقل).
    *
@@ -1049,7 +1107,7 @@ export const LAZY_AT_START = ["invoice_items", "payments", "lines"] as const;
  */
 async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient): Promise<OfflineSnapshot | null> {
   const lazy = new Set<string>(LAZY_AT_START as readonly string[]);
-  const wanted = (OFFLINE_KEYS as readonly string[]).filter((k) => !lazy.has(k));
+  const wanted = (OFFLINE_KEYS as readonly string[]).filter((k) => !lazy.has(k) && !NOT_MIRRORED.includes(k));
   const loaded: OfflineSnapshot = {};
   let any = false;
   for (const name of wanted) {
@@ -1985,7 +2043,7 @@ async function everyTrackedListOnDevice(db: IDBDatabase, prefix: string, qc: Que
     const k = q.queryKey;
     if (!Array.isArray(k) || k.length === 0) continue;
     const base = String(k[0]);
-    if (!(OFFLINE_KEYS as readonly string[]).includes(base)) continue;
+    if (!isMirrored(base)) continue;
     if (q.state.status !== "success" || q.state.data === undefined) continue;
     if (isNotLoaded(base)) continue;
     wanted.push(offlineEntryName(k));
@@ -2035,7 +2093,7 @@ async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> 
         const k = q.queryKey;
         if (!Array.isArray(k) || k.length === 0) continue;
         const base = String(k[0]);
-        if (!(OFFLINE_KEYS as readonly string[]).includes(base)) continue;
+        if (!isMirrored(base)) continue;
         if (q.state.status !== "success" || q.state.data === undefined) continue;
         // A list that came back empty because the device had nothing for it is not a real list:
         // saving it would make the next start read "there is nothing" with no warning at all.
