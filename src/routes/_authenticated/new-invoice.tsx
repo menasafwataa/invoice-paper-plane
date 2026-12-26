@@ -2907,6 +2907,19 @@ function NewInvoice() {
     // **`save:enter` قبل أي شرط** (٢٥ ديسمبر ٢٠٢٦): التتبع كان بيتسجل بعد الحفظ بس، فمش عارفين
     // إذا كان مسار الحفظ وصل هنا أصلًا وبأي `order`. المدخل ده بيجاوب السؤال ده من أول سطر.
     orderTrace("save:enter", { order: order ?? null, editing: !!editing, hasOrderRow: !!orderRows });
+      /**
+       * **تقسيم وقت الحفظ** (٢٦ ديسمبر ٢٠٢٦، شكوى مينا: «الحفظ بياخد حوالي خمس ثواني»).
+       *
+       * `timed("save", ...)` بيسجّل الإجمالي بس، فمفيش طريقة نعرف الخمس ثواني فين. هنا كل مرحلة
+       * بتسجّل الفرق بينها وبين اللي قبلها في نفس سجل التتبع (`?trace=order`) — قياس بس، مفيش
+       * أي تغيير في السلوك ولا في الأرقام.
+       */
+      let markAt = performance.now();
+      const mark = (name: string) => {
+        const at = performance.now();
+        orderTrace("save:ms", { step: name, ms: Math.round(at - markAt) });
+        markAt = at;
+      };
     /**
      * **الحفظ بيقرا البنود بعد الكتابات المعلّقة، من رندر جديد** (٢٤ ديسمبر ٢٠٢٦، vc270): رقم
      * اتكتب في الخانة وداس «حفظ» قبل الـ٢٥٠ مللي كان بيتحفظ بالرقم القديم. بنطبّق الكتابات، وبنستنى
@@ -3241,7 +3254,9 @@ function NewInvoice() {
        * عند حفظ الفاتورة» ومفيش كود بيعمل كده — فالبند بيتحفظ بلا `product_id`، والمخزون ما بيتحركش،
        * والتكلفة ما بتتسجلش. دلوقتي الحفظ بيربطه بصنف موجود بنفس الاسم أو بيعمل له كارت.
        */
+      mark("before-lines");
       const linkedItems = await linkFreeLinesToProducts(items).catch(() => items);
+      mark("link-lines");
       const savedItems = isSale
         ? linkedItems.map((it) => ({
             ...it,
@@ -3359,6 +3374,7 @@ function NewInvoice() {
        * والقاعدة كانوا بيقروا أرقام من نداءين مختلفين. السطر ده بيثبت الرقم اللي رايح للقاعدة، مش
        * اللي على الشاشة — فالتقرير الجاي يبان فيه الفرق من أول مرة.
        */
+      mark("payload");
       orderTrace("save:payload", {
         invoice_type: (payload as { invoice_type?: string }).invoice_type ?? null,
         total: Number((payload as { total?: number }).total) || 0,
@@ -3545,7 +3561,11 @@ function NewInvoice() {
             pushNotification("credit_limit", creditAlertText(numberRef.current?.number), null).catch(() => undefined);
           }
           // نفس السبب: القاعدة المحلية بتتكتب دلوقتي، والطابور بيتفضّى بعدها.
-          if (isLocalOnly()) await applyQueuedLocally(queuedUid, parked.localId);
+          mark("enqueue");
+          if (isLocalOnly()) {
+            await applyQueuedLocally(queuedUid, parked.localId);
+            mark("local-apply");
+          }
           toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وبتتبعت لوحدها"));
           /**
            * **معرّف الفاتورة اللي في الطابور** (٢٥ ديسمبر ٢٠٢٦): `payload.id` مش موجود في الوضع
@@ -3553,6 +3573,7 @@ function NewInvoice() {
            * الطلبية — فالطلبية تختفي من التبويبات. اللي اتحفظ فعلًا هو `parked.localId`.
            */
           finalizeOrderSave(parked.localId, "queue");
+          mark("finalize");
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
           window.dispatchEvent(new Event("oqueue-flush"));
@@ -3607,6 +3628,7 @@ function NewInvoice() {
         inv = { ...(queuedRow.invoice as Invoice), id: queuedRow.localId };
       }
       orderTrace("save:written", { order, editing, invoiceId: inv.id });
+      mark("write");
       finalizeOrderSave(inv.id, "written");
       // The server has it: it no longer waits on the device.
       if (queuedUid) {
