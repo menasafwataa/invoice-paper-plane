@@ -368,7 +368,20 @@ function ExpensesPageBody() {
         </Button>
         {/* An expense of zero is not an expense: the button waits for a real amount, and says so. */}
         {amountTouched && !(Number(amount) > 0) && <p className="text-center text-xs font-semibold text-muted-foreground">{t("اكتب المبلغ الأول")}</p>}
-        <Button className="w-full" onClick={add} disabled={saving || !(Number(amount) > 0)}>
+        {/* **الزرار الرمادي بيقول ناقص إيه** (٢٦ ديسمبر ٢٠٢٦): القرار المسجّل إن السطر مش أول حاجة
+            يشوفها — فبيظهر بعد **دوسة على الزرار** وهو ناقص، ويختفي أول ما يكتب مبلغ. */}
+        <Button
+          className="w-full"
+          onClick={() => {
+            if (!(Number(amount) > 0)) {
+              setAmountTouched(true);
+              return;
+            }
+            add();
+          }}
+          disabled={saving}
+          aria-disabled={!(Number(amount) > 0)}
+        >
           <Plus /> {saving ? "..." : editing ? t("حفظ التعديل") : t("إضافة مصروف")}
         </Button>
         {editing && (
