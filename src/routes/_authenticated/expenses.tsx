@@ -367,7 +367,12 @@ function ExpensesPageBody() {
           <Camera /> {receipt ? t("صورة الإيصال جاهزة — {name}", { name: receipt.name }) : t("إرفاق صورة إيصال (اختياري)")}
         </Button>
         {/* An expense of zero is not an expense: the button waits for a real amount, and says so. */}
-        {amountTouched && !(Number(amount) > 0) && <p className="text-center text-xs font-semibold text-muted-foreground">{t("اكتب المبلغ الأول")}</p>}
+        {amountTouched && !(Number(amount) > 0) && (
+          <p className="text-center text-xs font-semibold text-muted-foreground">
+            {/* المبلغ السالب مش «مبلغ ناقص» — رسالة تانية تقول السبب (٢٦ ديسمبر ٢٠٢٦). */}
+            {Number(amount) < 0 ? t("المبلغ لازم يكون أكبر من صفر") : t("اكتب المبلغ الأول")}
+          </p>
+        )}
         {/* **الزرار الرمادي بيقول ناقص إيه** (٢٦ ديسمبر ٢٠٢٦): القرار المسجّل إن السطر مش أول حاجة
             يشوفها — فبيظهر بعد **دوسة على الزرار** وهو ناقص، ويختفي أول ما يكتب مبلغ. */}
         <Button
