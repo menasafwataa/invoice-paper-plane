@@ -1160,7 +1160,16 @@ const FIRST_PAINT_ROWS: Record<string, number> = {
  */
 async function hydrateRestAfterPaint(qc: QueryClient, userId: string): Promise<void> {
   const db = await openDb().catch(() => null);
-  if (!db) return;
+  if (!db) {
+    // نفس المسار الاحتياطي: النسخة المفردة، بتتحمّل كاملة بعد أول رسم.
+    const snap = await read(userId).catch(() => ({}) as OfflineSnapshot);
+    for (const [key, entry] of Object.entries(snap)) {
+      if (!entry) continue;
+      hydrateEntry(qc, key, entry, true);
+      clearNotLoaded(key);
+    }
+    return;
+  }
   const prefix = entryPrefix(userId);
   const lazy = new Set<string>(LAZY_AT_START as readonly string[]);
   for (const name of OFFLINE_KEYS) {
@@ -1209,9 +1218,24 @@ async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient):
 async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
   const db = await openDb();
   if (!db) {
-    // The older single-record copy: one parse, and nothing to interleave it with.
+    /**
+     * **النسخة المفردة القديمة (localStorage): نفس سقف أول رسم** (٢٦ ديسمبر ٢٠٢٦). السقف مش
+     * مربوط بمخزن معيّن — هو قاعدة «أول رسم ما يفكّش النسخة كلها». قبل كده كان المسار ده بيفك
+     * كل حاجة، فالاختبار كان بيمسك إن السقف مش شغال عليه.
+     */
     const snap = await read(userId);
-    for (const [key, entry] of Object.entries(snap)) if (entry) hydrateEntry(qc, key, entry);
+    for (const [key, entry] of Object.entries(snap)) {
+      if (!entry) continue;
+      const cap = FIRST_PAINT_ROWS[key];
+      const truncated = cap !== undefined && Array.isArray(entry.data) && (entry.data as unknown[]).length > cap;
+      hydrateEntry(qc, key, truncated ? { ...entry, data: (entry.data as unknown[]).slice(0, cap) } : entry);
+      if (truncated) markNotLoaded(key);
+    }
+    if (typeof setTimeout === "function") {
+      setTimeout(() => {
+        void hydrateRestAfterPaint(qc, userId).catch(() => undefined);
+      }, 0);
+    }
     return;
   }
   const prefix = entryPrefix(userId);
