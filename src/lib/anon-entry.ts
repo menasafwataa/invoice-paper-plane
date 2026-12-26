@@ -47,13 +47,42 @@ const DEVICE_ID_KEY = "local-device-id:v1";
 function readDeviceId(): string | null {
   try {
     const raw = localStorage.getItem(DEVICE_ID_KEY);
-    return raw && /^local-/.test(raw) ? raw : null;
+    if (raw && /^local-/.test(raw)) return raw;
   } catch {
-    return null;
+    /* التخزين مقفول: بنجرّب الكوكي */
   }
+  /**
+   * **الكوكي احتياطي للمعرّف** (٢٦ ديسمبر ٢٠٢٦، بعد ما المراجع شاف ٤ معرّفات في ٤ جلسات):
+   * لو `localStorage` مش متاح (وضع خاص، أو المتصفح مسحه)، الدالة كانت بترجّع `null` فبيتولّد معرّف
+   * جديد **وكل شغل المستخدم يبقى تحت معرّف تاني**. الكوكي بيفضل بعد قفل التاب وبيتحفظ مع البروفايل،
+   * فالمعرّف يفضل واحد.
+   */
+  try {
+    const m = typeof document !== "undefined" ? document.cookie.match(/(?:^|;\s*)mandoob_device_id=([^;]+)/) : null;
+    const v = m ? decodeURIComponent(m[1]) : "";
+    if (v && /^local-/.test(v)) {
+      try {
+        localStorage.setItem(DEVICE_ID_KEY, v);
+      } catch {
+        /* يفضل في الكوكي */
+      }
+      return v;
+    }
+  } catch {
+    /* مفيش كوكي */
+  }
+  return null;
 }
 
 function writeDeviceId(id: string): void {
+  try {
+    if (typeof document !== "undefined") {
+      const year = 60 * 60 * 24 * 365;
+      document.cookie = `mandoob_device_id=${encodeURIComponent(id)}; max-age=${year}; path=/; SameSite=Lax`;
+    }
+  } catch {
+    /* مفيش كوكي: التخزين المحلي بيكفي */
+  }
   try {
     localStorage.setItem(DEVICE_ID_KEY, id);
   } catch {
