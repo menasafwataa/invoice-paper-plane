@@ -72,6 +72,16 @@ import { loadSyncIds } from "@/lib/sync-id-map";
 import { COMPACT_ON_START, compactLocalQueue } from "@/lib/local-queue-compact";
 import { refusalReason } from "@/lib/db-reason";
 import { traceNow, traceOpen, traceSince } from "@/lib/open-trace";
+import { OpenTracePanel } from "@/components/app/OpenTracePanel";
+
+/**
+ * **أول رسم للشاشة** (٢٦ ديسمبر ٢٠٢٦): العلامة بتتحط بعد ما الشل يترسم فعلاً — مش بعد `beforeLoad`،
+ * لأن اللي المستخدم بيشوفه هو اللحظة دي.
+ */
+function markFirstPaint(): void {
+  if (typeof requestAnimationFrame !== "function") return;
+  requestAnimationFrame(() => requestAnimationFrame(() => traceOpen("أول رسم")));
+}
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -1241,6 +1251,13 @@ function AppLayout() {
    * القفل معناه «مفيش بيانات على جهازه»، والنسخة اللي كانت نازلة قبل القفل بتفضل تقرا أوفلاين لو
    * سبناها. البيانات نفسها على السيرفر مكانها، وأول ما يتفتح بتنزل تاني.
    */
+  /**
+   * علامة «أول رسم» مرة واحدة لكل فتح: اللحظة اللي مينا بيشوف فيها الشاشة، مش نهاية `beforeLoad`.
+   */
+  useEffect(() => {
+    markFirstPaint();
+  }, []);
+
   useEffect(() => {
     if (!accountLocked || !user?.id) return;
     // **الحساب المقفول ما يمسحش شغل لسه ما اتبعتش** (قرار المنسّق، ٢٠ ديسمبر ٢٠٢٦): بنقوله يبعته
@@ -1297,6 +1314,8 @@ function AppLayout() {
         </div>
       )}
       <ActiveSessionGuard />
+      {/* قياس الفتح: يظهر بس لما ?trace=open يتفتح مرة على الجهاز. */}
+      <OpenTracePanel />
       {/*
         **المساحة تحت المحتوى = ارتفاع الشريط الفعلي + ١٢px** (٢٣ ديسمبر ٢٠٢٦): كانت `pb-24` رقم ثابت
         (٩٦px) محجوز للشريط مهما كان طوله — على موبايل الشريط بياخد ٢٠٦px من ٧٢٠، والفرق ده كان

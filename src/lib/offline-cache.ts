@@ -1,4 +1,5 @@
 import { isLocalOnly, mayPush } from "./local-only";
+import { traceNow, traceSince } from "./open-trace";
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
 import { NeedsConnectionError, NETWORK_WAIT_MS, isNetworkFailure, withDeadlineAbort } from "./offline-errors";
@@ -1132,8 +1133,11 @@ export async function hydrateOfflineCache(
     return;
   }
   staleFromOtherEpoch = false;
+  const tStart = traceNow();
   await purgeNotMirrored(userId).catch(() => undefined);
+  traceSince("تنضيف المداخل", tStart);
   await hydrateSnapshot(qc, userId);
+  traceSince("تحميل نسخة الجهاز", tStart);
   stampEpoch(userId, epoch);
 }
 
@@ -1274,8 +1278,10 @@ async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient):
      * `onsuccess` + ٦٣٧ مللي GC في دوسة واحدة. القايمة اللي في الكاش مش محتاجة قراءة أصلاً.
      */
     if (qc.getQueryData([name]) !== undefined) continue;
+    const tEntry = traceNow();
     const entry = await entryGet(db, prefix + name);
     if (!entry) continue;
+    traceSince(`قراءة ${name}`, tEntry, `${Array.isArray(entry.data) ? (entry.data as unknown[]).length : 1} صف`);
     /**
      * **البداية الآمنة: قدر محدود لأول رسم** (٢٦ ديسمبر ٢٠٢٦، البرنامج واقف على «لسه بنجهّز الشاشة»).
      *
@@ -1300,7 +1306,9 @@ async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient):
 }
 
 async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
+  const tDb = traceNow();
   const db = await openDb();
+  traceSince("فتح التخزين", tDb, db ? "IndexedDB" : "localStorage");
   if (!db) {
     /**
      * **النسخة المفردة القديمة (localStorage): نفس سقف أول رسم** (٢٦ ديسمبر ٢٠٢٦). السقف مش

@@ -1,9 +1,10 @@
 import { useAllowed } from "@/components/app/NotAllowed";
+import { traceOpen } from "@/lib/open-trace";
 import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { shopName } from "@/lib/share";
 import { useIsFetching, useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { settleWithin } from "@/lib/prefetch";
 import { useOrdersSeen } from "@/lib/orders-seen";
 import {
@@ -284,6 +285,14 @@ function Home() {
   const notifications = notificationsQ.data ?? [];
   const cheques = chequesQ.data ?? [];
   const { data: orders } = useQuery({ ...ordersQuery(), placeholderData: [] as Order[] });
+  /**
+   * **حساب أرقام الرئيسية** (٢٦ ديسمبر ٢٠٢٦): أول ما الفواتير والأرصدة تبقى جاهزة، بنسجّل اللحظة —
+   * ده اللي بيورينا إذا الـ١٣ ثانية في التخزين ولا في الحساب.
+   */
+  const invoiceCount = Array.isArray(allInvoices) ? allInvoices.length : 0;
+  useEffect(() => {
+    if (invoiceCount > 0) traceOpen("أرقام الرئيسية", `${invoiceCount} فاتورة`);
+  }, [invoiceCount]);
   // Orders he has not opened yet: counted on this phone, cleared when he opens the orders screen.
   const { unseenCount } = useOrdersSeen(orders);
   // Per-party balances come from the database (party_balances), not from a download of every
