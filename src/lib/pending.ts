@@ -2238,8 +2238,14 @@ export function useProductsWithPending(): Product[] {
   const baseInvoices = useMemo(() => {
     const rows = deviceInvoices.length > 0 ? deviceInvoices : (serverInvoicesForStock.data ?? EMPTY_INVOICES);
     if (deviceLines.length === 0) return rows;
-    const missing = rows.some((r) => !(r?.invoice_items && r.invoice_items.length > 0));
-    if (!missing) return rows;
+    /**
+     * **بنود صف المستند بتكسب دايمًا** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc377: فاتورة عدّلتها ٢→٦،
+     * صف المستند بقى `qty: [6]`، و`/products` فضل **٨** بدل **٤**).
+     *
+     * الشرط القديم كان بيستخدم بنود الجهاز **بس** لو فيه صف في القايمة ناقص بنود. والقايمة عندها
+     * بنود **قديمة** (٢) — مش ناقصة — فالحساب كان بيمشي على القديم. المستند (`invoice:<id>`) هو
+     * الأصل والقايمة مرايا، فالبنود بتتطبّق من المستند كل ما تكون موجودة.
+     */
     return withMirrorLines(rows, deviceLines);
   }, [deviceInvoices, serverInvoicesForStock.data, deviceLines]);
   /**
