@@ -17,7 +17,6 @@ import { initTheme } from "@/lib/theme";
 import { pingInstall } from "@/lib/install-ping";
 import { noteDeviceOpen } from "@/lib/device-open";
 import { hydrateLicense, licenseNeedsHydration, licenseReady } from "@/lib/license";
-import { hydrateLogoCache } from "@/lib/share";
 import { registerServiceWorker } from "@/lib/pwa";
 import { langInfo, t } from "@/lib/i18n";
 import { supabase } from "@/integrations/supabase/client";
@@ -271,7 +270,14 @@ function RootComponent() {
     // التحديث، ونسخة الترخيص الدائمة بتتقري بعد أول رسم. قبل كده أول شاشة كانت تقول «النسخة مجانية»
     // وتطلع التفعيل، وبعد لحظة يقلب — والمستخدم يحس إن التفعيل بيروح مع كل تحديث.
     void hydrateLicense().finally(() => setLicReady(true));
-    void hydrateLogoCache();
+    /**
+     * **اللوجو مش شرط لأول شاشة** (٢٦ ديسمبر ٢٠٢٦): `share` كان مستورد ثابت هنا عشان
+     * `hydrateLogoCache` بس — ٦٣٬٦١٦ بايت (١٩٬٩٤٤ مضغوط) بتتحمّل وتتنفّذ قبل أول رسم.
+     * بقى dynamic بعد الرسم: الشاشة تطلع واللوجو يجي بعدها.
+     */
+    void import("@/lib/share")
+      .then((m) => m.hydrateLogoCache())
+      .catch(() => undefined);
     initTheme();
     registerServiceWorker();
     // Inside the app, a request the WebView cannot make is repeated by the phone itself.

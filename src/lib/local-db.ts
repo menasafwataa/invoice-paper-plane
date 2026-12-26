@@ -1,5 +1,4 @@
 import type { Database, SqlJsStatic } from "sql.js";
-import initInlineSqlJs from "sql.js/dist/sql-wasm-inline.js";
 import { logCrash, screenNow } from "./crash-log";
 import type { Invoice, Party, Payment, Product } from "./types";
 import { cairoDay, cairoMonth } from "./cairo-time";
@@ -97,6 +96,14 @@ export function loadSql(): Promise<SqlJsStatic> {
   if (!sqlPromise) {
     sqlPromise = (async () => {
       try {
+        /**
+         * **المحرّك ما يتحمّلش مع أول شاشة** (٢٦ ديسمبر ٢٠٢٦): الاستيراد الثابت كان بيحط الـwasm
+         * كـbase64 جوه الـentry — ٩١٧٬٧٠٨ حرف (الـwasm نفسه ٦٨٨٬٢٨٠ بايت) = ٨٠٪ من الـentry اللي
+         * طوله ١٬١٥٥٬١٢٥ بايت. قياس الفتح على البناء المنشور: ٥٦ ملف JS · ٨٦٦٬٧٤٥ بايت مضغوط ·
+         * FCP ٢٠٬٨٢٨ مللي، وأول ٢٠ ملف وصلوا من الكاش في ٢٬٩٩٦ مللي ومددهم ٣–١٥ ثانية — يعني
+         * التنفيذ هو التكلفة. بقى dynamic: الـwasm ينزل أول ما تُبنى قاعدة الجهاز، مش قبل أول رسم.
+         */
+        const { default: initInlineSqlJs } = await import("sql.js/dist/sql-wasm-inline.js");
         return await initInlineSqlJs();
       } catch (e) {
         const detail = String((e as Error)?.message ?? e);
