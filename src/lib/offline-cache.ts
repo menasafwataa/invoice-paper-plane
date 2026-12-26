@@ -1316,8 +1316,16 @@ async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
      * كل حاجة، فالاختبار كان بيمسك إن السقف مش شغال عليه.
      */
     const snap = await read(userId);
+    /**
+     * **البنود والسندات ما بيتقراوش في البداية** (٢٦ ديسمبر ٢٠٢٦، قياس: الفتح ١٣ ثانية). المدخل ده
+     * (`invoice_items`) **١٢.٨ ميجا** — أكبر حاجة في التخزين، والرئيسية مش محتاجاه. مسار IndexedDB
+     * كان بيستثنيهم أصلًا (`LAZY_AT_START`)، ومسار النسخة المفردة كان بيفكّهم مع كل حاجة. القاعدة
+     * بقت واحدة على المسارين: البداية ما تقرا بنود ولا سندات؛ اللي محتاجها بيطلبها.
+     */
+    const lazy = new Set<string>(LAZY_AT_START as readonly string[]);
     for (const [key, entry] of Object.entries(snap)) {
       if (!entry) continue;
+      if (lazy.has(key)) continue;
       const cap = FIRST_PAINT_ROWS[key];
       const truncated = cap !== undefined && Array.isArray(entry.data) && (entry.data as unknown[]).length > cap;
       const first = truncated ? { ...entry, data: (entry.data as unknown[]).slice(0, cap) } : entry;
