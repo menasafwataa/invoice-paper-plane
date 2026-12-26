@@ -7,7 +7,8 @@ import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
 import { NETWORK_WORDS, isOnline } from "@/lib/offline-errors";
 import { currentUserId as sessionUserId } from "@/lib/session";
-import { invoiceItemsFromDocuments, lastUserId, readLinesMirror, readOfflineEntry, writeOfflineEntryOnly } from "@/lib/offline-cache";
+import { invoiceItemsFromDocuments, lastUserId, readLinesMirror, readOfflineEntry, readOfflineEntryAnyName, writeOfflineEntryAnyName, writeOfflineEntryOnly } from "@/lib/offline-cache";
+import { settingsEntryName } from "@/lib/offline-names";
 import { readQueue } from "@/lib/offline-queue";
 import { readWrites, type QueuedWrite } from "@/lib/write-queue";
 import { queuedCountMovements, queuedTransferMovements } from "@/lib/local-ledger";
@@ -456,7 +457,13 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
    * في كل نسخة و`complete: false` واسم الملف «partial» على جهاز محلي فيه إعدادات محفوظة فعلًا.
    */
   if (table === "settings") {
-    const saved = await readOfflineEntry<unknown>("settings", uid).catch(() => undefined);
+    /**
+     * **الاسم الكامل، وبعده القديم** (٢٦ ديسمبر ٢٠٢٦، vc386): الصف اللي على الجهاز اسمه
+     * `settings:none` (من مفتاح الشاشة `["settings", company]`)، والقراءة كانت باسم `settings`
+     * فترجع فاضي → `missing: ["app_settings"]` → `complete: false` → **النسخة التلقائية ما بتحفظش
+     * ملف خالص**. القياس الحيّ: الصف موجود بـ١٦ حقل والإعدادات محفوظة، والنسخة تقول «ناقصة».
+     */
+    const saved = await readOfflineEntryAnyName<unknown>(settingsEntryName(activeCompanyId()), uid).catch(() => undefined);
     const rows = Array.isArray(saved) ? saved : saved && typeof saved === "object" ? [saved] : undefined;
     return rows && rows.length ? rows : undefined;
   }
@@ -1368,7 +1375,7 @@ async function readSettingsRows(): Promise<Record<string, unknown> | unknown[] |
   }
   candidates.push(undefined);
   for (const uid of candidates) {
-    const row = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", uid).catch(() => undefined);
+    const row = await readOfflineEntryAnyName<Record<string, unknown> | unknown[]>(settingsEntryName(activeCompanyId()), uid).catch(() => undefined);
     if (row) return row;
   }
   return undefined;
@@ -1378,8 +1385,8 @@ async function honestMissing(missing: string[]): Promise<string[]> {
   const uid = (await lastUserId()) ?? undefined;
   const out: string[] = [];
   for (const t of missing) {
-    const key = t === "app_settings" ? "settings" : (DEVICE_COPIES[t] ?? t);
-    const rows = await readOfflineEntry<unknown>(key, uid).catch(() => undefined);
+    const key = t === "app_settings" ? settingsEntryName(activeCompanyId()) : (DEVICE_COPIES[t] ?? t);
+    const rows = await readOfflineEntryAnyName<unknown>(key, uid).catch(() => undefined);
     const count = Array.isArray(rows) ? rows.length : rows ? 1 : 0;
     if (count > 0) out.push(t);
   }
@@ -2719,7 +2726,18 @@ async function restoreLocally(
       restored += 1;
       counts[table] = (counts[table] ?? 0) + 1;
     }
-    await writeOfflineEntryOnly(uid, key, { data: [...byId.values()], savedAt: Date.now() });
+    if (table === "app_settings") {
+      /**
+       * **الاسترجاع بيكتب الاسمين** (٢٦ ديسمبر ٢٠٢٦، vc386): الكتابة كانت باسم `settings` بس،
+       * والشاشة بتقرا `settings:<company>` — فالإعدادات بترجع في التخزين ومش على الشاشة.
+       */
+      await writeOfflineEntryAnyName(uid, settingsEntryName(activeCompanyId()), {
+        data: [...byId.values()],
+        savedAt: Date.now(),
+      } as never);
+    } else {
+      await writeOfflineEntryOnly(uid, key, { data: [...byId.values()], savedAt: Date.now() });
+    }
     done += 1;
     onProgress?.({ done, total: steps.length, label: table });
   }

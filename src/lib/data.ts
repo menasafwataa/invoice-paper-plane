@@ -29,11 +29,14 @@ import {
   readEntriesWithPrefix,
   invoiceItemsFromDocuments,
   readOfflineEntry,
+  readOfflineEntryAnyName,
+  writeOfflineEntryAnyName,
   readSavedList,
   writeOfflineEntry,
   saveLinesFromQuery,
   withOfflineFallback,
   writeLinesMirror, clearNotLoaded } from "./offline-cache";
+import { settingsEntryName } from "./offline-names";
 import { isOnline,
   InvoiceOfflineError,
   NEEDS_CONNECTION_PAGE,
@@ -3352,9 +3355,16 @@ export async function mirrorSettingsOnDevice(
 ): Promise<boolean> {
   if (!userId) return false;
   try {
-    const saved = await readOfflineEntry<Record<string, unknown> | unknown[]>("settings", userId).catch(() => undefined);
+    /**
+     * **الاسم الكامل زي الشاشة** (٢٦ ديسمبر ٢٠٢٦، vc386): الشاشة بتحفظ بمفتاح
+     * `["settings", company]` فالصف اسمه `settings:none`، والكتابة هنا كانت باسم `settings` —
+     * صفّين، والنسخة تقرا اللي مفيش فيه حاجة. الاسم من `settingsEntryName`، والكتابة تحت الاسمين
+     * عشان أي قارئ قديم ما يفقدش الصف.
+     */
+    const name = settingsEntryName(activeCompanyId());
+    const saved = await readOfflineEntryAnyName<Record<string, unknown> | unknown[]>(name, userId).catch(() => undefined);
     const base = saved && !Array.isArray(saved) ? (saved as Record<string, unknown>) : {};
-    await writeOfflineEntry(userId, "settings", { data: { ...base, ...patch, user_id: userId }, savedAt: Date.now() });
+    await writeOfflineEntryAnyName(userId, name, { data: { ...base, ...patch, user_id: userId }, savedAt: Date.now() } as never);
     return true;
   } catch {
     return false;

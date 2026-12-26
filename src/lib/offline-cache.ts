@@ -4,6 +4,7 @@ import type { Invoice } from "./types";
 import { NeedsConnectionError, NETWORK_WAIT_MS, isNetworkFailure, withDeadlineAbort } from "./offline-errors";
 import { storedUserId } from "./auth-session";
 import { cacheScope } from "./scope";
+import { offlineEntryAliases, offlineEntryName } from "./offline-names";
 import { noteDownloadRequest } from "./download-stats";
 import { traceNow, traceOpen, traceSince } from "./open-trace";
 
@@ -1495,6 +1496,37 @@ export async function readOfflineEntry<T = unknown>(
   return undefined;
 }
 
+/**
+ * قراءة الصف بالاسم الكامل وبعده الاسم القديم (ترحيل للخلف).
+ *
+ * `readOfflineEntry("settings")` ما بتلاقيش الصف اللي متخزّن باسم `settings:none` — الاسم جزء من
+ * المفتاح، مش سكوب. القياس الحيّ على vc385: إعدادات محفوظة على الجهاز والنسخة تقول «ناقصة».
+ */
+export async function readOfflineEntryAnyName<T = unknown>(
+  name: string,
+  userId: string | null = null,
+): Promise<T | undefined> {
+  for (const alias of offlineEntryAliases(name)) {
+    const row = await readOfflineEntry<T>(alias, userId).catch(() => undefined);
+    if (row !== undefined) return row;
+  }
+  return undefined;
+}
+
+/**
+ * كتابة الصف تحت الاسم الكامل **والقديم** مع بعض: الشاشات القديمة والنسخة والاسترجاع كلهم يلاقوه،
+ * والترحيل بيحصل من غير ما حد يمسك ملف مخزّن بإيده.
+ */
+export async function writeOfflineEntryAnyName(
+  userId: string,
+  name: string,
+  entry: OfflineEntry,
+): Promise<void> {
+  for (const alias of offlineEntryAliases(name)) {
+    await writeOfflineEntry(userId, alias, entry).catch(() => undefined);
+  }
+}
+
 /* ---- invoice lines kept for the reports and profits screens ---- */
 
 const LINES_KEY = (userId: string) => `${VERSION}:lines:${userId}`;
@@ -1956,7 +1988,7 @@ async function everyTrackedListOnDevice(db: IDBDatabase, prefix: string, qc: Que
     if (!(OFFLINE_KEYS as readonly string[]).includes(base)) continue;
     if (q.state.status !== "success" || q.state.data === undefined) continue;
     if (isNotLoaded(base)) continue;
-    wanted.push(k.length === 1 ? base : `${base}:${k.slice(1).map((part) => String(part)).join(":")}`);
+    wanted.push(offlineEntryName(k));
   }
   if (wanted.length === 0) return true;
   // كل اسم في معاملة لوحده: معاملة واحدة بتقفل لو ما بين النداءات `await`، والـ`getKey` ما بتفكش
@@ -2008,13 +2040,8 @@ async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> 
         // A list that came back empty because the device had nothing for it is not a real list:
         // saving it would make the next start read "there is nothing" with no warning at all.
         if (isNotLoaded(base)) continue;
-        const name =
-          k.length === 1
-            ? base
-            : `${base}:${k
-                .slice(1)
-                .map((part) => String(part))
-                .join(":")}`;
+        // الاسم من دالة واحدة (`offlineEntryName`) — نفس اللي النسخة والاسترجاع بيقروا بيه.
+        const name = offlineEntryName(k);
         // The stamp has to be the moment this data really came from the server. Stamping the
         // moment it was written said "just now" about a copy the server never answered for, so the
         // banner and the "last updated" line both claimed a freshness the device did not have.
