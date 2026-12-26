@@ -5,6 +5,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { t } from "./i18n";
 import { storedUserId } from "./auth-session";
 import type { Product } from "./types";
+import { readAll } from "./read-all";
+import { isLocalOnly } from "./local-only";
+import { writeOrQueue } from "./write-queue";
 
 /**
  * إرجاع سعر الشراء على كروت الأصناف من فواتير الشراء اللي اتنقلت مع الاستيراد — مرة واحدة، على الجهاز.
@@ -57,9 +60,42 @@ const fromAny = (table: string) => (supabase.from as unknown as (t: string) => a
  * من غير سعر. `null` معناها إن القراءة ما تمّتش (نت أو صلاحية) فالبرنامج يجرب بعدين، بدل ما يعلّم
  * الشغل إنه خلص وهو ما اتعملش.
  */
+/**
+ * **سطور فواتير الشراء من الجهاز** (٢٦ ديسمبر ٢٠٢٦): التصليح كان بيقرا من `supabase` بس، وعلى جهاز
+ * محلي بحت (وضع «الجهاز ده») مفيش سيرفر ⇒ القراءة تفشل أو ترجع فاضي، والأصناف تفضل من غير سعر.
+ * الجهاز عنده الفواتير ببنودها (`readAll("invoices")`)، فنقرا منها بنفس الشكل.
+ */
+async function purchaseLinesFromDevice(wanted: string[]): Promise<PurchaseLineForCost[] | null> {
+  const want = new Set(wanted);
+  const invoices = (await readAll("invoices").catch(() => null)) as Array<Record<string, unknown>> | null;
+  if (!invoices) return null;
+  const out: PurchaseLineForCost[] = [];
+  for (const inv of invoices) {
+    // مرتجع الشراء مش سعر شراء — نفس قاعدة السيرفر.
+    if (inv["invoice_type"] !== "purchase") continue;
+    const items = Array.isArray(inv["invoice_items"]) ? (inv["invoice_items"] as Array<Record<string, unknown>>) : [];
+    for (const it of items) {
+      const pid = (it["product_id"] as string | null) ?? null;
+      if (!pid || !want.has(pid)) continue;
+      const price = Number(it["price"]) || 0;
+      if (!(price > 0)) continue;
+      out.push({
+        product_id: pid,
+        price,
+        unit_factor: (it["unit_factor"] as number | null) ?? 1,
+        discount: (it["discount"] as number | null) ?? 0,
+        created_at: String(inv["created_at"] ?? ""),
+      });
+    }
+  }
+  return out;
+}
+
 export async function purchaseLinesForProducts(ids: string[]): Promise<PurchaseLineForCost[] | null> {
   const wanted = [...new Set(ids.filter((id) => !!id))];
   if (wanted.length === 0) return [];
+  // **الوضع المحلي: الجهاز هو المصدر** — مفيش سيرفر نسأله.
+  if (isLocalOnly()) return purchaseLinesFromDevice(wanted);
   const out: PurchaseLineForCost[] = [];
   const chunk = 80;
   const pageSize = 1000;
@@ -102,6 +138,20 @@ export async function purchaseLinesForProducts(ids: string[]): Promise<PurchaseL
  */
 export async function updateProductCost(productId: string, cost: number): Promise<void> {
   if (!(cost > 0)) return;
+  /**
+   * **الكتابة على الجهاز في الوضع المحلي** (٢٦ ديسمبر ٢٠٢٦): كان بيكتب على `products` في السيرفر
+   * بس. على جهاز محلي مفيش سيرفر، فالسعر ما كانش بيتكتب خالص. دلوقتي بيمشي في نفس مسار حفظ الصنف
+   * (`writeOrQueue` بعملية `product`) — أوفلاين، وبيظهر على الكارت فورًا.
+   */
+  if (isLocalOnly()) {
+    const products = (await readAll("products").catch(() => [])) as Product[];
+    const product = products.find((p) => p.id === productId);
+    if (!product) throw new Error("no rows");
+    // صفر يعني «مفيش سعر»: ما بنكتبش فوق سعر اتسجّل.
+    if (Number(product.cost_price) > 0) return;
+    await writeOrQueue({ op: "product", args: { id: productId, payload: { ...product, cost_price: cost } as never, qtyBefore: null } });
+    return;
+  }
   const { data, error } = await fromAny("products").update({ cost_price: cost }).eq("id", productId).lte("cost_price", 0).select("id");
   if (error) throw new Error(String(error.message ?? "cost not saved"));
   if (!data || (data as unknown[]).length === 0) throw new Error("no rows");
