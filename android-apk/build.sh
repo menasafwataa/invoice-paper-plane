@@ -476,14 +476,31 @@ if [ "${USE_RELEASE_KEYSTORE:-0}" != "1" ]; then
   echo "## that already has the app carries. USE_RELEASE_KEYSTORE=1 would sign with"
   echo "## the keystore release instead, which no phone can install over its copy."
   echo "##########################################################################"
+  # **مفتاح التوقيع من الـsecrets، والملف في الريبو احتياطي** (٢٦ ديسمبر ٢٠٢٦، قرار مينا: «شيل
+  # المفتاح وعدل البناء»). المفتاح نفسه **ما بيتغيّرش**: نفس الشهادة (14:B3:CC:…) اللي كل تليفون
+  # فيه البرنامج شايلها — إحنا بس بنشيل نسخته من المستودع.
+  #   KEYSTORE_BASE64  · المفتاح base64 (نفس محتوى debug.keystore.b64)
+  #   KEYSTORE_PASSWORD · KEY_ALIAS · KEY_PASSWORD — الافتراضي هو اللي الملف القديم كان بيستخدمه.
   KEYSTORE="android-apk/debug.keystore.b64"
-  test -f "$KEYSTORE" || { echo "missing $KEYSTORE"; exit 1; }
   PINNED_KEYSTORE="$REPO_ROOT/android-apk/debug.keystore"
-  base64 -d "$KEYSTORE" > "$PINNED_KEYSTORE"
+  if [ -n "${KEYSTORE_BASE64:-}" ]; then
+    echo "== signing key: from KEYSTORE_BASE64 (same certificate, no key file in the repository) =="
+    printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$PINNED_KEYSTORE" || {
+      echo "::error::KEYSTORE_BASE64 is set but could not be decoded into a keystore"
+      exit 1
+    }
+  else
+    test -f "$KEYSTORE" || {
+      echo "::error::no signing key: neither KEYSTORE_BASE64 nor $KEYSTORE is present"
+      exit 1
+    }
+    echo "== signing key: from $KEYSTORE (repository copy; set KEYSTORE_BASE64 to keep it out) =="
+    base64 -d "$KEYSTORE" > "$PINNED_KEYSTORE"
+  fi
   chmod 600 "$PINNED_KEYSTORE"
-  PINNED_KEY_ALIAS="androiddebugkey"
-  PINNED_STORE_PASSWORD="android"
-  PINNED_KEY_PASSWORD="android"
+  PINNED_KEY_ALIAS="${KEY_ALIAS:-androiddebugkey}"
+  PINNED_STORE_PASSWORD="${KEYSTORE_PASSWORD:-android}"
+  PINNED_KEY_PASSWORD="${KEY_PASSWORD:-android}"
   export PINNED_KEYSTORE PINNED_KEY_ALIAS PINNED_STORE_PASSWORD PINNED_KEY_PASSWORD
   mkdir -p "$HOME/.android"
   cp "$PINNED_KEYSTORE" "$HOME/.android/debug.keystore"
