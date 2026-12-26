@@ -126,9 +126,9 @@ describe("a move between screens while offline", () => {
       expect(afterSnap[key]?.savedAt).toBe(beforeSnap[key]?.savedAt);
     }
     // والتست لسه بيحمي اللي اتعمل عشانه: القايمة الكاملة موجودة (٥٠٠٠ صف) مش مقطوعة.
-    const invoices = afterSnap["invoices"]?.data as unknown[];
-    expect(Array.isArray(invoices)).toBe(true);
-    expect(invoices.length).toBe(3000);
+    const storedInvoices = afterSnap["invoices"]?.data as unknown[];
+    expect(Array.isArray(storedInvoices)).toBe(true);
+    expect(storedInvoices.length).toBe(bigList().length);
   });
 
   it("still saves a list that really changed", async () => {
