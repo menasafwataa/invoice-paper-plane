@@ -10,7 +10,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { FileDown, Plus, Printer, Wallet } from "lucide-react";
 import { advancesQuery, expensesQuery, invoicesQuery, paymentsQuery, settingsQuery, teamQuery } from "@/lib/data";
-import { formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
+import { formatDateTime, formatDayKey, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, pendingAsInvoices, pendingAsPayments, usePendingExpenses, usePendingQueue } from "@/lib/pending";
 import { logoSrc, reportHtml, sharePdf } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -443,7 +443,7 @@ function CustodyBody() {
           })}
         </div>
         <p className="mt-2 text-[11px] text-muted-foreground">
-          {t("إجمالي كاش اليوم: {v}", { v: figuresReady ? moneyWithCurrency(whoList.reduce((sum, m) => sum + (cashOf(m.user_id, closeDate)?.inHand ?? 0), 0), settings) : "—" })}
+          {t("إجمالي الكاش في اليد لحد {d}: {v}", { d: formatDayKey(closeDate), v: figuresReady ? moneyWithCurrency(whoList.reduce((sum, m) => sum + (cashOf(m.user_id, closeDate)?.inHand ?? 0), 0), settings) : "—" })}
         </p>
       </div>
 
