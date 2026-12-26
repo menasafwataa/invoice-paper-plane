@@ -20,7 +20,7 @@ const KINDS: Array<[PeriodKind, string]> = [
   ["week", "أسبوع"],
   ["month", "شهر"],
   ["range", "فترة"],
-  ["all", "الكل"],
+  ["all", "كل الفترات"],
 ];
 
 /** «٣ ديسمبر ٢٠٢٦» — the day as he reads it, not as the input writes it. */

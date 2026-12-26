@@ -734,7 +734,10 @@ function ProductsPageBody() {
                     <>
                       {"  "}
                       {t("• الشراء:")}{" "}
-                      {Number(p.cost_price) > 0 ? <Money value={p.cost_price} settings={settings} /> : t("من غير سعر")}
+                      {/* **«من غير سعر» كانت بتتقري «مجاني»** (٢٦ ديسمبر ٢٠٢٦): الصنف اللي جاله
+                          فاتورة شراء من غير سعر بيفضل صفر، والكارت يقول «الشراء: من غير سعر» — واللي
+                          يقراها يفتكر إنه اتشرا ببلاش. الصح: السعر مش مسجّل. */}
+                      {Number(p.cost_price) > 0 ? <Money value={p.cost_price} settings={settings} /> : t("مش مسجّل")}
                     </>
                   )}
                 </p>
