@@ -216,6 +216,25 @@ if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
     exit 1
   fi
   echo "== tests: green =="
+fi
+# **السويت الكاملة: بتتسجّل، مش بوابة** (٢٦ ديسمبر ٢٠٢٦، قرار مينا). ٦٩١ ملف اختبار محدش شغّلهم في
+# CI قبل النهاردة؛ النتيجة بتتحفظ في `build-info.txt` عشان نعرف اللي فاشل ونصلحه، من غير ما نوقف
+# بناء التطبيق بسبب اختبار مالوش علاقة بالفلوس.
+FULL_SUMMARY="full-suite=not-run"
+FULL_FAILS=""
+if [ -d node_modules ]; then
+  echo "== tests: full suite (recording only, never blocks) =="
+  FULL_LOG=/tmp/full-suite.log
+  if npm test > "$FULL_LOG" 2>&1; then
+    FULL_SUMMARY="full-suite=passed"
+  else
+    FULL_SUMMARY="full-suite=failed"
+  fi
+  FULL_COUNTS="$(grep -E '^ *Tests +' "$FULL_LOG" | tail -1 | sed 's/^ *//')"
+  FULL_FAILS="$(grep -E '^ *FAIL +' "$FULL_LOG" | sed -E 's/^ *FAIL +//' | awk '{print $1}' | sort -u | head -20 | paste -sd, -)"
+  [ -n "$FULL_COUNTS" ] && FULL_SUMMARY="$FULL_SUMMARY ($FULL_COUNTS)"
+  echo "== tests: $FULL_SUMMARY =="
+  echo "== tests: failing files: ${FULL_FAILS:-none} =="
 else
   echo "::error::tests could not run (no node_modules) — refusing to build without them"
   exit 1
@@ -929,9 +948,10 @@ if [ "${KEEP_BUILD_BRANCH:-1}" = "1" ]; then
   mkdir -p "$ARTIFACT_DIR"
   # $NAMED_APK نسبي لمجلد android/ (البناء اتعمل جواه)، والـCWD هنا جذر الريبو — فبنكتب المسار كامل.
   cp "$REPO_ROOT/android/$NAMED_APK" "$ARTIFACT_DIR/mandoub-${VERSION_NAME}-vc${VERSION_CODE}.apk"
-  printf 'versionCode=%s\nversionName=%s\ncommit=%s\nbuilt=%s\nfile=mandoub-%s-vc%s.apk\n' \
+  printf 'versionCode=%s\nversionName=%s\ncommit=%s\nbuilt=%s\nfile=mandoub-%s-vc%s.apk\n%s\nfailingFiles=%s\n' \
     "$VERSION_CODE" "$VERSION_NAME" "${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}" \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$VERSION_NAME" "$VERSION_CODE" \
+    "${FULL_SUMMARY:-full-suite=not-run}" "${FULL_FAILS:-none}" \
     > "$ARTIFACT_DIR/build-info.txt"
   (
     cd "$REPO_ROOT" || exit 0
