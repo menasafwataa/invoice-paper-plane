@@ -750,6 +750,7 @@ export async function writeOfflineEntry(
   userId: string,
   name: string,
   entry: OfflineEntry,
+  opts?: { allowShrink?: boolean },
 ): Promise<void> {
   if (!userId || !name) return;
   /**
@@ -761,7 +762,7 @@ export async function writeOfflineEntry(
    * دلوقتي: الصف بيتكتب لوحده (`writeOfflineEntryOnly`)، والنسخة اللي في الذاكرة بتتحدّث في
    * مكانها لو كانت موجودة.
    */
-  await writeOfflineEntryOnly(userId, name, entry);
+  await writeOfflineEntryOnly(userId, name, entry, opts);
 }
 
 /**
@@ -804,10 +805,15 @@ export async function readSavedEntryNamed<T = unknown>(
  * الكتابة هنا بتلمس الصف المطلوب بس، والنسخة اللي في الذاكرة بتتحدّث في مكانها لو كانت موجودة
  * (ما بتتمسحش، عشان ما نرجعش نقراها كلها في أول شاشة بعد كده).
  */
-export async function writeOfflineEntryOnly(userId: string, name: string, entry: OfflineEntry): Promise<void> {
+export async function writeOfflineEntryOnly(
+  userId: string,
+  name: string,
+  entry: OfflineEntry,
+  opts?: { allowShrink?: boolean },
+): Promise<void> {
   if (!userId || !name) return;
   // نفس الحماية اللي في `writeEntries`: ميرور البنود ما ينقصش من هنا كمان.
-  if (!(await namesAllowedToShrink(userId, { [name]: entry } as OfflineSnapshot, [name])).length) return;
+  if (!opts?.allowShrink && !(await namesAllowedToShrink(userId, { [name]: entry } as OfflineSnapshot, [name])).length) return;
   const db = await openDb();
   if (!db) {
     const snap = await read(userId);

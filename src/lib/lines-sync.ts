@@ -83,9 +83,18 @@ const mirrorLineRows = async (): Promise<LineRow[]> => {
   return out;
 };
 
-const save = async (rows: LineRow[]): Promise<{ written: number; kept: number }> => {
+const save = async (rows: LineRow[], allowShrink = false): Promise<{ written: number; kept: number }> => {
   const uid = await currentUserId();
   if (!uid) return { written: 0, kept: 0 };
+  /**
+   * **حذف حقيقي من السيرفر** (٢٦ ديسمبر ٢٠٢٦): لما التنزيل **يكمل** وعدّاد السيرفر يقول إن فيه صفوف
+   * اتشالت، الحذف بيتكتب. الحارس بيمنع النقص في كل حالة تانية (فشل، قطع، إيقاف).
+   */
+  if (allowShrink) {
+    const onDevice = await rowsOf();
+    await writeOfflineEntry(uid, "invoice_items", { data: rows, savedAt: Date.now() } as never, { allowShrink: true });
+    return { written: rows.length, kept: onDevice.length };
+  }
   /**
    * **`invoice_items` ما ينقصش أبدًا** (٢٦ ديسمبر ٢٠٢٦، مينا: «٧٠٬٤٨٧ سجل» ثم «١٧٬٠٥٦ سجل» في
    * ٢٥ دقيقة). `save(rows)` كانت بتكتب المصفوفة اللي في إيد التنزيل **فوق الجدول كله**؛ فلو التنزيل
@@ -311,6 +320,7 @@ export async function syncInvoiceLines(opts: {
    * لو الجهاز شايل صفوف أكتر من اللي السيرفر بيقوله، النسخة المحلية غلط ⇒ إعادة تنزيل من الأول مرة
    * واحدة (بعد ما كان ناقص، مش كل مرة).
    */
+  let authoritative = false;
   if (!stopped && total > 0 && rows.length > total && !opts.fromScratch) {
     /**
      * **التنزيل الجديد في مصفوفة جديدة، والقديمة ما تتمسحش** (٢٦ ديسمبر ٢٠٢٦): كان هنا
@@ -337,12 +347,20 @@ export async function syncInvoiceLines(opts: {
       report();
       if (page.length < PAGE) break;
     }
-    if (!stopped && fresh.length >= rows.length) {
+    /**
+     * **متى ينزل العدد؟** (٢٦ ديسمبر ٢٠٢٦): لو التمريرة كملت (مش متوقفة) والجديد مش أقل — ناخده.
+     * ولو الجديد أقل، ينفع ناخده **بس** لما التمريرة كملت والعدّاد اللي السيرفر رجّعه يقول إن ده
+     * العدد الحقيقي (`fresh.length >= total`) — ساعتها ده حذف حقيقي، مش نقص.
+     */
+    const adopt =
+      !stopped && (fresh.length >= rows.length || (total > 0 && fresh.length >= total));
+    if (adopt) {
+      authoritative = fresh.length < rows.length;
       rows.length = 0;
       rows.push(...fresh);
     }
   }
-  await save(rows);
+  await save(rows, authoritative);
   const held = heldCount(rows, carried);
   const result = { rows: held.rows, invoices: held.invoices, stopped };
   opts.onProgress?.({ ...result, total, done: true });

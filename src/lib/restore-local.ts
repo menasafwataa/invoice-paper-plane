@@ -233,22 +233,6 @@ export async function restoreToDevice(
     }
   }
 
-  /**
-   * **الشجرة بتتفرّغ جدول جدول** (٢٦ ديسمبر ٢٠٢٦): أكبر جدولين (الفواتير والبنود = ٦٥ ألف صف) خلص
-   * شغلهم بعد الاشتقاق — أرقامهم بتتحسب مرة واحدة للمقارنة، وبعدها بيتشالوا من الذاكرة. الشجرة كانت
-   * بتفضل كاملة لحد آخر جدول، والاسترجاع بيقفل البرنامج على ٤٣ ميجا.
-   */
-  const freedNumbers: BackupNumbers = { rows: {}, money: {}, totalRows: 0 };
-  for (const table of ["invoices", "invoice_items"]) {
-    const rows = rowsOf(table);
-    if (!rows) continue;
-    const one = backupNumbers({ [table]: rows });
-    Object.assign(freedNumbers.rows, one.rows);
-    Object.assign(freedNumbers.money, one.money);
-    freedNumbers.totalRows += one.totalRows;
-    delete data[table];
-  }
-
   // الإعدادات: صف واحد في التطبيق، والملف بيشيلها كقايمة.
   const settings = rowsOf("app_settings");
   if (!settings || settings.length === 0) {
@@ -356,10 +340,7 @@ export async function restoreToDevice(
       totalRows: Object.values(rows).reduce((sum, count) => sum + count, 0),
     };
   };
-  const fileNumbersMerged = backupNumbers(data);
-  for (const [table, n] of Object.entries(freedNumbers.rows)) fileNumbersMerged.rows[table] = n;
-  Object.assign(fileNumbersMerged.money, freedNumbers.money);
-  const fileNumbers = only(fileNumbersMerged);
+  const fileNumbers = only(backupNumbers(data));
   const diffs = numbersDiff(fileNumbers, deviceNumbers);
   if (progress.remaining.length === 0) clearRestoreProgress(userId);
   /**
