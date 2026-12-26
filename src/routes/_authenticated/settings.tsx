@@ -1820,6 +1820,25 @@ function SettingsPageBody() {
               <Link to="/balance-audit" className="block text-sm font-semibold text-primary">
                 {t("فحص الأرصدة (كل الأصناف والفواتير)")}
               </Link>
+              {/*
+                **قياس الفتح من غير كونسول** (٢٦ ديسمبر ٢٠٢٦): مينا بيفتح البرنامج من الأيقونة، فمفيش
+                رابط يكتب فيه `?trace=open`. الزرار ده بيفتح القياس، والشاشة بتعرض الأرقام بالعربي
+                ويتصوّرها ويبعتها.
+              */}
+              <button
+                type="button"
+                className="block text-right text-sm font-semibold text-primary"
+                onClick={() => {
+                  try {
+                    localStorage.setItem("trace-on:open", "1");
+                  } catch {
+                    /* مخزن مقفول */
+                  }
+                  window.location.reload();
+                }}
+              >
+                {t("قياس سرعة الفتح")}
+              </button>
             </Section>
 
             {/* الأزرار التلاتة الخطرة: كل واحد في كارت لوحده، مش تحت بعض (٢٠ ديسمبر ٢٠٢٦، مينا:
