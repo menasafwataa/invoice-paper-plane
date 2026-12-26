@@ -114,32 +114,34 @@
 }
 
 :root {
-  --radius: 0.875rem;
-  --background: oklch(0.975 0.008 85);
+  /* **هوية المندوب الشكلية** (٢٦ ديسمبر ٢٠٢٦): تركواز غامق عميق + خلفية عاجية دافئة + كروت
+     رمادية فاتحة، وحواف أنعم وظلال أخف. **تصميم بس** — مفيش أي تغيير في منطق أو أرقام. */
+  --radius: 1.125rem;
+  --background: oklch(0.968 0.012 85);
   --orders: oklch(0.965 0.03 130);
   --foreground: oklch(0.22 0.03 200);
-  --card: oklch(0.995 0.003 85);
+  --card: oklch(0.988 0.003 250);
   --card-foreground: oklch(0.22 0.03 200);
-  --popover: oklch(0.995 0.003 85);
+  --popover: oklch(0.995 0.002 250);
   --popover-foreground: oklch(0.22 0.03 200);
-  --primary: oklch(0.5 0.09 183);
+  --primary: oklch(0.42 0.075 190);
   /* **هامش ٢٧٤** (٢٣ ديسمبر ٢٠٢٦): «سند قبض» اتقاس 4.28:1 على 0.56 — الفرق بين الحساب والبكسل
      في الاسكرين شوت. الدرجات دي كلها فوق ٥:١، فالفرق ما يوقعش تحت ٤٫٥. */
   /* **لون التعبئة الصلبة** (٢٧٢، ٢٣ ديسمبر ٢٠٢٦): `--primary` و`--success` و`--warning` و`--info`
      بيستخدموا كمان كنصوص على خلفية فاتحة، فلازم يفضلوا فاتحين. التعبئة اللي عليها كتابة بيضا
      ليها توكن لوحده، وكل واحد مقاس على ٤٫٥:١ مع الأبيض. */
-  --primary-fill: oklch(0.48 0.09 183);
+  --primary-fill: oklch(0.40 0.08 190);
   --destructive-fill: oklch(0.55 0.19 27);
   --success-fill: oklch(0.5 0.14 150);
   --warning-fill: oklch(0.53 0.14 65);
   --info-fill: oklch(0.52 0.1 225);
 
   --primary-foreground: oklch(0.99 0.005 180);
-  --primary-soft: oklch(0.93 0.04 180);
-  --primary-deep: oklch(0.36 0.07 185);
-  --secondary: oklch(0.95 0.012 85);
+  --primary-soft: oklch(0.94 0.03 190);
+  --primary-deep: oklch(0.30 0.06 192);
+  --secondary: oklch(0.955 0.008 250);
   --secondary-foreground: oklch(0.3 0.04 195);
-  --muted: oklch(0.95 0.01 85);
+  --muted: oklch(0.955 0.006 250);
   --muted-foreground: oklch(0.52 0.02 200);
   --accent: oklch(0.94 0.05 80);
   --accent-foreground: oklch(0.42 0.1 60);
@@ -166,11 +168,11 @@
    */
   --whatsapp: oklch(0.52 0.15 150);
   --whatsapp-foreground: oklch(0.99 0 0);
-  --border: oklch(0.9 0.012 85);
-  --input: oklch(0.88 0.014 85);
-  --ring: oklch(0.5 0.09 183);
+  --border: oklch(0.915 0.006 250);
+  --input: oklch(0.90 0.008 250);
+  --ring: oklch(0.42 0.075 190);
 
-  --tile-1: oklch(0.5 0.09 183);
+  --tile-1: oklch(0.42 0.075 190);
   --tile-2: oklch(0.55 0.13 60);
   --tile-3: oklch(0.56 0.2 27);
   --tile-4: oklch(0.52 0.1 225);
@@ -182,7 +184,7 @@
   --tile-10: oklch(0.48 0.03 250);
   --tile-foreground: oklch(0.99 0 0);
 
-  --badge-cash: oklch(0.5 0.09 183);
+  --badge-cash: oklch(0.42 0.075 190);
   /* **الآجل أحمر** (قرار مينا، ٣ ديسمبر ٢٠٢٦، وأكده ٢٠ ديسمبر): شارة «فاتورة آجل» كانت بنّية/
      برتقالي. الأحمر هنا لون تصنيف المستند مش لون مبلغ: الشارة نصّها «آجل» جوّاها، فالفرق عن
      الأحمر اللي في الأرصدة والزراير الخطرة واضح من السياق. */
@@ -195,15 +197,15 @@
   --badge-cheque-collected: oklch(0.47 0.09 165);
   --badge-cheque-returned: oklch(0.46 0.11 20);
 
-  --shadow-card: 0 1px 0 oklch(0.22 0.03 200 / 4%), 0 1px 3px oklch(0.22 0.03 200 / 6%);
-  --shadow-float: 0 -8px 24px oklch(0.22 0.03 200 / 8%);
+  --shadow-card: 0 1px 2px oklch(0.22 0.03 200 / 3%), 0 6px 16px oklch(0.22 0.03 200 / 5%);
+  --shadow-float: 0 -6px 20px oklch(0.22 0.03 200 / 7%);
 
-  --chart-1: oklch(0.5 0.09 183);
+  --chart-1: oklch(0.42 0.075 190);
   --chart-2: oklch(0.66 0.15 65);
   --chart-3: oklch(0.56 0.2 27);
   --chart-4: oklch(0.52 0.1 225);
   --chart-5: oklch(0.56 0.14 150);
-  --sidebar: oklch(0.975 0.008 85);
+  --sidebar: oklch(0.968 0.012 85);
   --sidebar-foreground: oklch(0.22 0.03 200);
   --sidebar-primary: oklch(0.5 0.09 183);
   --sidebar-primary-foreground: oklch(0.99 0.005 180);
