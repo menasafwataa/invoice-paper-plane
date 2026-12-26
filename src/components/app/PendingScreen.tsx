@@ -20,6 +20,19 @@ export function PendingScreen() {
   const router = useRouter();
   // المسار جزء من الحالة: التنقل بين صفحتين بيعيد العدّ من الأول، فما تبقاش شاشة قديمة شغالة.
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  /**
+   * **حارس فتح: مفيش شاشة انتظار تمنع الدخول** (٢٦ ديسمبر ٢٠٢٦، مينا: البرنامج واقف على «لسه بنجهّز
+   * الشاشة» على vc391 وvc392).
+   *
+   * لو المسار الأول ما خلصش خلال ٣ ثواني، بنروح الرئيسية غصبًا — الرئيسية بتقرا من الجهاز، فبتفتح
+   * باللي موجود. الانتظار مش رسالة، والبرنامج ما يقفش على شاشة مالهاش مخرج.
+   */
+  useEffect(() => {
+    const id = setTimeout(() => {
+      void router.navigate({ to: "/", replace: true }).catch(() => undefined);
+    }, 3000);
+    return () => clearTimeout(id);
+  }, [pathname, router]);
   const [waited, setWaited] = useState(false);
   useEffect(() => {
     setWaited(false);
