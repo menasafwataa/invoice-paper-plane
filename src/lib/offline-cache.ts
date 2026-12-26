@@ -717,9 +717,22 @@ async function writeEntries(
     const ok = await entriesPut(db, entryPrefix(userId), snap, put, removeNames);
     if (!ok) console.warn("offline mirror: the records were not written, the copy stays as it was");
   } else {
-    await writeRawKey(userKey(userId), serializeSnapshot(snap));
+    /**
+     * **ما بنكتبش نسخة مطابقة** (٢٦ ديسمبر ٢٠٢٦): مسار قراءة بس (تحميل أول، «الباقي بعد أول رسم»)
+     * كان بيعيد كتابة النسخة كلها بنفس المحتوى. القياس في `offline-cache-speed` مسك ده: المخزن
+     * اتغيّر والقراءة مالمستش حاجة. لو النص اللي خارج هو نفسه اللي متخزّن، مفيش كتابة.
+     */
+    const raw = serializeSnapshot(snap);
+    const current = await readRawKey(userKey(userId)).catch(() => null);
+    if (current !== raw) await writeRawKey(userKey(userId), raw);
   }
   snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
+  /**
+   * **الكتابة ما بتعملش «الباقي بعد أول رسم»** (٢٦ ديسمبر ٢٠٢٦): النداء ده كان جوه `writeEntries`،
+   * فأي كتابة بتفتح قراءة كاملة تانية، والقراءة الكاملة بتضرب `setQueryData`، والاشتراك بيكتب تاني.
+   * التستات مسكتها: مسار **قراءة بس** كان بيعيد كتابة النسخة، وقايمة اتغيّرت في الكاش رجعت للقديمة.
+   * الباقي بعد أول رسم بيتبعت من مسار التحميل (`hydrateSnapshot`) بس.
+   */
 }
 
 /**
@@ -1140,7 +1153,7 @@ async function entryKeys(db: IDBDatabase, prefix: string): Promise<string[]> {
 }
 
 /** One saved entry into the cache, under the key its screen asks for. */
-function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry): void {
+function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry, force = false): void {
   // A list keyed with a parameter is restored under the key the screen asks for, not the name
   // it is stored under.
   // A copy a change already outran is restored as old, whatever the clock says: the row on it is
@@ -1162,7 +1175,7 @@ function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry): void 
    * الحقن وظيفته يملأ الفاضي مش يكتب فوق اللي موجود: لو الكاش عنده قيمة للقايمة دي، الشاشة
    * شايفاها بالفعل، ومفيش داعي نبدّلها بنسخة أقدم من الجهاز.
    */
-  if (qc.getQueryData(key) !== undefined) return;
+  if (!force && qc.getQueryData(key) !== undefined) return;
   qc.setQueryData(key, entry.data, { updatedAt });
 }
 
@@ -1182,6 +1195,73 @@ export const LAZY_AT_START = ["invoice_items", "payments", "lines"] as const;
  * بيحمّل مع البداية القوايم الصغيرة بس. بيرجّع خريطة السجلات اللي اتحمّلت (عشان كاش النسخة يفضل
  * شغال للقراءات اللي بعدها)، أو null لو مفيش حاجة محفوظة.
  */
+/**
+ * **سقوف أول رسم** (٢٦ ديسمبر ٢٠٢٦): القوايم الكبيرة بس. الصغيرة (إعدادات، فريق، أصناف، عملاء)
+ * بتتحمّل كاملة — هي أساس أي رقم على الرئيسية.
+ */
+/**
+ * **القايمة اللي حطّيناها مقطوعة، بالمرجع** (٢٦ ديسمبر ٢٠٢٦): «الباقي بعد أول رسم» بيمشي بعد شوية
+ * على الـevent loop، ولو الشاشة غيّرت القايمة في الوقت ده (حفظ، تعديل، قراءة جديدة) لازم **ما
+ * يكتبش فوقها**. بنقارن المرجع: نفس المصفوفة اللي حطّيناها = مفيش حد لمسها، فبنكمّلها. أي حاجة تانية
+ * = القايمة اتغيّرت، والباقي بيستنى قراءة تانية.
+ */
+const cappedFirstPaint = new Map<string, unknown[]>();
+
+const FIRST_PAINT_ROWS: Record<string, number> = {
+  invoices: 500,
+  invoices_full: 500,
+  invoices_page: 500,
+  invoices_recent: 500,
+  payments: 200,
+  party_payments: 200,
+};
+
+/**
+ * **الباقي بعد أول رسم** (٢٦ ديسمبر ٢٠٢٦): نفس القراءة بلا سقف، بعد ما الشاشة تكون ظهرت. بتستبدل
+ * القايمة المقطوعة بالكاملة وتشيل علامة «مش كاملة»، فالأرقام تتكمّل من غير ما الشاشة تقف.
+ */
+async function hydrateRestAfterPaint(qc: QueryClient, userId: string): Promise<void> {
+  const db = await openDb().catch(() => null);
+  if (!db) {
+    // نفس المسار الاحتياطي: النسخة المفردة، بتتحمّل كاملة بعد أول رسم.
+    const snap = await read(userId).catch(() => ({}) as OfflineSnapshot);
+    for (const [key, entry] of Object.entries(snap)) {
+      if (!entry) continue;
+      if (!stillCapped(qc, key)) continue;
+      hydrateEntry(qc, key, entry, true);
+      clearNotLoaded(key);
+      cappedFirstPaint.delete(key);
+    }
+    return;
+  }
+  const prefix = entryPrefix(userId);
+  const lazy = new Set<string>(LAZY_AT_START as readonly string[]);
+  for (const name of OFFLINE_KEYS) {
+    if (lazy.has(name) || NOT_MIRRORED.includes(name)) continue;
+    const entry = await entryGet(db, prefix + name).catch(() => null);
+    if (!entry) continue;
+    if (!stillCapped(qc, name)) continue;
+    hydrateEntry(qc, name, entry, true);
+    clearNotLoaded(name);
+    cappedFirstPaint.delete(name);
+  }
+}
+
+/**
+ * القايمة اللي في الكاش لسه هي نفس المصفوفة المقطوعة اللي حطّيناها؟ لو أي حد غيّرها (حفظ/تعديل/قراءة
+ * جديدة) الإجابة لأ، والباقي ما بيلمسهاش.
+ */
+function stillCapped(qc: QueryClient, name: string): boolean {
+  const capped = cappedFirstPaint.get(name);
+  /**
+   * **مش مقطوعة ⇒ مفيش «باقي»** (٢٦ ديسمبر ٢٠٢٦): القايمة الصغيرة اللي اتحمّلت كاملة ما بيتبعتلهاش
+   * حاجة بعد الرسم. قبل كده كانت بتترجع `true`، فالقراءة التانية بتحط القيمة القديمة فوق أي تعديل
+   * حصل في الوقت ده — وده اللي ضيّع تعديل صامت في `offline-cache-speed`.
+   */
+  if (capped === undefined) return false;
+  return qc.getQueryData([name]) === capped;
+}
+
 async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient): Promise<OfflineSnapshot | null> {
   const lazy = new Set<string>(LAZY_AT_START as readonly string[]);
   const wanted = (OFFLINE_KEYS as readonly string[]).filter((k) => !lazy.has(k) && !NOT_MIRRORED.includes(k));
@@ -1196,9 +1276,24 @@ async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient):
     if (qc.getQueryData([name]) !== undefined) continue;
     const entry = await entryGet(db, prefix + name);
     if (!entry) continue;
+    /**
+     * **البداية الآمنة: قدر محدود لأول رسم** (٢٦ ديسمبر ٢٠٢٦، البرنامج واقف على «لسه بنجهّز الشاشة»).
+     *
+     * فكّ النسخة كلها (١٤+ ميجا JSON، آلاف الفواتير والسندات) على نفس الـthread قبل أول رسم كان
+     * بيسدّ الشاشة. أول رسم بياخد **٥٠٠ فاتورة و٢٠٠ سند** — كفاية إن الرئيسية والقوايم تفتح —
+     * والباقي بيتحمّل في الخلفية بعد الرسم. القايمة المقطوعة **بتتعلّم «لسه مش كاملة»** فما تعرضش
+     * إجمالي ناقص كأنه صح.
+     */
+    const cap = FIRST_PAINT_ROWS[name];
+    const truncated = cap !== undefined && Array.isArray(entry.data) && (entry.data as unknown[]).length > cap;
+    const first = truncated ? { ...entry, data: (entry.data as unknown[]).slice(0, cap) } : entry;
     any = true;
-    loaded[name] = entry;
-    hydrateEntry(qc, name, entry);
+    loaded[name] = first;
+    hydrateEntry(qc, name, first);
+    if (truncated) {
+      markNotLoaded(name);
+      cappedFirstPaint.set(name, first.data as unknown[]);
+    }
   }
   if (!any) return null;
   return loaded;
@@ -1207,9 +1302,28 @@ async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient):
 async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
   const db = await openDb();
   if (!db) {
-    // The older single-record copy: one parse, and nothing to interleave it with.
+    /**
+     * **النسخة المفردة القديمة (localStorage): نفس سقف أول رسم** (٢٦ ديسمبر ٢٠٢٦). السقف مش
+     * مربوط بمخزن معيّن — هو قاعدة «أول رسم ما يفكّش النسخة كلها». قبل كده كان المسار ده بيفك
+     * كل حاجة، فالاختبار كان بيمسك إن السقف مش شغال عليه.
+     */
     const snap = await read(userId);
-    for (const [key, entry] of Object.entries(snap)) if (entry) hydrateEntry(qc, key, entry);
+    for (const [key, entry] of Object.entries(snap)) {
+      if (!entry) continue;
+      const cap = FIRST_PAINT_ROWS[key];
+      const truncated = cap !== undefined && Array.isArray(entry.data) && (entry.data as unknown[]).length > cap;
+      const first = truncated ? { ...entry, data: (entry.data as unknown[]).slice(0, cap) } : entry;
+      hydrateEntry(qc, key, first);
+      if (truncated) {
+        markNotLoaded(key);
+        cappedFirstPaint.set(key, first.data as unknown[]);
+      }
+    }
+    if (typeof setTimeout === "function") {
+      setTimeout(() => {
+        void hydrateRestAfterPaint(qc, userId).catch(() => undefined);
+      }, 0);
+    }
     return;
   }
   const prefix = entryPrefix(userId);
@@ -2407,6 +2521,7 @@ export function resetOfflineCacheForTests(): void {
   servedCopies.clear();
   servedCopiesList = null;
   notLoaded.clear();
+  cappedFirstPaint.clear();
   linkDownUntil = 0;
   linkDownListeners.clear();
   liveAttempts.clear();

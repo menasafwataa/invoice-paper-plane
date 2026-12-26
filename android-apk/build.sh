@@ -208,6 +208,7 @@ MONEY_TESTS=(
   src/lib/doc-count-refresh.test.ts
   src/lib/doc-counts-parallel.test.ts
   src/lib/lines-mirror-scope.test.ts
+  src/lib/safe-open.test.ts
   # التنزيل اللي ما بيخلصش ما يمنعش النسخة (٢٦ ديسمبر ٢٠٢٦): زرار النسخة الاحتياطية كان بيقعد
   # مستني `syncInvoiceLines` على سيرفر ميت — يعني مفيش ملف خالص. الاختبار ده بيقيس سقف الخمس ثواني.
   src/lib/lines-deadline.test.ts
