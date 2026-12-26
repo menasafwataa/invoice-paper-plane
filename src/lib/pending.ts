@@ -2167,10 +2167,18 @@ function withMirrorLines(rows: Invoice[], lines: InvoiceItem[]): Invoice[] {
     if (bucket) bucket.push(it);
     else byInvoice.set(key, [it]);
   }
+  /**
+   * **سطور المستند (المخزن) تكسب على سطور القايمة** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc377/vc378:
+   * الفاتورة اتعدّلت ٢→٦، صف المستند بقى `qty: [6]`، و`/products` فضل **٨** = 10−2).
+   *
+   * القاعدة القديمة كانت «سطور الصف لو موجودة، وإلا سطور المخزن» — وصف القايمة عنده سطور **قديمة**
+   * (٢) من وقت الحفظ الأول، فالمخزون كان بيتحسب منها للأبد. الصف في القايمة مرايا؛ المستند
+   * (`invoice:<id>`) هو اللي بيتكتب وقت الحفظ والتعديل. اللي بيتكتب آخر هو اللي بيكسب.
+   */
   return rows.map((r) => {
-    if (r?.invoice_items && r.invoice_items.length > 0) return r;
     const own = byInvoice.get(r.id);
-    return own ? { ...r, invoice_items: own } : r;
+    if (own && own.length > 0) return { ...r, invoice_items: own };
+    return r;
   });
 }
 
