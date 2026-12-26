@@ -1,4 +1,4 @@
-import { showsQueueWords } from "@/lib/local-only";
+import { isLocalOnly, showsQueueWords } from "@/lib/local-only";
 import { memberLabel } from "@/lib/member-name";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
@@ -195,7 +195,17 @@ function WarehousesPageBody() {
     stock.reduce((sum, s) => (s.product_id === trProduct && s.warehouse_id !== trFrom ? sum + (Number(s.qty) || 0) : sum), 0),
   );
   // اللي اتكتب في الخانة → وحدة أساسية قبل أي مقارنة أو حفظ، زي الجرد بالظبط.
-  const transferBase = typedToBase(trQty, trUnit, transferProduct?.unit2_factor);
+  /**
+ * **الوضع المحلي: التحويل بين المخازن مالوش سيرفر يعمله** (٢٦ ديسمبر ٢٠٢٦).
+ *
+ * التحويل RPC على السيرفر، ففي وضع «الجهاز ده» هو مش متاح أصلًا. الرسالة كانت بتقول
+ * «أرصدة المخازن لسه ما نزلتش على الجهاز — محتاجة نت مرة» — وده وعد بالنت مش بيعمل الحاجة،
+ * لأن المشكلة مش تنزيل أرصدة: مفيش سيرفر يشغّل التحويل.
+ */
+const TRANSFER_NEEDS_SERVER = "التحويل بين المخازن محتاج حساب مربوط بالسيرفر — مش متاح في وضع «الجهاز ده».";
+const STOCK_LOCAL_ONLY = "أرصدة المخازن مش متاحة في وضع «الجهاز ده» — التحويل محتاج حساب مربوط بالسيرفر.";
+
+const transferBase = typedToBase(trQty, trUnit, transferProduct?.unit2_factor);
 
   const doTransfer = async () => {
     const v = transferBase;
@@ -203,6 +213,11 @@ function WarehousesPageBody() {
     if (trFrom === trTo) return void toast.error(t("اختار مخزنين مختلفين"));
     // **رصيد مش معروف ≠ صفر**: من غير ما الأرصدة تبقى على الجهاز، المقارنة كانت بتقول «المتاح ٠»
     // وترفض تحويل صح. الشاشة تقول إنها مش عارفة بدل ما تخترع رقم (١٩ ديسمبر ٢٠٢٦).
+    /**
+     * **التحويل مش محتاج نت، محتاج سيرفر** (٢٦ ديسمبر ٢٠٢٦): في الوضع المحلي الرسالة القديمة كانت
+     * بتوعد بـ«نت مرة» والتحويل RPC على السيرفر — النت مش بيعمله. بنقول الحقيقة.
+     */
+    if (isLocalOnly()) return void toast.error(t(TRANSFER_NEEDS_SERVER));
     if (stockMissing) return void toast.error(t("أرصدة المخازن لسه ما نزلتش على الجهاز — محتاجة نت مرة عشان أعرف المتاح."));
     if (v > availableBase) {
       const shown = transferProduct ? formatStockQty({ ...transferProduct, qty: availableBase }) : String(availableBase);
@@ -308,7 +323,11 @@ function WarehousesPageBody() {
                 </ul>
               ) : (
                 <p className="mt-2 text-xs font-semibold text-warning-deep">
-                  {stockMissing ? t("أرصدة المخزن لسه مش متحمّلة على الموبايل — محتاجة نت مرة.") : t("مفيش رصيد في المخزن ده")}
+                  {stockMissing
+                    ? isLocalOnly()
+                      ? t(STOCK_LOCAL_ONLY)
+                      : t("أرصدة المخزن لسه مش متحمّلة على الموبايل — محتاجة نت مرة.")
+                    : t("مفيش رصيد في المخزن ده")}
                 </p>
               )}
             </div>
@@ -427,7 +446,7 @@ function WarehousesPageBody() {
             )}
             {stockMissing && (
               <p className="text-[11px] font-semibold text-warning-deep">
-                {t("أرصدة المخازن لسه ما نزلتش على الجهاز — محتاجة نت مرة عشان أعرف المتاح.")}
+                {isLocalOnly() ? t(STOCK_LOCAL_ONLY) : t("أرصدة المخازن لسه ما نزلتش على الجهاز — محتاجة نت مرة عشان أعرف المتاح.")}
               </p>
             )}
             {transferHasSecond && (
