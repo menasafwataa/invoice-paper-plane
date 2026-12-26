@@ -120,7 +120,15 @@ export const Route = createFileRoute("/_authenticated/statement/$kind/$id")({
     ],
   }),
   // ?pay=1 opens the receipt dialog straight away (the «تحصيل» button on التحصيلات uses it).
-  validateSearch: (search: Record<string, unknown>): { pay?: boolean } => ({ ...(search["pay"] === true || search["pay"] === "true" || search["pay"] === 1 ? { pay: true } : {}) }),
+  /**
+   * **الفاتورة اللي جيت منها** (٢٦ ديسمبر ٢٠٢٦): صفحة الفاتورة كانت بتفتح «دفع» على كشف الحساب
+   * **من غير ما تقول أنهي فاتورة**، فالسند بيتعمل من غير `invoice_id` — وصفحة الفاتورة تفضل
+   * بتقول «الباقي ٦٠٠» والكشف والرئيسية يقولوا ٤٠٠. نفس الرقم لازم يطلع من نفس الربط.
+   */
+  validateSearch: (search: Record<string, unknown>): { pay?: boolean; invoice?: string } => ({
+    ...(search["pay"] === true || search["pay"] === "true" || search["pay"] === 1 ? { pay: true } : {}),
+    ...(typeof search["invoice"] === "string" && search["invoice"] ? { invoice: search["invoice"] } : {}),
+  }),
   loader: ({ context: { queryClient: qc }, params }) => {
     return settleWithin([qc.ensureQueryData(partiesQuery(partyKindOf(params["kind"]))), qc.ensureQueryData(settingsQuery())]);
   },
@@ -293,7 +301,7 @@ function StatementBody() {
     window.addEventListener("oqueue-payment-landed", onLanded);
     return () => window.removeEventListener("oqueue-payment-landed", onLanded);
   }, [qc, params.id]);
-  const { pay: openPay } = Route.useSearch();
+  const { pay: openPay, invoice: fromInvoice } = Route.useSearch();
   const [payOpen, setPayOpen] = useState(Boolean(openPay));
   /**
    * Which way this voucher moves the money. It starts on the party's normal direction, the only one
@@ -322,6 +330,14 @@ function StatementBody() {
   // The invoice this voucher is paid against, when he picks one. Nothing reads it but the screen:
   // a voucher with no invoice stays a plain receipt against the party's balance.
   const [invoiceId, setInvoiceId] = useState<string | null>(null);
+  /**
+   * **السند اللي بيتعمل من صفحة فاتورة بيتكتب عليه رقمها** (٢٦ ديسمبر ٢٠٢٦): الصفحة بتبعت
+   * `?invoice=<id>`، والسند بياخد `invoice_id` زي ما هو متوقع في `linkedPaidToInvoice` — من غير
+   * كده الفاتورة ما كانتش بتشوف سندها، و«الباقي» يفضل على رقمه القديم.
+   */
+  useEffect(() => {
+    if (fromInvoice) setInvoiceId(fromInvoice);
+  }, [fromInvoice]);
   const [editDate, setEditDate] = useState("");
   /** تاريخ السند الجديد: ظاهر من الأول، افتراضيًا النهاردة (٢٢ ديسمبر ٢٠٢٦، مينا: «السند مفيهوش تاريخ»). */
   const [voucherDay, setVoucherDay] = useState(() => cairoDay(new Date()));

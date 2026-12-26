@@ -1285,7 +1285,8 @@ function InvoiceDetail() {
                 navigate({
                   to: "/statement/$kind/$id",
                   params: { kind: purchaseSide ? "suppliers" : "customers", id: invoice.party_id! },
-                  search: { pay: true },
+                  // الفاتورة معاها: السند اللي بيتعمل من هنا لازم يتكتب عليه رقمها (٢٦ ديسمبر ٢٠٢٦).
+                  search: { pay: true, invoice: invoice.id },
                 })
               }
             >
