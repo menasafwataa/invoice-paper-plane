@@ -678,6 +678,15 @@ async function writeEntries(
     await writeRawKey(userKey(userId), serializeSnapshot(snap));
   }
   snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
+  /**
+   * **الباقي بعد أول رسم** (٢٦ ديسمبر ٢٠٢٦): القوايم المقطوعة (فواتير/سندات) بتتقرا كاملة بعد ما
+   * الشاشة تكون ظهرت، وعلامة «مش كاملة» بتتشال. الأرقام تتكمّل، والشاشة ما بتقفش.
+   */
+  if (typeof setTimeout === "function") {
+    setTimeout(() => {
+      void hydrateRestAfterPaint(qc, userId).catch(() => undefined);
+    }, 0);
+  }
 }
 
 /**
@@ -1090,7 +1099,7 @@ async function entryKeys(db: IDBDatabase, prefix: string): Promise<string[]> {
 }
 
 /** One saved entry into the cache, under the key its screen asks for. */
-function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry): void {
+function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry, force = false): void {
   // A list keyed with a parameter is restored under the key the screen asks for, not the name
   // it is stored under.
   // A copy a change already outran is restored as old, whatever the clock says: the row on it is
@@ -1112,7 +1121,7 @@ function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry): void 
    * الحقن وظيفته يملأ الفاضي مش يكتب فوق اللي موجود: لو الكاش عنده قيمة للقايمة دي، الشاشة
    * شايفاها بالفعل، ومفيش داعي نبدّلها بنسخة أقدم من الجهاز.
    */
-  if (qc.getQueryData(key) !== undefined) return;
+  if (!force && qc.getQueryData(key) !== undefined) return;
   qc.setQueryData(key, entry.data, { updatedAt });
 }
 
@@ -1132,6 +1141,37 @@ export const LAZY_AT_START = ["invoice_items", "payments", "lines"] as const;
  * بيحمّل مع البداية القوايم الصغيرة بس. بيرجّع خريطة السجلات اللي اتحمّلت (عشان كاش النسخة يفضل
  * شغال للقراءات اللي بعدها)، أو null لو مفيش حاجة محفوظة.
  */
+/**
+ * **سقوف أول رسم** (٢٦ ديسمبر ٢٠٢٦): القوايم الكبيرة بس. الصغيرة (إعدادات، فريق، أصناف، عملاء)
+ * بتتحمّل كاملة — هي أساس أي رقم على الرئيسية.
+ */
+const FIRST_PAINT_ROWS: Record<string, number> = {
+  invoices: 500,
+  invoices_full: 500,
+  invoices_page: 500,
+  invoices_recent: 500,
+  payments: 200,
+  party_payments: 200,
+};
+
+/**
+ * **الباقي بعد أول رسم** (٢٦ ديسمبر ٢٠٢٦): نفس القراءة بلا سقف، بعد ما الشاشة تكون ظهرت. بتستبدل
+ * القايمة المقطوعة بالكاملة وتشيل علامة «مش كاملة»، فالأرقام تتكمّل من غير ما الشاشة تقف.
+ */
+async function hydrateRestAfterPaint(qc: QueryClient, userId: string): Promise<void> {
+  const db = await openDb().catch(() => null);
+  if (!db) return;
+  const prefix = entryPrefix(userId);
+  const lazy = new Set<string>(LAZY_AT_START as readonly string[]);
+  for (const name of OFFLINE_KEYS) {
+    if (lazy.has(name) || NOT_MIRRORED.includes(name)) continue;
+    const entry = await entryGet(db, prefix + name).catch(() => null);
+    if (!entry) continue;
+    hydrateEntry(qc, name, entry, true);
+    clearNotLoaded(name);
+  }
+}
+
 async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient): Promise<OfflineSnapshot | null> {
   const lazy = new Set<string>(LAZY_AT_START as readonly string[]);
   const wanted = (OFFLINE_KEYS as readonly string[]).filter((k) => !lazy.has(k) && !NOT_MIRRORED.includes(k));
@@ -1146,9 +1186,21 @@ async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient):
     if (qc.getQueryData([name]) !== undefined) continue;
     const entry = await entryGet(db, prefix + name);
     if (!entry) continue;
+    /**
+     * **البداية الآمنة: قدر محدود لأول رسم** (٢٦ ديسمبر ٢٠٢٦، البرنامج واقف على «لسه بنجهّز الشاشة»).
+     *
+     * فكّ النسخة كلها (١٤+ ميجا JSON، آلاف الفواتير والسندات) على نفس الـthread قبل أول رسم كان
+     * بيسدّ الشاشة. أول رسم بياخد **٥٠٠ فاتورة و٢٠٠ سند** — كفاية إن الرئيسية والقوايم تفتح —
+     * والباقي بيتحمّل في الخلفية بعد الرسم. القايمة المقطوعة **بتتعلّم «لسه مش كاملة»** فما تعرضش
+     * إجمالي ناقص كأنه صح.
+     */
+    const cap = FIRST_PAINT_ROWS[name];
+    const truncated = cap !== undefined && Array.isArray(entry.data) && (entry.data as unknown[]).length > cap;
+    const first = truncated ? { ...entry, data: (entry.data as unknown[]).slice(0, cap) } : entry;
     any = true;
-    loaded[name] = entry;
-    hydrateEntry(qc, name, entry);
+    loaded[name] = first;
+    hydrateEntry(qc, name, first);
+    if (truncated) markNotLoaded(name);
   }
   if (!any) return null;
   return loaded;
