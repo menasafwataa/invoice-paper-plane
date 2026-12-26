@@ -92,8 +92,12 @@ import { partyHasFoldedData } from "@/lib/party-form";
 import { settleWithin } from "@/lib/prefetch";
 
 export const Route = createFileRoute("/_authenticated/parties")({
-  validateSearch: (s: Record<string, unknown>): { kind: PartyKind } => ({
+  validateSearch: (s: Record<string, unknown>): { kind: PartyKind; new?: boolean } => ({
     kind: s["kind"] === "suppliers" ? "suppliers" : "customers",
+    // **`?new=1` بيفتح فورم الطرف على طول** (٢٦ ديسمبر ٢٠٢٦): سند قبض على جهاز فيه صفر عملاء
+    // كان بيقف على «مفيش أسماء محفوظة» بلا طريق. الشاشة اللي بتحتاج طرف بتبعت المستخدم هنا
+    // والفورم مفتوح، مش تديله قايمة فاضية وتسيبه يدوّر على الزرار.
+    ...(s["new"] === "1" || s["new"] === 1 || s["new"] === true ? { new: true } : {}),
   }),
   head: () => ({
     meta: [
@@ -143,7 +147,7 @@ function PartiesPage() {
 }
 
 function PartiesBody() {
-  const { kind } = Route.useSearch();
+  const { kind, new: openFormOnLoad } = Route.useSearch();
   const isSupplier = kind === "suppliers";
   // Nothing saved for this list and no answer from the server: it is not "none", it is not here yet.
   const notLoaded = useNotLoaded(kind);
@@ -428,7 +432,8 @@ function PartiesBody() {
     return () => clearTimeout(timer);
   }, [searchInput]);
   const [sort, setSort] = useState<PartySort>("recent");
-  const [open, setOpen] = useState(false);
+  // الفورم بيفتح من نفسه لما الشاشة تتبعت من مكان محتاج طرف (`?new=1`).
+  const [open, setOpen] = useState(openFormOnLoad === true);
   const [editing, setEditing] = useState<Party | null>(null);
   const [form, setForm] = useState(EMPTY);
   /**

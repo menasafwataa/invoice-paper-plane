@@ -340,3 +340,22 @@ body.banner-on .safe-bottom {
     display: none !important;
   }
 }
+
+/*
+  **التوست ما يغطّيش أزرار الشاشة** (٢٦ ديسمبر ٢٠٢٦، قياس على vc370: التوست كان بيغطي «دفع» ٢٢ بكسل
+  و`elementFromPoint` على مركز الزرار بيرجّع التوست). الشاشة اللي فيها شريط أزرار ثابت بتحسب
+  `--toast-lift` من الشاشة نفسها (ارتفاعها لحد آخر صف أزرار + ١٢)، والتوست بيقعد فوقه.
+*/
+html[data-toast-lift] [data-sonner-toaster] {
+  --offset-bottom: var(--toast-lift, 84px) !important;
+  --mobile-offset-bottom: var(--toast-lift, 84px) !important;
+}
+
+/* الدوسة اللي على زرار تحت التوست توصل للزرار، مش تتاكل. أزرار التوست نفسها بتفضل شغالة. */
+[data-sonner-toast] {
+  pointer-events: none;
+}
+[data-sonner-toast] button,
+[data-sonner-toast] a {
+  pointer-events: auto;
+}
