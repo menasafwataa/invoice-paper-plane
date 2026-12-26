@@ -750,7 +750,14 @@ export async function writeOrQueueAll(writes: Array<WriteOp & { clientId?: strin
         await rememberLocalPayment(uidBatch, {
           ...(w.args as unknown as Payment),
           id: clientId,
-          branch_id: (w as { branchId?: string | null }).branchId ?? null,
+          /**
+         * **السند المحلي بياخد فرع الجهاز** (٢٦ ديسمبر ٢٠٢٦، قياس على بيانات مينا: **١٤ سند** و**٥
+         * فواتير** بـ`branch_id` فاضي). الكتابة نفسها مش دايمًا شايلة `branchId`، والكود كان بيحط
+         * `null` — فالسند بيتسجل بلا فرع، وشاشة المورد اللي بتفلتر بالفرع ما بتشوفهوش، والرصيد
+         * يختلف بين شاشة وكشف. `stampBranch()` بترجع فرع الجلسة، ولو ضاع ترجع أول فرع معروف
+         * للشركة على الجهاز. `null` بقى آخر حل — لما الجهاز نفسه مش عارف فرعه.
+         */
+        branch_id: (w as { branchId?: string | null }).branchId ?? stampBranch().branchId ?? null,
           created_at: (w.args as Payment).created_at ?? new Date().toISOString(),
         } as Payment).catch(() => undefined);
       }
