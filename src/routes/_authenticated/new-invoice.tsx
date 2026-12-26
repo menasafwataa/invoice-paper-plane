@@ -36,6 +36,7 @@ import {
   priceListsQuery,
   searchInvoicesByNumber,
   savePaidParts,
+  linkFreeLinesToProducts,
 } from "@/lib/data";
 import { ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { reserveInvoiceNumbers } from "@/lib/data";
@@ -1737,7 +1738,7 @@ function NewInvoice() {
         { product_id: null, product_name: name, unit: "قطعة", qty: 1, price: 0, total: 0 },
       ];
     });
-    toast.success(t('سيُضاف "{name}" للأصناف عند حفظ الفاتورة — اكتب السعر', { name }));
+    toast.success(t('هيتعمل صنف "{name}" ويتحفظ مع الفاتورة — اكتب السعر', { name }));
   };
 
   // قايمة أسعار العميل: هي الافتراضي في الفاتورة، وآخر سعر للعميل بيظهر جنب السطر كمرجع.
@@ -3213,12 +3214,18 @@ function NewInvoice() {
       // and the copy on the device needs the cost to show the profit straight away — a free bonus
       // line costs exactly what a sold one does. A line that already carries its cost (an edit, a
       // return) keeps it. A purchase is not frozen: its cost is the price he is paying.
+      /**
+       * **البند الحر بيتحوّل لصنف قبل الحفظ** (٢٦ ديسمبر ٢٠٢٦): الشاشة كانت بتوعد «سيُضاف للأصناف
+       * عند حفظ الفاتورة» ومفيش كود بيعمل كده — فالبند بيتحفظ بلا `product_id`، والمخزون ما بيتحركش،
+       * والتكلفة ما بتتسجلش. دلوقتي الحفظ بيربطه بصنف موجود بنفس الاسم أو بيعمل له كارت.
+       */
+      const linkedItems = await linkFreeLinesToProducts(items).catch(() => items);
       const savedItems = isSale
-        ? items.map((it) => ({
+        ? linkedItems.map((it) => ({
             ...it,
             unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
           }))
-        : items;
+        : linkedItems;
       const methodLabel =
         isSale && method !== "cash" && method !== "credit"
           ? t("طريقة التحصيل: {label}", {

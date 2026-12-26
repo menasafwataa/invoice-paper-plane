@@ -94,6 +94,7 @@ import { EMPTY_SETTINGS } from "./types";
 import { rememberedLock, rememberLock } from "./settings-fallback";
 import { movementRow } from "./stock-movements";
 import { readWrites, writeOrQueue } from "./write-queue";
+import { normalizeArabicName } from "./party-search";
 import { invoicesDelta, savedInvoices, stampDeltaMark } from "./delta-sync";
 import { logBoundaryError } from "./boundary-log";
 import { isLocalOnly, mayPush } from "./local-only";
@@ -3916,6 +3917,60 @@ const newClientId = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0").slice(-12)}`;
+
+/**
+ * **البند الحر بيتحوّل لصنف حقيقي وقت الحفظ** (٢٦ ديسمبر ٢٠٢٦، قياس حي: ٣ بنود من ٣ في فاتورتين
+ * `product_id: null`، والأصناف فاضية — والمخزون ما بيتحركش لأي واحد منهم).
+ *
+ * الشاشة بتقول للمستخدم «سيُضاف "X" للأصناف عند حفظ الفاتورة»، و**مفيش كود كان بيعمل كده**:
+ * البند بيفضل بلا صنف، فلا حركة مخزون ولا تكلفة ولا ربط بتقرير الأصناف.
+ *
+ * القاعدة هنا: الاسم الموجود في الأصناف بيتاخد، والمش موجود بيتعمل له كارت (بسعر البند، تكلفة ٠،
+ * كمية ٠) وبيرتبط بالبند. **ما بيمسّش أي فاتورة قديمة** — بس اللي بيتحفظ من دلوقتي.
+ */
+export async function linkFreeLinesToProducts(items: InvoiceItem[]): Promise<InvoiceItem[]> {
+  const free = items.filter((it) => !it.product_id && String(it.product_name ?? "").trim());
+  if (free.length === 0) return items;
+  const known = ((await readAll("products").catch(() => [])) as Product[]) ?? [];
+  const byName = new Map<string, Product>();
+  for (const p of known) {
+    const key = normalizeArabicName(String(p.name ?? ""));
+    if (key && !byName.has(key)) byName.set(key, p);
+  }
+  const out = items.map((it) => ({ ...it }));
+  for (const it of out) {
+    if (it.product_id || !String(it.product_name ?? "").trim()) continue;
+    const name = String(it.product_name).trim();
+    const key = normalizeArabicName(name);
+    let prod = byName.get(key);
+    if (!prod) {
+      const id = newClientId();
+      const payload = {
+        name,
+        code: null,
+        unit: it.unit || "قطعة",
+        cost_price: 0,
+        sale_price: Number(it.price) || 0,
+        qty: 0,
+        min_qty: 0,
+        unit2_name: null,
+        unit2_factor: null,
+        unit2_price: null,
+        category_id: null,
+      };
+      try {
+        await writeOrQueue({ op: "product", args: { id, payload: payload as never, qtyBefore: null } });
+      } catch (e) {
+        logBoundaryError(e, "linkFreeLinesToProducts");
+        continue;
+      }
+      prod = { id, ...payload, created_at: new Date().toISOString() } as unknown as Product;
+      byName.set(key, prod);
+    }
+    it.product_id = prod.id;
+  }
+  return out;
+}
 
 export async function recordOpeningStock(productId: string, qty: number): Promise<void> {
   const amount = Math.round((Number(qty) || 0) * 1000) / 1000;
