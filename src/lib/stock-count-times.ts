@@ -51,6 +51,24 @@ export function rememberCounts(userId: string | null | undefined, ids: string[],
   }
 }
 
+/**
+ * **يسجّل العدّ ويتأكد إنه اتسجل فعلًا** (٢٦ ديسمبر ٢٠٢٦، vc386).
+ *
+ * القياس: شكوى مينا «اعتماد الجرد رجع على الجرد القديم» (٢١ ديسمبر ١٢:٣١ ص) و«خليت السالب صفر
+ * ورجع بالسالب» (١:٤٧ ص). السبب إن وقت العدّ (`stock-count-at:v1:<user>`) ما كانش بيتسجل في
+ * حالتين: مفيش `userId`، أو `localStorage` رفض. الكمية بتتحفظ والوقت ما بيتسجلش، فالشاشة بعد
+ * الريلود تاخد مسار «مفيش عدّ» في `applySavedStockAfterCounts` وتضيف الحركة كلها تاني.
+ *
+ * الدالة دي بتقرا بعد ما تكتب وترجّع **الأصناف اللي وقتها ما اتسجلش** — الشاشة تقولهم للمستخدم
+ * بصوت عالي بدل ما تعدّي عدّ نص.
+ */
+export function rememberCountsStrict(userId: string | null | undefined, ids: string[], at = Date.now()): string[] {
+  if (!userId || typeof localStorage === "undefined" || ids.length === 0) return [...ids];
+  rememberCounts(userId, ids, at);
+  const saved = countTimesOf(userId);
+  return ids.filter((id) => !saved.has(id));
+}
+
 /** لحظات العدّ كحالة React: الشاشات بتعيد الرسم أول ما يتسجّل عدّ جديد. */
 export function useCountTimes(userId: string | null | undefined): Map<string, number> {
   const v = useSyncExternalStore(

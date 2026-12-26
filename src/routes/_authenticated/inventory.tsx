@@ -18,7 +18,7 @@ import { settleStocktake } from "@/lib/stock-count";
 import { rememberLocalProductQtys } from "@/lib/local-products";
 import { applyCountedQuantities } from "@/lib/count-apply";
 import { qtyText } from "@/lib/stocktake";
-import { rememberCounts } from "@/lib/stock-count-times";
+import { rememberCountsStrict } from "@/lib/stock-count-times";
 import { withDeadline } from "@/lib/offline-errors";
 import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
@@ -251,6 +251,17 @@ function InventoryBody() {
       return;
     }
     traceStocktake("counts", `مدخلات ${Object.keys(counts).length} · تغييرات ${changes.length} · ${changes.slice(0, 3).map((p) => `${p.name}: ${Number(p.qty)}→${counts[p.id]}`).join(" · ")}`);
+    /**
+     * **مفيش عدّ بلا مالك** (٢٦ ديسمبر ٢٠٢٦، vc386): وقت العدّ بيتخزن بمفتاح المستخدم
+     * (`stock-count-at:v1:<user>`). لو المستخدم مش معروف، الكمية هتتحفظ والوقت لأ — وبعد الريلود
+     * الصنف يقع في مسار «مفيش عدّ» والرصيد يرجع للقديم. فالحفظ يرفض بصوت عالي بدل ما يعدّي نص عدّ.
+     */
+    const countUser = storedUserId();
+    if (!countUser) {
+      traceStocktake("counts", "مفيش مستخدم على الجهاز — الجرد مرفوض");
+      toast.error(t("مش قادر أعرّف المستخدم على الجهاز — الجرد مش هيتحفظ. اقفل البرنامج وافتحه تاني وجرّب."));
+      return;
+    }
     setSaving(true);
     // The counted number shows at once: a stocktake is done in a shop, and the shop is where the
     // signal is missing. It goes to the queue when it cannot reach the server, never back at him.
@@ -306,7 +317,7 @@ function InventoryBody() {
       } catch {
         for (const p of changes) failedIds.add(p.id);
       }
-      const uid = storedUserId();
+      const uid = countUser;
       const applied =
         (await withDeadline(
           applyCountedQuantities(
@@ -339,7 +350,25 @@ function InventoryBody() {
       const savedIds = new Set(
         (applied.saved ?? []).map((x) => (typeof x === "string" ? x : ((x as { id?: string })?.id ?? ""))).filter(Boolean),
       );
-      if (uid && savedIds.size > 0) rememberCounts(uid, changes.filter((p) => savedIds.has(p.id)).map((p) => p.id));
+      /**
+       * **وقت العدّ يتسجل مع الحفظ، ويتأكد إنه اتسجل** (٢٦ ديسمبر ٢٠٢٦، vc386).
+       *
+       * كان: `if (uid && savedIds.size > 0) rememberCounts(...)` — لو `uid` فاضي أو التخزين رفض،
+       * الكمية بتتحفظ ووقت العدّ ما بيتسجلش، فبعد الريلود الصنف يقع في مسار «مفيش عدّ» في
+       * `applySavedStockAfterCounts` والحركة تتحسب كلها تاني (شكوى «رجع على الجرد القديم»).
+       * دلوقتي: القراءة بعد الكتابة، واللي ما اتسجلش بيتقال للمستخدم بالاسم.
+       */
+      const countedSavedIds = changes.filter((p) => savedIds.has(p.id)).map((p) => p.id);
+      const countTimesMissed = countedSavedIds.length ? rememberCountsStrict(uid, countedSavedIds) : [];
+      if (countTimesMissed.length > 0) {
+        for (const id of countTimesMissed) failedIds.add(id);
+        traceStocktake("after", `وقت العدّ ما اتسجلش لـ${countTimesMissed.length} صنف`);
+        toast.error(
+          t("العدّ اتحفظ بس وقته ما اتسجلش لـ{n} صنف — الرصيد ممكن يرجع للقديم بعد الريلود. اضغط اعتماد الجرد تاني.", {
+            n: String(countTimesMissed.length),
+          }),
+        );
+      }
       const written = applied.saved.length;
       const after = await withDeadline(readSavedEntryNamed<Product[]>(uid ?? "", "products").catch(() => undefined), 3_000).catch(() => undefined);
       const afterRows = Array.isArray(after?.data) ? after!.data : [];
