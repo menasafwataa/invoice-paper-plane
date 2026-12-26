@@ -976,6 +976,12 @@ function SettingsPageBody() {
     // A change the device could not store is still sent this session; saying so is what keeps
     // «اتحفظ» from being a promise the phone cannot keep after a restart.
     if (!queueSettings(user.id, patch)) toast.warning(t("اللغة اتغيرت، بس الجهاز مش قادر يحفظ التغيير بعد ما تقفل البرنامج — جرّب تاني."));
+    /**
+     * **اللغة على قاعدة الجهاز كمان** (٢٦ ديسمبر ٢٠٢٦): الحفظ الرئيسي في الشاشة بيكتب المرآة
+     * (`mirrorSettingsOnDevice`)، ومسار اللغة كان بيكتب الباتش المعلّق بس. في الوضع المحلي مفيش
+     * سيرفر ياخد الباتش، فاللغة ترجع للأول بعد الريلود زي ما حصل مع العملة.
+     */
+    await mirrorSettingsOnDevice(user.id, patch).catch(() => false);
     void flushSettings(user.id);
     setLangBusy(false);
   };
