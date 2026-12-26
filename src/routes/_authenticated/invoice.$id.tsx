@@ -1137,6 +1137,15 @@ function InvoiceDetail() {
         <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
         <Line label={t("المدفوع:")} value={<Money value={paidTotal} settings={settings} />} valueClass={moneyTone(paidTotal, "text-success")} />
         <Line label={t("الباقي من الفاتورة:")} value={<Money value={bal.remaining} settings={settings} />} valueClass={bal.remaining > 0 ? "text-destructive-deep" : ""} />
+        {/**
+          * **رقمين لعميل واحد مش تناقض** (٢٦ ديسمبر ٢٠٢٦، مينا: «الباقي ٦٠٠ في الفاتورة و٤٠٠ في
+          * الكشف»). «الباقي من الفاتورة» بيعدّ السندات **المربوطة بالفاتورة** (`invoice_id`)،
+          * و«الرصيد بعد الفاتورة» بيعدّ **كل سندات الحساب** — سند قبض مستقل بيقلّل رصيد الحساب وما
+          * بيقلّلش باقي فاتورة معيّنة. السطرين تحت بيقولوا ده بالكلام عشان الرقمين ما يتقروا غلط.
+          */}
+        <p className="-mt-1 text-[11px] leading-relaxed text-muted-foreground">
+          {t("السندات المربوطة بالفاتورة بس. أي سند على الحساب مش مربوط بفاتورة بيظهر في رصيد الحساب تحت.")}
+        </p>
         {Number(bal.overpaid) > 0 && (
           // اللي دفع أكتر من الفاتورة مش باقي سالب: الفلوس الزيادة راحت على الرصيد القديم، وده ظاهر
           // في «الرصيد الحالي» تحت. السطر ده بيقولها بالاسم بدل رقم أحمر بالسالب.
@@ -1146,6 +1155,11 @@ function InvoiceDetail() {
           <span className="font-bold">{t("الرصيد بعد الفاتورة:")}</span>
           <span className="text-lg font-bold text-primary"><Money value={bal.current} settings={settings} /></span>
         </div>
+        <p className="text-[11px] leading-relaxed text-muted-foreground">
+          {t("رصيد الحساب: كل فواتير وسندات {party} — نفس الرقم اللي في كشف الحساب والرئيسية.", {
+            party: purchaseSide ? t("المورد") : t("العميل"),
+          })}
+        </p>
         {/**
           * **السطر ده اتشال** (٢٤ ديسمبر ٢٠٢٦): «الأرقام من نسخة على الجهاز بتاريخ…» كان بيطلع على
           * أرقام **صح** (بعد ما الرصيد بقى من نفس مصدر الكشف)، فبقى يوهم المستخدم إن الورقة قديمة.
