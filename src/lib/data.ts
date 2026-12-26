@@ -1106,6 +1106,32 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
     }
     union.sort((a, b) => (String(a?.created_at ?? "") < String(b?.created_at ?? "") ? 1 : String(a?.created_at ?? "") > String(b?.created_at ?? "") ? -1 : 0));
   }
+  /**
+   * **صف المستند بيكسب على صف القايمة، دايمًا** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc380: فاتورة
+   * `00005` في القايمة **٥٠٠** وفي صف المستند **٦٠٠** — تلات شاشات ورقمين لنفس الفاتورة).
+   *
+   * صف المستند (`invoice:<id>`) بيتكتب مع كل حفظ وكل تعديل، والقوايم كاشات بتتكتب في أوقات تانية.
+   * القراءة كانت بتستخدم صف المستند **بس** لو القوايم فاضية تمامًا، فصف القايمة القديم كان بيحكم
+   * على القايمة والرئيسية والإجماليات. القاعدة: أحدث كتابة تكسب — والمستند هو اللي بيتكتب آخر.
+   */
+  if (uid) {
+    const docs = await readEntriesWithPrefix<Invoice>(uid, "invoice:").catch(() => [] as Invoice[]);
+    if (docs.length > 0) {
+      const byId = new Map<string, Invoice>();
+      for (const row of union) {
+        const id = String(row?.id ?? "");
+        if (id) byId.set(id, row);
+      }
+      for (const doc of docs) {
+        const id = String(doc?.id ?? "");
+        if (!id) continue;
+        byId.set(id, doc);
+      }
+      union.length = 0;
+      union.push(...byId.values());
+      union.sort((a, b) => (String(a?.created_at ?? "") < String(b?.created_at ?? "") ? 1 : String(a?.created_at ?? "") > String(b?.created_at ?? "") ? -1 : 0));
+    }
+  }
   const local = union;
   const rows = Array.isArray(local) ? local : [];
   if (!uid) return rows;
