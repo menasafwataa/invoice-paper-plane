@@ -5847,9 +5847,32 @@ function NewInvoice() {
               </p>
             )}
             {saveBlockerHere && (
-              <p className="rounded-lg border border-destructive/50 bg-destructive/10 p-2 text-xs font-semibold leading-relaxed text-destructive-deep">
-                {t("الحفظ مش هينفع: {reason}", { reason: saveBlockerHere })}
-              </p>
+              <div className="space-y-2">
+                <p className="rounded-lg border border-destructive/50 bg-destructive/10 p-2 text-xs font-semibold leading-relaxed text-destructive-deep">
+                  {t("الحفظ مش هينفع: {reason}", { reason: saveBlockerHere })}
+                </p>
+                {/**
+                 * **الزرار جوّه النافذة** (٢٦ ديسمبر ٢٠٢٦): التحذير كان بيقول «اختار بيع سريع بدون
+                 * عميل»، والزرار اللي بيعمل كده **برّه النافذة** — فالمستخدم يقف قدام تحذير بلا
+                 * مخرج وهو شايف زرار «حفظ» مقفول. نفس اللي الزرار اللي برّه بيعمله بالحرف: عرض بس،
+                 * مفيش أي لمسة على الإجمالي ولا الخصم ولا الباقي.
+                 */}
+                {!noParty && (
+                  <Button
+                    size="chip"
+                    variant="chip"
+                    onClick={() => {
+                      setNoParty(true);
+                      setSaleKind("cash");
+                      setMethod("cash");
+                      setPartyId(null);
+                      setPartyName("");
+                    }}
+                  >
+                    {isPurchase ? t("شراء بدون مورد") : t("بيع سريع بدون عميل")}
+                  </Button>
+                )}
+              </div>
             )}
             <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-background pt-2">
               <Button className="gbtn h-11" onClick={save} disabled={saving || !!saveBlockerHere}>
