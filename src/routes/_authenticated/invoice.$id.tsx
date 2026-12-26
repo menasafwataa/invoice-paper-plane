@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { noteScreenCost } from "@/lib/screen-cost";
+import { mergeById } from "@/lib/party-merge";
 import { traceEnabled } from "@/lib/order-done";
 import { FileDown, HandCoins, MessageCircle, Pencil, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
@@ -309,12 +310,14 @@ function InvoiceDetail() {
   const devicePartyInvoices = invoice?.party_id
     ? (companyInvoices ?? []).filter((i) => i.party_id === invoice.party_id)
     : [];
-  const partyInvoices = [
-    ...(isLocal && localInvoice ? [localInvoice] : []),
-    ...(partyInvoicesRead.data ?? []),
-    ...devicePartyInvoices,
-    ...queuedParty,
-  ].filter((inv, i, all) => all.findIndex((x) => x.id === inv.id) === i);
+  // **دمج مرة واحدة بخريطة** (٢٧ ديسمبر ٢٠٢٦): `findIndex` لكل عنصر كان O(n²) على قايمة ممكن
+  // تبقى آلاف. `mergeById` بتحافظ على «أول ظهور» بالحرف، فالحساب ما بيتغيّرش.
+  const partyInvoices = mergeById(
+    isLocal && localInvoice ? [localInvoice] : [],
+    partyInvoicesRead.data ?? [],
+    devicePartyInvoices,
+    queuedParty,
+  );
   const paymentsRead = useQuery({ ...paymentsQuery(), enabled: !device });
   const devicePayments = useLocalRows<Payment>("payments", device);
   // This party's own receipts: the paper's «حساب سابق» needs his vouchers, not every voucher in the
