@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { noteMirrorRead } from "./freeze-probe";
 import { storedUserId } from "./auth-session";
-import { lastUserId, readOfflineEntry } from "./offline-cache";
+import { invoiceItemsFromDocuments, lastUserId, readOfflineEntry } from "./offline-cache";
 import { readQueue } from "./offline-queue";
 import { readWrites } from "./write-queue";
 import { devicePartyBalances } from "./party-balances";
@@ -324,7 +324,18 @@ export function useDeviceInvoiceLines(): InvoiceItem[] {
     queryKey: ["read_all", "invoice_items"],
     queryFn: async () => {
       const saved = await readOfflineEntry<InvoiceItem[]>("invoice_items").catch(() => undefined);
-      return Array.isArray(saved) ? saved : [];
+      if (Array.isArray(saved) && saved.length > 0) return saved;
+      /**
+       * **البنود من صفوف المستندات** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc373: فاتورة ١ قطعة تعديلها لـ٣
+       * حرّك الفلوس وساب المخزون ٤٩ — المفروض ٤٧). قايمة `invoice_items` مفيش كود إنتاجي بيكتبها في
+       * الوضع المحلي: الحفظ بيكتب البنود جوّه صف الفاتورة (`invoice:<id>`). فالهوك ده كان بيرجّع
+       * قايمة فاضية، وكل حساب مخزون مبني عليه (`documentStockMap`) كان بيدّي **صفر حركة** — البيع
+       * والشراء والتعديل كلهم ما بيحركوش الرصيد على الشاشة.
+       */
+      const uid = (await lastUserId().catch(() => null)) ?? storedUserId() ?? "";
+      if (!uid) return [];
+      const fromDocs = await invoiceItemsFromDocuments(uid).catch(() => []);
+      return fromDocs as unknown as InvoiceItem[];
     },
     staleTime: 30_000,
   });
