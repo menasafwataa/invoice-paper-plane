@@ -6,7 +6,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ChevronLeft, HandCoins, MessageCircle, Pencil, Printer, Share2, Trash2 } from "lucide-react";
+import { ChevronLeft, HandCoins, MessageCircle, Pencil, Plus, Printer, Share2, Trash2 } from "lucide-react";
 import { useDenied } from "@/components/app/NotAllowed";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { statementInvoicesFor } from "@/lib/statement-docs";
@@ -22,7 +22,8 @@ import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
 import { isNotLoaded } from "@/lib/offline-cache";
 import { writeOrQueue } from "@/lib/write-queue";
 import { printDoc, printDocPages } from "@/lib/print-doc";
-import { openWhatsapp, reportHtml, sharePdf, voucherHtml, logoSrc } from "@/lib/share";
+import { buildPdfFile, openWhatsapp, reportHtml, sharePdf, voucherHtml, logoSrc } from "@/lib/share";
+import { shareFileToPhone } from "@/lib/share-file";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { VoucherEditDialog } from "@/components/app/VoucherEditDialog";
 import { PeriodPicker, newPeriod, periodLabel, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
@@ -340,18 +341,47 @@ function PaymentsPageBody() {
 
   // One voucher as a PDF through the phone's own share sheet: WhatsApp or any app, any contact.
   // The paper is the same voucherHtml the printer gets, so the file matches what he already sends.
-  const shareVoucher = async (parts: Payment[]) => {
+  /**
+   * **السند بيتبعت كمرفق** (٢٦ ديسمبر ٢٠٢٦). القياس على vc370: «مشاركة السند» بتنزّل ملف واحد،
+   * ومفيش مسار بيوصّل الملف لواتساب — الرسالة بتوصل فاضية من المرفق. الاتنين بقوا على
+   * `shareFileToPhone`: جسر التطبيق في الـAPK، وقايمة المشاركة بالملف في المتصفح، وتنزيل + رسالة
+   * صريحة لو الجهاز مش بيدعم مشاركة ملفات.
+   */
+  const voucherPdf = async (parts: Payment[]) => {
     const p = parts[0]!;
     const party = (p.party_type === "customer" ? customers : suppliers).find((x) => x.id === p.party_id);
     const name = p.party_name || party?.name || t("بدون عميل");
+    const balanceAfter = await voucherBalance(parts);
+    return buildPdfFile(
+      voucherHtml(settings, withNumber(parts, voucherNumberOf(voucherNumbers, p.id)), name, balanceAfter, paperParts(parts)),
+      `${directionOf(p) === "in" ? t("سند قبض") : t("سند صرف")}-${name}.pdf`,
+    );
+  };
+
+  const shareVoucher = async (parts: Payment[]) => {
+    const p = parts[0]!;
     setSharing(p.id);
     try {
-      const balanceAfter = await voucherBalance(parts);
-      const { result } = await sharePdf(
-        voucherHtml(settings, withNumber(parts, voucherNumberOf(voucherNumbers, p.id)), name, balanceAfter, paperParts(parts)),
-        `${directionOf(p) === "in" ? t("سند قبض") : t("سند صرف")}-${name}.pdf`,
-      );
+      const result = await shareFileToPhone(await voucherPdf(parts));
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+      else if (result === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
+      else if (result === "failed") toast.error(t("تعذر فتح المشاركة — جرّب تاني"));
+    } catch {
+      toast.error(t("تعذر تجهيز السند للمشاركة — جرّب تاني"));
+    } finally {
+      setSharing(null);
+    }
+  };
+
+  /** نفس السند، بس للمحادثة: الملف نفسه هو اللي بيتبعت مش نص بس. */
+  const whatsappVoucher = async (parts: Payment[]) => {
+    const p = parts[0]!;
+    setSharing(p.id);
+    try {
+      const result = await shareFileToPhone(await voucherPdf(parts));
+      if (result === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
+      else if (result === "downloaded") toast(t("الملف اتحمّل على الجهاز — لازم تبعته بإيدك في المحادثة"), { duration: 30_000 });
+      else if (result === "failed") toast.error(t("تعذر فتح المشاركة — جرّب تاني"));
     } catch {
       toast.error(t("تعذر تجهيز السند للمشاركة — جرّب تاني"));
     } finally {
@@ -475,6 +505,15 @@ function PaymentsPageBody() {
           onClick={() => void shareVoucher(parts)}
         >
           <Share2 className="size-4" />
+        </button>
+        <button
+          type="button"
+          aria-label={t("السند على واتساب")}
+          className="p-1 text-primary disabled:opacity-50"
+          disabled={sharing === p.id}
+          onClick={() => void whatsappVoucher(parts)}
+        >
+          <MessageCircle className="size-4" />
         </button>
         {split ? null : (
           <>
@@ -608,7 +647,28 @@ function PaymentsPageBody() {
                 </Link>
               ))}
             {(picker === "suppliers" ? suppliers : customers).length === 0 && (
-              <p className="py-3 text-center text-xs text-muted-foreground">{t("مفيش أسماء محفوظة على الجهاز بعد")}</p>
+              /**
+               * **سند قبض على جهاز فيه صفر عملاء: خطوة واحدة، مش طريق مسدود** (٢٦ ديسمبر ٢٠٢٦).
+               * الشاشة كانت بتقول «مفيش أسماء محفوظة على الجهاز بعد» وخلاص — مفيش زرار، ومفيش
+               * كلام يقول إن الحل هو عميل جديد. دلوقتي بتقول السبب والخطوة اللي بعدها، والزرار
+               * بيفتح شاشة العملاء **وفورم العميل مفتوح** (`?new=1`)، والسند يتحفظ على حسابه بعدها.
+               */
+              <div className="space-y-2 py-3 text-center">
+                <p className="text-xs text-muted-foreground">
+                  {picker === "suppliers"
+                    ? t("مفيش موردين على الجهاز لسه — اعمل مورد الأول، وبعدها سند الصرف يتحفظ على حسابه.")
+                    : t("مفيش عملاء على الجهاز لسه — اعمل عميل الأول، وبعدها سند القبض يتحفظ على حسابه.")}
+                </p>
+                <Button asChild size="sm" className="gap-1">
+                  <Link
+                    to="/parties"
+                    search={{ kind: picker === "suppliers" ? "suppliers" : "customers", new: true }}
+                    onClick={() => setPicker(null)}
+                  >
+                    <Plus /> {picker === "suppliers" ? t("أضف مورد") : t("أضف عميل")}
+                  </Link>
+                </Button>
+              </div>
             )}
           </div>
         </DialogContent>

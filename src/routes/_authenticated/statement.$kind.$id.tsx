@@ -25,6 +25,7 @@ import { statementInvoicesFor, statementPaymentsFor } from "@/lib/statement-docs
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { statementPdfFile } from "@/lib/statement-pdf";
 import { balanceSide, buildPdfFile, sideAmount, openWhatsapp, shareOrDownloadFile, sharePdf, sharePdfPages, statementHtml, statementPagesHtml, voucherHtml } from "@/lib/share";
+import { shareFileToPhone } from "@/lib/share-file";
 import { voucherNumberFor } from "@/lib/voucher-numbers";
 import { activeCompanyId } from "@/lib/scope";
 import { printDoc, printDocPages } from "@/lib/print-doc";
@@ -494,13 +495,36 @@ function StatementBody() {
 
   // Nothing is sent silently: this opens the customer's own chat, or the phone's share sheet.
   // One voucher as a PDF through the phone's share sheet, same paper the printer gets.
+  /**
+   * **السند بيتبعت كمرفق** (٢٦ ديسمبر ٢٠٢٦). القياس على vc370: «مشاركة السند» بتنزّل ملف واحد
+   * ومفيش أي مسار بيوصّل الملف لواتساب. دلوقتي في زرارين: «مشاركة السند» (نفس اللي كان) و«السند
+   * على واتساب» اللي بيمشي على `shareFileToPhone` — الجسر في الـAPK، وقايمة المشاركة بالملف في
+   * المتصفح، وتنزيل + رسالة صريحة لو الجهاز مش بيدعم مشاركة ملفات.
+   */
+  const voucherFile = async (payment: Payment, balanceAfter: number) =>
+    buildPdfFile(
+      voucherHtml(settings, printableVoucher(payment), party.name, balanceAfter, paperParts(payment)),
+      `${directionOf(payment) === "in" ? t("سند قبض") : t("سند صرف")}-${party.name}.pdf`,
+    );
+
   const shareVoucherPdf = async (payment: Payment, balanceAfter: number) => {
     try {
-      const { result } = await sharePdf(
-        voucherHtml(settings, printableVoucher(payment), party.name, balanceAfter, paperParts(payment)),
-        `${directionOf(payment) === "in" ? t("سند قبض") : t("سند صرف")}-${party.name}.pdf`,
-      );
+      const result = await shareFileToPhone(await voucherFile(payment, balanceAfter));
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
+      else if (result === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
+      else if (result === "failed") toast.error(t("تعذر فتح المشاركة — جرّب تاني"));
+    } catch {
+      toast.error(t("تعذر تجهيز السند للمشاركة — جرّب تاني"));
+    }
+  };
+
+  const whatsappVoucher = async (payment: Payment, balanceAfter: number) => {
+    try {
+      const result = await shareFileToPhone(await voucherFile(payment, balanceAfter));
+      if (result === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
+      else if (result === "downloaded")
+        toast(t("الملف اتحمّل على الجهاز — لازم تبعته بإيدك في المحادثة"), { duration: 30_000 });
+      else if (result === "failed") toast.error(t("تعذر فتح المشاركة — جرّب تاني"));
     } catch {
       toast.error(t("تعذر تجهيز السند للمشاركة — جرّب تاني"));
     }
@@ -515,7 +539,8 @@ function StatementBody() {
     setWaBusy(true);
     try {
       const pdfFile = await statementFile();
-      const shared = await shareOrDownloadFile(pdfFile);
+      // الملف نفسه بيتبعت (جسر التطبيق أو قايمة المشاركة)، مش تنزيل وبعدها رسالة فاضية.
+      const shared = await shareFileToPhone(pdfFile);
       /**
        * **الزرار ما ينقّلش الصفحة** (٢٥ ديسمبر ٢٠٢٦، P0: فتح `wa.me` من جوه الزرار كان بيعمل reload
        * وبيضيّع المستندات المحلية). الملف الأول، والمحادثة بتتفتح بدوسة من المستخدم على زرار في
@@ -523,7 +548,7 @@ function StatementBody() {
        */
       if (shared === "shared") toast.success(t("اختار واتساب من قائمة المشاركة"));
       else if (shared === "downloaded")
-        toast.success(t("الملف اتحمّل على الجهاز — اربطه في المحادثة"), {
+        toast(t("الملف اتحمّل على الجهاز — لازم تبعته بإيدك في المحادثة"), {
           duration: 30_000,
           action: { label: t("افتح واتساب"), onClick: () => openWhatsapp(text(), party.phone, settings.whatsapp_country_code) },
         });
@@ -1032,6 +1057,9 @@ function StatementBody() {
                     </button>
                     <button type="button" aria-label={t("مشاركة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void shareVoucherPdf(payment, r.balance); }}>
                       <Share2 className="size-4" />
+                    </button>
+                    <button type="button" aria-label={t("السند على واتساب")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void whatsappVoucher(payment, r.balance); }}>
+                      <MessageCircle className="size-4" />
                     </button>
                   </div>
                 )}

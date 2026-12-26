@@ -174,6 +174,13 @@ function ExpensesPageBody() {
     setEditing(null);
     setDesc("");
     setAmount(0);
+    /**
+     * **«اكتب المبلغ الأول» ما تفضلش مكتوبة** (٢٦ ديسمبر ٢٠٢٦، قياس على vc368: بعد إضافة مصروف
+     * ٥٠ الشاشة بتفضل تقول «اكتب المبلغ الأول» تحت الفورم الفاضي — `amount` بيترجّع صفر و
+     * `amountTouched` بيفضل true، فالشرط `touched && !(amount>0)` يفضل صحيح للأبد).
+     * التصفير بيرجّع الفورم لحالته الأولى: مفيش تحذير قبل أي لمس.
+     */
+    setAmountTouched(false);
     setCategory("عام");
     setReceipt(null);
     if (fileRef.current) fileRef.current.value = "";
