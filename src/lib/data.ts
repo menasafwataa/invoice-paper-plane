@@ -2004,7 +2004,28 @@ export function attachLinesToInvoices(headers: Invoice[], items: InvoiceItem[], 
 async function invoicesWithLinesFromDevice(fromIso: string | null): Promise<Invoice[]> {
   // بنقرا بنفس الطريقة اللي شاشة الفواتير بتقرا بيها قايمتها — نفس المخزن، نفس المفتاح.
   const [headers, items] = await Promise.all([readSavedList<Invoice>("invoices"), readSavedList<InvoiceItem>("invoice_items")]);
-  return attachLinesToInvoices(headers ?? [], items ?? [], fromIso);
+  const attached = attachLinesToInvoices(headers ?? [], items ?? [], fromIso);
+  /**
+   * **قايمة `invoice_items` مفيش حد بيكتبها في الوضع المحلي** (٢٦ ديسمبر ٢٠٢٦، قياس حيّ على vc371:
+   * القايمة فيها ٣ فواتير بـ٧٥٠ ج.م والتقرير «0 فاتورة بيع»، و`/uncosted` «0 بند»). الحفظ بيكتب
+   * المستند نفسه (`invoice:<id>`) والميرور، مش القايمة دي — فالتقرير كان بيسأل عن مفتاح فاضي دايمًا.
+   * القاعدة: القارئ يقرا من اللي الكاتب بيكتب فيه. بنكمّل من صفوف المستندات، وبناخد البنود من
+   * `invoice_items` اللي جوّه الصف لو موجودة.
+   */
+  if ((items ?? []).length > 0) return attached;
+  const uid = storedUserId() ?? "";
+  if (!uid) return attached;
+  const docs = await readEntriesWithPrefix<Invoice>(uid, "invoice:").catch(() => [] as Invoice[]);
+  if (docs.length === 0) return attached;
+  const lines: InvoiceItem[] = [];
+  for (const doc of docs) {
+    const its = (doc as unknown as { invoice_items?: InvoiceItem[] }).invoice_items;
+    if (Array.isArray(its)) lines.push(...its);
+  }
+  if (lines.length === 0) return attached;
+  const have = new Set((headers ?? []).map((h) => h.id));
+  const extra = docs.filter((d) => d && d.id && !have.has(d.id));
+  return attachLinesToInvoices([...(headers ?? []), ...extra], lines, fromIso);
 }
 
 export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
