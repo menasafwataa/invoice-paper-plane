@@ -20,7 +20,6 @@ import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 import { storedUserId } from "./auth-session";
 import { mayPush } from "./local-only";
 import { markPaymentSyncFailed, markPaymentSynced, rememberLocalPayment } from "./local-payments";
-import { rememberLocalProductQtysLoose } from "./local-products";
 import { movementRow } from "./stock-movements";
 import { cairoDay } from "./cairo-time";
 import { currentUserId } from "./session";
@@ -798,32 +797,12 @@ export async function writeOrQueueAll(writes: Array<WriteOp & { clientId?: strin
     const have = new Set(list.map((r) => r.clientId));
     const fresh: QueuedWrite[] = [];
     const stamp = stampBranch();
-    /**
-     * **الجرد المتطبّق مش داخل الطابور** (٢٧ ديسمبر ٢٠٢٦): الجرد بيتحفظ على **ميرور الأصناف**،
-     * والصف كان بيفضل في `owrites-v1` للأبد لأن مفيش كاتب محلي بيعلّمه `applied` — فالعدّاد ما
-     * يوصلش صفر، وحارس `dropWrite` (اللي بيمنع مسح صف مش مرفوع) بيمنع تنضيفه كمان. هنا بنكتب
-     * الكميات المعدودة مرة واحدة (دفعة واحدة، مش صنف صنف) وبنحط الصفوف اللي رجعت مقروءة بره
-     * الطابور. اللي ما اتكتبش (كمية سالبة أو كتابة فشلت) بيفضل في الطابور زي الأول.
-     */
-    const counted = new Map<string, number>();
-    for (const w of writes) if (w.op === "stock_count") counted.set(String(w.args.id), Number(w.args.qty));
-    const countedSaved = counted.size
-      ? await rememberLocalProductQtysLoose(uidBatch, counted).then(
-          (o) => new Set(o.saved.map(String)),
-          () => new Set<string>(),
-        )
-      : new Set<string>();
-    let countedApplied = 0;
     for (let index = 0; index < writes.length; index += 1) {
       const w = writes[index];
       if (!w) continue;
       const clientId = w.clientId ?? newId();
       if (have.has(clientId)) continue;
       have.add(clientId);
-      if (w.op === "stock_count" && countedSaved.has(String(w.args.id))) {
-        countedApplied += 1;
-        continue;
-      }
       // السند بيتكتب على الجهاز الأول زي المسار الفردي: الشاشات بتقراه من هناك.
       if (w.op === "payment") {
         await rememberLocalPayment(uidBatch, {
@@ -853,7 +832,7 @@ export async function writeOrQueueAll(writes: Array<WriteOp & { clientId?: strin
       throw new Error("storage full: the moves are not on the device");
     }
     if (fresh.length > 0 && typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
-    return { saved: countedApplied, queued: fresh.length };
+    return { saved: 0, queued: fresh.length };
   }
   const uid = storedUserId();
   if (!uid) throw new Error("no signed-in user: the moves are not on the device");
@@ -926,16 +905,6 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
       appliedLocally = await applyLocalProduct(uidLocal, { clientId: localId, createdAt: Date.now(), args: w.args });
     } else if (uidLocal && w.op === "party") {
       appliedLocally = await applyLocalParty(uidLocal, { clientId: localId, createdAt: Date.now(), args: w.args });
-    } else if (uidLocal && w.op === "stock_count") {
-      /**
-       * نفس قاعدة الدفعة: الكمية المعدودة بتتكتب على ميرور الأصناف، ولو رجعت مقروءة الصف
-       * «متطبّق» وما يدخلش الطابور (٢٧ ديسمبر ٢٠٢٦).
-       */
-      const args = w.args as { id: string; qty: number };
-      const outcome = await rememberLocalProductQtysLoose(uidLocal, new Map([[String(args.id), Number(args.qty)]])).catch(
-        () => undefined,
-      );
-      appliedLocally = !!outcome && outcome.saved.map(String).includes(String(args.id)) && outcome.rejected.length === 0;
     } else if (uidLocal && w.op === "payment") {
       await rememberLocalPayment(uidLocal, {
         ...(w.args as unknown as Payment),
