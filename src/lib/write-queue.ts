@@ -159,6 +159,12 @@ export type QueuedWrite = WriteOp & {
    * النسخة الاحتياطية تشيلها، وما بتتحسبش في «لسه ما اتبعتتش»، وما بيترميش لها بانر رفض.
    */
   local?: boolean;
+  /**
+   * **الصف اتطبّق على مخزن الجهاز** (٢٦ ديسمبر ٢٠٢٦): الفرق بين «متحفظ على الجهاز بس» (محتاج يتبعت
+   * لما يبقى فيه سيرفر) و«متحفظ ومتطبّق» (الشاشات بتحسبه خلاص — إرساله تاني = حركة مكررة ورصيد
+   * مضاعف). `clearLocalFlags` بتشيل علامة `local` من الأول بس، والتاني بيتشال من الطابور.
+   */
+  applied?: boolean;
   /** The branch it was made in; sent in this branch whichever is active by then. */
   branchId?: string;
   /** الشركة اللي الحركة اتعملت فيها — بتتبعت عليها مهما كانت الشركة النشطة وقت الإرسال. */
@@ -680,8 +686,23 @@ export function clearLocalFlags(userId: string): number {
   const list = readWrites(userId);
   const local = list.filter((w) => w.local);
   if (!local.length) return 0;
-  writeAll(userId, list.map((w) => (w.local ? ({ ...w, local: false } as QueuedWrite) : w)));
-  return local.length;
+  /**
+   * **المتطبّق بيتشال، والمش متطبّق بس هو اللي يتبعت** (٢٦ ديسمبر ٢٠٢٦، قرار الوالد).
+   *
+   * كان كل صف محلي بيتشال منه العلم فيتبعت — بما فيهم صفوف **اتحسبت على الجهاز خلاص** (السند اللي
+   * اتكتب في مخزن الشاشات). لو الشركة بقى فيها مندوب تاني، الحركة تتبعت بعد ما اتحسبت ⇒ سند/فاتورة
+   * مكررة والرصيد والمخزون يتضاعفوا. دلوقتي: `applied` ⇒ الصف يتشال من الطابور؛ غير كده ⇒ العلم
+   * يتشال ويتبعت زي الأول.
+   */
+  const applied = local.filter((w) => w.applied);
+  const sendable = local.filter((w) => !w.applied);
+  writeAll(
+    userId,
+    list
+      .filter((w) => !w.applied)
+      .map((w) => (w.local ? ({ ...w, local: false } as QueuedWrite) : w)),
+  );
+  return sendable.length + applied.length;
 }
 
 export async function writeOrQueueAll(writes: Array<WriteOp & { clientId?: string }>): Promise<{ saved: number; queued: number }> {
@@ -793,6 +814,8 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
      * التخزين فورًا، والحفظ ما بيستناش حاجة.
      */
     const uidLocal = storedUserId();
+    /** السند اللي اتكتب في مخزن الشاشات فعلًا — الصف بتاعه ما يتبعتش تاني. */
+    let appliedLocally = false;
     // نفس اللي بيعمله المسار العادي: السند بيتكتب في مخزن الجهاز اللي شاشاته بتقرا منه.
     if (uidLocal && w.op === "payment") {
       await rememberLocalPayment(uidLocal, {
@@ -802,7 +825,12 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
         // **اليوم اللي مينا اختاره للسند بيفضل** (٢٢ ديسمبر ٢٠٢٦): كان بيتكتب «النهاردة» دايمًا،
         // فسند بتاريخ قديم كان بيتحفظ بتاريخ تاني على الجهاز وبيبان في كشف الحساب في يوم غلط.
         created_at: (w.args as Payment).created_at ?? new Date().toISOString(),
-      } as Payment).catch(() => undefined);
+      } as Payment).then(
+        () => {
+          appliedLocally = true;
+        },
+        () => undefined,
+      );
     }
     // **مفيش مستخدم ⇒ مفيش حفظ**: الرجوع بـ«saved» من غير ما نكتب حاجة هو ضياع شغل بثقة زائفة.
     if (!uidLocal) throw new Error("no signed-in user: the move is not on the device");
@@ -810,7 +838,7 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
     if (uidLocal) {
       const parked = writeAll(uidLocal, [
         ...readWrites(uidLocal),
-        { ...w, qid: `L-${Date.now().toString(36)}-${localId.slice(0, 4)}`, clientId: localId, createdAt: Date.now(), attempts: 0, local: true, ...stampBranch() } as QueuedWrite,
+        { ...w, qid: `L-${Date.now().toString(36)}-${localId.slice(0, 4)}`, clientId: localId, createdAt: Date.now(), attempts: 0, local: true, ...(appliedLocally ? { applied: true } : {}), ...stampBranch() } as QueuedWrite,
       ]);
       if (!parked) throw new Error("storage full: the move is not on the device");
     }
