@@ -3,7 +3,7 @@ import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { shopName } from "@/lib/share";
 import { useIsFetching, useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { settleWithin } from "@/lib/prefetch";
 import { useOrdersSeen } from "@/lib/orders-seen";
 import {
@@ -34,6 +34,7 @@ import {
   Wallet,
   Warehouse as WarehouseIcon,
   Zap,
+  MoreHorizontal,
 } from "lucide-react";
 import {
   chequesQuery,
@@ -250,6 +251,8 @@ const ACTIONS = [
 ] as const;
 
 function Home() {
+  // «المزيد» في الإجراءات السريعة: الستة الأساسيين ظاهرين، والباقي بدوسة (٢٦ ديسمبر ٢٠٢٦).
+  const [actionsExpanded, setActionsExpanded] = useState(false);
   // النداء ده محلي (ملخص الرئيسية كله من مستندات الجهاز)، وبيتنادى عشان خطوة التنزيل تفضل زي ما هي.
   const summaryQ = useQuery(homeSummaryQuery());
   // أحدث الفواتير من نفس المصدر اللي شاشة الفواتير وكشف الحساب بيقروا منه: المحلي واللي لسه ما
@@ -485,8 +488,10 @@ function Home() {
           بيشرح إنه للشركة كلها لازم يبقى قبله — قبل كده كان تحت الكروت، فاللي بيشوف ١٥٠٠ ما كانش
           بيعرف إنها كل الفروع غير لما ينزل لتحت. الأرقام نفسها ما اتغيّرتش. */}
       {branchView.multi && (
-        <p className="mb-2.5 rounded-xl border border-border bg-muted p-2.5 text-xs font-semibold text-muted-foreground">
-          {t("أرقام الرئيسية (المبيعات والأرصدة) للشركة كلها، مش لفرع واحد. آخر الفواتير تحت للفرع الحالي. للأرقام بالفرع افتح التقارير.")}
+        {/* **سطر واحد صغير** (٢٦ ديسمبر ٢٠٢٦): الصندوق الطويل كان بياخد نظر من الأرقام. نفس المعنى
+            في سطر، والتفصيل الكامل في شاشة التقارير. */}
+        <p className="mb-3 text-[11px] font-medium leading-tight text-muted-foreground">
+          {t("أرقام الشركة كلها · آخر الفواتير للفرع الحالي")}
         </p>
       )}
 
@@ -631,9 +636,11 @@ function Home() {
       {/* دورة التنزيل (٣٠ خطوة) مش موجودة في الوضع المحلي: مفيش سيرفر ينزّل منه. */}
       {!isLocalOnly() && <OfflineReadyCard />}
 
-      <h2 className="mt-6 mb-2.5 text-base font-bold">{t("الإجراءات السريعة")}</h2>
-      <div className="grid grid-cols-3 gap-2.5">
-        {actions.map((a) => {
+      <h2 className="mt-7 mb-3 text-base font-bold">{t("الإجراءات السريعة")}</h2>
+      {/* **٦ أزرار وبعدهم «المزيد»** (٢٦ ديسمبر ٢٠٢٦): ٩ أزرار في ٣ صفوف كانت بتزحم الرئيسية وتخفي
+          الأرقام. الستة الأساسية دايمًا ظاهرة، والباقي بدوسة واحدة — نفس الأزرار، مش شاشة جديدة. */}
+      <div className="grid grid-cols-3 gap-3">
+        {actions.slice(0, actionsExpanded ? actions.length : 6).map((a) => {
           const body = (
             <>
               <span
@@ -673,6 +680,21 @@ function Home() {
             </Link>
           );
         })}
+        {actions.length > 6 && !actionsExpanded && (
+          <button
+            type="button"
+            onClick={() => setActionsExpanded(true)}
+            className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-secondary/60 p-2.5 text-center transition-transform active:scale-95"
+          >
+            <span className="mb-1.5 grid size-11 place-items-center rounded-xl bg-secondary text-foreground">
+              <MoreHorizontal className="size-5" />
+            </span>
+            <span className="text-xs font-semibold leading-tight">{t("المزيد")}</span>
+            <span className="mt-0.5 text-[10px] leading-tight text-muted-foreground">
+              {t("{n} إجراء تاني", { n: String(actions.length - 6) })}
+            </span>
+          </button>
+        )}
       </div>
 
       <div className="mt-6 mb-2.5 flex items-center justify-between">
@@ -743,8 +765,10 @@ function Tile({
 }) {
   return (
     <>
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 text-xl font-bold">
+      {/* **الرقم هو البطل** (٢٦ ديسمبر ٢٠٢٦): العنوان صغير وخفيف، والمبلغ كبير وثقيل — الفرق بين
+          الرقم والكلام يبان من أول نظرة. نفس المكوّن بيستخدمه كارت المبيعات والمستحقات. */}
+      <p className="text-[11px] font-medium tracking-wide text-muted-foreground">{label}</p>
+      <p className="mt-1.5 text-[28px] font-extrabold leading-none tracking-tight">
         {typeof value === "string" ? value : <Money value={value} settings={settings} after={after || undefined} />}
       </p>
       {note ? (

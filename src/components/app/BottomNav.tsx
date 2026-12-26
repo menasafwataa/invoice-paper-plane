@@ -70,10 +70,17 @@ export function BottomNav() {
                */
               search={{}}
               activeOptions={{ exact: tab.to === "/" }}
-              className="flex flex-col items-center gap-0.5 pt-2 pb-1 text-[11px] text-muted-foreground data-[status=active]:font-semibold data-[status=active]:text-primary"
+              className="group relative flex flex-col items-center gap-1 pt-2 pb-1.5 text-[11px] text-muted-foreground data-[status=active]:font-semibold data-[status=active]:text-primary"
             >
-              <tab.icon className="size-5" />
+              {/* **أيقونة خط رفيع**: الوزن ١٫٧٥ مش التخين الافتراضي، فالشريط يبان أهدى — والعنصر
+                  النشط بس هو اللي بلون (٢٦ ديسمبر ٢٠٢٦). */}
+              <tab.icon className="size-[22px]" strokeWidth={1.75} />
               <span className="max-w-full truncate px-0.5">{t(tab.label)}</span>
+              {/* نقطة صغيرة تحت العنصر النشط — علامة مكان، مش لون زيادة */}
+              <span
+                aria-hidden
+                className="absolute bottom-0 size-1 rounded-full bg-primary opacity-0 transition-opacity group-data-[status=active]:opacity-100"
+              />
             </Link>
           </li>
         ))}

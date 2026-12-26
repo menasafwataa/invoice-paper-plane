@@ -227,6 +227,21 @@ const WARMED_KEY = "mandoob-warm:v2";
  * available, or where it is optimistically wrong, the heavy steps are still kept off the startup
  * run and wait for a better moment instead of competing with the screen he is on.
  */
+/**
+ * مرة واحدة في الجلسة: `sessionStorage` بيفضل مع التنقل وبيتصفّر لما البرنامج يتقفل ويتفتح.
+ * لو التخزين مقفول، بنسمح بالرسالة (أحسن من إنها تختفي خالص).
+ */
+function noticeOnceThisSession(): boolean {
+  try {
+    if (typeof sessionStorage === "undefined") return true;
+    if (sessionStorage.getItem("warm-notice-v1")) return false;
+    sessionStorage.setItem("warm-notice-v1", "1");
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 export function isSlowLink(): boolean {
   if (typeof navigator === "undefined") return false;
   const c = (navigator as unknown as {
@@ -909,7 +924,10 @@ export async function startWarmUp(
         list: failedSteps.map((f) => `الخطوة ${f.n} من ${WARM_STEPS.length} — ${f.label}`).join("، "),
       }),
     );
-  // **ثانيتين مش ٤** (٢٦ ديسمبر ٢٠٢٦): التوست كان بيقعد فوق شريط الأزرار في شاشة الفاتورة ويغطي
-  // زرار «دفع». مكانه زي ما هو (تحت الهيدر بقرار ٢٣ ديسمبر)، والمدة اتقصرت.
-  else toast(t("البيانات لسه بتنزل في الخلفية — تقدر تكمل عادي."), { duration: 2000 });
+  /**
+   * **رسالة التنزيل مرة واحدة في الجلسة** (٢٦ ديسمبر ٢٠٢٦): كانت بتطلع مع كل شاشة (الصور بتورّيها
+   * فوق المحتوى في كل صفحة) — يعني بانر ثابت مش توست. دلوقتي: مرة واحدة، ٣ ثواني، وبعدها ما ترجعش
+   * في نفس الجلسة.
+   */
+  else if (noticeOnceThisSession()) toast(t("البيانات لسه بتنزل في الخلفية — تقدر تكمل عادي."), { duration: 3000 });
 }
