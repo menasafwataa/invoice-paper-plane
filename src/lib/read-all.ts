@@ -129,7 +129,15 @@ function queuedDeletes(user: string | null | undefined, ops: readonly string[]):
 export async function readAll(kind: ReadKind): Promise<unknown[]> {
   const user = await uid();
   if (kind === "invoices") {
-    const saved = await savedRows<Invoice>(ENTRY["invoices"]!, user);
+    /**
+     * **نفس مصدر شاشة الفواتير** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc369: `doc_counts` واقف على ٥/١
+     * والتقارير صفر بيع وصفر مشتريات، والقايمة فيها ٨).
+     *
+     * `readAll` كان بيقرا اسم واحد (`invoices`)؛ والصفوف بتتكتب في `invoices_full` كمان. التقارير
+     * والعدّاد والنسخة الاحتياطية كلهم بيقروا من هنا، فمصدر واحد معناه رقم واحد.
+     */
+    const { invoicesForScreen } = await import("./data");
+    const saved = await invoicesForScreen(user ?? "").catch(() => [] as Invoice[]);
     return applyDeletes(merge(saved, queuedInvoices(user)), queuedDeletes(user, ["invoice_delete"]));
   }
   if (kind === "payments") {

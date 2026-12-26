@@ -391,6 +391,42 @@ async function newestEntryWithPrefix(db: IDBDatabase, prefix: string): Promise<O
 }
 
 /**
+ * **كل الصفوف تحت بادئة** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc370: `doc_counts` = ٠ وفي التخزين **٧ صفوف
+ * `invoice:<id>`**).
+ *
+ * القوايم (`invoices` · `invoices_full`) هي كاشات بتتكتب في لحظات مختلفة، وممكن تفضل فاضية أو قديمة،
+ * لكن صف المستند نفسه (`invoice:<id>`) بيتكتب **مع كل حفظ**. الدالة دي بترجّع الصفوف دي كلها —
+ * احتياطي لما القوايم تطلع فاضية والبيانات موجودة.
+ */
+export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix: string): Promise<T[]> {
+  if (!userId || !prefix) return [];
+  const db = await openDb().catch(() => null);
+  const out: T[] = [];
+  if (!db) return out;
+  const full = entryPrefix(userId) + prefix;
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(DB_ENTRIES, "readonly");
+      const req = tx.objectStore(DB_ENTRIES).openCursor(IDBKeyRange.bound(full, `${full}\uffff`));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        const entry = cursor.value as OfflineEntry;
+        if (entry && entry.data !== undefined) out.push(entry.data as T);
+        cursor.continue();
+      };
+      req.onerror = () => resolve();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  return out;
+}
+
+/**
  * The saved copy of one name, read on its own. Falls back to the whole snapshot only when the phone
  * keeps its copy in one record (the older localStorage path).
  */

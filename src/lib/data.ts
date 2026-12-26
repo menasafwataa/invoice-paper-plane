@@ -26,6 +26,7 @@ import {
   markServedFromDevice,
   readLinesMirror,
   linesToken,
+  readEntriesWithPrefix,
   readOfflineEntry,
   readSavedList,
   writeOfflineEntry,
@@ -1089,6 +1090,21 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
     }
   }
   union.sort((a, b) => (String(a?.created_at ?? "") < String(b?.created_at ?? "") ? 1 : String(a?.created_at ?? "") > String(b?.created_at ?? "") ? -1 : 0));
+  /**
+   * **القوايم فاضية والصفوف موجودة** (٢٦ ديسمبر ٢٠٢٦، قياس حي: `doc_counts` = ٠ و٧ صفوف
+   * `invoice:<id>` في التخزين). صف المستند بيتكتب مع كل حفظ، والقوايم كاشات. لو الاتحاد طلع فاضي،
+   * بنقرا صفوف المستندات نفسها — ده المصدر اللي ما بيغلطش.
+   */
+  if (union.length === 0 && uid) {
+    const docs = await readEntriesWithPrefix<Invoice>(uid, "invoice:").catch(() => [] as Invoice[]);
+    for (const row of docs) {
+      const id = String(row?.id ?? "");
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      union.push(row);
+    }
+    union.sort((a, b) => (String(a?.created_at ?? "") < String(b?.created_at ?? "") ? 1 : String(a?.created_at ?? "") > String(b?.created_at ?? "") ? -1 : 0));
+  }
   const local = union;
   const rows = Array.isArray(local) ? local : [];
   if (!uid) return rows;
