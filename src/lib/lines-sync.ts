@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import { readLinesMirror, readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { isLocalOnly } from "./local-only";
 import { currentUserId } from "./session";
 
 /**
@@ -82,10 +83,41 @@ const mirrorLineRows = async (): Promise<LineRow[]> => {
   return out;
 };
 
-const save = async (rows: LineRow[]): Promise<void> => {
+const save = async (rows: LineRow[]): Promise<{ written: number; kept: number }> => {
   const uid = await currentUserId();
-  if (!uid) return;
-  await writeOfflineEntry(uid, "invoice_items", { data: rows, savedAt: Date.now() } as never);
+  if (!uid) return { written: 0, kept: 0 };
+  /**
+   * **`invoice_items` ما ينقصش أبدًا** (٢٦ ديسمبر ٢٠٢٦، مينا: «٧٠٬٤٨٧ سجل» ثم «١٧٬٠٥٦ سجل» في
+   * ٢٥ دقيقة). `save(rows)` كانت بتكتب المصفوفة اللي في إيد التنزيل **فوق الجدول كله**؛ فلو التنزيل
+   * بدأ من مصفوفة ناقصة أو السيرفر وقع، اللي على الجهاز بيتشال. دلوقتي بنقرا اللي على الجهاز
+   * وبنكتب **اتحاد الصفين بالمعرّف** — صف قديم ما بيتشالش، والجديد بيزيد.
+   */
+  const onDevice = await rowsOf();
+  const merged = mergeById(onDevice, rows);
+  if (merged.length < onDevice.length) return { written: 0, kept: onDevice.length };
+  await writeOfflineEntry(uid, "invoice_items", { data: merged, savedAt: Date.now() } as never);
+  return { written: merged.length, kept: onDevice.length };
+};
+
+/** صفوف مدمجة بالمعرّف: صف قديم ما بيتشالش، والجديد بياخد مكانه. */
+const mergeById = (base: LineRow[], next: LineRow[]): LineRow[] => {
+  const out: LineRow[] = [];
+  const at = new Map<string, number>();
+  const push = (r: LineRow) => {
+    const id = r?.id == null ? "" : String(r.id);
+    if (!id) {
+      out.push(r);
+      return;
+    }
+    const i = at.get(id);
+    if (i === undefined) {
+      at.set(id, out.length);
+      out.push(r);
+    } else out[i] = r;
+  };
+  for (const r of base) push(r);
+  for (const r of next) push(r);
+  return out;
 };
 
 /** الفاصل بين محاولتين لنفس الصفحة، وبيكبر لحد السقف. */
@@ -217,6 +249,15 @@ export async function syncInvoiceLines(opts: {
   shouldStop?: () => boolean;
   fromScratch?: boolean;
 } = {}): Promise<{ rows: number; invoices: number; stopped: boolean }> {
+  /**
+   * **الوضع المحلي: مفيش سيرفر نطابق معاه** (٢٦ ديسمبر ٢٠٢٦). البنود في الوضع ده بتيجي من المستندات
+   * على الجهاز، والباب اللي بيقارن صفوف الجهاز بعدد السيرفر مالوش معنى هنا — بيتقفل خالص.
+   */
+  if (isLocalOnly()) {
+    const held = await linesOnDevice();
+    opts.onProgress?.({ ...held, total: 0, done: true });
+    return { ...held, stopped: true };
+  }
   watchTouches();
   const rows = opts.fromScratch ? [] : await rowsOf();
   // The mirror counts too, so the progress line and the badge above it never disagree.
@@ -271,28 +312,34 @@ export async function syncInvoiceLines(opts: {
    * واحدة (بعد ما كان ناقص، مش كل مرة).
    */
   if (!stopped && total > 0 && rows.length > total && !opts.fromScratch) {
-    rows.length = 0;
-    cursor = null;
-    pages = 0;
-    saveAt = SAVE_EVERY_PAGES_FIRST;
-    saveStep = SAVE_EVERY_PAGES_FIRST;
+    /**
+     * **التنزيل الجديد في مصفوفة جديدة، والقديمة ما تتمسحش** (٢٦ ديسمبر ٢٠٢٦): كان هنا
+     * `rows.length = 0` — بيمسح ٥٤ ألف بند من الرام **قبل** ما البديل في إيده. ولو السيرفر وقع بعديها،
+     * `save(rows)` بيكتب اللي جمعه بس فوق الجدول كله على الجهاز. دلوقتي القديم بيفضل زي ما هو،
+     * والجديد بيتجمع لوحده، وما بياخدش مكانه غير لو طلع **أكبر أو مساوي**.
+     */
+    const fresh: LineRow[] = [];
+    let freshCursor: string | null = null;
     for (;;) {
       if (opts.shouldStop?.()) {
         stopped = true;
         break;
       }
-      const got = await fetchPageUntilItLands(cursor, opts.shouldStop, (waiting) => report(waiting));
+      const got = await fetchPageUntilItLands(freshCursor, opts.shouldStop, (waiting) => report(waiting));
       if (got.stopped) {
         stopped = true;
         break;
       }
       const page = got.page;
       if (page.length === 0) break;
-      rows.push(...page);
-      cursor = String(page[page.length - 1]?.id ?? cursor ?? "");
-      pages += 1;
+      fresh.push(...page);
+      freshCursor = String(page[page.length - 1]?.id ?? freshCursor ?? "");
       report();
       if (page.length < PAGE) break;
+    }
+    if (!stopped && fresh.length >= rows.length) {
+      rows.length = 0;
+      rows.push(...fresh);
     }
   }
   await save(rows);

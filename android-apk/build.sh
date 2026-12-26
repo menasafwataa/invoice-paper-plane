@@ -211,6 +211,10 @@ MONEY_TESTS=(
   # التنزيل اللي ما بيخلصش ما يمنعش النسخة (٢٦ ديسمبر ٢٠٢٦): زرار النسخة الاحتياطية كان بيقعد
   # مستني `syncInvoiceLines` على سيرفر ميت — يعني مفيش ملف خالص. الاختبار ده بيقيس سقف الخمس ثواني.
   src/lib/lines-deadline.test.ts
+  # ميرور بنود الفواتير ما ينقصش (٢٦ ديسمبر ٢٠٢٦): ٧٠٬٤٨٧ سجل بقوا ١٧٬٠٥٦ بعد ضغطة «نسخة احتياطية».
+  # القاعدة في دالة الكتابة نفسها، والتنزيل ما بيمسحش اللي في إيده قبل ما البديل يطلع أكبر.
+  src/lib/invoice-items-write-guard.test.ts
+  src/lib/lines-sync-no-shrink.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="

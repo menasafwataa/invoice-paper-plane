@@ -659,6 +659,46 @@ async function blobDelete(db: IDBDatabase, key: string): Promise<void> {
 }
 
 /**
+ * **ميرور `invoice_items` ما ينقصش أبدًا** (٢٦ ديسمبر ٢٠٢٦، مينا: «٧٠٬٤٨٧ سجل» ثم «١٧٬٠٥٦ سجل»).
+ *
+ * الحماية مكانها **في الكتابة نفسها**، مش في كل مسار لوحده: أي مسار جديد (تنزيل، نسخة احتياطية،
+ * استرجاع، تزامن) بيكتب بنود أقل من اللي على الجهاز = **مرفوض**، والصفوف اللي على الجهاز بتفضل
+ * زي ما هي. اللي بيسمح بالنقص هو الحذف الصريح (`removeOfflineEntry`) بس.
+ */
+const NEVER_SHRINK = ["invoice_items"] as const;
+
+const isNeverShrinkName = (name: string): boolean =>
+  NEVER_SHRINK.some((n) => name === n || name.startsWith(`${n}:`) || name.startsWith(`${n}|`));
+
+/** الأسما اللي مسموح تتكتب: البنود بتسقط لو المصفوفة الجديدة أقل من اللي على الجهاز. */
+async function namesAllowedToShrink(
+  userId: string,
+  snap: OfflineSnapshot,
+  names: string[],
+): Promise<string[]> {
+  const keep: string[] = [];
+  for (const name of names) {
+    if (!isNeverShrinkName(name)) {
+      keep.push(name);
+      continue;
+    }
+    const next = snap[name]?.data;
+    if (!Array.isArray(next)) {
+      keep.push(name);
+      continue;
+    }
+    const before = await readSavedEntryNamed<unknown>(userId, name).catch(() => undefined);
+    const onDevice = Array.isArray(before?.data) ? (before.data as unknown[]).length : 0;
+    if (next.length < onDevice) {
+      console.warn(`offline mirror: ${name} refused — ${next.length} < ${onDevice} on the device`);
+      continue;
+    }
+    keep.push(name);
+  }
+  return keep;
+}
+
+/**
  * Writes these entries and nothing else, then keeps the parsed copy as the one this session reads.
  *
  * On a device with IndexedDB that is a few kilobytes per changed list and no serialisation at all.
@@ -670,9 +710,11 @@ async function writeEntries(
   putNames: string[],
   removeNames: string[] = [],
 ): Promise<void> {
+  const put = await namesAllowedToShrink(userId, snap, putNames);
+  if (!put.length && !removeNames.length) return;
   const db = await openDb();
   if (db) {
-    const ok = await entriesPut(db, entryPrefix(userId), snap, putNames, removeNames);
+    const ok = await entriesPut(db, entryPrefix(userId), snap, put, removeNames);
     if (!ok) console.warn("offline mirror: the records were not written, the copy stays as it was");
   } else {
     await writeRawKey(userKey(userId), serializeSnapshot(snap));
@@ -764,6 +806,8 @@ export async function readSavedEntryNamed<T = unknown>(
  */
 export async function writeOfflineEntryOnly(userId: string, name: string, entry: OfflineEntry): Promise<void> {
   if (!userId || !name) return;
+  // نفس الحماية اللي في `writeEntries`: ميرور البنود ما ينقصش من هنا كمان.
+  if (!(await namesAllowedToShrink(userId, { [name]: entry } as OfflineSnapshot, [name])).length) return;
   const db = await openDb();
   if (!db) {
     const snap = await read(userId);
