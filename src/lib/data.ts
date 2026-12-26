@@ -1126,6 +1126,22 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
       for (const doc of docs) {
         const id = String(doc?.id ?? "");
         if (!id) continue;
+        /**
+         * **بنود المستند بتاخد `invoice_id` قبل ما تدخل القايمة** (٢٦ ديسمبر ٢٠٢٦، انحدار مقاس على
+         * vc384: شاشة «تعديل الفاتورة» بتفتح فاضية وبانر «بنود الفاتورة مش محمّلة على الجهاز»).
+         *
+         * البنود المخزّنة جوّه صف المستند **مالهاش `invoice_id`** (اتأكدت من التخزين: المفاتيح
+         * `product_id, product_name, unit, qty, price, total, unit_factor, unit_cost` وبس). وأي شاشة
+         * بتربط السطر بفاتورته عن طريق `invoice_id` كانت بتشوف صفر بنود — الفاتورة تفتح فاضية.
+         */
+        const lines = (doc as unknown as { invoice_items?: Array<Record<string, unknown>> }).invoice_items;
+        if (Array.isArray(lines)) {
+          byId.set(id, {
+            ...doc,
+            invoice_items: lines.map((it) => (it && it["invoice_id"] ? it : { ...it, invoice_id: id })),
+          } as unknown as Invoice);
+          continue;
+        }
         byId.set(id, doc);
       }
       union.length = 0;

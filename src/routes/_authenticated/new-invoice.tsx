@@ -4984,7 +4984,12 @@ function NewInvoice() {
               // الملاحظات، وطريقة الدفع) lives in the same «دفع» dialog, so it is reachable here too.
               // Without this button the edit screen had no way at all to reach what was paid.
               <div className="flex flex-1 gap-2">
-                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                {/**
+                 * **الزرار بيتقفل لما الحفظ يبقى مقفول** (٢٦ ديسمبر ٢٠٢٦): كان بيبان مفعّل (أخضر)
+                 * والبانر فوقه بيقول «الحفظ مقفول» — تناقض بيلخبط المستخدم. القاعدة: اللي مقفول
+                 * في الكود يبان مقفول على الشاشة.
+                 */}
+                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || editIncomplete}>
                   {saving ? t("جارٍ الحفظ...") : t("حفظ التعديلات")}
                 </Button>
                 {canPay && (
