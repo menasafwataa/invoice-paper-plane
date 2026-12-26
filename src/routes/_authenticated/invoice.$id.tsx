@@ -47,7 +47,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInvoices, useLocalPendingPayments, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInvoices, useInvoicesWithPending, useLocalPendingPayments, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
 import { askConfirm } from "@/components/app/ask-confirm";
@@ -289,7 +289,15 @@ function InvoiceDetail() {
   // The company-wide invoice list the download fills, read from the cache only: this screen must not
   // start a download of its own. The per-party read above has a saved copy only for a party whose
   // statement was opened before, so offline it answers empty while his invoices sit right here.
-  const { data: companyInvoices } = useQuery({ ...invoicesQuery(), enabled: false });
+  /**
+   * **قايمة الجهاز الكاملة، مش نسخة الكاش الجزئية** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc367: ورقة
+   * العميل بتطبع «الرصيد غير متاح» ٣ مرات والفاتورة في القايمة).
+   *
+   * `invoicesQuery()` بـ`enabled: false` كان بياخد اللي في الكاش وقتها — وده قراءة فرقية، مش التاريخ
+   * كله. فالرصيد ما بيتحسبش. `useInvoicesWithPending` في الوضع المحلي بيرجّع `invoicesForScreen`
+   * (نفس مصدر القايمة) + الطابور، فحساب العميل بيطلع من مستنداته.
+   */
+  const companyInvoices = useInvoicesWithPending();
   const devicePartyInvoices = invoice?.party_id
     ? (companyInvoices ?? []).filter((i) => i.party_id === invoice.party_id)
     : [];
