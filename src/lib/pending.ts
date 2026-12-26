@@ -2264,6 +2264,27 @@ export function useProductsWithPending(): Product[] {
         ),
     [queueForStock],
   );
+  /**
+   * **تعديل لسه في الطابور: بنوده هي الصح** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc375: فاتورة ٢ قطعة
+   * عدّلتها لـ٤، الفاتورة بقت ٤/٤٠٠ وصف الطابور شايل ٤ قطع، والمخزون فضل **٨** — المفروض ٦).
+   *
+   * `pendingAsInvoices` و`queueInvoices` بيستثنوا `kind === "update"` عن قصد (التعديل مش فاتورة
+   * جديدة)، فمحدش كان بيطبّق بنوده على حساب المخزون: الحساب بيفضل على المستند المحفوظ ببنوده
+   * القديمة. المستند المحفوظ ما بيتكتبش وقت التعديل (التعديل بيستنى السيرفر في الطابور)، فالرقم
+   * يفضل غلط لحد ما يتزامن — وده ما بيحصلش في الوضع المحلي خالص.
+   *
+   * القاعدة: **الطابور أحدث من المستند**، فبنود التعديل المعلّق بتحل محل بنود المستند في حساب المخزون.
+   */
+  const queuedEditLines = useMemo(() => {
+    const map = new Map<string, InvoiceItem[]>();
+    for (const q of queueForStock) {
+      if (q?.kind !== "update") continue;
+      const id = String((q as unknown as { invoiceId?: string }).invoiceId ?? "");
+      if (!id) continue;
+      map.set(id, (q.items ?? []) as InvoiceItem[]);
+    }
+    return map;
+  }, [queueForStock]);
   const savedInvoices = useMemo(() => {
     const seen = new Set<string>();
     const out: Invoice[] = [];
@@ -2271,10 +2292,11 @@ export function useProductsWithPending(): Product[] {
       const key = String(inv?.id ?? "");
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      out.push(inv);
+      const edited = queuedEditLines.get(key);
+      out.push(edited ? ({ ...inv, invoice_items: edited } as Invoice) : inv);
     }
     return out;
-  }, [baseInvoices, queueInvoices]);
+  }, [baseInvoices, queueInvoices, queuedEditLines]);
   const queuedIds = useMemo(() => new Set(queue.map((q) => q.localId)), [queue]);
   // لحظة كل عدّ معتمد: الرصيد المعروض بيبدأ منها، والمستندات اللي بعدها بس هي اللي بتتحرك عليه.
   const countTimes = useCountTimes(storedUserId());

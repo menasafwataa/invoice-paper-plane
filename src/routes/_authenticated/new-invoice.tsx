@@ -3610,6 +3610,27 @@ function NewInvoice() {
       // كانت بتتكتب ببنود فاضية `[]` — وأي حساب بعدها بياخد الكمية القديمة = ٠.
       rememberInvoice(qc, { ...inv, invoice_items: savedLines } as unknown as Invoice);
       /**
+       * **التعديل بيتكتب على نسخة الجهاز في نفس لحظة الحفظ** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc375:
+       * فاتورة ٢ قطعة عدّلتها لـ٤ — الشاشة قالت ٤، وصف المستند على الجهاز فضل `qty: [2]` و
+       * `total: 200` بـ`savedAt` قديم، وبعد ريلود رجعت ٢ والمخزون فضل ٨ بدل ٦).
+       *
+       * الكتابة كانت بتتساب لـ`adoptSavedInvoice` جوه بلوك `deviceCopy`، والبلوك ده بيتخطّى لما
+       * `currentUserId()` و`lastUserId()` يرجّعوا null (الوضع المحلي)، أو لما أي خطوة بعده ترمي.
+       * الفاتورة الجديدة كانت بتتكتب (مسار تاني)، والتعديل لأ — فالتعديل يضيع عند أول ريلود.
+       *
+       * الكتابة هنا **متزامنة ومنتظرة**، قبل أي خطوة اختيارية، وبمعرّف احتياطي — نفس قاعدة
+       * «الحفظ هو الحقيقة»: اللي على الشاشة لازم يكون على الجهاز.
+       */
+      if (editing) {
+        const editUid = storedUserId() ?? (await currentUserId().catch(() => null)) ?? (await lastUserId().catch(() => null));
+        if (editUid) {
+          await writeOfflineEntry(editUid, `invoice:${editing.id}`, {
+            data: { ...editing, ...payload, invoice_items: savedLines } as unknown as Invoice,
+            savedAt: Date.now(),
+          }).catch(() => undefined);
+        }
+      }
+      /**
        * **والكمية تتحرك على الجهاز في نفس اللحظة** (٢٢ ديسمبر ٢٠٢٦): الشراء بيزوّد والبيع بيخصم
        * بنفس الدالة اللي بتحسب الفاتورة المعلّقة، بدل ما الكمية تستنى قايمة الأصناف تترجع من
        * السيرفر — فمينا يشوف صنف اشتراه وكميته صفر.
