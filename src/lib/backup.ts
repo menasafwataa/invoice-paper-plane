@@ -2626,20 +2626,46 @@ const LOCAL_RESTORE_KEYS: Array<[string, string]> = [
  * بينجو من غير الحقول.
  */
 export function fillRestoreKeys(file: Record<string, unknown>): Record<string, unknown> {
+  return fillRestoreKeysInPlace(file, undefined, true);
+}
+
+/**
+ * **المفاتيح بتتحط في مكانها، من غير نسخة تانية** (٢٦ ديسمبر ٢٠٢٦).
+ *
+ * الاسترجاع على الموبايل كان بيعمل **نسختين كاملتين** من الشجرة: `fillRestoreKeys` بترجع `map({...})`
+ * لكل صف، وبعدها `withRestoreKeys` بتعمل `map({...})` تانية. على ملف ٤٣ ميجا (٥٤ ألف بند + ١١ ألف
+ * فاتورة) ده يعني: نص الـJSON + الشجرة + نسختين — والموبايل بيقفل البرنامج.
+ *
+ * هنا الصفوف بتتعدّل **هي نفسها**، وما بيترجعش غير نفس الكائن. `copyRows` موجود للناس اللي بتقرا
+ * ملف المستخدم من غير ما تلمسه (النسخة اللي بترجع نسخة زي الأول).
+ */
+export function fillRestoreKeysInPlace(
+  file: Record<string, unknown>,
+  userId?: string,
+  copyRows = false,
+): Record<string, unknown> {
   const meta = (file["_meta"] ?? {}) as { exportedAt?: unknown; exported_at?: unknown; createdAt?: unknown };
   const pick = [meta.exportedAt, meta.exported_at, meta.createdAt].find((v) => typeof v === "string" && v) as string | undefined;
   const exportedAt = pick && !Number.isNaN(new Date(pick).getTime()) ? pick : null;
-  const out: Record<string, unknown> = { ...file };
+  const out: Record<string, unknown> = copyRows ? { ...file } : file;
   for (const [table, value] of Object.entries(file)) {
     if (!Array.isArray(value)) continue;
-    out[table] = value.map((row) => {
-      if (!row || typeof row !== "object") return row;
-      const r = { ...(row as Record<string, unknown>) };
+    const rows = value as Array<Record<string, unknown> | null>;
+    const next: unknown[] = copyRows ? [] : (rows as unknown[]);
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row || typeof row !== "object") {
+        if (copyRows) next.push(row);
+        continue;
+      }
+      const r = copyRows ? { ...row } : row;
       if (!r["created_at"]) r["created_at"] = exportedAt ?? "1970-01-01T00:00:00.000Z";
       if (!("branch_id" in r)) r["branch_id"] = null;
       if (table === "payments" && !("number" in r)) r["number"] = null;
-      return r;
-    });
+      if (userId && !r["created_by"]) r["created_by"] = userId;
+      if (copyRows) next.push(r);
+    }
+    if (copyRows) out[table] = next;
   }
   return out;
 }

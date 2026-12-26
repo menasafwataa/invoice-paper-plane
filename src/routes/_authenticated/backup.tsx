@@ -41,6 +41,7 @@ import {
 import { backupNumbers } from "@/lib/backup-numbers";
 import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
 import { linesOnDevice, syncInvoiceLines, type LinesProgress } from "@/lib/lines-sync";
+import { LINES_BEFORE_BACKUP_MS, withinDeadline } from "@/lib/lines-deadline";
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
 import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
@@ -311,9 +312,11 @@ function BackupPageBody() {
        * الشاشة تقول «جرّب بعد شوية» بدل ما تلمس السيرفر أو تدّعي الكمال.
        */
       const coverage = readItemsCoverage(user?.id);
-      if (!isLocalOnly() && !coverage.complete) {
-        throw new Error(t("البنود لسه بتتنزّل — جرّب بعد شوية"));
-      }
+      /**
+       * **الملف بيطلع في كل الحالات** (٢٦ ديسمبر ٢٠٢٦): الشرط اللي كان هنا بيرمي استثناء لما البنود
+       * ناقصة، والنتيجة على جهاز سيرفره ميت كانت **صفر نسخة** كل مرة. النقص بيتقال في الميتا وعلى
+       * الشاشة بالرقم؛ منع الملف مش حماية، و«مفيش نسخة» أسوأ من نسخة ناقصة (قرار مينا، ٢٤ ديسمبر).
+       */
       return deviceBackupFile(onProgress, coverage.expected);
     },
     [repScope, user?.id],
@@ -351,8 +354,29 @@ function BackupPageBody() {
             total: String(total),
           }),
         );
+        /**
+         * **زرار واحد يوقف الاتنين، والتنزيل ما يمسكش النسخة** (٢٦ ديسمبر ٢٠٢٦): النداء ده كان بلا
+         * `shouldStop`، فـ«إيقاف» كان بيحط العلامة ومسار التنزيل التاني بس هو اللي بيقراها. وكمان
+         * `syncing` ما كانش بيتحط، فالزرار كان بيبدأ تنزيل تاني بدل ما يوقف اللي شغال.
+         *
+         * وسقف ٥ ثواني: السيرفر ميت = كل صفحة بتفشل وبتعيد، والشاشة تقعد على «بنجهّز البنود» بلا
+         * ملف. بعد السقف الملف بيطلع بالبنود اللي على الجهاز والتنزيل بيكمّل في الخلفية.
+         */
+        syncing.current = true;
+        stopLines.current = false;
+        let timedOut = false;
         try {
-          await syncInvoiceLines({ onProgress: (p: LinesProgress) => setLineProgress(p) }).catch(() => undefined);
+          const work = syncInvoiceLines({
+            onProgress: (p: LinesProgress) => setLineProgress(p),
+            shouldStop: () => stopLines.current,
+          })
+            .catch(() => undefined)
+            .finally(() => {
+              syncing.current = false;
+            });
+          timedOut = !(await withinDeadline(work, LINES_BEFORE_BACKUP_MS, () => {
+            stopLines.current = true;
+          }));
         } finally {
           setBusy(null);
           setLineProgress(null);
@@ -361,10 +385,15 @@ function BackupPageBody() {
         const after = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
         setLinesNote(
           after < total
-            ? t("البنود لسه بتتنزل ({covered} من {total} فاتورة) — النسخة هتطلع بالتحذير. جرّب تصدّر تاني بعد شوية.", {
-                covered: String(after),
-                total: String(total),
-              })
+            ? timedOut
+              ? t(
+                  "التنزيل ما خلصش في ٥ ثواني ({covered} من {total} فاتورة) — النسخة هتطلع بالبنود اللي على الجهاز، والتنزيل بيكمّل في الخلفية.",
+                  { covered: String(after), total: String(total) },
+                )
+              : t("البنود لسه بتتنزل ({covered} من {total} فاتورة) — النسخة هتطلع بالتحذير. جرّب تصدّر تاني بعد شوية.", {
+                  covered: String(after),
+                  total: String(total),
+                })
             : null,
         );
       }

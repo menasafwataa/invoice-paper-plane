@@ -659,6 +659,46 @@ async function blobDelete(db: IDBDatabase, key: string): Promise<void> {
 }
 
 /**
+ * **ميرور `invoice_items` ما ينقصش أبدًا** (٢٦ ديسمبر ٢٠٢٦، مينا: «٧٠٬٤٨٧ سجل» ثم «١٧٬٠٥٦ سجل»).
+ *
+ * الحماية مكانها **في الكتابة نفسها**، مش في كل مسار لوحده: أي مسار جديد (تنزيل، نسخة احتياطية،
+ * استرجاع، تزامن) بيكتب بنود أقل من اللي على الجهاز = **مرفوض**، والصفوف اللي على الجهاز بتفضل
+ * زي ما هي. اللي بيسمح بالنقص هو الحذف الصريح (`removeOfflineEntry`) بس.
+ */
+const NEVER_SHRINK = ["invoice_items"] as const;
+
+const isNeverShrinkName = (name: string): boolean =>
+  NEVER_SHRINK.some((n) => name === n || name.startsWith(`${n}:`) || name.startsWith(`${n}|`));
+
+/** الأسما اللي مسموح تتكتب: البنود بتسقط لو المصفوفة الجديدة أقل من اللي على الجهاز. */
+async function namesAllowedToShrink(
+  userId: string,
+  snap: OfflineSnapshot,
+  names: string[],
+): Promise<string[]> {
+  const keep: string[] = [];
+  for (const name of names) {
+    if (!isNeverShrinkName(name)) {
+      keep.push(name);
+      continue;
+    }
+    const next = snap[name]?.data;
+    if (!Array.isArray(next)) {
+      keep.push(name);
+      continue;
+    }
+    const before = await readSavedEntryNamed<unknown>(userId, name).catch(() => undefined);
+    const onDevice = Array.isArray(before?.data) ? (before.data as unknown[]).length : 0;
+    if (next.length < onDevice) {
+      console.warn(`offline mirror: ${name} refused — ${next.length} < ${onDevice} on the device`);
+      continue;
+    }
+    keep.push(name);
+  }
+  return keep;
+}
+
+/**
  * Writes these entries and nothing else, then keeps the parsed copy as the one this session reads.
  *
  * On a device with IndexedDB that is a few kilobytes per changed list and no serialisation at all.
@@ -670,23 +710,29 @@ async function writeEntries(
   putNames: string[],
   removeNames: string[] = [],
 ): Promise<void> {
+  const put = await namesAllowedToShrink(userId, snap, putNames);
+  if (!put.length && !removeNames.length) return;
   const db = await openDb();
   if (db) {
-    const ok = await entriesPut(db, entryPrefix(userId), snap, putNames, removeNames);
+    const ok = await entriesPut(db, entryPrefix(userId), snap, put, removeNames);
     if (!ok) console.warn("offline mirror: the records were not written, the copy stays as it was");
   } else {
-    await writeRawKey(userKey(userId), serializeSnapshot(snap));
+    /**
+     * **ما بنكتبش نسخة مطابقة** (٢٦ ديسمبر ٢٠٢٦): مسار قراءة بس (تحميل أول، «الباقي بعد أول رسم»)
+     * كان بيعيد كتابة النسخة كلها بنفس المحتوى. القياس في `offline-cache-speed` مسك ده: المخزن
+     * اتغيّر والقراءة مالمستش حاجة. لو النص اللي خارج هو نفسه اللي متخزّن، مفيش كتابة.
+     */
+    const raw = serializeSnapshot(snap);
+    const current = await readRawKey(userKey(userId)).catch(() => null);
+    if (current !== raw) await writeRawKey(userKey(userId), raw);
   }
   snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
   /**
-   * **الباقي بعد أول رسم** (٢٦ ديسمبر ٢٠٢٦): القوايم المقطوعة (فواتير/سندات) بتتقرا كاملة بعد ما
-   * الشاشة تكون ظهرت، وعلامة «مش كاملة» بتتشال. الأرقام تتكمّل، والشاشة ما بتقفش.
+   * **الكتابة ما بتعملش «الباقي بعد أول رسم»** (٢٦ ديسمبر ٢٠٢٦): النداء ده كان جوه `writeEntries`،
+   * فأي كتابة بتفتح قراءة كاملة تانية، والقراءة الكاملة بتضرب `setQueryData`، والاشتراك بيكتب تاني.
+   * التستات مسكتها: مسار **قراءة بس** كان بيعيد كتابة النسخة، وقايمة اتغيّرت في الكاش رجعت للقديمة.
+   * الباقي بعد أول رسم بيتبعت من مسار التحميل (`hydrateSnapshot`) بس.
    */
-  if (typeof setTimeout === "function") {
-    setTimeout(() => {
-      void hydrateRestAfterPaint(qc, userId).catch(() => undefined);
-    }, 0);
-  }
 }
 
 /**
@@ -717,6 +763,7 @@ export async function writeOfflineEntry(
   userId: string,
   name: string,
   entry: OfflineEntry,
+  opts?: { allowShrink?: boolean },
 ): Promise<void> {
   if (!userId || !name) return;
   /**
@@ -728,7 +775,7 @@ export async function writeOfflineEntry(
    * دلوقتي: الصف بيتكتب لوحده (`writeOfflineEntryOnly`)، والنسخة اللي في الذاكرة بتتحدّث في
    * مكانها لو كانت موجودة.
    */
-  await writeOfflineEntryOnly(userId, name, entry);
+  await writeOfflineEntryOnly(userId, name, entry, opts);
 }
 
 /**
@@ -771,8 +818,15 @@ export async function readSavedEntryNamed<T = unknown>(
  * الكتابة هنا بتلمس الصف المطلوب بس، والنسخة اللي في الذاكرة بتتحدّث في مكانها لو كانت موجودة
  * (ما بتتمسحش، عشان ما نرجعش نقراها كلها في أول شاشة بعد كده).
  */
-export async function writeOfflineEntryOnly(userId: string, name: string, entry: OfflineEntry): Promise<void> {
+export async function writeOfflineEntryOnly(
+  userId: string,
+  name: string,
+  entry: OfflineEntry,
+  opts?: { allowShrink?: boolean },
+): Promise<void> {
   if (!userId || !name) return;
+  // نفس الحماية اللي في `writeEntries`: ميرور البنود ما ينقصش من هنا كمان.
+  if (!opts?.allowShrink && !(await namesAllowedToShrink(userId, { [name]: entry } as OfflineSnapshot, [name])).length) return;
   const db = await openDb();
   if (!db) {
     const snap = await read(userId);
@@ -1145,6 +1199,14 @@ export const LAZY_AT_START = ["invoice_items", "payments", "lines"] as const;
  * **سقوف أول رسم** (٢٦ ديسمبر ٢٠٢٦): القوايم الكبيرة بس. الصغيرة (إعدادات، فريق، أصناف، عملاء)
  * بتتحمّل كاملة — هي أساس أي رقم على الرئيسية.
  */
+/**
+ * **القايمة اللي حطّيناها مقطوعة، بالمرجع** (٢٦ ديسمبر ٢٠٢٦): «الباقي بعد أول رسم» بيمشي بعد شوية
+ * على الـevent loop، ولو الشاشة غيّرت القايمة في الوقت ده (حفظ، تعديل، قراءة جديدة) لازم **ما
+ * يكتبش فوقها**. بنقارن المرجع: نفس المصفوفة اللي حطّيناها = مفيش حد لمسها، فبنكمّلها. أي حاجة تانية
+ * = القايمة اتغيّرت، والباقي بيستنى قراءة تانية.
+ */
+const cappedFirstPaint = new Map<string, unknown[]>();
+
 const FIRST_PAINT_ROWS: Record<string, number> = {
   invoices: 500,
   invoices_full: 500,
@@ -1165,8 +1227,10 @@ async function hydrateRestAfterPaint(qc: QueryClient, userId: string): Promise<v
     const snap = await read(userId).catch(() => ({}) as OfflineSnapshot);
     for (const [key, entry] of Object.entries(snap)) {
       if (!entry) continue;
+      if (!stillCapped(qc, key)) continue;
       hydrateEntry(qc, key, entry, true);
       clearNotLoaded(key);
+      cappedFirstPaint.delete(key);
     }
     return;
   }
@@ -1176,9 +1240,26 @@ async function hydrateRestAfterPaint(qc: QueryClient, userId: string): Promise<v
     if (lazy.has(name) || NOT_MIRRORED.includes(name)) continue;
     const entry = await entryGet(db, prefix + name).catch(() => null);
     if (!entry) continue;
+    if (!stillCapped(qc, name)) continue;
     hydrateEntry(qc, name, entry, true);
     clearNotLoaded(name);
+    cappedFirstPaint.delete(name);
   }
+}
+
+/**
+ * القايمة اللي في الكاش لسه هي نفس المصفوفة المقطوعة اللي حطّيناها؟ لو أي حد غيّرها (حفظ/تعديل/قراءة
+ * جديدة) الإجابة لأ، والباقي ما بيلمسهاش.
+ */
+function stillCapped(qc: QueryClient, name: string): boolean {
+  const capped = cappedFirstPaint.get(name);
+  /**
+   * **مش مقطوعة ⇒ مفيش «باقي»** (٢٦ ديسمبر ٢٠٢٦): القايمة الصغيرة اللي اتحمّلت كاملة ما بيتبعتلهاش
+   * حاجة بعد الرسم. قبل كده كانت بتترجع `true`، فالقراءة التانية بتحط القيمة القديمة فوق أي تعديل
+   * حصل في الوقت ده — وده اللي ضيّع تعديل صامت في `offline-cache-speed`.
+   */
+  if (capped === undefined) return false;
+  return qc.getQueryData([name]) === capped;
 }
 
 async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient): Promise<OfflineSnapshot | null> {
@@ -1209,7 +1290,10 @@ async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient):
     any = true;
     loaded[name] = first;
     hydrateEntry(qc, name, first);
-    if (truncated) markNotLoaded(name);
+    if (truncated) {
+      markNotLoaded(name);
+      cappedFirstPaint.set(name, first.data as unknown[]);
+    }
   }
   if (!any) return null;
   return loaded;
@@ -1228,8 +1312,12 @@ async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
       if (!entry) continue;
       const cap = FIRST_PAINT_ROWS[key];
       const truncated = cap !== undefined && Array.isArray(entry.data) && (entry.data as unknown[]).length > cap;
-      hydrateEntry(qc, key, truncated ? { ...entry, data: (entry.data as unknown[]).slice(0, cap) } : entry);
-      if (truncated) markNotLoaded(key);
+      const first = truncated ? { ...entry, data: (entry.data as unknown[]).slice(0, cap) } : entry;
+      hydrateEntry(qc, key, first);
+      if (truncated) {
+        markNotLoaded(key);
+        cappedFirstPaint.set(key, first.data as unknown[]);
+      }
     }
     if (typeof setTimeout === "function") {
       setTimeout(() => {
@@ -2433,6 +2521,7 @@ export function resetOfflineCacheForTests(): void {
   servedCopies.clear();
   servedCopiesList = null;
   notLoaded.clear();
+  cappedFirstPaint.clear();
   linkDownUntil = 0;
   linkDownListeners.clear();
   liveAttempts.clear();
