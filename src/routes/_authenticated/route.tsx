@@ -86,6 +86,16 @@ export const Route = createFileRoute("/_authenticated")({
     let user = (stored?.user?.id
       ? ({ id: stored.user.id, email: stored.user.email ?? "" } as User)
       : null) as User | null;
+    /**
+     * **الوضع المحلي ما بيسألش سيرفر عن الجلسة** (٢٦ ديسمبر ٢٠٢٦): القياس على vc385 — أول تنقّل بعد
+     * فتح البرنامج بيقف على شاشة «لسه بنجهّز الشاشة…» ~٢ ثانية، وده وقت `getSession` (٨٠٠ مللي) +
+     * `getUser` (١٠٠٠ مللي) اللي بيتنادوا قبل ما الكود ينزل للجلسة المحلية أصلًا. في وضع «الجهاز ده»
+     * مفيش سيرفر، فبنبدأ الجلسة المحلية على طول.
+     */
+    if (!user && isLocalOnly()) {
+      const local = startLocalSession();
+      user = { id: local.userId, email: "" } as User;
+    }
     if (!user) {
       /**
        * **سقف واحد على كل التحقق من الجلسة** (٢١ ديسمبر ٢٠٢٦، مينا: «شاشة فاضية النت بطيء» أول فتح).
