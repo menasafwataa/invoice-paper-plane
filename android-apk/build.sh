@@ -215,6 +215,8 @@ MONEY_TESTS=(
   # القاعدة في دالة الكتابة نفسها، والتنزيل ما بيمسحش اللي في إيده قبل ما البديل يطلع أكبر.
   src/lib/invoice-items-write-guard.test.ts
   src/lib/lines-sync-no-shrink.test.ts
+  # الاسترجاع ما بيعملش نسخة تانية من الشجرة (٢٦ ديسمبر ٢٠٢٦): ٤٣ ميجا قفلت الموبايل عند «٠ من ٢٣».
+  src/lib/restore-local-no-copy.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="

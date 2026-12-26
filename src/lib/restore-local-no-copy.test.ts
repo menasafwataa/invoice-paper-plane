@@ -1,0 +1,77 @@
+import { describe, expect, it, vi } from "vitest";
+
+/**
+ * **الاسترجاع ما بيعملش نسخة تانية من الشجرة** (٢٦ ديسمبر ٢٠٢٦).
+ *
+ * مينا: «دوست على الاسترجاع وبعد كده الموبايل وقف خالص وعمل تجميد وطلع من البرنامج». الملف ٤٣ ميجا،
+ * والشاشة قالت **«٠ من ٢٣»** — يعني مات قبل أول جدول. السبب: `fillRestoreKeys` كانت بترجع `map({...})`
+ * لكل صف، و`withRestoreKeys` بتعمل `map({...})` تانية فوقها. نص الـJSON + الشجرة + نسختين على موبايل
+ * ٢ جيجا = OOM.
+ *
+ * التست بيقيس حاجتين: إن الصفوف **هي نفسها** بعد إضافة المفاتيح (مفيش نسخة)، وإن استرجاع ملف
+ * ٥٤٬٢٩٨ بند + ١٠٬٨٣١ فاتورة بيكتب العدد الصح من غير ما الذاكرة تزيد زيادة كاملة.
+ */
+
+const written: Array<{ table: string; rows: number }> = [];
+
+vi.mock("@/lib/offline-cache", () => ({
+  readOfflineEntry: vi.fn(async () => undefined),
+  writeOfflineEntry: vi.fn(async (_u: string, _n: string, entry: { data: unknown }) => {
+    const data = entry.data;
+    written.push({ table: _n, rows: Array.isArray(data) ? data.length : 1 });
+  }),
+}));
+
+const { withRestoreKeys, restoreToDevice } = await import("./restore-local");
+
+const ITEMS = 54_298;
+const INVOICES = 10_831;
+
+const makeFile = () => ({
+  _meta: { exportedAt: "2026-12-26T00:00:00.000Z", complete: true },
+  invoices: Array.from({ length: INVOICES }, (_, i) => ({
+    id: `inv-${i}`,
+    number: String(i),
+    total: 100,
+    company_id: "c1",
+  })),
+  invoice_items: Array.from({ length: ITEMS }, (_, i) => ({
+    id: `line-${i}`,
+    invoice_id: `inv-${i % INVOICES}`,
+    qty: 1,
+    price: 10,
+  })),
+  // حركة موجودة عشان مسار الاشتقاق ما يشتغلش ويستهلك ذاكرة لوحده.
+  stock_movements: [{ id: "m1", product_id: "p1", qty: 1 }],
+});
+
+describe("الاسترجاع: مفيش نسخة تانية من الصفوف", () => {
+  it("المفاتيح بتتحط في نفس الصفوف، مش في نسخة", () => {
+    const file = makeFile();
+    const out = withRestoreKeys(file, "u1");
+
+    expect(out).toBe(file);
+    expect(out["invoice_items"]).toBe(file.invoice_items);
+    expect((out["invoice_items"] as Array<Record<string, unknown>>)[0]).toBe(file.invoice_items[0]);
+    // والمفاتيح فعلًا اتحطت.
+    expect(file.invoice_items[0].created_by).toBe("u1");
+    expect(file.invoice_items[0].created_at).toBe("2026-12-26T00:00:00.000Z");
+    expect(file.invoices[0].created_by).toBe("u1");
+  });
+
+  it("٥٤٬٢٩٨ بند + ١٠٬٨٣١ فاتورة: الأعداد بتتكتب صح والذاكرة ما بتتضاعفش", async () => {
+    written.length = 0;
+    const file = makeFile();
+
+    const before = process.memoryUsage().heapUsed;
+    const result = await restoreToDevice(file, { userId: "u1" });
+    const grownMb = (process.memoryUsage().heapUsed - before) / (1024 * 1024);
+    // الرقم اللي بيتقال في التقرير.
+    console.log(`restore heap delta: ${grownMb.toFixed(1)} MB`);
+
+    expect(result.written.find((w) => w.table === "invoice_items")?.rows).toBe(ITEMS);
+    expect(result.written.find((w) => w.table === "invoices")?.rows).toBe(INVOICES);
+    // نسخة كاملة من ٦٥ ألف صف كانت بتزيد الذاكرة بعشرات الميجابايت. القاعدة: أقل من ١٢.
+    expect(grownMb).toBeLessThan(12);
+  }, 30_000);
+});

@@ -1,4 +1,4 @@
-import { DEVICE_COPIES, fillRestoreKeys } from "./backup";
+import { DEVICE_COPIES, fillRestoreKeysInPlace } from "./backup";
 import { backupNumbers, numbersDiff, type BackupNumbers } from "./backup-numbers";
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
 import { activeCompanyId } from "./scope";
@@ -58,18 +58,12 @@ export interface LocalRestoreResult {
  * لما التصفية تكون شغالة، وصف بلا تاريخ مش بيترتب ولا بيتحسب.
  */
 export function withRestoreKeys(file: Record<string, unknown>, userId: string): Record<string, unknown> {
-  const keyed = fillRestoreKeys(file);
-  const out: Record<string, unknown> = { ...keyed };
-  for (const [table, value] of Object.entries(keyed)) {
-    if (!Array.isArray(value)) continue;
-    out[table] = value.map((row) => {
-      if (!row || typeof row !== "object") return row;
-      const r = { ...(row as Record<string, unknown>) };
-      if (!r["created_by"]) r["created_by"] = userId;
-      return r;
-    });
-  }
-  return out;
+  /**
+   * **الصفوف بتتعدّل في مكانها** (٢٦ ديسمبر ٢٠٢٦): كانت بتنادي `fillRestoreKeys` (نسخة كاملة) وبعدين
+   * تعمل `map({...})` تانية (نسخة تانية). على ملف ٤٣ ميجا ده OOM على موبايل مينا: البرنامج كان بيقفل
+   * قبل ما يكتب أول جدول («٠ من ٢٣»).
+   */
+  return fillRestoreKeysInPlace(file, userId, false);
 }
 
 export async function restoreToDevice(
@@ -239,6 +233,22 @@ export async function restoreToDevice(
     }
   }
 
+  /**
+   * **الشجرة بتتفرّغ جدول جدول** (٢٦ ديسمبر ٢٠٢٦): أكبر جدولين (الفواتير والبنود = ٦٥ ألف صف) خلص
+   * شغلهم بعد الاشتقاق — أرقامهم بتتحسب مرة واحدة للمقارنة، وبعدها بيتشالوا من الذاكرة. الشجرة كانت
+   * بتفضل كاملة لحد آخر جدول، والاسترجاع بيقفل البرنامج على ٤٣ ميجا.
+   */
+  const freedNumbers: BackupNumbers = { rows: {}, money: {}, totalRows: 0 };
+  for (const table of ["invoices", "invoice_items"]) {
+    const rows = rowsOf(table);
+    if (!rows) continue;
+    const one = backupNumbers({ [table]: rows });
+    Object.assign(freedNumbers.rows, one.rows);
+    Object.assign(freedNumbers.money, one.money);
+    freedNumbers.totalRows += one.totalRows;
+    delete data[table];
+  }
+
   // الإعدادات: صف واحد في التطبيق، والملف بيشيلها كقايمة.
   const settings = rowsOf("app_settings");
   if (!settings || settings.length === 0) {
@@ -315,16 +325,27 @@ export async function restoreToDevice(
 
   // التقرير: بنقرا اللي اتكتب تاني من المخزن (مش من الملف) ونقارن الأعداد والمجاميع. لو فيه فرق،
   // الاسترجاع مش مطابق — والحكم ده هو اللي بيظهر على الشاشة قبل ما حد يبني على النسخة دي.
-  const back: Record<string, unknown[]> = {};
+  /**
+   * **التحقق جدول جدول** (٢٦ ديسمبر ٢٠٢٦): كان بيقرا كل الجداول المترجعة وبيحطها في `back` — يعني
+   * نسخة تالتة كاملة من ٥٤ ألف بند و١١ ألف فاتورة في الرام بعد ما الكتابة خلصت. دلوقتي بنقرا جدول،
+   * بنحسب أرقامه، وبنرميه — الأرقام هي اللي بتفضل، مش الصفوف.
+   */
+  const deviceNumbers: BackupNumbers = { rows: {}, money: {}, totalRows: 0 };
   for (const row of written) {
     // الفروع اتكتبت في scope.ts: مالهاش مرآة في مخزن القوايم، فاللي اتكتب هو اللي في الملف.
+    let rowsBack: unknown[];
     if (row.table === "branches") {
-      back[row.table] = branches ?? [];
-      continue;
+      rowsBack = branches ?? [];
+    } else {
+      const key = row.table === "app_settings" ? "settings" : (DEVICE_COPIES[row.table] ?? row.table);
+      const stored = await readOfflineEntry<unknown>(key, userId);
+      rowsBack = Array.isArray(stored) ? stored : stored ? [stored] : [];
     }
-    const key = row.table === "app_settings" ? "settings" : (DEVICE_COPIES[row.table] ?? row.table);
-    const stored = await readOfflineEntry<unknown>(key, userId);
-    back[row.table] = Array.isArray(stored) ? stored : stored ? [stored] : [];
+    const one = backupNumbers({ [row.table]: rowsBack });
+    Object.assign(deviceNumbers.rows, one.rows);
+    Object.assign(deviceNumbers.money, one.money);
+    deviceNumbers.totalRows += one.totalRows;
+    rowsBack = [];
   }
   const writtenTables = new Set(written.map((w) => w.table));
   const only = (n: BackupNumbers): BackupNumbers => {
@@ -335,8 +356,10 @@ export async function restoreToDevice(
       totalRows: Object.values(rows).reduce((sum, count) => sum + count, 0),
     };
   };
-  const fileNumbers = only(backupNumbers(data));
-  const deviceNumbers = only(backupNumbers(back));
+  const fileNumbersMerged = backupNumbers(data);
+  for (const [table, n] of Object.entries(freedNumbers.rows)) fileNumbersMerged.rows[table] = n;
+  Object.assign(fileNumbersMerged.money, freedNumbers.money);
+  const fileNumbers = only(fileNumbersMerged);
   const diffs = numbersDiff(fileNumbers, deviceNumbers);
   if (progress.remaining.length === 0) clearRestoreProgress(userId);
   /**
