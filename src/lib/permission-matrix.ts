@@ -35,11 +35,36 @@ export interface Person {
  * حكم مفتاح لشخص: صفه هو، وبعده صف دوره، وبعده الافتراضي — نفس ترتيب `can()` في القاعدة.
  * المالك دايماً مفتوح، وما بيتقفلش من الكشف.
  */
+/**
+ * **دور أدنى ما يملكش حاجة مش عند اللي فوقه** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc367: المندوب عنده
+ * «تعديل وحذف الفواتير» ✓ والمشرف ✗، ونفس الحالة في قوائم الأسعار والشيكات والتحصيلات).
+ *
+ * القاعدة بتتنفّذ عند القراءة، مش في القاعدة: أي مفتاح مقفول لدور أعلى **يتقفل للدور الأدنى**.
+ * ده أضيق مش أوسع، فمفيش خطر إنه يفتح حاجة لحد. الترخيص الصريح لمستخدم بعينه (`user_permissions`)
+ * بيفضل شغال زي ما هو — ده قرار المالك لحالة معيّنة، مش قاعدة دور.
+ */
+const ROLE_ORDER: Role[] = ["owner", "manager", "supervisor", "rep"];
+
+function roleAllows(rows: PermissionRows, role: Role, key: string): boolean {
+  if (role === "owner") return true;
+  const byRole = rows.roles[`${role}:${key}`];
+  if (typeof byRole === "boolean") return byRole;
+  return permissionDefault(role, key);
+}
+
+/** أقرب دور أعلى (أو أكتر) مقفول عنده المفتاح ⇒ الدور ده مقفول عنده كمان. */
+function blockedFromAbove(rows: PermissionRows, role: Role, key: string): boolean {
+  const at = ROLE_ORDER.indexOf(role);
+  if (at <= 0) return false;
+  return ROLE_ORDER.slice(0, at).some((higher) => !roleAllows(rows, higher, key));
+}
+
 export function allowedFor(rows: PermissionRows, person: Person, key: string | null): boolean {
   if (!key) return true;
   if (person.role === "owner") return true;
   const own = rows.users[`${person.userId}:${key}`];
   if (typeof own === "boolean") return own;
+  if (blockedFromAbove(rows, person.role, key)) return false;
   const byRole = rows.roles[`${person.role}:${key}`];
   if (typeof byRole === "boolean") return byRole;
   return permissionDefault(person.role, key);
