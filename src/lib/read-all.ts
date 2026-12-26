@@ -324,6 +324,17 @@ export function useDeviceInvoiceLines(): InvoiceItem[] {
     queryKey: ["read_all", "invoice_items"],
     queryFn: async () => {
       const saved = await readOfflineEntry<InvoiceItem[]>("invoice_items").catch(() => undefined);
+      /**
+       * **صفوف المستندات قبل قايمة `invoice_items`** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc377→vc379:
+       * فاتورة اتعدّلت ٢→٦ و`/products` فضل **٨** = 10−2 على تلات نسخ).
+       *
+       * القايمة دي بتتكتب مرة (`fillInvoiceItemsMirror`) من صفوف المستندات وقت ما تتقري، فبتحتفظ
+       * بصورة قديمة للبنود. وصف المستند بيتكتب عند كل حفظ وتعديل. القراءة كانت بتفضّل القايمة لو
+       * موجودة، فالمخزون يتحسب من صورة قديمة للأبد.
+       */
+      const uid = (await lastUserId().catch(() => null)) ?? storedUserId() ?? "";
+      const fromDocs = uid ? await invoiceItemsFromDocuments(uid).catch(() => []) : [];
+      if (fromDocs.length > 0) return fromDocs as unknown as InvoiceItem[];
       if (Array.isArray(saved) && saved.length > 0) return saved;
       /**
        * **البنود من صفوف المستندات** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc373: فاتورة ١ قطعة تعديلها لـ٣
@@ -332,10 +343,7 @@ export function useDeviceInvoiceLines(): InvoiceItem[] {
        * قايمة فاضية، وكل حساب مخزون مبني عليه (`documentStockMap`) كان بيدّي **صفر حركة** — البيع
        * والشراء والتعديل كلهم ما بيحركوش الرصيد على الشاشة.
        */
-      const uid = (await lastUserId().catch(() => null)) ?? storedUserId() ?? "";
-      if (!uid) return [];
-      const fromDocs = await invoiceItemsFromDocuments(uid).catch(() => []);
-      return fromDocs as unknown as InvoiceItem[];
+      return [];
     },
     staleTime: 30_000,
   });
