@@ -135,7 +135,7 @@ function AccountsBody() {
       )}
       <div className="space-y-2.5">
         {items.map((i) => (
-          <Link key={i.kind} to="/parties" search={{ kind: i.kind }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-card">
+          <Link key={i.kind} to="/parties" search={{ kind: i.kind }} className="flex min-h-[92px] items-center gap-4 rounded-xl border border-border bg-card px-4 py-5 shadow-card">
             <span className={`grid size-12 place-items-center rounded-xl text-tile-foreground ${i.tile}`}>
               <i.icon className="size-6" />
             </span>
@@ -146,7 +146,7 @@ function AccountsBody() {
             <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
           </Link>
         ))}
-        <Link to="/custody" className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-card">
+        <Link to="/custody" className="flex min-h-[92px] items-center gap-4 rounded-xl border border-border bg-card px-4 py-5 shadow-card">
           <span className="grid size-12 place-items-center rounded-xl bg-tile-3 text-tile-foreground">
             <HandCoins className="size-6" />
           </span>
@@ -165,7 +165,7 @@ function AccountsBody() {
         <Button variant="soft" className="h-12 w-full justify-start gap-2 rounded-xl font-bold" onClick={() => void pdfAll()} disabled={pdfBusy}>
           <FileDown className="size-5" /> {pdfBusy ? t("بيتجهّز…") : t("مشاركة الكشف PDF")}
         </Button>
-        <Link to="/collections" className="flex items-center gap-3 rounded-xl border border-border bg-card p-4 shadow-card">
+        <Link to="/collections" className="flex min-h-[92px] items-center gap-4 rounded-xl border border-border bg-card px-4 py-5 shadow-card">
           <span className="grid size-12 place-items-center rounded-xl bg-tile-9 text-tile-foreground">
             <HandCoins className="size-6" />
           </span>
