@@ -512,8 +512,14 @@ describe("report windows", () => {
   });
   it("a custom window includes both ends and nothing outside", () => {
     const win = { from: "2026-12-01", to: "2026-12-10" };
-    // Built from local calendar days, so the rule is checked the same way wherever the tests run.
-    const at = (y: number, m: number, d: number, h = 0, min = 0) => new Date(y, m, d, h, min, 0, 0).toISOString();
+    /**
+     * **بتوقيت القاهرة صريح، مش توقيت الجهاز** (٢٦ ديسمبر ٢٠٢٦): كان `new Date(y, m, d, ...)` —
+     * توقيت الـrunner. على UTC، «١٠ ديسمبر ٢٣:٥٩» بتطلع ١١ ديسمبر في القاهرة، فتقع برّه النافذة
+     * والتست يحمر على CI بس. القاعدة اللي بنختبرها هي **يوم القاهرة**، فالتاريخ بيتبني بالقاهرة.
+     */
+    const pad = (n: number) => String(n).padStart(2, "0");
+    const at = (y: number, m: number, d: number, h = 0, min = 0) =>
+      new Date(`${y}-${pad(m + 1)}-${pad(d)}T${pad(h)}:${pad(min)}:00+02:00`).toISOString();
     expect(inRange(at(2026, 11, 1), "custom", new Date(), win)).toBe(true);
     expect(inRange(at(2026, 11, 10, 23, 59), "custom", new Date(), win)).toBe(true);
     expect(inRange(at(2026, 10, 30, 23, 0), "custom", new Date(), win)).toBe(false);

@@ -211,7 +211,10 @@ MONEY_TESTS=(
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="
-  if ! npm test -- "${MONEY_TESTS[@]}"; then
+  # **التستات بتوقيت القاهرة** (٢٦ ديسمبر ٢٠٢٦): البرنامج بيحسب أيام القاهرة (`cairoDay`)، والـrunner
+  # بتاع GitHub على UTC. تستات بتبني تواريخ بتوقيت الجهاز كانت بتفشل على UTC بس — مش عيب منتج،
+  # بيئة. التثبيت هنا بيمنع الفرق ده، والتستات نفسها بقت بتكتب التواريخ بمنطقتها صريحة.
+  if ! TZ=Africa/Cairo npm test -- "${MONEY_TESTS[@]}"; then
     echo "::error::money/save tests failed — no APK is built"
     exit 1
   fi
