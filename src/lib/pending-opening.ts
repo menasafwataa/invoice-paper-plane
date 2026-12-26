@@ -71,7 +71,9 @@ export function rememberPendingOpening(uid: string | null, partyId: string | nul
  * دالة واحدة للكل، وتتنادى مرة في `useMemo` مش لكل صف.
  */
 export function pendingOpeningsNow(): Map<string, number> {
-  return readPendingOpenings(storedUserId() ?? "");
+  // مفيش مستخدم ⇒ مفيش فضاء مفاتيح: خرطوشة فاضية بدل قراءة `""` اللي بترجّع صفر دايمًا.
+  const uid = storedUserId();
+  return uid ? readPendingOpenings(uid) : new Map<string, number>();
 }
 
 export function settlePendingOpenings(uid: string | null, rows: Array<{ id?: string | null; opening_balance?: unknown }>): void {
