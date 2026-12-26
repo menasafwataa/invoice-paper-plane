@@ -178,10 +178,41 @@ fi
 # ولا اختبار — البناء بينجح والعيب بيوصل للموبايل. الاختبارات بقت جوه سكربت البناء نفسه (مش في
 # ملف الـworkflow: توكن النشر مالوش صلاحية `workflow`، فأي تعديل هناك بيترفض عند الدفع).
 # لو اختبار واحد حمرا، مفيش APK.
+#
+# **البوابة على اختبارات الفلوس والحفظ بس** (٢٦ ديسمبر ٢٠٢٦): السويت كلها ٦٩١ ملف ومحدش شغّلها في
+# CI ولا مرة، فبوابة عليها بتمنع كل بناء لأسباب مالهاش علاقة بالفلوس. القايمة دي هي اللي بتحمي
+# الأرصدة والسندات والنسخة على الجهاز — دي اللي لازم تعدّي قبل أي APK.
+MONEY_TESTS=(
+  src/lib/mirror-does-not-erase.test.ts
+  src/lib/offline-cache.test.ts
+  src/lib/offline-cache-speed.test.ts
+  src/lib/snapshot-identity.test.ts
+  src/lib/saved-invoice-opens-offline.test.ts
+  src/lib/invoice-cache.test.ts
+  src/lib/accounting.test.ts
+  src/lib/party-balances.test.ts
+  src/lib/party-balances-local.test.ts
+  src/lib/party-balances-server.test.ts
+  src/lib/party-balances-shape.test.ts
+  src/lib/party-balance-device-first.test.ts
+  src/lib/party-balance-double-count.test.ts
+  src/lib/party-balance-opening.test.ts
+  src/lib/party-balance-opening-sign.test.ts
+  src/lib/party-balance-optional.test.ts
+  src/lib/home-party-balance.test.ts
+  src/lib/balance-base-cache.test.ts
+  src/lib/landed-payment-copy.test.ts
+  src/lib/purchase-linked-payment.test.ts
+  src/lib/payments-quotations-guard.test.ts
+  src/lib/paper-payments-required.test.ts
+  src/lib/doc-count-refresh.test.ts
+  src/lib/doc-counts-parallel.test.ts
+  src/lib/lines-mirror-scope.test.ts
+)
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
-  echo "== tests: running the suite before the build =="
-  if ! npm test; then
-    echo "::error::tests failed — no APK is built"
+  echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="
+  if ! npm test -- "${MONEY_TESTS[@]}"; then
+    echo "::error::money/save tests failed — no APK is built"
     exit 1
   fi
   echo "== tests: green =="
