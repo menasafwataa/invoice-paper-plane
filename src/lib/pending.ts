@@ -671,6 +671,25 @@ export function useInvoicesWithPending(): Invoice[] {
   return useMemo(() => applyQueuedInvoiceWrites(data, queue, writes), [data, queue, writes]);
 }
 
+/**
+ * **نفس قايمة الفواتير، من غير تعليق الشاشة** (٢٦ ديسمبر ٢٠٢٦، قياس: شاشة الفاتورة ٨–١٢ ثانية على
+ * ١٠٦٧٥ مستند).
+ *
+ * `useInvoicesWithPending` بتستنى (`suspense`) قايمة الشركة كلها قبل ما أي شاشة ترسم — وشاشة
+ * الفاتورة محتاجة **فاتورة واحدة** وقايمة الطرف، مش التاريخ كله. الدالة دي بترجّع `null` لحد ما
+ * القايمة توصل، والشاشة تعرض الأرقام اللي تعرفها وتقول «لسه بيتحسب» للباقي، بدل ما تقف.
+ */
+export function useInvoicesWithPendingLoose(): Invoice[] | null {
+  const { data } = useQuery(invoicesQuery());
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  const rows = useMemo(
+    () => (data === undefined ? null : applyQueuedInvoiceWrites(data, queue, writes)),
+    [data, queue, writes],
+  );
+  return rows;
+}
+
 const EMPTY_WRITES: QueuedWrite[] = [];
 
 /** الطابور بيتغيّر لما حد يكتب فيه: حدث واحد، ومشترك واحد لكل الشاشات. */

@@ -48,7 +48,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInvoices, useInvoicesWithPending, useLocalPendingPayments, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInvoices, useInvoicesWithPendingLoose, useLocalPendingPayments, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
 import { askConfirm } from "@/components/app/ask-confirm";
@@ -305,7 +305,13 @@ function InvoiceDetail() {
    * كله. فالرصيد ما بيتحسبش. `useInvoicesWithPending` في الوضع المحلي بيرجّع `invoicesForScreen`
    * (نفس مصدر القايمة) + الطابور، فحساب العميل بيطلع من مستنداته.
    */
-  const companyInvoices = useInvoicesWithPending();
+  /**
+   * **قايمة الشركة بتيجي في الخلفية، مش قبل الرسم** (٢٦ ديسمبر ٢٠٢٦، قياس: ٨–١٢ ثانية لفتح فاتورة
+   * على ١٠٦٧٥ مستند). الشاشة كانت بتستنى (`suspense`) القايمة كلها عشان تفلتر منها فواتير طرف
+   * واحد. دلوقتي بتقراها من غير انتظار، ولو لسه ما وصلتش الرصيد بيقول «لسه بيتحسب» بدل ما يطلع رقم
+   * ناقص. نفس الأرقام بالحرف بعد ما توصل.
+   */
+  const companyInvoices = useInvoicesWithPendingLoose();
   const devicePartyInvoices = invoice?.party_id
     ? (companyInvoices ?? []).filter((i) => i.party_id === invoice.party_id)
     : [];
@@ -623,11 +629,10 @@ function InvoiceDetail() {
    * (`partyInvoices`: نسخة الجهاز + الطابور + المحلية + قراءة الطرف) ممكن يكون فيها الصف والعدّاد
    * ده لسه صفر. الحكم على المدمجة — هي اللي الشاشة بتحسب منها.
    */
-  const invoicesKnown = partyRowsKnown(
-    partyInvoicesRead.data?.length,
-    partyInvoicesMissing,
-    partyInvoices.length,
-  );
+  const invoicesKnown =
+    // القايمة الكاملة لسه ما وصلتش ⇒ الرصيد مش معروف بعد (ما نعرضش رقم ناقص).
+    companyInvoices !== null &&
+    partyRowsKnown(partyInvoicesRead.data?.length, partyInvoicesMissing, partyInvoices.length);
   // Only the side this invoice belongs to. A sale needs the customer list, a purchase needs the
   // supplier list — asking for both is what killed a customer's account block while the supplier
   // list was still downloading (Mena, 14 December 2026, invoice 10688).
