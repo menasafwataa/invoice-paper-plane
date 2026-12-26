@@ -1002,6 +1002,21 @@ function NewInvoice() {
    * بإيده، المبلغ الثابت بيتشال والنسبة هي اللي بتحكم.
    */
 
+  /**
+   * **التوست مش فوق شريط الأزرار** (٢٦ ديسمبر ٢٠٢٦): القرار المسجّل إن التوست تحت الهيدر، ومكانه ما
+   * اتغيّرش. في شاشة الفاتورة بس الشريط السفلي `fixed` وارتفاعه ~١٣٠px، فالتوست كان بيقع فوق زرار
+   * «دفع». هنا بنقيس الشريط وبنرفع التوست بمقدار ارتفاعه + ١٢px، وبنشيل الكلاس أول ما نسيب الشاشة.
+   */
+  useEffect(() => {
+    // الارتفاع المقيس للشريط نفسه (`barRef`)، ولو لسه ما اتقاسش بنستخدم `barHeight` المحسوب.
+    const height = barRef.current?.offsetHeight || barHeight || 130;
+    document.body.style.setProperty("--pay-bar-h", `${height}px`);
+    document.body.classList.add("with-pay-bar");
+    return () => {
+      document.body.classList.remove("with-pay-bar");
+    };
+  }, [barHeight]);
+
   const [fixedTax] = useState<{ name: string; amount: number } | null>(() =>
     // **التعديل والنسخ** (٢٠ ديسمبر ٢٠٢٦): نسخ فاتورة فيها ضريبة لازم ينقلها بمبلغها. قبل كده
     // `fixedTax` كان من `editing` بس، والـeffect بيشيل سطر الضريبة لما يكون فاضي — فنسخة ٣٠٠ +
@@ -4952,6 +4967,7 @@ function NewInvoice() {
       <div style={{ height: barHeight + 12 }} aria-hidden />
       <div
         ref={barRef}
+        data-pay-bar=""
         className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-2 shadow-float safe-bottom"
       >
         <div className="mx-auto max-w-lg">

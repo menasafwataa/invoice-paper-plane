@@ -359,3 +359,12 @@ html[data-toast-lift] [data-sonner-toaster] {
 [data-sonner-toast] a {
   pointer-events: auto;
 }
+
+/**
+ * **التوست فوق شريط الأزرار في شاشة الفاتورة بس** (٢٦ ديسمبر ٢٠٢٦): مكان التوست العام (تحت الهيدر)
+ * قرار مسجّل من ٢٣ ديسمبر وما اتغيّرش. الشريط السفلي في شاشة الفاتورة `fixed`، فالتوست كان بيغطي
+ * زرار «دفع». الشاشة بتحط `with-pay-bar` على `body` و`--pay-bar-h` بارتفاع الشريط المقيس.
+ */
+body.with-pay-bar [data-sonner-toaster][data-y-position="bottom"] {
+  bottom: calc(var(--pay-bar-h, 130px) + 12px) !important;
+}
