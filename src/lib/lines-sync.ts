@@ -112,9 +112,18 @@ const save = async (rows: LineRow[], allowShrink = false): Promise<{ written: nu
 const mergeById = (base: LineRow[], next: LineRow[]): LineRow[] => {
   const out: LineRow[] = [];
   const at = new Map<string, number>();
+  /**
+   * **صف بلا معرّف ما يتكررش** (٢٦ ديسمبر ٢٠٢٦): ملف البنود اللي بيتبعت لمينا فيه ٤٤١ صف بلا `id`
+   * (بنود جاية من مستند الفاتورة نفسه). `next` بيبدأ من نفس صفوف `onDevice`، فكل صف بلا معرّف كان
+   * هيتضاف مرتين — والعدد يتضاعف مع كل حفظ. بنقارن **الكائن نفسه**، مش محتواه: نفس الصف ما يتكررش،
+   * وصفين مختلفين بنفس المحتوى بيفضلوا (مافيش صف بيتشال).
+   */
+  const seenRefs = new Set<LineRow>();
   const push = (r: LineRow) => {
     const id = r?.id == null ? "" : String(r.id);
     if (!id) {
+      if (seenRefs.has(r)) return;
+      seenRefs.add(r);
       out.push(r);
       return;
     }
