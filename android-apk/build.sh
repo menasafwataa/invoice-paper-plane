@@ -881,7 +881,8 @@ fi
 if [ "${KEEP_BUILD_BRANCH:-1}" = "1" ]; then
   ARTIFACT_DIR="$REPO_ROOT/build-artifacts"
   mkdir -p "$ARTIFACT_DIR"
-  cp "$NAMED_APK" "$ARTIFACT_DIR/mandoub-${VERSION_NAME}-vc${VERSION_CODE}.apk"
+  # $NAMED_APK نسبي لمجلد android/ (البناء اتعمل جواه)، والـCWD هنا جذر الريبو — فبنكتب المسار كامل.
+  cp "$REPO_ROOT/android/$NAMED_APK" "$ARTIFACT_DIR/mandoub-${VERSION_NAME}-vc${VERSION_CODE}.apk"
   printf 'versionCode=%s\nversionName=%s\ncommit=%s\nbuilt=%s\nfile=mandoub-%s-vc%s.apk\n' \
     "$VERSION_CODE" "$VERSION_NAME" "${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}" \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$VERSION_NAME" "$VERSION_CODE" \
