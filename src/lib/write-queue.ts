@@ -1,3 +1,4 @@
+import { readSavedEntryNamed, writeOfflineEntryOnly } from "./offline-cache";
 import { clearPendingStockLog } from "./stock-log-mirror";
 import { logActivity } from "./activity-log";
 import { noteScreenCost } from "./screen-cost";
@@ -687,6 +688,63 @@ const isPartyNameConflict = (e: unknown, entry: QueuedWrite) =>
  * الهدف إنه يوصل صفر بعد ما الكتابة المحلية تروح مخزن الجهاز؛ الرقم ده هو اللي هيقول إيه اللي فضل
  * بدل التخمين. بيتشال بعد ما نوصل لصفر.
  */
+
+/**
+ * **كاتب محلي للأصناف والأطراف** (٢٦ ديسمبر ٢٠٢٦): الوضع المحلي كان بيستخدم الطابور كمخزن، فصف
+ * الصنف أو الطرف بيفضل في `owrites-v1` للأبد، والعدّاد يتراكم، والنسخة الاحتياطية تشيله من الطابور
+ * مش من المخزن.
+ *
+ * الشكل هنا **من مسار القراءة نفسه** (`read-all.ts`): نفس المفتاح (`products` · `customers` ·
+ * `suppliers`)، ونفس الصف اللي `readAll` بيبنيه من الكتابة المعلّقة (`payload` + `id` + `created_at`)،
+ * فالصف اللي بيتكتب محليًا هو نفسه اللي كان الشاشات هتشوفه من الطابور — مفيش ٩٠٪ صف.
+ *
+ * **`qty` ما بتتكتبش من هنا** (قاعدة مينا ١٧ ديسمبر): الرصيد بيتغيّر بحركة مسجّلة، مش بتعديل صنف.
+ * و`false` معناها «ما اتعملش» — والصف بيفضل في الطابور بلا `applied`.
+ */
+async function applyLocalRow(
+  userId: string,
+  name: string,
+  id: string,
+  row: Record<string, unknown>,
+): Promise<boolean> {
+  try {
+    const entry = await readSavedEntryNamed<Array<Record<string, unknown>>>(userId, name);
+    const rows = Array.isArray(entry?.data) ? entry.data : [];
+    const next = [row, ...rows.filter((r) => String(r?.["id"] ?? "") !== id)];
+    await writeOfflineEntryOnly(userId, name, { data: next, savedAt: Date.now(), queryKey: [name] } as never);
+    // **ما يتشالش قبل ما يتقرا**: نفس الصف لازم يرجع من المخزن.
+    const back = await readSavedEntryNamed<Array<Record<string, unknown>>>(userId, name);
+    return Array.isArray(back?.data) && back.data.some((r) => String(r?.["id"] ?? "") === id);
+  } catch {
+    return false;
+  }
+}
+
+/** صنف: upsert بلا `qty`، بنفس شكل `readAll("products")`. */
+async function applyLocalProduct(userId: string, w: { clientId?: string; createdAt: number; args?: unknown }): Promise<boolean> {
+  const a = (w.args ?? {}) as { id?: string | null; payload?: Record<string, unknown> };
+  const id = String(a.id ?? w.clientId ?? "");
+  if (!id) return false;
+  const { qty: _qty, ...rest } = (a.payload ?? {}) as Record<string, unknown>;
+  return applyLocalRow(userId, "products", id, { ...rest, id, created_at: new Date(w.createdAt).toISOString() });
+}
+
+/** طرف: عميل أو مورد حسب `kind`، بنفس شكل `readAll("parties")`. */
+async function applyLocalParty(userId: string, w: { clientId?: string; createdAt: number; args?: unknown }): Promise<boolean> {
+  const a = (w.args ?? {}) as { id?: string | null; kind?: string; payload?: Record<string, unknown> };
+  const id = String(a.id ?? w.clientId ?? "");
+  if (!id) return false;
+  const supplier = a.kind === "suppliers";
+  const name = supplier ? "suppliers" : "customers";
+  return applyLocalRow(userId, name, id, {
+    ...(a.payload ?? {}),
+    id,
+    clientId: w.clientId,
+    party_type: supplier ? "supplier" : "customer",
+    created_at: new Date(w.createdAt).toISOString(),
+  });
+}
+
 export function queuedByOp(userId: string): Record<string, number> {
   const out: Record<string, number> = {};
   for (const w of readWrites(userId)) {
@@ -838,7 +896,16 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
     /** السند اللي اتكتب في مخزن الشاشات فعلًا — الصف بتاعه ما يتبعتش تاني. */
     let appliedLocally = false;
     // نفس اللي بيعمله المسار العادي: السند بيتكتب في مخزن الجهاز اللي شاشاته بتقرا منه.
-    if (uidLocal && w.op === "payment") {
+    /**
+     * **الصنف والطرف بيتكتبوا على مخزن الجهاز دلوقتي** (٢٦ ديسمبر ٢٠٢٦): الطابور كان هو المخزن،
+     * فالصف يفضل فيه للأبد. الكتابة هنا بنفس شكل القراءة، والعلامة `applied` بتتعلّم **بس** لو
+     * الصف رجع مقروء من المخزن بعد الكتابة.
+     */
+    if (uidLocal && w.op === "product") {
+      appliedLocally = await applyLocalProduct(uidLocal, { clientId: localId, createdAt: Date.now(), args: w.args });
+    } else if (uidLocal && w.op === "party") {
+      appliedLocally = await applyLocalParty(uidLocal, { clientId: localId, createdAt: Date.now(), args: w.args });
+    } else if (uidLocal && w.op === "payment") {
       await rememberLocalPayment(uidLocal, {
         ...(w.args as unknown as Payment),
         id: localId,
@@ -856,7 +923,12 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
     // **مفيش مستخدم ⇒ مفيش حفظ**: الرجوع بـ«saved» من غير ما نكتب حاجة هو ضياع شغل بثقة زائفة.
     if (!uidLocal) throw new Error("no signed-in user: the move is not on the device");
     if (uidLocal && readWrites(uidLocal).some((r) => r.clientId === localId)) return "saved";
-    if (uidLocal) {
+    /**
+     * **المتطبّق ما يدخلش الطابور أصلًا** (٢٦ ديسمبر ٢٠٢٦): لو الصف اتكتب في مخزن الجهاز، مالوش لازمة
+     * في `owrites-v1` — والطابور مش مخزن. ده اللي بيخلّي العدّاد يوصل صفر في الوضع المحلي. واللي
+     * ما اتطبّقش (مالوش كاتب محلي) بيفضل في الطابور زي الأول، عشان البيانات ما تضيعش.
+     */
+    if (uidLocal && !appliedLocally) {
       const parked = writeAll(uidLocal, [
         ...readWrites(uidLocal),
         { ...w, qid: `L-${Date.now().toString(36)}-${localId.slice(0, 4)}`, clientId: localId, createdAt: Date.now(), attempts: 0, local: true, ...(appliedLocally ? { applied: true } : {}), ...stampBranch() } as QueuedWrite,
