@@ -407,9 +407,48 @@ async function newestEntryWithPrefix(db: IDBDatabase, prefix: string): Promise<O
  * والبند المخزّن **مالوش `invoice_id`**، فبنحطه من صف الفاتورة نفسه؛ من غيره السطر بيروح لفاتورة
  * مش معروفة والفاتورة تطلع بلا بنود.
  */
+/** كل صفوف المستندات تحت المستخدم ده، أي نطاق كاش. */
+async function anyScopeInvoiceDocs(userId: string): Promise<Array<Record<string, unknown>>> {
+  const db = await openDb().catch(() => null);
+  if (!db) return [];
+  const base = `ocache-v2:u:${userId}:`;
+  const out: Array<Record<string, unknown>> = [];
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(DB_ENTRIES, "readonly");
+      const req = tx.objectStore(DB_ENTRIES).openCursor(IDBKeyRange.bound(base, `${base}\uffff`));
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (!cursor) return;
+        if (String(cursor.key).includes("|invoice:")) {
+          const value = cursor.value as { data?: Record<string, unknown> };
+          const row = (value?.data ?? value) as Record<string, unknown>;
+          if (row && typeof row === "object") out.push(row);
+        }
+        cursor.continue();
+      };
+      req.onerror = () => resolve();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+  return out;
+}
+
 export async function invoiceItemsFromDocuments(userId: string): Promise<Array<Record<string, unknown>>> {
   if (!userId) return [];
-  const docs = await readEntriesWithPrefix<Record<string, unknown>>(userId, "invoice:").catch(() => []);
+  let docs = await readEntriesWithPrefix<Record<string, unknown>>(userId, "invoice:").catch(() => []);
+  /**
+   * **قراءة عبر كل النطاقات** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc381: القايمة بقت ٦٠٠ صح، والمخزون فضل
+   * ٨ = 10−2). `readEntriesWithPrefix` بتبني المفتاح من `userKey` اللي فيه **نطاق الكاش الحالي**؛
+   * لو النطاق وقت القراءة مختلف عن اللي الصفوف اتكتبت بيه، بترجع فاضي — والبنود ترجع لصورة قديمة.
+   * القاعدة: صفوف المستند بتتقرا من أي نطاق تحت نفس المستخدم، زي الطابور.
+   */
+  if (docs.length === 0) docs = await anyScopeInvoiceDocs(userId).catch(() => []);
+  if (docs.length === 0) return [];
   const out: Array<Record<string, unknown>> = [];
   for (const doc of docs) {
     const lines = doc?.["invoice_items"];
