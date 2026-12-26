@@ -1001,7 +1001,18 @@ function SettingsPageBody() {
      * اللي على السيرفر. على جهاز محلي مفيش سيرفر، والجهاز هو المصدر.
      */
     if (settingsMissing && !isLocalOnly()) return void toast.error(t("الإعدادات لسه ما نزلتش على الجهاز — نزّلها الأول قبل الحفظ"));
-    if (!storeName.trim()) return void toast.error(t("اكتب اسم الشركة"));
+    /**
+     * **اسم الشركة الفاضي ما يمنعش حفظ باقي الإعدادات** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع على حساب
+     * محلي نضيف: غيّر العملة لـ«ر.س»، دس الحفظ، و`localStorage` صفر مفاتيح `settings` وIndexedDB
+     * فيه سطر واحد بالقيمة القديمة `ج.م` و`user_id: ""`).
+     *
+     * الـ`return` هنا كان بيوقف الحفظ **كله** قبل بناء الـ`patch`، فالعملة واللغة والتذييل ما
+     * بيتحفظوش على جهاز اسم الشركة فيه فاضي — والتوست بيختفي فاللي بيدوس الحفظ يفتكر إنه اتحفظ.
+     * دلوقتي: تحذير، والحفظ بيكمل، واسم الشركة الفاضي بيتشال من الـ`patch` (يعني الاسم المحفوظ
+     * ما يتمسحش) — بدل ما نمنع كل حاجة عشان حقل واحد.
+     */
+    const storeNameEmpty = !storeName.trim();
+    if (storeNameEmpty) toast.warning(t("اسم الشركة فاضي — باقي الإعدادات هتتحفظ، والاسم هيفضل زي ما هو"));
     const changingPin = !!newPin.trim();
     if (lockOn && !hasPin && !changingPin)
       return void toast.error(t("اكتب رقماً سرياً لقفل البرنامج أو أوقف القفل"));
@@ -1022,7 +1033,7 @@ function SettingsPageBody() {
           : s.app_pin_hash
         : null;
       const patch: Partial<Omit<AppSettings, "user_id">> = {
-        store_name: storeName.trim(),
+        ...(storeNameEmpty ? {} : { store_name: storeName.trim() }),
         phone: phone.trim() || null,
         address: address.trim() || null,
         currency: currency.trim() || (currencyCode ? defaultCurrencySymbol(currencyCode) : "ج.م"),
