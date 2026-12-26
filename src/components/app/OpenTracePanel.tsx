@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
-import { openTraceMarks, traceOn, type OpenTraceMark } from "@/lib/open-trace";
+import { openTraceMarks, type OpenTraceMark } from "@/lib/open-trace";
+import { traceOn } from "@/lib/trace-flag";
 import { t } from "@/lib/i18n";
 
 /**

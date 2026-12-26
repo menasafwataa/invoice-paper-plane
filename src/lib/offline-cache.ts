@@ -1,5 +1,4 @@
 import { isLocalOnly, mayPush } from "./local-only";
-import { traceNow, traceSince } from "./open-trace";
 import type { QueryClient } from "@tanstack/react-query";
 import type { Invoice } from "./types";
 import { NeedsConnectionError, NETWORK_WAIT_MS, isNetworkFailure, withDeadlineAbort } from "./offline-errors";
