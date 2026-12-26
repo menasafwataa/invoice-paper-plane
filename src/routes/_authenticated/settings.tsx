@@ -2,7 +2,7 @@ import { showsQueueWords } from "@/lib/local-only";
 import { Switch } from "@/components/ui/switch";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { PendingScreen } from "@/components/app/PendingScreen";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { activeCompanyId } from "@/lib/scope";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useState, useRef, useMemo, useEffect, useSyncExternalStore, type ReactNode } from "react";
@@ -748,6 +748,7 @@ function SettingsPageBody() {
   const { user } = Route.useRouteContext();
   const { sec } = Route.useSearch();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const signOut = useSignOut();
   // Every field read from the row has a fallback: a row written by an older version, or one the
   // offline copy holds without a column, must not turn saving into a crash the toast calls a failure.
@@ -1125,8 +1126,21 @@ function SettingsPageBody() {
     currency: "general",
     language: "general",
     backup: "general",
+    // `?sec=print` (٢٦ ديسمبر ٢٠٢٦): كان بيفتح مركز الإعدادات بدل قسم الطباعة — الاسم القديم بيتحوّل.
+    print: "printing",
+    printer: "printing",
   };
-  const wanted = ALIASES[String(sec ?? "")] ?? sec;
+  const asked = String(sec ?? "");
+  const wanted = ALIASES[asked] ?? sec;
+  /**
+   * **اللينك القديم بيتصلّح في العنوان نفسه** (٢٦ ديسمبر ٢٠٢٦): التحويل في الذاكرة بس كان بيسيب
+   * `?sec=print` في شريط العنوان، فأي حد ينسخ اللينك يبعته غلط تاني. بنستبدل العنوان بالاسم الصح.
+   */
+  useEffect(() => {
+    if (!asked || ALIASES[asked] === undefined) return;
+    if (ALIASES[asked] === asked) return;
+    navigate({ to: "/settings", search: { sec: ALIASES[asked] }, replace: true });
+  }, [asked, navigate]);
   const current = SECTIONS.find((x) => x.key === wanted);
   return (
     // **آخر كارت ما ينزلش تحت شريط التنقّل** (٢٣ ديسمبر ٢٠٢٦): زرار «حذف نهائي» الأحمر في
