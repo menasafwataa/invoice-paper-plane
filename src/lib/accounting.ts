@@ -907,6 +907,8 @@ export interface Report {
   creditSales: number;
   /** Money collected from customers by receipt vouchers (not tied to an invoice). */
   collections: number;
+  /** Money paid out to customers by payment vouchers — a line of its own, not a negative collection. */
+  customerPaid: number;
   /** Money paid to suppliers by payment vouchers. */
   supplierPaid: number;
   creditOut: number;
@@ -1051,7 +1053,7 @@ export function buildReport(
    */
   allDocs: Invoice[] = [],
 ): Report {
-  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, tax: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, refundCash: 0, cashSales: 0, creditSales: 0, collections: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
+  const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, tax: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, refundCash: 0, cashSales: 0, creditSales: 0, collections: 0, customerPaid: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
   // **خريطة بالـid للمرتجع**: كل مرتجع كان بيلف على كل الفواتير يدوّر على أصله (٤٠٠ × ١٠٦٦٧).
@@ -1188,8 +1190,16 @@ export function buildReport(
     }
     // Net of refunds: a voucher in the opposite direction takes the money back out.
     const cash = -voucherEffect(p.party_type, p.direction, p.amount);
-    if (p.party_type === "customer") r.collections += cash;
-    else r.supplierPaid += cash;
+    /**
+     * **سند صرف العميل فلوس خرجت، مش تحصيل بالسالب** (٢٧ ديسمبر ٢٠٢٦، قياس المراجع: تحصيلات ٣٤٥
+     * والمفروض ٤٠٠، و«اللي صرفه» ٠ والمفروض ٥٥ — ٣٤٥ = ٤٠٠ − ٥٥). `voucherEffect` بترجّع موجب
+     * لسند `out`، فكان بيتخصم من التحصيلات بدل ما يتحسب في خانته. التحصيلات بقت سندات `in` بس،
+     * والفلوس الخارجة ليها خانتها (`customerPaid`) — والمجموع (تحصيلات − صرف) ما اتغيّرش.
+     */
+    if (p.party_type === "customer") {
+      if (String((p as { direction?: string | null }).direction ?? "in") === "out") r.customerPaid += Math.abs(Number(p.amount) || 0);
+      else r.collections += cash;
+    } else r.supplierPaid += cash;
   }
   r.cashIn += r.collections;
   /**

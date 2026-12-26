@@ -256,6 +256,12 @@ export function settleReps(input: SettlementInput): RepSettlement[] {
     if (!within(p.created_at, input)) continue;
     // سند المورد فلوس خرجت من إيده، فبيتحسب في «اللي صرفه» — زي `member_cash` بالحرف.
     if (p.party_type === "supplier") row(owner).supplierPaid += supplierCash(p);
+    /**
+     * **سند صرف العميل في «اللي صرفه»** (٢٧ ديسمبر ٢٠٢٦): كان بيتخصم من التحصيلات (٤٠٠ − ٥٥ = ٣٤٥)
+     * و«اللي صرفه» يفضل صفر. دلوقتي التحصيلات ٤٠٠ والصرف ٥٥، والفرق (تحصيلات − صرف) زي ما هو.
+     */
+    else if (String((p as { direction?: string | null }).direction ?? "in") === "out")
+      row(owner).spent += Math.abs(Number(p.amount) || 0);
     else row(owner).collected += paymentCash(p);
   }
   for (const e of input.expenses) {
