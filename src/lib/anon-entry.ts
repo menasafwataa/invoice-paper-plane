@@ -59,7 +59,7 @@ function readDeviceId(): string | null {
    */
   try {
     const m = typeof document !== "undefined" ? document.cookie.match(/(?:^|;\s*)mandoob_device_id=([^;]+)/) : null;
-    const v = m ? decodeURIComponent(m[1]) : "";
+    const v = m && m[1] ? decodeURIComponent(m[1]) : "";
     if (v && /^local-/.test(v)) {
       try {
         localStorage.setItem(DEVICE_ID_KEY, v);
