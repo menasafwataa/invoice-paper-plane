@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { settingsQuery } from "@/lib/data";
+import { EMPTY_SETTINGS } from "@/lib/types";
 import { Money } from "@/components/app/Money";
 import { formatQty } from "@/lib/format";
 import { useEffect, useRef, useState } from "react";
@@ -87,7 +88,17 @@ function UncostedPageBody() {
   const { range, from, to } = Route.useSearch();
   const rangeKey: ReportRange = range ?? "month";
   const win = rangeKey === "custom" && from && to ? { from, to } : null;
-  const { data: allSavedInvoices } = useSuspenseQuery(invoicesWithLinesSinceQuery(reportFromIso(rangeKey, new Date(), win)));
+  /**
+   * **الشاشة ما تعلّقش أبدًا** (٢٦ ديسمبر ٢٠٢٦، شاشة مينا الواقفة على `/uncosted`).
+   *
+   * كانت الشاشة بتقرا الفواتير والبنود بـ`useSuspenseQuery`: الكويري ده بيمشي على **كل صفوف
+   * المستندات** (`invoice:<id>`) ويجمّع البنود منها، وعلى جهاز فيه سنتين استيراد ده بياخد وقت
+   * طويل — والـsuspense معناه إن الشاشة كلها تستنى، فمينا يشوف سكلتون «لسه بنجهّز الشاشة» ومفيش
+   * حاجة يتعمل. دلوقتي القراءة عادية (`useQuery`)، والشاشة تعرض هيكل مؤقت جوّاها وتفضل قابلة
+   * للاستخدام، وزرار «إعادة المحاولة» يظهر لو خدت أكتر من ثانيتين. المنطق نفسه ما اتغيّرش.
+   */
+  const invoicesQ = useQuery(invoicesWithLinesSinceQuery(reportFromIso(rangeKey, new Date(), win)));
+  const allSavedInvoices = invoicesQ.data ?? [];
   // The list is the branch's own sales with no cost on them, not the company's.
   const branchView = useBranchView();
   const savedInvoices = filterByBranch(allSavedInvoices, branchView);
@@ -97,10 +108,12 @@ function UncostedPageBody() {
   // بنود فاتورة اتعملت في «فرع أ» — والبانر اللي فتحها يقول صفر. نفس `filterByBranch` اللي
   // التقارير والأرباح بيستخدموها بعد الطابور (١٨ ديسمبر ٢٠٢٦).
   const invoices = pending.length ? filterByBranch([...pending, ...allSavedInvoices], branchView) : savedInvoices;
-  const { data: products } = useSuspenseQuery(productsQuery());
+  const productsQ = useQuery(productsQuery());
+  const products = productsQ.data ?? [];
   // الصفر مش قيمة افتراضية: لو الأصناف مش على الجهاز، الأرقام تحت ناقصة ومش أصفار حقيقية.
   const productsMissing = useNotLoaded("products");
-  const { data: settings } = useSuspenseQuery(settingsQuery());
+  const settingsQ = useQuery(settingsQuery());
+  const settings = settingsQ.data ?? EMPTY_SETTINGS;
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<UncostedSort>("name");
   // **٥٠ صف وبس في أول رسم**، والباقي مع السحب (٢١ ديسمبر ٢٠٢٦): القايمة كانت بترسم كل الأصناف مرة
@@ -120,6 +133,17 @@ function UncostedPageBody() {
     return () => io.disconnect();
   }, [shown]);
   const costFill = useCostBackfill();
+  // لسه بيقرا؟ الهيكل المؤقت جوّه الشاشة، ومش بيمنع أي حاجة تانية.
+  const waiting = invoicesQ.isPending || productsQ.isPending || settingsQ.isPending;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!waiting) {
+      setSlow(false);
+      return undefined;
+    }
+    const id = setTimeout(() => setSlow(true), 2000);
+    return () => clearTimeout(id);
+  }, [waiting]);
 
   // الحساب بيمشي على كل فاتورة وكل بند (عند مينا ١٠ آلاف فاتورة و٦٠ ألف بند): من غير `useMemo`
   // كان بيعيد المشي في كل رندر — كل حرف في البحث، وكل ضغطة «اعرض أكتر». نفس قاعدة تقرير الأرباح
@@ -143,6 +167,22 @@ function UncostedPageBody() {
     <div>
       <PageHeader back title={t("بنود من غير تكلفة")} />
       <BranchLine view={branchView} />
+      {waiting ? (
+        <div aria-busy="true" className="mt-3 space-y-2">
+          <div className="h-16 animate-pulse rounded-xl bg-muted" />
+          <div className="h-10 animate-pulse rounded-lg bg-muted" />
+          <div className="h-10 animate-pulse rounded-lg bg-muted" />
+          {slow && (
+            <p className="pt-1 text-center text-xs text-muted-foreground">
+              {t("بنجهّز القايمة…")}{" "}
+              <button type="button" className="underline" onClick={() => void invoicesQ.refetch()}>
+                {t("إعادة المحاولة")}
+              </button>
+            </p>
+          )}
+        </div>
+      ) : (
+        <>
       {productsMissing && !isLocalOnly() && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}
@@ -209,6 +249,8 @@ function UncostedPageBody() {
             <EmptyState hint={t("البند = سطر في فاتورة، والصنف = مادة في قايمة الأصناف. الصفحة دي بتعدّ البنود.")}>{t("مفيش بنود من غير تكلفة في الفترة دي")}</EmptyState>
           ))}
       </div>
+        </>
+      )}
     </div>
   );
 }
