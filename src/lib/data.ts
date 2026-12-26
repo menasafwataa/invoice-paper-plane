@@ -2542,7 +2542,13 @@ export const docCountsQuery = () =>
        * `doc_counts` يقول ٠، والرئيسية `{}`). العدّاد كان بيقرا `readAll` — وده مسار تالت غير
        * `invoicesQuery` وغير `local-db`. القاعدة: رقم واحد، دالة واحدة.
        */
-      const uid = storedUserId() ?? "";
+      /**
+       * **المعرّف في الوضع المحلي** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع: `doc_counts` = ٠ وفيه ١٠٬٦٧٦
+       * مستند، و`local-db:ready:v1` متجمّد). `storedUserId()` بترجّع `null` في الوضع المحلي،
+       * فـ`invoicesForScreen("")` بتتخطى مسح المستندات وبترجّع قوايم فاضية ⇒ صفر. نفس المعرّف اللي
+       * `readAll` بيستخدمه (`lastUserId`) عشان العدّاد والقايمة يقرأوا بنفس المفتاح.
+       */
+      const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
       const [invoices, payments] = await Promise.all([
         invoicesForScreen(uid).catch(() => readAll("invoices").catch(() => [])),
         readAll("payments").catch(() => []),
