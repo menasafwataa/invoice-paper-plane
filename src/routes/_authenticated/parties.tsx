@@ -1191,22 +1191,27 @@ function PartiesBody() {
                   {t("— مش كشف حركة، ومش إجمالي من مستندات الموبايل")}
                 </span>
               </div>
+              {/**
+                * **رقم مقابل «غير متاح» في نفس الشاشة** (٢٦ ديسمبر ٢٠٢٦): الصفوف كانت بتقول «الرصيد
+                * غير متاح» والملخص تحت يقول «إجمالي حساب العملاء ٠ ج.م» — رقمين متضادين لنفس الحساب
+                * على جهاز فاضي. لما الرقم مش معروف، الملخص بيقول «—» زي الصفوف بالحرف.
+                */}
               <div className="mt-1 flex items-center justify-between">
                 <span>{t("إجمالي حساب العملاء")}</span>
                 <span className="w-[9rem] text-start font-bold tabular-nums">
-                  <Money value={Math.abs(serverTotals.customers)} settings={settings} after={totalSideWord(serverTotals.customers, "customer") && `(${totalSideWord(serverTotals.customers, "customer")})`} />
+                  {noBalanceFigure ? t("—") : <Money value={Math.abs(serverTotals.customers)} settings={settings} after={totalSideWord(serverTotals.customers, "customer") && `(${totalSideWord(serverTotals.customers, "customer")})`} />}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span>{t("إجمالي حساب الموردين")}</span>
                 <span className="w-[9rem] text-start font-bold tabular-nums">
-                  <Money value={Math.abs(serverTotals.suppliers)} settings={settings} after={totalSideWord(serverTotals.suppliers, "supplier") && `(${totalSideWord(serverTotals.suppliers, "supplier")})`} />
+                  {noBalanceFigure ? t("—") : <Money value={Math.abs(serverTotals.suppliers)} settings={settings} after={totalSideWord(serverTotals.suppliers, "supplier") && `(${totalSideWord(serverTotals.suppliers, "supplier")})`} />}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span>{serverTotals.net < 0 ? t("الصافي (لنا)") : t("الصافي (علينا)")}</span>
                 <span className="w-[9rem] text-start font-bold tabular-nums">
-                  <Money value={Math.abs(serverTotals.net)} settings={settings} />
+                  {noBalanceFigure ? t("—") : <Money value={Math.abs(serverTotals.net)} settings={settings} />}
                 </span>
               </div>
               <div className="mt-1 text-muted-foreground">

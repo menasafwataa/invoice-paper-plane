@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
 import { CloudDownload } from "lucide-react";
@@ -31,6 +32,12 @@ export function DownloadNowButton({ what }: { what?: string }) {
     );
   }
   const failed = warm.failedLabels.length > 0 && !warm.running;
+  /**
+   * **العدّاد كان بيعدّ خطوات، والجملة كانت بتتكلم عن مستندات** (٢٦ ديسمبر ٢٠٢٦): على جهاز فاضي
+   * الشاشة قالت «١٧ حاجة حاجات لسه ما اترفعتش» والجهاز فيه صفر مستندات — الرقم عدد **خطوات تنزيل**
+   * فشلت، مش مستندات مستنية ترفع. النص بقى يقول «قايمة ما نزلتش» بالعدد الصح.
+   */
+  const [showFailures, setShowFailures] = useState(false);
   // التفاصيل اللي بتتبعت للدعم: أرقام الخطوات وأسماء القوايم ونص السيرفر الخام — مش على الشاشة.
   const failedSteps = warm.failedSteps?.length
     ? warm.failedSteps.map((f) => `الخطوة ${f.n} — ${f.label}`)
@@ -45,21 +52,44 @@ export function DownloadNowButton({ what }: { what?: string }) {
         عدّاد واحد بالمقصود، والدوس بينسخ التفاصيل كاملة (الخطوات + نص السيرفر) للدعم.
       */}
       {failed && (
-        <button
-          type="button"
-          title={failedDetail}
-          onClick={() => {
-            void navigator.clipboard
-              .writeText(failedDetail)
-              .then(() => toast.success(t("الأسباب اتنسخت — ابعتها للدعم")))
-              .catch(() => toast.error(t("مش قادر أنسخ — جرّب تاني")));
-          }}
-          className="mb-1 rounded-lg bg-destructive/10 px-2 py-1 text-start text-[11px] font-semibold text-destructive-deep"
-        >
-          {t("{n} حاجات لسه ما اترفعتش — اضغط تشوفها", {
-            n: arabicCount(failedCount, "حاجة", "حاجتين", "حاجات"),
-          })}
-        </button>
+        <>
+          {/*
+            **الدوس بيفتح القايمة، مش بينسخ** (٢٦ ديسمبر ٢٠٢٦): كان بيكتب «الأسباب اتنسخت — ابعتها
+            للدعم» من غير ما يقول للمستخدم إيه اللي ما نزلش. دلوقتي بيفتح سطر لكل قايمة، والنسخ
+            للدعم بقى زرار جوّه القايمة.
+          */}
+          <button
+            type="button"
+            aria-expanded={showFailures}
+            onClick={() => setShowFailures((v) => !v)}
+            className="mb-1 rounded-lg bg-destructive/10 px-2 py-1 text-start text-[11px] font-semibold text-destructive-deep"
+          >
+            {t("{n} ما نزلتش — اضغط تشوفها", {
+              n: arabicCount(failedCount, "قايمة", "قايمتين", "قوايم"),
+            })}
+          </button>
+          {showFailures && (
+            <ul className="mb-1 space-y-0.5 rounded-lg border border-border bg-card p-2 text-start text-[11px] text-muted-foreground">
+              {failedSteps.map((step) => (
+                <li key={step} className="leading-tight">• {step}</li>
+              ))}
+              <li className="pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard
+                      .writeText(failedDetail)
+                      .then(() => toast.success(t("الأسباب اتنسخت — ابعتها للدعم")))
+                      .catch(() => toast.error(t("مش قادر أنسخ — جرّب تاني")));
+                  }}
+                  className="text-[11px] font-semibold text-primary underline"
+                >
+                  {t("انسخ التفاصيل للدعم")}
+                </button>
+              </li>
+            </ul>
+          )}
+        </>
       )}
     <Button
       size="sm"
