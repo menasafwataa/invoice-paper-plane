@@ -29,19 +29,10 @@ describe("حالة الصنف على الرف: «خلص» غير «وصل حد �
 
   it("الجملة بتعدّ الحالتين وتسمّي كل واحدة باسمها", () => {
     const counts = stockAlertCounts([item(0, 0), item(0, 3), item(2, 5), item(9, 1)]);
-    expect(counts).toEqual({ out: 2, low: 1, negative: 0, unrecorded: 0, attention: 3, total: 4 });
+    expect(counts).toEqual({ out: 2, low: 1, negative: 0 });
     expect(stockAlertTotal(counts)).toBe(3);
     expect(stockAlertSentence(counts, t)).toBe("2 صنف خلص من المخزون · 1 صنف وصل حد الطلب");
-    expect(stockAlertSentence({ out: 0, low: 1, negative: 0, unrecorded: 0, attention: 1, total: 1 }, t)).toBe("1 صنف وصل حد الطلب");
-    expect(stockAlertSentence({ out: 1, low: 0, negative: 0, unrecorded: 0, attention: 1, total: 1 }, t)).toBe("1 صنف خلص من المخزون");
-  });
-
-  it("السالب أقل من صفر، و«خلص» صفر بالظبط", () => {
-    expect(stockAlert(item(-38, 0))).toBe("negative");
-    expect(stockAlert(item(0, 0))).toBe("out");
-    expect(stockAlertLabel("negative")).toBe("مخزونه سالب");
-    const counts = stockAlertCounts([item(-38, 0), item(0, 0)]);
-    expect([counts.negative, counts.out]).toEqual([1, 1]);
-    expect(stockAlertTotal(counts)).toBe(2);
+    expect(stockAlertSentence({ out: 0, low: 1, negative: 0 }, t)).toBe("1 صنف وصل حد الطلب");
+    expect(stockAlertSentence({ out: 1, low: 0, negative: 0 }, t)).toBe("1 صنف خلص من المخزون");
   });
 });

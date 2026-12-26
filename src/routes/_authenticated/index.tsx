@@ -55,19 +55,19 @@ import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, arabicCount} from "@/lib/format";
 import { Money } from "@/components/app/Money";
 import { EMPTY_SETTINGS, INVOICE_TYPE_LABELS } from "@/lib/types";
-import { stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
+import { stockAlertCounts, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import type { Order } from "@/lib/types";
 
 import { isLocalOnly } from "@/lib/local-only";
-import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPendingLoose, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPendingLoose, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites, useProductsWithPending } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { useWarmState } from "@/lib/warmup";
 import { t } from "@/lib/i18n";
-import { useBranchView } from "@/lib/branch-view";
-import { filterByBranch } from "@/lib/branch-scope";
-import { useInventoryRows } from "@/lib/inventory-source";
+import { useBranchStock, useBranchView } from "@/lib/branch-view";
+import { filterByBranch, narrowed } from "@/lib/branch-scope";
+import { homeStockSource } from "@/lib/home-stock";
 
 export const Route = createFileRoute("/_authenticated/")({
   head: () => ({
@@ -261,6 +261,9 @@ function Home() {
   const allInvoices = useInvoicesWithPending();
   const branchView = useBranchView();
   const invoicesBusy = useIsFetching({ queryKey: ["invoices"] }) > 0;
+  // Stock with the queued invoices applied, the same figure the inventory screen shows, so the
+  // low-stock count here cannot disagree with it while a sale is still waiting to be sent.
+  const products = useProductsWithPending();
   const settingsQ = useQuery(settingsQuery());
   const teamQ = useQuery(teamQuery());
   const notificationsQ = useQuery(notificationsQuery());
@@ -433,16 +436,13 @@ function Home() {
    * **وأرصدة الفروع مش على الجهاز ≠ صفر**: لو الفلتر شغال والأرصدة مش متحمّلة، ما بنقولش رقم
    * (بنخفي التنبيه) بدل ما نقول «كل الأصناف خلصت».
    */
-  /**
-   * **نفس قايمة شاشة المخزون بالحرف** (٢٦ ديسمبر ٢٠٢٦، بند ٢٧): الرئيسية كانت بتبني قايمة المخزون
-   * بنفسها (`homeStockSource`)، والنسختين اختلفوا في حاجتين: الجرد اللي لسه على الجهاز (الشاشة
-   * بتاخده والرئيسية ما كانتش بتاخده)، وأرصدة الفروع اللي مش نازلة (الرئيسية كانت بتخفي، والشاشة
-   * كانت بتعدّهم «خلصوا»). النتيجة: «١ صنف مخزونه سالب» فوق و«٥» تحت لنفس الأصناف.
-   *
-   * القايمة والعدّاد من `useInventoryRows` — نفس الدالة اللي شاشة المخزون بتقرا منها. و`counts`
-   * بـ`null` لما الرقم مش على الجهاز: بنخفي التنبيه بدل ما نقول رقم مش حقيقي.
-   */
-  const { counts: stockCounts } = useInventoryRows(branchView);
+  const branchFigures = useBranchStock(branchView);
+  const branchStockMissing = useNotLoaded("product_stock");
+  const stockSource = useMemo(
+    () => homeStockSource(products, branchFigures, { narrowed: narrowed(branchView), figuresMissing: branchStockMissing }),
+    [products, branchFigures, branchView, branchStockMissing],
+  );
+  const stockCounts = stockAlertCounts(stockSource);
 
   // Every tile opens the list its number was built from, on the same days.
   const todayKey = cairoDay(new Date());
@@ -594,7 +594,7 @@ function Home() {
       {/* شريط «الأرقام من نسخة محفوظة» اتشال (٢٥ ديسمبر ٢٠٢٦): مينا طلب إن أي شريط اتصال/مزامنة
           يختفي — وفي برنامج محلي مفيش «نسخة محفوظة» أصلًا، دي أرقام الجهاز نفسه. */}
 
-      {stockCounts && stockAlertTotal(stockCounts) > 0 && (
+      {stockAlertTotal(stockCounts) > 0 && (
         <Link
           to="/inventory"
           className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive-deep"

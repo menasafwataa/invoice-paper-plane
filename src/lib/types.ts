@@ -527,8 +527,8 @@ export function invoiceTypeLabel(inv: Invoice): string {
   return `${base} ${t("آجل")}`;
 }
 
-/** What the shelf says about one item: minus on the shelf, nothing on it, low, or nothing to say. */
-export type StockAlert = "negative" | "out" | "low" | "unrecorded" | null;
+/** What the shelf says about one item: nothing on it, low, or nothing to say. */
+export type StockAlert = "out" | "low" | "unrecorded" | null;
 
 /**
  * The shelf state of one item, said as two different facts.
@@ -551,12 +551,6 @@ export function stockAlert(
   if (p.stopped_at) return null;
   const qty = Number(p.qty) || 0;
   const min = Number(p.min_qty) || 0;
-  /**
-   * **السالب مش «خلص»** (٢٦ ديسمبر ٢٠٢٦، بند ٢٧): صنف كميته −٣٨ كان بيتقال عنه «خلص من المخزون»
-   * في شاشة الأصناف، وعدّاد الرئيسية بيعدّه في سطر تاني — نفس الصنف بحالتين. السالب حالة لوحدها:
-   * **أقل من صفر**، و«خلص» معناها **صفر بالظبط**.
-   */
-  if (qty < 0) return "negative";
   const stocked = (Number(p.cost_price) || 0) > 0 || qty > 0;
   if (!stocked) return null;
   /**

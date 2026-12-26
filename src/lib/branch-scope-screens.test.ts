@@ -17,13 +17,12 @@ const read = (p: string) => readFileSync(p, "utf8");
 describe("نطاق الفرع على شاشات الفلوس والمخزون", () => {
   it("المخزون بيعرض رفوف الفرع، والأرقام والمطبوعات كلها من نفس الرفوف", () => {
     const src = read("src/routes/_authenticated/inventory.tsx");
-    expect(src).toContain("useInventoryRows(shownView)");
+    expect(src).toContain("useBranchStock");
     expect(src).toContain("<BranchLine view={shownView} />");
     expect(src).toContain("<BranchChoiceChips");
     // كل رقم على الشاشة بيتحسب من shownProducts، مش من كمية الشركة.
     expect(src).toContain("shownProducts.reduce");
-    // العدّاد نفسه بقى من نفس الدالة (بند ٢٧)، مش حساب مكتوب جوه الشاشة.
-    expect(src).not.toContain("stockAlertCounts(");
+    expect(src).toContain("stockAlertCounts(shownProducts)");
   });
 
   it("ترتيب الأصناف بالأرباح بيتفلتر على الفرع", () => {
