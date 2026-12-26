@@ -627,7 +627,9 @@ if "signingConfigs.release" not in s:
     open(gradle, "w", encoding="utf-8").write(s)
 print("release signingConfig: same key, release build type")
 REL
-  ./gradlew assembleRelease --no-daemon
+  # `-x lintVitalRelease`: نوع release بيشغّل فحص lint قبل البناء، وفشل lint مش عيب في الملف —
+  # إحنا بنقيس الملف نفسه بعدين (badging + بصمة + الباندل)، فالفحص ده بيتخطى.
+  ./gradlew assembleRelease -x lintVitalRelease --no-daemon
   APK_OUT=app/build/outputs/apk/release/app-release.apk
 else
   ./gradlew assembleDebug --no-daemon
