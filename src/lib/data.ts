@@ -3132,6 +3132,15 @@ export const settingsQuery = () =>
         lock_timeout_minutes: lock.timeout ?? (devicePatch?.lock_timeout_minutes as number | undefined) ?? EMPTY_SETTINGS.lock_timeout_minutes,
         pin_for_delete: lock.pinForDelete ?? (devicePatch?.pin_for_delete as boolean | undefined) ?? false,
       };
+      /**
+       * **الوضع المحلي ما بيستناش سيرفر للإعدادات** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc367: `/settings`
+       * واقف على «لسه بنجهّز الشاشة… إعادة المحاولة» ومش بيكمّل).
+       *
+       * الشاشة بتستخدم `useSuspenseQuery(settingsQuery())`، والقراءة كانت بتمر على
+       * `withOfflineFallback` اللي بيحاول الشبكة الأول. على جهاز محلي مفيش سيرفر، فالشاشة تفضل
+       * معلّقة. المحلي: إعدادات الجهاز هي الإعدادات، من غير أي محاولة شبكة.
+       */
+      if (isLocalOnly()) return fallback;
       return withOfflineFallback("settings", async (): Promise<AppSettings> => {
         const { data, error } = await supabase.from("app_settings").select("*").maybeSingle();
         if (error) throw error;

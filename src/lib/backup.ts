@@ -1235,6 +1235,20 @@ export async function fillInvoiceItemsMirror(
 ): Promise<{ rows: number; expected: number }> {
   const uid = (await lastUserId()) ?? undefined;
   if (!uid) return { rows: 0, expected: 0 };
+  /**
+   * **الجهاز المحلي ما بينزّلش بنود من سيرفر مش موجود** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc367:
+   * «تنزيل بنود الفواتير» واقف على «٠ من ٢» ٣٠ ثانية ومبيكملش — ونفس الوقفة بتسيب `doc_counts`
+   * صفر ورصيد المورد صفر والنسخة الاحتياطية مش بتتعمل).
+   *
+   * في الوضع المحلي المصدر هو الجهاز: بنود الميرور هي البنود، والعدّاد بيعدّها هي، ومن غير أي
+   * محاولة شبكة ولا انتظار.
+   */
+  if (isLocalOnly()) {
+    const onDevice = await readOfflineEntry<unknown>("invoice_items", uid).catch(() => undefined);
+    const n = Array.isArray(onDevice) ? onDevice.length : 0;
+    onProgress?.(n, n);
+    return { rows: n, expected: n };
+  }
   const coverageKey = `items-coverage:v1:${uid}`;
   const cursorKey = `items-cursor:v1:${uid}`;
   /**
