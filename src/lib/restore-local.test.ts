@@ -24,17 +24,41 @@ const written: Array<{ userId: string; key: string; rows: unknown[]; savedAt: nu
 // (restore-local.ts:91 بيقرا اللي اتكتب عشان يقول إيه اللي استقر على الجهاز)، والموك ما كانش
 // بيعرّفه — فالاختبارات الأربعة كانت بتفشل على «الموك ناقص» مش على سلوك الاسترجاع. الموك بقى
 // بيقرا من نفس المخزن اللي بيكتب فيه.
-vi.mock("@/lib/offline-cache", () => ({
-  writeOfflineEntry: vi.fn(async (userId: string, key: string, entry: { data: unknown; savedAt: number }) => {
-    written.push({ userId, key, rows: Array.isArray(entry.data) ? entry.data : [entry.data], savedAt: entry.savedAt });
-  }),
-  readOfflineEntry: vi.fn(async (key: string, userId?: string | null) => {
-    const mine = written.filter((w) => w.key === key && (!userId || w.userId === userId));
-    const last = mine[mine.length - 1];
-    if (!last) return undefined;
-    return Array.isArray(last.rows) && last.rows.length === 1 ? last.rows[0] : last.rows;
-  }),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    writeOfflineEntry: vi.fn(async (userId: string, key: string, entry: { data: unknown; savedAt: number }) => {
+      written.push({ userId, key, rows: Array.isArray(entry.data) ? entry.data : [entry.data], savedAt: entry.savedAt });
+    }),
+    readOfflineEntry: vi.fn(async (key: string, userId?: string | null) => {
+      const mine = written.filter((w) => w.key === key && (!userId || w.userId === userId));
+      const last = mine[mine.length - 1];
+      if (!last) return undefined;
+      return Array.isArray(last.rows) && last.rows.length === 1 ? last.rows[0] : last.rows;
+    }),
+  };
+  return {
+    ...__m,
+    writeOfflineEntryAnyName: async (userId: string, name: string, entry: unknown) => {
+      const base = String(name).split(":")[0] ?? "";
+      for (const alias of base && base !== name ? [name, base] : [name]) {
+        await (__m as any).writeOfflineEntry(userId, alias, entry);
+      }
+    },
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 
 import { DEVICE_COPIES } from "./backup";
 import { restoreToDevice } from "./restore-local";

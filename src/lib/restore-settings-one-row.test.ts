@@ -12,17 +12,41 @@ import { describe, expect, it, vi } from "vitest";
  * القياس من `restoreBackup` نفسها (الطريق المحلي) على مخزن مرايا واحد.
  */
 const mirror: Record<string, unknown> = {};
-vi.mock("@/lib/offline-cache", () => ({
-  readOfflineEntry: vi.fn(async (key: string) => mirror[key]),
-  writeOfflineEntry: vi.fn(async (_userId: string, key: string, entry: { data: unknown }) => {
-    mirror[key] = entry.data;
-  }),
-  writeOfflineEntryOnly: vi.fn(async (_userId: string, key: string, entry: { data: unknown }) => {
-    mirror[key] = entry.data;
-  }),
-  readLinesMirror: vi.fn(async () => undefined),
-  lastUserId: vi.fn(async () => "u1"),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    readOfflineEntry: vi.fn(async (key: string) => mirror[key]),
+    writeOfflineEntry: vi.fn(async (_userId: string, key: string, entry: { data: unknown }) => {
+      mirror[key] = entry.data;
+    }),
+    writeOfflineEntryOnly: vi.fn(async (_userId: string, key: string, entry: { data: unknown }) => {
+      mirror[key] = entry.data;
+    }),
+    readLinesMirror: vi.fn(async () => undefined),
+    lastUserId: vi.fn(async () => "u1"),
+  };
+  return {
+    ...__m,
+    writeOfflineEntryAnyName: async (userId: string, name: string, entry: unknown) => {
+      const base = String(name).split(":")[0] ?? "";
+      for (const alias of base && base !== name ? [name, base] : [name]) {
+        await (__m as any).writeOfflineEntry(userId, alias, entry);
+      }
+    },
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 vi.mock("@/lib/offline-queue", () => ({ readQueue: vi.fn(() => []) }));
 vi.mock("@/lib/write-queue", () => ({ readWrites: vi.fn(() => []) }));
 vi.mock("@/lib/local-only", () => ({ isLocalOnly: () => true }));

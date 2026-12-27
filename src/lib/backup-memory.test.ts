@@ -13,12 +13,30 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The device copy answers from the phone alone. */
 const mirror: Record<string, unknown> = {};
-vi.mock("@/lib/offline-cache", () => ({
-  // النسخة بتقرا بمعرّف المستخدم (٣٠٢): من غيره بتطلع فاضية.
-  lastUserId: vi.fn(async () => "u1"),
-  readOfflineEntry: vi.fn(async (key: string) => mirror[key]),
-  readLinesMirror: vi.fn(async () => undefined),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    // النسخة بتقرا بمعرّف المستخدم (٣٠٢): من غيره بتطلع فاضية.
+    lastUserId: vi.fn(async () => "u1"),
+    readOfflineEntry: vi.fn(async (key: string) => mirror[key]),
+    readLinesMirror: vi.fn(async () => undefined),
+  };
+  return {
+    ...__m,
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 
 import { deviceBackupFile, readBackupFile } from "./backup";
 

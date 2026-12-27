@@ -10,13 +10,31 @@ import { afterEach, describe, expect, it, vi } from "vitest";
  */
 // نفس الخطوات اللي عليها علم `heavy` في WARM_STEPS (payments قابلة للاستكمال بس مش ثقيلة).
 const HEAVY = ["invoices", "invoice_items"];
-vi.mock("@/lib/offline-cache", () => ({
-  isNotLoaded: (key: string) => HEAVY.includes(key),
-  setDownloadMode: () => {},
-  downloadModeOn: () => false,
-  servedCopiesSnapshot: () => [],
-  flushOfflineCache: () => Promise.resolve(),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    isNotLoaded: (key: string) => HEAVY.includes(key),
+    setDownloadMode: () => {},
+    downloadModeOn: () => false,
+    servedCopiesSnapshot: () => [],
+    flushOfflineCache: () => Promise.resolve(),
+  };
+  return {
+    ...__m,
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 vi.mock("sonner", () => ({ toast: Object.assign(() => {}, { success: () => {} }) }));
 
 import { needsAnyDownload } from "./warmup";

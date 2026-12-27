@@ -12,15 +12,33 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * والبرنامج بيفضل فاكر إنه محتاج تنزيل.
  */
 const hang = { on: true };
-vi.mock("@/lib/offline-cache", () => ({
-  isNotLoaded: () => false,
-  setDownloadMode: () => {},
-  setWalkClient: () => {},
-  downloadModeOn: () => false,
-  servedCopiesSnapshot: () => [],
-  flushOfflineCache: () =>
-    hang.on ? new Promise<void>(() => {}) : Promise.resolve(),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    isNotLoaded: () => false,
+    setDownloadMode: () => {},
+    setWalkClient: () => {},
+    downloadModeOn: () => false,
+    servedCopiesSnapshot: () => [],
+    flushOfflineCache: () =>
+      hang.on ? new Promise<void>(() => {}) : Promise.resolve(),
+  };
+  return {
+    ...__m,
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 vi.mock("sonner", () => ({ toast: Object.assign(() => {}, { success: () => {} }) }));
 
 import { startWarmUp, warmStateSnapshot, type WarmStep } from "./warmup";

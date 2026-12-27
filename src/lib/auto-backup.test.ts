@@ -31,12 +31,32 @@ vi.mock("@/integrations/supabase/client", () => {
 });
 
 const mirror: Record<string, unknown> = {};
-vi.mock("@/lib/offline-cache", () => ({
-  // الجداول اللي مش في المثال موجودة على الجهاز وفاضية: الفرق بين «الجدول مش موجود» و«الجدول فاضي».
-  readOfflineEntry: vi.fn(async (key: string) => (key in mirror ? mirror[key] : [])),
-  readLinesMirror: vi.fn(async () => undefined),
-  lastUserId: vi.fn(async () => "u1"),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    // الجداول اللي مش في المثال موجودة على الجهاز وفاضية: الفرق بين «الجدول مش موجود» و«الجدول فاضي».
+    readOfflineEntry: vi.fn(async (key: string) => (key in mirror ? mirror[key] : [])),
+    readLinesMirror: vi.fn(async () => undefined),
+    lastUserId: vi.fn(async () => "u1"),
+  };
+  return {
+    ...__m,
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
+
+vi.mock("@/lib/local-only", () => ({ isLocalOnly: () => true }));
 
 const saved: File[] = [];
 vi.mock("./backup", async (importOriginal) => {
