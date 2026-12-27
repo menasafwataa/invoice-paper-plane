@@ -15,6 +15,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { productsQuery, settingsQuery, teamQuery } from "@/lib/data";
 import { useWarehousesWithPending } from "@/lib/pending";
 import { settleStocktake } from "@/lib/stock-count";
+import { zeroCountQuestion, zeroCountWarnings } from "@/lib/count-zero-guard";
 import { rememberLocalProductQtys } from "@/lib/local-products";
 import { applyCountedQuantities } from "@/lib/count-apply";
 import { qtyText } from "@/lib/stocktake";
@@ -192,7 +193,33 @@ function InventoryBody() {
     if (!stocktake) return;
     if (narrowed(shownView)) setBranchChoice("all");
   }, [stocktake, shownView.filtering, shownView.scoped, shownView.branchId]);
+  /** الرصيد المخزّن لكل صنف — المقارنة عليه، مش على الصف المعروض (٢٤ ديسمبر ٢٠٢٦، ٣٤٤). */
+  const storedQty = useMemo(() => new Map(products.map((p) => [p.id, Number(p.qty)] as const)), [products]);
+  /** الأصناف اللي رقمها اتغيّر عن المخزّن: هي بس اللي بتتكتب في الجردة. */
+  const changes = useMemo(
+    () => products.filter((p) => counts[p.id] !== undefined && Math.abs(Number(counts[p.id]) - (storedQty.get(p.id) ?? Number(p.qty))) > 0.0001),
+    [products, counts, storedQty],
+  );
+
+  /**
+   * **صفر على صنف كان فيه رصيد: سؤال واحد قبل الكتابة** (٢٧ ديسمبر ٢٠٢٦، مقيس من دامب مينا:
+   * ٣ أصناف رجعت لصفر باعتماد تاني، منهم اتنين في نفس الملّي‑ثانية). السؤال بيظهر **بس** في
+   * الحالة دي — الاعتماد العادي يفضل دوسة واحدة.
+   */
   const applyStocktake = async () => {
+    const pending = zeroCountWarnings(
+      changes.map((p) => ({ id: p.id, name: String(p.name), qty: Number(counts[p.id]) })),
+      storedQty,
+    );
+    if (pending.length > 0) {
+      const ok = typeof window === "undefined" ? true : window.confirm(zeroCountQuestion(pending));
+      traceStocktake("counts", `صفر على ${pending.length} صنف كان فيهم رصيد — ${ok ? "اتأكد" : "اتلغى"}`);
+      if (!ok) return;
+    }
+    await applyStocktakeNow();
+  };
+
+  const applyStocktakeNow = async () => {
     flushStocktakeTrace();
     if (draftUser) saveStocktakeDraft(draftUser, counts, bases, units);
     /**
@@ -205,10 +232,7 @@ function InventoryBody() {
      * بتحطّ العدّ فوق الرصيد (`counted`)، فالعدّ بيبقى دايمًا «مطابق للنظام» — جرد ١٨ على صنف ٢٠
      * قال «مفيش فروق» وقفل الشاشة. المقارنة بقت على `products` (الرصيد المخزّن).
      */
-    const storedQty = new Map(products.map((p) => [p.id, Number(p.qty)] as const));
-    const changes = products.filter(
-      (p) => counts[p.id] !== undefined && Math.abs(Number(counts[p.id]) - (storedQty.get(p.id) ?? Number(p.qty))) > 0.0001,
-    );
+
     /**
      * **«مفيش فروق» ما يعنيش «مفيش جردة»** (٢٤ ديسمبر ٢٠٢٦، ٣٤٤): المراجع عدّ ١٦ على صنف ١٨ واعتمد،
      * وما اتكتبش ولا صف — لا في الجردات ولا في الطابور — والرسالة قالت «مطابق». العدّ نفسه مستند:
