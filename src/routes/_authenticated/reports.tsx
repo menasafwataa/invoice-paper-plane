@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { stagnantState } from "@/lib/stagnant-gate";
 import { shopName } from "@/lib/share";
 import { memberLabel } from "@/lib/member-name";
 import { noteMemorySample } from "@/lib/memory-trim";
@@ -832,7 +833,12 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
       if ((lastSale.get(it.product_id) ?? 0) < ts) lastSale.set(it.product_id, ts);
     }
   }
-  const dead = products
+  /**
+   * **مفيش حكم قبل البيانات** (٢٧ ديسمبر ٢٠٢٦): `history` فاضي قبل ما الميرور/القايمة توصل، وفاضي
+   * معناها «مفيش بيع» ⇒ كل صنف يطلع راكد. الشاشة بتستنى مصدر بيع فعلي.
+   */
+  const stagnant = stagnantState({ mirrorRows: savedRows.length, invoiceRows: invoices.length, invoicesMissing });
+  const dead = stagnant !== "ready" ? [] : products
     .filter((p) => qtyOf(p) > 0 && (lastSale.get(p.id) ?? 0) < cutoff)
     .sort((a, b) => (lastSale.get(a.id) ?? 0) - (lastSale.get(b.id) ?? 0))
     .slice(0, 20);
@@ -847,7 +853,11 @@ function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/
         </span>
       </div>
       <p className="mt-1 text-xs text-muted-foreground">{t("لها رصيد ولم تُبع منذ أكثر من {n} يوم", { n: days })}</p>
-      {dead.length > 0 ? (
+      {stagnant !== "ready" ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {stagnant === "unknown" ? t("قايمة الفواتير مش محمّلة — مفيش حكم على الأصناف") : t("بيتحمّل…")}
+        </p>
+      ) : dead.length > 0 ? (
         <ul className="mt-2 divide-y divide-border text-sm">
           {dead.map((p) => (
             <li key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-2 py-1.5">
