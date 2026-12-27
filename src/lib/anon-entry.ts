@@ -1,7 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { isOnline } from "./offline-errors";
 import { saveLocalSession, storedSession } from "./auth-session";
-import { setLocalOnly } from "./local-only";
+import { setLocalOnlyByUser } from "./local-only";
 import { seedLocalScope } from "./scope";
 import { ensureMyCompany } from "./data";
 
@@ -34,7 +34,7 @@ export function startLocalSession(now = Date.now()): { userId: string } {
   const existing = readDeviceId() ?? localIdFromSession();
   const id = existing ?? `local-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   if (!existing) writeDeviceId(id);
-  setLocalOnly(true);
+  setLocalOnlyByUser(true);
   saveLocalSession(id);
   // الشركة والفرع بيتولّدوا على الجهاز: مفيش شاشة تقول «مش معروف» لصاحب الجهاز.
   seedLocalScope(id);

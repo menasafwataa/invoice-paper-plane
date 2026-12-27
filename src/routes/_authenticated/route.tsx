@@ -18,7 +18,7 @@ import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
 import { SyncChip } from "@/components/app/SyncChip";
 import { WarmProgress } from "@/components/app/WarmProgress";
-import { isLocalOnly, localOnlyForTeam, setLocalOnly, setTeamUnknown } from "@/lib/local-only";
+import { applyAutoLocalOnly, isLocalOnly, localOnlyForTeam, setTeamUnknown } from "@/lib/local-only";
 import { purgeLegacyQueue } from "@/lib/queue-purge";
 import { noticeFadeClass, useTransientNotice } from "@/components/app/TransientNotice";
 import { UpdatePrompt } from "@/components/app/UpdatePrompt";
@@ -373,7 +373,8 @@ function AppLayout() {
         return;
       }
       const local = localOnlyForTeam(teamData);
-      setLocalOnly(local);
+      // اختيار صريح من المستخدم ما بيتلغيش: القرار التلقائي بيشتغل بس لما مفيش اختيار محفوظ.
+      applyAutoLocalOnly(local);
       // الشركة المحلية: طابور الإرسال القديم بيتنضف — اللي ليه سجل محفوظ بس، والباقي بيتسيب.
       if (local && user.id) void purgeLegacyQueue(user.id).catch(() => undefined);
       // شركة فيها أكتر من مندوب: أي صف اتخزن محلي وقت ما الفريق ما كانش معروف يرجع يتبعت.
