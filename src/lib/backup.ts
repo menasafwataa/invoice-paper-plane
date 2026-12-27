@@ -454,8 +454,22 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     );
     const all = await readOfflineEntry<unknown>("invoice_items", uid);
     const merged = mergeRows("invoice_items", Array.isArray(all) ? all : undefined, uid);
-    if (flat.length && (!merged || merged.length < flat.length)) return flat;
-    if (merged && merged.length) return merged;
+    /**
+     * **اتحاد، مش اختيار** (٢٧ ديسمبر ٢٠٢٦): كان بيرجّع واحد من المصدرين — اللي عدده أكبر.
+     * والبنود اللي موجودة **جوّه** صف الفاتورة بس (٧٤ فاتورة عند مينا) مش في الميرور، فكانت
+     * بتتشال من الملف لما الميرور أكبر. البنود اللي في الفاتورة والبنود اللي في الميرور بيتجمعوا
+     * بالمعرّف، وسطر الفاتورة بيكسب عند التصادم.
+     */
+    const union = new Map<string, Record<string, unknown>>();
+    for (const row of merged ?? []) {
+      const id = String((row as { id?: unknown }).id ?? "");
+      if (id) union.set(id, row as Record<string, unknown>);
+    }
+    for (const row of flat) {
+      const id = String((row as { id?: unknown }).id ?? "");
+      if (!id || !union.has(id)) union.set(id || `#flat-${union.size}`, row);
+    }
+    if (union.size > 0) return [...union.values()];
     const mirror = await readLinesMirror();
     if (!mirror) return undefined;
     // Lines are kept only for the invoices that were opened; the mirror holds them with their invoice.
@@ -2771,6 +2785,34 @@ async function restoreLocally(
    */
   const uid = (await sessionUserId().catch(() => null)) ?? (await lastUserId());
   if (!uid) throw new Error(t("مفيش مستخدم على الجهاز — افتح البرنامج تاني"));
+  /**
+   * **بنود الفواتير الجوّه الفاتورة بتترجع كمان** (٢٧ ديسمبر ٢٠٢٦): الملف ممكن يكون فيه سطور جوّه
+   * صف الفاتورة (`invoice_items` جوه الفاتورة) مش في جدول `invoice_items`. الاسترجاع كان بيكتب
+   * الجدول بس، فالسطور دي كانت بتضيع من على الجهاز بعد أي استرجاع (مقيس: ٧٤ فاتورة عند مينا).
+   * القاعدة: الاتنين بيتكتبوا، والاتحاد بالمعرّف.
+   */
+  {
+    const invoices = Array.isArray(file["invoices"]) ? (file["invoices"] as Array<Record<string, unknown>>) : [];
+    const inline = invoices.flatMap((inv) =>
+      (Array.isArray(inv["invoice_items"]) ? (inv["invoice_items"] as Array<Record<string, unknown>>) : []).map((it) => ({
+        ...it,
+        invoice_id: (it["invoice_id"] as string | undefined) ?? (inv["id"] as string | undefined),
+      })),
+    );
+    if (inline.length > 0) {
+      const flatRows = Array.isArray(file["invoice_items"]) ? (file["invoice_items"] as Array<Record<string, unknown>>) : [];
+      const union = new Map<string, Record<string, unknown>>();
+      for (const row of flatRows) {
+        const id = String((row as { id?: unknown }).id ?? "");
+        if (id) union.set(id, row);
+      }
+      for (const row of inline) {
+        const id = String((row as { id?: unknown }).id ?? "");
+        if (id && !union.has(id)) union.set(id, row);
+      }
+      file["invoice_items"] = [...union.values()];
+    }
+  }
   const steps = LOCAL_RESTORE_KEYS.filter(([table]) => Array.isArray(file[table]) && (file[table] as unknown[]).length > 0);
   let restored = 0;
   let done = 0;
