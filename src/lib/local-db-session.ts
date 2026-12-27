@@ -63,7 +63,7 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
         setDbWriteSink((event) => {
           if (event.userId !== userId || !started.client) return;
           const client = started.client;
-          started.writes = started.writes.then(() => applyDbWrite(client, event)).catch(() => undefined);
+          started.writes = started.writes.then(() => applyDbWrite(client, event, userId)).catch(() => undefined);
         });
         /**
          * **بوّابة التطابق عند كل فتحة** (٢٧ ديسمبر ٢٠٢٦): الأرصدة ما بتتقريش من القاعدة غير لما
@@ -109,6 +109,7 @@ export function resetLocalDbSessionForTests(): void {
 async function applyDbWrite(
   client: LocalDbClient,
   event: { kind: "write" | "delete"; name: string; data?: unknown },
+  userId = "",
 ): Promise<void> {
   const name = event.name;
   try {
@@ -135,8 +136,24 @@ async function applyDbWrite(
         if (!wanted.has(String(row?.id ?? ""))) continue;
         await client.request({ kind: "upsertPayment", row, partyKey: await partyKeyFor(row as never) });
       }
-      // القايمة كاملة: السند اللي مش فيها اتشال، ولازم يتشال من القاعدة كمان.
-      await client.request({ kind: "prunePayments", ids });
+      /**
+       * **الحذف من القاعدة بس لما القايمة المكتوبة تبقى كاملة** (٢٨ ديسمبر ٢٠٢٦).
+       *
+       * `prunePayments` بيشيل من القاعدة أي سند مش في القايمة اللي اتكتبت. ولو القايمة دي كانت
+       * **جزئية** (صفحة، فترة، أو قايمة لسه بتنزّل)، بيمسح سندات حقيقية من القاعدة ⇒ القايمة تقرا
+       * رصيد ناقص السندات، والكشف اللي بيقرا من المخزن يطلع صح — رقمين لنفس العميل (شنودة ادور:
+       * ١٦٣٬٢٩٠ في القايمة و١٢٬٢٣٣ في الكشف).
+       *
+       * الشرط: القايمة أطول من أو تساوي اللي في القاعدة ⇒ دي كتابة كاملة. أقل ⇒ جزئية ⇒ **مفيش حذف**.
+       */
+      const dbCount = (await client.request<number>({ kind: "countPayments" })) ?? 0;
+      if (rows.length >= dbCount) await client.request({ kind: "prunePayments", ids });
+      // آخر طول قايمة اتكتبت — الفحص عند القراءة بيقارن بيه (شوف `localDbBalances`).
+      try {
+        localStorage.setItem(`db-payments-count:v1:${userId}`, String(rows.length));
+      } catch {
+        /* التخزين رفض: الفحص بيتشال، والكتابة ما بتتأثرش */
+      }
       return;
     }
     if (name === "invoices" || name === "invoices_full" || name.startsWith("invoices:") || name.startsWith("invoices_full:")) {
@@ -234,6 +251,21 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
      * وأي حالة مش واضحة (طرف جديد برصيد افتتاحي، صف مش موجود، عنصر مش مفهوم) ⇒ `null` والرجوع
      * للطريقة القديمة. رقم غلط أسوأ من رقم بطيء.
      */
+    /**
+     * **القاعدة ناقصة سندات ⇒ مفيش رقم منها** (٢٨ ديسمبر ٢٠٢٦): بنقارن عدد السندات في القاعدة بعدد
+     * آخر قايمة سندات اتكتبت. لو القاعدة أقل، يبقى فيه صفوف اتمسحت (prune على قايمة جزئية) —
+     * والقايمة كانت بتقرا رقم ناقص السندات. في الحالة دي نرجع `null` والطريق القديم، مش رقم غلط.
+     */
+    let recorded = 0;
+    try {
+      recorded = Number(localStorage.getItem(`db-payments-count:v1:${userId}`)) || 0;
+    } catch {
+      recorded = 0;
+    }
+    if (recorded > 0) {
+      const dbCount = (await client.request<number>({ kind: "countPayments" })) ?? 0;
+      if (dbCount < recorded) return null;
+    }
     const overlay = await queueOverlay(client, userId);
     if (overlay === null) return null;
     for (const [key, delta] of overlay) map.set(key, (map.get(key) ?? 0) + delta);

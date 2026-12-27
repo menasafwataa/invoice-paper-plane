@@ -644,6 +644,7 @@ export type DbRequest =
   | { kind: "salesMonthSplit"; month: string }
   | { kind: "countKept" }
   | { kind: "paymentRow"; id: string }
+  | { kind: "countPayments" }
   | { kind: "rebuild"; snapshot: SnapshotForDb };
 
 export type DbResponse =
@@ -727,6 +728,8 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
         return { ok: true, value: salesMonthSplitSql(db, req.month) };
       case "countKept":
         return { ok: true, value: countKeptInvoices(db) };
+      case "countPayments":
+        return { ok: true, value: scalar(db, "SELECT COUNT(*) FROM payments") };
       case "paymentRow": {
         const st = db.prepare("SELECT payload FROM payments WHERE id = ?");
         try {
