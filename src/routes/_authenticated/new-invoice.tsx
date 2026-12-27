@@ -102,6 +102,7 @@ import {
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
 import { discountKindOf, discountValueOf, shownPercent } from "@/lib/invoice-discount";
+import { recordTotalMismatch } from "@/lib/invoice-total-check";
 import { openingForPaper, paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
 import { readPendingOpenings } from "@/lib/pending-opening";
 import type { Cheque, Payment } from "@/lib/types";
@@ -3684,6 +3685,8 @@ function NewInvoice() {
        * الموجود بدل ما نبلع تعليم الطلبية. لو مش في الطابور، الاستثناء بيطلع زي ما كان.
        */
       let inv: Invoice;
+      // الفاتورة اللي رجعت من الطابور مش رقم القاعدة، فما تتقارنش بيها.
+      let fromQueueFallback = false;
       try {
         inv = editing
           ? await withSaveDeadline(
@@ -3702,9 +3705,18 @@ function NewInvoice() {
         const queuedRow = uidForQueue ? readQueue(uidForQueue).find((q) => q.localId === saveKey.current) : undefined;
         if (!queuedRow) throw writeError;
         orderTrace("save:fromQueue", { localId: queuedRow.localId });
+        fromQueueFallback = true;
         inv = { ...(queuedRow.invoice as Invoice), id: queuedRow.localId };
       }
       orderTrace("save:written", { order, editing, invoiceId: inv.id });
+      /**
+       * **السيرفر بيعيد حساب الإجمالي** (`save_invoice`): بنقرا اللي كتبه ونقارنه باللي بعتناه.
+       * الفرق ما بيتصلحش — بيتقال: توست هنا، وسطر في سجل النشاط، والفحص بيقرا السطر ده.
+       */
+      if (!editing && !fromQueueFallback) {
+        const mismatch = recordTotalMismatch(payload, inv);
+        if (mismatch) toast.error(t("رقم الفاتورة على السيرفر مختلف — اتسجل في سجل النشاط"));
+      }
       mark("write");
       finalizeOrderSave(inv.id, "written");
       // The server has it: it no longer waits on the device.
