@@ -310,7 +310,7 @@ function PriceListsPageBody() {
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {(countOf.get(list.id) ?? 0) === 0
                     ? t("مفيش أصناف مسعّرة في القايمة")
-                    : t("{n} صنف بسعر في القايمة", { n: arabicCount(countOf.get(list.id) ?? 0, "صنف", "صنفين", "أصناف") })}
+                    : t("{n} بسعر في القايمة", { n: arabicCount(countOf.get(list.id) ?? 0, "صنف", "صنفين", "أصناف") })}
                 </p>
               </button>
               <div className="flex shrink-0 gap-1">

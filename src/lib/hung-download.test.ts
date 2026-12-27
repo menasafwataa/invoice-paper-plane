@@ -58,7 +58,7 @@ describe("the invoices screen does not print the rows it has as the whole book",
   const screen = read("src/routes/_authenticated/invoices.tsx");
 
   it("while the history is still coming it says so instead of a net-sales total", () => {
-    expect(screen).toContain('لسه بتنزّل باقي القايمة — {n} فاتورة على الموبايل لحد دلوقتي.');
+    expect(screen).toContain('لسه بتنزّل باقي القايمة — {n} على الموبايل لحد دلوقتي.');
     // The totals are only printed once the history is in hand.
     const line = screen.slice(
       screen.indexOf("{!notLoaded && firstPage !== undefined && ("),

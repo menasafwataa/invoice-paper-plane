@@ -19,6 +19,7 @@ import { noteDeviceOpen } from "@/lib/device-open";
 import { hydrateLicense, licenseNeedsHydration, licenseReady } from "@/lib/license";
 import { registerServiceWorker } from "@/lib/pwa";
 import { langInfo, t } from "@/lib/i18n";
+import { TOAST_MIN_LIFT } from "@/lib/toast-lift";
 import { supabase } from "@/integrations/supabase/client";
 import { installNativeFetch } from "@/lib/native-fetch";
 import { installCrashLog, startDeathWatch, startMemoryWatch } from "@/lib/crash-log";
@@ -326,7 +327,13 @@ function RootComponent() {
           تحت الهيدر الثابت، فالتوست والبَانَر ما بيتقابلوش. */}
       {/* ٢٣ ديسمبر ٢٠٢٦: كان `top-center` بإزاحة ١٩٠px — يعني بيقع بالظبط على كارت «المستحق على
           العميل» في كشف الحساب. دلوقتي تحت، فوق شريط التنقّل، فمش بيغطي رقم ولا زرار. */}
-      <Toaster position="bottom-center" offset={84} mobileOffset={84} dir={langInfo(lang).dir} richColors />
+      {/*
+        **الإزاحة الحقيقية في `styles.css`** (٢٧ ديسمبر ٢٠٢٦): الافتراضي بقى ارتفاع شريط التنقّل المقيس
+        + مساحة صف أزرار، والشاشات اللي فيها شريط أزرار ثابت بترفعها بنفسها (`useToastLift`).
+        الرقم هنا حد أدنى بس، والقاعدة في الـCSS هي اللي بتغلب (`!important`) عشان تشيل التوست من
+        فوق الأزرار.
+      */}
+      <Toaster position="bottom-center" offset={TOAST_MIN_LIFT} mobileOffset={TOAST_MIN_LIFT} dir={langInfo(lang).dir} richColors />
     </QueryClientProvider>
   );
 }

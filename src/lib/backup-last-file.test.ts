@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   REMIND_AFTER_DAYS,
+  backupReminderState,
   lastBackupDownloadAt,
   lastBackupFileAt,
   lastBackupFileLine,
@@ -79,10 +80,51 @@ describe("شاشة النسخ بتقول الحقيقة (من الكود)", () =
 
   it("السطر الثابت والتذكير الأسبوعي موجودين في الشاشة", () => {
     expect(SRC).toContain("lastBackupFileLine(");
-    expect(SRC).toContain("needsBackupReminder(");
+    // **التذكير بيتحسب في دالة واحدة** (٢٧ ديسمبر ٢٠٢٦): البوابة القديمة `lastFileLine !== null`
+    // كانت دايمًا صح (السطر بيرجع جملة مش null)، فالتذكير كان بيطلع على جهاز جديد.
+    expect(SRC).toContain("backupReminderState(");
+    expect(SRC).not.toContain("lastFileLine !== null");
   });
 
   it("صفوف «على الموبايل» بتقول إنها بتتمسح مع بيانات الموقع", () => {
     expect(SRC).toContain("بتتمسح مع بيانات الموقع");
+  });
+});
+
+/**
+ * **جهاز جديد ≠ «عدّى أسبوع»** (٢٧ ديسمبر ٢٠٢٦، مراجعة بناء ٧: التذكير ظهر على جهاز/بروفايل جديد
+ * ومفيش عليه نسخة سابقة). التذكير مالوش معنى إلا لو فيه حاجة تتحفظ: ملف طلّعه المستخدم قبل كده، أو
+ * نسخة على الجهاز نفسه.
+ */
+describe("حالة التذكير على الشاشة", () => {
+  const NOW = 100 * DAY;
+
+  it("جهاز جديد مفيهوش ملف ولا نسخة: مفيش تذكير خالص", () => {
+    expect(backupReminderState(U, { localCopies: 0, now: NOW })).toBe("none");
+    expect(backupReminderState(U, { localCopies: 0, now: 300 * DAY })).toBe("none");
+  });
+
+  it("فيه نسخة على الجهاز وعمره ما نزّل ملف: «لسه ما نزّلتش» مش «عدّى أسبوع»", () => {
+    expect(backupReminderState(U, { localCopies: 2, now: NOW })).toBe("never");
+  });
+
+  it("نزّل قبل كده ولسه في الأسبوع: مفيش تذكير", () => {
+    markBackupFileSaved(U, "download", NOW - 2 * DAY);
+    expect(backupReminderState(U, { localCopies: 1, now: NOW })).toBe("none");
+  });
+
+  it("نزّل قبل كده وعدّى أسبوع: «عدّى أسبوع»", () => {
+    markBackupFileSaved(U, "download", NOW - (REMIND_AFTER_DAYS + 1) * DAY);
+    expect(backupReminderState(U, { localCopies: 0, now: NOW })).toBe("due");
+  });
+
+  it("شارك بس (من غير تنزيل) وعدّى أسبوع: «لسه ما نزّلتش»", () => {
+    markBackupFileSaved(U, "share", NOW - 30 * DAY);
+    expect(backupReminderState(U, { localCopies: 0, now: NOW })).toBe("never");
+  });
+
+  it("حساب تاني على نفس الجهاز مابيورّثش حالة حد", () => {
+    markBackupFileSaved("u-2", "download", NOW - 30 * DAY);
+    expect(backupReminderState(U, { localCopies: 0, now: NOW })).toBe("none");
   });
 });
