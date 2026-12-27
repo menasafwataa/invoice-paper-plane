@@ -2092,7 +2092,12 @@ export function salesBreakdown(
 ): { sales: number; returns: number; net: number } {
   let sales = 0;
   let returns = 0;
-  for (const i of invoices ?? []) {
+  /**
+   * **نفس قاعدة التقرير والكشف والأرصدة** (٢٧ ديسمبر ٢٠٢٦): المستند الواحد حركة واحدة. نسخة الجهاز
+   * ونسخة السيرفر لنفس الفاتورة (معرّفين مختلفين · رقم واحد) كانت بتتحسب مرتين في «بيع اليوم/الشهر»
+   * ومرة واحدة في الكشف — يعني رقمين لنفس الحاجة من باب تاني.
+   */
+  for (const i of uniqueInvoicesByIdentity((invoices ?? []).filter(Boolean))) {
     if (!i) continue;
     if (!filter(i)) continue;
     const effect = salesEffect(i);
@@ -2106,8 +2111,8 @@ export function salesBreakdown(
 
 export function salesOnDay(invoices: Invoice[], day: string, by?: string): number {
   let sum = 0;
-  for (const i of invoices ?? []) {
-    if (!i) continue;
+  // نفس قاعدة المستند الواحد (٢٧ ديسمبر ٢٠٢٦): نسخة الجهاز ونسخة السيرفر لنفس الرقم ما بيتحسبوش مرتين.
+  for (const i of uniqueInvoicesByIdentity((invoices ?? []).filter(Boolean))) {
     if (by && i.created_by !== by) continue;
     if (cairoDay(i.created_at) !== day) continue;
     sum += salesEffect(i);
@@ -2118,8 +2123,8 @@ export function salesOnDay(invoices: Invoice[], day: string, by?: string): numbe
 /** مبيعات الشهر (YYYY-MM) بنفس القاعدة: نفس أنواع الفواتير، والشهر بتوقيت القاهرة. */
 export function salesInMonth(invoices: Invoice[], month: string, by?: string): number {
   let sum = 0;
-  for (const i of invoices ?? []) {
-    if (!i) continue;
+  // نفس قاعدة المستند الواحد (٢٧ ديسمبر ٢٠٢٦): نسخة الجهاز ونسخة السيرفر لنفس الرقم ما بيتحسبوش مرتين.
+  for (const i of uniqueInvoicesByIdentity((invoices ?? []).filter(Boolean))) {
     if (by && i.created_by !== by) continue;
     if (cairoMonth(i.created_at) !== month) continue;
     sum += salesEffect(i);
