@@ -6,11 +6,25 @@ import {
   resetServedCopies,
 } from "./offline-cache";
 import { beforeEach, describe, expect, it } from "vitest";
-import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalance, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, movementChain, unexplainedStock, transferMovements, voucherBalanceAfter, agingBuckets, voucherEffect } from "./accounting";
+import { belowCostLines, priceVsCost, liveLineCost, lineProfit, buildReport, balanceFromMap, partyBalanceMap, productMovements, stockSign, lastPartyPrices, lastPartyNetPrices, lineCost, lineHasCost, uncostedItems, invoiceBalance, reportFromIso, windowOf, inRange, movementWindow, movementChain, unexplainedStock, transferMovements, voucherBalanceAfter, agingBuckets, voucherEffect } from "./accounting";
 import { whatsappUrl } from "./share";
 import { cairoDay } from "./cairo-time";
 import { round2 } from "./format";
 import type { Invoice, InvoiceItem, Payment, Product } from "./types";
+/**
+ * **مرجع التست، مش مصدر في البرنامج** (٢٨ ديسمبر ٢٠٢٦): `partyBalance` اتشالت من `accounting.ts`
+ * لأنها كانت نسخة تالتة من نفس الحساب ومش موصولة بأي شاشة. التستات هنا بتقارن `statementRows`
+ * و`invoiceBalance` بالخريطة الواحدة (`partyBalanceMap` + `balanceFromMap`)، وده اللي الشاشات
+ * بتستعمله فعلاً.
+ */
+const partyBalance = (
+  partyId: string,
+  opening: number,
+  invoices: Invoice[],
+  payments: Payment[],
+  partyType: "customer" | "supplier",
+): number => balanceFromMap(partyBalanceMap(invoices, payments), partyType, partyId, opening);
+
 
 const inv = (o: Partial<Invoice>): Invoice => ({
   id: o.id ?? Math.random().toString(36),

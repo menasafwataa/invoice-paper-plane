@@ -13,7 +13,7 @@ import { numberTail } from "./invoice-order";
 import { cairoDay } from "./cairo-time";
 import { readOfflineEntry } from "./offline-cache";
 import { readPaymentSync, voucherRowsNotInList } from "./local-payments";
-import { applySavedStock, readDeviceQueue } from "./stock-onhand";
+import { readDeviceQueue } from "./stock-onhand";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { beforeCutover, stockCutoverAt } from "./stock-cutover";
 import { isLocalOnly, mayPush } from "./local-only";
