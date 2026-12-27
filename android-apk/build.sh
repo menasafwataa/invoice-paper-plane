@@ -245,6 +245,10 @@ export VITE_BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 export VITE_COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo "")"
 printf 'time=%s\ncommit=%s\n' "$VITE_BUILD_TIME" "$VITE_COMMIT" > build-stamp.txt
 echo "build stamp: $VITE_BUILD_TIME $VITE_COMMIT"
+# **مفيش خطأ tsc جديد يدخل البناء** (٢٧ ديسمبر ٢٠٢٦): الخطأ اللي عمل «تعذر تحميل الصفحة» كان
+# `tsc` شايفه والبوابة عدّته. خط الأساس مسجّل في `android-apk/tsc-baseline.txt`، وأي جديد يوقف هنا.
+echo "== tsc gate =="
+bash android-apk/tsc-gate.sh
 APK_BUILD=1 npm run build
 test -f .output/public/_shell.html
 rm -rf www && mkdir -p www

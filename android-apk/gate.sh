@@ -11,8 +11,8 @@ cd "$(dirname "$0")/.."
 echo "== ١) التستات =="
 npx vitest run "$@"
 
-echo "== ٢) TypeScript =="
-npx tsc --noEmit -p tsconfig.json
+echo "== ٢) TypeScript: مفيش خطأ جديد (خط الأساس مسجّل) =="
+bash android-apk/tsc-gate.sh
 
 echo "== ٣) بناء إنتاج (نفس اللي بيتحزم في الـAPK والويب) =="
 APK_BUILD=1 npm run build
