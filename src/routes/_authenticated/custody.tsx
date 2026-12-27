@@ -210,6 +210,13 @@ function CustodyBody() {
       collected: row.collected,
       spent: row.spent,
       supplierPaid: row.supplierPaid,
+      /**
+       * **مرتجع الكاش بيتخصم من الإجمالي، فلازم يبان في التفاصيل** (٢٧ ديسمبر ٢٠٢٦، الوالد:
+       * الإجمالي ٢٦٧٠ والمكوّنات ٢٧٧٠). `difference` في `rep-settlement.ts` بيطرح `returned`
+       * (كاش رجع مع مرتجع بيع)، لكن الكارت ما كانش بيعرضه — فالمستخدم يجمع الأرقام اللي قدامه
+       * ويطلع له ١٠٠ زيادة على الرقم اللي فوق.
+       */
+      returned: row.returned,
       handed: row.custodyOpen,
       inHand: row.difference,
     };
@@ -403,6 +410,10 @@ function CustodyBody() {
                       تقرير المصروفات. السطر ده بيفصل الاتنين، والرصيد زي ما هو. */}
                   {Math.abs(c.supplierPaid) > 0.004 && (
                     <p>− {t("مدفوعات موردين")}: <span className="tabular-nums">{moneyWithCurrency(c.supplierPaid, settings)}</span></p>
+                  )}
+                  {/* **مرتجع كاش للعميل: فلوس خرجت من إيده** — بيخصم من الرصيد، فبيتعرض بسطر. */}
+                  {Math.abs(c.returned) > 0.004 && (
+                    <p>− {t("مرتجع كاش")}: <span className="tabular-nums">{moneyWithCurrency(c.returned, settings)}</span></p>
                   )}
                   <p>+ {t("تسليم عهدة")}: <span className="tabular-nums">{moneyWithCurrency(c.handed, settings)}</span></p>
                 </div>
