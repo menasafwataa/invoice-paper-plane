@@ -67,7 +67,10 @@ export const Route = createFileRoute("/_authenticated/payments")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    settleWithin([qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(settingsQuery())]),
+    // **السندات (٣٬٩٢٣) ما بتمنعش رسم الشاشة** (٢٧ ديسمبر ٢٠٢٦): الـloader كان بيستنى القايمة كلها
+    // قبل أول رسم، فشاشة السندات كانت أبطأ شاشة — وهي اللي بيعمل منها مينا السند. القايمة توصل بعد
+    // الرسم، والزرارين («سند قبض» · «سند صرف») شغالين من أول لحظة.
+    settleWithin([qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(settingsQuery())]),
   /**
    * **الشاشة ما تبقاش فاضية وهي بتحمّل** (٢٣ ديسمبر ٢٠٢٦): المسار ده بيستنى `settleWithin` قبل ما
    * يرسم، ومكانش ليه شاشة انتظار — فاللي يفتح «السندات» على نت بطيء كان يشوف صفحة بيضا لحد ما
