@@ -1,4 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
+import { indexForgetInvoice, indexRememberInvoice } from "./party-index";
 import type { Invoice, InvoiceItem, Payment, Product, ProductStock } from "./types";
 import { markOfflineStale, markListLive, readOfflineEntry, writeOfflineEntry, writeOfflineEntryVerified } from "./offline-cache";
 import { invoiceStockMovements, productDeltas } from "./local-ledger";
@@ -39,7 +40,14 @@ function eachListCopy(qc: QueryClient, apply: (rows: Invoice[]) => Invoice[]): v
  * activity) are refreshed separately by refreshAfterInvoiceChange.
  */
 export function forgetInvoice(qc: QueryClient, id: string): void {
-  eachListCopy(qc, (rows) => rows.filter((row) => row.id !== id));
+
+  // **حذف فاتورة: صفها يخرج من فهرس الطرف** (٢٧ ديسمبر ٢٠٢٦).
+  try {
+    const uid = storedUserId();
+    if (uid && id) void indexForgetInvoice(uid, id).catch(() => undefined);
+  } catch {
+    /* الفهرس مش حرج: أسوأ حالة إنه يتبني تاني */
+  }  eachListCopy(qc, (rows) => rows.filter((row) => row.id !== id));
   qc.removeQueries({ queryKey: ["invoice", id] });
   qc.removeQueries({ queryKey: ["invoice_returns", id] });
 }
@@ -333,6 +341,8 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
   if (!already || JSON.stringify(already) !== JSON.stringify(row)) {
     await writeOfflineEntry(userId, key, { data: row, savedAt: Date.now() }).catch(() => undefined);
   }
+  // **الفهرس بيتحدّث مع الحفظ** (٢٧ ديسمبر ٢٠٢٦): صف معرّفات بس، والقراءة الأولى هي اللي بتبنيه.
+  void indexRememberInvoice(userId, row).catch(() => undefined);
   const queued = pendingListRows.get(userId) ?? new Map<string, Invoice>();
   queued.set(row.id, row);
   pendingListRows.set(userId, queued);
