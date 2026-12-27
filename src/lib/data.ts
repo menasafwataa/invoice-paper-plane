@@ -40,6 +40,7 @@ import {
   withOfflineFallback,
   writeLinesMirror, clearNotLoaded, lastUserId, LOCAL_READ_MS } from "./offline-cache";
 import { settingsEntryName } from "./offline-names";
+import { yieldToUi } from "./sync-scheduler";
 import { isOnline,
   InvoiceOfflineError,
   NEEDS_CONNECTION_PAGE,
@@ -1496,6 +1497,9 @@ export const localDbSalesQuery = () =>
        * حطها (الشاشة تقرا من الجهاز الأول) كانت متحققة في الشاشة ومش في الاستعلام. الرقم هنا
        * موسوم `source: "device"` عشان الشاشة تفضل تقول «البيانات لسه ناقصة» لما تنقص فعلًا.
        */
+      // **الهيكل يرسم الأول** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: ١٬٨٥٠ مللي شاشة فاضية، ~١٬٢٧٢ منهم
+      // قراءة المخزن وبناء القوايم قبل أول رسم). الفرصة للرسم قبل القراءة التقيلة.
+      await yieldToUi();
       const rows = (await readAll("invoices").catch(() => null)) as Invoice[] | null;
       if (!Array.isArray(rows)) return null;
       const { cairoDay: dayOf, cairoMonth: monthOf } = await import("./cairo-time");
@@ -1522,6 +1526,7 @@ export const localDbRecentQuery = () =>
       const fromDb = await localDbRecentInvoices(uid, 50).catch(() => null);
       if (fromDb) return fromDb;
       // نفس السبب: القاعدة لسه بتتبني، فالصفحة من مستندات الجهاز بنفس ترتيب الشاشة.
+      await yieldToUi();
       const rows = (await readAll("invoices").catch(() => null)) as Invoice[] | null;
       if (!Array.isArray(rows)) return null;
       const { compareNewest } = await import("./invoice-order");
