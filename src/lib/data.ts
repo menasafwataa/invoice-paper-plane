@@ -1605,7 +1605,9 @@ export const recentInvoicesQuery = () =>
     queryFn: async () =>
       filterRowsForRep(
         await withOfflineFallback(
-          "invoices_recent",
+          // **الأحدث يكسب** (٢٧ ديسمبر ٢٠٢٦): لقطة `invoices_recent` كانت بتتقري كاحتياطي أوفلاين
+          // وهي أقدم من `invoices` — نفس عيب القايمة. الاحتياطي بقى من نفس مصدر القايمة.
+          "invoices",
           async () => {
             /**
              * **الرئيسية في الوضع المحلي من نفس قايمة الفواتير** (٢٥ ديسمبر ٢٠٢٦، قياس vc323: فاتورة
