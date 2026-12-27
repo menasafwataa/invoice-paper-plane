@@ -1743,15 +1743,10 @@ export function usePartyBalanceMap(): PartyBalanceView {
  */
 export function usePartyBalanceMapLoose(): PartyBalanceView | null {
   const server = useQuery(partyBalancesQuery());
-  /**
-   * **القاعدة بتغطي الأرصدة** (٢٧ ديسمبر ٢٠٢٦): لو رجّعت خريطة، مش محتاجين قايمة الفواتير في الرام
-   * خالص — الشاشة بتقرا الرقم من القاعدة. القراءة القديمة بتفضل شغالة كاحتياطي لما ترجع `null`.
-   */
-  const dbBalances = useQuery(localDbBalancesQuery());
-  const fromDb = dbBalances.data ?? null;
-  // القايمة الكاملة ما تتحمّلش لما القاعدة مغطّية: دي كانت ~٦٥ ميجا على مخزن مينا.
-  const serverInvoices = useQuery({ ...invoicesQuery(), enabled: !fromDb });
-  const serverPayments = useQuery({ ...paymentsQuery(), enabled: !fromDb });
+  // زي ما كانت بالحرف: الشاشة دي بتستنى القايمة تيجي، فمينفعش تتقفل — وإلا `ready` تفضل false
+  // والخريطة تفضل null والأرقام تتحول لشرطات. التحويل للقاعدة في `usePartyBalanceMapDeviceFirst`.
+  const serverInvoices = useQuery(invoicesQuery());
+  const serverPayments = useQuery(paymentsQuery());
   const customers = useQuery(partiesQuery("customers"));
   const suppliers = useQuery(partiesQuery("suppliers"));
   const counts = useQuery(docCountsQuery());
@@ -1797,8 +1792,18 @@ export function usePartyBalanceMapLoose(): PartyBalanceView | null {
  */
 export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
   const server = useQuery(partyBalancesQuery());
-  const serverInvoices = useQuery(invoicesQuery());
-  const serverPayments = useQuery(paymentsQuery());
+  /**
+   * **القاعدة بتغطي الأرصدة** (٢٧ ديسمبر ٢٠٢٦): لو رجّعت خريطة، مش محتاجين قايمة الفواتير في الرام
+   * خالص — الشاشة بتقرا الرقم من القاعدة. القراءة القديمة بتفضل شغالة كاحتياطي لما ترجع `null`.
+   *
+   * (التعريف ده كان اتحط بالغلط في `usePartyBalanceMapLoose` فوق، والرئيسية وقعت بـ
+   * `ReferenceError: fromDb is not defined` على نسخة البوابة — ٢٧ ديسمبر ٢٠٢٦.)
+   */
+  const dbBalances = useQuery(localDbBalancesQuery());
+  const fromDb = dbBalances.data ?? null;
+  // القايمة الكاملة ما تتحمّلش لما القاعدة مغطّية: دي كانت ~٦٥ ميجا على مخزن مينا.
+  const serverInvoices = useQuery({ ...invoicesQuery(), enabled: !fromDb });
+  const serverPayments = useQuery({ ...paymentsQuery(), enabled: !fromDb });
   /**
    * **مستندات الجهاز لما السيرفر ما يرجّعش حاجة** (٢٤ ديسمبر ٢٠٢٦، ٣١٤/٣٤١): الرصيد كان بيتحسب من
    * `invoicesQuery()` — وفي الوضع المحلي القايمة دي فاضية (السيرفر مش مصدر)، فالرصيد يطلع ٠ في

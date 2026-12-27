@@ -317,7 +317,9 @@ function Home() {
   // The two sales figures are built from the invoices on the device, and the two balances from the
   // parties on it. A dash belongs only where that list is genuinely absent - not where a summary
   // call the screen does not even read failed to answer.
-  const invoicesMissing = useNotLoaded("invoices");
+  // القاعدة بترجّع الأرقام ⇒ القايمة الكاملة مش محمّلة **بالقصد**، ومش «ناقصة»: من غير كده
+  // شريط «بعض البيانات مش موجودة» كان هيظهر على الرئيسية كل مرة (٢٧ ديسمبر ٢٠٢٦).
+  const invoicesMissing = !dbSales.data && useNotLoaded("invoices");
   // قايمة فاضية مش صفر: على جهاز لسه بينزّل، الفواتير مش موجودة بعد فالمجموع بيطلع 0 وده مش رقم.
   // الصفر بيبقى حقيقي بس لما خطوة «كل الفواتير» تكون خلصت والقايمة فاضية فعلاً.
   const warm = useWarmState();
@@ -444,7 +446,8 @@ function Home() {
    * بياخد منها؛ أول ما الحساب الحي يجهز، الرقم الحي بياخد مكانه في نفس اللحظة (مفيش رقم قديم بيفضل).
    */
   const snapshot = useMemo(() => readHomeSnapshot(), []);
-  const salesLive = allInvoices.length > 0 || invoicesStepDone;
+  // القاعدة بترجّع الأرقام مباشرة ⇒ الرقم حي من أول لحظة (والقايمة الكاملة مش محمّلة أصلًا).
+  const salesLive = !!dbSales.data || allInvoices.length > 0 || invoicesStepDone;
   const balancesLive = balMap !== null;
   const shownToday = salesLive ? today : (snapshot?.day ?? today);
   const shownMonth = salesLive ? month : (snapshot?.month ?? month);
@@ -805,13 +808,13 @@ function Home() {
         {invoices.length === 0 && !invoicesBusy &&
           (recentMissing ? (
             <NotLoadedState what={t("أحدث الفواتير")} queryKey={["invoices_recent"]} />
-          ) : branchView.filtering && allInvoices.length > 0 ? (
+          ) : branchView.filtering && invoiceCount > 0 ? (
             // «لا توجد فواتير بعد» على فرع فاضي والشركة فيها فواتير: اللي بيقراها يفتكر البرنامج
             // ضايع أو يبدأ يسجّل من الأول. الحالتين مختلفتين وليهم جملتين (١٨ ديسمبر ٢٠٢٦).
             <div className="py-6 text-center">
               <p className="text-sm text-muted-foreground">
                 {t("الفرع اللي انت فيه مفيهوش فواتير — الشركة فيها {n} على فروع تانية.", {
-                  n: arabicCount(allInvoices.length, "فاتورة", "فاتورتين", "فواتير"),
+                  n: arabicCount(invoiceCount, "فاتورة", "فاتورتين", "فواتير"),
                 })}
               </p>
               <Link to="/invoices" search={{ branch: "all" }} className="mt-2 inline-block text-sm font-semibold text-primary">
