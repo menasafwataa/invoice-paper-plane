@@ -77,7 +77,8 @@ describe("كشف الحساب والقايمة بيقولوا نفس الرقم"
 
   it("والشاشة نفسها بتقرا نفس المستندات (مش صفوف السيرفر لوحدها)", () => {
     const src = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/statement.$kind.$id.tsx"), "utf8");
-    expect(src).toMatch(/statementInvoicesFor\(ownInvoices\.data, companyInvoices, params\.id\)/);
+    // النداء الحالي: صفوف السيرفر للطرف، وبعدها مستندات الشركة، وبعدها مستندات الجهاز (٢٧ ديسمبر ٢٠٢٦).
+    expect(src).toMatch(/statementInvoicesFor\(ownInvoices\.data, companyInvoices \?\? devicePartyInvoices, params\.id\)/);
     // القايمة الكبيرة بتتقرا من الكاش من غير ما الكشف ينزّلها من الأول.
     expect(src).toMatch(/useQuery\(\{ \.\.\.invoicesQuery\(\), enabled: false \}\)/);
     // والمستند اللي على الجهاز بيتقال عليه صريح.
