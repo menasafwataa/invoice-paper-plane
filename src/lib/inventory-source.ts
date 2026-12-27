@@ -33,7 +33,18 @@ export function inventoryRowsFor(
   if (!narrowed(view) || !figures) return { rows: products, stockUnknown: false };
   // أرصدة الفروع مش على الجهاز ≠ صفر لكل صنف: مفيش قايمة ومفيش عدّاد.
   if (figuresMissing) return { rows: [], stockUnknown: true };
-  return { rows: products.map((p) => ({ ...p, qty: figures.get(p.id)?.qty ?? 0 })), stockUnknown: false };
+  /**
+   * **صفر مش إجابة** (٢٧ ديسمبر ٢٠٢٦، الوالد): الصنف اللي مالوش صف في رصيد الفرع كان بيتعرض **صفر**
+   * مهما كان رصيده — «٣٨ صنف مالهمش صف في `product_stock`، والصنف يبان فاضي وهو مش فاضي». الرصيد بقى:
+   * صف الفرع لو موجود، وإلا رقم الصنف نفسه (`products.qty`)، وإلا صفر لو مفيش رقم خالص.
+   */
+  const qtyOf = (p: Product) => {
+    const row = figures.get(p.id);
+    if (row) return Number(row.qty) || 0;
+    const own = Number(p.qty);
+    return Number.isFinite(own) ? own : 0;
+  };
+  return { rows: products.map((p) => ({ ...p, qty: qtyOf(p) })), stockUnknown: false };
 }
 
 export interface InventorySource {
