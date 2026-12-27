@@ -318,7 +318,12 @@ function InvoiceDetail() {
     devicePartyInvoices,
     queuedParty,
   );
-  const paymentsRead = useQuery({ ...paymentsQuery(), enabled: !device });
+  /**
+   * **قايمة السندات الكاملة مش لازمة لما الفاتورة ليها طرف** (٢٧ ديسمبر ٢٠٢٦): الصفحة كانت بتحمّل
+   * كل سندات الشركة عشان رصيد طرف واحد. سندات الطرف ليها استعلامها (`partyPaymentsQuery`)، والقراءة
+   * الكاملة بتفضل للحالة اللي مفيش طرف (فاتورة نقدي) واللي محتاجة كل السندات المربوطة.
+   */
+  const paymentsRead = useQuery({ ...paymentsQuery(), enabled: !device && !invoice?.party_id });
   const devicePayments = useLocalRows<Payment>("payments", device);
   // This party's own receipts: the paper's «حساب سابق» needs his vouchers, not every voucher in the
   // company, and this query keeps its rows on the device for the party it belongs to.
@@ -344,11 +349,14 @@ function InvoiceDetail() {
   const payments = useMemo(
     () =>
       [
-        ...applyQueuedPaymentWrites(device ? (devicePayments.data ?? []) : (paymentsRead.data ?? []), writes),
+        ...applyQueuedPaymentWrites(
+          device ? (devicePayments.data ?? []) : (invoice?.party_id ? (partyPaymentsRead.data ?? []) : (paymentsRead.data ?? [])),
+          writes,
+        ),
         ...pendingPayments,
         ...localPayments,
       ].filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i),
-    [paymentsRead.data, devicePayments.data, device, writes, pendingPayments, localPayments],
+    [paymentsRead.data, partyPaymentsRead.data, invoice?.party_id, devicePayments.data, device, writes, pendingPayments, localPayments],
   );
   /**
    * اللي السندات المربوطة بالفاتورة حصّلته. نفس دالة قايمة الفواتير (`linkedPaidToInvoice`) عشان
