@@ -2397,6 +2397,13 @@ export function useProductsWithPending(): Product[] {
     }
     return ids;
   }, [countTimes, savedInvoices, queue]);
+  /**
+   * **«مش متسجل» ما تتقالش قبل ما الفواتير تبقى معروفة** (٢٧ ديسمبر ٢٠٢٦، الوالد): الشرط كان
+   * «الصنف مش في أي بند محمّل» — فصنف بنوده لسه ما نزلتش كان يطلع «عمره ما اتسجل» وهو متسجل. القاعدة:
+   * «مش متسجل» تتحسب بس لما قايمة الفواتير على الجهاز تكون **كاملة**؛ ولو لسه بتنزل، الصنف ياخد
+   * «خلص» (زي الحالة العادية) مش تهمة إن رصيده مش متسجل. نفس قاعدة «مش معروف ≠ صفر».
+   */
+  const invoicesKnown = !useNotLoaded("invoices");
   const __out = useMemo(
     () =>
       applyPendingSalePrices(
@@ -2434,8 +2441,11 @@ export function useProductsWithPending(): Product[] {
           pendingCategoryMoves(writes),
         ),
         pendingSalePrices(writes),
-      ).map((p) => ({ ...p, qty_recorded: everRecorded.has(String((p as { id?: string }).id ?? "")) })),
-    [data, pending, writes, queue, savedInvoices, queuedIds, countTimes],
+      ).map((p) => ({
+        ...p,
+        qty_recorded: everRecorded.has(String((p as { id?: string }).id ?? "")) ? true : invoicesKnown ? false : undefined,
+      })),
+    [data, pending, writes, queue, savedInvoices, queuedIds, countTimes, invoicesKnown],
   );
   return __out;
 }
