@@ -62,43 +62,6 @@ export function setLocalOnly(on: boolean): void {
   }
 }
 
-/**
- * **اختيار صريح من المستخدم ما بيتلغيش في صمت** (٢٧ ديسمبر ٢٠٢٦، مينا: «أمال فين المحلي اللي بتقول
- * عليه»).
- *
- * `route.tsx` كان بيكتب فوق `local-only:v1` بقرار عدد الأعضاء في **كل فتحة**، فاللي اختار «على الجهاز
- * ده» كان بيرجع مزامنة لوحده في أول ريفريش. دلوقتي الاختيار الصريح ليه مفتاحه الخاص، والقرار
- * التلقائي بيشتغل بس لما مفيش اختيار صريح.
- */
-const USER_KEY = "local-only:user:v1";
-
-function readUserChoice(): boolean | null {
-  try {
-    if (typeof localStorage === "undefined") return null;
-    const raw = localStorage.getItem(USER_KEY);
-    return raw === "1" ? true : raw === "0" ? false : null;
-  } catch {
-    return null;
-  }
-}
-
-/** اختيار المستخدم بنفسه (زرار «على الجهاز ده» أو أي إعداد صريح): بيتحفظ وبيعلّي على التلقائي. */
-export function setLocalOnlyByUser(on: boolean): void {
-  setLocalOnly(on);
-  try {
-    if (typeof localStorage !== "undefined") localStorage.setItem(USER_KEY, on ? "1" : "0");
-  } catch {
-    /* مش قادر يفتكر: الاختيار بيفضل للجلسة دي بس */
-  }
-}
-
-/** القرار التلقائي من عدد أعضاء الفريق — **ما بيلمسش اختيار صريح**. بيرجّع هل طبّق. */
-export function applyAutoLocalOnly(on: boolean): boolean {
-  if (readUserChoice() !== null) return false;
-  setLocalOnly(on);
-  return true;
-}
-
 export function setTeamUnknown(): void {
   // قرار محفوظ ما بيترجعش لـ«مش عارف»: قراءة فريق فشلت ≠ الشركة بقت مش معروفة.
   if (pinned) return;
