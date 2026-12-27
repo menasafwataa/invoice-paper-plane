@@ -1211,7 +1211,13 @@ export function buildReport(
      * والفلوس الخارجة ليها خانتها (`customerPaid`) — والمجموع (تحصيلات − صرف) ما اتغيّرش.
      */
     if (p.party_type === "customer") {
-      if (String((p as { direction?: string | null }).direction ?? "in") === "out") r.customerPaid += Math.abs(Number(p.amount) || 0);
+      /**
+       * **الاتجاه من `directionOf`، مش من الخام** (٢٧ ديسمبر ٢٠٢٧، قياس السندات السبعة: الخمسة اللي
+       * كتبهم الموبايل `direction` فيهم **المفتاح مش موجود خالص**، فقراءة الخام كانت بتعاملهم
+       * بقاعدة مختلفة عن `/payments` — تحصيلات ٤٤٥ في التقارير و٥٠٠ في `/payments` لنفس السندات).
+       * القاعدة: دالة واحدة (`directionOf`) هي الحكم، والطرف هو اللي بيحدد الطبيعي.
+       */
+      if (directionOf({ party_type: p.party_type, direction: p.direction }) === "out") r.customerPaid += Math.abs(Number(p.amount) || 0);
       else r.collections += cash;
     } else r.supplierPaid += cash;
   }
@@ -1849,7 +1855,14 @@ export function invoiceBalance(
    */
   const countedInEffect = new Set(
     (payments ?? [])
-      .filter((p) => p && p.invoice_id === invoice.id && (partyType === "customer" ? p.direction !== "out" : p.direction === "out"))
+      .filter(
+        (p) =>
+          p &&
+          p.invoice_id === invoice.id &&
+          // نفس القاعدة: الاتجاه الفعلي للطرف، مش الخام (٢٧ ديسمبر ٢٠٢٦).
+          directionOf({ party_type: p.party_type ?? partyType, direction: p.direction }) ===
+            (partyType === "customer" ? "in" : "out"),
+      )
       .map((p) => p.id),
   );
   /**
