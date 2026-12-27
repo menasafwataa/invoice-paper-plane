@@ -2574,12 +2574,26 @@ export interface PurchasePriceRow {
  * for purchase invoices whose line name matches. Without it the search said «لا توجد فواتير شراء
  * بهذا الاسم» on a phone with no signal — a statement about his own history that was simply false.
  */
+/** فواتير الشراء ببنودها من صفوف المستندات على الجهاز — بديل المرآة في الوضع المحلي. */
+async function devicePurchaseRows(userId?: string | null): Promise<Invoice[]> {
+  const uid = userId ?? storedUserId() ?? "";
+  if (!uid) return [];
+  const docs = await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]);
+  return (docs ?? []).filter((d) => d && d.invoice_type === "purchase" && Array.isArray((d as { invoice_items?: unknown[] }).invoice_items));
+}
+
 export async function purchasePricesFromDevice(name: string, userId?: string | null): Promise<PurchasePriceRow[]> {
   const mirror = await readLinesMirror(userId);
-  if (!mirror) return [];
+  /**
+   * **الوضع المحلي: المرآة مش دايمًا موجودة** (٢٧ ديسمبر ٢٠٢٦، مينا: «الاستعلام عن السعر بيحمّل ومش
+   * شغال»). مرآة البنود بتتكتب من رد السيرفر، وفي الوضع المحلي مفيش رد — فالدالة كانت ترجّع فاضي
+   * والاستعلام يفضل «جارٍ البحث». البديل: صفوف المستندات (`invoice:<id>`) اللي الحفظ بيكتب فيها
+   * البنود، ونفس الفلترة بالحرف.
+   */
+  const rows: Invoice[] = mirror ? mirror.rows : await devicePurchaseRows(userId);
   const q = name.trim().toLowerCase();
   const out: PurchasePriceRow[] = [];
-  for (const inv of [...mirror.rows].sort((a, b) => (String(a.created_at) < String(b.created_at) ? 1 : -1))) {
+  for (const inv of [...rows].sort((a, b) => (String(a.created_at) < String(b.created_at) ? 1 : -1))) {
     if (inv.invoice_type !== "purchase") continue;
     for (const it of inv.invoice_items ?? []) {
       if (!String(it.product_name ?? "").toLowerCase().includes(q)) continue;
@@ -2606,6 +2620,11 @@ export const purchasePriceItemsQuery = (name: string) =>
     queryFn: async (): Promise<PurchasePriceRow[]> => {
       const q = name.trim();
       if (!q) return [];
+      /**
+       * **الوضع المحلي مفيش سيرفر** (٢٧ ديسمبر ٢٠٢٦): كان بيضرب طلب `invoice_items` ويفضل معلّق على
+       * «جارٍ البحث...» للأبد. نفس قاعدة الفاتورة: صفر طلبات سيرفر في الوضع المحلي.
+       */
+      if (isLocalOnly()) return purchasePricesFromDevice(q);
       if (isOfflineNow()) return purchasePricesFromDevice(q);
       // الشبكة ممكن تكون «متصل» وميتة: من غير مهلة القراءة دي كانت تفضل معلّقة للأبد.
       const res = await withDeadline(
