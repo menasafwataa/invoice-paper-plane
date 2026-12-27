@@ -167,6 +167,12 @@ async function applyDbWrite(
         if (!wanted.has(String(row?.id ?? ""))) continue;
         await client.request({ kind: "upsertInvoice", row: row as never, partyKey: await partyKeyFor(row as never) });
       }
+      // آخر طول قايمة فواتير اتكتبت — نفس فحص السندات عند القراءة (شوف `localDbBalances`).
+      try {
+        localStorage.setItem(`db-invoices-count:v1:${userId}`, String(rows.length));
+      } catch {
+        /* التخزين رفض: الفحص بيتشال */
+      }
     }
   } catch {
     /* القاعدة تحسين للسرعة: أي فشل هنا ما بيوقفش حفظ */
@@ -265,6 +271,21 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
     if (recorded > 0) {
       const dbCount = (await client.request<number>({ kind: "countPayments" })) ?? 0;
       if (dbCount < recorded) return null;
+    }
+    /**
+     * نفس الفحص للفواتير (٢٨ ديسمبر ٢٠٢٦): قاعدة فيها فواتير أقل من آخر قايمة اتكتبت = صفوف
+     * ضايعة، والرصيد منها ناقص. بنرجع للطريق القديم بدل رقم ناقص. (الفواتير مش بتتقص زي السندات،
+     * بس الفحص رخيص وبيغطي أي مسار تالت بيمسح.)
+     */
+    let recordedInvoices = 0;
+    try {
+      recordedInvoices = Number(localStorage.getItem(`db-invoices-count:v1:${userId}`)) || 0;
+    } catch {
+      recordedInvoices = 0;
+    }
+    if (recordedInvoices > 0) {
+      const dbInvoices = (await client.request<number>({ kind: "countKept" })) ?? 0;
+      if (dbInvoices < recordedInvoices) return null;
     }
     const overlay = await queueOverlay(client, userId);
     if (overlay === null) return null;

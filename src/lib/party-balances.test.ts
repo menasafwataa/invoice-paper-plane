@@ -79,4 +79,25 @@ describe("every party balance computed on the device", () => {
     ]);
     expect(found.map((d) => d.partyId)).toEqual(["b", "a"]);
   });
+
+  /**
+   * **الرقم المرجعي من كشف مينا نفسه** (٢٨ ديسمبر ٢٠٢٦): شنودة ادور.
+   *
+   * من الكشف (٣٥٨ سطر): فواتير ٢٩٩٬٢٩٠ · مدفوع مع الفواتير ١٣٥٬٨٠٠ · سندات قبض مستقلة ١٥١٬٠٥٧ ·
+   * مرتجعات ٢٠٠ ⇒ الرصيد **١٢٬٢٣٣**. والقايمة كانت بتطلع ١٦٣٬٢٩٠ = ٢٩٩٬٢٩٠ − ١٣٥٬٨٠٠ − ٢٠٠،
+   * يعني **سندات القبض المستقلة مش داخلة في حسابها**. التست ده بيقفل الرقم بالقرش على الدالة
+   * المشتركة، فأي مسار تاني بيسقط السندات بيفشل هنا.
+   */
+  it("سندات القبض المستقلة داخلة في الرصيد: شنودة ادور = ١٢٬٢٣٣", () => {
+    const device = devicePartyBalances({
+      customers: [customer("shnouda", 0)],
+      suppliers: [],
+      invoices: [
+        { party_id: "shnouda", invoice_type: "credit_sale", total: 299_290, paid_amount: 135_800 },
+        { party_id: "shnouda", invoice_type: "sale_return", total: 200, paid_amount: 0, refund_cash: 0 },
+      ],
+      payments: [{ party_id: "shnouda", party_type: "customer", direction: "in", amount: 151_057 }],
+    });
+    expect(device.get("customer:shnouda")).toBe(12_233);
+  });
 });
