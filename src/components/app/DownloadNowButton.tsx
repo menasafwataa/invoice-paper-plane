@@ -7,6 +7,7 @@ import { t } from "@/lib/i18n";
 import { arabicCount } from "@/lib/format";
 import { toast } from "sonner";
 import { useOnlineNow } from "@/lib/offline-status";
+import { isLocalOnly } from "@/lib/local-only";
 import { startWarmUp, useWarmState } from "@/lib/warmup";
 
 /**
@@ -31,7 +32,15 @@ export function DownloadNowButton({ what }: { what?: string }) {
       </span>
     );
   }
-  const failed = warm.failedLabels.length > 0 && !warm.running;
+  /**
+   * **«ما نزلتش» مش عدّاد خطوات فشلت** (٢٧ ديسمبر ٢٠٢٦، المراجع: سطر واحد بيقول «٠ لسه ما نزلش» و«١٢
+   * قايمة ما نزلتش»، والرقم ١٤ في شاشة و١٢ في شاشة تانية، وكل حاجة على الجهاز).
+   *
+   * `failedLabels` بيسجّل **خطوات تنزيل فشلت مرة**، ومش بينضّف لما القوايم تكون موجودة فعلًا. في
+   * الوضع المحلي مفيش تنزيل أصلًا (الجهاز هو المصدر)، فالسطر ده ما يظهرش خالص: مفيش «ما نزلش» على
+   * جهاز صاحبه. وبره الوضع المحلي بيفضل زي ما هو.
+   */
+  const failed = warm.failedLabels.length > 0 && !warm.running && !isLocalOnly();
   /**
    * **العدّاد كان بيعدّ خطوات، والجملة كانت بتتكلم عن مستندات** (٢٦ ديسمبر ٢٠٢٦): على جهاز فاضي
    * الشاشة قالت «١٧ حاجة حاجات لسه ما اترفعتش» والجهاز فيه صفر مستندات — الرقم عدد **خطوات تنزيل**
