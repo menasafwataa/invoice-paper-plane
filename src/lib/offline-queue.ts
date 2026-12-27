@@ -706,15 +706,23 @@ const moneyOf = (v: unknown): number | null => {
  * ديسمبر ٢٠٢٦). المقارنة على الإجمالي، وعدد البنود لو الرد جاي ببنوده.
  */
 export function editReachedServer(
-  sent: { invoice: { total?: unknown; subtotal?: unknown }; items: Array<{ qty?: unknown }> },
+  sent: { invoice: { total?: unknown; subtotal?: unknown; invoice_type?: unknown }; items: Array<{ qty?: unknown }> },
   returned: unknown,
 ): boolean {
   if (!returned || typeof returned !== "object") return false;
-  const back = returned as { total?: unknown; subtotal?: unknown; invoice_items?: unknown };
+  const back = returned as { total?: unknown; subtotal?: unknown; invoice_items?: unknown; invoice_type?: unknown };
   const sentTotal = moneyOf(sent.invoice.total);
   const backTotal = moneyOf(back.total);
   if (sentTotal === null || backTotal === null) return false;
   if (Math.abs(sentTotal - backTotal) > 0.005) return false;
+  /**
+   * **والنوع كمان** (٢٨ ديسمبر ٢٠٢٦): `update_invoice` ما بتكتبش `invoice_type` — النوع بيتغيّر بدالة
+   * تانية. فلو التحويل ما نزلش، النداء بيرجع بلا خطأ بنفس الإجمالي، والسجل كان بيتشال من الطابور
+   * والتعديل يضيع في السكوت والفاتورة تفضل آجل. النوع اللي رجع لازم يطابق اللي اتبعت.
+   */
+  const sentType = typeof sent.invoice.invoice_type === "string" ? sent.invoice.invoice_type : null;
+  const backType = typeof back.invoice_type === "string" ? back.invoice_type : null;
+  if (sentType && backType && sentType !== backType) return false;
   if (Array.isArray(back.invoice_items) && back.invoice_items.length !== sent.items.length) return false;
   return true;
 }

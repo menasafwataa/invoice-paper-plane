@@ -4188,22 +4188,44 @@ export async function updateInvoice(
   guardCommand("invoice_edit_delete");
   const wanted = invoice.invoice_type;
   const sale = (t: string | undefined | null) => t === "cash_sale" || t === "credit_sale";
+  /** النسخة اللي التعديل بيتبني عليها — بتتغيّر لو التحويل كتب الصف. */
+  let expected = expectedUpdatedAt ?? null;
   if (sale(wanted)) {
     // The invoice's type as it stands, so an edit that does not touch the switch costs nothing.
-    const { data: current, error: readError } = await supabase
-      .from("invoices")
-      .select("invoice_type,total")
+    const { data: current, error: readError } = await fromAny("invoices")
+      .select("invoice_type,total,updated_at")
       .eq("id", id)
       .maybeSingle();
-    const now = (current as { invoice_type?: string } | null)?.invoice_type;
+    const row = current as { invoice_type?: string; total?: number; updated_at?: string | null } | null;
+    const now = row?.invoice_type;
     // The total the switch keys the paid amount on: what the edit sends, else the invoice's own.
-    const total = Number(invoice.total ?? (current as { total?: number } | null)?.total) || 0;
+    const total = Number(invoice.total ?? row?.total) || 0;
+    /**
+     * **النسخة القديمة بتترفض قبل تحويل النوع، مش بعده** (٢٨ ديسمبر ٢٠٢٦، عيب مينا: «بعدل فاتورة من
+     * آجل لنقدي وبعدل حفظ، بقفل البرنامج وافتحه ترجع تاني»).
+     *
+     * `touch_invoice_updated_at` تريجر **قبل** أي تحديث على الفواتير، و`set_invoice_kind` بتكتب النوع
+     * ⇒ `updated_at` بيتقدّم. بعدها `update_invoice_v2` كانت بتقارن النسخة اللي الشاشة بعتتها بيه
+     * فترفض التعديل نفسه (`serialization_failure` ⇒ StaleEditError) — يعني التحويل يتحسب والتعديل
+     * كله يتلغي، والفاتورة تفضل على نوعها القديم من ناحية الشاشة. الفحص بقى هنا **قبل** التحويل،
+     * والنسخة اللي التعديل بيتحفظ عليها هي نسخة التحويل نفسه.
+     */
+    if (!readError && row?.updated_at && expected) {
+      const onServer = new Date(row.updated_at).getTime();
+      const seen = new Date(expected).getTime();
+      if (Number.isFinite(onServer) && Number.isFinite(seen) && onServer > seen + 1) {
+        throw new StaleEditError("stale edit");
+      }
+    }
     // When the type cannot be read the switch is attempted anyway: the database returns the invoice
     // untouched when it is already that type, and a switch that cannot be made has to fail loudly
     // rather than let the edit land under the old type.
     if (readError || !now || (sale(now) && now !== wanted)) {
       try {
-        await setInvoiceKind(id, wanted as "cash_sale" | "credit_sale", total);
+        const switched = await setInvoiceKind(id, wanted as "cash_sale" | "credit_sale", total);
+        // التحويل كتب الصف، فنسخته هي النسخة اللي تعديله يتبني عليها.
+        const after = (switched as { updated_at?: string | null } | null)?.updated_at;
+        if (after) expected = after;
       } catch (e) {
         // A connection that dropped is not a refusal: the edit queues and the switch goes with it.
         if (isNetworkFailure(e)) throw e;
@@ -4218,7 +4240,7 @@ export async function updateInvoice(
     p_id: id,
     p_invoice: invoice as never,
     p_items: invoiceLines(items),
-    p_expected: expectedUpdatedAt ?? null,
+    p_expected: expected,
   });
   if (error) {
     const code = (error as { code?: string }).code;
@@ -4227,7 +4249,16 @@ export async function updateInvoice(
     }
     throw error;
   }
-  return rowBack<Invoice>(data, "الفاتورة المعدّلة");
+  const saved = rowBack<Invoice>(data, "الفاتورة المعدّلة");
+  /**
+   * **والنوع بيتأكد بعد الكتابة** (٢٨ ديسمبر ٢٠٢٦): `update_invoice` ما بتكتبش `invoice_type` خالص —
+   * النوع بيتغيّر بدالة تانية لوحدها. فلو التحويل ما نزلش، التعديل كان بيرجع «اتحفظ» والفاتورة تفضل
+   * آجل. بقى السؤال بعد الكتابة صريح: النوع اللي طلبه المستخدم هو اللي على الصف ولا لأ.
+   */
+  if (sale(wanted) && (saved as { invoice_type?: string | null }).invoice_type !== wanted) {
+    throw new KindSwitchError("kind switch did not land");
+  }
+  return saved;
 }
 
 export async function deleteInvoice(id: string) {

@@ -62,6 +62,23 @@ describe("هل اللي رجع هو اللي اتبعت؟", () => {
   it("فرق نص قرش ما بيكسرش التطابق", () => {
     expect(editReachedServer({ invoice: inv(1380), items: lines(true) }, { ...newInvoice, total: 1380.004 })).toBe(true);
   });
+
+  /**
+   * **تعديل النوع آجل↔نقدي** (٢٨ ديسمبر ٢٠٢٦): `update_invoice` ما بتكتبش `invoice_type`، فالنوع بيتغيّر
+   * بدالة تانية. لو التحويل ما نزلش، النداء بيرجع بنفس الإجمالي وبلا خطأ — والسجل كان بيتشال من الطابور
+   * والتعديل يضيع في السكوت والفاتورة تفضل آجل. النوع بقى جزء من المطابقة.
+   */
+  it("النوع اللي رجع مختلف عن اللي اتبعت → التعديل ما وصلش", () => {
+    expect(
+      editReachedServer({ invoice: inv(1380), items: lines(true) }, { ...newInvoice, invoice_type: "credit_sale" }),
+    ).toBe(false);
+  });
+
+  it("نفس النوع → التعديل وصل", () => {
+    expect(
+      editReachedServer({ invoice: inv(1380), items: lines(true) }, { ...newInvoice, invoice_type: "cash_sale" }),
+    ).toBe(true);
+  });
 });
 
 describe("الطابور ما بيضيّعش تعديل السيرفر رفضه بالسكوت", () => {
