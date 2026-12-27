@@ -727,7 +727,22 @@ function InvoiceDetail() {
   const bal = balanceReady
     ? {
         // صف الطرف مش موجود ≠ افتتاحي صفر: الافتتاحي فلوس، وما بيتفترضش صفر.
-        ...invoiceBalance(invoice, party ? Number(party.opening_balance) || 0 : 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer"),
+        /**
+         * **الافتتاحي من نفس المصدر اللي الورق بياخد منه** (٢٨ ديسمبر ٢٠٢٦).
+         *
+         * الشاشة كانت بتاخد صف الطرف الخام، والورق (`paperAccountFor` ← `openingForPaper`) بياخد
+         * الافتتاحي اللي لسه في مخزنه على الجهاز. عميل لسه ما اتبعتش افتتاحيه ٥٠٠: الشاشة والورق
+         * بيطبعوا رقمين بيختلفوا بـ٥٠٠ لنفس الفاتورة.
+         */
+        ...invoiceBalance(
+          invoice,
+          party
+            ? openingForPaper(party.opening_balance, readPendingOpenings(storedUserId() ?? "").get(party.id))
+            : 0,
+          partyInvoices,
+          payments,
+          purchaseSide ? "supplier" : "customer",
+        ),
         ...(balAsOf ? { asOf: balAsOf } : {}),
       }
     : undefined;
