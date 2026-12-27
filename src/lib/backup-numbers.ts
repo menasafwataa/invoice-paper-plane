@@ -15,7 +15,11 @@ export const MONEY_COLUMNS: Record<string, string[]> = {
   cheques: ["amount"],
   rep_advances: ["amount"],
   orders: ["total"],
-  stock_movements: ["delta"],
+  // **الحركة بتتكتب بعمود `qty`** (٢٧ ديسمبر ٢٠٢٦): القايمة كانت بتجمع `delta`، والعمود ده مش موجود
+  // في صفوف الملف (`deriveInvoiceMovements` و`queueRowsFor` بيكتبوا `qty`) — فمجموع الحركات كان صفر
+  // على الطرفين، وملف ضيّع كل حركة كان بيعدّي التحقق لو عدد الصفوف اتطابق. الاتنين بيتجمعوا: `delta`
+  // لملفات قديمة، و`qty` للي بيتكتب دلوقتي.
+  stock_movements: ["qty", "delta"],
   product_stock: ["qty"],
   // **التكلفة وأسعار البيع**: كان التحقق بيعدّ الكمية بس، فملف صفّر التكلفة (٥,٢٥٠ ج) والأسعار
   // كان بيطلع «النسخة مطابقة» — وربح كل فاتورة بيتحسب من `unit_cost`.

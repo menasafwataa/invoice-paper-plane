@@ -23,7 +23,7 @@ import { withDeadline } from "@/lib/offline-errors";
 import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
 import { currentUserId } from "@/lib/session";
-import { writeOrQueueAll } from "@/lib/write-queue";
+import { settleAppliedWrites, writeOrQueueAll } from "@/lib/write-queue";
 import { moneyWithCurrency, currencyOf, formatQty, formatDate, formatTime, round2, arabicCount } from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
@@ -251,8 +251,15 @@ function InventoryBody() {
     const failedIds = new Set<string>();
     let queued = 0;
     try {
+      /**
+       * **معرّف ثابت للجردة ولحركتها** (٢٧ ديسمبر ٢٠٢٦): صف الجردة كان معرّفه ثابت لكل صنف
+       * (`countIds.current`)، وصف الحركة كان بياخد `newId()` كل دوسة — فإعادة الاعتماد (دوسة
+       * تانية، أو إعادة بعد فشل جزئي) كانت بتكتب **حركة تانية** لنفس العدّ. دلوقتي الاتنين من نفس
+       * المعرّف الثابت، فالدوسة التانية بتتعرّف على الصف الموجود ومش بتكتبه تاني.
+       */
+      const stableIds = new Map(changes.map((p) => [p.id, countIds.current.get(p.id) ?? newId()] as const));
       const batch = changes.map((p) => {
-        const stableId = countIds.current.get(p.id) ?? newId();
+        const stableId = stableIds.get(p.id)!;
         countIds.current.set(p.id, stableId);
         traceStocktake("write", `${p.name} · مطلوب ${counts[p.id] ?? 0} · النظام ${Number(p.qty)}`);
         /**
@@ -279,7 +286,8 @@ function InventoryBody() {
           const after = Number(counts[p.id]) || 0;
           return {
             op: "stock_movement" as const,
-            clientId: newId(),
+            // نفس المعرّف الثابت بتاع صف الجردة، ببادئة تميّزه: إعادة الاعتماد ما بتكتبش حركة تانية.
+            clientId: `log-${stableIds.get(p.id)}`,
             args: {
               product_id: p.id,
               warehouse_id: countWarehouse,
@@ -339,6 +347,20 @@ function InventoryBody() {
        * `applySavedStockAfterCounts` والحركة تتحسب كلها تاني (شكوى «رجع على الجرد القديم»).
        * دلوقتي: القراءة بعد الكتابة، واللي ما اتسجلش بيتقال للمستخدم بالاسم.
        */
+      /**
+       * **الجردة اللي اتطبّقت على الجهاز بتتعلّم `applied` مرة واحدة** (٢٧ ديسمبر ٢٠٢٦).
+       *
+       * `applyCountedQuantities` كتبت الكمية على مخزن الجهاز خلاص، فصف الجردة وصف حركته بقوا
+       * متطبّقين: الشاشات بتحسبهم، وما ينفعش يتبعتوا لو الشركة بقى فيها مندوب تاني (`clearLocalFlags`)
+       * — ساعتها الحركة تتكرر والرصيد يتضاعف. وبيبقوا كمان قابلين للتنضيف من الطابور.
+       */
+      const settledIds = changes
+        .filter((p) => savedIds.has(p.id))
+        .flatMap((p) => {
+          const id = stableIds.get(p.id);
+          return id ? [id, `log-${id}`] : [];
+        });
+      if (settledIds.length > 0) settleAppliedWrites(countUser, settledIds);
       const countedSavedIds = changes.filter((p) => savedIds.has(p.id)).map((p) => p.id);
       const countTimesMissed = countedSavedIds.length ? rememberCountsStrict(uid, countedSavedIds) : [];
       if (countTimesMissed.length > 0) {
@@ -956,6 +978,16 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
 
   const restore = async () => {
     if (!picked || plan.length === 0) return;
+    /**
+     * **الاسترجاع بلا مالك ما بيكتبش** (٢٧ ديسمبر ٢٠٢٦): كان بيمشي بـ`storedUserId() ?? ""`،
+     * فالكميات تتكتب تحت مفتاح فاضي والجردة ترجع لرقمها القديم. نفس قاعدة الاعتماد: مفيش مستخدم ⇒
+     * مفيش كتابة، والسبب بيتقال.
+     */
+    const restoreUid = storedUserId();
+    if (!restoreUid) {
+      toast.error(t("مش قادر أعرّف المستخدم على الجهاز — الاسترجاع مش هيتحفظ. اقفل البرنامج وافتحه تاني وجرّب."));
+      return;
+    }
     setBusy(true);
     try {
       const batch = plan.map((r) => ({
@@ -964,7 +996,7 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
         args: { id: r.id, qty: r.to, base: r.from, warehouseId: null },
       }));
       await writeOrQueueAll(batch);
-      await rememberLocalProductQtys(storedUserId() ?? "", new Map(plan.map((r) => [r.id, r.to] as const)));
+      await rememberLocalProductQtys(restoreUid, new Map(plan.map((r) => [r.id, r.to] as const)));
       qc.setQueryData<Product[]>(productsQuery().queryKey, (old) =>
         old ? old.map((p) => {
           const hit = plan.find((r) => r.id === p.id);
@@ -1014,7 +1046,11 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                     if (next) {
                       void (async () => {
                         const invoices = (await readSavedListLoose<Invoice>("invoices").catch(() => undefined)) ?? [];
-                        setMoves(movementsAfter(next, invoices, readWrites(storedUserId() ?? "")));
+                        // **قراءة الطابور بالمالك الحقيقي** (٢٧ ديسمبر ٢٠٢٦): `?? ""` كان بيقرا مفتاح
+                        // فاضي، فالحركات اللي بعد الجردة ما كانتش تتحسب. من غير مستخدم ⇒ طابور فاضي
+                        // (زي الأول)، بس مفيش مفتاح فاضي بيتقرا كأنه طابور.
+                        const moveUid = storedUserId();
+                        setMoves(movementsAfter(next, invoices, moveUid ? readWrites(moveUid) : []));
                       })();
                     }
                   }}

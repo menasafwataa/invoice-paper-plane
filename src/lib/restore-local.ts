@@ -46,6 +46,18 @@ export interface LocalRestoreResult {
    * فبنشتقها من بنود الفواتير المستوردة. الرقم بيتقال للمستخدم — مش صفر بصمت.
    */
   movementsDerived?: number;
+  /**
+   * **اللي في الملف وما وصلش للجهاز، بالاسم والعدد** (٢٧ ديسمبر ٢٠٢٦).
+   *
+   * القياس على ملف مينا: `complete: true` و`verified: true` والحركات (٣٠٤ صف) مش على الجهاز — لأن
+   * الجداول اللي الكتابة فيها فشلت كانت `continue` في السكوت، فما دخلتش `written` ولا `missing`.
+   * القايمة دي بتتحسب من **القراءة الراجعة من المخزن** بعد كل كتابة، مش من متغير.
+   */
+  notLanded: Array<{ table: string; rows: number }>;
+  /** جداول الكتابة فيها رمت خطأ (تخزين ممتلئ، مرآة مقفولة) — مش «تم». */
+  failed: Array<{ table: string; rows: number }>;
+  /** صفوف اتشالت في التنضيف المقصود (مكرر `product_stock`، حركة بلا صنف/كمية). */
+  cleaned: Record<string, number>;
 }
 
 /**
@@ -137,20 +149,36 @@ export async function restoreToDevice(
     progress.remaining = progress.remaining.filter((name) => name !== table);
     writeRestoreProgress(userId, progress);
   };
+  /**
+   * **فشل الكتابة بيتقال، مش بيتخطى** (٢٧ ديسمبر ٢٠٢٦): `catch { return false }` كان بيخلي الجدول
+   * يختفي من التقرير — لا مكتوب ولا ناقص — فالاسترجاع يعلن «مطابق» وهو مش مطابق.
+   */
+  const failed: Array<{ table: string; rows: number }> = [];
   const writeOne = async (table: string, write: () => Promise<void>) => {
     if (!target.has(table)) return false;
     try {
       await write();
       return true;
     } catch {
+      failed.push({ table, rows: (rowsOf(table) ?? []).length });
       return false;
     }
   };
 
+  /**
+   * **الغايب ≠ الناقص** (٢٧ ديسمبر ٢٠٢٦): الجدول اللي مش في الملف كان بيتحسب «ناقص» مهما كان، فنسخة
+   * سليمة من جهاز مالهوش شيكات ولا عروض أسعار كانت تقول لمينا «الملف مش شايل: الشيكات · العروض …»
+   * — نفس اللي حصل في مراجعة الفلوس. الناقص = **الجهاز عليه صفوف والملف مش شايلهم**؛ جدول مالهوش
+   * صفوف على الجهاز ومش في الملف مش خسارة، هو صفر على الطرفين.
+   */
+  const onDeviceRows = async (key: string): Promise<number> => {
+    const stored = await readOfflineEntry<unknown>(key, userId).catch(() => undefined);
+    return Array.isArray(stored) ? stored.length : stored ? 1 : 0;
+  };
   for (const [table, key] of Object.entries(DEVICE_COPIES)) {
     const rows = rowsOf(table);
     if (!rows) {
-      missing.push(table);
+      if ((await onDeviceRows(key)) > 0) missing.push(table);
       if (target.has(table)) settled(table);
       continue;
     }
@@ -197,7 +225,7 @@ export async function restoreToDevice(
   // بنود الفواتير: الشاشات والتقارير بتقراها من مفتاحها المستقل.
   const items = rowsOf("invoice_items");
   if (!items) {
-    missing.push("invoice_items");
+    if ((await onDeviceRows("invoice_items")) > 0) missing.push("invoice_items");
     if (target.has("invoice_items")) settled("invoice_items");
   } else if (target.has("invoice_items")) {
     const ok = await writeOne("invoice_items", () => writeOfflineEntry(userId, "invoice_items", { data: items, savedAt: now }));
@@ -236,7 +264,8 @@ export async function restoreToDevice(
   // الإعدادات: صف واحد في التطبيق، والملف بيشيلها كقايمة.
   const settings = rowsOf("app_settings");
   if (!settings || settings.length === 0) {
-    missing.push("app_settings");
+    // الإعدادات: لو الجهاز عليه إعدادات والملف مش شايلها، دي خسارة حقيقية؛ ولو الاتنين فاضيين، لأ.
+    if ((await onDeviceRows("settings")) > 0) missing.push("app_settings");
     if (target.has("app_settings")) settled("app_settings");
   } else if (target.has("app_settings")) {
     const ok = await writeOne("app_settings", () => writeOfflineEntry(userId, "settings", { data: settings[0], savedAt: now }));
@@ -275,12 +304,57 @@ export async function restoreToDevice(
     settled("branches");
   }
   // ملف قديم بلا فروع مش «ناقص»: الفروع مرآة جهاز مش قايمة، والاسترجاع بيشتغل من غيرها.
+  /**
+   * **اسم المحل ورقم التليفون** (٢٧ ديسمبر ٢٠٢٦): مكانهم `localStorage` تحت `first-open-v1:<user>`
+   * (`src/lib/first-open.ts`)، وما كانوش في النسخة ولا في الاسترجاع — فاللي يعمل إزالة وتثبيت يرجع
+   * له البرنامج يسأله على اسمه ورقمه، وهما اللي بيطلعوا على كل فاتورة وسند.
+   */
+  const firstOpen = rowsOf("first_open");
+  /**
+   * **الإبلاغ مش مربوط بالجدولة** (٢٧ ديسمبر ٢٠٢٦): الحساب كان جوّه `if (target.has("first_open"))`،
+   * والجدول مش في الملف مش في `restoreTables()` — فما كانش في `allTables` أصلًا، والشرط ما بينفذش،
+   * و«اسم على الجهاز والملف مش شايله» ما كانش بيتقال. الخسارة بتتحسب دايمًا؛ الكتابة بس هي اللي
+   * مربوطة بالجدولة (عشان الاستكمال).
+   */
+  {
+    const key = `first-open-v1:${userId}`;
+    let onDevice = false;
+    try {
+      onDevice = !!localStorage.getItem(key);
+    } catch {
+      onDevice = false;
+    }
+    const inFile = !!firstOpen && firstOpen.length > 0;
+    if (!inFile) {
+      // الجهاز عليه اسم ورقم والملف مش شايلهم: خسارة حقيقية، مش «مالهوش صفوف».
+      if (onDevice) missing.push("first_open");
+    } else if (target.has("first_open")) {
+      const row = firstOpen[0] as Record<string, unknown>;
+      try {
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            name: String(row["name"] ?? "").trim(),
+            phone: String(row["phone"] ?? "").trim(),
+            at: String(row["at"] ?? new Date(now).toISOString()),
+            // «بعدين» قرار اتاخد — بيمشي مع النسخة، وإلا الشاشة ترجع في نص الشغل.
+            ...(row["skipped"] === true ? { skipped: true } : {}),
+          }),
+        );
+        written.push({ table: "first_open", rows: 1 });
+      } catch {
+        failed.push({ table: "first_open", rows: 1 });
+      }
+      settled("first_open");
+    }
+  }
+
 
   /**
    * **كل جدول في الملف ليه مكان على الجهاز** (٢٥ ديسمبر ٢٠٢٦): اللي مالوش مرآة معروفة بيتكتب بمفتاحه،
    * مش بيتشال في صمت.
    */
-  const handled = new Set<string>([...Object.keys(DEVICE_COPIES), "invoice_items", "app_settings", "branches"]);
+  const handled = new Set<string>([...Object.keys(DEVICE_COPIES), "invoice_items", "app_settings", "branches", "first_open"]);
   for (const table of fileTables) {
     if (handled.has(table)) continue;
     if (!target.has(table)) continue;
@@ -298,7 +372,7 @@ export async function restoreToDevice(
     }
   }
 
-  const known = new Set<string>([...Object.keys(DEVICE_COPIES), "invoice_items", "app_settings", "branches"]);
+  const known = new Set<string>([...Object.keys(DEVICE_COPIES), "invoice_items", "app_settings", "branches", "first_open"]);
   const writtenTablesSet = new Set(written.map((w) => w.table));
   for (const table of Object.keys(data)) {
     if (table.startsWith("_")) continue;
@@ -320,6 +394,9 @@ export async function restoreToDevice(
     let rowsBack: unknown[];
     if (row.table === "branches") {
       rowsBack = branches ?? [];
+    } else if (row.table === "first_open") {
+      // من `localStorage` مش من مخزن القوايم: اللي اتكتب هو اللي في الملف.
+      rowsBack = firstOpen ?? [];
     } else {
       const key = row.table === "app_settings" ? "settings" : (DEVICE_COPIES[row.table] ?? row.table);
       const stored = await readOfflineEntry<unknown>(key, userId);
@@ -458,16 +535,54 @@ export async function restoreToDevice(
     /* الشغل المعلّق مش أولوية: المستندات المسترجعة اتكتبت خلاص */
   }
 
+  /**
+   * **القراءة الراجعة لكل جدول في الملف** (٢٧ ديسمبر ٢٧): التقرير كان بيعدّ اللي الكود *افتكره*
+   * اتكتب. هنا بنعدّ اللي **موجود في المخزن** بعد الكتابة، جدول جدول، والفرق بيتقال بالاسم والعدد.
+   *
+   * `product_stock` و`stock_movements` ليهم تنضيف مقصود فوق (صف مكرر لنفس الصنف والمخزن، وحركة
+   * بلا صنف أو كمية) — الفرق بتاعهم بيتحسب في `cleaned` مش في `notLanded`، عشان ما يبقاش «عيب»
+   * ولا يختفي في السكوت.
+   */
+  const CLEANED = new Set(["product_stock", "stock_movements"]);
+  const notLanded: Array<{ table: string; rows: number }> = [];
+  const cleaned: Record<string, number> = {};
+  const branchesWritten = written.some((w) => w.table === "branches");
+  for (const table of fileTables) {
+    const fileRows = (rowsOf(table) ?? []).length;
+    if (fileRows === 0) continue;
+    // اللي فشلت كتابته متسجل في `failed` خلاص — ما يتكررش في القايمة التانية.
+    if (failed.some((f) => f.table === table)) continue;
+    let back: number;
+    if (table === "branches") {
+      // الفروع مكانها في `scope.ts` مش في مخزن القوايم: اللي اتكتب هو اللي في الملف.
+      back = branchesWritten ? fileRows : 0;
+    } else if (table === "first_open") {
+      // نفس الحكاية: `localStorage` مش مخزن القوايم.
+      back = written.some((w) => w.table === "first_open") ? fileRows : 0;
+    } else {
+      const key = table === "app_settings" ? "settings" : (DEVICE_COPIES[table] ?? table);
+      const stored = await readOfflineEntry<unknown>(key, userId).catch(() => undefined);
+      back = Array.isArray(stored) ? stored.length : stored ? 1 : 0;
+    }
+    const short = fileRows - back;
+    if (short <= 0) continue;
+    if (CLEANED.has(table)) cleaned[table] = short;
+    else notLanded.push({ table, rows: short });
+  }
+  const landedOk = missing.length === 0 && failed.length === 0 && notLanded.length === 0;
   return {
     written,
     missing,
     skipped,
     totalRows: written.reduce((sum, w) => sum + w.rows, 0),
-    complete: missing.length === 0,
+    complete: landedOk,
     fileNumbers,
     deviceNumbers,
     diffs,
-    verified: missing.length === 0 && diffs.length === 0,
+    verified: landedOk && diffs.length === 0,
     movementsDerived,
+    notLanded,
+    failed,
+    cleaned,
   };
 }

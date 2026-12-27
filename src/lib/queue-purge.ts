@@ -66,7 +66,7 @@ export async function purgeLegacyQueue(userId: string): Promise<PurgeReport> {
     const reason = String(w.refused ?? w.lastError ?? "");
     const gone = /not found|no rows|مش موجود|غير موجود/i.test(reason);
     if (!gone) continue;
-    dropWrite(userId, w.qid);
+    dropWrite(userId, w.qid, "purged");
     report.stockCounts.push(w.qid);
   }
   return report;

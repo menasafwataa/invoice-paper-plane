@@ -1,6 +1,7 @@
 import { uniqueInvoicesByIdentity, voucherEffect } from "./accounting";
 import { invoiceEffect } from "./pending";
-import type { Invoice, Payment } from "./types";
+import type { Invoice, Party, Payment } from "./types";
+import { canonicalPartyMap, partySideOf } from "./balance-keys";
 import type { PartyBalancesRows } from "./accounting";
 
 
@@ -71,6 +72,30 @@ export function devicePartyBalances(input: {
   }
 
   return map;
+}
+
+/**
+ * **أرصدة كل الأطراف من مستندات الجهاز — دالة واحدة** (٢٧ ديسمبر ٢٠٢٦): نفس الخطوات اللي
+ * `balancesOfParties` بيعملها (توحيد معرّف الطرف، وبعدين `devicePartyBalances`)، عشان قاعدة الجهاز
+ * تقدر تتحقق من نفس الرقم بنفس الكود قبل ما أي شاشة تعتمد عليها.
+ */
+export function deviceBalancesFor(
+  parties: readonly Party[],
+  invoices: readonly Invoice[],
+  payments: readonly Payment[],
+): Map<string, number> {
+  const canonical = canonicalPartyMap(parties);
+  const relink = <T extends { party_id?: string | null }>(rows: readonly T[]): T[] =>
+    rows.map((r) => {
+      const to = r.party_id ? canonical.get(r.party_id) : undefined;
+      return to && to !== r.party_id ? ({ ...r, party_id: to } as T) : (r as T);
+    });
+  return devicePartyBalances({
+    customers: parties.filter((p) => partySideOf(p) === "customer") as never,
+    suppliers: parties.filter((p) => partySideOf(p) === "supplier") as never,
+    invoices: relink(invoices as unknown as Array<{ party_id?: string | null }>) as never,
+    payments: relink(payments as unknown as Array<{ party_id?: string | null }>) as never,
+  });
 }
 
 /**

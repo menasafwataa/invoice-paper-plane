@@ -229,7 +229,7 @@ import { cairoDay, cairoSameTimeOn } from "@/lib/cairo-time";
 import { INVOICE_METHODS } from "@/lib/pay-methods";
 import { itemNote, partyNote } from "@/lib/new-invoice-notes";
 import { unitSwitchLine, unitSwitchPrice, unitSwitchQty } from "@/lib/unit-switch";
-import { markOrderDoneOnDevice, orderTrace } from "@/lib/order-done";
+import { LOCAL_ORDER_UID, markOrderDoneOnDevice, orderTrace } from "@/lib/order-done";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
 function ToolButton({
@@ -3413,7 +3413,11 @@ function NewInvoice() {
       const finalizeOrderSave = (invoiceId: string, exit: string) => {
         orderTrace(`save:exit:${exit}`, { order: order ?? null, editing, invoiceId });
         if (!order || editing) return;
-        const orderUid = storedUserId() ?? "";
+        /**
+         * **مفتاح الجهاز صريح** (٢٧ ديسمبر ٢٠٢٦): من غير مستخدم كان `""` و`order-done.ts` بتحوّله
+         * لمفتاح `local`. التحويل بقى هنا بالنص، فمفيش مفتاح فاضي بيدخل أي خريطة على الجهاز.
+         */
+        const orderUid = storedUserId() ?? LOCAL_ORDER_UID;
         orderTrace("mark:queued", { order, invoiceId, uid: orderUid || "local" });
         try {
           markOrderDoneOnDevice(orderUid, order, invoiceId);

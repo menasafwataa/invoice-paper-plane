@@ -527,6 +527,8 @@ export function featureUnlocked(feature: PaidFeature): boolean {
 }
 
 export function saveLicense(lic: License): void {
+  // ترخيص اتحفظ: أي فشل استرجاع قديم مالوش معنى.
+  restoreProblem = null;
   // المصدر بيتسجل مع الترخيص أول مرة، وبيفضل زي ما هو بعد كده (إعادة الكتابة ما تغيّرش تاريخ التفعيل).
   const record: License = { ...lic, device_source: lic.device_source ?? (lastFingerprintSource() === "native" ? "native" : "stored") };
   const raw = JSON.stringify(record);
@@ -586,9 +588,25 @@ export async function hydrateLicense(): Promise<void> {
     if (!raw) return;
     const previous = JSON.parse(raw) as License;
     if (!previous?.code) return;
-    const checked = await verifyCode(previous.code);
-    if (!checked.ok) return;
-    saveLicense(checked.license);
+    /**
+     * **الاسترجاع بيتحقق بالبصمة اللي الكود اتوقّع عليها** (٢٧ ديسمبر ٢٠٢٦).
+     *
+     * المسار ده هو اللي بيشتغل بعد التحديث لما تخزين الـWebView يضيع — وده بالظبط السبب اللي
+     * اتعمل عشانه المخزن الدائم. كان بينادي `verifyCode(الكود)`، ودي بتتحقق ببصمة الجهاز
+     * **الحالية**؛ فأي ترخيص اتعمل ببصمة الـWebView (`web:…`، البلجن ما ردّش وقت التفعيل) وبعد
+     * التحديث بقى البلجن بيرد (`android:…`) ما بيتحققش أبدًا، والدالة بترجع في صمت: الترخيص في
+     * المخزن الدائم، والبرنامج بيفتح **مجاني** من غير أي رسالة — وده بلاغ «التحديث رجّع النسخة
+     * المدفوعة لعادية». نفس قاعدة `verifyStoredLicense`: البصمة الحالية للكود الجديد بس.
+     */
+    const activationFp = previous.device && (previous.device_source ?? "stored") !== "native" ? previous.device : null;
+    const checked = await verifyCodeWith(previous.code, publicKeyInUse, activationFp);
+    if (!checked.ok) {
+      // القفل مش المسح، والسبب يتقال على الكارت بدل «النسخة المجانية» بلا تفسير.
+      restoreProblem = checked.reason.includes("جهاز") ? "device" : checked.reason.includes("انتهت") ? "expired" : "tampered";
+      return;
+    }
+    // مصدر البصمة بيفضل زي ما هو: الترقية من `stored` لـ`native` ما تبقاش دليل على جهاز تاني.
+    saveLicense({ ...checked.license, device_source: previous.device_source ?? "stored" });
   } catch {
     // A phone that cannot answer is a phone with no durable copy: the app keeps working as it did.
   } finally {
@@ -618,14 +636,35 @@ export type LicenseProblem = "device" | "tampered" | "expired" | "clock" | "fore
 
 let problem: LicenseProblem | null = null;
 
+/**
+ * **سبب القفل بيتقال لما يتغيّر** (٢٧ ديسمبر ٢٠٢٦): `problem` بيتحدد في تحقق غير متزامن بعد أول
+ * رسم، وما كانش بيبلّغ حد — فالكارت بيفضل على «مدفوع» بعد ما الترخيص اتقفل، وسياسة الإعلانات
+ * (اللي بتقرا `isPaid()`) تفضل على آخر قيمة دُفعت للـnative: جهاز كان مدفوع واتقفل يفضل من غير
+ * إعلانات وهو مجاني. التبليغ هنا بيخلي الاتنين يعرفوا الحقيقة.
+ */
+function setProblem(next: LicenseProblem | null): void {
+  if (problem === next) return;
+  problem = next;
+  announce();
+}
+
+/**
+ * **سبب فشل الاسترجاع من المخزن الدائم** (٢٧ ديسمبر ٢٠٢٦): بيتحفظ هنا مش في `problem`، لأن
+ * `verifyStoredLicense` في `finally` بيمسح `problem` لما مفيش ترخيص في الـlocalStorage — وهو
+ * بالظبط الحالة اللي بعد تحديث ضيّع تخزين الـWebView. من غير الفصل ده، العميل الدافع يشوف
+ * «النسخة المجانية» من غير أي سبب مكتوب.
+ */
+let restoreProblem: LicenseProblem | null = null;
+
 /** سبب قفل التفعيل، أو null لو الترخيص سليم (أو مفيش ترخيص أصلًا). */
 export function licenseProblem(): LicenseProblem | null {
-  return problem;
+  return problem ?? restoreProblem;
 }
 
 /** للاختبارات: تصفير سبب القفل من غير لمس التخزين. */
 export function resetLicenseProblemForTests(): void {
   problem = null;
+  restoreProblem = null;
 }
 
 const SEEN_KEY = "license-seen-at";
@@ -673,7 +712,7 @@ async function writeSeenAt(at: number): Promise<void> {
 export async function verifyStoredLicense(): Promise<boolean> {
   const stored = storedSnapshot();
   if (!stored) {
-    problem = null;
+    setProblem(null);
     return true;
   }
   // ١) النسخة نفسها: لو الـAPK مش موقّع بمفتاحنا، الكود مش هيفتح مدفوع عليها.
@@ -685,7 +724,7 @@ export async function verifyStoredLicense(): Promise<boolean> {
      * العميل من الجهاز خالص — ومفتاح الأكواد ضايع، يعني العميل اللي دفع مش قادر ياخد كود بديل.
      * القفل بيحصل، لكن المسح قرار مالوش رجعة وما ينفعش يتاخد من فرع «مش متأكد».
      */
-    problem = "foreign-build";
+    setProblem("foreign-build");
     return false;
   }
   // ٢) الكود: التوقيع والبصمة والتاريخ — نفس تحقق شاشة التفعيل بالحرف.
@@ -708,7 +747,7 @@ export async function verifyStoredLicense(): Promise<boolean> {
     // موبايل رفض يدّي رقمه، فالبصمة جت من الـWebView ومش دليل على جهاز تاني: بنسيب الترخيص
     // زي ما هو بدل ما نقفل تفعيل مدفوع على شك. القفل بيحصل لما البصمة تكون من أندرويد نفسه.
     if (isNative() && lastFingerprintSource() !== "native") return true;
-    problem = checked.reason.includes("جهاز") ? "device" : checked.reason.includes("انتهت") ? "expired" : "tampered";
+    setProblem(checked.reason.includes("جهاز") ? "device" : checked.reason.includes("انتهت") ? "expired" : "tampered");
     /**
      * **القفل مش المسح** (٢٥ ديسمبر ٢٠٢٦، قرار مينا: «مسح ترخيص مدفوع ما ينفعش يحصل من فرع مش
      * متأكد»). كان هنا `clearLicense()`: البصمة تتغير (تحديث بيبدأ يرجّع بصمة أندرويد بعد ما كانت
@@ -730,11 +769,11 @@ export async function verifyStoredLicense(): Promise<boolean> {
   if (seen > 0 && now < seen - CLOCK_TOLERANCE_MS) {
     // **مش بنمسح الكود**: عميل دافع ظبط ساعته غلط ما يصحّش يخسر تفعيله. القفل مؤقت، وأول ما
     // الساعة تصح البرنامج يفتح لوحده (ومعاه `isPaid()` بترجّع false طول ما `problem` موجود).
-    problem = "clock";
+    setProblem("clock");
     return false;
   }
   if (now > seen) await writeSeenAt(now);
-  problem = null;
+  setProblem(null);
   return true;
 }
 

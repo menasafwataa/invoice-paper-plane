@@ -3,7 +3,8 @@ import { logCrash, screenNow } from "./crash-log";
 import type { Invoice, Party, Payment, Product } from "./types";
 import { cairoDay, cairoMonth } from "./cairo-time";
 import { numberTail } from "./invoice-order";
-import { salesEffect } from "./accounting";
+import { invoiceEffect, salesEffect, voucherEffect, uniqueInvoicesByIdentity } from "./accounting";
+import { canonicalPartyKey, canonicalPartyMap, partySideOf, tagParties } from "./balance-keys";
 
 /**
  * **قاعدة بيانات محلية حقيقية** (٢٠ ديسمبر ٢٠٢٦، قرار مينا: «البرنامج الاولاني كان شغال سريع جدا»
@@ -29,6 +30,10 @@ CREATE TABLE IF NOT EXISTS invoices (
   number_tail INTEGER,
   total REAL, paid REAL, created_at TEXT, updated_at TEXT, ref_invoice_id TEXT,
   created_by TEXT, branch_id TEXT, payload TEXT,
+  -- أثر المستند على رصيد طرفه (٢٧ ديسمبر ٢٠٢٦): نفس invoiceEffect بتتحسب وقت الإدخال وبتتخزن
+  -- جاهزة، فمجموع الرصيد في SQL بيساوي حساب JS بالحرف. kept = 0 للمستند اللي uniqueInvoicesByIdentity
+  -- شالته (نسخة تانية لنفس المستند)، و party_key = المفتاح بعد توحيد المعرّفات (canonicalPartyMap).
+  party_key TEXT, party_side TEXT, party_effect REAL, kept INTEGER DEFAULT 1,
   -- أعمدة محسوبة بنفس دوال البرنامج عند الإدخال: يوم وشهر القاهرة وأثر البيع.
   -- كده أي تجميع في SQL بيساوي حساب JS بالحرف، ومفيش نسخة تانية من قاعدة الحساب.
   cairo_day TEXT, cairo_month TEXT, sales_effect REAL
@@ -37,11 +42,13 @@ CREATE TABLE IF NOT EXISTS invoice_items (
   id TEXT PRIMARY KEY, invoice_id TEXT, product_id TEXT, qty REAL, price REAL, total REAL
 );
 CREATE TABLE IF NOT EXISTS parties (
-  id TEXT PRIMARY KEY, kind TEXT, name TEXT, phone TEXT, opening_balance REAL, payload TEXT
+  id TEXT PRIMARY KEY, kind TEXT, name TEXT, phone TEXT, opening_balance REAL, payload TEXT,
+  side TEXT
 );
 CREATE TABLE IF NOT EXISTS payments (
   id TEXT PRIMARY KEY, party_id TEXT, party_type TEXT, amount REAL, method TEXT,
-  paid_at TEXT, invoice_id TEXT, payload TEXT
+  paid_at TEXT, invoice_id TEXT, payload TEXT,
+  party_key TEXT, party_side TEXT, voucher_delta REAL
 );
 CREATE TABLE IF NOT EXISTS products (
   id TEXT PRIMARY KEY, name TEXT, code TEXT, qty REAL, sale_price REAL, cost_price REAL, payload TEXT
@@ -139,21 +146,118 @@ export interface SnapshotForDb {
  * **بناء القاعدة من النسخة اللي على الجهاز** — مرة واحدة. الإدخال في معاملة واحدة (٨٥ ألف صف ≈
  * ٠٫٤ ثانية في القياس)، والصف الكامل بيتحفظ في `payload` عشان أي شاشة تقرا نفس الشكل القديم.
  */
+/**
+ * **صف الفاتورة في القاعدة** (٢٧ ديسمبر ٢٠٢٦): نفس الأعمدة ونفس الدوال المحسوبة في البناء وفي
+ * التحديث مع الحفظ — نسخة واحدة، عشان صف محفوظ ما يختلفش عن صف مبني.
+ */
+export function insertInvoiceRow(
+  db: Database,
+  inv: Invoice,
+  partyKey: string | null,
+  kept: boolean,
+): void {
+  const effect = invoiceEffect(inv as never);
+  db.run(
+    `INSERT OR REPLACE INTO invoices
+       (id, number, type, party_id, party_name, number_tail, total, paid, created_at, updated_at,
+        ref_invoice_id, created_by, branch_id, payload, cairo_day, cairo_month, sales_effect,
+        party_key, party_side, party_effect, kept)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    [
+      inv.id,
+      inv.number ?? null,
+      inv.invoice_type,
+      inv.party_id ?? null,
+      inv.party_name ?? null,
+      numberTail(inv.number),
+      Number(inv.total) || 0,
+      Number(inv.paid_amount) || 0,
+      inv.created_at ?? null,
+      (inv as { updated_at?: string }).updated_at ?? null,
+      (inv as { ref_invoice_id?: string }).ref_invoice_id ?? null,
+      (inv as { created_by?: string }).created_by ?? null,
+      (inv as { branch_id?: string }).branch_id ?? null,
+      JSON.stringify(inv),
+      cairoDay(inv.created_at),
+      cairoMonth(inv.created_at),
+      salesEffect(inv),
+      partyKey,
+      effect ? effect.side : null,
+      effect?.amount ?? 0,
+      kept ? 1 : 0,
+    ] as never,
+  );
+}
+
+/** صف السند: نفس أعمدة البناء ونفس `voucherEffect`. */
+export function insertPaymentRow(db: Database, p: Payment, partyKey: string | null): void {
+  const side = ((p as { party_type?: string }).party_type === "supplier" ? "supplier" : "customer") as
+    | "customer"
+    | "supplier";
+  db.run(
+    `INSERT OR REPLACE INTO payments
+       (id, party_id, party_type, amount, method, paid_at, invoice_id, payload, party_key, party_side, voucher_delta)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    [
+      p.id,
+      p.party_id ?? null,
+      (p as { party_type?: string }).party_type ?? null,
+      Number(p.amount) || 0,
+      (p as { method?: string }).method ?? null,
+      (p as { paid_at?: string; created_at?: string }).paid_at ?? (p as { created_at?: string }).created_at ?? null,
+      (p as { invoice_id?: string }).invoice_id ?? null,
+      JSON.stringify(p),
+      partyKey,
+      side,
+      voucherEffect((p as { party_type?: string }).party_type as never, (p as { direction?: "in" | "out" }).direction ?? null, Number(p.amount) || 0),
+    ] as never,
+  );
+}
+
+/** هل فيه مستند تاني بنفس الرقم محسوب؟ (نفس `uniqueInvoicesByIdentity` للحالة الشائعة) */
+export function identityAlreadyCounted(db: Database, inv: Invoice): boolean {
+  const tail = numberTail(inv.number);
+  if (tail === null) return false;
+  const st = db.prepare("SELECT id FROM invoices WHERE number_tail = ? AND kept = 1 AND id <> ? LIMIT 1");
+  try {
+    st.bind([tail, String(inv.id ?? "")]);
+    return st.step();
+  } finally {
+    st.free();
+  }
+}
+
 export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
   const db = await newLocalDb();
   const invoices = snap.invoices ?? [];
   const items = snap.invoice_items ?? [];
-  const parties = [...(snap.customers ?? []), ...(snap.suppliers ?? [])];
+  // الوسم من `tagParties` — نفس القاعدة اللي `readAll("parties")` بيمشي عليها.
+  const parties = tagParties(snap.customers ?? [], snap.suppliers ?? []);
   const payments = snap.payments ?? [];
   const products = snap.products ?? [];
+  /**
+   * **نفس قواعد الحساب، محسوبة مرة واحدة وقت البناء** (٢٧ ديسمبر ٢٠٢٦): المفتاح الموحّد للطرف
+   * (`canonicalPartyMap`)، والمستندات اللي بتتحسب (`uniqueInvoicesByIdentity`)، وأثر كل مستند
+   * (`invoiceEffect`) وأثر كل سند (`voucherEffect`). مفيش قاعدة جديدة هنا — نفس الدوال اللي الشاشات
+   * بتستخدمها، فالرقم من القاعدة بيطلع مطابق لرقم الشاشة.
+   */
+  const canonical = canonicalPartyMap(parties as never);
+  const keptIds = new Set(uniqueInvoicesByIdentity(invoices as never).map((i) => String(i.id ?? "")));
+  const partySideByKey = new Map<string, "customer" | "supplier">();
+  for (const p of parties) {
+    const id = String((p as { id?: string }).id ?? "");
+    if (!id) continue;
+    partySideByKey.set(id, partySideOf(p as never));
+  }
   db.run("BEGIN");
   // أسماء الأعمدة مكتوبة: ترتيب الأعمدة اتغيّر (number_tail اتضاف)، و`VALUES` من غير أسماء
   // بيحط القيم في مكان غلط من غير ما يشتكي.
   const insInv = db.prepare(
     `INSERT OR REPLACE INTO invoices
        (id, number, type, party_id, party_name, number_tail, total, paid, created_at, updated_at,
-        ref_invoice_id, created_by, branch_id, payload, cairo_day, cairo_month, sales_effect)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        ref_invoice_id, created_by, branch_id, payload, cairo_day, cairo_month, sales_effect,
+        party_key, party_side, party_effect, kept)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   );
   for (const inv of invoices) {
     insInv.run([
@@ -174,6 +278,13 @@ export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
       cairoDay(inv.created_at),
       cairoMonth(inv.created_at),
       salesEffect(inv),
+      canonicalPartyKey(canonical, inv.party_id ?? null),
+      (() => {
+        const effect = invoiceEffect(inv as never);
+        return effect ? effect.side : null;
+      })(),
+      invoiceEffect(inv as never)?.amount ?? 0,
+      keptIds.has(String(inv.id ?? "")) ? 1 : 0,
     ]);
   }
   insInv.free();
@@ -189,7 +300,9 @@ export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
     ]);
   }
   insLine.free();
-  const insParty = db.prepare("INSERT OR REPLACE INTO parties VALUES (?,?,?,?,?,?)");
+  const insParty = db.prepare(
+    "INSERT OR REPLACE INTO parties (id, kind, name, phone, opening_balance, payload, side) VALUES (?,?,?,?,?,?,?)",
+  );
   for (const p of parties) {
     insParty.run([
       p.id,
@@ -198,10 +311,16 @@ export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
       (p as { phone?: string }).phone ?? null,
       Number((p as { opening_balance?: number }).opening_balance) || 0,
       JSON.stringify(p),
+      // **نفس تقسيم `devicePartyBalances`** (٢٧ ديسمبر ٢٠٢٦): كل صف مش `supplier` بيتحسب عميل.
+      partySideOf(p as never),
     ]);
   }
   insParty.free();
-  const insPay = db.prepare("INSERT OR REPLACE INTO payments VALUES (?,?,?,?,?,?,?,?)");
+  const insPay = db.prepare(
+    `INSERT OR REPLACE INTO payments
+       (id, party_id, party_type, amount, method, paid_at, invoice_id, payload, party_key, party_side, voucher_delta)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+  );
   for (const p of payments) {
     insPay.run([
       p.id,
@@ -212,6 +331,16 @@ export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
       (p as { paid_at?: string; created_at?: string }).paid_at ?? (p as { created_at?: string }).created_at ?? null,
       (p as { invoice_id?: string }).invoice_id ?? null,
       JSON.stringify(p),
+      canonicalPartyKey(canonical, p.party_id ?? null),
+      (() => {
+        const type = ((p as { party_type?: string }).party_type === "supplier" ? "supplier" : "customer") as "customer" | "supplier";
+        return type;
+      })(),
+      voucherEffect(
+        ((p as { party_type?: string }).party_type === "supplier" ? "supplier" : "customer") as never,
+        (p as { direction?: "in" | "out" }).direction ?? null,
+        Number((p as { amount?: number }).amount) || 0,
+      ),
     ]);
   }
   insPay.free();
@@ -281,6 +410,46 @@ export function pageInvoices(db: Database, offset = 0, limit = 50): Invoice[] {
   } finally {
     st.free();
   }
+}
+
+/**
+ * **أرصدة الأطراف بالحرف زي `devicePartyBalances`** (٢٧ ديسمبر ٢٠٢٦).
+ *
+ * مش صيغة تانية: الافتتاحي من صف الطرف + أثر كل مستند (`party_effect` المحسوب بـ`invoiceEffect` وقت
+ * البناء، والمستندات اللي `uniqueInvoicesByIdentity` شالتها معلّمة `kept = 0`) + أثر كل سند
+ * (`voucher_delta` من `voucherEffect`). المفاتيح موحّدة (`party_key`)، فمستند بمعرّف بديل بيقع على
+ * صف طرفه زي ما `balancesOfParties` بيعمل.
+ *
+ * بترجّع خريطة `side:id` → الرصيد، نفس شكل خريطة الشاشة، عشان المقارنة تبقى على نفس المفتاح.
+ */
+export function partyBalancesExactSql(db: Database): Map<string, number> {
+  const map = new Map<string, number>();
+  const add = (key: string, delta: number) => {
+    if (!Number.isFinite(delta) || delta === 0) {
+      if (!map.has(key)) map.set(key, 0);
+      return;
+    }
+    map.set(key, (map.get(key) ?? 0) + delta);
+  };
+  const st = db.prepare(`
+    SELECT side, key, delta FROM (
+      SELECT side, id AS key, COALESCE(opening_balance,0) AS delta FROM parties WHERE id IS NOT NULL
+      UNION ALL
+      SELECT party_side AS side, party_key AS key, party_effect AS delta
+        FROM invoices WHERE kept = 1 AND party_key IS NOT NULL AND party_side IS NOT NULL
+      UNION ALL
+      SELECT party_side AS side, party_key AS key, voucher_delta AS delta
+        FROM payments WHERE party_key IS NOT NULL AND party_side IS NOT NULL
+    )`);
+  try {
+    while (st.step()) {
+      const row = st.get();
+      add(`${String(row[0])}:${String(row[1])}`, Number(row[2]) || 0);
+    }
+  } finally {
+    st.free();
+  }
+  return map;
 }
 
 /** أرصدة الأطراف من القاعدة: مجموع فواتير − مدفوعات + افتتاحي. */
@@ -367,6 +536,12 @@ export function compareWithJs(
   db: Database,
   snap: SnapshotForDb,
   jsNumbers: { count: number; sales: number; paid: number; stock: number; month: string; monthSales: number; day: string; daySales: number },
+  /**
+   * **أرصدة الشاشة زي ما هي** (٢٧ ديسمبر ٢٠٢٦): `deviceBalancesFor` على نفس النسخة. المقارنة القديمة
+   * كانت بتحسب صيغة مبسّطة (إجمالي − مدفوعات) على الطرفين — يعني كانت بتقارن نفسها بنفسها وبتعدّي
+   * حتى لو قاعدة الرصيد الحقيقية مختلفة. المقارنة بقت على رقم الشاشة الفعلي، لكل طرف.
+   */
+  jsBalances?: Map<string, number>,
 ): CompareReport {
   const numbers: Record<string, { js: number; sql: number }> = {
     invoices: { js: jsNumbers.count, sql: countInvoices(db) },
@@ -395,6 +570,19 @@ export function compareWithJs(
     const sql = cents(row.balance);
     if (js !== sql) diffs.push(`balance ${row.id}: ${js} ≠ ${sql}`);
   }
+  /**
+   * **كل طرف، على رقم الشاشة** (٢٧ ديسمبر ٢٠٢٦): المقارنة دي هي بوّابة الاعتماد — قاعدة الجهاز ما
+   * بتتعلّمش «جاهزة» إلا لو مجموع كل طرف فيها طابق `deviceBalancesFor` بالقرش.
+   */
+  if (jsBalances) {
+    const sqlBalances = partyBalancesExactSql(db);
+    const keys = new Set<string>([...jsBalances.keys(), ...sqlBalances.keys()]);
+    for (const key of keys) {
+      const js = cents(jsBalances.get(key) ?? 0);
+      const sql = cents(sqlBalances.get(key) ?? 0);
+      if (js !== sql) diffs.push(`partyBalance ${key}: ${js} ≠ ${sql}`);
+    }
+  }
   return { ok: diffs.length === 0, diffs, numbers };
 }
 
@@ -408,6 +596,14 @@ export type DbRequest =
   | { kind: "count" }
   | { kind: "page"; offset: number; limit?: number }
   | { kind: "balances"; limit?: number }
+  | { kind: "balancesExact" }
+  | { kind: "upsertInvoice"; row: Invoice; partyKey: string | null }
+  | { kind: "deleteInvoice"; id: string }
+  | { kind: "upsertPayment"; row: Payment; partyKey: string | null }
+  | { kind: "deletePayment"; id: string }
+  | { kind: "missingInvoices"; ids: string[] }
+  | { kind: "missingPayments"; ids: string[] }
+  | { kind: "prunePayments"; ids: string[] }
   | { kind: "salesTotal" }
   | { kind: "purchasesTotal" }
   | { kind: "paidTotal" }
@@ -429,6 +625,56 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
         return { ok: true, value: pageInvoices(db, req.offset, req.limit ?? 50) };
       case "balances":
         return { ok: true, value: partyBalancesSql(db, req.limit ?? 50) };
+      case "upsertInvoice":
+        insertInvoiceRow(db, req.row, req.partyKey, !identityAlreadyCounted(db, req.row));
+        return { ok: true, value: true };
+      case "deleteInvoice":
+        db.run("DELETE FROM invoices WHERE id = ?", [req.id] as never);
+        return { ok: true, value: true };
+      case "upsertPayment":
+        insertPaymentRow(db, req.row, req.partyKey);
+        return { ok: true, value: true };
+      case "deletePayment":
+        db.run("DELETE FROM payments WHERE id = ?", [req.id] as never);
+        return { ok: true, value: true };
+      case "missingInvoices": {
+        const have = new Set<string>();
+        const st = db.prepare("SELECT id FROM invoices");
+        try {
+          while (st.step()) have.add(String(st.get()[0]));
+        } finally {
+          st.free();
+        }
+        return { ok: true, value: req.ids.filter((id) => !have.has(id)) };
+      }
+      case "missingPayments": {
+        const have = new Set<string>();
+        const st = db.prepare("SELECT id FROM payments");
+        try {
+          while (st.step()) have.add(String(st.get()[0]));
+        } finally {
+          st.free();
+        }
+        return { ok: true, value: req.ids.filter((id) => !have.has(id)) };
+      }
+      case "prunePayments": {
+        // قايمة السندات بتتكتب كاملة، فاللي مش فيها اتشال. (حذف سند لازم يبان في الرصيد فورًا.)
+        const keep = new Set(req.ids.map(String));
+        const gone: string[] = [];
+        const st = db.prepare("SELECT id FROM payments");
+        try {
+          while (st.step()) {
+            const id = String(st.get()[0]);
+            if (!keep.has(id)) gone.push(id);
+          }
+        } finally {
+          st.free();
+        }
+        for (const id of gone) db.run("DELETE FROM payments WHERE id = ?", [id] as never);
+        return { ok: true, value: gone.length };
+      }
+      case "balancesExact":
+        return { ok: true, value: [...partyBalancesExactSql(db).entries()].map(([key, balance]) => ({ key, balance })) };
       case "salesTotal":
         return { ok: true, value: salesTotal(db) };
       case "purchasesTotal":

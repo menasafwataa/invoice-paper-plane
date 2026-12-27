@@ -163,7 +163,7 @@ export async function migrateLocalQueueToDevice(userId: string): Promise<Migrate
     }
     // **بعد نجاح الكتابة بس**: العملية تتشال. لو الشيل فشل، الصف بيفضل في المرآة والطابور — والـ
     // idempotent بيمنع التكرار في المحاولة اللي بعدها.
-    if (dropWrite(userId, w.qid)) {
+    if (dropWrite(userId, w.qid, "migrated")) {
       writeLog(userId, [...readLog(userId), w]);
       out.applied += 1;
     }

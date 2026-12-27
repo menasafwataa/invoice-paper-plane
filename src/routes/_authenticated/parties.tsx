@@ -3,6 +3,7 @@ import { shopName } from "@/lib/share";
 import { readAll } from "@/lib/read-all";
 import { ExportButton } from "@/components/app/ExportXlsx";
 import { refreshAfterMoneyChange } from "@/lib/invoice-cache";
+import { partyDocumentCount, partyKeys, PartyHasDocumentsError, type PartyDocument } from "@/lib/party-docs";
 import { Money } from "@/components/app/Money";
 import { cairoDay } from "@/lib/cairo-time";
 import { interstitialAtBreak } from "@/lib/ads";
@@ -645,18 +646,28 @@ function PartiesBody() {
    * **مفيش مسح لطرف عليه فواتير أو سندات** (مينا، ١٨ ديسمبر ٢٠٢٦).
    *
    * مديونية ١٩٥٠ بقت ٩٥٠ بعد ما اتحذف عميل: الحذف كان بيمسح الطرف وسايب مستنداته بلا صاحب.
-   * الفحص هنا على مستندات الجهاز (أسرع من السيرفر وبيشتغل أوفلاين)، وحارس القاعدة بيمنع المسار
-   * التاني لو المستندات مش منزّلة على الجهاز ده.
+   * الفحص على مستندات **الجهاز** (`readAll`: المخزن + الطابور) مش على كاش الاستعلامات: الكاش ممكن
+   * يكون فاضي (شاشة لسه ما نزّلتش الفواتير)، والمستند ممكن يكون مسجّل بمفتاح تاني للطرف
+   * (`clientId` وقت الإنشاء) — الحارس بيشوف كل المفاتيح (شوف `party-docs.ts`).
    */
-  const documentsOf = (partyId: string) => {
+  const documentsOf = (party: Party): number => {
     const invoices = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? [];
     const payments = qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? [];
     const cheques = qc.getQueryData<Cheque[]>(chequesQuery().queryKey) ?? [];
-    return (
-      invoices.filter((i) => i.party_id === partyId).length +
-      payments.filter((x) => x.party_id === partyId).length +
-      cheques.filter((c) => c.customer_id === partyId).length
-    );
+    return partyDocumentCount(partyKeys(party), { invoices, payments, cheques });
+  };
+  /** نفس الحارس، بس من مستندات الجهاز — اللي بيفضل صح حتى لو الكاش فاضي. */
+  const deviceDocumentsOf = async (party: Party): Promise<number> => {
+    const [invoices, payments] = await Promise.all([
+      readAll("invoices").catch(() => []),
+      readAll("payments").catch(() => []),
+    ]);
+    const cheques = qc.getQueryData<Cheque[]>(chequesQuery().queryKey) ?? [];
+    return partyDocumentCount(partyKeys(party), {
+      invoices: invoices as PartyDocument[],
+      payments: payments as PartyDocument[],
+      cheques,
+    });
   };
   const hasDocumentsMessage = (p: Party) =>
     t("مش هينفع تمسح {name} — عليه فواتير/سندات. لو مش شغال معاه، استخدم إيقاف بدل الحذف.", { name: p.name });
@@ -689,7 +700,9 @@ function PartiesBody() {
   };
 
   const remove = async (p: Party) => {
-    if (documentsOf(p.id) > 0) {
+    // الحارس على مستندات الجهاز الأول، وبعدين الكاش كفحص سريع (لو الكاش شايف مستند ما اتحمّلش
+    // على الجهاز لسه).
+    if ((await deviceDocumentsOf(p)) > 0 || documentsOf(p) > 0) {
       toast.error(hasDocumentsMessage(p));
       return;
     }
@@ -704,8 +717,11 @@ function PartiesBody() {
       refreshAfterMoneyChange(qc);
       toast.success(t("تم الحذف"));
     } catch (e) {
-      // الحارس في القاعدة رفض: الطرف عنده مستندات مش منزّلة على الجهاز ده.
-      if (String((e as { message?: string } | null)?.message ?? "").includes("PARTY_HAS_DOCUMENTS")) {
+      // الحارس رفض (القاعدة أو الطابور): الطرف عنده مستندات.
+      if (
+        e instanceof PartyHasDocumentsError ||
+        String((e as { message?: string } | null)?.message ?? "").includes("PARTY_HAS_DOCUMENTS")
+      ) {
         toast.error(hasDocumentsMessage(p));
         return;
       }

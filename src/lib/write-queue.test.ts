@@ -86,7 +86,9 @@ describe("write queue", () => {
     const r = await flushWrites("u1", () => true);
     expect(r.remaining).toBe(1);
     expect(readWrites("u1")[0]!.lastError).toBeTruthy();
-    expect(dropWrite("u1", readWrites("u1")[0]!.qid)).toBe(true);
+    // **الشيل بسبب** (٢٧ ديسمبر ٢٠٢٦): الحارس مش بيمنع شيل صف رفضه السيرفر — بس الشيل بقى لازم
+    // يقول ليه (ده المستخدم اللي شايف الرفض وداس «امسح»)، مش شيل ساكت في نص دورة.
+    expect(dropWrite("u1", readWrites("u1")[0]!.qid, "user-delete")).toBe(true);
     expect(readWrites("u1")).toHaveLength(0);
     // Dropping something that is already gone is not an error.
     expect(dropWrite("u1", "W-nope")).toBe(false);

@@ -754,6 +754,16 @@ function BackupPageBody() {
         );
       } else if (line === "verified") {
         toast.success(t("البيانات رجعت على الموبايل ({n} سجل)", { n: String(r.totalRows) }));
+      } else if (line === "not-landed") {
+        /**
+         * **اللي في الملف وما نزلش** (٢٧ ديسمبر ٢٠٢٦): بالاسم والعدد، مش «تم» ولا «ناقص في الملف».
+         */
+        const gaps = [...r.notLanded, ...r.failed]
+          .map((g) => `${backupTableLabel(g.table)}: ${g.rows}`)
+          .join("، ");
+        toast.warning(t("رجعت {n} سجل — ودي جداول في الملف ما نزلتش: {list}", { n: String(r.totalRows), list: gaps }), {
+          duration: 20_000,
+        });
       } else if (line === "missing") {
         toast.warning(
           t("رجعت {n} سجل، والملف مش شايل: {list}", {
@@ -1450,6 +1460,27 @@ function BackupPageBody() {
               {localRestore.missing.length > 0 && (
                 <p className="font-semibold text-warning-deep">
                   {t("ناقص في الملف: {list}", { list: localRestore.missing.map((m) => backupTableLabel(m)).join("، ") })}
+                </p>
+              )}
+              {/*
+                اللي في الملف وما نزلش: الاسم والعدد. ده اللي كان بيتقال «تم» وهو ناقص.
+              */}
+              {[...localRestore.notLanded, ...localRestore.failed].length > 0 && (
+                <p className="font-semibold text-destructive-deep">
+                  {t("في الملف وما نزلش: {list}", {
+                    list: [...localRestore.notLanded, ...localRestore.failed]
+                      .map((g) => `${backupTableLabel(g.table)} (${g.rows})`)
+                      .join("، "),
+                  })}
+                </p>
+              )}
+              {Object.keys(localRestore.cleaned).length > 0 && (
+                <p className="text-muted-foreground">
+                  {t("اتشال في التنضيف: {list}", {
+                    list: Object.entries(localRestore.cleaned)
+                      .map(([table, n]) => `${backupTableLabel(table)} (${n})`)
+                      .join("، "),
+                  })}
                 </p>
               )}
               {localRestore.skipped.length > 0 && (

@@ -263,7 +263,7 @@ export function PendingWritesDialog({
                     variant="outline"
                     disabled={busy}
                     onClick={() => {
-                      dropWrite(userId, w.qid);
+                      dropWrite(userId, w.qid, "user-delete");
                       setRows(markLegacyScope(readWrites(userId)));
                       onChanged();
                     }}

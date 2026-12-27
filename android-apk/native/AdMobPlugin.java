@@ -344,6 +344,23 @@ public class AdMobPlugin extends Plugin {
             } catch (Throwable ignored) {
                 // مفيش شريط أصلًا
             }
+        } else {
+            /**
+             * **السياسة رجعت تسمح** (٢٧ ديسمبر ٢٠٢٦): القيمة المحفوظة كانت `false` وبتتقري في
+             * `load()` قبل ما الويب يعرف الترخيص، فالشريط بيفضل مخفي والبرنامج يبان من غير إعلانات
+             * على جهاز مجاني. لما الويب يقول مسموح، الشريط يرجع لو الصفحة طالباه، والجدولة تتفك
+             * عشان إعلان فتح التطبيق يرجع من التشغيل الجاي.
+             */
+            appOpenScheduled.set(false);
+            try {
+                if (wantBanner) {
+                    createBanner();
+                    final AdView view = banner;
+                    if (view != null) getActivity().runOnUiThread(() -> view.setVisibility(View.VISIBLE));
+                }
+            } catch (Throwable ignored) {
+                // الشريط هيرجع مع أول نداء showBanner
+            }
         }
         call.resolve();
     }

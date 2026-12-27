@@ -2123,3 +2123,27 @@ export function balanceFigureTrusted(input: {
   if (!input.counts) return false;
   return input.counts.invoices === input.invoicesOnDevice && input.counts.payments === input.paymentsOnDevice;
 }
+
+/**
+ * What one invoice does to its party's balance. The same rule the balance function and the statement
+ * use, in one place, so the queued overlay cannot invent a fourth version of it.
+ */
+export function invoiceEffect(
+  inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount"> & { refund_cash?: number | null; payment_recorded?: boolean | null },
+): { side: "customer" | "supplier"; amount: number } | null {
+  const total = Number(inv.total) || 0;
+  /**
+   * **المدفوع من دالة واحدة** (٢٥ ديسمبر ٢٠٢٦): القاعدة كانت مكتوبة هنا **مرة تانية** بالحرف
+   * (`cash_sale ? paid || total : paid`) جنب `paidOnInvoice` في `accounting.ts` — فتصليح واحدة
+   * بيسيب التانية، والشاشة والورق يختلفوا. المصدر بقى `paidOnInvoice` بس.
+   */
+  const paidNow = paidOnInvoice(inv);
+  if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") return { side: "customer", amount: total - paidNow };
+  if (inv.invoice_type === "purchase") return { side: "supplier", amount: total - paidNow };
+  // **المرتجع الكاش**: أثره الصافي صفر (البضاعة رجعت والكاش خرج). كانت هنا `-total` من غير
+  // `refund_cash`، فكل مرتجع كاش كان بينزّل رصيد العميل بقيمته كاملة على شاشة الجهاز — حتى بعد ما
+  // الفاتورة نفسها بقت بتحمل `refund_cash` (٢٠ ديسمبر ٢٠٢٦).
+  if (inv.invoice_type === "sale_return") return { side: "customer", amount: returnAccountEffect(inv) };
+  if (inv.invoice_type === "purchase_return") return { side: "supplier", amount: returnAccountEffect(inv) };
+  return null;
+}

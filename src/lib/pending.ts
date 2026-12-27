@@ -3,7 +3,7 @@ import { useDeviceInvoiceLines, useReadAll } from "./read-all";
 import { useCountTimes } from "./stock-count-times";
 import { applySavedStockAfterCounts } from "./stock-onhand";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { categoriesQuery, chequeDay, docCountsQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
+import { categoriesQuery, chequeDay, docCountsQuery, localDbBalancesQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
 import type { DocCounts, ProductCategory } from "./data";
 import { readQueue, removeQueued, type QueuedInvoice } from "./offline-queue";
 import { dropWrite, readWrites, writeQueuedRows, type QueuedWrite } from "./write-queue";
@@ -29,7 +29,7 @@ import {
   warehouseStockKey,
   type StockMovement,
 } from "./local-ledger";
-import { lineTotalOf, paidOnInvoice, pendingMovementRows, returnAccountEffect, voucherEffect, type Movement, type PartyBalances, type PartyBalancesRows } from "./accounting";
+import { invoiceEffect, lineTotalOf, paidOnInvoice, pendingMovementRows, returnAccountEffect, voucherEffect, type Movement, type PartyBalances, type PartyBalancesRows } from "./accounting";
 import {
   balanceDisagreements,
   devicePartyBalances,
@@ -140,29 +140,7 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
   }));
 }
 
-/**
- * What one invoice does to its party's balance. The same rule the balance function and the statement
- * use, in one place, so the queued overlay cannot invent a fourth version of it.
- */
-export function invoiceEffect(
-  inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount"> & { refund_cash?: number | null; payment_recorded?: boolean | null },
-): { side: "customer" | "supplier"; amount: number } | null {
-  const total = Number(inv.total) || 0;
-  /**
-   * **المدفوع من دالة واحدة** (٢٥ ديسمبر ٢٠٢٦): القاعدة كانت مكتوبة هنا **مرة تانية** بالحرف
-   * (`cash_sale ? paid || total : paid`) جنب `paidOnInvoice` في `accounting.ts` — فتصليح واحدة
-   * بيسيب التانية، والشاشة والورق يختلفوا. المصدر بقى `paidOnInvoice` بس.
-   */
-  const paidNow = paidOnInvoice(inv);
-  if (inv.invoice_type === "credit_sale" || inv.invoice_type === "cash_sale") return { side: "customer", amount: total - paidNow };
-  if (inv.invoice_type === "purchase") return { side: "supplier", amount: total - paidNow };
-  // **المرتجع الكاش**: أثره الصافي صفر (البضاعة رجعت والكاش خرج). كانت هنا `-total` من غير
-  // `refund_cash`، فكل مرتجع كاش كان بينزّل رصيد العميل بقيمته كاملة على شاشة الجهاز — حتى بعد ما
-  // الفاتورة نفسها بقت بتحمل `refund_cash` (٢٠ ديسمبر ٢٠٢٦).
-  if (inv.invoice_type === "sale_return") return { side: "customer", amount: returnAccountEffect(inv) };
-  if (inv.invoice_type === "purchase_return") return { side: "supplier", amount: returnAccountEffect(inv) };
-  return null;
-}
+export { invoiceEffect } from "./accounting";
 
 /**
  * The invoice as the server had it, before a queued edit.
@@ -1130,7 +1108,7 @@ export function dropPendingOrder(userId: string, id: string): boolean {
     const args = (x as Extract<QueuedWrite, { op: "order" }>).args;
     return x.clientId === id || args.id === id;
   });
-  return w ? dropWrite(userId, w.qid) : false;
+  return w ? dropWrite(userId, w.qid, "user-delete") : false;
 }
 
 export function usePendingOrders(): Order[] {
@@ -1339,6 +1317,11 @@ export interface PartyBalanceSources {
   /** سندات اتكتبت على الجهاز ولسه ما اترفعتش — بتتحسب زي اللي في الطابور، وبتتدبل معاه بالـid. */
   localPayments?: Payment[];
   /**
+   * **أرصدة قاعدة الجهاز** (٢٧ ديسمبر ٢٠٢٦): لو موجودة والطابور فاضي، هي الخريطة — نفس رقم
+   * `deviceBalancesFor` بالقرش (بوّابة `local-db-session` بتمنع أي فرق)، بس من غير تحميل الفواتير.
+   */
+  dbBalances?: Map<string, number> | null;
+  /**
    * **الرصيد الافتتاحي من مخزنه على الجهاز** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٠ على vc249).
    *
    * الافتتاحي بيتحفظ في `pending-opening` وقت إدخاله، وصف الطرف على الجهاز ممكن يبقى صفر (اتكتب
@@ -1433,6 +1416,22 @@ function beforeCutoverDocs(docs: Invoice[], cutover: number | null): Invoice[] {
 
 export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView {
   const { server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes } = input;
+  /**
+   * **القاعدة المحسوبة أول** (٢٧ ديسمبر ٢٠٢٦): لو `localDbBalances` رجّعت خريطة (قاعدة معتمدة بتطابق
+   * كل طرف بالقرش، والطابور فاضي)، الخريطة هي هي — من غير ما نعدّي على ١٠٬٨٠٥ فاتورة في الرام.
+   * الشرط `queue/writes` فاضي مقصود: صف الطابور لسه مش في القاعدة، فلازم يتغطى بالحساب العادي.
+   */
+  const db = input.dbBalances;
+  if (db && db.size > 0 && (queue?.length ?? 0) === 0 && (writes?.length ?? 0) === 0) {
+    const map = new Map(db);
+    const serverRows = normalizePartyBalancesRows(server);
+    return {
+      map,
+      withOpening: true,
+      disagreements: balanceDisagreements(map, serverRows.rows),
+      missingDocs: missingDocumentCount(counts, serverInvoices?.length ?? 0, serverPayments?.length ?? 0),
+    };
+  }
 
   /**
    * **الافتتاحي من طابور الأطراف كمان** (٢٤ ديسمبر ٢٠٢٦، vc260): صف الطرف على الجهاز ممكن يكون
@@ -1491,6 +1490,14 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
   for (const inv of (serverInvoices ?? []) as Invoice[]) {
     if (!inv) continue;
     if (inv.id) alreadyCounted.add(`id:${inv.id}`);
+    /**
+     * **رقم المستند كمان** (٢٧ ديسمبر ٢٠٢٦): اللي تحت بيسأل `alreadyCounted.has("#رقم")`، والمجموعة
+     * دي كانت بتتعبّى بالمعرّفات بس — فمستند على الجهاز بمعرّف، وفي الطابور بمعرّف محلي، وبنفس الرقم،
+     * كان بيتحسب **مرتين** (٣٠ ⇒ ٦٠) في القايمة، والكشف يقول ٣٠. الحارس `one-balance-device` بيمسك
+     * الحالة دي بالاسم. الرقم هو الهوية اللي الكشف والبرنامج القديم بيمشوا عليها.
+     */
+    const tail = numberKey(inv.number);
+    if (tail) alreadyCounted.add(tail);
     /**
      * **مفتاح الحفظ كمان** (٢٥ ديسمبر ٢٠٢٦، قياس: رصيد عميل ٨٠٠ بقى ١٫٨٠٠ بعد إضافة مورد،
      * والفرق ١٫٠٠٠ = فاتورته بالظبط).
@@ -1761,8 +1768,14 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
    * الرئيسية و«٣٠» في كشف الحساب. الجهاز هو المصدر: بنقرا مستنداته بنفس دالة `readAll` اللي شاشة
    * المنتجات بتستعملها.
    */
-  const deviceInvoices = useReadAll<Invoice>("invoices");
-  const devicePayments = useReadAll<Payment>("payments");
+  /**
+   * **القاعدة بتغطي الأرصدة** (٢٧ ديسمبر ٢٠٢٦): لو رجّعت خريطة، مش محتاجين قايمة الفواتير في الرام
+   * خالص — الشاشة بتقرا الرقم من القاعدة. القراءة القديمة بتفضل شغالة كاحتياطي لما ترجع `null`.
+   */
+  const dbBalances = useQuery(localDbBalancesQuery());
+  const fromDb = dbBalances.data ?? null;
+  const deviceInvoices = useReadAll<Invoice>("invoices", { enabled: !fromDb });
+  const devicePayments = useReadAll<Payment>("payments", { enabled: !fromDb });
   const customers = useQuery(partiesQuery("customers"));
   const suppliers = useQuery(partiesQuery("suppliers"));
   /**
@@ -1806,7 +1819,8 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
    * المستندات كان بيخلي الخريطة `null` والرئيسية تقول **٠** على عميل عليه ٣٠ (٢٤ ديسمبر ٢٠٢٦، ٣١٤).
    */
   const ready =
-    (invoiceRows.length > 0 || queue.length > 0) &&
+    // القاعدة لما تغطي الأرصدة، القايمة مش بتحمّل — والجاهزية بتيجي منها.
+    (invoiceRows.length > 0 || queue.length > 0 || !!fromDb) &&
     (deviceFirst ? deviceParties.length > 0 : customers.data !== undefined && suppliers.data !== undefined);
   return useMemo(
     () =>
@@ -1822,6 +1836,7 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
             writes,
             localPayments,
             openings: readPendingOpenings(storedUserId() ?? ""),
+            dbBalances: fromDb,
           })
         : null,
     /**
@@ -1832,6 +1847,7 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
      */
     [
       ready,
+      fromDb,
       localOnly,
       invoiceRows,
       paymentRows,

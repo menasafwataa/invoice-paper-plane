@@ -1,4 +1,6 @@
 import { readSavedEntryNamed, writeOfflineEntryOnly } from "./offline-cache";
+import { readQueue } from "./offline-queue";
+import { partyHasDocuments, PartyHasDocumentsError, type PartyDocument } from "./party-docs";
 import { clearPendingStockLog } from "./stock-log-mirror";
 import { logActivity } from "./activity-log";
 import { noteScreenCost } from "./screen-cost";
@@ -248,6 +250,12 @@ function store(): Storage | null {
 const writesCache = new Map<string, { raw: string | null; rows: QueuedWrite[] }>();
 
 export function readWrites(userId: string): QueuedWrite[] {
+  /**
+   * **مفيش طابور بلا مالك** (٢٧ ديسمبر ٢٠٢٦): المفتاح `owrites-v1:` (فاضي) طابور محدش بيقراه —
+   * صف بيتكتب فيه = مستند اتحفظ وضاع. القراءة بترجّع فاضي، والكتابة تحت (في `writeQueuedRows`)
+   * بترفض، فالنداء اللي معهوش مستخدم يفشل بصوت عالي بدل ما يكتب في الفراغ.
+   */
+  if (!userId) return [];
   try {
     const raw = store()?.getItem(KEY(userId)) ?? null;
     const hit = writesCache.get(userId);
@@ -282,6 +290,12 @@ function announceQueueChange() {
 /** The queue was written. Nothing changed ⇒ nothing to announce: every listener would rebuild the
  *  same numbers from the same rows. */
 export function writeQueuedRows(userId: string, q: QueuedWrite[]): boolean {
+  /**
+   * **حارس المفتاح الفاضي** (٢٧ ديسمبر ٢٠٢٦): `storedUserId() ?? ""` في شاشة كانت بتكتب الصف في
+   * `owrites-v1:` — مستند محفوظ في مفتاح محدش بيقراه، وبيختفي أول ما الشاشة تفتح تاني. الرفض هنا
+   * مقصود: الحفظ اللي معهوش مالك **ما ينجحش**، والنداء اللي فوق بيقول للمستخدم إنه ما اتحفظش.
+   */
+  if (!userId) return false;
   let text: string;
   try {
     text = JSON.stringify(q);
@@ -828,7 +842,7 @@ export async function writeOrQueueAll(writes: Array<WriteOp & { clientId?: strin
         ...stamp,
       } as QueuedWrite);
     }
-    if (fresh.length > 0 && !writeAll(uidBatch, [...list, ...fresh])) {
+    if (fresh.length > 0 && !writeAll(uidBatch, withFreshRows(list, fresh))) {
       throw new Error("storage full: the moves are not on the device");
     }
     if (fresh.length > 0 && typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
@@ -854,7 +868,7 @@ export async function writeOrQueueAll(writes: Array<WriteOp & { clientId?: strin
       ...stamp,
     } as QueuedWrite);
   });
-  if (fresh.length > 0 && !writeQueuedRows(uid, [...list, ...fresh])) {
+  if (fresh.length > 0 && !writeQueuedRows(uid, withFreshRows(list, fresh))) {
     throw new Error("storage full: the moves are not on the device");
   }
   return { saved: fresh.length, queued: 0 };
@@ -876,6 +890,35 @@ export async function writeOrQueue(w: WriteOp & { clientId?: string }): Promise<
     const took = (typeof performance !== "undefined" ? performance.now() : Date.now()) - started;
     // **كل حفظ بيتكتب، حتى السريع**: الرقم المطلوب هو الحفظ العادي واخد كام، مش البطيء بس.
     noteScreenCost("save", `حفظ ${Math.round(took)}ms · ${w.op}`);
+  }
+}
+
+/**
+ * **حزام الأمان في الطابور: طرف عليه مستندات ما يتشالش من مسار تاني** (٢٧ ديسمبر ٢٠٢٦).
+ *
+ * شاشة الأطراف بتفحص قبل الحذف (`party-docs.ts`)، بس الحذف بيدخل الطابور من مسار تاني كمان. الفحص
+ * هنا على مستندات الجهاز نفسها: المحفوظ (`readSavedEntryNamed`) + اللي لسه في طابور الفواتير
+ * (`readQueue`). القراءة اللي بتفشل ما بتمنعش الحذف (الشاشة فحصت خلاص) — بنرجع «مفيش مستندات»
+ * بدل ما نرمي على المستخدم رفض مش مفهوم.
+ */
+async function partyDocumentsOnDevice(userId: string, partyId: string): Promise<boolean> {
+  try {
+    const saved = async (name: string): Promise<PartyDocument[]> => {
+      const entry = await readSavedEntryNamed<Array<Record<string, unknown>>>(userId, name);
+      return Array.isArray(entry?.data) ? (entry.data as PartyDocument[]) : [];
+    };
+    const [invoices, payments] = await Promise.all([saved("invoices"), saved("payments")]);
+    let queued: PartyDocument[] = [];
+    try {
+      queued = readQueue(userId)
+        .filter((q) => !!q?.invoice)
+        .map((q) => ({ party_id: (q.invoice as { party_id?: string | null })?.party_id ?? null }));
+    } catch {
+      queued = [];
+    }
+    return partyHasDocuments(partyId, { invoices: [...invoices, ...queued], payments });
+  } catch {
+    return false;
   }
 }
 
@@ -922,6 +965,10 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
     }
     // **مفيش مستخدم ⇒ مفيش حفظ**: الرجوع بـ«saved» من غير ما نكتب حاجة هو ضياع شغل بثقة زائفة.
     if (!uidLocal) throw new Error("no signed-in user: the move is not on the device");
+    // حارس الحذف في الطابور: نفس قاعدة الشاشة، على مستندات الجهاز.
+    if (w.op === "party_delete" && (await partyDocumentsOnDevice(uidLocal, String(w.args.id)))) {
+      throw new PartyHasDocumentsError(String(w.args.id));
+    }
     if (uidLocal && readWrites(uidLocal).some((r) => r.clientId === localId)) return "saved";
     /**
      * **المتطبّق ما يدخلش الطابور أصلًا** (٢٦ ديسمبر ٢٠٢٦): لو الصف اتكتب في مخزن الجهاز، مالوش لازمة
@@ -929,10 +976,9 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
      * ما اتطبّقش (مالوش كاتب محلي) بيفضل في الطابور زي الأول، عشان البيانات ما تضيعش.
      */
     if (uidLocal && !appliedLocally) {
-      const parked = writeAll(uidLocal, [
-        ...readWrites(uidLocal),
+      const parked = writeAll(uidLocal, withFreshRows(readWrites(uidLocal), [
         { ...w, qid: `L-${Date.now().toString(36)}-${localId.slice(0, 4)}`, clientId: localId, createdAt: Date.now(), attempts: 0, local: true, ...(appliedLocally ? { applied: true } : {}), ...stampBranch() } as QueuedWrite,
-      ]);
+      ]));
       if (!parked) throw new Error("storage full: the move is not on the device");
     }
     return "saved";
@@ -956,7 +1002,7 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
         created_at: (w.args as Payment).created_at ?? new Date().toISOString(),
       } as Payment).catch(() => undefined);
     }
-    const parked = writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
+    const parked = writeAll(uid, withFreshRows(readWrites(uid), [{ ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]));
     // التخزين رفض: الحركة **مش** على الجهاز. بنقولها صريح بدل ما نرجّع «queued» كدبة.
     if (!parked) throw new Error("storage full: the move is not on the device");
     if (typeof window !== "undefined") window.dispatchEvent(new Event("oqueue-flush"));
@@ -982,7 +1028,7 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
   } catch (e) {
     if (!isNetworkFailure(e)) throw e;
     if (!uid) throw e;
-    const parked = writeAll(uid, [...readWrites(uid), { ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]);
+    const parked = writeAll(uid, withFreshRows(readWrites(uid), [{ ...w, qid: `W-${Date.now().toString(36)}-${clientId.slice(0, 4)}`, clientId, createdAt: Date.now(), attempts: 0, ...stampBranch() } as QueuedWrite]));
     if (!parked) throw new Error("storage full: the move is not on the device");
     return "queued";
   }
@@ -1044,15 +1090,29 @@ export function replaceQueuedProduct(userId: string, id: string, payload: Parame
  *
  * الحادثة: سند صرف اتعرض «على الجهاز» وحرّك ٥ شاشات، وقعد في الطابور ٤٠ دقيقة، وبعدها اختفى
  * تمامًا بعد إعادة فتح. الحارس هنا بيمنع أي مسار — قديم أو جديد — يشيل صف **لسه ما اترفعش ولسه
- * ما اتطبّقش**. الاستثناء الوحيد: صف `sent === true` (اترفع فعلًا) أو صف `applied` (اتكتب في مخزن
- * الجهاز خلاص، زي السند المحلي) — دول مالهمش لازمة في الطابور.
+ * ما اتطبّقش** — من غير سبب. الاستثناء: صف `sent === true` (اترفع فعلًا) أو صف `applied` (اتكتب في
+ * مخزن الجهاز خلاص، زي السند المحلي) — دول مالهمش لازمة في الطابور. ومن ٢٧ ديسمبر ٢٠٢٦ بقى فيه
+ * معامل `reason`: مسار تنضيف عارف نفسه (المستخدم مسح المستند، الصف اترحّل، جردة فشلت وأثرها ما
+ * اتعملش) بيقول سببه ويشيل، والسطر بيتكتب في سجل القياسات.
  */
-export function dropWrite(userId: string, qid: string): boolean {
+export function dropWrite(userId: string, qid: string, reason?: DropReason): boolean {
   const q = readWrites(userId);
   const row = q.find((w) => w.qid === qid);
   if (!row) return false;
   const settled = (row as { sent?: boolean }).sent === true || (row as { applied?: boolean }).applied === true;
-  if (!settled) {
+  /**
+   * **الحارس لسه واقف — بس مش على التنضيف المشروع** (٢٧ ديسمبر ٢٠٢٦).
+   *
+   * الحارس اللي اتحط ٢٦ ديسمبر منع كل شيل لصف مش مرفوع، وده كان صح للشيل الساكت. المشكلة إنه وقف
+   * كمان طرق التنضيف اللي ليها سبب معروف: ترحيل الطابور بعد ما الصف اتطبّق على مخزن الجهاز،
+   * الجردة اللي فشلت بـ«الصنف مش موجود»، دور اتغيّر وصاحبه أكّد الشيل، ومستخدم داس «امسح» على
+   * مستند هو نفسه شايفه. النتيجة: طابور ما بيفضاش، وعدّاد ما بيوصلش صفر، ومستند بيتمسح من شاشة
+   * وبيرجع تاني بعد ما الدورة تبعت صفه.
+   *
+   * الفرق بقى **معلن مش مخمّن**: اللي عنده سبب (`reason`) بيشيل، واللي معندوش بياخد الحارس القديم
+   * زي ما هو. وكل شيل بسبب بيتكتب في نفس سجل القياسات بالسطر اللي يقول السبب.
+   */
+  if (!settled && !reason) {
     /**
      * السطر في `launch-log` (نفس سجل القياسات اللي المراجع بيقراه من الجهاز) — عشان لو حصل تاني
      * نعرف مين حاول يشيله، مش نخمّن.
@@ -1064,10 +1124,95 @@ export function dropWrite(userId: string, qid: string): boolean {
     }
     return false;
   }
+  if (reason) {
+    try {
+      noteScreenCost("queue", `شيل بسبب ${reason} · ${String((row as { op?: string }).op ?? "?")} · ${qid}`);
+    } catch {
+      /* السجل ما يمنعش التنضيف */
+    }
+  }
   const next = q.filter((w) => w.qid !== qid);
   if (next.length === q.length) return false;
   writeAll(userId, next);
   return true;
+}
+
+/**
+ * **سبب شيل صف من الطابور** (٢٧ ديسمبر ٢٠٢٦): الشيل المسموح لازم يقول ليه.
+ *
+ * - `user-delete`: المستخدم مسح المستند بنفسه (زر «امسح» أو حذف طلبية لسه ما اترفعتش).
+ * - `applied-to-device`: الصف اتطبّق على مخزن الجهاز (ترحيل الطابور أو جردة اتطبقت).
+ * - `migrated`: الصف اتحوّل لصف في قاعدة الجهاز.
+ * - `purged`: تنضيف صف فشل فعلًا وأثره ما اتعملش.
+ * - `role-scope`: الدور اتغيّر، وصاحب الجهاز شاف اللي هيتشال وأكد.
+ */
+export type DropReason = "user-delete" | "applied-to-device" | "migrated" | "purged" | "role-scope";
+
+/**
+ * **الجردة اللي اتطبّقت على الجهاز بتتعلّم `applied` مرة واحدة** (٢٧ ديسمبر ٢٠٢٦).
+ *
+ * الاعتماد بيكتب صف الجردة وصف الحركة في الطابور، وبعدها بيكتب الكمية على مخزن الجهاز
+ * (`applyCountedQuantities`). الصفّين دول بقوا **متطبّقين**: الشاشات بتحسبهم خلاص، فلو الشركة بقيت
+ * فيها مندوب تاني (`clearLocalFlags`) ما ينفعش يتبعتوا — حركة مخزون مكرّرة ورصيد مضاعف. وكمان
+ * الشيل بقى مسموح من غير ما يعدّي على حارس الصف المش مرفوع.
+ *
+ * الدالة idempotent: النداء التاني على نفس المعرّفات بيرجّع صفر.
+ */
+export function settleAppliedWrites(userId: string, clientIds: string[]): number {
+  const ids = new Set(clientIds.filter((id): id is string => !!id));
+  if (!userId || ids.size === 0) return 0;
+  const list = readWrites(userId);
+  let changed = 0;
+  const next = list.map((w) => {
+    if (!ids.has(w.clientId) || (w as { applied?: boolean }).applied) return w;
+    changed += 1;
+    return { ...w, applied: true } as QueuedWrite;
+  });
+  if (changed === 0) return 0;
+  if (!writeAll(userId, next)) return 0;
+  return changed;
+}
+
+/**
+ * **مستند اتحذف وهو لسه في الطابور** (٢٧ ديسمبر ٢٠٢٦): صف الإنشاء بتاعه يتشال في نفس اللحظة.
+ *
+ * سند لسه ما اترفعش، واتمسح من شاشته: لو صف الإنشاء فضل، الدورة بتبعته بعدين والسند **يرجع** —
+ * والرصيد اللي كان اتصلّح يرجع غلط. الحذف بيمشي على نفس المستند بمعرّفه، فالإنشاء اللي لسه ما
+ * اترفعش بيتشال (مع سبب `user-delete`)، والحذف هو اللي يتسجل.
+ */
+const CREATE_OF_DELETE: Partial<Record<WriteOp["op"], WriteOp["op"]>> = {
+  payment_delete: "payment",
+  expense_delete: "expense",
+  quotation_delete: "quotation",
+  order_delete: "order",
+  product_delete: "product",
+  party_delete: "party",
+};
+
+/** يشيل من الطابور صف الإنشاء اللي الحذف ده بيلغيه. بترجّع قائمة جديدة وعدد اللي اتشال. */
+export function withoutSupersededCreate(list: QueuedWrite[], w: WriteOp): { list: QueuedWrite[]; dropped: number } {
+  const createOp = CREATE_OF_DELETE[w.op];
+  if (!createOp) return { list, dropped: 0 };
+  const id = String((w.args as { id?: string }).id ?? "");
+  if (!id) return { list, dropped: 0 };
+  const keep: QueuedWrite[] = [];
+  let dropped = 0;
+  for (const row of list) {
+    const sameId = row.clientId === id || String((row.args as { id?: string }).id ?? "") === id;
+    if (row.op === createOp && sameId) {
+      dropped += 1;
+      continue;
+    }
+    keep.push(row);
+  }
+  return { list: keep, dropped };
+}
+
+/** الطابور بعد ما الصفوف الجديدة تدخل، مع شيل أي إنشاء بيلغيه حذف جديد. */
+function withFreshRows(list: QueuedWrite[], fresh: QueuedWrite[]): QueuedWrite[] {
+  let base = list;
+  for (const row of fresh) base = withoutSupersededCreate(base, row).list;
+  return [...base, ...fresh];
 }
 
 /**

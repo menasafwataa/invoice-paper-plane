@@ -160,7 +160,7 @@ export function enforceRoleScope(input: {
     }
     for (const item of unsentOlderThanDeadline(input.userId)) {
       if (item.kind === "invoice") removeQueued(input.userId, item.id);
-      else dropWrite(input.userId, item.id);
+      else dropWrite(input.userId, item.id, "role-scope");
     }
     if (hasUnsent(input.userId)) {
       keepOldStamp();

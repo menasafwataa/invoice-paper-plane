@@ -173,7 +173,18 @@ function ImportSheetPage() {
     setLastError(null);
     try {
       if (isLocalOnly()) {
-        const done = await applySheetImportLocally(storedUserId() ?? "", kind, toWrite);
+        /**
+         * **الاستيراد بلا مالك ما بيكتبش** (٢٧ ديسمبر ٢٠٢٦): كان بيمشي بـ`storedUserId() ?? ""`،
+         * فالصفوف تتكتب تحت مفتاح فاضي وتختفي من كل شاشة. بنرفض بصوت عالي بدل استيراد وهمي.
+         */
+        const importUid = storedUserId();
+        if (!importUid) {
+          setPhase("map");
+          setLastError(t("مش قادر أعرّف المستخدم على الجهاز — اقفل البرنامج وافتحه تاني وجرّب."));
+          toast.error(t("الاستيراد مش هيتحفظ — مفيش مستخدم على الجهاز"));
+          return;
+        }
+        const done = await applySheetImportLocally(importUid, kind, toWrite);
         setQueued(false);
         setOutcome(done);
         await qc.invalidateQueries();

@@ -3,6 +3,8 @@ import { readSavedListLoose, removeOfflineEntry, writeOfflineEntry } from "./off
 import { buildLocalDb, compareWithJs, type SnapshotForDb } from "./local-db";
 import { salesEffect, salesInMonth, salesOnDay } from "./accounting";
 import { cairoMonth, cairoDay } from "./cairo-time";
+import { deviceBalancesFor } from "./party-balances";
+import { tagParties } from "./balance-keys";
 import type { Invoice, Party, Payment, Product } from "./types";
 
 /**
@@ -96,7 +98,17 @@ export async function migrateToLocalDb(
     monthSales: salesInMonth(invoices, month),
     day,
     daySales: salesOnDay(invoices, day),
-    });
+    },
+    /**
+     * **أرقام الشاشة نفسها** (٢٧ ديسمبر ٢٠٢٦): نفس `deviceBalancesFor` اللي `balancesOfParties` بينادي،
+     * على نفس النسخة. أي فرق بالقرش = القاعدة ما بتتعلّمش «جاهزة»، والشاشات تفضل على الطريقة القديمة.
+     */
+    deviceBalancesFor(
+      tagParties(snapshot.customers ?? [], snapshot.suppliers ?? []) as never,
+      (snapshot.invoices ?? []) as never,
+      (snapshot.payments ?? []) as never,
+    ),
+    );
   } finally {
     try {
       db.close();

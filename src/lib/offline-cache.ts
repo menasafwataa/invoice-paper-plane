@@ -7,6 +7,7 @@ import { cacheScope } from "./scope";
 import { offlineEntryAliases, offlineEntryName } from "./offline-names";
 import { noteDownloadRequest } from "./download-stats";
 import { traceNow, traceOpen, traceSince } from "./open-trace";
+import { noteDbDelete, noteDbWrite } from "./db-write-through";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -802,6 +803,12 @@ export async function writeOfflineEntry(
    * مكانها لو كانت موجودة.
    */
   await writeOfflineEntryOnly(userId, name, entry, opts);
+  /**
+   * **القاعدة بتتكتب مع الكاش** (٢٧ ديسمبر ٢٧ ٢٠٢٦): الأرصدة بقت من قاعدة الجهاز بـSQL، فلو الصف
+   * اتكتب في الكاش بس، الرقم على الشاشة بيفضل قديم لحد إعادة فتح البرنامج. البلاغ ده بلا أي اعتماديات
+   * (شوف `db-write-through`) عشان ما يعملش دورة بين الكاش والقاعدة.
+   */
+  noteDbWrite(userId, name, entry?.data);
 }
 
 /**
@@ -886,6 +893,8 @@ export async function removeOfflineEntry(userId: string, name: string): Promise<
     delete snapshotCache.snap[name];
     snapshotCache = { ...snapshotCache, marker: await storageMarker(userId) };
   }
+  // نفس السبب: الحذف لازم يوصل للقاعدة في نفس اللحظة.
+  if (ok) noteDbDelete(userId, name);
   return ok;
 }
 
@@ -2820,7 +2829,13 @@ async function readCopy<T>(key: OfflineKey, exactName?: string): Promise<{ data:
     if (SCOPED_LIST_KEYS.has(key) && Array.isArray(own.data)) {
       const union = await unionWithScopedCopy(key, own.data as Array<Record<string, unknown>>);
       if (union && union.length > (own.data as unknown[]).length) {
-        void writeOfflineEntryOnly(storedUserId() ?? "", key, { data: union, savedAt: Date.now() }).catch(() => undefined);
+        /**
+         * **الترحيل ما يكتبش تحت مفتاح فاضي** (٢٧ ديسمبر ٢٠٢٦): من غير مستخدم على الجهاز مفيش مالك
+         * للنسخة، والكتابة تحت `""` بتعمل نسخة محدش بيقراها. الاتحاد بيتعرض من الذاكرة، والكتابة
+         * بتستنى أول قراءة بمستخدم معروف.
+         */
+        const owner = storedUserId();
+        if (owner) void writeOfflineEntryOnly(owner, key, { data: union, savedAt: Date.now() }).catch(() => undefined);
         return { data: union as unknown as T, savedAt: Date.now() };
       }
     }

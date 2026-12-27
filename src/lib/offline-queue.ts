@@ -273,6 +273,21 @@ export function queueSizeChars(userId: string): number {
   }
 }
 
+/**
+ * **بصمة الطابور** (٢٧ ديسمبر ٢٠٢٦): نص الطابور المخزّن زي ما هو، عشان أي حاجة بتكاش نتيجة مبنية
+ * عليه تعرف إنه اتغيّر من غير ما تـparse. أي كتابة أو حذف بيغيّر النص، فالبصمة بتتغيّر معاه.
+ */
+export function queueRevision(userId: string): string {
+  if (!userId) return "";
+  try {
+    const s = storage();
+    if (!s) return "";
+    return `${s.getItem(KEY(userId)) ?? ""}|${s.getItem(DELETED_KEY(userId)) ?? ""}`;
+  } catch {
+    return "";
+  }
+}
+
 export function readQueue(userId: string): QueuedInvoice[] {
   try {
     adoptLegacyQueue(userId);

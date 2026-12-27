@@ -36,7 +36,7 @@ import {
   writeOfflineEntry,
   saveLinesFromQuery,
   withOfflineFallback,
-  writeLinesMirror, clearNotLoaded } from "./offline-cache";
+  writeLinesMirror, clearNotLoaded, lastUserId } from "./offline-cache";
 import { settingsEntryName } from "./offline-names";
 import { isOnline,
   InvoiceOfflineError,
@@ -53,7 +53,7 @@ import { balanceDisagreements, devicePartyBalances, devicePartyBalancesForServer
 import { balancesOfParties, notePartiesRows, readAll } from "./read-all";
 import { belowCostLines, lineTotalOf } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
-import { queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
+import { queueRevision, queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { pendingAsInvoices, pendingAsPayments } from "./pending";
 import { currentUserId } from "./session";
 import { clearResumeMarker, readResumeMarker, resumeFrom, writeResumeMarker } from "./resumable-list";
@@ -1055,6 +1055,46 @@ export function downloadInvoicesInBackground(uid: string, onlyMine: string | nul
 }
 
 /**
+ * **الميمو** (٢٧ ديسمبر ٢٠٢٦، قياس الفتح): `invoicesForScreen` بتتنادى في أول فتحة أكتر من مرة —
+ * `invoicesQuery` (الرئيسية والأرصدة) و`readAll("invoices")` جوه `balancesOfParties` — وكل نداء كان
+ * بيعيد بناء القايمة كلها: اتحاد ٤ أسماء، `Map` بالمعرّفات، دمج صف مستند لكل فاتورة، وترتيب كامل.
+ * القياس على أحجام مينا (١٠٬٨٠٥ مستند): أول نداء ٧٤ مللي (+١٢ ميجا)، والنداء التاني ٤٨ مللي
+ * (+١٣٫٦ ميجا) — نفس الشغل بالظبط، مصفوفة جديدة.
+ *
+ * المفتاح هو **هوية المدخلات نفسها**: مرجع كل قايمة من الأربعة (كاش `entryCache` بيرجّع نفس المرجع
+ * لما مفيش كتابة، و`rev` بيغيّره مع أي كتابة)، ومرجع صفوف المستندات (`invoiceDocsCache` بيتصفّر مع
+ * أي حفظ/تعديل)، ونص الطابور المخزّن. مفيش مدخل بيتغيّر من غير ما المفتاح يتغيّر، فالناتج ما بيتغيّرش.
+ */
+let invoicesForScreenMemo: {
+  uid: string;
+  lists: Array<unknown>;
+  docs: unknown;
+  queue: string;
+  rows: Invoice[];
+} | null = null;
+
+/** بيتنادى من الاختبارات وبعد مسح التخزين. */
+export function forgetInvoicesForScreenMemo(): void {
+  invoicesForScreenMemo = null;
+}
+
+/**
+ * **وسم البنود مرة واحدة لكل صف مستند** (٢٧ ديسمبر ٢٠٢٦): البنود المخزّنة جوّه صف المستند مالهاش
+ * `invoice_id`، والبناء كان بيعمل `{...it, invoice_id: id}` لكل بند في كل نداء — ٦٧ ألف كائن جديد
+ * على أحجام مينا. الوسم بقى محفوظ على مصفوفة البنود نفسها (نفس المرجع من صف المستند)، فبند ما
+ * بيتنسخشش مرتين، وصف المستند الأصلي ما بيتغيّرش (مفيش كتابة على المخزّن).
+ */
+const taggedLineCache = new WeakMap<object, Array<Record<string, unknown>>>();
+
+function tagInvoiceLines(id: string, lines: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const hit = taggedLineCache.get(lines);
+  if (hit) return hit;
+  const out = lines.map((it) => (it && it["invoice_id"] ? it : { ...it, invoice_id: id }));
+  taggedLineCache.set(lines, out);
+  return out;
+}
+
+/**
  * **قايمة الفواتير اللي الشاشة بتقراها — دالة واحدة** (٢٥ ديسمبر ٢٠٢٦): الجهاز + الطابور،
  * بتوحيد المعرّف ومفتاح الحفظ. القايمة والعدّادات والرئيسية وصفحة الفاتورة كلهم بيقروا من هنا.
  */
@@ -1083,11 +1123,29 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
    * **الاتحاد بالمعرّف** — أي صف على الجهاز تحت أي اسم من الأربعة بيظهر.
    */
   const names = [`invoices_full:${scopeKey()}`, "invoices_full", `invoices:${scopeKey()}`, "invoices"];
-  const seen = new Set<string>();
-  const union: Invoice[] = [];
+  const lists: Array<Invoice[] | undefined> = [];
   for (const name of names) {
     const list = uid ? await readOfflineEntry<Invoice[]>(name, uid).catch(() => undefined) : undefined;
-    if (!Array.isArray(list)) continue;
+    lists.push(Array.isArray(list) ? list : undefined);
+  }
+  // صفوف المستندات بتتقرا هنا مرة واحدة (كانت بتتقرا مرتين في نفس النداء)، والمرجع بيحكم الميمو.
+  const docs = uid ? await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]) : ([] as Invoice[]);
+  const queueText = uid ? queueRevision(uid) : "";
+  const memo = invoicesForScreenMemo;
+  if (
+    memo &&
+    memo.uid === uid &&
+    memo.queue === queueText &&
+    memo.docs === docs &&
+    memo.lists.length === lists.length &&
+    memo.lists.every((list, i) => list === lists[i])
+  ) {
+    return memo.rows;
+  }
+  const seen = new Set<string>();
+  const union: Invoice[] = [];
+  for (const list of lists) {
+    if (!list) continue;
     for (const row of list) {
       const id = String(row?.id ?? "");
       if (id && seen.has(id)) continue;
@@ -1120,7 +1178,6 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
    * على القايمة والرئيسية والإجماليات. القاعدة: أحدث كتابة تكسب — والمستند هو اللي بيتكتب آخر.
    */
   if (uid) {
-    const docs = await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]);
     if (docs.length > 0) {
       const byId = new Map<string, Invoice>();
       for (const row of union) {
@@ -1142,7 +1199,7 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
         if (Array.isArray(lines)) {
           byId.set(id, {
             ...doc,
-            invoice_items: lines.map((it) => (it && it["invoice_id"] ? it : { ...it, invoice_id: id })),
+            invoice_items: tagInvoiceLines(id, lines),
           } as unknown as Invoice);
           continue;
         }
@@ -1162,7 +1219,13 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
   } catch {
     queued = [];
   }
-  return withPendingRows(rows, queued);
+  const finalRows = withPendingRows(rows, queued);
+  /**
+   * الطابور بيتقرا **بعد** الميمو (قراءته بتصلّح المخزون لو فيه محذوف)، فالبصمة اللي بنحفظها هي
+   * اللي بعد القراءة — عشان النداء اللي بعده يلاقي نفس النص وما يعيدش البناء.
+   */
+  invoicesForScreenMemo = { uid, lists, docs, queue: queueRevision(uid), rows: finalRows };
+  return finalRows;
 }
 
 export const invoicesQuery = () =>
@@ -1310,6 +1373,23 @@ export const homeSummaryQuery = () =>
      */
     queryFn: async (): Promise<HomeSummary> => ({}),
     staleTime: Infinity,
+  });
+
+/**
+ * **أرصدة قاعدة الجهاز** (٢٧ ديسمبر ٢٠٢٦): نفس الرقم اللي `balancesOfParties` بيرجّعه، بس من القاعدة
+ * بـSQL من غير ما الفواتير تتحمّل في الرام. `null` = القاعدة مش جاهزة/مش معتمدة/الطابور مش فاضي،
+ * والشاشة تكمل من الذاكرة زي الأول.
+ */
+export const localDbBalancesQuery = () =>
+  queryOptions({
+    queryKey: ["local_db_balances", scopeKey()],
+    queryFn: async (): Promise<Map<string, number> | null> => {
+      const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
+      if (!uid) return null;
+      const { localDbBalances } = await import("./local-db-session");
+      return localDbBalances(uid).catch(() => null);
+    },
+    staleTime: 30_000,
   });
 
 /** One row per party with money owed, added up by the database (party_balances() RPC). */

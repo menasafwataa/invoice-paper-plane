@@ -5,7 +5,7 @@ import { storedUserId } from "./auth-session";
 import { invoiceItemsFromDocuments, lastUserId, readOfflineEntry } from "./offline-cache";
 import { readQueue } from "./offline-queue";
 import { readWrites } from "./write-queue";
-import { devicePartyBalances } from "./party-balances";
+import { deviceBalancesFor } from "./party-balances";
 import { readPendingOpenings } from "./pending-opening";
 import { openingForPaper } from "./paper-account";
 import type { Expense, Invoice, InvoiceItem, Party, Payment, Product } from "./types";
@@ -234,6 +234,18 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
  * نفس `devicePartyBalances` اللي كل الشاشات بتستخدمه، فوق صفوف `readAll`.
  */
 export async function balancesOfParties(): Promise<Map<string, number>> {
+  /**
+   * **من قاعدة الجهاز الأول** (٢٧ ديسمبر ٢٠٢٦): القاعدة بتحسب نفس الرقم بـSQL من غير ما تحمّل كل
+   * الفواتير والسندات في الرام. والقراءة دي **قبل** أي `readAll`، عشان الفايدة تكون في الذاكرة مش
+   * في الوقت بس. القاعدة ما بترجّعش رقم غير لما تكون معتمدة بتطابق كل طرف بالقرش (بوّابة
+   * `local-db-session`)، وأي `null` بيرجّعنا للذاكرة زي الأول.
+   */
+  const current = await uid().catch(() => undefined);
+  if (current) {
+    const { localDbBalances } = await import("./local-db-session");
+    const fromDb = await localDbBalances(current).catch(() => null);
+    if (fromDb) return fromDb;
+  }
   const [parties, invoices, payments] = await Promise.all([
     readAll("parties") as Promise<Party[]>,
     readAll("invoices") as Promise<Invoice[]>,
@@ -247,27 +259,7 @@ export async function balancesOfParties(): Promise<Map<string, number>> {
    * القايمة هو مفتاح المستندات — ٠. كل معرّف بيتحوّل لمعرّف الصف قبل الحساب، والافتتاحي بيتحسب مرة
    * واحدة لأنه على الصف نفسه.
    */
-  const canonical = new Map<string, string>();
-  for (const p of parties) {
-    const row = p as { id?: string; clientId?: string; qid?: string };
-    const id = String(row.id ?? "");
-    if (!id) continue;
-    for (const alias of [row.id, row.clientId, row.qid]) {
-      const key = String(alias ?? "");
-      if (key) canonical.set(key, id);
-    }
-  }
-  const relink = <T extends { party_id?: string | null }>(rows: T[]): T[] =>
-    rows.map((r) => {
-      const to = r.party_id ? canonical.get(r.party_id) : undefined;
-      return to && to !== r.party_id ? ({ ...r, party_id: to } as T) : r;
-    });
-  return devicePartyBalances({
-    customers: parties.filter((p) => (p as { party_type?: string }).party_type !== "supplier"),
-    suppliers: parties.filter((p) => (p as { party_type?: string }).party_type === "supplier"),
-    invoices: relink(invoices as Array<{ party_id?: string | null }>) as never,
-    payments: relink(payments as Array<{ party_id?: string | null }>) as never,
-  });
+  return deviceBalancesFor(parties, invoices as Invoice[], payments as Payment[]);
 }
 
 /** رصيد طرف واحد — غلاف حوالين `balancesOfParties` عشان ما يبقاش فيه حساب تاني في البرنامج. */
@@ -287,10 +279,12 @@ export async function balanceOfParty(id: string): Promise<number> {
  */
 const lastCounted = new Map<string, unknown>();
 
-export function useReadAll<T = unknown>(kind: ReadKind): T[] {
+export function useReadAll<T = unknown>(kind: ReadKind, opts: { enabled?: boolean } = {}): T[] {
   const { data } = useQuery({
     queryKey: ["read_all", kind],
     queryFn: () => readAll(kind),
+    // الشاشة اللي عندها الرقم من مصدر تاني (قاعدة الجهاز) ما بتحمّلش القايمة كلها في الرام.
+    enabled: opts.enabled ?? true,
     /**
      * **مش صفر** (٢٤ ديسمبر ٢٠٢٦): `staleTime: 0` كان بيخلي كل تنقلة وكل رجوع للتاب يعيد قراءة
      * ميرور الجهاز كامل، والمرجع الجديد بيرمي كل `useMemo` تحته (أرصدة، مخزون، فواتير). ٣٠ ثانية

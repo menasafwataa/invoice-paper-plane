@@ -109,6 +109,16 @@ const EXTRA_TABLES = [
 const REFERENCE_TABLES = ["companies", "company_members"] as const;
 
 /**
+ * **بيانات أول فتح: اسم المحل ورقم التليفون** (٢٧ ديسمبر ٢٠٢٦).
+ *
+ * مكانهم `localStorage` تحت `first-open-v1:<userId>` (`src/lib/first-open.ts`)، وما كانوش في النسخة
+ * ولا في الاسترجاع خالص: اللي يعمل إزالة وتثبيت يرجع له البرنامج يسأله على اسمه ورقمه تاني — والاسم
+ * والرقم هما اللي بيطلعوا على كل فاتورة وسند وكشف. مش جدول على القاعدة، فمالهمش قايمة في
+ * `BACKUP_TABLES`؛ بيتقرا ويكتب بمفتاحه زي الفروع.
+ */
+const LOCAL_KEY_TABLES = ["first_open"] as const;
+
+/**
  * كل الجداول اللي بتتصدّر. مصدّرة عشان حارس واحد يضمن إن أي جدول جديد في البرنامج بيتحفظ أو بيتكتب
  * في قايمة الاستثناءات بسبب — النسخة دي هي الأمان الوحيد بعد ما يبقى البرنامج محلي.
  */
@@ -466,6 +476,30 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     const saved = await readOfflineEntryAnyName<unknown>(settingsEntryName(activeCompanyId()), uid).catch(() => undefined);
     const rows = Array.isArray(saved) ? saved : saved && typeof saved === "object" ? [saved] : undefined;
     return rows && rows.length ? rows : undefined;
+  }
+  if (table === "first_open") {
+    /**
+     * **الاسم والرقم من مخزن الجهاز** (٢٧ ديسمبر ٢٠٢٦): صف واحد، ولو المستخدم دوس «بعدين» بس
+     * (مفيش اسم) مفيش حاجة تتحفظ — بنرجّع `undefined` مش صف فاضي.
+     */
+    try {
+      const ids = [(await lastUserId()) ?? undefined, storedUserId() ?? undefined].filter(Boolean) as string[];
+      for (const id of ids) {
+        const raw = localStorage.getItem(`first-open-v1:${id}`);
+        if (!raw) continue;
+        const row = JSON.parse(raw) as Record<string, unknown> | null;
+        if (!row || typeof row !== "object") continue;
+        /**
+         * **«بعدين» بترجع كمان** (٢٧ ديسمبر ٢٠٢٦): اللي دوس «بعدين» مكتوب في نفس المفتاح
+         * (`{skipped:true}`). لو الملف ما شالهوش، الشاشة ترجع تظهر في نص الشغل بعد كل إزالة وتثبيت —
+         * والقرار بتاعه بيتكتب تاني. بنحفظه زي ما هو.
+         */
+        return [{ ...row }];
+      }
+    } catch {
+      /* مخزن الجهاز مش متاح */
+    }
+    return undefined;
   }
   const key = DEVICE_COPIES[table];
   if (!key) return undefined;
@@ -997,6 +1031,8 @@ export function partialBackupWarning(backup: object): string | null {
 
 /** The Arabic name of a table in a backup file, and the table's own name when it is one we do not know. */
 export const BACKUP_TABLE_LABELS: Record<string, string> = {
+  // اسم المحل ورقمه: مش جدول على القاعدة، ومكانه `localStorage` — بس بيتقال بالعربي زي أي جدول.
+  first_open: "اسم المحل ورقمه",
   products: "الأصناف",
   customers: "العملاء",
   suppliers: "الموردين",
@@ -1408,14 +1444,25 @@ export async function buildDeviceBackup(
    * والشاشة تقول «بتشمل كل بيانات الجهاز». التناقض ده أخطر من النقص نفسه.
    */
   const localOnly = isLocalOnly();
-  const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES];
+  const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES, ...LOCAL_KEY_TABLES];
   const total = tables.length;
   let done = 0;
   for (const t of tables) {
     onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
     const rows = await deviceRows(t).catch(() => undefined);
     if (rows) backup[t] = rows;
-    else if (DEVICE_COPIES[t] || t === "invoice_items") {
+    else if (DEVICE_COPIES[t] || t === "invoice_items" || t === "first_open") {
+      /**
+       * **الجدول الفاضي بيتكتب فاضي، مش بيغيب** (٢٧ ديسمبر ٢٠٢٦، مراجع الفلوس: التطبيق قال للمستخدم
+       * «الملف مش شايل: الإعدادات · المصروفات · عروض الأسعار · الزيارات · الشيكات · قوايم الأسعار
+       * وأسعارها · عهد المندوبين · العروض · المخازن · أرصدة المخازن · التحويلات · الطلبات»).
+       *
+       * الجدول اللي مالهوش صفوف كان بيتشال من الملف خالص، والاسترجاع بيعتبر الجدول الغايب «ناقص»
+       * — يعني نسخة سليمة تمامًا بتقول لمينا إنها ناقصة، وأسوأ: مستحيل يفرّق بين «مالهوش صفوف»
+       * و«ضاع». المفتاح بيتكتب بقايمة فاضية: **الجدول اتقرا، ونتيجته صفر** — وده كلام مختلف عن
+       * «مش موجود».
+       */
+      backup[t] = [];
       /**
        * **الجدول الفاضي مش «ناقص»** (٢٤ ديسمبر ٢٠٢٦): على جهاز نضيف معظم الجداول مالهاش صفوف،
        * وكانت كلها بتتسجل `missing` فالنسخة تقول «ناقصة» للأبد. الناقص = جدول **عليه صفوف على
@@ -1450,7 +1497,7 @@ export async function buildDeviceBackup(
    * من الملف = ناقص، حتى لو الكود افتكره اتقرا. القايمة بتتكتب في الميتا كمان عشان اللي يفتح
    * الملف يشوف بعينه إيه اللي اتأكد وإيه اللي غايب.
    */
-  const requiredInFile = tables.filter((t) => DEVICE_COPIES[t] || t === "invoice_items");
+  const requiredInFile = tables.filter((t) => DEVICE_COPIES[t] || t === "invoice_items" || t === "first_open");
   const absentFromFile = requiredInFile.filter((t) => !(t in backup));
   for (const t of absentFromFile) if (!missing.includes(t)) missing.push(t);
   /** القايمة الصادقة: اللي عليه صفوف على الجهاز ومش في الملف. */
@@ -1571,13 +1618,13 @@ async function streamBackupFile(
  * `serverOnly` = جداول مالهاش وجود على الموبايل أصلًا (زي `companies`) — ما بتخليش النسخة ناقصة.
  */
 export async function deviceBackupCoverage(): Promise<{ missing: string[]; serverOnly: string[] }> {
-  const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES];
+  const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES, ...LOCAL_KEY_TABLES];
   const missing: string[] = [];
   const serverOnly: string[] = [];
   for (const t of tables) {
     const rows = await deviceRows(t).catch(() => undefined);
     if (rows) continue;
-    if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
+    if (DEVICE_COPIES[t] || t === "invoice_items" || t === "first_open") missing.push(t);
     else serverOnly.push(t);
   }
   /**
@@ -1595,7 +1642,7 @@ export async function deviceBackupFile(
   onProgress?: (p: BackupProgress) => void,
   itemsExpected = 0,
 ): Promise<BackupResult> {
-  const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES];
+  const tables = [...TABLES, ...EXTRA_TABLES, ...REFERENCE_TABLES, ...LOCAL_KEY_TABLES];
   const total = tables.length;
   // Two different gaps, said differently: a table the app mirrors and the phone has not downloaded
   // yet (the copy is short today and can be whole tomorrow), and a table that never lives on the
@@ -1638,7 +1685,13 @@ export async function deviceBackupFile(
         await write(t, rows);
         rowCounts[t] = count;
         if (t === "invoice_items") linesRows = count;
-      } else if (DEVICE_COPIES[t] || t === "invoice_items") {
+      } else if (DEVICE_COPIES[t] || t === "invoice_items" || t === "first_open") {
+        /**
+         * **الجدول الفاضي بيتكتب فاضي** (٢٧ ديسمبر ٢٠٢٦): نفس قاعدة `buildDeviceBackup` — الغياب
+         * بيتقرا «ناقص»، والقايمة الفاضية بتقرا «اتقرا ومالوش صفوف».
+         */
+        await write(t, []);
+        rowCounts[t] = 0;
         /**
          * **الجدول الفاضي مش «ناقص»** (٢٤ ديسمبر ٢٠٢٦): على جهاز نضيف معظم الجداول مالهاش صفوف،
          * وكانت كلها بتتسجل `missing` فالنسخة تقول «ناقصة» للأبد ومينا يبطّل يثق فيها. الناقص =

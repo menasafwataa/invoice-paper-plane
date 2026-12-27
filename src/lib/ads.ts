@@ -43,11 +43,26 @@ export function applyAdsPolicy(): void {
   if (!ADS_BUILT_IN) return;
   const cap = bridge();
   if (!cap?.nativePromise) return;
+  const allowed = adsAllowed();
   try {
-    void cap.nativePromise("AdMob", "setAdsEnabled", { enabled: adsAllowed() }).catch(() => undefined);
+    void cap.nativePromise("AdMob", "setAdsEnabled", { enabled: allowed }).catch(() => undefined);
   } catch {
     /* مش مشكلة: الإعلان مش سبب لفشل شاشة */
   }
+  /**
+   * **السياسة رجعت تسمح بالإعلان ⇒ الشريط يرجع في التو** (٢٧ ديسمبر ٢٠٢٦).
+   *
+   * الشريط كان بيتحكم فيه `sync()` بس، واللي بيتنادى مع تغيير الشاشة — فجهاز كان مدفوع واتقفل
+   * (أو خلص اشتراكه) يفضل من غير إعلان لحد ما يتنقل لشاشة تانية، وأحيانًا لحد إعادة الفتح، لأن
+   * `setAdsEnabled(false)` اللي اتخزن قبل كده بيفضل شغّال في الـnative. النداء هنا بيقفل الدورة.
+   */
+  if (!allowed) {
+    shown = false;
+    call("hideBanner");
+    document.body.classList.remove("banner-on");
+    return;
+  }
+  sync();
 }
 
 /** الجسر لوحده، من غير أي شرط ترخيص: محتاجين نوصل للـnative عشان نقوله الإعلانات مقفولة كمان. */
