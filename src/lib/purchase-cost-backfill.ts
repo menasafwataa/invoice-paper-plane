@@ -63,12 +63,12 @@ const fromAny = (table: string) => (supabase.from as unknown as (t: string) => a
 /**
  * **سطور فواتير الشراء من الجهاز** (٢٦ ديسمبر ٢٠٢٦): التصليح كان بيقرا من `supabase` بس، وعلى جهاز
  * محلي بحت (وضع «الجهاز ده») مفيش سيرفر ⇒ القراءة تفشل أو ترجع فاضي، والأصناف تفضل من غير سعر.
- * الجهاز عنده الفواتير ببنودها (`readAll("invoices")`)، فنقرا منها بنفس الشكل.
+ * الجهاز عنده الفواتير ببنودها (`readAll("invoices", { withDocuments: true })`)، فنقرا منها بنفس الشكل.
  */
 export async function purchaseLinesFromDevice(wanted?: string[]): Promise<PurchaseLineForCost[] | null> {
   // من غير قايمة = كل سطور فواتير الشراء على الجهاز (شاشة الأصناف بتعرض سعر الشراء لكل صنف).
   const want = wanted ? new Set(wanted) : null;
-  const invoices = (await readAll("invoices").catch(() => null)) as Array<Record<string, unknown>> | null;
+  const invoices = (await readAll("invoices", { withDocuments: true }).catch(() => null)) as Array<Record<string, unknown>> | null;
   if (!invoices) return null;
   const out: PurchaseLineForCost[] = [];
   for (const inv of invoices) {
