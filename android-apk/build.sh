@@ -784,32 +784,47 @@ if [ -n "${EXPECTED_BUNDLE:-}" ] && [ "$BUNDLE_APK_NAME" != "$EXPECTED_BUNDLE" ]
   echo "::error::the APK carries '$BUNDLE_APK_NAME' but the published web bundle is '$EXPECTED_BUNDLE'"
   exit 1
 fi
-# == نسختان من نفس الكوميت =====================================================
-# **الويب اللي على الصفحة لازم يكون نفس بناء الـAPK** (٢٧ ديسمبر ٢٠٢٦): الصفحة كانت بتخدم
-# `1.9.385` والـAPK على نفس الموقع `1.9.397` — يعني مستخدم بيفتح الويب بيشوف عيوب اتصلحت من ١٢ نسخة،
-# وكل بلاغاته بتبقى عن كود قديم. الفحص: الباندل اللي الصفحة بتحمّله ضد الباندل اللي البناء ده طلعه.
-# `SKIP_WEB_VERSION_CHECK=1` بيقفله (للبناء المحلي من غير نت)، وما بيتقفلش في الـworkflow.
+# == الويب والـAPK: نفس الرفعة ونفس الكوميت ====================================
+# **الصفحة كانت بتخدم `1.9.385` والـAPK على نفس الموقع `1.9.397`** (٢٧ ديسمبر ٢٠٢٦): اللي بيفتح
+# الويب بيشوف عيوب اتصلحت من ١٢ نسخة، وكل بلاغاته عن كود قديم. الناقص مكانش فحص، الناقص كان **نشر**:
+# الويب كان بيتدفع بإيد من بره البناء. بقى ليه خطوة نشر (`publish-web.py`) بتشتغل قبل الـAPK بنفس
+# التوكن ونفس الكوميت، والفحص بعدها **بيوقف البناء** افتراضيًا (`REQUIRE_WEB_MATCH=1` هو الافتراضي،
+# `REQUIRE_WEB_MATCH=0` بيرجّعه تحذير، `SKIP_WEB_VERSION_CHECK=1` بيقفله خالص لبناء محلي من غير نت).
 WEB_PAGE_URL="${WEB_PAGE_URL:-https://menasafwataa.github.io/Almandoub-app/}"
-if [ -z "${SKIP_WEB_VERSION_CHECK:-}" ] && [ -n "$BUNDLE_WWW_NAME" ]; then
-  PAGE_BUNDLE=$(curl -fsSL --compressed --max-time 20 "$WEB_PAGE_URL" 2>/dev/null | grep -aoE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true)
-  PAGE_BUNDLE_NAME=$(basename "${PAGE_BUNDLE:-}")
-  if [ -z "$PAGE_BUNDLE_NAME" ]; then
-    echo "::warning::could not read the web page bundle from $WEB_PAGE_URL — the web/APK match was not checked"
-  elif [ "$PAGE_BUNDLE_NAME" != "$BUNDLE_WWW_NAME" ]; then
-    # **بتحذّر لحد ما خطوة نشر الويب تبقى موجودة** (٢٧ ديسمبر ٢٠٢٦): الفحص بيمسك العيب فعلًا (الصفحة
-    # بتخدم `index-u6QjAUoZ.js` والبناء بيطلع اسم تاني)، بس تحويله لخطأ قبل ما يكون فيه أمر بينشر
-    # الويب معناه إن كل بناء هيقع من غير حل. `REQUIRE_WEB_MATCH=1` بيخلّيه يوقف البناء.
-    MSG="the web page serves '$PAGE_BUNDLE_NAME' but this build produced '$BUNDLE_WWW_NAME' — the site is on an older build, so web users test old code. Deploy www/ to gh-pages of menasafwataa/Almandoub-app in the same release."
-    if [ "${REQUIRE_WEB_MATCH:-}" = "1" ]; then
-      echo "::error::$MSG"
-      exit 1
-    fi
-    echo "::warning::$MSG"
-    echo "## the web page is on an older build than this APK: page=$PAGE_BUNDLE_NAME build=$BUNDLE_WWW_NAME"
-  else
-    echo "the web page serves the bundle this build produced: $PAGE_BUNDLE_NAME"
+web_page_serves_this_build() {
+  if [ "${SKIP_WEB_VERSION_CHECK:-}" = "1" ]; then
+    echo "::notice::web/APK match check skipped (SKIP_WEB_VERSION_CHECK=1)"
+    return 0
   fi
-fi
+  if [ -z "${BUNDLE_WWW_NAME:-}" ]; then
+    echo "::warning::there is no web bundle name to check against the page"
+    return 0
+  fi
+  local page="" attempt=1 tries="${WEB_MATCH_TRIES:-10}" served=""
+  while [ "$attempt" -le "$tries" ]; do
+    page=$(curl -fsSL --compressed --max-time 20 "$WEB_PAGE_URL" 2>/dev/null | grep -aoE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true)
+    served=$(basename "${page:-}")
+    if [ "$served" = "$BUNDLE_WWW_NAME" ]; then
+      echo "the web page serves the bundle this build produced: $BUNDLE_WWW_NAME"
+      return 0
+    fi
+    # GitHub Pages بياخد وقت قبل ما يخدم الـcommit الجديد، فالفحص بيستنى بدل ما يفشل على أول قراءة.
+    if [ "$attempt" -lt "$tries" ]; then sleep "${WEB_MATCH_WAIT:-20}"; fi
+    attempt=$((attempt + 1))
+  done
+  if [ -z "$served" ]; then
+    echo "::warning::could not read the web page bundle from $WEB_PAGE_URL — the web/APK match was not checked"
+    return 0
+  fi
+  local msg="the web page serves '$served' but this build produced '$BUNDLE_WWW_NAME' — the site is on an older build, so web users test old code. The www/ deploy to gh-pages of menasafwataa/Almandoub-app did not land."
+  if [ "${REQUIRE_WEB_MATCH:-1}" = "0" ]; then
+    echo "::warning::$msg"
+    return 0
+  fi
+  echo "::error::$msg"
+  return 1
+}
+
 echo "the APK carries the bundle this build produced: $BUNDLE_APK_NAME"
 
 # **رقم النسخة جوّه الملف لازم يطابق رقم النسخة اللي في المستودع** (٢٣ ديسمبر ٢٠٢٦، مينا: «الإعدادات
@@ -982,6 +997,29 @@ if [ "${KEEP_BUILD_BRANCH:-1}" = "1" ]; then
     timeout 90 git push -f origin HEAD:build-artifacts >/dev/null 2>&1 || echo "::warning::the build-artifacts branch was not updated"
   ) || true
 fi
+# == الويب: النشر اللي كان ناقص ================================================
+# الصفحة بتتنشر من نفس البناء ومن نفس الكوميت، وقبل الـAPK: لو الويب ما اتنشرش، الـAPK ما بيتنشرش،
+# فما ينفعش حد يبقى على نسختين. التوكن هو نفسه بتاع صفحة التنزيل (كتابة على المستودع ده).
+WEB_DEPLOY_NOTE=""
+if [ "${SKIP_WEB_DEPLOY:-}" = "1" ]; then
+  WEB_DEPLOY_NOTE="SKIP_WEB_DEPLOY=1"
+elif [ -z "${PUBLIC_RELEASE_TOKEN:-}" ]; then
+  WEB_DEPLOY_NOTE="PUBLIC_RELEASE_TOKEN is not set"
+fi
+if [ -n "$WEB_DEPLOY_NOTE" ]; then
+  echo "::warning::the web build was not published ($WEB_DEPLOY_NOTE) — the page keeps the old build"
+elif RELEASE_TOKEN="$PUBLIC_RELEASE_TOKEN" python3 android-apk/publish-web.py \
+  --www "$REPO_ROOT/www" --repo menasafwataa/Almandoub-app --branch gh-pages \
+  --expect-bundle "$BUNDLE_WWW_NAME" \
+  --version "$VERSION_NAME" --version-code "$VERSION_CODE" \
+  --commit "${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}" \
+  --built "${VITE_BUILD_TIME:-}"; then
+  echo "::notice::the web build is on gh-pages: ${WEB_PAGE_URL:-https://menasafwataa.github.io/Almandoub-app/}"
+else
+  echo "::error::the web build was not published, so the page would keep serving old code — nothing else is published for this build"
+  exit 1
+fi
+
 # Then the download page, which lives in another repository and needs its own token.
 #
 # The app asks GitHub for this repository's LATEST release and compares the «build:» line in its
@@ -1007,4 +1045,12 @@ elif [ -n "${PUBLIC_RELEASE_TOKEN:-}" ]; then
     echo "::warning::the download page was not updated, so no phone will be told there is an update"
 else
   echo "::warning::PUBLIC_RELEASE_TOKEN is not set: the download page keeps the old file and no phone will be told there is an update"
+fi
+
+# آخر خطوة: الصفحة بتخدم نفس الباندل اللي جوّه الـAPK. الفحص بعد النشر، لأن قبل النشر الصفحة
+# بطبيعتها لسه على البناء القديم — وده اللي كان بيخلّي الفحص تحذير ما بيوقفش حاجة.
+if [ -z "$WEB_DEPLOY_NOTE" ]; then
+  web_page_serves_this_build || exit 1
+else
+  echo "::warning::the page was not published in this run ($WEB_DEPLOY_NOTE), so the web/APK match was not checked"
 fi
