@@ -65,8 +65,9 @@ const fromAny = (table: string) => (supabase.from as unknown as (t: string) => a
  * محلي بحت (وضع «الجهاز ده») مفيش سيرفر ⇒ القراءة تفشل أو ترجع فاضي، والأصناف تفضل من غير سعر.
  * الجهاز عنده الفواتير ببنودها (`readAll("invoices")`)، فنقرا منها بنفس الشكل.
  */
-async function purchaseLinesFromDevice(wanted: string[]): Promise<PurchaseLineForCost[] | null> {
-  const want = new Set(wanted);
+export async function purchaseLinesFromDevice(wanted?: string[]): Promise<PurchaseLineForCost[] | null> {
+  // من غير قايمة = كل سطور فواتير الشراء على الجهاز (شاشة الأصناف بتعرض سعر الشراء لكل صنف).
+  const want = wanted ? new Set(wanted) : null;
   const invoices = (await readAll("invoices").catch(() => null)) as Array<Record<string, unknown>> | null;
   if (!invoices) return null;
   const out: PurchaseLineForCost[] = [];
@@ -76,7 +77,7 @@ async function purchaseLinesFromDevice(wanted: string[]): Promise<PurchaseLineFo
     const items = Array.isArray(inv["invoice_items"]) ? (inv["invoice_items"] as Array<Record<string, unknown>>) : [];
     for (const it of items) {
       const pid = (it["product_id"] as string | null) ?? null;
-      if (!pid || !want.has(pid)) continue;
+      if (!pid || (want && !want.has(pid))) continue;
       const price = Number(it["price"]) || 0;
       if (!(price > 0)) continue;
       out.push({

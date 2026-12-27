@@ -26,7 +26,8 @@ import { buildPdfFile, openWhatsapp, reportHtml, sharePdf, voucherHtml, logoSrc 
 import { shareFileToPhone } from "@/lib/share-file";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { VoucherEditDialog } from "@/components/app/VoucherEditDialog";
-import { PeriodPicker, newPeriod, periodLabel, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
+import { PeriodDetail, newPeriod, periodLabel, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
+import { PaymentsFilters, type PaySort, type Side } from "@/components/app/PaymentsFilters";
 import { formatDateTime, moneyWithCurrency, round2, currencyOf } from "@/lib/format";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -44,22 +45,6 @@ import { filterByBranch } from "@/lib/branch-scope";
 import { BranchLine } from "@/components/app/BranchScope";
 import { settleWithin } from "@/lib/prefetch";
 
-type Side = "all" | "in" | "out";
-type PaySort = "newest" | "oldest" | "amountDesc" | "amountAsc";
-
-const SIDES: Array<[Side, string]> = [
-  // **«الكل» مرة واحدة بس** (٢٦ ديسمبر ٢٠٢٦): الفلتر ده والفلتر بتاع الفترة كانوا الاتنين
-  // مكتوب عليهم «الكل» في نفس الشاشة، فما كانش باين «كل إيه». هنا: كل أنواع السند (قبض وصرف).
-  ["all", "قبض وصرف"],
-  ["in", "قبض من العملاء"],
-  ["out", "صرف للموردين"],
-];
-const SORTS: Array<[PaySort, string]> = [
-  ["newest", "الأحدث"],
-  ["oldest", "الأقدم"],
-  ["amountDesc", "المبلغ الأكثر"],
-  ["amountAsc", "المبلغ الأقل"],
-];
 
 export const Route = createFileRoute("/_authenticated/payments")({
   validateSearch: (s: Record<string, unknown>): { side?: "in" | "out" | undefined; focus?: string | undefined; from?: string | undefined; to?: string | undefined } => ({
@@ -554,28 +539,22 @@ function PaymentsPageBody() {
           <HandCoins className="size-4" /> {t("سند صرف")}
         </Button>
       </div>
-      <div className="grid grid-cols-3 gap-1.5">
-        {SIDES.map(([k, l]) => (
-          <Button key={k} size="chip" variant={side === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSide(k)}>
-            {t(l)}
-          </Button>
-        ))}
-      </div>
-      <div className="mt-2"><PeriodPicker value={period} onChange={setPeriod} /></div>
+      {/*
+        **صف فلاتر واحد** (٢٧ ديسمبر ٢٠٢٦، مراجعة بناء ٧): كان تلات صفوف شرائح بارتفاعات وأشكال
+        مختلفة (نوع السند · الفترة · الترتيب). بقى صف واحد بتلات اختيارات بنفس الشكل، وتفاصيل الفترة
+        (الشهر/التواريخ) كارت تحته لوحده.
+      */}
+      <PaymentsFilters
+        value={{ side, period, sort }}
+        onChange={(next) => {
+          setSide(next.side);
+          setPeriod(next.period);
+          setSort(next.sort);
+        }}
+      />
+      <PeriodDetail value={period} onChange={setPeriod} />
       <div className="mt-2">
         <SearchBox value={search} onChange={setSearch} placeholder={t("بحث بالاسم أو المبلغ أو الطريقة...")} />
-      </div>
-      <div className="mt-2">
-        <p className="mb-1 text-[11px] text-muted-foreground">
-          {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
-        </p>
-        <div className="grid grid-cols-4 gap-1.5">
-          {SORTS.map(([k, l]) => (
-            <Button key={k} size="chip" variant={sort === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSort(k)}>
-              {t(l)}
-            </Button>
-          ))}
-        </div>
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
         <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">

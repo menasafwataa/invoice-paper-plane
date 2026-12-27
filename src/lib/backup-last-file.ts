@@ -88,3 +88,32 @@ export function needsBackupReminder(userId: string | null, now: number = Date.no
   if (at === null) return true;
   return now - at >= REMIND_AFTER_DAYS * DAY;
 }
+
+/**
+ * الحالة اللي الشاشة بتعرضها من التذكير.
+ *
+ * `none` = مفيش تذكير خالص، `never` = «لسه ما نزّلتش نسخة على ملف»، `due` = «عدّى أسبوع».
+ */
+export type BackupReminderState = "none" | "never" | "due";
+
+/**
+ * **جهاز جديد مابيتقالّوش «عدّى أسبوع»** (٢٧ ديسمبر ٢٠٢٦، مراجعة بناء ٧: التذكير ظهر على جهاز/بروفايل
+ * جديد ومفيش عليه نسخة سابقة).
+ *
+ * الشرط القديم في الشاشة كان `lastFileLine !== null` — وده **دايمًا صح**، لأن السطر بيرجع جملة
+ * («لسه ما نزّلتش…») مش `null`. فالبوابة ما كانتش بتحجب حاجة، والتذكير كان بيطلع على أي جهاز حتى لو
+ * عمره دقيقة. القاعدة: التذكير مالوش معنى إلا لو فيه حاجة تتحفظ — ملف طلّعه المستخدم قبل كده، أو نسخة
+ * على الجهاز نفسه. من غير الاتنين، الشاشة ما تقولش ولا كلمة.
+ */
+export function backupReminderState(
+  userId: string | null,
+  opts: { localCopies: number; now?: number },
+): BackupReminderState {
+  const hasFileHistory = lastBackupFileAt(userId) !== null;
+  const hasLocalCopies = opts.localCopies > 0;
+  // جهاز جديد: لا ملف ولا نسخة داخلية — مفيش حاجة نطالبه بيها.
+  if (!hasFileHistory && !hasLocalCopies) return "none";
+  if (!needsBackupReminder(userId, opts.now ?? Date.now())) return "none";
+  // عمره ما نزّل ملف: الجملة على قد حاله.
+  return lastBackupDownloadAt(userId) === null ? "never" : "due";
+}

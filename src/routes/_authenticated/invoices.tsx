@@ -466,7 +466,7 @@ function InvoicesPage() {
       </div>
       {(typesParam || fromParam || toParam) && (
         <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-primary/40 bg-primary-soft p-2.5 text-xs font-semibold text-primary-deep">
-          <span>{t("فلتر: {what} — {n} فاتورة", { what: filterWhat(), n: arabicCount(sorted.length, "فاتورة", "فاتورتين", "فواتير") })}</span>
+          <span>{t("فلتر: {what} — {n}", { what: filterWhat(), n: arabicCount(sorted.length, "فاتورة", "فاتورتين", "فواتير") })}</span>
           <Link to="/invoices" search={{}} className="shrink-0 underline">{t("مسح الفلتر")}</Link>
         </div>
       )}
@@ -478,7 +478,7 @@ function InvoicesPage() {
             // here and calling it «صافي البيع» is a figure of the phone, not of the book — and the
             // download may be hung, so it also has to offer a way to try again.
             <>
-              {t("لسه بتنزّل باقي القايمة — {n} فاتورة على الموبايل لحد دلوقتي.", { n: arabicCount(sorted.length, "فاتورة", "فاتورتين", "فواتير") })}{" "}
+              {t("لسه بتنزّل باقي القايمة — {n} على الموبايل لحد دلوقتي.", { n: arabicCount(sorted.length, "فاتورة", "فاتورتين", "فواتير") })}{" "}
               <button type="button" className="underline" onClick={() => void fullHistory.refetch()}>
                 {t("جرّب تاني")}
               </button>
@@ -678,7 +678,7 @@ function InvoicesPage() {
         ))}
         {sorted.length > shown && (
           <Button variant="outline" className="w-full" onClick={() => setExpanded({ key: listKey, n: shown + 200 })}>
-            {t("عرض المزيد — باقي {n} فاتورة", { n: arabicCount(sorted.length - shown, "فاتورة", "فاتورتين", "فواتير") })}
+            {t("عرض المزيد — باقي {n}", { n: arabicCount(sorted.length - shown, "فاتورة", "فاتورتين", "فواتير") })}
           </Button>
         )}
         {numberGap > 0 && (

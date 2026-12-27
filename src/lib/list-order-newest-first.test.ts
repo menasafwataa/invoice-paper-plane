@@ -154,7 +154,9 @@ describe("the screens open on the newest row", () => {
     // Nothing was taken away: the newest order was added, the rest are where they were.
     const invoices = read("src/routes/_authenticated/invoices.tsx");
     expect(invoices).toContain('["oldest", "الأقدم"]');
-    const payments = read("src/routes/_authenticated/payments.tsx");
+    // السندات: صف الفلاتر اتوحّد في مكوّن لوحده (٢٧ ديسمبر ٢٠٢٦)، والترتيب مكانه ما اتغيّرش.
+    const payments =
+      read("src/routes/_authenticated/payments.tsx") + read("src/components/app/PaymentsFilters.tsx");
     expect(payments).toContain('["oldest", "الأقدم"]');
     const orders = read("src/routes/_authenticated/orders.tsx");
     expect(orders).toContain('["oldest", "الأقدم"]');

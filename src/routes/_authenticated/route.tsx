@@ -1100,7 +1100,7 @@ function AppLayout() {
            */
           console.warn("[stuck-writes]", stuckWrites.length, String(stuckWrites[0]?.lastError ?? "").slice(0, 200));
           toast.error(
-            t("{n} حركة مش بتوصل — السيرفر مش متاح", {
+            t("{n} مش بتوصل — السيرفر مش متاح", {
               n: arabicCount(stuckWrites.length, "حركة", "حركتين", "حركات"),
             }),
           );
@@ -1418,7 +1418,7 @@ function AppLayout() {
                 **«تغيير» مش «مستند»** (٢٣ ديسمبر ٢٠٢٦): اللي في الطابور أطراف وأصناف وسندات، مش
                 مستندات فواتير بس — والعدّاد بيقول عدد التغييرات.
               */}
-              {t("{n} تغيير لسه ما اترفعش — اضغط تشوف السبب", {
+              {t("{n} لسه ما اترفعش — اضغط تشوف السبب", {
                 n: arabicCount(pendingTotal, "تغيير", "تغييرين", "تغييرات"),
               })}
             </span>

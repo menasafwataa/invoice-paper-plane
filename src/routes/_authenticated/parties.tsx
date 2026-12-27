@@ -937,7 +937,7 @@ function PartiesBody() {
         // missing amount. That is said on the same screen as the number, never left to be discovered:
         // a customer read 2,325 here while the database had another figure.
         <p className="mt-2 rounded-md bg-warning/10 px-2 py-1 text-[11px] text-warning-deep">
-          {t("مستندات الموبايل لسه بتنزل — ناقص {n} مستند، والأرقام ممكن تكون ناقصة لحد ما تكمّل", {
+          {t("مستندات الموبايل لسه بتنزل — ناقص {n}، والأرقام ممكن تكون ناقصة لحد ما تكمّل", {
             n: arabicCount(balMap.missingDocs, "مستند", "مستندين", "مستندات"),
           })}
         </p>
@@ -1237,7 +1237,7 @@ function PartiesBody() {
           )}
       {pendingDocs > 0 && showsQueueWords() && (
             <div className="border-t border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
-              {t("على الجهاز — لسه ما اترفعش: {n} مستند", { n: arabicCount(pendingDocs, "مستند", "مستندين", "مستندات") })}
+              {t("على الجهاز — لسه ما اترفعش: {n}", { n: arabicCount(pendingDocs, "مستند", "مستندين", "مستندات") })}
             </div>
           )}
       {gateReason.code === "ok-device" && !noBalanceFigure ? (
