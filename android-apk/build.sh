@@ -784,6 +784,32 @@ if [ -n "${EXPECTED_BUNDLE:-}" ] && [ "$BUNDLE_APK_NAME" != "$EXPECTED_BUNDLE" ]
   echo "::error::the APK carries '$BUNDLE_APK_NAME' but the published web bundle is '$EXPECTED_BUNDLE'"
   exit 1
 fi
+# == نسختان من نفس الكوميت =====================================================
+# **الويب اللي على الصفحة لازم يكون نفس بناء الـAPK** (٢٧ ديسمبر ٢٠٢٦): الصفحة كانت بتخدم
+# `1.9.385` والـAPK على نفس الموقع `1.9.397` — يعني مستخدم بيفتح الويب بيشوف عيوب اتصلحت من ١٢ نسخة،
+# وكل بلاغاته بتبقى عن كود قديم. الفحص: الباندل اللي الصفحة بتحمّله ضد الباندل اللي البناء ده طلعه.
+# `SKIP_WEB_VERSION_CHECK=1` بيقفله (للبناء المحلي من غير نت)، وما بيتقفلش في الـworkflow.
+WEB_PAGE_URL="${WEB_PAGE_URL:-https://menasafwataa.github.io/Almandoub-app/}"
+if [ -z "${SKIP_WEB_VERSION_CHECK:-}" ] && [ -n "$BUNDLE_WWW_NAME" ]; then
+  PAGE_BUNDLE=$(curl -fsSL --compressed --max-time 20 "$WEB_PAGE_URL" 2>/dev/null | grep -aoE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true)
+  PAGE_BUNDLE_NAME=$(basename "${PAGE_BUNDLE:-}")
+  if [ -z "$PAGE_BUNDLE_NAME" ]; then
+    echo "::warning::could not read the web page bundle from $WEB_PAGE_URL — the web/APK match was not checked"
+  elif [ "$PAGE_BUNDLE_NAME" != "$BUNDLE_WWW_NAME" ]; then
+    # **بتحذّر لحد ما خطوة نشر الويب تبقى موجودة** (٢٧ ديسمبر ٢٠٢٦): الفحص بيمسك العيب فعلًا (الصفحة
+    # بتخدم `index-u6QjAUoZ.js` والبناء بيطلع اسم تاني)، بس تحويله لخطأ قبل ما يكون فيه أمر بينشر
+    # الويب معناه إن كل بناء هيقع من غير حل. `REQUIRE_WEB_MATCH=1` بيخلّيه يوقف البناء.
+    MSG="the web page serves '$PAGE_BUNDLE_NAME' but this build produced '$BUNDLE_WWW_NAME' — the site is on an older build, so web users test old code. Deploy www/ to gh-pages of menasafwataa/Almandoub-app in the same release."
+    if [ "${REQUIRE_WEB_MATCH:-}" = "1" ]; then
+      echo "::error::$MSG"
+      exit 1
+    fi
+    echo "::warning::$MSG"
+    echo "## the web page is on an older build than this APK: page=$PAGE_BUNDLE_NAME build=$BUNDLE_WWW_NAME"
+  else
+    echo "the web page serves the bundle this build produced: $PAGE_BUNDLE_NAME"
+  fi
+fi
 echo "the APK carries the bundle this build produced: $BUNDLE_APK_NAME"
 
 # **رقم النسخة جوّه الملف لازم يطابق رقم النسخة اللي في المستودع** (٢٣ ديسمبر ٢٠٢٦، مينا: «الإعدادات
