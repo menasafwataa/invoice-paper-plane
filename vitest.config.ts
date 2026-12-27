@@ -15,10 +15,7 @@ export default defineConfig({
      * runner الـCI بنفس الكوميت، فالتست بقى بيتفشل على السيرفر من غير أي عيب في الكود. مع
      * `--expose-gc` التست بينضّف قبل القياس، والحد (١٢) يبقى معنى حقيقي: نسخة تانية من الصفوف.
      */
-    poolOptions: {
-      forks: { execArgv: ["--expose-gc"] },
-      threads: { execArgv: ["--expose-gc"] },
-    },
+    execArgv: ["--expose-gc"],
   },
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },
