@@ -330,6 +330,18 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
   row = owned;
   const key = `invoice:${row.id}`;
   const already = await readOfflineEntry<Invoice>(key, userId).catch(() => undefined);
+  /**
+   * **الصف الجاي بلا بنود ما يمسحش بنود الجهاز** (٢٧ ديسمبر ٢٠٢٦، قياس المراجع: ٣٤٦ فاتورة بلا بنود
+   * ٣:١٥ ص، و٤٠٩ الساعة ٧:٣٢ م — ٦٧ فاتورة جديدة بلا بنود في نفس اليوم).
+   *
+   * السبب: بعد ما الفاتورة تتبعت، `route.tsx` بتنادي `adoptSavedInvoice(saved, items)` اللي بتكتب
+   * المستند **ببنوده**، وبعدها بتنادي `rememberLocalInvoice(user.id, saved)` — و`saved` ده صف
+   * السيرفر اللي رجع، **بلا `invoice_items`**. الكتابة التانية كانت بتغطي على الأولى، والفاتورة تفضل
+   * على الجهاز بلا بنود للأبد. القاعدة هنا: الصف اللي بلا بنود **ما يمسحش** بنود محفوظة على الجهاز.
+   */
+  const incomingLines = ((row as { invoice_items?: unknown[] }).invoice_items ?? []) as InvoiceItem[];
+  const keptLines = incomingLines.length > 0 ? incomingLines : (((already as { invoice_items?: InvoiceItem[] })?.invoice_items ?? []) as InvoiceItem[]);
+  if (keptLines.length > 0) row = { ...row, invoice_items: keptLines } as Invoice;
   if (!already || JSON.stringify(already) !== JSON.stringify(row)) {
     await writeOfflineEntry(userId, key, { data: row, savedAt: Date.now() }).catch(() => undefined);
   }
