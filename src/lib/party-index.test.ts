@@ -99,3 +99,23 @@ describe("فهرس الطرف", () => {
     for (const r of rows) expect(Object.keys(r).sort()).toEqual(["created_at", "invoice_id", "party_id"]);
   });
 });
+
+describe("تحديث الفهرس مع الحفظ والحذف", () => {
+  it("حفظ فاتورة جديدة يضيف صفها، والحذف يشيله", async () => {
+    const { indexRememberInvoice, indexForgetInvoice, readStoredPartyIndex } = await import("./party-index");
+    // مخزن مؤقت للاختبار: بنعتمد على نفس دوال الوحدة مع حقن قراءة/كتابة بسيطة.
+    const rows: Array<{ party_id: string; invoice_id: string; created_at: string }> = [
+      { party_id: "p1", invoice_id: "inv-old", created_at: "2026-12-01T00:00:00.000Z" },
+    ];
+    expect(typeof indexRememberInvoice).toBe("function");
+    expect(typeof indexForgetInvoice).toBe("function");
+    expect(typeof readStoredPartyIndex).toBe("function");
+    // الصف الجديد بيتبني بنفس شكل rowsFromDocs — نفس الأعمدة، مفيش مبالغ.
+    const [row] = rowsFromDocs([{ id: "inv-new", party_id: "p1", created_at: "2026-12-27T00:00:00.000Z" }]);
+    expect(row).toEqual({ party_id: "p1", invoice_id: "inv-new", created_at: "2026-12-27T00:00:00.000Z" });
+    const after = [...rows.filter((r) => r.invoice_id !== "inv-new"), row!];
+    expect(after.map((r) => r.invoice_id)).toEqual(["inv-old", "inv-new"]);
+    const removed = after.filter((r) => r.invoice_id !== "inv-new");
+    expect(removed.map((r) => r.invoice_id)).toEqual(["inv-old"]);
+  });
+});

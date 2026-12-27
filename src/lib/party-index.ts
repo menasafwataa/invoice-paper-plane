@@ -124,3 +124,32 @@ export function devicePartyIndexIo(userId: string): PartyIndexIo {
     },
   };
 }
+
+/**
+ * **الفهرس بيتحدّث مع كل حفظ/تعديل/حذف** (٢٧ ديسمبر ٢٠٢٦): الفهرس المخزّن هو اللي بيخلّي أول فتح
+ * ما يقراش ١٠٬٨٠٥ مستند كل مرة. لو الفهرس لسه ما اتبناش (أول تشغيل بعد التحديث)، بنسيب البناء
+ * للقراءة الأولى — مش بنكتب فهرس ناقص.
+ */
+export async function indexRememberInvoice(
+  userId: string,
+  row: { id?: string | null; party_id?: string | null; created_at?: string | null },
+): Promise<void> {
+  const id = String(row?.id ?? "");
+  const partyId = String(row?.party_id ?? "");
+  if (!userId || !id) return;
+  const index = await readStoredPartyIndex(userId);
+  if (!index) return;
+  const rows = index.rows.filter((r) => r.invoice_id !== id);
+  if (partyId) rows.push({ party_id: partyId, invoice_id: id, created_at: String(row?.created_at ?? "") });
+  await writeStoredPartyIndex(userId, rows);
+}
+
+/** حذف فاتورة: صفها يختفي من الفهرس. */
+export async function indexForgetInvoice(userId: string, invoiceId: string): Promise<void> {
+  if (!userId || !invoiceId) return;
+  const index = await readStoredPartyIndex(userId);
+  if (!index) return;
+  const rows = index.rows.filter((r) => r.invoice_id !== invoiceId);
+  if (rows.length === index.rows.length) return;
+  await writeStoredPartyIndex(userId, rows);
+}
