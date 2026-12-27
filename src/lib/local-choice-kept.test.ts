@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { applyAutoLocalOnly, isLocalOnly, setLocalOnly, setLocalOnlyByUser } from "./local-only";
+import { applyAutoLocalOnly, isLocalOnly, networkWordsAllowed, setLocalOnly, setLocalOnlyByUser, setTeamUnknown } from "./local-only";
 
 /**
  * **اختيار المستخدم «على الجهاز ده» ما بيتلغيش في صمت** (٢٧ ديسمبر ٢٠٢٦).
@@ -37,5 +37,12 @@ describe("الاختيار الصريح بيفضل", () => {
     setLocalOnly(false);
     applyAutoLocalOnly(false);
     expect(localStorage.getItem("local-only:user:v1")).toBe("1");
+  });
+
+  it("«مش عارف» مش «محتاجة نت»: مفيش كلام عن النت وزرار التنزيل مخفي", () => {
+    localStorage.clear();
+    setTeamUnknown();
+    expect(isLocalOnly()).toBe(false);
+    expect(networkWordsAllowed()).toBe(false);
   });
 });

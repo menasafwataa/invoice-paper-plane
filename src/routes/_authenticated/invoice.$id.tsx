@@ -44,7 +44,7 @@ import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } 
 import { BranchBadge } from "@/components/app/BranchScope";
 import { knownBranches } from "@/lib/scope";
 import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice, type Party, type Payment, type Product } from "@/lib/types";
-import { isLocalOnly } from "@/lib/local-only";
+import { isLocalOnly, networkWordsAllowed } from "@/lib/local-only";
 import { readLocalRowsExact, useLocalRows, useLocalRowsExact } from "@/lib/local-rows";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
@@ -168,19 +168,25 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
               />
             </div>
             <p className="mt-2 text-[11px] text-muted-foreground">
-              {t("البنود مش على الموبايل — نزّلها مرة واحدة والنت شغال.")}
+              {networkWordsAllowed()
+                ? t("البنود مش على الموبايل — نزّلها مرة واحدة والنت شغال.")
+                : t("البنود مش على الموبايل.")}
             </p>
           </div>
         )}
         <p className="text-lg font-bold text-foreground">
           {older
-            ? t("الفاتورة دي أقدم من النسخة اللي على الموبايل ({m} شهر) — بنودها محتاجة نت", { m: String(MIRROR_MONTHS) })
+            ? networkWordsAllowed()
+              ? t("الفاتورة دي أقدم من النسخة اللي على الموبايل ({m} شهر) — بنودها محتاجة نت", { m: String(MIRROR_MONTHS) })
+              : t("الفاتورة دي أقدم من النسخة اللي على الموبايل ({m} شهر) — بنودها مش على الجهاز", { m: String(MIRROR_MONTHS) })
             : t("الفاتورة دي مش متحمّلة على الموبايل")}
         </p>
         <p className="mt-2 text-sm text-muted-foreground">
-          {older
-            ? t("البنود المحفوظة على الجهاز بترجع آخر {m} شهر. افتح الفاتورة مرة واحدة والنت شغال، وهتفضل عليها بعد كده.", { m: String(MIRROR_MONTHS) })
-            : t("محتاجة نت مرة واحدة عشان تنزل، وبعد كده بتفتح من غير نت.")}
+          {!networkWordsAllowed()
+            ? t("البنود مش متاحة على الجهاز دلوقتي — جرّب تقراها تاني.")
+            : older
+              ? t("البنود المحفوظة على الجهاز بترجع آخر {m} شهر. افتح الفاتورة مرة واحدة والنت شغال، وهتفضل عليها بعد كده.", { m: String(MIRROR_MONTHS) })
+              : t("محتاجة نت مرة واحدة عشان تنزل، وبعد كده بتفتح من غير نت.")}
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-2">
           <Button disabled={fetching} onClick={() => void downloadThis()}>
@@ -232,7 +238,7 @@ function InvoiceDetail() {
    * سطر طالع تحت الفاتورة في الـPDF). في الوضع المحلي مفيش سيرفر يتبعت له أصلاً، والسطر بيوهم
    * إن فيه شغل مستني — نفس عيلة «قايمة ما نزلتش». السطر بيفضل بس لما يكون فيه سيرفر فعلاً.
    */
-  const localCopyNote = queuedEdit && !isLocalOnly() ? t("نسخة محلية — التعديل لسه ما اتبعتش للسيرفر") : undefined;
+  const localCopyNote = queuedEdit && networkWordsAllowed() ? t("نسخة محلية — التعديل لسه ما اتبعتش للسيرفر") : undefined;
 
   /**
    * **الفاتورة المحفوظة للتوّ بتتعرض من الكاش، مش بعد قراءة** (٢٢ ديسمبر ٢٠٢٦). الحفظ بيكتبها في
@@ -659,15 +665,19 @@ function InvoiceDetail() {
    *
    * ومفيش رسالة بتقول «محتاجة نت»: الشاشة بتقول اللي تعرفه بس، من غير ما تنسب النقص للشبكة.
    */
-  const needLines = () => {
-    if (!linesMissing) return false;
-    toast.warning(t("بنود الفاتورة لسه مش متاحة على الجهاز — الورق هيطلع بالرأس والإجمالي بس"));
-    return false;
+  /**
+   * **القرار قراره** (٢٧ ديسمبر ٢٠٢٦): الطباعة والمشاركة مسموحة حتى لو البنود مش على الجهاز، بس
+   * بتأكيد واضح قبلها — ومفيش أي سطر داخلي على ورقة بتتسلّم لعميل.
+   */
+  const askMissingLines = async (label: string): Promise<boolean> => {
+    if (!linesMissing) return true;
+    return askConfirm({
+      message: t("الفاتورة دي من غير أصناف — هتطلع بالرأس والإجمالي بس. تطبعها؟"),
+      confirmLabel: label,
+      cancelLabel: t("رجوع"),
+    });
   };
-  /** الورق بيقول إنه بلا بنود — ورقة ناقصة من غير سطر توضيح أسوأ من ورقة بتقول الحقيقة. */
-  const paperNote = linesMissing
-    ? [localCopyNote, t("البنود غير متاحة على الجهاز — الأرقام من رأس الفاتورة")].filter(Boolean).join(" · ")
-    : localCopyNote;
+
   const refund = refundLineOf(invoice as unknown as Parameters<typeof refundLineOf>[0]);
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
@@ -930,7 +940,7 @@ function InvoiceDetail() {
   };
 
   const pdf = async () => {
-    if (needLines()) return;
+    if (!(await askMissingLines(t("حمّل")))) return;
     /**
      * **«بيتجهز» من أول دوسة** (٢٣ ديسمبر ٢٠٢٦، مينا: «المشاركة بتاخد وقت قبل ما تعمل حاجة»).
      * توليد الملف بيقرا الحساب والبنود قبل ما أي حاجة تظهر، فالشاشة كانت ساكتة ثانية أو أكتر.
@@ -941,7 +951,7 @@ function InvoiceDetail() {
     try {
       const pb = await balanceForPaper();
       if (!pb) return;
-      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4", paperNote), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "shared" || result === "downloaded") noteOnPaper();
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
       if (result === "needs-tap") {
@@ -970,14 +980,14 @@ function InvoiceDetail() {
    * تقول بالنص إنه لازم يتبعت بإيده — مفيش «اتبعت» على حاجة ما اتبعتتش.
    */
   const pdfWhatsapp = async () => {
-    if (needLines()) return;
+    if (!(await askMissingLines(t("ابعت")))) return;
     const wait = toast.loading(t("بنجهّز ملف الفاتورة…"));
     setBusy(true);
     try {
       const pb = await balanceForPaper();
       if (!pb) return;
       const file = await buildPdfFile(
-        invoiceHtml(pb.inv, items, settings, pb.bal, "a4", paperNote),
+        invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote),
         t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }),
       );
       const result = await shareFileToPhone(file);
@@ -990,7 +1000,7 @@ function InvoiceDetail() {
           duration: 30_000,
           action: {
             label: t("افتح واتساب"),
-            onClick: () => openWhatsapp(invoiceText(pb.inv, settings, pb.bal, paperNote), invoice.party_phone, settings?.whatsapp_country_code),
+            onClick: () => openWhatsapp(invoiceText(pb.inv, settings, pb.bal, localCopyNote), invoice.party_phone, settings?.whatsapp_country_code),
           },
         });
       } else if (result === "failed") {
@@ -1006,15 +1016,15 @@ function InvoiceDetail() {
 
   /** One tap: the receipt goes to paper through the same path every printed page uses. */
   const doPrint = async () => {
-    if (needLines()) return;
+    if (!(await askMissingLines(t("اطبع")))) return;
     setPrinting(true);
     try {
       const pb = await balanceForPaper();
       if (!pb) return;
       // فاتورة ١٠٠+ بند بتتقسم أوراق: رابط RawBT بيسقط فوق ~٦٠٠ ألف حرف، والورقة الواحدة الطويلة
       // كانت بتتبني كاملة وتترمي (١٨ ديسمبر ٢٠٢٦).
-      const printed = await printDocPages(invoicePagesHtml(pb.inv, items, settings, pb.bal, undefined, paperNote), {
-        text: invoiceText(pb.inv, settings, pb.bal, paperNote),
+      const printed = await printDocPages(invoicePagesHtml(pb.inv, items, settings, pb.bal, undefined, localCopyNote), {
+        text: invoiceText(pb.inv, settings, pb.bal, localCopyNote),
       });
       // التنبيه بيتشال لما ورقة تطلع فعلاً: نافذة الطباعة بترجع «إلغاء» برضه، وكانت بتمسح تنبيه
       // «رقمها اتغيّر» من غير ما ورقة تطلع.
@@ -1070,7 +1080,7 @@ function InvoiceDetail() {
             **البنود بقت تنزل مرة واحدة في الخلفية** (٢٣ ديسمبر ٢٠٢٦): النص بيقول للراجل الحقيقة —
             بنودها لسه في التنزيل، مش إنها ضاعت — وإن الشاشة هتكمّل لوحدها لما توصل.
           */}
-          {isLocalOnly()
+          {!networkWordsAllowed()
             ? t("بنود الفاتورة مش على الجهاز — الأرقام اللي فوق هي المحفوظة بس.")
             : t("بنود الفاتورة لسه مش متاحة على الجهاز — الأرقام اللي فوق هي المحفوظة بس، وبنحاول نقراها تاني.")}
           {/*
@@ -1078,7 +1088,7 @@ function InvoiceDetail() {
             «محتاج نت» وزرار «نزّلها» في برنامج محلي مفيش له سيرفر — وعد بحاجة مش موجودة. الكلام
             بيقول الحقيقة بس، والزرار بيختفي.
           */}
-          {!isLocalOnly() && (
+          {networkWordsAllowed() && (
             <button
               type="button"
               className="mt-1 block text-[11px] font-bold text-primary underline"
@@ -1430,7 +1440,7 @@ function InvoiceDetail() {
           <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
             <Printer />  {t("طباعة")}
           </Button>
-          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { if (!needLines()) { noteOnPaper(); openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings?.whatsapp_country_code); } }}>
+          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { void (async () => { if (!(await askMissingLines(t("ابعت")))) return; noteOnPaper(); openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings?.whatsapp_country_code); })(); }}>
             <MessageCircle />  {t("واتساب")}
           </Button>
           <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={pdfWhatsapp} disabled={busy}>
