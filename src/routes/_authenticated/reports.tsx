@@ -11,7 +11,7 @@ import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Banknote, ChevronLeft, Copy, FileDown, FileText, HandCoins, Hourglass, Landmark, Lock, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
-import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, stockQuery, targetsQuery, teamQuery, warehousesQuery } from "@/lib/data";
+import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, stockQuery, targetsQuery, teamQuery, warehousesQuery, withLinesFromHeaders } from "@/lib/data";
 import { Money, ProfitMoney, moneyTone, profitTone } from "@/components/app/Money";
 import { supabase } from "@/integrations/supabase/client";
 import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, useExpensesWithPending, useLocalPendingPayments, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
@@ -114,7 +114,21 @@ function ReportsBody() {
     return () => clearInterval(timer);
   }, []);
 
-  const { data: savedInvoices = [] } = useQuery(invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)));
+  /**
+   * **مصدر واحد لـ«مين الفواتير الموجودة»** (٢٧ ديسمبر ٢٠٢٧، قراءة الفرق بين القايمتين).
+   *
+   * الرؤوس من نفس قايمة الرئيسية وشاشة الفواتير (`invoicesQuery`: اتحاد مخازن الجهاز + صفوف
+   * المستندات + الطابور)، والمرآة/السيرفر للبنود بس. قبل كده العضوية كانت من المرآة وحدها — وهي
+   * بتتكتب من رد السيرفر — فصف على الجهاز ما رجعش من السيرفر (المستورد) كان يغيب عن التقرير
+   * ويظهر في الفواتير، ورد مقصوص كان يتخزن كأنه مغطّي الفترة.
+   */
+  const reportFrom = reportFromIso(range, new Date(), win);
+  const { data: headerInvoices = [] } = useQuery(invoicesQuery());
+  const { data: linesRows = [] } = useQuery(invoicesWithLinesSinceQuery(reportFrom));
+  const savedInvoices = useMemo(
+    () => withLinesFromHeaders(headerInvoices, linesRows, reportFrom),
+    [headerInvoices, linesRows, reportFrom],
+  );
   // A sale made with no signal is still today's sale: the report counts it before it is sent,
   // exactly as the invoices list already shows it.
   const queue = usePendingQueue();
@@ -334,7 +348,13 @@ function ReportsBody() {
    * الشهر ٣٠ ج بدل ٤٨٤ ج، والعمولة وأفضل مندوب وأفضل صنف بيتحسبوا من نفس اليوم. الشهر بيتقرا من
    * قايمة الشهر نفسها (نفس استعلام الشاشة، بنفس فلتر الفرع والطابور)، والفترة تفضل للتقارير بس.
    */
-  const { data: monthSavedInvoices = [] } = useQuery(invoicesWithLinesSinceQuery(reportFromIso("month", now)));
+  // نفس القاعدة على قايمة الشهر: العضوية من `invoicesQuery`، والبنود من استعلام الشهر.
+  const monthFrom = reportFromIso("month", now);
+  const { data: monthLines = [] } = useQuery(invoicesWithLinesSinceQuery(monthFrom));
+  const monthSavedInvoices = useMemo(
+    () => withLinesFromHeaders(headerInvoices, monthLines, monthFrom),
+    [headerInvoices, monthLines, monthFrom],
+  );
 
   const monthInvoices = useMemo(
     () => filterByBranch(applyQueuedInvoiceWrites(monthSavedInvoices, queue, writes), branchView),

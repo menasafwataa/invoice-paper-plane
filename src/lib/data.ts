@@ -2128,6 +2128,36 @@ export function attachLinesToInvoices(headers: Invoice[], items: InvoiceItem[], 
   return out;
 }
 
+/**
+ * **قايمة التقرير من نفس مصدر الرئيسية** (٢٧ ديسمبر ٢٠٢٦).
+ *
+ * «مين الفواتير الموجودة» كان ليه مصدرين: الرئيسية وشاشة الفواتير بيقروا `invoicesQuery`
+ * (اتحاد مخازن الجهاز + صفوف المستندات + الطابور)، والتقرير بيقرا **مرآة البنود**، والمرآة بتتكتب
+ * من رد السيرفر بس. فصف موجود على الجهاز ومش راجع من السيرفر كان يظهر في الفواتير ويغيب عن
+ * التقرير — والمرآة المقصوصة (`overDownloadCap`) كانت تتخزن كأنها مغطّية الفترة، فالتقرير يفضل
+ * على ٦ فواتير والجهاز حامل آلاف.
+ *
+ * القاعدة: **العضوية من قايمة واحدة** (`invoicesQuery`)، والمرآة/السيرفر **للبنود بس**. الدالة دي
+ * بتاخد الرؤوس من القايمة وتلزق عليها البنود بالمعرّف؛ الفاتورة اللي مالهاش بنود بتفضل موجودة
+ * بـ`invoice_items: []` (زي مسار السيرفر بالحرف)، فمفيش فاتورة تختفي لأن بنودها مش على الجهاز.
+ *
+ * `fromIso` هو نفس حد التقرير (`reportFromIso`)، فالنافذة زي ما هي والناتج بيتغيّر مصدره بس.
+ */
+export function withLinesFromHeaders(headers: Invoice[], linesRows: Invoice[], fromIso: string | null): Invoice[] {
+  // النسخة لسه ما نزلتش: قايمة فاضية مش إجابة، واللي معانا من البنود أولى من صفر.
+  if (headers.length === 0) return linesRows;
+  const byId = new Map<string, Invoice>();
+  for (const row of linesRows) if (row && row.id) byId.set(row.id, row);
+  const out: Invoice[] = [];
+  for (const head of headers) {
+    if (!head || !head.id) continue;
+    if (fromIso && String(head.created_at ?? "") < fromIso) continue;
+    const lines = byId.get(head.id)?.invoice_items;
+    out.push({ ...head, invoice_items: lines ?? [] });
+  }
+  return out;
+}
+
 /** الفواتير ببنودها من مخزن الشاشات على الجهاز. فاضية لما الجهاز مش حامل حاجة. */
 async function invoicesWithLinesFromDevice(fromIso: string | null): Promise<Invoice[]> {
   // بنقرا بنفس الطريقة اللي شاشة الفواتير بتقرا بيها قايمتها — نفس المخزن، نفس المفتاح.
@@ -2219,8 +2249,16 @@ async function invoicesWithLinesSinceRows(fromIso: string | null): Promise<Invoi
       const token = uidForToken ? linesToken(uidForToken) : undefined;
       const rows = await withDeadline(fetchInvoicesWithLines(fromIso));
       if (rows) {
-        // Keep what came back, so the next time the network is gone this period is here.
-        void saveLinesFromQuery(rows, fromIso, undefined, token).catch(() => undefined);
+        /**
+         * **رد مقصوص مش مرآة** (٢٧ ديسمبر ٢٠٢٦): `fetchInvoicesWithLines` بيوقف عند
+         * `overDownloadCap()` وبيرجّع اللي معاه، والمرآة كانت بتتكتب من الرد ده وتُعتبر مغطّية
+         * للفترة (`linesCoverPeriod`). يعني تقرير الشهر يفضل على أول صفحة للأبد — ٦ فواتير
+         * والجهاز حامل آلاف. الرد المقصوص بيتعرض زي ما هو، **وما بيتخزّنش**.
+         */
+        if (!overDownloadCap()) {
+          // Keep what came back, so the next time the network is gone this period is here.
+          void saveLinesFromQuery(rows, fromIso, undefined, token).catch(() => undefined);
+        }
         return rows;
       }
       // The request is still hanging: the phone says it is online but nothing is going through.
