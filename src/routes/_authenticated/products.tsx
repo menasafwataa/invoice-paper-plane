@@ -91,10 +91,15 @@ const PRODUCT_SORTS: Array<[ProductSort, string]> = [
   ["valueDesc", "القيمة الأكثر"],
 ];
 
-/** Stock value at the item's purchase price, which is the figure the list prints beside each item. */
-const stockValue = (p: Product) => (Number(p.qty) || 0) * (Number(p.cost_price) || 0);
+/**
+ * Stock value at the item's purchase price, which is the figure the list prints beside each item.
+ * **نفس مصدر سعر الشراء اللي الكارت بيقرا بيه** (٢٧ ديسمبر ٢٠٢٦، قرار الوالد): الصنف اللي سعره صفر
+ * وفيه فاتورة شراء بيتقيّم بسعر آخر فاتورة، فالترتيب «القيمة الأكثر» ما يختلفش عن الرقم المطبوع.
+ */
+const stockValue = (p: Product, fromInvoices?: Map<string, number> | null) =>
+  (Number(p.qty) || 0) * shownPurchaseCost(p, fromInvoices).value;
 
-function sortProducts(rows: Product[], sort: ProductSort): Product[] {
+function sortProducts(rows: Product[], sort: ProductSort, fromInvoices?: Map<string, number> | null): Product[] {
   const out = [...rows];
   const byName = (a: Product, b: Product) => a.name.localeCompare(b.name, "ar");
   // The day the item was added, and the id when two items were added in the same second: the newer
@@ -108,7 +113,7 @@ function sortProducts(rows: Product[], sort: ProductSort): Product[] {
     });
   if (sort === "qtyDesc") return out.sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0) || byName(a, b));
   if (sort === "qtyAsc") return out.sort((a, b) => (Number(a.qty) || 0) - (Number(b.qty) || 0) || byName(a, b));
-  if (sort === "valueDesc") return out.sort((a, b) => stockValue(b) - stockValue(a) || byName(a, b));
+  if (sort === "valueDesc") return out.sort((a, b) => stockValue(b, fromInvoices) - stockValue(a, fromInvoices) || byName(a, b));
   return out.sort(byName);
 }
 type Form = typeof EMPTY;
@@ -462,7 +467,7 @@ function ProductsPageBody() {
   );
   // The same way the other lists sort: by name, by how much is on the shelf, or by what that stock
   // is worth. The printed list keeps the order on screen, so the paper matches the phone.
-  const shown = sortProducts(list, sort);
+  const shown = sortProducts(list, sort, invoiceCosts.data);
   // **الأصناف بتترسم ٥٠ صف وبس**، والباقي بينزل مع السحب (٢١ ديسمبر ٢٠٢٦): الشاشة كانت بترسم كل
   // الأصناف مرة واحدة، وده اللي بيتحسّ بطء أو تجميد على جهاز فيه آلاف الأصناف. نفس نمط العملاء.
   const [shownCount, setShownCount] = useState(LIST_PAGE);

@@ -5,6 +5,7 @@ import { narrowed, type BranchView } from "@/lib/branch-scope";
 import { useNotLoaded } from "@/lib/offline-status";
 import { usePendingStockCounts, useProductsWithPending } from "@/lib/pending";
 import { stockAlertCounts, type StockAlertCounts } from "@/lib/stock-alert";
+import { shownPurchaseCost } from "./last-purchase-cost";
 
 /**
  * **مصدر واحد لقايمة المخزون وعدّاداتها** (٢٦ ديسمبر ٢٠٢٦، بند ٢٧).
@@ -70,7 +71,7 @@ export function useInventoryRows(view: BranchView): InventorySource {
  * والفرق بينهم. وبرضه قيمة الأصناف السالبة في سطر مستقل، لأن جمعها في الصافي بيدفن رقم غلط
  * جوّه رقم كبير؛ وعدد الأصناف اللي ليها رصيد ومفيش لها سعر شراء (قيمتها مش محسوبة، فالرقم ناقص).
  */
-export function inventoryValue(rows: Product[]): {
+export function inventoryValue(rows: Product[], fromInvoices?: Map<string, number> | null): {
   cost: number;
   sale: number;
   diff: number;
@@ -87,11 +88,15 @@ export function inventoryValue(rows: Product[]): {
   let uncostedQty = 0;
   for (const p of rows) {
     const qty = Number(p.qty) || 0;
-    const lineCost = round2(qty * (Number(p.cost_price) || 0));
+    // **سعر الشراء من مصدر واحد** (٢٧ ديسمبر ٢٠٢٦، قرار الوالد: «مسارين لنفس الرقم = عيب مستني يحصل»):
+    // نفس الدالة اللي كارت الصنف بيقرا بيها (`shownPurchaseCost`) — الصنف اللي سعره صفر وفيه فاتورة
+    // شراء بيتقيّم بسعر آخر فاتورة، مش بصفر. قبل كده الكارت كان بيقول سعر والقيمة تحسبه صفر.
+    const unitCost = shownPurchaseCost(p, fromInvoices).value;
+    const lineCost = round2(qty * unitCost);
     cost += lineCost;
     sale += round2(qty * (Number(p.sale_price) || 0));
     if (qty < 0) negativeCost += lineCost;
-    if (qty > 0 && !(Number(p.cost_price) > 0)) {
+    if (qty > 0 && !(unitCost > 0)) {
       uncosted += 1;
       uncostedQty += qty;
     }

@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import { BranchChoiceChips, BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
 import { inventoryValue, useInventoryRows } from "@/lib/inventory-source";
+import { useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { narrowed, viewForChoice, type BranchChoice } from "@/lib/branch-scope";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
@@ -539,7 +540,14 @@ function InventoryBody() {
   const low = useMemo(() => (stockUnknown ? [] : shownProducts.filter(isLowStock)), [shownProducts, stockUnknown]);
   // قيمة المخزون = مجموع قيم الصفوف زي ما بتتعرض (كل صف بيتقرّب لقرشين). الجمع الخام كان
   // بيدي إجمالي مختلف عن مجموع الصفوف: صفوف 3.34 × 3 = 10.02 وإجمالي 10. نفس قاعدة إجمالي الأرباح.
-  const totals = useMemo(() => inventoryValue(shownProducts), [shownProducts]);
+  /**
+   * **سعر الشراء من مصدر واحد** (٢٧ ديسمبر ٢٠٢٦، قرار الوالد): القيمة والكارت بيقراوا نفس الدالة.
+   * الصنف اللي سعره على الكارت صفر بس ليه فاتورة شراء بيتقيّم بسعر آخر فاتورة — فالقيمة ما تنقصش
+   * برقم الكارت ما بيعرفهوش، و«مش معروفة بالكامل» تفضل للحالة اللي فعلاً مفيهاش سعر في أي مصدر.
+   */
+  const invoiceCosts = useInvoicePurchaseCosts(shownProducts.length > 0);
+  const costsPending = shownProducts.length > 0 && invoiceCosts.isPending;
+  const totals = useMemo(() => inventoryValue(shownProducts, invoiceCosts.data), [shownProducts, invoiceCosts.data]);
   const value = totals.cost;
   /**
    * **إجمالي البيع** (٢٥ ديسمبر ٢٠٢٦، طلب مينا: «المخزون خليه بسعرين — التكلفة وسعر البيع»).
@@ -566,7 +574,7 @@ function InventoryBody() {
    * التكلفة وإجمالي البيع. الشاشة كان فيها الرقمين، والورق/PDF/الواتساب بيطبعوا التكلفة بس —
    * فاللي بياخد الورقة يشوف نص الحقيقة. القيمة السالبة سطر لوحده (مش مدفونة في الصافي).
    */
-  const paperTotals = useMemo(() => inventoryValue(filtered), [filtered]);
+  const paperTotals = useMemo(() => inventoryValue(filtered, invoiceCosts.data), [filtered, invoiceCosts.data]);
   const totalsLines = (v: ReturnType<typeof inventoryValue>) =>
     [
       `${t("قيمة المخزون بسعر البيع")}: ${moneyWithCurrency(v.sale, settings)}`,
@@ -632,7 +640,7 @@ function InventoryBody() {
           <Stat
             label={t("إجمالي التكلفة")}
             value={
-              productsMissing || stockUnknown ? (
+              productsMissing || stockUnknown || costsPending ? (
                 "—"
               ) : totals.uncosted > 0 ? (
                 <span className="text-sm font-bold text-warning-deep">

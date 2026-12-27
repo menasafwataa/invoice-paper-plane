@@ -17,6 +17,7 @@ import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { formatDateTime, formatQty, moneyWithCurrency, arabicCount } from "@/lib/format";
 import { baseToTyped, typedToBase, type CountUnit } from "@/lib/stocktake";
 import { stockAllocation, stockValue, transferAvailable, warehouseLoad } from "@/lib/warehouse-stock";
+import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -73,6 +74,9 @@ function WarehousesPageBody() {
   const stockMissing = useNotLoaded("product_stock");
   const transfersMissing = useNotLoaded("stock_transfers");
   const { data: products = [] } = useQuery(productsQuery());
+  // **نفس مصدر سعر الشراء** (٢٧ ديسمبر ٢٠٢٦، قرار الوالد): قيمة المخزن كانت بتقرا `cost_price` خام
+  // والكارت بيقرا آخر فاتورة شراء — رقمين لنفس الصنف.
+  const invoiceCosts = useInvoicePurchaseCosts(products.length > 0);
   const { data: settingsData } = useQuery(settingsQuery());
   const settings = settingsData ?? EMPTY_SETTINGS;
   const { data: team } = useQuery(teamQuery());
@@ -290,7 +294,9 @@ const transferBase = typedToBase(trQty, trUnit, transferProduct?.unit2_factor);
         {warehouses.map((w) => {
           const lines = stockByWarehouse.get(w.id) ?? [];
           // القيمة بالفلوس بدل مجموع كميات بوحدات مختلفة (٣ كراتين + ٥ كيلو = ٨؟).
-          const money = stockValue(lines.map((l) => ({ qty: l.qty, cost: l.product?.cost_price })));
+          const money = stockValue(
+            lines.map((l) => ({ qty: l.qty, cost: shownPurchaseCost(l.product ?? {}, invoiceCosts.data).value })),
+          );
           return (
             <div key={w.id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="flex items-center justify-between gap-2">
