@@ -199,6 +199,49 @@ function openDb(): Promise<IDBDatabase | null> {
  */
 export const LOCAL_READ_MS = 2500;
 
+
+/**
+ * دفعة واحدة من `entries` — بمعاملة صغيرة، وبمحاولة تانية لو المهلة عدّت.
+ *
+ * **ممنوع النقص الساكت** (٢٧ ديسمبر ٢٠٢٦): لو المهلة عدّت على دفعة، القراءة كانت بتعمل `break`
+ * وبترجّع اللي معاها كأنه كل حاجة — بنود ناقصة وأرقام قصيرة من غير أي رسالة. دلوقتي: محاولة
+ * تانية، ولو فشلت الاتنين بترجّع `null` — والمستدعي بيقول إن البيانات ناقصة، مش بيعرض رقم قصير.
+ */
+async function readEntryBatch(
+  db: IDBDatabase,
+  range: IDBKeyRange,
+  what: string,
+): Promise<{ keys: IDBValidKey[]; values: unknown[] } | null> {
+  const attempt = () =>
+    boundedRead<{ keys: IDBValidKey[]; values: unknown[] } | null>(
+      new Promise<{ keys: IDBValidKey[]; values: unknown[] }>((resolve) => {
+        try {
+          const tx = db.transaction(DB_ENTRIES, "readonly");
+          const store = tx.objectStore(DB_ENTRIES);
+          const keyReq = store.getAllKeys(range, READ_BATCH_ROWS);
+          const valReq = store.getAll(range, READ_BATCH_ROWS);
+          tx.oncomplete = () =>
+            resolve({ keys: (keyReq.result ?? []) as IDBValidKey[], values: (valReq.result ?? []) as unknown[] });
+          tx.onerror = () => resolve({ keys: [], values: [] });
+          tx.onabort = () => resolve({ keys: [], values: [] });
+        } catch {
+          resolve({ keys: [], values: [] });
+        }
+      }),
+      null,
+      what,
+    );
+  const first = await attempt();
+  if (first !== null) return first;
+  return await attempt();
+}
+
+/** آخر قراءة مقسّمة: هل رجعت كل الصفوف؟ `false` معناها إن فيه دفعة فشلت — الشاشة تقول إنها ناقصة. */
+let entriesReadComplete = true;
+export function lastEntriesReadWasComplete(): boolean {
+  return entriesReadComplete;
+}
+
 /** صفوف كل دفعة في القراءة من `entries` — معاملة صغيرة تقفل بسرعة، والرسم بياخد فرصته بينها. */
 const READ_BATCH_ROWS = 400;
 
@@ -475,6 +518,7 @@ async function anyScopeInvoiceDocs(userId: string): Promise<Array<Record<string,
   if (!db) return [];
   const base = `ocache-v2:u:${userId}:`;
   const out: Array<Record<string, unknown>> = [];
+  entriesReadComplete = true;
   /**
    * **نفس إصلاح `readEntriesWithPrefix`** (٢٧ ديسمبر ٢٠٢٦): ممنوع `setTimeout` جوه دورة cursor —
    * المعاملة بتقفل والـ`continue` بيرمي، والقراءة ما بترجعش.
@@ -485,24 +529,12 @@ async function anyScopeInvoiceDocs(userId: string): Promise<Array<Record<string,
     const range = after
       ? IDBKeyRange.bound(after, end, true, false)
       : IDBKeyRange.bound(base, end, false, false);
-    const batch = await boundedRead(
-      new Promise<{ keys: IDBValidKey[]; values: unknown[] }>((resolve) => {
-        try {
-          const tx = db.transaction(DB_ENTRIES, "readonly");
-          const store = tx.objectStore(DB_ENTRIES);
-          const keyReq = store.getAllKeys(range, READ_BATCH_ROWS);
-          const valReq = store.getAll(range, READ_BATCH_ROWS);
-          tx.oncomplete = () =>
-            resolve({ keys: (keyReq.result ?? []) as IDBValidKey[], values: (valReq.result ?? []) as unknown[] });
-          tx.onerror = () => resolve({ keys: [], values: [] });
-          tx.onabort = () => resolve({ keys: [], values: [] });
-        } catch {
-          resolve({ keys: [], values: [] });
-        }
-      }),
-      { keys: [], values: [] },
-      "documents-any-scope",
-    );
+    const batch = await readEntryBatch(db, range, "documents-any-scope");
+    if (batch === null) {
+      // دفعة فشلت مرتين: ممنوع نرجّع اللي معانا كأنه كل حاجة.
+      entriesReadComplete = false;
+      break;
+    }
     if (batch.values.length === 0) break;
     batch.values.forEach((value, i) => {
       if (!String(batch.keys[i] ?? "").includes("|invoice:")) return;
@@ -570,6 +602,7 @@ export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix:
   if (!userId || !prefix) return [];
   const db = await openDb().catch(() => null);
   const out: T[] = [];
+  entriesReadComplete = true;
   if (!db) return out;
   const full = entryPrefix(userId) + prefix;
   /**
@@ -591,24 +624,12 @@ export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix:
     const range = after
       ? IDBKeyRange.bound(after, end, true, false)
       : IDBKeyRange.bound(full, end, false, false);
-    const batch = await boundedRead(
-      new Promise<{ keys: IDBValidKey[]; values: unknown[] }>((resolve) => {
-        try {
-          const tx = db.transaction(DB_ENTRIES, "readonly");
-          const store = tx.objectStore(DB_ENTRIES);
-          const keyReq = store.getAllKeys(range, READ_BATCH_ROWS);
-          const valReq = store.getAll(range, READ_BATCH_ROWS);
-          tx.oncomplete = () =>
-            resolve({ keys: (keyReq.result ?? []) as IDBValidKey[], values: (valReq.result ?? []) as unknown[] });
-          tx.onerror = () => resolve({ keys: [], values: [] });
-          tx.onabort = () => resolve({ keys: [], values: [] });
-        } catch {
-          resolve({ keys: [], values: [] });
-        }
-      }),
-      { keys: [], values: [] },
-      "documents",
-    );
+    const batch = await readEntryBatch(db, range, "documents");
+    if (batch === null) {
+      // دفعة فشلت مرتين: ممنوع نرجّع اللي معانا كأنه كل حاجة.
+      entriesReadComplete = false;
+      break;
+    }
     if (batch.values.length === 0) break;
     for (const value of batch.values) {
       const entry = value as OfflineEntry;
