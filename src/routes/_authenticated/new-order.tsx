@@ -36,6 +36,7 @@ import type { VoiceOrder } from "@/lib/voice-order";
 
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
+import { useToastLift } from "@/lib/toast-lift";
 import { settleWithin } from "@/lib/prefetch";
 
 /**
@@ -77,6 +78,12 @@ function NewOrder() {
   const { data: products } = useSuspenseQuery(productsQuery());
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const invoices = useInvoicesWithPending();
+  /**
+   * **التوست ما يغطّيش زرار الحفظ** (٢٧ ديسمبر ٢٠٢٦، مراجعة بناء ٧): الشريط السفلي هنا `fixed`،
+   * والتوست كان بيقع فوقه. `useToastLift` بيقيس الشريط ويرفع التوست فوقه.
+   */
+  const barRef = useRef<HTMLDivElement | null>(null);
+  useToastLift(barRef);
 
   const [customerId, setCustomerId] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState("");
@@ -563,7 +570,7 @@ function NewOrder() {
       </div>
 
       {/* الصف السفلي زي الفاتورة: الأزرار المدورة (استيراد/صوت/باركود) جانب زر الحفظ الكبير */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-3 pb-3 pt-2 shadow-float safe-bottom">
+      <div ref={barRef} className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card px-3 pb-3 pt-2 shadow-float safe-bottom">
         <div className="flex items-center gap-2">
           <div className="flex gap-2">
             <button

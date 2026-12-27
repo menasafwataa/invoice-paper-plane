@@ -264,7 +264,34 @@ export function openWhatsapp(text: string, phone?: string | null, countryCode?: 
 }
 
 /** What actually happened, so a screen can tell him the truth instead of a success it did not get. */
+import { copyToClipboard } from "./clipboard";
+
+export { copyToClipboard, legacyCopyText } from "./clipboard";
+
 export type ShareTextResult = "shared" | "copied" | "cancelled" | "failed";
+
+/**
+ * **النسخ ما يفشلش في صمت** (٢٧ ديسمبر ٢٠٢٦، عيب #١٤: زرار «مشاركة» في التقارير ما بيعملش أي حاجة على
+ * متصفح مفيهوش `navigator.share`، والحافظة فاضية).
+ *
+ * `navigator.clipboard` مش موجودة على صفحات مش آمنة (http) ولا في بعض الـWebView، و`writeText` ممكن
+ * ترفض من غير إذن. المسار الاحتياطي هو `execCommand("copy")` على `textarea` مخفية — قديم بس شغال في
+ * المتصفحات اللي مالهاش Clipboard API. الدالة بترجّع `true/false` صريحة، عشان الشاشة تقول الحقيقة
+ * بدل ما تسكت.
+ */
+
+/**
+ * اللي الشاشة تعمله بعد محاولة مشاركة النص. `fallback` معناها: ما اتشاركش ولا اتنسخ — لازم يفتح
+ * حوار فيه النص نفسه + نسخ + تنزيل PDF، وأبدًا ما يقف ساكت.
+ */
+export type ReportShareAction = "shared" | "cancelled" | "fallback";
+
+export function reportShareAction(result: ShareTextResult): ReportShareAction {
+  if (result === "shared") return "shared";
+  // «اتقفلت» قرار المستخدم: الشاشة تقولها بس، ما تفتحش حوار فوقيه.
+  if (result === "cancelled") return "cancelled";
+  return "fallback";
+}
 
 export async function shareText(text: string): Promise<ShareTextResult> {
   // Inside the APK the WebView has no navigator.share at all: the app's own sheet carries the text.
@@ -286,12 +313,8 @@ export async function shareText(text: string): Promise<ShareTextResult> {
       /* NotAllowedError and the rest: fall through and copy, and say that is what happened */
     }
   }
-  try {
-    await navigator.clipboard.writeText(text);
-    return "copied";
-  } catch {
-    return "failed";
-  }
+  // الحافظة: Clipboard API الأول، وبعدها الطريق القديم. لو الاتنين فشلوا، «failed» صريحة.
+  return (await copyToClipboard(text)) ? "copied" : "failed";
 }
 
 const promoSaved = (items: Array<{ promo_discount?: number | null }>) => items.reduce((s, it) => s + (Number(it.promo_discount) || 0), 0);

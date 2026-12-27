@@ -69,8 +69,21 @@ export const Route = createFileRoute("/_authenticated/uncosted")({
     ],
   }),
   loaderDeps: ({ search }) => ({ range: search.range ?? "month", from: search.from, to: search.to }),
-  loader: ({ context: { queryClient: qc }, deps }) =>
-    settleWithin([qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso(deps.range, new Date(), deps.from && deps.to ? { from: deps.from, to: deps.to } : null))), qc.ensureQueryData(productsQuery())]),
+  /**
+   * **التحضير ما يوقفش الشاشة** (٢٧ ديسمبر ٢٠٢٦، مراجعة بناء ٧: «لسه بنجهّز الشاشة…» بتفضل بدل
+   * المحتوى على `/uncosted`).
+   *
+   * اللودر كان بيرجع وعد `settleWithin`، وأي لودر بيرجع وعد بيخلي الراوتر يرسم `PendingScreen`
+   * («لسه بنجهّز الشاشة…») لحد ما يخلص. الشاشة دي بتقرا **كل صفوف المستندات** عشان تجمّع البنود،
+   * فالمدة مش مضمونة — والنتيجة إن المستخدم يقف على شاشة انتظار مالهاش محتوى. التحضير بقى
+   * fire-and-forget: بيملا الكاش في الخلفية، والشاشة بترسم نفسها فورًا (والهيكل المؤقت جواها).
+   */
+  loader: ({ context: { queryClient: qc }, deps }) => {
+    void Promise.allSettled([
+      qc.ensureQueryData(invoicesWithLinesSinceQuery(reportFromIso(deps.range, new Date(), deps.from && deps.to ? { from: deps.from, to: deps.to } : null))),
+      qc.ensureQueryData(productsQuery()),
+    ]);
+  },
   component: UncostedPage,
 });
 
@@ -134,16 +147,24 @@ function UncostedPageBody() {
   }, [shown]);
   const costFill = useCostBackfill();
   // لسه بيقرا؟ الهيكل المؤقت جوّه الشاشة، ومش بيمنع أي حاجة تانية.
-  const waiting = invoicesQ.isPending || productsQ.isPending || settingsQ.isPending;
+  const loading = invoicesQ.isPending || productsQ.isPending || settingsQ.isPending;
+  /**
+   * **الهيكل المؤقت مش هو الحالة النهائية** (٢٧ ديسمبر ٢٠٢٦، مراجعة بناء ٧): الشاشة كانت بتفضل
+   * هيكل مؤقت («بنجهّز القايمة…») والمحتوى ما بيظهرش أبدًا لو القراءة طولت. بعد ثانيتين الشاشة
+   * بتعرض اللي عندها فعلًا (المحتوى أو حالة فاضية واضحة) وسطر يقول إن الباقي لسه بينزل، وزرار
+   * إعادة محاولة — بدل انتظار مفتوح.
+   */
   const [slow, setSlow] = useState(false);
   useEffect(() => {
-    if (!waiting) {
+    if (!loading) {
       setSlow(false);
       return undefined;
     }
     const id = setTimeout(() => setSlow(true), 2000);
     return () => clearTimeout(id);
-  }, [waiting]);
+  }, [loading]);
+  // الهيكل المؤقت للثانيتين الأولى بس؛ بعد كده المحتوى (ولو فاضي) بيظهر.
+  const waiting = loading && !slow;
 
   // الحساب بيمشي على كل فاتورة وكل بند (عند مينا ١٠ آلاف فاتورة و٦٠ ألف بند): من غير `useMemo`
   // كان بيعيد المشي في كل رندر — كل حرف في البحث، وكل ضغطة «اعرض أكتر». نفس قاعدة تقرير الأرباح
@@ -172,17 +193,17 @@ function UncostedPageBody() {
           <div className="h-16 animate-pulse rounded-xl bg-muted" />
           <div className="h-10 animate-pulse rounded-lg bg-muted" />
           <div className="h-10 animate-pulse rounded-lg bg-muted" />
-          {slow && (
-            <p className="pt-1 text-center text-xs text-muted-foreground">
-              {t("بنجهّز القايمة…")}{" "}
-              <button type="button" className="underline" onClick={() => void invoicesQ.refetch()}>
-                {t("إعادة المحاولة")}
-              </button>
-            </p>
-          )}
         </div>
       ) : (
         <>
+      {loading && (
+        <p className="mt-2 flex flex-wrap items-center justify-center gap-1 rounded-xl border border-border bg-muted/40 px-3 py-2 text-center text-xs text-muted-foreground" role="status">
+          {t("البنود لسه بتنزل على الجهاز — اللي تحت محسوب من اللي وصل، وممكن يكون ناقص.")}{" "}
+          <button type="button" className="underline" onClick={() => void invoicesQ.refetch()}>
+            {t("إعادة المحاولة")}
+          </button>
+        </p>
+      )}
       {productsMissing && !isLocalOnly() && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}

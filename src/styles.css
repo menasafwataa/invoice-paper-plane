@@ -347,19 +347,30 @@ body.banner-on .safe-bottom {
   **التوست ما يغطّيش أزرار الشاشة** (٢٦ ديسمبر ٢٠٢٦، قياس على vc370: التوست كان بيغطي «دفع» ٢٢ بكسل
   و`elementFromPoint` على مركز الزرار بيرجّع التوست). الشاشة اللي فيها شريط أزرار ثابت بتحسب
   `--toast-lift` من الشاشة نفسها (ارتفاعها لحد آخر صف أزرار + ١٢)، والتوست بيقعد فوقه.
+
+  **والإزاحة الافتراضية كانت على صف الأزرار بالظبط** (٢٧ ديسمبر ٢٠٢٦، مراجعة بناء ٧: «التوست بيغطي
+  أزرار الشاشة» — قياسين). ٨٤ بكسل بتعدّي شريط التنقّل وبتقع على أول صف أزرار فوقه. الافتراضي بقى
+  ارتفاع شريط التنقّل المقيس + مساحة صف أزرار، فأي شاشة فيها الشريط بتاخد الإزاحة الصح من غير
+  ما تتحسب لوحدها.
 */
+[data-sonner-toaster] {
+  --offset-bottom: calc(var(--bottom-nav-h, 64px) + 64px) !important;
+  --mobile-offset-bottom: calc(var(--bottom-nav-h, 64px) + 64px) !important;
+}
+
 html[data-toast-lift] [data-sonner-toaster] {
   --offset-bottom: var(--toast-lift, 84px) !important;
   --mobile-offset-bottom: var(--toast-lift, 84px) !important;
 }
 
 /* الدوسة اللي على زرار تحت التوست توصل للزرار، مش تتاكل. أزرار التوست نفسها بتفضل شغالة. */
-[data-sonner-toast] {
-  pointer-events: none;
+[data-sonner-toaster],
+[data-sonner-toaster] [data-sonner-toast] {
+  pointer-events: none !important;
 }
-[data-sonner-toast] button,
-[data-sonner-toast] a {
-  pointer-events: auto;
+[data-sonner-toaster] [data-sonner-toast] button,
+[data-sonner-toaster] [data-sonner-toast] a {
+  pointer-events: auto !important;
 }
 
 /**

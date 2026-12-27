@@ -111,6 +111,7 @@ const SUPPORT_WHATSAPP = "+201227525066";
 /** The program's support inbox, next to WhatsApp and Facebook. */
 const SUPPORT_EMAIL = "almandoubapp@gmail.com";
 import { getLang, SELECTABLE_LANGUAGES, setLang, t, type Lang } from "@/lib/i18n";
+import { LanguageValue } from "@/components/app/LanguageValue";
 import { userMessage } from "@/lib/user-error";
 import { supabase } from "@/integrations/supabase/client";
 import { lockNow } from "@/lib/lock";
@@ -1227,16 +1228,15 @@ function SettingsPageBody() {
                     {SELECTABLE_LANGUAGES.map((l) => (
                       <SelectItem key={l.code} value={l.code}>
                         <span lang={l.code} dir={l.dir}>
-                          {l.name}
+                          {t(l.name)}
                         </span>
                       </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               ) : (
-                <p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
-                  {SELECTABLE_LANGUAGES.map((l) => l.name).join(" · ")}
-                </p>
+                /* **القيمة بتتبع لغة البرنامج** (٢٧ ديسمبر ٢٠٢٦): الاسم كان مكتوب عربي ثابت. */
+                <LanguageValue languages={SELECTABLE_LANGUAGES} />
               )}
             </Section>
 

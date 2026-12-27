@@ -51,7 +51,7 @@ import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
 import { readRestoreProgress, restoreProgressText, type RestoreProgress } from "@/lib/restore-progress";
 import { localRestoreLine } from "@/lib/local-restore-line";
 import { itemsCoverage, itemsCoverageLine } from "@/lib/restore-items-check";
-import { lastBackupDownloadAt, lastBackupFileLine, markBackupFileSaved, needsBackupReminder } from "@/lib/backup-last-file";
+import { backupReminderState, lastBackupFileLine, markBackupFileSaved, type BackupReminderState } from "@/lib/backup-last-file";
 import { lastAutoBackupAt } from "@/lib/auto-backup";
 import { activeCompanyId } from "@/lib/scope";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -153,16 +153,19 @@ function BackupPageBody() {
    * على جهاز عمره دقيقتين لأن آخر تنزيل = «ولا مرة». التذكير معناه «عندك شغل ومفيش نسخة»، مش
    * «لسه ما بدأتش».
    */
-  const backupDue = useMemo(
-    () => needsBackupReminder(user.id) && (lastFileLine !== null || local.length > 0),
-    [user.id, lastFileTick, lastFileLine, local.length],
-  );
   /**
    * **جهاز جديد ≠ «عدّى أسبوع»** (٢٦ ديسمبر ٢٠٢٦، مراجعة على نفس الباندل): أول مرة يفتح، التذكير
    * كان بيقول «عدّى أسبوع من غير ما تنزّل نسخة» وده كلام مش صحيح — هو لسه ما نزّلش ولا مرة. الجملة
    * بقت على قد الحالة.
+   *
+   * **والبوابة اللي كانت مكتوبة كانت ميتة** (٢٧ ديسمبر ٢٠٢٦، مراجعة بناء ٧): `lastFileLine` مش بيتساوي `null` أبدًا
+   * دايمًا صح لأن السطر بيرجع جملة مش `null`، فالتذكير كان بيطلع على جهاز/بروفايل جديد مفيهوش ولا
+   * نسخة. الحساب بقى في `backupReminderState` (بيقرا هل فيه ملف طلّعه المستخدم أو نسخة على الجهاز).
    */
-  const neverDownloaded = useMemo(() => lastBackupDownloadAt(user.id) === null, [user.id, lastFileTick]);
+  const reminder = useMemo<BackupReminderState>(
+    () => backupReminderState(user.id, { localCopies: local.length }),
+    [user.id, lastFileTick, local.length],
+  );
   const [reportMissing, setReportMissing] = useState(false);
   // The file read on the phone itself: what it holds, and whether the restore can run at all.
   const [fileInfo, setFileInfo] = useState<{ label: string; info: BackupInspection; offline: boolean; parsed: object } | null>(null);
@@ -1070,9 +1073,9 @@ function BackupPageBody() {
       <p className="mt-2 text-center text-[11px] font-semibold leading-relaxed text-muted-foreground" role="status">
         {lastFileLine}
       </p>
-      {backupDue && (
+      {reminder !== "none" && (
         <p className="mt-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-center text-[11px] font-semibold leading-relaxed text-warning-deep-foreground">
-          {neverDownloaded
+          {reminder === "never"
             ? t("لسه ما نزّلتش نسخة على ملف — نزّل أول واحدة، النسخ اللي جوه التطبيق بتتمسح مع بيانات الموقع.")
             : t("عدّى أسبوع من غير ما تنزّل نسخة على ملف — نزّل واحدة النهاردة، النسخ اللي جوه التطبيق بتتمسح مع بيانات الموقع.")}
         </p>
