@@ -1,17 +1,12 @@
 {
-"النسخة ما اتنزلتش: بنود الفواتير لسه ناقصة ({covered} من {total}). التنزيل لسه شغال — دوس «نزّل البنود» وكمّل، وبعدها اعمل النسخة.": "The copy was not made: invoice lines are still incomplete ({covered} of {total}). Run the lines download to the end, then take the copy.",
-
-"بنود الفاتورة مش على الجهاز — الأرقام اللي فوق هي المحفوظة بس. محتاج نت مرة واحدة عشان تنزّل الأصناف والكميات.": "This invoice's lines are not on the phone — the figures above are only what was saved. One connection is needed to download the items and quantities.",
-"نزّلها": "Download them",
-"مفيش نت دلوقتي — نزّلها أول ما الشبكة ترجع": "No connection right now — download them when it returns",
-
-"رجعت {n} سجل — بس {withLines} فاتورة ببنودها و{withoutLines} من غير بنود. الفواتير دي هتفتح فاضية.": "Restored {n} records — but only {withLines} invoices have their lines and {withoutLines} have none. Those invoices will open empty.",
-
-"مدفوعات موردين": "Supplier payments",
-"نقدية {a} · تحصيل {b} · مصاريف {c} · موردين {e} · تسليم {d}": "Cash {a} · collected {b} · expenses {c} · suppliers {e} · handed over {d}",
-
-"الفاتورة محفوظة على الجهاز وتقدر تطبعها وتشاركها دلوقتي.": "The invoice is saved on the phone. You can print and share it now.",
-
+  "النسخة ما اتنزلتش: بنود الفواتير لسه ناقصة ({covered} من {total}). التنزيل لسه شغال — دوس «نزّل البنود» وكمّل، وبعدها اعمل النسخة.": "The copy was not made: invoice lines are still incomplete ({covered} of {total}). Run the lines download to the end, then take the copy.",
+  "بنود الفاتورة مش على الجهاز — الأرقام اللي فوق هي المحفوظة بس. محتاج نت مرة واحدة عشان تنزّل الأصناف والكميات.": "This invoice's lines are not on the phone — the figures above are only what was saved. One connection is needed to download the items and quantities.",
+  "نزّلها": "Download them",
+  "مفيش نت دلوقتي — نزّلها أول ما الشبكة ترجع": "No connection right now — download them when it returns",
+  "رجعت {n} سجل — بس {withLines} فاتورة ببنودها و{withoutLines} من غير بنود. الفواتير دي هتفتح فاضية.": "Restored {n} records — but only {withLines} invoices have their lines and {withoutLines} have none. Those invoices will open empty.",
+  "مدفوعات موردين": "Supplier payments",
+  "نقدية {a} · تحصيل {b} · مصاريف {c} · موردين {e} · تسليم {d}": "Cash {a} · collected {b} · expenses {c} · suppliers {e} · handed over {d}",
+  "الفاتورة محفوظة على الجهاز وتقدر تطبعها وتشاركها دلوقتي.": "The invoice is saved on the phone. You can print and share it now.",
   "\n------------------------\nالرصيد النهائي: {v0} {currency}": "\n------------------------\nFinal Balance: {v0} {currency}",
   "\n------------------------\nالرصيد النهائي: {v0} {side}": "\n------------------------\nFinal balance: {v0} {side}",
   "\n------------------------\nالرصيد النهائي: الرصيد غير متاح": "\n------------------------\nFinal balance: unavailable",
@@ -1655,7 +1650,6 @@
   "كل الصفوف بتتسجل مرة واحدة: يا كله يا ولا صف. لو حصل أي خطأ، مفيش حاجة بتتسجل.": "All rows are recorded in one go: all of them or none. If anything fails, nothing is recorded.",
   "كل العملاء اتزاروا النهارده — ممتاز!": "Every customer was visited today — excellent!",
   "كل العملاء اتزاروا في الفترة دي": "Every customer was visited in this period",
-  "كل الفترات": "All periods",
   "كل الفروع": "All branches",
   "كل الفواتير": "All Invoices",
   "كل الفواتير نزلت على الموبايل — «الكل» بقى من أول يوم.": "Every invoice is on the phone — “All” now starts from day one.",
@@ -2256,5 +2250,13 @@
   "{n} مش بتوصل — السيرفر مش متاح": "{n} aren't reaching the server — the server is unavailable",
   "نوع السند": "Voucher type",
   "(آخر فاتورة شراء)": "(last purchase invoice)",
-  "البنود لسه بتنزل على الجهاز — اللي تحت محسوب من اللي وصل، وممكن يكون ناقص.": "The lines are still downloading to the phone — what's below is counted from what has arrived and may be short."
+  "البنود لسه بتنزل على الجهاز — اللي تحت محسوب من اللي وصل، وممكن يكون ناقص.": "The lines are still downloading to the phone — what's below is counted from what has arrived and may be short.",
+  "التقرير جاهز — انسخه أو نزّله": "The report is ready — copy it or download it",
+  "الجهاز ده مش بيفتح المشاركة ولا النسخ. النص كله تحت — علّمه وانسخه، أو نزّل التقرير PDF.": "This browser opens neither sharing nor copying. The full text is below — select and copy it, or download the report as PDF.",
+  "نسخ التقرير": "Copy report",
+  "تنزيل PDF": "Download PDF",
+  "اتنسخ — الصقه في واتساب أو أي تطبيق": "Copied — paste it into WhatsApp or any app",
+  "النسخ مرفوض من المتصفح — النص متعلّم، اضغط نسخ من لوحة المفاتيح": "The browser refused to copy — the text is selected, press copy on your keyboard",
+  "تعذر تجهيز نص التقرير — بننزّل الـPDF بدلًا منه": "Couldn't prepare the report text — downloading the PDF instead",
+  "اتقفلت نافذة المشاركة — التقرير زي ما هو، تقدر تنزّله PDF أو تبعته واتساب": "The share sheet was closed — the report is unchanged; you can download it as PDF or send it on WhatsApp"
 }

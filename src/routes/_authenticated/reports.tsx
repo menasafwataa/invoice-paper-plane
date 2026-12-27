@@ -7,9 +7,9 @@ import { noteMemorySample } from "@/lib/memory-trim";
 import { totalSideWord } from "@/lib/accounting";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Banknote, ChevronLeft, FileDown, FileText, HandCoins, Hourglass, Landmark, Lock, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
+import { Banknote, ChevronLeft, Copy, FileDown, FileText, HandCoins, Hourglass, Landmark, Lock, MessageCircle, PackageX, Printer, Share2, TrendingDown, TrendingUp, Trophy, Truck, Undo2, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { expensesQuery, invoicesByIdsQuery, invoicesQuery, invoicesWithLinesSinceQuery, partiesQuery, paymentsQuery, productsQuery, settingsQuery, stockQuery, targetsQuery, teamQuery, warehousesQuery } from "@/lib/data";
 import { Money, ProfitMoney, moneyTone, profitTone } from "@/components/app/Money";
@@ -27,7 +27,7 @@ import { rateText, repPerformance, type RepPerformance } from "@/lib/rep-perform
 import { capabilities, roleOf } from "@/lib/permissions";
 import { formatMoney, moneyWithCurrency, currencyOf, formatDate, formatQty, round2, arabicCount } from "@/lib/format";
 import { EMPTY_SETTINGS, type Invoice, type Payment } from "@/lib/types";
-import { logoSrc, openWhatsapp, reportHtml, sharePdf, shareText } from "@/lib/share";
+import { copyToClipboard, logoSrc, openWhatsapp, reportHtml, reportShareAction, sharePdf, shareText } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { ExportXlsx } from "@/components/app/ExportXlsx";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -94,6 +94,9 @@ function ReportsBody() {
   const [reportKind, setReportKind] = useState<"sales" | "purchases">("sales");
   // The report that was copied to the clipboard, shown when the device cannot open a share sheet.
   const [sharePreview, setSharePreview] = useState<string | null>(null);
+  /** النص ده اتنسخ فعلًا؟ الفرق بين «اتنسخ» و«النسخ مرفوض» هو كلام الحوار. */
+  const [shareCopied, setShareCopied] = useState(false);
+  const shareTextRef = useRef<HTMLTextAreaElement | null>(null);
   const win = periodWindow(period);
   // Everything but «الكل» is a chosen window; the report reads the window, not a preset name.
   const range: ReportRange = win ? "custom" : "all";
@@ -416,6 +419,39 @@ function ReportsBody() {
     reportHtml(shopName(settings), periodLabel, figuresOf(), currencyOf(settings), logoSrc(settings.logo_path),
       [settings.phone, settings.address].filter(Boolean).join(" — "),
       [settings.rep_name, settings.rep_phone].filter(Boolean).join(" "));
+
+  /**
+   * **زرار «مشاركة» ما يقفش ساكت** (٢٧ ديسمبر ٢٠٢٦، عيب #١٤: على متصفح مفيهوش `navigator.share` الزرار
+   * ما كانش بيعمل حاجة — لا نافذة ولا توست والحافظة فاضية).
+   *
+   * المسار بقى واحد ومفهوم: مشاركة نظام لو موجودة، وإلا نسخ، وإلا الحوار بيفتح بالنص نفسه مع «نسخ»
+   * و«تنزيل PDF». ولو بناء النص نفسه وقع (حاجة في البيانات)، الشاشة بتنزّل PDF وتقول إن ده اللي حصل —
+   * مش تسكت.
+   */
+  const shareReport = async () => {
+    let body: string;
+    try {
+      body = text();
+    } catch {
+      toast.error(t("تعذر تجهيز نص التقرير — بننزّل الـPDF بدلًا منه"));
+      await pdf();
+      return;
+    }
+    let result: Awaited<ReturnType<typeof shareText>>;
+    try {
+      result = await shareText(body);
+    } catch {
+      result = "failed";
+    }
+    const action = reportShareAction(result);
+    if (action === "shared") return;
+    if (action === "cancelled") {
+      toast.info(t("اتقفلت نافذة المشاركة — التقرير زي ما هو، تقدر تنزّله PDF أو تبعته واتساب"));
+      return;
+    }
+    setShareCopied(result === "copied");
+    setSharePreview(body);
+  };
 
   const pdf = async () => {
     try {
@@ -773,33 +809,53 @@ function ReportsBody() {
         <Button variant="whatsapp" className="flex-1" onClick={() => openWhatsapp(text())}>
           <MessageCircle />  {t("إرسال واتساب")}
         </Button>
-        <Button
-          variant="info"
-          className="flex-1"
-          onClick={async () => {
-            const r = await shareText(text());
-            // Copied is not shared: say which one happened and show what is on the clipboard.
-            if (r === "copied") setSharePreview(text());
-            else if (r === "failed") toast.error(t("الجهاز ده مش بيفتح المشاركة ولا النسخ — علّم التقرير من الشاشة وانسخه بنفسك"));
-          }}
-        >
-          <Share2 />  {t("مشاركة")}
+        <Button variant="info" className="flex-1" onClick={() => void shareReport()}>
+          <Share2 /> {t("مشاركة")}
         </Button>
       </div>
       <Dialog open={!!sharePreview} onOpenChange={(o) => !o && setSharePreview(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("اتنسخ التقرير")}</DialogTitle>
+            <DialogTitle>{t("التقرير جاهز — انسخه أو نزّله")}</DialogTitle>
           </DialogHeader>
           <p className="text-xs leading-relaxed text-muted-foreground">
-            {t("الجهاز ده مش بيفتح نافذة المشاركة، فالتقرير اتنسخ بالكامل — الصقه في واتساب أو أي تطبيق.")}
+            {shareCopied
+              ? t(
+                  "الجهاز ده مش بيفتح نافذة المشاركة، فالتقرير اتنسخ بالكامل — الصقه في واتساب أو أي تطبيق.",
+                )
+              : t(
+                  "الجهاز ده مش بيفتح المشاركة ولا النسخ. النص كله تحت — علّمه وانسخه، أو نزّل التقرير PDF.",
+                )}
           </p>
           <textarea
+            ref={shareTextRef}
             readOnly
             value={sharePreview ?? ""}
             aria-label={t("التقرير المنسوخ")}
+            onFocus={(e) => e.currentTarget.select()}
             className="h-64 w-full rounded-xl border border-border bg-muted p-2 text-xs leading-relaxed"
           />
+          {/* بديل مضمون على أي متصفح: نسخ تاني (بالطريق القديم لو Clipboard API مش موجودة) وتنزيل PDF. */}
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              className="flex-1"
+              onClick={async () => {
+                const ok = await copyToClipboard(sharePreview ?? "");
+                if (ok) toast.success(t("اتنسخ — الصقه في واتساب أو أي تطبيق"));
+                else {
+                  shareTextRef.current?.focus();
+                  shareTextRef.current?.select();
+                  toast.error(t("النسخ مرفوض من المتصفح — النص متعلّم، اضغط نسخ من لوحة المفاتيح"));
+                }
+              }}
+            >
+              <Copy className="size-4" /> {t("نسخ التقرير")}
+            </Button>
+            <Button variant="outline" className="flex-1" onClick={() => void pdf()}>
+              <FileDown className="size-4" /> {t("تنزيل PDF")}
+            </Button>
+          </div>
           <Button onClick={() => setSharePreview(null)}>{t("تمام")}</Button>
         </DialogContent>
       </Dialog>
