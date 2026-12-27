@@ -643,6 +643,7 @@ export type DbRequest =
   | { kind: "salesDaySplit"; day: string }
   | { kind: "salesMonthSplit"; month: string }
   | { kind: "countKept" }
+  | { kind: "paymentRow"; id: string }
   | { kind: "rebuild"; snapshot: SnapshotForDb };
 
 export type DbResponse =
@@ -726,6 +727,16 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
         return { ok: true, value: salesMonthSplitSql(db, req.month) };
       case "countKept":
         return { ok: true, value: countKeptInvoices(db) };
+      case "paymentRow": {
+        const st = db.prepare("SELECT payload FROM payments WHERE id = ?");
+        try {
+          st.bind([req.id] as never);
+          if (!st.step()) return { ok: true, value: null };
+          return { ok: true, value: JSON.parse(String(st.get()[0])) };
+        } finally {
+          st.free();
+        }
+      }
       default:
         return { ok: false, error: "unknown request" };
     }

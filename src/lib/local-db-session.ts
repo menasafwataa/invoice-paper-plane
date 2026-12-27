@@ -212,13 +212,6 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
    * على الجهاز موجود في الذاكرة (بـ`withPendingRows`) ومش في القاعدة. الرقم لازم يبقى واحد، فبنرجع
    * للذاكرة لحد ما الطابور يفضى — والقاعدة بتبقى هي المصدر بعد كده.
    */
-  try {
-    const { readQueue } = await import("./offline-queue");
-    const { readWrites } = await import("./write-queue");
-    if (readQueue(userId).length > 0 || readWrites(userId).length > 0) return null;
-  } catch {
-    return null;
-  }
   const client = current.client;
   await current.writes.catch(() => undefined);
   try {
@@ -226,7 +219,126 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
     if (rows.length === 0) return null;
     const map = new Map<string, number>();
     for (const row of rows) map.set(row.key, Number(row.balance) || 0);
+    /**
+     * **الطابور فوق أرصدة القاعدة — للأطراف اللي الطابور لمسها بس** (٢٨ ديسمبر ٢٠٢٦).
+     *
+     * كان: أي عنصر في الطابور ⇒ `null` ⇒ الشاشة ترجع تحمّل **كل** الفواتير والسندات في الرام
+     * (~٣٠ ميجا على مخزن مينا). وده كان بيخلّي الرقمين المختلفين لنفس المورد يعيشوا: الكارت من
+     * المستندات والكشف من الطابور.
+     *
+     * والقاعدة اللي بنمشي عليها: الكتابة على المخزن بتوصل القاعدة **وقت الكتابة** (`applyDbWrite`)،
+     * فاللي في القاعدة أصلاً ما بيتحسبش تاني. اللي ناقص من القاعدة هو بس:
+     * - سند/فاتورة لسه في الطابور ومعرّفه **مش موجود** في القاعدة ⇒ نضيف أثره.
+     * - `payment_update` (باتش) ⇒ نضيف الفرق بين القديم والجديد، والصف القديم بنقراه من القاعدة.
+     * - `payment_delete` ⇒ نشيل أثر الصف الموجود.
+     * وأي حالة مش واضحة (طرف جديد برصيد افتتاحي، صف مش موجود، عنصر مش مفهوم) ⇒ `null` والرجوع
+     * للطريقة القديمة. رقم غلط أسوأ من رقم بطيء.
+     */
+    const overlay = await queueOverlay(client, userId);
+    if (overlay === null) return null;
+    for (const [key, delta] of overlay) map.set(key, (map.get(key) ?? 0) + delta);
     return map;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * أثر الطابور على الأرصدة، محسوب بالفرق بس (مفيش إعادة حساب كاملة).
+ * `null` = الحالة مش واضحة ⇒ الشاشة ترجع للطريقة القديمة.
+ */
+async function queueOverlay(
+  client: LocalDbClient,
+  userId: string,
+): Promise<Map<string, number> | null> {
+  try {
+    const { readQueue } = await import("./offline-queue");
+    const { readWrites } = await import("./write-queue");
+    const queued = readQueue(userId) ?? [];
+    const writes = readWrites(userId) ?? [];
+    if (queued.length === 0 && writes.length === 0) return new Map();
+
+    // طرف جديد برصيد افتتاحي في الطابور: مش بنعرف نحسبه بالفرق ⇒ الطريقة القديمة.
+    for (const w of writes) {
+      if (w?.op !== "party") continue;
+      const opening = Number((w.args as { payload?: { opening_balance?: number } })?.payload?.opening_balance) || 0;
+      if (opening !== 0) return null;
+    }
+
+    const [{ readAll }, { invoiceEffect, voucherEffect }, { canonicalPartyMap, canonicalPartyKey, partySideOf }] =
+      await Promise.all([import("./read-all"), import("./accounting"), import("./balance-keys")]);
+    const parties = (await readAll("parties").catch(() => [])) as Array<{ id?: string; party_type?: string | null }>;
+    const canonical = canonicalPartyMap(parties as never);
+    const keyOf = (partyId: string | null | undefined, side: string) => {
+      const key = canonicalPartyKey(canonical, partyId ?? null);
+      return key ? `${side}:${key}` : null;
+    };
+
+    const out = new Map<string, number>();
+    const add = (key: string | null, delta: number) => {
+      if (!key || !Number.isFinite(delta) || delta === 0) return;
+      out.set(key, (out.get(key) ?? 0) + delta);
+    };
+
+    // ١) السندات اللي لسه في الطابور ومش في القاعدة.
+    const payIds = writes.filter((w) => w?.op === "payment").map((w) => String((w.args as { id?: string })?.id ?? "")).filter(Boolean);
+    if (payIds.length > 0) {
+      const missing = (await client.request<string[]>({ kind: "missingPayments", ids: payIds })) ?? [];
+      const wanted = new Set(missing);
+      for (const w of writes) {
+        if (w?.op !== "payment") continue;
+        const args = w.args as { id?: string; party_id?: string | null; party_type?: string; amount?: number; direction?: string | null };
+        if (!wanted.has(String(args.id ?? ""))) continue;
+        const side = args.party_type === "supplier" ? "supplier" : "customer";
+        add(keyOf(args.party_id ?? null, side), voucherEffect(args.party_type as never, args.direction as never, Number(args.amount) || 0));
+      }
+    }
+
+    // ٢) الفواتير اللي لسه في الطابور ومش في القاعدة.
+    const queuedIds = queued.map((q) => String((q.invoice as { id?: string })?.id ?? q.localId ?? "")).filter(Boolean);
+    if (queuedIds.length > 0) {
+      const missing = (await client.request<string[]>({ kind: "missingInvoices", ids: queuedIds })) ?? [];
+      const wanted = new Set(missing);
+      for (const q of queued) {
+        const inv = q.invoice as { id?: string; party_id?: string | null; party_type?: string } | undefined;
+        const id = String(inv?.id ?? q.localId ?? "");
+        if (!wanted.has(id)) continue;
+        const effect = invoiceEffect(inv as never);
+        if (!effect) continue;
+        add(keyOf((inv as { party_id?: string | null }).party_id ?? null, effect.side), effect.amount);
+      }
+    }
+
+    // ٣) تعديل/حذف سند موجود في القاعدة: الفرق بين الجديد والقديم.
+    for (const w of writes) {
+      if (w?.op !== "payment_update" && w?.op !== "payment_delete") continue;
+      const args = w.args as { id?: string; patch?: { amount?: number; direction?: string | null; party_type?: string } };
+      const id = String(args.id ?? "");
+      if (!id) return null;
+      const stored = (await client.request<Record<string, unknown> | null>({ kind: "paymentRow", id })) ?? null;
+      if (!stored) return null; // مش في القاعدة ولا نعرف نحسبه ⇒ الطريقة القديمة
+      const partyType = String(stored["party_type"] ?? "");
+      const side = partyType === "supplier" ? "supplier" : "customer";
+      const key = keyOf((stored["party_id"] as string | null) ?? null, side);
+      const before = voucherEffect(partyType as never, (stored["direction"] as never) ?? null, Number(stored["amount"]) || 0);
+      if (w.op === "payment_delete") {
+        add(key, -before);
+        continue;
+      }
+      const patch = args.patch ?? {};
+      const direction = (patch.direction !== undefined ? patch.direction : stored["direction"]) as
+        | "in"
+        | "out"
+        | null
+        | undefined;
+      const after = voucherEffect(
+        (patch.party_type ?? partyType) as never,
+        direction ?? null,
+        patch.amount !== undefined ? Number(patch.amount) || 0 : Number(stored["amount"]) || 0,
+      );
+      add(key, after - before);
+    }
+    return out;
   } catch {
     return null;
   }
