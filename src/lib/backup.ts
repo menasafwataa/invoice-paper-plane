@@ -365,6 +365,14 @@ async function savedRowsRaw(key: string, uid: string | undefined): Promise<unkno
   return Array.isArray(rows) ? rows : rows && typeof rows === "object" ? [rows] : undefined;
 }
 
+/** آخر اسم مفتاح نجحت بيه قراءة الإعدادات — بيتسجل في `_meta` عشان القياس. */
+let settingsSourceName: string | null = null;
+
+/** الاسم اللي نجحت بيه قراءة الإعدادات في آخر نسخة — للقياس والتقرير، مش سر. */
+export function settingsKeyUsed(): string | null {
+  return settingsSourceName;
+}
+
 async function deviceRows(table: string): Promise<unknown[] | undefined> {
   /**
    * **مفتاح الجهاز لازم** (٢٣ ديسمبر ٢٠٢٦، ٣٠٢): `readOfflineEntry` من غير معرّف المستخدم بتقرا نطاق
@@ -463,9 +471,25 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
      * فترجع فاضي → `missing: ["app_settings"]` → `complete: false` → **النسخة التلقائية ما بتحفظش
      * ملف خالص**. القياس الحيّ: الصف موجود بـ١٦ حقل والإعدادات محفوظة، والنسخة تقول «ناقصة».
      */
-    const saved = await readOfflineEntryAnyName<unknown>(settingsEntryName(activeCompanyId()), uid).catch(() => undefined);
-    const rows = Array.isArray(saved) ? saved : saved && typeof saved === "object" ? [saved] : undefined;
-    return rows && rows.length ? rows : undefined;
+    /**
+     * **كل الأسماء المحتملة، واحد ورا التاني** (٢٧ ديسمبر ٢٠٢٦، شاشة التحقق: «ناقص خالص: الإعدادات»
+     * مع إن الإعدادات محفوظة). الاسم بيتحسب من `activeCompanyId()`، ولو الشركة مش معلومة وقت التصدير
+     * الاسم يطلع `settings:none` والصف محفوظ باسم شركة تانية ⇒ النسخة تقول ناقص وهي موجودة.
+     * الترتيب: شركة الجلسة، ثم `none`، ثم الاسم المجرّد.
+     */
+    const names = [settingsEntryName(activeCompanyId()), settingsEntryName(null), "settings"].filter(
+      (n, i, all) => !!n && all.indexOf(n) === i,
+    );
+    for (const name of names) {
+      const saved = await readOfflineEntryAnyName<unknown>(name, uid).catch(() => undefined);
+      const rows = Array.isArray(saved) ? saved : saved && typeof saved === "object" ? [saved] : undefined;
+      if (rows && rows.length) {
+        // الاسم اللي نجح بيتسجل مع النسخة: القياس الجاي يقول أي مفتاح هو الصح بدل التخمين.
+        settingsSourceName = name;
+        return rows;
+      }
+    }
+    return undefined;
   }
   const key = DEVICE_COPIES[table];
   if (!key) return undefined;
