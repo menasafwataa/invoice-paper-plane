@@ -883,9 +883,19 @@ export const StockRow = memo(function StockRow({
             <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">
-                  <Link to="/product-movement" search={{ id: p.id }} className="underline-offset-4 hover:underline">
-                    {p.name}
-                  </Link>
+                  {/*
+                    **وقت الجرد الاسم نفسه ما يوديش على حركة الصنف** (٢٧ ديسمبر ٢٠٢٦، بند ٣ عند مينا:
+                    «الجرد بيدخلني على حركة الصنف»). الصف بقى مش لينك من ٢١ ديسمبر، لكن الاسم فضل لينك
+                    كبير جوه خانة العدّ — والدوسة عليه وسط الجرد بتطلع من الشاشة وتضيّع العدّ. أثناء
+                    الجرد الاسم نصّ عادي؛ حركة الصنف تتفتح من الشاشة العادية.
+                  */}
+                  {stocktake ? (
+                    <span>{p.name}</span>
+                  ) : (
+                    <Link to="/product-movement" search={{ id: p.id }} className="underline-offset-4 hover:underline">
+                      {p.name}
+                    </Link>
+                  )}
                   {isNegativeStock(p) && (
                     <span className="ms-1.5 rounded-md bg-destructive-soft px-1.5 py-0.5 text-[10px] font-bold text-destructive-deep">
                       {t("مخزون سالب")}

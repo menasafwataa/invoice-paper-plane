@@ -28,6 +28,19 @@ describe("شاشة الجرد: الصف مش لينك", () => {
     expect(src.includes("<Link\n              key={p.id}")).toBe(false);
   });
 
+  /**
+   * **وقت الجرد الاسم نفسه مش لينك** (٢٧ ديسمبر ٢٠٢٦، بند ٣ لسه بيحصل عند مينا). الصف بقى `<div>`
+   * من ٢١ ديسمبر، لكن الاسم فضل لينك كبير جوه خانة العدّ — دوسة عليه وسط الجرد بتطلع من الشاشة.
+   */
+  it("وقت الجرد اسم الصنف نصّ عادي، مش لينك", () => {
+    expect(src).toContain("{stocktake ? (");
+    expect(src).toContain("<span>{p.name}</span>");
+    const gateAt = src.indexOf("{stocktake ? (");
+    const linkAt = src.indexOf('<Link to="/product-movement"');
+    expect(gateAt).toBeGreaterThan(-1);
+    expect(linkAt).toBeGreaterThan(gateAt);
+  });
+
   it("خانة العدّ ما بتعملش تنقّل", () => {
     const boxAt = src.indexOf('placeholder={t("العدّ")}');
     expect(boxAt).toBeGreaterThan(-1);
