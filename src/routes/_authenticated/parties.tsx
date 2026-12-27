@@ -213,7 +213,13 @@ function PartiesBody() {
   const invoicesNotLoaded = useNotLoaded("invoices");
   const paymentsNotLoaded = useNotLoaded("payments");
   const kindNotLoaded = useNotLoaded(kind);
-  const balancesMissing = invoicesNotLoaded || paymentsNotLoaded || kindNotLoaded;
+  /**
+   * **الوضع المحلي مالوش سيرفر يستنى** (٢٧ ديسمبر ٢٠٢٧، مينا: «كل صف الرصيد غير متاح»): العلامة دي
+   * بتتنضّف بس من مسارات التنزيل من السيرفر (`offline-cache.ts:1282/1295/3093/3183/3224`)، وفي
+   * الوضع المحلي مفيش تنزيل أصلًا — فالعلم بيفضل مرفوع للأبد، وكل رصيد يطلع «غير متاح» **والرقم
+   * موجود على الجهاز**. في الوضع المحلي الاكتمال = مستندات الجهاز، مش علامة السيرفر.
+   */
+  const balancesMissing = !isLocalOnly() && (invoicesNotLoaded || paymentsNotLoaded || kindNotLoaded);
   // القوائم دي فضلت للترتيب بـ«الأحدث حركة» بس — الأرصدة نفسها مبقتش بتتحسب منها.
   const allInvoices = useInvoicesWithPending();
   const allPayments = usePaymentsWithPending();

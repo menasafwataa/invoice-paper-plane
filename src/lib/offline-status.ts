@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { isLocalOnly } from "./local-only";
 import {
   isNotLoaded,
   lastLiveAtSnapshot,
@@ -20,7 +21,17 @@ export function useNotLoaded(key: string): boolean {
   // بيستخدم رقم نسخة (`notLoadedVersionSnapshot`) — فالسيرفر بيرسم `false` (الموديول فاضي) والمتصفح
   // بيرسم `true` (المخزن اتقرا من الجهاز) قبل ما React يعرف إن فيه فرق ⇒ «Hydration failed» في كل
   // صفحة فيها قايمة لسه ما نزلتش. الـsnapshot بقى هو القيمة نفسها، ولسيرفر ثابت `false`.
-  return useSyncExternalStore(subscribeNotLoaded, () => isNotLoaded(key), () => false);
+  /**
+   * **بوابات السيرفر في الوضع المحلي** (٢٧ ديسمبر ٢٠٢٦، الوالد: «كل واحدة فيهم قافلة شاشة على حاجة
+   * مش هتيجي أبدًا — دي بقايا الترحيل المحلي»).
+   *
+   * `isNotLoaded` بتتنضّف بس من مسارات التنزيل من السيرفر (`offline-cache.ts:1282/1295/3093/3183/3224`)،
+   * وفي الوضع المحلي مفيش تنزيل أصلًا: العلم يفضل مرفوع للأبد، فالشاشة تقول «غير متاح» والرقم محسوب
+   * على الجهاز. في الوضع المحلي مصدر الحقيقة هو الجهاز، فمفيش «ما نزلتش».
+   *
+   * بره الوضع المحلي السلوك زي ما هو بالحرف.
+   */
+  return useSyncExternalStore(subscribeNotLoaded, () => !isLocalOnly() && isNotLoaded(key), () => false);
 }
 
 const NO_COPIES: ServedCopy[] = [];
