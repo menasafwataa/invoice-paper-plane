@@ -6,6 +6,7 @@ import { markLocalDbBlocked } from "./local-db-flags";
 import { readDeviceSnapshot } from "./local-db-migrate";
 import type { SnapshotForDb } from "./local-db";
 import type { Invoice } from "./types";
+import { paymentDeleteDelta, paymentUpdateDelta } from "./balance-overlay";
 
 /**
  * **قاعدة الجهاز للجلسة الواحدة** (٢٠ ديسمبر ٢٠٢٦): كل شاشة هتقرا من القاعدة بتشترك في نفس البناء —
@@ -373,23 +374,12 @@ async function queueOverlay(
       const partyType = String(stored["party_type"] ?? "");
       const side = partyType === "supplier" ? "supplier" : "customer";
       const key = keyOf((stored["party_id"] as string | null) ?? null, side);
-      const before = voucherEffect(partyType as never, (stored["direction"] as never) ?? null, Number(stored["amount"]) || 0);
-      if (w.op === "payment_delete") {
-        add(key, -before);
-        continue;
-      }
-      const patch = args.patch ?? {};
-      const direction = (patch.direction !== undefined ? patch.direction : stored["direction"]) as
-        | "in"
-        | "out"
-        | null
-        | undefined;
-      const after = voucherEffect(
-        (patch.party_type ?? partyType) as never,
-        direction ?? null,
-        patch.amount !== undefined ? Number(patch.amount) || 0 : Number(stored["amount"]) || 0,
-      );
-      add(key, after - before);
+      // **الفرق، مش الجمع** — شوف `balance-overlay.ts`: نفس الحساب في دالة واحدة قابلة للتست.
+      const delta =
+        w.op === "payment_delete"
+          ? paymentDeleteDelta(stored as never)
+          : paymentUpdateDelta(stored as never, (args.patch ?? {}) as never);
+      add(key, delta);
     }
     return out;
   } catch {
