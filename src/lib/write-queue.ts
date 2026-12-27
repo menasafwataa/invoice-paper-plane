@@ -201,7 +201,7 @@ export function writeRetryDelayMs(attempts: number): number {
   return Math.min(WRITE_RETRY_BASE_MS * 2 ** (n - 1), WRITE_RETRY_MAX_MS);
 }
 
-function stampBranch(): { branchId?: string; companyId?: string } {
+export function stampBranch(): { branchId?: string; companyId?: string } {
   /**
    * **مفيش حركة تتسجل بلا فرع** (٢٦ ديسمبر ٢٠٢٦، بيانات مينا: ٤ فواتير و١٤ سند `branch_id = null`،
    * كلها من ٢٠ ديسمبر). `activeBranchId()` بتقرا الفرع من نطاق الجلسة؛ لو النطاق ضاع (استرجاع، تبديل
@@ -218,6 +218,29 @@ function stampBranch(): { branchId?: string; companyId?: string } {
       b = (list.find((x) => x.is_default) ?? list[0])?.id ?? null;
     } catch {
       b = null;
+    }
+  }
+  /**
+   * **احتياطي تالت: الفرع اللي على مستندات الجهاز** (٢٧ ديسمبر ٢٠٢٦، نسخة مينا الاحتياطية: كل
+   * مستندات ٢٦ ديسمبر `branch_id: null` بينما مستندات ٢٤ ديسمبر على فرع «ايس جولد»، والتقرير طلع
+   * أصفار و«الفرع الحالي مش معروف»).
+   *
+   * الأول والثاني بيتقروا من نطاق الجلسة ومن نسخة الفروع — والاتنين ممكن يفضلوا فاضيين على جهاز
+   * النطاق بتاعه ضاع. المستندات نفسها على الجهاز شايلة الفرع، فهي الدليل الأخير: آخر صف في الطابور
+   * فيه فرع غير فاضي. مينا شغال بفرع واحد، فده فرعه مش تخمين.
+   */
+  if (!b) {
+    try {
+      const rows = readWrites(storedUserId() ?? "");
+      for (let i = rows.length - 1; i >= 0; i -= 1) {
+        const id = (rows[i] as { branchId?: string | null }).branchId;
+        if (id) {
+          b = id;
+          break;
+        }
+      }
+    } catch {
+      /* مفيش طابور مقروء: المستند يفضل بلا فرع، والشاشة بتقول إن الفرع مش معروف */
     }
   }
   // **الشركة بتتسجل مع الحركة**: السيرفر بياخد الشركة من الجلسة وقت الإرسال، فحركة اتعملت في
