@@ -199,6 +199,9 @@ function openDb(): Promise<IDBDatabase | null> {
  */
 export const LOCAL_READ_MS = 2500;
 
+/** صفوف كل دفعة في القراءة من `entries` — معاملة صغيرة تقفل بسرعة، والرسم بياخد فرصته بينها. */
+const READ_BATCH_ROWS = 400;
+
 function boundedRead<T>(work: Promise<T>, fallback: T, what: string): Promise<T> {
   return new Promise<T>((resolve) => {
     const timer = setTimeout(() => {
@@ -472,33 +475,45 @@ async function anyScopeInvoiceDocs(userId: string): Promise<Array<Record<string,
   if (!db) return [];
   const base = `ocache-v2:u:${userId}:`;
   const out: Array<Record<string, unknown>> = [];
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(DB_ENTRIES, "readonly");
-      const req = tx.objectStore(DB_ENTRIES).openCursor(IDBKeyRange.bound(base, `${base}\uffff`));
-      const YIELD_EVERY = 150;
-      let seen = 0;
-      req.onsuccess = () => {
-        const cursor = req.result;
-        if (!cursor) return;
-        if (String(cursor.key).includes("|invoice:")) {
-          const value = cursor.value as { data?: Record<string, unknown> };
-          const row = (value?.data ?? value) as Record<string, unknown>;
-          if (row && typeof row === "object") out.push(row);
+  /**
+   * **نفس إصلاح `readEntriesWithPrefix`** (٢٧ ديسمبر ٢٠٢٦): ممنوع `setTimeout` جوه دورة cursor —
+   * المعاملة بتقفل والـ`continue` بيرمي، والقراءة ما بترجعش.
+   */
+  const end = `${base}\uffff`;
+  let after: string | null = null;
+  for (let guard = 0; guard < 5000; guard += 1) {
+    const range = after
+      ? IDBKeyRange.bound(after, end, true, false)
+      : IDBKeyRange.bound(base, end, false, false);
+    const batch = await boundedRead(
+      new Promise<{ keys: IDBValidKey[]; values: unknown[] }>((resolve) => {
+        try {
+          const tx = db.transaction(DB_ENTRIES, "readonly");
+          const store = tx.objectStore(DB_ENTRIES);
+          const keyReq = store.getAllKeys(range, READ_BATCH_ROWS);
+          const valReq = store.getAll(range, READ_BATCH_ROWS);
+          tx.oncomplete = () =>
+            resolve({ keys: (keyReq.result ?? []) as IDBValidKey[], values: (valReq.result ?? []) as unknown[] });
+          tx.onerror = () => resolve({ keys: [], values: [] });
+          tx.onabort = () => resolve({ keys: [], values: [] });
+        } catch {
+          resolve({ keys: [], values: [] });
         }
-        seen += 1;
-        // نفس السبب: من غير ما نسيب الـmain thread، الرسم بيتأخر لحد ما المسح يخلص.
-        if (seen % YIELD_EVERY === 0) setTimeout(() => cursor.continue(), 0);
-        else cursor.continue();
-      };
-      req.onerror = () => resolve();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
+      }),
+      { keys: [], values: [] },
+      "documents-any-scope",
+    );
+    if (batch.values.length === 0) break;
+    batch.values.forEach((value, i) => {
+      if (!String(batch.keys[i] ?? "").includes("|invoice:")) return;
+      const row = ((value as { data?: Record<string, unknown> })?.data ?? value) as Record<string, unknown>;
+      if (row && typeof row === "object") out.push(row);
+    });
+    const lastKey = batch.keys[batch.keys.length - 1];
+    if (lastKey === undefined || batch.values.length < READ_BATCH_ROWS) break;
+    after = String(lastKey);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
   return out;
 }
 
@@ -557,34 +572,54 @@ export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix:
   const out: T[] = [];
   if (!db) return out;
   const full = entryPrefix(userId) + prefix;
-  await new Promise<void>((resolve) => {
-    try {
-      const tx = db.transaction(DB_ENTRIES, "readonly");
-      const req = tx.objectStore(DB_ENTRIES).openCursor(IDBKeyRange.bound(full, `${full}\uffff`));
-      /**
-       * **القراءة بتقسّم نفسها** (٢٧ ديسمبر ٢٠٢٦، بروفايل CDP على دامب مينا): ١٠٬٨٠٥ صف مستند
-       * (≈٤٢ ميجا) كانوا بيتقروا في سلسلة ردود متلاحقة من غير أي فرصة للرسم — `first-paint` عند
-       * ٨٤ مللي و`first-contentful-paint` عند ٢٣٤٤. كل `YIELD_EVERY` صف بنسيب الـmain thread يرسم.
-       */
-      const YIELD_EVERY = 150;
-      let seen = 0;
-      req.onsuccess = () => {
-        const cursor = req.result;
-        if (!cursor) return;
-        const entry = cursor.value as OfflineEntry;
-        if (entry && entry.data !== undefined) out.push(entry.data as T);
-        seen += 1;
-        if (seen % YIELD_EVERY === 0) setTimeout(() => cursor.continue(), 0);
-        else cursor.continue();
-      };
-      req.onerror = () => resolve();
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => resolve();
-      tx.onabort = () => resolve();
-    } catch {
-      resolve();
+  /**
+   * **دفعات بمعاملات صغيرة، مش cursor بـsetTimeout** (٢٧ ديسمبر ٢٠٢٦ — السبب الجذري للودر الأبدي).
+   *
+   * القراءة كانت بتمشي cursor، وكل ١٥٠ صف بتعمل `setTimeout(() => cursor.continue(), 0)` عشان
+   * تسيب الـmain thread يرسم. الـsetTimeout بيخرج من الميكروتاسك، فمعاملة IndexedDB بتقفل
+   * (auto-commit) قبل `cursor.continue()` — والنداء بيرمي
+   * `TransactionInactiveError: The transaction has finished`، والـpromise ما بتتحلّش، فالشاشة
+   * تفضل على «بيجيب الفواتير...» للأبد. على جهاز فيه ١٠٬٨٠٥ مستند دي ٧٢ قفزة، وعلى جهاز فاضي
+   * صفر — فما ظهرش في أي تست (مقيس في الهارنس على مخزن حقيقي).
+   *
+   * دلوقتي: كل دفعة في معاملة لوحدها بـ`getAll(range, count)`، والوقفة بين الدفعات **بعد** ما
+   * المعاملة تخلص — فالرسم بياخد فرصته ومفيش `continue` بعد نهاية معاملة.
+   */
+  const end = `${full}\uffff`;
+  let after: string | null = null;
+  for (let guard = 0; guard < 5000; guard += 1) {
+    const range = after
+      ? IDBKeyRange.bound(after, end, true, false)
+      : IDBKeyRange.bound(full, end, false, false);
+    const batch = await boundedRead(
+      new Promise<{ keys: IDBValidKey[]; values: unknown[] }>((resolve) => {
+        try {
+          const tx = db.transaction(DB_ENTRIES, "readonly");
+          const store = tx.objectStore(DB_ENTRIES);
+          const keyReq = store.getAllKeys(range, READ_BATCH_ROWS);
+          const valReq = store.getAll(range, READ_BATCH_ROWS);
+          tx.oncomplete = () =>
+            resolve({ keys: (keyReq.result ?? []) as IDBValidKey[], values: (valReq.result ?? []) as unknown[] });
+          tx.onerror = () => resolve({ keys: [], values: [] });
+          tx.onabort = () => resolve({ keys: [], values: [] });
+        } catch {
+          resolve({ keys: [], values: [] });
+        }
+      }),
+      { keys: [], values: [] },
+      "documents",
+    );
+    if (batch.values.length === 0) break;
+    for (const value of batch.values) {
+      const entry = value as OfflineEntry;
+      if (entry && entry.data !== undefined) out.push(entry.data as T);
     }
-  });
+    const lastKey = batch.keys[batch.keys.length - 1];
+    if (lastKey === undefined || batch.values.length < READ_BATCH_ROWS) break;
+    after = String(lastKey);
+    // بعد ما المعاملة خلصت: الرسم بياخد فرصته قبل الدفعة اللي بعدها.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
   return out;
 }
 
