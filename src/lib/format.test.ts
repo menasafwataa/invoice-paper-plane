@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { formatDate, formatDateLong, formatDayKey, formatDateTime, formatTime, formatMoney, isRealDay, moneyWithCurrency, parseNumber, round2 } from "./format";
+import { arabicCount, formatDate, formatDateLong, formatDayKey, formatDateTime, formatTime, formatMoney, isRealDay, moneyWithCurrency, parseNumber, round2 } from "./format";
 import { buildReport } from "./accounting";
 
 describe("parseNumber", () => {
@@ -240,5 +240,48 @@ describe("a day that exists", () => {
     expect(isRealDay("2026-13-45")).toBe(false);
     expect(isRealDay("2026-12-18T10:00:00Z")).toBe(false);
     expect(isRealDay("")).toBe(false);
+  });
+});
+
+/**
+ * **«2 فاتورتين بيع»** (٢٧ ديسمبر ٢٠٢٦، مراجعة بناء ٧: الصياغة كانت غلط في ملخص الفواتير).
+ *
+ * المثنّى في العربي هو الاتنين، فما بيتكتبش قبله رقم. والجمع بيتحكم بآخر رقمين: ٣–١٠ جمع كثرة،
+ * والباقي مفرد (١١ فاتورة، ١٠٠ فاتورة، ١٠٣ فواتير).
+ */
+describe("عدد بالعربي", () => {
+  const count = (n: number) => arabicCount(n, "فاتورة", "فاتورتين", "فواتير");
+
+  it("الاتنين بتيجي مثنّى من غير رقم قبلها", () => {
+    expect(count(2)).toBe("فاتورتين");
+  });
+
+  it("الواحد والكتر من عشرة بالمفرد", () => {
+    expect(count(1)).toBe("1 فاتورة");
+    expect(count(11)).toBe("11 فاتورة");
+    expect(count(99)).toBe("99 فاتورة");
+  });
+
+  it("من تلاتة لعشرة بجمع الكثرة", () => {
+    expect(count(3)).toBe("3 فواتير");
+    expect(count(10)).toBe("10 فواتير");
+  });
+
+  it("المية والمية وتلاتة بيتبعوا آخر رقمين", () => {
+    expect(count(100)).toBe("100 فاتورة");
+    expect(count(103)).toBe("103 فواتير");
+    expect(count(102)).toBe("102 فاتورة");
+  });
+
+  it("السالب بيتحسب بقيمته المطلقة، والصفر مفرد", () => {
+    expect(count(-2)).toBe("فاتورتين");
+    expect(count(0)).toBe("0 فاتورة");
+  });
+
+  it("بينفع مع كلمات تانية بنفس القاعدة", () => {
+    const docs = (n: number) => arabicCount(n, "مستند", "مستندين", "مستندات");
+    expect(docs(2)).toBe("مستندين");
+    expect(docs(4)).toBe("4 مستندات");
+    expect(docs(12)).toBe("12 مستند");
   });
 });

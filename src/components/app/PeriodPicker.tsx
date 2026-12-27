@@ -15,7 +15,7 @@ export interface PeriodState {
   month: string;
 }
 
-const KINDS: Array<[PeriodKind, string]> = [
+export const PERIOD_KINDS: Array<[PeriodKind, string]> = [
   ["day", "يوم"],
   ["week", "أسبوع"],
   ["month", "شهر"],
@@ -75,18 +75,33 @@ export function periodLabel(p: PeriodState): string {
  * It shows the period it currently covers, in Arabic, above its own inputs.
  */
 export function PeriodPicker({ value, onChange }: { value: PeriodState; onChange: (p: PeriodState) => void }) {
-  const today = todayKey();
-  const win = periodWindow(value);
   const set = (patch: Partial<PeriodState>) => onChange({ ...value, ...patch });
   return (
     <>
       <div className="flex gap-1.5">
-        {KINDS.map(([k, l]) => (
+        {PERIOD_KINDS.map(([k, l]) => (
           <Button key={k} size="chip" variant={value.kind === k ? "chipActive" : "chip"} className="flex-1" onClick={() => set({ kind: k })}>
             {t(l)}
           </Button>
         ))}
       </div>
+      <PeriodDetail value={value} onChange={onChange} />
+    </>
+  );
+}
+
+/**
+ * تفاصيل الفترة وحدها (الشهر/اليوم/الفترة والتواريخ) من غير صف الاختيارات.
+ *
+ * الشاشات اللي بتختار نوع الفترة من قايمة واحدة (زي «السندات» بعد ما صفوف الفلاتر اتوحّدت — ٢٧
+ * ديسمبر ٢٠٢٦) بتستخدم الجزء ده تحت الصف، فما بيتكررش صف الاختيارات مرتين.
+ */
+export function PeriodDetail({ value, onChange }: { value: PeriodState; onChange: (p: PeriodState) => void }) {
+  const today = todayKey();
+  const win = periodWindow(value);
+  const set = (patch: Partial<PeriodState>) => onChange({ ...value, ...patch });
+  return (
+    <>
       <div className="mt-2 rounded-xl border border-border bg-card p-2.5 shadow-card">
         <p className="text-center text-xs text-muted-foreground">{t("الفترة")}</p>
         <p className="mt-0.5 text-center text-sm font-bold text-primary">{periodLabel(value)}</p>

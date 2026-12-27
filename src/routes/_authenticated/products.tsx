@@ -40,6 +40,7 @@ import { documentStockMap, invoiceDeltas, readDeviceQueue } from "@/lib/stock-on
 import { readQueue } from "@/lib/offline-queue";
 import { isLocalOnly } from "@/lib/local-only";
 import { startPurchaseCostBackfill } from "@/lib/purchase-cost-backfill";
+import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { useBranchView, useBranchStock } from "@/lib/branch-view";
@@ -140,6 +141,10 @@ function ProductsPageBody() {
    * والرقم نفسه ما بينزلش على الجهاز أصلًا لما الصلاحية مقفولة (`can()` في الـRLS).
    */
   const showCost = useAllowed("purchase_cost") === true;
+  /**
+   * **سعر الشراء بيتقري من الفواتير لو الكارت من غير سعر** (٢٧ ديسمبر ٢٠٢٦، مراجعة بناء ٧: الكارت
+   * بيقول «الشراء: من غير سعر» بعد فاتورة شراء). التفاصيل في `lib/last-purchase-cost.ts`.
+   */
   const visibleFields = showCost ? FIELDS : FIELDS.filter(([key]) => key !== "cost_price");
   // The list shows stock with queued invoices applied; the edit form must write the server's own qty,
   // or saving would write the pending figure and the queue would then apply those invoices a second time.
@@ -175,6 +180,10 @@ function ProductsPageBody() {
     () => productsWithPending.map((p) => ({ ...p, qty: Number(p.qty) || 0 })),
     [productsWithPending],
   );
+  // القراءة بتشتغل بس لو فيه صنف فعلًا من غير سعر — القراءة بتمشي على فواتير الجهاز، وما ليها لازمة
+  // على جهاز كل أصنافه مسجّلة.
+  const needsInvoiceCost = showCost && products.some((p) => !(Number(p.cost_price) > 0));
+  const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
   const notLoaded = useNotLoaded("products");
   // Old sale lines still without a cost, filled in the background from each item's last purchase
   // invoice. Shown here because this is the screen where he entered the cost and was told to retry.
@@ -684,6 +693,8 @@ function ProductsPageBody() {
       <div className="mt-3 space-y-2 pb-24">
         {windowOf(shown, shownCount).map((p) => {
           const alert = stockAlert(p);
+          // سعر الشراء المعروض: كارت الصنف، وإلا آخر فاتورة شراء على الجهاز.
+          const cost = shownPurchaseCost(p, invoiceCosts.data);
           return (
             <div
               key={p.id}
@@ -736,8 +747,19 @@ function ProductsPageBody() {
                       {t("• الشراء:")}{" "}
                       {/* **«من غير سعر» كانت بتتقري «مجاني»** (٢٦ ديسمبر ٢٠٢٦): الصنف اللي جاله
                           فاتورة شراء من غير سعر بيفضل صفر، والكارت يقول «الشراء: من غير سعر» — واللي
-                          يقراها يفتكر إنه اتشرا ببلاش. الصح: السعر مش مسجّل. */}
-                      {Number(p.cost_price) > 0 ? <Money value={p.cost_price} settings={settings} /> : t("مش مسجّل")}
+                          يقراها يفتكر إنه اتشرا ببلاش. الصح: السعر مش مسجّل.
+                          **والسعر بيتقري من آخر فاتورة شراء** (٢٧ ديسمبر ٢٠٢٦): صنف سعره على الكارت
+                          صفر وفاتورته فيها سعر، الكارت يعرض سعر الفاتورة ويقول مصدره. */}
+                      {cost.value > 0 ? (
+                        <>
+                          <Money value={cost.value} settings={settings} />
+                          {cost.fromInvoices && (
+                            <span className="text-[10px] text-muted-foreground"> {t("(آخر فاتورة شراء)")}</span>
+                          )}
+                        </>
+                      ) : (
+                        t("مش مسجّل")
+                      )}
                     </>
                   )}
                 </p>
