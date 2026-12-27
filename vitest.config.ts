@@ -9,6 +9,16 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.{test,spec}.{ts,tsx}"],
+    /**
+     * **قياس الذاكرة محتاج `gc` حقيقي** (٢٧ ديسمبر ٢٠٢٦): تست الاسترجاع بيقيس فرق الـheap بعد
+     * استرجاع ٦٥ ألف صف، والرقم كان بيتقاس قبل ما الـGC يشتغل — ٩٫٧ ميجا على الجهاز و١٣٫٩ على
+     * runner الـCI بنفس الكوميت، فالتست بقى بيتفشل على السيرفر من غير أي عيب في الكود. مع
+     * `--expose-gc` التست بينضّف قبل القياس، والحد (١٢) يبقى معنى حقيقي: نسخة تانية من الصفوف.
+     */
+    poolOptions: {
+      forks: { execArgv: ["--expose-gc"] },
+      threads: { execArgv: ["--expose-gc"] },
+    },
   },
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },

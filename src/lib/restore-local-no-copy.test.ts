@@ -87,9 +87,22 @@ describe("الاسترجاع: مفيش نسخة تانية من الصفوف", (
     written.length = 0;
     const file = makeFile();
 
-    const before = process.memoryUsage().heapUsed;
+    // **القياس بعد `gc` مش قبل GC** (٢٧ ديسمبر ٢٠٢٦): نفس الكوميت طلع ٩٫٧ ميجا على الجهاز و١٣٫٩
+    // على runner الـCI لأن الـGC ما كانش اشتغل، فالتست فشل على السيرفر من غير عيب في الكود.
+    // بننضّف قبل القياس وبعديه، وبناخد أقل قراءة من ٣ — أقل رقم هو الأقرب للحقيقي لأن أي قراءة
+    // زيادة معناها ذاكرة ماسكة حاجات ميتة.
+    const gc = (globalThis as { gc?: () => void }).gc;
+    const sample = (): number => {
+      gc?.();
+      return process.memoryUsage().heapUsed;
+    };
+    const before = sample();
     const result = await restoreToDevice(file, { userId: "u1" });
-    const grownMb = (process.memoryUsage().heapUsed - before) / (1024 * 1024);
+    let grownMb = Infinity;
+    for (let i = 0; i < 3; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      grownMb = Math.min(grownMb, (sample() - before) / (1024 * 1024));
+    }
     // الرقم اللي بيتقال في التقرير.
     console.log(`restore heap delta: ${grownMb.toFixed(1)} MB`);
 

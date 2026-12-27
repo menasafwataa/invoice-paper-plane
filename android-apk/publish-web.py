@@ -156,6 +156,13 @@ def main():
             checkout(url, args.branch, workdir)
             before = {name: os.path.exists(os.path.join(workdir, name)) for name in kept}
             copy_build(args.www, workdir)
+            # **اللينك المباشر لشاشة كان بيرجع 404 قديم** (٢٧ ديسمبر ٢٠٢٦): فتح `/parties` بالـURL
+            # على GitHub Pages بياخد `404.html` من الفرع، وكان ملف من بناء ١.٩.٣٩٧ بيشاور على أصول
+            # اتشالت — فالصفحة تفتح سكلتون فاضي للأبد. `404.html` بقى نسخة من الصفحة الحالية، فالراوتر
+            # بيقوم على المسار المطلوب (basepath = /Almandoub-app).
+            shell = os.path.join(workdir, "index.html")
+            if os.path.exists(shell):
+                shutil.copyfile(shell, os.path.join(workdir, "404.html"))
             # **الـservice worker القديم بيفضل يخدم الباندل القديم** (٢٧ ديسمبر ٢٠٢٦): البناء بيشيل
             # `sw.js` قصدًا (الـAPK ملفاته محلية أصلًا)، لكن نسخة قديمة على الفرع بتفضل مسجّلة في
             # المتصفح وتخدم من الكاش — يعني الصفحة تفضل على كود قديم رغم إن الـcommit وصل.
