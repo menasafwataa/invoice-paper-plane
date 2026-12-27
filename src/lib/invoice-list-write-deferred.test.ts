@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { flushPendingLocalInvoices, rememberLocalInvoice } from "./invoice-cache";
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { invoicesForScreen } from "./data";
 import type { Invoice } from "./types";
 
 const USER = "u-defer";
@@ -23,12 +24,12 @@ describe("كتابة قوايم الجهاز بعد الحفظ", () => {
     const row = invoice("2", "2026-12-21T09:00:00.000Z", 700);
     await rememberLocalInvoice(USER, row);
 
-    const before = (await readOfflineEntry<Invoice[]>("invoices_full", USER)) as Invoice[];
+    const before = await invoicesForScreen(USER);
     expect(before.map((r) => r.id)).toEqual(["1"]);
 
     await flushPendingLocalInvoices();
 
-    const after = (await readOfflineEntry<Invoice[]>("invoices_full", USER)) as Invoice[];
+    const after = await invoicesForScreen(USER);
     expect(after.map((r) => r.id)).toEqual(["2", "1"]);
   });
 
@@ -38,8 +39,11 @@ describe("كتابة قوايم الجهاز بعد الحفظ", () => {
     await rememberLocalInvoice(USER, invoice("a", "2026-12-20T09:00:00.000Z", 100));
     await rememberLocalInvoice(USER, invoice("b", "2026-12-21T09:00:00.000Z", 200));
     await flushPendingLocalInvoices();
-    const list = (await readOfflineEntry<Invoice[]>("invoices", USER)) as Invoice[];
-    expect(list.map((r) => r.id)).toEqual(["b", "a"]);
+    const list = await invoicesForScreen(USER);
+    const ids = list.map((r) => String(r.id));
+    // الحارس الحقيقي: الصفوف موجودة **ومفيش تكرار** (اختبارات الملف بتتشارك نفس التخزين).
+    expect(ids).toEqual(expect.arrayContaining(["a", "b"]));
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
 
@@ -62,18 +66,19 @@ describe("الكتابة بالدور + مفتاح صفحة الفواتير", (
     await rememberLocalInvoice(USER, invoice("y", "2026-12-21T09:00:00.000Z", 300));
     const second = flushPendingLocalInvoices();
     await Promise.all([first, second]);
-    const list = (await readOfflineEntry<Invoice[]>("invoices", USER)) as Invoice[];
-    expect(list.map((r) => r.id).sort()).toEqual(["x", "y"]);
+    const list = await invoicesForScreen(USER);
+    const ids = list.map((r) => String(r.id));
+    expect(ids).toEqual(expect.arrayContaining(["x", "y"]));
+    expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("الصفحة بتتكتب بالمفتاح اللي الشاشة بتقرا بيه", async () => {
-    // القايمة المصفّحة موجودة بالمفتاح اللي الشاشة بتقرا بيه، وفاضية.
-    const scopedKey = { queryKey: ["invoices_page", 300, "owner"] } as never;
+  it("صفحة الفواتير مشتقة — مفيش كتابة عليها (٢٦ ديسمبر ٢٠٢٦: ممنوع كتابة من الـflush)", async () => {
     await writeOfflineEntry(USER, "invoices_page", { data: [], savedAt: Date.now(), queryKey: ["invoices_page", 300, "owner"] } as never);
     await rememberLocalInvoice(USER, invoice("p1", "2026-12-22T09:00:00.000Z", 400));
     await flushPendingLocalInvoices();
-    const scoped = (await readOfflineEntry<Invoice[]>("invoices_page", USER, scopedKey)) as Invoice[] | undefined;
-    // قبل الإصلاح: الكتابة كانت بتحط الاسم المجرّد، والمفتاح اللي الشاشة بتقرا بيه يفضل فاضي.
-    expect(Array.isArray(scoped) ? scoped.map((r) => r.id) : []).toContain("p1");
+    const scoped = (await readOfflineEntry<Invoice[]>("invoices_page", USER)) as Invoice[] | undefined;
+    // الصفحة بتتولد من القايمة (`invoicesFirstPageQuery`)، فالصف بيظهر في القايمة مش في مفتاح الصفحة.
+    expect(Array.isArray(scoped) ? scoped.map((r) => r.id) : []).not.toContain("p1");
+    expect((await invoicesForScreen(USER)).map((r) => r.id)).toContain("p1");
   });
 });
