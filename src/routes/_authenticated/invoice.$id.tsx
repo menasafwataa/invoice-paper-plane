@@ -233,6 +233,7 @@ function InvoiceDetail() {
    * إن فيه شغل مستني — نفس عيلة «قايمة ما نزلتش». السطر بيفضل بس لما يكون فيه سيرفر فعلاً.
    */
   const localCopyNote = queuedEdit && !isLocalOnly() ? t("نسخة محلية — التعديل لسه ما اتبعتش للسيرفر") : undefined;
+
   /**
    * **الفاتورة المحفوظة للتوّ بتتعرض من الكاش، مش بعد قراءة** (٢٢ ديسمبر ٢٠٢٦). الحفظ بيكتبها في
    * `["invoice", id]` قبل ما الشاشة تتنقل؛ الشاشة كانت بتتجاهل الكاش وتستنى قراءة الجهاز، فالمستخدم
@@ -651,17 +652,22 @@ function InvoiceDetail() {
    * الحقيقة: البنود مش هنا، ومحتاجة نت مرة واحدة.
    */
   const linesStillReading = readTimedOut && linesMissing && !isLocalOnly();
+  /**
+   * **الفاتورة ما بتوقفش عشان البنود** (٢٧ ديسمبر ٢٠٢٦، طلب مينا): لو البنود مش متاحة على الجهاز،
+   * الطباعة والمشاركة بيكمّلوا باللي موجود — الرقم والعميل والإجمالي والمدفوع — والورق نفسه بيقول
+   * إن البنود مش معاه. الأرقام ما بتتغيّرش؛ اللي بيتغيّر إن الراجل ما يقفش.
+   *
+   * ومفيش رسالة بتقول «محتاجة نت»: الشاشة بتقول اللي تعرفه بس، من غير ما تنسب النقص للشبكة.
+   */
   const needLines = () => {
     if (!linesMissing) return false;
-    /**
-       * **مفيش رسالة بتقول «محتاجة نت» وهي مش متأكدة** (٢٧ ديسمبر ٢٠٢٦، مينا: «مع أن النت شغال»).
-       *
-       * الرسالة القديمة كانت بتنسب النقص للشبكة، والراجل يقعد يشك في البرنامج كله. الشاشة بتقول
-       * اللي تعرفه بس: البنود مش في إيدها دلوقتي، وجرّب تفتحها تاني — من غير أي كلام عن النت.
-       */
-      toast.error(t("بنود الفاتورة لسه مش متاحة على الجهاز — جرّب تفتحها تاني"));
-    return true;
+    toast.warning(t("بنود الفاتورة لسه مش متاحة على الجهاز — الورق هيطلع بالرأس والإجمالي بس"));
+    return false;
   };
+  /** الورق بيقول إنه بلا بنود — ورقة ناقصة من غير سطر توضيح أسوأ من ورقة بتقول الحقيقة. */
+  const paperNote = linesMissing
+    ? [localCopyNote, t("البنود غير متاحة على الجهاز — الأرقام من رأس الفاتورة")].filter(Boolean).join(" · ")
+    : localCopyNote;
   const refund = refundLineOf(invoice as unknown as Parameters<typeof refundLineOf>[0]);
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);
@@ -935,7 +941,7 @@ function InvoiceDetail() {
     try {
       const pb = await balanceForPaper();
       if (!pb) return;
-      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
+      const { result, file } = await sharePdf(invoiceHtml(pb.inv, items, settings, pb.bal, "a4", paperNote), t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }), "a4");
       if (result === "shared" || result === "downloaded") noteOnPaper();
       if (result === "downloaded") toast.success(t("تم تنزيل ملف الفاتورة"));
       if (result === "needs-tap") {
@@ -971,7 +977,7 @@ function InvoiceDetail() {
       const pb = await balanceForPaper();
       if (!pb) return;
       const file = await buildPdfFile(
-        invoiceHtml(pb.inv, items, settings, pb.bal, "a4", localCopyNote),
+        invoiceHtml(pb.inv, items, settings, pb.bal, "a4", paperNote),
         t("فاتورة-{v0}.pdf", { v0: invoiceNo(invoice.number) || invoice.id.slice(0, 8) }),
       );
       const result = await shareFileToPhone(file);
@@ -984,7 +990,7 @@ function InvoiceDetail() {
           duration: 30_000,
           action: {
             label: t("افتح واتساب"),
-            onClick: () => openWhatsapp(invoiceText(pb.inv, settings, pb.bal, localCopyNote), invoice.party_phone, settings?.whatsapp_country_code),
+            onClick: () => openWhatsapp(invoiceText(pb.inv, settings, pb.bal, paperNote), invoice.party_phone, settings?.whatsapp_country_code),
           },
         });
       } else if (result === "failed") {
@@ -1007,8 +1013,8 @@ function InvoiceDetail() {
       if (!pb) return;
       // فاتورة ١٠٠+ بند بتتقسم أوراق: رابط RawBT بيسقط فوق ~٦٠٠ ألف حرف، والورقة الواحدة الطويلة
       // كانت بتتبني كاملة وتترمي (١٨ ديسمبر ٢٠٢٦).
-      const printed = await printDocPages(invoicePagesHtml(pb.inv, items, settings, pb.bal, undefined, localCopyNote), {
-        text: invoiceText(pb.inv, settings, pb.bal, localCopyNote),
+      const printed = await printDocPages(invoicePagesHtml(pb.inv, items, settings, pb.bal, undefined, paperNote), {
+        text: invoiceText(pb.inv, settings, pb.bal, paperNote),
       });
       // التنبيه بيتشال لما ورقة تطلع فعلاً: نافذة الطباعة بترجع «إلغاء» برضه، وكانت بتمسح تنبيه
       // «رقمها اتغيّر» من غير ما ورقة تطلع.
