@@ -35,14 +35,32 @@ const tablePage = (t: string, from: number): { data: unknown[]; error: null } =>
   return { data: [], error: null };
 };
 
-vi.mock("@/lib/offline-cache", () => ({
-  // المرآة على الجهاز: خمس صفوف بس — النسخة اللي كانت بتطلع ناقصة وهي شايفة نفسها كاملة.
-  readOfflineEntry: vi.fn(async (key: string) =>
-    key === "invoices" || key === "products" ? [{ id: "d1" }, { id: "d2" }, { id: "d3" }, { id: "d4" }, { id: "d5" }] : undefined,
-  ),
-  readLinesMirror: vi.fn(async () => undefined),
-  lastUserId: vi.fn(async () => "u1"),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    // المرآة على الجهاز: خمس صفوف بس — النسخة اللي كانت بتطلع ناقصة وهي شايفة نفسها كاملة.
+    readOfflineEntry: vi.fn(async (key: string) =>
+      key === "invoices" || key === "products" ? [{ id: "d1" }, { id: "d2" }, { id: "d3" }, { id: "d4" }, { id: "d5" }] : undefined,
+    ),
+    readLinesMirror: vi.fn(async () => undefined),
+    lastUserId: vi.fn(async () => "u1"),
+  };
+  return {
+    ...__m,
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 vi.mock("@/lib/session", () => ({ currentUserId: async () => "u1" }));
 vi.mock("@/lib/auth-session", () => ({ storedUserId: () => "u1" }));
 vi.mock("@/lib/offline-queue", async (io) => ({ ...(await io<typeof import("./offline-queue")>()), readQueue: () => [] }));

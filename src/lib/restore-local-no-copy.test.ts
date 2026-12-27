@@ -14,13 +14,37 @@ import { describe, expect, it, vi } from "vitest";
 
 const written: Array<{ table: string; rows: number }> = [];
 
-vi.mock("@/lib/offline-cache", () => ({
-  readOfflineEntry: vi.fn(async () => undefined),
-  writeOfflineEntry: vi.fn(async (_u: string, _n: string, entry: { data: unknown }) => {
-    const data = entry.data;
-    written.push({ table: _n, rows: Array.isArray(data) ? data.length : 1 });
-  }),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    readOfflineEntry: vi.fn(async () => undefined),
+    writeOfflineEntry: vi.fn(async (_u: string, _n: string, entry: { data: unknown }) => {
+      const data = entry.data;
+      written.push({ table: _n, rows: Array.isArray(data) ? data.length : 1 });
+    }),
+  };
+  return {
+    ...__m,
+    writeOfflineEntryAnyName: async (userId: string, name: string, entry: unknown) => {
+      const base = String(name).split(":")[0] ?? "";
+      for (const alias of base && base !== name ? [name, base] : [name]) {
+        await (__m as any).writeOfflineEntry(userId, alias, entry);
+      }
+    },
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 
 const { withRestoreKeys, restoreToDevice } = await import("./restore-local");
 

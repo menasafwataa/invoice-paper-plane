@@ -9,16 +9,34 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * أي مهلة** — كل صفحة ١٢٠ ثانية وعدد الصفحات مفتوح، فطلب واحد بطيء أو معلّق بيسيب الدورة كلها
  * مستنية. الخطوات التانية كان ليها سقف ٣ دقايق، دي لأ.
  */
-vi.mock("@/lib/offline-cache", () => ({
-  isNotLoaded: () => true,
-  setDownloadMode: () => {},
-  setWalkKeys: () => {},
-  setWalkRead: () => {},
-  setWalkClient: () => {},
-  downloadModeOn: () => false,
-  servedCopiesSnapshot: () => [],
-  flushOfflineCache: () => Promise.resolve(),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    isNotLoaded: () => true,
+    setDownloadMode: () => {},
+    setWalkKeys: () => {},
+    setWalkRead: () => {},
+    setWalkClient: () => {},
+    downloadModeOn: () => false,
+    servedCopiesSnapshot: () => [],
+    flushOfflineCache: () => Promise.resolve(),
+  };
+  return {
+    ...__m,
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 vi.mock("sonner", () => ({ toast: Object.assign(() => {}, { success: () => {} }) }));
 
 import { startWarmUp, warmStateSnapshot, type WarmStep } from "./warmup";

@@ -33,13 +33,31 @@ let landedCheckFails = false;
 // The database wrote nothing at all — every row was already there.
 let nothingWritten = false;
 
-vi.mock("@/lib/offline-cache", () => ({
-  // The phone keeps the lists it shows; these are what a backup taken in the street can still read.
-  readOfflineEntry: vi.fn(async (key: string) =>
-    key === "products" ? [{ id: "p-device", name: "صنف من الموبايل" }] : undefined,
-  ),
-  readLinesMirror: vi.fn(async () => undefined),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    // The phone keeps the lists it shows; these are what a backup taken in the street can still read.
+    readOfflineEntry: vi.fn(async (key: string) =>
+      key === "products" ? [{ id: "p-device", name: "صنف من الموبايل" }] : undefined,
+    ),
+    readLinesMirror: vi.fn(async () => undefined),
+  };
+  return {
+    ...__m,
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 
 vi.mock("@/lib/backup.functions", () => ({
   listLegacyBackups: vi.fn(async () => {

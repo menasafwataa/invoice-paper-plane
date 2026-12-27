@@ -48,14 +48,32 @@ vi.mock("@/integrations/supabase/client", () => {
   return { supabase: { from: () => query } };
 });
 
-vi.mock("@/lib/offline-cache", () => ({
-  // النسخة بتقرا بمعرّف المستخدم (٣٠٢): من غيره بتطلع فاضية.
-  lastUserId: vi.fn(async () => "u1"),
-  readOfflineEntry: vi.fn(async (key: string) =>
-    key === "invoices" ? [{ id: "i1", number: "CS-1", total: 1500 }] : undefined,
-  ),
-  readLinesMirror: vi.fn(async () => ({ rows: mirrorRows, fromIso: "2025-12-14T00:00:00.000Z", savedAt })),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    // النسخة بتقرا بمعرّف المستخدم (٣٠٢): من غيره بتطلع فاضية.
+    lastUserId: vi.fn(async () => "u1"),
+    readOfflineEntry: vi.fn(async (key: string) =>
+      key === "invoices" ? [{ id: "i1", number: "CS-1", total: 1500 }] : undefined,
+    ),
+    readLinesMirror: vi.fn(async () => ({ rows: mirrorRows, fromIso: "2025-12-14T00:00:00.000Z", savedAt })),
+  };
+  return {
+    ...__m,
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 
 import { buildBackup, buildDeviceBackup, readBackupFile } from "./backup";
 

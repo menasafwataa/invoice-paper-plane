@@ -9,22 +9,46 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 const store: Record<string, unknown> = {};
 const markers: Record<string, unknown> = {};
-vi.mock("@/lib/offline-cache", () => ({
-  readOfflineEntry: vi.fn(async (key: string) => store[key]),
-  writeOfflineEntry: vi.fn(async (_u: string, key: string, entry: { data: unknown }) => {
-    store[key] = entry.data;
-  }),
-  storedUserId: () => "u1",
-  withOfflineFallback: (_k: unknown, fn: (s?: AbortSignal) => Promise<unknown>) => fn(),
-  noteDownloadBytes: () => {},
-  downloadModeOn: () => true,
-  markServedFromDevice: () => {},
-  servedCopiesSnapshot: () => [],
-  NO_DEADLINE: 0,
-  FIGURE_WAIT_MS: 1,
-  DOWNLOAD_WAIT_MS: 1,
-  isOfflineNow: () => false,
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    readOfflineEntry: vi.fn(async (key: string) => store[key]),
+    writeOfflineEntry: vi.fn(async (_u: string, key: string, entry: { data: unknown }) => {
+      store[key] = entry.data;
+    }),
+    storedUserId: () => "u1",
+    withOfflineFallback: (_k: unknown, fn: (s?: AbortSignal) => Promise<unknown>) => fn(),
+    noteDownloadBytes: () => {},
+    downloadModeOn: () => true,
+    markServedFromDevice: () => {},
+    servedCopiesSnapshot: () => [],
+    NO_DEADLINE: 0,
+    FIGURE_WAIT_MS: 1,
+    DOWNLOAD_WAIT_MS: 1,
+    isOfflineNow: () => false,
+  };
+  return {
+    ...__m,
+    writeOfflineEntryAnyName: async (userId: string, name: string, entry: unknown) => {
+      const base = String(name).split(":")[0] ?? "";
+      for (const alias of base && base !== name ? [name, base] : [name]) {
+        await (__m as any).writeOfflineEntry(userId, alias, entry);
+      }
+    },
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 vi.mock("@/lib/auth-session", () => ({ storedUserId: () => "u1" }));
 vi.mock("@/lib/session", () => ({ currentUserId: async () => "u1" }));
 vi.mock("@/lib/resumable-list", async (io) => ({

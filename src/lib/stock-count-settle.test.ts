@@ -4,10 +4,28 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ local: false, offline: false }));
 
 vi.mock("@/lib/local-only", () => ({ isLocalOnly: () => state.local }));
-vi.mock("@/lib/offline-cache", () => ({
-  isOfflineNow: () => state.offline,
-  flushOfflineCache: vi.fn(async () => undefined),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    isOfflineNow: () => state.offline,
+    flushOfflineCache: vi.fn(async () => undefined),
+  };
+  return {
+    ...__m,
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 
 import { flushOfflineCache } from "@/lib/offline-cache";
 import { settleStocktake } from "./stock-count";

@@ -15,10 +15,28 @@ let calls = 0;
 let applied = 0;
 const sentIds: string[][] = [];
 
-vi.mock("@/lib/offline-cache", () => ({
-  readOfflineEntry: vi.fn(async () => undefined),
-  readLinesMirror: vi.fn(async () => undefined),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    readOfflineEntry: vi.fn(async () => undefined),
+    readLinesMirror: vi.fn(async () => undefined),
+  };
+  return {
+    ...__m,
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 
 vi.mock("@/lib/backup.functions", () => ({
   listLegacyBackups: vi.fn(async () => []),

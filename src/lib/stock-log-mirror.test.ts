@@ -11,13 +11,37 @@ import { describe, expect, it, vi } from "vitest";
 const store = new Map<string, unknown>();
 const writes: Array<{ key: string; data: unknown }> = [];
 
-vi.mock("@/lib/offline-cache", () => ({
-  readOfflineEntry: vi.fn(async (key: string) => store.get(key)),
-  writeOfflineEntry: vi.fn(async (_u: string, key: string, entry: { data: unknown }) => {
-    store.set(key, entry.data);
-    writes.push({ key, data: entry.data });
-  }),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    readOfflineEntry: vi.fn(async (key: string) => store.get(key)),
+    writeOfflineEntry: vi.fn(async (_u: string, key: string, entry: { data: unknown }) => {
+      store.set(key, entry.data);
+      writes.push({ key, data: entry.data });
+    }),
+  };
+  return {
+    ...__m,
+    writeOfflineEntryAnyName: async (userId: string, name: string, entry: unknown) => {
+      const base = String(name).split(":")[0] ?? "";
+      for (const alias of base && base !== name ? [name, base] : [name]) {
+        await (__m as any).writeOfflineEntry(userId, alias, entry);
+      }
+    },
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 vi.mock("@/lib/session", () => ({ currentUserId: async () => "u1" }));
 
 import { clearPendingStockLog, rememberPendingStockMovement, rememberStockLog, STOCK_LOG_CAP } from "./stock-log-mirror";

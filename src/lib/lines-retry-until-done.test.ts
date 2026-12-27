@@ -12,11 +12,35 @@ let failsLeft = 0;
 let pages = 0;
 const saved: unknown[][] = [];
 
-vi.mock("@/lib/offline-cache", () => ({
-  readOfflineEntry: vi.fn(async () => [{ id: "l0", invoice_id: "i0" }]),
-  writeOfflineEntry: vi.fn(async (_u: string, _k: string, payload: { data: unknown[] }) => void saved.push(payload.data)),
-  readLinesMirror: vi.fn(async () => undefined),
-}));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = {
+    readOfflineEntry: vi.fn(async () => [{ id: "l0", invoice_id: "i0" }]),
+    writeOfflineEntry: vi.fn(async (_u: string, _k: string, payload: { data: unknown[] }) => void saved.push(payload.data)),
+    readLinesMirror: vi.fn(async () => undefined),
+  };
+  return {
+    ...__m,
+    writeOfflineEntryAnyName: async (userId: string, name: string, entry: unknown) => {
+      const base = String(name).split(":")[0] ?? "";
+      for (const alias of base && base !== name ? [name, base] : [name]) {
+        await (__m as any).writeOfflineEntry(userId, alias, entry);
+      }
+    },
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 vi.mock("@/lib/session", () => ({ currentUserId: async () => "u-1" }));
 vi.mock("@/integrations/supabase/client", () => {
   const page = async () => {

@@ -18,7 +18,25 @@ const QUEUE = [
 ];
 
 vi.mock("@/lib/freeze-probe", () => ({ noteMirrorRead: () => {} }));
-vi.mock("@/lib/offline-cache", () => ({ readOfflineEntry: vi.fn(async () => undefined), lastUserId: vi.fn(async () => "u1") }));
+vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+  const __m = { readOfflineEntry: vi.fn(async () => undefined), lastUserId: vi.fn(async () => "u1") };
+  return {
+    ...__m,
+    readOfflineEntryAnyName: async (name: string, uid?: string | null) => {
+      const base = String(name).split(":")[0] ?? "";
+      const aliases = base && base !== name ? [name, base] : [name];
+      let first: unknown;
+      let seen = false;
+      for (const alias of aliases) {
+        const row = await (__m as any).readOfflineEntry(alias, uid);
+        if (row === undefined) continue;
+        if (!seen) { first = row; seen = true; }
+        if (!(Array.isArray(row) && row.length === 0)) return row;
+      }
+      return seen ? first : undefined;
+    },
+  };
+})());
 vi.mock("@/lib/offline-queue", () => ({ readQueue: vi.fn(() => QUEUE) }));
 vi.mock("@/lib/write-queue", () => ({ readWrites: vi.fn(() => WRITES) }));
 
