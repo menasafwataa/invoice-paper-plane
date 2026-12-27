@@ -68,14 +68,12 @@ describe("withDeviceLines", () => {
 describe("سطر النسخة المحلية على الورق", () => {
   const screen = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/invoice.$id.tsx"), "utf8");
 
-  it("بيتحسب من تعديل معلّق، وممنوع لما مفيش كلام نت مسموح", () => {
-    // **«مش عارف» مش «مزامنة»** (٢٧ ديسمبر ٢٠٢٦): الشرط بقى `networkWordsAllowed()` مش `!isLocalOnly()`،
-    // فالوضع اللي لسه ما اتحسمش ما بيعرضش «نسخة محلية — لسه ما اتبعتش للسيرفر».
-    expect(screen).toContain('const localCopyNote = queuedEdit && networkWordsAllowed() ?');
+  it("بيتحسب من تعديل معلّق، وممنوع في الوضع المحلي", () => {
+    expect(screen).toContain('const localCopyNote = queuedEdit && !isLocalOnly() ?');
   });
 
-  it("البانر ما بيطلبش نت ولا بيعرض زرار تنزيل لما الوضع مش مزامنة", () => {
-    expect(screen).toContain("{networkWordsAllowed() && (");
+  it("البانر في الوضع المحلي ما بيطلبش نت ولا بيعرض زرار تنزيل", () => {
+    expect(screen).toContain("!isLocalOnly() && (");
     expect(screen).toContain("بنود الفاتورة مش على الجهاز — الأرقام اللي فوق هي المحفوظة بس.\"");
   });
 });
