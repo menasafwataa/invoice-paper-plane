@@ -68,3 +68,29 @@ describe("آخر جرد بس لكل صنف", () => {
     expect(pendingCountQuantities(writes).get("p1")).toBe(4);
   });
 });
+describe("إعادة إنتاج حالة مينا: بامية بسمة · فاتورة ١٨ · عدّ ٧ · مكتوب صفر (٢٢ ديسمبر ٦:٣٣ م)", () => {
+  /**
+   * من دامب مينا نفسه: الصنف `بامية بسمة` عنده جردين في الطابور — (٠ من أساس ١) بتاريخ ٢٢ ديسمبر،
+   * و(٧ من أساس ٠) بتاريخ ٢٣ ديسمبر. الشكوى كانت إن المكتوب صفر مع إن العدّ ٧.
+   * القاعدة اللي بتغطيها: **آخر جرد بالوقت** هو الكمية، مش أول واحد ولا مجموع الفروق.
+   */
+  const writes = [
+    count("7d962a5f-0a5a-58df-9c0d-95e77508fcf7", 0, 1, "2026-12-22T18:33:00.000Z"),
+    count("7d962a5f-0a5a-58df-9c0d-95e77508fcf7", 7, 0, "2026-12-23T22:36:00.000Z"),
+  ] as never[];
+
+  it("الكمية الناتجة ٧ مش صفر", () => {
+    expect(pendingCountQuantities(writes).get("7d962a5f-0a5a-58df-9c0d-95e77508fcf7")).toBe(7);
+  });
+
+  it("الحركة المحسوبة +٧ مرة واحدة", () => {
+    const movements = queuedCountMovements(writes);
+    expect(movements).toHaveLength(1);
+    expect(movements[0].qty).toBe(7);
+  });
+
+  it("ولو الطابور وصل بترتيب مقلوب، النتيجة واحدة", () => {
+    const reversed = [...writes].reverse() as never[];
+    expect(pendingCountQuantities(reversed).get("7d962a5f-0a5a-58df-9c0d-95e77508fcf7")).toBe(7);
+  });
+});
