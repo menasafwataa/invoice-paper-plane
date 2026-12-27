@@ -57,6 +57,7 @@ import { printDoc } from "@/lib/print-doc";
 import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
 import { isOfflineNow, readSavedList } from "@/lib/offline-cache";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
+import { readCompleteMark } from "@/lib/list-completeness";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ListDownloading } from "@/components/app/ListDownloading";
 import { listPresence } from "@/lib/list-presence";
@@ -341,7 +342,25 @@ function PartiesBody() {
   const nothingToTotal =
     rows.length === 0 && (savedRowCounts.data?.invoices ?? 0) + (savedRowCounts.data?.payments ?? 0) === 0;
   // أطراف مستخرجة من فواتير ناقصة: مفيش رصيد يتقال — «غير متاح»، مش صفر.
-  const noBalanceFigure = !nothingToTotal && (balView === null || balancesMissing || showingPartial);
+  /**
+   * **السندات الناقصة على الجهاز** (٢٨ ديسمبر ٢٠٢٦، مينا: رصيد المورد ٢٬٦٢٩٬٧٩٥٫٥١ = فواتير − مدفوع
+   * مع الفواتير بس، **بدون أي سند**، والشريط بيقول «٠ لسه ما نزلش»).
+   *
+   * فحص الاكتمال كان بيعدّ **الفواتير** وبس، فسندات ناقصة كانت بتعدّي على إنها «كاملة» والرقم يطلع
+   * غلط من غير تحذير. دلوقتي بنقارن عدد السندات على الجهاز بعدد السندات اللي العلامة سجّلته: أي نقص
+   * ⇒ الأرقام تتحوّل «غير متاح» والسطر بيقول السبب، بدل رقم ناقص السندات.
+   */
+  const paymentsMarkRows = (() => {
+    try {
+      return readCompleteMark(storedUserId() ?? "", "payments")?.rows ?? 0;
+    } catch {
+      return 0;
+    }
+  })();
+  const paymentsOnDevice = savedRowCounts.data?.payments ?? 0;
+  const paymentsShort = Math.max(paymentsMarkRows - paymentsOnDevice, 0);
+  const noBalanceFigure =
+    !nothingToTotal && (balView === null || balancesMissing || showingPartial || paymentsShort > 0);
   /** عدد المستندات اللي الرقم محسوب منها، واللي لسه ما نزلش — للسطر اللي تحت الأرقام. */
   const docsOnDevice = (savedRowCounts.data?.invoices ?? 0) + (savedRowCounts.data?.payments ?? 0);
   // سبب الرفض بالأرقام — «غير متاح» لوحدها مابتقولش لمينا ولا لينا إيه اللي ناقص.
@@ -351,7 +370,9 @@ function PartiesBody() {
    * («التنزيل ما سجّلش اكتمال فواتير وسندات على الجهاز»)، وده مش كلام يتقال لصاحب محل. السبب الفني
    * نفسه لسه موجود للدعم جوّه زرار التنزيل (بيتنسخ بالخطوات).
    */
-  const gateWhy = balancesMissing
+  const gateWhy = paymentsShort > 0
+    ? t("السندات على الجهاز أقل من اللي اتسجل — الأرقام ناقصة، اضغط «نزّل» تحت.")
+    : balancesMissing
     ? t("أرصدة السيرفر مش على الجهاز")
     : gateReason.code === "ok"
       ? gateNote
