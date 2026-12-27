@@ -1018,7 +1018,17 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
     skipped,
     device,
     missing,
-    complete: device.length === 0 && missing.length === 0 && !pendingUnread,
+    /**
+     * **«كاملة» مش معناها إن الجداول موجودة، معناها إن كل فاتورة ليها بنود** (٢٧ ديسمبر ٢٠٢٦، نسخة
+     * مينا: `complete: true` و٥١٠ سطر بند لـ١٠٬٨١٨ فاتورة — ومجموع البنود ٢١٩٬٠٣٦ مقابل ٣٠٬٦٧٧٬٧٤٦
+     * في الفواتير). التغطية بتتحسب فوق في `lines`، وكانت بتتكتب في `_meta` وبس. مينا بياخد الملف على
+     * إنه أمانه الوحيد، فالملف ما يقولش «كاملة» وهو ناقص.
+     */
+    complete:
+      device.length === 0 &&
+      missing.length === 0 &&
+      !pendingUnread &&
+      (lines.invoices === 0 || lines.coverage >= 1),
     ...(pendingUnread ? { pending_unread: true } : {}),
   };
   return backup;
