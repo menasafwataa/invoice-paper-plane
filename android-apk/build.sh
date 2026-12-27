@@ -526,7 +526,13 @@ echo "== one signing key for every build =="
 REPO_SLUG="${GITHUB_REPOSITORY:-menasafwataa/invoice-paper-plane}"
 RELEASE_KEYSTORE_TAG="keystore-release-v1"
 RELEASE_KEYSTORE_ASSET="almandoub-keystore.zip"
+# **مفتاح الإصدار الجديد** (٢٧ ديسمبر ٢٠٢٦، قرار مينا: مفتاح واحد لكل النسخ، ونفسه يروح لجوجل بلاي
+# عن طريق pepk). البناء بيرفض أي مفتاح تاني: البصمة دي هي المرجع.
+RELEASE_CERT_SHA256="09:25:3B:01:24:10:5A:F8:92:D2:F5:23:9F:7A:69:3B:9E:DE:59:F1:43:F4:23:4A:F8:45:03:66:A0:5B:CF:B4"
 EXPECTED_CERT_SHA256="14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96"
+if [ "${RELEASE_SIGNING:-0}" = "1" ]; then
+  EXPECTED_CERT_SHA256="$RELEASE_CERT_SHA256"
+fi
 
 # نسخة أمازون بتتوقّع شهادة الرفع التاريخية (CN=Almandoub): آخر ملف أمازون اتقبل كان موقّعاً بيها،
 # وكل التحديثات لازم تكون بنفس المفتاح. المفتاح موجود في إصدار keystore-release-v1 وصالح حتى 2054.
@@ -549,8 +555,13 @@ if [ "${USE_RELEASE_KEYSTORE:-0}" != "1" ]; then
   # فيه البرنامج شايلها — إحنا بس بنشيل نسخته من المستودع.
   #   KEYSTORE_BASE64  · المفتاح base64 (نفس محتوى debug.keystore.b64)
   #   KEYSTORE_PASSWORD · KEY_ALIAS · KEY_PASSWORD — الافتراضي هو اللي الملف القديم كان بيستخدمه.
-  KEYSTORE="android-apk/debug.keystore.b64"
-  PINNED_KEYSTORE="$REPO_ROOT/android-apk/debug.keystore"
+  if [ "${RELEASE_SIGNING:-0}" = "1" ]; then
+    KEYSTORE="android-apk/almandoub-release.jks.b64"
+    PINNED_KEYSTORE="$REPO_ROOT/android-apk/almandoub-release.jks"
+  else
+    KEYSTORE="android-apk/debug.keystore.b64"
+    PINNED_KEYSTORE="$REPO_ROOT/android-apk/debug.keystore"
+  fi
   if [ -n "${KEYSTORE_BASE64:-}" ]; then
     echo "== signing key: from KEYSTORE_BASE64 (same certificate, no key file in the repository) =="
     printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$PINNED_KEYSTORE" || {
@@ -566,9 +577,18 @@ if [ "${USE_RELEASE_KEYSTORE:-0}" != "1" ]; then
     base64 -d "$KEYSTORE" > "$PINNED_KEYSTORE"
   fi
   chmod 600 "$PINNED_KEYSTORE"
-  PINNED_KEY_ALIAS="${KEY_ALIAS:-androiddebugkey}"
-  PINNED_STORE_PASSWORD="${KEYSTORE_PASSWORD:-android}"
-  PINNED_KEY_PASSWORD="${KEY_PASSWORD:-android}"
+  if [ "${RELEASE_SIGNING:-0}" = "1" ]; then
+    # كلمة السر بتتقرا من ملف المفتاح في الريبو (نفس مكان المفتاح) — ما بتتطبعش ولا بتتكتب في أي رسالة.
+    RELEASE_PROPS="$REPO_ROOT/android-apk/release-key.properties"
+    test -f "$RELEASE_PROPS" || { echo "::error::RELEASE_SIGNING=1 but $RELEASE_PROPS is missing"; exit 1; }
+    PINNED_KEY_ALIAS="${KEY_ALIAS:-$(sed -n 's/^keyAlias=//p' "$RELEASE_PROPS" | head -1)}"
+    PINNED_STORE_PASSWORD="${KEYSTORE_PASSWORD:-$(sed -n 's/^storePassword=//p' "$RELEASE_PROPS" | head -1)}"
+    PINNED_KEY_PASSWORD="${KEY_PASSWORD:-$(sed -n 's/^keyPassword=//p' "$RELEASE_PROPS" | head -1)}"
+  else
+    PINNED_KEY_ALIAS="${KEY_ALIAS:-androiddebugkey}"
+    PINNED_STORE_PASSWORD="${KEYSTORE_PASSWORD:-android}"
+    PINNED_KEY_PASSWORD="${KEY_PASSWORD:-android}"
+  fi
   export PINNED_KEYSTORE PINNED_KEY_ALIAS PINNED_STORE_PASSWORD PINNED_KEY_PASSWORD
   mkdir -p "$HOME/.android"
   cp "$PINNED_KEYSTORE" "$HOME/.android/debug.keystore"
