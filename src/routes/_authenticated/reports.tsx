@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { stagnantState } from "@/lib/stagnant-gate";
+import { figuresState } from "@/lib/report-figures-gate";
 import { shopName } from "@/lib/share";
 import { memberLabel } from "@/lib/member-name";
 import { noteMemorySample } from "@/lib/memory-trim";
@@ -298,7 +299,17 @@ function ReportsBody() {
     productsMissing ? t("الأصناف") : "",
     partiesMissing ? t("العملاء") : "",
   ].filter(Boolean) as string[];
-  const figuresIncomplete = missingLists.length > 0;
+  /**
+   * **مفيش صفر قبل البيانات** (٢٧ ديسمبر ٢٠٢٦): التقرير كان بيفتح على «0 — 0 فاتورة» ٨ ثواني.
+   * `figuresState` بتفرّق بين «ناقصة» و«بيتحمّل» و«جاهز».
+   */
+  const figures = figuresState({
+    invoiceRows: invoices.length,
+    invoicesMissing,
+    localOnly: isLocalOnly(),
+    settled: savedInvoices.length > 0,
+  });
+  const figuresIncomplete = missingLists.length > 0 || figures === "pending";
   /**
    * **الفاتورة اللي بنودها مش على الجهاز ما تسقطش من الرقم، وبتتقال** (٢٧ ديسمبر ٢٠٢٦): الإجمالي
    * بيتجمع من رأس الفاتورة (`invoice.total`)، والسطر ده بيقول للمستخدم إن فيه فواتير بنودها ناقصة
