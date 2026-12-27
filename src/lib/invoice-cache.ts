@@ -386,6 +386,10 @@ function invoicePageScope(): string {
 
 /** الصفوف المستنية تتكتب في قوايم الجهاز، مستخدم ← معرّف الفاتورة ← الصف. */
 const pendingListRows = new Map<string, Map<string, Invoice>>();
+/** صفوف لسه مستنية تتكتب في قوايم الجهاز — للتشخيص والاختبار. */
+export function pendingListRowCount(userId: string): number {
+  return pendingListRows.get(userId)?.size ?? 0;
+}
 let listFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let listFlushRunning = false;
 
@@ -474,6 +478,8 @@ async function flushOnce(): Promise<void> {
   if (batch.length === 0) return;
   listFlushRunning = true;
   for (const [userId, rows] of batch) {
+    /** قايمة واحدة على الأقل اتكتبت في الدورة دي — عندها بس الصفوف تتشال من المستني. */
+    let wroteAny = false;
     /**
      * **الصف ما يتشالش من «المستني» قبل ما يتكتب فعلًا** (٢٦ ديسمبر ٢٠٢٦): كان بيتشال من الماب قبل
      * الكتابة، فأي ريلود في نص الكتابة يخليه مش في الماب ولا في القايمة. دلوقتي بيتشال بعد الكتابة،
@@ -483,10 +489,20 @@ async function flushOnce(): Promise<void> {
     for (const row of fresh) {
       if (row.party_id) {
         const name = `party_invoices:${row.party_id}`;
-        const saved = await readOfflineEntry<Invoice[]>(name, userId).catch(() => undefined);
-        if (Array.isArray(saved)) {
-          const next = [row, ...saved.filter((x) => x?.id !== row.id)];
-          await writeOfflineEntry(userId, name, { data: next, savedAt: Date.now(), queryKey: ["party_invoices", row.party_id] } as never);
+        /**
+         * **كتابة قايمة طرف ما توقفش قوايم الفواتير** (٢٧ ديسمبر ٢٠٢٦، قياس مخزن مينا: `invoices_full:owner`
+         * واقف ٠١:٢٥ و`invoices:owner` ٠٢:١٤). الكتابة هنا كانت **بلا حماية**: استثناء واحد من قايمة
+         * طرف واحدة كان بيوقف `flushOnce` قبل ما توصل للقوايم التلاتة، والصفوف تفضل مستنية، وكل دورة
+         * تفشل من نفس المكان — فالمرايا القديمة تفضل قديمة والقراءة تقول رقم قديم.
+         */
+        try {
+          const saved = await readOfflineEntry<Invoice[]>(name, userId).catch(() => undefined);
+          if (Array.isArray(saved)) {
+            const next = [row, ...saved.filter((x) => x?.id !== row.id)];
+            await writeOfflineEntry(userId, name, { data: next, savedAt: Date.now(), queryKey: ["party_invoices", row.party_id] } as never);
+          }
+        } catch (e) {
+          console.warn(`offline mirror: party list ${name} not written (${fresh.length} rows waiting)`, e);
         }
         await yieldToUi();
       }
@@ -530,16 +546,28 @@ async function flushOnce(): Promise<void> {
        * **ممنوع كتابة قايمة أقصر من اللي موجودة.** لو القراءة رجعت فاضية والصفوف الجديدة أقل من
        * الموجود، ده مش حذف — ده قراءة فشلت. منكتبش.
        */
-      if (merged.length < base.length) continue;
-      await writeOfflineEntry(userId, listName, {
-        data: merged,
-        savedAt: Date.now(),
-        queryKey: [listBase, scopeKey()],
-      } as never);
+      if (merged.length < base.length) {
+        console.warn(`offline mirror: ${listName} not written — merged ${merged.length} < base ${base.length}`);
+        continue;
+      }
+      /**
+       * **قايمة واحدة تفشل ما تمنعش التانية** (٢٧ ديسمبر ٢٠٢٦): نفس السبب اللي فوق. ولو ولا قايمة
+       * اتكتبت، الصفوف **ما تتشالش** من المستني — تتحاول تاني في الدورة الجاية بدل ما تضيع.
+       */
+      try {
+        await writeOfflineEntry(userId, listName, {
+          data: merged,
+          savedAt: Date.now(),
+          queryKey: [listBase, scopeKey()],
+        } as never);
+        wroteAny = true;
+      } catch (e) {
+        console.warn(`offline mirror: list ${listName} not written (${merged.length} rows)`, e);
+      }
       await yieldToUi();
     }
     const map = pendingListRows.get(userId);
-    if (map) {
+    if (map && wroteAny) {
       for (const row of fresh) map.delete(row.id);
       if (map.size === 0) pendingListRows.delete(userId);
     }
