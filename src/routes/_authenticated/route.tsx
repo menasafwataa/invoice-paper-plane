@@ -41,7 +41,7 @@ import { flushQueue, foldQueuedUpdatesIntoCreations, readQueue, sweepImpossibleE
 import { migrateQueuedPayments } from "@/lib/local-payments";
 import { pendingAsPayments } from "@/lib/pending";
 import { startCostBackfill } from "@/lib/cost-backfill";
-import { clearLocalFlags, flushWrites, queuedByOp, readWrites } from "@/lib/write-queue";
+import { clearLocalFlags, flushWrites, queuedByOp, readWrites, settleAppliedStockWrites } from "@/lib/write-queue";
 import { migrateLocalQueueToDevice, queueMigrationEnabled } from "@/lib/queue-migrate";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
@@ -383,6 +383,12 @@ function AppLayout() {
        * القياسات، في الوضع المحلي بس. الهدف صفر؛ والرقم هو اللي بيقول إيه اللي محتاج كتابة محلية.
        */
       if (local && user.id) {
+        /**
+         * **الجرد والحركة أثرهم على الجهاز خلاص** (٢٧ ديسمبر ٢٠٢٦): تعليم `applied` مش مسح، والعدّاد
+         * بيبقى صفر من غير ما نلمس أي رقم. القائمة مقفولة على `stock_count` و`stock_movement`.
+         */
+        const settled = settleAppliedStockWrites(user.id);
+        if (settled > 0) noteScreenCost("queue", `settled ${settled} stock rows (local mode)`);
         const byOp = queuedByOp(user.id);
         const total = Object.values(byOp).reduce((a, b) => a + b, 0);
         if (total > 0) noteScreenCost("queue", `محلي: ${total} صف · ${Object.entries(byOp).map(([k, v]) => `${k} ${v}`).join(" · ")}`);

@@ -782,6 +782,50 @@ async function applyLocalParty(userId: string, w: { clientId?: string; createdAt
   });
 }
 
+/**
+ * **صفوف الجرد والحركة: أثرها على الجهاز خلاص** (٢٧ ديسمبر ٢٠٢٧، قرار الوالد بعد قياس).
+ *
+ * في الوضع المحلي مفيش سيرفر، فدورة الإرسال ما بتبدأش أصلًا (`flushWrites` بترجع لو مش أونلاين)،
+ * و`attempts` بيفضل **صفر للأبد** — ٤٠٩ جرد + ٣٥١ حركة من ٢١–٢٤ ديسمبر فضلوا في الطابور والعدّاد
+ * بيقول «عالقة» رغم إن المخزون شايلهم (`pendingCountQuantities`).
+ *
+ * القاعدة: **تعليم مش مسح**. الصف بيفضل مكانه زي ما هو، وبيتعلّم `applied: true` عشان العدّاد
+ * ما يعدّهوش شغل لسه مطلوب. القائمة **مقفولة** على `stock_count` و`stock_movement` بس — أي عملية
+ * تانية ما بتتلمسش، لأن أثرها مش مضمون على الجهاز.
+ *
+ * أثر الجرد موجود لما يكون **آخر جرد للصنف** (رقمه هو اللي الشاشة بتعرضه) أو جرد أقدم اتجاوزه
+ * جرد أحدث. وحركة `kind:"count"` هي سجل نفس الجرد، فأثرها موجود معاه.
+ */
+export function settleAppliedStockWrites(userId: string): number {
+  if (!userId) return 0;
+  const list = readWrites(userId);
+  if (list.length === 0) return 0;
+  const latest = new Map<string, number>();
+  for (const w of list) {
+    if (w.op !== "stock_count") continue;
+    const at = Number(w.createdAt) || 0;
+    const prev = latest.get(w.args.id);
+    if (prev === undefined || at >= prev) latest.set(w.args.id, at);
+  }
+  let changed = 0;
+  const next = list.map((w) => {
+    if (w.op !== "stock_count" && w.op !== "stock_movement") return w;
+    if ((w as { applied?: boolean }).applied) return w;
+    if (w.op === "stock_movement" && (w.args as { kind?: string }).kind !== "count") return w;
+    if (w.op === "stock_count") {
+      const at = Number(w.createdAt) || 0;
+      const newest = latest.get(w.args.id);
+      // جرد أقدم من آخر جرد: متجاوَز. آخر جرد: رقمه هو المعروض. الحالتين أثرهما على الجهاز.
+      if (newest !== undefined && at > newest) return w;
+    }
+    changed += 1;
+    return { ...w, applied: true } as QueuedWrite;
+  });
+  if (changed === 0) return 0;
+  if (!writeAll(userId, next)) return 0;
+  return changed;
+}
+
 export function queuedByOp(userId: string): Record<string, number> {
   const out: Record<string, number> = {};
   for (const w of readWrites(userId)) {
