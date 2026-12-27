@@ -328,7 +328,19 @@ function InvoiceDetail() {
     },
   });
   const indexLoading = !!partyIdForIndex && device && partyIndexQuery.data === undefined;
-  const devicePartyInvoices = partyIdForIndex ? (partyIndexQuery.data ?? []) : [];
+  /**
+   * **قايمة الطرف من المستندات كلها، مش من فهرس** (٢٧ ديسمبر ٢٠٢٦، قياس على دامب مينا): فاتورة شراء
+   * L-PU-16710 للمورد «اسلام مجمدات سيتي» طلعت «الرصيد السابق −٢٦٦٬٧٨٨٫٥١»، والرقم ده بالحرف =
+   * (إجمالي فواتير المورد − المدفوع) **ناقص فاتورة واحدة بـ١٬٥٨٩** (`ق-01465`، الأقدم، ١٤ مارس
+   * ٢٠٢٥) — يعني فهرس الطرف ما جابش أقدم مستند. الرصيد بيتحسب من **مستندات الجهاز** (`readAll`)،
+   * نفس المصدر اللي `balancesOfParties()` بتقرا منه، مش من فهرس ممكن يكون ناقص.
+   */
+  const deviceAllInvoices = useLocalRows<Invoice>("invoices", device);
+  const devicePartyInvoices = partyIdForIndex
+    ? (device
+        ? (deviceAllInvoices.data ?? []).filter((r) => String(r?.party_id ?? "") === String(partyIdForIndex))
+        : (partyIndexQuery.data ?? []))
+    : [];
   // **دمج مرة واحدة بخريطة** (٢٧ ديسمبر ٢٠٢٦): `findIndex` لكل عنصر كان O(n²) على قايمة ممكن
   // تبقى آلاف. `mergeById` بتحافظ على «أول ظهور» بالحرف، فالحساب ما بيتغيّرش.
   const partyInvoices = mergeById(
@@ -674,7 +686,14 @@ function InvoiceDetail() {
     (device || !isNotLoaded(sideList));
   // A list with no copy on the device answers empty and marked not-loaded: reading that as zero
   // would print a balance that ignores money already paid.
-  const paymentsReady = (device || paymentsRead.data !== undefined) && (device || !isNotLoaded("payments"));
+  /**
+   * **قايمة سندات لسه ما وصلتش مش «مفيش سندات»** (٢٧ ديسمبر ٢٠٢٦): `devicePayments.data ?? []` على
+   * كويري لسه ما خلصش بيدي قايمة فاضية، والحساب بيتحسب كأن الطرف ما دفعش حاجة — رصيد المورد طلع
+   * ٢٦٦ ألف بدل صفر. القاعدة: القايمة لسه ما وصلتش ⇒ الرقم «بيتحمّل»، مش رقم غلط.
+   */
+  const paymentsReady = device
+    ? devicePayments.data !== undefined
+    : paymentsRead.data !== undefined && !isNotLoaded("payments");
   const balanceGap = balanceGapFor({
     partyId: invoice.party_id,
     sideListReady,
