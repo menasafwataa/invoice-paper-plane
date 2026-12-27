@@ -1786,23 +1786,14 @@ async function readEntryByIdAnyScope<T>(name: string, userId: string): Promise<T
   const db = await openDb();
   if (db) {
     const keys = await entryKeys(db, `${VERSION}:u:${userId}:`);
-    /**
-     * **الأحدث يكسب** (٢٧ ديسمبر ٢٠٢٦): نفس المستند ممكن يكون مكتوب تحت أكتر من سكوب (شركة/فرع
-     * قديم وجديد). اختيار أول مفتاح كان ممكن يرجّع نسخة أقدم — فبنقرا كل المطابقات وناخد الأحدث
-     * `savedAt`. العدد صغير (نسخة أو اتنين للفاتورة نفسها).
-     */
-    const hits = keys.filter((k) => k.endsWith(suffix));
-    let best: { data: T; savedAt: number } | undefined;
-    for (const hit of hits) {
+    const hit = keys.find((k) => k.endsWith(suffix));
+    if (hit) {
       const entry = await entryGet(db, hit);
       const data = entry && "data" in entry ? entry.data : undefined;
-      if (data === undefined) continue;
-      const savedAt = entry && "savedAt" in entry ? Number(entry.savedAt) || 0 : 0;
-      if (!best || savedAt > best.savedAt) best = { data: data as T, savedAt };
-    }
-    if (best) {
-      void writeOfflineEntryOnly(userId, name, { data: best.data, savedAt: Date.now() }).catch(() => undefined);
-      return best.data;
+      if (data !== undefined) {
+        void writeOfflineEntryOnly(userId, name, { data, savedAt: Date.now() }).catch(() => undefined);
+        return data as T;
+      }
     }
     return undefined;
   }
@@ -1839,22 +1830,6 @@ export async function readOfflineEntry<T = unknown>(
   const entry = await readEntryNamed<T>(key).catch(() => undefined);
   if (entry && !emptyList(entry.data)) return entry.data;
   const uid = userId ?? storedUserId() ?? (await lastUser());
-  /**
-   * **المستند بمعرّفه: قراءة المفتاح الصح من أول مرة** (٢٧ ديسمبر ٢٠٢٦، شكوى مينا الحية).
-   *
-   * `invoice:<id>` بيتكتب بمفتاح فيه السكوب (`…:u:<user>:<scope>|invoice:<id>`)، والقراءة بتيجي
-   * بالاسم المجرّد. الترتيب القديم كان: الاسم → **قراءة النسخة كلها** (`read(uid)`) → لفّ على
-   * السكوبات. على جهاز فيه ١٠٨٠٥ فاتورة ده معناه قراءة كل المستندات عشان فاتورة واحدة، و`invoiceQuery`
-   * ليها سقف ثانية واحدة (`data.ts:3367`) — لو عدّاه بترجع صف القايمة **بلا بنود**، والشاشة تقول
-   * «محتاجة نت» وهو متصل.
-   *
-   * دلوقتي المطابقة بآخر جزء من المفتاح بتيجي قبل قراءة النسخة، والصف بيتكتب بالاسم المجرّد بعدها
-   * (القراءة اللي بعدها تبقى مباشرة). القراءة بتختار **الأحدث `savedAt`** لو فيه أكتر من نسخة.
-   */
-  if (key.startsWith("invoice:") && uid) {
-    const byId = await readEntryByIdAnyScope<T>(key, uid).catch(() => undefined);
-    if (byId !== undefined) return byId;
-  }
   const direct = (await read(uid))[key]?.data as T | undefined;
   if (direct !== undefined && !emptyList(direct)) return direct;
   const viaScope = await readEntryAcrossScopes<T>(key, uid).catch(() => undefined);
