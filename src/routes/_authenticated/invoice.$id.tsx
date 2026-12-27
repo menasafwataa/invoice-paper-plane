@@ -662,11 +662,19 @@ function InvoiceDetail() {
   // supplier list — asking for both is what killed a customer's account block while the supplier
   // list was still downloading (Mena, 14 December 2026, invoice 10688).
   const sideList = purchaseSide ? "suppliers" : "customers";
+  /**
+   * **الوضع المحلي: العلامة مرفوعة للأبد، فما تمنعش الرقم** (٢٧ ديسمبر ٢٠٢٦، مراجع على 4402e05):
+   * صفحة فاتورة 00009 قالت «الرصيد مش ظاهر لأن فواتير العميل ده لسه مش على الموبايل» والعميل عنده
+   * فاتورة وسند على الجهاز والكشف بيحسب ٣٠٠ صح. السبب: `isNotLoaded` الخام — وهي بتتنضّف بس من
+   * مسارات التنزيل من السيرفر، وفي الوضع المحلي مفيش تنزيل فتفضل مرفوعة. نفس القاعدة اللي
+   * `useNotLoaded` بتطبّقها في باقي الشاشات: بره الوضع المحلي بس.
+   */
   const sideListReady =
-    (device || (purchaseSide ? suppliersRead.data : customersRead.data) !== undefined) && !isNotLoaded(sideList);
+    (device || (purchaseSide ? suppliersRead.data : customersRead.data) !== undefined) &&
+    (device || !isNotLoaded(sideList));
   // A list with no copy on the device answers empty and marked not-loaded: reading that as zero
   // would print a balance that ignores money already paid.
-  const paymentsReady = (device || paymentsRead.data !== undefined) && !isNotLoaded("payments");
+  const paymentsReady = (device || paymentsRead.data !== undefined) && (device || !isNotLoaded("payments"));
   const balanceGap = balanceGapFor({
     partyId: invoice.party_id,
     sideListReady,
