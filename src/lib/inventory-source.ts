@@ -75,6 +75,8 @@ export function inventoryValue(rows: Product[]): {
   sale: number;
   diff: number;
   uncosted: number;
+  /** مجموع كميات الأصناف اللي عليها رصيد ومفيهاش سعر شراء — اللي مش داخلين في الرقم. */
+  uncostedQty: number;
   negativeCost: number;
 } {
   const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -82,13 +84,17 @@ export function inventoryValue(rows: Product[]): {
   let sale = 0;
   let negativeCost = 0;
   let uncosted = 0;
+  let uncostedQty = 0;
   for (const p of rows) {
     const qty = Number(p.qty) || 0;
     const lineCost = round2(qty * (Number(p.cost_price) || 0));
     cost += lineCost;
     sale += round2(qty * (Number(p.sale_price) || 0));
     if (qty < 0) negativeCost += lineCost;
-    if (qty > 0 && !(Number(p.cost_price) > 0)) uncosted += 1;
+    if (qty > 0 && !(Number(p.cost_price) > 0)) {
+      uncosted += 1;
+      uncostedQty += qty;
+    }
   }
-  return { cost: round2(cost), sale: round2(sale), diff: round2(sale - cost), uncosted, negativeCost: round2(negativeCost) };
+  return { cost: round2(cost), sale: round2(sale), diff: round2(sale - cost), uncosted, uncostedQty: round2(uncostedQty), negativeCost: round2(negativeCost) };
 }

@@ -624,7 +624,31 @@ function InventoryBody() {
           <Stat label={t("عدد الأصناف")} value={productsMissing ? "—" : String(products.length)} />
         </Link>
         <Link to="/products" className="block">
-          <Stat label={t("إجمالي التكلفة")} value={productsMissing || stockUnknown ? "—" : <Money value={value} settings={settings} />} />
+          {/*
+            **قيمة المخزون: «مش معروفة بالكامل» مش رقم قاطع** (٢٧ ديسمبر ٢٠٢٦، قرار الوالد): صنف
+            عليه رصيد ومفيهوش سعر شراء بيقيّم بصفر، فالرقم يطلع أقل من الحقيقة بلا ما حد يعرف.
+            الرقم الجزئي مفيد، بس لازم يتقال إنه ناقص — ومعاه اللي ناقص بالاسم والعدد.
+          */}
+          <Stat
+            label={t("إجمالي التكلفة")}
+            value={
+              productsMissing || stockUnknown ? (
+                "—"
+              ) : totals.uncosted > 0 ? (
+                <span className="text-sm font-bold text-warning-deep">
+                  {t("مش معروفة بالكامل")}
+                  <span className="mt-0.5 block text-[10px] font-semibold text-muted-foreground">
+                    {t("{n} صنف بلا تكلفة ({q} وحدة) — مش داخلين في الحساب", {
+                      n: arabicCount(totals.uncosted, "صنف", "صنفين", "أصناف"),
+                      q: formatQty(totals.uncostedQty),
+                    })}
+                  </span>
+                </span>
+              ) : (
+                <Money value={value} settings={settings} />
+              )
+            }
+          />
         </Link>
         <Link to="/products" className="block">
           <Stat label={t("إجمالي البيع")} value={productsMissing || stockUnknown ? "—" : <Money value={saleValue} settings={settings} />} />
