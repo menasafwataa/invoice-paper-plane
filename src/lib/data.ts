@@ -1183,9 +1183,14 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
   }
   // صفوف المستندات بتتقرا هنا مرة واحدة (كانت بتتقرا مرتين في نفس النداء)، والمرجع بيحكم الميمو.
   // ومهلة عليها: ١٠٬٨٠٥ مفتاح مش حاجة تعلّق الشاشة.
-  const docs = uid
-    ? ((await withDeadline(readInvoiceDocuments<Invoice>(uid), LOCAL_READ_MS * 2).catch(() => null)) ?? ([] as Invoice[]))
-    : ([] as Invoice[]);
+  /**
+   * **مفيش سقف على القراءة كلها** (٢٧ ديسمبر ٢٠٢٦، قياس البوابة: التصدير طلّع ٤٥٢ سطر والجهاز فيه
+   * ١٬٠٣١): السقف الكلي (٥ ثواني) كان بيقطع قراءة ١٠٬٨٣١ مستند في نصها فترجّع فاضي، والبنود اللي
+   * جوّه المستندات ما توصلش للقايمة ولا للنسخة الاحتياطية. كل **دفعة** مسقوفة من جوّه
+   * (`readEntriesWithPrefix` → `readEntryBatch`)، فالقراءة الكاملة بتخلص، و`lastEntriesReadWasComplete`
+   * هي اللي بتقول لو فيه دفعة فشلت.
+   */
+  const docs = uid ? await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]) : ([] as Invoice[]);
   const queueText = uid ? queueRevision(uid) : "";
   const memo = invoicesForScreenMemo;
   if (
