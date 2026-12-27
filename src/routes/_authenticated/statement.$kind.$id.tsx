@@ -198,15 +198,36 @@ function StatementBody() {
    * دلوقتي: مستندات الطرف بتتقرا من **الجهاز** (كل الفواتير والسندات، والطابور داخل)، فمصدر واحد
    * للرقم في الكشف والقايمة والفاتورة.
    */
+  /**
+   * **الكشف بيقرا بنفس مفاتيح القايمة** (٢٨ ديسمبر ٢٠٢٦): القايمة بتوحّد معرّفات الطرف
+   * (`canonicalPartyMap`)، والكشف كان بيفلتر بـ`party_id === params.id` بالحرف — فأي مستند بمعرّف
+   * بديل بيبان في القايمة ويغيب عن الكشف (أو العكس)، ورقمين لنفس العميل. الفلتر بقى بيمر على نفس
+   * التوحيد، فالرقم واحد من المصدر.
+   */
+  const canonicalMatch = async (): Promise<(id: string | null | undefined) => boolean> => {
+    const { canonicalPartyMap } = await import("@/lib/balance-keys");
+    const parties = (await readAll("parties").catch(() => [])) as Array<{ id?: string }>;
+    const canonical = canonicalPartyMap(parties as never);
+    return (id) => {
+      const key = id ? (canonical.get(id) ?? id) : null;
+      return key === params.id;
+    };
+  };
   const { data: devicePartyInvoices = null } = useQuery({
     queryKey: ["statement_device_invoices", params.id],
-    queryFn: async () => ((await readAll("invoices")) as Invoice[]).filter((r) => r && r.party_id === params.id),
+    queryFn: async () => {
+      const match = await canonicalMatch();
+      return ((await readAll("invoices")) as Invoice[]).filter((r) => r && match(r.party_id));
+    },
     staleTime: 30_000,
     enabled: !companyInvoices,
   });
   const { data: devicePartyPayments = null } = useQuery({
     queryKey: ["statement_device_payments", params.id],
-    queryFn: async () => ((await readAll("payments")) as Payment[]).filter((r) => r && r.party_id === params.id),
+    queryFn: async () => {
+      const match = await canonicalMatch();
+      return ((await readAll("payments")) as Payment[]).filter((r) => r && match(r.party_id));
+    },
     staleTime: 30_000,
   });
   const queue = usePendingQueue();
