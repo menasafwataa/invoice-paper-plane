@@ -340,7 +340,6 @@ function ReportsBody() {
     .join(" · ");
   // The month the target is measured on is the Cairo month, the same one the database counts in.
   const monthKey = cairoMonth(now);
-  const monthFrom = firstOfMonth(monthKey);
   /**
    * هدف الشهر والعمولة وأفضل مندوب وأفضل صنف **بتاعة الشهر**، مش بتاعة الفترة اللي على الشاشة.
    *
