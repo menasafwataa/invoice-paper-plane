@@ -2262,5 +2262,9 @@
   "المتصفح منع فتح الرابط — اتنسخ، الصقه في المتصفح: {url}": "The browser blocked opening the link — it's copied, paste it into the browser: {url}",
   "المتصفح منع فتح الرابط — افتحه من المتصفح: {url}": "The browser blocked opening the link — open it in the browser: {url}",
   "اكتب اسم القسم الأول": "Type the category name first",
-  "عدّل الهدف أو العمولة أو المرتب الأول، وبعدها اضغط حفظ": "Change the target, commission or salary first, then press save"
+  "عدّل الهدف أو العمولة أو المرتب الأول، وبعدها اضغط حفظ": "Change the target, commission or salary first, then press save",
+  "نسخة الفواتير والسندات اللي على الجهاز لسه ناقصة": "The invoices and vouchers copy on this phone is still incomplete",
+  "مفيش أعضاء فريق ظاهرين دلوقتي": "No team members are showing right now",
+  "الكشف بيحتاج قايمة الفريق على الجهاز. اتأكد من النت وافتح الشاشة تاني — الصلاحيات نفسها مكانها.": "The report needs the team list on this phone. Check the connection and open the screen again — the permissions themselves are unchanged.",
+  "على الموبايل ولسه ما اترفع للسيرفر: {n}": "On the phone, not uploaded to the server yet: {n}"
 }

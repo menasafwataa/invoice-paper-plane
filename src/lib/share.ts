@@ -264,51 +264,17 @@ export function openWhatsapp(text: string, phone?: string | null, countryCode?: 
 }
 
 /** What actually happened, so a screen can tell him the truth instead of a success it did not get. */
+/**
+ * **النسخ بيتنفّذ في مكان واحد** (٢٧ ديسمبر ٢٠٢٦): `clipboard.ts` هو التنفيذ الوحيد، و`share.ts` بيعيد
+ * التصدير منه. قبل كده كان فيه نسختين — واحدة هنا وواحدة في `clipboard.ts` — وأي تعديل في واحدة كان
+ * بيسيب التانية. الشاشات الخفيفة (زي «عن البرنامج») بتستورد `clipboard.ts` على طول عشان ما تشيلش
+ * jsPDF معاها، وكل اللي بيستورد من `share.ts` لسه شغال زي ما هو.
+ */
 import { copyToClipboard } from "./clipboard";
 
 export { copyToClipboard, legacyCopyText } from "./clipboard";
 
 export type ShareTextResult = "shared" | "copied" | "cancelled" | "failed";
-
-/**
- * **النسخ ما يفشلش في صمت** (٢٧ ديسمبر ٢٠٢٦، عيب #١٤: زرار «مشاركة» في التقارير ما بيعملش أي حاجة على
- * متصفح مفيهوش `navigator.share`، والحافظة فاضية).
- *
- * `navigator.clipboard` مش موجودة على صفحات مش آمنة (http) ولا في بعض الـWebView، و`writeText` ممكن
- * ترفض من غير إذن. المسار الاحتياطي هو `execCommand("copy")` على `textarea` مخفية — قديم بس شغال في
- * المتصفحات اللي مالهاش Clipboard API. الدالة بترجّع `true/false` صريحة، عشان الشاشة تقول الحقيقة
- * بدل ما تسكت.
- */
-export function legacyCopyText(text: string): boolean {
-  if (typeof document === "undefined") return false;
-  try {
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.top = "-1000px";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    const ok = typeof document.execCommand === "function" ? document.execCommand("copy") : false;
-    document.body.removeChild(area);
-    return ok;
-  } catch {
-    return false;
-  }
-}
-
-export async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    /* صلاحية مرفوضة أو صفحة مش آمنة: نجرب الطريق القديم */
-  }
-  return legacyCopyText(text);
-}
 
 /**
  * اللي الشاشة تعمله بعد محاولة مشاركة النص. `fallback` معناها: ما اتشاركش ولا اتنسخ — لازم يفتح

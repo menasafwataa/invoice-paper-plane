@@ -216,9 +216,21 @@ function ReportBody() {
                 );
               })}
             </div>
-          ) : null}
+          ) : (
+            /**
+             * **الشاشة ما تفضلش بيضا** (٢٧ ديسمبر ٢٠٢٦): لو قايمة الفريق راجعة فاضية، الكشف كان بيعرض
+             * العنوان وتحته ولا حاجة — واللي بيشوفها يفتكر إن الصلاحيات ضاعت. السطر بيقول الحقيقة،
+             * والطباعة بتتقفل بدل ما تطلع ورقة فاضية.
+             */
+            <Card>
+              <p className="text-sm font-semibold">{t("مفيش أعضاء فريق ظاهرين دلوقتي")}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("الكشف بيحتاج قايمة الفريق على الجهاز. اتأكد من النت وافتح الشاشة تاني — الصلاحيات نفسها مكانها.")}
+              </p>
+            </Card>
+          )}
 
-          <Button className="mt-3 w-full" onClick={print}>
+          <Button className="mt-3 w-full" onClick={print} disabled={people.length === 0}>
             <Printer className="size-4" /> {t("طباعة الكشف")}
           </Button>
           <p className="mt-2 flex items-center justify-center gap-1 text-[11px] text-muted-foreground">

@@ -324,17 +324,29 @@ function PartiesBody() {
   const rows = parties.length > 0 ? parties : derivedParties;
   const showingPartial = parties.length === 0 && derivedParties.length > 0;
 
+  /**
+   * **مفيش أطراف ولا مستندات = صفر حقيقي، مش «غير متاح»** (٢٧ ديسمبر ٢٠٢٦، عيب #٣): شاشة فيها صفر
+   * عملاء كانت بتقول «إجمالي حساب العملاء — غير متاح»، و«غير متاح» معناها عند المستخدم «فيه عطل».
+   * «غير متاح» تفضل للحالة اللي الحساب فيها فعلًا مش جاهز (نسخة ناقصة)، وساعتها مفيش رقم جنبها.
+   */
+  const nothingToTotal =
+    rows.length === 0 && (savedRowCounts.data?.invoices ?? 0) + (savedRowCounts.data?.payments ?? 0) === 0;
   // أطراف مستخرجة من فواتير ناقصة: مفيش رصيد يتقال — «غير متاح»، مش صفر.
-  const noBalanceFigure = balView === null || balancesMissing || showingPartial;
+  const noBalanceFigure = !nothingToTotal && (balView === null || balancesMissing || showingPartial);
   /** عدد المستندات اللي الرقم محسوب منها، واللي لسه ما نزلش — للسطر اللي تحت الأرقام. */
   const docsOnDevice = (savedRowCounts.data?.invoices ?? 0) + (savedRowCounts.data?.payments ?? 0);
   // سبب الرفض بالأرقام — «غير متاح» لوحدها مابتقولش لمينا ولا لينا إيه اللي ناقص.
   const gateNote = readGateNote(storedUserId() ?? "");
+  /**
+   * **كلام المستخدم مش كلام السجلات** (٢٧ ديسمبر ٢٠٢٦، عيب #٣): السطر كان بيعرض نص الفحص الداخلي
+   * («التنزيل ما سجّلش اكتمال فواتير وسندات على الجهاز»)، وده مش كلام يتقال لصاحب محل. السبب الفني
+   * نفسه لسه موجود للدعم جوّه زرار التنزيل (بيتنسخ بالخطوات).
+   */
   const gateWhy = balancesMissing
     ? t("أرصدة السيرفر مش على الجهاز")
     : gateReason.code === "ok"
       ? gateNote
-      : gateReason.detail;
+      : t("نسخة الفواتير والسندات اللي على الجهاز لسه ناقصة");
 
   const { data: settings } = useSuspenseQuery(settingsQuery());
   const { data: team } = useSuspenseQuery(teamQuery());
@@ -1237,7 +1249,12 @@ function PartiesBody() {
           )}
       {pendingDocs > 0 && showsQueueWords() && (
             <div className="border-t border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
-              {t("على الجهاز — لسه ما اترفعش: {n}", { n: arabicCount(pendingDocs, "مستند", "مستندين", "مستندات") })}
+              {/*
+                **الاتجاه مكتوب** (٢٧ ديسمبر ٢٠٢٦، عيب #٣): الرقمين اللي في الصندوق بيعدّوا حاجتين
+                مختلفتين — واحد «لسه ما نزلش من السيرفر» والتاني «على الموبايل ولسه ما اترفع». من غير
+                كلمة الاتجاه، ٠ و١٤ جنب بعض بيتقروا كتناقض. الكلمتين بقوا صريحين، والأرقام ما اتغيّرتش.
+              */}
+              {t("على الموبايل ولسه ما اترفع للسيرفر: {n}", { n: arabicCount(pendingDocs, "مستند", "مستندين", "مستندات") })}
             </div>
           )}
       {gateReason.code === "ok-device" && !noBalanceFigure ? (
