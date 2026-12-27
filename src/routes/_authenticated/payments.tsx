@@ -163,7 +163,12 @@ function PaymentsPageBody() {
    */
   // **الطابور فوق الجداول** (٢٣ ديسمبر ٢٠٢٦، ٢٩٩): الفواتير على الجهاز في الطابور، وقراءة الجداول
   // لوحدها بتطلع فاضية — فالمودال يقول «مفيش أسماء محفوظة» وفيه عميل برصيد.
-  const localInvoicesForPicker = useReadAll<Invoice>("invoices");
+  /**
+   * **القايمة الكاملة بتتحمّل في الوضع المحلي بس** (٢٨ ديسمبر ٢٠٢٦): `localInvoicesForPicker` بتُستخدم
+   * في سطر واحد جوّه `isLocalOnly()`، وكانت بتتحمّل على كل جهاز — ~٦ كيلو للفاتورة × ١٠٬٨٣٠ فاتورة
+   * في الرام عشان ميزة مش شغالة على جهازه. مفيش رقم بيتغيّر: نفس الشرط اللي كان بيحكم الاستخدام.
+   */
+  const localInvoicesForPicker = useReadAll<Invoice>("invoices", { enabled: isLocalOnly() });
   const { data: allInvoicesForPicker } = useQuery({ ...invoicesQuery(), enabled: !isLocalOnly() });
   const customers = useMemo(
     () =>

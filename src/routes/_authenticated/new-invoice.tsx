@@ -1243,7 +1243,9 @@ function NewInvoice() {
    * `invoicesQuery`، واللي بيبقى **فاضي** على جهاز مالوش سيرفر — فحساب الكشف كان بيشوف السندات بس
    * وميشوفش فواتير الشراء ولا مرتجعاتها (سطر الفاتورة كان أقل ٣٠٠ بالظبط).
    */
-  const deviceInvoices = useReadAll<Invoice>("invoices");
+  // **قايمة الجهاز بتتحمّل في الوضع المحلي بس** (٢٨ ديسمبر ٢٠٢٦): البديل هو `invoices` (السيرفر)،
+  // والشرط `mayPush()` تحت هو نفسه اللي بيحكم أي واحد بيتقرا. مفيش رقم بيتغيّر.
+  const deviceInvoices = useReadAll<Invoice>("invoices", { enabled: !mayPush() });
   const statementInvoices = mayPush() ? invoices : deviceInvoices;
   const statementBalance = useMemo(() => {
     if (!selected) return 0;

@@ -89,8 +89,13 @@ function CollectionsLoaded() {
   // لباقي العملاء وكمقارنة.
   // **الطابور فوق الجداول** (٢٣ ديسمبر ٢٠٢٦): الفواتير والسندات على الجهاز عايشة في الطابور، وقراءة
   // الجداول لوحدها بتطلع صفر — «مفيش مستحقات» وفيه عميل عليه ١٠٠. `useReadAll` هي نفس دالة `readAll`.
-  const localInvoices = useReadAll<Invoice>("invoices");
-  const localPayments = useReadAll<Payment>("payments");
+  /**
+   * **قوايم الجهاز بتتحمّل لما مفيش سيرفر بس** (٢٨ ديسمبر ٢٠٢٦): القايمتين دول بديل `invoicesQuery` /
+   * `paymentsQuery` في الوضع المحلي (`mayPush()` هو نفس الشرط اللي بيحكم الاستخدام تحت). كانت
+   * بتتحمّل مع القايمتين بتوع السيرفر — أربع قوايم كاملة في الرام على جهاز واحد. مفيش رقم بيتغيّر.
+   */
+  const localInvoices = useReadAll<Invoice>("invoices", { enabled: !mayPush() });
+  const localPayments = useReadAll<Payment>("payments", { enabled: !mayPush() });
   const invoicesRead = useQuery({ ...invoicesQuery(), enabled: mayPush() });
   /**
    * **نفس مصدر `/parties`** (٢٣ ديسمبر ٢٠٢٦، ٢٨٨): القايمة الرسمية فاضية على جهاز محلي، والشاشة كانت
