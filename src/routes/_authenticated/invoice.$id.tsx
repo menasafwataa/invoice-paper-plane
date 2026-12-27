@@ -227,7 +227,12 @@ function InvoiceDetail() {
    * server: the person holding it must not be told the books already have these lines. Without this
    * the paper and the books disagreed and only the screen knew.
    */
-  const localCopyNote = queuedEdit ? t("نسخة محلية — التعديل لسه ما اتبعتش للسيرفر") : undefined;
+  /**
+   * **«نسخة محلية — التعديل لسه ما اتبعتش للسيرفر» ممنوعة في الوضع المحلي** (٢٧ ديسمبر ٢٠٢٦، مينا:
+   * سطر طالع تحت الفاتورة في الـPDF). في الوضع المحلي مفيش سيرفر يتبعت له أصلاً، والسطر بيوهم
+   * إن فيه شغل مستني — نفس عيلة «قايمة ما نزلتش». السطر بيفضل بس لما يكون فيه سيرفر فعلاً.
+   */
+  const localCopyNote = queuedEdit && !isLocalOnly() ? t("نسخة محلية — التعديل لسه ما اتبعتش للسيرفر") : undefined;
   /**
    * **الفاتورة المحفوظة للتوّ بتتعرض من الكاش، مش بعد قراءة** (٢٢ ديسمبر ٢٠٢٦). الحفظ بيكتبها في
    * `["invoice", id]` قبل ما الشاشة تتنقل؛ الشاشة كانت بتتجاهل الكاش وتستنى قراءة الجهاز، فالمستخدم
@@ -1040,20 +1045,29 @@ function InvoiceDetail() {
             **البنود بقت تنزل مرة واحدة في الخلفية** (٢٣ ديسمبر ٢٠٢٦): النص بيقول للراجل الحقيقة —
             بنودها لسه في التنزيل، مش إنها ضاعت — وإن الشاشة هتكمّل لوحدها لما توصل.
           */}
-          {t("بنود الفاتورة مش على الجهاز — الأرقام اللي فوق هي المحفوظة بس. محتاج نت مرة واحدة عشان تنزّل الأصناف والكميات.")}
-          <button
-            type="button"
-            className="mt-1 block text-[11px] font-bold text-primary underline"
-            onClick={() => {
-              if (typeof navigator !== "undefined" && !navigator.onLine) {
-                toast.error(t("مفيش نت دلوقتي — نزّلها أول ما الشبكة ترجع"));
-                return;
-              }
-              void fillInvoiceItemsMirror().then(() => qc.invalidateQueries({ queryKey: ["invoice_items"] }));
-            }}
-          >
-            {t("نزّلها")}
-          </button>
+          {isLocalOnly()
+            ? t("بنود الفاتورة مش على الجهاز — الأرقام اللي فوق هي المحفوظة بس.")
+            : t("بنود الفاتورة مش على الجهاز — الأرقام اللي فوق هي المحفوظة بس. محتاج نت مرة واحدة عشان تنزّل الأصناف والكميات.")}
+          {/*
+            **الوضع المحلي: مفيش نت يتحمّل** (٢٧ ديسمبر ٢٠٢٦، سكرين شوت مينا). البانر كان بيعرض
+            «محتاج نت» وزرار «نزّلها» في برنامج محلي مفيش له سيرفر — وعد بحاجة مش موجودة. الكلام
+            بيقول الحقيقة بس، والزرار بيختفي.
+          */}
+          {!isLocalOnly() && (
+            <button
+              type="button"
+              className="mt-1 block text-[11px] font-bold text-primary underline"
+              onClick={() => {
+                if (typeof navigator !== "undefined" && !navigator.onLine) {
+                  toast.error(t("مفيش نت دلوقتي — نزّلها أول ما الشبكة ترجع"));
+                  return;
+                }
+                void fillInvoiceItemsMirror().then(() => qc.invalidateQueries({ queryKey: ["invoice_items"] }));
+              }}
+            >
+              {t("نزّلها")}
+            </button>
+          )}
         </p>
       )}
       {productsMissing && !isLocalOnly() && (

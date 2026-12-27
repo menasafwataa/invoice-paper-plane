@@ -3220,6 +3220,35 @@ export async function invoiceFromCachedList(id: string): Promise<Invoice | undef
 }
 
 /**
+ * **صف المستند بلا بنود ياخد بنود الجهاز** — القاعدة نفسها في مكان واحد عشان تتست لوحدها.
+ *
+ * البنود اللي جوّه الصف هي الصح لو موجودة (هي اللي اتكتبت مع الحفظ). لو الصف بلا بنود، بنحط اللي
+ * على الجهاز؛ ولو مفيش حاجة على الجهاز الصف بيرجع زي ما هو — والبانر وقتها بيقول الحقيقة.
+ */
+export function withDeviceLines(row: Invoice, lines: InvoiceItem[]): Invoice {
+  const inline = ((row as { invoice_items?: InvoiceItem[] }).invoice_items ?? []) as InvoiceItem[];
+  if (Array.isArray(inline) && inline.length > 0) return row;
+  if (!Array.isArray(lines) || lines.length === 0) return row;
+  return { ...row, invoice_items: lines } as Invoice;
+}
+
+/**
+ * بنود فاتورة واحدة من كل ما على الجهاز — لما صف المستند يطلع بلا بنود.
+ *
+ * الترتيب: قايمة `invoice_items` (اللي البنود المستوردة بتتكتب فيها) الأول، وبعدها مرآة البنود.
+ * مش بنقرا صفوف المستندات كلها هنا: دي قراءة ثقيلة (١٤ ميجا على جهاز مينا) وبتتنادى مع كل فتح فاتورة.
+ */
+async function deviceLinesForInvoice(uid: string, id: string): Promise<InvoiceItem[]> {
+  const list = (await readOfflineEntry<InvoiceItem[]>("invoice_items", uid).catch(() => undefined)) ?? [];
+  const mine = (Array.isArray(list) ? list : []).filter((row) => row?.invoice_id === id);
+  if (mine.length > 0) return mine;
+  const mirror = await readLinesMirror().catch(() => undefined);
+  const row = mirror?.rows.find((r) => r.id === id);
+  const lines = (row as { invoice_items?: InvoiceItem[] } | undefined)?.invoice_items;
+  return Array.isArray(lines) ? lines : [];
+}
+
+/**
  * The invoice as this phone knows it: an invoice it made and has not sent yet, an edit it has not
  * sent yet laid over the copy it saved, or the saved copy. Undefined when the phone has none.
  */
@@ -3232,10 +3261,27 @@ async function deviceInvoice(id: string): Promise<Invoice | undefined> {
    * `rememberLocalInvoice` بتكتب `invoice:<id>` **بمعرّف المستخدم**، والقراءة هنا كانت من غير
    * معرّف — يعني نطاق تاني. بنقرا بالنطاق الصح، وبنرجع للنطاق القديم لو مفيش معرّف.
    */
-  const saved =
+  let saved =
     (uid ? await readOfflineEntry<Invoice>(`invoice:${id}`, uid).catch(() => undefined) : undefined) ??
     (await readOfflineEntry<Invoice>(`invoice:${id}`)) ??
     (await invoiceFromLinesMirror(id));
+  /**
+   * **صف المستند بلا بنود ما يحجبش البنود اللي على الجهاز** (٢٧ ديسمبر ٢٠٢٦، سكرين شوت مينا: بانر
+   * «بنود الفاتورة مش على الجهاز» على فاتورة أصنافها متخزنة على نفس التليفون).
+   *
+   * البنود بتتكتب في مكانين: جوّا صف المستند (`invoice:<id>`) لما الحفظ بيمشي بالبنود، وفي قايمة
+   * `invoice_items` لما البنود تيجي مستوردة/منزّلة لوحدها. و`rememberLocalInvoice` بتكتب الصف من
+   * غير بنود لما اللي معاها صف سيرفر بلا بنود — فالصف الموجود بيرجع أول حاجة، والقراءة بتوقف عنده
+   * ومبتوصلش للقايمة اللي فيها الأصناف. النتيجة: الفاتورة بتفتح فاضية والبانر بيطلب نت.
+   *
+   * القاعدة: الصف اللي **مالوش بنود** ياخد بنوده من باقي مصادر الجهاز قبل ما الشاشة تحكم إنها ناقصة.
+   */
+  if (saved && uid) {
+    const inline = ((saved as { invoice_items?: InvoiceItem[] }).invoice_items ?? []) as InvoiceItem[];
+    if (!Array.isArray(inline) || inline.length === 0) {
+      saved = withDeviceLines(saved, await deviceLinesForInvoice(uid, id));
+    }
+  }
   if (!uid) return saved;
   const queue = readQueue(uid);
   // Made here and not sent: this is the invoice the person is looking at, so it opens from here.
@@ -3315,6 +3361,12 @@ export const invoiceQuery = (id: string) =>
         return listed;
       }
       if (isOfflineNow()) throw await notHere();
+      /**
+       * **الوضع المحلي مفيش فيه سيرفر** (٢٧ ديسمبر ٢٠٢٦): الفاتورة اللي مش على الجهاز كانت لسه بتضرب
+       * طلب `invoices?select=*,invoice_items(*)` وتستنى مهلة، والنتيجة بانر «محتاج نت» في برنامج محلي.
+       * القاعدة الموجودة أصلاً في الشاشة: صفر طلبات سيرفر في الوضع المحلي.
+       */
+      if (isLocalOnly()) throw await notHere();
       try {
         // A connection that reports itself up but carries nothing leaves this hanging until the
         // phone gives up, and the screen sits on its spinner the whole time.
