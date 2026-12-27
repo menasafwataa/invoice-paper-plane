@@ -390,6 +390,11 @@ const pendingListRows = new Map<string, Map<string, Invoice>>();
 export function pendingListRowCount(userId: string): number {
   return pendingListRows.get(userId)?.size ?? 0;
 }
+
+/** حالة كتابة القوايم — للتشخيص: دورة عالقة (`running: true` من غير شغل) = القوايم ما بتتكتبش. */
+export function listFlushState(): { running: boolean; pendingUsers: number } {
+  return { running: listFlushRunning, pendingUsers: pendingListRows.size };
+}
 let listFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let listFlushRunning = false;
 
@@ -476,7 +481,18 @@ let listFlushChain: Promise<void> = Promise.resolve();
 async function flushOnce(): Promise<void> {
   const batch = [...pendingListRows.entries()].filter(([, rows]) => rows.size > 0);
   if (batch.length === 0) return;
+  /**
+   * **العلم لازم يرجع `false` حتى لو الدورة رمت** (٢٧ ديسمبر ٢٠٢٦، قياس مخزن مينا: `invoices_full:owner`
+   * و`invoices_recent:owner` واقفين على ٠١:٢٥ و`invoices:owner` على ٠٢:١٤).
+   *
+   * `listFlushRunning = false` كان في آخر الدالة بلا `finally`. استثناء واحد في نص الدورة كان بيسبه
+   * `true` للأبد، و`scheduleListFlush` بتبدأ بـ`if (listFlushTimer !== null || listFlushRunning) return;`
+   * — يعني **كل حفظ بعد كده ما بيجدولش كتابة قوايم خالص** لباقي الجلسة. الكتابة الصريحة
+   * (`flushPendingLocalInvoices()` اللي بينتظرها الترحيل) كانت لسه بتشتغل، والـpersister بيكتب
+   * `invoices:<scope>` من كاش الكويري — فالمفتاح ده يبان حي والتانيين واقفين.
+   */
   listFlushRunning = true;
+  try {
   for (const [userId, rows] of batch) {
     /** قايمة واحدة على الأقل اتكتبت في الدورة دي — عندها بس الصفوف تتشال من المستني. */
     let wroteAny = false;
@@ -576,7 +592,9 @@ async function flushOnce(): Promise<void> {
       userId,
     ).catch(() => undefined);
   }
-  listFlushRunning = false;
+  } finally {
+    listFlushRunning = false;
+  }
 }
 
 /**
