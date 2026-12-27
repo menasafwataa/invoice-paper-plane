@@ -17,4 +17,14 @@ npx tsc --noEmit -p tsconfig.json
 echo "== ٣) بناء إنتاج (نفس اللي بيتحزم في الـAPK والويب) =="
 APK_BUILD=1 npm run build
 
-echo "== البوابة خضر: تستات + tsc + build =="
+echo "== ٤) قاعدة مسار الويب (الصفحة البيضا ٢٧ ديسمبر) =="
+# **الصفحة الحيّة كانت بتطلب `/assets/index-*.js` من جذر الدومين**، والملف تحت `/Almandoub-app/` بس،
+# فالصفحة فتحت بيضا. `tsc` والبناء الاتنين عدّوا. الحاجز هنا: تست على الدالة نفسها، وبعدين بناء
+# ويب حقيقي بقاعدة `/Almandoub-app/` والفحص بيتشغّل على الصفحة اللي طلعت منه فعلًا.
+bash android-apk/test-web-base.sh
+WEB_BASE=/Almandoub-app/ APK_BUILD=1 npm run build
+# shellcheck source=/dev/null
+. android-apk/web-base-check.sh
+web_base_is_under_app_path .output/public/_shell.html
+
+echo "== البوابة خضر: تستات + tsc + build + قاعدة مسار الويب =="

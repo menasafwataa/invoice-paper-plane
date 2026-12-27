@@ -6,6 +6,11 @@ set -euo pipefail
 # Everything below is written from the repository root; the build itself moves into android/.
 REPO_ROOT="$PWD"
 
+# **قاعدة مسار الصفحة** (٢٧ ديسمبر ٢٠٢٦): الصفحة اتولدت بمسارات من جذر الدومين فبقت بيضا.
+# الفحص نفسه في ملف واحد بيتستخدم هنا وفي التست.
+# shellcheck source=/dev/null
+. "$REPO_ROOT/android-apk/web-base-check.sh"
+
 # Where the signing key is unpacked for this run. It never leaves the runner, and the trap that
 # writes the failure log wipes it on the way out, success or failure.
 KEY_MATERIAL_DIR="${RUNNER_TEMP:-/tmp}/almandoub-key"
@@ -256,6 +261,30 @@ if grep -qE 'tanstack-start-dev-client-entry|/@vite/client' www/index.html; then
 fi
 # The service worker is for the browser. In the APK the files are already local.
 rm -f www/sw.js www/_headers
+
+# == بناء الويب: نفس الكود، قاعدة مسار تانية ==================================
+# **الصفحة كانت بتتخدم من `/Almandoub-app/` والبناء بيطلب من جذر الدومين** (٢٧ ديسمبر ٢٠٢٦، ٧:٢٢ ص):
+# `index.html` كان فيه `src="/assets/index-*.js"`، والملف ده تحت `/Almandoub-app/assets/` بس،
+# فالصفحة الحيّة بقت بيضا (٤٠٤ على كل أصل). السبب إن `base` كانت `/` لأن نفس البناء بيروح للـAPK،
+# والـAPK بيخدم ملفاته من جذر سيرفره المحلي — فقاعدة واحدة ما تنفعش للاتنين.
+# الحل: بناء تاني بنفس الكوميت ونفس الكود بقاعدة `/Almandoub-app/`، بيتنشر هو على gh-pages.
+# الـAPK بيفضل على `www/` (قاعدة `/`) زي ما هو — مفيش أي تغيير جوّاه.
+WEB_WWW="$REPO_ROOT/www-web"
+echo "== the web build (base /Almandoub-app/) =="
+WEB_BASE=/Almandoub-app/ APK_BUILD=1 npm run build
+test -f .output/public/_shell.html
+rm -rf "$WEB_WWW" && mkdir -p "$WEB_WWW"
+cp -r .output/public/. "$WEB_WWW"/
+mv "$WEB_WWW/_shell.html" "$WEB_WWW/index.html"
+rm -f "$WEB_WWW/sw.js" "$WEB_WWW/_headers"
+# **الحاجز**: لو الصفحة طلعت بمسار مش تحت `/Almandoub-app/` البناء بيقف هنا — مش بعد ما تتنشر.
+web_base_is_under_app_path "$WEB_WWW/index.html"
+BUNDLE_WEB_NAME=$(ls "$WEB_WWW/assets/index-"*.js 2>/dev/null | head -1 | xargs -r basename || true)
+if [ -z "$BUNDLE_WEB_NAME" ]; then
+  echo "::error::no index-*.js in $WEB_WWW/assets — the web build produced no bundle, so the page cannot be published"
+  exit 1
+fi
+echo "web: $BUNDLE_WEB_NAME"
 
 # Capacitor and TypeScript go where the CLI looks for them, next to the app's own packages.
 mkdir -p node_modules
@@ -800,12 +829,15 @@ web_page_serves_this_build() {
     echo "::warning::there is no web bundle name to check against the page"
     return 0
   fi
+  # **الويب ليه بناءه الخاص** (قاعدة `/Almandoub-app/`)، فاسم الباندل اللي الصفحة المفروض تخدمه
+  # هو بتاع بناء الويب مش بتاع الـAPK. لو مش موجود (تست/بناء قديم) بنرجع لباندل `www` زي الأول.
+  local want="${BUNDLE_WEB_NAME:-$BUNDLE_WWW_NAME}"
   local page="" attempt=1 tries="${WEB_MATCH_TRIES:-15}" served=""
   while [ "$attempt" -le "$tries" ]; do
     page=$(curl -fsSL --compressed --max-time 20 "$WEB_PAGE_URL" 2>/dev/null | grep -aoE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true)
     served=$(basename "${page:-}")
-    if [ "$served" = "$BUNDLE_WWW_NAME" ]; then
-      echo "the web page serves the bundle this build produced: $BUNDLE_WWW_NAME"
+    if [ "$served" = "$want" ]; then
+      echo "the web page serves the bundle this build produced: $want"
       return 0
     fi
     # GitHub Pages بياخد وقت قبل ما يخدم الـcommit الجديد، فالفحص بيستنى بدل ما يفشل على أول قراءة.
@@ -816,7 +848,7 @@ web_page_serves_this_build() {
     echo "::warning::could not read the web page bundle from $WEB_PAGE_URL — the web/APK match was not checked"
     return 0
   fi
-  local msg="the web page serves '$served' but this build produced '$BUNDLE_WWW_NAME' — the site is on an older build, so web users test old code. The www/ deploy to gh-pages of menasafwataa/Almandoub-app did not land."
+  local msg="the web page serves '$served' but this build produced '$want' — the site is on an older build, so web users test old code. The www/ deploy to gh-pages of menasafwataa/Almandoub-app did not land."
   if [ "${REQUIRE_WEB_MATCH:-1}" = "0" ]; then
     echo "::warning::$msg"
     return 0
@@ -1009,8 +1041,8 @@ fi
 if [ -n "$WEB_DEPLOY_NOTE" ]; then
   echo "::warning::the web build was not published ($WEB_DEPLOY_NOTE) — the page keeps the old build"
 elif RELEASE_TOKEN="$PUBLIC_RELEASE_TOKEN" python3 android-apk/publish-web.py \
-  --www "$REPO_ROOT/www" --repo menasafwataa/Almandoub-app --branch gh-pages \
-  --expect-bundle "$BUNDLE_WWW_NAME" \
+  --www "$WEB_WWW" --repo menasafwataa/Almandoub-app --branch gh-pages \
+  --expect-bundle "${BUNDLE_WEB_NAME:-$BUNDLE_WWW_NAME}" \
   --version "$VERSION_NAME" --version-code "$VERSION_CODE" \
   --commit "${GITHUB_SHA:-$(git rev-parse HEAD 2>/dev/null || echo unknown)}" \
   --built "${VITE_BUILD_TIME:-}"; then

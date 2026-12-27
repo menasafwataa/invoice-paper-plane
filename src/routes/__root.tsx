@@ -27,6 +27,14 @@ import { installErrorBarrier } from "@/lib/error-barrier";
 import { installLaunchLog } from "@/lib/launch-log";
 
 import appCss from "../styles.css?url";
+
+/**
+ * **قاعدة المسار وقت البناء** (٢٧ ديسمبر ٢٠٢٦): الويب بيتخدم تحت `/Almandoub-app/`، والـAPK من جذر
+ * سيرفره المحلي. الأيقونات والـmanifest كانت مكتوبة `/favicon.png` و`/manifest.webmanifest` بأيدينا،
+ * ففي الويب بقت تطلب من جذر الدومين وترجع ٤٠٤ (الأصول نفسها بتتظبط بـ`base`، بس النص المكتوب هنا
+ * ما بيتلمسش). `BASE_URL` = `/Almandoub-app/` في بناء الويب و`/` في الـAPK، فالاثنين يشتغلوا.
+ */
+const baseUrl = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/").replace(/\/+$/, "");
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { WebIntro } from "@/components/app/WebIntro";
 import { PendingScreen } from "@/components/app/PendingScreen";
@@ -140,9 +148,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "manifest", href: "/manifest.webmanifest" },
-      { rel: "icon", href: "/favicon.png", type: "image/png" },
-      { rel: "apple-touch-icon", href: "/icon.png" },
+      { rel: "manifest", href: `${baseUrl}/manifest.webmanifest` },
+      { rel: "icon", href: `${baseUrl}/favicon.png`, type: "image/png" },
+      { rel: "apple-touch-icon", href: `${baseUrl}/icon.png` },
       // الخطوط بقت جوّه البيلد (`public/fonts` + `src/fonts.css`): كانت بتنزّل ٢٩٠ كيلوبايت من
       // Google Fonts قبل ما ترسم نص، وكل فتحة على نت ضعيف كانت بتستنى الشبكة.
     ],

@@ -37,6 +37,18 @@ function buildStamp(): string {
 // The published site is built without it and is unchanged.
 const apk = process.env["APK_BUILD"] === "1";
 
+/**
+ * **قاعدة المسار** (٢٧ ديسمبر ٢٠٢٦): الصفحة بتتخدم من `menasafwataa.github.io/Almandoub-app/`،
+ * والـAPK بيخدم ملفاته من جذر سيرفره المحلي. البناء الواحد ما بينفعش للاتنين: `base` = `/` خلى
+ * `index.html` يطلب `/assets/index-*.js` من **جذر الدومين** — الملف بيرجع ٤٠٤ والصفحة بقت بيضا
+ * (٢٧ ديسمبر، ٧:٢٢ ص). و`/Almandoub-app/` جوّه الـAPK = نفس الـ٤٠٤ بالعكس.
+ *
+ * فالقاعدة بتيجي من بره: بناء الويب بيمرّر `WEB_BASE=/Almandoub-app/` (build.sh)، وبناء الـAPK
+ * بيسيبها فاضية فيفضل `/` زي ما كان. `import.meta.env.BASE_URL` بياخد نفس القيمة، فالراوتر
+ * (`src/router.tsx`) بيعرف يشتغل تحت المجلد ده في الويب وما بيتغيّرش في الـAPK.
+ */
+const webBase = (process.env["WEB_BASE"] ?? "").trim() || "/";
+
 export default defineConfig({
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
@@ -45,6 +57,7 @@ export default defineConfig({
     ...(apk ? { spa: { enabled: true } } : {}),
   },
   vite: {
+    base: webBase,
     /**
      * **وقت البناء بيتحقق هنا، مش من `import.meta.env`** (٢٥ ديسمبر ٢٠٢٦): الشاشة كانت بتقول
      * «وقت البناء: dev» على ١.٩.٢٨٧/٢٨٨/٢٨٩ — المتغير `VITE_BUILD_TIME` ما بيوصلش لـ`import.meta.env`
