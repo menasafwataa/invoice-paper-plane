@@ -441,8 +441,14 @@ function Home() {
   const waitingForNumbers = !salesLive && !snapshot;
   const shownCustomers = balancesLive ? customerSide : (snapshot?.customers ?? customerSide);
   const shownSuppliers = balancesLive ? supplierSide : (snapshot?.suppliers ?? supplierSide);
-  const shownCustomerTile = balancesLive ? customerTile : balanceTileSide(shownCustomers.net, partiesMissing, "customer");
-  const shownSupplierTile = balancesLive ? supplierTile : balanceTileSide(shownSuppliers.net, partiesMissing, "supplier");
+  /**
+   * **رقم لسه ما اتحسبش ما يطبعش صفر** (٢٧ ديسمبر ٢٠٢٦): أثناء بناء قاعدة الجهاز `balancesLive` فولس
+   * و`partiesMissing` فولس، فالكارت كان بيطبع ٠ لحد ما القاعدة تخلص (مقيس: ٠ ⇒ ٧٤٬٢١٠٫٠١). دلوقتي
+   * بيقول «لسه بيتحسب».
+   */
+  const balancesComputing = !balancesLive && !snapshot;
+  const shownCustomerTile = balancesLive ? customerTile : balanceTileSide(shownCustomers.net, partiesMissing, "customer", balancesComputing);
+  const shownSupplierTile = balancesLive ? supplierTile : balanceTileSide(shownSuppliers.net, partiesMissing, "supplier", balancesComputing);
   // اللقطة بتتكتب بعد ما الأرقام الحية تتوفر — بنفس الدالة اللي الشاشة بتحسب بيها، مفيش حساب تاني.
   const latestSnapshot = useRef<{ day: typeof today; month: typeof month; customers: typeof customerSide; suppliers: typeof supplierSide } | null>(null);
   useEffect(() => {

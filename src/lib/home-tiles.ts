@@ -28,11 +28,21 @@ export const HOME_SALE_TYPES = "cash_sale,credit_sale,sale_return";
  * «علينا 42,738.21». رقم واحد في مكانين لازم يتقري بنفس الطريقة، فالكلمة هي اللي بتقول الاتجاه
  * والرقم بيفضل موجب. الصفر من غير كلمة، والناقص «—» من غير كلمة.
  */
+export const COMPUTING_TEXT = "لسه بيتحسب";
+
+/**
+ * **«لسه بيتحسب» مش صفر** (٢٧ ديسمبر ٢٠٢٦، قياس البوابة: أول فتح بعد الاسترجاع، مستحقات العملاء
+ * بتظهر **٠** لحد ما قاعدة الجهاز تتبني، وبعدها ٧٤٬٢١٠٫٠١). الصفر رقم كاذب: المستخدم يقراه رصيد
+ * حقيقي. `computing` بتتقال لما الأرقام لسه ما اتحسبتش (مش ناقصة من الجهاز) — والتست بيفشل لو
+ * كارت طبع ٠ في الحالة دي.
+ */
 export function balanceTileSide(
   net: number,
   missing: boolean,
   kind: "customer" | "supplier",
-): { value: number | "—"; after: string } {
+  computing = false,
+): { value: number | "—" | typeof COMPUTING_TEXT; after: string } {
+  if (computing) return { value: COMPUTING_TEXT, after: "" };
   if (missing) return { value: "—", after: "" };
   const v = Number(net) || 0;
   return { value: Math.abs(v), after: totalSideWord(v, kind) };
