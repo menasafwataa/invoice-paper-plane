@@ -551,6 +551,17 @@ export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix:
  */
 const entryCache = new Map<string, { rev: string; entry: { data: unknown; savedAt: number } | undefined }>();
 
+/**
+ * **الصف بوقت كتابته** (٢٧ ديسمبر ٢٠٢٦): قوايم الفواتير بتتكتب بأسماء مختلفة (`invoices` ·
+ * `invoices_full:<scope>` · `invoices_recent:<scope>`)، والقراءة كانت بتاخد بالأولوية الاسم مش
+ * الأحدث. فتعديل فاتورة (٣٠٠⇒٤٠٠) كان بيتكتب في `invoices:owner` والقايمة تفضل تقرا
+ * `invoices_full:owner` **الأقدم** (٠١:٢٥) وتقول ٣٠٠. الدالة دي بترجّع الصف **ووقت كتابته** عشان
+ * القارئ يرتّب بالأحدث.
+ */
+export async function readOfflineEntryStamped<T = unknown>(key: string): Promise<{ data: T; savedAt: number } | undefined> {
+  return readEntryNamed<T>(key).catch(() => undefined);
+}
+
 async function readEntryNamed<T>(name: string): Promise<{ data: T; savedAt: number } | undefined> {
   const userId = storedUserId() ?? (await lastUser());
   if (!userId) return undefined;

@@ -30,6 +30,7 @@ import {
   readEntriesWithPrefix,
   invoiceItemsFromDocuments,
   readOfflineEntry,
+  readOfflineEntryStamped,
   readOfflineEntryAnyName,
   writeOfflineEntryAnyName,
   readSavedList,
@@ -1098,6 +1099,31 @@ function tagInvoiceLines(id: string, lines: Array<Record<string, unknown>>): Arr
  * **قايمة الفواتير اللي الشاشة بتقراها — دالة واحدة** (٢٥ ديسمبر ٢٠٢٦): الجهاز + الطابور،
  * بتوحيد المعرّف ومفتاح الحفظ. القايمة والعدّادات والرئيسية وصفحة الفاتورة كلهم بيقروا من هنا.
  */
+/**
+ * **الأحدث يكسب** (٢٧ ديسمبر ٢٠٢٦): القوايم اللي على الجهاز بتحمل نفس الفواتير بأوقات كتابة مختلفة.
+ * القراءة كانت بترتّب بالأولوية الاسم (`invoices_full:scope` الأول)، فتعديل فاتورة ٣٠٠⇒٤٠٠ بيتكتب
+ * في `invoices:owner` (٠٢:١٤) والقايمة تفضل تقرا `invoices_full:owner` (٠١:٢٥) وتقول ٣٠٠ —
+ * والتقارير تقول ٤٠٠. القاعدة: **وقت الكتابة هو الحكم**، مش الاسم.
+ */
+export function unionByFreshness(lists: Array<{ rows?: Invoice[]; savedAt?: number }>): Invoice[] {
+  const ordered = lists
+    .filter((l) => l && Array.isArray(l.rows))
+    .slice()
+    .sort((a, b) => (b.savedAt ?? 0) - (a.savedAt ?? 0));
+  const seen = new Set<string>();
+  const union: Invoice[] = [];
+  for (const list of ordered) {
+    for (const row of list.rows!) {
+      const id = String(row?.id ?? "");
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      union.push(row);
+    }
+  }
+  union.sort((a, b) => (String(a?.created_at ?? "") < String(b?.created_at ?? "") ? 1 : String(a?.created_at ?? "") > String(b?.created_at ?? "") ? -1 : 0));
+  return union;
+}
+
 export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
   /**
    * **القايمة بتتقرا من الاسم اللي بتتكتب بيه** (٢٦ ديسمبر ٢٠٢٦): الـpersister والـflush بيكتبوا
@@ -1124,9 +1150,13 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
    */
   const names = [`invoices_full:${scopeKey()}`, "invoices_full", `invoices:${scopeKey()}`, "invoices"];
   const lists: Array<Invoice[] | undefined> = [];
+  /** وقت كتابة كل قايمة — الحكم بين نسختين لنفس المستند (٢٧ ديسمبر ٢٠٢٦). */
+  const stamps: Array<{ rows?: Invoice[]; savedAt: number }> = [];
   for (const name of names) {
     const list = uid ? await readOfflineEntry<Invoice[]>(name, uid).catch(() => undefined) : undefined;
     lists.push(Array.isArray(list) ? list : undefined);
+    const stamped = uid ? await readOfflineEntryStamped<Invoice[]>(name).catch(() => undefined) : undefined;
+    stamps.push({ rows: Array.isArray(list) ? list : undefined, savedAt: stamped?.savedAt ?? 0 });
   }
   // صفوف المستندات بتتقرا هنا مرة واحدة (كانت بتتقرا مرتين في نفس النداء)، والمرجع بيحكم الميمو.
   const docs = uid ? await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]) : ([] as Invoice[]);
@@ -1143,17 +1173,12 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
     return memo.rows;
   }
   const seen = new Set<string>();
-  const union: Invoice[] = [];
-  for (const list of lists) {
-    if (!list) continue;
-    for (const row of list) {
-      const id = String(row?.id ?? "");
-      if (id && seen.has(id)) continue;
-      if (id) seen.add(id);
-      union.push(row);
-    }
+  // الأحدث أولًا: صف القايمة اللي اتكتب آخر هو اللي بيكسب (التعديل بيتكتب في `invoices:<scope>`).
+  const union: Invoice[] = unionByFreshness(stamps);
+  for (const row of union) {
+    const id = String(row?.id ?? "");
+    if (id) seen.add(id);
   }
-  union.sort((a, b) => (String(a?.created_at ?? "") < String(b?.created_at ?? "") ? 1 : String(a?.created_at ?? "") > String(b?.created_at ?? "") ? -1 : 0));
   /**
    * **القوايم فاضية والصفوف موجودة** (٢٦ ديسمبر ٢٠٢٦، قياس حي: `doc_counts` = ٠ و٧ صفوف
    * `invoice:<id>` في التخزين). صف المستند بيتكتب مع كل حفظ، والقوايم كاشات. لو الاتحاد طلع فاضي،
