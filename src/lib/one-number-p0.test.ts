@@ -3,6 +3,7 @@ import { agingBuckets, displayedBalance, invoiceBalance, statementRows } from ".
 import { devicePartyBalances } from "./party-balances";
 import { openingForPaper, paperAccountFor } from "./paper-account";
 import { inventoryValue } from "./inventory-source";
+import { invoiceTotalMismatch, totalMismatchText } from "./invoice-total-check";
 import type { Invoice, Payment } from "./types";
 
 /**
@@ -140,5 +141,29 @@ describe("قيمة المخزون في واتساب = قيمة الشاشة", ()
     const rawWhatsapp = 5 * 0;
     expect(shown.cost).toBe(20);
     expect(rawWhatsapp).toBe(0);
+  });
+});
+
+describe("إجمالي الفاتورة: قراءة ومقارنة، مش تصحيح", () => {
+  /**
+   * `save_invoice` بيعيد حساب الإجمالي ويكتب رقمه. التست بيثبت إن الفرق **بيتبلّغ عنه**،
+   * وإن الفرق أقل من قرش (تقريب) ما بيتبلّغش عنه.
+   */
+  it("فرق قرش في الإجمالي بيتبلّغ بالرقمين", () => {
+    const sent = { subtotal: 1000, discount: 50, total: 980 };
+    const stored = { subtotal: 1000, discount: 50, total: 979.99 };
+    const m = invoiceTotalMismatch(sent, stored);
+    expect(m).not.toBeNull();
+    expect(m!.field).toBe("total");
+    expect(m!.sent).toBe(980);
+    expect(m!.stored).toBe(979.99);
+    expect(m!.difference).toBe(-0.01);
+    expect(totalMismatchText(m!)).toContain("980");
+    expect(totalMismatchText(m!)).toContain("979.99");
+  });
+
+  it("نفس الرقم ⇒ مفيش بلاغ", () => {
+    expect(invoiceTotalMismatch({ total: 980 }, { total: 980 })).toBeNull();
+    expect(invoiceTotalMismatch({ total: 980 }, { total: 980.004 })).toBeNull();
   });
 });
