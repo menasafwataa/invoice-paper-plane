@@ -50,3 +50,13 @@ export function buildTimeLabel(info: BuildInfo = buildInfo()): string {
   const time = d.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit" });
   return `${day}، ${time}`;
 }
+
+/**
+ * **سطر البناء: الهاش + اسم الباندل الشغال** (٢٧ ديسمبر ٢٠٢٦، الوالد: «الهاش مش بيتغير مع كل نشرة —
+ * لسه بيقول daf8dec على bundle index-7qgPLxC5.js»). الهاش بيتحسب وقت البناء؛ اسم ملف الباندل هو
+ * اللي شغال على الجهاز دلوقتي. الاتنين مع بعض، عشان أي حد يقرأ السطر يعرف النشرة بالظبط.
+ */
+export function buildLabelOf(head: string, bundle: string | undefined | null): string {
+  const name = bundle && bundle !== "unknown" ? (String(bundle).split("/").pop() ?? "") : "";
+  return [String(head ?? "").trim(), name].filter(Boolean).join(" · ");
+}

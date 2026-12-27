@@ -118,7 +118,7 @@ import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
 import { CURRENCY_CODES, currencyName, defaultCurrencySymbol, codeForSymbol } from "@/lib/currencies";
 import { formatDateLong, formatDateTime } from "@/lib/format";
-import { buildInfo, buildTimeLabel } from "@/lib/build-info";
+import { buildInfo, buildLabelOf, buildTimeLabel } from "@/lib/build-info";
 import { FACEBOOK_PAGE_URL } from "@/lib/about";
 import { NumberField } from "@/components/app/NumberField";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -937,11 +937,19 @@ function SettingsPageBody() {
   const bundle = appBuildId();
   // **نفس علامة البناء اللي في «عن البرنامج»** (٢٣ ديسمبر ٢٠٢٦): الشاشتين كانوا بيقولوا حاجتين
   // مختلفتين — «البناء 18a3830» هنا واسم الباندل هناك، فالمراجع ما يعرفش هو على أنهي بناء.
-  const buildLabel =
+  /**
+   * **اسم الباندل بيتعرض مع الهاش، مش بدله** (٢٧ ديسمبر ٢٠٢٦، الوالد: «رقم الهاش في شاشة الإعدادات
+   * مش بيتغير مع كل نشرة — لسه بيقول daf8dec على bundle index-7qgPLxC5.js»).
+   *
+   * الهاش بيتحسب وقت البناء، والصفحة اللي في المتصفح ممكن تكون محمّلة من نشر أقدم — فالرقم يبان
+   * غلط وهو صح. اسم ملف الباندل هو **اللي شغال دلوقتي على الجهاز** فعلًا، فبيتعرض جنب الهاش
+   * دايمًا، ومين ما يقرأ السطر يعرف النشرة بالظبط.
+   */
+  const buildHead =
     (typeof __BUILD__ !== "undefined" && __BUILD__ ? __BUILD__ : "") ||
     builtAt ||
-    (bundle && bundle !== "unknown" ? bundle.split("/").pop() ?? "" : "") ||
     "";
+  const buildLabel = buildLabelOf(buildHead, bundle);
   const syncLabel = (() => {
     const delta = lastSyncLabel();
     if (delta) return delta;
