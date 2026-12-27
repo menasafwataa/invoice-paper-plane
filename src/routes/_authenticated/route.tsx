@@ -72,6 +72,7 @@ import { loadSyncIds } from "@/lib/sync-id-map";
 import { COMPACT_ON_START, compactLocalQueue } from "@/lib/local-queue-compact";
 import { refusalReason } from "@/lib/db-reason";
 import { traceNow, traceOpen, traceSince } from "@/lib/open-trace";
+import { enqueueStartupStep } from "@/lib/startup-queue";
 import { OpenTracePanel } from "@/components/app/OpenTracePanel";
 
 /**
@@ -225,9 +226,8 @@ export const Route = createFileRoute("/_authenticated")({
       recordCopyFreshness(user.id, epoch ?? null);
       markCopyCheckPending(false);
       if (cleared) void context.queryClient.invalidateQueries().catch(() => undefined);
-      // القاعدة المحلية بتتبني لوحدها في الخلفية بعد ما النسخة تبقى على الشاشة. مش شرط لفتح أي
-      // شاشة، وما بتمسحش حاجة: لو فيه أي فرق في رقم العلم ما بيتكتبش والشاشات تفضل على القديم.
-      void startLocalDbMigration(user.id);
+      // القاعدة المحلية بقت آخر خطوة في طابور الخلفية (`enqueueStartupStep`): هي الأتقل، ومرة
+      // واحدة بعد كل تحديث، فما ينفعش تتنافس مع رسم أول شاشة.
       /**
        * **نسخة واحدة مش اتنين** (٢٠ ديسمبر ٢٠٢٦): بعد ما التحميل خلص، نسخة الجهاز اللي في الذاكرة
        * بتبقى تكرار كامل للبيانات (الفواتير والبنود والسندات) ومعاها كاش الاستعلامات. بنشيلها —
@@ -731,13 +731,10 @@ function AppLayout() {
   // not just the invoice headers. Runs once per session, quietly, a few seconds after the app is
   // usable; it is a big list and nothing waits on it.
   useEffect(() => {
-    if (!navigator.onLine) return undefined;
-    const timer = setTimeout(() => {
-      // ممنوع تنزيل بنود الفواتير وهو بيتنقل: الطلب ده بياكل الرابط كله.
-      if (Date.now() - lastNavigationAt() < HEAVY_QUIET_MS) return;
-      void qc.ensureQueryData(invoiceItemsQuery()).catch(() => undefined);
-    }, 8000);
-    return () => clearTimeout(timer);
+    if (!navigator.onLine) return;
+    // **طابور واحد مش مؤقّتات متفرّقة** (٢٧ ديسمبر ٢٠٢٦): الخطوة بتاخد دورها في وقت فراغ، والطابور
+    // بيمنع التنزيل وهو بيتنقل (`HEAVY_QUIET_MS`) بدل ما كل شاشة تكرّر الشرط.
+    enqueueStartupStep({ name: "بنود الفواتير", run: () => qc.ensureQueryData(invoiceItemsQuery()) });
   }, [qc]);
 
   /**
@@ -748,38 +745,35 @@ function AppLayout() {
    * النص، الدالة بتكمّل من غير ما تكرر اللي اتكتب.
    */
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (Date.now() - lastNavigationAt() < HEAVY_QUIET_MS) return;
-      void numberExistingReceipts()
-        .then((r) => {
-          if (r && r.assigned > 0) void qc.invalidateQueries({ queryKey: ["payments"] });
-        })
-        .catch(() => undefined);
-      void applyImportedLinesOnce()
-        .then((report) => {
-          if (report && report.rows > 0) void qc.invalidateQueries({ queryKey: ["invoice_items"] });
-        })
-        .catch(() => undefined);
-    }, 6000);
-    return () => clearTimeout(timer);
+    enqueueStartupStep({
+      name: "ترقيم السندات القديمة",
+      run: async () => {
+        const r = await numberExistingReceipts();
+        if (r && r.assigned > 0) void qc.invalidateQueries({ queryKey: ["payments"] });
+      },
+    });
+    enqueueStartupStep({
+      name: "بنود الفواتير المستوردة",
+      run: async () => {
+        const report = await applyImportedLinesOnce();
+        if (report && report.rows > 0) void qc.invalidateQueries({ queryKey: ["invoice_items"] });
+      },
+    });
   }, [qc]);
 
   // Keep a year of invoice lines on the device, so the reports, the profits and the uncosted screen
   // open with no connection inside the periods he actually reports on. Once a day, a few seconds
   // after the app is usable.
   useEffect(() => {
-    if (!navigator.onLine) return undefined;
-    const timer = setTimeout(() => {
-      if (Date.now() - lastNavigationAt() < HEAVY_QUIET_MS) return;
-      void warmLinesMirror(user.id).catch(() => undefined);
-    }, 3000);
     // Coming back online is the best moment to fill it, before the next trip out of coverage.
     const onOnline = () => {
       void warmLinesMirror(user.id).catch(() => undefined);
     };
     window.addEventListener("online", onOnline);
+    if (navigator.onLine) {
+      enqueueStartupStep({ name: "مرايا بنود الفواتير", run: () => warmLinesMirror(user.id) });
+    }
     return () => {
-      clearTimeout(timer);
       window.removeEventListener("online", onOnline);
     };
   }, [user.id]);
@@ -793,14 +787,15 @@ function AppLayout() {
   // opened still works with no signal. It runs after the warm-up so two downloads never compete for
   // the same weak link.
   useEffect(() => {
-    const timer = setTimeout(() => {
-      void (async () => {
+    enqueueStartupStep({
+      name: "تسخين القوايم وكود الشاشات",
+      run: async () => {
         // Asked on every open, not only on the first: a run that was cut off by a bad link comes
         // back by itself instead of leaving the lists off the phone until he presses something.
         scheduleWarmUp(qc, user.id);
         if (navigator.onLine) await preloadRouteChunks(router);
-      })();
-    }, 2500);
+      },
+    });
     // An app kept open in the background is opened again without remounting this screen, and that
     // is the moment he is about to walk out of coverage.
     /**
@@ -821,11 +816,18 @@ function AppLayout() {
     };
     window.addEventListener("invoices-downloaded", onInvoices);
     return () => {
-      clearTimeout(timer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("invoices-downloaded", onInvoices);
     };
   }, [qc, router, user.id]);
+
+  /**
+   * **قاعدة الجهاز آخر خطوة** (٢٧ ديسمبر ٢٠٢٦): بناء القاعدة بيقرا النسخة كلها (١٠٬٨٠٥ فاتورة و٥٤٬١٠٧
+   * بند) ومرة واحدة بعد كل تحديث — أتقل خطوة في الفتح، فمش بتشتغل غير لما الطابور يفضى.
+   */
+  useEffect(() => {
+    enqueueStartupStep({ name: "قاعدة الجهاز", run: () => startLocalDbMigration(user.id) });
+  }, [user.id]);
 
   /**
    * **ترحيل الطابور المحلي لقاعدة الجهاز** (٢٤ ديسمبر ٢٠٢٦، قرار المنسّق): الأصناف والعملاء
