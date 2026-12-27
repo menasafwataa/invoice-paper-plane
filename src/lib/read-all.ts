@@ -126,14 +126,7 @@ function queuedDeletes(user: string | null | undefined, ops: readonly string[]):
   return ids;
 }
 
-/**
- * **البنود على الطلب** (٢٧ ديسمبر ٢٠٢٦، قياس الذاكرة: الرئيسية ١٢٠ ميجا مع ١٠٬٨٣٠ فاتورة).
- *
- * `readAll("invoices")` كانت بتحمّل مستندات كل الفواتير (٣٢٬٥٠٠ سطر) مع كل نداء — والأرصدة
- * والتقارير والعدّاد مش محتاجين سطر واحد، محتاجين الإجماليات اللي في صف الفاتورة. البنود بتتطلب
- * صريح (`{ withDocuments: true }`) من النسخة الاحتياطية والتصدير بس.
- */
-export async function readAll(kind: ReadKind, opts: { withDocuments?: boolean } = {}): Promise<unknown[]> {
+export async function readAll(kind: ReadKind): Promise<unknown[]> {
   const user = await currentUid();
   if (kind === "invoices") {
     /**
@@ -144,7 +137,7 @@ export async function readAll(kind: ReadKind, opts: { withDocuments?: boolean } 
      * والعدّاد والنسخة الاحتياطية كلهم بيقروا من هنا، فمصدر واحد معناه رقم واحد.
      */
     const { invoicesForScreen } = await import("./data");
-    const saved = await invoicesForScreen(user ?? "", { withDocuments: opts.withDocuments === true }).catch(() => [] as Invoice[]);
+    const saved = await invoicesForScreen(user ?? "", { withDocuments: true }).catch(() => [] as Invoice[]);
     return applyDeletes(merge(saved, queuedInvoices(user)), queuedDeletes(user, ["invoice_delete"]));
   }
   if (kind === "payments") {
