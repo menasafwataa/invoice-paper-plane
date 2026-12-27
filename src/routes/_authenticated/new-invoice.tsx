@@ -101,6 +101,7 @@ import {
   warehousesQuery,
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
+import { discountKindOf, discountValueOf, shownPercent } from "@/lib/invoice-discount";
 import { openingForPaper, paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
 import { readPendingOpenings } from "@/lib/pending-opening";
 import type { Cheque, Payment } from "@/lib/types";
@@ -968,23 +969,33 @@ function NewInvoice() {
   // **المرتجع بياخد الخصم والضريبة والمصاريف من الفاتورة الأصلية**: `source` كان ناقص من السلسلة،
   // فمرتجع على فاتورة عليها خصم ١٠٠ وضريبة ١٤٪ كان بيرجّع ٥٧٠ بدل ٥١٣، والربح شايف ٤٥٠ والفلوس
   // رجعت ٥٧٠ (١٨ ديسمبر ٢٠٢٦). سلسلة واحدة للتلاتة.
-  const [discount, setDiscount] = useState<number>(() => {
-    // **المرتجع ما ياخدش خصم الأصل كامل**: مرتجع نصي على فاتورة خصمها ١٠٠ كان بياخد ١٠٠ كلها
-    // والعميل بيتقيد ٤٠٠ بدل ٤٥٠. نصيبه بيتحسب من نسبة قيمته (`returnDiscountShare` تحت)،
-    // فالحالة دي بتفضل صفر والاشتقاق بيعمل الشغل.
-    const src = editing ?? copying ?? quoting;
-    if (!src) return 0;
-    // **الفاتورة اللي خصمها نسبة بتتفتح نسبة**: كانت بتفتح على المبلغ، فأي تعديل (حتى مضاعفة
-    // الكمية) بيثبّت الخصم مبلغ قديم ويحسبه غلط — فاتورة ١٠٠٠ بخصم ١٠٪ بقى خصمها ١٠٠ بعد
-    // التعديل بدل ٢٠٠، والنوع يتكتب «مبلغ» عند الحفظ (١٨ ديسمبر ٢٠٢٦).
-    if ((src as { discount_kind?: string | null }).discount_kind === "percent") {
-      return Math.min(Math.max(Number((src as { discount_pct?: number | null }).discount_pct) || 0, 0), 100);
-    }
-    return Number(src.discount) > 0 ? Number(src.discount) : 0;
-  });
-  const [discountPct, setDiscountPct] = useState(
-    () => ((editing ?? copying ?? quoting) as { discount_kind?: string | null } | null)?.discount_kind === "percent",
+  /**
+   * **الخانة اللي مينا كتب فيها هي اللي تحكم** (٢٨ ديسمبر ٢٠٢٦). قبل كده كان رقم واحد + بوليان،
+   * فأي لمسة على الخانة التانية كانت بتقلب البوليان وتخلي النسبة تحكم — فاتورة 16729 اتحفظت بخصم
+   * ٦٫٨٩ بدل ٧. الحساب كله بقى في `invoice-discount.ts`، والشاشة بتحتفظ بقيمة كل خانة لوحدها.
+   */
+  const discountSource = (editing ?? copying ?? quoting) as
+    | { discount?: number | string | null; discount_kind?: string | null; discount_pct?: number | null }
+    | null
+    | undefined;
+  const [discountMode, setDiscountMode] = useState<"amount" | "percent">(() =>
+    discountSource?.discount_kind === "percent" ? "percent" : "amount",
   );
+  const [discountAmount, setDiscountAmount] = useState<number>(() => {
+    if (!discountSource) return 0;
+    // **المرتجع ما ياخدش خصم الأصل كامل**: نصيبه بيتحسب من نسبة قيمته (`returnDiscountShare` تحت)،
+    // فالحالة دي بتفضل صفر والاشتقاق بيعمل الشغل.
+    if (discountSource.discount_kind === "percent") return 0;
+    return Number(discountSource.discount) > 0 ? Number(discountSource.discount) : 0;
+  });
+  const [discountPercent, setDiscountPercent] = useState<number>(() =>
+    discountSource?.discount_kind === "percent"
+      ? Math.min(Math.max(Number(discountSource.discount_pct) || 0, 0), 100)
+      : 0,
+  );
+  /** الرقم اللي في الخانة اللي اتكتب فيها — هو الوحيد اللي بيدخل الحساب. */
+  const discount = discountMode === "percent" ? discountPercent : discountAmount;
+  const discountPct = discountMode === "percent";
   const [extras, setExtras] = useState<Array<{ name: string; amount: number }>>(() => {
     const src = editing ?? copying ?? quoting ?? source;
     return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
@@ -1181,9 +1192,7 @@ function NewInvoice() {
   })();
   const discountValue = returnDiscountShare !== null
     ? returnDiscountShare
-    : discountPct
-      ? round2((Math.min(Math.max(discount, 0), 100) / 100) * subtotal)
-      : Math.min(Math.max(discount, 0), subtotal);
+    : discountValueOf({ mode: discountMode, amount: discountAmount, percent: discountPercent, subtotal });
   const extraLines: ExtraCharge[] = extras
     .map((e) => ({ name: e.name.trim(), amount: round2(Math.max(e.amount, 0)) }))
     .filter((e) => e.amount > 0);
@@ -1339,8 +1348,9 @@ function NewInvoice() {
     // مسودة محفوظة هي شغل بإيده: طريقتها وأجزائها هي اللي هتتكتب لو كمّل الحفظ.
     setMethodTouched(true);
     setPartsTouched(true);
-    setDiscount(kept.discount);
-    setDiscountPct(kept.discountPct);
+    setDiscountMode(kept.discountPct ? "percent" : "amount");
+    setDiscountAmount(kept.discountPct ? 0 : kept.discount);
+    setDiscountPercent(kept.discountPct ? kept.discount : 0);
     setExtras(kept.extras);
     setPaid(kept.paid);
     setPaidSplit(kept.paidSplit);
@@ -2850,8 +2860,9 @@ function NewInvoice() {
     setPartyId(null);
     setPartyName("");
     setPaid(0);
-    setDiscount(0);
-    setDiscountPct(false);
+    setDiscountAmount(0);
+    setDiscountPercent(0);
+    setDiscountMode("amount");
     setExtras([]);
     setNotes("");
     saveKey.current =
@@ -3372,8 +3383,8 @@ function NewInvoice() {
         subtotal,
         discount: discountValue,
         // كيف كتب الخصم: نسبة ولا مبلغ. `discount` بيفضل المبلغ في الحالتين.
-        discount_kind: discountPct ? ("percent" as const) : ("amount" as const),
-        discount_pct: discountPct ? Math.min(Math.max(Number(discount) || 0, 0), 100) : 0,
+        discount_kind: discountKindOf(discountMode),
+        discount_pct: discountPct ? Math.min(Math.max(Number(discountPercent) || 0, 0), 100) : 0,
         extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
         total,
         // An edit keeps the money that was already recorded; «دفع» is the only place it moves —
@@ -4104,12 +4115,8 @@ function NewInvoice() {
     setShowParties(false);
   };
 
-  const discountAmountShown = discountPct ? discountValue : discount;
-  const discountPctShown = discountPct
-    ? discount
-    : discountValue > 0 && subtotal > 0
-      ? round2((discountValue / subtotal) * 100)
-      : 0;
+  const discountAmountShown = discountPct ? discountValue : discountAmount;
+  const discountPctShown = shownPercent({ mode: discountMode, amount: discountAmount, percent: discountPercent, subtotal });
   // «القطع» = الكمية × معامل الوحدة: ٢ كرتونة (١٢) = ٢٤ قطعة، زي اللي المخزون بيتحرك بيه.
   const qtyTotal = piecesTotal(items);
   const canPay = !isQuote;
@@ -5870,8 +5877,8 @@ function NewInvoice() {
                   className="h-10 w-20 text-center"
                   value={discountAmountShown}
                   onValue={(v) => {
-                    setDiscountPct(false);
-                    setDiscount(v);
+                    setDiscountAmount(v);
+                    setDiscountMode("amount");
                   }}
                   placeholder={t("مفيش")}
                   aria-label={t("خصم مبلغ")}
@@ -5881,8 +5888,8 @@ function NewInvoice() {
                   className="h-10 w-16 text-center"
                   value={discountPctShown}
                   onValue={(v) => {
-                    setDiscountPct(true);
-                    setDiscount(v);
+                    setDiscountPercent(v);
+                    setDiscountMode("percent");
                   }}
                   placeholder={t("مفيش")}
                   aria-label={t("خصم ٪")}
