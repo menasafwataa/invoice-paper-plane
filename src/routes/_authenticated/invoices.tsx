@@ -653,6 +653,15 @@ function InvoicesPage() {
           // **الجهاز هو المصدر**: «لسه ما نزلتش» مش حالة موجودة في وضع محلي، وكانت بتسيب الشاشة
           // بيضا خالص (٢٨٤). في الوضع المحلي الشاشة بتكمل للحالة الفاضية اللي ليها نص وزرار.
           <NotLoadedState what={t("الفواتير")} queryKey={["invoices_page"]} />
+        ) : firstPage === undefined && firstPageRead.isError ? (
+          // **قراءة فشلت = رسالة، مش لودر أبدي** (٢٧ ديسمبر ٢٠٢٦): الشاشة كانت بتفضل على
+          // «بيجيب الفواتير...» للأبد لما القراءة تفشل، والمستخدم مش عارف يعمل إيه.
+          <div className="py-8 text-center">
+            <p className="text-sm font-semibold">{t("مش قادر أقرا الفواتير من الجهاز")}</p>
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => void firstPageRead.refetch()}>
+              {t("جرّب تاني")}
+            </Button>
+          </div>
         ) : firstPage === undefined ? (
           // Still reading the copy on the device: "no invoices" here would be a guess, and a wrong one.
           <p className="py-8 text-center text-sm text-muted-foreground">{t("بيجيب الفواتير...")}</p>

@@ -37,7 +37,7 @@ import {
   writeOfflineEntry,
   saveLinesFromQuery,
   withOfflineFallback,
-  writeLinesMirror, clearNotLoaded, lastUserId } from "./offline-cache";
+  writeLinesMirror, clearNotLoaded, lastUserId, LOCAL_READ_MS } from "./offline-cache";
 import { settingsEntryName } from "./offline-names";
 import { isOnline,
   InvoiceOfflineError,
@@ -1158,15 +1158,34 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
   const names = [`invoices_full:${scopeKey()}`, "invoices_full", `invoices:${scopeKey()}`, "invoices"];
   const lists: Array<Invoice[] | undefined> = [];
   /** وقت كتابة كل قايمة — الحكم بين نسختين لنفس المستند (٢٧ ديسمبر ٢٠٢٦). */
-  const stamps: Array<{ rows?: Invoice[]; savedAt: number }> = [];
+  const stamps: Array<{ rows?: Invoice[] | undefined; savedAt: number }> = [];
   for (const name of names) {
-    const list = uid ? await readOfflineEntry<Invoice[]>(name, uid).catch(() => undefined) : undefined;
-    lists.push(Array.isArray(list) ? list : undefined);
-    const stamped = uid ? await readOfflineEntryStamped<Invoice[]>(name).catch(() => undefined) : undefined;
-    stamps.push({ rows: Array.isArray(list) ? list : undefined, savedAt: stamped?.savedAt ?? 0 });
+    /**
+     * **قراءة واحدة لكل اسم، وكل قراءة مسقوفة** (٢٧ ديسمبر ٢٠٢٦): كل اسم كان بيتقرا **مرتين**
+     * (`readOfflineEntry` + `readOfflineEntryStamped`) = ٨ قراءات لفتحة واحدة، وكل واحدة ممكن تنزل
+     * للنسخة كلها. `readOfflineEntryStamped` بترجّع الصف والوقت مع بعض فهي كفاية، والاحتياطي
+     * (`readOfflineEntry`) بيتنادى مرة واحدة بس لو الأربعة طلعوا فاضيين.
+     */
+    const stamped = uid ? await withDeadline(readOfflineEntryStamped<Invoice[]>(name), LOCAL_READ_MS).catch(() => null) : null;
+    const rows = Array.isArray(stamped?.data) ? (stamped!.data as Invoice[]) : undefined;
+    lists.push(rows);
+    stamps.push({ rows, savedAt: stamped?.savedAt ?? 0 });
+  }
+  if (uid && !lists.some((l) => Array.isArray(l) && l.length > 0)) {
+    for (let i = 0; i < names.length; i += 1) {
+      const list = await withDeadline(readOfflineEntry<Invoice[]>(names[i]!, uid), LOCAL_READ_MS).catch(() => null);
+      if (Array.isArray(list) && list.length > 0) {
+        lists[i] = list;
+        stamps[i] = { rows: list, savedAt: stamps[i]?.savedAt ?? 0 };
+        break;
+      }
+    }
   }
   // صفوف المستندات بتتقرا هنا مرة واحدة (كانت بتتقرا مرتين في نفس النداء)، والمرجع بيحكم الميمو.
-  const docs = uid ? await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]) : ([] as Invoice[]);
+  // ومهلة عليها: ١٠٬٨٠٥ مفتاح مش حاجة تعلّق الشاشة.
+  const docs = uid
+    ? ((await withDeadline(readInvoiceDocuments<Invoice>(uid), LOCAL_READ_MS * 2).catch(() => null)) ?? ([] as Invoice[]))
+    : ([] as Invoice[]);
   const queueText = uid ? queueRevision(uid) : "";
   const memo = invoicesForScreenMemo;
   if (

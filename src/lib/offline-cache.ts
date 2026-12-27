@@ -190,6 +190,38 @@ function openDb(): Promise<IDBDatabase | null> {
   return dbPromise;
 }
 
+/**
+ * **سقف على كل قراءة محلية** (٢٧ ديسمبر ٢٠٢٦، «بيجيب الفواتير... للأبد» ثم إغلاق البرنامج).
+ *
+ * معاملة IndexedDB ما خلصتش (اتصال اتقفل، أو حدث ما وصلش بعد إعادة تشغيل الـWebView) كانت
+ * بتسيّب الشاشة على اللودر للأبد: مفيش مهلة على أي قراءة محلية. القراءة من الجهاز مستحيل تعلّق
+ * أكتر من `LOCAL_READ_MS`؛ بعدها بترجع البديل، والشاشة تقول اللي حصل بدل ما تفضل مستنية.
+ */
+export const LOCAL_READ_MS = 2500;
+
+function boundedRead<T>(work: Promise<T>, fallback: T, what: string): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => {
+      try {
+        traceOpen(`local:${what}`, `stalled ${LOCAL_READ_MS}ms`);
+      } catch {
+        /* التتبّع تحسين، مش شرط */
+      }
+      resolve(fallback);
+    }, LOCAL_READ_MS);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(fallback);
+      },
+    );
+  });
+}
+
 function localStore(): Storage | null {
   try {
     return typeof localStorage !== "undefined" ? localStorage : null;
@@ -201,7 +233,7 @@ function localStore(): Storage | null {
 async function readRawKey(key: string): Promise<string | null> {
   const db = await openDb();
   if (db) {
-    const text = await new Promise<string | null>((resolve) => {
+    const text = await boundedRead(new Promise<string | null>((resolve) => {
       try {
         const tx = db.transaction(DB_STORE, "readonly");
         const req = tx.objectStore(DB_STORE).get(key);
@@ -210,7 +242,7 @@ async function readRawKey(key: string): Promise<string | null> {
       } catch {
         resolve(null);
       }
-    });
+    }), null, "snapshot");
     if (text !== null) return text;
   }
   return localStore()?.getItem(key) ?? null;
@@ -363,6 +395,10 @@ async function entriesRead(db: IDBDatabase, prefix: string): Promise<OfflineSnap
  * الكاش هنا بيغطي كل المستدعين: بصمة صغيرة للاسم، ولو زي اللي في الكاش مفيش فك خالص.
  */
 async function entryGet(db: IDBDatabase, key: string): Promise<OfflineEntry | null> {
+  return boundedRead(entryGetNow(db, key), null, "entry");
+}
+
+async function entryGetNow(db: IDBDatabase, key: string): Promise<OfflineEntry | null> {
   const cut = key.indexOf("|");
   const prefix = cut >= 0 ? key.slice(0, cut + 1) : "";
   const rev = prefix ? (await metaGet(db, `${key}.rev`)) || (await metaStamp(db, prefix)) : "";
@@ -1226,7 +1262,7 @@ export async function hydrateOfflineCache(
 
 /** Every entry name this user has on the device, without reading any of their values. */
 async function entryKeys(db: IDBDatabase, prefix: string): Promise<string[]> {
-  return new Promise<string[]>((resolve) => {
+  return boundedRead(new Promise<string[]>((resolve) => {
     try {
       const tx = db.transaction(DB_ENTRIES, "readonly");
       const req = tx.objectStore(DB_ENTRIES).getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
@@ -1236,7 +1272,7 @@ async function entryKeys(db: IDBDatabase, prefix: string): Promise<string[]> {
     } catch {
       resolve([]);
     }
-  });
+  }), [], "keys");
 }
 
 /** One saved entry into the cache, under the key its screen asks for. */
