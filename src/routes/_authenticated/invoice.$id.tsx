@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { noteScreenCost } from "@/lib/screen-cost";
 import { mergeById } from "@/lib/party-merge";
+import { devicePartyIndexIo, partyInvoicesFromIndex } from "@/lib/party-index";
 import { traceEnabled } from "@/lib/order-done";
 import { FileDown, HandCoins, MessageCircle, Pencil, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
@@ -49,7 +50,7 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { Button } from "@/components/ui/button";
-import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInvoices, useInvoicesWithPending, useLocalPendingPayments, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInvoices, useLocalPendingPayments, usePendingPayments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 
 import { t } from "@/lib/i18n";
 import { askConfirm } from "@/components/app/ask-confirm";
@@ -306,10 +307,28 @@ function InvoiceDetail() {
    * كله. فالرصيد ما بيتحسبش. `useInvoicesWithPending` في الوضع المحلي بيرجّع `invoicesForScreen`
    * (نفس مصدر القايمة) + الطابور، فحساب العميل بيطلع من مستنداته.
    */
-  const companyInvoices = useInvoicesWithPending();
-  const devicePartyInvoices = invoice?.party_id
-    ? (companyInvoices ?? []).filter((i) => i.party_id === invoice.party_id)
-    : [];
+  /**
+   * **فواتير الطرف من فهرس الجهاز، مش قايمة الشركة الكاملة** (٢٧ ديسمبر ٢٠٢٦): القياس قال إن الحساب
+   * ٧٠ مللي والثواني في القراءة الباردة (١٠٬٨٠٥ مستند عشان فاتورة واحدة). الفهرس بيخزّن معرّفات بس،
+   * والشاشة بتقرا مستندات الطرف لوحدها، والرصيد بيتحسب من المستندات دي زي ما هو.
+   *
+   * `useInvoicesWithPending` المشترك ما اتلمسش: الشاشات التانية لسه بتستعمله. هنا بنقرا من الفهرس،
+   * وطول ما القراية شغالة مفيش رقم: `indexLoading` بيمنع `bal` (الشاشة بتقول «بيتحمّل» مش صفر).
+   */
+  const partyIdForIndex = invoice?.party_id ?? "";
+  const partyIndexQuery = useQuery({
+    queryKey: ["party-invoices-index", partyIdForIndex],
+    enabled: !!partyIdForIndex && device,
+    queryFn: async () => {
+      const uid = storedUserId();
+      if (!uid) return [] as Invoice[];
+      const out = await partyInvoicesFromIndex<Invoice>(partyIdForIndex, devicePartyIndexIo(uid));
+      if (out.rebuilt) noteScreenCost("party-index", `فهرس الطرف اتبنى تاني (${out.reason}) · ${out.docsRead} مستند`);
+      return out.invoices;
+    },
+  });
+  const indexLoading = !!partyIdForIndex && device && partyIndexQuery.data === undefined;
+  const devicePartyInvoices = partyIdForIndex ? (partyIndexQuery.data ?? []) : [];
   // **دمج مرة واحدة بخريطة** (٢٧ ديسمبر ٢٠٢٦): `findIndex` لكل عنصر كان O(n²) على قايمة ممكن
   // تبقى آلاف. `mergeById` بتحافظ على «أول ظهور» بالحرف، فالحساب ما بيتغيّرش.
   const partyInvoices = mergeById(
@@ -318,7 +337,12 @@ function InvoiceDetail() {
     devicePartyInvoices,
     queuedParty,
   );
-  const paymentsRead = useQuery({ ...paymentsQuery(), enabled: !device });
+  /**
+   * **قايمة السندات الكاملة مش لازمة لما الفاتورة ليها طرف** (٢٧ ديسمبر ٢٠٢٦): الصفحة كانت بتحمّل
+   * كل سندات الشركة عشان رصيد طرف واحد. سندات الطرف ليها استعلامها (`partyPaymentsQuery`)، والقراءة
+   * الكاملة بتفضل للحالة اللي مفيش طرف (فاتورة نقدي) واللي محتاجة كل السندات المربوطة.
+   */
+  const paymentsRead = useQuery({ ...paymentsQuery(), enabled: !device && !invoice?.party_id });
   const devicePayments = useLocalRows<Payment>("payments", device);
   // This party's own receipts: the paper's «حساب سابق» needs his vouchers, not every voucher in the
   // company, and this query keeps its rows on the device for the party it belongs to.
@@ -344,11 +368,14 @@ function InvoiceDetail() {
   const payments = useMemo(
     () =>
       [
-        ...applyQueuedPaymentWrites(device ? (devicePayments.data ?? []) : (paymentsRead.data ?? []), writes),
+        ...applyQueuedPaymentWrites(
+          device ? (devicePayments.data ?? []) : (invoice?.party_id ? (partyPaymentsRead.data ?? []) : (paymentsRead.data ?? [])),
+          writes,
+        ),
         ...pendingPayments,
         ...localPayments,
       ].filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i),
-    [paymentsRead.data, devicePayments.data, device, writes, pendingPayments, localPayments],
+    [paymentsRead.data, partyPaymentsRead.data, invoice?.party_id, devicePayments.data, device, writes, pendingPayments, localPayments],
   );
   /**
    * اللي السندات المربوطة بالفاتورة حصّلته. نفس دالة قايمة الفواتير (`linkedPaidToInvoice`) عشان
@@ -646,7 +673,8 @@ function InvoiceDetail() {
     paymentsReady,
     invoicesKnown,
   });
-  const balanceReady = !balanceGap;
+  // **مفيش رقم قبل ما القراية تخلص**: صفر أو رقم قديم في اللحظة دي أسوأ من «بيتحمّل».
+  const balanceReady = !balanceGap && !indexLoading;
   // The opening balance comes from the customers/suppliers list, and any of these lists can be the
   // copy saved on the phone rather than a live read. The balance is still worked out — it is the
   // number he has — but it carries the day the oldest of them was saved, on the screen and on the
@@ -1183,7 +1211,9 @@ function InvoiceDetail() {
                   ? t("الرصيد مش ظاهر لأن فواتير {party} لسه مش على الموبايل.", {
                       party: purchaseSide ? t("المورد ده") : t("العميل ده"),
                     })
-                  : t("الرصيد غير متاح — حساب العميل مش محفوظ على الجهاز.")}
+                  : indexLoading
+                    ? t("بيتحمّل…")
+                    : t("الرصيد غير متاح — حساب العميل مش محفوظ على الجهاز.")}
           </p>
           {balanceGap && <DownloadNowButton />}
         </div>
