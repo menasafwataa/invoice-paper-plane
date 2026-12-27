@@ -5,7 +5,10 @@ import { BrandIcon } from "@/components/app/BrandIcon";
 import logo from "@/assets/logo.png";
 import { PageHeader } from "@/components/app/PageHeader";
 import { APP_VERSION_NAME, DOWNLOAD_LINKS, SOCIAL_LINKS } from "@/lib/about";
-import { isNativeApp, openExternal, updateNative } from "@/lib/native-bridge";
+import { isNativeApp, updateNative } from "@/lib/native-bridge";
+import { openLinkSafely } from "@/lib/open-link";
+import { copyToClipboard } from "@/lib/clipboard";
+import { toast } from "sonner";
 import { t } from "@/lib/i18n";
 import { lastAdAttempt } from "@/lib/ads";
 
@@ -26,12 +29,19 @@ export const Route = createFileRoute("/_authenticated/about")({
   component: AboutPage,
 });
 
+/**
+ * **الزرار ما يقفش ساكت** (٢٧ ديسمبر ٢٠٢٦): كان `openExternal` بيرمي نتيجة `window.open`، فلو المتصفح
+ * منع النافذة (أو WebView من غير متصفح) الصف يبان ميت. دلوقتي بنعرف، وبننسخ الرابط ونقول للمستخدم.
+ */
 function openSafely(url: string) {
-  try {
-    openExternal(url);
-  } catch {
-    /* مفيش متصفح أو مفيش نت: مفيش ضرر، بس مش هيفتح */
-  }
+  if (openLinkSafely(url)) return;
+  void copyToClipboard(url).then((copied) => {
+    toast.error(
+      copied
+        ? t("المتصفح منع فتح الرابط — اتنسخ، الصقه في المتصفح: {url}", { url })
+        : t("المتصفح منع فتح الرابط — افتحه من المتصفح: {url}", { url }),
+    );
+  });
 }
 
 /**

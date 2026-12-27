@@ -516,7 +516,12 @@ function ProductsPageBody() {
 
   const renameCat = async (c: ProductCategory) => {
     const name = (renaming[c.id] ?? c.name).trim();
-    if (!name || name === c.name) return;
+    // **زرار الحفظ ما يقفش ساكت** (٢٧ ديسمبر ٢٠٢٦): اسم فاضي كان بيرجع من غير أي كلمة، والزرار شكله ميت.
+    if (!name) {
+      toast.error(t("اكتب اسم القسم الأول"));
+      return;
+    }
+    if (name === c.name) return;
     if (cats.some((x) => x.id !== c.id && x.name.trim().toLowerCase() === name.toLowerCase())) {
       toast.error(t("الاسم موجود بالفعل — اختار اسم تاني"));
       return;

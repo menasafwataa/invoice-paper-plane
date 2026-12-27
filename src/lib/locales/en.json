@@ -2258,5 +2258,9 @@
   "اتنسخ — الصقه في واتساب أو أي تطبيق": "Copied — paste it into WhatsApp or any app",
   "النسخ مرفوض من المتصفح — النص متعلّم، اضغط نسخ من لوحة المفاتيح": "The browser refused to copy — the text is selected, press copy on your keyboard",
   "تعذر تجهيز نص التقرير — بننزّل الـPDF بدلًا منه": "Couldn't prepare the report text — downloading the PDF instead",
-  "اتقفلت نافذة المشاركة — التقرير زي ما هو، تقدر تنزّله PDF أو تبعته واتساب": "The share sheet was closed — the report is unchanged; you can download it as PDF or send it on WhatsApp"
+  "اتقفلت نافذة المشاركة — التقرير زي ما هو، تقدر تنزّله PDF أو تبعته واتساب": "The share sheet was closed — the report is unchanged; you can download it as PDF or send it on WhatsApp",
+  "المتصفح منع فتح الرابط — اتنسخ، الصقه في المتصفح: {url}": "The browser blocked opening the link — it's copied, paste it into the browser: {url}",
+  "المتصفح منع فتح الرابط — افتحه من المتصفح: {url}": "The browser blocked opening the link — open it in the browser: {url}",
+  "اكتب اسم القسم الأول": "Type the category name first",
+  "عدّل الهدف أو العمولة أو المرتب الأول، وبعدها اضغط حفظ": "Change the target, commission or salary first, then press save"
 }

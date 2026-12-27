@@ -250,7 +250,13 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
                     <NumberField className="h-8 w-20" placeholder={t("المرتب")} value={targetDrafts[m.user_id]?.salary ?? Number(targets?.find((x) => x.user_id === m.user_id && x.month === monthKey)?.salary ?? 0)} onValue={(v) => setTargetDrafts((d) => ({ ...d, [m.user_id]: { target: d[m.user_id]?.target ?? 0, pct: d[m.user_id]?.pct ?? 0, salary: v } }))} />
                     <Button size="sm" variant="ghost" disabled={busy} onClick={() => {
                       const d = targetDrafts[m.user_id];
-                      if (!d || !company) return;
+                      // **مفيش تعديل = مفيش سكوت** (٢٧ ديسمبر ٢٠٢٦): الزرار كان بيرجع من غير كلمة لو
+                      // محدش كتب حاجة في الصف، واللي داسه يفتكر إن الهدف اتحفظ.
+                      if (!d) {
+                        toast(t("عدّل الهدف أو العمولة أو المرتب الأول، وبعدها اضغط حفظ"));
+                        return;
+                      }
+                      if (!company) return;
                       // On the device first: a target typed in the field must not wait on the signal.
                       void run(async () => {
                         const how = await writeOrQueue({

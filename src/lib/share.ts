@@ -264,6 +264,10 @@ export function openWhatsapp(text: string, phone?: string | null, countryCode?: 
 }
 
 /** What actually happened, so a screen can tell him the truth instead of a success it did not get. */
+import { copyToClipboard } from "./clipboard";
+
+export { copyToClipboard, legacyCopyText } from "./clipboard";
+
 export type ShareTextResult = "shared" | "copied" | "cancelled" | "failed";
 
 /**
