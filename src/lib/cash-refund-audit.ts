@@ -1,4 +1,4 @@
-import { returnCredit } from "./accounting";
+import { returnCredit, voucherEffect } from "./accounting";
 import { devicePartyBalances } from "./party-balances";
 import type { Invoice, Party, Payment } from "./types";
 
@@ -46,9 +46,32 @@ export function cashRefundCases(input: {
         invoices: partyInvoices,
         payments: partyPayments,
       }).get(`customer:${partyId}`) ?? 0;
-    // «الصح»: الكاش بيتحسب مرة واحدة. السند اللي اتكتب بإشارة غلط بيضيف `cash` مرتين (مرة كسند،
-    // ومرة لأنه خصم الكاش من سطر المرتجع)، فالتصحيح = الرقم الحالي ناقص `2 × cash`.
-    const correct = Math.round((today - 2 * cash) * 100) / 100;
+    /**
+     * **«الصح» من اتجاه السند الفعلي، مش من معادلة ثابتة** (٢٧ ديسمبر ٢٠٢٦، قياس المراجع:
+     * عميل رصيده صفر صح — فاتورة +٤٥٠ · مدفوع −٤٥٠ · مرتجع −١٠٠ · ردّ كاش +١٠٠ — والشاشة كانت
+     * تقول «الصح −٢٠٠ · الفرق −٢٠٠»).
+     *
+     * المعادلة القديمة كانت `today − 2 × cash` على افتراض إن سند الصرف اتكتب بإشارة غلط. لو السند
+     * مكتوب **صح** (اتجاهه بيخصم من الرصيد)، الرقم الحالي صح والفرق صفر — والمعادلة كانت بتخترع
+     * عجز ٢٠٠ في الفلوس. دلوقتي بنقرا أثر السند الحقيقي بـ`voucherEffect`: لو بيخصم ⇒ مفيش فرق؛
+     * لو بيزوّد (الإشارة المقلوبة) ⇒ الفرق = ٢ × الكاش؛ ولو مفيش سند مربوط بالمرتجع ⇒ **مفيش رقم
+     * مخترع**: الصف بيتشال والشاشة ما بتقولش عجز مش عارفاه.
+     */
+    const related = partyPayments.filter(
+      (p) =>
+        p &&
+        Math.abs(Math.abs(Number(p.amount) || 0) - cash) < 0.005 &&
+        (p.invoice_id === ret.id || (ret.ref_invoice_id ? p.invoice_id === ret.ref_invoice_id : false)),
+    );
+    if (related.length === 0) continue;
+    const voucherTotal = related.reduce(
+      (sum, p) => sum + voucherEffect(p.party_type ?? "customer", p.direction, Number(p.amount) || 0),
+      0,
+    );
+    // السند الصح بيخصم من الرصيد (أثره سالب). أثر موجب = الإشارة مقلوبة ⇒ التصحيح ناقص ٢×الكاش.
+    const flipped = voucherTotal > 0;
+    const correct = Math.round((flipped ? today - 2 * cash : today) * 100) / 100;
+    if (Math.round((correct - today) * 100) / 100 === 0) continue;
     rows.push({
       partyId,
       partyName: String(party?.name ?? ret.party_name ?? partyId),
