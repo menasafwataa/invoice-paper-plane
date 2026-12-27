@@ -30,15 +30,26 @@ const sameId = (a: Invoice | undefined | null, id: string) => !!a && String(a.id
 export function resolveEditTarget(src: EditTargetSources): Invoice | null {
   const { id } = src;
   if (!id) return null;
-  if (sameId(src.cached, id)) return src.cached!;
+  const candidates: Invoice[] = [];
+  if (sameId(src.cached, id)) candidates.push(src.cached!);
   const queued = (src.queued ?? []).find((i) => sameId(i, id));
-  if (queued) return queued;
-  if (sameId(src.entry, id)) return src.entry!;
+  if (queued) candidates.push(queued);
+  if (sameId(src.entry, id)) candidates.push(src.entry!);
   const fromList = (src.list ?? []).find((i) => sameId(i, id));
-  if (fromList) return fromList;
+  if (fromList) candidates.push(fromList);
   const fromSaved = (src.saved ?? []).find((i) => sameId(i, id));
-  if (fromSaved) return fromSaved;
-  return null;
+  if (fromSaved) candidates.push(fromSaved);
+  if (candidates.length === 0) return null;
+  /**
+   * **النسخة اللي معاها بنود أولى** (٢٧ ديسمبر ٢٠٢٦، سكرين مينا: «تعديل فاتورة 16720» — القطع ٠
+   * والإجمالي ٠ وبانرين إن البنود مش محمّلة، والفاتورة نفسها ليها بنود على الجهاز).
+   *
+   * صف المستند (`invoice:<id>`) بيتكتب أحيانًا بلا بنود (حفظ بعد رد سيرفر بلا بنود، أو مستند قديم)،
+   * وكان بيكسب قبل القايمة اللي فيها البنود — فالشاشة تفتح على صفر وتقول البنود مش محمّلة. الترتيب
+   * زي ما هو؛ اللي بيتغيّر إن نسخة فيها بنود بتاخد الأولوية على نسخة فاضية.
+   */
+  const withLines = candidates.find((i) => (i.invoice_items?.length ?? 0) > 0);
+  return withLines ?? candidates[0]!;
 }
 
 /** البنود من ميرور البنود، للفاتورة اللي اتلاقت من غير بنودها. */

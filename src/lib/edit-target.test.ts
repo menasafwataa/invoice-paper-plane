@@ -24,6 +24,24 @@ describe("مصدر الفاتورة في مسار التعديل", () => {
     expect(resolveEditTarget({ id: "inv-1", cached: null, entry: inv("inv-1") })?.id).toBe("inv-1");
   });
 
+  /**
+   * **النسخة اللي معاها بنود أولى** (٢٧ ديسمبر ٢٠٢٦): صف المستند كان بيكسب وهو بلا بنود، فشاشة
+   * التعديل تفتح على «القطع ٠ والإجمالي ٠» والبنود موجودة على الجهاز.
+   */
+  it("صف المستند بلا بنود ما يغلبش نسخة فيها بنود", () => {
+    const bare = { id: "a", total: "1350", invoice_items: [] } as never;
+    const withLines = { id: "a", total: "1350", invoice_items: [{ id: "l1", invoice_id: "a", qty: "4", price: "337.5" }] } as never;
+    const picked = resolveEditTarget({ id: "a", entry: bare, list: [withLines] });
+    expect(picked).toBe(withLines);
+    expect(picked?.invoice_items?.length).toBe(1);
+  });
+
+  it("ولو مفيش نسخة فيها بنود: الفاتورة بتفتح زي ما هي", () => {
+    const bare = { id: "a", total: "1350", invoice_items: [] } as never;
+    const picked = resolveEditTarget({ id: "a", entry: bare });
+    expect(picked).toBe(bare);
+  });
+
   it("ما بيرجّعش فاتورة تانية بنفس الاسم", () => {
     expect(resolveEditTarget({ id: "inv-2", cached: inv("inv-1"), list: [inv("inv-1")] })).toBeNull();
   });
