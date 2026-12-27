@@ -38,4 +38,31 @@ describe("بوابة الحفظ المؤجّل", () => {
     gate.settle();
     expect(gate.pending).toBe(false);
   });
+
+  /**
+   * **العيب اللي وقّع الحفظ على تليفون مينا** (٢٨ ديسمبر ٢٠٢٦): «جاري الحفظ وما اتحفظش».
+   *
+   * الإفكت اللي بيفتح البوابة كان أول سطر فيه `if (!pendingSave.current) return;`. فلو العلم
+   * اتصفّر قبل ما الإفكت يشتغل (نداء حفظ تاني، أو الحوار اترسم من جديد)، الإفكت كان بيرجع من غير
+   * ما ينادي `resume()` — والوعد اللي `saveInner` مستنيه ما بيتحلّش أبدًا. القاعدة الجديدة: الإفكت
+   * بيفرّج **قبل** أي شرط، فمهما كانت الحالة اللي مستني بيتفرّج.
+   */
+  it("إفكت جاي بعد ما العلم اتصفّر بيفرّج اللي مستني (مفيش تعليق للأبد)", async () => {
+    const gate = createSaveGate();
+    let pendingSave = true;
+    const waiting = gate.open();
+    pendingSave = false; // العلم اتصفّر قبل الإفكت
+    const release = gate.resume(); // الإفكت الجديد: بيفرّج قبل أي شرط
+    if (!pendingSave) release?.();
+    expect(await Promise.race([waiting.then(() => "released"), hang()])).toBe("released");
+  });
+
+  it("سقف الانتظار بيفرّج المستني حتى لو مفيش حد نادى الحفظ", async () => {
+    const gate = createSaveGate();
+    const waiting = gate.open();
+    // المؤقّت (٢ ثانية في الشاشة) بينادي resume/settle — هنا بنمثّله مباشرة.
+    const releaseWaiting = gate.resume();
+    releaseWaiting?.();
+    expect(await Promise.race([waiting.then(() => "released"), hang()])).toBe("released");
+  });
 });

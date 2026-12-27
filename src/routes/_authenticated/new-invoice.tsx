@@ -2959,8 +2959,22 @@ function NewInvoice() {
       const gate = saveGate.current.open();
       pendingSave.current = true;
       setItems(itemsAtSave);
+      /**
+       * **سقف انتظار على البوابة** (٢٨ ديسمبر ٢٠٢٦): لو الإفكت ما جاش لأي سبب (رندر اتلغى، حوار
+       * اتقفل، مكوّن اترسم من جديد)، الحفظ ما يقفش للأبد. بعد ٢ ثانية بنفرّج اللي مستني — والحفظ
+       * بيكمّل في نفس النداء بالبنود اللي على الشاشة. المستند أهم من أحدث ميكرو-تعديل في خانة.
+       */
+      let forced = false;
+      const watchdog = setTimeout(() => {
+        forced = true;
+        const releaseWaiting = saveGate.current.resume();
+        releaseWaiting?.();
+      }, 2000);
       await gate;
-      return;
+      clearTimeout(watchdog);
+      // الإفكت لسه ما خدش الحفظ (المؤقّت هو اللي فرّج): نكمّل هنا بدل ما نسيب الحفظ للفاضي.
+      if (!forced) return;
+      pendingSave.current = false;
     }
     /**
      * **المدفوع اللي بيتحفظ هو اللي مكتوب في الخانة دلوقتي** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦): الحفظ كان
@@ -4012,12 +4026,23 @@ function NewInvoice() {
    * بتاع الرندر الجديد، يعني ببنود وإجماليات محسوبة من نفس القائمة (٢٤ ديسمبر ٢٠٢٦، vc270).
    */
   useEffect(() => {
-    if (!pendingSave.current) return;
+    /**
+     * **البوابة بتتفتح دايماً، قبل أي شرط** (٢٨ ديسمبر ٢٠٢٦، عيب مينا: «جاري الحفظ وما اتحفظش»).
+     *
+     * كانت بتتفتح جوه `if (pendingSave.current)`. فلو الإفكت اشتغل بعد ما العلم اتصفّر (نداء حفظ
+     * تاني، أو الحوار رندر من جديد)، كان بيرجع من غير ما ينادي `resume()` — والوعد اللي `saveInner`
+     * مستنيه ما بيتحلّش أبدًا: الزرار واقف على «جاري الحفظ»، مفيش مستند، ومفيش رسالة. نفس العلّة
+     * اللي في تعليق `save-gate.ts` بالحرف. الفرّج الأول، وبعدين قرّر.
+     */
+    const releaseNow = saveGate.current.resume();
+    if (!pendingSave.current) {
+      releaseNow?.();
+      return;
+    }
     pendingSave.current = false;
     // **البوابة تتفتح قبل النداء** (٢٥ ديسمبر ٢٠٢٦، vc272): قبل كده النداء الجديد كان بيلاقيها لسه
     // مقفولة فيستنى نفسه للأبد — الزرار يتداس ومفيش مستند ومفيش رسالة.
-    const release = saveGate.current.resume();
-    void saveInner().finally(() => release?.());
+    void saveInner().finally(() => releaseNow?.());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
