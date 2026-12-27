@@ -354,7 +354,16 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
     await writeOfflineEntry(userId, key, { data: row, savedAt: Date.now() }).catch(() => undefined);
   }
   // **الفهرس بيتحدّث مع الحفظ** (٢٧ ديسمبر ٢٠٢٦): صف معرّفات بس، والقراءة الأولى هي اللي بتبنيه.
-  void indexRememberInvoice(userId, row).catch(() => undefined);
+  /**
+   * **الفهرس بيتكتب قبل الرجوع، مش بعده** (٢٧ ديسمبر ٢٠٢٦، الوالد: «صف القايمة يتكتب في نفس لحظة
+   * حفظ المستند، مش في طابور خلفي»).
+   *
+   * `readInvoiceDocuments` — اللي `invoicesForScreen` بتقرا منه المستندات — بيقرا من الفهرس ده.
+   * والكتابة كانت `void … .catch()`، فبين الحفظ والقراءة كان فيه نافذة: المستند مكتوب والفهرس لأ،
+   * والقايمة والتقرير والمخزون مش شايفين الفاتورة (وده اللي طلع تقرير ٢٦ ديسمبر أصفار على جهاز
+   * مينا). الفهرس صف معرّفات صغير، فانتظاره رخيص — والكتابة الثقيلة (القوايم، ٧٤ ميجا) تفضل مؤجّلة.
+   */
+  await indexRememberInvoice(userId, row).catch(() => undefined);
   const queued = pendingListRows.get(userId) ?? new Map<string, Invoice>();
   queued.set(row.id, row);
   pendingListRows.set(userId, queued);
