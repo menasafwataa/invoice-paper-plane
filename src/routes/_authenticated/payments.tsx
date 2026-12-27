@@ -1,3 +1,5 @@
+import { notePaymentDeleted } from "@/lib/db-write-through";
+import { storedUserId } from "@/lib/auth-session";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { shopName } from "@/lib/share";
 import { Money, moneyTone } from "@/components/app/Money";
@@ -382,6 +384,12 @@ function PaymentsPageBody() {
   const removePayment = async (p: Payment) => {
     try {
       const outcome = await writeOrQueue({ op: "payment_delete", args: { id: p.id } });
+      /**
+       * **الحذف بالمعرّف على القاعدة كمان** (٢٨ ديسمبر ٢٠٢٦): السند كان بيتشال من القايمة على السيرفر
+       * والجهاز يفضل شايفه، لأن القاعدة ما كانتش بتعرف مين اتشال غير بقص القايمة — والقص هو اللي
+       * مسح سندات حقيقية. بقى المعرّف بيتسجّل والقاعدة تشيله هو بس.
+       */
+      notePaymentDeleted(storedUserId() ?? "", p.id);
       qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => x.id !== p.id));
       // **الحذف في الطابور بيمشي على نفس مسار الحفظ** (٢٥ ديسمبر ٢٠٢٦، vc281): كان بيتخطّى
       // التحديث لما الحذف يتخزّن على الجهاز (`outcome === "queued"`)، فعدّاد المستندات في تذييل

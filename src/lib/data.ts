@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { saveErrorKind, saveErrorMessage } from "./save-errors";
 import { DOWNLOAD_CAP_BYTES, downloadBytesUsed, noteDownloadBytes, overDownloadCap } from "./download-stats";
 import { storedUserId } from "./auth-session";
+import { notePaymentDeleted } from "./db-write-through";
 import { permissionStateOnDevice } from "./permissions-api";
 import { computeRepScope, currentRepScope, filterRowsForRep, roleOnDevice, saveRoleOnDevice } from "./rep-scope";
 import { warmLogo } from "./share";
@@ -2974,6 +2975,8 @@ export async function returnCheque(c: Cheque, paymentId?: string) {
       const { data: still } = await fromAny("payments").select("id").eq("id", payId).limit(1);
       if (still && (still as unknown[]).length > 0) throw new NotAllowedError("no rows");
     }
+    // القاعدة على الجهاز بتشيل السند **بالمعرّف** (٢٨ ديسمبر ٢٠٢٦) — بدل قص القايمة اللي مسح سندات حقيقية.
+    notePaymentDeleted(storedUserId() ?? "", payId);
   }
   await updateCheque(c.id, {
     status: "returned",
@@ -2995,6 +2998,8 @@ export async function deleteCheque(c: Cheque, paymentId?: string) {
       const { data: still } = await fromAny("payments").select("id").eq("id", payId).limit(1);
       if (still && (still as unknown[]).length > 0) throw new NotAllowedError("no rows");
     }
+    // القاعدة على الجهاز بتشيل السند **بالمعرّف** (٢٨ ديسمبر ٢٠٢٦) — بدل قص القايمة اللي مسح سندات حقيقية.
+    notePaymentDeleted(storedUserId() ?? "", payId);
   }
   const { data, error } = await fromAny("cheques").delete().eq("id", c.id).select("id");
   if (error) throw error;

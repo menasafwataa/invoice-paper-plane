@@ -633,7 +633,6 @@ export type DbRequest =
   | { kind: "deletePayment"; id: string }
   | { kind: "missingInvoices"; ids: string[] }
   | { kind: "missingPayments"; ids: string[] }
-  | { kind: "prunePayments"; ids: string[] }
   | { kind: "salesTotal" }
   | { kind: "purchasesTotal" }
   | { kind: "paidTotal" }
@@ -691,22 +690,6 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
           st.free();
         }
         return { ok: true, value: req.ids.filter((id) => !have.has(id)) };
-      }
-      case "prunePayments": {
-        // قايمة السندات بتتكتب كاملة، فاللي مش فيها اتشال. (حذف سند لازم يبان في الرصيد فورًا.)
-        const keep = new Set(req.ids.map(String));
-        const gone: string[] = [];
-        const st = db.prepare("SELECT id FROM payments");
-        try {
-          while (st.step()) {
-            const id = String(st.get()[0]);
-            if (!keep.has(id)) gone.push(id);
-          }
-        } finally {
-          st.free();
-        }
-        for (const id of gone) db.run("DELETE FROM payments WHERE id = ?", [id] as never);
-        return { ok: true, value: gone.length };
       }
       case "balancesExact":
         return { ok: true, value: [...partyBalancesExactSql(db).entries()].map(([key, balance]) => ({ key, balance })) };

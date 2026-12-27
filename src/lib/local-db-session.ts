@@ -3,6 +3,8 @@ import { dbWriteSeq, setDbWriteSink } from "./db-write-through";
 import { canonicalPartyMap, canonicalPartyKey } from "./balance-keys";
 import type { Payment } from "./types";
 import { markLocalDbBlocked } from "./local-db-flags";
+import { logBoundaryError } from "./boundary-log";
+import { noteMissingDeviceCopy } from "./invoice-cache";
 import { readDeviceSnapshot } from "./local-db-migrate";
 import type { SnapshotForDb } from "./local-db";
 import type { Invoice } from "./types";
@@ -35,6 +37,15 @@ let session: {
   balancesTrusted: boolean;
   /** سلسلة كتابات القاعدة: أي قراءة بتستنى اللي قبلها، فمفيش رقم قديم لحظة. */
   writes: Promise<void>;
+  /**
+   * **الكتابات اللي جت قبل ما القاعدة تخلص بناء** (٢٨ ديسمبر ٢٠٢٨، دليل مينا: فاتورة حفظها بنفسه
+   * والشاشة قالت «الفاتورة مش موجودة على الجهاز»).
+   *
+   * البناء بياخد ثانية تقريبًا (`readDeviceSnapshot` + `client.init`)، وأي حفظ في التانية دي كان
+   * بيروح على الفاضي في السكوت: الكاش اتكتب، والقاعدة لأ، والقايمة اللي بتقرا من القاعدة ما لاقتهاش.
+   * بقى بيتخزن ويتطبّق أول ما البناء يخلص، بنفس ترتيبه.
+   */
+  pending: Array<{ kind: "write" | "delete"; name: string; data?: unknown }>;
 } | null = null;
 
 export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotForDb } = {}): LocalDbSession {
@@ -46,6 +57,7 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
       promise: Promise.resolve(null),
       balancesTrusted: false,
       writes: Promise.resolve(),
+      pending: [],
     };
     started.promise = (async () => {
       try {
@@ -62,7 +74,13 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
          * على الفاضي — والحفظ ما بيتأثرش.
          */
         setDbWriteSink((event) => {
-          if (event.userId !== userId || !started.client) return;
+          if (event.userId !== userId) return;
+          // القاعدة لسه بتتبني: الكتابة بتتحفظ وتتطبّق أول ما تخلص — مش تروح على الفاضي.
+          if (!started.client) {
+            started.pending.push({ kind: event.kind, name: event.name, data: event.data });
+            if (started.pending.length > 500) started.pending.shift();
+            return;
+          }
           const client = started.client;
           started.writes = started.writes.then(() => applyDbWrite(client, event, userId)).catch(() => undefined);
         });
@@ -72,6 +90,11 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
          * البناء. الفحص ده بيكلّف مِلّي ثانية واحدة مرة في الجلسة، وثمنه إن رقم غلط ما يوصلش للشاشة.
          */
         started.balancesTrusted = await balancesMatch(client, snapshot, seqBefore);
+        // اللي حفظه في وسط البناء بيتطبّق دلوقتي — بعد بوّابة التطابق، عشان المقارنة تفضل على النسخة.
+        const queued = started.pending.splice(0);
+        for (const event of queued) {
+          started.writes = started.writes.then(() => applyDbWrite(client, event, userId)).catch(() => undefined);
+        }
         return client;
       } catch {
         await markLocalDbBlocked(userId, { reason: "error" }).catch(() => undefined);
@@ -123,6 +146,13 @@ async function applyDbWrite(
       const row = event.data as { id?: string } | undefined;
       if (!row || !row.id) return;
       await client.request({ kind: "upsertInvoice", row: row as never, partyKey: await partyKeyFor(row as never) });
+      await guardWritten(client, userId, "invoices", [String(row.id)]);
+      return;
+    }
+    if (name.startsWith("payment:")) {
+      // حذف سند واحد بمعرّفه — مش بقص قايمة.
+      const id = name.slice("payment:".length);
+      if (event.kind === "delete" && id) await client.request({ kind: "deletePayment", id });
       return;
     }
     if (name === "payments" || name.startsWith("payments:")) {
@@ -138,17 +168,17 @@ async function applyDbWrite(
         await client.request({ kind: "upsertPayment", row, partyKey: await partyKeyFor(row as never) });
       }
       /**
-       * **الحذف من القاعدة بس لما القايمة المكتوبة تبقى كاملة** (٢٨ ديسمبر ٢٠٢٦).
+       * **مفيش قص للقايمة خالص** (٢٨ ديسمبر ٢٠٢٦، قرار المراجع: «شيل المسح خالص… الحذف بمعرّف، مش
+       * بقص القايمة»).
        *
-       * `prunePayments` بيشيل من القاعدة أي سند مش في القايمة اللي اتكتبت. ولو القايمة دي كانت
-       * **جزئية** (صفحة، فترة، أو قايمة لسه بتنزّل)، بيمسح سندات حقيقية من القاعدة ⇒ القايمة تقرا
-       * رصيد ناقص السندات، والكشف اللي بيقرا من المخزن يطلع صح — رقمين لنفس العميل (شنودة ادور:
-       * ١٦٣٬٢٩٠ في القايمة و١٢٬٢٣٣ في الكشف).
-       *
-       * الشرط: القايمة أطول من أو تساوي اللي في القاعدة ⇒ دي كتابة كاملة. أقل ⇒ جزئية ⇒ **مفيش حذف**.
+       * `prunePayments` كان بيشيل أي سند مش في القايمة اللي اتكتبت. أي قايمة **جزئية** (صفحة، فترة،
+       * قايمة لسه بتنزّل) كانت بتمسح سندات حقيقية من القاعدة — القايمة تقرا رصيد ناقص السندات والكشف
+       * يطلع صح (شنودة ادور: ١٦٣٬٢٩٠ في القايمة و١٢٬٢٣٣ في الكشف)، ومحمود عليان ٢٬٦٢٩٬٧٩٥ بدل
+       * ١٢٢٬٩٩١. الحذف بقى **بالمعرّف**: اللي بيمسح سند بيسجّل معرّفه في `db-payments-deleted`،
+       * والقاعدة بتشيله هو بس.
        */
-      const dbCount = (await client.request<number>({ kind: "countPayments" })) ?? 0;
-      if (rows.length >= dbCount) await client.request({ kind: "prunePayments", ids });
+      await deleteMarkedPayments(client, userId);
+      await guardWritten(client, userId, "payments", [...wanted]);
       // آخر طول قايمة اتكتبت — الفحص عند القراءة بيقارن بيه (شوف `localDbBalances`).
       try {
         localStorage.setItem(`db-payments-count:v1:${userId}`, String(rows.length));
@@ -168,6 +198,7 @@ async function applyDbWrite(
         if (!wanted.has(String(row?.id ?? ""))) continue;
         await client.request({ kind: "upsertInvoice", row: row as never, partyKey: await partyKeyFor(row as never) });
       }
+      await guardWritten(client, userId, "invoices", [...wanted]);
       // آخر طول قايمة فواتير اتكتبت — نفس فحص السندات عند القراءة (شوف `localDbBalances`).
       try {
         localStorage.setItem(`db-invoices-count:v1:${userId}`, String(rows.length));
@@ -177,6 +208,62 @@ async function applyDbWrite(
     }
   } catch {
     /* القاعدة تحسين للسرعة: أي فشل هنا ما بيوقفش حفظ */
+  }
+}
+
+/**
+ * **حارس الكتابة** (٢٨ ديسمبر ٢٠٢٦، طلب المراجع: «بعد أي كتابة اقرا الصف تاني وقارنه باللي كتبته.
+ * لو مش موجود ⇒ خطأ ظاهر، مش تكمّل صامت»).
+ *
+ * الكتابة في القاعدة كانت بتبلع أي فشل (`catch {}` على مستوى الدالة): الصف يتحفظ في الكاش، والقاعدة
+ * تفضل ناقصاه، والقايمة اللي بتقرا من القاعدة تقول «الفاتورة مش موجودة على الجهاز». بقى بعد كل
+ * كتابة فيه سؤال واحد: الصف موجود فعلًا؟ اللي مش موجود بيتسجّل في سجل الأخطاء، وفاتورة بتاخد شارة
+ * «نسخة الجهاز ناقصة» اللي شاشة الفواتير بتعرضها.
+ */
+async function guardWritten(
+  client: LocalDbClient,
+  userId: string,
+  table: "invoices" | "payments",
+  ids: string[],
+): Promise<void> {
+  const wanted = ids.filter(Boolean);
+  if (wanted.length === 0) return;
+  try {
+    const missing =
+      (await client.request<string[]>({
+        kind: table === "invoices" ? "missingInvoices" : "missingPayments",
+        ids: wanted,
+      })) ?? [];
+    for (const id of missing.slice(0, 20)) {
+      if (table === "invoices" && userId) noteMissingDeviceCopy(userId, id);
+      logBoundaryError(new Error(`db write guard: ${table} ${id} not in device db`), `db-write-guard:${table}:${id}`);
+    }
+  } catch (e) {
+    logBoundaryError(e, `db-write-guard:${table}`);
+  }
+}
+
+/** مفاتيح السندات اللي اتشالت بالمعرّف — بتتطبّق على القاعدة أول ما تبقى جاهزة. */
+const deletedPaymentsKey = (userId: string) => `db-payments-deleted:v1:${userId}`;
+
+/** بينفّذ الحذف المؤجّل: كل معرّف اتسجّل بيتشال من القاعدة، وبعدها القايمة بتتفضّى. */
+async function deleteMarkedPayments(client: LocalDbClient, userId: string): Promise<void> {
+  if (!userId) return;
+  let ids: string[] = [];
+  try {
+    const raw = JSON.parse(localStorage.getItem(deletedPaymentsKey(userId)) ?? "[]") as string[];
+    ids = Array.isArray(raw) ? raw.filter(Boolean) : [];
+  } catch {
+    ids = [];
+  }
+  if (ids.length === 0) return;
+  for (const id of ids) {
+    await client.request({ kind: "deletePayment", id });
+  }
+  try {
+    localStorage.removeItem(deletedPaymentsKey(userId));
+  } catch {
+    /* التخزين رفض: الحذف اتنفّذ، والقايمة هتتفضّى في الدورة الجاية */
   }
 }
 

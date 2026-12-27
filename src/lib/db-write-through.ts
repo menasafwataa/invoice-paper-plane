@@ -58,3 +58,25 @@ export function noteDbDelete(userId: string, name: string): void {
 export function resetDbWriteSinkForTests(): void {
   sink = null;
 }
+
+/**
+ * **حذف سند بالمعرّف** (٢٨ ديسمبر ٢٠٢٦). القاعدة كانت بتعرف السندات اللي اتشالت بقص القايمة
+ * (`prunePayments`)، والقص ده هو اللي مسح سندات حقيقية لما القايمة تكون جزئية. بقى المعرّف بيتسجّل
+ * هنا (عشان ما يضيعش لو القاعدة لسه بتتبني)، وبيتبعت إشارة حذف بالاسم `payment:<id>`.
+ */
+export function notePaymentDeleted(userId: string, id: string): void {
+  if (!userId || !id) return;
+  const key = `db-payments-deleted:v1:${userId}`;
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) ?? "[]") as string[];
+    const list = Array.isArray(raw) ? raw : [];
+    if (!list.includes(id)) localStorage.setItem(key, JSON.stringify([id, ...list].slice(0, 500)));
+  } catch {
+    /* التخزين رفض: الحذف على السيرفر زي ما هو */
+  }
+  try {
+    sink?.({ userId, kind: "delete", name: `payment:${id}` });
+  } catch {
+    /* نفس القاعدة: القاعدة تحسين للسرعة، مش شرط للحذف */
+  }
+}
