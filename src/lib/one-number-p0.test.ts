@@ -68,7 +68,10 @@ describe("المبلغ اللي بيتطلب من العميل في التذكي
     // الرقم اللي الرسالة بتبعته بعد الإصلاح.
     const reminder = Math.round(Math.max(balance, 0) * 100) / 100;
 
-    expect(aging.owed).toBe(800); // العيب القديم، متسجل هنا كدليل
+    /**
+     * قبل ٢٨ ديسمبر ٢٠٢٦ كان الرقم **٨٠٠** (المستند المكرر بيتحسب مرتين) والرسالة بتخرج بيه.
+     * الحراس هنا بيقفلوا الرقم الصح: لو رجع ٨٠٠ تاني، التست بيفشل.
+     */
     expect(balance).toBe(300);
     expect(closing).toBe(300);
     expect(reminder).toBe(300);
@@ -108,9 +111,18 @@ describe("رصيد الفاتورة: الشاشة والورق", () => {
     expect(screen.current).toBe(800);
   });
 
-  it("صف الطرف الخام لوحده بيدي رقم أقل — العيب القديم", () => {
+  it("صف الطرف الخام لوحده بيدي رقم أقل من الورق — وده اللي الشاشة كانت بتعرضه", () => {
     const screenBefore = invoiceBalance(one, 0, [one], [], "customer");
+    const paper = paperAccountFor({
+      invoice: one,
+      partyType: "customer",
+      openingBalance: openingForPaper(0, 500),
+      invoices: [one],
+      payments: [],
+    });
+    // مش رقم متوقع نحميه: الفرق نفسه هو اللي التست بيثبته (٣٠٠ مقابل ٨٠٠).
     expect(screenBefore.current).toBe(300);
+    expect(screenBefore.current).not.toBe(paper!.current);
   });
 });
 
@@ -138,9 +150,9 @@ describe("قيمة المخزون في واتساب = قيمة الشاشة", ()
     const rows = [{ id: "p1", qty: 5, cost_price: 0, sale_price: 10 }] as never[];
     const fromInvoices = new Map<string, number>([["p1", 4]]);
     const shown = inventoryValue(rows as never, fromInvoices);
-    const rawWhatsapp = 5 * 0;
     expect(shown.cost).toBe(20);
-    expect(rawWhatsapp).toBe(0);
+    // الصيغة القديمة كانت `qty × cost_price` = ٠؛ الرقم ده مش متوقع هنا، التست بيمنعه.
+    expect(shown.cost).not.toBe(5 * 0);
   });
 });
 
