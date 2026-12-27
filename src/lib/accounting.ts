@@ -1054,13 +1054,27 @@ export function buildReport(
   allDocs: Invoice[] = [],
 ): Report {
   const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, tax: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, refundCash: 0, cashSales: 0, creditSales: 0, collections: 0, customerPaid: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
+
+  /**
+   * **مستند واحد = حركة واحدة في التقرير كمان** (٢٧ ديسمبر ٢٠٢٦، عيب «بيع زايد ١٠٠»).
+   *
+   * `invoiceBalance` و`statementRows` وأرصدة الأطراف بيمرّوا على `uniqueInvoicesByIdentity`،
+   * و`buildReport` ما كانش بيمر عليها. فقايمة الجهاز اللي فيها نسخة الطابور ونسخة السيرفر لنفس
+   * المستند (معرّفين مختلفين، رقم واحد) كانت بتتحسب مرتين في «بيع» و«إجمالي الآجل» و«قبل الخصم»،
+   * ومرة واحدة في الأرصدة: ٦ فواتير ٣٬٠٥٠ + مرتجع ١٠٠ كان التقرير يقول «بيع ٣٬١٥٠» والصح ٣٬٠٥٠.
+   *
+   * نفس الدالة، نفس القاعدة: النوع + رقم المستند، والنسخة اللي الشاشة بتعرضها بتفضل.
+   */
+  const list = uniqueInvoicesByIdentity((invoices ?? []).filter(Boolean));
+  const refs = uniqueInvoicesByIdentity((refInvoices ?? []).filter(Boolean));
+  const docs = uniqueInvoicesByIdentity((allDocs ?? []).filter(Boolean));
   const costMap = new Map<string, number>();
   for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
   // **خريطة بالـid للمرتجع**: كل مرتجع كان بيلف على كل الفواتير يدوّر على أصله (٤٠٠ × ١٠٦٦٧).
   const invoiceById = new Map<string, Invoice>();
-  for (const inv of invoices) invoiceById.set(inv.id, inv);
-  for (const inv of refInvoices) if (!invoiceById.has(inv.id)) invoiceById.set(inv.id, inv);
-  for (const inv of invoices) {
+  for (const inv of list) invoiceById.set(inv.id, inv);
+  for (const inv of refs) if (!invoiceById.has(inv.id)) invoiceById.set(inv.id, inv);
+  for (const inv of list) {
     if (!inRange(inv.created_at, range, now, win)) continue;
     const total = Number(inv.total);
     if (inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale") {
@@ -1147,7 +1161,7 @@ export function buildReport(
   // المدفوع للموردين على كل المستندات، مش على جانب التقرير. `payments` تحت بتضيف السندات عليه.
   if (allDocs.length > 0) {
     r.supplierPaid = 0;
-    for (const inv of allDocs) {
+    for (const inv of docs) {
       if (!inRange(inv.created_at, range, now, win)) continue;
       if (inv.invoice_type === "purchase") r.supplierPaid += Number(inv.paid_amount) || 0;
       else if (inv.invoice_type === "purchase_return") r.supplierPaid -= (Number(inv.paid_amount) || 0) + (Number(inv.refund_cash) || 0);
