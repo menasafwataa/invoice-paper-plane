@@ -313,10 +313,33 @@ export function useReadAll<T = unknown>(kind: ReadKind, opts: { enabled?: boolea
  * بنود**. فحساب المخزون اللي بيمشي على القايمة دي كان بياخد صفر حركة من كل مستند محفوظ، والحركة
  * الوحيدة اللي بتتحسب هي اللي لسه في الطابور. والبنود موجودة على الجهاز في مخزنها (`invoice_items`).
  */
+/**
+ * **بعد أول رسم، مش قبله** (٢٧ ديسمبر ٢٠٢٦، قياس CDP على دامب مينا): قراءة بنود المستندات بتفتح
+ * cursor على IndexedDB وتفكّ ١٠٬٨٠٥ صف (≈٤٢ ميجا) على الـmain thread. البروفايل: **١٩٫٥٪ من العينات
+ * في `offline-cache`**، و`first-paint` عند ٨٤ مللي مقابل `first-contentful-paint` عند ٢٣٦٠ مللي —
+ * يعني الصفحة كانت جاهزة والمحتوى محبوس ورا القراءة دي.
+ *
+ * الدالة دي بتستنى إطارين + وقت فراغ قبل ما تبدأ، فالشاشة بترسم الأول والبنود تيجي بعدها.
+ */
+function afterFirstPaint(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const idle = () => {
+      const ric = (globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void }).requestIdleCallback;
+      if (typeof ric === "function") ric(() => resolve(), { timeout: 1500 });
+      else setTimeout(resolve, 250);
+    };
+    const raf = (globalThis as { requestAnimationFrame?: (cb: () => void) => void }).requestAnimationFrame;
+    if (typeof raf === "function") raf(() => raf(idle));
+    else setTimeout(idle, 250);
+  });
+}
+
 export function useDeviceInvoiceLines(): InvoiceItem[] {
   const { data } = useQuery({
     queryKey: ["read_all", "invoice_items"],
     queryFn: async () => {
+      // الشاشة ترسم الأول؛ القراءة التقيلة تبدأ بعد أول إطار.
+      await afterFirstPaint();
       const saved = await readOfflineEntry<InvoiceItem[]>("invoice_items").catch(() => undefined);
       /**
        * **صفوف المستندات قبل قايمة `invoice_items`** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc377→vc379:
