@@ -176,3 +176,26 @@ describe("حارس الأسطح: كل شاشة لنفس الطرف بتعرض ن
     }
   });
 });
+
+describe("سجل الشاشات: مفيش شاشة بتعدّي من غير تسجيل", () => {
+  it("كل ملف في src/routes مكتوب في السجل — يا أسطح، يا سبب إنه مش شاشة أرقام", async () => {
+    const { readdirSync } = await import("node:fs");
+    const { ROUTE_REGISTRY } = await import("./one-number-surfaces");
+    const onDisk: string[] = [];
+    for (const dir of ["src/routes", "src/routes/_authenticated"]) {
+      for (const name of readdirSync(dir)) {
+        if (!name.endsWith(".tsx") || name.includes(".test.")) continue;
+        onDisk.push(dir === "src/routes" ? name : `_authenticated/${name}`);
+      }
+    }
+    const registered = new Map(ROUTE_REGISTRY.map((e) => [e.route, e]));
+    const missing = onDisk.filter((r) => !registered.has(r));
+    expect(missing, `شاشات مش مسجّلة في ROUTE_REGISTRY: ${missing.join(" · ")}`).toEqual([]);
+    // والعكس: سطر في السجل لشاشة اتشالت.
+    const gone = [...registered.keys()].filter((r) => !onDisk.includes(r));
+    expect(gone, `سطور في السجل لشاشات مش موجودة: ${gone.join(" · ")}`).toEqual([]);
+    // وكل سطر لازم يقول حاجة: أسطح أو سبب.
+    const empty = ROUTE_REGISTRY.filter((e) => !(e.surfaces?.length || e.noNumbers?.trim()));
+    expect(empty.map((e) => e.route)).toEqual([]);
+  });
+});

@@ -166,3 +166,73 @@ export const GUARDED_SURFACES = [
 export function allSurfaces(f: PartyFixture, products: Product[], purchaseCosts?: Map<string, number> | null): SurfaceFigure[] {
   return [...partyBalanceSurfaces(f), ...invoiceAsOfSurfaces(f), ...partyOwedSurfaces(f), ...stockValueSurfaces(products, purchaseCosts)];
 }
+
+/**
+ * **سجل الشاشات: كل شاشة في المشروع لازم تكون مكتوبة هنا** (٢٨ ديسمبر ٢٠٢٦).
+ *
+ * الحارس بيسأل الأسطح المعروفة، لكن شاشة جديدة مش في القايمة كانت هتعدّي من غير ما حد ياخد باله.
+ * السجل ده بيمنع ده: كل ملف في `src/routes` لازم يكون له سطر — يا إما بيستخدم رقم من الأسطح
+ * المحروسة (`surfaces`)، يا إما متسجل إنه **مش شاشة أرقام** (`noNumbers`) بسبب مكتوب.
+ *
+ * تست `one-number-surfaces.test.ts` بيقرا مجلد الشاشات وبيفشل لو فيه ملف مش في السجل. التسجيل
+ * إجباري، ومفيش اكتشاف تلقائي للأسطح نفسها.
+ */
+export interface RouteEntry {
+  /** المسار نسبةً لـ`src/routes`. */
+  route: string;
+  /** الأسطح اللي الشاشة دي بتعرضها. */
+  surfaces?: string[];
+  /** أو: الشاشة مش بتعرض رقم من الأرقام المحروسة — والسبب مكتوب. */
+  noNumbers?: string;
+}
+
+export const ROUTE_REGISTRY: RouteEntry[] = [
+  { route: "__root.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/about.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/accounts.tsx", surfaces: ["قايمة العملاء"] },
+  { route: "_authenticated/activation-requests.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/activity.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/backup.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/balance-audit.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/cheques.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/collections.tsx", surfaces: ["التحصيلات"] },
+  { route: "_authenticated/companies.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/custody.tsx", noNumbers: "بيقرا الأرقام من دوالها (مش بيحسب رقم تاني)" },
+  { route: "_authenticated/expenses.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/import-legacy.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/import-sheet.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/index.tsx", surfaces: ["الرئيسية"] },
+  { route: "_authenticated/install-stats.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/inventory.tsx", surfaces: ["شاشة المخزون/الورق", "واتساب المخزون"] },
+  { route: "_authenticated/invoice.$id.tsx", surfaces: ["شاشة الفاتورة"] },
+  { route: "_authenticated/invoices.tsx", noNumbers: "بيقرا الأرقام من دوالها (مش بيحسب رقم تاني)" },
+  { route: "_authenticated/item-search.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/new-invoice.tsx", surfaces: ["شاشة الفاتورة"] },
+  { route: "_authenticated/new-order.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/notifications.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/orders.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/parties.tsx", surfaces: ["قايمة العملاء", "ملف الإكسل"] },
+  { route: "_authenticated/payments.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/permission-report.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/permissions.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/price-lists.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/pricing.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/product-movement.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/products.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/profit-rank.tsx", noNumbers: "بيقرا الأرقام من دوالها (مش بيحسب رقم تاني)" },
+  { route: "_authenticated/profits.tsx", noNumbers: "بيقرا الأرقام من دوالها (مش بيحسب رقم تاني)" },
+  { route: "_authenticated/promotions.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/quotations.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/reminders.tsx", surfaces: ["تذكير الواتساب"] },
+  { route: "_authenticated/reports.tsx", noNumbers: "بيقرا الأرقام من دوالها (مش بيحسب رقم تاني)" },
+  { route: "_authenticated/route.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/settings.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/statement.$kind.$id.tsx", surfaces: ["كشف الحساب"] },
+  { route: "_authenticated/uncosted.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/visits.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/warehouses.tsx", surfaces: ["المخازن"] },
+  { route: "auth.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "order.$token.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "privacy.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "reset-password.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+];
