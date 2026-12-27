@@ -150,7 +150,25 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
           .map((w) => paymentRowFromWrite(w))
           .filter((p): p is Payment => !!p)
       : [];
-    return applyDeletes(merge(saved, queued), queuedDeletes(user, ["payment_delete"]));
+    const merged = applyDeletes(merge(saved, queued), queuedDeletes(user, ["payment_delete"]));
+    /**
+     * **تعديل السند اللي لسه في الطابور بيتطبّق على القراءة** (٢٧ ديسمبر ٢٠٢٦، عيب مينا: كشف
+     * 123,378.00 ورصيد 124,462.36 لنفس المورد).
+     *
+     * `payment_update` (تعديل مبلغ/اتجاه سند) كان بيتطبّق على نسخ الجهاز **وقت الإرسال للسيرفر** بس
+     * — وفي الوضع المحلي مفيش إرسال، فالتعديل عاش في `_pending.writes` سبع أيام: الكشف والتصدير
+     * بيقروا بعد تطبيق الطابور، والرصيد بيقرا الصف. دلوقتي كل قراءة من `readAll("payments")` بتشوف
+     * التعديل، فمصدر واحد. **مفيش كتابة على أي صف مخزّن** — التطبيق عند القراءة، زي `invoice_delete`.
+     */
+    const patches = new Map<string, Partial<Payment>>();
+    for (const w of user ? readWrites(user) : []) {
+      if (w?.op === "payment_update" && w.args?.id) patches.set(String(w.args.id), (w.args.patch ?? {}) as Partial<Payment>);
+    }
+    if (patches.size === 0) return merged;
+    return merged.map((row) => {
+      const patch = row?.id ? patches.get(row.id) : undefined;
+      return patch ? ({ ...row, ...patch } as Payment) : row;
+    });
   }
   if (kind === "parties") {
     const fresh = (name: string): Party[] | undefined => freshPartyRows.get(name);
@@ -241,7 +259,15 @@ export async function balancesOfParties(): Promise<Map<string, number>> {
    * `local-db-session`)، وأي `null` بيرجّعنا للذاكرة زي الأول.
    */
   const current = await currentUid().catch(() => undefined);
-  if (current) {
+  /**
+   * **القاعدة ما بتقراش لو فيه تعديل سند لسه في الطابور** (٢٧ ديسمبر ٢٠٢٦): القاعدة بتحسب من الصفوف
+   * المخزّنة، وتعديل `payment_update` بيتطبّق عند القراءة على المستندات — فلو رجعنا للقاعدة هنرجع
+   * للرقم اللي من غير التعديل، والفرق يرجع تاني. الحالة دي بتخلّينا نحسب من المستندات المعدّلة.
+   */
+  const pendingVoucherEdits = current
+    ? readWrites(current).some((w) => w?.op === "payment_update" || w?.op === "payment_delete")
+    : false;
+  if (current && !pendingVoucherEdits) {
     const { localDbBalances } = await import("./local-db-session");
     const fromDb = await localDbBalances(current).catch(() => null);
     if (fromDb) return fromDb;

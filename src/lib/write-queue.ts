@@ -1015,28 +1015,7 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
       appliedLocally = await applyLocalProduct(uidLocal, { clientId: localId, createdAt: Date.now(), args: w.args });
     } else if (uidLocal && w.op === "party") {
       appliedLocally = await applyLocalParty(uidLocal, { clientId: localId, createdAt: Date.now(), args: w.args });
-    } else if (uidLocal && w.op === "payment_update") {
-      /**
-       * **تعديل السند بيتكتب على الجهاز فورًا** (٢٧ ديسمبر ٢٠٢٦، عيب مينا: كشف 123,378 والرصيد
-       * 124,462.36 لنفس المورد).
-       *
-       * التعديل كان بيتحط في الطابور بس. `runWrite` (اللي بيطبّقه على نسخ الجهاز) بيشتغل وقت
-       * الإرسال للسيرفر — وفي الوضع المحلي مفيش إرسال، فالتعديل عاش في `_pending.writes` **سبع
-       * أيام**: الكشف والتصدير بيقروا بعد تطبيق الطابور (4,021.63)، والرصيد بيقرا الصف (2,937.27).
-       *
-       * دلوقتي: الصف ونسخة الطرف بيتعدّلوا هنا، والصف ما يدخلش الطابور أصلًا (زي `payment`).
-       */
-      appliedLocally = await editLandedPayment(uidLocal, w.args.id, (row) => ({ ...row, ...w.args.patch })).then(
-        () => true,
-        () => false,
-      );
-    } else if (uidLocal && w.op === "payment_delete") {
-      // نفس القاعدة للحذف: السند المتمسوح لازم يختفي من نسخ الجهاز، مش يفضل في الطابور.
-      appliedLocally = await editLandedPayment(uidLocal, w.args.id, () => null).then(
-        () => true,
-        () => false,
-      );
-    } else if (uidLocal && w.op === "payment") {
+        } else if (uidLocal && w.op === "payment") {
       await rememberLocalPayment(uidLocal, {
         ...(w.args as unknown as Payment),
         id: localId,
