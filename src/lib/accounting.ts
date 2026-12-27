@@ -1838,12 +1838,23 @@ export function invoiceBalance(
       .filter((p) => p && p.invoice_id === invoice.id && (partyType === "customer" ? p.direction !== "out" : p.direction === "out"))
       .map((p) => p.id),
   );
+  /**
+   * **الحركة اللي بنفس لحظة الفاتورة مش «بعدها»** (٢٧ ديسمبر ٢٠٢٦، بوابة البناء وقعت على
+   * `accounting.test.ts` «الشيك اللي بنفس الظهر»: الورق ٦٠٠ والكشف ١٠٠٠).
+   *
+   * `statementRows` بيحط الفواتير قبل السندات في نفس اللحظة، فسطر الفاتورة في الكشف بيقف **قبل**
+   * الشيك. لو `after` جمع سند بنفس اللحظة، رقم الورق هيبقى بعد الشيك وسطر الكشف قبله — رقمين لنفس
+   * الحاجة، وده اللي مينا رافضه. القاعدة: `after` بياخد اللي **أحدث بصرامة** من لحظة الفاتورة،
+   * بنفس صرامة `previous` اللي بياخد الأقدم بصرامة. سند بتوقيت لاحق لسه بيتحسب (`b36aaa80`).
+   */
+  const atMs = new Date(invoice.created_at).getTime();
   let after = 0;
   if (index >= 0) {
     for (let i = index + 1; i < moves.length; i++) {
       const m = moves[i]!;
       if (m.isInvoice) continue;
       if (countedInEffect.has(m.id)) continue;
+      if (m.at === atMs) continue;
       after += m.delta;
     }
   }
