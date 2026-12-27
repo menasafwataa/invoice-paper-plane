@@ -116,9 +116,12 @@ export const Route = createFileRoute("/_authenticated/parties")({
       qc.ensureQueryData(partiesQuery(deps.kind)),
       qc.ensureQueryData(partyBalancesQuery()),
       qc.ensureQueryData(settingsQuery()),
-      // «آخر عملية» needs the dates, so the list is ordered from what actually happened.
-      qc.ensureQueryData(invoicesQuery()),
-      qc.ensureQueryData(paymentsQuery()),
+      /**
+       * **«آخر عملية» ما بتمنعش رسم الشاشة** (٢٧ ديسمبر ٢٠٢٦): الـloader كان بيستنى `invoicesQuery()`
+       * — **كل** فواتير الجهاز (١٠٬٨٣٠) — و`paymentsQuery()` قبل ما الشاشة ترسم. على جهاز مينا ده
+       * ثواني، والنتيجة إن الشاشة كانت بتبان كأنها معلّقة. العمود بيتعبّى لما القايمة توصل، والشاشة
+       * ترسم بالأسماء والأرصدة فورًا.
+       */
       qc.ensureQueryData(teamQuery()).catch(() => null),
       qc.ensureQueryData(priceListsQuery()).catch(() => []),
     ]),

@@ -53,7 +53,8 @@ export const Route = createFileRoute("/_authenticated/custody")({
     // الشاشة بتضمن إن قوايم الفواتير والسندات والمصاريف محفوظة بدل ما تسأل دالة على السيرفر.
     settleWithin([
       qc.ensureQueryData(advancesQuery()),
-      qc.ensureQueryData(invoicesQuery()),
+      // الفواتير والسندات (١٠٬٨٣٠ + آلاف) بتوصل بعد الرسم — الشاشة بتحسب من الجهاز زي ما هي،
+      // بس ما بتمنعش الرسم عشانها (٢٧ ديسمبر ٢٠٢٦: نفس سبب رجوع الشاشات للرئيسية).
       qc.ensureQueryData(paymentsQuery()),
       qc.ensureQueryData(expensesQuery()),
       qc.ensureQueryData(settingsQuery()),

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { isOnline } from "@/lib/offline-errors";
 import { isLocalOnly } from "@/lib/local-only";
+import { servedCopiesSnapshot } from "@/lib/offline-cache";
 import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 
@@ -28,6 +29,18 @@ export function PendingScreen() {
    * باللي موجود. الانتظار مش رسالة، والبرنامج ما يقفش على شاشة مالهاش مخرج.
    */
   useEffect(() => {
+    /**
+     * **مفيش رجوع للرئيسية على جهاز فيه بيانات** (٢٧ ديسمبر ٢٠٢٦، مينا: «أول ما أدوس على شاشة
+     * الموردين أو العملاء أو الفواتير أو أي حاجة في البرنامج تطلع أوتوماتيك على الرئيسية تاني»).
+     *
+     * الحارس ده كان بينفّذ `navigate("/")` بعد ٣ ثواني على **أي** شاشة لسه بتحمّل. وجهاز فيه ١٠٬٨٣٠
+     * فاتورة، أي شاشة ليها loader بيستنى قايمة كبيرة بتعدّي ٣ ثواني، فالمستخدم كان بيترمي بره
+     * الشاشة قبل ما يشوفها — يعني ما يقدرش يعمل سند ولا يعدّل حاجة. الانتظار مش فشل.
+     *
+     * القاعدة دلوقتي: الحارس بينفّذ **بس** على جهاز مفيهوش أي نسخة محفوظة (أول تثبيت، أول فتح).
+     * أي جهاز فيه بيانات، الشاشة تفضل على الهيكل وتكمّل، والمستخدم عنده «افتح الرئيسية» بإيده.
+     */
+    if (servedCopiesSnapshot().length > 0) return undefined;
     const id = setTimeout(() => {
       void router.navigate({ to: "/", replace: true }).catch(() => undefined);
     }, 3000);
