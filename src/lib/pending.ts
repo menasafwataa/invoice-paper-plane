@@ -41,6 +41,11 @@ import type { Cheque, Expense, Invoice, InvoiceItem, InvoiceType, Order, Party, 
 import { openingForPaper } from "./paper-account";
 import { readPendingOpenings } from "./pending-opening";
 import { applyOrderDone } from "./order-done";
+// **كان مستخدم من غير استيراد** (٢٧ ديسمبر ٢٠٢٦): `useNotLoaded("invoices")` في `usePendingStockCounts`
+// من غير `import`، فـ`tsc` قال `Cannot find name` والبناء مرّره — والملف المنشور طلع فيه نداء لدالة
+// مش موجودة (`ReferenceError: useNotLoaded is not defined`) عند أول فتح، فالشاشة بقت «تعذر تحميل
+// الصفحة». السطر ده هو الإصلاح.
+import { useNotLoaded } from "./offline-status";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
