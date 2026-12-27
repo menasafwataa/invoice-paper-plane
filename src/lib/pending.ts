@@ -32,14 +32,13 @@ import {
 import { invoiceEffect, lineTotalOf, paidOnInvoice, pendingMovementRows, returnAccountEffect, voucherEffect, type Movement, type PartyBalances, type PartyBalancesRows } from "./accounting";
 import {
   balanceDisagreements,
-  deviceBalancesFor,
+  devicePartyBalances,
   missingDocumentCount,
   normalizePartyBalancesRows,
   type BalanceDisagreement,
 } from "./party-balances";
 import type { Cheque, Expense, Invoice, InvoiceItem, InvoiceType, Order, Party, PartyKind, Payment, PaymentDirection, PriceList, PriceListPrice, Product, Promotion, ProductStock, Quotation, StockLog, StockTransfer, Visit, Warehouse } from "./types";
 import { openingForPaper } from "./paper-account";
-import { tagParties } from "./balance-keys";
 import { readPendingOpenings } from "./pending-opening";
 import { applyOrderDone } from "./order-done";
 // **كان مستخدم من غير استيراد** (٢٧ ديسمبر ٢٠٢٦): `useNotLoaded("invoices")` في `usePendingStockCounts`
@@ -1398,12 +1397,11 @@ function deviceBase(
       ? rows.map((p) => ({ ...p, opening_balance: openingForPaper(p.opening_balance, openings.get(String(p.id ?? ""))) }))
       : rows;
   /**
-   * **نفس محرّك `balancesOfParties` بالحرف** (٢٧ ديسمبر ٢٠٢٦): الأساس ده كان بيبني بـ`devicePartyBalances`
-   * على قوايم منفصلة، والكانون بيبني بـ`deviceBalancesFor` (توحيد معرّف الطرف + تقسيم النوع من الصف
-   * نفسه). الاتنين كانوا بيدّوا نفس الرقم على دامب مينا، بس أي صف طرف معرّفه متسجّل بمفتاح تاني كان
-   * بيفرّقهم. دلوقتي دالة واحدة: `deviceBalancesFor` — نفس اللي `read-all` بينادي عليه.
+   * **ده حساب سيرفر، مش مصدر عرض في الوضع المحلي** (٢٧ ديسمبر ٢٠٢٦): الرصيد اللي الشاشات بتعرضه
+   * بييجي من `balancesOfParties()` في `read-all.ts` بس. السطر ده بيحسب على قوايم جاية من السيرفر
+   * لمقارنة النسخة، ومين ما يقرا الملف بعد كده ما ياخدهوش مصدر رقم.
    */
-  const map = deviceBalancesFor(tagParties(withOpening(customers), withOpening(suppliers)), serverInvoices, serverPayments);
+  const map = devicePartyBalances({ customers: withOpening(customers), suppliers: withOpening(suppliers), invoices: serverInvoices, payments: serverPayments });
   deviceBaseBuildsCount += 1;
   deviceBaseCache = { customers, suppliers, invoices: serverInvoices, payments: serverPayments, map: new Map(map) };
   return map;
@@ -1903,12 +1901,6 @@ export function usePartyBalanceMapIfReady(): PartyBalanceView | null {
   const customers = useQuery({ ...partiesQuery("customers"), enabled: false });
   const suppliers = useQuery({ ...partiesQuery("suppliers"), enabled: false });
   const counts = useQuery({ ...docCountsQuery(), enabled: false });
-  /**
-   * **أرصدة قاعدة الجهاز** (٢٧ ديسمبر ٢٠٢٦): نفس مصدر `balancesOfParties()` — قاعدة الجهاز لما تكون
-   * جاهزة ومعتمدة، وإلا المستندات. السطر ده ما بيمنعش الرسم: القايمة بترسم فورًا والرقم بيوصل ورا.
-   */
-  const dbBalances = useQuery(localDbBalancesQuery());
-  const fromDb = dbBalances.data ?? null;
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   const ready =
@@ -1930,11 +1922,9 @@ export function usePartyBalanceMapIfReady(): PartyBalanceView | null {
             counts: (counts.data ?? null) as DocCounts | null,
             queue,
             writes,
-            openings: readPendingOpenings(storedUserId() ?? ""),
-            dbBalances: fromDb,
           })
         : null,
-    [ready, fromDb, server.data, serverInvoices.data, serverPayments.data, customers.data, suppliers.data, counts.data, queue, writes],
+    [ready, server.data, serverInvoices.data, serverPayments.data, customers.data, suppliers.data, counts.data, queue, writes],
   );
 }
 
