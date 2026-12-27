@@ -177,13 +177,13 @@ describe("rep settlement", () => {
     );
     const sheet = settlementRows(
       rows[0]!,
-      { custody: "custody", collected: "collected", spent: "spent", returned: "returned", difference: "difference", on: "on him", for: "for him", even: "even" },
+      { custody: "custody", collected: "collected", spent: "spent", supplier: "supplier", returned: "returned", difference: "difference", on: "on him", for: "for him", even: "even" },
       (n) => `${n}`,
     );
-    expect(sheet.map((r) => r[0])).toEqual(["custody", "collected", "spent", "returned", "difference"]);
+    expect(sheet.map((r) => r[0])).toEqual(["custody", "collected", "spent", "supplier", "returned", "difference"]);
     expect(sheet[0]![1]).toBe("500");
     expect(sheet[1]![1]).toBe("200");
-    expect(sheet[4]![1]).toBe("on him 700");
+    expect(sheet[5]![1]).toBe("on him 700");
   });
 });
 

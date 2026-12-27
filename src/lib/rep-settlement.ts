@@ -318,7 +318,18 @@ export function settlementFigure(difference: number): { side: "on" | "for" | "ev
  */
 export function settlementRows(
   r: RepSettlement,
-  labels: { custody: string; collected: string; spent: string; returned: string; difference: string; on: string; for: string; even: string },
+  labels: {
+    custody: string;
+    collected: string;
+    spent: string;
+    /** مدفوعات الموردين — فلوس خرجت من إيده، وبتتخصم من الفرق، فلازم تبان في الورق. */
+    supplier: string;
+    returned: string;
+    difference: string;
+    on: string;
+    for: string;
+    even: string;
+  },
   money: (n: number) => string,
 ): Array<[string, string]> {
   const fig = settlementFigure(r.difference);
@@ -330,6 +341,12 @@ export function settlementRows(
     [labels.custody, money(r.custodyIn)],
     [labels.collected, money(r.cashSales + r.collected)],
     [labels.spent, money(r.spent)],
+    /**
+     * **مدفوعات الموردين سطر في الورق** (٢٧ ديسمبر ٢٠٢٦، المراجع): المعادلة بتطرح `supplierPaid`
+     * والورق ما كانش بيظهره، فالقارئ يجمع سطور الكشف ويطلع له رقم مختلف عن «الفرق» المطبوع.
+     * القاعدة: كل حد في المعادلة = سطر في الورق.
+     */
+    [labels.supplier, money(r.supplierPaid)],
     // «اللي رجّعه» = تسويات العهدة + مرتجعات كاش للعملاء. الورق لازم يجمع على «الفرق».
     [labels.returned, money(r.custodyBack + r.returned)],
     [
