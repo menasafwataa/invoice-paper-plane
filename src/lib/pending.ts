@@ -654,6 +654,21 @@ export function useInvoicesWithPending(): Invoice[] {
   return useMemo(() => applyQueuedInvoiceWrites(data, queue, writes), [data, queue, writes]);
 }
 
+/**
+ * **نفس القايمة من غير تعليق الرسم** (٢٧ ديسمبر ٢٠٢٦، قياس CDP: `first-paint` ١٠٨ مللي · `FCP` ٢٥٢٤
+ * مللي على دامب مينا، و٣٥٦ مللي على تخزين فاضي — يعني التعليق من قراءة الفواتير نفسها).
+ *
+ * `useSuspenseQuery` بيحبس أول رسم لحد ما قايمة الفواتير (١٠٬٨٠٥ صف) تتقرا وتتفك. الرئيسية مش
+ * محتاجة تحبس: هي بتعرض لقطة محفوظة، ولو مفيش لقطة تعرض صفر مدة أجزاء من الثانية. الشاشات التانية
+ * بتفضل على النسخة المعلّقة زي ما هي.
+ */
+export function useInvoicesWithPendingLoose(): Invoice[] {
+  const { data } = useQuery({ ...invoicesQuery(), placeholderData: EMPTY_INVOICES });
+  const queue = usePendingQueue();
+  const writes = usePendingWrites();
+  return useMemo(() => applyQueuedInvoiceWrites(data ?? EMPTY_INVOICES, queue, writes), [data, queue, writes]);
+}
+
 const EMPTY_WRITES: QueuedWrite[] = [];
 
 /** الطابور بيتغيّر لما حد يكتب فيه: حدث واحد، ومشترك واحد لكل الشاشات. */

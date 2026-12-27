@@ -60,7 +60,7 @@ import { stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import type { Order } from "@/lib/types";
 
 import { isLocalOnly } from "@/lib/local-only";
-import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPendingLoose, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPendingLoose, usePartiesWithPendingLoose, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -260,7 +260,8 @@ function Home() {
   // أحدث الفواتير من نفس المصدر اللي شاشة الفواتير وكشف الحساب بيقروا منه: المحلي واللي لسه ما
   // اتبعتش. قبل كده كانت أول ٦ صفوف من السيرفر لوحدها، فأي فاتورة لسه على الجهاز أو أي قراءة رجعت
   // فاضية كانت بتخلي الرئيسية تقول «لا توجد فواتير» والحساب فيه فواتير.
-  const allInvoices = useInvoicesWithPending();
+  // بلا تعليق: الرئيسية بترسم من اللقطة، والقايمة توصل بعدين (قياس: التعليق كان بيحبس أول رسم ٢٫٤ ثانية).
+  const allInvoices = useInvoicesWithPendingLoose();
   const branchView = useBranchView();
   const invoicesBusy = useIsFetching({ queryKey: ["invoices"] }) > 0;
   const settingsQ = useQuery(settingsQuery());

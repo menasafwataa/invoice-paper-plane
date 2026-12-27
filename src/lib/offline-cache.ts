@@ -439,6 +439,8 @@ async function anyScopeInvoiceDocs(userId: string): Promise<Array<Record<string,
     try {
       const tx = db.transaction(DB_ENTRIES, "readonly");
       const req = tx.objectStore(DB_ENTRIES).openCursor(IDBKeyRange.bound(base, `${base}\uffff`));
+      const YIELD_EVERY = 150;
+      let seen = 0;
       req.onsuccess = () => {
         const cursor = req.result;
         if (!cursor) return;
@@ -447,7 +449,10 @@ async function anyScopeInvoiceDocs(userId: string): Promise<Array<Record<string,
           const row = (value?.data ?? value) as Record<string, unknown>;
           if (row && typeof row === "object") out.push(row);
         }
-        cursor.continue();
+        seen += 1;
+        // نفس السبب: من غير ما نسيب الـmain thread، الرسم بيتأخر لحد ما المسح يخلص.
+        if (seen % YIELD_EVERY === 0) setTimeout(() => cursor.continue(), 0);
+        else cursor.continue();
       };
       req.onerror = () => resolve();
       tx.oncomplete = () => resolve();
@@ -519,12 +524,21 @@ export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix:
     try {
       const tx = db.transaction(DB_ENTRIES, "readonly");
       const req = tx.objectStore(DB_ENTRIES).openCursor(IDBKeyRange.bound(full, `${full}\uffff`));
+      /**
+       * **القراءة بتقسّم نفسها** (٢٧ ديسمبر ٢٠٢٦، بروفايل CDP على دامب مينا): ١٠٬٨٠٥ صف مستند
+       * (≈٤٢ ميجا) كانوا بيتقروا في سلسلة ردود متلاحقة من غير أي فرصة للرسم — `first-paint` عند
+       * ٨٤ مللي و`first-contentful-paint` عند ٢٣٤٤. كل `YIELD_EVERY` صف بنسيب الـmain thread يرسم.
+       */
+      const YIELD_EVERY = 150;
+      let seen = 0;
       req.onsuccess = () => {
         const cursor = req.result;
         if (!cursor) return;
         const entry = cursor.value as OfflineEntry;
         if (entry && entry.data !== undefined) out.push(entry.data as T);
-        cursor.continue();
+        seen += 1;
+        if (seen % YIELD_EVERY === 0) setTimeout(() => cursor.continue(), 0);
+        else cursor.continue();
       };
       req.onerror = () => resolve();
       tx.oncomplete = () => resolve();
