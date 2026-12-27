@@ -8,6 +8,7 @@ import { offlineEntryAliases, offlineEntryName } from "./offline-names";
 import { noteDownloadRequest } from "./download-stats";
 import { traceNow, traceOpen, traceSince } from "./open-trace";
 import { noteDbDelete, noteDbWrite } from "./db-write-through";
+import { noteMirrorEvent } from "./mirror-log";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -725,6 +726,7 @@ async function namesAllowedToShrink(
   userId: string,
   snap: OfflineSnapshot,
   names: string[],
+  opts?: { allowShrink?: boolean },
 ): Promise<string[]> {
   const keep: string[] = [];
   for (const name of names) {
@@ -740,7 +742,17 @@ async function namesAllowedToShrink(
     const before = await readSavedEntryNamed<unknown>(userId, name).catch(() => undefined);
     const onDevice = Array.isArray(before?.data) ? (before.data as unknown[]).length : 0;
     if (next.length < onDevice) {
+      /**
+       * **الرفض بيتسجل، مش بيرمي تحذير وخلاص** (٢٧ ديسمبر ٢٠٢٦): الحذف الصريح (`allowShrink`) يعدّي
+       * ويتسجل `allowed-shrink`؛ أي تقليص تاني بيترفض ويتسجل بعدد الصفوف قبل/بعد.
+       */
+      if (opts?.allowShrink) {
+        noteMirrorEvent({ name, reason: "allowed-shrink", before: onDevice, after: next.length });
+        keep.push(name);
+        continue;
+      }
       console.warn(`offline mirror: ${name} refused — ${next.length} < ${onDevice} on the device`);
+      noteMirrorEvent({ name, reason: "shorter", before: onDevice, after: next.length });
       continue;
     }
     keep.push(name);
@@ -884,7 +896,7 @@ export async function writeOfflineEntryOnly(
 ): Promise<void> {
   if (!userId || !name) return;
   // نفس الحماية اللي في `writeEntries`: ميرور البنود ما ينقصش من هنا كمان.
-  if (!opts?.allowShrink && !(await namesAllowedToShrink(userId, { [name]: entry } as OfflineSnapshot, [name])).length) return;
+  if (!(await namesAllowedToShrink(userId, { [name]: entry } as OfflineSnapshot, [name], opts)).length) return;
   const db = await openDb();
   if (!db) {
     const snap = await read(userId);

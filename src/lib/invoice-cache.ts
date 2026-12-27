@@ -8,6 +8,7 @@ import { writeOrQueue } from "./write-queue";
 import { storedUserId } from "./auth-session";
 import { roleOnDevice, scopeKey } from "./rep-scope";
 import { yieldToUi } from "./sync-scheduler";
+import { noteMirrorEvent } from "./mirror-log";
 
 /** What the screens keep in the query cache about invoices, and how to keep it right after a delete. */
 
@@ -519,6 +520,7 @@ async function flushOnce(): Promise<void> {
           }
         } catch (e) {
           console.warn(`offline mirror: party list ${name} not written (${fresh.length} rows waiting)`, e);
+          noteMirrorEvent({ name, reason: "threw", after: fresh.length, detail: String((e as Error)?.message ?? e) });
         }
         await yieldToUi();
       }
@@ -564,6 +566,7 @@ async function flushOnce(): Promise<void> {
        */
       if (merged.length < base.length) {
         console.warn(`offline mirror: ${listName} not written — merged ${merged.length} < base ${base.length}`);
+        noteMirrorEvent({ name: listName, reason: "shorter", before: base.length, after: merged.length });
         continue;
       }
       /**
@@ -579,6 +582,7 @@ async function flushOnce(): Promise<void> {
         wroteAny = true;
       } catch (e) {
         console.warn(`offline mirror: list ${listName} not written (${merged.length} rows)`, e);
+        noteMirrorEvent({ name: listName, reason: "threw", before: base.length, after: merged.length, detail: String((e as Error)?.message ?? e) });
       }
       await yieldToUi();
     }
