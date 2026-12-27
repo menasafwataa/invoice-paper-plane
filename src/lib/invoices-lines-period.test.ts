@@ -8,6 +8,9 @@ function walk(dir: string): string[] {
   for (const name of readdirSync(dir)) {
     const path = join(dir, name);
     if (statSync(path).isDirectory()) out.push(...walk(path));
+    // ملف تست جوه `src/routes` مش شاشة (٢٧ ديسمبر ٢٠٢٦): المشي كان بياخد `-uncosted.test.tsx`
+    // ويحسبه شاشة مش بتفلتر الفترة. الاستثناء هنا، والـassertion نفسه ما اتلمسش.
+    else if (/\.(test|spec)\.tsx?$/.test(name)) continue;
     else if (name.endsWith(".tsx")) out.push(path);
   }
   return out;

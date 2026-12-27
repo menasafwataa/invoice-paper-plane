@@ -697,7 +697,7 @@ function ReportsBody() {
         )}
       </div>
       )}
-      {!isPurchaseReport && <DeadStockBlock invoices={invoices} products={products} currency={currencyOf(settings)} />}
+      {!isPurchaseReport && <DeadStockBlock invoices={invoices} products={products} currency={currencyOf(settings)} invoicesMissing={invoicesMissing} />}
       {!isPurchaseReport && !profitUnlocked && (
         // الميزة ظاهرة ومقفولة، مش مخفية ومش مستبدلة بكارت واحد: نفس الكارتين اللي بيشوفهم المدفوع،
         // وعليهم قفل، والدوس بيودي على شاشة التفعيل.
@@ -865,7 +865,7 @@ function ReportsBody() {
 
 
 /** Items with stock on hand that have not sold for the chosen period. */
-function DeadStockBlock({ invoices, products, currency }: { invoices: import("@/lib/types").Invoice[]; products: import("@/lib/types").Product[]; currency: string }) {
+function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { invoices: import("@/lib/types").Invoice[]; products: import("@/lib/types").Product[]; currency: string; invoicesMissing: boolean }) {
   const [days, setDays] = useState(30);
   /**
    * **الفرع المختار بيدخل في الحساب.** الكارت كان بيعرض أصناف رصيدها في فرع تاني: الكمية اللي

@@ -1159,7 +1159,7 @@ function InvoiceDetail() {
           <span className="text-lg font-bold text-primary"><Money value={bal.current} settings={settings} /></span>
         </div>
         <p className="text-[11px] leading-relaxed text-muted-foreground">
-          {t("رصيد الحساب: كل فواتير وسندات {party} — نفس الرقم اللي في كشف الحساب والرئيسية.", {
+          {t("رصيد {party} بعد الفاتورة دي: كل فواتيرها وسنداتها لحد تاريخها. الفواتير اللي بعدها مش محسوبة فيه، فممكن يفرق عن كشف الحساب والرئيسية.", {
             party: purchaseSide ? t("المورد") : t("العميل"),
           })}
         </p>

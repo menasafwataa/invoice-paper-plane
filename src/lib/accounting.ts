@@ -1703,7 +1703,12 @@ export function linkedPaidToInvoice(invoiceId: string, payments: Payment[] = [],
   // كان مكتوب للعميل بس، فسند دفع المورد المربوط بفاتورة شراء كان بيتجاهَل: فاتورة شراء ٥٬٠٠٠
   // مدفوع ٢٬٠٠٠ + سند ٢٬٠٠٠ مربوط بيها كانت تطبع «الباقي ٣٬٠٠٠» والصح ١٬٠٠٠.
   // وسند الاسترداد (`out` للعميل، `in` للمورد) بيزوّد الباقي بدل ما يقلّله، فإشارته سالبة هنا.
-  const reduces = (p: Payment) => (partyType === "customer" ? p.direction !== "out" : p.direction === "out");
+  // **السند بلا اتجاه** (٢٧ ديسمبر ٢٠٢٦، مينا: «المدفوع −100 والباقي 600»): السندات القديمة كلها
+  // `direction: null`، والقاعدة الخام `p.direction === "out"` كانت بتطلع `false` للمورد فبتخصم
+  // بدل ما تجمع. `directionOf` بترجّع الاتجاه الطبيعي للطرف لما يكون `null` — والاتجاه الطبيعي هو
+  // نفسه «ده بيسدّد»: العميل بـ`in` والمورد بـ`out`. لما الاتجاه مكتوب النتيجة مطابقة للقاعدة القديمة
+  // بالحرف، فاللي كان شغال ما بيتغيّرش؛ اللي بيتغيّر هو الصف اللي كان `null` على المورد.
+  const reduces = (p: Payment) => (p.direction ?? normalDirection(p.party_type ?? partyType)) === normalDirection(partyType);
   return round2(
     (payments ?? []).reduce((sum, p) => {
       if (!p || p.invoice_id !== invoiceId) return sum;
