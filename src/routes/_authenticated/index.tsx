@@ -433,6 +433,12 @@ function Home() {
   const balancesLive = balMap !== null;
   const shownToday = salesLive ? today : (snapshot?.day ?? today);
   const shownMonth = salesLive ? month : (snapshot?.month ?? month);
+  /**
+   * **مفيش لقطة ومفيش أرقام ⇒ شرطة، مش صفر** (٢٧ ديسمبر ٢٠٢٦): أول فتح على جهاز جديد أو بعد مسح
+   * البيانات، القايمة لسه ما وصلتش. صفر هناك معناه «مفيش بيع»، والصح «لسه مش معروف». الشرطة بتفضل
+   * لحد ما الرقم الحي يوصل، وبعدها بتتبدل بيه.
+   */
+  const waitingForNumbers = !salesLive && !snapshot;
   const shownCustomers = balancesLive ? customerSide : (snapshot?.customers ?? customerSide);
   const shownSuppliers = balancesLive ? supplierSide : (snapshot?.suppliers ?? supplierSide);
   const shownCustomerTile = balancesLive ? customerTile : balanceTileSide(shownCustomers.net, partiesMissing, "customer");
@@ -558,7 +564,7 @@ function Home() {
         >
           <Tile
             label={t("بيع اليوم")}
-            value={salesTile(shownToday.sales, salesUnavailable).value}
+            value={salesTile(shownToday.sales, salesUnavailable || waitingForNumbers).value}
             note={splitNote(today)}
             settings={settings}
           />
@@ -570,7 +576,7 @@ function Home() {
         >
           <Tile
             label={t("بيع الشهر")}
-            value={salesTile(shownMonth.sales, salesUnavailable).value}
+            value={salesTile(shownMonth.sales, salesUnavailable || waitingForNumbers).value}
             note={splitNote(month)}
             settings={settings}
           />
