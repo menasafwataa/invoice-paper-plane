@@ -57,6 +57,8 @@ import {
   seedFromTrace,
   writeStocktakeHistory,
   type StocktakeRecord,
+  missingStocktakes,
+  seedFromQueue,
 } from "@/lib/stocktake-history";
 import { noteScreenCost } from "@/lib/screen-cost";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
@@ -1020,19 +1022,25 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
     // **دمج مش استبدال** (٢١ ديسمبر ٢٠٢٦): الجردات اللي في سجل الأخطاء بتتضاف للسجل الجديد حتى لو
     // فيه جردات مسجّلة بالفعل، عشان جردة قديمة ما تضيعش لما الـ٣٠٠ سطر يطردوها.
     const seeded = seedFromTrace(readStocktakeTrace());
-    const known = new Set(list.map((r) => r.id));
     /**
      * **جردة واحدة = سطر واحد** (٢٤ ديسمبر ٢٠٢٦): السجل المرمّم من التتبع بيدخل بمعرّف مختلف عن
      * الجردة المسجّلة، فجرْدتين كانوا بيطلعوا **٣ سطور**. المطابقة بقت بالوقت كمان (أي سطرين
      * فرقهم أقل من ٥ ثواني هو نفس الجردة).
      */
-    const times = list.map((r) => Number(r.at) || 0);
-    const missing = seeded.filter(
-      (r) => !known.has(r.id) && !times.some((t) => Math.abs(t - (Number(r.at) || 0)) < 5_000),
-    );
+    const missing = missingStocktakes(list, seeded);
     if (missing.length) {
       list = [...list, ...missing];
       writeStocktakeHistory(list);
+    }
+    /**
+     * **الجردات اللي في الطابور** (٢٧ ديسمبر ٢٠٢٦، مينا: «فين الجردات القديمه دي»): العدّ بيفضل في
+     * الطابور لوحده لو السجل ما اتكتبش (تخزين اتملأ، أو اعتماد قبل وجود السجل). بتتعرض من الطابور
+     * **قراءة بس** — ما بتتكتبش في السجل، وما بتمسّش أي رقم، وبتفضل مكانها لو المستخدم رجّعها.
+     */
+    const queueUser = storedUserId();
+    if (queueUser) {
+      const fromQueue = missingStocktakes(list, seedFromQueue(readWrites(queueUser), products));
+      if (fromQueue.length) list = [...list, ...fromQueue];
     }
     setRows([...list].sort((a, b) => b.at - a.at));
   }, []);

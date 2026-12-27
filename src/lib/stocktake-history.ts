@@ -91,6 +91,51 @@ export function seedFromTrace(rows: Array<{ at: number; step: string; text: stri
   return groups.map((g, i) => ({ id: `trace-${g.at}-${i}`, at: g.at, items: g.items }));
 }
 
+/**
+ * **الجردات اللي في الطابور** (٢٧ ديسمبر ٢٠٢٦، مينا: «فين الجردات القديمه دي»): الجردة بتتسجّل في
+ * السجل لحظة الاعتماد، بس لو الحفظ فشل (التخزين اتملأ) أو الاعتماد حصل قبل ما السجل يتكتب، العدّ
+ * بيفضل موجود في الطابور لوحده — واللي بيدوّر على جردته مش بيلاقيها. الدالة دي بترجّع صفوف الجرد
+ * (`stock_count`) كجردات للعرض، بنفس قاعدة التتبع: كل السطور اللي جوه ٥ دقايق = جردة واحدة.
+ * **قراءة بس** — ما بتكتبش في السجل ولا في أي رقم.
+ */
+export function seedFromQueue(
+  rows: Array<{ op?: string; createdAt?: number; args?: Record<string, unknown> }>,
+  products: Array<{ id: string; name?: string | null }> = [],
+): StocktakeRecord[] {
+  const names = new Map(products.map((p) => [p.id, String(p.name ?? "")] as const));
+  const counts = rows
+    .filter((r) => r && r.op === "stock_count" && r.args && typeof r.args["id"] === "string")
+    .map((r) => {
+      const args = r.args as Record<string, unknown>;
+      const id = String(args["id"]);
+      return {
+        at: Number(r.createdAt) || 0,
+        item: { id, name: names.get(id) || id, qty: Number(args["qty"]) || 0, systemQty: Number(args["base"]) || 0 },
+      };
+    })
+    .sort((a, b) => a.at - b.at);
+
+  const groups: Array<{ at: number; items: StocktakeItem[] }> = [];
+  for (const row of counts) {
+    const last = groups[groups.length - 1];
+    if (last && row.at - last.at <= 5 * 60 * 1000) last.items.push(row.item);
+    else groups.push({ at: row.at, items: [row.item] });
+  }
+  return groups.map((g, i) => ({ id: `queue-${g.at}-${i}`, at: g.at, items: g.items }));
+}
+
+/**
+ * **جردة واحدة = سطر واحد** (٢٤ ديسمبر ٢٠٢٦): السجل المرمّم من التتبع أو من الطابور بيدخل بمعرّف
+ * مختلف عن الجردة المسجّلة. المطابقة بالمعرّف وبالوقت (أي سطرين فرقهم أقل من ٥ ثواني = نفس الجردة).
+ */
+export function missingStocktakes(list: StocktakeRecord[], extra: StocktakeRecord[]): StocktakeRecord[] {
+  const known = new Set(list.map((r) => r.id));
+  const times = list.map((r) => Number(r.at) || 0);
+  return extra.filter(
+    (r) => !known.has(r.id) && !times.some((t) => Math.abs(t - (Number(r.at) || 0)) < 5_000),
+  );
+}
+
 export interface RestoreRow {
   id: string;
   name: string;
