@@ -1396,6 +1396,11 @@ function deviceBase(
     openings && openings.size > 0
       ? rows.map((p) => ({ ...p, opening_balance: openingForPaper(p.opening_balance, openings.get(String(p.id ?? ""))) }))
       : rows;
+  /**
+   * **ده حساب سيرفر، مش مصدر عرض في الوضع المحلي** (٢٧ ديسمبر ٢٠٢٦): الرصيد اللي الشاشات بتعرضه
+   * بييجي من `balancesOfParties()` في `read-all.ts` بس. السطر ده بيحسب على قوايم جاية من السيرفر
+   * لمقارنة النسخة، ومين ما يقرا الملف بعد كده ما ياخدهوش مصدر رقم.
+   */
   const map = devicePartyBalances({ customers: withOpening(customers), suppliers: withOpening(suppliers), invoices: serverInvoices, payments: serverPayments });
   deviceBaseBuildsCount += 1;
   deviceBaseCache = { customers, suppliers, invoices: serverInvoices, payments: serverPayments, map: new Map(map) };

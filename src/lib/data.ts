@@ -50,7 +50,7 @@ import { isOnline,
 
 /** اللي ناقص فعلًا لما شاشة التقارير ما تلاقيش بنود على الجهاز. */
 const MISSING_LINES = "بنود الفواتير لسه ما وصلتش للجهاز — افتح الفاتورة تاني.";
-import { balanceDisagreements, devicePartyBalances, devicePartyBalancesForServer } from "./party-balances";
+import { balanceDisagreements, devicePartyBalances } from "./party-balances";
 import { balancesOfParties, notePartiesRows, readAll } from "./read-all";
 import { belowCostLines, lineTotalOf } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
@@ -661,7 +661,14 @@ async function copyMatchesServerBalances(): Promise<{ outcome: ProofOutcome; not
       party_id: r.party_id,
       balance: Number(r.balance) || 0,
     }));
-    const device = devicePartyBalancesForServer({ customers, suppliers, invoices, payments, serverIncludesOpening });
+    /**
+     * **المقارنة من نفس مصدر العرض** (٢٧ ديسمبر ٢٠٢٧): كانت بتقرا `readSavedList("invoices")` — قايمة
+     * ممكن تكون صفحة واحدة أو نسخة قديمة — وتحسب منها رصيد الطرف. قياس على دامب مينا: نفس العميل،
+     * قايمة كاملة = ١٨٠، آخر ٩ صفوف = **−٤٧٬٤٢٠**. فالمقارنة كانت بتحكم على النسخة برقم من قايمة
+     * مبتورة. القاعدة: كل رصيد في البرنامج من `balancesOfParties()` — نفس اللي الشاشات بتعرضه.
+     */
+    const device = await balancesOfParties();
+    void serverIncludesOpening;
     const diffs = Array.isArray(data) ? balanceDisagreements(device, serverRows) : [];
     const outcome = proofOutcome({ error, data, disagreements: diffs.length });
     const first = diffs[0];
