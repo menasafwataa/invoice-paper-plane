@@ -3264,6 +3264,16 @@ export async function invoiceFromCachedList(id: string): Promise<Invoice | undef
   const queue = readQueue(uid);
   const queued = queue.find((q) => q.localId === id && q.kind !== "update" && !q.invoiceSent);
   if (queued) return invoiceFromQueued(queued);
+  /**
+   * **مستند الفاتورة الأول** (٢٧ ديسمبر ٢٠٢٦، قياس الذاكرة: فتح فاتورة كان بيرفع الـheap من ١٣٨
+   * لـ٢٢٢ ميجا). السبب: قراءة ميرور `invoice_items` **كله** (٣٢٬٥٠٠ سطر) عشان نفلتر سطور فاتورة
+   * واحدة. المستند `invoice:<id>` فيه سطوره، فبنقراه هو الأول — مفتاح واحد بدل الميرور كله.
+   */
+  const doc = await readOfflineEntry<Invoice>(`invoice:${id}`, uid).catch(() => undefined);
+  const docLines = (doc as { invoice_items?: unknown[] } | undefined)?.invoice_items;
+  if (doc && Array.isArray(docLines) && docLines.length > 0) {
+    return { ...doc, invoice_items: docLines } as Invoice;
+  }
   const items = (await readOfflineEntry<Array<Record<string, unknown>>>("invoice_items", uid).catch(() => undefined)) ?? [];
   const mine = items.filter((row) => row["invoice_id"] === id);
   for (const name of ["invoices", "invoices_full"]) {
