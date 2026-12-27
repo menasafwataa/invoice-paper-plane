@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { balanceTileSide, COMPUTING_TEXT } from "./home-tiles";
+import { balanceTileSide, salesTile, COMPUTING_TEXT } from "./home-tiles";
 
 describe("كارت الرصيد وقت الحساب", () => {
   it("لسه بيتحسب: بيقول النص، مش صفر", () => {
@@ -24,10 +24,18 @@ describe("كارت الرصيد وقت الحساب", () => {
     expect(balanceTileSide(0, true, "customer", false).value).toBe("—");
   });
 
+  it("كارت المبيعات كمان: لسه بيتحسب مش شرطة", () => {
+    expect(salesTile(0, false, true).value).toBe(COMPUTING_TEXT);
+    expect(salesTile(0, true, true).value).toBe(COMPUTING_TEXT);
+    expect(salesTile(1500, false, false).value).toBe(1500);
+  });
+
   it("الشاشة بتمرّر حالة الحساب للكارتات", () => {
     const src = readFileSync("src/routes/_authenticated/index.tsx", "utf8");
     expect(src).toContain("const balancesComputing = !balancesLive && !snapshot;");
     expect(src).toContain('balanceTileSide(shownCustomers.net, partiesMissing, "customer", balancesComputing)');
     expect(src).toContain('balanceTileSide(shownSuppliers.net, partiesMissing, "supplier", balancesComputing)');
+    expect(src).toContain("salesTile(shownToday.sales, salesUnavailable, waitingForNumbers)");
+    expect(src).toContain("salesTile(shownMonth.sales, salesUnavailable, waitingForNumbers)");
   });
 });

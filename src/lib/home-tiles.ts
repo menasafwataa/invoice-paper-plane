@@ -67,7 +67,9 @@ export function invoicesUnknown(input: { missing: boolean; count: number; stepDo
   return input.count === 0 && !input.stepDone;
 }
 
-export function salesTile(amount: number, invoicesMissing: boolean): TileState {
+export function salesTile(amount: number, invoicesMissing: boolean, computing = false): TileState {
+  // **لسه بيتحسب مش صفر** (٢٧ ديسمبر ٢٠٢٦): قبل كده كانت الشرطة، والشرطة بتتقري صفر.
+  if (computing) return { value: COMPUTING_TEXT as never, missing: false };
   return invoicesMissing ? { value: "—", missing: true } : { value: amount, missing: false };
 }
 

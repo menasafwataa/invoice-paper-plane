@@ -570,7 +570,7 @@ function Home() {
         >
           <Tile
             label={t("بيع اليوم")}
-            value={salesTile(shownToday.sales, salesUnavailable || waitingForNumbers).value}
+            value={salesTile(shownToday.sales, salesUnavailable, waitingForNumbers).value}
             note={splitNote(today)}
             settings={settings}
           />
@@ -582,7 +582,7 @@ function Home() {
         >
           <Tile
             label={t("بيع الشهر")}
-            value={salesTile(shownMonth.sales, salesUnavailable || waitingForNumbers).value}
+            value={salesTile(shownMonth.sales, salesUnavailable, waitingForNumbers).value}
             note={splitNote(month)}
             settings={settings}
           />
