@@ -25,4 +25,14 @@ describe("كمية السطر", () => {
   it("الخانة الفاضية بتفضل ١ زي الأول", () => {
     expect(qtyDecision("")).toEqual({ qty: 1, refused: false });
   });
+}
+  it("إجمالي السطر بيتحسب من الكمية اللي عدّت (مسار فلوس)", () => {
+    const line = (typed: string, price: number) => {
+      const d = qtyDecision(typed);
+      return d.refused ? null : { qty: d.qty, total: d.qty * price };
+    };
+    expect(line("-3", 15)).toBeNull();          // كان بيطلع 1 × 15 = 15
+    expect(line("", 15)).toEqual({ qty: 1, total: 15 });
+    expect(line("3", 15)).toEqual({ qty: 3, total: 45 });
+  });
 });
