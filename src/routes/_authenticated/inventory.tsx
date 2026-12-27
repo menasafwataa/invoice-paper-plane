@@ -598,8 +598,14 @@ function InventoryBody() {
     ? printDoc(inventoryHtml(settings.store_name, reportRows(), currencyOf(settings), settings, paperNotes))
     : printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), currencyOf(settings), settings, undefined, paperNotes)));
   const whatsapp = () => {
-    // نفس صفوف الشاشة (وإلا الواتساب يقول رقم الورقة والقايمة رقم تاني).
-    const total = round2(filtered.reduce((sum, p) => sum + round2(Number(p.qty) * Number(p.cost_price)), 0));
+    /**
+     * **قيمة المخزون في الواتساب من نفس دالة الشاشة والورق** (٢٨ ديسمبر ٢٠٢٦).
+     *
+     * السطر كان بيجمع `qty × cost_price` الخام، والشاشة والورق بياخدوا `inventoryValue` اللي
+     * بيقيّم الصنف بسعر آخر فاتورة شراء لما الكارت سعره صفر. صنف اتشرى وسعره في فاتورة بس مش على
+     * الكارت: داخل في رقم الشاشة وغايب من رقم الواتساب — والرسالة دي بتتبعت للمحاسب.
+     */
+    const total = paperTotals.cost;
     openWhatsapp(
       // اسم المحل + التاريخ + الوقت: اللي بيستلم الرسالة على واتساب مش عارف هي عن أنهي محل ولا إمتى
       // (٢٣ ديسمبر ٢٠٢٦). والساعة بتوقيت القاهرة زي باقي البرنامج.

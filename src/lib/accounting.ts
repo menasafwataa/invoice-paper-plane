@@ -1957,8 +1957,13 @@ export function agingBuckets(
   const open = Number(opening) || 0;
   if (open > 0) debts.push({ at: 0, amount: open });
   else credits += -open;
-  for (const inv of invoices) {
-    if (inv.party_id !== partyId) continue;
+  /**
+   * **المستند الواحد حركة واحدة** (٢٨ ديسمبر ٢٠٢٦): نفس قاعدة `devicePartyBalances` و`statementRows`
+   * و`salesBreakdown`. من غيرها، الفاتورة اللي على الجهاز بنسختين (نسخة الجهاز + نسخة السيرفر)
+   * بتتحسب مرتين في خانات ٣٠/٦٠/٩٠ — فالخانات تجمع أكتر من «المستحق» اللي جنبها في نفس الصف.
+   */
+  for (const inv of uniqueInvoicesByIdentity((invoices ?? []).filter(Boolean))) {
+    if (!inv || inv.party_id !== partyId) continue;
     if (inv.invoice_type === returnType) credits += returnCredit(inv);
     else if (mainTypes.includes(inv.invoice_type)) {
       const net = round2((Number(inv.total) || 0) - paidOnInvoice(inv));

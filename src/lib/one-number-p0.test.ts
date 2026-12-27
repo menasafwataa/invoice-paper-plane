@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { agingBuckets, displayedBalance, invoiceBalance, statementRows } from "./accounting";
 import { devicePartyBalances } from "./party-balances";
 import { openingForPaper, paperAccountFor } from "./paper-account";
+import { inventoryValue } from "./inventory-source";
 import type { Invoice, Payment } from "./types";
 
 /**
@@ -109,5 +110,35 @@ describe("رصيد الفاتورة: الشاشة والورق", () => {
   it("صف الطرف الخام لوحده بيدي رقم أقل — العيب القديم", () => {
     const screenBefore = invoiceBalance(one, 0, [one], [], "customer");
     expect(screenBefore.current).toBe(300);
+  });
+});
+
+describe("التحصيلات: الخانات تجمع على العنوان", () => {
+  /**
+   * نفس الـfixture: مستند بنسختين وسند ٢٠٠. العنوان (الرصيد) ٣٠٠، والخانات كانت بتجمع ٨٠٠ لأن
+   * `agingBuckets` كانت بتمشي على كل نسخة. بعد إصلاح ٢٨ ديسمبر ٢٠٢٦ الخانات = ٣٠٠ = العنوان.
+   */
+  it("مجموع خانات ٣٠/٦٠/٩٠ = الرصيد اللي في العنوان", () => {
+    const balance = deviceBalance(duplicated, payments);
+    const aging = agingBuckets("c1", 0, duplicated, payments, "customer");
+    const tiles = aging.d0_30 + aging.d31_60 + aging.d61_90 + aging.over90;
+    expect(Math.round(tiles * 100) / 100).toBe(300);
+    expect(aging.owed).toBe(300);
+    expect(Math.round(balance * 100) / 100).toBe(300);
+  });
+});
+
+describe("قيمة المخزون في واتساب = قيمة الشاشة", () => {
+  /**
+   * صنف ٥ قطع، سعره على الكارت صفر، وآخر فاتورة شراء بـ٤. الشاشة/الورق بيقيّموه ٢٠، والواتساب
+   * كان بيجمع `qty × cost_price` = ٠ — رسالة للمحاسب برقم ناقص.
+   */
+  it("الصنف اللي سعره في فاتورة شراء بس داخل في الرقم", () => {
+    const rows = [{ id: "p1", qty: 5, cost_price: 0, sale_price: 10 }] as never[];
+    const fromInvoices = new Map<string, number>([["p1", 4]]);
+    const shown = inventoryValue(rows as never, fromInvoices);
+    const rawWhatsapp = 5 * 0;
+    expect(shown.cost).toBe(20);
+    expect(rawWhatsapp).toBe(0);
   });
 });
