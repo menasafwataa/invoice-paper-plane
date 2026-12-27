@@ -114,6 +114,11 @@ def main():
     parser.add_argument("--built", default="", help="the build time")
     parser.add_argument("--keep", default="apk", help="comma-separated paths on the branch that must survive")
     parser.add_argument("--expect-bundle", default="", help="the bundle name the build says it made (index-*.js)")
+    parser.add_argument(
+        "--drop",
+        default="sw.js,_headers",
+        help="files the build deliberately does not ship; removed from the branch when the build has none",
+    )
     parser.add_argument("--retries", type=int, default=2, help="attempts when the push is refused because the branch moved")
     args = parser.parse_args()
 
@@ -144,12 +149,23 @@ def main():
         "built": args.built or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
 
+    last_detail = ""
     for attempt in range(1, max(1, args.retries) + 1):
         workdir = tempfile.mkdtemp(prefix="publish-web-")
         try:
             checkout(url, args.branch, workdir)
             before = {name: os.path.exists(os.path.join(workdir, name)) for name in kept}
             copy_build(args.www, workdir)
+            # **الـservice worker القديم بيفضل يخدم الباندل القديم** (٢٧ ديسمبر ٢٠٢٦): البناء بيشيل
+            # `sw.js` قصدًا (الـAPK ملفاته محلية أصلًا)، لكن نسخة قديمة على الفرع بتفضل مسجّلة في
+            # المتصفح وتخدم من الكاش — يعني الصفحة تفضل على كود قديم رغم إن الـcommit وصل.
+            for name in [item.strip() for item in args.drop.split(",") if item.strip()]:
+                if os.path.exists(os.path.join(args.www, name)):
+                    continue
+                stale = os.path.join(workdir, name)
+                if os.path.exists(stale):
+                    os.remove(stale)
+                    print(f"removed the stale {name} the build does not ship")
             for name, existed in before.items():
                 if existed and not os.path.exists(os.path.join(workdir, name)):
                     fail(
@@ -177,14 +193,15 @@ def main():
                 print(f"published the web build {bundle} to {args.repo} {args.branch}")
                 print(f"page: https://{args.repo.split('/')[0].lower()}.github.io/{args.repo.split('/')[-1]}/")
                 return
-            detail = (pushed.stderr or pushed.stdout).strip().replace("\n", " ")[:400]
-            print(f"::warning::the web push was refused (attempt {attempt}): {detail}")
+            last_detail = (pushed.stderr or pushed.stdout).strip().replace("\n", " ")[:400]
+            print(f"::warning::the web push was refused (attempt {attempt}): {last_detail}")
         finally:
             shutil.rmtree(workdir, ignore_errors=True)
 
     fail(
-        f"the web build could not be pushed to {args.repo} {args.branch} after {args.retries} "
-        "attempts, so the page keeps serving an older build"
+        f"الويب مش اتنشر — the web build could not be pushed to {args.repo} {args.branch} after "
+        f"{args.retries} attempts, so the page keeps serving an older build. "
+        f"السبب (last git error): {last_detail or 'no git output'}"
     )
 
 

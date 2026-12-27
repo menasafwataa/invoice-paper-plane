@@ -800,7 +800,7 @@ web_page_serves_this_build() {
     echo "::warning::there is no web bundle name to check against the page"
     return 0
   fi
-  local page="" attempt=1 tries="${WEB_MATCH_TRIES:-10}" served=""
+  local page="" attempt=1 tries="${WEB_MATCH_TRIES:-15}" served=""
   while [ "$attempt" -le "$tries" ]; do
     page=$(curl -fsSL --compressed --max-time 20 "$WEB_PAGE_URL" 2>/dev/null | grep -aoE 'assets/index-[A-Za-z0-9_-]+\.js' | head -1 || true)
     served=$(basename "${page:-}")
@@ -1016,7 +1016,9 @@ elif RELEASE_TOKEN="$PUBLIC_RELEASE_TOKEN" python3 android-apk/publish-web.py \
   --built "${VITE_BUILD_TIME:-}"; then
   echo "::notice::the web build is on gh-pages: ${WEB_PAGE_URL:-https://menasafwataa.github.io/Almandoub-app/}"
 else
-  echo "::error::the web build was not published, so the page would keep serving old code — nothing else is published for this build"
+  # **الرسالة بتقول اللي حصل بالحرف** (٢٧ ديسمبر ٢٠٢٦، الوالد): فشل في مسار النشر برسالة غامضة بيضيّع
+  # وقت في التشخيص. السبب التفصيلي هو سطر `::error::` اللي فوق من `publish-web.py`.
+  echo "::error::الويب مش اتنشر، والـAPK ما اتنشرش. السبب في سطر الـerror اللي فوق من publish-web.py (دفع gh-pages مرفوض أو التوكن مش قادر يكتب). مفيش نسخة جديدة وصلت لأي تليفون ولا للصفحة."
   exit 1
 fi
 
