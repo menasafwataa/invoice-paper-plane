@@ -3341,6 +3341,13 @@ function NewInvoice() {
           ? screenParts
           : partsAfterPaidChange(editing.paid_parts, paidToSave)
         : undefined;
+      /**
+       * **النقدي مدفوع بالكامل — قاعدة مش خيار** (قرار مينا ٢٣/١٢، وتأكيده ٢٨/١٢: «ليه فاتورتين
+       * مكتوبين آجل وهما نقدي»). أي فاتورة نوعها نقدي، المدفوع بيتقفل على الإجمالي وقت الحفظ: مفيش
+       * «نقدي بباقي» — الباقي معناه آجل، واللي عايز آجل يختار آجل.
+       */
+      const finalType: InvoiceType = noParty && isSale ? "cash_sale" : type;
+      const paidForSave = finalType === "cash_sale" ? round2(total) : paidSaveNow;
       const payload = {
         /**
          * **`noParty` ما يغيّرش نوع المستند** (٢٥ ديسمبر ٢٠٢٦، P0): كان `noParty ? "cash_sale" : type`،
@@ -3349,13 +3356,17 @@ function NewInvoice() {
          * اتحفظ «فاتورة نقدية 00043» والمخزون **نقص** بدل ما يزيد، والـ`return_of` ضاع.
          * الحكم على النوع: البيع بلا طرف = نقدي (زي ما كان)؛ وغير البيع بيفضل نوعه.
          */
-        invoice_type: noParty && isSale ? "cash_sale" : type,
+        invoice_type: finalType,
         // التعديل بيسيب تقسيم الفاتورة المحفوظ زي ما هو — إلا لو الشاشة لمست الطرق (`editParts`)،
         // أو المدفوع نفسه اتغيّر فالتقسيم بيتحرك معاه (`partsAfterPaidChange`): طريقة واحدة بتفضل
         // باسمها بالمبلغ الجديد، وأكتر من طريقة ما بتتقسمش بالاختراع. قبل كده الطابور كان بيكتب
         // «نقدي» على أي تعديل للمدفوع، فالشاشة توري طريقة دفع ما حصلتش لحد ما الصف يتقرا من
         // السيرفر (مني، ١٨ ديسمبر ٢٠٢٦).
-        ...(editing ? (editParts === undefined ? {} : { paid_parts: editParts }) : { paid_parts: partsToSave }),
+        ...(editing
+          ? editParts === undefined
+            ? {}
+            : { paid_parts: editParts }
+          : { paid_parts: normalizePaidParts(partsToSave, paidForSave, methodPart) }),
         party_id: noParty ? null : savePartyId,
         party_name: noParty ? "" : name,
         subtotal,
@@ -3367,7 +3378,7 @@ function NewInvoice() {
         total,
         // An edit keeps the money that was already recorded; «دفع» is the only place it moves —
         // unless the screen changed نقدي/آجل, which is a change of what is owed, not a receipt.
-        paid_amount: paidSaveNow,
+        paid_amount: paidForSave,
         /**
          * **«المدفوع اتسجّل»** (٢٥ ديسمبر ٢٠٢٦): من هنا ورايح، `paid_amount` بيتكتب صريح (حتى لو صفر)،
          * فالصفر معناه «مادفعش» مش «مش مسجّل». الفواتير القديمة مالهاش الحقل ده، فبتفضل على القاعدة
@@ -5653,6 +5664,18 @@ function NewInvoice() {
                   </Button>
                 </span>
               </Row>
+            )}
+            {isSale && !isQuote && (
+              /**
+               * **النوع مكتوب بالكلام تحت المفتاح** (٢٨ ديسمبر ٢٠٢٦، مينا: «ليه فاتورتين مكتوبين آجل
+               * وهما نقدي»): المفتاح لوحده كان سهل يتفوّت — خصوصًا لما الفاتورة تفتح بنوعها الأصلي أو
+               * تتنسخ من فاتورة آجلة. السطر ده بيقول النوع الحالي وأثره على الفلوس قبل الحفظ.
+               */
+              <p className="text-[11px] font-semibold text-muted-foreground">
+                {saleKind === "cash"
+                  ? t("نوع الفاتورة: نقدي — المدفوع بيتقفل على الإجمالي.")
+                  : t("نوع الفاتورة: آجل — الباقي بيتسجل على حساب العميل.")}
+              </p>
             )}
             {type === "purchase" && (
               <Row label={t("نوع الفاتورة")}>

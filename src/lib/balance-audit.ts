@@ -17,7 +17,8 @@ export type AuditKind =
   | "invoice-no-lines"
   | "invoice-total-mismatch"
   | "duplicate-suspect"
-  | "zero-line";
+  | "zero-line"
+  | "cash-with-remaining";
 
 export const AUDIT_LABELS: Record<AuditKind, string> = {
   "stock-mismatch": "رصيد ≠ مجموع الحركات",
@@ -27,6 +28,12 @@ export const AUDIT_LABELS: Record<AuditKind, string> = {
   "invoice-total-mismatch": "إجمالي الفاتورة ≠ مجموع بنودها",
   "duplicate-suspect": "فواتير مشتبهة",
   "zero-line": "بند بكمية أو سعر صفر",
+  /**
+   * **نقدي بباقي** (٢٨ ديسمبر ٢٠٢٦): فاتورة نوعها نقدي والمدفوع أقل من الإجمالي. القاعدة إن النقدي
+   * مدفوع بالكامل — واللي باقي عليه آجل، لازم يتسجل آجل. السطر ده بيكشف أي فاتورة اتخزنت غلط
+   * (نسخ من فاتورة آجلة، أو حفظ قبل ما المدفوع يتقفل).
+   */
+  "cash-with-remaining": "فاتورة نقدي بباقي عليها",
 };
 
 export interface AuditIssue {
@@ -176,6 +183,24 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput, coverag
   }
   const lineCount = new Map<string, number>();
   for (const inv of invoices) for (const it of inv.invoice_items ?? []) if (it.product_id) lineCount.set(it.product_id, (lineCount.get(it.product_id) ?? 0) + 1);
+
+  /**
+   * **فحص «نقدي بباقي»** — مابيحتاجش بنود ولا أصناف: النوع والمدفوع والإجمالي موجودين في رأس الفاتورة.
+   * بيتعمل حتى لو باقي الفحوصات مش قادرة تشتغل.
+   */
+  for (const inv of invoices) {
+    if (inv?.invoice_type !== "cash_sale") continue;
+    const total = Number(inv.total) || 0;
+    const paid = Number(inv.paid_amount) || 0;
+    const remaining = Math.round((total - paid) * 100) / 100;
+    if (remaining <= 0.004) continue;
+    issues.push({
+      kind: "cash-with-remaining",
+      title: inv.number ? `فاتورة ${inv.number}` : "فاتورة نقدي",
+      detail: `نوعها نقدي والباقي عليها ${remaining} — النقدي لازم يكون مدفوع بالكامل، والباقي آجل.`,
+      invoiceId: inv.id,
+    });
+  }
 
   for (const p of products) {
     const qty = r3(Number(p.qty) || 0);
@@ -341,6 +366,8 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput, coverag
     "invoice-total-mismatch": { lines: true },
     "duplicate-suspect": { lines: true },
     "zero-line": { lines: true },
+    // رأس الفاتورة كفاية — مابيحتاجش بنود ولا أصناف، فبيتعمل حتى لو الباقي ما قدرش.
+    "cash-with-remaining": {},
   };
   const skippedKinds = (Object.keys(NEEDS) as AuditKind[]).filter((kind) => !can(kind, NEEDS[kind]));
 
