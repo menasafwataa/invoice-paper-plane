@@ -1039,8 +1039,19 @@ async function loadSnapshot(userId: string): Promise<OfflineSnapshot> {
   }
 }
 
+/**
+ * **عدّاد قراءات النسخة الكاملة** (٢٧ ديسمبر ٢٠٢٦): `read(uid)` بتحمّل **كل** مستندات الجهاز في
+ * الذاكرة. فتح فاتورة واحدة المفروض ما يمرّش من هنا خالص — والعدّاد ده بيخلي الحارس في التست
+ * يقيس السلوك مش النص.
+ */
+let snapshotReads = 0;
+export function snapshotReadsForTests(): number {
+  return snapshotReads;
+}
+
 async function read(userId: string | null): Promise<OfflineSnapshot> {
   if (!userId) return {};
+  snapshotReads += 1;
   if (wiping) await wiping;
   const marker = await storageMarker(userId);
   if (snapshotCache && snapshotCache.uid === userId && snapshotCache.marker === marker) {
