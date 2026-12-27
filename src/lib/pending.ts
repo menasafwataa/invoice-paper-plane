@@ -662,8 +662,13 @@ export function useInvoicesWithPending(): Invoice[] {
  * محتاجة تحبس: هي بتعرض لقطة محفوظة، ولو مفيش لقطة تعرض صفر مدة أجزاء من الثانية. الشاشات التانية
  * بتفضل على النسخة المعلّقة زي ما هي.
  */
-export function useInvoicesWithPendingLoose(): Invoice[] {
-  const { data } = useQuery({ ...invoicesQuery(), placeholderData: EMPTY_INVOICES });
+export function useInvoicesWithPendingLoose(opts: { enabled?: boolean } = {}): Invoice[] {
+  /**
+   * **القايمة كلها مش بتحمّل لما القاعدة تكفي** (٢٧ ديسمبر ٢٠٢٦): الرئيسية كانت بتقرا كل الفواتير
+   * في الرام عشان تطلع بيع اليوم/الشهر والعدّاد — ~٦ كيلو لكل فاتورة، والقايمة بتفضل محجوزة.
+   * الشاشة اللي بقت تاخد الأرقام من القاعدة بتمرّر `enabled: false`، والقايمة تفضل للاحتياطي.
+   */
+  const { data } = useQuery({ ...invoicesQuery(), placeholderData: EMPTY_INVOICES, enabled: opts.enabled !== false });
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   return useMemo(() => applyQueuedInvoiceWrites(data ?? EMPTY_INVOICES, queue, writes), [data, queue, writes]);
@@ -1738,8 +1743,15 @@ export function usePartyBalanceMap(): PartyBalanceView {
  */
 export function usePartyBalanceMapLoose(): PartyBalanceView | null {
   const server = useQuery(partyBalancesQuery());
-  const serverInvoices = useQuery(invoicesQuery());
-  const serverPayments = useQuery(paymentsQuery());
+  /**
+   * **القاعدة بتغطي الأرصدة** (٢٧ ديسمبر ٢٠٢٦): لو رجّعت خريطة، مش محتاجين قايمة الفواتير في الرام
+   * خالص — الشاشة بتقرا الرقم من القاعدة. القراءة القديمة بتفضل شغالة كاحتياطي لما ترجع `null`.
+   */
+  const dbBalances = useQuery(localDbBalancesQuery());
+  const fromDb = dbBalances.data ?? null;
+  // القايمة الكاملة ما تتحمّلش لما القاعدة مغطّية: دي كانت ~٦٥ ميجا على مخزن مينا.
+  const serverInvoices = useQuery({ ...invoicesQuery(), enabled: !fromDb });
+  const serverPayments = useQuery({ ...paymentsQuery(), enabled: !fromDb });
   const customers = useQuery(partiesQuery("customers"));
   const suppliers = useQuery(partiesQuery("suppliers"));
   const counts = useQuery(docCountsQuery());
@@ -1793,12 +1805,6 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
    * الرئيسية و«٣٠» في كشف الحساب. الجهاز هو المصدر: بنقرا مستنداته بنفس دالة `readAll` اللي شاشة
    * المنتجات بتستعملها.
    */
-  /**
-   * **القاعدة بتغطي الأرصدة** (٢٧ ديسمبر ٢٠٢٦): لو رجّعت خريطة، مش محتاجين قايمة الفواتير في الرام
-   * خالص — الشاشة بتقرا الرقم من القاعدة. القراءة القديمة بتفضل شغالة كاحتياطي لما ترجع `null`.
-   */
-  const dbBalances = useQuery(localDbBalancesQuery());
-  const fromDb = dbBalances.data ?? null;
   const deviceInvoices = useReadAll<Invoice>("invoices", { enabled: !fromDb });
   const devicePayments = useReadAll<Payment>("payments", { enabled: !fromDb });
   const customers = useQuery(partiesQuery("customers"));

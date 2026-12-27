@@ -231,3 +231,69 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
     return null;
   }
 }
+
+/** تلات أرقام الرئيسية + العدّاد، من القاعدة بدل ما الفواتير تتحمّل في الرام. */
+export interface DbSalesSnapshot {
+  today: { sales: number; returns: number; net: number };
+  month: { sales: number; returns: number; net: number };
+  count: number;
+}
+
+type SalesSplit = { sales: number; returns: number; net: number };
+
+/**
+ * **أرقام الرئيسية من القاعدة** (٢٧ ديسمبر ٢٠٢٧): نفس بوابات `localDbBalances` بالحرف — القاعدة
+ * جاهزة ومعتمدة، والطابور فاضي. غير كده `null`، والشاشة تكمل من الذاكرة زي الأول (يعني الرقم ما
+ * بيختفيش، بس ممكن يتحمّل).
+ */
+export async function localDbSales(userId: string): Promise<DbSalesSnapshot | null> {
+  const current = session;
+  if (!current || current.userId !== userId || !current.client || !current.balancesTrusted) return null;
+  try {
+    const { readQueue } = await import("./offline-queue");
+    const { readWrites } = await import("./write-queue");
+    if (readQueue(userId).length > 0 || readWrites(userId).length > 0) return null;
+  } catch {
+    return null;
+  }
+  const client = current.client;
+  await current.writes.catch(() => undefined);
+  try {
+    const { cairoDay, cairoMonth } = await import("./cairo-time");
+    const day = cairoDay(new Date());
+    const month = cairoMonth(new Date());
+    const [today, monthAgg, count] = await Promise.all([
+      client.request<SalesSplit>({ kind: "salesDaySplit", day }),
+      client.request<SalesSplit>({ kind: "salesMonthSplit", month }),
+      client.request<number>({ kind: "countKept" }),
+    ]);
+    if (!today || !monthAgg || typeof count !== "number") return null;
+    return { today, month: monthAgg, count };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * **أحدث الصفحة للرئيسية** — نفس ترتيب `pageInvoices` (وهو نفس ترتيب `compareNewest`)، فالخمسة
+ * اللي بتظهر فوق في «أحدث الفواتير» هما نفس الخمسة اللي كانت بتظهر من القايمة الكاملة.
+ */
+export async function localDbRecentInvoices(userId: string, limit = 50): Promise<Invoice[] | null> {
+  const current = session;
+  if (!current || current.userId !== userId || !current.client || !current.balancesTrusted) return null;
+  try {
+    const { readQueue } = await import("./offline-queue");
+    const { readWrites } = await import("./write-queue");
+    if (readQueue(userId).length > 0 || readWrites(userId).length > 0) return null;
+  } catch {
+    return null;
+  }
+  const client = current.client;
+  await current.writes.catch(() => undefined);
+  try {
+    const rows = await client.request<Invoice[]>({ kind: "page", offset: 0, limit });
+    return Array.isArray(rows) ? rows : null;
+  } catch {
+    return null;
+  }
+}

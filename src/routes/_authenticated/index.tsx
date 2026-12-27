@@ -46,6 +46,8 @@ import {
   partyBalancesQuery,
   productsQuery,
   recentInvoicesQuery,
+  localDbSalesQuery,
+  localDbRecentQuery,
   settingsQuery,
   teamQuery,
   warehousesQuery,
@@ -261,7 +263,16 @@ function Home() {
   // اتبعتش. قبل كده كانت أول ٦ صفوف من السيرفر لوحدها، فأي فاتورة لسه على الجهاز أو أي قراءة رجعت
   // فاضية كانت بتخلي الرئيسية تقول «لا توجد فواتير» والحساب فيه فواتير.
   // بلا تعليق: الرئيسية بترسم من اللقطة، والقايمة توصل بعدين (قياس: التعليق كان بيحبس أول رسم ٢٫٤ ثانية).
-  const allInvoices = useInvoicesWithPendingLoose();
+  /**
+   * **أرقام الرئيسية من القاعدة، مش من قايمة في الرام** (٢٧ ديسمبر ٢٠٢٦): القايمة الكاملة كانت
+   * بتفضل محجوزة (~٦ كيلو لكل فاتورة = ~٦٥ ميجا على مخزن مينا) عشان تلات أرقام وعدّاد وخمس صفوف.
+   * بيع اليوم/الشهر والعدّاد بقوا من SQL (`localDbSalesQuery`)، والقايمة بقت صفحة ٥٠ صف
+   * (`localDbRecentQuery`) — والاحتياطي هو القديم بالحرف لما القاعدة ما تكونش جاهزة.
+   */
+  const dbSales = useQuery(localDbSalesQuery());
+  const dbRecent = useQuery({ ...localDbRecentQuery(), enabled: !!dbSales.data });
+  const allInvoices = useInvoicesWithPendingLoose({ enabled: !dbSales.data });
+  const listInvoices = dbSales.data ? (dbRecent.data ?? []) : allInvoices;
   const branchView = useBranchView();
   const invoicesBusy = useIsFetching({ queryKey: ["invoices"] }) > 0;
   const settingsQ = useQuery(settingsQuery());
@@ -291,7 +302,7 @@ function Home() {
    * **حساب أرقام الرئيسية** (٢٦ ديسمبر ٢٠٢٦): أول ما الفواتير والأرصدة تبقى جاهزة، بنسجّل اللحظة —
    * ده اللي بيورينا إذا الـ١٣ ثانية في التخزين ولا في الحساب.
    */
-  const invoiceCount = Array.isArray(allInvoices) ? allInvoices.length : 0;
+  const invoiceCount = dbSales.data ? dbSales.data.count : Array.isArray(allInvoices) ? allInvoices.length : 0;
   useEffect(() => {
     if (invoiceCount > 0) traceOpen("أرقام الرئيسية", `${invoiceCount} فاتورة`);
   }, [invoiceCount]);
@@ -311,7 +322,9 @@ function Home() {
   // الصفر بيبقى حقيقي بس لما خطوة «كل الفواتير» تكون خلصت والقايمة فاضية فعلاً.
   const warm = useWarmState();
   const invoicesStepDone = warm.finishedLabels.includes("كل الفواتير");
-  const salesUnavailable = invoicesUnknown({ missing: invoicesMissing, count: allInvoices.length, stepDone: invoicesStepDone, localOnly: isLocalOnly() });
+  const salesUnavailable = dbSales.data
+    ? false
+    : invoicesUnknown({ missing: invoicesMissing, count: allInvoices.length, stepDone: invoicesStepDone, localOnly: isLocalOnly() });
   // Both called, always: a hook on the right of || is skipped when the left one answers, and the
   // order of the hooks is the state of the screen.
   const customersMissing = useNotLoaded("customers");
@@ -390,13 +403,15 @@ function Home() {
    * يوم فيه مرتجع ١٥٠ وبس كان بيعرض «بيع اليوم = −١٥٠». مفيش بيع بالسالب.
    */
   const { today, month } = useMemo(() => {
+    // القاعدة بتحسب التلاتة بنفس العمود المخزّن بنفس دوال البرنامج (salesEffect + kept) — نفس الرقم.
+    if (dbSales.data) return { today: dbSales.data.today, month: dbSales.data.month };
     const d = cairoDay(new Date());
     const m = cairoMonth(new Date());
     return {
       today: salesBreakdown(allInvoices, (i) => cairoDay(i.created_at) === d),
       month: salesBreakdown(allInvoices, (i) => cairoMonth(i.created_at) === m),
     };
-  }, [allInvoices]);
+  }, [allInvoices, dbSales.data]);
   /** سطر تحت الكارت: المرتجعات والصافي، وبيظهر بس لما فيه مرتجع. */
   const splitNote = (b: { returns: number; net: number }) =>
     b.returns > 0 ? `${t("مرتجعات")} ${b.returns} · ${t("الصافي")} ${b.net}` : undefined;
@@ -484,10 +499,10 @@ function Home() {
 
   const invoices = useMemo(
     () =>
-      filterByBranch(allInvoices, branchView)
+      filterByBranch(listInvoices, branchView)
         .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
         .slice(0, 5),
-    [allInvoices, branchView],
+    [listInvoices, branchView],
   );
   // «خلص من المخزون» و«وصل حد الطلب» حاجتين مختلفتين، وكل واحدة ليها جملتها على الشاشة.
   /**

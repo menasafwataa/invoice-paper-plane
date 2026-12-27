@@ -1470,6 +1470,36 @@ export const localDbBalancesQuery = () =>
     staleTime: 30_000,
   });
 
+/**
+ * **أرقام الرئيسية من قاعدة الجهاز** (٢٧ ديسمبر ٢٠٢٦): نفس فكرة `localDbBalancesQuery` — الرقم من
+ * SQL من غير ما الفواتير تتحمّل في الرام. `null` = القاعدة مش جاهزة/الطابور مش فاضي، والشاشة تكمل
+ * من الذاكرة زي الأول.
+ */
+export const localDbSalesQuery = () =>
+  queryOptions({
+    queryKey: ["local_db_sales", scopeKey()],
+    queryFn: async (): Promise<{ today: { sales: number; returns: number; net: number }; month: { sales: number; returns: number; net: number }; count: number } | null> => {
+      const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
+      if (!uid) return null;
+      const { localDbSales } = await import("./local-db-session");
+      return localDbSales(uid).catch(() => null);
+    },
+    staleTime: 30_000,
+  });
+
+/** أحدث ٥٠ فاتورة من القاعدة (نفس ترتيب الشاشة) — بدل تحميل القايمة كلها في الرئيسية. */
+export const localDbRecentQuery = () =>
+  queryOptions({
+    queryKey: ["local_db_recent", scopeKey()],
+    queryFn: async (): Promise<Invoice[] | null> => {
+      const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
+      if (!uid) return null;
+      const { localDbRecentInvoices } = await import("./local-db-session");
+      return localDbRecentInvoices(uid, 50).catch(() => null);
+    },
+    staleTime: 30_000,
+  });
+
 /** One row per party with money owed, added up by the database (party_balances() RPC). */
 export interface PartyBalanceRow {
   party_type: "customer" | "supplier";
