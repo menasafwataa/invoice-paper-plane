@@ -319,14 +319,22 @@ function Home() {
   // call the screen does not even read failed to answer.
   // القاعدة بترجّع الأرقام ⇒ القايمة الكاملة مش محمّلة **بالقصد**، ومش «ناقصة»: من غير كده
   // شريط «بعض البيانات مش موجودة» كان هيظهر على الرئيسية كل مرة (٢٧ ديسمبر ٢٠٢٦).
-  const invoicesMissing = !dbSales.data && useNotLoaded("invoices");
+  // **`source` هو اللي بيحكم** (٢٨ ديسمبر ٢٠٢٦): الرقم اللي جاي من القاعدة كامل، واللي جاي من
+  // مستندات الجهاز (والقاعدة لسه بتتبني) مش كامل بالضرورة — فالناقص يتقال زي ما كان.
+  const salesFromDb = dbSales.data?.source === "db";
+  const invoicesMissing = !salesFromDb && useNotLoaded("invoices");
   // قايمة فاضية مش صفر: على جهاز لسه بينزّل، الفواتير مش موجودة بعد فالمجموع بيطلع 0 وده مش رقم.
   // الصفر بيبقى حقيقي بس لما خطوة «كل الفواتير» تكون خلصت والقايمة فاضية فعلاً.
   const warm = useWarmState();
   const invoicesStepDone = warm.finishedLabels.includes("كل الفواتير");
-  const salesUnavailable = dbSales.data
+  const salesUnavailable = salesFromDb
     ? false
-    : invoicesUnknown({ missing: invoicesMissing, count: allInvoices.length, stepDone: invoicesStepDone, localOnly: isLocalOnly() });
+    : invoicesUnknown({
+        missing: invoicesMissing,
+        count: dbSales.data?.count ?? allInvoices.length,
+        stepDone: invoicesStepDone,
+        localOnly: isLocalOnly(),
+      });
   // Both called, always: a hook on the right of || is skipped when the left one answers, and the
   // order of the hooks is the state of the screen.
   const customersMissing = useNotLoaded("customers");

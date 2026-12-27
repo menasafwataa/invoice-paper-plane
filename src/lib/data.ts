@@ -53,7 +53,7 @@ import { isOnline,
 const MISSING_LINES = "بنود الفواتير لسه ما وصلتش للجهاز — افتح الفاتورة تاني.";
 import { balanceDisagreements, devicePartyBalances } from "./party-balances";
 import { balancesOfParties, notePartiesRows, readAll } from "./read-all";
-import { belowCostLines, lineTotalOf } from "./accounting";
+import { belowCostLines, lineTotalOf, salesBreakdown } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queueRevision, queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { pendingAsInvoices, pendingAsPayments } from "./pending";
@@ -1479,11 +1479,34 @@ export const localDbBalancesQuery = () =>
 export const localDbSalesQuery = () =>
   queryOptions({
     queryKey: ["local_db_sales", scopeKey()],
-    queryFn: async (): Promise<{ today: { sales: number; returns: number; net: number }; month: { sales: number; returns: number; net: number }; count: number } | null> => {
+    queryFn: async (): Promise<{
+      today: { sales: number; returns: number; net: number };
+      month: { sales: number; returns: number; net: number };
+      count: number;
+      source?: "db" | "device";
+    } | null> => {
       const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
       if (!uid) return null;
       const { localDbSales } = await import("./local-db-session");
-      return localDbSales(uid).catch(() => null);
+      const fromDb = await localDbSales(uid).catch(() => null);
+      if (fromDb) return { ...fromDb, source: "db" as const };
+      /**
+       * **القاعدة لسه بتتبني: الرقم من مستندات الجهاز** (٢٨ ديسمبر ٢٠٢٦، حارس «كل استعلام له قراءة
+       * من الجهاز»). الاستعلام كان بيرجّع `null` والشاشة هي اللي تقرا الجهاز — فالقاعدة اللي مينا
+       * حطها (الشاشة تقرا من الجهاز الأول) كانت متحققة في الشاشة ومش في الاستعلام. الرقم هنا
+       * موسوم `source: "device"` عشان الشاشة تفضل تقول «البيانات لسه ناقصة» لما تنقص فعلًا.
+       */
+      const rows = (await readAll("invoices").catch(() => null)) as Invoice[] | null;
+      if (!Array.isArray(rows)) return null;
+      const { cairoDay: dayOf, cairoMonth: monthOf } = await import("./cairo-time");
+      const day = dayOf(new Date());
+      const month = monthOf(new Date());
+      return {
+        today: salesBreakdown(rows, (i) => dayOf(i.created_at) === day),
+        month: salesBreakdown(rows, (i) => monthOf(i.created_at) === month),
+        count: rows.length,
+        source: "device" as const,
+      };
     },
     staleTime: 30_000,
   });
@@ -1496,7 +1519,13 @@ export const localDbRecentQuery = () =>
       const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
       if (!uid) return null;
       const { localDbRecentInvoices } = await import("./local-db-session");
-      return localDbRecentInvoices(uid, 50).catch(() => null);
+      const fromDb = await localDbRecentInvoices(uid, 50).catch(() => null);
+      if (fromDb) return fromDb;
+      // نفس السبب: القاعدة لسه بتتبني، فالصفحة من مستندات الجهاز بنفس ترتيب الشاشة.
+      const rows = (await readAll("invoices").catch(() => null)) as Invoice[] | null;
+      if (!Array.isArray(rows)) return null;
+      const { compareNewest } = await import("./invoice-order");
+      return [...rows].sort(compareNewest).slice(0, 50);
     },
     staleTime: 30_000,
   });

@@ -479,6 +479,11 @@ export interface DbSalesSnapshot {
   today: { sales: number; returns: number; net: number };
   month: { sales: number; returns: number; net: number };
   count: number;
+  /**
+   * الرقم ده جاي منين (٢٨ ديسمبر ٢٠٢٦): `db` = قاعدة الجهاز، `device` = مستندات الجهاز لأن القاعدة
+   * لسه بتتبني. الشاشة بتفضل تقول «البيانات لسه ناقصة» على `device`، مش على `db`.
+   */
+  source?: "db" | "device";
 }
 
 type SalesSplit = { sales: number; returns: number; net: number };

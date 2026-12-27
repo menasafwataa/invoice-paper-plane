@@ -923,6 +923,28 @@ export async function writeOfflineEntry(
 ): Promise<void> {
   if (!userId || !name) return;
   /**
+   * **السند اللي اتشال من القايمة بيتشال من القاعدة بالمعرّف** (٢٨ ديسمبر ٢٠٢٦).
+   *
+   * `prunePayments` كان بيشيل من القاعدة أي سند مش في القايمة المكتوبة — يعني كتابة **جزئية** كانت
+   * بتمسح سندات لسه في الكاش: القاعدة تنقص والكاش كامل، ورقمين لنفس العميل. الفرق هنا بيتحسب من
+   * القايمة المحفوظة نفسها: القاعدة ما بتفقدش غير اللي الكاش فقده، فالاتنين ما يختلفوش أبدًا.
+   * وكل معرّف بيتشال لوحده (`payment:<id>`)، مش بقص قايمة.
+   */
+  if (name === "payments" && Array.isArray((entry as { data?: unknown })?.data)) {
+    try {
+      const next = new Set(
+        ((entry as { data: Array<{ id?: string }> }).data ?? []).map((r) => String(r?.id ?? "")).filter(Boolean),
+      );
+      const before = await readSavedEntryNamed<Array<{ id?: string }>>(userId, "payments").catch(() => undefined);
+      const gone = Array.isArray(before?.data)
+        ? before.data.map((r) => String(r?.id ?? "")).filter((id) => id && !next.has(id))
+        : [];
+      for (const id of gone) noteDbDelete(userId, `payment:${id}`);
+    } catch {
+      /* القايمة القديمة مش مقروءة: مفيش حذف، والكتابة زي ما هي */
+    }
+  }
+  /**
    * **كتابة صف واحد ما بتقراش النسخة كلها** (٢٠ ديسمبر ٢٠٢٦، بعد ما الرقم على جهاز مينا طلع
    * ١٠٧٧ ميجا): الكتابة كانت بتقرا نسخة الجهاز كلها (آلاف السجلات: نسخة لكل فاتورة، نسخة لكل طرف)
    * عشان تضيف صف واحد في الذاكرة. مع التحميل الجزئي للبداية، النسخة اللي في الذاكرة بتبقى مش موجودة
