@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Copy, Search } from "lucide-react";
 import { toast } from "sonner";
-import { invoicesQuery, invoicesWithLinesSinceQuery, paymentsQuery, partiesQuery } from "@/lib/data";
+import { activityQuery, invoicesQuery, invoicesWithLinesSinceQuery, paymentsQuery, partiesQuery } from "@/lib/data";
 import { duplicateConfidence, duplicateDetail, findDuplicatePairs } from "@/lib/duplicate-invoices";
 import { invoiceStockMovements, reverseStockMovements } from "@/lib/local-ledger";
 import { writeOrQueue } from "@/lib/write-queue";
@@ -140,7 +140,16 @@ function BalanceAuditBody() {
   // الجرد اللي لسه ما اتبعتش حركته في الطابور — من غيرها كل صنف اتجرد يطلع «رصيده ≠ مجموع حركاته».
   const pendingWrites = usePendingWrites();
   const logWithQueue = useMemo(() => [...log, ...countWritesAsLog(pendingWrites)], [log, pendingWrites]);
-  const result = useMemo(() => auditBooks({ products, invoices, log: logWithQueue }, coverage), [products, invoices, logWithQueue, coverage]);
+  /**
+   * **بلاغات إجمالي الفاتورة من سجل النشاط** (٢٨ ديسمبر ٢٠٢٦): لما السيرفر يحفظ رقم مختلف عن اللي
+   * اتبعت، الحفظ بيكتب سطر في السجل. الفحص بيقرا السطر ده ويعرضه هنا كمان — عشان يبان لو حصل وهو
+   * مش واقف على شاشة الحفظ (التوست بيضيع، والسجل محدش بيفتحه).
+   */
+  const { data: activityNotes = [] } = useQuery(activityQuery());
+  const result = useMemo(
+    () => auditBooks({ products, invoices, log: logWithQueue, notes: activityNotes }, coverage),
+    [products, invoices, logWithQueue, coverage, activityNotes],
+  );
   const missing = !allInvoices && !isError;
   // فحص التكرار: قراءة بس، وبيتحسب من كل الفواتير في كل مرة — فأي فاتورة جديدة بتتفحص لوحدها.
   const duplicates = useMemo(() => findDuplicatePairs(invoices), [invoices]);

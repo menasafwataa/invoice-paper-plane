@@ -74,3 +74,32 @@ export function recordTotalMismatch(
   );
   return mismatch;
 }
+
+/** العلامة اللي `recordTotalMismatch` بيكتبها في السطر — الفحص بيدوّر عليها. */
+export const TOTAL_MISMATCH_MARK = "إجمالي الفاتورة اختلف بعد الحفظ";
+
+export interface TotalMismatchNote {
+  id?: number | string;
+  note?: string | null;
+  created_at?: string | null;
+  entity_label?: string | null;
+}
+
+/** بلاغات الإجمالي اللي في سجل النشاط، بشكل سطر في «فحص الأرصدة». */
+export function totalMismatchIssues(
+  entries: ReadonlyArray<TotalMismatchNote> | null | undefined,
+): Array<{ kind: "invoice-total-mismatch"; title: string; detail: string }> {
+  const out: Array<{ kind: "invoice-total-mismatch"; title: string; detail: string }> = [];
+  for (const e of entries ?? []) {
+    const note = String(e?.note ?? "");
+    if (!note.includes(TOTAL_MISMATCH_MARK)) continue;
+    const label = String(e?.entity_label ?? "").trim();
+    const when = String(e?.created_at ?? "").slice(0, 16).replace("T", " ");
+    out.push({
+      kind: "invoice-total-mismatch",
+      title: label ? `فاتورة ${label} — السيرفر حفظ رقم مختلف` : "فاتورة — السيرفر حفظ رقم مختلف",
+      detail: `${note}${when ? ` · ${when}` : ""}`,
+    });
+  }
+  return out;
+}

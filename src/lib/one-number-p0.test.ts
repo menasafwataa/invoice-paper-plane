@@ -3,7 +3,7 @@ import { agingBuckets, displayedBalance, invoiceBalance, statementRows } from ".
 import { devicePartyBalances } from "./party-balances";
 import { openingForPaper, paperAccountFor } from "./paper-account";
 import { inventoryValue } from "./inventory-source";
-import { invoiceTotalMismatch, totalMismatchText } from "./invoice-total-check";
+import { invoiceTotalMismatch, totalMismatchIssues, totalMismatchText } from "./invoice-total-check";
 import type { Invoice, Payment } from "./types";
 
 /**
@@ -165,5 +165,18 @@ describe("إجمالي الفاتورة: قراءة ومقارنة، مش تصح
   it("نفس الرقم ⇒ مفيش بلاغ", () => {
     expect(invoiceTotalMismatch({ total: 980 }, { total: 980 })).toBeNull();
     expect(invoiceTotalMismatch({ total: 980 }, { total: 980.004 })).toBeNull();
+  });
+});
+
+describe("بلاغ الإجمالي بيبان في «فحص الأرصدة»", () => {
+  it("سطر السجل بيتحوّل لسؤال في الفحص بالرقمين", () => {
+    const issues = totalMismatchIssues([
+      { id: 1, entity_label: "00042", note: "إجمالي الفاتورة اختلف بعد الحفظ — الإجمالي: اتبعت 980 — القاعدة شايلة 979.99 (فرق -0.01)", created_at: "2026-12-28T01:00:00Z" },
+      { id: 2, entity_label: "00043", note: "حفظ عادي" },
+    ]);
+    expect(issues).toHaveLength(1);
+    expect(issues[0].kind).toBe("invoice-total-mismatch");
+    expect(issues[0].title).toContain("00042");
+    expect(issues[0].detail).toContain("979.99");
   });
 });
