@@ -64,6 +64,7 @@ import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPendingLoo
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
+import { readHomeSnapshot, writeHomeSnapshot } from "@/lib/home-snapshot";
 import { useWarmState } from "@/lib/warmup";
 import { t } from "@/lib/i18n";
 import { useBranchView } from "@/lib/branch-view";
@@ -420,6 +421,26 @@ function Home() {
   // الكارت بيعرض الرقم موجب ومعاه الكلمة (لنا/علينا/لهم) — نفس قراءة شاشة العملاء بالحرف.
   const customerTile = balanceTileSide(customerSide.net, partiesMissing, "customer");
   const supplierTile = balanceTileSide(supplierSide.net, partiesMissing, "supplier");
+  /**
+   * **الرئيسية بترسم من لقطة صغيرة قبل ما تلمس بيانات الجهاز** (٢٧ ديسمبر ٢٠٢٦، مينا: «عايز البرنامج
+   * يظهر في خلال ثانية واحدة»). على جهاز فيه ١٠٨٠٠ فاتورة، حساب «بيع اليوم/الشهر» والأرصدة بيقرا
+   * عشرات الميجابايت، فأول رسم بيطلع صفر أو شرطة لحد ما يخلص. اللقطة بتتكتب مع كل حفظ، والرسم الأول
+   * بياخد منها؛ أول ما الحساب الحي يجهز، الرقم الحي بياخد مكانه في نفس اللحظة (مفيش رقم قديم بيفضل).
+   */
+  const snapshot = useMemo(() => readHomeSnapshot(), []);
+  const salesLive = allInvoices.length > 0 || invoicesStepDone;
+  const balancesLive = balMap !== null;
+  const shownToday = salesLive ? today : (snapshot?.day ?? today);
+  const shownMonth = salesLive ? month : (snapshot?.month ?? month);
+  const shownCustomers = balancesLive ? customerSide : (snapshot?.customers ?? customerSide);
+  const shownSuppliers = balancesLive ? supplierSide : (snapshot?.suppliers ?? supplierSide);
+  const shownCustomerTile = balancesLive ? customerTile : balanceTileSide(shownCustomers.net, partiesMissing, "customer");
+  const shownSupplierTile = balancesLive ? supplierTile : balanceTileSide(shownSuppliers.net, partiesMissing, "supplier");
+  // اللقطة بتتكتب بعد ما الأرقام الحية تتوفر — الحفظ بيعدي من هنا، فأول فتح بعد أي حفظ بيلاقي رقم.
+  useEffect(() => {
+    if (!salesLive || !balancesLive) return;
+    writeHomeSnapshot({ day: today, month, customers: customerSide, suppliers: supplierSide });
+  }, [salesLive, balancesLive, today, month, customerSide, supplierSide]);
   // الأرقام دي شاملة المستندات اللي لسه على الجهاز. من غير السطر ده الرقم بيختلف عن السيرفر من غير
   // ما يقول ليه، واللي بيشوفه بيحسبه غلط (مني، 16 ديسمبر 2026).
   const pendingQueue = usePendingQueue();
@@ -514,7 +535,7 @@ function Home() {
         >
           <Tile
             label={t("بيع اليوم")}
-            value={salesTile(today.sales, salesUnavailable).value}
+            value={salesTile(shownToday.sales, salesUnavailable).value}
             note={splitNote(today)}
             settings={settings}
           />
@@ -526,7 +547,7 @@ function Home() {
         >
           <Tile
             label={t("بيع الشهر")}
-            value={salesTile(month.sales, salesUnavailable).value}
+            value={salesTile(shownMonth.sales, salesUnavailable).value}
             note={splitNote(month)}
             settings={settings}
           />
@@ -538,14 +559,14 @@ function Home() {
         >
           <Tile
             label={t("مستحقات العملاء")}
-            value={customerTile.value}
-            after={customerTile.after}
+            value={shownCustomerTile.value}
+            after={shownCustomerTile.after}
             settings={settings}
             note={
               balancesMissing
                 ? ""
-                : customerSide.credit > 0.004
-                  ? t("بعد خصم أرصدة دائنة {v}", { v: moneyWithCurrency(customerSide.credit, settings) })
+                : shownCustomers.credit > 0.004
+                  ? t("بعد خصم أرصدة دائنة {v}", { v: moneyWithCurrency(shownCustomers.credit, settings) })
                   : ""
             }
           />
@@ -557,14 +578,14 @@ function Home() {
         >
           <Tile
             label={t("مستحقات الموردين")}
-            value={supplierTile.value}
-            after={supplierTile.after}
+            value={shownSupplierTile.value}
+            after={shownSupplierTile.after}
             settings={settings}
             note={
               balancesMissing
                 ? ""
-                : supplierSide.credit > 0.004
-                  ? t("بعد خصم مدفوع مقدماً {v}", { v: moneyWithCurrency(supplierSide.credit, settings) })
+                : shownSuppliers.credit > 0.004
+                  ? t("بعد خصم مدفوع مقدماً {v}", { v: moneyWithCurrency(shownSuppliers.credit, settings) })
                   : ""
             }
           />
