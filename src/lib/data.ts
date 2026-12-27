@@ -1142,7 +1142,10 @@ export function unionByFreshness(lists: Array<{ rows?: Invoice[]; savedAt?: numb
  *
  * `withDocuments: true` للمسارات اللي محتاجة البنود فعلاً (النسخة الاحتياطية والتصدير).
  */
-export async function invoicesForScreen(uid: string, opts: { withDocuments?: boolean } = {}): Promise<Invoice[]> {
+export async function invoicesForScreen(
+  uid: string,
+  opts: { withDocuments?: boolean; limit?: number } = {},
+): Promise<Invoice[]> {
   /**
    * **القايمة بتتقرا من الاسم اللي بتتكتب بيه** (٢٦ ديسمبر ٢٠٢٦): الـpersister والـflush بيكتبوا
    * `invoices:<scope>`؛ القراءة كانت من المجرّد `invoices` (صف واحد من الطابور). المقيّد الأول،
@@ -1287,6 +1290,14 @@ export async function invoicesForScreen(uid: string, opts: { withDocuments?: boo
     queued = [];
   }
   const finalRows = withPendingRows(rows, queued);
+  /**
+   * **القايمة بتاخد صفحة، مش الدفتر كله** (٢٧ ديسمبر ٢٠٢٦، قياس الذاكرة: ١٠٬٨٣٠ فاتورة = ٤٩٠ ميجا
+   * على الرئيسية و٦١٧ على شاشة الفاتورة، وتكلفة كل فاتورة ≈ ٢٧ كيلو في الذاكرة). اللي بيطلب
+   * `limit` بياخد أحدث صفوف وبس، والباقي بيتحرر مع المصفوفة اللي بنيت هنا.
+   */
+  if (opts.limit && finalRows.length > opts.limit) {
+    return finalRows.slice(0, opts.limit);
+  }
   /**
    * الطابور بيتقرا **بعد** الميمو (قراءته بتصلّح المخزون لو فيه محذوف)، فالبصمة اللي بنحفظها هي
    * اللي بعد القراءة — عشان النداء اللي بعده يلاقي نفس النص وما يعيدش البناء.
@@ -1711,7 +1722,8 @@ export const invoicesFirstPageQuery = (limit = 300) =>
         },
         [] as Invoice[],
       ).catch(() => [] as Invoice[]);
-      const onDevice = await invoicesForScreen(uid).catch(() => [] as Invoice[]);
+      // صفحة القايمة: أحدث `limit` صف من الجهاز، مش الدفتر كله (قياس الذاكرة ٢٧ ديسمبر ٢٠٢٦).
+      const onDevice = await invoicesForScreen(uid, { limit }).catch(() => [] as Invoice[]);
       const seen = new Set<string>();
       const merged: Invoice[] = [];
       for (const row of [...onDevice, ...(Array.isArray(fromServer) ? fromServer : [])]) {
