@@ -33,7 +33,7 @@ const ENTRY: Record<string, string> = {
   expenses: "expenses",
 };
 
-async function uid(): Promise<string | undefined> {
+export async function currentUid(): Promise<string | undefined> {
   /**
    * **نفس المعرّف اللي الشاشات بتقرا بيه** (٢٥ ديسمبر ٢٠٢٦، P0 من المراجعة: `doc_counts` صفر
    * والقايمة صفر بعد الريلود). هنا كان `lastUserId()` بس، و`invoicesQuery` بتاخد `storedUserId()`.
@@ -127,7 +127,7 @@ function queuedDeletes(user: string | null | undefined, ops: readonly string[]):
 }
 
 export async function readAll(kind: ReadKind): Promise<unknown[]> {
-  const user = await uid();
+  const user = await currentUid();
   if (kind === "invoices") {
     /**
      * **نفس مصدر شاشة الفواتير** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc369: `doc_counts` واقف على ٥/١
@@ -240,7 +240,7 @@ export async function balancesOfParties(): Promise<Map<string, number>> {
    * في الوقت بس. القاعدة ما بترجّعش رقم غير لما تكون معتمدة بتطابق كل طرف بالقرش (بوّابة
    * `local-db-session`)، وأي `null` بيرجّعنا للذاكرة زي الأول.
    */
-  const current = await uid().catch(() => undefined);
+  const current = await currentUid().catch(() => undefined);
   if (current) {
     const { localDbBalances } = await import("./local-db-session");
     const fromDb = await localDbBalances(current).catch(() => null);

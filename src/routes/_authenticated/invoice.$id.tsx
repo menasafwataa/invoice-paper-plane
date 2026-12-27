@@ -45,7 +45,7 @@ import { BranchBadge } from "@/components/app/BranchScope";
 import { knownBranches } from "@/lib/scope";
 import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice, type Party, type Payment, type Product } from "@/lib/types";
 import { isLocalOnly } from "@/lib/local-only";
-import { useLocalRows } from "@/lib/local-rows";
+import { readLocalRowsExact, useLocalRows, useLocalRowsExact } from "@/lib/local-rows";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -361,6 +361,12 @@ function InvoiceDetail() {
    */
   const paymentsRead = useQuery({ ...paymentsQuery(), enabled: !device && !invoice?.party_id });
   const devicePayments = useLocalRows<Payment>("payments", device);
+  /**
+   * **«لسه ما نزلتش» مش «فاضية»** (٢٧ ديسمبر ٢٠٢٦، قرار الوالد: الإصلاح الجذري). `readAll` بترجّع `[]`
+   * للمفتاح الغايب، فالشاشة كانت تحسب «الحساب السابق» بالفواتير لوحدها على جهاز السندات ما نزلتش
+   * عليه خالص (16720: 18,154.74 بدل 780.02). `useLocalRowsExact` بترجّع `undefined` للمفتاح الغايب.
+   */
+  const devicePaymentsExact = useLocalRowsExact<Payment>("payments", device);
   // This party's own receipts: the paper's «حساب سابق» needs his vouchers, not every voucher in the
   // company, and this query keeps its rows on the device for the party it belongs to.
   const partyPaymentsRead = useQuery({
@@ -697,7 +703,7 @@ function InvoiceDetail() {
    * ٢٦٦ ألف بدل صفر. القاعدة: القايمة لسه ما وصلتش ⇒ الرقم «بيتحمّل»، مش رقم غلط.
    */
   const paymentsReady = device
-    ? devicePayments.data !== undefined
+    ? devicePaymentsExact.data !== undefined
     : paymentsRead.data !== undefined && !isNotLoaded("payments");
   const balanceGap = balanceGapFor({
     partyId: invoice.party_id,
@@ -846,7 +852,14 @@ function InvoiceDetail() {
     const ready = !balanceGap;
     // Two ways of knowing his receipts: the company-wide list the download fills, or his own saved
     // copy. Anything else means the vouchers were not read, and a number without them is wrong.
-    const companyPaymentsOnDevice = !isNotLoaded("payments");
+    /**
+     * **في الوضع المحلي الحارس هو وجود المفتاح مش `isNotLoaded`** (٢٧ ديسمبر ٢٠٢٦): `isNotLoaded` بتتعلّم
+     * من مسار السيرفر بس، وفي الوضع المحلي مفيش سيرفر — فكانت true والمفتاح مش موجود أصلًا، والورق
+     * يحسب «الحساب السابق» بالفواتير لوحده. القاعدة: الورق والشاشة على نفس الحارس.
+     */
+    const companyPaymentsOnDevice = device
+      ? (await readLocalRowsExact<Payment>("payments")) !== undefined
+      : !isNotLoaded("payments");
     // `?? []` here printed 18,934.76 as «الحساب السابق» on a customer who had paid 17,934.74: an
     // empty list is not "he has no vouchers", it is "we could not read them".
     const partyPayments = paperPaymentsFor(partyPaymentsRead.data, payments, companyPaymentsOnDevice);
