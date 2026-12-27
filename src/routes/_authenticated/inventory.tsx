@@ -691,6 +691,15 @@ function InventoryBody() {
           </div>
         );
       })()}
+      {isAdmin && stocktake && (
+        /**
+         * **الزرار بيقول إنه الخطوة النهائية** (٢٧ ديسمبر ٢٠٢٦): «اعتماد الجرد» كان اسمه ما بيقولش
+         * إنه بيثبّت، ومستخدم ممكن يدوس مرة ويحسب الجرد خلص. السطر ده بيقول اللي هيحصل بالظبط.
+         */
+        <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+          {t("الضغط على «تأكيد الجرد نهائي» بيسجّل الفرق حركة مخزون ويقفل الجرد. مفيش خطوة تانية بعدها.")}
+        </p>
+      )}
       {isAdmin && (
         <Button
           className={`mt-3 w-full ${stocktake ? "sticky bottom-2 z-10 shadow-lg" : ""}`}
@@ -701,7 +710,7 @@ function InventoryBody() {
           {saving
             ? t("جارٍ الحفظ...")
             : stocktake
-              ? t("اعتماد الجرد")
+              ? t("تأكيد الجرد نهائي")
               : t("بدء جرد المخزون")}
         </Button>
       )}
