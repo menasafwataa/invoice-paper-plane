@@ -2733,13 +2733,17 @@ function NewInvoice() {
           return true;
         })
       : savedInvs;
-    const pays = [...payments, ...devicePayments].filter((p) => p.party_id === inv.party_id);
-    // His own saved receipts, or the company-wide list the download fills: an empty list is not
-    // "he has no vouchers", it is "we could not read them", and a balance printed from the invoices
-    // alone was 18,934.76 on a customer who had paid 17,934.74 (Mena, 14 December 2026).
-    const companyPays = qc.getQueryData<Payment[]>(paymentsQuery().queryKey) ?? null;
-    void savedPays;
-    // `pays` جاهزة من `usePaymentsWithPending` (سندات الطابور محسوبة) — مفيش داعي لقايمة الشركة.
+    /**
+     * **الورق بياخد اتحاد سندات الطرف وقايمة الشركة** (٢٧ ديسمبر ٢٠٢٦، فاتورة 16720 لمحمود فؤاد).
+     *
+     * كان: `[...payments, ...devicePayments]` بس — قايمة الشركة، و`savedPays` (سندات الطرف نفسه اللي
+     * الشاشة بتقراها فوق) **متجاهلة** (`void savedPays`). قايمة الشركة على جهاز مينا بتوصل مبتورة
+     * أحيانًا، فسند ٥٫٠٠ واحد منها كان بيسقط والحساب السابق المطبوع يطلع ٧٨٠٫٠٢ بدل ٧٧٥٫٠٢.
+     * القاعدة: اتحاد بالـid — `paperPaymentsFor`، نفس اللي الكشف وصفحة الفاتورة بيستخدموه.
+     * `null` (مفيش أي مصدر) معناها «مش عارف»، مش صفر.
+     */
+    const companyPays = [...payments, ...devicePayments].filter((p) => p.party_id === inv.party_id);
+    const pays = paperPaymentsFor(savedPays, companyPays, true);
     const paysKnown = pays;
     const nothingAboutHim =
       !party ||
