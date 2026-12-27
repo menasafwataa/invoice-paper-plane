@@ -4,7 +4,7 @@ import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { shopName } from "@/lib/share";
 import { useIsFetching, useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { settleWithin } from "@/lib/prefetch";
 import { useOrdersSeen } from "@/lib/orders-seen";
 import {
@@ -436,11 +436,33 @@ function Home() {
   const shownSuppliers = balancesLive ? supplierSide : (snapshot?.suppliers ?? supplierSide);
   const shownCustomerTile = balancesLive ? customerTile : balanceTileSide(shownCustomers.net, partiesMissing, "customer");
   const shownSupplierTile = balancesLive ? supplierTile : balanceTileSide(shownSuppliers.net, partiesMissing, "supplier");
-  // اللقطة بتتكتب بعد ما الأرقام الحية تتوفر — الحفظ بيعدي من هنا، فأول فتح بعد أي حفظ بيلاقي رقم.
+  // اللقطة بتتكتب بعد ما الأرقام الحية تتوفر — بنفس الدالة اللي الشاشة بتحسب بيها، مفيش حساب تاني.
+  const latestSnapshot = useRef<{ day: typeof today; month: typeof month; customers: typeof customerSide; suppliers: typeof supplierSide } | null>(null);
   useEffect(() => {
     if (!salesLive || !balancesLive) return;
-    writeHomeSnapshot({ day: today, month, customers: customerSide, suppliers: supplierSide });
+    const payload = { day: today, month, customers: customerSide, suppliers: supplierSide };
+    latestSnapshot.current = payload;
+    writeHomeSnapshot(payload);
   }, [salesLive, balancesLive, today, month, customerSide, supplierSide]);
+  /**
+   * **آخر رقم محسوب بيتكتب لما البرنامج يخرج من الشاشة** (٢٧ ديسمبر ٢٠٢٦): مينا بيحفظ الفاتورة ويقفل
+   * البرنامج من شاشة تانية، والرئيسية ما بترجعش تتفتح فما بتكتبش. الكتابة هنا من نفس القيم اللي
+   * اتحسبت في آخر رسم — مفيش أي حساب جديد، ومفيش رقم من مصدر تاني.
+   */
+  useEffect(() => {
+    const flush = () => {
+      if (latestSnapshot.current) writeHomeSnapshot(latestSnapshot.current);
+    };
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onHidden);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onHidden);
+    };
+  }, []);
   // الأرقام دي شاملة المستندات اللي لسه على الجهاز. من غير السطر ده الرقم بيختلف عن السيرفر من غير
   // ما يقول ليه، واللي بيشوفه بيحسبه غلط (مني، 16 ديسمبر 2026).
   const pendingQueue = usePendingQueue();
