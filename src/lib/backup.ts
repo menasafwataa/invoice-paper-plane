@@ -944,8 +944,23 @@ export async function buildBackup(onProgress?: (p: BackupProgress) => void): Pro
    * الجهاز. القاعدة: **لو السيرفر ما جابش صف، الجهاز هو المصدر** — والصف الفاضي بيتكتب فاضي.
    */
   const fromServer = !sErr && settings ? [settings as Record<string, unknown>] : undefined;
-  const fromDevice = fromServer ? undefined : await deviceRows("settings").catch(() => undefined);
-  const settingsRows = fromServer ?? (fromDevice && fromDevice.length ? (fromDevice as Record<string, unknown>[]) : undefined);
+  /**
+   * **الجهاز بيكمّل الفراغ في صف السيرفر** (٢٧ ديسمبر ٢٠٢٦، قياس البوابة: `app_settings` في الملف
+   * طلع `store_name: ""` و`user_id: ""` ⇒ «اسم المحل غير مسجّل» في كل نسخة احتياطية). السيرفر في
+   * الوضع المحلي بيرد بصف فاضي (مش خطأ)، فالكود كان بياخده وخلاص وما بيقراش إعدادات الجهاز.
+   * القاعدة: السيرفر الأول، وأي خانة فاضية بتتاخد من الجهاز — مفيش قيمة موجودة بتتغيّر.
+   */
+  const deviceSettings = await deviceRows("settings").catch(() => undefined);
+  const deviceRow = (deviceSettings && deviceSettings.length ? (deviceSettings[0] as Record<string, unknown>) : undefined) ?? undefined;
+  const merged: Record<string, unknown> | undefined = fromServer && deviceRow ? { ...deviceRow, ...fromServer } : undefined;
+  if (merged && deviceRow) {
+    for (const [key, value] of Object.entries(deviceRow)) {
+      const current = merged[key];
+      if (current === undefined || current === null || current === "") merged[key] = value;
+    }
+  }
+  const fromDevice = fromServer ? undefined : deviceSettings;
+  const settingsRows = (merged ? [merged] : fromServer) ?? (fromDevice && fromDevice.length ? (fromDevice as Record<string, unknown>[]) : undefined);
   if (settingsRows) {
     backup["app_settings"] = settingsRows.map((r) => withoutSecrets(r as Record<string, unknown>));
     if (!fromServer) device.push("app_settings");

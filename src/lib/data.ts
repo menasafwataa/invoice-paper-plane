@@ -1131,7 +1131,18 @@ export function unionByFreshness(lists: Array<{ rows?: Invoice[]; savedAt?: numb
   return union;
 }
 
-export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
+/**
+ * **القايمة بترسم من الرؤوس، والمستندات على الطلب** (٢٧ ديسمبر ٢٠٢٦، مينا ٦:٢٠ م: «فواتير مش فاتحه
+ * والعملاء مش فاتحه»).
+ *
+ * كانت كل فتحة للقايمة بتقرا **كل** مستندات الفواتير (١٠٬٨٠٥ صف، ≈٤٢ ميجا) قبل أول رسم. على
+ * الديسكتوب ده بيعدّي في ثانية ونص، وعلى تليفونه بيعدّي أي سقف ويفشل — فالقايمة ما بتفتحش.
+ * القاعدة دلوقتي: القايمة من صفوف القوائم (رقم · تاريخ · عميل · إجمالي)، والمستند بيتقرا لما
+ * **فاتورة واحدة** تفتح، أو لما القوائم تطلع فاضية تمامًا (شبكة الأمان الموجودة تحت).
+ *
+ * `withDocuments: true` للمسارات اللي محتاجة البنود فعلاً (النسخة الاحتياطية والتصدير).
+ */
+export async function invoicesForScreen(uid: string, opts: { withDocuments?: boolean } = {}): Promise<Invoice[]> {
   /**
    * **القايمة بتتقرا من الاسم اللي بتتكتب بيه** (٢٦ ديسمبر ٢٠٢٦): الـpersister والـflush بيكتبوا
    * `invoices:<scope>`؛ القراءة كانت من المجرّد `invoices` (صف واحد من الطابور). المقيّد الأول،
@@ -1190,7 +1201,7 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
    * (`readEntriesWithPrefix` → `readEntryBatch`)، فالقراءة الكاملة بتخلص، و`lastEntriesReadWasComplete`
    * هي اللي بتقول لو فيه دفعة فشلت.
    */
-  const docs = uid ? await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]) : ([] as Invoice[]);
+  const docs = uid && opts.withDocuments ? await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]) : ([] as Invoice[]);
   const queueText = uid ? queueRevision(uid) : "";
   const memo = invoicesForScreenMemo;
   if (
@@ -1205,7 +1216,7 @@ export async function invoicesForScreen(uid: string): Promise<Invoice[]> {
   }
   const seen = new Set<string>();
   // الأحدث أولًا: صف القايمة اللي اتكتب آخر هو اللي بيكسب (التعديل بيتكتب في `invoices:<scope>`).
-  const union: Invoice[] = unionByFreshness(stamps);
+  const union: Invoice[] = unionByFreshness(stamps as Array<{ rows?: Invoice[]; savedAt?: number }>);
   for (const row of union) {
     const id = String(row?.id ?? "");
     if (id) seen.add(id);

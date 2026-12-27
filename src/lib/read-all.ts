@@ -137,7 +137,7 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
      * والعدّاد والنسخة الاحتياطية كلهم بيقروا من هنا، فمصدر واحد معناه رقم واحد.
      */
     const { invoicesForScreen } = await import("./data");
-    const saved = await invoicesForScreen(user ?? "").catch(() => [] as Invoice[]);
+    const saved = await invoicesForScreen(user ?? "", { withDocuments: true }).catch(() => [] as Invoice[]);
     return applyDeletes(merge(saved, queuedInvoices(user)), queuedDeletes(user, ["invoice_delete"]));
   }
   if (kind === "payments") {
