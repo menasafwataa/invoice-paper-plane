@@ -47,7 +47,7 @@ describe("فاتورة الشراء بتزوّد المخزون المخزّن",
 
     const written = writes.filter((w) => w.op === "product");
     expect(written).toHaveLength(1);
-    const args = written[0].args as { id: string; payload: { qty: number }; qtyBefore: number };
+    const args = written[0]?.args as { id: string; payload: { qty: number }; qtyBefore: number };
     expect(args.id).toBe("p1");
     expect(args.payload.qty).toBe(15);
     expect(args.qtyBefore).toBe(10);

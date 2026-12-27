@@ -47,8 +47,8 @@ describe("آخر جرد بس لكل صنف", () => {
     ] as never[];
     const movements = queuedCountMovements(writes);
     expect(movements).toHaveLength(1);
-    expect(movements[0].qty).toBe(16); // 29 − 13
-    expect(movements[0].source).toBe("count");
+    expect(movements[0]?.qty).toBe(16); // 29 − 13
+    expect(movements[0]?.source).toBe("count");
   });
 
   it("صنفين مختلفين كل واحد بياخد آخر جرده", () => {
@@ -86,7 +86,7 @@ describe("إعادة إنتاج حالة مينا: بامية بسمة · فات
   it("الحركة المحسوبة +٧ مرة واحدة", () => {
     const movements = queuedCountMovements(writes);
     expect(movements).toHaveLength(1);
-    expect(movements[0].qty).toBe(7);
+    expect(movements[0]?.qty).toBe(7);
   });
 
   it("ولو الطابور وصل بترتيب مقلوب، النتيجة واحدة", () => {
