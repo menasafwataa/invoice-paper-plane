@@ -2390,16 +2390,20 @@ async function everyTrackedListOnDevice(db: IDBDatabase, prefix: string, qc: Que
 async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> {
   {
     await (async () => {
-      if (isLocalOnly()) {
-        const db = await openDb();
-        if (db) {
-          const onDevice = await everyTrackedListOnDevice(db, entryPrefix(userId), qc).catch(() => false);
-          if (onDevice) {
-            await setLastUser(userId);
-            return;
-          }
-        }
-      }
+      /**
+       * **الوضع المحلي ما يوقفش كتابة المرآة** (٢٧ ديسمبر ٢٠٢٦، قياس المراجع على المنشور): سند قبض
+       * ١ ج.م اتسجل، والمفاتيح `payments` و`invoices` اتكتبوا، لكن `payments:owner` و
+       * `invoices_full:owner` و`invoices_recent:owner` و`home_summary` فضلوا على ٠١:٢٥.
+       *
+       * السبب: هنا — في الوضع المحلي، لو كل القوايم المتتبَّعة موجودة على الجهاز، الدالة كانت
+       * **بترجع قبل ما تكتب أي حاجة** (بس بتسجّل آخر مستخدم). يعني أي مفتاح مش «قايمة أساسية»
+       * (الملخصات، الأسماء المتخصّصة بالمستخدم) عمره ما بيتحدّث بعد أول تنزيل.
+       *
+       * الحماية الحقيقية موجودة جوه الحلقة: `previous.savedAt > savedAt ⇒ continue`، والاتحاد
+       * بالـid، ومنع الكتابة الفاضية فوق قايمة مليانة. فالسكيب ده مش محتاج: بيتحوّل إلى
+       * **«اقرأ النسخة وعدّي على اللي اتغيّر بس»** — نفس اللي بيحصل بره الوضع المحلي.
+       */
+      if (isLocalOnly()) await setLastUser(userId);
       // Merge into what is already saved: a list that is not currently loaded (or whose last
       // fetch failed) keeps its older entry instead of being dropped from the mirror.
       const snap = await currentSnapshot(userId);
