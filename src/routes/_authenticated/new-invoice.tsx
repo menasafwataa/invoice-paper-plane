@@ -2046,7 +2046,17 @@ function NewInvoice() {
     }
     const qtyLive = qtyTyped;
     const priceLive = priceTyped;
-    const qty = parseNumber(qtyLive) > 0 ? parseNumber(qtyLive) : 1;
+    /**
+     * **الكمية السالبة مش بتتحول لـ١ في صمت** (٢٧ ديسمبر ٢٠٢٦، قياس المراجع على الباندل اللايف:
+     * كتب -3 × 15 فدخل السطر ١ × 15، وكتب -10 فبقى ١ كمان، بلا أي رسالة). القاعدة هنا: الكمية
+     * لازم تكون رقم موجب؛ غير كده السطر **ما يدخلش** ورسالة تقول السبب. التحويل الصامت ممنوع.
+     */
+    const typedQty = parseNumber(qtyLive);
+    if (qtyLive.trim() !== "" && !(typedQty > 0)) {
+      toast.error(t("الكمية لازم تكون أكبر من صفر — السطر ما اتضافش"));
+      return;
+    }
+    const qty = typedQty > 0 ? typedQty : 1;
     const known = chosen && chosen.id ? chosen : (exactProduct ?? exactCode ?? null);
     if (isPurchase && known) setLastPick({ id: known.id, name: known.name });
     /**
