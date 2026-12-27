@@ -3287,16 +3287,6 @@ function NewInvoice() {
             unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
           }))
         : linkedItems;
-      /**
-       * **الرأس ما بيتحفظش بلا بنود** (٢٧ ديسمبر ٢٠٢٦، مينا: «مش عاوز الكلام ده يحصل تاني»).
-       * الحارس هنا في الشاشة عشان الرسالة تكون واضحة والبيانات تفضل على الشاشة، ونفس الحارس
-       * موجود عند نقطة الكتابة (`enqueueInvoice` / `rememberLocalInvoice`) لأي مسار تاني.
-       */
-      if (savedItems.length === 0 && Number(total) > 0) {
-        toast.error(t("الفاتورة ما اتحفظتش — الأصناف مش جاهزة"));
-        setSaving(false);
-        return;
-      }
       const methodLabel =
         isSale && method !== "cash" && method !== "credit"
           ? t("طريقة التحصيل: {label}", {

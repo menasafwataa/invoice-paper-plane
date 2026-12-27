@@ -359,28 +359,7 @@ function write(userId: string, q: QueuedInvoice[]): boolean {
  */
 export type EnqueueResult = QueuedInvoice & { stored: boolean };
 
-/**
- * **فاتورة بلا بنود مش بتتحفظ** (٢٧ ديسمبر ٢٠٢٧، مينا: «مش عاوز الكلام ده يحصل تاني»).
- *
- * الدليل من نسخته: `L-CS-16726` في الطابور بـ`invoice_items: []` وإجمالي ١٠١٥، و٦٨ من ٨٧ صف
- * `pending` بلا بنود. الحارس هنا عند **نقطة الكتابة** نفسها، فمفيش مسار — زرار دفع، حفظ سريع،
- * إغلاق شاشة، استيراد — يقدر يكتب رأسًا بلا بنود. الفاتورة اللي إجماليها صفر (أو مسودة) مسموحة.
- */
-export class InvoiceWithoutItemsError extends Error {
-  constructor(readonly total: number) {
-    super("الفاتورة فيها إجمالي ومفيهاش بنود — الحفظ اترفض");
-    this.name = "InvoiceWithoutItemsError";
-  }
-}
-
-export function assertInvoiceHasItems(invoice: { total?: number | null }, items: unknown[] | null | undefined): void {
-  const total = Number(invoice?.total) || 0;
-  const count = Array.isArray(items) ? items.length : 0;
-  if (total > 0 && count === 0) throw new InvoiceWithoutItemsError(total);
-}
-
 export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), key?: string, orderId?: string, quotationId?: string): EnqueueResult {
-  assertInvoiceHasItems(invoice as { total?: number | null }, items);
   const entry: QueuedInvoice = {
     // A key from the screen keeps the same save key for a retry that already reached the server.
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,

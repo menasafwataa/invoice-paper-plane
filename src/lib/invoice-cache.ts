@@ -6,7 +6,6 @@ import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { writeOrQueue } from "./write-queue";
 import { storedUserId } from "./auth-session";
-import { InvoiceWithoutItemsError } from "./offline-queue";
 import { roleOnDevice, scopeKey } from "./rep-scope";
 import { yieldToUi } from "./sync-scheduler";
 import { noteMirrorEvent } from "./mirror-log";
@@ -327,20 +326,6 @@ export async function adoptSavedInvoice(
  */
 export async function rememberLocalInvoice(userId: string, row: Invoice): Promise<void> {
   if (!userId || !row?.id) return;
-  /**
-   * **مفيش صف مستند بلا بنود** (٢٧ ديسمبر ٢٠٢٦): نفس الحارس اللي في `enqueueInvoice`، عند نقطة
-   * كتابة نسخة الجهاز كمان. الصف اللي إجماليه > ٠ وبنوده فاضية بيترفض بدل ما يتكتب ناقص.
-   * (الاستثناء الوحيد: صف جاي من السيرفر بلا بنود ومفيش بنود محفوظة — الحفظ المحلي بيسيب الموجود
-   * زي ما هو، فالحارس بيقيس الناتج النهائي مش الصف الجاي.)
-   */
-  const incoming = ((row as { invoice_items?: unknown[] }).invoice_items ?? []) as unknown[];
-  if (incoming.length === 0) {
-    const stored = (await readOfflineEntry<Invoice>(`invoice:${row.id}`, userId).catch(() => undefined)) as
-      | { invoice_items?: unknown[] }
-      | undefined;
-    const kept = Array.isArray(stored?.invoice_items) ? stored!.invoice_items! : [];
-    if (kept.length === 0 && Number(row.total) > 0) throw new InvoiceWithoutItemsError(Number(row.total));
-  }
   /**
    * **نسخة الفاتورة نفسها تتكتب هنا كمان** (٢٥ ديسمبر ٢٥ ٢٠٢٦، قياس المراجع: عدد مفاتيح
    * `…|invoice:<id>` للشركة الحالية **صفر** ⇒ صفحة الفاتورة تقول «مش موجودة على الجهاز»).
