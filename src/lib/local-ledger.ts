@@ -88,8 +88,12 @@ export function queuedTransferMovements(writes: QueuedWrite[]): StockMovement[] 
  * screens, two quantities for the same item, exactly the defect he hates most.
  */
 export function queuedCountMovements(writes: QueuedWrite[]): StockMovement[] {
-  return writes
-    .filter((w): w is Extract<QueuedWrite, { op: "stock_count" }> => w.op === "stock_count")
+  /**
+   * **آخر جرد بس لكل صنف** (٢٧ ديسمبر ٢٠٢٦، قياس على دامب مينا): ٣١ صنف عندهم أكتر من جرد في
+   * الطابور (لحد ٥). كل جرد فيه `base` = الرقم اللي قبله، فالفرق بتاعه محسوب على الجرد اللي قبله؛
+   * جمع الفروق كلها بيسيب أثر الجردات القديمة مرتين. آخر جرد بيلغي اللي قبله لأنه **قيمة مطلقة**.
+   */
+  return latestCounts(writes)
     .flatMap((w) => {
       const after = Number(w.args.qty) || 0;
       const before = Number(w.args.base ?? w.args.qty) || 0;
@@ -115,8 +119,23 @@ export function queuedCountMovements(writes: QueuedWrite[]): StockMovement[] {
  */
 export function pendingCountQuantities(writes: QueuedWrite[]): Map<string, number> {
   const out = new Map<string, number>();
-  for (const w of writes) if (w.op === "stock_count") out.set(w.args.id, Number(w.args.qty) || 0);
+  for (const w of latestCounts(writes)) out.set(w.args.id, Number(w.args.qty) || 0);
   return out;
+}
+
+/**
+ * **آخر جرد لكل صنف، بالوقت مش بترتيب القايمة** (٢٧ ديسمبر ٢٠٢٦): الطابور ممكن يوصل بترتيب مختلف
+ * عن ترتيب الكتابة (دفعات، إعادة تحميل)، و«آخر واحد في القايمة» مش بالضرورة آخر جرد. الترتيب
+ * بـ`createdAt` بيخلي النتيجة واحدة مهما كان الترتيب.
+ */
+function latestCounts(writes: QueuedWrite[]): Array<Extract<QueuedWrite, { op: "stock_count" }>> {
+  const best = new Map<string, Extract<QueuedWrite, { op: "stock_count" }>>();
+  for (const w of writes) {
+    if (w.op !== "stock_count") continue;
+    const prev = best.get(w.args.id);
+    if (!prev || String(w.createdAt) >= String(prev.createdAt)) best.set(w.args.id, w);
+  }
+  return [...best.values()];
 }
 
 /** The stock reversals of the invoices deleted on the device and not yet removed on the server. */
