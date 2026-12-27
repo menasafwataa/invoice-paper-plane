@@ -227,7 +227,15 @@ export function unknownProfitLines(rank: ProfitRanking, which: "item" | "invoice
  * بالاسم بدل ما يخترع صفر.
  */
 export function profitIsUnknown(profit: number, uncostedLines: number): boolean {
-  return Number(uncostedLines) > 0 && Math.abs(Number(profit) || 0) < 0.005;
+  /**
+   * **أي مدخل «مش معروف» ⇒ الناتج «مش معروف»** (٢٧ ديسمبر ٢٠٢٦، قرار الوالد).
+   *
+   * القاعدة القديمة كانت بتقول «مجهول» بس لما الربح يساوي صفر: «الربح الإجمالي — مش معروف · ٧ بنود
+   * من غير تكلفة» و«صافي الربح −٧٥» في نفس الشاشة. الـ−٧٥ = ٠ − ٧٥ مصروفات: رقم قاطع مبني على
+   * مجهول، ومينا يقراه خسارة. القاعدة دلوقتي: **بنود من غير تكلفة ⇒ الربح مش معروف**، مهما كان
+   * الرقم اللي طلع — ولما التكلفة تتسجّل، الرقم يظهر لوحده.
+   */
+  return Number(uncostedLines) > 0;
 }
 
 /**

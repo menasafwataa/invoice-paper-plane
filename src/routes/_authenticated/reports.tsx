@@ -511,7 +511,9 @@ function ReportsBody() {
         v0: profitIsUnknown(r.grossProfit, r.uncostedLines)
           ? t("مش معروف — {n} من غير تكلفة", { n: arabicCount(r.uncostedLines, "بند", "بندين", "بنود") })
           : moneyWithCurrency(r.grossProfit, settings),
-        v1: moneyWithCurrency(r.netProfit, settings),
+        v1: profitIsUnknown(r.netProfit, r.uncostedLines)
+          ? t("مش معروف — {n} من غير تكلفة", { n: arabicCount(r.uncostedLines, "بند", "بندين", "بنود") })
+          : moneyWithCurrency(r.netProfit, settings),
         count: r.count,
       }) +
       (r.uncostedLines > 0 ? t("\n{n} من غير تكلفة مسجلة — مش محسوب في الربح (بقيمة {v0})", { n: arabicCount(r.uncostedLines, "بند", "بندين", "بنود"), v0: moneyWithCurrency(r.uncostedSales, settings) }) : "") +
@@ -599,7 +601,12 @@ function ReportsBody() {
                 ? `${t("مش معروف")} — ${t("{n} بند من غير تكلفة", { n: String(r.uncostedLines) })}`
                 : moneyWithCurrency(r.grossProfit, settings),
             ] as [string, string],
-            [t("صافي الربح (بعد المصروفات)"), moneyWithCurrency(r.netProfit, settings)] as [string, string],
+            [
+              t("صافي الربح (بعد المصروفات)"),
+              profitIsUnknown(r.netProfit, r.uncostedLines)
+                ? `${t("مش معروف")} — ${t("{n} بند من غير تكلفة", { n: String(r.uncostedLines) })}`
+                : moneyWithCurrency(r.netProfit, settings),
+            ] as [string, string],
             [t(isPurchaseReport ? "عدد مستندات الشراء" : "عدد فواتير البيع"), String(r.count)] as [string, string],
           ])
           // **الضريبة المحصّلة سطر لوحدها، مش دخل** (١٩ ديسمبر ٢٠٢٦): نفس الرقم كان بيدخل في
@@ -635,7 +642,7 @@ function ReportsBody() {
           [t("صافي البيع"), netSales],
           ...(Math.abs(r.tax) > 0.005 ? [[t("منها ضريبة"), r.tax] as [string, string | number]] : []),
           [t("الربح الإجمالي"), profitIsUnknown(r.grossProfit, r.uncostedLines) ? t("مش معروف") : r.grossProfit],
-          [t("صافي الربح (بعد المصروفات)"), r.netProfit],
+          [t("صافي الربح (بعد المصروفات)"), profitIsUnknown(r.netProfit, r.uncostedLines) ? t("مش معروف") : r.netProfit],
           [t("عدد فواتير البيع"), r.count],
           ...(r.uncostedLines > 0 ? [[t("بنود من غير تكلفة مسجلة (مش محسوبة في الربح)"), r.uncostedLines] as [string, string | number]] : []),
         ];
@@ -776,7 +783,9 @@ function ReportsBody() {
         {(() => {
           const grossKnown = !profitIsUnknown(r.grossProfit, r.uncostedLines);
           const grossTone = grossKnown ? profitTone(r.grossProfit) : "text-muted-foreground";
-          const netTone = profitTone(r.netProfit);
+          // **لون الرقم المجهول رمادي** (٢٧ ديسمبر ٢٠٢٦): رقم مبني على تكلفة ناقصة ما يلبسش أخضر/أحمر.
+          const netKnown = !profitIsUnknown(r.netProfit, r.uncostedLines);
+          const netTone = netKnown ? profitTone(r.netProfit) : "text-muted-foreground";
           return (
             <>
               <Link to="/profits" className={`rounded-xl border-2 bg-card p-3.5 shadow-card ${grossTone.replace("text-", "border-")}`}>
@@ -790,7 +799,12 @@ function ReportsBody() {
               </Link>
               <Link to="/profits" className={`rounded-xl border-2 bg-card p-3.5 shadow-card ${netTone.replace("text-", "border-")}`}>
                 <p className="text-xs text-muted-foreground">{t("صافي الربح (بعد المصروفات)")}{r.uncostedLines > 0 ? ` — ${t("ناقص")}` : ""}</p>
-                <p className={`text-lg font-bold ${netTone}`}><Money value={r.netProfit} settings={settings} /></p>
+                <p className={`text-lg font-bold ${netTone}`}>
+                  {netKnown ? <Money value={r.netProfit} settings={settings} /> : t("مش معروف")}
+                </p>
+                {!netKnown && (
+                  <p className="text-[10px] text-muted-foreground">{t("{n} بند من غير تكلفة مسجلة — مش محسوب", { n: String(r.uncostedLines) })}</p>
+                )}
               </Link>
             </>
           );
