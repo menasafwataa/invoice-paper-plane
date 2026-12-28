@@ -165,19 +165,33 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
           .map((w) => [String(w.args.id ?? w.clientId ?? ""), w.args.payload] as const)
           .filter(([id]) => !!id),
       );
+      /**
+       * **الصنف اللي مش في الكاش خالص بيتحسب من الطابور** (٢٨ ديسمبر ٢٠٢٦، بوابة على `862ab649`:
+       * فاتورة شراء ٨ أصناف — كل صنف كمية ٢ — والمخزون فضل **صفر** بعد إعادة تحميل).
+       *
+       * الأصناف الثمانية اتولدوا من بنود الفاتورة نفسها (`linkFreeLinesToProducts`) في نفس الحفظ،
+       * فمش موجودين في كاش `["products"]` وقت تطبيق الحركة. الحلقة القديمة كانت بتلف على
+       * `applied` — و`applied` بيتعمّر **جوه** تحديث الكاش، فالصنف اللي مش في الكاش ما بيدخلش
+       * الحلقة أصلًا، وفرع الطابور ما كانش بيوصله أبدًا. الحركة كانت بتضيع في السكوت.
+       *
+       * القاعدة: الحركة بتتطبّق على **كل** صنف في `delta` — من الكاش لو موجود، وإلا من صف الطابور.
+       */
+      const missing = [...delta.keys()].filter((id) => !applied.has(id));
+      for (const id of missing) {
+        const queued = queuedProducts.get(id);
+        if (!queued) continue;
+        const change = delta.get(id) ?? 0;
+        const current = Number((queued as { qty?: unknown }).qty);
+        const base = Number.isFinite(current) ? current : 0;
+        const qty = Math.round((base + change) * 1000) / 1000;
+        void writeOrQueue({
+          op: "product",
+          args: { id, payload: { ...queued, qty } as never, qtyBefore: base },
+        }).catch(() => undefined);
+      }
       for (const [id, qty] of applied) {
         const row = byId.get(id);
-        if (!row) {
-          const queued = queuedProducts.get(id);
-          if (queued) {
-            const before = Math.round((qty - (delta.get(id) ?? 0)) * 1000) / 1000;
-            void writeOrQueue({
-              op: "product",
-              args: { id, payload: { ...queued, qty } as never, qtyBefore: before },
-            }).catch(() => undefined);
-          }
-          continue;
-        }
+        if (!row) continue;
         const before = Math.round((qty - (delta.get(id) ?? 0)) * 1000) / 1000;
         const { id: _id, created_at: _created, ...payload } = row as unknown as Record<string, unknown> & { id: string; created_at?: string };
         void writeOrQueue({ op: "product", args: { id, payload: { ...payload, qty } as never, qtyBefore: before } }).catch(() => undefined);
