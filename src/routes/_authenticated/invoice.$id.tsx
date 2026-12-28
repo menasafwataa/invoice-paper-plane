@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { noteScreenCost } from "@/lib/screen-cost";
 import { mergeById } from "@/lib/party-merge";
 import { devicePartyIndexIo, partyInvoicesFromIndex } from "@/lib/party-index";
+import { storedUserId } from "@/lib/auth-session";
 import { traceEnabled } from "@/lib/order-done";
 import { FileDown, HandCoins, MessageCircle, Pencil, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
@@ -26,7 +27,7 @@ import { copyAsOf } from "@/lib/paper-balance";
 import { balanceGapFor, openingForPaper, paperAccountFor, paperPaymentsFor, partyRowsKnown } from "@/lib/paper-account";
 import { readPendingOpenings } from "@/lib/pending-opening";
 import { refundLineOf } from "@/lib/return-refund";
-import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
+import { forgetInvoiceInMirror, isNotLoaded, readOfflineEntry, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, linkedPaidToInvoice, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
@@ -43,7 +44,7 @@ import { storedUserId } from "@/lib/auth-session";
 import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } from "@/lib/number-changes";
 import { BranchBadge } from "@/components/app/BranchScope";
 import { knownBranches } from "@/lib/scope";
-import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice, type Party, type Payment, type Product } from "@/lib/types";
+import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice, type InvoiceItem, type Party, type Payment, type Product } from "@/lib/types";
 import { isLocalOnly } from "@/lib/local-only";
 import { readLocalRowsExact, useLocalRows, useLocalRowsExact } from "@/lib/local-rows";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -260,6 +261,41 @@ function InvoiceDetail() {
     ...invoiceQuery(id),
     ...(cachedInvoice ? { placeholderData: cachedInvoice } : {}),
   });
+  /**
+   * **السطور بتتقرا بمفتاح الفاتورة، عند الطلب** (٢٨ ديسمبر ٢٠٢٦ — المرحلة ١ قبل ما السطور تطلع من
+   * مستندات قايمة الفواتير).
+   *
+   * المستند الكامل للفاتورة محفوظ في مفتاحه `invoice:<id>`، وده اللي بيتقرا هنا. **الهيدريشن ما
+   * اتغيّرش**: لو القايمة جابت سطورها، هي اللي بتتعرض بالحرف زي الأول، والمفتاح بيتقرا بس لما
+   * القايمة تبقى رؤوس لوحدها — يعني الخطوة دي بتزوّد طريق قراءة، مش بتغيّر اللي بيتحمّل.
+   */
+  const [linesByKey, setLinesByKey] = useState<InvoiceItem[] | null>(null);
+  const [linesByKeyTried, setLinesByKeyTried] = useState(false);
+  useEffect(() => {
+    const own = invoiceRead.data?.invoice_items?.length ?? 0;
+    if (own > 0) {
+      setLinesByKey(null);
+      setLinesByKeyTried(false);
+      return;
+    }
+    let alive = true;
+    void (async () => {
+      try {
+        const uid = storedUserId();
+        if (!uid) return;
+        const doc = await readOfflineEntry<Invoice>(`invoice:${id}`, uid);
+        const rows = Array.isArray(doc?.invoice_items) ? (doc.invoice_items as InvoiceItem[]) : [];
+        if (alive && rows.length) setLinesByKey(rows);
+      } catch {
+        /* مفيش نسخة بالمفتاح: الشاشة بتكمّل باللي في إيدها زي الأول */
+      } finally {
+        if (alive) setLinesByKeyTried(true);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [id, invoiceRead.data]);
 
   /**
    * **سطر الانتظار بيتقال مرة واحدة للفاتورة الواحدة، وبعد ثانيتين ما بيرجعش** (٢١ ديسمبر ٢٠٢٦، مينا:
@@ -639,7 +675,8 @@ function InvoiceDetail() {
       </div>
     );
   }
-  const items = invoice.invoice_items ?? [];
+  // سطور المستند نفسه الأول؛ ولو القايمة جابت رؤوس بس، اللي اتقرا بمفتاح الفاتورة.
+  const items = (invoice.invoice_items?.length ? invoice.invoice_items : (linesByKey ?? [])) as InvoiceItem[];
   const costById = new Map(products.map((p) => [p.id, Number(p.cost_price) || 0]));
   const saleSide = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale";
   // The list kept on the device carries invoice headers only, so an invoice never opened on this
