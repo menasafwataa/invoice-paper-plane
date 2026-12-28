@@ -2111,9 +2111,37 @@ export const partyPaymentsQuery = (partyId: string) =>
         `party_payments:${partyId}`,
       );
       const mine = await localVouchersOfParty(partyId);
-      const seen = new Set(listed.map((p) => p?.id).filter(Boolean) as string[]);
-      const extra = mine.filter((p) => p?.id && !seen.has(p.id));
-      return filterRowsForRep(extra.length ? [...listed, ...extra] : listed, await repScopeNow());
+      /**
+       * **الصف اللي على الجهاز بيكسب نسخة الطرف المخزّنة** (٢٨ ديسمبر ٢٠٢٦، بوابة `506dd7bb`:
+       * كشف محمود عليان ١٢٣٬٣٧٨٫٠٠ والقاعدة فيها السند `S-16693` بـ٢٬٩٣٧٫٢٧ — الرقم على الشاشة
+       * مش موجود في أي مكان في بياناته).
+       *
+       * الكشف بياخد `listed` (رد السيرفر أو **نسخة `party_payments:<id>` المخزّنة**) وبيضم عليها
+       * نسخة الجهاز العامة **للجديد بس** (`!seen.has(id)`) — يعني السند اللي موجود في النسختين
+       * بيتاخد بالنسخة المخزّنة القديمة. الاستعادة كتبت الصف الصح في المخزن، والنسخة الخاصة بالطرف
+       * فضلت بالمبلغ القديم، فالكشف والرصيد اختلفوا.
+       *
+       * القاعدة زي كل مكان تاني: **الأحدث `updated_at` بيكسب**، وفي الوضع المحلي مفيش سيرفر فنسخة
+       * الجهاز هي الحقيقة. مفيش رقم بيظهر على الشاشة ومش موجود على الجهاز.
+       */
+      const stampOf = (row: Payment): number => {
+        const raw = (row as { updated_at?: string | null; created_at?: string | null }).updated_at ?? (row as { created_at?: string | null }).created_at;
+        const at = raw ? Date.parse(raw) : NaN;
+        return Number.isFinite(at) ? at : 0;
+      };
+      const byId = new Map<string, Payment>();
+      for (const row of listed) if (row?.id) byId.set(row.id, row);
+      for (const row of mine) {
+        if (!row?.id) continue;
+        const seen = byId.get(row.id);
+        if (!seen) {
+          byId.set(row.id, row);
+          continue;
+        }
+        // نسخة الجهاز هي المصدر في الوضع المحلي، وإلا فالأحدث تاريخًا.
+        if (isLocalOnly() || stampOf(row) > stampOf(seen)) byId.set(row.id, row);
+      }
+      return filterRowsForRep([...byId.values()], await repScopeNow());
     },
     staleTime: 30_000,
   });

@@ -547,8 +547,17 @@ function InventoryBody() {
    * الصنف اللي سعره على الكارت صفر بس ليه فاتورة شراء بيتقيّم بسعر آخر فاتورة — فالقيمة ما تنقصش
    * برقم الكارت ما بيعرفهوش، و«مش معروفة بالكامل» تفضل للحالة اللي فعلاً مفيهاش سعر في أي مصدر.
    */
-  const invoiceCosts = useInvoicePurchaseCosts(shownProducts.length > 0);
-  const costsPending = shownProducts.length > 0 && invoiceCosts.isPending;
+  /**
+   * **القراءة بتحصل بس لو فيه صنف فعلًا من غير سعر** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: التبديل على
+   * تبويب المخزون **٢٬٤٨٨ مللي** وكل التبويبات التانية ٣٧–٥١١).
+   *
+   * الشرط كان `shownProducts.length > 0` — يعني دايمًا صحيح — فكل فتحة للمخزون كانت بتقرا **كل بنود
+   * فواتير الشراء على الجهاز** (من ضمن ٦٧ ألف سطر) عشان تلاقي سعر شراء لصنف سعره على الكارت صفر.
+   * لو كل الأصناف المعروضة عندها سعر، مفيش حاجة تتقري: نفس الشرط اللي شاشة الأصناف بتستخدمه.
+   */
+  const needsInvoiceCost = shownProducts.some((p) => !(Number(p.cost_price) > 0));
+  const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
+  const costsPending = needsInvoiceCost && invoiceCosts.isPending;
   const totals = useMemo(() => inventoryValue(shownProducts, invoiceCosts.data), [shownProducts, invoiceCosts.data]);
   const value = totals.cost;
   /**
