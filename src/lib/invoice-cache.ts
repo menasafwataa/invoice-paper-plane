@@ -570,7 +570,24 @@ async function flushOnce(): Promise<void> {
        */
       const listName = `${listBase}:${scopeKey()}`;
       const listCopy = await readOfflineEntry<Invoice[]>(listName, userId).catch(() => undefined);
-      const base = Array.isArray(listCopy) ? listCopy : [];
+      /**
+       * **الحارس بيقيس على النسختين** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة: مرآة الفواتير ١٠,٨٣٠ ⇒ ٥٠٠).
+       *
+       * `base` كانت بتتقرا من الاسم **المقيّد** بس. على جهاز القايمة الكاملة عنده تحت الاسم
+       * **المجرّد** (`invoices` — اللي كان الكاتب القديم بيكتبه)، القراءة المقيّدة بترجع فاضي،
+       * فـ`merged` = الصفوف المستنية بس (بضع مئات)، وشرط «ممنوع قايمة أقصر» بيقارن ٥٠٠ بـ٠
+       * فيعدّي — والكتابة تحط ٥٠٠ مكان الاسم اللي القارئ بيشوفه. الحارس كان بيقيس على القايمة الغلط.
+       *
+       * دلوقتي: الأساس = اتحاد المقيّد والمجرّد بالـid. أي كتابة أقل من الاتنين بترفض، والصفوف
+       * المجرّدة بتتنقل معاها فما بتضيعش.
+       */
+      const legacyCopy = await readOfflineEntry<Invoice[]>(listBase, userId).catch(() => undefined);
+      const baseById = new Map<string, Invoice>();
+      for (const row of [...(Array.isArray(listCopy) ? listCopy : []), ...(Array.isArray(legacyCopy) ? legacyCopy : [])]) {
+        const id = String((row as { id?: unknown } | null)?.id ?? "");
+        if (id && !baseById.has(id)) baseById.set(id, row);
+      }
+      const base = [...baseById.values()];
       const ids = new Set(fresh.map((r) => r.id));
       const merged = [...fresh, ...base.filter((x) => !ids.has(x?.id))].sort((a, b) =>
         a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,
