@@ -23,6 +23,17 @@ let memo: { uid: string | null; role: string | null } | null = null;
 /** الدور آخر مرة السيرفر قاله. بيتنادى من `teamQuery` بس، والجهاز بيفتكره للفتحة الجاية. */
 export function saveRoleOnDevice(userId: string | null, role: string | null): void {
   if (!userId) return;
+  /**
+   * **الدور المعروف ما يتمسحش بدور فاضي** (٢٨ ديسمبر ٢٠٢٦). النداء اللي في `data.ts:5724` بيسلّم
+   * `me?.role ?? null` بعد قراءة `company_members`: لو القراءة رجعت بلا صفّه (أو بلا عمود الدور)،
+   * كانت بتكتب `""` — أي «مفيش دور» — والجهاز يفقد دوره بنفسه، والفلتر يفك، والشاشات تقول «الفرع
+   * مش معروف». الفاضي معناه «السيرفر ما قالش»، مش «الدور اتشال». الشيل الحقيقي بيحصل من
+   * `forgetRoleOnDevice(userId)` اللي بيمسح المفتاح بالسكوت ده مش دوره.
+   */
+  if (!role) {
+    const known = readStoredRole(userId);
+    if (known) return;
+  }
   memo = { uid: userId, role };
   try {
     localStorage.setItem(ROLE_KEY(userId), role ?? "");
@@ -31,9 +42,27 @@ export function saveRoleOnDevice(userId: string | null, role: string | null): vo
   }
 }
 
+/** الدور المكتوب على الجهاز، من غير ما يلمس الذاكرة المؤقتة. */
+function readStoredRole(userId: string): string | null {
+  try {
+    const raw = localStorage.getItem(ROLE_KEY(userId));
+    return raw ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 /** بينسى الذاكرة المؤقتة (خروج من الحساب): الحساب اللي بعده ما يورثش دور اللي قبله. */
-export function forgetRoleOnDevice(): void {
+export function forgetRoleOnDevice(userId?: string | null): void {
   memo = null;
+  // بالمعرّف: المفتاح بيتشال (الحساب المقفول مالهوش بيانات على الجهاز)، والنداء من غير معرّف
+  // بيمسح الذاكرة بس زي الأول.
+  if (!userId) return;
+  try {
+    localStorage.removeItem(ROLE_KEY(userId));
+  } catch {
+    // مفيش تخزين: مفيش حاجة تتشال.
+  }
 }
 
 /** الدور المحفوظ على الجهاز، أو null لما ما اتعرفش لسه (أول فتحة، أو جهاز عمره ما فتح الفريق). */

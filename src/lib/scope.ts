@@ -204,7 +204,19 @@ export async function ensureScope(userId: string): Promise<StoredScope | null> {
   if (found) {
     // Keep the branch only if it still exists in this company.
     const branchOk = stored?.branch_id && found.branches.some((b) => b.id === stored?.branch_id);
-    const scope = { company_id: found.company_id, branch_id: branchOk ? (stored?.branch_id ?? null) : (found.branches.find((b) => b.is_default)?.id ?? found.branches[0]?.id ?? null) };
+    /**
+     * **الفرع المحفوظ ما يتمسحش لما السيرفر ما يقولش حاجة** (٢٨ ديسمبر ٢٠٢٦). `my_companies` بيرجّع
+     * الشركة وبعض الشركات بترجع `branches` فاضية (لسه ما اتعملش لها فرع، أو القايمة مقفولة على
+     * المستخدم). الكود كان بيحط `null` في الحالة دي ⇒ `computeBranchView` تقول «الفرع مش معروف»
+     * والأرقام تتحسب لكل الفروع، والجهاز يفقد فرعه من غير ما حد يغيّره. القاعدة: الفرع بيتغيّر
+     * بس لما السيرفر يقول فرع تاني **موجود فعلًا**.
+     */
+    const nextBranch = branchOk
+      ? (stored?.branch_id ?? null)
+      : found.branches.length === 0
+        ? (stored?.branch_id ?? null)
+        : (found.branches.find((b) => b.is_default)?.id ?? found.branches[0]?.id ?? null);
+    const scope = { company_id: found.company_id, branch_id: nextBranch };
     writeStored(userId, scope);
     return scope;
   }

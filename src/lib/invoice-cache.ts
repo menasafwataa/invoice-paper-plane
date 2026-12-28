@@ -5,6 +5,17 @@ import { markOfflineStale, markListLive, readOfflineEntry, readSavedEntryNamed, 
 import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { readWrites, writeOrQueue } from "./write-queue";
+
+/**
+ * كتابة المستند على الجهاز ما ثبتتش (القراءة بعد الكتابة ما لقتش الصف).
+ * الحفظ بيوقف عليها بدل ما يعدّي على إنه نجح — صف في القايمة بلا مستند = فاتورة ما تفتحش.
+ */
+export class InvoiceWriteFailedError extends Error {
+  constructor(public readonly invoiceId: string) {
+    super(`invoice document was not written to the device: ${invoiceId}`);
+    this.name = "InvoiceWriteFailedError";
+  }
+}
 import { storedUserId } from "./auth-session";
 import { stockTrace } from "./stock-trace";
 import { InvoiceWithoutItemsError } from "./offline-queue";
@@ -612,7 +623,20 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
   const keptLines = incomingLines.length > 0 ? incomingLines : (((already as { invoice_items?: InvoiceItem[] })?.invoice_items ?? []) as InvoiceItem[]);
   if (keptLines.length > 0) row = { ...row, invoice_items: keptLines } as Invoice;
   if (!already || JSON.stringify(already) !== JSON.stringify(row)) {
-    await writeOfflineEntry(userId, key, { data: row, savedAt: Date.now() }).catch(() => undefined);
+    /**
+     * **كتابة المستند ما بتفشلش في السكات** (٢٨ ديسمبر ٢٠٢٦). القياس على الفاتورة 16729: الطابور
+     * فيه ٨٠٤ كتابة ومفيش فاتورة، و`invoice:<id>` مش موجود، وصف الفاتورة موجود في القايمة بلا بنود.
+     *
+     * السبب: الكتابة كانت `.catch(() => undefined)`، و`writeOfflineEntryOnly` نفسها بترجع في سكوت
+     * لما `entriesPut` يفشل (`offline-cache.ts:1153-1156`: `console.warn` و`return`). فـ
+     * `rememberLocalInvoice` كانت بترجع «نجحت»، و`applyQueuedLocally` كانت بتشيل الصف من الطابور
+     * (`local-queue-compact.ts:105`) والمستند عمره ما اتكتب.
+     *
+     * القاعدة: الكتابة بتتأكد بالقراءة (`writeOfflineEntryVerified`)، ولو ما ثبتتش بنرمي — الصف
+     * يفضل في الطابور، والشاشة تقول إن الحفظ ما تمّش.
+     */
+    const written = await writeOfflineEntryVerified(userId, key, { data: row, savedAt: Date.now() }).catch(() => false);
+    if (!written) throw new InvoiceWriteFailedError(row.id);
   }
   // **الفهرس بيتحدّث مع الحفظ** (٢٧ ديسمبر ٢٠٢٦): صف معرّفات بس، والقراءة الأولى هي اللي بتبنيه.
   /**

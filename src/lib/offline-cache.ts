@@ -2599,9 +2599,13 @@ export function linesScopeKey(userId: string): string | null {
   const company = cacheScope(userId);
   // The company is not resolved yet: a copy cannot be placed, so nothing is read or written.
   if (company === "none") return null;
-  // No epoch recorded on this device: the copy cannot be shown to belong to the data the company has.
-  const epoch = storedDataEpoch(userId);
-  if (!epoch) return null;
+  /**
+   * **جهاز بلا إيبوك ما يتقفلش على بنوده** (٢٨ ديسمبر ٢٠٢٦): كان بيرجّع `null` ⇒ ميرور البنود ما
+   * بيتكتبش ولا بيتقرا، والجهاز اللي ما سجّلش إيبوك (أول فتحة، أو جهاز عمره ما نزّل نسخة كاملة)
+   * بيفضل بلا بنود في النسخة. الإيبوك موجود عشان نسخة قديمة ما تتخدمش بعد تصفير البيانات — وده
+   * لسه شغال: جهاز عنده إيبوك ما بيقراش مفتاح `e0` أبدًا، والمفتاح بيتغيّر أول ما الإيبوك يوصل.
+   */
+  const epoch = storedDataEpoch(userId) ?? "e0";
   return `${userId}|${company}|${epoch}|${linesNonce(userId)}`;
 }
 
