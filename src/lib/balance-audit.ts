@@ -16,6 +16,7 @@ export type AuditKind =
   | "negative-stock"
   | "no-movements"
   | "invoice-no-lines"
+  | "invoice-no-number"
   | "invoice-total-mismatch"
   | "duplicate-suspect"
   | "zero-line"
@@ -26,6 +27,7 @@ export const AUDIT_LABELS: Record<AuditKind, string> = {
   "negative-stock": "رصيد بالسالب",
   "no-movements": "رصيد بلا أي حركة",
   "invoice-no-lines": "فاتورة من غير بنود",
+  "invoice-no-number": "فاتورة بلا رقم",
   "invoice-total-mismatch": "إجمالي الفاتورة ≠ مجموع بنودها",
   "duplicate-suspect": "فواتير مشتبهة",
   "zero-line": "بند بكمية أو سعر صفر",
@@ -249,6 +251,19 @@ export function auditBooks({ products, invoices, log = [], notes = [] }: AuditIn
   // كل فحوصات الفواتير بتحتاج بنودها. من غيرها «فاتورة من غير بنود» بتتحسب على كل فاتورة على الجهاز.
   const invoiceChecks = can("invoice-no-lines", { lines: true });
   for (const inv of invoiceChecks ? invoices : []) {
+    /**
+     * **فاتورة بلا رقم** (٢٨ ديسمبر ٢٠٢٨): ٢٢ فاتورة في نسخة مينا بلا `number`، والكارت بيطبع
+     * « — اسم العميل» بشرطة فاضية — مستند بيخرج لعميل بلا رقم. الفحص ده بيقولها على الشاشة بدل ما
+     * تطبع كده في السكوت. مفيش أي تعديل على الصف: الرقم يتكتب بقرار مينا، مش من هنا.
+     */
+    if (!String(inv.number ?? "").trim()) {
+      issues.push({
+        kind: "invoice-no-number",
+        title: `فاتورة ${inv.id.slice(0, 8)} — ${inv.party_name ?? ""}`,
+        detail: `إجماليها ${formatQty(Number(inv.total) || 0)} واتسجلت بلا رقم — الكارت هيطبع شرطة فاضية مكان الرقم.`,
+        invoiceId: inv.id,
+      });
+    }
     const lines = inv.invoice_items ?? [];
     if (lines.length === 0) {
       issues.push({
@@ -313,13 +328,21 @@ export function auditBooks({ products, invoices, log = [], notes = [] }: AuditIn
         sameDay.length > 0
           ? `في نفس اليوم (${dayOf(inv.created_at)})`
           : `في ${near.length === 1 ? "يوم مختلف" : "أيام مختلفة"} (${dayOf(inv.created_at)} ↔ ${near.map((x) => dayOf(x.created_at)).join("، ")} — فرق ${Math.min(...gapDays)} يوم)`;
+      /**
+       * **واحدة برقم وواحدة بلا رقم** (٢٨ ديسمبر ٢٠٢٦): في نسخة مينا اتنين كده بالظبط (١٩/١٢ و١٦/١٢).
+       * ده مش حكم بالتكرار — سؤال بيتعرض على مينا: نفس الطرف ونفس المبلغ ونفس اليوم، واحدة منهم
+       * اتسجلت بلا رقم. القرار قراره، والفحص بس بيوريه.
+       */
+      const hasNumber = (x: { number?: string | null }) => !!String(x.number ?? "").trim();
+      const mixedNumbering = list.some(hasNumber) && list.some((x) => !hasNumber(x));
       issues.push({
         kind: "duplicate-suspect",
         title: `فاتورة ${inv.number ?? inv.id}`,
         detail:
           `${sameDay.length > 0 ? "مشتبهة" : "للمراجعة (مش نفس اليوم)"}: نفس الطرف (${first.party_name ?? "—"}) ونفس النوع (${inv.invoice_type}) ` +
           `ونفس الإجمالي (${formatQty(Number(inv.total) || 0)}) ونفس الكميات (${(inv.invoice_items ?? []).map((it) => formatQty(Number(it.qty) || 0)).join("، ")}) ` +
-          `${when} مع ${names} — للمراجعة، مش حكم بالتكرار.`,
+          `${when} مع ${names}` +
+          `${mixedNumbering ? " — واحدة منهم برقم وواحدة بلا رقم" : ""} — للمراجعة، مش حكم بالتكرار.`,
         invoiceId: inv.id,
       });
     }
