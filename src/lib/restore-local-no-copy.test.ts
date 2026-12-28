@@ -28,6 +28,19 @@ vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
      * بترجّع عدد المستندات اللي اتشالت — صفر هنا لأن الـmock مش بيمسك مستندات.
      */
     removeInvoiceDocumentsFor: vi.fn(async () => 0),
+    /**
+     * **وباقي اللي `restore-local.ts` بيستورده** (٢٨ ديسمبر ٢٠٢٦): الاسترجاع بيمسح بمجموعة بادئات
+     * (`removeOfflineEntriesByPrefix`) وبيعمل كتابة مجمّعة (`writeOfflineEntriesBulk`). الـmock لازم
+     * يشيل كل اللي الملف بيستورده، مش اللي التست بيلمسه بس — وإلا الاختبار يقع بأول نداء.
+     */
+    removeOfflineEntriesByPrefix: vi.fn(async () => 0),
+    writeOfflineEntriesBulk: vi.fn(async (_u: string, entries: Record<string, unknown>) => {
+      for (const [name, entry] of Object.entries(entries ?? {})) {
+        const data = (entry as { data?: unknown })?.data;
+        written.push({ table: name, rows: Array.isArray(data) ? data.length : 1 });
+      }
+      return Object.keys(entries ?? {});
+    }),
     writeOfflineEntry: vi.fn(async (_u: string, _n: string, entry: { data: unknown }) => {
       const data = entry.data;
       written.push({ table: _n, rows: Array.isArray(data) ? data.length : 1 });
