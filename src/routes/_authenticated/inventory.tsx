@@ -960,7 +960,16 @@ export const StockRow = memo(function StockRow({
                       emptyWhenZero={count === undefined && draft === null}
                       onValue={setDraft}
                       onBlur={commit}
-                      onClick={(e) => e.preventDefault()}
+                      /**
+                       * **الخانة لازم تاخد تركيز** (٢٨ ديسمبر ٢٠٢٦، بوابة على `87fc728c`: «الجرد ما
+                       * بينفعش يتكتب خالص» — الكتابة بتروح على الفاضي و`activeElement` بيفضل DIV،
+                       * والتطبيق سجّل «معدود ٠»).
+                       *
+                       * كان `e.preventDefault()` على الضغطة، وده بيمنع الـfocus نفسه فالخانة ما
+                       * بتستقبلش كيبورد. المقصود الأصلي كان منع الضغطة من إنها توصل لحاجة تانية في
+                       * الصف — وده اللي بيعمله `stopPropagation`، من غير ما يمنع التركيز.
+                       */
+                      onClick={(e) => e.stopPropagation()}
                     />
                   </div>
                   {hasUnit2(p) && (

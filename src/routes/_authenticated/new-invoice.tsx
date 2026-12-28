@@ -3833,6 +3833,24 @@ function NewInvoice() {
        * في `save:error` بدل ما يبلع الطلبية.
        */
       try {
+      /**
+       * **الفاتورة اللي رجعت للطابور بتتكتب على الجهاز كمان** (٢٨ ديسمبر ٢٠٢٦، بوابة على
+       * `87fc728c`: بعد فاتورة شراء ٨ أصناف، `invoices` لسه ١٠٬٨٣١ و`invoice:<id>` زاد واحد — يعني
+       * المستند اتكتب والقايمة لأ، والفاتورة تبان كأنها راحت).
+       *
+       * السبب: في الوضع المحلي الحفظ بيرجع من الطابور (`fromQueueFallback`)، والقوايم بتتكتب من رد
+       * السيرفر بس (`adoptSavedInvoice`). وشركة بمستخدم واحد مالهاش سيرفر أبدًا، فالصف ما بيتكتبش
+       * خالص. القاعدة: **اللي اتحفظ على الجهاز يبقى مستند على الجهاز** — بيتكتب في القوايم فورًا
+       * (`rememberLocalInvoice` بتكتب `invoice:<id>` وبتجمّع كتابة القوايم في الخلفية)، والصف يفضل
+       * في الطابور برضه لحد ما يتقال إنه اتبعت.
+       */
+      if (fromQueueFallback) {
+        const localUid = storedUserId();
+        if (localUid) {
+          void rememberLocalInvoice(localUid, { ...inv, invoice_items: savedLines } as unknown as Invoice)
+            .catch((e) => orderTrace("save:localcopy", { message: String((e as { message?: string })?.message ?? e) }));
+        }
+      }
       if (editing) {
         // تعديل: الفرق بين الحالتين بس — الكمية القديمة متضمّنة في `products.qty` خلاص.
         applyInvoiceStockEdit(
