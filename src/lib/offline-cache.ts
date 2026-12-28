@@ -9,6 +9,7 @@ import { noteDownloadRequest } from "./download-stats";
 import { traceNow, traceOpen, traceSince } from "./open-trace";
 import { noteDbDelete, noteDbWrite } from "./db-write-through";
 import { noteMirrorEvent } from "./mirror-log";
+import { buildInfo } from "./build-info";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -1591,6 +1592,26 @@ export function copyWasStaleAtStart(): boolean {
  * المتجمّد بيفضل في التخزين وبيتقري كأنه قيمة. بيتشال مرة واحدة مع كل بداية — رخيص، والمفتاح بس.
  */
 async function purgeNotMirrored(userId: string): Promise<void> {
+  /**
+   * **التنضيف بيتعمل مرة لكل بناء، مش كل فتح** (٢٨ ديسمبر ٢٠٢٦، قياس ×8: «تنضيف المداخل» ٦٥١ مللي).
+   *
+   * اللي بيتشال قايمة واحدة (`doc_counts`، صف كتبته نسخة قديمة من البرنامج) — بس عشان نلاقيها
+   * بنقرا **كل مفاتيح المستخدم** من IndexedDB (فاتورة ورا فاتورة: ~١١ ألف مفتاح عند مينا) وبنلف على
+   * كل مفاتيح localStorage. وده بيحصل مع **كل** فتح، على كل شاشة، والنتيجة إن مفيش حاجة تتشال.
+   *
+   * الختم بيربط التنضيف بالبناء اللي عمله: أول فتح بعد التحديث ينضّف مرة، وبعدها يرجع فورًا. ولو
+   * البناء مش معروف (مفيش رقم كوميت) بننضّف كل مرة زي الأول — التنضيف ما يتقفّلش على جهاز مش
+   * عارفين إحنا فيه أنهي نسخة.
+   */
+  const build = buildInfo().commit || "";
+  const stamp = `mirror-purged:v1:${userId}`;
+  if (build) {
+    try {
+      if (localStorage.getItem(stamp) === build) return;
+    } catch {
+      /* مخزن مقفول: ننضّف زي الأول */
+    }
+  }
   const db = await openDb().catch(() => null);
   if (!db) return;
   const prefix = entryPrefix(userId);
@@ -1624,6 +1645,13 @@ async function purgeNotMirrored(userId: string): Promise<void> {
           /* ignore */
         }
       }
+    }
+  }
+  if (build) {
+    try {
+      localStorage.setItem(stamp, build);
+    } catch {
+      /* مش مشكلة: هيتنضّف تاني المرة الجاية */
     }
   }
 }
