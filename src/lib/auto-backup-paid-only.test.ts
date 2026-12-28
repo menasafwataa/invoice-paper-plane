@@ -30,21 +30,22 @@ describe("النسخة التلقائية على الموبايل: مدفوعة 
   });
 });
 
-describe("الرفع التلقائي على درايف: مدفوع بس", () => {
-  it("المجاني: مرفوض حتى لو درايف متصل وعمره ما رفع", () => {
-    expect(shouldUploadToDrive({ paid: false, connected: true, lastAt: null, now, running: false })).toBe(false);
-  });
-
-  it("المدفوع: بيرفع أول مرة وبعدين بفاصل يوم", () => {
-    expect(shouldUploadToDrive({ paid: true, connected: true, lastAt: null, now, running: false })).toBe(true);
-    expect(shouldUploadToDrive({ paid: true, connected: true, lastAt: now - 60_000, now, running: false })).toBe(false);
+/**
+ * **الرفع على درايف بقى لكل مستخدم** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد): مينا مش مدفوع، والنسخة على
+ * درايف كانت مشروطة بالدفع — فبياناته على تليفونه بس. النسخة تأمين مش ميزة: الشرط الوحيد إن
+ * درايف متصل. القرار ده بيخص الرفع بس؛ التلقائي على **الجهاز** فضل زي ما هو فوق.
+ */
+describe("الرفع التلقائي على درايف: مشروط بالاتصال بس", () => {
+  it("متصل: بيرفع أول مرة وبعدين بفاصل يوم — مدفوع أو لأ", () => {
+    expect(shouldUploadToDrive({ connected: true, lastAt: null, now, running: false })).toBe(true);
+    expect(shouldUploadToDrive({ connected: true, lastAt: now - 60_000, now, running: false })).toBe(false);
     expect(
-      shouldUploadToDrive({ paid: true, connected: true, lastAt: now - AUTO_BACKUP_INTERVAL_MS - 60_000, now, running: false }),
+      shouldUploadToDrive({ connected: true, lastAt: now - AUTO_BACKUP_INTERVAL_MS - 60_000, now, running: false }),
     ).toBe(true);
   });
 
-  it("من غير درايف متصل: مفيش رفع حتى لو مدفوع", () => {
-    expect(shouldUploadToDrive({ paid: true, connected: false, lastAt: null, now, running: false })).toBe(false);
+  it("من غير درايف متصل: مفيش رفع", () => {
+    expect(shouldUploadToDrive({ connected: false, lastAt: null, now, running: false })).toBe(false);
   });
 });
 

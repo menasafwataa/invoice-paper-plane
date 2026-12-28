@@ -286,6 +286,49 @@ describe("تعمير بنود الفواتير القديمة", () => {
     expect(report.written).toBe(1);
     expect(device.flat).toHaveLength(1);
   });
+
+  it("جهاز ناقص فواتير من الخطة ⇒ العلامة ما بتتقفلش، والمرة الجاية التعمير يشتغل لما توصل", async () => {
+    const { runInvoiceLinesFill } = await import("./invoice-lines-fill");
+    const device = freshDevice();
+    // جهاز عنده فواتير (قايمة مش فاضية) بس مش فيه فاتورة من الخطة — استرجاع جزئي أو مزامنة ناقصة.
+    device.invoices = [invoice({ id: "inv-other", total: 50 })];
+    const plan = planOf([{ id: "inv-21", number: "ق-00021", total: 12, lines: [["بند", 1, 12, 12, null]] }]);
+
+    const first = await runInvoiceLinesFill(deps(device, plan));
+
+    expect(first.status).toBe("pending");
+    expect(first.skipped).toEqual([{ number: "ق-00021", why: "not-on-device" }]);
+    expect(JSON.parse(localStorage.getItem(DONE_KEY)!).status).toBe("pending");
+    expect(device.flatWrites).toBe(0);
+
+    // الفاتورة وصلت الجهاز بعد المزامنة: نفس التشغيل بيكتبها من غير ما حد يمسح علامة.
+    device.invoices = [invoice({ id: "inv-other", total: 50 }), invoice({ id: "inv-21", total: 12 })];
+    const second = await runInvoiceLinesFill(deps(device, plan));
+
+    expect(second.status).toBe("done");
+    expect(second.written).toBe(1);
+    expect(device.flat).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem(DONE_KEY)!).status).toBe("done");
+  });
+
+  it("كل فواتير الخطة على الجهاز وعندها بنود ⇒ العلامة بتتقفل done، مش pending", async () => {
+    const { runInvoiceLinesFill } = await import("./invoice-lines-fill");
+    const device = freshDevice();
+    device.invoices = [invoice({ id: "inv-22", total: 12 }), invoice({ id: "inv-23", total: 30 })];
+    device.docs.set("inv-22", [{ invoice_id: "inv-22" } as unknown as InvoiceItem]);
+    device.docs.set("inv-23", [{ invoice_id: "inv-23" } as unknown as InvoiceItem]);
+    const plan = planOf([
+      { id: "inv-22", number: "ق-00022", total: 12, lines: [["بند", 1, 12, 12, null]] },
+      { id: "inv-23", number: "ق-00023", total: 30, lines: [["بند", 3, 10, 30, null]] },
+    ]);
+
+    const report = await runInvoiceLinesFill(deps(device, plan));
+
+    // «عنده بنود خلاص» سبب نهائي — العلامة بتتقفل ولو مفيش ولا صف اتكتب.
+    expect(report.status).toBe("done");
+    expect(report.skipped.map((s) => s.why)).toEqual(["already-has-lines", "already-has-lines"]);
+    expect(JSON.parse(localStorage.getItem(DONE_KEY)!).status).toBe("done");
+  });
 });
 
 describe("المسار على الجهاز: الكتابة الوحيدة هي قايمة البنود", () => {

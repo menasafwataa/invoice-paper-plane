@@ -160,21 +160,18 @@ describe("الرصيد المخزّن على الطرف", () => {
 describe("حفظة واحدة: الكتابة بترجع لو فشلت", () => {
   it("لو صف في النص فشل، اللي اتكتب قبله بيرجع لحاله", async () => {
     const rows = [inv("1", "2026-12-01T10:00:00+00:00", 100), inv("2", "2026-12-02T10:00:00+00:00", 100), inv("3", "2026-12-03T10:00:00+00:00", 100)];
-    const written: string[] = [];
-    const calls: string[] = [];
+    // المخزن بيبدأ بالقيم القديمة؛ الكتابة بتحاول تحط ٩٩٩، والصف ٢ بيرمي في النص.
+    const store = new Map<string, number>([["1", 100], ["2", 100], ["3", 100]]);
     await expect(
       writeChainAtomically(
         rows.map((row) => ({ before: row, after: { ...row, total: 999 } as Invoice })),
         async (row) => {
-          calls.push(`${row.id}:${row.total}`);
           if (row.id === "2" && row.total === 999) throw new Error("offline");
-          written.push(row.id);
+          store.set(row.id, row.total);
         },
       ),
     ).rejects.toThrow("offline");
-    // 1 اتعمله ٩٩٩، 2 فشل، وبعدها 1 رجع لحاله — و3 ما اتلمسش.
-    expect(calls).toEqual(["1:999", "2:999", "1:100"]);
-    // 1 اتعمله ٩٩٩ وبعدين اترجع لـ100 — يعني اتنين كتابة على نفس الصف، و2 و3 ما اتكتبوش.
-    expect(written).toEqual(["1", "1"]);
+    // ١ اتعمله ٩٩٩ واترجع ١٠٠، ٢ ما اتغيّرش، ٣ ما اتلمسش.
+    expect([...store.entries()]).toEqual([["1", 100], ["2", 100], ["3", 100]]);
   });
 });

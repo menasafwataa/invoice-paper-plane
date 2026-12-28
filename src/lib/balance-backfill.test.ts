@@ -29,7 +29,7 @@ const invoices = [
   inv("1001", "2026-12-01T10:00:00+00:00", 1000),
   inv("1002", "2026-12-05T10:00:00+00:00", 500),
   inv("1003", "2026-12-06T10:00:00+00:00", 200),
-  // فاتورة مكرّرة بنفس النوع والرقم: مستند واحد، ما تتكتبش مرتين.
+  // فاتورة مكرّرة بنفس الرقم: مستند واحد، ما تتكتبش مرتين.
   inv("1003dup", "2026-12-06T10:00:00+00:00", 200, { number: "1003" }),
   // فاتورة بلا طرف: بتفضل لحظية وما بتتكتبش.
   inv("2001", "2026-12-07T10:00:00+00:00", 300, { party_id: null }),
@@ -59,8 +59,7 @@ function harness(state: BackfillState, opts: { chunk?: number; cancelAfter?: num
     },
     chunk: opts.chunk ?? 200,
     yieldToUi: async () => undefined,
-    // `exactOptionalPropertyTypes`: الخاصية الاختيارية ما تتكتبش بـ`undefined`، تتشال.
-    ...(opts.cancelAfter ? { cancelled: () => writes >= (opts.cancelAfter as number) } : {}),
+    cancelled: opts.cancelAfter ? () => writes >= (opts.cancelAfter as number) : () => false,
   };
   return { deps, rows, balances, writes: () => writes, saved: () => saved };
 }
@@ -73,9 +72,10 @@ describe("الترحيل", () => {
     expect(done.written).toBe(3);
     expect(done.parties).toBe(1);
     expect([...h.rows.keys()].sort()).toEqual(["1001", "1002", "1003"]);
+    // السند ٢٠٠ بتاريخ ٠٤/١٢ بيقلّل «السابق» للفواتير اللي بعده، وما بيلمسش رصيد اللي قبله.
     expect(h.rows.get("1001")!.balance_block).toMatchObject({ previous: 0, grand: 1000, current: 1000 });
-    expect(h.rows.get("1002")!.balance_block).toMatchObject({ previous: 1000, grand: 1500, current: 1500 });
-    expect(h.rows.get("1003")!.balance_block).toMatchObject({ previous: 1500, grand: 1700, current: 1700 });
+    expect(h.rows.get("1002")!.balance_block).toMatchObject({ previous: 800, grand: 1300, current: 1300 });
+    expect(h.rows.get("1003")!.balance_block).toMatchObject({ previous: 1300, grand: 1500, current: 1500 });
     // الرصيد = ١٠٠٠ + ٥٠٠ + ٢٠٠ − سند ٢٠٠
     expect(h.balances.get("p1")).toBe(1500);
   });
@@ -101,7 +101,7 @@ describe("الترحيل", () => {
     expect(done.done).toBe(true);
     expect(done.written).toBe(3);
     expect([...resumed.rows.keys()]).toEqual(["1003"]);
-    expect(resumed.rows.get("1003")!.balance_block).toMatchObject({ previous: 1500 });
+    expect(resumed.rows.get("1003")!.balance_block).toMatchObject({ previous: 1300 });
   });
 
   it("ترتيب الكشف والمستند الواحد", () => {

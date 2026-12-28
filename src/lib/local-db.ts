@@ -641,6 +641,18 @@ export type DbRequest =
   | { kind: "deletePayment"; id: string }
   | { kind: "missingInvoices"; ids: string[] }
   | { kind: "missingPayments"; ids: string[] }
+  /**
+   * **الصفوف اللي عمودها المخزّن مش مطابق للي جاي** (٢٩ ديسمبر ٢٠٢٦).
+   *
+   * الكتابة كانت بتحدّث الصفوف **الناقصة بس** (`missing*`)، والتعديل على صف موجود ما بيوصلش
+   * للقاعدة خالص — و`voucher_delta`/`party_effect` أعمدة بتتحسب **وقت الكتابة**، فالرقم القديم يفضل
+   * للأبد. الدليل: S-16693 اتعدّل ٢٬٩٣٧٫٢٧ ← ٤٬٠٢١٫٦٣ والقايمة ناقصة ١٬٠٨٤٫٣٦ بالظبط.
+   *
+   * السؤال هنا غير «موجود ولا لأ»: **العمود المخزّن مطابق للحساب من الصف الجاي ولا لأ؟** اللي مش
+   * مطابق بيتكتب تاني بنفس المسار اللي بيحسب العمود (`insertPaymentRow`/`insertInvoiceRow`).
+   */
+  | { kind: "changedInvoices"; rows: Array<Record<string, unknown>> }
+  | { kind: "changedPayments"; rows: Array<Record<string, unknown>> }
   | { kind: "salesTotal" }
   | { kind: "purchasesTotal" }
   | { kind: "paidTotal" }
@@ -657,6 +669,35 @@ export type DbRequest =
 export type DbResponse =
   | { ok: true; value: unknown }
   | { ok: false; error: string };
+
+
+/**
+ * **اللي جاي أقدم من اللي في القاعدة؟** (٢٩ ديسمبر ٢٠٢٦)
+ *
+ * المقارنة على `updated_at`، وبعده `created_at`/`paid_at`، من `payload` المخزّن في القاعدة ومن
+ * الصف الجاي. صف من غير أي وقت مش «أقدم» — بيتكتب (وده اللي بيخلّي الترحيل يشتغل على صفوف قديمة).
+ */
+function isOlderThanStored(row: Record<string, unknown>, storedPayload: unknown): boolean {
+  const stamp = (o: unknown): number => {
+    const r = o as { updated_at?: unknown; created_at?: unknown; paid_at?: unknown } | null;
+    for (const key of ["updated_at", "created_at", "paid_at"] as const) {
+      const t = Date.parse(String(r?.[key] ?? ""));
+      if (Number.isFinite(t) && t > 0) return t;
+    }
+    return 0;
+  };
+  let stored: unknown = null;
+  try {
+    stored = typeof storedPayload === "string" ? JSON.parse(storedPayload) : storedPayload;
+  } catch {
+    stored = null;
+  }
+  const storedAt = stamp(stored);
+  if (storedAt === 0) return false;
+  const incomingAt = stamp(row);
+  if (incomingAt === 0) return false;
+  return incomingAt < storedAt;
+}
 
 export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
   try {
@@ -705,6 +746,64 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
           st.free();
         }
         return { ok: true, value: req.ids.filter((id) => !have.has(id)) };
+      }
+      case "changedPayments": {
+        const out: string[] = [];
+        const st = db.prepare("SELECT voucher_delta, party_side, party_id, amount, invoice_id, payload FROM payments WHERE id = ?");
+        try {
+          for (const row of req.rows) {
+            const id = String((row as { id?: unknown })?.id ?? "");
+            if (!id) continue;
+            st.bind([id] as never);
+            let stored: unknown[] | null = null;
+            if (st.step()) stored = st.get() as unknown[];
+            st.reset();
+            if (!stored) continue; // مش موجود: مسار `missingPayments` بيتولّاه
+            /**
+             * **الصف الأقدم ما يكتبش فوق الأحدث** (٢٩ ديسمبر ٢٠٢٦، سؤال البوابة): اللي بيوصل هنا هو
+             * مرآة الجهاز — نفس القايمة اللي الشاشة بتعرضها — لكن كتابة قايمة قديمة وصلت متأخرة
+             * (دورة متأخرة، استرجاع، كتابة تانية) ما ينفعش تحوّل رقم صح لرقم قديم.
+             * القاعدة نفسها اللي على السندات في `pending.ts`: **التعديل الأقدم ما يكسبش.**
+             */
+            if (isOlderThanStored(row as Record<string, unknown>, stored[5])) continue;
+            const p = row as { party_type?: string; direction?: "in" | "out"; amount?: number; party_id?: string | null; invoice_id?: string | null };
+            const side = p.party_type === "supplier" ? "supplier" : "customer";
+            const want = voucherEffect(p.party_type as never, p.direction ?? null, Number(p.amount) || 0);
+            const delta = Math.abs(Number(stored[0]) - Number(want)) > 0.005;
+            const sideMoved = String(stored[1] ?? "") !== side;
+            const partyMoved = String(stored[2] ?? "") !== String(p.party_id ?? "");
+            const amountMoved = Math.abs(Number(stored[3]) - (Number(p.amount) || 0)) > 0.005;
+            if (delta || sideMoved || partyMoved || amountMoved) out.push(id);
+          }
+        } finally {
+          st.free();
+        }
+        return { ok: true, value: out };
+      }
+      case "changedInvoices": {
+        const out: string[] = [];
+        const st = db.prepare("SELECT party_effect, party_side, party_id, kept, payload FROM invoices WHERE id = ?");
+        try {
+          for (const row of req.rows) {
+            const id = String((row as { id?: unknown })?.id ?? "");
+            if (!id) continue;
+            st.bind([id] as never);
+            let stored: unknown[] | null = null;
+            if (st.step()) stored = st.get() as unknown[];
+            st.reset();
+            if (!stored) continue;
+            // نفس حارس السندات: صف القاعدة الأحدث ما يتكتبش فوقه صف أقدم.
+            if (isOlderThanStored(row as Record<string, unknown>, stored[4])) continue;
+            const eff = invoiceEffect(row as never);
+            const want = eff ? Number(eff.amount) || 0 : 0;
+            const delta = Math.abs(Number(stored[0]) - want) > 0.005;
+            const partyMoved = String(stored[2] ?? "") !== String((row as { party_id?: unknown }).party_id ?? "");
+            if (delta || partyMoved) out.push(id);
+          }
+        } finally {
+          st.free();
+        }
+        return { ok: true, value: out };
       }
       case "balancesExact":
         return { ok: true, value: [...partyBalancesExactSql(db).entries()].map(([key, balance]) => ({ key, balance })) };

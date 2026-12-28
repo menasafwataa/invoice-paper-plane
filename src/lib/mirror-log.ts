@@ -12,9 +12,10 @@ export interface MirrorEvent {
    * `items` (عدّاد بنود عند نقطة معيّنة — ٢٨ ديسمبر ٢٠٢٦: عدد البنود وقت الطابور ووقت التطبيق، عشان
    * نعرف البنود ضاعت قبل الحفظ ولا بعده) ·
    * `shorter` (الكتابة أقصر من اللي على الجهاز) · `threw` (الكتابة رمت) · `allowed-shrink` (حذف
-   * حقيقي) · `merge-shorter` (كتابة أقصر اتضمّت للمخزَّن بالمعرّف، مفيش صف ضاع — ٢٨ ديسمبر ٢٠٢٦).
+   * حقيقي) · `merge-shorter` (كتابة أقصر اتضمّت للمخزَّن بالمعرّف، مفيش صف ضاع — ٢٨ ديسمبر ٢٠٢٦) ·
+   * `header-only` (فاتورة مالهاش بنود، واتكتب راسها بس عشان تفتح — ٢٩ ديسمبر ٢٠٢٦).
    */
-  reason: "shorter" | "threw" | "allowed-shrink" | "merge-shorter" | "items";
+  reason: "shorter" | "threw" | "allowed-shrink" | "merge-shorter" | "items" | "header-only";
   before?: number;
   after?: number;
   detail?: string;

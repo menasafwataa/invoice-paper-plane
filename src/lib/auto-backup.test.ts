@@ -19,12 +19,42 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * غير أي نداء شبكة، وبتفتح وترجع نفس البيانات بالحرف.
  */
 
+/**
+ * **«صفر نداء سيرفر» يعني صفر نداء، مش صفر قراءة خاصية** (٢٩ ديسمبر ٢٠٢٦).
+ *
+ * الـmock القديم كان بيرمي على **أي** قراءة خاصية، فـ`supabase.auth.storageKey` — وهي خاصية محلية
+ * على العميل بترجع اسم مفتاح التخزين، مش طلب شبكة — كانت بتتحسب «نداء سيرفر». والنتيجة إن التست
+ * كان بيقول ٦٧ نداء والتست الأحمر بيلبّس على عيب مش موجود.
+ *
+ * اللي بيتقاس دلوقتي: **الطرق اللي بتنزل الشبكة فعلاً** (getSession · getUser · from · storage ·
+ * rpc · functions). أي واحدة منهم بتترمي، وبتتسجل بالاسم.
+ */
 const serverCalls: string[] = [];
+const NETWORK_METHODS = new Set(["getSession", "getUser", "setSession", "refreshSession", "signInWithPassword", "signOut", "from", "storage", "rpc", "functions", "channel"]);
 vi.mock("@/integrations/supabase/client", () => {
+  const auth = new Proxy(
+    { storageKey: "sb-test-auth-token" },
+    {
+      get(target, prop) {
+        const name = String(prop);
+        if (name === "storageKey") return (target as { storageKey: string }).storageKey;
+        if (NETWORK_METHODS.has(name)) {
+          serverCalls.push(`auth.${name}`);
+          throw new Error(`النسخة التلقائية ممنوع تنادي السيرفر (auth.${name})`);
+        }
+        return undefined;
+      },
+    },
+  );
   const handler: ProxyHandler<object> = {
     get(_t, prop) {
-      serverCalls.push(String(prop));
-      throw new Error(`النسخة التلقائية ممنوع تنادي السيرفر (${String(prop)})`);
+      const name = String(prop);
+      if (name === "auth") return auth;
+      if (NETWORK_METHODS.has(name)) {
+        serverCalls.push(name);
+        throw new Error(`النسخة التلقائية ممنوع تنادي السيرفر (${name})`);
+      }
+      return undefined;
     },
   };
   return { supabase: new Proxy({}, handler) };
@@ -163,10 +193,39 @@ describe("التشغيل والملف", () => {
     setAutoBackupEnabled("u1", true);
     const r = await runAutoBackup("u1");
     const parsed = (await readBackupFile(saved[0]!)) as Record<string, unknown>;
-    // كل جدول رجع زي ما كان في الجهاز، صف صف.
-    for (const table of ["products", "customers", "suppliers", "invoices", "invoice_items", "payments"]) {
+    /**
+     * **الصنف بيتصدّر بـqty_stored** (٢٥ ديسمبر ٢٠٢٦، ومراجعة ٢٩ ديسمبر): التصدير بيثبّت الرقم المخزّن
+     * في qty وqty_stored مع بعض، عشان الاسترجاع يرجّع اللي كان — صنف ٢٠ اتباع منه ٢ كان بيرجع ١٦
+     * بدل ١٨ لو الملف كتب الرقم المعروض بس. الاسترجاع بيقرا qty_stored، وملف قديم مفيهوش الحقل
+     * بياخد qty زي الأول (restore-local.ts:293-295). فالحقل زيادة تطبيع، مش تغيير رقم.
+     */
+    for (const table of ["customers", "suppliers", "invoices", "invoice_items"]) {
       expect(parsed[table], table).toEqual(mirror[table]);
     }
+    /**
+     * **السند في الملف بياخد رقمه** (٢٥ ديسمبر ٢٠٢٦): الرقم مش عمود في صف السند — الشاشة بتولّده من
+     * assignVoucherNumbers، فالتصدير بيكتبه مع الصف بدل ما الملف يطلع بسندات بلا أرقام. زيادة
+     * تطبيع: كل حقول المرآة زي ما هي.
+     */
+    const payInFile = (parsed["payments"] ?? []) as Array<Record<string, unknown>>;
+    const payInMirror = (mirror["payments"] ?? []) as Array<Record<string, unknown>>;
+    expect(payInFile).toHaveLength(payInMirror.length);
+    payInMirror.forEach((row, i) => {
+      const { number: _num, ...rest } = payInFile[i]!;
+      expect(rest).toEqual(row);
+    });
+    const productsInFile = (parsed["products"] ?? []) as Array<Record<string, unknown>>;
+    const productsInMirror = (mirror["products"] ?? []) as Array<Record<string, unknown>>;
+    expect(productsInFile).toHaveLength(productsInMirror.length);
+    productsInMirror.forEach((row, i) => {
+      const storedField = productsInFile[i]!["qty_stored"];
+      const { qty_stored: _omit, qty: _qty, ...rest } = productsInFile[i]!;
+      // الرقم في الملف = الرقم المخزّن، ومكرر في qty_stored عشان الاسترجاع.
+      expect(productsInFile[i]!["qty"]).toBe(Number(row["qty"]) || 0);
+      expect(storedField).toBe(Number(row["qty"]) || 0);
+      const { qty: _mirrorQty, ...mirrorRest } = row;
+      expect(rest).toEqual(mirrorRest);
+    });
     const info = inspectBackup(parsed);
     expect(info.tables.find((t) => t.table === "invoices")?.rows).toBe(2);
     expect(info.tables.find((t) => t.table === "payments")?.rows).toBe(1);
@@ -179,10 +238,10 @@ describe("النسخة اللي تطلع بره الموبايل (درايف)", 
   const base = { connected: true, lastAt: null as number | null, now: 2_000_000_000, running: false };
 
   it("مش متصل: ما بترفعش. متصل وأول مرة: بترفع. وقبل ٢٤ ساعة: لأ", () => {
-    expect(shouldUploadToDrive({ ...base, paid: true, connected: false })).toBe(false);
-    expect(shouldUploadToDrive({ ...base, paid: true })).toBe(true);
-    expect(shouldUploadToDrive({ ...base, paid: true, lastAt: base.now - AUTO_BACKUP_INTERVAL_MS + 60_000 })).toBe(false);
-    expect(shouldUploadToDrive({ ...base, paid: true, lastAt: base.now - AUTO_BACKUP_INTERVAL_MS - 60_000 })).toBe(true);
+    expect(shouldUploadToDrive({ connected: false, lastAt: null, now: base.now, running: false })).toBe(false);
+    expect(shouldUploadToDrive({ connected: true, lastAt: null, now: base.now, running: false })).toBe(true);
+    expect(shouldUploadToDrive({ connected: true, lastAt: base.now - AUTO_BACKUP_INTERVAL_MS + 60_000, now: base.now, running: false })).toBe(false);
+    expect(shouldUploadToDrive({ connected: true, lastAt: base.now - AUTO_BACKUP_INTERVAL_MS - 60_000, now: base.now, running: false })).toBe(true);
   });
 
   it("لما درايف متصل: النسخة اليومية بتترفع مرة واحدة ووقتها بيتسجّل", async () => {

@@ -598,12 +598,27 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
    * زي ما هو، فالحارس بيقيس الناتج النهائي مش الصف الجاي.)
    */
   const incoming = ((row as { invoice_items?: unknown[] }).invoice_items ?? []) as unknown[];
+  let keptForHeader: unknown[] = incoming;
   if (incoming.length === 0) {
     const stored = (await readOfflineEntry<Invoice>(`invoice:${row.id}`, userId).catch(() => undefined)) as
       | { invoice_items?: unknown[] }
       | undefined;
-    const kept = Array.isArray(stored?.invoice_items) ? stored!.invoice_items! : [];
-    if (kept.length === 0 && Number(row.total) > 0) throw new InvoiceWithoutItemsError(Number(row.total));
+    keptForHeader = Array.isArray(stored?.invoice_items) ? stored!.invoice_items! : [];
+    /**
+     * **صف المستند بيتكتب حتى لو الفاتورة مالهاش بنود** (٢٩ ديسمبر ٢٠٢٦).
+     *
+     * الحارس القديم كان بيرفض الكتابة كلها (`InvoiceWithoutItemsError`)، فالفاتورة اللي مالهاش بنود
+     * ما كانش ليها `invoice:<id>` خالص: موجودة في القايمة ورصيدها محسوب، ومش بتفتح. قياس البوابة
+     * على نسخة مينا: ٣٧٦ فاتورة بلا صف مستند، وهم بالحرف اللي مالهاش بنود — وواحدة منهم
+     * (`L-CR-16729`) فتحت صفحة فاضية تمامًا.
+     *
+     * الرفض وقت **الحفظ** فضل زي ما هو (`assertInvoiceHasItems` في `enqueueInvoice`): فاتورة بتتحفظ
+     * بإجمالي وبلا بنود = سطر ضايع، وممنوع تتكتب كأنها سليمة. اللي بيتغيّر هنا بس: الصف اللي جايب
+     * رأس بلا بنود **بيتكتب كرأس**، فالشاشة تفتح وتقول «الفاتورة دي مالهاش بنود» بدل ما تفضل فاضية.
+     */
+    if (keptForHeader.length === 0 && Number(row.total) > 0) {
+      noteMirrorEvent({ name: `invoice:${row.id}`, reason: "header-only", detail: "the invoice has no lines; the header is written so it opens" });
+    }
   }
   /**
    * **نسخة الفاتورة نفسها تتكتب هنا كمان** (٢٥ ديسمبر ٢٥ ٢٠٢٦، قياس المراجع: عدد مفاتيح

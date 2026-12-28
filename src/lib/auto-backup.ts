@@ -3,6 +3,7 @@ import { useWarmState } from "@/lib/warmup";
 import { draftOpenNow } from "@/lib/launch-log";
 import { backupFile, deviceBackupFile, saveLocalBackup } from "./backup";
 import { driveStatus, uploadToDrive } from "./drive";
+import { logBoundaryError } from "./boundary-log";
 import { isPaid } from "./license";
 import { isLocalOnly } from "./local-only";
 
@@ -81,18 +82,42 @@ export function lastDriveUploadAt(userId: string): number | null {
 /**
  * النسخة اللي على نفس الموبايل مش حماية من ضياع الموبايل. لما درايف متصل، النسخة اليومية بتطلع
  * بره الجهاز كمان — بنفس القرار، ومستقلة عن نسخة الجهاز.
+ *
+ * **النسخة على درايف مش ميزة مدفوعة** (٢٩ ديسمبر ٢٠٢٦): كانت مشروطة بـ`paid`، ومينا مش مدفوع،
+ * فبياناته على تليفونه بس. دي تأمين زي نسخة الجهاز بالحرف — الشرط الوحيد إن درايف متصل.
  */
 export function shouldUploadToDrive(input: {
-  /** التلقائي على درايف ميزة مدفوعة؛ اليدوي (زرار «نسخة على درايف الآن») مش بيمر من هنا. */
-  paid: boolean;
   connected: boolean;
   lastAt: number | null;
   now: number;
   running: boolean;
 }): boolean {
-  if (!input.paid || !input.connected || input.running) return false;
+  if (!input.connected || input.running) return false;
   if (input.lastAt === null) return true;
   return input.now - input.lastAt >= AUTO_BACKUP_INTERVAL_MS;
+}
+
+/**
+ * **سبب فشل آخر رفع على درايف** (٢٩ ديسمبر ٢٠٢٦). الرفع كان بيرجع `"failed"` في سكوت، فالشاشة
+ * تقول «متصل» ومفيش ملف على درايف ومحدش يعرف ليه. السبب بيتسجل هنا ويتعرض في شاشة النسخة.
+ */
+const driveErrorKey = (userId: string) => `drive-last-error:${userId}`;
+
+export function lastDriveError(userId: string): string | null {
+  try {
+    return localStorage.getItem(driveErrorKey(userId));
+  } catch {
+    return null;
+  }
+}
+
+function noteDriveError(userId: string, reason: string): void {
+  try {
+    localStorage.setItem(driveErrorKey(userId), reason.slice(0, 200));
+  } catch {
+    /* التخزين رفض: الفشل نفسه اتسجل في سجل الأخطاء */
+  }
+  logBoundaryError(new Error(`drive upload: ${reason}`), "drive-upload");
 }
 
 export type AutoBackupReason = "off" | "unpaid" | "recent" | "running" | "saved" | "incomplete" | "failed";
@@ -137,14 +162,14 @@ export async function runAutoBackup(userId: string, opts: { now?: number } = {})
      * ما الجدول ينزل تلاقي يومها لسه محتاج نسخة.
      */
     if (!built.complete) {
-      return { ran: true, reason: "incomplete", complete: false, bytes: built.file.size, drive: await uploadDaily(userId, built, now, paid) };
+      return { ran: true, reason: "incomplete", complete: false, bytes: built.file.size, drive: await uploadDaily(userId, built, now) };
     }
     try {
       localStorage.setItem(lastKey(userId), String(now));
     } catch {
       /* لو الوقت ما اتسجلش، النسخة الجاية هتعمل نسخة زيادة — مش خسارة */
     }
-    const drive = await uploadDaily(userId, built, now, paid);
+    const drive = await uploadDaily(userId, built, now);
     return { ran: true, reason: "saved", complete: built.complete, bytes: built.file.size, drive };
   } catch {
     return { ran: false, reason: "failed" };
@@ -163,11 +188,14 @@ async function uploadDaily(
   userId: string,
   built: { file: File; complete: boolean },
   now: number,
-  paid: boolean,
 ): Promise<{ uploaded: boolean; reason: "off" | "recent" | "incomplete" | "failed" | "uploaded" }> {
   const status = await driveStatus().catch(() => ({ connected: false, email: "" }));
-  if (!status.connected) return { uploaded: false, reason: "off" };
-  if (!shouldUploadToDrive({ paid, connected: true, lastAt: lastDriveUploadAt(userId), now, running: false })) {
+  if (!status.connected) {
+    // مش متصل: بيتقال في الشاشة (زرار «اربط درايف»)، ومسجل هنا كمان عشان يبان السبب.
+    noteDriveError(userId, "drive is not connected");
+    return { uploaded: false, reason: "off" };
+  }
+  if (!shouldUploadToDrive({ connected: true, lastAt: lastDriveUploadAt(userId), now, running: false })) {
     return { uploaded: false, reason: "recent" };
   }
   let file: File | null = built.complete ? built.file : null;
@@ -184,11 +212,14 @@ async function uploadDaily(
     await uploadToDrive(file);
     try {
       localStorage.setItem(driveKey(userId), String(now));
+      localStorage.removeItem(driveErrorKey(userId));
     } catch {
       /* أسوأ حاجة نسخة زيادة */
     }
     return { uploaded: true, reason: "uploaded" };
-  } catch {
+  } catch (e) {
+    // **ممنوع الفشل الصامت**: السبب بيتسجل ويتعرض، مش `catch { return "failed" }` وخلاص.
+    noteDriveError(userId, String((e as { message?: string } | null)?.message ?? e ?? "upload failed"));
     return { uploaded: false, reason: "failed" };
   }
 }

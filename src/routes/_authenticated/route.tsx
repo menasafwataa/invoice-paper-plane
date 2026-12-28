@@ -45,6 +45,7 @@ import { migrateQueuedPayments } from "@/lib/local-payments";
 import { pendingAsPayments } from "@/lib/pending";
 import { startCostBackfill } from "@/lib/cost-backfill";
 import { startInvoiceLinesFill } from "@/lib/invoice-lines-fill";
+import { startInvoiceDocRepair } from "@/lib/invoice-doc-repair";
 import { clearLocalFlags, flushWrites, queuedByOp, readWrites, settleAppliedStockWrites } from "@/lib/write-queue";
 import { migrateLocalQueueToDevice, queueMigrationEnabled } from "@/lib/queue-migrate";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -803,6 +804,23 @@ function AppLayout() {
         if (report && report.rows > 0) {
           void qc.invalidateQueries({ queryKey: ["invoice_items"] });
           void qc.invalidateQueries({ queryKey: ["invoice"] });
+        }
+      },
+    });
+    /**
+     * **كل فاتورة على الجهاز لها صف مستند** (٢٩ ديسمبر ٢٠٢٦، مينا وافق ١٢:٢٣ ص: «عاوز المستندات
+     * تطلع كاملة»): ٣٧٦ فاتورة على نسخته مالهاش `invoice:<id>` (كلهم مالهاش بنود)، فواحدة زي
+     * `L-CR-16729` فتحت صفحة فاضية تمامًا. الصف بيتكتب هنا — ببنوده لو موجودة في مرآة البنود، أو
+     * رأس بس — فالشاشة تفتح وتقول الحقيقة. **يضيف الناقص بس**: أي فاتورة لها مستند ما تتلمسش،
+     * ومفيش بند بيتمسح، ومفيش رقم بيتغيّر. مرة واحدة بعلامة، ومقسومة على دفعات.
+     */
+    enqueueStartupStep({
+      name: "صفوف مستندات الفواتير الناقصة",
+      run: async () => {
+        const report = await startInvoiceDocRepair();
+        if (report && report.written > 0) {
+          void qc.invalidateQueries({ queryKey: ["invoice"] });
+          void qc.invalidateQueries({ queryKey: ["invoices"] });
         }
       },
     });

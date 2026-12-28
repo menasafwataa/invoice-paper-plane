@@ -257,7 +257,14 @@ async function applyDbWrite(
       if (!Array.isArray(event.data)) return;
       const ids = rows.map((r) => String(r?.id ?? "")).filter(Boolean);
       const missing = (await client.request<string[]>({ kind: "missingPayments", ids })) ?? [];
-      const wanted = new Set(missing);
+      /**
+       * **الصف الموجود اللي عموده مش مطابق بيتكتب تاني** (٢٩ ديسمبر ٢٠٢٦): التعديل على سند وصل خلاص
+       * ما كانش بيلمس القاعدة (بتحدّث الناقص بس)، فـ`voucher_delta` يفضل رقم السند القديم للأبد —
+       * S-16693 (٢٬٩٣٧٫٢٧ ← ٤٬٠٢١٫٦٣) والقايمة ناقصة ١٬٠٨٤٫٣٦ بالظبط.
+       */
+      const changed =
+        (await client.request<string[]>({ kind: "changedPayments", rows: rows as unknown as Array<Record<string, unknown>> })) ?? [];
+      const wanted = new Set([...missing, ...changed]);
       for (const row of rows) {
         if (!wanted.has(String(row?.id ?? ""))) continue;
         await client.request({ kind: "upsertPayment", row, partyKey: await partyKeyFor(row as never) });
@@ -295,7 +302,10 @@ async function applyDbWrite(
       if (!rows.length) return;
       const ids = rows.map((r) => String(r?.id ?? "")).filter(Boolean);
       const missing = (await client.request<string[]>({ kind: "missingInvoices", ids })) ?? [];
-      const wanted = new Set(missing);
+      /** نفس القاعدة للفواتير: تعديل فاتورة وصلت يعيد حساب `party_effect` في نفس الكتابة. */
+      const changed =
+        (await client.request<string[]>({ kind: "changedInvoices", rows: rows as unknown as Array<Record<string, unknown>> })) ?? [];
+      const wanted = new Set([...missing, ...changed]);
       for (const row of rows) {
         if (!wanted.has(String(row?.id ?? ""))) continue;
         await client.request({ kind: "upsertInvoice", row: row as never, partyKey: await partyKeyFor(row as never) });

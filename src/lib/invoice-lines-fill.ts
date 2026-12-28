@@ -286,9 +286,28 @@ export async function runInvoiceLinesFill(deps: LinesFillDeps): Promise<LinesFil
     await yieldBetween();
   }
 
+  /**
+   * **العلامة ما تتقفلش على جهاز ناقص** (٢٩ ديسمبر ٢٠٢٦).
+   *
+   * الشرط القديم كان «قايمة الفواتير مش فاضية» — بيسدّ الحالة اللي القايمة فاضية تمامًا بس. الحالة
+   * الرمادية ما كانتش مسدودة: جهاز عنده فواتير بس مش فيه الـ٢٥٨ (استرجاع جزئي، أو مزامنة لسه ما
+   * نزّلتش المستورد) ⇒ كلهم `not-on-device` ⇒ مفيش إضافات ⇒ العلامة تقفل، ولو الفواتير توصل بعد
+   * كده التعمير مش هيشتغل تاني أبدًا. على جهاز مينا ده معناه ٣٧٣ فاتورة بلا بنود و٦٤٦٦ ناقصة.
+   *
+   * السبب الوحيد اللي يخلّيها `pending` هو `not-on-device`. «عنده بنود خلاص» و«مجموع مش مطابق»
+   * نتايج فحص نهائية، والعلامة بتتقفل عليهم عادي.
+   */
+  const waitingOnDevice = skipped.some((s) => s.why === "not-on-device");
   const base: LinesFillReport = { status: "done", total, scanned, written, rows: additions.length, sum, skipped };
 
   if (additions.length === 0) {
+    // فواتير الخطة لسه ما وصلتش الجهاز: مفيش حاجة تتكتب، بس العلامة ما تتقفلش — المرة الجاية
+    // (بعد المزامنة أو الاسترجاع) التعمير يشتغل تاني.
+    if (waitingOnDevice) {
+      saveSaved(uid, { status: "pending", scanned: total, written: 0, rows: 0 });
+      set({ status: "pending", total, scanned: total, written: 0, rows: 0 });
+      return { ...base, status: "pending" };
+    }
     // مفيش حاجة تتكتب: الجهاز إما خلص قبل كده أو مفيش فاتورة من الخطة عليه. العلامة بتتقفل عشان
     // ما نعيدش الفحص كل فتح.
     saveSaved(uid, { status: "done", scanned: total, written: 0, rows: 0 });
@@ -320,8 +339,15 @@ export async function runInvoiceLinesFill(deps: LinesFillDeps): Promise<LinesFil
     };
   }
 
+  // اللي اتكتب اتكتب، واللي لسه على جهاز تاني بيسيب العلامة مفتوحة.
+  if (waitingOnDevice) {
+    saveSaved(uid, { status: "pending", scanned: total, written, rows: additions.length });
+    set({ status: "pending", total, scanned: total, written, rows: additions.length });
+    return { ...base, status: "pending" };
+  }
+
   saveSaved(uid, { status: "done", scanned: total, written, rows: additions.length });
-  set({ status: "done", total, scanned: total, written, rows: additions.length });
+  set({ status: "done", total, scanned, written, rows: additions.length });
   return base;
 }
 

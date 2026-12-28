@@ -23,15 +23,31 @@ function storage(): Storage | null {
   }
 }
 
+/**
+ * **مفتاح الجلسة بيتقرا مرة واحدة** (٢٩ ديسمبر ٢٠٢٦).
+ *
+ * `sessionKeys` كانت بتسأل `supabase.auth.storageKey` في **كل** نداء، و`storedUserId()` بتتنادى مع
+ * كل قراءة من المخزن — فمسار النسخة اليومية وحده كان بيعمل **٦٧** قراءة للعميل (قياس البوابة).
+ * المفتاح ثابت للعميل، فبيتخزن أول مرة.
+ */
+let cachedStorageKey: string | null = null;
+function ownStorageKey(): string | null {
+  if (cachedStorageKey !== null) return cachedStorageKey;
+  try {
+    const own = (supabase.auth as unknown as { storageKey?: string }).storageKey;
+    if (own) cachedStorageKey = own;
+    return own ?? null;
+  } catch {
+    /* the client cannot even be built: the scan below still finds the session */
+    return null;
+  }
+}
+
 /** Every key the client may have written the session under (its own key first). */
 function sessionKeys(store: Storage): string[] {
   const keys: string[] = [];
-  try {
-    const own = (supabase.auth as unknown as { storageKey?: string }).storageKey;
-    if (own) keys.push(own);
-  } catch {
-    /* the client cannot even be built: the scan below still finds the session */
-  }
+  const own = ownStorageKey();
+  if (own) keys.push(own);
   try {
     for (let i = 0; i < store.length; i += 1) {
       const key = store.key(i);

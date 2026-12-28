@@ -1,6 +1,14 @@
+import {
+  linkedPaidToInvoice,
+  paidOnInvoice,
+  remainingOf,
+  returnAccountEffect,
+  voucherEffect,
+} from "./accounting";
 import { round2 } from "./format";
 import { numberTail } from "./invoice-order";
-import type { Invoice, InvoiceBalanceBlock } from "./types";
+import { balanceBlockOf } from "./invoice-balance-block";
+import type { Invoice, InvoiceBalanceBlock, PartyType, Payment, PaymentDirection } from "./types";
 
 /**
  * **سلسلة الحساب السابق** (٢٨ ديسمبر ٢٠٢٦).
@@ -30,9 +38,36 @@ export interface ChainChange {
   delta: number;
 }
 
-function at(iso: string | null | undefined): number {
-  const t = new Date(String(iso ?? "")).getTime();
-  return Number.isFinite(t) ? t : 0;
+/** التاريخ اللي في الصف: نص ISO أو رقم epoch (في ملف مينا ٩ سندات بتاريخ رقمي). */
+export function timeOf(value: string | number | null | undefined): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : warnBadDate(value);
+  const raw = String(value ?? "");
+  if (!raw) return warnBadDate(value);
+  // رقم مكتوب كنص («1765...») هو نفس الـepoch، مش تاريخ نصي.
+  if (/^\d{10,}$/.test(raw)) {
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : warnBadDate(value);
+  }
+  const t = new Date(raw).getTime();
+  return Number.isFinite(t) ? t : warnBadDate(value);
+}
+
+let warnedBadDate = false;
+/** تاريخ مش مفهوم: بنقولها مرة واحدة بدل ما نحط ٠ في السكوت ونودّي السند أول القايمة. */
+function warnBadDate(value: unknown): number {
+  if (!warnedBadDate) {
+    warnedBadDate = true;
+    try {
+      console.warn("[balance] تاريخ مش مفهوم على مستند — اتحسب صفر:", String(value).slice(0, 40));
+    } catch {
+      /* مفيش console: مفيش تحذير */
+    }
+  }
+  return 0;
+}
+
+function at(iso: string | number | null | undefined): number {
+  return timeOf(iso);
 }
 
 /** هل الفاتورة دي بعد الفاتورة اللي اتحركت في ترتيب الكشف؟ */
@@ -150,4 +185,153 @@ export async function writeChainAtomically(
     }
     throw error;
   }
+}
+
+/**
+ * **بلوك كل فاتورة لطرف واحد، من نفس دوال الحساب اللي الشاشة والورق بيستخدموها** (٢٨ ديسمبر ٢٠٢٦).
+ *
+ * الترحيل كان بيجمع «أثر الفاتورة» بنفسه (`total − paid_amount`)، وده غلط على بيانات مينا: الفاتورة
+ * النقدية القديمة مخزّنة `paid_amount = 0` وهي مدفوعة، والسند المربوط بالفاتورة بيتخصم منها. النتيجة
+ * رقم بيشبه مجموع المدفوعات مش الرصيد (مورد وليد عادل · PU-10624: اتكتب ١٬٨٢٩٬٤٧٠٫٢٤ والصح
+ * ٤٬٢٧٨٬١٦٤٫٥٩).
+ *
+ * القاعدة هنا: نفس `invoiceBalance` بالحرف — نفس الديدوب، ونفس الترتيب (وقت ← رقم ← معرّف، والفواتير
+ * قبل السندات في نفس اللحظة)، ونفس دوال الأثر (`paidOnInvoice` · `linkedPaidToInvoice` ·
+ * `returnAccountEffect` · `voucherEffect`)، ونفس «بعد الفاتورة» (سندات أحدث منها بس، من غير اللي
+ * داخل في أثرها).
+ */
+export function blocksForParty(input: {
+  invoices: readonly Invoice[];
+  payments: readonly Payment[];
+  partyType: PartyType;
+  opening: number;
+}): Map<string, InvoiceBalanceBlock> {
+  const { partyType } = input;
+  const invoices = uniqueDocuments(input.invoices as Invoice[]);
+  const payments = input.payments as Payment[];
+  const isReturn = (inv: Invoice) => inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return";
+  const mainTypes: string[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
+  const returnType = partyType === "customer" ? "sale_return" : "purchase_return";
+
+  const linkedByInvoice = new Map<string, number>();
+  for (const inv of invoices) {
+    linkedByInvoice.set(String(inv.id), linkedPaidToInvoice(String(inv.id), payments, partyType));
+  }
+
+  const moves: Array<{ at: number; isInvoice: boolean; id: string; number?: string | null; delta: number; invoice?: Invoice }> = [];
+  for (const inv of invoices) {
+    if (inv.invoice_type !== returnType && !mainTypes.includes(inv.invoice_type)) continue;
+    // **السند المربوط بيتحسب مرة واحدة**: حركة الفاتورة = إجماليها ناقص مدفوعها، والسند حركة لوحده
+    // بعد كده. خصمه هنا كمان كان بيحسبه مرتين (سند eb5da8d6 بـ١٥٨٫٥٠).
+    const delta = isReturn(inv)
+      ? returnAccountEffect(inv as unknown as { total?: number | null; refund_cash?: number | null })
+      : round2(Number(inv.total) - paidOnInvoice(inv));
+    moves.push({ at: timeOf(inv.created_at as string | number | null | undefined), isInvoice: true, id: String(inv.id), number: inv.number ?? null, delta, invoice: inv });
+  }
+  for (const p of payments) {
+    moves.push({
+      at: timeOf((p as { created_at?: string | number }).created_at),
+      isInvoice: false,
+      id: String(p.id),
+      delta: voucherEffect((p.party_type ?? partyType) as PartyType, directionFor(p, partyType), Number(p.amount) || 0),
+    });
+  }
+  moves.sort((a, b) => {
+    if (a.at !== b.at) return a.at - b.at;
+    if (a.isInvoice && b.isInvoice) {
+      const na = numberTail(a.number ?? null);
+      const nb = numberTail(b.number ?? null);
+      if (na !== null && nb !== null && na !== nb) return na - nb;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    }
+    if (a.isInvoice) return -1;
+    if (b.isInvoice) return 1;
+    return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+  });
+
+  const out = new Map<string, InvoiceBalanceBlock>();
+  let running = round2(Number(input.opening) || 0);
+  for (let i = 0; i < moves.length; i += 1) {
+    const move = moves[i]!;
+    if (!move.isInvoice) {
+      running = round2(running + move.delta);
+      continue;
+    }
+    const inv = move.invoice!;
+    const id = String(inv.id);
+    const linked = linkedByInvoice.get(id) ?? 0;
+    // أثر الفاتورة على حسابها = اللي اتحصّل فعلًا عليها، والسند المربوط جزء منه.
+    const effect = isReturn(inv) ? move.delta : round2(move.delta - linked);
+    const block = balanceBlockOf(
+      inv,
+      {
+        previous: running,
+        effect,
+        remaining: isReturn(inv) ? 0 : Math.max(round2(remainingOf(inv) - linked), 0),
+        // الرصيد بعد الفاتورة **عند لحظتها**: أثرها هي بس. أي سند بعدها سطر بعدها في الكشف،
+        // وما بيغيّرش الرقم اللي اطبع على الورقة (قرار مينا ٢٨ ديسمبر).
+        current: round2(running + effect),
+      },
+      String(inv.created_at ?? new Date().toISOString()),
+    );
+    if (block) out.set(id, block);
+    running = round2(running + effect);
+  }
+  return out;
+}
+
+/** مستند واحد = حركة واحدة: نفس النوع ونفس الرقم = نفس المستند. */
+export function uniqueDocuments(invoices: readonly Invoice[]): Invoice[] {
+  const seen = new Set<string>();
+  const out: Invoice[] = [];
+  for (const inv of invoices) {
+    const key = inv.number ? `${inv.invoice_type}|${inv.number}` : `id|${inv.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(inv);
+  }
+  return out;
+}
+
+/**
+ * اتجاه السند، والافتراضي لما يكون `null` (في ملف مينا ١٦ سند كده): عميل ⇒ قبض (ينزّل)،
+ * مورد ⇒ صرف (ينزّل). أي اتجاه مخزّن بيتحترم زي ما هو.
+ */
+export function directionFor(p: Payment, partyType: PartyType): PaymentDirection {
+  const side = (p.party_type ?? partyType) as PartyType;
+  return (p.direction ?? (side === "customer" ? "in" : "out")) as PaymentDirection;
+}
+
+/** رصيد الطرف بعد كل حركاته — نفس مجموع `blocksForParty` بالحرف (سندات بعد آخر فاتورة داخلة). */
+export function partyBalanceOf(input: {
+  invoices: readonly Invoice[];
+  payments: readonly Payment[];
+  partyType: PartyType;
+  opening: number;
+}): number {
+  const isReturn = (inv: Invoice) => inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return";
+  const mainTypes: string[] = input.partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
+  const returnType = input.partyType === "customer" ? "sale_return" : "purchase_return";
+  let balance = round2(Number(input.opening) || 0);
+  for (const inv of uniqueDocuments(input.invoices as Invoice[])) {
+    if (inv.invoice_type !== returnType && !mainTypes.includes(inv.invoice_type)) continue;
+    balance = round2(
+      balance +
+        (isReturn(inv)
+          ? returnAccountEffect(inv as unknown as { total?: number | null; refund_cash?: number | null })
+          : round2(
+              Number(inv.total) -
+                paidOnInvoice(inv) -
+                linkedPaidToInvoice(String(inv.id), input.payments as Payment[], input.partyType),
+            )),
+    );
+  }
+  for (const p of input.payments) {
+    // السند المربوط بفاتورة داخل في أثرها خلاص (`linkedPaidToInvoice`) — ما بيتحسبش مرتين.
+    if (p.invoice_id) continue;
+    balance = round2(
+      balance + voucherEffect((p.party_type ?? input.partyType) as PartyType, directionFor(p, input.partyType), Number(p.amount) || 0),
+    );
+  }
+  return balance;
 }
