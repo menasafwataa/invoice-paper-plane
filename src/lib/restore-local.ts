@@ -85,7 +85,7 @@ export interface LocalRestoreResult {
    * **فواتير اتكتبت في مرآة البنود من الملف** (٢٨ ديسمبر ٢٠٢٦): دي اللي بتخلي فاتورة قديمة من غير
    * مفتاح `invoice:<id>` تفتح أوفلاين. صفر معناها الميرور ما اتكتبش، والقارئ مش هيشوف غير القوايم.
    */
-  mirrorInvoices?: number;
+  mirrorInvoices?: number | undefined;
 }
 
 /**
