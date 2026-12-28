@@ -51,7 +51,11 @@ describe("الرصيد بعد الفاتورة: نفس اللحظة مقابل �
     const row = rows.find((r) => r.invoiceId === "a")!;
     const bal = invoiceBalance(a, 0, [a], [cheque], "customer");
     expect(bal.previous).toBe(0);
-    expect(row.balance).toBe(1000);
+    /**
+     * **الباقي بعد الدفع، والورق = سطر الكشف** (٢٨ ديسمبر ٢٠٢٦، قرار مينا). الكشف بقى يحط السند قبل
+     * سطر الفاتورة في نفس اللحظة، فالسطر ٦٠٠ والورق ٦٠٠ — رقم واحد.
+     */
+    expect(row.balance).toBe(600);
     expect(bal.current).toBe(row.balance);
   });
 

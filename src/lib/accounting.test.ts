@@ -331,12 +331,14 @@ describe("invoiceBalance", () => {
     // «السابق» بيستبعد الشيك اللي في نفس اللحظة — زي الكشف بالحرف.
     expect(bal.previous).toBe(0);
     /**
-     * **«الرصيد بعد الفاتورة» = قفل الكشف، مش سطر الفاتورة** (٢٧ ديسمبر ٢٠٢٦، قرار الوالد): الشيك
-     * اللي بنفس لحظة الفاتورة بيقف **بعدها** في الكشف، فقفل الكشف ٦٠٠ وسطر الفاتورة ١٬٠٠٠. الرقم
-     * اللي بيتعرض بعد الفاتورة لازم يساوي اللي الكشف بيقفل عليه، وإلا يبقى رقمين لنفس الحاجة.
+     * **الباقي بعد الدفع** (٢٨ ديسمبر ٢٠٢٦، قرار مينا: «اجمل الفاتورة: حساب سابق · الإجمالي ·
+     * المدفوع · الباقي»). السند اللي بنفس اللحظة بيتحسب، والكشف بيحط السند قبل سطر الفاتورة في نفس
+     * اللحظة — فسطر الفاتورة والورق الاتنين ٦٠٠.
      */
     const rows = statementRows("c1", 0, [a], [cheque], "customer");
-    expect(bal.current).toBe(rows[rows.length - 1]!.balance);
+    const row = rows.find((r) => r.invoiceId === "a")!;
+    expect(row.balance).toBe(600);
+    expect(bal.current).toBe(row.balance);
     expect(bal.current).toBe(600);
   });
 
@@ -344,8 +346,9 @@ describe("invoiceBalance", () => {
     const at = "2026-12-01T10:00:00.000Z";
     const a = inv({ id: "a", invoice_type: "credit_sale", total: 1000, paid_amount: 0, created_at: at });
     const cheque = p({ id: "v1", amount: 400, created_at: at });
+    // ٢٨ ديسمبر ٢٠٢٦ (قرار مينا): الباقي بعد الدفع — السند اللي بنفس اللحظة بيتحسب.
     expect(invoiceBalance(a, 0, [a], [cheque], "customer").current).toBe(600);
-    // ومن غير الشيك: الرقم زي ما هو ١٠٠٠ — يعني الشيك هو اللي غيّره، مش حاجة تانية.
+    // ومن غير السند: ١٠٠٠ — يعني السند هو اللي غيّر الرقم.
     expect(invoiceBalance(a, 0, [a], [], "customer").current).toBe(1000);
   });
   it("a return lowers the balance by its total", () => {

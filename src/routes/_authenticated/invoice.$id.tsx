@@ -21,7 +21,7 @@ import { FULL_HISTORY_DAYS, LINES_WINDOW_DAYS, warmLinesMirror } from "@/lib/dat
 
 /** The window the device holds, in months, so the sentence and the constant cannot drift apart. */
 const MIRROR_MONTHS = Math.max(1, Math.round(LINES_WINDOW_DAYS / 30));
-import { forgetInvoice, refreshAfterInvoiceChange } from "@/lib/invoice-cache";
+import { forgetInvoice, refreshAfterInvoiceChange, rememberLocalInvoice } from "@/lib/invoice-cache";
 import { copyAsOf } from "@/lib/paper-balance";
 import { balanceGapFor, openingForPaper, paperAccountFor, paperPaymentsFor, partyRowsKnown } from "@/lib/paper-account";
 import { readPendingOpenings } from "@/lib/pending-opening";
@@ -30,6 +30,9 @@ import { forgetInvoiceInMirror, isNotLoaded, readOfflineEntry, saveLinesFromQuer
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, linkedPaidToInvoice, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
+import { storedBalanceOf } from "@/lib/invoice-balance-block";
+import { chainAdjusted, effectOf, writeChainAtomically } from "@/lib/balance-chain";
+import { adjustStoredBalance } from "@/lib/stored-balance";
 import { invoiceRemaining } from "./invoices";
 import { round2 } from "@/lib/format";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
@@ -765,7 +768,15 @@ function InvoiceDetail() {
   // number he has — but it carries the day the oldest of them was saved, on the screen and on the
   // paper, so an old number is never read as a fresh one.
   const balAsOf = copyAsOf(["invoices", "payments", "customers", "suppliers"]);
-  const bal = balanceReady
+  /**
+   * **الأرقام المخزّنة على الفاتورة أولًا** (٢٨ ديسمبر ٢٠٢٦): الفاتورة بتحفظ حسابها وقت الحفظ،
+   * والشاشة بتقرا المخزّن — نفس الرقم اللي على الورق اللي خرج للعميل، ومش بيتغيّر لما قايمة على
+   * الجهاز تبقى ناقصة. الفاتورة القديمة مالهاش بلوك، فبتكمل بالحساب الحقيقي زي ما هي.
+   */
+  const storedBal = storedBalanceOf(invoice);
+  const bal = storedBal
+    ? storedBal
+    : balanceReady
     ? {
         // صف الطرف مش موجود ≠ افتتاحي صفر: الافتتاحي فلوس، وما بيتفترضش صفر.
         /**
@@ -858,6 +869,36 @@ function InvoiceDetail() {
       // CancelledError في نص الخطوات (مينا، 15 ديسمبر 2026).
       if (!downloadModeOn()) {
         await Promise.all(["invoices", "invoices_page", "invoices_recent"].map((k) => qc.cancelQueries({ queryKey: [k] })));
+      }
+      /**
+       * **حذف فاتورة: السلسلة والرصيد المخزّن بيتظبطوا بالفرق** (٢٨ ديسمبر ٢٠٢٦).
+       *
+       * كل فاتورة بعدها لنفس الطرف «حسابها السابق» بيرجع بأثرها (بالسالب)، ورصيد الطرف المخزّن
+       * كمان — زي ما الورق بيقول. الفواتير القديمة اللي مالهاش بلوك ما بتتلمسش، ولو الكتابة فشلت
+       * بنقولها صريح بدل ما نسيب رقم غلط.
+       */
+      if (invoice.party_id) {
+        const chainUid = storedUserId();
+        if (chainUid) {
+          const delta = -effectOf(invoice);
+          try {
+            const rows = (qc.getQueryData<Invoice[]>(partyInvoicesQuery(invoice.party_id).queryKey) ?? []).filter(
+              (r) => r.id !== invoice.id,
+            );
+            const updated = chainAdjusted(rows, {
+              partyId: invoice.party_id,
+              anchor: { id: invoice.id, created_at: invoice.created_at, number: invoice.number ?? null },
+              delta,
+            });
+            await writeChainAtomically(
+              updated.map((row) => ({ before: rows.find((r) => r.id === row.id) as Invoice, after: row })),
+              (row) => rememberLocalInvoice(chainUid, row),
+            );
+            adjustStoredBalance(chainUid, invoice.party_id, delta);
+          } catch {
+            toast.error(t("اتحذفت — الحساب السابق لفاتورة بعدها مش اتظبط"));
+          }
+        }
       }
       forgetInvoice(qc, invoice.id);
       void supabase.auth.getSession().then(({ data }) => (data.session ? forgetInvoiceInMirror(data.session.user.id, invoice.id) : undefined)).catch(() => undefined);

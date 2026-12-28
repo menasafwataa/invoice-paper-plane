@@ -18,12 +18,12 @@ describe("أرصدة الموردين على الجهاز", () => {
     expect(SCREEN).toContain('const invoicesNotLoaded = useNotLoaded("invoices");');
     expect(SCREEN).toContain('const paymentsNotLoaded = useNotLoaded("payments");');
     expect(SCREEN).toContain('const kindNotLoaded = useNotLoaded(kind);');
-    expect(SCREEN).toContain("const balancesMissing = invoicesNotLoaded || paymentsNotLoaded || kindNotLoaded;");
+    expect(SCREEN).toContain("const balancesMissing = !isLocalOnly() && (invoicesNotLoaded || paymentsNotLoaded || kindNotLoaded);");
     expect(stripComments(SCREEN)).not.toContain('const balancesMissing = useNotLoaded("party_balances");');
   });
 
   it("حساب الجهاز بيشمل الموردين والرصيد الافتتاحي", () => {
-    expect(PENDING).toContain("devicePartyBalances({ customers, suppliers, invoices: serverInvoices, payments: serverPayments })");
+    expect(PENDING).toContain("devicePartyBalances({ customers: withOpening(customers), suppliers: withOpening(suppliers), invoices: serverInvoices, payments: serverPayments })");
     expect(PENDING).toContain("withOpening: true");
   });
 });

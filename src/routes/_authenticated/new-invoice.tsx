@@ -106,6 +106,9 @@ import { copyAsOf } from "@/lib/paper-balance";
 import { discountKindOf, discountValueOf, shownPercent } from "@/lib/invoice-discount";
 import { recordTotalMismatch } from "@/lib/invoice-total-check";
 import { openingForPaper, paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
+import { blockForSave } from "@/lib/invoice-balance-block";
+import { chainAdjusted, chainChangesFor, effectOf, writeChainAtomically } from "@/lib/balance-chain";
+import { adjustStoredBalance, rememberStoredBalance } from "@/lib/stored-balance";
 import { readPendingOpenings } from "@/lib/pending-opening";
 import type { Cheque, Payment } from "@/lib/types";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
@@ -2897,6 +2900,50 @@ function NewInvoice() {
       : null;
   };
 
+  /**
+   * **بلوك الحساب اللي الفاتورة بتخزنه وقت الحفظ** (٢٨ ديسمبر ٢٠٢٦).
+   *
+   * نفس حساب الورق (`paperAccountFor`) من نفس مصادر الجهاز، مرة واحدة قبل الكتابة — وبعد كده كل
+   * مخرج بيقرا المخزّن (الشاشة · حراري · A4/PDF · واتساب)، زي تطبيق «احفظ الفواتير والحسابات».
+   *
+   * `null` معناه «حساب الطرف مش معروف على الجهاز» — وما بنخزّنش صفر مكان اللي مش معروف، لأن الصفر
+   * المطبوع رقم كدب. وفاتورة باسم مكتوب من غير صف عميل مالهاش بلوك: السيرفر بيعمل العميل ويحسب
+   * رصيده الحقيقي. ومفيش أي كتابة على فاتورة قديمة — الفواتير القديمة تفضل تتحسب زي ما هي.
+   */
+  const saveTimeBlock = async (inv: Invoice): Promise<ReturnType<typeof blockForSave>> => {
+    if (!inv.party_id) return null;
+    const side: "customer" | "supplier" = isPurchase ? "supplier" : "customer";
+    const party = parties.find((p) => p.id === inv.party_id) ?? null;
+    // صف الطرف مش على الجهاز: افتتاحيته فلوس، وما بيتفترضش صفر.
+    if (!party) return null;
+    const [savedInvs, savedPays] = await Promise.all([
+      qc.ensureQueryData(partyInvoicesQuery(inv.party_id)).catch(() => null),
+      qc.ensureQueryData(partyPaymentsQuery(inv.party_id)).catch(() => null),
+    ]);
+    const cachedAll = qc.getQueryData<Invoice[]>(invoicesQuery().queryKey) ?? [];
+    const queuedInvoices = pendingAsInvoices(pendingQueueForDraft);
+    const seenIds = new Set<string>();
+    const invs = savedInvs
+      ? [...savedInvs, ...[...cachedAll, ...queuedInvoices].filter((i) => i.party_id === inv.party_id)].filter((x) => {
+          const id = String((x as { id?: string })?.id ?? "");
+          if (!id) return true;
+          if (seenIds.has(id)) return false;
+          seenIds.add(id);
+          return true;
+        })
+      : savedInvs;
+    const companyPays = [...payments, ...devicePayments].filter((p) => p.party_id === inv.party_id);
+    const pays = paperPaymentsFor(savedPays, companyPays, true);
+    if (!invs || !pays) return null;
+    return blockForSave({
+      invoice: inv,
+      partyType: side,
+      openingBalance: openingForPaper(party.opening_balance, readPendingOpenings(storedUserId() ?? "").get(party.id)),
+      invoices: invs,
+      payments: pays,
+    });
+  };
+
   const doPrint = async () => {
     if (items.length === 0) {
       toast.error(t("ضيف صنف واحد على الأقل"));
@@ -3646,6 +3693,17 @@ function NewInvoice() {
           : { created_at: cairoSameTimeOn(invDate) }),
       };
       /**
+       * **بلوك الحساب بيتحسب ويتخزن على الفاتورة** (٢٨ ديسمبر ٢٠٢٦): بيتحسب هنا، قبل أي كتابة،
+       * فيروح مع الطابور والصف اللي بيتكتب على الجهاز والسيرفر بنفس اللحظة.
+       */
+      const balanceBlock = await saveTimeBlock({
+        ...(payload as unknown as Invoice),
+        id: editing?.id ?? saveKey.current,
+        created_at:
+          (payload as { created_at?: string }).created_at ?? editing?.created_at ?? new Date().toISOString(),
+      } as Invoice);
+      if (balanceBlock) Object.assign(payload, { balance_block: balanceBlock });
+      /**
        * **اللي بيتحفظ فعلًا، في الترايس** (٢٥ ديسمبر ٢٠٢٦، مينا: «دي فلوس ناس»): الشاشة والورقة
        * والقاعدة كانوا بيقروا أرقام من نداءين مختلفين. السطر ده بيثبت الرقم اللي رايح للقاعدة، مش
        * اللي على الشاشة — فالتقرير الجاي يبان فيه الفرق من أول مرة.
@@ -3977,6 +4035,52 @@ function NewInvoice() {
         orderTrace("save:fromQueue", { localId: queuedRow.localId });
         fromQueueFallback = true;
         inv = { ...(queuedRow.invoice as Invoice), id: queuedRow.localId };
+      }
+      // **البلوك المحسوب بيروح مع الصف اللي بيتكتب على الجهاز** (٢٨ ديسمبر ٢٠٢٦): رد السيرفر
+      // مابيرجّعش الحقل ده (`save_invoice` بتتجاهل اللي ما تعرفهوش)، فمن غيره الفاتورة تفضل على
+      // الجهاز بلا بلوك والشاشة ترجع تحسب من القوايم — وده اللي إحنا بنقفله.
+      if (balanceBlock) inv = { ...inv, balance_block: balanceBlock } as Invoice;
+      /**
+       * **سلسلة الحساب السابق + رصيد الطرف المخزّن** (٢٨ ديسمبر ٢٠٢٦).
+       *
+       * الفاتورة بتغيّر حساب طرفها، فكل فاتورة **بعده** في ترتيب الكشف بتتغيّر «الحساب السابق»
+       * بتاعها بالفرق (جديدة · تعديل · حذف)، ورصيد الطرف المخزّن بيتحدّث في نفس الحفظة — كل ده
+       * بعد ما الفاتورة اتكتبت، والكتابة بتترجع لو فشلت (`writeChainAtomically`).
+       * الفواتير القديمة اللي مالهاش بلوك ما بتتلمسش: بتفضل تتحسب لحظيًا زي ما هي.
+       */
+      const chainUid = storedUserId();
+      if (chainUid && balanceBlock) {
+        const anchor = {
+          id: String(inv.id),
+          created_at: String(inv.created_at ?? new Date().toISOString()),
+          number: inv.number ?? null,
+        };
+        const before = editing ? { effect: effectOf(editing as Invoice), partyId: editing.party_id ?? null } : null;
+        const changes = chainChangesFor({
+          effect: balanceBlock.effect,
+          partyId: inv.party_id ?? null,
+          anchor,
+          before,
+        });
+        for (const change of changes) {
+          try {
+            const rows = (await qc.ensureQueryData(partyInvoicesQuery(change.partyId)).catch(() => null)) ?? [];
+            const updated = chainAdjusted(rows, change);
+            await writeChainAtomically(
+              updated.map((row) => ({ before: rows.find((r) => r.id === row.id) as Invoice, after: row })),
+              (row) => rememberLocalInvoice(chainUid, row),
+            );
+          } catch {
+            toast.error(t("الفاتورة اتحفظت — الحساب السابق لفاتورة بعدها مش اتظبط"));
+            break;
+          }
+        }
+        // الرصيد المخزّن على الطرف: القيمة الحقيقية بعد الفاتورة لصاحبها، والفرق للطرف التاني لو
+        // التعديل نقله من عميل لعميل تاني.
+        for (const change of changes) {
+          if (change.partyId === (inv.party_id ?? null)) rememberStoredBalance(chainUid, change.partyId, balanceBlock.current);
+          else adjustStoredBalance(chainUid, change.partyId, change.delta);
+        }
       }
       orderTrace("save:written", { order, editing, invoiceId: inv.id });
       stockTrace("save:written", { invoiceId: inv.id, fromQueueFallback, editing: !!editing });
