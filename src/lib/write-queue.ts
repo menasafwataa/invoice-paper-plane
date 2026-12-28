@@ -25,6 +25,8 @@ import { markPaymentSyncFailed, markPaymentSynced, rememberLocalPayment } from "
 import { movementRow } from "./stock-movements";
 import { cairoDay } from "./cairo-time";
 import { currentUserId } from "./session";
+import { settleLocalWrite } from "./save-deadline";
+import { logBoundaryError } from "./boundary-log";
 import { activeCompanyId } from "./scope";
 import { resolveBranchId } from "./branch-stamp";
 import { withServerBranch } from "./branch-pin";
@@ -756,8 +758,41 @@ async function applyLocalRow(
  * القاعدة دلوقتي: **إنشاء** ⇒ الكمية اللي في الفورم هي الرصيد الافتتاحي وبتتخزن رقم. **تعديل** ⇒
  * ما بنكتبش `qty` (الرصيد بيتغيّر بجرد أو بفاتورة، مش بفورم الصنف).
  */
-async function applyLocalProduct(userId: string, w: { clientId?: string; createdAt: number; args?: unknown }): Promise<boolean> {
-  const a = (w.args ?? {}) as { id?: string | null; payload?: Record<string, unknown> };
+/**
+ * **كتابة الجهاز بسقف — مفيش زرار «...» للأبد على شاشة الصنف** (٢٩ ديسمبر ٢٠٢٦).
+ *
+ * مينا وقف على شاشة صنف جديد والزرار على «...»، قفل البرنامج ورجع، والصنف ما اتحفظش خالص. المسار
+ * كان بيستنى `applyLocalProduct` على الآخر: قراءة قايمة الأصناف، كتابتها، وقراءتها تاني للتأكيد —
+ * تلات رحلات على IndexedDB مالهاش سقف. لو القاعدة مشغولة (تعمير البنود، مرآة فاتورة كبيرة، أو
+ * معاملة مفتوحة من مسار تاني) النداء ما بيرجعش، والشاشة تفضل معلقة.
+ *
+ * القاعدة نفسها اللي في مسار الفاتورة (`LOCAL_WRITE_MS`): الكتابة العادية بتخلص في أقل من ٨٠٠
+ * مللي. اللي يعدّي السقف **مش فشل** — الصف بيتحفظ في الطابور (تحت) فمفيش حاجة بتضيع، والكتابة
+ * اللي في الخلفية لو خلصت بنجاح بتشيل الصف من الطابور، والشاشة ترجع تقول «اتحفظ» على طول.
+ */
+async function settleDeviceWrite(
+  work: Promise<boolean>,
+  userId: string,
+  clientId: string,
+  op: "product" | "party" | "payment",
+): Promise<boolean> {
+  const settled = await settleLocalWrite(work);
+  if (settled === "done") return true;
+  if (settled === "timeout") {
+    void work
+      .then((ok) => {
+        // الكتابة لحقت نفسها: الصف مش محتاج يفضل في الطابور.
+        if (ok && op === "product") dropQueuedProduct(userId, clientId);
+      })
+      .catch((e: unknown) => logBoundaryError(e, `device-write:${op}`));
+    return false;
+  }
+  // فشل حقيقي: بيتسجل بالاسم، والصنف بيفضل في الطابور عشان المرة الجاية تحاول تاني.
+  logBoundaryError(new Error(`the device write failed: ${op}`), `device-write:${op}`);
+  return false;
+}
+
+async function applyLocalProduct(userId: string, w: { clientId?: string; createdAt: number; args?: unknown }): Promise<boolean> {  const a = (w.args ?? {}) as { id?: string | null; payload?: Record<string, unknown> };
   const id = String(a.id ?? w.clientId ?? "");
   if (!id) return false;
   const payload = (a.payload ?? {}) as Record<string, unknown>;
@@ -1035,23 +1070,34 @@ async function writeOrQueueInner(w: WriteOp & { clientId?: string }): Promise<"s
      * الصف رجع مقروء من المخزن بعد الكتابة.
      */
     if (uidLocal && w.op === "product") {
-      appliedLocally = await applyLocalProduct(uidLocal, { clientId: localId, createdAt: Date.now(), args: w.args });
-    } else if (uidLocal && w.op === "party") {
-      appliedLocally = await applyLocalParty(uidLocal, { clientId: localId, createdAt: Date.now(), args: w.args });
-        } else if (uidLocal && w.op === "payment") {
-      await rememberLocalPayment(uidLocal, {
-        ...(w.args as unknown as Payment),
-        id: localId,
-        branch_id: (w as { branchId?: string | null }).branchId ?? null,
-        // **اليوم اللي مينا اختاره للسند بيفضل** (٢٢ ديسمبر ٢٠٢٦): كان بيتكتب «النهاردة» دايمًا،
-        // فسند بتاريخ قديم كان بيتحفظ بتاريخ تاني على الجهاز وبيبان في كشف الحساب في يوم غلط.
-        created_at: (w.args as Payment).created_at ?? new Date().toISOString(),
-      } as Payment).then(
-        () => {
-          appliedLocally = true;
-        },
-        () => undefined,
+      appliedLocally = await settleDeviceWrite(
+        applyLocalProduct(uidLocal, { clientId: localId, createdAt: Date.now(), args: w.args }),
+        uidLocal,
+        localId,
+        "product",
       );
+    } else if (uidLocal && w.op === "party") {
+      appliedLocally = await settleDeviceWrite(
+        applyLocalParty(uidLocal, { clientId: localId, createdAt: Date.now(), args: w.args }),
+        uidLocal,
+        localId,
+        "party",
+      );
+        } else if (uidLocal && w.op === "payment") {
+      const paid = await settleDeviceWrite(
+        rememberLocalPayment(uidLocal, {
+          ...(w.args as unknown as Payment),
+          id: localId,
+          branch_id: (w as { branchId?: string | null }).branchId ?? null,
+          // **اليوم اللي مينا اختاره للسند بيفضل** (٢٢ ديسمبر ٢٠٢٦): كان بيتكتب «النهاردة» دايمًا،
+          // فسند بتاريخ قديم كان بيتحفظ بتاريخ تاني على الجهاز وبيبان في كشف الحساب في يوم غلط.
+          created_at: (w.args as Payment).created_at ?? new Date().toISOString(),
+        } as Payment).then(() => true),
+        uidLocal,
+        localId,
+        "payment",
+      );
+      appliedLocally = paid;
     }
     // **مفيش مستخدم ⇒ مفيش حفظ**: الرجوع بـ«saved» من غير ما نكتب حاجة هو ضياع شغل بثقة زائفة.
     if (!uidLocal) throw new Error("no signed-in user: the move is not on the device");
