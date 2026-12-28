@@ -339,11 +339,14 @@ export async function restoreToDevice(
      * قبل الدمج — عشرات الآلاف من الصفوف فوق الملف اللي في الرام، وده اللي قفل البرنامج (OOM).
      * مش محتاجين محتوى المستندات: بنشيل صفوفها بالمعرّف بعدين من غير ما نقرا قيمها.
      */
+    /**
+     * **الملف مش شايل بنود الفاتورة ≠ الملف بيقول إنها فاضية** (٢٨ ديسمبر ٢٠٢٦، مراجعة مستقلة).
+     *
+     * في v5: ١٠٬٤٥٦ فاتورة ليها بنود و**٣٧٥ لأ**. لو اعتبرنا الـ٣٧٥ «بنودها فاضية»، بنودها اللي على
+     * الجهاز تتشال وتفتح فاضية على الشاشة. القاعدة: **الاستبدال بس للفواتير اللي الملف شايل بنودها**
+     * فعلاً — الباقي الملف ساكت عنه، واللي على الجهاز بيفضل.
+     */
     const fileInvoiceIds = new Set<string>();
-    for (const row of (rowsOf("invoices") ?? []) as Array<Record<string, unknown>>) {
-      const id = String(row["id"] ?? "");
-      if (id) fileInvoiceIds.add(id);
-    }
     const fileLineIds = new Set<string>();
     for (const row of items as Array<Record<string, unknown>>) {
       const inv = String(row["invoice_id"] ?? "");
@@ -379,13 +382,8 @@ export async function restoreToDevice(
        * مسحهم بدري = أي قراءة في النص ترجع للقايمة الصح، والقفلة في نص كتابة المستندات ما بتسيبش
        * قيمة قديمة على الشاشة.
        */
-      const staleIds = new Set<string>();
-      for (const row of (rowsOf("invoices") ?? []) as Array<Record<string, unknown>>) {
-        const id = String(row["id"] ?? "");
-        if (id) staleIds.add(id);
-      }
-      if (staleIds.size > 0) {
-        documentsDropped = await removeInvoiceDocumentsFor(userId, staleIds).catch(() => 0);
+      if (fileInvoiceIds.size > 0) {
+        documentsDropped = await removeInvoiceDocumentsFor(userId, fileInvoiceIds).catch(() => 0);
       }
     }
   }
@@ -606,10 +604,15 @@ export async function restoreToDevice(
       if (list) list.push(line);
       else byInvoice.set(inv, [line]);
     }
+    /**
+     * **صف مستند بس للفواتير اللي الملف شايل بنودها** (٢٨ ديسمبر ٢٠٢٦): صف مستند بـ
+     * `invoice_items: []` لفاتورة الملف ساكت عنها بيمسح بنودها من الشاشة، لأن `useDeviceInvoiceLines`
+     * بتقرا صفوف المستندات قبل القايمة. الفاتورة اللي الملف مش شايل بنودها بتسيب صفها القديم زي ما هو.
+     */
     const docIds = new Set<string>();
     for (const inv of invs) {
       const id = String(inv["id"] ?? "");
-      if (id) docIds.add(id);
+      if (id && byInvoice.has(id)) docIds.add(id);
     }
     if (docIds.size > 0) {
       const CHUNK = 200;
@@ -617,7 +620,7 @@ export async function restoreToDevice(
       let inChunk = 0;
       for (const inv of invs) {
         const id = String(inv["id"] ?? "");
-        if (!id) continue;
+        if (!id || !byInvoice.has(id)) continue;
         entries[`invoice:${id}`] = { data: { ...inv, invoice_items: byInvoice.get(id) ?? [] }, savedAt: now };
         inChunk += 1;
         if (inChunk >= CHUNK) {
