@@ -1171,7 +1171,16 @@ export async function invoicesForScreen(
    * `invoices_full:<scope>` و`invoices:<scope>`. أي اختيار لأول اسم فيه صفوف بيخفي الباقي. القاعدة:
    * **الاتحاد بالمعرّف** — أي صف على الجهاز تحت أي اسم من الأربعة بيظهر.
    */
-  const names = [`invoices_full:${scopeKey()}`, "invoices_full", `invoices:${scopeKey()}`, "invoices"];
+  /**
+   * **الترتيب بقى: المقيّد الحالي الأول، والكامل احتياطي في الآخر** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد).
+   *
+   * الحفظ بقى يكتب `invoices:<scope>` بس (`invoice-cache.ts:830`)، فالمصدر الحالي هو ده. لكن
+   * `invoices_full` **بيفضل في الاتحاد في الآخر** مش بيتشال: جهاز كتابته المقيّدة فشلت (التخزين
+   * اتملى — ده أصل عيب 16729) عنده النسخة الكاملة القديمة تحت الاسم ده، وشيلها من الاتحاد معناه
+   * إن قايمته تنقص مئات الفواتير. الاتحاد بالمعرّف والأحدث بيكسب، فوجودها آخر الترتيب ما بيضرّش،
+   * وشيلها بيسقط صفوف على الجهاز اللي محتاجها.
+   */
+  const names = [`invoices:${scopeKey()}`, "invoices", `invoices_full:${scopeKey()}`, "invoices_full"];
   const lists: Array<Invoice[] | undefined> = [];
   /** وقت كتابة كل قايمة — الحكم بين نسختين لنفس المستند (٢٧ ديسمبر ٢٠٢٦). */
   const stamps: Array<{ rows?: Invoice[] | undefined; savedAt: number }> = [];
