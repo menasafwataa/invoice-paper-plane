@@ -2056,21 +2056,11 @@ export const partyInvoicesQuery = (partyId: string) =>
         undefined,
         `party_invoices:${partyId}`,
       );
-      const listed = (Array.isArray(rows) ? rows : []).filter((r) => String(r?.party_id ?? "") === String(partyId));
-      /**
-       * **صفوف الطرف من النسخة العامة كمان** (٢٨ ديسمبر ٢٠٢٦، قياس: ادور ١٥ فاتورة من ١٦٤، لويز ٤ من ٧٨).
-       *
-       * `party_invoices:<id>` بتتكتب في `invoice-cache.ts` **من الصفوف اللي اتحفظت على الجهاز بس**
-       * وبس لو كانت موجودة — يعني مش تاريخ الطرف. و`withOfflineFallback` بيرجّعها كنسخة أولى،
-       * فالكشف كان بيقرا نافذة قصيرة من آخر اللي اتحفظ، ورقم الطرف يطلع مقطوع.
-       *
-       * نفس اللي `partyPaymentsQuery` بتعمله مع `localVouchersOfParty`: بنضم نسخة الجهاز العامة
-       * للفواتير، بنفس الـid مرة واحدة. السندات كانت بتوصل كاملة والفواتير مقطوعة — من هنا الفرق.
-       */
-      const mine = await localInvoicesOfParty(partyId);
-      const seen = new Set(listed.map((p) => p?.id).filter(Boolean) as string[]);
-      const extra = mine.filter((p) => p?.id && !seen.has(p.id));
-      return filterRowsForRep(extra.length ? [...listed, ...extra] : listed, await repScopeNow());
+      const mine = (Array.isArray(rows) ? rows : []).filter((r) => String(r?.party_id ?? "") === String(partyId));
+      // **النسخة العامة بتتضم قبل فلترة المندوب** (٢٨ ديسمبر ٢٠٢٦): الكشف ما يقفش على مرآة الطرف
+      // الناقصة. الدمج بالـid، والفلترة بالمندوب بعديه عشان تفضل شغالة.
+      const merged = mergePartyInvoices(mine, await localInvoicesOfParty(partyId), partyId);
+      return filterRowsForRep(merged, await repScopeNow());
     },
     staleTime: 30_000,
   });
@@ -2129,26 +2119,43 @@ export const partyPaymentsQuery = (partyId: string) =>
   });
 
 /**
- * الفواتير اللي على **نسخة الجهاز العامة** لطرف واحد — نفس اللي القايمة والرصيد بيتحسبوا منها.
+ * السندات اللي على **نسخة الجهاز العامة** لطرف واحد — نفس اللي رصيد الكارت بيتحسب منها.
  * قراءة بس: مفيش كتابة ومفيش شبكة، ولو الجهاز مش لاقي النسخة بترجّع فاضي.
- *
- * `party_invoices:<id>` مش بديل عنها: دي بتتكتب من الصفوف اللي اتحفظت على الجهاز بس، فبتفضل
- * نافذة قصيرة من آخر الشغل — والكشف محتاج تاريخ الطرف كله.
+ */
+/**
+ * **فواتير الطرف من نسخة الجهاز العامة** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة على كشف حقيقي): كشف
+ * «شنودة ادور» وصله **١٥ فاتورة من ١٦٤**، و«شنودة لويز» **٤ من ٧٨**، والرصيد طلع −142,966 و−58,031
+ * بدل ٠٫٠٠ و4,272. السبب: `party_invoices:<id>` بتتكتب من الصفوف اللي اتحفظت على الجهاز بس
+ * (`invoice-cache.ts:520-533`)، والقراءة بترجّعها في ٨٠٠ مللي قبل السيرفر (`offline-cache.ts:3297`).
+ * السندات ما وقعوش في نفس المشكلة لأن `partyPaymentsQuery` بتضم عليها نسخة الجهاز العامة — ودلوقتي
+ * الفواتير بتعمل نفس الحاجة، بنفس المنعرف بالـid.
  */
 async function localInvoicesOfParty(partyId: string): Promise<Invoice[]> {
   try {
     const copy = await readOfflineEntry<Invoice[]>("invoices").catch(() => undefined);
     if (!Array.isArray(copy)) return [];
-    return copy.filter((r) => r && String(r.party_id ?? "") === String(partyId));
+    return copy.filter((r) => r && String(r?.party_id ?? "") === String(partyId));
   } catch {
     return [];
   }
 }
 
 /**
- * السندات اللي على **نسخة الجهاز العامة** لطرف واحد — نفس اللي رصيد الكارت بيتحسب منها.
- * قراءة بس: مفيش كتابة ومفيش شبكة، ولو الجهاز مش لاقي النسخة بترجّع فاضي.
+ * دمج صفوف الطرف: رد السيرفر أولًا (بترتيبه)، وبعده أي فاتورة على الجهاز مش موجودة في الرد.
+ * بلا تكرار بالـid، وأي صف لطرف تاني بيتشال من الناحيتين.
  */
+export function mergePartyInvoices(
+  server: Invoice[] | null | undefined,
+  local: Invoice[] | null | undefined,
+  partyId: string,
+): Invoice[] {
+  const matches = (r: Invoice | null | undefined): r is Invoice => !!r && String(r.party_id ?? "") === String(partyId);
+  const listed = (Array.isArray(server) ? server : []).filter(matches);
+  const seen = new Set(listed.map((r) => r.id).filter(Boolean) as string[]);
+  const extra = (Array.isArray(local) ? local : []).filter((r) => matches(r) && r.id && !seen.has(r.id));
+  return extra.length ? [...listed, ...extra] : listed;
+}
+
 async function localVouchersOfParty(partyId: string): Promise<Payment[]> {
   try {
     const copy = await readOfflineEntry<Payment[]>("payments").catch(() => undefined);
