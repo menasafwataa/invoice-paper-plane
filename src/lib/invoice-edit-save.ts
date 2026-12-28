@@ -82,12 +82,17 @@ export function paidAmountOnSave(input: {
   freezePaid?: boolean;
 }): number {
   if (input.isReturn) return 0;
-  if (input.freezePaid) return Math.round(Math.max(Number(input.editing?.paid_amount) || 0, 0) * 100) / 100;
   if (input.editing && input.editedPaid != null && Number.isFinite(input.editedPaid)) {
     // Kept as typed, above the total as well: the paid figure is money that actually moved, and the
     // part above the invoice comes off the party's previous balance (Mena, 10 December 2026).
     return Math.round(Math.max(input.editedPaid, 0) * 100) / 100;
   }
+  /**
+   * **التجميد بعد كتابة المستخدم، مش قبلها** (٢٨ ديسمبر ٢٠٢٦): أول نسخة حطّت الشرط فوق فكان بيلغي
+   * المدفوع اللي بيكتبه بإيده (التست: ٣٠٠ طلعت ٦٬٨٨٧). الترتيب الصح: اللي كتبه بإيده ← التجميد ←
+   * قواعد النوع.
+   */
+  if (input.freezePaid) return Math.round(Math.max(Number(input.editing?.paid_amount) || 0, 0) * 100) / 100;
   if (input.editing) {
     const stored = storedKindOf(input.editing, input.total);
     const all = Math.max(Number(input.total) || 0, 0);

@@ -3541,7 +3541,14 @@ function NewInvoice() {
        * «نقدي بباقي» — الباقي معناه آجل، واللي عايز آجل يختار آجل.
        */
       const finalType: InvoiceType = noParty && isSale ? "cash_sale" : type;
-      const paidForSave = finalType === "cash_sale" ? round2(total) : paidSaveNow;
+      /**
+       * **النقدي ما بيغطّيش على المدفوع المجمّد** (٢٨ ديسمبر ٢٠٢٦): السطر ده كان بيحط المدفوع = الإجمالي
+       * لكل فاتورة نقدي، فقاعدة «النقدي مدفوعة بالكامل» كانت بتكسب على تجميد إعادة إدخال البنود
+       * (٤٥ ← ٧٢٠، و٦٬٨٨٧ ← ٤٨٠) رغم إن اللوحة بتعرض المدفوع المجمّد. القاعدة القديمة زي ما هي
+       * خارج مسار إعادة الإدخال.
+       */
+      const paidForSave =
+        finalType === "cash_sale" && !rebuildFrozen.current ? round2(total) : paidSaveNow;
       const payload = {
         /**
          * **`noParty` ما يغيّرش نوع المستند** (٢٥ ديسمبر ٢٠٢٦، P0): كان `noParty ? "cash_sale" : type`،
