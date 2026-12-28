@@ -64,16 +64,12 @@ function ItemSearch() {
    * نسخة الجهاز: رؤوس مقصوصة **بلا بنود** ⇒ صفر سطر، والشاشة تقول «مفيش بنود بالاسم ده في كل
    * الفترات» وهي ما بحثتش. نفس نمط التقارير: `invoicesQuery` للعضوية، و`itemSearchLinesQuery` للبنود.
    */
-  const fromIso = reportFromIso(range, new Date(), win);
   const { data: headerInvoices = [] } = useQuery(invoicesQuery());
-  const { data: linesData, isError: linesUnavailable } = useQuery({
-    ...itemSearchLinesQuery(fromIso),
+  const { data: lineRows = [], isError: linesUnavailable } = useQuery({
+    ...itemSearchLinesQuery(),
     throwOnError: false,
     retry: false,
   });
-  const lineRows = linesData?.rows ?? [];
-  /** من إمتى البنود اللي معانا: `null` = كل التاريخ، وتاريخ = النسخة أقدم منه مش موجودة. */
-  const searchedFrom = linesData?.from ?? null;
   const allInvoices = useMemo(() => withLinesFromHeaders(headerInvoices, lineRows, null), [headerInvoices, lineRows]);
   /**
    * **ما تسيبش المستخدم يبحث وهو ما يعرفش إن النتيجة هتطلع فاضية** (٢٨ ديسمبر ٢٠٢٦، صورة البوابة:
@@ -90,6 +86,24 @@ function ItemSearch() {
   // فروع الشركة كلها في رقم واحد من غير ما يقول (١٨ ديسمبر ٢٠٢٦).
   const branchView = useBranchView();
   const invoices = useMemo(() => filterByBranch(allInvoices, branchView), [allInvoices, branchView]);
+  /**
+   * **اللي البحث شافه فعلًا** (٢٨ ديسمبر ٢٠٢٦، البوابة: «٦ بنود» والجهاز حامل ٥٤٬٢٨٧): سطر بيقول
+   * عدد البنود والفواتير وأقدم تاريخ في اللي اتبحث فيه، مش وعد بإن ده كل التاريخ.
+   */
+  const coverage = useMemo(() => {
+    let lines = 0;
+    let invoicesWithLines = 0;
+    let oldest = "";
+    for (const inv of invoices) {
+      const n = inv.invoice_items?.length ?? 0;
+      if (!n) continue;
+      lines += n;
+      invoicesWithLines += 1;
+      const at = String(inv.created_at ?? "");
+      if (at && (!oldest || at < oldest)) oldest = at;
+    }
+    return { lines, invoicesWithLines, oldest };
+  }, [invoices]);
   // بنود الفواتير مش على الجهاز ⇒ البحث بيدوّر في لا شيء، فـ«مفيش بنود بالاسم ده» تبقى كدبة.
   // في الوضع المحلي البنود موجودة على الجهاز، فمفيش «ناقصة» تتقال.
   const linesMissing = lineRows.length === 0 && (linesUnavailable || useNotLoaded("invoices_lines_since"));
@@ -270,15 +284,14 @@ function ItemSearch() {
         <EmptyState>
           {linesMissing
             ? t("مش هنقول «مفيش» — البنود نفسها مش على الجهاز. نزّلها وجرّب تاني.")
-            : searchedFrom
-              ? // **ما تدّعيش إنك بحثت في كل التاريخ وانت بحثت من يوم** (٢٨ ديسمبر ٢٠٢٦).
-                t("مفيش بنود بالاسم ده من {d} — الأقدم من كده مش على الجهاز.", { d: formatDate(searchedFrom) })
-              : t("مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.", { period: periodLabelOf(period) })}
+            : t("مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.", { period: periodLabelOf(period) })}
         </EmptyState>
       )}
-      {searchedFrom && (
+      {searched && coverage.lines > 0 && (
         <p className="mt-2 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-5 text-muted-foreground">
-          {t("البحث في البنود من {d} لحد النهارده — الأقدم من كده محتاج نت.", { d: formatDate(searchedFrom) })}
+          {coverage.oldest
+            ? t("بحث في {n} بند في {m} فاتورة — أقدمها {d}.", { n: String(coverage.lines), m: String(coverage.invoicesWithLines), d: formatDate(coverage.oldest) })
+            : t("بحث في {n} بند في {m} فاتورة.", { n: String(coverage.lines), m: String(coverage.invoicesWithLines) })}
         </p>
       )}
       {/* «العملة: ج.م» كانت سطر تايه تحت زرار البحث — كل مبلغ في الشاشة معاه عملته أصلاً. */}

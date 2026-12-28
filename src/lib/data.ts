@@ -2462,16 +2462,47 @@ export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
  * هنا: البنود من أوسع نسخة على الجهاز (المرآة) مع **بداية نافذتها**، عشان الشاشة تقول بحثت من إمتى
  * بدل ما تدّعي إنها غطّت كل التاريخ.
  */
-export const itemSearchLinesQuery = (fromIso: string | null) =>
+export const itemSearchLinesQuery = () =>
   queryOptions({
-    queryKey: ["item_search_lines", fromIso ?? "all", scopeKey()],
-    queryFn: async (): Promise<{ rows: Invoice[]; from: string | null }> => {
+    queryKey: ["item_search_lines", scopeKey()],
+    queryFn: async (): Promise<Invoice[]> => {
+      /**
+       * **كل بند على الجهاز، مش آخر نافذة من المرآة** (٢٨ ديسمبر ٢٠٢٦، البوابة: البحث على الجهاز
+       * رجّع ٦ بنود والجهاز حامل ٥٤٬٢٨٧). المرآة نافذتها بتنزل على قد الكاب (٣٠ يوم عند مينا)، فلو
+       * البحث قرا منها بس يبقى «بحث» في آخر شهر وسمّاه «كل الفترات».
+       *
+       * بنود الجهاز عايشة في تلات أماكن — والاتحاد هو الحقيقة:
+       * ١) المرآة (`LINES_KEY`): فواتير ببنودها من السيرفر، وأوسع نسخة كاملة لما تكون نافذتها واسعة.
+       * ٢) قايمة `invoice_items`: الاسترجاع بيكتبها كاملة (٥٤٬٢٨٧ صف).
+       * ٣) صفوف المستندات (`invoice:<id>`): الشاشة بتفتح الفاتورة منها، وبنودها جوّاها.
+       * الشكل اللي بيرجع: صف لكل فاتورة فيه `id` و`invoice_items` بس — كفاية لـ`withLinesFromHeaders`،
+       * والتاريخ والفرع والفترة بيتفلتروا على رؤوس `invoicesQuery` في الشاشة.
+       */
+      const uid = storedUserId() ?? (await lastUserId()) ?? "";
+      /**
+       * **الاتحاد بالمعرّف، مش بالجمع**: نفس السطر موجود في المرآة وفي قايمة `invoice_items` (وفي
+       * صف المستند كمان)، ولو اتجمع مرتين «٦ بنود» تبقى «١٢» و«٣٬٥٠٢» تبقى «٧٬٠٠٤».
+       */
+      const byInvoice = new Map<string, Map<string, InvoiceItem>>();
+      const add = (its: ReadonlyArray<Record<string, unknown> | InvoiceItem> | undefined) => {
+        for (const raw of its ?? []) {
+          const it = raw as { invoice_id?: string; id?: string } | null;
+          const inv = String(it?.invoice_id ?? "");
+          if (!inv) continue;
+          const key = String(it?.id ?? `${it?.invoice_id}:${JSON.stringify(raw)}`);
+          const list = byInvoice.get(inv);
+          if (list) list.set(key, raw as InvoiceItem);
+          else byInvoice.set(inv, new Map([[key, raw as InvoiceItem]]));
+        }
+      };
       const mirror = await readLinesMirror().catch(() => undefined);
-      if (!fromIso && mirror && mirror.rows.length > 0) {
-        return { rows: mirror.rows, from: mirror.fromIso ?? null };
-      }
-      const rows = await invoicesWithLinesSinceRows(fromIso);
-      return { rows, from: fromIso };
+      for (const row of mirror?.rows ?? []) if (row?.id) add(row.invoice_items);
+      const listed = (await readSavedList<InvoiceItem>("invoice_items").catch(() => undefined)) ?? [];
+      add(listed);
+      // صفوف المستندات: بنود الاسترجاع بتتعاش جواها، وبنقراها لما القايمة مش موجودة (زي ما بيعمل
+      // `invoicesWithLinesFromDevice`) — عشان ما نحمّلش ١٠ آلاف مستند كل مرة على شاشة البحث.
+      if (uid && listed.length === 0) add(await invoiceItemsFromDocuments(uid).catch(() => []));
+      return [...byInvoice.entries()].map(([id, items]) => ({ id, invoice_items: [...items.values()] }) as unknown as Invoice);
     },
     staleTime: 30_000,
   });
