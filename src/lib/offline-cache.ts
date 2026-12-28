@@ -703,6 +703,39 @@ async function readEntryNamed<T>(name: string): Promise<{ data: T; savedAt: numb
 }
 
 /** Writes these entries, drops those names, and moves the stamp, in one transaction. */
+
+/**
+ * **بنود الفاتورة ما تتمسحش بكتابة صف بلا بنود** (٢٨ ديسمبر ٢٠٢٦، P0: بنود فواتير مينا نزلت من
+ * ٥٤٬٢٩٨ سطر لـ٥٥٠ في ١١ ساعة، وأقدم بند فضل ٢٠٢٦-١٢-١٣ — يعني اللي كان محمّل في الذاكرة بس).
+ *
+ * البنود عايشة **جوّه صف المستند** (`invoice:<id>`) — `readInvoiceDocuments` بتقرا الأسماء دي. وأي
+ * كتابة بتحط صف فيه `invoice_items: []` فوق صف فيه بنود بتمسحها للأبد، والرأس يفضل سليم فمحدش
+ * بياخد باله. ده بيحصل لما شاشة تقرا الفاتورة من مصدر **بلا بنود** (قايمة، ملخص، فتح أوفلاين ناقص)
+ * وتكتبها في المرآة.
+ *
+ * الحارس هنا في **نقطة واحدة** كل كتابة مستند بتعدّي عليها: لو الصف الجديد مالوش بنود واللي على
+ * الجهاز ليه بنود ⇒ بنود الجهاز بتفضل. مفيش مسح، ومفيش تغيير في أي رقم.
+ */
+async function keepStoredLines(
+  db: IDBDatabase,
+  prefix: string,
+  snap: OfflineSnapshot,
+  put: string[],
+): Promise<void> {
+  const docs = put.filter((name) => name.startsWith("invoice:"));
+  if (docs.length === 0) return;
+  for (const name of docs) {
+    const incoming = snap[name]?.data as { invoice_items?: unknown } | undefined;
+    if (!incoming || !Array.isArray(incoming.invoice_items) || incoming.invoice_items.length > 0) continue;
+    const stored = await entryGet(db, prefix + name).catch(() => undefined);
+    const kept = stored?.data as { invoice_items?: unknown } | undefined;
+    if (!kept || !Array.isArray(kept.invoice_items) || kept.invoice_items.length === 0) continue;
+    const entry = snap[name];
+    if (!entry) continue;
+    snap[name] = { ...entry, data: { ...(incoming as object), invoice_items: kept.invoice_items } } as never;
+  }
+}
+
 async function entriesPut(
   db: IDBDatabase,
   prefix: string,
@@ -870,6 +903,7 @@ async function writeEntries(
   if (!put.length && !removeNames.length) return;
   const db = await openDb();
   if (db) {
+    await keepStoredLines(db, entryPrefix(userId), snap, put);
     const ok = await entriesPut(db, entryPrefix(userId), snap, put, removeNames);
     if (!ok) console.warn("offline mirror: the records were not written, the copy stays as it was");
   } else {
