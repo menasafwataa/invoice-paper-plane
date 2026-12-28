@@ -1,4 +1,5 @@
 import { logBoundaryError } from "@/lib/boundary-log";
+import { releaseHeavyQueries } from "@/lib/heavy-cache";
 import { arabicCount } from "@/lib/format";
 import { draftOpenNow, noteLaunchCounts } from "@/lib/launch-log";
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
@@ -410,6 +411,17 @@ function AppLayout() {
   // القاعدة بيمنع القراءة والكتابة، بس الشاشة كانت بتفضل شغالة على نسخة الجهاز وتقول «مفيش بيانات».
   const accountLocked = teamMe?.is_active === false;
   const { pathname } = useLocation();
+  /**
+   * **تفريغ الكاش التقيل بعد كل تنقل** (٣٠ ديسمبر ٢٠٢٦، مينا: «تجميد أثناء التنقل بين الشاشات»).
+   *
+   * بعد ما الشاشة الجديدة ترسم، أي نتيجة تقيلة **مفيش شاشة مفتوحة بتستخدمها** بتتشال من الرام.
+   * الشاشة اللي بترجع بتقراها تاني من قاعدة الجهاز — مقبول ومتوقع. مفيش رقم بيتغيّر: البيانات في
+   * القاعدة زي ما هي، اللي بيتشال نسخة الرام بس.
+   */
+  useEffect(() => {
+    const id = window.setTimeout(() => releaseHeavyQueries(qc), 0);
+    return () => window.clearTimeout(id);
+  }, [pathname, qc]);
   // An account created while the signup trigger was missing has no company row at all, and every
   // screen behind this route assumes one exists. This heals it once, on open, instead of leaving a
   // new user to discover it one refusal at a time.
