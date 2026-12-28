@@ -313,9 +313,20 @@ export async function restoreToDevice(
     if (!ok) continue;
     written.push({ table, rows: merged.length });
     settled(table);
+    /**
+     * **النسخة اللي بالنطاق بتتشال** (٢٨ ديسمبر ٢٠٢٦، مقاس: سند S-16693 على الجهاز ٤٬٠٢١٫٦٣
+     * والملف ٢٬٩٣٧٫٢٧ مع إن القايمة اتكتبت بالملف). القوايم بتتخزن بنسختين: `payments` و
+     * `payments:<النطاق>`، والقراءة بتفضّل اللي بالنطاق — فالنسخة القديمة كانت بتغلب الملف.
+     * بعد كتابة الجدول، النسخة القديمة بتتشال، والقراءة تقع على اللي اتكتب من الملف.
+     */
+    for (const suffix of [cacheScope(userId), activeCompanyId() ?? "none"]) {
+      if (!suffix) continue;
+      await removeOfflineEntry(userId, `${key}:${suffix}`).catch(() => false);
+    }
   }
 
   // بنود الفواتير: الشاشات والتقارير بتقراها من مفتاحها المستقل.
+  let documentsDropped = 0;
   const items = rowsOf("invoice_items");
   if (!items) {
     if ((await onDeviceRows("invoice_items")) > 0) missing.push("invoice_items");
@@ -359,6 +370,23 @@ export async function restoreToDevice(
     if (ok) {
       written.push({ table: "invoice_items", rows: mergedRows.length });
       settled("invoice_items");
+      /**
+       * **صفوف المستندات القديمة تتشال هنا، قبل أي حاجة تانية** (٢٨ ديسمبر ٢٠٢٦، مقاس على باكاب
+       * مينا بعد قفلة ١.٩.٤١٣): القايمة اتكتبت صح بالملف (٥٤٬٢٨٧ سطر، صفر تكرار)، لكن صفوف
+       * المستندات (`invoice:<id>`) كانت لسه القديمة — والشاشة والتصدير بيقروا الرأس من الصف قبل
+       * القايمة، فخمس قيم فضلت قديمة: 79eaa24b ٦٬٢٤٠ بدل ٥٬٧٦٩ · 1efdec3a مدفوع ٠ بدل ٦٬٨٨٧ ·
+       * 8608b18d ٠ بدل ١٬٨٦٠٫٠٢ · c933b2c4 ٠ بدل ١٬٦٨٣ · سند 481bc38d ٤٬٠٢١٫٦٣ بدل ٢٬٩٣٧٫٢٧.
+       * مسحهم بدري = أي قراءة في النص ترجع للقايمة الصح، والقفلة في نص كتابة المستندات ما بتسيبش
+       * قيمة قديمة على الشاشة.
+       */
+      const staleIds = new Set<string>();
+      for (const row of (rowsOf("invoices") ?? []) as Array<Record<string, unknown>>) {
+        const id = String(row["id"] ?? "");
+        if (id) staleIds.add(id);
+      }
+      if (staleIds.size > 0) {
+        documentsDropped = await removeInvoiceDocumentsFor(userId, staleIds).catch(() => 0);
+      }
     }
   }
 
@@ -562,7 +590,6 @@ export async function restoreToDevice(
    * بتفضل بصفها زي ما هو.
    */
   let documentsWritten = 0;
-  let documentsDropped = 0;
   try {
     /**
      * **المستندات دفعات على الطاير** (٢٨ ديسمبر ٢٠٢٦): `buildInvoiceDocuments` كانت بتبني مصفوفة
@@ -585,7 +612,6 @@ export async function restoreToDevice(
       if (id) docIds.add(id);
     }
     if (docIds.size > 0) {
-      documentsDropped = await removeInvoiceDocumentsFor(userId, docIds).catch(() => 0);
       const CHUNK = 200;
       let entries: Record<string, { data: unknown; savedAt: number }> = {};
       let inChunk = 0;
