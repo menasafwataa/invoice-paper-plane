@@ -59,7 +59,8 @@ function harness(state: BackfillState, opts: { chunk?: number; cancelAfter?: num
     },
     chunk: opts.chunk ?? 200,
     yieldToUi: async () => undefined,
-    cancelled: opts.cancelAfter ? () => writes >= (opts.cancelAfter as number) : undefined,
+    // `exactOptionalPropertyTypes`: الخاصية الاختيارية ما تتكتبش بـ`undefined`، تتشال.
+    ...(opts.cancelAfter ? { cancelled: () => writes >= (opts.cancelAfter as number) } : {}),
   };
   return { deps, rows, balances, writes: () => writes, saved: () => saved };
 }
