@@ -17,6 +17,11 @@ const written: Array<{ table: string; rows: number }> = [];
 vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
   const __m = {
     readOfflineEntry: vi.fn(async () => undefined),
+    /**
+     * **`removeOfflineEntry` لازم تكون في الـmock** (٢٨ ديسمبر ٢٠٢٦): `restore-local.ts` بقى بيناديها
+     * (سطر ٣٢٨)، والـmock القديم ما كانش فيها فالاستيراد بيرجع `undefined` والتست يقع.
+     */
+    removeOfflineEntry: vi.fn(async () => undefined),
     writeOfflineEntry: vi.fn(async (_u: string, _n: string, entry: { data: unknown }) => {
       const data = entry.data;
       written.push({ table: _n, rows: Array.isArray(data) ? data.length : 1 });
