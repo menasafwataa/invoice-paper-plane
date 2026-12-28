@@ -779,8 +779,29 @@ async function applyLocalProduct(userId: string, w: { clientId?: string; created
   const payload = (a.payload ?? {}) as Record<string, unknown>;
   const { qty, ...rest } = payload;
   const row: Record<string, unknown> = { ...rest, id, created_at: new Date(w.createdAt).toISOString() };
-  // صنف جديد: الرصيد الافتتاحي رقم مخزّن. رقم مش مفهوم أو مش موجود ⇒ ما بنكتبش رقم مخترع.
-  if (!a.id && Number.isFinite(Number(qty))) row["qty"] = Number(qty);
+  /**
+   * **الكمية ما تتمسحش من الصف** (٢٨ ديسمبر ٢٠٢٦، بوابة على `ae80f79a`: صنف بكمية ٢٠، تعديل
+   * **الاسم بس** ⇒ `hasOwnProperty("qty")` بقى `false`).
+   *
+   * الصف بيتكتب بـ`applyLocalRow` اللي **بيستبدل الصف بالكامل** — فأي كتابة بلا `qty` (تعديل اسم،
+   * تعديل سعر) كانت بتمسح الرصيد. والرصيد هو اللي الحركات بتتحسب عليه، فمسحه = الصنف يرجع صفر.
+   *
+   * القاعدة: الصف الجاي لو معه كمية ⇒ بتتكتب (وده اللي بيخلي حركة الفاتورة تتحرك). لو مش معه ⇒
+   * **الكمية الموجودة بتفضل زي ما هي** بدل ما تتمسح.
+   */
+  const hasQty = qty !== undefined && qty !== null && String(qty).trim() !== "" && Number.isFinite(Number(qty));
+  if (hasQty) {
+    row["qty"] = Number(qty);
+  } else {
+    try {
+      const entry = await readSavedEntryNamed<Array<Record<string, unknown>>>(userId, "products");
+      const rows = Array.isArray(entry?.data) ? entry.data : [];
+      const existing = rows.find((r) => String(r?.["id"] ?? "") === id);
+      if (existing && existing["qty"] !== undefined) row["qty"] = existing["qty"];
+    } catch {
+      // مش قادرين نقرا القايمة: بنكتب الصف بلا كمية بدل ما نخترع رقم.
+    }
+  }
   return applyLocalRow(userId, "products", id, row);
 }
 
