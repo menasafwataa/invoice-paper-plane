@@ -1477,6 +1477,27 @@ function beforeCutoverDocs(docs: Invoice[], cutover: number | null): Invoice[] {
   return docs.filter((inv) => beforeCutover(inv?.created_at, cutover));
 }
 
+/**
+ * **سجل مصدر رقم الكارت** (٢٨ ديسمبر ٢٠٢٦، الوالد: «ما تثقش في سجل مش مكتوب من نفس الدالة اللي
+ * بترسم الرقم»). `balance-source-v1` بيتكتب من `balancesOfParties` (مسار الكشف)، والكارت بيمشي على
+ * `partyBalanceMapOf` — مسارين. السجل ده بيتكتب من **نفس الدالة اللي بتبني خريطة الكارت**، فبقى
+ * يقول الحقيقة: الرقم جاي من القاعدة ولا من المستندات، وكام مفتاح ناقص.
+ */
+function noteBalanceMapSource(
+  input: PartyBalanceSources,
+  source: "db" | "documents",
+  counts: { dbKeys: number; partyKeys: number; uncovered: number },
+): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const uid = String((input as { userId?: string }).userId ?? storedUserId() ?? "");
+    if (!uid) return;
+    localStorage.setItem(`balance-map-v1:${uid}`, JSON.stringify({ at: Date.now(), source, ...counts }));
+  } catch {
+    /* عدّاد تشخيص، مش جزء من الحساب */
+  }
+}
+
 export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView {
   const { server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes } = input;
   /**
@@ -1485,7 +1506,32 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
    * الشرط `queue/writes` فاضي مقصود: صف الطابور لسه مش في القاعدة، فلازم يتغطى بالحساب العادي.
    */
   const db = input.dbBalances;
-  if (db && db.size > 0 && (queue?.length ?? 0) === 0 && (writes?.length ?? 0) === 0) {
+  /**
+   * **القاعدة ما تغطيش كل طرف ⇒ مش مصدر الرقم** (٢٨ ديسمبر ٢٠٢٦، الكارت بيقول ٥٠٠ والكشف ٢٬٣٦٠٫٠٢).
+   *
+   * الخريطة الجاية من القاعدة مفاتيحها `customer:<id>` مبنية **وقت بناء القاعدة**. لو صف الطرف
+   * اتغيّر معرّفه أو اندمج بعد كده (استرجاع/دمج أسماء)، مفتاح المستندات في القاعدة يفضل على المعرّف
+   * القديم، والكارت بيدوّر على `customer:<المعرّف اللي في القايمة>` فما يلاقيش صف ⇒ `displayedBalance`
+   * بيرجّع **الافتتاحي بس**. وده بالحرف اللي شفناه: محمود فؤاد ٥٠٠ (افتتاحي) · احمد فريد ٠ · شنودة
+   * ادور ٠ — كلهم افتتاحي بلا مستندات.
+   *
+   * الشرط: كل صف طرف في القايمة لازم يكون له مفتاح في خريطة القاعدة. أي طرف ناقص ⇒ القاعدة مش
+   * كاملة للحظة دي، والحساب من المستندات (نفس دالة الكشف) لحد ما تُبنى تاني.
+   */
+  const partyKeys = (input.customers ?? []).length + (input.suppliers ?? []).length;
+  const uncovered = db
+    ? [...(input.customers ?? []), ...(input.suppliers ?? [])].filter((p) => {
+        const id = String((p as { id?: string }).id ?? "");
+        if (!id) return false;
+        return !db.has(`customer:${id}`) && !db.has(`supplier:${id}`);
+      }).length
+    : 0;
+  noteBalanceMapSource(input, db && db.size > 0 ? (uncovered === 0 ? "db" : "documents") : "documents", {
+    dbKeys: db?.size ?? 0,
+    partyKeys,
+    uncovered,
+  });
+  if (db && db.size > 0 && uncovered === 0 && (queue?.length ?? 0) === 0 && (writes?.length ?? 0) === 0) {
     const map = new Map(db);
     const serverRows = normalizePartyBalancesRows(server);
     return {
