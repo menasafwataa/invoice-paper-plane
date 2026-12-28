@@ -3128,7 +3128,11 @@ function NewInvoice() {
      * مقفول، وده بيقفل المسار حتى لو حاجة نادت `save` من مكان تاني.
      */
     if (editIncomplete) {
-      toast.error(t("الفاتورة لسه بتتقرا — الحفظ مقفول لحد ما تكتمل"));
+      toast.error(
+        editGate.why === "items"
+          ? t("بنود الفاتورة مش على الجهاز — اضغط «أدخل بنود الفاتورة دي» وأكد، وبعدها احفظ.")
+          : t("الفاتورة لسه بتتقرا — الحفظ مقفول لحد ما تكتمل"),
+      );
       stockTrace("save:return", { line: 3014 });
       return;
     }
@@ -4586,19 +4590,26 @@ function NewInvoice() {
     linesRebuilt,
   });
   const editIncomplete = editGate.blocked;
+  /**
+   * **نص القفل ما يوعدش بحاجة مستحيلة** (٢٨ ديسمبر ٢٠٢٦، بوابة: فاتورة بلا بنود والميرور مش موجود ⇒
+   * البانر بيقول «الحفظ مقفول لحد ما تتقرا كاملة» وده ما هيحصلش أبدًا، والزرار مقفول، فمفيش طريق).
+   * لما البنود مش موجودة أصلًا، النص بيقول الحقيقة ويوجّه للزرار اللي بيفتح الحفظ.
+   */
   const editIncompleteText = editGate.why === "loading"
     ? t("الفاتورة لسه بتتحمّل من الجهاز")
     : editMissingParty
     ? (isPurchase
         ? t("المورد مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة")
         : t("العميل مش محمّل على الجهاز — الحفظ مقفول لحد ما الفاتورة تتقرا كاملة"))
-    : t("بنود الفاتورة مش محمّلة على الجهاز — الحفظ مقفول لحد ما تتقرا كاملة");
+    : t("بنود الفاتورة دي مش على الجهاز أصلًا — اكتبها من زرار «أدخل بنود الفاتورة دي» تحت، وبعد ما تأكد الحفظ بيفتح");
 
   return (
     <div className="nv pb-44">
       {editIncomplete && (
         <p className="mx-3 mt-2 rounded-xl border border-destructive/40 bg-destructive/10 p-2.5 text-xs font-semibold text-destructive-deep">
-          {t("لسه بنقرا الفاتورة — {why}. الحفظ مقفول لحد ما تكتمل، عشان ما يتمسحش أي بيانات.", { why: editIncompleteText })}
+          {editGate.why === "items"
+            ? editIncompleteText
+            : t("لسه بنقرا الفاتورة — {why}. الحفظ مقفول لحد ما تكتمل، عشان ما يتمسحش أي بيانات.", { why: editIncompleteText })}
         </p>
       )}
       {linesUnknown && !rebuildConfirmed && (

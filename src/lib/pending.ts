@@ -590,7 +590,12 @@ export function applyPendingStock(
    */
   const movements = [
     ...pending
-      .filter((inv) => (inv.invoice as { stock_applied?: boolean } | null | undefined)?.stock_applied !== true)
+      /**
+       * **الصف اللي مالوش `invoice` ما يعدّيش** (٢٨ ديسمبر ٢٠٢٦، بوابة: شاشة التعديل والقايمة بتوقعوا).
+       * التعبير القديم `(inv.invoice)?.stock_applied !== true` بيرجع `true` لما `inv.invoice` مش
+       * موجود، فالصف بيعدّي لـ`invoiceStockMovements(undefined)` وتقع على `invoice_type`.
+       */
+      .filter((inv) => inv.invoice && (inv.invoice as { stock_applied?: boolean } | null | undefined)?.stock_applied !== true)
       .flatMap((inv) => invoiceStockMovements(inv.invoice, inv.invoice_items ?? [])),
     ...reversals,
   ];

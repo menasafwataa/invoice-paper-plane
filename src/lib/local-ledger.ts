@@ -35,13 +35,19 @@ const key = (warehouse: string, product: string) => `${warehouse}:${product}`;
 
 /** The stock an invoice moved, signed the way the server signs it. */
 export function invoiceStockMovements(
-  invoice: { invoice_type: InvoiceType; warehouse_id?: string | null },
-  items: InvoiceItem[],
+  invoice: { invoice_type: InvoiceType; warehouse_id?: string | null } | null | undefined,
+  items: InvoiceItem[] | null | undefined,
 ): StockMovement[] {
+  /**
+   * **دالة حركة ما تسقّطش الشاشة** (٢٨ ديسمبر ٢٠٢٦، بوابة: `Cannot read properties of undefined
+   * (reading 'invoice_type')` في شاشة التعديل وقايمة الفواتير). الدالة بتتنداه من أكتر من مسار،
+   * وصف ناقص من الطابور مش سبب كافٍ إن شاشة تبيض.
+   */
+  if (!invoice || !invoice.invoice_type) return [];
   const sign = stockSign(invoice.invoice_type);
   const warehouseId = invoice.warehouse_id ?? null;
-  return items
-    .filter((it) => !!it.product_id)
+  return (Array.isArray(items) ? items : [])
+    .filter((it) => !!it?.product_id)
     .map((it) => ({
       productId: it.product_id as string,
       warehouseId,

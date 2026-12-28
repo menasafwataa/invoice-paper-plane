@@ -1069,6 +1069,17 @@ export async function writeOfflineEntryVerified(
   const wroteId = (entry.data as { id?: string } | null)?.id;
   const backId = (back.data as { id?: string } | null)?.id;
   if (wroteId && backId !== wroteId) return false;
+  /**
+   * **التحقق بيقارن عدد البنود كمان** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد بعد تفكيك البرنامج المرجعي:
+   * «التحقق بعد الكتابة = القراءة من القاعدة على طول»). قبل كده كان بيقارن `id` و`savedAt` بس —
+   * ومستند بصفر بنود بيعدّي، وده بالظبط اللي خلّى فواتير تتحفظ «ناجحة» بلا بنود.
+   */
+  const wroteLines = (entry.data as { invoice_items?: unknown } | null | undefined)?.invoice_items;
+  if (Array.isArray(wroteLines)) {
+    const backLines = (back.data as { invoice_items?: unknown } | null | undefined)?.invoice_items;
+    const backCount = Array.isArray(backLines) ? backLines.length : 0;
+    if (backCount < wroteLines.length) return false;
+  }
   return Number(back.savedAt) === Number(entry.savedAt);
 }
 
