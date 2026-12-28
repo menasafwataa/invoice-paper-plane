@@ -31,3 +31,42 @@ export function unionInvoiceLines(
   }
   return out;
 }
+
+/**
+ * **فهرس بنود المستندات، مبني مرة وبعدين بيتقرا** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد: «قراءة واحدة مخزّنة،
+ * مش قراءة ١٠ آلاف مستند على كل بحث»).
+ *
+ * بحث الأصناف كان بيقرا بنود المستندات بس لما قايمة `invoice_items` فاضية — فبنود الفواتير المحلية
+ * ما كانتش بتظهر فيه. تشغيل القراءة على كل بحث معناه ١٠٬٨٣٢ مستند في كل مرة، فالحل: الفهرس ده
+ * بيتبني **مرة واحدة** من كاش المستندات (`readInvoiceDocuments` مخزّن أصلًا)، وبيتبني تاني بس لما
+ * الكتابة تبطّل الكاش (`forgetInvoiceDocuments` بينادي `bumpDocLinesGeneration`).
+ */
+let docLinesGeneration = 0;
+let docLinesCache: { uid: string; generation: number; byInvoice: Map<string, InvoiceItem[]> } | null = null;
+
+/** بيتنادى من `forgetInvoiceDocuments` — أي حفظ/تعديل/مسح يخلي الفهرس يتبني تاني. */
+export function bumpDocLinesGeneration(): void {
+  docLinesGeneration += 1;
+}
+
+export function docLinesByInvoice(
+  uid: string,
+  docs: Array<{ id?: string | null; invoice_items?: InvoiceItem[] | null }>,
+): Map<string, InvoiceItem[]> {
+  if (docLinesCache && docLinesCache.uid === uid && docLinesCache.generation === docLinesGeneration) {
+    return docLinesCache.byInvoice;
+  }
+  const byInvoice = new Map<string, InvoiceItem[]>();
+  for (const doc of docs ?? []) {
+    const id = doc && typeof doc.id === "string" ? doc.id : "";
+    if (!id) continue;
+    const lines = Array.isArray(doc?.invoice_items) ? doc!.invoice_items! : [];
+    if (lines.length === 0) continue;
+    byInvoice.set(
+      id,
+      lines.filter((line) => !!line && typeof line === "object").map((line) => ((line as { invoice_id?: string }).invoice_id ? line : ({ ...line, invoice_id: id } as InvoiceItem))),
+    );
+  }
+  docLinesCache = { uid, generation: docLinesGeneration, byInvoice };
+  return byInvoice;
+}

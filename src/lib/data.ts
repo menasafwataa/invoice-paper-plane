@@ -69,7 +69,7 @@ import { lineTotal } from "./line-total";
 import { allowsOnDevice } from "./permission-gate";
 import { t } from "./i18n";
 import type {
-import { unionInvoiceLines } from "./invoice-lines-union";
+import { docLinesByInvoice, unionInvoiceLines } from "./invoice-lines-union";
   ActivityEntry,
   Advance,
   AppNotification,
@@ -2531,7 +2531,18 @@ export const itemSearchLinesQuery = () =>
       add(listed);
       // صفوف المستندات: بنود الاسترجاع بتتعاش جواها، وبنقراها لما القايمة مش موجودة (زي ما بيعمل
       // `invoicesWithLinesFromDevice`) — عشان ما نحمّلش ١٠ آلاف مستند كل مرة على شاشة البحث.
-      if (uid && listed.length === 0) add(await invoiceItemsFromDocuments(uid).catch(() => []));
+      /**
+       * **بنود المستندات بتتضاف دايمًا من فهرس مخزّن** (٢٨ ديسمبر ٢٠٢٦): قبل كده كانت بتتقرا بس لما
+       * القايمة فاضية، فبنود الفواتير المحلية (اللي في المستندات بس) ما كانتش بتظهر في البحث.
+       * القراءة بتحصل مرة واحدة، والفهرس بيتبني تاني بعد أي حفظ.
+       */
+      if (uid) {
+        const docs = await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]);
+        for (const [id, lines] of docLinesByInvoice(uid, docs)) {
+          if (byInvoice.has(id)) continue;
+          byInvoice.set(id, new Map(lines.map((line) => [String((line as { id?: unknown }).id ?? JSON.stringify(line)), line as InvoiceItem])));
+        }
+      }
       return [...byInvoice.entries()].map(([id, items]) => ({ id, invoice_items: [...items.values()] }) as unknown as Invoice);
     },
     staleTime: 30_000,

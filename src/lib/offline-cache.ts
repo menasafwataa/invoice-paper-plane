@@ -10,6 +10,7 @@ import { openTraceEnabled, traceNow, traceOpen, traceSince } from "./open-trace"
 import { noteDbDelete, noteDbWrite } from "./db-write-through";
 import { noteMirrorEvent } from "./mirror-log";
 import { buildInfo } from "./build-info";
+import { bumpDocLinesGeneration } from "./invoice-lines-union";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -597,6 +598,8 @@ export async function readInvoiceDocuments<T = unknown>(userId: string): Promise
 /** بطّل كاش المستندات — بيتنادى من الكتابة (حفظ/تعديل) ومن أي مسح للتخزين. */
 export function forgetInvoiceDocuments(): void {
   invoiceDocsCache = null;
+  // فهرس بنود المستندات (بحث الأصناف) بيتبني من الكاش ده، فلازم يتبني تاني بعد أي كتابة.
+  bumpDocLinesGeneration();
 }
 
 export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix: string): Promise<T[]> {
