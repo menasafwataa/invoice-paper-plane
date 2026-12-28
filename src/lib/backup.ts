@@ -7,7 +7,7 @@ import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
 import { NETWORK_WORDS, isOnline } from "@/lib/offline-errors";
 import { currentUserId as sessionUserId } from "@/lib/session";
-import { invoiceItemsFromDocuments, lastUserId, readLinesMirror, readOfflineEntry, readOfflineEntryAnyName, writeOfflineEntryAnyName, writeOfflineEntryOnly } from "@/lib/offline-cache";
+import { invoiceItemsFromDocuments, lastUserId, readInvoiceDocsFor, readLinesMirror, readOfflineEntry, readOfflineEntryAnyName, writeOfflineEntryAnyName, writeOfflineEntryOnly } from "@/lib/offline-cache";
 import { settingsEntryName } from "@/lib/offline-names";
 import { parseQueue, readQueue } from "@/lib/offline-queue";
 import { readWrites, type QueuedWrite } from "@/lib/write-queue";
@@ -458,6 +458,35 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
         invoice_id: (it["invoice_id"] as string | undefined) ?? (inv["id"] as string | undefined),
       })),
     );
+    /**
+     * **إنقاذ بنود الفاتورة اللي مستندها في نطاق تاني — جوّه مسار التصدير نفسه** (٢٨ ديسمبر ٢٠٢٦،
+     * بوابة: ٨ فواتير محلية بصفر بنود والملف بنفس البايتات). الإصلاح الأول كان في
+     * `fillInvoiceItemsMirror`، وهي **مش بتتنادى في الوضع المحلي** (`warmup.ts:196` بترجع قبلها) ولا
+     * من `buildBackup` خالص — فالملف ما كانش بيتغيّر.
+     *
+     * القاعدة: أي فاتورة في القايمة ما ساهمتش ببند في `flat`، بنقرا مستندها بمفتاحه من أي نطاق
+     * وبناخد بنوده. العدد صغير (الفواتير بلا بنود بس) ⇒ حفنة قراءات.
+     */
+    const coveredInvoices = new Set(flat.map((row) => String(row["invoice_id"] ?? "")).filter(Boolean));
+    const orphans = fromInvoices
+      .map((inv) => String(inv["id"] ?? ""))
+      .filter((id) => id && !coveredInvoices.has(id))
+      .slice(0, 2000);
+    /**
+     * **قراءة من أي نطاق، مش من النطاق الحالي** (٢٨ ديسمبر ٢٠٢٦): المفاتيح على الجهاز
+     * `ocache-v2:u:<user>:<scope>|invoice:<uuid>`، و`readOfflineEntry("invoice:<id>")` بتبني المفتاح
+     * من النطاق النشط — ولو اختلف، القراءة فاضية. المسح هنا لكل نطاقات المستخدم مرة واحدة،
+     * والمعرّفات المطلوبة بس.
+     */
+    const docsById = orphans.length > 0 ? await readInvoiceDocsFor(uid ?? "", new Set(orphans)).catch(() => new Map()) : new Map();
+    for (const id of orphans) {
+      const doc = docsById.get(id) as { invoice_items?: Array<Record<string, unknown>> } | undefined;
+      const lines = Array.isArray(doc?.invoice_items) ? doc!.invoice_items! : [];
+      for (const line of lines) {
+        if (!line || typeof line !== "object") continue;
+        flat.push({ ...line, invoice_id: (line["invoice_id"] as string | undefined) ?? id });
+      }
+    }
     const all = await readOfflineEntry<unknown>("invoice_items", uid);
     const merged = mergeRows("invoice_items", Array.isArray(all) ? all : undefined, uid);
     /**
@@ -1279,6 +1308,36 @@ async function withPageDeadline<T extends { abortSignal?: (s: AbortSignal) => T 
  *
  * بترجّع `true` لما الطابور مش مقروء: الملف بيتعلّم ناقص، والشاشة بتقول كده بدل ما تعلن نجاح.
  */
+/**
+ * **شكل الطابور على الجهاز، مفتاح مفتاح** (٢٨ ديسمبر ٢٠٢٦): بيعدّ الصفوف الخام في كل مفتاح
+ * (`oqueue-v2:<user>:*` · `oqueue-v1:<user>` · `owrites-v1:<user>`) وعدد اللي `parseQueue` بيقبلها.
+ * الاتنين مطلوبين: مفتاح فيه صفوف خام و`parsed: 0` معناه صفوف على شكل تاني — وده عيب في حد ذاته.
+ */
+export function queueKeyCounts(uid: string | null | undefined): Record<string, { raw: number; parsed: number }> {
+  const out: Record<string, { raw: number; parsed: number }> = {};
+  if (!uid || typeof localStorage === "undefined") return out;
+  const prefixes = [`oqueue-v2:${uid}:`, `oqueue-v1:${uid}`, `owrites-v1:${uid}`];
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || !prefixes.some((pre) => key === pre || key.startsWith(pre))) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      let rawCount = 0;
+      try {
+        const list = JSON.parse(raw) as unknown;
+        rawCount = Array.isArray(list) ? list.length : 0;
+      } catch {
+        rawCount = 0;
+      }
+      out[key] = { raw: rawCount, parsed: parseQueue(raw).length };
+    }
+  } catch {
+    // تخزين مش قابل للّف: اللي اتقرا بيتكتب، والباقي بيتقال في `missing`.
+  }
+  return out;
+}
+
 async function attachPending(backup: Record<string, unknown>): Promise<boolean> {
   try {
     // من الجهاز بس: `lastUserId` بيسأل Supabase لما التخزين فاضي، ونسخة الجهاز ممنوع تنادي الشبكة.
@@ -1296,32 +1355,15 @@ async function attachPending(backup: Record<string, unknown>): Promise<boolean> 
      * صف فعليًا والعدّاد قال ٠). `parseQueue` بيرمي أي صف مش `{localId, invoice, items}` — وده نفسه
      * العيب اللي بيسقّط الشاشات — فالعدّاد لازم يقول الاتنين: كام صف في المفتاح، وكام واحد مقبول.
      */
-    const extra: Record<string, { raw: number; parsed: number }> = {};
-    if (uid && typeof localStorage !== "undefined") {
-      try {
-        // الطابور (`oqueue`) والكتابات المعلّقة (`owrites`) — الاتنين بيتصدّروا، والعدّاد للاتنين.
-        const prefixes = [`oqueue-v2:${uid}:`, `oqueue-v1:${uid}`, `owrites-v1:${uid}`];
-        const seen = new Set(queued.map((q) => q.localId));
-        for (let i = 0; i < localStorage.length; i += 1) {
-          const key = localStorage.key(i);
-          if (!key || !prefixes.some((pre) => key === pre || key.startsWith(pre))) continue;
-          const raw = localStorage.getItem(key);
-          if (!raw) continue;
-          let rawCount = 0;
-          try {
-            const list = JSON.parse(raw) as unknown;
-            rawCount = Array.isArray(list) ? list.length : 0;
-          } catch {
-            rawCount = 0;
-          }
-          const rows = parseQueue(raw);
-          const fresh = rows.filter((q) => !seen.has(q.localId));
-          for (const q of fresh) seen.add(q.localId);
-          if (fresh.length > 0) queued.push(...fresh);
-          extra[key] = { raw: rawCount, parsed: rows.length };
-        }
-      } catch {
-        // التخزين مش قابل للّف: المفتاح الأساسي اتقرا فوق، والملف بيمشي.
+    const extra = queueKeyCounts(uid);
+    {
+      const seen = new Set(queued.map((q) => q.localId));
+      for (const key of Object.keys(extra)) {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const fresh = parseQueue(raw).filter((q) => !seen.has(q.localId));
+        for (const q of fresh) seen.add(q.localId);
+        if (fresh.length > 0) queued.push(...fresh);
       }
     }
     if (queued.length || pendingWrites.length) {
@@ -1356,6 +1398,67 @@ export function withoutReconcileMovements(tables: Record<string, unknown>): Reco
   return { ...tables, stock_movements: rows.filter((r) => (r as { kind?: string } | null)?.kind !== "invoice") };
 }
 
+/**
+ * **الملف بيتكتب على الماشي، مش نص واحد ٥٥ ميجا** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد).
+ *
+ * القياس على نسخة مينا: `invoices` ١٠٬٨٣٢ صف = 32.2 ميجا، و`invoice_items` ٥٤٬٢٨٧ = 24.2 ميجا،
+ * والمجموع 55.8 ميجا. الطريقة القديمة كانت بتبني **نص واحد** بالحجم ده، وبعدها تضغطه — يعني نص
+ * ٥٦ ميجا + نسخته في الذاكرة (~١١٢ ميجا قفزة) قبل أول بايت يتكتب. على تليفون ده إما بطء شديد أو
+ * `Out of memory`.
+ *
+ * هنا: كل جدول بيتحوّل شرايح (٢٥٠ صف)، وكل شريحة بتتبعت للمضغّط على طول، والمضغّط بيطلع بايتات
+ * لـ`parts`. الذاكرة القصوى = أكبر شريحة، مش الملف كله. والنتيجة نفس صيغة JSON بالحرف، فالملفات
+ * القديمة والجديدة بتتقرا بنفس الكود.
+ */
+async function gzipJsonStream(backup: Record<string, unknown>): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  const stream = new CompressionStream("gzip");
+  const writer = stream.writable.getWriter();
+  const pump = (async () => {
+    const reader = stream.readable.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) parts.push(value as Uint8Array);
+    }
+  })();
+  const put = async (text: string) => {
+    await writer.write(new TextEncoder().encode(text));
+  };
+  await put("{");
+  let firstKey = true;
+  for (const [key, value] of Object.entries(backup)) {
+    if (!firstKey) await put(",");
+    firstKey = false;
+    await put(`${JSON.stringify(key)}:`);
+    if (Array.isArray(value) && value.length > STREAM_SLICE) {
+      await put("[");
+      for (let i = 0; i < value.length; i += STREAM_SLICE) {
+        if (i > 0) await put(",");
+        await put(JSON.stringify(value.slice(i, i + STREAM_SLICE)).slice(1, -1));
+      }
+      await put("]");
+    } else {
+      await put(JSON.stringify(value) ?? "null");
+    }
+  }
+  await put("}");
+  await writer.close();
+  await pump;
+  let total = 0;
+  for (const part of parts) total += part.byteLength;
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.byteLength;
+  }
+  return out;
+}
+
+/** عدد الصفوف في الشريحة الواحدة وقت التصدير. ٢٥٠ صف من الفواتير ≈ ٧٤٠ كيلو نص. */
+const STREAM_SLICE = 250;
+
 export async function backupFile(onProgress?: (p: BackupProgress) => void): Promise<BackupResult> {
   const backup = await buildBackup(onProgress);
   const meta = backup["_meta"] as
@@ -1363,7 +1466,12 @@ export async function backupFile(onProgress?: (p: BackupProgress) => void): Prom
     | undefined;
   const device = meta?.device ?? [];
   const missing = meta?.missing ?? [];
-  const bytes = await gzip(JSON.stringify(backup));
+  /**
+   * **البثّ المقسّم رجع** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة بعد الرجوع عنه): التصدير ما خلصش في ٧٣ ولا
+   * ٩٥ ثانية على الراس اللي شاله، وبالبثّ خلّص في **٢٫٢ و٢٫٧ ثانية**. و«شاشة /backup فاضية» كان
+   * سيرفر ستاتيك قديم ماسك البورت (٢٨ ملف 404)، مش الكود. فالرجوع كان غلط واتصلح.
+   */
+  const bytes = await gzipJsonStream(backup);
   const pendingUnread = meta?.pending_unread === true;
   const complete = meta?.complete ?? (device.length === 0 && missing.length === 0 && !pendingUnread);
   const file = new File([bytes as unknown as BlobPart], backupName(new Date(), !complete), {
@@ -1381,6 +1489,54 @@ export async function backupFile(onProgress?: (p: BackupProgress) => void): Prom
  * has never downloaded is named in `missing` — the file is then marked short and the screen says so
  * instead of handing him a copy that looks complete.
  */
+/**
+ * **بنود الفواتير اللي لسه في الطابور** (٢٨ ديسمبر ٢٠٢٦، بوابة: ١٦ فاتورة محلية بلا بنود في الملف).
+ *
+ * الفواتير المحلية (`L-CS-167xx` · `L-CR-167xx`) بنودها في **صف الطابور** (`q.items`)، ومستندها
+ * (`invoice:<id>`) ممكن يكون في نطاق تاني أو لسه ما اتكتبش. التصدير كان بيبني `invoice_items` من
+ * صفوف المستندات بس، فبنود الـ١٦ فاتورة دي تطلع صفر والباقي (١٠٬٤٥٦) عادي.
+ *
+ * الدالة دي بتاخد صفوف الطابور وترجّع بنودها بصيغة صفوف `invoice_items`، مربوطة بمعرّف الفاتورة.
+ */
+export function invoiceItemsFromQueue(
+  queue: Array<{ localId?: string; kind?: string; invoice?: { id?: string | null } | null; items?: unknown[] | null }>,
+): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  for (const q of queue) {
+    if (!q || q.kind === "update") continue;
+    const invoiceId = String(q.invoice?.id ?? q.localId ?? "");
+    const items = Array.isArray(q.items) ? q.items : [];
+    for (const line of items) {
+      if (!line || typeof line !== "object") continue;
+      const row = line as Record<string, unknown>;
+      out.push(row["invoice_id"] ? row : { ...row, invoice_id: invoiceId });
+    }
+  }
+  return out;
+}
+
+/**
+ * **تغطية بنود النسخة — من نفس مصدر التصدير** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد: «مصدر واحد للبنود
+ * بيُستخدم في التصدير وفي عدّاد التغطية»).
+ *
+ * الشاشة كانت بتعدّ من `linesOnDevice` (مرآة التقارير) والتغطية من علامة `localStorage`، والتصدير
+ * من `deviceRows` — تلاتة مصادر برقم واحد مطلوب. الدالة دي بتعدّ من **نفس** `deviceRows` اللي الملف
+ * بيتبني منها (وما بتحسبش شيئًا من عندها)، فالرقم على الشاشة = الرقم في الملف.
+ */
+export async function invoiceLinesCoverage(
+  uid?: string | null,
+): Promise<{ invoices: number; covered: number; rows: number }> {
+  try {
+    const invoices = ((await deviceRows("invoices")) ?? []) as Array<{ id?: unknown }>;
+    const lines = ((await deviceRows("invoice_items")) ?? []) as Array<{ invoice_id?: unknown }>;
+    const ids = invoices.map((row) => String(row?.id ?? "")).filter(Boolean);
+    const withLines = new Set(lines.map((row) => String(row?.invoice_id ?? "")).filter(Boolean));
+    return { invoices: ids.length, covered: ids.filter((id) => withLines.has(id)).length, rows: lines.length };
+  } catch {
+    return { invoices: 0, covered: 0, rows: 0 };
+  }
+}
+
 /** تغطية البنود على الجهاز من العلامة المحلية — بلا أي سؤال للسيرفر. */
 export function readItemsCoverage(uid: string | null | undefined): { expected: number; rows: number; complete: boolean } {
   if (!uid || typeof localStorage === "undefined") return { expected: 0, rows: 0, complete: false };
@@ -1436,13 +1592,69 @@ export async function fillInvoiceItemsMirror(
      * المرآة، والمرآة الأكبر بتفضل زي ما هي.
      */
     const fromDocs = await invoiceItemsFromDocuments(uid).catch(() => []);
+    /**
+     * **وبنود الطابور كمان** (٢٨ ديسمبر ٢٠٢٦، بوابة: ١٦ فاتورة محلية بلا بنود في الملف). الفاتورة
+     * المحلية بنودها في صف الطابور، ومستندها ممكن يكون في نطاق تاني — فمن غير السطر ده الملف يطلع
+     * ناقص ١٦ فاتورة كاملة وهو بيقول «كاملة».
+     */
+    const fromQueue = invoiceItemsFromQueue(readQueue(uid) as never);
     const existing = await readOfflineEntry<unknown[]>("invoice_items", uid).catch(() => undefined);
     const base = Array.isArray(existing) ? existing : [];
     const have = new Set(base.map((row) => String((row as { id?: unknown })?.id ?? "")).filter(Boolean));
-    const added = fromDocs.filter((row) => {
+    const added = [...fromDocs, ...fromQueue].filter((row) => {
       const id = String((row as { id?: unknown })?.id ?? "");
-      return id && !have.has(id);
+      // بند بلا معرّف: المفتاح بيبقى الفاتورة + الكمية + السعر، عشان ما يتكررش بين المستند والطابور.
+      const key =
+        id ||
+        `${String((row as { invoice_id?: unknown }).invoice_id ?? "")}|${String((row as { product_id?: unknown }).product_id ?? "")}|${String((row as { qty?: unknown }).qty ?? "")}|${String((row as { price?: unknown }).price ?? "")}`;
+      if (!key || have.has(key)) return false;
+      have.add(key);
+      return true;
     });
+    /**
+     * **الفاتورة اللي مستندها في نطاق تاني** (٢٨ ديسمبر ٢٠٢٦، بوابة: ٨ فواتير محلية —
+     * `L-CS-16727` · `16730` · `16731` · `16732` · `16734` · `16735` · `16737` · `L-CR-16729` —
+     * مستندها على الجهاز فيه بند، والملف طالع بصفر). السبب: `invoiceItemsFromDocuments` بتقرا نطاق
+     * الكاش الحالي، وبترجع لبقية النطاقات **بس لما القراءة الأولى تطلع فاضية** — وهنا مش فاضية
+     * (١٠٬٤٥٦ مستند)، فمستندات النطاق التاني ما بتتقريش.
+     *
+     * الحل: بعد الدمج، اللي لسه بلا بنود بنقرا مستنده **بمفتاحه** من أي نطاق (`readOfflineEntryAnyName`).
+     * العدد صغير (الفواتير بلا بنود بس)، فالتكلفة حفنة قراءات مش مسح كامل.
+     */
+    const withLines = new Set([...base, ...added].map((row) => String((row as { invoice_id?: unknown }).invoice_id ?? "")).filter(Boolean));
+    const listed = (await readOfflineEntry<Array<{ id?: string | null }>>("invoices", uid).catch(() => undefined)) ?? [];
+    const missing = listed
+      .map((row) => String((row as { id?: unknown })?.id ?? ""))
+      .filter((id) => id && !withLines.has(id))
+      .slice(0, 500);
+    const rescued: Array<Record<string, unknown>> = [];
+    for (const id of missing) {
+      const doc = (await readOfflineEntryAnyName<{ invoice_items?: unknown[] }>(`invoice:${id}`, uid).catch(
+        () => undefined,
+      )) as { invoice_items?: unknown[] } | undefined;
+      const lines = Array.isArray(doc?.invoice_items) ? doc!.invoice_items! : [];
+      for (const line of lines) {
+        if (!line || typeof line !== "object") continue;
+        const row = line as Record<string, unknown>;
+        rescued.push(row["invoice_id"] ? row : { ...row, invoice_id: id });
+      }
+    }
+    if (rescued.length > 0) {
+      const seenKeys = new Set(
+        [...base, ...added].map((row) =>
+          String((row as { id?: unknown })?.id ?? "") ||
+          `${String((row as { invoice_id?: unknown }).invoice_id ?? "")}|${String((row as { product_id?: unknown }).product_id ?? "")}|${String((row as { qty?: unknown }).qty ?? "")}|${String((row as { price?: unknown }).price ?? "")}`,
+        ),
+      );
+      for (const row of rescued) {
+        const key =
+          String(row["id"] ?? "") ||
+          `${String(row["invoice_id"] ?? "")}|${String(row["product_id"] ?? "")}|${String(row["qty"] ?? "")}|${String(row["price"] ?? "")}`;
+        if (!key || seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        added.push(row);
+      }
+    }
     if (added.length > 0) {
       await writeOfflineEntryOnly(uid, "invoice_items", {
         data: [...base, ...added],

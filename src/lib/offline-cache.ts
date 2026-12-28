@@ -10,6 +10,7 @@ import { openTraceEnabled, traceNow, traceOpen, traceSince } from "./open-trace"
 import { noteDbDelete, noteDbWrite } from "./db-write-through";
 import { noteMirrorEvent } from "./mirror-log";
 import { buildInfo } from "./build-info";
+import { bumpDocLinesGeneration } from "./invoice-lines-union";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -597,6 +598,49 @@ export async function readInvoiceDocuments<T = unknown>(userId: string): Promise
 /** بطّل كاش المستندات — بيتنادى من الكتابة (حفظ/تعديل) ومن أي مسح للتخزين. */
 export function forgetInvoiceDocuments(): void {
   invoiceDocsCache = null;
+  // فهرس بنود المستندات (بحث الأصناف) بيتبني من الكاش ده، فلازم يتبني تاني بعد أي كتابة.
+  bumpDocLinesGeneration();
+}
+
+/**
+ * **مستندات فواتير بعينها، من أي نطاق** (٢٨ ديسمبر ٢٠٢٦، بوابة: ٨ فواتير محلية مستندها على الجهاز
+ * بمفتاح `ocache-v2:u:<user>:<scope>|invoice:<uuid>`، والتصدير بيطلع بصفر بنود).
+ *
+ * `readOfflineEntry("invoice:<id>")` بتبني المفتاح من **نطاق الكاش الحالي**؛ ولو النطاق وقت التصدير
+ * مختلف عن اللي الصفوف اتكتبت بيه، القراءة بترجع فاضي — وده اللي كان بيحصل. هنا بنمسح **كل** نطاقات
+ * المستخدم مرة واحدة، وبنجمع اللي معرّفه في `ids` بس.
+ */
+export async function readInvoiceDocsFor(
+  userId: string,
+  ids: ReadonlySet<string>,
+): Promise<Map<string, Record<string, unknown>>> {
+  const out = new Map<string, Record<string, unknown>>();
+  if (!userId || ids.size === 0) return out;
+  const db = await openDb().catch(() => null);
+  if (!db) return out;
+  const base = `ocache-v2:u:${userId}:`;
+  const end = `${base}\uffff`;
+  let after: string | null = null;
+  for (let guard = 0; guard < 5000; guard += 1) {
+    const range = after ? IDBKeyRange.bound(after, end, true, false) : IDBKeyRange.bound(base, end, false, false);
+    const batch = await readEntryBatch(db, range, "doc-by-id");
+    if (!batch || batch.values.length === 0) break;
+    for (let i = 0; i < batch.keys.length; i += 1) {
+      const key = String(batch.keys[i]);
+      const at = key.lastIndexOf("|invoice:");
+      if (at < 0) continue;
+      const id = key.slice(at + "|invoice:".length);
+      if (!ids.has(id) || out.has(id)) continue;
+      const entry = batch.values[i] as OfflineEntry | undefined;
+      if (entry?.data !== undefined) out.set(id, entry.data as Record<string, unknown>);
+    }
+    if (out.size === ids.size) break;
+    const lastKey = batch.keys[batch.keys.length - 1];
+    if (lastKey === undefined || batch.values.length < READ_BATCH_ROWS) break;
+    after = String(lastKey);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+  return out;
 }
 
 export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix: string): Promise<T[]> {

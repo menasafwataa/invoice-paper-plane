@@ -68,6 +68,7 @@ import { formatMoney, invoiceNo, moneyWithCurrency, round2 } from "./format";
 import { lineTotal } from "./line-total";
 import { allowsOnDevice } from "./permission-gate";
 import { t } from "./i18n";
+import { docLinesByInvoice, unionInvoiceLines } from "./invoice-lines-union";
 import type {
   ActivityEntry,
   Advance,
@@ -2441,7 +2442,11 @@ async function invoicesWithLinesFromDevice(fromIso: string | null): Promise<Invo
    */
   const have = new Set((headers ?? []).map((h) => h.id));
   const extra = docs.filter((d) => d && d.id && !have.has(d.id));
-  if (extra.length === 0) return attached;
+  /**
+   * **مفيش رجوع بدري هنا** (٢٨ ديسمبر ٢٠٢٦، بوابة: ١٦ فاتورة محلية بلا بنود في التصدير). كان بيرجع
+   * لما كل المستندات موجودة في الرؤوس — والبنود اللي في المستندات بس (الفواتير المحلية) ما كانتش
+   * بتوصل أبدًا. دلوقتي بنكمّل للبنود، والاتحاد في `unionInvoiceLines`.
+   */
   // البنود: قايمة `invoice_items` الأول، وبعدها بنود صف المستند نفسه، وبعدها بنود المستندات لما
   // القايمة تبقى فاضية (زي ما كانت) — من غير ما نعدّ نفس السطر مرتين.
   const listLines = (items ?? []) as InvoiceItem[];
@@ -2453,8 +2458,16 @@ async function invoicesWithLinesFromDevice(fromIso: string | null): Promise<Invo
       inline.push((it as { invoice_id?: string }).invoice_id ? it : ({ ...it, invoice_id: d.id } as InvoiceItem));
     }
   }
-  const docLines = listLines.length > 0 ? [] : ((await invoiceItemsFromDocuments(uid).catch(() => [] as InvoiceItem[])) as InvoiceItem[]);
-  return attachLinesToInvoices([...(headers ?? []), ...extra], [...listLines, ...inline, ...docLines], fromIso);
+  /**
+   * **بنود المستندات بتتضاف دايمًا، مش بس لما القايمة فاضية** (٢٨ ديسمبر ٢٠٢٦): القايمة فيها
+   * ٥٤٬٢٨٧ سطر، فبنود المستندات كانت بتتخطى خالص، والفاتورة اللي بنودها في المستند بس (المحلية)
+   * تطلع بلا بنود. الاتحاد بالمعرّف، والقايمة الأولوية.
+   */
+  return attachLinesToInvoices(
+    [...(headers ?? []), ...extra],
+    unionInvoiceLines([...listLines, ...inline], docs as Array<{ id?: string | null; invoice_items?: InvoiceItem[] | null }>),
+    fromIso,
+  );
 }
 
 export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
@@ -2518,7 +2531,18 @@ export const itemSearchLinesQuery = () =>
       add(listed);
       // صفوف المستندات: بنود الاسترجاع بتتعاش جواها، وبنقراها لما القايمة مش موجودة (زي ما بيعمل
       // `invoicesWithLinesFromDevice`) — عشان ما نحمّلش ١٠ آلاف مستند كل مرة على شاشة البحث.
-      if (uid && listed.length === 0) add(await invoiceItemsFromDocuments(uid).catch(() => []));
+      /**
+       * **بنود المستندات بتتضاف دايمًا من فهرس مخزّن** (٢٨ ديسمبر ٢٠٢٦): قبل كده كانت بتتقرا بس لما
+       * القايمة فاضية، فبنود الفواتير المحلية (اللي في المستندات بس) ما كانتش بتظهر في البحث.
+       * القراءة بتحصل مرة واحدة، والفهرس بيتبني تاني بعد أي حفظ.
+       */
+      if (uid) {
+        const docs = await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]);
+        for (const [id, lines] of docLinesByInvoice(uid, docs)) {
+          if (byInvoice.has(id)) continue;
+          byInvoice.set(id, new Map(lines.map((line) => [String((line as { id?: unknown }).id ?? JSON.stringify(line)), line as InvoiceItem])));
+        }
+      }
       return [...byInvoice.entries()].map(([id, items]) => ({ id, invoice_items: [...items.values()] }) as unknown as Invoice);
     },
     staleTime: 30_000,

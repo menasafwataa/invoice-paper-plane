@@ -9,6 +9,7 @@ import {
   backupFile,
   deviceBackupFile,
   readItemsCoverage,
+  invoiceLinesCoverage,
   repBackupFile,
   repOmittedCount,
   type BackupProgress,
@@ -40,7 +41,7 @@ import {
 } from "@/lib/backup";
 import { backupNumbers } from "@/lib/backup-numbers";
 import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
-import { linesOnDevice, syncInvoiceLines, type LinesProgress } from "@/lib/lines-sync";
+import { syncInvoiceLines, type LinesProgress } from "@/lib/lines-sync";
 import { LINES_BEFORE_BACKUP_MS, withinDeadline } from "@/lib/lines-deadline";
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
 import { shareOrDownloadFile } from "@/lib/share";
@@ -416,9 +417,14 @@ function BackupPageBody() {
       let total = 0;
       let covered = 0;
       try {
-        const invoices = (await readOfflineEntry<unknown[]>("invoices").catch(() => undefined)) ?? [];
-        total = invoices.length;
-        covered = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
+        /**
+         * **العدّاد من نفس مصدر الملف** (٢٨ ديسمبر ٢٠٢٦): كان `linesOnDevice` (مرآة التقارير)،
+         * والملف بيتبني من `deviceRows`. الرقم بقى واحد من الاتنين، ومصدره `invoiceLinesCoverage`
+         * اللي بتقرا نفس اللي الملف بيقراه — فمفيش «١٠٤٥٦ من ١٠٨٣٧» والملف شايل غير كده.
+         */
+        const cov = await invoiceLinesCoverage(user?.id).catch(() => ({ invoices: 0, covered: 0, rows: 0 }));
+        total = cov.invoices;
+        covered = cov.covered;
       } catch {
         /* القياس فشل: منمنعش النسخة عشان قراءة ناقصة */
       }
@@ -464,7 +470,8 @@ function BackupPageBody() {
           setLineProgress(null);
         }
         await measureLines();
-        const after = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
+        // نفس المصدر: العدّاد بعد المحاولة من الملف نفسه، مش من مرآة تانية.
+        const after = (await invoiceLinesCoverage(user?.id).catch(() => ({ invoices: 0, covered: 0, rows: 0 }))).covered;
         setLinesNote(
           after < total
             ? timedOut
@@ -472,10 +479,14 @@ function BackupPageBody() {
                   "التنزيل ما خلصش في ٥ ثواني ({covered} من {total} فاتورة) — النسخة هتطلع بالبنود اللي على الجهاز، والتنزيل بيكمّل في الخلفية.",
                   { covered: String(after), total: String(total) },
                 )
-              : t("البنود لسه بتتنزل ({covered} من {total} فاتورة) — النسخة هتطلع بالتحذير. جرّب تصدّر تاني بعد شوية.", {
-                  covered: String(after),
-                  total: String(total),
-                })
+              : t(
+                  "النسخة فيها {covered} فاتورة من {total} ببنود على الجهاز — الباقي ({missing}) فواتير مستوردة من البرنامج القديم ملهاش بنود من الأصل، مفيش حاجة بتتنزّل.",
+                  {
+                    covered: String(after),
+                    total: String(total),
+                    missing: String(Math.max(0, total - after)),
+                  },
+                )
             : null,
         );
       }
@@ -658,9 +669,10 @@ function BackupPageBody() {
     let total = 0;
     let covered = 0;
     try {
-      const invoices = (await readOfflineEntry<unknown[]>("invoices").catch(() => undefined)) ?? [];
-      total = invoices.length;
-      covered = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
+      // نفس مصدر الملف (٢٨ ديسمبر ٢٠٢٦): العدّاد اللي على الشاشة واللي في الملف رقم واحد.
+      const cov = await invoiceLinesCoverage(user?.id).catch(() => ({ invoices: 0, covered: 0, rows: 0 }));
+      total = cov.invoices;
+      covered = cov.covered;
     } catch {
       /* the numbers stay zero, and the screen still offers the download */
     }
