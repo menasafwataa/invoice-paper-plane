@@ -478,6 +478,12 @@ function Home() {
    * نفس دالة القايمة (`displayedBalance` على `partyBalanceMapOf`) — والسجل ده بيخلّي «نفس الرقم»
    * يتقاس: البوابة تقارن `home` بـ`parties` في `numbers-trace-v1`.
    */
+  /**
+   * **`balancesLive` بتتعرّف قبل الـeffect اللي بيقراها** (٢٨ ديسمبر ٢٠٢٦، بوابة `tsc`:
+   * `TS2448 Block-scoped variable 'balancesLive' used before its declaration`). الـeffect كان
+   * فوق تعريفها، و`tsc` رفضها — يعني ده كان خطأ نوع حقيقي مش تحذير.
+   */
+  const balancesLive = balMap !== null;
   useEffect(() => {
     const uid = storedUserId();
     if (!uid) return;
@@ -497,7 +503,6 @@ function Home() {
   const snapshot = useMemo(() => readHomeSnapshot(), []);
   // القاعدة بترجّع الأرقام مباشرة ⇒ الرقم حي من أول لحظة (والقايمة الكاملة مش محمّلة أصلًا).
   const salesLive = !!dbSales.data || allInvoices.length > 0 || invoicesStepDone;
-  const balancesLive = balMap !== null;
   const shownToday = salesLive ? today : (snapshot?.day ?? today);
   const shownMonth = salesLive ? month : (snapshot?.month ?? month);
   /**
