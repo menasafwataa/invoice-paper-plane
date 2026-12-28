@@ -6,6 +6,17 @@ set -euo pipefail
 # Everything below is written from the repository root; the build itself moves into android/.
 REPO_ROOT="$PWD"
 
+# **بناء من فرع = بناء للاختبار، وما ينشرش** (٣٠ ديسمبر ٢٠٢٦). كل خطوات النشر في آخر السكربت
+# (الـrelease + gh-pages + version.json) كانت بتشتغل على أي رفعة، فأي بناء من فرع كان هينشر نسخة
+# ما اتجرّبتش على جهاز. دلوقتي الفرع بيدخل dry run تلقائيًا: الـAPK بيطلع كـartifact بس، ومفيش نشر
+# ومفيش لمس لعدّاد النسخ. **النشر من `main` بس.**
+BUILD_BRANCH="${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)}"
+if [ "$BUILD_BRANCH" != "main" ]; then
+  BUILD_DRY_RUN=1
+  SKIP_WEB_VERSION_CHECK="${SKIP_WEB_VERSION_CHECK:-1}"
+  echo "::notice::building from '$BUILD_BRANCH': dry run — the APK is a workflow artifact only, nothing is published"
+fi
+
 # **قاعدة مسار الصفحة** (٢٧ ديسمبر ٢٠٢٦): الصفحة اتولدت بمسارات من جذر الدومين فبقت بيضا.
 # الفحص نفسه في ملف واحد بيتستخدم هنا وفي التست.
 # shellcheck source=/dev/null
