@@ -1555,6 +1555,50 @@ export async function fillInvoiceItemsMirror(
       have.add(key);
       return true;
     });
+    /**
+     * **الفاتورة اللي مستندها في نطاق تاني** (٢٨ ديسمبر ٢٠٢٦، بوابة: ٨ فواتير محلية —
+     * `L-CS-16727` · `16730` · `16731` · `16732` · `16734` · `16735` · `16737` · `L-CR-16729` —
+     * مستندها على الجهاز فيه بند، والملف طالع بصفر). السبب: `invoiceItemsFromDocuments` بتقرا نطاق
+     * الكاش الحالي، وبترجع لبقية النطاقات **بس لما القراءة الأولى تطلع فاضية** — وهنا مش فاضية
+     * (١٠٬٤٥٦ مستند)، فمستندات النطاق التاني ما بتتقريش.
+     *
+     * الحل: بعد الدمج، اللي لسه بلا بنود بنقرا مستنده **بمفتاحه** من أي نطاق (`readOfflineEntryAnyName`).
+     * العدد صغير (الفواتير بلا بنود بس)، فالتكلفة حفنة قراءات مش مسح كامل.
+     */
+    const withLines = new Set([...base, ...added].map((row) => String((row as { invoice_id?: unknown }).invoice_id ?? "")).filter(Boolean));
+    const listed = (await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined)) ?? [];
+    const missing = listed
+      .map((row) => String((row as { id?: unknown })?.id ?? ""))
+      .filter((id) => id && !withLines.has(id))
+      .slice(0, 500);
+    const rescued: Array<Record<string, unknown>> = [];
+    for (const id of missing) {
+      const doc = (await readOfflineEntryAnyName<Invoice>(`invoice:${id}`, uid).catch(() => undefined)) as
+        | { invoice_items?: unknown[] }
+        | undefined;
+      const lines = Array.isArray(doc?.invoice_items) ? doc!.invoice_items! : [];
+      for (const line of lines) {
+        if (!line || typeof line !== "object") continue;
+        const row = line as Record<string, unknown>;
+        rescued.push(row["invoice_id"] ? row : { ...row, invoice_id: id });
+      }
+    }
+    if (rescued.length > 0) {
+      const seenKeys = new Set(
+        [...base, ...added].map((row) =>
+          String((row as { id?: unknown })?.id ?? "") ||
+          `${String((row as { invoice_id?: unknown }).invoice_id ?? "")}|${String((row as { product_id?: unknown }).product_id ?? "")}|${String((row as { qty?: unknown }).qty ?? "")}|${String((row as { price?: unknown }).price ?? "")}`,
+        ),
+      );
+      for (const row of rescued) {
+        const key =
+          String(row["id"] ?? "") ||
+          `${String(row["invoice_id"] ?? "")}|${String(row["product_id"] ?? "")}|${String(row["qty"] ?? "")}|${String(row["price"] ?? "")}`;
+        if (!key || seenKeys.has(key)) continue;
+        seenKeys.add(key);
+        added.push(row);
+      }
+    }
     if (added.length > 0) {
       await writeOfflineEntryOnly(uid, "invoice_items", {
         data: [...base, ...added],

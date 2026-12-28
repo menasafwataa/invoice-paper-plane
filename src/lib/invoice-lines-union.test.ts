@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { InvoiceItem } from "./types";
 
 /**
  * **اتحاد البنود: القايمة والمستندات** (٢٨ ديسمبر ٢٠٢٦، بوابة: ١٦ فاتورة محلية بلا بنود في التصدير).
@@ -9,7 +10,7 @@ import { describe, expect, it } from "vitest";
 describe("اتحاد بنود الفواتير", () => {
   it("سطور القايمة بتفضل، وسطور المستند بتتضاف للفاتورة اللي مش في القايمة", async () => {
     const { unionInvoiceLines } = await import("./invoice-lines-union");
-    const list = [{ id: "s1", invoice_id: "S-1", qty: 2, price: 100 }] as never[];
+    const list = [{ id: "s1", invoice_id: "S-1", qty: 2, price: 100 }] as unknown as InvoiceItem[];
     const docs = [
       { id: "S-1", invoice_items: [{ id: "s1", invoice_id: "S-1", qty: 2, price: 100 }] },
       { id: "L-16719", invoice_items: [{ id: "l1", qty: 1, price: 530 }] },
@@ -23,14 +24,19 @@ describe("اتحاد بنود الفواتير", () => {
   it("نفس السطر في القايمة والمستند ما بيتكررش", async () => {
     const { unionInvoiceLines } = await import("./invoice-lines-union");
     const out = unionInvoiceLines(
-      [{ id: "x", invoice_id: "A" }] as never[],
-      [{ id: "A", invoice_items: [{ id: "x" }] }],
+      [{ id: "x", invoice_id: "A" }] as unknown as InvoiceItem[],
+      [{ id: "A", invoice_items: [{ id: "x" }] as unknown as InvoiceItem[] }],
     );
     expect(out).toHaveLength(1);
   });
 
   it("مستند بلا بنود ما بيضيفش حاجة", async () => {
     const { unionInvoiceLines } = await import("./invoice-lines-union");
-    expect(unionInvoiceLines([], [{ id: "A", invoice_items: [] }, { id: "B", invoice_items: null }])).toEqual([]);
+    expect(
+      unionInvoiceLines([], [
+        { id: "A", invoice_items: [] },
+        { id: "B", invoice_items: null },
+      ]),
+    ).toEqual([]);
   });
 });
