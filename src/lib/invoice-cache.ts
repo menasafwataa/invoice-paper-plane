@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { indexForgetInvoice, indexRememberInvoice } from "./party-index";
 import type { Invoice, InvoiceItem, Payment, Product, ProductStock } from "./types";
-import { markOfflineStale, markListLive, readOfflineEntry, writeOfflineEntry, writeOfflineEntryVerified } from "./offline-cache";
+import { markOfflineStale, markListLive, readOfflineEntry, readSavedEntryNamed, writeOfflineEntry, writeOfflineEntryVerified } from "./offline-cache";
 import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { readWrites, writeOrQueue } from "./write-queue";
@@ -82,6 +82,15 @@ export function rememberInvoice(qc: QueryClient, invoice: Invoice): void {
  * الحساب هنا **بنفس الدالة** اللي بتحسب الفاتورة المعلّقة (`invoiceStockMovements` + `productDeltas`)
  * — مفيش حساب تاني بالتوازي. وأول قراءة من السيرفر بتستبدل القايمة كلها، فمافيش جمع مزدوج.
  */
+/** سلسلة كتابة الحركات: كل حركة بتستنى اللي قبلها، فمفيش قراءة-تعديل-كتابة متزامنة. */
+let pendingStockWrite: Promise<void> = Promise.resolve();
+
+/** نفس الحركة، وبترجّع وعد الكتابة — اللي بينادي بيقدر يعرف امتى الحركة ثبتت فعلًا. */
+export function applyInvoiceStockToDeviceAsync(qc: QueryClient, invoice: Invoice, items: InvoiceItem[]): Promise<void> {
+  applyInvoiceStockToDevice(qc, invoice, items);
+  return pendingStockWrite;
+}
+
 export function applyInvoiceStockToDevice(qc: QueryClient, invoice: Invoice, items: InvoiceItem[]): void {
   /**
    * **نقطة قياس على المسار** (٢٨ ديسمبر ٢٠٢٦، طلب الوالد: «قيس، متخمّنش»). الفاتورة بتتحفظ والمخزون
@@ -233,24 +242,41 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
         const base = Number.isFinite(current) ? current : 0;
         queueOnly.push({ id, qty: Math.round((base + change) * 1000) / 1000, before: base, payload: queued as Record<string, unknown> });
       }
-      void (async () => {
-        try {
-          if (batch.size > 0) {
-            const { rememberLocalProductQtys } = await import("./local-products");
-            await rememberLocalProductQtys(uid, batch).catch(() => undefined);
-          }
-          // بالتسلسل: نفس سبب التجميع — كل كتابة بتقرا اللي قبلها.
-          for (const item of queueOnly) {
+      /**
+       * **الكتابة المجمّعة بتتحقق بعدها** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: ٨ أصناف اتكتبوا، وبعد
+       * إعادة تحميل واحد رجع **صفر**). `rememberLocalProductQtys` بترمي **الدفعة كلها** لو صنف واحد
+       * مش في قايمة الجهاز، وبترجع من غير ما تقول مين اللي ما اتكتبش. فبعد الدفعة بنقرا القايمة
+       * تاني، وأي صنف لسه على كميته القديمة بيتكتب **لوحده** بالتسلسل.
+       */
+      const writeAll = async (): Promise<void> => {
+        if (batch.size > 0) {
+          const { rememberLocalProductQtys } = await import("./local-products");
+          await rememberLocalProductQtys(uid, batch).catch(() => undefined);
+          const after = await readSavedEntryNamed<Product[]>(uid, "products").catch(() => undefined);
+          const rowsNow = Array.isArray(after?.data) ? (after!.data as Product[]) : [];
+          const now = new Map(rowsNow.map((p) => [String(p.id), Number((p as { qty?: unknown }).qty)] as const));
+          for (const [id, want] of batch) {
+            const got = now.get(id);
+            if (Number.isFinite(got) && Math.abs(Number(got) - want) < 0.001) continue;
+            const row = byId.get(id);
+            if (!row) continue;
+            const { id: _id, created_at: _created, ...payload } = row as unknown as Record<string, unknown> & { id: string; created_at?: string };
             await writeOrQueue({
               op: "product",
-              args: { id: item.id, payload: { ...item.payload, qty: item.qty } as never, qtyBefore: item.before },
+              args: { id, payload: { ...payload, qty: want } as never, qtyBefore: Number.isFinite(Number(got)) ? Number(got) : 0 },
             }).catch(() => undefined);
           }
-          stockTrace("apply:written", { batched: batch.size, queued: queueOnly.length });
-        } catch {
-          // الكتابة فشلت: الحركة في الكاش، والمخزون بيتحسب من المستندات كمان. مفيش رقم بيتغيّر في السكوت.
         }
-      })();
+        // بالتسلسل: نفس سبب التجميع — كل كتابة بتقرا اللي قبلها.
+        for (const item of queueOnly) {
+          await writeOrQueue({
+            op: "product",
+            args: { id: item.id, payload: { ...item.payload, qty: item.qty } as never, qtyBefore: item.before },
+          }).catch(() => undefined);
+        }
+        stockTrace("apply:written", { batched: batch.size, queued: queueOnly.length });
+      };
+      pendingStockWrite = pendingStockWrite.then(writeAll, writeAll);
     }
   }
   // ونفس الحركة على صفوف المخزن اللي الشاشة بتعرضها، لو كانت محمّلة.

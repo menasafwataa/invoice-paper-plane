@@ -31,7 +31,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
 import { readWrites } from "@/lib/write-queue";
 import { storedUserId } from "@/lib/auth-session";
-import { stockTrace } from "@/lib/stock-trace";
+import { stockApplyBegin, stockApplyDone, stockTrace } from "@/lib/stock-trace";
 import { markPrinted } from "@/lib/number-changes";
 import {
   priceListPricesForQuery,
@@ -53,7 +53,7 @@ import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
 import { logBoundaryError } from "@/lib/boundary-log";
-import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyPurchaseCostToDevice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
+import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyInvoiceStockToDeviceAsync, applyPurchaseCostToDevice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
   clearInvoiceDraft,
   newInvoiceDraftKey,
@@ -3357,14 +3357,31 @@ function NewInvoice() {
        * مسار السيرفر — مصدر واحد للحركة، ومفيش فرع تالت يفلت منها.
        */
       const applyStockForQueuedSave = (localId: string, queuedInvoice: unknown): void => {
-        try {
-          const row = queuedInvoice as Invoice | null;
-          if (!row) return;
-          applyInvoiceStockToDevice(qc, { ...row, id: localId, invoice_items: savedItems } as unknown as Invoice, savedItems);
-          stockTrace("save:stock-applied", { localId, lines: savedItems.length });
-        } catch (stockError) {
-          stockTrace("save:stock-failed", { localId, message: String((stockError as { message?: string })?.message ?? stockError) });
-        }
+        void (async () => {
+          try {
+            const row = queuedInvoice as Invoice | null;
+            if (!row) return;
+            /**
+             * **مرة واحدة بالظبط لكل فاتورة** (٢٨ ديسمبر ٢٠٢٦): النداء موجود في فرعين للطابور،
+             * والاتنين بيتنادوا في نفس الحفظ — من غير الحماية دي الحركة بتتطبق مرتين (٤ بدل ٢) أو
+             * ولا مرة. المفتاح هو معرّف الفاتورة، والتسجيل بعد نجاح الكتابة.
+             */
+            if (!stockApplyBegin(localId)) {
+              stockTrace("apply:skipped", { localId, already: true });
+              return;
+            }
+            await applyInvoiceStockToDeviceAsync(
+              qc,
+              { ...row, id: localId, invoice_items: savedItems } as unknown as Invoice,
+              savedItems,
+            );
+            stockApplyDone(localId, true);
+            stockTrace("save:stock-applied", { localId, lines: savedItems.length });
+          } catch (stockError) {
+            stockApplyDone(localId, false);
+            stockTrace("save:stock-failed", { localId, message: String((stockError as { message?: string })?.message ?? stockError) });
+          }
+        })();
       };
       /**
        * **الرأس ما بيتحفظش بلا بنود** (٢٧ ديسمبر ٢٠٢٦، مينا: «مش عاوز الكلام ده يحصل تاني»).
