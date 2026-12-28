@@ -2943,6 +2943,7 @@ function NewInvoice() {
   }, [saving]);
 
   const saveInner = async () => {
+    stockTrace("save:enter", { editing: !!editing });
     // **`save:enter` قبل أي شرط** (٢٥ ديسمبر ٢٠٢٦): التتبع كان بيتسجل بعد الحفظ بس، فمش عارفين
     // إذا كان مسار الحفظ وصل هنا أصلًا وبأي `order`. المدخل ده بيجاوب السؤال ده من أول سطر.
     orderTrace("save:enter", { order: order ?? null, editing: !!editing, hasOrderRow: !!orderRows });
@@ -2967,6 +2968,7 @@ function NewInvoice() {
      */
     if (saveGate.current.pending) {
       await saveGate.current.open();
+      stockTrace("save:return", { line: 2970 });
       return;
     }
     const itemsAtSave = flushAllItemWrites();
@@ -3011,6 +3013,7 @@ function NewInvoice() {
      */
     if (editIncomplete) {
       toast.error(t("الفاتورة لسه بتتقرا — الحفظ مقفول لحد ما تكتمل"));
+      stockTrace("save:return", { line: 3014 });
       return;
     }
     /**
@@ -3025,6 +3028,7 @@ function NewInvoice() {
     });
     if (cashGate) {
       toast.error(t(cashGate));
+      stockTrace("save:return", { line: 3028 });
       return;
     }
     savedOk.current = false;
@@ -3033,6 +3037,7 @@ function NewInvoice() {
     let editedParts: ReturnType<typeof partsAfterPaidChange>;
     if (items.length === 0) {
       toast.error(t("ضيف صنف واحد على الأقل"));
+      stockTrace("save:return", { line: 3036 });
       return;
     }
     // A standalone purchase return has no original invoice to take a price from, so a line whose
@@ -3042,6 +3047,7 @@ function NewInvoice() {
       const missing = firstLineMissingPrice(items);
       if (missing) {
         toast.error(t("الصنف {name} مالوش سعر — اكتب السعر", { name: missing }));
+        stockTrace("save:return", { line: 3045 });
         return;
       }
     }
@@ -3062,6 +3068,7 @@ function NewInvoice() {
             ? t("اختار «شراء بدون مورد»، أو اكتب اسم المورد")
             : t("اختار «بيع سريع بدون عميل»، أو اكتب اسم العميل"),
         );
+        stockTrace("save:return", { line: 3065 });
         return;
       }
       if (who.kind === "missing") {
@@ -3079,6 +3086,7 @@ function NewInvoice() {
         if (!add) {
           // ما ترجعش من غير رسالة: صفحة ساكنة من غير توست معناها «اتحفظت» في دماغ المستخدم.
           toast.warning(t("الفاتورة ما اتحفظتش — الاسم مش في القايمة ومحدش اتضاف"));
+          stockTrace("save:return", { line: 3082 });
           return;
         }
         /**
@@ -3106,6 +3114,7 @@ function NewInvoice() {
         if (!foundId) {
           // ما نكملش بمعرّف مخترع: الفاتورة تتكتب بحساب غلط أسوأ من إنها ما تتكتبش.
           toast.error(isPurchase ? t("المورد اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة") : t("العميل اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة"));
+          stockTrace("save:return", { line: 3109 });
           return;
         }
         savePartyId = foundId;
@@ -3117,6 +3126,7 @@ function NewInvoice() {
     }
     if (!discountPct && discount > subtotal) {
       toast.error(t("الخصم أكبر من إجمالي الفاتورة"));
+      stockTrace("save:return", { line: 3120 });
       return;
     }
     // Changing نقدي/آجل rewrites the paid amount, so a paid figure already above the total would be
@@ -3132,10 +3142,12 @@ function NewInvoice() {
       toast.error(
         t("المدفوع أكبر من إجمالي الفاتورة — اقفل المدفوع الأول وبعدين غيّر النوع"),
       );
+      stockTrace("save:return", { line: 3135 });
       return;
     }
     if (items.some((it) => !(it.qty > 0))) {
       toast.error(t("الكمية لازم تكون أكبر من صفر"));
+      stockTrace("save:return", { line: 3139 });
       return;
     }
     // A free line the promotion added by itself is not a price he forgot to type: asking about it
@@ -3144,6 +3156,7 @@ function NewInvoice() {
       if (!(await askConfirm({ message: t("فيه صنف سعره صفر. تحفظ الفاتورة كده؟"), confirmLabel: t("احفظ"), cancelLabel: t("رجوع") }))) {
         // **ما اتحفظش — وقولها** (١٩ ديسمبر ٢٠٢٦): الرجوع الصامت بيخلّي المستخدم فاكر إنه حفظ.
         toast.error(t("ما اتحفظش — فيه صنف سعره صفر"));
+        stockTrace("save:return", { line: 3147 });
         return;
       }
     }
@@ -3200,6 +3213,7 @@ function NewInvoice() {
         }))
       ) {
         toast.error(t("ما اتحفظش — الكمية أكبر من المتوفر في المخزون"));
+        stockTrace("save:return", { line: 3203 });
         return;
       }
     }
@@ -3210,6 +3224,7 @@ function NewInvoice() {
           "مرتجع بدون الفاتورة الأصلية يحتاج المالك أو المدير — ابدأ المرتجع من شاشة الفاتورة الأصلية",
         ),
       );
+      stockTrace("save:return", { line: 3213 });
       return;
     }
     let queuedUid: string | null = null;
@@ -3236,6 +3251,7 @@ function NewInvoice() {
           }))
         ) {
           toast.error(isPurchase ? t("ما اتحفظش — رصيد المورد مش معروف على الجهاز") : t("ما اتحفظش — رصيد العميل مش معروف على الجهاز"));
+          stockTrace("save:return", { line: 3239 });
           return;
         }
       } else if (limit > 0) {
@@ -3253,6 +3269,7 @@ function NewInvoice() {
             }))
           ) {
             toast.error(t("ما اتحفظش — الفاتورة هتعدّي حد الائتمان"));
+            stockTrace("save:return", { line: 3256 });
             return;
           }
           creditOverride = { name: selected.name, projected, limit };
@@ -3295,6 +3312,7 @@ function NewInvoice() {
               : t("تم حفظ عرض السعر"),
         );
         navigate({ to: "/quotations" });
+        stockTrace("save:return", { line: 3298 });
         return;
       }
       // The cost every line goes out with, frozen now. The server snapshots the item's card cost when
@@ -3337,6 +3355,7 @@ function NewInvoice() {
       if (savedItems.length === 0 && Number(total) > 0) {
         toast.error(t("الفاتورة ما اتحفظتش — الأصناف مش جاهزة"));
         setSaving(false);
+        stockTrace("save:return", { line: 3340 });
         return;
       }
       const methodLabel =
@@ -3596,6 +3615,7 @@ function NewInvoice() {
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id } });
           window.dispatchEvent(new Event("oqueue-flush"));
+          stockTrace("save:return", { line: 3599 });
           return;
         }
       }
@@ -3608,6 +3628,7 @@ function NewInvoice() {
           if (!parked.stored) {
             toast.error(t("ذاكرة الجهاز اتملأت — ارفع الحركات المعلّقة الأول، وبعدها احفظ الفاتورة."));
             setSaving(false);
+            stockTrace("save:return", { line: 3611 });
             return;
           }
           // **الصف بيتطبّق على قاعدة الجهاز هنا، مش في ترحيل مؤجّل** (٢٥ ديسمبر ٢٠٢٦): العدادات
@@ -3620,6 +3641,7 @@ function NewInvoice() {
           finalizeOrderSave(parked.localId, "offline");
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
+          stockTrace("save:return", { line: 3623 });
           return;
         }
       }
@@ -3641,6 +3663,7 @@ function NewInvoice() {
           if (!parked.stored) {
             toast.error(t("ذاكرة الجهاز اتملأت — ارفع الحركات المعلّقة الأول، وبعدها احفظ الفاتورة."));
             setSaving(false);
+            stockTrace("save:return", { line: 3644 });
             return;
           }
           // The sale is on the device: that IS the save. The screen closes now and the send goes out
@@ -3669,6 +3692,7 @@ function NewInvoice() {
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
           window.dispatchEvent(new Event("oqueue-flush"));
+          stockTrace("save:return", { line: 3672 });
           return;
         }
       }
@@ -3689,6 +3713,7 @@ function NewInvoice() {
         }
         toast.success(t("اتحفظ تعديل الرأس على الجهاز — البنود زي ما هي"));
         navigate({ to: "/invoice/$id", params: { id: editing.id } });
+        stockTrace("save:return", { line: 3692 });
         return;
       }
       /**
@@ -3723,6 +3748,7 @@ function NewInvoice() {
         inv = { ...(queuedRow.invoice as Invoice), id: queuedRow.localId };
       }
       orderTrace("save:written", { order, editing, invoiceId: inv.id });
+      stockTrace("save:written", { invoiceId: inv.id, fromQueueFallback, editing: !!editing });
       /**
        * **السيرفر بيعيد حساب الإجمالي** (`save_invoice`): بنقرا اللي كتبه ونقارنه باللي بعتناه.
        * الفرق ما بيتصلحش — بيتقال: توست هنا، وسطر في سجل النشاط، والفحص بيقرا السطر ده.
@@ -3836,6 +3862,7 @@ function NewInvoice() {
       try {
       // **نقطة قياس**: وصلنا للبلوك اللي فيه تطبيق المخزون ولا لأ (سجل مقروء من التخزين).
       stockTrace("save:stock-block", { invoiceId: inv.id, fromQueueFallback, editing: !!editing, lines: savedLines.length });
+      stockTrace("save:lines", { ids: savedLines.slice(0, 8).map((it) => String((it as { product_id?: string | null }).product_id ?? "")), qty: savedLines.slice(0, 8).map((it) => Number(it.qty) || 0) });
       /**
        * **الفاتورة اللي رجعت للطابور بتتكتب على الجهاز كمان** (٢٨ ديسمبر ٢٠٢٦، بوابة على
        * `87fc728c`: بعد فاتورة شراء ٨ أصناف، `invoices` لسه ١٠٬٨٣١ و`invoice:<id>` زاد واحد — يعني
@@ -4044,10 +4071,12 @@ function NewInvoice() {
         // مفيش كتابة ومفيش طابور: التعديل ده مبني على نسخة قديمة، وتنفيذه بيمسح شغل الجهاز التاني.
         // مفيش «جرّب تاني» — اللي ينفع هو النسخة الجديدة.
         setStaleId(editing?.id ?? null);
+        stockTrace("save:return", { line: 4047 });
         return;
       }
       if (e instanceof KindSwitchError) {
         toast.error(t("مش قادر أغيّر نوع الفاتورة (نقدي/آجل) — الفاتورة زي ما هي. جرّب تاني."));
+        stockTrace("save:return", { line: 4051 });
         return;
       }
       // A save that fails while the phone still thinks it is online is not thrown away: it waits on
@@ -4058,6 +4087,7 @@ function NewInvoice() {
         toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وهتتبعت لوحدها أول ما الاتصال يثبت"));
         beforeLeaveSaved();
         navigate({ to: "/invoices" });
+        stockTrace("save:return", { line: 4061 });
         return;
       }
       // An edit that got no answer (not a refusal) waits on the device and is sent by itself. The
@@ -4076,6 +4106,7 @@ function NewInvoice() {
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id }, replace: true });
           window.dispatchEvent(new Event("oqueue-flush"));
+          stockTrace("save:return", { line: 4079 });
           return;
         }
       }
@@ -4116,6 +4147,7 @@ function NewInvoice() {
     const releaseNow = saveGate.current.resume();
     if (!pendingSave.current) {
       releaseNow?.();
+      stockTrace("save:return", { line: 4119 });
       return;
     }
     pendingSave.current = false;

@@ -922,7 +922,23 @@ async function namesAllowedToShrink(
        */
       const cap = FIRST_PAINT_ROWS[String(name).split(":")[0] ?? ""] ?? FIRST_PAINT_ROWS[String(name)];
       const storedRows = Array.isArray(before?.data) ? (before!.data as Array<Record<string, unknown>>) : null;
-      if (!opts?.allowShrink && storedRows && cap !== undefined && next.length === cap) {
+      /**
+       * **أي كتابة ناقصة صف بلا إذن = ضمّ، مش رفض** (٢٨ ديسمبر ٢٠٢٦، كونسول البوابة في الاتجاه
+       * التاني: `rows=10831 stored=10832` ⇒ `refused — 10831 < 10832`، والصف الجديد ما بيثبتش).
+       *
+       * الحارس كان بيرفض أي قايمة أقصر، والرفض بيسيب المخزّن على حاله — فالصف الجديد يضيع. لكن
+       * الشاشة اللي بتبعت قايمة أقصر مش «بتحذف»: الحذف الصريح بيبعت `allowShrink` (وبيتسجل
+       * `allowed-shrink`). اللي بيوصل هنا قايمة من كاش أول رسم (٥٠٠) أو كاش أقدم من صف اتحفظ.
+       * القاعدة: **ضمّ بالمعرّف** — الجاي يكسب لمعرّفه، والباقي من المخزّن، والجديد في الأول. مفيش
+       * صف بيتشال من غير `allowShrink`.
+       */
+      /**
+       * الضمّ بيتفعّل في الحالتين اللي شفناهم بس: قايمة **بسقف أول رسم** (٥٠٠)، أو كتابة **ناقصة صف
+       * واحد** (كاش أقدم من صف اتحفظ للتوّ). أي تقليص أكبر من كده يفضل **مرفوض** زي ما كان — لأنه
+       * ممكن يكون حذف حقيقي، والحذف لازم يعدّي بـ`allowShrink` صريح.
+       */
+      const oneBehind = next.length === onDevice - 1;
+      if (!opts?.allowShrink && storedRows && (cap !== undefined && next.length === cap ? true : oneBehind)) {
         const incoming = next as Array<Record<string, unknown>>;
         const incomingById = new Map<string, Record<string, unknown>>();
         for (const row of incoming) {
