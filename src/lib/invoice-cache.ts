@@ -225,17 +225,23 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
           .map((w) => [String(w.args.id ?? w.clientId ?? ""), w.args.payload] as const)
           .filter(([id]) => !!id),
       );
+      /**
+       * **الرقم الجديد بيتقفل مرة واحدة، من `applied`** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: ٣ أصناف × ٢
+       * طلعت **٤** في التخزين — والنداء مرة واحدة، فالتضاعف من الحساب نفسه).
+       *
+       * السبب: `qc.setQueriesData` فوق **حدّث الكاش خلاص** (0 ← 2)، وبعدها الحلقة كانت بتقرا
+       * `row.qty` من نفس الكاش وتحسب `qty + change` تاني ⇒ 2 + 2 = **4**. الحركة بتتحسب مرة واحدة
+       * في `applied` (اللي هو أصلاً `base + change`)، والكتابة بتاخد الرقم ده **بالتعيين** مش
+       * بالإضافة.
+       *
+       * والصنف اللي مش في الكاش (بيتعمل من بنود الفاتورة نفسها): بياخد كميته من صف الطابور + الحركة
+       * مرة واحدة.
+       */
       const batch = new Map<string, number>();
       const queueOnly: Array<{ id: string; qty: number; before: number; payload: Record<string, unknown> }> = [];
+      for (const [id, qty] of applied) batch.set(id, qty);
       for (const [id, change] of delta) {
-        const row = byId.get(id);
-        if (row) {
-          const rowQty = Number((row as { qty?: unknown }).qty);
-          const base = Number.isFinite(rowQty) ? rowQty : 0;
-          const nextQty = Math.round((base + change) * 1000) / 1000;
-          batch.set(id, nextQty);
-          continue;
-        }
+        if (applied.has(id)) continue;
         const queued = queuedProducts.get(id);
         if (!queued) continue;
         const current = Number((queued as { qty?: unknown }).qty);
