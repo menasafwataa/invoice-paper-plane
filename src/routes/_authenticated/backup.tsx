@@ -41,7 +41,7 @@ import {
 } from "@/lib/backup";
 import { backupNumbers } from "@/lib/backup-numbers";
 import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
-import { linesOnDevice, syncInvoiceLines, type LinesProgress } from "@/lib/lines-sync";
+import { syncInvoiceLines, type LinesProgress } from "@/lib/lines-sync";
 import { LINES_BEFORE_BACKUP_MS, withinDeadline } from "@/lib/lines-deadline";
 import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
 import { shareOrDownloadFile } from "@/lib/share";
@@ -669,9 +669,10 @@ function BackupPageBody() {
     let total = 0;
     let covered = 0;
     try {
-      const invoices = (await readOfflineEntry<unknown[]>("invoices").catch(() => undefined)) ?? [];
-      total = invoices.length;
-      covered = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
+      // نفس مصدر الملف (٢٨ ديسمبر ٢٠٢٦): العدّاد اللي على الشاشة واللي في الملف رقم واحد.
+      const cov = await invoiceLinesCoverage(user?.id).catch(() => ({ invoices: 0, covered: 0, rows: 0 }));
+      total = cov.invoices;
+      covered = cov.covered;
     } catch {
       /* the numbers stay zero, and the screen still offers the download */
     }
