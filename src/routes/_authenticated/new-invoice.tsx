@@ -3800,7 +3800,14 @@ function NewInvoice() {
           // **الصف بيتطبّق على قاعدة الجهاز هنا، مش في ترحيل مؤجّل** (٢٥ ديسمبر ٢٠٢٦): العدادات
           // وملخص الرئيسية وصفحة الفاتورة بيقروا من قاعدة الجهاز، فمن غير الخطوة دي المستند يبقى
           // في الطابور بس والشاشات تقول صفر.
-          if (isLocalOnly()) await applyQueuedLocally(uid, parked.localId);
+          /**
+           * **المستند الناقص بيتعلّم، مش بيتساب في السكات** (٢٨ ديسمبر ٢٨ ديسمبر ٢٠٢٦): لو
+           * `applyQueuedLocally` رجّعت `false`، الفاتورة في الطابور ومفيش لها مستند على الجهاز —
+           * والشاشة كانت بتقول «اتحفظت». الشارة على الفاتورة بتخلّي ده يبان في القايمة.
+           */
+          if (isLocalOnly() && !(await applyQueuedLocally(uid, parked.localId))) {
+            noteMissingDeviceCopy(uid, inv.id);
+          }
           /**
            * **الكمية بتتحرك هنا كمان — ده المسار اللي بيحصل فعلًا في الوضع المحلي**
            * (٢٨ ديسمبر ٢٠٢٦، بوابة: السجل مش موجود خالص، والسبب إن الفاتورة الجديدة بتاخد مسار
@@ -3855,7 +3862,9 @@ function NewInvoice() {
           mark("enqueue");
           orderTrace("save:queue", { chars: queueSizeChars(queuedUid) });
           if (isLocalOnly()) {
-            await applyQueuedLocally(queuedUid, parked.localId);
+            if (!(await applyQueuedLocally(queuedUid, parked.localId))) {
+              noteMissingDeviceCopy(queuedUid, inv.id);
+            }
             mark("local-apply");
           }
           /**

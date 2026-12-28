@@ -1,4 +1,5 @@
 import { dropLocalQueued, readQueue } from "./offline-queue";
+import { logBoundaryError } from "./boundary-log";
 import { flushPendingLocalInvoices, rememberLocalInvoice } from "./invoice-cache";
 import { pendingAsInvoices } from "./pending";
 import { isLocalOnly } from "./local-only";
@@ -91,7 +92,14 @@ export async function applyQueuedLocally(userId: string, localId: string): Promi
      */
     // الحفظ ما بيستناش القوايم: صف المستند مكتوب فوق، والقوايم بتلحق في الخلفية (٢٦ ديسمبر ٢٠٢٦).
     await flushPendingLocalInvoices({ background: true });
-  } catch {
+  } catch (e) {
+    /**
+     * **الفشل ما يعدّيش في السكات** (٢٨ ديسمبر ٢٠٢٦، الوالد: «حفظ بيفشل في السكات»). النداء ده
+     * بيرجّع `false` لما كتابة المستند تفشل (مثلًا `InvoiceWithoutItemsError` لما الصف ييجي بلا
+     * بنود) — والشاشة كانت بتكمّل وتقول «اتحفظت»، والفاتورة تفضل بلا مستند على الجهاز. السطر ده
+     * بيسجّل السبب في سجل الأخطاء اللي على الجهاز، واللي بينادي بيعلّم الفاتورة «ناقصة نسخة».
+     */
+    logBoundaryError(e, `apply-queued:${localId}`);
     return false;
   }
   return dropLocalQueued(userId, [localId]);
