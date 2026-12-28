@@ -2,6 +2,7 @@ import { DEVICE_COPIES, fillRestoreKeysInPlace } from "./backup";
 import { backupNumbers, numbersDiff, type BackupNumbers } from "./backup-numbers";
 import {
   removeInvoiceDocumentsFor,
+  removeOfflineEntriesByPrefix,
   removeOfflineEntry,
   writeOfflineEntriesBulk,
   writeOfflineEntry,
@@ -680,6 +681,27 @@ export async function restoreToDevice(
    * تانية. لو واحدة فيهم قديمة، الشاشة بتعرض القيم القديمة حتى لو `invoices` اتكتب صح — وده اللي
    * كان بيخلي تصحيحات الملف ما تبانش. الملف هو الحقيقة: الكاشات دي تتشال وتتبني من جديد.
    */
+  /**
+   * **الكاشات المشتقة بالبادئة** (٢٨ ديسمبر ٢٠٢٦، مقاس: كشف محمود عليان ١٢٣٬٣٧٨٫٠٠ بدل ١٢٤٬٤٦٢٫٣٦ —
+   * الفرق ١٬٠٨٤٫٣٦ = سند S-16693 بقيمته القديمة ٤٬٠٢١٫٦٣ بدل ٢٬٩٣٧٫٢٧). السند نفسه في المخزن صح،
+   * لكن `party_payments:<id>` لكل طرف كاش قديم والشاشة بتقراه قبل القايمة. مسح الأسماء المجردة ما
+   * بيلمسش المفاتيح اللي بالنطاق/بالمعرّف — فبنمسح بالبادئة.
+   */
+  await removeOfflineEntriesByPrefix(userId, [
+    "party_payments",
+    "party_invoices",
+    "party_balances",
+    "party_aging",
+    "invoices:",
+    "invoices_full",
+    "invoices_recent",
+    "invoices_page",
+    "invoices_lines_since",
+    "lines:",
+    "doc_counts",
+    "home_summary",
+  ]).catch(() => 0);
+
   const derived = [
     "invoices_full",
     "invoices_recent",

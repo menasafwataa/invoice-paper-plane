@@ -1190,6 +1190,50 @@ export async function removeInvoiceDocumentsFor(userId: string, ids: Set<string>
   return removed;
 }
 
+/**
+ * **مسح بالبادئة عبر النطاقات** (٢٨ ديسمبر ٢٠٢٦، مقاس: كشف محمود عليان ١٢٣٬٣٧٨٫٠٠ بدل ١٢٤٬٤٦٢٫٣٦
+ * بعد استرجاع صحّح السند نفسه). الكاشات المشتقة مش أسماء واحدة: `party_payments:<id>` لكل طرف،
+ * `party_invoices:<id>`، `invoices:<scope>` … فمسح الاسم المجرد ما بيلمسهاش، والشاشة تفضل تقرا
+ * رقم قديم. الدالة دي بتمسح **كل** مفتاح تحت المستخدم بيبدأ بالبادئة، في أي نطاق.
+ */
+export async function removeOfflineEntriesByPrefix(userId: string, prefixes: string[]): Promise<number> {
+  if (!userId || prefixes.length === 0) return 0;
+  const wanted = prefixes.filter(Boolean);
+  const db = await openDb();
+  if (!db) {
+    const snap = await read(userId);
+    const names = Object.keys(snap).filter((name) => wanted.some((p) => name.startsWith(p)));
+    if (names.length === 0) return 0;
+    await writeEntries(userId, snap, [], names);
+    forgetInvoiceDocuments();
+    return names.length;
+  }
+  const base = `ocache-v2:u:${userId}:`;
+  const end = `${base}\uffff`;
+  const doomed: string[] = [];
+  let after: string | null = null;
+  for (let guard = 0; guard < 5000; guard += 1) {
+    const range = after ? IDBKeyRange.bound(after, end, true, false) : IDBKeyRange.bound(base, end, false, false);
+    const keys = await readKeysBatch(db, range);
+    if (keys === null || keys.length === 0) break;
+    for (const key of keys) {
+      const name = key.slice(key.indexOf("|") + 1);
+      if (wanted.some((p) => name.startsWith(p))) doomed.push(key);
+    }
+    const lastKey = keys[keys.length - 1];
+    if (lastKey === undefined || keys.length < READ_BATCH_ROWS) break;
+    after = String(lastKey);
+  }
+  if (doomed.length === 0) return 0;
+  let removed = 0;
+  for (let i = 0; i < doomed.length; i += READ_BATCH_ROWS) {
+    const chunk = doomed.slice(i, i + READ_BATCH_ROWS);
+    if (await deleteRawKeys(db, chunk)) removed += chunk.length;
+  }
+  forgetInvoiceDocuments();
+  return removed;
+}
+
 /** مفاتيح دفعة واحدة، بلا قيمها — للمسح اللي محتاج يعرف الأسماء بس. */
 async function readKeysBatch(db: IDBDatabase, range: IDBKeyRange): Promise<string[] | null> {
   return new Promise<string[] | null>((resolve) => {
