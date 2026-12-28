@@ -596,7 +596,15 @@ export function compareWithJs(
     return opening + inv - pay;
   };
   for (const row of partyBalancesSql(db, 50)) {
-    const js = cents(jsBalance(row.id));
+    /**
+     * **الفحص الذاتي يقارن رقم الشاشة، مش صيغة مبسّطة** (٢٨ ديسمبر ٢٠٢٦، مراجعة الفلوس: العيب في
+     * `local-db.ts:385-391`). التعليق فوق بيقول إن المقارنة بقت على رقم الشاشة، والكود كان لسه بينادي
+     * `jsBalance` المحلية — صيغة (افتتاحي + مبيعات − مدفوعات) بتتجاهل المرتجعات ومرتجعات الشراء واتجاه
+     * السند، يعني بتقارن القاعدة بنسخة ثانية منها مش بالرقم اللي المستخدم شايفه. الفحص كان بيعدّي
+     * والفرق الحقيقي مستخبي.
+     */
+    const fromScreen = jsBalances?.get(row.id);
+    const js = cents(fromScreen !== undefined ? fromScreen : jsBalance(row.id));
     const sql = cents(row.balance);
     if (js !== sql) diffs.push(`balance ${row.id}: ${js} ≠ ${sql}`);
   }
