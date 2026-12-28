@@ -867,11 +867,11 @@ echo "the APK carries the bundle this build produced: $BUNDLE_APK_NAME"
 # والـAPK 1.9.407»). `APP_VERSION_NAME` بيتقرا من `android-apk/VERSION_NAME` **وقت بناء الويب**، فأي
 # `dist` قديم أو نسخة مركونة في الكاش بتطلع برقم غلط. الفحص هنا بيقرا الشاشات نفسها من الباندل:
 # لو أي chunk بيقول غير `$VERSION_NAME`، البناء بيقف بدل ما نسخة تطلع برقم مش رقمها.
-# **الفحص على شانك المتصفح، مش باندل السيرفر** (٢٨ ديسمبر ٢٠٢٦): البوابة لقت الـ`.output/server`
-بيقول 1.9.408 والـ`assets/*.js` بيقول 1.9.399 — لأن باندل المتصفح بياخد الرقم من `package.json`
-(عبر `vite.config.ts`) وباندل السيرفر من `android-apk/VERSION_NAME`. الشاشات اللي مينا بيشوفها
-(«عن البرنامج» و«الإعدادات») بتتحمّل من `assets/`، فالفحص هنا بيقرا **نفس الملفات دي**: أي رقم
-`1.9.x` فيها غير `$VERSION_NAME` ⇒ البناء يفشل، وما تطلعش نسخة برقم مش رقمها.
+# الفحص على شانك المتصفح، مش باندل السيرفر (٢٨ ديسمبر ٢٠٢٦): البوابة لقت الـ.output/server
+# بيقول 1.9.408 والـassets/*.js بيقول 1.9.399، لأن باندل المتصفح بياخد الرقم من package.json
+# (عبر vite.config.ts) وباندل السيرفر من android-apk/VERSION_NAME. الشاشات اللي مينا بيشوفها
+# (عن البرنامج والإعدادات) بتتحمّل من assets/، فالفحص هنا بيقرا نفس الملفات دي: أي رقم
+# 1.9.x فيها غير VERSION_NAME يعني البناء يفشل، وما تطلعش نسخة برقم مش رقمها.
 ASSETS_DIR="app/src/main/assets/public/assets"
 if [ -d "$ASSETS_DIR" ]; then
   BROWSER_CHUNKS=$(ls "$ASSETS_DIR"/about-*.js "$ASSETS_DIR"/settings-*.js 2>/dev/null)
