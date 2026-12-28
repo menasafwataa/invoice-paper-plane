@@ -54,7 +54,7 @@ import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
 import { logBoundaryError } from "@/lib/boundary-log";
-import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyInvoiceStockToDeviceAsync, applyPurchaseCostToDevice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
+import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyInvoiceStockToDeviceAsync, applyPurchaseCostToDevice, ensureInvoiceDocument, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
   clearInvoiceDraft,
   newInvoiceDraftKey,
@@ -1534,6 +1534,8 @@ function NewInvoice() {
     noParty,
   ]);
 
+  /** آخر فاتورة اتحفظت فعلًا، ببنودها: الحارس اللي بيتأكد من نسخة الجهاز قبل الخروج. */
+  const lastSavedDoc = useRef<{ invoice: Invoice; lines: InvoiceItem[] } | null>(null);
   /**
    * A way out that costs nothing: the invoice is written, so there is nothing to ask about and no
    * kept edit left behind.
@@ -1544,6 +1546,23 @@ function NewInvoice() {
     else if (newDraftKey) clearInvoiceDraft(newDraftKey);
     savedOk.current = true;
     leavingAfterSave.current = true;
+    /**
+     * **آخر حارس: المستند ببنوده قبل ما الشاشة تسيبه** (٢٨ ديسمبر ٢٠٢٦، مينا: فاتورة اتعملت النهاردة
+     * وطلعت «بنود الفاتورة مش على الجهاز»). الرأس بيتكتب في الطابور والقايمة، ونسخة الجهاز بعده؛ لو
+     * حصل استثناء أو وقوع بينهم، الفاتورة تفضل رأس بلا بنود. بنتأكد هنا — على كل طريق خروج بعد
+     * الحفظ، ماشي بالزرار أو بالرجوع.
+     */
+    const doc = lastSavedDoc.current;
+    if (doc) {
+      const uid = storedUserId();
+      if (uid) {
+        void ensureInvoiceDocument(uid, doc.invoice, doc.lines)
+          .then((wrote) => {
+            if (wrote) stockTrace("save:doc-repaired", { invoiceId: doc.invoice.id, lines: doc.lines.length });
+          })
+          .catch((e) => logBoundaryError(e, `invoice-doc-verify:${doc.invoice.id}`));
+      }
+    }
   };
 
   // The question itself. shouldBlockFn is asked for every way out — the header arrow, the Android
@@ -3894,6 +3913,8 @@ function NewInvoice() {
       }
       mark("write");
       finalizeOrderSave(inv.id, "written");
+      // الرأس اتحفظ: البنود اللي اتحفظت معاه بتتسجّل هنا، والحارس بيستخدمها عند الخروج.
+      lastSavedDoc.current = { invoice: { ...inv, invoice_items: savedLines } as unknown as Invoice, lines: savedLines };
       // The server has it: it no longer waits on the device.
       /**
        * **الصف ما يتشالش من الطابور إلا لو السيرفر استلمه فعلًا** (٢٨ ديسمبر ٢٠٢٦، بوابة على

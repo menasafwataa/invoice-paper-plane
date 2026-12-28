@@ -70,3 +70,33 @@ describe("الشاشة ما تقعش وتاخد الصفحة كلها", () => {
     expect(guard).toContain('t("الفواتير")');
   });
 });
+
+/**
+ * **الرأس ما بيسيبش البنود** (٢٨ ديسمبر ٢٠٢٦، مينا: فاتورة اتعملت النهاردة على تليفونه وطلعت «بنود
+ * الفاتورة مش على الجهاز»). الحفظ بيكتب الرأس في الطابور والقايمة، ونسخة الجهاز بعده — فأي وقوع
+ * بينهم بيسيب الفاتورة رأس بلا بنود للأبد. الحارس بيمشي على كل طريق خروج بعد الحفظ.
+ */
+describe("نسخة الجهاز بتتأكد ببنودها قبل الخروج من الحفظ", () => {
+  it("الحارس موجود في ملف الكاش وبيقرا المستند قبل ما يكتب", () => {
+    const cache = readFileSync(resolve(process.cwd(), "src/lib/invoice-cache.ts"), "utf8");
+    const at = cache.indexOf("export async function ensureInvoiceDocument");
+    expect(at).toBeGreaterThan(-1);
+    const body = cache.slice(at, cache.indexOf("export async function adoptSavedInvoice"));
+    expect(body).toContain("readOfflineEntry<Invoice>(`invoice:${invoice.id}`, userId)");
+    expect(body).toContain("have >= want.length");
+    expect(body).toContain("writeOfflineEntry(userId, `invoice:${invoice.id}`");
+  });
+
+  it("البنود اللي اتحفظت بتتسجّل مع الرأس لحظة نجاح الكتابة", () => {
+    const at = SRC.indexOf('finalizeOrderSave(inv.id, "written")');
+    expect(at).toBeGreaterThan(-1);
+    const after = SRC.slice(at, at + 400);
+    expect(after).toContain("lastSavedDoc.current = {");
+    expect(after).toContain("invoice_items: savedLines");
+  });
+
+  it("كل خروج بعد الحفظ بينادي الحارس", () => {
+    const leave = SRC.slice(SRC.indexOf("const beforeLeaveSaved = () => {"), SRC.indexOf("// The question itself."));
+    expect(leave).toContain("ensureInvoiceDocument(uid, doc.invoice, doc.lines)");
+  });
+});

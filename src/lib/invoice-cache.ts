@@ -492,6 +492,36 @@ export function clearMissingDeviceCopy(userId: string, id: string): void {
   }
 }
 
+/**
+ * **المستند بيتأكد قبل الخروج من الحفظ** (٢٨ ديسمبر ٢٠٢٦، مينا: فاتورة اتعملت النهاردة على تليفونه
+ * وطلعت «بنود الفاتورة مش على الجهاز»).
+ *
+ * الحفظ بيكتب الرأس في الطابور والقايمة، ونسخة الجهاز (`invoice:<id>`) بتتكتب في خطوة بعدها. لو
+ * استثناء أو وقوع حصل بعد الكتابة وقبل الخطوة دي، الفاتورة تفضل **رأس بلا بنود** للأبد — والقايمة
+ * بتعرضها والفاتورة نفسها ما بتفتحش.
+ *
+ * الدالة دي آخر حارس: بتقرا المستند، ولو مش موجود أو بنوده أقل من اللي اتحفظت، بتكتبه ببنوده.
+ * بترجّع `true` لما تكتب (أو تصلّح) و`false` لما تلاقيه سليم.
+ */
+export async function ensureInvoiceDocument(
+  userId: string,
+  invoice: Invoice,
+  lines: InvoiceItem[],
+): Promise<boolean> {
+  if (!userId || !invoice?.id) return false;
+  const want = Array.isArray(lines) ? lines : [];
+  const stored = (await readOfflineEntry<Invoice>(`invoice:${invoice.id}`, userId).catch(() => undefined)) as
+    | { invoice_items?: unknown[] }
+    | undefined;
+  const have = Array.isArray(stored?.invoice_items) ? (stored!.invoice_items as unknown[]).length : 0;
+  if (stored && have >= want.length && have > 0) return false;
+  await writeOfflineEntry(userId, `invoice:${invoice.id}`, {
+    data: { ...invoice, invoice_items: want } as Invoice,
+    savedAt: Date.now(),
+  });
+  return true;
+}
+
 export async function adoptSavedInvoice(
   qc: QueryClient,
   userId: string,
