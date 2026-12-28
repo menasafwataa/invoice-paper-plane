@@ -16,6 +16,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { BottomNav } from "@/components/app/BottomNav";
 import { PinLock } from "@/components/app/PinLock";
 import { StaleDataBanner } from "@/components/app/StaleDataBanner";
+import { InvoiceLinesFillBar } from "@/components/app/InvoiceLinesFillBar";
 import { SyncChip } from "@/components/app/SyncChip";
 import { WarmProgress } from "@/components/app/WarmProgress";
 import { isLocalOnly, localOnlyForTeam, setLocalOnly, setTeamUnknown } from "@/lib/local-only";
@@ -41,6 +42,7 @@ import { flushQueue, foldQueuedUpdatesIntoCreations, readQueue, sweepImpossibleE
 import { migrateQueuedPayments } from "@/lib/local-payments";
 import { pendingAsPayments } from "@/lib/pending";
 import { startCostBackfill } from "@/lib/cost-backfill";
+import { startInvoiceLinesFill } from "@/lib/invoice-lines-fill";
 import { clearLocalFlags, flushWrites, queuedByOp, readWrites, settleAppliedStockWrites } from "@/lib/write-queue";
 import { migrateLocalQueueToDevice, queueMigrationEnabled } from "@/lib/queue-migrate";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -776,6 +778,21 @@ function AppLayout() {
         if (report && report.rows > 0) void qc.invalidateQueries({ queryKey: ["invoice_items"] });
       },
     });
+    /**
+     * **تعمير بنود ٢٥٨ فاتورة مستوردة كان الاستيراد سايبها فاضية** (٢٨ ديسمبر ٢٠٢٦، مينا وافق على
+     * الخطة: ٣٤١ بند · ١٤٥٬٣٦٤٫٥٠ جنيه). بنود بس: مفيش لمسة على إجمالي ولا مدفوع ولا رصيد ولا مخزون.
+     * مرة واحدة بعلامة، ولو اتقطع يكمّل. التفاصيل في `lib/invoice-lines-fill.ts`.
+     */
+    enqueueStartupStep({
+      name: "بنود الفواتير القديمة الناقصة",
+      run: async () => {
+        const report = await startInvoiceLinesFill();
+        if (report && report.rows > 0) {
+          void qc.invalidateQueries({ queryKey: ["invoice_items"] });
+          void qc.invalidateQueries({ queryKey: ["invoice"] });
+        }
+      },
+    });
   }, [qc]);
 
   // Keep a year of invoice lines on the device, so the reports, the profits and the uncosted screen
@@ -1405,6 +1422,7 @@ function AppLayout() {
           )}
           <SyncChip />
           <StaleDataBanner suppress={offlineNotice.shown || pendingNotice.shown} />
+          <InvoiceLinesFillBar />
 
         </div>
       {/* In the page, not in the fixed notice stack: the toasts live at the top of the screen and a
