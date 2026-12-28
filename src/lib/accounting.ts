@@ -1510,7 +1510,9 @@ export function movementChain<
      * «الرصيد بقى ١٢٤» — رقم مطلق مش فرق. لو مفيش صف سجل يبدأ من الرصيد الحالي، الجرد نفسه هو
      * اللي بيمشي عليه، بدل ما السلسلة تتكسر والافتتاحي يطلع رقم مخترع.
      */
-    const countAt = leftLog.findIndex((l) => String(l.kind) === "count" && Number.isFinite(Number(l.qty_after)));
+    const countAt = leftLog.findIndex(
+      (l) => String((l as { kind?: string }).kind ?? "") === "count" && Number.isFinite(Number(l.qty_after)),
+    );
     if (countAt >= 0) {
       const l = leftLog[countAt]!;
       const beforeNextMove = !leftMoves.length || new Date(appliedOf(l)).getTime() <= new Date(leftMoves[0]!.date).getTime();
