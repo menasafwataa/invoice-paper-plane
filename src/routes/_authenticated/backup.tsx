@@ -481,10 +481,27 @@ function BackupPageBody() {
       }
     }
     setBusy("share");
+    /**
+     * **العدّاد بيتكتب من مسار التنزيل كمان** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة على ff55ebda: الملف بينزل
+     * والشاشة بتقول «آخر نسخة»، ومفتاح `backup-progress-v1` و`backup-result-v1` مش موجودين خالص).
+     * الكتابة كانت في مسار السيرفر بس (`makeFromServer`)، والزرار اللي مينا بيدوسه بيمشي من هنا.
+     * بقى المسارين بيكتبوا نفس المفاتيح بنفس الشكل.
+     */
+    backupStartedAt.current = Date.now();
+    backupRowsByTable.current = new Map();
+    const started = { at: Date.now(), state: "starting" as const, table: "", rows: 0, done: 0, total: 0 };
+    writeBackupProgress(user.id, started);
+    setSavedProgress(started);
+    let lastTable = "";
     try {
-      const { file, skipped, device, missing, pendingUnread, complete } = await buildForScope((p) =>
-        setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
-      );
+      const { file, skipped, device, missing, pendingUnread, complete } = await buildForScope((p) => {
+        lastTable = p.table;
+        backupRowsByTable.current.set(p.table, p.rows);
+        setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal });
+        const live = { at: Date.now(), state: "running" as const, table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal };
+        writeBackupProgress(user.id, live);
+        setSavedProgress(live);
+      });
       setServerCopy(!complete);
       /**
        * **البنود في الملف اللي طلع**: نفس الدالة اللي شاشة الاستعادة بتستخدمها، فالسطر واحد في
@@ -545,6 +562,23 @@ function BackupPageBody() {
         markBackupFileSaved(user.id, res === "downloaded" ? "download" : "share");
         setLastFileTick((n2) => n2 + 1);
         setLastAttempt({ at: Date.now(), ok: true });
+        /**
+         * **سجل «آخر نسخة» بالعدد** (٢٨ ديسمبر ٢٠٢٦): الرقم مجموع صفوف الجداول اللي اتعملت، وعددها،
+         * والحكم كاملة ولا ناقصة — والعدّاد الجاري بيتشال بعد ما النتيجة تتسجل.
+         */
+        const totalRows = [...backupRowsByTable.current.values()].reduce((sum, n2) => sum + n2, 0);
+        const done: BackupResult = {
+          at: Date.now(),
+          ms: Date.now() - backupStartedAt.current,
+          rows: totalRows,
+          tables: backupRowsByTable.current.size,
+          ok: complete,
+          stoppedOn: complete ? null : (missing[0] ?? device[0] ?? lastTable ?? null),
+        };
+        writeBackupResult(user.id, done);
+        setLastBackup(done);
+        clearBackupProgress(user.id);
+        setSavedProgress(null);
         toast.success(t("تم تجهيز النسخة"));
       } else {
         /**
@@ -574,6 +608,19 @@ function BackupPageBody() {
       const raw = e instanceof Error ? e.message : String(e);
       const code = (e instanceof Error ? e.name : "Error") || "Error";
       setLastAttempt({ at: Date.now(), ok: false, why: `${t("خطأ غير متوقع")} (${code})` });
+      // الفشل بيتسجل كمان، عشان «آخر نسخة» ما تفضلش بتاعة محاولة قديمة ناجحة.
+      const stopped: BackupResult = {
+        at: Date.now(),
+        ms: Date.now() - backupStartedAt.current,
+        rows: 0,
+        tables: 0,
+        ok: false,
+        stoppedOn: lastTable || null,
+      };
+      writeBackupResult(user.id, stopped);
+      setLastBackup(stopped);
+      clearBackupProgress(user.id);
+      setSavedProgress(null);
       // التفصيل بيتسجل في الكونسول للتشخيص، مش على الشاشة.
       console.error("backup failed:", raw, e);
       toast.error(t("تعذر تجهيز النسخة الاحتياطية — جرّب تاني. مفيش حاجة اتغيرت."), { duration: 20_000 });

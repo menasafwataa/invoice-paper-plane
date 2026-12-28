@@ -63,7 +63,17 @@ export interface PartyMatches {
 }
 
 export function matchParties(index: PartyIndex, query: string, limit = 8): PartyMatches {
+  /**
+   * **الفهرس الناقص ما يوقعش الشاشة** (٢٨ ديسمبر ٢٠٢٦، كونسول البوابة: `TypeError: Cannot read
+   * properties of undefined (reading 'length')` في `party-search` على شاشة العملاء). أي حد بينادي
+   * الدالة دي بفهرس مش مبني بالكامل (أو بمصفوفة فاضية) كان بيوقع البحث كله؛ الدالتين بقوا ياخدوا
+   * الافتراضي بدل ما يفترضوا الشكل.
+   */
+  const rows0 = Array.isArray(index?.rows) ? index.rows : [];
+  const keys0 = Array.isArray(index?.keys) ? index.keys : [];
+  const index0 = { rows: rows0, keys: keys0, words: Array.isArray(index?.words) ? index.words : [] };
   const q = normalizeArabicName(query);
+  index = index0;
   if (!q) return { rows: index.rows.slice(0, limit), exact: null, count: index.rows.length };
   const rows: Party[] = [];
   let count = 0;
@@ -87,7 +97,11 @@ export function matchParties(index: PartyIndex, query: string, limit = 8): Party
  * on the wrong account.
  */
 export function nearPartyMatches(index: PartyIndex, query: string, limit = 3): Party[] {
+  const rows0 = Array.isArray(index?.rows) ? index.rows : [];
+  const keys0 = Array.isArray(index?.keys) ? index.keys : [];
+  const index0 = { rows: rows0, keys: keys0, words: Array.isArray(index?.words) ? index.words : [] };
   const q = normalizeArabicName(query);
+  index = index0;
   // Three letters is a word like «ابو» that sits inside half the list: too short to be a typo of one.
   if (q.length < 4) return [];
   const maxDistance = q.length <= 6 ? 1 : 2;
