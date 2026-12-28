@@ -3475,7 +3475,14 @@ function NewInvoice() {
          * فالصفر معناه «مادفعش» مش «مش مسجّل». الفواتير القديمة مالهاش الحقل ده، فبتفضل على القاعدة
          * القديمة (النقدي مدفوع بالكامل) — أرصدة قديمة ما تتغيّرش.
          */
-        payment_recorded: true,
+        /**
+         * **«المدفوع اتسجّل» معناها إن فيه دفع فعلًا** (٢٨ ديسمبر ٢٠٢٦، الوالد: «بلاش تحط
+         * payment_recorded لما مفيش دفع»). الحقل كان بيتكتب `true` على كل فاتورة جديدة — حتى اللي
+         * مدفوعها صفر — فبقى يقول «المدفوع مسجّل» على مستند مادفعش فيه مليم.
+         * القاعدة: `true` بس لما `paidForSave > 0`. والحساب نفسه ما بقاش بيعتمد على العلامة
+         * (`paidOnInvoice`)، فالعلم بقى وصف لحقيقة، مش بديل عن مبلغ.
+         */
+        payment_recorded: Number(paidForSave) > 0,
         // The method used to be written into the notes as free text; it lives in paid_parts now.
         notes: notes.trim() || null,
         ref_invoice_id: source?.id ?? null,
