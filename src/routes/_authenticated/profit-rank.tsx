@@ -166,6 +166,20 @@ function ProfitRankLoaded() {
         * **الفاتورة بلا بنود بتتقال** (٢٨ ديسمبر ٢٠٢٦): ٢١٠ فاتورة على جهاز مينا مالهاش بنود، وكل
         * واحدة فيهم مش داخلة ترتيب الأصناف ولا التكلفة — الرقم أقل من الحقيقة، والشاشة كانت ساكتة.
         */}
+      {/**
+        * **البيع تحت التكلفة بيتقال** (٢٨ ديسمبر ٢٠٢٦): تقرير الربح كان بيطلع رقم أحمر بلا تفسير.
+        * البند اللي سعره أقل من تكلفته بيتعدّ هنا، فيبان إن السالب جاي من قرار بيع مش من حساب غلط.
+        */}
+      {rank.belowCostLines > 0 && (
+        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-[11px] font-semibold leading-relaxed text-accent-foreground">
+          <span>
+            {t("{n} بند اتباع تحت التكلفة — الفرق {v} تحت سعر الشراء.", {
+              n: String(rank.belowCostLines),
+              v: String(Math.abs(rank.belowCostValue)),
+            })}
+          </span>
+        </div>
+      )}
       {rank.withoutLines > 0 && (
         <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-[11px] font-semibold leading-relaxed text-accent-foreground">
           <span>

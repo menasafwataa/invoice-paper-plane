@@ -3309,12 +3309,25 @@ function NewInvoice() {
       mark("before-lines");
       const linkedItems = await linkFreeLinesToProducts(items).catch(() => items);
       mark("link-lines");
+      /**
+       * **إجمالي السطر بيتحسب تاني عند الحفظ — كل سطر** (٢٨ ديسمبر ٢٠٢٦، مقاس البوابة: بند
+       * «مايونيز سكويز 400 جم» في PU-10728 — الكمية ٦ × ٤٧٫٥٨ − ٩ = ٢٧٦٫٤٨ والمخزّن ٢٥٩٫٧٩، وهو
+       * بالحرف ٦ × ٤٤٫٨٠ − ٩: السعر اتغيّر والإجمالي فضل على القديم بـ١٦٫٦٩).
+       *
+       * الخمس مسارات اللي بتحسب `lineTotal` بتغطي البند اللي المستخدم بيلمسه. الحارس هنا بيغطي
+       * **كل** بند: أي سطر داخل الحفظ إجماليه من qty × price − discount، فمفيش «إجمالي متنقول» من
+       * نسخة قديمة، وأي فاتورة قديمة بتتصلّح لوحدها أول ما تتحفظ.
+       */
+      const normalizedItems = linkedItems.map((it) => ({
+        ...it,
+        total: lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0),
+      }));
       const savedItems = isSale
-        ? linkedItems.map((it) => ({
+        ? normalizedItems.map((it) => ({
             ...it,
             unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
           }))
-        : linkedItems;
+        : normalizedItems;
       /**
        * **الرأس ما بيتحفظش بلا بنود** (٢٧ ديسمبر ٢٠٢٦، مينا: «مش عاوز الكلام ده يحصل تاني»).
        * الحارس هنا في الشاشة عشان الرسالة تكون واضحة والبيانات تفضل على الشاشة، ونفس الحارس

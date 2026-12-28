@@ -48,6 +48,40 @@ let session: {
   pending: Array<{ kind: "write" | "delete"; name: string; data?: unknown }>;
 } | null = null;
 
+/**
+ * **القاعدة بتتقفل بعد سكون** (٢٨ ديسمبر ٢٠٢٦، قياس الذاكرة على بيانات مينا: الرئيسية ٧٢٫٥ ميجا ·
+ * الأصناف ٥٩٫٨ · التقارير ٦٤٫٩ بعد ما تستقر، والسقف ٥٠).
+ *
+ * قاعدة sql.js بتشيل نسخة كاملة من الفواتير والبنود في ذاكرة WASM وبتفضل حيّة طول الجلسة — دي
+ * النسخة التانية بعد كاش المخزن. لما مفيش قراءة ٢٠ ثانية، بنقفلها ونفضّي المؤشر: الذاكرة ترجع،
+ * وأول قراءة بعدها بتبنيها تاني من المخزن (نفس تكلفة أول فتح ~ثانية، ومش بتخسر حاجة — المخزن هو
+ * المصدر). مفيش إغلاق وفيه كتابة قاعدة ماشية أو بناء لسه شغال.
+ */
+const DB_IDLE_MS = 20_000;
+let dbIdleTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleIdleClose(userId: string): void {
+  if (typeof setTimeout !== "function") return;
+  if (dbIdleTimer) clearTimeout(dbIdleTimer);
+  dbIdleTimer = setTimeout(() => {
+    dbIdleTimer = null;
+    const current = session;
+    if (!current || current.userId !== userId) return;
+    void current.writes
+      .catch(() => undefined)
+      .then(() => {
+        if (session !== current) return;
+        session = null;
+        setDbWriteSink(null);
+        try {
+          current.client?.close?.();
+        } catch {
+          /* القاعدة اتقفلت خلاص */
+        }
+      });
+  }, DB_IDLE_MS);
+  (dbIdleTimer as unknown as { unref?: () => void })?.unref?.();
+}
+
 export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotForDb } = {}): LocalDbSession {
   if (!userId) return { client: async () => null, current: () => null };
   if (!session || session.userId !== userId) {
@@ -104,6 +138,7 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
     session = started;
   }
   const mine = session;
+  scheduleIdleClose(userId);
   return { client: () => mine.promise, current: () => mine.client };
 }
 

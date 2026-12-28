@@ -12,6 +12,12 @@ export interface LocalDbClient {
   init(snapshot?: SnapshotForDb | null): Promise<void>;
   request<T = unknown>(req: DbRequest): Promise<T>;
   readonly mode: "worker" | "inline";
+  /**
+   * **إغلاق القاعدة وتحرير ذاكرتها** (٢٨ ديسمبر ٢٠٢٦، قياس الذاكرة: الرئيسية ٧٢٫٥ ميجا · الأصناف
+   * ٥٩٫٨ · التقارير ٦٤٫٩ مقابل سقف ٥٠). قاعدة sql.js بتحمل **نسخة كاملة** من الفواتير والبنود في
+   * ذاكرة WASM، وبتفضل طول الجلسة. الإغلاق بيرجّع الذاكرة، والفتح الجاي بيبنيها تاني من المخزن.
+   */
+  close?(): void;
 }
 
 export function createLocalDbClient(
@@ -44,6 +50,14 @@ export function createLocalDbClient(
     const deadline = opts.initTimeoutMs ?? 15_000;
     return {
       mode: "worker",
+      close() {
+        try {
+          worker.terminate();
+        } catch {
+          /* العامل اتقفل خلاص */
+        }
+        fail(new Error("db closed"));
+      },
       async init(snapshot) {
         await Promise.race([
           send({ init: snapshot ?? null }),
@@ -59,6 +73,14 @@ export function createLocalDbClient(
   let db: Database | null = null;
   return {
     mode: "inline",
+    close() {
+      try {
+        db?.close();
+      } catch {
+        /* القاعدة اتقفلت خلاص */
+      }
+      db = null;
+    },
     async init(snapshot) {
       db = await buildLocalDb(snapshot ?? {});
     },
