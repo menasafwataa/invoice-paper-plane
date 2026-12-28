@@ -1362,15 +1362,33 @@ export async function fillInvoiceItemsMirror(
      * جوّه صف الفاتورة (`invoice:<id>`). فالميرور كان بيتقري فاضي والتصدير يطلع من غير بنود.
      * بنجمّعها من الصفوف، وبنكتبها في `invoice_items` كمان عشان أي قارئ قديم يلاقيها.
      */
+    /**
+     * **المرآة ما تنقصش أبدًا** (٢٨ ديسمبر ٢٠٢٦، P0: بنود فواتير مينا نزلت من ٥٤٬٢٩٨ لـ٥١٠ سطر).
+     *
+     * الكود كان بيبني البنود من صفوف المستندات (`invoice:<id>`) **ويكتبها فوق المرآة كلها**. وصف
+     * المستند بيتكتب مع الحفظ أو التعديل بس، فالفواتير المستوردة القديمة مالهاش صف مستند ⇒ أول
+     * تصدير في الوضع المحلي استبدل ٥٤٬٢٩٨ سطر بالـ٥١٠ اللي على الصفوف. (الحد الفاصل ١٣/١٢ كان
+     * بالحرف بداية اللي ليه صف مستند.)
+     *
+     * القاعدة دلوقتي: **تزوّد الناقص بس، ومتمسحش صف موجود**. صف مستند بلا بنود ما بيمسحش صفوف
+     * المرآة، والمرآة الأكبر بتفضل زي ما هي.
+     */
     const fromDocs = await invoiceItemsFromDocuments(uid).catch(() => []);
-    if (fromDocs.length > 0) {
+    const existing = await readOfflineEntry<unknown[]>("invoice_items", uid).catch(() => undefined);
+    const base = Array.isArray(existing) ? existing : [];
+    const have = new Set(base.map((row) => String((row as { id?: unknown })?.id ?? "")).filter(Boolean));
+    const added = fromDocs.filter((row) => {
+      const id = String((row as { id?: unknown })?.id ?? "");
+      return id && !have.has(id);
+    });
+    if (added.length > 0) {
       await writeOfflineEntryOnly(uid, "invoice_items", {
-        data: fromDocs,
+        data: [...base, ...added],
         savedAt: Date.now(),
         queryKey: ["invoice_items"],
       } as never).catch(() => undefined);
     }
-    const n = fromDocs.length;
+    const n = base.length + added.length;
     onProgress?.(n, n);
     return { rows: n, expected: n };
   }

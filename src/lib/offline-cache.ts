@@ -704,6 +704,28 @@ async function readEntryNamed<T>(name: string): Promise<{ data: T; savedAt: numb
 
 /** Writes these entries, drops those names, and moves the stamp, in one transaction. */
 
+
+/**
+ * **حارس بنود المستند — لصف واحد** (٢٨ ديسمبر ٢٠٢٦). نفس قاعدة `keepStoredLines` بس للمسار الفردي
+ * (`writeOfflineEntryOnly` / `writeOfflineEntry`)، وده المسار اللي بيمر منه **كل حفظ وفتح فاتورة**
+ * (`data.ts` بيكتب `invoice:<id>` مباشرة). من غير النسخة دي الحارس كان بيحمي الكتابة الجماعية بس،
+ * وده اللي خلّى الـP0 يعدّي.
+ */
+async function withStoredLines(
+  db: IDBDatabase,
+  prefix: string,
+  name: string,
+  entry: OfflineEntry,
+): Promise<OfflineEntry> {
+  if (!name.startsWith("invoice:")) return entry;
+  const incoming = entry?.data as { invoice_items?: unknown } | undefined;
+  if (!incoming || !Array.isArray(incoming.invoice_items) || incoming.invoice_items.length > 0) return entry;
+  const stored = await entryGet(db, prefix + name).catch(() => undefined);
+  const kept = stored?.data as { invoice_items?: unknown } | undefined;
+  if (!kept || !Array.isArray(kept.invoice_items) || kept.invoice_items.length === 0) return entry;
+  return { ...entry, data: { ...(incoming as object), invoice_items: kept.invoice_items } } as OfflineEntry;
+}
+
 /**
  * **بنود الفاتورة ما تتمسحش بكتابة صف بلا بنود** (٢٨ ديسمبر ٢٠٢٦، P0: بنود فواتير مينا نزلت من
  * ٥٤٬٢٩٨ سطر لـ٥٥٠ في ١١ ساعة، وأقدم بند فضل ٢٠٢٦-١٢-١٣ — يعني اللي كان محمّل في الذاكرة بس).
@@ -1052,13 +1074,14 @@ export async function writeOfflineEntryOnly(
     await writeEntries(userId, snap, [name]);
     return;
   }
-  const ok = await entriesPut(db, entryPrefix(userId), { [name]: entry } as OfflineSnapshot, [name]);
+  const guarded = await withStoredLines(db, entryPrefix(userId), name, entry);
+  const ok = await entriesPut(db, entryPrefix(userId), { [name]: guarded } as OfflineSnapshot, [name]);
   if (!ok) {
     console.warn("offline mirror: the record was not written, the copy stays as it was");
     return;
   }
   if (name.startsWith("invoice:")) forgetInvoiceDocuments();
-  if (snapshotCache && snapshotCache.uid === userId) snapshotCache.snap[name] = entry;
+  if (snapshotCache && snapshotCache.uid === userId) snapshotCache.snap[name] = guarded;
   const marker = await storageMarker(userId);
   if (snapshotCache && snapshotCache.uid === userId) snapshotCache = { ...snapshotCache, marker };
 }
