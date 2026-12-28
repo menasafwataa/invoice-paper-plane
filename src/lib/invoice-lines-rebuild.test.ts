@@ -126,8 +126,32 @@ describe("الشاشة بتحترم القاعدة دي", () => {
   });
 
   it("المدفوع بيتجمّد من زرار التأكيد بس، وقبل تعريف أي حالة شاشة", () => {
-    expect(SRC).toContain("freezePaid: rebuildFrozen.current");
+    expect(SRC).toContain("freezePaid: rebuildFreeze()");
     expect(SRC.indexOf("const rebuildFrozen = useRef(false);")).toBeLessThan(SRC.indexOf("const computePaid = () =>"));
     expect(SRC).toContain("rebuildFrozen.current = true;");
+  });
+});
+
+/**
+ * **التجميد ما بيتسربش لفاتورة تانية** (٢٨ ديسمبر ٢٠٢٦، مراجع الفلوس): الشاشة ما بتتبنيش من جديد لما
+ * تتغيّر الفاتورة (`key={id ?? order ?? "new"}` و`id = copy ?? return_of` من غير `edit`)، فـ`ref` بيتحط
+ * `true` عند التأكيد وما بيرجعش لوحده. لو ساب، فاتورة نقدي عادية كانت تتحفظ بمدفوع قديم.
+ */
+describe("تجميد المدفوع ما بيتسربش", () => {
+  it("التجميد فعّال بس في تعديل فاتورة بلا بنود", () => {
+    expect(SRC).toContain("rebuildFrozen.current && !!edit && (editing?.invoice_items?.length ?? 0) === 0");
+  });
+
+  it("مسار الحفظ بيستخدم نفس الشرط، مش الـref لوحده", () => {
+    expect(SRC).toContain("!rebuildFreeze() ? round2(total) : paidSaveNow");
+    expect(SRC).not.toContain("!rebuildFrozen.current ? round2(total)");
+  });
+
+  it("تغيير الفاتورة بيصفّر التجميد والتأكيد", () => {
+    const at = SRC.indexOf("const [rebuildAsk, setRebuildAsk] = useState(false);");
+    const after = SRC.slice(at, at + 400);
+    expect(after).toContain("rebuildFrozen.current = false;");
+    expect(after).toContain("setRebuildConfirmed(false);");
+    expect(after).toContain("}, [edit]);");
   });
 });

@@ -1609,6 +1609,18 @@ function NewInvoice() {
    * الرندر). بيتفتح من زرار التأكيد بس، وبيتقفل لو المستخدم عدّل المدفوع بإيده (ده بيكسب دايمًا).
    */
   const rebuildFrozen = useRef(false);
+  /**
+   * **التجميد ما بيتسربش لفاتورة تانية** (٢٨ ديسمبر ٢٠٢٦، مراجع الفلوس): `rebuildFrozen` بيتحط `true`
+   * عند التأكيد ومفيش سطر بيرجّعه، والشاشة **ما بتتبنيش من جديد** لما تتغيّر الفاتورة — مفتاح
+   * المكوّن `key={id ?? order ?? "new"}` في `NewInvoiceGate` و`id` فيه `copy ?? return_of` **من غير
+   * `edit`**. يعني فتح تعديل فاتورة تانية على نفس الشاشة بيسيب التجميد شغال عليها، وفاتورة نقدي عادية
+   * كانت هتتحفظ بمدفوع قديم (أو صفر على فاتورة جديدة).
+   *
+   * القاعدة: التجميد فعّال بس لو (١) المستخدم أكّد، (٢) إحنا فعلًا في تعديل، (٣) الفاتورة أصلًا
+   * بلا بنود. وأي تغيير في `edit` بيصفّره.
+   */
+  const rebuildFreeze = () =>
+    rebuildFrozen.current && !!edit && (editing?.invoice_items?.length ?? 0) === 0;
   const computePaid = () =>
     paidAmountOnSave({
       isReturn: isReturnType,
@@ -1625,7 +1637,7 @@ function NewInvoice() {
       total,
       editedPaid,
       // إعادة إدخال بنود فاتورة قديمة: المدفوع المحفوظ ما يتغيّرش إلا لو المستخدم كتبه بنفسه.
-      freezePaid: rebuildFrozen.current,
+      freezePaid: rebuildFreeze(),
     });
   const paidToSave = computePaid();
   /**
@@ -3548,7 +3560,7 @@ function NewInvoice() {
        * خارج مسار إعادة الإدخال.
        */
       const paidForSave =
-        finalType === "cash_sale" && !rebuildFrozen.current ? round2(total) : paidSaveNow;
+        finalType === "cash_sale" && !rebuildFreeze() ? round2(total) : paidSaveNow;
       const payload = {
         /**
          * **`noParty` ما يغيّرش نوع المستند** (٢٥ ديسمبر ٢٠٢٦، P0): كان `noParty ? "cash_sale" : type`،
@@ -4430,6 +4442,12 @@ function NewInvoice() {
    */
   const [rebuildAsk, setRebuildAsk] = useState(false);
   const [rebuildConfirmed, setRebuildConfirmed] = useState(false);
+  // فاتورة تانية على نفس الشاشة: التجميد والتأكيد بيبدأوا من الأول.
+  useEffect(() => {
+    rebuildFrozen.current = false;
+    setRebuildConfirmed(false);
+    setRebuildAsk(false);
+  }, [edit]);
 
   // زرار الحفظ في آخر الشاشة: المرتجع وعرض السعر والتعديل بيعرضوا زرار صريح، والبيع والشراء
   // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
