@@ -51,8 +51,12 @@ describe("الرصيد بعد الفاتورة: نفس اللحظة مقابل �
     const row = rows.find((r) => r.invoiceId === "a")!;
     const bal = invoiceBalance(a, 0, [a], [cheque], "customer");
     expect(bal.previous).toBe(0);
+    // سطر الفاتورة في الكشف بيقف **قبل** السند اللي بنفس اللحظة (ترتيب الكشف: الفواتير الأول)،
+    // والورق بياخد رصيد الحساب بعد السند (قرار مينا ٢٧ ديسمبر: الدفعة اللي بتتسجل مع الفاتورة
+    // بتتحسب بعدها). فالمقارنة الصح مع **آخر سطر في الكشف**، مش مع سطر الفاتورة نفسه.
     expect(row.balance).toBe(1000);
-    expect(bal.current).toBe(row.balance);
+    expect(bal.current).toBe(600);
+    expect(bal.current).toBe(rows.at(-1)!.balance);
   });
 
   it("سند بعد الفاتورة بوقت: رقم الورق = رصيد الحساب الحالي", () => {
