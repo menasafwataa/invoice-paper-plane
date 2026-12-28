@@ -4407,6 +4407,15 @@ function NewInvoice() {
     if (refundCashLocked) setRefundCash(true);
     if (refundBlockReason) setRefundCash(false);
   }, [refundCashLocked, refundBlockReason]);
+  /**
+   * **حالة إعادة إدخال البنود لازم تكون فوق أي `return`** (٢٨ ديسمبر ٢٠٢٦): الشاشة فيها خروجين مبكرين
+   * (مرتجعات مش محمّلة، وتعديل فاتورة مش موجودة). أي `useState` بعدهم بيخلي عدد الـhooks يختلف بين
+   * الرندرين — وReact بيرمي «Rendered fewer hooks than expected»، يعني الشاشة تقع. الحالتين دول هما
+   * بالظبط اللي مينا شافهم «تعذر تحميل الصفحة».
+   */
+  const [rebuildAsk, setRebuildAsk] = useState(false);
+  const [rebuildConfirmed, setRebuildConfirmed] = useState(false);
+
   // زرار الحفظ في آخر الشاشة: المرتجع وعرض السعر والتعديل بيعرضوا زرار صريح، والبيع والشراء
   // بيسيبوا الحفظ لحوار «دفع» لأن الفلوس بتتحدد هناك.
   const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
@@ -4476,8 +4485,6 @@ function NewInvoice() {
    * الحفظ عليها مقفول للأبد). الحفظ ما بيفتحش غير لما المستخدم يقول صراحةً إنه قرا الأرقام وأكّد —
    * ومفيش أي رقم على الفاتورة بيتغيّر قبل التأكيد.
    */
-  const [rebuildAsk, setRebuildAsk] = useState(false);
-  const [rebuildConfirmed, setRebuildConfirmed] = useState(false);
   const rebuildSummary = rebuildLinesSummary({
     currentTotal: Number(editing?.total) || 0,
     currentPaid: Number(editing?.paid_amount) || 0,
