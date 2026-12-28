@@ -271,7 +271,18 @@ function Home() {
    */
   const dbSales = useQuery(localDbSalesQuery());
   const dbRecent = useQuery({ ...localDbRecentQuery(), enabled: !!dbSales.data });
-  const allInvoices = useInvoicesWithPendingLoose({ enabled: !dbSales.data });
+  /**
+   * **الفواتير ما تتحمّلش والقراءة من القاعدة لسه بتبدأ** (٢٨ ديسمبر ٢٠٢٦، قياس الذاكرة: الرئيسية
+   * peak ٣٨٫٦ → steady ٦٨٫٣ ميجا). `enabled: !dbSales.data` كان بيسمح بالتحميل في اللحظة اللي
+   * `dbSales.data` فيها `undefined` — يعني **قبل** ما القاعدة تجاوب — فالفواتير وبنودها (١٠٬٨٣١ +
+   * ٥٤٬٢٨٧ صف) بتتحمّل في الرام وتفضل في كاش الكويري بعد ما الرقم يظهر من القاعدة أصلًا. الرقم
+   * بيطلع من القاعدة، والنسخة الكاملة تفضل ماسكة الذاكرة.
+   *
+   * القاعدة: التحميل بس لما القاعدة **ترد** إنها مش قادرة (`null`) أو تفشل — مش وهي لسه بتحسب.
+   */
+  const allInvoices = useInvoicesWithPendingLoose({
+    enabled: (dbSales.isSuccess && !dbSales.data) || dbSales.isError,
+  });
   const listInvoices = dbSales.data ? (dbRecent.data ?? []) : allInvoices;
   const branchView = useBranchView();
   const invoicesBusy = useIsFetching({ queryKey: ["invoices"] }) > 0;
