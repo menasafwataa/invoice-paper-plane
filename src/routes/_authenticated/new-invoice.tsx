@@ -3347,6 +3347,25 @@ function NewInvoice() {
             unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
           }))
         : normalizedItems;
+
+      /**
+       * **دالة واحدة لتطبيق حركة المخزون بعد الحفظ المحلي** (٢٨ ديسمبر ٢٠٢٦، بوابة: فيه **فرعين**
+       * للطابور، والنداء كان في الفرع اللي ما بيشتغلش في الوضع المحلي — فالتتبع وقف عند
+       * `save:return` والكمية فضلت صفر).
+       *
+       * الاتنين بينادوا الدالة دي بنفس المعاملات، وهي بتفوّض لنفس `applyInvoiceStockToDevice` بتاع
+       * مسار السيرفر — مصدر واحد للحركة، ومفيش فرع تالت يفلت منها.
+       */
+      const applyStockForQueuedSave = (localId: string, queuedInvoice: unknown): void => {
+        try {
+          const row = queuedInvoice as Invoice | null;
+          if (!row) return;
+          applyInvoiceStockToDevice(qc, { ...row, id: localId, invoice_items: savedItems } as unknown as Invoice, savedItems);
+          stockTrace("save:stock-applied", { localId, lines: savedItems.length });
+        } catch (stockError) {
+          stockTrace("save:stock-failed", { localId, message: String((stockError as { message?: string })?.message ?? stockError) });
+        }
+      };
       /**
        * **الرأس ما بيتحفظش بلا بنود** (٢٧ ديسمبر ٢٠٢٦، مينا: «مش عاوز الكلام ده يحصل تاني»).
        * الحارس هنا في الشاشة عشان الرسالة تكون واضحة والبيانات تفضل على الشاشة، ونفس الحارس
@@ -3645,19 +3664,7 @@ function NewInvoice() {
            * فما كانتش بتشتغل أبدًا: الصنف يفضل صفر بعد فاتورة شراء. الحركة بتتطبق هنا، في نفس اللحظة
            * اللي الفاتورة بتتحفظ فيها، بنفس دالة المسار التاني (مصدر واحد للحركة).
            */
-          try {
-            const parkedRow = (parked.invoice ?? null) as Invoice | null;
-            if (parkedRow) {
-              // الصف في الطابور لسه ملهوش معرّف سيرفر: الحركة بتتسجل بمعرّف الطابور عشان السجل يعرفها.
-              applyInvoiceStockToDevice(
-                qc,
-                { ...parkedRow, id: parked.localId, invoice_items: savedItems } as unknown as Invoice,
-                savedItems,
-              );
-            }
-          } catch (stockError) {
-            stockTrace("save:stock-failed", { message: String((stockError as { message?: string })?.message ?? stockError) });
-          }
+          applyStockForQueuedSave(parked.localId, parked.invoice);
           toast.success(
             isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
           );
@@ -3704,6 +3711,12 @@ function NewInvoice() {
             await applyQueuedLocally(queuedUid, parked.localId);
             mark("local-apply");
           }
+          /**
+           * **الحركة هنا — ده الفرع اللي بيشتغل في الوضع المحلي** (٢٨ ديسمبر ٢٠٢٦، تتبع البوابة:
+           * `save:enter` ثم `save:return` سطر ٣٦٧٢، ومفيش `apply:call`). نفس الدالة اللي الفرع
+           * التاني بيناديها.
+           */
+          applyStockForQueuedSave(parked.localId, parked.invoice);
           toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وبتتبعت لوحدها"));
           /**
            * **معرّف الفاتورة اللي في الطابور** (٢٥ ديسمبر ٢٠٢٦): `payload.id` مش موجود في الوضع
