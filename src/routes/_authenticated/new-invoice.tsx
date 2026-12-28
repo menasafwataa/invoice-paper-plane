@@ -3913,8 +3913,6 @@ function NewInvoice() {
       }
       mark("write");
       finalizeOrderSave(inv.id, "written");
-      // الرأس اتحفظ: البنود اللي اتحفظت معاه بتتسجّل هنا، والحارس بيستخدمها عند الخروج.
-      lastSavedDoc.current = { invoice: { ...inv, invoice_items: savedLines } as unknown as Invoice, lines: savedLines };
       // The server has it: it no longer waits on the device.
       /**
        * **الصف ما يتشالش من الطابور إلا لو السيرفر استلمه فعلًا** (٢٨ ديسمبر ٢٠٢٦، بوابة على
@@ -3958,6 +3956,12 @@ function NewInvoice() {
         ...it,
         total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
       }));
+
+      /**
+       * **الرأس بيتسجّل مع بنوده لحظة نجاح الكتابة** (٢٨ ديسمبر ٢٠٢٦): الحارس اللي بيتأكد من نسخة
+       * الجهاز عند الخروج بياخد البنود من هنا — نفس البنود اللي اتحفظت، مش اللي على الشاشة.
+       */
+      lastSavedDoc.current = { invoice: { ...inv, invoice_items: savedLines } as unknown as Invoice, lines: savedLines };
       /**
        * **فاتورة الشراء بتحدّث سعر شراء الصنف** (٢٦ ديسمبر ٢٠٢٦): قاعدة مينا المسجّلة (١٦ ديسمبر،
        * مؤكدة ٢٢ ديسمبر) — آخر سعر شراء، صافي بعد خصم السطر، على الوحدة الأساسية، وأوفلاين.

@@ -19,6 +19,9 @@ const result = (over: Partial<LocalRestoreResult>): LocalRestoreResult => ({
   deviceNumbers: { rows: {}, money: {}, totalRows: 0 },
   diffs: [],
   verified: true,
+  notLanded: [],
+  failed: [],
+  cleaned: {},
   ...over,
 });
 
