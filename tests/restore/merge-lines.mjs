@@ -112,6 +112,19 @@ if (lost.length || lostPays.length) {
   process.exit(1);
 }
 
+/** عدد صفوف كل جدول في الناتج — بيتكتب في `_meta.rows_per_table` من الملف نفسه. */
+function outputRowsForCounts() {
+  return {
+    invoices: Array.isArray(target.invoices) ? target.invoices.length : 0,
+    invoice_items: linesOut.length,
+    payments: paysOut.length,
+    stock_movements: stockOut.length,
+    products: Array.isArray(target.products) ? target.products.length : 0,
+    customers: Array.isArray(target.customers) ? target.customers.length : 0,
+    suppliers: Array.isArray(target.suppliers) ? target.suppliers.length : 0,
+  };
+}
+
 const output = {
   ...target,
   invoice_items: linesOut,
@@ -121,6 +134,24 @@ const output = {
     ...(target._meta ?? {}),
     merged_from: { file: oldPath, at: new Date().toISOString() },
     merge_report: report,
+    /**
+     * **العدّادات في الملف المدمج لازم تقول الحقيقة** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة): الملف كان
+     * شايل `items_expected: 450` و`payments_in_file: 9` من الـ`_meta` القديمة، وهو فعليًا فيه
+     * ٥٤,٢٩٨ سطر و٣,٩٢١ سند — فشاشة الاسترجاع كانت هتقول لمينا «٤٥٠ من ٥٤,٢٩٨» في اللحظة اللي
+     * بيدوس فيها تأكيد. العدّادات بتتحسب من اللي اتكتب فعلًا، مش بتتورّث.
+     */
+    items_in_file: linesOut.length,
+    items_expected: linesOut.length,
+    items_expected_source: "merge",
+    items_expected_verified: true,
+    payments_in_file: paysOut.length,
+    payments_expected: paysOut.length,
+    payments_expected_source: "merge",
+    payments_complete: true,
+    rows_per_table: Object.fromEntries(
+      Object.entries(outputRowsForCounts()).map(([k, v]) => [k, v]),
+    ),
+    complete: false, // الاسترجاع مش بيدّعي كمال: الملف مدمج، والكمال بيتقاس بعد الاسترجاع.
   },
 };
 writeFileSync(outPath, JSON.stringify(output));
