@@ -6,7 +6,7 @@ import { storedUserId } from "./auth-session";
 import { cacheScope } from "./scope";
 import { offlineEntryAliases, offlineEntryName } from "./offline-names";
 import { noteDownloadRequest } from "./download-stats";
-import { traceNow, traceOpen, traceSince } from "./open-trace";
+import { openTraceEnabled, traceNow, traceOpen, traceSince } from "./open-trace";
 import { noteDbDelete, noteDbWrite } from "./db-write-through";
 import { noteMirrorEvent } from "./mirror-log";
 import { buildInfo } from "./build-info";
@@ -1724,8 +1724,16 @@ function stripListLines(name: string, data: unknown): unknown {
     const { invoice_items: _lines, ...head } = row;
     return head;
   });
-  // عدّاد في التراس: كام صف كان معاه سطور وكام صف اتشال منه — عشان نعرف إن الشرط بيتحقق فعلًا.
-  if (traceOn("open")) traceOpen(`strip:${name}`, `${touched}/${(data as unknown[]).length} صف اتشال منه`);
+  /**
+   * عدّاد في التراس: كام صف كان معاه سطور وكام صف اتشال منه — عشان نعرف إن الشرط بيتحقق فعلًا.
+   * **التتبّع ما ينفعش يكسر الشيل** (٢٨ ديسمبر ٢٠٢٦: `traceOn` مش موجودة رمت ReferenceError،
+   * والشيل ما اشتغلش خالص خمس كوميتات والرقم ما اتحركش). أي فشل هنا بيتطبع وبيتكمّل.
+   */
+  try {
+    if (openTraceEnabled()) traceOpen(`strip:${name}`, `${touched}/${(data as unknown[]).length} صف اتشال منه`);
+  } catch (e) {
+    console.warn("[strip-list-lines] trace failed", e);
+  }
   return touched ? out : data;
 }
 
