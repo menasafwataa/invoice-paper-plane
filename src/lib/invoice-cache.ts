@@ -526,11 +526,19 @@ export async function ensureInvoiceDocument(
     | undefined;
   const have = Array.isArray(stored?.invoice_items) ? (stored!.invoice_items as unknown[]).length : 0;
   if (stored && have >= want.length && have > 0) return false;
-  await writeOfflineEntry(userId, `invoice:${invoice.id}`, {
+  /**
+   * **«صلّحته» بعد ما يتأكد** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد). الكتابة كانت بلا تحقق والرجوع `true`
+   * ثابت — يعني لو الكتابة فشلت (نفس فشل `entriesPut` اللي ضيّع مستند 16729) الدالة تقول «اتصلحت»
+   * والمستند لسه مش موجود، واللي بينادي (`new-invoice.tsx`) يطمّن المستخدم على باطل.
+   */
+  const written = await writeOfflineEntryVerified(userId, `invoice:${invoice.id}`, {
     data: { ...invoice, invoice_items: want } as Invoice,
     savedAt: Date.now(),
-  });
-  return true;
+  }).catch(() => false);
+  if (!written) {
+    noteMirrorEvent({ name: `invoice:${invoice.id}`, reason: "threw", detail: "ensureInvoiceDocument write did not land" });
+  }
+  return written;
 }
 
 export async function adoptSavedInvoice(

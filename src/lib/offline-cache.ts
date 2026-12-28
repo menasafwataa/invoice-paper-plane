@@ -1151,7 +1151,17 @@ export async function writeOfflineEntryOnly(
   const guarded = await withStoredLines(db, entryPrefix(userId), name, entry);
   const ok = await entriesPut(db, entryPrefix(userId), { [name]: guarded } as OfflineSnapshot, [name]);
   if (!ok) {
+    /**
+     * **الفشل بيتسجل، مش بيروح في `console.warn`** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد). ده المكان الوحيد
+     * اللي كتابة صف بتختفي فيه بالسكات: `entriesPut` بترجّع `false` لما المعاملة تفشل (تخزين اتملى،
+     * أو `onabort`)، واللي بينادي (`rememberLocalInvoice`) كان بيفتكره نجاح. القياس على فاتورة
+     * 16729: الطابور اتفضّى والمستند عمره ما اتكتب.
+     *
+     * الحدث بيتكتب في `mirror-log-v1` — اللي بقى بيتصدّر في النسخة الاحتياطية — فأول فشل على جهاز
+     * مينا يبان بالاسم والسبب.
+     */
     console.warn("offline mirror: the record was not written, the copy stays as it was");
+    noteMirrorEvent({ name, reason: "threw", detail: "entriesPut=false" });
     return;
   }
   if (name.startsWith("invoice:")) forgetInvoiceDocuments();
@@ -1197,6 +1207,7 @@ export async function writeOfflineEntriesBulk(
   const ok = await entriesPut(db, entryPrefix(userId), guarded, allowed);
   if (!ok) {
     console.warn("offline mirror: the records were not written, the copy stays as it was");
+    noteMirrorEvent({ name: `${allowed.length} records`, reason: "threw", detail: "entriesPut=false (bulk)" });
     return [];
   }
   forgetInvoiceDocuments();

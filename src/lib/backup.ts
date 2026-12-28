@@ -116,7 +116,7 @@ const REFERENCE_TABLES = ["companies", "company_members"] as const;
  * والرقم هما اللي بيطلعوا على كل فاتورة وسند وكشف. مش جدول على القاعدة، فمالهمش قايمة في
  * `BACKUP_TABLES`؛ بيتقرا ويكتب بمفتاحه زي الفروع.
  */
-const LOCAL_KEY_TABLES = ["first_open"] as const;
+const LOCAL_KEY_TABLES = ["first_open", "mirror_log"] as const;
 
 /**
  * كل الجداول اللي بتتصدّر. مصدّرة عشان حارس واحد يضمن إن أي جدول جديد في البرنامج بيتحفظ أو بيتكتب
@@ -520,6 +520,22 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
       }
     }
     return undefined;
+  }
+  if (table === "mirror_log") {
+    /**
+     * **سجل مرايا الجهاز بيتصدّر** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد): أول فشل كتابة على جهاز مينا لازم
+     * يبان في الملف بالاسم والسبب. السجل مفتاح `localStorage` (`mirror-log-v1`) وما كانش بيطلع في
+     * النسخة خالص، فكان الفشل الوحيد اللي عندنا هو `console.warn` اللي محدش شافه.
+     *
+     * ومش في قوايم «الناقص»: جهاز لسه ما سجّلش ولا حدث مش نسخة ناقصة.
+     */
+    try {
+      const { readMirrorLog } = await import("./mirror-log");
+      const rows = readMirrorLog();
+      return Array.isArray(rows) ? (rows as unknown[]) : undefined;
+    } catch {
+      return undefined;
+    }
   }
   if (table === "first_open") {
     /**
@@ -1102,6 +1118,7 @@ export function partialBackupWarning(backup: object): string | null {
 export const BACKUP_TABLE_LABELS: Record<string, string> = {
   // اسم المحل ورقمه: مش جدول على القاعدة، ومكانه `localStorage` — بس بيتقال بالعربي زي أي جدول.
   first_open: "اسم المحل ورقمه",
+  mirror_log: "سجل مرايا الجهاز",
   products: "الأصناف",
   customers: "العملاء",
   suppliers: "الموردين",
