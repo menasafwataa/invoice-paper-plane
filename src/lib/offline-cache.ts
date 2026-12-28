@@ -1862,8 +1862,13 @@ async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient):
      * إجمالي ناقص كأنه صح.
      */
     const cap = FIRST_PAINT_ROWS[name];
-    const truncated = cap !== undefined && Array.isArray(entry.data) && (entry.data as unknown[]).length > cap;
-    const first = truncated ? { ...entry, data: (entry.data as unknown[]).slice(0, cap) } : entry;
+    // **السطور بتتشال من نسخة الرام، مش من التخزين** (٢٨ ديسمبر ٢٠٢٦): `snap` اللي بيتحفظ في
+    // `snapshotCache` بيحمل نفس السجلات اللي بتتحقن في الكاش — فلو شيلنا السطور من الكاش بس،
+    // النسخة التانية بتفضل في الرام (القياس: ١٠٧٬٦١٥ كائن سطر بعد ما الـstrip اشتغل على الكاش).
+    const withoutLines = stripListLines(name, entry.data);
+    const src = withoutLines === entry.data ? entry : { ...entry, data: withoutLines };
+    const truncated = cap !== undefined && Array.isArray(src.data) && (src.data as unknown[]).length > cap;
+    const first = truncated ? { ...src, data: (src.data as unknown[]).slice(0, cap) } : src;
     any = true;
     loaded[name] = first;
     hydrateEntry(qc, name, first);
