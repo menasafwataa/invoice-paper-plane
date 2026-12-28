@@ -1080,6 +1080,14 @@ export async function writeOfflineEntryOnly(
     return;
   }
   if (name.startsWith("invoice:")) forgetInvoiceDocuments();
+  /**
+   * **مرآة صف واحد في المخزن الجديد** (٢٨ ديسمبر ٢٠٢٦، المرحلة ٢): نفس الصف اللي اتكتب هنا بيتنسخ
+   * بمعرّفه هناك. القراءة لسه من هنا، فالسلوك ما اتغيّرش — والمرحلة ٣ بتحوّل القراءة.
+   * الفشل هنا **ما بيفشّلش الحفظ**: المصدر لسه القديم.
+   */
+  void import("./store/mirror")
+    .then((m) => m.mirrorEntry(name, (guarded as { data?: unknown } | undefined)?.data))
+    .catch(() => undefined);
   if (snapshotCache && snapshotCache.uid === userId) snapshotCache.snap[name] = guarded;
   const marker = await storageMarker(userId);
   if (snapshotCache && snapshotCache.uid === userId) snapshotCache = { ...snapshotCache, marker };
