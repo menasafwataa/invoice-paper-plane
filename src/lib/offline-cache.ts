@@ -1008,34 +1008,6 @@ async function writeEntries(
     const current = await readRawKey(userKey(userId)).catch(() => null);
     if (current !== raw) await writeRawKey(userKey(userId), raw);
   }
-  /**
-   * **عدّاد السطور في الرام** (٢٨ ديسمبر ٢٠٢٦، طلب الوالد: «من غير عدّاد مش هقبل»).
-   *
-   * بيطبع كام سطر فاتورة اتحمّل جوّه مستندات القايمة بعد الشيل — المفروض **صفر**. والميرور
-   * (`invoice_items`) بيتحمّل لوحده للقوايم والحسابات. الرقمين مع بعض هو اللي بيقول إن الشيل اشتغل
-   * فعلًا، بدل ما نفترضه زي ما حصل في خمس كوميتات.
-   */
-  try {
-    if (openTraceEnabled()) {
-      const rows = Array.isArray(snap["invoices"]?.data) ? (snap["invoices"].data as Array<Record<string, unknown>>) : [];
-      let linesInDocs = 0;
-      let docsWithLines = 0;
-      for (const row of rows) {
-        const lines = row?.["invoice_items"];
-        if (Array.isArray(lines) && lines.length) {
-          docsWithLines += 1;
-          linesInDocs += lines.length;
-        }
-      }
-      const mirror = snap["invoice_items"]?.data;
-      traceOpen(
-        "سطور-الرام",
-        `${linesInDocs} سطر جوه ${docsWithLines} مستند · ميرور ${Array.isArray(mirror) ? (mirror as unknown[]).length : "مش محمّل"} · ${rows.length} صف`,
-      );
-    }
-  } catch (e) {
-    console.warn("[lines-in-ram] trace failed", e);
-  }
   snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
   touchSnapshotCache();
   /**
@@ -1989,6 +1961,34 @@ async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
         setTimeout(resolve, 0);
       });
     }
+  }
+  /**
+   * **عدّاد السطور في الرام** (٢٨ ديسمبر ٢٠٢٦، طلب الوالد: «من غير عدّاد مش هقبل»).
+   *
+   * بيطبع كام سطر فاتورة اتحمّل جوّه مستندات القايمة بعد الشيل — المفروض **صفر**. والميرور
+   * (`invoice_items`) بيتحمّل لوحده للقوايم والحسابات. الرقمين مع بعض هو اللي بيقول إن الشيل اشتغل
+   * فعلًا، بدل ما نفترضه زي ما حصل في خمس كوميتات.
+   */
+  try {
+    if (openTraceEnabled()) {
+      const rows = Array.isArray(snap["invoices"]?.data) ? (snap["invoices"].data as Array<Record<string, unknown>>) : [];
+      let linesInDocs = 0;
+      let docsWithLines = 0;
+      for (const row of rows) {
+        const lines = row?.["invoice_items"];
+        if (Array.isArray(lines) && lines.length) {
+          docsWithLines += 1;
+          linesInDocs += lines.length;
+        }
+      }
+      const mirror = snap["invoice_items"]?.data;
+      traceOpen(
+        "سطور-الرام",
+        `${linesInDocs} سطر جوه ${docsWithLines} مستند · ميرور ${Array.isArray(mirror) ? (mirror as unknown[]).length : "مش محمّل"} · ${rows.length} صف`,
+      );
+    }
+  } catch (e) {
+    console.warn("[lines-in-ram] trace failed", e);
   }
   snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
 }

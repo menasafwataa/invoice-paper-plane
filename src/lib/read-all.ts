@@ -143,7 +143,7 @@ function queuedDeletes(user: string | null | undefined, ops: readonly string[]):
  * ويرفع الـheap لـ٣١٠ ميجا، والسبب `readAll("invoices")` ببنودها لكل حساب رصيد). الأرصدة والتقارير
  * بتقرا الإجماليات اللي في رؤوس الفواتير؛ البنود بتتطلب صريح من النسخة الاحتياطية والتصدير.
  */
-export async function readAll(kind: ReadKind, opts: { withDocuments?: boolean; withLines?: boolean } = {}): Promise<unknown[]> {
+export async function readAll(kind: ReadKind, opts: { withDocuments?: boolean } = {}): Promise<unknown[]> {
   const user = await currentUid();
   if (kind === "invoices") {
     /**
@@ -154,7 +154,7 @@ export async function readAll(kind: ReadKind, opts: { withDocuments?: boolean; w
      * والعدّاد والنسخة الاحتياطية كلهم بيقروا من هنا، فمصدر واحد معناه رقم واحد.
      */
     const { invoicesForScreen } = await import("./data");
-    const saved = await invoicesForScreen(user ?? "", { withDocuments: opts.withDocuments === true, withLines: opts.withLines === true }).catch(() => [] as Invoice[]);
+    const saved = await invoicesForScreen(user ?? "", { withDocuments: opts.withDocuments === true }).catch(() => [] as Invoice[]);
     return applyDeletes(merge(saved, queuedInvoices(user)), queuedDeletes(user, ["invoice_delete"]));
   }
   if (kind === "payments") {

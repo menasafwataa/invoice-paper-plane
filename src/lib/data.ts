@@ -1081,8 +1081,6 @@ let invoicesForScreenMemo: {
   docs: unknown;
   queue: string;
   rows: Invoice[];
-  /** هل الميمو ده فيه سطور؟ (النسخة الاحتياطية بتطلب withLines، والقوايم لأ) */
-  withLines: boolean;
 } | null = null;
 
 /** بيتنادى من الاختبارات وبعد مسح التخزين. */
@@ -1148,7 +1146,7 @@ export function unionByFreshness(lists: Array<{ rows?: Invoice[]; savedAt?: numb
  */
 export async function invoicesForScreen(
   uid: string,
-  opts: { withDocuments?: boolean; limit?: number; withLines?: boolean } = {},
+  opts: { withDocuments?: boolean; limit?: number } = {},
 ): Promise<Invoice[]> {
   /**
    * **القايمة بتتقرا من الاسم اللي بتتكتب بيه** (٢٦ ديسمبر ٢٠٢٦): الـpersister والـflush بيكتبوا
@@ -1217,8 +1215,7 @@ export async function invoicesForScreen(
     memo.queue === queueText &&
     memo.docs === docs &&
     memo.lists.length === lists.length &&
-    memo.lists.every((list, i) => list === lists[i]) &&
-    memo.withLines === (opts.withLines === true)
+    memo.lists.every((list, i) => list === lists[i])
   ) {
     return memo.rows;
   }
@@ -1307,17 +1304,8 @@ export async function invoicesForScreen(
    * الطابور بيتقرا **بعد** الميمو (قراءته بتصلّح المخزون لو فيه محذوف)، فالبصمة اللي بنحفظها هي
    * اللي بعد القراءة — عشان النداء اللي بعده يلاقي نفس النص وما يعيدش البناء.
    */
-  /**
-   * **السطور ما بتخرجش من القايمة** (٢٨ ديسمبر ٢٠٢٦، طلب الوالد): المستند الكامل للفاتورة (بسطوره)
-   * بيتقرا لما تفتح فاتورة بعينها. أي حد محتاج السطور للقوايم أو الحسابات بيقراها من ميرور
-   * `invoice_items` (`invoicesWithLinesFromDevice`)، ومش من جوه صفوف القايمة.
-   *
-   * النسخة الاحتياطية هي الاستثناء: `readAll("invoices", { withLines: true })` — ملفها لازم يحمل
-   * الورق كله، وحبل ١٠٤٥٦ سطر مش بيتلمس.
-   */
-  const out = opts.withLines === true ? finalRows : (stripInvoiceLines(finalRows) as Invoice[]);
-  invoicesForScreenMemo = { uid, lists, docs, queue: queueRevision(uid), rows: out, withLines: opts.withLines === true };
-  return out;
+  invoicesForScreenMemo = { uid, lists, docs, queue: queueRevision(uid), rows: finalRows };
+  return finalRows;
 }
 
 export const invoicesQuery = () =>
