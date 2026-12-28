@@ -1,10 +1,9 @@
 import { createFileRoute, Link, useRouteContext } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useLocalRows } from "@/lib/local-rows";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
-import { invoicesWithLinesSinceQuery, settingsQuery } from "@/lib/data";
+import { invoicesQuery, itemSearchLinesQuery, settingsQuery, withLinesFromHeaders } from "@/lib/data";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { round2, currencyOf, formatDate, formatQty, moneyWithCurrency } from "@/lib/format";
@@ -58,14 +57,24 @@ function ItemSearch() {
    * يفتكر إنه مش عنده. البنود بتتقرا من `readAll("invoices")` (المحفوظ + الطابور) في الوضع ده.
    */
   const deviceMode = isLocalOnly();
-  const { data: serverInvoices = [], isError: linesUnavailable } = useQuery({
-    ...invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)),
+  /**
+   * **العضوية من قايمة الفواتير، والبنود من نسخة البنود** (٢٨ ديسمبر ٢٠٢٦، البوابة: صفر نتيجة لاسم
+   * موجود في ٣٬٦٥٥ بند على ٣ بناءات). الشاشة كانت بتاخد الاتنين من `invoicesWithLinesSinceQuery`،
+   * ولما الفترة «كل الفترات» القاعدة بترفض المرآة (نافذة سنتين ما تدّعيش كل التاريخ) فبتروح على
+   * نسخة الجهاز: رؤوس مقصوصة **بلا بنود** ⇒ صفر سطر، والشاشة تقول «مفيش بنود بالاسم ده في كل
+   * الفترات» وهي ما بحثتش. نفس نمط التقارير: `invoicesQuery` للعضوية، و`itemSearchLinesQuery` للبنود.
+   */
+  const fromIso = reportFromIso(range, new Date(), win);
+  const { data: headerInvoices = [] } = useQuery(invoicesQuery());
+  const { data: linesData, isError: linesUnavailable } = useQuery({
+    ...itemSearchLinesQuery(fromIso),
     throwOnError: false,
     retry: false,
-    enabled: !deviceMode,
   });
-  const { data: deviceInvoices = [] } = useLocalRows<Invoice>("invoices", deviceMode);
-  const allInvoices = deviceMode ? deviceInvoices : serverInvoices;
+  const lineRows = linesData?.rows ?? [];
+  /** من إمتى البنود اللي معانا: `null` = كل التاريخ، وتاريخ = النسخة أقدم منه مش موجودة. */
+  const searchedFrom = linesData?.from ?? null;
+  const allInvoices = useMemo(() => withLinesFromHeaders(headerInvoices, lineRows, null), [headerInvoices, lineRows]);
   /**
    * **ما تسيبش المستخدم يبحث وهو ما يعرفش إن النتيجة هتطلع فاضية** (٢٨ ديسمبر ٢٠٢٦، صورة البوابة:
    * توست «البيانات لسه بتنزل» + زرار «بحث» شغال + مساحة فاضية). البحث هنا بيقرا بنود الفواتير من
@@ -76,14 +85,14 @@ function ItemSearch() {
   const warm = useWarmState();
   const { user } = useRouteContext({ from: "/_authenticated" });
   const dataStillLoading =
-    !deviceMode && serverInvoices.length === 0 && (warm.running || needsWarmUp(user.id) || leftUndone(user.id));
+    !deviceMode && lineRows.length === 0 && (warm.running || needsWarmUp(user.id) || leftUndone(user.id));
   // **الفرع**: باقي الشاشات (التقارير/الأرباح/المخزون) بتفلتر بالفرع، وبحث الصنف كان بيجمع
   // فروع الشركة كلها في رقم واحد من غير ما يقول (١٨ ديسمبر ٢٠٢٦).
   const branchView = useBranchView();
   const invoices = useMemo(() => filterByBranch(allInvoices, branchView), [allInvoices, branchView]);
   // بنود الفواتير مش على الجهاز ⇒ البحث بيدوّر في لا شيء، فـ«مفيش بنود بالاسم ده» تبقى كدبة.
   // في الوضع المحلي البنود موجودة على الجهاز، فمفيش «ناقصة» تتقال.
-  const linesMissing = !deviceMode && (useNotLoaded("invoices_lines_since") || linesUnavailable);
+  const linesMissing = lineRows.length === 0 && (linesUnavailable || useNotLoaded("invoices_lines_since"));
   const { data: settings } = useSuspenseQuery(settingsQuery());
   // Whose invoices the item is looked for in: what a customer bought, or what a supplier sold him.
   const [side, setSide] = useState<Side>("customers");
@@ -261,8 +270,16 @@ function ItemSearch() {
         <EmptyState>
           {linesMissing
             ? t("مش هنقول «مفيش» — البنود نفسها مش على الجهاز. نزّلها وجرّب تاني.")
-            : t("مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.", { period: periodLabelOf(period) })}
+            : searchedFrom
+              ? // **ما تدّعيش إنك بحثت في كل التاريخ وانت بحثت من يوم** (٢٨ ديسمبر ٢٠٢٦).
+                t("مفيش بنود بالاسم ده من {d} — الأقدم من كده مش على الجهاز.", { d: formatDate(searchedFrom) })
+              : t("مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.", { period: periodLabelOf(period) })}
         </EmptyState>
+      )}
+      {searchedFrom && (
+        <p className="mt-2 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-5 text-muted-foreground">
+          {t("البحث في البنود من {d} لحد النهارده — الأقدم من كده محتاج نت.", { d: formatDate(searchedFrom) })}
+        </p>
       )}
       {/* «العملة: ج.م» كانت سطر تايه تحت زرار البحث — كل مبلغ في الشاشة معاه عملته أصلاً. */}
       <p className="mt-2 text-[11px] text-muted-foreground">

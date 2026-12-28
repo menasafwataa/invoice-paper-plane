@@ -2449,6 +2449,33 @@ export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
     staleTime: 30_000,
   });
 
+/**
+ * **بنود «بحث الأصناف»** (٢٨ ديسمبر ٢٠٢٦، البوابة: صفر نتيجة لاسم موجود في ٣٬٦٥٥ بند).
+ *
+ * البحث كان بياخد **العضوية والبنود** من نداء واحد (`invoicesWithLinesSinceQuery`). ولما الفترة
+ * «كل الفترات» (`fromIso = null`)، `linesCoverPeriod` بترفض المرآة — نافذة سنتين ما ينفعش تدّعي إنها
+ * كل التاريخ — فالنداء بيروح على `invoicesWithLinesFromDevice`، اللي بياخد الرؤوس من قايمة
+ * `invoices` **المقصوصة** (`slimInvoices` بتشيل `invoice_items`) وبنودها من قايمة `invoice_items`
+ * اللي مفيش حد بيكتبها في السيرفر. النتيجة: صفر سطر، والشاشة تقول «مفيش بنود بالاسم ده في كل
+ * الفترات» — وهي ما بحثتش في حاجة.
+ *
+ * هنا: البنود من أوسع نسخة على الجهاز (المرآة) مع **بداية نافذتها**، عشان الشاشة تقول بحثت من إمتى
+ * بدل ما تدّعي إنها غطّت كل التاريخ.
+ */
+export const itemSearchLinesQuery = (fromIso: string | null) =>
+  queryOptions({
+    queryKey: ["item_search_lines", fromIso ?? "all", scopeKey()],
+    queryFn: async (): Promise<{ rows: Invoice[]; from: string | null }> => {
+      const mirror = await readLinesMirror().catch(() => undefined);
+      if (!fromIso && mirror && mirror.rows.length > 0) {
+        return { rows: mirror.rows, from: mirror.fromIso ?? null };
+      }
+      const rows = await invoicesWithLinesSinceRows(fromIso);
+      return { rows, from: fromIso };
+    },
+    staleTime: 30_000,
+  });
+
 async function invoicesWithLinesSinceRows(fromIso: string | null): Promise<Invoice[]> {
     const saved = async (): Promise<Invoice[] | undefined> => {
       const mirror = await readLinesMirror();
