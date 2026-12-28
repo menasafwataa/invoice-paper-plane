@@ -479,10 +479,14 @@ function BackupPageBody() {
                   "التنزيل ما خلصش في ٥ ثواني ({covered} من {total} فاتورة) — النسخة هتطلع بالبنود اللي على الجهاز، والتنزيل بيكمّل في الخلفية.",
                   { covered: String(after), total: String(total) },
                 )
-              : t("البنود لسه بتتنزل ({covered} من {total} فاتورة) — النسخة هتطلع بالتحذير. جرّب تصدّر تاني بعد شوية.", {
-                  covered: String(after),
-                  total: String(total),
-                })
+              : t(
+                  "النسخة فيها {covered} فاتورة من {total} ببنود على الجهاز — الباقي ({missing}) فواتير مستوردة من البرنامج القديم ملهاش بنود من الأصل، مفيش حاجة بتتنزّل.",
+                  {
+                    covered: String(after),
+                    total: String(total),
+                    missing: String(Math.max(0, total - after)),
+                  },
+                )
             : null,
         );
       }
