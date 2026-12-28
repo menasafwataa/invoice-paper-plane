@@ -119,6 +119,20 @@ export function resetLocalDbSessionForTests(): void {
 }
 
 /**
+ * **بعد استرجاع كامل، قاعدة الجهاز القديمة بتتقفل** (٢٨ ديسمبر ٢٠٢٦).
+ *
+ * القاعدة بتتبني من نسخة وقت فتح البرنامج، وكتابة القايمة عليها بتضيف الناقص بس (`applyDbWrite`) —
+ * فصف موجود بقيم قديمة بيفضل بقيمه القديمة، والأرصدة بتتحسب منه. استرجاع استبدل البيانات يعني القاعدة
+ * دي مش الواقع. بنفصلها: `current()` بترجع null، والقراءة بترجع للكاش المسترجع (نفس قاعدة «null يعني
+ * رجوع للطريق القديم»)، والبناء الجاي بيحصل من الملف المسترجع.
+ */
+export function dropLocalDbSessionForRestore(userId: string): void {
+  if (session && session.userId !== userId) return;
+  session = null;
+  setDbWriteSink(null);
+}
+
+/**
  * **تطبيق كتابة الكاش على القاعدة** (٢٧ ديسمبر ٢٠٢٦).
  *
  * الأسماء اللي بتيجي من `offline-cache`:

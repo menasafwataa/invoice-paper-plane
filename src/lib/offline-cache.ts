@@ -1093,6 +1093,114 @@ export async function writeOfflineEntryOnly(
   if (snapshotCache && snapshotCache.uid === userId) snapshotCache = { ...snapshotCache, marker };
 }
 
+/**
+ * **كتابة صفوف كتير مرة واحدة** (٢٨ ديسمبر ٢٠٢٦): الاسترجاع بيكتب صف مستند لكل فاتورة في الملف
+ * (١٠٬٨٣١ صف). صف صف = ١٠٬٨٣١ معاملة على IndexedDB، والموبايل يقعد دقايق. هنا الصفوف بتتكتب في
+ * دفعات، بنفس حماية «ما ينقصش» اللي في الكتابة الواحدة.
+ *
+ * `allowShrink` مقصود للاسترجاع: الاستبدال بيشيل بنود مكررة، فالقايمة بتنقص عن اللي على الجهاز
+ * **بالقصد** — وده بيتسجّل في سجل المرايا (`allowed-shrink`)، مش بيعدّي في السكوت.
+ */
+export async function writeOfflineEntriesBulk(
+  userId: string,
+  entries: Record<string, OfflineEntry>,
+  opts?: { allowShrink?: boolean },
+): Promise<string[]> {
+  const names = Object.keys(entries);
+  if (!userId || names.length === 0) return [];
+  const db = await openDb();
+  if (!db) {
+    const snap = await read(userId);
+    for (const name of names) snap[name] = entries[name];
+    await writeEntries(userId, snap, names, [], opts);
+    return names;
+  }
+  const allowed = await namesAllowedToShrink(userId, entries as OfflineSnapshot, names, opts);
+  if (allowed.length === 0) return [];
+  const guarded: OfflineSnapshot = {};
+  for (const name of allowed) guarded[name] = await withStoredLines(db, entryPrefix(userId), name, entries[name] as OfflineEntry);
+  const ok = await entriesPut(db, entryPrefix(userId), guarded, allowed);
+  if (!ok) {
+    console.warn("offline mirror: the records were not written, the copy stays as it was");
+    return [];
+  }
+  forgetInvoiceDocuments();
+  if (snapshotCache && snapshotCache.uid === userId) {
+    for (const name of allowed) snapshotCache.snap[name] = guarded[name];
+    snapshotCache = { ...snapshotCache, marker: await storageMarker(userId) };
+  }
+  return allowed;
+}
+
+/**
+ * **صفوف المستندات القديمة بتتشال بالمعرّف** (٢٨ ديسمبر ٢٠٢٦).
+ *
+ * صف المستند (`invoice:<id>`) بيتكتب في وقت الحفظ، فالصفوف اللي على الجهاز من قبل الاسترجاع
+ * شايلة قيم وبنود قديمة — والقارئ اللي بيفضّل الصفوف (`useDeviceInvoiceLines`) بيقراها قبل القايمة.
+ * الفواتير اللي الملف شايلها بياخدوا صفوف جديدة، وصفوفهم القديمة لازم تختفي — **في أي نطاق**، لأن
+ * `invoiceItemsFromDocuments` بتقرا من كل النطاقات تحت المستخدم.
+ *
+ * اللي بيتشال بس اللي معرّفه في `ids`: فاتورة على الجهاز الملف مش شايلها بتفضل بصفها وبنودها.
+ */
+export async function removeInvoiceDocumentsFor(userId: string, ids: Set<string>): Promise<number> {
+  if (!userId || ids.size === 0) return 0;
+  const idFromKey = (key: string): string => {
+    const at = key.indexOf("|invoice:");
+    return at >= 0 ? key.slice(at + "|invoice:".length) : "";
+  };
+  const db = await openDb();
+  if (!db) {
+    const snap = await read(userId);
+    const names = Object.keys(snap).filter((name) => name.startsWith("invoice:") && ids.has(name.slice("invoice:".length)));
+    if (names.length === 0) return 0;
+    await writeEntries(userId, snap, [], names);
+    forgetInvoiceDocuments();
+    return names.length;
+  }
+  const base = `ocache-v2:u:${userId}:`;
+  const end = `${base}\uffff`;
+  const doomed: string[] = [];
+  let after: string | null = null;
+  for (let guard = 0; guard < 5000; guard += 1) {
+    const range = after ? IDBKeyRange.bound(after, end, true, false) : IDBKeyRange.bound(base, end, false, false);
+    const batch = await readEntryBatch(db, range, "restore-drop-docs");
+    if (batch === null || batch.values.length === 0) break;
+    batch.keys.forEach((key) => {
+      const text = String(key);
+      const id = idFromKey(text);
+      if (id && ids.has(id)) doomed.push(text);
+    });
+    const lastKey = batch.keys[batch.keys.length - 1];
+    if (lastKey === undefined || batch.values.length < READ_BATCH_ROWS) break;
+    after = String(lastKey);
+  }
+  if (doomed.length === 0) return 0;
+  let removed = 0;
+  for (let i = 0; i < doomed.length; i += READ_BATCH_ROWS) {
+    const chunk = doomed.slice(i, i + READ_BATCH_ROWS);
+    const ok = await deleteRawKeys(db, chunk);
+    if (ok) removed += chunk.length;
+  }
+  forgetInvoiceDocuments();
+  return removed;
+}
+
+/** حذف مفاتيح كاملة (بالنطاق) — للحذف اللي بيعبر نطاقات تحت نفس المستخدم. */
+async function deleteRawKeys(db: IDBDatabase, keys: string[]): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    try {
+      const tx = db.transaction([DB_ENTRIES], "readwrite");
+      const store = tx.objectStore(DB_ENTRIES);
+      for (const key of keys) store.delete(key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 export async function removeOfflineEntry(userId: string, name: string): Promise<boolean> {
   if (!userId || !name) return false;
   const db = await openDb();

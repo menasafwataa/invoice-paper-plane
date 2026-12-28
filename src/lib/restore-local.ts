@@ -1,7 +1,15 @@
 import { DEVICE_COPIES, fillRestoreKeysInPlace } from "./backup";
 import { backupNumbers, numbersDiff, type BackupNumbers } from "./backup-numbers";
-import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
-import { activeCompanyId } from "./scope";
+import {
+  invoiceItemsFromDocuments,
+  removeInvoiceDocumentsFor,
+  removeOfflineEntry,
+  writeOfflineEntriesBulk,
+  writeOfflineEntry,
+  readOfflineEntry,
+} from "./offline-cache";
+import { buildInvoiceDocuments, mergeInvoiceItems, mergeRowsFileWins } from "./restore-merge";
+import { activeCompanyId, cacheScope } from "./scope";
 import { t } from "./i18n";
 import { deriveInvoiceMovements } from "./stock-movements-derive";
 import {
@@ -58,6 +66,12 @@ export interface LocalRestoreResult {
   failed: Array<{ table: string; rows: number }>;
   /** صفوف اتشالت في التنضيف المقصود (مكرر `product_stock`، حركة بلا صنف/كمية). */
   cleaned: Record<string, number>;
+  /**
+   * **الاستبدال مش الإضافة** (٢٨ ديسمبر ٢٠٢٦): صفوف مستندات اتكتبت من الملف (فاتورة + بنودها)،
+   * وصفوف قديمة اتشالت قبلها. الأرقام دي هي اللي بتقول إن التصحيحات وصلت، مش الطمأنينة.
+   */
+  documentsWritten?: number;
+  documentsDropped?: number;
 }
 
 /**
@@ -175,6 +189,44 @@ export async function restoreToDevice(
     const stored = await readOfflineEntry<unknown>(key, userId).catch(() => undefined);
     return Array.isArray(stored) ? stored.length : stored ? 1 : 0;
   };
+  /**
+   * **القايمة بتتدمج بالمعرّف، والملف بيكسب** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة: استرجاع v5 على جهاز
+   * مينا زوّد ٣٨١ سطر بنود وما غيّرش ولا تصحيح). الكتابة فوق القايمة كلها كانت بتضيع صفوف الجهاز اللي
+   * الملف مش شايلها، وسكوتها على القيم القديمة في القاعدة كان بيخلي التصحيحات ما توصلش.
+   */
+  const mergeWithDevice = async (key: string, fileRows: unknown[]): Promise<unknown[]> => {
+    const device = await readOfflineEntry<unknown>(key, userId).catch(() => undefined);
+    const list = Array.isArray(device) ? device : device ? [device] : [];
+    if (list.length === 0) return fileRows;
+    return mergeRowsFileWins(list, fileRows);
+  };
+  /** معرّفات صفوف الملف لكل جدول — المقارنة بعد الكتابة بتتم على الصفوف دي بس. */
+  const fileIds = new Map<string, Set<string>>();
+  const idsInFile = (table: string): Set<string> | null => {
+    const known = fileIds.get(table);
+    if (known) return known;
+    const rows = rowsOf(table);
+    if (!rows) return null;
+    const ids = new Set<string>();
+    for (const row of rows) {
+      const id = (row as { id?: unknown } | null)?.id;
+      if (typeof id === "string" && id) ids.add(id);
+    }
+    const out = ids.size > 0 ? ids : null;
+    fileIds.set(table, out as Set<string>);
+    return out;
+  };
+
+  /** المقارنة بعد الكتابة على صفوف الملف بس: صفوف على الجهاز الملف مش شايلها بتفضل بالقصد. */
+  const onlyFileRows = (table: string, rows: unknown[]): unknown[] => {
+    const ids = idsInFile(table);
+    if (!ids || ids.size === 0) return rows;
+    return rows.filter((row) => {
+      const id = (row as { id?: unknown } | null)?.id;
+      return typeof id === "string" && id ? ids.has(id) : true;
+    });
+  };
+
   for (const [table, key] of Object.entries(DEVICE_COPIES)) {
     const rows = rowsOf(table);
     if (!rows) {
@@ -216,9 +268,16 @@ export async function restoreToDevice(
             return { ...rest, qty: pick };
           })
         : rows;
-    const ok = await writeOne(table, () => writeOfflineEntry(userId, key, { data: writeRows, savedAt: now }));
+    /**
+     * **صف الملف بيكسب بالمعرّف، والباقي من الجهاز بيفضل** (٢٨ ديسمبر ٢٠٢٦). و`allowShrink` لأن
+     * الاستبدال بينقص بالقصد (بنود مكررة بتتشال) — وبيتسجّل `allowed-shrink` في سجل المرايا.
+     */
+    const merged = await mergeWithDevice(key, writeRows);
+    const ok = await writeOne(table, () =>
+      writeOfflineEntry(userId, key, { data: merged, savedAt: now }, { allowShrink: true }),
+    );
     if (!ok) continue;
-    written.push({ table, rows: rows.length });
+    written.push({ table, rows: merged.length });
     settled(table);
   }
 
@@ -228,9 +287,36 @@ export async function restoreToDevice(
     if ((await onDeviceRows("invoice_items")) > 0) missing.push("invoice_items");
     if (target.has("invoice_items")) settled("invoice_items");
   } else if (target.has("invoice_items")) {
-    const ok = await writeOne("invoice_items", () => writeOfflineEntry(userId, "invoice_items", { data: items, savedAt: now }));
+    /**
+     * **بنود فاتورة الملف بتتستبدل، مش بتتجمّع** (٢٨ ديسمبر ٢٠٢٦، المقاس: ٥٤٬٦٦٨ = ٥٤٬٢٨٧ + ٣٨١
+     * سطر مكرر جوّه ٦٠ فاتورة).
+     *
+     * القايمة كانت بتتكتب من الملف فوق القايمة القديمة، وصفوف المستندات (`invoice:<id>`) اللي على
+     * الجهاز كانت بتتضاف عليها بعدين (`fillInvoiceItemsMirror`) — ففاتورة الملف بيبقى بنودها مرتين.
+     * القاعدة: فواتير الملف بنودها = بنود الملف بالحرف؛ فواتير الجهاز اللي الملف مش شايلها بتفضل.
+     */
+    const fileInvoiceIds = new Set<string>();
+    for (const row of (rowsOf("invoices") ?? []) as Array<Record<string, unknown>>) {
+      const id = String(row["id"] ?? "");
+      if (id) fileInvoiceIds.add(id);
+    }
+    for (const row of items as Array<Record<string, unknown>>) {
+      const id = String(row["invoice_id"] ?? "");
+      if (id) fileInvoiceIds.add(id);
+    }
+    const deviceItems = await readOfflineEntry<unknown[]>("invoice_items", userId).catch(() => undefined);
+    const docLines = await invoiceItemsFromDocuments(userId).catch(() => [] as Array<Record<string, unknown>>);
+    const mergedItems = mergeInvoiceItems({
+      device: Array.isArray(deviceItems) ? deviceItems : [],
+      docs: docLines as unknown[],
+      file: items as unknown[],
+      fileInvoiceIds,
+    });
+    const ok = await writeOne("invoice_items", () =>
+      writeOfflineEntry(userId, "invoice_items", { data: mergedItems.rows, savedAt: now }, { allowShrink: true }),
+    );
     if (ok) {
-      written.push({ table: "invoice_items", rows: items.length });
+      written.push({ table: "invoice_items", rows: mergedItems.rows.length });
       settled("invoice_items");
     }
   }
@@ -400,7 +486,7 @@ export async function restoreToDevice(
     } else {
       const key = row.table === "app_settings" ? "settings" : (DEVICE_COPIES[row.table] ?? row.table);
       const stored = await readOfflineEntry<unknown>(key, userId);
-      rowsBack = Array.isArray(stored) ? stored : stored ? [stored] : [];
+      rowsBack = onlyFileRows(row.table, Array.isArray(stored) ? stored : stored ? [stored] : []);
     }
     const one = backupNumbers({ [row.table]: rowsBack });
     Object.assign(deviceNumbers.rows, one.rows);
@@ -426,36 +512,32 @@ export async function restoreToDevice(
    * جديد كامل — العلامة تتشال خالص، والقايمة تتحسب من اللي على الجهاز + الطابور.
    */
   /**
-   * **فهرس المستندات بيتبني من الجداول بعد الاسترجاع** (٢٥ ديسمبر ٢٠٢٦، ٨ جولات: الفاتورة المسترجعة
-   * في القايمة وصفحتها «الفاتورة مش موجودة على الجهاز»).
+   * **صف مستند لكل فاتورة في الملف — والصفوف القديمة بتتشال** (٢٨ ديسمبر ٢٠٢٦).
    *
-   * الشاشة بتفتح الفاتورة من مفتاحها `invoice:<id>` الأول (سرعة)، والاسترجاع كان بيكتب جدول
-   * `invoices` بس — فالمفتاح مش موجود، والقراءة بالمعرّف تقع على القايمة اللي ممكن تكون اتقرتش قبل
-   * الكتابة. هنا بنبني المفاتيح من الجداول نفسها بعد الكتابة، **ومعاها بنودها**، فأول قراءة تلاقيها.
-   * الأحدث ٥٠٠ بس: المفاتيح في `localStorage` (٥ ميجا)، والأقدم بيتقرا من القايمة زي ما هو.
+   * الشاشة بتفتح الفاتورة من `invoice:<id>` الأول، و`useDeviceInvoiceLines` بتقرا البنود من الصفوف
+   * دي **قبل** قايمة `invoice_items`. الكود القديم كان بيكتب الصفوف لأحدث ٥٠٠ فاتورة بس، والباقي
+   * بيفضل بصفوفه القديمة — يعني قيم وبنود من قبل الاسترجاع. القاعدة: كل فاتورة في الملف بياخد صف
+   * مستند من الملف (رأس + بنود)، وصفّه القديم بيتشال من أي نطاق. فاتورة على الجهاز الملف مش شايلها
+   * بتفضل بصفها زي ما هو.
    */
+  let documentsWritten = 0;
+  let documentsDropped = 0;
   try {
     const invs = (rowsOf("invoices") ?? []) as Array<Record<string, unknown>>;
     const lines = (rowsOf("invoice_items") ?? []) as Array<Record<string, unknown>>;
-    const byInvoice = new Map<string, Array<Record<string, unknown>>>();
-    for (const line of lines) {
-      const key = String(line["invoice_id"] ?? "");
-      if (!key) continue;
-      const list = byInvoice.get(key);
-      if (list) list.push(line);
-      else byInvoice.set(key, [line]);
-    }
-    const newest = [...invs]
-      .sort((a, b) => String(b["created_at"] ?? "").localeCompare(String(a["created_at"] ?? "")))
-      .slice(0, 500);
-    for (const inv of newest) {
-      const id = String(inv["id"] ?? "");
-      if (!id) continue;
-      const withLines = { ...inv, invoice_items: byInvoice.get(id) ?? [] };
-      await writeOfflineEntry(userId, `invoice:${id}`, { data: withLines, savedAt: now }).catch(() => undefined);
+    const docs = buildInvoiceDocuments(invs, lines);
+    if (docs.length > 0) {
+      documentsDropped = await removeInvoiceDocumentsFor(userId, new Set(docs.map((doc) => doc.id))).catch(() => 0);
+      const CHUNK = 400;
+      for (let i = 0; i < docs.length; i += CHUNK) {
+        const entries: Record<string, { data: unknown; savedAt: number }> = {};
+        for (const doc of docs.slice(i, i + CHUNK)) entries[`invoice:${doc.id}`] = { data: doc.row, savedAt: now };
+        const wrote = await writeOfflineEntriesBulk(userId, entries, { allowShrink: true }).catch(() => [] as string[]);
+        documentsWritten += wrote.length;
+      }
     }
   } catch {
-    /* الفهرس مش أولوية الاسترجاع: الجداول اتكتبت، والقايمة بتقرا منها */
+    /* المستندات مش أولوية الاسترجاع: الجداول اتكتبت، والقايمة بتقرا منها */
   }
 
   /**
@@ -487,6 +569,47 @@ export async function restoreToDevice(
     }
   } catch {
     /* جداول المخزون مش أولوية الاسترجاع */
+  }
+
+  /**
+   * **القوايم المشتقة القديمة بتتشال** (٢٨ ديسمبر ٢٠٢٦).
+   *
+   * `readAll("invoices")` بيقرا `invoices_full:<النطاق>` **قبل** `invoices` (`data.ts:1174`)،
+   * و`invoices_recent`/`invoices_page`/`party_invoices`/`invoices_lines_since` كاشات بتتكتب في لحظات
+   * تانية. لو واحدة فيهم قديمة، الشاشة بتعرض القيم القديمة حتى لو `invoices` اتكتب صح — وده اللي
+   * كان بيخلي تصحيحات الملف ما تبانش. الملف هو الحقيقة: الكاشات دي تتشال وتتبني من جديد.
+   */
+  const derived = [
+    "invoices_full",
+    "invoices_recent",
+    "invoices_page",
+    "party_invoices",
+    "invoices_lines_since",
+    "lines",
+    "party_balances",
+    "party_aging",
+    "home_summary",
+    "doc_counts",
+  ];
+  const scope = cacheScope(userId);
+  for (const name of derived) {
+    for (const key of [name, `${name}:${scope}`, `${name}:${activeCompanyId() ?? "none"}`]) {
+      await removeOfflineEntry(userId, key).catch(() => false);
+    }
+  }
+  /**
+   * **قاعدة الجهاز القديمة ما تفضلش شغالة** (٢٨ ديسمبر ٢٠٢٦): القاعدة بتتبني من نسخة وقت فتح
+   * البرنامج، وكتابة القايمة عليها بتضيف الناقص بس — فصف موجود بقيم قديمة بيفضل قديم، والأرصدة
+   * بتتحسب منه. بعد استرجاع كامل القاعدة دي مش الواقع: بتتقفل، والقراءة ترجع للكاش المسترجع،
+   * والبناء الجاي بيحصل من الملف المسترجع.
+   */
+  try {
+    const { dropLocalDbSessionForRestore } = await import("./local-db-session");
+    dropLocalDbSessionForRestore(userId);
+    const { clearLocalDbReady } = await import("./local-db-flags");
+    await clearLocalDbReady(userId);
+  } catch {
+    /* القاعدة تحسين للسرعة: لو الفصل فشل، الكاش هو المصدر والقراءة بترجع له */
   }
 
   invalidateListMarks(userId);
@@ -562,7 +685,8 @@ export async function restoreToDevice(
     } else {
       const key = table === "app_settings" ? "settings" : (DEVICE_COPIES[table] ?? table);
       const stored = await readOfflineEntry<unknown>(key, userId).catch(() => undefined);
-      back = Array.isArray(stored) ? stored.length : stored ? 1 : 0;
+      const backRows = onlyFileRows(table, Array.isArray(stored) ? stored : stored ? [stored] : []);
+      back = backRows.length;
     }
     const short = fileRows - back;
     if (short <= 0) continue;
@@ -584,5 +708,7 @@ export async function restoreToDevice(
     notLanded,
     failed,
     cleaned,
+    documentsWritten,
+    documentsDropped,
   };
 }
