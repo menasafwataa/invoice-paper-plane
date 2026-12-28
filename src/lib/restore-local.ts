@@ -16,6 +16,7 @@ import {
   readRestoreProgress,
   restoreTables,
   restoreResultText,
+  clearRestoreStarted,
   writeRestoreProgress,
   writeRestoreResult,
   type RestoreProgress,
@@ -850,6 +851,7 @@ export async function restoreToDevice(
       diffs,
     };
     writeRestoreResult(userId, result);
+    clearRestoreStarted(userId);
     if (typeof console !== "undefined") console.info(`restore:done ${restoreResultText(result)}`);
   } catch {
     /* السجل مساعد */

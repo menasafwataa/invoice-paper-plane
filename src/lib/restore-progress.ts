@@ -116,3 +116,47 @@ export function restoreResultText(r: RestoreResult): string {
   if (r.diffs.length) return `آخر استرجاع: ${r.totalRows} سجل — فروق: ${r.diffs.slice(0, 3).join("، ")}`;
   return `آخر استرجاع: ${r.totalRows} سجل في ${r.tables} جدول`;
 }
+
+/**
+ * **علامة «الاسترجاع بدأ»** (٢٨ ديسمبر ٢٠٢٦، البوابة: تدوس «استرجاع» وما يتكتبش أي حاجة ٥٠ ثانية،
+ * ومش باين إن الدوسة وصلت). العلامة دي بتتكتب **أول سطر** في أي مسار استرجاع، وبتتشال لما النتيجة
+ * تتكتب — فدوسة ما عملتش حاجة بتبان مختلفة عن دوسة شغالة.
+ */
+export interface RestoreStarted {
+  at: number;
+  path: "device" | "server";
+}
+
+const STARTED_KEY = (userId: string) => `restore-started-v1:${userId}`;
+
+export function markRestoreStarted(userId: string, path: RestoreStarted["path"]): void {
+  if (!userId) return;
+  try {
+    store()?.setItem(STARTED_KEY(userId), JSON.stringify({ at: Date.now(), path }));
+  } catch {
+    /* العلامة مساعدة */
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("restore-progress-change"));
+}
+
+export function readRestoreStarted(userId: string): RestoreStarted | null {
+  if (!userId) return null;
+  try {
+    const raw = store()?.getItem(STARTED_KEY(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as RestoreStarted;
+    return parsed && typeof parsed.at === "number" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function clearRestoreStarted(userId: string): void {
+  if (!userId) return;
+  try {
+    store()?.removeItem(STARTED_KEY(userId));
+  } catch {
+    /* noop */
+  }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("restore-progress-change"));
+}

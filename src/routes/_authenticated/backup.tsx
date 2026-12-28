@@ -48,7 +48,18 @@ import { isPaid } from "@/lib/license";
 import { isLocalOnly } from "@/lib/local-only";
 import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
 import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
-import { readRestoreProgress, readRestoreResult, restoreProgressText, restoreResultText, type RestoreProgress, type RestoreResult } from "@/lib/restore-progress";
+import {
+  clearRestoreStarted,
+  markRestoreStarted,
+  readRestoreProgress,
+  readRestoreResult,
+  readRestoreStarted,
+  restoreProgressText,
+  restoreResultText,
+  type RestoreProgress,
+  type RestoreResult,
+  type RestoreStarted,
+} from "@/lib/restore-progress";
 import { localRestoreLine } from "@/lib/local-restore-line";
 import { itemsCoverage, itemsCoverageLine } from "@/lib/restore-items-check";
 import { backupReminderState, lastBackupFileLine, markBackupFileSaved, type BackupReminderState } from "@/lib/backup-last-file";
@@ -144,6 +155,8 @@ function BackupPageBody() {
   const [resume, setResume] = useState<RestoreProgress | null>(null);
   /** آخر استرجاع محفوظ على الجهاز: بيفضل بعد ما التوست يمشي (٢٨ ديسمبر ٢٠٢٦). */
   const [lastRestore, setLastRestore] = useState<RestoreResult | null>(null);
+  /** دوسة «استرجاع» بتبان من أول لحظة، مش بعد أول جدول (٢٨ ديسمبر ٢٠٢٦). */
+  const [started, setStarted] = useState<RestoreStarted | null>(null);
   const resumeRef = useRef<HTMLInputElement>(null);
   // آخر مرة نزّل ملف نسخة فعلًا (مش نسخة داخلية). رقم بيتقرا من التخزين العادي، وبيتحدث بعد كل تنزيل.
   const [lastFileTick, setLastFileTick] = useState(0);
@@ -687,6 +700,7 @@ function BackupPageBody() {
     const read = () => {
       setResume(readRestoreProgress(user.id));
       setLastRestore(readRestoreResult(user.id));
+      setStarted(readRestoreStarted(user.id));
     };
     read();
     window.addEventListener("restore-progress-change", read);
@@ -714,6 +728,9 @@ function BackupPageBody() {
         );
     } catch (err) {
       toast.error(`${t("تعذر الاسترجاع على الموبايل")}: ${restoreFailureReason(err)}`, { duration: 14_000 });
+      // فشل = مفيش استرجاع شغال: العلامة تتشال، والنتيجة ما اتكتبتش.
+      clearRestoreStarted(user.id);
+      setStarted(null);
     } finally {
       setRestoring(null);
       setRestoreProgress(null);
@@ -723,7 +740,10 @@ function BackupPageBody() {
   const restoreOnPhone = async () => {
     if (!fileInfo?.parsed) return;
     setRestoring("phone");
-    setRestoreProgress({ done: 0, total: 1, label: "" });
+    // **العلامة قبل أي شغل**: الدوسة لازم تبان من أول لحظة، حتى لو أول جدول بيتكتب بعد دقيقة.
+    markRestoreStarted(user.id, "device");
+    setStarted(readRestoreStarted(user.id));
+    setRestoreProgress({ done: 0, total: 1, label: t("بدأ الاسترجاع") });
     try {
       /**
        * **الزرار الكبير بيكمّل، ما بيعيدش** (٢٨ ديسمبر ٢٠٢٦): كان بينادي `restoreToDevice` بلا
@@ -857,8 +877,23 @@ function BackupPageBody() {
     opts: { proceedWithoutVoucherCheck?: boolean } = {},
   ) => {
     if (!parsed) return;
+    /**
+     * **الشركة المحلية: الاسترجاع على الجهاز، مش على السيرفر** (٢٨ ديسمبر ٢٠٢٦، البوابة: تدوس
+     * «استرجاع» في نافذة التأكيد وما يتكتبش أي حاجة ٥٠ ثانية). زرار النافذة كان بينادي
+     * `restoreBackup` — الاسترجاع على **السيرفر** — والشركة المحلية مالهاش سيرفر يكتب فيه: الطلب
+     * بيفضل معلّق، ومفيش `restore-progress-v1` ولا `restore-result-v1` ولا رسالة. المسار الصح
+     * محليًا هو `restoreToDevice` (نفس زرار «استرجاع» اللي في لوحة الملف).
+     */
+    if (isLocalOnly()) {
+      setConfirm(null);
+      setCounts(null);
+      await restoreOnPhone();
+      return;
+    }
+    markRestoreStarted(user.id, "server");
+    setStarted(readRestoreStarted(user.id));
     try {
-      setRestoreProgress({ done: 0, total: 1, label: "" });
+      setRestoreProgress({ done: 0, total: 1, label: t("بدأ الاسترجاع") });
       const r = await restoreBackup(parsed, setRestoreProgress, opts);
       await qc.invalidateQueries();
       await refresh(true);
@@ -930,6 +965,8 @@ function BackupPageBody() {
       }
       setConfirm(null);
       setCounts(null);
+      clearRestoreStarted(user.id);
+      setStarted(null);
     } catch (e) {
       // **الفحص ما اتنفذش ⇒ وقوف، مش «كمّل وخلاص»**: لو قراءة السندات فشلت، الاسترجاع ما بيكملش
       // (كان بيكمّل بالملف كامل والسندات تتكتب مرتين من غير ما حد يقول).
@@ -1359,6 +1396,26 @@ function BackupPageBody() {
         onChange={(e) => void onPick(e)}
       />
       <p className="mt-2 text-xs text-muted-foreground">{t("اختار نسخة من ملفات الموبايل أو من درايف.")}</p>
+
+      {/**
+        * **حالة الاسترجاع ظاهرة بره نافذة التأكيد** (٢٨ ديسمبر ٢٠٢٦، البوابة: ٥٠ ثانية والشاشة ما
+        * بتتغيرش). العدّاد كان بيتعرض **جوه** النافذة بس — والنافذة بتتقفل أول ما الشغل يبدأ،
+        * فالمستخدم ما يشوفش أي حاجة. الشريط ده بيفضل على الشاشة من أول دوسة.
+        */}
+      {(restoring !== null || (started && !lastRestore)) && (
+        <div className="mt-2 rounded-xl border border-primary/40 bg-primary-soft p-3" data-testid="restore-running">
+          <p className="text-xs font-bold">
+            {restoring !== null
+              ? t("الاسترجاع شغال…")
+              : t("الاسترجاع بدأ {d} — لسه ما خلصش", { d: formatDateTime(new Date(started!.at).toISOString()) })}
+          </p>
+          <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+            {restoreProgress
+              ? `${restoreProgress.done}/${restoreProgress.total}${restoreProgress.label ? ` · ${restoreProgress.label}` : ""}`
+              : t("بنقرا الملف ونكتب على الجهاز…")}
+          </p>
+        </div>
+      )}
 
       {/**
         * **آخر استرجاع بيفضل مكتوب** (٢٨ ديسمبر ٢٠٢٦): التوست بيمشي في ٢٠ ثانية، والحالة بتتشال أول ما
