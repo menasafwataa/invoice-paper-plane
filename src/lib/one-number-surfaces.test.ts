@@ -5,6 +5,8 @@ import {
   invoiceAsOfSurfaces,
   partyBalanceSurfaces,
   partyOwedSurfaces,
+  statementAfterCacheClearSurfaces,
+  statementOnPageSurfaces,
   stockValueSurfaces,
   type PartyFixture,
   type SurfaceFigure,
@@ -156,6 +158,10 @@ describe("حارس الأسطح: كل شاشة لنفس الطرف بتعرض ن
     expect([...GUARDED_SURFACES].sort()).toEqual(
       [
         "التحصيلات",
+        "الرصيد الختامي",
+        "الحساب كله",
+        "كشف الحساب بعد مسح الكاش",
+        "كشف الحساب على صفحة",
         "الرئيسية",
         "الورق/PDF",
         "المخازن",
@@ -197,5 +203,41 @@ describe("سجل الشاشات: مفيش شاشة بتعدّي من غير تس
     // وكل سطر لازم يقول حاجة: أسطح أو سبب.
     const empty = ROUTE_REGISTRY.filter((e) => !(e.surfaces?.length || e.noNumbers?.trim()));
     expect(empty.map((e) => e.route)).toEqual([]);
+  });
+});
+
+
+/**
+ * **الحالتين اللي ضربوا مينا ليلة ٢٧–٢٨ ديسمبر.**
+ *
+ * التستين دول بيطلبوا الصح (`it.fails`): بيفشلوا طول ما العيب موجود، وأول ما الإصلاح ينزل
+ * بيتحوّلوا لفشل بيقول «اتصلح — شيل `.fails` وسيبه يحرس».
+ */
+describe("الحالتين الحيّتين: الكاش المقطوع والصفحة المقطوعة", () => {
+  const staleCopy: Payment = { ...customerPayments[0]!, amount: 200 } as Payment; // النسخة القديمة في القايمة العامة
+
+  it.fails("الكشف بعد مسح الكاش = الحساب كله (حالة محمود عليان)", () => {
+    const f: PartyFixture = { ...customerFixture, stalePayments: [staleCopy] };
+    const figures = statementAfterCacheClearSurfaces(f);
+    const [statement, ledger] = figures;
+    expect(
+      `${statement!.surface} = ${statement!.value} · ${ledger!.surface} = ${ledger!.value}`,
+      `الكشف بيقول ${statement!.value} والحساب ${ledger!.value} — قاعدتا الدمج متعاكستان`,
+    ).toBe(`${statement!.surface} = ${ledger!.value} · ${ledger!.surface} = ${ledger!.value}`);
+  });
+
+  it.fails("الرصيد الختامي على قايمة مقطوعة = الحساب كله", () => {
+    // الشاشة شافت سندين بس؛ الحساب فيه تلاتة (السقف ٢٠٠ في offline-cache.ts:1395).
+    const truncated: PartyFixture = {
+      ...customerFixture,
+      payments: customerPayments.slice(0, 1),
+      allPayments: customerPayments,
+    };
+    const figures = statementOnPageSurfaces(truncated);
+    const [page, ledger] = figures;
+    expect(
+      `${page!.surface} = ${page!.value} · ${ledger!.surface} = ${ledger!.value}`,
+      `الختامي ${page!.value} والحساب ${ledger!.value} — الرقم اتحسب على صفحة مش على الحساب`,
+    ).toBe(`${page!.surface} = ${ledger!.value} · ${ledger!.surface} = ${ledger!.value}`);
   });
 });
