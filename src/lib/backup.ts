@@ -1279,6 +1279,36 @@ async function withPageDeadline<T extends { abortSignal?: (s: AbortSignal) => T 
  *
  * بترجّع `true` لما الطابور مش مقروء: الملف بيتعلّم ناقص، والشاشة بتقول كده بدل ما تعلن نجاح.
  */
+/**
+ * **شكل الطابور على الجهاز، مفتاح مفتاح** (٢٨ ديسمبر ٢٠٢٦): بيعدّ الصفوف الخام في كل مفتاح
+ * (`oqueue-v2:<user>:*` · `oqueue-v1:<user>` · `owrites-v1:<user>`) وعدد اللي `parseQueue` بيقبلها.
+ * الاتنين مطلوبين: مفتاح فيه صفوف خام و`parsed: 0` معناه صفوف على شكل تاني — وده عيب في حد ذاته.
+ */
+export function queueKeyCounts(uid: string | null | undefined): Record<string, { raw: number; parsed: number }> {
+  const out: Record<string, { raw: number; parsed: number }> = {};
+  if (!uid || typeof localStorage === "undefined") return out;
+  const prefixes = [`oqueue-v2:${uid}:`, `oqueue-v1:${uid}`, `owrites-v1:${uid}`];
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const key = localStorage.key(i);
+      if (!key || !prefixes.some((pre) => key === pre || key.startsWith(pre))) continue;
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      let rawCount = 0;
+      try {
+        const list = JSON.parse(raw) as unknown;
+        rawCount = Array.isArray(list) ? list.length : 0;
+      } catch {
+        rawCount = 0;
+      }
+      out[key] = { raw: rawCount, parsed: parseQueue(raw).length };
+    }
+  } catch {
+    // تخزين مش قابل للّف: اللي اتقرا بيتكتب، والباقي بيتقال في `missing`.
+  }
+  return out;
+}
+
 async function attachPending(backup: Record<string, unknown>): Promise<boolean> {
   try {
     // من الجهاز بس: `lastUserId` بيسأل Supabase لما التخزين فاضي، ونسخة الجهاز ممنوع تنادي الشبكة.
@@ -1296,32 +1326,20 @@ async function attachPending(backup: Record<string, unknown>): Promise<boolean> 
      * صف فعليًا والعدّاد قال ٠). `parseQueue` بيرمي أي صف مش `{localId, invoice, items}` — وده نفسه
      * العيب اللي بيسقّط الشاشات — فالعدّاد لازم يقول الاتنين: كام صف في المفتاح، وكام واحد مقبول.
      */
-    const extra: Record<string, { raw: number; parsed: number }> = {};
-    if (uid && typeof localStorage !== "undefined") {
-      try {
-        // الطابور (`oqueue`) والكتابات المعلّقة (`owrites`) — الاتنين بيتصدّروا، والعدّاد للاتنين.
-        const prefixes = [`oqueue-v2:${uid}:`, `oqueue-v1:${uid}`, `owrites-v1:${uid}`];
-        const seen = new Set(queued.map((q) => q.localId));
-        for (let i = 0; i < localStorage.length; i += 1) {
-          const key = localStorage.key(i);
-          if (!key || !prefixes.some((pre) => key === pre || key.startsWith(pre))) continue;
-          const raw = localStorage.getItem(key);
-          if (!raw) continue;
-          let rawCount = 0;
-          try {
-            const list = JSON.parse(raw) as unknown;
-            rawCount = Array.isArray(list) ? list.length : 0;
-          } catch {
-            rawCount = 0;
-          }
-          const rows = parseQueue(raw);
-          const fresh = rows.filter((q) => !seen.has(q.localId));
-          for (const q of fresh) seen.add(q.localId);
-          if (fresh.length > 0) queued.push(...fresh);
-          extra[key] = { raw: rawCount, parsed: rows.length };
-        }
-      } catch {
-        // التخزين مش قابل للّف: المفتاح الأساسي اتقرا فوق، والملف بيمشي.
+    /**
+     * **العدّاد بيعدّ الصفوف الخام، مش اللي `parseQueue` بيقبلها** (٢٨ ديسمبر ٢٠٢٦، بوابة: مفتاح فيه
+     * صف فعليًا والعدّاد قال ٠). `parseQueue` بيرمي أي صف مش `{localId, invoice, items}` — وده نفسه
+     * العيب اللي بيسقّط الشاشات — فالعدّاد لازم يقول الاتنين: كام صف في المفتاح، وكام واحد مقبول.
+     */
+    const extra = queueKeyCounts(uid);
+    {
+      const seen = new Set(queued.map((q) => q.localId));
+      for (const key of Object.keys(extra)) {
+        const raw = localStorage.getItem(key);
+        if (!raw) continue;
+        const fresh = parseQueue(raw).filter((q) => !seen.has(q.localId));
+        for (const q of fresh) seen.add(q.localId);
+        if (fresh.length > 0) queued.push(...fresh);
       }
     }
     if (queued.length || pendingWrites.length) {
