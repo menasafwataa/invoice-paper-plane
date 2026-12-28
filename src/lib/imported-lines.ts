@@ -143,8 +143,12 @@ export async function applyImportedLinesOnce(): Promise<FillReport | null> {
    * اتخطّت — وفاتورة واحدة «مش على الجهاز» كانت بتخلي التعمير يقرا الملف (١٤٫٨ ميجا) ويفكّه من جديد
    * على كل فتحة، كل مرة، للأبد. لو `added` صفر يبقى مفيش جديد يتكتب، والشغل خلص.
    * الفواتير اللي فشلت في التحقق بتفضل بلا بنود زي ما هي — الحارس في `validateBundle` ما اتغيّرش.
+   *
+   * **وشرط `invoices.length > 0`**: جهاز لسه ما نزّلش قايمة الفواتير (تثبيت جديد أو استرجاع لسه
+   * بيكتب) كانت كل الصفوف هتتخطى «مش على الجهاز» و`added` يبقى صفر — فالعلامة تتقفل والتعمير ما
+   * يشتغلش أبدًا. ساعتها ما بنقفلش العلامة، والمرة الجاية بيكمّل.
    */
-  const done = skipped.length === 0 || added === 0;
+  const done = skipped.length === 0 || (added === 0 && invoices.length > 0);
   if (done) {
     try {
       localStorage.setItem(DONE_KEY(uid), JSON.stringify({ at: Date.now(), rows: added }));
