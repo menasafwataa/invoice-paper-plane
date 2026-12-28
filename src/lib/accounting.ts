@@ -441,6 +441,15 @@ export interface StatementRow {
   info?: boolean;
 }
 
+/**
+ * **المستند اللي بيتعدّ مستند حقيقي** (٢٨ ديسمبر ٢٠٢٦، قياس المراجع): ١٢ فاتورة بإجمالي صفر أو
+ * سالب (١٠ بقيمة ٠٠٠٫٠٠ و٢ بالسالب) كانت بتتعدّ في عدّاد المستندات وتظهر في التقارير كمستند.
+ * أثرها على الرصيد صفر، فالقاعدة هنا للعدّ والعرض بس: المستند بإجمالي موجب هو اللي بيتعدّ.
+ */
+export function countsAsDocument(inv: { total?: number | string | null } | null | undefined): boolean {
+  return round2(Number(inv?.total ?? 0)) > 0;
+}
+
 export function statementRows(
   partyId: string,
   opening: number,
@@ -544,6 +553,10 @@ export function statementRows(
         : {}),
     };
   };
+  // **سند بمبلغ صفر مش حركة** (٢٨ ديسمبر ٢٠٢٦): كان بيطلع سطر «سند صرف» بـ0.00 في الكشف
+  // (S-13719 عند محمود عليان، ٢٥/٠٤/٢٠٢٥). السطر بلا مبلغ بيشوّش الورق ومش بيمثّل أي فلوس.
+  const isZeroVoucher = (parts: Payment[]): boolean =>
+    round2(parts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)) === 0;
   const groups = new Map<string, Payment[]>();
   for (const p of payments ?? []) {
     if (!p || p.party_id !== partyId || p.party_type !== partyType) continue;
@@ -551,11 +564,11 @@ export function statementRows(
       const list = groups.get(p.group_id);
       if (list) list.push(p);
       else groups.set(p.group_id, [p]);
-    } else {
+    } else if (!isZeroVoucher([p])) {
       rows.push(voucherRow([p]));
     }
   }
-  for (const list of groups.values()) if (list.length > 0) rows.push(voucherRow(list));
+  for (const list of groups.values()) if (list.length > 0 && !isZeroVoucher(list)) rows.push(voucherRow(list));
   // **الترتيب في نفس اللحظة مش بالـuuid**: الفواتير القديمة كلها متسجلة ١٢:٠٠ الضهر (والاستيراد
   // بيسجل اليوم كله بنفس الوقت)، فترتيبها بالـuuid بيغيّر «الحساب السابق» بين طبعة وطبعة — نفس
   // الـ٣ فواتير بترتيبين طلعوا «سابق ٠» و«سابق ١٢٠٠» (مني، ١٨ ديسمبر 2026). الفاتورة بتتفصل

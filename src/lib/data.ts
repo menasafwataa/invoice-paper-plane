@@ -54,7 +54,7 @@ import { isOnline,
 const MISSING_LINES = "بنود الفواتير لسه ما وصلتش للجهاز — افتح الفاتورة تاني.";
 import { balanceDisagreements, devicePartyBalances } from "./party-balances";
 import { balancesOfParties, notePartiesRows, readAll } from "./read-all";
-import { belowCostLines, lineTotalOf, salesBreakdown } from "./accounting";
+import { belowCostLines, countsAsDocument, lineTotalOf, salesBreakdown } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queueRevision, queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { pendingAsInvoices, pendingAsPayments } from "./pending";
@@ -2843,7 +2843,10 @@ export const docCountsQuery = () =>
         invoicesForScreen(uid).catch(() => readAll("invoices").catch(() => [])),
         readAll("payments").catch(() => []),
       ]);
-      return { invoices: invoices.length, payments: payments.length } as DocCounts;
+      // **المستند بإجمالي صفر أو سالب ما يتعدّش** (٢٨ ديسمبر ٢٠٢٦): ١٢ فاتورة كده في بيانات
+      // ٢٧/١٢، أثرها على الرصيد صفر، وكانت بتزوّد العدّاد وتظهر في التقارير كمستند.
+      const counted = invoices.filter((inv) => countsAsDocument(inv as { total?: number | null }));
+      return { invoices: counted.length, payments: payments.length } as DocCounts;
     },
     staleTime: 60_000,
   });
