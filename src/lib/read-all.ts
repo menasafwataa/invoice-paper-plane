@@ -342,8 +342,16 @@ export async function balancesOfParties(): Promise<Map<string, number>> {
  */
 function noteBalanceSource(userId: string | undefined, source: "db" | "documents", counts: { parties: number; invoices: number; payments: number }): void {
   if (!userId || typeof localStorage === "undefined") return;
+  const key = `balance-source-v1:${userId}`;
   try {
-    localStorage.setItem(`balance-source-v1:${userId}`, JSON.stringify({ at: Date.now(), source, ...counts }));
+    /**
+     * **قبل/بعد في نفس السجل** (٢٨ ديسمبر ٢٠٢٦): المطلوب «الرصيد بعد فتح كشف الحساب = الرصيد قبله»،
+     * وده يتقاس بعدد المستندات اللي الحساب شافها. بنسيب الحساب اللي قبله جوّه السجل، فأول ما الرقم
+     * يتغير بعد فتح كشف، `prev` و`invoices` بيقولوا إن المخزن نقص.
+     */
+    const prevRaw = localStorage.getItem(key);
+    const prev = prevRaw ? (JSON.parse(prevRaw) as { source?: string; invoices?: number; payments?: number; parties?: number; at?: number }) : null;
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), source, ...counts, prev: prev ?? null }));
   } catch {
     /* عدّاد تشخيص، مش جزء من الحساب */
   }

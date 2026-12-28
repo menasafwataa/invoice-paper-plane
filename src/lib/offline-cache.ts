@@ -934,40 +934,54 @@ async function namesAllowedToShrink(
        * صف بيتشال من غير `allowShrink`.
        */
       /**
-       * الضمّ بيتفعّل في الحالتين اللي شفناهم بس: قايمة **بسقف أول رسم** (٥٠٠)، أو كتابة **ناقصة صف
-       * واحد** (كاش أقدم من صف اتحفظ للتوّ). أي تقليص أكبر من كده يفضل **مرفوض** زي ما كان — لأنه
-       * ممكن يكون حذف حقيقي، والحذف لازم يعدّي بـ`allowShrink` صريح.
+       * **كل كتابة أقصر بلا إذن = ضمّ، مش رفض** (٢٨ ديسمبر ٢٠٢٦، الوالد: «المخزن ما ينقصش على
+       * القراءة، والرصيد بعد فتح كشف الحساب = الرصيد قبله»).
+       *
+       * الضمّ كان شغال في حالتين بس (قايمة بسقف أول رسم ٥٠٠، أو ناقصة صف واحد)، والباقي **مرفوض** —
+       * والرفض بيسيب المخزّن زي ما هو بس **الصف الجديد يضيع**. يعني الحارس حمى القايمة القديمة وخسر
+       * الجديدة. الضمّ هو الحل الوحيد اللي ما بيخسرش حاجة: الجاي يكسب لمعرّفه، والباقي من المخزّن
+       * بترتيبه، والجديد في الأول. الحذف الحقيقي بيعدّي بـ`allowShrink` صريح ومسجّل.
        */
-      const oneBehind = next.length === onDevice - 1;
-      if (!opts?.allowShrink && storedRows && (cap !== undefined && next.length === cap ? true : oneBehind)) {
+      if (!opts?.allowShrink && storedRows) {
         const incoming = next as Array<Record<string, unknown>>;
+        const storedIds = new Set(storedRows.map((r) => String(r?.["id"] ?? "")));
         const incomingById = new Map<string, Record<string, unknown>>();
         for (const row of incoming) {
           const id = String(row?.["id"] ?? "");
           if (id) incomingById.set(id, row);
         }
-        const seen = new Set<string>();
         const merged: Array<Record<string, unknown>> = [];
-        for (const row of incoming) {
-          const id = String(row?.["id"] ?? "");
-          if (id && !storedRows.some((r) => String(r?.["id"] ?? "") === id)) merged.push(row);
-        }
-        for (const row of storedRows) {
-          const id = String(row?.["id"] ?? "");
-          if (id) seen.add(id);
-          merged.push((id && incomingById.get(id)) || row);
-        }
+        const placed = new Set<string>();
+        // الجديد الأول: صفوف مش في المخزّن.
         for (const row of incoming) {
           const id = String(row?.["id"] ?? "");
           if (!id) merged.push(row);
-          else if (!seen.has(id) && !merged.includes(row)) merged.push(row);
+          else if (!storedIds.has(id) && !placed.has(id)) {
+            merged.push(row);
+            placed.add(id);
+          }
+        }
+        // وبعدين المخزّن بترتيبه، وصفّه الجاي يكسب.
+        for (const row of storedRows) {
+          const id = String(row?.["id"] ?? "");
+          if (!id) {
+            merged.push(row);
+            continue;
+          }
+          if (placed.has(id)) continue;
+          merged.push(incomingById.get(id) ?? row);
+          placed.add(id);
         }
         (snap[name] as { data?: unknown }).data = merged;
-        noteMirrorEvent({ name, reason: "capped-merge", before: onDevice, after: merged.length });
+        noteMirrorEvent({ name, reason: "merge-shorter", before: onDevice, after: merged.length });
         keep.push(name);
         continue;
       }
-      console.warn(`offline mirror: ${name} refused — ${next.length} < ${onDevice} on the device`);
+      /**
+       * **مفيش رفض بيضيّع صف** (٢٨ ديسمبر ٢٠٢٦): لو المخزَّن مش قايمة صفوف (شكل قديم أو صف واحد)،
+       * بنسيب اللي على الجهاز زي ما هو ونكتب الجاي في سجل — الحالة دي مش «تقليص قايمة».
+       */
+      console.warn(`offline mirror: ${name} kept — ${next.length} < ${onDevice} and the stored copy is not a row list`);
       noteMirrorEvent({ name, reason: "shorter", before: onDevice, after: next.length });
       continue;
     }
