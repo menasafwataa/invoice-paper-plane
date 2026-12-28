@@ -158,6 +158,8 @@ export interface ImportPlan {
   zeroCustomers: string[];
   zeroSuppliers: string[];
   warnings: string[];
+  /** فواتير اتستوردت بإجمالي وصفر بند — للعرض في شاشة الاستيراد (مفتاح محلي، مش عمود في القاعدة). */
+  linesReview: Array<{ number: string | null; total: number; linesSum: number; type: string | null; at: string | null; from: "import" | "restore" }>;
   skipped: { ref: string; reason: string }[];
   stats: {
     productsNew: number;
@@ -353,6 +355,8 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
    */
   let skippedNoLines = 0;
   let linesMismatch = 0;
+  /** قايمة «محتاجة مراجعة بنود» — بتتخزن في مفتاح محلي بعد الاستيراد. */
+  const linesReview: Array<{ number: string | null; total: number; linesSum: number; type: string | null; at: string | null; from: "import" | "restore" }> = [];
   for (const inv of sorted) {
     // A merchant whose name exists twice in the app: nothing is attached to a guess.
     if (inv.partyRef && ambiguousRefs.has(inv.partyRef)) {
@@ -384,7 +388,22 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
      * `expected_subtotal`، والفاتورة تدخل في تقرير واحد «محتاجة مراجعة بنود».
      */
     const missingLines = ownLines.length === 0 && round2(inv.subtotal) > 0;
-    if (missingLines) skippedNoLines++;
+    if (missingLines) {
+      skippedNoLines++;
+      /**
+       * **مفيش تغيير في schema** (٢٨ ديسمبر ٢٠٢٦): العلم مش عمود على `invoices`، القايمة في مفتاح
+       * محلي `lines-review-v1:<user>` (`lines-review.ts`). الشاشة بتقراها في أي وقت، وبتفضل بعد
+       * إغلاق البرنامج، و«تم» بيقفلها من العرض بس.
+       */
+      linesReview.push({
+        number,
+        total: net,
+        linesSum: 0,
+        type: party?.kind === "supplier" ? "purchase" : inv.kind === "cash" ? "cash_sale" : "credit_sale",
+        at: createdAt,
+        from: "import",
+      });
+    }
     const linesSum = round2(ownLines.reduce((n, l) => n + round2(Number(l.qty) * Number(l.price)), 0));
     // مجموع البنود لازم يطابق الإجمالي الفرعي (فرق قرشين لكل بند للتقريب) — وإلا الملف نفسه ناقص.
     if (round2(inv.subtotal) > 0 && Math.abs(linesSum - round2(inv.subtotal)) > 0.02 * Math.max(1, ownLines.length)) {
@@ -414,8 +433,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       ref_invoice_id: null,
       warehouse_id: null,
       created_at: createdAt,
-      ...(missingLines ? { lines_missing: true, expected_subtotal: round2(inv.subtotal) } : {}),
-    } as PlannedInvoiceRow);
+    });
     // **المبيعات حاجة والمشتريات حاجة**: العدّاد كان بيعدّ فواتير المورد كمان، فالملخص يقول
     // «٢ نقدي» لبيع نقدي + شراء نقدي (١٨ ديسمبر ٢٠٢٦).
     if (inv.kind === "cash" && party?.kind !== "supplier") cashCount++;
@@ -566,6 +584,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     zeroCustomers,
     zeroSuppliers,
     warnings,
+    linesReview,
     skipped: data.skipped,
     stats: {
       productsNew: products.length,

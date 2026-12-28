@@ -63,7 +63,7 @@ import { t } from "@/lib/i18n";
 import { isOnline } from "@/lib/offline-errors";
 import { formatDateTime } from "@/lib/format";
 import { useDenied } from "@/components/app/NotAllowed";
-import { rejectedQueueRows } from "@/lib/offline-queue";
+import { dismissLinesReview, visibleLinesReview, type LinesReviewRow } from "@/lib/lines-review";
 
 /**
  * Drive is not wired up yet. Google Sign-In needs an Android OAuth client registered for this
@@ -134,7 +134,7 @@ function BackupPageBody() {
   const [localRestore, setLocalRestore] = useState<LocalRestoreResult | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
   /** صفوف استرجاع اترفضت لغياب بنودها (٢٨ ديسمبر ٢٠٢٦). */
-  const [rejectedRows, setRejectedRows] = useState<Array<{ localId: string; number: string | null; total: number }>>([]);
+  const [rejectedRows, setRejectedRows] = useState<LinesReviewRow[]>([]);
   const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null; company: string | null; newer: string | null } | null>(null);
   /** الفحص فشل: الملف مستني قرار المستخدم — «جرّب تاني» أو «كمّل على مسؤوليتي». */
   const [askNoCheck, setAskNoCheck] = useState<object | null>(null);
@@ -863,8 +863,8 @@ function BackupPageBody() {
        * تقولها بالاسم — فاتورة تختفي في السكوت أسوأ من فاتورة ناقصة.
        */
       try {
-        const rejected = rejectedQueueRows(user.id);
-        if (rejected.length) setRejectedRows(rejected);
+        const review = visibleLinesReview(user.id);
+        if (review.length) setRejectedRows(review);
       } catch {
         /* التقرير مساعد */
       }
@@ -1165,12 +1165,12 @@ function BackupPageBody() {
       {rejectedRows.length > 0 && (
         <div className="mt-3 rounded-xl border border-warning/60 bg-warning/10 p-4" role="status">
           <p className="font-bold text-warning-deep">
-            {t("دول {n} فاتورة في النسخة دي بلا بنود، ما اترجّعوش. راجعهم في برنامجك القديم.", { n: String(rejectedRows.length) })}
+            {t("دول {n} فاتورة بلا بنود ومحتاجة مراجعة. المستندات دي متسجلة بإجماليها وطرفها — البنود بس هي الناقصة.", { n: String(rejectedRows.length) })}
           </p>
           <ul className="mt-2 space-y-0.5 text-xs leading-relaxed">
             {rejectedRows.slice(0, 10).map((r) => (
-              <li key={r.localId} className="flex items-center justify-between gap-2">
-                <span className="font-semibold">{r.number ?? r.localId}</span>
+              <li key={`${r.number ?? ""}-${r.at ?? ""}-${r.total}`} className="flex items-center justify-between gap-2">
+                <span className="font-semibold">{r.number ?? t("بلا رقم")}</span>
                 <span>{r.total.toFixed(2)}</span>
               </li>
             ))}
@@ -1178,7 +1178,16 @@ function BackupPageBody() {
               <li className="text-muted-foreground">{t("و{n} غيرهم", { n: String(rejectedRows.length - 10) })}</li>
             )}
           </ul>
-          <Button variant="outline" size="sm" className="mt-2" onClick={() => setRejectedRows([])}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="mt-2"
+            onClick={() => {
+              // «تم» بيقفل العرض بس — الصفوف بتفضل في `lines-review-v1:<user>`.
+              dismissLinesReview(user.id);
+              setRejectedRows([]);
+            }}
+          >
             {t("تم، كمّل")}
           </Button>
         </div>

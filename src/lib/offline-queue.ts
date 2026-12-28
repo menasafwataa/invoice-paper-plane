@@ -12,6 +12,7 @@ import { withServerBranch } from "./branch-pin";
 import { invalidateListMarks } from "./list-completeness";
 import { lineTotalOf } from "./accounting";
 import { openTraceEnabled, traceOpen } from "./open-trace";
+import { noteLinesReview } from "./lines-review";
 
 /**
  * Invoices saved with no connection wait here (localStorage, per user) and are sent
@@ -295,16 +296,33 @@ export function writeQueueRows(userId: string, rows: QueuedInvoice[]): boolean {
         count: 0,
         reason: "بلا بنود",
       });
-      accepted.push({
-        ...row,
-        invoice: { ...(row.invoice as unknown as Record<string, unknown>), items_missing: true, expected_subtotal: base } as unknown as QueuedInvoice["invoice"],
-      });
+      // مفيش أي تغيير على الصف نفسه ولا على schema: المستند بيتكتب زي ما هو، والقايمة محلية.
+      accepted.push(row);
       continue;
     }
     accepted.push(row);
   }
   if (rejected.length) {
     noteRejectedQueueRows(userId, rejected);
+    /**
+     * **قايمة مراجعة محلية** (٢٨ ديسمبر ٢٠٢٦): مفيش عمود جديد على `invoices`، والصفوف بتتخزن في
+     * `lines-review-v1:<user>` زي `queue-rejected-rows-v1`. الشاشة بتقراها في أي وقت.
+     */
+    try {
+      noteLinesReview(
+        userId,
+        rejected.map((r) => ({
+          number: r.number,
+          total: r.total,
+          linesSum: 0,
+          type: null,
+          at: new Date().toISOString(),
+          from: "restore" as const,
+        })),
+      );
+    } catch {
+      /* التقرير مساعد */
+    }
     // **تحذير واحد مش ٢٠٠** (٢٨ ديسمبر ٢٠٢٦): سطر واحد بالعدد وأول ٥ أرقام، والباقي في التقرير.
     const names = rejected.slice(0, 5).map((r) => r.number ?? r.localId).join(" · ");
     console.warn(`[queue] ${rejected.length} صف بلا بنود اتكتب معلّم «محتاجة مراجعة» — ${names}${rejected.length > 5 ? " …" : ""}`);

@@ -671,6 +671,13 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
         insertInvoiceRow(db, req.row, req.partyKey, !identityAlreadyCounted(db, req.row));
         return { ok: true, value: true };
       case "deleteInvoice":
+        /**
+         * **بنود الفاتورة بتتشال معاها في نفس العملية** (٢٨ ديسمبر ٢٠٢٦، مراجعة الفلوس:
+         * `local-db.ts:665-667`). كان الصف بيتشال من `invoices` وبس، وبنوده تفضل في `invoice_items`
+         * كصفوف يتيمة — بيانات بتفضل على الجهاز بعد ما صاحبها اتمسح. مش ظاهرة في بياناته دلوقتي
+         * (صفر صف يتيم في ٥٤٬٢٨٧)، بس العيب في الكود وكان هيبان في أول حذف حقيقي.
+         */
+        db.run("DELETE FROM invoice_items WHERE invoice_id = ?", [req.id] as never);
         db.run("DELETE FROM invoices WHERE id = ?", [req.id] as never);
         return { ok: true, value: true };
       case "upsertPayment":
