@@ -11,6 +11,7 @@ import { activeBranchId, activeCompanyId, cacheScope } from "./scope";
 import { withServerBranch } from "./branch-pin";
 import { invalidateListMarks } from "./list-completeness";
 import { lineTotalOf } from "./accounting";
+import { openTraceEnabled, traceOpen } from "./open-trace";
 
 /**
  * Invoices saved with no connection wait here (localStorage, per user) and are sent
@@ -258,7 +259,73 @@ function adoptLegacyQueue(userId: string): void {
  */
 export function writeQueueRows(userId: string, rows: QueuedInvoice[]): boolean {
   if (!userId) return false;
-  return write(userId, rows);
+  /**
+   * **حارس البنود على مسار الكتابة المباشر** (٢٨ ديسمبر ٢٠٢٦).
+   *
+   * المسار ده بيكتب صفوف الطابور زي ما هي، وبيتنادى من **الاسترجاع** (`restore-local.ts:771`) لما
+   * بيرجّع `_pending.invoices` من نسخة احتياطية. `assertInvoiceHasItems` كان في `enqueueInvoice` بس،
+   * فأي صف في الملف `items` فيه فاضي كان بيتكتب على جهاز المستخدم زي ما هو — فاتورة بإجمالي وصفر
+   * بند. القياس على ملف مينا: **٧٥ فاتورة بعد ٦ ديسمبر بلا بنود، كلها صفوف طابور (`L-`)، و٧٤ منهم
+   * `local: true`**، وتواريخهم بتقع على أيام الاسترجاع (٢٠ · ٢٢ · ٢٤ ديسمبر).
+   *
+   * القاعدة: الصف الناقص **ما يتكتبش**، بيتسجّل باسمه في تقرير على الجهاز، والشاشة تقول للمستخدم
+   * «N فاتورة في النسخة دي بلا بنود ومحتاجة مراجعة». السكوت هو اللي خلّى الرقم يفضل غلط شهر.
+   */
+  const accepted: QueuedInvoice[] = [];
+  const rejected: Array<{ localId: string; number: string | null; total: number; count: number; reason: string }> = [];
+  for (const row of rows) {
+    const items = Array.isArray(row?.items) ? row.items : [];
+    const total = Number((row?.invoice as { total?: number | null } | undefined)?.total) || 0;
+    if (total > 0 && items.length === 0) {
+      rejected.push({
+        localId: String(row?.localId ?? ""),
+        number: (row?.invoice as { number?: string | null } | undefined)?.number ?? null,
+        total,
+        count: 0,
+        reason: "بلا بنود",
+      });
+      continue;
+    }
+    accepted.push(row);
+  }
+  if (rejected.length) {
+    noteRejectedQueueRows(userId, rejected);
+    for (const r of rejected) {
+      console.warn("[queue] صف بلا بنود ما اتكتبش", r.number ?? r.localId, r.total);
+    }
+  }
+  return write(userId, accepted);
+}
+
+/** تقرير على الجهاز: صفوف طابور اترفضت لغياب بنودها — الشاشة بتقراه وتعرضه للمستخدم. */
+const REJECTED_KEY = (userId: string) => `queue-rejected-rows-v1:${userId}`;
+
+function noteRejectedQueueRows(
+  userId: string,
+  rows: Array<{ localId: string; number: string | null; total: number; count: number; reason: string }>,
+): void {
+  try {
+    const s = storage();
+    if (!s) return;
+    const prevRaw = s.getItem(REJECTED_KEY(userId));
+    const prev = prevRaw ? (JSON.parse(prevRaw) as { at?: number; rows?: unknown[] }) : null;
+    const merged = [...((prev?.rows ?? []) as typeof rows), ...rows].slice(-200);
+    s.setItem(REJECTED_KEY(userId), JSON.stringify({ at: Date.now(), rows: merged }));
+  } catch {
+    /* التقرير مساعد: فشل كتابته ما يوقفش الاسترجاع */
+  }
+}
+
+/** صفوف اترفضت لغياب بنودها (للشاشة وللتتبّع). */
+export function rejectedQueueRows(userId: string): Array<{ localId: string; number: string | null; total: number; count: number; reason: string }> {
+  try {
+    const raw = storage()?.getItem(REJECTED_KEY(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { rows?: unknown[] };
+    return Array.isArray(parsed?.rows) ? (parsed.rows as never) : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -451,6 +518,23 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
   // The same key is the same save: parking it twice (before the request, and again after a failure)
   // must leave one entry, never two sends.
   const stored = write(userId, [...readQueue(userId).filter((q) => q.localId !== entry.localId), entry]);
+  /**
+   * **تتبّع الحفظ: اللي دخل مقابل اللي اتكتب** (٢٨ ديسمبر ٢٠٢٦): الشاشة بتحسب `subtotal` من نفس
+   * مصفوفة البنود اللي بتتحفظ، فأي فرق بين مجموع اللي دخل ومجموع اللي في الطابور = السطر ضاع في
+   * الكتابة، مش في الشاشة. السطر ده بيقول الرقمين في أول حفظ فيه فرق.
+   */
+  try {
+    if (openTraceEnabled()) {
+      const back = readQueue(userId).find((q) => q.localId === entry.localId);
+      const before = Array.isArray(items) ? items : [];
+      const after = Array.isArray(back?.items) ? (back!.items as InvoiceItem[]) : [];
+      const cents = (v: number) => Math.round(v * 100) / 100;
+      const sum = (list: InvoiceItem[]) => cents(list.reduce<number>((n, it) => n + lineTotalOf(it), 0));
+      traceOpen("حفظ:بنود", `${before.length}→${after.length} سطر · مجموع ${sum(before)}→${sum(after)}`);
+    }
+  } catch {
+    /* التتبّع ما يوقفش الحفظ */
+  }
   /**
    * **الفاتورة بتتسجل في السجل من هنا** (٢٣ ديسمبر ٢٠٢٦، ٣٠٨): مسار الفاتورة مش `writeOrQueue`،
    * فكانت الحركة الأهم في البرنامج مش بتوصل لسجل الحركة أبدًا في الوضع المحلي.
