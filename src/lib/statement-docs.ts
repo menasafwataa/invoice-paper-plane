@@ -1,4 +1,5 @@
 import type { Invoice, Payment } from "./types";
+import { mergeVoucherCopies } from "./voucher-copies";
 
 /**
  * مستندات كشف الحساب = نفس المستندات اللي قايمة العملاء بتقراها.
@@ -42,16 +43,9 @@ export function statementPaymentsFor(
   partyId: string,
 ): Payment[] | null {
   if (ownOrCompany === null) return null;
-  const byId = new Map<string, Payment>();
-  for (const row of companyRows ?? []) {
-    if (!row || !row.id || row.party_id !== partyId) continue;
-    byId.set(row.id, row);
-  }
-  for (const row of ownOrCompany) {
-    // فلتر الطرف جوه اللوب: الكولر بيفلتر بعدها، فأي شاشة تانية كانت هتجيب سندات كل العملاء في كشف
-    // عميل واحد.
-    if (!row || !row.id || row.party_id !== partyId) continue;
-    if (!byId.has(row.id)) byId.set(row.id, row);
-  }
-  return [...byId.values()];
+  const mine = (rows: Payment[] | null | undefined) =>
+    (rows ?? []).filter((row): row is Payment => !!row?.id && row.party_id === partyId);
+  // **قاعدة واحدة للنسخ** (٢٨ ديسمبر ٢٠٢٦): الأحدث `updated_at` يكسب، والتعادل لصفوف الطرف.
+  // قبل كده الكشف كان بيخلّي القايمة العامة تكسب والورق بالعكس — فسند واحد طلع رقمين.
+  return mergeVoucherCopies(mine(ownOrCompany), mine(companyRows));
 }

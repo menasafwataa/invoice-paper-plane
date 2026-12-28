@@ -2,6 +2,7 @@ import { arabicCount } from "@/lib/format";
 import { cairoDay } from "./cairo-time";
 import { stockSign } from "./accounting";
 import { formatQty } from "./format";
+import { totalMismatchIssues } from "./invoice-total-check";
 import type { Invoice, Product } from "./types";
 
 /**
@@ -72,6 +73,11 @@ export interface AuditInput {
   invoices: Invoice[];
   /** سجل حركات المخزون (جرد/تعديل يدوي) — بيدخل في «مجموع الحركات» مع الفواتير. */
   log?: AuditLogRow[];
+  /**
+   * سطور سجل النشاط — منها بلاغات «إجمالي الفاتورة اختلف بعد الحفظ» (٢٨ ديسمبر ٢٠٢٦).
+   * الفاتورة بتتحفظ برقم القاعدة، والسطر ده بيقول إن الرقم اللي اتبعت كان مختلف.
+   */
+  notes?: ReadonlyArray<{ id?: number | string; note?: string | null; created_at?: string | null; entity_label?: string | null }>;
 }
 
 /**
@@ -159,7 +165,7 @@ function movementsByProduct(invoices: Invoice[]): Map<string, number> {
   return out;
 }
 
-export function auditBooks({ products, invoices, log = [] }: AuditInput, coverage: AuditCoverage = FULL_COVERAGE): AuditResult {
+export function auditBooks({ products, invoices, log = [], notes = [] }: AuditInput, coverage: AuditCoverage = FULL_COVERAGE): AuditResult {
   // كل فحص بيقول محتاج إيه: بنود؟ أصناف؟ سجل؟ اللي محتاجه مش موجود ما بيتعملش، وبيتقال إنه ما اتعملش.
   const can = (kind: AuditKind, needs: { lines?: boolean; products?: boolean; log?: boolean }): boolean => {
     if (needs.products && !coverage.products) return false;
@@ -345,6 +351,8 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput, coverag
   const skippedKinds = (Object.keys(NEEDS) as AuditKind[]).filter((kind) => !can(kind, NEEDS[kind]));
 
   const byKind = Object.fromEntries(Object.keys(AUDIT_LABELS).map((k) => [k, 0])) as Record<AuditKind, number>;
+  // بلاغات الإجمالي اللي جت من الحفظ (السيرفر حفظ رقم غير اللي اتبعت) — خبر، مش تغيير في رقم.
+  for (const issue of totalMismatchIssues(notes)) issues.push(issue as AuditIssue);
   for (const i of issues) byKind[i.kind] += 1;
 
   const summary =

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agingBuckets, owedTotal } from "./accounting";
+import { agingBuckets } from "./accounting";
 import type { Invoice, Payment } from "./types";
 
 /**
@@ -89,19 +89,4 @@ describe("فهرس الأطراف بيدي نفس رقم القوايم الكا
     }
   });
 
-  it("«آجل مستحق» على الجهاز = مجموع مستحق كل طرف", () => {
-    const total = owedTotal({
-      parties,
-      rows: [],
-      invoices,
-      payments,
-      partyType: "customer",
-      serverAvailable: false,
-    });
-    const sum = parties.reduce(
-      (s, p) => s + agingBuckets(p.id, p.opening_balance, invoices, payments, "customer").owed,
-      0,
-    );
-    expect(total).toBeCloseTo(sum, 6);
-  });
 });

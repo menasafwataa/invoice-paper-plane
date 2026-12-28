@@ -64,20 +64,6 @@ export function savedStockDeltas(
   return total;
 }
 
-/** الأصناف برصيدها المعروض: المخزّن + حركة المستندات. الصنف اللي مالهاش حركة يفضل زي ما هو. */
-export function applySavedStock(
-  products: Product[],
-  invoices: Invoice[],
-  skipIds: Set<string> = new Set(),
-): Product[] {
-  const deltas = savedStockDeltas(invoices, skipIds);
-  if (deltas.size === 0) return products;
-  return products.map((p) => {
-    const delta = deltas.get(p.id);
-    if (delta === undefined) return p;
-    return { ...p, qty: round3((Number(p.qty) || 0) + delta) };
-  });
-}
 
 /**
  * **مصدر واحد للرصيد**: كل صنف ← رقمه المخزّن (الافتتاحي) + حركة **كل** المستندات.

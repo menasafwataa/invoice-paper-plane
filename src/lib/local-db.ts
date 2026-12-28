@@ -394,6 +394,36 @@ export const salesInMonthSql = (db: Database, month: string) =>
 export const salesOnDaySql = (db: Database, day: string) =>
   scalar(db, "SELECT COALESCE(SUM(sales_effect),0) FROM invoices WHERE cairo_day = ?", [day]);
 
+/**
+ * **بيع · مرتجعات · صافي — تلاتة من القاعدة، مش من قايمة في الرام** (٢٧ ديسمبر ٢٠٢٦).
+ *
+ * الرئيسية كانت بتحمّل كل الفواتير عشان تطلع التلاتة (`salesBreakdown`)، والقايمة دي بتفضل محجوزة
+ * في الرام: ~٦ كيلو لكل فاتورة (١٠٬٨٣٠ فاتورة = ~٦٥ ميجا). العمود `sales_effect` بيتخزن وقت البناء
+ * بنفس `salesEffect`، والمستند المكرر معلّم `kept = 0` بنفس `uniqueInvoicesByIdentity` — فالمجموع
+ * هنا هو نفس رقم `salesBreakdown` بالقرش، من غير ما صف واحد يتحمّل.
+ */
+function salesSplitSql(db: Database, column: "cairo_day" | "cairo_month", value: string) {
+  const st = db.prepare(
+    `SELECT COALESCE(SUM(CASE WHEN sales_effect > 0 THEN sales_effect ELSE 0 END),0),
+            COALESCE(SUM(CASE WHEN sales_effect < 0 THEN -sales_effect ELSE 0 END),0)
+       FROM invoices WHERE kept = 1 AND ${column} = ?`,
+  );
+  try {
+    st.bind([value] as never);
+    if (!st.step()) return { sales: 0, returns: 0, net: 0 };
+    const row = st.get();
+    const sales = Math.round((Number(row[0]) || 0) * 100) / 100;
+    const returns = Math.round((Number(row[1]) || 0) * 100) / 100;
+    return { sales, returns, net: Math.round((sales - returns) * 100) / 100 };
+  } finally {
+    st.free();
+  }
+}
+export const salesDaySplitSql = (db: Database, day: string) => salesSplitSql(db, "cairo_day", day);
+export const salesMonthSplitSql = (db: Database, month: string) => salesSplitSql(db, "cairo_month", month);
+/** عدد المستندات اللي بتتحسب (بدون النسخة المكررة) — عدّاد الرئيسية. */
+export const countKeptInvoices = (db: Database) => scalar(db, "SELECT COUNT(*) FROM invoices WHERE kept = 1");
+
 /** صفحة فواتير — ٥٠ صف افتراضيًا، بأحدث تاريخ. */
 export function pageInvoices(db: Database, offset = 0, limit = 50): Invoice[] {
   // نفس ترتيب `compareNewest` بالحرف (invoice-order.ts): التاريخ الأحدث الأول، وبعده رقم المستند
@@ -610,6 +640,11 @@ export type DbRequest =
   | { kind: "stockTotal" }
   | { kind: "salesMonth"; month: string }
   | { kind: "salesDay"; day: string }
+  | { kind: "salesDaySplit"; day: string }
+  | { kind: "salesMonthSplit"; month: string }
+  | { kind: "countKept" }
+  | { kind: "paymentRow"; id: string }
+  | { kind: "countPayments" }
   | { kind: "rebuild"; snapshot: SnapshotForDb };
 
 export type DbResponse =
@@ -687,6 +722,24 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
         return { ok: true, value: salesInMonthSql(db, req.month) };
       case "salesDay":
         return { ok: true, value: salesOnDaySql(db, req.day) };
+      case "salesDaySplit":
+        return { ok: true, value: salesDaySplitSql(db, req.day) };
+      case "salesMonthSplit":
+        return { ok: true, value: salesMonthSplitSql(db, req.month) };
+      case "countKept":
+        return { ok: true, value: countKeptInvoices(db) };
+      case "countPayments":
+        return { ok: true, value: scalar(db, "SELECT COUNT(*) FROM payments") };
+      case "paymentRow": {
+        const st = db.prepare("SELECT payload FROM payments WHERE id = ?");
+        try {
+          st.bind([req.id] as never);
+          if (!st.step()) return { ok: true, value: null };
+          return { ok: true, value: JSON.parse(String(st.get()[0])) };
+        } finally {
+          st.free();
+        }
+      }
       default:
         return { ok: false, error: "unknown request" };
     }

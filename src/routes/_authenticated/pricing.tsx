@@ -36,7 +36,9 @@ export const Route = createFileRoute("/_authenticated/pricing")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    settleWithin([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(invoicesQuery()), qc.ensureQueryData(partiesQuery("customers"))]),
+    // `invoicesQuery()` (كل الفواتير) اتشالت من الـloader: التسعير بيعرض الأصناف والأسعار فورًا،
+    // وأرقام المبيعات بتوصل بعد الرسم (٢٧ ديسمبر ٢٠٢٦).
+    settleWithin([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(partiesQuery("customers"))]),
   /**
    * **بوابة الصلاحية** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت مفتوحة لأي حد داخل الحساب. كشف الصلاحيات
    * بيقول «مقفول» على الشاشة دي، فلازم تكون مقفولة فعلاً — وإلا الكشف بيوعد بحاجة البرنامج ما بيعملهاش.

@@ -1,5 +1,6 @@
 import { invoiceBalance, type InvoiceBalance } from "@/lib/accounting";
 import type { Invoice, PartyType, Payment } from "@/lib/types";
+import { mergeVoucherCopies } from "./voucher-copies";
 
 /** Everything the paper's account block needs, as the device has it. */
 export interface PaperAccountSources {
@@ -113,9 +114,9 @@ export function paperPaymentsFor(
   const company = companyOnDevice ? (companyRows ?? null) : null;
   if (!own || own.length === 0) return company;
   if (!company || company.length === 0) return own;
-  const seen = new Set(own.map((p) => p?.id).filter((id): id is string => !!id));
-  const extra = company.filter((p) => p?.id && !seen.has(p.id));
-  return extra.length > 0 ? [...own, ...extra] : own;
+  // **قاعدة واحدة للنسخ** (٢٨ ديسمبر ٢٠٢٦): الأحدث `updated_at` يكسب، والتعادل لصفوف الطرف —
+  // نفس الدالة اللي الكشف بيستخدمها (`voucher-copies.ts`).
+  return mergeVoucherCopies(own, company);
 }
 
 /**

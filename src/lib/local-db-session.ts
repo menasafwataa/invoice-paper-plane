@@ -6,6 +6,7 @@ import { markLocalDbBlocked } from "./local-db-flags";
 import { readDeviceSnapshot } from "./local-db-migrate";
 import type { SnapshotForDb } from "./local-db";
 import type { Invoice } from "./types";
+import { paymentDeleteDelta, paymentUpdateDelta } from "./balance-overlay";
 
 /**
  * **قاعدة الجهاز للجلسة الواحدة** (٢٠ ديسمبر ٢٠٢٦): كل شاشة هتقرا من القاعدة بتشترك في نفس البناء —
@@ -63,7 +64,7 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
         setDbWriteSink((event) => {
           if (event.userId !== userId || !started.client) return;
           const client = started.client;
-          started.writes = started.writes.then(() => applyDbWrite(client, event)).catch(() => undefined);
+          started.writes = started.writes.then(() => applyDbWrite(client, event, userId)).catch(() => undefined);
         });
         /**
          * **بوّابة التطابق عند كل فتحة** (٢٧ ديسمبر ٢٠٢٦): الأرصدة ما بتتقريش من القاعدة غير لما
@@ -109,6 +110,7 @@ export function resetLocalDbSessionForTests(): void {
 async function applyDbWrite(
   client: LocalDbClient,
   event: { kind: "write" | "delete"; name: string; data?: unknown },
+  userId = "",
 ): Promise<void> {
   const name = event.name;
   try {
@@ -135,8 +137,24 @@ async function applyDbWrite(
         if (!wanted.has(String(row?.id ?? ""))) continue;
         await client.request({ kind: "upsertPayment", row, partyKey: await partyKeyFor(row as never) });
       }
-      // القايمة كاملة: السند اللي مش فيها اتشال، ولازم يتشال من القاعدة كمان.
-      await client.request({ kind: "prunePayments", ids });
+      /**
+       * **الحذف من القاعدة بس لما القايمة المكتوبة تبقى كاملة** (٢٨ ديسمبر ٢٠٢٦).
+       *
+       * `prunePayments` بيشيل من القاعدة أي سند مش في القايمة اللي اتكتبت. ولو القايمة دي كانت
+       * **جزئية** (صفحة، فترة، أو قايمة لسه بتنزّل)، بيمسح سندات حقيقية من القاعدة ⇒ القايمة تقرا
+       * رصيد ناقص السندات، والكشف اللي بيقرا من المخزن يطلع صح — رقمين لنفس العميل (شنودة ادور:
+       * ١٦٣٬٢٩٠ في القايمة و١٢٬٢٣٣ في الكشف).
+       *
+       * الشرط: القايمة أطول من أو تساوي اللي في القاعدة ⇒ دي كتابة كاملة. أقل ⇒ جزئية ⇒ **مفيش حذف**.
+       */
+      const dbCount = (await client.request<number>({ kind: "countPayments" })) ?? 0;
+      if (rows.length >= dbCount) await client.request({ kind: "prunePayments", ids });
+      // آخر طول قايمة اتكتبت — الفحص عند القراءة بيقارن بيه (شوف `localDbBalances`).
+      try {
+        localStorage.setItem(`db-payments-count:v1:${userId}`, String(rows.length));
+      } catch {
+        /* التخزين رفض: الفحص بيتشال، والكتابة ما بتتأثرش */
+      }
       return;
     }
     if (name === "invoices" || name === "invoices_full" || name.startsWith("invoices:") || name.startsWith("invoices_full:")) {
@@ -149,6 +167,12 @@ async function applyDbWrite(
       for (const row of rows) {
         if (!wanted.has(String(row?.id ?? ""))) continue;
         await client.request({ kind: "upsertInvoice", row: row as never, partyKey: await partyKeyFor(row as never) });
+      }
+      // آخر طول قايمة فواتير اتكتبت — نفس فحص السندات عند القراءة (شوف `localDbBalances`).
+      try {
+        localStorage.setItem(`db-invoices-count:v1:${userId}`, String(rows.length));
+      } catch {
+        /* التخزين رفض: الفحص بيتشال */
       }
     }
   } catch {
@@ -212,6 +236,174 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
    * على الجهاز موجود في الذاكرة (بـ`withPendingRows`) ومش في القاعدة. الرقم لازم يبقى واحد، فبنرجع
    * للذاكرة لحد ما الطابور يفضى — والقاعدة بتبقى هي المصدر بعد كده.
    */
+  const client = current.client;
+  await current.writes.catch(() => undefined);
+  try {
+    const rows = (await client.request<Array<{ key: string; balance: number }>>({ kind: "balancesExact" })) ?? [];
+    if (rows.length === 0) return null;
+    const map = new Map<string, number>();
+    for (const row of rows) map.set(row.key, Number(row.balance) || 0);
+    /**
+     * **الطابور فوق أرصدة القاعدة — للأطراف اللي الطابور لمسها بس** (٢٨ ديسمبر ٢٠٢٦).
+     *
+     * كان: أي عنصر في الطابور ⇒ `null` ⇒ الشاشة ترجع تحمّل **كل** الفواتير والسندات في الرام
+     * (~٣٠ ميجا على مخزن مينا). وده كان بيخلّي الرقمين المختلفين لنفس المورد يعيشوا: الكارت من
+     * المستندات والكشف من الطابور.
+     *
+     * والقاعدة اللي بنمشي عليها: الكتابة على المخزن بتوصل القاعدة **وقت الكتابة** (`applyDbWrite`)،
+     * فاللي في القاعدة أصلاً ما بيتحسبش تاني. اللي ناقص من القاعدة هو بس:
+     * - سند/فاتورة لسه في الطابور ومعرّفه **مش موجود** في القاعدة ⇒ نضيف أثره.
+     * - `payment_update` (باتش) ⇒ نضيف الفرق بين القديم والجديد، والصف القديم بنقراه من القاعدة.
+     * - `payment_delete` ⇒ نشيل أثر الصف الموجود.
+     * وأي حالة مش واضحة (طرف جديد برصيد افتتاحي، صف مش موجود، عنصر مش مفهوم) ⇒ `null` والرجوع
+     * للطريقة القديمة. رقم غلط أسوأ من رقم بطيء.
+     */
+    /**
+     * **القاعدة ناقصة سندات ⇒ مفيش رقم منها** (٢٨ ديسمبر ٢٠٢٦): بنقارن عدد السندات في القاعدة بعدد
+     * آخر قايمة سندات اتكتبت. لو القاعدة أقل، يبقى فيه صفوف اتمسحت (prune على قايمة جزئية) —
+     * والقايمة كانت بتقرا رقم ناقص السندات. في الحالة دي نرجع `null` والطريق القديم، مش رقم غلط.
+     */
+    let recorded = 0;
+    try {
+      recorded = Number(localStorage.getItem(`db-payments-count:v1:${userId}`)) || 0;
+    } catch {
+      recorded = 0;
+    }
+    if (recorded > 0) {
+      const dbCount = (await client.request<number>({ kind: "countPayments" })) ?? 0;
+      if (dbCount < recorded) return null;
+    }
+    /**
+     * نفس الفحص للفواتير (٢٨ ديسمبر ٢٠٢٦): قاعدة فيها فواتير أقل من آخر قايمة اتكتبت = صفوف
+     * ضايعة، والرصيد منها ناقص. بنرجع للطريق القديم بدل رقم ناقص. (الفواتير مش بتتقص زي السندات،
+     * بس الفحص رخيص وبيغطي أي مسار تالت بيمسح.)
+     */
+    let recordedInvoices = 0;
+    try {
+      recordedInvoices = Number(localStorage.getItem(`db-invoices-count:v1:${userId}`)) || 0;
+    } catch {
+      recordedInvoices = 0;
+    }
+    if (recordedInvoices > 0) {
+      const dbInvoices = (await client.request<number>({ kind: "countKept" })) ?? 0;
+      if (dbInvoices < recordedInvoices) return null;
+    }
+    const overlay = await queueOverlay(client, userId);
+    if (overlay === null) return null;
+    for (const [key, delta] of overlay) map.set(key, (map.get(key) ?? 0) + delta);
+    return map;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * أثر الطابور على الأرصدة، محسوب بالفرق بس (مفيش إعادة حساب كاملة).
+ * `null` = الحالة مش واضحة ⇒ الشاشة ترجع للطريقة القديمة.
+ */
+async function queueOverlay(
+  client: LocalDbClient,
+  userId: string,
+): Promise<Map<string, number> | null> {
+  try {
+    const { readQueue } = await import("./offline-queue");
+    const { readWrites } = await import("./write-queue");
+    const queued = readQueue(userId) ?? [];
+    const writes = readWrites(userId) ?? [];
+    if (queued.length === 0 && writes.length === 0) return new Map();
+
+    // طرف جديد برصيد افتتاحي في الطابور: مش بنعرف نحسبه بالفرق ⇒ الطريقة القديمة.
+    for (const w of writes) {
+      if (w?.op !== "party") continue;
+      const opening = Number((w.args as { payload?: { opening_balance?: number } })?.payload?.opening_balance) || 0;
+      if (opening !== 0) return null;
+    }
+
+    const [{ readAll }, { invoiceEffect, voucherEffect }, { canonicalPartyMap, canonicalPartyKey, partySideOf }] =
+      await Promise.all([import("./read-all"), import("./accounting"), import("./balance-keys")]);
+    const parties = (await readAll("parties").catch(() => [])) as Array<{ id?: string; party_type?: string | null }>;
+    const canonical = canonicalPartyMap(parties as never);
+    const keyOf = (partyId: string | null | undefined, side: string) => {
+      const key = canonicalPartyKey(canonical, partyId ?? null);
+      return key ? `${side}:${key}` : null;
+    };
+
+    const out = new Map<string, number>();
+    const add = (key: string | null, delta: number) => {
+      if (!key || !Number.isFinite(delta) || delta === 0) return;
+      out.set(key, (out.get(key) ?? 0) + delta);
+    };
+
+    // ١) السندات اللي لسه في الطابور ومش في القاعدة.
+    const payIds = writes.filter((w) => w?.op === "payment").map((w) => String((w.args as { id?: string })?.id ?? "")).filter(Boolean);
+    if (payIds.length > 0) {
+      const missing = (await client.request<string[]>({ kind: "missingPayments", ids: payIds })) ?? [];
+      const wanted = new Set(missing);
+      for (const w of writes) {
+        if (w?.op !== "payment") continue;
+        const args = w.args as { id?: string; party_id?: string | null; party_type?: string; amount?: number; direction?: string | null };
+        if (!wanted.has(String(args.id ?? ""))) continue;
+        const side = args.party_type === "supplier" ? "supplier" : "customer";
+        add(keyOf(args.party_id ?? null, side), voucherEffect(args.party_type as never, args.direction as never, Number(args.amount) || 0));
+      }
+    }
+
+    // ٢) الفواتير اللي لسه في الطابور ومش في القاعدة.
+    const queuedIds = queued.map((q) => String((q.invoice as { id?: string })?.id ?? q.localId ?? "")).filter(Boolean);
+    if (queuedIds.length > 0) {
+      const missing = (await client.request<string[]>({ kind: "missingInvoices", ids: queuedIds })) ?? [];
+      const wanted = new Set(missing);
+      for (const q of queued) {
+        const inv = q.invoice as { id?: string; party_id?: string | null; party_type?: string } | undefined;
+        const id = String(inv?.id ?? q.localId ?? "");
+        if (!wanted.has(id)) continue;
+        const effect = invoiceEffect(inv as never);
+        if (!effect) continue;
+        add(keyOf((inv as { party_id?: string | null }).party_id ?? null, effect.side), effect.amount);
+      }
+    }
+
+    // ٣) تعديل/حذف سند موجود في القاعدة: الفرق بين الجديد والقديم.
+    for (const w of writes) {
+      if (w?.op !== "payment_update" && w?.op !== "payment_delete") continue;
+      const args = w.args as { id?: string; patch?: { amount?: number; direction?: string | null; party_type?: string } };
+      const id = String(args.id ?? "");
+      if (!id) return null;
+      const stored = (await client.request<Record<string, unknown> | null>({ kind: "paymentRow", id })) ?? null;
+      if (!stored) return null; // مش في القاعدة ولا نعرف نحسبه ⇒ الطريقة القديمة
+      const partyType = String(stored["party_type"] ?? "");
+      const side = partyType === "supplier" ? "supplier" : "customer";
+      const key = keyOf((stored["party_id"] as string | null) ?? null, side);
+      // **الفرق، مش الجمع** — شوف `balance-overlay.ts`: نفس الحساب في دالة واحدة قابلة للتست.
+      const delta =
+        w.op === "payment_delete"
+          ? paymentDeleteDelta(stored as never)
+          : paymentUpdateDelta(stored as never, (args.patch ?? {}) as never);
+      add(key, delta);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/** تلات أرقام الرئيسية + العدّاد، من القاعدة بدل ما الفواتير تتحمّل في الرام. */
+export interface DbSalesSnapshot {
+  today: { sales: number; returns: number; net: number };
+  month: { sales: number; returns: number; net: number };
+  count: number;
+}
+
+type SalesSplit = { sales: number; returns: number; net: number };
+
+/**
+ * **أرقام الرئيسية من القاعدة** (٢٧ ديسمبر ٢٠٢٧): نفس بوابات `localDbBalances` بالحرف — القاعدة
+ * جاهزة ومعتمدة، والطابور فاضي. غير كده `null`، والشاشة تكمل من الذاكرة زي الأول (يعني الرقم ما
+ * بيختفيش، بس ممكن يتحمّل).
+ */
+export async function localDbSales(userId: string): Promise<DbSalesSnapshot | null> {
+  const current = session;
+  if (!current || current.userId !== userId || !current.client || !current.balancesTrusted) return null;
   try {
     const { readQueue } = await import("./offline-queue");
     const { readWrites } = await import("./write-queue");
@@ -222,11 +414,40 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
   const client = current.client;
   await current.writes.catch(() => undefined);
   try {
-    const rows = (await client.request<Array<{ key: string; balance: number }>>({ kind: "balancesExact" })) ?? [];
-    if (rows.length === 0) return null;
-    const map = new Map<string, number>();
-    for (const row of rows) map.set(row.key, Number(row.balance) || 0);
-    return map;
+    const { cairoDay, cairoMonth } = await import("./cairo-time");
+    const day = cairoDay(new Date());
+    const month = cairoMonth(new Date());
+    const [today, monthAgg, count] = await Promise.all([
+      client.request<SalesSplit>({ kind: "salesDaySplit", day }),
+      client.request<SalesSplit>({ kind: "salesMonthSplit", month }),
+      client.request<number>({ kind: "countKept" }),
+    ]);
+    if (!today || !monthAgg || typeof count !== "number") return null;
+    return { today, month: monthAgg, count };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * **أحدث الصفحة للرئيسية** — نفس ترتيب `pageInvoices` (وهو نفس ترتيب `compareNewest`)، فالخمسة
+ * اللي بتظهر فوق في «أحدث الفواتير» هما نفس الخمسة اللي كانت بتظهر من القايمة الكاملة.
+ */
+export async function localDbRecentInvoices(userId: string, limit = 50): Promise<Invoice[] | null> {
+  const current = session;
+  if (!current || current.userId !== userId || !current.client || !current.balancesTrusted) return null;
+  try {
+    const { readQueue } = await import("./offline-queue");
+    const { readWrites } = await import("./write-queue");
+    if (readQueue(userId).length > 0 || readWrites(userId).length > 0) return null;
+  } catch {
+    return null;
+  }
+  const client = current.client;
+  await current.writes.catch(() => undefined);
+  try {
+    const rows = await client.request<Invoice[]>({ kind: "page", offset: 0, limit });
+    return Array.isArray(rows) ? rows : null;
   } catch {
     return null;
   }
