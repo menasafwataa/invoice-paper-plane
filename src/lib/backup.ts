@@ -1808,6 +1808,18 @@ export async function deviceBackupFile(
     // alone, so the source is the phone's mirror and the date is when that mirror was last written -
     // not when the file was made. Anyone holding the file can tell how fresh the paper is.
     const linesMirror = await readLinesMirror().catch(() => undefined);
+    /**
+     * **العدّاد قبل `_meta`، مش بعده** (٢٨ ديسمبر ٢٠٢٦): الحساب ده كان معرّف تحت بناء `_meta`
+     * ومستخدم فوقه — فالتصدير كان بيرمي `ReferenceError: Cannot access 'paymentsExpected' before
+     * initialization` وكل نسخة مينا تفشل. الترتيب هنا جزء من الإصلاح، مش تنسيق.
+     */
+    let paymentsExpected = 0;
+    try {
+      const uid = (await lastUserId()) ?? "";
+      if (uid) paymentsExpected = Number(localStorage.getItem(`db-payments-count:v1:${uid}`)) || 0;
+    } catch {
+      paymentsExpected = 0;
+    }
     await write("_meta", {
       exported_at: new Date().toISOString(),
       version: 4,
@@ -1874,13 +1886,6 @@ export async function deviceBackupFile(
    * والسندات كانت ٣,٩٢٣). العدّاد الحقيقي المتاح على الجهاز هو اللي القاعدة سجّلته لآخر كتابة كاملة
    * (`db-payments-count:v1:<uid>`). لو الملف فيه أقل منه، الملف **ناقص**، وما يقولش «كاملة».
    */
-  let paymentsExpected = 0;
-  try {
-    const uid = (await lastUserId()) ?? "";
-    if (uid) paymentsExpected = Number(localStorage.getItem(`db-payments-count:v1:${uid}`)) || 0;
-  } catch {
-    paymentsExpected = 0;
-  }
   const paymentsWhole = paymentsExpected === 0 || paymentsRows >= paymentsExpected;
   const complete =
     missing.length === 0 &&
