@@ -275,12 +275,18 @@ export function writeQueueRows(userId: string, rows: QueuedInvoice[]): boolean {
   const rejected: Array<{ localId: string; number: string | null; total: number; count: number; reason: string }> = [];
   for (const row of rows) {
     const items = Array.isArray(row?.items) ? row.items : [];
-    const total = Number((row?.invoice as { total?: number | null } | undefined)?.total) || 0;
-    if (total > 0 && items.length === 0) {
+    const head = row?.invoice as { subtotal?: number | null; total?: number | null; number?: string | null } | undefined;
+    /**
+     * **المعيار `subtotal` مش `total`** (٢٨ ديسمبر ٢٠٢٦، تصحيح الوالد): فاتورة إجماليها صفر بعد خصم
+     * كامل مش عيب — بنودها موجودة والإجمالي صفر عن قصد. اللي عيب إن الإجمالي الفرعي (مجموع البنود)
+     * أكبر من صفر ومفيش بند واحد.
+     */
+    const base = Number(head?.subtotal ?? head?.total) || 0;
+    if (base > 0 && items.length === 0) {
       rejected.push({
         localId: String(row?.localId ?? ""),
-        number: (row?.invoice as { number?: string | null } | undefined)?.number ?? null,
-        total,
+        number: head?.number ?? null,
+        total: Number(head?.total) || 0,
         count: 0,
         reason: "بلا بنود",
       });
@@ -290,9 +296,9 @@ export function writeQueueRows(userId: string, rows: QueuedInvoice[]): boolean {
   }
   if (rejected.length) {
     noteRejectedQueueRows(userId, rejected);
-    for (const r of rejected) {
-      console.warn("[queue] صف بلا بنود ما اتكتبش", r.number ?? r.localId, r.total);
-    }
+    // **تحذير واحد مش ٢٠٠** (٢٨ ديسمبر ٢٠٢٦): سطر واحد بالعدد وأول ٥ أرقام، والباقي في التقرير.
+    const names = rejected.slice(0, 5).map((r) => r.number ?? r.localId).join(" · ");
+    console.warn(`[queue] ${rejected.length} صف بلا بنود ما اتكتبش — ${names}${rejected.length > 5 ? " …" : ""}`);
   }
   return write(userId, accepted);
 }

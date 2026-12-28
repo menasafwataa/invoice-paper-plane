@@ -63,6 +63,7 @@ import { t } from "@/lib/i18n";
 import { isOnline } from "@/lib/offline-errors";
 import { formatDateTime } from "@/lib/format";
 import { useDenied } from "@/components/app/NotAllowed";
+import { rejectedQueueRows } from "@/lib/offline-queue";
 
 /**
  * Drive is not wired up yet. Google Sign-In needs an Android OAuth client registered for this
@@ -132,6 +133,8 @@ function BackupPageBody() {
   // نتيجة الاسترجاع على الموبايل: بيفضل على الشاشة عشان يقول اللي رجع واللي ناقص.
   const [localRestore, setLocalRestore] = useState<LocalRestoreResult | null>(null);
   const [restoreProgress, setRestoreProgress] = useState<{ done: number; total: number; label: string } | null>(null);
+  /** صفوف استرجاع اترفضت لغياب بنودها (٢٨ ديسمبر ٢٠٢٦). */
+  const [rejectedRows, setRejectedRows] = useState<Array<{ localId: string; number: string | null; total: number }>>([]);
   const [confirm, setConfirm] = useState<{ parsed: object; label: string; partial: string | null; company: string | null; newer: string | null } | null>(null);
   /** الفحص فشل: الملف مستني قرار المستخدم — «جرّب تاني» أو «كمّل على مسؤوليتي». */
   const [askNoCheck, setAskNoCheck] = useState<object | null>(null);
@@ -854,6 +857,17 @@ function BackupPageBody() {
       const r = await restoreBackup(parsed, setRestoreProgress, opts);
       await qc.invalidateQueries();
       await refresh(true);
+      /**
+       * **الصفوف اللي اترفضت لغياب بنودها** (٢٨ ديسمبر ٢٠٢٦): الحارس في `writeQueueRows` ما بيكتبش
+       * فاتورة بإجمالي وصفر بند. الفاتورة دي **مش موجودة** في البرنامج بعد الاسترجاع، فلازم الشاشة
+       * تقولها بالاسم — فاتورة تختفي في السكوت أسوأ من فاتورة ناقصة.
+       */
+      try {
+        const rejected = rejectedQueueRows(user.id);
+        if (rejected.length) setRejectedRows(rejected);
+      } catch {
+        /* التقرير مساعد */
+      }
       const losses = restoreLosses(r);
       setRestoreLoss(losses);
       // No report is not the same as nothing lost: the database answered with a bare count, so the
@@ -1144,6 +1158,28 @@ function BackupPageBody() {
           </p>
           <Button variant="outline" size="sm" className="mt-2" onClick={() => setReportMissing(false)}>
             {t("تمام")}
+          </Button>
+        </div>
+      )}
+
+      {rejectedRows.length > 0 && (
+        <div className="mt-3 rounded-xl border border-warning/60 bg-warning/10 p-4" role="status">
+          <p className="font-bold text-warning-deep">
+            {t("دول {n} فاتورة في النسخة دي بلا بنود، ما اترجّعوش. راجعهم في برنامجك القديم.", { n: String(rejectedRows.length) })}
+          </p>
+          <ul className="mt-2 space-y-0.5 text-xs leading-relaxed">
+            {rejectedRows.slice(0, 10).map((r) => (
+              <li key={r.localId} className="flex items-center justify-between gap-2">
+                <span className="font-semibold">{r.number ?? r.localId}</span>
+                <span>{r.total.toFixed(2)}</span>
+              </li>
+            ))}
+            {rejectedRows.length > 10 && (
+              <li className="text-muted-foreground">{t("و{n} غيرهم", { n: String(rejectedRows.length - 10) })}</li>
+            )}
+          </ul>
+          <Button variant="outline" size="sm" className="mt-2" onClick={() => setRejectedRows([])}>
+            {t("تم، كمّل")}
           </Button>
         </div>
       )}
