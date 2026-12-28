@@ -1455,6 +1455,32 @@ export async function backupFile(onProgress?: (p: BackupProgress) => void): Prom
  * has never downloaded is named in `missing` — the file is then marked short and the screen says so
  * instead of handing him a copy that looks complete.
  */
+/**
+ * **بنود الفواتير اللي لسه في الطابور** (٢٨ ديسمبر ٢٠٢٦، بوابة: ١٦ فاتورة محلية بلا بنود في الملف).
+ *
+ * الفواتير المحلية (`L-CS-167xx` · `L-CR-167xx`) بنودها في **صف الطابور** (`q.items`)، ومستندها
+ * (`invoice:<id>`) ممكن يكون في نطاق تاني أو لسه ما اتكتبش. التصدير كان بيبني `invoice_items` من
+ * صفوف المستندات بس، فبنود الـ١٦ فاتورة دي تطلع صفر والباقي (١٠٬٤٥٦) عادي.
+ *
+ * الدالة دي بتاخد صفوف الطابور وترجّع بنودها بصيغة صفوف `invoice_items`، مربوطة بمعرّف الفاتورة.
+ */
+export function invoiceItemsFromQueue(
+  queue: Array<{ localId?: string; kind?: string; invoice?: { id?: string | null } | null; items?: unknown[] | null }>,
+): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  for (const q of queue) {
+    if (!q || q.kind === "update") continue;
+    const invoiceId = String(q.invoice?.id ?? q.localId ?? "");
+    const items = Array.isArray(q.items) ? q.items : [];
+    for (const line of items) {
+      if (!line || typeof line !== "object") continue;
+      const row = line as Record<string, unknown>;
+      out.push(row["invoice_id"] ? row : { ...row, invoice_id: invoiceId });
+    }
+  }
+  return out;
+}
+
 /** تغطية البنود على الجهاز من العلامة المحلية — بلا أي سؤال للسيرفر. */
 export function readItemsCoverage(uid: string | null | undefined): { expected: number; rows: number; complete: boolean } {
   if (!uid || typeof localStorage === "undefined") return { expected: 0, rows: 0, complete: false };
@@ -1510,12 +1536,24 @@ export async function fillInvoiceItemsMirror(
      * المرآة، والمرآة الأكبر بتفضل زي ما هي.
      */
     const fromDocs = await invoiceItemsFromDocuments(uid).catch(() => []);
+    /**
+     * **وبنود الطابور كمان** (٢٨ ديسمبر ٢٠٢٦، بوابة: ١٦ فاتورة محلية بلا بنود في الملف). الفاتورة
+     * المحلية بنودها في صف الطابور، ومستندها ممكن يكون في نطاق تاني — فمن غير السطر ده الملف يطلع
+     * ناقص ١٦ فاتورة كاملة وهو بيقول «كاملة».
+     */
+    const fromQueue = invoiceItemsFromQueue(readQueue(uid) as never);
     const existing = await readOfflineEntry<unknown[]>("invoice_items", uid).catch(() => undefined);
     const base = Array.isArray(existing) ? existing : [];
     const have = new Set(base.map((row) => String((row as { id?: unknown })?.id ?? "")).filter(Boolean));
-    const added = fromDocs.filter((row) => {
+    const added = [...fromDocs, ...fromQueue].filter((row) => {
       const id = String((row as { id?: unknown })?.id ?? "");
-      return id && !have.has(id);
+      // بند بلا معرّف: المفتاح بيبقى الفاتورة + الكمية + السعر، عشان ما يتكررش بين المستند والطابور.
+      const key =
+        id ||
+        `${String((row as { invoice_id?: unknown }).invoice_id ?? "")}|${String((row as { product_id?: unknown }).product_id ?? "")}|${String((row as { qty?: unknown }).qty ?? "")}|${String((row as { price?: unknown }).price ?? "")}`;
+      if (!key || have.has(key)) return false;
+      have.add(key);
+      return true;
     });
     if (added.length > 0) {
       await writeOfflineEntryOnly(uid, "invoice_items", {
