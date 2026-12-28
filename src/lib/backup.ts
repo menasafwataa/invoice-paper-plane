@@ -1291,21 +1291,34 @@ async function attachPending(backup: Record<string, unknown>): Promise<boolean> 
      * الجهاز اتغيّرت أو النطاق مش محلول، الصفوف تبقى في مفتاح تاني والملف يقول `invoices: []`.
      * وده بالظبط اللي ممكن يكون شايل بنود الـ١٠ فواتير على تليفون مينا.
      */
-    const extra: Record<string, number> = {};
+    /**
+     * **العدّاد بيعدّ الصفوف الخام، مش اللي `parseQueue` بيقبلها** (٢٨ ديسمبر ٢٠٢٦، بوابة: مفتاح فيه
+     * صف فعليًا والعدّاد قال ٠). `parseQueue` بيرمي أي صف مش `{localId, invoice, items}` — وده نفسه
+     * العيب اللي بيسقّط الشاشات — فالعدّاد لازم يقول الاتنين: كام صف في المفتاح، وكام واحد مقبول.
+     */
+    const extra: Record<string, { raw: number; parsed: number }> = {};
     if (uid && typeof localStorage !== "undefined") {
       try {
-        const prefixes = [`oqueue-v2:${uid}:`, `oqueue-v1:${uid}`];
+        // الطابور (`oqueue`) والكتابات المعلّقة (`owrites`) — الاتنين بيتصدّروا، والعدّاد للاتنين.
+        const prefixes = [`oqueue-v2:${uid}:`, `oqueue-v1:${uid}`, `owrites-v1:${uid}`];
         const seen = new Set(queued.map((q) => q.localId));
         for (let i = 0; i < localStorage.length; i += 1) {
           const key = localStorage.key(i);
           if (!key || !prefixes.some((pre) => key === pre || key.startsWith(pre))) continue;
           const raw = localStorage.getItem(key);
           if (!raw) continue;
+          let rawCount = 0;
+          try {
+            const list = JSON.parse(raw) as unknown;
+            rawCount = Array.isArray(list) ? list.length : 0;
+          } catch {
+            rawCount = 0;
+          }
           const rows = parseQueue(raw);
           const fresh = rows.filter((q) => !seen.has(q.localId));
           for (const q of fresh) seen.add(q.localId);
           if (fresh.length > 0) queued.push(...fresh);
-          extra[key] = rows.length;
+          extra[key] = { raw: rawCount, parsed: rows.length };
         }
       } catch {
         // التخزين مش قابل للّف: المفتاح الأساسي اتقرا فوق، والملف بيمشي.
