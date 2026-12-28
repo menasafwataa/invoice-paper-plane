@@ -863,7 +863,7 @@ async function blobDelete(db: IDBDatabase, key: string): Promise<void> {
  * استرجاع، تزامن) بيكتب بنود أقل من اللي على الجهاز = **مرفوض**، والصفوف اللي على الجهاز بتفضل
  * زي ما هي. اللي بيسمح بالنقص هو الحذف الصريح (`removeOfflineEntry`) بس.
  */
-const NEVER_SHRINK = ["invoice_items", "invoices", "invoices_recent", "invoices_full"] as const;
+const NEVER_SHRINK = ["invoice_items", "invoices", "invoices_recent", "invoices_full", "stock_movements"] as const;
 
 const isNeverShrinkName = (name: string): boolean =>
   NEVER_SHRINK.some((n) => name === n || name.startsWith(`${n}:`) || name.startsWith(`${n}|`));

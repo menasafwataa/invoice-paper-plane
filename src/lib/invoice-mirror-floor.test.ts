@@ -10,12 +10,14 @@ import { describe, expect, it } from "vitest";
 const SRC = readFileSync(join(process.cwd(), "src/lib/offline-cache.ts"), "utf8");
 
 describe("أرضية قوايم الفواتير", () => {
-  it("الأسماء المحمية فيها invoices وinvoices_recent وinvoices_full وinvoice_items", () => {
+  it("الأسماء المحمية: خمسة، والعدد مثبت في التست", () => {
     const at = SRC.indexOf("const NEVER_SHRINK = [");
     const line = SRC.slice(at, SRC.indexOf("]", at));
-    for (const n of ["invoice_items", "invoices", "invoices_recent", "invoices_full"]) {
+    for (const n of ["invoice_items", "invoices", "invoices_recent", "invoices_full", "stock_movements"]) {
       expect(line).toContain(`"${n}"`);
     }
+    // العدد نفسه: أي اسم جديد يتضاف لازم يتكتب هنا كمان — الحارس ده اللي بيمنع كاتب مستقبلي.
+    expect((line.match(/"/g) ?? []).length / 2).toBe(5);
   });
 
   it("الرفض بيحصل قبل الكتابة ومش بيعتمد على عدّاد", () => {
