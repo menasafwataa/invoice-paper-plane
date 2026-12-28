@@ -12,6 +12,7 @@ import {
   type SurfaceFigure,
 } from "./one-number-surfaces";
 import type { Cheque, Invoice, Party, Payment, Product } from "./types";
+import { mergeVoucherCopies } from "./voucher-copies";
 
 /**
  * **الحارس: كل شاشة بتعرض نفس الرقم** (٢٨ ديسمبر ٢٠٢٦).
@@ -210,13 +211,14 @@ describe("سجل الشاشات: مفيش شاشة بتعدّي من غير تس
 /**
  * **الحالتين اللي ضربوا مينا ليلة ٢٧–٢٨ ديسمبر.**
  *
- * التستين دول بيطلبوا الصح (`it.fails`): بيفشلوا طول ما العيب موجود، وأول ما الإصلاح ينزل
- * بيتحوّلوا لفشل بيقول «اتصلح — شيل `.fails` وسيبه يحرس».
+ * الأول (الكاش القديم) اتصلح في `voucher-copies.ts` وبقى تست عادي بيحرس القاعدة.
+ * التاني (الصفحة المقطوعة) لسه مفتوح: `it.fails` بيثبت إن العيب موجود، وأول ما الإصلاح ينزل
+ * بيتحوّل لفشل بيقول «شيل `.fails` وسيبه يحرس».
  */
 describe("الحالتين الحيّتين: الكاش المقطوع والصفحة المقطوعة", () => {
   const staleCopy: Payment = { ...customerPayments[0]!, amount: 200 } as Payment; // النسخة القديمة في القايمة العامة
 
-  it.fails("الكشف بعد مسح الكاش = الحساب كله (حالة محمود عليان)", () => {
+  it("الكشف بعد مسح الكاش = الحساب كله (حالة محمود عليان)", () => {
     const f: PartyFixture = { ...customerFixture, stalePayments: [staleCopy] };
     const figures = statementAfterCacheClearSurfaces(f);
     const [statement, ledger] = figures;
@@ -239,5 +241,33 @@ describe("الحالتين الحيّتين: الكاش المقطوع والص�
       `${page!.surface} = ${page!.value} · ${ledger!.surface} = ${ledger!.value}`,
       `الختامي ${page!.value} والحساب ${ledger!.value} — الرقم اتحسب على صفحة مش على الحساب`,
     ).toBe(`${page!.surface} = ${ledger!.value} · ${ledger!.surface} = ${ledger!.value}`);
+  });
+});
+
+
+describe("قاعدة نسخ السند الواحد", () => {
+  const row = (o: Record<string, unknown>) => ({ party_type: "customer", party_id: "c1", direction: "in", method: "نقدي", amount: 100, ...o }) as never;
+
+  it("الأحدث updated_at يكسب، في أي ترتيب", () => {
+    const older = row({ id: "v1", amount: 100, updated_at: "2026-12-20T10:00:00Z" });
+    const newer = row({ id: "v1", amount: 400, updated_at: "2026-12-27T10:00:00Z" });
+    expect(mergeVoucherCopies([older], [newer])[0]!.amount).toBe(400);
+    expect(mergeVoucherCopies([newer], [older])[0]!.amount).toBe(400);
+  });
+
+  it("تعادل أو تاريخ ناقص ⇒ صفوف الطرف تكسب", () => {
+    expect(mergeVoucherCopies([row({ id: "v1", amount: 400 })], [row({ id: "v1", amount: 100 })])[0]!.amount).toBe(400);
+    const same = row({ id: "v1", amount: 100, updated_at: "2026-12-27T10:00:00Z" });
+    expect(mergeVoucherCopies([row({ id: "v1", amount: 400, updated_at: "2026-12-27T10:00:00Z" })], [same])[0]!.amount).toBe(400);
+  });
+
+  it("معرّفين مختلفين مستندين مختلفين — ما يتخلطوش أبدًا", () => {
+    const merged = mergeVoucherCopies([row({ id: "v1", amount: 400 })], [row({ id: "v2", amount: 100 })]);
+    expect(merged.map((r) => r.id).sort()).toEqual(["v1", "v2"]);
+    expect(merged).toHaveLength(2);
+  });
+
+  it("السند اللي في نسخة واحدة بيفضل موجود", () => {
+    expect(mergeVoucherCopies([row({ id: "v1" })], [row({ id: "v2" }), row({ id: "v3" })])).toHaveLength(3);
   });
 });
