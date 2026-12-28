@@ -3635,6 +3635,29 @@ function NewInvoice() {
           // وملخص الرئيسية وصفحة الفاتورة بيقروا من قاعدة الجهاز، فمن غير الخطوة دي المستند يبقى
           // في الطابور بس والشاشات تقول صفر.
           if (isLocalOnly()) await applyQueuedLocally(uid, parked.localId);
+          /**
+           * **الكمية بتتحرك هنا كمان — ده المسار اللي بيحصل فعلًا في الوضع المحلي**
+           * (٢٨ ديسمبر ٢٠٢٦، بوابة: السجل مش موجود خالص، والسبب إن الفاتورة الجديدة بتاخد مسار
+           * الطابور وبترجع من فوق قبل بلوك `applyInvoiceStockToDevice`).
+           *
+           * الفاتورة في الوضع المحلي بتتحفظ في الطابور (`enqueueInvoice`) وبتتنقل للقوايم
+           * (`applyQueuedLocally`) وبعدها `return` — والحركة كانت في البلوك اللي بعد الـ`return`،
+           * فما كانتش بتشتغل أبدًا: الصنف يفضل صفر بعد فاتورة شراء. الحركة بتتطبق هنا، في نفس اللحظة
+           * اللي الفاتورة بتتحفظ فيها، بنفس دالة المسار التاني (مصدر واحد للحركة).
+           */
+          try {
+            const parkedRow = (parked.invoice ?? null) as Invoice | null;
+            if (parkedRow) {
+              // الصف في الطابور لسه ملهوش معرّف سيرفر: الحركة بتتسجل بمعرّف الطابور عشان السجل يعرفها.
+              applyInvoiceStockToDevice(
+                qc,
+                { ...parkedRow, id: parked.localId, invoice_items: savedItems } as unknown as Invoice,
+                savedItems,
+              );
+            }
+          } catch (stockError) {
+            stockTrace("save:stock-failed", { message: String((stockError as { message?: string })?.message ?? stockError) });
+          }
           toast.success(
             isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
           );
