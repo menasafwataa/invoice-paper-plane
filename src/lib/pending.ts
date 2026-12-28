@@ -269,13 +269,25 @@ export function applyQueuedInvoiceWrites(server: Invoice[], queue: QueuedInvoice
 
 /** Vouchers with the queued edits applied and the queued deletes taken out. */
 export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[]): Payment[] {
-  const patches = new Map<string, Partial<Payment>>();
+  const patches = new Map<string, Partial<Payment> & { at?: number }>();
   const deleted = new Set<string>();
   for (const w of writes) {
     // A half-written entry is not a voucher: it is skipped here instead of becoming a row the
     // statement then has to draw with no party, no amount and no id.
     if (!w || !w.args) continue;
-    if (w.op === "payment_update" && w.args.id) patches.set(w.args.id, w.args.patch as Partial<Payment>);
+    /**
+     * **التعديل الأقدم من الصف ما بيكسبش** (٢٨ ديسمبر ٢٠٢٦، بوابة `c49a227e`: كشف عليان ١٢٣٬٣٧٨٫٠٠
+     * والسند في القاعدة ٢٬٩٣٧٫٢٧، وتعديل في الطابور بـ٤٬٠٢١٫٦٣ — الفرق ١٬٠٨٤٫٣٦).
+     *
+     * الكشف والورق بيبنوا السندات من هنا (`applyQueuedPaymentWrites`)، مش من `read-all` — فإصلاح
+     * `read-all` وحده ما وصّلش لهم. القاعدة واحدة في كل المسارات: التعديل بيتطبّق لو هو أحدث من
+     * الصف المخزّن؛ لو الصف اتكتب بعده (استعادة، مزامنة، تعديل تاني) فالتعديل بقى تاريخ.
+     */
+    if (w.op === "payment_update" && w.args.id) {
+      const at = Number(w.createdAt) || 0;
+      const seen = patches.get(w.args.id);
+      if (!seen || at >= (Number(seen.at) || 0)) patches.set(w.args.id, { patch: w.args.patch as Partial<Payment>, at } as never);
+    }
     else if (w.op === "payment_delete" && w.args.id) deleted.add(w.args.id);
   }
   // شيك اتحصّل أوفلاين واترجّع/اتمسح أوفلاين: التحصيل بيتشال معاه.
@@ -296,7 +308,22 @@ export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[
     if (cheque.payment_id) cancelledCollections.add(cheque.payment_id);
   }
   cancelledCollections.delete("");
-  const withPatch = (p: Payment) => (patches.has(p.id) ? { ...p, ...patches.get(p.id) } : p);
+  const rowStamp = (row: Payment): number => {
+    const raw = (row as { updated_at?: string | null; created_at?: string | null }).updated_at ?? (row as { created_at?: string | null }).created_at;
+    const at = raw ? Date.parse(raw) : NaN;
+    return Number.isFinite(at) ? at : 0;
+  };
+  /**
+   * التعديل بيتطبّق لو هو أحدث من الصف. الصف اللي اتكتب بعد التعديل (استعادة، مزامنة) بيكسب،
+   * والتعديل الجديد اللي لسه ما اتنفذش بيتطبّق زي ما هو.
+   */
+  const withPatch = (p: Payment) => {
+    const hit = patches.get(p.id);
+    if (!hit) return p;
+    const { at, ...patch } = hit;
+    if (Number(at) > 0 && rowStamp(p) > Number(at)) return p;
+    return { ...p, ...patch };
+  };
   const created = pendingAsPayments(writes)
     .filter((p) => !deleted.has(p.id) && !cancelledCollections.has(p.id))
     .map(withPatch);

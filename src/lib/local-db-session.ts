@@ -66,29 +66,51 @@ let session: {
  * المقيسة: البوابة بتقيس الذاكرة والتنقل على نفس البناء. لو أي تنقل عدّى الثانية بسبب إعادة بناء
  * القاعدة، الرقم ده يترجع ويتقفل على `visibilitychange` بس (إعادة البناء وهو مش مستني).
  */
-const DB_IDLE_MS = 5_000;
-let dbIdleTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * **الإغلاق بيحصل والتطبيق رايح للخلفية، مش بعد سكون** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة على
+ * `c49a227e`).
+ *
+ * التجربة الأولى كانت إغلاق بعد ٢٠ ثانية سكون، والتانية بعد ٥ ثواني. الأرقام: الرئيسية ٦٥٫٧ ·
+ * التقارير ٥٩٫٩ · **الأصناف ١٢٣٫٨** — الأصناف كانت ٥٩٫٥ على إغلاق الـ٢٠ ثانية، فقصر السكون
+ * **ضاعف** الذاكرة بدل ما ينقصها. السبب إن الشاشة اللي بتقرا كل شوية بتخلي المؤقت يرجع، ومع ٥ ثواني
+ * القاعدة بتتبني وتتقفل مرارًا في الجلسة الواحدة، وكل بناء بيحجز نسخة WASM جديدة قبل ما القديمة
+ * تتحرر. بناء القاعدة ما بيكلّف وقت ظاهر (أول شاشة بعد الإغلاق ١٬١٥٩–١٬٢٣٧ مللي، والدافئ
+ * ١٬٠٥٨–١٬١٩٧) — بس الذاكرة هي اللي بتدفع التمن.
+ *
+ * فالقاعدة دلوقتي: **إغلاق واحد، لما التطبيق يروح للخلفية** (`visibilitychange` و`hidden`). إعادة
+ * البناء بتحصل وهو مش مستني على حاجة، والذاكرة وهي شغال تفضل محجوزة — وده الثمن المقبول، لأن
+ * الاثنين اللي بيحكموا: **الذاكرة تحت ٥٠ والتنقل تحت ثانية**، ومفيش قياس بيقول إن إغلاق متكرر
+ * بيحقق أي واحد منهم.
+ */
+let hiddenHooked = false;
+let hookedFor: string | null = null;
+function closeSessionNow(): void {
+  const current = session;
+  if (!current) return;
+  void current.writes
+    .catch(() => undefined)
+    .then(() => {
+      if (session !== current) return;
+      session = null;
+      setDbWriteSink(null);
+      try {
+        current.client?.close?.();
+      } catch {
+        /* القاعدة اتقفلت خلاص */
+      }
+    });
+}
 function scheduleIdleClose(userId: string): void {
-  if (typeof setTimeout !== "function") return;
-  if (dbIdleTimer) clearTimeout(dbIdleTimer);
-  dbIdleTimer = setTimeout(() => {
-    dbIdleTimer = null;
-    const current = session;
-    if (!current || current.userId !== userId) return;
-    void current.writes
-      .catch(() => undefined)
-      .then(() => {
-        if (session !== current) return;
-        session = null;
-        setDbWriteSink(null);
-        try {
-          current.client?.close?.();
-        } catch {
-          /* القاعدة اتقفلت خلاص */
-        }
-      });
-  }, DB_IDLE_MS);
-  (dbIdleTimer as unknown as { unref?: () => void })?.unref?.();
+  if (typeof document === "undefined" || typeof document.addEventListener !== "function") return;
+  if (hiddenHooked && hookedFor === userId) return;
+  if (!hiddenHooked) {
+    hiddenHooked = true;
+    document.addEventListener("visibilitychange", () => {
+      // الظهور مش بيعمل حاجة: أول قراءة بعد الرجوع بتبني القاعدة من المخزن زي أول فتح.
+      if (document.hidden) closeSessionNow();
+    });
+  }
+  hookedFor = userId;
 }
 
 export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotForDb } = {}): LocalDbSession {
