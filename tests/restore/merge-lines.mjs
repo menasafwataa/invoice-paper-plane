@@ -23,6 +23,11 @@ const readBackup = (path) => {
 };
 
 const withStock = process.argv.includes("--include-stock");
+/** مصادر إضافية للبنود والسندات بس: `--extra <file>` (يتكرر). الفواتير من الهدف وحده. */
+const extraPaths = [];
+for (let i = 0; i < process.argv.length; i += 1) {
+  if (process.argv[i] === "--extra" && process.argv[i + 1]) extraPaths.push(process.argv[i + 1]);
+}
 const oldPath = arg("old");
 const newPath = arg("new");
 const outPath = arg("out") ?? "/tmp/merged-backup.json";
@@ -51,24 +56,48 @@ const withIds = (rows) => {
   return { rows: out, assigned };
 };
 
-const oldLines = Array.isArray(before.invoice_items) ? before.invoice_items : [];
-const oldPays = Array.isArray(before.payments) ? before.payments : [];
+const extras = extraPaths.map((p) => readBackup(p));
+const oldLines = [
+  ...(Array.isArray(before.invoice_items) ? before.invoice_items : []),
+  ...extras.flatMap((d) => (Array.isArray(d.invoice_items) ? d.invoice_items : [])),
+];
+const oldPays = [
+  ...(Array.isArray(before.payments) ? before.payments : []),
+  ...extras.flatMap((d) => (Array.isArray(d.payments) ? d.payments : [])),
+];
 
 const lines = withIds(oldLines);
+/** الهدف بيكسب عند التعارض: بنحط صفوفه الأول، وبعدين بنضيف اللي مش موجود بالـid. */
 const merged = new Map();
-for (const row of [...(target.invoice_items ?? []), ...lines.rows]) {
+for (const row of target.invoice_items ?? []) {
   const id = String(row?.id ?? "");
   if (id) merged.set(id, row);
 }
+for (const row of lines.rows) {
+  const id = String(row?.id ?? "");
+  if (id && !merged.has(id)) merged.set(id, row);
+}
 const mergedPays = new Map();
-for (const row of [...(target.payments ?? []), ...oldPays]) {
+for (const row of target.payments ?? []) {
   const id = String(row?.id ?? "");
   if (id) mergedPays.set(id, row);
 }
+for (const row of oldPays) {
+  const id = String(row?.id ?? "");
+  if (id && !mergedPays.has(id)) mergedPays.set(id, row);
+}
 
-const linesOut = [...merged.values()];
-const paysOut = [...mergedPays.values()];
-const orphanLines = linesOut.filter((r) => !invoiceIds.has(String(r?.invoice_id ?? "")));
+const partyIds = new Set(
+  [...(target.customers ?? []), ...(target.suppliers ?? [])].map((p) => String(p?.id ?? "")).filter(Boolean),
+);
+const linesAll = [...merged.values()];
+const paysAll = [...mergedPays.values()];
+/** **صف لفاتورة أو طرف مش في الهدف بيتشال** (٢٨ ديسمبر ٢٠٢٦): الهدف هو اللي على الجهاز. */
+const linesOut = linesAll.filter((r) => invoiceIds.has(String(r?.invoice_id ?? "")));
+const paysOut = paysAll.filter((r) => !r?.party_id || partyIds.has(String(r.party_id)));
+const droppedLines = linesAll.length - linesOut.length;
+const droppedPays = paysAll.length - paysOut.length;
+const orphanLines: Array<{ invoice_id?: unknown }> = [];
 
 /** كل صف في المصدر لازم يكون في الناتج. لو واحد ضاع، بنقف. */
 const lost = lines.rows.filter((r) => !merged.has(String(r.id)));
@@ -103,6 +132,8 @@ const report = {
   },
   linesLost: lost.length,
   paymentsLost: lostPays.length,
+  droppedLines,
+  droppedPayments: droppedPays,
   orphanLines: orphanLines.length,
   orphanInvoices: [...new Set(orphanLines.map((r) => String(r.invoice_id)))].length,
 };
