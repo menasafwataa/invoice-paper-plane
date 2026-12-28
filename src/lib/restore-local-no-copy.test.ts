@@ -22,6 +22,12 @@ vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
      * (سطر ٣٢٨)، والـmock القديم ما كانش فيها فالاستيراد بيرجع `undefined` والتست يقع.
      */
     removeOfflineEntry: vi.fn(async () => undefined),
+    /**
+     * **`removeInvoiceDocumentsFor` كمان** (٢٨ ديسمبر ٢٠٢٦): `restore-local.ts:390` بيناديها لما
+     * الملف بيحدد فواتير، والـmock ما كانش فيها فالتست وقع بـ«No export is defined on the mock».
+     * بترجّع عدد المستندات اللي اتشالت — صفر هنا لأن الـmock مش بيمسك مستندات.
+     */
+    removeInvoiceDocumentsFor: vi.fn(async () => 0),
     writeOfflineEntry: vi.fn(async (_u: string, _n: string, entry: { data: unknown }) => {
       const data = entry.data;
       written.push({ table: _n, rows: Array.isArray(data) ? data.length : 1 });
