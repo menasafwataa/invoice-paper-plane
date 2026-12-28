@@ -49,9 +49,45 @@ function heapMb(): number | null {
   }
 }
 
+/**
+ * **السطر ما يتكتبش غير لما فيه حاجة تستاهل** (٢٨ ديسمبر ٢٠٢٦، المراجع: «أي جلسة ساكنة ٣٠ ثانية
+ * بتتكتب كتجميد، وده اللي خلانا نطارد رقم مش موجود»). كان بيطبع كل ٣٠ ثانية حتى لو مفيش حدث ولا مهمة
+ * طويلة، فسطر «[تجميد] 33s · أحداث 0 · أطول 0ms» كان بيقرا كأن البرنامج جمّد ٣٣ ثانية وهو ساكن.
+ *
+ * الشرط دلوقتي: مهمة طويلة ≥ ٣٠٠ مللي، أو حدث شاشة ≥ ٣٠٠ مللي، أو النافذة اتأخرت عن الـ٣٠ ثانية
+ * بأكتر من ١.٥ ثانية (يعني المؤقّت نفسه اتأخر)، أو ٢٠ قراءة ميرور في نافذة واحدة (عاصفة قراءة).
+ * غير كده الأرقام بتتصفّر في السكوت.
+ */
+const LONG_TASK_MS = 300;
+const EVENT_MS = 300;
+const STRETCH_MS = 1_500;
+const READ_STORM = 20;
+
+function worthReporting(now: number, seconds: number): boolean {
+  const stretched = now - state.since - WINDOW_MS > STRETCH_MS;
+  return (
+    state.worstLongMs >= LONG_TASK_MS ||
+    state.worstMs >= EVENT_MS ||
+    stretched ||
+    state.reads >= READ_STORM
+  );
+}
+
 function flush() {
   const now = Date.now();
   const seconds = Math.max(1, Math.round((now - state.since) / 1000));
+  if (!worthReporting(now, seconds)) {
+    // جلسة ساكنة: مفيش حاجة تتقال، والأرقام بتتصفّر.
+    state.reads = 0;
+    state.events = 0;
+    state.worstMs = 0;
+    state.worstWhat = "";
+    state.longTasks = 0;
+    state.worstLongMs = 0;
+    state.worstLongWhat = "";
+    state.since = now;
+    return;
+  }
   const heap = heapMb();
   const line =
     `[تجميد] ${seconds}s · قراءات الميرور ${state.reads} (${Math.round((state.reads / seconds) * 60)}/دقيقة) · نسخ حية ${state.copies} · ` +
