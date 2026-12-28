@@ -89,6 +89,7 @@ import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 import { storedUserId } from "@/lib/auth-session";
+import { noteNumbersTrace } from "@/lib/numbers-trace";
 import { clearPartyLocation, locationLabel, mapLinkFor, partyLocationOf, readPartyLocations, savePartyLocation } from "@/lib/party-location";
 import { partyHasFoldedData } from "@/lib/party-form";
 import { settleWithin } from "@/lib/prefetch";
@@ -881,6 +882,18 @@ function PartiesBody() {
     // The search and «أصحاب الأرصدة فقط» narrow the rows on screen; the paper prints this figure
     // too, so a filtered total is never read as the whole book.
     allTotal: round2(parties.reduce((sum, p) => sum + displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id)), 0)),
+    /**
+     * **القايمة بتسجّل مجموعها** (٢٨ ديسمبر ٢٠٢٦، «الرئيسية تقرا من نفس المصدر»): نفس الدالة
+     * (`displayedBalance` على `balMap`) — والسجل ده بيخلّي مطابقة الرئيسية بالقايمة رقم مقاس.
+     */
+    trace: noteNumbersTrace(storedUserId(), {
+      at: Date.now(),
+      screen: "parties",
+      kind: partyType,
+      value: round2(parties.reduce((sum, p) => sum + displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id)), 0)),
+      rows: parties.length,
+      source: balView?.source ?? "documents",
+    }),
   });
   const printSummary = () => {
     const store = shopName(settings);

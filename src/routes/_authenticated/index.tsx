@@ -62,6 +62,8 @@ import { stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import type { Order } from "@/lib/types";
 
 import { isLocalOnly } from "@/lib/local-only";
+import { noteNumbersTrace } from "@/lib/numbers-trace";
+import { storedUserId } from "@/lib/auth-session";
 import { countPendingDocuments, useInvoicesWithPendingLoose, usePartiesWithPendingLoose, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -471,6 +473,18 @@ function Home() {
   };
   const customerSide = side(customers, "customer");
   const supplierSide = side(suppliers, "supplier");
+  /**
+   * **الرئيسية بتسجّل الرقم اللي عرضته** (٢٨ ديسمبر ٢٠٢٦، مينا: «الشاشة الرئيسية تقرا من نفس المصدر»).
+   * نفس دالة القايمة (`displayedBalance` على `partyBalanceMapOf`) — والسجل ده بيخلّي «نفس الرقم»
+   * يتقاس: البوابة تقارن `home` بـ`parties` في `numbers-trace-v1`.
+   */
+  useEffect(() => {
+    const uid = storedUserId();
+    if (!uid) return;
+    const source = !balancesLive ? "snapshot" : (balMap?.source ?? "documents");
+    noteNumbersTrace(uid, { at: Date.now(), screen: "home", kind: "customer", value: customerSide.net, rows: customers.length, source });
+    noteNumbersTrace(uid, { at: Date.now(), screen: "home", kind: "supplier", value: supplierSide.net, rows: suppliers.length, source });
+  }, [customerSide.net, supplierSide.net, customers.length, suppliers.length, balancesLive, balMap]);
   // الكارت بيعرض الرقم موجب ومعاه الكلمة (لنا/علينا/لهم) — نفس قراءة شاشة العملاء بالحرف.
   const customerTile = balanceTileSide(customerSide.net, partiesMissing, "customer");
   const supplierTile = balanceTileSide(supplierSide.net, partiesMissing, "supplier");

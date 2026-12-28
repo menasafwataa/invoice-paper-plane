@@ -1361,6 +1361,11 @@ export type PartyBalanceView = PartyBalances & {
   disagreements: BalanceDisagreement[];
   /** How many documents the device holds fewer than the server (0 when it is up to date). */
   missingDocs: number;
+  /**
+   * من فين الرقم: خريطة قاعدة الجهاز، ولا حساب المستندات (٢٨ ديسمبر ٢٠٢٦). الشاشات بتسجّله في
+   * `numbers-trace-v1` عشان «نفس المصدر» تبقى مقاسة مش موعود بيها.
+   */
+  source: "db" | "documents";
 };
 
 export interface PartyBalanceSources {
@@ -1539,6 +1544,7 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
       withOpening: true,
       disagreements: balanceDisagreements(map, serverRows.rows),
       missingDocs: missingDocumentCount(counts, serverInvoices?.length ?? 0, serverPayments?.length ?? 0),
+      source: "db" as const,
     };
   }
 
@@ -1732,7 +1738,7 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
   }
   // The map carries the opening balance itself, so nothing may add it a second time.
-  return { map, withOpening: true, disagreements, missingDocs };
+  return { map, withOpening: true, disagreements, missingDocs, source: "documents" as const };
 }
 
 /**
