@@ -38,7 +38,12 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
+            // **R8 + تصغير الموارد** (٣٠ ديسمبر ٢٠٢٦): الـAPK كان ١١٬٣٩٨٬٦٩٠ بايت، وأكبر جزء فيه
+            // كود جافا مش مستخدم (classes.dex + classes3.dex = ١٥٫٩ ميجا خام). R8 بيشيله.
+            // القواعد كلها في proguard-rules.pro، والقاعدة اللي مشينا بيها: نحفظ أوسع من اللازم —
+            // كلاس بيتشال بالغلط = شاشة بتفشل على جهاز مينا من غير أي رسالة، وده أسوأ من ميجا زيادة.
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }

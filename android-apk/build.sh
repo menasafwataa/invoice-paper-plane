@@ -249,11 +249,39 @@ echo "build stamp: $VITE_BUILD_TIME $VITE_COMMIT"
 # `tsc` شايفه والبوابة عدّته. خط الأساس مسجّل في `android-apk/tsc-baseline.txt`، وأي جديد يوقف هنا.
 echo "== tsc gate =="
 bash android-apk/tsc-gate.sh
+# **باندل بنود الفواتير: المضغوط بس** (٣٠ ديسمبر ٢٠٢٦). الريبو فيه `public/imported-lines.json.gz`
+# (١٬٠٦٠٬٩١٥ بايت)، لكن الـAPK اللي طلع (١٫٩٫٤١٣ → ٤١٨) جوّاه نسخة **خام** ١٤٬٨٣٠٬٠٥٧ بايت —
+# نفس المحتوى بالحرف بعد فك الضغط. القارئ بيكشف الضغط من أول بايتين (1f 8b) فالاسم ما بيفرقش؛
+# اللي بيفرق إن الخام بيتحوّل ١٬١٥٤٬٢٧٥ بايت في الزيب، والمضغوط ١٬٠٦٠٬٩١٥.
+# الدالة دي بتضمن إن اللي بيتشحن مضغوط دايمًا: لو وصل خام بتضغطه، ولو مفيش نسخة خالص البناء بيقف —
+# فواتير مستوردة بتفتح فاضية من غير أي رسالة أسوأ من بناء فاشل.
+normalise_imported_lines() {
+  local dir="$1" raw="$1/imported-lines.json" gz="$1/imported-lines.json.gz" size
+  if [ -f "$raw" ]; then
+    size=$(stat -c%s "$raw")
+    if [ "$size" -gt 2000000 ]; then
+      gzip -9 -c "$raw" > "$gz.tmp" && mv "$gz.tmp" "$gz" && rm -f "$raw"
+      echo "imported-lines: $dir — re-compressed $size bytes to $(stat -c%s "$gz") bytes"
+    fi
+  fi
+  if [ ! -f "$gz" ]; then
+    echo "::error::no imported-lines.json.gz in $dir — the imported invoices would open with no lines. Files there: $(ls -1 "$dir" 2>/dev/null | head -8 | tr '\n' ' ')"
+    exit 1
+  fi
+  size=$(stat -c%s "$gz")
+  if [ "$size" -gt 2000000 ]; then
+    echo "::error::the imported-lines bundle in $dir is $size bytes, which is not compressed"
+    exit 1
+  fi
+  echo "imported-lines: $dir — imported-lines.json.gz ($size bytes)"
+}
+
 APK_BUILD=1 npm run build
 test -f .output/public/_shell.html
 rm -rf www && mkdir -p www
 cp -r .output/public/. www/
 mv www/_shell.html www/index.html
+normalise_imported_lines www
 # **الشيل لازم يكون بناء إنتاج، مش dev entry** (٢٦ ديسمبر ٢٠٢٦). بناء اتولّد في وضع التطوير بيكتب
 # في index.html مسار الـdev client (`virtual:tanstack-start-dev-client-entry` أو `/@vite/client`)
 # بدل باندل مُجزَّأ بالهاش — الشكل ده اتنشر مرة على gh-pages واضطرّوا يرجّعوه. البوابة هنا بتوقف
@@ -281,6 +309,7 @@ rm -rf "$WEB_WWW" && mkdir -p "$WEB_WWW"
 cp -r .output/public/. "$WEB_WWW"/
 mv "$WEB_WWW/_shell.html" "$WEB_WWW/index.html"
 rm -f "$WEB_WWW/sw.js" "$WEB_WWW/_headers"
+normalise_imported_lines "$WEB_WWW"
 # **الحاجز**: لو الصفحة طلعت بمسار مش تحت `/Almandoub-app/` البناء بيقف هنا — مش بعد ما تتنشر.
 web_base_is_under_app_path "$WEB_WWW/index.html"
 BUNDLE_WEB_NAME=$(ls "$WEB_WWW/assets/index-"*.js 2>/dev/null | head -1 | xargs -r basename || true)
@@ -715,10 +744,18 @@ if "signingConfigs.release" not in s:
         "    signingConfigs {\n        release {\n            storeFile file(System.getenv(\"PINNED_KEYSTORE\") ?: \"${System.getenv('HOME')}/.android/debug.keystore\")\n            storePassword System.getenv(\"PINNED_STORE_PASSWORD\") ?: \"android\"\n            keyAlias System.getenv(\"PINNED_KEY_ALIAS\") ?: \"androiddebugkey\"\n            keyPassword System.getenv(\"PINNED_KEY_PASSWORD\") ?: \"android\"\n        }\n        debug {",
         1,
     )
-    s = s.replace("        release {\n            minifyEnabled false", "        release {\n            signingConfig signingConfigs.release\n            minifyEnabled false", 1)
+    # **الربط بنوع البناء مش بلصق على سطر minify** (٣٠ ديسمبر ٢٠٢٦): الربط كان بيتكتب بلصق حرفي
+    # على `minifyEnabled false`، ولما R8 بقى `true` كان اللصق هيسقط في صمت والنسخة تطلع من غير
+    # توقيع جرادل. دلوقتي بيتكتب جوه `release {` نفسه، والبوابة اللي بعد الـheredoc بتتأكد إنه لزق.
+    s = s.replace(
+        "    buildTypes {\n        release {",
+        "    buildTypes {\n        release {\n            signingConfig signingConfigs.release",
+        1,
+    )
     open(gradle, "w", encoding="utf-8").write(s)
 print("release signingConfig: same key, release build type")
 REL
+grep -q 'signingConfig signingConfigs.release' app/build.gradle || { echo "::error::the release build type would go unsigned: the signingConfig line did not land in app/build.gradle"; exit 1; }
   # `-x lintVitalRelease`: نوع release بيشغّل فحص lint قبل البناء، وفشل lint مش عيب في الملف —
   # إحنا بنقيس الملف نفسه بعدين (badging + بصمة + الباندل)، فالفحص ده بيتخطى.
   ./gradlew assembleRelease -x lintVitalRelease --no-daemon
@@ -812,6 +849,57 @@ if [ "$BUNDLE_APK_NAME" != "$BUNDLE_WWW_NAME" ]; then
   echo "::error::the APK carries '${BUNDLE_APK_NAME:-nothing}' but the build produced '$BUNDLE_WWW_NAME' — stale code inside a new file, so it is not published"
   exit 1
 fi
+
+# **باندل بنود الفواتير جوّه الـAPK: موجود ومرة واحدة ومضغوط** (٣٠ ديسمبر ٢٠٢٦).
+IL_APK=$(unzip -l "$NAMED_APK" 2>/dev/null | awk '$NF ~ /assets\/public\/imported-lines\./ {print $1, $NF}')
+IL_COUNT=$(printf '%s\n' "$IL_APK" | grep -c . || true)
+if [ "${IL_COUNT:-0}" -ne 1 ]; then
+  echo "::error::the APK carries $IL_COUNT imported-lines files, expected exactly one: ${IL_APK:-none}"
+  exit 1
+fi
+IL_SIZE=$(printf '%s\n' "$IL_APK" | awk 'NR==1 {print $1}')
+if [ "$IL_SIZE" -gt 2000000 ]; then
+  echo "::error::the imported-lines file inside the APK is $IL_SIZE bytes — that is the uncompressed copy, the APK is bigger for nothing"
+  exit 1
+fi
+echo "imported-lines inside the APK: $IL_APK"
+
+# **R8 ما شالش حاجة بتتنادى بالاسم** (٣٠ ديسمبر ٢٠٢٦). الحفظ في proguard-rules.pro بيمنع الشيل،
+# والفحص هنا بيثبت إن الأسماء لسه جوّه الـdex: الپلجنز بيتنادوا بالاسم من الجافاسكريبت
+# (capacitor.plugins.json + Class.forName)، والمستقبلات من المانيفست، والإعلانات والدخول بالـreflection.
+echo "== R8: the classes called by name are still inside the APK =="
+DEX_BYTES=$(mktemp)
+unzip -p "$NAMED_APK" 'classes*.dex' > "$DEX_BYTES" 2>/dev/null || true
+if [ ! -s "$DEX_BYTES" ]; then
+  echo "::error::no classes*.dex could be read from $NAMED_APK"
+  exit 1
+fi
+R8_MISSING=""
+for cls in \
+  com/almandoub/app/MainActivity \
+  com/almandoub/app/NativePrintPlugin \
+  com/almandoub/app/ReceiptPrinterPlugin \
+  com/almandoub/app/AdMobPlugin \
+  com/almandoub/app/RemindersPlugin \
+  com/almandoub/app/LicenseStorePlugin \
+  com/almandoub/app/DeviceIdPlugin \
+  com/almandoub/app/AppSignaturePlugin \
+  com/almandoub/app/AppUpdatePlugin \
+  com/almandoub/app/ReminderBootReceiver \
+  com/almandoub/app/ReminderReceiver \
+  com/almandoub/app/InstallResultReceiver \
+  com/getcapacitor/Bridge \
+  com/google/android/gms/ads/MobileAds \
+  com/google/android/gms/auth/GoogleAuthUtil \
+; do
+  grep -aqF "$cls" "$DEX_BYTES" || R8_MISSING="$R8_MISSING $cls"
+done
+rm -f "$DEX_BYTES"
+if [ -n "$R8_MISSING" ]; then
+  echo "::error::R8 removed classes that are called by name:$R8_MISSING — the app would break on the device, so nothing is published"
+  exit 1
+fi
+echo "R8: every class called by name is still in the dex ($(stat -c%s "$NAMED_APK") bytes APK)"
 # الاختياري: الباندل المنشور على gh-pages، لو البناء اتبعت له الاسم.
 if [ -n "${EXPECTED_BUNDLE:-}" ] && [ "$BUNDLE_APK_NAME" != "$EXPECTED_BUNDLE" ]; then
   echo "::error::the APK carries '$BUNDLE_APK_NAME' but the published web bundle is '$EXPECTED_BUNDLE'"
