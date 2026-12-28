@@ -863,7 +863,7 @@ async function blobDelete(db: IDBDatabase, key: string): Promise<void> {
  * استرجاع، تزامن) بيكتب بنود أقل من اللي على الجهاز = **مرفوض**، والصفوف اللي على الجهاز بتفضل
  * زي ما هي. اللي بيسمح بالنقص هو الحذف الصريح (`removeOfflineEntry`) بس.
  */
-const NEVER_SHRINK = ["invoice_items"] as const;
+const NEVER_SHRINK = ["invoice_items", "invoices", "invoices_recent", "invoices_full"] as const;
 
 const isNeverShrinkName = (name: string): boolean =>
   NEVER_SHRINK.some((n) => name === n || name.startsWith(`${n}:`) || name.startsWith(`${n}|`));
@@ -888,6 +888,15 @@ async function namesAllowedToShrink(
     }
     const before = await readSavedEntryNamed<unknown>(userId, name).catch(() => undefined);
     const onDevice = Array.isArray(before?.data) ? (before.data as unknown[]).length : 0;
+    /**
+     * **كل كتابة على قوايم الفواتير والسندات بتتطبع بالعدد والنداء والستاك** (٢٨ ديسمبر ٢٠٢٦،
+     * بوابة المراجعة: `invoices` ١٠,٨٣٠ ⇒ ٥٠٠ بعد كشف الحساب، ومحدش عارف مين الكاتب). السطر ده
+     * هو اللي بيسمّي الكاتب بدل التخمين — وبيتطبع بس على الأسماء دي.
+     */
+    if (isMirrored(String(name).split(":")[0] ?? "") && /^(invoices|payments)/.test(String(name))) {
+      const stack = (new Error().stack ?? "").split("\n").slice(1, 7).join(" <- ");
+      console.log(`[mirror-write] ${name} rows=${next.length} stored=${onDevice} :: ${stack}`);
+    }
     if (next.length < onDevice) {
       /**
        * **الرفض بيتسجل، مش بيرمي تحذير وخلاص** (٢٧ ديسمبر ٢٠٢٦): الحذف الصريح (`allowShrink`) يعدّي
@@ -918,10 +927,11 @@ async function writeEntries(
   snap: OfflineSnapshot,
   putNames: string[],
   removeNames: string[] = [],
+  opts?: { allowShrink?: boolean },
 ): Promise<void> {
   // الاسترجاع بيكتب مستندات بالجملة: الكاش يتفرّغ قبل الكتابة.
   forgetInvoiceDocuments();
-  const put = await namesAllowedToShrink(userId, snap, putNames);
+  const put = await namesAllowedToShrink(userId, snap, putNames, opts);
   if (!put.length && !removeNames.length) return;
   const db = await openDb();
   if (db) {
@@ -1649,7 +1659,8 @@ export async function forgetInvoiceInMirror(userId: string, invoiceId: string): 
     }
   }
   delete (snap as Record<string, unknown>)[`invoice:${invoiceId}`];
-  await writeEntries(userId, snap, touched, [`invoice:${invoiceId}`]);
+  // حذف صف صريح: المسار الوحيد اللي مسموح له يقلّل قايمة فواتير.
+  await writeEntries(userId, snap, touched, [`invoice:${invoiceId}`], { allowShrink: true });
 }
 
 /**
