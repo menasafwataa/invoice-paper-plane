@@ -1,7 +1,7 @@
 import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, useDeferredValue } from "react";
+import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, useDeferredValue } from "react";
 import { applyPurchaseCosts, setsPurchaseCost } from "@/lib/purchase-cost";
 import { renderTrace } from "@/lib/render-trace";
 import { timed } from "@/lib/flow-trace";
@@ -404,9 +404,64 @@ function NewInvoiceGate() {
         </div>
       }
     >
-      <NewInvoice key={id ?? order ?? "new"} />
+      <InvoiceCrashGuard>
+        <NewInvoice key={id ?? order ?? "new"} />
+      </InvoiceCrashGuard>
     </Suspense>
   );
+}
+
+/**
+ * **الشاشة ما تقعش وهي بتفتح فاتورة أو بعد ما تحفظها** (٢٨ ديسمبر ٢٠٢٦، مينا: «أول ما دوست تعديل
+ * طلعت تعذر تحميل الصفحة» و«بعد الحفظ الشاشة بتقع»).
+ *
+ * حدود الخطأ في `__root.tsx` بتاخد الشاشة كلها. في مسار الفاتورة ده غلط: المستند بيتحفظ، وبعدها أي
+ * استثناء في الرسم أو في إفكت بيطلّع صفحة «تعذر تحميل الصفحة» — يعني الشاشة تقول لمينا إن الحفظ فشل
+ * وهو نجح، وهو يقعد يعيد المحاولة ويكتب الفاتورة تاني.
+ *
+ * الحارس ده بيمسك الخطأ جوه شاشة الفاتورة: بيسجّله في سجل الأخطاء اللي على الجهاز (الإعدادات →
+ * سجل الأخطاء)، ويعرض رسالة + طريق للفواتير. **مش بيمسك خطأ الحفظ نفسه** — الحفظ عنده رسايله.
+ */
+class InvoiceCrashGuard extends Component<{ children: ReactNode }, { error: unknown }> {
+  override state: { error: unknown } = { error: null };
+  static getDerivedStateFromError(error: unknown) {
+    return { error };
+  }
+  override componentDidCatch(error: unknown) {
+    logBoundaryError(error, "new-invoice");
+    console.warn("[new-invoice-crash]", error);
+  }
+  override render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <div className="p-4">
+        <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center">
+          <p className="text-sm font-bold text-foreground">{t("حصل خطأ في شاشة الفاتورة")}</p>
+          <p className="mt-2 text-xs leading-5 text-muted-foreground">
+            {t("الفاتورة اللي اتحفظت قبل كده موجودة في الفواتير. الخطأ اتسجل في الإعدادات ← سجل الأخطاء.")}
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            <button
+              type="button"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+              onClick={() => {
+                window.location.href = "/invoices";
+              }}
+            >
+              {t("الفواتير")}
+            </button>
+            <button
+              type="button"
+              className="rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground"
+              onClick={() => this.setState({ error: null })}
+            >
+              {t("جرّب تاني")}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 }
 
 function NewInvoice() {
@@ -2438,8 +2493,18 @@ function NewInvoice() {
   };
   // السعر بيتقرّب خانتين **لحظة الإدخال**: عمود السعر في القاعدة numeric بخانتين، فلو خزّنّا 10.005
   // الشاشة تقول 20.01 والسيرفر يحفظ 20.02 — رقم ظاهر ورقم محفوظ مختلفين على نفس السطر.
-  const setPrice = (idx: number, price: number) =>
+  const setPrice = (idx: number, price: number) => {
+    /**
+     * **السعر اللي بيتكتب بالإيد بيتسجّل إنه اختاره هو** (٢٨ ديسمبر ٢٠٢٦، مينا: «عدلت السعر وطلع
+     * بالسعر الموجود في كارت الصنف»). `chosenLines` كانت بتتضاف عند تحميل فاتورة قديمة وعند إضافة صنف
+     * بالاسم بس، فسطر عدّلت سعره كان بيتحمي بالصدفة (سعره بقى مختلف عن سعر الكارت). أي إعادة تسعير
+     * بعد كده — `repriceUntouchedLines` في الإفكت اللي بيعتمد على `products` — تلاقيه «متسعّر تلقائي»
+     * وترجّعه لسعر الكارت. التسجيل هنا، عند الإدخال اليدوي بس؛ التسعير التلقائي ما بيعدّيش من هنا.
+     */
+    const line = items[idx];
+    if (line) chosenLines.current.add(lineKey(line));
     setItems((cur) => cur.map((it, i) => (i === idx ? applyPriceWrite(it, price) : it)));
+  };
   /**
    * **الكتابة في خانة رقم ما بتبنيش الشاشة كلها مع كل حرف** (٢١ ديسمبر ٢٠٢٦، مينا: «تجميل أثناء كتابة
    * فاتورة» وهو بيكتب في خانة السعر). الخانة بتحتفظ بالنص اللي بيكتبه فورًا (ده جوه `NumberField`)،
@@ -2995,6 +3060,15 @@ function NewInvoice() {
       pendingSave.current = false;
     }
     /**
+     * **الحفظ بياخد القائمة اللي الكتابات المعلّقة اتطبّقت عليها** (٢٨ ديسمبر ٢٠٢٦، مينا: «عدلت السعر
+     * في الفاتورة طلعت بنفس السعر الموجود في كارت الصنف»).
+     *
+     * `flushAllItemWrites()` بترجّع القائمة اللي فيها السعر اللي اتكتب في آخر ٢٥٠ مللي. ولو الرندر ما
+     * جاش في ثانيتين، الـwatchdog بيفرّج الحفظ — والكود كان بيكمّل بـ`items` بتاعة الرندر **القديم**،
+     * يعني السعر اللي المستخدم كتبه بيتشال في السكوت. مصدر واحد للبنود من هنا لآخر الحفظ.
+     */
+    const saveItems = itemsAtSave;
+    /**
      * **المدفوع اللي بيتحفظ هو اللي مكتوب في الخانة دلوقتي** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦): الحفظ كان
      * بيقرا `paid` من الرندر اللي قبله (لأن الكتابة بتتسلّم مع الخروج من الحقل ودوسة الحفظ بتيجي
      * معاها)، ففاتورة ٢٤ دفع منها ١٠ كانت بتتحفظ ٢٤. الرقم بيتقرا من الـref لحظة الحفظ.
@@ -3036,7 +3110,7 @@ function NewInvoice() {
     // The split of methods after this edit, worked out once: undefined means the paid amount did not
     // move, so the stored split stays as it is.
     let editedParts: ReturnType<typeof partsAfterPaidChange>;
-    if (items.length === 0) {
+    if (saveItems.length === 0) {
       toast.error(t("ضيف صنف واحد على الأقل"));
       stockTrace("save:return", { line: 3036 });
       return;
@@ -3045,7 +3119,7 @@ function NewInvoice() {
     // price fell through to zero would be saved as a real, wrong number. The question is Mena's
     // (stop the save, or accept zero), so this sits behind a flag that is off.
     if (REQUIRE_RETURN_PRICE && isReturnType && !source && !editing) {
-      const missing = firstLineMissingPrice(items);
+      const missing = firstLineMissingPrice(saveItems);
       if (missing) {
         toast.error(t("الصنف {name} مالوش سعر — اكتب السعر", { name: missing }));
         stockTrace("save:return", { line: 3045 });
@@ -3146,14 +3220,14 @@ function NewInvoice() {
       stockTrace("save:return", { line: 3135 });
       return;
     }
-    if (items.some((it) => !(it.qty > 0))) {
+    if (saveItems.some((it) => !(it.qty > 0))) {
       toast.error(t("الكمية لازم تكون أكبر من صفر"));
       stockTrace("save:return", { line: 3139 });
       return;
     }
     // A free line the promotion added by itself is not a price he forgot to type: asking about it
     // on every invoice with a bonus made him confirm something he never chose.
-    if (items.some((it) => !(it.price > 0) && it.promo_kind !== "bonus")) {
+    if (saveItems.some((it) => !(it.price > 0) && it.promo_kind !== "bonus")) {
       if (!(await askConfirm({ message: t("فيه صنف سعره صفر. تحفظ الفاتورة كده؟"), confirmLabel: t("احفظ"), cancelLabel: t("رجوع") }))) {
         // **ما اتحفظش — وقولها** (١٩ ديسمبر ٢٠٢٦): الرجوع الصامت بيخلّي المستخدم فاكر إنه حفظ.
         toast.error(t("ما اتحفظش — فيه صنف سعره صفر"));
@@ -3190,7 +3264,7 @@ function NewInvoice() {
         return base + own;
       };
       const need = new Map<string, number>();
-      for (const it of items)
+      for (const it of saveItems)
         if (it.product_id)
           need.set(
             it.product_id,
@@ -3288,7 +3362,7 @@ function NewInvoice() {
             party_id: savePartyId,
             party_name: name,
             party_phone: selected?.phone ?? null,
-            items: items.map((it) => ({
+            items: saveItems.map((it) => ({
               ...it,
               total: lineTotal(it.qty, it.price, Number(it.discount) || 0),
             })),
@@ -3327,7 +3401,7 @@ function NewInvoice() {
        * والتكلفة ما بتتسجلش. دلوقتي الحفظ بيربطه بصنف موجود بنفس الاسم أو بيعمل له كارت.
        */
       mark("before-lines");
-      const linkedItems = await linkFreeLinesToProducts(items).catch(() => items);
+      const linkedItems = await linkFreeLinesToProducts(saveItems).catch(() => saveItems);
       mark("link-lines");
       /**
        * **إجمالي السطر بيتحسب تاني عند الحفظ — كل سطر** (٢٨ ديسمبر ٢٠٢٦، مقاس البوابة: بند
