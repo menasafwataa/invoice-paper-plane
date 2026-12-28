@@ -2066,9 +2066,20 @@ export async function readSavedListLoose<T>(key: OfflineKey): Promise<T[] | unde
 }
 
 export async function readSavedList<T>(key: OfflineKey): Promise<T[] | undefined> {
+  /**
+   * **مين بيقرا القايمة دي وكام صف** (٢٨ ديسمبر ٢٠٢٦، سؤال الذاكرة): البوابة شافت ٥٤٬٢٨٧ صف
+   * `invoice_items` في الرام، والهيدريشن ما بيقراش `invoice_items` أصلاً (`LAZY_AT_START`). يعني
+   * فيه قارئ تاني بيسحب الميرور كله. السطر ده بيقول اسم القايمة وعدد صفوفها ومين نادى — من غير
+   * `?trace=open` مفيش أي شغل (traceNow بترجع ٠ وtraceSince بتخرج فورًا).
+   */
+  const tRead = traceNow();
   try {
     const entry = await readEntryNamed<T>(key);
     if (!entry || !Array.isArray(entry.data)) return undefined;
+    if (tRead) {
+      const frame = (new Error().stack ?? "").split("\n").slice(2, 4).join(" ← ").replace(/https?:\/\/[^ )]+\//g, "");
+      traceSince(`read:list:${key}`, tRead, `${(entry.data as unknown[]).length} صف · ${frame}`);
+    }
     return entry.data as T[];
   } catch {
     return undefined;
