@@ -254,7 +254,25 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
        * مش في قايمة الجهاز، وبترجع من غير ما تقول مين اللي ما اتكتبش. فبعد الدفعة بنقرا القايمة
        * تاني، وأي صنف لسه على كميته القديمة بيتكتب **لوحده** بالتسلسل.
        */
+      /**
+       * **الصنف اللي مش في الكاش ولا في الطابور بيتقرا من قايمة الجهاز** (٢٨ ديسمبر ٢٠٢٦، بوابة:
+       * «النجمة رنجة» تخزينه فضل **٠** — الصنف مش في كاش الأصناف ولا في الطابور، فالحلقة كانت
+       * بتتخطاه، وحركة الفاتورة تضيع عليه).
+       *
+       * القاعدة: الحركة بتوصل للصنف في أي مكان هو موجود فيه — الكاش، الطابور، أو قايمة الجهاز.
+       */
       const writeAll = async (): Promise<void> => {
+        // الأصناف اللي مش في الكاش ولا في الطابور: بنقراها من قايمة الجهاز ونحسبها مرة واحدة.
+        for (const [id, change] of delta) {
+          if (applied.has(id) || batch.has(id) || queueOnly.some((q) => q.id === id)) continue;
+          const entry = await readSavedEntryNamed<Product[]>(uid, "products").catch(() => undefined);
+          const rowsNow = Array.isArray(entry?.data) ? (entry!.data as Product[]) : [];
+          const hit = rowsNow.find((p) => String(p.id) === id);
+          if (!hit) continue;
+          const current = Number((hit as { qty?: unknown }).qty);
+          const base = Number.isFinite(current) ? current : 0;
+          batch.set(id, Math.round((base + change) * 1000) / 1000);
+        }
         if (batch.size > 0) {
           const { rememberLocalProductQtys } = await import("./local-products");
           await rememberLocalProductQtys(uid, batch).catch(() => undefined);
