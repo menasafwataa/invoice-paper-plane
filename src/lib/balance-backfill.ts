@@ -266,7 +266,7 @@ export async function runBalanceBackfill(
       opts.onProgress?.(next);
     },
     chunk: opts.chunk ?? 200,
-    cancelled: opts.cancelled,
+    ...(opts.cancelled ? { cancelled: opts.cancelled } : {}),
   });
   return result;
 }
