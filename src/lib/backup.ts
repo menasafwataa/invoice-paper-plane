@@ -7,7 +7,7 @@ import { withoutSecrets } from "@/lib/backup-secrets";
 import { t } from "@/lib/i18n";
 import { NETWORK_WORDS, isOnline } from "@/lib/offline-errors";
 import { currentUserId as sessionUserId } from "@/lib/session";
-import { invoiceItemsFromDocuments, lastUserId, readLinesMirror, readOfflineEntry, readOfflineEntryAnyName, writeOfflineEntryAnyName, writeOfflineEntryOnly } from "@/lib/offline-cache";
+import { invoiceItemsFromDocuments, lastUserId, readInvoiceDocsFor, readLinesMirror, readOfflineEntry, readOfflineEntryAnyName, writeOfflineEntryAnyName, writeOfflineEntryOnly } from "@/lib/offline-cache";
 import { settingsEntryName } from "@/lib/offline-names";
 import { parseQueue, readQueue } from "@/lib/offline-queue";
 import { readWrites, type QueuedWrite } from "@/lib/write-queue";
@@ -472,11 +472,15 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
       .map((inv) => String(inv["id"] ?? ""))
       .filter((id) => id && !coveredInvoices.has(id))
       .slice(0, 2000);
+    /**
+     * **قراءة من أي نطاق، مش من النطاق الحالي** (٢٨ ديسمبر ٢٠٢٦): المفاتيح على الجهاز
+     * `ocache-v2:u:<user>:<scope>|invoice:<uuid>`، و`readOfflineEntry("invoice:<id>")` بتبني المفتاح
+     * من النطاق النشط — ولو اختلف، القراءة فاضية. المسح هنا لكل نطاقات المستخدم مرة واحدة،
+     * والمعرّفات المطلوبة بس.
+     */
+    const docsById = orphans.length > 0 ? await readInvoiceDocsFor(uid ?? "", new Set(orphans)).catch(() => new Map()) : new Map();
     for (const id of orphans) {
-      const doc = (await readOfflineEntryAnyName<{ invoice_items?: Array<Record<string, unknown>> }>(
-        `invoice:${id}`,
-        uid,
-      ).catch(() => undefined)) as { invoice_items?: Array<Record<string, unknown>> } | undefined;
+      const doc = docsById.get(id) as { invoice_items?: Array<Record<string, unknown>> } | undefined;
       const lines = Array.isArray(doc?.invoice_items) ? doc!.invoice_items! : [];
       for (const line of lines) {
         if (!line || typeof line !== "object") continue;
