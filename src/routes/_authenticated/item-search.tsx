@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouteContext } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useLocalRows } from "@/lib/local-rows";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -20,6 +20,7 @@ import { normalizeArabicName } from "@/lib/party-search";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { isLocalOnly } from "@/lib/local-only";
+import { leftUndone, needsWarmUp, useWarmState } from "@/lib/warmup";
 
 export const Route = createFileRoute("/_authenticated/item-search")({
   head: () => ({
@@ -65,6 +66,17 @@ function ItemSearch() {
   });
   const { data: deviceInvoices = [] } = useLocalRows<Invoice>("invoices", deviceMode);
   const allInvoices = deviceMode ? deviceInvoices : serverInvoices;
+  /**
+   * **ما تسيبش المستخدم يبحث وهو ما يعرفش إن النتيجة هتطلع فاضية** (٢٨ ديسمبر ٢٠٢٦، صورة البوابة:
+   * توست «البيانات لسه بتنزل» + زرار «بحث» شغال + مساحة فاضية). البحث هنا بيقرا بنود الفواتير من
+   * السيرفر، وطالما التنزيل ما خلصش مفيش بنود ⇒ نتيجة صفر بلا سبب مفهوم.
+   * الشرط بيتقفل لما: فيه دورة تنزيل شغالة، أو الجهاز لسه ما اكتملش (`needsWarmUp`/`leftUndone`) —
+   * **و** مفيش صفوف راجعة. أول ما صفوف توصل، البحث بيفتح حتى لو التنزيل لسه بيكمّل (مفيش زرار ميت).
+   */
+  const warm = useWarmState();
+  const { user } = useRouteContext({ from: "/_authenticated" });
+  const dataStillLoading =
+    !deviceMode && serverInvoices.length === 0 && (warm.running || needsWarmUp(user.id) || leftUndone(user.id));
   // **الفرع**: باقي الشاشات (التقارير/الأرباح/المخزون) بتفلتر بالفرع، وبحث الصنف كان بيجمع
   // فروع الشركة كلها في رقم واحد من غير ما يقول (١٨ ديسمبر ٢٠٢٦).
   const branchView = useBranchView();
@@ -134,6 +146,8 @@ function ItemSearch() {
   }, [rows]);
 
   const run = () => {
+    // Enter في مربع البحث بيعمل submit حتى لو الزرار مقفول — فالحراسة هنا كمان.
+    if (dataStillLoading) return;
     setQuery(typed);
     setSearched(true);
   };
@@ -171,9 +185,19 @@ function ItemSearch() {
         }}
       >
         <SearchBox value={typed} onChange={setTyped} placeholder={t("اسم الصنف...")} />
-        <Button type="submit" className="mt-2 w-full" disabled={!typed.trim()}>
+        {/*
+          **ما تبحثش وانت عارف إن النتيجة فاضية** (٢٨ ديسمبر ٢٠٢٦، صورة البوابة): البنود لسه بتنزل،
+          والزرار كان شغال — فالمستخدم يدوس «بحث» ويطلع له توست وشاشة فاضية، وما يعرفش إن البحث
+          ما اشتغلش أصلًا. دلوقتي الزرار مقفول وسطر تحته بيقول السبب.
+        */}
+        <Button type="submit" className="mt-2 w-full" disabled={!typed.trim() || dataStillLoading}>
           <Search className="size-4" /> {t("بحث")}
         </Button>
+        {dataStillLoading && (
+          <p className="mt-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-5 text-muted-foreground">
+            {t("البيانات لسه بتنزل — البحث هيشتغل أول ما تخلص")}
+          </p>
+        )}
       </form>
 
       {searched && (
