@@ -165,14 +165,39 @@ export async function readAll(kind: ReadKind, opts: { withDocuments?: boolean } 
      * بيقروا بعد تطبيق الطابور، والرصيد بيقرا الصف. دلوقتي كل قراءة من `readAll("payments")` بتشوف
      * التعديل، فمصدر واحد. **مفيش كتابة على أي صف مخزّن** — التطبيق عند القراءة، زي `invoice_delete`.
      */
-    const patches = new Map<string, Partial<Payment>>();
+    /**
+     * **التعديل اللي في الطابور بيخسر لو الصف المخزّن أحدث منه** (٢٨ ديسمبر ٢٠٢٦، بوابة ١٦٨٣٥afc:
+     * كشف عليان ١٢٣٬٣٧٨٫٠٠ مقابل كشف من كل مستنداته ١٢٤٬٤٦٢٫٣٦ — الفرق ١٬٠٨٤٫٣٦ بالظبط، وهو
+     * ٤٬٠٢١٫٦٣ − ٢٬٩٣٧٫٢٧ في السند `S-16693`).
+     *
+     * التعديل اللي اتعمل على السند قبل الاستعادة عاش في الطابور، والاستعادة كتبت الصف بالقيمة
+     * الصح (٢٬٩٣٧٫٢٧) — والقراءة كانت بتطبّق تعديل الطابور فوق الصف الجديد، فالنسخة القديمة ترجع
+     * في كل قراءة، للأبد، ومفيش حاجة هتطبّقها على السيرفر في الوضع المحلي عشان تخلص.
+     *
+     * القاعدة: **الصف اللي اتكتب بعد التعديل بيكسب**. `createdAt` بتاع الحركة وقت ما اتعملت
+     * التعديل، و`updated_at` بتاع الصف وقت ما اتكتب آخر مرة — لو الصف أحدث، التعديل بقى تاريخ ومش
+     * بيتطبّق. التعديل الجديد (اللي أحدث من الصف) بيتطبّق زي ما هو، فالسلوك اللي اتعمل في ٢٧
+     * ديسمبر ما اتغيّرش.
+     */
+    const stampOf = (row: Payment): number => {
+      const raw = (row as { updated_at?: string | null; created_at?: string | null }).updated_at ?? (row as { created_at?: string | null }).created_at;
+      const at = raw ? Date.parse(raw) : NaN;
+      return Number.isFinite(at) ? at : 0;
+    };
+    const patches = new Map<string, { patch: Partial<Payment>; at: number }>();
     for (const w of user ? readWrites(user) : []) {
-      if (w?.op === "payment_update" && w.args?.id) patches.set(String(w.args.id), (w.args.patch ?? {}) as Partial<Payment>);
+      if (w?.op !== "payment_update" || !w.args?.id) continue;
+      const at = Number(w.createdAt) || 0;
+      const seen = patches.get(String(w.args.id));
+      if (!seen || at >= seen.at) patches.set(String(w.args.id), { patch: (w.args.patch ?? {}) as Partial<Payment>, at });
     }
     if (patches.size === 0) return merged;
     return merged.map((row) => {
-      const patch = row?.id ? patches.get(row.id) : undefined;
-      return patch ? ({ ...row, ...patch } as Payment) : row;
+      const hit = row?.id ? patches.get(row.id) : undefined;
+      if (!hit) return row;
+      // صف أحدث من التعديل ⇒ التعديل بقى قديم، والصف المخزّن هو الحقيقة.
+      if (hit.at > 0 && stampOf(row) > hit.at) return row;
+      return { ...row, ...hit.patch } as Payment;
     });
   }
   if (kind === "parties") {
