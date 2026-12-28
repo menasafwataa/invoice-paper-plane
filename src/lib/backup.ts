@@ -1765,11 +1765,35 @@ export async function deviceBackupFile(
    * الأسماء الغلط — الفحص الصح `ts.createProgram` بالأنواع.
    */
   let paymentsExpected = 0;
+  let paymentsExpectedSource = "none";
   try {
     const uid = (await lastUserId()) ?? "";
     if (uid) paymentsExpected = Number(localStorage.getItem(`db-payments-count:v1:${uid}`)) || 0;
+    if (paymentsExpected > 0) paymentsExpectedSource = "db-count";
   } catch {
     paymentsExpected = 0;
+  }
+  /**
+   * **العدّاد ما يبقاش صفر على جهاز نضيف** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة: `payments_expected: 0`
+   * ⇒ `payments_complete: true` من غير أي فحص). لو علامة القاعدة مش موجودة، بنعدّ اللي في المخزن
+   * نفسه — رقم حقيقي بمصدره، مش صفر بلا معنى.
+   */
+  if (paymentsExpected === 0) {
+    const stored = await readOfflineEntry<unknown[]>("payments").catch(() => undefined);
+    if (Array.isArray(stored) && stored.length > 0) {
+      paymentsExpected = stored.length;
+      paymentsExpectedSource = "device";
+    }
+  }
+  /**
+   * **البنود: المتوقع = اللي في المخزن، مش اللي اتكتب** (٢٨ ديسمبر ٢٠٢٦): الملف طلع بـ٤٥٠ سطر
+   * والمخزن فيه ٥٥٠ — الفرق ١٠٠ سطر لفاتورة محذوفة، والملف قال `complete: true`. العدد اللي
+   * بيثبت الكمال هو اللي في المخزن، واللي في الملف بيتقال جنبه.
+   */
+  let linesStored = linesRows;
+  {
+    const storedLines = await readOfflineEntry<unknown[]>("invoice_items").catch(() => undefined);
+    if (Array.isArray(storedLines) && storedLines.length > linesStored) linesStored = storedLines.length;
   }
   let pendingUnread = false;
   const rowCounts: Record<string, number> = {};
@@ -1847,7 +1871,7 @@ export async function deviceBackupFile(
       complete:
         missing.length === 0 &&
         !pendingUnread &&
-        (itemsExpected === 0 || linesRows >= itemsExpected) &&
+        linesRows >= (itemsExpected > 0 ? itemsExpected : linesStored) &&
         (paymentsExpected === 0 || paymentsRows >= paymentsExpected),
       // عدد صفوف كل جدول جوه الملف: اللي يفتح النسخة يشوفه بعينه.
       rows_per_table: rowCounts,
@@ -1857,7 +1881,8 @@ export async function deviceBackupFile(
        * فيه كام من كام». لما عدد السيرفر مش معروف، بنكتب اللي على الجهاز ونقول مصدره في
        * `items_expected_source` — رقم صادق بمصدره أحسن من `null` بلا معنى.
        */
-      items_expected: itemsExpected || linesRows,
+      items_expected: itemsExpected || linesStored,
+      items_in_store: linesStored,
       items_expected_source: itemsExpected ? "server" : "device",
       /**
        * **التوقع من الجهاز مش إثبات كمال** (٢٨ ديسمبر ٢٠٢٦): لما عدد السيرفر مش معروف، الرقم ده هو
@@ -1868,6 +1893,7 @@ export async function deviceBackupFile(
       items_in_file: linesRows,
       // السندات: كام متوقع (من عدّاد القاعدة) وكام اللي في الملف.
       payments_expected: paymentsExpected,
+      payments_expected_source: paymentsExpectedSource,
       payments_in_file: paymentsRows,
       payments_complete: paymentsExpected === 0 || paymentsRows >= paymentsExpected,
       // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
@@ -1894,7 +1920,7 @@ export async function deviceBackupFile(
   const complete =
     missing.length === 0 &&
     !pendingUnread &&
-    (itemsExpected === 0 || linesRows >= itemsExpected) &&
+    linesRows >= (itemsExpected > 0 ? itemsExpected : linesStored) &&
     paymentsWhole;
   const file = new File([blob as unknown as BlobPart], backupName(new Date(), !complete), {
     type: "application/gzip",

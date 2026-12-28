@@ -1037,6 +1037,22 @@ function StatementBody() {
         </div>
       ) : (
       <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        {/**
+         * **سطر العدّادين فوق الجدول** (٢٨ ديسمبر ٢٠٢٦، قرار البوابة): القايمة معروضة ٥٠ حركة من
+         * ٣٥٨، والزر «عرض المزيد» تحت — فاللي فوق كان بيتقري كأنه الكشف كله، ومينا يقول «كذب».
+         * السطر ده بيقول الرقمين صريحين قبل ما يقرا، من غير ما يزوّد الصفحة حمل.
+         *
+         * **السندات من نفس مصدر الرصيد** (`payments` المحسوب فوق): الرقم اللي على السطر هو نفسه
+         * اللي الرصيد اتحسب منه — فما ينفعش يتناقضوا على الشاشة.
+         *
+         * (شريط «٣١٣ حركة ومعروض منها ٥٠» كان اتشال في ٢٥ ديسمبر بطلب مينا لأنه كان بيقول للمستخدم
+         * إن الرقم اللي قدامه غلط. ده مش تحذير من رقم غلط — ده تعريف باللي معروض، فمختلف.)
+         */}
+        <div className="border-b border-border bg-secondary px-3 py-2 text-[11px] text-muted-foreground">
+          {t("معروض")} {Math.min(shownRows, screenRows.length)} {t("من")} {screenRows.length} {t("حركة")}
+          {" · "}
+          {t("السندات")} {payments.length}
+        </div>
         <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">
           <span>{t("البيان")}</span><span>{t("الحركة")}</span><span className="w-20 text-end">{t("الرصيد")}</span>
         </div>
