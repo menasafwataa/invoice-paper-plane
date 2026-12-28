@@ -83,10 +83,10 @@ export function rememberInvoice(qc: QueryClient, invoice: Invoice): void {
  * — مفيش حساب تاني بالتوازي. وأول قراءة من السيرفر بتستبدل القايمة كلها، فمافيش جمع مزدوج.
  */
 /** سلسلة كتابة الحركات: كل حركة بتستنى اللي قبلها، فمفيش قراءة-تعديل-كتابة متزامنة. */
-let pendingStockWrite: Promise<void> = Promise.resolve();
+let pendingStockWrite: Promise<boolean> = Promise.resolve(true);
 
 /** نفس الحركة، وبترجّع وعد الكتابة — اللي بينادي بيقدر يعرف امتى الحركة ثبتت فعلًا. */
-export function applyInvoiceStockToDeviceAsync(qc: QueryClient, invoice: Invoice, items: InvoiceItem[]): Promise<void> {
+export function applyInvoiceStockToDeviceAsync(qc: QueryClient, invoice: Invoice, items: InvoiceItem[]): Promise<boolean> {
   applyInvoiceStockToDevice(qc, invoice, items);
   return pendingStockWrite;
 }
@@ -261,7 +261,20 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
        *
        * القاعدة: الحركة بتوصل للصنف في أي مكان هو موجود فيه — الكاش، الطابور، أو قايمة الجهاز.
        */
-      const writeAll = async (): Promise<void> => {
+      const writeAll = async (): Promise<boolean> => {
+        /**
+         * **كل صنف في الحركة بيتسجل، قبل أي تخطي** (٢٨ ديسمبر ٢٠٢٦: «النجمة رنجة» فضلت صفر و
+         * `apply:product-missing` ما اتناداتش — يعني النقطة كانت بعد مسار التخطي). السطر ده بيتكتب
+         * لأول ما الدالة تبدأ: المعرّف، الحركة، وفي أي مكان اتلاقى (كاش / طابور / قايمة الجهاز).
+         */
+        const deviceNow = await readSavedEntryNamed<Product[]>(uid, "products").catch(() => undefined);
+        const deviceRows = Array.isArray(deviceNow?.data) ? (deviceNow!.data as Product[]) : [];
+        stockTrace("apply:write-start", {
+          delta: [...delta.entries()].slice(0, 12),
+          inCache: [...delta.keys()].filter((id) => applied.has(id)).length,
+          inQueue: [...delta.keys()].filter((id) => queuedProducts.has(id)).length,
+          inDevice: [...delta.keys()].filter((id) => deviceRows.some((p) => String(p.id) === id)).length,
+        });
         // الأصناف اللي مش في الكاش ولا في الطابور: بنقراها من قايمة الجهاز ونحسبها مرة واحدة.
         for (const [id, change] of delta) {
           if (applied.has(id) || batch.has(id) || queueOnly.some((q) => q.id === id)) continue;
@@ -306,9 +319,30 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
             args: { id: item.id, payload: { ...item.payload, qty: item.qty } as never, qtyBefore: item.before },
           }).catch(() => undefined);
         }
-        stockTrace("apply:written", { batched: batch.size, queued: queueOnly.length });
+        const afterWrite = await readSavedEntryNamed<Product[]>(uid, "products").catch(() => undefined);
+        const afterRows = Array.isArray(afterWrite?.data) ? (afterWrite!.data as Product[]) : [];
+        const afterMap = new Map(afterRows.map((p) => [String(p.id), Number((p as { qty?: unknown }).qty)] as const));
+        /**
+         * **النتيجة بترجع، والعلامة ما تتكتبش إلا لو الحركة ثبتت** (٢٨ ديسمبر ٢٠٢٦): تعليم
+         * `stock_applied` على فاتورة حركتها ما اتكتبتش كان بيخلي العرض يستبعد المستند من غير ما
+         * يضيف الرقم في `qty` — فالبيع ١٢٤ فضل ١٢٤. النتيجة هنا بتقول: كل صنف في الحركة على القيمة
+         * الجديدة فعلًا؟
+         */
+        const landed = [...delta.keys()].every((id) => {
+          const want = batch.get(id) ?? queueOnly.find((q) => q.id === id)?.qty;
+          if (want === undefined) return false;
+          const got = afterMap.get(id);
+          return Number.isFinite(Number(got)) && Math.abs(Number(got) - Number(want)) < 0.001;
+        });
+        stockTrace("apply:written", {
+          batched: batch.size,
+          queued: queueOnly.length,
+          landed,
+          after: [...delta.keys()].slice(0, 12).map((id) => [id, afterMap.get(id) ?? null]),
+        });
+        return landed;
       };
-      pendingStockWrite = pendingStockWrite.then(writeAll, writeAll);
+      pendingStockWrite = pendingStockWrite.then(writeAll, writeAll).catch(() => false);
     }
   }
   // ونفس الحركة على صفوف المخزن اللي الشاشة بتعرضها، لو كانت محمّلة.

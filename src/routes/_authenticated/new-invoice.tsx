@@ -3371,19 +3371,19 @@ function NewInvoice() {
               stockTrace("apply:skipped", { localId, already: true });
               return;
             }
-            await applyInvoiceStockToDeviceAsync(
+            const landed = await applyInvoiceStockToDeviceAsync(
               qc,
               { ...row, id: localId, invoice_items: savedItems } as unknown as Invoice,
               savedItems,
             );
-            stockApplyDone(localId, true);
+            stockApplyDone(localId, landed);
             /**
              * **الفاتورة تتعلّم إن حركتها اتطبقت على الرقم المخزّن** (٢٨ ديسمبر ٢٠٢٦): من غير
              * التعليم ده العرض بيحسب الحركة مرتين — مرة في `products.qty` ومرة من المستند.
              * التعليم بعد نجاح الكتابة بس، والصف يفضل في الطابور زي ما هو.
              */
             const markUid = storedUserId();
-            if (markUid) markQueuedStockApplied(markUid, localId);
+            if (landed && markUid) markQueuedStockApplied(markUid, localId);
             stockTrace("save:stock-applied", { localId, lines: savedItems.length });
           } catch (stockError) {
             stockApplyDone(localId, false);
