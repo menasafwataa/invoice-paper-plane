@@ -1755,6 +1755,22 @@ export async function deviceBackupFile(
   let done = 0;
   let linesRows = 0;
   let paymentsRows = 0;
+  /**
+   * **`paymentsExpected` في نطاق الدالة الخارجي** (٢٨ ديسمبر ٢٠٢٦، تصدير فاشل على `2ba7372a`:
+   * `ReferenceError: paymentsExpected is not defined` في `assets/backup-*.js`).
+   *
+   * كنت حاططه جوه الـcallback اللي بيكتب `_meta` (`streamBackupFile(async (write) => …)`) وهو
+   * مستخدم **بره** في حساب `complete` — فالمصغّر سمّى اللي جوه وأسقط اللي بره، والتصدير رجع يقع.
+   * **الحساب دلوقتي قبل الـcallback خالص**، فالنطاقين بيشوفوه. الدرس: `transpileModule` ما بيكشفش
+   * الأسماء الغلط — الفحص الصح `ts.createProgram` بالأنواع.
+   */
+  let paymentsExpected = 0;
+  try {
+    const uid = (await lastUserId()) ?? "";
+    if (uid) paymentsExpected = Number(localStorage.getItem(`db-payments-count:v1:${uid}`)) || 0;
+  } catch {
+    paymentsExpected = 0;
+  }
   let pendingUnread = false;
   const rowCounts: Record<string, number> = {};
   const blob = await streamBackupFile(async (write) => {
@@ -1808,18 +1824,6 @@ export async function deviceBackupFile(
     // alone, so the source is the phone's mirror and the date is when that mirror was last written -
     // not when the file was made. Anyone holding the file can tell how fresh the paper is.
     const linesMirror = await readLinesMirror().catch(() => undefined);
-    /**
-     * **العدّاد قبل `_meta`، مش بعده** (٢٨ ديسمبر ٢٠٢٦): الحساب ده كان معرّف تحت بناء `_meta`
-     * ومستخدم فوقه — فالتصدير كان بيرمي `ReferenceError: Cannot access 'paymentsExpected' before
-     * initialization` وكل نسخة مينا تفشل. الترتيب هنا جزء من الإصلاح، مش تنسيق.
-     */
-    let paymentsExpected = 0;
-    try {
-      const uid = (await lastUserId()) ?? "";
-      if (uid) paymentsExpected = Number(localStorage.getItem(`db-payments-count:v1:${uid}`)) || 0;
-    } catch {
-      paymentsExpected = 0;
-    }
     await write("_meta", {
       exported_at: new Date().toISOString(),
       version: 4,
