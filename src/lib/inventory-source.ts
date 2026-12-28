@@ -38,11 +38,23 @@ export function inventoryRowsFor(
    * مهما كان رصيده — «٣٨ صنف مالهمش صف في `product_stock`، والصنف يبان فاضي وهو مش فاضي». الرصيد بقى:
    * صف الفرع لو موجود، وإلا رقم الصنف نفسه (`products.qty`)، وإلا صفر لو مفيش رقم خالص.
    */
+  /**
+   * **الرقم المعروض هو رقم المستندات، مش العمود المخزّن** (٢٨ ديسمبر ٢٠٢٦، مينا: «المخزون يقرا من نفس
+   * المصدر»، وقياس البوابة: كارت الصنف ١٬٩٥٤ وشاشة المخزون ١٢٤ لنفس الصنف).
+   *
+   * `p.qty` جاي من `useProductsWithPending` — المخزّن + حركة المستندات اللي لسه ما اتطبقتش. أما
+   * `figures` فجاي من `product_stock` (جدول المخازن المخزّن)، وده اللي بيفضل على قيمته القديمة لما
+   * الحفظ ما يطبّقش الحركة. القاعدة: رقم المستندات هو المعروض. صف الفرع بيتاخد بس لما يطابق رقم
+   * المستندات — يعني مفيش رقمين لنفس الصنف على شاشتين، والفرع ما بيتغيّرش وهو متطابق.
+   */
   const qtyOf = (p: Product) => {
-    const row = figures.get(p.id);
-    if (row) return Number(row.qty) || 0;
     const own = Number(p.qty);
-    return Number.isFinite(own) ? own : 0;
+    const docQty = Number.isFinite(own) ? own : null;
+    const row = figures.get(p.id);
+    const branchQty = row ? Number(row.qty) || 0 : null;
+    if (branchQty === null) return docQty ?? 0;
+    if (docQty === null) return branchQty;
+    return Math.abs(branchQty - docQty) < 0.0005 ? branchQty : docQty;
   };
   return { rows: products.map((p) => ({ ...p, qty: qtyOf(p) })), stockUnknown: false };
 }
