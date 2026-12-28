@@ -45,7 +45,13 @@ export function singleBranchIn(
 export async function recoverBranchFromDevice(userId: string): Promise<string | null> {
   if (!userId) return null;
   if (storedBranchId(userId)) return null; // الفرع معروف: مفيش حاجة نسترجعها
-  if (!storedCompanyId(userId)) return null; // مفيش شركة: مفيش مكان نحط فيه فرع
+  /**
+   * **«none» مش شركة** (٢٨ ديسمبر ٢٠٢٦، تست البوابة: `expected null · received "B"`). النطاق بيتكتب
+   * بـ`company_id: "none"` لما الشركة ما تتحددش، والفحص القديم كان بيعتبره شركة فيكتب فرعًا تحت نطاق
+   * مش حقيقي.
+   */
+  const company = storedCompanyId(userId);
+  if (!company || company === "none") return null; // مفيش شركة: مفيش مكان نحط فيه فرع
 
   // ١) مستندات الجهاز في الطابور: مكتوبة على الجهاز ده، وآخرها هو اللي شغال فيه دلوقتي.
   const fromQueue = lastBranchIn(readQueue(userId));

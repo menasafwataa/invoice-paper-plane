@@ -86,7 +86,8 @@ describe("صف الفاتورة في الطابور", () => {
     expect(readQueue(U)[0]?.branchId).toBe("D");
     // الجهاز فقد نسخته من الفروع بعد كده: الصف الجديد بيكمّل على اللي قبله.
     state.branches = [];
-    enqueueInvoice(U, invoice(20), items);
+    // الإجمالي لازم يساوي مجموع البنود (`assertInvoiceHasItems`)، والقيمة مش موضوع التست.
+    enqueueInvoice(U, invoice(10), items);
     const rows = readQueue(U);
     expect(rows).toHaveLength(2);
     expect(rows[1]?.branchId).toBe("D");
