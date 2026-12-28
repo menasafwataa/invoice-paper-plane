@@ -72,6 +72,12 @@ export interface ProfitRanking {
   skippedSales: number;
   /** رقم الربح اللي بيتعرض: من `buildReport` نفسه، مش حساب تاني. */
   totalProfit: number;
+  /**
+   * **فواتير الفترة اللي مالهاش بنود** (٢٨ ديسمبر ٢٠٢٦، مراجعة مستقلة: ٢١٠ فاتورة على جهاز مينا).
+   * الفاتورة بلا بنود مالهاش سطر في ترتيب الأصناف ولا تكلفة، فكانت بتختفي من الترتيب في السكوت
+   * والرقم يطلع أقل من الحقيقة. العدد ده بيتقال على الشاشة، مش بيتحسب صفر.
+   */
+  withoutLines: number;
 }
 
 /**
@@ -193,13 +199,24 @@ function computeRanking(
       byItem.set(itemKey, row);
     }
   }
+  /**
+   * **الفاتورة اللي مالهاش بنود تتقال، مش تختفي** (٢٨ ديسمبر ٢٠٢٦): بلا بنود = مفيش سطر في ترتيب
+   * الأصناف ولا تكلفة، فكانت بتسقط من الترتيب بصمت والرقم يبان أقل من الحقيقة.
+   */
+  let withoutLines = 0;
+  for (const inv of invoices) {
+    const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
+    if (!sign) continue;
+    if (!inRange(inv.created_at, range, now, win)) continue;
+    if ((inv.invoice_items ?? []).length === 0) withoutLines += 1;
+  }
   const report = buildReport(invoices, [], products, range, now, [], win);
   const items = [...byItem.values()]
     .map((r) => ({ ...r, margin: marginPct(r.profit, r.sales ?? 0) }))
     .sort((a, b) => b.profit - a.profit || a.name.localeCompare(b.name, "ar"));
   // Only invoices whose sale line was seen: a return with no original in the period has no row of its own.
   const rankedInvoices = [...byInvoice.values()].filter((v) => v.label).sort((a, b) => b.profit - a.profit);
-  return { items, invoices: rankedInvoices, skippedLines, skippedSales, totalProfit: round2(report.grossProfit) };
+  return { items, invoices: rankedInvoices, skippedLines, skippedSales, totalProfit: round2(report.grossProfit), withoutLines };
 }
 
 /**

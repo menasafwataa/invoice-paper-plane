@@ -162,6 +162,19 @@ function ProfitRankLoaded() {
         <Trophy className="size-4 shrink-0 text-success" />
         <span>{t("مرتبة من الأعلى ربحاً — {p} ({n})", { p: rangeLabel, n: String(rows.length) })}</span>
       </p>
+      {/**
+        * **الفاتورة بلا بنود بتتقال** (٢٨ ديسمبر ٢٠٢٦): ٢١٠ فاتورة على جهاز مينا مالهاش بنود، وكل
+        * واحدة فيهم مش داخلة ترتيب الأصناف ولا التكلفة — الرقم أقل من الحقيقة، والشاشة كانت ساكتة.
+        */}
+      {rank.withoutLines > 0 && (
+        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-[11px] font-semibold leading-relaxed text-accent-foreground">
+          <span>
+            {t("{n} فاتورة في الفترة مالهاش بنود — مش داخلة في ترتيب الأصناف ولا التكلفة.", {
+              n: String(rank.withoutLines),
+            })}
+          </span>
+        </div>
+      )}
       {rank.skippedLines > 0 && (
         <Link
           to="/uncosted"
