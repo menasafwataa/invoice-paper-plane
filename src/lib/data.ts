@@ -2056,8 +2056,21 @@ export const partyInvoicesQuery = (partyId: string) =>
         undefined,
         `party_invoices:${partyId}`,
       );
-      const mine = (Array.isArray(rows) ? rows : []).filter((r) => String(r?.party_id ?? "") === String(partyId));
-      return filterRowsForRep(mine, await repScopeNow());
+      const listed = (Array.isArray(rows) ? rows : []).filter((r) => String(r?.party_id ?? "") === String(partyId));
+      /**
+       * **صفوف الطرف من النسخة العامة كمان** (٢٨ ديسمبر ٢٠٢٦، قياس: ادور ١٥ فاتورة من ١٦٤، لويز ٤ من ٧٨).
+       *
+       * `party_invoices:<id>` بتتكتب في `invoice-cache.ts` **من الصفوف اللي اتحفظت على الجهاز بس**
+       * وبس لو كانت موجودة — يعني مش تاريخ الطرف. و`withOfflineFallback` بيرجّعها كنسخة أولى،
+       * فالكشف كان بيقرا نافذة قصيرة من آخر اللي اتحفظ، ورقم الطرف يطلع مقطوع.
+       *
+       * نفس اللي `partyPaymentsQuery` بتعمله مع `localVouchersOfParty`: بنضم نسخة الجهاز العامة
+       * للفواتير، بنفس الـid مرة واحدة. السندات كانت بتوصل كاملة والفواتير مقطوعة — من هنا الفرق.
+       */
+      const mine = await localInvoicesOfParty(partyId);
+      const seen = new Set(listed.map((p) => p?.id).filter(Boolean) as string[]);
+      const extra = mine.filter((p) => p?.id && !seen.has(p.id));
+      return filterRowsForRep(extra.length ? [...listed, ...extra] : listed, await repScopeNow());
     },
     staleTime: 30_000,
   });
@@ -2114,6 +2127,23 @@ export const partyPaymentsQuery = (partyId: string) =>
     },
     staleTime: 30_000,
   });
+
+/**
+ * الفواتير اللي على **نسخة الجهاز العامة** لطرف واحد — نفس اللي القايمة والرصيد بيتحسبوا منها.
+ * قراءة بس: مفيش كتابة ومفيش شبكة، ولو الجهاز مش لاقي النسخة بترجّع فاضي.
+ *
+ * `party_invoices:<id>` مش بديل عنها: دي بتتكتب من الصفوف اللي اتحفظت على الجهاز بس، فبتفضل
+ * نافذة قصيرة من آخر الشغل — والكشف محتاج تاريخ الطرف كله.
+ */
+async function localInvoicesOfParty(partyId: string): Promise<Invoice[]> {
+  try {
+    const copy = await readOfflineEntry<Invoice[]>("invoices").catch(() => undefined);
+    if (!Array.isArray(copy)) return [];
+    return copy.filter((r) => r && String(r.party_id ?? "") === String(partyId));
+  } catch {
+    return [];
+  }
+}
 
 /**
  * السندات اللي على **نسخة الجهاز العامة** لطرف واحد — نفس اللي رصيد الكارت بيتحسب منها.
