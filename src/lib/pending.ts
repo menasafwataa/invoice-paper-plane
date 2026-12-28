@@ -567,8 +567,15 @@ export function applyPendingStock(
   appliedDocIds?: Set<string>,
 ): Product[] {
   const reversals = queuedDeleteMovements(writes, appliedDocIds);
+  /**
+   * **المستند المعلّم «اتطبّق على الرصيد» ما بيتعدّش تاني** (٢٨ ديسمبر ٢٠٢٦، قرار مينا: «الصح رقم
+   * المخزون»). `markQueuedStockApplied` بيعلّم الفاتورة في الطابور بعد ما الحفظ يكتب `products.qty`،
+   * وكانت بتتحسب هنا كمان — فالصنف ١٢٤ يطلع ١٬٩٥٤. نفس قاعدة `invoiceDeltas`.
+   */
   const movements = [
-    ...pending.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
+    ...pending
+      .filter((inv) => (inv.invoice as { stock_applied?: boolean } | null | undefined)?.stock_applied !== true)
+      .flatMap((inv) => invoiceStockMovements(inv.invoice, inv.invoice_items ?? [])),
     ...reversals,
   ];
   // تعديل فاتورة محفوظة: الفرق بس (القديم مقابل الجديد). الفاتورة الأصلية متضمّنة في `products.qty`
