@@ -213,20 +213,9 @@ export function paidOnInvoice(inv: {
    * الفواتير **الجديدة** بس: لما يكون `true`، المدفوع هو `paid_amount` بالحرف (حتى لو صفر)،
    * وغير كده القاعدة القديمة زي ما هي. القديم ما بيتغيّرش، والجديد بيتسجّل صح.
    */
-  /**
-   * **الرصيد من مبلغ، مش من علامة** (٢٨ ديسمبر ٢٠٢٦، الوالد: «احسب كل رصيد من total − paid_amount
-   * … علامة ما تقفش مكان مبلغ»). كان: `payment_recorded === true` ⇒ المدفوع هو `paid_amount`،
-   * وغير كده بيع نقدي ⇒ مدفوع بالكامل. القاعدتين دول بيقولوا الحقيقة عن **البيانات القديمة** بس،
-   * وأي مستند جديد بيتكتب بعلامة غلط كان بيغيّر رصيد طرف.
-   *
-   * القياس على ملف مينا (merged-final-v5، ١٠٬٨٣١ فاتورة): الفرق بين القاعدة القديمة و`total −
-   * paid_amount` = **صفر على كل طرف** (مفيش فاتورة نقدية واحدة مدفوعها صفر). يعني الحساب بقى
-   * أوضح، ومفيش رقم واحد في بياناته بيتغيّر.
-   */
-  void inv.invoice_type;
-  void inv.payment_recorded;
-  void inv.total;
-  return paid;
+  if (inv.payment_recorded === true) return paid;
+  if (inv.invoice_type !== "cash_sale") return paid;
+  return paid || Number(inv.total) || 0;
 }
 
 export function partyBalanceMap(invoices: Invoice[], payments: Payment[]): Map<string, number> {
