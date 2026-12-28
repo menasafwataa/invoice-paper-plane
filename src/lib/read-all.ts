@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { noteMirrorRead } from "./freeze-probe";
+import { traceNow, traceSince } from "./open-trace";
 import { storedUserId } from "./auth-session";
 import { invoiceItemsFromDocuments, lastUserId, readOfflineEntry } from "./offline-cache";
 import { readQueue } from "./offline-queue";
@@ -48,7 +49,18 @@ export async function currentUid(): Promise<string | undefined> {
 }
 
 async function savedRows<T>(key: string, user: string | undefined): Promise<T[]> {
+  /**
+   * **مين بيقرا القايمة دي وكام صف** (٢٨ ديسمبر ٢٠٢٦): التراس على `readSavedList` ما بيمسكش `readAll`
+   * (دي بتقرا `readOfflineEntry`)، والبوابة شافت ٥٤٬٢٨٧ كائن سطر لسه في الرام. السطر ده بيسجّل
+   * الاسم والصفوف والوقت ومين نادى — من غير `?trace=open` مفيش أي شغل.
+   */
+  const tRead = traceNow();
   const rows = await readOfflineEntry<unknown>(key, user ?? null).catch(() => undefined);
+  if (tRead) {
+    const n = Array.isArray(rows) ? rows.length : rows ? 1 : 0;
+    const frame = (new Error().stack ?? "").split("\n").slice(2, 4).join(" ← ").replace(/https?:\/\/[^ )]+\//g, "");
+    traceSince(`read:all:${key}`, tRead, `${n} صف · ${frame}`);
+  }
   if (Array.isArray(rows)) return rows as T[];
   return rows && typeof rows === "object" ? [rows as T] : [];
 }
