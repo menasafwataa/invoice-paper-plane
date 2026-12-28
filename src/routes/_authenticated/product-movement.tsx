@@ -243,6 +243,21 @@ function ProductMovementBody() {
         firstAfter: chain.rows.length ? Number(chain.rows[0]!.after) : null,
         lastAfter: chain.rows.length ? Number(chain.rows[chain.rows.length - 1]!.after) : null,
         broken: chain.broken,
+        moveSample: moves.slice(-6).map((m) => ({
+          date: m.date,
+          inQty: Number(m.inQty) || 0,
+          outQty: Number(m.outQty) || 0,
+          factor: Number(m.unitFactor) || 1,
+        })),
+        logSample: chain.rows
+          .filter((r) => r.kind === "log")
+          .slice(-6)
+          .map((r) => ({
+            kind: String(r.log.kind),
+            before: Number.isFinite(Number(r.log.qty_before)) ? Number(r.log.qty_before) : null,
+            after: Number.isFinite(Number(r.log.qty_after)) ? Number(r.log.qty_after) : null,
+            at: r.date,
+          })),
       });
     }, [selected.id, storedQty, chain, liveQty, all, totalIn, totalOut, openingRow, logRows.length, moves.length, loadingMoves]);
     const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);

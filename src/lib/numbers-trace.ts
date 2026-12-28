@@ -76,6 +76,10 @@ export interface MovementTrace {
   firstAfter: number | null;
   lastAfter: number | null;
   broken: boolean;
+  /** آخر الحركات اللي السلسلة مشيت عليها: تاريخ وأثر، عشان يتعرف أي مستند هو اللي مش راضي يقفل. */
+  moveSample?: Array<{ date: string; inQty: number; outQty: number; factor: number }>;
+  /** آخر صفوف السجل اللي السلسلة حسبتها. */
+  logSample?: Array<{ kind: string; before: number | null; after: number | null; at: string }>;
 }
 
 const MKEY = (userId: string) => `movement-trace-v1:${userId}`;

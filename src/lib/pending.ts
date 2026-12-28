@@ -996,7 +996,7 @@ export function useStockMovementsWithPending(productId: string): StockLog[] {
    */
   return useMemo(() => {
     const mine = (r: StockLog) => String((r as { product_id?: string | null }).product_id ?? "") === String(productId);
-    return applyQueuedStockMovements((data ?? []).filter(mine), writes).filter(mine);
+    return dedupeStockLog(applyQueuedStockMovements((data ?? []).filter(mine), writes).filter(mine));
   }, [data, writes, productId]);
 }
 
@@ -1093,6 +1093,47 @@ function pendingAsStockMovementsOf(writes: QueuedWrite[]): StockLog[] {
 /** One item's log: the lines the server has, plus the ones still on the device, newest first. */
 export function applyQueuedStockMovements(server: StockLog[], writes: QueuedWrite[]): StockLog[] {
   return [...pendingAsStockMovements(writes), ...server].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+}
+
+/**
+ * **السطر الواحد بيتعرض مرة واحدة** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة على 565b173b: «جرد ١١١ ← ١٠٠» و«جرد
+ * ١٠٠ ← ١٢٤» كل واحد ظاهر مرتين، والصنف عنده صف واحد في `stock_movements`).
+ *
+ * الصفوف بتيجي من مكانين مختلفين: صف القاعدة (اللي بيتسجل بـ`qty_before/qty_after` فاضيين) وصف
+ * الطابور (اللي فيه «قبل/بعد» محسوبين على الجهاز). نفس الجردة بتبقى في الاتنين، وبتتعرض مرتين
+ * وبتتحسب مرتين في السلسلة، فما تقفلش على الرصيد المخزّن.
+ *
+ * الترتيب: الأولوية لصف الطابور (اللي فيه الرقمين)، والصف اللي بلا «قبل/بعد» بيتشال لو فيه صف تاني
+ * لنفس الصنف في نفس الدقيقة تقريبًا — لأنه نفس الحركة من غير أرقام.
+ */
+export function dedupeStockLog(rows: StockLog[]): StockLog[] {
+  const at = (r: StockLog) => new Date(String(r.created_at ?? 0)).getTime();
+  const hasPair = (r: StockLog) => Number.isFinite(Number(r.qty_before)) && Number.isFinite(Number(r.qty_after));
+  const seenId = new Set<string>();
+  const seenPair = new Set<string>();
+  const out: StockLog[] = [];
+  for (const r of rows) {
+    const id = String((r as { id?: string; client_id?: string }).id ?? (r as { client_id?: string }).client_id ?? "");
+    if (id && seenId.has(id)) continue;
+    if (hasPair(r)) {
+      /**
+       * **مش بنفرّق بالنوع** (٢٨ ديسمبر ٢٠٢٦): نفس الجردة بتتكتب مرتين في الطابور — `stock_count`
+       * و`stock_movement` بنفس اللحظة وبنفس «قبل/بعد» (مقاس على ملفه: ١١١←١٠٠ و١٠٠←١٢٤ كل واحدة
+       * مرتين). النوع في المفتاح كان بيخلّي الاتنين يفضلوا.
+       */
+      const pair = `${Number(r.qty_before)}|${Number(r.qty_after)}|${Math.round(at(r) / 60000)}`;
+      if (seenPair.has(pair)) continue;
+      seenPair.add(pair);
+    }
+    if (id) seenId.add(id);
+    out.push(r);
+  }
+  // صف بلا «قبل/بعد» جنبه صف بنفس اللحظة تقريبًا: نفس الحركة، واللي فيه الأرقام هو اللي يفضل.
+  return out.filter((r) => {
+    if (hasPair(r)) return true;
+    const t = at(r);
+    return !out.some((o) => o !== r && hasPair(o) && String(o.kind) === String(r.kind) && Math.abs(at(o) - t) <= 120_000);
+  });
 }
 
 export function pendingAsWarehouses(writes: QueuedWrite[]): Warehouse[] {

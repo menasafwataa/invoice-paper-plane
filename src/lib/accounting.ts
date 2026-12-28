@@ -1505,6 +1505,22 @@ export function movementChain<
       rows.push({ kind: "log", date: appliedOf(l), log: l, after: running });
       continue;
     }
+    /**
+     * **الجرد بيمشي على الرصيد، مش بيتعلق** (٢٨ ديسمبر ٢٠٢٦): صف الجرد اللي جاي من الطابور بيقول
+     * «الرصيد بقى ١٢٤» — رقم مطلق مش فرق. لو مفيش صف سجل يبدأ من الرصيد الحالي، الجرد نفسه هو
+     * اللي بيمشي عليه، بدل ما السلسلة تتكسر والافتتاحي يطلع رقم مخترع.
+     */
+    const countAt = leftLog.findIndex((l) => String(l.kind) === "count" && Number.isFinite(Number(l.qty_after)));
+    if (countAt >= 0) {
+      const l = leftLog[countAt]!;
+      const beforeNextMove = !leftMoves.length || new Date(appliedOf(l)).getTime() <= new Date(leftMoves[0]!.date).getTime();
+      if (beforeNextMove) {
+        leftLog.splice(countAt, 1);
+        running = round(Number(l.qty_after));
+        rows.push({ kind: "log", date: appliedOf(l), log: l, after: running });
+        continue;
+      }
+    }
     if (leftMoves.length) {
       const m = leftMoves.shift()!;
       running = round(running + effect(m));
