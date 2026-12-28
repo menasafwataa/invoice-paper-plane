@@ -7,7 +7,8 @@ import { recordNumberChange, wasPrinted } from "./number-changes";
 
 /** A lost connection is the normal case offline, not a failure worth putting on the card. */
 import type { NewInvoice } from "./data";
-import { activeBranchId, activeCompanyId, cacheScope } from "./scope";
+import { activeCompanyId, cacheScope } from "./scope";
+import { resolveBranchId } from "./branch-stamp";
 import { withServerBranch } from "./branch-pin";
 import { invalidateListMarks } from "./list-completeness";
 import { lineTotalOf } from "./accounting";
@@ -528,6 +529,8 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
    */
   noteMirrorEvent({ name: "enqueue", reason: "items", after: items.length, detail: `total=${Number(invoice.total) || 0}` });
   assertLinesMatchSubtotal(invoice as { subtotal?: number | null; total?: number | null }, items);
+  // الفرع من كل أدلة الجهاز، مش من نطاق الجلسة لوحده.
+  const queuedBranch = resolveBranchId(readQueue(userId));
   const entry: QueuedInvoice = {
     // A key from the screen keeps the same save key for a retry that already reached the server.
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -539,7 +542,12 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
      */
     ...(!isLocalOnly() && mayPush() ? {} : { local: true }),
     createdAt: now,
-    ...(activeBranchId() ? { branchId: activeBranchId() as string } : {}),
+    /**
+     * **الفرع بنفس احتياطيات السندات** (٢٨ ديسمبر ٢٠٢٦): `activeBranchId()` لوحدها كانت بترجّع
+     * `null` على جهاز ضاع نطاقه، فالصف يتسجل بلا فرع (`pending.ts` بيكمّل `null`) والفاتورة
+     * تختفي من كل شاشة وتقرير بيفلتر بالفرع. نفس الترتيب اللي في `stampBranch`.
+     */
+    ...(queuedBranch ? { branchId: queuedBranch } : {}),
     // **الشركة مع الفاتورة**: فاتورة اتعملت في شركة «أ» أوفلاين واتتبعت بعد التبديل لـ«ب» كانت
     // تتكتب على «ب»، لأن السيرفر بياخد الشركة من الجلسة وقت الإرسال (١٨ ديسمبر ٢٠٢٦).
     ...(activeCompanyId() ? { companyId: activeCompanyId() as string } : {}),

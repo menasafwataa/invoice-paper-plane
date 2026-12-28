@@ -121,6 +121,25 @@ export function voucherCompanyId(): string {
   return activeCompanyId() ?? "device";
 }
 
+/** الفرع المحفوظ على الجهاز لصاحب ده — من غير ما يحتاج نطاق الجلسة. */
+export function storedBranchId(userId: string | null): string | null {
+  return readStored(userId)?.branch_id ?? null;
+}
+
+/**
+ * **الفرع بيتسترجع من مستندات الجهاز** (٢٨ ديسمبر ٢٠٢٦).
+ *
+ * لما السيرفر يرجّع الشركة بقايمة فروع فاضية والجهاز فرعه ضاع، الشاشات تقول «الفرع مش معروف»
+ * والأرقام تتحسب على كل الفروع. المستندات اللي الجهاز كتبها بنفسه شايلة الفرع، فهي الدليل —
+ * والدالة دي بتكتبه في نطاق الجهاز. ما بتمسحش فرعًا موجود، وما بتكتبش على السيرفر.
+ */
+export function rememberBranch(userId: string, branchId: string): boolean {
+  const stored = readStored(userId);
+  if (!stored || stored.branch_id || !branchId) return false;
+  writeStored(userId, { company_id: stored.company_id, branch_id: branchId });
+  return true;
+}
+
 /** The branch on screen right now. */
 export function activeBranchId(): string | null {
   return sessionUser ? (readStored(sessionUser)?.branch_id ?? null) : null;

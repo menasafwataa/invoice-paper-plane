@@ -54,6 +54,7 @@ import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refresh
 import { createSyncScheduler } from "@/lib/sync-scheduler";
 import { refreshLandedWrites } from "@/lib/sync-refresh";
 import { cacheScope, ensureScope } from "@/lib/scope";
+import { recoverBranchFromDevice } from "@/lib/branch-recover";
 import { enforceRoleScope, scopeWipePending, unsentOlderThanDeadline } from "@/lib/role-scope";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { HEAVY_QUIET_MS, scheduleWarmUp } from "@/lib/warmup";
@@ -196,6 +197,12 @@ export const Route = createFileRoute("/_authenticated")({
       if (!isLocalOnly()) {
         await withDeadline(ensureScope(user.id), 3000).catch(() => undefined);
       }
+      /**
+       * **الفرع الضايع بيتسترجع من مستندات الجهاز** (٢٨ ديسمبر ٢٠٢٦): بعد ما الشركة تتحدد، لو الجهاز
+       * مش عارف فرعه (والسيرفر ما سمّاش فروع) بناخده من مستندات الجهاز نفسه — عشان مينا ما يحتاجش
+       * يختار فرعه بإيده، والأرقام ما تتحسبش على كل الفروع.
+       */
+      await withDeadline(recoverBranchFromDevice(user.id), 1500).catch(() => undefined);
       // The cache is an optimisation: it must never be the reason a screen cannot open.
       // Which data the company is on now. A copy saved under a different epoch is data about a
       // company that no longer exists (an import replaced it, or it was wiped) and is thrown away.
