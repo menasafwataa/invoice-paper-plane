@@ -233,12 +233,59 @@ export function editSaveGate(input: {
   loaded: boolean;
   missingParty: boolean;
   missingItems: boolean;
+  /**
+   * **المستخدم قرر يعيد إدخال بنود فاتورة محفوظة من غير بنود** (٢٨ ديسمبر ٢٠٢٦). في ملف مينا ٣٧٥
+   * فاتورة كده، والحفظ عليها كان مقفول للأبد — يعني مفيش طريقة يصلّحها من البرنامج.
+   *
+   * ده **مش** تخفيف للقاعدة: القفل اتعمل عشان ما يتمسحش شغل موجود. والبنود هنا مش موجودة أصلًا،
+   * فمفيش حاجة تتمعس. الشرط إن المستخدم قالها صراحةً بعد ما شاف الأرقام (الإجمالي الحالي والمدفوع
+   * والمقترح من بنوده الجديدة)، مش إن الشاشة قررت عنه.
+   */
+  linesRebuilt?: boolean;
 }): { blocked: boolean; why: "loading" | "party" | "items" | null } {
   if (!input.editRequested) return { blocked: false, why: null };
   if (!input.loaded) return { blocked: true, why: "loading" };
   if (input.missingParty) return { blocked: true, why: "party" };
-  if (input.missingItems) return { blocked: true, why: "items" };
+  if (input.missingItems && !input.linesRebuilt) return { blocked: true, why: "items" };
   return { blocked: false, why: null };
+}
+
+/**
+ * **أرقام شاشة إعادة إدخال البنود** (٢٨ ديسمبر ٢٠٢٦): الإجمالي اللي على الفاتورة، والمدفوع اللي
+ * عليها، والإجمالي المقترح من البنود اللي بيكتبها، والفرق. مفيش رقم بيتغيّر قبل ما يدوس تأكيد.
+ */
+export function rebuildLinesSummary(input: {
+  currentTotal: number;
+  currentPaid: number;
+  proposedTotal: number;
+}): { currentTotal: number; currentPaid: number; proposedTotal: number; difference: number; remaining: number } {
+  const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+  const currentTotal = round2(input.currentTotal);
+  const currentPaid = round2(input.currentPaid);
+  const proposedTotal = round2(input.proposedTotal);
+  return {
+    currentTotal,
+    currentPaid,
+    proposedTotal,
+    difference: round2(proposedTotal - currentTotal),
+    remaining: round2(proposedTotal - currentPaid),
+  };
+}
+
+/**
+ * **المخزون عند إعادة إدخال بنود فاتورة قديمة** (٢٨ ديسمبر ٢٠٢٦): لو الحركة اتسجلت قبل كده على
+ * الفاتورة دي (`stock_applied`)، البنود الجديدة **ما بتحرّكش المخزون تاني** — وإلا الكمية تتحرك
+ * مرتين على نفس الفاتورة. الحالة العادية (فاتورة بلا حركة مسجّلة): البنود بتحرّك المخزون مرة واحدة،
+ * وده اللي بيتقال للمستخدم قبل ما يأكّد.
+ */
+export function rebuildStockEffect(input: {
+  stockApplied: boolean;
+  units: number;
+}): { movesStock: boolean; units: number; why: "applied-before" | "will-move" | "no-units" } {
+  const units = Math.round((Number(input.units) || 0) * 100) / 100;
+  if (input.stockApplied) return { movesStock: false, units, why: "applied-before" };
+  if (units === 0) return { movesStock: false, units, why: "no-units" };
+  return { movesStock: true, units, why: "will-move" };
 }
 
 /**

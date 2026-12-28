@@ -141,6 +141,8 @@ import {
   type PayKind,
   cashWithoutPartyRefusal,
   editSaveGate,
+  rebuildLinesSummary,
+  rebuildStockEffect,
 } from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
 import { createSaveGate } from "@/lib/save-gate";
@@ -4042,6 +4044,15 @@ function NewInvoice() {
         }
       }
       if (editing) {
+        /**
+         * **المخزون ما يتحركش مرتين** (٢٨ ديسمبر ٢٠٢٦): لو الفاتورة دي حركتها اتسجلت قبل كده
+         * (`stock_applied`)، والبنود بتتكتب دلوقتي لأول مرة، حركة البنود الجديدة **ما بتتطبقش** —
+         * وإلا الكمية تتحرك على نفس الفاتورة مرتين. القرار محسوب قبل التأكيد (`rebuildStockEffect`)
+         * ومكتوب للمستخدم على الشاشة.
+         */
+        if (linesRebuilt && !rebuildStock.movesStock) {
+          stockTrace("save:rebuild-stock-skip", { invoiceId: editing.id, why: rebuildStock.why });
+        } else
         // تعديل: الفرق بين الحالتين بس — الكمية القديمة متضمّنة في `products.qty` خلاص.
         applyInvoiceStockEdit(
           qc,
@@ -4460,11 +4471,29 @@ function NewInvoice() {
   const partyVisible = !!partyId || partyName.trim().length > 0 || !!editing?.party_name;
   const editMissingParty = !!edit && !!editing && !!editing.party_id && !partyVisible;
   const editMissingItems = linesUnknown || (!!edit && !!editing && (editing.invoice_items?.length ?? 0) > 0 && items.length === 0);
+  /**
+   * **إعادة إدخال بنود فاتورة محفوظة من غير بنود** (٢٨ ديسمبر ٢٠٢٦، البوابة: ٣٧٥ فاتورة في ملف مينا
+   * الحفظ عليها مقفول للأبد). الحفظ ما بيفتحش غير لما المستخدم يقول صراحةً إنه قرا الأرقام وأكّد —
+   * ومفيش أي رقم على الفاتورة بيتغيّر قبل التأكيد.
+   */
+  const [rebuildAsk, setRebuildAsk] = useState(false);
+  const [rebuildConfirmed, setRebuildConfirmed] = useState(false);
+  const rebuildSummary = rebuildLinesSummary({
+    currentTotal: Number(editing?.total) || 0,
+    currentPaid: Number(editing?.paid_amount) || 0,
+    proposedTotal: round2(items.reduce((sum, it) => sum + (Number(it.total) || 0), 0)),
+  });
+  const rebuildStock = rebuildStockEffect({
+    stockApplied: (editing as { stock_applied?: boolean | null } | null)?.stock_applied === true,
+    units: round2(items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0)),
+  });
+  const linesRebuilt = linesUnknown && rebuildConfirmed && items.length > 0;
   const editGate = editSaveGate({
     editRequested: !!edit,
     loaded: !!editing,
     missingParty: editMissingParty,
     missingItems: editMissingItems,
+    linesRebuilt,
   });
   const editIncomplete = editGate.blocked;
   const editIncompleteText = editGate.why === "loading"
@@ -4482,11 +4511,76 @@ function NewInvoice() {
           {t("لسه بنقرا الفاتورة — {why}. الحفظ مقفول لحد ما تكتمل، عشان ما يتمسحش أي بيانات.", { why: editIncompleteText })}
         </p>
       )}
-      {linesUnknown && (
-        <p className="mx-3 mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
-          {isPurchase
-            ? t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (المورد والتاريخ والخصم)، والبنود هتفضل زي ما هي.")
-            : t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (العميل والتاريخ والخصم)، والبنود هتفضل زي ما هي.")}
+      {linesUnknown && !rebuildConfirmed && (
+        <div className="mx-3 mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
+          <p>
+            {isPurchase
+              ? t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (المورد والتاريخ والخصم)، والبنود هتفضل زي ما هي.")
+              : t("بنود الفاتورة دي مش على الجهاز — التعديل ده بيحفظ الرأس بس (العميل والتاريخ والخصم)، والبنود هتفضل زي ما هي.")}
+          </p>
+          {!rebuildAsk ? (
+            <button
+              type="button"
+              className="mt-2 rounded-lg border border-warning/60 bg-card px-3 py-1.5 text-xs font-bold text-foreground"
+              onClick={() => setRebuildAsk(true)}
+            >
+              {t("أدخل بنود الفاتورة دي")}
+            </button>
+          ) : (
+            <div className="mt-2 rounded-lg bg-card p-2.5 text-foreground">
+              <p className="text-[11px] font-bold">{t("قبل ما تكتب: دي أرقام الفاتورة اللي محفوظة دلوقتي، واللي هتبقى عليه")}</p>
+              <div className="mt-1.5 grid grid-cols-2 gap-1 text-[11px]">
+                <span>{t("الإجمالي الحالي:")}</span>
+                <span className="font-bold"><Money value={rebuildSummary.currentTotal} settings={settings} /></span>
+                <span>{t("المدفوع الحالي:")}</span>
+                <span className="font-bold"><Money value={rebuildSummary.currentPaid} settings={settings} /></span>
+                <span>{t("الإجمالي من بنودك:")}</span>
+                <span className="font-bold"><Money value={rebuildSummary.proposedTotal} settings={settings} /></span>
+                <span>{t("الفرق:")}</span>
+                <span className="font-bold"><Money value={rebuildSummary.difference} settings={settings} /></span>
+                <span>{t("الباقي بعد بنودك:")}</span>
+                <span className="font-bold"><Money value={rebuildSummary.remaining} settings={settings} /></span>
+              </div>
+              <p className="mt-1.5 text-[11px]">
+                {rebuildStock.movesStock
+                  ? t("المخزون هيتحرك بالبنود دي مرة واحدة ({u} قطعة).", { u: String(rebuildStock.units) })
+                  : rebuildStock.why === "applied-before"
+                    ? t("المخزون مش هيتحرك تاني — حركة الفاتورة دي مسجّلة قبل كده.")
+                    : t("البنود اللي كتبتها مالهاش كميات — المخزون مش هيتحرك.")}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {t("رصيد الطرف بيتحسب من إجمالي الفاتورة ناقص المدفوع، فهيتغيّر بالفرق بس — مش هيتحسب مرتين.")}
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground disabled:opacity-50"
+                  disabled={items.length === 0}
+                  onClick={() => {
+                    setRebuildConfirmed(true);
+                    setRebuildAsk(false);
+                  }}
+                >
+                  {items.length === 0 ? t("اكتب البنود الأول") : t("أكد — البنود دي تتكتب على الفاتورة")}
+                </button>
+                <button
+                  type="button"
+                  className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold"
+                  onClick={() => setRebuildAsk(false)}
+                >
+                  {t("إلغاء")}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {linesRebuilt && (
+        <p className="mx-3 mt-2 rounded-xl border border-primary/40 bg-primary/10 p-2.5 text-xs font-semibold">
+          {t("هتتحفظ ببنودك: الإجمالي {n} بدل {o}. الحفظ مفتوح بعد تأكيدك.", {
+            n: String(rebuildSummary.proposedTotal),
+            o: String(rebuildSummary.currentTotal),
+          })}
         </p>
       )}
       <style>{`
