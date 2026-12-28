@@ -10,6 +10,7 @@ export type { ImportCapability, ImportReport } from "./bulk";
 export { migrateOnce } from "./migrate";
 export { mirrorEntry, mirrorRemove, entityOfEntry } from "./mirror";
 export { parityReport } from "./parity";
+export { readEntity, readEntityIds, readEntryFromStore, readDual } from "./read";
 export type { ParityRow } from "./parity";
 export type { MigrateReport } from "./migrate";
 export type { StoredRecord } from "./records";
