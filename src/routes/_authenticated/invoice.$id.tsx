@@ -8,7 +8,6 @@ import { toast } from "sonner";
 import { noteScreenCost } from "@/lib/screen-cost";
 import { mergeById } from "@/lib/party-merge";
 import { devicePartyIndexIo, partyInvoicesFromIndex } from "@/lib/party-index";
-import { storedUserId } from "@/lib/auth-session";
 import { traceEnabled } from "@/lib/order-done";
 import { FileDown, HandCoins, MessageCircle, Pencil, Printer, TrendingDown, Trash2 } from "lucide-react";
 import { invoicesQuery, invoiceQuery, liveInvoice, takeServedFromDevice, invoiceReturnsQuery, partiesQuery, partyInvoicesQuery, partyPaymentsQuery, paymentsQuery, productsQuery, settingsQuery } from "@/lib/data";
@@ -261,36 +260,18 @@ function InvoiceDetail() {
     ...invoiceQuery(id),
     ...(cachedInvoice ? { placeholderData: cachedInvoice } : {}),
   });
-  /**
-   * **السطور بتتقرا بمفتاح الفاتورة، عند الطلب** (٢٨ ديسمبر ٢٠٢٦ — المرحلة ١ قبل ما السطور تطلع من
-   * مستندات قايمة الفواتير).
-   *
-   * المستند الكامل للفاتورة محفوظ في مفتاحه `invoice:<id>`، وده اللي بيتقرا هنا. **الهيدريشن ما
-   * اتغيّرش**: لو القايمة جابت سطورها، هي اللي بتتعرض بالحرف زي الأول، والمفتاح بيتقرا بس لما
-   * القايمة تبقى رؤوس لوحدها — يعني الخطوة دي بتزوّد طريق قراءة، مش بتغيّر اللي بيتحمّل.
-   */
+  // **السطور بمفتاح الفاتورة، عند الطلب** (٢٨ ديسمبر ٢٠٢٦): المستند الكامل محفوظ في `invoice:<id>`.
+  // الهيدريشن ما اتغيّرش — لو القايمة جابت سطورها هي اللي بتتعرض، والمفتاح بيتقرا بس لما تبقى رؤوس.
   const [linesByKey, setLinesByKey] = useState<InvoiceItem[] | null>(null);
-  const [linesByKeyTried, setLinesByKeyTried] = useState(false);
   useEffect(() => {
-    const own = invoiceRead.data?.invoice_items?.length ?? 0;
-    if (own > 0) {
-      setLinesByKey(null);
-      setLinesByKeyTried(false);
-      return;
-    }
+    if ((invoiceRead.data?.invoice_items?.length ?? 0) > 0) return setLinesByKey(null);
     let alive = true;
     void (async () => {
-      try {
-        const uid = storedUserId();
-        if (!uid) return;
-        const doc = await readOfflineEntry<Invoice>(`invoice:${id}`, uid);
-        const rows = Array.isArray(doc?.invoice_items) ? (doc.invoice_items as InvoiceItem[]) : [];
-        if (alive && rows.length) setLinesByKey(rows);
-      } catch {
-        /* مفيش نسخة بالمفتاح: الشاشة بتكمّل باللي في إيدها زي الأول */
-      } finally {
-        if (alive) setLinesByKeyTried(true);
-      }
+      const uid = storedUserId();
+      if (!uid) return;
+      const doc = await readOfflineEntry<Invoice>(`invoice:${id}`, uid).catch(() => null);
+      const rows = Array.isArray(doc?.invoice_items) ? (doc.invoice_items as InvoiceItem[]) : [];
+      if (alive && rows.length) setLinesByKey(rows);
     })();
     return () => {
       alive = false;
