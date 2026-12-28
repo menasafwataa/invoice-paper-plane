@@ -33,7 +33,7 @@ import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { applyImportedLinesOnce } from "@/lib/imported-lines";
 import { numberExistingReceipts } from "@/lib/doc-numbers";
-import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, invoiceItemsQuery, reconcileListMarks } from "@/lib/data";
+import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, reconcileListMarks } from "@/lib/data";
 import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
@@ -740,15 +740,19 @@ function AppLayout() {
     resumeCostBackfillIfPending(qc);
   }, [qc]);
 
-  // Every invoice line on the device, so a backup taken in the street holds the whole paper and
-  // not just the invoice headers. Runs once per session, quietly, a few seconds after the app is
-  // usable; it is a big list and nothing waits on it.
-  useEffect(() => {
-    if (!navigator.onLine) return;
-    // **طابور واحد مش مؤقّتات متفرّقة** (٢٧ ديسمبر ٢٠٢٦): الخطوة بتاخد دورها في وقت فراغ، والطابور
-    // بيمنع التنزيل وهو بيتنقل (`HEAVY_QUIET_MS`) بدل ما كل شاشة تكرّر الشرط.
-    enqueueStartupStep({ name: "بنود الفواتير", run: () => qc.ensureQueryData(invoiceItemsQuery()) });
-  }, [qc]);
+  /**
+   * **بنود الفواتير ما بتتحمّلش مع الفتح** (٢٨ ديسمبر ٢٠٢٦، قياس الذاكرة: ١٠٧٬٦٢٨ كائن سطر =
+   * ٣٦٫٢٤ ميجا + ١٫١٤ مليون نص على الرئيسية).
+   *
+   * كان فيه هنا خطوة بتقرا **كل** سطور الفواتير في كاش الاستعلامات مع كل فتح، على كل شاشة،
+   * وسببها المكتوب: «عشان النسخة الاحتياطية اللي بتتعمل في الشارع تحمل الورق كله». النسخة
+   * الاحتياطية مابتعتمدش على الخطوة دي: بتبني من التخزين (`readOfflineEntry("invoice_items")`،
+   * `readLinesMirror`، `savedRowsRaw`)، والبنود بتتنزّل مرة واحدة وتكمّل من حيث وقفت بالعلامة
+   * `items-coverage` في `backup.ts`. يعني الخطوة كانت بتشتري ٣٦ ميجا في الرام مقابل لا حاجة.
+   *
+   * اللي محتاج البنود بيطلبها بنفسه: شاشة الفاتورة، التقارير التفصيلية، النسخة الاحتياطية.
+   */
+  // (لو التحميل رجع يوم، يرجع بقياس ذاكرة قبله وبعده في نفس الشوط.)
 
   /**
    * **بنود الفواتير المستوردة: تعبئة مرة واحدة، بعد ما الشاشة ترسم** (٢٤ ديسمبر ٢٠٢٦).
