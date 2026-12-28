@@ -115,6 +115,7 @@ import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { matchParties, nearPartyMatches, partyIndex, normalizeArabicName } from "@/lib/party-search";
 import { isNotLoaded, lastUserId, readOfflineEntry, writeOfflineEntry, writeOfflineEntryVerified } from "@/lib/offline-cache";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
+import { LOCAL_WRITE_MS, markSaveInFlight, settleLocalWrite, settleSave, withDeadlineValue } from "@/lib/save-deadline";
 import { isNetworkFailure, userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
 import {
@@ -3444,6 +3445,8 @@ function NewInvoice() {
       }
     }
     setSaving(true);
+    // **الحفظ شغال** (٣٠ ديسمبر ٢٠٢٦): تعمير البنود في الخلفية بيستنى لحد ما يخلص بدل ما يزاحمه.
+    markSaveInFlight(true);
     try {
       if (isQuote) {
         const quoteOutcome = await writeOrQueue({
@@ -3493,7 +3496,8 @@ function NewInvoice() {
        * والتكلفة ما بتتسجلش. دلوقتي الحفظ بيربطه بصنف موجود بنفس الاسم أو بيعمل له كارت.
        */
       mark("before-lines");
-      const linkedItems = await linkFreeLinesToProducts(saveItems).catch(() => saveItems);
+      // **سقف**: ربط البنود الحرة بيقرا الأصناف من الجهاز؛ لو عدّى الوقت البنود بتتحفظ زي ما هي.
+      const linkedItems = await withDeadlineValue(linkFreeLinesToProducts(saveItems).catch(() => saveItems), LOCAL_WRITE_MS, saveItems);
       mark("link-lines");
       /**
        * **إجمالي السطر بيتحسب تاني عند الحفظ — كل سطر** (٢٨ ديسمبر ٢٠٢٦، مقاس البوابة: بند
@@ -3696,12 +3700,22 @@ function NewInvoice() {
        * **بلوك الحساب بيتحسب ويتخزن على الفاتورة** (٢٨ ديسمبر ٢٠٢٦): بيتحسب هنا، قبل أي كتابة،
        * فيروح مع الطابور والصف اللي بيتكتب على الجهاز والسيرفر بنفس اللحظة.
        */
-      const balanceBlock = await saveTimeBlock({
-        ...(payload as unknown as Invoice),
-        id: editing?.id ?? saveKey.current,
-        created_at:
-          (payload as { created_at?: string }).created_at ?? editing?.created_at ?? new Date().toISOString(),
-      } as Invoice);
+      /**
+       * **سقف على بلوك الحساب** (٣٠ ديسمبر ٢٠٢٦): `saveTimeBlock` بيقرا فواتير وسندات الطرف من
+       * الجهاز على مسار الحفظ. البلوك اختياري (`if (balanceBlock)` بعديه)، فلو ما خلصش في الوقت
+       * الفاتورة بتتحفظ زي ٤١٨ بالحرف — بدون بلوك، مش برقم غلط، والزرار ما يعلّقش.
+       */
+      const balanceBlock = await withDeadlineValue(
+        saveTimeBlock({
+          ...(payload as unknown as Invoice),
+          id: editing?.id ?? saveKey.current,
+          created_at:
+            (payload as { created_at?: string }).created_at ?? editing?.created_at ?? new Date().toISOString(),
+        } as Invoice),
+        1_500,
+        null,
+      );
+      mark("balance-block");
       if (balanceBlock) Object.assign(payload, { balance_block: balanceBlock });
       /**
        * **اللي بيتحفظ فعلًا، في الترايس** (٢٥ ديسمبر ٢٠٢٦، مينا: «دي فلوس ناس»): الشاشة والورقة
@@ -3953,7 +3967,14 @@ function NewInvoice() {
           orderTrace("save:queue", { chars: queueSizeChars(queuedUid) });
           let appliedQueued = true;
           if (isLocalOnly()) {
-            appliedQueued = await applyQueuedLocally(queuedUid, parked.localId);
+            /**
+             * **الكتابة المحلية بسقف** (٣٠ ديسمبر ٢٠٢٦): الصف **ما بيتمسحش من الطابور غير بعد
+             * تأكيد الكتابة**، فالكتابة اللي عدّت السقف بتكمّل في الخلفية ومفيش مستند بيضيع.
+             */
+            const localOutcome = await settleLocalWrite(applyQueuedLocally(queuedUid, parked.localId));
+            appliedQueued = localOutcome !== "failed";
+            mark(`local-write:${localOutcome}`);
+            if (localOutcome === "timeout") stockTrace("save:local-timeout", { localId: parked.localId });
             if (!appliedQueued) noteMissingDeviceCopy(queuedUid, parked.localId);
             mark("local-apply");
           }
@@ -4062,18 +4083,28 @@ function NewInvoice() {
           anchor,
           before,
         });
-        for (const change of changes) {
-          try {
-            const rows = (await qc.ensureQueryData(partyInvoicesQuery(change.partyId)).catch(() => null)) ?? [];
-            const updated = chainAdjusted(rows, change);
-            await writeChainAtomically(
-              updated.map((row) => ({ before: rows.find((r) => r.id === row.id) as Invoice, after: row })),
-              (row) => rememberLocalInvoice(chainUid, row),
-            );
-          } catch {
-            toast.error(t("الفاتورة اتحفظت — الحساب السابق لفاتورة بعدها مش اتظبط"));
-            break;
+        /**
+         * **سلسلة الحساب بسقف** (٣٠ ديسمبر ٢٠٢٦): كل فاتورة بعد الفاتورة دي بتتقري من الجهاز وتتكتب
+         * من جديد. طرف عنده مئات الفواتير = مئات الرحلات على القاعدة على مسار الحفظ، ومالهاش سقف.
+         * لو عدّت ١٫٥ ثانية بنكمّل: الفاتورة اتحفظت، واللي فاضل بيتقال للمستخدم بصراحة.
+         */
+        const runChain = async () => {
+          for (const change of changes) {
+            try {
+              const rows = (await qc.ensureQueryData(partyInvoicesQuery(change.partyId)).catch(() => null)) ?? [];
+              const updated = chainAdjusted(rows, change);
+              await writeChainAtomically(
+                updated.map((row) => ({ before: rows.find((r) => r.id === row.id) as Invoice, after: row })),
+                (row) => rememberLocalInvoice(chainUid, row),
+              );
+            } catch {
+              toast.error(t("الفاتورة اتحفظت — الحساب السابق لفاتورة بعدها مش اتظبط"));
+              return;
+            }
           }
+        };
+        if (!(await settleSave(runChain(), 1_500))) {
+          toast.error(t("الفاتورة اتحفظت — الحساب السابق لفاتورة بعدها مش اتظبط"));
         }
         // الرصيد المخزّن على الطرف: القيمة الحقيقية بعد الفاتورة لصاحبها، والفرق للطرف التاني لو
         // التعديل نقله من عميل لعميل تاني.
@@ -4479,6 +4510,7 @@ function NewInvoice() {
       else toast.error(t("تعذر حفظ الفاتورة. تأكد من الاتصال وحاول مرة أخرى."));
       if (!queued && e instanceof Error && e.message) console.warn(e.message);
     } finally {
+      markSaveInFlight(false);
       setSaving(false);
     }
   };

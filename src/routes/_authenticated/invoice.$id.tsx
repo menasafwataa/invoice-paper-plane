@@ -968,14 +968,27 @@ function InvoiceDetail() {
     const partyPayments = paperPaymentsFor(partyPaymentsRead.data, payments, companyPaymentsOnDevice);
     if (ready && (invoice.party_id || invoice.party_name?.trim())) {
       let inv = invoice;
-      let invs = partyInvoices;
+      // `null` = مش مقروءة (مش «مفيش حركات») — `paperAccountFor` بتفهمها.
+      let invs: Invoice[] | null = partyInvoices;
       if (!invoice.party_id) {
         // Saved with a typed name and no id: only an exact, single match on the device is used.
         const nm = invoice.party_name!.trim().toLowerCase();
         const hits = (purchaseSide ? suppliers : customers).filter((x) => x.name.trim().toLowerCase() === nm);
         if (hits.length === 1) {
           inv = { ...invoice, party_id: hits[0]!.id };
-          invs = (qc.getQueryData(partyInvoicesQuery(hits[0]!.id).queryKey) as Invoice[] | undefined) ?? [];
+          /**
+           * **قايمة فاضية ≠ مفيش حركات** (٣٠ ديسمبر ٢٠٢٦): `?? []` هنا كانت تطبع «الحساب السابق» من
+           * قايمة مش مقروءة، فيطلع صفر أو رقم ناقص على الورق. نفس قاعدة السندات فوق: مش مقروء =
+           * `null` والورق يقول «لسه بيتحسب»، مش رقم غلط. والمصدر: الكاش، وإلا مستندات الجهاز.
+           */
+          const matchedId = String(hits[0]!.id);
+          const cachedParty = qc.getQueryData<Invoice[]>(partyInvoicesQuery(matchedId).queryKey);
+          const deviceRows = device ? deviceAllInvoices.data : undefined;
+          invs =
+            cachedParty ??
+            (deviceRows
+              ? deviceRows.filter((r) => String((r as { party_id?: string | null })?.party_id ?? "") === matchedId)
+              : null);
         }
       }
       if (inv.party_id) {

@@ -24,6 +24,58 @@ export function saveFailureReason(e: unknown): string {
   return msg.trim().slice(0, 120) || "سبب غير معروف";
 }
 
+/**
+ * **الحفظ المحلي بسقف أقصر** (٣٠ ديسمبر ٢٠٢٦، مينا: «شاشة حفظ واقفة على جارٍ الحفظ»).
+ *
+ * `applyQueuedLocally` بتقرا الصف، بتكتبه، بتقرا للتأكيد، وبتكتب الفهرس — أربع رحلات على IndexedDB
+ * مالهاش سقف. لو القاعدة مشغولة (تعمير بنود ٢٤ ميجا مثلًا) الزرار يفضل بيلف. ٨٠٠ مللي كفاية
+ * للكتابة العادية، واللي بعدها بيكمّل في الخلفية.
+ */
+export const LOCAL_WRITE_MS = 800;
+
+/**
+ * **الحفظ شغال دلوقتي** — علم واحد للعمليات اللي في الخلفية (تعمير البنود) عشان ما تزاحمش حفظ
+ * المستخدم على القاعدة. مش بيمنع أي حاجة، بس بيأجّل.
+ */
+let savingNow = false;
+export function markSaveInFlight(on: boolean): void {
+  savingNow = on;
+}
+export function saveInFlight(): boolean {
+  return savingNow;
+}
+
+/** بيستنى الوعد بسقف وبيرجّع نتيجته، أو `fallback` لو عدّى السقف (الوعد بيكمّل في الخلفية). */
+export async function withDeadlineValue<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const capped = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+  });
+  const out = await Promise.race([work.catch(() => fallback), capped]);
+  if (timer) clearTimeout(timer);
+  void work.catch((e: unknown) => {
+    if (typeof console !== "undefined") console.warn("save path: background step failed", e);
+  });
+  return out;
+}
+
+/**
+ * **نتيجة الكتابة المحلية: خلصت · فشلت · عدّت السقف.**
+ *
+ * «عدّت السقف» مش فشل: الصف بيفضل في الطابور لحد ما الكتابة تتأكد، والكتابة نفسها بتكمّل. اللي
+ * بيتغيّر إن الشاشة ما تستناهاش.
+ */
+export async function settleLocalWrite(work: Promise<boolean>, ms: number = LOCAL_WRITE_MS): Promise<"done" | "failed" | "timeout"> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const capped = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), ms);
+  });
+  const settled = work.then((ok) => (ok ? "done" : "failed") as "done" | "failed").catch(() => "failed" as const);
+  const out = await Promise.race([settled, capped]);
+  if (timer) clearTimeout(timer);
+  return out;
+}
+
 export async function settleSave(work: Promise<unknown>, ms: number = SAVE_DEADLINE_MS): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   const capped = new Promise<false>((resolve) => {

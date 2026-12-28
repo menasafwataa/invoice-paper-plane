@@ -1,4 +1,6 @@
 import { readOfflineEntry, writeOfflineEntry } from "./offline-cache";
+import { saveInFlight } from "./save-deadline";
+import { yieldToUi } from "./sync-scheduler";
 import { storedUserId } from "./auth-session";
 import type { Invoice, InvoiceItem } from "./types";
 
@@ -94,6 +96,14 @@ export async function applyImportedLinesOnce(): Promise<FillReport | null> {
   } catch {
     return null;
   }
+  /**
+   * **التعمير ما يزاحمش حفظ المستخدم** (٣٠ ديسمبر ٢٠٢٦، مينا: «شاشة حفظ واقفة» + «تجميد أثناء
+   * التنقل»). التعمير بيكتب صف واحد فيه البنود كلها (٢٤ ميجا على بيانات مينا)، ولو اشتغل في نفس
+   * لحظة حفظ فاتورة، الحفظ بيستنى القاعدة. بنستنى الحفظ يخلص (بحد أقصى ١٠ ثواني) وبعدين نكمّل.
+   */
+  for (let waited = 0; waited < 40 && saveInFlight(); waited += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
   const rows = await readBundle();
   if (!rows || rows.length === 0) return null;
   const invoices = (await readOfflineEntry<Invoice[]>("invoices", uid)) ?? [];
@@ -104,10 +114,21 @@ export async function applyImportedLinesOnce(): Promise<FillReport | null> {
   const { ok, skipped } = validateBundle(pending, invoices);
   let added = 0;
   const merged: InvoiceItem[] = [...(Array.isArray(existing) ? existing : [])];
+  /**
+   * **الدمج على دفعات** (٣٠ ديسمبر ٢٠٢٦): ٥٤ ألف بند كانت بتتمر كلها في مهمة واحدة على الـmain
+   * thread قبل الكتابة، فالواجهة متجمدة. كل ٢٠٠٠ صف بنسلّم الشاشة (`yieldToUi`) وبعدين نكمّل.
+   * (الكتابة نفسها صف واحد في المخزن — تقسيمها معناه تغيير شكل التخزين على بيانات مينا، وممنوع.)
+   */
+  let sinceYield = 0;
   for (const list of ok.values()) {
     for (const r of list) {
       merged.push(r);
       added += 1;
+      sinceYield += 1;
+      if (sinceYield >= 2000) {
+        sinceYield = 0;
+        await yieldToUi();
+      }
     }
   }
   if (added > 0) {
@@ -117,8 +138,13 @@ export async function applyImportedLinesOnce(): Promise<FillReport | null> {
       queryKey: ["invoice_items"],
     } as never);
   }
-  // الفواتير اللي فشلت في التحقق بتفضل بلا بنود، والعلامة بتتقفل بس لما كل حاجة عدّت.
-  const done = skipped.length === 0;
+  /**
+   * **العلامة بتتقفل لما ميبقاش فيه حاجة تتضاف** (٣٠ ديسمبر ٢٠٢٦): كانت بتتقفل بس لو مفيش ولا فاتورة
+   * اتخطّت — وفاتورة واحدة «مش على الجهاز» كانت بتخلي التعمير يقرا الملف (١٤٫٨ ميجا) ويفكّه من جديد
+   * على كل فتحة، كل مرة، للأبد. لو `added` صفر يبقى مفيش جديد يتكتب، والشغل خلص.
+   * الفواتير اللي فشلت في التحقق بتفضل بلا بنود زي ما هي — الحارس في `validateBundle` ما اتغيّرش.
+   */
+  const done = skipped.length === 0 || added === 0;
   if (done) {
     try {
       localStorage.setItem(DONE_KEY(uid), JSON.stringify({ at: Date.now(), rows: added }));
