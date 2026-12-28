@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { buildPlan, type PlanContext } from './plan';
 import { parseBackup } from './parse';
-import { agingBuckets, partyBalance } from '../accounting';
+import { agingBuckets } from '../accounting';
+import { partyBalance } from '../party-balance-reference';
 import type { Invoice, Payment } from '../types';
 
 // Acceptance check for the التحصيلات screen against the old app, on the real backup.

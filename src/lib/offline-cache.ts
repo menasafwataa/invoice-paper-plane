@@ -1533,6 +1533,17 @@ async function currentSnapshot(userId: string): Promise<OfflineSnapshot> {
 
 const EPOCH_KEY = (userId: string) => `${VERSION}:epoch:${userId}`;
 
+/**
+ * **الختم في الوضع المحلي ثابت، مش `null`** (٢٨ ديسمبر ٢٠٢٦، مينا: فاتورة محفوظة على الجهاز بتفتح
+ * أونلاين وبتقول «محتاجة نت» أوفلاين).
+ *
+ * في الوضع المحلي مفيش سيرفر يجيب منه نسخة بيانات، فالكود كان بيسيب الختم `null`. و`linesScopeKey`
+ * بترجّع `null` لما الختم مش موجود، و`readLinesMirror` بترجّع `undefined` على طول — يعني **ميرور
+ * البنود مستحيل يتقري ولا يتكتب في الوضع المحلي**، وأي فاتورة من غير مفتاح `invoice:<id>` بتقول
+ * «مش متحمّلة على الموبايل» للأبد. الختم الثابت ده بيعرّف النطاق من غير ما يدّعي إنه جه من سيرفر.
+ */
+export const LOCAL_DATA_EPOCH = "local";
+
 /** Storage key of the epoch stamp. Exported for tests. */
 export const offlineEpochStorageKey = (userId: string) => EPOCH_KEY(userId);
 
@@ -1568,6 +1579,11 @@ function stampEpoch(userId: string, epoch: string | null): void {
  * how a zero balance came back as a credit of 39,765.
  */
 export function copyIsFromAnotherEpoch(userId: string, epoch: string | null): boolean {
+  /**
+   * **الوضع المحلي: مفيش نسخة بيانات على سيرفر تختلف عن اللي على الجهاز** (٢٨ ديسمبر ٢٠٢٦). في
+   * الوضع ده الجهاز هو الحقيقة، فأي مقارنة بختم ما ينفعش ترمي نسخته ولا تعلّمها «من شركة تانية».
+   */
+  if (isLocalOnly()) return false;
   // No epoch read this start (no connection): there is nothing to compare against, so the copy is
   // kept and shown as a copy, exactly as before.
   if (!epoch) return false;

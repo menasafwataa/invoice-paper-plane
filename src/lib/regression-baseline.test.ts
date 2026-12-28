@@ -10,18 +10,8 @@ import { describe, expect, it } from "vitest";
  * القاعدة: لو تست هنا فشل بعد إصلاح، **السلوك القديم هو الصح** إلا لو التغيير مقصود
  * ومكتوب — ساعتها يتحدّث التست مع سبب، مش يتمسح.
  */
-import {
-  lineTotalOf,
-  invoiceDiscountOf,
-  partyBalance,
-  statementRows,
-  stockSign,
-  voucherEffect,
-  returnAccountEffect,
-  remainingOf,
-  partyBalanceMap,
-  balanceFromMap,
-} from "./accounting";
+import { lineTotalOf, invoiceDiscountOf, statementRows, stockSign, voucherEffect, returnAccountEffect, remainingOf, partyBalanceMap, balanceFromMap } from './accounting';
+import { partyBalance } from './party-balance-reference';
 
 type Inv = Parameters<typeof partyBalance>[2][number];
 type Pay = Parameters<typeof partyBalance>[3][number];

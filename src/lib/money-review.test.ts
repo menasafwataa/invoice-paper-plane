@@ -9,7 +9,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { partyBalance, statementRows, directionOf, documentProfit, buildReport, invoiceBalance } from "./accounting";
+import { statementRows, directionOf, documentProfit, buildReport, invoiceBalance } from './accounting';
+import { partyBalance } from './party-balance-reference';
 import { taxCharge, taxAmount, rateOfTaxLine } from "./tax";
 import { seedReturnLines } from "./return-lines";
 import { lastSupplierPurchasePrices } from "./purchase-price";

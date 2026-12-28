@@ -18,7 +18,14 @@ import type { Invoice, InvoiceItem } from "./types";
  */
 
 const DONE_KEY = (uid: string) => `imported-lines:v1:${uid}`;
-const BUNDLE_URL = "/imported-lines.json.gz";
+/**
+ * **الملف المضغوط أو الخام، أيهما موجود** (٢٨ ديسمبر ٢٠٢٦). في الريبو الملف `imported-lines.json.gz`
+ * (١٬٠٦٠٬٩١٥ بايت، gzip حقيقي)، لكن الـAPK اللي اتبنى (`1.9.415`) جوّاه
+ * `assets/public/imported-lines.json` **من غير ضغط** (١٤٬٨٣٠٬٠٥٧ بايت) ومفيش نسخة `.gz`. الكود كان
+ * بيطلب `.gz` بس، و`catch` بيرجّع `null` بهدوء — يعني ٩٬٠٠٠ فاتورة مستوردة بتفضل بلا بنود من غير أي
+ * رسالة. القارئ بقى يجرّب الاسمين، ويكشف الضغط من أول بايتين (1f 8b) بدل ما يفترضه من الاسم.
+ */
+const BUNDLE_URLS = ["/imported-lines.json.gz", "/imported-lines.json"] as const;
 
 export interface FillReport {
   /** صفوف اتكتبت في هذا التشغيل. */
@@ -55,16 +62,23 @@ export function validateBundle(rows: InvoiceItem[], invoices: Invoice[]): { ok: 
 }
 
 async function readBundle(): Promise<InvoiceItem[] | null> {
-  try {
-    const res = await fetch(BUNDLE_URL, { cache: "force-cache" });
-    if (!res.ok || !res.body) return null;
-    const stream = res.body.pipeThrough(new DecompressionStream("gzip"));
-    const text = await new Response(stream).text();
-    const parsed = JSON.parse(text) as unknown;
-    return Array.isArray(parsed) ? (parsed as InvoiceItem[]) : null;
-  } catch {
-    return null;
+  for (const url of BUNDLE_URLS) {
+    try {
+      const res = await fetch(url, { cache: "force-cache" });
+      if (!res.ok) continue;
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.length === 0) continue;
+      const gzipped = bytes.length > 2 && bytes[0] === 0x1f && bytes[1] === 0x8b;
+      const text = gzipped
+        ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
+        : new TextDecoder().decode(bytes);
+      const parsed = JSON.parse(text) as unknown;
+      if (Array.isArray(parsed)) return parsed as InvoiceItem[];
+    } catch {
+      // الاسم ده مش موجود أو مش مقروء: بنجرّب اللي بعده، وآخر الدايرة بيرجّع null.
+    }
   }
+  return null;
 }
 
 /**

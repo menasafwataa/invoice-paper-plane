@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { invoiceBalance, partyBalance } from "./accounting";
+import { invoiceBalance } from './accounting';
+import { partyBalance } from './party-balance-reference';
 import { accountLines } from "./share";
 import type { Invoice } from "./types";
 
