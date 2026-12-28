@@ -3806,7 +3806,8 @@ function NewInvoice() {
            * والشاشة كانت بتقول «اتحفظت». الشارة على الفاتورة بتخلّي ده يبان في القايمة.
            */
           const appliedOffline = !isLocalOnly() || (await applyQueuedLocally(uid, parked.localId));
-          if (!appliedOffline) noteMissingDeviceCopy(uid, inv.id);
+          // الصف في القايمة معرّفه `localId` (`pending.ts:102`)، مش معرّف السيرفر اللي لسه مش موجود.
+          if (!appliedOffline) noteMissingDeviceCopy(uid, parked.localId);
           /**
            * **الكمية بتتحرك هنا كمان — ده المسار اللي بيحصل فعلًا في الوضع المحلي**
            * (٢٨ ديسمبر ٢٠٢٦، بوابة: السجل مش موجود خالص، والسبب إن الفاتورة الجديدة بتاخد مسار
@@ -3872,7 +3873,7 @@ function NewInvoice() {
           let appliedQueued = true;
           if (isLocalOnly()) {
             appliedQueued = await applyQueuedLocally(queuedUid, parked.localId);
-            if (!appliedQueued) noteMissingDeviceCopy(queuedUid, inv.id);
+            if (!appliedQueued) noteMissingDeviceCopy(queuedUid, parked.localId);
             mark("local-apply");
           }
           /**
