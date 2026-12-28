@@ -3577,7 +3577,7 @@ async function deviceLinesForInvoice(uid: string, id: string): Promise<InvoiceIt
  * The invoice as this phone knows it: an invoice it made and has not sent yet, an edit it has not
  * sent yet laid over the copy it saved, or the saved copy. Undefined when the phone has none.
  */
-async function deviceInvoice(id: string): Promise<Invoice | undefined> {
+async function deviceInvoice(id: string, opts: { mirror?: boolean } = {}): Promise<Invoice | undefined> {
   const uid = await currentUserId();
   /**
    * **القراءة بنفس النطاق اللي الكتابة بتكتب بيه** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: `/invoice/<id>`
@@ -3586,10 +3586,17 @@ async function deviceInvoice(id: string): Promise<Invoice | undefined> {
    * `rememberLocalInvoice` بتكتب `invoice:<id>` **بمعرّف المستخدم**، والقراءة هنا كانت من غير
    * معرّف — يعني نطاق تاني. بنقرا بالنطاق الصح، وبنرجع للنطاق القديم لو مفيش معرّف.
    */
-  let saved =
+  /**
+   * **الميرور آخر حاجة، مش تالت حاجة** (٢٨ ديسمبر ٢٠٢٦، مينا: «دي اخر فاتوره لسه انا اعملها دلوقتي» واقفة
+   * على «بتتقرا من الجهاز»). فاتورة اتحفظت للتوّ ونسختها لسه ما نزلتش: المفتاح مش موجود ⇒ الكود كان
+   * بيروح فورًا على الميرور، اللي بقى يتقري في الوضع المحلي من ١.٩.٤١٦ — قراءة نص ١٤ ميجا و`JSON.parse`
+   * على الخيط الرئيسي. والمهلة ما بتنفعش: `withDeadline` بترجع بس لما الـJS يسيب، والـparse ماسك.
+   * فالسقف الحقيقي هو الترتيب: المفتاح، وبعده القايمة/الطابور (رخيصة)، والميرور آخر واحد.
+   */
+  const fast =
     (uid ? await readOfflineEntry<Invoice>(`invoice:${id}`, uid).catch(() => undefined) : undefined) ??
-    (await readOfflineEntry<Invoice>(`invoice:${id}`)) ??
-    (await invoiceFromLinesMirror(id));
+    (await readOfflineEntry<Invoice>(`invoice:${id}`));
+  let saved = fast ?? (opts.mirror === false ? undefined : await invoiceFromLinesMirror(id));
   /**
    * **صف المستند بلا بنود ما يحجبش البنود اللي على الجهاز** (٢٧ ديسمبر ٢٠٢٦، سكرين شوت مينا: بانر
    * «بنود الفاتورة مش على الجهاز» على فاتورة أصنافها متخزنة على نفس التليفون).
@@ -3659,7 +3666,6 @@ export const invoiceQuery = (id: string) =>
       // The device answers first, always. A saved copy is what the person opened to see: putting a
       // network attempt in front of it makes even an invoice made a minute ago wait out the
       // timeout before it draws. Only an invoice the phone does not hold waits on the network.
-      const onDevice = (): Promise<Invoice | undefined> => deviceInvoice(id);
       // Which of the two truths to tell: the saved window does not reach this invoice, or nothing
       // at all was downloaded on this phone.
       const notHere = async (): Promise<InvoiceOfflineError> =>
@@ -3671,7 +3677,7 @@ export const invoiceQuery = (id: string) =>
        * (فاتورة اتكتبت للتوّ ونسختها لسه ما نزلتش) الكود كان بيروح لمرآة البنود **كلها** — ١٤ ميجا.
        * اللي عدّى الثانية، الشاشة بتكمّل بالكاش أو بالسيرفر بدل ما تعلّق.
        */
-      const saved = await withDeadline(onDevice(), 1_000);
+      const saved = await withDeadline(deviceInvoice(id, { mirror: false }), 1_000);
       if (saved) {
         servedFromDevice.add(id);
         return saved;
@@ -3685,6 +3691,15 @@ export const invoiceQuery = (id: string) =>
       if (listed) {
         servedFromDevice.add(id);
         return listed;
+      }
+      /**
+       * **وبعد القايمة، الميرور** (٢٨ ديسمبر ٢٠٢٦): الفاتورة القديمة اللي مالها مفتاح ومش في القايمة
+       * بتتقري من الميرور — بعد كل المصادر الرخيصة، مش قبلها.
+       */
+      const fromMirror = await withDeadline(deviceInvoice(id, { mirror: true }), 4_000);
+      if (fromMirror) {
+        servedFromDevice.add(id);
+        return fromMirror;
       }
       if (isOfflineNow()) throw await notHere();
       /**

@@ -45,3 +45,24 @@ describe("كل حالة انتظار في شاشة الفاتورة ليها م�
     expect(SCREEN).not.toContain("if (!isLocal && invoiceRead.isPending");
   });
 });
+
+describe("ترتيب مصادر القراءة: الرخيص الأول", () => {
+  it("المفتاح أولًا، وبعده القايمة/الطابور، والميرور آخر واحد", () => {
+    const at = DATA.indexOf("export const invoiceQuery");
+    const body = DATA.slice(at, at + 3000);
+    const key = body.indexOf("deviceInvoice(id, { mirror: false })");
+    const list = body.indexOf("invoiceFromCachedList(id)");
+    const mirror = body.indexOf("deviceInvoice(id, { mirror: true })");
+    expect(key).toBeGreaterThan(-1);
+    expect(list).toBeGreaterThan(key);
+    expect(mirror).toBeGreaterThan(list);
+  });
+
+  it("فاتورة اتحفظت للتوّ ما بتدفعش تمن قراءة الميرور", () => {
+    // `deviceInvoice` بترجّع من المفتاح قبل ما تلمس الميرور
+    const at = DATA.indexOf("async function deviceInvoice");
+    const body = DATA.slice(at, at + 1200);
+    expect(body.indexOf("readOfflineEntry<Invoice>(`invoice:${id}`")).toBeLessThan(body.indexOf("invoiceFromLinesMirror(id)"));
+    expect(body).toContain("opts.mirror === false ? undefined : await invoiceFromLinesMirror(id)");
+  });
+});
