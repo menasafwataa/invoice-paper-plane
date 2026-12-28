@@ -49,6 +49,16 @@ import { isLocalOnly } from "@/lib/local-only";
 import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
 import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
 import {
+  clearBackupProgress,
+  readBackupProgress,
+  readBackupResult,
+  writeBackupProgress,
+  writeBackupResult,
+  backupResultText,
+  type BackupProgress as BackupProgressState,
+  type BackupResult,
+} from "@/lib/backup-progress";
+import {
   clearRestoreStarted,
   markRestoreStarted,
   readRestoreProgress,
@@ -157,6 +167,12 @@ function BackupPageBody() {
   const [lastRestore, setLastRestore] = useState<RestoreResult | null>(null);
   /** دوسة «استرجاع» بتبان من أول لحظة، مش بعد أول جدول (٢٨ ديسمبر ٢٠٢٦). */
   const [started, setStarted] = useState<RestoreStarted | null>(null);
+  /** حالة النسخة الاحتياطية محفوظة: بتفضل لو خرجت من الشاشة ورجعت (٢٨ ديسمبر ٢٠٢٦). */
+  const [savedProgress, setSavedProgress] = useState<BackupProgressState | null>(null);
+  const [lastBackup, setLastBackup] = useState<BackupResult | null>(null);
+  const backupStartedAt = useRef<number>(0);
+  /** صفوف كل جدول في النسخة الجارية — مجموعها هو رقم «آخر نسخة». */
+  const backupRowsByTable = useRef<Map<string, number>>(new Map());
   const resumeRef = useRef<HTMLInputElement>(null);
   // آخر مرة نزّل ملف نسخة فعلًا (مش نسخة داخلية). رقم بيتقرا من التخزين العادي، وبيتحدث بعد كل تنزيل.
   const [lastFileTick, setLastFileTick] = useState(0);
@@ -275,10 +291,26 @@ function BackupPageBody() {
   const makeFromServer = useCallback(async () => {
     setBusy("server");
     setIncompleteNote(null);
+    /**
+     * **النسخة بتقول إنها بدأت من أول لحظة** (٢٨ ديسمبر ٢٠٢٦، مينا: «سواء رافع نسخة أو تنزيل نسخة
+     * عشان نعرف وصل لحد فين»). نفس شكل الاسترجاع: مفتاح `backup-progress-v1` بيتكتب أول سطر وبيتحدّث
+     * مع كل جدول، و`backup-result-v1` بيفضل بعد الخلاص.
+     */
+    backupStartedAt.current = Date.now();
+    backupRowsByTable.current = new Map();
+    const start = { at: Date.now(), state: "starting" as const, table: "", rows: 0, done: 0, total: 0 };
+    writeBackupProgress(user.id, start);
+    setSavedProgress(start);
+    let lastTable = "";
     try {
-      const { file, skipped, device, missing, complete } = await backupFile((p) =>
-        setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal }),
-      );
+      const { file, skipped, device, missing, complete } = await backupFile((p) => {
+        lastTable = p.table;
+        backupRowsByTable.current.set(p.table, p.rows);
+        setProgress({ table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal });
+        const live = { at: Date.now(), state: "running" as const, table: p.table, rows: p.rows, done: p.tablesDone, total: p.tablesTotal };
+        writeBackupProgress(user.id, live);
+        setSavedProgress(live);
+      });
       const warning = skippedTablesWarning(skipped);
       if (warning) toast.warning(warning, { duration: 12_000 });
       if (complete) {
@@ -307,16 +339,45 @@ function BackupPageBody() {
         setLastFileTick((n2) => n2 + 1);
         setLastAttempt({ at: Date.now(), ok: true });
         setLastAttempt({ at: Date.now(), ok: true });
+        /**
+         * **سجل «آخر نسخة» بالعدد** (٢٨ ديسمبر ٢٠٢٦): «تم» بلا رقم مش دليل. الرقم مجموع صفوف
+         * الجداول اللي اتعملت، وعددها، والحكم: كاملة ولا ناقصة.
+         */
+        const totalRows = [...backupRowsByTable.current.values()].reduce((sum, n) => sum + n, 0);
+        const done: BackupResult = {
+          at: Date.now(),
+          ms: Date.now() - backupStartedAt.current,
+          rows: totalRows,
+          tables: backupRowsByTable.current.size,
+          ok: complete,
+          stoppedOn: complete ? null : (missing[0] ?? device[0] ?? lastTable ?? null),
+        };
+        writeBackupResult(user.id, done);
+        setLastBackup(done);
+        clearBackupProgress(user.id);
+        setSavedProgress(null);
         toast.success(t("تم تجهيز النسخة"));
       }
     } catch {
       setSaving(false);
       toast.error(t("تعذر تجهيز النسخة من السيرفر. اتأكد من الاتصال وجرّب تاني — مفيش حاجة اتغيرت."));
+      const stopped: BackupResult = {
+        at: Date.now(),
+        ms: Date.now() - backupStartedAt.current,
+        rows: 0,
+        tables: 0,
+        ok: false,
+        stoppedOn: lastTable || null,
+      };
+      writeBackupResult(user.id, stopped);
+      setLastBackup(stopped);
+      clearBackupProgress(user.id);
+      setSavedProgress(null);
     } finally {
       setProgress(null);
       setBusy(null);
     }
-  }, [refresh]);
+  }, [refresh, user.id]);
 
   /** الملف اللي بيتعمل: نسخة الشركة للمالك/المدير، ونسخة المندوب لشغله هو بس. */
   const buildForScope = useCallback(
@@ -701,6 +762,9 @@ function BackupPageBody() {
       setResume(readRestoreProgress(user.id));
       setLastRestore(readRestoreResult(user.id));
       setStarted(readRestoreStarted(user.id));
+      // **حالة النسخة بتفضل بعد الخروج من الشاشة** (٢٨ ديسمبر ٢٠٢٦): كانت `useState` وتضيع.
+      setSavedProgress(readBackupProgress(user.id));
+      setLastBackup(readBackupResult(user.id));
     };
     read();
     window.addEventListener("restore-progress-change", read);
@@ -1141,6 +1205,11 @@ function BackupPageBody() {
       <p className="mt-2 text-center text-[11px] font-semibold leading-relaxed text-muted-foreground" role="status">
         {lastFileLine}
       </p>
+      {lastBackup && (
+        <p className="mt-1 text-center text-[11px] leading-relaxed text-muted-foreground" role="status" data-testid="last-backup">
+          {backupResultText(lastBackup)}
+        </p>
+      )}
       {reminder !== "none" && (
         <p className="mt-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-center text-[11px] font-semibold leading-relaxed text-warning-deep-foreground">
           {reminder === "never"
@@ -1148,27 +1217,42 @@ function BackupPageBody() {
             : t("عدّى أسبوع من غير ما تنزّل نسخة على ملف — نزّل واحدة النهاردة، النسخ اللي جوه التطبيق بتتمسح مع بيانات الموقع.")}
         </p>
       )}
-      {progress ? (
-        <div className="mt-2 rounded-lg bg-muted px-3 py-2" role="status" aria-live="polite">
-          <p className="text-xs font-semibold">
-            {t("بنجهّز النسخة: {table} — {rows} صف", {
-              table: t(backupTableLabel(progress.table) ?? progress.table),
-              rows: String(progress.rows),
-            })}
-          </p>
-          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border">
-            <div
-              className="h-full rounded-full bg-primary transition-all"
-              style={{ width: `${Math.min(100, Math.round((progress.done / Math.max(1, progress.total)) * 100))}%` }}
-            />
-          </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {t("جدول {done} من {total} — سيب الشاشة مفتوحة لحد ما تخلص", {
-              done: String(progress.done),
-              total: String(progress.total),
-            })}
-          </p>
-        </div>
+      {/**
+        * **حالة النسخة ظاهرة بره أي نافذة وبعد الخروج من الشاشة** (٢٨ ديسمبر ٢٠٢٦، مينا: «سواء رافع
+        * نسخة أو تنزيل نسخة عشان نعرف وصل لحد فين»): نفس شكل الاسترجاع — شريط بالنسبة المئوية، سطر
+        * حالة (بدأت/شغالة/وقفت على إيه)، وسطر «آخر نسخة» بيفضل مكتوب.
+        */}
+      {(progress || savedProgress) ? (
+        (() => {
+          const p = progress
+            ? { state: "running" as const, table: progress.table, rows: progress.rows, done: progress.done, total: progress.total }
+            : savedProgress!;
+          const pct = p.total > 0 ? Math.min(100, Math.round((p.done / Math.max(1, p.total)) * 100)) : 0;
+          const stateLine =
+            p.state === "starting"
+              ? t("النسخة بدأت — بنقرا أول جدول")
+              : p.state === "stopped"
+                ? t("النسخة وقفت على {table}", { table: t(backupTableLabel(p.table) ?? p.table) })
+                : t("النسخة شغالة: {table} — {rows} صف", {
+                    table: t(backupTableLabel(p.table) ?? p.table),
+                    rows: String(p.rows),
+                  });
+          return (
+            <div className="mt-2 rounded-lg bg-muted px-3 py-2" role="status" aria-live="polite" data-testid="backup-running">
+              <p className="text-xs font-semibold">{stateLine}</p>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border">
+                <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {t("جدول {done} من {total} — {pct}% · سيب الشاشة مفتوحة لحد ما تخلص", {
+                  done: String(p.done),
+                  total: String(p.total),
+                  pct: String(pct),
+                })}
+              </p>
+            </div>
+          );
+        })()
       ) : (
         <p className="mt-2 text-xs text-muted-foreground">
           {t("هيتبعت لواتساب أو درايف أو تتحفظ على الموبايل. مش بتتحمل على حسابك — ونسخة بتفضل جوه التطبيق تحت «النسخ المتاحة للاسترجاع».")}
