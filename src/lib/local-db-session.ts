@@ -128,6 +128,21 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
       try {
         // العدّاد قبل النسخة: لو اتغيّر لحد ما البناء يخلص، القاعدة ما بتتعتمدش للأرصدة.
         const seqBefore = dbWriteSeq();
+        /**
+         * **صفوف لسه مستنية تتكتب في القوايم تتكتب قبل بناء القاعدة** (٢٨ ديسمبر ٢٠٢٦، بوابة على
+         * `ae80f79a`: فاتورة اتحفظت وظهرت في القايمة (١٠٬٨٣٢ مستند) بينما **جدول `invoices` فضل
+         * ١٠٬٨٣١** — فأي تقرير بيقرا من القاعدة ما شافش الفاتورة).
+         *
+         * القاعدة بتتبني من **القوايم** (`readDeviceSnapshot` بتقرا `invoices`)، والصف الجديد بيبقى
+         * في قايمة مؤجلة لحد دورة الكتابة. لو البناء حصل قبل الدورة، الصف ما بيدخلش القاعدة أبدًا.
+         * النداء ده بيفرّغ القايمة المستنية الأول (وبيرجع فورًا لو مفيش حاجة مستنية، فهو رخيص).
+         */
+        try {
+          const { flushPendingLocalInvoices } = await import("./invoice-cache");
+          await flushPendingLocalInvoices();
+        } catch {
+          // مفيش حاجة مستنية أو القوايم مش متاحة: البناء بيكمّل باللي في المخزن.
+        }
         // النسخة بتتقرا مرة واحدة، والبناء بيحصل من نفس النسخة اللي الشاشات شايفاها.
         const snapshot = opts.snapshot ?? (await readDeviceSnapshot());
         const client = createLocalDbClient();
