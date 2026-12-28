@@ -1,6 +1,7 @@
 import { agingBuckets, displayedBalance, invoiceBalance, statementRows } from "./accounting";
 import { deviceBalancesFor } from "./party-balances";
 import { openingForPaper, paperAccountFor } from "./paper-account";
+import { statementPaymentsFor } from "./statement-docs";
 import { inventoryValue } from "./inventory-source";
 import { stockValue } from "./warehouse-stock";
 import { shownPurchaseCost } from "./last-purchase-cost";
@@ -33,6 +34,20 @@ export interface PartyFixture {
   invoice: Invoice;
   /** الافتراضي عميل. */
   partyType?: "customer" | "supplier";
+  /**
+   * **الحساب كله** لما اللي الشاشة شايفاه مقطوع (٢٨ ديسمبر ٢٠٢٦).
+   *
+   * الشاشة في أول رسم بتاخد قايمة مقطوعة بالسقف (`offline-cache.ts:1391`: فواتير ٥٠٠، سندات ٢٠٠)،
+   * والباقي بييجي بعد كده. الرصيد الختامي لازم يتحسب على الحساب كله، مش على الصفحة — فالحارس
+   * بيسأل الرقمين ويقارنهم.
+   */
+  allInvoices?: Invoice[];
+  allPayments?: Payment[];
+  /**
+   * نسخ قديمة من سندات الحساب (كاش مش متحدّث): نفس المعرّف بقيمة قديمة. الشاشة ممكن تقراها
+   * والرصيد يتحسب من غيرها — وده اللي طلّع ١٢٣٬٣٧٨٫٠٠ بدل ١٢٤٬٤٦٢٫٣٦.
+   */
+  stalePayments?: Payment[];
 }
 
 export interface SurfaceFigure {
@@ -51,6 +66,17 @@ export function fixtureBalanceMap(f: PartyFixture) {
     f.invoices,
     f.payments,
   );
+}
+
+/** الرصيد من **كل** مستندات الحساب (مش الصفحة اللي الشاشة شايفاها). */
+export function ledgerTotal(f: PartyFixture): number {
+  const opening = openingForPaper(f.party.opening_balance, f.pendingOpening);
+  const map = deviceBalancesFor(
+    [{ ...f.party, opening_balance: opening }],
+    f.allInvoices ?? f.invoices,
+    f.allPayments ?? f.payments,
+  );
+  return round2(displayedBalance({ map, withOpening: true }, f.partyType ?? "customer", f.party.id, opening, f.pendingOpening));
 }
 
 /** الرصيد اللي شاشة القايمة/الرئيسية/التحصيلات بتعرضه للطرف. */
@@ -92,6 +118,12 @@ export function partyBalanceSurfaces(f: PartyFixture): SurfaceFigure[] {
     { surface: "الرئيسية", where: "index.tsx — displayedBalance (side)", value: balance },
     { surface: "ملف الإكسل", where: "parties.tsx — exportCsv (displayedBalance لكل صف)", value: balance },
     { surface: "كشف الحساب", where: "statement.$kind.$id.tsx — statementRows (آخر حركة)", value: closing },
+    /**
+     * **الرصيد الختامي بيتقارن بالحساب كله، مش بآخر سطر في الصفحة** (٢٨ ديسمبر ٢٠٢٦).
+     * السطح ده هو اللي بيلقط «١٢٣٬٣٧٨٫٠٠ على حساب ١٢٤٬٤٦٢٫٣٦» و«١٦٣٬٢٩٠ على حساب ٠٫٠٠».
+     */
+    { surface: "الرصيد الختامي", where: "statement.$kind.$id.tsx:470 — آخر حركة في الصفحة", value: closing },
+    { surface: "الحساب كله", where: "party-balances.ts:38 — devicePartyBalances على كل المستندات", value: ledgerTotal(f) },
   ];
 }
 
@@ -116,6 +148,50 @@ export function invoiceAsOfSurfaces(f: PartyFixture): SurfaceFigure[] {
     { surface: "شاشة الفاتورة", where: "invoice.$id.tsx — invoiceBalance(openingForPaper)", value: onScreen.current },
     { surface: "الورق/PDF", where: "paper-account.ts — paperAccountFor", value: paper ? paper.current : onScreen.current },
     { surface: "رسالة الواتساب", where: "share.ts — invoiceText/invoiceHtml (bal.current)", value: onScreen.current },
+  ];
+}
+
+/**
+ * **الكشف بعد مسح الكاش** (٢٨ ديسمبر ٢٠٢٦) — حالة محمود عليان.
+ *
+ * سند واحد بنسختين: نسخة قديمة في القايمة العامة (٦٧٧٫٢٧ مثلًا) ونسخة صح في صفوف الطرف. الكشف
+ * بيدمجهم بـ`statementPaymentsFor` اللي بتخلّي **العامة تكسب**، والرصيد بيتحسب من صفوف الطرف.
+ * النتيجة: الكشف والرصيد رقمين لنفس الحساب.
+ */
+export function statementAfterCacheClearSurfaces(f: PartyFixture): SurfaceFigure[] {
+  const opening = openingForPaper(f.party.opening_balance, f.pendingOpening);
+  const stale = f.stalePayments ?? [];
+  const merged = statementPaymentsFor(f.payments, stale, f.party.id) ?? f.payments;
+  const rows = statementRows(f.party.id, opening, f.invoices, merged, f.partyType ?? "customer", f.cheques);
+  const lastMovement = [...rows].reverse().find((r) => !(r as { info?: boolean }).info);
+  return [
+    {
+      surface: "كشف الحساب بعد مسح الكاش",
+      where: "statement-docs.ts:39 — statementPaymentsFor (القايمة العامة بتكسب)",
+      value: lastMovement ? lastMovement.balance : opening,
+    },
+    { surface: "الحساب كله", where: "party-balances.ts:38 — devicePartyBalances", value: ledgerTotal(f) },
+  ];
+}
+
+/**
+ * **الكشف على قايمة مقطوعة** (٢٨ ديسمبر ٢٠٢٦) — الحالة التانية.
+ *
+ * الشاشة في أول رسم بتاخد `FIRST_PAINT_ROWS` (`offline-cache.ts:1391`: فواتير ٥٠٠ · سندات ٢٠٠)،
+ * والرصيد الختامي بيتحسب من الصفحة دي (`statement.$kind.$id.tsx:470`). لو الحساب أكبر من السقف،
+ * الرقم الختامي أقل من الحساب لحد ما الـhydration يخلص — ولو فشل، بيفضل غلط.
+ */
+export function statementOnPageSurfaces(f: PartyFixture): SurfaceFigure[] {
+  const opening = openingForPaper(f.party.opening_balance, f.pendingOpening);
+  const rows = statementRows(f.party.id, opening, f.invoices, f.payments, f.partyType ?? "customer", f.cheques);
+  const lastMovement = [...rows].reverse().find((r) => !(r as { info?: boolean }).info);
+  return [
+    {
+      surface: "كشف الحساب على صفحة",
+      where: "statement.$kind.$id.tsx:470 — آخر حركة في الصفحة المقطوعة",
+      value: lastMovement ? lastMovement.balance : opening,
+    },
+    { surface: "الحساب كله", where: "party-balances.ts:38 — devicePartyBalances على كل المستندات", value: ledgerTotal(f) },
   ];
 }
 
@@ -150,6 +226,7 @@ export function stockValueSurfaces(products: Product[], purchaseCosts?: Map<stri
  * عشان ما تعدّيش شاشة بالغلط.
  */
 export const GUARDED_SURFACES = [
+  "الرصيد الختامي",
   "قايمة العملاء",
   "الرئيسية",
   "التحصيلات",
@@ -160,11 +237,21 @@ export const GUARDED_SURFACES = [
   "ملف الإكسل",
   "تذكير الواتساب",
   "المخازن",
+  "الحساب كله",
+  "كشف الحساب بعد مسح الكاش",
+  "كشف الحساب على صفحة",
 ] as const;
 
 /** كل الأسطح اللي الحارس بيسألها على fixture واحد، في نداء واحد. */
 export function allSurfaces(f: PartyFixture, products: Product[], purchaseCosts?: Map<string, number> | null): SurfaceFigure[] {
-  return [...partyBalanceSurfaces(f), ...invoiceAsOfSurfaces(f), ...partyOwedSurfaces(f), ...stockValueSurfaces(products, purchaseCosts)];
+  return [
+    ...partyBalanceSurfaces(f),
+    ...invoiceAsOfSurfaces(f),
+    ...partyOwedSurfaces(f),
+    ...statementAfterCacheClearSurfaces(f),
+    ...statementOnPageSurfaces(f),
+    ...stockValueSurfaces(products, purchaseCosts),
+  ];
 }
 
 /**
