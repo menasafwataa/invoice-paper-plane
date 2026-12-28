@@ -867,17 +867,25 @@ echo "the APK carries the bundle this build produced: $BUNDLE_APK_NAME"
 # والـAPK 1.9.407»). `APP_VERSION_NAME` بيتقرا من `android-apk/VERSION_NAME` **وقت بناء الويب**، فأي
 # `dist` قديم أو نسخة مركونة في الكاش بتطلع برقم غلط. الفحص هنا بيقرا الشاشات نفسها من الباندل:
 # لو أي chunk بيقول غير `$VERSION_NAME`، البناء بيقف بدل ما نسخة تطلع برقم مش رقمها.
+# **الفحص على شانك المتصفح، مش باندل السيرفر** (٢٨ ديسمبر ٢٠٢٦): البوابة لقت الـ`.output/server`
+بيقول 1.9.408 والـ`assets/*.js` بيقول 1.9.399 — لأن باندل المتصفح بياخد الرقم من `package.json`
+(عبر `vite.config.ts`) وباندل السيرفر من `android-apk/VERSION_NAME`. الشاشات اللي مينا بيشوفها
+(«عن البرنامج» و«الإعدادات») بتتحمّل من `assets/`، فالفحص هنا بيقرا **نفس الملفات دي**: أي رقم
+`1.9.x` فيها غير `$VERSION_NAME` ⇒ البناء يفشل، وما تطلعش نسخة برقم مش رقمها.
 ASSETS_DIR="app/src/main/assets/public/assets"
 if [ -d "$ASSETS_DIR" ]; then
-  if ! grep -rqo "$VERSION_NAME" "$ASSETS_DIR"/*.js 2>/dev/null; then
-    echo "::error::the web bundle does not contain $VERSION_NAME anywhere — the assets were not rebuilt from $VERSION_NAME_FILE. Build the web assets again (clean) before packaging."
+  BROWSER_CHUNKS=$(ls "$ASSETS_DIR"/about-*.js "$ASSETS_DIR"/settings-*.js 2>/dev/null)
+  if [ -z "$BROWSER_CHUNKS" ]; then
+    echo "::error::no about-*/settings-* chunk in $ASSETS_DIR — the browser bundle is missing, cannot verify the displayed version"
     exit 1
   fi
-  OLDER=$(grep -rho '1\.9\.[0-9]\{3\}' "$ASSETS_DIR"/*.js 2>/dev/null | sort -u | grep -v "^${VERSION_NAME}$" | head -3)
-  if [ -n "$OLDER" ]; then
-    echo "::warning::the web bundle also carries older version numbers ($OLDER) — a stale chunk from a previous build is still in the assets folder"
+  FOUND_VERSIONS=$(grep -ho '1\.9\.[0-9]\{3\}' $BROWSER_CHUNKS 2>/dev/null | sort -u)
+  echo "version numbers inside the browser chunks: ${FOUND_VERSIONS:-none} · VERSION_NAME: $VERSION_NAME"
+  if [ "$FOUND_VERSIONS" != "$VERSION_NAME" ]; then
+    echo "::error::the browser bundle shows '${FOUND_VERSIONS:-none}' but VERSION_NAME is $VERSION_NAME — the phone would show a different version than the APK. Set package.json version to $VERSION_NAME as well and rebuild the web assets clean."
+    exit 1
   fi
-  echo "the web bundle shows $VERSION_NAME"
+  echo "the browser bundle shows $VERSION_NAME"
 fi
 
 # **رقم النسخة جوّه الملف لازم يطابق رقم النسخة اللي في المستودع** (٢٣ ديسمبر ٢٠٢٦، مينا: «الإعدادات
