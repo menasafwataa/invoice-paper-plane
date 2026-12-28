@@ -49,7 +49,7 @@ import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { startLocalDbMigration } from "@/lib/local-db-start";
 import { releaseLinesMirror, releaseSnapshotCache } from "@/lib/offline-cache";
 import { AUTO_TRIM, memoryNowMB, noteMemorySample, noteTrimmed, shouldTrim, trimHeavyMemory } from "@/lib/memory-trim";
-import { copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror } from "@/lib/offline-cache";
+import { LOCAL_DATA_EPOCH, copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror } from "@/lib/offline-cache";
 import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange, rememberLocalInvoice } from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
 import { refreshLandedWrites } from "@/lib/sync-refresh";
@@ -200,7 +200,7 @@ export const Route = createFileRoute("/_authenticated")({
       // Which data the company is on now. A copy saved under a different epoch is data about a
       // company that no longer exists (an import replaced it, or it was wiped) and is thrown away.
       const epoch = isLocalOnly()
-        ? null
+        ? LOCAL_DATA_EPOCH
         : await withDeadline(
             context.queryClient.ensureQueryData(dataEpochQuery()).catch(() => null),
             2500,

@@ -1,13 +1,20 @@
 import { DEVICE_COPIES, fillRestoreKeysInPlace } from "./backup";
 import { backupNumbers, numbersDiff, type BackupNumbers } from "./backup-numbers";
 import {
+  LOCAL_DATA_EPOCH,
+  linesScopeKey,
   removeInvoiceDocumentsFor,
   removeOfflineEntriesByPrefix,
   removeOfflineEntry,
+  stampCopyEpoch,
+  storedDataEpoch,
+  writeLinesMirror,
   writeOfflineEntriesBulk,
   writeOfflineEntry,
   readOfflineEntry,
 } from "./offline-cache";
+import { isLocalOnly } from "./local-only";
+import type { Invoice } from "./types";
 import { activeCompanyId, cacheScope } from "./scope";
 import { t } from "./i18n";
 import { deriveInvoiceMovements } from "./stock-movements-derive";
@@ -74,6 +81,11 @@ export interface LocalRestoreResult {
    */
   documentsWritten?: number;
   documentsDropped?: number;
+  /**
+   * **فواتير اتكتبت في مرآة البنود من الملف** (٢٨ ديسمبر ٢٠٢٦): دي اللي بتخلي فاتورة قديمة من غير
+   * مفتاح `invoice:<id>` تفتح أوفلاين. صفر معناها الميرور ما اتكتبش، والقارئ مش هيشوف غير القوايم.
+   */
+  mirrorInvoices?: number;
 }
 
 /**
@@ -143,6 +155,8 @@ export async function restoreToDevice(
   data = withRestoreKeys(data, userId);
 
   const written: Array<{ table: string; rows: number }> = [];
+  /** فواتير اتكتبت في مرآة البنود من الملف (٢٨ ديسمبر ٢٠٢٦). */
+  let mirrorRowsWritten = 0;
   const missing: string[] = [];
   const skipped: string[] = [];
 
@@ -652,6 +666,32 @@ export async function restoreToDevice(
         documentsWritten += wrote.length;
       }
     }
+    /**
+     * **مرآة البنود بتتكتب من الملف نفسه** (٢٨ ديسمبر ٢٠٢٦، مينا: فاتورة محفوظة على الجهاز بتفتح
+     * أونلاين وبتقول «محتاجة نت» أوفلاين).
+     *
+     * الميرور هو اللي بيخلّي فاتورة قديمة، من غير مفتاح `invoice:<id>`، تفتح أوفلاين: `deviceInvoice`
+     * بيقرا صفها من `rows` (`data.ts:3583` ← `invoiceFromLinesMirror`). وفي الوضع المحلي الميرور
+     * عمره ما بيتكتب — `warmLinesMirror` بينزل من السيرفر (`warmup.ts:194` بترجع فورًا محليًا)،
+     * و`linesScopeKey` بترجّع `null` لأن الختم مش موجود. فالاسترجاع كان بيسيب الجهاز بلا ميرور، وأي
+     * فاتورة مالها مفتاح تقول «مش متحمّلة».
+     *
+     * البنود في الملف أصلًا، فالميرور بيتكتب من الاسترجاع: كتابة واحدة، صفر شبكة، ونفس الشكل اللي
+     * `readLinesMirror` بتفحصه (`scope` + `schema` + بطاقة `LINES_META_KEY`).
+     */
+    try {
+      if (isLocalOnly() && !storedDataEpoch(userId)) stampCopyEpoch(userId, LOCAL_DATA_EPOCH);
+      const mirrorRows = invs
+        .filter((inv) => byInvoice.has(String(inv["id"] ?? "")))
+        .map((inv) => ({ ...inv, invoice_items: byInvoice.get(String(inv["id"] ?? "")) ?? [] }) as unknown as Invoice);
+      // `writeLinesMirror` بترفض الكتابة لو النطاق مش معرّف — بنسيبها تقرر بدل ما نكتب نطاق غلط.
+      if (mirrorRows.length > 0 && linesScopeKey(userId) !== null) {
+        await writeLinesMirror(userId, mirrorRows, null);
+        mirrorRowsWritten = mirrorRows.length;
+      }
+    } catch {
+      /* الميرور مش سبب يفشّل الاسترجاع: البنود مكتوبة في جدولها، والقارئ بيرجع له */
+    }
     byInvoice.clear();
   } catch {
     /* المستندات مش أولوية الاسترجاع: الجداول اتكتبت، والقايمة بتقرا منها */
@@ -872,5 +912,6 @@ export async function restoreToDevice(
     cleaned,
     documentsWritten,
     documentsDropped,
+    mirrorInvoices: mirrorRowsWritten,
   };
 }
