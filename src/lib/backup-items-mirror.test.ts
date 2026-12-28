@@ -24,14 +24,22 @@ vi.mock("./local-only", async (importOriginal) => ({
   mayPush: () => false,
 }));
 
-const UID = "u-mirror";
+// المستخدم اللي `fillInvoiceItemsMirror` بتقراه جاي من `lastUserId()` بتاع المرآة نفسها (مفتاح
+// التخزين)، مش من `auth-session` — فبنكتبه في التخزين قبل كل تست. (البوابة: من غير السطر ده الدالة
+// بتخرج فورًا وترجّع صفر، والتست بيفشل على الفاضي.)
+let UID = "u-mirror";
 
 const line = (id: string, invoiceId: string) => ({ id, invoice_id: invoiceId, product_name: "صنف", qty: 1, price: 10, total: 10 });
 
 describe("مرآة بنود الفواتير", () => {
   beforeEach(async () => {
-    const { resetOfflineCacheForTests } = await import("./offline-cache");
+    // معرّف مستخدم مختلف لكل تست: الحالة بتتسرّب بين التستين لأن المخزن واحد، والتاني كان بيشوف
+    // صفوف الأول فيرفض الحارس (سلوك صح، تست غلط).
+    UID = `u-mirror-${Math.random().toString(36).slice(2, 8)}`;
+    const { resetOfflineCacheForTests, offlineLastUserStorageKey } = await import("./offline-cache");
     resetOfflineCacheForTests();
+    localStorage.clear();
+    localStorage.setItem(offlineLastUserStorageKey(), UID);
   });
 
   it("تصدير على مرآة مليانة وصفوف مستندات قليلة ⇒ المرآة تفضل كاملة", async () => {
