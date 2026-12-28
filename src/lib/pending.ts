@@ -567,9 +567,22 @@ function queuedEditMovements(queue: QueuedInvoice[]): StockMovement[] {
   return out;
 }
 
+/**
+ * **صف الطابور الخام زي ما هو على الجهاز** (٢٨ ديسمبر ٢٠٢٦، `tsc` عند الوالد: `Property 'invoice' does
+ * not exist on type 'PendingInvoice'`).
+ *
+ * اللي بيوصل الدالة فعليًا صفوف الطابور (`QueuedInvoice`: `{ localId, invoice, items }`)، مش الشكل
+ * المسطّح (`PendingInvoice`) — والكود كان بيقرا `inv.invoice` وهو مش في النوع، فـ`tsc` كان شايف
+ * عيب حقيقي. النوع هنا بيقول الحقيقة: الشكلين ممكنين، والحقول الناقصة اختيارية.
+ */
+type PendingStockRow = PendingInvoice & {
+  invoice?: { invoice_type?: InvoiceType; warehouse_id?: string | null; stock_applied?: boolean } | null;
+  items?: InvoiceItem[];
+};
+
 export function applyPendingStock(
   products: Product[],
-  pending: PendingInvoice[],
+  pending: PendingStockRow[],
   writes: QueuedWrite[] = [],
   queue: QueuedInvoice[] = [],
   /**
@@ -595,8 +608,14 @@ export function applyPendingStock(
        * التعبير القديم `(inv.invoice)?.stock_applied !== true` بيرجع `true` لما `inv.invoice` مش
        * موجود، فالصف بيعدّي لـ`invoiceStockMovements(undefined)` وتقع على `invoice_type`.
        */
-      .filter((inv) => inv.invoice && (inv.invoice as { stock_applied?: boolean } | null | undefined)?.stock_applied !== true)
-      .flatMap((inv) => invoiceStockMovements(inv.invoice, inv.invoice_items ?? [])),
+      .filter(
+        (
+          inv,
+        ): inv is PendingStockRow & {
+          invoice: { invoice_type: InvoiceType; warehouse_id?: string | null; stock_applied?: boolean };
+        } => !!inv.invoice && !!inv.invoice.invoice_type && inv.invoice.stock_applied !== true,
+      )
+      .flatMap((inv) => invoiceStockMovements(inv.invoice, inv.items ?? inv.invoice_items ?? [])),
     ...reversals,
   ];
   // تعديل فاتورة محفوظة: الفرق بس (القديم مقابل الجديد). الفاتورة الأصلية متضمّنة في `products.qty`
