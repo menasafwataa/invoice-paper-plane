@@ -38,7 +38,7 @@ import {
   writeOfflineEntry,
   saveLinesFromQuery,
   withOfflineFallback,
-  writeLinesMirror, clearNotLoaded, lastUserId, LOCAL_READ_MS } from "./offline-cache";
+  writeLinesMirror, clearNotLoaded, lastUserId, LOCAL_READ_MS, stripInvoiceLines } from "./offline-cache";
 import { settingsEntryName } from "./offline-names";
 import { yieldToUi } from "./sync-scheduler";
 import { isOnline,
@@ -1343,7 +1343,7 @@ export const invoicesQuery = () =>
        */
       if (isLocalOnly() && uid) {
         const rows = await invoicesForScreen(uid).catch(() => [] as Invoice[]);
-        return filterRowsForRep(rows, await repScopeNow());
+        return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
       }
       /**
        * **الشركة ذات المستخدم الواحد: القايمة من الجهاز، مفيش قراءة على السيرفر** (٢٠ ديسمبر ٢٠٢٦).
@@ -1370,7 +1370,7 @@ export const invoicesQuery = () =>
          * الفاتورة، وتفضل كده بعد الريفريش.
          */
         if (Array.isArray(local)) markListComplete("invoices", merged.length);
-        return filterRowsForRep(merged, await repScopeNow());
+        return stripInvoiceLines(filterRowsForRep(merged, await repScopeNow()));
       }
       if (uid && isOnline()) {
         const scope = await repScopeNow();
@@ -1384,7 +1384,7 @@ export const invoicesQuery = () =>
           void confirmStoredCopy("invoices", delta.rows.length);
           // الرد جه من السيرفر دلوقتي: القايمة دي مش «نسخة قديمة».
           markListLive("invoices");
-          return filterRowsForRep(delta.rows, await repScopeNow());
+          return stripInvoiceLines(filterRowsForRep(delta.rows, await repScopeNow()));
         }
       }
       // **مفيش نسخة على الجهاز خالص**: ما نستناش التنزيل. بنرسم فاضي («بتنزّل») والقايمة بتنزل
@@ -1422,7 +1422,7 @@ export const invoicesQuery = () =>
       // العلامة بعد قراءة كاملة: المرة الجاية بتنزّل الجديد بس.
       if (uid) void stampDeltaMark(uid, "invoices", rows, rows.length);
       // العدّ فوق اتأكد من نسخة الجهاز كاملة؛ الفلتر بعد كده للعرض بس.
-      return filterRowsForRep(rows, await repScopeNow());
+      return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
     },
   });
 
@@ -2091,7 +2091,7 @@ export const partyInvoicesQuery = (partyId: string) =>
       // **النسخة العامة بتتضم قبل فلترة المندوب** (٢٨ ديسمبر ٢٠٢٦): الكشف ما يقفش على مرآة الطرف
       // الناقصة. الدمج بالـid، والفلترة بالمندوب بعديه عشان تفضل شغالة.
       const merged = mergePartyInvoices(mine, await localInvoicesOfParty(partyId), partyId);
-      return filterRowsForRep(merged, await repScopeNow());
+      return stripInvoiceLines(filterRowsForRep(merged, await repScopeNow()));
     },
     staleTime: 30_000,
   });
@@ -2878,7 +2878,7 @@ export const paymentsQuery = () =>
         const rows = Array.isArray(local) ? local : [];
         const merged = withPendingRows(rows, pendingAsPayments(readWrites(uid)));
         markListComplete("payments", merged.length);
-        return filterRowsForRep(merged, await repScopeNow());
+        return stripInvoiceLines(filterRowsForRep(merged, await repScopeNow()));
       }
       const rows = await withOfflineFallback(
         "payments",
@@ -2891,7 +2891,7 @@ export const paymentsQuery = () =>
         NETWORK_WAIT_MS,
       );
       void confirmStoredCopy("payments", rows.length);
-      return filterRowsForRep(rows, await repScopeNow());
+      return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
     },
   });
 
@@ -3332,7 +3332,7 @@ export const expensesQuery = () =>
         (signal) => fetchAllRows<Expense>("expenses", "*", "created_at", false, signal),
         [] as Expense[],
       );
-      return filterRowsForRep(rows, await repScopeNow());
+      return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
     },
   });
 
@@ -5129,7 +5129,7 @@ export const quotationsQuery = () =>
         (signal) => fetchAllRows<Quotation>("quotations" as never, "*", "created_at", false, signal),
         [] as Quotation[],
       );
-      return filterRowsForRep(rows, await repScopeNow());
+      return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
     },
   });
 

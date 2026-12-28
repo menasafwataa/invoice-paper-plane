@@ -1717,14 +1717,21 @@ async function entryKeys(db: IDBDatabase, prefix: string): Promise<string[]> {
  */
 function stripListLines(name: string, data: unknown): unknown {
   if (name !== "invoices" || !Array.isArray(data)) return data;
-  let touched = false;
+  let touched = 0;
   const out = (data as Array<Record<string, unknown>>).map((row) => {
     if (!row || !Array.isArray(row["invoice_items"]) || (row["invoice_items"] as unknown[]).length === 0) return row;
-    touched = true;
+    touched += 1;
     const { invoice_items: _lines, ...head } = row;
     return head;
   });
+  // عدّاد في التراس: كام صف كان معاه سطور وكام صف اتشال منه — عشان نعرف إن الشرط بيتحقق فعلًا.
+  if (traceOn("open")) traceOpen(`strip:${name}`, `${touched}/${(data as unknown[]).length} صف اتشال منه`);
   return touched ? out : data;
+}
+
+/** نفس الشيل، متاحة لمسارات القراءة اللي بتحط الفواتير في الكاش بنفسها. */
+export function stripInvoiceLines<T>(rows: T): T {
+  return stripListLines("invoices", rows) as T;
 }
 
 /** One saved entry into the cache, under the key its screen asks for. */
