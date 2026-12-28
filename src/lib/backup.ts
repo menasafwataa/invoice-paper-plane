@@ -1326,11 +1326,6 @@ async function attachPending(backup: Record<string, unknown>): Promise<boolean> 
      * صف فعليًا والعدّاد قال ٠). `parseQueue` بيرمي أي صف مش `{localId, invoice, items}` — وده نفسه
      * العيب اللي بيسقّط الشاشات — فالعدّاد لازم يقول الاتنين: كام صف في المفتاح، وكام واحد مقبول.
      */
-    /**
-     * **العدّاد بيعدّ الصفوف الخام، مش اللي `parseQueue` بيقبلها** (٢٨ ديسمبر ٢٠٢٦، بوابة: مفتاح فيه
-     * صف فعليًا والعدّاد قال ٠). `parseQueue` بيرمي أي صف مش `{localId, invoice, items}` — وده نفسه
-     * العيب اللي بيسقّط الشاشات — فالعدّاد لازم يقول الاتنين: كام صف في المفتاح، وكام واحد مقبول.
-     */
     const extra = queueKeyCounts(uid);
     {
       const seen = new Set(queued.map((q) => q.localId));
@@ -1374,6 +1369,67 @@ export function withoutReconcileMovements(tables: Record<string, unknown>): Reco
   return { ...tables, stock_movements: rows.filter((r) => (r as { kind?: string } | null)?.kind !== "invoice") };
 }
 
+/**
+ * **الملف بيتكتب على الماشي، مش نص واحد ٥٥ ميجا** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد).
+ *
+ * القياس على نسخة مينا: `invoices` ١٠٬٨٣٢ صف = 32.2 ميجا، و`invoice_items` ٥٤٬٢٨٧ = 24.2 ميجا،
+ * والمجموع 55.8 ميجا. الطريقة القديمة كانت بتبني **نص واحد** بالحجم ده، وبعدها تضغطه — يعني نص
+ * ٥٦ ميجا + نسخته في الذاكرة (~١١٢ ميجا قفزة) قبل أول بايت يتكتب. على تليفون ده إما بطء شديد أو
+ * `Out of memory`.
+ *
+ * هنا: كل جدول بيتحوّل شرايح (٢٥٠ صف)، وكل شريحة بتتبعت للمضغّط على طول، والمضغّط بيطلع بايتات
+ * لـ`parts`. الذاكرة القصوى = أكبر شريحة، مش الملف كله. والنتيجة نفس صيغة JSON بالحرف، فالملفات
+ * القديمة والجديدة بتتقرا بنفس الكود.
+ */
+async function gzipJsonStream(backup: Record<string, unknown>): Promise<Uint8Array> {
+  const parts: Uint8Array[] = [];
+  const stream = new CompressionStream("gzip");
+  const writer = stream.writable.getWriter();
+  const pump = (async () => {
+    const reader = stream.readable.getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) parts.push(value as Uint8Array);
+    }
+  })();
+  const put = async (text: string) => {
+    await writer.write(new TextEncoder().encode(text));
+  };
+  await put("{");
+  let firstKey = true;
+  for (const [key, value] of Object.entries(backup)) {
+    if (!firstKey) await put(",");
+    firstKey = false;
+    await put(`${JSON.stringify(key)}:`);
+    if (Array.isArray(value) && value.length > STREAM_SLICE) {
+      await put("[");
+      for (let i = 0; i < value.length; i += STREAM_SLICE) {
+        if (i > 0) await put(",");
+        await put(JSON.stringify(value.slice(i, i + STREAM_SLICE)).slice(1, -1));
+      }
+      await put("]");
+    } else {
+      await put(JSON.stringify(value) ?? "null");
+    }
+  }
+  await put("}");
+  await writer.close();
+  await pump;
+  let total = 0;
+  for (const part of parts) total += part.byteLength;
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const part of parts) {
+    out.set(part, at);
+    at += part.byteLength;
+  }
+  return out;
+}
+
+/** عدد الصفوف في الشريحة الواحدة وقت التصدير. ٢٥٠ صف من الفواتير ≈ ٧٤٠ كيلو نص. */
+const STREAM_SLICE = 250;
+
 export async function backupFile(onProgress?: (p: BackupProgress) => void): Promise<BackupResult> {
   const backup = await buildBackup(onProgress);
   const meta = backup["_meta"] as
@@ -1381,7 +1437,7 @@ export async function backupFile(onProgress?: (p: BackupProgress) => void): Prom
     | undefined;
   const device = meta?.device ?? [];
   const missing = meta?.missing ?? [];
-  const bytes = await gzip(JSON.stringify(backup));
+  const bytes = await gzipJsonStream(backup);
   const pendingUnread = meta?.pending_unread === true;
   const complete = meta?.complete ?? (device.length === 0 && missing.length === 0 && !pendingUnread);
   const file = new File([bytes as unknown as BlobPart], backupName(new Date(), !complete), {

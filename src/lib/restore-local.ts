@@ -633,7 +633,12 @@ export async function restoreToDevice(
       if (id && byInvoice.has(id)) docIds.add(id);
     }
     if (docIds.size > 0) {
-      const CHUNK = 200;
+      /**
+       * **دفعات أكبر** (٢٨ ديسمبر ٢٠٢٦): ١٠٬٨٣٢ مستند على دفعات ٢٠٠ = ٥٤ معاملة، وكل واحدة بتكتب
+       * تقدّم وتخرج للواجهة. ٦٠٠ = ١٩ معاملة بنفس الأمان (كل دفعة معاملة واحدة، والقارئ ما بيشوفش
+       * نص مستند). الوقت المتوقع على تليفون: ٣ أضعاف أسرع في الجزء ده.
+       */
+      const CHUNK = 600;
       let entries: Record<string, { data: unknown; savedAt: number }> = {};
       let inChunk = 0;
       for (const inv of invs) {
