@@ -121,6 +121,22 @@ interface MemberRow extends Membership {
   is_active?: boolean | null;
 }
 
+/**
+ * **تاريخ الدعوة ما يوقّعش الشاشة** (٢٨ ديسمبر ٢٠٢٦): الدعوات محفوظة على الجهاز من ١٩ ديسمبر، وقراءة
+ * الدعوة بتتحقق من الاسم والصلاحيات بس (`readInvites`) — دعوة قديمة بلا `at` كانت بتوصل هنا،
+ * و`new Date(undefined).toISOString()` بترمي `RangeError` فالصفحة كلها تبقى «تعذر تحميل الصفحة».
+ * التاريخ المش مقروء بيتقال «—» بدل ما يوقّع الشاشة.
+ */
+function inviteWhen(at: unknown): string {
+  const ms = Number(at);
+  if (!Number.isFinite(ms) || ms <= 0) return "—";
+  try {
+    return formatDateTime(new Date(ms).toISOString());
+  } catch {
+    return "—";
+  }
+}
+
 function PermissionsBody({
   me,
   members,
@@ -403,7 +419,7 @@ function PermissionsBody({
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold">{inv.name}</p>
                         <p className="text-[11px] text-muted-foreground">
-                          {t(ROLE_LABEL[inv.role])} — {t("الصلاحيات متحفظة")} · {formatDateTime(new Date(inv.at).toISOString())}
+                          {ROLE_LABEL[inv.role] ? t(ROLE_LABEL[inv.role]) : String(inv.role ?? "—")} — {t("الصلاحيات متحفظة")} · {inviteWhen(inv.at)}
                         </p>
                       </div>
                       <Button size="sm" variant="ghost" className="text-destructive-deep" disabled={busy} onClick={() => {
