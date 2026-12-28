@@ -45,11 +45,12 @@ try {
       tx.oncomplete = () => res(true); tx.onerror = () => rej(tx.error);
     });
     const headers = b.invoices.map((i) => { const { invoice_items, ...rest } = i; return rest; });
-    await put(prefix + "|invoices", headers);
-    await put(prefix + "|invoice_items", Array.isArray(b.invoice_items) ? b.invoice_items : []);
-    await put(prefix + "|customers", b.customers || []);
-    await put(prefix + "|payments", b.payments || []);
-    return JSON.stringify({ prefix, invoices: headers.length, payments: (b.payments || []).length });
+    const scoped = ${JSON.stringify(process.env.SEED_SCOPED === "1")} ? prefix + ":owner" : prefix;
+    await put(scoped + "|invoices", headers);
+    await put(scoped + "|invoice_items", Array.isArray(b.invoice_items) ? b.invoice_items : []);
+    await put(scoped + "|customers", b.customers || []);
+    await put(scoped + "|payments", b.payments || []);
+    return JSON.stringify({ prefix: scoped, invoices: headers.length, payments: (b.payments || []).length });
   })()`);
   console.log("SEED:", seed);
 

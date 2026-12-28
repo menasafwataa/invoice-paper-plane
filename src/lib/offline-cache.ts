@@ -2626,7 +2626,21 @@ async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> 
             ? slimInvoices(q.state.data as Invoice[])
             : q.state.data;
         const savedAt = served ?? (q.state.dataUpdatedAt || Date.now());
-        const previous = snap[name];
+        /**
+         * **الاتحاد بيقيس على اللي على الجهاز، مش على اللي في الرام** (٢٨ ديسمبر ٢٠٢٦، بوابة
+         * المراجعة: بعد فتح كشف الحساب، `invoices` بقت ٥٠٠ ثم ٥٠٠ بعد إعادة التشغيل).
+         *
+         * `snap` هو نسخة الرام، وبتتحمّل جزئيًا عند البدء (hydration خفيف). فلو الاسم مش موجود فيه،
+         * `previous` بيبقى `undefined` والاتحاد **بيتخطّى** — والكتابة بتحط القايمة الجديدة زي ما هي،
+         * حتى لو على الجهاز ألف صف. دلوقتي: لو مش في الرام، بنقراه من المخزن.
+         */
+        let previous = snap[name];
+        if (previous === undefined) {
+          const stored = await readSavedEntryNamed<unknown>(userId, name).catch(() => undefined);
+          if (stored && Array.isArray(stored.data)) {
+            previous = { data: stored.data, savedAt: stored.savedAt } as OfflineEntry;
+          }
+        }
         /**
          * **السند اللي على الجهاز ما بيتشالش بقايمة ناقصة** (٢٦ ديسمبر ٢٠٢٦، مينا: «بحفظ السند
          * ويقول اتحفظ، وأرجع ألاقيه مش موجود»).
