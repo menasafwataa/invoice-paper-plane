@@ -1705,6 +1705,28 @@ async function entryKeys(db: IDBDatabase, prefix: string): Promise<string[]> {
   }), [], "keys");
 }
 
+/**
+ * **قايمة الفواتير بتدخل الكاش برؤوس بس** (٢٨ ديسمبر ٢٠٢٦ — المرحلة ٢).
+ *
+ * القياس: ١٠٬٨٣١ مستند في القايمة، كل واحد جواه سطوره = ٥٣٬٣٢٨ سطر ≈ ٣٦ ميجا في الرام، على شاشة
+ * بتعرض ٦ صفوف. **التخزين ما بيتلمسش**: الملف المحفوظ زي ما هو، والنسخة الاحتياطية بتقرا منه
+ * (`backup.ts` → `readAll` → `readOfflineEntry`)، فالبنود اللي في الملف ما بتنقصش.
+ *
+ * اللي محتاج السطور بيقراها بنفسه: شاشة الفاتورة من مفتاح `invoice:<id>` (المرحلة ١)، التقارير
+ * وبحث الأصناف من `invoicesWithLinesSinceQuery`، تدقيق الأرصدة من ميرور `invoice_items`.
+ */
+function stripListLines(name: string, data: unknown): unknown {
+  if (name !== "invoices" || !Array.isArray(data)) return data;
+  let touched = false;
+  const out = (data as Array<Record<string, unknown>>).map((row) => {
+    if (!row || !Array.isArray(row["invoice_items"]) || (row["invoice_items"] as unknown[]).length === 0) return row;
+    touched = true;
+    const { invoice_items: _lines, ...head } = row;
+    return head;
+  });
+  return touched ? out : data;
+}
+
 /** One saved entry into the cache, under the key its screen asks for. */
 function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry, force = false): void {
   // A list keyed with a parameter is restored under the key the screen asks for, not the name
@@ -1729,7 +1751,7 @@ function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry, force 
    * شايفاها بالفعل، ومفيش داعي نبدّلها بنسخة أقدم من الجهاز.
    */
   if (!force && qc.getQueryData(key) !== undefined) return;
-  qc.setQueryData(key, entry.data, { updatedAt });
+  qc.setQueryData(key, stripListLines(String(key[0]), entry.data), { updatedAt });
 }
 
 /**
