@@ -43,15 +43,35 @@ export function statementPaymentsFor(
 ): Payment[] | null {
   if (ownOrCompany === null) return null;
   const byId = new Map<string, Payment>();
+  /**
+   * **النسخة الأحدث هي اللي تكسب** (٢٨ ديسمبر ٢٠٢٦، مراجعة البوابة: كشف محمود عليان ١٢٣٬٣٧٨٫٠٠
+   * والورق ١٢٤٬٤٦٢٫٣٦ لنفس السند). كان في **قاعدتين متعاكستين**: الكشف بيبدأ من القايمة العامة
+   * ويضيف صفوف الطرف لو ناقصة (العامة تكسب)، والورق بالعكس (صفوف الطرف تكسب). لما النسختين
+   * يختلفوا، نفس السند بيطلع برقمين. القاعدة دلوقتي واحدة في الاتنين: **الأحدث `updated_at`
+   * بيكسب**، ومفيش «عامة» ولا «طرف» — المستند واحد.
+   */
+  const stamp = (row: Payment): number => {
+    const raw = (row as { updated_at?: string | null; created_at?: string | null }).updated_at ?? (row as { created_at?: string | null }).created_at;
+    const at = raw ? Date.parse(raw) : NaN;
+    return Number.isFinite(at) ? at : 0;
+  };
+  const keepNewest = (row: Payment) => {
+    const seen = byId.get(row.id);
+    if (!seen) {
+      byId.set(row.id, row);
+      return;
+    }
+    if (stamp(row) > stamp(seen)) byId.set(row.id, row);
+  };
   for (const row of companyRows ?? []) {
     if (!row || !row.id || row.party_id !== partyId) continue;
-    byId.set(row.id, row);
+    keepNewest(row);
   }
   for (const row of ownOrCompany) {
     // فلتر الطرف جوه اللوب: الكولر بيفلتر بعدها، فأي شاشة تانية كانت هتجيب سندات كل العملاء في كشف
     // عميل واحد.
     if (!row || !row.id || row.party_id !== partyId) continue;
-    if (!byId.has(row.id)) byId.set(row.id, row);
+    keepNewest(row);
   }
   return [...byId.values()];
 }
