@@ -276,7 +276,14 @@ async function applyDbWrite(
       await guardWritten(client, userId, "payments", [...wanted]);
       // آخر طول قايمة اتكتبت — الفحص عند القراءة بيقارن بيه (شوف `localDbBalances`).
       try {
-        localStorage.setItem(`db-payments-count:v1:${userId}`, String(rows.length));
+        /**
+         * **أكبر قايمة اتكتبت، مش آخرها** (٢٨ ديسمبر ٢٠٢٦، فرق رصيد محمود فؤاد: ٥٠٠ في القايمة
+         * و٢٬٣٦٠٫٠٢ في الكشف). العدّاد كان بيتكتب من **آخر** قايمة اتكتبت — ولو آخر واحدة كانت
+         * مقطوعة (٥٠٠)، الفحص عند القراءة بيقارن القاعدة بالـ٥٠٠ ويعدّي، والقاعدة الناقصة تبقى
+         * «معتمدة» والشاشة تقرا منها رقم ناقص. القاعدة لازم تكون على الأقل بطول أكبر قايمة شفناها.
+         */
+        const prev = Number(localStorage.getItem(`db-payments-count:v1:${userId}`)) || 0;
+        localStorage.setItem(`db-payments-count:v1:${userId}`, String(Math.max(prev, rows.length)));
       } catch {
         /* التخزين رفض: الفحص بيتشال، والكتابة ما بتتأثرش */
       }
@@ -296,7 +303,9 @@ async function applyDbWrite(
       await guardWritten(client, userId, "invoices", [...wanted]);
       // آخر طول قايمة فواتير اتكتبت — نفس فحص السندات عند القراءة (شوف `localDbBalances`).
       try {
-        localStorage.setItem(`db-invoices-count:v1:${userId}`, String(rows.length));
+        // نفس القاعدة: أكبر قايمة فواتير اتكتبت، مش آخرها (شوف تعليق السندات فوق).
+        const prev = Number(localStorage.getItem(`db-invoices-count:v1:${userId}`)) || 0;
+        localStorage.setItem(`db-invoices-count:v1:${userId}`, String(Math.max(prev, rows.length)));
       } catch {
         /* التخزين رفض: الفحص بيتشال */
       }

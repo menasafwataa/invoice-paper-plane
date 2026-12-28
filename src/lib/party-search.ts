@@ -37,8 +37,20 @@ export function normalizeArabicName(text: string): string {
 }
 
 export function partyIndex(parties: Party[]): PartyIndex {
-  const keys = parties.map((p) => normalizeArabicName(p.name));
-  return { rows: parties, keys, words: keys.map((k) => k.split(" ").filter(Boolean)) };
+  /**
+   * **صف بلا اسم ما يوقعش الشاشة** (٢٨ ديسمبر ٢٠٢٦، كونسول البوابة: `TypeError: Cannot read properties
+   * of undefined (reading 'length')` جوه `party-search` على شاشة العملاء). `rows` كان بيرجع الصفوف
+   * الخام زي ما هي، والترتيب في `nearPartyMatches` بيقرا `party.name.length` — صف واحد بلا `name`
+   * (صف مستورد/قديم) كان بيكسر البحث كله، والشاشة تفضل على حالة قديمة.
+   */
+  const rows: Party[] = [];
+  const keys: string[] = [];
+  for (const p of Array.isArray(parties) ? parties : []) {
+    if (!p || typeof p !== "object") continue;
+    rows.push(p);
+    keys.push(normalizeArabicName(String((p as { name?: string }).name ?? "")));
+  }
+  return { rows, keys, words: keys.map((k) => k.split(" ").filter(Boolean)) };
 }
 
 export interface PartyMatches {
@@ -98,7 +110,9 @@ export function nearPartyMatches(index: PartyIndex, query: string, limit = 3): P
     if (best <= maxDistance) out.push({ party: index.rows[i]!, distance: best });
     if (out.length >= 40) break;
   }
-  out.sort((a, b) => a.distance - b.distance || a.party.name.length - b.party.name.length);
+  // الاسم ممكن يكون `undefined` في صف قديم — الترتيب ما يقراش عليه.
+  const nameLen = (p: Party | undefined) => String((p as { name?: string } | undefined)?.name ?? "").length;
+  out.sort((a, b) => a.distance - b.distance || nameLen(a.party) - nameLen(b.party));
   return out.slice(0, limit).map((x) => x.party);
 }
 
