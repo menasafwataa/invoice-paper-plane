@@ -2805,31 +2805,6 @@ export async function writeLinesMirror(
 const slimmedLists = new WeakMap<Invoice[], Invoice[]>();
 const alreadySlim = new WeakSet<Invoice[]>();
 
-/**
- * **الكاتب ما يكتبش رؤوس فوق مستند فيه سطور** (٢٨ ديسمبر ٢٠٢٨/٢٨): القايمة بقت تتحمّل في الرام برؤوس
- * (السطور على القرص وتتقري لما تفتح فاتورة واحدة)، والـpersister بيكتب من الكاش — فكان هيكتب
- * `invoices_full` بلا سطور، وبحث الأصناف (اللي بيقرا من التخزين) يرجع صفر.
- *
- * القاعدة: **صفر حذف**. أي صف جاي من الكاش بلا سطور وله سطور متخزنة، سطوره المتخزنة بترجع له قبل
- * الكتابة. الصف الجديد اللي لسه ما اتخزنش بيتبعت زي ما هو (سطوره في الطابور).
- */
-function reattachStoredLines(rows: Invoice[], previous: unknown): Invoice[] {
-  if (!Array.isArray(previous)) return rows;
-  const byId = new Map<string, Invoice>();
-  for (const row of previous as Invoice[]) if (row && row.id) byId.set(String(row.id), row);
-  let touched = false;
-  const out = rows.map((row) => {
-    if (!row) return row;
-    const own = row.invoice_items;
-    if (Array.isArray(own) && own.length) return row;
-    const lines = byId.get(String(row.id))?.invoice_items;
-    if (!Array.isArray(lines) || lines.length === 0) return row;
-    touched = true;
-    return { ...row, invoice_items: lines };
-  });
-  return touched ? out : rows;
-}
-
 function slimInvoices(rows: Invoice[]): Invoice[] {
   // A list that came back from the device is already slim: slimming it again would hand back a new
   // array every time, and an unchanged list would look like a change to the flush.
@@ -3073,10 +3048,6 @@ async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> 
           if (stored && Array.isArray(stored.data)) {
             previous = { data: stored.data, savedAt: stored.savedAt } as OfflineEntry;
           }
-        }
-        // صفر حذف: السطور المتخزنة بترجع للصف قبل الكتابة لو الكاش جابه بلا سطور.
-        if (base === "invoices_full" && Array.isArray(data)) {
-          data = reattachStoredLines(data as Invoice[], previous?.data);
         }
         /**
          * **السند اللي على الجهاز ما بيتشالش بقايمة ناقصة** (٢٦ ديسمبر ٢٠٢٦، مينا: «بحفظ السند

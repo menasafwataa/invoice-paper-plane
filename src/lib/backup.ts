@@ -429,11 +429,11 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
   }
   /**
    * **الفواتير من نفس مصدر الشاشات، وبرقمها المعروض** (٢٥ ديسمبر ٢٠٢٦): الملف كان بيطلع
-   * `L-CR-00004` والشاشة `00004`. `readAll("invoices", { withLines: true })` بترجّع المحفوظ + الطابور، والرقم بيمر على
+   * `L-CR-00004` والشاشة `00004`. `readAll("invoices")` بترجّع المحفوظ + الطابور، والرقم بيمر على
    * `displayInvoiceNumber` — نفس الشكل اللي المستخدم شافه، فالاسترجاع يرجّع مستندات بأرقامها.
    */
   if (table === "invoices") {
-    const local = (await import("./read-all").then((m) => m.readAll("invoices", { withLines: true })).catch(() => [])) as Array<Record<string, unknown>>;
+    const local = (await import("./read-all").then((m) => m.readAll("invoices")).catch(() => [])) as Array<Record<string, unknown>>;
     if (local.length) return local.map((row) => ({ ...row, number: displayInvoiceNumber(row["number"] as string | null) }));
   }
   if (table === "invoice_items") {
@@ -447,10 +447,10 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     /**
      * **البنود من فواتير نفس المصدر** (٢٥ ديسمبر ٢٠٢٦): في الوضع المحلي الفاتورة وبنودها في الطابور،
      * وميرور `invoice_items` فاضي — فالنسخة كانت تطلع ببند واحد من فاتورتين (بند فاتورة الشراء ضايع)،
-     * وحركة المخزون بتتشتق من بند واحد. `readAll("invoices", { withLines: true })` بترجّع كل فاتورة ببنودها.
+     * وحركة المخزون بتتشتق من بند واحد. `readAll("invoices")` بترجّع كل فاتورة ببنودها.
      */
     const fromInvoices = (await import("./read-all")
-      .then((m) => m.readAll("invoices", { withLines: true }))
+      .then((m) => m.readAll("invoices"))
       .catch(() => [])) as Array<Record<string, unknown>>;
     const flat = fromInvoices.flatMap((inv) =>
       (Array.isArray(inv["invoice_items"]) ? (inv["invoice_items"] as Array<Record<string, unknown>>) : []).map((it) => ({
@@ -596,10 +596,10 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
      */
     /**
      * **المستندات من نفس مصدر شاشة المخزون** (٢٥ ديسمبر ٢٠٢٦): الشاشة بتحسب الرقم من
-     * `readAll("invoices", { withLines: true })` (المحفوظ + الطابور **ببنودهم**) + الجرد المعلّق. النسخة كانت بتاخد
+     * `readAll("invoices")` (المحفوظ + الطابور **ببنودهم**) + الجرد المعلّق. النسخة كانت بتاخد
      * الميرور المحفوظ + الطابور بلا بنود، فحساب المخزون بيرجع صفر والصنف يتكتب `qty: 0` والشاشة ٥٧.
      */
-    const liveDocs = (await import("./read-all").then((m) => m.readAll("invoices", { withLines: true })).catch(() => [])) as Array<Record<string, unknown>>;
+    const liveDocs = (await import("./read-all").then((m) => m.readAll("invoices")).catch(() => [])) as Array<Record<string, unknown>>;
     /**
      * **البنود بتتعلّق بالفواتير قبل الحساب** (٢٥ ديسمبر ٢٠٢٦): قايمة الفواتير على الجهاز بتتنزّل
      * برؤوس بس، فحساب المخزون كان بيدّي صفر لكل صنف ⇒ `qty: 0` والشاشة ٥٨. نفس قاعدة الشاشة:
@@ -709,9 +709,9 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     /**
      * **حركات المخزون من نفس مصدر الفواتير** (٢٥ ديسمبر ٢٠٢٦): كانت بتتشتق من الميرور المحفوظ بس،
      * وفاتورة الشراء اللي في الطابور ما كانتش تدخل — فحركة الشراء (٣ قطع) ناقصة من الملف وواحد بس
-     * موجود. `readAll("invoices", { withLines: true })` بترجّع المحفوظ + الطابور ببنودهم.
+     * موجود. `readAll("invoices")` بترجّع المحفوظ + الطابور ببنودهم.
      */
-    const liveInvoices = (await import("./read-all").then((m) => m.readAll("invoices", { withLines: true })).catch(() => [])) as Array<Record<string, unknown>>;
+    const liveInvoices = (await import("./read-all").then((m) => m.readAll("invoices")).catch(() => [])) as Array<Record<string, unknown>>;
     const invoices = (liveInvoices.length
       ? liveInvoices
       : (mergeRows("invoices", await savedRowsRaw("invoices", uid), uid) ?? [])) as Array<Record<string, unknown>>;
