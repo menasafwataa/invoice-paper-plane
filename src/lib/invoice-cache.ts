@@ -192,20 +192,23 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
    * `product` بتتكتب، والرقم يفضل ٢٠. السكة اللي بتشتغل فعلًا هي `writeOrQueue({op:"product"})`
    * بنفس شكل شاشة الأصناف (`payload` + `qtyBefore`)، فالصف بيدخل الطابور ويتكتب على السيرفر بعدها.
    */
-  if (APPLY_STOCK_ON_SAVE && applied.size > 0) {
+  if (APPLY_STOCK_ON_SAVE && (applied.size > 0 || delta.size > 0)) {
     const uid = storedUserId();
     if (uid) {
       const rows = qc.getQueryData<Product[]>(["products"]) ?? [];
       const byId = new Map(rows.map((p) => [p.id, p] as const));
       /**
-       * **الصنف اللي لسه في طابور الكتابة بيتكتب في الطابور، مش في الكاش** (٢٨ ديسمبر ٢٠٢٦، بلاغ
-       * وكيل Play على بروفايل جديد: صنف جديد + فاتورة شراء ٨ أصناف ⇒ المخزون **صفر**).
+       * **كل صنف في الحركة لازم ينتج كتابة دائمة** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة على `815dc4bc`:
+       * `apply:delta {entries:8, cacheHasDeltaIds:8, queueHasDeltaIds:1}` — واللي ثبت في
+       * `products.qty` بعد إعادة تحميل **صف واحد من ٨**. وفي البيع: الصنف مش في الطابور فما اتكتبش
+       * حاجة خالص).
        *
-       * الحساب كان بياخد صفوفه من كاش الاستعلام بس (`["products"]`)، والصنف الجديد في الوضع المحلي
-       * عايش في طابور الكتابة (`owrites-v1`) — مش في الميرور. فالصنف ما كانش بيتلاقى، الكمية ما
-       * بتتكتب، والمستند بيتستثنى من حساب العرض (لأنه بعد «سقف التشغيل» ومفروض إنه جوّه الرقم
-       * المخزّن) ⇒ **صفر**. والمستند هو الحركة، فالحق مع الحركة: لازم تتطبق على الصنف في أي مكان
-       * هو موجود فيه.
+       * السبب: الحلقة كانت بتكتب `writeOrQueue` **لكل صنف على حدة** — ٨ نداءات متوازية، كل واحد
+       * بيقرا قايمة الأصناف ويحط صفه ويكتبها. قراءة-تعديل-كتابة متزامنة على نفس المدخل ⇒ آخر كاتب
+       * بيمسح شغل اللي قبله، فصف واحد بس بينجو.
+       *
+       * الحل: **كتابة واحدة مجمّعة** لكل الأصناف اللي في قايمة الجهاز (`rememberLocalProductQtys`
+       * بتقرا مرة وتكتب مرة)، وبعدها — بالتسلسل — الأصناف اللي لسه في الطابور بس.
        */
       const queuedProducts = new Map(
         readWrites(uid)
@@ -213,37 +216,41 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
           .map((w) => [String(w.args.id ?? w.clientId ?? ""), w.args.payload] as const)
           .filter(([id]) => !!id),
       );
-      /**
-       * **الصنف اللي مش في الكاش خالص بيتحسب من الطابور** (٢٨ ديسمبر ٢٠٢٦، بوابة على `862ab649`:
-       * فاتورة شراء ٨ أصناف — كل صنف كمية ٢ — والمخزون فضل **صفر** بعد إعادة تحميل).
-       *
-       * الأصناف الثمانية اتولدوا من بنود الفاتورة نفسها (`linkFreeLinesToProducts`) في نفس الحفظ،
-       * فمش موجودين في كاش `["products"]` وقت تطبيق الحركة. الحلقة القديمة كانت بتلف على
-       * `applied` — و`applied` بيتعمّر **جوه** تحديث الكاش، فالصنف اللي مش في الكاش ما بيدخلش
-       * الحلقة أصلًا، وفرع الطابور ما كانش بيوصله أبدًا. الحركة كانت بتضيع في السكوت.
-       *
-       * القاعدة: الحركة بتتطبّق على **كل** صنف في `delta` — من الكاش لو موجود، وإلا من صف الطابور.
-       */
-      const missing = [...delta.keys()].filter((id) => !applied.has(id));
-      for (const id of missing) {
+      const batch = new Map<string, number>();
+      const queueOnly: Array<{ id: string; qty: number; before: number; payload: Record<string, unknown> }> = [];
+      for (const [id, change] of delta) {
+        const row = byId.get(id);
+        if (row) {
+          const rowQty = Number((row as { qty?: unknown }).qty);
+          const base = Number.isFinite(rowQty) ? rowQty : 0;
+          const nextQty = Math.round((base + change) * 1000) / 1000;
+          batch.set(id, nextQty);
+          continue;
+        }
         const queued = queuedProducts.get(id);
         if (!queued) continue;
-        const change = delta.get(id) ?? 0;
         const current = Number((queued as { qty?: unknown }).qty);
         const base = Number.isFinite(current) ? current : 0;
-        const qty = Math.round((base + change) * 1000) / 1000;
-        void writeOrQueue({
-          op: "product",
-          args: { id, payload: { ...queued, qty } as never, qtyBefore: base },
-        }).catch(() => undefined);
+        queueOnly.push({ id, qty: Math.round((base + change) * 1000) / 1000, before: base, payload: queued as Record<string, unknown> });
       }
-      for (const [id, qty] of applied) {
-        const row = byId.get(id);
-        if (!row) continue;
-        const before = Math.round((qty - (delta.get(id) ?? 0)) * 1000) / 1000;
-        const { id: _id, created_at: _created, ...payload } = row as unknown as Record<string, unknown> & { id: string; created_at?: string };
-        void writeOrQueue({ op: "product", args: { id, payload: { ...payload, qty } as never, qtyBefore: before } }).catch(() => undefined);
-      }
+      void (async () => {
+        try {
+          if (batch.size > 0) {
+            const { rememberLocalProductQtys } = await import("./local-products");
+            await rememberLocalProductQtys(uid, batch).catch(() => undefined);
+          }
+          // بالتسلسل: نفس سبب التجميع — كل كتابة بتقرا اللي قبلها.
+          for (const item of queueOnly) {
+            await writeOrQueue({
+              op: "product",
+              args: { id: item.id, payload: { ...item.payload, qty: item.qty } as never, qtyBefore: item.before },
+            }).catch(() => undefined);
+          }
+          stockTrace("apply:written", { batched: batch.size, queued: queueOnly.length });
+        } catch {
+          // الكتابة فشلت: الحركة في الكاش، والمخزون بيتحسب من المستندات كمان. مفيش رقم بيتغيّر في السكوت.
+        }
+      })();
     }
   }
   // ونفس الحركة على صفوف المخزن اللي الشاشة بتعرضها، لو كانت محمّلة.
