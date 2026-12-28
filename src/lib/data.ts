@@ -1466,21 +1466,8 @@ export const localDbBalancesQuery = () =>
     queryFn: async (): Promise<Map<string, number> | null> => {
       const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
       if (!uid) return null;
-      /**
-       * **الملخص المحفوظ الأول — والقاعدة ما تتبنيش على الرئيسية** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد).
-       *
-       * الأرصدة كانت بتتولد من قاعدة sql.js كل فتحة، فبناء القاعدة (١٥٫٥ ميجا) كان على المسار
-       * الحرج لأول شاشة: ٣٬١٢٧ مللي ×8 و٦٩٫١ ميجا. المحفوظ هو **نفس** الأرقام اللي القاعدة طلّعتها،
-       * ومعه بصمة الكتابة. **لو البصمة مش مطابقة، الملخص مش صالح**: الشاشة تستنى القاعدة، ومفيش رقم
-       * قديم بيتعرض على إنه صح.
-       */
-      const { freshBalanceCache, writeBalanceCache } = await import("./balance-cache");
-      const cached = freshBalanceCache(uid);
-      if (cached) return cached;
       const { localDbBalances } = await import("./local-db-session");
-      const fromDb = await localDbBalances(uid).catch(() => null);
-      if (fromDb) writeBalanceCache(uid, fromDb);
-      return fromDb;
+      return localDbBalances(uid).catch(() => null);
     },
     staleTime: 30_000,
   });
