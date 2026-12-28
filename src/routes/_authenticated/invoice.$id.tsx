@@ -598,7 +598,12 @@ function InvoiceDetail() {
     return () => clearTimeout(timer);
   }, [invoice, invoiceRead, autoTries]);
 
-  if (!isLocal && invoiceRead.isPending && !readTimedOut && !gaveUp) {
+  /**
+   * **حتى في الوضع المحلي: مفيش «لسه بتتقرا» بلا سقف** (٢٨ ديسمبر ٢٠٢٦، مينا: «فاتورة مش فاتحه» واقفة
+   * على السطر ده بلا زرار). الشرط كان `!isLocal`، ففي الوضع المحلي الشاشة كانت بتسقط لفرع تاني مالهوش
+   * زرار. دلوقتي الفرع ده بيمسك الحالتين، وفيه زرار «جرّب تقراها تاني» من أول ثانية.
+   */
+  if (invoiceRead.isPending && !readTimedOut && !gaveUp) {
     /**
      * **ممنوع صناديق فاضية** (٢٠ ديسمبر ٢٠٢٦): كانت تلات مستطيلات نابضة من غير كلمة واحدة — مينا شافها
      * وحسبها «الفاتورة اختفت». الشاشة تقول بالكلام إنها لسه بتحمّل، واسم اللي بتستناه، ومفيش صناديق
@@ -632,10 +637,28 @@ function InvoiceDetail() {
     }
     if (e) return <RouteError error={e as Error} reset={() => void invoiceRead.refetch()} withNav={false} />;
     if (autoTries < 3 && !gaveUp) {
+      /**
+       * **مفيش سطر انتظار بلا زرار** (٢٨ ديسمبر ٢٠٢٦): السطر ده كان بلا أي مخرج، فلو الشاشة وصلت له
+       * والمحاولات التلقائية ما كمّلتش (خيط مشغول، إعادة قراءة ما رجعتش)، مينا يقف قدامه للأبد.
+       */
       return (
         <div>
           <PageHeader back backTo="/invoices" title={t("فاتورة")} />
           <p className="px-4 py-6 text-sm text-muted-foreground">{t("الفاتورة لسه بتتقرا من الجهاز…")}</p>
+          <div className="space-y-2 px-4 pb-6 text-center">
+            <button
+              type="button"
+              className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold"
+              onClick={() => void invoiceRead.refetch()}
+            >
+              {t("جرّب تقراها تاني")}
+            </button>
+            <div>
+              <Link to="/invoices" className="text-primary">
+                {t("كل الفواتير")}
+              </Link>
+            </div>
+          </div>
         </div>
       );
     }

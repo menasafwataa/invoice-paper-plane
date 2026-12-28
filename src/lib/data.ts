@@ -3404,7 +3404,16 @@ export const expensesQuery = () =>
 
 /** An invoice with its lines from the 90-day copy kept for the reports, when it is in it. */
 async function invoiceFromLinesMirror(id: string): Promise<Invoice | undefined> {
-  const mirror = await readLinesMirror();
+  /**
+   * **قراءة الميرور ليها سقف هنا** (٢٨ ديسمبر ٢٨ ديسمبر ٢٠٢٦، مينا: «فاتورة مش فاتحه» واقفة على «لسه
+   * بتتقرا»). من ١.٩.٤١٦ الميرور بقى **يتقري في الوضع المحلي** (الختم المحلي)، وقراءته معناها قراءة
+   * نص ١٤ ميجا و`JSON.parse` له — على الخيط الرئيسي. شاشة الفاتورة بتستدعيها في أول فتح، فالساعة
+   * اللي بتطلّع «مش موجودة» بعد ٣ ثواني ما بتشتغلش أصلًا لأن الـJS مشغول.
+   *
+   * السقف مش بيلغي الميرور: لو رجع في الوقت بنستخدمه، ولو لأ الشاشة تكمّل على القايمة أو الرسالة —
+   * بدل ما تقف.
+   */
+  const mirror = await withDeadline(readLinesMirror(), 2_500).catch(() => undefined);
   const row = mirror?.rows.find((r) => r.id === id);
   return row && Array.isArray((row as { invoice_items?: unknown }).invoice_items) ? row : undefined;
 }
@@ -3654,7 +3663,8 @@ export const invoiceQuery = (id: string) =>
       // Which of the two truths to tell: the saved window does not reach this invoice, or nothing
       // at all was downloaded on this phone.
       const notHere = async (): Promise<InvoiceOfflineError> =>
-        new InvoiceOfflineError((await readLinesMirror()) ? "older" : "missing");
+        // الرسالة بس: ميرور متأخر ما يوقفش الشاشة عشان كلمة.
+        new InvoiceOfflineError((await withDeadline(readLinesMirror(), 800).catch(() => undefined)) ? "older" : "missing");
       /**
        * **قراءة الجهاز ليها سقف ثانية واحدة** (٢٢ ديسمبر ٢٠٢٦، سكرين شوت مينا: «الفاتورة لسه بتتقرا
        * من الجهاز…» وقفت على فاتورة ١١٧٠ ج.م). المفتاح `invoice:<id>` سريع، لكن لو مش مكتوب

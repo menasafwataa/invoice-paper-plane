@@ -1,0 +1,47 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+/**
+ * **الشاشة ما تقفش على «الفاتورة لسه بتتقرا»** (٢٨ ديسمبر ٢٠٢٦، مينا: «فاتورة مش فاتحه» — سكرين شوت
+ * الساعة ٧:١٢ على ١.٩.٤١٦: سطر الانتظار لوحده، مفيش بنود ولا زرار).
+ *
+ * السبب المرجّح: من ١.٩.٤١٦ ميرور البنود بقى يتقري في الوضع المحلي (الختم المحلي)، وقراءته قراءة نص
+ * ١٤ ميجا + `JSON.parse` على الخيط الرئيسي — فمؤقّت الـ٣ ثواني اللي بيطلّع «مش موجودة» ما بيشتغلش
+ * أصلًا. الحارس هنا على المستويين: القراءة ليها سقف، والشاشة ليها زرار في كل حالة انتظار.
+ */
+const SCREEN = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/invoice.$id.tsx"), "utf8");
+const DATA = readFileSync(resolve(process.cwd(), "src/lib/data.ts"), "utf8");
+
+describe("قراءة الميرور مالهاش سقف على الشاشة", () => {
+  it("الميرور في مسار فتح الفاتورة بيتقري بسقف", () => {
+    const at = DATA.indexOf("async function invoiceFromLinesMirror");
+    const body = DATA.slice(at, at + 900);
+    expect(body).toContain("withDeadline(readLinesMirror(), 2_500)");
+  });
+
+  it("ورسالة «مش متحمّلة» كمان مالهاش سقف مفتوح", () => {
+    expect(DATA).toContain("withDeadline(readLinesMirror(), 800)");
+  });
+});
+
+describe("كل حالة انتظار في شاشة الفاتورة ليها مخرج", () => {
+  it("حالة الانتظار الأولى فيها زرار إعادة قراءة", () => {
+    const at = SCREEN.indexOf("if (invoiceRead.isPending && !readTimedOut && !gaveUp) {");
+    expect(at).toBeGreaterThan(-1);
+    const body = SCREEN.slice(at, SCREEN.indexOf("if (!invoice) {", at));
+    expect(body).toContain('t("جرّب تقراها تاني")');
+  });
+
+  it("حالة «محاولات تلقائية» فيها زرار ورابط كمان، مش سطر لوحده", () => {
+    const at = SCREEN.indexOf("if (autoTries < 3 && !gaveUp) {");
+    expect(at).toBeGreaterThan(-1);
+    const body = SCREEN.slice(at, SCREEN.indexOf("return (", at + 10) + 1200);
+    expect(body).toContain('t("جرّب تقراها تاني")');
+    expect(body).toContain('t("كل الفواتير")');
+  });
+
+  it("الانتظار ما بقاش مقصور على السيرفر — الوضع المحلي كمان", () => {
+    expect(SCREEN).not.toContain("if (!isLocal && invoiceRead.isPending");
+  });
+});
