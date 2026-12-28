@@ -2580,10 +2580,25 @@ export function useProductsWithPending(): Product[] {
           pendingCategoryMoves(writes),
         ),
         pendingSalePrices(writes),
-      ).map((p) => ({
-        ...p,
-        qty_recorded: everRecorded.has(String((p as { id?: string }).id ?? "")) ? true : invoicesKnown ? false : undefined,
-      })),
+      ).map((p) => {
+        /**
+         * **الكارت بيعرض الرصيد المخزّن** (٢٨ ديسمبر ٢٠٢٦، قرار مينا بعد قياس عشرة أصناف: «الصح رقم
+         * المخزون»). الرقم المحسوب من المستندات بيتحفظ في `qty_docs` عشان أي شاشة تقدر تقول إن
+         * الاتنين مختلفين — لكن اللي بيتعرض هو المخزّن، مش المجموع المتضخّم.
+         *
+         * مثال من القياس: الاصيل تشكيلة ٢ج — المخزّن ١٢٤، والمجموع ١٬٩٥٤ · كفتة بداية ٤٥ قصاد
+         * ٥٬٤٠٧ · كبدة بقري طبق ٨ قصاد −١٢.
+         */
+        const id = String((p as { id?: string }).id ?? "");
+        const stored = Number(data.find((row) => String(row.id) === id)?.qty);
+        const computed = Number((p as { qty?: number }).qty) || 0;
+        return {
+          ...p,
+          qty: Number.isFinite(stored) ? stored : computed,
+          qty_docs: Math.round(computed * 1000) / 1000,
+          qty_recorded: everRecorded.has(id) ? true : invoicesKnown ? false : undefined,
+        };
+      }),
     [data, pending, writes, queue, savedInvoices, queuedIds, countTimes, invoicesKnown],
   );
   return __out;
