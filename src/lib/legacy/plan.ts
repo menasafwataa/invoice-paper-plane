@@ -376,10 +376,15 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     const id = legacyUuid(`${companyId}|invoice:${inv.ref}`);
     const createdAt = new Date(inv.dateMs).toISOString();
     const ownLines = linesByInvoice.get(inv.ref) ?? [];
-    if (ownLines.length === 0 && round2(inv.subtotal) > 0) {
-      skippedNoLines++;
-      continue;
-    }
+    /**
+     * **المستند بيتكتب دايمًا، وبيتعلم إن بنوده ناقصة** (٢٨ ديسمبر ٢٠٢٦، تصحيح الوالد).
+     *
+     * الفاتورة بإجمالي وصفر بند بتأثر على رصيد العميل — فرمزها **تغيير في فلوسه**، مش تنضيف.
+     * القاعدة: الرأس والإجمالي والطرف بيتكتبوا زي ما هما، ويتحط عليهم علم `lines_missing` مع
+     * `expected_subtotal`، والفاتورة تدخل في تقرير واحد «محتاجة مراجعة بنود».
+     */
+    const missingLines = ownLines.length === 0 && round2(inv.subtotal) > 0;
+    if (missingLines) skippedNoLines++;
     const linesSum = round2(ownLines.reduce((n, l) => n + round2(Number(l.qty) * Number(l.price)), 0));
     // مجموع البنود لازم يطابق الإجمالي الفرعي (فرق قرشين لكل بند للتقريب) — وإلا الملف نفسه ناقص.
     if (round2(inv.subtotal) > 0 && Math.abs(linesSum - round2(inv.subtotal)) > 0.02 * Math.max(1, ownLines.length)) {
@@ -409,7 +414,8 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
       ref_invoice_id: null,
       warehouse_id: null,
       created_at: createdAt,
-    });
+      ...(missingLines ? { lines_missing: true, expected_subtotal: round2(inv.subtotal) } : {}),
+    } as PlannedInvoiceRow);
     // **المبيعات حاجة والمشتريات حاجة**: العدّاد كان بيعدّ فواتير المورد كمان، فالملخص يقول
     // «٢ نقدي» لبيع نقدي + شراء نقدي (١٨ ديسمبر ٢٠٢٦).
     if (inv.kind === "cash" && party?.kind !== "supplier") cashCount++;
@@ -535,7 +541,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   }
   if (skippedNoLines > 0) {
     warnings.push(
-      `${skippedNoLines} فاتورة في الملف مالهاش بنود — ما اتستوردتش. الفاتورة بإجمالي وصفر بند أسوأ من فاتورة ناقصة: الأرقام تطلع كاملة وهي مش كاملة`,
+      `${skippedNoLines} فاتورة في الملف مالهاش بنود — اتستوردت بإجماليها وطرفها ومعلّمة «محتاجة مراجعة بنود». المستند ما بيتشالش، والرصيد ما بيتغيّرش`,
     );
   }
   if (linesMismatch > 0) {

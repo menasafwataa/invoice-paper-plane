@@ -283,12 +283,21 @@ export function writeQueueRows(userId: string, rows: QueuedInvoice[]): boolean {
      */
     const base = Number(head?.subtotal ?? head?.total) || 0;
     if (base > 0 && items.length === 0) {
+      /**
+       * **المستند بيتكتب معلّم، ما بيتشالش** (٢٨ ديسمبر ٢٠٢٦، تصحيح الوالد): الفاتورة بإجمالي وصفر
+       * بند بتأثر على رصيد العميل، فرميها تغيير في فلوسه. بتتكتب زي ما هي، وبيتحط عليها
+       * `items_missing` و`expected_subtotal`، وبتدخل تقرير «محتاجة مراجعة بنود».
+       */
       rejected.push({
         localId: String(row?.localId ?? ""),
         number: head?.number ?? null,
         total: Number(head?.total) || 0,
         count: 0,
         reason: "بلا بنود",
+      });
+      accepted.push({
+        ...row,
+        invoice: { ...(row.invoice as unknown as Record<string, unknown>), items_missing: true, expected_subtotal: base } as unknown as QueuedInvoice["invoice"],
       });
       continue;
     }
@@ -298,7 +307,7 @@ export function writeQueueRows(userId: string, rows: QueuedInvoice[]): boolean {
     noteRejectedQueueRows(userId, rejected);
     // **تحذير واحد مش ٢٠٠** (٢٨ ديسمبر ٢٠٢٦): سطر واحد بالعدد وأول ٥ أرقام، والباقي في التقرير.
     const names = rejected.slice(0, 5).map((r) => r.number ?? r.localId).join(" · ");
-    console.warn(`[queue] ${rejected.length} صف بلا بنود ما اتكتبش — ${names}${rejected.length > 5 ? " …" : ""}`);
+    console.warn(`[queue] ${rejected.length} صف بلا بنود اتكتب معلّم «محتاجة مراجعة» — ${names}${rejected.length > 5 ? " …" : ""}`);
   }
   return write(userId, accepted);
 }
