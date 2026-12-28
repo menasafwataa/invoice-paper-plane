@@ -9,6 +9,8 @@
  * الموديول ده — **بلا أي import**، عشان ما يعملش دورة: `offline-cache` بتبلّغ، و`local-db-session`
  * بتسجّل اللي بيسمع. لو القاعدة لسه ما اتبنتش، البلاغ بيروح على الفاضي (مفيش قاعدة تتكتب).
  */
+import { bumpPersistedWriteSeq } from "./write-seq";
+
 export type DbWriteSink = (event: {
   userId: string;
   /** "write" = صف اتكتب، "delete" = صف اتشال. */
@@ -37,6 +39,9 @@ export function setDbWriteSink(next: DbWriteSink | null): void {
 /** بيتنادى بعد كتابة ناجحة في الكاش. الأخطاء بتتبلع: الكتابة في الكاش هي اللي بتوقّع الحفظ. */
 export function noteDbWrite(userId: string, name: string, data: unknown): void {
   writes += 1;
+  // **البصمة المحفوظة بتتحرك مع كل كتابة** (٢٨ ديسمبر ٢٠٢٦): أي ملخص/خريطة محسوبة قبل الكتابة دي
+  // بقت قديمة، والقراءة هتعيد حسابها بدل ما تعرض رقم من قبل الحفظ (`write-seq.ts`).
+  bumpPersistedWriteSeq(userId);
   try {
     sink?.({ userId, kind: "write", name, data });
   } catch {

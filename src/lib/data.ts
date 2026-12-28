@@ -1484,13 +1484,44 @@ export const localDbSalesQuery = () =>
       today: { sales: number; returns: number; net: number };
       month: { sales: number; returns: number; net: number };
       count: number;
-      source?: "db" | "device";
+      source?: "db" | "device" | "cache";
     } | null> => {
       const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
       if (!uid) return null;
+      /**
+       * **الملخص المحفوظ الأول** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد: ×8 على الرئيسية = ٤٬٢٩٣ مللي).
+       *
+       * الأرقام التلاتة (بيع اليوم · بيع الشهر · العدّاد) كانت بتتولد من قاعدة sql.js كل مرة،
+       * فالشاشة تدفع تمن بناء القاعدة (١٥٫٥ ميجا) على المسار الحرج. المحفوظ مش رقم جديد: هو نفس
+       * الأرقام اللي القاعدة طلّعتها، ومعه **بصمة الكتابة** ويوم/شهر القاهرة. لو البصمة اتغيّرت
+       * (حفظ/تعديل/حذف/استعادة) أو اليوم اتغيّر، الملخص بيترمي وبنقرا من القاعدة — مفيش رقم قديم
+       * بيتعرض في السكوت.
+       */
+      const { cairoDay: dayNow, cairoMonth: monthNow } = await import("./cairo-time");
+      const dayKey = dayNow(new Date());
+      const monthKey = monthNow(new Date());
+      const { freshHomeSalesCache, writeHomeSalesCache } = await import("./home-sales-cache");
+      const cached = freshHomeSalesCache(uid, dayKey, monthKey);
+      if (cached) return { ...cached, source: "cache" as const };
       const { localDbSales } = await import("./local-db-session");
       const fromDb = await localDbSales(uid).catch(() => null);
-      if (fromDb) return { ...fromDb, source: "db" as const };
+      if (fromDb) {
+        /**
+         * **القايمة الصغيرة مع الأرقام في نفس الملخص** (٢٨ ديسمبر ٢٠٢٦): الرئيسية كانت بعد ما تاخد
+         * الأرقام من الملخص تفتح `localDbRecentQuery` — والقاعدة لسه ما اتبنتش، فيروح يقرا كل
+         * الفواتير من المخزن لأجل ٦ صفوف. الستة بيتحفظوا مع الأرقام بنفس بصمة الكتابة.
+         */
+        const { localDbRecentInvoices } = await import("./local-db-session");
+        const recent = await localDbRecentInvoices(uid, 6).catch(() => null);
+        writeHomeSalesCache(
+          uid,
+          { today: fromDb.today, month: fromDb.month, count: fromDb.count, ...(recent?.length ? { recent } : {}) },
+          dayKey,
+          monthKey,
+          recent ?? undefined,
+        );
+        return { ...fromDb, source: "db" as const };
+      }
       /**
        * **القاعدة لسه بتتبني: الرقم من مستندات الجهاز** (٢٨ ديسمبر ٢٠٢٦، حارس «كل استعلام له قراءة
        * من الجهاز»). الاستعلام كان بيرجّع `null` والشاشة هي اللي تقرا الجهاز — فالقاعدة اللي مينا

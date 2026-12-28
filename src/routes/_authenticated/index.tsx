@@ -57,7 +57,7 @@ import { balanceTileSide, HOME_SALE_TYPES, homeMissing, invoicesUnknown, parties
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, arabicCount} from "@/lib/format";
 import { Money } from "@/components/app/Money";
-import { EMPTY_SETTINGS, INVOICE_TYPE_LABELS } from "@/lib/types";
+import { EMPTY_SETTINGS, INVOICE_TYPE_LABELS, type Invoice } from "@/lib/types";
 import { stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import type { Order } from "@/lib/types";
 
@@ -270,7 +270,16 @@ function Home() {
    * (`localDbRecentQuery`) — والاحتياطي هو القديم بالحرف لما القاعدة ما تكونش جاهزة.
    */
   const dbSales = useQuery(localDbSalesQuery());
-  const dbRecent = useQuery({ ...localDbRecentQuery(), enabled: !!dbSales.data });
+  /**
+   * **القايمة ما تفتحش القاعدة لما الأرقام جايه من الملخص** (٢٨ ديسمبر ٢٠٢٦): الملخص المحفوظ بيحمل
+   * أحدث ٦ صفوف كمان (`home-sales-cache`)، فلو الأرقام من الملخص (`source === "cache"`) مفيش داعي
+   * نبني القاعدة عشان القايمة — ولو الملخص مش معه صفوف، القايمة تجيب من القاعدة زي الأول.
+   */
+  const salesFromCache = dbSales.data?.source === "cache";
+  const dbRecent = useQuery({
+    ...localDbRecentQuery(),
+    enabled: !!dbSales.data && !salesFromCache,
+  });
   /**
    * **الفواتير ما تتحمّلش والقراءة من القاعدة لسه بتبدأ** (٢٨ ديسمبر ٢٠٢٦، قياس الذاكرة: الرئيسية
    * peak ٣٨٫٦ → steady ٦٨٫٣ ميجا). `enabled: !dbSales.data` كان بيسمح بالتحميل في اللحظة اللي
@@ -283,7 +292,12 @@ function Home() {
   const allInvoices = useInvoicesWithPendingLoose({
     enabled: (dbSales.isSuccess && !dbSales.data) || dbSales.isError,
   });
-  const listInvoices = dbSales.data ? (dbRecent.data ?? []) : allInvoices;
+  const cachedRecent = (dbSales.data as { recent?: Invoice[] } | undefined)?.recent ?? [];
+  const listInvoices = salesFromCache
+    ? cachedRecent
+    : dbSales.data
+      ? (dbRecent.data ?? [])
+      : allInvoices;
   const branchView = useBranchView();
   const invoicesBusy = useIsFetching({ queryKey: ["invoices"] }) > 0;
   const settingsQ = useQuery(settingsQuery());
@@ -332,7 +346,9 @@ function Home() {
   // شريط «بعض البيانات مش موجودة» كان هيظهر على الرئيسية كل مرة (٢٧ ديسمبر ٢٠٢٦).
   // **`source` هو اللي بيحكم** (٢٨ ديسمبر ٢٠٢٦): الرقم اللي جاي من القاعدة كامل، واللي جاي من
   // مستندات الجهاز (والقاعدة لسه بتتبني) مش كامل بالضرورة — فالناقص يتقال زي ما كان.
-  const salesFromDb = dbSales.data?.source === "db";
+  // «cache» نفس حكم «db»: الملخص المحفوظ بيتولد من القاعدة وبيتحقق ببصمة الكتابة قبل ما يتعرض
+  // (`home-sales-cache.ts`)، فهو رقم كامل زي اللي جاي من القاعدة بالحرف.
+  const salesFromDb = dbSales.data?.source === "db" || dbSales.data?.source === "cache";
   const invoicesMissing = !salesFromDb && useNotLoaded("invoices");
   // قايمة فاضية مش صفر: على جهاز لسه بينزّل، الفواتير مش موجودة بعد فالمجموع بيطلع 0 وده مش رقم.
   // الصفر بيبقى حقيقي بس لما خطوة «كل الفواتير» تكون خلصت والقايمة فاضية فعلاً.
