@@ -345,6 +345,14 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   // **فاتورة بدون تاريخ مش فاتورة في ١٩٧٠**: `new Date(0)` كانت بتعمل فاتورة بتاريخ ١٩٧٠
   // وتدخل في تقارير وأعمار ديون مالهاش معنى (١٨ ديسمبر ٢٠٢٦). بتتخطى وتتقال.
   let skippedNoDate = 0;
+  /**
+   * **فاتورة بلا بنود ما تتستوردش** (٢٨ ديسمبر ٢٠٢٦، مراجعة الفلوس: ٦٬٨٤٠ فاتورة إجماليها أكبر من
+   * مجموع بنودها بفرق ٦٬٣٤٥٬٢٥٧٫٠٤). الاستيراد كان بيبني الفاتورة من `linesByInvoice.get(ref)`، ولو
+   * الملف ما جابش بنود للفاتورة دي الفاتورة كانت بتدخل **بإجمالي وصفر بند** — والبرنامج يعرضها
+   * كأنها فاتورة كاملة. الحارس هنا: الإجمالي الفرعي أكبر من صفر ومفيش بند ⇒ ما تتستوردش وتتقال.
+   */
+  let skippedNoLines = 0;
+  let linesMismatch = 0;
   for (const inv of sorted) {
     // A merchant whose name exists twice in the app: nothing is attached to a guess.
     if (inv.partyRef && ambiguousRefs.has(inv.partyRef)) {
@@ -367,6 +375,16 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     const paidOnInvoice = Math.min(Math.max(round2(inv.paid), 0), net);
     const id = legacyUuid(`${companyId}|invoice:${inv.ref}`);
     const createdAt = new Date(inv.dateMs).toISOString();
+    const ownLines = linesByInvoice.get(inv.ref) ?? [];
+    if (ownLines.length === 0 && round2(inv.subtotal) > 0) {
+      skippedNoLines++;
+      continue;
+    }
+    const linesSum = round2(ownLines.reduce((n, l) => n + round2(Number(l.qty) * Number(l.price)), 0));
+    // مجموع البنود لازم يطابق الإجمالي الفرعي (فرق قرشين لكل بند للتقريب) — وإلا الملف نفسه ناقص.
+    if (round2(inv.subtotal) > 0 && Math.abs(linesSum - round2(inv.subtotal)) > 0.02 * Math.max(1, ownLines.length)) {
+      linesMismatch++;
+    }
     invoices.push({
       id,
       user_id: userId,
@@ -514,6 +532,14 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     });
   if (skippedAmbiguous > 0) {
     warnings.push(`${skippedAmbiguous} حركة اتخطت لأن أصحابها أسماءهم متكررة في التطبيق — راجع قايمة «محتاج مراجعة»`);
+  }
+  if (skippedNoLines > 0) {
+    warnings.push(
+      `${skippedNoLines} فاتورة في الملف مالهاش بنود — ما اتستوردتش. الفاتورة بإجمالي وصفر بند أسوأ من فاتورة ناقصة: الأرقام تطلع كاملة وهي مش كاملة`,
+    );
+  }
+  if (linesMismatch > 0) {
+    warnings.push(`${linesMismatch} فاتورة مجموع بنودها في الملف مش مطابق لإجماليها — راجعها في برنامجك القديم`);
   }
   if (skippedNoDate > 0) {
     warnings.push(`${skippedNoDate} فاتورة/سند اتخطى لأن تاريخه مش موجود أو مش صالح — مكانش هينفع يتسجل في 1970`);
