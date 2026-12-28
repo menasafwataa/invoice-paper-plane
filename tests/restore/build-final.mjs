@@ -84,11 +84,20 @@ for (const inv of target.invoices ?? []) {
   }
 }
 
-/** السندات: مجموعة ملف واحد كاملة، بعد استبعاد اللي طرفه مش في الهدف. */
-const vouchersAll = (Array.isArray(vouchers.payments) ? vouchers.payments : []).filter(
-  (p) => !p?.party_id || partyIds.has(String(p.party_id)),
-);
-const vouchersDropped = (Array.isArray(vouchers.payments) ? vouchers.payments : []).length - vouchersAll.length;
+/**
+ * **السندات = مجموعة الملف + كل سند على جهازه مش موجود فيها** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة:
+ * PV-00578 اتحفظ بعد ١٤:٣٨ بثماني ساعات، وكان هيختفي من الاسترجاع).
+ *
+ * صفوف الجهاز **حيّة بطبيعتها**: اللي عليها اتكتب بعد أي ملف، فإضافتها ما بترجّعش سند اتمسح.
+ * ده إصلاح القاعدة مش الحادثة.
+ */
+const baseVouchers = Array.isArray(vouchers.payments) ? vouchers.payments : [];
+const baseIds = new Set(baseVouchers.map((p) => String(p?.id ?? "")).filter(Boolean));
+const deviceVouchers = Array.isArray(target.payments) ? target.payments : [];
+const addedFromDevice = deviceVouchers.filter((p) => p?.id && !baseIds.has(String(p.id)));
+const vouchersMerged = [...baseVouchers, ...addedFromDevice];
+const vouchersAll = vouchersMerged.filter((p) => !p?.party_id || partyIds.has(String(p.party_id)));
+const vouchersDropped = vouchersMerged.length - vouchersAll.length;
 
 /** سطور لفاتورة مش في الهدف بتتشال. */
 const linesDropped = linesOut.filter((r) => !invoiceIds.has(String(r?.invoice_id ?? ""))).length;
@@ -141,6 +150,7 @@ console.log(
       invoicesWithLinesFromPrimary: fromPrimary,
       linesDropped,
       vouchersDropped,
+      vouchersAddedFromDevice: addedFromDevice.map((p) => p?.number ?? p?.id),
       invoicesWithoutLines: emptyInvoices.length,
       invoicesWithoutLinesValue: Math.round(emptyValue * 100) / 100,
     },
