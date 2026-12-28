@@ -15,7 +15,6 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import type { Invoice } from "@/lib/types";
 import { t } from "@/lib/i18n";
-import { normalizeArabicName } from "@/lib/party-search";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { isLocalOnly } from "@/lib/local-only";
@@ -36,6 +35,32 @@ export const Route = createFileRoute("/_authenticated/item-search")({
 });
 
 type Side = "customers" | "suppliers";
+
+/**
+ * **الشاشة دي ما بتعتمدش على فهرس العملاء** (٢٨ ديسمبر ٢٠٢٦، البوابة: نفس الخطأ
+ * `Cannot read properties of undefined (reading 'length')` من موديول `party-search` عند فتح بحث
+ * الأصناف، والستاك مصغّر فمش باين أي دالة بالظبط). الشاشة دي بتدوّر في أسماء الأصناف، مش في العملاء —
+ * فبدل ما نلفّ حوالين دالة مش بتاعتنا، بقى عندها توحيدها المحلي بنفس القواعد بالظبط
+ * (همزات/تاء مربوطة/ياء/تشكيل/تطويل)، وما بترميش على أي شكل.
+ */
+const itemKey = (text: unknown): string => {
+  let raw: string;
+  try {
+    raw = String(text ?? "");
+  } catch {
+    return "";
+  }
+  return raw
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ئ/g, "ي")
+    .replace(/ؤ/g, "و")
+    .replace(/ة/g, "ه")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+};
 
 const isSale = (k: string) => k === "cash_sale" || k === "credit_sale" || k === "sale_return";
 const isPurchase = (k: string) => k === "purchase" || k === "purchase_return";
@@ -131,7 +156,7 @@ function ItemSearch() {
 
   const rows = useMemo(() => {
     // نفس توحيد البحث العربي (همزات/تاء مربوطة/ياء/تشكيل): «كرتونه» لازم تلاقي «كرتونة».
-    const q = normalizeArabicName(query);
+    const q = itemKey(query);
     type Row = { key: string; name: string; qty: number; unit: string; price: number; total: number; invoice: Invoice };
     if (!q) return [] as Row[];
     const out: Row[] = [];
@@ -145,7 +170,7 @@ function ItemSearch() {
       // with the customer: sold 10 and returned 2 reads 8, not 10.
       const sign = inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return" ? -1 : 1;
       for (const it of inv.invoice_items ?? []) {
-        if (!normalizeArabicName(it.product_name ?? "").includes(q)) continue;
+        if (!itemKey(it.product_name).includes(q)) continue;
         out.push({
           key: `${inv.id}:${it.id ?? it.product_name}`,
           name: it.product_name ?? "",
