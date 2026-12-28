@@ -331,22 +331,26 @@ describe("invoiceBalance", () => {
     // «السابق» بيستبعد الشيك اللي في نفس اللحظة — زي الكشف بالحرف.
     expect(bal.previous).toBe(0);
     /**
-     * **«الرصيد بعد الفاتورة» = قفل الكشف، مش سطر الفاتورة** (٢٧ ديسمبر ٢٠٢٦، قرار الوالد): الشيك
-     * اللي بنفس لحظة الفاتورة بيقف **بعدها** في الكشف، فقفل الكشف ٦٠٠ وسطر الفاتورة ١٬٠٠٠. الرقم
-     * اللي بيتعرض بعد الفاتورة لازم يساوي اللي الكشف بيقفل عليه، وإلا يبقى رقمين لنفس الحاجة.
+     * **«الرصيد بعد الفاتورة» = سطر الفاتورة في الكشف** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد بعد مراجعة
+     * مستقلة): الكشف بيحط الفواتير قبل السندات في نفس اللحظة، فسطر الفاتورة ١٬٠٠٠ وقفل الكشف ٦٠٠.
+     * اللي بيتعرض بعد الفاتورة لازم يساوي **سطرها**، والاتنين ما يختلفوش أبدًا.
      */
     const rows = statementRows("c1", 0, [a], [cheque], "customer");
-    expect(bal.current).toBe(rows[rows.length - 1]!.balance);
-    expect(bal.current).toBe(600);
+    const row = rows.find((r) => r.invoiceId === "a")!;
+    expect(bal.current).toBe(row.balance);
+    expect(bal.current).toBe(1000);
   });
 
-  it("سند في نفس لحظة الفاتورة داخل في الرصيد بعد الفاتورة", () => {
+  it("سند في نفس لحظة الفاتورة ما بيغيّرش الرصيد بعد الفاتورة", () => {
     const at = "2026-12-01T10:00:00.000Z";
     const a = inv({ id: "a", invoice_type: "credit_sale", total: 1000, paid_amount: 0, created_at: at });
     const cheque = p({ id: "v1", amount: 400, created_at: at });
-    expect(invoiceBalance(a, 0, [a], [cheque], "customer").current).toBe(600);
-    // ومن غير الشيك: الرقم زي ما هو ١٠٠٠ — يعني الشيك هو اللي غيّره، مش حاجة تانية.
+    // ٢٨ ديسمبر ٢٠٢٦: السند اللي بنفس اللحظة بيقف بعد الفاتورة في الكشف، فسطرها ١٬٠٠٠ — والورق معاه.
+    expect(invoiceBalance(a, 0, [a], [cheque], "customer").current).toBe(1000);
     expect(invoiceBalance(a, 0, [a], [], "customer").current).toBe(1000);
+    // سند **بعد** الفاتورة بلحظة: ده اللي بيغيّر الرقم فعلاً.
+    const later = p({ id: "v2", amount: 400, created_at: "2026-12-01T10:00:01.000Z" });
+    expect(invoiceBalance(a, 0, [a], [later], "customer").current).toBe(600);
   });
   it("a return lowers the balance by its total", () => {
     const old = inv({ id: "a", invoice_type: "purchase", total: 1000, created_at: "2026-11-01T00:00:00Z" });
