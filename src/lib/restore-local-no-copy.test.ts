@@ -14,25 +14,20 @@ import { describe, expect, it, vi } from "vitest";
 
 const written: Array<{ table: string; rows: number }> = [];
 
-vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+/**
+ * **الـmock بياخد الموديول الحقيقي ويضيف فوقه** (٢٨ ديسمبر ٢٠٢٦، بعد ثلاث runs ضاعت على «تصدير ناقص
+ * في الـmock»). كل مرة `restore-local.ts` يستورد دالة جديدة، الـmock القديم ما كانش يعرفها والاختبار
+ * يقع برسالة «No export is defined on the mock» — والـrun يضيع على عيب في التست مش في البرنامج.
+ *
+ * القاعدة: `...actual` الأول (فأي دالة جديدة موجودة تلقائيًا)، وبعده الدوال اللي التست بيتحكم فيها
+ * فعلاً (الكتابة والمسح والقراءة) عشان يقدر يقيس الأعداد.
+ */
+vi.mock("@/lib/offline-cache", async (importOriginal: () => Promise<Record<string, unknown>>) => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
   const __m = {
     readOfflineEntry: vi.fn(async () => undefined),
-    /**
-     * **`removeOfflineEntry` لازم تكون في الـmock** (٢٨ ديسمبر ٢٠٢٦): `restore-local.ts` بقى بيناديها
-     * (سطر ٣٢٨)، والـmock القديم ما كانش فيها فالاستيراد بيرجع `undefined` والتست يقع.
-     */
     removeOfflineEntry: vi.fn(async () => undefined),
-    /**
-     * **`removeInvoiceDocumentsFor` كمان** (٢٨ ديسمبر ٢٠٢٦): `restore-local.ts:390` بيناديها لما
-     * الملف بيحدد فواتير، والـmock ما كانش فيها فالتست وقع بـ«No export is defined on the mock».
-     * بترجّع عدد المستندات اللي اتشالت — صفر هنا لأن الـmock مش بيمسك مستندات.
-     */
     removeInvoiceDocumentsFor: vi.fn(async () => 0),
-    /**
-     * **وباقي اللي `restore-local.ts` بيستورده** (٢٨ ديسمبر ٢٠٢٦): الاسترجاع بيمسح بمجموعة بادئات
-     * (`removeOfflineEntriesByPrefix`) وبيعمل كتابة مجمّعة (`writeOfflineEntriesBulk`). الـmock لازم
-     * يشيل كل اللي الملف بيستورده، مش اللي التست بيلمسه بس — وإلا الاختبار يقع بأول نداء.
-     */
     removeOfflineEntriesByPrefix: vi.fn(async () => 0),
     writeOfflineEntriesBulk: vi.fn(async (_u: string, entries: Record<string, unknown>) => {
       for (const [name, entry] of Object.entries(entries ?? {})) {
@@ -47,6 +42,7 @@ vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
     }),
   };
   return {
+    ...actual,
     ...__m,
     writeOfflineEntryAnyName: async (userId: string, name: string, entry: unknown) => {
       const base = String(name).split(":")[0] ?? "";
@@ -68,7 +64,7 @@ vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
       return seen ? first : undefined;
     },
   };
-})());
+});
 
 const { withRestoreKeys, restoreToDevice } = await import("./restore-local");
 
