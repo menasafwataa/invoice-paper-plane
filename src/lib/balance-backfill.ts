@@ -140,8 +140,9 @@ export async function runBackfill(deps: BackfillDeps): Promise<BackfillState> {
   for (const inv of deps.invoices) {
     const id = inv.party_id;
     if (!id) continue;
-    if (!byParty.has(id)) byParty.set(id, []);
-    byParty.get(id).push(inv);
+    const bucket = byParty.get(id);
+    if (bucket) bucket.push(inv);
+    else byParty.set(id, [inv]);
   }
   const partyIds = [...byParty.keys()].sort();
   state.total = partyIds.reduce((sum, id) => sum + uniqueDocuments(byParty.get(id) ?? []).length, 0);

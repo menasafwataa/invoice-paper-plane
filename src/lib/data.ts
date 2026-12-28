@@ -3537,7 +3537,7 @@ export async function invoiceFromCachedList(id: string): Promise<Invoice | undef
   for (const name of ["invoices", "invoices_full"]) {
     const list = await readOfflineEntry<Invoice[]>(name, uid).catch(() => undefined);
     const hit = list?.find((row) => row?.id === id);
-    if (hit) return { ...hit, invoice_items: mine } as Invoice;
+    if (hit) return { ...hit, invoice_items: mine } as unknown as Invoice;
   }
   /**
    * **الصف اللي في القايمة بيفتح** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc368: القايمة فيها الفاتورة،
@@ -3549,7 +3549,7 @@ export async function invoiceFromCachedList(id: string): Promise<Invoice | undef
    */
   const rows = await invoicesForScreen(uid).catch(() => [] as Invoice[]);
   const fromList = rows.find((row) => String(row?.id ?? "") === String(id));
-  if (fromList) return { ...fromList, invoice_items: mine } as Invoice;
+  if (fromList) return { ...fromList, invoice_items: mine } as unknown as Invoice;
   return undefined;
 }
 
