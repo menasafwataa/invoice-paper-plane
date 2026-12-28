@@ -1784,7 +1784,12 @@ export function snapshotCacheKeys(): number {
 export async function forgetInvoiceInMirror(userId: string, invoiceId: string): Promise<void> {
   if (!userId) return;
   const snap = await currentSnapshot(userId);
-  const invoiceLists = ["invoices", "invoices_recent", "invoices_page"];
+  /**
+   * **`invoices_full` كانت مش في القايمة** (٢٨ ديسمبر ٢٠٢٦): الفاتورة المحذوفة كانت بتفضل في
+   * `invoices_full`، و`readAll("invoices")` بيقراه **قبل** `invoices` — يعني الفاتورة ترجع تظهر
+   * بعد الحذف على أي شاشة بتقرا منه.
+   */
+  const invoiceLists = ["invoices", "invoices_recent", "invoices_page", "invoices_full"];
   const touched: string[] = [];
   for (const key of Object.keys(snap)) {
     if (!invoiceLists.includes(key.split(":")[0] ?? "")) continue;
@@ -1792,6 +1797,21 @@ export async function forgetInvoiceInMirror(userId: string, invoiceId: string): 
     if (entry && Array.isArray(entry.data)) {
       snap[key] = { ...entry, data: (entry.data as Invoice[]).filter((r) => r.id !== invoiceId) };
       touched.push(key);
+    }
+  }
+  /**
+   * **بنود الفاتورة المحذوفة كانت بتفضل** (٢٨ ديسمبر ٢٠٢٦، مراجعة مستقلة: ١٠٧ سطر يتيم في ١٨
+   * فاتورة محذوفة، بـ٤٧٬٦٥٥٫٢٧ في تقارير البنود). الحذف كان بيشيل الفاتورة من القوايم وصفّها
+   * (`invoice:<id>`) وما بيلمسش `invoice_items` — فالسطور تفضل بلا فاتورة وتتحسب في الأكثر مبيعًا
+   * والتكلفة والربح. دلوقتي بنودها بتتشال في نفس العملية.
+   */
+  const itemsEntry = snap["invoice_items"];
+  if (itemsEntry && Array.isArray(itemsEntry.data)) {
+    const before = itemsEntry.data as Array<{ invoice_id?: string | null }>;
+    const kept = before.filter((row) => String(row?.invoice_id ?? "") !== invoiceId);
+    if (kept.length !== before.length) {
+      snap["invoice_items"] = { ...itemsEntry, data: kept };
+      touched.push("invoice_items");
     }
   }
   delete (snap as Record<string, unknown>)[`invoice:${invoiceId}`];
