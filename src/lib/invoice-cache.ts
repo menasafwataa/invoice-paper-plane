@@ -4,7 +4,7 @@ import type { Invoice, InvoiceItem, Payment, Product, ProductStock } from "./typ
 import { markOfflineStale, markListLive, readOfflineEntry, writeOfflineEntry, writeOfflineEntryVerified } from "./offline-cache";
 import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
-import { writeOrQueue } from "./write-queue";
+import { readWrites, writeOrQueue } from "./write-queue";
 import { storedUserId } from "./auth-session";
 import { InvoiceWithoutItemsError } from "./offline-queue";
 import { roleOnDevice, scopeKey } from "./rep-scope";
@@ -122,7 +122,15 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
       const change = delta.get(p.id);
       if (!change) return p;
       touched = true;
-      const qty = Math.round((Number(p.qty) + change) * 1000) / 1000;
+      /**
+       * **الكمية الغائبة صفر، مش NaN** (٢٨ ديسمبر ٢٠٢٦، بلاغ وكيل Play: الصنف بيتكتب بكمية NaN).
+       *
+       * `Number(p.qty)` على صف بلا `qty` = `NaN`، و`NaN + change` = `NaN`، فالرقم اللي بيتكتب في
+       * الصنف (وفي الطابور) بيبقى `NaN` — وبعدها شاشة تعديل الصنف بتعرضه «NaN». الحساب بيبدأ من
+       * صفر لما الرقم مش موجود، والرقم الغائب ما بيتحوّلش لرقم في السكوت.
+       */
+      const base = Number.isFinite(Number(p.qty)) ? Number(p.qty) : 0;
+      const qty = Math.round((base + change) * 1000) / 1000;
       applied.set(p.id, qty);
       return { ...p, qty };
     });
@@ -141,9 +149,35 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
     if (uid) {
       const rows = qc.getQueryData<Product[]>(["products"]) ?? [];
       const byId = new Map(rows.map((p) => [p.id, p] as const));
+      /**
+       * **الصنف اللي لسه في طابور الكتابة بيتكتب في الطابور، مش في الكاش** (٢٨ ديسمبر ٢٠٢٦، بلاغ
+       * وكيل Play على بروفايل جديد: صنف جديد + فاتورة شراء ٨ أصناف ⇒ المخزون **صفر**).
+       *
+       * الحساب كان بياخد صفوفه من كاش الاستعلام بس (`["products"]`)، والصنف الجديد في الوضع المحلي
+       * عايش في طابور الكتابة (`owrites-v1`) — مش في الميرور. فالصنف ما كانش بيتلاقى، الكمية ما
+       * بتتكتب، والمستند بيتستثنى من حساب العرض (لأنه بعد «سقف التشغيل» ومفروض إنه جوّه الرقم
+       * المخزّن) ⇒ **صفر**. والمستند هو الحركة، فالحق مع الحركة: لازم تتطبق على الصنف في أي مكان
+       * هو موجود فيه.
+       */
+      const queuedProducts = new Map(
+        readWrites(uid)
+          .filter((w): w is Extract<typeof w, { op: "product" }> => w.op === "product")
+          .map((w) => [String(w.args.id ?? w.clientId ?? ""), w.args.payload] as const)
+          .filter(([id]) => !!id),
+      );
       for (const [id, qty] of applied) {
         const row = byId.get(id);
-        if (!row) continue;
+        if (!row) {
+          const queued = queuedProducts.get(id);
+          if (queued) {
+            const before = Math.round((qty - (delta.get(id) ?? 0)) * 1000) / 1000;
+            void writeOrQueue({
+              op: "product",
+              args: { id, payload: { ...queued, qty } as never, qtyBefore: before },
+            }).catch(() => undefined);
+          }
+          continue;
+        }
         const before = Math.round((qty - (delta.get(id) ?? 0)) * 1000) / 1000;
         const { id: _id, created_at: _created, ...payload } = row as unknown as Record<string, unknown> & { id: string; created_at?: string };
         void writeOrQueue({ op: "product", args: { id, payload: { ...payload, qty } as never, qtyBefore: before } }).catch(() => undefined);
