@@ -1463,11 +1463,11 @@ export async function backupFile(onProgress?: (p: BackupProgress) => void): Prom
   const device = meta?.device ?? [];
   const missing = meta?.missing ?? [];
   /**
-   * **رجوع للطريقة القديمة** (٢٨ ديسمبر ٢٠٢٦): البثّ المقسّم وقف التصدير (جولتين وقفوا بعد ١١٠ و١١٥
-   * ثانية بدون ملف) وشاشة `/backup` طلعت فاضية. الصيغة كانت صح، لكن المخاطرة أكبر من المكسب —
-   * رجعنا لـ`gzip(JSON.stringify(backup))` اللي كان شغال، والتحسين هيرجع بقياس على البوابة.
+   * **البثّ المقسّم رجع** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة بعد الرجوع عنه): التصدير ما خلصش في ٧٣ ولا
+   * ٩٥ ثانية على الراس اللي شاله، وبالبثّ خلّص في **٢٫٢ و٢٫٧ ثانية**. و«شاشة /backup فاضية» كان
+   * سيرفر ستاتيك قديم ماسك البورت (٢٨ ملف 404)، مش الكود. فالرجوع كان غلط واتصلح.
    */
-  const bytes = await gzip(JSON.stringify(backup));
+  const bytes = await gzipJsonStream(backup);
   const pendingUnread = meta?.pending_unread === true;
   const complete = meta?.complete ?? (device.length === 0 && missing.length === 0 && !pendingUnread);
   const file = new File([bytes as unknown as BlobPart], backupName(new Date(), !complete), {
@@ -1596,7 +1596,7 @@ export async function fillInvoiceItemsMirror(
      * العدد صغير (الفواتير بلا بنود بس)، فالتكلفة حفنة قراءات مش مسح كامل.
      */
     const withLines = new Set([...base, ...added].map((row) => String((row as { invoice_id?: unknown }).invoice_id ?? "")).filter(Boolean));
-    const listed = (await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined)) ?? [];
+    const listed = (await readOfflineEntry<Array<{ id?: string | null }>>("invoices", uid).catch(() => undefined)) ?? [];
     const missing = listed
       .map((row) => String((row as { id?: unknown })?.id ?? ""))
       .filter((id) => id && !withLines.has(id))
