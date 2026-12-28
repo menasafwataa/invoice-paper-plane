@@ -1515,6 +1515,28 @@ export function invoiceItemsFromQueue(
   return out;
 }
 
+/**
+ * **تغطية بنود النسخة — من نفس مصدر التصدير** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد: «مصدر واحد للبنود
+ * بيُستخدم في التصدير وفي عدّاد التغطية»).
+ *
+ * الشاشة كانت بتعدّ من `linesOnDevice` (مرآة التقارير) والتغطية من علامة `localStorage`، والتصدير
+ * من `deviceRows` — تلاتة مصادر برقم واحد مطلوب. الدالة دي بتعدّ من **نفس** `deviceRows` اللي الملف
+ * بيتبني منها (وما بتحسبش شيئًا من عندها)، فالرقم على الشاشة = الرقم في الملف.
+ */
+export async function invoiceLinesCoverage(
+  uid?: string | null,
+): Promise<{ invoices: number; covered: number; rows: number }> {
+  try {
+    const invoices = ((await deviceRows("invoices")) ?? []) as Array<{ id?: unknown }>;
+    const lines = ((await deviceRows("invoice_items")) ?? []) as Array<{ invoice_id?: unknown }>;
+    const ids = invoices.map((row) => String(row?.id ?? "")).filter(Boolean);
+    const withLines = new Set(lines.map((row) => String(row?.invoice_id ?? "")).filter(Boolean));
+    return { invoices: ids.length, covered: ids.filter((id) => withLines.has(id)).length, rows: lines.length };
+  } catch {
+    return { invoices: 0, covered: 0, rows: 0 };
+  }
+}
+
 /** تغطية البنود على الجهاز من العلامة المحلية — بلا أي سؤال للسيرفر. */
 export function readItemsCoverage(uid: string | null | undefined): { expected: number; rows: number; complete: boolean } {
   if (!uid || typeof localStorage === "undefined") return { expected: 0, rows: 0, complete: false };

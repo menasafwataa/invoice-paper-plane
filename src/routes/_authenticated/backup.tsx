@@ -9,6 +9,7 @@ import {
   backupFile,
   deviceBackupFile,
   readItemsCoverage,
+  invoiceLinesCoverage,
   repBackupFile,
   repOmittedCount,
   type BackupProgress,
@@ -416,9 +417,14 @@ function BackupPageBody() {
       let total = 0;
       let covered = 0;
       try {
-        const invoices = (await readOfflineEntry<unknown[]>("invoices").catch(() => undefined)) ?? [];
-        total = invoices.length;
-        covered = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
+        /**
+         * **العدّاد من نفس مصدر الملف** (٢٨ ديسمبر ٢٠٢٦): كان `linesOnDevice` (مرآة التقارير)،
+         * والملف بيتبني من `deviceRows`. الرقم بقى واحد من الاتنين، ومصدره `invoiceLinesCoverage`
+         * اللي بتقرا نفس اللي الملف بيقراه — فمفيش «١٠٤٥٦ من ١٠٨٣٧» والملف شايل غير كده.
+         */
+        const cov = await invoiceLinesCoverage(user?.id).catch(() => ({ invoices: 0, covered: 0, rows: 0 }));
+        total = cov.invoices;
+        covered = cov.covered;
       } catch {
         /* القياس فشل: منمنعش النسخة عشان قراءة ناقصة */
       }
@@ -464,7 +470,8 @@ function BackupPageBody() {
           setLineProgress(null);
         }
         await measureLines();
-        const after = (await linesOnDevice().catch(() => ({ rows: 0, invoices: 0 }))).invoices;
+        // نفس المصدر: العدّاد بعد المحاولة من الملف نفسه، مش من مرآة تانية.
+        const after = (await invoiceLinesCoverage(user?.id).catch(() => ({ invoices: 0, covered: 0, rows: 0 }))).covered;
         setLinesNote(
           after < total
             ? timedOut
