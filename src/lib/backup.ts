@@ -1754,6 +1754,7 @@ export async function deviceBackupFile(
    */
   let done = 0;
   let linesRows = 0;
+  let paymentsRows = 0;
   let pendingUnread = false;
   const rowCounts: Record<string, number> = {};
   const blob = await streamBackupFile(async (write) => {
@@ -1772,6 +1773,7 @@ export async function deviceBackupFile(
         await write(t, rows);
         rowCounts[t] = count;
         if (t === "invoice_items") linesRows = count;
+        if (t === "payments") paymentsRows = count;
       } else if (DEVICE_COPIES[t] || t === "invoice_items" || t === "first_open") {
         /**
          * **الجدول الفاضي بيتكتب فاضي** (٢٧ ديسمبر ٢٠٢٦): نفس قاعدة `buildDeviceBackup` — الغياب
@@ -1829,7 +1831,8 @@ export async function deviceBackupFile(
       complete:
         missing.length === 0 &&
         !pendingUnread &&
-        (itemsExpected === 0 || linesRows >= itemsExpected),
+        (itemsExpected === 0 || linesRows >= itemsExpected) &&
+        (paymentsExpected === 0 || paymentsRows >= paymentsExpected),
       // عدد صفوف كل جدول جوه الملف: اللي يفتح النسخة يشوفه بعينه.
       rows_per_table: rowCounts,
       // البنود: كام متوقع وكام اللي في الملف — الفرق هو اللي يخلي النسخة «ناقصة».
@@ -1840,7 +1843,17 @@ export async function deviceBackupFile(
        */
       items_expected: itemsExpected || linesRows,
       items_expected_source: itemsExpected ? "server" : "device",
+      /**
+       * **التوقع من الجهاز مش إثبات كمال** (٢٨ ديسمبر ٢٠٢٦): لما عدد السيرفر مش معروف، الرقم ده هو
+       * اللي على الجهاز نفسه — فجهاز ناقص يقول «٤٥٠ من ٤٥٠». العلامة دي بتقول للقارئ إن الرقم
+       * متوقع من الجهاز **وغير متحقق**، مش وعد بكمال الملف.
+       */
+      items_expected_verified: itemsExpected > 0,
       items_in_file: linesRows,
+      // السندات: كام متوقع (من عدّاد القاعدة) وكام اللي في الملف.
+      payments_expected: paymentsExpected,
+      payments_in_file: paymentsRows,
+      payments_complete: paymentsExpected === 0 || paymentsRows >= paymentsExpected,
       // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
       ...(pendingUnread ? { pending_unread: true } : {}),
       source: "device",
@@ -1856,7 +1869,24 @@ export async function deviceBackupFile(
    * يكمّل منه الجداول، فشرط «كل جداول السيرفر نازلة» عمره ما هيتحقق، والنسخة كانت بتترفض تمامًا
    * وصفر نسخ احتياطية على جهاز فيه شغل عمره شهور. النسخة المحلية كاملة لما تتاخد من الجهاز.
    */
-  const complete = missing.length === 0 && !pendingUnread && (itemsExpected === 0 || linesRows >= itemsExpected);
+  /**
+   * **«كاملة» بالسندات كمان** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة: ملف `complete: true` وفيه ٩ سندات
+   * والسندات كانت ٣,٩٢٣). العدّاد الحقيقي المتاح على الجهاز هو اللي القاعدة سجّلته لآخر كتابة كاملة
+   * (`db-payments-count:v1:<uid>`). لو الملف فيه أقل منه، الملف **ناقص**، وما يقولش «كاملة».
+   */
+  let paymentsExpected = 0;
+  try {
+    const uid = (await lastUserId()) ?? "";
+    if (uid) paymentsExpected = Number(localStorage.getItem(`db-payments-count:v1:${uid}`)) || 0;
+  } catch {
+    paymentsExpected = 0;
+  }
+  const paymentsWhole = paymentsExpected === 0 || paymentsRows >= paymentsExpected;
+  const complete =
+    missing.length === 0 &&
+    !pendingUnread &&
+    (itemsExpected === 0 || linesRows >= itemsExpected) &&
+    paymentsWhole;
   const file = new File([blob as unknown as BlobPart], backupName(new Date(), !complete), {
     type: "application/gzip",
   });

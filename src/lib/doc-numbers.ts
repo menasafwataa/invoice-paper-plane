@@ -75,9 +75,33 @@ export async function numberExistingReceipts(uid?: string): Promise<ReceiptNumbe
     first ??= number;
     last = number;
   }
+  /**
+   * **ما نكتبش فوق `payments` بقايمة ناقصة** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة: سندات مينا ٣,٩٢٣ ⇒ ٩).
+   *
+   * `readOfflineEntry("payments")` بترجّع اللي على الجهاز **دلوقتي**: قراءة لسه بتنزّل، أو نسخة لسه
+   * متحمّلتش، بترجّع جزء. والكتابة تحت الاسم الكامل `payments` مكان الكتابة الكاملة كانت بتحط الجزء
+   * مكان الكل — والعلامة `DONE_KEY` كانت بتتقفل بعدها، فما بترجعش تصلّح نفسها أبدًا.
+   *
+   * الحارس: نكتب بس لما عدد الصفوف اللي قريناها يساوي العدّاد اللي القاعدة سجّلته لآخر كتابة كاملة
+   * (`db-payments-count:v1:<uid>`، `local-db-session.ts:184`). وإلا نرقّم اللي في الطابور بس،
+   * ونسيب العلامة مفتوحة عشان المحاولة ترجع لما القايمة تبقى كاملة.
+   */
+  let countRecorded = 0;
+  try {
+    countRecorded = Number(localStorage.getItem(`db-payments-count:v1:${user}`)) || 0;
+  } catch {
+    countRecorded = 0;
+  }
+  const listIsWhole = countRecorded === 0 || rows.length >= countRecorded;
   if (assigned > 0) {
     const next = rows.map((p) => (numbered.has(p.id) ? { ...p, number: numbered.get(p.id)! } : p));
-    await writeOfflineEntry(user, "payments", { data: next, savedAt: Date.now(), queryKey: ["payments"] } as never);
+    if (listIsWhole) {
+      await writeOfflineEntry(user, "payments", { data: next, savedAt: Date.now(), queryKey: ["payments"] } as never);
+    } else {
+      console.warn(
+        `doc-numbers: payments copy is short (${rows.length} of ${countRecorded}) — numbered ${assigned} rows kept in memory only`,
+      );
+    }
     // والطابور: نفس الأرقام على الصفوف اللي لسه ما اتبعتتش.
     if (queued.length > 0) {
       const writes = readWrites(user).map((w) => {
@@ -88,6 +112,10 @@ export async function numberExistingReceipts(uid?: string): Promise<ReceiptNumbe
       });
       writeQueuedRows(user, writes);
     }
+  }
+  if (!listIsWhole) {
+    // القايمة ناقصة: ما نقفلش الباب. المحاولة الجاية بترقّم الباقي لما القايمة تبقى كاملة.
+    return { assigned, first, last, total: rows.length };
   }
   try {
     localStorage.setItem(DONE_KEY(user), JSON.stringify({ at: Date.now(), assigned }));
