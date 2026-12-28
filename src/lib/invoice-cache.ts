@@ -897,12 +897,21 @@ async function flushOnce(): Promise<void> {
        * اتكتبت، الصفوف **ما تتشالش** من المستني — تتحاول تاني في الدورة الجاية بدل ما تضيع.
        */
       try {
-        await writeOfflineEntry(userId, listName, {
+        /**
+         * **القايمة بتتأكد بالقراءة** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد): `writeOfflineEntry` عمرها ما
+         * بترمي، فـ`wroteAny = true` كانت بتتشال من الكتابة اللي ممكن تكون فشلت — والصفوف تتشال من
+         * `pendingListRows` وتضيع فرصة الكتابة الوحيدة.
+         */
+        const wrote = await writeOfflineEntryVerified(userId, listName, {
           data: merged,
           savedAt: Date.now(),
           queryKey: [listBase, scopeKey()],
-        } as never);
-        wroteAny = true;
+        } as never).catch(() => false);
+        if (wrote) wroteAny = true;
+        else {
+          console.warn(`offline mirror: list ${listName} not confirmed (${merged.length} rows)`);
+          noteMirrorEvent({ name: listName, reason: "threw", before: base.length, after: merged.length, detail: "verified=false" });
+        }
       } catch (e) {
         console.warn(`offline mirror: list ${listName} not written (${merged.length} rows)`, e);
         noteMirrorEvent({ name: listName, reason: "threw", before: base.length, after: merged.length, detail: String((e as Error)?.message ?? e) });

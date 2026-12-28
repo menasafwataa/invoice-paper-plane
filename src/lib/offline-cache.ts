@@ -767,8 +767,21 @@ async function entriesPut(
   removeNames: string[] = [],
 ): Promise<boolean> {
   return new Promise<boolean>((resolve) => {
+    /**
+     * **اسم الخطأ ورسالته بيتسجلوا** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد): `false` لوحدها مش بتفرّق بين
+     * `QuotaExceededError` و`DataCloneError`. الأول معناه المساحة، والتاني معناه إن **القيمة نفسها**
+     * مش قابلة للنسخ (function · Proxy · Symbol · DOM node) — والفرق ده هو اللي بيحدد التصليح.
+     */
+    lastEntriesPutError = null;
+    const fail = (e?: unknown) => {
+      const err = (e ?? (tx0 && tx0.error)) as { name?: string; message?: string } | null | undefined;
+      lastEntriesPutError = err ? `${err.name ?? "Error"}: ${err.message ?? ""}`.trim() : "entriesPut=false";
+      resolve(false);
+    };
+    let tx0: IDBTransaction | null = null;
     try {
       const tx = db.transaction([DB_ENTRIES, DB_META], "readwrite");
+      tx0 = tx;
       const store = tx.objectStore(DB_ENTRIES);
       for (const name of names) {
         const entry = snap[name];
@@ -785,13 +798,16 @@ async function entriesPut(
        */
       for (const name of names) meta.put(stamp, `${prefix}${name}.rev`);
       tx.oncomplete = () => resolve(true);
-      tx.onerror = () => resolve(false);
-      tx.onabort = () => resolve(false);
-    } catch {
-      resolve(false);
+      tx.onerror = () => fail();
+      tx.onabort = () => fail();
+    } catch (e) {
+      fail(e);
     }
   });
 }
+
+/** آخر سبب فشل لكتابة صفوف — للاسم والرسالة في سجل المرايا. */
+let lastEntriesPutError: string | null = null;
 
 /** One small value out of the meta store, or "" when it was never written. */
 async function metaGet(db: IDBDatabase, key: string): Promise<string> {
@@ -1161,7 +1177,7 @@ export async function writeOfflineEntryOnly(
      * مينا يبان بالاسم والسبب.
      */
     console.warn("offline mirror: the record was not written, the copy stays as it was");
-    noteMirrorEvent({ name, reason: "threw", detail: "entriesPut=false" });
+    noteMirrorEvent({ name, reason: "threw", detail: lastEntriesPutError ?? "entriesPut=false" });
     return;
   }
   if (name.startsWith("invoice:")) forgetInvoiceDocuments();
@@ -1207,7 +1223,7 @@ export async function writeOfflineEntriesBulk(
   const ok = await entriesPut(db, entryPrefix(userId), guarded, allowed);
   if (!ok) {
     console.warn("offline mirror: the records were not written, the copy stays as it was");
-    noteMirrorEvent({ name: `${allowed.length} records`, reason: "threw", detail: "entriesPut=false (bulk)" });
+    noteMirrorEvent({ name: `${allowed.length} records`, reason: "threw", detail: `bulk ${lastEntriesPutError ?? "entriesPut=false"}` });
     return [];
   }
   forgetInvoiceDocuments();

@@ -54,7 +54,7 @@ import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
 import { logBoundaryError } from "@/lib/boundary-log";
-import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyInvoiceStockToDeviceAsync, applyPurchaseCostToDevice, ensureInvoiceDocument, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
+import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyInvoiceStockToDeviceAsync, applyPurchaseCostToDevice, ensureInvoiceDocument, clearMissingDeviceCopy, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
   clearInvoiceDraft,
   newInvoiceDraftKey,
@@ -110,7 +110,7 @@ import { readPendingOpenings } from "@/lib/pending-opening";
 import type { Cheque, Payment } from "@/lib/types";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
 import { matchParties, nearPartyMatches, partyIndex, normalizeArabicName } from "@/lib/party-search";
-import { isNotLoaded, lastUserId, readOfflineEntry, writeOfflineEntry } from "@/lib/offline-cache";
+import { isNotLoaded, lastUserId, readOfflineEntry, writeOfflineEntry, writeOfflineEntryVerified } from "@/lib/offline-cache";
 import { isDefiniteRejection, withSaveDeadline } from "@/lib/save-errors";
 import { isNetworkFailure, userFacingError } from "@/lib/offline-errors";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -3774,9 +3774,19 @@ function NewInvoice() {
            * حساب المخزون، والكشف. فالكتابة دي بتخلي «اللي على الشاشة» هو «اللي على الجهاز».
            */
           const editUid = storedUserId() ?? (await lastUserId().catch(() => null));
-          if (editUid) {
-            await writeOfflineEntry(editUid, `invoice:${editing.id}`, { data: merged, savedAt: Date.now() }).catch(() => undefined);
+          /**
+           * **التعديل ما يقولش «اتحفظ» وهو ما اتكتبش** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد): الكتابة كانت
+           * بلا تحقق، والشاشة تنتقل وتقول «اتحفظ التعديل». لو ما ثبتتش، نفضل في الشاشة.
+           */
+          const editLanded = editUid
+            ? await writeOfflineEntryVerified(editUid, `invoice:${editing.id}`, { data: merged, savedAt: Date.now() }).catch(() => false)
+            : false;
+          if (!editLanded) {
+            toast.error(t("التعديل ما اتحفظش على الجهاز — جرّب تحفظ تاني."));
+            setSaving(false);
+            return;
           }
+          clearMissingDeviceCopy(editUid as string, editing.id);
           toast.success(t("اتحفظ التعديل على الجهاز وبيتبعت لوحده"));
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id } });
@@ -3807,7 +3817,20 @@ function NewInvoice() {
            */
           const appliedOffline = !isLocalOnly() || (await applyQueuedLocally(uid, parked.localId));
           // الصف في القايمة معرّفه `localId` (`pending.ts:102`)، مش معرّف السيرفر اللي لسه مش موجود.
-          if (!appliedOffline) noteMissingDeviceCopy(uid, parked.localId);
+          /**
+           * **ما ننتقلش والشاشة بتقول «ما اتحفظتش»** (٢٨ ديسمبر ٢٠٢٦، مراجعة مستقلة): الرسالة كانت
+           * بتروح والمستخدم ماشي على `/invoices`، والفاتورة تروح من إيده. وأسوأ: `applyStockForQueuedSave`
+           * كانت بتتنادى في الحالتين ⇒ لو رجع حفظ تاني بمفتاح جديد، **المخزون يتحرك مرتين**.
+           * دلوقتي: نقف هنا، من غير حركة مخزون ومن غير انتقال، والمفتاح زي ما هو فإعادة المحاولة
+           * بنفس `saveKey` ما تعملش فاتورة تانية.
+           */
+          if (!appliedOffline) {
+            noteMissingDeviceCopy(uid, parked.localId);
+            toast.error(t("الفاتورة ما اتحفظتش على الجهاز — جرّب تحفظ تاني."));
+            setSaving(false);
+            stockTrace("save:return", { line: 3820 });
+            return;
+          }
           /**
            * **الكمية بتتحرك هنا كمان — ده المسار اللي بيحصل فعلًا في الوضع المحلي**
            * (٢٨ ديسمبر ٢٠٢٦، بوابة: السجل مش موجود خالص، والسبب إن الفاتورة الجديدة بتاخد مسار
@@ -3824,13 +3847,9 @@ function NewInvoice() {
            * وهو فاكر إنها اتحفظت = أسوأ حاجة»). لما `applyQueuedLocally` ترجّع `false`، المستند مش
            * مكتوب على الجهاز — الصف في الطابور بس. قبل كده الشاشة كانت بتقول «اتحفظت» وتمشي.
            */
-          if (!appliedOffline) {
-            toast.error(t("الفاتورة ما اتحفظتش على الجهاز — جرّب تحفظ تاني."));
-          } else {
-            toast.success(
-              isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
-            );
-          }
+          toast.success(
+            isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
+          );
           finalizeOrderSave(parked.localId, "offline");
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
@@ -3881,12 +3900,15 @@ function NewInvoice() {
            * `save:enter` ثم `save:return` سطر ٣٦٧٢، ومفيش `apply:call`). نفس الدالة اللي الفرع
            * التاني بيناديها.
            */
-          applyStockForQueuedSave(parked.localId, parked.invoice);
           if (!appliedQueued) {
+            // نفس القاعدة: لا حركة مخزون ولا انتقال. الصف في الطابور، وإعادة المحاولة بنفس المفتاح.
             toast.error(t("الفاتورة ما اتحفظتش على الجهاز — جرّب تحفظ تاني."));
-          } else {
-            toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وبتتبعت لوحدها"));
+            setSaving(false);
+            stockTrace("save:return", { line: 3896 });
+            return;
           }
+          applyStockForQueuedSave(parked.localId, parked.invoice);
+          toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وبتتبعت لوحدها"));
           /**
            * **معرّف الفاتورة اللي في الطابور** (٢٥ ديسمبر ٢٠٢٦): `payload.id` مش موجود في الوضع
            * المحلي، و`String(undefined)` كانت تتكتب «undefined» وترجع `invoiceId: null` في ماركر
@@ -4045,10 +4067,16 @@ function NewInvoice() {
       if (editing) {
         const editUid = storedUserId() ?? (await currentUserId().catch(() => null)) ?? (await lastUserId().catch(() => null));
         if (editUid) {
-          await writeOfflineEntry(editUid, `invoice:${editing.id}`, {
+          const editLanded = await writeOfflineEntryVerified(editUid, `invoice:${editing.id}`, {
             data: { ...editing, ...payload, invoice_items: savedLines } as unknown as Invoice,
             savedAt: Date.now(),
-          }).catch(() => undefined);
+          }).catch(() => false);
+          if (!editLanded) {
+            toast.error(t("التعديل ما اتحفظش على الجهاز — جرّب تحفظ تاني."));
+            setSaving(false);
+            return;
+          }
+          clearMissingDeviceCopy(editUid, editing.id);
         }
       }
       /**

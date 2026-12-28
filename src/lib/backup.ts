@@ -9,7 +9,7 @@ import { NETWORK_WORDS, isOnline } from "@/lib/offline-errors";
 import { currentUserId as sessionUserId } from "@/lib/session";
 import { invoiceItemsFromDocuments, lastUserId, readLinesMirror, readOfflineEntry, readOfflineEntryAnyName, writeOfflineEntryAnyName, writeOfflineEntryOnly } from "@/lib/offline-cache";
 import { settingsEntryName } from "@/lib/offline-names";
-import { readQueue } from "@/lib/offline-queue";
+import { parseQueue, readQueue } from "@/lib/offline-queue";
 import { readWrites, type QueuedWrite } from "@/lib/write-queue";
 import { queuedCountMovements, queuedTransferMovements } from "@/lib/local-ledger";
 import { activeCompanyId } from "@/lib/scope";
@@ -1285,8 +1285,40 @@ async function attachPending(backup: Record<string, unknown>): Promise<boolean> 
     const uid = await lastUserId();
     const queued = uid ? readQueue(uid) : [];
     const pendingWrites = uid ? readWrites(uid) : [];
+    /**
+     * **كل مفاتيح الطابور، مش مفتاح واحد** (٢٨ ديسمبر ٢٠٢٦، مراجعة مستقلة): المفتاح
+     * `oqueue-v2:<user>:<company>` مقيّد بالشركة، والتصدير كان بيقرا نطاق واحد — فلو الشركة على
+     * الجهاز اتغيّرت أو النطاق مش محلول، الصفوف تبقى في مفتاح تاني والملف يقول `invoices: []`.
+     * وده بالظبط اللي ممكن يكون شايل بنود الـ١٠ فواتير على تليفون مينا.
+     */
+    const extra: Record<string, number> = {};
+    if (uid && typeof localStorage !== "undefined") {
+      try {
+        const prefixes = [`oqueue-v2:${uid}:`, `oqueue-v1:${uid}`];
+        const seen = new Set(queued.map((q) => q.localId));
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const key = localStorage.key(i);
+          if (!key || !prefixes.some((pre) => key === pre || key.startsWith(pre))) continue;
+          const raw = localStorage.getItem(key);
+          if (!raw) continue;
+          const rows = parseQueue(raw);
+          const fresh = rows.filter((q) => !seen.has(q.localId));
+          for (const q of fresh) seen.add(q.localId);
+          if (fresh.length > 0) queued.push(...fresh);
+          extra[key] = rows.length;
+        }
+      } catch {
+        // التخزين مش قابل للّف: المفتاح الأساسي اتقرا فوق، والملف بيمشي.
+      }
+    }
     if (queued.length || pendingWrites.length) {
-      backup["_pending"] = { at: new Date().toISOString(), invoices: queued, writes: pendingWrites };
+      backup["_pending"] = {
+        at: new Date().toISOString(),
+        invoices: queued,
+        writes: pendingWrites,
+        // أسماء المفاتيح وأعدادها: عشان اللي يفتح الملف يشوف الطابور كان فين.
+        queue_keys: extra,
+      };
     }
     return false;
   } catch {
