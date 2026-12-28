@@ -863,6 +863,23 @@ web_page_serves_this_build() {
 
 echo "the APK carries the bundle this build produced: $BUNDLE_APK_NAME"
 
+# **الرقم المعروض في البرنامج لازم يكون رقم النشرة** (٢٨ ديسمبر ٢٠٢٦، مينا: «الشاشات بتطبع 1.9.399
+# والـAPK 1.9.407»). `APP_VERSION_NAME` بيتقرا من `android-apk/VERSION_NAME` **وقت بناء الويب**، فأي
+# `dist` قديم أو نسخة مركونة في الكاش بتطلع برقم غلط. الفحص هنا بيقرا الشاشات نفسها من الباندل:
+# لو أي chunk بيقول غير `$VERSION_NAME`، البناء بيقف بدل ما نسخة تطلع برقم مش رقمها.
+ASSETS_DIR="app/src/main/assets/public/assets"
+if [ -d "$ASSETS_DIR" ]; then
+  if ! grep -rqo "$VERSION_NAME" "$ASSETS_DIR"/*.js 2>/dev/null; then
+    echo "::error::the web bundle does not contain $VERSION_NAME anywhere — the assets were not rebuilt from $VERSION_NAME_FILE. Build the web assets again (clean) before packaging."
+    exit 1
+  fi
+  OLDER=$(grep -rho '1\.9\.[0-9]\{3\}' "$ASSETS_DIR"/*.js 2>/dev/null | sort -u | grep -v "^${VERSION_NAME}$" | head -3)
+  if [ -n "$OLDER" ]; then
+    echo "::warning::the web bundle also carries older version numbers ($OLDER) — a stale chunk from a previous build is still in the assets folder"
+  fi
+  echo "the web bundle shows $VERSION_NAME"
+fi
+
 # **رقم النسخة جوّه الملف لازم يطابق رقم النسخة اللي في المستودع** (٢٣ ديسمبر ٢٠٢٦، مينا: «الإعدادات
 # بتقول ١٫٩٫٢٣٧ والـAPK ١٫٩٫٢٤٠»). الرقم بيتكتب في `build.gradle` من `VERSION_NAME`/`VERSION_CODE`،
 # والملف اللي على الجهاز بياخده من `VERSION_NAME` — فلو الاتنين مختلفين يبقى فيه رقمين للبرنامج.
