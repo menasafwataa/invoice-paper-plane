@@ -2,7 +2,7 @@ import type { Invoice } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 import { formatMoney, invoiceNo } from "./format";
 import { cairoDay } from "./cairo-time";
-import { normalizeArabicName } from "./party-search";
+import { normalizeArabicName } from "./arabic-name";
 
 /**
  * The text one invoice is searched by, kept until a field it is built from changes.

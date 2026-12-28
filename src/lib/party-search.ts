@@ -23,29 +23,12 @@ export interface PartyIndex {
  * second customer with the same name. Normalising is a comparison only: the name saved and printed
  * is the one that was typed.
  */
-export function normalizeArabicName(text: string): string {
-  /**
-   * **التوحيد ما بيرميش** (٢٨ ديسمبر ٢٠٢٦): الدالة دي بتتنادى على آلاف الأسماء في كل رسم، وأي شكل
-   * غريب (Symbol، كائن بيتحوّل لنص بيرمي) كان بيوقع الشاشة كلها. الشكل اللي ما يتوحدش بيتعامل كاسم
-   * فاضي، والصف بيفضل في القايمة — العرض أهم من التوحيد.
-   */
-  let raw: string;
-  try {
-    raw = String(text ?? "");
-  } catch {
-    return "";
-  }
-  return raw
-    .replace(/[\u064B-\u0652\u0670\u0640]/g, "")
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ى/g, "ي")
-    .replace(/ئ/g, "ي")
-    .replace(/ؤ/g, "و")
-    .replace(/ة/g, "ه")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-}
+/**
+ * التوحيد اتنقل لـ`arabic-name.ts` (٢٨ ديسمبر ٢٠٢٦) عشان الشاشات اللي بتقرا اسم ما تسحبش فهرس
+ * العملاء معاها. التصدير هنا بيفضل زي ما هو، فمفيش استيراد قديم بيتغيّر.
+ */
+export { normalizeArabicName } from "./arabic-name";
+import { normalizeArabicName } from "./arabic-name";
 
 export function partyIndex(parties: Party[]): PartyIndex {
   /**

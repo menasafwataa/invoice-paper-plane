@@ -134,7 +134,17 @@ function ItemSearch() {
   }, [invoices]);
   // بنود الفواتير مش على الجهاز ⇒ البحث بيدوّر في لا شيء، فـ«مفيش بنود بالاسم ده» تبقى كدبة.
   // في الوضع المحلي البنود موجودة على الجهاز، فمفيش «ناقصة» تتقال.
-  const linesMissing = lineRows.length === 0 && (linesUnavailable || useNotLoaded("invoices_lines_since"));
+  /**
+   * **الـhook بيتنادى في مكانه، مش جوه شرط** (٢٨ ديسمبر ٢٠٢٦، البوابة: `TypeError: Cannot read
+   * properties of undefined (reading 'length')` جوه React نفسه، من `useEffect` في موديول مساعد، عند
+   * فتح بحث الأصناف وقبل أي بحث).
+   *
+   * `useNotLoaded` كانت بتتنادى **جوه `&&`**: أول رسم `lineRows` فاضية فالـhook بيتنادى، وأول ما
+   * الصفوف توصل الشرط بيبقى `false` فالـhook ما بيتناداش — عدد الـhooks بيتغيّر بين رسمتين، وReact
+   * بيفشل في الـhook اللي بعده. النداء بقى فوق على طول، والشرط بيقرا نتيجته.
+   */
+  const linesNotLoaded = useNotLoaded("invoices_lines_since");
+  const linesMissing = lineRows.length === 0 && (linesUnavailable || linesNotLoaded);
   const { data: settings } = useSuspenseQuery(settingsQuery());
   // Whose invoices the item is looked for in: what a customer bought, or what a supplier sold him.
   const [side, setSide] = useState<Side>("customers");
@@ -145,7 +155,13 @@ function ItemSearch() {
    * فاضية. جانب العملاء مفتوح دايمًا: المندوب لازم يعرف صنفه اتباع لمين وبكام.
    * `null` = لسه مش معروف، وبنعامله مسموح زي `useAllowed` بالظبط.
    */
-  const suppliersGate = useAllowed("suppliers") === true && useAllowed("purchase_invoices") === true;
+  /**
+   * **نفس العيب في سطر الصلاحيات**: `useAllowed("suppliers") === true && useAllowed("purchase_invoices")`
+   * — لو الأولى رجعت `false` التانية ما بتتناداش، فعدد الـhooks بيتغيّر. النداءين بقوا فوق، والحكم بعدهم.
+   */
+  const canSuppliers = useAllowed("suppliers");
+  const canPurchaseInvoices = useAllowed("purchase_invoices");
+  const suppliersGate = canSuppliers === true && canPurchaseInvoices === true;
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState(false);

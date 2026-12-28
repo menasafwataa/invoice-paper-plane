@@ -1,4 +1,4 @@
-import { normalizeArabicName } from "./party-search";
+import { normalizeArabicName } from "./arabic-name";
 
 /**
  * **الطلب أو العرض ممكن ييجي بالاسم بس** (٢٤ ديسمبر ٢٠٢٦، قياس المراجع): سطور الطلبية في الطابور

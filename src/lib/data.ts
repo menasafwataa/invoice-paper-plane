@@ -101,7 +101,7 @@ import { EMPTY_SETTINGS } from "./types";
 import { rememberedLock, rememberLock } from "./settings-fallback";
 import { movementRow } from "./stock-movements";
 import { readWrites, writeOrQueue } from "./write-queue";
-import { normalizeArabicName } from "./party-search";
+import { normalizeArabicName } from "./arabic-name";
 import { invoicesDelta, savedInvoices, stampDeltaMark } from "./delta-sync";
 import { logBoundaryError } from "./boundary-log";
 import { isLocalOnly, mayPush } from "./local-only";
