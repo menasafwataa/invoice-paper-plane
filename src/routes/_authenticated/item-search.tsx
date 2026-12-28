@@ -70,7 +70,7 @@ function ItemSearch() {
     throwOnError: false,
     retry: false,
   });
-  const allInvoices = useMemo(() => withLinesFromHeaders(headerInvoices, lineRows, null), [headerInvoices, lineRows]);
+  const allInvoices = useMemo(() => withLinesFromHeaders(headerInvoices ?? [], lineRows ?? [], null), [headerInvoices, lineRows]);
   /**
    * **ما تسيبش المستخدم يبحث وهو ما يعرفش إن النتيجة هتطلع فاضية** (٢٨ ديسمبر ٢٠٢٦، صورة البوابة:
    * توست «البيانات لسه بتنزل» + زرار «بحث» شغال + مساحة فاضية). البحث هنا بيقرا بنود الفواتير من
@@ -85,7 +85,10 @@ function ItemSearch() {
   // **الفرع**: باقي الشاشات (التقارير/الأرباح/المخزون) بتفلتر بالفرع، وبحث الصنف كان بيجمع
   // فروع الشركة كلها في رقم واحد من غير ما يقول (١٨ ديسمبر ٢٠٢٦).
   const branchView = useBranchView();
-  const invoices = useMemo(() => filterByBranch(allInvoices, branchView), [allInvoices, branchView]);
+  const invoices = useMemo(
+    () => filterByBranch(Array.isArray(allInvoices) ? allInvoices : [], branchView),
+    [allInvoices, branchView],
+  );
   /**
    * **اللي البحث شافه فعلًا** (٢٨ ديسمبر ٢٠٢٦، البوابة: «٦ بنود» والجهاز حامل ٥٤٬٢٨٧): سطر بيقول
    * عدد البنود والفواتير وأقدم تاريخ في اللي اتبحث فيه، مش وعد بإن ده كل التاريخ.

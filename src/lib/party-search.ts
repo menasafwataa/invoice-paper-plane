@@ -24,7 +24,18 @@ export interface PartyIndex {
  * is the one that was typed.
  */
 export function normalizeArabicName(text: string): string {
-  return String(text ?? "")
+  /**
+   * **التوحيد ما بيرميش** (٢٨ ديسمبر ٢٠٢٦): الدالة دي بتتنادى على آلاف الأسماء في كل رسم، وأي شكل
+   * غريب (Symbol، كائن بيتحوّل لنص بيرمي) كان بيوقع الشاشة كلها. الشكل اللي ما يتوحدش بيتعامل كاسم
+   * فاضي، والصف بيفضل في القايمة — العرض أهم من التوحيد.
+   */
+  let raw: string;
+  try {
+    raw = String(text ?? "");
+  } catch {
+    return "";
+  }
+  return raw
     .replace(/[\u064B-\u0652\u0670\u0640]/g, "")
     .replace(/[أإآٱ]/g, "ا")
     .replace(/ى/g, "ي")

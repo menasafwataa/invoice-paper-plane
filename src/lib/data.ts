@@ -2386,12 +2386,20 @@ export function attachLinesToInvoices(headers: Invoice[], items: InvoiceItem[], 
  * `fromIso` هو نفس حد التقرير (`reportFromIso`)، فالنافذة زي ما هي والناتج بيتغيّر مصدره بس.
  */
 export function withLinesFromHeaders(headers: Invoice[], linesRows: Invoice[], fromIso: string | null): Invoice[] {
+  /**
+   * **قايمة مش موجودة مش قايمة فاضية** (٢٨ ديسمبر ٢٠٢٦، كونسول البوابة على شاشة بحث الأصناف:
+   * `TypeError: Cannot read properties of undefined (reading 'length')` عند أول رسم). الاستعلام بيرجّع
+   * `undefined` قبل أول قراءة، والافتراضي في الشاشة (`= []`) بيمسك `undefined` بس مش `null` ولا
+   * شكل تاني. الدالة بتاخد الافتراضي بنفسها، فما توقعش الشاشة اللي بتناديها.
+   */
+  const heads = Array.isArray(headers) ? headers : [];
+  const rowsIn = Array.isArray(linesRows) ? linesRows : [];
   // النسخة لسه ما نزلتش: قايمة فاضية مش إجابة، واللي معانا من البنود أولى من صفر.
-  if (headers.length === 0) return linesRows;
+  if (heads.length === 0) return rowsIn;
   const byId = new Map<string, Invoice>();
-  for (const row of linesRows) if (row && row.id) byId.set(row.id, row);
+  for (const row of rowsIn) if (row && row.id) byId.set(row.id, row);
   const out: Invoice[] = [];
-  for (const head of headers) {
+  for (const head of heads) {
     if (!head || !head.id) continue;
     if (fromIso && String(head.created_at ?? "") < fromIso) continue;
     const lines = byId.get(head.id)?.invoice_items;
