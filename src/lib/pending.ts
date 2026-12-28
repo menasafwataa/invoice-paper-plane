@@ -1834,17 +1834,28 @@ export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
    */
   const dbBalances = useQuery(localDbBalancesQuery());
   const fromDb = dbBalances.data ?? null;
-  // القايمة الكاملة ما تتحمّلش لما القاعدة مغطّية: دي كانت ~٦٥ ميجا على مخزن مينا.
-  const serverInvoices = useQuery({ ...invoicesQuery(), enabled: !fromDb });
-  const serverPayments = useQuery({ ...paymentsQuery(), enabled: !fromDb });
+  /**
+   * **القوايم الكاملة ما تتحمّلش والقاعدة لسه بتحسب** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة ×8: الرئيسية
+   * **ما وصلتش للمحتوى في ٨ ثواني** على أول تحميل بارد، وذاكرتها ٦٨٫٣ ميجا).
+   *
+   * الشرط كان `enabled: !fromDb` — و`fromDb` بتبقى `null` **وهي لسه بتحسب**، يعني الشرط بيفتح
+   * التحميل في أسوأ لحظة: قبل ما القاعدة تجاوب. النتيجة: ١٠٬٨٣١ فاتورة + السندات بتتحمّل في الرام
+   * على أول شاشة يفتحها المستخدم، والقاعدة بعدها تجاوب والرقم ييجي منها — والقايمة تفضل ماسكة
+   * الذاكرة. نفس العيب اللي اتصلح في أرقام البيع (`localDbSalesQuery`) وفي `index.tsx`.
+   *
+   * القاعدة: التحميل **بس لما القاعدة ترد إنها مش قادرة** (`isSuccess && !data`) أو تفشل.
+   */
+  const dbAnswers = (dbBalances.isSuccess && !dbBalances.data) || dbBalances.isError;
+  const serverInvoices = useQuery({ ...invoicesQuery(), enabled: dbAnswers });
+  const serverPayments = useQuery({ ...paymentsQuery(), enabled: dbAnswers });
   /**
    * **مستندات الجهاز لما السيرفر ما يرجّعش حاجة** (٢٤ ديسمبر ٢٠٢٦، ٣١٤/٣٤١): الرصيد كان بيتحسب من
    * `invoicesQuery()` — وفي الوضع المحلي القايمة دي فاضية (السيرفر مش مصدر)، فالرصيد يطلع ٠ في
    * الرئيسية و«٣٠» في كشف الحساب. الجهاز هو المصدر: بنقرا مستنداته بنفس دالة `readAll` اللي شاشة
    * المنتجات بتستعملها.
    */
-  const deviceInvoices = useReadAll<Invoice>("invoices", { enabled: !fromDb });
-  const devicePayments = useReadAll<Payment>("payments", { enabled: !fromDb });
+  const deviceInvoices = useReadAll<Invoice>("invoices", { enabled: dbAnswers });
+  const devicePayments = useReadAll<Payment>("payments", { enabled: dbAnswers });
   const customers = useQuery(partiesQuery("customers"));
   const suppliers = useQuery(partiesQuery("suppliers"));
   /**
