@@ -10,6 +10,7 @@ import type { NewInvoice } from "./data";
 import { activeBranchId, activeCompanyId, cacheScope } from "./scope";
 import { withServerBranch } from "./branch-pin";
 import { invalidateListMarks } from "./list-completeness";
+import { lineTotalOf } from "./accounting";
 
 /**
  * Invoices saved with no connection wait here (localStorage, per user) and are sent
@@ -379,8 +380,47 @@ export function assertInvoiceHasItems(invoice: { total?: number | null }, items:
   if (total > 0 && count === 0) throw new InvoiceWithoutItemsError(total);
 }
 
+/**
+ * **حارس السطور** (٢٨ ديسمبر ٢٠٢٦، مراجع الفلوس: ٦٬٨٤٢ فاتورة إجماليها أكبر من مجموع بنودها بفرق
+ * ٦٬٣٤٤٬٨٧٣٫٣٥ — والسطر بيسقط وقت الحفظ، مش وقت الاسترجاع).
+ *
+ * الحارس القديم كان بيسأل سؤال واحد: «فيه إجمالي ومفيش ولا بند؟». سطر من عشرة بيسقط كان بيعدّي.
+ * ده بيسأل السؤال الصح: **مجموع البنود = الإجمالي قبل خصم الفاتورة؟**
+ *
+ * المقارنة على `subtotal` (مجموع البنود) مش على `total` (اللي فيه خصم الفاتورة والمصاريف)، والفرق
+ * المسموح قرشين لكل بند (التقريب). أي فرق أكبر = سطر ضايع، والحفظ بيترفض قبل ما يوصل للتخزين.
+ */
+export class InvoiceLinesMismatchError extends Error {
+  constructor(
+    readonly subtotal: number,
+    readonly linesSum: number,
+    readonly count: number,
+  ) {
+    super("مجموع البنود مش مطابق لإجمالي الفاتورة — فيه سطر مش اتسجل، والحفظ اترفض");
+    this.name = "InvoiceLinesMismatchError";
+  }
+}
+
+export function assertLinesMatchSubtotal(
+  invoice: { subtotal?: number | null; total?: number | null },
+  items: unknown[] | null | undefined,
+): void {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return; // الحارس التاني بيتعامل مع الفاضي
+  const subtotal = Number(invoice?.subtotal);
+  // الإجمالي الفرعي مش محسوب أو صفر: مفيش حاجة نقارن بيها، وما نرفضش حفظ سليم على رقم مش موجود.
+  if (!Number.isFinite(subtotal) || subtotal === 0) return;
+  const cents = (v: number) => Math.round(v * 100) / 100;
+  const sum = list.reduce<number>((n, it) => n + lineTotalOf(it as Parameters<typeof lineTotalOf>[0]), 0);
+  const allowed = 0.02 * Math.max(1, list.length);
+  if (Math.abs(cents(subtotal) - cents(sum)) > allowed) {
+    throw new InvoiceLinesMismatchError(subtotal, cents(sum), list.length);
+  }
+}
+
 export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), key?: string, orderId?: string, quotationId?: string): EnqueueResult {
   assertInvoiceHasItems(invoice as { total?: number | null }, items);
+  assertLinesMatchSubtotal(invoice as { subtotal?: number | null; total?: number | null }, items);
   const entry: QueuedInvoice = {
     // A key from the screen keeps the same save key for a retry that already reached the server.
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
