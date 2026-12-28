@@ -150,9 +150,13 @@ function ProductMovementBody() {
      * المستندات على رقم القايمة (اللي بقى ١٨) → ١٦، والافتتاحي يتلفّق ١٨. الرقم بقى اللي القايمة
      * بتعرضه بالحرف، والافتتاحي في السلسلة بيتحسب منه (٢٠).
      */
-    const liveQty = Number(selected.qty);
-    // الرصيد المخزّن (الافتتاحي اللي اتكتب في الفورم) — السلسلة بتبدأ منه، مش من رقم مشتق.
+    /**
+     * **الرصيد اللي على الشاشة هو الرصيد المخزّن** (٢٨ ديسمبر ٢٠٢٦، قرار مينا: «الصح رقم المخزون» —
+     * ١٢٤ للاصيل تشكيلة ٢ج، مش ١٬٩٥٤). قبل كده `selected.qty` كان جاي من حساب بيجمع كل المستندات
+     * فوق رقم مخزّن شايلها خلاص، فالرقم يتضخّم والافتتاحي يطلع ٧٧٬٤٠٨.
+     */
     const storedQty = Number((rawProducts.find((p) => p.id === selected.id)?.qty ?? selected.qty) || 0);
+    const liveQty = storedQty;
     // **الحركات من نفس مصدر القايمة** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): بعد الاسترجاع الفواتير على الجهاز مش على
     // السيرفر، فقراءة السيرفر كانت بتطلع «مفيش حركات» وصنف ١٠ بلا حركة.
     const all = productMovements(
@@ -196,7 +200,11 @@ function ProductMovementBody() {
       .filter((r) => r.kind === "opening")
       .sort((a, b) => new Date(a.applied_at || a.created_at).getTime() - new Date(b.applied_at || b.created_at).getTime())
       .pop();
-    const chain = movementChain(liveQty, logRows, moves, isLocalOnly() ? null : openingRow ? Number(openingRow.qty_after) : null);
+    /**
+     * السلسلة بتقفل على الرصيد المخزّن. الافتتاحي المسجّل في السجل بيتاخد لو موجود؛ وغيره الافتتاحي
+     * = المخزّن − الحركات، والفرق اللي مش متفسّر بيتقال في سطر (مش رقم مخترع).
+     */
+    const chain = movementChain(liveQty, logRows, moves, openingRow ? Number(openingRow.qty_after) : null);
     const opening = chain.opening;
     const timeline = chain.rows;
     // What the log explains comes off the vague line: a counted 100→95 is its own line now, not an
@@ -251,7 +259,20 @@ function ProductMovementBody() {
         </div>
         {(() => {
           // الرقم بالسالب أو الافتتاحي بالسالب مش خطأ عرض: بنفسّره ونقول يعمل إيه، من غير تغيير الحساب.
-          const notes = [negativeStockNote(liveQty, selected.unit), openingNote(chain.opening, selected.unit)].filter(
+          /**
+           * **الافتتاحي اللي مش متفسّر بيتقال، مش بيتطبع كرقم** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة:
+           * «+٧٧٬٤٠٨٫٧٨ قطعة» على صنف رصيده ١٢٤). لو الحركات المسجّلة مش كافية تقفل السلسلة على
+           * الرصيد المخزّن، الفرق يتقال كنقص في الحركة — مش رصيد افتتاحي مخترع.
+           */
+          const unexplained =
+            Math.abs(chain.opening) > Math.max(1000, Math.abs(storedQty) * 10)
+              ? t("الحركات المسجّلة مش كافية لتفسير الرصيد: المخزّن {stored} والحركات بتفسّر {explained}. الفرق {gap} ناقصه حركة في السجل.", {
+                  stored: formatQty(storedQty),
+                  explained: formatQty(Math.round((storedQty - chain.opening) * 1000) / 1000),
+                  gap: formatQty(Math.round(Math.abs(chain.opening) * 1000) / 1000),
+                })
+              : null;
+          const notes = [negativeStockNote(liveQty, selected.unit), unexplained ?? openingNote(chain.opening, selected.unit)].filter(
             (n): n is string => !!n,
           );
           if (notes.length === 0) return null;

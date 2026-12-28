@@ -1408,6 +1408,15 @@ export function productMovements(productId: string, invoices: Invoice[], include
      * (`APPLY_STOCK_ON_SAVE` مقفول)، فكل فاتورة محفوظة عندها `stock_applied: false` — ومعناها هنا
      * «ما لمستش المخزون» فكانت بتتشال من «داخل/خارج» ومن سلسلة الرصيد، والصنف يفضل صفر.
      */
+    /**
+     * **المستند اللي حركته متطبقة على الرصيد المخزّن ما بيتعدّش تاني** (٢٨ ديسمبر ٢٠٢٦، قرار مينا:
+     * «الصح رقم المخزون»). `stock_applied: true` معناها إن `products.qty` شايل الحركة دي خلاص —
+     * فجمعها هنا فوقه هو اللي خلّى «داخل/خارج» وسلسلة الرصيد يقولوا ١٬٩٥٤ لصنف رصيده ١٢٤.
+     *
+     * `includeUnapplied` بقت تعني: هات المستندات اللي **لسه ما اتطبقتش** كمان (الطابور) — وهي
+     * اللي بتتحسب على الرصيد. المطبّق بيتشال من الحساب، ويفضل في القايمة كسجل للعرض بس.
+     */
+    if (inv.stock_applied === true) continue;
     if (inv.stock_applied === false && !includeUnapplied) continue;
     for (const it of inv.invoice_items ?? []) {
       if (it.product_id !== productId) continue;
