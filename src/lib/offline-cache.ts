@@ -2638,12 +2638,15 @@ export function linesScopeKey(userId: string): string | null {
   // The company is not resolved yet: a copy cannot be placed, so nothing is read or written.
   if (company === "none") return null;
   /**
-   * **جهاز بلا إيبوك ما يتقفلش على بنوده** (٢٨ ديسمبر ٢٠٢٦): كان بيرجّع `null` ⇒ ميرور البنود ما
-   * بيتكتبش ولا بيتقرا، والجهاز اللي ما سجّلش إيبوك (أول فتحة، أو جهاز عمره ما نزّل نسخة كاملة)
-   * بيفضل بلا بنود في النسخة. الإيبوك موجود عشان نسخة قديمة ما تتخدمش بعد تصفير البيانات — وده
-   * لسه شغال: جهاز عنده إيبوك ما بيقراش مفتاح `e0` أبدًا، والمفتاح بيتغيّر أول ما الإيبوك يوصل.
+   * **جهاز بلا إيبوك ما يقراش وما يكتبش** (٢٨ ديسمبر ٢٠٢٦ — تراجع عن تعديل `e0`).
+   *
+   * الفرضية اللي بنى عليها `e0` كانت غلط: `linesScopeKey` بتحكم **مرآة البنود بس**، ومفتاح المستند
+   * (`invoice:<id>`) بيتكوّن من `userKey` + `cacheScope` ومش بيقرا الإيبوك ولا الفرع ولا الدور. فحلّ
+   * مشكلة «مستند مش بيتكتب» من هنا كان بيخلط نطاقين، والاختبار `lines-mirror-scope` بيحمي القاعدة
+   * المقصودة. رجعنا للأصل: بلا إيبوك ⇒ `null`.
    */
-  const epoch = storedDataEpoch(userId) ?? "e0";
+  const epoch = storedDataEpoch(userId);
+  if (!epoch) return null;
   return `${userId}|${company}|${epoch}|${linesNonce(userId)}`;
 }
 
