@@ -988,7 +988,16 @@ export function useVisitsWithPending(): Visit[] {
 export function useStockMovementsWithPending(productId: string): StockLog[] {
   const { data } = useQuery({ ...stockMovementsQuery(productId), enabled: !!productId });
   const writes = usePendingWrites();
-  return useMemo(() => applyQueuedStockMovements(data ?? [], writes), [data, writes]);
+  /**
+   * **السجل بتاع الصنف بس** (٢٨ ديسمبر ٢٠٢٦، قياس على جهاز مينا: الصنف الواحد عنده صف سجل واحد في
+   * القاعدة، والشاشة بتبني ٧٦١ صف — ٧٠٤ (كل سجل المخزن) + ٥٧ (الطابور)). السلسلة كانت بتتغذّى على
+   * سجل المخزن كله، فما تقفلش على رصيد الصنف و«الرصيد بعد» يطلع ٠ في كل سطر.
+   * الفلتر هنا على المصدرين: صفوف القاعدة وصفوف الطابور.
+   */
+  return useMemo(() => {
+    const mine = (r: StockLog) => String((r as { product_id?: string | null }).product_id ?? "") === String(productId);
+    return applyQueuedStockMovements((data ?? []).filter(mine), writes).filter(mine);
+  }, [data, writes, productId]);
 }
 
 export function usePendingExpenses(): Expense[] {

@@ -1476,8 +1476,15 @@ export function movementChain<
   const same = (a: number, b: number) => Math.abs(round(a) - round(b)) < 0.0005;
   // كل الأثر بوحدة الأساس: الرصيد اللي السلسلة بتمشي عليه بالوحدة الأساسية.
   const effect = (m: M) => baseQtyOf(m, m.inQty) - baseQtyOf(m, m.outQty);
+  /**
+   * **صف بلا «قبل/بعد» ما بيكسرش السلسلة** (٢٨ ديسمبر ٢٠٢٦): صف الجرد في قاعدة مينا متسجل بـ
+   * `qty_before: null` و`qty_after: null`، فمجموع السجل كان `NaN` ⇒ الافتتاحي `NaN` ⇒ كل سطر
+   * «الرصيد بعد: ٠» والسلسلة `broken`. الصفوف دي بتتخطى في الحساب (وزيها اللي مش رقم)، واللي ليه
+   * رقمين بيتحسب عادي.
+   */
+  const usable = log.filter((l) => Number.isFinite(Number(l.qty_before)) && Number.isFinite(Number(l.qty_after)));
   const total =
-    log.reduce((sum, l) => sum + (Number(l.qty_after) - Number(l.qty_before)), 0) +
+    usable.reduce((sum, l) => sum + (Number(l.qty_after) - Number(l.qty_before)), 0) +
     moves.reduce((sum, m) => sum + effect(m), 0);
   const opening =
     recordedOpening === undefined || recordedOpening === null
@@ -1485,7 +1492,7 @@ export function movementChain<
       : round(Number(recordedOpening) || 0);
 
   const appliedOf = (l: { created_at: string; applied_at?: string | null }) => l.applied_at || l.created_at;
-  const leftLog = [...log].sort((a, b) => new Date(appliedOf(a)).getTime() - new Date(appliedOf(b)).getTime());
+  const leftLog = [...usable].sort((a, b) => new Date(appliedOf(a)).getTime() - new Date(appliedOf(b)).getTime());
   const leftMoves = [...moves].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   const rows: Array<ChainRow<L, M>> = [];
   let running = opening;

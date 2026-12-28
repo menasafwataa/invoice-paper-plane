@@ -220,7 +220,7 @@ function ProductMovementBody() {
      * المخزّن، الفرق بيتقال في سطر «ناقصه حركة في السجل» — والكارت اللي فوقه ما بيعرضش رقم افتتاحي
      * متلفّق، ولا السلسلة بتبدأ منه فكل سطر يقول رصيد مش من الرصيد المخزّن.
      */
-    const inventedOpening = Math.abs(chain.opening) > Math.max(1000, Math.abs(storedQty) * 10);
+    const inventedOpening = !Number.isFinite(chain.opening) || Math.abs(chain.opening) > Math.max(1000, Math.abs(storedQty) * 10);
     /**
      * سجل التشخيص: نفس المدخلات اللي السلسلة اتبنت منها، تتقرا من الجهاز (٢٨ ديسمبر ٢٠٢٦).
      */
@@ -296,8 +296,11 @@ function ProductMovementBody() {
            * «+٧٧٬٤٠٨٫٧٨ قطعة» على صنف رصيده ١٢٤). لو الحركات المسجّلة مش كافية تقفل السلسلة على
            * الرصيد المخزّن، الفرق يتقال كنقص في الحركة — مش رصيد افتتاحي مخترع.
            */
-          const unexplained =
-            inventedOpening
+          const unexplained = !Number.isFinite(chain.opening)
+            ? t("الحركات المسجّلة مش كافية لتفسير الرصيد: المخزّن {stored}، وفيه سطور في السجل بلا رصيد قبل/بعد فمش عارفين نحسب الافتتاحي. السلسلة مش هتتقفل غير لما الحركة الناقصة تتسجل.", {
+                stored: formatQty(storedQty),
+              })
+            : inventedOpening
               ? t("الحركات المسجّلة مش كافية لتفسير الرصيد: المخزّن {stored} والحركات بتفسّر {explained}. الفرق {gap} ناقصه حركة في السجل.", {
                   stored: formatQty(storedQty),
                   explained: formatQty(Math.round((storedQty - chain.opening) * 1000) / 1000),
