@@ -656,7 +656,33 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
    * والقايمة والتقرير والمخزون مش شايفين الفاتورة (وده اللي طلع تقرير ٢٦ ديسمبر أصفار على جهاز
    * مينا). الفهرس صف معرّفات صغير، فانتظاره رخيص — والكتابة الثقيلة (القوايم، ٧٤ ميجا) تفضل مؤجّلة.
    */
-  await indexRememberInvoice(userId, row).catch(() => undefined);
+  /**
+   * **الفهرس ما بيسقطش في السكات** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد بعد تفكيك البرنامج المرجعي: «صفر
+   * `onError` — الاستثناء بيطلع»). من غير الفهرس الفاتورة مش في القوايم ولا في التقرير، فهو أهم من
+   * الصف. الكتابة كانت `.catch(() => undefined)`، فالفشل يعدّي والشاشة تقول «اتحفظت».
+   *
+   * الترتيب: محاولة، محاولة تانية، وبعدها إصلاح المستند (`ensureInvoiceDocument`)، ولو لسه مش
+   * مكتوب نرمي — الصف يفضل في الطابور والشاشة تقول الحقيقة.
+   */
+  let indexed = true;
+  try {
+    await indexRememberInvoice(userId, row);
+  } catch (e) {
+    indexed = false;
+    noteMirrorEvent({ name: `index:${row.id}`, reason: "threw", detail: String((e as Error)?.message ?? e) });
+  }
+  if (!indexed) {
+    try {
+      await indexRememberInvoice(userId, row);
+      indexed = true;
+    } catch {
+      indexed = false;
+    }
+  }
+  if (!indexed) {
+    const repaired = await ensureInvoiceDocument(userId, row, keptLines).catch(() => false);
+    if (!repaired) throw new InvoiceWriteFailedError(row.id);
+  }
   const queued = pendingListRows.get(userId) ?? new Map<string, Invoice>();
   queued.set(row.id, row);
   pendingListRows.set(userId, queued);
