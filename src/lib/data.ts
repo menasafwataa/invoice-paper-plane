@@ -69,6 +69,7 @@ import { lineTotal } from "./line-total";
 import { allowsOnDevice } from "./permission-gate";
 import { t } from "./i18n";
 import type {
+import { unionInvoiceLines } from "./invoice-lines-union";
   ActivityEntry,
   Advance,
   AppNotification,
@@ -2441,7 +2442,11 @@ async function invoicesWithLinesFromDevice(fromIso: string | null): Promise<Invo
    */
   const have = new Set((headers ?? []).map((h) => h.id));
   const extra = docs.filter((d) => d && d.id && !have.has(d.id));
-  if (extra.length === 0) return attached;
+  /**
+   * **مفيش رجوع بدري هنا** (٢٨ ديسمبر ٢٠٢٦، بوابة: ١٦ فاتورة محلية بلا بنود في التصدير). كان بيرجع
+   * لما كل المستندات موجودة في الرؤوس — والبنود اللي في المستندات بس (الفواتير المحلية) ما كانتش
+   * بتوصل أبدًا. دلوقتي بنكمّل للبنود، والاتحاد في `unionInvoiceLines`.
+   */
   // البنود: قايمة `invoice_items` الأول، وبعدها بنود صف المستند نفسه، وبعدها بنود المستندات لما
   // القايمة تبقى فاضية (زي ما كانت) — من غير ما نعدّ نفس السطر مرتين.
   const listLines = (items ?? []) as InvoiceItem[];
@@ -2453,8 +2458,16 @@ async function invoicesWithLinesFromDevice(fromIso: string | null): Promise<Invo
       inline.push((it as { invoice_id?: string }).invoice_id ? it : ({ ...it, invoice_id: d.id } as InvoiceItem));
     }
   }
-  const docLines = listLines.length > 0 ? [] : ((await invoiceItemsFromDocuments(uid).catch(() => [] as InvoiceItem[])) as InvoiceItem[]);
-  return attachLinesToInvoices([...(headers ?? []), ...extra], [...listLines, ...inline, ...docLines], fromIso);
+  /**
+   * **بنود المستندات بتتضاف دايمًا، مش بس لما القايمة فاضية** (٢٨ ديسمبر ٢٠٢٦): القايمة فيها
+   * ٥٤٬٢٨٧ سطر، فبنود المستندات كانت بتتخطى خالص، والفاتورة اللي بنودها في المستند بس (المحلية)
+   * تطلع بلا بنود. الاتحاد بالمعرّف، والقايمة الأولوية.
+   */
+  return attachLinesToInvoices(
+    [...(headers ?? []), ...extra],
+    unionInvoiceLines([...listLines, ...inline], docs as Array<{ id?: string | null; invoice_items?: InvoiceItem[] | null }>),
+    fromIso,
+  );
 }
 
 export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
