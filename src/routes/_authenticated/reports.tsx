@@ -4,7 +4,7 @@ import { figuresState } from "@/lib/report-figures-gate";
 import { shopName } from "@/lib/share";
 import { memberLabel } from "@/lib/member-name";
 import { noteMemorySample } from "@/lib/memory-trim";
-import { totalSideWord } from "@/lib/accounting";
+import { countsAsDocument, totalSideWord } from "@/lib/accounting";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
@@ -320,8 +320,15 @@ function ReportsBody() {
    * **مفيش صفر قبل البيانات** (٢٧ ديسمبر ٢٠٢٦): التقرير كان بيفتح على «0 — 0 فاتورة» ٨ ثواني.
    * `figuresState` بتفرّق بين «ناقصة» و«بيتحمّل» و«جاهز».
    */
+  /**
+   * **١٢ فاتورة بإجمالي صفر أو سالب مش مستندات** (٢٨ ديسمبر ٢٠٢٦، قياس المراجع: ق-07674 −4,352 ·
+   * ق-03789 −3,455). أثرها على الرصيد صفر، لكن التقارير كانت بتعدّها وتفتحها في القوايم. القاعدة
+   * واحدة ومكتوبة في `countsAsDocument` — والتقارير بتستعملها بدل عدّ خام.
+   */
+  const documents = useMemo(() => invoices.filter((i) => countsAsDocument(i as { total?: number | null })), [invoices]);
+  const zeroDocsCount = invoices.length - documents.length;
   const figures = figuresState({
-    invoiceRows: invoices.length,
+    invoiceRows: documents.length,
     invoicesMissing,
     localOnly: isLocalOnly(),
     settled: savedInvoices.length > 0,
@@ -332,10 +339,24 @@ function ReportsBody() {
    * بيتجمع من رأس الفاتورة (`invoice.total`)، والسطر ده بيقول للمستخدم إن فيه فواتير بنودها ناقصة
    * بدل ما يشوف رقم أقل من الرئيسية ويسكت.
    */
-  const noLinesCount = invoices.filter((i) => (i.invoice_items ?? []).length === 0).length;
+  const noLinesCount = documents.filter((i) => (i.invoice_items ?? []).length === 0).length;
+  /**
+   * **البنود مش على الجهاز = الأرقام المبنية على البنود ناقصة** (٢٨ ديسمبر ٢٠٢٦): ٢١٠ فاتورة بلا
+   * بنود، فالأرباح وترتيب الأصناف بيحسبوا من جزء من الدفتر ورأس الفاتورة بيحسب من كله. السطر ده
+   * بيقول التغطية صريحة، وبيفرّق بين الرقمين.
+   */
+  const linesCoverage =
+    documents.length > 0
+      ? t("الأرقام المبنية على البنود: {n} فاتورة من {all}", {
+          n: String(documents.length - noLinesCount),
+          all: String(documents.length),
+        })
+      : "";
   const noLinesNote =
     noLinesCount > 0 ? t("{n} فاتورة بنودها مش على الجهاز — الإجمالي محسوب من رأس الفاتورة", { n: String(noLinesCount) }) : "";
-  const incompleteNote = [figuresIncomplete ? t("{v0} مش محمّلة على الجهاز — الأرقام ناقصة", { v0: missingLists.join("، ") }) : "", noLinesNote]
+  const zeroDocsNote =
+    zeroDocsCount > 0 ? t("{n} فاتورة بإجمالي صفر أو أقل — مش بتتعدّ مستند", { n: String(zeroDocsCount) }) : "";
+  const incompleteNote = [figuresIncomplete ? t("{v0} مش محمّلة على الجهاز — الأرقام ناقصة", { v0: missingLists.join("، ") }) : "", noLinesNote, zeroDocsNote, linesCoverage]
     .filter(Boolean)
     .join(" · ");
   // The month the target is measured on is the Cairo month, the same one the database counts in.
@@ -402,7 +423,7 @@ function ReportsBody() {
   // **مفلتر بنفس الفترة** زي `r.count`: كان بيعد كل مستندات الشراء من أول يوم والمبلغ جنبه مفلتر،
   // واللينك تحته بيفتح القايمة مفلترة (٢٥ مستند مقابل ٣ في المبلغ) — والرقم بيتكتب في ملخص
   // الواتساب كمان (١٨ ديسمبر ٢٠٢٦).
-  const purchaseCount = invoices.filter(
+  const purchaseCount = documents.filter(
     (i) => (i.invoice_type === "purchase" || i.invoice_type === "purchase_return") && inRange(i.created_at, range, now, win),
   ).length;
   // مرتجع الشراء من نفس دالة التقرير (نفس فلتر الفترة) — مش حساب تاني في الشاشة.

@@ -4621,11 +4621,41 @@ export async function saveStockMovement(m: Omit<StockLog, "id" | "created_at"> &
 }
 
 /** One item's log, newest first. Saved on the device under its own name, like a party's statement. */
+/**
+ * **حركات الصنف: رد السيرفر + اللي على الجهاز** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة: نفس نمط قطع
+ * الفواتير، جدول بعيد). `stock_movements:<productId>` بتتكتب من اللي اتحفظ بس، والقراءة بترجّعها
+ * قبل السيرفر — فسجل صنف ممكن يطلع ناقص والتقرير يبني عليه.
+ *
+ * الحل زي `mergePartyInvoices`: الاتحاد بالـid مع السجل العام (`stock_movements`) بعد الرد.
+ */
+export function mergeStockMovements(
+  server: StockLog[] | null | undefined,
+  local: StockLog[] | null | undefined,
+  productId: string,
+): StockLog[] {
+  const mine = (r: StockLog | null | undefined): r is StockLog => !!r && String(r.product_id ?? "") === String(productId);
+  const listed = (Array.isArray(server) ? server : []).filter(mine);
+  const seen = new Set(listed.map((r) => r.id).filter(Boolean) as string[]);
+  const extra = (Array.isArray(local) ? local : []).filter((r) => mine(r) && r.id && !seen.has(r.id));
+  return extra.length ? [...listed, ...extra] : listed;
+}
+
+/** سجل حركات الصنف من النسخة العامة على الجهاز — قراءة بس، ومفيش شبكة. */
+async function localStockLogOfProduct(productId: string): Promise<StockLog[]> {
+  try {
+    const copy = await readOfflineEntry<StockLog[]>("stock_movements").catch(() => undefined);
+    if (!Array.isArray(copy)) return [];
+    return copy.filter((r) => r && String(r.product_id ?? "") === String(productId));
+  } catch {
+    return [];
+  }
+}
+
 export const stockMovementsQuery = (productId: string) =>
   queryOptions({
     queryKey: ["stock_movements", productId],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      const rows = await withOfflineFallback(
         "stock_movements",
         async () => {
           const { data, error } = await fromAny("stock_movements")
@@ -4643,7 +4673,9 @@ export const stockMovementsQuery = (productId: string) =>
         [] as StockLog[],
         undefined,
         `stock_movements:${productId}`,
-      ),
+      );
+      return mergeStockMovements(rows as StockLog[], await localStockLogOfProduct(productId), productId);
+    },
   });
 
 export async function updateExpense(
