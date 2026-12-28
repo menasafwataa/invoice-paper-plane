@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { agingBuckets, invoiceBalance, partyBalance, statementRows } from "./accounting";
+import { agingBuckets, invoiceBalance, statementRows } from './accounting';
+import { partyBalance } from './party-balance-reference';
 import type { Invoice, Payment } from "./types";
 
 /**

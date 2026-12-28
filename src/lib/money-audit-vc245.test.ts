@@ -1,13 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-  lineTotalOf,
-  paidOnInvoice,
-  partyBalance,
-  partyBalanceMap,
-  remainingOf,
-  statementRows,
-  type Movement,
-} from "./accounting";
+import { lineTotalOf, paidOnInvoice, partyBalanceMap, remainingOf, statementRows, type Movement } from './accounting';
+import { partyBalance } from './party-balance-reference';
 import { documentStockMap } from "./stock-onhand";
 
 /**

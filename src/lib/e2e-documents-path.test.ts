@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { partyBalance, invoiceBalance } from "./accounting";
+import { invoiceBalance } from './accounting';
+import { partyBalance } from './party-balance-reference';
 import { invoiceStockMovements, reverseStockMovements, productDeltas } from "./local-ledger";
 import { paperAccountFor } from "./paper-account";
 import type { Invoice, InvoiceItem, PartyType, Payment } from "./types";

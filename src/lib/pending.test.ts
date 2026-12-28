@@ -1,6 +1,7 @@
+import { partyBalance } from './party-balance-reference';
 import { describe, expect, it } from "vitest";
 import { applyDeletes, applyQueuedPartyWrites, applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergeOrders, mergePendingProducts, applyTeamPending, pendingAsInvoices, pendingAsOrders, pendingAsPayments, pendingExtraPayments, pendingAsProducts, pendingDeletedIds, pendingStops } from "./pending";
-import { partyBalance } from "./accounting";
+
 import type { QueuedInvoice } from "./offline-queue";
 import type { QueuedWrite } from "./write-queue";
 import { cairoDay } from "./cairo-time";
