@@ -9,10 +9,12 @@ export interface MirrorEvent {
   at: number;
   name: string;
   /**
+   * `items` (عدّاد بنود عند نقطة معيّنة — ٢٨ ديسمبر ٢٠٢٦: عدد البنود وقت الطابور ووقت التطبيق، عشان
+   * نعرف البنود ضاعت قبل الحفظ ولا بعده) ·
    * `shorter` (الكتابة أقصر من اللي على الجهاز) · `threw` (الكتابة رمت) · `allowed-shrink` (حذف
    * حقيقي) · `merge-shorter` (كتابة أقصر اتضمّت للمخزَّن بالمعرّف، مفيش صف ضاع — ٢٨ ديسمبر ٢٠٢٦).
    */
-  reason: "shorter" | "threw" | "allowed-shrink" | "merge-shorter";
+  reason: "shorter" | "threw" | "allowed-shrink" | "merge-shorter" | "items";
   before?: number;
   after?: number;
   detail?: string;

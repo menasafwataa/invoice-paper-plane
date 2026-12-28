@@ -13,6 +13,7 @@ import { invalidateListMarks } from "./list-completeness";
 import { lineTotalOf } from "./accounting";
 import { openTraceEnabled, traceOpen } from "./open-trace";
 import { noteLinesReview } from "./lines-review";
+import { noteMirrorEvent } from "./mirror-log";
 
 /**
  * Invoices saved with no connection wait here (localStorage, per user) and are sent
@@ -520,6 +521,12 @@ export function assertLinesMatchSubtotal(
 
 export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), key?: string, orderId?: string, quotationId?: string): EnqueueResult {
   assertInvoiceHasItems(invoice as { total?: number | null }, items);
+  /**
+   * **عدد البنود وقت دخول الطابور** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد). رقم واحد في `mirror-log-v1`،
+   * واللي بيتصدّر في النسخة الاحتياطية — فأول فاتورة على جهاز مينا تقول البنود كانت موجودة هنا
+   * ولا وصلت فاضية.
+   */
+  noteMirrorEvent({ name: "enqueue", reason: "items", after: items.length, detail: `total=${Number(invoice.total) || 0}` });
   assertLinesMatchSubtotal(invoice as { subtotal?: number | null; total?: number | null }, items);
   const entry: QueuedInvoice = {
     // A key from the screen keeps the same save key for a retry that already reached the server.

@@ -46,6 +46,7 @@ import { applyOrderDone } from "./order-done";
 // مش موجودة (`ReferenceError: useNotLoaded is not defined`) عند أول فتح، فالشاشة بقت «تعذر تحميل
 // الصفحة». السطر ده هو الإصلاح.
 import { useNotLoaded } from "./offline-status";
+import { noteMirrorEvent } from "./mirror-log";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -76,6 +77,9 @@ export function rowsWithQueue<T>(saved: T[], queued: T[]): T[] {
   return queued.length ? [...queued, ...saved] : saved;
 }
 
+/** صفوف الطابور اللي اتسجل إنها بلا بنود في الجلسة دي (مرة واحدة لكل صف). */
+const loggedEmptyRows = new Set<string>();
+
 export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
   // An edit is not a new invoice: it changes one that is already on the server.
   /**
@@ -86,6 +90,18 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
    * قديمة يختفي من الشاشة ويفضل في المخزن. الفاتورة المحلية (`local`) بتفضل في القايمة دايمًا؛
    * والصف اللي اتقال إنه اتبعت ومش محلي بيتشال زي الأول.
    */
+  /**
+   * **صف في الطابور بلا بنود بيتسجل بالاسم** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد): ده الرقم التاني —
+   * عدد البنود وقت ما الصف بيتطبّق على الجهاز. لو `enqueue` قال ٢ وده قال ٠، البنود ضاعت **بعد**
+   * الحفظ؛ ولو الاتنين ٠، ضاعت قبله.
+   */
+  for (const q of queue) {
+    if (q.kind !== "update" && (!Array.isArray(q.items) || q.items.length === 0) && !loggedEmptyRows.has(q.localId)) {
+      // مرة واحدة لكل صف في الجلسة: الدالة دي بتتنادى مع كل رندر، والسجل ٦٠ حدث بس.
+      loggedEmptyRows.add(q.localId);
+      noteMirrorEvent({ name: `pending:${q.localId}`, reason: "items", after: 0, detail: `total=${Number(q.invoice?.total) || 0}` });
+    }
+  }
   return queue.filter((q) => q.kind !== "update" && !(q.invoiceSent && !q.local)).map((q) => ({
     /**
      * **كل حقول الفاتورة تعدّي، مش قايمة مختارة** (٢٥ ديسمبر ٢٠٢٦).
