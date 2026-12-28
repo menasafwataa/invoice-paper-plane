@@ -22,6 +22,7 @@ const readBackup = (path) => {
   return JSON.parse(text);
 };
 
+const withStock = process.argv.includes("--include-stock");
 const oldPath = arg("old");
 const newPath = arg("new");
 const outPath = arg("out") ?? "/tmp/merged-backup.json";
@@ -73,11 +74,33 @@ const orphanLines = linesOut.filter((r) => !invoiceIds.has(String(r?.invoice_id 
 const lost = lines.rows.filter((r) => !merged.has(String(r.id)));
 const lostPays = oldPays.filter((r) => r?.id && !mergedPays.has(String(r.id)));
 
+/**
+ * **حركات المخزون مش بتتدمج افتراضيًا** (٢٨ ديسمبر ٢٠٢٦): الـ٥٦ حركة الناقصة كلها `kind: "count"`
+ * من ٢٤/١٢، و`product_stock` **متطابق** بين الملفين — يعني الأرصدة شايلة الجرد بالفعل. ضم الحركات
+ * من غير قرار مينا معناه ازدواج الجرد لو أي حساب بيجمع الحركات. بتتفعّل بـ`--include-stock` بس.
+ */
+const stockOut = (() => {
+  const cur = Array.isArray(target.stock_movements) ? target.stock_movements : [];
+  if (!withStock) return cur;
+  const byId = new Map();
+  for (const r of [...cur, ...(Array.isArray(before.stock_movements) ? before.stock_movements : [])]) {
+    const id = String(r?.id ?? "");
+    if (id) byId.set(id, r);
+  }
+  return [...byId.values()];
+})();
+
 const report = {
   old: { invoices: (before.invoices ?? []).length, lines: oldLines.length, payments: oldPays.length },
   new: { invoices: (target.invoices ?? []).length, lines: (target.invoice_items ?? []).length, payments: (target.payments ?? []).length },
   out: { lines: linesOut.length, payments: paysOut.length },
   idsAssigned: lines.assigned,
+  stock: {
+    old: (before.stock_movements ?? []).length,
+    new: (target.stock_movements ?? []).length,
+    out: stockOut.length,
+    included: withStock,
+  },
   linesLost: lost.length,
   paymentsLost: lostPays.length,
   orphanLines: orphanLines.length,
@@ -93,6 +116,7 @@ const output = {
   ...target,
   invoice_items: linesOut,
   payments: paysOut,
+  stock_movements: stockOut,
   _meta: {
     ...(target._meta ?? {}),
     merged_from: { file: oldPath, at: new Date().toISOString() },
