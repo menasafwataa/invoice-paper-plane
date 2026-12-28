@@ -6,6 +6,7 @@ import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { readWrites, writeOrQueue } from "./write-queue";
 import { storedUserId } from "./auth-session";
+import { stockTrace } from "./stock-trace";
 import { InvoiceWithoutItemsError } from "./offline-queue";
 import { roleOnDevice, scopeKey } from "./rep-scope";
 import { yieldToUi } from "./sync-scheduler";
@@ -88,6 +89,7 @@ export function applyInvoiceStockToDevice(qc: QueryClient, invoice: Invoice, ite
    * بيطبع على الكونسول (البوابة بتقرا الكونسول)، ومفيش أي كتابة بيانات.
    */
   const withProduct = items.filter((it) => !!it.product_id).length;
+  stockTrace("apply:call", { invoiceId: invoice.id, type: invoice.invoice_type, items: items.length, withProduct });
   // eslint-disable-next-line no-console
   console.info("[stock] applyInvoiceStockToDevice", {
     invoiceId: invoice.id,
@@ -141,6 +143,14 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
           .map((w) => String((w as { args?: { id?: string | null } }).args?.id ?? (w as { clientId?: string }).clientId ?? ""))
           .filter(Boolean)
       : [];
+    stockTrace("apply:delta", {
+      entries: [...delta.entries()].slice(0, 12),
+      size: delta.size,
+      cacheProducts: cacheRows.length,
+      cacheHasDeltaIds: [...delta.keys()].filter((id) => cacheRows.some((p) => p.id === id)).length,
+      queueProducts: queuedIds.length,
+      queueHasDeltaIds: [...delta.keys()].filter((id) => queuedIds.includes(id)).length,
+    });
     // eslint-disable-next-line no-console
     console.info("[stock] delta", {
       entries: [...delta.entries()],

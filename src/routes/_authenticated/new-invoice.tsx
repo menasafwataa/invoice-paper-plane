@@ -31,6 +31,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
 import { readWrites } from "@/lib/write-queue";
 import { storedUserId } from "@/lib/auth-session";
+import { stockTrace } from "@/lib/stock-trace";
 import { markPrinted } from "@/lib/number-changes";
 import {
   priceListPricesForQuery,
@@ -3833,6 +3834,8 @@ function NewInvoice() {
        * في `save:error` بدل ما يبلع الطلبية.
        */
       try {
+      // **نقطة قياس**: وصلنا للبلوك اللي فيه تطبيق المخزون ولا لأ (سجل مقروء من التخزين).
+      stockTrace("save:stock-block", { invoiceId: inv.id, fromQueueFallback, editing: !!editing, lines: savedLines.length });
       /**
        * **الفاتورة اللي رجعت للطابور بتتكتب على الجهاز كمان** (٢٨ ديسمبر ٢٠٢٦، بوابة على
        * `87fc728c`: بعد فاتورة شراء ٨ أصناف، `invoices` لسه ١٠٬٨٣١ و`invoice:<id>` زاد واحد — يعني

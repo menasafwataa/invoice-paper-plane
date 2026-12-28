@@ -907,6 +907,49 @@ async function namesAllowedToShrink(
         keep.push(name);
         continue;
       }
+      /**
+       * **القايمة المقطوعة مش «تقليص»** (٢٨ ديسمبر ٢٠٢٦، كونسول البوابة: `[mirror-write] invoices
+       * rows=500 stored=10831` ثم `refused — 500 < 10831`).
+       *
+       * أول رسم بيحمّل **٥٠٠ صف** بس من قوايم الفواتير (`FIRST_PAINT_ROWS`)، والباقي بييجي بعد الرسم
+       * (`hydrateRestAfterPaint`) — ولو الشاشة غيّرت القايمة قبل كده، التكميل ما بيحصلش. بعدها أي
+       * كتابة للمرآة بتبعت الـ٥٠٠ صف كأنها القايمة كلها، فالحارس بيرفضها (وهو محق) والمخزَّن يفضل
+       * ناقص الصف الجديد.
+       *
+       * الحل: لما اللي جاي يكون بالظبط سقف أول رسم والمخزَّن أطول، دي **قايمة مقطوعة** — بنضمّها
+       * على المخزّنة بالمعرّف (الجاي يكسب لمعرّفه، والباقي من المخزّن بترتيبه)، والصفوف الجديدة
+       * اللي مش في المخزّن بتتحط في الأول. مفيش صف بيتشال، ومفيش قايمة مقطوعة بتستبدل الكاملة.
+       */
+      const cap = FIRST_PAINT_ROWS[String(name).split(":")[0] ?? ""] ?? FIRST_PAINT_ROWS[String(name)];
+      const storedRows = Array.isArray(before?.data) ? (before!.data as Array<Record<string, unknown>>) : null;
+      if (!opts?.allowShrink && storedRows && cap !== undefined && next.length === cap) {
+        const incoming = next as Array<Record<string, unknown>>;
+        const incomingById = new Map<string, Record<string, unknown>>();
+        for (const row of incoming) {
+          const id = String(row?.["id"] ?? "");
+          if (id) incomingById.set(id, row);
+        }
+        const seen = new Set<string>();
+        const merged: Array<Record<string, unknown>> = [];
+        for (const row of incoming) {
+          const id = String(row?.["id"] ?? "");
+          if (id && !storedRows.some((r) => String(r?.["id"] ?? "") === id)) merged.push(row);
+        }
+        for (const row of storedRows) {
+          const id = String(row?.["id"] ?? "");
+          if (id) seen.add(id);
+          merged.push((id && incomingById.get(id)) || row);
+        }
+        for (const row of incoming) {
+          const id = String(row?.["id"] ?? "");
+          if (!id) merged.push(row);
+          else if (!seen.has(id) && !merged.includes(row)) merged.push(row);
+        }
+        (snap[name] as { data?: unknown }).data = merged;
+        noteMirrorEvent({ name, reason: "capped-merge", before: onDevice, after: merged.length });
+        keep.push(name);
+        continue;
+      }
       console.warn(`offline mirror: ${name} refused — ${next.length} < ${onDevice} on the device`);
       noteMirrorEvent({ name, reason: "shorter", before: onDevice, after: next.length });
       continue;
