@@ -82,7 +82,21 @@ export function rememberInvoice(qc: QueryClient, invoice: Invoice): void {
  * — مفيش حساب تاني بالتوازي. وأول قراءة من السيرفر بتستبدل القايمة كلها، فمافيش جمع مزدوج.
  */
 export function applyInvoiceStockToDevice(qc: QueryClient, invoice: Invoice, items: InvoiceItem[]): void {
-  applyStockDelta(qc, productDeltas(invoiceStockMovements(invoice, items)), invoice.warehouse_id ?? null);
+  /**
+   * **نقطة قياس على المسار** (٢٨ ديسمبر ٢٠٢٦، طلب الوالد: «قيس، متخمّنش»). الفاتورة بتتحفظ والمخزون
+   * ما بيتحركش، فالسطر ده بيقول: الدالة اتنادت ولا لأ، وبكام بند، وكام واحد منهم معاه `product_id`.
+   * بيطبع على الكونسول (البوابة بتقرا الكونسول)، ومفيش أي كتابة بيانات.
+   */
+  const withProduct = items.filter((it) => !!it.product_id).length;
+  // eslint-disable-next-line no-console
+  console.info("[stock] applyInvoiceStockToDevice", {
+    invoiceId: invoice.id,
+    type: invoice.invoice_type,
+    items: items.length,
+    withProduct,
+  });
+  const deltas = productDeltas(invoiceStockMovements(invoice, items));
+  applyStockDelta(qc, deltas, invoice.warehouse_id ?? null);
 }
 
 /**
@@ -114,6 +128,30 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
    * يفضل ٢٠ بعد بيع ٢، وشاشة الأصناف تقرا ٢٠ وحركة الصنف تقرا ١٨. بموافقة مينا على
    * `APPLY_STOCK_ON_SAVE` الرقم المخزّن نفسه بيتكتب، والافتتاحي بيفضل زي ما المندوب دخّله.
    */
+  /**
+   * **قياس المحتوى قبل التطبيق** (٢٨ ديسمبر ٢٠٢٦): مين في الحركة، ومين في الكاش، ومين في الطابور —
+   * عشان لو الحركة ضاعت نعرف في أي خطوة بالظبط، مش من قراءة الكود.
+   */
+  try {
+    const cacheRows = qc.getQueryData<Product[]>(["products"]) ?? [];
+    const uidForTrace = storedUserId();
+    const queuedIds = uidForTrace
+      ? readWrites(uidForTrace)
+          .filter((w) => w.op === "product")
+          .map((w) => String((w as { args?: { id?: string | null } }).args?.id ?? (w as { clientId?: string }).clientId ?? ""))
+          .filter(Boolean)
+      : [];
+    // eslint-disable-next-line no-console
+    console.info("[stock] delta", {
+      entries: [...delta.entries()],
+      cacheProducts: cacheRows.length,
+      cacheHasDeltaIds: [...delta.keys()].filter((id) => cacheRows.some((p) => p.id === id)).length,
+      queueProducts: queuedIds.length,
+      queueHasDeltaIds: [...delta.keys()].filter((id) => queuedIds.includes(id)).length,
+    });
+  } catch {
+    // القياس ما يوقفش الحفظ أبدًا.
+  }
   const applied = new Map<string, number>();
   qc.setQueriesData<Product[]>({ queryKey: ["products"] }, (rows) => {
     if (!Array.isArray(rows)) return rows;
