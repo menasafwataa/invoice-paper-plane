@@ -458,6 +458,31 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
         invoice_id: (it["invoice_id"] as string | undefined) ?? (inv["id"] as string | undefined),
       })),
     );
+    /**
+     * **إنقاذ بنود الفاتورة اللي مستندها في نطاق تاني — جوّه مسار التصدير نفسه** (٢٨ ديسمبر ٢٠٢٦،
+     * بوابة: ٨ فواتير محلية بصفر بنود والملف بنفس البايتات). الإصلاح الأول كان في
+     * `fillInvoiceItemsMirror`، وهي **مش بتتنادى في الوضع المحلي** (`warmup.ts:196` بترجع قبلها) ولا
+     * من `buildBackup` خالص — فالملف ما كانش بيتغيّر.
+     *
+     * القاعدة: أي فاتورة في القايمة ما ساهمتش ببند في `flat`، بنقرا مستندها بمفتاحه من أي نطاق
+     * وبناخد بنوده. العدد صغير (الفواتير بلا بنود بس) ⇒ حفنة قراءات.
+     */
+    const coveredInvoices = new Set(flat.map((row) => String(row["invoice_id"] ?? "")).filter(Boolean));
+    const orphans = fromInvoices
+      .map((inv) => String(inv["id"] ?? ""))
+      .filter((id) => id && !coveredInvoices.has(id))
+      .slice(0, 2000);
+    for (const id of orphans) {
+      const doc = (await readOfflineEntryAnyName<{ invoice_items?: Array<Record<string, unknown>> }>(
+        `invoice:${id}`,
+        uid,
+      ).catch(() => undefined)) as { invoice_items?: Array<Record<string, unknown>> } | undefined;
+      const lines = Array.isArray(doc?.invoice_items) ? doc!.invoice_items! : [];
+      for (const line of lines) {
+        if (!line || typeof line !== "object") continue;
+        flat.push({ ...line, invoice_id: (line["invoice_id"] as string | undefined) ?? id });
+      }
+    }
     const all = await readOfflineEntry<unknown>("invoice_items", uid);
     const merged = mergeRows("invoice_items", Array.isArray(all) ? all : undefined, uid);
     /**
@@ -1573,9 +1598,9 @@ export async function fillInvoiceItemsMirror(
       .slice(0, 500);
     const rescued: Array<Record<string, unknown>> = [];
     for (const id of missing) {
-      const doc = (await readOfflineEntryAnyName<Invoice>(`invoice:${id}`, uid).catch(() => undefined)) as
-        | { invoice_items?: unknown[] }
-        | undefined;
+      const doc = (await readOfflineEntryAnyName<{ invoice_items?: unknown[] }>(`invoice:${id}`, uid).catch(
+        () => undefined,
+      )) as { invoice_items?: unknown[] } | undefined;
       const lines = Array.isArray(doc?.invoice_items) ? doc!.invoice_items! : [];
       for (const line of lines) {
         if (!line || typeof line !== "object") continue;
