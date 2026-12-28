@@ -4392,6 +4392,9 @@ export async function updateInvoice(
   const sale = (t: string | undefined | null) => t === "cash_sale" || t === "credit_sale";
   /** النسخة اللي التعديل بيتبني عليها — بتتغيّر لو التحويل كتب الصف. */
   let expected = expectedUpdatedAt ?? null;
+  /** النوع اللي كان قبل التحويل — لو التعديل فشل، الصف بيرجع له. */
+  let switchedFrom: "cash_sale" | "credit_sale" | null = null;
+  let oldTotalBeforeSwitch = 0;
   if (sale(wanted)) {
     // The invoice's type as it stands, so an edit that does not touch the switch costs nothing.
     const { data: current, error: readError } = await fromAny("invoices")
@@ -4425,6 +4428,11 @@ export async function updateInvoice(
     if (readError || !now || (sale(now) && now !== wanted)) {
       try {
         const switched = await setInvoiceKind(id, wanted as "cash_sale" | "credit_sale", total);
+        // للنوع اللي كان قبل التحويل: التعديل لو فشل بيرجع الصف زي ما كان.
+        if (sale(now)) {
+          switchedFrom = now as "cash_sale" | "credit_sale";
+          oldTotalBeforeSwitch = Number(row?.total) || 0;
+        }
         // التحويل كتب الصف، فنسخته هي النسخة اللي تعديله يتبني عليها.
         const after = (switched as { updated_at?: string | null } | null)?.updated_at;
         if (after) expected = after;
@@ -4446,7 +4454,24 @@ export async function updateInvoice(
   });
   if (error) {
     const code = (error as { code?: string }).code;
-    if (STALE_EDIT_RE.test(String(error.message ?? "")) || code === "40001") {
+    /**
+     * **التحويل بيرجع مكانه لو التعديل ما نزلش** (٢٨ ديسمبر ٢٠٢٦).
+     *
+     * التحويل بيكتب النوع والمدفوع قبل سطور الفاتورة. لو الكتابة اللي بعده فشلت، الفاتورة كانت
+     * تفضل بالنوع الجديد والإجمالي القديم — فلوس اتحركت والسطور ما اتحفظتش، والشاشة تقول «ماحفظتش»
+     * وهو شايف رقم اتغيّر. بقى التحويل بيترجع لنوعه الأول قبل ما الخطأ يطلع، فالصف يرجع زي ما كان.
+     * الاستثناء الوحيد: رفض «اتعدلت على جهاز تاني» — ساعتها جهاز تاني كتب الصف، والرجوع بيمسح شغله.
+     */
+    const stale = STALE_EDIT_RE.test(String(error.message ?? "")) || code === "40001";
+    if (switchedFrom && !stale) {
+      try {
+        await setInvoiceKind(id, switchedFrom, Number(oldTotalBeforeSwitch) || 0);
+      } catch {
+        // الرجوع نفسه فشل: الخطأ الأصلي هو اللي يطلع، ومعه علم إن النوع ممكن يكون اتغيّر.
+        throw Object.assign(error as Error, { kindSwitchNotRolledBack: true });
+      }
+    }
+    if (stale) {
       throw new StaleEditError(String(error.message ?? "stale edit"), error);
     }
     throw error;

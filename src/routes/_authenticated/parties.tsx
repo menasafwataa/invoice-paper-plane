@@ -1303,9 +1303,16 @@ function PartiesBody() {
       {gateReason.code === "ok-device" && !noBalanceFigure ? (
         <p className="mx-1 mt-2 text-[11px] leading-relaxed text-muted-foreground">{gateReason.detail}</p>
       ) : null}
-      {!figuresTrusted && gateWhy ? (
+      {/*
+        **مفيش نافذة لما مفيش حاجة ناقصة** (٢٨ ديسمبر ٢٠٢٦، كلام مينا: «الفواتير دايمًا بتقول لي مش موجود
+        على الجهاز»). الشاشة كانت بتطبع «الرقم ده من ١٤٧٥٥ مستند، وفيه ٠ لسه ما نزلش — السبب: نسخة
+        الفواتير والسندات لسه ناقصة». صفر ناقص و«لسه ناقصة» في سطر واحد = تناقض بيخلّي الرقم يبان
+        مشكوك فيه وهو كامل. النافذة بقت بتظهر بس لما فيه مستند فعلًا ناقص (سندات أقل من اللي اتسجل،
+        أو أرصدة السيرفر مش على الجهاز)، وسطر «الرقم ده من N مستند» بيتشال لما مفيش ناقص.
+      */}
+      {!figuresTrusted && gateWhy && (paymentsShort > 0 || balancesMissing) ? (
         <p className="mx-1 mt-2 rounded-xl bg-warning/10 p-2.5 text-[11px] font-semibold leading-relaxed text-warning-deep">
-          {docsOnDevice > 0
+          {paymentsShort > 0 && docsOnDevice > 0
             ? t("الرقم ده من {docs} مستند على الجهاز، وفيه {pending} لسه ما نزلش — السبب: {why}", {
                 docs: String(docsOnDevice),
                 pending: String(Math.max(pendingDocs, 0)),
