@@ -312,7 +312,10 @@ export async function balancesOfParties(): Promise<Map<string, number>> {
   if (current && !pendingVoucherEdits) {
     const { localDbBalances } = await import("./local-db-session");
     const fromDb = await localDbBalances(current).catch(() => null);
-    if (fromDb) return fromDb;
+    if (fromDb) {
+      noteBalanceSource(current, "db", { parties: fromDb.size, invoices: 0, payments: 0 });
+      return fromDb;
+    }
   }
   const [parties, invoices, payments] = await Promise.all([
     readAll("parties") as Promise<Party[]>,
@@ -327,7 +330,23 @@ export async function balancesOfParties(): Promise<Map<string, number>> {
    * القايمة هو مفتاح المستندات — ٠. كل معرّف بيتحوّل لمعرّف الصف قبل الحساب، والافتتاحي بيتحسب مرة
    * واحدة لأنه على الصف نفسه.
    */
-  return deviceBalancesFor(parties, invoices as Invoice[], payments as Payment[]);
+  const map = deviceBalancesFor(parties, invoices as Invoice[], payments as Payment[]);
+  noteBalanceSource(current, "documents", { parties: parties.length, invoices: invoices.length, payments: payments.length });
+  return map;
+}
+
+/**
+ * **الأرصدة بتقول مصدرها بعدد** (٢٨ ديسمبر ٢٠٢٦، سؤال مراجع الفلوس: ٣ أطراف أرصدتهم واقفة على
+ * تواريخ مختلفة). الرقم بيتحسب من المخزن (`readAll`/قاعدة الجهاز) مش من صفحة، لكن «المخزن» ممكن
+ * يكون هو نفسه مقصوص — والسطر ده بيقول من فين الرقم وكام مستند شافه، عشان الفرق يتقاس مش يتخمّن.
+ */
+function noteBalanceSource(userId: string | undefined, source: "db" | "documents", counts: { parties: number; invoices: number; payments: number }): void {
+  if (!userId || typeof localStorage === "undefined") return;
+  try {
+    localStorage.setItem(`balance-source-v1:${userId}`, JSON.stringify({ at: Date.now(), source, ...counts }));
+  } catch {
+    /* عدّاد تشخيص، مش جزء من الحساب */
+  }
 }
 
 /** رصيد طرف واحد — غلاف حوالين `balancesOfParties` عشان ما يبقاش فيه حساب تاني في البرنامج. */
