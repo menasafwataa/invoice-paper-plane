@@ -113,9 +113,24 @@ export function paperPaymentsFor(
   const company = companyOnDevice ? (companyRows ?? null) : null;
   if (!own || own.length === 0) return company;
   if (!company || company.length === 0) return own;
-  const seen = new Set(own.map((p) => p?.id).filter((id): id is string => !!id));
-  const extra = company.filter((p) => p?.id && !seen.has(p.id));
-  return extra.length > 0 ? [...own, ...extra] : own;
+  /**
+   * **النسخة الأحدث تكسب — نفس قاعدة الكشف** (٢٨ ديسمبر ٢٠٢٦): الكشف كان بياخد العامة، والورق بياخد
+   * صفوف الطرف، فلما النسختين يختلفوا نفس السند بيطلع برقمين (١٢٣٬٣٧٨٫٠٠ في الكشف و١٢٤٬٤٦٢٫٣٦ في
+   * الورق). القاعدة الموحدة: الأحدث `updated_at` بيكسب في الاتنين.
+   */
+  const stamp = (row: Payment): number => {
+    const raw = (row as { updated_at?: string | null; created_at?: string | null }).updated_at ?? (row as { created_at?: string | null }).created_at;
+    const at = raw ? Date.parse(raw) : NaN;
+    return Number.isFinite(at) ? at : 0;
+  };
+  const byId = new Map<string, Payment>();
+  for (const row of own) if (row?.id) byId.set(row.id, row);
+  for (const row of company) {
+    if (!row?.id) continue;
+    const seen = byId.get(row.id);
+    if (!seen || stamp(row) > stamp(seen)) byId.set(row.id, row);
+  }
+  return [...byId.values()];
 }
 
 /**

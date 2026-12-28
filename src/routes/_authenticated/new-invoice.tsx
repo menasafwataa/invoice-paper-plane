@@ -31,6 +31,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { currentUserId } from "@/lib/session";
 import { readWrites } from "@/lib/write-queue";
 import { storedUserId } from "@/lib/auth-session";
+import { stockApplyBegin, stockApplyDone, stockTrace } from "@/lib/stock-trace";
+import { markQueuedStockApplied } from "@/lib/offline-queue";
 import { markPrinted } from "@/lib/number-changes";
 import {
   priceListPricesForQuery,
@@ -52,7 +54,7 @@ import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
 import { logBoundaryError } from "@/lib/boundary-log";
-import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyPurchaseCostToDevice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
+import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyInvoiceStockToDeviceAsync, applyPurchaseCostToDevice, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
   clearInvoiceDraft,
   newInvoiceDraftKey,
@@ -101,6 +103,8 @@ import {
   warehousesQuery,
 } from "@/lib/data";
 import { copyAsOf } from "@/lib/paper-balance";
+import { discountKindOf, discountValueOf, shownPercent } from "@/lib/invoice-discount";
+import { recordTotalMismatch } from "@/lib/invoice-total-check";
 import { openingForPaper, paperAccountFor, paperPaymentsFor } from "@/lib/paper-account";
 import { readPendingOpenings } from "@/lib/pending-opening";
 import type { Cheque, Payment } from "@/lib/types";
@@ -968,23 +972,33 @@ function NewInvoice() {
   // **المرتجع بياخد الخصم والضريبة والمصاريف من الفاتورة الأصلية**: `source` كان ناقص من السلسلة،
   // فمرتجع على فاتورة عليها خصم ١٠٠ وضريبة ١٤٪ كان بيرجّع ٥٧٠ بدل ٥١٣، والربح شايف ٤٥٠ والفلوس
   // رجعت ٥٧٠ (١٨ ديسمبر ٢٠٢٦). سلسلة واحدة للتلاتة.
-  const [discount, setDiscount] = useState<number>(() => {
-    // **المرتجع ما ياخدش خصم الأصل كامل**: مرتجع نصي على فاتورة خصمها ١٠٠ كان بياخد ١٠٠ كلها
-    // والعميل بيتقيد ٤٠٠ بدل ٤٥٠. نصيبه بيتحسب من نسبة قيمته (`returnDiscountShare` تحت)،
-    // فالحالة دي بتفضل صفر والاشتقاق بيعمل الشغل.
-    const src = editing ?? copying ?? quoting;
-    if (!src) return 0;
-    // **الفاتورة اللي خصمها نسبة بتتفتح نسبة**: كانت بتفتح على المبلغ، فأي تعديل (حتى مضاعفة
-    // الكمية) بيثبّت الخصم مبلغ قديم ويحسبه غلط — فاتورة ١٠٠٠ بخصم ١٠٪ بقى خصمها ١٠٠ بعد
-    // التعديل بدل ٢٠٠، والنوع يتكتب «مبلغ» عند الحفظ (١٨ ديسمبر ٢٠٢٦).
-    if ((src as { discount_kind?: string | null }).discount_kind === "percent") {
-      return Math.min(Math.max(Number((src as { discount_pct?: number | null }).discount_pct) || 0, 0), 100);
-    }
-    return Number(src.discount) > 0 ? Number(src.discount) : 0;
-  });
-  const [discountPct, setDiscountPct] = useState(
-    () => ((editing ?? copying ?? quoting) as { discount_kind?: string | null } | null)?.discount_kind === "percent",
+  /**
+   * **الخانة اللي مينا كتب فيها هي اللي تحكم** (٢٨ ديسمبر ٢٠٢٦). قبل كده كان رقم واحد + بوليان،
+   * فأي لمسة على الخانة التانية كانت بتقلب البوليان وتخلي النسبة تحكم — فاتورة 16729 اتحفظت بخصم
+   * ٦٫٨٩ بدل ٧. الحساب كله بقى في `invoice-discount.ts`، والشاشة بتحتفظ بقيمة كل خانة لوحدها.
+   */
+  const discountSource = (editing ?? copying ?? quoting) as
+    | { discount?: number | string | null; discount_kind?: string | null; discount_pct?: number | null }
+    | null
+    | undefined;
+  const [discountMode, setDiscountMode] = useState<"amount" | "percent">(() =>
+    discountSource?.discount_kind === "percent" ? "percent" : "amount",
   );
+  const [discountAmount, setDiscountAmount] = useState<number>(() => {
+    if (!discountSource) return 0;
+    // **المرتجع ما ياخدش خصم الأصل كامل**: نصيبه بيتحسب من نسبة قيمته (`returnDiscountShare` تحت)،
+    // فالحالة دي بتفضل صفر والاشتقاق بيعمل الشغل.
+    if (discountSource.discount_kind === "percent") return 0;
+    return Number(discountSource.discount) > 0 ? Number(discountSource.discount) : 0;
+  });
+  const [discountPercent, setDiscountPercent] = useState<number>(() =>
+    discountSource?.discount_kind === "percent"
+      ? Math.min(Math.max(Number(discountSource.discount_pct) || 0, 0), 100)
+      : 0,
+  );
+  /** الرقم اللي في الخانة اللي اتكتب فيها — هو الوحيد اللي بيدخل الحساب. */
+  const discount = discountMode === "percent" ? discountPercent : discountAmount;
+  const discountPct = discountMode === "percent";
   const [extras, setExtras] = useState<Array<{ name: string; amount: number }>>(() => {
     const src = editing ?? copying ?? quoting ?? source;
     return src ? invoiceExtras(src).map((e) => ({ name: e.name, amount: Number(e.amount) })) : [];
@@ -1181,9 +1195,7 @@ function NewInvoice() {
   })();
   const discountValue = returnDiscountShare !== null
     ? returnDiscountShare
-    : discountPct
-      ? round2((Math.min(Math.max(discount, 0), 100) / 100) * subtotal)
-      : Math.min(Math.max(discount, 0), subtotal);
+    : discountValueOf({ mode: discountMode, amount: discountAmount, percent: discountPercent, subtotal });
   const extraLines: ExtraCharge[] = extras
     .map((e) => ({ name: e.name.trim(), amount: round2(Math.max(e.amount, 0)) }))
     .filter((e) => e.amount > 0);
@@ -1234,7 +1246,9 @@ function NewInvoice() {
    * `invoicesQuery`، واللي بيبقى **فاضي** على جهاز مالوش سيرفر — فحساب الكشف كان بيشوف السندات بس
    * وميشوفش فواتير الشراء ولا مرتجعاتها (سطر الفاتورة كان أقل ٣٠٠ بالظبط).
    */
-  const deviceInvoices = useReadAll<Invoice>("invoices");
+  // **قايمة الجهاز بتتحمّل في الوضع المحلي بس** (٢٨ ديسمبر ٢٠٢٦): البديل هو `invoices` (السيرفر)،
+  // والشرط `mayPush()` تحت هو نفسه اللي بيحكم أي واحد بيتقرا. مفيش رقم بيتغيّر.
+  const deviceInvoices = useReadAll<Invoice>("invoices", { enabled: !mayPush() });
   const statementInvoices = mayPush() ? invoices : deviceInvoices;
   const statementBalance = useMemo(() => {
     if (!selected) return 0;
@@ -1339,8 +1353,9 @@ function NewInvoice() {
     // مسودة محفوظة هي شغل بإيده: طريقتها وأجزائها هي اللي هتتكتب لو كمّل الحفظ.
     setMethodTouched(true);
     setPartsTouched(true);
-    setDiscount(kept.discount);
-    setDiscountPct(kept.discountPct);
+    setDiscountMode(kept.discountPct ? "percent" : "amount");
+    setDiscountAmount(kept.discountPct ? 0 : kept.discount);
+    setDiscountPercent(kept.discountPct ? kept.discount : 0);
     setExtras(kept.extras);
     setPaid(kept.paid);
     setPaidSplit(kept.paidSplit);
@@ -2850,8 +2865,9 @@ function NewInvoice() {
     setPartyId(null);
     setPartyName("");
     setPaid(0);
-    setDiscount(0);
-    setDiscountPct(false);
+    setDiscountAmount(0);
+    setDiscountPercent(0);
+    setDiscountMode("amount");
     setExtras([]);
     setNotes("");
     saveKey.current =
@@ -2928,6 +2944,7 @@ function NewInvoice() {
   }, [saving]);
 
   const saveInner = async () => {
+    stockTrace("save:enter", { editing: !!editing });
     // **`save:enter` قبل أي شرط** (٢٥ ديسمبر ٢٠٢٦): التتبع كان بيتسجل بعد الحفظ بس، فمش عارفين
     // إذا كان مسار الحفظ وصل هنا أصلًا وبأي `order`. المدخل ده بيجاوب السؤال ده من أول سطر.
     orderTrace("save:enter", { order: order ?? null, editing: !!editing, hasOrderRow: !!orderRows });
@@ -2952,6 +2969,7 @@ function NewInvoice() {
      */
     if (saveGate.current.pending) {
       await saveGate.current.open();
+      stockTrace("save:return", { line: 2970 });
       return;
     }
     const itemsAtSave = flushAllItemWrites();
@@ -2959,8 +2977,22 @@ function NewInvoice() {
       const gate = saveGate.current.open();
       pendingSave.current = true;
       setItems(itemsAtSave);
+      /**
+       * **سقف انتظار على البوابة** (٢٨ ديسمبر ٢٠٢٦): لو الإفكت ما جاش لأي سبب (رندر اتلغى، حوار
+       * اتقفل، مكوّن اترسم من جديد)، الحفظ ما يقفش للأبد. بعد ٢ ثانية بنفرّج اللي مستني — والحفظ
+       * بيكمّل في نفس النداء بالبنود اللي على الشاشة. المستند أهم من أحدث ميكرو-تعديل في خانة.
+       */
+      let forced = false;
+      const watchdog = setTimeout(() => {
+        forced = true;
+        const releaseWaiting = saveGate.current.resume();
+        releaseWaiting?.();
+      }, 2000);
       await gate;
-      return;
+      clearTimeout(watchdog);
+      // الإفكت لسه ما خدش الحفظ (المؤقّت هو اللي فرّج): نكمّل هنا بدل ما نسيب الحفظ للفاضي.
+      if (!forced) return;
+      pendingSave.current = false;
     }
     /**
      * **المدفوع اللي بيتحفظ هو اللي مكتوب في الخانة دلوقتي** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦): الحفظ كان
@@ -2982,6 +3014,7 @@ function NewInvoice() {
      */
     if (editIncomplete) {
       toast.error(t("الفاتورة لسه بتتقرا — الحفظ مقفول لحد ما تكتمل"));
+      stockTrace("save:return", { line: 3014 });
       return;
     }
     /**
@@ -2996,6 +3029,7 @@ function NewInvoice() {
     });
     if (cashGate) {
       toast.error(t(cashGate));
+      stockTrace("save:return", { line: 3028 });
       return;
     }
     savedOk.current = false;
@@ -3004,6 +3038,7 @@ function NewInvoice() {
     let editedParts: ReturnType<typeof partsAfterPaidChange>;
     if (items.length === 0) {
       toast.error(t("ضيف صنف واحد على الأقل"));
+      stockTrace("save:return", { line: 3036 });
       return;
     }
     // A standalone purchase return has no original invoice to take a price from, so a line whose
@@ -3013,6 +3048,7 @@ function NewInvoice() {
       const missing = firstLineMissingPrice(items);
       if (missing) {
         toast.error(t("الصنف {name} مالوش سعر — اكتب السعر", { name: missing }));
+        stockTrace("save:return", { line: 3045 });
         return;
       }
     }
@@ -3033,6 +3069,7 @@ function NewInvoice() {
             ? t("اختار «شراء بدون مورد»، أو اكتب اسم المورد")
             : t("اختار «بيع سريع بدون عميل»، أو اكتب اسم العميل"),
         );
+        stockTrace("save:return", { line: 3065 });
         return;
       }
       if (who.kind === "missing") {
@@ -3050,6 +3087,7 @@ function NewInvoice() {
         if (!add) {
           // ما ترجعش من غير رسالة: صفحة ساكنة من غير توست معناها «اتحفظت» في دماغ المستخدم.
           toast.warning(t("الفاتورة ما اتحفظتش — الاسم مش في القايمة ومحدش اتضاف"));
+          stockTrace("save:return", { line: 3082 });
           return;
         }
         /**
@@ -3077,6 +3115,7 @@ function NewInvoice() {
         if (!foundId) {
           // ما نكملش بمعرّف مخترع: الفاتورة تتكتب بحساب غلط أسوأ من إنها ما تتكتبش.
           toast.error(isPurchase ? t("المورد اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة") : t("العميل اتضاف على الجهاز بس لسه ما اتسجلش — جرّب تحفظ تاني بعد لحظة"));
+          stockTrace("save:return", { line: 3109 });
           return;
         }
         savePartyId = foundId;
@@ -3088,6 +3127,7 @@ function NewInvoice() {
     }
     if (!discountPct && discount > subtotal) {
       toast.error(t("الخصم أكبر من إجمالي الفاتورة"));
+      stockTrace("save:return", { line: 3120 });
       return;
     }
     // Changing نقدي/آجل rewrites the paid amount, so a paid figure already above the total would be
@@ -3103,10 +3143,12 @@ function NewInvoice() {
       toast.error(
         t("المدفوع أكبر من إجمالي الفاتورة — اقفل المدفوع الأول وبعدين غيّر النوع"),
       );
+      stockTrace("save:return", { line: 3135 });
       return;
     }
     if (items.some((it) => !(it.qty > 0))) {
       toast.error(t("الكمية لازم تكون أكبر من صفر"));
+      stockTrace("save:return", { line: 3139 });
       return;
     }
     // A free line the promotion added by itself is not a price he forgot to type: asking about it
@@ -3115,6 +3157,7 @@ function NewInvoice() {
       if (!(await askConfirm({ message: t("فيه صنف سعره صفر. تحفظ الفاتورة كده؟"), confirmLabel: t("احفظ"), cancelLabel: t("رجوع") }))) {
         // **ما اتحفظش — وقولها** (١٩ ديسمبر ٢٠٢٦): الرجوع الصامت بيخلّي المستخدم فاكر إنه حفظ.
         toast.error(t("ما اتحفظش — فيه صنف سعره صفر"));
+        stockTrace("save:return", { line: 3147 });
         return;
       }
     }
@@ -3171,6 +3214,7 @@ function NewInvoice() {
         }))
       ) {
         toast.error(t("ما اتحفظش — الكمية أكبر من المتوفر في المخزون"));
+        stockTrace("save:return", { line: 3203 });
         return;
       }
     }
@@ -3181,6 +3225,7 @@ function NewInvoice() {
           "مرتجع بدون الفاتورة الأصلية يحتاج المالك أو المدير — ابدأ المرتجع من شاشة الفاتورة الأصلية",
         ),
       );
+      stockTrace("save:return", { line: 3213 });
       return;
     }
     let queuedUid: string | null = null;
@@ -3207,6 +3252,7 @@ function NewInvoice() {
           }))
         ) {
           toast.error(isPurchase ? t("ما اتحفظش — رصيد المورد مش معروف على الجهاز") : t("ما اتحفظش — رصيد العميل مش معروف على الجهاز"));
+          stockTrace("save:return", { line: 3239 });
           return;
         }
       } else if (limit > 0) {
@@ -3224,6 +3270,7 @@ function NewInvoice() {
             }))
           ) {
             toast.error(t("ما اتحفظش — الفاتورة هتعدّي حد الائتمان"));
+            stockTrace("save:return", { line: 3256 });
             return;
           }
           creditOverride = { name: selected.name, projected, limit };
@@ -3266,6 +3313,7 @@ function NewInvoice() {
               : t("تم حفظ عرض السعر"),
         );
         navigate({ to: "/quotations" });
+        stockTrace("save:return", { line: 3298 });
         return;
       }
       // The cost every line goes out with, frozen now. The server snapshots the item's card cost when
@@ -3281,12 +3329,68 @@ function NewInvoice() {
       mark("before-lines");
       const linkedItems = await linkFreeLinesToProducts(items).catch(() => items);
       mark("link-lines");
+      /**
+       * **إجمالي السطر بيتحسب تاني عند الحفظ — كل سطر** (٢٨ ديسمبر ٢٠٢٦، مقاس البوابة: بند
+       * «مايونيز سكويز 400 جم» في PU-10728 — الكمية ٦ × ٤٧٫٥٨ − ٩ = ٢٧٦٫٤٨ والمخزّن ٢٥٩٫٧٩، وهو
+       * بالحرف ٦ × ٤٤٫٨٠ − ٩: السعر اتغيّر والإجمالي فضل على القديم بـ١٦٫٦٩).
+       *
+       * الخمس مسارات اللي بتحسب `lineTotal` بتغطي البند اللي المستخدم بيلمسه. الحارس هنا بيغطي
+       * **كل** بند: أي سطر داخل الحفظ إجماليه من qty × price − discount، فمفيش «إجمالي متنقول» من
+       * نسخة قديمة، وأي فاتورة قديمة بتتصلّح لوحدها أول ما تتحفظ.
+       */
+      const normalizedItems = linkedItems.map((it) => ({
+        ...it,
+        total: lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0),
+      }));
       const savedItems = isSale
-        ? linkedItems.map((it) => ({
+        ? normalizedItems.map((it) => ({
             ...it,
             unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
           }))
-        : linkedItems;
+        : normalizedItems;
+
+      /**
+       * **دالة واحدة لتطبيق حركة المخزون بعد الحفظ المحلي** (٢٨ ديسمبر ٢٠٢٦، بوابة: فيه **فرعين**
+       * للطابور، والنداء كان في الفرع اللي ما بيشتغلش في الوضع المحلي — فالتتبع وقف عند
+       * `save:return` والكمية فضلت صفر).
+       *
+       * الاتنين بينادوا الدالة دي بنفس المعاملات، وهي بتفوّض لنفس `applyInvoiceStockToDevice` بتاع
+       * مسار السيرفر — مصدر واحد للحركة، ومفيش فرع تالت يفلت منها.
+       */
+      const applyStockForQueuedSave = (localId: string, queuedInvoice: unknown): void => {
+        void (async () => {
+          try {
+            const row = queuedInvoice as Invoice | null;
+            if (!row) return;
+            /**
+             * **مرة واحدة بالظبط لكل فاتورة** (٢٨ ديسمبر ٢٠٢٦): النداء موجود في فرعين للطابور،
+             * والاتنين بيتنادوا في نفس الحفظ — من غير الحماية دي الحركة بتتطبق مرتين (٤ بدل ٢) أو
+             * ولا مرة. المفتاح هو معرّف الفاتورة، والتسجيل بعد نجاح الكتابة.
+             */
+            if (!stockApplyBegin(localId)) {
+              stockTrace("apply:skipped", { localId, already: true });
+              return;
+            }
+            const landed = await applyInvoiceStockToDeviceAsync(
+              qc,
+              { ...row, id: localId, invoice_items: savedItems } as unknown as Invoice,
+              savedItems,
+            );
+            stockApplyDone(localId, landed);
+            /**
+             * **الفاتورة تتعلّم إن حركتها اتطبقت على الرقم المخزّن** (٢٨ ديسمبر ٢٠٢٦): من غير
+             * التعليم ده العرض بيحسب الحركة مرتين — مرة في `products.qty` ومرة من المستند.
+             * التعليم بعد نجاح الكتابة بس، والصف يفضل في الطابور زي ما هو.
+             */
+            const markUid = storedUserId();
+            if (landed && markUid) markQueuedStockApplied(markUid, localId);
+            stockTrace("save:stock-applied", { localId, lines: savedItems.length });
+          } catch (stockError) {
+            stockApplyDone(localId, false);
+            stockTrace("save:stock-failed", { localId, message: String((stockError as { message?: string })?.message ?? stockError) });
+          }
+        })();
+      };
       /**
        * **الرأس ما بيتحفظش بلا بنود** (٢٧ ديسمبر ٢٠٢٦، مينا: «مش عاوز الكلام ده يحصل تاني»).
        * الحارس هنا في الشاشة عشان الرسالة تكون واضحة والبيانات تفضل على الشاشة، ونفس الحارس
@@ -3295,6 +3399,7 @@ function NewInvoice() {
       if (savedItems.length === 0 && Number(total) > 0) {
         toast.error(t("الفاتورة ما اتحفظتش — الأصناف مش جاهزة"));
         setSaving(false);
+        stockTrace("save:return", { line: 3340 });
         return;
       }
       const methodLabel =
@@ -3327,6 +3432,13 @@ function NewInvoice() {
           ? screenParts
           : partsAfterPaidChange(editing.paid_parts, paidToSave)
         : undefined;
+      /**
+       * **النقدي مدفوع بالكامل — قاعدة مش خيار** (قرار مينا ٢٣/١٢، وتأكيده ٢٨/١٢: «ليه فاتورتين
+       * مكتوبين آجل وهما نقدي»). أي فاتورة نوعها نقدي، المدفوع بيتقفل على الإجمالي وقت الحفظ: مفيش
+       * «نقدي بباقي» — الباقي معناه آجل، واللي عايز آجل يختار آجل.
+       */
+      const finalType: InvoiceType = noParty && isSale ? "cash_sale" : type;
+      const paidForSave = finalType === "cash_sale" ? round2(total) : paidSaveNow;
       const payload = {
         /**
          * **`noParty` ما يغيّرش نوع المستند** (٢٥ ديسمبر ٢٠٢٦، P0): كان `noParty ? "cash_sale" : type`،
@@ -3335,25 +3447,29 @@ function NewInvoice() {
          * اتحفظ «فاتورة نقدية 00043» والمخزون **نقص** بدل ما يزيد، والـ`return_of` ضاع.
          * الحكم على النوع: البيع بلا طرف = نقدي (زي ما كان)؛ وغير البيع بيفضل نوعه.
          */
-        invoice_type: noParty && isSale ? "cash_sale" : type,
+        invoice_type: finalType,
         // التعديل بيسيب تقسيم الفاتورة المحفوظ زي ما هو — إلا لو الشاشة لمست الطرق (`editParts`)،
         // أو المدفوع نفسه اتغيّر فالتقسيم بيتحرك معاه (`partsAfterPaidChange`): طريقة واحدة بتفضل
         // باسمها بالمبلغ الجديد، وأكتر من طريقة ما بتتقسمش بالاختراع. قبل كده الطابور كان بيكتب
         // «نقدي» على أي تعديل للمدفوع، فالشاشة توري طريقة دفع ما حصلتش لحد ما الصف يتقرا من
         // السيرفر (مني، ١٨ ديسمبر ٢٠٢٦).
-        ...(editing ? (editParts === undefined ? {} : { paid_parts: editParts }) : { paid_parts: partsToSave }),
+        ...(editing
+          ? editParts === undefined
+            ? {}
+            : { paid_parts: editParts }
+          : { paid_parts: normalizePaidParts(partsToSave, paidForSave, methodPart) }),
         party_id: noParty ? null : savePartyId,
         party_name: noParty ? "" : name,
         subtotal,
         discount: discountValue,
         // كيف كتب الخصم: نسبة ولا مبلغ. `discount` بيفضل المبلغ في الحالتين.
-        discount_kind: discountPct ? ("percent" as const) : ("amount" as const),
-        discount_pct: discountPct ? Math.min(Math.max(Number(discount) || 0, 0), 100) : 0,
+        discount_kind: discountKindOf(discountMode),
+        discount_pct: discountPct ? Math.min(Math.max(Number(discountPercent) || 0, 0), 100) : 0,
         extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
         total,
         // An edit keeps the money that was already recorded; «دفع» is the only place it moves —
         // unless the screen changed نقدي/آجل, which is a change of what is owed, not a receipt.
-        paid_amount: paidSaveNow,
+        paid_amount: paidForSave,
         /**
          * **«المدفوع اتسجّل»** (٢٥ ديسمبر ٢٠٢٦): من هنا ورايح، `paid_amount` بيتكتب صريح (حتى لو صفر)،
          * فالصفر معناه «مادفعش» مش «مش مسجّل». الفواتير القديمة مالهاش الحقل ده، فبتفضل على القاعدة
@@ -3543,6 +3659,7 @@ function NewInvoice() {
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id } });
           window.dispatchEvent(new Event("oqueue-flush"));
+          stockTrace("save:return", { line: 3599 });
           return;
         }
       }
@@ -3555,18 +3672,31 @@ function NewInvoice() {
           if (!parked.stored) {
             toast.error(t("ذاكرة الجهاز اتملأت — ارفع الحركات المعلّقة الأول، وبعدها احفظ الفاتورة."));
             setSaving(false);
+            stockTrace("save:return", { line: 3611 });
             return;
           }
           // **الصف بيتطبّق على قاعدة الجهاز هنا، مش في ترحيل مؤجّل** (٢٥ ديسمبر ٢٠٢٦): العدادات
           // وملخص الرئيسية وصفحة الفاتورة بيقروا من قاعدة الجهاز، فمن غير الخطوة دي المستند يبقى
           // في الطابور بس والشاشات تقول صفر.
           if (isLocalOnly()) await applyQueuedLocally(uid, parked.localId);
+          /**
+           * **الكمية بتتحرك هنا كمان — ده المسار اللي بيحصل فعلًا في الوضع المحلي**
+           * (٢٨ ديسمبر ٢٠٢٦، بوابة: السجل مش موجود خالص، والسبب إن الفاتورة الجديدة بتاخد مسار
+           * الطابور وبترجع من فوق قبل بلوك `applyInvoiceStockToDevice`).
+           *
+           * الفاتورة في الوضع المحلي بتتحفظ في الطابور (`enqueueInvoice`) وبتتنقل للقوايم
+           * (`applyQueuedLocally`) وبعدها `return` — والحركة كانت في البلوك اللي بعد الـ`return`،
+           * فما كانتش بتشتغل أبدًا: الصنف يفضل صفر بعد فاتورة شراء. الحركة بتتطبق هنا، في نفس اللحظة
+           * اللي الفاتورة بتتحفظ فيها، بنفس دالة المسار التاني (مصدر واحد للحركة).
+           */
+          applyStockForQueuedSave(parked.localId, parked.invoice);
           toast.success(
             isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
           );
           finalizeOrderSave(parked.localId, "offline");
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
+          stockTrace("save:return", { line: 3623 });
           return;
         }
       }
@@ -3588,6 +3718,7 @@ function NewInvoice() {
           if (!parked.stored) {
             toast.error(t("ذاكرة الجهاز اتملأت — ارفع الحركات المعلّقة الأول، وبعدها احفظ الفاتورة."));
             setSaving(false);
+            stockTrace("save:return", { line: 3644 });
             return;
           }
           // The sale is on the device: that IS the save. The screen closes now and the send goes out
@@ -3605,6 +3736,12 @@ function NewInvoice() {
             await applyQueuedLocally(queuedUid, parked.localId);
             mark("local-apply");
           }
+          /**
+           * **الحركة هنا — ده الفرع اللي بيشتغل في الوضع المحلي** (٢٨ ديسمبر ٢٠٢٦، تتبع البوابة:
+           * `save:enter` ثم `save:return` سطر ٣٦٧٢، ومفيش `apply:call`). نفس الدالة اللي الفرع
+           * التاني بيناديها.
+           */
+          applyStockForQueuedSave(parked.localId, parked.invoice);
           toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وبتتبعت لوحدها"));
           /**
            * **معرّف الفاتورة اللي في الطابور** (٢٥ ديسمبر ٢٠٢٦): `payload.id` مش موجود في الوضع
@@ -3616,6 +3753,7 @@ function NewInvoice() {
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
           window.dispatchEvent(new Event("oqueue-flush"));
+          stockTrace("save:return", { line: 3672 });
           return;
         }
       }
@@ -3636,6 +3774,7 @@ function NewInvoice() {
         }
         toast.success(t("اتحفظ تعديل الرأس على الجهاز — البنود زي ما هي"));
         navigate({ to: "/invoice/$id", params: { id: editing.id } });
+        stockTrace("save:return", { line: 3692 });
         return;
       }
       /**
@@ -3646,6 +3785,8 @@ function NewInvoice() {
        * الموجود بدل ما نبلع تعليم الطلبية. لو مش في الطابور، الاستثناء بيطلع زي ما كان.
        */
       let inv: Invoice;
+      // الفاتورة اللي رجعت من الطابور مش رقم القاعدة، فما تتقارنش بيها.
+      let fromQueueFallback = false;
       try {
         inv = editing
           ? await withSaveDeadline(
@@ -3664,16 +3805,35 @@ function NewInvoice() {
         const queuedRow = uidForQueue ? readQueue(uidForQueue).find((q) => q.localId === saveKey.current) : undefined;
         if (!queuedRow) throw writeError;
         orderTrace("save:fromQueue", { localId: queuedRow.localId });
+        fromQueueFallback = true;
         inv = { ...(queuedRow.invoice as Invoice), id: queuedRow.localId };
       }
       orderTrace("save:written", { order, editing, invoiceId: inv.id });
+      stockTrace("save:written", { invoiceId: inv.id, fromQueueFallback, editing: !!editing });
+      /**
+       * **السيرفر بيعيد حساب الإجمالي** (`save_invoice`): بنقرا اللي كتبه ونقارنه باللي بعتناه.
+       * الفرق ما بيتصلحش — بيتقال: توست هنا، وسطر في سجل النشاط، والفحص بيقرا السطر ده.
+       */
+      if (!editing && !fromQueueFallback) {
+        const mismatch = recordTotalMismatch(payload, inv);
+        if (mismatch) toast.error(t("رقم الفاتورة على السيرفر مختلف — اتسجل في سجل النشاط"));
+      }
       mark("write");
       finalizeOrderSave(inv.id, "written");
       // The server has it: it no longer waits on the device.
-      if (queuedUid) {
+      /**
+       * **الصف ما يتشالش من الطابور إلا لو السيرفر استلمه فعلًا** (٢٨ ديسمبر ٢٠٢٦، بوابة على
+       * بروفايل نضيف: فاتورة شراء ٨ أصناف اتحفظت، مفتاح `invoice:<id>` اتكتب، **والطابور رجع `[]`**
+       * وصف `invoices` ما اتكتبش — فالفاتورة مش في القايمة، كأنها راحت).
+       *
+       * في الوضع المحلي الحفظ بيفشل على السيرفر ويرجع للطابور (`fromQueueFallback`)، وبعدها الكود
+       * ده كان بيشيل الصف بحجة «السيرفر عنده» — والسيرفر ما شافش حاجة. النتيجة: الفاتورة موجودة
+       * كمستند بس، ومش في الطابور، ومش في القايمة.
+       */
+      if (queuedUid && !fromQueueFallback) {
         // **مش `removeQueued`** (٢٥ ديسمبر ٢٠٢٦): ده بيكتب المعرّف في `oqueue-deleted-v1`، والقارئ
         // بيعتبر أي معرّف هناك مستند متمسوح — فالفاتورة اللي لسه محفوظة كانت تختفي بعد أي حفظ.
-        // الصف بيتشال لأنه اتحفظ، وده مش حذف.
+        // الصف بيتشال لأنه اتحفظ على السيرفر، وده مش حذف.
         dropLocalQueued(queuedUid, [saveKey.current]);
         queuedUid = null;
       }
@@ -3761,6 +3921,27 @@ function NewInvoice() {
        * في `save:error` بدل ما يبلع الطلبية.
        */
       try {
+      // **نقطة قياس**: وصلنا للبلوك اللي فيه تطبيق المخزون ولا لأ (سجل مقروء من التخزين).
+      stockTrace("save:stock-block", { invoiceId: inv.id, fromQueueFallback, editing: !!editing, lines: savedLines.length });
+      stockTrace("save:lines", { ids: savedLines.slice(0, 8).map((it) => String((it as { product_id?: string | null }).product_id ?? "")), qty: savedLines.slice(0, 8).map((it) => Number(it.qty) || 0) });
+      /**
+       * **الفاتورة اللي رجعت للطابور بتتكتب على الجهاز كمان** (٢٨ ديسمبر ٢٠٢٦، بوابة على
+       * `87fc728c`: بعد فاتورة شراء ٨ أصناف، `invoices` لسه ١٠٬٨٣١ و`invoice:<id>` زاد واحد — يعني
+       * المستند اتكتب والقايمة لأ، والفاتورة تبان كأنها راحت).
+       *
+       * السبب: في الوضع المحلي الحفظ بيرجع من الطابور (`fromQueueFallback`)، والقوايم بتتكتب من رد
+       * السيرفر بس (`adoptSavedInvoice`). وشركة بمستخدم واحد مالهاش سيرفر أبدًا، فالصف ما بيتكتبش
+       * خالص. القاعدة: **اللي اتحفظ على الجهاز يبقى مستند على الجهاز** — بيتكتب في القوايم فورًا
+       * (`rememberLocalInvoice` بتكتب `invoice:<id>` وبتجمّع كتابة القوايم في الخلفية)، والصف يفضل
+       * في الطابور برضه لحد ما يتقال إنه اتبعت.
+       */
+      if (fromQueueFallback) {
+        const localUid = storedUserId();
+        if (localUid) {
+          void rememberLocalInvoice(localUid, { ...inv, invoice_items: savedLines } as unknown as Invoice)
+            .catch((e) => orderTrace("save:localcopy", { message: String((e as { message?: string })?.message ?? e) }));
+        }
+      }
       if (editing) {
         // تعديل: الفرق بين الحالتين بس — الكمية القديمة متضمّنة في `products.qty` خلاص.
         applyInvoiceStockEdit(
@@ -3951,10 +4132,12 @@ function NewInvoice() {
         // مفيش كتابة ومفيش طابور: التعديل ده مبني على نسخة قديمة، وتنفيذه بيمسح شغل الجهاز التاني.
         // مفيش «جرّب تاني» — اللي ينفع هو النسخة الجديدة.
         setStaleId(editing?.id ?? null);
+        stockTrace("save:return", { line: 4047 });
         return;
       }
       if (e instanceof KindSwitchError) {
         toast.error(t("مش قادر أغيّر نوع الفاتورة (نقدي/آجل) — الفاتورة زي ما هي. جرّب تاني."));
+        stockTrace("save:return", { line: 4051 });
         return;
       }
       // A save that fails while the phone still thinks it is online is not thrown away: it waits on
@@ -3965,6 +4148,7 @@ function NewInvoice() {
         toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وهتتبعت لوحدها أول ما الاتصال يثبت"));
         beforeLeaveSaved();
         navigate({ to: "/invoices" });
+        stockTrace("save:return", { line: 4061 });
         return;
       }
       // An edit that got no answer (not a refusal) waits on the device and is sent by itself. The
@@ -3983,6 +4167,7 @@ function NewInvoice() {
           beforeLeaveSaved();
           navigate({ to: "/invoice/$id", params: { id: editing.id }, replace: true });
           window.dispatchEvent(new Event("oqueue-flush"));
+          stockTrace("save:return", { line: 4079 });
           return;
         }
       }
@@ -4012,12 +4197,24 @@ function NewInvoice() {
    * بتاع الرندر الجديد، يعني ببنود وإجماليات محسوبة من نفس القائمة (٢٤ ديسمبر ٢٠٢٦، vc270).
    */
   useEffect(() => {
-    if (!pendingSave.current) return;
+    /**
+     * **البوابة بتتفتح دايماً، قبل أي شرط** (٢٨ ديسمبر ٢٠٢٦، عيب مينا: «جاري الحفظ وما اتحفظش»).
+     *
+     * كانت بتتفتح جوه `if (pendingSave.current)`. فلو الإفكت اشتغل بعد ما العلم اتصفّر (نداء حفظ
+     * تاني، أو الحوار رندر من جديد)، كان بيرجع من غير ما ينادي `resume()` — والوعد اللي `saveInner`
+     * مستنيه ما بيتحلّش أبدًا: الزرار واقف على «جاري الحفظ»، مفيش مستند، ومفيش رسالة. نفس العلّة
+     * اللي في تعليق `save-gate.ts` بالحرف. الفرّج الأول، وبعدين قرّر.
+     */
+    const releaseNow = saveGate.current.resume();
+    if (!pendingSave.current) {
+      releaseNow?.();
+      stockTrace("save:return", { line: 4119 });
+      return;
+    }
     pendingSave.current = false;
     // **البوابة تتفتح قبل النداء** (٢٥ ديسمبر ٢٠٢٦، vc272): قبل كده النداء الجديد كان بيلاقيها لسه
     // مقفولة فيستنى نفسه للأبد — الزرار يتداس ومفيش مستند ومفيش رسالة.
-    const release = saveGate.current.resume();
-    void saveInner().finally(() => release?.());
+    void saveInner().finally(() => releaseNow?.());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
@@ -4068,12 +4265,8 @@ function NewInvoice() {
     setShowParties(false);
   };
 
-  const discountAmountShown = discountPct ? discountValue : discount;
-  const discountPctShown = discountPct
-    ? discount
-    : discountValue > 0 && subtotal > 0
-      ? round2((discountValue / subtotal) * 100)
-      : 0;
+  const discountAmountShown = discountPct ? discountValue : discountAmount;
+  const discountPctShown = shownPercent({ mode: discountMode, amount: discountAmount, percent: discountPercent, subtotal });
   // «القطع» = الكمية × معامل الوحدة: ٢ كرتونة (١٢) = ٢٤ قطعة، زي اللي المخزون بيتحرك بيه.
   const qtyTotal = piecesTotal(items);
   const canPay = !isQuote;
@@ -5629,6 +5822,18 @@ function NewInvoice() {
                 </span>
               </Row>
             )}
+            {isSale && !isQuote && (
+              /**
+               * **النوع مكتوب بالكلام تحت المفتاح** (٢٨ ديسمبر ٢٠٢٦، مينا: «ليه فاتورتين مكتوبين آجل
+               * وهما نقدي»): المفتاح لوحده كان سهل يتفوّت — خصوصًا لما الفاتورة تفتح بنوعها الأصلي أو
+               * تتنسخ من فاتورة آجلة. السطر ده بيقول النوع الحالي وأثره على الفلوس قبل الحفظ.
+               */
+              <p className="text-[11px] font-semibold text-muted-foreground">
+                {saleKind === "cash"
+                  ? t("نوع الفاتورة: نقدي — المدفوع بيتقفل على الإجمالي.")
+                  : t("نوع الفاتورة: آجل — الباقي بيتسجل على حساب العميل.")}
+              </p>
+            )}
             {type === "purchase" && (
               <Row label={t("نوع الفاتورة")}>
                 <span className="flex gap-1.5">
@@ -5822,8 +6027,8 @@ function NewInvoice() {
                   className="h-10 w-20 text-center"
                   value={discountAmountShown}
                   onValue={(v) => {
-                    setDiscountPct(false);
-                    setDiscount(v);
+                    setDiscountAmount(v);
+                    setDiscountMode("amount");
                   }}
                   placeholder={t("مفيش")}
                   aria-label={t("خصم مبلغ")}
@@ -5833,8 +6038,8 @@ function NewInvoice() {
                   className="h-10 w-16 text-center"
                   value={discountPctShown}
                   onValue={(v) => {
-                    setDiscountPct(true);
-                    setDiscount(v);
+                    setDiscountPercent(v);
+                    setDiscountMode("percent");
                   }}
                   placeholder={t("مفيش")}
                   aria-label={t("خصم ٪")}

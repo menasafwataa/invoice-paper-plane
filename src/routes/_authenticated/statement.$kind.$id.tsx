@@ -198,15 +198,36 @@ function StatementBody() {
    * دلوقتي: مستندات الطرف بتتقرا من **الجهاز** (كل الفواتير والسندات، والطابور داخل)، فمصدر واحد
    * للرقم في الكشف والقايمة والفاتورة.
    */
+  /**
+   * **الكشف بيقرا بنفس مفاتيح القايمة** (٢٨ ديسمبر ٢٠٢٦): القايمة بتوحّد معرّفات الطرف
+   * (`canonicalPartyMap`)، والكشف كان بيفلتر بـ`party_id === params.id` بالحرف — فأي مستند بمعرّف
+   * بديل بيبان في القايمة ويغيب عن الكشف (أو العكس)، ورقمين لنفس العميل. الفلتر بقى بيمر على نفس
+   * التوحيد، فالرقم واحد من المصدر.
+   */
+  const canonicalMatch = async (): Promise<(id: string | null | undefined) => boolean> => {
+    const { canonicalPartyMap } = await import("@/lib/balance-keys");
+    const parties = (await readAll("parties").catch(() => [])) as Array<{ id?: string }>;
+    const canonical = canonicalPartyMap(parties as never);
+    return (id) => {
+      const key = id ? (canonical.get(id) ?? id) : null;
+      return key === params.id;
+    };
+  };
   const { data: devicePartyInvoices = null } = useQuery({
     queryKey: ["statement_device_invoices", params.id],
-    queryFn: async () => ((await readAll("invoices")) as Invoice[]).filter((r) => r && r.party_id === params.id),
+    queryFn: async () => {
+      const match = await canonicalMatch();
+      return ((await readAll("invoices")) as Invoice[]).filter((r) => r && match(r.party_id));
+    },
     staleTime: 30_000,
     enabled: !companyInvoices,
   });
   const { data: devicePartyPayments = null } = useQuery({
     queryKey: ["statement_device_payments", params.id],
-    queryFn: async () => ((await readAll("payments")) as Payment[]).filter((r) => r && r.party_id === params.id),
+    queryFn: async () => {
+      const match = await canonicalMatch();
+      return ((await readAll("payments")) as Payment[]).filter((r) => r && match(r.party_id));
+    },
     staleTime: 30_000,
   });
   const queue = usePendingQueue();
@@ -1016,9 +1037,51 @@ function StatementBody() {
         </div>
       ) : (
       <div className="mt-3 overflow-hidden rounded-xl border border-border bg-card shadow-card">
+        {/**
+         * **سطر العدّادين فوق الجدول** (٢٨ ديسمبر ٢٠٢٦، قرار البوابة): القايمة معروضة ٥٠ حركة من
+         * ٣٥٨، والزر «عرض المزيد» تحت — فاللي فوق كان بيتقري كأنه الكشف كله، ومينا يقول «كذب».
+         * السطر ده بيقول الرقمين صريحين قبل ما يقرا، من غير ما يزوّد الصفحة حمل.
+         *
+         * **السندات من نفس مصدر الرصيد** (`payments` المحسوب فوق): الرقم اللي على السطر هو نفسه
+         * اللي الرصيد اتحسب منه — فما ينفعش يتناقضوا على الشاشة.
+         *
+         * (شريط «٣١٣ حركة ومعروض منها ٥٠» كان اتشال في ٢٥ ديسمبر بطلب مينا لأنه كان بيقول للمستخدم
+         * إن الرقم اللي قدامه غلط. ده مش تحذير من رقم غلط — ده تعريف باللي معروض، فمختلف.)
+         */}
+        <div className="border-b border-border bg-secondary px-3 py-2 text-[11px] text-muted-foreground">
+          {t("معروض")} {Math.min(shownRows, screenRows.length)} {t("من")} {screenRows.length} {t("حركة")}
+          {" · "}
+          {t("السندات")} {payments.length}
+        </div>
         <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">
           <span>{t("البيان")}</span><span>{t("الحركة")}</span><span className="w-20 text-end">{t("الرصيد")}</span>
         </div>
+        {/**
+         * **الرصيد الختامي سطر مستقل** (٢٨ ديسمبر ٢٠٢٦، مراجعة مستقلة: ١٦٣٬٢٩٠ اتقرت من حساب
+         * رصيده ٠٫٠٠). الترتيب من الأحدث للأقدم (`statementDisplayOrder`)، فآخر سطر ظاهر هو **أقدم**
+         * حركة في الصفحة — والرصيد اللي جنبه مش رصيد الحساب. الرصيد الحقيقي هو رصيد أول سطر (أحدث
+         * حركة) محسوب على **كل** الحركات مش اللي معروضة. السطر ده بيقوله صريح دايمًا، فوق الجدول،
+         * مهما كان عدد الصفوف المعروضة.
+         */}
+        {screenRows.length > 0 && (
+          <div className="grid grid-cols-[1fr_auto_auto] items-center gap-3 border-b-2 border-border bg-secondary px-3 py-2.5 text-xs font-bold">
+            <span>{t("الرصيد الختامي (بعد كل الحركات)")}</span>
+            <span />
+            <span className="w-20 text-end text-sm">
+              {/**
+                * **الرقم ما يتقالش على قايمة ناقصة** (٢٨ ديسمبر ٢٠٢٦، مراجعة البوابة): أول رسم بيحمّل
+                * ٥٠٠ فاتورة و٢٠٠ سند والباقي بعد الرسم (`offline-cache.ts:1391`). طرف عنده أكتر من
+                * ٢٠٠ سند كان بياخد رصيد ختامي محسوب على قايمة مقطوعة، ولو التحميل فشل يفضل غلط.
+                * نفس قاعدة `balancesTrusted`: مفيش رقم قبل ما نعرف إن القوايم كاملة.
+                */}
+              {invoicesMissing || paymentsNotLoaded ? (
+                <span className="text-[11px] font-semibold text-muted-foreground">{t("لسه بيتحسب — القوايم لسه بتنزل")}</span>
+              ) : (
+                <Money value={Number(screenRows[0]?.balance ?? 0)} settings={settings} />
+              )}
+            </span>
+          </div>
+        )}
         {/**
          * **القايمة مقطوعة؟ تتقال، مش تتفهم غلط** (٢٤ ديسمبر ٢٠٢٦): الرقم فوق محسوب من آخر حركة في
          * الكشف كله، والقايمة بتتعرض ٥٠ حركة في المرة. العميل كان يشوف آخر سطر ظاهر ٥٬١٩٢ وفوق

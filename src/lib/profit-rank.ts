@@ -72,6 +72,18 @@ export interface ProfitRanking {
   skippedSales: number;
   /** رقم الربح اللي بيتعرض: من `buildReport` نفسه، مش حساب تاني. */
   totalProfit: number;
+  /**
+   * **فواتير الفترة اللي مالهاش بنود** (٢٨ ديسمبر ٢٠٢٦، مراجعة مستقلة: ٢١٠ فاتورة على جهاز مينا).
+   * الفاتورة بلا بنود مالهاش سطر في ترتيب الأصناف ولا تكلفة، فكانت بتختفي من الترتيب في السكوت
+   * والرقم يطلع أقل من الحقيقة. العدد ده بيتقال على الشاشة، مش بيتحسب صفر.
+   */
+  withoutLines: number;
+  /**
+   * **بنود اتباعت تحت التكلفة** (٢٨ ديسمبر ٢٠٢٦): العدد والفرق بالسالب. الربح السالب ليه سبب مكتوب،
+   * مش رقم أحمر على الشاشة بلا تفسير.
+   */
+  belowCostLines: number;
+  belowCostValue: number;
 }
 
 /**
@@ -113,6 +125,13 @@ function computeRanking(
   const byInvoice = new Map<string, RankedInvoice>();
   let skippedLines = 0;
   let skippedSales = 0;
+  /**
+   * **بند اتباع تحت التكلفة بيتقال** (٢٨ ديسمبر ٢٠٢٦، مراجعة البوابة: ٢٠٣ بند من ٤٠٬٢٧٤ بتكلفة
+   * ١١٤٬٨٦٨٫٧١ ومبيعات ٦٨٬٩٠٦٫٦٢ — ٤٥٬٩٦٢٫٠٩ تحت التكلفة). البيع تحت التكلفة مش عيب في حد ذاته
+   * (تصفية بضاعة)، بس الربح السالب لازم يبان **سببه** بدل ما يطلع رقم أحمر بلا تفسير.
+   */
+  let belowCostLines = 0;
+  let belowCostValue = 0;
 
   // The period's own documents, so a return can find the sale it came from even when that sale is
   // inside the window but the return is the one being read first.
@@ -137,6 +156,15 @@ function computeRanking(
     // (price × qty − cost), so the invoice discount never reached the item rows: a credit sale of
     // 5 × 130 with a 50 discount showed 350 on this list and 300 on the profits screen, same period,
     // same item. One document, one profit.
+    for (const it of inv.invoice_items ?? []) {
+      const cost = Number(it.unit_cost);
+      const price = Number(it.price);
+      if (!Number.isFinite(cost) || !Number.isFinite(price) || !lineHasCost(it)) continue;
+      if (price < cost) {
+        belowCostLines += sign;
+        belowCostValue += sign * (price - cost) * (Number(it.qty) || 0);
+      }
+    }
     const doc = documentProfit(inv, inv.ref_invoice_id ? byId.get(inv.ref_invoice_id) : undefined);
     // **مجموع البنود = ربح الفاتورة.** ربح البند كان بيتعرض مقرّب وهو محسوب غير مقرّب: ٣ بنود × ١٠٠
     // (تكلفة ٩٠) بخصم ١٠ كانت تطلع ربح الفاتورة 20.00 ومجموع البنود 20.01 — واللي بيجمع السطور
@@ -193,13 +221,24 @@ function computeRanking(
       byItem.set(itemKey, row);
     }
   }
+  /**
+   * **الفاتورة اللي مالهاش بنود تتقال، مش تختفي** (٢٨ ديسمبر ٢٠٢٦): بلا بنود = مفيش سطر في ترتيب
+   * الأصناف ولا تكلفة، فكانت بتسقط من الترتيب بصمت والرقم يبان أقل من الحقيقة.
+   */
+  let withoutLines = 0;
+  for (const inv of invoices) {
+    const sign = inv.invoice_type === "cash_sale" || inv.invoice_type === "credit_sale" ? 1 : inv.invoice_type === "sale_return" ? -1 : 0;
+    if (!sign) continue;
+    if (!inRange(inv.created_at, range, now, win)) continue;
+    if ((inv.invoice_items ?? []).length === 0) withoutLines += 1;
+  }
   const report = buildReport(invoices, [], products, range, now, [], win);
   const items = [...byItem.values()]
     .map((r) => ({ ...r, margin: marginPct(r.profit, r.sales ?? 0) }))
     .sort((a, b) => b.profit - a.profit || a.name.localeCompare(b.name, "ar"));
   // Only invoices whose sale line was seen: a return with no original in the period has no row of its own.
   const rankedInvoices = [...byInvoice.values()].filter((v) => v.label).sort((a, b) => b.profit - a.profit);
-  return { items, invoices: rankedInvoices, skippedLines, skippedSales, totalProfit: round2(report.grossProfit) };
+  return { items, invoices: rankedInvoices, skippedLines, skippedSales, totalProfit: round2(report.grossProfit), withoutLines, belowCostLines, belowCostValue: round2(belowCostValue) };
 }
 
 /**

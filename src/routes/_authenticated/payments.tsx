@@ -1,3 +1,5 @@
+import { notePaymentDeleted } from "@/lib/db-write-through";
+import { storedUserId } from "@/lib/auth-session";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { shopName } from "@/lib/share";
 import { Money, moneyTone } from "@/components/app/Money";
@@ -67,7 +69,10 @@ export const Route = createFileRoute("/_authenticated/payments")({
     ],
   }),
   loader: ({ context: { queryClient: qc } }) =>
-    settleWithin([qc.ensureQueryData(paymentsQuery()), qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(settingsQuery())]),
+    // **السندات (٣٬٩٢٣) ما بتمنعش رسم الشاشة** (٢٧ ديسمبر ٢٠٢٦): الـloader كان بيستنى القايمة كلها
+    // قبل أول رسم، فشاشة السندات كانت أبطأ شاشة — وهي اللي بيعمل منها مينا السند. القايمة توصل بعد
+    // الرسم، والزرارين («سند قبض» · «سند صرف») شغالين من أول لحظة.
+    settleWithin([qc.ensureQueryData(partiesQuery("customers")), qc.ensureQueryData(partiesQuery("suppliers")), qc.ensureQueryData(settingsQuery())]),
   /**
    * **الشاشة ما تبقاش فاضية وهي بتحمّل** (٢٣ ديسمبر ٢٠٢٦): المسار ده بيستنى `settleWithin` قبل ما
    * يرسم، ومكانش ليه شاشة انتظار — فاللي يفتح «السندات» على نت بطيء كان يشوف صفحة بيضا لحد ما
@@ -158,7 +163,12 @@ function PaymentsPageBody() {
    */
   // **الطابور فوق الجداول** (٢٣ ديسمبر ٢٠٢٦، ٢٩٩): الفواتير على الجهاز في الطابور، وقراءة الجداول
   // لوحدها بتطلع فاضية — فالمودال يقول «مفيش أسماء محفوظة» وفيه عميل برصيد.
-  const localInvoicesForPicker = useReadAll<Invoice>("invoices");
+  /**
+   * **القايمة الكاملة بتتحمّل في الوضع المحلي بس** (٢٨ ديسمبر ٢٠٢٦): `localInvoicesForPicker` بتُستخدم
+   * في سطر واحد جوّه `isLocalOnly()`، وكانت بتتحمّل على كل جهاز — ~٦ كيلو للفاتورة × ١٠٬٨٣٠ فاتورة
+   * في الرام عشان ميزة مش شغالة على جهازه. مفيش رقم بيتغيّر: نفس الشرط اللي كان بيحكم الاستخدام.
+   */
+  const localInvoicesForPicker = useReadAll<Invoice>("invoices", { enabled: isLocalOnly() });
   const { data: allInvoicesForPicker } = useQuery({ ...invoicesQuery(), enabled: !isLocalOnly() });
   const customers = useMemo(
     () =>
@@ -379,6 +389,12 @@ function PaymentsPageBody() {
   const removePayment = async (p: Payment) => {
     try {
       const outcome = await writeOrQueue({ op: "payment_delete", args: { id: p.id } });
+      /**
+       * **الحذف بالمعرّف على القاعدة كمان** (٢٨ ديسمبر ٢٠٢٦): السند كان بيتشال من القايمة على السيرفر
+       * والجهاز يفضل شايفه، لأن القاعدة ما كانتش بتعرف مين اتشال غير بقص القايمة — والقص هو اللي
+       * مسح سندات حقيقية. بقى المعرّف بيتسجّل والقاعدة تشيله هو بس.
+       */
+      notePaymentDeleted(storedUserId() ?? "", p.id);
       qc.setQueryData<Payment[]>(["payments"], (rows) => rows?.filter((x) => x.id !== p.id));
       // **الحذف في الطابور بيمشي على نفس مسار الحفظ** (٢٥ ديسمبر ٢٠٢٦، vc281): كان بيتخطّى
       // التحديث لما الحذف يتخزّن على الجهاز (`outcome === "queued"`)، فعدّاد المستندات في تذييل

@@ -24,6 +24,14 @@ export function invoiceDeltas(
 ): Map<string, number> {
   const out = new Map<string, number>();
   if (!invoice) return out;
+  /**
+   * **المستند اللي حركته متطبقة على `products.qty` ما بيتحسبش تاني** (٢٨ ديسمبر ٢٠٢٦).
+   *
+   * `stock_applied: true` معناها إن الرقم المخزّن فيه الحركة دي خلاص (شوف `offline-queue.ts`
+   * `markQueuedStockApplied`). إضافتها هنا تاني = حساب مزدوج: التخزين 2 والكارت 312 لنفس الصنف.
+   * الفواتير القديمة كلها `false`، فحسابها من المستندات زي ما هو — أرقام مينا ما بتتغيّرش.
+   */
+  if ((invoice as { stock_applied?: boolean }).stock_applied === true) return out;
   const sign = stockSign(invoice.invoice_type as never);
   for (const it of (invoice.invoice_items ?? []) as InvoiceItem[]) {
     const id = it?.product_id;
@@ -64,20 +72,6 @@ export function savedStockDeltas(
   return total;
 }
 
-/** الأصناف برصيدها المعروض: المخزّن + حركة المستندات. الصنف اللي مالهاش حركة يفضل زي ما هو. */
-export function applySavedStock(
-  products: Product[],
-  invoices: Invoice[],
-  skipIds: Set<string> = new Set(),
-): Product[] {
-  const deltas = savedStockDeltas(invoices, skipIds);
-  if (deltas.size === 0) return products;
-  return products.map((p) => {
-    const delta = deltas.get(p.id);
-    if (delta === undefined) return p;
-    return { ...p, qty: round3((Number(p.qty) || 0) + delta) };
-  });
-}
 
 /**
  * **مصدر واحد للرصيد**: كل صنف ← رقمه المخزّن (الافتتاحي) + حركة **كل** المستندات.

@@ -53,7 +53,13 @@ function NotificationsPage() {
    */
   const localMode = isLocalOnly();
   const productsForAlerts = useProductsWithPending();
-  const invoicesForAlerts = useReadAll<Invoice>("invoices");
+  /**
+   * **القايمة الكاملة بتتحمّل في الوضع المحلي بس** (٢٨ ديسمبر ٢٠٢٦): التنبيهات المحلية هي الوحيدة
+   * اللي بتقرا الفواتير (`localNotifications`)، والقايمة دي كانت بتتحمّل في الرام على كل جهاز حتى
+   * لما التنبيهات جاية من السيرفر — ~٦ كيلو للفاتورة على ١٠٬٨٣٠ فاتورة. بره الوضع المحلي مفيش قراءة
+   * أصلًا، فمفيش رقم بيتغيّر.
+   */
+  const invoicesForAlerts = useReadAll<Invoice>("invoices", { enabled: localMode });
   const { data: alertSettings } = useQuery(settingsQuery());
   const localRows = useMemo(
     () =>

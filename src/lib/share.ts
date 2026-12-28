@@ -501,7 +501,7 @@ export function invoiceText(invoice: Invoice, settings: AppSettings | null, bal?
   return (
     `${shopName(settings)}\n` +
     (settings?.phone || settings?.address ? `${[settings?.phone, settings?.address].filter(Boolean).join(" — ")}\n` : "") +
-    `${invoiceTypeLabel(invoice)} ${t("رقم:")} ${invoiceNo(invoice.number)}\n` +
+    `${invoiceTypeLabel(invoice)} ${t("رقم:")} ${fullDocNumber(invoice.number)}\n` +
     // **تحت الرقم: مجموع الكميات** (٢٥ ديسمبر ٢٠٢٦، vc281 — طلب مينا: «رقم مسلسل وتحت ورقم عدد الأصناف»).
     (totalQtyText(items) !== "—" ? `${t("الأصناف:")} ${totalQtyText(items)}\n` : "") +
     `${party}: ${invoice.party_name || t("نقدي")}\n` +
@@ -742,7 +742,7 @@ function invoiceHtmlA4(invoice: Invoice, items: InvoiceItem[], settings: AppSett
       <div>${purchaseSide ? t("المورد") : t("العميل")}: ${escapeHtml(invoice.party_name || t("نقدي"))}</div>
       <div class="c">${invoiceTypeLabel(invoice)}</div>
       <div class="l">${logoImg(settings) ? `<img src="${escapeHtml(logoSrc(settings?.logo_path) ?? "")}" alt="" crossorigin="anonymous" /> ` : ""}${storeNameHtml(settings)}</div>
-      <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(invoiceNo(invoice.number))}` : ""}${
+      <div>${invoice.number ? `${t("الرقم:")} ${escapeHtml(fullDocNumber(invoice.number))}` : ""}${
         qtyTotal && qtyTotal !== "—" ? `<div style="font-weight:700">${t("الأصناف:")} ${escapeHtml(qtyTotal)}</div>` : ""
       }</div>
       <div class="c">${iso}</div>
@@ -1180,7 +1180,7 @@ function invoiceHtmlThermal(
     <div class="meta">
       ${cell(
         t("الرقم"),
-        `${invoice.number ? escapeHtml(invoiceNo(invoice.number)) : ""}${
+        `${invoice.number ? escapeHtml(fullDocNumber(invoice.number)) : ""}${
           qtyTotal && qtyTotal !== "—" ? `<div style="font-weight:700">${t("الأصناف:")} ${escapeHtml(qtyTotal)}</div>` : ""
         }`,
       )}
@@ -1241,6 +1241,16 @@ function totalQtyText(items: ReadonlyArray<{ qty?: unknown; unit?: string | null
   if (units.size > 1) return "—";
   const total = items.reduce((sum, it) => sum + (Number(it.qty) || 0), 0);
   return qtyPaper(total);
+}
+
+/**
+ * **الرقم على الورق كامل، بالبادئة** (٢٨ ديسمبر ٢٠٢٦، مراجعة البوابة: `invoiceNo()` بتشيل البادئة،
+ * ففاتورة `L-CR-16709` وسند `RC-16709` بيطبعوا الاتنين «16709»). العدّاد مشترك بالقصد بين المستندات
+ * (قرار ٢٤ ديسمبر)، والبادىء هو اللي بيفرّق بينهم — فطبع الجزء الرقمي وحده هو اللي بيخلي مستندين
+ * يبانوا واحد. الورق بيطبع الرقم زي ما هو مخزّن.
+ */
+function fullDocNumber(number: string | number | null | undefined): string {
+  return number === null || number === undefined ? "" : String(number).trim();
 }
 
 export function invoiceHtml(invoice: Invoice, items: InvoiceItem[], settings: AppSettings | null, bal?: InvoiceBalance, paper: Paper = getPaper(), note?: string): string {

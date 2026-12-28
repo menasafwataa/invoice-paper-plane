@@ -1,5 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { purchaseCostsFromLines, purchaseLinesFromDevice } from "./purchase-cost-backfill";
+import { storedUserId } from "./auth-session";
+import { persistedWriteSeq } from "./write-seq";
 
 /**
  * سعر الشراء اللي الكارت بيعرضه.
@@ -38,9 +40,59 @@ export function shownPurchaseCost(
  * أوفلاين، والفواتير ببنودها موجودة على الجهاز أصلًا.
  */
 export async function devicePurchaseCosts(): Promise<Map<string, number> | null> {
+  /**
+   * **خريطة سعر الشراء بتتحسب مرة وتتحفظ** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد: المخزون ١٬٠٩٠ مللي ×8).
+   *
+   * الحساب كان بيقرا **كل بنود الجهاز** (٥٤٬٢٨٧ سطر) عشان يطلّع منها ١٤٬٠١٢ سطر شراء — وده بيحصل
+   * كل ما الشاشة تحتاجه، و٢٨٢ من ٣٩١ صنف عندهم `cost_price = 0` فالشاشة بتحتاجه دايمًا.
+   *
+   * الخريطة بتتحفظ مع **بصمة الكتابة** (`persistedWriteSeq`): أي فاتورة شراء تتحفظ أو تتعدّل أو
+   * تتشال بتزوّد البصمة، فالخريطة بتبقى قديمة وبتتحسب تاني. السعر المعروض على الشاشة هو نفسه قبل
+   * وبعد — الحفظ بيوفّر القراءة، مش بيغيّر الرقم.
+   */
+  const uid = storedUserId();
+  const cached = readPurchaseCostCache(uid);
+  if (cached) return cached;
   const lines = await purchaseLinesFromDevice();
   if (!lines) return null;
-  return purchaseCostsFromLines(lines);
+  const map = purchaseCostsFromLines(lines);
+  writePurchaseCostCache(uid, map);
+  return map;
+}
+
+/**
+ * خريطة سعر الشراء محفوظة على الجهاز، مربوطة ببصمة الكتابة. البصمة اتغيّرت ⇒ `null` ⇒ إعادة حساب.
+ */
+const PURCHASE_COST_KEY = (userId: string) => `purchasecosts:v1:${userId}`;
+
+function readPurchaseCostCache(userId: string | null | undefined): Map<string, number> | null {
+  if (!userId || typeof localStorage === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(PURCHASE_COST_KEY(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { seq?: number; map?: Record<string, number> };
+    if (!parsed || !parsed.map) return null;
+    if (Number(parsed.seq) !== persistedWriteSeq(userId)) return null;
+    const out = new Map<string, number>();
+    for (const [id, value] of Object.entries(parsed.map)) {
+      const n = Number(value);
+      if (id && Number.isFinite(n) && n > 0) out.set(id, n);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+function writePurchaseCostCache(userId: string | null | undefined, map: Map<string, number>): void {
+  if (!userId || typeof localStorage === "undefined") return;
+  try {
+    const flat: Record<string, number> = {};
+    for (const [id, value] of map) flat[id] = value;
+    localStorage.setItem(PURCHASE_COST_KEY(userId), JSON.stringify({ seq: persistedWriteSeq(userId), map: flat }));
+  } catch {
+    // التخزين رفض: بنحسب كل مرة. مفيش رقم بيتغيّر.
+  }
 }
 
 /** الكاش واحد للشاشة كلها؛ الفواتير ما بتتغيّرش كل ثانية، وإعادة القراءة بعد كل تعديل مش مطلوبة. */

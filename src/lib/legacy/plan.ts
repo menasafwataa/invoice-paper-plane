@@ -158,6 +158,8 @@ export interface ImportPlan {
   zeroCustomers: string[];
   zeroSuppliers: string[];
   warnings: string[];
+  /** فواتير اتستوردت بإجمالي وصفر بند — للعرض في شاشة الاستيراد (مفتاح محلي، مش عمود في القاعدة). */
+  linesReview: Array<{ number: string | null; total: number; linesSum: number; type: string | null; at: string | null; from: "import" | "restore" }>;
   skipped: { ref: string; reason: string }[];
   stats: {
     productsNew: number;
@@ -345,6 +347,16 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   // **فاتورة بدون تاريخ مش فاتورة في ١٩٧٠**: `new Date(0)` كانت بتعمل فاتورة بتاريخ ١٩٧٠
   // وتدخل في تقارير وأعمار ديون مالهاش معنى (١٨ ديسمبر ٢٠٢٦). بتتخطى وتتقال.
   let skippedNoDate = 0;
+  /**
+   * **فاتورة بلا بنود ما تتستوردش** (٢٨ ديسمبر ٢٠٢٦، مراجعة الفلوس: ٦٬٨٤٠ فاتورة إجماليها أكبر من
+   * مجموع بنودها بفرق ٦٬٣٤٥٬٢٥٧٫٠٤). الاستيراد كان بيبني الفاتورة من `linesByInvoice.get(ref)`، ولو
+   * الملف ما جابش بنود للفاتورة دي الفاتورة كانت بتدخل **بإجمالي وصفر بند** — والبرنامج يعرضها
+   * كأنها فاتورة كاملة. الحارس هنا: الإجمالي الفرعي أكبر من صفر ومفيش بند ⇒ ما تتستوردش وتتقال.
+   */
+  let skippedNoLines = 0;
+  let linesMismatch = 0;
+  /** قايمة «محتاجة مراجعة بنود» — بتتخزن في مفتاح محلي بعد الاستيراد. */
+  const linesReview: Array<{ number: string | null; total: number; linesSum: number; type: string | null; at: string | null; from: "import" | "restore" }> = [];
   for (const inv of sorted) {
     // A merchant whose name exists twice in the app: nothing is attached to a guess.
     if (inv.partyRef && ambiguousRefs.has(inv.partyRef)) {
@@ -367,6 +379,36 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     const paidOnInvoice = Math.min(Math.max(round2(inv.paid), 0), net);
     const id = legacyUuid(`${companyId}|invoice:${inv.ref}`);
     const createdAt = new Date(inv.dateMs).toISOString();
+    const ownLines = linesByInvoice.get(inv.ref) ?? [];
+    /**
+     * **المستند بيتكتب دايمًا، وبيتعلم إن بنوده ناقصة** (٢٨ ديسمبر ٢٠٢٦، تصحيح الوالد).
+     *
+     * الفاتورة بإجمالي وصفر بند بتأثر على رصيد العميل — فرمزها **تغيير في فلوسه**، مش تنضيف.
+     * القاعدة: الرأس والإجمالي والطرف بيتكتبوا زي ما هما، ويتحط عليهم علم `lines_missing` مع
+     * `expected_subtotal`، والفاتورة تدخل في تقرير واحد «محتاجة مراجعة بنود».
+     */
+    const missingLines = ownLines.length === 0 && round2(inv.subtotal) > 0;
+    if (missingLines) {
+      skippedNoLines++;
+      /**
+       * **مفيش تغيير في schema** (٢٨ ديسمبر ٢٠٢٦): العلم مش عمود على `invoices`، القايمة في مفتاح
+       * محلي `lines-review-v1:<user>` (`lines-review.ts`). الشاشة بتقراها في أي وقت، وبتفضل بعد
+       * إغلاق البرنامج، و«تم» بيقفلها من العرض بس.
+       */
+      linesReview.push({
+        number,
+        total: net,
+        linesSum: 0,
+        type: party?.kind === "supplier" ? "purchase" : inv.kind === "cash" ? "cash_sale" : "credit_sale",
+        at: createdAt,
+        from: "import",
+      });
+    }
+    const linesSum = round2(ownLines.reduce((n, l) => n + round2(Number(l.qty) * Number(l.price)), 0));
+    // مجموع البنود لازم يطابق الإجمالي الفرعي (فرق قرشين لكل بند للتقريب) — وإلا الملف نفسه ناقص.
+    if (round2(inv.subtotal) > 0 && Math.abs(linesSum - round2(inv.subtotal)) > 0.02 * Math.max(1, ownLines.length)) {
+      linesMismatch++;
+    }
     invoices.push({
       id,
       user_id: userId,
@@ -515,6 +557,14 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
   if (skippedAmbiguous > 0) {
     warnings.push(`${skippedAmbiguous} حركة اتخطت لأن أصحابها أسماءهم متكررة في التطبيق — راجع قايمة «محتاج مراجعة»`);
   }
+  if (skippedNoLines > 0) {
+    warnings.push(
+      `${skippedNoLines} فاتورة في الملف مالهاش بنود — اتستوردت بإجماليها وطرفها ومعلّمة «محتاجة مراجعة بنود». المستند ما بيتشالش، والرصيد ما بيتغيّرش`,
+    );
+  }
+  if (linesMismatch > 0) {
+    warnings.push(`${linesMismatch} فاتورة مجموع بنودها في الملف مش مطابق لإجماليها — راجعها في برنامجك القديم`);
+  }
   if (skippedNoDate > 0) {
     warnings.push(`${skippedNoDate} فاتورة/سند اتخطى لأن تاريخه مش موجود أو مش صالح — مكانش هينفع يتسجل في 1970`);
   }
@@ -534,6 +584,7 @@ export function buildPlan(data: NormalizedImport, ctx: PlanContext): ImportPlan 
     zeroCustomers,
     zeroSuppliers,
     warnings,
+    linesReview,
     skipped: data.skipped,
     stats: {
       productsNew: products.length,

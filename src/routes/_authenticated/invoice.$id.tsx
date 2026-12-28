@@ -26,7 +26,7 @@ import { copyAsOf } from "@/lib/paper-balance";
 import { balanceGapFor, openingForPaper, paperAccountFor, paperPaymentsFor, partyRowsKnown } from "@/lib/paper-account";
 import { readPendingOpenings } from "@/lib/pending-opening";
 import { refundLineOf } from "@/lib/return-refund";
-import { forgetInvoiceInMirror, isNotLoaded, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
+import { forgetInvoiceInMirror, isNotLoaded, readOfflineEntry, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, linkedPaidToInvoice, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
@@ -43,7 +43,7 @@ import { storedUserId } from "@/lib/auth-session";
 import { clearNumberChange, markPrinted, staleNumberNotice, type NumberChange } from "@/lib/number-changes";
 import { BranchBadge } from "@/components/app/BranchScope";
 import { knownBranches } from "@/lib/scope";
-import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice, type Party, type Payment, type Product } from "@/lib/types";
+import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice, type InvoiceItem, type Party, type Payment, type Product } from "@/lib/types";
 import { isLocalOnly } from "@/lib/local-only";
 import { readLocalRowsExact, useLocalRows, useLocalRowsExact } from "@/lib/local-rows";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
@@ -260,6 +260,23 @@ function InvoiceDetail() {
     ...invoiceQuery(id),
     ...(cachedInvoice ? { placeholderData: cachedInvoice } : {}),
   });
+  // **السطور بمفتاح الفاتورة، عند الطلب** (٢٨ ديسمبر ٢٠٢٦): المستند الكامل محفوظ في `invoice:<id>`.
+  // الهيدريشن ما اتغيّرش — لو القايمة جابت سطورها هي اللي بتتعرض، والمفتاح بيتقرا بس لما تبقى رؤوس.
+  const [linesByKey, setLinesByKey] = useState<InvoiceItem[] | null>(null);
+  useEffect(() => {
+    if ((invoiceRead.data?.invoice_items?.length ?? 0) > 0) return setLinesByKey(null);
+    let alive = true;
+    void (async () => {
+      const uid = storedUserId();
+      if (!uid) return;
+      const doc = await readOfflineEntry<Invoice>(`invoice:${id}`, uid).catch(() => null);
+      const rows = Array.isArray(doc?.invoice_items) ? (doc.invoice_items as InvoiceItem[]) : [];
+      if (alive && rows.length) setLinesByKey(rows);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [id, invoiceRead.data]);
 
   /**
    * **سطر الانتظار بيتقال مرة واحدة للفاتورة الواحدة، وبعد ثانيتين ما بيرجعش** (٢١ ديسمبر ٢٠٢٦، مينا:
@@ -639,7 +656,8 @@ function InvoiceDetail() {
       </div>
     );
   }
-  const items = invoice.invoice_items ?? [];
+  // سطور المستند نفسه الأول؛ ولو القايمة جابت رؤوس بس، اللي اتقرا بمفتاح الفاتورة.
+  const items = (invoice.invoice_items?.length ? invoice.invoice_items : (linesByKey ?? [])) as InvoiceItem[];
   const costById = new Map(products.map((p) => [p.id, Number(p.cost_price) || 0]));
   const saleSide = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale";
   // The list kept on the device carries invoice headers only, so an invoice never opened on this
@@ -727,7 +745,22 @@ function InvoiceDetail() {
   const bal = balanceReady
     ? {
         // صف الطرف مش موجود ≠ افتتاحي صفر: الافتتاحي فلوس، وما بيتفترضش صفر.
-        ...invoiceBalance(invoice, party ? Number(party.opening_balance) || 0 : 0, partyInvoices, payments, purchaseSide ? "supplier" : "customer"),
+        /**
+         * **الافتتاحي من نفس المصدر اللي الورق بياخد منه** (٢٨ ديسمبر ٢٠٢٦).
+         *
+         * الشاشة كانت بتاخد صف الطرف الخام، والورق (`paperAccountFor` ← `openingForPaper`) بياخد
+         * الافتتاحي اللي لسه في مخزنه على الجهاز. عميل لسه ما اتبعتش افتتاحيه ٥٠٠: الشاشة والورق
+         * بيطبعوا رقمين بيختلفوا بـ٥٠٠ لنفس الفاتورة.
+         */
+        ...invoiceBalance(
+          invoice,
+          party
+            ? openingForPaper(party.opening_balance, readPendingOpenings(storedUserId() ?? "").get(party.id))
+            : 0,
+          partyInvoices,
+          payments,
+          purchaseSide ? "supplier" : "customer",
+        ),
         ...(balAsOf ? { asOf: balAsOf } : {}),
       }
     : undefined;

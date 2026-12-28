@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { noteMirrorRead } from "./freeze-probe";
+import { traceNow, traceSince } from "./open-trace";
 import { storedUserId } from "./auth-session";
 import { invoiceItemsFromDocuments, lastUserId, readOfflineEntry } from "./offline-cache";
 import { readQueue } from "./offline-queue";
@@ -48,7 +49,18 @@ export async function currentUid(): Promise<string | undefined> {
 }
 
 async function savedRows<T>(key: string, user: string | undefined): Promise<T[]> {
+  /**
+   * **مين بيقرا القايمة دي وكام صف** (٢٨ ديسمبر ٢٠٢٦): التراس على `readSavedList` ما بيمسكش `readAll`
+   * (دي بتقرا `readOfflineEntry`)، والبوابة شافت ٥٤٬٢٨٧ كائن سطر لسه في الرام. السطر ده بيسجّل
+   * الاسم والصفوف والوقت ومين نادى — من غير `?trace=open` مفيش أي شغل.
+   */
+  const tRead = traceNow();
   const rows = await readOfflineEntry<unknown>(key, user ?? null).catch(() => undefined);
+  if (tRead) {
+    const n = Array.isArray(rows) ? rows.length : rows ? 1 : 0;
+    const frame = (new Error().stack ?? "").split("\n").slice(2, 4).join(" ← ").replace(/https?:\/\/[^ )]+\//g, "");
+    traceSince(`read:all:${key}`, tRead, `${n} صف · ${frame}`);
+  }
   if (Array.isArray(rows)) return rows as T[];
   return rows && typeof rows === "object" ? [rows as T] : [];
 }
@@ -126,7 +138,12 @@ function queuedDeletes(user: string | null | undefined, ops: readonly string[]):
   return ids;
 }
 
-export async function readAll(kind: ReadKind): Promise<unknown[]> {
+/**
+ * **البنود على الطلب** (٢٧ ديسمبر ٢٠٢٦، قياس الذاكرة: فتح فاتورة كان بيقرا ٥٣٬٧٢٠ صف من التخزين
+ * ويرفع الـheap لـ٣١٠ ميجا، والسبب `readAll("invoices")` ببنودها لكل حساب رصيد). الأرصدة والتقارير
+ * بتقرا الإجماليات اللي في رؤوس الفواتير؛ البنود بتتطلب صريح من النسخة الاحتياطية والتصدير.
+ */
+export async function readAll(kind: ReadKind, opts: { withDocuments?: boolean } = {}): Promise<unknown[]> {
   const user = await currentUid();
   if (kind === "invoices") {
     /**
@@ -137,7 +154,7 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
      * والعدّاد والنسخة الاحتياطية كلهم بيقروا من هنا، فمصدر واحد معناه رقم واحد.
      */
     const { invoicesForScreen } = await import("./data");
-    const saved = await invoicesForScreen(user ?? "", { withDocuments: true }).catch(() => [] as Invoice[]);
+    const saved = await invoicesForScreen(user ?? "", { withDocuments: opts.withDocuments === true }).catch(() => [] as Invoice[]);
     return applyDeletes(merge(saved, queuedInvoices(user)), queuedDeletes(user, ["invoice_delete"]));
   }
   if (kind === "payments") {
@@ -160,14 +177,39 @@ export async function readAll(kind: ReadKind): Promise<unknown[]> {
      * بيقروا بعد تطبيق الطابور، والرصيد بيقرا الصف. دلوقتي كل قراءة من `readAll("payments")` بتشوف
      * التعديل، فمصدر واحد. **مفيش كتابة على أي صف مخزّن** — التطبيق عند القراءة، زي `invoice_delete`.
      */
-    const patches = new Map<string, Partial<Payment>>();
+    /**
+     * **التعديل اللي في الطابور بيخسر لو الصف المخزّن أحدث منه** (٢٨ ديسمبر ٢٠٢٦، بوابة ١٦٨٣٥afc:
+     * كشف عليان ١٢٣٬٣٧٨٫٠٠ مقابل كشف من كل مستنداته ١٢٤٬٤٦٢٫٣٦ — الفرق ١٬٠٨٤٫٣٦ بالظبط، وهو
+     * ٤٬٠٢١٫٦٣ − ٢٬٩٣٧٫٢٧ في السند `S-16693`).
+     *
+     * التعديل اللي اتعمل على السند قبل الاستعادة عاش في الطابور، والاستعادة كتبت الصف بالقيمة
+     * الصح (٢٬٩٣٧٫٢٧) — والقراءة كانت بتطبّق تعديل الطابور فوق الصف الجديد، فالنسخة القديمة ترجع
+     * في كل قراءة، للأبد، ومفيش حاجة هتطبّقها على السيرفر في الوضع المحلي عشان تخلص.
+     *
+     * القاعدة: **الصف اللي اتكتب بعد التعديل بيكسب**. `createdAt` بتاع الحركة وقت ما اتعملت
+     * التعديل، و`updated_at` بتاع الصف وقت ما اتكتب آخر مرة — لو الصف أحدث، التعديل بقى تاريخ ومش
+     * بيتطبّق. التعديل الجديد (اللي أحدث من الصف) بيتطبّق زي ما هو، فالسلوك اللي اتعمل في ٢٧
+     * ديسمبر ما اتغيّرش.
+     */
+    const stampOf = (row: Payment): number => {
+      const raw = (row as { updated_at?: string | null; created_at?: string | null }).updated_at ?? (row as { created_at?: string | null }).created_at;
+      const at = raw ? Date.parse(raw) : NaN;
+      return Number.isFinite(at) ? at : 0;
+    };
+    const patches = new Map<string, { patch: Partial<Payment>; at: number }>();
     for (const w of user ? readWrites(user) : []) {
-      if (w?.op === "payment_update" && w.args?.id) patches.set(String(w.args.id), (w.args.patch ?? {}) as Partial<Payment>);
+      if (w?.op !== "payment_update" || !w.args?.id) continue;
+      const at = Number(w.createdAt) || 0;
+      const seen = patches.get(String(w.args.id));
+      if (!seen || at >= seen.at) patches.set(String(w.args.id), { patch: (w.args.patch ?? {}) as Partial<Payment>, at });
     }
     if (patches.size === 0) return merged;
     return merged.map((row) => {
-      const patch = row?.id ? patches.get(row.id) : undefined;
-      return patch ? ({ ...row, ...patch } as Payment) : row;
+      const hit = row?.id ? patches.get(row.id) : undefined;
+      if (!hit) return row;
+      // صف أحدث من التعديل ⇒ التعديل بقى قديم، والصف المخزّن هو الحقيقة.
+      if (hit.at > 0 && stampOf(row) > hit.at) return row;
+      return { ...row, ...hit.patch } as Payment;
     });
   }
   if (kind === "parties") {
@@ -270,7 +312,10 @@ export async function balancesOfParties(): Promise<Map<string, number>> {
   if (current && !pendingVoucherEdits) {
     const { localDbBalances } = await import("./local-db-session");
     const fromDb = await localDbBalances(current).catch(() => null);
-    if (fromDb) return fromDb;
+    if (fromDb) {
+      noteBalanceSource(current, "db", { parties: fromDb.size, invoices: 0, payments: 0 });
+      return fromDb;
+    }
   }
   const [parties, invoices, payments] = await Promise.all([
     readAll("parties") as Promise<Party[]>,
@@ -285,7 +330,31 @@ export async function balancesOfParties(): Promise<Map<string, number>> {
    * القايمة هو مفتاح المستندات — ٠. كل معرّف بيتحوّل لمعرّف الصف قبل الحساب، والافتتاحي بيتحسب مرة
    * واحدة لأنه على الصف نفسه.
    */
-  return deviceBalancesFor(parties, invoices as Invoice[], payments as Payment[]);
+  const map = deviceBalancesFor(parties, invoices as Invoice[], payments as Payment[]);
+  noteBalanceSource(current, "documents", { parties: parties.length, invoices: invoices.length, payments: payments.length });
+  return map;
+}
+
+/**
+ * **الأرصدة بتقول مصدرها بعدد** (٢٨ ديسمبر ٢٠٢٦، سؤال مراجع الفلوس: ٣ أطراف أرصدتهم واقفة على
+ * تواريخ مختلفة). الرقم بيتحسب من المخزن (`readAll`/قاعدة الجهاز) مش من صفحة، لكن «المخزن» ممكن
+ * يكون هو نفسه مقصوص — والسطر ده بيقول من فين الرقم وكام مستند شافه، عشان الفرق يتقاس مش يتخمّن.
+ */
+function noteBalanceSource(userId: string | undefined, source: "db" | "documents", counts: { parties: number; invoices: number; payments: number }): void {
+  if (!userId || typeof localStorage === "undefined") return;
+  const key = `balance-source-v1:${userId}`;
+  try {
+    /**
+     * **قبل/بعد في نفس السجل** (٢٨ ديسمبر ٢٠٢٦): المطلوب «الرصيد بعد فتح كشف الحساب = الرصيد قبله»،
+     * وده يتقاس بعدد المستندات اللي الحساب شافها. بنسيب الحساب اللي قبله جوّه السجل، فأول ما الرقم
+     * يتغير بعد فتح كشف، `prev` و`invoices` بيقولوا إن المخزن نقص.
+     */
+    const prevRaw = localStorage.getItem(key);
+    const prev = prevRaw ? (JSON.parse(prevRaw) as { source?: string; invoices?: number; payments?: number; parties?: number; at?: number }) : null;
+    localStorage.setItem(key, JSON.stringify({ at: Date.now(), source, ...counts, prev: prev ?? null }));
+  } catch {
+    /* عدّاد تشخيص، مش جزء من الحساب */
+  }
 }
 
 /** رصيد طرف واحد — غلاف حوالين `balancesOfParties` عشان ما يبقاش فيه حساب تاني في البرنامج. */
@@ -316,7 +385,12 @@ export function useReadAll<T = unknown>(kind: ReadKind, opts: { enabled?: boolea
      * ميرور الجهاز كامل، والمرجع الجديد بيرمي كل `useMemo` تحته (أرصدة، مخزون، فواتير). ٣٠ ثانية
      * زي باقي البرنامج، والإبطال (`invalidateQueries`) بيفضل شغال — فالجديد بيظهر فورًا.
      */
-    staleTime: 30_000,
+    /**
+     * **قراءة الميرور ما بتتكررش بلا سبب** (٢٨ ديسمبر ٢٠٢٦، المراجع: جلسة ساكنة ٣١ ثانية فيها ٣
+     * قراءات وأحداث ٠ — يعني كل ~١٠ ثواني قراءة كاملة والقايمة ما اتغيّرتش). `staleTime` بقى ٥
+     * دقايق: أي كتابة بتعمل `invalidateQueries` فالقراءة بتحصل فورًا لما فيه تغيير فعلًا.
+     */
+    staleTime: 300_000,
   });
   /**
    * **العدّاد بيعدّ قراءة حقيقية، مش رسم** (٢٤ ديسمبر ٢٠٢٦): `noteMirrorRead` كانت في جسم الرندر،

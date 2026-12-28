@@ -118,9 +118,15 @@ export function devicePartyIndexIo(userId: string): PartyIndexIo {
     readIndex: () => readStoredPartyIndex(userId),
     writeIndex: (index) => writeOfflineEntryOnly(userId, PARTY_INDEX_ENTRY, index as never).then(() => undefined).catch(() => undefined),
     readDoc: (id) => readOfflineEntry<{ id?: string | null; party_id?: string | null }>(`invoice:${id}`, userId).catch(() => undefined),
+    /**
+     * **بناء الفهرس من رؤوس الفواتير، مش من المستندات** (٢٧ ديسمبر ٢٠٢٦، قياس الذاكرة: فتح فاتورة
+     * كان بيرفع الـheap من ~١٠٠ لـ~٣١٠ ميجا). الفهرس محتاج `id` و`party_id` و`created_at` بس، وكان
+     * بيقرا **كل** مستند الفواتير (١٠٬٨٣٠ مستند + ~٣٢٬٥٠٠ سطر) عشان ياخد التلاتة دول. الرؤوس كفاية.
+     */
     readAllDocs: async () => {
-      const { readInvoiceDocuments } = await import("./offline-cache");
-      return (await readInvoiceDocuments<{ id?: string | null; party_id?: string | null; created_at?: string | null }>(userId).catch(() => [])) ?? [];
+      const { readOfflineEntry } = await import("./offline-cache");
+      const headers = await readOfflineEntry<Array<{ id?: string | null; party_id?: string | null; created_at?: string | null }>>("invoices", userId).catch(() => undefined);
+      return Array.isArray(headers) ? headers : [];
     },
   };
 }

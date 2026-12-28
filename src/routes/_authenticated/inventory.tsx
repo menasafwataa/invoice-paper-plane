@@ -547,8 +547,17 @@ function InventoryBody() {
    * الصنف اللي سعره على الكارت صفر بس ليه فاتورة شراء بيتقيّم بسعر آخر فاتورة — فالقيمة ما تنقصش
    * برقم الكارت ما بيعرفهوش، و«مش معروفة بالكامل» تفضل للحالة اللي فعلاً مفيهاش سعر في أي مصدر.
    */
-  const invoiceCosts = useInvoicePurchaseCosts(shownProducts.length > 0);
-  const costsPending = shownProducts.length > 0 && invoiceCosts.isPending;
+  /**
+   * **القراءة بتحصل بس لو فيه صنف فعلًا من غير سعر** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: التبديل على
+   * تبويب المخزون **٢٬٤٨٨ مللي** وكل التبويبات التانية ٣٧–٥١١).
+   *
+   * الشرط كان `shownProducts.length > 0` — يعني دايمًا صحيح — فكل فتحة للمخزون كانت بتقرا **كل بنود
+   * فواتير الشراء على الجهاز** (من ضمن ٦٧ ألف سطر) عشان تلاقي سعر شراء لصنف سعره على الكارت صفر.
+   * لو كل الأصناف المعروضة عندها سعر، مفيش حاجة تتقري: نفس الشرط اللي شاشة الأصناف بتستخدمه.
+   */
+  const needsInvoiceCost = shownProducts.some((p) => !(Number(p.cost_price) > 0));
+  const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
+  const costsPending = needsInvoiceCost && invoiceCosts.isPending;
   const totals = useMemo(() => inventoryValue(shownProducts, invoiceCosts.data), [shownProducts, invoiceCosts.data]);
   const value = totals.cost;
   /**
@@ -598,8 +607,14 @@ function InventoryBody() {
     ? printDoc(inventoryHtml(settings.store_name, reportRows(), currencyOf(settings), settings, paperNotes))
     : printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), currencyOf(settings), settings, undefined, paperNotes)));
   const whatsapp = () => {
-    // نفس صفوف الشاشة (وإلا الواتساب يقول رقم الورقة والقايمة رقم تاني).
-    const total = round2(filtered.reduce((sum, p) => sum + round2(Number(p.qty) * Number(p.cost_price)), 0));
+    /**
+     * **قيمة المخزون في الواتساب من نفس دالة الشاشة والورق** (٢٨ ديسمبر ٢٠٢٦).
+     *
+     * السطر كان بيجمع `qty × cost_price` الخام، والشاشة والورق بياخدوا `inventoryValue` اللي
+     * بيقيّم الصنف بسعر آخر فاتورة شراء لما الكارت سعره صفر. صنف اتشرى وسعره في فاتورة بس مش على
+     * الكارت: داخل في رقم الشاشة وغايب من رقم الواتساب — والرسالة دي بتتبعت للمحاسب.
+     */
+    const total = paperTotals.cost;
     openWhatsapp(
       // اسم المحل + التاريخ + الوقت: اللي بيستلم الرسالة على واتساب مش عارف هي عن أنهي محل ولا إمتى
       // (٢٣ ديسمبر ٢٠٢٦). والساعة بتوقيت القاهرة زي باقي البرنامج.
@@ -945,7 +960,16 @@ export const StockRow = memo(function StockRow({
                       emptyWhenZero={count === undefined && draft === null}
                       onValue={setDraft}
                       onBlur={commit}
-                      onClick={(e) => e.preventDefault()}
+                      /**
+                       * **الخانة لازم تاخد تركيز** (٢٨ ديسمبر ٢٠٢٦، بوابة على `87fc728c`: «الجرد ما
+                       * بينفعش يتكتب خالص» — الكتابة بتروح على الفاضي و`activeElement` بيفضل DIV،
+                       * والتطبيق سجّل «معدود ٠»).
+                       *
+                       * كان `e.preventDefault()` على الضغطة، وده بيمنع الـfocus نفسه فالخانة ما
+                       * بتستقبلش كيبورد. المقصود الأصلي كان منع الضغطة من إنها توصل لحاجة تانية في
+                       * الصف — وده اللي بيعمله `stopPropagation`، من غير ما يمنع التركيز.
+                       */
+                      onClick={(e) => e.stopPropagation()}
                     />
                   </div>
                   {hasUnit2(p) && (

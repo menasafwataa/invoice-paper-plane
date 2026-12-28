@@ -1,10 +1,9 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouteContext } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useLocalRows } from "@/lib/local-rows";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
-import { invoicesWithLinesSinceQuery, settingsQuery } from "@/lib/data";
+import { invoicesQuery, itemSearchLinesQuery, settingsQuery, withLinesFromHeaders } from "@/lib/data";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { inRange, reportFromIso, type ReportRange } from "@/lib/accounting";
 import { round2, currencyOf, formatDate, formatQty, moneyWithCurrency } from "@/lib/format";
@@ -16,10 +15,10 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { Button } from "@/components/ui/button";
 import type { Invoice } from "@/lib/types";
 import { t } from "@/lib/i18n";
-import { normalizeArabicName } from "@/lib/party-search";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
 import { isLocalOnly } from "@/lib/local-only";
+import { leftUndone, needsWarmUp, useWarmState } from "@/lib/warmup";
 
 export const Route = createFileRoute("/_authenticated/item-search")({
   head: () => ({
@@ -36,6 +35,32 @@ export const Route = createFileRoute("/_authenticated/item-search")({
 });
 
 type Side = "customers" | "suppliers";
+
+/**
+ * **الشاشة دي ما بتعتمدش على فهرس العملاء** (٢٨ ديسمبر ٢٠٢٦، البوابة: نفس الخطأ
+ * `Cannot read properties of undefined (reading 'length')` من موديول `party-search` عند فتح بحث
+ * الأصناف، والستاك مصغّر فمش باين أي دالة بالظبط). الشاشة دي بتدوّر في أسماء الأصناف، مش في العملاء —
+ * فبدل ما نلفّ حوالين دالة مش بتاعتنا، بقى عندها توحيدها المحلي بنفس القواعد بالظبط
+ * (همزات/تاء مربوطة/ياء/تشكيل/تطويل)، وما بترميش على أي شكل.
+ */
+const itemKey = (text: unknown): string => {
+  let raw: string;
+  try {
+    raw = String(text ?? "");
+  } catch {
+    return "";
+  }
+  return raw
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, "")
+    .replace(/[أإآٱ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ئ/g, "ي")
+    .replace(/ؤ/g, "و")
+    .replace(/ة/g, "ه")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+};
 
 const isSale = (k: string) => k === "cash_sale" || k === "credit_sale" || k === "sale_return";
 const isPurchase = (k: string) => k === "purchase" || k === "purchase_return";
@@ -57,21 +82,69 @@ function ItemSearch() {
    * يفتكر إنه مش عنده. البنود بتتقرا من `readAll("invoices")` (المحفوظ + الطابور) في الوضع ده.
    */
   const deviceMode = isLocalOnly();
-  const { data: serverInvoices = [], isError: linesUnavailable } = useQuery({
-    ...invoicesWithLinesSinceQuery(reportFromIso(range, new Date(), win)),
+  /**
+   * **العضوية من قايمة الفواتير، والبنود من نسخة البنود** (٢٨ ديسمبر ٢٠٢٦، البوابة: صفر نتيجة لاسم
+   * موجود في ٣٬٦٥٥ بند على ٣ بناءات). الشاشة كانت بتاخد الاتنين من `invoicesWithLinesSinceQuery`،
+   * ولما الفترة «كل الفترات» القاعدة بترفض المرآة (نافذة سنتين ما تدّعيش كل التاريخ) فبتروح على
+   * نسخة الجهاز: رؤوس مقصوصة **بلا بنود** ⇒ صفر سطر، والشاشة تقول «مفيش بنود بالاسم ده في كل
+   * الفترات» وهي ما بحثتش. نفس نمط التقارير: `invoicesQuery` للعضوية، و`itemSearchLinesQuery` للبنود.
+   */
+  const { data: headerInvoices = [] } = useQuery(invoicesQuery());
+  const { data: lineRows = [], isError: linesUnavailable } = useQuery({
+    ...itemSearchLinesQuery(),
     throwOnError: false,
     retry: false,
-    enabled: !deviceMode,
   });
-  const { data: deviceInvoices = [] } = useLocalRows<Invoice>("invoices", deviceMode);
-  const allInvoices = deviceMode ? deviceInvoices : serverInvoices;
+  const allInvoices = useMemo(() => withLinesFromHeaders(headerInvoices ?? [], lineRows ?? [], null), [headerInvoices, lineRows]);
+  /**
+   * **ما تسيبش المستخدم يبحث وهو ما يعرفش إن النتيجة هتطلع فاضية** (٢٨ ديسمبر ٢٠٢٦، صورة البوابة:
+   * توست «البيانات لسه بتنزل» + زرار «بحث» شغال + مساحة فاضية). البحث هنا بيقرا بنود الفواتير من
+   * السيرفر، وطالما التنزيل ما خلصش مفيش بنود ⇒ نتيجة صفر بلا سبب مفهوم.
+   * الشرط بيتقفل لما: فيه دورة تنزيل شغالة، أو الجهاز لسه ما اكتملش (`needsWarmUp`/`leftUndone`) —
+   * **و** مفيش صفوف راجعة. أول ما صفوف توصل، البحث بيفتح حتى لو التنزيل لسه بيكمّل (مفيش زرار ميت).
+   */
+  const warm = useWarmState();
+  const { user } = useRouteContext({ from: "/_authenticated" });
+  const dataStillLoading =
+    !deviceMode && lineRows.length === 0 && (warm.running || needsWarmUp(user.id) || leftUndone(user.id));
   // **الفرع**: باقي الشاشات (التقارير/الأرباح/المخزون) بتفلتر بالفرع، وبحث الصنف كان بيجمع
   // فروع الشركة كلها في رقم واحد من غير ما يقول (١٨ ديسمبر ٢٠٢٦).
   const branchView = useBranchView();
-  const invoices = useMemo(() => filterByBranch(allInvoices, branchView), [allInvoices, branchView]);
+  const invoices = useMemo(
+    () => filterByBranch(Array.isArray(allInvoices) ? allInvoices : [], branchView),
+    [allInvoices, branchView],
+  );
+  /**
+   * **اللي البحث شافه فعلًا** (٢٨ ديسمبر ٢٠٢٦، البوابة: «٦ بنود» والجهاز حامل ٥٤٬٢٨٧): سطر بيقول
+   * عدد البنود والفواتير وأقدم تاريخ في اللي اتبحث فيه، مش وعد بإن ده كل التاريخ.
+   */
+  const coverage = useMemo(() => {
+    let lines = 0;
+    let invoicesWithLines = 0;
+    let oldest = "";
+    for (const inv of invoices) {
+      const n = inv.invoice_items?.length ?? 0;
+      if (!n) continue;
+      lines += n;
+      invoicesWithLines += 1;
+      const at = String(inv.created_at ?? "");
+      if (at && (!oldest || at < oldest)) oldest = at;
+    }
+    return { lines, invoicesWithLines, oldest };
+  }, [invoices]);
   // بنود الفواتير مش على الجهاز ⇒ البحث بيدوّر في لا شيء، فـ«مفيش بنود بالاسم ده» تبقى كدبة.
   // في الوضع المحلي البنود موجودة على الجهاز، فمفيش «ناقصة» تتقال.
-  const linesMissing = !deviceMode && (useNotLoaded("invoices_lines_since") || linesUnavailable);
+  /**
+   * **الـhook بيتنادى في مكانه، مش جوه شرط** (٢٨ ديسمبر ٢٠٢٦، البوابة: `TypeError: Cannot read
+   * properties of undefined (reading 'length')` جوه React نفسه، من `useEffect` في موديول مساعد، عند
+   * فتح بحث الأصناف وقبل أي بحث).
+   *
+   * `useNotLoaded` كانت بتتنادى **جوه `&&`**: أول رسم `lineRows` فاضية فالـhook بيتنادى، وأول ما
+   * الصفوف توصل الشرط بيبقى `false` فالـhook ما بيتناداش — عدد الـhooks بيتغيّر بين رسمتين، وReact
+   * بيفشل في الـhook اللي بعده. النداء بقى فوق على طول، والشرط بيقرا نتيجته.
+   */
+  const linesNotLoaded = useNotLoaded("invoices_lines_since");
+  const linesMissing = lineRows.length === 0 && (linesUnavailable || linesNotLoaded);
   const { data: settings } = useSuspenseQuery(settingsQuery());
   // Whose invoices the item is looked for in: what a customer bought, or what a supplier sold him.
   const [side, setSide] = useState<Side>("customers");
@@ -82,7 +155,13 @@ function ItemSearch() {
    * فاضية. جانب العملاء مفتوح دايمًا: المندوب لازم يعرف صنفه اتباع لمين وبكام.
    * `null` = لسه مش معروف، وبنعامله مسموح زي `useAllowed` بالظبط.
    */
-  const suppliersGate = useAllowed("suppliers") === true && useAllowed("purchase_invoices") === true;
+  /**
+   * **نفس العيب في سطر الصلاحيات**: `useAllowed("suppliers") === true && useAllowed("purchase_invoices")`
+   * — لو الأولى رجعت `false` التانية ما بتتناداش، فعدد الـhooks بيتغيّر. النداءين بقوا فوق، والحكم بعدهم.
+   */
+  const canSuppliers = useAllowed("suppliers");
+  const canPurchaseInvoices = useAllowed("purchase_invoices");
+  const suppliersGate = canSuppliers === true && canPurchaseInvoices === true;
   const [typed, setTyped] = useState("");
   const [query, setQuery] = useState("");
   const [searched, setSearched] = useState(false);
@@ -93,7 +172,7 @@ function ItemSearch() {
 
   const rows = useMemo(() => {
     // نفس توحيد البحث العربي (همزات/تاء مربوطة/ياء/تشكيل): «كرتونه» لازم تلاقي «كرتونة».
-    const q = normalizeArabicName(query);
+    const q = itemKey(query);
     type Row = { key: string; name: string; qty: number; unit: string; price: number; total: number; invoice: Invoice };
     if (!q) return [] as Row[];
     const out: Row[] = [];
@@ -107,7 +186,7 @@ function ItemSearch() {
       // with the customer: sold 10 and returned 2 reads 8, not 10.
       const sign = inv.invoice_type === "sale_return" || inv.invoice_type === "purchase_return" ? -1 : 1;
       for (const it of inv.invoice_items ?? []) {
-        if (!normalizeArabicName(it.product_name ?? "").includes(q)) continue;
+        if (!itemKey(it.product_name).includes(q)) continue;
         out.push({
           key: `${inv.id}:${it.id ?? it.product_name}`,
           name: it.product_name ?? "",
@@ -134,6 +213,8 @@ function ItemSearch() {
   }, [rows]);
 
   const run = () => {
+    // Enter في مربع البحث بيعمل submit حتى لو الزرار مقفول — فالحراسة هنا كمان.
+    if (dataStillLoading) return;
     setQuery(typed);
     setSearched(true);
   };
@@ -171,9 +252,19 @@ function ItemSearch() {
         }}
       >
         <SearchBox value={typed} onChange={setTyped} placeholder={t("اسم الصنف...")} />
-        <Button type="submit" className="mt-2 w-full" disabled={!typed.trim()}>
+        {/*
+          **ما تبحثش وانت عارف إن النتيجة فاضية** (٢٨ ديسمبر ٢٠٢٦، صورة البوابة): البنود لسه بتنزل،
+          والزرار كان شغال — فالمستخدم يدوس «بحث» ويطلع له توست وشاشة فاضية، وما يعرفش إن البحث
+          ما اشتغلش أصلًا. دلوقتي الزرار مقفول وسطر تحته بيقول السبب.
+        */}
+        <Button type="submit" className="mt-2 w-full" disabled={!typed.trim() || dataStillLoading}>
           <Search className="size-4" /> {t("بحث")}
         </Button>
+        {dataStillLoading && (
+          <p className="mt-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-5 text-muted-foreground">
+            {t("البيانات لسه بتنزل — البحث هيشتغل أول ما تخلص")}
+          </p>
+        )}
       </form>
 
       {searched && (
@@ -239,6 +330,13 @@ function ItemSearch() {
             ? t("مش هنقول «مفيش» — البنود نفسها مش على الجهاز. نزّلها وجرّب تاني.")
             : t("مفيش بنود بالاسم ده في {period} — جرّب اسم أقصر أو وسّع الفترة.", { period: periodLabelOf(period) })}
         </EmptyState>
+      )}
+      {searched && coverage.lines > 0 && (
+        <p className="mt-2 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-5 text-muted-foreground">
+          {coverage.oldest
+            ? t("بحث في {n} بند في {m} فاتورة — أقدمها {d}.", { n: String(coverage.lines), m: String(coverage.invoicesWithLines), d: formatDate(coverage.oldest) })
+            : t("بحث في {n} بند في {m} فاتورة.", { n: String(coverage.lines), m: String(coverage.invoicesWithLines) })}
+        </p>
       )}
       {/* «العملة: ج.م» كانت سطر تايه تحت زرار البحث — كل مبلغ في الشاشة معاه عملته أصلاً. */}
       <p className="mt-2 text-[11px] text-muted-foreground">

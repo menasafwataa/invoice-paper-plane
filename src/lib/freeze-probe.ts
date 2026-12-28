@@ -15,9 +15,28 @@ interface ProbeState {
   worstWhat: string;
   copies: number;
   since: number;
+  /**
+   * **المهام الطويلة** (٢٨ ديسمبر ٢٠٢٦): السطر اللي جه من جهاز مينا كان «[تجميد] 33s · قراءات
+   * الميرور 3 · أطول 0ms» — النافذة ٣٣ ثانية بدل ٣٠، وأطول حدث صفر. يعني المؤقّت نفسه اتأخر ٣ ثواني
+   * والخيط الرئيسي كان مشغول بحاجة **مش من قراءات الميرور ولا من أحداث الشاشة**. العدّاد ده بيقيس
+   * المهمة نفسها: كام واحدة، أطولها كام، وعلى إيه (نص السمة اللي المتصفح بيديها).
+   */
+  longTasks: number;
+  worstLongMs: number;
+  worstLongWhat: string;
 }
 
-const state: ProbeState = { reads: 0, events: 0, worstMs: 0, worstWhat: "", copies: 0, since: Date.now() };
+const state: ProbeState = {
+  reads: 0,
+  events: 0,
+  worstMs: 0,
+  worstWhat: "",
+  copies: 0,
+  since: Date.now(),
+  longTasks: 0,
+  worstLongMs: 0,
+  worstLongWhat: "",
+};
 const seen = new WeakSet<object>();
 
 function heapMb(): number | null {
@@ -30,13 +49,51 @@ function heapMb(): number | null {
   }
 }
 
+/**
+ * **السطر ما يتكتبش غير لما فيه حاجة تستاهل** (٢٨ ديسمبر ٢٠٢٦، المراجع: «أي جلسة ساكنة ٣٠ ثانية
+ * بتتكتب كتجميد، وده اللي خلانا نطارد رقم مش موجود»). كان بيطبع كل ٣٠ ثانية حتى لو مفيش حدث ولا مهمة
+ * طويلة، فسطر «[تجميد] 33s · أحداث 0 · أطول 0ms» كان بيقرا كأن البرنامج جمّد ٣٣ ثانية وهو ساكن.
+ *
+ * الشرط دلوقتي: مهمة طويلة ≥ ٣٠٠ مللي، أو حدث شاشة ≥ ٣٠٠ مللي، أو النافذة اتأخرت عن الـ٣٠ ثانية
+ * بأكتر من ١.٥ ثانية (يعني المؤقّت نفسه اتأخر)، أو ٢٠ قراءة ميرور في نافذة واحدة (عاصفة قراءة).
+ * غير كده الأرقام بتتصفّر في السكوت.
+ */
+const LONG_TASK_MS = 300;
+const EVENT_MS = 300;
+const STRETCH_MS = 1_500;
+const READ_STORM = 20;
+
+function worthReporting(now: number, seconds: number): boolean {
+  const stretched = now - state.since - WINDOW_MS > STRETCH_MS;
+  return (
+    state.worstLongMs >= LONG_TASK_MS ||
+    state.worstMs >= EVENT_MS ||
+    stretched ||
+    state.reads >= READ_STORM
+  );
+}
+
 function flush() {
   const now = Date.now();
   const seconds = Math.max(1, Math.round((now - state.since) / 1000));
+  if (!worthReporting(now, seconds)) {
+    // جلسة ساكنة: مفيش حاجة تتقال، والأرقام بتتصفّر.
+    state.reads = 0;
+    state.events = 0;
+    state.worstMs = 0;
+    state.worstWhat = "";
+    state.longTasks = 0;
+    state.worstLongMs = 0;
+    state.worstLongWhat = "";
+    state.since = now;
+    return;
+  }
   const heap = heapMb();
   const line =
     `[تجميد] ${seconds}s · قراءات الميرور ${state.reads} (${Math.round((state.reads / seconds) * 60)}/دقيقة) · نسخ حية ${state.copies} · ` +
     `أحداث ${state.events} · أطول ${Math.round(state.worstMs)}ms${state.worstWhat ? ` (${state.worstWhat})` : ""}` +
+    ` · مهام طويلة ${state.longTasks}` +
+    (state.worstLongMs > 0 ? ` · أطولها ${Math.round(state.worstLongMs)}ms${state.worstLongWhat ? ` (${state.worstLongWhat})` : ""}` : "") +
     (heap === null ? " · الذاكرة غير متاحة" : ` · ذاكرة ${heap} ميجا`);
   /**
    * **السطر بيدخل سجل التشغيل كمان** (٢٤ ديسمبر ٢٠٢٦): الكونسول مش بيتقري على تليفون مينا. السجل
@@ -57,18 +114,49 @@ function flush() {
   console.log(
     `[تجميد] ${seconds}s · قراءات الميرور ${state.reads} (${Math.round((state.reads / seconds) * 60)}/دقيقة) · نسخ حية ${state.copies} · ` +
       `أحداث ${state.events} · أطول ${Math.round(state.worstMs)}ms${state.worstWhat ? ` (${state.worstWhat})` : ""}` +
+      ` · مهام طويلة ${state.longTasks}` +
+      (state.worstLongMs > 0 ? ` · أطولها ${Math.round(state.worstLongMs)}ms${state.worstLongWhat ? ` (${state.worstLongWhat})` : ""}` : "") +
       (heap === null ? " · الذاكرة غير متاحة" : ` · ذاكرة ${heap} ميجا`),
   );
   state.reads = 0;
   state.events = 0;
   state.worstMs = 0;
   state.worstWhat = "";
+  state.longTasks = 0;
+  state.worstLongMs = 0;
+  state.worstLongWhat = "";
   state.since = now;
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
+
+/**
+ * **مراقب المهام الطويلة** (٢٨ ديسمبر ٢٠٢٦): `PerformanceObserver` بيقول كل مهمة عدّت ٥٠ مللي،
+ * ومعاها `attribution` من المتصفح (اسم/نوع الحاوية اللي شغّلت الشغل). من غير الكلام ده، سطر
+ * «تجميد ٣٣ ثانية» مش بيقول إيه اللي جمّد. لو المتصفح مش داعم، السطر بيفضل زي ما هو.
+ */
+function watchLongTasks(): void {
+  if (typeof PerformanceObserver === "undefined" || typeof window === "undefined") return;
+  try {
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        state.longTasks += 1;
+        if (entry.duration > state.worstLongMs) {
+          state.worstLongMs = entry.duration;
+          const attr = (entry as unknown as { attribution?: Array<{ name?: string; containerType?: string }> }).attribution?.[0];
+          state.worstLongWhat = [attr?.containerType, attr?.name].filter(Boolean).join(":") || entry.name || "longtask";
+        }
+      }
+    });
+    observer.observe({ entryTypes: ["longtask"] });
+  } catch {
+    /* متصفح قديم: بنكمل بقراءات الميرور وأحداث الشاشة */
+  }
+}
+
 function ensureTimer() {
   if (timer !== null || typeof window === "undefined") return;
+  watchLongTasks();
   timer = setInterval(flush, WINDOW_MS);
   (timer as unknown as { unref?: () => void }).unref?.();
 }

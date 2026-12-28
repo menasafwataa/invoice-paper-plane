@@ -6,9 +6,10 @@ import { storedUserId } from "./auth-session";
 import { cacheScope } from "./scope";
 import { offlineEntryAliases, offlineEntryName } from "./offline-names";
 import { noteDownloadRequest } from "./download-stats";
-import { traceNow, traceOpen, traceSince } from "./open-trace";
+import { openTraceEnabled, traceNow, traceOpen, traceSince } from "./open-trace";
 import { noteDbDelete, noteDbWrite } from "./db-write-through";
 import { noteMirrorEvent } from "./mirror-log";
+import { buildInfo } from "./build-info";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -703,6 +704,61 @@ async function readEntryNamed<T>(name: string): Promise<{ data: T; savedAt: numb
 }
 
 /** Writes these entries, drops those names, and moves the stamp, in one transaction. */
+
+
+/**
+ * **حارس بنود المستند — لصف واحد** (٢٨ ديسمبر ٢٠٢٦). نفس قاعدة `keepStoredLines` بس للمسار الفردي
+ * (`writeOfflineEntryOnly` / `writeOfflineEntry`)، وده المسار اللي بيمر منه **كل حفظ وفتح فاتورة**
+ * (`data.ts` بيكتب `invoice:<id>` مباشرة). من غير النسخة دي الحارس كان بيحمي الكتابة الجماعية بس،
+ * وده اللي خلّى الـP0 يعدّي.
+ */
+async function withStoredLines(
+  db: IDBDatabase,
+  prefix: string,
+  name: string,
+  entry: OfflineEntry,
+): Promise<OfflineEntry> {
+  if (!name.startsWith("invoice:")) return entry;
+  const incoming = entry?.data as { invoice_items?: unknown } | undefined;
+  if (!incoming || !Array.isArray(incoming.invoice_items) || incoming.invoice_items.length > 0) return entry;
+  const stored = await entryGet(db, prefix + name).catch(() => undefined);
+  const kept = stored?.data as { invoice_items?: unknown } | undefined;
+  if (!kept || !Array.isArray(kept.invoice_items) || kept.invoice_items.length === 0) return entry;
+  return { ...entry, data: { ...(incoming as object), invoice_items: kept.invoice_items } } as OfflineEntry;
+}
+
+/**
+ * **بنود الفاتورة ما تتمسحش بكتابة صف بلا بنود** (٢٨ ديسمبر ٢٠٢٦، P0: بنود فواتير مينا نزلت من
+ * ٥٤٬٢٩٨ سطر لـ٥٥٠ في ١١ ساعة، وأقدم بند فضل ٢٠٢٦-١٢-١٣ — يعني اللي كان محمّل في الذاكرة بس).
+ *
+ * البنود عايشة **جوّه صف المستند** (`invoice:<id>`) — `readInvoiceDocuments` بتقرا الأسماء دي. وأي
+ * كتابة بتحط صف فيه `invoice_items: []` فوق صف فيه بنود بتمسحها للأبد، والرأس يفضل سليم فمحدش
+ * بياخد باله. ده بيحصل لما شاشة تقرا الفاتورة من مصدر **بلا بنود** (قايمة، ملخص، فتح أوفلاين ناقص)
+ * وتكتبها في المرآة.
+ *
+ * الحارس هنا في **نقطة واحدة** كل كتابة مستند بتعدّي عليها: لو الصف الجديد مالوش بنود واللي على
+ * الجهاز ليه بنود ⇒ بنود الجهاز بتفضل. مفيش مسح، ومفيش تغيير في أي رقم.
+ */
+async function keepStoredLines(
+  db: IDBDatabase,
+  prefix: string,
+  snap: OfflineSnapshot,
+  put: string[],
+): Promise<void> {
+  const docs = put.filter((name) => name.startsWith("invoice:"));
+  if (docs.length === 0) return;
+  for (const name of docs) {
+    const incoming = snap[name]?.data as { invoice_items?: unknown } | undefined;
+    if (!incoming || !Array.isArray(incoming.invoice_items) || incoming.invoice_items.length > 0) continue;
+    const stored = await entryGet(db, prefix + name).catch(() => undefined);
+    const kept = stored?.data as { invoice_items?: unknown } | undefined;
+    if (!kept || !Array.isArray(kept.invoice_items) || kept.invoice_items.length === 0) continue;
+    const entry = snap[name];
+    if (!entry) continue;
+    snap[name] = { ...entry, data: { ...(incoming as object), invoice_items: kept.invoice_items } } as never;
+  }
+}
+
 async function entriesPut(
   db: IDBDatabase,
   prefix: string,
@@ -808,7 +864,7 @@ async function blobDelete(db: IDBDatabase, key: string): Promise<void> {
  * استرجاع، تزامن) بيكتب بنود أقل من اللي على الجهاز = **مرفوض**، والصفوف اللي على الجهاز بتفضل
  * زي ما هي. اللي بيسمح بالنقص هو الحذف الصريح (`removeOfflineEntry`) بس.
  */
-const NEVER_SHRINK = ["invoice_items"] as const;
+const NEVER_SHRINK = ["invoice_items", "invoices", "invoices_recent", "invoices_full", "stock_movements"] as const;
 
 const isNeverShrinkName = (name: string): boolean =>
   NEVER_SHRINK.some((n) => name === n || name.startsWith(`${n}:`) || name.startsWith(`${n}|`));
@@ -833,6 +889,15 @@ async function namesAllowedToShrink(
     }
     const before = await readSavedEntryNamed<unknown>(userId, name).catch(() => undefined);
     const onDevice = Array.isArray(before?.data) ? (before.data as unknown[]).length : 0;
+    /**
+     * **كل كتابة على قوايم الفواتير والسندات بتتطبع بالعدد والنداء والستاك** (٢٨ ديسمبر ٢٠٢٦،
+     * بوابة المراجعة: `invoices` ١٠,٨٣٠ ⇒ ٥٠٠ بعد كشف الحساب، ومحدش عارف مين الكاتب). السطر ده
+     * هو اللي بيسمّي الكاتب بدل التخمين — وبيتطبع بس على الأسماء دي.
+     */
+    if (isMirrored(String(name).split(":")[0] ?? "") && /^(invoices|payments)/.test(String(name))) {
+      const stack = (new Error().stack ?? "").split("\n").slice(1, 7).join(" <- ");
+      console.log(`[mirror-write] ${name} rows=${next.length} stored=${onDevice} :: ${stack}`);
+    }
     if (next.length < onDevice) {
       /**
        * **الرفض بيتسجل، مش بيرمي تحذير وخلاص** (٢٧ ديسمبر ٢٠٢٦): الحذف الصريح (`allowShrink`) يعدّي
@@ -843,7 +908,80 @@ async function namesAllowedToShrink(
         keep.push(name);
         continue;
       }
-      console.warn(`offline mirror: ${name} refused — ${next.length} < ${onDevice} on the device`);
+      /**
+       * **القايمة المقطوعة مش «تقليص»** (٢٨ ديسمبر ٢٠٢٦، كونسول البوابة: `[mirror-write] invoices
+       * rows=500 stored=10831` ثم `refused — 500 < 10831`).
+       *
+       * أول رسم بيحمّل **٥٠٠ صف** بس من قوايم الفواتير (`FIRST_PAINT_ROWS`)، والباقي بييجي بعد الرسم
+       * (`hydrateRestAfterPaint`) — ولو الشاشة غيّرت القايمة قبل كده، التكميل ما بيحصلش. بعدها أي
+       * كتابة للمرآة بتبعت الـ٥٠٠ صف كأنها القايمة كلها، فالحارس بيرفضها (وهو محق) والمخزَّن يفضل
+       * ناقص الصف الجديد.
+       *
+       * الحل: لما اللي جاي يكون بالظبط سقف أول رسم والمخزَّن أطول، دي **قايمة مقطوعة** — بنضمّها
+       * على المخزّنة بالمعرّف (الجاي يكسب لمعرّفه، والباقي من المخزّن بترتيبه)، والصفوف الجديدة
+       * اللي مش في المخزّن بتتحط في الأول. مفيش صف بيتشال، ومفيش قايمة مقطوعة بتستبدل الكاملة.
+       */
+      const cap = FIRST_PAINT_ROWS[String(name).split(":")[0] ?? ""] ?? FIRST_PAINT_ROWS[String(name)];
+      const storedRows = Array.isArray(before?.data) ? (before!.data as Array<Record<string, unknown>>) : null;
+      /**
+       * **أي كتابة ناقصة صف بلا إذن = ضمّ، مش رفض** (٢٨ ديسمبر ٢٠٢٦، كونسول البوابة في الاتجاه
+       * التاني: `rows=10831 stored=10832` ⇒ `refused — 10831 < 10832`، والصف الجديد ما بيثبتش).
+       *
+       * الحارس كان بيرفض أي قايمة أقصر، والرفض بيسيب المخزّن على حاله — فالصف الجديد يضيع. لكن
+       * الشاشة اللي بتبعت قايمة أقصر مش «بتحذف»: الحذف الصريح بيبعت `allowShrink` (وبيتسجل
+       * `allowed-shrink`). اللي بيوصل هنا قايمة من كاش أول رسم (٥٠٠) أو كاش أقدم من صف اتحفظ.
+       * القاعدة: **ضمّ بالمعرّف** — الجاي يكسب لمعرّفه، والباقي من المخزّن، والجديد في الأول. مفيش
+       * صف بيتشال من غير `allowShrink`.
+       */
+      /**
+       * **كل كتابة أقصر بلا إذن = ضمّ، مش رفض** (٢٨ ديسمبر ٢٠٢٦، الوالد: «المخزن ما ينقصش على
+       * القراءة، والرصيد بعد فتح كشف الحساب = الرصيد قبله»).
+       *
+       * الضمّ كان شغال في حالتين بس (قايمة بسقف أول رسم ٥٠٠، أو ناقصة صف واحد)، والباقي **مرفوض** —
+       * والرفض بيسيب المخزّن زي ما هو بس **الصف الجديد يضيع**. يعني الحارس حمى القايمة القديمة وخسر
+       * الجديدة. الضمّ هو الحل الوحيد اللي ما بيخسرش حاجة: الجاي يكسب لمعرّفه، والباقي من المخزّن
+       * بترتيبه، والجديد في الأول. الحذف الحقيقي بيعدّي بـ`allowShrink` صريح ومسجّل.
+       */
+      if (!opts?.allowShrink && storedRows) {
+        const incoming = next as Array<Record<string, unknown>>;
+        const storedIds = new Set(storedRows.map((r) => String(r?.["id"] ?? "")));
+        const incomingById = new Map<string, Record<string, unknown>>();
+        for (const row of incoming) {
+          const id = String(row?.["id"] ?? "");
+          if (id) incomingById.set(id, row);
+        }
+        const merged: Array<Record<string, unknown>> = [];
+        const placed = new Set<string>();
+        // الجديد الأول: صفوف مش في المخزّن.
+        for (const row of incoming) {
+          const id = String(row?.["id"] ?? "");
+          if (!id) merged.push(row);
+          else if (!storedIds.has(id) && !placed.has(id)) {
+            merged.push(row);
+            placed.add(id);
+          }
+        }
+        // وبعدين المخزّن بترتيبه، وصفّه الجاي يكسب.
+        for (const row of storedRows) {
+          const id = String(row?.["id"] ?? "");
+          if (!id) {
+            merged.push(row);
+            continue;
+          }
+          if (placed.has(id)) continue;
+          merged.push(incomingById.get(id) ?? row);
+          placed.add(id);
+        }
+        (snap[name] as { data?: unknown }).data = merged;
+        noteMirrorEvent({ name, reason: "merge-shorter", before: onDevice, after: merged.length });
+        keep.push(name);
+        continue;
+      }
+      /**
+       * **مفيش رفض بيضيّع صف** (٢٨ ديسمبر ٢٠٢٦): لو المخزَّن مش قايمة صفوف (شكل قديم أو صف واحد)،
+       * بنسيب اللي على الجهاز زي ما هو ونكتب الجاي في سجل — الحالة دي مش «تقليص قايمة».
+       */
+      console.warn(`offline mirror: ${name} kept — ${next.length} < ${onDevice} and the stored copy is not a row list`);
       noteMirrorEvent({ name, reason: "shorter", before: onDevice, after: next.length });
       continue;
     }
@@ -863,13 +1001,15 @@ async function writeEntries(
   snap: OfflineSnapshot,
   putNames: string[],
   removeNames: string[] = [],
+  opts?: { allowShrink?: boolean },
 ): Promise<void> {
   // الاسترجاع بيكتب مستندات بالجملة: الكاش يتفرّغ قبل الكتابة.
   forgetInvoiceDocuments();
-  const put = await namesAllowedToShrink(userId, snap, putNames);
+  const put = await namesAllowedToShrink(userId, snap, putNames, opts);
   if (!put.length && !removeNames.length) return;
   const db = await openDb();
   if (db) {
+    await keepStoredLines(db, entryPrefix(userId), snap, put);
     const ok = await entriesPut(db, entryPrefix(userId), snap, put, removeNames);
     if (!ok) console.warn("offline mirror: the records were not written, the copy stays as it was");
   } else {
@@ -883,6 +1023,7 @@ async function writeEntries(
     if (current !== raw) await writeRawKey(userKey(userId), raw);
   }
   snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
+  touchSnapshotCache();
   /**
    * **الكتابة ما بتعملش «الباقي بعد أول رسم»** (٢٦ ديسمبر ٢٠٢٦): النداء ده كان جوه `writeEntries`،
    * فأي كتابة بتفتح قراءة كاملة تانية، والقراءة الكاملة بتضرب `setQueryData`، والاشتراك بيكتب تاني.
@@ -922,6 +1063,17 @@ export async function writeOfflineEntry(
   opts?: { allowShrink?: boolean },
 ): Promise<void> {
   if (!userId || !name) return;
+  /**
+   * **مفيش حذف من القاعدة بسبب كتابة قايمة** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة: سندات مينا ٣,٩٢٣ ⇒ ٩).
+   *
+   * كان هنا فرع بيحسب الفرق بين القايمة القديمة والجديدة وبيسجّل `noteDbDelete` لكل معرّف اختفى.
+   * المشكلة إن القايمة اللي بتتكتب مش دايمًا كاملة: قراءة لسه بتنزّل، أو نسخة لسه متحمّلتش، أو
+   * قايمة مفلترة — وأي واحدة فيهم كانت بتسجّل حذف لسندات **موجودة ومسددة فعلًا**.
+   *
+   * القاعدة اللي بقت: **الحذف بس من طابور الحذف** (`deleteMarkedPayments` — اللي بيمسح سند المستخدم
+   * طلبه بالمعرّف). الكتابة بتضيف وتحدّث، وما بتمسحش. السند اللي مش عايزينه يتشال من الشاشة، مش من
+   * قاعدة الجهاز.
+   */
   /**
    * **كتابة صف واحد ما بتقراش النسخة كلها** (٢٠ ديسمبر ٢٠٢٦، بعد ما الرقم على جهاز مينا طلع
    * ١٠٧٧ ميجا): الكتابة كانت بتقرا نسخة الجهاز كلها (آلاف السجلات: نسخة لكل فاتورة، نسخة لكل طرف)
@@ -996,15 +1148,196 @@ export async function writeOfflineEntryOnly(
     await writeEntries(userId, snap, [name]);
     return;
   }
-  const ok = await entriesPut(db, entryPrefix(userId), { [name]: entry } as OfflineSnapshot, [name]);
+  const guarded = await withStoredLines(db, entryPrefix(userId), name, entry);
+  const ok = await entriesPut(db, entryPrefix(userId), { [name]: guarded } as OfflineSnapshot, [name]);
   if (!ok) {
     console.warn("offline mirror: the record was not written, the copy stays as it was");
     return;
   }
   if (name.startsWith("invoice:")) forgetInvoiceDocuments();
-  if (snapshotCache && snapshotCache.uid === userId) snapshotCache.snap[name] = entry;
+  /**
+   * **مرآة صف واحد في المخزن الجديد** (٢٨ ديسمبر ٢٠٢٦، المرحلة ٢): نفس الصف اللي اتكتب هنا بيتنسخ
+   * بمعرّفه هناك. القراءة لسه من هنا، فالسلوك ما اتغيّرش — والمرحلة ٣ بتحوّل القراءة.
+   * الفشل هنا **ما بيفشّلش الحفظ**: المصدر لسه القديم.
+   */
+  void import("./store/mirror")
+    .then((m) => m.mirrorEntry(name, (guarded as { data?: unknown } | undefined)?.data))
+    .catch(() => undefined);
+  if (snapshotCache && snapshotCache.uid === userId) snapshotCache.snap[name] = guarded;
   const marker = await storageMarker(userId);
   if (snapshotCache && snapshotCache.uid === userId) snapshotCache = { ...snapshotCache, marker };
+}
+
+/**
+ * **كتابة صفوف كتير مرة واحدة** (٢٨ ديسمبر ٢٠٢٦): الاسترجاع بيكتب صف مستند لكل فاتورة في الملف
+ * (١٠٬٨٣١ صف). صف صف = ١٠٬٨٣١ معاملة على IndexedDB، والموبايل يقعد دقايق. هنا الصفوف بتتكتب في
+ * دفعات، بنفس حماية «ما ينقصش» اللي في الكتابة الواحدة.
+ *
+ * `allowShrink` مقصود للاسترجاع: الاستبدال بيشيل بنود مكررة، فالقايمة بتنقص عن اللي على الجهاز
+ * **بالقصد** — وده بيتسجّل في سجل المرايا (`allowed-shrink`)، مش بيعدّي في السكوت.
+ */
+export async function writeOfflineEntriesBulk(
+  userId: string,
+  entries: Record<string, OfflineEntry>,
+  opts?: { allowShrink?: boolean },
+): Promise<string[]> {
+  const names = Object.keys(entries);
+  if (!userId || names.length === 0) return [];
+  const db = await openDb();
+  if (!db) {
+    const snap = await read(userId);
+    for (const name of names) snap[name] = entries[name];
+    await writeEntries(userId, snap, names, [], opts);
+    return names;
+  }
+  const allowed = await namesAllowedToShrink(userId, entries as OfflineSnapshot, names, opts);
+  if (allowed.length === 0) return [];
+  const guarded: OfflineSnapshot = {};
+  for (const name of allowed) guarded[name] = await withStoredLines(db, entryPrefix(userId), name, entries[name] as OfflineEntry);
+  const ok = await entriesPut(db, entryPrefix(userId), guarded, allowed);
+  if (!ok) {
+    console.warn("offline mirror: the records were not written, the copy stays as it was");
+    return [];
+  }
+  forgetInvoiceDocuments();
+  if (snapshotCache && snapshotCache.uid === userId) {
+    for (const name of allowed) snapshotCache.snap[name] = guarded[name];
+    snapshotCache = { ...snapshotCache, marker: await storageMarker(userId) };
+  }
+  return allowed;
+}
+
+/**
+ * **صفوف المستندات القديمة بتتشال بالمعرّف** (٢٨ ديسمبر ٢٠٢٦).
+ *
+ * صف المستند (`invoice:<id>`) بيتكتب في وقت الحفظ، فالصفوف اللي على الجهاز من قبل الاسترجاع
+ * شايلة قيم وبنود قديمة — والقارئ اللي بيفضّل الصفوف (`useDeviceInvoiceLines`) بيقراها قبل القايمة.
+ * الفواتير اللي الملف شايلها بياخدوا صفوف جديدة، وصفوفهم القديمة لازم تختفي — **في أي نطاق**، لأن
+ * `invoiceItemsFromDocuments` بتقرا من كل النطاقات تحت المستخدم.
+ *
+ * اللي بيتشال بس اللي معرّفه في `ids`: فاتورة على الجهاز الملف مش شايلها بتفضل بصفها وبنودها.
+ */
+export async function removeInvoiceDocumentsFor(userId: string, ids: Set<string>): Promise<number> {
+  if (!userId || ids.size === 0) return 0;
+  const idFromKey = (key: string): string => {
+    const at = key.indexOf("|invoice:");
+    return at >= 0 ? key.slice(at + "|invoice:".length) : "";
+  };
+  const db = await openDb();
+  if (!db) {
+    const snap = await read(userId);
+    const names = Object.keys(snap).filter((name) => name.startsWith("invoice:") && ids.has(name.slice("invoice:".length)));
+    if (names.length === 0) return 0;
+    await writeEntries(userId, snap, [], names);
+    forgetInvoiceDocuments();
+    return names.length;
+  }
+  const base = `ocache-v2:u:${userId}:`;
+  const end = `${base}\uffff`;
+  const doomed: string[] = [];
+  let after: string | null = null;
+  for (let guard = 0; guard < 5000; guard += 1) {
+    const range = after ? IDBKeyRange.bound(after, end, true, false) : IDBKeyRange.bound(base, end, false, false);
+    /**
+     * **المفاتيح بس، من غير قراءة القيم** (٢٨ ديسمبر ٢٠٢٦): `readEntryBatch` بترجّع القيم كمان،
+     * وقراءة قيم كل صفوف المستندات (ببنودها) كانت سبب قفلة الاسترجاع (OOM). هنا محتاجين المفاتيح
+     * عشان نمسح — مش محتوى الصفوف.
+     */
+    const keys = await readKeysBatch(db, range);
+    if (keys === null || keys.length === 0) break;
+    keys.forEach((key) => {
+      const text = String(key);
+      const id = idFromKey(text);
+      if (id && ids.has(id)) doomed.push(text);
+    });
+    const lastKey = keys[keys.length - 1];
+    if (lastKey === undefined || keys.length < READ_BATCH_ROWS) break;
+    after = String(lastKey);
+  }
+  if (doomed.length === 0) return 0;
+  let removed = 0;
+  for (let i = 0; i < doomed.length; i += READ_BATCH_ROWS) {
+    const chunk = doomed.slice(i, i + READ_BATCH_ROWS);
+    const ok = await deleteRawKeys(db, chunk);
+    if (ok) removed += chunk.length;
+  }
+  forgetInvoiceDocuments();
+  return removed;
+}
+
+/**
+ * **مسح بالبادئة عبر النطاقات** (٢٨ ديسمبر ٢٠٢٦، مقاس: كشف محمود عليان ١٢٣٬٣٧٨٫٠٠ بدل ١٢٤٬٤٦٢٫٣٦
+ * بعد استرجاع صحّح السند نفسه). الكاشات المشتقة مش أسماء واحدة: `party_payments:<id>` لكل طرف،
+ * `party_invoices:<id>`، `invoices:<scope>` … فمسح الاسم المجرد ما بيلمسهاش، والشاشة تفضل تقرا
+ * رقم قديم. الدالة دي بتمسح **كل** مفتاح تحت المستخدم بيبدأ بالبادئة، في أي نطاق.
+ */
+export async function removeOfflineEntriesByPrefix(userId: string, prefixes: string[]): Promise<number> {
+  if (!userId || prefixes.length === 0) return 0;
+  const wanted = prefixes.filter(Boolean);
+  const db = await openDb();
+  if (!db) {
+    const snap = await read(userId);
+    const names = Object.keys(snap).filter((name) => wanted.some((p) => name.startsWith(p)));
+    if (names.length === 0) return 0;
+    await writeEntries(userId, snap, [], names);
+    forgetInvoiceDocuments();
+    return names.length;
+  }
+  const base = `ocache-v2:u:${userId}:`;
+  const end = `${base}\uffff`;
+  const doomed: string[] = [];
+  let after: string | null = null;
+  for (let guard = 0; guard < 5000; guard += 1) {
+    const range = after ? IDBKeyRange.bound(after, end, true, false) : IDBKeyRange.bound(base, end, false, false);
+    const keys = await readKeysBatch(db, range);
+    if (keys === null || keys.length === 0) break;
+    for (const key of keys) {
+      const name = key.slice(key.indexOf("|") + 1);
+      if (wanted.some((p) => name.startsWith(p))) doomed.push(key);
+    }
+    const lastKey = keys[keys.length - 1];
+    if (lastKey === undefined || keys.length < READ_BATCH_ROWS) break;
+    after = String(lastKey);
+  }
+  if (doomed.length === 0) return 0;
+  let removed = 0;
+  for (let i = 0; i < doomed.length; i += READ_BATCH_ROWS) {
+    const chunk = doomed.slice(i, i + READ_BATCH_ROWS);
+    if (await deleteRawKeys(db, chunk)) removed += chunk.length;
+  }
+  forgetInvoiceDocuments();
+  return removed;
+}
+
+/** مفاتيح دفعة واحدة، بلا قيمها — للمسح اللي محتاج يعرف الأسماء بس. */
+async function readKeysBatch(db: IDBDatabase, range: IDBKeyRange): Promise<string[] | null> {
+  return new Promise<string[] | null>((resolve) => {
+    try {
+      const tx = db.transaction([DB_ENTRIES], "readonly");
+      const req = tx.objectStore(DB_ENTRIES).getAllKeys(range, READ_BATCH_ROWS);
+      tx.oncomplete = () => resolve(((req.result ?? []) as IDBValidKey[]).map((k) => String(k)));
+      tx.onerror = () => resolve(null);
+      tx.onabort = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/** حذف مفاتيح كاملة (بالنطاق) — للحذف اللي بيعبر نطاقات تحت نفس المستخدم. */
+async function deleteRawKeys(db: IDBDatabase, keys: string[]): Promise<boolean> {
+  return new Promise<boolean>((resolve) => {
+    try {
+      const tx = db.transaction([DB_ENTRIES], "readwrite");
+      const store = tx.objectStore(DB_ENTRIES);
+      for (const key of keys) store.delete(key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch {
+      resolve(false);
+    }
+  });
 }
 
 export async function removeOfflineEntry(userId: string, name: string): Promise<boolean> {
@@ -1099,6 +1432,26 @@ async function storageMarker(userId: string): Promise<string> {
  * what the device already had does no work at all.
  */
 let snapshotCache: { uid: string; marker: string; snap: OfflineSnapshot } | null = null;
+/**
+ * **الكاش البارس بيتفكّ بعد سكون** (٢٨ ديسمبر ٢٠٢٦، قياس الذاكرة على تليفون مينا: الرئيسية ٦٨٫٣
+ * ميجا · الأصناف ٥٩٫٦ · التقارير ٦٣٫٥ بعد ما تستقر — والسقف اللي حدده ٥٠). الكاش ده بيمسك **نسخة
+ * كاملة** من كل القوايم في الرام (٥٤ ألف بند + ١٠ آلاف فاتورة) طول الجلسة، وكل شاشة بتلمسه فبيفضل.
+ * القراءة من IndexedDB صف صف مش محتاجة النسخة كلها، فالكاش بيتفكّ بعد ٦٠ ثانية من غير استخدام،
+ * والقراءة الجاية بتبنيه تاني لو احتاجته.
+ */
+const SNAPSHOT_IDLE_MS = 60_000;
+let snapshotIdleTimer: ReturnType<typeof setTimeout> | null = null;
+function touchSnapshotCache(): void {
+  if (typeof setTimeout !== "function") return;
+  if (snapshotIdleTimer) clearTimeout(snapshotIdleTimer);
+  snapshotIdleTimer = setTimeout(() => {
+    snapshotCache = null;
+    invoiceDocsCache = null;
+    snapshotIdleTimer = null;
+  }, SNAPSHOT_IDLE_MS);
+  // لا يمنع خروج التطبيق من الإغلاق على الموبايل.
+  (snapshotIdleTimer as unknown as { unref?: () => void })?.unref?.();
+}
 
 /** A wipe that was started and not finished yet: no read may see the records half-deleted. */
 let wiping: Promise<void> | null = null;
@@ -1147,6 +1500,8 @@ async function read(userId: string | null): Promise<OfflineSnapshot> {
   if (wiping) await wiping;
   const marker = await storageMarker(userId);
   if (snapshotCache && snapshotCache.uid === userId && snapshotCache.marker === marker) {
+    // قراءة من الكاش = استخدام: السكون يتصفّر، والكاش يتفكّ بعد ٦٠ ثانية من غير قراءة.
+    touchSnapshotCache();
     return snapshotCache.snap;
   }
   const snap = await loadSnapshot(userId);
@@ -1250,9 +1605,33 @@ export function copyWasStaleAtStart(): boolean {
  * **مسح صفوف المرآة القديمة** (٢٦ ديسمبر ٢٠٢٦): `doc_counts` كان بيتحفظ على الأجهزة من قبل، والصف
  * المتجمّد بيفضل في التخزين وبيتقري كأنه قيمة. بيتشال مرة واحدة مع كل بداية — رخيص، والمفتاح بس.
  */
-async function purgeNotMirrored(userId: string): Promise<void> {
+/**
+ * بترجّع `true` لو نضّفت فعلًا، و`false` لو الختم خلّاها تتخطى — عشان سطر التتبّع ما يتكتبش وهو
+ * بيتخطى (كان بيطلع «تنضيف المداخل ٣ مللي» في كل فتح، واللي بيقرا التراس يفتكره شغل).
+ */
+async function purgeNotMirrored(userId: string): Promise<boolean> {
+  /**
+   * **التنضيف بيتعمل مرة لكل بناء، مش كل فتح** (٢٨ ديسمبر ٢٠٢٦، قياس ×8: «تنضيف المداخل» ٦٥١ مللي).
+   *
+   * اللي بيتشال قايمة واحدة (`doc_counts`، صف كتبته نسخة قديمة من البرنامج) — بس عشان نلاقيها
+   * بنقرا **كل مفاتيح المستخدم** من IndexedDB (فاتورة ورا فاتورة: ~١١ ألف مفتاح عند مينا) وبنلف على
+   * كل مفاتيح localStorage. وده بيحصل مع **كل** فتح، على كل شاشة، والنتيجة إن مفيش حاجة تتشال.
+   *
+   * الختم بيربط التنضيف بالبناء اللي عمله: أول فتح بعد التحديث ينضّف مرة، وبعدها يرجع فورًا. ولو
+   * البناء مش معروف (مفيش رقم كوميت) بننضّف كل مرة زي الأول — التنضيف ما يتقفّلش على جهاز مش
+   * عارفين إحنا فيه أنهي نسخة.
+   */
+  const build = buildInfo().commit || "";
+  const stamp = `mirror-purged:v1:${userId}`;
+  if (build) {
+    try {
+      if (localStorage.getItem(stamp) === build) return false;
+    } catch {
+      /* مخزن مقفول: ننضّف زي الأول */
+    }
+  }
   const db = await openDb().catch(() => null);
-  if (!db) return;
+  if (!db) return false;
   const prefix = entryPrefix(userId);
   const keys = await entryKeys(db, prefix).catch(() => [] as string[]);
   const doomed = keys.filter((k) => {
@@ -1286,6 +1665,14 @@ async function purgeNotMirrored(userId: string): Promise<void> {
       }
     }
   }
+  if (build) {
+    try {
+      localStorage.setItem(stamp, build);
+    } catch {
+      /* مش مشكلة: هيتنضّف تاني المرة الجاية */
+    }
+  }
+  return true;
 }
 
 export async function hydrateOfflineCache(
@@ -1309,8 +1696,9 @@ export async function hydrateOfflineCache(
   }
   staleFromOtherEpoch = false;
   const tStart = traceNow();
-  await purgeNotMirrored(userId).catch(() => undefined);
-  traceSince("تنضيف المداخل", tStart);
+  // سطر التتبّع بيتكتب بس لما التنضيف يشتغل فعلًا، مش وهو بيتخطى بالختم.
+  const purged = await purgeNotMirrored(userId).catch(() => false);
+  if (purged) traceSince("تنضيف المداخل", tStart);
   await hydrateSnapshot(qc, userId);
   traceSince("تحميل نسخة الجهاز", tStart);
   stampEpoch(userId, epoch);
@@ -1329,6 +1717,43 @@ async function entryKeys(db: IDBDatabase, prefix: string): Promise<string[]> {
       resolve([]);
     }
   }), [], "keys");
+}
+
+/**
+ * **قايمة الفواتير بتدخل الكاش برؤوس بس** (٢٨ ديسمبر ٢٠٢٦ — المرحلة ٢).
+ *
+ * القياس: ١٠٬٨٣١ مستند في القايمة، كل واحد جواه سطوره = ٥٣٬٣٢٨ سطر ≈ ٣٦ ميجا في الرام، على شاشة
+ * بتعرض ٦ صفوف. **التخزين ما بيتلمسش**: الملف المحفوظ زي ما هو، والنسخة الاحتياطية بتقرا منه
+ * (`backup.ts` → `readAll` → `readOfflineEntry`)، فالبنود اللي في الملف ما بتنقصش.
+ *
+ * اللي محتاج السطور بيقراها بنفسه: شاشة الفاتورة من مفتاح `invoice:<id>` (المرحلة ١)، التقارير
+ * وبحث الأصناف من `invoicesWithLinesSinceQuery`، تدقيق الأرصدة من ميرور `invoice_items`.
+ */
+function stripListLines(name: string, data: unknown): unknown {
+  if (name !== "invoices" || !Array.isArray(data)) return data;
+  let touched = 0;
+  const out = (data as Array<Record<string, unknown>>).map((row) => {
+    if (!row || !Array.isArray(row["invoice_items"]) || (row["invoice_items"] as unknown[]).length === 0) return row;
+    touched += 1;
+    const { invoice_items: _lines, ...head } = row;
+    return head;
+  });
+  /**
+   * عدّاد في التراس: كام صف كان معاه سطور وكام صف اتشال منه — عشان نعرف إن الشرط بيتحقق فعلًا.
+   * **التتبّع ما ينفعش يكسر الشيل** (٢٨ ديسمبر ٢٠٢٦: `traceOn` مش موجودة رمت ReferenceError،
+   * والشيل ما اشتغلش خالص خمس كوميتات والرقم ما اتحركش). أي فشل هنا بيتطبع وبيتكمّل.
+   */
+  try {
+    if (openTraceEnabled()) traceOpen(`strip:${name}`, `${touched}/${(data as unknown[]).length} صف اتشال منه`);
+  } catch (e) {
+    console.warn("[strip-list-lines] trace failed", e);
+  }
+  return touched ? out : data;
+}
+
+/** نفس الشيل، متاحة لمسارات القراءة اللي بتحط الفواتير في الكاش بنفسها. */
+export function stripInvoiceLines<T>(rows: T): T {
+  return stripListLines("invoices", rows) as T;
 }
 
 /** One saved entry into the cache, under the key its screen asks for. */
@@ -1355,7 +1780,7 @@ function hydrateEntry(qc: QueryClient, name: string, entry: OfflineEntry, force 
    * شايفاها بالفعل، ومفيش داعي نبدّلها بنسخة أقدم من الجهاز.
    */
   if (!force && qc.getQueryData(key) !== undefined) return;
-  qc.setQueryData(key, entry.data, { updatedAt });
+  qc.setQueryData(key, stripListLines(String(key[0]), entry.data), { updatedAt });
 }
 
 /**
@@ -1466,8 +1891,13 @@ async function hydrateAtStart(db: IDBDatabase, prefix: string, qc: QueryClient):
      * إجمالي ناقص كأنه صح.
      */
     const cap = FIRST_PAINT_ROWS[name];
-    const truncated = cap !== undefined && Array.isArray(entry.data) && (entry.data as unknown[]).length > cap;
-    const first = truncated ? { ...entry, data: (entry.data as unknown[]).slice(0, cap) } : entry;
+    // **السطور بتتشال من نسخة الرام، مش من التخزين** (٢٨ ديسمبر ٢٠٢٦): `snap` اللي بيتحفظ في
+    // `snapshotCache` بيحمل نفس السجلات اللي بتتحقن في الكاش — فلو شيلنا السطور من الكاش بس،
+    // النسخة التانية بتفضل في الرام (القياس: ١٠٧٬٦١٥ كائن سطر بعد ما الـstrip اشتغل على الكاش).
+    const withoutLines = stripListLines(name, entry.data);
+    const src = withoutLines === entry.data ? entry : { ...entry, data: withoutLines };
+    const truncated = cap !== undefined && Array.isArray(src.data) && (src.data as unknown[]).length > cap;
+    const first = truncated ? { ...src, data: (src.data as unknown[]).slice(0, cap) } : src;
     any = true;
     loaded[name] = first;
     hydrateEntry(qc, name, first);
@@ -1546,6 +1976,34 @@ async function hydrateSnapshot(qc: QueryClient, userId: string): Promise<void> {
       });
     }
   }
+  /**
+   * **عدّاد السطور في الرام** (٢٨ ديسمبر ٢٠٢٦، طلب الوالد: «من غير عدّاد مش هقبل»).
+   *
+   * بيطبع كام سطر فاتورة اتحمّل جوّه مستندات القايمة بعد الشيل — المفروض **صفر**. والميرور
+   * (`invoice_items`) بيتحمّل لوحده للقوايم والحسابات. الرقمين مع بعض هو اللي بيقول إن الشيل اشتغل
+   * فعلًا، بدل ما نفترضه زي ما حصل في خمس كوميتات.
+   */
+  try {
+    if (openTraceEnabled()) {
+      const rows = Array.isArray(snap["invoices"]?.data) ? (snap["invoices"].data as Array<Record<string, unknown>>) : [];
+      let linesInDocs = 0;
+      let docsWithLines = 0;
+      for (const row of rows) {
+        const lines = row?.["invoice_items"];
+        if (Array.isArray(lines) && lines.length) {
+          docsWithLines += 1;
+          linesInDocs += lines.length;
+        }
+      }
+      const mirror = snap["invoice_items"]?.data;
+      traceOpen(
+        "سطور-الرام",
+        `${linesInDocs} سطر جوه ${docsWithLines} مستند · ميرور ${Array.isArray(mirror) ? (mirror as unknown[]).length : "مش محمّل"} · ${rows.length} صف`,
+      );
+    }
+  } catch (e) {
+    console.warn("[lines-in-ram] trace failed", e);
+  }
   snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
 }
 
@@ -1570,7 +2028,12 @@ export function snapshotCacheKeys(): number {
 export async function forgetInvoiceInMirror(userId: string, invoiceId: string): Promise<void> {
   if (!userId) return;
   const snap = await currentSnapshot(userId);
-  const invoiceLists = ["invoices", "invoices_recent", "invoices_page"];
+  /**
+   * **`invoices_full` كانت مش في القايمة** (٢٨ ديسمبر ٢٠٢٦): الفاتورة المحذوفة كانت بتفضل في
+   * `invoices_full`، و`readAll("invoices")` بيقراه **قبل** `invoices` — يعني الفاتورة ترجع تظهر
+   * بعد الحذف على أي شاشة بتقرا منه.
+   */
+  const invoiceLists = ["invoices", "invoices_recent", "invoices_page", "invoices_full"];
   const touched: string[] = [];
   for (const key of Object.keys(snap)) {
     if (!invoiceLists.includes(key.split(":")[0] ?? "")) continue;
@@ -1580,8 +2043,24 @@ export async function forgetInvoiceInMirror(userId: string, invoiceId: string): 
       touched.push(key);
     }
   }
+  /**
+   * **بنود الفاتورة المحذوفة كانت بتفضل** (٢٨ ديسمبر ٢٠٢٦، مراجعة مستقلة: ١٠٧ سطر يتيم في ١٨
+   * فاتورة محذوفة، بـ٤٧٬٦٥٥٫٢٧ في تقارير البنود). الحذف كان بيشيل الفاتورة من القوايم وصفّها
+   * (`invoice:<id>`) وما بيلمسش `invoice_items` — فالسطور تفضل بلا فاتورة وتتحسب في الأكثر مبيعًا
+   * والتكلفة والربح. دلوقتي بنودها بتتشال في نفس العملية.
+   */
+  const itemsEntry = snap["invoice_items"];
+  if (itemsEntry && Array.isArray(itemsEntry.data)) {
+    const before = itemsEntry.data as Array<{ invoice_id?: string | null }>;
+    const kept = before.filter((row) => String(row?.invoice_id ?? "") !== invoiceId);
+    if (kept.length !== before.length) {
+      snap["invoice_items"] = { ...itemsEntry, data: kept };
+      touched.push("invoice_items");
+    }
+  }
   delete (snap as Record<string, unknown>)[`invoice:${invoiceId}`];
-  await writeEntries(userId, snap, touched, [`invoice:${invoiceId}`]);
+  // حذف صف صريح: المسار الوحيد اللي مسموح له يقلّل قايمة فواتير.
+  await writeEntries(userId, snap, touched, [`invoice:${invoiceId}`], { allowShrink: true });
 }
 
 /**
@@ -1705,9 +2184,20 @@ export async function readSavedListLoose<T>(key: OfflineKey): Promise<T[] | unde
 }
 
 export async function readSavedList<T>(key: OfflineKey): Promise<T[] | undefined> {
+  /**
+   * **مين بيقرا القايمة دي وكام صف** (٢٨ ديسمبر ٢٠٢٦، سؤال الذاكرة): البوابة شافت ٥٤٬٢٨٧ صف
+   * `invoice_items` في الرام، والهيدريشن ما بيقراش `invoice_items` أصلاً (`LAZY_AT_START`). يعني
+   * فيه قارئ تاني بيسحب الميرور كله. السطر ده بيقول اسم القايمة وعدد صفوفها ومين نادى — من غير
+   * `?trace=open` مفيش أي شغل (traceNow بترجع ٠ وtraceSince بتخرج فورًا).
+   */
+  const tRead = traceNow();
   try {
     const entry = await readEntryNamed<T>(key);
     if (!entry || !Array.isArray(entry.data)) return undefined;
+    if (tRead) {
+      const frame = (new Error().stack ?? "").split("\n").slice(2, 4).join(" ← ").replace(/https?:\/\/[^ )]+\//g, "");
+      traceSince(`read:list:${key}`, tRead, `${(entry.data as unknown[]).length} صف · ${frame}`);
+    }
     return entry.data as T[];
   } catch {
     return undefined;
@@ -2558,7 +3048,21 @@ async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> 
             ? slimInvoices(q.state.data as Invoice[])
             : q.state.data;
         const savedAt = served ?? (q.state.dataUpdatedAt || Date.now());
-        const previous = snap[name];
+        /**
+         * **الاتحاد بيقيس على اللي على الجهاز، مش على اللي في الرام** (٢٨ ديسمبر ٢٠٢٦، بوابة
+         * المراجعة: بعد فتح كشف الحساب، `invoices` بقت ٥٠٠ ثم ٥٠٠ بعد إعادة التشغيل).
+         *
+         * `snap` هو نسخة الرام، وبتتحمّل جزئيًا عند البدء (hydration خفيف). فلو الاسم مش موجود فيه،
+         * `previous` بيبقى `undefined` والاتحاد **بيتخطّى** — والكتابة بتحط القايمة الجديدة زي ما هي،
+         * حتى لو على الجهاز ألف صف. دلوقتي: لو مش في الرام، بنقراه من المخزن.
+         */
+        let previous = snap[name];
+        if (previous === undefined) {
+          const stored = await readSavedEntryNamed<unknown>(userId, name).catch(() => undefined);
+          if (stored && Array.isArray(stored.data)) {
+            previous = { data: stored.data, savedAt: stored.savedAt } as OfflineEntry;
+          }
+        }
         /**
          * **السند اللي على الجهاز ما بيتشالش بقايمة ناقصة** (٢٦ ديسمبر ٢٠٢٦، مينا: «بحفظ السند
          * ويقول اتحفظ، وأرجع ألاقيه مش موجود»).

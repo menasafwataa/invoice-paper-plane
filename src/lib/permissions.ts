@@ -15,6 +15,16 @@
  */
 
 /**
+ * **الاستيراد اللي كان ناقص** (٢٨ ديسمبر ٢٠٢٦، خط الـconsole من البوابة:
+ * `ReferenceError: devicePermissionDefault is not defined`). `permissionDefault` هنا بقت بتفوّض
+ * للقاعدة اللي في `permissions-device.ts` (٢٥ ديسمبر) — والاستيراد ما اتكتبش، فالدالة كانت بتتنادى
+ * وهي مش موجودة، وشاشة الصلاحيات كلها تموت بـ«تعذر تحميل الصفحة» قبل ما ترسم أي حاجة.
+ *
+ * الاسم هنا مش `permissionDefault` عشان ما يتعارضش مع الدالة المصدَّرة من الملف ده.
+ */
+import { permissionDefault as permissionDefaultOnDevice } from "./permissions-device";
+
+/**
  * **أربعة أدوار** (٢٥ ديسمبر ٢٠٢٦، قرار مينا): مالك · مدير · مشرف · مندوب.
  * «المشرف» كان في الكلام بس — صفر ذكر في الكود، والشاشة كانت بتعمل عمودين.
  */
@@ -147,7 +157,7 @@ export function permissionDefault(role: Role, key: PermissionKey): boolean {
    * وتنسى التانية، فالشاشة تقول حاجة والقفل يقول حاجة. القاعدة بقت في `permissions-device.ts` بس،
    * والدالة دي بتفوّض لها.
    */
-  return devicePermissionDefault(role, key);
+  return permissionDefaultOnDevice(role, key);
 }
 
 /** خريطة كاملة (٢٠ مفتاح) بقيمة واحدة لكل مفتاح — اللي الشاشة بتشتغل عليه. */

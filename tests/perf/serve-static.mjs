@@ -27,6 +27,11 @@ const TYPES = {
 };
 
 const shell = await readFile(join(ROOT, "_shell.html"), "utf8").catch(() => null);
+// عزل للمتصفح (اختياري): يخلي performance.measureUserAgentSpecificMemory متاح
+const ISOLATE = process.env.GATE_ISOLATE === "1";
+const ISOLATION_HEADERS = ISOLATE
+  ? { "cross-origin-opener-policy": "same-origin", "cross-origin-embedder-policy": "require-corp" }
+  : {};
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${PORT}`);
@@ -36,7 +41,7 @@ const server = createServer(async (req, res) => {
     const info = await stat(file);
     if (info.isFile()) {
       const body = await readFile(file);
-      res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream" });
+      res.writeHead(200, { "content-type": TYPES[extname(file)] ?? "application/octet-stream", ...ISOLATION_HEADERS });
       return res.end(body);
     }
   } catch {
@@ -46,7 +51,7 @@ const server = createServer(async (req, res) => {
     res.writeHead(500, { "content-type": "text/plain" });
     return res.end("no _shell.html — ابنِ بـ APK_BUILD=1");
   }
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...ISOLATION_HEADERS });
   res.end(shell);
 });
 

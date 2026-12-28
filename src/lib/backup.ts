@@ -389,7 +389,13 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
    * تاني (فاضي)، فالنسخة كانت بتطلع فيها `branches` بس — ١ سجل — والعملاء والأصناف والفواتير صفر،
    * والشاشة تطمّن المستخدم وهو مش متأمّن. الشاشات بتقرا بمفتاح المستخدم، والنسخة تقرا بنفسه.
    */
-  const uid = (await lastUserId()) ?? undefined;
+  /**
+   * **المستخدم الحالي قبل «آخر مستخدم»** (٢٧ ديسمبر ٢٠٢٦، قياس البوابة: `app_settings` بيطلع
+   * `store_name: ""` و`user_id: ""` في البناء القديم والجديد). `lastUserId()` ممكن يكون حساب
+   * تاني على نفس الجهاز (أو فاضي)، والصفوف محفوظة بمفتاح `storedUserId()` — فالإعدادات كانت
+   * بتتقرا من نطاق فاضي واسم المحل يطلع مش مسجّل. الترتيب: المستخدم الحالي، وبعده آخر مستخدم.
+   */
+  const uid = storedUserId() ?? (await lastUserId()) ?? undefined;
   /**
    * **السندات من نفس مصدر الشاشات** (٢٥ ديسمبر ٢٠٢٦): المراجع صدّر نسخة على جهاز نضيف
    * فيها سند صرف ١٠٠، فطلع في الملف **صفين كل واحد `{"id":"..."}` وبس** — بلا مبلغ ولا طرف ولا تاريخ.
@@ -1356,15 +1362,33 @@ export async function fillInvoiceItemsMirror(
      * جوّه صف الفاتورة (`invoice:<id>`). فالميرور كان بيتقري فاضي والتصدير يطلع من غير بنود.
      * بنجمّعها من الصفوف، وبنكتبها في `invoice_items` كمان عشان أي قارئ قديم يلاقيها.
      */
+    /**
+     * **المرآة ما تنقصش أبدًا** (٢٨ ديسمبر ٢٠٢٦، P0: بنود فواتير مينا نزلت من ٥٤٬٢٩٨ لـ٥١٠ سطر).
+     *
+     * الكود كان بيبني البنود من صفوف المستندات (`invoice:<id>`) **ويكتبها فوق المرآة كلها**. وصف
+     * المستند بيتكتب مع الحفظ أو التعديل بس، فالفواتير المستوردة القديمة مالهاش صف مستند ⇒ أول
+     * تصدير في الوضع المحلي استبدل ٥٤٬٢٩٨ سطر بالـ٥١٠ اللي على الصفوف. (الحد الفاصل ١٣/١٢ كان
+     * بالحرف بداية اللي ليه صف مستند.)
+     *
+     * القاعدة دلوقتي: **تزوّد الناقص بس، ومتمسحش صف موجود**. صف مستند بلا بنود ما بيمسحش صفوف
+     * المرآة، والمرآة الأكبر بتفضل زي ما هي.
+     */
     const fromDocs = await invoiceItemsFromDocuments(uid).catch(() => []);
-    if (fromDocs.length > 0) {
+    const existing = await readOfflineEntry<unknown[]>("invoice_items", uid).catch(() => undefined);
+    const base = Array.isArray(existing) ? existing : [];
+    const have = new Set(base.map((row) => String((row as { id?: unknown })?.id ?? "")).filter(Boolean));
+    const added = fromDocs.filter((row) => {
+      const id = String((row as { id?: unknown })?.id ?? "");
+      return id && !have.has(id);
+    });
+    if (added.length > 0) {
       await writeOfflineEntryOnly(uid, "invoice_items", {
-        data: fromDocs,
+        data: [...base, ...added],
         savedAt: Date.now(),
         queryKey: ["invoice_items"],
       } as never).catch(() => undefined);
     }
-    const n = fromDocs.length;
+    const n = base.length + added.length;
     onProgress?.(n, n);
     return { rows: n, expected: n };
   }
@@ -1730,6 +1754,47 @@ export async function deviceBackupFile(
    */
   let done = 0;
   let linesRows = 0;
+  let paymentsRows = 0;
+  /**
+   * **`paymentsExpected` في نطاق الدالة الخارجي** (٢٨ ديسمبر ٢٠٢٦، تصدير فاشل على `2ba7372a`:
+   * `ReferenceError: paymentsExpected is not defined` في `assets/backup-*.js`).
+   *
+   * كنت حاططه جوه الـcallback اللي بيكتب `_meta` (`streamBackupFile(async (write) => …)`) وهو
+   * مستخدم **بره** في حساب `complete` — فالمصغّر سمّى اللي جوه وأسقط اللي بره، والتصدير رجع يقع.
+   * **الحساب دلوقتي قبل الـcallback خالص**، فالنطاقين بيشوفوه. الدرس: `transpileModule` ما بيكشفش
+   * الأسماء الغلط — الفحص الصح `ts.createProgram` بالأنواع.
+   */
+  let paymentsExpected = 0;
+  let paymentsExpectedSource = "none";
+  try {
+    const uid = (await lastUserId()) ?? "";
+    if (uid) paymentsExpected = Number(localStorage.getItem(`db-payments-count:v1:${uid}`)) || 0;
+    if (paymentsExpected > 0) paymentsExpectedSource = "db-count";
+  } catch {
+    paymentsExpected = 0;
+  }
+  /**
+   * **العدّاد ما يبقاش صفر على جهاز نضيف** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة: `payments_expected: 0`
+   * ⇒ `payments_complete: true` من غير أي فحص). لو علامة القاعدة مش موجودة، بنعدّ اللي في المخزن
+   * نفسه — رقم حقيقي بمصدره، مش صفر بلا معنى.
+   */
+  if (paymentsExpected === 0) {
+    const stored = await readOfflineEntry<unknown[]>("payments").catch(() => undefined);
+    if (Array.isArray(stored) && stored.length > 0) {
+      paymentsExpected = stored.length;
+      paymentsExpectedSource = "device";
+    }
+  }
+  /**
+   * **البنود: المتوقع = اللي في المخزن، مش اللي اتكتب** (٢٨ ديسمبر ٢٠٢٦): الملف طلع بـ٤٥٠ سطر
+   * والمخزن فيه ٥٥٠ — الفرق ١٠٠ سطر لفاتورة محذوفة، والملف قال `complete: true`. العدد اللي
+   * بيثبت الكمال هو اللي في المخزن، واللي في الملف بيتقال جنبه.
+   */
+  let linesStored = linesRows;
+  {
+    const storedLines = await readOfflineEntry<unknown[]>("invoice_items").catch(() => undefined);
+    if (Array.isArray(storedLines) && storedLines.length > linesStored) linesStored = storedLines.length;
+  }
   let pendingUnread = false;
   const rowCounts: Record<string, number> = {};
   const blob = await streamBackupFile(async (write) => {
@@ -1748,6 +1813,7 @@ export async function deviceBackupFile(
         await write(t, rows);
         rowCounts[t] = count;
         if (t === "invoice_items") linesRows = count;
+        if (t === "payments") paymentsRows = count;
       } else if (DEVICE_COPIES[t] || t === "invoice_items" || t === "first_open") {
         /**
          * **الجدول الفاضي بيتكتب فاضي** (٢٧ ديسمبر ٢٠٢٦): نفس قاعدة `buildDeviceBackup` — الغياب
@@ -1805,7 +1871,8 @@ export async function deviceBackupFile(
       complete:
         missing.length === 0 &&
         !pendingUnread &&
-        (itemsExpected === 0 || linesRows >= itemsExpected),
+        linesRows >= (itemsExpected > 0 ? itemsExpected : linesStored) &&
+        (paymentsExpected === 0 || paymentsRows >= paymentsExpected),
       // عدد صفوف كل جدول جوه الملف: اللي يفتح النسخة يشوفه بعينه.
       rows_per_table: rowCounts,
       // البنود: كام متوقع وكام اللي في الملف — الفرق هو اللي يخلي النسخة «ناقصة».
@@ -1814,9 +1881,21 @@ export async function deviceBackupFile(
        * فيه كام من كام». لما عدد السيرفر مش معروف، بنكتب اللي على الجهاز ونقول مصدره في
        * `items_expected_source` — رقم صادق بمصدره أحسن من `null` بلا معنى.
        */
-      items_expected: itemsExpected || linesRows,
+      items_expected: itemsExpected || linesStored,
+      items_in_store: linesStored,
       items_expected_source: itemsExpected ? "server" : "device",
+      /**
+       * **التوقع من الجهاز مش إثبات كمال** (٢٨ ديسمبر ٢٠٢٦): لما عدد السيرفر مش معروف، الرقم ده هو
+       * اللي على الجهاز نفسه — فجهاز ناقص يقول «٤٥٠ من ٤٥٠». العلامة دي بتقول للقارئ إن الرقم
+       * متوقع من الجهاز **وغير متحقق**، مش وعد بكمال الملف.
+       */
+      items_expected_verified: itemsExpected > 0,
       items_in_file: linesRows,
+      // السندات: كام متوقع (من عدّاد القاعدة) وكام اللي في الملف.
+      payments_expected: paymentsExpected,
+      payments_expected_source: paymentsExpectedSource,
+      payments_in_file: paymentsRows,
+      payments_complete: paymentsExpected === 0 || paymentsRows >= paymentsExpected,
       // علامة صريحة في الملف نفسه: أي حد يفتحه يعرف إن المستندات اللي لسه ما اتبعتتش مش جواه.
       ...(pendingUnread ? { pending_unread: true } : {}),
       source: "device",
@@ -1832,7 +1911,17 @@ export async function deviceBackupFile(
    * يكمّل منه الجداول، فشرط «كل جداول السيرفر نازلة» عمره ما هيتحقق، والنسخة كانت بتترفض تمامًا
    * وصفر نسخ احتياطية على جهاز فيه شغل عمره شهور. النسخة المحلية كاملة لما تتاخد من الجهاز.
    */
-  const complete = missing.length === 0 && !pendingUnread && (itemsExpected === 0 || linesRows >= itemsExpected);
+  /**
+   * **«كاملة» بالسندات كمان** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة: ملف `complete: true` وفيه ٩ سندات
+   * والسندات كانت ٣,٩٢٣). العدّاد الحقيقي المتاح على الجهاز هو اللي القاعدة سجّلته لآخر كتابة كاملة
+   * (`db-payments-count:v1:<uid>`). لو الملف فيه أقل منه، الملف **ناقص**، وما يقولش «كاملة».
+   */
+  const paymentsWhole = paymentsExpected === 0 || paymentsRows >= paymentsExpected;
+  const complete =
+    missing.length === 0 &&
+    !pendingUnread &&
+    linesRows >= (itemsExpected > 0 ? itemsExpected : linesStored) &&
+    paymentsWhole;
   const file = new File([blob as unknown as BlobPart], backupName(new Date(), !complete), {
     type: "application/gzip",
   });

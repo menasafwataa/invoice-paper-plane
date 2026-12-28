@@ -6,9 +6,10 @@ import { Bell, ChevronLeft, Lock, MessageCircle, MessageCircleOff, Sparkles } fr
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { toast } from "sonner";
 import { invoicesQuery, partiesQuery, paymentsQuery, settingsQuery } from "@/lib/data";
-import { agingBuckets, type Aging } from "@/lib/accounting";
+import { agingBuckets, displayedBalance, type Aging } from "@/lib/accounting";
+import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { Money } from "@/components/app/Money";
-import { currencyOf, moneyWithCurrency } from "@/lib/format";
+import { currencyOf, moneyWithCurrency, round2 } from "@/lib/format";
 import { openWhatsapp } from "@/lib/share";
 import { cairoDay } from "@/lib/cairo-time";
 import type { Invoice, Party, Payment } from "@/lib/types";
@@ -17,7 +18,7 @@ import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded } from "@/lib/offline-status";
 import { Button } from "@/components/ui/button";
 import { featureUnlocked } from "@/lib/license";
-import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import { applyQueuedInvoiceWrites, applyQueuedPaymentWrites, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { markReminded, readPrefs, savePrefs, todayReminders, type ReminderRow } from "@/lib/reminders";
 import { consumeReminderOpen, pushReminderCount, requestNotificationPermission, syncDailyReminder } from "@/lib/reminder-notify";
 import { t } from "@/lib/i18n";
@@ -89,6 +90,17 @@ function RemindersLoaded() {
   const invoicesMissing = useNotLoaded("invoices");
   const paymentsMissing = useNotLoaded("payments");
   const listsMissing = customersMissing || invoicesMissing || paymentsMissing;
+  /**
+   * **المبلغ في الرسالة = رصيد العميل بالحرف** (٢٨ ديسمبر ٢٠٢٦).
+   *
+   * `agingBuckets().owed` بيحسب المستحق من المستندات لوحدها (سند القبض بيتحسب بإشارة تانية، والمستند
+   * المكرر بيتحسب مرتين)، فالتذكير كان بيطلب من العميل مبلغ غير اللي في كشفه — رسالة بتخرج بره
+   * البرنامج. التحصيلات اتصلحت في vc268 بإنها تاخد الرصيد، والتذكير فضل على القديم.
+   * الرصيد هنا من نفس دالة الشاشات (`displayedBalance` على خريطة الجهاز)؛ و`agingBuckets` فضلت
+   * بتحدد **أيام التأخير** بس، لأن الرصيد مالوش عمر.
+   */
+  const balView = usePartyBalanceMapDeviceFirst();
+  const pendingOpenings = useMemo(() => pendingOpeningsNow(), []);
   const rows = useMemo(() => {
     const invByParty = new Map<string, Invoice[]>();
     for (const inv of invoices) {
@@ -109,11 +121,16 @@ function RemindersLoaded() {
       // **العميل الموقوف ما بيتبعتلوش مطالبة بفلوس**: كان بيتزار وبيتبعتله تذكير زي أي حد (١٨ ديسمبر ٢٠٢٦).
       if ((p as { active?: boolean | null }).active === false) continue;
       const aging: Aging = agingBuckets(p.id, p.opening_balance, invByParty.get(p.id) ?? [], payByParty.get(p.id) ?? [], "customer");
-      if (aging.owed <= 0) continue;
-      out.push({ id: p.id, name: p.name, phone: p.phone ?? null, owed: aging.owed, daysLate: aging.oldestDays });
+      // الرصيد هو المبلغ المطلوب. الخريطة لسه ما اتحسبتش ⇒ المستحق من المستندات (زي الأول) بدل صفر.
+      const balance = balView
+        ? round2(displayedBalance(balView, "customer", p.id, p.opening_balance, pendingOpenings.get(p.id)))
+        : aging.owed;
+      const owed = round2(Math.max(balance, 0));
+      if (owed <= 0.004) continue;
+      out.push({ id: p.id, name: p.name, phone: p.phone ?? null, owed, daysLate: aging.oldestDays });
     }
     return out;
-  }, [customers, invoices, payments]);
+  }, [customers, invoices, payments, balView, pendingOpenings]);
   const list = useMemo(() => todayReminders(rows), [rows]);
   const [prefs, setPrefs] = useState(readPrefs);
   // **٥٠ صف في أول رسم والباقي مع السحب** (٢١ ديسمبر ٢٠٢٦): القايمة كانت بترسم كل العملاء مرة واحدة.

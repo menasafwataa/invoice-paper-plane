@@ -13,7 +13,7 @@ import { numberTail } from "./invoice-order";
 import { cairoDay } from "./cairo-time";
 import { readOfflineEntry } from "./offline-cache";
 import { readPaymentSync, voucherRowsNotInList } from "./local-payments";
-import { applySavedStock, readDeviceQueue } from "./stock-onhand";
+import { readDeviceQueue } from "./stock-onhand";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { beforeCutover, stockCutoverAt } from "./stock-cutover";
 import { isLocalOnly, mayPush } from "./local-only";
@@ -125,7 +125,13 @@ export function pendingAsInvoices(queue: QueuedInvoice[]): PendingInvoice[] {
     // ١٠٠٠، والورق يختلف عن اللي السيرفر هيحفظه (عيب ١١ من مراجعة الحساب المكرر). أثر الرصيد جاي
     // من السند نفسه (شوف `pendingExtraPayments`)، والمدفوع على الفاتورة هو مدفوعها.
     // نفس قاعدة `invoiceFromQueued`: المدفوع اللي في الطابور هو المدفوع، مش الإجمالي (٢٨٦).
-    paid_amount: Math.max(Number(q.invoice.paid_amount) || 0, 0),
+    /**
+     * **المدفوع السالب ما يتقصّش لصفر** (٢٨ ديسمبر ٢٠٢٦، مراجعة مستقلة): `Math.max(...||0, 0)` كان
+     * بيرجّع ٠ لأي فاتورة مدفوعة بقيمة سالبة، فيبقى نفس المستند برقمين — «مدفوع ٠» وهو في الطابور،
+     * والقيمة الحقيقية بعد ما يتنفّذ. تلات فواتير على جهاز مينا سالبة فعلًا (ق-09891 −180 ·
+     * ق-07674 −4,352 · ق-03789 −3,455)، فالحالة مش نظرية.
+     */
+    paid_amount: Number.isFinite(Number(q.invoice.paid_amount)) ? Number(q.invoice.paid_amount) : 0,
     // **العلامة لازم تعدّي مع الصف**: من غيرها `paidOnInvoice` بتشوفها فاضية على صف الطابور
     // وترجع للقاعدة القديمة (نقدي = مدفوع بالكامل)، فكشف الحساب يقول «مدفوع ١٠٠٠» على فاتورة
     // مدفوعة صفر — والشاشة (اللي بتقرا `paid_amount` خام) تقول «مدفوع ٠».
@@ -263,13 +269,25 @@ export function applyQueuedInvoiceWrites(server: Invoice[], queue: QueuedInvoice
 
 /** Vouchers with the queued edits applied and the queued deletes taken out. */
 export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[]): Payment[] {
-  const patches = new Map<string, Partial<Payment>>();
+  const patches = new Map<string, Partial<Payment> & { at?: number }>();
   const deleted = new Set<string>();
   for (const w of writes) {
     // A half-written entry is not a voucher: it is skipped here instead of becoming a row the
     // statement then has to draw with no party, no amount and no id.
     if (!w || !w.args) continue;
-    if (w.op === "payment_update" && w.args.id) patches.set(w.args.id, w.args.patch as Partial<Payment>);
+    /**
+     * **التعديل الأقدم من الصف ما بيكسبش** (٢٨ ديسمبر ٢٠٢٦، بوابة `c49a227e`: كشف عليان ١٢٣٬٣٧٨٫٠٠
+     * والسند في القاعدة ٢٬٩٣٧٫٢٧، وتعديل في الطابور بـ٤٬٠٢١٫٦٣ — الفرق ١٬٠٨٤٫٣٦).
+     *
+     * الكشف والورق بيبنوا السندات من هنا (`applyQueuedPaymentWrites`)، مش من `read-all` — فإصلاح
+     * `read-all` وحده ما وصّلش لهم. القاعدة واحدة في كل المسارات: التعديل بيتطبّق لو هو أحدث من
+     * الصف المخزّن؛ لو الصف اتكتب بعده (استعادة، مزامنة، تعديل تاني) فالتعديل بقى تاريخ.
+     */
+    if (w.op === "payment_update" && w.args.id) {
+      const at = Number(w.createdAt) || 0;
+      const seen = patches.get(w.args.id);
+      if (!seen || at >= (Number(seen.at) || 0)) patches.set(w.args.id, { patch: w.args.patch as Partial<Payment>, at } as never);
+    }
     else if (w.op === "payment_delete" && w.args.id) deleted.add(w.args.id);
   }
   // شيك اتحصّل أوفلاين واترجّع/اتمسح أوفلاين: التحصيل بيتشال معاه.
@@ -290,7 +308,22 @@ export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[
     if (cheque.payment_id) cancelledCollections.add(cheque.payment_id);
   }
   cancelledCollections.delete("");
-  const withPatch = (p: Payment) => (patches.has(p.id) ? { ...p, ...patches.get(p.id) } : p);
+  const rowStamp = (row: Payment): number => {
+    const raw = (row as { updated_at?: string | null; created_at?: string | null }).updated_at ?? (row as { created_at?: string | null }).created_at;
+    const at = raw ? Date.parse(raw) : NaN;
+    return Number.isFinite(at) ? at : 0;
+  };
+  /**
+   * التعديل بيتطبّق لو هو أحدث من الصف. الصف اللي اتكتب بعد التعديل (استعادة، مزامنة) بيكسب،
+   * والتعديل الجديد اللي لسه ما اتنفذش بيتطبّق زي ما هو.
+   */
+  const withPatch = (p: Payment) => {
+    const hit = patches.get(p.id);
+    if (!hit) return p;
+    const { at, ...patch } = hit;
+    if (Number(at) > 0 && rowStamp(p) > Number(at)) return p;
+    return { ...p, ...patch };
+  };
   const created = pendingAsPayments(writes)
     .filter((p) => !deleted.has(p.id) && !cancelledCollections.has(p.id))
     .map(withPatch);
@@ -534,8 +567,15 @@ export function applyPendingStock(
   appliedDocIds?: Set<string>,
 ): Product[] {
   const reversals = queuedDeleteMovements(writes, appliedDocIds);
+  /**
+   * **المستند المعلّم «اتطبّق على الرصيد» ما بيتعدّش تاني** (٢٨ ديسمبر ٢٠٢٦، قرار مينا: «الصح رقم
+   * المخزون»). `markQueuedStockApplied` بيعلّم الفاتورة في الطابور بعد ما الحفظ يكتب `products.qty`،
+   * وكانت بتتحسب هنا كمان — فالصنف ١٢٤ يطلع ١٬٩٥٤. نفس قاعدة `invoiceDeltas`.
+   */
   const movements = [
-    ...pending.flatMap((inv) => invoiceStockMovements(inv, inv.invoice_items ?? [])),
+    ...pending
+      .filter((inv) => (inv.invoice as { stock_applied?: boolean } | null | undefined)?.stock_applied !== true)
+      .flatMap((inv) => invoiceStockMovements(inv.invoice, inv.invoice_items ?? [])),
     ...reversals,
   ];
   // تعديل فاتورة محفوظة: الفرق بس (القديم مقابل الجديد). الفاتورة الأصلية متضمّنة في `products.qty`
@@ -662,8 +702,13 @@ export function useInvoicesWithPending(): Invoice[] {
  * محتاجة تحبس: هي بتعرض لقطة محفوظة، ولو مفيش لقطة تعرض صفر مدة أجزاء من الثانية. الشاشات التانية
  * بتفضل على النسخة المعلّقة زي ما هي.
  */
-export function useInvoicesWithPendingLoose(): Invoice[] {
-  const { data } = useQuery({ ...invoicesQuery(), placeholderData: EMPTY_INVOICES });
+export function useInvoicesWithPendingLoose(opts: { enabled?: boolean } = {}): Invoice[] {
+  /**
+   * **القايمة كلها مش بتحمّل لما القاعدة تكفي** (٢٧ ديسمبر ٢٠٢٦): الرئيسية كانت بتقرا كل الفواتير
+   * في الرام عشان تطلع بيع اليوم/الشهر والعدّاد — ~٦ كيلو لكل فاتورة، والقايمة بتفضل محجوزة.
+   * الشاشة اللي بقت تاخد الأرقام من القاعدة بتمرّر `enabled: false`، والقايمة تفضل للاحتياطي.
+   */
+  const { data } = useQuery({ ...invoicesQuery(), placeholderData: EMPTY_INVOICES, enabled: opts.enabled !== false });
   const queue = usePendingQueue();
   const writes = usePendingWrites();
   return useMemo(() => applyQueuedInvoiceWrites(data ?? EMPTY_INVOICES, queue, writes), [data, queue, writes]);
@@ -943,7 +988,16 @@ export function useVisitsWithPending(): Visit[] {
 export function useStockMovementsWithPending(productId: string): StockLog[] {
   const { data } = useQuery({ ...stockMovementsQuery(productId), enabled: !!productId });
   const writes = usePendingWrites();
-  return useMemo(() => applyQueuedStockMovements(data ?? [], writes), [data, writes]);
+  /**
+   * **السجل بتاع الصنف بس** (٢٨ ديسمبر ٢٠٢٦، قياس على جهاز مينا: الصنف الواحد عنده صف سجل واحد في
+   * القاعدة، والشاشة بتبني ٧٦١ صف — ٧٠٤ (كل سجل المخزن) + ٥٧ (الطابور)). السلسلة كانت بتتغذّى على
+   * سجل المخزن كله، فما تقفلش على رصيد الصنف و«الرصيد بعد» يطلع ٠ في كل سطر.
+   * الفلتر هنا على المصدرين: صفوف القاعدة وصفوف الطابور.
+   */
+  return useMemo(() => {
+    const mine = (r: StockLog) => String((r as { product_id?: string | null }).product_id ?? "") === String(productId);
+    return dedupeStockLog(applyQueuedStockMovements((data ?? []).filter(mine), writes).filter(mine));
+  }, [data, writes, productId]);
 }
 
 export function usePendingExpenses(): Expense[] {
@@ -1039,6 +1093,47 @@ function pendingAsStockMovementsOf(writes: QueuedWrite[]): StockLog[] {
 /** One item's log: the lines the server has, plus the ones still on the device, newest first. */
 export function applyQueuedStockMovements(server: StockLog[], writes: QueuedWrite[]): StockLog[] {
   return [...pendingAsStockMovements(writes), ...server].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+}
+
+/**
+ * **السطر الواحد بيتعرض مرة واحدة** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة على 565b173b: «جرد ١١١ ← ١٠٠» و«جرد
+ * ١٠٠ ← ١٢٤» كل واحد ظاهر مرتين، والصنف عنده صف واحد في `stock_movements`).
+ *
+ * الصفوف بتيجي من مكانين مختلفين: صف القاعدة (اللي بيتسجل بـ`qty_before/qty_after` فاضيين) وصف
+ * الطابور (اللي فيه «قبل/بعد» محسوبين على الجهاز). نفس الجردة بتبقى في الاتنين، وبتتعرض مرتين
+ * وبتتحسب مرتين في السلسلة، فما تقفلش على الرصيد المخزّن.
+ *
+ * الترتيب: الأولوية لصف الطابور (اللي فيه الرقمين)، والصف اللي بلا «قبل/بعد» بيتشال لو فيه صف تاني
+ * لنفس الصنف في نفس الدقيقة تقريبًا — لأنه نفس الحركة من غير أرقام.
+ */
+export function dedupeStockLog(rows: StockLog[]): StockLog[] {
+  const at = (r: StockLog) => new Date(String(r.created_at ?? 0)).getTime();
+  const hasPair = (r: StockLog) => Number.isFinite(Number(r.qty_before)) && Number.isFinite(Number(r.qty_after));
+  const seenId = new Set<string>();
+  const seenPair = new Set<string>();
+  const out: StockLog[] = [];
+  for (const r of rows) {
+    const id = String((r as { id?: string; client_id?: string }).id ?? (r as { client_id?: string }).client_id ?? "");
+    if (id && seenId.has(id)) continue;
+    if (hasPair(r)) {
+      /**
+       * **مش بنفرّق بالنوع** (٢٨ ديسمبر ٢٠٢٦): نفس الجردة بتتكتب مرتين في الطابور — `stock_count`
+       * و`stock_movement` بنفس اللحظة وبنفس «قبل/بعد» (مقاس على ملفه: ١١١←١٠٠ و١٠٠←١٢٤ كل واحدة
+       * مرتين). النوع في المفتاح كان بيخلّي الاتنين يفضلوا.
+       */
+      const pair = `${Number(r.qty_before)}|${Number(r.qty_after)}|${Math.round(at(r) / 60000)}`;
+      if (seenPair.has(pair)) continue;
+      seenPair.add(pair);
+    }
+    if (id) seenId.add(id);
+    out.push(r);
+  }
+  // صف بلا «قبل/بعد» جنبه صف بنفس اللحظة تقريبًا: نفس الحركة، واللي فيه الأرقام هو اللي يفضل.
+  return out.filter((r) => {
+    if (hasPair(r)) return true;
+    const t = at(r);
+    return !out.some((o) => o !== r && hasPair(o) && String(o.kind) === String(r.kind) && Math.abs(at(o) - t) <= 120_000);
+  });
 }
 
 export function pendingAsWarehouses(writes: QueuedWrite[]): Warehouse[] {
@@ -1323,6 +1418,11 @@ export type PartyBalanceView = PartyBalances & {
   disagreements: BalanceDisagreement[];
   /** How many documents the device holds fewer than the server (0 when it is up to date). */
   missingDocs: number;
+  /**
+   * من فين الرقم: خريطة قاعدة الجهاز، ولا حساب المستندات (٢٨ ديسمبر ٢٠٢٦). الشاشات بتسجّله في
+   * `numbers-trace-v1` عشان «نفس المصدر» تبقى مقاسة مش موعود بيها.
+   */
+  source: "db" | "documents";
 };
 
 export interface PartyBalanceSources {
@@ -1439,6 +1539,27 @@ function beforeCutoverDocs(docs: Invoice[], cutover: number | null): Invoice[] {
   return docs.filter((inv) => beforeCutover(inv?.created_at, cutover));
 }
 
+/**
+ * **سجل مصدر رقم الكارت** (٢٨ ديسمبر ٢٠٢٦، الوالد: «ما تثقش في سجل مش مكتوب من نفس الدالة اللي
+ * بترسم الرقم»). `balance-source-v1` بيتكتب من `balancesOfParties` (مسار الكشف)، والكارت بيمشي على
+ * `partyBalanceMapOf` — مسارين. السجل ده بيتكتب من **نفس الدالة اللي بتبني خريطة الكارت**، فبقى
+ * يقول الحقيقة: الرقم جاي من القاعدة ولا من المستندات، وكام مفتاح ناقص.
+ */
+function noteBalanceMapSource(
+  input: PartyBalanceSources,
+  source: "db" | "documents",
+  counts: { dbKeys: number; partyKeys: number; uncovered: number },
+): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const uid = String((input as { userId?: string }).userId ?? storedUserId() ?? "");
+    if (!uid) return;
+    localStorage.setItem(`balance-map-v1:${uid}`, JSON.stringify({ at: Date.now(), source, ...counts }));
+  } catch {
+    /* عدّاد تشخيص، مش جزء من الحساب */
+  }
+}
+
 export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView {
   const { server, serverInvoices, serverPayments, customers, suppliers, counts, queue, writes } = input;
   /**
@@ -1447,7 +1568,32 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
    * الشرط `queue/writes` فاضي مقصود: صف الطابور لسه مش في القاعدة، فلازم يتغطى بالحساب العادي.
    */
   const db = input.dbBalances;
-  if (db && db.size > 0 && (queue?.length ?? 0) === 0 && (writes?.length ?? 0) === 0) {
+  /**
+   * **القاعدة ما تغطيش كل طرف ⇒ مش مصدر الرقم** (٢٨ ديسمبر ٢٠٢٦، الكارت بيقول ٥٠٠ والكشف ٢٬٣٦٠٫٠٢).
+   *
+   * الخريطة الجاية من القاعدة مفاتيحها `customer:<id>` مبنية **وقت بناء القاعدة**. لو صف الطرف
+   * اتغيّر معرّفه أو اندمج بعد كده (استرجاع/دمج أسماء)، مفتاح المستندات في القاعدة يفضل على المعرّف
+   * القديم، والكارت بيدوّر على `customer:<المعرّف اللي في القايمة>` فما يلاقيش صف ⇒ `displayedBalance`
+   * بيرجّع **الافتتاحي بس**. وده بالحرف اللي شفناه: محمود فؤاد ٥٠٠ (افتتاحي) · احمد فريد ٠ · شنودة
+   * ادور ٠ — كلهم افتتاحي بلا مستندات.
+   *
+   * الشرط: كل صف طرف في القايمة لازم يكون له مفتاح في خريطة القاعدة. أي طرف ناقص ⇒ القاعدة مش
+   * كاملة للحظة دي، والحساب من المستندات (نفس دالة الكشف) لحد ما تُبنى تاني.
+   */
+  const partyKeys = (input.customers ?? []).length + (input.suppliers ?? []).length;
+  const uncovered = db
+    ? [...(input.customers ?? []), ...(input.suppliers ?? [])].filter((p) => {
+        const id = String((p as { id?: string }).id ?? "");
+        if (!id) return false;
+        return !db.has(`customer:${id}`) && !db.has(`supplier:${id}`);
+      }).length
+    : 0;
+  noteBalanceMapSource(input, db && db.size > 0 ? (uncovered === 0 ? "db" : "documents") : "documents", {
+    dbKeys: db?.size ?? 0,
+    partyKeys,
+    uncovered,
+  });
+  if (db && db.size > 0 && uncovered === 0 && (queue?.length ?? 0) === 0 && (writes?.length ?? 0) === 0) {
     const map = new Map(db);
     const serverRows = normalizePartyBalancesRows(server);
     return {
@@ -1455,6 +1601,7 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
       withOpening: true,
       disagreements: balanceDisagreements(map, serverRows.rows),
       missingDocs: missingDocumentCount(counts, serverInvoices?.length ?? 0, serverPayments?.length ?? 0),
+      source: "db" as const,
     };
   }
 
@@ -1648,7 +1795,7 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
   }
   // The map carries the opening balance itself, so nothing may add it a second time.
-  return { map, withOpening: true, disagreements, missingDocs };
+  return { map, withOpening: true, disagreements, missingDocs, source: "documents" as const };
 }
 
 /**
@@ -1738,6 +1885,8 @@ export function usePartyBalanceMap(): PartyBalanceView {
  */
 export function usePartyBalanceMapLoose(): PartyBalanceView | null {
   const server = useQuery(partyBalancesQuery());
+  // زي ما كانت بالحرف: الشاشة دي بتستنى القايمة تيجي، فمينفعش تتقفل — وإلا `ready` تفضل false
+  // والخريطة تفضل null والأرقام تتحول لشرطات. التحويل للقاعدة في `usePartyBalanceMapDeviceFirst`.
   const serverInvoices = useQuery(invoicesQuery());
   const serverPayments = useQuery(paymentsQuery());
   const customers = useQuery(partiesQuery("customers"));
@@ -1785,22 +1934,37 @@ export function usePartyBalanceMapLoose(): PartyBalanceView | null {
  */
 export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
   const server = useQuery(partyBalancesQuery());
-  const serverInvoices = useQuery(invoicesQuery());
-  const serverPayments = useQuery(paymentsQuery());
+  /**
+   * **القاعدة بتغطي الأرصدة** (٢٧ ديسمبر ٢٠٢٦): لو رجّعت خريطة، مش محتاجين قايمة الفواتير في الرام
+   * خالص — الشاشة بتقرا الرقم من القاعدة. القراءة القديمة بتفضل شغالة كاحتياطي لما ترجع `null`.
+   *
+   * (التعريف ده كان اتحط بالغلط في `usePartyBalanceMapLoose` فوق، والرئيسية وقعت بـ
+   * `ReferenceError: fromDb is not defined` على نسخة البوابة — ٢٧ ديسمبر ٢٠٢٦.)
+   */
+  const dbBalances = useQuery(localDbBalancesQuery());
+  const fromDb = dbBalances.data ?? null;
+  /**
+   * **القوايم الكاملة ما تتحمّلش والقاعدة لسه بتحسب** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة ×8: الرئيسية
+   * **ما وصلتش للمحتوى في ٨ ثواني** على أول تحميل بارد، وذاكرتها ٦٨٫٣ ميجا).
+   *
+   * الشرط كان `enabled: !fromDb` — و`fromDb` بتبقى `null` **وهي لسه بتحسب**، يعني الشرط بيفتح
+   * التحميل في أسوأ لحظة: قبل ما القاعدة تجاوب. النتيجة: ١٠٬٨٣١ فاتورة + السندات بتتحمّل في الرام
+   * على أول شاشة يفتحها المستخدم، والقاعدة بعدها تجاوب والرقم ييجي منها — والقايمة تفضل ماسكة
+   * الذاكرة. نفس العيب اللي اتصلح في أرقام البيع (`localDbSalesQuery`) وفي `index.tsx`.
+   *
+   * القاعدة: التحميل **بس لما القاعدة ترد إنها مش قادرة** (`isSuccess && !data`) أو تفشل.
+   */
+  const dbAnswers = (dbBalances.isSuccess && !dbBalances.data) || dbBalances.isError;
+  const serverInvoices = useQuery({ ...invoicesQuery(), enabled: dbAnswers });
+  const serverPayments = useQuery({ ...paymentsQuery(), enabled: dbAnswers });
   /**
    * **مستندات الجهاز لما السيرفر ما يرجّعش حاجة** (٢٤ ديسمبر ٢٠٢٦، ٣١٤/٣٤١): الرصيد كان بيتحسب من
    * `invoicesQuery()` — وفي الوضع المحلي القايمة دي فاضية (السيرفر مش مصدر)، فالرصيد يطلع ٠ في
    * الرئيسية و«٣٠» في كشف الحساب. الجهاز هو المصدر: بنقرا مستنداته بنفس دالة `readAll` اللي شاشة
    * المنتجات بتستعملها.
    */
-  /**
-   * **القاعدة بتغطي الأرصدة** (٢٧ ديسمبر ٢٠٢٦): لو رجّعت خريطة، مش محتاجين قايمة الفواتير في الرام
-   * خالص — الشاشة بتقرا الرقم من القاعدة. القراءة القديمة بتفضل شغالة كاحتياطي لما ترجع `null`.
-   */
-  const dbBalances = useQuery(localDbBalancesQuery());
-  const fromDb = dbBalances.data ?? null;
-  const deviceInvoices = useReadAll<Invoice>("invoices", { enabled: !fromDb });
-  const devicePayments = useReadAll<Payment>("payments", { enabled: !fromDb });
+  const deviceInvoices = useReadAll<Invoice>("invoices", { enabled: dbAnswers });
+  const devicePayments = useReadAll<Payment>("payments", { enabled: dbAnswers });
   const customers = useQuery(partiesQuery("customers"));
   const suppliers = useQuery(partiesQuery("suppliers"));
   /**
@@ -2466,10 +2630,25 @@ export function useProductsWithPending(): Product[] {
           pendingCategoryMoves(writes),
         ),
         pendingSalePrices(writes),
-      ).map((p) => ({
-        ...p,
-        qty_recorded: everRecorded.has(String((p as { id?: string }).id ?? "")) ? true : invoicesKnown ? false : undefined,
-      })),
+      ).map((p) => {
+        /**
+         * **الكارت بيعرض الرصيد المخزّن** (٢٨ ديسمبر ٢٠٢٦، قرار مينا بعد قياس عشرة أصناف: «الصح رقم
+         * المخزون»). الرقم المحسوب من المستندات بيتحفظ في `qty_docs` عشان أي شاشة تقدر تقول إن
+         * الاتنين مختلفين — لكن اللي بيتعرض هو المخزّن، مش المجموع المتضخّم.
+         *
+         * مثال من القياس: الاصيل تشكيلة ٢ج — المخزّن ١٢٤، والمجموع ١٬٩٥٤ · كفتة بداية ٤٥ قصاد
+         * ٥٬٤٠٧ · كبدة بقري طبق ٨ قصاد −١٢.
+         */
+        const id = String((p as { id?: string }).id ?? "");
+        const stored = Number(data.find((row) => String(row.id) === id)?.qty);
+        const computed = Number((p as { qty?: number }).qty) || 0;
+        return {
+          ...p,
+          qty: Number.isFinite(stored) ? stored : computed,
+          qty_docs: Math.round(computed * 1000) / 1000,
+          qty_recorded: everRecorded.has(id) ? true : invoicesKnown ? false : undefined,
+        };
+      }),
     [data, pending, writes, queue, savedInvoices, queuedIds, countTimes, invoicesKnown],
   );
   return __out;

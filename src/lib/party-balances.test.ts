@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { balanceDisagreements, devicePartyBalances } from "./party-balances";
+import { statementRows } from "./accounting";
 
 const customer = (id: string, opening = 0) => ({ id, opening_balance: opening });
 const supplier = (id: string, opening = 0) => ({ id, opening_balance: opening });
@@ -78,5 +79,69 @@ describe("every party balance computed on the device", () => {
       { party_type: "customer", party_id: "b", balance: 0 },
     ]);
     expect(found.map((d) => d.partyId)).toEqual(["b", "a"]);
+  });
+
+  /**
+   * **الرقم المرجعي من كشف مينا نفسه** (٢٨ ديسمبر ٢٠٢٦): شنودة ادور.
+   *
+   * من الكشف (٣٥٨ سطر): فواتير ٢٩٩٬٢٩٠ · مدفوع مع الفواتير ١٣٥٬٨٠٠ · سندات قبض مستقلة ١٥١٬٠٥٧ ·
+   * مرتجعات ٢٠٠ ⇒ الرصيد **١٢٬٢٣٣**. والقايمة كانت بتطلع ١٦٣٬٢٩٠ = ٢٩٩٬٢٩٠ − ١٣٥٬٨٠٠ − ٢٠٠،
+   * يعني **سندات القبض المستقلة مش داخلة في حسابها**. التست ده بيقفل الرقم بالقرش على الدالة
+   * المشتركة، فأي مسار تاني بيسقط السندات بيفشل هنا.
+   */
+  it("سندات القبض المستقلة داخلة في الرصيد: شنودة ادور = ١٢٬٢٣٣", () => {
+    const device = devicePartyBalances({
+      customers: [customer("shnouda", 0)],
+      suppliers: [],
+      invoices: [
+        { party_id: "shnouda", invoice_type: "credit_sale", total: 299_290, paid_amount: 135_800 },
+        { party_id: "shnouda", invoice_type: "sale_return", total: 200, paid_amount: 0 } as never,
+      ],
+      payments: [{ party_id: "shnouda", party_type: "customer", direction: "in", amount: 151_057 }],
+    });
+    expect(device.get("customer:shnouda")).toBe(12_233);
+  });
+
+  /**
+   * **الشيك المحصَّل فلوس، واللي تحت التحصيل ورق** (٢٨ ديسمبر ٢٠٢٦).
+   *
+   * الشيك المحصَّل بيتحوّل سند قبض، فبيتحسب من باب السندات: ١٥١٬٠٥٧ + ٥٬٠٠٠ = ١٥٦٬٠٥٧ ⇒ **٧٬٢٣٣**.
+   * والشيك اللي لسه تحت التحصيل سطر ملاحظة بـ`debit: 0 · credit: 0` والرصيد ما بيتلمسش ⇒ **١٢٬٢٣٣**.
+   */
+  it("شيك محصَّل ٥٬٠٠٠ (بقى سند قبض) ⇒ ٧٬٢٣٣", () => {
+    const device = devicePartyBalances({
+      customers: [customer("shnouda", 0)],
+      suppliers: [],
+      invoices: [
+        { party_id: "shnouda", invoice_type: "credit_sale", total: 299_290, paid_amount: 135_800 },
+        { party_id: "shnouda", invoice_type: "sale_return", total: 200, paid_amount: 0 } as never,
+      ],
+      payments: [
+        { party_id: "shnouda", party_type: "customer", direction: "in", amount: 151_057 },
+        { party_id: "shnouda", party_type: "customer", direction: "in", amount: 5_000 },
+      ],
+    });
+    expect(device.get("customer:shnouda")).toBe(7_233);
+  });
+
+  it("شيك تحت التحصيل ما بيغيّرش الرصيد — سطر ملاحظة بصفر", () => {
+    const rows = statementRows(
+      "shnouda",
+      0,
+      [
+        { id: "i1", party_id: "shnouda", invoice_type: "credit_sale", total: 299_290, paid_amount: 135_800, created_at: "2026-12-01T00:00:00Z" },
+        { id: "i2", party_id: "shnouda", invoice_type: "sale_return", total: 200, paid_amount: 0, refund_cash: 0, created_at: "2026-12-02T00:00:00Z" },
+      ] as never,
+      [{ id: "p1", party_id: "shnouda", party_type: "customer", direction: "in", amount: 151_057, created_at: "2026-12-03T00:00:00Z" }] as never,
+      "customer",
+      [{ id: "c1", customer_id: "shnouda", status: "pending", amount: 5_000, cheque_number: "123", due_date: "2026-12-20" }] as never,
+    );
+    const note = rows.find((r) => (r as { info?: boolean }).info);
+    expect(note).toBeTruthy();
+    expect(note?.debit).toBe(0);
+    expect(note?.credit).toBe(0);
+    // آخر حركة حقيقية = الرصيد النهائي، والشيك ما حرّكش حاجة.
+    const lastReal = [...rows].reverse().find((r) => !(r as { info?: boolean }).info);
+    expect(lastReal?.balance).toBe(12_233);
   });
 });

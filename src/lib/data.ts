@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { saveErrorKind, saveErrorMessage } from "./save-errors";
 import { DOWNLOAD_CAP_BYTES, downloadBytesUsed, noteDownloadBytes, overDownloadCap } from "./download-stats";
 import { storedUserId } from "./auth-session";
+import { notePaymentDeleted } from "./db-write-through";
 import { permissionStateOnDevice } from "./permissions-api";
 import { computeRepScope, currentRepScope, filterRowsForRep, roleOnDevice, saveRoleOnDevice } from "./rep-scope";
 import { warmLogo } from "./share";
@@ -37,8 +38,9 @@ import {
   writeOfflineEntry,
   saveLinesFromQuery,
   withOfflineFallback,
-  writeLinesMirror, clearNotLoaded, lastUserId, LOCAL_READ_MS } from "./offline-cache";
+  writeLinesMirror, clearNotLoaded, lastUserId, LOCAL_READ_MS, stripInvoiceLines } from "./offline-cache";
 import { settingsEntryName } from "./offline-names";
+import { yieldToUi } from "./sync-scheduler";
 import { isOnline,
   InvoiceOfflineError,
   NEEDS_CONNECTION_PAGE,
@@ -52,7 +54,7 @@ import { isOnline,
 const MISSING_LINES = "بنود الفواتير لسه ما وصلتش للجهاز — افتح الفاتورة تاني.";
 import { balanceDisagreements, devicePartyBalances } from "./party-balances";
 import { balancesOfParties, notePartiesRows, readAll } from "./read-all";
-import { belowCostLines, lineTotalOf } from "./accounting";
+import { belowCostLines, countsAsDocument, lineTotalOf, salesBreakdown } from "./accounting";
 import type { PartyBalancesRows } from "./accounting";
 import { queueRevision, queuedUpdateFor, readQueue, type QueuedInvoice } from "./offline-queue";
 import { pendingAsInvoices, pendingAsPayments } from "./pending";
@@ -99,7 +101,7 @@ import { EMPTY_SETTINGS } from "./types";
 import { rememberedLock, rememberLock } from "./settings-fallback";
 import { movementRow } from "./stock-movements";
 import { readWrites, writeOrQueue } from "./write-queue";
-import { normalizeArabicName } from "./party-search";
+import { normalizeArabicName } from "./arabic-name";
 import { invoicesDelta, savedInvoices, stampDeltaMark } from "./delta-sync";
 import { logBoundaryError } from "./boundary-log";
 import { isLocalOnly, mayPush } from "./local-only";
@@ -1341,7 +1343,7 @@ export const invoicesQuery = () =>
        */
       if (isLocalOnly() && uid) {
         const rows = await invoicesForScreen(uid).catch(() => [] as Invoice[]);
-        return filterRowsForRep(rows, await repScopeNow());
+        return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
       }
       /**
        * **الشركة ذات المستخدم الواحد: القايمة من الجهاز، مفيش قراءة على السيرفر** (٢٠ ديسمبر ٢٠٢٦).
@@ -1368,7 +1370,7 @@ export const invoicesQuery = () =>
          * الفاتورة، وتفضل كده بعد الريفريش.
          */
         if (Array.isArray(local)) markListComplete("invoices", merged.length);
-        return filterRowsForRep(merged, await repScopeNow());
+        return stripInvoiceLines(filterRowsForRep(merged, await repScopeNow()));
       }
       if (uid && isOnline()) {
         const scope = await repScopeNow();
@@ -1382,7 +1384,7 @@ export const invoicesQuery = () =>
           void confirmStoredCopy("invoices", delta.rows.length);
           // الرد جه من السيرفر دلوقتي: القايمة دي مش «نسخة قديمة».
           markListLive("invoices");
-          return filterRowsForRep(delta.rows, await repScopeNow());
+          return stripInvoiceLines(filterRowsForRep(delta.rows, await repScopeNow()));
         }
       }
       // **مفيش نسخة على الجهاز خالص**: ما نستناش التنزيل. بنرسم فاضي («بتنزّل») والقايمة بتنزل
@@ -1420,7 +1422,7 @@ export const invoicesQuery = () =>
       // العلامة بعد قراءة كاملة: المرة الجاية بتنزّل الجديد بس.
       if (uid) void stampDeltaMark(uid, "invoices", rows, rows.length);
       // العدّ فوق اتأكد من نسخة الجهاز كاملة؛ الفلتر بعد كده للعرض بس.
-      return filterRowsForRep(rows, await repScopeNow());
+      return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
     },
   });
 
@@ -1466,6 +1468,100 @@ export const localDbBalancesQuery = () =>
       if (!uid) return null;
       const { localDbBalances } = await import("./local-db-session");
       return localDbBalances(uid).catch(() => null);
+    },
+    staleTime: 30_000,
+  });
+
+/**
+ * **أرقام الرئيسية من قاعدة الجهاز** (٢٧ ديسمبر ٢٠٢٦): نفس فكرة `localDbBalancesQuery` — الرقم من
+ * SQL من غير ما الفواتير تتحمّل في الرام. `null` = القاعدة مش جاهزة/الطابور مش فاضي، والشاشة تكمل
+ * من الذاكرة زي الأول.
+ */
+export const localDbSalesQuery = () =>
+  queryOptions({
+    queryKey: ["local_db_sales", scopeKey()],
+    queryFn: async (): Promise<{
+      today: { sales: number; returns: number; net: number };
+      month: { sales: number; returns: number; net: number };
+      count: number;
+      source?: "db" | "device" | "cache";
+    } | null> => {
+      const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
+      if (!uid) return null;
+      /**
+       * **الملخص المحفوظ الأول** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد: ×8 على الرئيسية = ٤٬٢٩٣ مللي).
+       *
+       * الأرقام التلاتة (بيع اليوم · بيع الشهر · العدّاد) كانت بتتولد من قاعدة sql.js كل مرة،
+       * فالشاشة تدفع تمن بناء القاعدة (١٥٫٥ ميجا) على المسار الحرج. المحفوظ مش رقم جديد: هو نفس
+       * الأرقام اللي القاعدة طلّعتها، ومعه **بصمة الكتابة** ويوم/شهر القاهرة. لو البصمة اتغيّرت
+       * (حفظ/تعديل/حذف/استعادة) أو اليوم اتغيّر، الملخص بيترمي وبنقرا من القاعدة — مفيش رقم قديم
+       * بيتعرض في السكوت.
+       */
+      const { cairoDay: dayNow, cairoMonth: monthNow } = await import("./cairo-time");
+      const dayKey = dayNow(new Date());
+      const monthKey = monthNow(new Date());
+      const { freshHomeSalesCache, writeHomeSalesCache } = await import("./home-sales-cache");
+      const cached = freshHomeSalesCache(uid, dayKey, monthKey);
+      if (cached) return { ...cached, source: "cache" as const };
+      const { localDbSales } = await import("./local-db-session");
+      const fromDb = await localDbSales(uid).catch(() => null);
+      if (fromDb) {
+        /**
+         * **القايمة الصغيرة مع الأرقام في نفس الملخص** (٢٨ ديسمبر ٢٠٢٦): الرئيسية كانت بعد ما تاخد
+         * الأرقام من الملخص تفتح `localDbRecentQuery` — والقاعدة لسه ما اتبنتش، فيروح يقرا كل
+         * الفواتير من المخزن لأجل ٦ صفوف. الستة بيتحفظوا مع الأرقام بنفس بصمة الكتابة.
+         */
+        const { localDbRecentInvoices } = await import("./local-db-session");
+        const recent = await localDbRecentInvoices(uid, 6).catch(() => null);
+        writeHomeSalesCache(
+          uid,
+          { today: fromDb.today, month: fromDb.month, count: fromDb.count, ...(recent?.length ? { recent } : {}) },
+          dayKey,
+          monthKey,
+          recent ?? undefined,
+        );
+        return { ...fromDb, source: "db" as const };
+      }
+      /**
+       * **القاعدة لسه بتتبني: الرقم من مستندات الجهاز** (٢٨ ديسمبر ٢٠٢٦، حارس «كل استعلام له قراءة
+       * من الجهاز»). الاستعلام كان بيرجّع `null` والشاشة هي اللي تقرا الجهاز — فالقاعدة اللي مينا
+       * حطها (الشاشة تقرا من الجهاز الأول) كانت متحققة في الشاشة ومش في الاستعلام. الرقم هنا
+       * موسوم `source: "device"` عشان الشاشة تفضل تقول «البيانات لسه ناقصة» لما تنقص فعلًا.
+       */
+      // **الهيكل يرسم الأول** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: ١٬٨٥٠ مللي شاشة فاضية، ~١٬٢٧٢ منهم
+      // قراءة المخزن وبناء القوايم قبل أول رسم). الفرصة للرسم قبل القراءة التقيلة.
+      await yieldToUi();
+      const rows = (await readAll("invoices").catch(() => null)) as Invoice[] | null;
+      if (!Array.isArray(rows)) return null;
+      const { cairoDay: dayOf, cairoMonth: monthOf } = await import("./cairo-time");
+      const day = dayOf(new Date());
+      const month = monthOf(new Date());
+      return {
+        today: salesBreakdown(rows, (i) => dayOf(i.created_at) === day),
+        month: salesBreakdown(rows, (i) => monthOf(i.created_at) === month),
+        count: rows.length,
+        source: "device" as const,
+      };
+    },
+    staleTime: 30_000,
+  });
+
+/** أحدث ٥٠ فاتورة من القاعدة (نفس ترتيب الشاشة) — بدل تحميل القايمة كلها في الرئيسية. */
+export const localDbRecentQuery = () =>
+  queryOptions({
+    queryKey: ["local_db_recent", scopeKey()],
+    queryFn: async (): Promise<Invoice[] | null> => {
+      const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
+      if (!uid) return null;
+      const { localDbRecentInvoices } = await import("./local-db-session");
+      const fromDb = await localDbRecentInvoices(uid, 50).catch(() => null);
+      if (fromDb) return fromDb;
+      // نفس السبب: القاعدة لسه بتتبني، فالصفحة من مستندات الجهاز بنفس ترتيب الشاشة.
+      await yieldToUi();
+      const rows = (await readAll("invoices").catch(() => null)) as Invoice[] | null;
+      if (!Array.isArray(rows)) return null;
+      const { compareNewest } = await import("./invoice-order");
+      return [...rows].sort(compareNewest).slice(0, 50);
     },
     staleTime: 30_000,
   });
@@ -1992,7 +2088,10 @@ export const partyInvoicesQuery = (partyId: string) =>
         `party_invoices:${partyId}`,
       );
       const mine = (Array.isArray(rows) ? rows : []).filter((r) => String(r?.party_id ?? "") === String(partyId));
-      return filterRowsForRep(mine, await repScopeNow());
+      // **النسخة العامة بتتضم قبل فلترة المندوب** (٢٨ ديسمبر ٢٠٢٦): الكشف ما يقفش على مرآة الطرف
+      // الناقصة. الدمج بالـid، والفلترة بالمندوب بعديه عشان تفضل شغالة.
+      const merged = mergePartyInvoices(mine, await localInvoicesOfParty(partyId), partyId);
+      return stripInvoiceLines(filterRowsForRep(merged, await repScopeNow()));
     },
     staleTime: 30_000,
   });
@@ -2043,9 +2142,37 @@ export const partyPaymentsQuery = (partyId: string) =>
         `party_payments:${partyId}`,
       );
       const mine = await localVouchersOfParty(partyId);
-      const seen = new Set(listed.map((p) => p?.id).filter(Boolean) as string[]);
-      const extra = mine.filter((p) => p?.id && !seen.has(p.id));
-      return filterRowsForRep(extra.length ? [...listed, ...extra] : listed, await repScopeNow());
+      /**
+       * **الصف اللي على الجهاز بيكسب نسخة الطرف المخزّنة** (٢٨ ديسمبر ٢٠٢٦، بوابة `506dd7bb`:
+       * كشف محمود عليان ١٢٣٬٣٧٨٫٠٠ والقاعدة فيها السند `S-16693` بـ٢٬٩٣٧٫٢٧ — الرقم على الشاشة
+       * مش موجود في أي مكان في بياناته).
+       *
+       * الكشف بياخد `listed` (رد السيرفر أو **نسخة `party_payments:<id>` المخزّنة**) وبيضم عليها
+       * نسخة الجهاز العامة **للجديد بس** (`!seen.has(id)`) — يعني السند اللي موجود في النسختين
+       * بيتاخد بالنسخة المخزّنة القديمة. الاستعادة كتبت الصف الصح في المخزن، والنسخة الخاصة بالطرف
+       * فضلت بالمبلغ القديم، فالكشف والرصيد اختلفوا.
+       *
+       * القاعدة زي كل مكان تاني: **الأحدث `updated_at` بيكسب**، وفي الوضع المحلي مفيش سيرفر فنسخة
+       * الجهاز هي الحقيقة. مفيش رقم بيظهر على الشاشة ومش موجود على الجهاز.
+       */
+      const stampOf = (row: Payment): number => {
+        const raw = (row as { updated_at?: string | null; created_at?: string | null }).updated_at ?? (row as { created_at?: string | null }).created_at;
+        const at = raw ? Date.parse(raw) : NaN;
+        return Number.isFinite(at) ? at : 0;
+      };
+      const byId = new Map<string, Payment>();
+      for (const row of listed) if (row?.id) byId.set(row.id, row);
+      for (const row of mine) {
+        if (!row?.id) continue;
+        const seen = byId.get(row.id);
+        if (!seen) {
+          byId.set(row.id, row);
+          continue;
+        }
+        // نسخة الجهاز هي المصدر في الوضع المحلي، وإلا فالأحدث تاريخًا.
+        if (isLocalOnly() || stampOf(row) > stampOf(seen)) byId.set(row.id, row);
+      }
+      return filterRowsForRep([...byId.values()], await repScopeNow());
     },
     staleTime: 30_000,
   });
@@ -2054,6 +2181,40 @@ export const partyPaymentsQuery = (partyId: string) =>
  * السندات اللي على **نسخة الجهاز العامة** لطرف واحد — نفس اللي رصيد الكارت بيتحسب منها.
  * قراءة بس: مفيش كتابة ومفيش شبكة، ولو الجهاز مش لاقي النسخة بترجّع فاضي.
  */
+/**
+ * **فواتير الطرف من نسخة الجهاز العامة** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة على كشف حقيقي): كشف
+ * «شنودة ادور» وصله **١٥ فاتورة من ١٦٤**، و«شنودة لويز» **٤ من ٧٨**، والرصيد طلع −142,966 و−58,031
+ * بدل ٠٫٠٠ و4,272. السبب: `party_invoices:<id>` بتتكتب من الصفوف اللي اتحفظت على الجهاز بس
+ * (`invoice-cache.ts:520-533`)، والقراءة بترجّعها في ٨٠٠ مللي قبل السيرفر (`offline-cache.ts:3297`).
+ * السندات ما وقعوش في نفس المشكلة لأن `partyPaymentsQuery` بتضم عليها نسخة الجهاز العامة — ودلوقتي
+ * الفواتير بتعمل نفس الحاجة، بنفس المنعرف بالـid.
+ */
+async function localInvoicesOfParty(partyId: string): Promise<Invoice[]> {
+  try {
+    const copy = await readOfflineEntry<Invoice[]>("invoices").catch(() => undefined);
+    if (!Array.isArray(copy)) return [];
+    return copy.filter((r) => r && String(r?.party_id ?? "") === String(partyId));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * دمج صفوف الطرف: رد السيرفر أولًا (بترتيبه)، وبعده أي فاتورة على الجهاز مش موجودة في الرد.
+ * بلا تكرار بالـid، وأي صف لطرف تاني بيتشال من الناحيتين.
+ */
+export function mergePartyInvoices(
+  server: Invoice[] | null | undefined,
+  local: Invoice[] | null | undefined,
+  partyId: string,
+): Invoice[] {
+  const matches = (r: Invoice | null | undefined): r is Invoice => !!r && String(r.party_id ?? "") === String(partyId);
+  const listed = (Array.isArray(server) ? server : []).filter(matches);
+  const seen = new Set(listed.map((r) => r.id).filter(Boolean) as string[]);
+  const extra = (Array.isArray(local) ? local : []).filter((r) => matches(r) && r.id && !seen.has(r.id));
+  return extra.length ? [...listed, ...extra] : listed;
+}
+
 async function localVouchersOfParty(partyId: string): Promise<Payment[]> {
   try {
     const copy = await readOfflineEntry<Payment[]>("payments").catch(() => undefined);
@@ -2225,12 +2386,20 @@ export function attachLinesToInvoices(headers: Invoice[], items: InvoiceItem[], 
  * `fromIso` هو نفس حد التقرير (`reportFromIso`)، فالنافذة زي ما هي والناتج بيتغيّر مصدره بس.
  */
 export function withLinesFromHeaders(headers: Invoice[], linesRows: Invoice[], fromIso: string | null): Invoice[] {
+  /**
+   * **قايمة مش موجودة مش قايمة فاضية** (٢٨ ديسمبر ٢٠٢٦، كونسول البوابة على شاشة بحث الأصناف:
+   * `TypeError: Cannot read properties of undefined (reading 'length')` عند أول رسم). الاستعلام بيرجّع
+   * `undefined` قبل أول قراءة، والافتراضي في الشاشة (`= []`) بيمسك `undefined` بس مش `null` ولا
+   * شكل تاني. الدالة بتاخد الافتراضي بنفسها، فما توقعش الشاشة اللي بتناديها.
+   */
+  const heads = Array.isArray(headers) ? headers : [];
+  const rowsIn = Array.isArray(linesRows) ? linesRows : [];
   // النسخة لسه ما نزلتش: قايمة فاضية مش إجابة، واللي معانا من البنود أولى من صفر.
-  if (headers.length === 0) return linesRows;
+  if (heads.length === 0) return rowsIn;
   const byId = new Map<string, Invoice>();
-  for (const row of linesRows) if (row && row.id) byId.set(row.id, row);
+  for (const row of rowsIn) if (row && row.id) byId.set(row.id, row);
   const out: Invoice[] = [];
-  for (const head of headers) {
+  for (const head of heads) {
     if (!head || !head.id) continue;
     if (fromIso && String(head.created_at ?? "") < fromIso) continue;
     const lines = byId.get(head.id)?.invoice_items;
@@ -2285,6 +2454,64 @@ export const invoicesWithLinesSinceQuery = (fromIso: string | null) =>
     // كل الطرق (السيرفر، المرايا، مخزن الشاشات) بتمر من هنا، فالفلتر بيتحط مرة واحدة.
     queryFn: async (): Promise<Invoice[]> =>
       filterRowsForRep(await invoicesWithLinesSinceRows(fromIso), await repScopeNow()),
+    staleTime: 30_000,
+  });
+
+/**
+ * **بنود «بحث الأصناف»** (٢٨ ديسمبر ٢٠٢٦، البوابة: صفر نتيجة لاسم موجود في ٣٬٦٥٥ بند).
+ *
+ * البحث كان بياخد **العضوية والبنود** من نداء واحد (`invoicesWithLinesSinceQuery`). ولما الفترة
+ * «كل الفترات» (`fromIso = null`)، `linesCoverPeriod` بترفض المرآة — نافذة سنتين ما ينفعش تدّعي إنها
+ * كل التاريخ — فالنداء بيروح على `invoicesWithLinesFromDevice`، اللي بياخد الرؤوس من قايمة
+ * `invoices` **المقصوصة** (`slimInvoices` بتشيل `invoice_items`) وبنودها من قايمة `invoice_items`
+ * اللي مفيش حد بيكتبها في السيرفر. النتيجة: صفر سطر، والشاشة تقول «مفيش بنود بالاسم ده في كل
+ * الفترات» — وهي ما بحثتش في حاجة.
+ *
+ * هنا: البنود من أوسع نسخة على الجهاز (المرآة) مع **بداية نافذتها**، عشان الشاشة تقول بحثت من إمتى
+ * بدل ما تدّعي إنها غطّت كل التاريخ.
+ */
+export const itemSearchLinesQuery = () =>
+  queryOptions({
+    queryKey: ["item_search_lines", scopeKey()],
+    queryFn: async (): Promise<Invoice[]> => {
+      /**
+       * **كل بند على الجهاز، مش آخر نافذة من المرآة** (٢٨ ديسمبر ٢٠٢٦، البوابة: البحث على الجهاز
+       * رجّع ٦ بنود والجهاز حامل ٥٤٬٢٨٧). المرآة نافذتها بتنزل على قد الكاب (٣٠ يوم عند مينا)، فلو
+       * البحث قرا منها بس يبقى «بحث» في آخر شهر وسمّاه «كل الفترات».
+       *
+       * بنود الجهاز عايشة في تلات أماكن — والاتحاد هو الحقيقة:
+       * ١) المرآة (`LINES_KEY`): فواتير ببنودها من السيرفر، وأوسع نسخة كاملة لما تكون نافذتها واسعة.
+       * ٢) قايمة `invoice_items`: الاسترجاع بيكتبها كاملة (٥٤٬٢٨٧ صف).
+       * ٣) صفوف المستندات (`invoice:<id>`): الشاشة بتفتح الفاتورة منها، وبنودها جوّاها.
+       * الشكل اللي بيرجع: صف لكل فاتورة فيه `id` و`invoice_items` بس — كفاية لـ`withLinesFromHeaders`،
+       * والتاريخ والفرع والفترة بيتفلتروا على رؤوس `invoicesQuery` في الشاشة.
+       */
+      const uid = storedUserId() ?? (await lastUserId()) ?? "";
+      /**
+       * **الاتحاد بالمعرّف، مش بالجمع**: نفس السطر موجود في المرآة وفي قايمة `invoice_items` (وفي
+       * صف المستند كمان)، ولو اتجمع مرتين «٦ بنود» تبقى «١٢» و«٣٬٥٠٢» تبقى «٧٬٠٠٤».
+       */
+      const byInvoice = new Map<string, Map<string, InvoiceItem>>();
+      const add = (its: ReadonlyArray<Record<string, unknown> | InvoiceItem> | undefined) => {
+        for (const raw of its ?? []) {
+          const it = raw as { invoice_id?: string; id?: string } | null;
+          const inv = String(it?.invoice_id ?? "");
+          if (!inv) continue;
+          const key = String(it?.id ?? `${it?.invoice_id}:${JSON.stringify(raw)}`);
+          const list = byInvoice.get(inv);
+          if (list) list.set(key, raw as InvoiceItem);
+          else byInvoice.set(inv, new Map([[key, raw as InvoiceItem]]));
+        }
+      };
+      const mirror = await readLinesMirror().catch(() => undefined);
+      for (const row of mirror?.rows ?? []) if (row?.id) add(row.invoice_items);
+      const listed = (await readSavedList<InvoiceItem>("invoice_items").catch(() => undefined)) ?? [];
+      add(listed);
+      // صفوف المستندات: بنود الاسترجاع بتتعاش جواها، وبنقراها لما القايمة مش موجودة (زي ما بيعمل
+      // `invoicesWithLinesFromDevice`) — عشان ما نحمّلش ١٠ آلاف مستند كل مرة على شاشة البحث.
+      if (uid && listed.length === 0) add(await invoiceItemsFromDocuments(uid).catch(() => []));
+      return [...byInvoice.entries()].map(([id, items]) => ({ id, invoice_items: [...items.values()] }) as unknown as Invoice);
+    },
     staleTime: 30_000,
   });
 
@@ -2717,7 +2944,7 @@ export const paymentsQuery = () =>
         const rows = Array.isArray(local) ? local : [];
         const merged = withPendingRows(rows, pendingAsPayments(readWrites(uid)));
         markListComplete("payments", merged.length);
-        return filterRowsForRep(merged, await repScopeNow());
+        return stripInvoiceLines(filterRowsForRep(merged, await repScopeNow()));
       }
       const rows = await withOfflineFallback(
         "payments",
@@ -2730,7 +2957,7 @@ export const paymentsQuery = () =>
         NETWORK_WAIT_MS,
       );
       void confirmStoredCopy("payments", rows.length);
-      return filterRowsForRep(rows, await repScopeNow());
+      return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
     },
   });
 
@@ -2778,7 +3005,10 @@ export const docCountsQuery = () =>
         invoicesForScreen(uid).catch(() => readAll("invoices").catch(() => [])),
         readAll("payments").catch(() => []),
       ]);
-      return { invoices: invoices.length, payments: payments.length } as DocCounts;
+      // **المستند بإجمالي صفر أو سالب ما يتعدّش** (٢٨ ديسمبر ٢٠٢٦): ١٢ فاتورة كده في بيانات
+      // ٢٧/١٢، أثرها على الرصيد صفر، وكانت بتزوّد العدّاد وتظهر في التقارير كمستند.
+      const counted = invoices.filter((inv) => countsAsDocument(inv as { total?: number | null }));
+      return { invoices: counted.length, payments: payments.length } as DocCounts;
     },
     staleTime: 60_000,
   });
@@ -2944,6 +3174,8 @@ export async function returnCheque(c: Cheque, paymentId?: string) {
       const { data: still } = await fromAny("payments").select("id").eq("id", payId).limit(1);
       if (still && (still as unknown[]).length > 0) throw new NotAllowedError("no rows");
     }
+    // القاعدة على الجهاز بتشيل السند **بالمعرّف** (٢٨ ديسمبر ٢٠٢٦) — بدل قص القايمة اللي مسح سندات حقيقية.
+    notePaymentDeleted(storedUserId() ?? "", payId);
   }
   await updateCheque(c.id, {
     status: "returned",
@@ -2965,6 +3197,8 @@ export async function deleteCheque(c: Cheque, paymentId?: string) {
       const { data: still } = await fromAny("payments").select("id").eq("id", payId).limit(1);
       if (still && (still as unknown[]).length > 0) throw new NotAllowedError("no rows");
     }
+    // القاعدة على الجهاز بتشيل السند **بالمعرّف** (٢٨ ديسمبر ٢٠٢٦) — بدل قص القايمة اللي مسح سندات حقيقية.
+    notePaymentDeleted(storedUserId() ?? "", payId);
   }
   const { data, error } = await fromAny("cheques").delete().eq("id", c.id).select("id");
   if (error) throw error;
@@ -3164,7 +3398,7 @@ export const expensesQuery = () =>
         (signal) => fetchAllRows<Expense>("expenses", "*", "created_at", false, signal),
         [] as Expense[],
       );
-      return filterRowsForRep(rows, await repScopeNow());
+      return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
     },
   });
 
@@ -3230,7 +3464,13 @@ export function invoiceFromQueued(q: QueuedInvoice): Invoice {
     // **المدفوع اللي اتكتب في الفاتورة، مش الإجمالي** (٢٣ ديسمبر ٢٠٢٦، ٢٨٦): الطابور كان بيحوّل
     // كل نقدي لـ«مدفوع = الإجمالي»، ففاتورة ٢٤ دفع منها ١٠ كانت بتتعرض «مدفوع ٢٤» والباقي ٠ —
     // وهي لسه ما اتبعتتش، يعني كل قراءة (الشاشة والورق والخزنة والرصيد) بتعدي من هنا.
-    paid_amount: Math.max(Number(q.invoice.paid_amount) || 0, 0),
+    /**
+     * **المدفوع السالب ما يتقصّش لصفر** (٢٨ ديسمبر ٢٠٢٦، مراجعة مستقلة): `Math.max(...||0, 0)` كان
+     * بيرجّع ٠ لأي فاتورة مدفوعة بقيمة سالبة، فيبقى نفس المستند برقمين — «مدفوع ٠» وهو في الطابور،
+     * والقيمة الحقيقية بعد ما يتنفّذ. تلات فواتير على جهاز مينا سالبة فعلًا (ق-09891 −180 ·
+     * ق-07674 −4,352 · ق-03789 −3,455)، فالحالة مش نظرية.
+     */
+    paid_amount: Number.isFinite(Number(q.invoice.paid_amount)) ? Number(q.invoice.paid_amount) : 0,
     // نفس سبب `pendingAsInvoices`: العلامة بتضيع في إعادة بناء الصف، والمدفوع بيرجع للإجمالي.
     payment_recorded: q.invoice.payment_recorded ?? null,
     notes: q.invoice.notes,
@@ -4158,22 +4398,52 @@ export async function updateInvoice(
   guardCommand("invoice_edit_delete");
   const wanted = invoice.invoice_type;
   const sale = (t: string | undefined | null) => t === "cash_sale" || t === "credit_sale";
+  /** النسخة اللي التعديل بيتبني عليها — بتتغيّر لو التحويل كتب الصف. */
+  let expected = expectedUpdatedAt ?? null;
+  /** النوع اللي كان قبل التحويل — لو التعديل فشل، الصف بيرجع له. */
+  let switchedFrom: "cash_sale" | "credit_sale" | null = null;
+  let oldTotalBeforeSwitch = 0;
   if (sale(wanted)) {
     // The invoice's type as it stands, so an edit that does not touch the switch costs nothing.
-    const { data: current, error: readError } = await supabase
-      .from("invoices")
-      .select("invoice_type,total")
+    const { data: current, error: readError } = await fromAny("invoices")
+      .select("invoice_type,total,updated_at")
       .eq("id", id)
       .maybeSingle();
-    const now = (current as { invoice_type?: string } | null)?.invoice_type;
+    const row = current as { invoice_type?: string; total?: number; updated_at?: string | null } | null;
+    const now = row?.invoice_type;
     // The total the switch keys the paid amount on: what the edit sends, else the invoice's own.
-    const total = Number(invoice.total ?? (current as { total?: number } | null)?.total) || 0;
+    const total = Number(invoice.total ?? row?.total) || 0;
+    /**
+     * **النسخة القديمة بتترفض قبل تحويل النوع، مش بعده** (٢٨ ديسمبر ٢٠٢٦، عيب مينا: «بعدل فاتورة من
+     * آجل لنقدي وبعدل حفظ، بقفل البرنامج وافتحه ترجع تاني»).
+     *
+     * `touch_invoice_updated_at` تريجر **قبل** أي تحديث على الفواتير، و`set_invoice_kind` بتكتب النوع
+     * ⇒ `updated_at` بيتقدّم. بعدها `update_invoice_v2` كانت بتقارن النسخة اللي الشاشة بعتتها بيه
+     * فترفض التعديل نفسه (`serialization_failure` ⇒ StaleEditError) — يعني التحويل يتحسب والتعديل
+     * كله يتلغي، والفاتورة تفضل على نوعها القديم من ناحية الشاشة. الفحص بقى هنا **قبل** التحويل،
+     * والنسخة اللي التعديل بيتحفظ عليها هي نسخة التحويل نفسه.
+     */
+    if (!readError && row?.updated_at && expected) {
+      const onServer = new Date(row.updated_at).getTime();
+      const seen = new Date(expected).getTime();
+      if (Number.isFinite(onServer) && Number.isFinite(seen) && onServer > seen + 1) {
+        throw new StaleEditError("stale edit");
+      }
+    }
     // When the type cannot be read the switch is attempted anyway: the database returns the invoice
     // untouched when it is already that type, and a switch that cannot be made has to fail loudly
     // rather than let the edit land under the old type.
     if (readError || !now || (sale(now) && now !== wanted)) {
       try {
-        await setInvoiceKind(id, wanted as "cash_sale" | "credit_sale", total);
+        const switched = await setInvoiceKind(id, wanted as "cash_sale" | "credit_sale", total);
+        // للنوع اللي كان قبل التحويل: التعديل لو فشل بيرجع الصف زي ما كان.
+        if (sale(now)) {
+          switchedFrom = now as "cash_sale" | "credit_sale";
+          oldTotalBeforeSwitch = Number(row?.total) || 0;
+        }
+        // التحويل كتب الصف، فنسخته هي النسخة اللي تعديله يتبني عليها.
+        const after = (switched as { updated_at?: string | null } | null)?.updated_at;
+        if (after) expected = after;
       } catch (e) {
         // A connection that dropped is not a refusal: the edit queues and the switch goes with it.
         if (isNetworkFailure(e)) throw e;
@@ -4188,16 +4458,42 @@ export async function updateInvoice(
     p_id: id,
     p_invoice: invoice as never,
     p_items: invoiceLines(items),
-    p_expected: expectedUpdatedAt ?? null,
+    p_expected: expected,
   });
   if (error) {
     const code = (error as { code?: string }).code;
-    if (STALE_EDIT_RE.test(String(error.message ?? "")) || code === "40001") {
+    /**
+     * **التحويل بيرجع مكانه لو التعديل ما نزلش** (٢٨ ديسمبر ٢٠٢٦).
+     *
+     * التحويل بيكتب النوع والمدفوع قبل سطور الفاتورة. لو الكتابة اللي بعده فشلت، الفاتورة كانت
+     * تفضل بالنوع الجديد والإجمالي القديم — فلوس اتحركت والسطور ما اتحفظتش، والشاشة تقول «ماحفظتش»
+     * وهو شايف رقم اتغيّر. بقى التحويل بيترجع لنوعه الأول قبل ما الخطأ يطلع، فالصف يرجع زي ما كان.
+     * الاستثناء الوحيد: رفض «اتعدلت على جهاز تاني» — ساعتها جهاز تاني كتب الصف، والرجوع بيمسح شغله.
+     */
+    const stale = STALE_EDIT_RE.test(String(error.message ?? "")) || code === "40001";
+    if (switchedFrom && !stale) {
+      try {
+        await setInvoiceKind(id, switchedFrom, Number(oldTotalBeforeSwitch) || 0);
+      } catch {
+        // الرجوع نفسه فشل: الخطأ الأصلي هو اللي يطلع، ومعه علم إن النوع ممكن يكون اتغيّر.
+        throw Object.assign(error as Error, { kindSwitchNotRolledBack: true });
+      }
+    }
+    if (stale) {
       throw new StaleEditError(String(error.message ?? "stale edit"), error);
     }
     throw error;
   }
-  return rowBack<Invoice>(data, "الفاتورة المعدّلة");
+  const saved = rowBack<Invoice>(data, "الفاتورة المعدّلة");
+  /**
+   * **والنوع بيتأكد بعد الكتابة** (٢٨ ديسمبر ٢٠٢٦): `update_invoice` ما بتكتبش `invoice_type` خالص —
+   * النوع بيتغيّر بدالة تانية لوحدها. فلو التحويل ما نزلش، التعديل كان بيرجع «اتحفظ» والفاتورة تفضل
+   * آجل. بقى السؤال بعد الكتابة صريح: النوع اللي طلبه المستخدم هو اللي على الصف ولا لأ.
+   */
+  if (sale(wanted) && (saved as { invoice_type?: string | null }).invoice_type !== wanted) {
+    throw new KindSwitchError("kind switch did not land");
+  }
+  return saved;
 }
 
 export async function deleteInvoice(id: string) {
@@ -4481,11 +4777,41 @@ export async function saveStockMovement(m: Omit<StockLog, "id" | "created_at"> &
 }
 
 /** One item's log, newest first. Saved on the device under its own name, like a party's statement. */
+/**
+ * **حركات الصنف: رد السيرفر + اللي على الجهاز** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة: نفس نمط قطع
+ * الفواتير، جدول بعيد). `stock_movements:<productId>` بتتكتب من اللي اتحفظ بس، والقراءة بترجّعها
+ * قبل السيرفر — فسجل صنف ممكن يطلع ناقص والتقرير يبني عليه.
+ *
+ * الحل زي `mergePartyInvoices`: الاتحاد بالـid مع السجل العام (`stock_movements`) بعد الرد.
+ */
+export function mergeStockMovements(
+  server: StockLog[] | null | undefined,
+  local: StockLog[] | null | undefined,
+  productId: string,
+): StockLog[] {
+  const mine = (r: StockLog | null | undefined): r is StockLog => !!r && String(r.product_id ?? "") === String(productId);
+  const listed = (Array.isArray(server) ? server : []).filter(mine);
+  const seen = new Set(listed.map((r) => r.id).filter(Boolean) as string[]);
+  const extra = (Array.isArray(local) ? local : []).filter((r) => mine(r) && r.id && !seen.has(r.id));
+  return extra.length ? [...listed, ...extra] : listed;
+}
+
+/** سجل حركات الصنف من النسخة العامة على الجهاز — قراءة بس، ومفيش شبكة. */
+async function localStockLogOfProduct(productId: string): Promise<StockLog[]> {
+  try {
+    const copy = await readOfflineEntry<StockLog[]>("stock_movements").catch(() => undefined);
+    if (!Array.isArray(copy)) return [];
+    return copy.filter((r) => r && String(r.product_id ?? "") === String(productId));
+  } catch {
+    return [];
+  }
+}
+
 export const stockMovementsQuery = (productId: string) =>
   queryOptions({
     queryKey: ["stock_movements", productId],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      const rows = await withOfflineFallback(
         "stock_movements",
         async () => {
           const { data, error } = await fromAny("stock_movements")
@@ -4503,7 +4829,9 @@ export const stockMovementsQuery = (productId: string) =>
         [] as StockLog[],
         undefined,
         `stock_movements:${productId}`,
-      ),
+      );
+      return mergeStockMovements(rows as StockLog[], await localStockLogOfProduct(productId), productId);
+    },
   });
 
 export async function updateExpense(
@@ -4892,7 +5220,7 @@ export const quotationsQuery = () =>
         (signal) => fetchAllRows<Quotation>("quotations" as never, "*", "created_at", false, signal),
         [] as Quotation[],
       );
-      return filterRowsForRep(rows, await repScopeNow());
+      return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
     },
   });
 

@@ -8,8 +8,11 @@
 export interface MirrorEvent {
   at: number;
   name: string;
-  /** `shorter` (الكتابة أقصر من اللي على الجهاز) · `threw` (الكتابة رمت) · `allowed-shrink` (حذف حقيقي). */
-  reason: "shorter" | "threw" | "allowed-shrink";
+  /**
+   * `shorter` (الكتابة أقصر من اللي على الجهاز) · `threw` (الكتابة رمت) · `allowed-shrink` (حذف
+   * حقيقي) · `merge-shorter` (كتابة أقصر اتضمّت للمخزَّن بالمعرّف، مفيش صف ضاع — ٢٨ ديسمبر ٢٠٢٦).
+   */
+  reason: "shorter" | "threw" | "allowed-shrink" | "merge-shorter";
   before?: number;
   after?: number;
   detail?: string;

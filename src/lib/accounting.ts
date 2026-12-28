@@ -184,28 +184,6 @@ export function uniqueInvoicesByIdentity(invoices: Invoice[], preferredId?: stri
   return [...kept.values(), ...unkeyed];
 }
 
-export function partyBalance(
-  partyId: string,
-  opening: number,
-  invoices: Invoice[],
-  payments: Payment[],
-  partyType: PartyType,
-): number {
-  let bal = Number(opening) || 0;
-  const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
-  const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
-  for (const inv of uniqueInvoicesByIdentity(invoices)) {
-    if (inv.party_id !== partyId) continue;
-    if (inv.invoice_type === returnType) bal += returnAccountEffect(inv);
-    else if (mainTypes.includes(inv.invoice_type)) bal += (Number(inv.total) || 0) - paidOnInvoice(inv);
-  }
-  for (const p of payments) {
-    if (p.party_id !== partyId || p.party_type !== partyType) continue;
-    bal += voucherEffect(p.party_type, p.direction, p.amount);
-  }
-  return balanceAfterVouchers(bal);
-}
-
 /**
  * Every party's balance in ONE pass over the invoices and payments, keyed by
  * `party_type:party_id`. Add the party's opening balance to the stored value.
@@ -463,6 +441,15 @@ export interface StatementRow {
   info?: boolean;
 }
 
+/**
+ * **المستند اللي بيتعدّ مستند حقيقي** (٢٨ ديسمبر ٢٠٢٦، قياس المراجع): ١٢ فاتورة بإجمالي صفر أو
+ * سالب (١٠ بقيمة ٠٠٠٫٠٠ و٢ بالسالب) كانت بتتعدّ في عدّاد المستندات وتظهر في التقارير كمستند.
+ * أثرها على الرصيد صفر، فالقاعدة هنا للعدّ والعرض بس: المستند بإجمالي موجب هو اللي بيتعدّ.
+ */
+export function countsAsDocument(inv: { total?: number | string | null } | null | undefined): boolean {
+  return round2(Number(inv?.total ?? 0)) > 0;
+}
+
 export function statementRows(
   partyId: string,
   opening: number,
@@ -566,6 +553,10 @@ export function statementRows(
         : {}),
     };
   };
+  // **سند بمبلغ صفر مش حركة** (٢٨ ديسمبر ٢٠٢٦): كان بيطلع سطر «سند صرف» بـ0.00 في الكشف
+  // (S-13719 عند محمود عليان، ٢٥/٠٤/٢٠٢٥). السطر بلا مبلغ بيشوّش الورق ومش بيمثّل أي فلوس.
+  const isZeroVoucher = (parts: Payment[]): boolean =>
+    round2(parts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)) === 0;
   const groups = new Map<string, Payment[]>();
   for (const p of payments ?? []) {
     if (!p || p.party_id !== partyId || p.party_type !== partyType) continue;
@@ -573,11 +564,11 @@ export function statementRows(
       const list = groups.get(p.group_id);
       if (list) list.push(p);
       else groups.set(p.group_id, [p]);
-    } else {
+    } else if (!isZeroVoucher([p])) {
       rows.push(voucherRow([p]));
     }
   }
-  for (const list of groups.values()) if (list.length > 0) rows.push(voucherRow(list));
+  for (const list of groups.values()) if (list.length > 0 && !isZeroVoucher(list)) rows.push(voucherRow(list));
   // **الترتيب في نفس اللحظة مش بالـuuid**: الفواتير القديمة كلها متسجلة ١٢:٠٠ الضهر (والاستيراد
   // بيسجل اليوم كله بنفس الوقت)، فترتيبها بالـuuid بيغيّر «الحساب السابق» بين طبعة وطبعة — نفس
   // الـ٣ فواتير بترتيبين طلعوا «سابق ٠» و«سابق ١٢٠٠» (مني، ١٨ ديسمبر 2026). الفاتورة بتتفصل
@@ -1417,6 +1408,15 @@ export function productMovements(productId: string, invoices: Invoice[], include
      * (`APPLY_STOCK_ON_SAVE` مقفول)، فكل فاتورة محفوظة عندها `stock_applied: false` — ومعناها هنا
      * «ما لمستش المخزون» فكانت بتتشال من «داخل/خارج» ومن سلسلة الرصيد، والصنف يفضل صفر.
      */
+    /**
+     * **المستند اللي حركته متطبقة على الرصيد المخزّن ما بيتعدّش تاني** (٢٨ ديسمبر ٢٠٢٦، قرار مينا:
+     * «الصح رقم المخزون»). `stock_applied: true` معناها إن `products.qty` شايل الحركة دي خلاص —
+     * فجمعها هنا فوقه هو اللي خلّى «داخل/خارج» وسلسلة الرصيد يقولوا ١٬٩٥٤ لصنف رصيده ١٢٤.
+     *
+     * `includeUnapplied` بقت تعني: هات المستندات اللي **لسه ما اتطبقتش** كمان (الطابور) — وهي
+     * اللي بتتحسب على الرصيد. المطبّق بيتشال من الحساب، ويفضل في القايمة كسجل للعرض بس.
+     */
+    if (inv.stock_applied === true) continue;
     if (inv.stock_applied === false && !includeUnapplied) continue;
     for (const it of inv.invoice_items ?? []) {
       if (it.product_id !== productId) continue;
@@ -1476,8 +1476,15 @@ export function movementChain<
   const same = (a: number, b: number) => Math.abs(round(a) - round(b)) < 0.0005;
   // كل الأثر بوحدة الأساس: الرصيد اللي السلسلة بتمشي عليه بالوحدة الأساسية.
   const effect = (m: M) => baseQtyOf(m, m.inQty) - baseQtyOf(m, m.outQty);
+  /**
+   * **صف بلا «قبل/بعد» ما بيكسرش السلسلة** (٢٨ ديسمبر ٢٠٢٦): صف الجرد في قاعدة مينا متسجل بـ
+   * `qty_before: null` و`qty_after: null`، فمجموع السجل كان `NaN` ⇒ الافتتاحي `NaN` ⇒ كل سطر
+   * «الرصيد بعد: ٠» والسلسلة `broken`. الصفوف دي بتتخطى في الحساب (وزيها اللي مش رقم)، واللي ليه
+   * رقمين بيتحسب عادي.
+   */
+  const usable = log.filter((l) => Number.isFinite(Number(l.qty_before)) && Number.isFinite(Number(l.qty_after)));
   const total =
-    log.reduce((sum, l) => sum + (Number(l.qty_after) - Number(l.qty_before)), 0) +
+    usable.reduce((sum, l) => sum + (Number(l.qty_after) - Number(l.qty_before)), 0) +
     moves.reduce((sum, m) => sum + effect(m), 0);
   const opening =
     recordedOpening === undefined || recordedOpening === null
@@ -1485,7 +1492,7 @@ export function movementChain<
       : round(Number(recordedOpening) || 0);
 
   const appliedOf = (l: { created_at: string; applied_at?: string | null }) => l.applied_at || l.created_at;
-  const leftLog = [...log].sort((a, b) => new Date(appliedOf(a)).getTime() - new Date(appliedOf(b)).getTime());
+  const leftLog = [...usable].sort((a, b) => new Date(appliedOf(a)).getTime() - new Date(appliedOf(b)).getTime());
   const leftMoves = [...moves].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
   const rows: Array<ChainRow<L, M>> = [];
   let running = opening;
@@ -1497,6 +1504,22 @@ export function movementChain<
       running = round(Number(l.qty_after));
       rows.push({ kind: "log", date: appliedOf(l), log: l, after: running });
       continue;
+    }
+    /**
+     * **الجرد بيمشي على الرصيد، مش بيتعلق** (٢٨ ديسمبر ٢٠٢٦): صف الجرد اللي جاي من الطابور بيقول
+     * «الرصيد بقى ١٢٤» — رقم مطلق مش فرق. لو مفيش صف سجل يبدأ من الرصيد الحالي، الجرد نفسه هو
+     * اللي بيمشي عليه، بدل ما السلسلة تتكسر والافتتاحي يطلع رقم مخترع.
+     */
+    const countAt = leftLog.findIndex((l) => String(l.kind) === "count" && Number.isFinite(Number(l.qty_after)));
+    if (countAt >= 0) {
+      const l = leftLog[countAt]!;
+      const beforeNextMove = !leftMoves.length || new Date(appliedOf(l)).getTime() <= new Date(leftMoves[0]!.date).getTime();
+      if (beforeNextMove) {
+        leftLog.splice(countAt, 1);
+        running = round(Number(l.qty_after));
+        rows.push({ kind: "log", date: appliedOf(l), log: l, after: running });
+        continue;
+      }
     }
     if (leftMoves.length) {
       const m = leftMoves.shift()!;
@@ -1957,8 +1980,13 @@ export function agingBuckets(
   const open = Number(opening) || 0;
   if (open > 0) debts.push({ at: 0, amount: open });
   else credits += -open;
-  for (const inv of invoices) {
-    if (inv.party_id !== partyId) continue;
+  /**
+   * **المستند الواحد حركة واحدة** (٢٨ ديسمبر ٢٠٢٦): نفس قاعدة `devicePartyBalances` و`statementRows`
+   * و`salesBreakdown`. من غيرها، الفاتورة اللي على الجهاز بنسختين (نسخة الجهاز + نسخة السيرفر)
+   * بتتحسب مرتين في خانات ٣٠/٦٠/٩٠ — فالخانات تجمع أكتر من «المستحق» اللي جنبها في نفس الصف.
+   */
+  for (const inv of uniqueInvoicesByIdentity((invoices ?? []).filter(Boolean))) {
+    if (!inv || inv.party_id !== partyId) continue;
     if (inv.invoice_type === returnType) credits += returnCredit(inv);
     else if (mainTypes.includes(inv.invoice_type)) {
       const net = round2((Number(inv.total) || 0) - paidOnInvoice(inv));
@@ -2026,57 +2054,6 @@ export function agingBuckets(
  * «اللي لسه على العميل» وبيفتح شاشة التحصيلات اللي بتقول رقم تاني — رقمين لنفس السؤال في نفس اليوم.
  * جمع واحد، في مكان واحد، الشاشتين بتستخدموه.
  */
-export function owedFromAgingRows(
-  rows: ReadonlyArray<{ party_type: string; owed: number | string | null }>,
-  partyType: PartyType,
-): number {
-  let total = 0;
-  for (const row of rows) {
-    if (row.party_type !== partyType) continue;
-    total += Math.max(Number(row.owed) || 0, 0);
-  }
-  return round2(total);
-}
-
-/**
- * نفس الرقم على الجهاز، لحساب داتابيزه لسه ماشغّلتش party_aging: دورة أعمار لكل طرف ونجمعهم،
- * والرصيد الافتتاحي بيتحسب أقدم دين — نفس القاعدة اللي شاشة التحصيلات بترجع لها.
- */
-export function owedOnDevice(
-  parties: ReadonlyArray<{ id: string; opening_balance?: number | null }>,
-  invoices: Invoice[],
-  payments: Payment[],
-  partyType: PartyType,
-): number {
-  let total = 0;
-  for (const p of parties) {
-    total += Math.max(agingBuckets(p.id, p.opening_balance ?? 0, invoices, payments, partyType).owed, 0);
-  }
-  return round2(total);
-}
-
-/**
- * الرقم اللي بيتعرض كـ«آجل مستحق»، من نفس المصدر اللي شاشة التحصيلات بتستخدمه — بكل فروعه:
- *  - الدالة موجودة وبترجّع صف لكل طرف: مجموع صفوفها.
- *  - الدالة مش موجودة، أو فيه طرف مالوش صف فيها (اتضاف بعد آخر حساب): الحساب على الجهاز لكل
- *    الأطراف، زي ما شاشة التحصيلات بتعمل بالحرف. من غير الفرع ده كان كارت التقارير يقول صفر
- *    والشاشة اللي بيفتحها تقول الرقم الحقيقي.
- */
-export function owedTotal(input: {
-  parties: ReadonlyArray<{ id: string; opening_balance?: number | null }>;
-  rows: ReadonlyArray<{ party_type: string; party_id: string; owed: number | string | null }>;
-  invoices: Invoice[];
-  payments: Payment[];
-  partyType: PartyType;
-  serverAvailable: boolean;
-}): number {
-  const { parties, rows, invoices, payments, partyType, serverAvailable } = input;
-  const covered = new Set(rows.filter((r) => r.party_type === partyType).map((r) => r.party_id));
-  const complete = serverAvailable && parties.every((p) => covered.has(p.id));
-  if (complete) return owedFromAgingRows(rows, partyType);
-  return owedOnDevice(parties, invoices, payments, partyType);
-}
-
 /**
  * مبيعات يوم واحد من مستندات الجهاز، **صافي بعد المرتجعات** (قرار مينا ١٣ ديسمبر).
  * ملاحظة: `home_summary` على السيرفر لسه بتحسب الإجمالي — الشاشة بقت من الجهاز فمش بتقرأها للأرقام دي:

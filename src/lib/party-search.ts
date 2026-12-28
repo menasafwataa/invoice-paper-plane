@@ -23,22 +23,28 @@ export interface PartyIndex {
  * second customer with the same name. Normalising is a comparison only: the name saved and printed
  * is the one that was typed.
  */
-export function normalizeArabicName(text: string): string {
-  return String(text ?? "")
-    .replace(/[\u064B-\u0652\u0670\u0640]/g, "")
-    .replace(/[أإآٱ]/g, "ا")
-    .replace(/ى/g, "ي")
-    .replace(/ئ/g, "ي")
-    .replace(/ؤ/g, "و")
-    .replace(/ة/g, "ه")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
-}
+/**
+ * التوحيد اتنقل لـ`arabic-name.ts` (٢٨ ديسمبر ٢٠٢٦) عشان الشاشات اللي بتقرا اسم ما تسحبش فهرس
+ * العملاء معاها. التصدير هنا بيفضل زي ما هو، فمفيش استيراد قديم بيتغيّر.
+ */
+export { normalizeArabicName } from "./arabic-name";
+import { normalizeArabicName } from "./arabic-name";
 
 export function partyIndex(parties: Party[]): PartyIndex {
-  const keys = parties.map((p) => normalizeArabicName(p.name));
-  return { rows: parties, keys, words: keys.map((k) => k.split(" ").filter(Boolean)) };
+  /**
+   * **صف بلا اسم ما يوقعش الشاشة** (٢٨ ديسمبر ٢٠٢٦، كونسول البوابة: `TypeError: Cannot read properties
+   * of undefined (reading 'length')` جوه `party-search` على شاشة العملاء). `rows` كان بيرجع الصفوف
+   * الخام زي ما هي، والترتيب في `nearPartyMatches` بيقرا `party.name.length` — صف واحد بلا `name`
+   * (صف مستورد/قديم) كان بيكسر البحث كله، والشاشة تفضل على حالة قديمة.
+   */
+  const rows: Party[] = [];
+  const keys: string[] = [];
+  for (const p of Array.isArray(parties) ? parties : []) {
+    if (!p || typeof p !== "object") continue;
+    rows.push(p);
+    keys.push(normalizeArabicName(String((p as { name?: string }).name ?? "")));
+  }
+  return { rows, keys, words: keys.map((k) => k.split(" ").filter(Boolean)) };
 }
 
 export interface PartyMatches {
@@ -51,7 +57,17 @@ export interface PartyMatches {
 }
 
 export function matchParties(index: PartyIndex, query: string, limit = 8): PartyMatches {
+  /**
+   * **الفهرس الناقص ما يوقعش الشاشة** (٢٨ ديسمبر ٢٠٢٦، كونسول البوابة: `TypeError: Cannot read
+   * properties of undefined (reading 'length')` في `party-search` على شاشة العملاء). أي حد بينادي
+   * الدالة دي بفهرس مش مبني بالكامل (أو بمصفوفة فاضية) كان بيوقع البحث كله؛ الدالتين بقوا ياخدوا
+   * الافتراضي بدل ما يفترضوا الشكل.
+   */
+  const rows0 = Array.isArray(index?.rows) ? index.rows : [];
+  const keys0 = Array.isArray(index?.keys) ? index.keys : [];
+  const index0 = { rows: rows0, keys: keys0, words: Array.isArray(index?.words) ? index.words : [] };
   const q = normalizeArabicName(query);
+  index = index0;
   if (!q) return { rows: index.rows.slice(0, limit), exact: null, count: index.rows.length };
   const rows: Party[] = [];
   let count = 0;
@@ -75,7 +91,11 @@ export function matchParties(index: PartyIndex, query: string, limit = 8): Party
  * on the wrong account.
  */
 export function nearPartyMatches(index: PartyIndex, query: string, limit = 3): Party[] {
+  const rows0 = Array.isArray(index?.rows) ? index.rows : [];
+  const keys0 = Array.isArray(index?.keys) ? index.keys : [];
+  const index0 = { rows: rows0, keys: keys0, words: Array.isArray(index?.words) ? index.words : [] };
   const q = normalizeArabicName(query);
+  index = index0;
   // Three letters is a word like «ابو» that sits inside half the list: too short to be a typo of one.
   if (q.length < 4) return [];
   const maxDistance = q.length <= 6 ? 1 : 2;
@@ -98,7 +118,9 @@ export function nearPartyMatches(index: PartyIndex, query: string, limit = 3): P
     if (best <= maxDistance) out.push({ party: index.rows[i]!, distance: best });
     if (out.length >= 40) break;
   }
-  out.sort((a, b) => a.distance - b.distance || a.party.name.length - b.party.name.length);
+  // الاسم ممكن يكون `undefined` في صف قديم — الترتيب ما يقراش عليه.
+  const nameLen = (p: Party | undefined) => String((p as { name?: string } | undefined)?.name ?? "").length;
+  out.sort((a, b) => a.distance - b.distance || nameLen(a.party) - nameLen(b.party));
   return out.slice(0, limit).map((x) => x.party);
 }
 

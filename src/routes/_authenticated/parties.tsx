@@ -57,6 +57,7 @@ import { printDoc } from "@/lib/print-doc";
 import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
 import { isOfflineNow, readSavedList } from "@/lib/offline-cache";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
+import { readCompleteMark } from "@/lib/list-completeness";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ListDownloading } from "@/components/app/ListDownloading";
 import { listPresence } from "@/lib/list-presence";
@@ -88,6 +89,7 @@ import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
 import { storedUserId } from "@/lib/auth-session";
+import { noteNumbersTrace } from "@/lib/numbers-trace";
 import { clearPartyLocation, locationLabel, mapLinkFor, partyLocationOf, readPartyLocations, savePartyLocation } from "@/lib/party-location";
 import { partyHasFoldedData } from "@/lib/party-form";
 import { settleWithin } from "@/lib/prefetch";
@@ -116,9 +118,12 @@ export const Route = createFileRoute("/_authenticated/parties")({
       qc.ensureQueryData(partiesQuery(deps.kind)),
       qc.ensureQueryData(partyBalancesQuery()),
       qc.ensureQueryData(settingsQuery()),
-      // «آخر عملية» needs the dates, so the list is ordered from what actually happened.
-      qc.ensureQueryData(invoicesQuery()),
-      qc.ensureQueryData(paymentsQuery()),
+      /**
+       * **«آخر عملية» ما بتمنعش رسم الشاشة** (٢٧ ديسمبر ٢٠٢٦): الـloader كان بيستنى `invoicesQuery()`
+       * — **كل** فواتير الجهاز (١٠٬٨٣٠) — و`paymentsQuery()` قبل ما الشاشة ترسم. على جهاز مينا ده
+       * ثواني، والنتيجة إن الشاشة كانت بتبان كأنها معلّقة. العمود بيتعبّى لما القايمة توصل، والشاشة
+       * ترسم بالأسماء والأرصدة فورًا.
+       */
       qc.ensureQueryData(teamQuery()).catch(() => null),
       qc.ensureQueryData(priceListsQuery()).catch(() => []),
     ]),
@@ -338,7 +343,25 @@ function PartiesBody() {
   const nothingToTotal =
     rows.length === 0 && (savedRowCounts.data?.invoices ?? 0) + (savedRowCounts.data?.payments ?? 0) === 0;
   // أطراف مستخرجة من فواتير ناقصة: مفيش رصيد يتقال — «غير متاح»، مش صفر.
-  const noBalanceFigure = !nothingToTotal && (balView === null || balancesMissing || showingPartial);
+  /**
+   * **السندات الناقصة على الجهاز** (٢٨ ديسمبر ٢٠٢٦، مينا: رصيد المورد ٢٬٦٢٩٬٧٩٥٫٥١ = فواتير − مدفوع
+   * مع الفواتير بس، **بدون أي سند**، والشريط بيقول «٠ لسه ما نزلش»).
+   *
+   * فحص الاكتمال كان بيعدّ **الفواتير** وبس، فسندات ناقصة كانت بتعدّي على إنها «كاملة» والرقم يطلع
+   * غلط من غير تحذير. دلوقتي بنقارن عدد السندات على الجهاز بعدد السندات اللي العلامة سجّلته: أي نقص
+   * ⇒ الأرقام تتحوّل «غير متاح» والسطر بيقول السبب، بدل رقم ناقص السندات.
+   */
+  const paymentsMarkRows = (() => {
+    try {
+      return readCompleteMark(storedUserId() ?? "", "payments")?.rows ?? 0;
+    } catch {
+      return 0;
+    }
+  })();
+  const paymentsOnDevice = savedRowCounts.data?.payments ?? 0;
+  const paymentsShort = Math.max(paymentsMarkRows - paymentsOnDevice, 0);
+  const noBalanceFigure =
+    !nothingToTotal && (balView === null || balancesMissing || showingPartial || paymentsShort > 0);
   /** عدد المستندات اللي الرقم محسوب منها، واللي لسه ما نزلش — للسطر اللي تحت الأرقام. */
   const docsOnDevice = (savedRowCounts.data?.invoices ?? 0) + (savedRowCounts.data?.payments ?? 0);
   // سبب الرفض بالأرقام — «غير متاح» لوحدها مابتقولش لمينا ولا لينا إيه اللي ناقص.
@@ -348,7 +371,9 @@ function PartiesBody() {
    * («التنزيل ما سجّلش اكتمال فواتير وسندات على الجهاز»)، وده مش كلام يتقال لصاحب محل. السبب الفني
    * نفسه لسه موجود للدعم جوّه زرار التنزيل (بيتنسخ بالخطوات).
    */
-  const gateWhy = balancesMissing
+  const gateWhy = paymentsShort > 0
+    ? t("السندات على الجهاز أقل من اللي اتسجل — الأرقام ناقصة، اضغط «نزّل» تحت.")
+    : balancesMissing
     ? t("أرصدة السيرفر مش على الجهاز")
     : gateReason.code === "ok"
       ? gateNote
@@ -857,6 +882,18 @@ function PartiesBody() {
     // The search and «أصحاب الأرصدة فقط» narrow the rows on screen; the paper prints this figure
     // too, so a filtered total is never read as the whole book.
     allTotal: round2(parties.reduce((sum, p) => sum + displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id)), 0)),
+    /**
+     * **القايمة بتسجّل مجموعها** (٢٨ ديسمبر ٢٠٢٦، «الرئيسية تقرا من نفس المصدر»): نفس الدالة
+     * (`displayedBalance` على `balMap`) — والسجل ده بيخلّي مطابقة الرئيسية بالقايمة رقم مقاس.
+     */
+    trace: noteNumbersTrace(storedUserId(), {
+      at: Date.now(),
+      screen: "parties",
+      kind: partyType,
+      value: round2(parties.reduce((sum, p) => sum + displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id)), 0)),
+      rows: parties.length,
+      source: balView?.source ?? "documents",
+    }),
   });
   const printSummary = () => {
     const store = shopName(settings);
@@ -1266,9 +1303,16 @@ function PartiesBody() {
       {gateReason.code === "ok-device" && !noBalanceFigure ? (
         <p className="mx-1 mt-2 text-[11px] leading-relaxed text-muted-foreground">{gateReason.detail}</p>
       ) : null}
-      {!figuresTrusted && gateWhy ? (
+      {/*
+        **مفيش نافذة لما مفيش حاجة ناقصة** (٢٨ ديسمبر ٢٠٢٦، كلام مينا: «الفواتير دايمًا بتقول لي مش موجود
+        على الجهاز»). الشاشة كانت بتطبع «الرقم ده من ١٤٧٥٥ مستند، وفيه ٠ لسه ما نزلش — السبب: نسخة
+        الفواتير والسندات لسه ناقصة». صفر ناقص و«لسه ناقصة» في سطر واحد = تناقض بيخلّي الرقم يبان
+        مشكوك فيه وهو كامل. النافذة بقت بتظهر بس لما فيه مستند فعلًا ناقص (سندات أقل من اللي اتسجل،
+        أو أرصدة السيرفر مش على الجهاز)، وسطر «الرقم ده من N مستند» بيتشال لما مفيش ناقص.
+      */}
+      {!figuresTrusted && gateWhy && (paymentsShort > 0 || balancesMissing) ? (
         <p className="mx-1 mt-2 rounded-xl bg-warning/10 p-2.5 text-[11px] font-semibold leading-relaxed text-warning-deep">
-          {docsOnDevice > 0
+          {paymentsShort > 0 && docsOnDevice > 0
             ? t("الرقم ده من {docs} مستند على الجهاز، وفيه {pending} لسه ما نزلش — السبب: {why}", {
                 docs: String(docsOnDevice),
                 pending: String(Math.max(pendingDocs, 0)),

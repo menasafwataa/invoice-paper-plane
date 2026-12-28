@@ -1,4 +1,4 @@
-import { normalizeArabicName } from "./party-search";
+import { normalizeArabicName } from "./arabic-name";
 
 /**
  * A name the way the database compares it: trimmed, spaces collapsed, case ignored, and the Arabic

@@ -46,6 +46,8 @@ import {
   partyBalancesQuery,
   productsQuery,
   recentInvoicesQuery,
+  localDbSalesQuery,
+  localDbRecentQuery,
   settingsQuery,
   teamQuery,
   warehousesQuery,
@@ -55,11 +57,13 @@ import { balanceTileSide, HOME_SALE_TYPES, homeMissing, invoicesUnknown, parties
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, arabicCount} from "@/lib/format";
 import { Money } from "@/components/app/Money";
-import { EMPTY_SETTINGS, INVOICE_TYPE_LABELS } from "@/lib/types";
+import { EMPTY_SETTINGS, INVOICE_TYPE_LABELS, type Invoice } from "@/lib/types";
 import { stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import type { Order } from "@/lib/types";
 
 import { isLocalOnly } from "@/lib/local-only";
+import { noteNumbersTrace } from "@/lib/numbers-trace";
+import { storedUserId } from "@/lib/auth-session";
 import { countPendingDocuments, useInvoicesWithPendingLoose, usePartiesWithPendingLoose, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
@@ -261,7 +265,41 @@ function Home() {
   // اتبعتش. قبل كده كانت أول ٦ صفوف من السيرفر لوحدها، فأي فاتورة لسه على الجهاز أو أي قراءة رجعت
   // فاضية كانت بتخلي الرئيسية تقول «لا توجد فواتير» والحساب فيه فواتير.
   // بلا تعليق: الرئيسية بترسم من اللقطة، والقايمة توصل بعدين (قياس: التعليق كان بيحبس أول رسم ٢٫٤ ثانية).
-  const allInvoices = useInvoicesWithPendingLoose();
+  /**
+   * **أرقام الرئيسية من القاعدة، مش من قايمة في الرام** (٢٧ ديسمبر ٢٠٢٦): القايمة الكاملة كانت
+   * بتفضل محجوزة (~٦ كيلو لكل فاتورة = ~٦٥ ميجا على مخزن مينا) عشان تلات أرقام وعدّاد وخمس صفوف.
+   * بيع اليوم/الشهر والعدّاد بقوا من SQL (`localDbSalesQuery`)، والقايمة بقت صفحة ٥٠ صف
+   * (`localDbRecentQuery`) — والاحتياطي هو القديم بالحرف لما القاعدة ما تكونش جاهزة.
+   */
+  const dbSales = useQuery(localDbSalesQuery());
+  /**
+   * **القايمة ما تفتحش القاعدة لما الأرقام جايه من الملخص** (٢٨ ديسمبر ٢٠٢٦): الملخص المحفوظ بيحمل
+   * أحدث ٦ صفوف كمان (`home-sales-cache`)، فلو الأرقام من الملخص (`source === "cache"`) مفيش داعي
+   * نبني القاعدة عشان القايمة — ولو الملخص مش معه صفوف، القايمة تجيب من القاعدة زي الأول.
+   */
+  const salesFromCache = dbSales.data?.source === "cache";
+  const dbRecent = useQuery({
+    ...localDbRecentQuery(),
+    enabled: !!dbSales.data && !salesFromCache,
+  });
+  /**
+   * **الفواتير ما تتحمّلش والقراءة من القاعدة لسه بتبدأ** (٢٨ ديسمبر ٢٠٢٦، قياس الذاكرة: الرئيسية
+   * peak ٣٨٫٦ → steady ٦٨٫٣ ميجا). `enabled: !dbSales.data` كان بيسمح بالتحميل في اللحظة اللي
+   * `dbSales.data` فيها `undefined` — يعني **قبل** ما القاعدة تجاوب — فالفواتير وبنودها (١٠٬٨٣١ +
+   * ٥٤٬٢٨٧ صف) بتتحمّل في الرام وتفضل في كاش الكويري بعد ما الرقم يظهر من القاعدة أصلًا. الرقم
+   * بيطلع من القاعدة، والنسخة الكاملة تفضل ماسكة الذاكرة.
+   *
+   * القاعدة: التحميل بس لما القاعدة **ترد** إنها مش قادرة (`null`) أو تفشل — مش وهي لسه بتحسب.
+   */
+  const allInvoices = useInvoicesWithPendingLoose({
+    enabled: (dbSales.isSuccess && !dbSales.data) || dbSales.isError,
+  });
+  const cachedRecent = (dbSales.data as { recent?: Invoice[] } | undefined)?.recent ?? [];
+  const listInvoices = salesFromCache
+    ? cachedRecent
+    : dbSales.data
+      ? (dbRecent.data ?? [])
+      : allInvoices;
   const branchView = useBranchView();
   const invoicesBusy = useIsFetching({ queryKey: ["invoices"] }) > 0;
   const settingsQ = useQuery(settingsQuery());
@@ -291,7 +329,7 @@ function Home() {
    * **حساب أرقام الرئيسية** (٢٦ ديسمبر ٢٠٢٦): أول ما الفواتير والأرصدة تبقى جاهزة، بنسجّل اللحظة —
    * ده اللي بيورينا إذا الـ١٣ ثانية في التخزين ولا في الحساب.
    */
-  const invoiceCount = Array.isArray(allInvoices) ? allInvoices.length : 0;
+  const invoiceCount = dbSales.data ? dbSales.data.count : Array.isArray(allInvoices) ? allInvoices.length : 0;
   useEffect(() => {
     if (invoiceCount > 0) traceOpen("أرقام الرئيسية", `${invoiceCount} فاتورة`);
   }, [invoiceCount]);
@@ -306,12 +344,26 @@ function Home() {
   // The two sales figures are built from the invoices on the device, and the two balances from the
   // parties on it. A dash belongs only where that list is genuinely absent - not where a summary
   // call the screen does not even read failed to answer.
-  const invoicesMissing = useNotLoaded("invoices");
+  // القاعدة بترجّع الأرقام ⇒ القايمة الكاملة مش محمّلة **بالقصد**، ومش «ناقصة»: من غير كده
+  // شريط «بعض البيانات مش موجودة» كان هيظهر على الرئيسية كل مرة (٢٧ ديسمبر ٢٠٢٦).
+  // **`source` هو اللي بيحكم** (٢٨ ديسمبر ٢٠٢٦): الرقم اللي جاي من القاعدة كامل، واللي جاي من
+  // مستندات الجهاز (والقاعدة لسه بتتبني) مش كامل بالضرورة — فالناقص يتقال زي ما كان.
+  // «cache» نفس حكم «db»: الملخص المحفوظ بيتولد من القاعدة وبيتحقق ببصمة الكتابة قبل ما يتعرض
+  // (`home-sales-cache.ts`)، فهو رقم كامل زي اللي جاي من القاعدة بالحرف.
+  const salesFromDb = dbSales.data?.source === "db" || dbSales.data?.source === "cache";
+  const invoicesMissing = !salesFromDb && useNotLoaded("invoices");
   // قايمة فاضية مش صفر: على جهاز لسه بينزّل، الفواتير مش موجودة بعد فالمجموع بيطلع 0 وده مش رقم.
   // الصفر بيبقى حقيقي بس لما خطوة «كل الفواتير» تكون خلصت والقايمة فاضية فعلاً.
   const warm = useWarmState();
   const invoicesStepDone = warm.finishedLabels.includes("كل الفواتير");
-  const salesUnavailable = invoicesUnknown({ missing: invoicesMissing, count: allInvoices.length, stepDone: invoicesStepDone, localOnly: isLocalOnly() });
+  const salesUnavailable = salesFromDb
+    ? false
+    : invoicesUnknown({
+        missing: invoicesMissing,
+        count: dbSales.data?.count ?? allInvoices.length,
+        stepDone: invoicesStepDone,
+        localOnly: isLocalOnly(),
+      });
   // Both called, always: a hook on the right of || is skipped when the left one answers, and the
   // order of the hooks is the state of the screen.
   const customersMissing = useNotLoaded("customers");
@@ -390,13 +442,15 @@ function Home() {
    * يوم فيه مرتجع ١٥٠ وبس كان بيعرض «بيع اليوم = −١٥٠». مفيش بيع بالسالب.
    */
   const { today, month } = useMemo(() => {
+    // القاعدة بتحسب التلاتة بنفس العمود المخزّن بنفس دوال البرنامج (salesEffect + kept) — نفس الرقم.
+    if (dbSales.data) return { today: dbSales.data.today, month: dbSales.data.month };
     const d = cairoDay(new Date());
     const m = cairoMonth(new Date());
     return {
       today: salesBreakdown(allInvoices, (i) => cairoDay(i.created_at) === d),
       month: salesBreakdown(allInvoices, (i) => cairoMonth(i.created_at) === m),
     };
-  }, [allInvoices]);
+  }, [allInvoices, dbSales.data]);
   /** سطر تحت الكارت: المرتجعات والصافي، وبيظهر بس لما فيه مرتجع. */
   const splitNote = (b: { returns: number; net: number }) =>
     b.returns > 0 ? `${t("مرتجعات")} ${b.returns} · ${t("الصافي")} ${b.net}` : undefined;
@@ -419,6 +473,18 @@ function Home() {
   };
   const customerSide = side(customers, "customer");
   const supplierSide = side(suppliers, "supplier");
+  /**
+   * **الرئيسية بتسجّل الرقم اللي عرضته** (٢٨ ديسمبر ٢٠٢٦، مينا: «الشاشة الرئيسية تقرا من نفس المصدر»).
+   * نفس دالة القايمة (`displayedBalance` على `partyBalanceMapOf`) — والسجل ده بيخلّي «نفس الرقم»
+   * يتقاس: البوابة تقارن `home` بـ`parties` في `numbers-trace-v1`.
+   */
+  useEffect(() => {
+    const uid = storedUserId();
+    if (!uid) return;
+    const source = !balancesLive ? "snapshot" : (balMap?.source ?? "documents");
+    noteNumbersTrace(uid, { at: Date.now(), screen: "home", kind: "customer", value: customerSide.net, rows: customers.length, source });
+    noteNumbersTrace(uid, { at: Date.now(), screen: "home", kind: "supplier", value: supplierSide.net, rows: suppliers.length, source });
+  }, [customerSide.net, supplierSide.net, customers.length, suppliers.length, balancesLive, balMap]);
   // الكارت بيعرض الرقم موجب ومعاه الكلمة (لنا/علينا/لهم) — نفس قراءة شاشة العملاء بالحرف.
   const customerTile = balanceTileSide(customerSide.net, partiesMissing, "customer");
   const supplierTile = balanceTileSide(supplierSide.net, partiesMissing, "supplier");
@@ -429,7 +495,8 @@ function Home() {
    * بياخد منها؛ أول ما الحساب الحي يجهز، الرقم الحي بياخد مكانه في نفس اللحظة (مفيش رقم قديم بيفضل).
    */
   const snapshot = useMemo(() => readHomeSnapshot(), []);
-  const salesLive = allInvoices.length > 0 || invoicesStepDone;
+  // القاعدة بترجّع الأرقام مباشرة ⇒ الرقم حي من أول لحظة (والقايمة الكاملة مش محمّلة أصلًا).
+  const salesLive = !!dbSales.data || allInvoices.length > 0 || invoicesStepDone;
   const balancesLive = balMap !== null;
   const shownToday = salesLive ? today : (snapshot?.day ?? today);
   const shownMonth = salesLive ? month : (snapshot?.month ?? month);
@@ -441,8 +508,14 @@ function Home() {
   const waitingForNumbers = !salesLive && !snapshot;
   const shownCustomers = balancesLive ? customerSide : (snapshot?.customers ?? customerSide);
   const shownSuppliers = balancesLive ? supplierSide : (snapshot?.suppliers ?? supplierSide);
-  const shownCustomerTile = balancesLive ? customerTile : balanceTileSide(shownCustomers.net, partiesMissing, "customer");
-  const shownSupplierTile = balancesLive ? supplierTile : balanceTileSide(shownSuppliers.net, partiesMissing, "supplier");
+  /**
+   * **رقم لسه ما اتحسبش ما يطبعش صفر** (٢٧ ديسمبر ٢٠٢٦): أثناء بناء قاعدة الجهاز `balancesLive` فولس
+   * و`partiesMissing` فولس، فالكارت كان بيطبع ٠ لحد ما القاعدة تخلص (مقيس: ٠ ⇒ ٧٤٬٢١٠٫٠١). دلوقتي
+   * بيقول «لسه بيتحسب».
+   */
+  const balancesComputing = !balancesLive && !snapshot;
+  const shownCustomerTile = balancesLive ? customerTile : balanceTileSide(shownCustomers.net, partiesMissing, "customer", balancesComputing);
+  const shownSupplierTile = balancesLive ? supplierTile : balanceTileSide(shownSuppliers.net, partiesMissing, "supplier", balancesComputing);
   // اللقطة بتتكتب بعد ما الأرقام الحية تتوفر — بنفس الدالة اللي الشاشة بتحسب بيها، مفيش حساب تاني.
   const latestSnapshot = useRef<{ day: typeof today; month: typeof month; customers: typeof customerSide; suppliers: typeof supplierSide } | null>(null);
   useEffect(() => {
@@ -478,10 +551,10 @@ function Home() {
 
   const invoices = useMemo(
     () =>
-      filterByBranch(allInvoices, branchView)
+      filterByBranch(listInvoices, branchView)
         .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))
         .slice(0, 5),
-    [allInvoices, branchView],
+    [listInvoices, branchView],
   );
   // «خلص من المخزون» و«وصل حد الطلب» حاجتين مختلفتين، وكل واحدة ليها جملتها على الشاشة.
   /**
@@ -564,7 +637,7 @@ function Home() {
         >
           <Tile
             label={t("بيع اليوم")}
-            value={salesTile(shownToday.sales, salesUnavailable || waitingForNumbers).value}
+            value={salesTile(shownToday.sales, salesUnavailable, waitingForNumbers).value}
             note={splitNote(today)}
             settings={settings}
           />
@@ -576,7 +649,7 @@ function Home() {
         >
           <Tile
             label={t("بيع الشهر")}
-            value={salesTile(shownMonth.sales, salesUnavailable || waitingForNumbers).value}
+            value={salesTile(shownMonth.sales, salesUnavailable, waitingForNumbers).value}
             note={splitNote(month)}
             settings={settings}
           />
@@ -784,13 +857,13 @@ function Home() {
         {invoices.length === 0 && !invoicesBusy &&
           (recentMissing ? (
             <NotLoadedState what={t("أحدث الفواتير")} queryKey={["invoices_recent"]} />
-          ) : branchView.filtering && allInvoices.length > 0 ? (
+          ) : branchView.filtering && invoiceCount > 0 ? (
             // «لا توجد فواتير بعد» على فرع فاضي والشركة فيها فواتير: اللي بيقراها يفتكر البرنامج
             // ضايع أو يبدأ يسجّل من الأول. الحالتين مختلفتين وليهم جملتين (١٨ ديسمبر ٢٠٢٦).
             <div className="py-6 text-center">
               <p className="text-sm text-muted-foreground">
                 {t("الفرع اللي انت فيه مفيهوش فواتير — الشركة فيها {n} على فروع تانية.", {
-                  n: arabicCount(allInvoices.length, "فاتورة", "فاتورتين", "فواتير"),
+                  n: arabicCount(invoiceCount, "فاتورة", "فاتورتين", "فواتير"),
                 })}
               </p>
               <Link to="/invoices" search={{ branch: "all" }} className="mt-2 inline-block text-sm font-semibold text-primary">

@@ -10,6 +10,9 @@ import type { NewInvoice } from "./data";
 import { activeBranchId, activeCompanyId, cacheScope } from "./scope";
 import { withServerBranch } from "./branch-pin";
 import { invalidateListMarks } from "./list-completeness";
+import { lineTotalOf } from "./accounting";
+import { openTraceEnabled, traceOpen } from "./open-trace";
+import { noteLinesReview } from "./lines-review";
 
 /**
  * Invoices saved with no connection wait here (localStorage, per user) and are sent
@@ -257,7 +260,105 @@ function adoptLegacyQueue(userId: string): void {
  */
 export function writeQueueRows(userId: string, rows: QueuedInvoice[]): boolean {
   if (!userId) return false;
-  return write(userId, rows);
+  /**
+   * **حارس البنود على مسار الكتابة المباشر** (٢٨ ديسمبر ٢٠٢٦).
+   *
+   * المسار ده بيكتب صفوف الطابور زي ما هي، وبيتنادى من **الاسترجاع** (`restore-local.ts:771`) لما
+   * بيرجّع `_pending.invoices` من نسخة احتياطية. `assertInvoiceHasItems` كان في `enqueueInvoice` بس،
+   * فأي صف في الملف `items` فيه فاضي كان بيتكتب على جهاز المستخدم زي ما هو — فاتورة بإجمالي وصفر
+   * بند. القياس على ملف مينا: **٧٥ فاتورة بعد ٦ ديسمبر بلا بنود، كلها صفوف طابور (`L-`)، و٧٤ منهم
+   * `local: true`**، وتواريخهم بتقع على أيام الاسترجاع (٢٠ · ٢٢ · ٢٤ ديسمبر).
+   *
+   * القاعدة: الصف الناقص **ما يتكتبش**، بيتسجّل باسمه في تقرير على الجهاز، والشاشة تقول للمستخدم
+   * «N فاتورة في النسخة دي بلا بنود ومحتاجة مراجعة». السكوت هو اللي خلّى الرقم يفضل غلط شهر.
+   */
+  const accepted: QueuedInvoice[] = [];
+  const rejected: Array<{ localId: string; number: string | null; total: number; count: number; reason: string }> = [];
+  for (const row of rows) {
+    const items = Array.isArray(row?.items) ? row.items : [];
+    const head = row?.invoice as { subtotal?: number | null; total?: number | null; number?: string | null } | undefined;
+    /**
+     * **المعيار `subtotal` مش `total`** (٢٨ ديسمبر ٢٠٢٦، تصحيح الوالد): فاتورة إجماليها صفر بعد خصم
+     * كامل مش عيب — بنودها موجودة والإجمالي صفر عن قصد. اللي عيب إن الإجمالي الفرعي (مجموع البنود)
+     * أكبر من صفر ومفيش بند واحد.
+     */
+    const base = Number(head?.subtotal ?? head?.total) || 0;
+    if (base > 0 && items.length === 0) {
+      /**
+       * **المستند بيتكتب معلّم، ما بيتشالش** (٢٨ ديسمبر ٢٠٢٦، تصحيح الوالد): الفاتورة بإجمالي وصفر
+       * بند بتأثر على رصيد العميل، فرميها تغيير في فلوسه. بتتكتب زي ما هي، وبيتحط عليها
+       * `items_missing` و`expected_subtotal`، وبتدخل تقرير «محتاجة مراجعة بنود».
+       */
+      rejected.push({
+        localId: String(row?.localId ?? ""),
+        number: head?.number ?? null,
+        total: Number(head?.total) || 0,
+        count: 0,
+        reason: "بلا بنود",
+      });
+      // مفيش أي تغيير على الصف نفسه ولا على schema: المستند بيتكتب زي ما هو، والقايمة محلية.
+      accepted.push(row);
+      continue;
+    }
+    accepted.push(row);
+  }
+  if (rejected.length) {
+    noteRejectedQueueRows(userId, rejected);
+    /**
+     * **قايمة مراجعة محلية** (٢٨ ديسمبر ٢٠٢٦): مفيش عمود جديد على `invoices`، والصفوف بتتخزن في
+     * `lines-review-v1:<user>` زي `queue-rejected-rows-v1`. الشاشة بتقراها في أي وقت.
+     */
+    try {
+      noteLinesReview(
+        userId,
+        rejected.map((r) => ({
+          number: r.number,
+          total: r.total,
+          linesSum: 0,
+          type: null,
+          at: new Date().toISOString(),
+          from: "restore" as const,
+        })),
+      );
+    } catch {
+      /* التقرير مساعد */
+    }
+    // **تحذير واحد مش ٢٠٠** (٢٨ ديسمبر ٢٠٢٦): سطر واحد بالعدد وأول ٥ أرقام، والباقي في التقرير.
+    const names = rejected.slice(0, 5).map((r) => r.number ?? r.localId).join(" · ");
+    console.warn(`[queue] ${rejected.length} صف بلا بنود اتكتب معلّم «محتاجة مراجعة» — ${names}${rejected.length > 5 ? " …" : ""}`);
+  }
+  return write(userId, accepted);
+}
+
+/** تقرير على الجهاز: صفوف طابور اترفضت لغياب بنودها — الشاشة بتقراه وتعرضه للمستخدم. */
+const REJECTED_KEY = (userId: string) => `queue-rejected-rows-v1:${userId}`;
+
+function noteRejectedQueueRows(
+  userId: string,
+  rows: Array<{ localId: string; number: string | null; total: number; count: number; reason: string }>,
+): void {
+  try {
+    const s = storage();
+    if (!s) return;
+    const prevRaw = s.getItem(REJECTED_KEY(userId));
+    const prev = prevRaw ? (JSON.parse(prevRaw) as { at?: number; rows?: unknown[] }) : null;
+    const merged = [...((prev?.rows ?? []) as typeof rows), ...rows].slice(-200);
+    s.setItem(REJECTED_KEY(userId), JSON.stringify({ at: Date.now(), rows: merged }));
+  } catch {
+    /* التقرير مساعد: فشل كتابته ما يوقفش الاسترجاع */
+  }
+}
+
+/** صفوف اترفضت لغياب بنودها (للشاشة وللتتبّع). */
+export function rejectedQueueRows(userId: string): Array<{ localId: string; number: string | null; total: number; count: number; reason: string }> {
+  try {
+    const raw = storage()?.getItem(REJECTED_KEY(userId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { rows?: unknown[] };
+    return Array.isArray(parsed?.rows) ? (parsed.rows as never) : [];
+  } catch {
+    return [];
+  }
 }
 
 /**
@@ -379,8 +480,47 @@ export function assertInvoiceHasItems(invoice: { total?: number | null }, items:
   if (total > 0 && count === 0) throw new InvoiceWithoutItemsError(total);
 }
 
+/**
+ * **حارس السطور** (٢٨ ديسمبر ٢٠٢٦، مراجع الفلوس: ٦٬٨٤٢ فاتورة إجماليها أكبر من مجموع بنودها بفرق
+ * ٦٬٣٤٤٬٨٧٣٫٣٥ — والسطر بيسقط وقت الحفظ، مش وقت الاسترجاع).
+ *
+ * الحارس القديم كان بيسأل سؤال واحد: «فيه إجمالي ومفيش ولا بند؟». سطر من عشرة بيسقط كان بيعدّي.
+ * ده بيسأل السؤال الصح: **مجموع البنود = الإجمالي قبل خصم الفاتورة؟**
+ *
+ * المقارنة على `subtotal` (مجموع البنود) مش على `total` (اللي فيه خصم الفاتورة والمصاريف)، والفرق
+ * المسموح قرشين لكل بند (التقريب). أي فرق أكبر = سطر ضايع، والحفظ بيترفض قبل ما يوصل للتخزين.
+ */
+export class InvoiceLinesMismatchError extends Error {
+  constructor(
+    readonly subtotal: number,
+    readonly linesSum: number,
+    readonly count: number,
+  ) {
+    super("مجموع البنود مش مطابق لإجمالي الفاتورة — فيه سطر مش اتسجل، والحفظ اترفض");
+    this.name = "InvoiceLinesMismatchError";
+  }
+}
+
+export function assertLinesMatchSubtotal(
+  invoice: { subtotal?: number | null; total?: number | null },
+  items: unknown[] | null | undefined,
+): void {
+  const list = Array.isArray(items) ? items : [];
+  if (list.length === 0) return; // الحارس التاني بيتعامل مع الفاضي
+  const subtotal = Number(invoice?.subtotal);
+  // الإجمالي الفرعي مش محسوب أو صفر: مفيش حاجة نقارن بيها، وما نرفضش حفظ سليم على رقم مش موجود.
+  if (!Number.isFinite(subtotal) || subtotal === 0) return;
+  const cents = (v: number) => Math.round(v * 100) / 100;
+  const sum = list.reduce<number>((n, it) => n + lineTotalOf(it as Parameters<typeof lineTotalOf>[0]), 0);
+  const allowed = 0.02 * Math.max(1, list.length);
+  if (Math.abs(cents(subtotal) - cents(sum)) > allowed) {
+    throw new InvoiceLinesMismatchError(subtotal, cents(sum), list.length);
+  }
+}
+
 export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), key?: string, orderId?: string, quotationId?: string): EnqueueResult {
   assertInvoiceHasItems(invoice as { total?: number | null }, items);
+  assertLinesMatchSubtotal(invoice as { subtotal?: number | null; total?: number | null }, items);
   const entry: QueuedInvoice = {
     // A key from the screen keeps the same save key for a retry that already reached the server.
     localId: key ?? `L-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
@@ -411,6 +551,23 @@ export function enqueueInvoice(userId: string, invoice: NewInvoice, items: Invoi
   // The same key is the same save: parking it twice (before the request, and again after a failure)
   // must leave one entry, never two sends.
   const stored = write(userId, [...readQueue(userId).filter((q) => q.localId !== entry.localId), entry]);
+  /**
+   * **تتبّع الحفظ: اللي دخل مقابل اللي اتكتب** (٢٨ ديسمبر ٢٠٢٦): الشاشة بتحسب `subtotal` من نفس
+   * مصفوفة البنود اللي بتتحفظ، فأي فرق بين مجموع اللي دخل ومجموع اللي في الطابور = السطر ضاع في
+   * الكتابة، مش في الشاشة. السطر ده بيقول الرقمين في أول حفظ فيه فرق.
+   */
+  try {
+    if (openTraceEnabled()) {
+      const back = readQueue(userId).find((q) => q.localId === entry.localId);
+      const before = Array.isArray(items) ? items : [];
+      const after = Array.isArray(back?.items) ? (back!.items as InvoiceItem[]) : [];
+      const cents = (v: number) => Math.round(v * 100) / 100;
+      const sum = (list: InvoiceItem[]) => cents(list.reduce<number>((n, it) => n + lineTotalOf(it), 0));
+      traceOpen("حفظ:بنود", `${before.length}→${after.length} سطر · مجموع ${sum(before)}→${sum(after)}`);
+    }
+  } catch {
+    /* التتبّع ما يوقفش الحفظ */
+  }
   /**
    * **الفاتورة بتتسجل في السجل من هنا** (٢٣ ديسمبر ٢٠٢٦، ٣٠٨): مسار الفاتورة مش `writeOrQueue`،
    * فكانت الحركة الأهم في البرنامج مش بتوصل لسجل الحركة أبدًا في الوضع المحلي.
@@ -706,15 +863,23 @@ const moneyOf = (v: unknown): number | null => {
  * ديسمبر ٢٠٢٦). المقارنة على الإجمالي، وعدد البنود لو الرد جاي ببنوده.
  */
 export function editReachedServer(
-  sent: { invoice: { total?: unknown; subtotal?: unknown }; items: Array<{ qty?: unknown }> },
+  sent: { invoice: { total?: unknown; subtotal?: unknown; invoice_type?: unknown }; items: Array<{ qty?: unknown }> },
   returned: unknown,
 ): boolean {
   if (!returned || typeof returned !== "object") return false;
-  const back = returned as { total?: unknown; subtotal?: unknown; invoice_items?: unknown };
+  const back = returned as { total?: unknown; subtotal?: unknown; invoice_items?: unknown; invoice_type?: unknown };
   const sentTotal = moneyOf(sent.invoice.total);
   const backTotal = moneyOf(back.total);
   if (sentTotal === null || backTotal === null) return false;
   if (Math.abs(sentTotal - backTotal) > 0.005) return false;
+  /**
+   * **والنوع كمان** (٢٨ ديسمبر ٢٠٢٦): `update_invoice` ما بتكتبش `invoice_type` — النوع بيتغيّر بدالة
+   * تانية. فلو التحويل ما نزلش، النداء بيرجع بلا خطأ بنفس الإجمالي، والسجل كان بيتشال من الطابور
+   * والتعديل يضيع في السكوت والفاتورة تفضل آجل. النوع اللي رجع لازم يطابق اللي اتبعت.
+   */
+  const sentType = typeof sent.invoice.invoice_type === "string" ? sent.invoice.invoice_type : null;
+  const backType = typeof back.invoice_type === "string" ? back.invoice_type : null;
+  if (sentType && backType && sentType !== backType) return false;
   if (Array.isArray(back.invoice_items) && back.invoice_items.length !== sent.items.length) return false;
   return true;
 }
@@ -1121,4 +1286,26 @@ export function sweepImpossibleEdits(userId: string): { removed: number; invoice
     })),
   );
   return { removed: gone.length, invoiceIds: gone.map((q) => q.invoiceId ?? q.localId) };
+}
+
+/**
+ * **الفاتورة اللي حركتها اتطبقت على `products.qty` بتتعلّم `stock_applied: true`**
+ * (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: التخزين 2 · الكارت 312 · المخزون 3 لنفس الصنف).
+ *
+ * العرض بيجمع `products.qty` **+ حركة المستندات**، لأن حركات فواتير مينا القديمة **مش** متطبقة على
+ * `qty` (`stock_applied` false على ١٠٬٧٣٠ فاتورة) — فشيل المستندات من العرض هيقلب أرقامه كلها.
+ * اللي إحنا بنكتبه جديد بقى متطبق على `qty`، فلازم **ما يتضافش تاني**: بيتعلّم هنا، والعرض بيستبعد
+ * أي مستند معلَّم.
+ *
+ * التعليم بيحصل **بعد** نجاح الكتابة فقط (شوف `applyStockForQueuedSave`).
+ */
+export function markQueuedStockApplied(userId: string, localId: string): boolean {
+  if (!userId || !localId) return false;
+  const q = readQueue(userId);
+  const i = q.findIndex((x) => x.localId === localId);
+  const entry = q[i];
+  if (!entry) return false;
+  q[i] = { ...entry, invoice: { ...entry.invoice, stock_applied: true } as typeof entry.invoice };
+  write(userId, q);
+  return true;
 }

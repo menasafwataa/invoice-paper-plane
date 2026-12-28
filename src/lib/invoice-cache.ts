@@ -1,11 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { indexForgetInvoice, indexRememberInvoice } from "./party-index";
 import type { Invoice, InvoiceItem, Payment, Product, ProductStock } from "./types";
-import { markOfflineStale, markListLive, readOfflineEntry, writeOfflineEntry, writeOfflineEntryVerified } from "./offline-cache";
+import { markOfflineStale, markListLive, readOfflineEntry, readSavedEntryNamed, writeOfflineEntry, writeOfflineEntryVerified } from "./offline-cache";
 import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
-import { writeOrQueue } from "./write-queue";
+import { readWrites, writeOrQueue } from "./write-queue";
 import { storedUserId } from "./auth-session";
+import { stockTrace } from "./stock-trace";
 import { InvoiceWithoutItemsError } from "./offline-queue";
 import { roleOnDevice, scopeKey } from "./rep-scope";
 import { yieldToUi } from "./sync-scheduler";
@@ -81,8 +82,32 @@ export function rememberInvoice(qc: QueryClient, invoice: Invoice): void {
  * الحساب هنا **بنفس الدالة** اللي بتحسب الفاتورة المعلّقة (`invoiceStockMovements` + `productDeltas`)
  * — مفيش حساب تاني بالتوازي. وأول قراءة من السيرفر بتستبدل القايمة كلها، فمافيش جمع مزدوج.
  */
+/** سلسلة كتابة الحركات: كل حركة بتستنى اللي قبلها، فمفيش قراءة-تعديل-كتابة متزامنة. */
+let pendingStockWrite: Promise<boolean> = Promise.resolve(true);
+
+/** نفس الحركة، وبترجّع وعد الكتابة — اللي بينادي بيقدر يعرف امتى الحركة ثبتت فعلًا. */
+export function applyInvoiceStockToDeviceAsync(qc: QueryClient, invoice: Invoice, items: InvoiceItem[]): Promise<boolean> {
+  applyInvoiceStockToDevice(qc, invoice, items);
+  return pendingStockWrite;
+}
+
 export function applyInvoiceStockToDevice(qc: QueryClient, invoice: Invoice, items: InvoiceItem[]): void {
-  applyStockDelta(qc, productDeltas(invoiceStockMovements(invoice, items)), invoice.warehouse_id ?? null);
+  /**
+   * **نقطة قياس على المسار** (٢٨ ديسمبر ٢٠٢٦، طلب الوالد: «قيس، متخمّنش»). الفاتورة بتتحفظ والمخزون
+   * ما بيتحركش، فالسطر ده بيقول: الدالة اتنادت ولا لأ، وبكام بند، وكام واحد منهم معاه `product_id`.
+   * بيطبع على الكونسول (البوابة بتقرا الكونسول)، ومفيش أي كتابة بيانات.
+   */
+  const withProduct = items.filter((it) => !!it.product_id).length;
+  stockTrace("apply:call", { invoiceId: invoice.id, type: invoice.invoice_type, items: items.length, withProduct });
+  // eslint-disable-next-line no-console
+  console.info("[stock] applyInvoiceStockToDevice", {
+    invoiceId: invoice.id,
+    type: invoice.invoice_type,
+    items: items.length,
+    withProduct,
+  });
+  const deltas = productDeltas(invoiceStockMovements(invoice, items));
+  applyStockDelta(qc, deltas, invoice.warehouse_id ?? null);
 }
 
 /**
@@ -114,6 +139,38 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
    * يفضل ٢٠ بعد بيع ٢، وشاشة الأصناف تقرا ٢٠ وحركة الصنف تقرا ١٨. بموافقة مينا على
    * `APPLY_STOCK_ON_SAVE` الرقم المخزّن نفسه بيتكتب، والافتتاحي بيفضل زي ما المندوب دخّله.
    */
+  /**
+   * **قياس المحتوى قبل التطبيق** (٢٨ ديسمبر ٢٠٢٦): مين في الحركة، ومين في الكاش، ومين في الطابور —
+   * عشان لو الحركة ضاعت نعرف في أي خطوة بالظبط، مش من قراءة الكود.
+   */
+  try {
+    const cacheRows = qc.getQueryData<Product[]>(["products"]) ?? [];
+    const uidForTrace = storedUserId();
+    const queuedIds = uidForTrace
+      ? readWrites(uidForTrace)
+          .filter((w) => w.op === "product")
+          .map((w) => String((w as { args?: { id?: string | null } }).args?.id ?? (w as { clientId?: string }).clientId ?? ""))
+          .filter(Boolean)
+      : [];
+    stockTrace("apply:delta", {
+      entries: [...delta.entries()].slice(0, 12),
+      size: delta.size,
+      cacheProducts: cacheRows.length,
+      cacheHasDeltaIds: [...delta.keys()].filter((id) => cacheRows.some((p) => p.id === id)).length,
+      queueProducts: queuedIds.length,
+      queueHasDeltaIds: [...delta.keys()].filter((id) => queuedIds.includes(id)).length,
+    });
+    // eslint-disable-next-line no-console
+    console.info("[stock] delta", {
+      entries: [...delta.entries()],
+      cacheProducts: cacheRows.length,
+      cacheHasDeltaIds: [...delta.keys()].filter((id) => cacheRows.some((p) => p.id === id)).length,
+      queueProducts: queuedIds.length,
+      queueHasDeltaIds: [...delta.keys()].filter((id) => queuedIds.includes(id)).length,
+    });
+  } catch {
+    // القياس ما يوقفش الحفظ أبدًا.
+  }
   const applied = new Map<string, number>();
   qc.setQueriesData<Product[]>({ queryKey: ["products"] }, (rows) => {
     if (!Array.isArray(rows)) return rows;
@@ -122,7 +179,15 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
       const change = delta.get(p.id);
       if (!change) return p;
       touched = true;
-      const qty = Math.round((Number(p.qty) + change) * 1000) / 1000;
+      /**
+       * **الكمية الغائبة صفر، مش NaN** (٢٨ ديسمبر ٢٠٢٦، بلاغ وكيل Play: الصنف بيتكتب بكمية NaN).
+       *
+       * `Number(p.qty)` على صف بلا `qty` = `NaN`، و`NaN + change` = `NaN`، فالرقم اللي بيتكتب في
+       * الصنف (وفي الطابور) بيبقى `NaN` — وبعدها شاشة تعديل الصنف بتعرضه «NaN». الحساب بيبدأ من
+       * صفر لما الرقم مش موجود، والرقم الغائب ما بيتحوّلش لرقم في السكوت.
+       */
+      const base = Number.isFinite(Number(p.qty)) ? Number(p.qty) : 0;
+      const qty = Math.round((base + change) * 1000) / 1000;
       applied.set(p.id, qty);
       return { ...p, qty };
     });
@@ -136,18 +201,168 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
    * `product` بتتكتب، والرقم يفضل ٢٠. السكة اللي بتشتغل فعلًا هي `writeOrQueue({op:"product"})`
    * بنفس شكل شاشة الأصناف (`payload` + `qtyBefore`)، فالصف بيدخل الطابور ويتكتب على السيرفر بعدها.
    */
-  if (APPLY_STOCK_ON_SAVE && applied.size > 0) {
+  if (APPLY_STOCK_ON_SAVE && (applied.size > 0 || delta.size > 0)) {
     const uid = storedUserId();
     if (uid) {
       const rows = qc.getQueryData<Product[]>(["products"]) ?? [];
       const byId = new Map(rows.map((p) => [p.id, p] as const));
-      for (const [id, qty] of applied) {
-        const row = byId.get(id);
-        if (!row) continue;
-        const before = Math.round((qty - (delta.get(id) ?? 0)) * 1000) / 1000;
-        const { id: _id, created_at: _created, ...payload } = row as unknown as Record<string, unknown> & { id: string; created_at?: string };
-        void writeOrQueue({ op: "product", args: { id, payload: { ...payload, qty } as never, qtyBefore: before } }).catch(() => undefined);
+      /**
+       * **كل صنف في الحركة لازم ينتج كتابة دائمة** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة على `815dc4bc`:
+       * `apply:delta {entries:8, cacheHasDeltaIds:8, queueHasDeltaIds:1}` — واللي ثبت في
+       * `products.qty` بعد إعادة تحميل **صف واحد من ٨**. وفي البيع: الصنف مش في الطابور فما اتكتبش
+       * حاجة خالص).
+       *
+       * السبب: الحلقة كانت بتكتب `writeOrQueue` **لكل صنف على حدة** — ٨ نداءات متوازية، كل واحد
+       * بيقرا قايمة الأصناف ويحط صفه ويكتبها. قراءة-تعديل-كتابة متزامنة على نفس المدخل ⇒ آخر كاتب
+       * بيمسح شغل اللي قبله، فصف واحد بس بينجو.
+       *
+       * الحل: **كتابة واحدة مجمّعة** لكل الأصناف اللي في قايمة الجهاز (`rememberLocalProductQtys`
+       * بتقرا مرة وتكتب مرة)، وبعدها — بالتسلسل — الأصناف اللي لسه في الطابور بس.
+       */
+      const queuedProducts = new Map(
+        readWrites(uid)
+          .filter((w): w is Extract<typeof w, { op: "product" }> => w.op === "product")
+          .map((w) => [String(w.args.id ?? w.clientId ?? ""), w.args.payload] as const)
+          .filter(([id]) => !!id),
+      );
+      /**
+       * **الرقم الجديد بيتقفل مرة واحدة، من `applied`** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: ٣ أصناف × ٢
+       * طلعت **٤** في التخزين — والنداء مرة واحدة، فالتضاعف من الحساب نفسه).
+       *
+       * السبب: `qc.setQueriesData` فوق **حدّث الكاش خلاص** (0 ← 2)، وبعدها الحلقة كانت بتقرا
+       * `row.qty` من نفس الكاش وتحسب `qty + change` تاني ⇒ 2 + 2 = **4**. الحركة بتتحسب مرة واحدة
+       * في `applied` (اللي هو أصلاً `base + change`)، والكتابة بتاخد الرقم ده **بالتعيين** مش
+       * بالإضافة.
+       *
+       * والصنف اللي مش في الكاش (بيتعمل من بنود الفاتورة نفسها): بياخد كميته من صف الطابور + الحركة
+       * مرة واحدة.
+       */
+      const batch = new Map<string, number>();
+      const queueOnly: Array<{ id: string; qty: number; before: number; payload: Record<string, unknown> }> = [];
+      for (const [id, qty] of applied) batch.set(id, qty);
+      for (const [id, change] of delta) {
+        if (applied.has(id)) continue;
+        const queued = queuedProducts.get(id);
+        if (!queued) continue;
+        const current = Number((queued as { qty?: unknown }).qty);
+        const base = Number.isFinite(current) ? current : 0;
+        queueOnly.push({ id, qty: Math.round((base + change) * 1000) / 1000, before: base, payload: queued as Record<string, unknown> });
       }
+      /**
+       * **الكتابة المجمّعة بتتحقق بعدها** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: ٨ أصناف اتكتبوا، وبعد
+       * إعادة تحميل واحد رجع **صفر**). `rememberLocalProductQtys` بترمي **الدفعة كلها** لو صنف واحد
+       * مش في قايمة الجهاز، وبترجع من غير ما تقول مين اللي ما اتكتبش. فبعد الدفعة بنقرا القايمة
+       * تاني، وأي صنف لسه على كميته القديمة بيتكتب **لوحده** بالتسلسل.
+       */
+      /**
+       * **الصنف اللي مش في الكاش ولا في الطابور بيتقرا من قايمة الجهاز** (٢٨ ديسمبر ٢٠٢٦، بوابة:
+       * «النجمة رنجة» تخزينه فضل **٠** — الصنف مش في كاش الأصناف ولا في الطابور، فالحلقة كانت
+       * بتتخطاه، وحركة الفاتورة تضيع عليه).
+       *
+       * القاعدة: الحركة بتوصل للصنف في أي مكان هو موجود فيه — الكاش، الطابور، أو قايمة الجهاز.
+       */
+      const writeAll = async (): Promise<boolean> => {
+        /**
+         * **كل صنف في الحركة بيتسجل، قبل أي تخطي** (٢٨ ديسمبر ٢٠٢٦: «النجمة رنجة» فضلت صفر و
+         * `apply:product-missing` ما اتناداتش — يعني النقطة كانت بعد مسار التخطي). السطر ده بيتكتب
+         * لأول ما الدالة تبدأ: المعرّف، الحركة، وفي أي مكان اتلاقى (كاش / طابور / قايمة الجهاز).
+         */
+        const deviceNow = await readSavedEntryNamed<Product[]>(uid, "products").catch(() => undefined);
+        const deviceRows = Array.isArray(deviceNow?.data) ? (deviceNow!.data as Product[]) : [];
+        stockTrace("apply:write-start", {
+          delta: [...delta.entries()].slice(0, 12),
+          inCache: [...delta.keys()].filter((id) => applied.has(id)).length,
+          inQueue: [...delta.keys()].filter((id) => queuedProducts.has(id)).length,
+          inDevice: [...delta.keys()].filter((id) => deviceRows.some((p) => String(p.id) === id)).length,
+        });
+        // الأصناف اللي مش في الكاش ولا في الطابور: بنقراها من قايمة الجهاز ونحسبها مرة واحدة.
+        for (const [id, change] of delta) {
+          if (applied.has(id) || batch.has(id) || queueOnly.some((q) => q.id === id)) continue;
+          const entry = await readSavedEntryNamed<Product[]>(uid, "products").catch(() => undefined);
+          const rowsNow = Array.isArray(entry?.data) ? (entry!.data as Product[]) : [];
+          const hit = rowsNow.find((p) => String(p.id) === id);
+          if (!hit) {
+            /**
+             * **الصنف اللي ما اتلاقاش في أي مكان بيتسجل بسببه** (٢٨ ديسمبر ٢٠٢٦، «النجمة رنجة»
+             * فضلت صفر): بدل ما يتخطى في السكوت، السجل بيقول إنه مش في الكاش ولا الطابور ولا
+             * قايمة الجهاز — والحركة محفوظة في المستند، فالعرض بيحسبها منه.
+             */
+            stockTrace("apply:product-missing", { productId: id, change, cache: byId.has(id), queue: queuedProducts.has(id) });
+            continue;
+          }
+          const current = Number((hit as { qty?: unknown }).qty);
+          const base = Number.isFinite(current) ? current : 0;
+          batch.set(id, Math.round((base + change) * 1000) / 1000);
+        }
+        if (batch.size > 0) {
+          const { rememberLocalProductQtys } = await import("./local-products");
+          await rememberLocalProductQtys(uid, batch).catch(() => undefined);
+          const after = await readSavedEntryNamed<Product[]>(uid, "products").catch(() => undefined);
+          const rowsNow = Array.isArray(after?.data) ? (after!.data as Product[]) : [];
+          const now = new Map(rowsNow.map((p) => [String(p.id), Number((p as { qty?: unknown }).qty)] as const));
+          for (const [id, want] of batch) {
+            const got = now.get(id);
+            if (Number.isFinite(got) && Math.abs(Number(got) - want) < 0.001) continue;
+            const row = byId.get(id);
+            if (!row) continue;
+            const { id: _id, created_at: _created, ...payload } = row as unknown as Record<string, unknown> & { id: string; created_at?: string };
+            await writeOrQueue({
+              op: "product",
+              args: { id, payload: { ...payload, qty: want } as never, qtyBefore: Number.isFinite(Number(got)) ? Number(got) : 0 },
+            }).catch(() => undefined);
+          }
+        }
+        // بالتسلسل: نفس سبب التجميع — كل كتابة بتقرا اللي قبلها.
+        for (const item of queueOnly) {
+          await writeOrQueue({
+            op: "product",
+            args: { id: item.id, payload: { ...item.payload, qty: item.qty } as never, qtyBefore: item.before },
+          }).catch(() => undefined);
+        }
+        const afterWrite = await readSavedEntryNamed<Product[]>(uid, "products").catch(() => undefined);
+        const afterRows = Array.isArray(afterWrite?.data) ? (afterWrite!.data as Product[]) : [];
+        const afterMap = new Map(afterRows.map((p) => [String(p.id), Number((p as { qty?: unknown }).qty)] as const));
+        /**
+         * **النتيجة بترجع، والعلامة ما تتكتبش إلا لو الحركة ثبتت** (٢٨ ديسمبر ٢٠٢٦): تعليم
+         * `stock_applied` على فاتورة حركتها ما اتكتبتش كان بيخلي العرض يستبعد المستند من غير ما
+         * يضيف الرقم في `qty` — فالبيع ١٢٤ فضل ١٢٤. النتيجة هنا بتقول: كل صنف في الحركة على القيمة
+         * الجديدة فعلًا؟
+         */
+        /**
+         * **مفيش مكان فيه رقم قديم للصنف بعد الكتابة** (٢٨ ديسمبر ٢٠٢٦، بوابة: التخزين بقى ٢، وبعد
+         * إعادة تحميل رجع **٠**). الإقلاع بيعيد بناء قايمة الأصناف من **الطابور** (`owrites-v1`)،
+         * وصف الصنف في الطابور لسه شايل `qty: 0` — فالطابور بيمسح القيمة المحفوظة.
+         *
+         * القاعدة: بعد أي كتابة ناجحة، الطابور بيتحدّث بنفس الرقم. يا يتحدّث، يا يتشال — مش يفضل
+         * شايل رقم قديم.
+         */
+        for (const [id, qty] of batch) {
+          const queuedPayload = queuedProducts.get(id);
+          const got = afterMap.get(id);
+          const value = Number.isFinite(Number(got)) ? Number(got) : qty;
+          if (!queuedPayload) continue;
+          try {
+            const { replaceQueuedProduct } = await import("./write-queue");
+            replaceQueuedProduct(uid, id, { ...queuedPayload, qty: value } as never);
+          } catch {
+            // الطابور مش متاح: الصف بيتصحح في الإقلاع من المخزّن.
+          }
+        }
+        const landed = [...delta.keys()].every((id) => {
+          const want = batch.get(id) ?? queueOnly.find((q) => q.id === id)?.qty;
+          if (want === undefined) return false;
+          const got = afterMap.get(id);
+          return Number.isFinite(Number(got)) && Math.abs(Number(got) - Number(want)) < 0.001;
+        });
+        stockTrace("apply:written", {
+          batched: batch.size,
+          queued: queueOnly.length,
+          landed,
+          after: [...delta.keys()].slice(0, 12).map((id) => [id, afterMap.get(id) ?? null]),
+        });
+        return landed;
+      };
+      pendingStockWrite = pendingStockWrite.then(writeAll, writeAll).catch(() => false);
     }
   }
   // ونفس الحركة على صفوف المخزن اللي الشاشة بتعرضها، لو كانت محمّلة.
@@ -570,7 +785,24 @@ async function flushOnce(): Promise<void> {
        */
       const listName = `${listBase}:${scopeKey()}`;
       const listCopy = await readOfflineEntry<Invoice[]>(listName, userId).catch(() => undefined);
-      const base = Array.isArray(listCopy) ? listCopy : [];
+      /**
+       * **الحارس بيقيس على النسختين** (٢٨ ديسمبر ٢٠٢٦، بوابة المراجعة: مرآة الفواتير ١٠,٨٣٠ ⇒ ٥٠٠).
+       *
+       * `base` كانت بتتقرا من الاسم **المقيّد** بس. على جهاز القايمة الكاملة عنده تحت الاسم
+       * **المجرّد** (`invoices` — اللي كان الكاتب القديم بيكتبه)، القراءة المقيّدة بترجع فاضي،
+       * فـ`merged` = الصفوف المستنية بس (بضع مئات)، وشرط «ممنوع قايمة أقصر» بيقارن ٥٠٠ بـ٠
+       * فيعدّي — والكتابة تحط ٥٠٠ مكان الاسم اللي القارئ بيشوفه. الحارس كان بيقيس على القايمة الغلط.
+       *
+       * دلوقتي: الأساس = اتحاد المقيّد والمجرّد بالـid. أي كتابة أقل من الاتنين بترفض، والصفوف
+       * المجرّدة بتتنقل معاها فما بتضيعش.
+       */
+      const legacyCopy = await readOfflineEntry<Invoice[]>(listBase, userId).catch(() => undefined);
+      const baseById = new Map<string, Invoice>();
+      for (const row of [...(Array.isArray(listCopy) ? listCopy : []), ...(Array.isArray(legacyCopy) ? legacyCopy : [])]) {
+        const id = String((row as { id?: unknown } | null)?.id ?? "");
+        if (id && !baseById.has(id)) baseById.set(id, row);
+      }
+      const base = [...baseById.values()];
       const ids = new Set(fresh.map((r) => r.id));
       const merged = [...fresh, ...base.filter((x) => !ids.has(x?.id))].sort((a, b) =>
         a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : 0,

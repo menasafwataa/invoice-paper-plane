@@ -757,13 +757,52 @@ async function applyLocalRow(
   }
 }
 
-/** صنف: upsert بلا `qty`، بنفس شكل `readAll("products")`. */
+/**
+ * صنف: upsert، بنفس شكل `readAll("products")`.
+ *
+ * **الكمية بتتخزن مع الصنف الجديد بس** (٢٨ ديسمبر ٢٠٢٦، قيم البوابة على بروفايل نضيف: الصنف اللي
+ * الفورم بتاعه كان فيه ٢٠ اتكتب في `products` **بلا مفتاح `qty` خالص**، `hasOwnProperty("qty")`
+ * = false، والشاشة تقول «الرصيد مش تسجل» — والـNaN اللي شافه وكيل Play جه من هنا).
+ *
+ * السبب: السطر كان بيشيل `qty` من الـpayload **على الإنشاء كمان** (تقليد لقاعدة السيرفر: «الرصيد
+ * مش بيتكتب من شاشة الأصناف»). القاعدة دي صح **للتعديل** — الرصيد بيتغيّر بحركة مسجّلة — لكن الصنف
+ * الجديد مفيش له حركة افتتاحية على الجهاز، فالكمية اللي كتبها صاحب المحل في الفورم كانت تضيع
+ * بالكامل، والصنف يبدأ بلا رصيد أبدًا.
+ *
+ * القاعدة دلوقتي: **إنشاء** ⇒ الكمية اللي في الفورم هي الرصيد الافتتاحي وبتتخزن رقم. **تعديل** ⇒
+ * ما بنكتبش `qty` (الرصيد بيتغيّر بجرد أو بفاتورة، مش بفورم الصنف).
+ */
 async function applyLocalProduct(userId: string, w: { clientId?: string; createdAt: number; args?: unknown }): Promise<boolean> {
   const a = (w.args ?? {}) as { id?: string | null; payload?: Record<string, unknown> };
   const id = String(a.id ?? w.clientId ?? "");
   if (!id) return false;
-  const { qty: _qty, ...rest } = (a.payload ?? {}) as Record<string, unknown>;
-  return applyLocalRow(userId, "products", id, { ...rest, id, created_at: new Date(w.createdAt).toISOString() });
+  const payload = (a.payload ?? {}) as Record<string, unknown>;
+  const { qty, ...rest } = payload;
+  const row: Record<string, unknown> = { ...rest, id, created_at: new Date(w.createdAt).toISOString() };
+  /**
+   * **الكمية ما تتمسحش من الصف** (٢٨ ديسمبر ٢٠٢٦، بوابة على `ae80f79a`: صنف بكمية ٢٠، تعديل
+   * **الاسم بس** ⇒ `hasOwnProperty("qty")` بقى `false`).
+   *
+   * الصف بيتكتب بـ`applyLocalRow` اللي **بيستبدل الصف بالكامل** — فأي كتابة بلا `qty` (تعديل اسم،
+   * تعديل سعر) كانت بتمسح الرصيد. والرصيد هو اللي الحركات بتتحسب عليه، فمسحه = الصنف يرجع صفر.
+   *
+   * القاعدة: الصف الجاي لو معه كمية ⇒ بتتكتب (وده اللي بيخلي حركة الفاتورة تتحرك). لو مش معه ⇒
+   * **الكمية الموجودة بتفضل زي ما هي** بدل ما تتمسح.
+   */
+  const hasQty = qty !== undefined && qty !== null && String(qty).trim() !== "" && Number.isFinite(Number(qty));
+  if (hasQty) {
+    row["qty"] = Number(qty);
+  } else {
+    try {
+      const entry = await readSavedEntryNamed<Array<Record<string, unknown>>>(userId, "products");
+      const rows = Array.isArray(entry?.data) ? entry.data : [];
+      const existing = rows.find((r) => String(r?.["id"] ?? "") === id);
+      if (existing && existing["qty"] !== undefined) row["qty"] = existing["qty"];
+    } catch {
+      // مش قادرين نقرا القايمة: بنكتب الصف بلا كمية بدل ما نخترع رقم.
+    }
+  }
+  return applyLocalRow(userId, "products", id, row);
 }
 
 /** طرف: عميل أو مورد حسب `kind`، بنفس شكل `readAll("parties")`. */

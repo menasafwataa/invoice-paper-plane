@@ -818,6 +818,7 @@
   "النسخة": "Version",
   "النسخة الاحتياطية محفوظة على الموبايل: {name} — من الإعدادات ← النسخ الاحتياطي.": "The backup is saved on the phone: {name} — from Settings → Backup.",
   "النسخة التلقائية على درايف شغالة: مرة كل يوم لوحدها.": "The automatic Drive backup is on: once a day, on its own.",
+  "اربط درايف عشان النسخة التلقائية تشتغل لوحدها كل يوم.": "Connect Drive so the automatic backup runs on its own every day.",
   "النسخة اللي على الجهاز اتحدّثت لصلاحية دورك الحالي": "The copy on the phone was updated to your current role's access",
   "النسخة اللي على القاعدة لسه ماحدّثتش، فمقدرناش نتأكد إن كل حاجة رجعت — الأرقام اللي فوق هي كل اللي عندنا. اتأكد من المخازن وأرصدتها.": "The copy on the database hasn't updated yet, so we couldn't confirm everything came back — the figures above are all we have. Check the warehouses and their quantities.",
   "النسخة المجانية": "Free version",

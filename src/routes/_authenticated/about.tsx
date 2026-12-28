@@ -11,6 +11,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { toast } from "sonner";
 import { t } from "@/lib/i18n";
 import { lastAdAttempt } from "@/lib/ads";
+import { MemoryPanel } from "@/components/app/MemoryPanel";
 
 /**
  * «عن البرنامج»: الاسم والنسخة وحسابات المندوب على السوشيال.
@@ -112,6 +113,8 @@ function AboutPage() {
         </p>
       ) : null}
       <StoreUpdateRow />
+      {/* القياس على تليفونه: الأرقام اللي بتحكم، لأن قياس الكروم مش صالح (٢٨ ديسمبر ٢٠٢٦). */}
+      <MemoryPanel />
       <p className="lbl mb-1">{t("التحميل")}</p>
       <div className="mb-3 overflow-hidden rounded-xl border border-border bg-card">
         {DOWNLOAD_LINKS.map((l) => (

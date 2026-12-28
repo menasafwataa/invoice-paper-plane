@@ -2,6 +2,7 @@ import { arabicCount } from "@/lib/format";
 import { cairoDay } from "./cairo-time";
 import { stockSign } from "./accounting";
 import { formatQty } from "./format";
+import { totalMismatchIssues } from "./invoice-total-check";
 import type { Invoice, Product } from "./types";
 
 /**
@@ -15,18 +16,27 @@ export type AuditKind =
   | "negative-stock"
   | "no-movements"
   | "invoice-no-lines"
+  | "invoice-no-number"
   | "invoice-total-mismatch"
   | "duplicate-suspect"
-  | "zero-line";
+  | "zero-line"
+  | "cash-with-remaining";
 
 export const AUDIT_LABELS: Record<AuditKind, string> = {
   "stock-mismatch": "رصيد ≠ مجموع الحركات",
   "negative-stock": "رصيد بالسالب",
   "no-movements": "رصيد بلا أي حركة",
   "invoice-no-lines": "فاتورة من غير بنود",
+  "invoice-no-number": "فاتورة بلا رقم",
   "invoice-total-mismatch": "إجمالي الفاتورة ≠ مجموع بنودها",
   "duplicate-suspect": "فواتير مشتبهة",
   "zero-line": "بند بكمية أو سعر صفر",
+  /**
+   * **نقدي بباقي** (٢٨ ديسمبر ٢٠٢٦): فاتورة نوعها نقدي والمدفوع أقل من الإجمالي. القاعدة إن النقدي
+   * مدفوع بالكامل — واللي باقي عليه آجل، لازم يتسجل آجل. السطر ده بيكشف أي فاتورة اتخزنت غلط
+   * (نسخ من فاتورة آجلة، أو حفظ قبل ما المدفوع يتقفل).
+   */
+  "cash-with-remaining": "فاتورة نقدي بباقي عليها",
 };
 
 export interface AuditIssue {
@@ -72,6 +82,11 @@ export interface AuditInput {
   invoices: Invoice[];
   /** سجل حركات المخزون (جرد/تعديل يدوي) — بيدخل في «مجموع الحركات» مع الفواتير. */
   log?: AuditLogRow[];
+  /**
+   * سطور سجل النشاط — منها بلاغات «إجمالي الفاتورة اختلف بعد الحفظ» (٢٨ ديسمبر ٢٠٢٦).
+   * الفاتورة بتتحفظ برقم القاعدة، والسطر ده بيقول إن الرقم اللي اتبعت كان مختلف.
+   */
+  notes?: ReadonlyArray<{ id?: number | string; note?: string | null; created_at?: string | null; entity_label?: string | null }>;
 }
 
 /**
@@ -159,7 +174,7 @@ function movementsByProduct(invoices: Invoice[]): Map<string, number> {
   return out;
 }
 
-export function auditBooks({ products, invoices, log = [] }: AuditInput, coverage: AuditCoverage = FULL_COVERAGE): AuditResult {
+export function auditBooks({ products, invoices, log = [], notes = [] }: AuditInput, coverage: AuditCoverage = FULL_COVERAGE): AuditResult {
   // كل فحص بيقول محتاج إيه: بنود؟ أصناف؟ سجل؟ اللي محتاجه مش موجود ما بيتعملش، وبيتقال إنه ما اتعملش.
   const can = (kind: AuditKind, needs: { lines?: boolean; products?: boolean; log?: boolean }): boolean => {
     if (needs.products && !coverage.products) return false;
@@ -176,6 +191,24 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput, coverag
   }
   const lineCount = new Map<string, number>();
   for (const inv of invoices) for (const it of inv.invoice_items ?? []) if (it.product_id) lineCount.set(it.product_id, (lineCount.get(it.product_id) ?? 0) + 1);
+
+  /**
+   * **فحص «نقدي بباقي»** — مابيحتاجش بنود ولا أصناف: النوع والمدفوع والإجمالي موجودين في رأس الفاتورة.
+   * بيتعمل حتى لو باقي الفحوصات مش قادرة تشتغل.
+   */
+  for (const inv of invoices) {
+    if (inv?.invoice_type !== "cash_sale") continue;
+    const total = Number(inv.total) || 0;
+    const paid = Number(inv.paid_amount) || 0;
+    const remaining = Math.round((total - paid) * 100) / 100;
+    if (remaining <= 0.004) continue;
+    issues.push({
+      kind: "cash-with-remaining",
+      title: inv.number ? `فاتورة ${inv.number}` : "فاتورة نقدي",
+      detail: `نوعها نقدي والباقي عليها ${remaining} — النقدي لازم يكون مدفوع بالكامل، والباقي آجل.`,
+      invoiceId: inv.id,
+    });
+  }
 
   for (const p of products) {
     const qty = r3(Number(p.qty) || 0);
@@ -218,6 +251,19 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput, coverag
   // كل فحوصات الفواتير بتحتاج بنودها. من غيرها «فاتورة من غير بنود» بتتحسب على كل فاتورة على الجهاز.
   const invoiceChecks = can("invoice-no-lines", { lines: true });
   for (const inv of invoiceChecks ? invoices : []) {
+    /**
+     * **فاتورة بلا رقم** (٢٨ ديسمبر ٢٠٢٨): ٢٢ فاتورة في نسخة مينا بلا `number`، والكارت بيطبع
+     * « — اسم العميل» بشرطة فاضية — مستند بيخرج لعميل بلا رقم. الفحص ده بيقولها على الشاشة بدل ما
+     * تطبع كده في السكوت. مفيش أي تعديل على الصف: الرقم يتكتب بقرار مينا، مش من هنا.
+     */
+    if (!String(inv.number ?? "").trim()) {
+      issues.push({
+        kind: "invoice-no-number",
+        title: `فاتورة ${inv.id.slice(0, 8)} — ${inv.party_name ?? ""}`,
+        detail: `إجماليها ${formatQty(Number(inv.total) || 0)} واتسجلت بلا رقم — الكارت هيطبع شرطة فاضية مكان الرقم.`,
+        invoiceId: inv.id,
+      });
+    }
     const lines = inv.invoice_items ?? [];
     if (lines.length === 0) {
       issues.push({
@@ -282,13 +328,21 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput, coverag
         sameDay.length > 0
           ? `في نفس اليوم (${dayOf(inv.created_at)})`
           : `في ${near.length === 1 ? "يوم مختلف" : "أيام مختلفة"} (${dayOf(inv.created_at)} ↔ ${near.map((x) => dayOf(x.created_at)).join("، ")} — فرق ${Math.min(...gapDays)} يوم)`;
+      /**
+       * **واحدة برقم وواحدة بلا رقم** (٢٨ ديسمبر ٢٠٢٦): في نسخة مينا اتنين كده بالظبط (١٩/١٢ و١٦/١٢).
+       * ده مش حكم بالتكرار — سؤال بيتعرض على مينا: نفس الطرف ونفس المبلغ ونفس اليوم، واحدة منهم
+       * اتسجلت بلا رقم. القرار قراره، والفحص بس بيوريه.
+       */
+      const hasNumber = (x: { number?: string | null }) => !!String(x.number ?? "").trim();
+      const mixedNumbering = list.some(hasNumber) && list.some((x) => !hasNumber(x));
       issues.push({
         kind: "duplicate-suspect",
         title: `فاتورة ${inv.number ?? inv.id}`,
         detail:
           `${sameDay.length > 0 ? "مشتبهة" : "للمراجعة (مش نفس اليوم)"}: نفس الطرف (${first.party_name ?? "—"}) ونفس النوع (${inv.invoice_type}) ` +
           `ونفس الإجمالي (${formatQty(Number(inv.total) || 0)}) ونفس الكميات (${(inv.invoice_items ?? []).map((it) => formatQty(Number(it.qty) || 0)).join("، ")}) ` +
-          `${when} مع ${names} — للمراجعة، مش حكم بالتكرار.`,
+          `${when} مع ${names}` +
+          `${mixedNumbering ? " — واحدة منهم برقم وواحدة بلا رقم" : ""} — للمراجعة، مش حكم بالتكرار.`,
         invoiceId: inv.id,
       });
     }
@@ -341,10 +395,14 @@ export function auditBooks({ products, invoices, log = [] }: AuditInput, coverag
     "invoice-total-mismatch": { lines: true },
     "duplicate-suspect": { lines: true },
     "zero-line": { lines: true },
+    // رأس الفاتورة كفاية — مابيحتاجش بنود ولا أصناف، فبيتعمل حتى لو الباقي ما قدرش.
+    "cash-with-remaining": {},
   };
   const skippedKinds = (Object.keys(NEEDS) as AuditKind[]).filter((kind) => !can(kind, NEEDS[kind]));
 
   const byKind = Object.fromEntries(Object.keys(AUDIT_LABELS).map((k) => [k, 0])) as Record<AuditKind, number>;
+  // بلاغات الإجمالي اللي جت من الحفظ (السيرفر حفظ رقم غير اللي اتبعت) — خبر، مش تغيير في رقم.
+  for (const issue of totalMismatchIssues(notes)) issues.push(issue as AuditIssue);
   for (const i of issues) byKind[i.kind] += 1;
 
   const summary =

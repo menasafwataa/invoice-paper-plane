@@ -632,6 +632,15 @@ function ProductsPageBody() {
         }
       />
       <BranchLine view={branchView} extra="قيمة المخزون والترتيب بالكمية أو بالقيمة على إجمالي الشركة، مش على الفرع." />
+      {/**
+        * **مصدر رقم المخزون بيتقال** (٢٨ ديسمبر ٢٠٢٦، عيب ٩ في المراجعة المستقلة): الكمية المعروضة
+        * محسوبة من **المستندات** (`documentStockMap`: فواتير ومرتجعات وجرد وحركات، والطابور) — مش
+        * رقم مخزّن على الصنف. ده مهم لأن `stock_applied` مسجّل `false` على ١٠٬٧٣٠ فاتورة، فأي حد
+        * يفترض إن الرقم جاي من `product_stock` هيقارن رقمين من مصدرين. المصدر واحد ومكتوب هنا.
+        */}
+      <p className="mt-1 px-1 text-[11px] leading-relaxed text-muted-foreground">
+        {t("الكمية المعروضة محسوبة من المستندات (فواتير ومرتجعات وجرد وحركات) — مش رقم مخزّن على الصنف.")}
+      </p>
       {costFill.status !== "idle" && costFill.status !== "done" && (
         <div className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
           {costFill.status === "running"
