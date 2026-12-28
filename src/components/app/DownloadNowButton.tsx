@@ -23,6 +23,15 @@ export function DownloadNowButton({ what }: { what?: string }) {
   const { user } = useRouteContext({ from: "/_authenticated" });
   const online = useOnlineNow();
   const warm = useWarmState();
+  /**
+   * **الهوك قبل أي `return`** (٢٨ ديسمبر ٢٠٢٦، مراجعة البوابة: شاشة `/parties` بترمي React #300).
+   *
+   * `useState` كان **بعد** `if (warm.running) return …`: أول رسم (مفيش تنزيل) بينادي كل الهوكس، وأول
+   * ما تنزيل يبدأ (`warm.running = true`) بيرجع قبل `useState` — عدد الهوكس يقل، React يرمي «Rendered
+   * fewer hooks than expected»، وشاشة العملاء والفلوس تقع على شاشة الخطأ. حصل على تليفون مينا في أول
+   * زيارتين واتصلح في التالتة لما التنزيل خلص — وبيحصل على جهاز فاضي كمان.
+   */
+  const [showFailures, setShowFailures] = useState(false);
   if (warm.running) {
     const pct = warm.total > 0 ? Math.round((warm.done / warm.total) * 100) : 0;
     return (
@@ -46,7 +55,6 @@ export function DownloadNowButton({ what }: { what?: string }) {
    * الشاشة قالت «١٧ حاجة حاجات لسه ما اترفعتش» والجهاز فيه صفر مستندات — الرقم عدد **خطوات تنزيل**
    * فشلت، مش مستندات مستنية ترفع. النص بقى يقول «قايمة ما نزلتش» بالعدد الصح.
    */
-  const [showFailures, setShowFailures] = useState(false);
   // التفاصيل اللي بتتبعت للدعم: أرقام الخطوات وأسماء القوايم ونص السيرفر الخام — مش على الشاشة.
   const failedSteps = warm.failedSteps?.length
     ? warm.failedSteps.map((f) => `الخطوة ${f.n} — ${f.label}`)

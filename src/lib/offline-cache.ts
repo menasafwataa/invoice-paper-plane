@@ -949,6 +949,7 @@ async function writeEntries(
     if (current !== raw) await writeRawKey(userKey(userId), raw);
   }
   snapshotCache = { uid: userId, marker: await storageMarker(userId), snap };
+  touchSnapshotCache();
   /**
    * **الكتابة ما بتعملش «الباقي بعد أول رسم»** (٢٦ ديسمبر ٢٠٢٦): النداء ده كان جوه `writeEntries`،
    * فأي كتابة بتفتح قراءة كاملة تانية، والقراءة الكاملة بتضرب `setQueryData`، والاشتراك بيكتب تاني.
@@ -1357,6 +1358,26 @@ async function storageMarker(userId: string): Promise<string> {
  * what the device already had does no work at all.
  */
 let snapshotCache: { uid: string; marker: string; snap: OfflineSnapshot } | null = null;
+/**
+ * **الكاش البارس بيتفكّ بعد سكون** (٢٨ ديسمبر ٢٠٢٦، قياس الذاكرة على تليفون مينا: الرئيسية ٦٨٫٣
+ * ميجا · الأصناف ٥٩٫٦ · التقارير ٦٣٫٥ بعد ما تستقر — والسقف اللي حدده ٥٠). الكاش ده بيمسك **نسخة
+ * كاملة** من كل القوايم في الرام (٥٤ ألف بند + ١٠ آلاف فاتورة) طول الجلسة، وكل شاشة بتلمسه فبيفضل.
+ * القراءة من IndexedDB صف صف مش محتاجة النسخة كلها، فالكاش بيتفكّ بعد ٦٠ ثانية من غير استخدام،
+ * والقراءة الجاية بتبنيه تاني لو احتاجته.
+ */
+const SNAPSHOT_IDLE_MS = 60_000;
+let snapshotIdleTimer: ReturnType<typeof setTimeout> | null = null;
+function touchSnapshotCache(): void {
+  if (typeof setTimeout !== "function") return;
+  if (snapshotIdleTimer) clearTimeout(snapshotIdleTimer);
+  snapshotIdleTimer = setTimeout(() => {
+    snapshotCache = null;
+    invoiceDocsCache = null;
+    snapshotIdleTimer = null;
+  }, SNAPSHOT_IDLE_MS);
+  // لا يمنع خروج التطبيق من الإغلاق على الموبايل.
+  (snapshotIdleTimer as unknown as { unref?: () => void })?.unref?.();
+}
 
 /** A wipe that was started and not finished yet: no read may see the records half-deleted. */
 let wiping: Promise<void> | null = null;
@@ -1405,6 +1426,8 @@ async function read(userId: string | null): Promise<OfflineSnapshot> {
   if (wiping) await wiping;
   const marker = await storageMarker(userId);
   if (snapshotCache && snapshotCache.uid === userId && snapshotCache.marker === marker) {
+    // قراءة من الكاش = استخدام: السكون يتصفّر، والكاش يتفكّ بعد ٦٠ ثانية من غير قراءة.
+    touchSnapshotCache();
     return snapshotCache.snap;
   }
   const snap = await loadSnapshot(userId);
