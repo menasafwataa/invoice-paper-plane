@@ -6,11 +6,8 @@ src/lib/backup.ts: error TS2352: Conversion of type 'DerivedMovement' to type 'R
 src/lib/balance-audit.ts: error TS2741: Property '"invoice-no-number"' is missing in type '{ "negative-stock": { products: true; }; "no-movements": { products: true; lines: true; }; "stock-mismatch": { products: true; lines: true; log: true; }; "invoice-no-lines": { lines: true; }; "invoice-total-mismatch": { ...; }; "duplicate-suspect": { ...; }; "zero-line": { ...; }; "cash-with-remaining": {}; }' but required in type 'Record<AuditKind, { lines?: boolean; products?: boolean; log?: boolean; }>'.
 src/lib/data.ts: error TS2339: Property 'payment_recorded' does not exist on type 'NewInvoice'.
 src/lib/data.ts: error TS2352: Conversion of type '{ invoice_items: Record<string, unknown>[]; id: string; number: string | null; invoice_type: InvoiceType; party_id: string | null; party_name: string | null; party_phone: string | null; ... 18 more ...; created_at: string; }' to type 'Invoice' may be a mistake because neither type sufficiently overlaps with the other. If this was intentional, convert the expression to 'unknown' first.
-src/lib/data.ts: error TS2379: Argument of type '{ rows: Invoice[] | undefined; savedAt: number; }' is not assignable to parameter of type '{ rows?: Invoice[]; savedAt: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
 src/lib/empty-states.test.ts: error TS2322: Type '{ items: RankedItem[]; invoices: RankedInvoice[]; skippedLines: number; skippedSales: number; totalProfit: number; withoutLines?: number; belowCostLines?: number; belowCostValue?: number; }' is not assignable to type 'ProfitRanking'.
 src/lib/invoice-list-freshness.test.ts: error TS2375: Type '{ rows: undefined; savedAt: number; }' is not assignable to type '{ rows?: Invoice[]; savedAt?: number; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
-src/lib/local-restore-line.test.ts: error TS2375: Type '{ written: Array<{ table: string; rows: number; }>; missing: string[]; skipped: string[]; totalRows: number; complete: boolean; fileNumbers: BackupNumbers; ... 6 more ...; cleaned?: Record<string, number>; }' is not assignable to type 'LocalRestoreResult' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
-src/lib/local-restore-line.test.ts: error TS2375: Type '{ written: Array<{ table: string; rows: number; }>; missing: string[]; skipped: string[]; totalRows: number; complete: boolean; fileNumbers: BackupNumbers; ... 8 more ...; documentsDropped?: number; }' is not assignable to type 'LocalRestoreResult' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.
 src/lib/offline-cache.ts: error TS2345: Argument of type 'string | null' is not assignable to parameter of type 'string'.
 src/lib/one-number-p0.test.ts: error TS2532: Object is possibly 'undefined'.
 src/lib/open-trace.ts: error TS2322: Type 'Mark[]' is not assignable to type 'OpenTraceMark[]'.
@@ -18,7 +15,6 @@ src/lib/order-done.ts: error TS2345: Argument of type 'string | null' is not ass
 src/lib/party-docs.test.ts: error TS2345: Argument of type '{ id: null; clientId: string; qid: undefined; }' is not assignable to parameter of type 'string | PartyLike'.
 src/lib/pending.ts: error TS2339: Property 'invoice' does not exist on type 'PendingInvoice'.
 src/lib/pending.ts: error TS2339: Property 'payment_recorded' does not exist on type 'NewInvoice'.
-src/lib/permissions.ts: error TS2552: Cannot find name 'devicePermissionDefault'. Did you mean 'permissionDefault'?
 src/lib/permissions.ts: error TS2741: Property 'supervisor' is missing in type '{ owner: string; manager: string; rep: string; }' but required in type 'Record<Role, string>'.
 src/lib/queue-paid-flag.test.ts: error TS18048: 'row' is possibly 'undefined'.
 src/lib/queue-paid-flag.test.ts: error TS2345: Argument of type 'PendingInvoice | undefined' is not assignable to parameter of type 'Pick<Invoice, "total" | "invoice_type" | "paid_amount"> & { refund_cash?: number | null; payment_recorded?: boolean | null; }'.
@@ -32,7 +28,6 @@ src/lib/restore-local-no-copy.test.ts: error TS2339: Property 'created_at' does 
 src/lib/restore-local-no-copy.test.ts: error TS2339: Property 'created_by' does not exist on type '{ id: string; invoice_id: string; qty: number; price: number; }'.
 src/lib/restore-local-no-copy.test.ts: error TS2339: Property 'created_by' does not exist on type '{ id: string; number: string; total: number; company_id: string; }'.
 src/lib/restore-local-no-copy.test.ts: error TS2532: Object is possibly 'undefined'.
-src/lib/restore-local.ts: error TS2552: Cannot find name 'file'. Did you mean 'File'?
 src/lib/restored-invoice-opens.test.ts: error TS4111: Property 'id' comes from an index signature, so it must be accessed with ['id'].
 src/lib/restored-invoice-opens.test.ts: error TS4111: Property 'invoice_items' comes from an index signature, so it must be accessed with ['invoice_items'].
 src/lib/save-hardening.test.ts: error TS2345: Argument of type '(string | undefined)[]' is not assignable to parameter of type 'string[]'.
@@ -45,7 +40,6 @@ src/routes/_authenticated/permissions.tsx: error TS2345: Argument of type '{ man
 src/routes/_authenticated/permissions.tsx: error TS7053: Element implicitly has an 'any' type because expression of type 'StaffRole' can't be used to index type '{ manager: PermissionMap; rep: PermissionMap; }'.
 src/routes/_authenticated/reports.tsx: error TS2322: Type 'string | null' is not assignable to type 'string'.
 src/routes/_authenticated/route.tsx: error TS2304: Cannot find name 'noteScreenCost'.
-src/routes/_authenticated/route.tsx: error TS2322: Type 'Promise<InvoiceItem[]>' is not assignable to type 'void | Promise<void>'.
 src/routes/_authenticated/route.tsx: error TS2322: Type 'Promise<MigrationReport | null>' is not assignable to type 'void | Promise<void>'.
 src/routes/_authenticated/route.tsx: error TS2322: Type 'Promise<boolean>' is not assignable to type 'void | Promise<void>'.
 src/routes/_authenticated/warehouses.tsx: error TS2379: Argument of type 'Product | {}' is not assignable to parameter of type '{ id: string; cost_price?: string | number | null; }' with 'exactOptionalPropertyTypes: true'. Consider adding 'undefined' to the types of the target's properties.

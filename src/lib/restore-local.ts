@@ -62,7 +62,7 @@ export interface LocalRestoreResult {
    * **حركات مخزون مشتقة من الفواتير** (٢٤ ديسمبر ٢٠٢٦): الملف القديم مفيهوش `stock_movements`،
    * فبنشتقها من بنود الفواتير المستوردة. الرقم بيتقال للمستخدم — مش صفر بصمت.
    */
-  movementsDerived?: number;
+  movementsDerived?: number | undefined;
   /**
    * **اللي في الملف وما وصلش للجهاز، بالاسم والعدد** (٢٧ ديسمبر ٢٠٢٦).
    *
