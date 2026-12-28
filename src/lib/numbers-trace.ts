@@ -49,3 +49,56 @@ export function readNumbersTrace(userId: string): NumbersTrace[] {
     return [];
   }
 }
+
+/**
+ * **سجل سلسلة الحركة** (٢٨ ديسمبر ٢٠٢٦). البوابة قاست على ١٩٦ad21e إن «الرصيد بعد» في كل سطر = ٠
+ * والافتتاحي لسه بيطبع رقم. الأرقام اللي الشاشة بتحسب منها (المخزّن، الافتتاحي، مجموع الحركات، عدد
+ * السطور) مش ظاهرة على الشاشة، فبنكتبها هنا عشان تتقرا من الجهاز بدل ما تتخمّن.
+ */
+export interface MovementTrace {
+  at: number;
+  productId: string;
+  /** الرصيد المخزّن اللي الشاشة بدأت منه. */
+  stored: number;
+  /** افتتاحي السلسلة كما حسبته `movementChain`. */
+  opening: number;
+  closing: number;
+  /** المجموع اللي `unexplainedStock` طلع منه الفرق. */
+  netAll: number;
+  /** مجموع اللي في الفواتير المعروضة (بالوحدة الأساسية). */
+  totalIn: number;
+  totalOut: number;
+  /** افتتاحي مسجّل في السجل (kind: opening) أو null. */
+  recordedOpening: number | null;
+  logRows: number;
+  moveRows: number;
+  chainRows: number;
+  firstAfter: number | null;
+  lastAfter: number | null;
+  broken: boolean;
+}
+
+const MKEY = (userId: string) => `movement-trace-v1:${userId}`;
+
+export function noteMovementTrace(userId: string | null | undefined, trace: MovementTrace): void {
+  if (!userId || typeof localStorage === "undefined") return;
+  try {
+    const raw = localStorage.getItem(MKEY(userId));
+    const prev = raw ? (JSON.parse(raw) as MovementTrace[]) : [];
+    const kept = Array.isArray(prev) ? prev.filter((t) => t && t.productId !== trace.productId) : [];
+    localStorage.setItem(MKEY(userId), JSON.stringify([trace, ...kept].slice(0, 12)));
+  } catch {
+    /* عدّاد تشخيص، مش جزء من الحساب */
+  }
+}
+
+export function readMovementTrace(userId: string): MovementTrace[] {
+  if (!userId || typeof localStorage === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(MKEY(userId));
+    const parsed = raw ? (JSON.parse(raw) as MovementTrace[]) : [];
+    return Array.isArray(parsed) ? parsed.filter((t) => t && typeof t.at === "number") : [];
+  } catch {
+    return [];
+  }
+}

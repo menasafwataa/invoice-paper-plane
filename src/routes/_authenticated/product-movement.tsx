@@ -23,6 +23,7 @@ import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { negativeStockNote, openingNote } from "@/lib/movement-notes";
+import { noteMovementTrace } from "@/lib/numbers-trace";
 import { baseQtyOf, inDayWindow, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty, moneyWithCurrency } from "@/lib/format";
 import { INVOICE_TYPE_LABELS, formatStockQty } from "@/lib/types";
@@ -213,6 +214,37 @@ function ProductMovementBody() {
     // التاني اتغذّى بصفوف الفترة بس، الجرد اللي قبل الفترة كان بيتحسب «مفسّر» ويتغيّر الرقم بمجرد
     // تغيير الفترة — وهو مطبوع تحت عنوان «قبل أي فاتورة أو تحويل» (١٨ ديسمبر ٢٠٢٦).
     const adjustment = isAdmin && !loadingMoves ? adjustmentAfterLog(unexplainedStock(liveQty, all), log) : 0;
+    /**
+     * **الافتتاحي المخترع ما بيتطبعش كرقم** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة على ١٩٦ad21e: «+٧٥٬٧١٢٫٧٨
+     * قطعة» على صنف رصيده ١٢٤، وقبلها ٧٧٬٤٠٨٫٧٨). لو الحركات المسجّلة مش كافية تقفل السلسلة على الرصيد
+     * المخزّن، الفرق بيتقال في سطر «ناقصه حركة في السجل» — والكارت اللي فوقه ما بيعرضش رقم افتتاحي
+     * متلفّق، ولا السلسلة بتبدأ منه فكل سطر يقول رصيد مش من الرصيد المخزّن.
+     */
+    const inventedOpening = Math.abs(chain.opening) > Math.max(1000, Math.abs(storedQty) * 10);
+    /**
+     * سجل التشخيص: نفس المدخلات اللي السلسلة اتبنت منها، تتقرا من الجهاز (٢٨ ديسمبر ٢٠٢٦).
+     */
+    useEffect(() => {
+      const uid = storedUserId();
+      if (!uid || loadingMoves) return;
+      noteMovementTrace(uid, {
+        at: Date.now(),
+        productId: selected.id,
+        stored: storedQty,
+        opening: chain.opening,
+        closing: chain.closing,
+        netAll: unexplainedStock(liveQty, all),
+        totalIn,
+        totalOut,
+        recordedOpening: openingRow ? Number(openingRow.qty_after) : null,
+        logRows: logRows.length,
+        moveRows: moves.length,
+        chainRows: chain.rows.length,
+        firstAfter: chain.rows.length ? Number(chain.rows[0]!.after) : null,
+        lastAfter: chain.rows.length ? Number(chain.rows[chain.rows.length - 1]!.after) : null,
+        broken: chain.broken,
+      });
+    }, [selected.id, storedQty, chain, liveQty, all, totalIn, totalOut, openingRow, logRows.length, moves.length, loadingMoves]);
     const moveLabel = (m: (typeof moves)[number]) => (m.kind === "transfer" ? `${t("تحويل بين المخازن")} • ${m.transferNote}` : `${INVOICE_TYPE_LABELS[m.type]}${m.number ? ` — ${invoiceNo(m.number)}` : ""} • ${m.party || "—"}`);
     // السطر بيقول الكمية بالوحدة اللي اتباعت بيها، ومعاها أثرها على الرصيد بالوحدة الأساسية.
     const moveQty = (m: (typeof moves)[number]) => {
@@ -265,7 +297,7 @@ function ProductMovementBody() {
            * الرصيد المخزّن، الفرق يتقال كنقص في الحركة — مش رصيد افتتاحي مخترع.
            */
           const unexplained =
-            Math.abs(chain.opening) > Math.max(1000, Math.abs(storedQty) * 10)
+            inventedOpening
               ? t("الحركات المسجّلة مش كافية لتفسير الرصيد: المخزّن {stored} والحركات بتفسّر {explained}. الفرق {gap} ناقصه حركة في السجل.", {
                   stored: formatQty(storedQty),
                   explained: formatQty(Math.round((storedQty - chain.opening) * 1000) / 1000),
@@ -291,7 +323,7 @@ function ProductMovementBody() {
           <Button variant="outline" className="h-11 flex-1 gap-1" onClick={() => openWhatsapp(moveText())}><MessageCircle className="size-4" /> {t("مشاركة")}</Button>
         </div>
         <div className="mt-3 space-y-2">
-          {adjustment !== 0 && (
+          {adjustment !== 0 && !inventedOpening && (
             <div className="flex items-center gap-3 rounded-xl border border-dashed border-border bg-card p-3.5">
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold">{t("رصيد افتتاحي")}</p>
