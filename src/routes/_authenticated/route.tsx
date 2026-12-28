@@ -2,6 +2,7 @@ import { logBoundaryError } from "@/lib/boundary-log";
 import { arabicCount } from "@/lib/format";
 import { draftOpenNow, noteLaunchCounts } from "@/lib/launch-log";
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
+import { BalanceBackfillBar } from "@/components/app/BalanceBackfillBar";
 import { forgetRoleOnDevice, roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
 import { forgetPermissionCache, refreshMyPermissions } from "@/lib/permissions-api";
 import { storedUserId } from "@/lib/auth-session";
@@ -1447,6 +1448,7 @@ function AppLayout() {
             {t("إخفاء الشريط")}
           </button>
         )}
+        <BalanceBackfillBar />
         <Outlet />
       </main>
       {showTabs && <BottomNav />}
