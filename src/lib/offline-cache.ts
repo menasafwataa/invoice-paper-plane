@@ -9,6 +9,7 @@ import { noteDownloadRequest } from "./download-stats";
 import { traceNow, traceOpen, traceSince } from "./open-trace";
 import { noteDbDelete, noteDbWrite } from "./db-write-through";
 import { noteMirrorEvent } from "./mirror-log";
+import { afterFirstPaint } from "./first-paint";
 
 /**
  * Offline read cache. The lists the app shows (products, invoices, parties, payments,
@@ -1634,6 +1635,13 @@ export async function hydrateOfflineCache(
   /** The server's epoch, when it could be read this start. */
   epoch: string | null = null,
 ): Promise<void> {
+  /**
+   * **بعد أول رسم، مش قبله** (٢٨ ديسمبر ٢٠٢٦): التنضيف وقراءة IndexedDB وتحويل السجلات كانوا
+   * بيبدأوا من `beforeLoad` وينافسوا أول رسم على الخيط الرئيسي (تتبّع ×8: `beforeLoad` بيخلص ٥٨٠
+   * مللي وأول رسم ٢٨٥٠، والقراءة شغالة في النص). الشاشة الأولى مابتعتمدش عليهم — الرئيسية بترسم من
+   * اللقطة والقاعدة — فبيستنوا العلامة. السقف في `first-paint.ts` (٤ ثواني) يضمن إنهم ما يعلّقوش.
+   */
+  await afterFirstPaint();
   if (copyIsFromAnotherEpoch(userId, epoch)) {
     // البيانات اتغيّرت (استيراد أو مسح)، فالنسخة اللي على الجهاز مش نسخة الشركة الحالية. بنسيبها
     // على الجهاز ومابنمسحهاش: صفوفها بتفضل تتقرا أوفلاين، والأرقام منها ممنوعة أصلاً (علامة

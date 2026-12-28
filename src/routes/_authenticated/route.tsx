@@ -72,6 +72,7 @@ import { loadSyncIds } from "@/lib/sync-id-map";
 import { COMPACT_ON_START, compactLocalQueue } from "@/lib/local-queue-compact";
 import { refusalReason } from "@/lib/db-reason";
 import { traceNow, traceOpen, traceSince } from "@/lib/open-trace";
+import { noteFirstPaint } from "@/lib/first-paint";
 import { enqueueStartupStep } from "@/lib/startup-queue";
 import { OpenTracePanel } from "@/components/app/OpenTracePanel";
 
@@ -81,7 +82,13 @@ import { OpenTracePanel } from "@/components/app/OpenTracePanel";
  */
 function markFirstPaint(): void {
   if (typeof requestAnimationFrame !== "function") return;
-  requestAnimationFrame(() => requestAnimationFrame(() => traceOpen("أول رسم")));
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      traceOpen("أول رسم");
+      // النسخة المحفوظة بتستنى العلامة دي (first-paint.ts): ما تنافسش أول رسم على الخيط.
+      noteFirstPaint();
+    }),
+  );
 }
 
 export const Route = createFileRoute("/_authenticated")({
