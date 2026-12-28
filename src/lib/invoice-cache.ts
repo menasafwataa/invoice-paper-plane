@@ -328,6 +328,26 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
          * يضيف الرقم في `qty` — فالبيع ١٢٤ فضل ١٢٤. النتيجة هنا بتقول: كل صنف في الحركة على القيمة
          * الجديدة فعلًا؟
          */
+        /**
+         * **مفيش مكان فيه رقم قديم للصنف بعد الكتابة** (٢٨ ديسمبر ٢٠٢٦، بوابة: التخزين بقى ٢، وبعد
+         * إعادة تحميل رجع **٠**). الإقلاع بيعيد بناء قايمة الأصناف من **الطابور** (`owrites-v1`)،
+         * وصف الصنف في الطابور لسه شايل `qty: 0` — فالطابور بيمسح القيمة المحفوظة.
+         *
+         * القاعدة: بعد أي كتابة ناجحة، الطابور بيتحدّث بنفس الرقم. يا يتحدّث، يا يتشال — مش يفضل
+         * شايل رقم قديم.
+         */
+        for (const [id, qty] of batch) {
+          const queuedPayload = queuedProducts.get(id);
+          const got = afterMap.get(id);
+          const value = Number.isFinite(Number(got)) ? Number(got) : qty;
+          if (!queuedPayload) continue;
+          try {
+            const { replaceQueuedProduct } = await import("./write-queue");
+            replaceQueuedProduct(uid, id, { ...queuedPayload, qty: value } as never);
+          } catch {
+            // الطابور مش متاح: الصف بيتصحح في الإقلاع من المخزّن.
+          }
+        }
         const landed = [...delta.keys()].every((id) => {
           const want = batch.get(id) ?? queueOnly.find((q) => q.id === id)?.qty;
           if (want === undefined) return false;
