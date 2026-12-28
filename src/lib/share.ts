@@ -4,6 +4,7 @@ import { storedUserId } from "./auth-session";
 import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, moneyWithCurrency, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
+import { storedBlockOf } from "./invoice-balance-block";
 import { getDir, getLang, t } from "./i18n";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
@@ -370,6 +371,13 @@ export function accountLines(
   // Beside a direction label the figure is its magnitude: the label is what says which way it goes.
   const figure = (amount: number) => (side(amount, purchaseSide) ? money(sideAmount(amount)) : money(amount));
   const out: AccountLine[] = [];
+  /**
+   * **المخزّن على الفاتورة أولًا** (٢٨ ديسمبر ٢٠٢٦): الفاتورة بتحفظ بلوك الحساب وقت الحفظ، وكل مخرج
+   * (A4 · حراري · PDF · واتساب) بيقرا المخزّن — فالورق اللي خرج للعميل ما بيتغيّرش لما قايمة على
+   * الجهاز تبقى ناقصة. الفاتورة القديمة مالهاش بلوك وبتكمل بالحساب الحقيقي زي ما كانت.
+   */
+  const stored = storedBlockOf(invoice);
+  const shownTotal = stored ? stored.total : Number(invoice.total) || 0;
   // حساب الطرف موجود بس لما الفاتورة مربوطة بعميل/مورد مسجّل. اسم مكتوب على فاتورة نقدية مش حساب:
   // الورق بيسيب سطري «الحساب السابق» و«الحساب الحالي» خالص، ويطبع «الباقي» بعد «المدفوع».
   // (قرار مينا، ١٧ ديسمبر ٢٠٢٦ — الورق النقدي ما يطبعش «غير متاح» ولا «صفر».)
@@ -379,8 +387,14 @@ export function accountLines(
   // ٥٬٠٠٠ دفع منها ٧٬٠٠٠ ⇒ الورق لازم يقول **١٥٬٠٠٠**، وبعده «مدفوع ٧٬٠٠٠» و«باقي ٨٬٠٠٠».
   // من غيره الورق كان بيقفز من «إجمالي الفاتورة ٥٬٠٠٠» على «المدفوع ٧٬٠٠٠» والعميل يقرا إنه دفع
   // أكتر من الفاتورة. سطر «الحساب بعد الفاتورة» بقى اسمه «الباقي» لأنه هو نفسه الرصيد بعد الفاتورة.
-  if (hasParty) out.push({ label: bal ? withSide(t("الحساب السابق"), bal.previous) : t("الحساب السابق"), value: bal ? figure(bal.previous) : unavailable });
-  out.push({ label: t("إجمالي الفاتورة"), value: money(invoice.total) });
+  if (hasParty) {
+    const previous = stored ? stored.previous : bal?.previous;
+    out.push({
+      label: previous !== undefined ? withSide(t("الحساب السابق"), previous) : t("الحساب السابق"),
+      value: previous !== undefined ? figure(previous) : unavailable,
+    });
+  }
+  out.push({ label: t("إجمالي الفاتورة"), value: money(shownTotal) });
   // **المرتجع مابيتجمعش** (١٩ ديسمبر ٢٠٢٦): «الإجمالي = السابق + الفاتورة» صح على فاتورة وغلط على
   // مرتجع. ورقة مرتجع حقيقية (سابق ١٥٠ · مرتجع ٩٥ · رجع كاش ٧٠) كانت تطبع «الإجمالي ٢٤٥» وتحته
   // «الباقي ١٢٥». وحتى بعد ما اتحوّل لإجمالي الأثر، السطر بقى **مكرر** لـ«الباقي» (١٢٥ = ١٢٥) وبيعيد
@@ -397,10 +411,10 @@ export function accountLines(
     // **الخمسة سطور دايمًا، حتى لو رقم مكرر**: قرار مينا (١٩–٢٠ ديسمبر ٢٠٢٦) إن شكل الفاتورة
     // اللي بيشوفها العميل يفضل واحد. المراجع شاف «تلات سطور بنفس الرقم» وطلب شيلها — ده قرار مينا
     // مش عيب ورق (٢٣ ديسمبر ٢٠٢٦)، فما تتشالش.
-    const shown = isReturn ? -(Number(invoice.total) || 0) : Number(invoice.total) || 0;
+    const shown = isReturn ? -shownTotal : shownTotal;
     out.push({
       label: t("الإجمالي"),
-      value: bal ? figure(round2((Number(bal?.previous) || 0) + shown)) : unavailable,
+      value: stored ? figure(stored.grand) : bal ? figure(round2((Number(bal.previous) || 0) + shown)) : unavailable,
     });
   }
   if (isReturn && hasParty) {
@@ -420,9 +434,11 @@ export function accountLines(
   // بتقرا منه — فالورقة تقرا منه بدل ما تقول مش عارف.
   const paidShown: number | null = isReturn
     ? 0
-    : bal
-      ? round2((Number(invoice.total) || 0) - bal.effect)
-      : round2(Number(invoice.paid_amount) || 0);
+    : stored
+      ? stored.paid
+      : bal
+        ? round2((Number(invoice.total) || 0) - bal.effect)
+        : round2(Number(invoice.paid_amount) || 0);
   // من غير حساب خالص (بيع سريع باسم مكتوب) مفيش بلوك رصيد أصلًا، فمافيش «مدفوع» على المرتجع.
   if (!isReturn || hasParty) out.push({ label: t("المدفوع"), value: paidShown === null ? unavailable : money(paidShown) });
   /**
@@ -433,8 +449,14 @@ export function accountLines(
    * المدفوع) و«رصيد الحساب بعد الفاتورة» (اللي عليه فعلاً). الرقم ما اتغيّرش، الاسم اللي اتغيّر.
    */
   if (hasParty) {
-    out.push({ label: t("الباقي من الفاتورة"), value: money(isReturn ? 0 : remainingOf(invoice)) });
-    out.push({ label: bal ? withSide(t("رصيد الحساب بعد الفاتورة"), bal.current) : t("رصيد الحساب بعد الفاتورة"), value: bal ? figure(bal.current) : unavailable, strong: true });
+    const remainingShown = isReturn ? 0 : stored ? stored.remaining : remainingOf(invoice);
+    const current = stored ? stored.current : bal?.current;
+    out.push({ label: t("الباقي من الفاتورة"), value: money(remainingShown) });
+    out.push({
+      label: current !== undefined ? withSide(t("رصيد الحساب بعد الفاتورة"), current) : t("رصيد الحساب بعد الفاتورة"),
+      value: current !== undefined ? figure(current) : unavailable,
+      strong: true,
+    });
   } else {
     out.push({ label: t("الباقي"), value: money(isReturn ? 0 : remainingOf(invoice)), strong: true });
   }

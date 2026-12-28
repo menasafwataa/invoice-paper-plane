@@ -145,6 +145,34 @@ export function invoiceExtras(inv: { extra_charges?: ExtraCharge[] | null }): Ex
     : [];
 }
 
+/**
+ * بلوك حساب الفاتورة **المحفوظ عليها وقت الحفظ** (٢٨ ديسمبر ٢٠٢٦).
+ *
+ * الحساب السابق · إجمالي الفاتورة · الإجمالي · المدفوع · الباقي · رصيد الحساب بعد الفاتورة — كلهم
+ * أرقام محسوبة لحظة الحفظ (`invoice-balance-block.ts`)، وكل مخرج للفاتورة بيقراهم من هنا. الفاتورة
+ * القديمة مالهاش الحقل ده وبتفضل تتحسب زي ما هي.
+ */
+export interface InvoiceBalanceBlock {
+  /** الحساب السابق: رصيد الطرف قبل الفاتورة. */
+  previous: number;
+  /** أثر الفاتورة على الحساب (سالب للمرتجع). */
+  effect: number;
+  /** إجمالي الفاتورة وقت الحفظ. */
+  total: number;
+  /** الإجمالي: السابق + الفاتورة (أو السابق − المرتجع). */
+  grand: number;
+  /** المدفوع اللي اتحسب على الفاتورة (المدفوع + أي سند مربوط بيها). */
+  paid: number;
+  /** الباقي من الفاتورة. */
+  remaining: number;
+  /** رصيد الحساب بعد الفاتورة. */
+  current: number;
+  /** زيادة دفعها فوق الفاتورة واتخصمت من القديم. */
+  overpaid?: number;
+  /** إمتى الحساب ده اتاخد (ISO). */
+  saved_at: string;
+}
+
 export interface Invoice {
   id: string;
   number: string | null;
@@ -179,6 +207,12 @@ export interface Invoice {
   payment_recorded?: boolean | null;
   /** How the paid amount was split across methods. Breakdown only — never a second figure. */
   paid_parts?: PaidPart[] | null;
+  /**
+   * **أرقام الحساب وقت الحفظ** (٢٨ ديسمبر ٢٠٢٦): الحساب السابق والإجمالي والمدفوع والباقي محسوبين
+   * مرة واحدة وقت الحفظ ومخزّنين على الفاتورة، وكل مخرج بيقراهم (`invoice-balance-block.ts`).
+   * `null`/غايب = فاتورة قديمة، بتتحسب زي ما هي.
+   */
+  balance_block?: InvoiceBalanceBlock | null;
   notes: string | null;
   stock_applied: boolean;
   /** For returns: the invoice being returned. */
