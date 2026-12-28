@@ -135,9 +135,16 @@ describe("من فين الورق بياخد السندات", () => {
     expect(Math.round(bal!.previous * 100) / 100).toBe(1000.02);
   });
 
+  /**
+   * **سنداته هو الأولوية — بالصف مش بالمصفوفة** (٢٨ ديسمبر ٢٠٢٦): الدالة بقت بتضمّ القايمتين
+   * بالمعرّف والنسخة الأحدث تكسب (عشان الكشف والورق ما يقولوش رقمين لنفس السند). فالنتيجة مصفوفة
+   * جديدة، لكن **كل صف من سنداته بيفضل هو** لما نفس المعرّف يجي من القايمة العامة.
+   */
   it("سنداته هو الأولوية لما تكون موجودة", () => {
     const own = vouchers();
-    expect(paperPaymentsFor(own, vouchers("c-other"), true)).toBe(own);
+    const merged = paperPaymentsFor(own, vouchers("c-other"), true)!;
+    expect(merged).toHaveLength(own.length);
+    for (const row of own) expect(merged.find((r) => r.id === row.id)).toBe(row);
   });
 });
 

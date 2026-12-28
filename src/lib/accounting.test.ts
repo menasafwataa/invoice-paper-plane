@@ -112,12 +112,19 @@ describe("a voucher linked to an invoice", () => {
 });
 
 describe("product movement", () => {
+  /**
+   * **المرتجع بيرجّع كمية للرف** (٢٨ ديسمبر ٢٠٢٦): القاعدة ما اتغيّرتش — مرتجع البيع داخل.
+   *
+   * اللي اتغيّر إن المستند اللي حركته **متطبقة خلاص على `products.qty`** (`stock_applied: true`)
+   * ما بيتعدّش تاني في القايمة، وإلا الحركة تتحسب مرتين (١٬٩٥٤ لصنف رصيده ١٢٤). فالاختبار بيمشي
+   * على المستندات اللي حركتها **لسه** على المستند: `stock_applied: false` + `includeUnapplied`.
+   */
   it("counts sale returns as incoming stock", () => {
     const invoices = [
-      inv({ invoice_type: "sale_return", invoice_items: [{ product_id: "x", product_name: "x", unit: "قطعة", qty: 2, price: 10, total: 20 }] }),
-      inv({ invoice_type: "cash_sale", invoice_items: [{ product_id: "x", product_name: "x", unit: "قطعة", qty: 5, price: 10, total: 50 }] }),
+      inv({ invoice_type: "sale_return", stock_applied: false, invoice_items: [{ product_id: "x", product_name: "x", unit: "قطعة", qty: 2, price: 10, total: 20 }] }),
+      inv({ invoice_type: "cash_sale", stock_applied: false, invoice_items: [{ product_id: "x", product_name: "x", unit: "قطعة", qty: 5, price: 10, total: 50 }] }),
     ];
-    const m = productMovements("x", invoices);
+    const m = productMovements("x", invoices, true);
     expect(m.reduce((s, r) => s + r.inQty, 0)).toBe(2);
     expect(m.reduce((s, r) => s + r.outQty, 0)).toBe(5);
   });
@@ -596,12 +603,23 @@ describe("an item's stock over a chosen period", () => {
 
 describe("small stock movement fixes", () => {
   const line = { product_id: "x", product_name: "س", unit: "قطعة", qty: 5, price: 1, total: 5 } as never;
-  it("skips invoices that never touched the stock", () => {
-    const m = productMovements("x", [inv({ id: "a", invoice_items: [line] }), inv({ id: "b", stock_applied: false, invoice_items: [line] })]);
-    expect(m.map((r) => r.invoiceId)).toEqual(["a"]);
+  /**
+   * **المستند اللي جوّه الرصيد المخزّن ما بيتعدّش تاني** (٢٨ ديسمبر ٢٠٢٦، قرار مينا «الصح رقم المخزون»).
+   *
+   * الاختبار ده كان بيعكس القاعدة القديمة (`stock_applied: false` = «ما لمستش المخزون» ⇒ يتشال).
+   * القاعدة الجديدة معكوسة: `true` معناها الحركة **جوّه `products.qty`** ⇒ تتشال من الحساب، و`false`
+   * معناها لسه على المستند ⇒ تتحسب لما نطلب المستندات غير المطبّقة (`includeUnapplied`).
+   */
+  it("skips invoices already inside the stored quantity, and counts the ones not applied yet", () => {
+    const applied = inv({ id: "a", stock_applied: true, invoice_items: [line] });
+    const waiting = inv({ id: "b", stock_applied: false, invoice_items: [line] });
+    // الافتراضي: المطبّق بيتشال، وغير المطبّق مش مطلوب ⇒ مفيش صفوف.
+    expect(productMovements("x", [applied, waiting]).map((r) => r.invoiceId)).toEqual([]);
+    // ولما نطلب اللي لسه ما اتطبّقش: صف واحد بس، وهو المستند المعلّق.
+    expect(productMovements("x", [applied, waiting], true).map((r) => r.invoiceId)).toEqual(["b"]);
   });
   it("shows what the lines do not explain, and nothing when they add up", () => {
-    const m = productMovements("x", [inv({ id: "a", invoice_type: "purchase", invoice_items: [line] })]);
+    const m = productMovements("x", [inv({ id: "a", invoice_type: "purchase", stock_applied: false, invoice_items: [line] })], true);
     expect(unexplainedStock(8, m)).toBe(3);
     expect(unexplainedStock(5, m)).toBe(0);
   });
