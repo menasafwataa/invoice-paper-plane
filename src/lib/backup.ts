@@ -1462,7 +1462,12 @@ export async function backupFile(onProgress?: (p: BackupProgress) => void): Prom
     | undefined;
   const device = meta?.device ?? [];
   const missing = meta?.missing ?? [];
-  const bytes = await gzipJsonStream(backup);
+  /**
+   * **رجوع للطريقة القديمة** (٢٨ ديسمبر ٢٠٢٦): البثّ المقسّم وقف التصدير (جولتين وقفوا بعد ١١٠ و١١٥
+   * ثانية بدون ملف) وشاشة `/backup` طلعت فاضية. الصيغة كانت صح، لكن المخاطرة أكبر من المكسب —
+   * رجعنا لـ`gzip(JSON.stringify(backup))` اللي كان شغال، والتحسين هيرجع بقياس على البوابة.
+   */
+  const bytes = await gzip(JSON.stringify(backup));
   const pendingUnread = meta?.pending_unread === true;
   const complete = meta?.complete ?? (device.length === 0 && missing.length === 0 && !pendingUnread);
   const file = new File([bytes as unknown as BlobPart], backupName(new Date(), !complete), {

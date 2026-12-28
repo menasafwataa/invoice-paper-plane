@@ -11,9 +11,9 @@ describe("اتحاد بنود الفواتير", () => {
   it("سطور القايمة بتفضل، وسطور المستند بتتضاف للفاتورة اللي مش في القايمة", async () => {
     const { unionInvoiceLines } = await import("./invoice-lines-union");
     const list = [{ id: "s1", invoice_id: "S-1", qty: 2, price: 100 }] as unknown as InvoiceItem[];
-    const docs = [
-      { id: "S-1", invoice_items: [{ id: "s1", invoice_id: "S-1", qty: 2, price: 100 }] },
-      { id: "L-16719", invoice_items: [{ id: "l1", qty: 1, price: 530 }] },
+    const docs: Array<{ id?: string | null; invoice_items?: InvoiceItem[] | null }> = [
+      { id: "S-1", invoice_items: [{ id: "s1", invoice_id: "S-1", qty: 2, price: 100 }] as unknown as InvoiceItem[] },
+      { id: "L-16719", invoice_items: [{ id: "l1", qty: 1, price: 530 }] as unknown as InvoiceItem[] },
     ];
     const out = unionInvoiceLines(list, docs);
     expect(out).toHaveLength(2);
