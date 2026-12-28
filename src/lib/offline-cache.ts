@@ -1591,7 +1591,11 @@ export function copyWasStaleAtStart(): boolean {
  * **مسح صفوف المرآة القديمة** (٢٦ ديسمبر ٢٠٢٦): `doc_counts` كان بيتحفظ على الأجهزة من قبل، والصف
  * المتجمّد بيفضل في التخزين وبيتقري كأنه قيمة. بيتشال مرة واحدة مع كل بداية — رخيص، والمفتاح بس.
  */
-async function purgeNotMirrored(userId: string): Promise<void> {
+/**
+ * بترجّع `true` لو نضّفت فعلًا، و`false` لو الختم خلّاها تتخطى — عشان سطر التتبّع ما يتكتبش وهو
+ * بيتخطى (كان بيطلع «تنضيف المداخل ٣ مللي» في كل فتح، واللي بيقرا التراس يفتكره شغل).
+ */
+async function purgeNotMirrored(userId: string): Promise<boolean> {
   /**
    * **التنضيف بيتعمل مرة لكل بناء، مش كل فتح** (٢٨ ديسمبر ٢٠٢٦، قياس ×8: «تنضيف المداخل» ٦٥١ مللي).
    *
@@ -1607,13 +1611,13 @@ async function purgeNotMirrored(userId: string): Promise<void> {
   const stamp = `mirror-purged:v1:${userId}`;
   if (build) {
     try {
-      if (localStorage.getItem(stamp) === build) return;
+      if (localStorage.getItem(stamp) === build) return false;
     } catch {
       /* مخزن مقفول: ننضّف زي الأول */
     }
   }
   const db = await openDb().catch(() => null);
-  if (!db) return;
+  if (!db) return false;
   const prefix = entryPrefix(userId);
   const keys = await entryKeys(db, prefix).catch(() => [] as string[]);
   const doomed = keys.filter((k) => {
@@ -1654,6 +1658,7 @@ async function purgeNotMirrored(userId: string): Promise<void> {
       /* مش مشكلة: هيتنضّف تاني المرة الجاية */
     }
   }
+  return true;
 }
 
 export async function hydrateOfflineCache(
@@ -1677,8 +1682,9 @@ export async function hydrateOfflineCache(
   }
   staleFromOtherEpoch = false;
   const tStart = traceNow();
-  await purgeNotMirrored(userId).catch(() => undefined);
-  traceSince("تنضيف المداخل", tStart);
+  // سطر التتبّع بيتكتب بس لما التنضيف يشتغل فعلًا، مش وهو بيتخطى بالختم.
+  const purged = await purgeNotMirrored(userId).catch(() => false);
+  if (purged) traceSince("تنضيف المداخل", tStart);
   await hydrateSnapshot(qc, userId);
   traceSince("تحميل نسخة الجهاز", tStart);
   stampEpoch(userId, epoch);
