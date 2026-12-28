@@ -68,8 +68,8 @@ import { formatMoney, invoiceNo, moneyWithCurrency, round2 } from "./format";
 import { lineTotal } from "./line-total";
 import { allowsOnDevice } from "./permission-gate";
 import { t } from "./i18n";
-import type {
 import { docLinesByInvoice, unionInvoiceLines } from "./invoice-lines-union";
+import type {
   ActivityEntry,
   Advance,
   AppNotification,
