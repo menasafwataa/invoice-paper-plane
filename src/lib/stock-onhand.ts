@@ -24,6 +24,14 @@ export function invoiceDeltas(
 ): Map<string, number> {
   const out = new Map<string, number>();
   if (!invoice) return out;
+  /**
+   * **المستند اللي حركته متطبقة على `products.qty` ما بيتحسبش تاني** (٢٨ ديسمبر ٢٠٢٦).
+   *
+   * `stock_applied: true` معناها إن الرقم المخزّن فيه الحركة دي خلاص (شوف `offline-queue.ts`
+   * `markQueuedStockApplied`). إضافتها هنا تاني = حساب مزدوج: التخزين 2 والكارت 312 لنفس الصنف.
+   * الفواتير القديمة كلها `false`، فحسابها من المستندات زي ما هو — أرقام مينا ما بتتغيّرش.
+   */
+  if ((invoice as { stock_applied?: boolean }).stock_applied === true) return out;
   const sign = stockSign(invoice.invoice_type as never);
   for (const it of (invoice.invoice_items ?? []) as InvoiceItem[]) {
     const id = it?.product_id;

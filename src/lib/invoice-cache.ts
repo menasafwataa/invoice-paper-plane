@@ -268,7 +268,15 @@ function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseI
           const entry = await readSavedEntryNamed<Product[]>(uid, "products").catch(() => undefined);
           const rowsNow = Array.isArray(entry?.data) ? (entry!.data as Product[]) : [];
           const hit = rowsNow.find((p) => String(p.id) === id);
-          if (!hit) continue;
+          if (!hit) {
+            /**
+             * **الصنف اللي ما اتلاقاش في أي مكان بيتسجل بسببه** (٢٨ ديسمبر ٢٠٢٦، «النجمة رنجة»
+             * فضلت صفر): بدل ما يتخطى في السكوت، السجل بيقول إنه مش في الكاش ولا الطابور ولا
+             * قايمة الجهاز — والحركة محفوظة في المستند، فالعرض بيحسبها منه.
+             */
+            stockTrace("apply:product-missing", { productId: id, change, cache: byId.has(id), queue: queuedProducts.has(id) });
+            continue;
+          }
           const current = Number((hit as { qty?: unknown }).qty);
           const base = Number.isFinite(current) ? current : 0;
           batch.set(id, Math.round((base + change) * 1000) / 1000);

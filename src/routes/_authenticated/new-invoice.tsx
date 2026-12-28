@@ -32,6 +32,7 @@ import { currentUserId } from "@/lib/session";
 import { readWrites } from "@/lib/write-queue";
 import { storedUserId } from "@/lib/auth-session";
 import { stockApplyBegin, stockApplyDone, stockTrace } from "@/lib/stock-trace";
+import { markQueuedStockApplied } from "@/lib/offline-queue";
 import { markPrinted } from "@/lib/number-changes";
 import {
   priceListPricesForQuery,
@@ -3376,6 +3377,13 @@ function NewInvoice() {
               savedItems,
             );
             stockApplyDone(localId, true);
+            /**
+             * **الفاتورة تتعلّم إن حركتها اتطبقت على الرقم المخزّن** (٢٨ ديسمبر ٢٠٢٦): من غير
+             * التعليم ده العرض بيحسب الحركة مرتين — مرة في `products.qty` ومرة من المستند.
+             * التعليم بعد نجاح الكتابة بس، والصف يفضل في الطابور زي ما هو.
+             */
+            const markUid = storedUserId();
+            if (markUid) markQueuedStockApplied(markUid, localId);
             stockTrace("save:stock-applied", { localId, lines: savedItems.length });
           } catch (stockError) {
             stockApplyDone(localId, false);

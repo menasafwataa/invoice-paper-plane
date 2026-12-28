@@ -1130,3 +1130,25 @@ export function sweepImpossibleEdits(userId: string): { removed: number; invoice
   );
   return { removed: gone.length, invoiceIds: gone.map((q) => q.invoiceId ?? q.localId) };
 }
+
+/**
+ * **الفاتورة اللي حركتها اتطبقت على `products.qty` بتتعلّم `stock_applied: true`**
+ * (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: التخزين 2 · الكارت 312 · المخزون 3 لنفس الصنف).
+ *
+ * العرض بيجمع `products.qty` **+ حركة المستندات**، لأن حركات فواتير مينا القديمة **مش** متطبقة على
+ * `qty` (`stock_applied` false على ١٠٬٧٣٠ فاتورة) — فشيل المستندات من العرض هيقلب أرقامه كلها.
+ * اللي إحنا بنكتبه جديد بقى متطبق على `qty`، فلازم **ما يتضافش تاني**: بيتعلّم هنا، والعرض بيستبعد
+ * أي مستند معلَّم.
+ *
+ * التعليم بيحصل **بعد** نجاح الكتابة فقط (شوف `applyStockForQueuedSave`).
+ */
+export function markQueuedStockApplied(userId: string, localId: string): boolean {
+  if (!userId || !localId) return false;
+  const q = readQueue(userId);
+  const i = q.findIndex((x) => x.localId === localId);
+  const entry = q[i];
+  if (!entry) return false;
+  q[i] = { ...entry, invoice: { ...entry.invoice, stock_applied: true } as typeof entry.invoice };
+  write(userId, q);
+  return true;
+}
