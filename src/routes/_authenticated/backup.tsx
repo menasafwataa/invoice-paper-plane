@@ -708,14 +708,26 @@ function BackupPageBody() {
       toast.error(`${t("تعذر الاسترجاع على الموبايل")}: ${restoreFailureReason(err)}`, { duration: 14_000 });
     } finally {
       setRestoring(null);
+      setRestoreProgress(null);
     }
   };
 
   const restoreOnPhone = async () => {
     if (!fileInfo?.parsed) return;
     setRestoring("phone");
+    setRestoreProgress({ done: 0, total: 1, label: "" });
     try {
-      const r = await restoreToDevice(fileInfo.parsed, { userId: user.id });
+      /**
+       * **الزرار الكبير بيكمّل، ما بيعيدش** (٢٨ ديسمبر ٢٠٢٦): كان بينادي `restoreToDevice` بلا
+       * `only`، فأي قفلة في النص (OOM على تليفون مينا) كانت بتخلي المحاولة اللي بعدها تعيد كل حاجة
+       * من الأول وتقفل في نفس النقطة. دلوقتي لو فيه تقدّم محفوظ، بيكتب الجداول اللي فاضلة بس.
+       */
+      const left = readRestoreProgress(user.id);
+      const r = await restoreToDevice(fileInfo.parsed, {
+        userId: user.id,
+        ...(left ? { only: left.remaining, label: left.label } : {}),
+        onProgress: (done, total, table) => setRestoreProgress({ done, total, label: table }),
+      });
       setLocalRestore(r);
       /**
        * **الملف القديم مفيهوش حركات مخزون** (٢٤ ديسمبر ٢٠٢٦): بنشتقها من بنود الفواتير، والرقم

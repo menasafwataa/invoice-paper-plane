@@ -1,14 +1,12 @@
 import { DEVICE_COPIES, fillRestoreKeysInPlace } from "./backup";
 import { backupNumbers, numbersDiff, type BackupNumbers } from "./backup-numbers";
 import {
-  invoiceItemsFromDocuments,
   removeInvoiceDocumentsFor,
   removeOfflineEntry,
   writeOfflineEntriesBulk,
   writeOfflineEntry,
   readOfflineEntry,
 } from "./offline-cache";
-import { buildInvoiceDocuments, mergeInvoiceItems, mergeRowsFileWins } from "./restore-merge";
 import { activeCompanyId, cacheScope } from "./scope";
 import { t } from "./i18n";
 import { deriveInvoiceMovements } from "./stock-movements-derive";
@@ -94,7 +92,14 @@ export function withRestoreKeys(file: Record<string, unknown>, userId: string): 
 
 export async function restoreToDevice(
   parsed: object,
-  opts: { userId: string; now?: number; only?: string[]; label?: string },
+  opts: {
+    userId: string;
+    now?: number;
+    only?: string[];
+    label?: string;
+    /** عدّاد الجداول للشاشة: (اللي خلص، الإجمالي، اسم الجدول الحالي). */
+    onProgress?: (done: number, total: number, table: string) => void;
+  },
 ): Promise<LocalRestoreResult> {
   const userId = opts.userId;
   if (!userId) throw new Error("مفيش مستخدم معروف على الجهاز — الاسترجاع ما بيكتبش في مكان مجهول");
@@ -162,6 +167,16 @@ export async function restoreToDevice(
     progress.done = [...new Set([...progress.done, table])];
     progress.remaining = progress.remaining.filter((name) => name !== table);
     writeRestoreProgress(userId, progress);
+    /**
+     * **الشاشة تعرف هي فين** (٢٨ ديسمبر ٢٠٢٦، سؤال البوابة: «سبينر بس، مفيش عدّاد»). العدّاد
+     * بيتنادى بعد كل جدول — والاسترجاع طويل (٥٤ ألف سطر + ١٠ آلاف مستند)، فسبينر لوحده مش بيقول
+     * للمستخدم هو حي ولا واقف.
+     */
+    try {
+      opts.onProgress?.(progress.done.length, progress.total, table);
+    } catch {
+      /* العدّاد للشاشة، مش جزء من الكتابة */
+    }
   };
   /**
    * **فشل الكتابة بيتقال، مش بيتخطى** (٢٧ ديسمبر ٢٠٢٦): `catch { return false }` كان بيخلي الجدول
@@ -194,11 +209,30 @@ export async function restoreToDevice(
    * مينا زوّد ٣٨١ سطر بنود وما غيّرش ولا تصحيح). الكتابة فوق القايمة كلها كانت بتضيع صفوف الجهاز اللي
    * الملف مش شايلها، وسكوتها على القيم القديمة في القاعدة كان بيخلي التصحيحات ما توصلش.
    */
+  /**
+   * **الدمج بلا نسخة زيادة** (٢٨ ديسمبر ٢٠٢٦، بعد ما الاسترجاع قفل البرنامج مرتين على تليفون مينا
+   * عند ~٢ دقيقة = OOM). `mergeRowsFileWins` كانت بتبني `Map` بكل المعرّفات (٥٤ ألف سطر + ١٠ آلاف
+   * فاتورة) فوق الملف اللي في الرام أصلًا. هنا: `Set` بمعرّفات الملف بس، وقايمة الجهاز بتتفلتر
+   * وتتفكّ بعد الكتابة.
+   */
   const mergeWithDevice = async (key: string, fileRows: unknown[]): Promise<unknown[]> => {
-    const device = await readOfflineEntry<unknown>(key, userId).catch(() => undefined);
+    const ids = new Set<string>();
+    for (const row of fileRows) {
+      const id = (row as { id?: unknown } | null)?.id;
+      if (typeof id === "string" && id) ids.add(id);
+    }
+    if (ids.size === 0) return fileRows;
+    let device = await readOfflineEntry<unknown>(key, userId).catch(() => undefined);
     const list = Array.isArray(device) ? device : device ? [device] : [];
+    device = undefined;
     if (list.length === 0) return fileRows;
-    return mergeRowsFileWins(list, fileRows);
+    const kept: unknown[] = [];
+    for (const row of list) {
+      const id = (row as { id?: unknown } | null)?.id;
+      if (typeof id === "string" && id && ids.has(id)) continue;
+      kept.push(row);
+    }
+    return kept.length === 0 ? fileRows : [...kept, ...fileRows];
   };
   /** معرّفات صفوف الملف لكل جدول — المقارنة بعد الكتابة بتتم على الصفوف دي بس. */
   const fileIds = new Map<string, Set<string>>();
@@ -288,35 +322,42 @@ export async function restoreToDevice(
     if (target.has("invoice_items")) settled("invoice_items");
   } else if (target.has("invoice_items")) {
     /**
-     * **بنود فاتورة الملف بتتستبدل، مش بتتجمّع** (٢٨ ديسمبر ٢٠٢٦، المقاس: ٥٤٬٦٦٨ = ٥٤٬٢٨٧ + ٣٨١
-     * سطر مكرر جوّه ٦٠ فاتورة).
+     * **بنود فاتورة الملف بتتستبدل، مش بتتجمّع** (٢٨ ديسمبر ٢٠٢٦). وفوق ده: **بلا نسخة زيادة**.
      *
-     * القايمة كانت بتتكتب من الملف فوق القايمة القديمة، وصفوف المستندات (`invoice:<id>`) اللي على
-     * الجهاز كانت بتتضاف عليها بعدين (`fillInvoiceItemsMirror`) — ففاتورة الملف بيبقى بنودها مرتين.
-     * القاعدة: فواتير الملف بنودها = بنود الملف بالحرف؛ فواتير الجهاز اللي الملف مش شايلها بتفضل.
+     * `invoiceItemsFromDocuments` كانت بتقرا **كل** صفوف المستندات (`invoice:<id>`) من كل النطاقات
+     * قبل الدمج — عشرات الآلاف من الصفوف فوق الملف اللي في الرام، وده اللي قفل البرنامج (OOM).
+     * مش محتاجين محتوى المستندات: بنشيل صفوفها بالمعرّف بعدين من غير ما نقرا قيمها.
      */
     const fileInvoiceIds = new Set<string>();
     for (const row of (rowsOf("invoices") ?? []) as Array<Record<string, unknown>>) {
       const id = String(row["id"] ?? "");
       if (id) fileInvoiceIds.add(id);
     }
+    const fileLineIds = new Set<string>();
     for (const row of items as Array<Record<string, unknown>>) {
-      const id = String(row["invoice_id"] ?? "");
-      if (id) fileInvoiceIds.add(id);
+      const inv = String(row["invoice_id"] ?? "");
+      if (inv) fileInvoiceIds.add(inv);
+      const id = String(row["id"] ?? "");
+      if (id) fileLineIds.add(id);
     }
-    const deviceItems = await readOfflineEntry<unknown[]>("invoice_items", userId).catch(() => undefined);
-    const docLines = await invoiceItemsFromDocuments(userId).catch(() => [] as Array<Record<string, unknown>>);
-    const mergedItems = mergeInvoiceItems({
-      device: Array.isArray(deviceItems) ? deviceItems : [],
-      docs: docLines as unknown[],
-      file: items as unknown[],
-      fileInvoiceIds,
-    });
+    let deviceItems = await readOfflineEntry<unknown[]>("invoice_items", userId).catch(() => undefined);
+    const kept: unknown[] = [];
+    if (Array.isArray(deviceItems)) {
+      for (const row of deviceItems) {
+        const inv = String((row as { invoice_id?: unknown } | null)?.invoice_id ?? "");
+        const id = String((row as { id?: unknown } | null)?.id ?? "");
+        if (inv && fileInvoiceIds.has(inv)) continue;
+        if (id && fileLineIds.has(id)) continue;
+        kept.push(row);
+      }
+    }
+    deviceItems = undefined;
+    const mergedRows = kept.length === 0 ? (items as unknown[]) : [...kept, ...(items as unknown[])];
     const ok = await writeOne("invoice_items", () =>
-      writeOfflineEntry(userId, "invoice_items", { data: mergedItems.rows, savedAt: now }, { allowShrink: true }),
+      writeOfflineEntry(userId, "invoice_items", { data: mergedRows, savedAt: now }, { allowShrink: true }),
     );
     if (ok) {
-      written.push({ table: "invoice_items", rows: mergedItems.rows.length });
+      written.push({ table: "invoice_items", rows: mergedRows.length });
       settled("invoice_items");
     }
   }
@@ -523,19 +564,50 @@ export async function restoreToDevice(
   let documentsWritten = 0;
   let documentsDropped = 0;
   try {
+    /**
+     * **المستندات دفعات على الطاير** (٢٨ ديسمبر ٢٠٢٦): `buildInvoiceDocuments` كانت بتبني مصفوفة
+     * فيها ١٠٬٨٣١ كائن مستند (كل واحد شايل بنوده) قبل أول كتابة — ده اللي قفل البرنامج. دلوقتي:
+     * خريطة بنود لكل فاتورة، والدفعة (٢٠٠) بتتبني وتتكتب وتتفكّ، ومفيش مصفوفة كبيرة.
+     */
     const invs = (rowsOf("invoices") ?? []) as Array<Record<string, unknown>>;
     const lines = (rowsOf("invoice_items") ?? []) as Array<Record<string, unknown>>;
-    const docs = buildInvoiceDocuments(invs, lines);
-    if (docs.length > 0) {
-      documentsDropped = await removeInvoiceDocumentsFor(userId, new Set(docs.map((doc) => doc.id))).catch(() => 0);
-      const CHUNK = 400;
-      for (let i = 0; i < docs.length; i += CHUNK) {
-        const entries: Record<string, { data: unknown; savedAt: number }> = {};
-        for (const doc of docs.slice(i, i + CHUNK)) entries[`invoice:${doc.id}`] = { data: doc.row, savedAt: now };
+    const byInvoice = new Map<string, Array<Record<string, unknown>>>();
+    for (const line of lines) {
+      const inv = String(line["invoice_id"] ?? "");
+      if (!inv) continue;
+      const list = byInvoice.get(inv);
+      if (list) list.push(line);
+      else byInvoice.set(inv, [line]);
+    }
+    const docIds = new Set<string>();
+    for (const inv of invs) {
+      const id = String(inv["id"] ?? "");
+      if (id) docIds.add(id);
+    }
+    if (docIds.size > 0) {
+      documentsDropped = await removeInvoiceDocumentsFor(userId, docIds).catch(() => 0);
+      const CHUNK = 200;
+      let entries: Record<string, { data: unknown; savedAt: number }> = {};
+      let inChunk = 0;
+      for (const inv of invs) {
+        const id = String(inv["id"] ?? "");
+        if (!id) continue;
+        entries[`invoice:${id}`] = { data: { ...inv, invoice_items: byInvoice.get(id) ?? [] }, savedAt: now };
+        inChunk += 1;
+        if (inChunk >= CHUNK) {
+          const wrote = await writeOfflineEntriesBulk(userId, entries, { allowShrink: true }).catch(() => [] as string[]);
+          documentsWritten += wrote.length;
+          entries = {};
+          inChunk = 0;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+      }
+      if (inChunk > 0) {
         const wrote = await writeOfflineEntriesBulk(userId, entries, { allowShrink: true }).catch(() => [] as string[]);
         documentsWritten += wrote.length;
       }
     }
+    byInvoice.clear();
   } catch {
     /* المستندات مش أولوية الاسترجاع: الجداول اتكتبت، والقايمة بتقرا منها */
   }
@@ -637,7 +709,7 @@ export async function restoreToDevice(
    * بيانات المستخدم: بيتحط في الطابور زي ما هو، وما بيمسحش أي صف موجود.
    */
   try {
-    const box = (file as { _pending?: { invoices?: unknown[]; writes?: unknown[] } })._pending;
+    const box = (data as { _pending?: { invoices?: unknown[]; writes?: unknown[] } })._pending;
     const pendingInvoices = Array.isArray(box?.invoices) ? box!.invoices : [];
     const pendingWrites = Array.isArray(box?.writes) ? box!.writes : [];
     if (pendingInvoices.length || pendingWrites.length) {

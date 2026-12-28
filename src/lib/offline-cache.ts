@@ -1163,15 +1163,20 @@ export async function removeInvoiceDocumentsFor(userId: string, ids: Set<string>
   let after: string | null = null;
   for (let guard = 0; guard < 5000; guard += 1) {
     const range = after ? IDBKeyRange.bound(after, end, true, false) : IDBKeyRange.bound(base, end, false, false);
-    const batch = await readEntryBatch(db, range, "restore-drop-docs");
-    if (batch === null || batch.values.length === 0) break;
-    batch.keys.forEach((key) => {
+    /**
+     * **المفاتيح بس، من غير قراءة القيم** (٢٨ ديسمبر ٢٠٢٦): `readEntryBatch` بترجّع القيم كمان،
+     * وقراءة قيم كل صفوف المستندات (ببنودها) كانت سبب قفلة الاسترجاع (OOM). هنا محتاجين المفاتيح
+     * عشان نمسح — مش محتوى الصفوف.
+     */
+    const keys = await readKeysBatch(db, range);
+    if (keys === null || keys.length === 0) break;
+    keys.forEach((key) => {
       const text = String(key);
       const id = idFromKey(text);
       if (id && ids.has(id)) doomed.push(text);
     });
-    const lastKey = batch.keys[batch.keys.length - 1];
-    if (lastKey === undefined || batch.values.length < READ_BATCH_ROWS) break;
+    const lastKey = keys[keys.length - 1];
+    if (lastKey === undefined || keys.length < READ_BATCH_ROWS) break;
     after = String(lastKey);
   }
   if (doomed.length === 0) return 0;
@@ -1183,6 +1188,21 @@ export async function removeInvoiceDocumentsFor(userId: string, ids: Set<string>
   }
   forgetInvoiceDocuments();
   return removed;
+}
+
+/** مفاتيح دفعة واحدة، بلا قيمها — للمسح اللي محتاج يعرف الأسماء بس. */
+async function readKeysBatch(db: IDBDatabase, range: IDBKeyRange): Promise<string[] | null> {
+  return new Promise<string[] | null>((resolve) => {
+    try {
+      const tx = db.transaction([DB_ENTRIES], "readonly");
+      const req = tx.objectStore(DB_ENTRIES).getAllKeys(range, READ_BATCH_ROWS);
+      tx.oncomplete = () => resolve(((req.result ?? []) as IDBValidKey[]).map((k) => String(k)));
+      tx.onerror = () => resolve(null);
+      tx.onabort = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
 }
 
 /** حذف مفاتيح كاملة (بالنطاق) — للحذف اللي بيعبر نطاقات تحت نفس المستخدم. */
