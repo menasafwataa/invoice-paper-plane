@@ -62,7 +62,7 @@ import { currentUserId } from "./session";
 import { clearResumeMarker, readResumeMarker, resumeFrom, writeResumeMarker } from "./resumable-list";
 import { COMPANY_WIDE_BRANCH, clearCompleteMark, clearGateNote, countProvesCopyComplete, getCurrentDataVersion, markCovers, proofOutcome, readCompleteMark, saveCompleteMark, saveGateNote, setCurrentDataVersion } from "./list-completeness";
 import type { ProofOutcome } from "./list-completeness";
-import { activeBranchId, activeCompanyId } from "./scope";
+import { activeBranchId, activeCompanyId, cacheScope } from "./scope";
 import { scopeKey } from "./rep-scope";
 import { formatMoney, invoiceNo, moneyWithCurrency, round2 } from "./format";
 import { lineTotal } from "./line-total";
@@ -3659,6 +3659,19 @@ async function deviceInvoice(id: string, opts: { mirror?: boolean } = {}): Promi
   } as Invoice;
 }
 
+/**
+ * **شركة على الجهاز ده لوحده** — بلا سيرفر. `cacheScope` بتتكتب عند إنشاء الحساب المحلي
+ * (`scope.ts:91` `seedLocalScope` بيكتب `local-company-…`)، فبتقرا من `localStorage` من غير أي انتظار.
+ */
+function isLocalCompany(): boolean {
+  try {
+    const uid = storedUserId();
+    return !!uid && String(cacheScope(uid) ?? "").startsWith("local-company-");
+  } catch {
+    return false;
+  }
+}
+
 export const invoiceQuery = (id: string) =>
   queryOptions({
     queryKey: ["invoice", id],
@@ -3707,7 +3720,17 @@ export const invoiceQuery = (id: string) =>
        * طلب `invoices?select=*,invoice_items(*)` وتستنى مهلة، والنتيجة بانر «محتاج نت» في برنامج محلي.
        * القاعدة الموجودة أصلاً في الشاشة: صفر طلبات سيرفر في الوضع المحلي.
        */
-      if (isLocalOnly()) throw await notHere();
+      /**
+       * **الوضع المحلي بيتعرف من الجهاز نفسه، مش من حالة الموديول** (٢٨ ديسمبر ٢٨ ديسمبر ٢٠٢٦، قياس
+       * البوابة: ٢٠٫٥ ثانية على `a18702dd` و٢٥-٢٩ على `2c6154d8` لفاتورة بلا مفتاح في بروفايل محلي).
+       *
+       * `isLocalOnly()` بتقرا `mode` اللي بيبدأ `"unknown"` لحد ما الشاشة تحلّه. لو `invoiceQuery`
+       * اشتغلت قبل كده (فتح مباشر لرابط فاتورة)، الشرط ما بيصدقش ⇒ المسار بيضرب `liveInvoice` على
+       * السيرفر، والسيرفر بيرد ٥٣٠، وreact-query بيعيد المحاولة — فالـ٢٠ ثانية دي انتظار شبكة في
+       * برنامج مالوش سيرفر. `cacheScope` مكتوبة على الجهاز من أول إنشاء الحساب المحلي، فبتقول الحقيقة
+       * فورًا.
+       */
+      if (isLocalOnly() || isLocalCompany()) throw await notHere();
       try {
         // A connection that reports itself up but carries nothing leaves this hanging until the
         // phone gives up, and the screen sits on its spinner the whole time.

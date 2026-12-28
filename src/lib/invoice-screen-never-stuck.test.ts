@@ -66,3 +66,22 @@ describe("ترتيب مصادر القراءة: الرخيص الأول", () => 
     expect(body).toContain("opts.mirror === false ? undefined : await invoiceFromLinesMirror(id)");
   });
 });
+
+/**
+ * **الوضع المحلي: صفر شبكة في فتح الفاتورة** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: ٢٠٫٥ ثانية على
+ * a18702dd و٢٥-٢٩ على 2c6154d8، والبروفايل محلي ومفيهوش ميرور — يعني الوقت كله انتظار شبكة).
+ */
+describe("الوضع المحلي بيتعرف من الجهاز", () => {
+  it("قبل أي طلب سيرفر", () => {
+    const at = DATA.indexOf("export const invoiceQuery");
+    const body = DATA.slice(at, at + 4000);
+    const guard = body.indexOf("if (isLocalOnly() || isLocalCompany())");
+    const net = body.indexOf("liveInvoice(id)");
+    expect(guard).toBeGreaterThan(-1);
+    expect(net).toBeGreaterThan(guard);
+  });
+
+  it("والمصدر مخزّن على الجهاز، مش حالة موديول", () => {
+    expect(DATA).toContain('String(cacheScope(uid) ?? "").startsWith("local-company-")');
+  });
+});
