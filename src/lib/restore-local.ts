@@ -15,7 +15,9 @@ import {
   clearRestoreProgress,
   readRestoreProgress,
   restoreTables,
+  restoreResultText,
   writeRestoreProgress,
+  writeRestoreResult,
   type RestoreProgress,
 } from "./restore-progress";
 import { invalidateListMarks } from "./list-completeness";
@@ -629,6 +631,18 @@ export async function restoreToDevice(
           documentsWritten += wrote.length;
           entries = {};
           inChunk = 0;
+          /**
+           * **المستندات بتقول إنها بتمشي** (٢٨ ديسمبر ٢٠٢٦، البوابة: «الشاشة ما بتتغيرش ٧٨ ثانية»).
+           * الجداول بتخلص بسرعة ويفضل ١٠ آلاف مستند بينكتبوا في السكوت — فالعدّاد ده هو الحركة اللي
+           * المستخدم (والقياس) بيشوفها.
+           */
+          progress.label = `المستندات ${documentsWritten} من ${docIds.size}`;
+          writeRestoreProgress(userId, progress);
+          try {
+            opts.onProgress?.(progress.done.length, progress.total, progress.label);
+          } catch {
+            /* العدّاد للشاشة */
+          }
           await new Promise((resolve) => setTimeout(resolve, 0));
         }
       }
@@ -817,6 +831,29 @@ export async function restoreToDevice(
     else notLanded.push({ table, rows: short });
   }
   const landedOk = missing.length === 0 && failed.length === 0 && notLanded.length === 0;
+  /**
+   * **سجل نتيجة بيفضل بعد الخلاص** (٢٨ ديسمبر ٢٠٢٦): التوست بيمشي، و`restore-progress-v1` بيتشال لما
+   * يخلص — فالبوابة ما كانتش تقدر تأكد إن الاسترجاع كمّل. السجل ده بيقول إيه اللي نزل وكام، ويفضل.
+   */
+  try {
+    const result = {
+      at: now,
+      ms: Date.now() - now,
+      verified: landedOk && diffs.length === 0,
+      complete: landedOk,
+      totalRows: written.reduce((sum, w) => sum + w.rows, 0),
+      tables: written.length,
+      documents: documentsWritten,
+      notLanded,
+      failed,
+      missing,
+      diffs,
+    };
+    writeRestoreResult(userId, result);
+    if (typeof console !== "undefined") console.info(`restore:done ${restoreResultText(result)}`);
+  } catch {
+    /* السجل مساعد */
+  }
   return {
     written,
     missing,

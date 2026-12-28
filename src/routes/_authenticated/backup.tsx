@@ -48,7 +48,7 @@ import { isPaid } from "@/lib/license";
 import { isLocalOnly } from "@/lib/local-only";
 import { autoBackupEnabled, runAutoBackup, setAutoBackupEnabled } from "@/lib/auto-backup";
 import { restoreToDevice, type LocalRestoreResult } from "@/lib/restore-local";
-import { readRestoreProgress, restoreProgressText, type RestoreProgress } from "@/lib/restore-progress";
+import { readRestoreProgress, readRestoreResult, restoreProgressText, restoreResultText, type RestoreProgress, type RestoreResult } from "@/lib/restore-progress";
 import { localRestoreLine } from "@/lib/local-restore-line";
 import { itemsCoverage, itemsCoverageLine } from "@/lib/restore-items-check";
 import { backupReminderState, lastBackupFileLine, markBackupFileSaved, type BackupReminderState } from "@/lib/backup-last-file";
@@ -142,6 +142,8 @@ function BackupPageBody() {
   // restore that lost rows must not look like one that worked.
   const [restoreLoss, setRestoreLoss] = useState<RestoreLoss[]>([]);
   const [resume, setResume] = useState<RestoreProgress | null>(null);
+  /** آخر استرجاع محفوظ على الجهاز: بيفضل بعد ما التوست يمشي (٢٨ ديسمبر ٢٠٢٦). */
+  const [lastRestore, setLastRestore] = useState<RestoreResult | null>(null);
   const resumeRef = useRef<HTMLInputElement>(null);
   // آخر مرة نزّل ملف نسخة فعلًا (مش نسخة داخلية). رقم بيتقرا من التخزين العادي، وبيتحدث بعد كل تنزيل.
   const [lastFileTick, setLastFileTick] = useState(0);
@@ -682,7 +684,10 @@ function BackupPageBody() {
    * اللي اتكتبت هنا. الاسترجاع على السيرفر فضل زرار منفصل، مش الطريق الافتراضي.
    */
   useEffect(() => {
-    const read = () => setResume(readRestoreProgress(user.id));
+    const read = () => {
+      setResume(readRestoreProgress(user.id));
+      setLastRestore(readRestoreResult(user.id));
+    };
     read();
     window.addEventListener("restore-progress-change", read);
     return () => window.removeEventListener("restore-progress-change", read);
@@ -1355,6 +1360,15 @@ function BackupPageBody() {
       />
       <p className="mt-2 text-xs text-muted-foreground">{t("اختار نسخة من ملفات الموبايل أو من درايف.")}</p>
 
+      {/**
+        * **آخر استرجاع بيفضل مكتوب** (٢٨ ديسمبر ٢٠٢٦): التوست بيمشي في ٢٠ ثانية، والحالة بتتشال أول ما
+        * يخلص — فالشاشة كانت ترجع زي ما كانت وما حدش يعرف الاسترجاع جرى ولا لأ. السطر ده بيفضل.
+        */}
+      {lastRestore && !resume && (
+        <p className="mt-2 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-5 text-muted-foreground" data-testid="last-restore">
+          {restoreResultText(lastRestore)}
+        </p>
+      )}
       {resume && (
         <div className="mt-2 rounded-xl border border-warning/40 bg-warning-soft p-3">
           <p className="text-xs font-bold text-accent-foreground">
