@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { editSaveGate, rebuildLinesSummary, rebuildStockEffect } from "./invoice-edit-save";
+import { editSaveGate, paidAmountOnSave, rebuildLinesSummary, rebuildStockEffect } from "./invoice-edit-save";
 
 /**
  * **فاتورة محفوظة من غير بنود** (٢٨ ديسمبر ٢٠٢٦، البوابة: ٣٧٥ فاتورة في ملف مينا زي L-CR-16729).
@@ -48,17 +48,61 @@ describe("أرقام شاشة إعادة الإدخال", () => {
   });
 });
 
-describe("المخزون عند إعادة الإدخال", () => {
-  it("حركة مسجّلة قبل كده ⇒ ما يتحركش تاني", () => {
+describe("المخزون عند إعادة الإدخال: ما بيتحركش", () => {
+  it("حركة مسجّلة قبل كده ⇒ ما يتحركش", () => {
     expect(rebuildStockEffect({ stockApplied: true, units: 12 })).toEqual({ movesStock: false, units: 12, why: "applied-before" });
   });
 
-  it("مفيش حركة مسجّلة ⇒ يتحرك مرة واحدة بالوحدات", () => {
-    expect(rebuildStockEffect({ stockApplied: false, units: 12 })).toEqual({ movesStock: true, units: 12, why: "will-move" });
+  it("مفيش حركة مسجّلة ⇒ برضه ما يتحركش، لأن العلامة مش بتفرّق المستورد من المصنوع", () => {
+    // كل الـ٣٧٥ فاتورة عندها stock_applied: false (accounting.ts:1408-1420)، فمفيش علامة مؤكدة.
+    expect(rebuildStockEffect({ stockApplied: false, units: 12 })).toEqual({ movesStock: false, units: 12, why: "not-certain" });
   });
 
   it("مفيش كميات ⇒ مفيش حركة", () => {
     expect(rebuildStockEffect({ stockApplied: false, units: 0 })).toEqual({ movesStock: false, units: 0, why: "no-units" });
+  });
+});
+
+describe("المدفوع المحفوظ ما يتغيّرش في إعادة الإدخال", () => {
+  const editing = { paid_amount: 6887, invoice_type: "credit_sale" };
+
+  it("من غير تجميد: النقدي المدفوعة بالكامل بتتحرك مع الإجمالي (السلوك القديم زي ما هو)", () => {
+    const paid = paidAmountOnSave({
+      isReturn: false,
+      editing: { paid_amount: 50, invoice_type: "cash_sale" },
+      paidNow: 50,
+      kind: "cash",
+      total: 70,
+      editingTotal: 50,
+    });
+    expect(paid).toBe(70);
+  });
+
+  it("بالتجميد: المدفوع المحفوظ بيفضل زي ما هو مهما كان الإجمالي الجديد", () => {
+    const paid = paidAmountOnSave({
+      isReturn: false,
+      editing,
+      paidNow: 0,
+      kind: "credit",
+      total: 480,
+      editingTotal: 6887,
+      freezePaid: true,
+    });
+    expect(paid).toBe(6887);
+  });
+
+  it("لو المستخدم كتب المدفوع بإيده، كتابته بتكسب حتى مع التجميد", () => {
+    const paid = paidAmountOnSave({
+      isReturn: false,
+      editing,
+      paidNow: 0,
+      kind: "credit",
+      total: 480,
+      editingTotal: 6887,
+      freezePaid: true,
+      editedPaid: 300,
+    });
+    expect(paid).toBe(300);
   });
 });
 
@@ -76,7 +120,14 @@ describe("الشاشة بتحترم القاعدة دي", () => {
     expect(SRC).toContain("setRebuildConfirmed(true)");
   });
 
-  it("المخزون ما بيتحركش مرتين لو الحركة مسجّلة", () => {
+  it("المخزون ما بيتحركش من إعادة الإدخال", () => {
     expect(SRC).toContain("if (linesRebuilt && !rebuildStock.movesStock) {");
+    expect(SRC).toContain('t("المخزون مش هيتحرك من التعديل ده — أرقام المخزون زي ما هي.")');
+  });
+
+  it("المدفوع بيتجمّد من زرار التأكيد بس، وقبل تعريف أي حالة شاشة", () => {
+    expect(SRC).toContain("freezePaid: rebuildFrozen.current");
+    expect(SRC.indexOf("const rebuildFrozen = useRef(false);")).toBeLessThan(SRC.indexOf("const computePaid = () =>"));
+    expect(SRC).toContain("rebuildFrozen.current = true;");
   });
 });

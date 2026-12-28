@@ -1603,6 +1603,12 @@ function NewInvoice() {
    * والإصلاح اتحط في واحد منهم بس، ففاتورة نقدي ٥٠ مدفوعة اتعدّلت لـ٧٠ والمدفوع فضل ٥٠ في القاعدة
    * و٧٠ على الورقة. الرقم بيتحسب من هنا مرة واحدة، والاتنين بياخدوا نفس الناتج.
    */
+  /**
+   * **المدفوع المحفوظ مجمّد في مسار إعادة إدخال البنود** (٢٨ ديسمبر ٢٠٢٦): العلم لازم يكون `ref` هنا
+   * لأن `computePaid` بيتنادى قبل تعريف حالة الشاشة اللي تحت (استخدام متغيّر قبل تعريفه بيرمي في
+   * الرندر). بيتفتح من زرار التأكيد بس، وبيتقفل لو المستخدم عدّل المدفوع بإيده (ده بيكسب دايمًا).
+   */
+  const rebuildFrozen = useRef(false);
   const computePaid = () =>
     paidAmountOnSave({
       isReturn: isReturnType,
@@ -1618,6 +1624,8 @@ function NewInvoice() {
       editingTotal: Number(editing?.total) || 0,
       total,
       editedPaid,
+      // إعادة إدخال بنود فاتورة قديمة: المدفوع المحفوظ ما يتغيّرش إلا لو المستخدم كتبه بنفسه.
+      freezePaid: rebuildFrozen.current,
     });
   const paidToSave = computePaid();
   /**
@@ -4549,11 +4557,9 @@ function NewInvoice() {
                 <span className="font-bold"><Money value={rebuildSummary.remaining} settings={settings} /></span>
               </div>
               <p className="mt-1.5 text-[11px]">
-                {rebuildStock.movesStock
-                  ? t("المخزون هيتحرك بالبنود دي مرة واحدة ({u} قطعة).", { u: String(rebuildStock.units) })
-                  : rebuildStock.why === "applied-before"
-                    ? t("المخزون مش هيتحرك تاني — حركة الفاتورة دي مسجّلة قبل كده.")
-                    : t("البنود اللي كتبتها مالهاش كميات — المخزون مش هيتحرك.")}
+                {rebuildStock.why === "no-units"
+                  ? t("البنود اللي كتبتها مالهاش كميات — المخزون مش هيتحرك.")
+                  : t("المخزون مش هيتحرك من التعديل ده — أرقام المخزون زي ما هي.")}
               </p>
               <p className="mt-1 text-[11px] text-muted-foreground">
                 {t("رصيد الطرف بيتحسب من إجمالي الفاتورة ناقص المدفوع، فهيتغيّر بالفرق بس — مش هيتحسب مرتين.")}
@@ -4564,6 +4570,7 @@ function NewInvoice() {
                   className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground disabled:opacity-50"
                   disabled={items.length === 0}
                   onClick={() => {
+                    rebuildFrozen.current = true;
                     setRebuildConfirmed(true);
                     setRebuildAsk(false);
                   }}

@@ -71,8 +71,18 @@ export function paidAmountOnSave(input: {
   editedPaid?: number | null;
   /** الإجمالي **قبل** التعديل: بيه بنعرف الفاتورة كانت مدفوعة بالكامل ولا جزئيًا. */
   editingTotal?: number | null;
+  /**
+   * **المدفوع المحفوظ ما يتغيّرش** (٢٨ ديسمبر ٢٠٢٦، قاعدة الوالد بعد قياس البوابة: L-CR-16729 كانت
+   * ٦٬٨٨٧ ← بقت ٤٨٠/٤٨٠، وق-05074 ٤٥/٤٥ ← ١٥٠/١٥٠).
+   *
+   * قاعدة «النقدي مدفوعة بالكامل» بتحرّك المدفوع مع الإجمالي الجديد. في مسار **إعادة إدخال بنود
+   * فاتورة كانت محفوظة بلا بنود** ده مرفوض: الرقم اللي اتحصّل فعلًا ما يتغيّرش لمجرد إن حد كتب بنود.
+   * اللي يغيّره بإيده في خانة «المدفوع» لسه بيكسب (`editedPaid` بيتحاسب قبل الشرط ده).
+   */
+  freezePaid?: boolean;
 }): number {
   if (input.isReturn) return 0;
+  if (input.freezePaid) return Math.round(Math.max(Number(input.editing?.paid_amount) || 0, 0) * 100) / 100;
   if (input.editing && input.editedPaid != null && Number.isFinite(input.editedPaid)) {
     // Kept as typed, above the total as well: the paid figure is money that actually moved, and the
     // part above the invoice comes off the party's previous balance (Mena, 10 December 2026).
@@ -281,11 +291,21 @@ export function rebuildLinesSummary(input: {
 export function rebuildStockEffect(input: {
   stockApplied: boolean;
   units: number;
-}): { movesStock: boolean; units: number; why: "applied-before" | "will-move" | "no-units" } {
+}): { movesStock: boolean; units: number; why: "applied-before" | "not-certain" | "no-units" } {
   const units = Math.round((Number(input.units) || 0) * 100) / 100;
   if (input.stockApplied) return { movesStock: false, units, why: "applied-before" };
   if (units === 0) return { movesStock: false, units, why: "no-units" };
-  return { movesStock: true, units, why: "will-move" };
+  /**
+   * **مفيش علامة مؤكدة تفرّق بين المستورد والمصنوع في البرنامج** (٢٨ ديسمبر ٢٠٢٦، قياس البوابة: كل
+   * الـ٣٧٥ فاتورة عندها `stock_applied: false`، والحفظ مش بيحرّك الكمية، وصفر حركة).
+   *
+   * `accounting.ts:1408-1420` بتقول الحكاية: `stock_applied: false` معناها «الحركة مش مسجّلة»، بس
+   * كمان «الحركة مش مسجّلة» هي حال كل فاتورة اتحفظت والبرنامج مش بيطبّق المخزون على الحفظ. فالفواتير
+   * المستوردة (كمياتها محسوبة أصلًا في الرقم المخزّن) والمصنوعة في البرنامج (كمياتها ما اتحركتش) ليهم
+   * **نفس العلامة**. فالقرار: **ما بنحركش حاجة** من إعادة الإدخال، وبنقولها للمستخدم بالنص بدل ما
+   * نخمّن حركة على ٣٧٥ فاتورة.
+   */
+  return { movesStock: false, units, why: "not-certain" };
 }
 
 /**
