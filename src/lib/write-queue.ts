@@ -25,7 +25,8 @@ import { markPaymentSyncFailed, markPaymentSynced, rememberLocalPayment } from "
 import { movementRow } from "./stock-movements";
 import { cairoDay } from "./cairo-time";
 import { currentUserId } from "./session";
-import { activeBranchId, activeCompanyId, knownBranches } from "./scope";
+import { activeCompanyId } from "./scope";
+import { resolveBranchId } from "./branch-stamp";
 import { withServerBranch } from "./branch-pin";
 import { DocumentDeadlineError, isDocumentDeadline, isNetworkFailure, isSessionProblem, withDeadline, cancelWhenOffline, isOfflineNow } from "./offline-errors";
 import { yieldToUi } from "./sync-scheduler";
@@ -201,6 +202,15 @@ export function writeRetryDelayMs(attempts: number): number {
   return Math.min(WRITE_RETRY_BASE_MS * 2 ** (n - 1), WRITE_RETRY_MAX_MS);
 }
 
+/** طابور الحركات، أو فاضي لو التخزين مش مقروء: الحركة تفضل بلا فرع بدل ما ترمي. */
+function readWritesSafe() {
+  try {
+    return readWrites(storedUserId() ?? "");
+  } catch {
+    return [];
+  }
+}
+
 export function stampBranch(): { branchId?: string; companyId?: string } {
   /**
    * **مفيش حركة تتسجل بلا فرع** (٢٦ ديسمبر ٢٠٢٦، بيانات مينا: ٤ فواتير و١٤ سند `branch_id = null`،
@@ -210,39 +220,13 @@ export function stampBranch(): { branchId?: string; companyId?: string } {
    *
    * الاحتياطي: أول فرع معروف على الجهاز للشركة الحالية (نفس النسخة اللي الشاشات بتقرا منها).
    */
-  let b = activeBranchId();
-  const c = activeCompanyId();
-  if (!b) {
-    try {
-      const list = knownBranches();
-      b = (list.find((x) => x.is_default) ?? list[0])?.id ?? null;
-    } catch {
-      b = null;
-    }
-  }
   /**
-   * **احتياطي تالت: الفرع اللي على مستندات الجهاز** (٢٧ ديسمبر ٢٠٢٦، نسخة مينا الاحتياطية: كل
-   * مستندات ٢٦ ديسمبر `branch_id: null` بينما مستندات ٢٤ ديسمبر على فرع «ايس جولد»، والتقرير طلع
-   * أصفار و«الفرع الحالي مش معروف»).
-   *
-   * الأول والثاني بيتقروا من نطاق الجلسة ومن نسخة الفروع — والاتنين ممكن يفضلوا فاضيين على جهاز
-   * النطاق بتاعه ضاع. المستندات نفسها على الجهاز شايلة الفرع، فهي الدليل الأخير: آخر صف في الطابور
-   * فيه فرع غير فاضي. مينا شغال بفرع واحد، فده فرعه مش تخمين.
+   * **الاحتياطيات التلاتة في مكان واحد** (٢٨ ديسمبر ٢٠٢٦): الفرع النشط، وبعده أول فرع معروف على
+   * الجهاز للشركة، وبعده آخر فرع مكتوب على مستند في نفس الطابور — نفس الترتيب للفواتير والسندات
+   * (`branch-stamp.ts`)، عشان أي حركة على جهاز ضاع نطاقه ما تتسجلش بلا فرع.
    */
-  if (!b) {
-    try {
-      const rows = readWrites(storedUserId() ?? "");
-      for (let i = rows.length - 1; i >= 0; i -= 1) {
-        const id = (rows[i] as { branchId?: string | null }).branchId;
-        if (id) {
-          b = id;
-          break;
-        }
-      }
-    } catch {
-      /* مفيش طابور مقروء: المستند يفضل بلا فرع، والشاشة بتقول إن الفرع مش معروف */
-    }
-  }
+  const b = resolveBranchId(readWritesSafe());
+  const c = activeCompanyId();
   // **الشركة بتتسجل مع الحركة**: السيرفر بياخد الشركة من الجلسة وقت الإرسال، فحركة اتعملت في
   // شركة «أ» أوفلاين واتتبعت بعد التبديل لـ«ب» كانت تروح لـ«ب».
   return { ...(b ? { branchId: b } : {}), ...(c ? { companyId: c } : {}) };
