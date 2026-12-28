@@ -3805,9 +3805,8 @@ function NewInvoice() {
            * `applyQueuedLocally` رجّعت `false`، الفاتورة في الطابور ومفيش لها مستند على الجهاز —
            * والشاشة كانت بتقول «اتحفظت». الشارة على الفاتورة بتخلّي ده يبان في القايمة.
            */
-          if (isLocalOnly() && !(await applyQueuedLocally(uid, parked.localId))) {
-            noteMissingDeviceCopy(uid, inv.id);
-          }
+          const appliedOffline = !isLocalOnly() || (await applyQueuedLocally(uid, parked.localId));
+          if (!appliedOffline) noteMissingDeviceCopy(uid, inv.id);
           /**
            * **الكمية بتتحرك هنا كمان — ده المسار اللي بيحصل فعلًا في الوضع المحلي**
            * (٢٨ ديسمبر ٢٠٢٦، بوابة: السجل مش موجود خالص، والسبب إن الفاتورة الجديدة بتاخد مسار
@@ -3819,9 +3818,18 @@ function NewInvoice() {
            * اللي الفاتورة بتتحفظ فيها، بنفس دالة المسار التاني (مصدر واحد للحركة).
            */
           applyStockForQueuedSave(parked.localId, parked.invoice);
-          toast.success(
-            isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
-          );
+          /**
+           * **الفشل بيوصل للشاشة، مش للسجل بس** (٢٨ ديسمبر ٢٠٢٦، قرار الوالد: «الفاتورة ما تتحفظش
+           * وهو فاكر إنها اتحفظت = أسوأ حاجة»). لما `applyQueuedLocally` ترجّع `false`، المستند مش
+           * مكتوب على الجهاز — الصف في الطابور بس. قبل كده الشاشة كانت بتقول «اتحفظت» وتمشي.
+           */
+          if (!appliedOffline) {
+            toast.error(t("الفاتورة ما اتحفظتش على الجهاز — جرّب تحفظ تاني."));
+          } else {
+            toast.success(
+              isLocalOnly() ? t("الفاتورة محفوظة على الجهاز") : t("مفيش نت — الفاتورة محفوظة على الجهاز وهتتبعت لوحدها أول ما النت يرجع"),
+            );
+          }
           finalizeOrderSave(parked.localId, "offline");
           beforeLeaveSaved();
           navigate({ to: "/invoices" });
@@ -3861,10 +3869,10 @@ function NewInvoice() {
           // نفس السبب: القاعدة المحلية بتتكتب دلوقتي، والطابور بيتفضّى بعدها.
           mark("enqueue");
           orderTrace("save:queue", { chars: queueSizeChars(queuedUid) });
+          let appliedQueued = true;
           if (isLocalOnly()) {
-            if (!(await applyQueuedLocally(queuedUid, parked.localId))) {
-              noteMissingDeviceCopy(queuedUid, inv.id);
-            }
+            appliedQueued = await applyQueuedLocally(queuedUid, parked.localId);
+            if (!appliedQueued) noteMissingDeviceCopy(queuedUid, inv.id);
             mark("local-apply");
           }
           /**
@@ -3873,7 +3881,11 @@ function NewInvoice() {
            * التاني بيناديها.
            */
           applyStockForQueuedSave(parked.localId, parked.invoice);
-          toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وبتتبعت لوحدها"));
+          if (!appliedQueued) {
+            toast.error(t("الفاتورة ما اتحفظتش على الجهاز — جرّب تحفظ تاني."));
+          } else {
+            toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وبتتبعت لوحدها"));
+          }
           /**
            * **معرّف الفاتورة اللي في الطابور** (٢٥ ديسمبر ٢٠٢٦): `payload.id` مش موجود في الوضع
            * المحلي، و`String(undefined)` كانت تتكتب «undefined» وترجع `invoiceId: null` في ماركر
