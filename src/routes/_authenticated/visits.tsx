@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Check, ChevronLeft, MapPinCheck } from "lucide-react";
 import { invoicesFirstPageQuery, invoicesWithLinesSinceQuery, partiesQuery, visitsQuery } from "@/lib/data";
@@ -13,6 +13,7 @@ import { PeriodPicker, newPeriod, periodLabel, periodWindow, todayKey, type Peri
 import { dayStart } from "@/lib/accounting";
 import { formatDateTime, formatTime } from "@/lib/format";
 import { isSameCairoDay } from "@/lib/visits";
+import { visitsScreenModel } from "@/lib/visits-screen";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { useBranchView } from "@/lib/branch-view";
 import { filterByBranch } from "@/lib/branch-scope";
@@ -96,70 +97,41 @@ function VisitsBody() {
   const windowInvoicesMissing = !!win && !windowInvoices;
   const includesToday = !win || (win.from <= todayKey() && todayKey() <= win.to);
   const isToday = period.kind === "day" && period.day === todayKey();
-  const inWindow = (iso: string) => !win || (new Date(iso).getTime() >= dayStart(win.from).getTime() && new Date(iso).getTime() <= dayStart(win.to).getTime() + 86_400_000 - 1);
-  const today = visits.filter((v) => inWindow(v.visited_at));
+  /**
+   * **كل حساب الشاشة في نداء واحد، متحسوب مرة** (٢٩ ديسمبر ٢٠٢٦): كان جوّه الرسم من غير `useMemo`،
+   * و`inWindow` كانت بتحسب حدود القاهرة (`Intl`) مع كل سطر، و`orphanVisits` كانت بتلف على كل
+   * العملاء لكل زيارة، و`visitCountOf` كانت بتلف على كل زيارات اليوم مرتين للسطر. قياس على ١٠٬٠٠٠
+   * زيارة: ٢٦٩ مللي → ١١ مللي (`visits-screen-speed.test.ts`).
+   */
   // A sale invoice saved with no connection is a visit already: it counts before it is sent.
   const pending = usePendingInvoices();
   const pendingIds = pending
     .filter((p) => (p.invoice_type === "cash_sale" || p.invoice_type === "credit_sale") && p.party_id && includesToday && isSameCairoDay(p.created_at))
     .map((p) => p.party_id as string);
-  // The count is what the database holds. An invoice still waiting to be sent is a visit in waiting:
-  // it is named under the list instead of being added to a number that would then fall back again.
-  // A sale to a customer is a visit. The invoice itself says so, so the count does not depend on
-  // the visit row having been written: an invoice sent from the queue, or one whose visit write was
-  // lost when the app closed, still shows the customer as visited.
-  const invoiceVisits = recentInvoices.filter(
-    (i) => (i.invoice_type === "cash_sale" || i.invoice_type === "credit_sale") && i.party_id && inWindow(i.created_at),
+  const model = useMemo(
+    () =>
+      visitsScreenModel({
+        visits: visits as unknown as Parameters<typeof visitsScreenModel>[0]["visits"],
+        invoices: recentInvoices as unknown as Parameters<typeof visitsScreenModel>[0]["invoices"],
+        customers: customers as unknown as Parameters<typeof visitsScreenModel>[0]["customers"],
+        win,
+        search,
+      }),
+    [visits, recentInvoices, customers, win?.from, win?.to, search],
   );
-  const visitedIds = new Set([
-    ...today.map((v) => v.customer_id).filter(Boolean),
-    ...invoiceVisits.map((i) => i.party_id as string),
-  ] as string[]);
-  const pendingOnly = pendingIds.filter((id) => !visitedIds.has(id));
-  /**
-   * آخر زيارة لكل عميل: سطر زيارة أو فاتورة بيع بتقوم مقامها. بتتحسب مرة واحدة هنا بدل ما كل
-   * سطر يفلف على كل زيارات اليوم (P55)، وهي اللي بترتب «اللي اتزار».
-   */
-  const lastVisitById = new Map<string, string>();
-  const noteVisit = (id: string | null | undefined, when: string) => {
-    if (!id) return;
-    const cur = lastVisitById.get(id);
-    if (!cur || when > cur) lastVisitById.set(id, when);
-  };
-  for (const v of today) noteVisit(v.customer_id, v.visited_at);
-  for (const i of invoiceVisits) noteVisit(i.party_id, i.created_at);
-  const s = search.trim().toLowerCase();
-  // البحث بالعربي بيتوحّد زي شاشة العملاء والأصناف: «احمد» بيلاقي «أحمد» و«فاطمه» بيلاقي «فاطمة».
-  // كان `.toLowerCase().includes` على الحروف زي ما هي، فالاسم المكتوب من غير همزة ما بيلاقيش صاحبه
-  // والعميل بيدخل تاني في «الباقي» (١٩ ديسمبر ٢٠٢٦).
-  const ns = normalizeArabicName(s);
-  const matches = (name: string | null | undefined, phone?: string | null) =>
-    !s || normalizeArabicName(`${name ?? ""} ${phone ?? ""}`).includes(ns);
-  // **العميل الموقوف مش في قايمة الزيارات**: «مش شغال معاه» معناه ما يتزارش ولا يتطلب منه فلوس
-  // (١٨ ديسمبر ٢٠٢٦).
-  const activeCustomers = customers.filter((c) => (c as { active?: boolean | null }).active !== false);
-  const remaining = activeCustomers.filter((c) => !visitedIds.has(c.id)).filter((c) => matches(c.name, c.phone));
-  const done = activeCustomers
-    .filter((c) => visitedIds.has(c.id))
-    .filter((c) => matches(c.name, c.phone))
-    // الأحدث فوق (P55): آخر عميل اتزار هو أول واحد في القايمة، واللي زاره من زمان تحت.
-    .sort(
-      (a, b) =>
-        (lastVisitById.get(b.id) ?? "").localeCompare(lastVisitById.get(a.id) ?? "") ||
-        a.name.localeCompare(b.name, "ar"),
-    );
-  // A visit whose customer record is gone still counts: the sheet keeps the name it was given.
-  const doneNames = new Set(done.map((c) => c.name));
-  const orphanVisits = today
-    .filter((v) => !v.customer_id || !customers.some((c) => c.id === v.customer_id))
-    .filter((v) => !doneNames.has(v.customer_name))
-    .filter((v) => matches(v.customer_name));
-  const visitedTotal = done.length + orphanVisits.length;
+  const today = model.today;
+  const invoiceVisits = model.invoiceVisits;
+  const visitedIds = model.visitedIds;
+  const lastVisitById = model.lastVisitById;
+  const remaining = model.remaining as unknown as typeof customers;
+  const done = model.done as unknown as typeof customers;
+  const orphanVisits = model.orphanVisits as unknown as typeof today;
+  const visitedTotal = model.visitedTotal;
   const visitedAtOf = (id: string) => lastVisitById.get(id);
-  // A visit is the visit row or the sale invoice that stands in for it: counting the rows alone
-  // showed fewer visits than he made, because most of his visits arrive as invoices.
-  const visitCountOf = (id: string) =>
-    today.filter((v) => v.customer_id === id).length + invoiceVisits.filter((i) => i.party_id === id).length;
+  // An invoice still waiting to be sent is a visit in waiting: named under the list, never added to a number.
+  const pendingOnly = pendingIds.filter((id) => !visitedIds.has(id));
+  // عدد الزيارات للسطر: من الخريطة الجاهزة، مش بحث في كل زيارة.
+  const visitCountOf = (id: string) => model.visitCountById.get(id) ?? 0;
   // One day: the time. A longer period: the date and time of the last visit, and how many times.
   // ساعة الزيارة بتوقيت القاهرة زي باقي البرنامج. كانت `toLocaleTimeString` من غير `timeZone`،
   // فاليوم بيتحسب بالقاهرة والساعة اللي جنبه بتوقيت الموبايل: موبايل بتوقيت تاني بيعرض ساعة غير
