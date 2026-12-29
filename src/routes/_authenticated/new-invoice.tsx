@@ -5545,33 +5545,7 @@ function NewInvoice() {
               {t("فيه {n} أصناف بالاسم ده — اختار من الليستة", { n: String(nearHint) })}
             </p>
           )}
-          {/**
-            * **الشاشة ما تفضلش سايبة في أي حالة** (٢٩ ديسمبر ٢٠٢٦، الوالد بعد ما مينا شاف خانة فاضية
-            * بلا قايمة وبلا رسالة). تلات حالات، ولكل واحدة كلمة مختلفة — والفرق بينهم هو اللي بيقول
-            * السبب الحقيقي من غير ما نسأل:
-            *   ١. فيه نتائج ⇒ الشيت تحت (مش هنا).
-            *   ٢. الأصناف محمّلة ومفيش مطابق ⇒ «مفيش صنف بالاسم ده» + عدد الأصناف.
-            *   ٣. الأصناف مش محمّلة ⇒ «لسه ما نزلتش» + زرار التنزيل.
-            */}
-          {ps && !pick && deferredMatches.length === 0 && (
-            <p className="mb-1 text-xs text-muted-foreground">
-              {products.length === 0 || itemNoteHere === "missing" ? (
-                <>
-                  {t("الأصناف لسه ما نزلتش على الجهاز — محتاجة نت مرة واحدة")}
-                  <span className="ms-1 inline-block">
-                    <DownloadNowButton what={t("الأصناف")} />
-                  </span>
-                </>
-              ) : itemNoteHere === "searching" ? (
-                t("بيدوّر على الأصناف…")
-              ) : (
-                <>
-                  {t("مفيش صنف بالاسم ده")}{" "}
-                  <span className="tabular-nums">({products.length} {t("صنف محمّل")})</span>
-                </>
-              )}
-            </p>
-          )}
+
 
         </div>
         {/**
@@ -5623,7 +5597,7 @@ function NewInvoice() {
             <Plus className="size-5" /> {t("ضيف")}
           </Button>
         </div>
-          {ps && !pick && deferredMatches.length > 0 && (
+          {ps && !pick && (
             /**
              * **القايمة شيت ثابت على الشاشة** (٢٩ ديسمبر ٢٠٢٦، بعد محاولتين فشلوا على تليفون مينا:
              * `absolute` جوّه حاوية ⇒ مرة الكيبورد بيغطيها ومرة الحاوية بتقصها فما بتظهرش خالص).
@@ -5631,9 +5605,33 @@ function NewInvoice() {
              * `fixed` على طول الشاشة من تحت: مالهاش علاقة بأي حاوية، ولا بـ`overflow` ولا بـ`z-index`
              * ولا بحركة الصفحة. الكيبورد بيفضل مفتوح فوقيها، والشيت بياخد نص الشاشة تحت.
              */
+            <div className="fixed inset-x-0 bottom-0 z-[60] max-h-[55vh] overflow-auto rounded-t-2xl border-t border-border bg-popover shadow-[0_-8px_30px_-12px_rgba(0,0,0,0.35)]">
+              {/**
+                * **نفس الشيت بيقول الحالة لو مفيش نتائج** (٢٩ ديسمبر ٢٠٢٦، الوالد): لو الشيت ظهر
+                * وفاضي، السبب لازم يتقال جواه — مفيش صنف مطابق، ولا الأصناف نفسها مش على الجهاز.
+                */}
+              {deferredMatches.length === 0 && (
+                <p className="px-4 py-5 text-center text-sm leading-relaxed text-muted-foreground">
+                  {products.length === 0 || productsMissing ? (
+                    <>
+                      {t("الأصناف لسه ما نزلتش على الجهاز — محتاجة نت مرة واحدة")}
+                      <span className="mt-2 flex justify-center">
+                        <DownloadNowButton what={t("الأصناف")} />
+                      </span>
+                    </>
+                  ) : itemNoteHere === "searching" ? (
+                    t("بيدوّر على الأصناف…")
+                  ) : (
+                    <>
+                      {t("مفيش صنف بالاسم ده")}{" "}
+                      <span className="tabular-nums">({products.length} {t("صنف محمّل")})</span>
+                    </>
+                  )}
+                </p>
+              )}
             <ul
               ref={suggestionListRef}
-              className="fixed inset-x-0 bottom-0 z-[60] max-h-[55vh] overflow-auto rounded-t-2xl border-t border-border bg-popover pb-2 shadow-[0_-8px_30px_-12px_rgba(0,0,0,0.35)]"
+              className="pb-2"
             >
               {deferredMatches.map((p) => (
                 <li key={p.id}>
@@ -5692,6 +5690,7 @@ function NewInvoice() {
                 </li>
               )}
             </ul>
+            </div>
           )}
         </div>
       </form>
