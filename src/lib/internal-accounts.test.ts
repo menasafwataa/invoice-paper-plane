@@ -46,7 +46,7 @@ describe("internal accounts", () => {
     expect(report.total).toBe(300);
   });
 
-  it("الاتحاد: الاسم القديم لسه بيمسك، والمتعلَّم بمعرّفه بيتشال (مافيش زيادة في الرقم)", () => {
+  it("بالمعرّف بس: اللي اسمه من الكلمات القديمة ومش متعلّم بيفضل عميل", () => {
     const report = receivablesReport({
       customers: [party("c2", "مينا للصرافة"), party("c3", "شركة العربية")],
       invoices: [
@@ -56,10 +56,9 @@ describe("internal accounts", () => {
       payments: [] as Payment[],
       internalIds: new Set<string>(),
     });
-    // «مينا للصرافة» و«شركة العربية» لسه بيتشالوا بكلمات الاسم القديمة — لغاية ما مينا يوافق على
-    // التصنيف، الرقم ما يزيدش. اللي اتغير إن المتعلَّم بمعرّفه بيتشال حتى لو اسمه مش من الكلمات.
-    expect(report.owing).toEqual([]);
-    expect(report.internal.map((r) => r.id).sort()).toEqual(["c2", "c3"]);
-    expect(report.total).toBe(0);
+    // مطابقة الاسم القديمة كانت بتشيل عملاء حقيقيين («العربية» مثال عند مينا) — التصنيف بقى بالمعرّف.
+    expect(report.owing.map((r) => r.id).sort()).toEqual(["c2", "c3"]);
+    expect(report.internal).toEqual([]);
+    expect(report.total).toBe(300);
   });
 });

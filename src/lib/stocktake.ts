@@ -22,18 +22,30 @@ const factorOf = (f?: number | null) => {
   return Number.isFinite(n) && n > 0 ? n : 1;
 };
 
-/** اللي اتكتب في الخانة → وحدة أساسية. */
+/**
+ * **الرقم لازم يرجع زي ما دخل بالظبط** (قرار مينا، ٢٩ ديسمبر ٢٠٢٦): كان التحويل بيتقرّب لـ٣ خانات في
+ * الاتجاهين، فصنف معامله ١٢ والنظام شايف ١ قطعة كان بيتعرض ٠٫٠٨٣ كرتونة، ويرجع ٠٫٩٩٦ — الرقم
+ * بيتغيّر وهو راجع من غير ما حد يلمسه.
+ *
+ * القاعدة دلوقتي: **الضرب بالظبط** (`typed × factor`) والقسمة بالظبط (`base ÷ factor`)، والتقريب
+ * للعرض بس (الشاشة بتحوّل لـ٣ خانات وقت القراية). الدالة دي بتشيل **ضوضاء الفاصلة العائمة** وحدها:
+ * ١ ÷ ١٢ × ١٢ = ١٫٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٢ ⇒ ١.
+ */
+const cleanFloat = (n: number): number => Math.round(n * 1e9) / 1e9;
+
+/** اللي اتكتب في الخانة → وحدة أساسية، بالضبط. */
 export function typedToBase(typed: number, unit: CountUnit, factor?: number | null): number {
   const qty = Number(typed) || 0;
   const base = unit === "second" ? qty * factorOf(factor) : qty;
-  return Math.round(base * 1000) / 1000;
+  return cleanFloat(base);
 }
 
-/** وحدة أساسية → الرقم اللي يتعرض في الخانة بنفس الوحدة اللي بيعد بيها. */
+/** وحدة أساسية → الرقم اللي يتعرض في الخانة بنفس الوحدة اللي بيعد بيها، من غير تقريب. */
 export function baseToTyped(base: number, unit: CountUnit, factor?: number | null): number {
   const qty = Number(base) || 0;
-  const typed = unit === "second" ? qty / factorOf(factor) : qty;
-  return Math.round(typed * 1000) / 1000;
+  if (unit !== "second") return qty;
+  // القسمة **ما بتتقرّبش**: ١ ÷ ١٢ لازم ترجع ١ لما تتضرب في ١٢ تاني.
+  return qty / factorOf(factor);
 }
 
 export interface CountInput extends UnitInfo {

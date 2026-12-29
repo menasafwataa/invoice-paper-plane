@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Check, ChevronLeft, MapPinCheck } from "lucide-react";
 import { invoicesFirstPageQuery, invoicesWithLinesSinceQuery, partiesQuery, visitsQuery } from "@/lib/data";
@@ -141,6 +141,20 @@ function VisitsBody() {
       ? formatTime(iso)
       : `${formatDateTime(iso)}${id && visitCountOf(id) > 1 ? ` (${visitCountOf(id)} ${t("زيارات")})` : ""}`;
 
+  /**
+   * **القايمة بتترسم على دفعات** (٢٩ ديسمبر ٢٠٢٦): الشاشة كانت بترسم **٢٦٤٨ عنصر** مرة واحدة
+   * (٢٠٥ عميل + زياراتهم)، وأول محتوى ٢٫٠٩–٢٫١٩ ثانية على ١٥٠٠ فاتورة — وده هيزيد عند مينا
+   * (١٠٬٨٣٢ فاتورة). الأرقام فوق (تمت زيارتهم / الباقي) بتفضل **كاملة**، اللي بيتقصّر هو الصفوف
+   * المرسومة بس: أول ٥٠، وزرار «حمّل المزيد» بيفتح ١٠٠ كمان في كل دوسة. مفيش معلومة بتتشال.
+   */
+  const PAGE = 50;
+  const [shown, setShown] = useState(PAGE);
+  useEffect(() => setShown(PAGE), [search, view, period.kind, period.day]);
+  const remainingShown = remaining.slice(0, shown);
+  const doneShown = done.slice(0, shown);
+  const moreRemaining = remaining.length - remainingShown.length;
+  const moreDone = done.length - doneShown.length;
+
   const mark = async (id: string, name: string) => {
     setBusy(id);
     try {
@@ -208,7 +222,7 @@ function VisitsBody() {
         <>
       <h2 className="mt-4 mb-2 text-sm font-bold">{isToday ? t("لم تتم زيارتهم بعد") : t("لم تتم زيارتهم في الفترة")}</h2>
       <div className="space-y-2">
-        {remaining.map((c) => (
+        {remainingShown.map((c) => (
           <div key={c.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-bold">{c.name}</p>
@@ -221,6 +235,11 @@ function VisitsBody() {
             )}
           </div>
         ))}
+        {moreRemaining > 0 && (
+          <Button size="chip" variant="chip" className="w-full" onClick={() => setShown((n) => n + 100)}>
+            {t("حمّل {n} كمان", { n: String(Math.min(100, moreRemaining)) })} · {t("فاضل {n}", { n: String(moreRemaining) })}
+          </Button>
+        )}
         {remaining.length === 0 &&
           (listsMissing ? (
             <NotLoadedState what={t("العملاء")} queryKey={customersMissing ? ["customers"] : ["visits"]} />
@@ -238,7 +257,7 @@ function VisitsBody() {
             </Button>
           </div>
           <div className="space-y-2">
-            {done.map((c) => (
+            {doneShown.map((c) => (
               <div key={c.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
                 <Check className="size-4 shrink-0 text-success" />
                 <div className="min-w-0 flex-1">
@@ -259,6 +278,11 @@ function VisitsBody() {
                 </div>
               </div>
             ))}
+            {moreDone > 0 && (
+              <Button size="chip" variant="chip" className="w-full" onClick={() => setShown((n) => n + 100)}>
+                {t("حمّل {n} كمان", { n: String(Math.min(100, moreDone)) })} · {t("فاضل {n}", { n: String(moreDone) })}
+              </Button>
+            )}
             {visitedTotal === 0 &&
               (notLoaded ? (
                 <NotLoadedState what={t("الزيارات")} queryKey={["visits"]} />

@@ -49,6 +49,10 @@ describe("سعر الشراء من مصدر واحد", () => {
     expect(PRODUCTS).not.toContain("list.some((p) => !(Number(p.cost_price) > 0))");
   });
 
+  it("الأصناف: خانة السعر بتقول الوحدة (قطعة/كرتونة) عشان التكلفة ما تتكتبش بوحدة غلط", () => {
+    expect(PRODUCTS).toContain('t("لكل {u}"');
+  });
+
   it("المخازن: قيمة «غير مخصّص لمخزن» بنفس سعر الكروت", () => {
     expect(WAREHOUSES).not.toContain("Math.abs(allocation.value)");
     expect(WAREHOUSES).toContain("allocationValue");

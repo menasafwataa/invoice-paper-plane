@@ -911,7 +911,18 @@ function ProductsPageBody() {
           <div className="grid grid-cols-2 gap-2.5">
             {visibleFields.filter(([key]) => isPrimaryField(key)).map(([key, label, numeric]) => (
               <div key={key} className={key === "name" || key === "code" ? "col-span-2 space-y-1" : "space-y-1"}>
-                <Label className="text-xs">{t(label)}</Label>
+                {/**
+                  * **السعر لأي وحدة؟** (٢٩ ديسمبر ٢٠٢٦): الخانة كانت «سعر الشراء» و«سعر البيع» من غير ما
+                  * تقول الوحدة، والصنف ممكن يكون وحدته «قطعة» وليه «كرتونة (١٢)». اللي بيشتري بالكرتونة
+                  * بيكتب سعرها في الخانة، والتكلفة تبقى ١٢ ضعف — وقيمة المخزون والربح كله يتقلب. السطر
+                  * بيقول الوحدة جنب السعر، وبيفضل بيتحدّث مع تغيير الوحدة.
+                  */}
+                <Label className="text-xs">
+                  {t(label)}
+                  {(key === "cost_price" || key === "sale_price") && form.unit.trim() ? (
+                    <span className="font-normal text-muted-foreground"> {t("لكل {u}", { u: form.unit.trim() })}</span>
+                  ) : null}
+                </Label>
                 {key === "code" ? (
                   <div className="flex gap-2">
                     <Input

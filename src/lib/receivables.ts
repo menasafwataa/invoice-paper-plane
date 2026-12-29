@@ -73,12 +73,11 @@ export function receivablesReport(input: {
 
   const ids = input.internalIds ?? null;
   /**
-   * **اتحاد مش استبدال** (٢٩ ديسمبر ٢٠٢٦): المتعلَّم بمعرّفه **أو** اللي اسمه من الكلمات الداخلية
-   * القديمة. الاستبدال وحده كان بيرجّع «العربية» و«جهاز العربية» لمَدينونية العملاء فتزيد الرقم —
-   * والزيادة دي مش مطلوبة، المطلوب إن الرقم ما يزيدش. لما مينا يوافق على التصنيف، الكلمات القديمة
-   * تتشال في كوميت لوحده وبعد ما الأرقام تتشاف.
+   * **التصنيف بالمعرّف بس** (٢٩ ديسمبر ٢٠٢٦، قرار الأب): مطابقة الكلمات القديمة كانت بتشيل «العربية»
+   * و«جهاز العربية» غلط، ودول **مش** من الأربعة اللي مينا سمّاهم — فالسكوت عليها كان بيحفظ العيب.
+   * الكلمات بقت احتياطي للتوافق بس، لما مفيش تصنيف مبعوت أصلًا (`internalIds` مش موجودة).
    */
-  const internalOf = (r: ReceivableRow) => (ids ? ids.has(r.id) || isInternalAccount(r.name) : isInternalAccount(r.name));
+  const internalOf = (r: ReceivableRow) => (ids ? ids.has(r.id) : isInternalAccount(r.name));
   const owing = rows.filter((r) => r.balance > 0.004 && !internalOf(r)).sort((a, b) => b.balance - a.balance);
   const internal = rows.filter((r) => internalOf(r)).sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
   const total = owing.reduce((n, r) => n + r.balance, 0);
