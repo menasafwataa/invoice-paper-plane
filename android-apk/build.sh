@@ -234,6 +234,8 @@ MONEY_TESTS=(
   src/lib/products-auto-restore.test.ts
   # رقم واحد للحساب السابق في كل الشاشات (٢٩ ديسمبر ٢٠٢٦): سند غير مربوط بفاتورة داخل في الحساب.
   src/lib/balance-same-everywhere.test.ts
+  # الحفظ على الجهاز قبل الشبكة (٢٩ ديسمبر ٢٠٢٦، ٤٤٥): قاعدة مينا المطلقة.
+  src/lib/save-before-network.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="
