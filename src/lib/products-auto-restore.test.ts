@@ -68,11 +68,15 @@ describe("autoRestoreProducts", () => {
     expect(out.line).toBeNull();
   });
 
-  it("مفيش نسخة احتياطية ⇒ بيقول كده بصراحة", async () => {
+  it("مفيش نسخة احتياطية ⇒ ساكت (مفيش تحذير على الشاشات)", async () => {
+    /**
+     * ٢٩ ديسمبر ٢٠٢٦: الشريط الأحمر كان بيظهر على كل شاشة لأي مستخدم جديد ما عملش نسخة — تحذير
+     * قبل ما يعمل أي حاجة. الحالة دي مش خطأ: مفيش حاجة ضاعت، وشاشة النسخ هي اللي بتقولها.
+     */
     products.rows = mk(6);
     const out = await autoRestoreProducts(true);
     expect(out.restored).toBe(false);
-    expect(out.line).toContain("مفيش نسخة احتياطية");
+    expect(out.line).toBeNull();
   });
 
   it("النسخة نفسها مفيهاش أصناف ⇒ بيقول كده", async () => {

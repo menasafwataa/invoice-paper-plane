@@ -48,10 +48,20 @@ function saveSafetyCopy(rows: unknown[]): string | null {
   }
 }
 
-/** آخر سطر استرجاع — الشاشات بتقراه وتعرضه. */
+/**
+ * آخر سطر استرجاع — شاشة النسخ الاحتياطي هي اللي بتقراه وتعرضه.
+ *
+ * **«مفيش نسخة احتياطية» المحفوظة بتتمسح** (٢٩ ديسمبر ٢٠٢٦): النسخة اللي على أجهزة المستخدمين من
+ * ٤٤٧ فيها السطر ده محفوظ، وكان بيطلع على كل شاشة. القراءة بتمسحه وترجّع `null` بدل ما تعرضه.
+ */
 export function lastRestoreLine(): string | null {
   try {
-    return localStorage.getItem(LINE_KEY);
+    const line = localStorage.getItem(LINE_KEY);
+    if (line && line.includes("مفيش نسخة احتياطية")) {
+      localStorage.removeItem(LINE_KEY);
+      return null;
+    }
+    return line;
   } catch {
     return null;
   }
@@ -77,7 +87,13 @@ export async function autoRestoreProducts(force = false): Promise<AutoRestoreOut
   try {
     const backups = await listLocalBackups();
     if (backups.length === 0) {
-      return { ...quiet, line: "مفيش نسخة احتياطية على الجهاز — مش قادر أرجّع الأصناف لوحده" };
+      /**
+       * **«مفيش نسخة احتياطية» مش رسالة خطأ** (٢٩ ديسمبر ٢٠٢٦، بوابة النسخ: الشريط ظهر على كل شاشة
+       * — أول فتح والرئيسية والفواتير والتقارير — لأي مستخدم جديد ما عملش نسخة بعد). مفيش ضياع
+       * أصناف في الحالة دي، وشاشة النسخ الاحتياطي هي اللي بتقول إن مفيش نسخة. الاسترجاع بيسكت،
+       * والرسالة اللي بتتبعت للشاشة بتتفلتر على شاشة النسخ بس.
+       */
+      return quiet;
     }
     /**
      * **أكبر نسخة، مش أحدث نسخة** (٢٩ ديسمبر ٢٠٢٦): الجهاز بيعمل نسخة كل يوم — لو العيب حصل قبل
