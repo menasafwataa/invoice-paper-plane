@@ -188,6 +188,7 @@ fi
 # CI ولا مرة، فبوابة عليها بتمنع كل بناء لأسباب مالهاش علاقة بالفلوس. القايمة دي هي اللي بتحمي
 # الأرصدة والسندات والنسخة على الجهاز — دي اللي لازم تعدّي قبل أي APK.
 MONEY_TESTS=(
+  src/lib/movement-money.test.ts
   src/lib/paper-balance-always.test.ts
   src/lib/line-total-keep.test.ts
   src/lib/paid-parts-mismatch-guard.test.ts

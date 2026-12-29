@@ -27,6 +27,7 @@ import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-
 import { noteMovementTrace } from "@/lib/numbers-trace";
 import { baseQtyOf, inDayWindow, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty, moneyWithCurrency } from "@/lib/format";
+import { movementMoney } from "@/lib/movement-money";
 import { INVOICE_TYPE_LABELS, formatStockQty } from "@/lib/types";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { useBranchView } from "@/lib/branch-view";
@@ -290,12 +291,27 @@ function ProductMovementBody() {
       if (factor === 1) return own;
       return `${own} × ${formatQty(factor)} = ${formatQty(baseQtyOf(m, qty))} ${selected.unit}`;
     };
+    /**
+     * **القيمة على الورق زي الشاشة** (٢٩ ديسمبر ٢٠٢٦، قرار مينا: «أي رقم على الشاشة لازم يبقى على
+     * الورق»). الورق والواتساب كانوا بيعرضوا الكميات بس، والفلوس على الشاشة لوحدها — فالمندوب مش
+     * قادر يطابق بالفلوس. نفس `movementMoney` اللي الشاشة بتقرا منها، فالرقم واحد بالبناء.
+     */
+    const moveDelta = (m: (typeof moves)[number]) => {
+      if (m.kind === "transfer") return 0; // التحويل بين مخازن ما بيغيّرش رصيد الصنف الكلي
+      const qty = m.inQty > 0 ? m.inQty : m.outQty;
+      return (m.inQty > 0 ? 1 : -1) * baseQtyOf(m, qty);
+    };
+    const valueText = (delta: number) => {
+      const value = movementMoney(delta, itemCost);
+      return value === 0 ? "" : ` — ${moneyWithCurrency(value, settings)}`;
+    };
+    const moveValueText = (m: (typeof moves)[number]) => valueText(moveDelta(m));
     const moveText = () =>
       `${t("حركة الصنف")}: ${selected.name}\n${t("الفترة")}: ${periodLabelOf(period)}\n------------------------\n` +
-      moves.map((m) => `${moveLabel(m)} • ${formatDateTime(m.date)}: ${moveQty(m)}`).join("\n") +
+      moves.map((m) => `${moveLabel(m)} • ${formatDateTime(m.date)}: ${moveQty(m)}${moveValueText(m)}`).join("\n") +
       // **الورق ما يطبعش رقم الشاشة رفضت تعرضه** (٢٩ ديسمبر ٢٠٢٦): الشاشة بتمنع «الافتتاحي المخترع»
       // (`inventedOpening`)، ونص الواتساب والورق كانوا بيطبعوه — نفس الصنف، رقم في الرسالة ومش على الشاشة.
-      (adjustment && !inventedOpening ? `\n${t("رصيد افتتاحي")}: ${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}` : "") +
+      (adjustment && !inventedOpening ? `\n${t("رصيد افتتاحي")}: ${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}${valueText(adjustment)}` : "") +
       `\n------------------------\n${t("داخل")}: ${formatQty(totalIn)}  ${t("خارج")}: ${formatQty(totalOut)}\n${t("الرصيد الحالي")}: ${formatQty(liveQty)} ${selected.unit}`;
     const moveDoc = () =>
       reportHtml(
@@ -306,8 +322,8 @@ function ProductMovementBody() {
           [t("خارج"), `${formatQty(totalOut)} ${selected.unit}`],
           [t("الرصيد الحالي"), `${formatQty(liveQty)} ${selected.unit}`],
         ] as Array<[string, string]>)
-          .concat(moves.map((m) => [`${moveLabel(m)} • ${formatDateTime(m.date)}`, moveQty(m)] as [string, string]))
-          .concat(adjustment && !inventedOpening ? [[t("رصيد افتتاحي"), `${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}`] as [string, string]] : []),
+          .concat(moves.map((m) => [`${moveLabel(m)} • ${formatDateTime(m.date)}`, `${moveQty(m)}${moveValueText(m)}`] as [string, string]))
+          .concat(adjustment && !inventedOpening ? [[t("رصيد افتتاحي"), `${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}${valueText(adjustment)}`] as [string, string]] : []),
         currencyOf(settings),
         logoSrc(settings.logo_path),
         [settings.phone, settings.address].filter(Boolean).join(" — "),
@@ -394,7 +410,7 @@ function ProductMovementBody() {
                     معناهم كام من رأس المال (مينا، ١٩ ديسمبر ٢٠٢٦). */}
                 {itemCost > 0 && Number(row.log.delta) !== 0 && (
                   <p className="text-xs text-muted-foreground">
-                    {moneyWithCurrency(Number(row.log.delta) * itemCost, settings)}
+                    {moneyWithCurrency(movementMoney(Number(row.log.delta), itemCost), settings)}
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
