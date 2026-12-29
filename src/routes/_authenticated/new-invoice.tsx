@@ -131,6 +131,7 @@ import {
   stockDeltaBetween,
   remainingOf,
   statementRows,
+  paidOnInvoice,
 } from "@/lib/accounting";
 import { balanceSide, sideAmount, invoiceHtml, invoicePagesHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, paidBoxBlank, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
@@ -700,6 +701,14 @@ function NewInvoice() {
    * (لو المستخدم غيّره بنفسه بعد كده، اختياره هو اللي يفضل).
    */
   const kindSeeded = useRef(false);
+  /**
+   * **المستخدم غيّر النوع بإيده؟** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس: L-CR-16729 كانت **نقدي مدفوعة
+   * ٦٬٨٨٧** في تصدير ٢:٣٦، وبعد تعديل بقيت **آجل مدفوعة ٠** في تصدير ٧:٢٨).
+   *
+   * التعديل ما يغيّرش نوع الفاتورة ولا يمسّ مدفوعها، إلا لو المستخدم دوس على «نقدي/آجل» بنفسه.
+   * العلم ده بيتحط من أزرار النوع بس — مش من التهيئة ولا من مسودة راجعة.
+   */
+  const kindTouched = useRef(false);
   useEffect(() => {
     if (kindSeeded.current || !editing) return;
     kindSeeded.current = true;
@@ -3616,10 +3625,17 @@ function NewInvoice() {
        * بمدفوع ٠ ⇒ الإجمالي كله على رصيد العميل. الزيادة المسجّلة فوق الإجمالي بتفضل زيادة (فلوس
        * اتحصّلت فعلًا) — مش بنمسحها.
        */
+      /**
+       * **التعديل ما يمسّش المدفوع** (٢٩ ديسمبر ٢٠٢٦): إلا لو المستخدم غيّر النوع أو كتب في خانة
+       * المدفوع بنفسه. غير كده المدفوع = رقم القارئ على الصف المحفوظ (`paidOnInvoice`) — يعني
+       * القديم يفضل زي ما هو، والنقدي القديم يفضل مدفوع.
+       */
       const paidForSave =
-        finalType === "cash_sale"
-          ? round2(Math.max(round2(total), round2(Number(editing?.paid_amount) || 0)))
-          : paidSaveNow;
+        editing && !kindTouched.current && !paidTouchedRef.current
+          ? round2(Math.max(paidOnInvoice(editing), 0))
+          : finalType === "cash_sale"
+            ? round2(Math.max(round2(total), round2(Number(editing?.paid_amount) || 0)))
+            : paidSaveNow;
       const payload = {
         /**
          * **`noParty` ما يغيّرش نوع المستند** (٢٥ ديسمبر ٢٠٢٦، P0): كان `noParty ? "cash_sale" : type`،
@@ -3628,7 +3644,12 @@ function NewInvoice() {
          * اتحفظ «فاتورة نقدية 00043» والمخزون **نقص** بدل ما يزيد، والـ`return_of` ضاع.
          * الحكم على النوع: البيع بلا طرف = نقدي (زي ما كان)؛ وغير البيع بيفضل نوعه.
          */
-        invoice_type: finalType,
+        /**
+         * **التعديل ما يغيّرش النوع** (٢٩ ديسمبر ٢٠٢٦): إلا لو المستخدم دوس على النوع بنفسه.
+         * قبل كده كان الحفظ بياخد نوع الشاشة، وأي مسار بيصفّر الحالة (مسودة راجعة، تهيئة متأخرة)
+         * بيقلب النوع — L-CR-16729 نقدي ⇒ آجل، وده اللي صفّر مدفوعها وحرّك رصيد العميل.
+         */
+        invoice_type: editing && !kindTouched.current ? ((editing.invoice_type ?? finalType) as InvoiceType) : finalType,
         // التعديل بيسيب تقسيم الفاتورة المحفوظ زي ما هو — إلا لو الشاشة لمست الطرق (`editParts`)،
         // أو المدفوع نفسه اتغيّر فالتقسيم بيتحرك معاه (`partsAfterPaidChange`): طريقة واحدة بتفضل
         // باسمها بالمبلغ الجديد، وأكتر من طريقة ما بتتقسمش بالاختراع. قبل كده الطابور كان بيكتب
@@ -5102,7 +5123,11 @@ function NewInvoice() {
               type="button"
               size="chip"
               variant={screenKind === "cash" ? "chipActive" : "chip"}
-              onClick={() => (isPurchase ? setPurchaseKind("cash") : setSaleKind("cash"))}
+              onClick={() => {
+                kindTouched.current = true;
+                if (isPurchase) setPurchaseKind("cash");
+                else setSaleKind("cash");
+              }}
             >
               {t("نقدي")}
             </Button>
@@ -5110,7 +5135,11 @@ function NewInvoice() {
               type="button"
               size="chip"
               variant={screenKind === "credit" ? "chipActive" : "chip"}
-              onClick={() => (isPurchase ? setPurchaseKind("credit") : setSaleKind("credit"))}
+              onClick={() => {
+                kindTouched.current = true;
+                if (isPurchase) setPurchaseKind("credit");
+                else setSaleKind("credit");
+              }}
             >
               {t("آجل")}
             </Button>
@@ -6295,6 +6324,7 @@ function NewInvoice() {
                     size="chip"
                     variant={saleKind === "cash" ? "chipActive" : "chip"}
                     onClick={() => {
+                      kindTouched.current = true;
                       setSaleKind("cash");
                       setMethod("cash");
                     }}
@@ -6306,6 +6336,7 @@ function NewInvoice() {
                     size="chip"
                     variant={saleKind === "credit" ? "chipActive" : "chip"}
                     onClick={() => {
+                      kindTouched.current = true;
                       setSaleKind("credit");
                       setMethod("credit");
                     }}
