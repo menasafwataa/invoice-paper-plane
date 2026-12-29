@@ -188,6 +188,13 @@ function ProductsPageBody() {
   // على جهاز كل أصنافه مسجّلة.
   const needsInvoiceCost = showCost && products.some((p) => !(Number(p.cost_price) > 0));
   const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
+  /**
+   * **التصدير بيستنى سعر الشراء** (٢٩ ديسمبر ٢٠٢٦): خريطة «آخر سعر شراء» بتتقرا من بنود الجهاز
+   * (٦٧ ألف سطر عند مينا)، وأول ما الشاشة تفتح بتكون لسه بتتحمّل. لو المندوب داس «تصدير» في اللحظة
+   * دي، ملف الإكسل بيتكتب فيه **٠** لـ**٢٦٥ صنف** سعرهم على الكارت صفر ولهم شراء — ورق بيتبعت
+   * للمحاسب بأرقام ناقصة. شاشة المخزون بتحمي نفسها (`costsPending`)، والأصناف كانت لأ.
+   */
+  const costsPending = needsInvoiceCost && invoiceCosts.isPending;
   const notLoaded = useNotLoaded("products");
   // Old sale lines still without a cost, filled in the background from each item's last purchase
   // invoice. Shown here because this is the screen where he entered the cost and was told to retry.
@@ -651,7 +658,7 @@ function ProductsPageBody() {
             >
               <CheckSquare className="size-5" />
             </Button>
-            <ExportButton onExport={exportCsv} disabled={list.length === 0}>
+            <ExportButton onExport={exportCsv} disabled={list.length === 0 || costsPending}>
               <FileSpreadsheet className="size-5" />
             </ExportButton>
           </div>

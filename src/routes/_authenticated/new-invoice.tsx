@@ -41,6 +41,7 @@ import {
   savePaidParts,
   linkFreeLinesToProducts,
 } from "@/lib/data";
+import { linesForSave, subtotalForSave } from "@/lib/line-total-keep";
 import { ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { reserveInvoiceNumbers } from "@/lib/data";
 import { dropLocalQueued, enqueueInvoice, enqueueInvoiceUpdate, queueSizeChars, queuedUpdateFor, readQueue } from "@/lib/offline-queue";
@@ -3887,6 +3888,22 @@ function NewInvoice() {
           : finalType === "cash_sale"
             ? round2(Math.max(round2(total), round2(Number(editing?.paid_amount) || 0)))
             : paidSaveNow;
+      /**
+       * **السطر اللي ما اتغيّرش يحتفظ بإجماليه المخزّن** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦): إعادة حساب
+       * كل سطر من الكمية × السعر كانت بتغيّر ٨٩٥ سطر في ٥٨٠ فاتورة بمجرد الحفظ (سعر متخزّن بأكتر من
+       * خانتين: ٦ × ٧٥٫٨٣٣٣٣ = ٤٥٥٫٠٠ محفوظ وإعادة الحساب ٤٥٤٫٩٨). فتح فاتورة قديمة وحفظها ما يغيّرش رقم.
+       */
+      const savedLines = linesForSave(savedItems, editing?.invoice_items ?? null, (it) =>
+        lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
+      );
+      /**
+       * **والإجمالي الفرعي كمان**: ٦٤٦٧ فاتورة مستوردة إجماليها أكبر من مجموع سطورها (بنودها مش
+       * كاملة على الجهاز). الحفظ كان بيرمي إجماليها لمجموع البنود الناقصة. لو السطور كلها زي ما هي،
+       * الإجمالي المخزّن هو اللي بيتحفظ؛ وأي تعديل في سطر بيرجّع الحساب من السطور زي الأول.
+       */
+      const savedSubtotal = subtotalForSave(savedLines, editing?.invoice_items ?? null, editing?.subtotal);
+      const savedTotal = round2(Math.max(savedSubtotal - discountValue, 0) + extraTotal);
+
       const payload = {
         /**
          * **`noParty` ما يغيّرش نوع المستند** (٢٥ ديسمبر ٢٠٢٦، P0): كان `noParty ? "cash_sale" : type`،
@@ -3913,13 +3930,13 @@ function NewInvoice() {
           : { paid_parts: normalizePaidParts(partsToSave, paidForSave, methodPart) }),
         party_id: noParty ? null : savePartyId,
         party_name: noParty ? "" : name,
-        subtotal,
+        subtotal: savedSubtotal,
         discount: discountValue,
         // كيف كتب الخصم: نسبة ولا مبلغ. `discount` بيفضل المبلغ في الحالتين.
         discount_kind: discountKindOf(discountMode),
         discount_pct: discountPct ? Math.min(Math.max(Number(discountPercent) || 0, 0), 100) : 0,
         extra_charges: extraLines.map((e) => ({ ...e, name: e.name || "مصاريف إضافية" })),
-        total,
+        total: savedTotal,
         // An edit keeps the money that was already recorded; «دفع» is the only place it moves —
         // unless the screen changed نقدي/آجل, which is a change of what is owed, not a receipt.
         paid_amount: paidForSave,
@@ -4465,10 +4482,6 @@ function NewInvoice() {
       // key, and without it a just-created invoice asks the server for its own lines and dies on a
       // connection that is not there — the invoice he made a second ago, refusing to open.
       // The lines go with it: a header with a total and no items prints as a real, empty invoice.
-      const savedLines = savedItems.map((it) => ({
-        ...it,
-        total: lineTotal(Number(it.qty), Number(it.price), Number(it.discount) || 0),
-      }));
 
       /**
        * **الرأس بيتسجّل مع بنوده لحظة نجاح الكتابة** (٢٨ ديسمبر ٢٠٢٦): الحارس اللي بيتأكد من نسخة
