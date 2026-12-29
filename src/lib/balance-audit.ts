@@ -20,7 +20,8 @@ export type AuditKind =
   | "invoice-total-mismatch"
   | "duplicate-suspect"
   | "zero-line"
-  | "cash-with-remaining";
+  | "cash-with-remaining"
+  | "paid-recorded-zero";
 
 export const AUDIT_LABELS: Record<AuditKind, string> = {
   "stock-mismatch": "رصيد ≠ مجموع الحركات",
@@ -37,6 +38,12 @@ export const AUDIT_LABELS: Record<AuditKind, string> = {
    * (نسخ من فاتورة آجلة، أو حفظ قبل ما المدفوع يتقفل).
    */
   "cash-with-remaining": "فاتورة نقدي بباقي عليها",
+  /**
+   * **مدفوع مسجّل وصفر** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس): الفاتورة عليها `payment_recorded = true`
+   * و`paid_amount = 0`. القراءة بتاخد الصفر على إنه «مادفعش» (مش «مش مسجّل»)، فالفاتورة بتزيد رصيد
+   * طرفها بالكامل. ده اللي حصل لـ٨ فواتير (٣٣٬٣٨٧) بعد تعديلات.
+   */
+  "paid-recorded-zero": "مدفوع مسجّل وصفر",
 };
 
 export interface AuditIssue {
@@ -206,6 +213,22 @@ export function auditBooks({ products, invoices, log = [], notes = [] }: AuditIn
       kind: "cash-with-remaining",
       title: inv.number ? `فاتورة ${inv.number}` : "فاتورة نقدي",
       detail: `نوعها نقدي والباقي عليها ${remaining} — النقدي لازم يكون مدفوع بالكامل، والباقي آجل.`,
+      invoiceId: inv.id,
+    });
+  }
+
+  /**
+   * **مدفوع مسجّل وصفر** — من الرأس بس، زيه زي «نقدي بباقي»: مابيحتاجش بنود.
+   */
+  for (const inv of invoices) {
+    if (inv?.payment_recorded !== true) continue;
+    if (Math.round((Number(inv.paid_amount) || 0) * 100) / 100 !== 0) continue;
+    const type = String(inv.invoice_type ?? "");
+    if (type !== "cash_sale" && type !== "credit_sale" && type !== "purchase") continue;
+    issues.push({
+      kind: "paid-recorded-zero",
+      title: inv.number ? `فاتورة ${inv.number}` : "فاتورة",
+      detail: `مدفوعها مسجّل صفر وإجماليها ${formatQty(Number(inv.total) || 0)} — القراءة بتاخد الصفر على إنه «مادفعش»، فالفاتورة بتزيد رصيد طرفها بالكامل.`,
       invoiceId: inv.id,
     });
   }
@@ -397,6 +420,9 @@ export function auditBooks({ products, invoices, log = [], notes = [] }: AuditIn
     "zero-line": { lines: true },
     // رأس الفاتورة كفاية — مابيحتاجش بنود ولا أصناف، فبيتعمل حتى لو الباقي ما قدرش.
     "cash-with-remaining": {},
+    "paid-recorded-zero": {},
+    // رقم الفاتورة من الرأس برضه.
+    "invoice-no-number": {},
   };
   const skippedKinds = (Object.keys(NEEDS) as AuditKind[]).filter((kind) => !can(kind, NEEDS[kind]));
 

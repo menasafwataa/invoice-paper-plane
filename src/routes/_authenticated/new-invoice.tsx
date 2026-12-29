@@ -2752,10 +2752,20 @@ function NewInvoice() {
     if (editing) return editing.number ?? null;
     const uid = storedUserId();
     const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
-    if (!uid || !me) return null;
+    /**
+     * **مفيش فاتورة بلا رقم لأن صف الفريق مش محمّل** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس: ٢٢ فاتورة في
+     * أسبوع بلا رقم).
+     *
+     * الشرط كان `if (!uid || !me) return null;` — و`me` بييجي من قراءة الفريق، والوضع المحلي مالوش
+     * سيرفر يجيب منه الفريق، فالصف ما بيوصلش أبدًا ⇒ الورقة تطلع «مسودة» والمستند يتسجل بلا رقم.
+     * `takeInvoiceNumber` أصلًا بتدّي رقم محلي (`L-CS-00001`) لما مفيش بلوك، فمش محتاجة `me` —
+     * محتاجة `rep_code` بس لو موجود.
+     */
+    if (!uid) return null;
+    const repCode = me?.rep_code ?? null;
     const wanted = (noParty ? "cash_sale" : type) as InvoiceType;
     if (!numberRef.current || numberRef.current.key !== saveKey.current || numberRef.current.type !== wanted) {
-      const taken = takeInvoiceNumber(uid, wanted, me.rep_code);
+      const taken = takeInvoiceNumber(uid, wanted, repCode);
       numberRef.current = taken ? { key: saveKey.current, number: taken, type: wanted } : null;
     }
     return numberRef.current?.number ?? null;
@@ -3536,10 +3546,25 @@ function NewInvoice() {
         ...it,
         total: lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0),
       }));
-      let savedItems = isSale
+      /**
+       * **المرتجع بيتحسب بتكلفته زي البيع** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس: ٣ مرتجعات كلهم
+       * `ref_invoice_id = null`، فربح المرتجع مش بيتحسب على تكلفة الأصل).
+       *
+       * `documentProfit` بياخد تكلفة **السطر نفسه** (`lineCost`)، و`orig` بتأثر في نصيب الخصم بس.
+       * فلو سطر المرتجع اتسجل بلا `unit_cost`، الربح بيتحسب كأن تكلفته صفر. دلوقتي سطور المرتجع
+       * بتتسجل بتكلفتها: من سطر الفاتورة الأصلية لو مربوطة، وإلا من كارت الصنف — نفس قاعدة البيع.
+       */
+      const sourceLineCost = (productId: string | null) => {
+        const line = (source?.invoice_items ?? []).find((it) => it.product_id === productId);
+        return Number(line?.unit_cost) || 0;
+      };
+      let savedItems = isSale || isReturnType
         ? normalizedItems.map((it) => ({
             ...it,
-            unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
+            unit_cost:
+              Number(it.unit_cost) > 0
+                ? Number(it.unit_cost)
+                : (isReturnType ? sourceLineCost(it.product_id) : 0) || freezeCost(it.product_id, it.unit_factor),
           }))
         : normalizedItems;
       /**
@@ -3581,6 +3606,53 @@ function NewInvoice() {
           setSaving(false);
           return;
         }
+      }
+      /**
+       * **حارس تطابق الإجمالي مع البنود وقت الحفظ** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس: CR-10625
+       * `subtotal = total = ٥٬٣٣٤٫٠٠` ومجموع الـ١١ سطر ٤٬٩٠٥٫٠٠ — فرق ٤٢٩ = ٣ × ١٤٣، يعني سطر اتشال
+       * أو اتعدّل والإجمالي ما اتعادش حسابه).
+       *
+       * الحارس هنا **قبل أي كتابة**: مجموع إجماليات السطور لازم يساوي الإجمالي الفرعي اللي الحفظ
+       * شايله. أي فرق أكبر من ٥ قروش = رفض برسالة فيها الرقمين، مش حفظ صامت برقم مش متطابق.
+       */
+      let savedLinesSum = round2(savedItems.reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));
+      /**
+       * **الفرق القديم ما يوقفش البيع** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد): فاتورة زي L-CR-16709 إجماليها
+       * ٦٬٢٤٠ وبنودها ٥٬٧٦٩ — لو مينا عدّل ملاحظة وحفظ، ما ينفعش الحارس يقفله على عيب مش هو اللي
+       * عمله. الشاشة أصلًا بتحسب الإجمالي الفرعي **من البنود**، فاللقطة القديمة (`itemsAtSave`) لو
+       * اختلفت عن بنود الشاشة، بنبني من الشاشة ونكمّل — يعني الفرق القديم بيتصلّح بمجموع البنود،
+       * وده مش اختراع رقم: البنود هي المصدر.
+       */
+      const liveSum = round2((items ?? []).reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));
+      if (Math.abs(savedLinesSum - round2(subtotal)) > 0.05 && Math.abs(liveSum - round2(subtotal)) <= 0.05 && (items ?? []).length > 0) {
+        orderTrace("save:lines-from-live", { saved: savedLinesSum, live: liveSum, subtotal: round2(subtotal) });
+        savedItems = (items ?? []).map((it) => ({
+          ...it,
+          total: lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0),
+        })) as typeof savedItems;
+        savedLinesSum = round2(savedItems.reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));
+      }
+      if (Math.abs(savedLinesSum - round2(subtotal)) > 0.05) {
+        orderTrace("save:total-mismatch", { lines: savedLinesSum, subtotal: round2(subtotal), total });
+        /**
+         * لو الفاتورة القديمة أصلًا فيها فرق، الرسالة بتقول ده بصراحة — عشان مينا ما يفتكرش إنه هو
+         * اللي عمل الغلط.
+         */
+        const oldGap =
+          editing && Math.abs(round2(Number(editing.total) || 0) - round2((editing.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0))) > 0.05;
+        toast.error(
+          oldGap
+            ? t("الفاتورة دي أصلًا فيها فرق قديم — البنود {a} والإجمالي {b}. راجع البنود قبل الحفظ", {
+                a: String(savedLinesSum),
+                b: String(round2(subtotal)),
+              })
+            : t("مجموع البنود {a} مش مطابق لإجمالي الفاتورة {b} — راجع البنود قبل الحفظ", {
+                a: String(savedLinesSum),
+                b: String(round2(subtotal)),
+              }),
+        );
+        setSaving(false);
+        return;
       }
 
       /**
@@ -4697,7 +4769,14 @@ function NewInvoice() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
-  const save = () => timed("save", "حفظ كامل", saveInner, 0);
+  /**
+   * **زرار الحفظ ما يفضلش مقفول** (٢٩ ديسمبر ٢٠٢٦، سؤال الوالد: «لما الحارس يرفض، الزرار بيرجع شغال
+   * ولا بيفضل مقفول؟»). كل فرع رفض بينضّف `saving` بنفسه، وأي فرع جديد ينسى السطر بيسيب مينا واقف
+   * قدام فاتورة مش عارف يحفظها. الغلاف ده شبكة أمان: `saving` بيرجع false في **كل** الحالات — رفض،
+   * خطأ، أو خروج مبكر.
+   */
+  const save = () =>
+    timed("save", "حفظ كامل", () => saveInner().finally(() => setSaving(false)), 0);
 
   /** «حفظ» in the question: save, and only then leave. A save that fails keeps him here. */
   const leaveSaving = async () => {

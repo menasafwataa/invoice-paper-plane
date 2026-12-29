@@ -157,6 +157,11 @@ function NewOrder() {
   const addLine = (p: Product) => {
     const qty = Math.max(parseNumber(entryQty) || 1, 0.001);
     const price = entryPrice.trim() === "" ? priceFor(p) : parseNumber(entryPrice) || 0;
+    // **صفر مش سعر صالح** (٢٩ ديسمبر ٢٠٢٦): السطر ما يتضافش بسعر صفر، والرسالة تقول السبب.
+    if (!(price > 0)) {
+      toast.error(t("سعر «{name}» صفر — اكتب السعر الأول", { name: p.name }));
+      return;
+    }
     setItems((list) => [
       ...list,
       { product_id: p.id, product_name: p.name, unit: p.unit, qty, price, discount: 0, unit_factor: 1, total: round2(qty * price) },
@@ -201,8 +206,17 @@ function NewOrder() {
       toast.error(t("اختار العميل"));
       return false;
     }
+    /**
+     * **صفر مش سعر صالح** (٢٩ ديسمبر ٢٠٢٦): الحارس كان بيرفض السالب بس، فطلبية بكل سطورها بسعر صفر
+     * عدّت واتحفظت وقرت ٠٫٠٠. دلوقتي أي بند سعره صفر بيوقف الحفظ برسالة فيها اسم الصنف.
+     */
     if (items.some((it) => !(Number(it.qty) > 0) || Number(it.price) < 0)) {
       toast.error(t("في بند كميته صفر أو سعره بالسالب — صحّحه الأول"));
+      return false;
+    }
+    const zeroPriced = items.find((it) => !(Number(it.price) > 0));
+    if (zeroPriced) {
+      toast.error(t("سعر «{name}» صفر — اكتب سعره قبل الحفظ", { name: zeroPriced.product_name ?? "" }));
       return false;
     }
     return true;
@@ -296,9 +310,21 @@ function NewOrder() {
       setCustomerPhone(c?.phone ?? null);
     }
     const lines: InvoiceItem[] = [];
+    /**
+     * **صفر مش سعر صالح** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس: طلبية ٥ عند مينا — ١١ سطر كلهم `price = 0`
+     * والطلبية قرت ٠٫٠٠ والطلب الحقيقي ٥٬٢٢٨٫٥٠).
+     *
+     * السطر كان بيتضاف بسعر صفر لو الصنف مش في اللستة المحمّلة، وما حدش كان بيتقاله. دلوقتي:
+     * الصنف مش موجود أو سعره صفر ⇒ **السطر ما بيتضافش**، والاسم بيتقال في رسالة مع «مش لاقي».
+     */
+    const skipped: string[] = [];
     for (const line of order.items) {
       const p = products.find((x) => x.id === line.productId);
       const price = p ? priceFor(p) : 0;
+      if (!p || !(price > 0)) {
+        skipped.push(line.name);
+        continue;
+      }
       lines.push({
         product_id: line.productId,
         product_name: line.name,
@@ -311,7 +337,8 @@ function NewOrder() {
       });
     }
     if (lines.length) setItems((cur) => [...cur, ...lines]);
-    if (order.unmatched.length) toast.message(t("مش لاقي: {v0}", { v0: order.unmatched.join("، ") }));
+    const missing = [...order.unmatched, ...skipped];
+    if (missing.length) toast.message(t("مش لاقي: {v0}", { v0: missing.join("، ") }));
   };
 
   const importFrom = async (inv: { id: string }) => {

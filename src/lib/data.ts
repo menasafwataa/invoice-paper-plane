@@ -851,9 +851,16 @@ async function countRows(table: "invoices" | "payments", onlyMine: string | null
     let q = supabase.from(table).select("id", { count: "exact", head: true });
     // مندوب: العدّاد بيعدّ اللي له هو بس، وإلا التنزيل ما يخلصش أبدًا (بيعدّ شغل الشركة كلها).
     if (onlyMine) q = q.eq("created_by", onlyMine);
-    const { count, error } = await q;
-    if (error) return null;
-    return count ?? null;
+    /**
+     * **العدّاد ليه مهلة** (٢٩ ديسمبر ٢٠٢٦): النداء ده كان بلا سقف، وعدّاد معلّق على لينك ميت
+     * بيسيب التنزيل مستني للأبد. المهلة ٨ ثواني، وبعدها `null` — و`null` عند القارئ معناها «مش
+     * عارف»، مش «صفر».
+     */
+    // `q` باني استعلام (thenable) مش Promise — بنغلّفه في وعد حقيقي قبل المهلة.
+    const ask = (async () => (await q) as { count: number | null; error: unknown })();
+    const res = await withDeadline(ask, 8000).catch(() => null);
+    if (!res || res.error) return null;
+    return res.count ?? null;
   } catch {
     return null;
   }
@@ -1701,9 +1708,15 @@ export const dataEpochQuery = () =>
         return known;
       };
       if (isOfflineNow()) return local();
-      const { data, error } = await supabase.rpc("data_epoch" as never);
+      /**
+       * **بصمة البيانات ليها مهلة** (٢٩ ديسمبر ٢٠٢٦): كانت بلا سقف، فنداء معلّق بيخلّي كل قراءة
+       * مربوطة بالبصمة تستنى. المهلة ٨ ثواني، وبعدها البصمة المعروفة على الجهاز.
+       */
+      const epochCall = await withDeadline(supabase.rpc("data_epoch" as never), 8000).catch(() => null);
+      if (!epochCall) return local();
+      const { data, error } = epochCall as { data: unknown; error: { message?: string } | null };
       if (error) {
-        if (missingFunction(error)) return null;
+        if (missingFunction(error as never)) return null;
         // شبكة وقعت أو السيرفر ما ردّش: البصمة المعروفة على الجهاز أحسن من شاشة واقفة.
         if (isNetworkFailure(error)) return local();
         throw error;
@@ -3034,10 +3047,18 @@ export const docCountsQuery = () =>
        * `readAll` بيستخدمه (`lastUserId`) عشان العدّاد والقايمة يقرأوا بنفس المفتاح.
        */
       const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
-      const [invoices, payments] = await Promise.all([
-        invoicesForScreen(uid).catch(() => readAll("invoices").catch(() => [])),
+      /**
+       * **نفس فلتر القايمة بالحرف** (٢٩ ديسمبر ٢٠٢٦): البانر كان بيقول «ناقص ٩ مستندات» وده واقف
+       * عند ٩ للأبد. السبب إن العدّاد بيعدّ `invoicesForScreen` كلها، والقايمة اللي بتغذّي الأرصدة
+       * بتمر على `filterRowsForRep` (نطاق المندوب) — فالمستندات اللي برّه النطاق بتتحسب «ناقصة»
+       * وهي موجودة على الجهاز. رقم ناقص ثابت مش تنزيل، وخلّى كل طرف يطلع «ناقص».
+       * العدّاد دلوقتي بيفلتر بنفس الفلتر، فالناقص الحقيقي بس هو اللي بيتعدّ.
+       */
+      const [screenInvoices, payments] = await Promise.all([
+        invoicesForScreen(uid).catch(() => readAll("invoices").catch(() => [] as Invoice[])),
         readAll("payments").catch(() => []),
       ]);
+      const invoices: Invoice[] = filterRowsForRep(screenInvoices as Invoice[], await repScopeNow());
       // **المستند بإجمالي صفر أو سالب ما يتعدّش** (٢٨ ديسمبر ٢٠٢٦): ١٢ فاتورة كده في بيانات
       // ٢٧/١٢، أثرها على الرصيد صفر، وكانت بتزوّد العدّاد وتظهر في التقارير كمستند.
       const counted = invoices.filter((inv) => countsAsDocument(inv as { total?: number | null }));

@@ -58,6 +58,7 @@ const ORDER: AuditKind[] = [
   "stock-mismatch",
   "negative-stock",
   "no-movements",
+  "paid-recorded-zero",
   "invoice-total-mismatch",
   "invoice-no-lines",
   "duplicate-suspect",
