@@ -310,6 +310,7 @@ export const ROUTE_REGISTRY: RouteEntry[] = [
   { route: "_authenticated/profits.tsx", noNumbers: "بيقرا الأرقام من دوالها (مش بيحسب رقم تاني)" },
   { route: "_authenticated/promotions.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
   { route: "_authenticated/quotations.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },
+  { route: "_authenticated/receivables.tsx", surfaces: ["العملاء اللي عليهم فلوس", "ملف الإكسل"] },
   { route: "_authenticated/reminders.tsx", surfaces: ["تذكير الواتساب"] },
   { route: "_authenticated/reports.tsx", noNumbers: "بيقرا الأرقام من دوالها (مش بيحسب رقم تاني)" },
   { route: "_authenticated/route.tsx", noNumbers: "مفيش فيها أي من دوال الأرقام المحروسة" },

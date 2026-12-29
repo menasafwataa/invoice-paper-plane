@@ -6,6 +6,8 @@ import { Money } from "@/components/app/Money";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { receivablesReport } from "@/lib/receivables";
+import { downloadXlsx } from "@/lib/xlsx";
+import { cairoDay } from "@/lib/cairo-time";
 import { formatDate } from "@/lib/format";
 import { useNotLoaded } from "@/lib/offline-status";
 import { t } from "@/lib/i18n";
@@ -47,6 +49,17 @@ function Receivables() {
     [customers.data, invoices.data, payments.data],
   );
 
+  /**
+   * **ملف الإكسل من نفس الأرقام اللي على الشاشة** (٢٩ ديسمبر ٢٠٢٦): مينا طلب التقرير ده بعد ما
+   * لقي ملف «العملاء» بيصدّر عمود غلط. الملف هنا بياخد `owing` نفسه، مش بيحسب حاجة تانية.
+   */
+  const exportXlsx = () =>
+    downloadXlsx(`العملاء-اللي-عليهم-فلوس-${cairoDay(new Date())}.xlsx`, [
+      [t("الاسم"), t("الهاتف"), t("الرصيد"), t("آخر حركة")],
+      ...customersOwing.map((r) => [r.name, r.phone ?? "", r.balance, formatDate(r.lastAt)]),
+      [t("الإجمالي"), "", total, `${count} ${t("عميل")}`],
+    ]);
+
   return (
     <div>
       <PageHeader back backTo="/reports" title={t("العملاء اللي عليهم فلوس")} />
@@ -72,6 +85,15 @@ function Receivables() {
           <p className="mx-1 mt-2 text-[11px] leading-relaxed text-muted-foreground">
             {t("الرقم محسوب من مستندات الجهاز (فواتير وسندات) — نفس حساب كشف الحساب، مش من رقم مخزّن.")}
           </p>
+          {customersOwing.length > 0 && (
+            <button
+              type="button"
+              onClick={exportXlsx}
+              className="mx-1 mt-2 rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-primary shadow-card"
+            >
+              {t("نزّل ملف إكسل")}
+            </button>
+          )}
 
           {customersOwing.length === 0 ? (
             <EmptyState>{t("مفيش عملاء عليهم فلوس")}</EmptyState>
