@@ -195,6 +195,7 @@ MONEY_TESTS=(
   src/lib/saved-invoice-opens-offline.test.ts
   src/lib/invoice-cache.test.ts
   src/lib/accounting.test.ts
+  src/lib/receivables.test.ts
   src/lib/party-balances.test.ts
   src/lib/party-balances-local.test.ts
   src/lib/party-balances-server.test.ts
