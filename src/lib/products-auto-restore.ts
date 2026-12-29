@@ -76,12 +76,19 @@ export async function autoRestoreProducts(force = false): Promise<AutoRestoreOut
   const quiet: AutoRestoreOutcome = { restored: false, before, after: before, line: null };
   try {
     const backups = await listLocalBackups();
-    const newest = backups[0];
-    if (!newest) {
+    if (backups.length === 0) {
       return { ...quiet, line: "مفيش نسخة احتياطية على الجهاز — مش قادر أرجّع الأصناف لوحده" };
     }
-    const file = await readBackupFile(await readFile(newest.id));
-    const fileRows = fileProductRows(file);
+    /**
+     * **أكبر نسخة، مش أحدث نسخة** (٢٩ ديسمبر ٢٠٢٦): الجهاز بيعمل نسخة كل يوم — لو العيب حصل قبل
+     * نسختين، أحدث نسخة بتبقى ناقصة زي الجهاز، والاسترجاع منها بيضيف صفر ويفضل ساكت. فبنقرا آخر ٣
+     * نسخ ونختار اللي فيها أصناف أكتر.
+     */
+    let fileRows: ReturnType<typeof fileProductRows> = [];
+    for (const copy of backups.slice(0, 3)) {
+      const rows = fileProductRows(await readBackupFile(await readFile(copy.id)));
+      if (rows.length > fileRows.length) fileRows = rows;
+    }
     if (fileRows.length === 0) {
       return { ...quiet, line: "النسخة الاحتياطية اللي على الجهاز مفيهاش أصناف — محتاج نسخة كاملة" };
     }

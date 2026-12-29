@@ -503,7 +503,21 @@ export function statementRows(
       if (total !== 0) rows.push({ date: inv.created_at, label, debit: total > 0 ? total : 0, credit: total < 0 ? -total : 0, invoiceId: inv.id });
       // **نفس قاعدة المدفوع** (٢٤ ديسمبر ٢٠٢٦، تدقيق الفلوس): بيع نقدي قديم بـ`paid_amount = 0`
       // كان بيطلع في الكشف دين كامل، والرصيد بيعدّه مدفوع — فختام الكشف يختلف عن رصيد الطرف.
-      const paid = round2(paidOnInvoice(inv));
+      /**
+       * **المدفوع مصدره سند، مش حقل على الفاتورة** (٢٩ ديسمبر ٢٠٢٦، ٤٤١): في نسخة مينا ٢٣ فاتورة
+       * عليها `payment_recorded: true` و**٨ منهم `paid_amount = 0`** — يعني الدفع اتسجل والسند موجود،
+       * والرقم اللي على صف الفاتورة مااتكتبش. الكشف كان بيقرا الحقل فيقول «مدفوع ٠» والسند بعد كده
+       * بيتحسب تاني، أو (لما السند مش في القايمة) الفلوس تختفي خالص.
+       *
+       * القاعدة: لو في سند مربوط بالفاتورة، **السند هو المدفوع** — سطر الفاتورة ما بيضيفش حقل تاني
+       * فوقه (وإلا المبلغ يتحسب مرتين). الحقل بيفضل للمستندات القديمة اللي مالهاش سند.
+       */
+      const linkedPaid = round2(
+        (payments ?? [])
+          .filter((p) => p && p.invoice_id === inv.id)
+          .reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      );
+      const paid = linkedPaid !== 0 ? 0 : round2(paidOnInvoice(inv));
       if (paid !== 0) {
         const parts = inv.paid_parts?.length
           ? { parts: inv.paid_parts.map((part) => ({ method: part.method ?? null, amount: Number(part.amount) || 0, reference: part.reference ?? null })) }

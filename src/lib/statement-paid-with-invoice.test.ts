@@ -87,3 +87,38 @@ describe("paymentSideOf", () => {
     expect(paymentSideOf({ party_type: "supplier" })).toBe("supplier");
   });
 });
+
+/**
+ * **حقل `paid_amount` مش مصدر المدفوع لما فيه سند** (٢٩ ديسمبر ٢٠٢٦): في نسخة مينا ٢٣ فاتورة عليها
+ * `payment_recorded: true` و٨ منهم `paid_amount = 0` مع إن الدفع اتسجل. الكشف كان بيقرا الحقل.
+ */
+describe("سند مربوط بالفاتورة vs paid_amount", () => {
+  it("paid_amount = 0 وسند مربوط ⇒ المال يتحسب مرة واحدة من السند", () => {
+    const rows = statementRows(
+      "p1",
+      0,
+      [invoice({ paid_amount: 0, payment_recorded: true })],
+      [payment({ party_type: null, invoice_id: "inv1", amount: 1860.02 })],
+      "customer",
+    );
+    // سطر الفاتورة + سطر السند بس — مفيش سطر «مدفوع مع الفاتورة» ب٠ أو بالضعف.
+    expect(rows.filter((r) => r.invoiceId === "inv1").length).toBe(1);
+    expect(closing(rows)).toBeCloseTo(1585 - 1860.02, 2);
+  });
+
+  it("سند مربوط + paid_amount مكتوب ⇒ ما بيتحسبش مرتين", () => {
+    const rows = statementRows(
+      "p1",
+      0,
+      [invoice({ paid_amount: 1585, payment_recorded: true })],
+      [payment({ party_type: null, invoice_id: "inv1", amount: 1585 })],
+      "customer",
+    );
+    expect(closing(rows)).toBeCloseTo(0, 2);
+  });
+
+  it("مفيش سند ⇒ الحقل هو المدفوع زي الأول (مستندات قديمة)", () => {
+    const rows = statementRows("p1", 0, [invoice({ paid_amount: 1585, payment_recorded: true })], [], "customer");
+    expect(closing(rows)).toBeCloseTo(0, 2);
+  });
+});
