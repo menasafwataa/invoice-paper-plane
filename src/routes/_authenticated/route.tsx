@@ -65,6 +65,7 @@ import { recoverBranchFromDevice } from "@/lib/branch-recover";
 import { enforceRoleScope, scopeWipePending, unsentOlderThanDeadline } from "@/lib/role-scope";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { HEAVY_QUIET_MS, scheduleWarmUp } from "@/lib/warmup";
+import { autoRestoreProducts, noteRestoreLine } from "@/lib/products-auto-restore";
 import { preloadRouteChunks } from "@/lib/offline-routes";
 import { resumeCostBackfillIfPending } from "@/lib/cost-backfill";
 import { flushSettings, readPendingSettings } from "@/lib/settings-sync";
@@ -372,6 +373,25 @@ function AppLayout() {
     // الشل بيفتح: لحد ما الفريق يوصل، مفيش إرسال.
     setTeamUnknown();
     void noteLaunchCounts();
+  }, []);
+  /**
+   * **الأصناف بترجع لوحدها لو ضاعت** (٢٩ ديسمبر ٢٠٢٦، ٤٤١): مينا وقف مش قادر يفوتر و٦ أصناف بس على
+   * جهازه، والزرار اليدوي ما اشتغلش. المحاولة دي بتقرا أحدث نسخة على الجهاز (IndexedDB، أوفلاين) ولو
+   * النقص كبير بتضمّ الأصناف الناقصة بالمعرّف — أصناف بس، ونسخة أمان قبلها، وسطر بيقول اللي حصل.
+   * بتشتغل بعد أول رسم عشان ما توقفش فتح البرنامج.
+   */
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      void autoRestoreProducts()
+        .then((out) => {
+          if (!out.line) return;
+          noteRestoreLine(out.line);
+          if (out.restored) toast.success(out.line, { duration: 20_000 });
+          else toast.warning(out.line, { duration: 20_000 });
+        })
+        .catch(() => undefined);
+    }, 2500);
+    return () => clearTimeout(timer);
   }, []);
   useEffect(() => {
     // **مش بنقرر قبل ما الفريق يوصل**: «مفيش بيانات» مش «مستخدم واحد». القرار بيتاخد على بيانات

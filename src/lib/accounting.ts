@@ -7,6 +7,7 @@ import { serverIdOf } from "./sync-id-map";
 import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
 import { numberTail } from "./invoice-order";
+import { paymentSideOf } from "./balance-keys";
 import { lineTotal } from "./line-total";
 import { isTaxLine } from "./tax";
 import { addDays, cairoDay, cairoInstant, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
@@ -559,7 +560,7 @@ export function statementRows(
     round2(parts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)) === 0;
   const groups = new Map<string, Payment[]>();
   for (const p of payments ?? []) {
-    if (!p || p.party_id !== partyId || p.party_type !== partyType) continue;
+    if (!p || p.party_id !== partyId || paymentSideOf(p) !== partyType) continue;
     if (p.group_id) {
       const list = groups.get(p.group_id);
       if (list) list.push(p);
@@ -1844,7 +1845,7 @@ export function invoiceBalance(
     moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta, number: inv.number ?? null });
   }
   for (const p of payments) {
-    if (p.party_id !== invoice.party_id || p.party_type !== partyType) continue;
+    if (p.party_id !== invoice.party_id || paymentSideOf(p) !== partyType) continue;
     moves.push({ at: new Date(p.created_at).getTime(), id: p.id, isInvoice: false, delta: voucherEffect(p.party_type, p.direction, p.amount) });
   }
   // Stable sort: at the same instant the invoices stay ahead of the vouchers, exactly as
@@ -2017,7 +2018,7 @@ export function agingBuckets(
     }
   }
   for (const p of payments) {
-    if (p.party_id !== partyId || p.party_type !== partyType) continue;
+    if (p.party_id !== partyId || paymentSideOf(p) !== partyType) continue;
     // A voucher in the opposite direction (a refund, or the old app's negative amount) is a new
     // debt dated the day it happened; a normal one is credit that settles the oldest debt first.
     // The database's party_aging splits on the same sign.

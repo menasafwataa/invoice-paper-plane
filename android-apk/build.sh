@@ -228,6 +228,10 @@ MONEY_TESTS=(
   src/lib/keyboard-inset.test.ts
   # استرجاع الأصناف بس (٢٩ ديسمبر ٢٠٢٦، ٤٤٠): ضمّ بالمعرّف، الموجود يكسب، مفيش حذف.
   src/lib/products-restore.test.ts
+  # المدفوع مع الفاتورة في الكشف (٢٩ ديسمبر ٢٠٢٦، ٤٤١): سند بـparty_type=null بيتحسب زي الرصيد.
+  src/lib/statement-paid-with-invoice.test.ts
+  # استرجاع الأصناف التلقائي (٢٩ ديسمبر ٢٠٢٦، ٤٤١): أصناف بس، نسخة أمان، وسطر بيقول اللي حصل.
+  src/lib/products-auto-restore.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="
