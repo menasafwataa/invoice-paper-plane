@@ -36,6 +36,11 @@ export function receivablesReport(input: {
   customers: readonly Party[];
   invoices: readonly Invoice[];
   payments: readonly Payment[];
+  /**
+   * الحسابات الداخلية بمعرّفاتها (`internal-accounts.ts`). لما تتبعت، التصنيف بيمشي **بالمعرّف بس**
+   * ومافيش تخمين بالاسم. من غيرها السلوك القديم زي ما هو (توافق للخلف).
+   */
+  internalIds?: ReadonlySet<string> | null;
 }): ReceivablesReport {
   const parties = [...input.customers];
   const map = deviceBalancesFor(parties, [...input.invoices], [...input.payments]);
@@ -66,8 +71,10 @@ export function receivablesReport(input: {
     });
   }
 
-  const owing = rows.filter((r) => r.balance > 0.004 && !isInternalAccount(r.name)).sort((a, b) => b.balance - a.balance);
-  const internal = rows.filter((r) => isInternalAccount(r.name)).sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
+  const ids = input.internalIds ?? null;
+  const internalOf = (r: ReceivableRow) => (ids ? ids.has(r.id) : isInternalAccount(r.name));
+  const owing = rows.filter((r) => r.balance > 0.004 && !internalOf(r)).sort((a, b) => b.balance - a.balance);
+  const internal = rows.filter((r) => internalOf(r)).sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
   const total = owing.reduce((n, r) => n + r.balance, 0);
   return { owing, internal, total: Math.round(total * 100) / 100, count: owing.length };
 }

@@ -6,6 +6,7 @@ import { Money } from "@/components/app/Money";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { receivablesReport } from "@/lib/receivables";
+import { internalIdsFor } from "@/lib/internal-accounts";
 import { downloadXlsx } from "@/lib/xlsx";
 import { cairoDay } from "@/lib/cairo-time";
 import { formatDate } from "@/lib/format";
@@ -45,6 +46,8 @@ function Receivables() {
         customers: (customers.data ?? []) as Party[],
         invoices: (invoices.data ?? []) as Invoice[],
         payments: (payments.data ?? []) as Payment[],
+        // التصنيف اللي المستخدم علّمه بنفسه على الجهاز، مش تخمين من الاسم.
+        internalIds: internalIdsFor(),
       }),
     [customers.data, invoices.data, payments.data],
   );
