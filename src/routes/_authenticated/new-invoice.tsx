@@ -4798,8 +4798,25 @@ function NewInvoice() {
    * قدام فاتورة مش عارف يحفظها. الغلاف ده شبكة أمان: `saving` بيرجع false في **كل** الحالات — رفض،
    * خطأ، أو خروج مبكر.
    */
-  const save = () =>
-    timed("save", "حفظ كامل", () => saveInner().finally(() => setSaving(false)), 0);
+  /**
+   * **«جاري الحفظ...» ما تفضلش للأبد** (٢٩ ديسمبر ٢٠٢٦، مينا واقف على فاتورة مدفوعة ١٨٠٠ من ٦٢٠).
+   *
+   * `saving` بيترجع false لما `saveInner()` تخلص — ولو خطوة جواها ما رجعتش أبدًا (كتابة على القرص
+   * اتعلّقت، قراءة طرف ما ردّتش، أو حوار مستني رد ما جاش)، الزرار يفضل مقفول ومفيش رسالة. الغلاف
+   * ده **سقف** على الزرار مش على الحفظ: بعد ١٥ ثانية الزرار يرجع شغال ورسالة تقول الحقيقة — والحفظ
+   * الأصلي بيكمّل في الخلفية زي ما هو، فمفيش حفظ بيتلغى.
+   */
+  const save = () => {
+    const run = timed("save", "حفظ كامل", () => saveInner().finally(() => setSaving(false)), 0);
+    const watchdog = setTimeout(() => {
+      setSaving(false);
+      toast.error(
+        t("الحفظ واخد وقت أطول من المعتاد — راجع قايمة الفواتير قبل ما تحفظ تاني، عشان ما تتسجلش مرتين."),
+      );
+    }, 15_000);
+    void run.finally(() => clearTimeout(watchdog));
+    return run;
+  };
 
   /** «حفظ» in the question: save, and only then leave. A save that fails keeps him here. */
   const leaveSaving = async () => {
