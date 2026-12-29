@@ -53,7 +53,6 @@ import { useReadAll } from "@/lib/read-all";
 import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
-import { useKeyboardInset } from "@/lib/keyboard-inset";
 import { logBoundaryError } from "@/lib/boundary-log";
 import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyInvoiceStockToDeviceAsync, applyPurchaseCostToDevice, ensureInvoiceDocument, clearMissingDeviceCopy, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
@@ -1820,11 +1819,6 @@ function NewInvoice() {
   );
 
   const ps = productSearch.trim().toLowerCase();
-  /**
-   * **قد إيه من آخر الشاشة الكيبورد مغطّيه** (٢٩ ديسمبر ٢٠٢٦، ٤٣٨): الشيت العائم مكانه `bottom-0`،
-   * وعلى أندرويد ١٥ الكيبورد بيغطي آخر الشاشة من غير ما يصغّر النافذة — فالعنصر موجود ومحدش شايفه.
-   */
-  const kbInset = useKeyboardInset();
   // Two rows with the same name read as one item to him. The list keeps both - each has its own
   // stock and cost - and marks them so the duplicate is seen and merged, not silently picked.
   const duplicatedNames = useMemo(() => duplicateNameKeys(products), [products]);
@@ -5272,19 +5266,18 @@ function NewInvoice() {
             />
             {showParties && matched.length > 0 && (
               /**
-               * **قايمة العملاء نفس شيت الأصناف** (٢٩ ديسمبر ٢٠٢٦، ٤٣٩): كانت `absolute top-full` جوّه
-               * خانة الاسم، فبتفتح فوق خانة الصنف والكمية والسعر وتغطّيهم (لقطة مينا). بقت شيت ثابت
-               * من تحت، بنفس `useKeyboardInset` بتاع الأصناف — فوق الكيبورد، ومش فوق أي خانة.
+               * **القايمة ملاصقة للخانة، في مسار الصفحة** (٢٩ ديسمبر ٢٠٢٦، ٤٤٤ — لقطة مينا: كتب «وج»
+               * فالقايمة طلعت آخر الشاشة). الشيت الثابت من تحت (`fixed bottom-0`) كان بيبعدها عن
+               * خانتها. دلوقتي القايمة **تحت الخانة على طول**، ومالهاش `position` خالص: بتدفع باقي
+               * الفورم لتحت (فمش بتغطي الكمية ولا السعر)، ومستحيل تتخبى ورا الكيبورد لأنها جزء من
+               * الصفحة والكيبورد بيزحزح الصفحة نفسها.
                */
-              <div
-                className="fixed inset-x-0 z-[60] max-h-[55vh] overflow-auto rounded-t-2xl border-t border-border bg-popover shadow-[0_-8px_30px_-12px_rgba(0,0,0,0.35)]"
-                style={{ bottom: kbInset }}
-              >
+              <div className="relative z-40 mb-2 overflow-hidden rounded-xl border border-border bg-popover shadow-card">
                 <p className="border-b border-border px-3 py-1 text-[10px] font-semibold text-muted-foreground tabular-nums">
                   {matched.length} {isPurchase ? t("مورد مطابق") : t("عميل مطابق")}
                 </p>
-              <ul>
-                {matched.slice(0, 8).map((p) => (
+              <ul className="max-h-[45vh] overflow-auto">
+                {matched.slice(0, 20).map((p) => (
                   <li key={p.id}>
                     <button
                       type="button"
@@ -5677,10 +5670,7 @@ function NewInvoice() {
              * `fixed` على طول الشاشة من تحت: مالهاش علاقة بأي حاوية، ولا بـ`overflow` ولا بـ`z-index`
              * ولا بحركة الصفحة. الكيبورد بيفضل مفتوح فوقيها، والشيت بياخد نص الشاشة تحت.
              */
-            <div
-              className="fixed inset-x-0 z-[60] max-h-[55vh] overflow-auto rounded-t-2xl border-t border-border bg-popover shadow-[0_-8px_30px_-12px_rgba(0,0,0,0.35)]"
-              style={{ bottom: kbInset }}
-            >
+            <div className="relative z-40 overflow-hidden rounded-xl border border-border bg-popover shadow-card">
               {/** عدد الأصناف اللي على الجهاز — سطر واحد بيقول في ثانية إذا المشكلة في التنزيل ولا في البحث. */}
               <p className="border-b border-border px-3 py-1 text-[10px] font-semibold text-muted-foreground tabular-nums">
                 {products.length} {t("صنف في الجهاز")}
@@ -5716,7 +5706,7 @@ function NewInvoice() {
               )}
             <ul
               ref={suggestionListRef}
-              className="pb-2"
+              className="max-h-[45vh] overflow-auto pb-2"
             >
               {deferredMatches.map((p) => (
                 <li key={p.id}>
