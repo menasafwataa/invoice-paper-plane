@@ -1086,7 +1086,32 @@ export function refreshAfterInvoiceChange(qc: QueryClient): void {
  * what keeps the screens, and the copy written on the device, on one number.
  */
 export function refreshBalancesNow(qc: QueryClient): void {
-  for (const key of ["party_balances", "party_aging", "home_summary", "doc_counts"] as const) {
+  /**
+   * **اللي بيتقرا من نسخة السيرفر** — دول بس اللي بيتعلّموا «حيّ» بعد القراءة (`markListLive`).
+   */
+  const serverCopy = ["party_balances", "party_aging", "home_summary", "doc_counts"] as const;
+  /**
+   * **واللي بيتحسب على الجهاز** (٢٩ ديسمبر ٢٠٢٦، عيب «القايمة ٧١٠ والكشف ١٫٥٠٠»):
+   *
+   * `local_db_balances` كان ناقص من إعادة القراءة دي، والفهرس نفسه بيتحدّث مع كل كتابة — فالقايمة
+   * كانت بتقرا خريطة قبل الحفظ (`staleTime` ٣٠ ثانية) والكشف (اللي بيحسب من المستندات) يقول رقم
+   * تاني. القياس: خريطة ١٫٠٠٠ ← ٦٠٠ في نفس الجلسة بعد سند.
+   *
+   * ونفس الفتحة كانت في التلاتة اللي بعدها: كلهم بيتحسبوا من المستندات/القاعدة وما كانوش بيتقرّوا
+   * تاني بعد الحفظ:
+   * - `local_db_party_last_at`: ترتيب «الأحدث» في قايمة الأطراف.
+   * - `local_db_sales`: بيع اليوم/الشهر من القاعدة.
+   * - `local_db_recent`: آخر الفواتير في الرئيسية.
+   * - `statement`: كشف الحساب.
+   */
+  const computed = [
+    "local_db_balances",
+    "local_db_party_last_at",
+    "local_db_sales",
+    "local_db_recent",
+    "statement",
+  ] as const;
+  for (const key of [...serverCopy, ...computed] as const) {
     // refetchQueries, not invalidateQueries: invalidation only re-runs a query a screen is showing,
     // and a list that is not on screen kept the figure from before the sale or the voucher.
     void qc
@@ -1094,7 +1119,9 @@ export function refreshBalancesNow(qc: QueryClient): void {
       // The read landed: the figures on the screens are the server's again, so the strip that says
       // they are from a saved copy comes down. A read that failed is marked by withOfflineFallback
       // itself (it serves the device copy and says so), which is the honest state.
-      .then(() => markListLive(key))
+      .then(() => {
+        if ((serverCopy as readonly string[]).includes(key)) markListLive(key as never);
+      })
       .catch(() => undefined);
   }
 }

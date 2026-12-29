@@ -94,6 +94,29 @@ describe("refreshBalancesNow", () => {
     expect(qc.getQueryState(["payments"])?.isInvalidated).toBe(true);
   });
 
+  /**
+   * **فهرس أرصدة القاعدة بيتقرا تاني معاهم** (٢٩ ديسمبر ٢٠٢٦، قياس مينا: القايمة ٧١٠ والكشف ١٫٥٠٠).
+   *
+   * الفهرس نفسه بيتحدّث مع كل كتابة — اللي ما كانش بيتحدّث هو الكاش اللي قدامه: `local_db_balances`
+   * بـ`staleTime` ٣٠ ثانية وما كانش في قايمة إعادة القراءة، فالقايمة تفضل على رقم قبل الحفظ.
+   */
+  it("إعادة قراءة الأرصدة بتشمل فهرس القاعدة، مش أرصدة السيرفر بس", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
+    let dbReads = 0;
+    qc.setQueryDefaults(["local_db_balances"], {
+      queryFn: async () => {
+        dbReads += 1;
+        return new Map([["customer:c1", 600]]);
+      },
+    });
+    // الخريطة اللي اتقرت قبل الحفظ: ١٠٠٠
+    qc.setQueryData(["local_db_balances"], new Map([["customer:c1", 1000]]));
+    refreshBalancesNow(qc);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(dbReads).toBe(1);
+    expect(qc.getQueryData(["local_db_balances"])).toEqual(new Map([["customer:c1", 600]]));
+  });
+
   it("re-reads the balances with no screen showing them (invalidate alone does not)", async () => {
     const a = setup();
     void a.qc.invalidateQueries({ queryKey: ["party_balances"] });
