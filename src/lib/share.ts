@@ -476,13 +476,21 @@ export function accountLines(
      * `stored.remaining`، وهو نفس مشكلة «الإجمالي»: رقم مخزّن ممكن يخالف السطور اللي فوقه. الرقم
      * المخزّن ما بيتغيّرش؛ الورق بيطبع العملية الحسابية اللي شايفها قدامه.
      */
+    /**
+     * **الورق يقرا نفس «الباقي» اللي الشاشة بتقراه** (٢٩ ديسمبر ٢٠٢٦): `bal.remaining` بقى بياخد
+     * نصيب السندات غير المربوطة (التوزيع على الأقدم أولاً)، والحساب القديم هنا (الإجمالي − المدفوع)
+     * ما كانش بيعرف عن السندات المربوطة أصلًا — فورقة فاتورة مدفوعة بسند كانت تطبع «باقي = الإجمالي»
+     * والشاشة تقول مدفوعة. الرقم المخزّن ما بيتغيّرش؛ اللي بيتغيّر إن الورق يقرا من نفس المصدر.
+     */
     const remainingShown = isReturn
       ? 0
-      : grand !== null && paidShown !== null
-        ? round2(grand - paidShown)
-        : stored
-          ? stored.remaining
-          : remainingOf(invoice);
+      : bal
+        ? round2(bal.remaining)
+        : grand !== null && paidShown !== null
+          ? round2(grand - paidShown)
+          : stored
+            ? stored.remaining
+            : remainingOf(invoice);
     const current = stored ? stored.current : bal?.current;
     out.push({ label: t("الباقي من الفاتورة"), value: money(remainingShown) });
     /**
