@@ -3102,6 +3102,8 @@ function NewInvoice() {
     return () => clearTimeout(timer);
   }, [saving]);
 
+  /** الحفظ أعاد نفسه مرة واحدة بعد بوابة الكتابات المعلّقة (منع التكرار اللانهائي). */
+  const saveResumed = useRef(false);
   const saveInner = async () => {
     stockTrace("save:enter", { editing: !!editing });
     // **`save:enter` قبل أي شرط** (٢٥ ديسمبر ٢٠٢٦): التتبع كان بيتسجل بعد الحفظ بس، فمش عارفين
@@ -3128,6 +3130,23 @@ function NewInvoice() {
      */
     if (saveGate.current.pending) {
       await saveGate.current.open();
+      /**
+       * **ما نرجعش في السكوت** (٢٩ ديسمبر ٢٠٢٦، المراجع: فاتورة نقدي بصنف واحد وخصم، دوس حفظ،
+       * مفيش فاتورة ومفيش أي رسالة). السطر ده كان `return` بعد ما يستنى الكتابة المعلّقة: الحفظ
+       * ما بيكملش، والمستخدم ما يشوفش حاجة — يفتكر إنه اتحفظ.
+       *
+       * دلوقتي: بعد ما الكتابة تخلص، الحفظ بيعيد نفسه مرة واحدة من رندر جديد (وده كان المقصود
+       * من البوابة أصلًا). لو لسه معلّق بعد المحاولة، بتطلع رسالة واضحة بدل السكوت.
+       */
+      if (!saveResumed.current) {
+        saveResumed.current = true;
+        try {
+          return await saveInner();
+        } finally {
+          saveResumed.current = false;
+        }
+      }
+      toast.error(t("فيه كتابة لسه بتخلص — دوس حفظ تاني"));
       stockTrace("save:return", { line: 2970 });
       return;
     }
