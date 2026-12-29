@@ -15,6 +15,7 @@
  * والدور بيتقرا من الجهاز من غير أي انتظار شبكة: أي انتظار هنا معناه قايمة واقفة على السبينر.
  */
 import { storedUserId } from "./auth-session";
+import { isLocalOnly } from "./local-only";
 
 const ROLE_KEY = (userId: string) => `role-v1:${userId}`;
 
@@ -100,9 +101,19 @@ export function computeRepScope(role: string | null, userId: string | null): Rep
   return { filtering: true, userId };
 }
 
-/** نطاق الشاشة من الجهاز، من غير أي قراءة شبكة. */
+/**
+ * **الشركة ذات المستخدم الواحد: مفيش نطاق مندوب أصلًا** (٢٩ ديسمبر ٢٠٢٦، مينا: «ناقص» على كل الأرصدة).
+ *
+ * `computeRepScope` بيمنع افتراضيًا لما الدور مش معروف، وده صح لما فيه مندوبين. لكن في الوضع المحلي
+ * الشركة كلها **مستخدم واحد** — مفيش «شغل حد تاني» يتخبى. والنتيجة اللي شفناها: ٩ سندات قبض
+ * (٥٨٬٤٢٠٫١٥) على الجهاز ومش داخلة في أي رصيد، وكل صف بلا `created_by` (المستورد والقديم) مختفي
+ * من الأرصدة والقوايم. الفلتر مش بيحمي حد هنا، هو بس بيمسح مستندات المستخدم نفسه.
+ *
+ * في وضع السيرفر (أكتر من عضو) كل حاجة زي ما هي: المنع الافتراضي بيفضل.
+ */
 export function currentRepScope(): RepScope {
   const userId = storedUserId();
+  if (isLocalOnly()) return { filtering: false, userId };
   return computeRepScope(roleOnDevice(userId), userId);
 }
 

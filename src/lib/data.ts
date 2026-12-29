@@ -238,6 +238,8 @@ async function fetchAllRows<T>(
  */
 async function repScopeNow() {
   const userId = storedUserId();
+  // نفس قاعدة `currentRepScope`: الشركة ذات المستخدم الواحد مالهاش نطاق مندوب.
+  if (isLocalOnly()) return { filtering: false, userId };
   let role = roleOnDevice(userId);
   if (!role && userId) {
     const team = await readOfflineEntry<{ me?: { role?: string | null } | null }>("team", userId).catch(() => undefined);
