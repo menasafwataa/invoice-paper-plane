@@ -1472,7 +1472,7 @@ function BackupPageBody() {
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="font-bold">{t("درايف")}</p>
-              <p className="truncate text-xs text-muted-foreground" dir={driveOn ? "ltr" : "rtl"}>
+              <p className={`text-xs text-muted-foreground${driveOn ? " truncate" : ""}`} dir={driveOn ? "ltr" : "rtl"}>
                 {driveOn ? drive?.email : t("اربط حساب جوجل مرة واحدة، وارفع نسخة بإيدك وقت ما تحب")}
               </p>
             </div>

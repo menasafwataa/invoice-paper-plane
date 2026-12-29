@@ -38,6 +38,15 @@ function isCashMethod(method: string | null | undefined): boolean {
 /** المدفوع كاش على فاتورة: من تقسيم الطرق لو موجود، وإلا المبلغ كله لو الطريقة نقدي. */
 function cashPaid(paid: number, parts: Array<{ method?: string | null; amount?: number }> | null | undefined): number {
   if (!parts || parts.length === 0) return paid;
+  /**
+   * **أجزاء مش مطابقة للمدفوع مش تقسيم** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦).
+   *
+   * المستندات القديمة اللي اتسجلت بأجزاء ١٠٠٠ ومدفوع ٧٠٠: الحساب من الأجزاء كان بيطالب المندوب
+   * بـ١٠٠٠ كاش بدل ٧٠٠. القاعدة: مجموع الأجزاء لازم يساوي `paid_amount` — غير كده المبلغ الصح هو
+   * `paid_amount`، والتقسيم ما بيتقراش. **قراءة بس: مفيش رقم محفوظ بيتغيّر.**
+   */
+  const partsSum = Math.round(parts.reduce((s, p) => s + (Number(p.amount) || 0), 0) * 100) / 100;
+  if (Math.abs(partsSum - Math.round((Number(paid) || 0) * 100) / 100) > 0.004) return paid;
   let cash = 0;
   for (const p of parts) if (isCashMethod(p.method)) cash += Number(p.amount) || 0;
   return Math.round(cash * 100) / 100;

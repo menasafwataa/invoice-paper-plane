@@ -520,8 +520,15 @@ export function statementRows(
       );
       const paid = linkedPaid !== 0 ? 0 : round2(paidOnInvoice(inv));
       if (paid !== 0) {
-        const parts = inv.paid_parts?.length
-          ? { parts: inv.paid_parts.map((part) => ({ method: part.method ?? null, amount: Number(part.amount) || 0, reference: part.reference ?? null })) }
+        /**
+         * **التقسيم ما يتطبعش وهو مش مطابق للمدفوع** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦): المستند القديم
+         * اللي اتسجل بأجزاء ١٠٠٠ ومدفوع ٧٠٠ كان الكشف بيطبع تفصيل طرق بيجمع ١٠٠٠ تحت سطر ٧٠٠.
+         * التقسيم بيتعرض بس لما يجمّع نفس المبلغ؛ غير كده السطر بيتطبع من غير تفصيل.
+         */
+        const partsSum = Math.round((inv.paid_parts ?? []).reduce((s, part) => s + (Number(part.amount) || 0), 0) * 100) / 100;
+        const partsOk = !!inv.paid_parts?.length && Math.abs(partsSum - round2(paid)) <= 0.004;
+        const parts = partsOk
+          ? { parts: inv.paid_parts!.map((part) => ({ method: part.method ?? null, amount: Number(part.amount) || 0, reference: part.reference ?? null })) }
           : {};
         rows.push({
           date: inv.created_at,

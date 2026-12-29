@@ -1689,6 +1689,39 @@ function NewInvoice() {
    * on the spot — a part that silently changes nothing is the kind of quiet wrongness he cannot see.
    */
   const partsDiff = paidSplit.length ? paidPartsGap(paidSplit, Number(paidToSave) || 0) : 0;
+  /**
+   * **أجزاء مش مطابقة للمدفوع = مفيش حفظ** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦).
+   *
+   * التقسيم بيوصف المدفوع، فمستحيل يجمّع رقم تاني. كان بيتسجل زي ما هو: تقرير تسوية المندوب
+   * (`rep-settlement` ← `cashPaid`) بيحسب «الكاش في إيد المندوب» من الأجزاء، فمندوب مدفوعه ٧٠٠
+   * وأجزاؤه ١٠٠٠ كان بيتطالب بـ١٠٠٠. الحفظ بقى مقفول والرسالة تقول الرقمين والفرق، واللي بيعدّل
+   * بيدخل على «دفع» ويظبطه في ثانية.
+   */
+  const partsMismatch = Math.abs(partsDiff) > 0.004;
+  /**
+   * **الأجزاء تتبع المدفوع، والمدفوع يتبع الأجزاء** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦).
+   *
+   * في المسار العادي الأجزاء هي اللي بتحكم المدفوع (`paidFromInput` بياخد `partsTotal`)، والخانة
+   * بتتقفل. بس المدفوع بيتغيّر لوحده في حالتين: تعديل بند في فاتورة نقدي (القاعدة: النقدي مدفوع
+   * بالكامل ⇒ المدفوع = الإجمالي الجديد) والفاتورة اللي رجعت من الطابور. ساعتها الفرق بيتحمّل على
+   * **آخر جزء** (آخر طريقة دفع هي اللي بتكمّل)، والفرق السالب بيتقصّ عند صفر — لو ما كفاش، الحفظ
+   * بيفضل مقفول والرسالة بتقول الفرق.
+   */
+  useEffect(() => {
+    if (!paidSplit.length) return;
+    const gap = paidPartsGap(paidSplit, Number(paidToSave) || 0);
+    if (Math.abs(gap) <= 0.004) return;
+    setPaidSplit((cur) => {
+      if (!cur.length) return cur;
+      const sum = cur.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+      const diff = round2((Number(paidToSave) || 0) - sum);
+      const last = cur.length - 1;
+      return cur.map((p, i) =>
+        i === last ? { ...p, amount: round2(Math.max((Number(p.amount) || 0) + diff, 0)) } : p,
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paidToSave]);
   // An edit's balance already holds the invoice as it is stored, so the old effect comes out and the
   // new one goes in; a new invoice only adds its own.
   // نفس الدالة في الحالتين: فاتورة جديدة = حالة مخزّنة صفرية. المعادلة المكتوبة هنا كانت نسخة
@@ -6221,7 +6254,7 @@ function NewInvoice() {
                  * والبانر فوقه بيقول «الحفظ مقفول» — تناقض بيلخبط المستخدم. القاعدة: اللي مقفول
                  * في الكود يبان مقفول على الشاشة.
                  */}
-                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || editIncomplete}>
+                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || editIncomplete || partsMismatch}>
                   {saving ? t("جارٍ الحفظ...") : t("حفظ التعديلات")}
                 </Button>
                 {canPay && (
@@ -6261,7 +6294,7 @@ function NewInvoice() {
                   </span>
                 </label>
                 <div className="flex gap-2">
-                  <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+                  <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || partsMismatch}>
                     {saving ? t("جارٍ الحفظ...") : justSaved ? t("تم الحفظ") : t("حفظ")}
                   </Button>
                   {canPay && (
@@ -6285,7 +6318,7 @@ function NewInvoice() {
                 <Wallet className="size-5" /> {isReturnType ? t("ردّ كاش") : t("دفع")}
               </Button>
             ) : (
-              <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
+              <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || partsMismatch}>
                 {saving
                   ? t("جارٍ الحفظ...")
                   : t("حفظ عرض السعر — {v0}", { v0: moneyWithCurrency(total, settings) })}
@@ -6862,15 +6895,18 @@ function NewInvoice() {
                     v1: moneyWithCurrency(Number(paidToSave) || 0, settings),
                   })}
                 </p>
-                {Math.abs(partsDiff) > 0.004 && (
+                {partsMismatch && (
+                  /**
+                   * **الرسالة بالرقمين والفرق** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦): «الأجزاء ١٠٠٠
+                   * والمدفوع ٧٠٠ — الفرق ٣٠٠». رقم واحد واضح يتظبط في ثانية، بدل «أكبر/أقل من».
+                   * والحفظ مقفول لحد ما يتظبط (`partsMismatch`).
+                   */
                   <p className="text-xs font-semibold text-destructive-deep">
-                    {partsDiff > 0
-                      ? t("الأجزاء أكبر من المدفوع بـ {v0} — قلّل الأجزاء أو زوّد المدفوع قبل الحفظ", {
-                          v0: moneyWithCurrency(partsDiff, settings),
-                        })
-                      : t("الأجزاء أقل من المدفوع بـ {v0} — كمّل الأجزاء أو قلّل المدفوع قبل الحفظ", {
-                          v0: moneyWithCurrency(Math.abs(partsDiff), settings),
-                        })}
+                    {t("الأجزاء {v0} والمدفوع {v1} — الفرق {v2}. ظبّطهم قبل الحفظ.", {
+                      v0: moneyWithCurrency(splitTotal, settings),
+                      v1: moneyWithCurrency(Number(paidToSave) || 0, settings),
+                      v2: moneyWithCurrency(Math.abs(partsDiff), settings),
+                    })}
                   </p>
                 )}
               </div>
@@ -7128,7 +7164,7 @@ function NewInvoice() {
               </div>
             )}
             <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-background pt-2">
-              <Button className="gbtn h-11" onClick={save} disabled={saving || !!saveBlockerHere}>
+              <Button className="gbtn h-11" onClick={save} disabled={saving || !!saveBlockerHere || partsMismatch}>
                 {saving ? t("جارٍ الحفظ...") : justSaved ? t("تم الحفظ") : t("حفظ")}
               </Button>
               <Button
