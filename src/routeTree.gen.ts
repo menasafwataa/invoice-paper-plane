@@ -20,7 +20,6 @@ import { Route as AuthenticatedActivationRequestsRouteImport } from './routes/_a
 import { Route as AuthenticatedActivityRouteImport } from './routes/_authenticated/activity'
 import { Route as AuthenticatedBackupRouteImport } from './routes/_authenticated/backup'
 import { Route as AuthenticatedBalanceAuditRouteImport } from './routes/_authenticated/balance-audit'
-import { Route as AuthenticatedReceivablesRouteImport } from './routes/_authenticated/receivables'
 import { Route as AuthenticatedChequesRouteImport } from './routes/_authenticated/cheques'
 import { Route as AuthenticatedCollectionsRouteImport } from './routes/_authenticated/collections'
 import { Route as AuthenticatedCompaniesRouteImport } from './routes/_authenticated/companies'
@@ -48,6 +47,7 @@ import { Route as AuthenticatedProfitRankRouteImport } from './routes/_authentic
 import { Route as AuthenticatedProfitsRouteImport } from './routes/_authenticated/profits'
 import { Route as AuthenticatedPromotionsRouteImport } from './routes/_authenticated/promotions'
 import { Route as AuthenticatedQuotationsRouteImport } from './routes/_authenticated/quotations'
+import { Route as AuthenticatedReceivablesRouteImport } from './routes/_authenticated/receivables'
 import { Route as AuthenticatedRemindersRouteImport } from './routes/_authenticated/reminders'
 import { Route as AuthenticatedReportsRouteImport } from './routes/_authenticated/reports'
 import { Route as AuthenticatedSettingsRouteImport } from './routes/_authenticated/settings'
@@ -114,11 +114,6 @@ const AuthenticatedBalanceAuditRoute =
     path: '/balance-audit',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
-const AuthenticatedReceivablesRoute = AuthenticatedReceivablesRouteImport.update({
-  id: '/receivables',
-  path: '/receivables',
-  getParentRoute: () => AuthenticatedRouteRoute,
-} as any)
 const AuthenticatedChequesRoute = AuthenticatedChequesRouteImport.update({
   id: '/cheques',
   path: '/cheques',
@@ -262,6 +257,12 @@ const AuthenticatedQuotationsRoute = AuthenticatedQuotationsRouteImport.update({
   path: '/quotations',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedReceivablesRoute =
+  AuthenticatedReceivablesRouteImport.update({
+    id: '/receivables',
+    path: '/receivables',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedRemindersRoute = AuthenticatedRemindersRouteImport.update({
   id: '/reminders',
   path: '/reminders',
@@ -320,7 +321,6 @@ export interface FileRoutesByFullPath {
   '/activity': typeof AuthenticatedActivityRoute
   '/backup': typeof AuthenticatedBackupRoute
   '/balance-audit': typeof AuthenticatedBalanceAuditRoute
-  '/receivables': typeof AuthenticatedReceivablesRoute
   '/cheques': typeof AuthenticatedChequesRoute
   '/collections': typeof AuthenticatedCollectionsRoute
   '/companies': typeof AuthenticatedCompaniesRoute
@@ -348,6 +348,7 @@ export interface FileRoutesByFullPath {
   '/profits': typeof AuthenticatedProfitsRoute
   '/promotions': typeof AuthenticatedPromotionsRoute
   '/quotations': typeof AuthenticatedQuotationsRoute
+  '/receivables': typeof AuthenticatedReceivablesRoute
   '/reminders': typeof AuthenticatedRemindersRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -368,7 +369,6 @@ export interface FileRoutesByTo {
   '/activity': typeof AuthenticatedActivityRoute
   '/backup': typeof AuthenticatedBackupRoute
   '/balance-audit': typeof AuthenticatedBalanceAuditRoute
-  '/receivables': typeof AuthenticatedReceivablesRoute
   '/cheques': typeof AuthenticatedChequesRoute
   '/collections': typeof AuthenticatedCollectionsRoute
   '/companies': typeof AuthenticatedCompaniesRoute
@@ -396,6 +396,7 @@ export interface FileRoutesByTo {
   '/profits': typeof AuthenticatedProfitsRoute
   '/promotions': typeof AuthenticatedPromotionsRoute
   '/quotations': typeof AuthenticatedQuotationsRoute
+  '/receivables': typeof AuthenticatedReceivablesRoute
   '/reminders': typeof AuthenticatedRemindersRoute
   '/reports': typeof AuthenticatedReportsRoute
   '/settings': typeof AuthenticatedSettingsRoute
@@ -419,7 +420,6 @@ export interface FileRoutesById {
   '/_authenticated/activity': typeof AuthenticatedActivityRoute
   '/_authenticated/backup': typeof AuthenticatedBackupRoute
   '/_authenticated/balance-audit': typeof AuthenticatedBalanceAuditRoute
-  '/_authenticated/receivables': typeof AuthenticatedReceivablesRoute
   '/_authenticated/cheques': typeof AuthenticatedChequesRoute
   '/_authenticated/collections': typeof AuthenticatedCollectionsRoute
   '/_authenticated/companies': typeof AuthenticatedCompaniesRoute
@@ -447,6 +447,7 @@ export interface FileRoutesById {
   '/_authenticated/profits': typeof AuthenticatedProfitsRoute
   '/_authenticated/promotions': typeof AuthenticatedPromotionsRoute
   '/_authenticated/quotations': typeof AuthenticatedQuotationsRoute
+  '/_authenticated/receivables': typeof AuthenticatedReceivablesRoute
   '/_authenticated/reminders': typeof AuthenticatedRemindersRoute
   '/_authenticated/reports': typeof AuthenticatedReportsRoute
   '/_authenticated/settings': typeof AuthenticatedSettingsRoute
@@ -498,8 +499,8 @@ export interface FileRouteTypes {
     | '/profits'
     | '/promotions'
     | '/quotations'
-    | '/reminders'
     | '/receivables'
+    | '/reminders'
     | '/reports'
     | '/settings'
     | '/uncosted'
@@ -546,8 +547,8 @@ export interface FileRouteTypes {
     | '/profits'
     | '/promotions'
     | '/quotations'
-    | '/reminders'
     | '/receivables'
+    | '/reminders'
     | '/reports'
     | '/settings'
     | '/uncosted'
@@ -596,6 +597,7 @@ export interface FileRouteTypes {
     | '/_authenticated/profits'
     | '/_authenticated/promotions'
     | '/_authenticated/quotations'
+    | '/_authenticated/receivables'
     | '/_authenticated/reminders'
     | '/_authenticated/reports'
     | '/_authenticated/settings'
@@ -693,13 +695,6 @@ declare module '@tanstack/react-router' {
       path: '/balance-audit'
       fullPath: '/balance-audit'
       preLoaderRoute: typeof AuthenticatedBalanceAuditRouteImport
-      parentRoute: typeof AuthenticatedRouteRoute
-    }
-    '/_authenticated/receivables': {
-      id: '/_authenticated/receivables'
-      path: '/receivables'
-      fullPath: '/receivables'
-      preLoaderRoute: typeof AuthenticatedReceivablesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/cheques': {
@@ -891,6 +886,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedQuotationsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/receivables': {
+      id: '/_authenticated/receivables'
+      path: '/receivables'
+      fullPath: '/receivables'
+      preLoaderRoute: typeof AuthenticatedReceivablesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/reminders': {
       id: '/_authenticated/reminders'
       path: '/reminders'
@@ -964,7 +966,6 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedActivityRoute: typeof AuthenticatedActivityRoute
   AuthenticatedBackupRoute: typeof AuthenticatedBackupRoute
   AuthenticatedBalanceAuditRoute: typeof AuthenticatedBalanceAuditRoute
-  AuthenticatedReceivablesRoute: typeof AuthenticatedReceivablesRoute
   AuthenticatedChequesRoute: typeof AuthenticatedChequesRoute
   AuthenticatedCollectionsRoute: typeof AuthenticatedCollectionsRoute
   AuthenticatedCompaniesRoute: typeof AuthenticatedCompaniesRoute
@@ -992,6 +993,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedProfitsRoute: typeof AuthenticatedProfitsRoute
   AuthenticatedPromotionsRoute: typeof AuthenticatedPromotionsRoute
   AuthenticatedQuotationsRoute: typeof AuthenticatedQuotationsRoute
+  AuthenticatedReceivablesRoute: typeof AuthenticatedReceivablesRoute
   AuthenticatedRemindersRoute: typeof AuthenticatedRemindersRoute
   AuthenticatedReportsRoute: typeof AuthenticatedReportsRoute
   AuthenticatedSettingsRoute: typeof AuthenticatedSettingsRoute
@@ -1010,7 +1012,6 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedActivityRoute: AuthenticatedActivityRoute,
   AuthenticatedBackupRoute: AuthenticatedBackupRoute,
   AuthenticatedBalanceAuditRoute: AuthenticatedBalanceAuditRoute,
-  AuthenticatedReceivablesRoute: AuthenticatedReceivablesRoute,
   AuthenticatedChequesRoute: AuthenticatedChequesRoute,
   AuthenticatedCollectionsRoute: AuthenticatedCollectionsRoute,
   AuthenticatedCompaniesRoute: AuthenticatedCompaniesRoute,
@@ -1038,6 +1039,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedProfitsRoute: AuthenticatedProfitsRoute,
   AuthenticatedPromotionsRoute: AuthenticatedPromotionsRoute,
   AuthenticatedQuotationsRoute: AuthenticatedQuotationsRoute,
+  AuthenticatedReceivablesRoute: AuthenticatedReceivablesRoute,
   AuthenticatedRemindersRoute: AuthenticatedRemindersRoute,
   AuthenticatedReportsRoute: AuthenticatedReportsRoute,
   AuthenticatedSettingsRoute: AuthenticatedSettingsRoute,

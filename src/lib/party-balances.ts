@@ -1,7 +1,7 @@
 import { uniqueInvoicesByIdentity, voucherEffect } from "./accounting";
 import { invoiceEffect } from "./pending";
 import type { Invoice, Party, Payment } from "./types";
-import { canonicalPartyMap, partySideOf } from "./balance-keys";
+import { canonicalPartyMap, partySideOf, paymentSideOf } from "./balance-keys";
 import type { PartyBalancesRows } from "./accounting";
 
 
@@ -67,7 +67,7 @@ export function devicePartyBalances(input: {
 
   for (const pay of input.payments) {
     if (!pay.party_id) continue;
-    const side = pay.party_type === "supplier" ? "supplier" : "customer";
+    const side = paymentSideOf(pay);
     add(balanceKey(side, pay.party_id), voucherEffect(pay.party_type, pay.direction, Number(pay.amount) || 0));
   }
 

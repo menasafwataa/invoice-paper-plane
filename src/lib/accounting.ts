@@ -7,6 +7,7 @@ import { serverIdOf } from "./sync-id-map";
 import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
 import { numberTail } from "./invoice-order";
+import { paymentSideOf } from "./balance-keys";
 import { lineTotal } from "./line-total";
 import { isTaxLine } from "./tax";
 import { addDays, cairoDay, cairoInstant, cairoMonth, firstOfMonth, lastOfMonth, weekdayOf } from "./cairo-time";
@@ -502,7 +503,21 @@ export function statementRows(
       if (total !== 0) rows.push({ date: inv.created_at, label, debit: total > 0 ? total : 0, credit: total < 0 ? -total : 0, invoiceId: inv.id });
       // **نفس قاعدة المدفوع** (٢٤ ديسمبر ٢٠٢٦، تدقيق الفلوس): بيع نقدي قديم بـ`paid_amount = 0`
       // كان بيطلع في الكشف دين كامل، والرصيد بيعدّه مدفوع — فختام الكشف يختلف عن رصيد الطرف.
-      const paid = round2(paidOnInvoice(inv));
+      /**
+       * **المدفوع مصدره سند، مش حقل على الفاتورة** (٢٩ ديسمبر ٢٠٢٦، ٤٤١): في نسخة مينا ٢٣ فاتورة
+       * عليها `payment_recorded: true` و**٨ منهم `paid_amount = 0`** — يعني الدفع اتسجل والسند موجود،
+       * والرقم اللي على صف الفاتورة مااتكتبش. الكشف كان بيقرا الحقل فيقول «مدفوع ٠» والسند بعد كده
+       * بيتحسب تاني، أو (لما السند مش في القايمة) الفلوس تختفي خالص.
+       *
+       * القاعدة: لو في سند مربوط بالفاتورة، **السند هو المدفوع** — سطر الفاتورة ما بيضيفش حقل تاني
+       * فوقه (وإلا المبلغ يتحسب مرتين). الحقل بيفضل للمستندات القديمة اللي مالهاش سند.
+       */
+      const linkedPaid = round2(
+        (payments ?? [])
+          .filter((p) => p && p.invoice_id === inv.id)
+          .reduce((sum, p) => sum + (Number(p.amount) || 0), 0),
+      );
+      const paid = linkedPaid !== 0 ? 0 : round2(paidOnInvoice(inv));
       if (paid !== 0) {
         const parts = inv.paid_parts?.length
           ? { parts: inv.paid_parts.map((part) => ({ method: part.method ?? null, amount: Number(part.amount) || 0, reference: part.reference ?? null })) }
@@ -559,7 +574,7 @@ export function statementRows(
     round2(parts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)) === 0;
   const groups = new Map<string, Payment[]>();
   for (const p of payments ?? []) {
-    if (!p || p.party_id !== partyId || p.party_type !== partyType) continue;
+    if (!p || p.party_id !== partyId || paymentSideOf(p) !== partyType) continue;
     if (p.group_id) {
       const list = groups.get(p.group_id);
       if (list) list.push(p);
@@ -1844,7 +1859,7 @@ export function invoiceBalance(
     moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta, number: inv.number ?? null });
   }
   for (const p of payments) {
-    if (p.party_id !== invoice.party_id || p.party_type !== partyType) continue;
+    if (p.party_id !== invoice.party_id || paymentSideOf(p) !== partyType) continue;
     moves.push({ at: new Date(p.created_at).getTime(), id: p.id, isInvoice: false, delta: voucherEffect(p.party_type, p.direction, p.amount) });
   }
   // Stable sort: at the same instant the invoices stay ahead of the vouchers, exactly as
@@ -2017,7 +2032,7 @@ export function agingBuckets(
     }
   }
   for (const p of payments) {
-    if (p.party_id !== partyId || p.party_type !== partyType) continue;
+    if (p.party_id !== partyId || paymentSideOf(p) !== partyType) continue;
     // A voucher in the opposite direction (a refund, or the old app's negative amount) is a new
     // debt dated the day it happened; a normal one is credit that settles the oldest debt first.
     // The database's party_aging splits on the same sign.

@@ -37,6 +37,19 @@ export function partySideOf(party: unknown): "customer" | "supplier" {
 }
 
 /**
+ * **وجه السند** (٢٩ ديسمبر ٢٠٢٦، ٤٤١): نفس القاعدة اللي `devicePartyBalances` بتحسب بيها الرصيد
+ * (`party_type === "supplier" ? supplier : customer`) — والكشف كان بيستخدم **مساواة صارمة**
+ * (`p.party_type !== partyType`)، فسند اتسجل على الجهاز بـ`party_type = null` بيتحسب في الرصيد
+ * وما بيظهرش في الكشف. مقاس على مينا: فاتورة L-CR-16720 (١٬٥٨٥) ومدفوع معاها ١٬٨٦٠٫٠٢ —
+ * شاشة الفاتورة قالت «بعد الفاتورة ٥٠٠» والكشف قال ٢٬٣٦٠٫٠٢، لأن سطر المدفوع ماكانش موجود أصلًا.
+ *
+ * القاعدة: `party_id` بيحدد الطرف، و`party_type` بيحدد الوجه بنفس قاعدة الرصيد — مش بمساواة صارمة.
+ */
+export function paymentSideOf(payment: unknown): "customer" | "supplier" {
+  return (payment as { party_type?: string | null } | null | undefined)?.party_type === "supplier" ? "supplier" : "customer";
+}
+
+/**
  * **كل صف طرف بيقول نوعه** (نفس قاعدة `readAll("parties")`): العملاء والموردين بييجوا من مصفوفتين
  * منفصلتين في نسخة الجهاز، و`devicePartyBalances` بيقسّم بـ`party_type`. من غير الوسم ده، كل الموردين
  * بيقعوا في سلة العملاء (عيب ٢٦٦، ٢٤ ديسمبر ٢٠٢٦).
