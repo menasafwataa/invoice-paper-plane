@@ -650,7 +650,12 @@ export type DbRequest =
   | { kind: "page"; offset: number; limit?: number }
   | { kind: "balances"; limit?: number }
   | { kind: "balancesExact" }
-  | { kind: "upsertInvoice"; row: Invoice; partyKey: string | null }
+  /**
+   * **الفاتورة وبنودها في كتابة واحدة** (٢٩ ديسمبر ٢٠٢٩). الرأس كان بيتكتب لوحده والبنود ما
+   * بتوصلش للقاعدة خالص — ٧٧ من ٨٩ فاتورة محلية عند مينا فاضية. `lines` بتيجي من صف المستند
+   * (`invoice:<id>` عنده `invoice_items`)، والكتابة بتتم في معاملة واحدة.
+   */
+  | { kind: "upsertInvoice"; row: Invoice; partyKey: string | null; lines?: Array<Record<string, unknown>> }
   | { kind: "deleteInvoice"; id: string }
   | { kind: "upsertPayment"; row: Payment; partyKey: string | null }
   | { kind: "deletePayment"; id: string }
@@ -722,6 +727,42 @@ function isOlderThanStored(row: Record<string, unknown>, storedPayload: unknown)
   return incomingAt < storedAt;
 }
 
+/**
+ * **بنود الفاتورة تُكتب مع رأسها** (٢٩ ديسمبر ٢٠٢٦).
+ *
+ * القاعدة كانت بتاخد الرأس بس: `upsertInvoice` بينادي `insertInvoiceRow` وما بينادي حاجة للبنود،
+ * فالفاتورة المحفوظة على الجهاز بتتقرا من القاعدة **بلا بنود** — ٧٧ من ٨٩ فاتورة محلية في بيانات
+ * مينا. الكتابة هنا: شيل بنود نفس الفاتورة الأول (عشان تعديل ما يسيبش سطر قديم)، وبعدها اكتب
+ * الجديدة — في نفس المعاملة اللي بيكتب فيها الرأس.
+ */
+export function insertInvoiceLines(db: Database, invoiceId: string, lines: Array<Record<string, unknown>>): void {
+  db.run("DELETE FROM invoice_items WHERE invoice_id = ?", [invoiceId] as never);
+  const st = db.prepare(
+    `INSERT OR REPLACE INTO invoice_items
+       (id, invoice_id, product_id, qty, price, total, unit_factor, unit, unit_cost)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+  );
+  try {
+    for (const l of lines) {
+      const id = String(l["id"] ?? "");
+      if (!id) continue;
+      st.run([
+        id,
+        String(l["invoice_id"] ?? invoiceId),
+        l["product_id"] ? String(l["product_id"]) : null,
+        Number(l["qty"]) || 0,
+        Number(l["price"]) || 0,
+        Number(l["total"]) || 0,
+        Number(l["unit_factor"]) || 1,
+        l["unit"] ? String(l["unit"]) : null,
+        l["unit_cost"] === undefined || l["unit_cost"] === null ? null : Number(l["unit_cost"]),
+      ] as never);
+    }
+  } finally {
+    st.free();
+  }
+}
+
 export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
   try {
     switch (req.kind) {
@@ -731,9 +772,19 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
         return { ok: true, value: pageInvoices(db, req.offset, req.limit ?? 50) };
       case "balances":
         return { ok: true, value: partyBalancesSql(db, req.limit ?? 50) };
-      case "upsertInvoice":
-        insertInvoiceRow(db, req.row, req.partyKey, !identityAlreadyCounted(db, req.row));
+      case "upsertInvoice": {
+        // **رأس + بنود في معاملة واحدة**: إما الاتنين أو ولا حاجة.
+        db.run("BEGIN");
+        try {
+          insertInvoiceRow(db, req.row, req.partyKey, !identityAlreadyCounted(db, req.row));
+          if (req.lines) insertInvoiceLines(db, String(req.row.id), req.lines);
+          db.run("COMMIT");
+        } catch (e) {
+          db.run("ROLLBACK");
+          throw e;
+        }
         return { ok: true, value: true };
+      }
       case "deleteInvoice":
         /**
          * **بنود الفاتورة بتتشال معاها في نفس العملية** (٢٨ ديسمبر ٢٠٢٦، مراجعة الفلوس:

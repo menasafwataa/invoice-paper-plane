@@ -238,9 +238,16 @@ async function applyDbWrite(
         await client.request({ kind: "deleteInvoice", id });
         return;
       }
-      const row = event.data as { id?: string } | undefined;
+      const row = event.data as { id?: string; invoice_items?: unknown; items?: unknown } | undefined;
       if (!row || !row.id) return;
-      await client.request({ kind: "upsertInvoice", row: row as never, partyKey: await partyKeyFor(row as never) });
+      // **البنود بتروح مع الرأس** (٢٩ ديسمبر ٢٠٢٦): صف المستند `invoice:<id>` فيه `invoice_items`،
+      // وكان بيتبعت الرأس بس — فالقاعدة تبقى فاتورة بلا بنود و`deviceInvoice` يرجّع فاضية.
+      const lines = Array.isArray(row.invoice_items)
+        ? (row.invoice_items as Array<Record<string, unknown>>)
+        : Array.isArray(row.items)
+          ? (row.items as Array<Record<string, unknown>>)
+          : undefined;
+      await client.request({ kind: "upsertInvoice", row: row as never, partyKey: await partyKeyFor(row as never), ...(lines ? { lines } : {}) });
       await guardWritten(client, userId, "invoices", [String(row.id)]);
       return;
     }
@@ -308,7 +315,11 @@ async function applyDbWrite(
       const wanted = new Set([...missing, ...changed]);
       for (const row of rows) {
         if (!wanted.has(String(row?.id ?? ""))) continue;
-        await client.request({ kind: "upsertInvoice", row: row as never, partyKey: await partyKeyFor(row as never) });
+        const withLines = row as { invoice_items?: unknown };
+        const lines = Array.isArray(withLines.invoice_items)
+          ? (withLines.invoice_items as Array<Record<string, unknown>>)
+          : undefined;
+        await client.request({ kind: "upsertInvoice", row: row as never, partyKey: await partyKeyFor(row as never), ...(lines ? { lines } : {}) });
       }
       await guardWritten(client, userId, "invoices", [...wanted]);
       // آخر طول قايمة فواتير اتكتبت — نفس فحص السندات عند القراءة (شوف `localDbBalances`).
