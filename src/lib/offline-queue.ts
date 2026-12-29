@@ -521,45 +521,19 @@ export function assertLinesMatchSubtotal(
 }
 
 /**
- * **الإجمالي يتبع البنود بعد التعديل** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد).
+ * **ممنوع نلمس رأس الفاتورة في مسار التعديل** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد بعد القياس).
  *
- * المقاس على بيانات مينا: ٦٬٤٦٧ فاتورة إجماليها أكبر من مجموع بنودها (فرق ٦٬٠٢٥٬٩٧٣٫٨٧)، و٥٦
- * فاتورة في ديسمبر لوحدها. الحارس `assertLinesMatchSubtotal` كان على **الإنشاء بس**؛ مسار التعديل
- * (`enqueueInvoiceUpdate` و`foldEditIntoCreation`) كان بيكتب الإجمالي اللي على الشاشة مع بنود أقل.
+ * الفكرة الأولى كانت «البنود هي الحقيقة»: لو الإجمالي مختلف عن مجموع البنود، الإجمالي يتظبط على
+ * البنود. القياس على بيانات مينا قال العكس: في الـ٢٠ فاتورة اللي قارناها بالبرنامج القديم،
+ * **رأس الفاتورة = إجمالي البرنامج القديم في العشرين**، ومجموع البنود أقل — يعني الرأس صح والبنود
+ * هي الناقصة. والتعرض لو اتلمس الرأس: **٦٬٠٢٥٬٧٥٣٫٤٣ ج.م في ٦٬٤٦٧ فاتورة** (وليد عادل ١٬١٩٧٬٦٣٨ ·
+ * محمود عليان ١٬٠٢٢٬٠٠٨ · جرد العربية ٨٩٠٬٢٢٩ …). أي فاتورة منهم تتفتح وتتحفظ — ولو التعديل في
+ * الاسم بس — الدين الحقيقي بيتشال في السكوت.
  *
- * والفرضية اللي المالك بيسأل عنها: مينا بيعمل «مرتجع» بأنه يشيل البند من الفاتورة. فالرفض هنا
- * كان هيقفل عليه الطريقة اللي بيشتغل بيها. القاعدة دلوقتي: **البنود هي الحقيقة** — لو مجموعها
- * مش مطابق للإجمالي الفرعي، الإجمالي الفرعي بيتظبط على مجموعها، والإجمالي الكلي بيتحسب منه
- * (زائد المصاريف ناقص الخصم)، والسطر بيتسجل في سجل المرايا عشان يبان في الكشف إن الفاتورة اتعدّلت.
- *
- * مش بنلمس حاجة لو مفيش بنود (تعديل رأس بس)، ولا لو الإجمالي الفرعي صفر أو مش محسوب (مفيش حاجة
- * نقارن بيها)، ولا لو الفرق في حدود التقريب المسموح.
+ * فالقاعدة هنا: مسار التعديل **ما بيغيّرش `subtotal` ولا `total`** من نفسه. اللي بيغيّرهم هو المستخدم
+ * لما يعدّل البنود بنفسه (الشاشة بتحسب الإجمالي)، والتأكيد على الفرق مكانه في الشاشة مش في الطابور.
+ * ومفيش رفض للحفظ كمان: مفيش فاتورة بتتقفل على صاحبها.
  */
-export function alignTotalToLines<T extends { subtotal?: number | null; total?: number | null; discount?: number | null; extra_total?: number | null }>(
-  invoice: T,
-  items: unknown[] | null | undefined,
-): T {
-  const list = Array.isArray(items) ? items : [];
-  if (list.length === 0) return invoice;
-  const subtotal = Number(invoice?.subtotal);
-  if (!Number.isFinite(subtotal) || subtotal === 0) return invoice;
-  const cents = (v: number) => Math.round(v * 100) / 100;
-  const sum = cents(list.reduce<number>((n, it) => n + lineTotalOf(it as Parameters<typeof lineTotalOf>[0]), 0));
-  const allowed = 0.02 * Math.max(1, list.length);
-  if (Math.abs(cents(subtotal) - sum) <= allowed) return invoice;
-  const extras = Number(invoice.extra_total ?? 0) || 0;
-  const discount = Number(invoice.discount ?? 0) || 0;
-  const total = cents(sum + extras - discount);
-  noteMirrorEvent({
-    name: "align-total",
-    reason: "items",
-    before: cents(subtotal),
-    after: sum,
-    detail: `total ${Number(invoice.total ?? 0) || 0} → ${total} · ${list.length} lines`,
-  });
-  return { ...invoice, subtotal: sum, total };
-}
-
 export function enqueueInvoice(userId: string, invoice: NewInvoice, items: InvoiceItem[], now = Date.now(), key?: string, orderId?: string, quotationId?: string): EnqueueResult {
   assertInvoiceHasItems(invoice as { total?: number | null }, items);
   /**
@@ -687,7 +661,6 @@ export function foldEditIntoCreation(
   number?: string | null,
   date?: string | null,
 ): boolean {
-  invoice = alignTotalToLines(invoice, items);
   const queue = readQueue(userId);
   const at = queue.findIndex((q) => q.kind !== "update" && q.localId === invoiceId);
   if (at < 0) return false;
@@ -768,8 +741,6 @@ export function enqueueInvoiceUpdate(
    * الفاتورة دي لسه على الجهاز (مالهاش صف على السيرفر)؟ التعديل بيتكتب في صف الإنشاء نفسه، ومفيش
    * صف `update` جديد — الصف ده كان مستحيل يتطبّق أصلًا (٢٠ ديسمبر ٢٠٢٦).
    */
-  // الإجمالي يتبع البنود بعد التعديل (٢٩ ديسمبر ٢٠٢٦): البنود هي الحقيقة.
-  invoice = alignTotalToLines(invoice, items);
   if (foldEditIntoCreation(userId, invoiceId, invoice, items, paidParts, number, date)) {
     return readQueue(userId).find((q) => q.kind !== "update" && q.localId === invoiceId)!;
   }

@@ -119,11 +119,12 @@ describe("الفاتورة المحلية على حجم بيانات مينا", 
     } catch {
       /* التخزين مقفول في التست */
     }
-    await seedHistory();
-    await reload();
-  });
+  }, 120_000);
 
   it("الحفظ → القايمة والبنود → ريلود → ريلود تاني بعد دقيقتين", async () => {
+    // البذر هنا مش في `beforeEach`: ١٠ آلاف مستند لكل تست كانت بتخلّي التست التاني يعدّي وقته.
+    await seedHistory();
+    await reload();
     const { enqueueInvoice } = await import("./offline-queue");
     const { applyQueuedLocally } = await import("./local-queue-compact");
 
@@ -159,4 +160,27 @@ describe("الفاتورة المحلية على حجم بيانات مينا", 
     expect(afterMinutes.found).toBe(true);
     expect(await docOf(NEW_ID)).toEqual({ total: 700, lines: 2 });
   }, 180_000);
+
+  it("تعديل الفاتورة ما بيلمسش الإجمالي — ولا يرفض الحفظ", async () => {
+    const { enqueueInvoice, enqueueInvoiceUpdate, readQueue } = await import("./offline-queue");
+    const created = enqueueInvoice(
+      UID,
+      { ...newInvoice(), id: "keep-header", subtotal: 865, total: 865, paid_amount: 0 } as never,
+      [{ id: "k1", product_id: "p1", product_name: "بند", unit: "قطعة", qty: 1, price: 865, total: 865 }] as never,
+      Date.now(),
+      "keep-header",
+    );
+    expect(created.localId).toBe("keep-header");
+    enqueueInvoiceUpdate(
+      UID,
+      "keep-header",
+      { ...newInvoice(), id: "keep-header", party_name: "اسم جديد", subtotal: 2865, total: 2865, paid_amount: 0 } as never,
+      [{ id: "k1", product_id: "p1", product_name: "بند", unit: "قطعة", qty: 1, price: 865, total: 865 }] as never,
+    );
+    const row = readQueue(UID).find((q) => q.localId === "keep-header" || q.invoiceId === "keep-header");
+    expect(row).toBeTruthy();
+    expect(Number(row!.invoice.total)).toBe(2865);
+    expect(Number(row!.invoice.subtotal)).toBe(2865);
+    expect(String(row!.invoice.party_name)).toBe("اسم جديد");
+  }, 60_000);
 });
