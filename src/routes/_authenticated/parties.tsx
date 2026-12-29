@@ -1357,11 +1357,11 @@ function PartiesBody() {
           )}
           <div className="flex items-center justify-between bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب العملاء")}</span>
-            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.customers)} settings={settings} after={totalSideWord(totals.customers, "customer") && `(${totalSideWord(totals.customers, "customer")})`} />}</span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : balMap.missingDocs > 0 ? <span className="text-muted-foreground">{t("ناقص")}</span> : <Money value={Math.abs(totals.customers)} settings={settings} after={totalSideWord(totals.customers, "customer") && `(${totalSideWord(totals.customers, "customer")})`} />}</span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب الموردين")}</span>
-            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.suppliers)} settings={settings} after={totalSideWord(totals.suppliers, "supplier") && `(${totalSideWord(totals.suppliers, "supplier")})`} />}</span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : balMap.missingDocs > 0 ? <span className="text-muted-foreground">{t("ناقص")}</span> : <Money value={Math.abs(totals.suppliers)} settings={settings} after={totalSideWord(totals.suppliers, "supplier") && `(${totalSideWord(totals.suppliers, "supplier")})`} />}</span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-primary-soft px-3 py-2 text-sm text-primary-deep">
             <span className="font-semibold">
