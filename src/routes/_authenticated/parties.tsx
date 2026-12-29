@@ -987,16 +987,12 @@ function PartiesBody() {
           </div>
         }
       />
-      {balMap.missingDocs > 0 && (
-        // The number is the device's own sum over the documents it holds, so a missing document is a
-        // missing amount. That is said on the same screen as the number, never left to be discovered:
-        // a customer read 2,325 here while the database had another figure.
-        <p className="mt-2 rounded-md bg-warning/10 px-2 py-1 text-[11px] text-warning-deep">
-          {t("مستندات الموبايل لسه بتنزل — ناقص {n}، والأرقام ممكن تكون ناقصة لحد ما تكمّل", {
-            n: arabicCount(balMap.missingDocs, "مستند", "مستندين", "مستندات"),
-          })}
-        </p>
-      )}
+      {/**
+       * **«ناقص ٩ مستندات» اتشال** (٢٩ ديسمبر ٢٠٢٦): الرقم كان مقارنة بين عدّاد الجهاز وقايمة
+       * السيرفر — مش تنزيل — وطلع على الشاشة في نفس الوقت اللي فيه شريطين أدق منه تحت:
+       * «لسه ما نزلش من السيرفر» و«على الموبايل ولسه ما اترفع». تلاتة يقولوا نفس الحكاية برقمين
+       * مختلفين = تناقض. الشريطين هما اللي بيفضلوا، وكل واحد بيقول اتجاهه.
+       */}
       <SearchBox value={searchInput} onChange={setSearchInput} placeholder={t("بحث بالاسم أو الهاتف...")} />
       <div className="mt-2">
         <p className="mb-1 text-[11px] text-muted-foreground">
