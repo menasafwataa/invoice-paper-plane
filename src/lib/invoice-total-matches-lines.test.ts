@@ -24,9 +24,17 @@ describe("الإجمالي = مجموع البنود قبل الحفظ", () => {
   it("وبيرفض الحفظ برسالة فيها الرقمين، مش بيكتب", () => {
     expect(SRC).toContain('t("مجموع البنود {a} مش مطابق لإجمالي الفاتورة {b} — راجع البنود قبل الحفظ"');
     const at = SRC.indexOf("if (Math.abs(savedLinesSum - round2(subtotal)) > 0.05) {");
-    const body = SRC.slice(at, at + 600);
-    expect(body).toContain("setSaving(false);");
+    const body = SRC.slice(at, at + 2500);
+    // الرفض بيوقف الكتابة...
     expect(body).toContain("return;");
     expect(body).toContain('orderTrace("save:total-mismatch"');
+    // ...وبيرجّع الزرار شغال (الفرع الطويل بتاع «فرق قديم» زوّد المسافة، فالنافذة أوسع).
+    expect(body.indexOf("setSaving(false);")).toBeGreaterThan(-1);
+    expect(body.indexOf("setSaving(false);")).toBeLessThan(body.indexOf("return;"));
+  });
+
+  it("وشبكة أمان: زرار الحفظ بيرجع شغال في كل الحالات", () => {
+    // كل فرع رفض بينضّف `saving` بنفسه؛ الغلاف ده بيمسك أي فرع ينسى.
+    expect(SRC).toContain('timed("save", "حفظ كامل", () => saveInner().finally(() => setSaving(false)), 0)');
   });
 });

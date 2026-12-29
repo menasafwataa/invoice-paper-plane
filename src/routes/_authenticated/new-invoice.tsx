@@ -4754,7 +4754,14 @@ function NewInvoice() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items]);
 
-  const save = () => timed("save", "حفظ كامل", saveInner, 0);
+  /**
+   * **زرار الحفظ ما يفضلش مقفول** (٢٩ ديسمبر ٢٠٢٦، سؤال الوالد: «لما الحارس يرفض، الزرار بيرجع شغال
+   * ولا بيفضل مقفول؟»). كل فرع رفض بينضّف `saving` بنفسه، وأي فرع جديد ينسى السطر بيسيب مينا واقف
+   * قدام فاتورة مش عارف يحفظها. الغلاف ده شبكة أمان: `saving` بيرجع false في **كل** الحالات — رفض،
+   * خطأ، أو خروج مبكر.
+   */
+  const save = () =>
+    timed("save", "حفظ كامل", () => saveInner().finally(() => setSaving(false)), 0);
 
   /** «حفظ» in the question: save, and only then leave. A save that fails keeps him here. */
   const leaveSaving = async () => {
