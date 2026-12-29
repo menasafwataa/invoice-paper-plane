@@ -714,7 +714,7 @@ function ProductsPageBody() {
         value={search}
         onChange={setSearch}
         placeholder={t("بحث بالاسم أو الباركود...")}
-        trailing={<button type="button" aria-label={t("مسح باركود")} onClick={() => setScanning(true)} className="text-primary"><ScanLine className="size-5" /></button>}
+        trailing={<button type="button" aria-label={t("مسح باركود")} onClick={() => setScanning(true)} className="tap-32 text-primary"><ScanLine className="size-5" /></button>}
       />
       <div className="mt-2 flex flex-wrap gap-1.5">
         {PRODUCT_SORTS.map(([key, label]) => (
