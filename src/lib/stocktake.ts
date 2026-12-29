@@ -151,3 +151,25 @@ export function qtyText(value: unknown): string {
   const n = Number(value);
   return Number.isFinite(n) ? String(n) : "—";
 }
+
+/**
+ * **الرقم اللي الجرد بيتقاس عليه: اللي على الشاشة، مش المخزّن** (٢٩ ديسمبر ٢٠٢٦).
+ *
+ * الشاشة بتعرض `products.qty` + حركة المستندات اللي بعد الجرد. المندوب بيعدّ **قبال الرقم اللي
+ * شايفه**. لكن سطر حركة الجرد كان بيتكتب بـ`qty_before` = الرقم **المخزّن**، والاتنين مختلفين في
+ * ٢٥ صنف عند مينا (مثال: مخزّن ٢٩ · شاشة ٨١).
+ *
+ * النتيجة في شاشة حركة الصنف: الافتتاحي بيتحسب `الحالي − (حركات السجل + حركات المستندات)`، فالسطر
+ * اللي بيقول ٢٩ → ٧٤ مع مستندات بتفسّر ٥٢، بيدّي افتتاحي **‎-٢٣** بدل ٢٩ — والسلسلة تتكسر والورقة
+ * تقول «رصيد افتتاحي مخترع». لما `before` يبقى رقم الشاشة، الافتتاحي بيرجع ٢٩ بالظبط.
+ *
+ * الأولوية: مسودة الجرد المستعادة (لو المستخدم شاف رقم ووافق عليه)، وبعدها رقم الشاشة، وبعدها المخزّن.
+ */
+export function countBase(input: { drafted?: number | null | undefined; shown?: number | null | undefined; stored: number }): number {
+  const pick = (v: number | null | undefined) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : null);
+  const drafted = pick(input.drafted);
+  if (drafted !== null) return drafted;
+  const shown = pick(input.shown);
+  if (shown !== null) return shown;
+  return pick(input.stored) ?? 0;
+}

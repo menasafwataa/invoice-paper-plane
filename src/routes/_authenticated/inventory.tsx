@@ -42,7 +42,7 @@ import { formatStockQty, isLowStock, type Product } from "@/lib/types";
 import { isNegativeStock, stockAlertLabel, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
-import { baseToTyped, countLine, keptOnly, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
+import { baseToTyped, countBase, countLine, keptOnly, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
 import { flushStocktakeTrace, readStocktakeTrace, traceStocktake, traceStocktakeSoon } from "@/lib/stocktake-trace";
 import { readSavedListLoose } from "@/lib/offline-cache";
 import { readWrites } from "@/lib/write-queue";
@@ -198,6 +198,11 @@ function InventoryBody() {
   }, [stocktake, shownView.filtering, shownView.scoped, shownView.branchId]);
   /** الرصيد المخزّن لكل صنف — المقارنة عليه، مش على الصف المعروض (٢٤ ديسمبر ٢٠٢٦، ٣٤٤). */
   const storedQty = useMemo(() => new Map(products.map((p) => [p.id, Number(p.qty)] as const)), [products]);
+  /**
+   * **رقم الشاشة لكل صنف** (٢٩ ديسمبر ٢٠٢٦): الجرد بيتقاس عليه، مش على المخزّن — الشرح في
+   * `countBase` في `stocktake.ts`.
+   */
+  const shownQty = useMemo(() => new Map(shownProducts.map((p) => [p.id, Number(p.qty)] as const)), [shownProducts]);
   /** الأصناف اللي رقمها اتغيّر عن المخزّن: هي بس اللي بتتكتب في الجردة. */
   const changes = useMemo(
     () => products.filter((p) => counts[p.id] !== undefined && Math.abs(Number(counts[p.id]) - (storedQty.get(p.id) ?? Number(p.qty))) > 0.0001),
@@ -295,7 +300,7 @@ function InventoryBody() {
          * فالكمية المعدودة ما كانتش هتتطبق خالص. الإصلاح الصح إن السيرفر يقرا الكمية بنفسه، وده
          * شغل ٢٢٧. لحد ساعتها السلوك زي ٢٢٤ بالحرف.
          */
-        return { op: "stock_count" as const, clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: bases[p.id] ?? Number(p.qty), warehouseId: countWarehouse } };
+        return { op: "stock_count" as const, clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: countBase({ drafted: bases[p.id], shown: shownQty.get(p.id), stored: Number(p.qty) }), warehouseId: countWarehouse } };
       });
       try {
         /**
@@ -309,7 +314,7 @@ function InventoryBody() {
          * **سطر حركة «جرد» مستقل** لكل صنف — بيفضل في السجل حتى لو الأمر الأساسي اتعالج بطريقة تانية.
          */
         const logRows = changes.map((p) => {
-          const before = Number(bases[p.id] ?? Number(p.qty)) || 0;
+          const before = countBase({ drafted: bases[p.id], shown: shownQty.get(p.id), stored: Number(p.qty) });
           const after = Number(counts[p.id]) || 0;
           return {
             op: "stock_movement" as const,

@@ -208,6 +208,7 @@ MONEY_TESTS=(
   src/lib/local-db-invoice-lines.test.ts
   src/lib/order-unit.test.ts
   src/lib/stocktake-roundtrip.test.ts
+  src/lib/stocktake-count-base.test.ts
   src/lib/internal-accounts.test.ts
   src/lib/invoice-delete-text.test.ts
   src/lib/visits-screen-speed.test.ts
