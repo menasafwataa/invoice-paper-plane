@@ -371,6 +371,8 @@ export function accountLines(
   // Beside a direction label the figure is its magnitude: the label is what says which way it goes.
   const figure = (amount: number) => (side(amount, purchaseSide) ? money(sideAmount(amount)) : money(amount));
   const out: AccountLine[] = [];
+  // الإجمالي المحسوب من السطور اللي فوقه (بيستخدم في «الباقي» تحت كمان).
+  let grand: number | null = null;
   /**
    * **المخزّن على الفاتورة أولًا** (٢٨ ديسمبر ٢٠٢٦): الفاتورة بتحفظ بلوك الحساب وقت الحفظ، وكل مخرج
    * (A4 · حراري · PDF · واتساب) بيقرا المخزّن — فالورق اللي خرج للعميل ما بيتغيّرش لما قايمة على
@@ -412,9 +414,22 @@ export function accountLines(
     // اللي بيشوفها العميل يفضل واحد. المراجع شاف «تلات سطور بنفس الرقم» وطلب شيلها — ده قرار مينا
     // مش عيب ورق (٢٣ ديسمبر ٢٠٢٦)، فما تتشالش.
     const shown = isReturn ? -shownTotal : shownTotal;
+    /**
+     * **الإجمالي بيتحسب من السطرين اللي فوقه، مش من رقم مخزّن** (٢٩ ديسمبر ٢٠٢٦، مينا: فاتورة
+     * L-CR-16729 — «الحساب السابق ٢٬٠٨٤ · إجمالي الفاتورة ٦٬٨٨٠ · الإجمالي ٤٬٧٩٦»).
+     *
+     * البلوك المخزّن على الفاتورة كان فيه `previous` و`grand` مش متسقين (٤٬٧٩٦ = ٦٬٨٨٠ − ٢٬٠٨٤)،
+     * فالورق طبع رقم مينفعش يطلع من السطرين اللي فوقه. الرقم المخزّن ما بيتغيّرش — بس الورق ما
+     * بيطبعش رقم مستحيل: الإجمالي = الحساب السابق + إجمالي الفاتورة (والمرتجع: −).
+     */
+    grand = stored
+      ? round2(stored.previous + shown)
+      : bal
+        ? round2((Number(bal.previous) || 0) + shown)
+        : null;
     out.push({
       label: t("الإجمالي"),
-      value: stored ? figure(stored.grand) : bal ? figure(round2((Number(bal.previous) || 0) + shown)) : unavailable,
+      value: grand === null ? unavailable : figure(grand),
     });
   }
   if (isReturn && hasParty) {
@@ -449,7 +464,18 @@ export function accountLines(
    * المدفوع) و«رصيد الحساب بعد الفاتورة» (اللي عليه فعلاً). الرقم ما اتغيّرش، الاسم اللي اتغيّر.
    */
   if (hasParty) {
-    const remainingShown = isReturn ? 0 : stored ? stored.remaining : remainingOf(invoice);
+    /**
+     * **الباقي = الإجمالي − المدفوع** (٢٩ ديسمبر ٢٠٢٦، معادلة مينا بالحرف). كان بياخد
+     * `stored.remaining`، وهو نفس مشكلة «الإجمالي»: رقم مخزّن ممكن يخالف السطور اللي فوقه. الرقم
+     * المخزّن ما بيتغيّرش؛ الورق بيطبع العملية الحسابية اللي شايفها قدامه.
+     */
+    const remainingShown = isReturn
+      ? 0
+      : grand !== null && paidShown !== null
+        ? round2(grand - paidShown)
+        : stored
+          ? stored.remaining
+          : remainingOf(invoice);
     const current = stored ? stored.current : bal?.current;
     out.push({ label: t("الباقي من الفاتورة"), value: money(remainingShown) });
     out.push({
