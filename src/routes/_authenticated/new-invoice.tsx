@@ -133,6 +133,7 @@ import {
   statementRows,
   paidOnInvoice,
 } from "@/lib/accounting";
+import { allocatePaidToInvoices } from "@/lib/paid-allocation";
 import { balanceSide, sideAmount, invoiceHtml, invoicePagesHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, paidBoxBlank, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
 import {
@@ -5088,9 +5089,19 @@ function NewInvoice() {
   // item leaves a remainder: reading it off `paidNow` showed «الباقي ٠» on a screen that was about
   // to save ١٠٥ and print it (Mena, 14 December 2026).
   // نفس دالة المكتبة: صيغة تانية لـ«المتبقي» في الشاشة كانت بتعمل فرق بعدين.
+  /**
+   * **+ نصيب السندات غير المربوطة** (٢٩ ديسمبر ٢٠٢٦): الشاشة والقايمة بقوا بيسقطوا التوزيع، ولازم
+   * الحوار هنا يقول نفس الرقم — وإلا يبقى رقمين لنفس الفاتورة في نفس البرنامج.
+   */
+  const editFifoShare = useMemo(() => {
+    if (!editing?.id || !selected?.id) return 0;
+    const partyInvoicesForAlloc = (partyOwnInvoices ?? []) as Invoice[];
+    if (!partyInvoicesForAlloc.length) return 0;
+    return allocatePaidToInvoices(partyInvoicesForAlloc, payments).get(String(editing.id)) ?? 0;
+  }, [editing?.id, selected?.id, partyOwnInvoices, payments]);
   const remainingNow = isReturnType
     ? 0
-    : Math.max(round2(remainingOf({ total, paid_amount: paidToSave }) - linkedPaidOnEditing), 0);
+    : Math.max(round2(remainingOf({ total, paid_amount: paidToSave }) - round2(linkedPaidOnEditing + editFifoShare)), 0);
 
   // Without the returns already made, the screen cannot say what is left to return - better to say
   // it is not loaded than to let him hand back more than he took.
