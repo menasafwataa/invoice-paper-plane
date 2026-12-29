@@ -10,6 +10,7 @@ import { invoicesFirstPageQuery, invoicesQuery, paymentsQuery, purchasePriceItem
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType, type Payment } from "@/lib/types";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney, arabicCount } from "@/lib/format";
 import { linkedPaidToInvoice, remainingOf } from "@/lib/accounting";
+import { exportPaid } from "@/lib/invoice-export";
 import { allocatePaidToInvoicesAll } from "@/lib/paid-allocation";
 import { Money, moneyTone } from "@/components/app/Money";
 import { downloadXlsx } from "@/lib/xlsx";
@@ -415,7 +416,7 @@ function InvoicesPage() {
         Number(inv.discount),
         Number(inv.extra_total) || 0,
         Number(inv.total),
-        Number(inv.paid_amount),
+        exportPaid(inv, remainingWithLinked(inv)),
         remainingWithLinked(inv),
         inv.notes ?? "",
       ]),

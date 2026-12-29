@@ -18,6 +18,7 @@ import type { Invoice } from "./types";
 import { activeCompanyId, cacheScope } from "./scope";
 import { t } from "./i18n";
 import { deriveInvoiceMovements } from "./stock-movements-derive";
+import { rememberRestoredCountTimes } from "./stock-count-times";
 import {
   clearRestoreProgress,
   readRestoreProgress,
@@ -900,6 +901,17 @@ export async function restoreToDevice(
     if (typeof console !== "undefined") console.info(`restore:done ${restoreResultText(result)}`);
   } catch {
     /* السجل مساعد */
+  }
+  /**
+   * **أوقات الجرد بترجع مع الاستعادة — على مسار الجهاز كمان** (٢٩ ديسمبر ٢٩، باتش المراجع نزل على
+   * `restoreBackup` بس): الشاشة محليًا بتنادي `restoreToDevice` مش `restoreBackup`، فالوقت كان
+   * هيفضل فاضي بالظبط على المسار اللي بيستخدمه المندوب. بيتكتب هنا بعد ما الجداول نزلت، والاستبدال
+   * مش الدمج (شوف `rememberRestoredCountTimes`).
+   */
+  try {
+    rememberRestoredCountTimes(data, userId);
+  } catch {
+    /* التخزين رفض: الرصيد المخزّن هو اللي يظهر */
   }
   return {
     written,

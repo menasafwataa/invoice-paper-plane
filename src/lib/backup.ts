@@ -17,7 +17,7 @@ import { isLocalOnly } from "@/lib/local-only";
 import { assignVoucherNumbers, mergeVoucherNumbers, readVoucherNumbers, voucherNumberOf } from "@/lib/voucher-numbers";
 import { displayInvoiceNumber } from "@/lib/invoice-numbers";
 import { applySavedStockAfterCounts } from "@/lib/stock-onhand";
-import { countTimesOf } from "@/lib/stock-count-times";
+import { countTimesOf, rememberRestoredCountTimes } from "@/lib/stock-count-times";
 import { deriveInvoiceMovements } from "@/lib/stock-movements-derive";
 import { beforeCutover, stockCutoverAt } from "@/lib/stock-cutover";
 import { APPLY_STOCK_ON_SAVE } from "@/lib/local-products";
@@ -3302,6 +3302,22 @@ async function restoreLocally(
 }
 
 export async function restoreBackup(
+  file: object,
+  onProgress?: (p: RestoreProgress) => void,
+  /** المستخدم دوس «كمّل على مسؤوليتي» بعد ما الفحص فشل. مفيش افتراضي غير كده. */
+  opts: { proceedWithoutVoucherCheck?: boolean } = {},
+): Promise<RestoreResult> {
+  const result = await restoreBackupInner(file, onProgress, opts);
+  // الاستعادة نجحت (الفشل بيرمي): أوقات الجرد تتكتب معاها، وإلا الرصيد يتضخّم من أول ريلود.
+  try {
+    rememberRestoredCountTimes(file as Record<string, unknown>, storedUserId());
+  } catch {
+    /* التخزين رفض: الرقم المخزّن هو اللي يظهر، زي ما كان */
+  }
+  return result;
+}
+
+async function restoreBackupInner(
   file: object,
   onProgress?: (p: RestoreProgress) => void,
   /** المستخدم دوس «كمّل على مسؤوليتي» بعد ما الفحص فشل. مفيش افتراضي غير كده. */

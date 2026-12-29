@@ -81,3 +81,50 @@ export function useCountTimes(userId: string | null | undefined): Map<string, nu
   );
   return useMemo(() => countTimesOf(userId), [userId, v]);
 }
+
+/**
+ * **أوقات الجرد بترجع مع الاستعادة** (٢٩ ديسمبر ٢٠٢٦).
+ *
+ * الشاشة بتحسب الرصيد: `products.qty` (اللي الجرد كتبه) + حركة المستندات **اللي بعد وقت الجرد**.
+ * وقت الجرد محفوظ على الجهاز لوحده (`stock-count-at:v1:<user>`) ومش في ملف النسخة، والاستعادة ما
+ * كانتش بترجّعه — فبعد أي استعادة الشاشة بتاخد مسار «مفيش جرد» وتضيف **كل** فواتير التاريخ فوق
+ * الرصيد اللي الجرد قفله. النتيجة: رصيد متضخّم أو سالب بضخامة على كل صنف اتعدّ.
+ *
+ * الأوقات بتتقري من حركات الجرد اللي في الملف نفسه (`kind: "count"`، ومعاها الصنف والتاريخ)،
+ * فمفيش تغيير في صيغة النسخة.
+ */
+export function countTimesFromFile(file: Record<string, unknown>): Array<{ productId: string; at: number }> {
+  const rows = (file["stock_movements"] as Array<Record<string, unknown>> | undefined) ?? [];
+  if (!Array.isArray(rows)) return [];
+  const out: Array<{ productId: string; at: number }> = [];
+  for (const r of rows) {
+    if (!r || r["kind"] !== "count") continue;
+    const productId = String(r["product_id"] ?? "");
+    const at = Date.parse(String(r["created_at"] ?? ""));
+    if (!productId || !Number.isFinite(at) || at <= 0) continue;
+    out.push({ productId, at });
+  }
+  return out;
+}
+
+/**
+ * يكتب أوقات الجرد اللي في الملف على الجهاز. بيرجّع عدد الأصناف اللي اتسجلت.
+ *
+ * **الكتابة استبدال مش دمج** (٢٩ ديسمبر ٢٠٢٦): الاستعادة بتبدّل بيانات الجهاز ببيانات الملف، فوقت
+ * الجرد لازم يبقى هو وقت الملف بالحرف. لو دمجنا، صنف اتعدّ على الجهاز **بعد** تاريخ الملف كان
+ * هيفضل محتفظ بوقت متأخر، والشاشة كانت هتستبعد حركات المستندات اللي بين الوقتين — رصيد غلط من نوع
+ * تاني. الملف مفيهوش وقت لصنف ⇒ الصنف ده ملوش جرد، والمفتاح بيتشال.
+ */
+export function rememberRestoredCountTimes(file: Record<string, unknown>, userId: string | null | undefined): number {
+  if (!userId || typeof localStorage === "undefined") return 0;
+  const times = countTimesFromFile(file);
+  const map: Record<string, number> = {};
+  for (const t of times) map[t.productId] = t.at;
+  try {
+    localStorage.setItem(KEY(userId), JSON.stringify(map));
+    notify();
+  } catch {
+    return 0;
+  }
+  return times.length;
+}
