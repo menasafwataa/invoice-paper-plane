@@ -4880,7 +4880,29 @@ export async function saveExpense(e: Omit<Expense, "id" | "created_at"> & { id?:
  * quantity - and queued like everything else when there is no signal. The id comes from the device
  * so a replayed write lands once (the table has a unique client_id).
  */
+/**
+ * **صف بلا صنف أو بلا كمية أو بلا نوع مش حركة** (٢٩ ديسمبر ٢٠٢٦).
+ *
+ * ٣٥١ صف من ٧٠٤ في `stock_movements` عند مينا فيهم **معرّف وتاريخ بس** — بلا `product_id` ولا كمية
+ * ولا `kind`. الشاشة ما بتوريهمش (بتفلتر بالصنف)، بس أي جمع أو تقرير أو دمج نسخة بيعتبرهم حركات.
+ * الحارس هنا: الحركة لازم تقول **أي صنف** و**إيه اللي اتغيّر** و**ليه** — وغير كده ما تتكتبش.
+ */
+export function isRealMovement(m: {
+  product_id?: unknown;
+  kind?: unknown;
+  qty_before?: unknown;
+  qty_after?: unknown;
+  delta?: unknown;
+}): boolean {
+  if (!m || typeof m.product_id !== "string" || !m.product_id) return false;
+  if (typeof m.kind !== "string" || !m.kind) return false;
+  const num = (v: unknown) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  return num(m.qty_before) || num(m.qty_after) || num(m.delta);
+}
+
 export async function saveStockMovement(m: Omit<StockLog, "id" | "created_at"> & { id?: string }) {
+  // صف ناقص ما يتكتبش: ما بنبعتش للسيرفر حركة مالهاش معنى.
+  if (!isRealMovement(m)) return;
   // وقت التطبيق صراحةً: للحظة اللي الحركة بتوصل فيها القاعدة. الحركة الأوفلاين بتتكتب على الجهاز
   // قبل كده بوقت، والفرق بين الاتنين هو اللي الشاشة بتعرضه.
   const { data, error } = await fromAny("stock_movements").insert({
