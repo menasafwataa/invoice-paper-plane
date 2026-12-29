@@ -589,7 +589,7 @@ function Home() {
   return (
     <div className="pt-5">
       <header className="mb-5 flex items-center gap-3">
-        <div className="grid size-12 place-items-center rounded-xl bg-primary-fill text-primary-foreground shadow-card">
+        <div className="icon-3d grid size-12 place-items-center rounded-xl bg-primary-fill text-primary-foreground shadow-card">
           <Store className="size-6" />
         </div>
         <div className="min-w-0 flex-1">
@@ -632,13 +632,28 @@ function Home() {
         </p>
       )}
 
+      {/*
+        **«بياناتك محفوظة على الجهاز ده»** (٢٩ ديسمبر ٢٠٢٦): جزء من التصميم اللي مينا وافق عليه
+        (ردّ ❤️ على صورة البديل الأول). ده **مش** شريط حالة اتصال ولا مزامنة — الشريط اللي كان
+        بيقول «نسخة محفوظة» اتشال ٢٥ ديسمبر وطلب مينا إنه يختفي. ده سطر بيقول إن الأرقام دي على
+        الجهاز نفسه، فمفيش أي حالة شبكة وراه ومش بيختفي ومش بيتحدّث.
+      */}
+      <p className="saved-bar">
+        <span className="saved-bar-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round">
+            <path d="M4 12.5 9 17.5 20 6.5" />
+          </svg>
+        </span>
+        {t("بياناتك محفوظة على الجهاز ده")}
+      </p>
+
       <div className="grid grid-cols-2 gap-2.5">
         <Link
           to="/invoices"
           // الكارت بيجمع كل الفروع، فالقايمة تفتح على «كل الفروع» (كانت تفتح على الفرع الحالي:
           // كارت ١٥٠٠ وقايمة ١٠٠٠ على نفس الشاشة — ١٨ ديسمبر ٢٠٢٦).
           search={{ types: HOME_SALE_TYPES, from: todayKey, to: todayKey, branch: "all" }}
-          className="rounded-xl border border-border border-s-4 border-s-primary bg-card p-3.5 text-primary shadow-card"
+          className="card-3d p-3.5 text-primary"
         >
           <Tile
             label={t("بيع اليوم")}
@@ -650,7 +665,7 @@ function Home() {
         <Link
           to="/invoices"
           search={{ types: HOME_SALE_TYPES, from: monthStartKey, to: todayKey, branch: "all" }}
-          className="rounded-xl border border-border border-s-4 border-s-info bg-card p-3.5 text-info shadow-card"
+          className="card-3d p-3.5 text-info"
         >
           <Tile
             label={t("بيع الشهر")}
@@ -662,7 +677,7 @@ function Home() {
         <Link
           to="/parties"
           search={{ kind: "customers" }}
-          className="rounded-xl border border-border border-s-4 border-s-destructive bg-card p-3.5 text-destructive-deep shadow-card"
+          className="card-3d p-3.5 text-destructive-deep"
         >
           <Tile
             label={t("مستحقات العملاء")}
@@ -681,7 +696,7 @@ function Home() {
         <Link
           to="/parties"
           search={{ kind: "suppliers" }}
-          className="rounded-xl border border-border border-s-4 border-s-warning bg-card p-3.5 text-warning-deep shadow-card"
+          className="card-3d p-3.5 text-warning-deep"
         >
           <Tile
             label={t("مستحقات الموردين")}
@@ -905,9 +920,13 @@ function Tile({
       {/* **الرقم هو البطل** (٢٦ ديسمبر ٢٠٢٦): العنوان صغير وخفيف، والمبلغ كبير وثقيل — الفرق بين
           الرقم والكلام يبان من أول نظرة. نفس المكوّن بيستخدمه كارت المبيعات والمستحقات. */}
       <p className="text-[11px] font-medium tracking-wide text-muted-foreground">{label}</p>
-      <p className="mt-1.5 text-[28px] font-extrabold leading-none tracking-tight">
-        {typeof value === "string" ? value : <Money value={value} settings={settings} after={after || undefined} />}
-      </p>
+      <div className="mt-1.5">
+        {typeof value === "string" ? (
+          <p className="amount-fit">{value}</p>
+        ) : (
+          <Money value={value} settings={settings} after={after || undefined} stack />
+        )}
+      </div>
       {note ? (
         <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{note}</p>
       ) : null}
