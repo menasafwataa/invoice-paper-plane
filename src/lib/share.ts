@@ -214,6 +214,13 @@ export function whatsappDigits(phone?: string | null, countryCode = "20"): strin
   let digits = (phone ?? "").replace(/\D/g, "");
   if (digits.startsWith("00")) digits = digits.slice(2);
   else if (digits.startsWith("0")) digits = countryCode + digits.slice(1);
+  /**
+   * **رقم موبايل مصري بلا صفر** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦): رقم متخزّن ١٠ خانات بيبدأ بـ١
+   * (1001234567) كان بيروح على `wa.me/1001234567` — محادثة حد تاني في بلد تاني، والفاتورة تتبعت
+   * لغير العميل. رسالة تروح لحد غريب أسوأ من رقم ما يفتحش: بنضيف كود الدولة (٢٠) للرقم ده.
+   * الشرط مضيّق عن قصد: ١٠ خانات بالظبط، تبدأ بـ١، والدولة ٢٠ — أي حاجة تانية زي ما هي.
+   */
+  else if (countryCode === "20" && digits.length === 10 && digits.startsWith("1")) digits = countryCode + digits;
   return digits;
 }
 
@@ -478,8 +485,20 @@ export function accountLines(
           : remainingOf(invoice);
     const current = stored ? stored.current : bal?.current;
     out.push({ label: t("الباقي من الفاتورة"), value: money(remainingShown) });
+    /**
+     * **الزيادة المدفوعة تتقال جنب الرصيد** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦).
+     *
+     * «الباقي من الفاتورة» = الإجمالي − المدفوع بمعادلة مينا بالحرف، فبتطلع **سالبة** لما العميل
+     * يدفع أكتر من إجمالي الفاتورة + الحساب السابق (مدفوع ١٦٠٠ على ١٠٠٠ وسابق ٥٠٠ ⇒ −١٠٠). الرقم
+     * صادق وبيمثل رصيد دائن، وما بنقصّوش على صفر — بس اللي بيقرا الورقة لازم يعرف إن السالب ده
+     * زيادة دفع مش دين. السطر اللي جنبه بيقولها بالكلمة، من غير سطر جديد ومن غير رقم بيتغيّر.
+     */
+    const overpaidShown =
+      !isReturn && grand !== null && paidShown !== null ? round2(paidShown - grand) : 0;
+    const currentLabel =
+      current === undefined ? t("رصيد الحساب بعد الفاتورة") : withSide(t("رصيد الحساب بعد الفاتورة"), current);
     out.push({
-      label: current !== undefined ? withSide(t("رصيد الحساب بعد الفاتورة"), current) : t("رصيد الحساب بعد الفاتورة"),
+      label: overpaidShown > 0.004 ? `${currentLabel} · ${t("زيادة مدفوعة")} ${money(overpaidShown)}` : currentLabel,
       value: current !== undefined ? figure(current) : unavailable,
       strong: true,
     });
@@ -1068,7 +1087,13 @@ function invoiceHtmlThermal(
   paper: Paper = "thermal80",
   note?: string,
   /** A sheet of a longer invoice: its own rows, the page line, and the totals on the last sheet only. */
-  page?: { index: number; total: number; last: boolean; qtyTotal: string; itemsTotal: number },
+  /**
+   * **إجماليات الفاتورة كلها على كل ورقة** (٢٩ ديسمبر ٢٠٢٦): بلوك الحساب بيتطبع على الورقة الأخيرة
+   * بس، وكان بيحسب «وفّرت من عروض الكميات» من **صفوفها هي** (`items` = آخر ٣٥ سطر) — ففاتورة
+   * ٦٠ سطر فيها عروض في أولها كانت تطبع جزء من التوفير أو ما تطبعوش خالص. الرقم بقى جاي من
+   * الفاتورة كلها زي `qtyTotal` و`itemsTotal`.
+   */
+  page?: { index: number; total: number; last: boolean; qtyTotal: string; itemsTotal: number; promo: number },
 ): string {
   // A customer typed on the invoice has an account too (it starts at zero), so his balance block
   // belongs on the paper exactly like a saved customer's.
@@ -1131,7 +1156,7 @@ function invoiceHtmlThermal(
   const itemsTotal = page ? page.itemsTotal : items.reduce((s, it) => s + (Number(it.total) || 0), 0);
 
   const extras = invoiceExtras(invoice);
-  const promo = promoSaved(items);
+  const promo = page ? page.promo : promoSaved(items);
   const previous = bal?.previous ?? 0;
   // نفس دالة الـA4 بالحرف: المرتجع الكاش بيأثر بالباقي الحقيقي مش بإجمالي المرتجع. الحساب المكرر
   // هنا هو اللي كان بيخلي نفس الفاتورة تطبع ١٠٠٠ على A4 و٧٠٠ على الحراري (مراجعة ٤٣).
@@ -1333,11 +1358,12 @@ export function invoicePagesHtml(
   if (pages === 1) return [invoiceHtml(invoice, items, settings, bal, paper, note)];
   const qtyTotal = totalQtyText(items);
   const itemsTotal = items.reduce((s, it) => s + (Number(it.total) || 0), 0);
+  const promoTotal = promoSaved(items);
   const out: string[] = [];
   for (let i = 0; i < pages; i++) {
     const slice = items.slice(i * perPage, (i + 1) * perPage);
     const last = i === pages - 1;
-    out.push(invoiceHtmlThermal(invoice, slice, settings, bal, paper, note, { index: i + 1, total: pages, last, qtyTotal, itemsTotal }));
+    out.push(invoiceHtmlThermal(invoice, slice, settings, bal, paper, note, { index: i + 1, total: pages, last, qtyTotal, itemsTotal, promo: promoTotal }));
   }
   return out;
 }

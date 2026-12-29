@@ -1087,6 +1087,24 @@ function InvoiceDetail() {
     }
   };
 
+  /**
+   * **زرار واتساب = نفس ورقة الطباعة** (٢٩ ديسمبر ٢٠٢٦، مراجعة شاشة الفاتورة).
+   *
+   * الزرار كان بيبعت الرسالة من الصف الخام والرصيد اللي على الشاشة، والطباعة والـPDF و«PDF واتساب»
+   * من `balanceForPaper` (`pb.inv` + `pb.bal`). النتيجة: فاتورة اتحفظت باسم مكتوب بلا صف عميل —
+   * والاسم بيطابق عميل واحد على الجهاز — الورق بيطبع معاها «الحساب السابق» و«رصيد الحساب بعد
+   * الفاتورة» (الورق بيربطها بالعميل)، والرسالة اللي بتوصل على واتساب بتسيب السطرين خالص. ولو
+   * الرصيد لسه ما وصلش على الشاشة، الرسالة تطلع بلا حساب والورق يقول «الرصيد غير متاح».
+   * مصدر واحد للاتنين: نفس دالة الورق.
+   */
+  const whatsapp = async () => {
+    if (needLines()) return;
+    const pb = await balanceForPaper();
+    if (!pb) return;
+    noteOnPaper();
+    openWhatsapp(invoiceText(pb.inv, settings, pb.bal, localCopyNote), invoice.party_phone, settings?.whatsapp_country_code);
+  };
+
   /** One tap: the receipt goes to paper through the same path every printed page uses. */
   const doPrint = async () => {
     if (needLines()) return;
@@ -1478,7 +1496,7 @@ function InvoiceDetail() {
           <Button variant="outline" className="h-14 flex-col gap-1 text-xs" onClick={doPrint} disabled={printing}>
             <Printer />  {t("طباعة")}
           </Button>
-          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => { if (!needLines()) { noteOnPaper(); openWhatsapp(invoiceText(invoice, settings, bal), invoice.party_phone, settings?.whatsapp_country_code); } }}>
+          <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={() => void whatsapp()}>
             <MessageCircle />  {t("واتساب")}
           </Button>
           <Button variant="whatsapp" className="h-14 flex-col gap-1 text-xs" onClick={pdfWhatsapp} disabled={busy}>

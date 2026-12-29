@@ -29,6 +29,12 @@ export function unitSwitchPrice(input: {
   basePrice: number;
   /** `unit2_price` — سعر بيع الكرتونة على كارت الصنف. */
   cartonPrice: number;
+  /**
+   * **سعر القايمة للوحدة الأساس** (٢٩ ديسمبر ٢٠٢٦، قرار مينا): لما العميل ليه سعر متفق عليه، سطر
+   * الكرتونة = سعر القايمة × معامل الوحدة (١٥ × ١٢ = ١٨٠)، مش سعر الكرتونة المعلن (٢٤٠). اتفاق
+   * العميل ما يتلغيش بمجرد تبديل الوحدة.
+   */
+  listPrice?: number | null | undefined;
 }): number {
   const from = Number(input.fromFactor) || 1;
   const to = Number(input.toFactor) || 1;
@@ -40,6 +46,9 @@ export function unitSwitchPrice(input: {
   }
   if (input.isPurchase) return Math.max(round2((Number(input.basePrice) || 0) * to), 0);
   if (to > 1) {
+    // **القايمة الأول** — نفس ترتيب `openingPrice`: اتفاق العميل، وبعده سعر الكرتونة المعلن.
+    const listed = Number(input.listPrice) || 0;
+    if (listed > 0) return Math.max(round2(listed * to), 0);
     const carton = Number(input.cartonPrice) || 0;
     return Math.max(carton > 0 ? round2(carton) : round2((Number(input.basePrice) || 0) * to), 0);
   }
@@ -87,6 +96,8 @@ export function unitSwitchLine(input: {
   isPurchase: boolean;
   basePrice: number;
   cartonPrice: number;
+  /** سعر قايمة العميل للوحدة الأساس، لو ليه قايمة (قرار مينا، ٢٩ ديسمبر ٢٠٢٦). */
+  listPrice?: number | null | undefined;
 }): { qty: number; price: number; unitCost: number; exact: boolean } {
   const from = Number(input.fromFactor) || 1;
   const moved = unitSwitchQty({ qty: input.qty, fromFactor: from, toFactor: input.toFactor });
@@ -98,6 +109,7 @@ export function unitSwitchLine(input: {
     isPurchase: input.isPurchase,
     basePrice: input.basePrice,
     cartonPrice: input.cartonPrice,
+    listPrice: input.listPrice,
   });
   // التكلفة المجمّدة بتتحوّل بنفس المعامل: السيرفر بياخد `unit_cost` من الموبايل زي ما هو.
   const cost = Number(input.unitCost) || 0;

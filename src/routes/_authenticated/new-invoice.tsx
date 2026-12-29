@@ -240,9 +240,12 @@ import { cairoDay, cairoSameTimeOn } from "@/lib/cairo-time";
 import { INVOICE_METHODS } from "@/lib/pay-methods";
 import { itemNote, partyNote } from "@/lib/new-invoice-notes";
 import { unitSwitchLine, unitSwitchPrice, unitSwitchQty } from "@/lib/unit-switch";
+import { useSelectAllOnFocus } from "@/lib/select-on-focus";
 import { LOCAL_ORDER_UID, markOrderDoneOnDevice, orderTrace } from "@/lib/order-done";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
+
+
 function ToolButton({
   label,
   onClick,
@@ -469,6 +472,8 @@ class InvoiceCrashGuard extends Component<{ children: ReactNode }, { error: unkn
 
 function NewInvoice() {
   const { type: kind, edit, return_of, copy, quote, pos, order } = Route.useSearch();
+  /** دوسة على خانة الكمية/السعر بتحدد القديم — قبل أي `return` مبكر (قاعدة الهوكس). */
+  const selectOnFocus = useSelectAllOnFocus();
   const navigate = useNavigate();
   const qc = useQueryClient();
   const products = useProductsWithPending();
@@ -2448,6 +2453,16 @@ function NewInvoice() {
    * السعر اللي الوحدة دي بتفرضه على السطر (سعر الكارت/سلسلة الشراء)، من غير أي تعديل يدوي.
    * بيتقارن بسعر السطر عشان نعرف: المستخدم كتب السعر بنفسه ولا لأ.
    */
+  /**
+   * **سعر الكرتونة لما العميل ليه قايمة** (٢٩ ديسمبر ٢٠٢٦، قرار مينا): سعر القايمة × معامل الوحدة،
+   * مش سعر الكرتونة المعلن. قايمة ١٥ × ١٢ = ١٨٠ قصاد كرتونة معلنة ٢٤٠ — والـ٦٠ دي فلوس العميل.
+   * بترجّع `null` لما مفيش قايمة، وساعتها السعر المعلن هو اللي يمشي.
+   */
+  const listCartonPrice = (prod: { id: string; unit2_factor?: number | null }): number | null => {
+    const listed = Number(listPriceMap.get(prod.id)) || 0;
+    if (!(listed > 0)) return null;
+    return round2(listed * (Number(prod.unit2_factor) || 1));
+  };
   const autoUnitPrice = (
     prod: { id: string; unit2_factor?: number | null; unit2_price?: number | null } & Record<string, unknown>,
     second: boolean,
@@ -2455,6 +2470,8 @@ function NewInvoice() {
     if (!second) return round2(priceFor(prod as never));
     const factor = Number(prod.unit2_factor) || 1;
     if (isPurchase) return round2(priceFor(prod as never) * factor);
+    const listed = listCartonPrice(prod);
+    if (listed !== null) return listed;
     return Number(prod.unit2_price) > 0 ? Number(prod.unit2_price) : round2(priceFor(prod as never) * factor);
   };
   /**
@@ -2491,6 +2508,7 @@ function NewInvoice() {
           isPurchase,
           basePrice: priceFor(prod),
           cartonPrice: Number(prod.unit2_price) || 0,
+          listPrice: Number(listPriceMap.get(prod.id)) || 0,
         })
       : autoUnitPrice(prod as never, fromFactor > 1);
     if (Math.abs((Number(it.price) || 0) - auto) >= 0.005) {
@@ -2535,6 +2553,7 @@ function NewInvoice() {
         isPurchase,
         basePrice: priceFor(prod),
         cartonPrice: Number(prod.unit2_price) || 0,
+        listPrice: Number(listPriceMap.get(prod.id)) || 0,
       });
       const price = switched.price;
       const cost = switched.unitCost;
@@ -2566,6 +2585,7 @@ function NewInvoice() {
         isPurchase,
         basePrice: priceFor(prod),
         cartonPrice: Number(prod.unit2_price) || 0,
+        listPrice: Number(listPriceMap.get(prod.id)) || 0,
       });
       const price = back.price;
       const qty = back.qty;
@@ -3879,7 +3899,7 @@ function NewInvoice() {
           ? (() => {
               const plan = refundPlan({
                 returnTotal: total,
-                paidOnSource: source ? Number(source.paid_amount) || 0 : total,
+                paidOnSource: source ? sourcePaidOnSource ?? 0 : total,
                 // كل كاش اترد قبل كده على نفس الفاتورة الأصلية بيتخصم من المتاح — نفس القاعدة اللي
                 // في السيرفر (`20261212120000_return_refund_kind.sql:177-182`). من غيرها الجهاز بيحسب
                 // كاش أكبر من اللي اترد فعلاً، ورصيد العميل على الجهاز يبقى غلط لحد ما المزامنة توصل.
@@ -4960,10 +4980,25 @@ function NewInvoice() {
    * وتتجاهل: إشعار دائن بيمسح الدين، ومفيش كاش بيخرج، والتقرير بيقول «رد كاش = ٠» — العميل يبقى
    * خد الاتنين. السبب مكتوب جنب الخانة من نفس الدالة اللي المستند والتقرير بيستخدموها.
    */
+  /**
+   * **«المدفوع على الأصل» = اللي اتدفع فعلًا، مش العمود لوحده** (٢٩ ديسمبر ٢٠٢٦، مراجعة شاشة الفاتورة).
+   *
+   * السقف كان بيقرا `source.paid_amount` الخام، وده مش «المدفوع» في حالتين معروفتين:
+   * - **فاتورة اتقضت بسند قبض مربوط بيها** (`payments.invoice_id`): العمود بيفضل صفر، والورق
+   *   والشاشة بيقولوا «مدفوع ١٠٠٠» (`invoiceBalance` ← `linkedPaidToInvoice`). المرتجع كان بيعطّل
+   *   «ردّ الكاش» ويكتب «الفاتورة مش مدفوعة — مفيش كاش اتدفع يترد»، والعميل ياخد إشعار دائن بدل فلوسه.
+   * - **بيع نقدي قديم مكتوب `paid_amount = 0`**: `paidOnInvoice` بتعامله مدفوع بالكامل، والعمود بيقول صفر.
+   * السقف بقى نفس رقم «المدفوع» اللي على الفاتورة، فالشاشتين ما يختلفوش على كلمة واحدة.
+   */
+  const sourcePaidOnSource = source
+    ? round2(
+        paidOnInvoice(source) + linkedPaidToInvoice(source.id, payments, isPurchase ? "supplier" : "customer"),
+      )
+    : null;
   const refundBlockReason = cashRefundBlockReason({
     isReturn: isReturnType,
     hasSource: !!source,
-    sourcePaid: source ? Number(source.paid_amount) || 0 : null,
+    sourcePaid: sourcePaidOnSource,
   });
   useEffect(() => {
     if (refundCashLocked) setRefundCash(true);
@@ -5695,6 +5730,7 @@ function NewInvoice() {
               enterKeyHint="next"
               aria-label={t("الكمية")}
               value={pickQty}
+              {...selectOnFocus}
               onChange={(e) => {
                 pickQtyRef.current = e.target.value;
                 setPickQty(e.target.value);
@@ -5710,6 +5746,7 @@ function NewInvoice() {
               enterKeyHint="done"
               aria-label={t("السعر")}
               value={pickPrice}
+              {...selectOnFocus}
               onChange={(e) => {
                 pickPriceRef.current = e.target.value;
                 setPickPrice(e.target.value);
@@ -6564,6 +6601,7 @@ function NewInvoice() {
                       inputMode="decimal"
                       dir="ltr"
                       value={rowQty}
+                      {...selectOnFocus}
                       onChange={(e) => setRowQty(e.target.value)}
                       aria-label={t("الكمية")}
                     />
@@ -6575,6 +6613,7 @@ function NewInvoice() {
                       inputMode="decimal"
                       dir="ltr"
                       value={rowPrice}
+                      {...selectOnFocus}
                       onChange={(e) => setRowPrice(e.target.value)}
                       aria-label={t("السعر")}
                     />
