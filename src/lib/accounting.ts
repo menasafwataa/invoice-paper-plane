@@ -1836,13 +1836,17 @@ export function invoiceBalance(
   // **السند المربوط بالفاتورة بيقلّل الباقي منها** (`payments.invoice_id`): فاتورة آجل ١٠٠٠ وسند
   // ٤٠٠ مربوط بيها كانت تطبع «الباقي من الفاتورة ١٠٠٠» والرصيد ٦٠٠ — والورق بيطبع ١٠٠٠
   // (١٨ ديسمبر ٢٠٢٦). الربط موجود في الشاشة (`statement.$kind.$id.tsx`) ومحدش كان بيقراه.
-  // **+ نصيب السندات غير المربوطة** (٢٩ ديسمبر ٢٠٢٦): ٣٬٩٢٣ سند من ٣٬٩٢٤ بلا `invoice_id`، فالباقي
-  // كان بيقرا كأن محدش دفع. التوزيع وقت العرض بس — صفر كتابة، ورصيد الطرف زي ما هو.
-  const linkedToInvoice = round2(
-    linkedPaidToInvoice(invoice.id, payments, partyType) + (fifoPaidFor(invoices, payments).get(String(invoice.id)) ?? 0),
-  );
+  const linkedToInvoice = linkedPaidToInvoice(invoice.id, payments, partyType);
+  /**
+   * **نصيب السندات غير المربوطة بيدخل «الباقي» بس، مش أثر الفاتورة** (٢٩ ديسمبر ٢٠٢٦).
+   *
+   * لو دخل في `effect` كمان، السند بيتخصم مرتين: مرة من الفاتورة ومرة كسطر سند في الكشف — ورصيد
+   * الطرف يتغيّر، وده ممنوع. `remaining` هو سطر «الباقي من الفاتورة» اللي بيسأل «فاضل كام على
+   * المستند ده؟»، وده اللي التوزيع بيجاوب عليه.
+   */
+  const fifoShare = fifoPaidFor(invoices, payments).get(String(invoice.id)) ?? 0;
   // نفس رقم «الباقي» اللي الشاشات والورق بيستخدموه: مقرّب، ومش أقل من صفر.
-  const remaining = isReturn ? 0 : Math.max(round2(remainingOf(invoice) - linkedToInvoice), 0);
+  const remaining = isReturn ? 0 : Math.max(round2(remainingOf(invoice) - round2(linkedToInvoice + fifoShare)), 0);
   const overpaid = Math.max(-net, 0);
   // A return that handed cash back carries the money it returned in a voucher of its own. That
   // voucher is dated the same instant and listed after the invoice, so it is not in «previous»:
