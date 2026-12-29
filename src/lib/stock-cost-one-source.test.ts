@@ -45,6 +45,10 @@ describe("سعر الشراء من مصدر واحد", () => {
     expect(PRODUCTS).not.toContain("qty * Number(p.cost_price)");
   });
 
+  it("الأصناف: سطر «من غير سعر شراء» بيظهر بس لو مفيش سعر في أي مصدر", () => {
+    expect(PRODUCTS).not.toContain("list.some((p) => !(Number(p.cost_price) > 0))");
+  });
+
   it("المخازن: قيمة «غير مخصّص لمخزن» بنفس سعر الكروت", () => {
     expect(WAREHOUSES).not.toContain("Math.abs(allocation.value)");
     expect(WAREHOUSES).toContain("allocationValue");

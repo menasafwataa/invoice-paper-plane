@@ -23,6 +23,7 @@ import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { negativeStockNote, openingNote } from "@/lib/movement-notes";
+import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { noteMovementTrace } from "@/lib/numbers-trace";
 import { baseQtyOf, inDayWindow, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
 import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty, moneyWithCurrency } from "@/lib/format";
@@ -127,6 +128,13 @@ function ProductMovementBody() {
   // All of the item's history until he picks a period, so nothing disappears on opening it.
   const [period, setPeriod] = useState<PeriodState>(() => newPeriod("all"));
   const selected = id ? products.find((p) => p.id === id) ?? null : null;
+  /**
+   * **سعر الشراء من نفس مصدر كل شاشة** (٢٩ ديسمبر ٢٠٢٦): سطور السجل كانت بتحسب الفرق بالفلوس من
+   * `cost_price` الخام، فصنف سعره من آخر فاتورة شراء كان سطر الجرد/التعديل بتاعه يطلع **بلا فلوس**
+   * خالص، وهو نفس الصنف اللي الكارت والمخزون بيقيّموه بسعر الفاتورة.
+   */
+  const invoiceCosts = useInvoicePurchaseCosts(!!selected && !(Number(selected.cost_price) > 0));
+  const itemCost = selected ? shownPurchaseCost(selected, invoiceCosts.data).value : 0;
   const whName = useMemo(() => (wid: string) => warehouses?.find((w) => w.id === wid)?.name ?? "—", [warehouses]);
   /**
    * سطور الطابور (فاتورة أو تحويل لسه ما اترفعش): بتيجي جاهزة من `pending.ts` — الشاشة ما
@@ -285,7 +293,9 @@ function ProductMovementBody() {
     const moveText = () =>
       `${t("حركة الصنف")}: ${selected.name}\n${t("الفترة")}: ${periodLabelOf(period)}\n------------------------\n` +
       moves.map((m) => `${moveLabel(m)} • ${formatDateTime(m.date)}: ${moveQty(m)}`).join("\n") +
-      (adjustment ? `\n${t("رصيد افتتاحي")}: ${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}` : "") +
+      // **الورق ما يطبعش رقم الشاشة رفضت تعرضه** (٢٩ ديسمبر ٢٠٢٦): الشاشة بتمنع «الافتتاحي المخترع»
+      // (`inventedOpening`)، ونص الواتساب والورق كانوا بيطبعوه — نفس الصنف، رقم في الرسالة ومش على الشاشة.
+      (adjustment && !inventedOpening ? `\n${t("رصيد افتتاحي")}: ${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}` : "") +
       `\n------------------------\n${t("داخل")}: ${formatQty(totalIn)}  ${t("خارج")}: ${formatQty(totalOut)}\n${t("الرصيد الحالي")}: ${formatQty(liveQty)} ${selected.unit}`;
     const moveDoc = () =>
       reportHtml(
@@ -297,7 +307,7 @@ function ProductMovementBody() {
           [t("الرصيد الحالي"), `${formatQty(liveQty)} ${selected.unit}`],
         ] as Array<[string, string]>)
           .concat(moves.map((m) => [`${moveLabel(m)} • ${formatDateTime(m.date)}`, moveQty(m)] as [string, string]))
-          .concat(adjustment ? [[t("رصيد افتتاحي"), `${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}`] as [string, string]] : []),
+          .concat(adjustment && !inventedOpening ? [[t("رصيد افتتاحي"), `${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}`] as [string, string]] : []),
         currencyOf(settings),
         logoSrc(settings.logo_path),
         [settings.phone, settings.address].filter(Boolean).join(" — "),
@@ -382,9 +392,9 @@ function ProductMovementBody() {
                 </p>
                 {/* **الفرق بالفلوس**: سطر الجرد كان بيقول الكمية بس، والواحد مش عارف ٦ قطع ناقصة
                     معناهم كام من رأس المال (مينا، ١٩ ديسمبر ٢٠٢٦). */}
-                {Number(selected.cost_price) > 0 && Number(row.log.delta) !== 0 && (
+                {itemCost > 0 && Number(row.log.delta) !== 0 && (
                   <p className="text-[11px] text-muted-foreground">
-                    {moneyWithCurrency(Number(row.log.delta) * Number(selected.cost_price), settings)}
+                    {moneyWithCurrency(Number(row.log.delta) * itemCost, settings)}
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
