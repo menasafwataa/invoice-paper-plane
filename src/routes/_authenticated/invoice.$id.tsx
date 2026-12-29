@@ -27,6 +27,7 @@ import { copyAsOf } from "@/lib/paper-balance";
 import { balanceGapFor, openingForPaper, paperAccountFor, paperPaymentsFor, partyRowsKnown } from "@/lib/paper-account";
 import { readPendingOpenings } from "@/lib/pending-opening";
 import { refundLineOf } from "@/lib/return-refund";
+import { returnFlagLine } from "@/lib/return-excess";
 import { forgetInvoiceInMirror, isNotLoaded, readOfflineEntry, saveLinesFromQuery, servedCopiesSnapshot } from "@/lib/offline-cache";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
@@ -1343,6 +1344,20 @@ function InvoiceDetail() {
       {canSeeBalances && (bal ? (
       <div className="mt-3 space-y-1.5 rounded-xl border border-border bg-card p-4 shadow-card text-sm">
         <p className="font-bold">{t("حساب {party}", { party: purchaseSide ? t("المورد") : t("العميل") })}</p>
+        {invoice.return_flag?.items?.length ? (
+          <div className="mb-2 rounded-lg border border-destructive/40 bg-destructive/5 p-2">
+            <p className="font-bold text-destructive-deep">{t("مرتجع بزيادة عن المباع")}</p>
+            <p className="mt-0.5 text-xs leading-relaxed">{returnFlagLine(invoice.return_flag)}</p>
+            <ul className="mt-1 space-y-0.5 text-xs">
+              {invoice.return_flag.items.slice(0, 5).map((i) => (
+                <li key={i.product_id}>
+                  {t("مباع")} {i.sold} · {t("مرتجع")} {i.returned} · {t("زيادة")} {i.excess}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
         <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
         <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
         <Line label={t("المدفوع:")} value={<Money value={paidTotal} settings={settings} />} valueClass={moneyTone(paidTotal, "text-success")} />

@@ -221,6 +221,11 @@ function InvoicesPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [unpaidOnly, setUnpaidOnly] = useState(false);
+  /**
+   * **قايمة المرتجعات اللي بزيادة عن المباع** (٣٠ ديسمبر ٢٠٢٦، قرار مينا): المستند بيتحفظ ويتعلّم،
+   * والفلتر ده هو القايمة اللي يفتحها ويراجعها بنفسه. مفيش مستند بيتعدّل من هنا.
+   */
+  const [excessOnly, setExcessOnly] = useState(false);
   // Whose invoices: a customer's or a supplier's. Purchase types are the supplier side.
   const [partySide, setPartySide] = useState<"all" | "customers" | "suppliers">("all");
   /**
@@ -304,6 +309,7 @@ function InvoicesPage() {
         if (from && day < from) return false;
         if (to && day > to) return false;
         if (unpaidOnly && remainingWithLinked(inv) <= 0.004) return false;
+        if (excessOnly && !inv.return_flag?.items?.length) return false;
         const supplierSide = inv.invoice_type === "purchase" || inv.invoice_type === "purchase_return";
         if (partySide === "customers" && supplierSide) return false;
         if (partySide === "suppliers" && !supplierSide) return false;
@@ -317,7 +323,7 @@ function InvoicesPage() {
         if (payKind === "credit" && cashRow) return false;
         return invoiceMatchesSearch(searchText, inv, needle);
       }),
-    [invoices, shownView, searchText, filter, from, to, unpaidOnly, partySide, partyFilter, payKind, s, allowedTypes, fromParam, toParam, needle, canSeePurchases],
+    [invoices, shownView, searchText, filter, from, to, unpaidOnly, excessOnly, partySide, partyFilter, payKind, s, allowedTypes, fromParam, toParam, needle, canSeePurchases],
   );
 
   // An edit still on the device is a document the books do not have yet: the row says so. The queue
@@ -389,7 +395,7 @@ function InvoicesPage() {
    * فاضي، والصح إن الشاشة تقول «مفيش فواتير في المدى ده» وتدّي طريق يرجع منه للكل.
    */
   const anyFilter =
-    filter !== "all" || Boolean(from || to || fromParam || toParam || typesParam) || unpaidOnly || partySide !== "all" || payKind !== "all" || partyFilter !== "";
+    filter !== "all" || Boolean(from || to || fromParam || toParam || typesParam) || unpaidOnly || excessOnly || partySide !== "all" || payKind !== "all" || partyFilter !== "";
   const clearFilters = () => {
     setFilter("all");
     setFrom("");
@@ -456,7 +462,7 @@ function InvoicesPage() {
             {t(f.label)}
           </Button>
         ))}
-        <Button size="chip" variant={showFilters || from || to || unpaidOnly || partySide !== "all" || payKind !== "all" || partyFilter ? "chipActive" : "chip"} onClick={() => setShowFilters((v) => !v)}>
+        <Button size="chip" variant={showFilters || from || to || unpaidOnly || excessOnly || partySide !== "all" || payKind !== "all" || partyFilter ? "chipActive" : "chip"} onClick={() => setShowFilters((v) => !v)}>
           <SlidersHorizontal className="size-3.5" /> {t("فلاتر")}
         </Button>
       </div>
@@ -519,6 +525,9 @@ function InvoicesPage() {
           <Button size="chip" variant={unpaidOnly ? "chipActive" : "chip"} className="col-span-2" onClick={() => setUnpaidOnly((v) => !v)}>
             {t("غير المسددة بالكامل فقط")}
           </Button>
+          <Button size="chip" variant={excessOnly ? "chipActive" : "chip"} className="col-span-2" onClick={() => setExcessOnly((v) => !v)}>
+            {t("مرتجعات بزيادة عن المباع")}
+          </Button>
           <div className="col-span-2">
             <p className="mb-1 text-xs text-muted-foreground">{t("نوع الطرف")}</p>
             <div className="flex flex-wrap gap-1.5">
@@ -555,7 +564,7 @@ function InvoicesPage() {
               ))}
             </div>
           </div>
-          {(from || to || unpaidOnly || partySide !== "all" || payKind !== "all" || partyFilter) && (
+          {(from || to || unpaidOnly || excessOnly || partySide !== "all" || payKind !== "all" || partyFilter) && (
             <Button variant="outline" size="sm" className="col-span-2" onClick={() => { setFrom(""); setTo(""); setUnpaidOnly(false); setPartySide("all"); setPayKind("all"); setPartyFilter(""); }}>
               {t("مسح الفلاتر")}
             </Button>
@@ -572,6 +581,9 @@ function InvoicesPage() {
             <div className="min-w-0 flex-1">
               <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
               <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>{INVOICE_TYPE_LABELS[inv.invoice_type]}</span>{" "}
+              {inv.return_flag?.items?.length ? (
+                <span className="inline-block rounded-md bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive-deep">{t("مرتجع بزيادة")}</span>
+              ) : null}{" "}
               <BranchBadge id={inv.branch_id} branches={branchView.branches} multi={branchView.multi} />
               <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDate(inv.created_at)}</p>
               <p className="text-xs text-muted-foreground">

@@ -1491,6 +1491,7 @@ export type Database = {
       customer_credit_status: { Args: { p_customer: string }; Returns: Json }
       data_epoch: { Args: Record<PropertyKey, never>; Returns: string }
       delete_invoice: { Args: { p_id: string }; Returns: undefined }
+      flag_return_excess: { Args: { p_id: string }; Returns: Json }
       delete_my_account: {
         Args: Record<PropertyKey, never>
         Returns: undefined

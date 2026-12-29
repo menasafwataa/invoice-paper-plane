@@ -213,6 +213,11 @@ export interface Invoice {
    * `null`/غايب = فاتورة قديمة، بتتحسب زي ما هي.
    */
   balance_block?: InvoiceBalanceBlock | null;
+  /**
+   * **علامة المرتجع الزيادة** (٣٠ ديسمبر ٢٠٢٦، قرار مينا): المستند بيتحفظ زي ما هو، وبيتعلّم بالكمية
+   * اللي زادت عن المباع والسبب — عشان يظهر في قايمة يفتحها، مش يتقبل صامت ولا يترفض.
+   */
+  return_flag?: { at?: string; reason: string; items: { product_id: string; sold: number; returned: number; excess: number }[] } | null;
   notes: string | null;
   stock_applied: boolean;
   /** For returns: the invoice being returned. */
