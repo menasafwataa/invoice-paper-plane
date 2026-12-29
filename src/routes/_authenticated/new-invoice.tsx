@@ -4396,12 +4396,20 @@ function NewInvoice() {
           const back = (await readOfflineEntry<Invoice>(`invoice:${inv.id}`, uid).catch(() => undefined)) as
             | { total?: unknown; paid_amount?: unknown; invoice_items?: unknown[] }
             | undefined;
-          const backLines = Array.isArray(back?.invoice_items) ? (back!.invoice_items as unknown[]).length : 0;
+          const backItems = Array.isArray(back?.invoice_items) ? (back!.invoice_items as Array<{ total?: unknown }>) : [];
+          const backLines = backItems.length;
           const sameTotal = back ? Math.abs(round2(Number(back.total) || 0) - round2(Number(total) || 0)) <= 0.004 : false;
           const samePaid = back ? Math.abs(round2(Number(back.paid_amount) || 0) - round2(Number(paidForSave) || 0)) <= 0.004 : false;
-          if (!back || !sameTotal || !samePaid || backLines !== savedLines.length) {
+          /**
+           * **مجموع البنود المحفوظة = مجموع اللي على الشاشة** (٢٩ ديسمبر ٢٠٢٦): العدد لوحده مش
+           * كفاية — سطر بسعر صفر أو بكمية غلط بيعدّي العدد. المقارنة على مجموع إجماليات السطور.
+           */
+          const wantSum = round2(savedLines.reduce((sum, it) => sum + (Number(it.total) || 0), 0));
+          const haveSum = round2(backItems.reduce((sum, it) => sum + (Number(it.total) || 0), 0));
+          const sameLinesSum = Math.abs(wantSum - haveSum) <= 0.05;
+          if (!back || !sameTotal || !samePaid || backLines !== savedLines.length || !sameLinesSum) {
             throw new Error(
-              `invoice-device-copy-verify:${inv.id}: total=${sameTotal} paid=${samePaid} lines=${backLines}/${savedLines.length}`,
+              `invoice-device-copy-verify:${inv.id}: total=${sameTotal} paid=${samePaid} lines=${backLines}/${savedLines.length} sum=${haveSum}/${wantSum}`,
             );
           }
           if (editing && String(inv.id) !== String(editing.id)) {
