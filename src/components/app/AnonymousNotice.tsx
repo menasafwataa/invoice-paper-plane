@@ -47,7 +47,7 @@ export function AnonymousNotice({
   return (
     <div
       role="status"
-      className="relative z-0 mb-1.5 flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-[11px]"
+      className="relative z-0 mb-1.5 flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-xs"
     >
       <ShieldAlert className="size-3.5 shrink-0 text-warning-deep" />
       <span className="min-w-0 flex-1 font-semibold">

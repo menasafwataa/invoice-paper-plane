@@ -1415,10 +1415,10 @@ function AppLayout() {
    * التطبيق كله ما بيرسمش. التعليق مكانه فوق `return`.
    */
   return (
-    <div className="mx-auto min-h-screen max-w-lg">
+    <div className="mx-auto min-h-dvh max-w-lg">
       {/* وضع التجربة بيتكتب فوق كل الشاشات، عشان ما يتنساش شغال بعد ما يتأكد إن الإعلانات بتظهر */}
       {adsTrialOn() && (
-        <div className="mx-4 mb-1 rounded-md bg-warning-fill px-3 py-1 text-center text-[11px] font-bold text-warning-foreground">
+        <div className="mx-4 mb-1 rounded-md bg-warning-fill px-3 py-1 text-center text-xs font-bold text-warning-foreground">
           {t("وضع تجربة: الإعلانات شغالة")}
         </div>
       )}
@@ -1523,7 +1523,7 @@ function AppLayout() {
                 n: arabicCount(pendingTotal, "تغيير", "تغييرين", "تغييرات"),
               })}
             </span>
-            <span className="shrink-0 rounded-lg bg-white/30 px-2 py-1 text-[11px]">{t("افتح")}</span>
+            <span className="shrink-0 rounded-lg bg-white/30 px-2 py-1 text-xs">{t("افتح")}</span>
           </button>
         )}
         {refusedDocs > 0 && !isLocalOnly() && !pendingBannerHidden && (
@@ -1531,7 +1531,7 @@ function AppLayout() {
             type="button"
             aria-label={t("إخفاء الشريط")}
             onClick={() => setPendingBannerHidden(true)}
-            className="mx-auto -mt-1 mb-2 block text-[11px] font-semibold text-muted-foreground underline"
+            className="mx-auto -mt-1 mb-2 block text-xs font-semibold text-muted-foreground underline"
           >
             {t("إخفاء الشريط")}
           </button>

@@ -171,7 +171,7 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
                 valueClass={invoiceRemaining(header) > 0 ? "text-destructive-deep" : ""}
               />
             </div>
-            <p className="mt-2 text-[11px] text-muted-foreground">
+            <p className="mt-2 text-xs text-muted-foreground">
               {t("البنود مش على الموبايل — نزّلها مرة واحدة والنت شغال.")}
             </p>
           </div>
@@ -1286,7 +1286,7 @@ function InvoiceDetail() {
             الفاتورة). `traceEnabled()` بتتخزن على الجهاز، فأي جهاز اتفتح عليه `?trace=order` مرة كان
             بيفضل يوري السطر للأبد. القيد بـ`DEV` بيقفله في البناء النازل للناس. */}
         {import.meta.env.DEV && traceEnabled() && (
-          <p className="pt-1 font-mono text-[10px] leading-relaxed text-muted-foreground" dir="ltr">
+          <p className="pt-1 font-mono text-xs leading-relaxed text-muted-foreground" dir="ltr">
             paid_amount={Number(invoice.paid_amount) || 0} · payment_recorded=
             {invoice.payment_recorded === true ? "true" : invoice.payment_recorded === false ? "false" : "absent"} · total=
             {Number(invoice.total) || 0}
@@ -1306,7 +1306,7 @@ function InvoiceDetail() {
           * و«الرصيد بعد الفاتورة» بيعدّ **كل سندات الحساب** — سند قبض مستقل بيقلّل رصيد الحساب وما
           * بيقلّلش باقي فاتورة معيّنة. السطرين تحت بيقولوا ده بالكلام عشان الرقمين ما يتقروا غلط.
           */}
-        <p className="-mt-1 text-[11px] leading-relaxed text-muted-foreground">
+        <p className="-mt-1 text-xs leading-relaxed text-muted-foreground">
           {t("السندات المربوطة بالفاتورة بس. أي سند على الحساب مش مربوط بفاتورة بيظهر في رصيد الحساب تحت.")}
         </p>
         {Number(bal.overpaid) > 0 && (
@@ -1362,7 +1362,7 @@ function InvoiceDetail() {
               {/* نص السيرفر الخام بيتعرض مترجم زي الرسالة فوق: صف قديم محفوظ من غير ترجمة كان
                   بيوري جملة إنجليزي عن صلاحيات قاعدة البيانات لمينا. */}
               {queuedEdit.lastErrorRaw && (
-                <p dir="auto" className="mt-1 text-[10px] opacity-80">
+                <p dir="auto" className="mt-1 text-xs opacity-80">
                   {shownSendProblem(queuedEdit.lastErrorRaw)}
                 </p>
               )}

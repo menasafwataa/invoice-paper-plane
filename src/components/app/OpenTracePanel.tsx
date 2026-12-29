@@ -61,7 +61,7 @@ export function OpenTracePanel() {
   const total = last?.ms ?? 0;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 max-h-[70vh] overflow-auto border-t-2 border-primary bg-background/98 p-3 text-[11px] shadow-lg">
+    <div className="fixed inset-x-0 bottom-0 z-50 max-h-[70vh] overflow-auto border-t-2 border-primary bg-background/98 p-3 text-xs shadow-lg">
       <div className="mb-1 flex items-center justify-between">
         <b className="text-xs">{t("قياس الفتح")}</b>
         <button type="button" className="rounded border px-2 py-0.5" onClick={() => setOpen(false)}>

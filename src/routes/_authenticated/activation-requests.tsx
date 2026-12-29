@@ -129,15 +129,15 @@ function ActivationRequestsScreenBody() {
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-bold">{r.company_name || t("من غير اسم")}</p>
-                    <p className="mt-0.5 text-[11px] text-muted-foreground">{stamp(r.created_at)}</p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">{stamp(r.created_at)}</p>
                   </div>
-                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${STATUS_STYLE[r.status]}`}>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${STATUS_STYLE[r.status]}`}>
                     {t(STATUS_LABEL[r.status])}
                   </span>
                 </div>
 
                 <div className="mt-2 flex items-center gap-2 rounded-lg border border-border bg-secondary p-2">
-                  <span className="text-[11px] font-bold">{t("كود الطلب")}</span>
+                  <span className="text-xs font-bold">{t("كود الطلب")}</span>
                   <b dir="ltr" className="font-mono text-base tracking-widest">
                     {r.request_code}
                   </b>
@@ -180,7 +180,7 @@ function ActivationRequestsScreenBody() {
                     </Button>
                   </div>
                 ) : (
-                  <p className="mt-2 text-[11px] text-muted-foreground">{r.handled_at ? t("اتعلّم في {d}", { d: stamp(r.handled_at) }) : ""}</p>
+                  <p className="mt-2 text-xs text-muted-foreground">{r.handled_at ? t("اتعلّم في {d}", { d: stamp(r.handled_at) }) : ""}</p>
                 )}
               </div>
             ))}

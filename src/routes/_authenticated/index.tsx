@@ -613,7 +613,7 @@ function Home() {
           >
             <Bell className="size-5 text-primary" />
             {unreadCount > 0 && (
-              <span className="absolute -top-1.5 -end-1.5 grid min-w-5 place-items-center rounded-full bg-destructive-fill px-1 text-[10px] font-bold text-destructive-foreground">
+              <span className="absolute -top-1.5 -end-1.5 grid min-w-5 place-items-center rounded-full bg-destructive-fill px-1 text-xs font-bold text-destructive-foreground">
                 {unreadCount}
               </span>
             )}
@@ -627,7 +627,7 @@ function Home() {
       {/* **سطر واحد صغير** (٢٦ ديسمبر ٢٠٢٦): الصندوق الطويل كان بياخد نظر من الأرقام. نفس المعنى
           في سطر، والتفصيل الكامل في شاشة التقارير. */}
       {branchView.multi && (
-        <p className="mb-3 text-[11px] font-medium leading-tight text-muted-foreground">
+        <p className="mb-3 text-xs font-medium leading-tight text-muted-foreground">
           {t("أرقام الشركة كلها · آخر الفواتير للفرع الحالي")}
         </p>
       )}
@@ -721,7 +721,7 @@ function Home() {
         <button
           type="button"
           onClick={() => window.dispatchEvent(new Event("open-pending-writes"))}
-          className="mt-2 w-full rounded-xl bg-muted p-2.5 text-start text-[11px] font-semibold leading-relaxed text-muted-foreground"
+          className="mt-2 w-full rounded-xl bg-muted p-2.5 text-start text-xs font-semibold leading-relaxed text-muted-foreground"
         >
           {/*
             **نفس كلمة البانر** (٢٣ ديسمبر ٢٠٢٦): الطابور كان بيتقال بثلاث كلمات في نفس الوقت —
@@ -801,7 +801,7 @@ function Home() {
                 <a.icon className="size-5" />
               </span>
               <span className="text-xs font-semibold leading-tight">{t(a.title)}</span>
-              <span className="mt-0.5 text-[10px] leading-tight text-muted-foreground">
+              <span className="mt-0.5 text-xs leading-tight text-muted-foreground">
                 {t(a.sub)}
                 {a.to === "/orders" && unseenCount > 0 ? ` · ${t("{n} جديد", { n: unseenCount })}` : ""}
               </span>
@@ -842,7 +842,7 @@ function Home() {
               <MoreHorizontal className="size-5" />
             </span>
             <span className="text-xs font-semibold leading-tight">{t("المزيد")}</span>
-            <span className="mt-0.5 text-[10px] leading-tight text-muted-foreground">
+            <span className="mt-0.5 text-xs leading-tight text-muted-foreground">
               {t("{n} إجراء تاني", { n: String(actions.length - 6) })}
             </span>
           </button>
@@ -919,7 +919,7 @@ function Tile({
     <>
       {/* **الرقم هو البطل** (٢٦ ديسمبر ٢٠٢٦): العنوان صغير وخفيف، والمبلغ كبير وثقيل — الفرق بين
           الرقم والكلام يبان من أول نظرة. نفس المكوّن بيستخدمه كارت المبيعات والمستحقات. */}
-      <p className="text-[11px] font-medium tracking-wide text-muted-foreground">{label}</p>
+      <p className="text-xs font-medium tracking-wide text-muted-foreground">{label}</p>
       <div className="mt-1.5">
         {typeof value === "string" ? (
           // كلمة حالة («لسه بيتحسب») مش رقم: صغيرة ورمادية. الرقم بس هو اللي بياخد حجم البطل.
@@ -933,7 +933,7 @@ function Tile({
         )}
       </div>
       {note ? (
-        <p className="mt-0.5 text-[10px] leading-tight text-muted-foreground">{note}</p>
+        <p className="mt-0.5 text-xs leading-tight text-muted-foreground">{note}</p>
       ) : null}
     </>
   );

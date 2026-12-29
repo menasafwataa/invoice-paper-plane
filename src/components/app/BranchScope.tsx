@@ -28,17 +28,17 @@ export function BranchLine({ view, extra, scope, companyNote, kind }: { view: Br
   const label = company || !narrowed(view) ? "كل الفروع" : (name ?? "فرع غير معروف");
   return (
     <>
-      <p className="mt-1 text-[11px] text-muted-foreground">
+      <p className="mt-1 text-xs text-muted-foreground">
         {t("الفرع:")} <b className="text-primary">{t(label)}</b>
       </p>
       {/* النص بيتبع نوع الحساب: كشف المورد كان مكتوب فيه «رصيد العميل» (٢٠ ديسمبر ٢٠٢٦). */}
       {company && (
-        <p className="text-[11px] text-muted-foreground">{t(companyNote ?? companyBalanceNote(kind))}</p>
+        <p className="text-xs text-muted-foreground">{t(companyNote ?? companyBalanceNote(kind))}</p>
       )}
       {!company && view.filtering && (
-        <p className="text-[11px] text-muted-foreground">{t("الصفوف القديمة اللي اتسجلت قبل الفروع (من غير فرع) بتظهر في كل فرع.")}</p>
+        <p className="text-xs text-muted-foreground">{t("الصفوف القديمة اللي اتسجلت قبل الفروع (من غير فرع) بتظهر في كل فرع.")}</p>
       )}
-      {extra && <p className="text-[11px] text-muted-foreground">{t(extra)}</p>}
+      {extra && <p className="text-xs text-muted-foreground">{t(extra)}</p>}
       {!company && <BranchNote view={view} />}
     </>
   );
@@ -50,7 +50,7 @@ export function BranchBadge({ id, branches, multi }: { id: string | null | undef
   const text = branchBadge(id, branches);
   if (!text) return null;
   return (
-    <span className="inline-block rounded-md border border-border bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">{t(text)}</span>
+    <span className="inline-block rounded-md border border-border bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground">{t(text)}</span>
   );
 }
 
@@ -60,7 +60,7 @@ export function BranchChoiceChips({ view, value, onChange }: { view: BranchView;
   if (view.scoped || view.branches.length < 2) return null;
   return (
     <div className="mt-2">
-      <p className="mb-1 text-[11px] text-muted-foreground">{t("الفرع")}</p>
+      <p className="mb-1 text-xs text-muted-foreground">{t("الفرع")}</p>
       <div className="flex flex-wrap gap-1.5">
         <Button size="chip" variant={value === "active" ? "chipActive" : "chip"} onClick={() => onChange("active")}>
           {t("الفرع الحالي")}

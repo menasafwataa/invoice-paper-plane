@@ -76,8 +76,8 @@ export function Money({
       className={`inline-flex max-w-full items-baseline gap-[0.22em] whitespace-nowrap${zero ? " opacity-75" : ""}${className ? ` ${className}` : ""}`}
     >
       <span dir="ltr" style={{ unicodeBidi: "isolate" }}>{formatMoney(value)}</span>
-      <span dir="rtl" style={{ unicodeBidi: "isolate" }} className="shrink-0 whitespace-nowrap text-[0.55em] font-normal opacity-75">{currencyOf(settings)}</span>
-      {after ? <span className="ms-1 text-[0.7em] font-normal opacity-75">{after}</span> : null}
+      <span dir="rtl" style={{ unicodeBidi: "isolate" }} className="money-unit shrink-0 whitespace-nowrap font-normal opacity-75">{currencyOf(settings)}</span>
+      {after ? <span className="money-after ms-1 font-normal opacity-75">{after}</span> : null}
     </span>
   );
 }

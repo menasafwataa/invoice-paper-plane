@@ -108,7 +108,7 @@ export function MemoryPanel() {
   return (
     <div className="mb-3 rounded-xl border border-border bg-card p-3" data-testid="memory-panel">
       <p className="lbl mb-1">{t("القياس على الجهاز")}</p>
-      <ul className="space-y-0.5 text-[11px] leading-relaxed" dir="rtl">
+      <ul className="space-y-0.5 text-xs leading-relaxed" dir="rtl">
         <li>
           <span className="font-semibold">{t("ذاكرة الـJS")}:</span>{" "}
           {reading?.heapUsed != null ? (
@@ -150,7 +150,7 @@ export function MemoryPanel() {
       </ul>
       <button
         type="button"
-        className="mt-2 rounded-md border border-border px-2 py-1 text-[11px] font-bold"
+        className="mt-2 rounded-md border border-border px-2 py-1 text-xs font-bold"
         onClick={() => void measure()}
       >
         {t("قيس تاني")}

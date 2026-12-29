@@ -23,7 +23,7 @@ export function WebIntro({ children }: { children: ReactNode }) {
     setShow(false);
   };
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center px-6 py-10 text-center">
+    <main className="mx-auto flex min-h-dvh max-w-md flex-col items-center justify-center px-6 py-10 text-center">
       <img src={logo} alt="" width={88} height={88} className="rounded-2xl shadow-card" />
       <h1 className="mt-5 text-3xl font-extrabold">{t("المندوب")}</h1>
       <p className="mt-2 text-sm leading-6 text-muted-foreground">

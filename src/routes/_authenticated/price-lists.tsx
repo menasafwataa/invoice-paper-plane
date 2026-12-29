@@ -300,7 +300,7 @@ function PriceListsPageBody() {
                 <p className="flex items-center gap-1.5 text-sm font-bold">
                   {list.name}
                   {list.is_default && (
-                    <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                    <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-bold text-primary">
                       {t("الافتراضية")}
                     </span>
                   )}
@@ -390,7 +390,7 @@ function PriceListsPageBody() {
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-xs font-semibold">{p.name}</p>
-                    <p className="text-[11px] text-muted-foreground">
+                    <p className="text-xs text-muted-foreground">
                       {t("سعر البيع")}: <Money value={Number(p.sale_price) || 0} settings={settings} />
                     </p>
                   </div>

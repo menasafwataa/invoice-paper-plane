@@ -302,16 +302,16 @@ function ChequesLoaded() {
               {c.cheque_number ? `${t("شيك")} ${c.cheque_number}` : t("بدون رقم")}
               {c.bank ? ` · ${c.bank}` : ""}
             </p>
-            <span className={`mt-1 inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${CHEQUE_BADGE[c.status]}`}>
+            <span className={`mt-1 inline-block rounded-md px-2 py-0.5 text-xs font-semibold text-tile-foreground ${CHEQUE_BADGE[c.status]}`}>
               {c.status === "pending" ? t("تحت التحصيل") : c.status === "collected" ? t("محصل") : t("مرتجع")}
             </span>
           </div>
           <div className="text-end">
             <p className="text-sm font-bold tabular-nums"><Money value={Number(c.amount)} settings={settings} /></p>
             {late > 0 ? (
-              <p className="mt-0.5 text-[11px] font-bold text-destructive-deep">{t("متأخر {n}", { n: arabicCount(late, "يوم", "يومين", "أيام") })}</p>
+              <p className="mt-0.5 text-xs font-bold text-destructive-deep">{t("متأخر {n}", { n: arabicCount(late, "يوم", "يومين", "أيام") })}</p>
             ) : c.status === "pending" ? (
-              <p className="mt-0.5 text-[11px] text-muted-foreground">{dayLabel(c.due_date)}</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">{dayLabel(c.due_date)}</p>
             ) : null}
           </div>
         </div>
@@ -351,15 +351,15 @@ function ChequesLoaded() {
 
       <div className="grid grid-cols-3 gap-2">
         <div className="rounded-xl border border-border bg-card p-2.5 text-center shadow-card">
-          <p className="text-[11px] text-muted-foreground">{t("تحت التحصيل")}</p>
+          <p className="text-xs text-muted-foreground">{t("تحت التحصيل")}</p>
           <p className="mt-0.5 text-sm font-bold tabular-nums"><Money value={totals.pending} settings={settings} /></p>
         </div>
         <div className={`rounded-xl border p-2.5 text-center shadow-card ${totals.overdue > 0 ? "border-destructive/40 bg-destructive-soft" : "border-border bg-card"}`}>
-          <p className="text-[11px] text-muted-foreground">{t("متأخر")}</p>
+          <p className="text-xs text-muted-foreground">{t("متأخر")}</p>
           <p className={`mt-0.5 text-sm font-bold tabular-nums ${moneyTone(totals.overdue, "text-destructive-deep")}`}><Money value={totals.overdue} settings={settings} /></p>
         </div>
         <div className="rounded-xl border border-border bg-card p-2.5 text-center shadow-card">
-          <p className="text-[11px] text-muted-foreground">{t("محصل الشهر ده")}</p>
+          <p className="text-xs text-muted-foreground">{t("محصل الشهر ده")}</p>
           <p className={`mt-0.5 text-sm font-bold tabular-nums ${moneyTone(totals.collected, "text-success")}`}><Money value={totals.collected} settings={settings} /></p>
         </div>
       </div>

@@ -242,7 +242,7 @@ function RemindersLoaded() {
             <div key={row.id} className="flex items-center gap-2 rounded-xl border border-border bg-card p-2.5 shadow-card">
               <Link to="/statement/$kind/$id" params={{ kind: "customer", id: row.id }} className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{row.name}</p>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {row.daysLate === null ? t("رصيد افتتاحي — العمر مش معروف") : t("متأخر {d} يوم", { d: String(row.daysLate) })}
                   {row.lastReminded ? ` · ${t("آخر تذكير {d}", { d: row.lastReminded })}` : ` · ${t("عمره ما اتذكّر")}`}
                 </p>
@@ -268,7 +268,7 @@ function RemindersLoaded() {
           )}
         </div>
       )}
-      <p className="mt-3 text-[11px] text-muted-foreground">
+      <p className="mt-3 text-xs text-muted-foreground">
         {t("الإشعار بيوصل مرة واحدة في اليوم. واتساب ما بيسمحش لتطبيق يبعت بداله — بتدوس على العميل فتفتح الرسالة جاهزة، وتبعتها انت.")}
       </p>
       <Link to="/collections" className="mt-2 flex items-center justify-center gap-1 text-xs font-semibold text-primary">

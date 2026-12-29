@@ -178,7 +178,7 @@ function ReportBody() {
             ))}
           </div>
 
-          <div className="mb-2 flex items-center gap-2 text-[11px]">
+          <div className="mb-2 flex items-center gap-2 text-xs">
             {(["open", "view", "closed"] as AccessState[]).map((s) => (
               <span key={s} className={`rounded px-2 py-0.5 font-semibold ${CHIP[s]}`}>{STATE_LABEL[s]}</span>
             ))}
@@ -195,20 +195,20 @@ function ReportBody() {
                     <div className="flex items-center justify-between gap-2 px-3 py-2">
                       <span className="min-w-0 flex-1 truncate text-sm font-bold">
                         {screen.title}
-                        <span className="ms-1 text-[10px] font-normal text-muted-foreground" dir="ltr">{screen.path}</span>
+                        <span className="ms-1 text-xs font-normal text-muted-foreground" dir="ltr">{screen.path}</span>
                       </span>
-                      <span className={`shrink-0 rounded px-2 py-0.5 text-[11px] font-semibold ${CHIP[state]}`}>{STATE_LABEL[state]}</span>
+                      <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${CHIP[state]}`}>{STATE_LABEL[state]}</span>
                     </div>
                     {cmds.map((c) => {
                       const key = COMMAND_KEYS[c.id] ?? null;
                       const cs = commandState(state, allowedFor(data, person, key));
                       return (
                         <div key={c.id} className="flex items-center justify-between gap-2 bg-secondary/30 px-3 py-1 ps-6">
-                          <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground" dir="ltr">
+                          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" dir="ltr">
                             {c.id}
                             {key ? ` · ${key}` : ` · ${t("بدون مفتاح")}`}
                           </span>
-                          <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold ${CHIP[cs]}`}>{STATE_LABEL[cs]}</span>
+                          <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold ${CHIP[cs]}`}>{STATE_LABEL[cs]}</span>
                         </div>
                       );
                     })}
@@ -233,7 +233,7 @@ function ReportBody() {
           <Button className="mt-3 w-full" onClick={print} disabled={people.length === 0}>
             <Printer className="size-4" /> {t("طباعة الكشف")}
           </Button>
-          <p className="mt-2 flex items-center justify-center gap-1 text-[11px] text-muted-foreground">
+          <p className="mt-2 flex items-center justify-center gap-1 text-xs text-muted-foreground">
             <ShieldCheck className="size-3.5" /> {t("الكشف لصاحب الحساب بس")}
           </p>
         </>

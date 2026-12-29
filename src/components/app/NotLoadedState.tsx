@@ -96,12 +96,12 @@ export function NotLoadedState({ what, queryKey }: { what: string; queryKey?: st
         {t("محتاجة نت مرة واحدة عشان تنزل، وبعد كده بتفتح من غير نت.")}
       </p>
       {busy && (
-        <p className="mt-2 text-[11px] font-semibold text-primary">
+        <p className="mt-2 text-xs font-semibold text-primary">
           {t("بيحاول ينزّل {what}…", { what })}
         </p>
       )}
       {reason && (
-        <p className="mt-2 rounded-lg bg-destructive/10 px-2 py-1.5 text-[11px] font-semibold text-destructive-deep">
+        <p className="mt-2 rounded-lg bg-destructive/10 px-2 py-1.5 text-xs font-semibold text-destructive-deep">
           {t("آخر محاولة فشلت: {reason}", { reason })}
         </p>
       )}

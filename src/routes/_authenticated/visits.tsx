@@ -181,9 +181,9 @@ function VisitsBody() {
           aria-pressed={view === "visited"}
           className={`rounded-xl border p-3 text-center shadow-card ${view === "visited" ? "border-success bg-success/10" : "border-border bg-card"}`}
         >
-          <p className="text-[11px] text-muted-foreground">{t("تمت زيارتهم")}</p>
+          <p className="text-xs text-muted-foreground">{t("تمت زيارتهم")}</p>
           <p className="mt-1 text-xl font-bold text-success">{visitsCount(visitedTotal, windowInvoicesMissing)}</p>
-          <p className="mt-0.5 text-[10px] text-muted-foreground">{t("اضغط للعرض")}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t("اضغط للعرض")}</p>
         </button>
         <button
           type="button"
@@ -191,13 +191,13 @@ function VisitsBody() {
           aria-pressed={view === "remaining"}
           className={`rounded-xl border p-3 text-center shadow-card ${view === "remaining" ? "border-warning bg-warning/10" : "border-border bg-card"}`}
         >
-          <p className="text-[11px] text-muted-foreground">{t("الباقي")}</p>
+          <p className="text-xs text-muted-foreground">{t("الباقي")}</p>
           <p className="mt-1 text-xl font-bold text-warning-deep">{visitsCount(remaining.length, windowInvoicesMissing || customersMissing)}</p>
-          <p className="mt-0.5 text-[10px] text-muted-foreground">{t("اضغط للعرض")}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t("اضغط للعرض")}</p>
         </button>
       </div>
       {!isLocalOnly() && pendingOnly.length > 0 && (
-        <p className="mt-2 rounded-xl border border-warning/40 bg-warning/10 p-2 text-center text-[11px] font-semibold text-warning-deep">
+        <p className="mt-2 rounded-xl border border-warning/40 bg-warning/10 p-2 text-center text-xs font-semibold text-warning-deep">
           {t("{n} فاتورة لسه ما اتبعتتش — هتتحسب زيارة أول ما تتبعت", { n: pendingOnly.length })}
         </p>
       )}

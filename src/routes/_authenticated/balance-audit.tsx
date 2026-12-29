@@ -217,7 +217,7 @@ function BalanceAuditBody() {
         </p>
         {cashRefund.rows.length > 0 && (
           <div className="mt-2 overflow-auto">
-            <table className="w-full text-[11px]" dir="rtl">
+            <table className="w-full text-xs" dir="rtl">
               <thead className="text-muted-foreground">
                 <tr>
                   <th className="p-1 text-start">{t("العميل")}</th>
@@ -256,7 +256,7 @@ function BalanceAuditBody() {
                 {t("الفحص مش كامل — فيه حاجة مش على الجهاز، والفحص ما قدرش يحكم عليها.")}
               </p>
               {result.skipped.length > 0 && (
-                <p className="mt-1 text-[11px] font-semibold text-warning-deep">
+                <p className="mt-1 text-xs font-semibold text-warning-deep">
                   {t("الفحوصات اللي ما اتعملتش:")} {result.skipped.map((k) => AUDIT_LABELS[k]).join(" · ")}
                 </p>
               )}
@@ -264,7 +264,7 @@ function BalanceAuditBody() {
           )}
           <div className="rounded-xl border border-border bg-card p-3 shadow-card">
             <p className="text-xs font-bold">{result.summary}</p>
-            <p className="mt-1 text-[11px] text-muted-foreground">
+            <p className="mt-1 text-xs text-muted-foreground">
               {t("الفحص بيقرا اللي على الجهاز بس، ومن غير نت. مفيش أي إصلاح تلقائي — كل سطر بيوديك على الصنف أو الفاتورة.")}
             </p>
             <Button variant="outline" className="mt-2 w-full gap-1" onClick={() => void copy()}>
@@ -277,32 +277,32 @@ function BalanceAuditBody() {
           <div className="mt-2 rounded-xl border border-border bg-card p-3 shadow-card">
             <p className="text-xs font-bold">{t("فواتير ممكن تكون مكررة")}</p>
             {duplicates.length === 0 ? (
-              <p className="mt-1 text-[11px] text-muted-foreground">{t("مفيش فواتير مكررة.")}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("مفيش فواتير مكررة.")}</p>
             ) : (
               <>
-                <p className="mt-1 text-[11px] font-semibold text-destructive-deep">
+                <p className="mt-1 text-xs font-semibold text-destructive-deep">
                   {t("{n} فاتورة ممكن تكون متسجلة مرتين — راجعها قبل أي حاجة.", { n: String(duplicates.length) })}
                 </p>
                 <div className="mt-2 space-y-2">
                   {duplicates.map((pair) => (
                     <div key={`${pair.keep.id}-${pair.suspect.id}`} className="rounded-lg border border-border bg-background p-2.5">
                       <p className="text-xs font-bold">
-                        <span className={`me-1 rounded px-1.5 py-0.5 text-[10px] ${duplicateConfidence(pair) === "likely" ? "bg-destructive-fill text-destructive-foreground" : "bg-warning-fill text-warning-foreground"}`}>
+                        <span className={`me-1 rounded px-1.5 py-0.5 text-xs ${duplicateConfidence(pair) === "likely" ? "bg-destructive-fill text-destructive-foreground" : "bg-warning-fill text-warning-foreground"}`}>
                           {duplicateConfidence(pair) === "likely" ? t("مكررة على الأرجح") : t("مش متأكد")}
                         </span>
                         {pair.suspect.party_name?.trim() || t("بدون عميل")}
                         {pair.suspect.number ? ` · ${pair.suspect.number}` : ""}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {formatDateTime(pair.suspect.created_at)}
                         {" · "}
                         {duplicateDetail(pair)}
                       </p>
-                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {t("الفاتورة التانية:")} {pair.keep.number ?? t("بدون رقم")} · {kindWord(pair.keep.invoice_type)} · {formatDateTime(pair.keep.created_at)}
                       </p>
                       <div className="mt-1.5 flex flex-wrap justify-end gap-2">
-                        <Link to="/invoice/$id" params={{ id: pair.keep.id }} className="rounded-lg border border-border px-2 py-1 text-[11px] font-semibold">
+                        <Link to="/invoice/$id" params={{ id: pair.keep.id }} className="rounded-lg border border-border px-2 py-1 text-xs font-semibold">
                           {t("افتح الأقدم")}
                         </Link>
                         {canDelete && (
@@ -331,7 +331,7 @@ function BalanceAuditBody() {
                   ({result.openingTotals.count} — {t("مجموع الكميات")} {formatQty(result.openingTotals.qty)})
                 </span>
               </h2>
-              <p className="mb-1 text-[11px] text-muted-foreground">
+              <p className="mb-1 text-xs text-muted-foreground">
                 {t("كمية موجودة في الصنف مش جاية من فاتورة ولا من سجل حركات — غالباً مكتوبة في خانة «الكمية» أو مستوردة. راجعها واحدة واحدة.")}
               </p>
               <div className="space-y-1.5">
@@ -341,24 +341,24 @@ function BalanceAuditBody() {
                       <div className="flex items-baseline justify-between gap-2">
                         <p className="truncate text-xs font-bold">{o.name}</p>
                         <p className="whitespace-nowrap text-xs font-bold">
-                          {formatQty(o.qty)} <span className="text-[10px] font-normal">{o.unit}</span>
+                          {formatQty(o.qty)} <span className="text-xs font-normal">{o.unit}</span>
                         </p>
                       </div>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="text-xs text-muted-foreground">
                         {o.at ? `${t("تاريخ الحركة")}: ${o.at.slice(0, 10)}` : t("مفيش تاريخ مسجّل")}
                         {o.impact !== o.qty ? ` · ${t("القيمة")}: ${moneyWithCurrency(Number(o.impact), null)}` : ""}
                       </p>
                       {o.afterFirstInvoice && (
-                        <p className="text-[11px] font-bold text-warning-deep">{t("الافتتاحي ده تاريخه بعد أول فاتورة على الصنف — راجعه.")}</p>
+                        <p className="text-xs font-bold text-warning-deep">{t("الافتتاحي ده تاريخه بعد أول فاتورة على الصنف — راجعه.")}</p>
                       )}
                       {o.noOtherMovements && (
-                        <p className="text-[11px] font-bold text-warning-deep">{t("الصنف ده مالوش أي حركة تانية — الافتتاحي هو رصيده كله.")}</p>
+                        <p className="text-xs font-bold text-warning-deep">{t("الصنف ده مالوش أي حركة تانية — الافتتاحي هو رصيده كله.")}</p>
                       )}
                     </div>
                   </Link>
                 ))}
                 {result.openings.length > 100 && (
-                  <p className="text-[11px] font-semibold text-muted-foreground">
+                  <p className="text-xs font-semibold text-muted-foreground">
                     {t("وفيه {n} كمان — «انسخ النتيجة» بيجيبهم كلهم.", { n: String(result.openings.length - 100) })}
                   </p>
                 )}
@@ -389,7 +389,7 @@ function BalanceAuditBody() {
                           <Search className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
                           <div className="min-w-0">
                             <p className="truncate text-xs font-bold">{i.title}</p>
-                            <p className="text-[11px] text-muted-foreground">{i.detail}</p>
+                            <p className="text-xs text-muted-foreground">{i.detail}</p>
                           </div>
                         </div>
                       );
@@ -410,7 +410,7 @@ function BalanceAuditBody() {
                       return <div key={`${kind}-${idx}`}>{body}</div>;
                     })}
                   {result.issues.filter((i) => i.kind === kind).length > (kind === "duplicate-suspect" ? 20 : 200) && (
-                    <p className="text-[11px] font-semibold text-muted-foreground">
+                    <p className="text-xs font-semibold text-muted-foreground">
                       {t("وفيه {n} كمان — «انسخ النتيجة» بيجيبهم كلهم.", {
                         n: String(result.issues.filter((i) => i.kind === kind).length - (kind === "duplicate-suspect" ? 20 : 200)),
                       })}

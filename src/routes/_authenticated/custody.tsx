@@ -405,7 +405,7 @@ function CustodyBody() {
               {/* **كل بند في سطر بإشارته** (٢٣ ديسمبر ٢٠٢٦): المعادلة في سطر واحد كانت بتخلي
                   الإشارات بين أرقام عربية تقع في ناحية غامضة (RTL) والقارئ مش عارف بيجمع ولا بيطرح. */}
               {c ? (
-                <div className="mt-1 space-y-0.5 text-[11px] text-muted-foreground">
+                <div className="mt-1 space-y-0.5 text-xs text-muted-foreground">
                   <p>{t("مبيعات نقدية")}: <span className="tabular-nums">{moneyWithCurrency(c.cashSales, settings)}</span></p>
                   <p>+ {t("تحصيلات")}: <span className="tabular-nums">{moneyWithCurrency(c.collected, settings)}</span></p>
                   <p>− {t("مصاريف")}: <span className="tabular-nums">{moneyWithCurrency(c.spent, settings)}</span></p>
@@ -421,7 +421,7 @@ function CustodyBody() {
                   <p>+ {t("تسليم عهدة")}: <span className="tabular-nums">{moneyWithCurrency(c.handed, settings)}</span></p>
                 </div>
               ) : (
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {/* **مفيش «نزّل» في وضع الجهاز** (٢٣ ديسمبر ٢٠٢٦): الجهاز هو المصدر، والنص ده
                       بيوعد بتنزيل مالوش وجود. القيمة بتفضل «—» بلا وعد كاذب. */}
                   {!isLocalOnly() ? t("كاش العهدة محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل") : t("مش محسوب")}
@@ -445,7 +445,7 @@ function CustodyBody() {
               <div key={m.user_id} className="flex items-center justify-between rounded-lg bg-secondary px-2.5 py-2">
                 <div>
                   <p className="text-xs font-bold">{nameOf(m.user_id)}</p>
-                  <p className="text-[10px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {c
                       ? t("نقدية {a} · تحصيل {b} · مصاريف {c} · موردين {e} · تسليم {d}", { a: moneyWithCurrency(c.cashSales, settings), b: moneyWithCurrency(c.collected, settings), c: moneyWithCurrency(c.spent, settings), d: moneyWithCurrency(c.handed, settings), e: moneyWithCurrency(c.supplierPaid, settings) })
                       : t("مش محسوب")}
@@ -456,7 +456,7 @@ function CustodyBody() {
             );
           })}
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           {t("إجمالي الكاش في اليد لحد {d}: {v}", { d: formatDayKey(closeDate), v: figuresReady ? moneyWithCurrency(whoList.reduce((sum, m) => sum + (cashOf(m.user_id, closeDate)?.inHand ?? 0), 0), settings) : "—" })}
         </p>
       </div>
@@ -507,7 +507,7 @@ function CustodyBody() {
                 </span>
               </div>
               {!figuresReady || !row || !fig ? (
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <p className="mt-1 text-xs text-muted-foreground">
                   {!isLocalOnly() ? t("كشف التسوية محتاج نسخة الجهاز كاملة — نزّل البيانات وأنت متصل") : t("مش محسوب")}
                 </p>
               ) : (
@@ -551,7 +551,7 @@ function CustodyBody() {
             <div className="flex items-center justify-between">
               <p className="text-sm font-semibold">
                 {nameOf(a.member_id)} — {a.kind === "give" ? t("تسليم عهدة") : t("تسوية")}
-                {"queued" in a && a.queued ? <span className="ms-1.5 rounded bg-warning-fill/20 px-1.5 py-0.5 text-[10px] font-bold text-warning-foreground">{t("مش مترفع")}</span> : null}
+                {"queued" in a && a.queued ? <span className="ms-1.5 rounded bg-warning-fill/20 px-1.5 py-0.5 text-xs font-bold text-warning-foreground">{t("مش مترفع")}</span> : null}
               </p>
               <span className={`font-bold ${a.kind === "give" ? "text-success" : "text-destructive-deep"}`}>{a.kind === "give" ? "+" : "−"}<Money value={a.amount} settings={settings} /></span>
             </div>

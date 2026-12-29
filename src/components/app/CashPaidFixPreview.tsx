@@ -47,12 +47,12 @@ export function CashPaidFixPreview() {
           {rows.map((row) => (
             <div key={row.partyId} className="rounded-xl border border-border bg-card p-3">
               <p className="text-sm font-semibold">{row.partyName || t("من غير اسم")}</p>
-              <div className="mt-1 grid grid-cols-3 gap-1 text-[11px] text-muted-foreground">
+              <div className="mt-1 grid grid-cols-3 gap-1 text-xs text-muted-foreground">
                 <span>{t("دلوقتي")}: <b className="text-foreground"><Money value={row.before} /></b></span>
                 <span>{t("بعد التصحيح")}: <b className="text-foreground"><Money value={row.after} /></b></span>
                 <span>{t("الفرق")}: <b className="text-foreground"><Money value={row.delta} /></b></span>
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">{t("فواتير متأثرة: {n}", { n: String(row.invoices) })}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{t("فواتير متأثرة: {n}", { n: String(row.invoices) })}</p>
             </div>
           ))}
         </div>

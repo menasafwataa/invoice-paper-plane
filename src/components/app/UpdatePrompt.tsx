@@ -141,14 +141,14 @@ export function UpdatePrompt() {
         <span>{t("نزلت نسخة أحدث من البرنامج — دوس تحديث")}</span>
         <button
           type="button"
-          className="rounded-md bg-warning-fill px-2 py-1 text-[11px] font-bold text-warning-foreground"
+          className="rounded-md bg-warning-fill px-2 py-1 text-xs font-bold text-warning-foreground"
           onClick={() => openExternal(apk.url)}
         >
           {t("تحديث")}
         </button>
         <button
           type="button"
-          className="rounded-md border border-warning/60 px-2 py-1 text-[11px] font-bold"
+          className="rounded-md border border-warning/60 px-2 py-1 text-xs font-bold"
           onClick={() => {
             dismissGithubUpdate(apk.versionCode);
             setApk(null);

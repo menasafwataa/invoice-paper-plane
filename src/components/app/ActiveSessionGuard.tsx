@@ -77,7 +77,7 @@ export function ActiveSessionGuard() {
         <p className="text-sm font-bold text-warning-deep">
           {t("فيه {n} لسه ما اترفعش", { n: arabicCount(pending, "مستند", "مستندين", "مستندات") })}
         </p>
-        <p className="mt-1 text-[11px] text-muted-foreground">
+        <p className="mt-1 text-xs text-muted-foreground">
           {t("الحساب اتفتح على جهاز تاني، بس مش هنسجّل خروج قبل ما المستندات دي توصل — سيب النت شغال شوية.")}
         </p>
       </div>

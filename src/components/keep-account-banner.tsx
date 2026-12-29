@@ -63,7 +63,7 @@ export function KeepAccountBanner({ userId, hasDocuments = false }: { userId: st
   if (!show) return null;
 
   return (
-    <div className="relative z-0 mb-1.5 flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-[11px]">
+    <div className="relative z-0 mb-1.5 flex items-center gap-1.5 rounded-md border border-warning/40 bg-warning/10 px-2 py-1 text-xs">
       <ShieldAlert className="size-3.5 shrink-0 text-warning-deep" />
       {/**
         * **الشريط ده للنسخة الاحتياطية بس** (٢٩ ديسمبر ٢٠٢٦، الوالد: «بياناتك محفوظة على الجهاز ده»
@@ -79,7 +79,7 @@ export function KeepAccountBanner({ userId, hasDocuments = false }: { userId: st
       <button
         type="button"
         aria-label={t("ما تشوفهاش تاني")}
-        className="shrink-0 rounded p-0.5 text-muted-foreground"
+        className="tap-32 -my-1 shrink-0 rounded text-muted-foreground"
         onClick={() => {
           dismissForever(userId);
           setShow(false);

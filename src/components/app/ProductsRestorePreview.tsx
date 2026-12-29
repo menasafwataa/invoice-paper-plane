@@ -55,7 +55,7 @@ export function ProductsRestorePreview({ parsed }: { parsed: object }) {
   };
 
   return (
-    <div className="mt-2 rounded-lg border border-primary/40 bg-primary/5 p-2 text-[11px] leading-relaxed">
+    <div className="mt-2 rounded-lg border border-primary/40 bg-primary/5 p-2 text-xs leading-relaxed">
       <p className="font-bold">{t("استرجاع الأصناف بس من الملف ده")}</p>
       {!plan ? (
         <p className="mt-1 text-muted-foreground">{t("بقرا أصناف الجهاز…")}</p>

@@ -15,7 +15,7 @@ export function WarmProgress() {
   // بيعد اللي خلص (done)، فالاتنين كانوا يظهروا 26 و25 في نفس اللحظة — وده اللي مينا شافه.
   const step = Math.min(warm.done, warm.total);
   return (
-    <div role="status" className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-secondary px-3 py-1.5 text-[11px] text-muted-foreground">
+    <div role="status" className="mb-2 flex items-center gap-2 rounded-lg border border-border bg-secondary px-3 py-1.5 text-xs text-muted-foreground">
       <RefreshCw className="size-3 shrink-0 animate-spin" />
       <span className="font-semibold">{t("بيانات الموبايل: {n} من {m}", { n: step, m: warm.total })}</span>
       {warm.label ? <span className="truncate">— {t(warm.label)}</span> : null}

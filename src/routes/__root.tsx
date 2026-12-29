@@ -42,7 +42,7 @@ import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail, userFacingDetail } fro
 
 function NotFoundComponent() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-7xl font-bold text-foreground">404</h1>
         {/* **سطر واحد** (٢٣ ديسمبر ٢٠٢٦): كان عنوان وجملة فصحى بيقولوا نفس الحاجة مرتين. */}
@@ -76,7 +76,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   }, [error, detail]);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4">
+    <div className="flex min-h-dvh items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
         <h1 className="text-xl font-semibold tracking-tight text-foreground">
           {loading ? t("لسه بنحمّل…") : offline ? t(NEEDS_CONNECTION_PAGE) : t("تعذر تحميل الصفحة")}
@@ -94,7 +94,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         </p>
         {!loading && shown ? (
           <p
-            className="mx-auto mt-3 max-w-full break-words rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
+            className="mx-auto mt-3 max-w-full break-words rounded-lg bg-muted px-3 py-2 text-start text-xs leading-4 text-muted-foreground"
           >
             {shown}
           </p>
@@ -315,7 +315,7 @@ function RootComponent() {
   // لسه بنقرا نسخة الترخيص من الجهاز: منرسمش شاشة ممكن تقول «مقفول» وتقلب بعد لحظة.
   if (!licReady && !licenseReady()) {
     return (
-      <div className="grid min-h-screen place-items-center bg-background" aria-busy="true">
+      <div className="grid min-h-dvh place-items-center bg-background" aria-busy="true">
         <div className="size-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
       </div>
     );

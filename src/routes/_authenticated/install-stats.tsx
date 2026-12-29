@@ -151,7 +151,7 @@ function InstallStatsPage() {
               </tbody>
             </table>
           </div>
-          <p className="mt-3 text-center text-[11px] leading-relaxed text-muted-foreground">
+          <p className="mt-3 text-center text-xs leading-relaxed text-muted-foreground">
             {t("الرقم ده من البرنامج نفسه: كل جهاز بيسجّل معرّف عشوائي وإصدار البرنامج وآخر مرة فتح. مفيش أسماء عملاء ولا بيانات شغل.")}
           </p>
         </>

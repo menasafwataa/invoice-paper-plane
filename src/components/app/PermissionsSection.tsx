@@ -183,7 +183,7 @@ export function PermissionsSection() {
             );
           })}
         </ul>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t("آخر تنزيل للصلاحيات:")}{" "}
           {readPermissionCache(userId)?.at
             ? new Date(readPermissionCache(userId)!.at).toLocaleString("ar-EG-u-nu-latn")
@@ -204,12 +204,12 @@ export function PermissionsSection() {
       {/* ١٩٨ (٢٣ ديسمبر ٢٠٢٦): النص كان `text-warning-deep` على خلفية `bg-warning/10` — **1.5:1**،
           يعني مش مقروء خالص. النص بقى بلون النص العادي، والأصفر فضل في الحدّ والأيقونة بس. */}
       {offline && (
-        <p className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-[11px] font-semibold text-foreground">
+        <p className="rounded-lg border border-warning/50 bg-warning/10 px-3 py-2 text-xs font-semibold text-foreground">
           {t("الصلاحيات محتاجة نت عشان تتحفظ — اللي على الشاشة هو آخر حاجة محفوظة.")}
         </p>
       )}
       {saved.error && (
-        <p className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-[11px] font-semibold text-destructive-deep">
+        <p className="rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs font-semibold text-destructive-deep">
           {t("مقدرتش أقرا صلاحيات الشركة دلوقتي. جرّب تحديث الشاشة.")}
         </p>
       )}
@@ -230,7 +230,7 @@ export function PermissionsSection() {
                     onCheckedChange={(v) => void toggle(key, v)}
                     aria-label={`${t(ROLE_LABEL[r] ?? r)} — ${t(k.label)}`}
                   />
-                  <span className="text-[9px] text-muted-foreground">
+                  <span className="text-xs text-muted-foreground">
                     {/* **كلمة واحدة للحالة** (٢٣ ديسمبر ٢٠٢٦): كان مكتوب «افتراضي مفتوح» تحت مفتاح
                         مقفول، فالاثنين بيتناقضوا. المفتاح نفسه بيعكس الحالة الحقيقية (المحفوظة أو
                         الافتراضية)، فالسطر ده بيكتب اسم الدور بس. */}
@@ -248,7 +248,7 @@ export function PermissionsSection() {
           <p className="flex items-center gap-1.5 text-xs font-bold">
             <UserCog className="size-4" /> {t("صلاحيات شخص معيّن")}
           </p>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {t("صلاحية الشخص بتسبق صلاحية دوره: لو قفلت حاجة لمندوب واحد، التاني بيفضل على صلاحية دوره.")}
           </p>
           <div className="flex flex-wrap gap-1">
@@ -272,7 +272,7 @@ export function PermissionsSection() {
                     <span className="text-sm">{t(k.label)}</span>
                     <span className="flex items-center gap-2">
                       {!isSet(key) && (
-                        <span className="text-[9px] text-muted-foreground">{t("زي دوره")}</span>
+                        <span className="text-xs text-muted-foreground">{t("زي دوره")}</span>
                       )}
                       <Switch
                         checked={withDraft(key)}

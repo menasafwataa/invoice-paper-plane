@@ -306,7 +306,7 @@ function ImportSheetPage() {
                   <div key={`${header}-${i}`} className="rounded-lg border border-border/70 bg-background p-2">
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="truncate text-sm font-semibold">{header || t("عمود {n}", { n: i + 1 })}</span>
-                      {sample && <span className="shrink-0 text-[11px] text-muted-foreground">{t("مثال:")} {sample.slice(0, 24)}</span>}
+                      {sample && <span className="shrink-0 text-xs text-muted-foreground">{t("مثال:")} {sample.slice(0, 24)}</span>}
                     </div>
                     <select
                       value={current}
@@ -396,7 +396,7 @@ function ImportSheetPage() {
               : t("استورد {n} صف", { n: toWrite.length })}
           </Button>
 
-          <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
+          <p className="text-center text-xs leading-relaxed text-muted-foreground">
             {t("كل الصفوف بتتسجل مرة واحدة: يا كله يا ولا صف. لو حصل أي خطأ، مفيش حاجة بتتسجل.")}
           </p>
         </>
@@ -451,7 +451,7 @@ function ImportSheetPage() {
         </section>
       )}
 
-      <p className="text-center text-[11px] text-muted-foreground">
+      <p className="text-center text-xs text-muted-foreground">
         {t("بتستورد نسخة احتياطية كاملة (فواتير وسندات)؟ استخدم")}{" "}
         <Link to="/import-legacy" className="font-semibold text-primary">
           {t("استيراد بيانات من برنامج تاني")}

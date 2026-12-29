@@ -55,7 +55,7 @@ export function RefusedWritesBanner() {
         <Button
           size="sm"
           variant="outline"
-          className="h-7 px-2 text-[11px]"
+          className="h-7 px-2 text-xs"
           onClick={() => window.dispatchEvent(new Event("open-pending-writes"))}
         >
           {t("شوف")}

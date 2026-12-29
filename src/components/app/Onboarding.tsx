@@ -103,7 +103,7 @@ export function Onboarding({ onDone }: { onDone: () => void }) {
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-background" onClick={skip}>
       <div className="flex justify-end p-4">
-        <button type="button" onClick={skip} className="text-sm font-semibold text-muted-foreground">
+        <button type="button" onClick={skip} className="tap-32 px-3 text-sm font-semibold text-muted-foreground">
           {t("تخطي")}
         </button>
       </div>

@@ -407,7 +407,7 @@ const transferBase = typedToBase(trQty, trUnit, transferProduct?.unit2_factor);
                   return row ? formatStockQty({ ...row, qty: Number(tr.qty) }) : formatQty(tr.qty);
                 })()}
                 {tr.pending && showsQueueWords() ? (
-                  <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning-deep">
+                  <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-xs font-bold text-warning-deep">
                     {t("على الموبايل — هتتبعت")}
                   </span>
                 ) : null}
@@ -471,7 +471,7 @@ const transferBase = typedToBase(trQty, trUnit, transferProduct?.unit2_factor);
               </p>
             )}
             {stockMissing && (
-              <p className="text-[11px] font-semibold text-warning-deep">
+              <p className="text-xs font-semibold text-warning-deep">
                 {isLocalOnly() ? t(STOCK_LOCAL_ONLY) : t("أرصدة المخازن لسه ما نزلتش على الجهاز — محتاجة نت مرة عشان أعرف المتاح.")}
               </p>
             )}
@@ -497,7 +497,7 @@ const transferBase = typedToBase(trQty, trUnit, transferProduct?.unit2_factor);
               onValue={setTrQty}
             />
             {transferProduct && trUnit === "second" && trQty > 0 && (
-              <p className="text-[11px] font-semibold text-muted-foreground">
+              <p className="text-xs font-semibold text-muted-foreground">
                 {t("{n} {u} = {b} {base}", {
                   n: formatQty(trQty),
                   u: transferUnitName,

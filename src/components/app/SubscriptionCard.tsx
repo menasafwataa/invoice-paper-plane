@@ -186,14 +186,14 @@ export function SubscriptionCard() {
                 <span className={license ? "font-semibold" : "font-semibold text-muted-foreground"}>
                   {t(f.title)}
                 </span>
-                <span className="block text-[11px] text-muted-foreground">
+                <span className="block text-xs text-muted-foreground">
                   {t(f.sub)}
                 </span>
               </span>
             </div>
           ))}
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">
+        <p className="mt-2 text-xs text-muted-foreground">
           {license
             ? t("الإعلانات متشالة طالما التفعيل ساري.")
             : t("الميزات دي بتتفتح بكود تفعيل بعد الدفع، وباقي البرنامج شغال كامل.")}
@@ -216,11 +216,11 @@ export function SubscriptionCard() {
           {/* السعر وطريقة الدفع أول حاجة في النافذة: لازم يبانوا من غير ما ينزل تحت لزرار التفعيل. */}
           <div className="rounded-lg border border-primary/40 bg-primary/5 p-2.5">
             <p className="text-sm font-bold">{t(SUB_PRICE)}</p>
-            <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
               {t("1) ادفع بإنستاباي على العنوان ده.")}
             </p>
             <div className="mt-2 flex items-center justify-between gap-1 rounded-md bg-card px-2 py-1.5">
-              <b dir="ltr" className="select-all font-mono text-[11px]">
+              <b dir="ltr" className="select-all font-mono text-xs">
                 {INSTAPAY_ADDRESS}
               </b>
               <Button
@@ -251,14 +251,14 @@ export function SubscriptionCard() {
                 <ExternalLink className="size-4" /> {t("ادفع بإنستاباي")}
               </Button>
             </div>
-            <p className="mt-1 text-[11px] text-muted-foreground">
+            <p className="mt-1 text-xs text-muted-foreground">
               {t("الكود ده بيتقرأ بكاميرا موبايل تاني.")}
             </p>
           </div>
 
           {/* الخطوة اللي بعد الدفع: البصمة ورقم الموبايل على واتساب — الرسالة جاهزة بالبصمة، وفاضي بس للرقم. */}
           <div className="rounded-lg border border-border bg-secondary p-2.5">
-            <p className="text-[11px] font-bold">{t("2) بعد الدفع: ابعت البصمة ورقم موبايلك على واتساب")}</p>
+            <p className="text-xs font-bold">{t("2) بعد الدفع: ابعت البصمة ورقم موبايلك على واتساب")}</p>
             <Button
               variant="outline"
               className="mt-2 w-full"
@@ -273,13 +273,13 @@ export function SubscriptionCard() {
             >
               <MessageCircle className="size-4" /> {t("ابعت على واتساب")}
             </Button>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               {t("الرسالة بتفتح جاهزة بالبصمة — اكتب رقم موبايلك بعد آخر سطر وابعت، وكود التفعيل هيجيلك على نفس المحادثة.")}
             </p>
           </div>
 
           <div className="rounded-lg border border-border bg-secondary p-2">
-            <p className="text-[11px] font-bold">{t("بصمة الجهاز")}</p>
+            <p className="text-xs font-bold">{t("بصمة الجهاز")}</p>
             <div className="mt-1 flex items-center justify-between gap-2">
               <b dir="ltr" className="select-all font-mono text-sm">
                 {device ?? "…"}
@@ -298,7 +298,7 @@ export function SubscriptionCard() {
                 <Copy className="size-4" />
               </Button>
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               {t(
                 "ابعت البصمة دي مع رقم موبايلك عشان نطلعلك الكود. الكود بيشتغل على الجهاز ده بس، ولو عملت فورمات أو غيّرت الموبايل هتحتاج كود جديد.",
               )}
@@ -306,11 +306,11 @@ export function SubscriptionCard() {
           </div>
 
           <div className="rounded-lg border border-border p-2">
-            <p className="text-[11px] font-bold">{t("اطلب التفعيل من هنا")}</p>
+            <p className="text-xs font-bold">{t("اطلب التفعيل من هنا")}</p>
             {request ? (
               <>
                 <div className="mt-1 flex items-center justify-between gap-2 rounded-md bg-secondary p-2">
-                  <span className="text-[11px]">{t("كود الطلب")}</span>
+                  <span className="text-xs">{t("كود الطلب")}</span>
                   <b dir="ltr" className="select-all font-mono text-base tracking-widest">
                     {request.request_code}
                   </b>
@@ -326,7 +326,7 @@ export function SubscriptionCard() {
                     <Copy className="size-4" />
                   </Button>
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                   {t(
                     "الطلب وصل. حوّل المبلغ وابعت كود الطلب ده مع اسم الشركة، وهنبعتلك كود التفعيل على نفس الرقم.",
                   )}
@@ -338,7 +338,7 @@ export function SubscriptionCard() {
                   <Send className="size-4" />
                   {sending ? t("بيبعت…") : t("اطلب التفعيل")}
                 </Button>
-                <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
                   {t(
                     "الطلب بيبعت اسم الشركة ورقم موبايلك وبصمة الجهاز والوقت، وبيطلعلك كود قصير تقدر تقراه في التليفون.",
                   )}

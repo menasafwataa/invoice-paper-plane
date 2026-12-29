@@ -198,7 +198,7 @@ function TeamBody({ data }: { data: NonNullable<ReturnType<typeof useQuery<Await
           {members.map((m) => (
             <li key={m.user_id} className="flex flex-wrap items-center justify-between gap-2 py-2">
               <span>{memberLabel(m)} <span className="text-xs text-muted-foreground">({t(ROLE_LABEL[m.role])})</span>{(m as { is_active?: boolean }).is_active === false && (
-                <span className="ms-1 rounded bg-destructive/10 px-1 text-[10px] font-bold text-destructive-deep">{t("مقفول")}</span>
+                <span className="ms-1 rounded bg-destructive/10 px-1 text-xs font-bold text-destructive-deep">{t("مقفول")}</span>
               )}</span>
               {isOwner && m.user_id !== me.user_id && (
                 <span className="flex gap-1">

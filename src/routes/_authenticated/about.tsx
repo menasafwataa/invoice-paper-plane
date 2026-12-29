@@ -99,13 +99,13 @@ function AboutPage() {
         </p>
         {/* علامة البناء: المراجع بيقول «أنا على البناء الفلاني» من الشاشة، مش من التخمين. */}
         {typeof __BUILD__ !== "undefined" && __BUILD__ ? (
-          <p className="mt-1 text-[11px] text-muted-foreground" data-testid="build-stamp">
+          <p className="mt-1 text-xs text-muted-foreground" data-testid="build-stamp">
             {t("البناء")} <span dir="ltr">{__BUILD__}</span>
           </p>
         ) : null}
       </div>
       {adAttempt ? (
-        <p className="mb-2 text-center text-[11px] text-muted-foreground" data-testid="ad-attempt">
+        <p className="mb-2 text-center text-xs text-muted-foreground" data-testid="ad-attempt">
           {t("آخر محاولة إعلان")}: <span dir="ltr">{adAttempt.type}</span> ·{" "}
           <span dir="ltr">{adAttempt.unit.split("/").pop() ?? adAttempt.unit}</span> ·{" "}
           {adAttempt.ok ? t("نجح") : t("فشل")}

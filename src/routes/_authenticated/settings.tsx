@@ -377,7 +377,7 @@ function NavTimingPanel() {
               ))}
             </tbody>
           </table>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             {t("الأرقام بالمللي ثانية — أقل = أسرع. متوسط أعلى من 1000 يعني الشاشة دي بتاخد أكتر من ثانية على الموبايل ده.")}
           </p>
           <div className="grid grid-cols-2 gap-2">
@@ -475,7 +475,7 @@ function CrashLogBlock() {
             </Button>
           </div>
           <p className="text-muted-foreground">{t("الهدف: أقل من 50 ميجا. الرقم بيتقاس كل دقيقة وآخر شاشة معاه.")}</p>
-          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10px]" dir="ltr">
+          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-xs" dir="ltr">
             {memRows
               .slice(0, 12)
               .map((r) => `${new Date(r.at).toLocaleTimeString("en-GB")} · ${r.usedMB} MB · ${t("الذروة")} ${r.peakMB} · ${r.screen ?? "—"}`)
@@ -501,7 +501,7 @@ function CrashLogBlock() {
         </div>
         <p className="text-muted-foreground">{t("آخر خطوات الجرد على الجهاز: الإدخال · التغييرات · الاعتماد · الكتابة · القراءة بعد الكتابة")}</p>
         {readStocktakeTrace().length > 0 && (
-          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10px]" dir="ltr">
+          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-xs" dir="ltr">
             {readStocktakeTrace()
               .slice(-8)
               .map((r) => `st:${r.step} · ${r.text}`)
@@ -553,7 +553,7 @@ function CrashLogBlock() {
               </Button>
             </div>
           </div>
-          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-[10px]" dir="ltr">
+          <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-xs" dir="ltr">
             {readScreenCost()
               .slice(-6)
               .map((r) => `${r.screen} · ${r.text}`)
@@ -622,7 +622,7 @@ function LaunchLogList() {
             .slice(-8)
             .reverse()
             .map((r) => (
-              <p key={`${r.at}-${r.kind}`} className="text-[11px] text-muted-foreground" dir="ltr">
+              <p key={`${r.at}-${r.kind}`} className="text-xs text-muted-foreground" dir="ltr">
                 {new Date(r.at).toLocaleString("en-GB")} · {word[r.kind]} · {r.screen || "—"}
                 {r.draft ? " · draft" : ""}
               </p>
@@ -1184,7 +1184,7 @@ function SettingsPageBody() {
               </span>
               {/* **رقم النسخة تحت اسم الإعدادات** (٢٠ ديسمبر ٢٠٢٦): الدعم بيسأل «إنت على أنهي
                   نسخة» والرقم كان مدفون جوّا «عام». */}
-              <span className="block text-[11px] text-muted-foreground" dir="ltr">
+              <span className="block text-xs text-muted-foreground" dir="ltr">
                 {versionLabel}
               </span>
             </span>
@@ -1207,7 +1207,7 @@ function SettingsPageBody() {
                   <x.icon className="size-6" />
                 </span>
                 <span className="text-sm font-bold">{t(x.title)}</span>
-                <span className="mt-0.5 text-[11px] leading-tight text-muted-foreground">
+                <span className="mt-0.5 text-xs leading-tight text-muted-foreground">
                   {t(x.sub)}
                 </span>
               </Link>
@@ -1374,7 +1374,7 @@ function SettingsPageBody() {
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-bold">{t("الشركات والفروع")}</span>
-                <span className="block text-[11px] text-muted-foreground">
+                <span className="block text-xs text-muted-foreground">
                   {featureUnlocked("multiCompany")
                     ? t("بدّل بين شركاتك وفروعك")
                     : t("بتفتح بالتفعيل — اضغط هنا")}

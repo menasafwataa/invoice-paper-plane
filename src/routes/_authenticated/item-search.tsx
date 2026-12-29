@@ -237,7 +237,7 @@ function ItemSearch() {
         </Button>
       </div>
       {!suppliersGate && (
-        <p className="mt-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-5 text-muted-foreground">
+        <p className="mt-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-xs leading-5 text-muted-foreground">
           {t("فواتير الموردين مقفولة — محتاجة صلاحية «الموردين» و«فواتير الشراء»")}
         </p>
       )}
@@ -261,7 +261,7 @@ function ItemSearch() {
           <Search className="size-4" /> {t("بحث")}
         </Button>
         {dataStillLoading && (
-          <p className="mt-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-5 text-muted-foreground">
+          <p className="mt-1.5 rounded-lg bg-muted px-2.5 py-1.5 text-xs leading-5 text-muted-foreground">
             {t("البيانات لسه بتنزل — البحث هيشتغل أول ما تخلص")}
           </p>
         )}
@@ -277,7 +277,7 @@ function ItemSearch() {
 
       {rows.length > 0 && (
         <div className="mt-2 overflow-hidden rounded-xl border border-border shadow-card">
-          <div className="grid grid-cols-[minmax(0,1fr)_52px_76px_80px] items-center gap-1 bg-muted px-2 py-1.5 text-[11px] font-semibold text-muted-foreground">
+          <div className="grid grid-cols-[minmax(0,1fr)_52px_76px_80px] items-center gap-1 bg-muted px-2 py-1.5 text-xs font-semibold text-muted-foreground">
             <span>{t("الصنف")}</span>
             <span className="text-center">{t("الكمية")}</span>
             <span className="text-center">{t("السعر")}</span>
@@ -292,12 +292,12 @@ function ItemSearch() {
             >
               <span className="min-w-0">
                 <span className="block truncate font-semibold">{r.name}</span>
-                <span className="block truncate text-[11px] text-muted-foreground">
+                <span className="block truncate text-xs text-muted-foreground">
                   {r.invoice.party_name || t("نقدي")} • {formatDate(r.invoice.created_at)}
                 </span>
               </span>
               <span className="whitespace-nowrap text-center">
-                {formatQty(r.qty)} <span className="text-[10px] text-muted-foreground">{r.unit}</span>
+                {formatQty(r.qty)} <span className="text-xs text-muted-foreground">{r.unit}</span>
               </span>
               <span className="whitespace-nowrap text-center"><Money value={r.price} settings={settings} /></span>
               <span className={`whitespace-nowrap text-center font-bold ${moneyTone(r.total, r.total < 0 ? "text-destructive-deep" : "")}`}><Money value={r.total} settings={settings} /></span>
@@ -332,14 +332,14 @@ function ItemSearch() {
         </EmptyState>
       )}
       {searched && coverage.lines > 0 && (
-        <p className="mt-2 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-5 text-muted-foreground">
+        <p className="mt-2 rounded-lg bg-muted px-2.5 py-1.5 text-xs leading-5 text-muted-foreground">
           {coverage.oldest
             ? t("بحث في {n} بند في {m} فاتورة — أقدمها {d}.", { n: String(coverage.lines), m: String(coverage.invoicesWithLines), d: formatDate(coverage.oldest) })
             : t("بحث في {n} بند في {m} فاتورة.", { n: String(coverage.lines), m: String(coverage.invoicesWithLines) })}
         </p>
       )}
       {/* «العملة: ج.م» كانت سطر تايه تحت زرار البحث — كل مبلغ في الشاشة معاه عملته أصلاً. */}
-      <p className="mt-2 text-[11px] text-muted-foreground">
+      <p className="mt-2 text-xs text-muted-foreground">
         {t("الأرقام من نسخة محفوظة على الجهاز — العملة {c}", { c: currencyOf(settings) })}
       </p>
     </div>

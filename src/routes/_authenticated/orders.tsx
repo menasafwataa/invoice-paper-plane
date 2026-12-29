@@ -314,7 +314,7 @@ function OrdersBody() {
   };
 
   return (
-    <div className="-mx-4 min-h-screen bg-background px-4 pb-6">
+    <div className="-mx-4 min-h-dvh bg-background px-4 pb-6">
       <PageHeader
         back
         title={t("طلبيات")}
@@ -353,7 +353,7 @@ function OrdersBody() {
               <div key={stockKey(row.name)} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
                 <div className="flex items-start justify-between gap-2">
                   <p className="min-w-0 text-sm font-bold">{row.name}</p>
-                  <span className="shrink-0 rounded-md bg-destructive-soft px-2 py-0.5 text-[11px] font-semibold text-destructive-deep">
+                  <span className="shrink-0 rounded-md bg-destructive-soft px-2 py-0.5 text-xs font-semibold text-destructive-deep">
                     {formatQty(row.qty)}{row.unit ? ` ${row.unit}` : ""}
                   </span>
                 </div>
@@ -428,7 +428,7 @@ function OrdersBody() {
                 <p className={`text-sm font-bold ${done || canceled ? "text-muted-foreground" : ""}`}>
                   {invoiceNo(o.number)} — {o.customer_name || t("بدون عميل")}
                   {pendingIds.has(o.id) && showsQueueWords() ? (
-                    <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-[10px] font-bold text-warning-deep">
+                    <span className="ms-1.5 rounded bg-warning/15 px-1.5 py-0.5 align-middle text-xs font-bold text-warning-deep">
                       {t("على الموبايل — هتتبعت")}
                     </span>
                   ) : null}
@@ -438,23 +438,23 @@ function OrdersBody() {
                 </p>
               </div>
               {!done && !canceled && owesStock(o) ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-destructive-soft px-2 py-0.5 text-[11px] font-semibold text-destructive-deep">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-destructive-soft px-2 py-0.5 text-xs font-semibold text-destructive-deep">
                   <ShoppingCart className="size-3" /> {t("محتاج شراء")}
                 </span>
               ) : null}
               {done ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-success/15 px-2 py-0.5 text-[11px] font-semibold text-success">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-success/15 px-2 py-0.5 text-xs font-semibold text-success">
                   <Check className="size-3" /> {t("اتعملت فاتورة")}
                 </span>
               ) : canceled ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground line-through">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-muted px-2 py-0.5 text-xs font-semibold text-muted-foreground line-through">
                   <X className="size-3" /> {t("ملغية")}
                 </span>
               ) : (
-                <span className="shrink-0 rounded-md bg-warning/20 px-2 py-0.5 text-[11px] font-bold text-warning-deep">{statusLabel(o)}</span>
+                <span className="shrink-0 rounded-md bg-warning/20 px-2 py-0.5 text-xs font-bold text-warning-deep">{statusLabel(o)}</span>
               )}
               {markedIds.has(o.id) ? (
-                <span className="shrink-0 rounded-md bg-destructive-fill px-2 py-0.5 text-[11px] font-bold text-destructive-foreground">{t("جديد")}</span>
+                <span className="shrink-0 rounded-md bg-destructive-fill px-2 py-0.5 text-xs font-bold text-destructive-foreground">{t("جديد")}</span>
               ) : null}
             </div>
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -756,7 +756,7 @@ function OrderEditor({
               placeholder="2026-12-05"
               aria-label={t("ميعاد التسليم")}
             />
-            <p className="mt-1 text-[11px] text-muted-foreground">{t("سنة-شهر-يوم")}</p>
+            <p className="mt-1 text-xs text-muted-foreground">{t("سنة-شهر-يوم")}</p>
           </div>
           </div>
           <div>
@@ -767,7 +767,7 @@ function OrderEditor({
                 {found.map((p) => (
                   <button key={p.id} type="button" className="block w-full px-3 py-1.5 text-start text-sm" onClick={() => addProduct(p)}>
                     {p.name} — <Money value={priceFor(p)} settings={settings} />
-                    {lastPrices.get(p.id) != null ? <span className="ms-1 text-[10px] text-muted-foreground">({t("آخر سعر")})</span> : null}
+                    {lastPrices.get(p.id) != null ? <span className="ms-1 text-xs text-muted-foreground">({t("آخر سعر")})</span> : null}
                   </button>
                 ))}
               </div>
@@ -791,16 +791,16 @@ function OrderEditor({
               >
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm">{it.product_name}</span>
-                  {last != null ? <span className="block text-[10px] text-muted-foreground">{t("آخر سعر")} <Money value={last} settings={settings} /></span> : null}
+                  {last != null ? <span className="block text-xs text-muted-foreground">{t("آخر سعر")} <Money value={last} settings={settings} /></span> : null}
                   {waitingOnStock(it, productsById, productsByName) ? (
-                    <span className="mt-0.5 inline-block rounded bg-destructive-soft px-1.5 py-0.5 text-[10px] font-semibold text-destructive-deep">{t("مش متوفر")}</span>
+                    <span className="mt-0.5 inline-block rounded bg-destructive-soft px-1.5 py-0.5 text-xs font-semibold text-destructive-deep">{t("مش متوفر")}</span>
                   ) : arrivedSinceTyped(it, productsById, productsByName) ? (
-                    <span className="mt-0.5 inline-block rounded bg-success-soft px-1.5 py-0.5 text-[10px] font-semibold text-success">{t("اتوفر")}</span>
+                    <span className="mt-0.5 inline-block rounded bg-success-soft px-1.5 py-0.5 text-xs font-semibold text-success">{t("اتوفر")}</span>
                   ) : null}
                 </span>
                 {warn ? (
                   <span
-                    className="grid size-4 shrink-0 place-items-center rounded-full bg-destructive/15 text-[10px] font-bold text-destructive-deep"
+                    className="grid size-4 shrink-0 place-items-center rounded-full bg-destructive/15 text-xs font-bold text-destructive-deep"
                     title={t("سعر بيع الصنف أقل من أو يساوي آخر سعر للشراء ({v0})", { v0: moneyWithCurrency(warn.cost, settings) })}
                   >
                     !

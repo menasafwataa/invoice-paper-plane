@@ -171,7 +171,7 @@ function ProfitRankLoaded() {
         * البند اللي سعره أقل من تكلفته بيتعدّ هنا، فيبان إن السالب جاي من قرار بيع مش من حساب غلط.
         */}
       {rank.belowCostLines > 0 && (
-        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-[11px] font-semibold leading-relaxed text-accent-foreground">
+        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-xs font-semibold leading-relaxed text-accent-foreground">
           <span>
             {t("{n} بند اتباع تحت التكلفة — الفرق {v} تحت سعر الشراء.", {
               n: String(rank.belowCostLines),
@@ -181,7 +181,7 @@ function ProfitRankLoaded() {
         </div>
       )}
       {rank.withoutLines > 0 && (
-        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-[11px] font-semibold leading-relaxed text-accent-foreground">
+        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-xs font-semibold leading-relaxed text-accent-foreground">
           <span>
             {t("{n} فاتورة في الفترة مالهاش بنود — مش داخلة في ترتيب الأصناف ولا التكلفة.", {
               n: String(rank.withoutLines),
@@ -214,7 +214,7 @@ function ProfitRankLoaded() {
                   <span className="block truncate text-sm font-bold">{r.name}</span>
                   <span className="block text-xs text-muted-foreground">{t("{n} وحدة", { n: String(r.units) })}</span>
                   {r.uncosted && (
-                    <span className="mt-1 inline-block rounded-md bg-warning-soft px-1.5 py-0.5 text-[10px] font-bold text-accent-foreground">
+                    <span className="mt-1 inline-block rounded-md bg-warning-soft px-1.5 py-0.5 text-xs font-bold text-accent-foreground">
                       {t("بلا تكلفة — مبيع بـ{v}، مش داخل في رقم الربح", { v: moneyWithCurrency(Number(r.uncostedSales) || 0, settings) })}
                     </span>
                   )}

@@ -453,7 +453,7 @@ function InvoicesPage() {
       <BranchChoiceChips view={branchView} value={branchChoice} onChange={setBranchChoice} />
       <BranchNote view={shownView} />
       <div className="mt-2">
-        <p className="mb-1 text-[11px] text-muted-foreground">
+        <p className="mb-1 text-xs text-muted-foreground">
           {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
         </p>
         <div className="grid grid-cols-4 gap-1.5">
@@ -560,11 +560,11 @@ function InvoicesPage() {
         {sorted.slice(0, shown).map((inv) => ("pending" in inv && !isLocalOnly() && !localIds.has(inv.id) ? (
           <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-dashed border-amber-500 bg-amber-50 p-3.5 dark:bg-amber-950/30">
             <div className="min-w-0 flex-1">
-              <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
-              <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>{INVOICE_TYPE_LABELS[inv.invoice_type]}</span>{" "}
+              <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white">{t("بانتظار الإرسال")}</span>{" "}
+              <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>{INVOICE_TYPE_LABELS[inv.invoice_type]}</span>{" "}
               <BranchBadge id={inv.branch_id} branches={branchView.branches} multi={branchView.multi} />
               <p className="truncate text-xs text-muted-foreground">{inv.party_name || t("نقدي")} • {formatDate(inv.created_at)}</p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {inv.number
                   ? `${t("الرقم:")} ${invoiceNo(inv.number)} — ${t("هتتبعت لوحدها")}`
                   : t("ستُرسل وتأخذ رقمها تلقائيا عند عودة الإنترنت")}
@@ -574,18 +574,18 @@ function InvoicesPage() {
                   خالص — وده اللي مينا شافه على كارت الفاتورة. بقى الشرط على الاتنين مع بعض. */}
               {((inv as PendingInvoice).lastError || (inv as PendingInvoice).lastErrorRaw) && (
                 <div className="mt-1">
-                  <p className={`text-[11px] ${(inv as PendingInvoice).stuck ? "font-semibold text-destructive-deep" : "text-muted-foreground"}`}>
+                  <p className={`text-xs ${(inv as PendingInvoice).stuck ? "font-semibold text-destructive-deep" : "text-muted-foreground"}`}>
                     {(inv as PendingInvoice).stuck ? t("مش بتتبعت — محتاجة تدخل منك:") : t("آخر محاولة:")} {shownSendProblem((inv as PendingInvoice).lastError)}
                   </p>
                   {(inv as PendingInvoice).lastErrorRaw && (
-                    <p dir="auto" className="mt-0.5 select-all break-all text-[10px] text-muted-foreground/80">{(inv as PendingInvoice).lastErrorRaw}</p>
+                    <p dir="auto" className="mt-0.5 select-all break-all text-xs text-muted-foreground/80">{(inv as PendingInvoice).lastErrorRaw}</p>
                   )}
                   {/* «جرّب تاني» ظاهر دايمًا: المستند اللي فشل لازم يبقى قدام مينا زرار يحاول بيه فورًا
                       بدل ما يستنى الدورة الجاية — والمحاولة الجديدة بتسجّل نص الخطأ من السيرفر. */}
                   {true && (
                     <button
                       type="button"
-                      className="mt-1 text-[11px] font-semibold text-primary underline"
+                      className="mt-1 text-xs font-semibold text-primary underline"
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -607,14 +607,14 @@ function InvoicesPage() {
         ) : (
           <Link key={inv.id} to="/invoice/$id" params={{ id: inv.id }} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
             <div className="min-w-0 flex-1">
-              <span className={`inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>
+              <span className={`inline-block rounded-md px-2 py-0.5 text-xs font-semibold text-tile-foreground ${TYPE_BADGE[inv.invoice_type]}`}>
                 {INVOICE_TYPE_LABELS[inv.invoice_type]}
               </span>{" "}
               <BranchBadge id={inv.branch_id} branches={branchView.branches} multi={branchView.multi} />
               {!isLocalOnly() && pendingEdits.has(inv.id) && (
                 <>
                   {" "}
-                  <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                  <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white">
                     {t("لسه ما اتبعتتش")}
                   </span>
                 </>
@@ -691,7 +691,7 @@ function InvoicesPage() {
           </Button>
         )}
         {numberGap > 0 && (
-          <p className="px-1 pt-2 text-center text-[11px] leading-relaxed text-muted-foreground">
+          <p className="px-1 pt-2 text-center text-xs leading-relaxed text-muted-foreground">
             {t("الأرقام بتكمل من آخر رقم اتستخدم — الفواتير المحذوفة مابتاخدش رقمها تاني.")}
           </p>
         )}

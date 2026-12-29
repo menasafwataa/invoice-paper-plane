@@ -133,18 +133,18 @@ export function PendingWritesDialog({
                   </p>
                   <p className="text-xs font-bold"><Money value={Number(q.invoice.total) || 0} settings={settings} /></p>
                 </div>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {formatDateTime(new Date(q.createdAt).toISOString())}
                   {q.attempts > 0 ? ` · ${t("محاولات {n}", { n: q.attempts })}` : ""}
                 </p>
-                {q.lastError && <p className="mt-1 break-words text-[10px] text-destructive-deep">{shownSendProblem(q.lastError)}</p>}
+                {q.lastError && <p className="mt-1 break-words text-xs text-destructive-deep">{shownSendProblem(q.lastError)}</p>}
                 {/*
                   **نص السيرفر الخام ما يتعرضش في الصف** (٢٣ ديسمبر ٢٠٢٦): كان صندوق رمادي بخط
                   مصغّر فيه `upstream_unreachable` و`error code: 1016` تحت كل بند — نص موجّه لمطوّر
                   على شاشة مستخدم. العربي فوق بيقول الحالة، والنص الخام بيتنسخ بزرار «انسخ الأسباب».
                 */}
                 {!q.lastErrorRaw && (
-                  <p className="mt-0.5 text-[10px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {t("مفيش نص محفوظ من السيرفر — «حاول تاني» بيسجّل النص الجديد")}
                   </p>
                 )}
@@ -218,22 +218,22 @@ export function PendingWritesDialog({
                     <p className="text-xs font-bold"><Money value={info.amount} settings={settings} /></p>
                   )}
                 </div>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {formatDateTime(new Date(w.createdAt).toISOString())}
                   {w.attempts > 0 ? ` · ${t("محاولات {n}", { n: w.attempts })}` : ""}
                 </p>
                 {/* **قبل الإرسال، مش بعده**: حركة من غير شركة مسجلة بتتبعت على الشركة النشطة،
                     والرقم بيتغيّر من غير ما حد يعرف. ما بنوقفهاش — بنقولها. */}
                 {w.legacyScope && (
-                  <p className="mt-1 rounded bg-warning/10 px-1.5 py-1 text-[10px] font-bold text-warning-deep">
+                  <p className="mt-1 rounded bg-warning/10 px-1.5 py-1 text-xs font-bold text-warning-deep">
                     {t("حركة قديمة من غير شركة مسجّلة — هتتبعت على الشركة الحالية")}
                   </p>
                 )}
                 {w.lastError && (
-                  <p className="mt-1 break-words text-[10px] text-destructive-deep">{shownSendProblem(w.lastError, "movement")}</p>
+                  <p className="mt-1 break-words text-xs text-destructive-deep">{shownSendProblem(w.lastError, "movement")}</p>
                 )}
                 {w.refused && (
-                  <p className="mt-1 rounded bg-destructive/10 px-1.5 py-1 text-[10px] font-bold text-destructive-deep">
+                  <p className="mt-1 rounded bg-destructive/10 px-1.5 py-1 text-xs font-bold text-destructive-deep">
                     {t("السيرفر رفضها — محتاجة تدخّل منك. عدّل البيانات أو جرّب تاني.")}
                   </p>
                 )}
@@ -278,7 +278,7 @@ export function PendingWritesDialog({
           {sweeps.length > 0 && (
             <div className="mt-3 rounded-xl border border-destructive/30 bg-destructive/5 p-2">
               <p className="mb-1 text-xs font-bold text-destructive-deep">{t("اتشال ومش ممكن يتحفظ")}</p>
-              <p className="mb-2 text-[10px] text-muted-foreground">
+              <p className="mb-2 text-xs text-muted-foreground">
                 {t(
                   "تعديلات السيرفر رفضها رفضًا نهائيًا (نوع الفاتورة مش ممكن يتحول). الفاتورة الأصلية زي ما هي على السيرفر، والتعديل ده مش هيتحفظ.",
                 )}
@@ -287,15 +287,15 @@ export function PendingWritesDialog({
                 <div key={`${s.at}-${i}`} className="border-t border-destructive/20 py-1.5 first:border-t-0">
                   <div className="flex items-start justify-between gap-2">
                     <p className="text-xs font-bold">{s.number ? `${t("فاتورة")} ${s.number}` : t("فاتورة (بدون رقم مسجّل)")}</p>
-                    <p className="shrink-0 text-[10px] text-muted-foreground">{formatDateTime(new Date(s.at).toISOString())}</p>
+                    <p className="shrink-0 text-xs text-muted-foreground">{formatDateTime(new Date(s.at).toISOString())}</p>
                   </div>
                   {(s.before || s.after) && (
-                    <p className="mt-0.5 text-[10px]">
+                    <p className="mt-0.5 text-xs">
                       {t("قبل:")} {sweepSide(s.before)} — {t("بعد:")} {sweepSide(s.after)}
                     </p>
                   )}
-                  <p className="mt-1 break-words text-[10px] text-destructive-deep">{shownSendProblem(s.reason)}</p>
-                  <p className="mt-0.5 text-[10px] font-bold text-destructive-deep">{t("نهائي — التعديل ده مش هيتحفظ.")}</p>
+                  <p className="mt-1 break-words text-xs text-destructive-deep">{shownSendProblem(s.reason)}</p>
+                  <p className="mt-0.5 text-xs font-bold text-destructive-deep">{t("نهائي — التعديل ده مش هيتحفظ.")}</p>
                 </div>
               ))}
             </div>

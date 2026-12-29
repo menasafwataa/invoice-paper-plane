@@ -348,7 +348,7 @@ function ProductMovementBody() {
           return (
             <div className="mt-2 space-y-1 rounded-xl border border-warning/60 bg-warning/10 p-2.5">
               {notes.map((n) => (
-                <p key={n} className="text-[11px] font-semibold text-warning-deep">
+                <p key={n} className="text-xs font-semibold text-warning-deep">
                   {n}
                 </p>
               ))}
@@ -381,7 +381,7 @@ function ProductMovementBody() {
                 </p>
                 <p className="text-xs text-muted-foreground">{formatDateTime(row.date)}</p>
                 {wroteOffline(row.log) && (
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {t("اتكتب أوفلاين {t}", { t: formatDateTime(row.log.created_at) })}
                   </p>
                 )}
@@ -393,7 +393,7 @@ function ProductMovementBody() {
                 {/* **الفرق بالفلوس**: سطر الجرد كان بيقول الكمية بس، والواحد مش عارف ٦ قطع ناقصة
                     معناهم كام من رأس المال (مينا، ١٩ ديسمبر ٢٠٢٦). */}
                 {itemCost > 0 && Number(row.log.delta) !== 0 && (
-                  <p className="text-[11px] text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     {moneyWithCurrency(Number(row.log.delta) * itemCost, settings)}
                   </p>
                 )}
@@ -429,17 +429,17 @@ function ProductMovementBody() {
                 {row.move.inQty > 0 && (
                   <p className="font-bold text-success">
                     <SignedQty value={Number(row.move.inQty)} />{" "}
-                    <span className="text-[11px] font-normal">{row.move.unit ?? selected.unit}</span>
+                    <span className="text-xs font-normal">{row.move.unit ?? selected.unit}</span>
                   </p>
                 )}
                 {row.move.outQty > 0 && (
                   <p className="font-bold text-destructive-deep">
                     <SignedQty value={-Number(row.move.outQty)} />{" "}
-                    <span className="text-[11px] font-normal">{row.move.unit ?? selected.unit}</span>
+                    <span className="text-xs font-normal">{row.move.unit ?? selected.unit}</span>
                   </p>
                 )}
                 {(Number(row.move.unitFactor) || 1) !== 1 && (
-                  <p className="text-[10px] text-muted-foreground" style={{ direction: "rtl" }}>
+                  <p className="text-xs text-muted-foreground" style={{ direction: "rtl" }}>
                     × {formatQty(Number(row.move.unitFactor))} = {formatQty(baseQtyOf(row.move, row.move.inQty > 0 ? row.move.inQty : row.move.outQty))} {selected.unit}
                   </p>
                 )}
@@ -521,7 +521,7 @@ function ProductMovementBody() {
 function Mini({ label, value, cls }: { label: string; value: string; cls: string }) {
   return (
     <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
       <p className={`mt-1 text-sm font-bold ${cls}`}>{value}</p>
     </div>
   );

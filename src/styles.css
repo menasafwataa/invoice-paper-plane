@@ -424,6 +424,34 @@ body.with-pay-bar [data-sonner-toaster][data-y-position="bottom"] {
   text-overflow: ellipsis;
 }
 /* Currency and the direction word sit under the figure, so they never eat its width. */
+/**
+ * **الوحدة ما تنزلش تحت ١٠px** (٢٩ ديسمبر ٢٠٢٦، جولة السرعة والشاشات الصغيرة).
+ *
+ * «0.55em من حجم الرقم» قاعدة سليمة لما الرقم كبير، لكن `Money` بتتستعمل جوّه نص صغير كمان
+ * (`text-xs` = 12px في شاشة التسعير)، فالوحدة كانت **٦٫٦px** — ٢٠٠ وحدة في الشاشة الواحدة
+ * متقرياش خالص على شاشة ٣٦٠. الحد الأدنى بيسيب النسبة زي ما هي للرقم الكبير ويمنع النزول.
+ */
+/**
+ * **هدف اللمس ما يقلّش عن ٣٢px** (٢٩ ديسمبر ٢٠٢٦، جولة الشاشات الصغيرة).
+ *
+ * أزرار الأيقونات كانت ١٦–٢٤px: إغلاق النافذة ١٦، إخفاء الشريط ٢٤، «تخطي» ٣٣×٢٠، «تحديث» ٢٨،
+ * وأزرار السند في كشف الحساب ٢٤. على شاشة ٣٦٠ بإيد واحدة دي مش دوسة، دي تخمين — والغلطة هنا
+ * بتحذف سند أو تقفل نافذة في نص شغل. المربع بيكبر والمسافة البصرية زي ما هي (`-m-2` مع الأيقونة
+ * اللي جوه في المنتصف) فالشكل ما بيتغيّرش.
+ */
+.tap-32 {
+  min-width: 32px;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.money-unit {
+  font-size: max(0.55em, 10px);
+}
+.money-after {
+  font-size: max(0.7em, 10px);
+}
 .amount-under {
   display: flex;
   align-items: center;

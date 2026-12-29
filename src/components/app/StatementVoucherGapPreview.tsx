@@ -79,7 +79,7 @@ export function StatementVoucherGapPreview() {
   return (
     <section className="mt-3 rounded-xl border border-border bg-card p-3 shadow-card">
       <p className="text-sm font-semibold">{t("سندات مش ظاهرة في كشف صاحبها")}</p>
-      <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
         {t(
           "سندات محفوظة على الموبايل بس مش موجودة في نسخة سندات العميل اللي الكشف بيقرا منها. دي الأرقام اللي هتتغيّر في كشفه لو اتوحّد المصدر. مفيش أي تعديل اتعمل.",
         )}
@@ -101,7 +101,7 @@ export function StatementVoucherGapPreview() {
           ) : (
             <div className="mt-2 space-y-1">
               {rows.slice(0, 30).map((r) => (
-                <div key={r.partyId} className="flex items-center justify-between gap-2 rounded-lg border border-border px-2 py-1 text-[11px]">
+                <div key={r.partyId} className="flex items-center justify-between gap-2 rounded-lg border border-border px-2 py-1 text-xs">
                   <span className="font-semibold">{nameOf(r.partyId)}</span>
                   <span dir="ltr" className="tabular-nums">
                     <Money value={r.delta} /> · {r.vouchers}

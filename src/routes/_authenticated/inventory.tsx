@@ -677,7 +677,7 @@ function InventoryBody() {
               ) : totals.uncosted > 0 ? (
                 <span className="text-sm font-bold text-warning-deep">
                   {t("مش معروفة بالكامل")}
-                  <span className="mt-0.5 block text-[10px] font-semibold text-muted-foreground">
+                  <span className="mt-0.5 block text-xs font-semibold text-muted-foreground">
                     {t("{n} صنف بلا تكلفة ({q} وحدة) — مش داخلين في الحساب", {
                       n: arabicCount(totals.uncosted, "صنف", "صنفين", "أصناف"),
                       q: formatQty(totals.uncostedQty),
@@ -726,11 +726,11 @@ function InventoryBody() {
         <div className="mt-3 rounded-xl border border-primary bg-primary-soft p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-extrabold text-primary">{t("وضع الجرد")}</p>
-            <button type="button" onClick={cancelStocktake} className="rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-bold">
+            <button type="button" onClick={cancelStocktake} className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold">
               {t("إلغاء الجرد")}
             </button>
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             {t("اكتب الكمية اللي عدّيتها في «العدّ». اللي تسيبه فاضي ما بيتغيّرش. الرقم اللي في «بالنظام» هو اللي على الجهاز دلوقتي.")}
           </p>
         </div>
@@ -764,7 +764,7 @@ function InventoryBody() {
               <p className="mt-0.5 text-xs font-bold text-primary">{t("قيمة الفرق: {v}", { v: moneyWithCurrency(money.total, settings) })}</p>
             )}
             {money.unpriced > 0 && (
-              <p className="mt-0.5 text-[11px] text-muted-foreground">
+              <p className="mt-0.5 text-xs text-muted-foreground">
                 {`${arabicCount(money.unpriced, "صنف", "صنفين", "أصناف")} من غير سعر شراء — قيمتها مش محسوبة في الرقم ده`}
               </p>
             )}
@@ -773,7 +773,7 @@ function InventoryBody() {
                 .filter((l) => Math.abs(l.result.diffBase) > 0.0005)
                 .slice(0, 12)
                 .map((l) => (
-                  <p key={l.name} className="text-[11px] text-muted-foreground">
+                  <p key={l.name} className="text-xs text-muted-foreground">
                     {l.name}: {l.result.text}
                   </p>
                 ))}
@@ -786,7 +786,7 @@ function InventoryBody() {
          * **الزرار بيقول إنه الخطوة النهائية** (٢٧ ديسمبر ٢٠٢٦): «اعتماد الجرد» كان اسمه ما بيقولش
          * إنه بيثبّت، ومستخدم ممكن يدوس مرة ويحسب الجرد خلص. السطر ده بيقول اللي هيحصل بالظبط.
          */
-        <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+        <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
           {t("الضغط على «تأكيد الجرد نهائي» بيسجّل الفرق حركة مخزون ويقفل الجرد. مفيش خطوة تانية بعدها.")}
         </p>
       )}
@@ -842,7 +842,7 @@ function InventoryBody() {
         <SearchBox value={searchInput} onChange={setSearchInput} placeholder={t("بحث عن صنف...")} />
       </div>
       <div className="mt-2">
-        <p className="mb-1 text-[11px] text-muted-foreground">
+        <p className="mb-1 text-xs text-muted-foreground">
           {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
         </p>
         <div className="grid grid-cols-3 gap-1.5">
@@ -939,7 +939,7 @@ export const StockRow = memo(function StockRow({
                     </Link>
                   )}
                   {isNegativeStock(p) && (
-                    <span className="ms-1.5 rounded-md bg-destructive-soft px-1.5 py-0.5 text-[10px] font-bold text-destructive-deep">
+                    <span className="ms-1.5 rounded-md bg-destructive-soft px-1.5 py-0.5 text-xs font-bold text-destructive-deep">
                       {t("مخزون سالب")}
                     </span>
                   )}
@@ -966,7 +966,7 @@ export const StockRow = memo(function StockRow({
                             e.preventDefault();
                             onUnit(p.id, u);
                           }}
-                          className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+                          className={`rounded-md border px-1.5 py-0.5 text-xs font-bold ${
                             (unit ?? "base") === u ? "border-primary bg-primary-fill text-primary-foreground" : "border-border text-muted-foreground"
                           }`}
                         >
@@ -980,7 +980,7 @@ export const StockRow = memo(function StockRow({
                       هو بيعدّ ولا بيقرا. دلوقتي فيه عمودين: «بالنظام» رقم ظاهر، و«العدّ» خانة
                       فاضية المستخدم بيكتب فيها. */}
                   <div className="flex flex-col items-center gap-0.5">
-                    <span className="whitespace-nowrap text-[10px] font-semibold text-muted-foreground">
+                    <span className="whitespace-nowrap text-xs font-semibold text-muted-foreground">
                       {t("بالنظام")} {formatQty(baseToTyped(Number(p.qty), unit ?? "base", p.unit2_factor))}
                     </span>
                     <NumberField
@@ -1003,7 +1003,7 @@ export const StockRow = memo(function StockRow({
                     />
                   </div>
                   {hasUnit2(p) && (
-                    <p className="text-[10px] text-muted-foreground">1 {p.unit2_name} = {formatQty(Number(p.unit2_factor))} {p.unit}</p>
+                    <p className="text-xs text-muted-foreground">1 {p.unit2_name} = {formatQty(Number(p.unit2_factor))} {p.unit}</p>
                   )}
                   {count !== undefined && (
                     <p
@@ -1045,7 +1045,7 @@ export const StockRow = memo(function StockRow({
                     });
                     if (Math.abs(line.diffBase) <= 0.0005) return null;
                     return (
-                      <p className="max-w-[13rem] text-end text-[10px] text-muted-foreground">
+                      <p className="max-w-[13rem] text-end text-xs text-muted-foreground">
                         {line.diffValue === null
                           ? t("قيمة الفرق مش معروفة — الصنف من غير سعر شراء")
                           : t("قيمة الفرق: {v}", { v: moneyWithCurrency(line.diffValue, settings) })}
@@ -1067,7 +1067,7 @@ export const StockRow = memo(function StockRow({
 function Stat({ label, value, danger }: { label: string; value: ReactNode; danger?: boolean }) {
   return (
     <div className={`rounded-xl border bg-card p-3 text-center shadow-card ${danger ? "border-destructive" : "border-border"}`}>
-      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
       <p className={`mt-1 min-w-0 text-base font-bold ${danger ? "text-destructive-deep" : ""}`}>{value}</p>
     </div>
   );
@@ -1214,13 +1214,13 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                 ))}
               </div>
               {moves && (
-                <p className={`mt-1 text-[11px] font-bold ${moves.total > 0 ? "text-destructive-deep" : "text-muted-foreground"}`}>
+                <p className={`mt-1 text-xs font-bold ${moves.total > 0 ? "text-destructive-deep" : "text-muted-foreground"}`}>
                   {movementsSentence(moves)}
                   {moves.items.length > 0 ? ` — ${moves.items.slice(0, 5).join(" · ")}` : ""}
                 </p>
               )}
               {moves && moves.total > 0 && (
-                <label className="mt-2 flex items-start gap-2 text-[11px]">
+                <label className="mt-2 flex items-start gap-2 text-xs">
                   <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-0.5" />
                   <span>{t("فاهم إن الحركات دي هتتأثر — كمّل الاسترجاع")}</span>
                 </label>

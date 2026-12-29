@@ -75,7 +75,7 @@ function ResetPassword() {
   };
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-5">
+    <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-5">
       <form onSubmit={submit} className="space-y-4 rounded-xl border border-border bg-card p-5 shadow-card">
         <h1 className="text-xl font-bold">{t("كلمة مرور جديدة")}</h1>
         {!ready && <p className="text-sm text-muted-foreground">{t("افتح هذه الصفحة من الرابط المرسل إلى بريدك.")}</p>}

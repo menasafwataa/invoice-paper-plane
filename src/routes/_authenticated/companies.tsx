@@ -165,7 +165,7 @@ function CompaniesLoaded() {
                     <Building2 className="size-4 shrink-0 text-primary" />
                     <span className="truncate">{c.name || t("شركة بدون اسم")}</span>
                   </p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  <p className="mt-0.5 text-xs text-muted-foreground">
                     {c.role === "owner" ? t("مالك") : c.role === "manager" ? t("مدير") : t("مندوب")}
                     {isActive ? ` · ${t("الشغالة دلوقتي")}` : ""}
                   </p>
@@ -188,7 +188,7 @@ function CompaniesLoaded() {
                 {c.role === "rep" ? (
                   // A rep's branch is set by the owner: the server answers him for that branch only,
                   // so tapping another one here would move nothing and only look like it did.
-                  <p className="px-1 py-1.5 text-[11px] leading-relaxed text-muted-foreground">
+                  <p className="px-1 py-1.5 text-xs leading-relaxed text-muted-foreground">
                     {t("فرعك بيتحدد من صاحب الحساب — بتشوف شغل فرعك بس، ومش بتختار فرع تاني من هنا.")}
                   </p>
                 ) : null}
@@ -206,7 +206,7 @@ function CompaniesLoaded() {
                         <Store className="size-3.5 shrink-0 text-muted-foreground" />
                         <span className="truncate font-semibold">{b.name}</span>
                         {b.is_default && (
-                          <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                             {t("الرئيسي")}
                           </span>
                         )}
@@ -248,12 +248,12 @@ function CompaniesLoaded() {
         <Plus /> {t("شركة جديدة")}
       </Button>
 
-      <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted-foreground">
+      <p className="mt-2 flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground">
         <Lock className="mt-0.5 size-3 shrink-0" />
         {t("كل شركة بفواتيرها وأصنافها وعملائها ومخزونها وحساباتها لوحدها — مفيش رقم بيتخلط بينهم.")}
       </p>
 
-      <p className="mt-1 text-[11px] text-muted-foreground">
+      <p className="mt-1 text-xs text-muted-foreground">
         {t("بترجع للشركة اللي كنت فيها في أي وقت من نفس الشاشة.")}{" "}
         <Link to="/settings" search={{ sec: "company" }} className="font-semibold text-primary">
           {t("إعدادات الشركة")}

@@ -80,7 +80,7 @@ export function StockReconcilePreview() {
   return (
     <section className="mt-3 rounded-xl border border-border bg-card p-3 shadow-card">
       <p className="text-sm font-semibold">{t("تسوية المخزون: الرصيد المحسوب من المستندات")}</p>
-      <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+      <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
         {t(
           "بين كل صنف: الرصيد اللي على الجهاز، والرصيد اللي بتقوله مستنداته (فواتير ومرتجعات). الاستيراد دخّل الأصناف بصفر، فالفروق هنا هي أثر الفواتير القديمة. مفيش أي تعديل اتعمل.",
         )}
@@ -101,7 +101,7 @@ export function StockReconcilePreview() {
           </Button>
           {data.rows.length > 0 && (
             <div className="mt-2 overflow-x-auto">
-              <table className="w-full text-[11px]" dir="rtl">
+              <table className="w-full text-xs" dir="rtl">
                 <thead className="text-muted-foreground">
                   <tr>
                     <th className="text-start">{t("الصنف")}</th>

@@ -92,7 +92,7 @@ export function OfflineReadyCard() {
                       d: formatDateTime(new Date(lastSynced).toISOString()),
                     })}
           </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {busy
               ? t(warm.label || "بيبدأ")
               : never
@@ -124,7 +124,7 @@ export function OfflineReadyCard() {
         )}
       </div>
       {!online && !isLocalOnly() && (
-        <p className="mt-2 text-[11px] font-semibold text-warning-deep">
+        <p className="mt-2 text-xs font-semibold text-warning-deep">
           {t("محتاج نت عشان ينزّل — الشبكة مش موجودة دلوقتي.")}
         </p>
       )}

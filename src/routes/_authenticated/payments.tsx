@@ -448,19 +448,19 @@ function PaymentsPageBody() {
             {" • "}
             {formatDateTime(p.created_at)}
           </p>
-          {p.notes ? <p className="truncate text-[11px] text-muted-foreground">{p.notes}</p> : null}
+          {p.notes ? <p className="truncate text-xs text-muted-foreground">{p.notes}</p> : null}
           {/* A voucher with no party is money that moved but lands on nobody's balance. Saying so on
               the row is the only way the total here and the customer's statement stop disagreeing
               without him knowing why. */}
           {p.party_id ? null : (
-            <p className="mt-0.5 text-[11px] font-semibold text-warning-deep">
+            <p className="mt-0.5 text-xs font-semibold text-warning-deep">
               {t("السند ده مش مربوط بعميل — المبلغ مش محسوب على رصيد حد")}
             </p>
           )}
           {split ? (
             <div className="mt-1.5 space-y-0.5 rounded-md bg-secondary/60 px-2 py-1">
               {parts.map((part) => (
-                <div key={part.id} className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                <div key={part.id} className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
                   <span className="truncate">
                     {part.method ? t(part.method) : t("بدون طريقة")}
                     {part.reference ? ` • ${part.reference}` : ""}
@@ -471,18 +471,18 @@ function PaymentsPageBody() {
             </div>
           ) : null}
           {split ? (
-            <p className="mt-1 text-[11px] text-primary">
+            <p className="mt-1 text-xs text-primary">
               {p.party_type === "customer" ? t("تعديل السند كله من كشف حساب العميل") : t("تعديل السند كله من كشف حساب المورد")}
             </p>
           ) : null}
           {/* المزامنة فشلت: السند موجود ومحسوب، وبيتعلم «مش مترفع» بسببه — مفيش سند بيختفي. */}
           {syncMap[p.id]?.sync === "refused" ? (
-            <p className="mt-1 text-[11px] font-semibold text-destructive-deep">
+            <p className="mt-1 text-xs font-semibold text-destructive-deep">
               {t("مش مترفع — {why}", { why: syncMap[p.id]?.error || t("السيرفر رفضه") })}
             </p>
           ) : null}
           {waiting > 0 ? (
-            <p className={`mt-1 text-[11px] font-semibold ${waiting === parts.length ? "text-muted-foreground" : "text-warning-deep"}`}>
+            <p className={`mt-1 text-xs font-semibold ${waiting === parts.length ? "text-muted-foreground" : "text-warning-deep"}`}>
               {waiting === parts.length
                 ? isLocalOnly()
                   ? t("محفوظ على الموبايل")
@@ -493,13 +493,13 @@ function PaymentsPageBody() {
         </div>
         <span className={`font-bold ${split ? "self-start text-end" : ""} ${p.party_type === "customer" ? "text-success" : "text-info"}`}>
           <Money value={Number(p.amount)} settings={settings} />
-          {split ? <span className="block text-[10px] font-normal text-muted-foreground">{t("إجمالي السند")}</span> : null}
+          {split ? <span className="block text-xs font-normal text-muted-foreground">{t("إجمالي السند")}</span> : null}
         </span>
       </>
     );
     const actions = (
       <div className="-mt-1 flex items-center justify-end gap-3 px-3.5 pb-2.5">
-        <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={() => void printVoucher(parts)}><Printer className="size-4" /></button>
+        <button type="button" aria-label={t("طباعة السند")} className="tap-32 rounded text-primary" onClick={() => void printVoucher(parts)}><Printer className="size-4" /></button>
         <button
           type="button"
           aria-label={t("مشاركة السند")}
@@ -520,7 +520,7 @@ function PaymentsPageBody() {
         </button>
         {split ? null : (
           <>
-            <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={() => setEditing(p)}><Pencil className="size-4" /></button>
+            <button type="button" aria-label={t("تعديل السند")} className="tap-32 rounded text-primary" onClick={() => setEditing(p)}><Pencil className="size-4" /></button>
             <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive-deep" onClick={() => setToDelete(p)}><Trash2 className="size-4" /></button>
           </>
         )}
@@ -574,17 +574,17 @@ function PaymentsPageBody() {
       </div>
       <div className="mt-3 grid grid-cols-2 gap-2">
         <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
-          <p className="text-[11px] text-muted-foreground">{t("قبض من العملاء")}</p>
+          <p className="text-xs text-muted-foreground">{t("قبض من العملاء")}</p>
           <p className={`mt-1 text-base font-bold ${moneyTone(inTotal, "text-success")}`}>{paymentsMissing ? "—" : <Money value={inTotal} settings={settings} />}</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-3 text-center shadow-card">
-          <p className="text-[11px] text-muted-foreground">{t("صرف للموردين")}</p>
+          <p className="text-xs text-muted-foreground">{t("صرف للموردين")}</p>
           <p className="mt-1 text-base font-bold text-info">{paymentsMissing ? "—" : <Money value={outTotal} settings={settings} />}</p>
         </div>
       </div>
       <p className="mt-2 text-xs text-muted-foreground">{t("{n} سند", { n: String(list.length) })}</p>
       {(fromSuppliers > 0 || toCustomers > 0) && (
-        <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+        <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
           {fromSuppliers > 0 ? t("مرتجع من موردين {v}", { v: moneyWithCurrency(fromSuppliers, settings) }) : ""}
           {fromSuppliers > 0 && toCustomers > 0 ? " · " : ""}
           {toCustomers > 0 ? t("مرتجع لعملاء {v}", { v: moneyWithCurrency(toCustomers, settings) }) : ""}

@@ -1071,7 +1071,7 @@ function StatementBody() {
          * (شريط «٣١٣ حركة ومعروض منها ٥٠» كان اتشال في ٢٥ ديسمبر بطلب مينا لأنه كان بيقول للمستخدم
          * إن الرقم اللي قدامه غلط. ده مش تحذير من رقم غلط — ده تعريف باللي معروض، فمختلف.)
          */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-secondary px-3 py-2 text-[11px] text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-secondary px-3 py-2 text-xs text-muted-foreground">
           <span>
             {t("معروض")} {Math.min(shownRows, screenRows.length)} {t("من")} {screenRows.length} {t("حركة")}
             {" · "}
@@ -1115,7 +1115,7 @@ function StatementBody() {
                 * نفس قاعدة `balancesTrusted`: مفيش رقم قبل ما نعرف إن القوايم كاملة.
                 */}
               {invoicesMissing || paymentsNotLoaded ? (
-                <span className="text-[11px] font-semibold text-muted-foreground">{t("لسه بيتحسب — القوايم لسه بتنزل")}</span>
+                <span className="text-xs font-semibold text-muted-foreground">{t("لسه بيتحسب — القوايم لسه بتنزل")}</span>
               ) : (
                 <Money value={Number(screenRows[0]?.balance ?? 0)} settings={settings} />
               )}
@@ -1137,7 +1137,7 @@ function StatementBody() {
             <>
               <div className="min-w-0">
                 <p className={r.info ? "text-sm font-semibold text-muted-foreground" : "truncate text-sm font-semibold"}>{r.label}</p>
-                {r.date && <p className="text-[11px] text-muted-foreground">{formatDateTime(r.date)}</p>}
+                {r.date && <p className="text-xs text-muted-foreground">{formatDateTime(r.date)}</p>}
               </div>
               {r.info ? (
                 <span className="text-sm font-bold text-muted-foreground">—</span>
@@ -1162,22 +1162,22 @@ function StatementBody() {
                 onClick={payment ? () => void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance, paperParts(payment))) : undefined}
               >
                 {body}
-                {payment?.notes ? <p className="col-span-3 -mt-1.5 text-[11px] text-muted-foreground">{payment.notes}</p> : null}
+                {payment?.notes ? <p className="col-span-3 -mt-1.5 text-xs text-muted-foreground">{payment.notes}</p> : null}
                 {payment && (
                   <div className="col-span-3 -mt-1 flex items-center justify-end gap-3">
-                    <button type="button" aria-label={t("تعديل السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); startEdit(payment); }}>
+                    <button type="button" aria-label={t("تعديل السند")} className="tap-32 rounded text-primary" onClick={(e) => { e.stopPropagation(); startEdit(payment); }}>
                       <Pencil className="size-4" />
                     </button>
                     <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive-deep" onClick={(e) => { e.stopPropagation(); setToDelete(payment); }}>
                       <Trash2 className="size-4" />
                     </button>
-                    <button type="button" aria-label={t("طباعة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance, paperParts(payment))); }}>
+                    <button type="button" aria-label={t("طباعة السند")} className="tap-32 rounded text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance, paperParts(payment))); }}>
                       <Printer className="size-4" />
                     </button>
-                    <button type="button" aria-label={t("مشاركة السند")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void shareVoucherPdf(payment, r.balance); }}>
+                    <button type="button" aria-label={t("مشاركة السند")} className="tap-32 rounded text-primary" onClick={(e) => { e.stopPropagation(); void shareVoucherPdf(payment, r.balance); }}>
                       <Share2 className="size-4" />
                     </button>
-                    <button type="button" aria-label={t("السند على واتساب")} className="p-1 text-primary" onClick={(e) => { e.stopPropagation(); void whatsappVoucher(payment, r.balance); }}>
+                    <button type="button" aria-label={t("السند على واتساب")} className="tap-32 rounded text-primary" onClick={(e) => { e.stopPropagation(); void whatsappVoucher(payment, r.balance); }}>
                       <MessageCircle className="size-4" />
                     </button>
                   </div>
@@ -1237,7 +1237,7 @@ function StatementBody() {
                   key={choice.dir}
                   type="button"
                   onClick={() => setDir(choice.dir)}
-                  className={`rounded-lg px-2 py-2 text-[11px] font-bold leading-tight ${
+                  className={`rounded-lg px-2 py-2 text-xs font-bold leading-tight ${
                     dir === choice.dir ? "bg-primary-fill text-primary-foreground shadow-sm" : "text-muted-foreground"
                   }`}
                 >
@@ -1245,7 +1245,7 @@ function StatementBody() {
                 </button>
               ))}
             </div>
-            <p className="text-[11px] text-muted-foreground">{t(voucherEffectText(partyType, dir))}</p>
+            <p className="text-xs text-muted-foreground">{t(voucherEffectText(partyType, dir))}</p>
             <div className="space-y-1">
               <span className="text-xs font-bold text-muted-foreground">{t("على فاتورة (اختياري)")}</span>
               <Select value={invoiceId ?? "none"} onValueChange={(v) => setInvoiceId(v === "none" ? null : v)}>

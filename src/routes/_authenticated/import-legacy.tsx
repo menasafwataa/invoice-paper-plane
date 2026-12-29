@@ -450,7 +450,7 @@ function ImportLegacyPage() {
             {t("اتسجّلت")} {plan.stats.invoices} {t("فاتورة و")} {plan.stats.vouchers} {t("سند و")} {plan.stats.partiesNew} {t("عميل/مورد. هتلاقيهم في شاشاتهم المعتادة وكشوفات الحساب جاهزة.")}
           </p>
           {backupNote && (
-            <p className="rounded-lg bg-muted px-2 py-1.5 text-[11px] text-muted-foreground">
+            <p className="rounded-lg bg-muted px-2 py-1.5 text-xs text-muted-foreground">
               {t("نسخة احتياطية قبل الاستيراد محفوظة على الجهاز: {name}", { name: backupNote })}
             </p>
           )}
@@ -458,7 +458,7 @@ function ImportLegacyPage() {
             <div className="rounded-lg border border-destructive/60 bg-destructive/5 p-3 text-start" role="alert">
               <p className="text-xs font-bold text-destructive-deep">{t("فيه صفوف السيرفر ماخدهاش")}</p>
               <p className="mt-1 text-xs leading-relaxed">{skippedNote}</p>
-              <p className="mt-1 text-[11px] text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground">
                 {t("غالبًا ليها نفس المعرّف أو نفس الرقم عندك بالفعل. الباقي كله اتسجل، ومفيش حاجة اتمسحت.")}
               </p>
             </div>
@@ -475,7 +475,7 @@ function Stat({ label, value, extra }: { label: string; value: ReactNode; extra?
     <div className="rounded-lg border border-border/70 bg-background p-2">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="font-bold">{value}</div>
-      {extra && <div className="text-[11px] text-muted-foreground">{extra}</div>}
+      {extra && <div className="text-xs text-muted-foreground">{extra}</div>}
     </div>
   );
 }

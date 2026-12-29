@@ -995,7 +995,7 @@ function PartiesBody() {
        */}
       <SearchBox value={searchInput} onChange={setSearchInput} placeholder={t("بحث بالاسم أو الهاتف...")} />
       <div className="mt-2">
-        <p className="mb-1 text-[11px] text-muted-foreground">
+        <p className="mb-1 text-xs text-muted-foreground">
           {t("الترتيب")}:{" "}
           <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
         </p>
@@ -1033,13 +1033,13 @@ function PartiesBody() {
           <p className="text-xs font-bold text-warning-deep">
             {t("القايمة نزلت جزئيًا — دي الأطراف اللي في فواتيرك على الجهاز.")}
           </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             {t("نزّل البيانات كاملة لما النت يبقى كويس، وساعتها دي بتختفي والقايمة الرسمية بتحل مكانها.")}
           </p>
         </div>
       )}
       <div className="mt-2 overflow-hidden rounded-xl border border-border bg-card shadow-card">
-        <div className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_minmax(6.5rem,auto)] items-center gap-x-2 border-b border-border bg-card/95 px-3 py-2 text-[11px] font-semibold text-muted-foreground backdrop-blur sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
+        <div className="sticky top-0 z-10 grid grid-cols-[minmax(0,1fr)_minmax(6.5rem,auto)] items-center gap-x-2 border-b border-border bg-card/95 px-3 py-2 text-xs font-semibold text-muted-foreground backdrop-blur sm:grid-cols-[minmax(0,1fr)_9rem_auto]">
           <span>{t("الاسم")}</span>
           <span className="text-start">{t("المستحق")}</span>
           <span className="col-span-2 text-end sm:col-span-1 sm:w-[7.5rem] sm:text-center">{t("إجراءات")}</span>
@@ -1075,14 +1075,14 @@ function PartiesBody() {
               >
                 <p className="whitespace-normal break-words text-[15px] leading-snug font-extrabold tracking-tight">
                 {(p as PendingParty).pending && showsQueueWords() && (
-                  <span className="me-1 inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">
+                  <span className="me-1 inline-block rounded-md bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white">
                     {t("بانتظار الإرسال")}
                   </span>
                 )}
                 {p.name}
               </p>
                 {p.phone && (
-                <p className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
+                <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
                   <Phone className="size-3 opacity-70" />
                   <span dir="ltr">{p.phone}</span>
                 </p>
@@ -1090,7 +1090,7 @@ function PartiesBody() {
                 {where && (
                   <span
                     role="link"
-                    className="mt-0.5 inline-flex items-center gap-1 text-[11px] font-semibold text-primary underline"
+                    className="mt-0.5 inline-flex items-center gap-1 text-xs font-semibold text-primary underline"
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -1106,7 +1106,7 @@ function PartiesBody() {
                 params={{ kind, id: p.id }}
                 className="block min-w-0 text-start"
               >
-                <span className="block text-[11px] font-medium text-muted-foreground">
+                <span className="block text-xs font-medium text-muted-foreground">
                   {noBalanceFigure
                     ? t("الرصيد غير متاح")
                     : isSupplier
@@ -1135,7 +1135,7 @@ function PartiesBody() {
                   </span>
                 )}
                 {!isSupplier && Number(p.credit_limit) > 0 && (
-                  <span className="block text-[11px] text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     {t("حد الائتمان:")} {moneyWithCurrency(Number(p.credit_limit), settings)}
                   </span>
                 )}
@@ -1265,7 +1265,7 @@ function PartiesBody() {
       </div>
 
       {showServerSummary && (
-            <div className="border-t border-border bg-muted/60 px-3 py-2 text-[11px] leading-relaxed">
+            <div className="border-t border-border bg-muted/60 px-3 py-2 text-xs leading-relaxed">
               <div className="font-semibold">
                 {t("ملخص أرصدة من السيرفر")}{" "}
                 <span className="font-normal text-muted-foreground">
@@ -1301,7 +1301,7 @@ function PartiesBody() {
             </div>
           )}
       {pendingDocs > 0 && showsQueueWords() && (
-            <div className="border-t border-border px-3 py-2 text-[11px] font-semibold text-muted-foreground">
+            <div className="border-t border-border px-3 py-2 text-xs font-semibold text-muted-foreground">
               {/*
                 **الاتجاه مكتوب** (٢٧ ديسمبر ٢٠٢٦، عيب #٣): الرقمين اللي في الصندوق بيعدّوا حاجتين
                 مختلفتين — واحد «لسه ما نزلش من السيرفر» والتاني «على الموبايل ولسه ما اترفع». من غير
@@ -1311,7 +1311,7 @@ function PartiesBody() {
             </div>
           )}
       {gateReason.code === "ok-device" && !noBalanceFigure ? (
-        <p className="mx-1 mt-2 text-[11px] leading-relaxed text-muted-foreground">{gateReason.detail}</p>
+        <p className="mx-1 mt-2 text-xs leading-relaxed text-muted-foreground">{gateReason.detail}</p>
       ) : null}
       {/*
         **مفيش نافذة لما مفيش حاجة ناقصة** (٢٨ ديسمبر ٢٠٢٦، كلام مينا: «الفواتير دايمًا بتقول لي مش موجود
@@ -1321,7 +1321,7 @@ function PartiesBody() {
         أو أرصدة السيرفر مش على الجهاز)، وسطر «الرقم ده من N مستند» بيتشال لما مفيش ناقص.
       */}
       {!figuresTrusted && gateWhy && (paymentsShort > 0 || balancesMissing) ? (
-        <p className="mx-1 mt-2 rounded-xl bg-warning/10 p-2.5 text-[11px] font-semibold leading-relaxed text-warning-deep">
+        <p className="mx-1 mt-2 rounded-xl bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
           {paymentsShort > 0 && docsOnDevice > 0
             ? t("الرقم ده من {docs} مستند على الجهاز، وفيه {pending} لسه ما نزلش — السبب: {why}", {
                 docs: String(docsOnDevice),
@@ -1347,7 +1347,7 @@ function PartiesBody() {
           {mayPush() && balMap.disagreements.length > 0 && !downloadStillRunning && (
             <button
               type="button"
-              className="block w-full whitespace-normal rounded-t-xl border-b border-warning/40 bg-warning/10 px-3 py-2.5 text-start text-[11px] font-semibold leading-relaxed text-foreground"
+              className="block w-full whitespace-normal rounded-t-xl border-b border-warning/40 bg-warning/10 px-3 py-2.5 text-start text-xs font-semibold leading-relaxed text-foreground"
               onClick={() => setShowDisagreements(true)}
             >
               {t("الأرقام دي محسوبة من الفواتير والسندات على الموبايل. السيرفر بيقول رقم مختلف في {n} طرف — اضغط للتفاصيل", {
@@ -1394,7 +1394,7 @@ function PartiesBody() {
                         })}
                       </p>
                       {phoneOf(d.partyId) && (
-                        <p className="text-[11px] text-muted-foreground" dir="ltr">{phoneOf(d.partyId)}</p>
+                        <p className="text-xs text-muted-foreground" dir="ltr">{phoneOf(d.partyId)}</p>
                       )}
                       <p className="text-muted-foreground">
                         {t("على الشاشة: {a} · السيرفر: {b} · الفرق: {c}", {

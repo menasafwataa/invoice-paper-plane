@@ -72,17 +72,17 @@ function Receivables() {
           {/* الرقمان فوق قبل أي قايمة: العدد والإجمالي. */}
           <div className="mx-1 mt-2 grid grid-cols-2 gap-2.5">
             <div className="rounded-xl border border-border bg-card p-3.5 shadow-card">
-              <p className="text-[11px] text-muted-foreground">{t("عدد العملاء اللي عليهم فلوس")}</p>
+              <p className="text-xs text-muted-foreground">{t("عدد العملاء اللي عليهم فلوس")}</p>
               <p className="mt-1 font-display text-2xl font-extrabold tabular-nums">{count}</p>
             </div>
             <div className="rounded-xl border border-border bg-card p-3.5 shadow-card">
-              <p className="text-[11px] text-muted-foreground">{t("إجمالي المستحق")}</p>
+              <p className="text-xs text-muted-foreground">{t("إجمالي المستحق")}</p>
               <p className="mt-1 font-display text-2xl font-extrabold tabular-nums">
                 <Money value={total} settings={settings} />
               </p>
             </div>
           </div>
-          <p className="mx-1 mt-2 text-[11px] leading-relaxed text-muted-foreground">
+          <p className="mx-1 mt-2 text-xs leading-relaxed text-muted-foreground">
             {t("الرقم محسوب من مستندات الجهاز (فواتير وسندات) — نفس حساب كشف الحساب، مش من رقم مخزّن.")}
           </p>
           {customersOwing.length > 0 && (
@@ -112,7 +112,7 @@ function Receivables() {
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-semibold">{r.name}</span>
-                    <span className="block text-[11px] text-muted-foreground">
+                    <span className="block text-xs text-muted-foreground">
                       {t("آخر حركة:")} {formatDate(r.lastAt)}
                       {r.phone ? ` · ${r.phone}` : ""}
                     </span>
@@ -138,7 +138,7 @@ function Receivables() {
                   >
                     <span className="min-w-0">
                       <span className="block truncate text-sm">{r.name}</span>
-                      <span className="block text-[11px] text-muted-foreground">{t("آخر حركة:")} {formatDate(r.lastAt)}</span>
+                      <span className="block text-xs text-muted-foreground">{t("آخر حركة:")} {formatDate(r.lastAt)}</span>
                     </span>
                     <span className="text-sm font-bold tabular-nums">
                       <Money value={r.balance} settings={settings} />

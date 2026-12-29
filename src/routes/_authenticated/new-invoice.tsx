@@ -262,7 +262,7 @@ function ToolButton({
       className="flex flex-col items-center justify-center gap-1 rounded-lg py-1.5 text-muted-foreground active:bg-muted"
     >
       <span className="grid size-6 place-items-center">{children}</span>
-      <span className="text-[10px] font-semibold leading-none">{label}</span>
+      <span className="text-xs font-semibold leading-none">{label}</span>
     </button>
   );
 }
@@ -5145,8 +5145,8 @@ function NewInvoice() {
             </button>
           ) : (
             <div className="mt-2 rounded-lg bg-card p-2.5 text-foreground">
-              <p className="text-[11px] font-bold">{t("قبل ما تكتب: دي أرقام الفاتورة اللي محفوظة دلوقتي، واللي هتبقى عليه")}</p>
-              <div className="mt-1.5 grid grid-cols-2 gap-1 text-[11px]">
+              <p className="text-xs font-bold">{t("قبل ما تكتب: دي أرقام الفاتورة اللي محفوظة دلوقتي، واللي هتبقى عليه")}</p>
+              <div className="mt-1.5 grid grid-cols-2 gap-1 text-xs">
                 <span>{t("الإجمالي الحالي:")}</span>
                 <span className="font-bold"><Money value={rebuildSummary.currentTotal} settings={settings} /></span>
                 <span>{t("المدفوع الحالي:")}</span>
@@ -5158,12 +5158,12 @@ function NewInvoice() {
                 <span>{t("الباقي بعد بنودك:")}</span>
                 <span className="font-bold"><Money value={rebuildSummary.remaining} settings={settings} /></span>
               </div>
-              <p className="mt-1.5 text-[11px]">
+              <p className="mt-1.5 text-xs">
                 {rebuildStock.why === "no-units"
                   ? t("البنود اللي كتبتها مالهاش كميات — المخزون مش هيتحرك.")
                   : t("المخزون مش هيتحرك من التعديل ده — أرقام المخزون زي ما هي.")}
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground">
                 {t("رصيد الطرف بيتحسب من إجمالي الفاتورة ناقص المدفوع، فهيتغيّر بالفرق بس — مش هيتحسب مرتين.")}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -5336,7 +5336,7 @@ function NewInvoice() {
       )}
 
       {copiedLines && (
-        <p className="mb-1 rounded-lg bg-success/10 px-2 py-1 text-[11px] font-semibold text-success" role="status">
+        <p className="mb-1 rounded-lg bg-success/10 px-2 py-1 text-xs font-semibold text-success" role="status">
           {isPurchase ? t("البنود اتنسخت — اكتب اسم المورد") : t("البنود اتنسخت — اكتب اسم العميل")}
         </p>
       )}
@@ -5368,7 +5368,7 @@ function NewInvoice() {
                * الصفحة والكيبورد بيزحزح الصفحة نفسها.
                */
               <div className="relative z-40 mb-2 overflow-hidden rounded-xl border border-border bg-popover shadow-card">
-                <p className="border-b border-border px-3 py-1 text-[10px] font-semibold text-muted-foreground tabular-nums">
+                <p className="border-b border-border px-3 py-1 text-xs font-semibold text-muted-foreground tabular-nums">
                   {matched.length} {isPurchase ? t("مورد مطابق") : t("عميل مطابق")}
                 </p>
               <ul className="max-h-[45vh] overflow-auto">
@@ -5452,7 +5452,7 @@ function NewInvoice() {
             </Button>
           </span>
           {kindChanged && balanceMove !== 0 && (
-            <p className="mt-1 text-[11px] text-muted-foreground">
+            <p className="mt-1 text-xs text-muted-foreground">
               {screenKind === "cash"
                 ? t("هتبقى مدفوعة بالكامل — {amount} هتتشال من رصيد {name}", {
                     amount: moneyWithCurrency(Math.abs(balanceMove), settings),
@@ -5482,14 +5482,14 @@ function NewInvoice() {
           {/* نفس السطر على الفاتورة الجديدة كمان، مش على التعديل بس: مثال مينا (فاتورة ٥٠٠٠ ودفع
               ٧٠٠٠) بيحصل على فاتورة جديدة، وده اللي بيطمنه إن الزيادة رايحة على الرصيد القديم. */}
           {Number(paid) > total + 0.004 && (
-            <p className="mt-1 text-[11px] text-warning-deep">
+            <p className="mt-1 text-xs text-warning-deep">
               {t("المدفوع أكبر من الفاتورة — الزيادة {v} هتخصم من رصيد {name}", {
                 v: moneyWithCurrency(round2(Number(paid) - total), settings),
                 name: partyName.trim(),
               })}
             </p>
           )}
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             {t("المتبقي على الفاتورة: {v}", { v: moneyWithCurrency(round2(Math.max(total - paidToSave, 0)), settings) })}
           </p>
         </div>
@@ -5528,7 +5528,7 @@ function NewInvoice() {
               />
               {/* و«مدفوعة نقداً» مش على مرتجع: المرتجع مش بيدفع، وسطر «المدفوع» عليه بيلخبط. */}
               {cashMode && !isReturnType && (
-                <span className="text-[10px]">
+                <span className="text-xs">
                   {" ("}
                   {/* The note claims the balance did not move, so it is said only when that is
                       true of this save. */}
@@ -5539,7 +5539,7 @@ function NewInvoice() {
               {cashMode && editing && selected && !balancesMissing && Math.abs(round2(balance)) > 0.004 && (
                 <button
                   type="button"
-                  className="ms-1 text-[10px] text-primary underline"
+                  className="ms-1 text-xs text-primary underline"
                   onClick={goCollect}
                 >
                   {t("دفع زيادة على الحساب")}
@@ -5559,7 +5559,7 @@ function NewInvoice() {
               <button
                 key={p.id}
                 type="button"
-                className="rounded-md border border-amber-500/60 bg-white px-2 py-1 text-[11px] font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
+                className="rounded-md border border-amber-500/60 bg-white px-2 py-1 text-xs font-semibold text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"
                 onClick={() => selectParty(p)}
               >
                 {p.name}
@@ -5609,7 +5609,7 @@ function NewInvoice() {
                   mainWarehouse?.name ??
                   t("المخزن الرئيسي")}
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground">
                 {t("مخزن الفاتورة ما بيتغيرش بعد الحفظ — لنقل المخزون استخدم شاشة المخازن")}
               </p>
             </>
@@ -5636,7 +5636,7 @@ function NewInvoice() {
               <p className="flex h-11 items-center rounded-xl border border-border bg-secondary px-3 text-sm font-semibold">
                 {mainWarehouse?.name ?? branchWarehouses[0]?.name ?? t("المخزن الرئيسي")}
               </p>
-              <p className="mt-1 text-[11px] text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground">
                 {isReturnType
                   ? t("البضاعة بتخرج من المخزن ده — المخزون بيتحدّث عليه بعد الحفظ")
                   : t("البضاعة بتدخل المخزن ده — المخزون بيتحدّث عليه بعد الحفظ")}
@@ -5696,7 +5696,7 @@ function NewInvoice() {
                   </span>
                   {/* **تشخيص الفرع** (٢٩ ديسمبر ٢٠٢٦، ٤٤٠): الفرع اللي البرنامج شايفه على الجهاز،
                       وهل بيقيّد القايمة ولا لأ — عشان «٦ أصناف» تتفسّر من الشاشة نفسها. */}
-                  <span className="ms-1 text-[10px] font-normal">
+                  <span className="ms-1 text-xs font-normal">
                     · {t("الفرع:")} {branchView.branchId ? branchView.branchId.slice(0, 8) : t("مش معروف")}
                     {" · "}
                     {branchView.filtering ? t("القايمة مقيّدة بالفرع") : t("من غير تقييد فرع")}
@@ -5769,7 +5769,7 @@ function NewInvoice() {
              */
             <div className="relative z-40 overflow-hidden rounded-xl border border-border bg-popover shadow-card">
               {/** عدد الأصناف اللي على الجهاز — سطر واحد بيقول في ثانية إذا المشكلة في التنزيل ولا في البحث. */}
-              <p className="border-b border-border px-3 py-1 text-[10px] font-semibold text-muted-foreground tabular-nums">
+              <p className="border-b border-border px-3 py-1 text-xs font-semibold text-muted-foreground tabular-nums">
                 {products.length} {t("صنف في الجهاز")}
               </p>
               {/**
@@ -5857,7 +5857,7 @@ function NewInvoice() {
                 </li>
               ))}
               {productMore && (
-                <li className="px-3 py-2 text-[11px] font-semibold text-muted-foreground">
+                <li className="px-3 py-2 text-xs font-semibold text-muted-foreground">
                   {t("في نتايج أكتر — كمّل كتابة")}
                 </li>
               )}
@@ -5924,7 +5924,7 @@ function NewInvoice() {
                   >
                     <Trash2 className="mx-auto size-4" />
                   </button>
-                  <span className="block text-[10px] leading-none text-muted-foreground">
+                  <span className="block text-xs leading-none text-muted-foreground">
                     {idx + 1}
                   </span>
                 </td>
@@ -5938,7 +5938,7 @@ function NewInvoice() {
                     )}
                     <span>{it.product_name}</span>
                   </p>
-                  <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
                     <span className="flex items-center gap-1 whitespace-nowrap">
                       {t("خصم٪")}
                       <NumberField
@@ -5950,7 +5950,7 @@ function NewInvoice() {
                         placeholder={t("مفيش")}
                       />
                     </span>
-                    <span className="whitespace-nowrap text-[10px]">({it.unit})</span>
+                    <span className="whitespace-nowrap text-xs">({it.unit})</span>
                   </div>
                   {(() => {
                     // آخر سعر باع بيه للعميل ده فعلًا: مرجع بضغطة، مش بديل للسعر.
@@ -5965,7 +5965,7 @@ function NewInvoice() {
                       <button
                         type="button"
                         onClick={() => { markChosen(idx); setPrice(idx, last); }}
-                        className="mt-1 rounded bg-info/10 px-1.5 py-0.5 text-[11px] font-semibold text-info"
+                        className="mt-1 rounded bg-info/10 px-1.5 py-0.5 text-xs font-semibold text-info"
                       >
                         {isPurchase ? t("آخر سعر للمورد") : t("آخر سعر للعميل")}: <Money value={last} settings={settings} /> — {t("دوس تحطه")}
                       </button>
@@ -5980,7 +5980,7 @@ function NewInvoice() {
                     const cost = Number(prod?.cost_price) || 0;
                     if (own)
                       return (
-                        <p className="mt-1 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-xs text-muted-foreground">
                           {t("آخر سعر من {name} — {date}", {
                             name: selected?.name ?? "",
                             date: formatDate(own.at),
@@ -5989,7 +5989,7 @@ function NewInvoice() {
                       );
                     if (other && other.supplier)
                       return (
-                        <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] font-semibold text-warning-deep">
+                        <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-xs font-semibold text-warning-deep">
                           {t("آخر سعر من {name} — {date}", {
                             name: other.supplier,
                             date: other.at ? formatDate(other.at) : "",
@@ -6007,13 +6007,13 @@ function NewInvoice() {
                       );
                     if (cost > 0 && Math.abs(cost - price) < 0.005)
                       return (
-                        <p className="mt-1 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-xs text-muted-foreground">
                           {t("سعر التكلفة المسجل على الصنف")}
                         </p>
                       );
                     if (!(price > 0))
                       return (
-                        <p className="mt-1 text-[11px] text-muted-foreground">
+                        <p className="mt-1 text-xs text-muted-foreground">
                           {t("سجّل سعر الشراء من شاشة الأصناف")}
                         </p>
                       );
@@ -6021,7 +6021,7 @@ function NewInvoice() {
                   })()}
                   {it.promo_name && (
                     <p
-                      className="mt-1 rounded bg-success/10 px-1.5 py-0.5 text-[11px] font-bold text-success"
+                      className="mt-1 rounded bg-success/10 px-1.5 py-0.5 text-xs font-bold text-success"
                       role="status"
                     >
                       🎁 {t("عرض مطبق:")} {it.promo_name}
@@ -6038,13 +6038,13 @@ function NewInvoice() {
                     </p>
                   )}
                   {nxt && (
-                    <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-[11px] text-warning-deep">
+                    <p className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-xs text-warning-deep">
                       {t("ضيف {n} كمان وتاخد عرض", { n: formatQty(nxt.missing) })}
                     </p>
                   )}
                   {costWarn && (
                     <p
-                      className="mt-1 block rounded bg-destructive/10 px-1 py-1 text-[11px] font-bold leading-4 text-destructive-deep"
+                      className="mt-1 block rounded bg-destructive/10 px-1 py-1 text-xs font-bold leading-4 text-destructive-deep"
                       style={{ whiteSpace: "normal", lineHeight: 1.6 }}
                       role="status"
                     >
@@ -6088,7 +6088,7 @@ function NewInvoice() {
                   {/* بعد تبديل الوحدة الرقم بيبقى كسر (٠٫١٧ كرتونة) وهو صح رياضيًا بس مربك:
                       بنقول جنبه كام قطعة، فاللي بيقرا السطر يشوف نفس الكمية الفيزيائية (٢٠ ديسمبر ٢٠٢٦). */}
                   {Number(it.unit_factor) > 1 && (
-                    <span className="block text-center text-[10px] leading-tight text-muted-foreground tabular-nums">
+                    <span className="block text-center text-xs leading-tight text-muted-foreground tabular-nums">
                       = {formatQty(piecesTotal([it]))} {t("قطعة")}
                     </span>
                   )}
@@ -6101,7 +6101,7 @@ function NewInvoice() {
                       warning that pops up is short; this is the part that stays. */}
                   {costWarn && (
                     <span
-                      className="pointer-events-none absolute -top-1.5 start-0 z-10 grid size-4 place-items-center rounded-full bg-warning-fill text-[10px] font-bold leading-none text-warning-foreground shadow"
+                      className="pointer-events-none absolute -top-1.5 start-0 z-10 grid size-4 place-items-center rounded-full bg-warning-fill text-xs font-bold leading-none text-warning-foreground shadow"
                       aria-hidden
                     >
                       !
@@ -6161,7 +6161,7 @@ function NewInvoice() {
       >
         <div className="mx-auto max-w-lg">
           {editing && dirty && (
-            <p className="mb-1 text-center text-[11px] font-bold text-warning-deep">
+            <p className="mb-1 text-center text-xs font-bold text-warning-deep">
               {t("فيه تعديلات مش محفوظة")}
             </p>
           )}
@@ -6278,7 +6278,7 @@ function NewInvoice() {
                 >
                   <Wallet className="size-5" />
                 </Button>
-                <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                <span className="text-xs font-semibold leading-3 text-muted-foreground">
                   {t("دفع")}
                 </span>
               </div>
@@ -6296,7 +6296,7 @@ function NewInvoice() {
               >
                 <ScanLine className="size-5" />
               </Button>
-              <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+              <span className="text-xs font-semibold leading-3 text-muted-foreground">
                 {t("باركود")}
               </span>
             </div>
@@ -6311,7 +6311,7 @@ function NewInvoice() {
                 >
                   <Mic className="size-5" />
                 </Button>
-                <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                <span className="text-xs font-semibold leading-3 text-muted-foreground">
                   {t("صوت")}
                 </span>
               </div>
@@ -6327,7 +6327,7 @@ function NewInvoice() {
                 >
                   <FileInput className="size-5" />
                 </Button>
-                <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+                <span className="text-xs font-semibold leading-3 text-muted-foreground">
                   {t("استيراد")}
                 </span>
               </div>
@@ -6343,7 +6343,7 @@ function NewInvoice() {
               >
                 <Wrench className="size-5" />
               </Button>
-              <span className="text-[10px] font-semibold leading-3 text-muted-foreground">
+              <span className="text-xs font-semibold leading-3 text-muted-foreground">
                 {t("أدوات")}
               </span>
             </div>
@@ -6544,7 +6544,7 @@ function NewInvoice() {
                     </p>
                   )}
                   {lookupLoading && (
-                    <p className="mt-1 text-[11px] text-muted-foreground">
+                    <p className="mt-1 text-xs text-muted-foreground">
                       {t("بيتم تحميل فواتير الشراء…")}
                     </p>
                   )}
@@ -6735,7 +6735,7 @@ function NewInvoice() {
                * وهما نقدي»): المفتاح لوحده كان سهل يتفوّت — خصوصًا لما الفاتورة تفتح بنوعها الأصلي أو
                * تتنسخ من فاتورة آجلة. السطر ده بيقول النوع الحالي وأثره على الفلوس قبل الحفظ.
                */
-              <p className="text-[11px] font-semibold text-muted-foreground">
+              <p className="text-xs font-semibold text-muted-foreground">
                 {saleKind === "cash"
                   ? t("نوع الفاتورة: نقدي — المدفوع بيتقفل على الإجمالي.")
                   : t("نوع الفاتورة: آجل — الباقي بيتسجل على حساب العميل.")}

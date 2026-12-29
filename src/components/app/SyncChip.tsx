@@ -42,7 +42,7 @@ export function SyncChip() {
   const { shown, fading } = useTransientNotice(worthSaying);
   if (!shown) return null;
   return (
-    <p className={`mb-1 rounded-lg bg-secondary px-3 py-1 text-center text-[11px] text-muted-foreground shadow-card ${noticeFadeClass(fading)}`}>
+    <p className={`mb-1 rounded-lg bg-secondary px-3 py-1 text-center text-xs text-muted-foreground shadow-card ${noticeFadeClass(fading)}`}>
       {last === 0
         ? t(localOnly ? "البيانات على الجهاز ده بس" : "لسه مفيش تحديث من السيرفر على الموبايل ده")
         : t("آخر تحديث من السيرفر: {d}", { d: formatDateTime(new Date(last).toISOString()) })}

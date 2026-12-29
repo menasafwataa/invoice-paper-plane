@@ -363,7 +363,7 @@ function NewOrder() {
   };
 
   return (
-    <div className="no relative min-h-screen pb-44">
+    <div className="no relative min-h-dvh pb-44">
       {/* الخلفية الخضرا بتملا الشاشة من ورا المحتوى، بدل ما الكارت يخرج بالـ-mx-4 بره الحاوية
           اللي بتقص الأطراف (main فيه overflow-x-hidden)، وده اللي كان بيقطع أول حرفين من كل عنوان
           على اليمين على أي موبايل. */}
@@ -405,7 +405,7 @@ function NewOrder() {
             {customerName.trim() || t("طلبية جديدة")}
             {party?.code ? ` (${party.code})` : ""}
           </p>
-          {party?.phone ? <p className="truncate text-[11px] opacity-80">{party.phone}</p> : null}
+          {party?.phone ? <p className="truncate text-xs opacity-80">{party.phone}</p> : null}
         </div>
         {menuOpen && (
           <div className="absolute end-3 top-14 z-30 w-44 overflow-hidden rounded-xl border border-border bg-popover shadow-card">
@@ -420,7 +420,7 @@ function NewOrder() {
         <div>
           <p className="lbl">{t("اسم العميل")}</p>
           {partiesMissing && (
-            <p className="mb-1 rounded-lg border border-warning/50 bg-warning/10 p-2 text-[11px] font-semibold text-warning-deep">
+            <p className="mb-1 rounded-lg border border-warning/50 bg-warning/10 p-2 text-xs font-semibold text-warning-deep">
               {t("قايمة العملاء لسه ما نزلتش على الجهاز — مش هتلاقي عميل تختاره. نزّلها الأول من الإعدادات.")}
             </p>
           )}
@@ -689,7 +689,7 @@ function NewOrder() {
 
 function ToolButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="flex flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-[10px] font-semibold text-muted-foreground">
+    <button type="button" onClick={onClick} className="flex flex-col items-center gap-0.5 rounded-xl px-1 py-1.5 text-xs font-semibold text-muted-foreground">
       <span className="grid size-9 place-items-center rounded-lg bg-card shadow-card">{children}</span>
       {label}
     </button>

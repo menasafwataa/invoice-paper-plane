@@ -1184,7 +1184,7 @@ function BackupPageBody() {
               ? t("نسخة الجهاز: كاملة ✓ — كل جداول البرنامج موجودة على الموبايل")
               : t("نسخة الجهاز: ناقصة — ناقص: {tables}", { tables: coverage.missing.join(" · ") })}
           </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
+          <p className="mt-1 text-xs text-muted-foreground">
             {t("النسخة اليومية التلقائية بتتحفظ لما تكون كاملة. الجداول اللي على السيرفر بس (زي الشركة والأدوار) مالهاش وجود على الموبايل ومش بتنقص النسخة.")}
           </p>
         </div>
@@ -1215,7 +1215,7 @@ function BackupPageBody() {
           </p>
           {lineProgress && (
             <div className="mt-2">
-              <p className="text-[11px] font-semibold">
+              <p className="text-xs font-semibold">
                 {t("نزل {rows} صف من {total} — بنود {invoices} فاتورة", {
                   rows: String(lineProgress.rows),
                   total: lineProgress.total ? String(lineProgress.total) : "؟",
@@ -1223,7 +1223,7 @@ function BackupPageBody() {
                 })}
               </p>
               {lineProgress.retrying && (
-                <p className="mt-1 text-[11px] font-semibold text-warning-deep">
+                <p className="mt-1 text-xs font-semibold text-warning-deep">
                   {t("الشبكة وقعت — بيحاول تاني من نفس المكان. اللي نزل محفوظ، والزرار بيوقف.")}
                 </p>
               )}
@@ -1262,16 +1262,16 @@ function BackupPageBody() {
         {busy === "share" || saving ? <Loader2 className="animate-spin" /> : <Share2 />}  {t("نسخة احتياطية")}
       </Button>
       {/* سطر ثابت: «آخر نسخة نزّلتها» أو إنه لسه ما نزّلش. النسخ اللي تحت جوه التطبيق مش بديل عنه. */}
-      <p className="mt-2 text-center text-[11px] font-semibold leading-relaxed text-muted-foreground" role="status">
+      <p className="mt-2 text-center text-xs font-semibold leading-relaxed text-muted-foreground" role="status">
         {lastFileLine}
       </p>
       {lastBackup && (
-        <p className="mt-1 text-center text-[11px] leading-relaxed text-muted-foreground" role="status" data-testid="last-backup">
+        <p className="mt-1 text-center text-xs leading-relaxed text-muted-foreground" role="status" data-testid="last-backup">
           {backupResultText(lastBackup)}
         </p>
       )}
       {reminder !== "none" && (
-        <p className="mt-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-center text-[11px] font-semibold leading-relaxed text-warning-deep-foreground">
+        <p className="mt-1 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-center text-xs font-semibold leading-relaxed text-warning-deep-foreground">
           {reminder === "never"
             ? t("لسه ما نزّلتش نسخة على ملف — نزّل أول واحدة، النسخ اللي جوه التطبيق بتتمسح مع بيانات الموقع.")
             : t("عدّى أسبوع من غير ما تنزّل نسخة على ملف — نزّل واحدة النهاردة، النسخ اللي جوه التطبيق بتتمسح مع بيانات الموقع.")}
@@ -1303,7 +1303,7 @@ function BackupPageBody() {
               <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-border">
                 <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
               </div>
-              <p className="mt-1 text-[11px] text-muted-foreground">
+              <p className="mt-1 text-xs text-muted-foreground">
                 {t("جدول {done} من {total} — {pct}% · سيب الشاشة مفتوحة لحد ما تخلص", {
                   done: String(p.done),
                   total: String(p.total),
@@ -1320,7 +1320,7 @@ function BackupPageBody() {
       )}
 
       {omitted > 0 && (
-        <p className="mt-2 rounded-lg bg-muted px-2 py-1.5 text-[11px] text-muted-foreground" role="status">
+        <p className="mt-2 rounded-lg bg-muted px-2 py-1.5 text-xs text-muted-foreground" role="status">
           {t("{n} حركة قديمة مالهاش مالك مش داخلة في نسختك", { n: String(omitted) })}
         </p>
       )}
@@ -1391,7 +1391,7 @@ function BackupPageBody() {
               </li>
             ))}
           </ul>
-          <p className="mt-2 text-[11px] text-muted-foreground">
+          <p className="mt-2 text-xs text-muted-foreground">
             {t("الباقي اتسجل. الحاجات دي لسه في ملف النسخة اللي معاك.")}
           </p>
           <Button variant="outline" size="sm" className="mt-2" onClick={() => setRestoreLoss([])}>
@@ -1438,7 +1438,7 @@ function BackupPageBody() {
             </p>
           )}
           {newest && newestRows !== null && (
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               {t("أرقام النسخة:")} {t("{n} سجل", { n: String(newestRows) })}
               {newestNumbers && Object.keys(newestNumbers).length > 0 && (
                 <span dir="ltr" className="tabular-nums">
@@ -1504,18 +1504,18 @@ function BackupPageBody() {
            * نفس قاعدة «مفيش رسالة بتقول حاجة مش حقيقية».
            */}
           {!driveOn ? (
-            <p className="mt-2 text-[11px] text-muted-foreground">
+            <p className="mt-2 text-xs text-muted-foreground">
               {t("اربط درايف عشان النسخة التلقائية تشتغل لوحدها كل يوم.")}
             </p>
           ) : paid || isLocalOnly() ? (
-            <p className="mt-2 text-[11px] text-muted-foreground">
+            <p className="mt-2 text-xs text-muted-foreground">
               {t("النسخة التلقائية على درايف شغالة: مرة كل يوم لوحدها.")}
             </p>
           ) : (
             <Link
               to="/settings"
               search={{ sec: "general" }}
-              className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-primary"
+              className="mt-2 flex items-center gap-1 text-xs font-semibold text-primary"
             >
               <Lock className="size-3.5 shrink-0" />
               {t("التلقائي بيتفتح بالتفعيل — النسخة اليدوية شغالة")}
@@ -1553,7 +1553,7 @@ function BackupPageBody() {
               ? t("الاسترجاع شغال…")
               : t("الاسترجاع بدأ {d} — لسه ما خلصش", { d: formatDateTime(new Date(started!.at).toISOString()) })}
           </p>
-          <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
             {restoreProgress
               ? `${restoreProgress.done}/${restoreProgress.total}${restoreProgress.label ? ` · ${restoreProgress.label}` : ""}`
               : t("بنقرا الملف ونكتب على الجهاز…")}
@@ -1566,7 +1566,7 @@ function BackupPageBody() {
         * يخلص — فالشاشة كانت ترجع زي ما كانت وما حدش يعرف الاسترجاع جرى ولا لأ. السطر ده بيفضل.
         */}
       {lastRestore && !resume && (
-        <p className="mt-2 rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-5 text-muted-foreground" data-testid="last-restore">
+        <p className="mt-2 rounded-lg bg-muted px-2.5 py-1.5 text-xs leading-5 text-muted-foreground" data-testid="last-restore">
           {restoreResultText(lastRestore)}
         </p>
       )}
@@ -1575,7 +1575,7 @@ function BackupPageBody() {
           <p className="text-xs font-bold text-accent-foreground">
             {t("الاسترجاع اللي قبل كده ما كمّلش — {state}", { state: restoreProgressText(resume) })}
           </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             {t("اختار نفس الملف تاني، وهنكتب الجداول اللي فاضلة بس — اللي اتكتب ما بيتكررش.")}
           </p>
           <Button
@@ -1615,7 +1615,7 @@ function BackupPageBody() {
                 <Smartphone className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">{formatDateTime(c.createdTime)}</span>
               </p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {t("على الموبايل")} {c.size ? `· ${formatSize(c.size)}` : ""}
                 {" · "}
                 {t("بتتمسح مع بيانات الموقع — نزّلها على ملف عشان تفضل")}
@@ -1666,7 +1666,7 @@ function BackupPageBody() {
                 <CloudDownload className="size-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">{formatDateTime(c.createdTime)}</span>
               </p>
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {t("على الحساب — نسخة قديمة، مش بتتحدث")} {c.size ? `· ${formatSize(c.size)}` : ""}
               </p>
             </div>
@@ -1696,7 +1696,7 @@ function BackupPageBody() {
               {t("قفل")}
             </Button>
           </div>
-          <p className="truncate text-[11px] text-muted-foreground" dir="ltr">{fileInfo.label}</p>
+          <p className="truncate text-xs text-muted-foreground" dir="ltr">{fileInfo.label}</p>
           <p className="mt-1 leading-relaxed">
             {t("تاريخ النسخة:")}{" "}
             <b>{fileInfo.info.exportedAt ? formatDateTime(fileInfo.info.exportedAt) : t("غير مكتوب في الملف")}</b>
@@ -1722,10 +1722,10 @@ function BackupPageBody() {
             </tbody>
           </table>
           {fileInfo.info.warning && (
-            <p className="mt-2 text-[11px] font-semibold leading-relaxed text-warning-deep">{fileInfo.info.warning}</p>
+            <p className="mt-2 text-xs font-semibold leading-relaxed text-warning-deep">{fileInfo.info.warning}</p>
           )}
           {fileItems && !fileItems.ok && (
-            <p className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-[11px] font-bold leading-relaxed text-destructive-deep">
+            <p className="mt-2 rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs font-bold leading-relaxed text-destructive-deep">
               {itemsCoverageLine(fileItems)}
             </p>
           )}
@@ -1734,11 +1734,11 @@ function BackupPageBody() {
             {restoring === "phone" ? <Loader2 className="animate-spin" /> : <HardDriveDownload />}
             {t("رجّع النسخة على الموبايل")}
           </Button>
-          <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             {t("من غير سيرفر: الملف بيتكتب على الجهاز، والشاشات بتقرا منه.")}
           </p>
           {localRestore && (
-            <div className="mt-2 rounded-lg bg-muted p-2 text-[11px] leading-relaxed">
+            <div className="mt-2 rounded-lg bg-muted p-2 text-xs leading-relaxed">
               <p className="font-bold">
                 {t("رجعت {n} سجل على الموبايل", { n: String(localRestore.totalRows) })}
               </p>
@@ -1847,7 +1847,7 @@ function BackupPageBody() {
             <p>{isLocalOnly()
               ? t("هيضيف من النسخة اللي مش موجود عندك، ويسيب اللي عندك زي ما هو. مش هيتمسح أي شيء — ومن غير نت.")
               : t("هيضيف من النسخة اللي مش موجود عندك، ويسيب اللي عندك زي ما هو. مش هيتمسح أي شيء. محتاج نت عشان يرجع البيانات على حسابك.")}</p>
-            <p className="truncate text-[11px] text-muted-foreground" dir="ltr">{confirm?.label}</p>
+            <p className="truncate text-xs text-muted-foreground" dir="ltr">{confirm?.label}</p>
             {counts && (
               <table className="w-full text-xs">
                 <thead>
@@ -1869,30 +1869,30 @@ function BackupPageBody() {
               </table>
             )}
             {Number(counts?.conflicts?.["invoices_by_number"] ?? 0) > 0 && (
-              <p className="text-[11px] font-semibold leading-relaxed text-warning-deep">
+              <p className="text-xs font-semibold leading-relaxed text-warning-deep">
                 {t("{n} فاتورة في النسخة رقمها موجود عندك بالفعل — هتتخطى هي وبنودها.", { n: String(counts?.conflicts?.["invoices_by_number"] ?? 0) })}
               </p>
             )}
             {confirm?.partial && (
-              <p className="text-[11px] font-semibold leading-relaxed text-warning-deep">{confirm.partial}</p>
+              <p className="text-xs font-semibold leading-relaxed text-warning-deep">{confirm.partial}</p>
             )}
             {confirmItems && !confirmItems.ok && (
-              <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-[11px] font-bold leading-relaxed text-destructive-deep">
+              <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs font-bold leading-relaxed text-destructive-deep">
                 {itemsCoverageLine(confirmItems)}
               </p>
             )}
             {confirm?.newer && (
-              <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-[11px] font-bold leading-relaxed text-destructive-deep">{confirm.newer}</p>
+              <p className="rounded-lg border border-destructive/40 bg-destructive/10 p-2 text-xs font-bold leading-relaxed text-destructive-deep">{confirm.newer}</p>
             )}
             {confirm?.company && (
-              <p className="text-[11px] font-semibold leading-relaxed text-warning-deep">{confirm.company}</p>
+              <p className="text-xs font-semibold leading-relaxed text-warning-deep">{confirm.company}</p>
             )}
             {restoreProgress && (
               <div className="space-y-1" aria-live="polite">
                 <div className="h-2 overflow-hidden rounded-full bg-muted">
                   <div className="h-full bg-primary transition-all" style={{ width: `${Math.round((restoreProgress.done / Math.max(restoreProgress.total, 1)) * 100)}%` }} />
                 </div>
-                <p className="text-[11px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {restoreProgress.done}/{restoreProgress.total} {restoreProgress.label ? `· ${t(restoreProgress.label.replace(/ \(\d+\/\d+\)$/, ""))}` : ""}
                 </p>
               </div>

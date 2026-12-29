@@ -669,7 +669,7 @@ function ProductsPageBody() {
         * والجملة فضلت بتقول العكس — الشاشة كانت بتكذب على مينا في سطر مكتوب تحتها. لحد ما
         * مجموع الحركات يساوي المخزّن، اللي بيتعرض هو المخزّن، والسطر بيقول كده.
         */}
-      <p className="mt-1 px-1 text-[11px] leading-relaxed text-muted-foreground">
+      <p className="mt-1 px-1 text-xs leading-relaxed text-muted-foreground">
         {t("الكمية دي هي الكمية المخزّنة للصنف.")}
       </p>
       {costFill.status !== "idle" && costFill.status !== "done" && (
@@ -703,7 +703,7 @@ function ProductsPageBody() {
         >
           <span>
             {t("أصناف من غير سعر شراء — سجّله عشان الربح يبان")}
-            <span className="mt-0.5 block text-[11px] font-normal">
+            <span className="mt-0.5 block text-xs font-normal">
               {t("ده عدّ أصناف في القايمة. البنود اللي في الفواتير ليها عدّ تاني في التقارير.")}
             </span>
           </span>
@@ -784,10 +784,10 @@ function ProductsPageBody() {
                 {((isPendingProduct(p) && !isLocalOnly()) || isStopped(p)) && (
                   <p className="mt-0.5 flex flex-wrap items-center gap-1">
                     {isPendingProduct(p) && !isLocalOnly() && (
-                      <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-[11px] font-semibold text-white">{t("بانتظار الإرسال")}</span>
+                      <span className="inline-block rounded-md bg-amber-500 px-2 py-0.5 text-xs font-semibold text-white">{t("بانتظار الإرسال")}</span>
                     )}
                     {isStopped(p) && (
-                      <span className="inline-block rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-[11px] font-semibold text-destructive-deep">{t("موقوف — مش بيتباع")}</span>
+                      <span className="inline-block rounded-md border border-destructive/30 bg-destructive/10 px-2 py-0.5 text-xs font-semibold text-destructive-deep">{t("موقوف — مش بيتباع")}</span>
                     )}
                   </p>
                 )}
@@ -809,7 +809,7 @@ function ProductsPageBody() {
                         <>
                           <Money value={cost.value} settings={settings} />
                           {cost.fromInvoices && (
-                            <span className="text-[10px] text-muted-foreground"> {t("(آخر فاتورة شراء)")}</span>
+                            <span className="text-xs text-muted-foreground"> {t("(آخر فاتورة شراء)")}</span>
                           )}
                         </>
                       ) : (
@@ -934,7 +934,7 @@ function ProductsPageBody() {
                   // الرصيد ما بيتكتبش من هنا: بيتغيّر بجرد مسجّل (سطر في سجل الحركات) أو بفاتورة.
                   <div className="space-y-1">
                     <Input inputMode="decimal" value={form[key]} readOnly disabled className="bg-muted" />
-                    <Link to="/inventory" className="block text-[11px] font-bold text-primary underline underline-offset-4">
+                    <Link to="/inventory" className="block text-xs font-bold text-primary underline underline-offset-4">
                       {t("الرصيد بيتغيّر من الجرد — اضغط تعديل الرصيد")}
                     </Link>
                   </div>

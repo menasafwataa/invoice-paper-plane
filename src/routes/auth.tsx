@@ -210,7 +210,7 @@ function AuthPage() {
 
   if (entering) {
     return (
-      <div className="mx-auto flex min-h-screen max-w-sm flex-col items-center justify-center px-5 text-center">
+      <div className="mx-auto flex min-h-dvh max-w-sm flex-col items-center justify-center px-5 text-center">
         <img src={logo} alt="" width={72} height={72} className="rounded-2xl shadow-card" />
         <p className="mt-4 text-sm text-muted-foreground">{t("جاري تجهيز حسابك…")}</p>
       </div>
@@ -218,7 +218,7 @@ function AuthPage() {
   }
   if (firstRun) {
     return (
-      <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-5 py-10 text-center">
+      <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-5 py-10 text-center">
         <div className="flex flex-col items-center">
           <img src={logo} alt="" width={72} height={72} className="size-18 rounded-2xl shadow-card" />
           <h1 className="mt-4 text-3xl font-extrabold">{t("المندوب")}</h1>
@@ -253,7 +253,7 @@ function AuthPage() {
     );
   }
   return (
-    <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center px-5 py-10">
+    <div className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-5 py-10">
       <div className="mb-8 flex flex-col items-center text-center">
         <img src={logo} alt="" width={72} height={72} className="size-18 rounded-2xl shadow-card" />
         <h1 className="mt-4 text-3xl font-extrabold">{t("المندوب")}</h1>
@@ -353,7 +353,7 @@ function AuthPage() {
           {detail && (
             <p
               dir="ltr"
-              className="break-all rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-5 text-muted-foreground"
+              className="break-all rounded-lg bg-muted px-3 py-2 text-start text-xs leading-5 text-muted-foreground"
             >
               {detail}
             </p>
@@ -397,7 +397,7 @@ function AuthPage() {
               "نسخة الموبايل بتطبع على طابعة البلوتوث مباشرة، من غير برنامج تاني.",
             )}
           </span>
-          <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">
+          <span className="mt-1 block text-xs leading-5 text-muted-foreground">
             {t("نزّلها من متجر أمازون: دوس «تحميل» وبعدها «تثبيت» — خطوة واحدة.")}
           </span>
         </a>

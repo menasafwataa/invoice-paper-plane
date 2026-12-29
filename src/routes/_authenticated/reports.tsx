@@ -764,13 +764,13 @@ function ReportsBody() {
             <Lock className="size-5 text-muted-foreground" />
             <p className="mt-1.5 text-xs text-muted-foreground">{t("الصنف الأكثر ربحاً")}</p>
             <p className="text-sm font-bold text-muted-foreground">{t("تتفتح بالتفعيل")}</p>
-            <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
+            <p className="mt-0.5 text-xs text-primary">{t("50 ج.م في الشهر")}</p>
           </Link>
           <Link to="/settings" search={{ sec: "general" }} className="block rounded-xl border border-dashed border-border bg-card p-3.5 shadow-card">
             <Lock className="size-5 text-muted-foreground" />
             <p className="mt-1.5 text-xs text-muted-foreground">{t("الفاتورة الأكثر ربحاً")}</p>
             <p className="text-sm font-bold text-muted-foreground">{t("تتفتح بالتفعيل")}</p>
-            <p className="mt-0.5 text-[11px] text-primary">{t("50 ج.م في الشهر")}</p>
+            <p className="mt-0.5 text-xs text-primary">{t("50 ج.م في الشهر")}</p>
           </Link>
         </div>
       )}
@@ -825,7 +825,7 @@ function ReportsBody() {
                   {grossKnown ? <Money value={r.grossProfit} settings={settings} /> : t("مش معروف")}
                 </p>
                 {!grossKnown && (
-                  <p className="text-[10px] text-muted-foreground">{t("{n} بند من غير تكلفة مسجلة — مش محسوب", { n: String(r.uncostedLines) })}</p>
+                  <p className="text-xs text-muted-foreground">{t("{n} بند من غير تكلفة مسجلة — مش محسوب", { n: String(r.uncostedLines) })}</p>
                 )}
               </Link>
               <Link to="/profits" className={`rounded-xl border-2 bg-card p-3.5 shadow-card ${netTone.replace("text-", "border-")}`}>
@@ -834,7 +834,7 @@ function ReportsBody() {
                   {netKnown ? <Money value={r.netProfit} settings={settings} /> : t("مش معروف")}
                 </p>
                 {!netKnown && (
-                  <p className="text-[10px] text-muted-foreground">{t("{n} بند من غير تكلفة مسجلة — مش محسوب", { n: String(r.uncostedLines) })}</p>
+                  <p className="text-xs text-muted-foreground">{t("{n} بند من غير تكلفة مسجلة — مش محسوب", { n: String(r.uncostedLines) })}</p>
                 )}
               </Link>
             </>
@@ -1135,7 +1135,7 @@ function MetricCard({ label, value, icon: Icon, cls, link, hint, currency, count
           <p className={`text-lg font-bold ${moneyTone(value, cls)}`}><Money value={value} settings={{ currency }} /></p>
         )
       )}
-      {hint ? <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{hint}</p> : null}
+      {hint ? <p className="mt-0.5 text-xs leading-snug text-muted-foreground">{hint}</p> : null}
     </>
   );
   switch (link.to) {
@@ -1165,7 +1165,7 @@ function UnknownProfitCard({ label, lines, search }: { label: string; lines: num
       <p className="mt-1 text-sm font-bold leading-snug text-warning-deep">
         {t("الربح مش معروف — {n} بنود من غير تكلفة", { n: String(lines) })}
       </p>
-      <Link to="/uncosted" search={search} className="mt-2 inline-flex items-center gap-1 rounded-lg bg-warning px-2 py-1 text-[11px] font-bold text-primary-foreground">
+      <Link to="/uncosted" search={search} className="mt-2 inline-flex items-center gap-1 rounded-lg bg-warning px-2 py-1 text-xs font-bold text-primary-foreground">
         {t("سجّل سعر الشراء")}
         <ChevronLeft className="size-3.5 ltr:rotate-180" />
       </Link>
@@ -1228,7 +1228,7 @@ function RepPerformanceBlock({ members, invoices, payments, fromDay, toDay, peri
           </Button>
         </span>
       </div>
-      {incomplete && <p className="mt-1 text-[11px] font-semibold text-warning-deep">{t("المدفوعات أو المصروفات مش محمّلة على الجهاز — الأرقام ناقصة")}</p>}
+      {incomplete && <p className="mt-1 text-xs font-semibold text-warning-deep">{t("المدفوعات أو المصروفات مش محمّلة على الجهاز — الأرقام ناقصة")}</p>}
       <div className="mt-2 space-y-2">
         {rows.map((r: RepPerformance) => (
           <div key={r.memberId} className="rounded-lg bg-secondary p-2.5">
@@ -1236,7 +1236,7 @@ function RepPerformanceBlock({ members, invoices, payments, fromDay, toDay, peri
               <p className="text-sm font-bold">{nameOf(r.memberId)}</p>
               <p className="text-sm font-bold">{money(r.netSales)}</p>
             </div>
-            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
               {t("تحصيل {c} · عملاء {n} · متوسط الفاتورة {a} · نسبة التحصيل {p}", {
                 c: money(r.collected),
                 n: String(r.customers),

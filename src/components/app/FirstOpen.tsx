@@ -98,7 +98,7 @@ export function FirstOpen({ userId, onDone }: { userId: string; onDone: () => vo
           >
             {t("بعدين")}
           </Button>
-          <p className="text-center text-[11px] leading-relaxed text-muted-foreground">
+          <p className="text-center text-xs leading-relaxed text-muted-foreground">
             {t("الاسم والرقم بيتحفظوا على الموبايل بس، ومش بيتبعتوا لأي حاجة.")}
           </p>
         </form>

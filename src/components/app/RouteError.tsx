@@ -86,7 +86,7 @@ export function RouteError({
         </p>
         {!loading && shown ? (
           <p
-            className="mt-3 break-words rounded-lg bg-muted px-3 py-2 text-start text-[11px] leading-4 text-muted-foreground"
+            className="mt-3 break-words rounded-lg bg-muted px-3 py-2 text-start text-xs leading-4 text-muted-foreground"
           >
             {shown}
           </p>

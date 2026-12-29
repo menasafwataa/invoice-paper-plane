@@ -418,7 +418,7 @@ function PermissionsBody({
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-bold">{inv.name}</p>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="text-xs text-muted-foreground">
                           {ROLE_LABEL[inv.role] ? t(ROLE_LABEL[inv.role]) : String(inv.role ?? "—")} — {t("الصلاحيات متحفظة")} · {inviteWhen(inv.at)}
                         </p>
                       </div>
@@ -428,7 +428,7 @@ function PermissionsBody({
                     </div>
                     {/* الكود مش بيتعرض من غير تفعيل — والكود القديم على السيرفر ما بيتمسحش. */}
                     {teamAllowed && <div className="mt-2 flex items-center gap-2 rounded-lg bg-secondary p-2">
-                      <span className="text-[11px] font-bold">{t("كود الانضمام")}</span>
+                      <span className="text-xs font-bold">{t("كود الانضمام")}</span>
                       <b dir="ltr" className="min-w-0 flex-1 select-all truncate font-mono text-xs">
                         {(inv.role === "manager" ? joinManager : joinRep) ?? "—"}
                       </b>
@@ -468,7 +468,7 @@ function PermissionsBody({
             </section>
           )}
 
-          <p className="text-start text-[11px] leading-relaxed text-muted-foreground">
+          <p className="text-start text-xs leading-relaxed text-muted-foreground">
             {t("إيقاف الحساب بيقفله في السيرفر على طول: ما يدخلش، وبياناته ما تنزلش على جهازه. مفيش حاجة بتتمسح — أول ما تشغّله يرجع زي ما كان.")}
           </p>
         </TabsContent>
@@ -550,7 +550,7 @@ function RolesTab({
       </div>
 
       <div className="overflow-hidden rounded-xl border border-border bg-card shadow-card">
-        <div className="grid grid-cols-[1fr_4.5rem_4.5rem] items-center gap-2 border-b border-border bg-secondary px-3 py-2 text-[11px] font-bold text-muted-foreground">
+        <div className="grid grid-cols-[1fr_4.5rem_4.5rem] items-center gap-2 border-b border-border bg-secondary px-3 py-2 text-xs font-bold text-muted-foreground">
           <span>{t("الصلاحية")}</span>
           <span className="text-center">{t("مدير")}</span>
           <span className="text-center">{t("مندوب")}</span>
@@ -630,16 +630,16 @@ function MemberCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="truncate text-sm font-bold">
-            {nameOf(member)} {isMe && <span className="text-[11px] font-normal text-muted-foreground">({t("انت")})</span>}
+            {nameOf(member)} {isMe && <span className="text-xs font-normal text-muted-foreground">({t("انت")})</span>}
           </p>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
+          <p className="mt-0.5 text-xs text-muted-foreground">
             {t(ROLE_LABEL[roleOf(member.role)])}
             {member.rep_code ? ` · ${t("كود المندوب")} ${member.rep_code}` : ""}
             {custom ? ` · ${t("صلاحيات مخصصة")}` : ""}
           </p>
         </div>
         <span
-          className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+          className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
             active ? "bg-success/15 text-success" : "bg-destructive/10 text-destructive-deep"
           }`}
         >
@@ -648,7 +648,7 @@ function MemberCard({
       </div>
 
       {owner ? (
-        <p className="mt-2 text-[11px] text-muted-foreground">{t("المالك — كل الصلاحيات دايماً، ومش بيتقفل.")}</p>
+        <p className="mt-2 text-xs text-muted-foreground">{t("المالك — كل الصلاحيات دايماً، ومش بيتقفل.")}</p>
       ) : (
         <div className="mt-2 flex flex-wrap gap-1.5">
           <Button size="sm" variant="outline" disabled={busy} onClick={onPermissions}>
@@ -745,7 +745,7 @@ function PermissionTable({
           <div key={row.key} className="flex items-center justify-between gap-2 border-b border-border/60 px-3 py-2.5 last:border-0">
             <span className="min-w-0 text-sm leading-tight">
               {t(row.label)}
-              {own && <span className="ms-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">{t("مخصص")}</span>}
+              {own && <span className="ms-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-bold text-primary">{t("مخصص")}</span>}
             </span>
             <Switch
               dir="ltr"
@@ -809,7 +809,7 @@ function AddUser({
             placeholder={t("اسم المندوب")}
             autoFocus
           />
-          <p className="text-[11px] text-muted-foreground">{t("الاسم بيظهر لك في تاب المستخدمين وفي التقارير.")}</p>
+          <p className="text-xs text-muted-foreground">{t("الاسم بيظهر لك في تاب المستخدمين وفي التقارير.")}</p>
 
           <p className="pt-1 text-xs font-bold">{t("الدور")}</p>
           <div className="grid grid-cols-2 gap-2">
@@ -827,7 +827,7 @@ function AddUser({
                 aria-pressed={role === r}
               >
                 {t(ROLE_LABEL[r])}
-                <span className="mt-0.5 block text-[10px] font-normal text-muted-foreground">
+                <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
                   {r === "rep" ? t("فواتيره هو بس") : t("يشوف شغل الشركة")}
                 </span>
               </button>
@@ -867,7 +867,7 @@ function AddUser({
 
       <div className="mt-3 flex items-center gap-2 rounded-xl border border-border bg-secondary p-3">
         <div className="min-w-0 flex-1">
-          <p className="text-[11px] font-bold">{t("كود الانضمام ({role})", { role: t(ROLE_LABEL[role]) })}</p>
+          <p className="text-xs font-bold">{t("كود الانضمام ({role})", { role: t(ROLE_LABEL[role]) })}</p>
           <p dir="ltr" className="truncate font-mono text-xs select-all">
             {code ?? t("لسه مفيش كود — اعمله من شاشة الشركة")}
           </p>
@@ -933,7 +933,7 @@ function EditMember({
             </button>
           ))}
         </div>
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {t("تغيير الدور بيغيّر الصلاحيات اللي لسه على افتراضي الدور. الصلاحيات اللي اتخصصت ليه بتفضل زي ما هي.")}
         </p>
         <Button
