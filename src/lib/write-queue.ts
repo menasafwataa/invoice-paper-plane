@@ -32,6 +32,7 @@ import { resolveBranchId } from "./branch-stamp";
 import { withServerBranch } from "./branch-pin";
 import { DocumentDeadlineError, isDocumentDeadline, isNetworkFailure, isSessionProblem, withDeadline, cancelWhenOffline, isOfflineNow } from "./offline-errors";
 import { yieldToUi } from "./sync-scheduler";
+import { reverseLedgerForInvoice } from "./stock-ledger-store";
 import type { StockMovement } from "./local-ledger";
 import type { Cheque, Payment } from "./types";
 import { runSheetImport } from "./sheet/run";
@@ -473,7 +474,15 @@ export async function runWrite(w: WriteOp, clientId: string, replay = false, use
       ).then(() => undefined);
     case "invoice_delete":
       try {
-        return await deleteInvoice(w.args.id);
+        const done = await deleteInvoice(w.args.id);
+        /**
+         * **السجل بيتعكس مع الحذف** (٢٩ ديسمبر ٢٠٢٦): الفاتورة بتتشال من السيرفر والجهاز، وحركتها في
+         * السجل لازم تتعكس — وإلا الرصيد المحسوب من الحركات يفضل ناقص بضاعة اترجعت. العكس بمفتاح
+         * `:r` ومرة واحدة، فإعادة المحاولة ما بتضاعفش.
+         */
+        const ledgerUid = userId ?? storedUserId() ?? "";
+        if (ledgerUid) void reverseLedgerForInvoice(ledgerUid, w.args.id).catch(() => undefined);
+        return done;
       } catch (e) {
         // The invoice was already removed by the first attempt whose answer was lost.
         if (replay && /not found/i.test(String((e as Error)?.message ?? ""))) return;

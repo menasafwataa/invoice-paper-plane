@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { storedUserId } from "./auth-session";
-import { readOfflineEntry, readSavedEntryNamed, writeOfflineEntry } from "./offline-cache";
+import { readOfflineEntry, readSavedEntryNamed, writeOfflineEntry, writeOfflineEntryVerified } from "./offline-cache";
 import { t } from "./i18n";
 import { yieldToUi } from "./sync-scheduler";
 import { INVOICE_LINES_FILL } from "./invoice-lines-fill-plan";
@@ -47,6 +47,15 @@ export interface FillInvoice {
   /** إجمالي فاتورتنا وقت بناء الخطة؛ التحقق النهائي بيحصل على إجمالي الجهاز نفسه. */
   total: number;
   lines: FillLine[];
+  /**
+   * **تصحيح ترويسة الفاتورة مع بنودها** (٢٩ ديسمبر ٢٠٢٦، موافقة مينا ٢:١٦ ص على `L-CR-16729`).
+   *
+   * الفاتورة دي اتسجلت `credit_sale` ومدفوعة صفر وهي نقدية ومدفوعة بالكامل، فالرصيد كان بيقول
+   * إن العميل عليه ٦٬٨٨٧ وهو دفعهم. التصحيح بيمشي في نفس التمريرة اللي بتكتب البنود، وبنفس قاعدة
+   * القبول: **مجموع البنود = الإجمالي** وإلا الفاتورة ما تتلمسش. الإجمالي نفسه ما بيتغيّرش أبدًا —
+   * التصحيح على `invoice_type` و`paid_amount` بس.
+   */
+  header?: { invoice_type?: Invoice["invoice_type"]; paid_amount?: number };
 }
 
 export interface FillPlan {
@@ -200,6 +209,8 @@ export interface LinesFillDeps {
   readFlat: () => Promise<InvoiceItem[]>;
   /** كتابة القايمة كاملة، والتحقق من القراءة بعدها. `false` = ما ثبتتش. */
   writeFlat: (rows: InvoiceItem[]) => Promise<boolean>;
+  /** تصحيح ترويسة فاتورة اتقبلت بنودها. `false` = ما ثبتش (والعلامة ما تتقفلش عليها). */
+  patchHeader?: (invoice: Invoice, header: NonNullable<FillInvoice["header"]>) => Promise<boolean>;
   batchSize?: number;
   onBatch?: (state: LinesFillState) => void;
   /** تنازل للواجهة بين الدفعات — بيتشال في التستات. */
@@ -253,6 +264,7 @@ export async function runInvoiceLinesFill(deps: LinesFillDeps): Promise<LinesFil
   const flatHas = new Set(flatRows.map((r) => String(r?.invoice_id ?? "")));
 
   const additions: FillLineRow[] = [];
+  const headerPatches: Array<{ invoice: Invoice; header: NonNullable<FillInvoice["header"]> }> = [];
   const skipped: LinesFillSkip[] = [];
   let written = 0;
   let sum = 0;
@@ -276,6 +288,7 @@ export async function runInvoiceLinesFill(deps: LinesFillDeps): Promise<LinesFil
       }
       const rows = lineRows(entry, invoice, uid);
       additions.push(...rows);
+      if (entry.header) headerPatches.push({ invoice: invoice as Invoice, header: entry.header });
       written += 1;
       sum = round2(sum + verdict.total);
     }
@@ -323,6 +336,15 @@ export async function runInvoiceLinesFill(deps: LinesFillDeps): Promise<LinesFil
   }
 
   // التحقق بعد الكتابة: كل فاتورة اتقبلت لازم تلاقي بنودها في القايمة اللي اتقرت تاني.
+  /**
+   * **تصحيح الترويسة بعد ما البنود تثبت** (٢٩ ديسمبر ٢٠٢٦): الترتيب مقصود — الفاتورة اللي بنودها ما
+   * اتكتبتش ما تتلمسش ترويستها، عشان ما يبقى عندنا فاتورة «مدفوعة» بلا بنود.
+   */
+  let headersPatched = 0;
+  for (const patch of headerPatches) {
+    const okHeader = await deps.patchHeader?.(patch.invoice, patch.header).catch(() => false);
+    if (okHeader) headersPatched += 1;
+  }
   const back = await deps.readFlat().catch(() => [] as InvoiceItem[]);
   const backHas = new Set((Array.isArray(back) ? back : []).map((r) => String(r?.invoice_id ?? "")));
   const missing = additions.filter((r) => !backHas.has(String(r.invoice_id ?? "")));
@@ -378,6 +400,31 @@ function deviceDeps(uid: string): LinesFillDeps {
       const back = await readOfflineEntry<InvoiceItem[]>("invoice_items", uid).catch(() => undefined);
       const backRows = Array.isArray(back) ? back : [];
       return backRows.length >= rows.length;
+    },
+    /**
+     * **تصحيح الترويسة على الجهاز** (٢٩ ديسمبر ٢٠٢٦): مستند الفاتورة والقايمة الاتنين، عشان الشاشة
+     * والكشف والقايمة يشوفوا نفس الحاجة. الإجمالي ما بيتغيّرش — النوع والمدفوع بس، والكتابة
+     * بتقرا الفاتورة من الجهاز الأول فما بتمسحش بنودها.
+     */
+    patchHeader: async (invoice, header) => {
+      const saved = await readSavedEntryNamed<Invoice>(uid, `invoice:${invoice.id}`).catch(() => undefined);
+      const doc = saved?.data as (Invoice & { invoice_items?: InvoiceItem[] }) | undefined;
+      const patched = {
+        ...(doc ?? invoice),
+        ...(header.invoice_type ? { invoice_type: header.invoice_type } : {}),
+        ...(header.paid_amount === undefined ? {} : { paid_amount: header.paid_amount }),
+      } as Invoice;
+      const wrote = await writeOfflineEntryVerified(uid, `invoice:${invoice.id}`, {
+        data: patched,
+        savedAt: Date.now(),
+      }).catch(() => false);
+      if (!wrote) return false;
+      const list = await readOfflineEntry<Invoice[]>("invoices", uid).catch(() => undefined);
+      if (Array.isArray(list)) {
+        const next = list.map((row) => (String(row?.id ?? "") === invoice.id ? ({ ...row, ...patched } as Invoice) : row));
+        await writeOfflineEntry(uid, "invoices", { data: next, savedAt: Date.now(), queryKey: ["invoices"] } as never).catch(() => undefined);
+      }
+      return true;
     },
   };
 }

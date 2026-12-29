@@ -14,6 +14,7 @@ import { cairoDay } from "./cairo-time";
 import { readOfflineEntry } from "./offline-cache";
 import { readPaymentSync, voucherRowsNotInList } from "./local-payments";
 import { readDeviceQueue } from "./stock-onhand";
+import { ledgerLogRows, readMovements } from "./stock-ledger-store";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { beforeCutover, stockCutoverAt } from "./stock-cutover";
 import { isLocalOnly, mayPush } from "./local-only";
@@ -1029,6 +1030,20 @@ export function useStockMovementsWithPending(productId: string): StockLog[] {
   const { data } = useQuery({ ...stockMovementsQuery(productId), enabled: !!productId });
   const writes = usePendingWrites();
   /**
+   * **سجل الجهاز** (٢٩ ديسمبر ٢٠٢٦): الافتتاحي والتسوية بيتكتبوا على الجهاز ومش بيروحوا للسيرفر،
+   * فالكشف ما كانش هيشوفهم — والوالد طلب إن التسوية تظهر بسببها. القراءة محلية ومحدودة بالصنف.
+   */
+  const deviceLedger = useQuery({
+    queryKey: ["device_ledger", productId],
+    enabled: !!productId,
+    queryFn: async () => {
+      const uid = storedUserId();
+      if (!uid) return [] as StockLog[];
+      const rows = await readMovements(uid).catch(() => []);
+      return ledgerLogRows(rows, productId);
+    },
+  });
+  /**
    * **السجل بتاع الصنف بس** (٢٨ ديسمبر ٢٠٢٦، قياس على جهاز مينا: الصنف الواحد عنده صف سجل واحد في
    * القاعدة، والشاشة بتبني ٧٦١ صف — ٧٠٤ (كل سجل المخزن) + ٥٧ (الطابور)). السلسلة كانت بتتغذّى على
    * سجل المخزن كله، فما تقفلش على رصيد الصنف و«الرصيد بعد» يطلع ٠ في كل سطر.
@@ -1036,8 +1051,12 @@ export function useStockMovementsWithPending(productId: string): StockLog[] {
    */
   return useMemo(() => {
     const mine = (r: StockLog) => String((r as { product_id?: string | null }).product_id ?? "") === String(productId);
-    return dedupeStockLog(applyQueuedStockMovements((data ?? []).filter(mine), writes).filter(mine));
-  }, [data, writes, productId]);
+    const base = dedupeStockLog(applyQueuedStockMovements((data ?? []).filter(mine), writes).filter(mine));
+    // الترحيل بيتضاف مرة واحدة بالمعرّف: الصف اللي جاي من السيرفر ما يتكررش.
+    const have = new Set(base.map((r) => String(r.id)));
+    const extra = (deviceLedger.data ?? []).filter((r) => !have.has(String(r.id)));
+    return extra.length === 0 ? base : [...base, ...extra];
+  }, [data, writes, productId, deviceLedger.data]);
 }
 
 export function usePendingExpenses(): Expense[] {

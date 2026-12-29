@@ -189,7 +189,16 @@ function ProductMovementBody() {
      */
     const totalIn = moves.reduce((sum, m) => sum + (Number(m.inQty) || 0) * (Number(m.unitFactor) || 1), 0);
     const totalOut = moves.reduce((sum, m) => sum + (Number(m.outQty) || 0) * (Number(m.unitFactor) || 1), 0);
-    const logKind = (k: string) => (k === "count" ? t("جرد") : k === "manual" ? t("تعديل كمية") : k === "opening" ? t("رصيد أول المدة") : t("استيراد"));
+    const logKind = (k: string) =>
+      k === "count"
+        ? t("جرد")
+        : k === "manual"
+          ? t("تعديل كمية")
+          : k === "opening"
+            ? t("رصيد أول المدة")
+            : k === "adjustment"
+              ? t("فرق قبل الترحيل — بضاعة خرجت من غير فاتورة")
+              : t("استيراد");
     // Only the owner/manager sees the whole company's quantity, so only they can see what it holds beyond the lines.
     // سطر «رصيد أول المدة» مش حركة: لما بنبدأ منه، ما بيتعدّش تاني في السلسلة (كان بيتحسب مرتين
     // فالسلسلة تفصل والرصيد النهائي يطلع غلط — ٢٠ ديسمبر ٢٠٢٦).

@@ -164,8 +164,26 @@ describe("كتابة القاعدة مع الكاش", () => {
     await writeOfflineEntry(UID, "payments", { data: [voucher], savedAt: Date.now() } as never);
     await settle();
     expect(await balanceOf("customer:c1")).toBe(500);
-    // الحذف: القايمة بتتكتب من غير السند.
-    await writeOfflineEntry(UID, "payments", { data: [], savedAt: Date.now() } as never);
+    /**
+     * **الحذف من مسار الشاشة نفسه** (٢٩ ديسمبر ٢٠٢٦، بند ٥ في ٤.٢٢): الاختبار كان بيكتب قايمة
+     * `payments` فاضية ويقول «الحذف خلص» — وده مش اللي الشاشة بتعمله. الشاشة بتنادي
+     * `writeOrQueue({op:"payment_delete"})` وبعدها `notePaymentDeleted` بالمعرّف، والقاعدة بتشيل
+     * السند بالمعرّف (`local-db-session.ts:250`). الاختبار القديم كان بيمشي على مسار القص، والمسار
+     * الحقيقي ما كانش مقيس: لو الإشارة بالمعرّف ما وصلتش، السند يفضل في القاعدة والرصيد يفضل ٥٠٠
+     * بعد ما الشاشة تقول «تم حذف السند».
+     */
+    const { writeOrQueue } = await import("./write-queue");
+    const { notePaymentDeleted } = await import("./db-write-through");
+    const { setLocalOnly } = await import("./local-only");
+    localStorage.setItem("sb-test-auth-token", JSON.stringify({ refresh_token: "r", user: { id: UID } }));
+    setLocalOnly(true);
+    try {
+      const outcome = await writeOrQueue({ op: "payment_delete", args: { id: "p1" } });
+      expect(["saved", "queued"]).toContain(outcome);
+      notePaymentDeleted(UID, "p1");
+    } finally {
+      setLocalOnly(false);
+    }
     await settle();
     expect(await balanceOf("customer:c1")).toBe(700);
   });

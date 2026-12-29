@@ -39,7 +39,8 @@ CREATE TABLE IF NOT EXISTS invoices (
   cairo_day TEXT, cairo_month TEXT, sales_effect REAL
 );
 CREATE TABLE IF NOT EXISTS invoice_items (
-  id TEXT PRIMARY KEY, invoice_id TEXT, product_id TEXT, qty REAL, price REAL, total REAL
+  id TEXT PRIMARY KEY, invoice_id TEXT, product_id TEXT, qty REAL, price REAL, total REAL,
+  unit_factor REAL, unit TEXT, unit_cost REAL
 );
 CREATE TABLE IF NOT EXISTS parties (
   id TEXT PRIMARY KEY, kind TEXT, name TEXT, phone TEXT, opening_balance REAL, payload TEXT,
@@ -288,7 +289,11 @@ export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
     ]);
   }
   insInv.free();
-  const insLine = db.prepare("INSERT OR REPLACE INTO invoice_items VALUES (?,?,?,?,?,?)");
+  const insLine = db.prepare(
+    `INSERT OR REPLACE INTO invoice_items
+       (id, invoice_id, product_id, qty, price, total, unit_factor, unit, unit_cost)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+  );
   for (const l of items) {
     insLine.run([
       String(l["id"] ?? ""),
@@ -297,6 +302,16 @@ export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
       Number(l["qty"]) || 0,
       Number(l["price"]) || 0,
       Number(l["total"]) || 0,
+      /**
+       * **معامل الوحدة لازم يفضل مع البند** (٢٩ ديسمبر ٢٠٢٦، بند ٣ في ٤.٢٢).
+       *
+       * الجدول كان فيه `qty · price · total` بس. أي قارئ يبني بنود من هنا كان بيرجّع كرتونة ١٥
+       * كأنها قطعة واحدة، والمخزون يتحسب غلط. الأعمدة زيادة على الجدول، والقاعدة بتتبني من الكاش
+       * في كل فتحة (`newLocalDb`)، فالقديمة ما تحتاجش هجرة.
+       */
+      Number((l as { unit_factor?: unknown })["unit_factor"]) || 1,
+      (l as { unit?: unknown })["unit"] ? String((l as { unit?: unknown })["unit"]) : null,
+      Number.isFinite(Number((l as { unit_cost?: unknown })["unit_cost"])) ? Number((l as { unit_cost?: unknown })["unit_cost"]) : null,
     ]);
   }
   insLine.free();
@@ -642,6 +657,14 @@ export type DbRequest =
   | { kind: "missingInvoices"; ids: string[] }
   | { kind: "missingPayments"; ids: string[] }
   /**
+   * **بنود فواتير بعينها، دفعة واحدة** (٢٩ ديسمبر ٢٠٢٦، بند ٣ في ٤.٢٢).
+   *
+   * الترميم كان بيقرا **كل** بنود الجهاز (٥٤٬٢٨٧ صف ≈ ٣٠ ميجا) في مصفوفة واحدة قبل ما يعرف فاتورة
+   * محتاجة بنود ولا لأ — على جهاز مينا اللي سقفه ٥٠ ميجا. السؤال هنا بالمعرّفات: دفعة ٢٥ فاتورة
+   * بترجع مئات الصفوف، والفهرس `i_line_inv` بيوصّلهم على طول.
+   */
+  | { kind: "linesForInvoices"; ids: string[] }
+  /**
    * **الصفوف اللي عمودها المخزّن مش مطابق للي جاي** (٢٩ ديسمبر ٢٠٢٦).
    *
    * الكتابة كانت بتحدّث الصفوف **الناقصة بس** (`missing*`)، والتعديل على صف موجود ما بيوصلش
@@ -724,6 +747,29 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
       case "upsertPayment":
         insertPaymentRow(db, req.row, req.partyKey);
         return { ok: true, value: true };
+      /**
+       * **بنود دفعة فواتير** (٢٩ ديسمبر ٢٠٢٦): صفوف البنود زي ما هي في الجدول، بمعامل الوحدة.
+       * معرّفات غير موجودة بترجع صفر صف — مش خطأ.
+       */
+      case "linesForInvoices": {
+        if (req.ids.length === 0) return { ok: true, value: [] };
+        const rows: Array<Record<string, unknown>> = [];
+        const marks = req.ids.map(() => "?").join(",");
+        const st = db.prepare(
+          `SELECT id, invoice_id, product_id, qty, price, total, unit_factor, unit, unit_cost
+             FROM invoice_items WHERE invoice_id IN (${marks})`,
+        );
+        try {
+          st.bind(req.ids as never);
+          while (st.step()) {
+            const [id, invoice_id, product_id, qty, price, total, unit_factor, unit, unit_cost] = st.get() as unknown[];
+            rows.push({ id, invoice_id, product_id, qty, price, total, unit_factor, unit, unit_cost });
+          }
+        } finally {
+          st.free();
+        }
+        return { ok: true, value: rows };
+      }
       case "deletePayment":
         db.run("DELETE FROM payments WHERE id = ?", [req.id] as never);
         return { ok: true, value: true };
@@ -734,8 +780,7 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
           while (st.step()) have.add(String(st.get()[0]));
         } finally {
           st.free();
-        }
-        return { ok: true, value: req.ids.filter((id) => !have.has(id)) };
+        }        return { ok: true, value: req.ids.filter((id) => !have.has(id)) };
       }
       case "missingPayments": {
         const have = new Set<string>();

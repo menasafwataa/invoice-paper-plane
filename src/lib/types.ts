@@ -635,7 +635,12 @@ export interface StockLog {
    * `invoice` **مش موجود في جدول السيرفر** (الـcheck constraint فيه أربعة بس). الحركات دي بتتعمل
    * على الجهاز من مسار إصلاح المخزون، وعمرها ما بتترفع، والاسترجاع بيتخطاها.
    */
-  kind: "count" | "manual" | "opening" | "import" | "invoice";
+  /**
+   * `adjustment` = **حركة تسوية الترحيل** (٢٩ ديسمبر ٢٠٢٦): الفرق بين مجموع الحركات والرقم المخزّن
+   * وقت ما السجل اتأسس. بتظهر في الكشف بسببها («فرق قبل الترحيل — بضاعة خرجت من غير فاتورة»)،
+   * ومش بتترفع للسيرفر (زي `invoice`).
+   */
+  kind: "count" | "manual" | "opening" | "import" | "invoice" | "adjustment";
   note: string | null;
   reference: string | null;
   created_by?: string | null;

@@ -10,10 +10,51 @@ import type { FillPlan } from "./invoice-lines-fill";
  * اللي فيه هي اللي في الفاتورة القديمة بالحرف (الإجمالي مقرّب للقرش في سطرين بس).
  */
 export const INVOICE_LINES_FILL: FillPlan = {
-  version: 1,
+  version: 3,
   generatedAt: "2026-12-28T22:40:09.104688+02:00",
-  count: 258,
+  count: 268,
   invoices: [
+    /**
+     * **٩ فواتير اتطابقوا بأسماء مطبّعة** (٢٩ ديسمبر ٢٠٢٦، مراجعة الوالد): الطرف اتكتب في النسخة
+     * القديمة باسم مختلف (احمد فاروق الشعارنه · طه نجع الشمندي · ام اسلام خالد الحمادية · احمد ابو
+     * عميرة اولاد نصير)، والطريقة: اسم مطبّع (أ/إ/آ→ا · ى→ي · ة→ه · بلا تشكيل) + الإجمالي بالقرش +
+     * التاريخ بفرق يوم + **مرشّح واحد بس** + مجموع `BillItem.item_total` = `bill_total`. كل التسعة
+     * عدّوا الشروط دي، ومجموع بنود كل واحدة = إجماليها بالقرش (اتأكد بالكود).
+     *
+     * **«الحمد موتزاريلا ٢٠٠ جم» = «الحمد موتزاريلا ابيض ٢٠٠ جم»** — مينا أكّد ٢٩/١٢ ٢:٢٤ ص إنهم نفس
+     * الصنف، فكل السطور اللي بالاسم ده (٥) بقت مربوطة بـ`8410ad7c-ef53-5175-83fe-942120582266`.
+     */
+    {id:"158f32a8-85e8-5a8c-9ed7-0e8df33da932",number:"ق-00016",total:180,lines:[{name:"باتيه",qty:40,price:4.5,total:180,product_id:"3b0ea8fa-ceec-57a6-b7e0-32ec10e4d697",unit:"قطعة"}]},
+    {id:"3b17d54e-45ff-5649-9185-16f8218dcf31",number:"ق-00686",total:225,lines:[{name:"الاوائل كبد وقوانص",qty:5,price:45,total:225,product_id:"c46004ad-9d89-5587-a102-e6fe2b691f51",unit:"قطعة"}]},
+    {id:"8c117129-e3f0-5d95-a4bd-263858ce5980",number:"ق-02715",total:530,lines:[{name:"ملتوف كونو ١٠ ج",qty:1,price:185,total:185,product_id:"d71e434b-9b54-50f6-ae4c-b8d16fd8860e",unit:"قطعة"},{name:"بونو كونو صن داي",qty:2,price:115,total:230,product_id:"a5bc3ee7-5e27-5e51-9cb5-48cd91d23308",unit:"قطعة"},{name:"وتش صن داي",qty:1,price:115,total:115,product_id:"c2a8b71d-05db-553d-8950-eb0841caea50",unit:"قطعة"}]},
+    {id:"db49b9cf-11bb-50df-a2ea-8d7b2162b2f6",number:"ق-03793",total:850,lines:[{name:"بونو كونو صن داي",qty:4,price:115,total:460,product_id:"a5bc3ee7-5e27-5e51-9cb5-48cd91d23308",unit:"قطعة"},{name:"وراك اطياب ٨٠٠ جم",qty:5,price:78,total:390,product_id:"b816fc11-5148-516c-856d-5c2e56b08f5c",unit:"قطعة"}]},
+    {id:"08d5ba73-9ad9-587b-8eb8-7dafef827e89",number:"ق-06221",total:350,lines:[{name:"الحمد موتزاريلا ٢٠٠ جم",qty:5,price:30,total:150,product_id:"8410ad7c-ef53-5175-83fe-942120582266",unit:"قطعة"},{name:"جلاش سوبر الجوهرة",qty:1,price:200,total:200,product_id:"a5504ad6-ecd9-5537-8be7-ac696452cf7b",unit:"قطعة"}]},
+    {id:"67efcfbc-3bbf-5774-b614-1b0bd71efe6d",number:"ق-01396",total:1469,lines:[{name:"رودي بانيه",qty:2,price:57,total:114,product_id:"7beef829-0b5e-5331-b20c-4984dd6d1738",unit:"قطعة"},{name:"جلاش سوبر الجوهرة",qty:1,price:200,total:200,product_id:"a5504ad6-ecd9-5537-8be7-ac696452cf7b",unit:"قطعة"},{name:"كوكي وجبة ٨ قطع",qty:5,price:175,total:875,product_id:"619ad0c4-f249-53a8-9ade-e28db6130811",unit:"قطعة"},{name:"بامية بسمة",qty:1,price:280,total:280,product_id:"7d962a5f-0a5a-58df-9c0d-95e77508fcf7",unit:"قطعة"}]},
+    {id:"6f9a843f-700b-5a10-ab3d-128519f36021",number:"ق-01584",total:390,lines:[{name:"كفتة بداية",qty:15,price:26,total:390,product_id:"937c6496-7aa7-5954-8036-1bb8e72d7a8f",unit:"قطعة"}]},
+    {id:"c2113c3a-7e95-52c1-8748-04e535cbccfb",number:"ق-06735",total:200,lines:[{name:"كوكي وجبة ٨ قطع",qty:1,price:200,total:200,product_id:"619ad0c4-f249-53a8-9ade-e28db6130811",unit:"قطعة"}]},
+    {id:"c4d0b402-4755-590b-a749-791331c79d09",number:"ق-06653",total:400,lines:[{name:"بامية سوناك",qty:1,price:400,total:400,product_id:"3c2d2ffb-54ec-58a4-a4ea-a76bace15689",unit:"قطعة"}]},
+    /**
+     * **L-CR-16729 · شنودة ادور · ٢٧/١٢ · ٦٬٨٨٧** (٢٩ ديسمبر ٢٠٢٦، موافقة مينا ٢:١٦ ص على ترجيع
+     * فاتورة واحدة). الفاتورة كانت `credit_sale` ومدفوعة صفر وهي نقدية ومدفوعة بالكامل، ومالهاش
+     * بنود خالص. البنود السبعة من الـPDF اللي مينا طبعه ٢٧/١٢ ٦:١٠ م، ومجموعها ٦٬٨٨٧ بالحرف.
+     *
+     * **الأسعار من الـPDF، مش من كارت الصنف** (أمر مينا): بامية بسمة ٥٥٠ وسعرها الحالي ٥٠٠،
+     * وكفتة عائلي عادي ٥٣ وسعرها الحالي ٥٠. اللي بيكتبه التعمير هو اللي في الورقة.
+     *
+     * **التصنيفان مُرجّحان بأمر مينا ٢٩/١٢ ٢:١٨ ص:** «بسمة شورية» ← «بسمة شوربة خضار»
+     * (`4a4512c2-d51c-5ae0-9864-bba942ce717e`)، و«كفتة عائلي» ← «كفتة عائلي عادي»
+     * (`b9756dab-bfb7-55da-98cf-4edb0fe9c947`، الأكثر استخدامًا في فواتيره: ٧١٣ بند). لو طلعوا غلط،
+     * التبديل معرّف واحد في السطرين دول.
+     */
+    {id:"1efdec3a-a091-48da-ac6a-ff7ffb5c6d6b",number:"L-CR-16729",total:6887,header:{invoice_type:"cash_sale",paid_amount:6887},lines:[
+      {name:"بامية بسمة",qty:1,price:550,total:550,product_id:"7d962a5f-0a5a-58df-9c0d-95e77508fcf7",unit:"قطعة"},
+      {name:"بسمة شورية",qty:1,price:480,total:480,product_id:"4a4512c2-d51c-5ae0-9864-bba942ce717e",unit:"قطعة"},
+      {name:"وراك اطياب ٨٠٠ جم",qty:60,price:72,total:4320,product_id:"b816fc11-5148-516c-856d-5c2e56b08f5c",unit:"قطعة"},
+      {name:"رودي بانيه",qty:5,price:70,total:350,product_id:"7beef829-0b5e-5331-b20c-4984dd6d1738",unit:"قطعة"},
+      {name:"كفتة بداية",qty:6,price:35,total:210,product_id:"937c6496-7aa7-5954-8036-1bb8e72d7a8f",unit:"قطعة"},
+      {name:"كفتة عائلي",qty:4,price:53,total:212,product_id:"b9756dab-bfb7-55da-98cf-4edb0fe9c947",unit:"قطعة"},
+      {name:"مفروم خشن بداية",qty:9,price:85,total:765,product_id:"837818f4-9418-5fb4-b82f-6b0db6c62c5c",unit:"قطعة"},
+    ]},
     {id:"bf209c9b-58b0-543f-8475-1845e4582194",number:"ق-00047",total:180,lines:[{name:"باتيه",qty:40,price:4.5,total:180,product_id:"3b0ea8fa-ceec-57a6-b7e0-32ec10e4d697",unit:"قطعة"}]},
     {id:"d7acb24f-9f8f-542d-b4fe-b1885a77109e",number:"ق-00063",total:298,lines:[{name:"اطياب كبد وقوانص",qty:3,price:46,total:138,product_id:"97345834-db9f-5f17-90d9-cc1142b5ac27",unit:"قطعة"},{name:"بامية فانا",qty:1,price:160,total:160,product_id:"b211bce6-1572-5d30-88d4-94d7afc57e03",unit:"قطعة"}]},
     {id:"a6e0e6b4-a2a3-50b7-82a7-f22325576b53",number:"ق-00101",total:112.5,lines:[{name:"باتيه",qty:25,price:4.5,total:112.5,product_id:"3b0ea8fa-ceec-57a6-b7e0-32ec10e4d697",unit:"قطعة"}]},
@@ -27,14 +68,14 @@ export const INVOICE_LINES_FILL: FillPlan = {
     {id:"1abf93e0-0373-5a50-93f9-688e04aad36b",number:"ق-00531",total:153,lines:[{name:"باتيه",qty:34,price:4.5,total:153,product_id:"3b0ea8fa-ceec-57a6-b7e0-32ec10e4d697",unit:"قطعة"}]},
     {id:"e252e84d-fa85-59d1-8fea-8494f00186fa",number:"ق-00610",total:1800,lines:[{name:"الاوائل كبد وقوانص",qty:50,price:36,total:1800,product_id:"c46004ad-9d89-5587-a102-e6fe2b691f51",unit:"قطعة"}]},
     {id:"88d5b206-831c-52f9-8527-f8fb70de3677",number:"ق-00612",total:72,lines:[{name:"باتيه",qty:16,price:4.5,total:72,product_id:"3b0ea8fa-ceec-57a6-b7e0-32ec10e4d697",unit:"قطعة"}]},
-    {id:"c4249a85-e891-52cb-855d-8de486aed59c",number:"ق-00625",total:56,lines:[{name:"الحمد موتزاريلا ٢٠٠ جم",qty:2,price:28,total:56,product_id:null,unit:"قطعة"}]},
+    {id:"c4249a85-e891-52cb-855d-8de486aed59c",number:"ق-00625",total:56,lines:[{name:"الحمد موتزاريلا ٢٠٠ جم",qty:2,price:28,total:56,product_id:"8410ad7c-ef53-5175-83fe-942120582266",unit:"قطعة"}]},
     {id:"96e5ab2e-79a3-58fa-a228-40f65dd54429",number:"ق-00698",total:350,lines:[{name:"بامية بسمة",qty:1,price:350,total:350,product_id:"7d962a5f-0a5a-58df-9c0d-95e77508fcf7",unit:"قطعة"}]},
     {id:"49f13fca-da19-5c06-bb94-e037eea564a0",number:"ق-00709",total:264,lines:[{name:"دبوس كوكي",qty:2,price:132,total:264,product_id:"779de129-149a-5d73-b929-eaf212a047ef",unit:"قطعة"}]},
     {id:"f87f1739-dd4e-5533-9365-f8f81164788b",number:"ق-00746",total:830,lines:[{name:"وراك اطياب ٨٠٠ جم",qty:10,price:83,total:830,product_id:"b816fc11-5148-516c-856d-5c2e56b08f5c",unit:"قطعة"}]},
     {id:"27875c8d-45e5-5572-ac40-967574c69f1c",number:"ق-00819",total:372,lines:[{name:"مفروم ناعم بداية",qty:10,price:30,total:300,product_id:"dce97af3-842e-50b9-b4f4-0a51d549df1c",unit:"قطعة"},{name:"مفروم خشن بداية",qty:1,price:72,total:72,product_id:"837818f4-9418-5fb4-b82f-6b0db6c62c5c",unit:"قطعة"}]},
     {id:"e97fa129-b937-5f00-9dea-a705c38cc939",number:"ق-00842",total:490,lines:[{name:"بامية بسمة",qty:1,price:340,total:340,product_id:"7d962a5f-0a5a-58df-9c0d-95e77508fcf7",unit:"قطعة"},{name:"بامية المروة",qty:1,price:150,total:150,product_id:"dc723d37-9ffa-5dda-ad1f-7e9d3086f439",unit:"قطعة"}]},
     {id:"a9ae526b-8eef-5198-b1f6-f54530b5cb7b",number:"ق-00868",total:765,lines:[{name:"بامية بسمة",qty:1,price:340,total:340,product_id:"7d962a5f-0a5a-58df-9c0d-95e77508fcf7",unit:"قطعة"},{name:"وراك اطياب ٨٠٠ جم",qty:5,price:85,total:425,product_id:"b816fc11-5148-516c-856d-5c2e56b08f5c",unit:"قطعة"}]},
-    {id:"81115723-ae18-5ec7-88c1-76093976cf06",number:"ق-00884",total:140,lines:[{name:"الحمد موتزاريلا ٢٠٠ جم",qty:5,price:28,total:140,product_id:null,unit:"قطعة"}]},
+    {id:"81115723-ae18-5ec7-88c1-76093976cf06",number:"ق-00884",total:140,lines:[{name:"الحمد موتزاريلا ٢٠٠ جم",qty:5,price:28,total:140,product_id:"8410ad7c-ef53-5175-83fe-942120582266",unit:"قطعة"}]},
     {id:"5fd844af-9c73-5d77-8b61-d730b9b3cf10",number:"ق-00902",total:660,lines:[{name:"بامية بسمة",qty:2,price:330,total:660,product_id:"7d962a5f-0a5a-58df-9c0d-95e77508fcf7",unit:"قطعة"}]},
     {id:"e52674b5-cf1c-5ee2-9a68-4e86bcdd11fc",number:"ق-00965",total:650,lines:[{name:"كفتة بداية",qty:15,price:28,total:420,product_id:"937c6496-7aa7-5954-8036-1bb8e72d7a8f",unit:"قطعة"},{name:"ملوخية المروة",qty:1,price:230,total:230,product_id:"d1835dff-e4c0-56dc-811f-aed9ce400f08",unit:"قطعة"}]},
     {id:"0666a2f0-24f6-5e6d-848d-c2e7d29fe44a",number:"ق-01004",total:90,lines:[{name:"باتيه",qty:20,price:4.5,total:90,product_id:"3b0ea8fa-ceec-57a6-b7e0-32ec10e4d697",unit:"قطعة"}]},
@@ -45,7 +86,7 @@ export const INVOICE_LINES_FILL: FillPlan = {
     {id:"14c5d02b-3a74-540a-889c-6c48746107b6",number:"ق-01089",total:3200,lines:[{name:"اطياب استربس ١ كيلو",qty:20,price:160,total:3200,product_id:"97e951d8-f234-57b1-b9a6-4af64ace8636",unit:"قطعة"}]},
     {id:"49deae93-c336-5383-93d1-ab5cc58dac27",number:"ق-01097",total:380,lines:[{name:"ملوخية بسمة",qty:1,price:380,total:380,product_id:"786a0452-423a-5f3a-be4d-dbfef5f9ba44",unit:"كرتونة"}]},
     {id:"3ec0c90c-0cf6-5907-a51b-7d394b1ac843",number:"ق-01114",total:45,lines:[{name:"باتيه",qty:10,price:4.5,total:45,product_id:"3b0ea8fa-ceec-57a6-b7e0-32ec10e4d697",unit:"قطعة"}]},
-    {id:"be297f2e-b11c-5fa9-a5a1-ab67ce094f68",number:"ق-01129",total:945,lines:[{name:"سمبوسك الجوهرة",qty:1,price:550,total:550,product_id:"ea4a05b1-005c-5513-a667-a2a57372ee57",unit:"قطعة"},{name:"وراك اطياب ٨٠٠ جم",qty:3,price:85,total:255,product_id:"b816fc11-5148-516c-856d-5c2e56b08f5c",unit:"قطعة"},{name:"الحمد موتزاريلا ٢٠٠ جم",qty:5,price:28,total:140,product_id:null,unit:"قطعة"}]},
+    {id:"be297f2e-b11c-5fa9-a5a1-ab67ce094f68",number:"ق-01129",total:945,lines:[{name:"سمبوسك الجوهرة",qty:1,price:550,total:550,product_id:"ea4a05b1-005c-5513-a667-a2a57372ee57",unit:"قطعة"},{name:"وراك اطياب ٨٠٠ جم",qty:3,price:85,total:255,product_id:"b816fc11-5148-516c-856d-5c2e56b08f5c",unit:"قطعة"},{name:"الحمد موتزاريلا ٢٠٠ جم",qty:5,price:28,total:140,product_id:"8410ad7c-ef53-5175-83fe-942120582266",unit:"قطعة"}]},
     {id:"58d6400e-a2e2-5160-baac-7c2e605b84ef",number:"ق-01165",total:250,lines:[{name:"مفروم ناعم بداية",qty:5,price:30,total:150,product_id:"dce97af3-842e-50b9-b4f4-0a51d549df1c",unit:"قطعة"},{name:"ح الاندلس ملبن",qty:2,price:50,total:100,product_id:"4732b018-419d-53a2-b116-90fd1ef387ad",unit:"قطعة"}]},
     {id:"58d5a215-edf1-58bc-a5b0-873966b890fc",number:"ق-01168",total:285,lines:[{name:"رودي بانيه",qty:5,price:57,total:285,product_id:"7beef829-0b5e-5331-b20c-4984dd6d1738",unit:"قطعة"}]},
     {id:"4beb74d3-4caf-56f1-bdc2-c6c7003afb82",number:"ق-01195",total:90,lines:[{name:"باتيه",qty:20,price:4.5,total:90,product_id:"3b0ea8fa-ceec-57a6-b7e0-32ec10e4d697",unit:"قطعة"}]},
@@ -72,7 +113,7 @@ export const INVOICE_LINES_FILL: FillPlan = {
     {id:"894f5839-f032-5529-8baf-f9fbefb7cea8",number:"ق-02127",total:350,lines:[{name:"بامية بسمة",qty:1,price:350,total:350,product_id:"7d962a5f-0a5a-58df-9c0d-95e77508fcf7",unit:"قطعة"}]},
     {id:"b43541be-911c-56e5-bf31-1bdce587bf85",number:"ق-02208",total:690,lines:[{name:"بونو كونو صن داي",qty:6,price:115,total:690,product_id:"a5bc3ee7-5e27-5e51-9cb5-48cd91d23308",unit:"قطعة"}]},
     {id:"3e6b49a2-86f1-5f37-a634-831f917ecf5e",number:"ق-02264",total:1750,lines:[{name:"اطياب استربس ١ كيلو",qty:10,price:175,total:1750,product_id:"97e951d8-f234-57b1-b9a6-4af64ace8636",unit:"قطعة"}]},
-    {id:"45498bb2-5de5-57ec-ac74-9267894b1dc6",number:"ق-02270",total:30,lines:[{name:"الحمد موتزاريلا ٢٠٠ جم",qty:1,price:30,total:30,product_id:null,unit:"قطعة"}]},
+    {id:"45498bb2-5de5-57ec-ac74-9267894b1dc6",number:"ق-02270",total:30,lines:[{name:"الحمد موتزاريلا ٢٠٠ جم",qty:1,price:30,total:30,product_id:"8410ad7c-ef53-5175-83fe-942120582266",unit:"قطعة"}]},
     {id:"1a3ce135-74be-5774-a817-86f9ed9ceb3e",number:"ق-02272",total:460,lines:[{name:"بونو كونو صن داي",qty:2,price:115,total:230,product_id:"a5bc3ee7-5e27-5e51-9cb5-48cd91d23308",unit:"قطعة"},{name:"كونو جيرسي",qty:2,price:115,total:230,product_id:"3c4ba0aa-a358-5d98-82e2-6d92380884e0",unit:"قطعة"}]},
     {id:"71b96f54-b5b4-537c-9ce3-52d7e58634d1",number:"ق-02289",total:90,lines:[{name:"سوبر وتش ٥ ج",qty:1,price:90,total:90,product_id:"31f804fc-d1f8-520b-a1ae-153f8816c81a",unit:"قطعة"}]},
     {id:"97b4c5e6-e947-5340-a967-a28d57c420da",number:"ق-02385",total:120,lines:[{name:"كبدة صافي صول",qty:2,price:60,total:120,product_id:"71256d96-62ce-5022-b94d-b49fd94d5371",unit:"قطعة"}]},
@@ -237,7 +278,7 @@ export const INVOICE_LINES_FILL: FillPlan = {
     {id:"53a4cfbc-d449-5857-992d-5bdc0cad94e9",number:"ق-08231",total:575,lines:[{name:"ش ٥ صن داي",qty:3,price:115,total:345,product_id:"f9f565c2-9445-511d-b114-fcfec48e1eb6",unit:"قطعة"},{name:"بونو كونو صن داي",qty:2,price:115,total:230,product_id:"a5bc3ee7-5e27-5e51-9cb5-48cd91d23308",unit:"قطعة"}]},
     {id:"373141fa-25cb-58c3-992c-c8e5ed981fa0",number:"ق-08232",total:220,lines:[{name:"جلاش سوبر الجوهرة",qty:1,price:220,total:220,product_id:"a5504ad6-ecd9-5537-8be7-ac696452cf7b",unit:"قطعة"}]},
     {id:"fd2c71f3-56be-5056-8da6-c1aee831721d",number:"ق-08250",total:230,lines:[{name:"بونو كونو صن داي",qty:2,price:115,total:230,product_id:"a5bc3ee7-5e27-5e51-9cb5-48cd91d23308",unit:"قطعة"}]},
-    {id:"5bc7903b-3471-5343-b706-6d6b8fea2351",number:"ق-08282",total:395,lines:[{name:"الحمد موتزاريلا ٢٠٠ جم",qty:5,price:33,total:165,product_id:null,unit:"قطعة"},{name:"ش ٥ صن داي",qty:2,price:115,total:230,product_id:"f9f565c2-9445-511d-b114-fcfec48e1eb6",unit:"قطعة"}]},
+    {id:"5bc7903b-3471-5343-b706-6d6b8fea2351",number:"ق-08282",total:395,lines:[{name:"الحمد موتزاريلا ٢٠٠ جم",qty:5,price:33,total:165,product_id:"8410ad7c-ef53-5175-83fe-942120582266",unit:"قطعة"},{name:"ش ٥ صن داي",qty:2,price:115,total:230,product_id:"f9f565c2-9445-511d-b114-fcfec48e1eb6",unit:"قطعة"}]},
     {id:"e5f59c46-4501-51f3-a2f9-da35a90e78c4",number:"ق-08302",total:230,lines:[{name:"بونو كونو صن داي",qty:2,price:115,total:230,product_id:"a5bc3ee7-5e27-5e51-9cb5-48cd91d23308",unit:"قطعة"}]},
     {id:"880e05a1-b2c6-58ed-9962-5299d3a7bc9e",number:"ق-08329",total:575,lines:[{name:"ش ٥ صن داي",qty:5,price:115,total:575,product_id:"f9f565c2-9445-511d-b114-fcfec48e1eb6",unit:"قطعة"}]},
     {id:"0d145481-b803-5ea3-b75d-5f183ebdab21",number:"ق-08383",total:450,lines:[{name:"كفتة بداية",qty:15,price:30,total:450,product_id:"937c6496-7aa7-5954-8036-1bb8e72d7a8f",unit:"قطعة"}]},

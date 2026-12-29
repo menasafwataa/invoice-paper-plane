@@ -1,5 +1,6 @@
 import { useReadTimeout } from "@/lib/read-timeout";
 import { INVOICE_LINES_PAGE, linesShownNote, visibleLines } from "@/lib/invoice-lines-page";
+import { invoiceLinesOnDevice } from "@/lib/invoice-lines-read";
 import { downloadModeOn } from "@/lib/offline-cache";
 import { createFileRoute, Link, useNavigate, useRouter, type ErrorComponentProps } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -272,8 +273,14 @@ function InvoiceDetail() {
     void (async () => {
       const uid = storedUserId();
       if (!uid) return;
-      const doc = await readOfflineEntry<Invoice>(`invoice:${id}`, uid).catch(() => null);
-      const rows = Array.isArray(doc?.invoice_items) ? (doc.invoice_items as InvoiceItem[]) : [];
+      /**
+       * **المستند بلا بنود ≠ الفاتورة بلا بنود** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد: (ب)).
+       *
+       * ترميم ٤٢١ بيكتب لكل فاتورة من الـ٣٧٦ مستند برأس وبلا بنود، والتعمير بيكتب بنود الـ٢٥٩ في
+       * قايمة `invoice_items` بس. القراءة هنا بتمشي: المستند، وبعده القايمة مفلترة بمعرّف الفاتورة
+       * (`invoiceLinesOnDevice`) — من غير أي كتابة زيادة على جهاز حد.
+       */
+      const rows = await invoiceLinesOnDevice(uid, id).catch(() => [] as InvoiceItem[]);
       if (alive && rows.length) setLinesByKey(rows);
     })();
     return () => {

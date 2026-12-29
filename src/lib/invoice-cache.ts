@@ -3,6 +3,7 @@ import { indexForgetInvoice, indexRememberInvoice } from "./party-index";
 import type { Invoice, InvoiceItem, Payment, Product, ProductStock } from "./types";
 import { markOfflineStale, markListLive, readOfflineEntry, readSavedEntryNamed, writeOfflineEntry, writeOfflineEntryVerified } from "./offline-cache";
 import { invoiceStockMovements, productDeltas } from "./local-ledger";
+import { appendMovements, movementsForInvoice, readMovements, reversalFor } from "./stock-ledger-store";
 import { APPLY_STOCK_ON_SAVE } from "./local-products";
 import { readWrites, writeOrQueue } from "./write-queue";
 
@@ -119,6 +120,15 @@ export function applyInvoiceStockToDevice(qc: QueryClient, invoice: Invoice, ite
   });
   const deltas = productDeltas(invoiceStockMovements(invoice, items));
   applyStockDelta(qc, deltas, invoice.warehouse_id ?? null);
+  /**
+   * **السجل بيكتب الحركة** (٢٩ ديسمبر ٢٠٢٦، ٤.٢٢): الرقم المخزّن بيتحرك من زمان، والسجل ما كانش
+   * بيعرف حاجة عن الفواتير خالص (صفر حركة فاتورة على جهاز مينا من ٧٠٤). الحركة هنا مربوطة بالمستند
+   * (`ref_id`) ومفتاحها واحد، فحفظ نفس الفاتورة مرتين ما بيكتبش حركتين.
+   */
+  const ledgerUid = storedUserId();
+  if (ledgerUid) {
+    void appendMovements(ledgerUid, movementsForInvoice({ ...invoice, invoice_items: items } as Invoice)).catch(() => undefined);
+  }
 }
 
 /**
@@ -139,6 +149,23 @@ export function applyInvoiceStockEdit(
   for (const [product, qty] of oldDeltas) delta.set(product, (delta.get(product) ?? 0) - qty);
   for (const [product, qty] of newDeltas) delta.set(product, (delta.get(product) ?? 0) + qty);
   applyStockDelta(qc, delta, after.warehouse_id ?? null);
+  /**
+   * **التعديل = عكس القديم + حركة الجديد** (٢٩ ديسمبر ٢٠٢٦): مفيش حركة بتتمسح من السجل. الأصل بيفضل
+   * مكانه، والعكس بمفتاح `:r` بيشاور عليه، والجديد بمفتاح `:2`.
+   */
+  const editUid = storedUserId();
+  if (editUid) {
+    void (async () => {
+      const rows = await readMovements(editUid).catch(() => []);
+      const oldRef = String(before.id ?? "");
+      const at = new Date().toISOString();
+      const reversals = rows
+        .filter((r) => String(r.ref_id ?? "") === oldRef && !String(r.id).endsWith(":r") && !rows.some((x) => x.reverses === r.id))
+        .map((r) => reversalFor(r, at));
+      const fresh = movementsForInvoice({ ...after, invoice_items: afterItems } as Invoice).map((r) => ({ ...r, id: `${r.id}:2` }));
+      await appendMovements(editUid, [...reversals, ...fresh]).catch(() => undefined);
+    })();
+  }
 }
 
 function applyStockDelta(qc: QueryClient, delta: Map<string, number>, warehouseId: string | null): void {

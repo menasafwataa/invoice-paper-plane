@@ -4,6 +4,7 @@ import { arabicCount } from "@/lib/format";
 import { draftOpenNow, noteLaunchCounts } from "@/lib/launch-log";
 import { createFileRoute, Outlet, redirect, useLocation, useRouter } from "@tanstack/react-router";
 import { BalanceBackfillBar } from "@/components/app/BalanceBackfillBar";
+import { DocRepairBar } from "@/components/app/DocRepairBar";
 import { forgetRoleOnDevice, roleOnDevice, saveRoleOnDevice } from "@/lib/rep-scope";
 import { forgetPermissionCache, refreshMyPermissions } from "@/lib/permissions-api";
 import { storedUserId } from "@/lib/auth-session";
@@ -46,6 +47,7 @@ import { pendingAsPayments } from "@/lib/pending";
 import { startCostBackfill } from "@/lib/cost-backfill";
 import { startInvoiceLinesFill } from "@/lib/invoice-lines-fill";
 import { startInvoiceDocRepair } from "@/lib/invoice-doc-repair";
+import { runStockLedgerMigration } from "@/lib/stock-ledger-migrate";
 import { clearLocalFlags, flushWrites, queuedByOp, readWrites, settleAppliedStockWrites } from "@/lib/write-queue";
 import { migrateLocalQueueToDevice, queueMigrationEnabled } from "@/lib/queue-migrate";
 import { recordVisitForInvoice } from "@/lib/visits";
@@ -814,6 +816,17 @@ function AppLayout() {
      * رأس بس — فالشاشة تفتح وتقول الحقيقة. **يضيف الناقص بس**: أي فاتورة لها مستند ما تتلمسش،
      * ومفيش بند بيتمسح، ومفيش رقم بيتغيّر. مرة واحدة بعلامة، ومقسومة على دفعات.
      */
+    /**
+     * **ترحيل سجل حركات المخزون قبل أي حفظ** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد: الترحيل الأول وبعده
+     * التوصيل). الافتتاحي = الرقم المخزّن الحالي، والتسوية = سالب مجموع الحركات، فالمجموع بعد
+     * الترحيل يساوي المخزّن لكل صنف. مفيش رقم معروض بيتغيّر، والحركات بتتضاف على السجل الموجود.
+     */
+    enqueueStartupStep({
+      name: "ترحيل سجل حركات المخزون",
+      run: async () => {
+        await runStockLedgerMigration(user.id).catch(() => undefined);
+      },
+    });
     enqueueStartupStep({
       name: "صفوف مستندات الفواتير الناقصة",
       run: async () => {
@@ -1504,6 +1517,8 @@ function AppLayout() {
           </button>
         )}
         <BalanceBackfillBar />
+        {/* ترميم بنود الفواتير: الشغل في الخلفية، والشريط بيقول إنه شغال وبعدين رقمين عند الخلاص. */}
+        <DocRepairBar />
         <Outlet />
       </main>
       {showTabs && <BottomNav />}

@@ -1,5 +1,6 @@
 import { readSavedEntryNamed, writeOfflineEntryOnly } from "./offline-cache";
 import { stockSign } from "./accounting";
+import { appendMovements, countMovement } from "./stock-ledger-store";
 import type { InvoiceItem, Product } from "./types";
 
 /**
@@ -76,13 +77,27 @@ export async function rememberLocalProductQtys(userId: string, counts: Map<strin
   const known = new Set(rows.map((p) => p.id));
   for (const id of counts.keys()) if (!known.has(id)) throw new Error("the counted product is not in the device list");
   let changed = 0;
+  const countedAt = new Date().toISOString();
+  const countId = `count-${Date.now().toString(36)}`;
+  const countRows: Array<{ productId: string; delta: number }> = [];
   const next = rows.map((p) => {
     const qty = counts.get(p.id);
     if (qty === undefined || Number(p.qty) === Number(qty)) return p;
     changed += 1;
+    /**
+     * **الجرد حركة بتاريخ** (٢٩ ديسمبر ٢٠٢٦، ٤.٢٢): الفرق اللي اتسجل في الجردة بيتكتب في سجل
+     * الحركات مربوط بالجردة (`count:<id>:<product>`)، عشان الرصيد المحسوب من الحركات يمشي مع الجرد.
+     */
+    countRows.push({ productId: p.id, delta: Number(qty) - Number(p.qty) });
     return { ...p, qty };
   });
   if (changed === 0) return 0;
+  if (countRows.length > 0) {
+    await appendMovements(
+      userId,
+      countRows.map((r) => countMovement({ productId: r.productId, delta: r.delta, at: countedAt, countId })),
+    ).catch(() => undefined);
+  }
   await writeOfflineEntryOnly(userId, PRODUCTS_ENTRY, {
     data: next,
     savedAt: Date.now(),

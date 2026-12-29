@@ -33,13 +33,18 @@ function harness(opts: { invoices: Invoice[]; lines?: InvoiceItem[]; docs?: Set<
   const docs = opts.docs ?? new Set<string>();
   const writtenDocs: Array<{ id: string; lines: number; total: number }> = [];
   let reads = 0;
+  // كل نداء بنود بيتسجل بمعرّفاته: الدفعة بتسأل عن اللي ليه مستند بس.
+  const asked: string[][] = [];
   const deps = {
     uid: UID,
     loadInvoices: async () => {
       reads += 1;
       return opts.invoices;
     },
-    loadLines: async () => opts.lines ?? [],
+    linesFor: async (ids: string[]) => {
+      asked.push([...ids]);
+      return (opts.lines ?? []).filter((l) => ids.includes(String(l.invoice_id)));
+    },
     hasDocument: async (id: string) => docs.has(id),
     writeDocument: async (inv: Invoice, lines: InvoiceItem[]) => {
       docs.add(inv.id);
@@ -49,7 +54,7 @@ function harness(opts: { invoices: Invoice[]; lines?: InvoiceItem[]; docs?: Set<
     batchSize: 2,
     yieldBetween: async () => undefined,
   };
-  return { deps, writtenDocs, docs, reads: () => reads };
+  return { deps, writtenDocs, docs, reads: () => reads, asked };
 }
 
 beforeEach(() => {
@@ -85,6 +90,8 @@ describe("تصليح صفوف المستندات الناقصة", () => {
     const first = await runInvoiceDocRepair(h.deps);
     expect(first.written).toBe(1);
     expect(h.writtenDocs.map((d) => d.id)).toEqual(["inv-b"]);
+    // **البنود بتتسأل بالمعرّف، للناقص بس**: «inv-a» ليه مستند فما بيتسألش عنه خالص.
+    expect(h.asked).toEqual([["inv-b"]]);
 
     const second = await runInvoiceDocRepair(h.deps);
     expect(second.written).toBe(0);
