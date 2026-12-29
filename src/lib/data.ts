@@ -1,5 +1,6 @@
 import { permissionAllowedOnDevice } from "./permissions-api";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { settingsWithLock } from "@/lib/delete-pin";
 import { supabase } from "@/integrations/supabase/client";
 import { saveErrorKind, saveErrorMessage } from "./save-errors";
 import { DOWNLOAD_CAP_BYTES, downloadBytesUsed, noteDownloadBytes, overDownloadCap } from "./download-stats";
@@ -3914,9 +3915,19 @@ export const settingsQuery = () =>
       const fallback: AppSettings = {
         ...EMPTY_SETTINGS,
         ...((devicePatch ?? {}) as Partial<AppSettings>),
-        app_pin_hash: lock.hash ?? (devicePatch?.app_pin_hash as string | null | undefined) ?? null,
-        lock_timeout_minutes: lock.timeout ?? (devicePatch?.lock_timeout_minutes as number | undefined) ?? EMPTY_SETTINGS.lock_timeout_minutes,
-        pin_for_delete: lock.pinForDelete ?? (devicePatch?.pin_for_delete as boolean | undefined) ?? false,
+        /**
+         * **نفس ترتيب `settingsWithLock`** (٣٠ ديسمبر ٢٠٢٦): ذاكرة القفل، وإلا إعدادات الجهاز، وإلا
+         * الافتراضي — والقاعدة نفسها متستتة في `lib/delete-pin.ts` عشان الشاشة والحذف ما يفترقوش.
+         */
+        ...(() => {
+          const shown = settingsWithLock(devicePatch as never, lock);
+          return {
+            app_pin_hash: shown.app_pin_hash ?? (devicePatch?.app_pin_hash as string | null | undefined) ?? null,
+            lock_timeout_minutes:
+              shown.lock_timeout_minutes ?? (devicePatch?.lock_timeout_minutes as number | undefined) ?? EMPTY_SETTINGS.lock_timeout_minutes,
+            pin_for_delete: shown.pin_for_delete,
+          };
+        })(),
       };
       /**
        * **الوضع المحلي ما بيستناش سيرفر للإعدادات** (٢٦ ديسمبر ٢٠٢٦، قياس حي على vc367: `/settings`

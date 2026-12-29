@@ -5,6 +5,7 @@ import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, moneyWithCurrency, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { storedBlockOf } from "./invoice-balance-block";
+import { paidShownFor } from "./paid-shown";
 import { getDir, getLang, t } from "./i18n";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
@@ -454,13 +455,19 @@ export function accountLines(
   // بالكامل كانت الورقة تطبع «المدفوع — الرصيد غير متاح» والعميل بياخد ورقة بمعلومة ناقصة. الفاتورة
   // النقدية اللي مالهاش حساب طرف بتحمل مدفوعها في صفها نفسه (`paid_amount`) — نفس الحقل اللي الشاشة
   // بتقرا منه — فالورقة تقرا منه بدل ما تقول مش عارف.
+  // **المدفوع والباقي من نفس اللحظة** (٣٠ ديسمبر ٢٠٢٦): الباقي اللي تحت هو اللي بيتطبع، فالمدفوع
+  // بيتحسب منه — الإجمالي − الباقي + الزيادة. قبل كده كان بياخد `stored.paid` (لحظة الحفظ) جنب باقي
+  // محسوب دلوقتي، فورقة فاتورة اتحصّل جزء منها بعد الحفظ تطبع «مدفوع ٠» و«باقي ٤٬٠٠٠».
   const paidShown: number | null = isReturn
     ? 0
-    : stored
-      ? stored.paid
-      : bal
-        ? round2((Number(invoice.total) || 0) - bal.effect)
-        : round2(Number(invoice.paid_amount) || 0);
+    : paidShownFor({
+        isReturn,
+        total: Number(invoice.total) || 0,
+        remaining: bal ? round2(bal.remaining) : null,
+        overpaid: bal ? Number(bal.overpaid) || 0 : 0,
+        storedPaid: stored ? stored.paid : null,
+        fallbackPaid: round2(Number(invoice.paid_amount) || 0),
+      });
   // من غير حساب خالص (بيع سريع باسم مكتوب) مفيش بلوك رصيد أصلًا، فمافيش «مدفوع» على المرتجع.
   if (!isReturn || hasParty) out.push({ label: t("المدفوع"), value: paidShown === null ? unavailable : money(paidShown) });
   /**

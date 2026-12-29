@@ -204,6 +204,7 @@ MONEY_TESTS=(
   src/lib/parties-last-at.test.ts
   src/lib/return-excess.test.ts
   src/lib/delete-pin-persists.test.ts
+  src/lib/paid-shown.test.ts
   src/lib/local-db-invoice-lines.test.ts
   src/lib/order-unit.test.ts
   src/lib/stocktake-roundtrip.test.ts

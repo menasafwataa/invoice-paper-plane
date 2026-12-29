@@ -33,6 +33,7 @@ import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, linkedPaidToInvoice, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
 import { storedBalanceOf } from "@/lib/invoice-balance-block";
+import { paidShownFor } from "@/lib/paid-shown";
 import { chainAdjusted, effectOf, writeChainAtomically } from "@/lib/balance-chain";
 import { adjustStoredBalance } from "@/lib/stored-balance";
 import { invoiceRemaining } from "./invoices";
@@ -762,9 +763,12 @@ function InvoiceDetail() {
    * الجهاز تبقى ناقصة. الفاتورة القديمة مالهاش بلوك، فبتكمل بالحساب الحقيقي زي ما هي.
    */
   const storedBal = storedBalanceOf(invoice);
-  const bal = storedBal
-    ? storedBal
-    : balanceReady
+  /**
+   * **الشاشة والورقة على نفس القاعدة** (٣٠ ديسمبر ٢٠٢٦، قرار مينا «١»): البلوك المخزّن ما بيتقدّمش
+   * على الحساب الحيّ في السطور اللي بتتعرض — «المدفوع» و«الباقي من الفاتورة» من نفس اللحظة. البلوك
+   * بيفضل شبكة أمان لما الحساب الحيّ مش جاهز (قوايم ناقصة)، وساعتها السطور كلها منه فيبقى متسق مع نفسه.
+   */
+  const liveBal = balanceReady
     ? {
         // صف الطرف مش موجود ≠ افتتاحي صفر: الافتتاحي فلوس، وما بيتفترضش صفر.
         /**
@@ -784,8 +788,18 @@ function InvoiceDetail() {
           purchaseSide ? "supplier" : "customer",
         ),
         ...(balAsOf ? { asOf: balAsOf } : {}),
-      }
-    : undefined;
+      }    : undefined;
+  const bal = liveBal ?? storedBal;
+  /** «المدفوع» بنفس قاعدة الورق: الإجمالي − الباقي المعروض + الزيادة (مش `paid_amount` لوحده). */
+  const paidForBlock = paidShownFor({
+    isReturn: invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return",
+    total: Number(invoice.total) || 0,
+    remaining: bal ? Number(bal.remaining) : null,
+    overpaid: bal ? Number(bal.overpaid) || 0 : 0,
+    // البلوك المخزّن مفيهوش «مدفوع» منفصل: المدفوع = الإجمالي − الباقي المخزّن + الزيادة.
+    storedPaid: storedBal ? (Number(invoice.total) || 0) - (Number(storedBal.remaining) || 0) + (Number(storedBal.overpaid) || 0) : null,
+    fallbackPaid: paidTotal,
+  });
 
   const hasReturns = returns.length > 0 || queuedReturns.length > 0;
   /**
@@ -1360,7 +1374,7 @@ function InvoiceDetail() {
 
         <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
         <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
-        <Line label={t("المدفوع:")} value={<Money value={paidTotal} settings={settings} />} valueClass={moneyTone(paidTotal, "text-success")} />
+        <Line label={t("المدفوع:")} value={<Money value={paidForBlock} settings={settings} />} valueClass={moneyTone(paidForBlock, "text-success")} />
         <Line label={t("الباقي من الفاتورة:")} value={<Money value={bal.remaining} settings={settings} />} valueClass={bal.remaining > 0 ? "text-destructive-deep" : ""} />
         {/**
           * **رقمين لعميل واحد مش تناقض** (٢٦ ديسمبر ٢٠٢٦، مينا: «الباقي ٦٠٠ في الفاتورة و٤٠٠ في

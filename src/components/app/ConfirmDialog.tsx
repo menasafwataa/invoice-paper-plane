@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { deletePinNeeded } from "@/lib/delete-pin";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -38,7 +39,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
 }) {
   const { data: settings } = useQuery(settingsQuery());
-  const needPin = destructive && !!settings?.pin_for_delete && !!settings?.app_pin_hash;
+  const needPin = deletePinNeeded(settings, !!destructive);
   const [pin, setPin] = useState("");
   const [wrong, setWrong] = useState(false);
 
