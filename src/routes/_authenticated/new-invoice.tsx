@@ -4291,14 +4291,45 @@ function NewInvoice() {
        * `currentUserId()` لو رجّع null كان `return` بيسيب الكتابة كلها — المستند يفضل في الطابور
        * والذاكرة بس. آخر مستخدم على الجهاز هو نفس صاحب البيانات، فبنستخدمه كاحتياطي.
        */
-      const adoptUid = (await currentUserId().catch(() => null)) ?? (await lastUserId().catch(() => null));
+      const adoptUid =
+        storedUserId() ??
+        (await currentUserId().catch(() => null)) ??
+        (await lastUserId().catch(() => null));
       const deviceCopy = (async () => {
         const write = async (uid: string) => {
           await adoptSavedInvoice(qc, uid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
           // والكشف كمان: نسخة الطرف المحفوظة كانت بتفضل من غير الفاتورة دي.
           await rememberLocalInvoice(uid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
+          /**
+           * **تحقق بعد الكتابة من نفس المفتاح اللي الشاشة بتقرا منه** (٢٩ ديسمبر ٢٠٢٦، مينا:
+           * «بحفظ ويقولي اتحفظت، وأفتحها يقولي الفاتورة غير موجودة»).
+           *
+           * الكتابة كانت متحققة، لكن الشاشة بتقرا `invoice:<id>` بمعرّف الشاشة، والكتابة بتحصل
+           * بمعرّف الصف الراجع. لو الاتنين اختلفوا، الحفظ «ناجح» والفاتورة مش موجودة. التحقق هنا
+           * بيقرا **بمفتاح الشاشة** بعد الكتابة، ويقارن الإجمالي والمدفوع وعدد البنود — ولو مش
+           * مطابق بيرمي، والشاشة ما تقولش «اتحفظت».
+           */
+          const back = (await readOfflineEntry<Invoice>(`invoice:${inv.id}`, uid).catch(() => undefined)) as
+            | { total?: unknown; paid_amount?: unknown; invoice_items?: unknown[] }
+            | undefined;
+          const backLines = Array.isArray(back?.invoice_items) ? (back!.invoice_items as unknown[]).length : 0;
+          const sameTotal = back ? Math.abs(round2(Number(back.total) || 0) - round2(Number(total) || 0)) <= 0.004 : false;
+          const samePaid = back ? Math.abs(round2(Number(back.paid_amount) || 0) - round2(Number(paidForSave) || 0)) <= 0.004 : false;
+          if (!back || !sameTotal || !samePaid || backLines !== savedLines.length) {
+            throw new Error(
+              `invoice-device-copy-verify:${inv.id}: total=${sameTotal} paid=${samePaid} lines=${backLines}/${savedLines.length}`,
+            );
+          }
+          if (editing && String(inv.id) !== String(editing.id)) {
+            // المعرّفين مختلفين: الصف بيتكتب تحت الاتنين لحد ما يبان أي واحد الشاشة بتقرا بيه.
+            await writeOfflineEntryVerified(uid, `invoice:${editing.id}`, {
+              data: { ...inv, invoice_items: savedLines } as unknown as Invoice,
+              savedAt: Date.now(),
+            }).catch(() => false);
+          }
         };
-        if (!adoptUid) return;
+        // **مفيش معرّف مستخدم = مفيش كتابة**: الحفظ ما يعدّيش في السكوت (كان `return` بيعدّي).
+        if (!adoptUid) throw new Error("invoice-device-copy-no-user");
         try {
           await write(adoptUid);
         } catch (copyError) {
@@ -4310,10 +4341,24 @@ function NewInvoice() {
             // ما فشلتش في السكوت: الشارة على شاشة الفواتير + سطر في سجل الأخطاء.
             noteMissingDeviceCopy(adoptUid, inv.id);
             logBoundaryError(retryError, `invoice-device-copy:${inv.id}`);
+            throw retryError;
           }
         }
       })();
-      void deviceCopy;
+      /**
+       * **الشاشة ما تروحش لشاشة الفاتورة قبل ما الكتابة تثبت** (٢٩ ديسمبر ٢٠٢٦). كانت `void`،
+       * يعني نافذة بترجع فيها الشاشة والكتابة لسه ما ثبتتش — والحفظ يقول «اتحفظت» على وعد.
+       */
+      try {
+        await deviceCopy;
+      } catch (copyFailure) {
+        orderTrace("save:device-copy-failed", { invoiceId: inv.id, editing: editing?.id ?? null });
+        logBoundaryError(copyFailure, `invoice-device-copy-failed:${inv.id}`);
+        toast.error(t("الفاتورة ما اتكتبتش على الجهاز — الحفظ ما تمّش. جرّب تحفظ تاني."));
+        setSaving(false);
+        return;
+      }
+      orderTrace("save:ids", { editingId: editing?.id ?? null, savedId: inv.id, queued: fromQueueFallback });
       } catch (postSaveError) {
         const err = postSaveError as { message?: string; stack?: string };
         orderTrace("save:error", {
