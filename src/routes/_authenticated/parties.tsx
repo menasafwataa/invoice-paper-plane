@@ -49,6 +49,7 @@ import { readPendingOpenings, rememberPendingOpening, settlePendingOpenings } fr
 import { currentUserId } from "@/lib/session";
 import { nameTaken } from "@/lib/name-check";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
+import { documentsNeededForLastAt } from "@/lib/parties-last-at";
 import { balanceFigureTrusted, displayedBalance, dayKey, partyBalanceTone, totalSideWord } from "@/lib/accounting";
 import { moneyWithCurrency, parseNumber, round2, currencyOf, arabicCount} from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
@@ -235,7 +236,16 @@ function PartiesBody() {
    */
   const dbLastAt = useQuery(localDbPartyLastAtQuery());
   const dbLast = dbLastAt.data ?? null;
-  const needDocuments = dbLast === null;
+  /**
+   * **التحميل بس لما الاستعلام يخلص** (٢٩ ديسمبر ٢٠٢٦): `dbLast === null` كانت بتعدّي في حالة «لسه
+   * بيتحسب» كمان، فالقوائم الكاملة كانت بتتحمّل في أول رسمة بارد — نفس العيب اللي القاعدة اتصلحت
+   * عشانه. القرار في دالة واحدة متستتة (`documentsNeededForLastAt`).
+   */
+  const needDocuments = documentsNeededForLastAt({
+    isSuccess: dbLastAt.isSuccess,
+    isError: dbLastAt.isError,
+    data: dbLastAt.data,
+  });
   const allInvoices = useInvoicesWithPendingLoose({ enabled: needDocuments });
   const allPayments = usePaymentsWithPendingLoose({ enabled: needDocuments });
   /**

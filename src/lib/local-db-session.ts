@@ -515,11 +515,18 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
  * والشاشة تحمّل القوائم زي الأول.
  */
 export async function localDbPartyLastAt(userId: string): Promise<Map<string, number> | null> {
-  const current = session;
-  if (!current || current.userId !== userId || !current.client || !current.balancesTrusted) return null;
-  const client = current.client;
-  await current.writes.catch(() => undefined);
+  if (!userId) return null;
+  /**
+   * **«لسه بيتحسب» مش «مفيش قاعدة»** (٢٩ ديسمبر ٢٠٢٦، قياس: شاشة الأطراف بارد ٥٠٥ مللي و٦١٠ ميجا
+   * قبل وبعد ما الرقم ييجي من القاعدة). الدالة كانت بتاخد `current.client` — والبناء بياخد ~٨٢٤
+   * مللي — فبترجع `null` في أول رسمة، والشاشة تفسّرها «مفيش قاعدة» وتحمّل **كل** الفواتير والسندات
+   * في الرام. الصحيح: تنتظر البناء (`client()` نفسها promise مشترك) وترجّع `null` بس لو البناء فشل
+   * فعلًا. التواريخ مش فلوس، فمش محتاجة شرط `balancesTrusted` — ده بيخص الأرصدة.
+   */
   try {
+    const started = getLocalDbSession(userId);
+    const client = started.current() ?? (await started.client());
+    if (!client) return null;
     const rows = (await client.request<Array<{ key: string; at: number }>>({ kind: "partyLastAt" })) ?? [];
     if (rows.length === 0) return null;
     const map = new Map<string, number>();

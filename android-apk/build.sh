@@ -201,6 +201,7 @@ MONEY_TESTS=(
   src/lib/invoice-edit-blocked-by-returns.test.ts
   src/lib/stock-movement-rows.test.ts
   src/lib/local-db-party-last-at.test.ts
+  src/lib/parties-last-at.test.ts
   src/lib/local-db-invoice-lines.test.ts
   src/lib/order-unit.test.ts
   src/lib/stocktake-roundtrip.test.ts
