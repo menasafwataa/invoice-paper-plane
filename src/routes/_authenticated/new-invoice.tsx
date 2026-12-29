@@ -3546,10 +3546,25 @@ function NewInvoice() {
         ...it,
         total: lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0),
       }));
-      let savedItems = isSale
+      /**
+       * **المرتجع بيتحسب بتكلفته زي البيع** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس: ٣ مرتجعات كلهم
+       * `ref_invoice_id = null`، فربح المرتجع مش بيتحسب على تكلفة الأصل).
+       *
+       * `documentProfit` بياخد تكلفة **السطر نفسه** (`lineCost`)، و`orig` بتأثر في نصيب الخصم بس.
+       * فلو سطر المرتجع اتسجل بلا `unit_cost`، الربح بيتحسب كأن تكلفته صفر. دلوقتي سطور المرتجع
+       * بتتسجل بتكلفتها: من سطر الفاتورة الأصلية لو مربوطة، وإلا من كارت الصنف — نفس قاعدة البيع.
+       */
+      const sourceLineCost = (productId: string | null) => {
+        const line = (source?.invoice_items ?? []).find((it) => it.product_id === productId);
+        return Number(line?.unit_cost) || 0;
+      };
+      let savedItems = isSale || isReturnType
         ? normalizedItems.map((it) => ({
             ...it,
-            unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
+            unit_cost:
+              Number(it.unit_cost) > 0
+                ? Number(it.unit_cost)
+                : (isReturnType ? sourceLineCost(it.product_id) : 0) || freezeCost(it.product_id, it.unit_factor),
           }))
         : normalizedItems;
       /**
