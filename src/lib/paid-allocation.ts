@@ -60,3 +60,34 @@ export function allocatePaidToInvoices(
   }
   return out;
 }
+
+/**
+ * نفس التوزيع لكن لقايمة فيها **كل** الأطراف (قايمة الفواتير والتقارير): بيقسّم بالمفتاح على
+ * `party_id` وبعدها بينادي الدالة الواحدة لكل طرف — رقم واحد، نفس القاعدة.
+ */
+export function allocatePaidToInvoicesAll(
+  invoices: readonly Invoice[],
+  vouchers: readonly Payment[],
+): Map<string, number> {
+  const byParty = new Map<string, Invoice[]>();
+  for (const inv of invoices) {
+    const pid = String(inv?.party_id ?? "");
+    if (!pid) continue;
+    const list = byParty.get(pid);
+    if (list) list.push(inv);
+    else byParty.set(pid, [inv]);
+  }
+  const payByParty = new Map<string, Payment[]>();
+  for (const v of vouchers) {
+    const pid = String(v?.party_id ?? "");
+    if (!pid) continue;
+    const list = payByParty.get(pid);
+    if (list) list.push(v);
+    else payByParty.set(pid, [v]);
+  }
+  const out = new Map<string, number>();
+  for (const [pid, list] of byParty) {
+    for (const [id, amount] of allocatePaidToInvoices(list, payByParty.get(pid) ?? [])) out.set(id, amount);
+  }
+  return out;
+}

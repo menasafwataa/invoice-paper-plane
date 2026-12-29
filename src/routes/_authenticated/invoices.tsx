@@ -7,9 +7,10 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
 import { invoicesFirstPageQuery, invoicesQuery, paymentsQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
-import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType } from "@/lib/types";
+import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType, type Payment } from "@/lib/types";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney, arabicCount } from "@/lib/format";
 import { linkedPaidToInvoice, remainingOf } from "@/lib/accounting";
+import { allocatePaidToInvoicesAll } from "@/lib/paid-allocation";
 import { Money, moneyTone } from "@/components/app/Money";
 import { downloadXlsx } from "@/lib/xlsx";
 import { invoiceMatchesSearch, invoiceSearchIndex, searchNeedle } from "@/lib/invoice-search-text";
@@ -257,9 +258,17 @@ function InvoicesPage() {
     }
     return map;
   }, [paymentsRead.data]);
+  /**
+   * **نصيب السندات غير المربوطة** (٢٩ ديسمبر ٢٠٢٦): القايمة كانت بتخصم السند المربوط بس، و٣٬٩٢٣ سند
+   * من ٣٬٩٢٤ مش مربوطين — فكل فاتورة كانت تبان غير مدفوعة. التوزيع وقت العرض بس.
+   */
+  const fifoPaid = useMemo(
+    () => allocatePaidToInvoicesAll((allInvoices ?? []) as Invoice[], (paymentsRead.data ?? []) as Payment[]),
+    [allInvoices, paymentsRead.data],
+  );
   const remainingWithLinked = useCallback(
-    (inv: Invoice) => invoiceRemaining(inv, linkedPaid.get(inv.id) ?? 0),
-    [linkedPaid],
+    (inv: Invoice) => invoiceRemaining(inv, (linkedPaid.get(inv.id) ?? 0) + (fifoPaid.get(inv.id) ?? 0)),
+    [linkedPaid, fifoPaid],
   );
 
   const s = search.trim().toLowerCase();
