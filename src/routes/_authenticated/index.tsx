@@ -922,7 +922,12 @@ function Tile({
       <p className="text-[11px] font-medium tracking-wide text-muted-foreground">{label}</p>
       <div className="mt-1.5">
         {typeof value === "string" ? (
-          <p className="amount-fit">{value}</p>
+          // كلمة حالة («لسه بيتحسب») مش رقم: صغيرة ورمادية. الرقم بس هو اللي بياخد حجم البطل.
+          /[\d\u0660-\u0669]/.test(value) ? (
+            <p className="amount-fit">{value}</p>
+          ) : (
+            <p className="amount-pending">{value}</p>
+          )
         ) : (
           <Money value={value} settings={settings} after={after || undefined} stack />
         )}

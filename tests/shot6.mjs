@@ -1,0 +1,35 @@
+import { spawn } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import WebSocket from "ws";
+const BASE = "https://menasafwataa.github.io/Almandoub-app";
+const PORT = 9228;
+const chrome = spawn("google-chrome", ["--headless=new","--disable-gpu","--no-sandbox","--hide-scrollbars",
+  `--remote-debugging-port=${PORT}`,"--user-data-dir=/tmp/chrome-shot6","about:blank"], { stdio: "ignore" });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+async function target(){for(let i=0;i<60;i++){try{const l=await (await fetch(`http://127.0.0.1:${PORT}/json/list`)).json();const p=l.find(t=>t.type==="page");if(p)return p;}catch{}await sleep(200);}throw new Error("no port");}
+const page = await target();
+const ws = new WebSocket(page.webSocketDebuggerUrl,{perMessageDeflate:false,maxPayload:64*1024*1024});
+await new Promise((res,rej)=>{ws.once("open",res);ws.once("error",rej);});
+let id=0;const waiting=new Map();
+ws.on("message",(raw)=>{const m=JSON.parse(raw.toString());if(m.id&&waiting.has(m.id)){waiting.get(m.id)(m);waiting.delete(m.id);}});
+const send=(m,p={})=>new Promise((res)=>{const mid=++id;waiting.set(mid,res);ws.send(JSON.stringify({id:mid,method:m,params:p}));});
+const js=async(e)=>{const r=await send("Runtime.evaluate",{expression:e,returnByValue:true,awaitPromise:true});return r.result?.result?.value;};
+const clickText=(re)=>js(`(()=>{const els=[...document.querySelectorAll("button,a,[role=button]")];const b=els.find(e=>new RegExp(${JSON.stringify(re)}).test(e.textContent||""));if(!b)return "none";b.click();return (b.textContent||"").trim();})()`);
+const shot=async(name)=>{const s=await send("Page.captureScreenshot",{format:"png"});writeFileSync(`/tmp/shot-${name}.png`,Buffer.from(s.result.data,"base64"));return name;};
+await send("Page.enable");await send("Runtime.enable");
+await send("Emulation.setDeviceMetricsOverride",{width:1080,height:2340,deviceScaleFactor:1,mobile:true});
+await send("Page.navigate",{url:`${BASE}/auth`});await sleep(6000);
+console.log("intro click:", await clickText("افتح على الويب"));
+await sleep(4000);
+console.log("path:", await js("location.pathname"), "| buttons:", JSON.stringify(await js(`[...document.querySelectorAll("button,a,[role=button]")].map(e=>(e.textContent||"").trim()).filter(Boolean).slice(0,10)`)));
+console.log("device click:", await clickText("الجهاز"));
+await sleep(10000);
+console.log("path now:", await js("location.pathname"));
+for (let i=0;i<8;i++){ let c = await clickText("التالي"); if(c==="none") c = await clickText("ابدأ الآن"); if(c==="none") break; await sleep(1500);} await sleep(5000); console.log("after onboarding:", await js("location.pathname")); await shot("home-432");
+await send("Page.navigate",{url:`${BASE}/invoices`});await sleep(8000);
+console.log("invoices path:", await js("location.pathname"));
+await shot("invoices-432");
+await send("Page.navigate",{url:`${BASE}/parties`});await sleep(7000);
+await shot("parties-432");
+console.log("parties path:", await js("location.pathname"));
+ws.close(); chrome.kill("SIGKILL"); console.log("done");
