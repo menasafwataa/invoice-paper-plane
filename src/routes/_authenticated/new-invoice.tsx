@@ -5607,9 +5607,16 @@ function NewInvoice() {
           </Button>
         </div>
           {ps && !pick && deferredMatches.length > 0 && (
+            /**
+             * **القايمة شيت ثابت على الشاشة** (٢٩ ديسمبر ٢٠٢٦، بعد محاولتين فشلوا على تليفون مينا:
+             * `absolute` جوّه حاوية ⇒ مرة الكيبورد بيغطيها ومرة الحاوية بتقصها فما بتظهرش خالص).
+             *
+             * `fixed` على طول الشاشة من تحت: مالهاش علاقة بأي حاوية، ولا بـ`overflow` ولا بـ`z-index`
+             * ولا بحركة الصفحة. الكيبورد بيفضل مفتوح فوقيها، والشيت بياخد نص الشاشة تحت.
+             */
             <ul
               ref={suggestionListRef}
-              className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card"
+              className="fixed inset-x-0 bottom-0 z-[60] max-h-[55vh] overflow-auto rounded-t-2xl border-t border-border bg-popover pb-2 shadow-[0_-8px_30px_-12px_rgba(0,0,0,0.35)]"
             >
               {deferredMatches.map((p) => (
                 <li key={p.id}>
