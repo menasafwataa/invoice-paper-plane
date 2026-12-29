@@ -42,7 +42,8 @@ describe("الباقي على فاتورة عليها سند مربوط", () => 
   it("الشاشة بتحسب السند المربوط مرة واحدة وبتستخدمه في الزرار وفي «الباقي»", () => {
     expect(screen).toMatch(/const linkedPaidOnEditing = editing\?\.id\s*\n\s*\?\s*linkedPaidToInvoice\(editing\.id, payments, isPurchase \? "supplier" : "customer"\)/);
     expect(screen).toContain("collectibleOnEdit(editing ?? null, linkedPaidOnEditing)");
-    expect(screen).toMatch(/remainingOf\(\{ total, paid_amount: paidToSave \}\) - linkedPaidOnEditing/);
+    // «الباقي» = المتبقي − (السند المربوط + نصيب السندات غير المربوطة)، والتوزيع من نفس دالة المكتبة.
+    expect(screen).toMatch(/remainingOf\(\{ total, paid_amount: paidToSave \}\) - round2\(linkedPaidOnEditing \+ editFifoShare\)/);
   });
 
   it("الطريقة القديمة ما رجعتش", () => {
