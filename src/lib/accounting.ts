@@ -3,6 +3,7 @@ import { isLocalOnly } from "./local-only";
 import type { Cheque, Invoice, InvoiceItem, InvoiceType, PartyKind, Payment, PartyType, PaymentDirection, Product, Expense } from "./types";
 import { INVOICE_TYPE_LABELS } from "./types";
 import { serverIdOf } from "./sync-id-map";
+import { allocatePaidToInvoices } from "./paid-allocation";
 
 import { t } from "./i18n";
 import { formatDate, invoiceNo, round2 } from "./format";
@@ -1801,6 +1802,21 @@ export function linkedPaidToInvoice(invoiceId: string, payments: Payment[] = [],
   );
 }
 
+/**
+ * **توزيع مدفوعات الطرف على فواتيره، محسوب مرة لكل قايمة** (٢٩ ديسمبر ٢٠٢٦).
+ *
+ * `invoiceBalance` بتتنادى لكل فاتورة، والتوزيع بيلف على فواتير الطرف كلها — من غير كاش ده يبقى
+ * O(n²) على ١٠٨٣٢ فاتورة. الكاش بالمصفوفة نفسها (مرجع واحد لكل شاشة) وبمرجع السندات.
+ */
+const allocCache = new WeakMap<readonly Invoice[], { payments: readonly Payment[] | null; map: Map<string, number> }>();
+function fifoPaidFor(invoices: readonly Invoice[], payments: readonly Payment[]): Map<string, number> {
+  const hit = allocCache.get(invoices);
+  if (hit && hit.payments === payments) return hit.map;
+  const map = allocatePaidToInvoices(invoices, payments);
+  allocCache.set(invoices, { payments, map });
+  return map;
+}
+
 export function invoiceBalance(
   invoice: Invoice,
   opening: number,
@@ -1820,7 +1836,11 @@ export function invoiceBalance(
   // **السند المربوط بالفاتورة بيقلّل الباقي منها** (`payments.invoice_id`): فاتورة آجل ١٠٠٠ وسند
   // ٤٠٠ مربوط بيها كانت تطبع «الباقي من الفاتورة ١٠٠٠» والرصيد ٦٠٠ — والورق بيطبع ١٠٠٠
   // (١٨ ديسمبر ٢٠٢٦). الربط موجود في الشاشة (`statement.$kind.$id.tsx`) ومحدش كان بيقراه.
-  const linkedToInvoice = linkedPaidToInvoice(invoice.id, payments, partyType);
+  // **+ نصيب السندات غير المربوطة** (٢٩ ديسمبر ٢٠٢٦): ٣٬٩٢٣ سند من ٣٬٩٢٤ بلا `invoice_id`، فالباقي
+  // كان بيقرا كأن محدش دفع. التوزيع وقت العرض بس — صفر كتابة، ورصيد الطرف زي ما هو.
+  const linkedToInvoice = round2(
+    linkedPaidToInvoice(invoice.id, payments, partyType) + (fifoPaidFor(invoices, payments).get(String(invoice.id)) ?? 0),
+  );
   // نفس رقم «الباقي» اللي الشاشات والورق بيستخدموه: مقرّب، ومش أقل من صفر.
   const remaining = isReturn ? 0 : Math.max(round2(remainingOf(invoice) - linkedToInvoice), 0);
   const overpaid = Math.max(-net, 0);

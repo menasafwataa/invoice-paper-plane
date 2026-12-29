@@ -242,6 +242,7 @@ import { itemNote, partyNote } from "@/lib/new-invoice-notes";
 import { unitSwitchLine, unitSwitchPrice, unitSwitchQty } from "@/lib/unit-switch";
 import { useSelectAllOnFocus } from "@/lib/select-on-focus";
 import { LOCAL_ORDER_UID, markOrderDoneOnDevice, orderTrace } from "@/lib/order-done";
+import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 
 /** One tool in the row under the totals: an icon and its word, the same width as its neighbours. */
 
@@ -795,9 +796,22 @@ function NewInvoice() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [source?.id]);
 
+  /**
+   * **تكلفة السطر من نفس مصدر الشاشات التانية** (٢٩ ديسمبر ٢٠٢٦، بيانات مينا الحقيقية).
+   *
+   * الخريطة كانت بتاخد `cost_price` الخام. على حسابه **٢٨٢ صنف من ٣٩١** سعرهم ٠، و**٢٦٥** منهم
+   * لهم فواتير شراء بأسعار — فكل بيعة من الصنف ده بتتجمّد بتكلفة **صفر**، والربح يطلع ١٠٠٪ في كل
+   * تقرير بيقرا `unit_cost`. الدليل من نسخته: **٦٣ سطر بيع** بتكلفة صفر، **١٠** منهم لصنف تكلفته
+   * معروفة، ربحهم مضخّم بـ**٣٣٦ ج**، وآخرهم **٢٧ ديسمبر** — يعني لسه بيحصل.
+   *
+   * القاعدة اللي مينا بيقولها في كل شاشة: تكلفة الصنف لو مكتوبة، وإلا **آخر سعر شراء** — نفس
+   * `shownPurchaseCost` اللي الجرد والأصناف والحركة بيقروا منه بعد إصلاحات ٢٩ ديسمبر.
+   */
+  const needsInvoiceCost = useMemo(() => products.some((p) => !(Number(p.cost_price) > 0)), [products]);
+  const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
   const costByProduct = useMemo(
-    () => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])),
-    [products],
+    () => new Map(products.map((p) => [p.id, shownPurchaseCost(p, invoiceCosts.data).value])),
+    [products, invoiceCosts.data],
   );
   rt.mark("costs");
 
