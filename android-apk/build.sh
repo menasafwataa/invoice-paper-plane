@@ -232,6 +232,8 @@ MONEY_TESTS=(
   src/lib/statement-paid-with-invoice.test.ts
   # استرجاع الأصناف التلقائي (٢٩ ديسمبر ٢٠٢٦، ٤٤١): أصناف بس، نسخة أمان، وسطر بيقول اللي حصل.
   src/lib/products-auto-restore.test.ts
+  # رقم واحد للحساب السابق في كل الشاشات (٢٩ ديسمبر ٢٠٢٦): سند غير مربوط بفاتورة داخل في الحساب.
+  src/lib/balance-same-everywhere.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="
