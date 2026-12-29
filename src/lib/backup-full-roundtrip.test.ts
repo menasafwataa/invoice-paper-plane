@@ -27,24 +27,36 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mirror: Record<string, unknown> = {};
 /** مفاتيح بترمي في الكتابة — بنستخدمها عشان نكسر جدول واحد ونشوف التقرير. */
 const failWrites = new Set<string>();
-vi.mock("@/lib/offline-cache", () => ({
-  readOfflineEntry: vi.fn(async (key: string) => mirror[key]),
-  writeOfflineEntry: vi.fn(async (_userId: string, key: string, entry: { data: unknown }) => {
-    if (failWrites.has(key)) throw new Error("storage full");
-    mirror[key] = entry.data;
-  }),
-  writeOfflineEntryOnly: vi.fn(async (_userId: string, key: string, entry: { data: unknown }) => {
-    if (failWrites.has(key)) throw new Error("storage full");
-    mirror[key] = entry.data;
-  }),
-  readOfflineEntryAnyName: vi.fn(async (key: string) => mirror[key]),
-  writeOfflineEntryAnyName: vi.fn(async (_userId: string, key: string, entry: { data: unknown }) => {
-    if (failWrites.has(key)) throw new Error("storage full");
-    mirror[key] = entry.data;
-  }),
-  readLinesMirror: vi.fn(async () => undefined),
-  lastUserId: vi.fn(async () => "u1"),
-}));
+vi.mock("@/lib/offline-cache", async (importOriginal) => {
+  /**
+   * **بقية الوحدة الحقيقية** (٢٩ ديسمبر ٢٠٢٦): الموك كان بيعرّف ٦ دوال بس، وكل دالة جديدة تتضاف في
+   * `offline-cache` كانت بتفشّل الملف كله بـ«No export defined on the mock» — والملف مش في بوابة
+   * البناء، فما حدش لاحظ. بناخد الحقيقي ونستبدل التخزين لوحده.
+   */
+  const actual = await importOriginal<typeof import("@/lib/offline-cache")>();
+  return {
+    ...actual,
+    readOfflineEntry: vi.fn(async (key: string) => mirror[key]),
+    writeOfflineEntry: vi.fn(async (_userId: string, key: string, entry: { data: unknown }) => {
+      if (failWrites.has(key)) throw new Error("storage full");
+      mirror[key] = entry.data;
+    }),
+    writeOfflineEntryOnly: vi.fn(async (_userId: string, key: string, entry: { data: unknown }) => {
+      if (failWrites.has(key)) throw new Error("storage full");
+      mirror[key] = entry.data;
+    }),
+    readOfflineEntryAnyName: vi.fn(async (key: string) => mirror[key]),
+    writeOfflineEntryAnyName: vi.fn(async (_userId: string, key: string, entry: { data: unknown }) => {
+      if (failWrites.has(key)) throw new Error("storage full");
+      mirror[key] = entry.data;
+    }),
+    readLinesMirror: vi.fn(async () => undefined),
+    removeOfflineEntry: vi.fn(async (_userId: string, key: string) => {
+      delete mirror[key];
+    }),
+    lastUserId: vi.fn(async () => "u1"),
+  };
+});
 vi.mock("@/lib/offline-queue", () => ({
   readQueue: vi.fn(() => []),
   writeQueueRows: vi.fn(),
@@ -54,7 +66,7 @@ vi.mock("@/lib/write-queue", () => ({
   writeQueuedRows: vi.fn(),
 }));
 vi.mock("@/lib/local-only", () => ({ isLocalOnly: () => true }));
-vi.mock("@/lib/scope", () => ({ activeCompanyId: () => "co1" }));
+vi.mock("@/lib/scope", () => ({ activeCompanyId: () => "co1", cacheScope: () => "co1:br1:u1" }));
 vi.mock("@/lib/stock-count-times", () => ({ countTimesOf: () => new Map() }));
 
 const { buildDeviceBackup, DEVICE_COPIES } = await import("./backup");
