@@ -254,16 +254,15 @@ function PartiesBody() {
    * الفحص بيقارن طول الشاشة بالعلامة، فالأرقام تبقى «غير متاح» أونلاين وتشتغل أوفلاين (Mena،
    * 16 ديسمبر). المستندات اللي في الطابور مش داخلة في العدد ده أصلاً: دي مش صفوف منزّلة.
    */
-  const savedRowCounts = useQuery({
-    queryKey: ["saved-row-counts"],
-    // **العدّاد بيعدّ اللي على الجهاز فعلًا** (٢٣ ديسمبر ٢٠٢٦، ٢٩٤): كان بيعدّ الجداول المحفوظة،
-    // والفواتير على الجهاز عايشة في الطابور — فكان يقول «٠ فاتورة» وفيه فواتير.
-    queryFn: async () => ({
-      invoices: (await readAll("invoices")).length,
-      payments: (await readAll("payments")).length,
-    }),
-    staleTime: 5_000,
-  });
+  /**
+   * **العدّاد من عدّاد البرنامج، مش من قراءة تانية للمستندات** (٢٩ ديسمبر ٢٠٢٦).
+   *
+   * الشاشة كانت بتقرا **كل** الفواتير (١٠٬٨٣٢ صف) و**كل** السندات (٣٬٩٢٤) تاني، لمجرد `.length` —
+   * فوق القراءة اللي `useInvoicesWithPending` بيعملها أصلًا. على جهاز مينا ده ٢٠ ميجا زيادة في
+   * الرام ووقت كامل ضايع. `docCountsQuery` بيعدّ نفس الحاجة من نفس المصدر، ونتيجته متكاشة ومشتركة
+   * مع باقي الشاشات، فالشاشة ما بتدفعش تمنها تاني.
+   */
+  const savedRowCounts = useQuery(docCountsQuery());
   const gateReason = figuresGateReason({
     userId: storedUserId() ?? "",
     companyId: activeCompanyId() ?? "",
