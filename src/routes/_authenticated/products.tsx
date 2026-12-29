@@ -13,6 +13,7 @@ import { unchangedProduct, type ProductPayload, type ProductRow } from "@/lib/pr
 import { isPrimaryField } from "@/lib/product-fields";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { currentUserId } from "@/lib/session";
+import { rememberRecorded } from "@/lib/stock-recorded";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { nextItemCode } from "@/lib/item-code";
 import { parseNumber, round2, formatQty, moneyWithCurrency } from "@/lib/format";
@@ -347,6 +348,10 @@ function ProductsPageBody() {
       const qtyBeforeEdit = editing ? Number(editing.qty) : null;
       const qtyAfterEdit = parseNumber(form.qty);
       if (editing && Number.isFinite(qtyBeforeEdit) && Math.abs((qtyBeforeEdit as number) - qtyAfterEdit) > 0.0005) {
+        // **الرصيد بقى متسجل بإيد المستخدم** (٢٩ ديسمبر ٢٠٢٦): العلامة بتتكتب مع التغيير نفسه، من
+        // غير أي قراءة لسجل الحركات في هوك الأصناف — فالعداد يعرف الصنف ده من غير ما الشاشة تبطّأ.
+        // `currentUserId` غير متزامنة: العلامة تتكتب لما يوصل المعرّف، والحفظ ما بيستناهاش.
+        void currentUserId().then((uid) => rememberRecorded(uid, [editing.id]));
         void writeOrQueue({
           op: "stock_movement",
           clientId: `log-manual-${editing.id}-${Date.now()}`,

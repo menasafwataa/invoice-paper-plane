@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useDeviceInvoiceLines, useReadAll } from "./read-all";
 import { useCountTimes } from "./stock-count-times";
+import { useRecordedProducts } from "./stock-recorded";
 import { applySavedStockAfterCounts } from "./stock-onhand";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { categoriesQuery, chequeDay, docCountsQuery, localDbBalancesQuery, expensesQuery, partiesQuery, invoicesQuery, ordersQuery, partyBalancesQuery, paymentsQuery, priceListPricesQuery, priceListsQuery, productsQuery, quotationsQuery, stockMovementsQuery, stockQuery, transfersQuery, visitsQuery, warehousesQuery } from "./data";
@@ -2669,6 +2670,8 @@ export function useProductsWithPending(): Product[] {
   const queuedIds = useMemo(() => new Set(queue.map((q) => q.localId)), [queue]);
   // لحظة كل عدّ معتمد: الرصيد المعروض بيبدأ منها، والمستندات اللي بعدها بس هي اللي بتتحرك عليه.
   const countTimes = useCountTimes(storedUserId());
+  // **الرصيد اللي اتكتب بإيد المستخدم** (٢٩ ديسمبر ٢٠٢٦): علامة محلية بتتكتب مع تعديل الكمية نفسه.
+  const recordedByHand = useRecordedProducts(storedUserId());
   // **سقف تشغيل الرصيد المخزّن** (٢٤ ديسمبر ٢٠٢٦): المستندات الأقدم منه بتتحسب وقت العرض زي الأول.
   const stockCutover = useMemo(() => (APPLY_STOCK_ON_SAVE ? stockCutoverAt(storedUserId()) : null), []);
   /**
@@ -2685,6 +2688,7 @@ export function useProductsWithPending(): Product[] {
    */
   const everRecorded = useMemo(() => {
     const ids = new Set<string>(countTimes.keys());
+    for (const id of recordedByHand) ids.add(id);
     for (const inv of savedInvoices ?? []) {
       for (const it of (inv?.invoice_items ?? []) as Array<{ product_id?: string | null }>) {
         if (it?.product_id) ids.add(String(it.product_id));
@@ -2696,7 +2700,7 @@ export function useProductsWithPending(): Product[] {
       }
     }
     return ids;
-  }, [countTimes, savedInvoices, queue]);
+  }, [countTimes, recordedByHand, savedInvoices, queue]);
   /**
    * **«مش متسجل» ما تتقالش قبل ما الفواتير تبقى معروفة** (٢٧ ديسمبر ٢٠٢٦، الوالد): الشرط كان
    * «الصنف مش في أي بند محمّل» — فصنف بنوده لسه ما نزلتش كان يطلع «عمره ما اتسجل» وهو متسجل. القاعدة:
