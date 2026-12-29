@@ -50,7 +50,7 @@ export function PageHeader({
         </button>
       )}
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-xl font-bold leading-tight">{title}</h1>
+        <h1 className="line-clamp-2 text-xl font-bold leading-tight">{title}</h1>
         {subtitle && <div className="truncate text-xs text-muted-foreground">{subtitle}</div>}
       </div>
       {actions && !stackActions && actions}
