@@ -5254,7 +5254,19 @@ function NewInvoice() {
               }}
             />
             {showParties && matched.length > 0 && (
-              <ul className="absolute inset-x-0 top-full z-20 mt-1 max-h-64 overflow-auto rounded-xl border border-border bg-popover shadow-card">
+              /**
+               * **قايمة العملاء نفس شيت الأصناف** (٢٩ ديسمبر ٢٠٢٦، ٤٣٩): كانت `absolute top-full` جوّه
+               * خانة الاسم، فبتفتح فوق خانة الصنف والكمية والسعر وتغطّيهم (لقطة مينا). بقت شيت ثابت
+               * من تحت، بنفس `useKeyboardInset` بتاع الأصناف — فوق الكيبورد، ومش فوق أي خانة.
+               */
+              <div
+                className="fixed inset-x-0 z-[60] max-h-[55vh] overflow-auto rounded-t-2xl border-t border-border bg-popover shadow-[0_-8px_30px_-12px_rgba(0,0,0,0.35)]"
+                style={{ bottom: kbInset }}
+              >
+                <p className="border-b border-border px-3 py-1 text-[10px] font-semibold text-muted-foreground tabular-nums">
+                  {matched.length} {isPurchase ? t("مورد مطابق") : t("عميل مطابق")}
+                </p>
+              <ul>
                 {matched.slice(0, 8).map((p) => (
                   <li key={p.id}>
                     <button
@@ -5281,6 +5293,7 @@ function NewInvoice() {
                   </li>
                 ))}
               </ul>
+              </div>
             )}
           </div>
         ) : (
