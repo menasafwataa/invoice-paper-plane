@@ -5545,13 +5545,30 @@ function NewInvoice() {
               {t("فيه {n} أصناف بالاسم ده — اختار من الليستة", { n: String(nearHint) })}
             </p>
           )}
-          {ps && !pick && sellableMatches.length === 0 && itemNoteHere !== "none" && (
+          {/**
+            * **الشاشة ما تفضلش سايبة في أي حالة** (٢٩ ديسمبر ٢٠٢٦، الوالد بعد ما مينا شاف خانة فاضية
+            * بلا قايمة وبلا رسالة). تلات حالات، ولكل واحدة كلمة مختلفة — والفرق بينهم هو اللي بيقول
+            * السبب الحقيقي من غير ما نسأل:
+            *   ١. فيه نتائج ⇒ الشيت تحت (مش هنا).
+            *   ٢. الأصناف محمّلة ومفيش مطابق ⇒ «مفيش صنف بالاسم ده» + عدد الأصناف.
+            *   ٣. الأصناف مش محمّلة ⇒ «لسه ما نزلتش» + زرار التنزيل.
+            */}
+          {ps && !pick && deferredMatches.length === 0 && (
             <p className="mb-1 text-xs text-muted-foreground">
-              {itemNoteHere === "missing" ? t("قايمة الأصناف لسه مش على الموبايل — محتاجة نت مرة واحدة") : t("بيدوّر على الأصناف…")}
-              {itemNoteHere === "missing" && (
-                <span className="ms-1 inline-block">
-                  <DownloadNowButton what={t("الأصناف")} />
-                </span>
+              {products.length === 0 || itemNoteHere === "missing" ? (
+                <>
+                  {t("الأصناف لسه ما نزلتش على الجهاز — محتاجة نت مرة واحدة")}
+                  <span className="ms-1 inline-block">
+                    <DownloadNowButton what={t("الأصناف")} />
+                  </span>
+                </>
+              ) : itemNoteHere === "searching" ? (
+                t("بيدوّر على الأصناف…")
+              ) : (
+                <>
+                  {t("مفيش صنف بالاسم ده")}{" "}
+                  <span className="tabular-nums">({products.length} {t("صنف محمّل")})</span>
+                </>
               )}
             </p>
           )}
