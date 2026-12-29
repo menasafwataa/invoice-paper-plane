@@ -558,8 +558,18 @@ export async function ensureInvoiceDocument(
    * ثابت — يعني لو الكتابة فشلت (نفس فشل `entriesPut` اللي ضيّع مستند 16729) الدالة تقول «اتصلحت»
    * والمستند لسه مش موجود، واللي بينادي (`new-invoice.tsx`) يطمّن المستخدم على باطل.
    */
+  /**
+   * **مسار الترميم ما بيكتبش رأس الفاتورة** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس: L-CR-16729 رجع
+   * «نقدي · مدفوع ٦٬٨٨٧» في الرأس بعد ما كان «آجل · مدفوع ٠» في المستند).
+   *
+   * الكتابة كانت `{ ...invoice, invoice_items: want }` — الرأس جاي من اللي بينادي (صف القايمة)، فلو
+   * الصف ده أقدم أو مختلف، الترميم **بيقلب نوع الفاتورة ومدفوعها** وهو بيصلّح البنود. القاعدة:
+   * الترميم بيكتب **البنود بس**؛ لو فيه مستند على الجهاز، رأسه هو اللي يفضل. الرأس بيتغيّر من فعل
+   * المستخدم (الحفظ) بس.
+   */
+  const header = (stored ?? invoice) as Invoice;
   const written = await writeOfflineEntryVerified(userId, `invoice:${invoice.id}`, {
-    data: { ...invoice, invoice_items: want } as Invoice,
+    data: { ...header, invoice_items: want } as Invoice,
     savedAt: Date.now(),
   }).catch(() => false);
   if (!written) {
