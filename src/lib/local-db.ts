@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS invoices (
   -- كده أي تجميع في SQL بيساوي حساب JS بالحرف، ومفيش نسخة تانية من قاعدة الحساب.
   cairo_day TEXT, cairo_month TEXT, sales_effect REAL
 );
+CREATE TABLE IF NOT EXISTS index_meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS invoice_items (
   id TEXT PRIMARY KEY, invoice_id TEXT, product_id TEXT, qty REAL, price REAL, total REAL,
   unit_factor REAL, unit TEXT, unit_cost REAL
@@ -127,6 +128,21 @@ export function loadSql(): Promise<SqlJsStatic> {
 }
 
 /** قاعدة جديدة فاضية بالجداول والفهارس. */
+/** الفهرس ده اتبنى من إسقاط (بلا بنود)؟ بيُقرا من `index_meta` اللي بيكتبه `buildLocalDb`. */
+export function isLeanIndex(db: Database): boolean {
+  try {
+    const st = db.prepare("SELECT value FROM index_meta WHERE key = 'lean'");
+    try {
+      if (!st.step()) return false;
+      return String(st.get()[0] ?? "") === "1";
+    } finally {
+      st.free();
+    }
+  } catch {
+    return false;
+  }
+}
+
 export async function newLocalDb(): Promise<Database> {
   const SQL = await loadSql();
   const db = new SQL.Database();
@@ -135,6 +151,15 @@ export async function newLocalDb(): Promise<Database> {
 }
 
 export interface SnapshotForDb {
+  /**
+   * **فهرس مش مصدر حقيقة** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد): القاعدة اللي الشاشات بتقرا منها الأرقام
+   * بتتبني من **إسقاط** — بلا بنود فواتير وبلا `payload` للفواتير والسندات. القياس على ملف مينا:
+   * السنابشوت ٥٢٫٧ ميجا (٢١٫٥ منها بنود)، وصورة القاعدة ٦٥٫٧ ميجا، والبنود مش بتقراها أي شاشة أرصدة.
+   *
+   * الجهاز هو المصدر الوحيد؛ الفهرس بيتبني منه في أي وقت. `lean` بتقول لأي قارئ إنه فهرس مش نسخة
+   * كاملة — `linesForInvoices` بترجّع `null` بدل `[]` عشان ما حدش يفتكر الفاتورة فاضية.
+   */
+  lean?: boolean;
   invoices?: Invoice[];
   invoice_items?: Array<Record<string, unknown>>;
   customers?: Party[];
@@ -231,7 +256,8 @@ export function identityAlreadyCounted(db: Database, inv: Invoice): boolean {
 export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
   const db = await newLocalDb();
   const invoices = snap.invoices ?? [];
-  const items = snap.invoice_items ?? [];
+  const lean = snap.lean === true;
+  const items = lean ? [] : (snap.invoice_items ?? []);
   // الوسم من `tagParties` — نفس القاعدة اللي `readAll("parties")` بيمشي عليها.
   const parties = tagParties(snap.customers ?? [], snap.suppliers ?? []);
   const payments = snap.payments ?? [];
@@ -275,7 +301,7 @@ export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
       (inv as { ref_invoice_id?: string }).ref_invoice_id ?? null,
       (inv as { created_by?: string }).created_by ?? null,
       (inv as { branch_id?: string }).branch_id ?? null,
-      JSON.stringify(inv),
+      lean ? null : JSON.stringify(inv),
       cairoDay(inv.created_at),
       cairoMonth(inv.created_at),
       salesEffect(inv),
@@ -288,8 +314,17 @@ export async function buildLocalDb(snap: SnapshotForDb): Promise<Database> {
       keptIds.has(String(inv.id ?? "")) ? 1 : 0,
     ]);
   }
-  insInv.free();
-  const insLine = db.prepare(
+    insInv.free();
+  /**
+   * **بصمة الفهرس** (٢٩ ديسمبر ٢٩، شرط الوالد): الفهرس بيقول من أي نسخة بيانات اتبني، فما ينفعش
+   * يجاوب على استعلام بصدى بيانات قديمة في السكوت.
+   */
+  db.run("INSERT OR REPLACE INTO index_meta (key, value) VALUES ('built_at', ?), ('lean', ?), ('invoices', ?), ('payments', ?)", [
+    new Date().toISOString(),
+    lean ? "1" : "0",
+    String(invoices.length),
+    String(payments.length),
+  ] as never); const insLine = db.prepare(
     `INSERT OR REPLACE INTO invoice_items
        (id, invoice_id, product_id, qty, price, total, unit_factor, unit, unit_cost)
      VALUES (?,?,?,?,?,?,?,?,?)`,
@@ -834,6 +869,11 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
        * معرّفات غير موجودة بترجع صفر صف — مش خطأ.
        */
       case "linesForInvoices": {
+        /**
+         * **فهرس بلا بنود** (٢٩ ديسمبر ٢٠٢٦): الفهرس المبني من إسقاط مش شايل بنود، فالجواب الصح
+         * «مش عندي» (`null`) مش «مفيش بنود» (`[]`) — التاني بيخلّي القارئ يفتكر الفاتورة فاضية.
+         */
+        if (isLeanIndex(db)) return { ok: true, value: null };
         if (req.ids.length === 0) return { ok: true, value: [] };
         const rows: Array<Record<string, unknown>> = [];
         const marks = req.ids.map(() => "?").join(",");

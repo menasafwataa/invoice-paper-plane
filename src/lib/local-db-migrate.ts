@@ -34,6 +34,32 @@ export interface MigrationReport {
 const cents = (n: number) => Math.round(n * 100) / 100;
 
 /** بيقرا نسخة الجهاز كاملة من الميرور. */
+/**
+ * **نسخة الفهرس: إسقاط مش صفوف كاملة** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد).
+ *
+ * القياس على ملف مينا: السنابشوت الكامل ٥٢٫٧ ميجا و٦٩٬٦٤٩ صف، منها ٥٤٬٢٨٧ بند (٢١٫٥ ميجا) مش
+ * بتقراها أي شاشة أرصدة، و`payload` الفواتير هو أغلب الـ٢٨٫٧ ميجا الباقية. الفهرس بيتبني من غير
+ * الاتنين، والجهاز يفضل المصدر — الفهرس بيتعاد بناؤه منه في أي وقت.
+ */
+export async function readDeviceIndexSnapshot(): Promise<SnapshotForDb> {
+  const [invoices, customers, suppliers, payments, products] = await Promise.all([
+    readSavedListLoose<Invoice>("invoices"),
+    readSavedListLoose<Party>("customers"),
+    readSavedListLoose<Party>("suppliers"),
+    readSavedListLoose<Payment>("payments"),
+    readSavedListLoose<Product>("products"),
+  ]);
+  return {
+    lean: true,
+    invoices: invoices ?? [],
+    invoice_items: [],
+    customers: customers ?? [],
+    suppliers: suppliers ?? [],
+    payments: payments ?? [],
+    products: products ?? [],
+  };
+}
+
 export async function readDeviceSnapshot(): Promise<SnapshotForDb> {
   const [invoices, lines, customers, suppliers, payments, products] = await Promise.all([
     readSavedListLoose<Invoice>("invoices"),

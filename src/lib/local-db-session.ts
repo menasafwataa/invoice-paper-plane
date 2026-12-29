@@ -5,7 +5,7 @@ import type { Payment } from "./types";
 import { markLocalDbBlocked } from "./local-db-flags";
 import { logBoundaryError } from "./boundary-log";
 import { noteMissingDeviceCopy } from "./invoice-cache";
-import { readDeviceSnapshot } from "./local-db-migrate";
+import { readDeviceIndexSnapshot, readDeviceSnapshot } from "./local-db-migrate";
 import type { SnapshotForDb } from "./local-db";
 import type { Invoice } from "./types";
 import { paymentDeleteDelta, paymentUpdateDelta } from "./balance-overlay";
@@ -144,7 +144,11 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
           // مفيش حاجة مستنية أو القوايم مش متاحة: البناء بيكمّل باللي في المخزن.
         }
         // النسخة بتتقرا مرة واحدة، والبناء بيحصل من نفس النسخة اللي الشاشات شايفاها.
-        const snapshot = opts.snapshot ?? (await readDeviceSnapshot());
+        /**
+         * **بناء الفهرس من إسقاط** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد): بلا بنود وبلا `payload`، لأن
+         * الشاشات بتقرا من القاعدة تجميعات وأرقام مش مستندات. المستند يُفتح من الجهاز.
+         */
+        const snapshot = opts.snapshot ?? (await readDeviceIndexSnapshot());
         const client = createLocalDbClient();
         await client.init(snapshot);
         started.client = client;
