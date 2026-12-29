@@ -1057,6 +1057,10 @@ function PartiesBody() {
         )}
         {list.slice(0, shownRows).map((p) => {
           const bal = displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id));
+          // رقم الطرف ده بيختلف عن صف السيرفر؟ ده اللي بيقول «ناقص» — مش رقم عام للجهاز.
+          const rowDisagrees = balMap.disagreements.some(
+            (d) => d.partyType === partyType && d.partyId === p.id && Math.abs(d.difference) > 0.004,
+          );
           /**
            * **مكان العميل/المورد في الكارت** (طلب مينا، ٢٤ ديسمبر ٢٠٢٦): كان في شيت التعديل بس.
            * الخريطة نفسها مش هنا — الكارت بيعرض الاسم، ودوسة عليه تفتح الخريطة في تاب جديد.
@@ -1122,12 +1126,12 @@ function PartiesBody() {
                     className={`text-[15px] font-bold tabular-nums ${partyBalanceTone(bal, isSupplier ? "supplier" : "customer")}`}
                   >
                     {/**
-                     * **المستندات الناقصة ما بتطبعش رقم ناقص** (٢٩ ديسمبر ٢٠٢٦، مينا: قايمة الموردين
-                     * ١٠٦٬٠٦٨٫٤٨ والكشف ١٠٧٬١٥٢٫٨٤ لنفس المورد في نفس اللحظة — والفرق ١٬٠٨٤٫٣٦، والقايمة
-                     * نفسها بتقول «ناقص ٩ مستندات»). رقم أقل من الحقيقة على شاشة فلوس أسوأ من مفيش رقم:
-                     * المستندات ناقصة ⇒ «ناقص» بدل الرقم، والسبب في البانر اللي فوق.
+                     * **«ناقص» للطرف اللي عليه نقص، مش للقايمة كلها** (٢٩ ديسمبر ٢٠٢٦، مينا شاف كل
+                     * الأرصدة «ناقص»). `missingDocs` رقم عام للجهاز، مش حالة الطرف: الطرف اللي رقمه
+                     * بيختلف عن صف السيرفر (`disagreements`) هو اللي عليه نقص فعلي، والباقي بيعرض رقمو.
+                     * البانر فوق لسه بيقول المستندات بتنزل.
                      */}
-                    {balMap.missingDocs > 0 ? (
+                    {rowDisagrees ? (
                       <span className="text-muted-foreground">{t("ناقص")}</span>
                     ) : (
                       <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />
@@ -1357,11 +1361,11 @@ function PartiesBody() {
           )}
           <div className="flex items-center justify-between bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب العملاء")}</span>
-            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : balMap.missingDocs > 0 ? <span className="text-muted-foreground">{t("ناقص")}</span> : <Money value={Math.abs(totals.customers)} settings={settings} after={totalSideWord(totals.customers, "customer") && `(${totalSideWord(totals.customers, "customer")})`} />}</span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.customers)} settings={settings} after={totalSideWord(totals.customers, "customer") && `(${totalSideWord(totals.customers, "customer")})`} />}</span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-muted px-3 py-2 text-sm">
             <span className="font-semibold">{t("إجمالي حساب الموردين")}</span>
-            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : balMap.missingDocs > 0 ? <span className="text-muted-foreground">{t("ناقص")}</span> : <Money value={Math.abs(totals.suppliers)} settings={settings} after={totalSideWord(totals.suppliers, "supplier") && `(${totalSideWord(totals.suppliers, "supplier")})`} />}</span>
+            <span className="w-[9rem] text-start font-bold tabular-nums">{noBalanceFigure ? t("غير متاح") : <Money value={Math.abs(totals.suppliers)} settings={settings} after={totalSideWord(totals.suppliers, "supplier") && `(${totalSideWord(totals.suppliers, "supplier")})`} />}</span>
           </div>
           <div className="flex items-center justify-between border-t border-border bg-primary-soft px-3 py-2 text-sm text-primary-deep">
             <span className="font-semibold">

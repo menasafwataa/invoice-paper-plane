@@ -3047,10 +3047,18 @@ export const docCountsQuery = () =>
        * `readAll` بيستخدمه (`lastUserId`) عشان العدّاد والقايمة يقرأوا بنفس المفتاح.
        */
       const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
-      const [invoices, payments] = await Promise.all([
-        invoicesForScreen(uid).catch(() => readAll("invoices").catch(() => [])),
+      /**
+       * **نفس فلتر القايمة بالحرف** (٢٩ ديسمبر ٢٠٢٦): البانر كان بيقول «ناقص ٩ مستندات» وده واقف
+       * عند ٩ للأبد. السبب إن العدّاد بيعدّ `invoicesForScreen` كلها، والقايمة اللي بتغذّي الأرصدة
+       * بتمر على `filterRowsForRep` (نطاق المندوب) — فالمستندات اللي برّه النطاق بتتحسب «ناقصة»
+       * وهي موجودة على الجهاز. رقم ناقص ثابت مش تنزيل، وخلّى كل طرف يطلع «ناقص».
+       * العدّاد دلوقتي بيفلتر بنفس الفلتر، فالناقص الحقيقي بس هو اللي بيتعدّ.
+       */
+      const [screenInvoices, payments] = await Promise.all([
+        invoicesForScreen(uid).catch(() => readAll("invoices").catch(() => [] as Invoice[])),
         readAll("payments").catch(() => []),
       ]);
+      const invoices: Invoice[] = filterRowsForRep(screenInvoices as Invoice[], await repScopeNow());
       // **المستند بإجمالي صفر أو سالب ما يتعدّش** (٢٨ ديسمبر ٢٠٢٦): ١٢ فاتورة كده في بيانات
       // ٢٧/١٢، أثرها على الرصيد صفر، وكانت بتزوّد العدّاد وتظهر في التقارير كمستند.
       const counted = invoices.filter((inv) => countsAsDocument(inv as { total?: number | null }));
