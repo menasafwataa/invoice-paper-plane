@@ -20,11 +20,19 @@ describe("an invoice just saved on the phone opens on the phone", () => {
     expect(SAVE).toContain("const savedLines = savedItems.map((it) => ({");
   });
 
-  it("does it before the screen moves to the invoice", () => {
+  it("does it before the screen changes at all", () => {
+    /**
+     * **المستند بقى يفضل مفتوح بعد الحفظ** (٢٩ ديسمبر ٢٠٢٦، ٤٤٥ — طلب مينا): كان الحفظ بيطير على
+     * صفحة الفاتورة، فالسجل لازم يتكتب قبل الحركة. دلوقتي مفيش حركة لصفحة الفاتورة أصلًا؛ الشاشة
+     * بتفضل مكانها وبتتحوّل لوضع «تعديل» على نفس الفاتورة. الشرط اللي بيتحقق منه: السجل بيتكتب
+     * **قبل** أي تغيير في الشاشة، وإن مفيش طيران على `/invoice/$id` بعد الحفظ.
+     */
     const seeded = SAVE.indexOf('qc.setQueryData(["invoice", inv.id]');
-    const moved = SAVE.indexOf('navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });');
+    const saved = SAVE.indexOf("setJustSaved(true);");
     expect(seeded).toBeGreaterThan(0);
-    expect(moved).toBeGreaterThan(seeded);
+    expect(saved).toBeGreaterThan(seeded);
+    expect(SAVE).not.toContain('navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });');
+    expect(SAVE).toContain('edit: String(inv.id)');
   });
 
   it("treats a failed request as being offline, so the invoice's own notice is shown", () => {

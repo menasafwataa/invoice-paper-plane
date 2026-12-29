@@ -1150,6 +1150,12 @@ function NewInvoice() {
   const [copyOpen, setCopyOpen] = useState(false);
   const [copySearch, setCopySearch] = useState("");
   const [saving, setSaving] = useState(false);
+  /**
+   * **«تم الحفظ» ثانيتين والمستند يفضل مفتوح** (٢٩ ديسمبر ٢٠٢٦، طلب مينا ٥:١٠ م): كان بعد الحفظ
+   * بيطير على صفحة الفاتورة، فالمستند بيتقفل والقوايم ما بتتحدّثش غير بعد إعادة تشغيل. دلوقتي
+   * الشاشة تفضل زي ما هي، والزرار يقول «تم الحفظ» ثانيتين، والقوايم بتتحدّث في نفس اللحظة.
+   */
+  const [justSaved, setJustSaved] = useState(false);
   const { data: stockRows = [] } = useQuery(stockQuery());
   // Owner or manager in one branch: the picker shows that branch's shelves, not the whole company's.
   const branchView = useBranchView();
@@ -4692,7 +4698,20 @@ function NewInvoice() {
       // something he should wait for, so it runs after the screen has changed.
       toast.success(editing ? t("تم تعديل الفاتورة") : t("تم حفظ الفاتورة"));
       beforeLeaveSaved();
-      navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });
+      /**
+       * **المستند يفضل مفتوح** (٢٩ ديسمبر ٢٠٢٦، ٤٤٥): مفيش طيران على صفحة الفاتورة. الشاشة تفضل
+       * بالبنود زي ما هي، والزرار يقول «تم الحفظ» ثانيتين، والرابط بيتغيّر لوضع «تعديل» على نفس
+       * الفاتورة (`replace`) — فمفيش نسخة تانية لو دوس حفظ تاني، ومفيش قايمة ناقصة.
+       */
+      setJustSaved(true);
+      setTimeout(() => setJustSaved(false), 2_000);
+      if (!editing) {
+        void navigate({
+          to: "/new-invoice",
+          search: { type: kind, edit: String(inv.id) },
+          replace: true,
+        });
+      }
       // The task is finished and the screen has moved on: the one place a full-screen ad belongs.
       interstitialAtBreak();
       /**
@@ -6138,7 +6157,7 @@ function NewInvoice() {
                 </label>
                 <div className="flex gap-2">
                   <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving}>
-                    {saving ? t("جارٍ الحفظ...") : t("حفظ")}
+                    {saving ? t("جارٍ الحفظ...") : justSaved ? t("تم الحفظ") : t("حفظ")}
                   </Button>
                   {canPay && (
                     <Button
@@ -7003,7 +7022,7 @@ function NewInvoice() {
             )}
             <div className="sticky bottom-0 grid grid-cols-2 gap-2 bg-background pt-2">
               <Button className="gbtn h-11" onClick={save} disabled={saving || !!saveBlockerHere}>
-                {saving ? t("جارٍ الحفظ...") : t("حفظ")}
+                {saving ? t("جارٍ الحفظ...") : justSaved ? t("تم الحفظ") : t("حفظ")}
               </Button>
               <Button
                 variant="outline"

@@ -325,6 +325,8 @@ function StatementBody() {
   }, [qc, params.id]);
   const { pay: openPay, invoice: fromInvoice } = Route.useSearch();
   const [payOpen, setPayOpen] = useState(Boolean(openPay));
+  /** «تم الحفظ» ثانيتين على زرار السند — النافذة ما بتتقفلش (٤٤٥). */
+  const [justSaved, setJustSaved] = useState(false);
   /**
    * Which way this voucher moves the money. It starts on the party's normal direction, the only one
    * this screen offered before, and the dialog lets him flip it.
@@ -920,9 +922,15 @@ function StatementBody() {
       if (queued) markMoneyCopyStale();
       else refreshAfterMoneyChange(qc);
       partIds.current = [];
-      setPayOpen(false);
+      /**
+       * **السند يفضل مفتوح بعد الحفظ** (٢٩ ديسمبر ٢٠٢٦، ٤٤٥، طلب مينا): كان بيتقفل فورًا. دلوقتي
+       * النافذة تفضل، المبالغ بتتصفّر جاهزة لسند تاني، وزرار الحفظ يقول «تم الحفظ» ثانيتين. والكشف
+       * والأرصدة بتتحدّث في نفس اللحظة (`refreshAfterMoneyChange` فوق).
+       */
       setParts([{ amount: 0, method: "نقدي", reference: "" }]);
       setNote("");
+      setJustSaved(true);
+      setTimeout(() => setJustSaved(false), 2_000);
       toast.success(
         stillWriting
           ? t("اتحفظ على الجهاز — وبيكمّل في الخلفية")
@@ -1344,7 +1352,7 @@ function StatementBody() {
             </label>
           </div>
           <DialogFooter className="gap-2 sm:justify-start">
-            <Button onClick={editing ? saveEdit : pay} disabled={saving}>{saving ? "..." : t("حفظ")}</Button>
+            <Button onClick={editing ? saveEdit : pay} disabled={saving}>{saving ? "..." : justSaved ? t("تم الحفظ") : t("حفظ")}</Button>
             <Button variant="outline" onClick={closeDialog}>{t("إلغاء")}</Button>
           </DialogFooter>
         </DialogContent>
