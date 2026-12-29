@@ -2268,5 +2268,7 @@
   "نسخة الفواتير والسندات اللي على الجهاز لسه ناقصة": "The invoices and vouchers copy on this phone is still incomplete",
   "مفيش أعضاء فريق ظاهرين دلوقتي": "No team members are showing right now",
   "الكشف بيحتاج قايمة الفريق على الجهاز. اتأكد من النت وافتح الشاشة تاني — الصلاحيات نفسها مكانها.": "The report needs the team list on this phone. Check the connection and open the screen again — the permissions themselves are unchanged.",
-  "على الموبايل ولسه ما اترفع للسيرفر: {n}": "On the phone, not uploaded to the server yet: {n}"
+  "على الموبايل ولسه ما اترفع للسيرفر: {n}": "On the phone, not uploaded to the server yet: {n}",
+  "صنف في الجهاز": "items on the device",
+  "مطابق بس موقوف:": "matches but stopped:"
 }

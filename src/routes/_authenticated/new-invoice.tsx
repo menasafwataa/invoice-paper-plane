@@ -53,6 +53,7 @@ import { useReadAll } from "@/lib/read-all";
 import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
+import { useKeyboardInset } from "@/lib/keyboard-inset";
 import { logBoundaryError } from "@/lib/boundary-log";
 import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyInvoiceStockToDeviceAsync, applyPurchaseCostToDevice, ensureInvoiceDocument, clearMissingDeviceCopy, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
@@ -1819,6 +1820,11 @@ function NewInvoice() {
   );
 
   const ps = productSearch.trim().toLowerCase();
+  /**
+   * **قد إيه من آخر الشاشة الكيبورد مغطّيه** (٢٩ ديسمبر ٢٠٢٦، ٤٣٨): الشيت العائم مكانه `bottom-0`،
+   * وعلى أندرويد ١٥ الكيبورد بيغطي آخر الشاشة من غير ما يصغّر النافذة — فالعنصر موجود ومحدش شايفه.
+   */
+  const kbInset = useKeyboardInset();
   // Two rows with the same name read as one item to him. The list keeps both - each has its own
   // stock and cost - and marks them so the duplicate is seen and merged, not silently picked.
   const duplicatedNames = useMemo(() => duplicateNameKeys(products), [products]);
@@ -5545,6 +5551,35 @@ function NewInvoice() {
               {t("فيه {n} أصناف بالاسم ده — اختار من الليستة", { n: String(nearHint) })}
             </p>
           )}
+          {/**
+            * **حالة البحث مكتوبة تحت الخانة نفسها، مش في الشيت العائم بس** (٢٩ ديسمبر ٢٠٢٦، ٤٣٨).
+            *
+            * الشيت العائم عنصر واحد بيعتمد على `position` و`z-index`؛ لو غطّاه الكيبورد (أندرويد ١٥)
+            * مفيش أي رسالة بتوصل لمينا. السطر ده **في مسار الصفحة العادي** — مالوش `position` ولا
+            * `z-index` — فمستحيل يتخبى، وهو فوق الكيبورد دايمًا. وبيقول كام صنف على الجهاز، عشان
+            * «الأصناف مش موجودة» تبان من «الأصناف موجودة والبحث مش لاقي».
+            */}
+          {!!ps && !pick && deferredMatches.length === 0 && (
+            <p className="mb-1 text-xs font-semibold text-muted-foreground" data-item-status="1">
+              {products.length === 0 || productsMissing ? (
+                <>
+                  {t("الأصناف لسه ما نزلتش على الجهاز — محتاجة نت مرة واحدة")}
+                  <span className="ms-2 inline-block align-middle">
+                    <DownloadNowButton what={t("الأصناف")} />
+                  </span>
+                </>
+              ) : itemNoteHere === "searching" ? (
+                t("بيدوّر على الأصناف…")
+              ) : (
+                <>
+                  {t("مفيش صنف بالاسم ده")}{" "}
+                  <span className="tabular-nums">
+                    ({products.length} {t("صنف في الجهاز")})
+                  </span>
+                </>
+              )}
+            </p>
+          )}
 
 
         </div>
@@ -5605,7 +5640,14 @@ function NewInvoice() {
              * `fixed` على طول الشاشة من تحت: مالهاش علاقة بأي حاوية، ولا بـ`overflow` ولا بـ`z-index`
              * ولا بحركة الصفحة. الكيبورد بيفضل مفتوح فوقيها، والشيت بياخد نص الشاشة تحت.
              */
-            <div className="fixed inset-x-0 bottom-0 z-[60] max-h-[55vh] overflow-auto rounded-t-2xl border-t border-border bg-popover shadow-[0_-8px_30px_-12px_rgba(0,0,0,0.35)]">
+            <div
+              className="fixed inset-x-0 z-[60] max-h-[55vh] overflow-auto rounded-t-2xl border-t border-border bg-popover shadow-[0_-8px_30px_-12px_rgba(0,0,0,0.35)]"
+              style={{ bottom: kbInset }}
+            >
+              {/** عدد الأصناف اللي على الجهاز — سطر واحد بيقول في ثانية إذا المشكلة في التنزيل ولا في البحث. */}
+              <p className="border-b border-border px-3 py-1 text-[10px] font-semibold text-muted-foreground tabular-nums">
+                {products.length} {t("صنف في الجهاز")}
+              </p>
               {/**
                 * **نفس الشيت بيقول الحالة لو مفيش نتائج** (٢٩ ديسمبر ٢٠٢٦، الوالد): لو الشيت ظهر
                 * وفاضي، السبب لازم يتقال جواه — مفيش صنف مطابق، ولا الأصناف نفسها مش على الجهاز.
@@ -5624,7 +5666,13 @@ function NewInvoice() {
                   ) : (
                     <>
                       {t("مفيش صنف بالاسم ده")}{" "}
-                      <span className="tabular-nums">({products.length} {t("صنف محمّل")})</span>
+                      <span className="tabular-nums">({products.length} {t("صنف في الجهاز")})</span>
+                      {/** مطابقة اتشالت من القايمة (صنف موقوف) — بتتقال بالاسم، عشان ما يبقاش «مفيش» وخلاص. */}
+                      {productMatches.length > 0 && (
+                        <span className="mt-1 block text-xs">
+                          {t("مطابق بس موقوف:")} {productMatches.slice(0, 3).map((p) => p.name).join("، ")}
+                        </span>
+                      )}
                     </>
                   )}
                 </p>

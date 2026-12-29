@@ -224,6 +224,8 @@ MONEY_TESTS=(
   src/lib/lines-sync-no-shrink.test.ts
   # الاسترجاع ما بيعملش نسخة تانية من الشجرة (٢٦ ديسمبر ٢٠٢٦): ٤٣ ميجا قفلت الموبايل عند «٠ من ٢٣».
   src/lib/restore-local-no-copy.test.ts
+  # الشيت العائم تحت الكيبورد (٢٩ ديسمبر ٢٠٢٦، ٤٣٨): الحساب اللي بيحوّل اللي الكيبورد غطاه لـ`bottom`.
+  src/lib/keyboard-inset.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="
