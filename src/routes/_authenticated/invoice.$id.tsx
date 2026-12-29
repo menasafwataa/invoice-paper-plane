@@ -666,17 +666,13 @@ function InvoiceDetail() {
    * الحقيقة: البنود مش هنا، ومحتاجة نت مرة واحدة.
    */
   const linesStillReading = readTimedOut && linesMissing && !isLocalOnly();
-  const needLines = () => {
-    if (!linesMissing) return false;
-    /**
-       * **مفيش رسالة بتقول «محتاجة نت» وهي مش متأكدة** (٢٧ ديسمبر ٢٠٢٦، مينا: «مع أن النت شغال»).
-       *
-       * الرسالة القديمة كانت بتنسب النقص للشبكة، والراجل يقعد يشك في البرنامج كله. الشاشة بتقول
-       * اللي تعرفه بس: البنود مش في إيدها دلوقتي، وجرّب تفتحها تاني — من غير أي كلام عن النت.
-       */
-      toast.error(t("بنود الفاتورة لسه مش متاحة على الجهاز — جرّب تفتحها تاني"));
-    return true;
-  };
+  /**
+   * **الطباعة والمشاركة بيتقفلوا على فاتورة ناقصة البنود — من غير رسالة** (٢٩ ديسمبر ٢٠٢٦، مينا:
+   * «صفر حالات انتظار»). التوست اللي كان بيقول «بنود الفاتورة لسه مش متاحة… جرّب تفتحها تاني» اتشال:
+   * مفيش زرار «جرّب» ومفيش نص انتظار. الحارس نفسه فضل — ورقة فاضية بتمشي للعميل أسوأ من زرار ما
+   * بيعملش حاجة، والبنود بتوصل في الخلفية.
+   */
+  const needLines = () => linesMissing;
   const refund = refundLineOf(invoice as unknown as Parameters<typeof refundLineOf>[0]);
   const purchaseSide = isPurchaseSide(invoice.invoice_type);
   const party = (purchaseSide ? suppliers : customers).find((p) => p.id === invoice.party_id);

@@ -402,13 +402,9 @@ function NewInvoiceGate() {
   // lists no longer suspend, so this covers the items alone.
   return (
     <Suspense
-      fallback={
-        <div className="p-4" role="status">
-          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">
-            {t("بنجهّز الفاتورة…")}
-          </div>
-        </div>
-      }
+      /* **صفر حالات انتظار** (٢٩ ديسمبر ٢٠٢٦): الفالباك كان بيطبع «بنجهّز الفاتورة…» على الشاشة كلها
+         وقت ما البنود لسه بتيجي. بقى `null` — الشاشة بتترسم لما تجهز، ومفيش سطر انتظار. */
+      fallback={null}
     >
       <InvoiceCrashGuard>
         <NewInvoice key={id ?? order ?? "new"} />
