@@ -1,5 +1,6 @@
 import { showsQueueWords } from "@/lib/local-only";
 import { Switch } from "@/components/ui/switch";
+import { rememberLock } from "@/lib/settings-fallback";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { PendingScreen } from "@/components/app/PendingScreen";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -1056,6 +1057,16 @@ function SettingsPageBody() {
         lock_timeout_minutes: lockTimeout,
         pin_for_delete: lockOn ? pinForDelete : false,
       };
+      /**
+       * **«اطلب الرقم السري قبل الحذف» ما كانش بيتحفظ** (٣٠ ديسمبر ٢٠٢٦، قياس على الموقع: تتعلّم،
+       * تحفظ، تعمل ريفريش، ترجع فاضية).
+       *
+       * السبب: `rememberLock` — الذاكرة اللي القفل بيتقرا منها — بتتكتب في مسارات **القراءة** بس
+       * (`data.ts:3946/3983`)، وما كانتش بتتكتب مع الحفظ. والقراءة بتبني `pin_for_delete` من
+       * `lock.pinForDelete ?? devicePatch` — فالذاكرة القديمة (`false`) بتغلب القيمة المحفوظة،
+       * والشاشة ترجع فاضية بعد أي ريلود، والحذف ما بيسألش عن رقم سري أبدًا.
+       */
+      rememberLock({ hash: pinHash, timeout: lockTimeout, pinForDelete: lockOn && pinForDelete });
       // Saved here first: these are the phone's own preferences, and making the answer wait on a
       // request is what turned saving into «تعذر حفظ الإعدادات» with no connection.
       qc.setQueryData<AppSettings>(settingsQuery().queryKey, (old) =>
