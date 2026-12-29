@@ -8,6 +8,8 @@
  * statement; saving an edit sends the invoice's own figures back unchanged.
  */
 
+import { paidOnInvoice } from "./accounting";
+
 /** نقدي or آجل, the way the screen offers it. */
 export type PayKind = "cash" | "credit";
 
@@ -92,7 +94,16 @@ export function paidAmountOnSave(input: {
    * المدفوع اللي بيكتبه بإيده (التست: ٣٠٠ طلعت ٦٬٨٨٧). الترتيب الصح: اللي كتبه بإيده ← التجميد ←
    * قواعد النوع.
    */
-  if (input.freezePaid) return Math.round(Math.max(Number(input.editing?.paid_amount) || 0, 0) * 100) / 100;
+  /**
+   * **التجميد بياخد المدفوع بالقاعدة اللي القارئ بيستخدمها، مش العمود الخام** (٢٩ ديسمبر ٢٠٢٦، مينا:
+   * «بحفظ ويقولي اتحفظت، والرصيد رجع زي ما هو»).
+   *
+   * التجميد كان بيرجّع `Number(editing.paid_amount) || 0` — وده **صفر** على فاتورة نقدي مستوردة مالهاش
+   * `payment_recorded`، مع إن القارئ (`paidOnInvoice`) بيحسبها مدفوعة بالإجمالي. فالتعديل كان بيحوّل
+   * كل فاتورة نقدي مستوردة إلى مديونية كاملة، والرصيد يزيد بمقدار المدفوع بالظبط. دلوقتي التجميد
+   * بيرجّع نفس رقم القارئ: القديم يفضل زي ما هو، والنقدي المستورد يفضل مدفوع.
+   */
+  if (input.freezePaid) return Math.round(Math.max(paidOnInvoice(input.editing ?? {}), 0) * 100) / 100;
   if (input.editing) {
     const stored = storedKindOf(input.editing, input.total);
     const all = Math.max(Number(input.total) || 0, 0);

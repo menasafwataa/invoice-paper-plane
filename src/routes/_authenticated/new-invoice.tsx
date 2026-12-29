@@ -3610,8 +3610,16 @@ function NewInvoice() {
        * (٤٥ ← ٧٢٠، و٦٬٨٨٧ ← ٤٨٠) رغم إن اللوحة بتعرض المدفوع المجمّد. القاعدة القديمة زي ما هي
        * خارج مسار إعادة الإدخال.
        */
+      /**
+       * **النقدي مدفوع بالكامل دايمًا عند الحفظ** (٢٩ ديسمبر ٢٠٢٦، قرار مينا + الوالد): مفيش استثناء
+       * لـ`rebuildFreeze`. الاستثناء كان بيخلّي فاتورة نقدي مستوردة (مدفوعة ٠ في العمود) تتعدّل وتتحفظ
+       * بمدفوع ٠ ⇒ الإجمالي كله على رصيد العميل. الزيادة المسجّلة فوق الإجمالي بتفضل زيادة (فلوس
+       * اتحصّلت فعلًا) — مش بنمسحها.
+       */
       const paidForSave =
-        finalType === "cash_sale" && !rebuildFreeze() ? round2(total) : paidSaveNow;
+        finalType === "cash_sale"
+          ? round2(Math.max(round2(total), round2(Number(editing?.paid_amount) || 0)))
+          : paidSaveNow;
       const payload = {
         /**
          * **`noParty` ما يغيّرش نوع المستند** (٢٥ ديسمبر ٢٠٢٦، P0): كان `noParty ? "cash_sale" : type`،
@@ -3648,7 +3656,12 @@ function NewInvoice() {
          * فالصفر معناه «مادفعش» مش «مش مسجّل». الفواتير القديمة مالهاش الحقل ده، فبتفضل على القاعدة
          * القديمة (النقدي مدفوع بالكامل) — أرصدة قديمة ما تتغيّرش.
          */
-        payment_recorded: true,
+        /**
+         * **التعديل ما يكتبش `payment_recorded: true`** (٢٩ ديسمبر ٢٠٢٦): الكتابة كانت بتحوّل الفاتورة
+         * القديمة اللي مالهاش الحقل (اللي القارئ بيعاملها بقاعدة «النقدي مدفوع بالكامل») إلى فاتورة
+         * «مسجّلة» بمدفوع العمود — يعني صفر. التعديل بيحافظ على اللي كان.
+         */
+        payment_recorded: editing ? (editing.payment_recorded ?? false) : true,
         // The method used to be written into the notes as free text; it lives in paid_parts now.
         notes: notes.trim() || null,
         ref_invoice_id: source?.id ?? null,
