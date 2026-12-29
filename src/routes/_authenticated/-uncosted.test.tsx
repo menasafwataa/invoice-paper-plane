@@ -112,15 +112,17 @@ describe("/uncosted", () => {
     expect(out).toBeUndefined();
   });
 
-  it("بتفتح على حالتها الفاضية على طول — مفيش هيكل مؤقت ولا سطر انتظار", () => {
-    renderPage();
-    // **صفر حالات انتظار** (٢٩ ديسمبر ٢٠٢٦، مينا): الهيكل المؤقت اتشال، فالمحتوى بيترسم من أول لحظة.
-    expect(screen.getByText("مفيش بنود من غير تكلفة في الفترة دي")).toBeTruthy();
+  it("ما بتعرضش أي حالة انتظار — لا هيكل مؤقت ولا سطر ولا زرار", () => {
+    const { container } = renderPage();
+    // **صفر حالات انتظار** (٢٩ ديسمبر ٢٠٢٦، مينا): الهيكل المؤقت اتشال، والشاشة ما بترسمش أي حاجة
+    // بتقول «لسه» — لا من أول لحظة ولا بعد ثانيتين ونص.
+    expect(container.querySelectorAll(".animate-pulse").length).toBe(0);
+    expect(screen.queryByText(/البنود لسه بتنزل على الجهاز/)).toBeNull();
+    expect(screen.queryByText("إعادة المحاولة")).toBeNull();
     act(() => {
       vi.advanceTimersByTime(2500);
     });
-    expect(screen.getByText("مفيش بنود من غير تكلفة في الفترة دي")).toBeTruthy();
-    // وسطر «البنود لسه بتنزل» وزرار «إعادة المحاولة» ما بقوش موجودين خالص.
+    expect(container.querySelectorAll(".animate-pulse").length).toBe(0);
     expect(screen.queryByText(/البنود لسه بتنزل على الجهاز/)).toBeNull();
     expect(screen.queryByText("إعادة المحاولة")).toBeNull();
   });

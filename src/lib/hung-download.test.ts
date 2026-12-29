@@ -65,7 +65,8 @@ describe("the invoices screen does not print the rows it has as the whole book",
       screen.indexOf("{showFilters && ("),
     );
     expect(line).toContain('allInvoices === undefined && onlineNow');
-    expect(line).toContain('{t("{n} فاتورة — صافي البيع {v}"');
+    // النص بقى «{n} — صافي البيع {v}» (العدد لوحده قبل الشرطة)، والتست كان لسه على النص القديم.
+    expect(line).toContain('{t("{n} — صافي البيع {v}"');
   });
 
   it("and it offers a retry there, on the history read itself", () => {

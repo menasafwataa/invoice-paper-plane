@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * شوت ٢:٤٦ ص). التِست ده بيقفل الباب: الشاشة ما بترسمش ولا حاجة، ولا بعد ١٥ ثانية، حتى لو اللودر
  * علّق — والواحد بيخرج من الشريط السفلي مش من زرار على شاشة انتظار.
  */
-const navigate = vi.fn();
+// `navigate` لازم ترجّع وعد: الكود بيعمل `.catch` على نتيجتها (`void router.navigate(...).catch(...)`).
+const navigate = vi.fn(() => Promise.resolve());
 const invalidate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   useRouter: () => ({ invalidate, navigate }),

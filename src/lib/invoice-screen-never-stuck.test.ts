@@ -63,7 +63,8 @@ describe("ترتيب مصادر القراءة: الرخيص الأول", () => 
   it("فاتورة اتحفظت للتوّ ما بتدفعش تمن قراءة الميرور", () => {
     // `deviceInvoice` بترجّع من المفتاح قبل ما تلمس الميرور
     const at = DATA.indexOf("async function deviceInvoice");
-    const body = DATA.slice(at, at + 1200);
+    // نافذة أوسع: تعليقات `deviceInvoice` بقت أطول من ١٢٠٠ حرف، فالبحث كان بيرجّع -1.
+    const body = DATA.slice(at, at + 3000);
     expect(body.indexOf("readOfflineEntry<Invoice>(`invoice:${id}`")).toBeLessThan(body.indexOf("invoiceFromLinesMirror(id)"));
     expect(body).toContain("opts.mirror === false ? undefined : await invoiceFromLinesMirror(id)");
   });
