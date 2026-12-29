@@ -15,7 +15,9 @@ describe("<Money />", () => {
     const box = figure.parentElement as HTMLElement;
     expect(box.className).toContain("whitespace-nowrap");
     expect(box.className).toContain("text-3xl");
-    expect(unit.className).toContain("text-[0.55em]");
+    // الحجم في `.money-unit` في styles.css بـ`max(0.55em, 10px)` — الاختبار كان لسه بيتحقق من
+    // كلاس Tailwind قديم (text-[0.55em]) وبيقفل أحمر بعد ما الحجم انتقل للـCSS.
+    expect(unit.className).toContain("money-unit");
     expect(unit.className).toContain("opacity-75");
   });
 

@@ -37,7 +37,14 @@ import { adjustStoredBalance } from "@/lib/stored-balance";
 import { invoiceRemaining } from "./invoices";
 import { round2 } from "@/lib/format";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
-import { deleteImpact, overReturnLine } from "@/lib/invoice-delete-text";
+import {
+  deleteImpact,
+  orphanNote,
+  overReturnLine,
+  refundVoucherOf,
+  refundVoucherSummary,
+  type RefundVoucher,
+} from "@/lib/invoice-delete-text";
 import { Money, moneyTone } from "@/components/app/Money";
 import { buildPdfFile, invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { shareFileToPhone } from "@/lib/share-file";
@@ -780,8 +787,36 @@ function InvoiceDetail() {
     : undefined;
 
   const hasReturns = returns.length > 0 || queuedReturns.length > 0;
+  /**
+   * **سندات الصرف بتاعة المرتجعات الكاش** (٣٠ ديسمبر ٢٠٢٦، قرار مينا): بتفضل في التحصيلات بعد حذف
+   * المرتجع («مفيش خروج فلوس يتمسح بصمت»)، فبنقولها في الحوار بالرقم والتاريخ، وبنعلّمها إن مستندها
+   * اتمسح. البحث بملاحظة السند — لأن السند مش مربوط بالفاتورة أصلًا (`invoice_id` فاضي).
+   */
+  const refundVouchers = useMemo<RefundVoucher[]>(() => {
+    const out: RefundVoucher[] = [];
+    for (const doc of [invoice, ...returns]) {
+      const v = refundVoucherOf(doc, payments);
+      if (v) out.push(v);
+    }
+    return out;
+  }, [invoice, returns, payments]);
   const canReturn = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale" || invoice.invoice_type === "purchase";
   const kindOf = (ty: Invoice["invoice_type"]) => (ty === "cash_sale" || ty === "credit_sale" ? "sale" : ty);
+
+  /**
+   * تعليم سند الصرف إن مستنده اتمسح — بعد الحذف بس، ولو فشل ما بيمنعش الحذف (السند نفسه سليم).
+   */
+  const markOrphanVouchers = async (list: RefundVoucher[]) => {
+    for (const v of list) {
+      const row = payments.find((x) => x.id === v.id);
+      if (!row) continue;
+      try {
+        await writeOrQueue({ op: "payment_update", args: { id: row.id, patch: { notes: orphanNote(row.notes) } } });
+      } catch {
+        // السند بيفضل زي ما هو؛ العلامة تحسين عرض، مش شرط لحذف المستند.
+      }
+    }
+  };
 
   const doDelete = async () => {
     /**
@@ -831,6 +866,7 @@ function InvoiceDetail() {
         const deviceUid = storedUserId();
         if (deviceUid) void forgetInvoiceInMirror(deviceUid, invoice.id).catch(() => undefined);
         refreshAfterInvoiceChange(qc);
+        await markOrphanVouchers(refundVouchers);
         toast.success(t("اتحذفت من الجهاز"));
         navigate({ to: "/invoices", replace: true });
         return;
@@ -883,6 +919,7 @@ function InvoiceDetail() {
       forgetInvoice(qc, invoice.id);
       void supabase.auth.getSession().then(({ data }) => (data.session ? forgetInvoiceInMirror(data.session.user.id, invoice.id) : undefined)).catch(() => undefined);
       refreshAfterInvoiceChange(qc);
+      await markOrphanVouchers(refundVouchers);
       toast.success(
         outcome === "queued"
           ? isLocalOnly()
@@ -917,10 +954,11 @@ function InvoiceDetail() {
     returnsCount: returns.length + queuedReturns.length,
     returnsTotal: returns.reduce((sum, r) => sum + (Number(r.total) || 0), 0),
     paidTotal,
+    refundVoucher: refundVoucherSummary(refundVouchers),
     money: (n) => moneyWithCurrency(n, settings),
   });
   const overReturnExcess = Number(invoice.total) ? impact.overReturn ? returns.reduce((sum, r) => sum + (Number(r.total) || 0), 0) - (Number(invoice.total) || 0) : 0 : 0;
-  const deleteText = `${t("الفاتورة هتتحذف خالص وكمياتها هترجع للمخزون")}.${impact.returnsLine}${impact.paidLine}${
+  const deleteText = `${t("الفاتورة هتتحذف خالص وكمياتها هترجع للمخزون")}.${impact.returnsLine}${impact.paidLine}${impact.refundLine}${
     impact.overReturn ? ` ${overReturnLine(overReturnExcess, (n) => moneyWithCurrency(n, settings))}` : ""
   } ${t("هل أنت متأكد؟")}`;
 

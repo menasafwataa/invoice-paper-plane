@@ -112,7 +112,7 @@ function Pricing() {
           return (
             <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
               <div className="min-w-0 flex-1">
-                <p className="truncate font-bold">{p.name}</p>
+                <p className="line-clamp-2 font-bold break-words">{p.name}</p>
                 <p className="text-xs text-muted-foreground">{t("الشراء:")} <Money value={p.cost_price} settings={settings} />  {t("• الوحدة:")} {p.unit}</p>
                 {mode === "party" && party && (
                   invoicesMissing && !isLocalOnly() ? (

@@ -1,4 +1,71 @@
 import { t } from "./i18n";
+import { formatDate } from "./format";
+
+/**
+ * **سند الصرف اللي بيتكتب مع المرتجع الكاش** (٣٠ ديسمبر ٢٠٢٦، قرار مينا).
+ *
+ * `save_invoice_once` بيكتب مع المرتجع الكاش صف في `payments` بمبلغ سالب وملاحظة
+ * «إرجاع كاش مرتجع <رقم المرتجع>»، **ومش بيربطه بالفاتورة** (`invoice_id` فاضي). فحذف المرتجع
+ * مش بيمسحه (لا على السيرفر ولا على الجهاز)، والكاش اللي خرج فعلًا بيفضل في التحصيلات.
+ *
+ * القرار: **السند يفضل** — «مفيش خروج فلوس يتمسح بصمت»، لأن مسحه بيخلي الخزنة تظهر فلوس مش
+ * موجودة. اللي بيتعمل حاجتين: الحوار يقول الرقم والتاريخ قبل الحذف، والسند يتعلّم إن مستنده
+ * اتمسح عشان يبان إنه يتيم في التحصيلات.
+ */
+export const ORPHAN_VOUCHER_MARK = "مستنده اتمسح";
+
+export type RefundVoucher = { id: string; amount: number; date: string | null; count?: number };
+
+/** سندات الصرف بتاعة المستند ومرتجعاته مجمّعة في سطر واحد (مبلغ واحد وتاريخ واحد، وعدد لو أكتر من واحد). */
+export function refundVoucherSummary(list: readonly RefundVoucher[]): RefundVoucher | null {
+  if (!list.length) return null;
+  const amount = Math.round(list.reduce((sum, v) => sum + (Number(v.amount) || 0), 0) * 100) / 100;
+  const first = list[0];
+  if (!first) return null;
+  return { id: first.id, amount, date: first.date, count: list.length };
+}
+
+/** بندوّر على سند الصرف بتاع المرتجع بملاحظته (فيها رقم المرتجع)، مش بربط مش موجود. */
+export function refundVoucherOf(
+  invoice: { number?: string | null; invoice_type?: string | null },
+  payments: readonly { id: string; amount?: number | string | null; notes?: string | null; created_at?: string | null }[],
+): RefundVoucher | null {
+  if (invoice.invoice_type !== "sale_return" && invoice.invoice_type !== "purchase_return") return null;
+  const number = (invoice.number ?? "").trim();
+  if (!number) return null;
+  for (const p of payments) {
+    const notes = p.notes ?? "";
+    if (!notes.includes("إرجاع كاش مرتجع")) continue;
+    if (!notes.includes(number)) continue;
+    return { id: p.id, amount: Math.abs(Number(p.amount) || 0), date: p.created_at ?? null };
+  }
+  return null;
+}
+
+/** الملاحظة بعد ما نعلّمها؛ العلامة بتتكتب مرة واحدة مهما اتنادت. */
+export function orphanNote(notes: string | null | undefined): string {
+  const base = (notes ?? "").trim();
+  if (base.includes(ORPHAN_VOUCHER_MARK)) return base;
+  return base ? `${base} — ${ORPHAN_VOUCHER_MARK}` : ORPHAN_VOUCHER_MARK;
+}
+
+/** السطر اللي بيتقال في الحوار عن سند الصرف اللي هيفضل. */
+export function refundVoucherLine(
+  voucher: RefundVoucher | null | undefined,
+  money: (n: number) => string,
+): string {
+  if (!voucher || voucher.amount <= 0) return "";
+  const day = voucher.date ? formatDate(voucher.date) : "";
+  const many = (voucher.count ?? 1) > 1;
+  if (many) {
+    return day
+      ? ` ${t("فيه {n} سند صرف بإجمالي {v} (أقدمهم {d}) هيفضلوا في التحصيلات — امسحهم بنفسك لو مش عايزهم.", { n: String(voucher.count), v: money(voucher.amount), d: day })}`
+      : ` ${t("فيه {n} سند صرف بإجمالي {v} هيفضلوا في التحصيلات — امسحهم بنفسك لو مش عايزهم.", { n: String(voucher.count), v: money(voucher.amount) })}`;
+  }
+  return day
+    ? ` ${t("فيه سند صرف {v} بتاريخ {d} هيفضل في التحصيلات — امسحه بنفسك لو مش عايزه.", { v: money(voucher.amount), d: day })}`
+    : ` ${t("فيه سند صرف {v} هيفضل في التحصيلات — امسحه بنفسك لو مش عايزه.", { v: money(voucher.amount) })}`;
+}
 
 /**
  * **كلام حوار حذف الفاتورة: يقول اللي هيحصل بالفلوس** (٢٩ ديسمبر ٢٠٢٦).
@@ -15,14 +82,17 @@ export function deleteImpact({
   returnsCount,
   returnsTotal,
   paidTotal,
+  refundVoucher,
   money,
 }: {
   total: number;
   returnsCount: number;
   returnsTotal: number;
   paidTotal: number;
+  /** سند الصرف بتاع مرتجع كاش اللي بيتشال مع الفاتورة — بيتقال بالرقم والتاريخ. */
+  refundVoucher?: RefundVoucher | null;
   money: (n: number) => string;
-}): { returnsLine: string; paidLine: string; overReturn: boolean } {
+}): { returnsLine: string; paidLine: string; refundLine: string; overReturn: boolean } {
   const returnsLine =
     returnsCount > 0
       ? ` ${t("عليها {n} مرتجع بإجمالي {v} — هيتحذفوا معاها، وكمياتهم هترجع للمخزون.", {
@@ -38,7 +108,9 @@ export function deleteImpact({
       : ` ${t("أي سند دفع أو قبض مسجل عليها هيفضل زي ما هو")} — ${t("امسحه من التحصيلات لو كان بالغلط")}.`;
   // مرتجع أكبر من الفاتورة: الفرق بيفضل على حساب الطرف، فالحوار بيقولها صريحة قبل التأكيد.
   const overReturn = returnsCount > 0 && returnsTotal > total + 0.004;
-  return { returnsLine, paidLine, overReturn };
+  // **سند الصرف بتاع المرتجع الكاش** بيتقال لوحده: مش مربوط بالفاتورة، فسطر السندات فوق ما بيشوفهوش.
+  const refundLine = refundVoucherLine(refundVoucher, money);
+  return { returnsLine, paidLine, refundLine, overReturn };
 }
 
 /** سطر «صافي البيع» بعد الحذف — ما ينفعش يبقى سالب من غير ما يتقال. */
