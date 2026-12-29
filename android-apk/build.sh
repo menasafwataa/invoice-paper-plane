@@ -188,6 +188,7 @@ fi
 # CI ولا مرة، فبوابة عليها بتمنع كل بناء لأسباب مالهاش علاقة بالفلوس. القايمة دي هي اللي بتحمي
 # الأرصدة والسندات والنسخة على الجهاز — دي اللي لازم تعدّي قبل أي APK.
 MONEY_TESTS=(
+  src/lib/invoice-local-save-survives.test.ts
   src/lib/mirror-does-not-erase.test.ts
   src/lib/offline-cache.test.ts
   src/lib/offline-cache-speed.test.ts
