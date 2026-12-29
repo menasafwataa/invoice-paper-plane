@@ -851,9 +851,14 @@ async function countRows(table: "invoices" | "payments", onlyMine: string | null
     let q = supabase.from(table).select("id", { count: "exact", head: true });
     // مندوب: العدّاد بيعدّ اللي له هو بس، وإلا التنزيل ما يخلصش أبدًا (بيعدّ شغل الشركة كلها).
     if (onlyMine) q = q.eq("created_by", onlyMine);
-    const { count, error } = await q;
-    if (error) return null;
-    return count ?? null;
+    /**
+     * **العدّاد ليه مهلة** (٢٩ ديسمبر ٢٠٢٦): النداء ده كان بلا سقف، وعدّاد معلّق على لينك ميت
+     * بيسيب التنزيل مستني للأبد. المهلة ٨ ثواني، وبعدها `null` — و`null` عند القارئ معناها «مش
+     * عارف»، مش «صفر».
+     */
+    const res = await withDeadline(q as unknown as Promise<{ count: number | null; error: unknown }>, 8000).catch(() => null);
+    if (!res || res.error) return null;
+    return res.count ?? null;
   } catch {
     return null;
   }
@@ -1701,9 +1706,15 @@ export const dataEpochQuery = () =>
         return known;
       };
       if (isOfflineNow()) return local();
-      const { data, error } = await supabase.rpc("data_epoch" as never);
+      /**
+       * **بصمة البيانات ليها مهلة** (٢٩ ديسمبر ٢٠٢٦): كانت بلا سقف، فنداء معلّق بيخلّي كل قراءة
+       * مربوطة بالبصمة تستنى. المهلة ٨ ثواني، وبعدها البصمة المعروفة على الجهاز.
+       */
+      const epochCall = await withDeadline(supabase.rpc("data_epoch" as never), 8000).catch(() => null);
+      if (!epochCall) return local();
+      const { data, error } = epochCall as { data: unknown; error: { message?: string } | null };
       if (error) {
-        if (missingFunction(error)) return null;
+        if (missingFunction(error as never)) return null;
         // شبكة وقعت أو السيرفر ما ردّش: البصمة المعروفة على الجهاز أحسن من شاشة واقفة.
         if (isNetworkFailure(error)) return local();
         throw error;
