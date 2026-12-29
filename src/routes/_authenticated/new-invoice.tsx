@@ -2752,10 +2752,20 @@ function NewInvoice() {
     if (editing) return editing.number ?? null;
     const uid = storedUserId();
     const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
-    if (!uid || !me) return null;
+    /**
+     * **مفيش فاتورة بلا رقم لأن صف الفريق مش محمّل** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس: ٢٢ فاتورة في
+     * أسبوع بلا رقم).
+     *
+     * الشرط كان `if (!uid || !me) return null;` — و`me` بييجي من قراءة الفريق، والوضع المحلي مالوش
+     * سيرفر يجيب منه الفريق، فالصف ما بيوصلش أبدًا ⇒ الورقة تطلع «مسودة» والمستند يتسجل بلا رقم.
+     * `takeInvoiceNumber` أصلًا بتدّي رقم محلي (`L-CS-00001`) لما مفيش بلوك، فمش محتاجة `me` —
+     * محتاجة `rep_code` بس لو موجود.
+     */
+    if (!uid) return null;
+    const repCode = me?.rep_code ?? null;
     const wanted = (noParty ? "cash_sale" : type) as InvoiceType;
     if (!numberRef.current || numberRef.current.key !== saveKey.current || numberRef.current.type !== wanted) {
-      const taken = takeInvoiceNumber(uid, wanted, me.rep_code);
+      const taken = takeInvoiceNumber(uid, wanted, repCode);
       numberRef.current = taken ? { key: saveKey.current, number: taken, type: wanted } : null;
     }
     return numberRef.current?.number ?? null;
