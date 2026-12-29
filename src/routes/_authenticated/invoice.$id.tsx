@@ -302,8 +302,20 @@ function InvoiceDetail() {
    * حامل نسخة محفوظة للفاتورة، وساعتها الشاشة كانت بترسم نسخة السيرفر القديمة وهي فوقها بتقول «نسخة
    * محلية — التعديل لسه ما اتبعتش»: تناقض في نفس الشاشة (مينا، ١٦ ديسمبر ٢٠٢٦).
    */
+  /**
+   * **الفاتورة بتفتح من صف القايمة لو المستند مش على الجهاز** (٢٩ ديسمبر ٢٠٢٦، مينا: «أغلب الفواتير
+   * بتقول مش موجودة على الجهاز»).
+   *
+   * ترميم ٤٢١ نضّف المستندات الكاملة من الجهاز، والقايمة فضلت حاملة الرؤوس. الشاشة كانت بتدوّر على
+   * المستند بس، فما تلاقيهوش ⇒ «الفاتورة مش موجودة على الجهاز» على فاتورة القايمة نفسها شايفاها.
+   * صف القايمة بيكفي لرأس الفاتورة، والبنود بتيجي من `invoiceLinesOnDevice` (المستند ← قايمة
+   * `invoice_items`). قراءة من الكاش بس — مفيش قراءة تاريخ جديد، ومفيش أي كتابة على جهاز حد.
+   */
+  const cachedList = useQuery({ ...invoicesQuery(), enabled: false });
+  const listRow = (cachedList.data ?? []).find((row) => String(row.id) === String(id)) as Invoice | undefined;
   const invoice: Invoice | undefined =
     (localInvoice ?? (invoiceRead.data && queuedEdit ? asEditedInvoice(invoiceRead.data, queuedEdit) : invoiceRead.data)) ??
+    listRow ??
     undefined;
   // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
   const { data: serverProducts = [] } = useQuery({ ...productsQuery(), enabled: !device });
@@ -620,7 +632,7 @@ function InvoiceDetail() {
    * بيعرضها في نفس اللحظة أصلًا لو الفاتورة اتفتحت قبل كده أو اتسجلت للتوّ). مفيش سطر انتظار، ومفيش
    * زرار إعادة محاولة — القراءة بتكمّل لوحدها، والترميم بيشتغل في الخلفية.
    */
-  if (invoiceRead.isPending && !readTimedOut && !gaveUp) {
+  if (!invoice && invoiceRead.isPending && !readTimedOut && !gaveUp) {
     return (
       <div>
         <PageHeader back backTo="/invoices" title={t("فاتورة")} />
