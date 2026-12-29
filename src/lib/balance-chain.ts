@@ -9,6 +9,7 @@ import { round2 } from "./format";
 import { numberTail } from "./invoice-order";
 import { balanceBlockOf } from "./invoice-balance-block";
 import type { Invoice, InvoiceBalanceBlock, PartyType, Payment, PaymentDirection } from "./types";
+import { allocatePaidToInvoices } from "./paid-allocation";
 
 /**
  * **سلسلة الحساب السابق** (٢٨ ديسمبر ٢٠٢٦).
@@ -249,6 +250,12 @@ export function blocksForParty(input: {
     return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   });
 
+  /**
+   * **نصيب السندات غير المربوطة** (٢٩ ديسمبر ٢٠٢٦): الكشف كان بيخصم السند المربوط بس، و٣٬٩٢٣ سند
+   * من ٣٬٩٢٤ مش مربوطين — فسطر «الباقي من الفاتورة» في الكشف كان يقول الإجمالي كله. التوزيع وقت
+   * العرض بس، وبيدخل «الباقي» مش أثر الفاتورة (الأثر بيفضل زي ما هو عشان الرصيد ما يتغيّرش).
+   */
+  const fifoPaid = allocatePaidToInvoices(invoices, payments);
   const out = new Map<string, InvoiceBalanceBlock>();
   let running = round2(Number(input.opening) || 0);
   for (let i = 0; i < moves.length; i += 1) {
@@ -267,7 +274,7 @@ export function blocksForParty(input: {
       {
         previous: running,
         effect,
-        remaining: isReturn(inv) ? 0 : Math.max(round2(remainingOf(inv) - linked), 0),
+        remaining: isReturn(inv) ? 0 : Math.max(round2(remainingOf(inv) - round2(linked + (fifoPaid.get(id) ?? 0))), 0),
         // الرصيد بعد الفاتورة **عند لحظتها**: أثرها هي بس. أي سند بعدها سطر بعدها في الكشف،
         // وما بيغيّرش الرقم اللي اطبع على الورقة (قرار مينا ٢٨ ديسمبر).
         current: round2(running + effect),

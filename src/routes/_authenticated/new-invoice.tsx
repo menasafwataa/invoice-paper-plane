@@ -5038,13 +5038,26 @@ function NewInvoice() {
   const saveAction = saveActionFor({ editing: !!editing, isReturn: isReturnType, isQuote });
   /** An edited invoice can still take money: a named party and something left to collect. */
   // فاتورة ١٠٠٠ عليها سند مربوط ٤٠٠: الباقي ٦٠٠، مش ١٠٠٠ (عيب ١٢، ١٨ ديسمبر ٢٠٢٦).
-  const collectible = collectibleOnEdit(editing ?? null, editing?.id ? linkedPaidToInvoice(editing.id, payments) : 0);
+  /**
+   * **السند المربوط بالفاتورة بيتخصم من «الباقي» في حوار «دفع» كمان** (٢٩ ديسمبر ٢٠٢٦).
+   *
+   * حوار «دفع» في شاشة التعديل كان بيعرض `remainingOf(total, paid)` لوحده — ففاتورة ١٠٠٠ عليها سند
+   * قبض مربوط ٤٠٠: قايمة الفواتير وشاشة الفاتورة بيقولوا **٦٠٠** (`invoiceRemaining` −
+   * `linkedPaidToInvoice`، وقاعدة عيب ١٢ في ١٨ ديسمبر)، والحوار بيقول **١٠٠٠** — واللي بيقرا الرقم
+   * ده بيحصّل ٤٠٠ زيادة. رقم واحد في مكان واحد: نفس الخصم اللي «دفع» بيتفتح على أساسه.
+   */
+  const linkedPaidOnEditing = editing?.id
+    ? linkedPaidToInvoice(editing.id, payments, isPurchase ? "supplier" : "customer")
+    : 0;
+  const collectible = collectibleOnEdit(editing ?? null, linkedPaidOnEditing);
   // What is still owed, from the figure this save will write — not from the form's cash-mode total.
   // A نقدي invoice keeps the money it was paid (the edit never rewrites «المدفوع»), so adding an
   // item leaves a remainder: reading it off `paidNow` showed «الباقي ٠» on a screen that was about
   // to save ١٠٥ and print it (Mena, 14 December 2026).
   // نفس دالة المكتبة: صيغة تانية لـ«المتبقي» في الشاشة كانت بتعمل فرق بعدين.
-  const remainingNow = isReturnType ? 0 : remainingOf({ total, paid_amount: paidToSave });
+  const remainingNow = isReturnType
+    ? 0
+    : Math.max(round2(remainingOf({ total, paid_amount: paidToSave }) - linkedPaidOnEditing), 0);
 
   // Without the returns already made, the screen cannot say what is left to return - better to say
   // it is not loaded than to let him hand back more than he took.
