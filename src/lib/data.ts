@@ -856,7 +856,9 @@ async function countRows(table: "invoices" | "payments", onlyMine: string | null
      * بيسيب التنزيل مستني للأبد. المهلة ٨ ثواني، وبعدها `null` — و`null` عند القارئ معناها «مش
      * عارف»، مش «صفر».
      */
-    const res = await withDeadline(q as unknown as Promise<{ count: number | null; error: unknown }>, 8000).catch(() => null);
+    // `q` باني استعلام (thenable) مش Promise — بنغلّفه في وعد حقيقي قبل المهلة.
+    const ask = (async () => (await q) as { count: number | null; error: unknown })();
+    const res = await withDeadline(ask, 8000).catch(() => null);
     if (!res || res.error) return null;
     return res.count ?? null;
   } catch {

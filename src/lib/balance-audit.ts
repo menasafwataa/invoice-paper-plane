@@ -420,6 +420,9 @@ export function auditBooks({ products, invoices, log = [], notes = [] }: AuditIn
     "zero-line": { lines: true },
     // رأس الفاتورة كفاية — مابيحتاجش بنود ولا أصناف، فبيتعمل حتى لو الباقي ما قدرش.
     "cash-with-remaining": {},
+    "paid-recorded-zero": {},
+    // رقم الفاتورة من الرأس برضه.
+    "invoice-no-number": {},
   };
   const skippedKinds = (Object.keys(NEEDS) as AuditKind[]).filter((kind) => !can(kind, NEEDS[kind]));
 
