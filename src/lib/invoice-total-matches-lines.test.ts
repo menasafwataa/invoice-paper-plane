@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { stripComments } from "@/test/strip-comments";
+
+/**
+ * **حارس تطابق الإجمالي مع البنود وقت الحفظ** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس).
+ *
+ * CR-10625: `subtotal = total = ٥٬٣٣٤٫٠٠`، خصم ٠، `extra_total` ٠، ومجموع الـ١١ سطر ٤٬٩٠٥٫٠٠ —
+ * فرق ٤٢٩ (٣ × ١٤٣، سعر الموزريلا في نفس الطلبية). يعني سطر اتشال أو اتعدّل والإجمالي ما اتعادش
+ * حسابه، والفاتورة اتحفظت بالفرق.
+ */
+const SRC = stripComments(readFileSync(resolve(process.cwd(), "src/routes/_authenticated/new-invoice.tsx"), "utf8"));
+
+describe("الإجمالي = مجموع البنود قبل الحفظ", () => {
+  it("الحارس موجود ومقارنته على مجموع إجماليات السطور", () => {
+    expect(SRC).toContain("const savedLinesSum = round2(savedItems.reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));");
+    expect(SRC).toContain("if (Math.abs(savedLinesSum - round2(subtotal)) > 0.05) {");
+  });
+
+  it("وبيرفض الحفظ برسالة فيها الرقمين، مش بيكتب", () => {
+    expect(SRC).toContain('t("مجموع البنود {a} مش مطابق لإجمالي الفاتورة {b} — راجع البنود قبل الحفظ"');
+    const at = SRC.indexOf("if (Math.abs(savedLinesSum - round2(subtotal)) > 0.05) {");
+    const body = SRC.slice(at, at + 600);
+    expect(body).toContain("setSaving(false);");
+    expect(body).toContain("return;");
+    expect(body).toContain('orderTrace("save:total-mismatch"');
+  });
+});

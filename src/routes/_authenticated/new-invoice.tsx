@@ -3582,6 +3582,26 @@ function NewInvoice() {
           return;
         }
       }
+      /**
+       * **حارس تطابق الإجمالي مع البنود وقت الحفظ** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس: CR-10625
+       * `subtotal = total = ٥٬٣٣٤٫٠٠` ومجموع الـ١١ سطر ٤٬٩٠٥٫٠٠ — فرق ٤٢٩ = ٣ × ١٤٣، يعني سطر اتشال
+       * أو اتعدّل والإجمالي ما اتعادش حسابه).
+       *
+       * الحارس هنا **قبل أي كتابة**: مجموع إجماليات السطور لازم يساوي الإجمالي الفرعي اللي الحفظ
+       * شايله. أي فرق أكبر من ٥ قروش = رفض برسالة فيها الرقمين، مش حفظ صامت برقم مش متطابق.
+       */
+      const savedLinesSum = round2(savedItems.reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));
+      if (Math.abs(savedLinesSum - round2(subtotal)) > 0.05) {
+        orderTrace("save:total-mismatch", { lines: savedLinesSum, subtotal: round2(subtotal), total });
+        toast.error(
+          t("مجموع البنود {a} مش مطابق لإجمالي الفاتورة {b} — راجع البنود قبل الحفظ", {
+            a: String(savedLinesSum),
+            b: String(round2(subtotal)),
+          }),
+        );
+        setSaving(false);
+        return;
+      }
 
       /**
        * **دالة واحدة لتطبيق حركة المخزون بعد الحفظ المحلي** (٢٨ ديسمبر ٢٠٢٦، بوابة: فيه **فرعين**
