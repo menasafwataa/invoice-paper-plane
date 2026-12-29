@@ -331,6 +331,30 @@ function ProductsPageBody() {
         }
       }
       const outcome = await writeOrQueue({ op: "product", args: { id: editing?.id ?? null, payload: writePayload, qtyBefore: editing ? Number(editing.qty) : null } });
+      /**
+       * **تعديل الكمية بإيد المستخدم بيسيب سطر في السجل** (٢٩ ديسمبر ٢٠٢٦): `qtyBefore` كان بيتبعت
+       * «للسجل» ومفيش حاجة بتقراه، و`kind: "manual"` في `types.ts` وشارته في شاشة الحركة
+       * (`product-movement.tsx:195`) ما بيوصلهم سطر أبدًا. فالصنف اللي كميته اتعدّلت من الكارت رصيده
+       * بيتغيّر من غير سطر يشرحه، وشاشة الحركة تقول «ناقصه حركة في السجل» على تغيير هو عمله بنفسه.
+       */
+      const qtyBeforeEdit = editing ? Number(editing.qty) : null;
+      const qtyAfterEdit = parseNumber(form.qty);
+      if (editing && Number.isFinite(qtyBeforeEdit) && Math.abs((qtyBeforeEdit as number) - qtyAfterEdit) > 0.0005) {
+        void writeOrQueue({
+          op: "stock_movement",
+          clientId: `log-manual-${editing.id}-${Date.now()}`,
+          args: {
+            product_id: editing.id,
+            warehouse_id: null,
+            qty_before: qtyBeforeEdit as number,
+            qty_after: qtyAfterEdit,
+            delta: Math.round((qtyAfterEdit - (qtyBeforeEdit as number)) * 1000) / 1000,
+            kind: "manual",
+            note: null,
+            reference: null,
+          },
+        }).catch(() => undefined);
+      }
       if (outcome === "queued") {
         setOpen(false);
         toast.success(t("اتحفظ على الجهاز وبيتبعت لوحده"));
@@ -601,7 +625,10 @@ function ProductsPageBody() {
       ...shown.map((p) => {
         const qty = qtyForExport(p);
         return showCost
-          ? [p.name, p.code ?? "", p.unit, Number(p.cost_price), Number(p.sale_price), qty, Number(p.min_qty), round2(qty * Number(p.cost_price))]
+          ? // **سعر الشراء من نفس مصدر الشاشة** (٢٩ ديسمبر ٢٠٢٦): كان بيصدّر `cost_price` الخام، والقايمة
+            // بترتّب «القيمة الأكثر» بـ`shownPurchaseCost` والكارت بيعرضه. فصنف سعره من آخر فاتورة شراء
+            // بيطلع في الإكسل ٠ وقيمته ٠، وترتيبه في الشاشة بقيمة تانية — ملف بيتسلّم للمحاسب برقم ناقص.
+            [p.name, p.code ?? "", p.unit, shownPurchaseCost(p, invoiceCosts.data).value, Number(p.sale_price), qty, Number(p.min_qty), round2(qty * shownPurchaseCost(p, invoiceCosts.data).value)]
           : [p.name, p.code ?? "", p.unit, Number(p.sale_price), qty, Number(p.min_qty)];
       }),
     ]);
@@ -1043,7 +1070,7 @@ function ProductsPageBody() {
               v0: stockedDelete?.name ?? "",
               qty: formatQty(Number(stockedDelete?.qty ?? 0)),
               unit: stockedDelete?.unit ?? "",
-              value: moneyWithCurrency(round2(Number(stockedDelete?.qty ?? 0) * (Number(stockedDelete?.cost_price) || 0)), settings),
+              value: moneyWithCurrency(round2(Number(stockedDelete?.qty ?? 0) * (stockedDelete ? shownPurchaseCost(stockedDelete, invoiceCosts.data).value : 0)), settings),
             })}
           </p>
           <DialogFooter className="gap-2">

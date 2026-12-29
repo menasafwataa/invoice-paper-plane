@@ -31,7 +31,12 @@ export function isUntouchedPrice(price: number, ownDefault: number): boolean {
  */
 export function repriceUntouchedLines<T extends Row>(
   items: T[],
-  next: (productId: string) => number | null | undefined,
+  /**
+   * **السطر نفسه بيتبعت مع الصنف** (٢٩ ديسمبر ٢٠٢٦): السعر اللي بترجّعه `next` سعر **وحدة أساس**،
+   * والسطر ممكن يكون مكتوب بالكرتونة (معامل ١٢). من غير السطر، سطر كرتونة سعره صفر (مسودة طلب، أو
+   * صنف لسه مالوش سعر) كان بياخد سعر القطعة لما القايمة/العميل يوصلوا — ١٢ ضعف أقل.
+   */
+  next: (productId: string, item: T) => number | null | undefined,
   ownDefault: (productId: string) => number,
   chosen?: (item: T) => boolean,
   /**
@@ -50,7 +55,7 @@ export function repriceUntouchedLines<T extends Row>(
       isUntouchedPrice(Number(it.price) || 0, ownDefault(it.product_id)) ||
       (auto !== undefined && auto !== null && Math.abs((Number(it.price) || 0) - (Number(auto) || 0)) < 0.005);
     if (!untouched) return it;
-    const price = round2(Number(next(it.product_id)) || 0);
+    const price = round2(Number(next(it.product_id, it)) || 0);
     if (!(price > 0) || price === (Number(it.price) || 0)) return it;
     changed = true;
     return {

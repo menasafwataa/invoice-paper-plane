@@ -33,7 +33,7 @@ import { toast } from "sonner";
 import { BranchChoiceChips, BranchLine } from "@/components/app/BranchScope";
 import { useBranchView } from "@/lib/branch-view";
 import { inventoryValue, useInventoryRows } from "@/lib/inventory-source";
-import { useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
+import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { narrowed, viewForChoice, type BranchChoice } from "@/lib/branch-scope";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
@@ -570,16 +570,31 @@ function InventoryBody() {
   const saleValue = totals.sale;
   // An item with quantity and no purchase price adds nothing to that total, so the figure would read
   // as "this stock is worth less" when the truth is "nobody priced it". It is named instead.
-  const uncostedStock = useMemo(() => shownProducts.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0)), [shownProducts]);
+  /**
+   * **«قيمته مش محسوبة» بس لو مفيش سعر في أي مصدر** (٢٩ ديسمبر ٢٠٢٦): العدّاد كان بيقرا `cost_price`
+   * الخام، والإجمالي فوقه بيقرا `shownPurchaseCost` (آخر فاتورة شراء بديل). فالصنف اللي سعره على
+   * الكارت صفر وليه فاتورة شراء قيمته **محسوبة** في الإجمالي، وفي نفس الوقت الشاشة تقول عنه «قيمته
+   * مش محسوبة» — رقم وحكاية متناقضين على نفس الشاشة، والورق يطبع 0.00 لصنف سعره معروف.
+   */
+  const uncostedStock = useMemo(
+    () => shownProducts.filter((p) => Number(p.qty) > 0 && !(shownPurchaseCost(p, invoiceCosts.data).value > 0)),
+    [shownProducts, invoiceCosts.data],
+  );
 
   // **الطباعة بتطبع اللي على الشاشة**: كانت بتطبع `shownProducts` كلها، فورقة «محتاج إعادة طلب»
   // تطلع فيها كل الأصناف (سكر وشاي، إجمالي ٧٠٠) والقايمة تحتها صنف واحد (١٠٠) — نفس الفلتر،
   // رقمين (١٨ ديسمبر ٢٠٢٦). `filtered` هي القايمة اللي بعد البحث والترتيب والفلتر.
-  const reportRows = () => filtered.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: Number(p.cost_price) }));
+  // **الورق بيطبع نفس سعر الشاشة** (٢٩ ديسمبر ٢٠٢٦): كان بيطبع `cost_price` الخام، فصنف سعره من آخر
+  // فاتورة شراء يطلع في الورقة 0.00 وإجمالي الورقة يحسبه — واللي بياخد الورقة يشوف رقمين.
+  const reportRows = () =>
+    filtered.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: shownPurchaseCost(p, invoiceCosts.data).value }));
   // **الورق بياخد تحذيرات الشاشة**: الشاشة بتقول «{n} صنف بكمية من غير سعر شراء — قيمتهم مش محسوبة»،
   // والورق/PDF/الواتساب كانوا بيطبعوا «قيمة المخزون ٤٠٬٠٠٠» وسطورهم «0.00» بلا حرف بيقول كده.
   // ورقة مخزون بتتبعت للمحاسب برقم ناقص = غلطة بيتحاسب عليها.
-  const uncostedShown = useMemo(() => filtered.filter((p) => Number(p.qty) > 0 && !(Number(p.cost_price) > 0)), [filtered]);
+  const uncostedShown = useMemo(
+    () => filtered.filter((p) => Number(p.qty) > 0 && !(shownPurchaseCost(p, invoiceCosts.data).value > 0)),
+    [filtered, invoiceCosts.data],
+  );
   /**
    * **الورق بياخد الرقمين** (٢٦ ديسمبر ٢٠٢٦، بند ٤٠): مينا طلب كل صنف بسعرين، وفوقهم إجمالي
    * التكلفة وإجمالي البيع. الشاشة كان فيها الرقمين، والورق/PDF/الواتساب بيطبعوا التكلفة بس —
@@ -730,7 +745,9 @@ function InventoryBody() {
               baseUnit: p.unit,
               secondName: p.unit2_name,
               factor: p.unit2_factor,
-              costPrice: Number(p.cost_price),
+              // **قيمة فرق الجرد بنفس مصدر سعر الشراء** (٢٩ ديسمبر ٢٠٢٦): كان بيقرا `cost_price` الخام،
+              // فصنف سعره من آخر فاتورة شراء بيقول «قيمته مش معروفة» والملخص يعدّه في «مش معروف قيمتهم».
+              costPrice: shownPurchaseCost(p, invoiceCosts.data).value,
               systemQty: Number(p.qty),
               baseQty: bases[p.id] ?? Number(p.qty),
               typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
@@ -803,7 +820,13 @@ function InventoryBody() {
         rows={() => [
           [t("الصنف"), t("الوحدة"), t("الكمية"), t("سعر الشراء"), t("قيمة المخزون")],
           // نفس اللي معروض بعد البحث والفلتر والترتيب
-          ...filtered.map((p) => [p.name, p.unit, Number(p.qty), Number(p.cost_price), Math.round(Number(p.qty) * Number(p.cost_price) * 100) / 100]),
+          // **الإكسل بنفس سعر الشاشة** (٢٩ ديسمبر ٢٠٢٦): كان بيصدّر `cost_price` الخام، والإجمالي فوقه
+          // محسوب بـ`shownPurchaseCost` (آخر سعر شراء من الفواتير). فملف المخزون يطلع فيه ٠٫٠٠ لصنف
+          // قيمته محسوبة على الشاشة، واللي ياخده يظن إن بضاعته مالهاش قيمة.
+          ...filtered.map((p) => {
+            const unitCost = shownPurchaseCost(p, invoiceCosts.data).value;
+            return [p.name, p.unit, Number(p.qty), unitCost, Math.round(Number(p.qty) * unitCost * 100) / 100];
+          }),
         ]}
       />
       <Button className="mt-2 w-full" variant="whatsapp" onClick={whatsapp} disabled={products.length === 0}>
@@ -848,6 +871,7 @@ function InventoryBody() {
             base={bases[p.id]}
             onCount={onRowCount}
             onUnit={onRowUnit}
+            purchaseCost={shownPurchaseCost(p, invoiceCosts.data).value}
           />
         ))}
         {hasMore(filtered.length, visible) && (
@@ -871,8 +895,11 @@ export const StockRow = memo(function StockRow({
   base,
   onCount,
   onUnit,
+  purchaseCost,
 }: {
   p: Product;
+  /** سعر الشراء المعروض (آخر فاتورة شراء) — محسوب في الأب لأن الكارت ميمو ومفيهوش هوك. */
+  purchaseCost: number;
   settings: AppSettings;
   stocktake: boolean;
   stockUnknown: boolean;
@@ -920,7 +947,10 @@ export const StockRow = memo(function StockRow({
                 {/* **السعرين مع بعض** (٢٥ ديسمبر ٢٠٢٦، طلب مينا): التكلفة والبيع جنب بعض في الكارت،
                     كل واحد بيتعدل لوحده من صفحة الصنف. */}
                 <p className="text-xs text-muted-foreground">
-                  {p.unit}  {t("• التكلفة:")} <Money value={p.cost_price} settings={settings} />  {t("• بيع:")}{" "}
+                  {/* **التكلفة على الكارت بنفس سعر الإجمالي فوقه** (٢٩ ديسمبر ٢٠٢٦): كان بيعرض
+                      `cost_price` الخام، فالصنف اللي سعره من آخر فاتورة شراء يقول «التكلفة: ٠» والإجمالي
+                      فوقه محسبه بسعر الفاتورة — رقمين لنفس الصنف على نفس الشاشة. */}
+                  {p.unit}  {t("• التكلفة:")} <Money value={purchaseCost} settings={settings} />  {t("• بيع:")}{" "}
                   <Money value={p.sale_price} settings={settings} />
                 </p>
               </div>
@@ -989,7 +1019,9 @@ export const StockRow = memo(function StockRow({
                         baseUnit: p.unit,
                         secondName: p.unit2_name,
                         factor: p.unit2_factor,
-                        costPrice: Number(p.cost_price),
+                        // **قيمة فرق الجرد بنفس مصدر سعر الشراء** (٢٩ ديسمبر ٢٠٢٦): كان بيقرا `cost_price` الخام،
+                        // فصنف سعره من آخر فاتورة شراء بيقول «قيمته مش معروفة» والملخص يعدّه في «مش معروف قيمتهم».
+                        costPrice: purchaseCost,
                         systemQty: Number(p.qty),
                         baseQty: base ?? Number(p.qty),
                         typed: baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor),
@@ -1003,7 +1035,9 @@ export const StockRow = memo(function StockRow({
                       baseUnit: p.unit,
                       secondName: p.unit2_name,
                       factor: p.unit2_factor,
-                      costPrice: Number(p.cost_price),
+                      // **قيمة فرق الجرد بنفس مصدر سعر الشراء** (٢٩ ديسمبر ٢٠٢٦): كان بيقرا `cost_price` الخام،
+                      // فصنف سعره من آخر فاتورة شراء بيقول «قيمته مش معروفة» والملخص يعدّه في «مش معروف قيمتهم».
+                      costPrice: purchaseCost,
                       systemQty: Number(p.qty),
                       baseQty: base ?? Number(p.qty),
                       typed: baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor),

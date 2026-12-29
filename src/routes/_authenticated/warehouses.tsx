@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { ArrowLeftRight, Plus, Trash2, Warehouse as WarehouseIcon } from "lucide-react";
 import { formatStockQty, hasUnit2, EMPTY_SETTINGS } from "@/lib/types";
 import { productsQuery, settingsQuery, stockQuery, teamQuery, transfersQuery, warehousesQuery } from "@/lib/data";
-import { useStockWithPending, useTransfersWithPending, useWarehousesWithPending } from "@/lib/pending";
+import { useProductsWithPending, useStockWithPending, useTransfersWithPending, useWarehousesWithPending } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { isNetworkFailure, NEEDS_CONNECTION } from "@/lib/offline-errors";
 import { formatDateTime, formatQty, moneyWithCurrency, arabicCount } from "@/lib/format";
@@ -73,7 +73,14 @@ function WarehousesPageBody() {
   const warehousesMissing = useNotLoaded("warehouses");
   const stockMissing = useNotLoaded("product_stock");
   const transfersMissing = useNotLoaded("stock_transfers");
-  const { data: products = [] } = useQuery(productsQuery());
+  /**
+   * **نفس رقم شاشة المخزون، مش `products.qty` الخام** (٢٩ ديسمبر ٢٠٢٦): التحويل كان بيقرا الصف المخزّن
+   * وحده، والمخزون والأصناف بيقروا «المخزّن + حركة المستندات + الجرد اللي على الجهاز»
+   * (`useProductsWithPending`). بعد جرد اتوافق عليه على الجهاز ولسه ما اترفعش، أو فاتورة حركتها لسه
+   * ما اتكتبتش على `products.qty`، «المتاح» في التحويل رقم تاني غير اللي على الشاشة: يقدر يحوّل أكتر
+   * من الموجود، أو يترفض تحويل صح.
+   */
+  const products = useProductsWithPending();
   // **نفس مصدر سعر الشراء** (٢٧ ديسمبر ٢٠٢٦، قرار الوالد): قيمة المخزن كانت بتقرا `cost_price` خام
   // والكارت بيقرا آخر فاتورة شراء — رقمين لنفس الصنف.
   const invoiceCosts = useInvoicePurchaseCosts(products.length > 0);
@@ -139,6 +146,19 @@ function WarehousesPageBody() {
         .map((l) => ({ ...l, product: products.find((p) => p.id === l.product_id) }))
         .sort((a, b) => Math.abs(b.qty) - Math.abs(a.qty)),
     [allocation, products],
+  );
+  /**
+   * **قيمة «غير مخصّص لمخزن» بنفس سعر الكروت** (٢٩ ديسمبر ٢٠٢٦): الكارت فوق بيحسب القيمة بـ
+   * `shownPurchaseCost`، وسطر الفرق كان بيحسبها بـ`allocation.value` جوه `stockAllocation` اللي
+   * بيقرا `cost_price` الخام. نفس الشاشة، نفس الصنف: الكارت يقول «٤٬٠٠٠ ج.م» والسطر يقول «٠٫٠٠»
+   * للصنف اللي سعره من آخر فاتورة شراء.
+   */
+  const allocationValue = useMemo(
+    () =>
+      Math.round(
+        allocationLines.reduce((sum, l) => sum + l.qty * (l.product ? shownPurchaseCost(l.product, invoiceCosts.data).value : 0), 0) * 100,
+      ) / 100,
+    [allocationLines, invoiceCosts.data],
   );
 
   /**
@@ -295,7 +315,7 @@ const transferBase = typedToBase(trQty, trUnit, transferProduct?.unit2_factor);
           const lines = stockByWarehouse.get(w.id) ?? [];
           // القيمة بالفلوس بدل مجموع كميات بوحدات مختلفة (٣ كراتين + ٥ كيلو = ٨؟).
           const money = stockValue(
-            lines.map((l) => ({ qty: l.qty, cost: shownPurchaseCost(l.product ?? {}, invoiceCosts.data).value })),
+            lines.map((l) => ({ qty: l.qty, cost: (l.product ? shownPurchaseCost(l.product, invoiceCosts.data).value : 0) })),
           );
           return (
             <div key={w.id} className="rounded-xl border border-border bg-card p-3.5 shadow-card">
@@ -350,7 +370,7 @@ const transferBase = typedToBase(trQty, trUnit, transferProduct?.unit2_factor);
               {allocation.over ? t("المخازن أكبر من المخزون") : t("غير مخصّص لمخزن")}
             </p>
             <span className="text-xs font-semibold text-muted-foreground">
-              {moneyWithCurrency(Math.abs(allocation.value), settings)}
+              {moneyWithCurrency(Math.abs(allocationValue), settings)}
             </span>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">

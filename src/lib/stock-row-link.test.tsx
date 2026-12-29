@@ -44,6 +44,7 @@ const renderRow = (stocktake: boolean) =>
       base={-12}
       onCount={() => undefined}
       onUnit={() => undefined}
+          purchaseCost={12}
     />,
   );
 

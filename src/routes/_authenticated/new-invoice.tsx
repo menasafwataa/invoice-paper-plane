@@ -2005,9 +2005,13 @@ function NewInvoice() {
     setItems((cur) =>
       repriceUntouchedLines(
         cur,
-        (id) => {
+        // **سعر الوحدة اللي السطر مكتوب بيها** (٢٩ ديسمبر ٢٠٢٦): كان بيرجّع سعر الوحدة الأساس دايمًا،
+        // فسطر كرتونة (معامل ١٢) سعره صفر — مسودة طلب أو صنف لسه مالوش سعر — كان بياخد سعر القطعة
+        // لما العميل أو قايمة الأسعار توصل. نفس دالة الإضافة (`autoUnitPrice`) هي اللي تسعّر.
+        (id, it) => {
           const p = products.find((x) => x.id === id);
-          return p ? priceFor(p) : 0;
+          if (!p) return 0;
+          return autoUnitPrice(p as never, (Number((it as { unit_factor?: number | null } | undefined)?.unit_factor) || 1) > 1);
         },
         (id) => Number(products.find((x) => x.id === id)?.[priceField]) || 0,
         (it) => chosenLines.current.has(lineKey(it)),
