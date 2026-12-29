@@ -15,15 +15,45 @@ export function Money({
   settings,
   className,
   after,
+  stack,
 }: {
   value: number | string | null | undefined;
   settings?: { currency?: string | null } | null | undefined;
   className?: string;
   /** Words that follow the money («لنا» / «علينا»), kept outside the no-break pair. */
   after?: ReactNode;
+  /** الرقم في سطر والعمله تحته — للكروت الضيقة. الافتراضي (بدونها) زي ما هو. */
+  stack?: boolean;
 }) {
   // الصفر محايد: مفيش فلوس اتحركت، فمفيش رقم عريض أسود بيشد العين.
   const zero = Math.abs(Number(value) || 0) < 0.004;
+  /**
+   * **الرقم لوحده في سطر، والعمله تحته** (٢٩ ديسمبر ٢٠٢٦، تصميم الرئيسية).
+   *
+   * في كارت عرضه ١٥٩px على تليفون ٣٦٠، «299,638.74» عند ٢٨px + «ج.م» جنبه بيعدّوا عرض الكارت
+   * والرقم بيتقطع. الفصل ده بيدي الرقم عرض الكارت كله، و`.amount-fit` بتحسب مقاسه من عرض الكارت
+   * نفسه (container query) فمستحيل يخرج. **الشكل بس**: `formatMoney` ما اتلمستش.
+   * من غير `stack` كل الشاشات التانية زي ما هي بالحرف.
+   */
+  if (stack) {
+    return (
+      <span className={`block${zero ? " opacity-75" : ""}${className ? ` ${className}` : ""}`}>
+        <span dir="ltr" className="amount-fit" style={{ unicodeBidi: "isolate" }}>
+          {formatMoney(value)}
+        </span>
+        <span className="amount-under">
+          <span dir="rtl" className="unit">
+            {currencyOf(settings)}
+          </span>
+          {after ? (
+            <span dir="rtl" className="side">
+              {after}
+            </span>
+          ) : null}
+        </span>
+      </span>
+    );
+  }
   // **الصفر بيتخفّف بالشفافية مش بلون** (٢٣ ديسمبر ٢٠٢٦): كلاس اللون الغامق كان بيغلب أبيض الكارت
   // الأخضر، فـ«0 ج.م» في «صافي المشتريات» طلع تباين ١٫٠٥:١ — رقم مش مقروء. الشفافية بتورّث لون
   // السطر نفسه، فبتشتغل على أي خلفية: أبيض ٧٥٪ على `--primary` (oklch(0.5 0.09 183)) = ٥٫٠٣:١.
