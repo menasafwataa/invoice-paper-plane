@@ -1682,7 +1682,22 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
    *
    * القاعدة: في الوضع المحلي الحساب من المستندات دايمًا (نفس دالة الكشف). وضع السيرفر زي ما هو.
    */
-  if (!isLocalOnly() && db && db.size > 0 && uncovered === 0 && (queue?.length ?? 0) === 0 && (writes?.length ?? 0) === 0) {
+  /**
+   * **خريطة القاعدة احتياطي أخير، مش مصدر الرقم** (٢٩ ديسمبر ٢٠٢٦، عيب القرعاني على ٤٤١).
+   *
+   * المقاس على جهازه: الكشف قال ٢٬٨٤٦ وشاشة الفاتورة قالت ٢٬٤٢٥ — الفرق ٤٢١ = سند قبض S-16315
+   * (`invoice_id = null`). الكشف بيحسب من المستندات، والشاشة كانت بتقرا خريطة `localDbBalances` —
+   * وهي **صورة وقت بناء القاعدة**، مالهاش سيرفر يحدّثها في الوضع المحلي، فالسند اللي بعد البناء
+   * بيغيب. الشرط القديم كان `!isLocalOnly()`، وفعّل الخريطة على جهازه لأنه مش في وضع «محلي» رسمي.
+   *
+   * القاعدة: **لو فيه مستندات على الجهاز، الرقم بيتحسب منها** (نفس دالة الكشف). الخريطة تبقى للحالة
+   * الوحيدة اللي المستندات مش موجودة فيها أصلًا — وساعتها الشاشة بتقول إنها من نسخة قديمة.
+   */
+  const documentsOnDevice =
+    (input.serverInvoices?.length ?? 0) + (input.serverPayments?.length ?? 0) + (input.localPayments?.length ?? 0) > 0 ||
+    (queue?.length ?? 0) > 0 ||
+    (writes?.length ?? 0) > 0;
+  if (!documentsOnDevice && db && db.size > 0 && uncovered === 0) {
     const map = new Map(db);
     const serverRows = normalizePartyBalancesRows(server);
     return {
