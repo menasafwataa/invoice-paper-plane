@@ -219,7 +219,13 @@ export const NETWORK_WAIT_MS = 4000;
  * A promise cannot be recalled, so a losing request here is left to finish alone: use
  * `withDeadlineAbort` for anything that can be cancelled.
  */
-export async function withDeadline<T>(p: Promise<T>, ms = NETWORK_WAIT_MS): Promise<T | null> {
+/**
+ * **بيقبل أي حاجة شبيهة بالوعد، مش `Promise` بالحرف** (٢٩ ديسمبر ٢٠٢٦): نداء supabase بيرجّع
+ * `PostgrestFilterBuilder` (فيه `then` بس مش `Promise`)، و`supabase.rpc(...)` مع `withDeadline`
+ * كان بيوقع بوابة الـtsc في البناء: «Type 'PostgrestFilterBuilder<…>' is not assignable to
+ * parameter of type 'Promise<unknown>'». التنفيذ واحد؛ النوع بس اللي كان ضيّق زيادة.
+ */
+export async function withDeadline<T>(p: PromiseLike<T>, ms = NETWORK_WAIT_MS): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
