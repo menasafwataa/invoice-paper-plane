@@ -361,3 +361,21 @@ export function cashWithoutPartyRefusal(input: {
   if (paid >= total - 0.004) return null;
   return "فاتورة نقدي من غير عميل لازم تندفع بالكامل — أو اختار عميل عشان الباقي يتحسب عليه";
 }
+
+/**
+ * **فاتورة عليها مرتجع ما تتعدلش — والمنع من الجهاز كمان** (٣٠ ديسمبر ٢٠٢٦، مراجعة ١٠٠٠).
+ *
+ * السيرفر بيرفض التعديل (`invoice has returns and cannot be edited`) وزر «تعديل» بيتخفي لما الشاشة
+ * تعرف إن فيه مرتجع. لكن الشاشة بتعرف من قايمة المرتجعات اللي على الجهاز: مندوب أوفلاين ما نزّلش
+ * المرتجعات، أو فتح شاشة التعديل من رابط/رجوع، بيعدّل فاتورة عليها مرتجع — الحفظ بينجح محليًا
+ * ويتبعت في الطابور، والسيرفر يرفضه بعد كده، فالتعديل يضيع بعد ما صاحبه افتكره اتحفظ.
+ *
+ * الحارس هنا بيقرا **مستندات الجهاز نفسها** (`ref_invoice_id`)، مش قايمة منفصلة.
+ */
+export function returnsOfInvoice(
+  invoices: readonly { id?: string | null; ref_invoice_id?: string | null; invoice_type?: string | null }[],
+  invoiceId: string | null | undefined,
+): number {
+  if (!invoiceId) return 0;
+  return invoices.filter((i) => i && i.ref_invoice_id === invoiceId && i.id !== invoiceId).length;
+}

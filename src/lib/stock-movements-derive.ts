@@ -70,3 +70,58 @@ export function deriveInvoiceMovements(invoices: InvoiceLike[], items?: ItemLike
   }
   return out;
 }
+
+/**
+ * **حركة من الطابور لملف النسخة — بأعمدتها** (٢٩ ديسمبر ٢٠٢٦).
+ *
+ * التصدير كان بيبني صف الحركة من `args.payload`، والحركة بتتحفظ في الطابور **بأعمدتها في `args`
+ * مباشرة** (`writeOrQueue({ op: "stock_movement", args: row })`). فكل حركة لسه في الطابور كانت
+ * تتكتب في الملف **معرّف وتاريخ بس** — بلا صنف ولا كمية ولا نوع. ودي بالحرف هي الـ٣٥١ صف الفاضي
+ * اللي في جدول الحركات عند مينا (٢٤ ديسمبر ١٦:٤٣–١٨:١٤)، واللي بيمنع اشتقاق حركات الفواتير بعدها.
+ *
+ * الصف الفاضي ما يتكتبش خالص: الحركة لازم تقول صنف + نوع + كمية.
+ */
+export function movementRowFromQueue(
+  args: Record<string, unknown> | null | undefined,
+  clientId: string,
+  createdAt: number,
+): Record<string, unknown> | null {
+  const a = (args ?? {}) as Record<string, unknown>;
+  const payload = (a["payload"] as Record<string, unknown> | undefined) ?? a;
+  const productId = String(payload["product_id"] ?? "");
+  const kind = String(payload["kind"] ?? "");
+  const numeric = (v: unknown) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  const hasQty =
+    numeric(payload["qty_before"]) || numeric(payload["qty_after"]) || numeric(payload["delta"]) || numeric(payload["qty"]);
+  if (!productId || !kind || !hasQty) return null;
+  const id = String((a["id"] as string | undefined) ?? clientId ?? "");
+  if (!id) return null;
+  return { ...payload, id, created_at: new Date(createdAt).toISOString() };
+}
+
+/** الصف اللي بيقول أي صنف وإيه اللي اتغيّر — أي حاجة غير كده صف فاضي مش حركة. */
+export function isRealMovementRow(row: Record<string, unknown> | null | undefined): boolean {
+  if (!row) return false;
+  const product = String(row["product_id"] ?? "");
+  const kind = String(row["kind"] ?? "");
+  if (!product || !kind) return false;
+  const numeric = (v: unknown) => v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
+  return numeric(row["qty"]) || numeric(row["qty_before"]) || numeric(row["qty_after"]) || numeric(row["delta"]);
+}
+
+/**
+ * **هل الملف محتاج حركات الفواتير المشتقة؟** (٢٩ ديسمبر ٢٠٢٦)
+ *
+ * الاشتقاق كان بيتشغّل **بس** لو جدول الحركات فاضي خالص. عند مينا فيه ٣٥٣ حركة جرد (و٣٥١ صف فاضي)،
+ * فالجدول مش فاضي ⇒ الاشتقاق ما بيشتغلش أبدًا ⇒ ملفه مفيهوش **ولا حركة بيع ولا شراء ولا مرتجع ولا
+ * تحويل**. أي جهاز بيستعيد منه مش قادر يبني رصيد من الحركات، أبدًا.
+ *
+ * القاعدة الجديدة: اشتق لو مفيش حركة **غير الجرد** (الجرد عنده وقته ورقمه، والفواتير بتشتق).
+ */
+export function needsDerivedMovements(rows: Array<Record<string, unknown>> | null | undefined): boolean {
+  if (!rows || rows.length === 0) return true;
+  return !rows.some((r) => {
+    const kind = String((r as { kind?: unknown } | null)?.kind ?? "");
+    return kind !== "" && kind !== "count";
+  });
+}

@@ -198,6 +198,8 @@ MONEY_TESTS=(
   src/lib/invoice-export.test.ts
   src/lib/stock-movements-derive-same-item.test.ts
   src/lib/backup-full-roundtrip.test.ts
+  src/lib/invoice-edit-blocked-by-returns.test.ts
+  src/lib/stock-movement-rows.test.ts
   src/lib/local-db-invoice-lines.test.ts
   src/lib/order-unit.test.ts
   src/lib/stocktake-roundtrip.test.ts

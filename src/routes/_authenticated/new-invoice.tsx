@@ -150,6 +150,7 @@ import {
   editSaveGate,
   rebuildLinesSummary,
   rebuildStockEffect,
+  returnsOfInvoice,
 } from "@/lib/invoice-edit-save";
 import { mergeAddedLine } from "@/lib/invoice-lines";
 import { createSaveGate } from "@/lib/save-gate";
@@ -3358,6 +3359,16 @@ function NewInvoice() {
     // The split of methods after this edit, worked out once: undefined means the paid amount did not
     // move, so the stored split stays as it is.
     let editedParts: ReturnType<typeof partsAfterPaidChange>;
+    /**
+     * **التعديل ممنوع على فاتورة عليها مرتجع** (٣٠ ديسمبر ٢٠٢٦): السيرفر بيرفضها، والزر بيتخفي —
+     * بس الشاشة كانت بتعتمد على قايمة المرتجعات اللي على الجهاز. أوفلاين (أو فتح الشاشة من رابط)
+     * التعديل كان بيتحفظ محليًا ويتبعت، والسيرفر يرفضه، فيضيع بعد ما صاحبه افتكره اتحفظ.
+     */
+    if (editing && returnsOfInvoice([...invoices, ...queuedForEdit], editing.id) > 0) {
+      toast.error(t("الفاتورة دي عليها مرتجع — ما تتعدلش. امسح المرتجع الأول أو اعمل مرتجع تصحيحي"));
+      stockTrace("save:return", { line: 3030 });
+      return;
+    }
     if (saveItems.length === 0) {
       toast.error(t("ضيف صنف واحد على الأقل"));
       stockTrace("save:return", { line: 3036 });

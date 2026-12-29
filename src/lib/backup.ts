@@ -18,7 +18,7 @@ import { assignVoucherNumbers, mergeVoucherNumbers, readVoucherNumbers, voucherN
 import { displayInvoiceNumber } from "@/lib/invoice-numbers";
 import { applySavedStockAfterCounts } from "@/lib/stock-onhand";
 import { countTimesOf, rememberRestoredCountTimes } from "@/lib/stock-count-times";
-import { deriveInvoiceMovements } from "@/lib/stock-movements-derive";
+import { deriveInvoiceMovements, isRealMovementRow, movementRowFromQueue, needsDerivedMovements } from "@/lib/stock-movements-derive";
 import { beforeCutover, stockCutoverAt } from "@/lib/stock-cutover";
 import { APPLY_STOCK_ON_SAVE } from "@/lib/local-products";
 import { storedUserId } from "@/lib/auth-session";
@@ -267,10 +267,9 @@ function queueRowsFor(table: string, uid: string | undefined): unknown[] {
       // والاسترجاع يرجّع صنف ١٠ و«داخل ٠ · خارج ٠ · مفيش حركات» — أرقام غلط بعد كل استرجاع.
       const written = writes
         .filter((w) => w.op === "stock_movement")
-        .map((w) => {
-          const a = w.args as { id?: string; payload?: Record<string, unknown> };
-          return { ...(a.payload ?? {}), id: a.id ?? w.clientId, created_at: new Date(w.createdAt).toISOString() };
-        });
+        .map((w) => movementRowFromQueue(w.args as Record<string, unknown>, w.clientId, w.createdAt))
+        // صف بلا صنف أو نوع أو كمية ما يتكتبش: هو اللي بيمنع اشتقاق حركات الفواتير بعد كده.
+        .filter((r): r is Record<string, unknown> => r !== null);
       /**
        * **التحويل والجرد حركة برضه** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤). الاتنين بيتكتبوا في الطابور كـ`transfer`
        * و`stock_count`، مش كـ`stock_movement`، فكانوا بيغيبوا عن الملف: تحويل اتعمل على الجهاز يرجع
@@ -745,7 +744,12 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
       return { ...row, qty: stored0, qty_stored: stored0 };
     });
   }
-  if (table === "stock_movements" && (!merged || merged.length === 0)) {
+  /**
+   * **الصفوف الفاضية بتتشال، والاشتقاق بيفتح لو مفيش غير جرد** (٢٩ ديسمبر ٢٠٢٦): ٣٥١ صف في جدول
+   * الحركات عند مينا معرّف وتاريخ بس، ووجودهم كان بيقفل باب اشتقاق حركات الفواتير في كل نسخة.
+   */
+  const keptMovements = table === "stock_movements" ? (merged ?? []).filter((r) => isRealMovementRow(r as Record<string, unknown>)) : merged;
+  if (table === "stock_movements" && needsDerivedMovements(keptMovements as Array<Record<string, unknown>>)) {
     /**
      * **حركات المخزون من المستندات** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): مفيش جدول حركات مكتوب على الجهاز —
      * الحركة بتتشتق من الفواتير. النسخة كانت تطلع من غير حركات والشاشة تقول «نسخة كاملة»،
@@ -787,8 +791,9 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
       const product = String(row["product_id"] ?? "");
       return product !== "" && row["qty"] !== undefined && row["qty"] !== null;
     });
-    if (real.length) return real;
+    if (real.length) return [...(keptMovements ?? []), ...real];
   }
+  if (table === "stock_movements") return keptMovements && keptMovements.length ? keptMovements : undefined;
   return merged && merged.length ? merged : undefined;
 }
 
