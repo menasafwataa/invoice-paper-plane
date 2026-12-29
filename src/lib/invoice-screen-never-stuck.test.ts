@@ -26,19 +26,21 @@ describe("قراءة الميرور مالهاش سقف على الشاشة", ()
 });
 
 describe("كل حالة انتظار في شاشة الفاتورة ليها مخرج", () => {
-  it("حالة الانتظار الأولى فيها زرار إعادة قراءة", () => {
+  it("حالة الانتظار الأولى بلا سطر انتظار وبلا زرار", () => {
+    // **قرار مينا ٢٩ ديسمبر ٢٠٢٦**: «مش عاوز الرسالة دي» — شاشة الفاتورة ما تعرضش حالة وسطية خالص.
     const at = SCREEN.indexOf("if (invoiceRead.isPending && !readTimedOut && !gaveUp) {");
     expect(at).toBeGreaterThan(-1);
     const body = SCREEN.slice(at, SCREEN.indexOf("if (!invoice) {", at));
-    expect(body).toContain('t("جرّب تقراها تاني")');
+    expect(body).not.toContain("الفاتورة لسه بتتقرا");
+    expect(body).not.toContain('t("جرّب تقراها تاني")');
   });
 
-  it("حالة «محاولات تلقائية» فيها زرار ورابط كمان، مش سطر لوحده", () => {
+  it("حالة «محاولات تلقائية» بلا سطر انتظار كمان", () => {
     const at = SCREEN.indexOf("if (autoTries < 3 && !gaveUp) {");
     expect(at).toBeGreaterThan(-1);
     const body = SCREEN.slice(at, SCREEN.indexOf("return (", at + 10) + 1200);
-    expect(body).toContain('t("جرّب تقراها تاني")');
-    expect(body).toContain('t("كل الفواتير")');
+    expect(body).not.toContain("الفاتورة لسه بتتقرا");
+    expect(body).not.toContain('t("جرّب تقراها تاني")');
   });
 
   it("الانتظار ما بقاش مقصور على السيرفر — الوضع المحلي كمان", () => {
@@ -61,7 +63,8 @@ describe("ترتيب مصادر القراءة: الرخيص الأول", () => 
   it("فاتورة اتحفظت للتوّ ما بتدفعش تمن قراءة الميرور", () => {
     // `deviceInvoice` بترجّع من المفتاح قبل ما تلمس الميرور
     const at = DATA.indexOf("async function deviceInvoice");
-    const body = DATA.slice(at, at + 1200);
+    // نافذة أوسع: تعليقات `deviceInvoice` بقت أطول من ١٢٠٠ حرف، فالبحث كان بيرجّع -1.
+    const body = DATA.slice(at, at + 3000);
     expect(body.indexOf("readOfflineEntry<Invoice>(`invoice:${id}`")).toBeLessThan(body.indexOf("invoiceFromLinesMirror(id)"));
     expect(body).toContain("opts.mirror === false ? undefined : await invoiceFromLinesMirror(id)");
   });

@@ -92,12 +92,9 @@ function InstallStatsPage() {
       ) : view === "offline" ? (
         <EmptyState>{t("عدد الأجهزة بيتقرا من السيرفر ومش بيتخزن على الموبايل — افتح الشاشة وانت متصل.")}</EmptyState>
       ) : view === "loading" ? (
-        <div className="space-y-2" aria-busy="true">
-          {/* كارتين فاضيين من غير كلمة = شاشة ميتة. الكلمة بتقول إن فيه قراية شغالة. */}
-          <p className="text-center text-xs text-muted-foreground">{t("بنجيب الأرقام من السيرفر…")}</p>
-          <div className="h-24 animate-pulse rounded-xl border border-border bg-card" />
-          <div className="h-40 animate-pulse rounded-xl border border-border bg-card" />
-        </div>
+        // **مفيش هيكل تحميل** (٢٩ ديسمبر ٢٠٢٦، مينا: «صفر شاشات انتظار»). الشاشة بترسم الكروت لما
+        // الرقم يوصل، ولو مش وصل ما بترسمش حاجة.
+        null
       ) : view === "error" ? (
         // A refused or failed read is not a zero: saying «0» would be a number he cannot trust.
         <EmptyState>{t("مش قادر أقرأ الأرقام دلوقتي — افتح الشاشة تاني وانت متصل")}</EmptyState>

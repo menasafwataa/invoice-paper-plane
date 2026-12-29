@@ -1121,7 +1121,17 @@ function PartiesBody() {
                   <span
                     className={`text-[15px] font-bold tabular-nums ${partyBalanceTone(bal, isSupplier ? "supplier" : "customer")}`}
                   >
-                    <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />
+                    {/**
+                     * **المستندات الناقصة ما بتطبعش رقم ناقص** (٢٩ ديسمبر ٢٠٢٦، مينا: قايمة الموردين
+                     * ١٠٦٬٠٦٨٫٤٨ والكشف ١٠٧٬١٥٢٫٨٤ لنفس المورد في نفس اللحظة — والفرق ١٬٠٨٤٫٣٦، والقايمة
+                     * نفسها بتقول «ناقص ٩ مستندات»). رقم أقل من الحقيقة على شاشة فلوس أسوأ من مفيش رقم:
+                     * المستندات ناقصة ⇒ «ناقص» بدل الرقم، والسبب في البانر اللي فوق.
+                     */}
+                    {balMap.missingDocs > 0 ? (
+                      <span className="text-muted-foreground">{t("ناقص")}</span>
+                    ) : (
+                      <Money value={bal < -0.004 ? Math.abs(bal) : bal} settings={settings} />
+                    )}
                   </span>
                 )}
                 {!isSupplier && Number(p.credit_limit) > 0 && (

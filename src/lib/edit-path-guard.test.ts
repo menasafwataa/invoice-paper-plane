@@ -23,10 +23,10 @@ describe("شاشة الفاتورة: سطر الانتظار ما يعلّقش",
     expect(src).toContain("useReadTimeout(id, 2000)");
   });
 
-  it("سطر الانتظار مشروط بالمهلة — بعدها الشاشة بتكمل باللي متاح", () => {
-    expect(src).toContain("if (!isLocal && invoiceRead.isPending && !readTimedOut)");
-    expect(src).toContain("linesStillReading");
-    expect(src).toContain("البنود لسه بتتقرا");
+  it("مفيش سطر انتظار على الشاشة — الفاتورة بتفتح باللي على الجهاز (٢٩ ديسمبر ٢٠٢٦)", () => {
+    // مينا: «مش عاوز الرسالة دي»، والقاعدة بقت أوسع: صفر حالات انتظار ظاهرة في البرنامج.
+    expect(src).toContain("if (invoiceRead.isPending && !readTimedOut && !gaveUp)");
+    expect(src).not.toContain("البنود لسه بتتقرا —");
   });
 
   it("الفاتورة الغايبة ليها رسالة وزرار رجوع", () => {

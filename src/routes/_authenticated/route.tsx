@@ -827,16 +827,16 @@ function AppLayout() {
         await runStockLedgerMigration(user.id).catch(() => undefined);
       },
     });
-    enqueueStartupStep({
-      name: "صفوف مستندات الفواتير الناقصة",
-      run: async () => {
-        const report = await startInvoiceDocRepair();
-        if (report && report.written > 0) {
-          void qc.invalidateQueries({ queryKey: ["invoice"] });
-          void qc.invalidateQueries({ queryKey: ["invoices"] });
-        }
-      },
-    });
+    /**
+     * **الترميم الشامل اتوقف** (٢٩ ديسمبر ٢٠٢٦). كان بيعيد بناء بنود **٢١٬٥٠٨ فاتورة** في الخلفية:
+     * قياس مراجع السرعة ١٢٣ فاتورة في ~٣٥ ثانية (٣٫٥/ثانية) ⇒ **~١٫٧ ساعة** من الكتابة، والذاكرة
+     * ٧١٣ ميجا في اللحظة دي. ده سبب التجميد اللي بيشكوه، وهو أول مشتبه في الـ٦٦ فاتورة اللي طلعت
+     * بلا بنود (يكتب نسخة فوق السليمة).
+     *
+     * القاعدة دلوقتي: الترميم **للفاتورة اللي بتتفتح بس**، وعند الطلب (`ensureInvoiceDocument` في
+     * مسار الفتح). مفيش مسار بيلف على كل الفواتير.
+     */
+    void startInvoiceDocRepair;
   }, [qc]);
 
   // Keep a year of invoice lines on the device, so the reports, the profits and the uncosted screen
@@ -1517,8 +1517,7 @@ function AppLayout() {
           </button>
         )}
         <BalanceBackfillBar />
-        {/* ترميم بنود الفواتير: الشغل في الخلفية، والشريط بيقول إنه شغال وبعدين رقمين عند الخلاص. */}
-        <DocRepairBar />
+        {/* **شريط الترميم اتشال** (٢٩ ديسمبر ٢٠٢٦): الترميم الشامل اتوقف، فمفيش حالة تتقرا. */}
         <Outlet />
       </main>
       {showTabs && <BottomNav />}

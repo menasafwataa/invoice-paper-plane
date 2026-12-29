@@ -9,7 +9,7 @@ import logo from "@/assets/logo.png";
 import { Download } from "lucide-react";
 
 import { t } from "@/lib/i18n";
-import { isNetworkFailure, isOnline } from "@/lib/offline-errors";
+import { isNetworkFailure, isOnline, withDeadline } from "@/lib/offline-errors";
 import { forgetLocalSession, storedSession } from "@/lib/auth-session";
 import { markAutoTried, shouldAutoEnter, startAnonymousSession } from "@/lib/anon-entry";
 import { claimActiveSession, readKicked, setKicked } from "@/lib/active-session";
@@ -39,8 +39,20 @@ export const Route = createFileRoute("/auth")({
     // A session saved on this phone is enough to be inside the app. This screen is for someone who
     // never signed in here, or whose session the server itself ended.
     if (storedSession()) throw redirect({ to: "/" });
-    const { data } = await supabase.auth.getSession();
-    if (data.session) throw redirect({ to: "/" });
+    /**
+     * **سقف على قراءة الجلسة** (٢٩ ديسمبر ٢٠٢٦): دي كانت **الوحيدة** في البرنامج اللي بتستنى طلب
+     * شبكة من غير مهلة جوّه لودر. `getSession` على لينك ميت ما بيرجعش، والراوتر بيفضل مستني على
+     * شاشة الدخول للأبد. المهلة ٨٠٠ مللي، وبعدها الشاشة بتفتح زي ما هي (والجلسة لو وصلت بعد كده
+     * بتتحوّل من الراوت نفسه).
+     */
+    const session = await withDeadline(
+      supabase.auth
+        .getSession()
+        .then(({ data }) => data.session)
+        .catch(() => null),
+      800,
+    ).catch(() => null);
+    if (session) throw redirect({ to: "/" });
   },
   head: () => ({
     meta: [

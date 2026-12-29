@@ -188,22 +188,12 @@ function UncostedPageBody() {
     <div>
       <PageHeader back title={t("بنود من غير تكلفة")} />
       <BranchLine view={branchView} />
-      {waiting ? (
-        <div aria-busy="true" className="mt-3 space-y-2">
-          <div className="h-16 animate-pulse rounded-xl bg-muted" />
-          <div className="h-10 animate-pulse rounded-lg bg-muted" />
-          <div className="h-10 animate-pulse rounded-lg bg-muted" />
-        </div>
-      ) : (
+      {/* **مفيش هيكل تحميل** (٢٩ ديسمبر ٢٠٢٦، مينا: «صفر شاشات انتظار»). الشاشة بتفتح باللي على
+          الجهاز، ولو مفيش حاجة بتفتح على حالتها الفاضية، والحساب بيكمّل في الخلفية. */}
+      {waiting ? null : (
         <>
-      {loading && (
-        <p className="mt-2 flex flex-wrap items-center justify-center gap-1 rounded-xl border border-border bg-muted/40 px-3 py-2 text-center text-xs text-muted-foreground" role="status">
-          {t("البنود لسه بتنزل على الجهاز — اللي تحت محسوب من اللي وصل، وممكن يكون ناقص.")}{" "}
-          <button type="button" className="underline" onClick={() => void invoicesQ.refetch()}>
-            {t("إعادة المحاولة")}
-          </button>
-        </p>
-      )}
+      {/* سطر «البنود لسه بتنزل» وزرار «إعادة المحاولة» اتشالوا (٢٩ ديسمبر ٢٠٢٦): الأرقام بتحتسب من
+          اللي على الجهاز في هدوء، والقراءة بتكمّل في الخلفية. */}
       {productsMissing && !isLocalOnly() && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الأرقام تحت ناقصة، مش صفر.")}

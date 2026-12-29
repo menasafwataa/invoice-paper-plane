@@ -27,7 +27,11 @@ describe("شاشة الانتظار", () => {
     expect(SRC).toContain("useEffect(");
   });
 
-  it("أول قيمة للهيكل العظمي false، يعني أول رسم = السبينر زي السيرفر", () => {
-    expect(SRC).toContain("useState(false)");
+  it("ما بترسمش أي حالة انتظار — مفيش هيكل عظمي ولا سبينر", () => {
+    // ٢٩ ديسمبر ٢٠٢٦: الشاشة بقت `return null` (صفر شاشات انتظار). الحارس بقى نفي.
+    const code = stripComments(SRC);
+    expect(code).not.toContain("animate-pulse");
+    expect(code).not.toContain("aria-busy");
+    expect(code).toContain("return null;");
   });
 });

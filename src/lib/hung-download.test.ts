@@ -65,7 +65,8 @@ describe("the invoices screen does not print the rows it has as the whole book",
       screen.indexOf("{showFilters && ("),
     );
     expect(line).toContain('allInvoices === undefined && onlineNow');
-    expect(line).toContain('{t("{n} فاتورة — صافي البيع {v}"');
+    // النص بقى «{n} — صافي البيع {v}» (العدد لوحده قبل الشرطة)، والتست كان لسه على النص القديم.
+    expect(line).toContain('{t("{n} — صافي البيع {v}"');
   });
 
   it("and it offers a retry there, on the history read itself", () => {
@@ -75,23 +76,17 @@ describe("the invoices screen does not print the rows it has as the whole book",
   });
 });
 
-describe("a screen waiting on the download is never silent", () => {
-  const pending = read("src/components/app/PendingScreen.tsx");
+describe("a screen waiting on the download never shows a waiting state", () => {
+  const pending = stripComments(read("src/components/app/PendingScreen.tsx"));
 
-  it("the skeleton of a phone that worked before gets the quiet line and a retry", () => {
-    // ٢٠ ديسمبر ٢٠٢٦: الشاشة الكاملة اللي بتمنع الدخول اتشالت (أول فتح كان بيقف ٣ دقايق على التنزيل)،
-    // فالهيكل العظمي بقى الحالة الوحيدة — ولسه فيه السطر الهادي وزرار المحاولة بعد ٧ ثواني.
-    expect(stripComments(pending)).not.toContain("if (workedBefore) {");
-    expect(pending).toContain('aria-busy="true"');
-    expect(pending).toContain("waited &&");
-    expect(pending).toContain("2000");
-    expect(pending).toContain('{t("إعادة المحاولة")}');
-    expect(pending).toContain("void router.invalidate()");
-  });
-
-  it("the first-install screen keeps its own line and retry", () => {
-    expect(pending).toContain('t("النت بطيء — لسه بنحاول.")');
-    expect(pending).toContain('t("مفيش نت — لسه بنحاول.")');
+  it("the router's pending screen renders nothing at all", () => {
+    // ٢٩ ديسمبر ٢٠٢٦ (مينا: «صفر شاشات انتظار في البرنامج»): كانت هياكل تحميل + «لسه بنجهّز الشاشة…»
+    // + «إعادة المحاولة»، ووقف عليها بعد الرجوع للبرنامج. القاعدة: مفيش حاجة تترسم.
+    expect(pending).toContain("return null;");
+    expect(pending).not.toContain("aria-busy");
+    expect(pending).not.toContain("animate-pulse");
+    expect(pending).not.toContain("إعادة المحاولة");
+    expect(pending).not.toContain("لسه بنجهّز");
   });
 });
 

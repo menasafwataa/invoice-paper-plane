@@ -131,6 +131,7 @@ import {
   stockDeltaBetween,
   remainingOf,
   statementRows,
+  paidOnInvoice,
 } from "@/lib/accounting";
 import { balanceSide, sideAmount, invoiceHtml, invoicePagesHtml, invoiceText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { normalizePaidParts, paidBoxBlank, paidFromInput, paidPartsGap, partsAfterPaidChange, partsTotal, type DraftPart } from "@/lib/paid-parts";
@@ -402,13 +403,9 @@ function NewInvoiceGate() {
   // lists no longer suspend, so this covers the items alone.
   return (
     <Suspense
-      fallback={
-        <div className="p-4" role="status">
-          <div className="rounded-xl border border-border bg-secondary/40 p-4 text-center text-sm text-muted-foreground">
-            {t("بنجهّز الفاتورة…")}
-          </div>
-        </div>
-      }
+      /* **صفر حالات انتظار** (٢٩ ديسمبر ٢٠٢٦): الفالباك كان بيطبع «بنجهّز الفاتورة…» على الشاشة كلها
+         وقت ما البنود لسه بتيجي. بقى `null` — الشاشة بتترسم لما تجهز، ومفيش سطر انتظار. */
+      fallback={null}
     >
       <InvoiceCrashGuard>
         <NewInvoice key={id ?? order ?? "new"} />
@@ -704,6 +701,14 @@ function NewInvoice() {
    * (لو المستخدم غيّره بنفسه بعد كده، اختياره هو اللي يفضل).
    */
   const kindSeeded = useRef(false);
+  /**
+   * **المستخدم غيّر النوع بإيده؟** (٢٩ ديسمبر ٢٠٢٦، مراجعة الفلوس: L-CR-16729 كانت **نقدي مدفوعة
+   * ٦٬٨٨٧** في تصدير ٢:٣٦، وبعد تعديل بقيت **آجل مدفوعة ٠** في تصدير ٧:٢٨).
+   *
+   * التعديل ما يغيّرش نوع الفاتورة ولا يمسّ مدفوعها، إلا لو المستخدم دوس على «نقدي/آجل» بنفسه.
+   * العلم ده بيتحط من أزرار النوع بس — مش من التهيئة ولا من مسودة راجعة.
+   */
+  const kindTouched = useRef(false);
   useEffect(() => {
     if (kindSeeded.current || !editing) return;
     kindSeeded.current = true;
@@ -3097,6 +3102,8 @@ function NewInvoice() {
     return () => clearTimeout(timer);
   }, [saving]);
 
+  /** الحفظ أعاد نفسه مرة واحدة بعد بوابة الكتابات المعلّقة (منع التكرار اللانهائي). */
+  const saveResumed = useRef(false);
   const saveInner = async () => {
     stockTrace("save:enter", { editing: !!editing });
     // **`save:enter` قبل أي شرط** (٢٥ ديسمبر ٢٠٢٦): التتبع كان بيتسجل بعد الحفظ بس، فمش عارفين
@@ -3123,6 +3130,23 @@ function NewInvoice() {
      */
     if (saveGate.current.pending) {
       await saveGate.current.open();
+      /**
+       * **ما نرجعش في السكوت** (٢٩ ديسمبر ٢٠٢٦، المراجع: فاتورة نقدي بصنف واحد وخصم، دوس حفظ،
+       * مفيش فاتورة ومفيش أي رسالة). السطر ده كان `return` بعد ما يستنى الكتابة المعلّقة: الحفظ
+       * ما بيكملش، والمستخدم ما يشوفش حاجة — يفتكر إنه اتحفظ.
+       *
+       * دلوقتي: بعد ما الكتابة تخلص، الحفظ بيعيد نفسه مرة واحدة من رندر جديد (وده كان المقصود
+       * من البوابة أصلًا). لو لسه معلّق بعد المحاولة، بتطلع رسالة واضحة بدل السكوت.
+       */
+      if (!saveResumed.current) {
+        saveResumed.current = true;
+        try {
+          return await saveInner();
+        } finally {
+          saveResumed.current = false;
+        }
+      }
+      toast.error(t("فيه كتابة لسه بتخلص — دوس حفظ تاني"));
       stockTrace("save:return", { line: 2970 });
       return;
     }
@@ -3512,12 +3536,52 @@ function NewInvoice() {
         ...it,
         total: lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0),
       }));
-      const savedItems = isSale
+      let savedItems = isSale
         ? normalizedItems.map((it) => ({
             ...it,
             unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
           }))
         : normalizedItems;
+      /**
+       * **مستحيل يتحفظ رأس فاتورة بيع/شراء بلا بنود** (٢٩ ديسمبر ٢٠٢٦).
+       *
+       * من تصدير ٧:٢٨ م: ٦٦ فاتورة بيع من ٨٠ (من ٢٠ ديسمبر) **بلا بنود**، بقيمة ٧٩٬٥٦٨٫٥٦ — يعني
+       * الحفظ نفسه بيسيب البنود، مش الاستيراد. فاتورة بلا بنود مش مستند: ما فيش إجمالي حقيقي،
+       * ولا مخزون اتحرك، ولا ورق يطلع. الحفظ بيترفض هنا **قبل** أي كتابة (مفيش رأس بيتكتب لوحده)،
+       * والشاشة بتقول السبب. مسار «تعديل الرأس بس» لفاتورة بنودها مش على الجهاز مساره تاني
+       * (`linesUnknown`) وما بيعدّيش من هنا.
+       */
+      if (!isReturnType && (isSale || isPurchase) && savedItems.length === 0) {
+        /**
+         * **ما نوقفش فاتورة حقيقية** (٢٩ ديسمبر ٢٠٢٦): `saveItems` بتاخد لقطة (`itemsAtSave`) وقت
+         * طلب الحفظ. لو اللقطة فاضية والشاشة فيها بنود، البنود بتتبني من حالة الشاشة الحالية
+         * والحفظ بيكمّل — مفيش فاتورة سليمة بتترفض. الرفض بس لما الاتنين فاضيين (ساعتها فعلًا
+         * مفيش فاتورة). وكل مرة يحصل السيناريو ده بتتسجل الأعداد عشان نعرف حجمه من جهازه.
+         */
+        const fromScreen = (items ?? []).map((it) => ({
+          ...it,
+          total: lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0),
+        }));
+        orderTrace("save:empty-snapshot", {
+          editing: editing?.id ?? null,
+          screen: fromScreen.length,
+          saved: savedItems.length,
+        });
+        if (fromScreen.length > 0) {
+          savedItems = isSale
+            ? fromScreen.map((it) => ({
+                ...it,
+                unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
+              }))
+            : fromScreen;
+          orderTrace("save:lines-from-screen", { count: savedItems.length });
+        } else {
+          toast.error(t("الفاتورة من غير بنود — ما اتحفظتش. ضيف البنود الأول."));
+          orderTrace("save:refused-no-lines", { editing: editing?.id ?? null });
+          setSaving(false);
+          return;
+        }
+      }
 
       /**
        * **دالة واحدة لتطبيق حركة المخزون بعد الحفظ المحلي** (٢٨ ديسمبر ٢٠٢٦، بوابة: فيه **فرعين**
@@ -3614,8 +3678,23 @@ function NewInvoice() {
        * (٤٥ ← ٧٢٠، و٦٬٨٨٧ ← ٤٨٠) رغم إن اللوحة بتعرض المدفوع المجمّد. القاعدة القديمة زي ما هي
        * خارج مسار إعادة الإدخال.
        */
+      /**
+       * **النقدي مدفوع بالكامل دايمًا عند الحفظ** (٢٩ ديسمبر ٢٠٢٦، قرار مينا + الوالد): مفيش استثناء
+       * لـ`rebuildFreeze`. الاستثناء كان بيخلّي فاتورة نقدي مستوردة (مدفوعة ٠ في العمود) تتعدّل وتتحفظ
+       * بمدفوع ٠ ⇒ الإجمالي كله على رصيد العميل. الزيادة المسجّلة فوق الإجمالي بتفضل زيادة (فلوس
+       * اتحصّلت فعلًا) — مش بنمسحها.
+       */
+      /**
+       * **التعديل ما يمسّش المدفوع** (٢٩ ديسمبر ٢٠٢٦): إلا لو المستخدم غيّر النوع أو كتب في خانة
+       * المدفوع بنفسه. غير كده المدفوع = رقم القارئ على الصف المحفوظ (`paidOnInvoice`) — يعني
+       * القديم يفضل زي ما هو، والنقدي القديم يفضل مدفوع.
+       */
       const paidForSave =
-        finalType === "cash_sale" && !rebuildFreeze() ? round2(total) : paidSaveNow;
+        editing && !kindTouched.current && !paidTouchedRef.current
+          ? round2(Math.max(paidOnInvoice(editing), 0))
+          : finalType === "cash_sale"
+            ? round2(Math.max(round2(total), round2(Number(editing?.paid_amount) || 0)))
+            : paidSaveNow;
       const payload = {
         /**
          * **`noParty` ما يغيّرش نوع المستند** (٢٥ ديسمبر ٢٠٢٦، P0): كان `noParty ? "cash_sale" : type`،
@@ -3624,7 +3703,12 @@ function NewInvoice() {
          * اتحفظ «فاتورة نقدية 00043» والمخزون **نقص** بدل ما يزيد، والـ`return_of` ضاع.
          * الحكم على النوع: البيع بلا طرف = نقدي (زي ما كان)؛ وغير البيع بيفضل نوعه.
          */
-        invoice_type: finalType,
+        /**
+         * **التعديل ما يغيّرش النوع** (٢٩ ديسمبر ٢٠٢٦): إلا لو المستخدم دوس على النوع بنفسه.
+         * قبل كده كان الحفظ بياخد نوع الشاشة، وأي مسار بيصفّر الحالة (مسودة راجعة، تهيئة متأخرة)
+         * بيقلب النوع — L-CR-16729 نقدي ⇒ آجل، وده اللي صفّر مدفوعها وحرّك رصيد العميل.
+         */
+        invoice_type: editing && !kindTouched.current ? ((editing.invoice_type ?? finalType) as InvoiceType) : finalType,
         // التعديل بيسيب تقسيم الفاتورة المحفوظ زي ما هو — إلا لو الشاشة لمست الطرق (`editParts`)،
         // أو المدفوع نفسه اتغيّر فالتقسيم بيتحرك معاه (`partsAfterPaidChange`): طريقة واحدة بتفضل
         // باسمها بالمبلغ الجديد، وأكتر من طريقة ما بتتقسمش بالاختراع. قبل كده الطابور كان بيكتب
@@ -3652,7 +3736,12 @@ function NewInvoice() {
          * فالصفر معناه «مادفعش» مش «مش مسجّل». الفواتير القديمة مالهاش الحقل ده، فبتفضل على القاعدة
          * القديمة (النقدي مدفوع بالكامل) — أرصدة قديمة ما تتغيّرش.
          */
-        payment_recorded: true,
+        /**
+         * **التعديل ما يكتبش `payment_recorded: true`** (٢٩ ديسمبر ٢٠٢٦): الكتابة كانت بتحوّل الفاتورة
+         * القديمة اللي مالهاش الحقل (اللي القارئ بيعاملها بقاعدة «النقدي مدفوع بالكامل») إلى فاتورة
+         * «مسجّلة» بمدفوع العمود — يعني صفر. التعديل بيحافظ على اللي كان.
+         */
+        payment_recorded: editing ? (editing.payment_recorded ?? false) : true,
         // The method used to be written into the notes as free text; it lives in paid_parts now.
         notes: notes.trim() || null,
         ref_invoice_id: source?.id ?? null,
@@ -4055,7 +4144,17 @@ function NewInvoice() {
         if (!queuedRow) throw writeError;
         orderTrace("save:fromQueue", { localId: queuedRow.localId });
         fromQueueFallback = true;
-        inv = { ...(queuedRow.invoice as Invoice), id: queuedRow.localId };
+        /**
+         * **التعديل ما بيغيّرش معرّف الفاتورة** (٢٩ ديسمبر ٢٠٢٦، مينا: «بحفظ ويقولي اتحفظت، وأفتحها
+         * يقولي الفاتورة غير موجودة»).
+         *
+         * في الوضع المحلي (مفيش سيرفر) الحفظ بيرجع من الطابور، والسطر ده كان بيحط
+         * `id = queuedRow.localId` — معرّف **جديد** للصف المستني — بدل معرّف الفاتورة اللي بتتعدّل.
+         * النتيجة: نسخة الجهاز بتتكتب تحت معرّف جديد، والشاشة بتتنقّل للمعرّف الجديد، والصف القديم
+         * بيفضل مكانه. فلما الطابور يتفضّى (أو الشاشة تفتح المعرّف القديم) الفاتورة «مش موجودة»،
+         * والرصيد بيتحسب مرتين أو من صف قديم. التعديل بيفضل على نفس المعرّف — التعديل مش مستند جديد.
+         */
+        inv = { ...(queuedRow.invoice as Invoice), id: editing?.id ?? queuedRow.localId };
       }
       // **البلوك المحسوب بيروح مع الصف اللي بيتكتب على الجهاز** (٢٨ ديسمبر ٢٠٢٦): رد السيرفر
       // مابيرجّعش الحقل ده (`save_invoice` بتتجاهل اللي ما تعرفهوش)، فمن غيره الفاتورة تفضل على
@@ -4295,14 +4394,53 @@ function NewInvoice() {
        * `currentUserId()` لو رجّع null كان `return` بيسيب الكتابة كلها — المستند يفضل في الطابور
        * والذاكرة بس. آخر مستخدم على الجهاز هو نفس صاحب البيانات، فبنستخدمه كاحتياطي.
        */
-      const adoptUid = (await currentUserId().catch(() => null)) ?? (await lastUserId().catch(() => null));
+      const adoptUid =
+        storedUserId() ??
+        (await currentUserId().catch(() => null)) ??
+        (await lastUserId().catch(() => null));
       const deviceCopy = (async () => {
         const write = async (uid: string) => {
           await adoptSavedInvoice(qc, uid, { ...inv, invoice_items: savedLines } as unknown as Invoice, savedItems);
           // والكشف كمان: نسخة الطرف المحفوظة كانت بتفضل من غير الفاتورة دي.
           await rememberLocalInvoice(uid, { ...inv, invoice_items: savedLines } as unknown as Invoice);
+          /**
+           * **تحقق بعد الكتابة من نفس المفتاح اللي الشاشة بتقرا منه** (٢٩ ديسمبر ٢٠٢٦، مينا:
+           * «بحفظ ويقولي اتحفظت، وأفتحها يقولي الفاتورة غير موجودة»).
+           *
+           * الكتابة كانت متحققة، لكن الشاشة بتقرا `invoice:<id>` بمعرّف الشاشة، والكتابة بتحصل
+           * بمعرّف الصف الراجع. لو الاتنين اختلفوا، الحفظ «ناجح» والفاتورة مش موجودة. التحقق هنا
+           * بيقرا **بمفتاح الشاشة** بعد الكتابة، ويقارن الإجمالي والمدفوع وعدد البنود — ولو مش
+           * مطابق بيرمي، والشاشة ما تقولش «اتحفظت».
+           */
+          const back = (await readOfflineEntry<Invoice>(`invoice:${inv.id}`, uid).catch(() => undefined)) as
+            | { total?: unknown; paid_amount?: unknown; invoice_items?: unknown[] }
+            | undefined;
+          const backItems = Array.isArray(back?.invoice_items) ? (back!.invoice_items as Array<{ total?: unknown }>) : [];
+          const backLines = backItems.length;
+          const sameTotal = back ? Math.abs(round2(Number(back.total) || 0) - round2(Number(total) || 0)) <= 0.004 : false;
+          const samePaid = back ? Math.abs(round2(Number(back.paid_amount) || 0) - round2(Number(paidForSave) || 0)) <= 0.004 : false;
+          /**
+           * **مجموع البنود المحفوظة = مجموع اللي على الشاشة** (٢٩ ديسمبر ٢٠٢٦): العدد لوحده مش
+           * كفاية — سطر بسعر صفر أو بكمية غلط بيعدّي العدد. المقارنة على مجموع إجماليات السطور.
+           */
+          const wantSum = round2(savedLines.reduce((sum, it) => sum + (Number(it.total) || 0), 0));
+          const haveSum = round2(backItems.reduce((sum, it) => sum + (Number(it.total) || 0), 0));
+          const sameLinesSum = Math.abs(wantSum - haveSum) <= 0.05;
+          if (!back || !sameTotal || !samePaid || backLines !== savedLines.length || !sameLinesSum) {
+            throw new Error(
+              `invoice-device-copy-verify:${inv.id}: total=${sameTotal} paid=${samePaid} lines=${backLines}/${savedLines.length} sum=${haveSum}/${wantSum}`,
+            );
+          }
+          if (editing && String(inv.id) !== String(editing.id)) {
+            // المعرّفين مختلفين: الصف بيتكتب تحت الاتنين لحد ما يبان أي واحد الشاشة بتقرا بيه.
+            await writeOfflineEntryVerified(uid, `invoice:${editing.id}`, {
+              data: { ...inv, invoice_items: savedLines } as unknown as Invoice,
+              savedAt: Date.now(),
+            }).catch(() => false);
+          }
         };
-        if (!adoptUid) return;
+        // **مفيش معرّف مستخدم = مفيش كتابة**: الحفظ ما يعدّيش في السكوت (كان `return` بيعدّي).
+        if (!adoptUid) throw new Error("invoice-device-copy-no-user");
         try {
           await write(adoptUid);
         } catch (copyError) {
@@ -4314,10 +4452,24 @@ function NewInvoice() {
             // ما فشلتش في السكوت: الشارة على شاشة الفواتير + سطر في سجل الأخطاء.
             noteMissingDeviceCopy(adoptUid, inv.id);
             logBoundaryError(retryError, `invoice-device-copy:${inv.id}`);
+            throw retryError;
           }
         }
       })();
-      void deviceCopy;
+      /**
+       * **الشاشة ما تروحش لشاشة الفاتورة قبل ما الكتابة تثبت** (٢٩ ديسمبر ٢٠٢٦). كانت `void`،
+       * يعني نافذة بترجع فيها الشاشة والكتابة لسه ما ثبتتش — والحفظ يقول «اتحفظت» على وعد.
+       */
+      try {
+        await deviceCopy;
+      } catch (copyFailure) {
+        orderTrace("save:device-copy-failed", { invoiceId: inv.id, editing: editing?.id ?? null });
+        logBoundaryError(copyFailure, `invoice-device-copy-failed:${inv.id}`);
+        toast.error(t("الفاتورة ما اتكتبتش على الجهاز — الحفظ ما تمّش. جرّب تحفظ تاني."));
+        setSaving(false);
+        return;
+      }
+      orderTrace("save:ids", { editingId: editing?.id ?? null, savedId: inv.id, queued: fromQueueFallback });
       } catch (postSaveError) {
         const err = postSaveError as { message?: string; stack?: string };
         orderTrace("save:error", {
@@ -5038,7 +5190,11 @@ function NewInvoice() {
               type="button"
               size="chip"
               variant={screenKind === "cash" ? "chipActive" : "chip"}
-              onClick={() => (isPurchase ? setPurchaseKind("cash") : setSaleKind("cash"))}
+              onClick={() => {
+                kindTouched.current = true;
+                if (isPurchase) setPurchaseKind("cash");
+                else setSaleKind("cash");
+              }}
             >
               {t("نقدي")}
             </Button>
@@ -5046,7 +5202,11 @@ function NewInvoice() {
               type="button"
               size="chip"
               variant={screenKind === "credit" ? "chipActive" : "chip"}
-              onClick={() => (isPurchase ? setPurchaseKind("credit") : setSaleKind("credit"))}
+              onClick={() => {
+                kindTouched.current = true;
+                if (isPurchase) setPurchaseKind("credit");
+                else setSaleKind("credit");
+              }}
             >
               {t("آجل")}
             </Button>
@@ -6231,6 +6391,7 @@ function NewInvoice() {
                     size="chip"
                     variant={saleKind === "cash" ? "chipActive" : "chip"}
                     onClick={() => {
+                      kindTouched.current = true;
                       setSaleKind("cash");
                       setMethod("cash");
                     }}
@@ -6242,6 +6403,7 @@ function NewInvoice() {
                     size="chip"
                     variant={saleKind === "credit" ? "chipActive" : "chip"}
                     onClick={() => {
+                      kindTouched.current = true;
                       setSaleKind("credit");
                       setMethod("credit");
                     }}

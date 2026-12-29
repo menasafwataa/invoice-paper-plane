@@ -143,7 +143,9 @@ describe("تجميد المدفوع ما بيتسربش", () => {
   });
 
   it("مسار الحفظ بيستخدم نفس الشرط، مش الـref لوحده", () => {
-    expect(SRC).toContain("!rebuildFreeze() ? round2(total) : paidSaveNow");
+    // ٢٩ ديسمبر ٢٠٢٦: النقدي مدفوع بالكامل دايمًا، والتجميد ما بيلمسش المدفوع.
+    expect(SRC).toContain('finalType === "cash_sale"');
+    expect(SRC).toContain("round2(Math.max(round2(total), round2(Number(editing?.paid_amount) || 0)))");
     expect(SRC).not.toContain("!rebuildFrozen.current ? round2(total)");
   });
 

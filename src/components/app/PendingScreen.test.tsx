@@ -1,56 +1,65 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * التأخير مش فشل.
+ * **صفر شاشات انتظار** (٢٩ ديسمبر ٢٠٢٦، مينا).
  *
- * مينا فتح البرنامج أونلاين على نت بطيء (٤.٧ كيلو/ثانية)، فبعد ٧ ثواني الشاشة كلها بقت
- * «الصفحة دي بطيئة في التحميل» — في كل فتحة. البرنامج عنده كاش، والمفروض يكمّل مش يقفل الشاشة.
- * التِست ده بيحمي القاعدة: تحميل بطيء ١٥ ثانية، والشاشة لسه بتدوّر، والمستخدم يقدر يتنقل.
+ * الراوتر بيرسم `PendingScreen` في كل صفحة طول ما اللودر شغال. كانت هياكل تحميل + سطر «لسه بنجهّز
+ * الشاشة…» + «إعادة المحاولة» + «افتح الرئيسية»، ومينا شافها واقفة عليها بعد ما رجع للبرنامج (سكرين
+ * شوت ٢:٤٦ ص). التِست ده بيقفل الباب: الشاشة ما بترسمش ولا حاجة، ولا بعد ١٥ ثانية، حتى لو اللودر
+ * علّق — والواحد بيخرج من الشريط السفلي مش من زرار على شاشة انتظار.
  */
-let pathname = "/reports";
+// `navigate` لازم ترجّع وعد: الكود بيعمل `.catch` على نتيجتها (`void router.navigate(...).catch(...)`).
+const navigate = vi.fn(() => Promise.resolve());
+const invalidate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
-  useRouter: () => ({ invalidate: vi.fn(), navigate: vi.fn() }),
+  useRouter: () => ({ invalidate, navigate }),
   useRouterState: ({ select }: { select: (s: { location: { pathname: string } }) => unknown }) =>
-    select({ location: { pathname } }),
+    select({ location: { pathname: "/reports" } }),
 }));
+const copies: string[] = [];
+vi.mock("@/lib/offline-cache", () => ({ servedCopiesSnapshot: () => copies }));
 
 const { PendingScreen } = await import("./PendingScreen");
 
-describe("شاشة التحميل", () => {
+describe("شاشة الانتظار", () => {
   beforeEach(() => {
     vi.useFakeTimers();
-    pathname = "/reports";
+    copies.length = 0;
+    navigate.mockClear();
   });
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("بعد ١٥ ثانية لسه بتدوّر، ومش بتحوّل الشاشة لخطأ", () => {
-    // الشاشة بقت هياكل تحميل (`animate-pulse`) مش سبينر بـaria-label — الحارس بقى على الهياكل.
+  it("ما بترسمش ولا حاجة — لا هيكل ولا سبينر ولا سطر ولا زرار", () => {
+    const { container } = render(<PendingScreen />);
+    expect(container.innerHTML).toBe("");
+    expect(container.querySelectorAll(".animate-pulse").length).toBe(0);
+  });
+
+  it("وبعد ١٥ ثانية لسه ما بترسمش ولا حاجة — اللودر المعلّق ما بيحوّلش الشاشة لانتظار", () => {
     const { container } = render(<PendingScreen />);
     act(() => {
       vi.advanceTimersByTime(15000);
     });
-    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
-    expect(screen.queryByText("الصفحة دي بطيئة في التحميل")).toBeNull();
-    // سطر هادي + زرار يعيد المحاولة، من غير ما يقفل الصفحة
-    expect(screen.getByText("إعادة المحاولة")).toBeTruthy();
+    expect(container.innerHTML).toBe("");
   });
 
-  it("التنقل لصفحة تانية بيصفّر العدّ", () => {
-    const { rerender, container } = render(<PendingScreen />);
+  it("جهاز فيه نسخة محفوظة: مفيش تحويل للرئيسية", () => {
+    copies.push("invoices");
+    render(<PendingScreen />);
     act(() => {
-      vi.advanceTimersByTime(8000);
+      vi.advanceTimersByTime(5000);
     });
-    expect(screen.getByText("إعادة المحاولة")).toBeTruthy();
+    expect(navigate).not.toHaveBeenCalled();
+  });
 
-    pathname = "/invoices";
-    rerender(<PendingScreen />);
+  it("جهاز مفيهوش ولا نسخة (أول تثبيت): التحويل للرئيسية مرة واحدة", () => {
+    render(<PendingScreen />);
     act(() => {
-      vi.advanceTimersByTime(1000);
+      vi.advanceTimersByTime(3100);
     });
-    expect(screen.queryByText("إعادة المحاولة")).toBeNull();
-    expect(container.querySelectorAll(".animate-pulse").length).toBeGreaterThan(0);
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 });
