@@ -1014,28 +1014,14 @@ function NewInvoice() {
   const [productSearch, setProductSearch] = useState("");
   const searchRef = useRef<HTMLInputElement | null>(null);
   /**
-   * **قايمة الأصناف بتفتح فوق الخانة لما الكيبورد ياكل المساحة تحتها** (٢٩ ديسمبر ٢٠٢٦، مينا:
-   * «كتبت بامي وقايمة الأصناف مش ظاهرة» — اللي كان ظاهر اقتراحات الكيبورد بس).
+   * **القايمة مكانها زي ٤٣٠ بالظبط، والحل زحزحة مش نقل** (٢٩ ديسمبر ٢٠٢٦، ريجريشن ٤٣١).
    *
-   * القايمة `absolute top-full` جوّه خانة الاسم، فبتترسم **تحت** الخانة. لما الكيبورد يفتح،
-   * `visualViewport` بيقصر والصفحة ما بتزحفش لتحت الخانة، فالقايمة كلها تقع ورا الكيبورد: الأصناف
-   * موجودة والقايمة مرسومة، بس مش باينة. القياس هنا بيقرر فوق ولا تحت — مساحة أقل من ٢٢٠ بكسل
-   * تحت الخانة ⇒ القايمة فوقها.
+   * محاولة «تفتح فوق الخانة» (`bottom-full`) خلت القايمة تختفي تمامًا على تليفون مينا: فوق الخانة
+   * فيه الهيدر وحاوية بتقص الزيادة، فالقايمة اترسمت بره الكادر. الرجوع لتحت الخانة (`top-full`)
+   * زي ما كانت، ومعاها `scrollIntoView` على أول ما تظهر — الصفحة تزحف لحد ما القايمة تبان فوق
+   * الكيبورد، من غير أي تغيير في مكانها داخل الصفحة.
    */
-  const [listAbove, setListAbove] = useState(false);
-  const measureListSide = useCallback(() => {
-    const el = searchRef.current;
-    if (!el) return;
-    const vv = (window as unknown as { visualViewport?: { height: number } }).visualViewport;
-    const visibleBottom = vv?.height ?? window.innerHeight;
-    setListAbove(visibleBottom - el.getBoundingClientRect().bottom < 220);
-  }, []);
-  useEffect(() => {
-    const vv = (window as unknown as { visualViewport?: EventTarget }).visualViewport;
-    if (!vv) return undefined;
-    vv.addEventListener("resize", measureListSide);
-    return () => vv.removeEventListener("resize", measureListSide);
-  }, [measureListSide]);
+  const suggestionListRef = useRef<HTMLUListElement | null>(null);
   const qtyRef = useRef<HTMLInputElement | null>(null);
   const [pick, setPick] = useState<Product | null>(null);
   // Lines whose price a person set by hand. A customer's price never overwrites one of those.
@@ -1867,6 +1853,17 @@ function NewInvoice() {
    * مكانه، والقايمة تيجي بعده بلحظة بدل ما توقف الإدخال.
    */
   const deferredMatches = useDeferredValue(sellableMatches);
+  /**
+   * **القايمة تتزحف لحد ما تبان** (٢٩ ديسمبر ٢٠٢٦): `top-full` بتحطها تحت الخانة، والكيبورد ممكن
+   * يغطيها. الزحزحة بتخليها فوق الكيبورد من غير ما نغيّر مكانها — والحل ده ما بيقدرش يخفيها.
+   */
+  useEffect(() => {
+    if (!ps || pick || deferredMatches.length === 0) return undefined;
+    const el = suggestionListRef.current;
+    if (!el) return undefined;
+    const t = setTimeout(() => el.scrollIntoView({ block: "nearest", behavior: "smooth" }), 60);
+    return () => clearTimeout(t);
+  }, [ps, pick, deferredMatches.length]);
   rt.mark("search");
   // A typed name that reads the same as one item (ة/ه, ي/ى, alef forms) is that item, never a new
   // one: otherwise the invoice creates a twin and the sale is not linked to the item's cost.
@@ -5540,9 +5537,7 @@ function NewInvoice() {
               setProductSearch(e.target.value);
               setPick(null);
               setNearHint(null);
-              measureListSide();
             }}
-            onFocus={measureListSide}
             onKeyDown={onEnterAdd}
           />
           {nearHint !== null && (
@@ -5613,9 +5608,8 @@ function NewInvoice() {
         </div>
           {ps && !pick && deferredMatches.length > 0 && (
             <ul
-              className={`absolute inset-x-0 z-20 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card ${
-                listAbove ? "bottom-full mb-1" : "top-full mt-1"
-              }`}
+              ref={suggestionListRef}
+              className="absolute inset-x-0 top-full z-20 mt-1 max-h-72 overflow-auto rounded-xl border border-border bg-popover shadow-card"
             >
               {deferredMatches.map((p) => (
                 <li key={p.id}>
