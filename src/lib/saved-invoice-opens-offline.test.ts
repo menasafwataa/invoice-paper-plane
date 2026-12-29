@@ -17,7 +17,10 @@ describe("an invoice just saved on the phone opens on the phone", () => {
   it("puts its lines with it, so the paper is never a total with no items", () => {
     const seed = SAVE.slice(SAVE.indexOf('qc.setQueryData(["invoice", inv.id]'));
     expect(seed.slice(0, 200)).toContain("invoice_items: savedLines");
-    expect(SAVE).toContain("const savedLines = savedItems.map((it) => ({");
+    // البنود بقت بتتبني بـ`linesForSave` (٢٩ ديسمبر ٢٠٢٦): السطر اللي كميته/سعره/خصمه ما اتغيّروش
+    // بيحتفظ بإجماليه المخزّن، ففتح فاتورة قديمة وحفظها مايغيّرش رقم. اللي بيتحقق هنا: البنود
+    // لسه بتروح مع المستند في نفس الكتابة.
+    expect(SAVE).toContain("const savedLines = linesForSave(savedItems,");
   });
 
   it("does it before the screen changes at all", () => {
