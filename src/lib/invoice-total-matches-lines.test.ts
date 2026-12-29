@@ -14,7 +14,10 @@ const SRC = stripComments(readFileSync(resolve(process.cwd(), "src/routes/_authe
 
 describe("الإجمالي = مجموع البنود قبل الحفظ", () => {
   it("الحارس موجود ومقارنته على مجموع إجماليات السطور", () => {
-    expect(SRC).toContain("const savedLinesSum = round2(savedItems.reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));");
+    expect(SRC).toContain("let savedLinesSum = round2(savedItems.reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));");
+    // الفرق القديم ما يوقفش البيع: اللقطة لو اختلفت عن الشاشة، البنود بتيجي من الشاشة.
+    expect(SRC).toContain('orderTrace("save:lines-from-live"');
+    expect(SRC).toContain("savedItems = (items ?? []).map((it) => ({");
     expect(SRC).toContain("if (Math.abs(savedLinesSum - round2(subtotal)) > 0.05) {");
   });
 

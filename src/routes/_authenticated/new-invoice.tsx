@@ -3600,14 +3600,41 @@ function NewInvoice() {
        * الحارس هنا **قبل أي كتابة**: مجموع إجماليات السطور لازم يساوي الإجمالي الفرعي اللي الحفظ
        * شايله. أي فرق أكبر من ٥ قروش = رفض برسالة فيها الرقمين، مش حفظ صامت برقم مش متطابق.
        */
-      const savedLinesSum = round2(savedItems.reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));
+      let savedLinesSum = round2(savedItems.reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));
+      /**
+       * **الفرق القديم ما يوقفش البيع** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد): فاتورة زي L-CR-16709 إجماليها
+       * ٦٬٢٤٠ وبنودها ٥٬٧٦٩ — لو مينا عدّل ملاحظة وحفظ، ما ينفعش الحارس يقفله على عيب مش هو اللي
+       * عمله. الشاشة أصلًا بتحسب الإجمالي الفرعي **من البنود**، فاللقطة القديمة (`itemsAtSave`) لو
+       * اختلفت عن بنود الشاشة، بنبني من الشاشة ونكمّل — يعني الفرق القديم بيتصلّح بمجموع البنود،
+       * وده مش اختراع رقم: البنود هي المصدر.
+       */
+      const liveSum = round2((items ?? []).reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));
+      if (Math.abs(savedLinesSum - round2(subtotal)) > 0.05 && Math.abs(liveSum - round2(subtotal)) <= 0.05 && (items ?? []).length > 0) {
+        orderTrace("save:lines-from-live", { saved: savedLinesSum, live: liveSum, subtotal: round2(subtotal) });
+        savedItems = (items ?? []).map((it) => ({
+          ...it,
+          total: lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0),
+        })) as typeof savedItems;
+        savedLinesSum = round2(savedItems.reduce((sum, it) => sum + round2(Number(it.total) || 0), 0));
+      }
       if (Math.abs(savedLinesSum - round2(subtotal)) > 0.05) {
         orderTrace("save:total-mismatch", { lines: savedLinesSum, subtotal: round2(subtotal), total });
+        /**
+         * لو الفاتورة القديمة أصلًا فيها فرق، الرسالة بتقول ده بصراحة — عشان مينا ما يفتكرش إنه هو
+         * اللي عمل الغلط.
+         */
+        const oldGap =
+          editing && Math.abs(round2(Number(editing.total) || 0) - round2((editing.invoice_items ?? []).reduce((sum, it) => sum + (Number(it.total) || 0), 0))) > 0.05;
         toast.error(
-          t("مجموع البنود {a} مش مطابق لإجمالي الفاتورة {b} — راجع البنود قبل الحفظ", {
-            a: String(savedLinesSum),
-            b: String(round2(subtotal)),
-          }),
+          oldGap
+            ? t("الفاتورة دي أصلًا فيها فرق قديم — البنود {a} والإجمالي {b}. راجع البنود قبل الحفظ", {
+                a: String(savedLinesSum),
+                b: String(round2(subtotal)),
+              })
+            : t("مجموع البنود {a} مش مطابق لإجمالي الفاتورة {b} — راجع البنود قبل الحفظ", {
+                a: String(savedLinesSum),
+                b: String(round2(subtotal)),
+              }),
         );
         setSaving(false);
         return;
