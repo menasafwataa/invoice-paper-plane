@@ -24,10 +24,11 @@ const party = (id: string, name: string): Party => ({ id, name, phone: null, ope
 describe("internal accounts", () => {
   it("التصنيف بيتحفظ وبيتقري، والشيل بيرجّعه", () => {
     writeInternalKind("u1", "p1", "owner");
-    expect(readInternalAccounts("u1")).toEqual({ p1: "owner" });
-    expect([...internalIdsFor("u1")]).toEqual(["p1"]);
+    expect(readInternalAccounts("u1")).toMatchObject({ p1: "owner" });
+    expect([...internalIdsFor("u1")]).toContain("p1");
+    // `null` = المستخدم شال العلامة: الحساب الافتراضي ما يرجعش لوحده.
     writeInternalKind("u1", "p1", null);
-    expect(readInternalAccounts("u1")).toEqual({});
+    expect([...internalIdsFor("u1")]).not.toContain("p1");
   });
 
   it("حساب متعلّم بيتشال من مديونية العملاء ويفضل في الداخلي", () => {
