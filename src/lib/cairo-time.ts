@@ -18,8 +18,15 @@ const DAY = new Intl.DateTimeFormat("en-CA", {
 });
 
 /** YYYY-MM-DD in Cairo. Empty string for a value that is not a date. */
+/**
+ * **التاريخ المخزّن رقم بيتقرا كـepoch** (٢٩ ديسمبر ٢٠٢٦): تسع سندات على جهاز مينا تاريخها مخزّن
+ * **رقم** (epoch) مش نص ISO. `new Date("1766…")` بترجّع تاريخ غير صالح، فـ`cairoDay` كانت ترجّع
+ * نص فاضي والسند يتحسب في الرصيد ويغيب عن كل تقرير بالتاريخ (ديسمبر: ٥٠ سند بدل ٤١).
+ * القراءة بقت تقبل الرقم والنص الرقمي، والكتابة تفضل نص ISO دايمًا.
+ */
 export function cairoDay(value: string | number | Date): string {
-  const d = value instanceof Date ? value : new Date(value);
+  const numeric = typeof value === "string" && /^\d{9,14}(\.\d+)?$/.test(value.trim()) ? Number(value) : value;
+  const d = numeric instanceof Date ? numeric : new Date(numeric);
   if (Number.isNaN(d.getTime())) return "";
   return DAY.format(d);
 }

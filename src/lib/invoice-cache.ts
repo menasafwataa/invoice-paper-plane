@@ -626,6 +626,28 @@ export async function adoptSavedInvoice(
  * بعدين في الخلفية، قايمة واحدة بين كل `yieldToUi` عشان الواجهة تتنفس. الفاتورة نفسها مكتوبة
  * على الجهاز من `adoptSavedInvoice` (مفتاح `invoice:<id>`) — يعني مفيش صف بيضيع لو التطبيق اتقفل.
  */
+/**
+ * «آخر المستندات المحفوظة على الجهاز»: رؤوس بس، ٣٠٠ صف، بلا سكوب.
+ *
+ * الاسم مقصود **من غير سكوب**: `scopeKey()` بيتغيّر لما الدور يتعرف (owner/manager/self) أو لما
+ * الشركة تتبدّل، والقوايم المكتوبة بالسكوب القديم بتختفي من القراءة بعد التبديل. ده اللي خلّى
+ * فاتورة محفوظة تبان بعد ريلود وتختفي بعد دقيقتين على جهاز مينا (٢٩ ديسمبر ٢٠٢٦).
+ */
+export const RECENT_SAVES = "invoices_saved";
+const RECENT_SAVES_LIMIT = 300;
+
+async function rememberSavedRow(userId: string, row: Invoice): Promise<void> {
+  if (!userId || !row?.id) return;
+  const previous = (await readOfflineEntry<Invoice[]>(RECENT_SAVES, userId).catch(() => undefined)) ?? [];
+  const rest = (Array.isArray(previous) ? previous : []).filter((r) => String(r?.id ?? "") !== String(row.id));
+  const header = { ...row, invoice_items: [] } as unknown as Invoice;
+  const next = [header, ...rest].slice(0, RECENT_SAVES_LIMIT);
+  const written = await writeOfflineEntryVerified(userId, RECENT_SAVES, { data: next, savedAt: Date.now() } as never).catch(
+    () => false,
+  );
+  if (!written) throw new Error("آخر المحفوظ ما اتكتبش على الجهاز");
+}
+
 export async function rememberLocalInvoice(userId: string, row: Invoice): Promise<void> {
   if (!userId || !row?.id) return;
   /**
@@ -735,6 +757,15 @@ export async function rememberLocalInvoice(userId: string, row: Invoice): Promis
     const repaired = await ensureInvoiceDocument(userId, row, keptLines).catch(() => false);
     if (!repaired) throw new InvoiceWriteFailedError(row.id);
   }
+  /**
+   * **صف في «آخر المحفوظ» في نفس اللحظة** (٢٩ ديسمبر ٢٠٢٦): القوايم الكبيرة بتتكتب بعد ١٫٥ ثانية في
+   * الخلفية، وبتفشل في السكات لو التخزين اتملى أو الدور اتغيّر. القايمة الصغيرة دي (٣٠٠ رأس، بلا
+   * بنود وبلا سكوب) بتتكتب **قبل** ما الحفظ يرجع، فالقايمة تقراها مع الأربع أسماء الكبيرة وتلاقي
+   * الفاتورة اللي اتسجلت توها — على طول، وبعد أي ريلود.
+   */
+  await rememberSavedRow(userId, row).catch((e) => {
+    noteMirrorEvent({ name: RECENT_SAVES, reason: "threw", detail: String((e as Error)?.message ?? e) });
+  });
   const queued = pendingListRows.get(userId) ?? new Map<string, Invoice>();
   queued.set(row.id, row);
   pendingListRows.set(userId, queued);

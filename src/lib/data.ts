@@ -1190,7 +1190,19 @@ export async function invoicesForScreen(
    * إن قايمته تنقص مئات الفواتير. الاتحاد بالمعرّف والأحدث بيكسب، فوجودها آخر الترتيب ما بيضرّش،
    * وشيلها بيسقط صفوف على الجهاز اللي محتاجها.
    */
-  const names = [`invoices:${scopeKey()}`, "invoices", `invoices_full:${scopeKey()}`, "invoices_full"];
+  /**
+   * **آخر المستندات المحفوظة على الجهاز** (٢٩ ديسمبر ٢٠٢٦): قايمة صغيرة (٣٠٠ صف، رؤوس بس) بتتكتب
+   * **في نفس لحظة الحفظ** مع صف المستند، ومن غير سكوب. الحاجة اللي بتضمن إن الفاتورة اللي اتسجلت
+   * توها تبان في القايمة على طول، وبعد أي ريلود، وبعد أي تبديل دور (owner/manager/self) — قبل كده
+   * الاعتماد كان على كتابة القوايم الكبيرة اللي بتتأجل ١٫٥ ثانية وبتفشل في السكات لو التخزين اتملى.
+   */
+  const names = [
+    "invoices_saved",
+    `invoices:${scopeKey()}`,
+    "invoices",
+    `invoices_full:${scopeKey()}`,
+    "invoices_full",
+  ];
   const lists: Array<Invoice[] | undefined> = [];
   /** وقت كتابة كل قايمة — الحكم بين نسختين لنفس المستند (٢٧ ديسمبر ٢٠٢٦). */
   const stamps: Array<{ rows?: Invoice[] | undefined; savedAt: number }> = [];

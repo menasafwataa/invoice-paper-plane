@@ -332,7 +332,13 @@ export function auditBooks({ products, invoices, log = [], notes = [] }: AuditIn
       .map((it) => r3((Number(it.qty) || 0) * (Number(it.unit_factor) || 1)))
       .sort((a, b) => a - b)
       .join(",");
-    const key = `${(inv.party_name ?? "").trim()}|${inv.invoice_type}|${r3(Number(inv.total) || 0)}|${qtySig}`;
+    /**
+     * **اليوم جزء من مفتاح التكرار** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد بعد القياس على نسخة مينا):
+     * من غير اليوم كانت ٢٧١–٣٠٣ مجموعة «مشتبهة»، وأغلبها نفس العميل ونفس المبلغ في **أيام مختلفة**
+     * (بيع متكرر عادي). باليوم: ١٢–١٤ مجموعة بس. والحالتين الحقيقيتين اللي مينا واقف عندهما
+     * (كرتونة ٥٬٥٩٣٫٦٢ في ١٩/١٢ · اسلام ٩٠٠ في ١٦/١٢) **نفس اليوم** فبيفضلوا ظاهرين.
+     */
+    const key = `${(inv.party_name ?? "").trim()}|${inv.invoice_type}|${r3(Number(inv.total) || 0)}|${qtySig}|${dayOf(inv.created_at)}`;
     const list = dupKey.get(key);
     if (list) list.push(inv);
     else dupKey.set(key, [inv]);

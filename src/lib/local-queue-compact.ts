@@ -82,6 +82,17 @@ export async function applyQueuedLocally(userId: string, localId: string): Promi
   try {
     await rememberLocalInvoice(userId, row);
     /**
+     * **المستند بيتكتب تحت المعرّف اللي الشاشة هتقرا بيه كمان** (٢٩ ديسمبر ٢٠٢٦).
+     *
+     * صف الطابور معرّفه `localId` (مفتاح الحفظ)، والفاتورة نفسها ليها `invoice.id`. لما الاتنين
+     * يختلفوا، المستند بيتكتب تحت `invoice:<localId>` والشاشة تفتح `invoice:<id>` فتقول «الفاتورة
+     * مش موجودة على الجهاز» — نفس الشكوى المقاسة. الكتابة التانية صف صغير، وممنوعة توقف الحفظ.
+     */
+    const realId = String((entry.invoice as { id?: string | null } | undefined)?.id ?? "");
+    if (realId && realId !== row.id) {
+      await rememberLocalInvoice(userId, { ...row, id: realId }).catch(() => undefined);
+    }
+    /**
      * **القوايم بتتكتب دلوقتي، مش على مؤقت** (٢٥ ديسمبر ٢٠٢٦، قياس المراجع: فاتورة محفوظة موجودة
      * في `invoices_full` بس ومش في `invoices:owner` اللي القايمة بتقرا منه، و`doc_counts` بيعدّ
      * واحدة من تلاتة).

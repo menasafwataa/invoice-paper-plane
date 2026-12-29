@@ -4736,7 +4736,27 @@ function NewInvoice() {
        * اللي بيتحدّث هنا هو اللي الفاتورة بتحرّكه فعلًا؛ الباقي (عروض · طلبيات · إشعارات · زيارات)
        * بيتحدّث في مكانه، والأرصدة بعد ثانية ونص زي ما كانت.
        */
-      for (const key of ["invoices", "invoice_items", "products", "product_stock", "parties", "payments", "settings"]) {
+      /**
+       * **المفاتيح اللي كانت بتفضل قديمة** (٢٩ ديسمبر ٢٠٢٦، قياس على ٤٤٦): الفاتورة بتتحفظ والقايمة
+       * والعدّاد ما بيتحركوش — `doc_counts` (عدّاد «cash_sale 6,587») و`invoices_page` (أول ٣٠٠ صف
+       * اللي الشاشة بترسم منهم) مفاتيحهم **مش تحت `["invoices"]`**، فالإبطال كان بيسيبهم على حالهم
+       * لحد ريلود كامل.
+       */
+      for (const key of [
+        "invoices",
+        "invoices_page",
+        "invoices_full",
+        "invoices_recent",
+        "doc_counts",
+        "home_summary",
+        "party_balances",
+        "invoice_items",
+        "products",
+        "product_stock",
+        "parties",
+        "payments",
+        "settings",
+      ]) {
         void qc.invalidateQueries({ queryKey: [key] });
       }
       /**
