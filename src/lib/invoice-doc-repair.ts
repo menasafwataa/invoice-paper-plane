@@ -132,7 +132,21 @@ export async function runInvoiceDocRepair(deps: DocRepairDeps): Promise<DocRepai
 }
 
 /** التوصيل الحقيقي: نفس القراءة والكتابة اللي الشاشات بتستخدمها. */
+/**
+ * **الترميم الشامل متوقف** (٢٩ ديسمبر ٢٠٢٦، قرار الوالد: «اقتل الترميم الشامل»).
+ *
+ * كان بيمشي على **كل** فواتير الجهاز (٢١٬٥٠٨) ويكتب مستند لكل واحدة: ٣٫٥ فاتورة/ثانية ⇒ ~١٫٧ ساعة،
+ * وقمة ذاكرة ٧١٣ ميجا. وكمان أول مشتبه في الفواتير اللي طلعت بلا بنود (كتابة نسخة فوق السليمة).
+ *
+ * الترميم بقى **للفاتورة اللي بتتفتح بس** (`ensureInvoiceDocument` في مسار الفتح)، وعند الطلب.
+ * الدالة دي بترجع `null` دايمًا، ومفيش أي مكان بيناديها بعد ما اتشالت من طابور بدء التشغيل.
+ */
 export async function startInvoiceDocRepair(): Promise<DocRepairReport | null> {
+  return null;
+}
+
+/** التنفيذ القديم — متساب للمرجع بس، ومش بيتنادى. */
+async function startInvoiceDocRepairLegacy(): Promise<DocRepairReport | null> {
   const uid = storedUserId();
   if (!uid) return null;
   if (readDocRepairState(uid)?.status === "done") return null;
