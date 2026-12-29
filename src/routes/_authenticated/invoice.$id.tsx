@@ -1521,6 +1521,7 @@ function InvoiceDetail() {
         title={t("حذف الفاتورة")}
         description={deleteText}
         confirmLabel={t("حذف")}
+        destructive
         onConfirm={doDelete}
       />
     </div>
