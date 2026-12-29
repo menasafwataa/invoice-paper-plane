@@ -25,7 +25,8 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { isStopped, type InvoiceItem, type Order, type Product, type AppSettings } from "@/lib/types";
+import { hasUnit2, isStopped, type InvoiceItem, type Order, type Product, type AppSettings } from "@/lib/types";
+import { unitSwitchLine } from "@/lib/unit-switch";
 import { orderCanBeDeleted } from "@/lib/order-rules";
 
 import { t } from "@/lib/i18n";
@@ -645,6 +646,56 @@ function OrderEditor({
   const [rowQty, setRowQty] = useState("");
   const [rowPrice, setRowPrice] = useState("");
 
+  /**
+   * **الطلبية بالوحدة اللي العميل طلبها** (٢٩ ديسمبر ٢٠٢٦، قرار مينا): سطر الطلبية كان `unit_factor: 1`
+   * دايمًا، فالعميل اللي بيطلب «٣ كراتين» من اللينك كانت بتتحول لفاتورة **٣ قطع** — رقم غلط بيتحفظ.
+   * دلوقتي السطر بيحمل وحدته ومعاملها، والتحويل للفاتورة بيحافظ على الاتنين.
+   * السطر القديم (بلا وحدة) بيفضل قطعة زي ما هو — تاريخه ما بيتغيّرش.
+   */
+  const switchLineUnit = (idx: number, second: boolean) => {
+    const it = items[idx];
+    if (!it?.product_id) return;
+    const prod = products.find((p) => p.id === it.product_id);
+    if (!prod || !hasUnit2(prod)) return;
+    const fromFactor = Number(it.unit_factor) || 1;
+    const toFactor = second ? Number(prod.unit2_factor) || 1 : 1;
+    if (fromFactor === toFactor) return;
+    const switched = unitSwitchLine({
+      qty: Number(it.qty) || 0,
+      price: Number(it.price) || 0,
+      unitCost: 0,
+      fromFactor,
+      toFactor,
+      isReturn: false,
+      isPurchase: false,
+      basePrice: priceFor(prod),
+      cartonPrice: Number(prod.unit2_price) || 0,
+      listPrice: Number(listPriceMap.get(prod.id)) || 0,
+    });
+    if (!switched.exact) {
+      toast.error(t("الكمية مش بتتقسم على الوحدة دي بالظبط — السطر فاضل بوحدته"));
+      return;
+    }
+    const price = round2(switched.price);
+    const qty = switched.qty;
+    setItems((list) =>
+      list.map((x, i) =>
+        i === idx
+          ? {
+              ...x,
+              unit: second ? (prod.unit2_name as string) : prod.unit,
+              unit_factor: toFactor,
+              qty,
+              price,
+              total: round2(qty * price),
+            }
+          : x,
+      ),
+    );
+    setRowQty(String(qty));
+    setRowPrice(String(price));
+  };
+
   const setQty = (idx: number, qty: number) =>
     setItems((list) => list.map((it, i) => (i === idx ? { ...it, qty, total: round2(qty * Number(it.price)) } : it)));
   const setPrice = (idx: number, price: number) =>
@@ -829,6 +880,29 @@ function OrderEditor({
                   <p className="text-center text-sm text-muted-foreground">
                     {formatQty(Number(items[rowMenu].qty))} {items[rowMenu].unit} — <Money value={Number(items[rowMenu].total) || 0} settings={settings} />
                   </p>
+                  {rowEdit && rowMenu !== null && items[rowMenu]?.product_id
+                    ? (() => {
+                        const it = items[rowMenu]!;
+                        const prod = products.find((p) => p.id === it.product_id);
+                        if (!prod || !hasUnit2(prod)) return null;
+                        const onSecond = (Number(it.unit_factor) || 1) > 1;
+                        return (
+                          <div className="flex gap-2">
+                            {[false, true].map((second) => (
+                              <Button
+                                key={String(second)}
+                                size="sm"
+                                variant={onSecond === second ? "chipActive" : "chip"}
+                                className="flex-1"
+                                onClick={() => switchLineUnit(rowMenu!, second)}
+                              >
+                                {second ? `${prod.unit2_name} (${formatQty(Number(prod.unit2_factor) || 0)})` : prod.unit}
+                              </Button>
+                            ))}
+                          </div>
+                        );
+                      })()
+                    : null}
                   {rowEdit ? (
                     <div className="grid grid-cols-2 gap-2">
                       <div>

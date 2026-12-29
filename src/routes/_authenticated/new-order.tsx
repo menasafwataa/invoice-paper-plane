@@ -31,7 +31,8 @@ import { VoiceOrderDialog } from "@/components/app/VoiceOrderDialog";
 import { ImportInvoiceList } from "@/components/app/ImportInvoiceList";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { isStopped, type Invoice, type InvoiceItem, type Product } from "@/lib/types";
+import { hasUnit2, isStopped, type Invoice, type InvoiceItem, type Product } from "@/lib/types";
+import { unitSwitchLine } from "@/lib/unit-switch";
 import type { VoiceOrder } from "@/lib/voice-order";
 
 import { t } from "@/lib/i18n";
@@ -195,6 +196,46 @@ function NewOrder() {
   const setPrice = (idx: number, price: number) =>
     // نفس قاعدة الفاتورة: السعر المقرّب خانتين هو اللي بيتخزن وبيتحسب منه السطر.
     setItems((list) => list.map((it, i) => (i === idx ? { ...it, price: round2(price), total: round2(Number(it.qty) * round2(price)) } : it)));
+  /**
+   * **العميل بيطلب بالوحدة اللي بيفهمها** (٢٩ ديسمبر ٢٠٢٦، قرار مينا): سطر الطلبية كان `unit_factor: 1`
+   * دايمًا، فطلب «٣ كراتين» من اللينك كان بيتحول لفاتورة **٣ قطع**. السطر بقى بيحمل وحدته ومعاملها،
+   * والسعر بيتفسّر على الوحدة اللي اختارها (قايمة العميل × المعامل لو ليه قايمة).
+   */
+  const switchLineUnit = (idx: number, second: boolean) => {
+    const it = items[idx];
+    if (!it?.product_id) return;
+    const prod = products.find((p) => p.id === it.product_id);
+    if (!prod || !hasUnit2(prod)) return;
+    const fromFactor = Number(it.unit_factor) || 1;
+    const toFactor = second ? Number(prod.unit2_factor) || 1 : 1;
+    if (fromFactor === toFactor) return;
+    const switched = unitSwitchLine({
+      qty: Number(it.qty) || 0,
+      price: Number(it.price) || 0,
+      unitCost: 0,
+      fromFactor,
+      toFactor,
+      isReturn: false,
+      isPurchase: false,
+      basePrice: priceFor(prod),
+      cartonPrice: Number(prod.unit2_price) || 0,
+      listPrice: Number(listPriceMap.get(prod.id)) || 0,
+    });
+    if (!switched.exact) {
+      toast.error(t("الكمية مش بتتقسم على الوحدة دي بالظبط — السطر فاضل بوحدته"));
+      return;
+    }
+    const price = round2(switched.price);
+    const qty = switched.qty;
+    setItems((list) =>
+      list.map((x, i) =>
+        i === idx
+          ? { ...x, unit: second ? (prod.unit2_name as string) : prod.unit, unit_factor: toFactor, qty, price, total: round2(qty * price) }
+          : x,
+      ),
+    );
+  };
+
   const remove = (idx: number) => setItems((list) => list.filter((_, i) => i !== idx));
 
   const valid = (): boolean => {
@@ -571,6 +612,27 @@ function NewOrder() {
                     </p>
                   </div>
                 </div>
+                {(() => {
+                  const prod = it.product_id ? products.find((p) => p.id === it.product_id) : undefined;
+                  if (!prod || !hasUnit2(prod)) return null;
+                  const onSecond = (Number(it.unit_factor) || 1) > 1;
+                  return (
+                    <div className="mt-1.5 flex gap-1.5">
+                      {[false, true].map((second) => (
+                        <button
+                          key={String(second)}
+                          type="button"
+                          onClick={() => switchLineUnit(i, second)}
+                          className={`flex-1 rounded-full border px-2 py-1 text-xs font-bold ${
+                            onSecond === second ? "border-primary bg-primary-fill text-primary-foreground" : "border-border bg-card"
+                          }`}
+                        >
+                          {second ? `${prod.unit2_name} (${formatQty(Number(prod.unit2_factor) || 0)})` : prod.unit}
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })()}
               </li>
             ))}
           </ul>
