@@ -37,3 +37,20 @@ export function traceOff(flag: string): void {
     // مفيش حاجة تتشال.
   }
 }
+
+/**
+ * **التتبّع في العنوان الحالي بس** (٢٩ ديسمبر ٢٠٢٦): `traceOn` بتحفظ المفتاح في الجهاز، فمرة واحدة
+ * `?trace=open` كانت كفاية إن لوحة «قياس الفتح» تفتح **لوحدها مع كل شاشة** وتغطي المحتوى — المراجع
+ * ما قدرش يضيف صنف لأن اللوحة كانت فوق الزرار.
+ *
+ * الدالة دي بتقرا العنوان الحالي بس، ومفيش أي حفظ: اللوحة تظهر بس طول ما `?trace=open` في العنوان،
+ * وأي فتحة عادية (من غير الباراميتر) ما بتعرضش حاجة.
+ */
+export function traceInUrlNow(flag: string): boolean {
+  try {
+    if (typeof window === "undefined" || typeof window.location === "undefined") return false;
+    return new RegExp(`[?&]trace=${flag}\\b`).test(window.location.search);
+  } catch {
+    return false;
+  }
+}

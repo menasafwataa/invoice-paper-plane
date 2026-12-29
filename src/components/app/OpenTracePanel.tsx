@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { openTraceMarks, type OpenTraceMark } from "@/lib/open-trace";
-import { traceOn } from "@/lib/trace-flag";
+import { traceInUrlNow } from "@/lib/trace-flag";
 import { t } from "@/lib/i18n";
 
 /**
@@ -41,7 +41,12 @@ export function OpenTracePanel() {
   const [marks, setMarks] = useState<OpenTraceMark[]>([]);
 
   useEffect(() => {
-    if (!traceOn("open")) return;
+    /**
+     * **اللوحة ما تفتحش لوحدها** (٢٩ ديسمبر ٢٠٢٦): كانت بتقرا العلم المحفوظ، فمرة واحدة `?trace=open`
+     * كانت كفاية إنها تفتح مع كل شاشة وتغطي المحتوى (المراجع ما قدرش يضيف صنف). بقت على العنوان
+     * الحالي بس، وأي فتحة عادية ما بتعرضش حاجة.
+     */
+    if (!traceInUrlNow("open")) return;
     // بعد أول رسم: الأرقام اللي بتتسجل في الرسم نفسه تكون خلصت.
     const id = setTimeout(() => {
       setMarks(openTraceMarks());
