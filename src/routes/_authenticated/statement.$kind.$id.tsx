@@ -1048,10 +1048,27 @@ function StatementBody() {
          * (شريط «٣١٣ حركة ومعروض منها ٥٠» كان اتشال في ٢٥ ديسمبر بطلب مينا لأنه كان بيقول للمستخدم
          * إن الرقم اللي قدامه غلط. ده مش تحذير من رقم غلط — ده تعريف باللي معروض، فمختلف.)
          */}
-        <div className="border-b border-border bg-secondary px-3 py-2 text-[11px] text-muted-foreground">
-          {t("معروض")} {Math.min(shownRows, screenRows.length)} {t("من")} {screenRows.length} {t("حركة")}
-          {" · "}
-          {t("السندات")} {payments.length}
+        <div className="flex flex-wrap items-center gap-2 border-b border-border bg-secondary px-3 py-2 text-[11px] text-muted-foreground">
+          <span>
+            {t("معروض")} {Math.min(shownRows, screenRows.length)} {t("من")} {screenRows.length} {t("حركة")}
+            {" · "}
+            {t("السندات")} {payments.length}
+          </span>
+          {/**
+           * **«عرض الكل» جنب الرقم نفسه** (٢٩ ديسمبر ٢٠٢٦، مينا: «الكشف مقصوص عند ٥٠»).
+           *
+           * الزرار كان تحت الجدول بس، وكشف فيه ٢٩٩ حركة معناها إن اللي عايز يشوف آخر حركة لازم
+           * يدوس «عرض المزيد» خمس مرات. الزرار هنا بيفتح الكل مرة واحدة، والسطر بيفضل يقول الرقمين.
+           */}
+          {screenRows.length > shownRows && (
+            <button
+              type="button"
+              className="rounded-md border border-border bg-card px-2 py-0.5 font-semibold text-primary"
+              onClick={() => setShownRows(screenRows.length)}
+            >
+              {t("اعرض الكل")} ({screenRows.length})
+            </button>
+          )}
         </div>
         <div className="grid grid-cols-[1fr_auto_auto] gap-3 border-b border-border bg-secondary px-3 py-2 text-xs font-semibold text-muted-foreground">
           <span>{t("البيان")}</span><span>{t("الحركة")}</span><span className="w-20 text-end">{t("الرصيد")}</span>

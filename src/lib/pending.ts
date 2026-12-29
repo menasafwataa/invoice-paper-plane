@@ -48,6 +48,7 @@ import { applyOrderDone } from "./order-done";
 // الصفحة». السطر ده هو الإصلاح.
 import { useNotLoaded } from "./offline-status";
 import { noteMirrorEvent } from "./mirror-log";
+import { canonicalPartyMap } from "./balance-keys";
 
 /** An invoice saved on the device that has not reached the server yet (no real number). */
 export type PendingInvoice = Invoice & {
@@ -1560,7 +1561,26 @@ function deviceBase(
    * بييجي من `balancesOfParties()` في `read-all.ts` بس. السطر ده بيحسب على قوايم جاية من السيرفر
    * لمقارنة النسخة، ومين ما يقرا الملف بعد كده ما ياخدهوش مصدر رقم.
    */
-  const map = devicePartyBalances({ customers: withOpening(customers), suppliers: withOpening(suppliers), invoices: serverInvoices, payments: serverPayments });
+  /**
+   * **نفس مفاتيح الطرف اللي الكشف بيقرا بيها** (٢٩ ديسمبر ٢٠٢٦، مينا: «سند قبض ام فرج» — القايمة
+   * ١٬٢٥٥٫٥ والكشف ٥٩٥٫٥، والفرق ٦٦٠ = سند قبض واحد).
+   *
+   * الكشف بيمرّر كل مستند على `canonicalPartyMap` (معرّف الطرف الأساسي + بدائله `clientId`/`qid`)،
+   * والقايمة كانت بتضيف `party_id` بالحرف — فسند مربوط بمعرّف بديل بيتحسب في الكشف ويغيب عن القايمة.
+   * الخريطة بقت تمرّ على نفس التوحيد، والرقم واحد من المصدر.
+   */
+  const canonical = canonicalPartyMap([...withOpening(customers), ...withOpening(suppliers)] as never);
+  const relink = <T extends { party_id?: string | null }>(rows: T[]): T[] =>
+    rows.map((r) => {
+      const to = r.party_id ? canonical.get(String(r.party_id)) : undefined;
+      return to && to !== r.party_id ? ({ ...r, party_id: to } as T) : r;
+    });
+  const map = devicePartyBalances({
+    customers: withOpening(customers),
+    suppliers: withOpening(suppliers),
+    invoices: relink(serverInvoices),
+    payments: relink(serverPayments),
+  });
   deviceBaseBuildsCount += 1;
   deviceBaseCache = { customers, suppliers, invoices: serverInvoices, payments: serverPayments, map: new Map(map) };
   return map;
@@ -1691,9 +1711,16 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
   const serverRows = normalizePartyBalancesRows(server);
   const disagreements = balanceDisagreements(map, serverRows.rows);
   const missingDocs = missingDocumentCount(counts, serverInvoices?.length ?? 0, serverPayments?.length ?? 0);
+  /**
+   * **معرّف الطرف بيتوحّد قبل ما يتحسب** (٢٩ ديسمبر ٢٠٢٦): نفس قاعدة الكشف (`canonicalPartyMap`).
+   * سند أو فاتورة بمعرّف بديل (`clientId`/`qid`) كان بيتحسب على مفتاح مش موجود في القايمة، فالقايمة
+   * تطبع رقم أقل من الكشف بالفرق ده بالظبط.
+   */
+  const canonicalParties = canonicalPartyMap([...(customers ?? []), ...(suppliers ?? [])] as never);
   const add = (type: "customer" | "supplier", partyId: string | null | undefined, delta: number) => {
     if (!partyId || !delta) return;
-    const key = `${type}:${partyId}`;
+    const resolved = canonicalParties.get(String(partyId)) ?? String(partyId);
+    const key = `${type}:${resolved}`;
     map.set(key, (map.get(key) ?? 0) + delta);
   };
   const bump = (inv: Pick<Invoice, "invoice_type" | "total" | "paid_amount">, partyId: string | null | undefined, sign: 1 | -1) => {
