@@ -40,14 +40,28 @@ export function deriveInvoiceMovements(invoices: InvoiceLike[], items?: ItemLike
       : Array.isArray(inv["invoice_items"])
         ? (inv["invoice_items"] as ItemLike[])
         : [];
+    /**
+     * **الصنف اللي في سطرين في نفس الفاتورة = حركة واحدة** (٢٩ ديسمبر ٢٠٢٦).
+     *
+     * المعرّف `inv:<الفاتورة>:<الصنف>`، فلو الصنف اتكتب مرتين (٢ كرتونة + ٣ علب) الاتنين بياخدوا
+     * **نفس المعرّف** — والكتابة بتقع على صف واحد، فحركة السطر التاني بتضيع في الاستعادة والرصيد
+     * بعدها غلط. `movementsForInvoice` في `stock-ledger.ts` بتجمّعهم من زمان؛ دي كانت لسه بتطلع
+     * سطر لكل بند. التجمع هنا **قبل** الإشارة، فالاتنين بنفس الأثر بالوحدة الأساسية.
+     */
+    const byProduct = new Map<string, number>();
     for (const it of rows) {
-      const pid = it?.["product_id"];
+      const pid = String(it?.["product_id"] ?? "");
       const qty = Number(it?.["qty"]) || 0;
       if (!pid || !qty) continue;
+      const base = qty * (Number(it?.["unit_factor"]) || 1);
+      byProduct.set(pid, (byProduct.get(pid) ?? 0) + base);
+    }
+    for (const [pid, base] of byProduct) {
+      if (!base) continue;
       out.push({
-        id: `inv:${id}:${String(pid)}`,
-        product_id: String(pid),
-        qty: sign * qty * (Number(it?.["unit_factor"]) || 1),
+        id: `inv:${id}:${pid}`,
+        product_id: pid,
+        qty: sign * base,
         kind: "invoice",
         reference: (inv["number"] as string | null) ?? null,
         created_at: String(inv["created_at"] ?? new Date().toISOString()),
