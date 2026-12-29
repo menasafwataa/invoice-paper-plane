@@ -701,6 +701,17 @@ function ReportsBody() {
           unlocked={profitUnlocked}
         />
       )}
+      {/**
+       * **«العملاء اللي عليهم فلوس»** (٢٩ ديسمبر ٢٠٢٦، طلب مينا): كان بيطلب من حد يحسبله مين عليه
+       * فلوس، والحساب من التصدير طلع غلط (فيه مستندات معلّقة). التقرير ده بيحسب من مستندات الجهاز
+       * بنفس دالة كشف الحساب، ومكانه هنا في التقارير مش شاشة مخبّية.
+       */}
+      <Link
+        to="/receivables"
+        className="mt-2 block rounded-xl border border-border bg-card p-3.5 text-center text-sm font-bold text-primary shadow-card"
+      >
+        {t("العملاء اللي عليهم فلوس")}
+      </Link>
       <PeriodPicker value={period} onChange={setPeriod} />
       <AllPeriodsNote shown={!win} />
       {!isPurchaseReport && (

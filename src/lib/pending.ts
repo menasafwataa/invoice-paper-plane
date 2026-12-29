@@ -1672,7 +1672,17 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     partyKeys,
     uncovered,
   });
-  if (db && db.size > 0 && uncovered === 0 && (queue?.length ?? 0) === 0 && (writes?.length ?? 0) === 0) {
+  /**
+   * **خريطة القاعدة مش مصدر الرقم في الوضع المحلي** (٢٩ ديسمبر ٢٠٢٦، عيب مينا: القايمة بتعرض
+   * إجمالي المدفوع بدل الرصيد — شنودة ادور ١٥٦٬٤٠٣ ومدفوعاتها ١٥٦٬٤٠٣ والرصيد ٠).
+   *
+   * خريطة `localDbBalances` بتتبني وقت بناء القاعدة؛ في الوضع المحلي مفيش سيرفر يحدّثها، فبتفضل
+   * على صورة قديمة (قبل ما السندات تتسجّل) ⇒ القايمة تقرا فواتير بلا مدفوعات. الكشف بيقرا
+   * المستندات فبيطلع صح — ومن هنا رقمين لنفس العميل.
+   *
+   * القاعدة: في الوضع المحلي الحساب من المستندات دايمًا (نفس دالة الكشف). وضع السيرفر زي ما هو.
+   */
+  if (!isLocalOnly() && db && db.size > 0 && uncovered === 0 && (queue?.length ?? 0) === 0 && (writes?.length ?? 0) === 0) {
     const map = new Map(db);
     const serverRows = normalizePartyBalancesRows(server);
     return {
