@@ -1876,6 +1876,23 @@ function NewInvoice() {
   const productsMissing = useNotLoaded("products");
   const productsReady = !productsMissing;
   const itemNoteHere = itemNote({ typed: ps, ready: productsReady, missing: productsMissing });
+  /**
+   * **«نزّل الأصناف» في الوضع المحلي وعد بتنزيل مش موجود** (٢٩ ديسمبر ٢٠٢٦، ٤٤٠): `startWarmUp` كل
+   * خطواتها بتبدأ بـ`if (isLocalOnly()) return` (`warmup.ts:110/154/172/195`)، فالدوس على الزرار ما
+   * بيعملش حاجة ولا بيقول حاجة. في الوضع المحلي بقى طريق للاسترجاع من نسخة احتياطية — اللي هو
+   * الحاجة الحقيقية اللي بترجّع الأصناف.
+   */
+  const itemsDownloadOrRestore = isLocalOnly() ? (
+    <button
+      type="button"
+      className="text-xs font-semibold text-primary underline"
+      onClick={() => void navigate({ to: "/backup" })}
+    >
+      {t("الاسترجاع من نسخة احتياطية")}
+    </button>
+  ) : (
+    <DownloadNowButton what={t("الأصناف")} />
+  );
   const exactProduct = ps
     ? (products.find((p) => p.name.trim().toLowerCase() === ps) ?? uniqueByName(products, ps))
     : undefined;
@@ -5578,7 +5595,7 @@ function NewInvoice() {
                 <>
                   {t("الأصناف لسه ما نزلتش على الجهاز — محتاجة نت مرة واحدة")}
                   <span className="ms-2 inline-block align-middle">
-                    <DownloadNowButton what={t("الأصناف")} />
+                    {itemsDownloadOrRestore}
                   </span>
                 </>
               ) : itemNoteHere === "searching" ? (
@@ -5588,6 +5605,13 @@ function NewInvoice() {
                   {t("مفيش صنف بالاسم ده")}{" "}
                   <span className="tabular-nums">
                     ({products.length} {t("صنف في الجهاز")})
+                  </span>
+                  {/* **تشخيص الفرع** (٢٩ ديسمبر ٢٠٢٦، ٤٤٠): الفرع اللي البرنامج شايفه على الجهاز،
+                      وهل بيقيّد القايمة ولا لأ — عشان «٦ أصناف» تتفسّر من الشاشة نفسها. */}
+                  <span className="ms-1 text-[10px] font-normal">
+                    · {t("الفرع:")} {branchView.branchId ? branchView.branchId.slice(0, 8) : t("مش معروف")}
+                    {" · "}
+                    {branchView.filtering ? t("القايمة مقيّدة بالفرع") : t("من غير تقييد فرع")}
                   </span>
                 </>
               )}
@@ -5671,7 +5695,7 @@ function NewInvoice() {
                     <>
                       {t("الأصناف لسه ما نزلتش على الجهاز — محتاجة نت مرة واحدة")}
                       <span className="mt-2 flex justify-center">
-                        <DownloadNowButton what={t("الأصناف")} />
+                        {itemsDownloadOrRestore}
                       </span>
                     </>
                   ) : itemNoteHere === "searching" ? (

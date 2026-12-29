@@ -72,6 +72,7 @@ import {
   type RestoreStarted,
 } from "@/lib/restore-progress";
 import { localRestoreLine } from "@/lib/local-restore-line";
+import { ProductsRestorePreview } from "@/components/app/ProductsRestorePreview";
 import { itemsCoverage, itemsCoverageLine } from "@/lib/restore-items-check";
 import { backupReminderState, lastBackupFileLine, markBackupFileSaved, type BackupReminderState } from "@/lib/backup-last-file";
 import { lastAutoBackupAt } from "@/lib/auto-backup";
@@ -1728,6 +1729,7 @@ function BackupPageBody() {
               {itemsCoverageLine(fileItems)}
             </p>
           )}
+          <ProductsRestorePreview parsed={fileInfo.parsed} />
           <Button className="mt-2 w-full" size="sm" onClick={() => void restoreOnPhone()} disabled={restoring === "phone"}>
             {restoring === "phone" ? <Loader2 className="animate-spin" /> : <HardDriveDownload />}
             {t("رجّع النسخة على الموبايل")}

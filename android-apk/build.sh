@@ -226,6 +226,8 @@ MONEY_TESTS=(
   src/lib/restore-local-no-copy.test.ts
   # الشيت العائم تحت الكيبورد (٢٩ ديسمبر ٢٠٢٦، ٤٣٨): الحساب اللي بيحوّل اللي الكيبورد غطاه لـ`bottom`.
   src/lib/keyboard-inset.test.ts
+  # استرجاع الأصناف بس (٢٩ ديسمبر ٢٠٢٦، ٤٤٠): ضمّ بالمعرّف، الموجود يكسب، مفيش حذف.
+  src/lib/products-restore.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="
