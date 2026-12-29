@@ -35,7 +35,7 @@ describe("صفوف الحركات في ملف النسخة", () => {
       product_id: "p1", warehouse_id: null, qty_before: 5, qty_after: 3, delta: -2, kind: "manual",
       id: "c1", created_at: "2026-12-24T16:43:59.944Z",
     });
-    expect(movementRowFromQueue({ payload: { product_id: "p2", kind: "count", qty: 4 }, id: "x1" }, "c2", at)?.product_id).toBe("p2");
+    expect(movementRowFromQueue({ payload: { product_id: "p2", kind: "count", qty: 4 }, id: "x1" }, "c2", at)?.["product_id"]).toBe("p2");
     expect(movementRowFromQueue({}, "c3", at)).toBeNull();
     expect(movementRowFromQueue(null, "", at)).toBeNull();
   });
