@@ -457,7 +457,12 @@ body.with-pay-bar [data-sonner-toaster][data-y-position="bottom"] {
   align-items: center;
   gap: 0.35rem;
   margin-top: 0.3rem;
-  font-size: 9px;
+  /**
+   * **وحدة العملة تحت الرقم ١٢px مش ٩** (٢٩ ديسمبر ٢٠٢٦): «ج.م» على كروت الرئيسية كانت `9px` —
+   * الحاجة الوحيدة اللي فضلت تحت الـ١٢ في المشروع كله بعد باتشات الشاشات، فالكوميت `fa63e428` كان
+   * بيقول «٩px صفر» وهو مش صح. الحجم ده بيغطي الوحدة والجانب مع بعض.
+   */
+  font-size: max(0.75em, 12px);
   font-weight: 600;
   color: var(--muted-foreground);
   line-height: 1;

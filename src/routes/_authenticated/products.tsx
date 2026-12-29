@@ -351,7 +351,10 @@ function ProductsPageBody() {
         // **الرصيد بقى متسجل بإيد المستخدم** (٢٩ ديسمبر ٢٠٢٦): العلامة بتتكتب مع التغيير نفسه، من
         // غير أي قراءة لسجل الحركات في هوك الأصناف — فالعداد يعرف الصنف ده من غير ما الشاشة تبطّأ.
         // `currentUserId` غير متزامنة: العلامة تتكتب لما يوصل المعرّف، والحفظ ما بيستناهاش.
-        void currentUserId().then((uid) => rememberRecorded(uid, [editing.id]));
+        // **المفتاح لازم يطابق القارئ** (٢٩ ديسمبر ٢٠٢٦): القارئ في `pending.ts` بيقرا بـ`storedUserId()`
+        // (متزامنة من التخزين المحلي). لو كتبنا بـ`currentUserId()` لوحدها وسابت `storedUserId()` فاضية،
+        // العلامة تتكتب على مفتاح تاني والحارس ما يشتغلش أبداً. الأولوية للمفتاح اللي القارئ شايفه.
+        void currentUserId().then((uid) => rememberRecorded(storedUserId() || uid, [editing.id]));
         void writeOrQueue({
           op: "stock_movement",
           clientId: `log-manual-${editing.id}-${Date.now()}`,
