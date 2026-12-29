@@ -72,7 +72,13 @@ export function receivablesReport(input: {
   }
 
   const ids = input.internalIds ?? null;
-  const internalOf = (r: ReceivableRow) => (ids ? ids.has(r.id) : isInternalAccount(r.name));
+  /**
+   * **اتحاد مش استبدال** (٢٩ ديسمبر ٢٠٢٦): المتعلَّم بمعرّفه **أو** اللي اسمه من الكلمات الداخلية
+   * القديمة. الاستبدال وحده كان بيرجّع «العربية» و«جهاز العربية» لمَدينونية العملاء فتزيد الرقم —
+   * والزيادة دي مش مطلوبة، المطلوب إن الرقم ما يزيدش. لما مينا يوافق على التصنيف، الكلمات القديمة
+   * تتشال في كوميت لوحده وبعد ما الأرقام تتشاف.
+   */
+  const internalOf = (r: ReceivableRow) => (ids ? ids.has(r.id) || isInternalAccount(r.name) : isInternalAccount(r.name));
   const owing = rows.filter((r) => r.balance > 0.004 && !internalOf(r)).sort((a, b) => b.balance - a.balance);
   const internal = rows.filter((r) => internalOf(r)).sort((a, b) => Math.abs(b.balance) - Math.abs(a.balance));
   const total = owing.reduce((n, r) => n + r.balance, 0);

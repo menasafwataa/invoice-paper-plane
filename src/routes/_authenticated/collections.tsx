@@ -13,6 +13,7 @@ import { partiesFromInvoices } from "@/lib/parties-derived";
 import { useReadAll } from "@/lib/read-all";
 import { isLocalOnly, mayPush } from "@/lib/local-only";
 import { agingBuckets, balancesTrusted, displayedBalance, type Aging, type PartyBalances } from "@/lib/accounting";
+import { internalIdsFor } from "@/lib/internal-accounts";
 import { round2, formatDateTime, currencyOf, moneyWithCurrency, arabicCount} from "@/lib/format";
 import { moneyTone } from "@/components/app/Money";
 import { collectionsHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
@@ -213,7 +214,14 @@ function CollectionsLoaded() {
     const aging = agingMap.get(`${partyType}:${p.id}`) ?? agingBuckets(p.id, p.opening_balance, invoices, payments, partyType);
     return { party: p, balance, aging: { ...aging, owed: round2(Math.max(balance, 0)) } };
   });
-  const owing = rows.filter((r) => r.aging.owed > 0.004).sort((a, b) => b.aging.owed - a.aging.owed);
+  /**
+   * **الحساب الداخلي مش مديونية** (٢٩ ديسمبر ٢٠٢٦): التصنيف اللي المستخدم علّمه على الجهاز
+   * (`internal-accounts.ts`) بيتشال من أعمار الديون. كشفه وحركته زي ما هما في شاشة الطرف.
+   */
+  const internalIds = useMemo(() => internalIdsFor(), []);
+  const owing = rows
+    .filter((r) => r.aging.owed > 0.004 && !internalIds.has(String(r.party.id)))
+    .sort((a, b) => b.aging.owed - a.aging.owed);
 
   const s = search.trim().toLowerCase();
   // A picked bucket shows only the parties who owe inside it; tapping it again shows everyone.
