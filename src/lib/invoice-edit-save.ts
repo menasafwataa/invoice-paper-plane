@@ -60,7 +60,14 @@ export function kindSwitchBlocked(input: {
  */
 export function paidAmountOnSave(input: {
   isReturn: boolean;
-  editing: { paid_amount?: number | string | null; invoice_type?: string | null } | null;
+  editing:
+    | {
+        paid_amount?: number | string | null;
+        invoice_type?: string | null;
+        payment_recorded?: boolean | null;
+        total?: number | string | null;
+      }
+    | null;
   paidNow: number;
   /** The choice on the screen now, when the screen offers one. */
   kind?: PayKind;
@@ -103,7 +110,15 @@ export function paidAmountOnSave(input: {
    * كل فاتورة نقدي مستوردة إلى مديونية كاملة، والرصيد يزيد بمقدار المدفوع بالظبط. دلوقتي التجميد
    * بيرجّع نفس رقم القارئ: القديم يفضل زي ما هو، والنقدي المستورد يفضل مدفوع.
    */
-  if (input.freezePaid) return Math.round(Math.max(paidOnInvoice(input.editing ?? {}), 0) * 100) / 100;
+  if (input.freezePaid) {
+    /**
+     * **القارئ محتاج الإجمالي** (٢٩ ديسمبر ٢٠٢٦): `paidOnInvoice` على فاتورة نقدي مستوردة بترجّع
+     * `paid || total` — و`editing` مفيش فيه `total`، فكانت بترجّع صفر. بنمرّر الإجمالي القديم (أو
+     * الحالي لو القديم مش معروف) عشان القاعدة تشتغل زي ما القارئ بيشتغل بالحرف.
+     */
+    const readerTotal = input.editingTotal ?? input.total ?? input.editing?.total ?? 0;
+    return Math.round(Math.max(paidOnInvoice({ ...(input.editing ?? {}), total: readerTotal }), 0) * 100) / 100;
+  }
   if (input.editing) {
     const stored = storedKindOf(input.editing, input.total);
     const all = Math.max(Number(input.total) || 0, 0);
