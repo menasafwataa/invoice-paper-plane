@@ -591,7 +591,10 @@ function CustodyBody() {
             </label>
             <Input placeholder={t("ملاحظة (اختياري)")} value={note} onChange={(e) => setNote(e.target.value)} />
           </div>
-          <DialogFooter className="gap-2 sm:justify-start">
+          {/* **الحفظ ثابت تحت النافذة** (٢٩ ديسمبر ٢٠٢٦): على شاشة ٣٢٠×٥٦٨ أو مع الكيبورد مفتوح
+              كان ممكن يتقطع. النافذة بتتمرّر (`DialogContent` عندها `max-h-[85dvh] overflow-y-auto`)،
+              والفوتر بيلزق تحت فبيبقى الوصول ليه مضمون مهما طال المحتوى. */}
+          <DialogFooter className="sticky bottom-0 -mx-6 -mb-6 gap-2 border-t bg-background px-6 py-3 sm:justify-start">
             {(!member || (amountTouched && !(Number(amount) > 0))) && (
               <p className="w-full text-center text-xs font-semibold text-muted-foreground">
                 {!member ? t("اختار المندوب الأول") : t("اكتب المبلغ الأول")}

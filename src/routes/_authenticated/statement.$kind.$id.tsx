@@ -1168,7 +1168,7 @@ function StatementBody() {
                     <button type="button" aria-label={t("تعديل السند")} className="tap-32 rounded text-primary" onClick={(e) => { e.stopPropagation(); startEdit(payment); }}>
                       <Pencil className="size-4" />
                     </button>
-                    <button type="button" aria-label={t("حذف السند")} className="p-1 text-destructive-deep" onClick={(e) => { e.stopPropagation(); setToDelete(payment); }}>
+                    <button type="button" aria-label={t("حذف السند")} className="tap-32 rounded text-destructive-deep" onClick={(e) => { e.stopPropagation(); setToDelete(payment); }}>
                       <Trash2 className="size-4" />
                     </button>
                     <button type="button" aria-label={t("طباعة السند")} className="tap-32 rounded text-primary" onClick={(e) => { e.stopPropagation(); void printDoc(voucherHtml(settings, printableVoucher(payment), party.name, r.balance, paperParts(payment))); }}>

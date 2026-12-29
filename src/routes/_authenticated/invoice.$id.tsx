@@ -37,6 +37,7 @@ import { adjustStoredBalance } from "@/lib/stored-balance";
 import { invoiceRemaining } from "./invoices";
 import { round2 } from "@/lib/format";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
+import { deleteImpact, overReturnLine } from "@/lib/invoice-delete-text";
 import { Money, moneyTone } from "@/components/app/Money";
 import { buildPdfFile, invoiceHtml, invoicePagesHtml, invoiceText, openWhatsapp, pctText, shareOrDownloadFile, sharePdf } from "@/lib/share";
 import { shareFileToPhone } from "@/lib/share-file";
@@ -910,10 +911,18 @@ function InvoiceDetail() {
   // تحدث» وفي نفس السطر يقول إن السندات مش بتتحذف — والاتنين مش صح مع بعض: سند القبض/الصرف
   // المسجل على الفاتورة **بيفضل**، فالرصيد ما بيرجعش زي الأول (وده الصح محاسبياً — الفلوس اتحركت
   // فعلًا). الرسالة بقت بتقول اللي بيحصل بالظبط (١٩ ديسمبر ٢٠٢٦).
-  const returnsLine = hasReturns
-    ? ` ${t("عليها {n} مرتجع — هيتمسحوا معاها كمان.", { n: String(returns.length + queuedReturns.length) })}`
-    : "";
-  const deleteText = `${t("الفاتورة هتتحذف خالص وكمياتها هترجع للمخزون")}.${returnsLine} ${t("أي سند دفع أو قبض مسجل عليها هيفضل زي ما هو")} — ${t("امسحه من التحصيلات لو كان بالغلط")}. ${t("هل أنت متأكد؟")}`;
+  // الكلام بيتقال بالأرقام: قيمة المرتجع اللي بيتشال، وفلوس السند المسجّل على الفاتورة.
+  const impact = deleteImpact({
+    total: Number(invoice.total) || 0,
+    returnsCount: returns.length + queuedReturns.length,
+    returnsTotal: returns.reduce((sum, r) => sum + (Number(r.total) || 0), 0),
+    paidTotal,
+    money: (n) => moneyWithCurrency(n, settings),
+  });
+  const overReturnExcess = Number(invoice.total) ? impact.overReturn ? returns.reduce((sum, r) => sum + (Number(r.total) || 0), 0) - (Number(invoice.total) || 0) : 0 : 0;
+  const deleteText = `${t("الفاتورة هتتحذف خالص وكمياتها هترجع للمخزون")}.${impact.returnsLine}${impact.paidLine}${
+    impact.overReturn ? ` ${overReturnLine(overReturnExcess, (n) => moneyWithCurrency(n, settings))}` : ""
+  } ${t("هل أنت متأكد؟")}`;
 
   /**
    * The account lines for a PDF, a share or a print. The screen leaves the balance off while any of
