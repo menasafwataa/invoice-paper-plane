@@ -573,8 +573,25 @@ export function statementRows(
   const isZeroVoucher = (parts: Payment[]): boolean =>
     round2(parts.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)) === 0;
   const groups = new Map<string, Payment[]>();
+  /**
+   * **السند المربوط بفاتورة الطرف بيخصه، حتى لو `party_id` مش مكتوب** (٢٩ ديسمبر ٢٠٢٦، ٤٤١).
+   *
+   * شاشة الفاتورة بتحسب المدفوع بـ`linkedPaidToInvoice` — ودي بتقرا **`invoice_id` بس**، مش
+   * `party_id` ولا `party_type`. الكشف كان بيطابق بـ`party_id` + مساواة صارمة على `party_type`، فسند
+   * مربوط بالفاتورة و`party_id` بتاعه فاضي أو `party_type` بتاعه null كان **بيتحسب في الفاتورة
+   * ويغيب عن الكشف**: ١٬٨٦٠٫٠٢ على L-CR-16720 (محمود فؤاد) — الفاتورة قالت ٥٠٠ والكشف ٢٬٣٦٠٫٠٢.
+   *
+   * القاعدة: المستند واحد. السند اللي `invoice_id` بتاعه فاتورة من فواتير الطرف ده بيظهر في كشفه،
+   * بنفس الوجه اللي الرصيد بيحسب بيه.
+   */
+  const partyInvoiceIds = new Set((invoices ?? []).filter((inv) => inv && inv.party_id === partyId && inv.id).map((inv) => inv.id));
+  const belongsHere = (p: Payment): boolean => {
+    if (!p) return false;
+    if (p.party_id === partyId) return true;
+    return !!(p.invoice_id && partyInvoiceIds.has(p.invoice_id));
+  };
   for (const p of payments ?? []) {
-    if (!p || p.party_id !== partyId || paymentSideOf(p) !== partyType) continue;
+    if (!belongsHere(p) || paymentSideOf(p) !== partyType) continue;
     if (p.group_id) {
       const list = groups.get(p.group_id);
       if (list) list.push(p);

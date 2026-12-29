@@ -122,3 +122,33 @@ describe("سند مربوط بالفاتورة vs paid_amount", () => {
     expect(closing(rows)).toBeCloseTo(0, 2);
   });
 });
+
+/**
+ * **السند المربوط بالفاتورة بيخص الطرف حتى لو `party_id` مش مكتوب** (٢٩ ديسمبر ٢٠٢٦، ٤٤١):
+ * شاشة الفاتورة بتحسب المدفوع بـ`linkedPaidToInvoice` اللي بتقرا `invoice_id` بس.
+ */
+describe("سند مربوط بالفاتورة بـparty_id فاضي", () => {
+  it("بيظهر في كشف صاحب الفاتورة — نفس رقم شاشة الفاتورة", () => {
+    const rows = statementRows(
+      "p1",
+      775.02,
+      [invoice()],
+      [payment({ party_id: null, party_type: null, invoice_id: "inv1", amount: 1860.02 })],
+      "customer",
+    );
+    const voucher = rows.find((r) => r.paymentId === "pay1");
+    expect(voucher?.credit).toBe(1860.02);
+    expect(closing(rows)).toBeCloseTo(500, 2);
+  });
+
+  it("سند مربوط بفاتورة طرف تاني ما بيظهرش في الكشف ده", () => {
+    const rows = statementRows(
+      "p1",
+      0,
+      [invoice()],
+      [payment({ party_id: null, party_type: null, invoice_id: "other-invoice", amount: 999 })],
+      "customer",
+    );
+    expect(rows.find((r) => r.paymentId === "pay1")).toBeFalsy();
+  });
+});
