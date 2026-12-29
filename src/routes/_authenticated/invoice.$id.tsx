@@ -195,7 +195,6 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
               {t("نزّل بنود كل الفواتير")}
             </Button>
           )}
-          <Button variant="outline" onClick={onRetry}>{t("إعادة المحاولة")}</Button>
           <Button variant="outline" onClick={() => void navigate({ to: "/invoices" })}>{t("الفواتير")}</Button>
         </div>
       </div>
@@ -613,30 +612,18 @@ function InvoiceDetail() {
    * على السطر ده بلا زرار). الشرط كان `!isLocal`، ففي الوضع المحلي الشاشة كانت بتسقط لفرع تاني مالهوش
    * زرار. دلوقتي الفرع ده بيمسك الحالتين، وفيه زرار «جرّب تقراها تاني» من أول ثانية.
    */
+  /**
+   * **مفيش حالة وسطية على شاشة الفاتورة** (٢٩ ديسمبر ٢٠٢٦، مينا: «مش عاوز الرسالة دي» — سكرين شوت
+   * سطر الانتظار القديم وزرار إعادة القراءة تحته).
+   *
+   * دي شاشة فاتورة، مش صفحة تحميل. رأس الصفحة بيتعرض فورًا، والفاتورة بترسم أول ما توصل (والكاش
+   * بيعرضها في نفس اللحظة أصلًا لو الفاتورة اتفتحت قبل كده أو اتسجلت للتوّ). مفيش سطر انتظار، ومفيش
+   * زرار إعادة محاولة — القراءة بتكمّل لوحدها، والترميم بيشتغل في الخلفية.
+   */
   if (invoiceRead.isPending && !readTimedOut && !gaveUp) {
-    /**
-     * **ممنوع صناديق فاضية** (٢٠ ديسمبر ٢٠٢٦): كانت تلات مستطيلات نابضة من غير كلمة واحدة — مينا شافها
-     * وحسبها «الفاتورة اختفت». الشاشة تقول بالكلام إنها لسه بتحمّل، واسم اللي بتستناه، ومفيش صناديق
-     * فاضية تشبه فاتورة فاضية.
-     */
     return (
       <div>
         <PageHeader back backTo="/invoices" title={t("فاتورة")} />
-        {/* **مفيش شاشة تنزيل**: سطر واحد بيقول إن الفاتورة لسه بتتقرا، واللي حواليها بيفضل ظاهر. */}
-        <p className="px-4 py-6 text-sm text-muted-foreground">{t("الفاتورة لسه بتتقرا من الجهاز…")}</p>
-        {/**
-         * **مفيش انتظار من غير مخرج** (٢٤ ديسمبر ٢٠٢٦، مينا وقف على السطر ده): السطر لوحده معناه
-         * إنه لو المؤقّت ما اشتغلش لأي سبب، مفيش أي حاجة يدوسها. الزرار موجود من أول ثانية.
-         */}
-        <div className="px-4 pb-6">
-          <button
-            type="button"
-            className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold"
-            onClick={() => void invoiceRead.refetch()}
-          >
-            {t("جرّب تقراها تاني")}
-          </button>
-        </div>
       </div>
     );
   }
@@ -647,28 +634,10 @@ function InvoiceDetail() {
     }
     if (e) return <RouteError error={e as Error} reset={() => void invoiceRead.refetch()} withNav={false} />;
     if (autoTries < 3 && !gaveUp) {
-      /**
-       * **مفيش سطر انتظار بلا زرار** (٢٨ ديسمبر ٢٠٢٦): السطر ده كان بلا أي مخرج، فلو الشاشة وصلت له
-       * والمحاولات التلقائية ما كمّلتش (خيط مشغول، إعادة قراءة ما رجعتش)، مينا يقف قدامه للأبد.
-       */
+      // نفس القاعدة: مفيش سطر انتظار ولا زرار. رأس الصفحة بس، والقراءة بتكمّل في الخلفية.
       return (
         <div>
           <PageHeader back backTo="/invoices" title={t("فاتورة")} />
-          <p className="px-4 py-6 text-sm text-muted-foreground">{t("الفاتورة لسه بتتقرا من الجهاز…")}</p>
-          <div className="space-y-2 px-4 pb-6 text-center">
-            <button
-              type="button"
-              className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold"
-              onClick={() => void invoiceRead.refetch()}
-            >
-              {t("جرّب تقراها تاني")}
-            </button>
-            <div>
-              <Link to="/invoices" className="text-primary">
-                {t("كل الفواتير")}
-              </Link>
-            </div>
-          </div>
         </div>
       );
     }
@@ -677,13 +646,8 @@ function InvoiceDetail() {
         <PageHeader back backTo="/invoices" title={t("فاتورة")} />
         <EmptyState>{t("الفاتورة مش موجودة على الجهاز")}</EmptyState>
         <div className="space-y-2 text-center">
-          <button
-            type="button"
-            className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold"
-            onClick={() => void invoiceRead.refetch()}
-          >
-            {t("جرّب تقراها تاني")}
-          </button>
+          {/* مفيش زرار «جرّب تقراها تاني» (٢٩ ديسمبر ٢٠٢٦): القراءة بتكمّل لوحدها، والطريق الوحيد
+              اللي على الشاشة هو الرجوع لقايمة الفواتير. */}
           <div><Link to="/invoices" className="text-primary">{t("كل الفواتير")}</Link></div>
         </div>
       </div>
@@ -1168,44 +1132,9 @@ function InvoiceDetail() {
       {/* الرأس موجود على الجهاز والبنود مش موجودة: الشاشة كانت بتعرض فاتورة كاملة من غير بنود
           ومن غير أي تحذير (٢٠ ديسمبر ٢٠٢٦). الطباعة والمشاركة بيتقفلوا (`needLines`)، والباقي
           إن الشاشة تقول الحقيقة بدل ما تبين فاتورة ناقصة كأنها كاملة. */}
-      {/* قراءة البنود عدّت الثانيتين: الفاتورة بتتعرض باللي معاها، والبنود لسه بتيجي — مفيش
-          شاشة فاضية ومفيش انتظار بلا نهاية (٢٠ ديسمبر ٢٠٢٦). */}
-      {linesStillReading && (
-        <p className="mt-2 rounded-xl border border-border bg-secondary/60 p-2.5 text-xs font-semibold text-muted-foreground">
-          {t("البنود لسه بتتقرا — الأرقام اللي فوق هي المحفوظة على الجهاز.")}
-        </p>
-      )}
-      {linesMissing && !linesStillReading && (
-        <p className="mt-2 rounded-xl border border-destructive/50 bg-destructive/10 p-2.5 text-xs font-semibold text-destructive-deep">
-          {/*
-            **البنود بقت تنزل مرة واحدة في الخلفية** (٢٣ ديسمبر ٢٠٢٦): النص بيقول للراجل الحقيقة —
-            بنودها لسه في التنزيل، مش إنها ضاعت — وإن الشاشة هتكمّل لوحدها لما توصل.
-          */}
-          {isLocalOnly()
-            ? t("بنود الفاتورة مش على الجهاز — الأرقام اللي فوق هي المحفوظة بس.")
-            : t("بنود الفاتورة لسه مش متاحة على الجهاز — الأرقام اللي فوق هي المحفوظة بس، وبنحاول نقراها تاني.")}
-          {/*
-            **الوضع المحلي: مفيش نت يتحمّل** (٢٧ ديسمبر ٢٠٢٦، سكرين شوت مينا). البانر كان بيعرض
-            «محتاج نت» وزرار «نزّلها» في برنامج محلي مفيش له سيرفر — وعد بحاجة مش موجودة. الكلام
-            بيقول الحقيقة بس، والزرار بيختفي.
-          */}
-          {!isLocalOnly() && (
-            <button
-              type="button"
-              className="mt-1 block text-[11px] font-bold text-primary underline"
-              onClick={() => {
-                if (typeof navigator !== "undefined" && !navigator.onLine) {
-                  toast.error(t("مفيش نت دلوقتي — نزّلها أول ما الشبكة ترجع"));
-                  return;
-                }
-                void fillInvoiceItemsMirror().then(() => qc.invalidateQueries({ queryKey: ["invoice_items"] }));
-              }}
-            >
-              {t("نزّلها")}
-            </button>
-          )}
-        </p>
-      )}
+      {/* **مفيش سطر انتظار ولا تحذير وسط الفاتورة** (٢٩ ديسمبر ٢٠٢٦، مينا: «مش عاوز الرسالة دي»).
+          الفاتورة بتفتح براسها وبنودها اللي على الجهاز، ولو البنود مش موجودة بتفتح براسها بس في
+          هدوء، والترميم بيكمّل في الخلفية. الطباعة والمشاركة لسه بيتقفلوا (`needLines`). */}
       {productsMissing && !isLocalOnly() && (
         <p className="mt-2 rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold text-warning-deep">
           {t("بيانات الأصناف لسه ما نزلتش على الجهاز — الفاتورة بتتطبع من سطورها زي ما هي، والأرقام اللي جوه الفاتورة مش متأثرة.")}
