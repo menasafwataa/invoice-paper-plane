@@ -14,6 +14,8 @@ import type { Invoice } from "./types";
  * قواعد التنفيذ:
  * - **مرة واحدة بس**: علم على الجهاز، وما بيشتغلش تاني بعد كده.
  * - **العدد لازم ٨ بالظبط**: لو الشرط طلّع عدد تاني، ما بيكتبش ولا حاجة ويسجّل العدد في اللوج.
+ * - **كل الـ٨ لهم رقم معتمد**: أي واحد ناقص ⇒ ما بيكتبش ولا حاجة. مفيش افتراض «الباقي = الإجمالي».
+ * - الزيادة (مدفوع أكبر من الإجمالي) **مسموحة** — دي قاعدة مينا، بتنزل من الحساب القديم.
  * - **المدفوع بس** هو اللي بيتغيّر: مفيش أي لمس للإجماليات ولا للبنود ولا لأي رقم تاني.
  * - كل فاتورة بتتكتب في اللوج: الرقم · المدفوع القديم · الجديد.
  */
@@ -33,10 +35,27 @@ const FROM = Date.parse("2026-12-20T00:00:00+02:00");
 /** ٢٩ ديسمبر ٢٠٢٦ ٠٠:٠٠ — يعني «لحد آخر ٢٨ ديسمبر». */
 const TO = Date.parse("2026-12-29T00:00:00+02:00");
 
-/** المدفوع الصح للفواتير اللي مينا حددها بنفسه (الباقي = الإجمالي). */
-export const PAID_REPAIR_OVERRIDES: Record<string, number> = {
-  "L-CR-16720": 1860.02,
+/**
+ * **الأرقام اللي مينا قالها** (٢٩ ديسمبر ٢٠٢٦). الطريقة اللي وافق عليها:
+ * المدفوع = رصيد الطرف الحالي في البرنامج − الرصيد اللي قاله هو.
+ *
+ * وصل ٥ من ٨ لحد دلوقتي. التلاتة الباقيين (L-PU-16711 · L-PU-16714 لمحمود عليان،
+ * L-PU-16713 لوليد عادل) **مش موجودين هنا**، والترقيع ما بيشتغلش غير لما كل الـ٨ يكون لهم رقم —
+ * مفيش «الباقي = الإجمالي» كافتراضي.
+ *
+ * ملاحظة: في اتنين المدفوع أكبر من الإجمالي (زيادة ٢٧٥٫٠٢ و٥١٩٫٠٠) — ده صح بقاعدة الزيادة عند
+ * مينا، والزيادة بتنزل من الحساب القديم. مش خطأ.
+ */
+export const PAID_REPAIR_FIGURES: Record<string, number> = {
+  "L-CR-16720": 1860.02, // محمود فؤاد — الباقي ٥٠٠
+  "L-CR-16729": 6887.0, // شنودة ادور — الباقي ٠
+  "L-CR-16717": 1683.0, // احمد فريد المزالوة — الباقي ٠
+  "L-CR-16709": 3475.0, // اسلام سوبر ماركت الاسراء — الباقي ١٬٥٠٠
+  // (بلا رقم) حسين المزالوة ٣٬١٤٠٫٠٠ — **مفيش تغيير** (مدفوع ٠ هو الصح)، مش محتاج كتابة.
 };
+
+/** الفواتير اللي رقمها لسه ما وصلش: الترقيع بيقف عليها. */
+export const PAID_REPAIR_PENDING = ["L-PU-16711", "L-PU-16714", "L-PU-16713"];
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -71,23 +90,20 @@ export function planPaidRepair(invoices: Invoice[]): PaidRepairPlan {
   if (targets.length !== PAID_REPAIR_EXPECTED) {
     return { ok: false, reason: `count:${targets.length}`, changes: [] };
   }
-  const changes: PaidRepairChange[] = targets.map((inv) => {
+  const changes: PaidRepairChange[] = [];
+  for (const inv of targets) {
     const number = String(inv.number ?? "").trim();
-    const override = PAID_REPAIR_OVERRIDES[number];
-    const total = round2(Number(inv.total) || 0);
-    return {
-      id: String(inv.id),
-      number: number || "(بلا رقم)",
-      from: round2(Number(inv.paid_amount) || 0),
-      to: override !== undefined ? override : total,
-    };
-  });
-  // حارس أخير: مفيش مدفوع سالب ولا أكبر من الإجمالي في الترقيع ده.
-  for (const change of changes) {
-    const row = targets.find((inv) => String(inv.id) === change.id)!;
-    if (change.to < 0 || change.to > round2(Number(row.total) || 0) + 0.004) {
-      return { ok: false, reason: `bad-target:${change.number}`, changes: [] };
-    }
+    const from = round2(Number(inv.paid_amount) || 0);
+    /**
+     * **مفيش رقم مأخوذ من الإجمالي كافتراضي**: أي فاتورة من الثمانية مالهاش رقم من مينا ⇒ الخطة
+     * بترفض بالكامل (ما فيش كتابة جزئية). حسين المزالوة (بلا رقم) مدفوعه الصح ٠ — يعني مفيش تغيير،
+     * وبيتخطى من غير ما يوقف الخطة.
+     */
+    const figure = number ? PAID_REPAIR_FIGURES[number] : 0;
+    if (figure === undefined) return { ok: false, reason: `missing-figure:${number || "(بلا رقم)"}`, changes: [] };
+    if (round2(figure) === from) continue; // مفيش تغيير
+    if (figure < 0) return { ok: false, reason: `negative:${number}`, changes: [] };
+    changes.push({ id: String(inv.id), number: number || "(بلا رقم)", from, to: round2(figure) });
   }
   return { ok: true, reason: "ok", changes };
 }
