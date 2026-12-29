@@ -2695,7 +2695,12 @@ function NewInvoice() {
     if (!uid) return false;
     enqueueInvoice(uid, a.payload, a.items, Date.now(), saveKey.current);
     beforeLeaveSaved();
-    navigate({ to: "/invoices" });
+    /**
+     * **ما نطيرش على القايمة** (٢٩ ديسمبر ٢٠٢٦، ٤٤٦): الفاتورة اتركنت على الجهاز بنفس `saveKey`،
+     * فالشاشة تفضل مكانها والزرار يقول «تم الحفظ». دوسة تانية بنفس المفتاح ما بتعملش مستند تاني.
+     */
+    setJustSaved(true);
+    setTimeout(() => setJustSaved(false), 2_000);
     return true;
   };
 
@@ -4132,7 +4137,14 @@ function NewInvoice() {
           );
           finalizeOrderSave(parked.localId, "offline");
           beforeLeaveSaved();
-          navigate({ to: "/invoices" });
+          /**
+           * **ما نطيرش على القايمة** (٢٩ ديسمبر ٢٠٢٦، ٤٤٦ — بوابة النسخ على المنشور: الصفحة راحت
+           * `/invoices` والتوست ظهر فوق القايمة). المستند بيفضل مفتوح، والزرار يقول «تم الحفظ»،
+           * والشاشة بتتحوّل لوضع «تعديل» على نفس المستند (بمعرّفه في الطابور) فدوسة تانية بتعدّل.
+           */
+          setJustSaved(true);
+          setTimeout(() => setJustSaved(false), 2_000);
+          void navigate({ to: "/new-invoice", search: { type: kind, edit: String(parked.localId) }, replace: true });
           stockTrace("save:return", { line: 3623 });
           return;
         }
@@ -4204,7 +4216,10 @@ function NewInvoice() {
           finalizeOrderSave(parked.localId, "queue");
           mark("finalize");
           beforeLeaveSaved();
-          navigate({ to: "/invoices" });
+          /** نفس القاعدة: المستند يفضل مفتوح (٤٤٦). */
+          setJustSaved(true);
+          setTimeout(() => setJustSaved(false), 2_000);
+          void navigate({ to: "/new-invoice", search: { type: kind, edit: String(parked.localId) }, replace: true });
           window.dispatchEvent(new Event("oqueue-flush"));
           stockTrace("save:return", { line: 3672 });
           return;
@@ -4753,7 +4768,9 @@ function NewInvoice() {
         // under its key. It is a saved sale, not a failure, and the list shows it at once.
         toast.success(isLocalOnly() ? t("اتحفظت على الجهاز") : t("اتحفظت على الجهاز وهتتبعت لوحدها أول ما الاتصال يثبت"));
         beforeLeaveSaved();
-        navigate({ to: "/invoices" });
+        /** المستند يفضل مفتوح (٤٤٦): نفس المفتاح، فمفيش مستند تاني. */
+        setJustSaved(true);
+        setTimeout(() => setJustSaved(false), 2_000);
         stockTrace("save:return", { line: 4061 });
         return;
       }

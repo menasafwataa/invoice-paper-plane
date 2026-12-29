@@ -28,7 +28,7 @@ describe("an invoice just saved on the phone opens on the phone", () => {
      * **قبل** أي تغيير في الشاشة، وإن مفيش طيران على `/invoice/$id` بعد الحفظ.
      */
     const seeded = SAVE.indexOf('qc.setQueryData(["invoice", inv.id]');
-    const saved = SAVE.indexOf("setJustSaved(true);");
+    const saved = SAVE.lastIndexOf("setJustSaved(true);");
     expect(seeded).toBeGreaterThan(0);
     expect(saved).toBeGreaterThan(seeded);
     expect(SAVE).not.toContain('navigate({ to: "/invoice/$id", params: { id: inv.id }, replace: true });');
