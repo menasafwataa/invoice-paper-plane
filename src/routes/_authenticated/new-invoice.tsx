@@ -3517,7 +3517,7 @@ function NewInvoice() {
         ...it,
         total: lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0),
       }));
-      const savedItems = isSale
+      let savedItems = isSale
         ? normalizedItems.map((it) => ({
             ...it,
             unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
@@ -3533,10 +3533,35 @@ function NewInvoice() {
        * (`linesUnknown`) وما بيعدّيش من هنا.
        */
       if (!isReturnType && (isSale || isPurchase) && savedItems.length === 0) {
-        toast.error(t("الفاتورة من غير بنود — ما اتحفظتش. ضيف البنود الأول."));
-        orderTrace("save:refused-no-lines", { editing: editing?.id ?? null });
-        setSaving(false);
-        return;
+        /**
+         * **ما نوقفش فاتورة حقيقية** (٢٩ ديسمبر ٢٠٢٦): `saveItems` بتاخد لقطة (`itemsAtSave`) وقت
+         * طلب الحفظ. لو اللقطة فاضية والشاشة فيها بنود، البنود بتتبني من حالة الشاشة الحالية
+         * والحفظ بيكمّل — مفيش فاتورة سليمة بتترفض. الرفض بس لما الاتنين فاضيين (ساعتها فعلًا
+         * مفيش فاتورة). وكل مرة يحصل السيناريو ده بتتسجل الأعداد عشان نعرف حجمه من جهازه.
+         */
+        const fromScreen = (items ?? []).map((it) => ({
+          ...it,
+          total: lineTotal(Number(it.qty) || 0, Number(it.price) || 0, Number(it.discount) || 0),
+        }));
+        orderTrace("save:empty-snapshot", {
+          editing: editing?.id ?? null,
+          screen: fromScreen.length,
+          saved: savedItems.length,
+        });
+        if (fromScreen.length > 0) {
+          savedItems = isSale
+            ? fromScreen.map((it) => ({
+                ...it,
+                unit_cost: Number(it.unit_cost) > 0 ? Number(it.unit_cost) : freezeCost(it.product_id, it.unit_factor),
+              }))
+            : fromScreen;
+          orderTrace("save:lines-from-screen", { count: savedItems.length });
+        } else {
+          toast.error(t("الفاتورة من غير بنود — ما اتحفظتش. ضيف البنود الأول."));
+          orderTrace("save:refused-no-lines", { editing: editing?.id ?? null });
+          setSaving(false);
+          return;
+        }
       }
 
       /**
