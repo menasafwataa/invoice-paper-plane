@@ -510,6 +510,30 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
 }
 
 /**
+ * **آخر حركة لكل طرف من القاعدة** (٢٩ ديسمبر ٢٠٢٦): نفس شرط `localDbBalances` بالحرف — القاعدة
+ * موجودة، ومربوطة بالمستخدم ده، وأرصدتها موثوقة، والكتابة خلصت. `null` = مفيش قاعدة نثق فيها،
+ * والشاشة تحمّل القوائم زي الأول.
+ */
+export async function localDbPartyLastAt(userId: string): Promise<Map<string, number> | null> {
+  const current = session;
+  if (!current || current.userId !== userId || !current.client || !current.balancesTrusted) return null;
+  const client = current.client;
+  await current.writes.catch(() => undefined);
+  try {
+    const rows = (await client.request<Array<{ key: string; at: number }>>({ kind: "partyLastAt" })) ?? [];
+    if (rows.length === 0) return null;
+    const map = new Map<string, number>();
+    for (const row of rows) {
+      const at = Number(row.at) || 0;
+      if (at > 0) map.set(String(row.key), at);
+    }
+    return map.size > 0 ? map : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * أثر الطابور على الأرصدة، محسوب بالفرق بس (مفيش إعادة حساب كاملة).
  * `null` = الحالة مش واضحة ⇒ الشاشة ترجع للطريقة القديمة.
  */

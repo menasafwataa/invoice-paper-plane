@@ -1459,6 +1459,26 @@ export function usePaymentsWithPending(): Payment[] {
   }, [data, writes, queue, local]);
 }
 
+/**
+ * **نفس السندات من غير تعليق الرسم** (٢٩ ديسمبر ٢٠٢٦): شاشة الأطراف بتحتاج السندات لترتيب «الأحدث»
+ * بس، وبقت بتاخد الترتيب من القاعدة (`localDbPartyLastAtQuery`). النسخة دي بتقرا القايمة لما
+ * `enabled` تتحل، فالشاشة ما بتدفعش تمن ٣٩٢٤ سند في الرام وهم مش مستخدمين.
+ */
+export function usePaymentsWithPendingLoose(opts: { enabled?: boolean } = {}): Payment[] {
+  const { data } = useQuery({ ...paymentsQuery(), placeholderData: EMPTY_PAYMENTS, enabled: opts.enabled !== false });
+  const writes = usePendingWrites();
+  const queue = usePendingQueue();
+  const local = useLocalPendingPayments();
+  return useMemo(() => {
+    if (opts.enabled === false) return EMPTY_PAYMENTS as Payment[];
+    const rows = applyQueuedPaymentWrites(data ?? EMPTY_PAYMENTS, writes);
+    const extra = pendingExtraPayments(queue);
+    const seen = new Set(rows.map((p) => p.id));
+    const more = [...extra, ...local].filter((p) => p?.id && !seen.has(p.id));
+    return more.length ? [...rows, ...more] : rows;
+  }, [data, writes, queue, local, opts.enabled]);
+}
+
 /** Every expense, including the ones still on the device. */
 export function useExpensesWithPending(): Expense[] {
   const { data } = useSuspenseQuery(expensesQuery());
@@ -2485,6 +2505,8 @@ export function usePendingProducts(): PendingProduct[] {
 
 /** مصفوفة فاضية واحدة للكل — مرجع ثابت عشان الميموهات ما تفقدش قيمتها كل رندر. */
 const EMPTY_INVOICES: Invoice[] = [];
+/** قايمة فاضية ثابتة للسندات: نفس المرجع كل رندر، فالميمو ما بيتحركش. */
+const EMPTY_PAYMENTS: Payment[] = [];
 
 /**
  * **«متوفر: ٠» لما الرقم لسه ما وصلش** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٥٩).

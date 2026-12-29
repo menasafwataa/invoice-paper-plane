@@ -29,6 +29,7 @@ import {
   DuplicateNameError,
   NotAllowedError,
   docCountsQuery,
+  localDbPartyLastAtQuery,
   chequesQuery,
   invoicesQuery,
   partiesQuery,
@@ -84,7 +85,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { countPendingDocuments, useInvoicesWithPending, usePartiesWithPending, usePartiesWithPendingLoose, usePartyBalanceMapDeviceFirst, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
+import { countPendingDocuments, useInvoicesWithPendingLoose, usePaymentsWithPendingLoose, useInvoicesWithPending, usePartiesWithPending, usePartiesWithPendingLoose, usePartyBalanceMapDeviceFirst, usePaymentsWithPending, useExpensesWithPending, usePendingQueue, usePendingWrites, type PendingParty } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { normalizeArabicName } from "@/lib/party-search";
 import { leftUndone, needsAnyDownload, useWarmState } from "@/lib/warmup";
@@ -226,8 +227,17 @@ function PartiesBody() {
    */
   const balancesMissing = !isLocalOnly() && (invoicesNotLoaded || paymentsNotLoaded || kindNotLoaded);
   // القوائم دي فضلت للترتيب بـ«الأحدث حركة» بس — الأرصدة نفسها مبقتش بتتحسب منها.
-  const allInvoices = useInvoicesWithPending();
-  const allPayments = usePaymentsWithPending();
+  /**
+   * **القوائم الكاملة ما تتحمّلش لو القاعدة ردّت** (٢٩ ديسمبر ٢٠٢٦، Phase A): السطرين دول كانوا
+   * بيجيبوا كل الفواتير وكل السندات في الرام لسببين بس — ترتيب «الأحدث» (`lastAt`) واستخراج الأطراف
+   * لما قايمة الأطراف تبقى فاضية. القياس على بروفايل فيه ٢١٬٥٠٩ فاتورة: تحميل بارد ٥٠٤ مللي، وساخن
+   * ٥٨ مللي. القاعدة بقت بتجيب تاريخ آخر حركة لكل طرف بـSQL، فالقوائم تتحمّل بس لما القاعدة ما تردّش.
+   */
+  const dbLastAt = useQuery(localDbPartyLastAtQuery());
+  const dbLast = dbLastAt.data ?? null;
+  const needDocuments = dbLast === null;
+  const allInvoices = useInvoicesWithPendingLoose({ enabled: needDocuments });
+  const allPayments = usePaymentsWithPendingLoose({ enabled: needDocuments });
   /**
    * الرقم المؤكد بس هو اللي بيتعرض. الرصيد بيتحسب من مستندات الجهاز (فواتير + سندات + افتتاحي)،
    * فلو سند ناقص عميل متقفل بيبان مديون. التحذير لوحده مش كفاية: المديونية دي هي اللي بيتطالب بيها.
@@ -801,6 +811,7 @@ function PartiesBody() {
   const balanceOf = (p: Party) => balanceById.get(p.id) ?? 0;
   // When each account last moved: an invoice or a payment, whichever came last.
   const lastAt = useMemo(() => {
+    if (dbLast) return dbLast;
     const m = new Map<string, number>();
     const note = (id: string | null | undefined, when: string) => {
       if (!id) return;
@@ -811,7 +822,7 @@ function PartiesBody() {
     for (const i of allInvoices) note(i.party_id, i.created_at);
     for (const p of allPayments) note(p.party_id, p.created_at);
     return m;
-  }, [allInvoices, allPayments]);
+  }, [allInvoices, allPayments, dbLast]);
   /**
    * التاريخ اللي الحساب بيترتب بيه: آخر حاجة حصلت عليه (فاتورة أو سند)، واللي لسه محصلش عليه
    * حاجة بيتاخد يوم ما اتفتح. عميل اتضاف دلوقتي هو أحدث حساب عندنا، فما يصحّش ينزل تحت القايمة

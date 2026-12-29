@@ -1504,6 +1504,22 @@ export const localDbBalancesQuery = () =>
   });
 
 /**
+ * **آخر حركة لكل طرف من قاعدة الجهاز** (٢٩ ديسمبر ٢٠٢٦): شاشة الأطراف كانت بتحمّل كل الفواتير
+ * وكل السندات لترتيب «الأحدث» بس. `null` = القاعدة مش جاهزة، والشاشة ترجع للقوائم.
+ */
+export const localDbPartyLastAtQuery = () =>
+  queryOptions({
+    queryKey: ["local_db_party_last_at", scopeKey()],
+    queryFn: async (): Promise<Map<string, number> | null> => {
+      const uid = storedUserId() ?? (await lastUserId().catch(() => null)) ?? "";
+      if (!uid) return null;
+      const { localDbPartyLastAt } = await import("./local-db-session");
+      return localDbPartyLastAt(uid).catch(() => null);
+    },
+    staleTime: 30_000,
+  });
+
+/**
  * **أرقام الرئيسية من قاعدة الجهاز** (٢٧ ديسمبر ٢٠٢٦): نفس فكرة `localDbBalancesQuery` — الرقم من
  * SQL من غير ما الفواتير تتحمّل في الرام. `null` = القاعدة مش جاهزة/الطابور مش فاضي، والشاشة تكمل
  * من الذاكرة زي الأول.

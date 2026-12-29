@@ -497,6 +497,35 @@ export function partyBalancesExactSql(db: Database): Map<string, number> {
   return map;
 }
 
+/**
+ * **آخر حركة لكل طرف من القاعدة** (٢٩ ديسمبر ٢٠٢٦، Phase A): شاشة الأطراف كانت بتحمّل **كل**
+ * الفواتير و**كل** السندات في الرام عشان تطلع تاريخ آخر حركة لكل حساب — ترتيب «الأحدث» بس. على
+ * جهاز فيه ٢١ ألف فاتورة ده الفرق بين ٥٠٤ مللي و٥٨ مللي (قياس ٢٩ ديسمبر).
+ *
+ * المفتاح هو `party_id` الخام (اللي الشاشة بتفتح بيه الصفوف)، والقيمة مللي ثانية. الطرف اللي ملهوش
+ * حركة ما بيطلعش في الخريطة، والشاشة بتاخد تاريخ إنشائه زي ما كانت.
+ */
+export function partyLastAtSql(db: Database): Map<string, number> {
+  const map = new Map<string, number>();
+  const st = db.prepare(`
+    SELECT key, MAX(at) AS last FROM (
+      SELECT party_id AS key, created_at AS at FROM invoices WHERE kept = 1 AND party_id IS NOT NULL
+      UNION ALL
+      SELECT party_id AS key, paid_at AS at FROM payments WHERE party_id IS NOT NULL
+    ) WHERE at IS NOT NULL GROUP BY key`);
+  try {
+    while (st.step()) {
+      const row = st.get();
+      const at = Date.parse(String(row[1] ?? ""));
+      if (!Number.isFinite(at)) continue;
+      map.set(String(row[0]), at);
+    }
+  } finally {
+    st.free();
+  }
+  return map;
+}
+
 /** أرصدة الأطراف من القاعدة: مجموع فواتير − مدفوعات + افتتاحي. */
 export function partyBalancesSql(db: Database, limit = 50): Array<{ id: string; balance: number }> {
   const st = db.prepare(`
@@ -650,6 +679,8 @@ export type DbRequest =
   | { kind: "page"; offset: number; limit?: number }
   | { kind: "balances"; limit?: number }
   | { kind: "balancesExact" }
+  /** آخر حركة لكل طرف (فاتورة أو سند) — ترتيب «الأحدث» بلا تحميل القوائم. */
+  | { kind: "partyLastAt" }
   /**
    * **الفاتورة وبنودها في كتابة واحدة** (٢٩ ديسمبر ٢٠٢٩). الرأس كان بيتكتب لوحده والبنود ما
    * بتوصلش للقاعدة خالص — ٧٧ من ٨٩ فاتورة محلية عند مينا فاضية. `lines` بتيجي من صف المستند
@@ -903,6 +934,8 @@ export function handleDbRequest(db: Database, req: DbRequest): DbResponse {
       }
       case "balancesExact":
         return { ok: true, value: [...partyBalancesExactSql(db).entries()].map(([key, balance]) => ({ key, balance })) };
+      case "partyLastAt":
+        return { ok: true, value: [...partyLastAtSql(db).entries()].map(([key, at]) => ({ key, at })) };
       case "salesTotal":
         return { ok: true, value: salesTotal(db) };
       case "purchasesTotal":
