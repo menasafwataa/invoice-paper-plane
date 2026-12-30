@@ -535,7 +535,9 @@ export function accountLines(
      * الفاتورة ٥٬٥٠٠» على حساب مخالص بتخليه يفتكر إنه لسه عليه. الرقم ده = آخر سطر في كشف الحساب.
      */
     const current = bal?.closing !== undefined && bal?.closing !== null ? round2(Number(bal.closing)) : undefined;
-    if (coveredShown > 0.004) out.push({ label: t("مسدَّد من حساب العميل"), value: money(coveredShown) });
+    // **الاسم بيتبع ناحية الفاتورة** (٣٠ ديسمبر ٢٠٢٦): على فاتورة شراء اللي سدّد هو المورد، فالسطر
+    // كان بيقول «مسدَّد من حساب العميل» — طرف مش موجود على الورقة أصلًا.
+    if (coveredShown > 0.004) out.push({ label: purchaseSide ? t("مسدَّد من حساب المورد") : t("مسدَّد من حساب العميل"), value: money(coveredShown) });
     out.push({ label: t("الباقي من الفاتورة"), value: money(remainingShown) });
     /**
      * **الزيادة المدفوعة تتقال جنب الرصيد** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦).

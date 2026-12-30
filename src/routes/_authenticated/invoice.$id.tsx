@@ -1451,7 +1451,7 @@ function InvoiceDetail() {
         <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
         <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
         <Line label={t("المدفوع:")} value={<Money value={paidForBlock} settings={settings} />} valueClass={moneyTone(paidForBlock, "text-success")} />
-        {coveredOnScreen > 0.004 && <Line label={t("مسدَّد من حساب العميل:")} value={<Money value={coveredOnScreen} settings={settings} />} />}
+        {coveredOnScreen > 0.004 && <Line label={purchaseSide ? t("مسدَّد من حساب المورد:") : t("مسدَّد من حساب العميل:")} value={<Money value={coveredOnScreen} settings={settings} />} />}
         <Line label={t("الباقي من الفاتورة:")} value={<Money value={remainingForBlock} settings={settings} />} valueClass={remainingForBlock > 0 ? "text-destructive-deep" : ""} />
         {/**
           * **رقمين لعميل واحد مش تناقض** (٢٦ ديسمبر ٢٠٢٦، مينا: «الباقي ٦٠٠ في الفاتورة و٤٠٠ في
