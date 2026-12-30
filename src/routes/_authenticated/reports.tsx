@@ -974,6 +974,12 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
   // «مفيش بيع مسجّل على الجهاز» بدل «لم تُبع أبداً».
   const { data: mirror } = useQuery({ queryKey: ["lines-mirror"], queryFn: () => readLinesMirror(), staleTime: 60_000 });
   const savedRows = mirror?.rows ?? [];
+  /**
+   * **قايمة الأصناف نفسها ناقصة على الجهاز؟** (٣٠ ديسمبر ٢٠٢٦): الحكم على «راكد» بيقوم على `qty > 0`
+   * من قايمة الأصناف — وقايمة ناقصة معناها «مش عارف»، مش «مفيش راكد». ودي الإشارة الوحيدة المتاحة في
+   * الوضع المحلي، لأن `stockOfBranch` بترجع `null` هناك دايمًا.
+   */
+  const productsNotLoaded = useNotLoaded("products");
   const baseHistory = savedRows.length ? savedRows : invoices;
   const history = branchView.filtering ? filterByBranch(baseHistory, branchView) : baseHistory;
   const fullHistory = savedRows.length ? mirror?.fromIso === null : false;
@@ -1000,7 +1006,7 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
     invoicesMissing,
     // **الوضع المحلي**: `stockOfBranch` بترجع null دايمًا، فالإشارة الحقيقية إن قايمة الأصناف نفسها
     // ناقصة — ووقتها «مفيش راكد» مش نتيجة، دي غياب بيانات.
-    ...(productsMissing ? { productsMissing } : {}),
+    ...(productsNotLoaded ? { productsMissing: true } : {}),
     ...(stockCoverage ? { stockCoverage } : {}),
   });
   const stockUnknown = !!stockOfBranch && products.length > 0 && products.every((p) => !stockOfBranch.has(p.id));
