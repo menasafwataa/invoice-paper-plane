@@ -39,8 +39,16 @@ describe("مفيش دالة بتكتب قايمة بره الاستيراد", ()
     }
   });
 
-  it("الملفات الخمسة هي كل المخزن", () => {
-    const files = readdirSync(DIR).filter((f) => f.endsWith(".ts")).sort();
-    expect(files).toEqual(["bulk.ts", "db.ts", "index.ts", "migrate.ts", "records.ts"]);
+  it("ملفات المخزن هي دي بس", () => {
+    /**
+     * **الحارس بيعدّ وحدات المخزن، مش تستاته** (٣٠ ديسمبر ٢٠٢٦): الفلتر كان بياخد كل `.ts`، فلما
+     * اتضاف `store-guard.test.ts` و`read-stage3.test.ts` جوه نفس المجلد بقى العدد ١٠ والاختبار أحمر
+     * والمخزن سليم. الفلتر بقى بيشيل `*.test.ts`، والقايمة اتحدّثت بالوحدات اللي اتضافت فعلًا:
+     * `mirror.ts` (مرآة القراءة) و`parity.ts` (مقارنة الجهاز بالسيرفر) و`read.ts` (مسار القراءة).
+     */
+    const files = readdirSync(DIR)
+      .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
+      .sort();
+    expect(files).toEqual(["bulk.ts", "db.ts", "index.ts", "migrate.ts", "mirror.ts", "parity.ts", "read.ts", "records.ts"]);
   });
 });

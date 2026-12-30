@@ -14,7 +14,8 @@ const SRC = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/parti
 describe("إجماليات «العملاء»", () => {
   it("مفيش أطراف ولا مستندات ⇒ صفر، مش «غير متاح»", () => {
     expect(SRC).toContain("const nothingToTotal =");
-    expect(SRC).toContain("const noBalanceFigure = !nothingToTotal &&");
+    // الشرط بيتكتب على سطرين لما يطول، فالمطابقة بتسمح بسطر جديد — نفس المعنى بالحرف.
+    expect(SRC).toMatch(/const noBalanceFigure =\s*!nothingToTotal &&/);
     // الشرط بيقرا عدد المستندات من نفس المصدر اللي الشاشة بتعرضه
     expect(SRC).toContain("savedRowCounts.data?.invoices");
   });
