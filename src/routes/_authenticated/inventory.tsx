@@ -762,12 +762,15 @@ function InventoryBody() {
               costPrice: shownPurchaseCost(p, invoiceCosts.data).value,
               systemQty: Number(p.qty),
               /**
-               * **نفس الأساس اللي أمر الجرد بيكتبه** (٣٠ ديسمبر ٢٠٢٦): الاعتماد بيكتب
-               * `base: Number(p.qty)` (السيرفر بيطبّق الجرد كفرق `v_target = p_qty + (v_now − p_base)`).
-               * الملخص كان بياخد `bases[p.id]` المسودّ، فسطر «فيه حركة على الصنف أثناء الجرد»
-               * كان بيتقال على صنف ما اتحركش، والعكس.
+               * **الأساس هنا مش أساس أمر الجرد** (٣٠ ديسمبر ٢٠٢٦): `base` اللي بيتبعت للسيرفر هو
+               * `products.qty` (السيرفر بيحسب `v_target = p_qty + (v_now − p_base)`)، لكن `baseQty`
+               * هنا مش بيتكتب في أي حاجة — وظيفته الوحيدة إن `countLine` تعرف **الرقم اللي كان على
+               * الشاشة أول ما بدأ يكتب**، فتقول «فيه حركة على الصنف أثناء الجرد».
+               *
+               * خلطهم (`baseQty: Number(p.qty)`) بيخلّي `startedAt == systemQty` دايمًا، فالسطر ده
+               * **مستحيل يظهر** — والملخص يبقى ساكت على بيع أو شراء وقع في نص الجرد.
                */
-              baseQty: Number(p.qty),
+              baseQty: bases[p.id] ?? Number(p.qty),
               typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
               unit: units[p.id] ?? "base",
             }),
@@ -794,7 +797,9 @@ function InventoryBody() {
             )}
             {/* **الفرق بالفلوس**: «٦ قطع زيادة» مش بتقول إنهم ٦٠ ج.م على الرف. */}
             {money.priced > 0 && (
-              <p className="mt-0.5 text-xs font-bold text-primary">{t("قيمة الفرق: {v}", { v: moneyWithCurrency(money.total, settings) })}</p>
+              {/* **قيمة الفرق بلون اتجاهها** (٣٠ ديسمبر ٢٠٢٦): كانت `text-primary` دايمًا، ففرق سالب ‎-٢٤٠ ج.م
+                كان بيطلع فيروزي مطمّن. السالب تحذيري، والموجب أخضر، والصفر رمادي. */}
+            <p className={`mt-0.5 text-xs font-bold ${money.total < -0.005 ? "text-destructive-deep" : money.total > 0.005 ? "text-success" : "text-muted-foreground"}`}>{t("قيمة الفرق: {v}", { v: moneyWithCurrency(money.total, settings) })}</p>
             )}
             {money.unpriced > 0 && (
               <p className="mt-0.5 text-xs text-muted-foreground">

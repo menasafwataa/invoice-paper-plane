@@ -15,8 +15,21 @@ const storedCash = { invoice_type: "cash_sale", total: 1275, paid_amount: 1275 }
 const storedCredit = { invoice_type: "credit_sale", total: 1275, paid_amount: 500 };
 
 /** Mena's case, 14 December 2026: a نقدي invoice of 1,275, an item of 105 added on an edit. */
+/**
+ * **الإجمالي القديم جزء من المدخلات** (٣٠ ديسمبر ٢٠٢٦): من ٢٥ ديسمبر القاعدة بتحكم على «كانت مدفوعة
+ * بالكامل ولا جزئيًا» من **الإجمالي قبل التعديل** (`editingTotal`)، والشاشة بتبعته (`new-invoice.tsx`
+ * بيمرّر `Number(editing?.total)`). التست كان بيبعته من غيره، فالقاعدة كانت بتشوف إجمالي قديم صفر
+ * وتعتبر الفاتورة مدفوعة جزئيًا — والتست الأحمر كان سببه المدخل الناقص، مش الكود.
+ */
 const paidCashAfterAddedItem = () =>
-  paidAmountOnSave({ isReturn: false, editing: storedCash, paidNow: 1380, kind: "cash", total: 1380 });
+  paidAmountOnSave({
+    isReturn: false,
+    editing: storedCash,
+    paidNow: 1380,
+    kind: "cash",
+    total: 1380,
+    editingTotal: 1275,
+  });
 
 describe("فاتورة نقدي بعد إضافة صنف: مدفوعة بالكامل", () => {
   it("المدفوع المحفوظ = الإجمالي الجديد، مش المدفوع القديم", () => {
@@ -44,7 +57,8 @@ describe("فاتورة نقدي بعد إضافة صنف: مدفوعة بالك�
     const byLabel = new Map(accountLines(invoice, bal, money, noSide).map((row) => [row.label, row.value]));
     expect(byLabel.get("إجمالي الفاتورة")).toBe("1,380");
     expect(byLabel.get("المدفوع")).toBe("1,380");
-    expect(byLabel.get("الباقي")).toBe("0");
+    // الاسم اتغيّر ٢٤ ديسمبر: رقمين لكل مستند — «الباقي من الفاتورة» و«رصيد الحساب بعد الفاتورة».
+    expect(byLabel.get("الباقي من الفاتورة")).toBe("0");
   });
 
   it("مدفوع أعلى من الإجمالي قبل التعديل يفضل زي ما هو (فلوس اتحركت)", () => {
@@ -65,9 +79,12 @@ describe("فاتورة آجل بعد إضافة صنف: المدفوع ما يت
 describe("شاشة التعديل بتعرض الرقم اللي هيتحفظ", () => {
   it("«الباقي» على الشاشة بيتحسب من paidToSave، مش من الإجمالي في وضع النقدي", () => {
     const source = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/new-invoice.tsx"), "utf8");
-    const line = source.split("\n").find((l) => l.includes("const remainingNow ="));
-    expect(line).toBeTruthy();
-    expect(line).toContain("paidToSave");
-    expect(line).not.toContain("paidNow");
+    // الحساب بقى على أكتر من سطر (٢٩ ديسمبر)، فبنقرا السطور اللي بعد التعريف مش سطر واحد.
+    const lines = source.split("\n");
+    const at = lines.findIndex((l) => l.includes("const remainingNow ="));
+    expect(at).toBeGreaterThan(-1);
+    const block = lines.slice(at, at + 4).join("\n");
+    expect(block).toContain("paidToSave");
+    expect(block).not.toContain("paidNow");
   });
 });

@@ -157,7 +157,14 @@ export function paidAmountOnSave(input: {
        * الحكم على **الإجمالي القديم**: مسجّل ≥ القديم − ٠٫٠٠٤ ⇒ كانت بالكامل.
        */
       const oldTotal = Math.max(Number(input.editingTotal) || 0, 0);
-      const wasFullyPaid = oldTotal > 0 && recorded >= oldTotal - 0.004;
+      /**
+       * **النقدي القديم اللي مالهاش `payment_recorded` مدفوعة بالكامل** (٣٠ ديسمبر ٢٠٢٦، مراجعة ١٠٠٠):
+       * القارئ (`paidOnInvoice`) بيحسب `paid || total` للفاتورة النقدية القديمة، فلو التعديل كتب صفر
+       * في العمود، الصف بيفضل مقروء كمدفوع — لحد ما حد يكتب `payment_recorded = true` يوم، وساعتها
+       * الفاتورة تتحوّل دين كامل بلا سبب. التعديل بيكتب نفس اللي القارئ بيقراه: الإجمالي.
+       */
+      const legacyUnrecorded = input.editing.payment_recorded !== true && recorded <= 0;
+      const wasFullyPaid = (oldTotal > 0 && recorded >= oldTotal - 0.004) || legacyUnrecorded;
       return Math.round(Math.max(wasFullyPaid ? all : recorded, 0) * 100) / 100;
     }
     // آجل: the invoice's own paid figure, held only at zero from below. An edit that lowers the

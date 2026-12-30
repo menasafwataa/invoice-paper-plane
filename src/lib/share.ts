@@ -392,13 +392,18 @@ export function accountLines(
   // الورق بيسيب سطري «الحساب السابق» و«الحساب الحالي» خالص، ويطبع «الباقي» بعد «المدفوع».
   // (قرار مينا، ١٧ ديسمبر ٢٠٢٦ — الورق النقدي ما يطبعش «غير متاح» ولا «صفر».)
   const hasParty = !!invoice.party_id;
+  /** «الحساب السابق» المعروض — حيّ لو متاح، وإلا المخزّن. بيستخدمه سطر «الإجمالي» كمان. */
+  let previousShown: number | undefined;
   // **خمسة سطور** (قرار مينا، ١٩ ديسمبر ٢٠٢٦): سابق · فاتورة · **إجمالي** · مدفوع · باقي.
   // سطر «الإجمالي» هو اللي كان ناقص: الحساب السابق + إجمالي الفاتورة. بمثاله — عليه ١٠٬٠٠٠ وفاتورة
   // ٥٬٠٠٠ دفع منها ٧٬٠٠٠ ⇒ الورق لازم يقول **١٥٬٠٠٠**، وبعده «مدفوع ٧٬٠٠٠» و«باقي ٨٬٠٠٠».
   // من غيره الورق كان بيقفز من «إجمالي الفاتورة ٥٬٠٠٠» على «المدفوع ٧٬٠٠٠» والعميل يقرا إنه دفع
   // أكتر من الفاتورة. سطر «الحساب بعد الفاتورة» بقى اسمه «الباقي» لأنه هو نفسه الرصيد بعد الفاتورة.
   if (hasParty) {
-    const previous = stored ? stored.previous : bal?.previous;
+    // **كل سطور الحساب من نفس اللحظة** (قرار مينا ٣٠ ديسمبر: الاتنين حيّين): الحيّ أولًا، والبلوك
+    // المخزّن شبكة أمان لما الرصيد الحيّ مش متاح.
+    const previous = bal ? bal.previous : stored ? stored.previous : undefined;
+    previousShown = previous;
     out.push({
       label: previous !== undefined ? withSide(t("الحساب السابق"), previous) : t("الحساب السابق"),
       value: previous !== undefined ? figure(previous) : unavailable,
@@ -430,11 +435,8 @@ export function accountLines(
      * فالورق طبع رقم مينفعش يطلع من السطرين اللي فوقه. الرقم المخزّن ما بيتغيّرش — بس الورق ما
      * بيطبعش رقم مستحيل: الإجمالي = الحساب السابق + إجمالي الفاتورة (والمرتجع: −).
      */
-    grand = stored
-      ? round2(stored.previous + shown)
-      : bal
-        ? round2((Number(bal.previous) || 0) + shown)
-        : null;
+    // الإجمالي دايمًا من نفس «الحساب السابق» اللي فوقه (حيّ لو الحيّ متاح).
+    grand = previousShown !== undefined ? round2((Number(previousShown) || 0) + shown) : null;
     out.push({
       label: t("الإجمالي"),
       value: grand === null ? unavailable : figure(grand),
@@ -489,16 +491,21 @@ export function accountLines(
      * ما كانش بيعرف عن السندات المربوطة أصلًا — فورقة فاتورة مدفوعة بسند كانت تطبع «باقي = الإجمالي»
      * والشاشة تقول مدفوعة. الرقم المخزّن ما بيتغيّرش؛ اللي بيتغيّر إن الورق يقرا من نفس المصدر.
      */
+    /**
+     * **«الباقي من الفاتورة» = إجمالي الفاتورة − المدفوع** (٣٠ ديسمبر ٢٠٢٦). الفرع اللي كان بيحسب
+     * `grand − paid` كان بيطبع الحساب السابق + الفاتورة − المدفوع (١٬٥٠٠ بدل ١٬٠٠٠ على عميل عليه
+     * سابق ٥٠٠). الترتيب: الحيّ ← المخزّن ← إجمالي الفاتورة − المدفوع.
+     */
     const remainingShown = isReturn
       ? 0
       : bal
         ? round2(bal.remaining)
-        : grand !== null && paidShown !== null
-          ? round2(grand - paidShown)
-          : stored
-            ? stored.remaining
+        : stored
+          ? stored.remaining
+          : paidShown !== null
+            ? round2((Number(invoice.total) || 0) - paidShown)
             : remainingOf(invoice);
-    const current = stored ? stored.current : bal?.current;
+    const current = bal ? bal.current : stored?.current;
     out.push({ label: t("الباقي من الفاتورة"), value: money(remainingShown) });
     /**
      * **الزيادة المدفوعة تتقال جنب الرصيد** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦).

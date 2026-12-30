@@ -262,6 +262,13 @@ MONEY_TESTS=(
   src/lib/balance-same-everywhere.test.ts
   # الحفظ على الجهاز قبل الشبكة (٢٩ ديسمبر ٢٠٢٦، ٤٤٥): قاعدة مينا المطلقة.
   src/lib/save-before-network.test.ts
+  # **ملفات الفلوس الأربعة اللي كانت بره البوابة** (٣٠ ديسمبر ٢٠٢٦): ١٫٩٫٤٦٥ طلع وفيها ٩ تستات
+  # حمرا في مسار الفلوس، والبناء عدّى — لأن الملفات دي مكانت في القايمة دي أصلًا. يعني بوابة
+  # «مفيش بناء بتست أحمر» كانت بتفحص ٦٣ ملف وتسيب الأربعة دول. اتضافوا هنا بعد ما اتقاسوا خضر.
+  src/lib/account-lines-stored.test.ts
+  src/lib/invoice-cash-full-paid.test.ts
+  src/lib/invoice-four-figures.test.ts
+  src/lib/paid-partial.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="
