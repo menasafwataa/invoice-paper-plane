@@ -14,7 +14,7 @@ import { invoicesQuery, partiesQuery, productsQuery, settingsQuery } from "@/lib
 import { useProductsWithPending } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices } from "@/lib/accounting";
-import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
+import { purchaseCostOrNull, shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { parseNumber, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
 import { NumberField } from "@/components/app/NumberField";
@@ -119,11 +119,16 @@ function Pricing() {
       <div className="mt-2 space-y-2">
         {products.map((p) => {
           const last = partyPrices.get(p.id);
+          /**
+           * **«الشراء: ٠ ج.م» مش رقم** (٣٠ ديسمبر ٢٠٢٦، ١٫٩٫٤٧٩): كارت الصنف بيقول «مش مسجّل» وشاشة
+           * الأسعار كانت بتطبع صفر — نفس التعارض اللي اتقفل على ١٫٩٫٤٦٨ ورجع. صفر = مفيش سعر مسجّل.
+           */
+          const purchaseCost = purchaseCostOrNull(shownPurchaseCost(p, invoiceCosts.data));
           return (
             <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-2 font-bold break-words">{p.name}</p>
-                <p className="text-xs text-muted-foreground">{t("الشراء:")} <Money value={shownPurchaseCost(p, invoiceCosts.data).value} settings={settings} />  {t("• الوحدة:")} {unitOf(p)}</p>
+                <p className="text-xs text-muted-foreground">{t("الشراء:")} {purchaseCost === null ? t("مش مسجّل") : <Money value={purchaseCost} settings={settings} />}  {t("• الوحدة:")} {unitOf(p)}</p>
                 {mode === "party" && party && (
                   invoicesMissing && !isLocalOnly() ? (
                     <p className="flex items-center gap-1 text-xs font-semibold text-warning-deep">
