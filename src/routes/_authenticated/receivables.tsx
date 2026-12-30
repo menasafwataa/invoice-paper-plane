@@ -1,3 +1,4 @@
+import { usePartyBalanceMapDeviceFirst } from "@/lib/pending";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -39,6 +40,7 @@ function Receivables() {
   const partiesMissing = useNotLoaded("parties");
 
   const notReady = invoicesMissing || paymentsMissing || partiesMissing;
+  const balView = usePartyBalanceMapDeviceFirst();
 
   const { owing: customersOwing, internal, total, count } = useMemo(
     () =>
@@ -48,8 +50,14 @@ function Receivables() {
         payments: (payments.data ?? []) as Payment[],
         // التصنيف اللي المستخدم علّمه بنفسه على الجهاز، مش تخمين من الاسم.
         internalIds: internalIdsFor(),
+        /**
+         * **نفس خريطة الأرصدة بتاعة القايمة والرئيسية والكشف** (٣٠ ديسمبر ٢٠٢٦): الشاشة كانت
+         * بتحسب الأرصدة بنفسها جوه `receivablesReport` — سطح تالت لنفس الرقم. الخريطة بتيجي من
+         * الـhook، ولو لسه ما وصلتش (`null`) الحساب بيرجع للطريق القديم زي ما هو.
+         */
+        balances: balView?.map ?? null,
       }),
-    [customers.data, invoices.data, payments.data],
+    [customers.data, invoices.data, payments.data, balView],
   );
 
   /**

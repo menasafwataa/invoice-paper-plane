@@ -41,9 +41,15 @@ export function receivablesReport(input: {
    * ومافيش تخمين بالاسم. من غيرها السلوك القديم زي ما هو (توافق للخلف).
    */
   internalIds?: ReadonlySet<string> | null;
+  /**
+   * **خريطة الأرصدة من نفس سطح الشاشات** (٣٠ ديسمبر ٢٠٢٦): الشاشة بتبعت خريطة
+   * `usePartyBalanceMapDeviceFirst` — نفس اللي القايمة والرئيسية والكشف بياخدوا منها. من غيرها
+   * (تست قديم أو نداء مباشر) الحساب زي الأول بـ`deviceBalancesFor`، فالسلوك القديم متحفوظ.
+   */
+  balances?: ReadonlyMap<string, number> | null;
 }): ReceivablesReport {
   const parties = [...input.customers];
-  const map = deviceBalancesFor(parties, [...input.invoices], [...input.payments]);
+  const map = input.balances ?? deviceBalancesFor(parties, [...input.invoices], [...input.payments]);
 
   // آخر حركة لكل طرف: أقصى تاريخ في فواتيره وسنداته.
   const last = new Map<string, string>();
