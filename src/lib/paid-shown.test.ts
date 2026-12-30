@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { accountLines } from "./share";
 import { balanceAfterFor, paidShownFor, remainingShownFor } from "./paid-shown";
 import type { Invoice } from "./types";
@@ -94,5 +96,39 @@ describe("الورق: البلوك بيقفل حسابيًا", () => {
     expect(get("الباقي من الفاتورة")).toBe(1350);
     expect(get("رصيد الحساب بعد الفاتورة")).toBe(2000);
     expect(get("الإجمالي") - get("المدفوع")).toBe(get("رصيد الحساب بعد الفاتورة"));
+  });
+});
+
+/**
+ * **الشاشة والورق من نفس الدالة** (٣٠ ديسمبر ٢٠٢٦، البوابة على ١٫٩٫٤٦٧): الورق اتصلح والشاشة فضلت
+ * على `bal.remaining` (مقصوص على صفر بعد توزيع السندات) و`bal.current` (رصيد النهاردة). نفس
+ * الفاتورتين: الشاشة قالت «باقي ٠ · رصيد ‎−٣٩٬٨١٠» والورق قال «٥٣٠ · ١٬٨٤٠».
+ */
+describe("شاشة الفاتورة: الباقي والرصيد من دالة الورق", () => {
+  it("ق-06307: الشاشة تقرا ٥٣٠ و١٬٨٤٠ مش ٠ و‎−٣٩٬٨١٠", () => {
+    const remaining = remainingShownFor({ isReturn: false, effect: 530, storedRemaining: 0, total: 2030, paid: 1500 });
+    const current = balanceAfterFor({ previous: 1310, effect: 530, storedCurrent: -39810 });
+    expect(remaining).toBe(530);
+    expect(current).toBe(1840);
+  });
+
+  it("CR-10722: الشاشة تقرا ١٬٣٥٠ و٢٬٠٠٠", () => {
+    const remaining = remainingShownFor({ isReturn: false, effect: 1350, storedRemaining: 0, total: 2870, paid: 1520 });
+    const current = balanceAfterFor({ previous: 650, effect: 1350, storedCurrent: 2000 });
+    expect(remaining).toBe(1350);
+    expect(current).toBe(2000);
+  });
+
+  it("الشاشة بتستخدم الدالتين مش bal.remaining وbal.current", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/invoice.$id.tsx"), "utf8");
+    const lines = src.split("\n");
+    const at = (needle: string) => lines.findIndex((l) => l.includes(needle));
+    const iRem = at('t("الباقي من الفاتورة:")');
+    expect(iRem).toBeGreaterThan(-1);
+    expect(lines[iRem]).toContain("remainingForBlock");
+    const iCur = at('t("الرصيد بعد الفاتورة:")');
+    expect(iCur).toBeGreaterThan(-1);
+    const block = lines.slice(iCur, iCur + 3).join("\n");
+    expect(block).toContain("currentForBlock");
   });
 });

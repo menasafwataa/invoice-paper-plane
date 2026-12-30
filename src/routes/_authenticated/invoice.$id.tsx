@@ -33,7 +33,7 @@ import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, linkedPaidToInvoice, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
 import { storedBalanceOf } from "@/lib/invoice-balance-block";
-import { paidShownFor } from "@/lib/paid-shown";
+import { balanceAfterFor, paidShownFor, remainingShownFor } from "@/lib/paid-shown";
 import { chainAdjusted, effectOf, writeChainAtomically } from "@/lib/balance-chain";
 import { adjustStoredBalance } from "@/lib/stored-balance";
 import { invoiceRemaining } from "./invoices";
@@ -828,6 +828,28 @@ function InvoiceDetail() {
     storedPaid: storedBal ? (storedBal.paid ?? null) : null,
     fallbackPaid: paidTotal,
   });
+  /**
+   * **«الباقي» و«الرصيد بعد الفاتورة» من نفس دالة الورق** (٣٠ ديسمبر ٢٠٢٦، مقاس على ١٫٩٫٤٦٧):
+   * الورق بقى بيحسب من الأثر (`remainingShownFor` / `balanceAfterFor`) والشاشة فضلت على
+   * `bal.remaining` (المقصوص على صفر بعد توزيع السندات) و`bal.current` (رصيد النهاردة). فاتورة
+   * ق-٠٦٣٠٧: الورق «باقي ٥٣٠ · رصيد ١٬٨٤٠»، والشاشة «باقي ٠ · رصيد ‎−٣٩٬٨١٠». رقمين لنفس المستند
+   * على نفس الجهاز = أسوأ من غلطة واحدة. دلوقتي الاتنين بيقروا من نفس الدالة.
+   */
+  const isReturnDoc = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
+  const effectShown = bal ? Number(bal.effect) || 0 : null;
+  const remainingForBlock = remainingShownFor({
+    isReturn: isReturnDoc,
+    effect: effectShown,
+    storedRemaining: storedBal ? storedBal.remaining : null,
+    total: Number(invoice.total) || 0,
+    paid: paidForBlock,
+  });
+  const currentForBlock =
+    balanceAfterFor({
+      previous: bal ? bal.previous : null,
+      effect: effectShown,
+      storedCurrent: storedBal ? storedBal.current : null,
+    }) ?? bal?.current;
 
   const hasReturns = returns.length > 0 || queuedReturns.length > 0;
   /**
@@ -1405,7 +1427,7 @@ function InvoiceDetail() {
         <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
         <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
         <Line label={t("المدفوع:")} value={<Money value={paidForBlock} settings={settings} />} valueClass={moneyTone(paidForBlock, "text-success")} />
-        <Line label={t("الباقي من الفاتورة:")} value={<Money value={bal.remaining} settings={settings} />} valueClass={bal.remaining > 0 ? "text-destructive-deep" : ""} />
+        <Line label={t("الباقي من الفاتورة:")} value={<Money value={remainingForBlock} settings={settings} />} valueClass={remainingForBlock > 0 ? "text-destructive-deep" : ""} />
         {/**
           * **رقمين لعميل واحد مش تناقض** (٢٦ ديسمبر ٢٠٢٦، مينا: «الباقي ٦٠٠ في الفاتورة و٤٠٠ في
           * الكشف»). «الباقي من الفاتورة» بيعدّ السندات **المربوطة بالفاتورة** (`invoice_id`)،
@@ -1422,7 +1444,7 @@ function InvoiceDetail() {
         )}
         <div className="flex justify-between border-t border-border pt-2">
           <span className="font-bold">{t("الرصيد بعد الفاتورة:")}</span>
-          <span className="text-lg font-bold text-primary"><Money value={bal.current} settings={settings} /></span>
+          <span className="text-lg font-bold text-primary"><Money value={currentForBlock ?? bal.current} settings={settings} /></span>
         </div>
         {/**
           * **«فممكن يفرق عن كشف الحساب» اتشال** (٢٧ ديسمبر ٢٠٢٦، مينا: «ده اعتراف في الواجهة إن البرنامج

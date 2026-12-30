@@ -1630,14 +1630,19 @@ export function voucherHtml(
   // عن نوع الطرف. سند صرف لعميل (مرتجع كاش) كان بيتطبع «سند قبض / استلمنا من» وهو فلوس خارجة.
   // **اتجاه الفلوس**: الاتجاه المخزّن، ومعه إشارة المبلغ. سند مرتجع كاش (مبلغ سالب) كان بيتطبع
   // «سند قبض / استلمنا من» بمبلغ سالب، لأن الاتجاه بيتحدد من نوع الطرف لما العمود فاضي.
-  const effect = voucherEffect(payment.party_type, directionOf(payment), Number(payment.amount) || 0);
-  const isReceipt = directionOf(payment) === "in" && (Number(payment.amount) || 0) >= 0;
+  const split = parts && parts.length > 1 ? parts : null;
+  // **السند المقسم أثر واحد بمجموع أجزائه** (٣٠ ديسمبر ٢٠٢٦): الأثر كان بيتحسب من `payment.amount`
+  // وهو الجزء الأول بس، و«المبلغ المحصّل» من مجموع الأجزاء — فسند ٥٠٠ + ٣٠٠ كان بيطلع
+  // «قبل ١٬٧٠٠ · حصّل ٨٠٠ · بعد ١٬٢٠٠»، والسطور ما تقفلش. الكشف بيعرض السند صف واحد برصيد ما بعد
+  // كل أجزائه، فالورق لازم يقرا نفس الرقم.
+  const signed = split ? split.reduce((sum, part) => sum + (Number(part.amount) || 0), 0) : Number(payment.amount) || 0;
+  const effect = voucherEffect(payment.party_type, directionOf(payment), signed);
+  const isReceipt = directionOf(payment) === "in" && signed >= 0;
   // The paper has to answer the question by itself: what the account stood at, what this payment
   // did, and where it left the account. A payment always moves the balance down by its own amount,
   // for a customer and for a supplier alike, so the opening figure is the closing one plus it.
-  const split = parts && parts.length > 1 ? parts : null;
   // مفيش سالب على ورق حد: المبلغ بيتطبع بقيمته المطلقة، والاتجاه هو اللي بيقول داخل ولا خارج.
-  const amount = Math.abs(split ? split.reduce((sum, part) => sum + (Number(part.amount) || 0), 0) : Number(payment.amount) || 0);
+  const amount = Math.abs(signed);
   const after = balanceAfter === null ? null : Number(balanceAfter) || 0;
   // الحساب قبل = بعد **ناقص الأثر**. المعادلة القديمة (`after + amount`) كانت صح للسند القبض بس،
   // وسند الصرف كان بيطلع «قبل» أعلى من الحقيقي بضعف المبلغ.
