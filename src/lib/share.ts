@@ -1716,7 +1716,9 @@ export function voucherHtml(
         .map((part) =>
           kvRow(
             escapeHtml([part.method ? t(part.method) : t("بدون طريقة"), part.reference ?? ""].filter(Boolean).join(" • ")),
-            `<span class="money">${pnum(`${pmoney(Number(part.amount) || 0)} ${cur}`)}</span>`,
+            // **الجزء بيتطبع بقيمته المطلقة زي الإجمالي فوقه** (٣٠ ديسمبر ٢٠٢٦): سند صرف مقسم كان
+            // بيطلع «المبلغ المصروف ٥٠٠» وتحته «−٣٠٠ · −٢٠٠» — سالب على ورق حد، والإجمالي موجب.
+            `<span class="money">${pnum(`${pmoney(Math.abs(Number(part.amount) || 0))} ${cur}`)}</span>`,
           ),
         )
         .join("")
