@@ -990,7 +990,16 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
    * **مفيش حكم قبل البيانات** (٢٧ ديسمبر ٢٠٢٦): `history` فاضي قبل ما الميرور/القايمة توصل، وفاضي
    * معناها «مفيش بيع» ⇒ كل صنف يطلع راكد. الشاشة بتستنى مصدر بيع فعلي.
    */
-  const stagnant = stagnantState({ mirrorRows: savedRows.length, invoiceRows: invoices.length, invoicesMissing });
+  const stagnant = stagnantState({
+    mirrorRows: savedRows.length,
+    invoiceRows: invoices.length,
+    invoicesMissing,
+    // رصيد الفرع معروف لكام صنف — الصفر هنا «مش عارف» مش «مفيش».
+    stockCoverage: stockOfBranch
+      ? { known: products.filter((p) => stockOfBranch.has(p.id)).length, total: products.length }
+      : undefined,
+  });
+  const stockUnknown = !!stockOfBranch && products.length > 0 && products.every((p) => !stockOfBranch.has(p.id));
   const dead = stagnant !== "ready" ? [] : products
     .filter((p) => qtyOf(p) > 0 && (lastSale.get(p.id) ?? 0) < cutoff)
     .sort((a, b) => (lastSale.get(a.id) ?? 0) - (lastSale.get(b.id) ?? 0))
@@ -1008,7 +1017,12 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
       <p className="mt-1 text-xs text-muted-foreground">{t("لها رصيد ولم تُبع منذ أكثر من {n} يوم", { n: days })}</p>
       {stagnant !== "ready" ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          {stagnant === "unknown" ? t("قايمة الفواتير مش محمّلة — مفيش حكم على الأصناف") : t("بيتحمّل…")}
+          {stagnant === "unknown"
+            ? stockUnknown
+              ? // «مش عارف» ≠ «مفيش»: الرصيد لكل صنف مش متكوّن، فالحكم مستحيل — نقولها بالكلام.
+                t("مش قادر أحسب — رصيد المخزون لكل صنف مش متكوّن على الجهاز")
+              : t("قايمة الفواتير مش محمّلة — مفيش حكم على الأصناف")
+            : t("بيتحمّل…")}
         </p>
       ) : dead.length > 0 ? (
         <ul className="mt-2 divide-y divide-border text-sm">
