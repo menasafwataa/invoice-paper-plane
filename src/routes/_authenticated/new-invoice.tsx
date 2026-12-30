@@ -54,6 +54,7 @@ import { useReadAll } from "@/lib/read-all";
 import { resolveEditTarget } from "@/lib/edit-target";
 import { seedHeaderFromInvoice, seedItemsFromInvoice } from "@/lib/edit-seed";
 import { priceOrNull, searchProducts, useDebouncedValue, useProductIndex } from "@/lib/product-search";
+import { useSuggestSheetStyle } from "@/lib/suggest-sheet";
 import { logBoundaryError } from "@/lib/boundary-log";
 import { adoptSavedInvoice, applyInvoiceStockEdit, applyInvoiceStockToDevice, applyInvoiceStockToDeviceAsync, applyPurchaseCostToDevice, ensureInvoiceDocument, clearMissingDeviceCopy, noteMissingDeviceCopy, refreshBalancesNow, rememberInvoice, rememberLocalInvoice } from "@/lib/invoice-cache";
 import {
@@ -1914,6 +1915,12 @@ function NewInvoice() {
    * مكانه، والقايمة تيجي بعده بلحظة بدل ما توقف الإدخال.
    */
   const deferredMatches = useDeferredValue(sellableMatches);
+  /**
+   * **مكان الشيت محسوب على المساحة اللي بتتشاف** (٣٠ ديسمبر ٢٠٢٦): الكيبورد بيفتح بيقصّر الشاشة،
+   * والشيت كان `relative` في تدفّق الصفحة فكان بيقع تحتها في فاتورة البيع (الأطول). المكان بقى
+   * `fixed` محسوب من `visualViewport`: تحت الخانة لو فيه مساحة، وفوقها لو مفيش.
+   */
+  const suggestBox = useSuggestSheetStyle(searchRef, !!ps && !pick);
   /**
    * **القايمة تتزحف لحد ما تبان** (٢٩ ديسمبر ٢٠٢٦): `top-full` بتحطها تحت الخانة، والكيبورد ممكن
    * يغطيها. الزحزحة بتخليها فوق الكيبورد من غير ما نغيّر مكانها — والحل ده ما بيقدرش يخفيها.
@@ -5877,7 +5884,10 @@ function NewInvoice() {
              * `fixed` على طول الشاشة من تحت: مالهاش علاقة بأي حاوية، ولا بـ`overflow` ولا بـ`z-index`
              * ولا بحركة الصفحة. الكيبورد بيفضل مفتوح فوقيها، والشيت بياخد نص الشاشة تحت.
              */
-            <div className="relative z-40 overflow-hidden rounded-xl border border-border bg-popover shadow-card">
+            <div
+              className="fixed z-40 overflow-y-auto rounded-xl border border-border bg-popover shadow-card"
+              style={suggestBox ? { top: suggestBox.top, maxHeight: suggestBox.maxHeight } : undefined}
+            >
               {/** عدد الأصناف اللي على الجهاز — سطر واحد بيقول في ثانية إذا المشكلة في التنزيل ولا في البحث. */}
               <p className="border-b border-border px-3 py-1 text-xs font-semibold text-muted-foreground tabular-nums">
                 {products.length} {t("صنف في الجهاز")}

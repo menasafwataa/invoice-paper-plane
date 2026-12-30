@@ -280,6 +280,8 @@ MONEY_TESTS=(
   src/lib/stocktake-restore-button.test.ts
   # بذرة القياس: سند مربوط، سندات طرف، ونقدي قديم — بتتقيس هي نفسها.
   src/lib/__fixtures__/seed-linked-voucher.test.ts
+  # مكان قايمة اقتراحات الأصناف فوق الكيبورد (٣٠ ديسمبر ٢٠٢٦، ٤٧١).
+  src/lib/suggest-sheet.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="
