@@ -559,9 +559,16 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val paymentRecorded: Boolean = true,
         val notes: String? = null,
         val refundCash: Double = 0.0,
+        /**
+         * **الإجمالي اللي بيتحفظ فعلًا.** لما المستخدم يفتح فاتورة قديمة وما يلمسش بنودها، الإجمالي
+         * المخزّن هو اللي بيتحفظ زي ما هو — البنود سجل تاريخي والإجمالي هو اللي الحساب ماشي عليه.
+         * أول ما يلمس بند، الإجمالي يتبع البنود (ويتقال للمستخدم قبل الحفظ).
+         */
+        val overrideTotal: Double? = null,
     ) {
         val subtotal: Double get() = Money.round2(lines.sumOf { Money.round2(it.qty * it.price) })
-        val total: Double get() = Money.round2(subtotal - discount + extraCharges)
+        val linesTotal: Double get() = Money.round2(subtotal - discount + extraCharges)
+        val total: Double get() = overrideTotal ?: linesTotal
     }
 
     /** بادئة الرقم زي البرنامج الحالي: CS · CR · PU · SR · PR. */

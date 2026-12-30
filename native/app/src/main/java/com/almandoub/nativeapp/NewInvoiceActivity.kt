@@ -32,6 +32,11 @@ class NewInvoiceActivity : Activity() {
     private lateinit var totalView: TextView
     private lateinit var typeRow: LinearLayout
     private var partyId: String? = null
+    /** إجمالي الفاتورة المخزّن لما بنفتح للتعديل — البنود ممكن ما تساويش الرقم اللي اتحاسب عليه. */
+    private var storedTotal: Double? = null
+    /** هل المستخدم لمس البنود؟ لو لأ، الإجمالي المخزّن بيتحفظ زي ما هو. */
+    private var linesDirty = false
+    private lateinit var diffView: TextView
 
     private data class Row(val productId: String?, val name: String, val unit: String?, val qty: EditText, val price: EditText)
 
@@ -109,6 +114,9 @@ class NewInvoiceActivity : Activity() {
 
         totalView = TextView(this).apply { textSize = 16f; setTextColor(Color.BLACK); setPadding(0, dp(8), 0, dp(8)) }
         root.addView(totalView)
+        // **الفرق بين المخزّن ومجموع البنود بيتقال قبل أي لمسة** (قرار مينا ٣١/١٢).
+        diffView = TextView(this).apply { textSize = 12f; setTextColor(Color.parseColor("#8a4b00")); visibility = View.GONE }
+        root.addView(diffView)
 
         // الأرقام
         discount = numberField(root, "الخصم")
@@ -176,12 +184,26 @@ class NewInvoiceActivity : Activity() {
             paid = num(paid),
             paymentRecorded = true,
             notes = notes.text.toString().trim().ifEmpty { null },
+            overrideTotal = storedTotal?.takeIf { !linesDirty },
         )
     }
 
     private fun recalc() {
         val d = draft()
         totalView.text = "الإجمالي: ${Money.round2(d.total)}  ·  البنود: ${d.lines.size}"
+        val stored = storedTotal
+        val diff = if (stored != null) Money.round2(stored - d.linesTotal) else 0.0
+        if (stored != null && Math.abs(diff) > 0.004) {
+            diffView.visibility = View.VISIBLE
+            diffView.text = if (!linesDirty) {
+                "إجمالي الفاتورة المحفوظ ${Money.round2(stored)} · مجموع البنود ${Money.round2(d.linesTotal)} · الفرق ${Money.round2(diff)}" +
+                    "\nهيتحفظ الإجمالي المحفوظ زي ما هو طالما البنود ما اتغيّرتش."
+            } else {
+                "مجموع البنود بقى ${Money.round2(d.linesTotal)} · الفرق اللي كان ${Money.round2(diff)} هيتشال — الإجمالي هيتحفظ ${Money.round2(d.linesTotal)}"
+            }
+        } else {
+            diffView.visibility = View.GONE
+        }
     }
 
     private fun addRow(productId: String?, name: String, unit: String?, price: Double) {
@@ -208,12 +230,14 @@ class NewInvoiceActivity : Activity() {
             setOnClickListener {
                 linesBox.removeView(row)
                 rows.removeAll { it.qty === qty }
+                linesDirty = true
                 recalc()
             }
         }
         row.addView(del)
         linesBox.addView(row)
         rows.add(Row(productId, name, unit, qty, priceView))
+        linesDirty = true
         recalc()
     }
 
@@ -298,10 +322,12 @@ class NewInvoiceActivity : Activity() {
         extra.setText(d.extraCharges.toString())
         paid.setText(d.paidStored.toString())
         notes.setText(d.notes ?: "")
+        storedTotal = d.total
         for (l in d.lines) addRow(null, l.productName, l.unit, l.price)
         // الكميات من المستند نفسه
         for (i in d.lines.indices) if (i < rows.size) rows[i].qty.setText(d.lines[i].qty.toString())
         paintTypes()
+        linesDirty = false
         recalc()
     }
 
@@ -316,13 +342,27 @@ class NewInvoiceActivity : Activity() {
             return
         }
         val id = invoiceId
-        if (id == null) {
-            val newId = db.saveInvoice(d)
-            startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", newId))
+        val totalText = Money.round2(d.total)
+        val msg = if (id == null) {
+            "هتتحفظ فاتورة جديدة بإجمالي $totalText"
+        } else if (!linesDirty && storedTotal != null && Math.abs(storedTotal!! - d.linesTotal) > 0.004) {
+            "هيتحفظ بنفس الإجمالي المحفوظ $totalText (البنود ما اتغيّرتش)"
         } else {
-            db.updateInvoice(id, d)
-            startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", id))
+            "هيتحفظ بإجمالي $totalText (من البنود)"
         }
-        finish()
+        AlertDialog.Builder(this)
+            .setMessage(msg)
+            .setNegativeButton("رجوع", null)
+            .setPositiveButton("احفظ") { _, _ ->
+                if (id == null) {
+                    val newId = db.saveInvoice(d)
+                    startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", newId))
+                } else {
+                    db.updateInvoice(id, d)
+                    startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", id))
+                }
+                finish()
+            }
+            .show()
     }
 }

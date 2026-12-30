@@ -120,4 +120,40 @@ class AddInvoiceTest {
         assertEquals(568.0, rows[0].total, 0.001)
         assertEquals(2, again.invoiceDetail(rows[0].id)!!.lines.size)
     }
+
+    /**
+     * **التعديل ما بيغيّرش رقم محفوظ من غير ما يقول** (قرار مينا ٣١/١٢): فاتورة إجماليها ٦,٢٤٠
+     * ومجموع بنودها ٥,٧٦٩ بتفضل ٦,٢٤٠ لو البنود ما اتغيّرتش، وأول ما بند يتغيّر الإجمالي يتبع البنود.
+     */
+    @Test
+    fun edit_keeps_stored_total_until_a_line_changes() {
+        val s = store()
+        val row = s.pageInvoices(0, 5, "L-CR-16709").first { it.number == "L-CR-16709" }
+        val d = s.invoiceDetail(row.id)!!
+        assertEquals(6240.0, d.total, 0.001)
+        assertEquals(5769.0, d.linesTotal, 0.001)
+
+        val draft = BackupStore.InvoiceDraft(
+            type = d.type,
+            partyId = d.partyId,
+            partyName = d.partyName,
+            createdAt = d.createdAt,
+            lines = d.lines.map { BackupStore.DraftLine(null, it.productName, it.unit, it.qty, it.price) },
+            discount = d.discount,
+            extraCharges = d.extraCharges,
+            paid = d.paidStored,
+            notes = d.notes,
+            overrideTotal = d.total,
+        )
+        assertTrue(s.updateInvoice(row.id, draft))
+        assertEquals(6240.0, s.invoiceDetail(row.id)!!.total, 0.001)
+
+        val changed = draft.copy(
+            overrideTotal = null,
+            lines = draft.lines.mapIndexed { i, l -> if (i == 0) l.copy(qty = l.qty + 1.0) else l },
+        )
+        assertTrue(s.updateInvoice(row.id, changed))
+        assertEquals(changed.linesTotal, s.invoiceDetail(row.id)!!.total, 0.001)
+        assertTrue("الإجمالي المفروض يتغيّر", Math.abs(s.invoiceDetail(row.id)!!.total - 6240.0) > 0.01)
+    }
 }
