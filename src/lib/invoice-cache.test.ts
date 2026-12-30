@@ -131,3 +131,19 @@ describe("refreshBalancesNow", () => {
     expect(b.calls()).toBe(1);
   });
 });
+
+/**
+ * **الكشف يتحدّث بعد السند من غير ريفريش** (٣٠ ديسمبر ٢٠٢٦، ١٫٩٫٤٧٩: «المستحق ١٬٦٨٣» فوق
+ * و«١٬١٨٣» في آخر سطر على نفس الشاشة).
+ */
+describe("مستندات الكشف من الجهاز بعد سند", () => {
+  it("الكاش بتاع الكشف بيتعلّم قديم مع أي حركة فلوس", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000 } } });
+    qc.setQueryData(["statement_device_payments", "party-1"], [{ id: "old" }]);
+    qc.setQueryData(["statement_device_invoices", "party-1"], [{ id: "inv-1" }]);
+    refreshAfterMoneyChange(qc);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(qc.getQueryState(["statement_device_payments", "party-1"])?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(["statement_device_invoices", "party-1"])?.isInvalidated).toBe(true);
+  });
+});

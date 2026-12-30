@@ -1175,6 +1175,15 @@ export function refreshAfterMoneyChange(qc: QueryClient): void {
     // لأن `doc_counts` و`saved-row-counts` مكانوش في قايمة الإبطال دي خالص.
     "doc_counts",
     "saved-row-counts",
+    /**
+     * **مستندات الكشف من الجهاز** (٣٠ ديسمبر ٢٠٢٦، ١٫٩٫٤٧٩: بعد سند ٥٠٠ الشاشة كتبت «المستحق ١٬٦٨٣»
+     * فوق و«١٬١٨٣» في آخر سطر، لحد ما اتعمل ريفريش). الكشف بيبني رأسه من
+     * `["statement_device_invoices", partyId]` و`["statement_device_payments", partyId]` بـ`staleTime`
+     * ٣٠ ثانية، والقايمة اللي تحت بتضيف الطابور — فالسند الجديد كان بيدخل السطور وما بيدخلش الرصيد.
+     * الإبطال بالبادئة بيغطي كل الأطراف.
+     */
+    "statement_device_invoices",
+    "statement_device_payments",
   ]) {
     void qc.invalidateQueries({ queryKey: [key] });
   }
