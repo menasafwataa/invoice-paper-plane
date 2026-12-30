@@ -143,8 +143,14 @@ export function isLeanIndex(db: Database): boolean {
   }
 }
 
-export async function newLocalDb(): Promise<Database> {
+/**
+ * **قاعدة جديدة، أو من بايتات محفوظة** (٣٠ ديسمبر ٢٠٢٦): `bytes` = ملف SQLite محفوظ على القرص
+ * (`local-db-file.ts`). لو الملف تلف، `new SQL.Database(bytes)` بيرمي — واللي بينادي بيرجع للبناء
+ * من المرايا. المخطط ما بيتنفّذش على قاعدة محفوظة: الملف شايله أصلًا، وبصمة المخطط بتتحقق قبله.
+ */
+export async function newLocalDb(bytes?: Uint8Array): Promise<Database> {
   const SQL = await loadSql();
+  if (bytes && bytes.length >= 16) return new SQL.Database(bytes);
   const db = new SQL.Database();
   db.run(SCHEMA);
   return db;

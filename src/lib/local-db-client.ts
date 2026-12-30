@@ -1,4 +1,5 @@
-import { buildLocalDb, handleDbRequest, type DbRequest, type SnapshotForDb } from "./local-db";
+import { SCHEMA, buildLocalDb, handleDbRequest, newLocalDb, type DbRequest, type SnapshotForDb } from "./local-db";
+import { readDbFile, schemaStamp } from "./local-db-file";
 import type { Database } from "sql.js";
 
 /**
@@ -9,7 +10,11 @@ import type { Database } from "sql.js";
  *   بيغطي المسارين.
  */
 export interface LocalDbClient {
-  init(snapshot?: SnapshotForDb | null): Promise<void>;
+  /**
+   * `userId` بيتبعت للـworker عشان يفتح ملف القاعدة المحفوظ (`local-db-file.ts`) — من غيره القاعدة
+   * بتتبني من المرايا زي الأول (٣٠ ديسمبر ٢٠٢٦).
+   */
+  init(snapshot?: SnapshotForDb | null, opts?: { userId?: string }): Promise<void>;
   request<T = unknown>(req: DbRequest): Promise<T>;
   readonly mode: "worker" | "inline";
   /**
@@ -58,9 +63,9 @@ export function createLocalDbClient(
         }
         fail(new Error("db closed"));
       },
-      async init(snapshot) {
+      async init(snapshot, opts) {
         await Promise.race([
-          send({ init: snapshot ?? null }),
+          send({ init: snapshot ?? null, userId: opts?.userId ?? "" }),
           new Promise<never>((_, reject) => setTimeout(() => reject(new Error("db worker timeout")), deadline)),
         ]);
       },
@@ -81,8 +86,24 @@ export function createLocalDbClient(
       }
       db = null;
     },
-    async init(snapshot) {
-      db = await buildLocalDb(snapshot ?? {});
+    async init(snapshot, opts) {
+      /**
+       * **نفس ترتيب الـworker** (٣٠ ديسمبر ٢٠٢٦): ملف محفوظ أولًا، وبعده بناء من المرايا. المسار
+       * المباشر بيتستعمل في التستات وفي متصفح بلا Worker، فالسلوك لازم يبقى واحد.
+       */
+      const userId = opts?.userId ?? "";
+      let fromFile: Database | null = null;
+      if (userId) {
+        const bytes = await readDbFile(userId, schemaStamp(SCHEMA)).catch(() => null);
+        if (bytes) {
+          try {
+            fromFile = await newLocalDb(bytes);
+          } catch {
+            fromFile = null;
+          }
+        }
+      }
+      db = fromFile ?? (await buildLocalDb(snapshot ?? {}));
     },
     async request<T>(req: DbRequest) {
       if (!db) throw new Error("db not ready");

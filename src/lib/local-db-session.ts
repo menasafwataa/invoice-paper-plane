@@ -1,4 +1,5 @@
 import { recordDiag } from "@/lib/diagnostics";
+import { clearDbFile } from "./local-db-file";
 import { createLocalDbClient, type LocalDbClient } from "./local-db-client";
 import { dbWriteSeq, setDbWriteSink } from "./db-write-through";
 import { canonicalPartyMap, canonicalPartyKey } from "./balance-keys";
@@ -182,7 +183,7 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
         });
         const startedAt = Date.now();
         const client = createLocalDbClient();
-        await client.init(snapshot);
+        await client.init(snapshot, { userId });
         started.client = client;
         noteDbSession("built", { ms: Date.now() - startedAt, invoices: (snapshot.invoices ?? []).length });
         /**
@@ -268,6 +269,12 @@ export function dropLocalDbSessionForRestore(userId: string): void {
   if (session && session.userId !== userId) return;
   session = null;
   setDbWriteSink(null);
+  /**
+   * **ملف القاعدة المحفوظ بيتشال مع الاسترجاع** (٣٠ ديسمبر ٢٠٢٦): بعد الاسترجاع القاعدة اللي على
+   * القرص مش الواقع. لو ما اتشالش، الفتحة الجاية تفتح الملف القديم وترجّع أرقام قبل الاسترجاع.
+   * المسح مش شرط للصحة (البناء من المرايا بيحصل لو الملف مش موجود)، بس بيمنع الاعتماد على ملف ميت.
+   */
+  void clearDbFile(userId).catch(() => undefined);
 }
 
 /**
