@@ -329,6 +329,17 @@ public class NativePrintPlugin extends Plugin {
                     + (e.getStatusMessage() == null ? "" : " " + e.getStatusMessage());
             noteDriveError(why);
             call.reject(why, "SIGN_IN_FAILED");
+        } catch (Exception e) {
+            /**
+             * **الرجوع من شاشة جوجل من غير نتيجة** (٣٠ ديسمبر ٢٠٢٦). لو المستخدم قفل شاشة جوجل
+             * ورجع، `result.getData()` بتبقى فاضية و`getSignedInAccountFromIntent` بترمي
+             * NullPointer — والكود كان بيمسك `ApiException` بس، فالـpromise يفضل معلّق والزرار يفضل
+             * مقفول على «جاري الربط» للأبد. أي استثناء تاني بيترفض برسالة واضحة بدل ما يعلّق.
+             */
+            String why = "sign in failed: " + e.getClass().getSimpleName()
+                    + (e.getMessage() == null ? "" : " " + e.getMessage());
+            noteDriveError(why);
+            call.reject(why, "SIGN_IN_FAILED");
         }
     }
 

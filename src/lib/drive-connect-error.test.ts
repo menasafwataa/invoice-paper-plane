@@ -34,6 +34,16 @@ describe("درايف: سبب فشل الربط", () => {
     expect(signIn).not.toContain('call.reject("sign in failed: " + e.getStatusCode(), "SIGN_IN_FAILED");');
   });
 
+  it("الرجوع من شاشة جوجل من غير نتيجة بيرفض، مش بيعلّق الزرار", () => {
+    const signIn = NATIVE.slice(NATIVE.indexOf("private void driveSignInResult"), NATIVE.indexOf("public void driveDisconnect"));
+    // استثناء عام بعد ApiException: النتيجة الفاضية بترمي NullPointer، والـpromise كان بيفضل معلّق.
+    expect(signIn).toContain("} catch (Exception e) {");
+    expect(signIn).toContain('call.reject(why, "SIGN_IN_FAILED");');
+    expect(signIn.indexOf("catch (ApiException e)")).toBeLessThan(signIn.indexOf("catch (Exception e)"));
+    // ومفيش أي مسار بيخرج من غير resolve أو reject.
+    expect(signIn).toContain("if (call == null) return;");
+  });
+
   it("«متصل» معناها صلاحية درايف موجودة", () => {
     expect(NATIVE).toContain("GoogleSignIn.hasPermissions(acc, new Scope(DRIVE_SCOPE))");
   });
