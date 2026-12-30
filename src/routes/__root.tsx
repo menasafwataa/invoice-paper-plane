@@ -39,6 +39,7 @@ const baseUrl = ((import.meta as unknown as { env?: { BASE_URL?: string } }).env
 import { reportLovableError } from "../lib/lovable-error-reporting";
 import { WebIntro } from "@/components/app/WebIntro";
 import { PendingScreen } from "@/components/app/PendingScreen";
+import { AppFrame } from "@/components/app/AppFrame";
 import { NEEDS_CONNECTION_PAGE, blankReason, errorDetail, userFacingDetail } from "@/lib/offline-errors";
 
 function NotFoundComponent() {
@@ -317,11 +318,8 @@ function RootComponent() {
   const lang = useLang();
   // لسه بنقرا نسخة الترخيص من الجهاز: منرسمش شاشة ممكن تقول «مقفول» وتقلب بعد لحظة.
   if (!licReady && !licenseReady()) {
-    return (
-      <div className="grid min-h-dvh place-items-center bg-background" aria-busy="true">
-        <div className="size-8 animate-spin rounded-full border-2 border-muted border-t-primary" />
-      </div>
-    );
+    // **إطار البرنامج بدل سبينر على خلفية فاضية** (٣٠ ديسمبر ٢٠٢٦، قياس: الفراغ ٨٥١ مللي).
+    return <AppFrame />;
   }
 
   return (

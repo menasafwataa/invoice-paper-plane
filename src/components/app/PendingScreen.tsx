@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { servedCopiesSnapshot } from "@/lib/offline-cache";
+import { AppFrame } from "@/components/app/AppFrame";
 
 /**
  * **صفر شاشات انتظار** (٢٩ ديسمبر ٢٠٢٦، مينا: «صفر شاشات انتظار في البرنامج» + سكرين شوت «لسه بنجهّز
@@ -28,5 +29,7 @@ export function PendingScreen() {
     }, 3000);
     return () => clearTimeout(id);
   }, [pathname, router]);
-  return null;
+  // **إطار البرنامج، مش فراغ** (٣٠ ديسمبر ٢٠٢٦): كان `null` بالتصميم بعد ما مينا شاف شاشة انتظار
+  // علقت. الإطار مش شاشة انتظار: مفيش كلمة، مفيش زرار، وبيختفي أول ما الصفحة ترسم.
+  return <AppFrame />;
 }
