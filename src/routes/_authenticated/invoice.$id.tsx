@@ -1467,7 +1467,13 @@ function InvoiceDetail() {
           />
         )}
         {coveredOnScreen > 0.004 && <Line label={purchaseSide ? t("مسدَّد من حساب المورد:") : t("مسدَّد من حساب العميل:")} value={<Money value={coveredOnScreen} settings={settings} />} />}
-        <Line label={t("الباقي من الفاتورة:")} value={<Money value={remainingForBlock} settings={settings} />} valueClass={remainingForBlock > 0 ? "text-destructive-deep" : ""} />
+        {/**
+          * **عنوان سطر المرتجع باسم رقمه** (٣٠ ديسمبر ٢٠٢٦، قرار مينا): على المرتجع الرقم بقى «رصيد
+          * الحساب بعد المرتجع»، لكن العنوان فضل «الباقي من الفاتورة» — رقم موجب تحت العنوان ده بيتقري
+          * إن العميل عليه فلوس، والمرتجع إشعار دائن. العنوان بيتغيّر على المرتجع بس؛ الرقم والاتجاه
+          * زي ما هما، والورق ما اتغيّرش.
+          */}
+        <Line label={isReturnDoc ? t("رصيد الحساب بعد المرتجع:") : t("الباقي من الفاتورة:")} value={<Money value={remainingForBlock} settings={settings} />} valueClass={remainingForBlock > 0 ? "text-destructive-deep" : ""} />
         {/**
           * **رقمين لعميل واحد مش تناقض** (٢٦ ديسمبر ٢٠٢٦، مينا: «الباقي ٦٠٠ في الفاتورة و٤٠٠ في
           * الكشف»). «الباقي من الفاتورة» بيعدّ السندات **المربوطة بالفاتورة** (`invoice_id`)،
