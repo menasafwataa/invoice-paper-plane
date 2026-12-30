@@ -1,4 +1,4 @@
-package com.almandoub.native
+package com.almandoub.nativeapp
 
 import android.app.Activity
 import android.graphics.Color

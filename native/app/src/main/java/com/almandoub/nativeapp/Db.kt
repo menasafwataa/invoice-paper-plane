@@ -1,4 +1,4 @@
-package com.almandoub.native
+package com.almandoub.nativeapp
 
 import android.content.ContentValues
 import android.content.Context
@@ -7,7 +7,6 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.util.JsonReader
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStream
@@ -381,7 +380,7 @@ class BackupDb private constructor(context: Context) :
     }
 
     fun dbBytes(): Long = try {
-        File(appContext.getDatabasePath(DB_NAME)).length()
+        appContext.getDatabasePath(DB_NAME).length()
     } catch (e: Exception) {
         0L
     }

@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.almandoub.native"
+    namespace = "com.almandoub.nativeapp"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.almandoub.native"
+        applicationId = "com.almandoub.nativeapp"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
