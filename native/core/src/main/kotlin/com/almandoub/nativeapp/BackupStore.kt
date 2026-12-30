@@ -711,14 +711,15 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             // ١٧٣٨ فاتورة بتشارك فاتورة تانية نفس اللحظة بالمللي، والمقارنة الصارمة كانت بتسيب
             // الإخوة بره الحساب (١٢٥٩ فاتورة).
             val ms = (head[22] as? Number)?.toLong() ?: 0L
-            val tail = numberTail(head[1] as? String) ?: -1L
+            // الفاتورة اللي مالها رقم بتتحسب **آخر** واحدة في نفس اللحظة (زي ترتيب البرنامج).
+            val tail = numberTail(head[1] as? String) ?: 9000000000000L
             val afterSum = sql.query(
                 """SELECT
                      COALESCE((SELECT SUM(i.party_effect) FROM invoices i
                         WHERE i.party_key = ? AND COALESCE(i.kept,1) = 1 AND i.id <> ?
                           AND (COALESCE(i.created_ms,0) > ?
-                               OR (COALESCE(i.created_ms,0) = ? AND (COALESCE(i.number_tail,-1) > ?
-                                   OR (COALESCE(i.number_tail,-1) = ? AND i.id > ?))))), 0)
+                               OR (COALESCE(i.created_ms,0) = ? AND (COALESCE(i.number_tail, 9000000000000) > ?
+                                   OR (COALESCE(i.number_tail, 9000000000000) = ? AND i.id > ?))))), 0)
                    + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
                         WHERE y.party_key = ? AND COALESCE(y.created_ms,0) >= ?), 0)""",
                 listOf(partyId, id, ms, ms, tail, tail, id, partyId, ms),

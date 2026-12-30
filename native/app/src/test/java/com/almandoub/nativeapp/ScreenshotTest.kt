@@ -90,6 +90,18 @@ class ScreenshotTest {
         val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
         shoot(settings, "7-settings")
 
+        // فاتورة مدفوعة بزيادة: سطر الزيادة لازم يقول «اتخصمت من رصيد سابق» مش «فضلت في حسابه».
+        val over = store.pageInvoices(0, 100000, "L-CR-16715").first()
+        val overActivity = Robolectric.buildActivity(
+            InvoiceActivity::class.java,
+            android.content.Intent(ctx, InvoiceActivity::class.java).putExtra("id", over.id),
+        ).setup().get()
+        shoot(overActivity, "8-overpaid")
+
+        StoreInfo.save(ctx, "محل مينا", "01000000000")
+        val first = Robolectric.buildActivity(FirstOpenActivity::class.java).setup().get()
+        shoot(first, "9-first-open")
+
         val item = store.itemsPage(0, 50, null).first { it.onHand > 0 }
         val itemActivity = Robolectric.buildActivity(
             ItemActivity::class.java,

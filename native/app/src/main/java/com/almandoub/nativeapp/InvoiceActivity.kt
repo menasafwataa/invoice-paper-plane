@@ -67,7 +67,7 @@ class InvoiceActivity : Activity() {
             else row("الباقي على الفاتورة", money(remaining))
         )
         if (detail.overpaid > 0.005) {
-            col.addView(row("زيادة مدفوعة (رصيد للطرف)", money(detail.overpaid) + " — تفضل في حسابه"))
+            col.addView(row("زيادة مدفوعة", money(detail.overpaid) + Paper.overpaidNote(detail)))
         }
         if (detail.discount != 0.0) col.addView(row("الخصم", money(detail.discount)))
         if (detail.extraCharges != 0.0) col.addView(row("إضافات", money(detail.extraCharges)))
@@ -128,7 +128,7 @@ class InvoiceActivity : Activity() {
     }
 
     private fun shareInvoice(detail: BackupStore.InvoiceDetail) {
-        val text = Paper.shareText(detail, "")
+        val text = Paper.shareText(detail, StoreInfo.name(this))
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(android.content.Intent.EXTRA_TEXT, text)
@@ -137,7 +137,7 @@ class InvoiceActivity : Activity() {
     }
 
     private fun printInvoice(detail: BackupStore.InvoiceDetail) {
-        val html = Paper.printHtml(detail, "")
+        val html = Paper.printHtml(detail, StoreInfo.name(this))
         val web = android.webkit.WebView(this)
         web.settings.javaScriptEnabled = false
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)

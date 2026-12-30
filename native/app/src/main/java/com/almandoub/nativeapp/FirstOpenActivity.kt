@@ -55,10 +55,8 @@ class FirstOpenActivity : Activity() {
                 return@setOnClickListener
             }
             try {
-                val db = AndroidDb.get(this)
-                db.setSetting("store_name", n)
-                db.setSetting("store_phone", p)
-                db.setSetting("first_open_done", "1")
+                // بره القاعدة: البيانات دي ما تتمسحش لو شكل القاعدة اتغيّر.
+                StoreInfo.save(this, n, p)
             } catch (e: Throwable) {
                 error.text = "مش قادر يحفظ: ${e.message}"
                 return@setOnClickListener

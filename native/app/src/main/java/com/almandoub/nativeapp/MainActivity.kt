@@ -48,6 +48,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **أول فتح**: اسم المحل والتليفون إلزامي، وبعد كده الشاشة العادية.
+        if (!StoreInfo.firstOpenDone(this)) {
+            startActivity(Intent(this, FirstOpenActivity::class.java))
+            finish()
+            return
+        }
         // أي خطأ في بناء الشاشة يظهر على الشاشة، مش يقفل التطبيق.
         try {
             buildUi()
