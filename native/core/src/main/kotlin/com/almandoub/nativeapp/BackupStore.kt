@@ -264,7 +264,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 id, str(row, "number"), numberTail(str(row, "number")), str(row, "invoice_type"),
                 str(row, "party_id"), str(row, "party_name"), num(row, "total"), num(row, "paid_amount"),
                 createdAt, day, day.take(7),
-                num(row, "subtotal"), num(row, "discount"), num(row, "extra_charges"), str(row, "notes"),
+                num(row, "subtotal"), num(row, "discount"),
+                // **الإضافات في `extra_total`** (زي الويب): `extra_charges` مصفوفة تفاصيل، مش رقم.
+                (if (row.has("extra_total") && !row.isNull("extra_total")) num(row, "extra_total") else num(row, "extra_charges")),
+                str(row, "notes"),
                 if (row.has("payment_recorded") && !row.isNull("payment_recorded")) (if (row.optBoolean("payment_recorded")) 1 else 0) else null,
                 num(row, "refund_cash"),
                 if (row.has("stock_applied") && !row.isNull("stock_applied")) (if (row.optBoolean("stock_applied")) 1 else 0) else 0,
@@ -361,11 +364,27 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 first = false
                 w.write(JSONObject.quote(k))
                 w.write(":")
-                w.write(v)
+                // **_meta بيتكتب من جديد**: عدد الصفوف لكل جدول من الملف اللي بيطلع فعلًا، مش من
+                // الملف اللي دخل — وإلا أي مستند جديد يطلع «استيراد ناقص» وهو سليم.
+                w.write(if (k == "_meta") refreshedMeta(v) else v)
             }
             w.write("}")
         }
         return System.currentTimeMillis() - started
+    }
+
+    /** `_meta` جديدة: نفس بيانات الملف، بعدد الصفوف الحقيقي ووقت تصدير حالي. */
+    private fun refreshedMeta(raw: String): String {
+        val m = try { JSONObject(raw) } catch (e: Exception) { return raw }
+        val per = JSONObject()
+        for (t in tableOrder()) {
+            val n = (sql.query("SELECT COALESCE(SUM(rows),0) FROM chunks WHERE tbl = ?", listOf(t))
+                .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+            if (n > 0) per.put(t, n)
+        }
+        m.put("rows_per_table", per)
+        m.put("exported_at", nowIso())
+        return m.toString()
     }
 
     private fun projectMovement(row: JSONObject, id: String?) {
@@ -845,9 +864,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
     }
 
-    /** **إضافة فاتورة**: ملف + جداول + مخزون + الحساب كله، في معاملة واحدة. */
-    fun saveInvoice(draft: InvoiceDraft): String {
-        val id = java.util.UUID.randomUUID().toString()
+    /**
+     * **إضافة فاتورة**: ملف + جداول + مخزون + الحساب كله، في معاملة واحدة.
+     * المعرّف بيتولّد بره (مرة واحدة للشاشة) فدوسة مكررة على «احفظ» ما تعملش فاتورتين.
+     */
+    fun saveInvoice(draft: InvoiceDraft, id: String = java.util.UUID.randomUUID().toString()): String {
+        val exists = sql.query("SELECT 1 FROM invoices WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
+        if (exists) return id
         sql.transaction {
             val number = nextInvoiceNumber(draft.type)
             // **`stock_applied = false`**: الكمية بتتحسب من بنود المستند زي أي مستند مستورد،
@@ -1009,6 +1032,27 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             }
         }
 
+        // **البلوك المحفوظ بيتحدّث مع السلسلة**: أرقامه لحظة الحفظ، وأي تغيير بعدها (سند أو مرتجع)
+        // لازم يتحرك في المستندات اللي بعده — وإلا الشاشة تقول رقم والقايمة تقول رقم.
+        for (r in sql.query(
+            "SELECT id, balance_block FROM invoices WHERE balance_block IS NOT NULL",
+        )) {
+            val id = r[0] as? String ?: continue
+            val raw = r[1] as? String ?: continue
+            val row = sql.query(
+                """SELECT COALESCE(total,0), COALESCE(previous,0), COALESCE(balance_after,0),
+                          COALESCE(paid_shown,0), COALESCE(remaining,0), COALESCE(party_effect,0), COALESCE(type,'')
+                   FROM invoices WHERE id = ? LIMIT 1""",
+                listOf(id),
+            ).firstOrNull() ?: continue
+            val block = try { JSONObject(raw) } catch (e: Exception) { continue }
+            block.put("previous", (row[1] as? Number)?.toDouble() ?: 0.0)
+            block.put("current", (row[2] as? Number)?.toDouble() ?: 0.0)
+            block.put("paid", (row[3] as? Number)?.toDouble() ?: 0.0)
+            block.put("remaining", (row[4] as? Number)?.toDouble() ?: 0.0)
+            sql.exec("UPDATE invoices SET balance_block = ? WHERE id = ?", listOf(block.toString(), id))
+        }
+
         // فاتورة بلا طرف: مفيش حساب سابق، والرصيد بعدها هو أثرها.
         sql.exec("UPDATE invoices SET previous = 0, balance_after = COALESCE(party_effect,0) WHERE party_id IS NULL")
     }
@@ -1140,6 +1184,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val qty: Double,
         val price: Double,
         val total: Double,
+        /** الصنف اللي السطر بيتكلم عنه — التعديل لازم يرجّعه للمخزون بنفس الربط. */
+        val productId: String? = null,
+        /** معامل الوحدة الكبيرة اللي اتكتب بيه السطر (كرتونة × ١٠ …). */
+        val unitFactor: Double = 1.0,
     )
 
     /**
@@ -1202,7 +1250,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val partyId = head[3] as? String
 
         val lines = sql.query(
-            "SELECT product_name, unit, qty, price, total FROM invoice_items WHERE invoice_id = ? ORDER BY rowid",
+            "SELECT product_name, unit, qty, price, total, product_id, COALESCE(unit_factor,1) FROM invoice_items WHERE invoice_id = ? ORDER BY rowid",
             listOf(id),
         ).map {
             Line(
@@ -1211,6 +1259,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 qty = (it[2] as? Number)?.toDouble() ?: 0.0,
                 price = (it[3] as? Number)?.toDouble() ?: 0.0,
                 total = (it[4] as? Number)?.toDouble() ?: 0.0,
+                productId = it[5] as? String,
+                unitFactor = (it[6] as? Number)?.toDouble() ?: 1.0,
             )
         }
 

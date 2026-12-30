@@ -38,8 +38,12 @@ class NewInvoiceActivity : Activity() {
     private var linesDirty = false
     private lateinit var diffView: TextView
     private lateinit var refund: EditText
+    private var refundRow: LinearLayout? = null
     private lateinit var refView: TextView
     private var refInvoiceId: String? = null
+    /** معرّف الفاتورة الجديدة بيتولّد مرة واحدة — دوسة مكررة على «احفظ» ما تعملش فاتورتين. */
+    private val newId = java.util.UUID.randomUUID().toString()
+    private var saving = false
     private val partFields = LinkedHashMap<String, EditText>()
 
     private class Row(
@@ -144,6 +148,7 @@ class NewInvoiceActivity : Activity() {
 
         // **كاش رجع** (للمرتجع بس)
         refund = numberField(root, "كاش رجع للعميل")
+        refundRow = (refund.parent as LinearLayout)
 
         // **الفاتورة الأصلية للمرتجع**
         val refRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -185,13 +190,20 @@ class NewInvoiceActivity : Activity() {
         return e
     }
 
+    /** «كاش رجع» و«الفاتورة الأصلية» بيظهروا على المرتجع بس. */
     private fun paintTypes() {
+        val ret = isReturn(type)
+        refundRow?.visibility = if (ret) View.VISIBLE else View.GONE
+        (refView.parent as? View)?.visibility = if (ret) View.VISIBLE else View.GONE
         for (i in 0 until typeRow.childCount) {
             val b = typeRow.getChildAt(i) as Button
             val key = types[i].first
             b.alpha = if (key == type) 1f else 0.55f
         }
     }
+
+    private fun paidValue(): Double =
+        if (partFields.values.any { num(it) != 0.0 }) partFields.values.sumOf { num(it) } else num(paid)
 
     private fun isReturn(t: String) = t == "sale_return" || t == "purchase_return"
 
@@ -217,7 +229,8 @@ class NewInvoiceActivity : Activity() {
             discount = num(discount),
             extraCharges = num(extra),
             paid = if (partFields.values.any { num(it) != 0.0 }) partFields.values.sumOf { num(it) } else num(paid),
-            paymentRecorded = true,
+            // **بيع نقدي مدفوعه صفر ومحدش كتب حاجة = مدفوع بالكامل** (قاعدة الويب للبيانات القديمة).
+            paymentRecorded = !(type == "cash_sale" && paidValue() == 0.0),
             notes = notes.text.toString().trim().ifEmpty { null },
             overrideTotal = storedTotal?.takeIf { !linesDirty },
             refundCash = if (isReturn(type)) num(refund) else 0.0,
@@ -246,7 +259,7 @@ class NewInvoiceActivity : Activity() {
         }
     }
 
-    private fun addRow(productId: String?, name: String, unit: String?, price: Double) {
+    private fun addRow(productId: String?, name: String, unit: String?, price: Double, factor: Double = 1.0) {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val nameView = TextView(this).apply { text = name; textSize = 13f }
         row.addView(nameView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
@@ -290,7 +303,8 @@ class NewInvoiceActivity : Activity() {
         if (unitBtn != null) row.addView(unitBtn, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
 
         linesBox.addView(row)
-        val r = Row(productId, name, unit, 1.0, qty, priceView, unitBtn, big)
+        val r = Row(productId, name, unit, factor, qty, priceView, unitBtn, big)
+        if (unitBtn != null && factor > 1.0) unitBtn.text = unit ?: (big?.name ?: "وحدة")
         holder = r
         rows.add(r)
         del.setOnClickListener {
@@ -419,15 +433,31 @@ class NewInvoiceActivity : Activity() {
         notes.setText(d.notes ?: "")
         refund.setText(d.refundCash.toString())
         refInvoiceId = d.refInvoiceId
-        if (d.refInvoiceId != null) refView.text = "الفاتورة الأصلية: ${d.refInvoiceId}"
+        val refId = d.refInvoiceId
+        if (refId != null) refView.text = "الفاتورة الأصلية: " + (db.invoiceNumber(refId) ?: refId)
         for (p in d.paidParts) partFields[p.method]?.setText(p.amount.toString())
         storedTotal = d.total
-        for (l in d.lines) addRow(null, l.productName, l.unit, l.price)
+        // **السطر بيتحمّل بمعرّف صنفه ومعامل وحدته**: من غيرهم التعديل بيفصل الفاتورة عن المخزون.
+        for (l in d.lines) addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor)
         // الكميات من المستند نفسه
         for (i in d.lines.indices) if (i < rows.size) rows[i].qty.setText(d.lines[i].qty.toString())
         paintTypes()
         linesDirty = false
         recalc()
+    }
+
+    /** للاختبار: نفس المسار اللي الشاشة بتحفظ بيه، من غير لمس الواجهة. */
+    internal fun draftForTest(): BackupStore.InvoiceDraft = draft()
+
+    internal fun setTypeForTest(t: String) {
+        type = t
+        paintTypes()
+        recalc()
+    }
+
+    internal fun setPartyForTest(id: String?, name: String) {
+        partyId = id
+        partyName.setText(name)
     }
 
     private fun save() {
@@ -452,15 +482,45 @@ class NewInvoiceActivity : Activity() {
         AlertDialog.Builder(this)
             .setMessage(msg)
             .setNegativeButton("رجوع", null)
-            .setPositiveButton("احفظ") { _, _ ->
-                if (id == null) {
-                    val newId = db.saveInvoice(d)
-                    startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", newId))
-                } else {
-                    db.updateInvoice(id, d)
-                    startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", id))
-                }
-                finish()
+            .setPositiveButton("احفظ") { dialog, _ ->
+                if (saving) return@setPositiveButton
+                saving = true
+                (dialog as? AlertDialog)?.getButton(AlertDialog.BUTTON_POSITIVE)?.isEnabled = false
+                // **الحفظ بره خيط الواجهة**: الحساب كله (سلسلة + أرصدة + ملف) بيتعمل مرة واحدة،
+                // والشاشة بتفضل مستجيبة بشريط «بيحفظ…».
+                val progress = android.app.ProgressDialog.show(this, "", "بيحفظ…", true, false)
+                Thread {
+                    val error = try {
+                        if (id == null) {
+                            val created = db.saveInvoice(d, newId)
+                            runOnUiThread {
+                                progress.dismiss()
+                                startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", created))
+                                finish()
+                            }
+                        } else {
+                            db.updateInvoice(id, d)
+                            runOnUiThread {
+                                progress.dismiss()
+                                startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", id))
+                                finish()
+                            }
+                        }
+                        null
+                    } catch (e: Throwable) {
+                        e
+                    }
+                    if (error != null) {
+                        runOnUiThread {
+                            saving = false
+                            progress.dismiss()
+                            AlertDialog.Builder(this)
+                                .setMessage("ماحفظتش: ${error.message}")
+                                .setPositiveButton("تمام", null)
+                                .show()
+                        }
+                    }
+                }.start()
             }
             .show()
     }

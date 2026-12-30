@@ -234,4 +234,111 @@ class AddInvoiceTest {
         )
         assertEquals(stockBefore - 20.0, s.itemsPage(0, 5, "الاصيل تشكيلة ٢ج").first().onHand, 0.005)
     }
+
+    /**
+     * **التعديل من الشاشة نفسها** ما بيفصلش الفاتورة عن أصنافها ولا عن المخزون:
+     * السطر بيتحمّل بمعرّف صنفه ومعامل وحدته، والحفظ بيرجّع نفس الحركة.
+     */
+    @Test
+    fun editing_through_the_screen_keeps_item_links_and_stock() {
+        val s = store()
+        val customer = party(s, "اسلام سوبر ماركت الاسراء")
+        val product = s.itemsPage(0, 5, "الاصيل تشكيلة ٢ج").first()
+        val big = s.bigUnit(product.id)!!
+        val stockBefore = s.itemsPage(0, 5, "الاصيل تشكيلة ٢ج").first().onHand
+        val id = s.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "credit_sale", partyId = customer.id, partyName = customer.name,
+                createdAt = Instant.now().toString(),
+                lines = listOf(BackupStore.DraftLine(product.id, product.name, big.name, qty = 2.0, price = 200.0, unitFactor = big.factor)),
+                extraCharges = 50.0,
+            )
+        )
+        assertEquals(stockBefore - 20.0, s.itemsPage(0, 5, "الاصيل تشكيلة ٢ج").first().onHand, 0.005)
+        assertEquals(50.0, s.invoiceDetail(id)!!.extraCharges, 0.005)
+
+        // الشاشة بتفتح الفاتورة وتحفظ من غير أي تغيير
+        val activity = org.robolectric.Robolectric.buildActivity(
+            NewInvoiceActivity::class.java,
+            android.content.Intent(ctx, NewInvoiceActivity::class.java).putExtra("id", id),
+        ).setup().get()
+        val draft = activity.draftForTest()
+        assertEquals(1, draft.lines.size)
+        assertEquals(product.id, draft.lines[0].productId)
+        assertEquals(10.0, draft.lines[0].unitFactor, 0.001)
+        assertEquals(50.0, draft.extraCharges, 0.005)
+
+        assertTrue(s.updateInvoice(id, draft))
+        val d = s.invoiceDetail(id)!!
+        assertEquals(product.id, d.lines[0].productId)
+        assertEquals(10.0, d.lines[0].unitFactor, 0.001)
+        assertEquals(50.0, d.extraCharges, 0.005)
+        // المخزون زي ما هو (٢ كرتونة × ١٠) بعد الحفظ من غير تغيير
+        assertEquals(stockBefore - 20.0, s.itemsPage(0, 5, "الاصيل تشكيلة ٢ج").first().onHand, 0.005)
+    }
+
+    /** **بيع نقدي والخانة فاضية = مدفوع بالكامل**، مش دين. */
+    @Test
+    fun cash_sale_with_empty_paid_is_paid_in_full() {
+        val s = store()
+        val activity = org.robolectric.Robolectric.buildActivity(NewInvoiceActivity::class.java).setup().get()
+        activity.setTypeForTest("cash_sale")
+        val draft = activity.draftForTest()
+        assertTrue("النقدي الفاضي لازم يتحفظ مدفوع بالكامل", !draft.paymentRecorded)
+        val id = s.saveInvoice(
+            draft.copy(
+                partyId = null,
+                partyName = "عميل نقدي",
+                lines = listOf(BackupStore.DraftLine(null, "بضاعة", null, qty = 1.0, price = 300.0)),
+            )
+        )
+        val d = s.invoiceDetail(id)!!
+        assertEquals(300.0, d.paidShown, 0.005)
+        assertEquals(0.0, d.remaining!!, 0.005)
+    }
+
+    /** **بلوك الحساب ما بيتجمّدش**: فاتورة قديمة بلوكها بيتحرك مع رصيد الطرف بعد أي مستند جديد. */
+    @Test
+    fun stored_block_follows_the_party_balance() {
+        val s = store()
+        val customer = party(s, "اسلام سوبر ماركت الاسراء")
+        fun draft(price: Double) = BackupStore.InvoiceDraft(
+            type = "credit_sale", partyId = customer.id, partyName = customer.name,
+            createdAt = Instant.now().toString(),
+            lines = listOf(BackupStore.DraftLine(null, "بضاعة", null, qty = 1.0, price = price)),
+        )
+        val first = s.saveInvoice(draft(100.0))
+        val balanceAfterFirst = s.invoiceDetail(first)!!.balanceAfter
+        s.saveInvoice(draft(50.0))
+        val balanceNow = s.partyStatement(customer.id)!!.closing
+        val d = s.invoiceDetail(first)!!
+        assertEquals(balanceNow, d.balanceAfter, 0.005)
+        assertTrue("البلوك لازم يتحرك مع الرصيد", d.balanceAfter != balanceAfterFirst)
+        assertTrue(d.balanceBlockJson!!.contains("\"current\":" + balanceNow.toString().substringBefore(".")))
+    }
+
+    /** **الملف المصدَّر بيقول عدده الحقيقي** — إضافة مستند ما تطلعش «استيراد ناقص». */
+    @Test
+    fun export_meta_counts_the_new_documents() {
+        val s = store()
+        val customer = party(s, "اسلام سوبر ماركت الاسراء")
+        s.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "credit_sale", partyId = customer.id, partyName = customer.name,
+                createdAt = Instant.now().toString(),
+                lines = listOf(BackupStore.DraftLine(null, "بضاعة", null, qty = 1.0, price = 10.0)),
+            )
+        )
+        val out = File(ctx.cacheDir, "export3.json.gz")
+        FileOutputStream(out).use { s.exportBackup(it) }
+        val text = java.util.zip.GZIPInputStream(FileInputStream(out)).reader(Charsets.UTF_8).readText()
+        val meta = org.json.JSONObject(text).getJSONObject("_meta")
+        assertEquals(10833, meta.getJSONObject("rows_per_table").getInt("invoices"))
+        assertEquals(54288, meta.getJSONObject("rows_per_table").getInt("invoice_items"))
+        // والاستيراد من جديد ما بيقولش ناقص
+        AndroidDb.reset(ctx)
+        val fresh = AndroidDb.get(ctx)
+        FileInputStream(out).use { fresh.importBackup(it) }
+        assertEquals(10833, fresh.countInvoices())
+    }
 }
