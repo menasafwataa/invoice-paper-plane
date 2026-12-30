@@ -58,9 +58,18 @@ class InvoiceActivity : Activity() {
             col.addView(warn("دي نسخة مكررة من نفس المستند — مش محسوبة في الرصيد"))
         }
 
-        col.addView(title("الأرقام"))
-        col.addView(row("الإجمالي", money(detail.total)))
-        col.addView(row("المدفوع", money(detail.paidShown)))
+        // **الخمسة سطور اللي على الورق، بنفس الاسم والترتيب على الشاشة** (قرار مينا ٣٠/١٢).
+        col.addView(title("الحساب"))
+        for (l in Paper.accountLines(detail)) col.addView(row(l.label, l.value))
+        if (detail.partyBalance == null) {
+            col.addView(warn(detail.partyBalanceNote ?: "الرصيد مش مقدر يتحسب"))
+        } else {
+            col.addView(
+                small("محسوب من: رصيد افتتاحي + أثر كل مستند + كل السندات، مرة واحدة في القاعدة.")
+            )
+        }
+
+        col.addView(title("الفاتورة"))
         val remaining = detail.remaining
         col.addView(
             if (remaining == null) row("الباقي على الفاتورة", "مش مقدر يتحسب")
@@ -77,19 +86,6 @@ class InvoiceActivity : Activity() {
                 detail.effect?.let { money(it) } ?: "—",
             )
         )
-
-        col.addView(title("الحساب"))
-        col.addView(row("الحساب السابق", money(detail.previousBalance)))
-        col.addView(row("الرصيد بعد الفاتورة", money(detail.balanceAfter)))
-        val balance = detail.partyBalance
-        if (balance != null) {
-            col.addView(row("رصيد الحساب الحالي", money(balance)))
-            col.addView(
-                small("محسوب من: رصيد افتتاحي + أثر كل مستند + كل السندات، مرة واحدة في القاعدة.")
-            )
-        } else {
-            col.addView(warn(detail.partyBalanceNote ?: "الرصيد مش مقدر يتحسب"))
-        }
 
         col.addView(title("البنود (${detail.lines.size})"))
         if (detail.lines.isEmpty()) {

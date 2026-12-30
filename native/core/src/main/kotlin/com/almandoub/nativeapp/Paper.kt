@@ -62,15 +62,10 @@ object Paper {
             }
             sb.appendLine()
         }
-        sb.appendLine("الحساب السابق: ${money(b.previous)}")
-        sb.appendLine("إجمالي الفاتورة: ${money(b.invoiceTotal)}")
-        sb.appendLine("الإجمالي الكلي: ${money(b.grandTotal)}")
-        sb.appendLine("المدفوع: ${money(b.paid)}")
-        sb.appendLine("الباقي: ${money(b.remaining)}")
+        for (l in accountLines(d)) sb.appendLine("${l.label}: ${l.value}")
         if (d.overpaid > 0.005) {
             sb.appendLine("زيادة مدفوعة: ${money(d.overpaid)}" + overpaidNote(d))
         }
-        if (d.balanceAfter != 0.0) sb.appendLine("الرصيد بعد الفاتورة: ${money(d.balanceAfter)}")
         if (d.lines.isNotEmpty() && Math.abs(d.linesTotal - d.total) > 0.01) {
             sb.appendLine("(مجموع البنود ${money(d.linesTotal)} — إجمالي الفاتورة هو المعتمد)")
         }
@@ -105,13 +100,8 @@ object Paper {
               $rows
             </table>
             <table class="totals">
-              <tr><td>الحساب السابق</td><td>${money(b.previous)}</td></tr>
-              <tr><td>إجمالي الفاتورة</td><td>${money(b.invoiceTotal)}</td></tr>
-              <tr><td>الإجمالي الكلي</td><td>${money(b.grandTotal)}</td></tr>
-              <tr><td>المدفوع</td><td>${money(b.paid)}</td></tr>
-              <tr><td>الباقي</td><td>${money(b.remaining)}</td></tr>
+              ${accountLines(d).joinToString("") { "<tr><td>" + esc(it.label) + "</td><td>" + esc(it.value) + "</td></tr>" }}
               ${if (d.overpaid > 0.005) "<tr><td>زيادة مدفوعة" + overpaidNote(d) + "</td><td>" + money(d.overpaid) + "</td></tr>" else ""}
-              <tr><td>الرصيد بعد الفاتورة</td><td>${money(d.balanceAfter)}</td></tr>
             </table>
             </body></html>
         """.trimIndent()
@@ -123,6 +113,38 @@ object Paper {
      * - الرصيد بقى صفر أو سالب → الزيادة فضلت في حسابه (رصيد له).
      * - وكان عليه رصيد قبلها أكبر من الزيادة؟ تبقى غطّت جزء والفضل فضل في حسابه.
      */
+    /** الاتجاه على الورق: الورقة بتتقرا من الطرف التاني — «(عليكم)» اللي عليه، «(لكم)» اللي ليه. */
+    fun sideWord(amount: Double, purchaseSide: Boolean): String {
+        if (Math.abs(amount) < 0.004) return ""
+        val owedToShop = if (purchaseSide) amount < 0 else amount > 0
+        return if (owedToShop) "(عليكم)" else "(لكم)"
+    }
+
+    data class AccountLine(val label: String, val value: String)
+
+    /**
+     * **الخمسة سطور اللي مينا بيعتمدها** (ورق برنامجه القديم، ٣٠ ديسمبر ٢٠٢٦):
+     * الحساب السابق (عليكم) · اجمالي الفاتورة · الاجمالي · المدفوع · الحساب الحالي (عليكم).
+     * نفس السطور بنفس الأسماء والترتيب على الشاشة والورق والمشاركة — مفيش سادس ولا اسم تاني.
+     * الرقم جنب كلمة الاتجاه بيتكتب مطلق (الكلمة هي اللي بتقول الناحية).
+     */
+    fun accountLines(d: BackupStore.InvoiceDetail): List<AccountLine> {
+        val purchase = d.type == "purchase" || d.type == "purchase_return"
+        val isReturn = d.type == "sale_return" || d.type == "purchase_return"
+        val invoiceTotal = Math.abs(d.total)
+        val grand = Money.round2(d.previousBalance + if (isReturn) -invoiceTotal else invoiceTotal)
+        val prevSide = sideWord(d.previousBalance, purchase)
+        val curSide = sideWord(d.balanceAfter, purchase)
+        fun fig(v: Double, side: String): String = money(if (side.isEmpty()) v else Math.abs(v))
+        return listOf(
+            AccountLine("الحساب السابق" + if (prevSide.isEmpty()) "" else " $prevSide", fig(d.previousBalance, prevSide)),
+            AccountLine("اجمالي الفاتورة", money(invoiceTotal)),
+            AccountLine("الاجمالي", fig(grand, prevSide)),
+            AccountLine("المدفوع", money(d.paidShown)),
+            AccountLine("الحساب الحالي" + if (curSide.isEmpty()) "" else " $curSide", fig(d.balanceAfter, curSide)),
+        )
+    }
+
     fun overpaidNote(d: BackupStore.InvoiceDetail): String {
         if (d.overpaid <= 0.005) return ""
         return when {
