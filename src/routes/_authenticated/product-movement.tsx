@@ -17,7 +17,8 @@ import { useEffect, useMemo, useState } from "react";
 import { LIST_PAGE, hasMore, nextWindow, windowOf } from "@/lib/list-window";
 import { ChevronLeft, MessageCircle, Printer } from "lucide-react";
 import { invoicesQuery, productMovementsQuery, productTransfersQuery, productsQuery, settingsQuery, teamQuery, warehousesQuery } from "@/lib/data";
-import { usePendingMovementRows, useProductsWithPending, useStockMovementsWithPending } from "@/lib/pending";
+import { usePendingMovementRows, usePendingStockCounts, useProductsWithPending, useStockMovementsWithPending } from "@/lib/pending";
+import { inventoryProducts } from "@/lib/stock-number";
 import { adjustmentAfterLog } from "@/lib/stock-movements";
 import { logoSrc, openWhatsapp, reportHtml } from "@/lib/share";
 import { printDoc } from "@/lib/print-doc";
@@ -99,6 +100,14 @@ function ProductMovementBody() {
    * المخزّن + حركة كل المستندات (`documentStockMap`)، والطابور بيتقرا متزامن من الجهاز.
    */
   const { data: rawProducts = [] } = useQuery(productsQuery());
+  /**
+   * **نفس رقم الكارت والمخزون** (٣٠ ديسمبر ٢٠٢٦): جردة معتمدة لسه على الجهاز بتبقى الرقم في شاشة
+   * المخزون والكارت (`inventoryProducts`)، والسجل تحت بيدخلها كحركة (`useStockMovementsWithPending`).
+   * الشاشة دي كانت بتقرا المخزّن وحده، فالسلسلة ما بتقفلش: «اطياب كبد وقوانص» مخزّن ١ وجردة على
+   * الجهاز ٧ — الرصيد فوق ١ والسجل فيه حركة +٦، فالسطر يقول فرق ‎-٥ من عند نفسه.
+   */
+  const pendingCounts = usePendingStockCounts();
+  const countedProducts = useMemo(() => inventoryProducts(rawProducts, pendingCounts), [rawProducts, pendingCounts]);
   const { data: savedDocs = [] } = useQuery({ ...invoicesQuery(), enabled: isLocalOnly() });
   const queueDocs = useMemo(() => {
     const uid = storedUserId();
@@ -165,7 +174,7 @@ function ProductMovementBody() {
      * ١٢٤ للاصيل تشكيلة ٢ج، مش ١٬٩٥٤). قبل كده `selected.qty` كان جاي من حساب بيجمع كل المستندات
      * فوق رقم مخزّن شايلها خلاص، فالرقم يتضخّم والافتتاحي يطلع ٧٧٬٤٠٨.
      */
-    const storedQty = Number((rawProducts.find((p) => p.id === selected.id)?.qty ?? selected.qty) || 0);
+    const storedQty = Number((countedProducts.find((p) => p.id === selected.id)?.qty ?? selected.qty) || 0);
     const liveQty = storedQty;
     // **الحركات من نفس مصدر القايمة** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): بعد الاسترجاع الفواتير على الجهاز مش على
     // السيرفر، فقراءة السيرفر كانت بتطلع «مفيش حركات» وصنف ١٠ بلا حركة.
