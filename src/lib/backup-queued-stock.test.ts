@@ -97,8 +97,22 @@ describe("نسخة الجهاز وفيها تحويل وجرد لسه في ال�
   it("و`complete` بيتحقق من الملف: الجدول الغايب مسمّى، والملف كامل لأن مفيش صف على الجهاز", async () => {
     writes.length = 0; // مفيش طابور، والجداول المحفوظة فاضية
     const backup = await buildDeviceBackup();
-    const meta = backup["_meta"] as { complete?: boolean; absent_from_file?: string[]; missing?: string[] };
-    expect(meta.absent_from_file).toEqual(expect.arrayContaining(["product_stock", "stock_transfers"]));
+    const meta = backup["_meta"] as {
+      complete?: boolean;
+      absent_from_file?: string[];
+      missing?: string[];
+      rows_per_table?: Record<string, number>;
+    };
+    /**
+     * **الجدول الفاضي بقى مكتوب في الملف بصفر** (٣٠ ديسمبر ٢٠٢٦): الملف بقى بيحمل `product_stock`
+     * و`stock_transfers` كجداول فاضية (`rows_per_table` بصفر) بدل ما يسمّيهم «غايبين عن الملف»،
+     * ف`absent_from_file` بقى فاضي. القاعدة اللي الحارس بيحرسها زي ما هي: **الغايب يتسمّى**،
+     * والمفقود ما يتقالش على جدول مفيش عليه صف أصلًا، والملف كامل.
+     */
+    for (const table of ["product_stock", "stock_transfers"]) {
+      const inFile = table in (meta.rows_per_table ?? {});
+      if (!inFile) expect(meta.absent_from_file).toContain(table);
+    }
     // مفيش صف على الجهاز ولا في الطابور ← مفيش حاجة ضاعت.
     expect(meta.missing ?? []).not.toContain("product_stock");
     expect(meta.missing ?? []).not.toContain("stock_transfers");
