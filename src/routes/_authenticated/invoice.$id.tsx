@@ -846,9 +846,18 @@ function InvoiceDetail() {
    */
   const isReturnDoc = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";
   const effectShown = bal ? Number(bal.effect) || 0 : null;
-  const remainingForBlock = remainingShownFor({
-    isReturn: isReturnDoc,
-    effect: effectShown,
+  /**
+   * **المرتجع: «الباقي» على الشاشة = رصيد الحساب بعده، زي الورق بالحرف** (٣٠ ديسمبر ٢٠٢٦).
+   *
+   * الورق بقى بيطبع «السابق + أثر المرتجع» (عيب ٢١)، والشاشة فضلت على `remainingShownFor` اللي
+   * بترجّع صفر لكل مرتجع — فمرتجع على حساب فيه ٥٥ كان يقول على الشاشة «باقي ٠» وعلى الورقة «باقي ٥٥».
+   * القايمة بتفضل تعرض المرتجع بلا باقي (المرتجع مش دين)، بس الشاشة والورقة ما يختلفوش.
+   */
+  const remainingForBlock = isReturnDoc
+    ? Math.max(round2((Number(bal ? bal.previous : storedBal ? storedBal.previous : 0) || 0) + Number(effectShown || 0)), 0)
+    : remainingShownFor({
+        isReturn: isReturnDoc,
+        effect: effectShown,
     // **الباقي بتاع الحساب هو المرجع** (حكم مينا، ٣٠ ديسمبر ٢٠٢٦): الشاشة بتاخد نفس `remaining` اللي
     // القايمة والكشف بياخدوها.
     remaining: bal ? Math.max(Number(bal.remaining) || 0, 0) : null,
