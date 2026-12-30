@@ -276,15 +276,22 @@ class MainActivity : Activity() {
                 stream.close()
                 count = db.countInvoices()
 
-                // تحقق: نصدر نفس الملف من القاعدة ونقارن عدد الصفوف والجداول
-                val out = File(cacheDir, "roundtrip.json.gz")
-                val exportMs = FileOutputStream(out).use { fos -> db.exportBackup(fos) }
-                val exportMb = out.length() / (1024.0 * 1024.0)
+                // التحقق من التصدير **ما يفشّلش الاستيراد**: لو التصدير نفسه فيه مشكلة،
+                // بنقولها في سطر لوحدها والبيانات تفضل محمّلة.
+                var exportLine = ""
+                try {
+                    val out = File(cacheDir, "roundtrip.json.gz")
+                    val exportMs = FileOutputStream(out).use { fos -> db.exportBackup(fos) }
+                    val exportMb = out.length() / (1024.0 * 1024.0)
+                    exportLine = " · تصدير: $exportMs مللي (${String.format("%.1f", exportMb)} ميجا)"
+                } catch (e: Throwable) {
+                    exportLine = " · التصدير فشل: ${e.javaClass.simpleName}: ${e.message}"
+                }
 
                 runOnUiThread {
                     resetList()
                     stats.text = "استيراد: ${s.rows} صف في ${s.ms} مللي · ${s.invoices} فاتورة · " +
-                        "${s.items} بند · ${s.payments} سند · تصدير: ${exportMs} مللي (${String.format("%.1f", exportMb)} ميجا مضغوط)"
+                        "${s.items} بند · ${s.payments} سند$exportLine"
                 }
             } catch (e: Exception) {
                 runOnUiThread { stats.text = "الاستيراد فشل: ${e.message}" }

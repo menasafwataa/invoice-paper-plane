@@ -23,6 +23,10 @@ class AndroidSql(private val db: SQLiteDatabase) : Sql {
                             Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
                             Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
                             Cursor.FIELD_TYPE_NULL -> null
+                            // **BLOB لازم يتقري كـBLOB** (٣٠ ديسمبر ٢٠٢٦): قطع النسخة الأصلية
+                            // محفوظة كـBLOB، وأندرويد بيرمي «Unable to convert BLOB to string»
+                            // لو قريتها بـgetString — وده اللي وقّف الاستيراد على تليفون مينا.
+                            Cursor.FIELD_TYPE_BLOB -> c.getBlob(i)
                             else -> c.getString(i)
                         }
                     )
