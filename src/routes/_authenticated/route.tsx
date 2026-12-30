@@ -13,7 +13,7 @@ import { AnonymousNotice } from "@/components/app/AnonymousNotice";
 import { isDeviceOnlyAccount } from "@/lib/anon-notice";
 import { countPendingDocuments, usePendingQueue, usePendingWrites } from "@/lib/pending";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { markAutoOpened, shouldAutoOpen } from "@/lib/reminders";
 import { supabase } from "@/integrations/supabase/client";
 import { BottomNav } from "@/components/app/BottomNav";
@@ -1538,7 +1538,15 @@ function AppLayout() {
         )}
         <BalanceBackfillBar />
         {/* **شريط الترميم اتشال** (٢٩ ديسمبر ٢٠٢٦): الترميم الشامل اتوقف، فمفيش حالة تتقرا. */}
-        <Outlet />
+        {/*
+          **إطار الشاشة بيفضل ظاهر لما الصفحة تستنى** (٣٠ ديسمبر ٢٠٢٦، شكوى مينا: «شاشة العملاء
+          فاضية خالص»). الشاشات بتفتح بـ`useSuspenseQuery` (الإعدادات والفريق)، ومكانش فيه حد
+          Suspense فوق `<Outlet />`، فالصفحة كلها كانت بتتشال من الرسم وتفضل فاضية لحد ما الكويري
+          يرجع — من غير إطار ولا رسالة. الفريم بقى هو اللي بيظهر، والشاشة نفسها ترسم أول ما تجهز.
+        */}
+        <Suspense fallback={<PageFrameSkeleton />}>
+          <Outlet />
+        </Suspense>
       </main>
       {showTabs && <BottomNav />}
       {showFirstOpen && <FirstOpen userId={user.id} onDone={() => setShowFirstOpen(false)} />}
@@ -1566,3 +1574,22 @@ function AppLayout() {
   );
 }
 
+
+
+/**
+ * إطار الشاشة اللي بيظهر وقت الانتظار: عنوان وخانة بحث وهيكل صفوف — نفس شكل الصفحة اللي جاية،
+ * مش سبينر في الفراغ. الشريط السفلي والشريط العلوي أصلاً بره `<Outlet />` فبيفضلوا مكانهم.
+ */
+function PageFrameSkeleton() {
+  return (
+    <div aria-busy="true" aria-live="polite" className="space-y-3 pt-2">
+      <div className="h-8 w-40 animate-pulse rounded-lg bg-muted" />
+      <div className="h-11 w-full animate-pulse rounded-xl bg-muted" />
+      <div className="space-y-2">
+        {[0, 1, 2, 3, 4].map((i) => (
+          <div key={i} className="h-16 w-full animate-pulse rounded-xl bg-muted" />
+        ))}
+      </div>
+    </div>
+  );
+}
