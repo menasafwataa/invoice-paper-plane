@@ -547,8 +547,15 @@ export function accountLines(
      */
     const overpaidShown =
       !isReturn && grand !== null && paidShown !== null ? round2(paidShown - grand) : 0;
+    /**
+     * **المرتجع: مفيش سطر «رصيد الحساب الحالي» لو هو نفسه «الباقي»** (٣٠ ديسمبر ٢٠٢٦). على المرتجع
+     * «الباقي» هو رصيد الحساب بعده، فطبع الاتنين بنفس الرقم تكرار مينا رفضه من ٢٠ ديسمبر
+     * («الإجمالي ١٢٥ = الباقي ١٢٥»). السطر بيتشال بس لما الرقمين متساويين — لو فيه حركة بعده بيختلفوا
+     * وبيفضل مفيد.
+     */
+    const duplicateOnReturn = isReturn && current !== undefined && Math.abs(round2(Number(current)) - round2(remainingShown)) <= 0.004;
     // **مفيش رقم بلبس «الحالي» وهو مش معروف**: السطر بيتشال بدل ما يطبع رقم مستند أو «غير متاح».
-    if (current !== undefined) {
+    if (current !== undefined && !duplicateOnReturn) {
       const currentLabel = withSide(t("رصيد الحساب الحالي"), current);
       out.push({
         label: overpaidShown > 0.004 ? `${currentLabel} · ${t("زيادة مدفوعة")} ${money(overpaidShown)}` : currentLabel,
