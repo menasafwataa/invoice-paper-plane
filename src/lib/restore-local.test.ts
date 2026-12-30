@@ -24,7 +24,13 @@ const written: Array<{ userId: string; key: string; rows: unknown[]; savedAt: nu
 // (restore-local.ts:91 بيقرا اللي اتكتب عشان يقول إيه اللي استقر على الجهاز)، والموك ما كانش
 // بيعرّفه — فالاختبارات الأربعة كانت بتفشل على «الموك ناقص» مش على سلوك الاسترجاع. الموك بقى
 // بيقرا من نفس المخزن اللي بيكتب فيه.
-vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
+/**
+ * **موك جزئي** (٣٠ ديسمبر ٢٠٢٦): الموك كان بيسرّح مفاتيحه هو بس، وكل مرة الاسترجاع يستعمل دالة جديدة
+ * (`removeOfflineEntry` · `removeInvoiceDocumentsFor`) التستات تفشل بـ«No … export is defined on the
+ * mock» — عيب في الموك مش في الكود. بقى بياخد الوحدة الحقيقية ويستبدل الكتابة/القراءة بس.
+ */
+vi.mock("@/lib/offline-cache", async (importOriginal) => (async (): Promise<Record<string, unknown>> => {
+  const actual = (await importOriginal()) as Record<string, unknown>;
   const __m = {
     writeOfflineEntry: vi.fn(async (userId: string, key: string, entry: { data: unknown; savedAt: number }) => {
       written.push({ userId, key, rows: Array.isArray(entry.data) ? entry.data : [entry.data], savedAt: entry.savedAt });
@@ -35,9 +41,15 @@ vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
       if (!last) return undefined;
       return Array.isArray(last.rows) && last.rows.length === 1 ? last.rows[0] : last.rows;
     }),
+    // **الاسترجاع بيمسح علامة «القاعدة جاهزة»** (`clearLocalDbReady`) — والموك كان بيخلّي النداء يرمي،
+    // فالتستات تفشل بسبب الموك مش بسبب الكود (٣٠ ديسمبر ٢٠٢٦).
+    removeOfflineEntry: vi.fn(async () => true),
+    removeOfflineEntriesByPrefix: vi.fn(async () => 0),
   };
   return {
+    ...actual,
     ...__m,
+    removeInvoiceDocumentsFor: vi.fn(async () => 0),
     writeOfflineEntryAnyName: async (userId: string, name: string, entry: unknown) => {
       const base = String(name).split(":")[0] ?? "";
       for (const alias of base && base !== name ? [name, base] : [name]) {
