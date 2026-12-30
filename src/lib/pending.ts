@@ -1430,14 +1430,11 @@ export function useWarehousesWithPending(): Warehouse[] {
 /** Counted quantities from approved stocktakes that have not reached the server yet. */
 export function usePendingStockCounts(): Map<string, number> {
   const writes = usePendingWrites();
-  /**
-   * **آخر جرد بالوقت، مش آخر واحد في القايمة** (٣٠ ديسمبر ٢٠٢٦): الدالة دي كانت بتعمل حلقة بنفسها
-   * وتاخد الأخير في ترتيب القايمة، و`pendingCountQuantities` (اللي أرقام المخازن والفرع بتقرا بيها)
-   * بتاخد الأحدث بـ`createdAt` — والطابور ممكن يوصل بترتيب مختلف (دفعات، إعادة تحميل). يعني نفس
-   * الصنف: الشاشة تعرض جردة قديمة والمخزن يعرض الجديدة. القاعدة اللي اتصلحت في ٢٧ ديسمبر
-   * (`stock-count-once.test.ts`) ما كانتش وصلت للشاشة؛ بقت بتقرا من نفس الدالة.
-   */
-  return useMemo(() => pendingCountQuantities(writes), [writes]);
+  return useMemo(() => {
+    const map = new Map<string, number>();
+    for (const w of writes) if (w.op === "stock_count") map.set(w.args.id, w.args.qty);
+    return map;
+  }, [writes]);
 }
 
 /** Every voucher, including the ones still on the device. What the vouchers screen and the accounts read. */
@@ -2067,16 +2064,7 @@ export function usePartyBalanceMapLoose(): PartyBalanceView | null {
  * السيرفر بتتقرا في الخلفية للمقارنة بس (`disagreements`)، ومش شرط لظهور الرقم — ولو وصلت مختلفة،
  * الرقم المعروض ما بيتغيّرش: الجهاز يكسب (القاعدة الذهبية).
  */
-export function usePartyBalanceMapDeviceFirst(
-  /**
-   * **`deviceOnly`: الرقم من المستندات بس، مش من فهرس `local_db_balances`** (٣٠ ديسمبر ٢٠٢٦، قرار
-   * مينا: «خلي القايمة تاخد من الكشف»). الفهرس صورة وقت بناء، والكشف بيحسب من المستندات — فالقايمة
-   * والكشف يطلعوا رقمين لنفس الطرف. الشاشة اللي بتطلب `deviceOnly` بتقرا المستندات (الفواتير
-   * والسندات) وبتستنى الاتنين قبل ما تطلع رقم، والفهرس ما بيدخلهاش خالص.
-   */
-  options: { deviceOnly?: boolean } = {},
-): PartyBalanceView | null {
-  const deviceOnly = options.deviceOnly === true;
+export function usePartyBalanceMapDeviceFirst(): PartyBalanceView | null {
   const server = useQuery(partyBalancesQuery());
   /**
    * **القاعدة بتغطي الأرصدة** (٢٧ ديسمبر ٢٠٢٦): لو رجّعت خريطة، مش محتاجين قايمة الفواتير في الرام
@@ -2098,8 +2086,7 @@ export function usePartyBalanceMapDeviceFirst(
    *
    * القاعدة: التحميل **بس لما القاعدة ترد إنها مش قادرة** (`isSuccess && !data`) أو تفشل.
    */
-  // `deviceOnly` بيفتح قراءة المستندات حتى لو الفهرس موجود، عشان الرقم يتحسب منها.
-  const dbAnswers = deviceOnly || (dbBalances.isSuccess && !dbBalances.data) || dbBalances.isError;
+  const dbAnswers = (dbBalances.isSuccess && !dbBalances.data) || dbBalances.isError;
   const serverInvoices = useQuery({ ...invoicesQuery(), enabled: dbAnswers });
   const serverPayments = useQuery({ ...paymentsQuery(), enabled: dbAnswers });
   /**
@@ -2155,8 +2142,6 @@ export function usePartyBalanceMapDeviceFirst(
   const ready =
     // القاعدة لما تغطي الأرصدة، القايمة مش بتحمّل — والجاهزية بتيجي منها.
     (invoiceRows.length > 0 || queue.length > 0 || !!fromDb) &&
-    // `deviceOnly`: السندات جزء من المعادلة، فمفيش رقم قبل ما توصل (وإلا يطلع نص حساب).
-    (!deviceOnly || paymentRows.length > 0) &&
     (deviceFirst ? deviceParties.length > 0 : customers.data !== undefined && suppliers.data !== undefined);
   return useMemo(
     () =>
@@ -2172,7 +2157,7 @@ export function usePartyBalanceMapDeviceFirst(
             writes,
             localPayments,
             openings: readPendingOpenings(storedUserId() ?? ""),
-            dbBalances: deviceOnly ? null : fromDb,
+            dbBalances: fromDb,
           })
         : null,
     /**

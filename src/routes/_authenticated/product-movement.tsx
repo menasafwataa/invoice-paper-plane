@@ -26,7 +26,6 @@ import { negativeStockNote, openingNote } from "@/lib/movement-notes";
 import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { noteMovementTrace } from "@/lib/numbers-trace";
 import { baseQtyOf, inDayWindow, movementChain, movementWindow, productMovements, transferMovements, unexplainedStock } from "@/lib/accounting";
-import { lastCountAnchor } from "@/lib/stock-chain-anchor";
 import { formatDateTime, formatMoney, invoiceNo, currencyOf, formatQty, moneyWithCurrency } from "@/lib/format";
 import { movementMoney } from "@/lib/movement-money";
 import { INVOICE_TYPE_LABELS, formatStockQty } from "@/lib/types";
@@ -170,23 +169,11 @@ function ProductMovementBody() {
     const liveQty = storedQty;
     // **الحركات من نفس مصدر القايمة** (٢٣ ديسمبر ٢٠٢٦، ٣٠٤): بعد الاسترجاع الفواتير على الجهاز مش على
     // السيرفر، فقراءة السيرفر كانت بتطلع «مفيش حركات» وصنف ١٠ بلا حركة.
-    /**
-     * **المستندات المستوردة مش حركات لما فيه جرد** (٣٠ ديسمبر ٢٠٢٦، قرار الوالد).
-     *
-     * الـ١٠٬٧٣١ فاتورة المستوردة رصيدها داخل `products.qty` خلاص (الاستيراد دخّل الكمية كرصيد
-     * والمستندات كمستندات)، فعدّها فوق الجرد عدّ مزدوج لنفس البضاعة. اللي بيتحسب بعد الجرد:
-     * **المستندات اللي اتكتبت على البرنامج** (`local: true`) + الطابور.
-     *
-     * **`stock_applied` مش هو الفاصل** (مقيس ٣٠ ديسمبر): `true` عنده ١٠١ فاتورة من ٥–١٩ ديسمبر بس،
-     * وفواتير ٢٥–٢٨ ديسمبر كلها `false` — الفلتر على `true` كان بيرمي أحدث حركاته ويحتفظ بالقديمة.
-     * و`local` بيعيش بعد النسخة والاسترجاع (مقيس: ٨٨ قبل و٨٨ بعد على ملفه).
-     */
-    const anchor = lastCountAnchor(log);
-    const sourceInvoices = isLocalOnly() ? (allDeviceInvoices as Invoice[]) : (itemInvoices ?? []);
-    const chainInvoices = anchor
-      ? sourceInvoices.filter((i) => (i as { local?: boolean | null }).local === true)
-      : sourceInvoices;
-    const all = productMovements(selected.id, chainInvoices, isLocalOnly());
+    const all = productMovements(
+      selected.id,
+      isLocalOnly() ? (allDeviceInvoices as Invoice[]) : (itemInvoices ?? []),
+      isLocalOnly(),
+    );
     const win = periodWindow(period);
     // **الكارت بيمشي على نفس سلسلة القايمة**، مش على الفواتير لوحدها: `movementWindow` مش بتعرف
     // صفوف السجل (جرد/تعديل/رصيد أول المدة)، فكان «رصيد أول الفترة» يطلع مساوي للرصيد الحالي
@@ -242,15 +229,7 @@ function ProductMovementBody() {
      * السلسلة بتقفل على الرصيد المخزّن. الافتتاحي المسجّل في السجل بيتاخد لو موجود؛ وغيره الافتتاحي
      * = المخزّن − الحركات، والفرق اللي مش متفسّر بيتقال في سطر (مش رقم مخترع).
      */
-    /**
-     * **السلسلة بتبدأ من آخر جرد** (٣٠ ديسمبر ٢٠٢٦، قرار الوالد): سطور الجرد في قاعدة مينا ٣٥٣ سطر من
-     * غير `qty_before`/`qty_after`، فـ`movementChain` بتتخطاها كلها والافتتاحي يطلع رقم مخترع على ٣٣١
-     * صنف. رقم الجرد بقى الافتتاحي، واللي بعده بس بيتحسب — والقاعدة نفسها في `stock-chain-anchor.ts`.
-     */
-    const afterAnchor = (at: string | null | undefined) => (anchor ? new Date(at ?? "").getTime() > anchor.at : true);
-    const chainRows = anchor ? logRows.filter((r) => afterAnchor(r.applied_at || r.created_at)) : logRows;
-    const chainMoves = anchor ? moves.filter((m) => afterAnchor(m.date)) : moves;
-    const chain = movementChain(liveQty, chainRows, chainMoves, anchor ? anchor.qty : openingRow ? Number(openingRow.qty_after) : null);
+    const chain = movementChain(liveQty, logRows, moves, openingRow ? Number(openingRow.qty_after) : null);
     const opening = chain.opening;
     const timeline = chain.rows;
     // What the log explains comes off the vague line: a counted 100→95 is its own line now, not an

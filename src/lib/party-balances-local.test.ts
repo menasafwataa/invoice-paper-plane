@@ -19,7 +19,7 @@ describe("أرصدة الأطراف في الوضع المحلي", () => {
   });
 
   it("الرصيد بيتحسب من مستندات الجهاز أولًا", () => {
-    expect(src()).toContain("usePartyBalanceMapDeviceFirst({ deviceOnly: true })");
+    expect(src()).toContain("usePartyBalanceMapDeviceFirst()");
   });
 
   it("كل النداءات بره الشرط — مفيش خطّافات مشروطة", () => {

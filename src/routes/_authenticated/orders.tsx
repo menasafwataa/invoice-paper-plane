@@ -9,7 +9,6 @@ import { Money } from "@/components/app/Money";
 import { replaceQueuedOrder, writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices, liveLineCost, priceVsCost } from "@/lib/accounting";
 import { nameKey } from "@/lib/name-match";
-import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { dropPendingOrder, useOrdersWithPending, usePendingOrderIds, usePendingOrders, useProductsWithPending } from "@/lib/pending";
 import { currentUserId } from "@/lib/session";
 import { invoiceNo, round2, formatQty, formatDate, isRealDay, moneyWithCurrency } from "@/lib/format";
@@ -586,18 +585,7 @@ function OrderEditor({
 
   // The same two things the invoice line carries: what the item cost (so a line at or below cost is
   // marked) and what this customer paid for it last time (so the price starts where it ended).
-  /**
-   * **التكلفة من نفس مصدر شاشة الفاتورة** (٣٠ ديسمبر ٢٠٢٦): الخريطة كانت بتقرا `cost_price` الخام،
-   * وشاشة الفاتورة (`new-invoice:815`) بتقرا `shownPurchaseCost` (آخر سعر شراء لو الكارت صفر). يعني
-   * نفس الصنف: الطلب ما بيحذّرش إن سعره أقل من التكلفة، والفاتورة بتحذّر — رقمين لقرار واحد، و٢٨٢
-   * صنف عند مينا كارتهم صفر وسعرهم في فواتير الشراء.
-   */
-  const needsInvoiceCost = useMemo(() => products.some((p) => !(Number(p.cost_price) > 0)), [products]);
-  const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
-  const costByProduct = useMemo(
-    () => new Map(products.map((p) => [p.id, shownPurchaseCost(p, invoiceCosts.data).value])),
-    [products, invoiceCosts.data],
-  );
+  const costByProduct = useMemo(() => new Map(products.map((p) => [p.id, Number(p.cost_price) || 0])), [products]);
   const productsById = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const productsByName = useMemo(() => {
     const m = new Map<string, Product>();

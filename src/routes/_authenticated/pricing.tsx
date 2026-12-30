@@ -13,7 +13,6 @@ import { invoicesQuery, partiesQuery, productsQuery, settingsQuery } from "@/lib
 import { useProductsWithPending } from "@/lib/pending";
 import { writeOrQueue } from "@/lib/write-queue";
 import { lastPartyPrices } from "@/lib/accounting";
-import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { parseNumber, moneyWithCurrency } from "@/lib/format";
 import { Money } from "@/components/app/Money";
 import { NumberField } from "@/components/app/NumberField";
@@ -71,14 +70,6 @@ function Pricing() {
 
   const party = customers.find((c) => c.name.toLowerCase() === partyName.trim().toLowerCase()) ?? null;
   const partyPrices = useMemo(() => (party ? lastPartyPrices(party.id, invoices) : new Map<string, number>()), [party, invoices]);
-  /**
-   * **سعر الشراء من نفس مصدر كل شاشة** (٣٠ ديسمبر ٢٠٢٦): السطر كان بيقرا `cost_price` الخام، فالصنف
-   * اللي سعره من آخر فاتورة شراء (٢٨٢ صنف عند مينا كارتهم صفر) بيقول هنا «الشراء: ٠» وهو نفس الصنف
-   * اللي كارت المخزون والأصناف بيقيّموه بسعر الفاتورة. الشاشة دي اللي بيتحدد فيها سعر البيع، فالرقم
-   * الغلط فيها بيخلّي القرار (هامش الربح) على رقم مش موجود.
-   */
-  const needsInvoiceCost = useMemo(() => products.some((p) => !(Number(p.cost_price) > 0)), [products]);
-  const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
 
   const saveAll = async () => {
     setSaving(true);
@@ -122,7 +113,7 @@ function Pricing() {
             <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-2 font-bold break-words">{p.name}</p>
-                <p className="text-xs text-muted-foreground">{t("الشراء:")} <Money value={shownPurchaseCost(p, invoiceCosts.data).value} settings={settings} />  {t("• الوحدة:")} {p.unit}</p>
+                <p className="text-xs text-muted-foreground">{t("الشراء:")} <Money value={p.cost_price} settings={settings} />  {t("• الوحدة:")} {p.unit}</p>
                 {mode === "party" && party && (
                   invoicesMissing && !isLocalOnly() ? (
                     <p className="flex items-center gap-1 text-xs font-semibold text-warning-deep">
