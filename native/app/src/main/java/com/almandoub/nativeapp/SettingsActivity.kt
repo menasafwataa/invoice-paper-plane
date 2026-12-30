@@ -40,14 +40,14 @@ class SettingsActivity : Activity() {
 
         col.addView(title("الدور"))
         val roles = listOf("owner" to "مالك", "manager" to "مدير", "supervisor" to "مشرف", "rep" to "مندوب")
-        val current = db.setting("role") ?: "owner"
+        val current = StoreInfo.role(this)
         for ((key, label) in roles) {
             val b = Button(this).apply {
                 text = (if (current == key) "✓ " else "") + label +
                     (if (key == "rep") " — من غير شاشة الحسابات والتقارير" else "")
             }
             b.setOnClickListener {
-                db.setSetting("role", key)
+                StoreInfo.setRole(this, key)
                 build()
             }
             col.addView(b)
@@ -55,9 +55,26 @@ class SettingsActivity : Activity() {
         col.addView(small("الدور بيحدد الشاشات اللي تظهر. المالك والمدير بيشوفوا كل حاجة؛ المندوب بيشوف الفواتير والمخزون بس."))
 
         col.addView(title("النسخة"))
-        val paid = db.setting("paid") == "1"
-        col.addView(row("النسخة المدفوعة", if (paid) "مفعّلة على الجهاز" else "مش مفعّلة"))
-        col.addView(small("التفعيل بيتم بكود من صاحب البرنامج. الحالة محفوظة على الجهاز."))
+        val code = StoreInfo.activationCode(this)
+        col.addView(row("النسخة المدفوعة", if (code.isNotEmpty()) "كود محفوظ على الجهاز" else "مش مفعّلة"))
+        val codeField = android.widget.EditText(this).apply {
+            hint = "كود التفعيل"
+            textSize = 16f
+            setText(code)
+        }
+        col.addView(codeField)
+        val saveCode = Button(this).apply { text = "حفظ الكود" }
+        saveCode.setOnClickListener {
+            StoreInfo.setActivationCode(this, codeField.text.toString())
+            build()
+        }
+        col.addView(saveCode)
+        col.addView(
+            small(
+                "الكود بيتحفظ على الجهاز زي ما هو. التحقق من الكود نفسه (إنه صادر من صاحب البرنامج) " +
+                    "لسه مش متبني — مش هقول إن النسخة متفعلة نهائي قبل ما يبقى فيه تحقق."
+            )
+        )
 
         col.addView(title("البيانات"))
         col.addView(row("فواتير", db.countInvoices().toString()))

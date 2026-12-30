@@ -47,10 +47,11 @@ object Paper {
     }
 
     /** نص عادي للمشاركة على واتساب أو أي تطبيق. */
-    fun shareText(d: BackupStore.InvoiceDetail, storeName: String): String {
+    fun shareText(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String {
         val b = blockFor(d)
         val sb = StringBuilder()
         if (storeName.isNotBlank()) sb.appendLine(storeName)
+        if (storePhone.isNotBlank()) sb.appendLine("ت: $storePhone")
         sb.appendLine("فاتورة ${d.number} — ${typeLabel(d.type)}")
         sb.appendLine("الطرف: ${d.partyName}")
         sb.appendLine("التاريخ: ${d.createdAt.take(10)}")
@@ -77,7 +78,7 @@ object Paper {
     }
 
     /** HTML للطباعة: نفس الأرقام، بتنسيق ورقة. */
-    fun printHtml(d: BackupStore.InvoiceDetail, storeName: String): String {
+    fun printHtml(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String {
         val b = blockFor(d)
         val rows = StringBuilder()
         for (l in d.lines) {
@@ -95,6 +96,7 @@ object Paper {
               .totals td { font-weight: bold; border: none; padding: 2px 4px; }
             </style></head><body>
             <h2>${esc(storeName.ifBlank { "فاتورة" })}</h2>
+            ${if (storePhone.isNotBlank()) "<div>ت: " + esc(storePhone) + "</div>" else ""}
             <div>فاتورة ${esc(d.number)} — ${esc(typeLabel(d.type))}</div>
             <div>الطرف: ${esc(d.partyName)}</div>
             <div>التاريخ: ${d.createdAt.take(10)}</div>
@@ -115,11 +117,24 @@ object Paper {
         """.trimIndent()
     }
 
-    /** الزيادة بتتسمّى بس؛ منفعش نقول «فضلت في حسابه» غير لو الرصيد فعلًا خلص موجب. */
-    fun overpaidNote(d: BackupStore.InvoiceDetail): String = when {
-        d.overpaid <= 0.005 -> ""
-        d.balanceAfter > 0.005 -> " (فضلت في حسابه)"
-        else -> " (اتخصمت من رصيد سابق)"
+    /**
+     * **الزيادة رايحة فين؟** الرصيد بعد الفاتورة هو اللي بيقول:
+     * - لسه عليه فلوس (موجب) → الزيادة اتخصمت من رصيده السابق.
+     * - الرصيد بقى صفر أو سالب → الزيادة فضلت في حسابه (رصيد له).
+     * - وكان عليه رصيد قبلها أكبر من الزيادة؟ تبقى غطّت جزء والفضل فضل في حسابه.
+     */
+    fun overpaidNote(d: BackupStore.InvoiceDetail): String {
+        if (d.overpaid <= 0.005) return ""
+        return when {
+            d.balanceAfter > 0.005 -> " (اتخصمت من رصيد سابق)"
+            d.previousBalance > 0.005 -> {
+                val covered = Math.min(d.previousBalance, d.overpaid)
+                val left = Money.round2(d.overpaid - covered)
+                if (left > 0.005) " (غطّت ${money(covered)} من رصيد سابق، و${money(left)} فضلت في حسابه)"
+                else " (اتخصمت من رصيد سابق)"
+            }
+            else -> " (فضلت في حسابه)"
+        }
     }
 
     private fun esc(s: String): String =

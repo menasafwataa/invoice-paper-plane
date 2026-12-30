@@ -32,7 +32,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
 
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
-        const val SCHEMA_VERSION = 9
+        const val SCHEMA_VERSION = 11
     }
 
     /**
@@ -94,6 +94,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 remaining REAL, paid_shown REAL,
                 -- الزيادة المدفوعة: بتتعرض كسطر، مش بتتدفن في صفر.
                 overpaid REAL,
+                -- سلسلة الحساب: الرصيد قبل المستند وبعده — بتتحسب مرة واحدة بترتيب الكشف.
+                previous REAL, balance_after REAL,
+                -- بلوك الحساب المحفوظ على الفاتورة وقت الحفظ (زي الويب): لو موجود بنقراه بدل ما نحسب.
+                balance_block TEXT,
                 -- مجموع البنود وعددها محسوبين مرة واحدة وقت الاستيراد: القايمة بتعرض إجمالي
                 -- الفاتورة دايمًا، والفرق مع البنود بيتقال صريح بدل ما يتخم.
                 lines_count INTEGER, lines_sum REAL
@@ -254,7 +258,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val createdAt = str(row, "created_at")
         val day = cairoDay(createdAt)
         sql.exec(
-            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "number"), numberTail(str(row, "number")), str(row, "invoice_type"),
                 str(row, "party_id"), str(row, "party_name"), num(row, "total"), num(row, "paid_amount"),
@@ -265,6 +269,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 if (row.has("stock_applied") && !row.isNull("stock_applied")) (if (row.optBoolean("stock_applied")) 1 else 0) else 0,
                 str(row, "updated_at"),
                 epochMs(createdAt),
+                row.optJSONObject("balance_block")?.toString(),
             ),
         )
     }
@@ -497,6 +502,143 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
     }
 
+    /**
+     * **سلسلة الحساب** (نفس ترتيب الكشف و`isLaterThan` في balance-chain.ts):
+     * كل مستندات الطرف وسنداته بالتاريخ؛ وفي نفس اللحظة المستندات الأول (بآخر رقم المستند لو
+     * الاتنين ليهم رقم، وإلا بالمعرّف)، وبعدها السندات. بنمشي من الرصيد الافتتاحي ونسجّل
+     * «الحساب السابق» و«الرصيد بعد المستند» لكل فاتورة — رقم واحد، ومجموع السلسلة = رصيد الطرف.
+     */
+    /** بلوك الحساب المحفوظ على الفاتورة (زي الويب) — لو ناقص أو بايظ بنرجع null ونحسب. */
+    data class StoredBlock(
+        val previous: Double,
+        val current: Double,
+        val paid: Double?,
+        val remaining: Double?,
+    )
+
+    private fun parseBalanceBlock(raw: String?): StoredBlock? {
+        if (raw.isNullOrBlank()) return null
+        return try {
+            val o = org.json.JSONObject(raw)
+            fun v(k: String): Double? {
+                if (!o.has(k) || o.isNull(k)) return null
+                val d = o.optDouble(k, Double.NaN)
+                return if (d.isNaN()) null else Money.round2(d)
+            }
+            val prev = v("previous") ?: return null
+            val cur = v("current") ?: return null
+            StoredBlock(prev, cur, v("paid"), v("remaining"))
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * **سلسلة الحساب** بنفس قاعدة الويب بالحرف (`invoiceBalance` في accounting.ts):
+     *
+     * - الحركات = مستندات الطرف (بيع آجل/نقدي/مشتريات + مرتجعاتها) بأثر `total − المدفوع`،
+     *   والمرتجع بأثره هو؛ + السندات اللي تخص الطرف (طرفها هو، أو مربوطة بفاتورة من فواتيرها)
+     *   واتجاهها ناحية الطرف.
+     * - الترتيب: بالتاريخ، وفي نفس اللحظة المستندات قبل السندات، والمستندات برقمها لو الاتنين
+     *   ليهم رقم وإلا بالمعرّف — نفس `isLaterThan` والكشف.
+     * - «الحساب السابق» = الافتتاحي + كل اللي قبله في الترتيب.
+     * - «الرصيد بعد الفاتورة» = السابق + أثر الفاتورة + السندات اللي بعدها (بنفس لحظتها كمان)،
+     *   ما عدا السندات اللي أثر الفاتورة حسبها خلاص (المربوطة بيها) عشان ما نخصمهمش مرتين.
+     */
+    private fun computeBalanceChain() {
+        data class Move(val id: String, val at: Long, val isInvoice: Boolean, val tail: Long?, val delta: Double)
+
+        val opening = HashMap<String, Double>()
+        val kind = HashMap<String, String>()
+        for (r in sql.query("SELECT id, COALESCE(kind,'customer'), COALESCE(opening_balance,0) FROM parties")) {
+            val pid = r[0] as? String ?: continue
+            kind[pid] = r[1] as? String ?: "customer"
+            opening[pid] = (r[2] as? Number)?.toDouble() ?: 0.0
+        }
+
+        val moves = HashMap<String, ArrayList<Move>>()
+        val partyOf = HashMap<String, String>()
+        val effect = HashMap<String, Double>()
+
+        for (r in sql.query(
+            """SELECT id, party_id, COALESCE(type,''), COALESCE(total,0), COALESCE(paid_shown,0),
+                      COALESCE(party_effect,0), COALESCE(created_ms,0), COALESCE(number_tail,-1)
+               FROM invoices WHERE COALESCE(kept,1) = 1""",
+        )) {
+            val id = r[0] as? String ?: continue
+            val pid = r[1] as? String
+            val type = r[2] as? String ?: ""
+            val total = (r[3] as? Number)?.toDouble() ?: 0.0
+            val paid = (r[4] as? Number)?.toDouble() ?: 0.0
+            val eff = (r[5] as? Number)?.toDouble() ?: 0.0
+            val at = (r[6] as? Number)?.toLong() ?: 0L
+            val tail = (r[7] as? Number)?.toLong() ?: -1L
+            if (pid == null) continue
+            val isReturn = type == "sale_return" || type == "purchase_return"
+            val isMain = type == "credit_sale" || type == "cash_sale" || type == "purchase"
+            if (!isReturn && !isMain) continue
+            partyOf[id] = pid
+            effect[id] = eff
+            val delta = if (isReturn) eff else Money.round2(total - paid)
+            moves.getOrPut(pid) { ArrayList() }.add(Move(id, at, true, if (tail < 0) null else tail, delta))
+        }
+
+        // السندات المربوطة بفاتورة واتجاهها ناحية الطرف — دول أثر الفاتورة حسبهم، مش «بعدها».
+        val countedIn = HashMap<String, MutableSet<String>>()
+        for (r in sql.query(
+            """SELECT id, COALESCE(party_type,''), party_id, invoice_id, direction,
+                      COALESCE(created_ms,0), COALESCE(voucher_delta,0)
+               FROM payments""",
+        )) {
+            val id = r[0] as? String ?: continue
+            val ptype = r[1] as? String ?: ""
+            val direct = r[2] as? String
+            val invoiceId = r[3] as? String
+            val direction = r[4] as? String
+            val at = (r[5] as? Number)?.toLong() ?: 0L
+            val delta = (r[6] as? Number)?.toDouble() ?: 0.0
+            val side = if (ptype == "supplier") "supplier" else "customer"
+            val owner = direct ?: invoiceId?.let { partyOf[it] } ?: continue
+            if ((kind[owner] ?: "customer") != side) continue
+            moves.getOrPut(owner) { ArrayList() }.add(Move(id, at, false, null, delta))
+            val normalDir = if (side == "supplier") "out" else "in"
+            if (invoiceId != null && (direction ?: normalDir) == normalDir) {
+                countedIn.getOrPut(invoiceId) { HashSet() }.add(id)
+            }
+        }
+
+        for ((pid, list) in moves) {
+            list.sortWith(Comparator { a, b ->
+                if (a.at != b.at) return@Comparator a.at.compareTo(b.at)
+                if (a.isInvoice != b.isInvoice) return@Comparator if (a.isInvoice) -1 else 1
+                if (a.tail != null && b.tail != null && a.tail != b.tail) return@Comparator a.tail.compareTo(b.tail)
+                a.id.compareTo(b.id)
+            })
+            var running = opening[pid] ?: 0.0
+            for (i in list.indices) {
+                val m = list[i]
+                val before = Money.round2(running)
+                running = Money.round2(running + m.delta)
+                if (!m.isInvoice) continue
+                var after = 0.0
+                for (j in i + 1 until list.size) {
+                    val n = list[j]
+                    if (n.isInvoice) continue
+                    if (countedIn[m.id]?.contains(n.id) == true) continue
+                    if (n.at < m.at) continue
+                    after += n.delta
+                }
+                sql.exec(
+                    "UPDATE invoices SET previous = ?, balance_after = ? WHERE id = ?",
+                    listOf(before, Money.round2(before + (effect[m.id] ?: 0.0) + after), m.id),
+                )
+            }
+        }
+
+        // فاتورة بلا طرف: مفيش حساب سابق، والرصيد بعدها هو أثرها.
+        sql.exec("UPDATE invoices SET previous = 0, balance_after = COALESCE(party_effect,0) WHERE party_id IS NULL")
+    }
+
     private fun countRows(table: String): Int {
         val real = when (table) {
             "invoices" -> "invoices"
@@ -604,6 +746,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             )
         }
 
+        computeBalanceChain()
+
         // **رصيد كل طرف** (نفس `partyBalancesExactSql` في local-db.ts): افتتاحي + أثر المستندات
         // المحتفظ بيها + أثر السندات. مصدر واحد، ومفيش شاشة بتحسب رصيد بنفسها.
         sql.exec(
@@ -663,7 +807,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             """SELECT id, number, type, party_id, party_name, created_at, subtotal, discount,
                       extra_charges, total, paid, payment_recorded, refund_cash, party_effect,
                       effect_side, sales_effect, notes, kept, lines_count, lines_sum,
-                      COALESCE(remaining,0), COALESCE(paid_shown,0), COALESCE(created_ms,0), COALESCE(overpaid,0)
+                      COALESCE(remaining,0), COALESCE(paid_shown,0), COALESCE(created_ms,0), COALESCE(overpaid,0),
+                      COALESCE(previous,0), COALESCE(balance_after,0), balance_block
                FROM invoices WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
@@ -690,9 +835,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val eff = invoiceEffect(type, total, paidStored, recorded, (head[12] as? Number)?.toDouble() ?: 0.0)
         val paidShown = (head[21] as? Number)?.toDouble() ?: paidOnInvoice(type, total, paidStored, recorded)
         val remainingStored = (head[20] as? Number)?.toDouble() ?: eff?.amount ?: 0.0
+        val block = parseBalanceBlock(head[26] as? String)
 
         // الحساب السابق: كل اللي قبل الفاتورة دي بالتاريخ، من نفس طبقة الأرقام.
         var previous = 0.0
+        var chainBalanceAfter = 0.0
         var partyBalance: Double? = null
         var note: String? = null
         if (partyId == null) {
@@ -707,34 +854,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                    FROM parties p WHERE p.id = ? LIMIT 1""",
                 listOf(partyId),
             ).firstOrNull()
-            // **الحساب السابق** بترتيب البرنامج نفسه: التاريخ، وبعده رقم المستند، وبعده المعرّف —
-            // ١٧٣٨ فاتورة بتشارك فاتورة تانية نفس اللحظة بالمللي، والمقارنة الصارمة كانت بتسيب
-            // الإخوة بره الحساب (١٢٥٩ فاتورة).
-            val ms = (head[22] as? Number)?.toLong() ?: 0L
-            // الفاتورة اللي مالها رقم بتتحسب **آخر** واحدة في نفس اللحظة (زي ترتيب البرنامج).
-            val tail = numberTail(head[1] as? String) ?: 9000000000000L
-            val afterSum = sql.query(
-                """SELECT
-                     COALESCE((SELECT SUM(i.party_effect) FROM invoices i
-                        WHERE i.party_key = ? AND COALESCE(i.kept,1) = 1 AND i.id <> ?
-                          AND (COALESCE(i.created_ms,0) > ?
-                               OR (COALESCE(i.created_ms,0) = ? AND (COALESCE(i.number_tail, 9000000000000) > ?
-                                   OR (COALESCE(i.number_tail, 9000000000000) = ? AND i.id > ?))))), 0)
-                   + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
-                        WHERE y.party_key = ? AND COALESCE(y.created_ms,0) >= ?), 0)""",
-                listOf(partyId, id, ms, ms, tail, tail, id, partyId, ms),
-            ).firstOrNull()?.get(0) as? Number
-            val closingRow = sql.query(
-                """SELECT COALESCE(p.opening_balance,0)
-                     + COALESCE((SELECT SUM(i.party_effect) FROM invoices i
-                                 WHERE i.party_key = p.id AND COALESCE(i.kept,1) = 1), 0)
-                     + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
-                                 WHERE y.party_key = p.id), 0)
-                   FROM parties p WHERE p.id = ? LIMIT 1""",
-                listOf(partyId),
-            ).firstOrNull()
-            val closing = Money.round2((closingRow?.get(0) as? Number)?.toDouble() ?: 0.0)
-            previous = Money.round2(closing - (eff?.amount ?: 0.0) - ((afterSum as? Number)?.toDouble() ?: 0.0))
+            // الحساب السابق والرصيد بعده محسوبين في سلسلة الحساب وقت الاستيراد.
+            previous = (head[24] as? Number)?.toDouble() ?: 0.0
+            val chainAfter = (head[25] as? Number)?.toDouble() ?: previous
+            chainBalanceAfter = chainAfter
             if (row == null) note = "العميل مش موجود في قايمة العملاء، فالرصيد مش مقدر يتحسب"
             else partyBalance = Money.round2((row[0] as? Number)?.toDouble() ?: 0.0)
         }
@@ -751,8 +874,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             extraCharges = (head[8] as? Number)?.toDouble() ?: 0.0,
             total = total,
             paidStored = paidStored,
-            paidShown = Money.round2(paidShown),
-            remaining = Money.round2(remainingStored),
+            paidShown = Money.round2(block?.paid ?: paidShown),
+            remaining = Money.round2(block?.remaining ?: remainingStored),
             effectSide = eff?.side,
             effect = eff?.amount,
             salesEffect = (head[15] as? Number)?.toDouble() ?: salesEffect(type, total),
@@ -764,8 +887,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             kept = ((head[17] as? Number)?.toInt() ?: 1) != 0,
             linesCount = (head[18] as? Number)?.toInt() ?: lines.size,
             linesSum = (head[19] as? Number)?.toDouble() ?: Money.round2(lines.sumOf { it.total }),
-            previousBalance = previous,
-            balanceAfter = Money.round2(previous + (eff?.amount ?: 0.0)),
+            previousBalance = block?.previous ?: previous,
+            balanceAfter = Money.round2(block?.current ?: chainBalanceAfter),
             overpaid = (head[23] as? Number)?.toDouble() ?: 0.0,
         )
     }

@@ -82,45 +82,50 @@ class MainActivity : Activity() {
         }
         root.addView(stats)
 
-        val bar = LinearLayout(this).apply {
+        val barRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(16, 0, 16, 8)
+            setPadding(8, 0, 8, 8)
+        }
+        // الشريط بقى بيتسحب أفقيًا: ٦ أزرار في سطر واحد كانت بتتزنق.
+        val bar = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(barRow)
         }
         val settingsBtn = Button(this).apply { text = "الإعدادات" }
         settingsBtn.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        bar.addView(settingsBtn)
+        barRow.addView(settingsBtn)
 
         // الدور: المندوب ما يشوفش الحسابات ولا التقارير.
-        if ((AndroidDb.get(this).setting("role") ?: "owner") != "rep") {
+        if (StoreInfo.role(this) != "rep") {
             val reportsBtn = Button(this).apply { text = "التقارير" }
             reportsBtn.setOnClickListener { startActivity(Intent(this, ReportsActivity::class.java)) }
-            bar.addView(reportsBtn)
+            barRow.addView(reportsBtn)
 
             val partiesBtn = Button(this).apply { text = "الحسابات" }
             partiesBtn.setOnClickListener { startActivity(Intent(this, PartiesActivity::class.java)) }
-            bar.addView(partiesBtn)
+            barRow.addView(partiesBtn)
         }
 
         val stockBtn = Button(this).apply { text = "المخزون" }
         stockBtn.setOnClickListener { startActivity(Intent(this, InventoryActivity::class.java)) }
-        bar.addView(stockBtn)
+        barRow.addView(stockBtn)
 
         val exportBtn = Button(this).apply { text = "نسخة احتياطية" }
         exportBtn.setOnClickListener { createBackup() }
-        bar.addView(exportBtn)
+        barRow.addView(exportBtn)
 
         val importBtn = Button(this).apply { text = "استورد نسخة" }
         importBtn.setOnClickListener { pickBackup() }
-        bar.addView(importBtn)
+        barRow.addView(importBtn)
 
         search = EditText(this).apply {
             hint = getString(R.string.search_hint)
             textSize = 14f
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        bar.addView(search)
-        root.addView(bar)
+        barRow.addView(search)
+        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         list = ListView(this)
         list.layoutParams = LinearLayout.LayoutParams(

@@ -20,6 +20,19 @@ object StoreInfo {
 
     fun firstOpenDone(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_FIRST_OPEN, false)
 
+    /** الدور والنسخة المدفوعة برضه بره القاعدة، عشان ما يتمسحوش مع تغيير شكلها. */
+    fun role(ctx: Context): String = prefs(ctx).getString("role", "owner") ?: "owner"
+
+    fun setRole(ctx: Context, role: String) {
+        prefs(ctx).edit().putString("role", role).apply()
+    }
+
+    fun activationCode(ctx: Context): String = prefs(ctx).getString("activation_code", "") ?: ""
+
+    fun setActivationCode(ctx: Context, code: String) {
+        prefs(ctx).edit().putString("activation_code", code.trim()).apply()
+    }
+
     fun save(ctx: Context, name: String, phone: String) {
         prefs(ctx).edit()
             .putString(KEY_NAME, name)

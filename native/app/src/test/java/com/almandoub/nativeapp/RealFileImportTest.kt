@@ -86,4 +86,33 @@ class RealFileImportTest {
         assertEquals(11, mixed.linesCount)
         assertEquals(11, s.invoiceDetail(mixed.id)!!.lines.size)
     }
+
+    /**
+     * **سلسلة الحساب** بنفس قاعدة الويب: «الحساب السابق» = الافتتاحي + كل اللي قبله في ترتيب
+     * الكشف، و«الرصيد بعد الفاتورة» = السابق + أثر الفاتورة + السندات اللي بعدها.
+     * الأرقام دي متحقق منها بتشغيل نفس القاعدة على ملف ٢٨/١٢ بره التطبيق.
+     */
+    @Test
+    fun balance_chain_matches_web_rule() {
+        val s = store()
+        fun detail(num: String) = s.invoiceDetail(s.pageInvoices(0, 5, num).first { it.number == num }.id)!!
+
+        // فاتورتين بنفس اللحظة: الترتيب برقم المستند، والرصيد بعده = السابق + الأثر + السندات اللي بعده.
+        val a = detail("CR-10730")
+        assertEquals(5593.62, a.previousBalance, 0.005)
+        assertEquals(-1997.56, a.balanceAfter, 0.005)
+        val b = detail("CR-10731")
+        assertEquals(11187.24, b.previousBalance, 0.005)
+        assertEquals(-1999.31, b.balanceAfter, 0.005)
+
+        // بيع نقدي بسند بنفس اللحظة: السند مش في «الحساب السابق».
+        val cash = detail("CS-10761")
+        assertEquals(0.0, cash.previousBalance, 0.005)
+        assertEquals(0.0, cash.balanceAfter, 0.005)
+
+        // مشتريات مدفوعة أكتر من قيمتها: الرصيد بعدها بينزل بالزيادة.
+        val purchase = detail("PU-10670")
+        assertEquals(96277.49, purchase.previousBalance, 0.005)
+        assertEquals(86501.86, purchase.balanceAfter, 0.005)
+    }
 }

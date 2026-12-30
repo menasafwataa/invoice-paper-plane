@@ -66,6 +66,8 @@ class ScreenshotTest {
     fun screens() {
         importReal()
         AndroidDb.get(ctx).setSetting("first_open_done", "1")
+        // بوابة أول فتح بقت بره القاعدة (SharedPreferences) — لازم تتسجّل قبل تصوير الشاشة الرئيسية.
+        StoreInfo.save(ctx, "محل مينا", "01000000000")
         val store = AndroidDb.get(ctx)
 
         val list = Robolectric.buildActivity(MainActivity::class.java).setup().get()
@@ -98,7 +100,6 @@ class ScreenshotTest {
         ).setup().get()
         shoot(overActivity, "8-overpaid")
 
-        StoreInfo.save(ctx, "محل مينا", "01000000000")
         val first = Robolectric.buildActivity(FirstOpenActivity::class.java).setup().get()
         shoot(first, "9-first-open")
 

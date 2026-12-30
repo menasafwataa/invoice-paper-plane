@@ -128,7 +128,7 @@ class InvoiceActivity : Activity() {
     }
 
     private fun shareInvoice(detail: BackupStore.InvoiceDetail) {
-        val text = Paper.shareText(detail, StoreInfo.name(this))
+        val text = Paper.shareText(detail, StoreInfo.name(this), StoreInfo.phone(this))
         val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(android.content.Intent.EXTRA_TEXT, text)
@@ -137,7 +137,7 @@ class InvoiceActivity : Activity() {
     }
 
     private fun printInvoice(detail: BackupStore.InvoiceDetail) {
-        val html = Paper.printHtml(detail, StoreInfo.name(this))
+        val html = Paper.printHtml(detail, StoreInfo.name(this), StoreInfo.phone(this))
         val web = android.webkit.WebView(this)
         web.settings.javaScriptEnabled = false
         web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
