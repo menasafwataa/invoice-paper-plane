@@ -40,6 +40,15 @@ const ALLOWED: Record<string, string> = {
   // The invoice item price history is a per-party query, not a company-wide list, and it is not a
   // balance; it is allowed to read items for one party.
   "routes/_authenticated/new-invoice.tsx": "per-party price history, no balance maths on lists",
+  // **مرجع تست، مش مصدر في البرنامج** (٢٨ ديسمبر ٢٠٢٦): `partyBalance` اتشالت من `accounting.ts`
+  // لأنها كانت نسخة تالتة من الحساب، والملف ده بيعرّفها تاني لـ٩ ملفات تست بنفس دوال الشاشات
+  // (`balanceFromMap` على `partyBalanceMap`) — يعني التستات بتقيس السلوك الحالي، مش نسخة قديمة منه.
+  "lib/party-balance-reference.ts": "test-only reference that calls the current functions",
+  // **سندات الفاتورة على صفحتها** (٢٤ ديسمبر ٢٠٢٦): الصفحة بتعرض «المدفوع» و«الباقي» لفاتورة
+  // واحدة، فلازم تشوف سندها اللي لسه في الطابور. الطي نفسه بيحصل في `pending.ts` —
+  // `applyQueuedPaymentWrites` و`paymentsOfInvoiceParty` — والشاشة بتجمّع مخرجاتهم بس. الاستيراد
+  // هو اللي التست بيمسكه، مش حساب تاني في الشاشة.
+  "routes/_authenticated/invoice.$id.tsx": "invoice page folds its own queued vouchers through pending.ts",
 
   /* Known debt, listed so it is visible rather than silent. Each one is an audit item still open. */
   // A9: the voucher's remaining balance is worked out from the payments list. PR 5 removes it.
