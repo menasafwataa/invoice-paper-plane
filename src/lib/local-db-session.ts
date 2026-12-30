@@ -113,8 +113,29 @@ function scheduleIdleClose(userId: string): void {
   hookedFor = userId;
 }
 
+/**
+ * **تسجيل مؤقّت: هل الجلسة اتكوّنت، وبأي بيانات** (٣٠ ديسمبر ٢٠٢٦، طلب الوالد بعد ما البوابة شافت
+ * `not-trusted` و`hasSession:false` طول ٦٠ ثانية). السطر هنا بيقول الجلسة اتنادت ولا لأ، بـuserId إيه،
+ * والـsnapshot فيه كام صف، ولو فشل البناء فالسبب. ما بيغيّرش أي سلوك.
+ */
+const notedDbSession = new Set<string>();
+function noteDbSession(tag: string, extra: Record<string, unknown> = {}): void {
+  try {
+    const key = `${tag}:${JSON.stringify(extra).slice(0, 200)}`;
+    if (notedDbSession.has(key)) return;
+    notedDbSession.add(key);
+    console.log(`[db-session] ${tag} ${JSON.stringify(extra)}`);
+  } catch {
+    /* التسجيل ما يكسرش حاجة */
+  }
+}
+
 export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotForDb } = {}): LocalDbSession {
-  if (!userId) return { client: async () => null, current: () => null };
+  noteDbSession("called", { userId, hasSession: !!session, sameUser: session?.userId === userId });
+  if (!userId) {
+    noteDbSession("no-user", {});
+    return { client: async () => null, current: () => null };
+  }
   if (!session || session.userId !== userId) {
     const started: NonNullable<typeof session> = {
       userId,
@@ -149,9 +170,19 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
          * الشاشات بتقرا من القاعدة تجميعات وأرقام مش مستندات. المستند يُفتح من الجهاز.
          */
         const snapshot = opts.snapshot ?? (await readDeviceIndexSnapshot());
+        noteDbSession("snapshot", {
+          lean: snapshot.lean === true,
+          invoices: (snapshot.invoices ?? []).length,
+          payments: (snapshot.payments ?? []).length,
+          customers: (snapshot.customers ?? []).length,
+          suppliers: (snapshot.suppliers ?? []).length,
+          products: (snapshot.products ?? []).length,
+        });
+        const startedAt = Date.now();
         const client = createLocalDbClient();
         await client.init(snapshot);
         started.client = client;
+        noteDbSession("built", { ms: Date.now() - startedAt, invoices: (snapshot.invoices ?? []).length });
         /**
          * **القاعدة بتتكتب مع الكاش** (٢٧ ديسمبر ٢٠٢٦): بعد ما القاعدة تتبني، أي حفظ أو تعديل أو حذف
          * بيوصلها في نفس اللحظة. لو القاعدة لسه ما اتبنتش، `started.client` بيفضل null والبلاغ بيروح
@@ -174,13 +205,15 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
          * البناء. الفحص ده بيكلّف مِلّي ثانية واحدة مرة في الجلسة، وثمنه إن رقم غلط ما يوصلش للشاشة.
          */
         started.balancesTrusted = await balancesMatch(client, snapshot, seqBefore);
+        noteDbSession("trusted", { trusted: started.balancesTrusted });
         // اللي حفظه في وسط البناء بيتطبّق دلوقتي — بعد بوّابة التطابق، عشان المقارنة تفضل على النسخة.
         const queued = started.pending.splice(0);
         for (const event of queued) {
           started.writes = started.writes.then(() => applyDbWrite(client, event, userId)).catch(() => undefined);
         }
         return client;
-      } catch {
+      } catch (e) {
+        noteDbSession("failed", { error: String((e as Error)?.message ?? e), name: String((e as Error)?.name ?? "") });
         await markLocalDbBlocked(userId, { reason: "error" }).catch(() => undefined);
         return null;
       }

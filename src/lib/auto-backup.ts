@@ -134,6 +134,25 @@ export interface AutoBackupResult {
 
 let running = false;
 
+/**
+ * **تسجيل مؤقّت: ليه النسخة التلقائية ما اتحفظتش** (٣٠ ديسمبر ٢٠٢٦، طلب الوالد).
+ *
+ * الشاشة كانت بتقول «آخر نسخة تلقائية ٢٨/١٢» والتحذير الأحمر شغّال، والكود بيرجع `incomplete`
+ * في سكوت. السطر هنا بيسمّي السبب والجداول الناقصة بالاسم، وما بيغيّرش أي سلوك. مرة واحدة لكل
+ * حالة في الجلسة عشان ما يغرقش الكونسول.
+ */
+const notedAuto = new Set<string>();
+function noteAuto(tag: string, extra: Record<string, unknown> = {}): void {
+  try {
+    const key = `${tag}:${JSON.stringify(extra).slice(0, 200)}`;
+    if (notedAuto.has(key)) return;
+    notedAuto.add(key);
+    console.log(`[auto-backup] ${tag} ${JSON.stringify(extra)}`);
+  } catch {
+    /* التسجيل ما يكسرش حاجة */
+  }
+}
+
 /** بتعمل نسخة واحدة على الجهاز لو الدور عليها. مفيش أي نداء شبكة في أي مسار هنا. */
 export async function runAutoBackup(userId: string, opts: { now?: number } = {}): Promise<AutoBackupResult> {
   const now = opts.now ?? Date.now();
@@ -144,12 +163,23 @@ export async function runAutoBackup(userId: string, opts: { now?: number } = {})
    * من غير ترخيص، و`license.ts` ما اتلمسش.
    */
   const paid = isPaid() || isLocalOnly();
+  const lastAt = lastAutoBackupAt(userId);
   if (!shouldRunAutoBackup({ enabled, paid, lastAt: lastAutoBackupAt(userId), now, running })) {
-    return { ran: false, reason: !enabled ? "off" : !paid ? "unpaid" : running ? "running" : "recent" };
+    const skip = !enabled ? "off" : !paid ? "unpaid" : running ? "running" : "recent";
+    noteAuto("skip", { reason: skip, lastAt, ageHours: lastAt === null ? null : Math.round(((now - lastAt) / 3_600_000) * 10) / 10 });
+    return { ran: false, reason: skip };
   }
   running = true;
   try {
     const built = await deviceBackupFile();
+    noteAuto("built", {
+      complete: built.complete,
+      missing: built.missing,
+      skipped: built.skipped,
+      pendingUnread: built.pendingUnread,
+      bytes: built.file.size,
+      name: built.file.name,
+    });
     // **النسخة الناقصة ما تاخدش مكان كاملة**: `saveLocalBackup` بيسيب آخر نسختين بس، فالنسخة
     // التلقائية كانت بتكتب ملف ناقص (جداول مش منزّلة) فوق آخر نسخة كاملة — بعد يومين على موبايل
     // من غير ما حد يلمس حاجة، **آخر نسخة كاملة تختفي**. الشاشة اليدوية بتحفظ لو `complete` بس،
@@ -163,6 +193,7 @@ export async function runAutoBackup(userId: string, opts: { now?: number } = {})
      * ما الجدول ينزل تلاقي يومها لسه محتاج نسخة.
      */
     if (!built.complete) {
+      noteAuto("incomplete", { missing: built.missing, skipped: built.skipped, pendingUnread: built.pendingUnread, bytes: built.file.size });
       return { ran: true, reason: "incomplete", complete: false, bytes: built.file.size, drive: await uploadDaily(userId, built, now) };
     }
     try {
@@ -170,9 +201,11 @@ export async function runAutoBackup(userId: string, opts: { now?: number } = {})
     } catch {
       /* لو الوقت ما اتسجلش، النسخة الجاية هتعمل نسخة زيادة — مش خسارة */
     }
+    noteAuto("saved", { bytes: built.file.size, at: now, name: built.file.name });
     const drive = await uploadDaily(userId, built, now);
     return { ran: true, reason: "saved", complete: built.complete, bytes: built.file.size, drive };
-  } catch {
+  } catch (e) {
+    noteAuto("failed", { error: String((e as Error)?.message ?? e) });
     return { ran: false, reason: "failed" };
   } finally {
     running = false;
