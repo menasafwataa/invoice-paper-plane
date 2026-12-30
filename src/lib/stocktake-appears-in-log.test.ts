@@ -48,6 +48,15 @@ describe("جردة واحدة ما تطلعش سطرين", () => {
     expect(Number(rows[0]!.delta)).toBe(-1);
   });
 
+  it("مجموع الحركات = الفرق الحقيقي (مفيش سطر وهمي يزحزح السلسلة)", () => {
+    // الجردة 3→2: مجموع الحركات لازم يكون −1 بالظبط. بالسطر المكرر (0←2 +2) كان المجموع +1،
+    // والسلسلة كانت تطلع رصيد افتتاحي وهمي +2 كل جردة (٣ من ٣ جردات على ١٫٩٫٤٧٩).
+    const rows = pendingAsStockMovements([countWrite, logWrite]).filter((r) => r.kind === "count");
+    const sum = rows.reduce((acc, r) => acc + Number(r.delta), 0);
+    expect(sum).toBe(-1);
+    expect(rows.every((r) => Number(r.qty_before) !== 0 || Number(r.qty_after) === 0)).toBe(true);
+  });
+
   it("جردة قديمة من غير صف حركة صريح لسه بتطلع سطر", () => {
     const rows = pendingAsStockMovements([countWrite]).filter((r) => r.kind === "count");
     expect(rows.length).toBe(1);
