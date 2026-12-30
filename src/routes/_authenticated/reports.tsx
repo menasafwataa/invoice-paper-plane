@@ -46,7 +46,6 @@ import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { useDenied } from "@/components/app/NotAllowed";
 import { isLocalOnly } from "@/lib/local-only";
-import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { openingForPaper } from "@/lib/paper-account";
 import { pendingOpeningsNow } from "@/lib/pending-opening";
 
@@ -414,15 +413,8 @@ function ReportsBody() {
    * `buildReport` بتمشي على كل الفواتير وبنودها (١٠ آلاف فاتورة و٦٠ ألف بند عند مينا): من غير
    * memo كل ضغطة على فلتر أو تاب كانت بتعيد الحساب كله.
    */
-  /**
-   * **التكلفة من نفس مصدر الكروت** (٣٠ ديسمبر ٢٠٢٦): الأرقام هنا كانت بتتحسب على `cost_price` الخام،
-   * فالصنف اللي كارتِه صفر وسعره في فاتورة شراء (٢٦٥ صنف عند مينا) كان بيتحسب بصفر — والكارت جنبه
-   * بيقيّمه بسعر الفاتورة. باراميتر `costOf` اختياري، فمفيش رقم بيتغيّر غير اللي الشاشة دي بتمرّره.
-   */
-  const invoiceCosts = useInvoicePurchaseCosts(products.some((p) => !(Number(p.cost_price) > 0)));
-  const costOf = (p: { id: string; cost_price?: number | string | null }) => shownPurchaseCost(p, invoiceCosts.data).value;
   const r = useMemo(
-    () => buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, now, payments, win, refInvoices, allInvoices, costOf),
+    () => buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, now, payments, win, refInvoices, allInvoices),
     // **`allInvoices` في الاعتماديات** (٣٠ ديسمبر ٢٠٢٦): كانت ناقصة، فلو قايمة كل المستندات وصلت بعد
     // أول رسم، `supplierPaid` يفضل على رقمه الأول. نفس الميمو، نفس الإصلاح.
     [invoices, isPurchaseReport, expenses, products, range, now, payments, win, refInvoices, allInvoices, invoiceCosts.data],
@@ -454,7 +446,7 @@ function ReportsBody() {
   // so a card can never disagree with the list it opens.
   // The card ranks the same documents the list behind it ranks: the period's invoices plus the
   // sales a return points at, so a return's discount share is not lost between the two screens.
-  const rank = useMemo(() => profitRanking([...invoices, ...refInvoices], products, range, win, undefined, costOf), [invoices, products, range, win, refInvoices, invoiceCosts.data]);
+  const rank = useMemo(() => profitRanking([...invoices, ...refInvoices], products, range, win), [invoices, products, range, win, refInvoices]);
   // `profitRanking` بترجع null للمستخدم المجاني (القفل جوه الدالة نفسها)، فالكروت بتقرا بأمان.
   const top = { item: rank?.items[0], invoice: rank?.invoices[0] };
   // The card carries its own period to the list, so the list adds up to the number on the card.

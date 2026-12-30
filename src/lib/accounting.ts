@@ -1089,12 +1089,6 @@ export function buildReport(
    * المستندات. العدّ والإجماليات بتفضل على جانب التقرير زي ما هي.
    */
   allDocs: Invoice[] = [],
-  /**
-   * **التكلفة من مصدر الشاشة** (٣٠ ديسمبر ٢٠٢٦): باراميتر اختياري، والافتراضي زي دلوقتي بالحرف.
-   * الشاشة اللي بتمرّره بتقرا `shownPurchaseCost` (آخر سعر شراء لو كارت الصنف صفر)، فمفيش رقم
-   * بيتغيّر لحد ما الشاشة تختار. ٢٨٢ صنف عند مينا كارتهم صفر وسعرهم في فواتير الشراء.
-   */
-  costOf?: (p: Product) => number,
 ): Report {
   const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, tax: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, refundCash: 0, cashSales: 0, creditSales: 0, collections: 0, customerPaid: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
 
@@ -1112,7 +1106,7 @@ export function buildReport(
   const refs = uniqueInvoicesByIdentity((refInvoices ?? []).filter(Boolean));
   const docs = uniqueInvoicesByIdentity((allDocs ?? []).filter(Boolean));
   const costMap = new Map<string, number>();
-  for (const p of products) costMap.set(p.id, costOf ? costOf(p) : Number(p.cost_price) || 0);
+  for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
   // **خريطة بالـid للمرتجع**: كل مرتجع كان بيلف على كل الفواتير يدوّر على أصله (٤٠٠ × ١٠٦٦٧).
   const invoiceById = new Map<string, Invoice>();
   for (const inv of list) invoiceById.set(inv.id, inv);
