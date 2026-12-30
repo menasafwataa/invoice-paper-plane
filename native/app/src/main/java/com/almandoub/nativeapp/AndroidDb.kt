@@ -91,7 +91,7 @@ object AndroidDb {
         synchronized(this) {
             store?.let { return it }
             val app = context.applicationContext
-            val helper = object : SQLiteOpenHelper(app, NAME, null, 2) {
+            val helper = object : SQLiteOpenHelper(app, NAME, null, 3) {
                 override fun onCreate(db: SQLiteDatabase) {}
 
                 // بناء تجريبي: لو الشكل اتغيّر، القاعدة تتبني من جديد والملف يستورد تاني.

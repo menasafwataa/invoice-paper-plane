@@ -2,71 +2,154 @@ package com.almandoub.nativeapp
 
 import android.app.Activity
 import android.graphics.Color
+import android.graphics.Typeface
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import org.json.JSONObject
 
-/** عرض فاتورة واحدة من القاعدة: الرأس والبنود. */
+/**
+ * شاشة الفاتورة: الرأس والبنود والأرقام — كل رقم منها جاي من طبقة الرقم الواحد (`BackupStore`)،
+ * ومفيش رقم بيتحسب هنا. اللي مش مقدر يتحسب بيتكتب سببه بدل ما يتحسب تخمين.
+ */
 class InvoiceActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val started = SystemClock.uptimeMillis()
         val id = intent.getStringExtra("id")
-        val db = AndroidDb.get(this)
 
-        val scroll = ScrollView(this)
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(28, 28, 28, 28)
+            setPadding(28, 28, 28, 40)
         }
+        val scroll = ScrollView(this)
         scroll.addView(col)
 
         if (id == null) {
-            col.addView(line("مفيش فاتورة"))
+            col.addView(line("مفيش فاتورة محددة"))
             setContentView(scroll)
             return
         }
 
-        val json = db.invoiceJson(id)
-        if (json == null) {
+        val detail = try {
+            AndroidDb.get(this).invoiceDetail(id)
+        } catch (e: Throwable) {
+            col.addView(line("مش قادر يقرا الفاتورة: ${e.message}"))
+            setContentView(scroll)
+            return
+        }
+
+        if (detail == null) {
             col.addView(line("الفاتورة مش موجودة في القاعدة"))
             setContentView(scroll)
             return
         }
 
-        val o = JSONObject(json)
-        col.addView(title("فاتورة ${o.optString("number")}"))
-        col.addView(line("العميل: ${o.optString("party_name")}"))
-        col.addView(line("التاريخ: ${o.optString("created_at").take(10)}"))
-        col.addView(line("النوع: ${o.optString("invoice_type")}"))
-        col.addView(line("الإجمالي: ${fmt(o.optDouble("total", 0.0))}"))
-        col.addView(line("المدفوع: ${fmt(o.optDouble("paid_amount", 0.0))}"))
+        col.addView(title("فاتورة ${detail.number}"))
+        col.addView(line("النوع: " + typeLabel(detail.type)))
+        col.addView(line("الطرف: ${detail.partyName}"))
+        col.addView(line("التاريخ: ${detail.createdAt.take(10)}"))
+        if (!detail.kept) {
+            col.addView(warn("دي نسخة مكررة من نفس المستند — مش محسوبة في الرصيد"))
+        }
 
-        col.addView(title("البنود"))
-        val lines = db.invoiceLines(id)
-        if (lines.isEmpty()) col.addView(line("مفيش بنود محفوظة لهذه الفاتورة"))
-        for (l in lines) col.addView(line(l))
+        col.addView(title("الأرقام"))
+        col.addView(row("الإجمالي", money(detail.total)))
+        col.addView(row("المدفوع", money(detail.paidShown)))
+        col.addView(row("الباقي على الفاتورة", detail.remaining?.let { money(it) } ?: "مش مقدر يتحسب"))
+        if (detail.discount != 0.0) col.addView(row("الخصم", money(detail.discount)))
+        if (detail.extraCharges != 0.0) col.addView(row("إضافات", money(detail.extraCharges)))
+        col.addView(
+            row(
+                if (detail.effectSide == "supplier") "أثرها على حساب المورد" else "أثرها على حساب العميل",
+                detail.effect?.let { money(it) } ?: "—",
+            )
+        )
 
+        col.addView(title("الحساب"))
+        val balance = detail.partyBalance
+        if (balance != null) {
+            col.addView(row("رصيد الحساب الحالي", money(balance)))
+            col.addView(
+                small("محسوب من: رصيد افتتاحي + أثر كل مستند + كل السندات، مرة واحدة في القاعدة.")
+            )
+        } else {
+            col.addView(warn(detail.partyBalanceNote ?: "الرصيد مش مقدر يتحسب"))
+        }
+
+        col.addView(title("البنود (${detail.lines.size})"))
+        if (detail.lines.isEmpty()) {
+            col.addView(warn("مفيش بنود محفوظة للفاتورة دي في الملف"))
+        }
+        for (l in detail.lines) {
+            col.addView(line("${l.productName} · ${num(l.qty)} × ${money(l.price)} = ${money(l.total)}"))
+        }
+        col.addView(row("مجموع البنود", money(detail.linesTotal)))
+        if (detail.lines.isNotEmpty() && Math.abs(detail.linesTotal - detail.subtotal) > 0.01) {
+            col.addView(warn("مجموع البنود ${money(detail.linesTotal)} ومجموع الفاتورة ${money(detail.subtotal)} — فرق في الملف نفسه"))
+        }
+        val notes = detail.notes
+        if (!notes.isNullOrBlank()) {
+            col.addView(title("ملاحظات"))
+            col.addView(line(notes))
+        }
+
+        col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
         setContentView(scroll)
     }
+
+    private fun typeLabel(t: String): String = when (t) {
+        "cash_sale" -> "بيع نقدي"
+        "credit_sale" -> "بيع آجل"
+        "purchase" -> "مشتريات"
+        "sale_return" -> "مرتجع بيع"
+        "purchase_return" -> "مرتجع شراء"
+        else -> t
+    }
+
+    private fun num(v: Double): String =
+        if (v == Math.floor(v)) v.toLong().toString() else String.format("%.2f", v)
+
+    private fun money(v: Double): String = String.format("%,.2f", v)
 
     private fun title(t: String): TextView = TextView(this).apply {
         text = t
         textSize = 20f
-        setTypeface(typeface, android.graphics.Typeface.BOLD)
-        setPadding(0, 16, 0, 8)
+        setTypeface(typeface, Typeface.BOLD)
+        setPadding(0, 22, 0, 8)
     }
 
     private fun line(t: String): TextView = TextView(this).apply {
         text = t
-        textSize = 16f
-        gravity = Gravity.START
+        textSize = 17f
         setTextColor(Color.parseColor("#222222"))
         setPadding(0, 6, 0, 6)
+    }
+
+    private fun row(label: String, value: String): TextView = TextView(this).apply {
+        text = "$label:  $value"
+        textSize = 17f
+        setTextColor(Color.parseColor("#111111"))
+        setPadding(0, 6, 0, 6)
+        gravity = Gravity.START
+    }
+
+    private fun warn(t: String): TextView = TextView(this).apply {
+        text = t
+        textSize = 15f
+        setTextColor(Color.parseColor("#B00020"))
+        setPadding(0, 6, 0, 6)
+    }
+
+    private fun small(t: String): TextView = TextView(this).apply {
+        text = t
+        textSize = 13f
+        setTextColor(Color.parseColor("#666666"))
+        setPadding(0, 10, 0, 4)
     }
 }

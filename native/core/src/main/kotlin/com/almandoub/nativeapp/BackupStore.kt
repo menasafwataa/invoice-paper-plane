@@ -51,11 +51,19 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             """CREATE TABLE IF NOT EXISTS invoices (
                 id TEXT PRIMARY KEY, number TEXT, number_tail INTEGER, type TEXT,
                 party_id TEXT, party_name TEXT, total REAL, paid REAL,
-                created_at TEXT, cairo_day TEXT, cairo_month TEXT
+                created_at TEXT, cairo_day TEXT, cairo_month TEXT,
+                subtotal REAL, discount REAL, extra_charges REAL, notes TEXT,
+                payment_recorded INTEGER, refund_cash REAL,
+                -- طبقة الرقم الواحد (نفس local-db.ts): أثر المستند على حساب طرفه، ومبيعاته،
+                -- وهل هو النسخة المحتفظ بيها من مستند مكرر، والمفتاح الموحّد للطرف.
+                party_effect REAL, effect_side TEXT, sales_effect REAL,
+                kept INTEGER DEFAULT 1, party_key TEXT
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_page ON invoices(created_at DESC, number_tail DESC, id DESC)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_party ON invoices(party_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_key ON invoices(party_key)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_ident ON invoices(type, number)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_day ON invoices(cairo_day)")
         sql.exec(
             """CREATE TABLE IF NOT EXISTS invoice_items (
@@ -72,10 +80,12 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         sql.exec(
             """CREATE TABLE IF NOT EXISTS payments (
                 id TEXT PRIMARY KEY, party_type TEXT, party_id TEXT, amount REAL,
-                method TEXT, created_at TEXT, invoice_id TEXT, cairo_day TEXT
+                method TEXT, created_at TEXT, invoice_id TEXT, cairo_day TEXT,
+                direction TEXT, party_key TEXT, voucher_delta REAL
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_pay_party ON payments(party_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_pay_key ON payments(party_key)")
         sql.exec(
             """CREATE TABLE IF NOT EXISTS products (
                 id TEXT PRIMARY KEY, name TEXT, code TEXT, qty REAL, sale_price REAL, cost_price REAL
@@ -165,6 +175,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 j.endObject()
             }
             putMeta("table_order", JSONArray(order).toString())
+            computeDerived()
         }
 
         return ImportStats(tables, rows, invoices, items, payments, System.currentTimeMillis() - started)
@@ -187,11 +198,14 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val createdAt = str(row, "created_at")
         val day = cairoDay(createdAt)
         sql.exec(
-            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "number"), numberTail(str(row, "number")), str(row, "invoice_type"),
                 str(row, "party_id"), str(row, "party_name"), num(row, "total"), num(row, "paid_amount"),
                 createdAt, day, day.take(7),
+                num(row, "subtotal"), num(row, "discount"), num(row, "extra_charges"), str(row, "notes"),
+                if (row.has("payment_recorded") && !row.isNull("payment_recorded")) (if (row.optBoolean("payment_recorded")) 1 else 0) else null,
+                num(row, "refund_cash"),
             ),
         )
     }
@@ -219,10 +233,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         if (id == null) return
         val at = str(row, "created_at")
         sql.exec(
-            "INSERT OR REPLACE INTO payments(id, party_type, party_id, amount, method, created_at, invoice_id, cairo_day) VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO payments(id, party_type, party_id, amount, method, created_at, invoice_id, cairo_day, direction) VALUES(?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "party_type"), str(row, "party_id"), num(row, "amount"),
-                str(row, "method"), at, str(row, "invoice_id"), cairoDay(at),
+                str(row, "method"), at, str(row, "invoice_id"), cairoDay(at), str(row, "direction"),
             ),
         )
     }
@@ -278,6 +292,170 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             w.write("}")
         }
         return System.currentTimeMillis() - started
+    }
+
+    /**
+     * الطبقة المشتقة بتتحسب مرة واحدة بعد الاستيراد، جوه نفس المعاملة: أثر كل مستند على حساب طرفه،
+     * مبيعاته، مفتاح الطرف الموحّد، والنسخة المحتفظ بيها من أي مستند مكرر (نفس `type:number`).
+     * بعد كده كل رقم في الشاشات بيقرا من الأعمدة دي — مفيش حساب في مكان تاني.
+     */
+    private fun computeDerived() {
+        sql.exec("UPDATE invoices SET party_key = party_id")
+        sql.exec("UPDATE payments SET party_key = party_id")
+
+        // نسخة واحدة من كل مستند: الأحدث تعديلًا، وعند التساوي الأكبر معرّفًا (نفس قاعدة
+        // uniqueInvoicesByIdentity في accounting.ts).
+        sql.exec("UPDATE invoices SET kept = 1")
+        sql.exec(
+            """UPDATE invoices SET kept = 0
+               WHERE number IS NOT NULL AND TRIM(number) <> '' AND id NOT IN (
+                 SELECT i1.id FROM invoices i1
+                 WHERE i1.number IS NOT NULL AND TRIM(i1.number) <> ''
+                   AND NOT EXISTS (
+                     SELECT 1 FROM invoices i2
+                     WHERE i2.type = i1.type AND i2.number = i1.number
+                       AND (COALESCE(i2.created_at,'') > COALESCE(i1.created_at,'')
+                            OR (COALESCE(i2.created_at,'') = COALESCE(i1.created_at,'') AND i2.id > i1.id))
+                   )
+               )"""
+        )
+
+        for (r in sql.query("SELECT id, type, total, paid, payment_recorded, refund_cash FROM invoices")) {
+            val id = r[0] as? String ?: continue
+            val type = r[1] as? String
+            val total = (r[2] as? Number)?.toDouble() ?: 0.0
+            val paid = (r[3] as? Number)?.toDouble() ?: 0.0
+            val recorded = (r[4] as? Number)?.toInt()?.let { it != 0 }
+            val refund = (r[5] as? Number)?.toDouble() ?: 0.0
+            val eff = invoiceEffect(type, total, paid, recorded, refund)
+            sql.exec(
+                "UPDATE invoices SET party_effect = ?, effect_side = ?, sales_effect = ? WHERE id = ?",
+                listOf(eff?.amount ?: 0.0, eff?.side, salesEffect(type, total), id),
+            )
+        }
+
+        for (r in sql.query("SELECT id, party_type, direction, amount FROM payments")) {
+            val id = r[0] as? String ?: continue
+            val partyType = r[1] as? String
+            val direction = r[2] as? String
+            val amount = (r[3] as? Number)?.toDouble() ?: 0.0
+            sql.exec(
+                "UPDATE payments SET voucher_delta = ? WHERE id = ?",
+                listOf(voucherEffect(partyType, direction, amount), id),
+            )
+        }
+    }
+
+    data class Line(
+        val productName: String,
+        val unit: String?,
+        val qty: Double,
+        val price: Double,
+        val total: Double,
+    )
+
+    /**
+     * كل اللي شاشة الفاتورة محتاجاه، في قراءة واحدة. أي رقم مش مقدر يتحسب بيرجع `null` مع سبب،
+     * مش صفر ولا تخمين.
+     */
+    data class InvoiceDetail(
+        val id: String,
+        val number: String,
+        val type: String,
+        val partyId: String?,
+        val partyName: String,
+        val createdAt: String,
+        val subtotal: Double,
+        val discount: Double,
+        val extraCharges: Double,
+        val total: Double,
+        val paidStored: Double,
+        val paidShown: Double,
+        val remaining: Double?,
+        val effectSide: String?,
+        val effect: Double?,
+        val salesEffect: Double,
+        val notes: String?,
+        val lines: List<Line>,
+        val linesTotal: Double,
+        val partyBalance: Double?,
+        val partyBalanceNote: String?,
+        val kept: Boolean,
+    )
+
+    fun invoiceDetail(id: String): InvoiceDetail? {
+        val head = sql.query(
+            """SELECT id, number, type, party_id, party_name, created_at, subtotal, discount,
+                      extra_charges, total, paid, payment_recorded, refund_cash, party_effect,
+                      effect_side, sales_effect, notes, kept
+               FROM invoices WHERE id = ? LIMIT 1""",
+            listOf(id),
+        ).firstOrNull() ?: return null
+
+        val type = head[2] as? String ?: ""
+        val total = (head[9] as? Number)?.toDouble() ?: 0.0
+        val paidStored = (head[10] as? Number)?.toDouble() ?: 0.0
+        val recorded = (head[11] as? Number)?.toInt()?.let { it != 0 }
+        val partyId = head[3] as? String
+
+        val lines = sql.query(
+            "SELECT product_name, unit, qty, price, total FROM invoice_items WHERE invoice_id = ? ORDER BY rowid",
+            listOf(id),
+        ).map {
+            Line(
+                productName = it[0] as? String ?: "",
+                unit = it[1] as? String,
+                qty = (it[2] as? Number)?.toDouble() ?: 0.0,
+                price = (it[3] as? Number)?.toDouble() ?: 0.0,
+                total = (it[4] as? Number)?.toDouble() ?: 0.0,
+            )
+        }
+
+        val eff = invoiceEffect(type, total, paidStored, recorded, (head[12] as? Number)?.toDouble() ?: 0.0)
+        val paidShown = paidOnInvoice(type, total, paidStored, recorded)
+
+        var partyBalance: Double? = null
+        var note: String? = null
+        if (partyId == null) {
+            note = "الفاتورة مش مربوطة بعميل أو مورد"
+        } else {
+            val row = sql.query(
+                """SELECT p.opening_balance
+                          + COALESCE((SELECT SUM(i.party_effect) FROM invoices i
+                                      WHERE i.party_key = p.id AND COALESCE(i.kept,1) = 1), 0)
+                          + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
+                                      WHERE y.party_key = p.id), 0)
+                   FROM parties p WHERE p.id = ? LIMIT 1""",
+                listOf(partyId),
+            ).firstOrNull()
+            if (row == null) note = "العميل مش موجود في قايمة العملاء، فالرصيد مش مقدر يتحسب"
+            else partyBalance = Money.round2((row[0] as? Number)?.toDouble() ?: 0.0)
+        }
+
+        return InvoiceDetail(
+            id = head[0] as String,
+            number = head[1] as? String ?: "",
+            type = type,
+            partyId = partyId,
+            partyName = head[4] as? String ?: "",
+            createdAt = head[5] as? String ?: "",
+            subtotal = (head[6] as? Number)?.toDouble() ?: 0.0,
+            discount = (head[7] as? Number)?.toDouble() ?: 0.0,
+            extraCharges = (head[8] as? Number)?.toDouble() ?: 0.0,
+            total = total,
+            paidStored = paidStored,
+            paidShown = Money.round2(paidShown),
+            remaining = eff?.amount,
+            effectSide = eff?.side,
+            effect = eff?.amount,
+            salesEffect = (head[15] as? Number)?.toDouble() ?: salesEffect(type, total),
+            notes = head[16] as? String,
+            lines = lines,
+            linesTotal = Money.round2(lines.sumOf { it.total }),
+            partyBalance = partyBalance,
+            partyBalanceNote = note,
+            kept = ((head[17] as? Number)?.toInt() ?: 1) != 0,
+        )
     }
 
     // ---------------------------------------------------------------- قراءة
