@@ -81,13 +81,20 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(16, 0, 16, 8)
         }
-        val reportsBtn = Button(this).apply { text = "التقارير" }
-        reportsBtn.setOnClickListener { startActivity(Intent(this, ReportsActivity::class.java)) }
-        bar.addView(reportsBtn)
+        val settingsBtn = Button(this).apply { text = "الإعدادات" }
+        settingsBtn.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
+        bar.addView(settingsBtn)
 
-        val partiesBtn = Button(this).apply { text = "الحسابات" }
-        partiesBtn.setOnClickListener { startActivity(Intent(this, PartiesActivity::class.java)) }
-        bar.addView(partiesBtn)
+        // الدور: المندوب ما يشوفش الحسابات ولا التقارير.
+        if ((AndroidDb.get(this).setting("role") ?: "owner") != "rep") {
+            val reportsBtn = Button(this).apply { text = "التقارير" }
+            reportsBtn.setOnClickListener { startActivity(Intent(this, ReportsActivity::class.java)) }
+            bar.addView(reportsBtn)
+
+            val partiesBtn = Button(this).apply { text = "الحسابات" }
+            partiesBtn.setOnClickListener { startActivity(Intent(this, PartiesActivity::class.java)) }
+            bar.addView(partiesBtn)
+        }
 
         val stockBtn = Button(this).apply { text = "المخزون" }
         stockBtn.setOnClickListener { startActivity(Intent(this, InventoryActivity::class.java)) }

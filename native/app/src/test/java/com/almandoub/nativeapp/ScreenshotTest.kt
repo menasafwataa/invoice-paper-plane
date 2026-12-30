@@ -87,6 +87,9 @@ class ScreenshotTest {
         val parties = Robolectric.buildActivity(PartiesActivity::class.java).setup().get()
         shoot(parties, "6-parties")
 
+        val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
+        shoot(settings, "7-settings")
+
         val item = store.itemsPage(0, 50, null).first { it.onHand > 0 }
         val itemActivity = Robolectric.buildActivity(
             ItemActivity::class.java,
