@@ -1,3 +1,4 @@
+import { unitOf, unitSuffix } from "@/lib/units";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { PermissionGate } from "@/components/app/NotAllowed";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -627,7 +628,7 @@ function NewOrder() {
                             onSecond === second ? "border-primary bg-primary-fill text-primary-foreground" : "border-border bg-card"
                           }`}
                         >
-                          {second ? `${prod.unit2_name} (${formatQty(Number(prod.unit2_factor) || 0)})` : prod.unit}
+                          {second ? `${prod.unit2_name} (${formatQty(Number(prod.unit2_factor) || 0)})` : unitOf(prod)}
                         </button>
                       ))}
                     </div>

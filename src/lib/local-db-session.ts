@@ -1,3 +1,4 @@
+import { recordDiag } from "@/lib/diagnostics";
 import { createLocalDbClient, type LocalDbClient } from "./local-db-client";
 import { dbWriteSeq, setDbWriteSink } from "./db-write-through";
 import { canonicalPartyMap, canonicalPartyKey } from "./balance-keys";
@@ -113,8 +114,30 @@ function scheduleIdleClose(userId: string): void {
   hookedFor = userId;
 }
 
+/**
+ * **تسجيل مؤقّت: هل الجلسة اتكوّنت، وبأي بيانات** (٣٠ ديسمبر ٢٠٢٦، طلب الوالد بعد ما البوابة شافت
+ * `not-trusted` و`hasSession:false` طول ٦٠ ثانية). السطر هنا بيقول الجلسة اتنادت ولا لأ، بـuserId إيه،
+ * والـsnapshot فيه كام صف، ولو فشل البناء فالسبب. ما بيغيّرش أي سلوك.
+ */
+const notedDbSession = new Set<string>();
+function noteDbSession(tag: string, extra: Record<string, unknown> = {}): void {
+  try {
+    const key = `${tag}:${JSON.stringify(extra).slice(0, 200)}`;
+    if (notedDbSession.has(key)) return;
+    notedDbSession.add(key);
+    console.log(`[db-session] ${tag} ${JSON.stringify(extra)}`);
+    recordDiag(`db-session:${tag}`, extra);
+  } catch {
+    /* التسجيل ما يكسرش حاجة */
+  }
+}
+
 export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotForDb } = {}): LocalDbSession {
-  if (!userId) return { client: async () => null, current: () => null };
+  noteDbSession("called", { userId, hasSession: !!session, sameUser: session?.userId === userId });
+  if (!userId) {
+    noteDbSession("no-user", {});
+    return { client: async () => null, current: () => null };
+  }
   if (!session || session.userId !== userId) {
     const started: NonNullable<typeof session> = {
       userId,
@@ -149,9 +172,19 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
          * الشاشات بتقرا من القاعدة تجميعات وأرقام مش مستندات. المستند يُفتح من الجهاز.
          */
         const snapshot = opts.snapshot ?? (await readDeviceIndexSnapshot());
+        noteDbSession("snapshot", {
+          lean: snapshot.lean === true,
+          invoices: (snapshot.invoices ?? []).length,
+          payments: (snapshot.payments ?? []).length,
+          customers: (snapshot.customers ?? []).length,
+          suppliers: (snapshot.suppliers ?? []).length,
+          products: (snapshot.products ?? []).length,
+        });
+        const startedAt = Date.now();
         const client = createLocalDbClient();
         await client.init(snapshot);
         started.client = client;
+        noteDbSession("built", { ms: Date.now() - startedAt, invoices: (snapshot.invoices ?? []).length });
         /**
          * **القاعدة بتتكتب مع الكاش** (٢٧ ديسمبر ٢٠٢٦): بعد ما القاعدة تتبني، أي حفظ أو تعديل أو حذف
          * بيوصلها في نفس اللحظة. لو القاعدة لسه ما اتبنتش، `started.client` بيفضل null والبلاغ بيروح
@@ -174,13 +207,15 @@ export function getLocalDbSession(userId: string, opts: { snapshot?: SnapshotFor
          * البناء. الفحص ده بيكلّف مِلّي ثانية واحدة مرة في الجلسة، وثمنه إن رقم غلط ما يوصلش للشاشة.
          */
         started.balancesTrusted = await balancesMatch(client, snapshot, seqBefore);
+        noteDbSession("trusted", { trusted: started.balancesTrusted });
         // اللي حفظه في وسط البناء بيتطبّق دلوقتي — بعد بوّابة التطابق، عشان المقارنة تفضل على النسخة.
         const queued = started.pending.splice(0);
         for (const event of queued) {
           started.writes = started.writes.then(() => applyDbWrite(client, event, userId)).catch(() => undefined);
         }
         return client;
-      } catch {
+      } catch (e) {
+        noteDbSession("failed", { error: String((e as Error)?.message ?? e), name: String((e as Error)?.name ?? "") });
         await markLocalDbBlocked(userId, { reason: "error" }).catch(() => undefined);
         return null;
       }
@@ -197,6 +232,24 @@ export async function firstPageFromDb(userId: string, limit = 50): Promise<Invoi
   const client = getLocalDbSession(userId).current();
   if (!client) return null;
   return client.request<Invoice[]>({ kind: "page", offset: 0, limit });
+}
+
+/**
+ * **صفحة فواتير بالترتيب الرسمي، للتصدير والبحث** (٣٠ ديسمبر ٢٠٢٦): التصدير كان بيمشي على القايمة
+ * الكاملة في الرام (١٠٬٨٣٢ فاتورة) عشان يكتب ملف. دلوقتي بيلف على صفحات من القاعدة — نفس الترتيب
+ * بالحرف (`pageInvoices`)، والذاكرة بتفضل بحجم صفحة واحدة.
+ */
+export async function invoicePageFromDb(userId: string, offset: number, limit = 500): Promise<Invoice[] | null> {
+  const client = getLocalDbSession(userId).current();
+  if (!client) return null;
+  return client.request<Invoice[]>({ kind: "page", offset, limit });
+}
+
+/** إجمالي عدد الفواتير في القاعدة، أو null لو البناء لسه ما خلصش. */
+export async function invoiceCountFromDb(userId: string): Promise<number | null> {
+  const client = getLocalDbSession(userId).current();
+  if (!client) return null;
+  return client.request<number>({ kind: "count" });
 }
 
 export function resetLocalDbSessionForTests(): void {
@@ -417,6 +470,27 @@ async function partyKeyFor(row: { party_id?: string | null }): Promise<string | 
  *
  * وأي كتابة حصلت في وسط البناء (`dbWriteSeq` اتغيّر) = القاعدة متأخرة عن الواقع ⇒ مش معتمدة.
  */
+
+/**
+ * **تسجيل مؤقّت: ليه `localDbBalances` رجّعت `null`** (٣٠ ديسمبر ٢٠٢٦، طلب الوالد بعد ما الرقم القاطع
+ * ورّى إن الرئيسية بتقرا من `documents` من الثانية الأولى: `dbKeys: 0` و`uncovered: 0`).
+ *
+ * الهدف: نعرف السبب **باسمه** بدل التخمين — من غير ما نغيّر أي سلوك. السطر بيطلع مرة واحدة لكل سبب
+ * في الجلسة، عشان ما يغرقش الكونسول.
+ */
+const notedDbNull = new Set<string>();
+function noteDbNull(reason: string, extra: Record<string, unknown> = {}): void {
+  try {
+    const key = `${reason}:${JSON.stringify(extra).slice(0, 120)}`;
+    if (notedDbNull.has(key)) return;
+    notedDbNull.add(key);
+    console.log(`[db-balances] null: ${reason} ${JSON.stringify(extra)}`);
+    recordDiag(`db-balances:null:${reason}`, extra);
+  } catch {
+    /* التسجيل ما يكسرش حاجة */
+  }
+}
+
 async function balancesMatch(client: LocalDbClient, snapshot: SnapshotForDb, seqBefore: number): Promise<boolean> {
   try {
     const rows = (await client.request<Array<{ key: string; balance: number }>>({ kind: "balancesExact" })) ?? [];
@@ -428,12 +502,21 @@ async function balancesMatch(client: LocalDbClient, snapshot: SnapshotForDb, seq
       (snapshot.invoices ?? []) as never,
       (snapshot.payments ?? []) as never,
     );
-    if (dbWriteSeq() !== seqBefore) return false;
+    if (dbWriteSeq() !== seqBefore) {
+      noteDbNull("write-during-build", { seqBefore, now: dbWriteSeq() });
+      return false;
+    }
     const cents = (n: number | undefined) => Math.round((n ?? 0) * 100) / 100;
     const keys = new Set<string>([...js.keys(), ...sql.keys()]);
-    for (const key of keys) if (cents(js.get(key)) !== cents(sql.get(key))) return false;
+    for (const key of keys) {
+      if (cents(js.get(key)) !== cents(sql.get(key))) {
+        noteDbNull("sql-vs-js-mismatch", { key, sql: cents(sql.get(key)), js: cents(js.get(key)), parties: keys.size });
+        return false;
+      }
+    }
     return true;
-  } catch {
+  } catch (e) {
+    noteDbNull("match-threw", { error: String((e as Error)?.message ?? e) });
     return false;
   }
 }
@@ -446,7 +529,15 @@ async function balancesMatch(client: LocalDbClient, snapshot: SnapshotForDb, seq
  */
 export async function localDbBalances(userId: string): Promise<Map<string, number> | null> {
   const current = session;
-  if (!current || current.userId !== userId || !current.client || !current.balancesTrusted) return null;
+  if (!current || current.userId !== userId || !current.client || !current.balancesTrusted) {
+    noteDbNull("not-trusted", {
+      hasSession: !!current,
+      sameUser: current?.userId === userId,
+      hasClient: !!current?.client,
+      trusted: !!current?.balancesTrusted,
+    });
+    return null;
+  }
   /**
    * **وفيه حاجة في الطابور ⇒ مفيش قاعدة** (٢٧ ديسمبر ٢٠٢٦): مستند اتحفظ ولسه ما اتكتبش كصف مستند
    * على الجهاز موجود في الذاكرة (بـ`withPendingRows`) ومش في القاعدة. الرقم لازم يبقى واحد، فبنرجع
@@ -456,7 +547,10 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
   await current.writes.catch(() => undefined);
   try {
     const rows = (await client.request<Array<{ key: string; balance: number }>>({ kind: "balancesExact" })) ?? [];
-    if (rows.length === 0) return null;
+    if (rows.length === 0) {
+      noteDbNull("empty-sql-balances", {});
+      return null;
+    }
     const map = new Map<string, number>();
     for (const row of rows) map.set(row.key, Number(row.balance) || 0);
     /**
@@ -487,7 +581,10 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
     }
     if (recorded > 0) {
       const dbCount = (await client.request<number>({ kind: "countPayments" })) ?? 0;
-      if (dbCount < recorded) return null;
+      if (dbCount < recorded) {
+        noteDbNull("payments-short", { dbCount, recorded });
+        return null;
+      }
     }
     /**
      * نفس الفحص للفواتير (٢٨ ديسمبر ٢٠٢٦): قاعدة فيها فواتير أقل من آخر قايمة اتكتبت = صفوف
@@ -502,13 +599,20 @@ export async function localDbBalances(userId: string): Promise<Map<string, numbe
     }
     if (recordedInvoices > 0) {
       const dbInvoices = (await client.request<number>({ kind: "countKept" })) ?? 0;
-      if (dbInvoices < recordedInvoices) return null;
+      if (dbInvoices < recordedInvoices) {
+        noteDbNull("invoices-short", { dbInvoices, recordedInvoices });
+        return null;
+      }
     }
     const overlay = await queueOverlay(client, userId);
-    if (overlay === null) return null;
+    if (overlay === null) {
+      noteDbNull("queue-unclear", {});
+      return null;
+    }
     for (const [key, delta] of overlay) map.set(key, (map.get(key) ?? 0) + delta);
     return map;
-  } catch {
+  } catch (e) {
+    noteDbNull("threw", { error: String((e as Error)?.message ?? e) });
     return null;
   }
 }
@@ -563,7 +667,10 @@ async function queueOverlay(
     for (const w of writes) {
       if (w?.op !== "party") continue;
       const opening = Number((w.args as { payload?: { opening_balance?: number } })?.payload?.opening_balance) || 0;
-      if (opening !== 0) return null;
+      if (opening !== 0) {
+        noteDbNull("queue-party-opening", { id: String((w as { id?: string }).id ?? "") });
+        return null;
+      }
     }
 
     const [{ readAll }, { invoiceEffect, voucherEffect }, { canonicalPartyMap, canonicalPartyKey, partySideOf }] =

@@ -1,3 +1,4 @@
+import { unitOf, unitSuffix } from "@/lib/units";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { PermissionGate } from "@/components/app/NotAllowed";
 import { Money } from "@/components/app/Money";
@@ -663,7 +664,7 @@ function InventoryBody() {
       // اسم المحل + التاريخ + الوقت: اللي بيستلم الرسالة على واتساب مش عارف هي عن أنهي محل ولا إمتى
       // (٢٣ ديسمبر ٢٠٢٦). والساعة بتوقيت القاهرة زي باقي البرنامج.
       `${t("تقرير المخزون")} — ${settings.store_name}\n${t("التاريخ")}: ${formatDate(new Date().toISOString())} · ${formatTime(new Date().toISOString())}\n------------------------\n` +
-        filtered.map((p) => `${p.name}: ${formatQty(Number(p.qty))} ${p.unit}`).join("\n") +
+        filtered.map((p) => `${p.name}: ${formatQty(Number(p.qty))}${unitSuffix(p)}`).join("\n") +
         `\n------------------------\n${t("عدد الأصناف")}: ${filtered.length}\n${t("قيمة المخزون")}: ${moneyWithCurrency(total, settings)}\n` +
         totalsLines(paperTotals).join("\n") +
         notesText(paperNotes),
@@ -1005,7 +1006,7 @@ export const StockRow = memo(function StockRow({
                   {/* **التكلفة على الكارت بنفس سعر الإجمالي فوقه** (٢٩ ديسمبر ٢٠٢٦): كان بيعرض
                       `cost_price` الخام، فالصنف اللي سعره من آخر فاتورة شراء يقول «التكلفة: ٠» والإجمالي
                       فوقه محسبه بسعر الفاتورة — رقمين لنفس الصنف على نفس الشاشة. */}
-                  {p.unit}  {t("• التكلفة:")} <Money value={purchaseCost} settings={settings} />  {t("• بيع:")}{" "}
+                  {unitOf(p)}  {t("• التكلفة:")} <Money value={purchaseCost} settings={settings} />  {t("• بيع:")}{" "}
                   <Money value={p.sale_price} settings={settings} />
                 </p>
               </div>
@@ -1058,7 +1059,7 @@ export const StockRow = memo(function StockRow({
                     />
                   </div>
                   {hasUnit2(p) && (
-                    <p className="text-xs text-muted-foreground">1 {p.unit2_name} = {formatQty(Number(p.unit2_factor))} {p.unit}</p>
+                    <p className="text-xs text-muted-foreground">1 {p.unit2_name} = {formatQty(Number(p.unit2_factor))} {unitOf(p)}</p>
                   )}
                   {count !== undefined && (() => {
                     /**

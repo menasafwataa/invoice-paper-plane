@@ -49,6 +49,7 @@ import {applyQueuedInvoiceWrites,
   usePendingWrites,
   usePartiesWithPending,
   usePendingPayments,
+  usePartyBalanceMapDeviceFirst,
 } from "@/lib/pending";
 import { t } from "@/lib/i18n";
 import { settleSave, saveFailureReason } from "@/lib/save-deadline";
@@ -58,7 +59,7 @@ import { writeOrQueueAll, writeOrQueue } from "@/lib/write-queue";
 import { PAY_METHODS } from "@/lib/pay-methods";
 import { settleWithin } from "@/lib/prefetch";
 import { useDenied } from "@/components/app/NotAllowed";
-import { balanceKey, deviceBalancesFor } from "@/lib/party-balances";
+import { balanceKey } from "@/lib/party-balances";
 
 /** How the money arrived. Stored as the Arabic word so the paper and the app say the same thing. */
 /** A cheque and a transfer carry a number; cash and a wallet do not. */
@@ -420,6 +421,20 @@ function StatementBody() {
     return map;
   }, [writes]);
   /**
+   * **رصيد الكشف من نفس خريطة القايمة والرئيسية** (٣٠ ديسمبر ٢٠٢٦، مينا: «٢٢١٠ في القايمة و٠ في الكشف»).
+   *
+   * الكشف كان بيحسب رقمه بنفسه من مصفوفتين بيبنيّهم من استعلام سيرفر (`ownInvoices.data`) وبعده
+   * `companyInvoices ?? devicePartyInvoices`. في الوضع المحلي الاستعلام بيرجع **فاضي** (مش
+   * `undefined`)، فـ`statementInvoicesFor([])` بيرجع `[]` ⇒ الرصيد **٠** بينما القايمة تقول ٢٢١٠.
+   *
+   * القاعدة اللي مينا حطها: كل رقم من مصدر واحد على الجهاز. الرقم بقى من `usePartyBalanceMapDeviceFirst`
+   * — نفس الـhook اللي الرئيسية والعملاء والحسابات والتحصيلات والتذكيرات بياخدوا منه.
+   * سطور الحركة والطباعة بتفضل من نفس المستندات زي ما هي؛ اللي اتغيّر **مصدر الرصيد بس**.
+   * ولو الخريطة لسه ما وصلتش (`null`) أو مفيش مفتاح للطرف، الرقم `null` ⇒ الشاشة تكتب «الرصيد غير
+   * متاح» — مش صفر. صفر رقم، و«مش عارف» مش رقم.
+   */
+  const balView = usePartyBalanceMapDeviceFirst();
+  /**
    * **كشف الحساب بيرسم صفحة، مش كل الحركات** (٢٠ ديسمبر ٢٠٢٦، مينا: فتح كشف المورد = شاشة بيضا
    * والبرنامج بيجمّد). مورد عنده ٢٠ ألف حركة كان معناه ٢٠ ألف صف في الـDOM في رندر واحد.
    * دلوقتي: أول ٥٠، وبعدهم «عرض المزيد» زي شاشة الفواتير.
@@ -480,10 +495,11 @@ function StatementBody() {
    * على **كل** مستندات الطرف — نفس دالة القايمة والتقرير الجديد، فالسطحين ما يختلفوش.
    */
   const closingBalance = useMemo(() => {
-    if (paymentsUnknown || !party) return null;
-    const map = deviceBalancesFor([party as never], invoices as never, payments as never);
-    return Number(map.get(balanceKey(isSupplier ? "supplier" : "customer", String(party.id))) ?? 0);
-  }, [party, invoices, payments, paymentsUnknown, isSupplier]);
+    if (!party) return null;
+    const key = balanceKey(isSupplier ? "supplier" : "customer", String(party.id));
+    const value = balView?.map.get(key);
+    return typeof value === "number" && Number.isFinite(value) ? value : null;
+  }, [party, balView, isSupplier]);
   const balance: number | null = closingBalance;
   void lastMovement;
   const period = from || to ? `${from ? t("من {d}", { d: formatDate(from) }) : ""} ${to ? t("إلى {d}", { d: formatDate(to) }) : ""}`.trim() : "";

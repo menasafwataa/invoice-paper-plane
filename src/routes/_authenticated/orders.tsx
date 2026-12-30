@@ -1,3 +1,4 @@
+import { unitOf, unitSuffix } from "@/lib/units";
 import { showsQueueWords } from "@/lib/local-only";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
@@ -890,7 +891,7 @@ function OrderEditor({
                 <>
                   <DialogTitle className="text-center text-base font-bold">{items[rowMenu].product_name}</DialogTitle>
                   <p className="text-center text-sm text-muted-foreground">
-                    {formatQty(Number(items[rowMenu].qty))} {items[rowMenu].unit} — <Money value={Number(items[rowMenu].total) || 0} settings={settings} />
+                    {formatQty(Number(items[rowMenu].qty))} {unitOf(items[rowMenu])} — <Money value={Number(items[rowMenu].total) || 0} settings={settings} />
                   </p>
                   {rowEdit && rowMenu !== null && items[rowMenu]?.product_id
                     ? (() => {
@@ -908,7 +909,7 @@ function OrderEditor({
                                 className="flex-1"
                                 onClick={() => switchLineUnit(rowMenu!, second)}
                               >
-                                {second ? `${prod.unit2_name} (${formatQty(Number(prod.unit2_factor) || 0)})` : prod.unit}
+                                {second ? `${prod.unit2_name} (${formatQty(Number(prod.unit2_factor) || 0)})` : unitOf(prod)}
                               </Button>
                             ))}
                           </div>

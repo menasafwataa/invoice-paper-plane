@@ -12,6 +12,7 @@ import { toast } from "sonner";
 import { t } from "@/lib/i18n";
 import { lastAdAttempt } from "@/lib/ads";
 import { MemoryPanel } from "@/components/app/MemoryPanel";
+import { DiagnosticsPanel } from "@/components/app/DiagnosticsPanel";
 
 /**
  * «عن البرنامج»: الاسم والنسخة وحسابات المندوب على السوشيال.
@@ -115,6 +116,9 @@ function AboutPage() {
       <StoreUpdateRow />
       {/* القياس على تليفونه: الأرقام اللي بتحكم، لأن قياس الكروم مش صالح (٢٨ ديسمبر ٢٠٢٦). */}
       <MemoryPanel />
+      {/* **لوحة التشخيص** (٣٠ ديسمبر ٢٠٢٦): أسباب الأرصدة والنسخة التلقائية بالنص، وزرار نسخ.
+          بتظهر في البناء التشخيصي بس — مفيش أي حساب أو كتابة فيها. */}
+      <DiagnosticsPanel />
       <p className="lbl mb-1">{t("التحميل")}</p>
       <div className="mb-3 overflow-hidden rounded-xl border border-border bg-card">
         {DOWNLOAD_LINKS.map((l) => (

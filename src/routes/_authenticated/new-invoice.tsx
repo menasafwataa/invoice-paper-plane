@@ -1,3 +1,4 @@
+import { unitOf, unitSuffix } from "@/lib/units";
 import { pendingOpeningsNow } from "@/lib/pending-opening";
 import { createFileRoute, useBlocker, useNavigate } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -6070,7 +6071,7 @@ function NewInvoice() {
                         placeholder={t("مفيش")}
                       />
                     </span>
-                    <span className="whitespace-nowrap text-xs">({it.unit})</span>
+                    <span className="whitespace-nowrap text-xs">({unitOf(it)})</span>
                   </div>
                   {(() => {
                     // آخر سعر باع بيه للعميل ده فعلًا: مرجع بضغطة، مش بديل للسعر.
@@ -6180,7 +6181,7 @@ function NewInvoice() {
                         variant={Number(it.unit_factor) > 1 ? "chip" : "chipActive"}
                         onClick={() => { markChosen(idx); setUnit(idx, false); }}
                       >
-                        {prod.unit}
+                        {unitOf(prod)}
                       </Button>
                       <Button
                         type="button"
@@ -6709,7 +6710,7 @@ function NewInvoice() {
                 {items[rowMenu].product_name}
               </DialogTitle>
               <p className="text-center text-sm text-muted-foreground">
-                {formatQty(items[rowMenu].qty)} {items[rowMenu].unit} —{" "}
+                {formatQty(items[rowMenu].qty)} {unitOf(items[rowMenu])} —{" "}
                 <Money value={items[rowMenu].total} settings={settings} />
               </p>
               {rowEdit && (

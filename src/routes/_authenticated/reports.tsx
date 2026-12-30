@@ -1,3 +1,4 @@
+import { unitOf, unitSuffix } from "@/lib/units";
 import { useEffect } from "react";
 import { stagnantState } from "@/lib/stagnant-gate";
 import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
@@ -1047,7 +1048,7 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
             <li key={p.id} className="flex flex-wrap items-baseline justify-between gap-x-2 py-1.5">
               <span className="min-w-0 break-words">{p.name}</span>
               <span className="whitespace-normal text-end text-xs text-muted-foreground">
-                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — <bdi>{formatQty(qtyOf(p))} {p.unit}</bdi>{" "}
+                {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — <bdi>{formatQty(qtyOf(p))} {unitOf(p)}</bdi>{" "}
                 {/* ٢٢٦ (٢٣ ديسمبر ٢٠٢٦): القوس كان بيتقفل لوحده في سطر تاني والقيمة بتتقطع
                     «(3,000» / «ج.م )». المبلغ والقوسين وحدة واحدة ما تتكسرش. */}
                 <span className="whitespace-nowrap">(<Money value={qtyOf(p) * costOf(p)} settings={{ currency }} />)</span>
