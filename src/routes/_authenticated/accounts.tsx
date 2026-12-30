@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
 import { balancesTrusted, displayedBalance, type PartyBalances } from "@/lib/accounting";
 import { round2, currencyOf } from "@/lib/format";
-import { accountsSummaryPagesHtml, accountsSummaryText, notesText, sharePdf } from "@/lib/share";
+import { accountsSummaryHtml, accountsSummaryPagesHtml, accountsSummaryText, notesText, sharePdf } from "@/lib/share";
 import { printDocPages } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { useNotLoaded } from "@/lib/offline-status";
