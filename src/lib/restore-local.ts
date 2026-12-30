@@ -45,8 +45,16 @@ import { raiseNumberFloor } from "./invoice-numbers";
 export interface LocalRestoreResult {
   /** اللي اتكتب فعلاً، بعدد صفوفه. */
   written: Array<{ table: string; rows: number }>;
-  /** جداول ليه مرايا على الجهاز والملف مش شايلها: النسخة ناقصة. */
+  /**
+   * **اللي ضاع فعلًا** (٣٠ ديسمبر ٢٠٢٦، قرار مينا): جداول كان **في الملف** صفوف ليها وما نزلتش على
+   * الجهاز. ده وحده اللي يمنع «كامل».
+   */
   missing: string[];
+  /**
+   * **جداول الملف مش شايلها خالص** (٣٠ ديسمبر ٢٠٢٦): مش خسارة — الملف نفسه ناقص، ولازم تتقال بالاسم
+   * عشان مينا يعرف إن نسخته ناقصة قبل ما يبني عليها. ما بتمنعش «كامل».
+   */
+  absentFromFile: string[];
   /** جداول في الملف مالهاش مكان على الجهاز (زي `companies`) — بتتخطى بالاسم. */
   skipped: string[];
   totalRows: number;
@@ -159,6 +167,7 @@ export async function restoreToDevice(
   /** فواتير اتكتبت في مرآة البنود من الملف (٢٨ ديسمبر ٢٠٢٦). */
   let mirrorRowsWritten = 0;
   const missing: string[] = [];
+  const absentFromFile: string[] = [];
   const skipped: string[] = [];
 
   const rowsOf = (table: string): unknown[] | null => {
@@ -283,7 +292,7 @@ export async function restoreToDevice(
   for (const [table, key] of Object.entries(DEVICE_COPIES)) {
     const rows = rowsOf(table);
     if (!rows) {
-      if ((await onDeviceRows(key)) > 0) missing.push(table);
+      absentFromFile.push(table);
       if (target.has(table)) settled(table);
       continue;
     }
@@ -348,7 +357,7 @@ export async function restoreToDevice(
   let documentsDropped = 0;
   const items = rowsOf("invoice_items");
   if (!items) {
-    if ((await onDeviceRows("invoice_items")) > 0) missing.push("invoice_items");
+    absentFromFile.push("invoice_items");
     if (target.has("invoice_items")) settled("invoice_items");
   } else if (target.has("invoice_items")) {
     /**
@@ -436,8 +445,8 @@ export async function restoreToDevice(
   // الإعدادات: صف واحد في التطبيق، والملف بيشيلها كقايمة.
   const settings = rowsOf("app_settings");
   if (!settings || settings.length === 0) {
-    // الإعدادات: لو الجهاز عليه إعدادات والملف مش شايلها، دي خسارة حقيقية؛ ولو الاتنين فاضيين، لأ.
-    if ((await onDeviceRows("settings")) > 0) missing.push("app_settings");
+    // الإعدادات مش في الملف: النسخة ناقصة، بس مفيش حاجة ضاعت من الملف.
+    absentFromFile.push("app_settings");
     if (target.has("app_settings")) settled("app_settings");
   } else if (target.has("app_settings")) {
     const ok = await writeOne("app_settings", () => writeOfflineEntry(userId, "settings", { data: settings[0], savedAt: now }));
@@ -877,7 +886,13 @@ export async function restoreToDevice(
     if (CLEANED.has(table)) cleaned[table] = short;
     else notLanded.push({ table, rows: short });
   }
-  const landedOk = missing.length === 0 && failed.length === 0 && notLanded.length === 0;
+  /**
+   * **«ناقص» يعني ضاع، مش يعني «مش في الملف»** (٣٠ ديسمبر ٢٠٢٦، قرار مينا): الملف اللي شايل صفوف
+   * وجزء منها ما نزلش على الجهاز = خسارة، ودي وحدها اللي بتمنع «كامل». الجدول اللي الملف مش شايله
+   * أصلًا بيتقال في `absentFromFile` وبس — الملف ناقص، بس مفيش حاجة من الملف ضاعت.
+   */
+  for (const gap of notLanded) if (!missing.includes(gap.table)) missing.push(gap.table);
+  const landedOk = missing.length === 0 && failed.length === 0;
   /**
    * **سجل نتيجة بيفضل بعد الخلاص** (٢٨ ديسمبر ٢٠٢٦): التوست بيمشي، و`restore-progress-v1` بيتشال لما
    * يخلص — فالبوابة ما كانتش تقدر تأكد إن الاسترجاع كمّل. السجل ده بيقول إيه اللي نزل وكام، ويفضل.
@@ -894,6 +909,7 @@ export async function restoreToDevice(
       notLanded,
       failed,
       missing,
+      absentFromFile,
       diffs,
     };
     writeRestoreResult(userId, result);
@@ -916,6 +932,7 @@ export async function restoreToDevice(
   return {
     written,
     missing,
+    absentFromFile,
     skipped,
     totalRows: written.reduce((sum, w) => sum + w.rows, 0),
     complete: landedOk,

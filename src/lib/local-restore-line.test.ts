@@ -12,6 +12,7 @@ import type { LocalRestoreResult } from "./restore-local";
 const result = (over: Partial<LocalRestoreResult>): LocalRestoreResult => ({
   written: [],
   missing: [],
+  absentFromFile: [],
   skipped: [],
   totalRows: 0,
   complete: true,

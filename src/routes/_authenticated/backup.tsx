@@ -951,7 +951,8 @@ function BackupPageBody() {
         toast.warning(
           t("رجعت {n} سجل، والملف مش شايل: {list}", {
             n: String(r.totalRows),
-            list: r.missing.map((m) => backupTableLabel(m)).join("، "),
+            // «الملف مش شايل» = جداول ناقصة من الملف نفسه، مش خسارة بعد الاسترجاع.
+            list: (r.absentFromFile ?? r.missing).map((m) => backupTableLabel(m)).join("، "),
           }),
           { duration: 14_000 },
         );

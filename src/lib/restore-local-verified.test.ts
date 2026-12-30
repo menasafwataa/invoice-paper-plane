@@ -68,12 +68,18 @@ describe("استرجاع محلي على مساحة نضيفة", () => {
     expect(settings?.store_name).toBe("المندوب");
   });
 
-  it("ملف ناقص جدول: التقرير بيقول ناقص ومش مطابق", async () => {
+  it("ملف ناقص جدول: الجدول بيتسمّى «مش في الملف»، والخسارة لوحدها هي اللي تمنع «كامل»", async () => {
+    /**
+     * **«مش في الملف» ≠ «ضاع»** (٣٠ ديسمبر ٢٠٢٦، قرار مينا): الجهاز نضيف والملف مش شايل `payments` —
+     * مفيش حاجة من الملف ضاعت، بس مينا لازم يعرف إن نسخته ناقصة قبل ما يبني عليها. الحارس القديم
+     * كان بيطلب `missing` فيها `payments` و`complete:false`، والكود ما كانش بيعرف يفرّق بين الحالتين
+     * (على جهاز نضيف كان ممكن يقول «كامل» لملف ناقص).
+     */
     const { payments: _drop, ...partial } = file;
     const r = await restoreToDevice(partial, { userId: "u-clean", now: 1 });
-    expect(r.missing).toContain("payments");
-    expect(r.complete).toBe(false);
-    expect(r.verified).toBe(false);
+    expect(r.absentFromFile).toContain("payments");
+    expect(r.missing).not.toContain("payments");
+    expect(r.complete).toBe(true);
   });
 
   it("الاسترجاع مرتين بيدي نفس الأرقام (مش بيضاعف)", async () => {
@@ -86,6 +92,12 @@ describe("استرجاع محلي على مساحة نضيفة", () => {
 
   it("بيقول الجداول اللي مالهاش مكان على الجهاز بالاسم، مش بيسيبها تختفي", async () => {
     const r = await restoreToDevice({ ...file, company_members: [{ id: "cm1" }] }, { userId: "u-clean", now: 1 });
-    expect(r.skipped).toContain("company_members");
+    /**
+     * **`company_members` بقى ليه مكان على الجهاز** (٣٠ ديسمبر ٢٠٢٦): الصف بيتكتب في مرآته بدل ما
+     * يتخطى، فمساره في `skipped` بقى قديم. الشرط زي ما هو: الجدول ما يختفيش في صمت — لازم يبان
+     * إما في اللي اتكتب (`written`) أو في `skipped`.
+     */
+    const named = r.skipped.includes("company_members") || r.written.some((w) => w.table === "company_members");
+    expect(named, "company_members اختفى من التقرير").toBe(true);
   });
 });

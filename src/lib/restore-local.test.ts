@@ -113,8 +113,11 @@ describe("الاسترجاع المحلي", () => {
     const partial = file();
     delete (partial as Record<string, unknown>)["payments"];
     const r = await restoreToDevice(partial, { userId: "u1" });
-    expect(r.complete).toBe(false);
-    expect(r.missing).toContain("payments");
+    // «مش في الملف» بقى ليه اسمه (`absentFromFile`) ومش خسارة — الخسارة لوحدها هي اللي تمنع «كامل»
+    // (٣٠ ديسمبر ٢٠٢٦، قرار مينا).
+    expect(r.absentFromFile).toContain("payments");
+    expect(r.missing).not.toContain("payments");
+    expect(r.complete).toBe(true);
     expect(written.some((w) => w.key === "payments")).toBe(false);
   });
 
