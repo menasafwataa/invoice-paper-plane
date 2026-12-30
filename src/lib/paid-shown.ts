@@ -1,32 +1,70 @@
 import { round2 } from "./format";
 
 /**
- * **«المدفوع» اللي بيتعرض جنب «الباقي من الفاتورة» لازم يطلع من نفس اللحظة** (٣٠ ديسمبر ٢٠٢٦).
+ * **بلوك حساب الفاتورة لازم يقفل حسابيًا، وكل رقم فيه = رقم كشف الحساب** (٣٠ ديسمبر ٢٠٢٦).
  *
- * الورقة كانت بتطبع «المدفوع» من البلوك المخزّن على الفاتورة و«الباقي من الفاتورة» محسوب دلوقتي،
- * والشاشة كانت بتعمل العكس — فالمستند الواحد بيطبع رقمين مش متوافقين، ومجموعهم مش الإجمالي.
+ * اللي كان بيحصل على الورق (ق-06307 وCR-10722):
+ *  - «الإجمالي» = الحساب السابق + إجمالي الفاتورة، و«الباقي من الفاتورة» كان محسوب بتوزيع السندات
+ *    غير المربوطة (صفر)، فالسطور ما كانتش تقفل: ٣٬٣٤٠ − ٢٬٠٣٠ ≠ ٠.
+ *  - «رصيد الحساب بعد الفاتورة» كان بيجمع **كل السندات اللي بعد الفاتورة** من غير فواتيرها — ففاتورة
+ *    فبراير ٢٠٢٦ طلعت «٣٩٬٨١٠ علينا» وحساب العميل الحقيقي ٤٬٢٧٢ لنا.
  *
- * القاعدة هنا (نسخة «الاتنين حيّين»): المدفوع = الإجمالي − الباقي اللي بيتعرض + الزيادة المدفوعة.
- * كده `الإجمالي = المدفوع + الباقي` بيتحقق على أي ورقة وأي شاشة، والرقمين يطابقوا بعض للأبد.
- * لما مفيش باقي محسوب (حساب الطرف مش على الجهاز) بنرجع للمخزّن، وبعده للمدفوع اللي معانا.
+ * القاعدة (قرار مينا: الورق = كشف الحساب، والباقي = الإجمالي − المدفوع):
+ *  - `effect` (أثر المستند على حساب الطرف) هو الرقم المرجعي: مدفوع الفاتورة = إجماليها − أثرها،
+ *    والباقي منها = أثرها (مش أقل من صفر، والزيادة بتتقال لوحدها).
+ *  - رصيد الحساب بعد المستند = الحساب السابق + أثره — يعني الرقم اللي الكشف بيقف عليه عند المستند ده،
+ *    مش رصيد النهاردة.
  */
+
+/** المدفوع على المستند: الإجمالي − أثره (أثره = اللي لسه على العميل من المستند ده). */
 export function paidShownFor(o: {
   isReturn: boolean;
   total: number;
-  /** «الباقي من الفاتورة» اللي هيتعرض/هيتطبع — نفس الرقم، مش رقم تاني. */
-  remaining: number | null | undefined;
-  overpaid?: number | null;
-  /** المدفوع المخزّن في بلوك الفاتورة (لو موجود). */
+  /** أثر المستند على حساب الطرف (`InvoiceBalance.effect`). `null` لما الحساب الحيّ مش متاح. */
+  effect: number | null | undefined;
+  /** مدفوع البلوك المخزّن (لو الفاتورة عليها بلوك والحيّ مش متاح). */
   storedPaid?: number | null;
-  /** paid_amount + السندات المربوطة — آخر حل. */
+  /** آخر حل: `paid_amount` من الصف. */
   fallbackPaid: number;
 }): number {
   if (o.isReturn) return 0;
-  const total = Number(o.total) || 0;
-  if (o.remaining !== null && o.remaining !== undefined && Number.isFinite(Number(o.remaining))) {
-    return Math.max(round2(total - (Number(o.remaining) || 0) + (Number(o.overpaid) || 0)), 0);
+  if (o.effect !== null && o.effect !== undefined && Number.isFinite(Number(o.effect))) {
+    return Math.max(round2((Number(o.total) || 0) - Number(o.effect)), 0);
   }
   const stored = Number(o.storedPaid);
   if (o.storedPaid !== null && o.storedPaid !== undefined && Number.isFinite(stored)) return round2(stored);
   return round2(Number(o.fallbackPaid) || 0);
+}
+
+/** الباقي من المستند = أثره (مش أقل من صفر). */
+export function remainingShownFor(o: {
+  isReturn: boolean;
+  effect: number | null | undefined;
+  storedRemaining?: number | null;
+  /** لو مفيش أثر: الإجمالي − المدفوع. */
+  total: number;
+  paid: number;
+}): number {
+  if (o.isReturn) return 0;
+  if (o.effect !== null && o.effect !== undefined && Number.isFinite(Number(o.effect))) {
+    return Math.max(round2(Number(o.effect)), 0);
+  }
+  const stored = Number(o.storedRemaining);
+  if (o.storedRemaining !== null && o.storedRemaining !== undefined && Number.isFinite(stored)) return round2(stored);
+  return Math.max(round2((Number(o.total) || 0) - (Number(o.paid) || 0)), 0);
+}
+
+/** رصيد الحساب بعد المستند = الحساب السابق + أثره. */
+export function balanceAfterFor(o: {
+  previous: number | null | undefined;
+  effect: number | null | undefined;
+  /** شبكة أمان: رقم البلوك المخزّن لما الأثر مش متاح. */
+  storedCurrent?: number | null;
+}): number | null {
+  if (o.previous !== null && o.previous !== undefined && o.effect !== null && o.effect !== undefined) {
+    return round2((Number(o.previous) || 0) + (Number(o.effect) || 0));
+  }
+  const stored = Number(o.storedCurrent);
+  if (o.storedCurrent !== null && o.storedCurrent !== undefined && Number.isFinite(stored)) return round2(stored);
+  return null;
 }

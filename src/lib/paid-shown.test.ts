@@ -1,84 +1,98 @@
 import { describe, expect, it } from "vitest";
 import { accountLines } from "./share";
-import { paidShownFor } from "./paid-shown";
+import { balanceAfterFor, paidShownFor, remainingShownFor } from "./paid-shown";
 import type { Invoice } from "./types";
 
 /**
- * **الورقة والشاشة ما يطبعوش رقمين مش متوافقين** (٣٠ ديسمبر ٢٠٢٦).
+ * **بلوك حساب الفاتورة لازم يقفل، وكل رقم فيه = كشف الحساب** (٣٠ ديسمبر ٢٠٢٦، البوابة على ٤٦٦).
  *
- * «المدفوع» و«الباقي من الفاتورة» كانوا بيتقروا من مصدرين مختلفين: واحد مخزّن على الفاتورة والتاني
- * محسوب دلوقتي. الحارس بيمسك القاعدة (الإجمالي = المدفوع + الباقي) وبيمسك الورق نفسه.
+ * الحالتين اللي قاسهم الأب من الورق المطبوع:
+ *  - ق-06307 (شنودة لويز، ١٨/٠٢): سابق ١٬٣١٠ · فاتورة ٢٬٠٣٠ · إجمالي ٣٬٣٤٠ · مدفوع ١٬٥٠٠ · باقي ٥٣٠
+ *    · رصيد بعد الفاتورة ١٬٨٤٠. (كان بيطبع مدفوع ٢٬٠٣٠ وباقي ٠ ورصيد ٣٩٬٨١٠ علينا.)
+ *  - CR-10722 (وحيد اولاد نصير، ١٦/١٢): سابق ٦٥٠ · فاتورة ٢٬٨٧٠ · إجمالي ٣٬٥٢٠ · مدفوع ١٬٥٢٠
+ *    · باقي ١٬٣٥٠ · رصيد بعد الفاتورة ٢٬٠٠٠ — وده رقم الكشف.
  */
-describe("paidShownFor: المدفوع من نفس لحظة الباقي", () => {
-  const base = { isReturn: false, total: 1000, overpaid: 0, storedPaid: 0, fallbackPaid: 0 };
-
-  it("باقي ٤٠٠ على إجمالي ١٠٠٠ ⇒ مدفوع ٦٠٠ (حتى لو المخزّن صفر)", () => {
-    expect(paidShownFor({ ...base, remaining: 400 })).toBe(600);
+describe("paidShownFor: المدفوع = الإجمالي − أثر المستند", () => {
+  it("ق-06307: أثر ٥٣٠ على إجمالي ٢٬٠٣٠ ⇒ مدفوع ١٬٥٠٠", () => {
+    expect(paidShownFor({ isReturn: false, total: 2030, effect: 530, fallbackPaid: 0 })).toBe(1500);
   });
 
-  it("L-PU-16711: إجمالي ٥٬٩٤٠ وباقي ٥٬٧٨١٫٥٠ ⇒ مدفوع ١٥٨٫٥٠", () => {
-    expect(paidShownFor({ isReturn: false, total: 5940, remaining: 5781.5, storedPaid: 0, fallbackPaid: 0 })).toBe(158.5);
+  it("CR-10722: أثر ١٬٣٥٠ على إجمالي ٢٬٨٧٠ ⇒ مدفوع ١٬٥٢٠", () => {
+    expect(paidShownFor({ isReturn: false, total: 2870, effect: 1350, fallbackPaid: 0 })).toBe(1520);
   });
 
-  it("الإجمالي = المدفوع + الباقي دايمًا", () => {
-    for (const remaining of [0, 0.01, 137.33, 999.99, 1000]) {
-      const paid = paidShownFor({ ...base, remaining });
-      expect(paid + remaining).toBeCloseTo(1000, 2);
-    }
+  it("دفع أكتر من الإجمالي: أثر سالب ⇒ المدفوع أكبر من الإجمالي", () => {
+    expect(paidShownFor({ isReturn: false, total: 1000, effect: -200, fallbackPaid: 0 })).toBe(1200);
   });
 
-  it("دفع أكتر من الإجمالي: الزيادة بترجع في المدفوع", () => {
-    expect(paidShownFor({ ...base, remaining: 0, overpaid: 100 })).toBe(1100);
-  });
-
-  it("مفيش باقي محسوب: بيرجع للمخزّن", () => {
-    expect(paidShownFor({ ...base, remaining: null, storedPaid: 250 })).toBe(250);
-  });
-
-  it("مفيش باقي ولا مخزّن: بيرجع للمدفوع اللي معانا", () => {
-    expect(paidShownFor({ ...base, remaining: undefined, storedPaid: null, fallbackPaid: 90 })).toBe(90);
+  it("مفيش أثر: بيرجع للمخزّن، وبعده للمدفوع من الصف", () => {
+    expect(paidShownFor({ isReturn: false, total: 1000, effect: null, storedPaid: 250, fallbackPaid: 0 })).toBe(250);
+    expect(paidShownFor({ isReturn: false, total: 1000, effect: null, storedPaid: null, fallbackPaid: 90 })).toBe(90);
   });
 
   it("المرتجع مالهوش مدفوع", () => {
-    expect(paidShownFor({ ...base, isReturn: true, remaining: 200 })).toBe(0);
+    expect(paidShownFor({ isReturn: true, total: 200, effect: -200, fallbackPaid: 50 })).toBe(0);
   });
 });
 
-describe("الورق: المدفوع والباقي من نفس اللحظة", () => {
+describe("remainingShownFor / balanceAfterFor", () => {
+  it("الباقي = الأثر، والرصيد بعد المستند = السابق + الأثر", () => {
+    expect(remainingShownFor({ isReturn: false, effect: 530, total: 2030, paid: 1500 })).toBe(530);
+    expect(balanceAfterFor({ previous: 1310, effect: 530 })).toBe(1840);
+  });
+
+  it("CR-10722: ٦٥٠ + ١٬٣٥٠ = ٢٬٠٠٠ (رقم الكشف)", () => {
+    expect(balanceAfterFor({ previous: 650, effect: 1350 })).toBe(2000);
+  });
+
+  it("الزيادة المدفوعة مابتخليش الباقي سالب", () => {
+    expect(remainingShownFor({ isReturn: false, effect: -200, total: 1000, paid: 1200 })).toBe(0);
+  });
+
+  it("مفيش أثر ولا مخزّن: الباقي = الإجمالي − المدفوع", () => {
+    expect(remainingShownFor({ isReturn: false, effect: null, storedRemaining: null, total: 1000, paid: 400 })).toBe(600);
+  });
+});
+
+describe("الورق: البلوك بيقفل حسابيًا", () => {
   const money = (n: number | string | null | undefined) => String(Number(n) || 0);
   const side = () => "";
   const inv = (over: Partial<Invoice> = {}) =>
     ({
       id: "inv-1",
-      number: "L-PU-16711",
-      invoice_type: "purchase",
-      party_id: "s1",
-      party_name: "مورد",
-      subtotal: 5940,
+      number: "ق-06307",
+      invoice_type: "credit_sale",
+      party_id: "c1",
+      party_name: "شنودة لويز",
+      subtotal: 2030,
       discount: 0,
-      total: 5940,
-      paid_amount: 0,
+      total: 2030,
+      paid_amount: 1500,
       notes: null,
-      created_at: "2026-12-20T10:00:00+00:00",
+      created_at: "2026-02-17T22:00:00+00:00",
       ...over,
     }) as unknown as Invoice;
 
-  it("بلوك مخزّن مدفوعه صفر + باقي حيّ ٥٬٧٨١٫٥٠ ⇒ الورق يطبع مدفوع ١٥٨٫٥٠", () => {
-    const block = {
-      previous: 0,
-      effect: 5940,
-      total: 5940,
-      grand: 5940,
-      paid: 0,
-      remaining: 5940,
-      current: 5940,
-      saved_at: "2026-12-20T10:00:00.000Z",
-    };
-    const live = { previous: 0, effect: 5781.5, remaining: 5781.5, current: 5781.5 } as never;
-    const lines = accountLines(inv({ balance_block: block } as never), live, money, side);
-    const paid = lines.find((l) => l.label.includes("المدفوع"))!;
-    const remaining = lines.find((l) => l.label.includes("الباقي من الفاتورة"))!;
-    expect(paid.value).toBe("158.5");
-    expect(remaining.value).toBe("5781.5");
+  it("ق-06307: ٣٬٣٤٠ − ١٬٥٠٠ = ١٬٨٤٠ = رصيد الحساب بعد الفاتورة", () => {
+    const bal = { previous: 1310, effect: 530, remaining: 0, current: -39810 } as never;
+    const lines = accountLines(inv(), bal, money, side);
+    const get = (label: string) => Number(lines.find((l) => l.label.includes(label))!.value);
+    expect(get("الحساب السابق")).toBe(1310);
+    expect(get("إجمالي الفاتورة")).toBe(2030);
+    expect(get("الإجمالي")).toBe(3340);
+    expect(get("المدفوع")).toBe(1500);
+    expect(get("الباقي من الفاتورة")).toBe(530);
+    expect(get("رصيد الحساب بعد الفاتورة")).toBe(1840);
+    expect(get("الإجمالي") - get("المدفوع")).toBe(get("رصيد الحساب بعد الفاتورة"));
+  });
+
+  it("CR-10722: ٣٬٥٢٠ − ١٬٥٢٠ = ٢٬٠٠٠ = الكشف", () => {
+    const bal = { previous: 650, effect: 1350, remaining: 1350, current: 2000 } as never;
+    const lines = accountLines(inv({ total: 2870, subtotal: 2870, paid_amount: 1520 }), bal, money, side);
+    const get = (label: string) => Number(lines.find((l) => l.label.includes(label))!.value);
+    expect(get("المدفوع")).toBe(1520);
+    expect(get("الباقي من الفاتورة")).toBe(1350);
+    expect(get("رصيد الحساب بعد الفاتورة")).toBe(2000);
+    expect(get("الإجمالي") - get("المدفوع")).toBe(get("رصيد الحساب بعد الفاتورة"));
   });
 });

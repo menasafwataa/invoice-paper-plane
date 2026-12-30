@@ -379,10 +379,17 @@ export function cashWithoutPartyRefusal(input: {
  *
  * الحارس هنا بيقرا **مستندات الجهاز نفسها** (`ref_invoice_id`)، مش قايمة منفصلة.
  */
+export function returnsOfInvoiceRows<
+  T extends { id?: string | null; ref_invoice_id?: string | null; invoice_type?: string | null },
+>(invoices: readonly T[], invoiceId: string | null | undefined): T[] {
+  if (!invoiceId) return [];
+  return invoices.filter((i) => i && i.ref_invoice_id === invoiceId && i.id !== invoiceId);
+}
+
 export function returnsOfInvoice(
   invoices: readonly { id?: string | null; ref_invoice_id?: string | null; invoice_type?: string | null }[],
   invoiceId: string | null | undefined,
 ): number {
-  if (!invoiceId) return 0;
-  return invoices.filter((i) => i && i.ref_invoice_id === invoiceId && i.id !== invoiceId).length;
+  // العدد والسطور من نفس الدالة، عشان ما يختلفوش يوم (قاعدة «مصدر واحد للرقم»).
+  return returnsOfInvoiceRows(invoices, invoiceId).length;
 }

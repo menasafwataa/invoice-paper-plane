@@ -57,12 +57,13 @@ describe("accountLines: الأرقام المحفوظة على الفاتورة"
     expect(values(invoice({ balance_block: block }), live)).toEqual(["780.02", "1000", "1780.02", "0", "1000", "1780.02"]);
   });
 
-  it("المدفوع والباقي من نفس اللحظة: مجموعهما = إجمالي الفاتورة", () => {
-    const live = { previous: 300, effect: 400, remaining: 600, current: 900 };
+  it("المدفوع والباقي من نفس اللحظة: مجموعهما = إجمالي الفاتورة، والرصيد = السابق + الأثر", () => {
+    const live = { previous: 300, effect: 400, remaining: 600, current: 700 };
     const out = values(invoice({ total: 1000, balance_block: block }), live);
-    expect(Number(out[3])).toBe(400);
-    expect(Number(out[4])).toBe(600);
+    expect(Number(out[3])).toBe(600); // المدفوع = ١٠٠٠ − ٤٠٠
+    expect(Number(out[4])).toBe(400); // الباقي = الأثر
     expect(Number(out[3]) + Number(out[4])).toBe(1000);
+    expect(Number(out[5])).toBe(700); // ٣٠٠ + ٤٠٠
   });
 
   it("فاتورة قديمة بلا بلوك: نفس الحساب الحقيقي زي الأول", () => {

@@ -59,6 +59,7 @@ import { BranchBadge } from "@/components/app/BranchScope";
 import { knownBranches } from "@/lib/scope";
 import { invoiceExtras, invoiceTypeLabel, isPurchaseSide, type AppSettings, type Invoice, type InvoiceItem, type Party, type Payment, type Product } from "@/lib/types";
 import { isLocalOnly } from "@/lib/local-only";
+import { returnsOfInvoiceRows } from "@/lib/invoice-edit-save";
 import { readLocalRowsExact, useLocalRows, useLocalRowsExact } from "@/lib/local-rows";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { RouteError } from "@/components/app/RouteError";
@@ -345,7 +346,15 @@ function InvoiceDetail() {
   // في الشاشة بس — ومش بيروح على الورق. (مين، ١٧ ديسمبر ٢٠٢٦)
   const productsMissing = useNotLoaded("products");
   const { data: settings = null } = useQuery(settingsQuery());
-  const { data: returns = [] } = useQuery({ ...invoiceReturnsQuery(id), enabled: !isLocal && !device });
+  /**
+   * **المرتجعات من الجهاز في الوضع المحلي** (٣٠ ديسمبر ٢٠٢٦، مقاس على ١٫٩٫٤٦٦): الاستعلام كان
+   * `enabled: !isLocal && !device`، ومينا محلي بالكامل ⇒ `returns` تفضل `[]` للأبد، و`hasReturns`
+   * تبقى غلط، والزرار «تعديل» يظهر على فاتورة عليها مرتجع. وأسوأ من كده: حذف الفاتورة كان بيسيب
+   * مرتجعاتها ورا (السطر اللي بيمسحها مش بيتنفّذ أصلًا)، وسطر «المرتجع الزيادة» بيتحسب على صفر.
+   * الحل: القراءة من مستندات الجهاز نفسها اللي الشاشة محمّلة بيها (`ref_invoice_id`)، والاستعلام
+   * بيفضل للسيرفر في وضع المزامنة.
+   */
+  const { data: serverReturns = [] } = useQuery({ ...invoiceReturnsQuery(id), enabled: !isLocal && !device });
   // Only this party's invoices: the balance line filters by party anyway, and this is a fraction
   // of the history. It stays empty for a cash invoice with no party.
   const partyInvoicesRead = useQuery({
@@ -399,6 +408,17 @@ function InvoiceDetail() {
    * نفس المصدر اللي `balancesOfParties()` بتقرا منه، مش من فهرس ممكن يكون ناقص.
    */
   const deviceAllInvoices = useLocalRows<Invoice>("invoices", device);
+  /**
+   * **المرتجعات من مستندات الجهاز** (٣٠ ديسمبر ٢٠٢٦، مقاس على ١٫٩٫٤٦٦): الحارس كان بيقرا من استعلام
+   * سيرفر مقفول في الوضع المحلي (`enabled: !isLocal && !device`)، ومينا محلي بالكامل ⇒ `returns` فاضية
+   * للأبد و«تعديل» بيظهر على فاتورة عليها مرتجع. نفس المصدر اللي الشاشة بتحسب منه أرصدة الطرف
+   * (`deviceAllInvoices`)، ودالة واحدة (`returnsOfInvoiceRows`) للعدد والسطور.
+   */
+  const deviceReturns = useMemo(
+    () => (device ? returnsOfInvoiceRows(deviceAllInvoices.data ?? [], id) : []),
+    [device, deviceAllInvoices.data, id],
+  );
+  const returns = device ? deviceReturns : serverReturns;
   const devicePartyInvoices = partyIdForIndex
     ? (device
         ? (deviceAllInvoices.data ?? []).filter((r) => String(r?.party_id ?? "") === String(partyIdForIndex))
@@ -804,10 +824,8 @@ function InvoiceDetail() {
   const paidForBlock = paidShownFor({
     isReturn: invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return",
     total: Number(invoice.total) || 0,
-    remaining: bal ? Number(bal.remaining) : null,
-    overpaid: bal ? Number(bal.overpaid) || 0 : 0,
-    // البلوك المخزّن مفيهوش «مدفوع» منفصل: المدفوع = الإجمالي − الباقي المخزّن + الزيادة.
-    storedPaid: storedBal ? (Number(invoice.total) || 0) - (Number(storedBal.remaining) || 0) + (Number(storedBal.overpaid) || 0) : null,
+    effect: bal ? Number(bal.effect) : null,
+    storedPaid: storedBal ? storedBal.paid : null,
     fallbackPaid: paidTotal,
   });
 
@@ -1314,7 +1332,9 @@ function InvoiceDetail() {
           <span className="text-xl font-bold text-primary"><Money value={invoice.total} settings={settings} /></span>
         </div>
         {/* المرتجع مش بياخد دفع، فسطر «المدفوع» عليه بيلخبط: الرقم اللي يهم هو اللي رجع. */}
-        {!refund && <Line label={t("المدفوع")} value={<Money value={paidTotal} settings={settings} />} valueClass={moneyTone(paidTotal, "text-success")} />}
+        {/* **رقم واحد للمدفوع على الشاشة** (٣٠ ديسمبر ٢٠٢٦): كان فوق `paid_amount` وجوه البلوك رقم تاني،
+            فالمستخدم يشوف «مدفوع ١٬٥٠٠» و«مدفوع ٢٬٠٣٠» في نفس الصفحة. */}
+        {!refund && <Line label={t("المدفوع")} value={<Money value={paidForBlock} settings={settings} />} valueClass={moneyTone(paidForBlock, "text-success")} />}
         {/* **السند اللي سدّد الفاتورة ليه سطر** (٢٤ ديسمبر ٢٠٢٦، ٣٣٧): الطباعة والمشاركة كانت
             بتطلع «مدفوع ١٠» على فاتورة مسددة بالكامل، والمندوب يطالب بفلوس مدفوعة. */}
         {!refund && Math.abs(linkedToInvoice) > 0.004 && (

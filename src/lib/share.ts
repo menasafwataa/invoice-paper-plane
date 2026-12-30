@@ -5,7 +5,7 @@ import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, moneyWithCurrency, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { storedBlockOf } from "./invoice-balance-block";
-import { paidShownFor } from "./paid-shown";
+import { balanceAfterFor, paidShownFor, remainingShownFor } from "./paid-shown";
 import { getDir, getLang, t } from "./i18n";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
@@ -460,13 +460,19 @@ export function accountLines(
   // **المدفوع والباقي من نفس اللحظة** (٣٠ ديسمبر ٢٠٢٦): الباقي اللي تحت هو اللي بيتطبع، فالمدفوع
   // بيتحسب منه — الإجمالي − الباقي + الزيادة. قبل كده كان بياخد `stored.paid` (لحظة الحفظ) جنب باقي
   // محسوب دلوقتي، فورقة فاتورة اتحصّل جزء منها بعد الحفظ تطبع «مدفوع ٠» و«باقي ٤٬٠٠٠».
+  // **الأثر هو المرجع** (٣٠ ديسمبر ٢٠٢٦): المدفوع = الإجمالي − الأثر، والباقي = الأثر، والرصيد بعد
+  // المستند = السابق + الأثر. كده البلوك بيقفل، وكل رقم فيه = رقم كشف الحساب.
+  const effectShown: number | null = bal
+    ? round2(Number(bal.effect) || 0)
+    : stored
+      ? round2(Number(stored.effect) || 0)
+      : null;
   const paidShown: number | null = isReturn
     ? 0
     : paidShownFor({
         isReturn,
         total: Number(invoice.total) || 0,
-        remaining: bal ? round2(bal.remaining) : null,
-        overpaid: bal ? Number(bal.overpaid) || 0 : 0,
+        effect: effectShown,
         storedPaid: stored ? stored.paid : null,
         fallbackPaid: round2(Number(invoice.paid_amount) || 0),
       });
@@ -496,16 +502,20 @@ export function accountLines(
      * `grand − paid` كان بيطبع الحساب السابق + الفاتورة − المدفوع (١٬٥٠٠ بدل ١٬٠٠٠ على عميل عليه
      * سابق ٥٠٠). الترتيب: الحيّ ← المخزّن ← إجمالي الفاتورة − المدفوع.
      */
-    const remainingShown = isReturn
-      ? 0
-      : bal
-        ? round2(bal.remaining)
-        : stored
-          ? stored.remaining
-          : paidShown !== null
-            ? round2((Number(invoice.total) || 0) - paidShown)
-            : remainingOf(invoice);
-    const current = bal ? bal.current : stored?.current;
+    const remainingShown = remainingShownFor({
+      isReturn,
+      effect: effectShown,
+      storedRemaining: stored ? stored.remaining : null,
+      total: Number(invoice.total) || 0,
+      paid: paidShown ?? 0,
+    });
+    // رصيد الحساب بعد المستند = الحساب السابق + أثره (مش رصيد النهاردة، ومش تجميع سندات لاحقة).
+    const current =
+      balanceAfterFor({
+        previous: previousShown,
+        effect: effectShown,
+        storedCurrent: stored?.current ?? null,
+      }) ?? undefined;
     out.push({ label: t("الباقي من الفاتورة"), value: money(remainingShown) });
     /**
      * **الزيادة المدفوعة تتقال جنب الرصيد** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦).
