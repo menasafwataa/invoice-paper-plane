@@ -55,6 +55,9 @@ export function balanceBlockOf(
   };
   const overpaid = round2(Number(bal.overpaid) || 0);
   if (overpaid > 0) block.overpaid = overpaid;
+  // رصيد الطرف النهاردة (لو الحساب الحيّ عرفه): الورق بيطبعه آخر سطر، فلازم يفضل مع البلوك.
+  const closing = num(bal.closing);
+  if (closing !== null) block.closing = round2(closing);
   return block;
 }
 
@@ -97,6 +100,9 @@ export function storedBlockOf(invoice: Invoice | null | undefined): InvoiceBalan
   };
   const overpaid = num(raw.overpaid);
   if (overpaid !== null && overpaid > 0) block.overpaid = overpaid;
+  // رصيد الطرف النهاردة (١٫٩٤٧٦): اختياري — البلوك القديم مالوش الرقم، والفاتورة ترجع لـ`current`.
+  const closing = num(raw.closing);
+  if (closing !== null) block.closing = round2(closing);
   return block;
 }
 
@@ -116,6 +122,7 @@ export function storedBalanceOf(
     effect: block.effect,
     remaining: block.remaining,
     current: block.current,
+    ...(num(block.closing) !== null ? { closing: round2(Number(block.closing)) } : {}),
     ...(block.overpaid ? { overpaid: block.overpaid } : {}),
     ...(typeof block.paid === "number" ? { paid: block.paid } : {}),
   };

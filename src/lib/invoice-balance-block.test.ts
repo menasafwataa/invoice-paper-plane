@@ -95,11 +95,21 @@ describe("القراءة من المخزّن", () => {
   it("بلوك سليم ⇒ نفس شكل InvoiceBalance اللي الشاشة والورق بياخدوه", () => {
     const block = blockOf();
     expect(storedBlockOf(invoice({ balance_block: block }))).toMatchObject({ previous: 500, current: 1500 });
+    /**
+     * **`closing` جزء من الشكل من ١٫٩٫٤٧٦** (٣٠ ديسمبر ٢٠٢٦، قرار مينا: الورق يطبع «رصيد الطرف
+     * النهاردة» — آخر سطر في الكشف — مش «الرصيد بعد الفاتورة»). هنا الحساب كله فاتورة واحدة،
+     * فالرصيد النهاردة = السابق + الأثر = ١٥٠٠، نفس `current`.
+     */
     expect(storedBalanceOf(invoice({ balance_block: block }))).toEqual({
       previous: 500,
       effect: 1000,
       remaining: 1000,
       current: 1500,
+      // **`paid` بيسيب البلوك** (٣٠ ديسمبر ٢٠٢٦): الشاشة بتقرا «المدفوع» من البلوك المخزّن
+      // (`paidShownFor({ storedPaid })`) عشان رقم واحد على الشاشة والورق — والمتوقّع هنا كان
+      // لسه الشكل القديم من غير `paid` ولا `closing`.
+      paid: 0,
+      closing: 1500,
     });
   });
 });
@@ -136,6 +146,7 @@ function blockOf() {
     paid: 0,
     remaining: 1000,
     current: 1500,
+    closing: 1500,
     saved_at: "2026-12-28T10:00:00.000Z",
   };
 }
