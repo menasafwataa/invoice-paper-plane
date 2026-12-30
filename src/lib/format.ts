@@ -1,4 +1,4 @@
-import { getLocale } from "./i18n";
+import { getLang, getLocale, t } from "./i18n";
 
 /**
  * Formatters are built once per locale and reused. `toLocaleString` with an options object
@@ -9,7 +9,7 @@ import { getLocale } from "./i18n";
  */
 let moneyLocale = "";
 let moneyFormatter: Intl.NumberFormat | null = null;
-let dayLocale = "";
+const dayLocale = "";
 let dayFormatter: Intl.DateTimeFormat | null = null;
 let timeLocale = "";
 let timeFormatter: Intl.DateTimeFormat | null = null;
@@ -90,7 +90,18 @@ export function latinDigits(s: string): string {
  */
 export function arabicCount(n: number, one: string, two: string, many: string): string {
   const c = Math.abs(Math.trunc(n));
-  // المثنّى نفسه معناه اتنين: الرقم قبله بيتقرا «٢ اتنين».
+  /**
+   * **الإنجليزي مالوش مثنّى** (٣٠ ديسمبر ٢٠٢٦، مع فتح اللغة): الكلمة بتتاخد من القاموس بنفس
+   * مفاتيح العربي، وإلا الكلمة العربية كانت بتطلع جوه جملة إنجليزية («3 أصناف»). 1 ⇒ المفرد،
+   * وأي عدد تاني ⇒ الجمع، وأول حرف بيتصغّر عشان الجملة تفضل ماشية.
+   */
+  if (getLang() === "en") {
+    let word = t(c === 1 ? one : many);
+    // «1 days» ← «day»: كلمة واحدة بس بتتشال منها الـs؛ العبارات المركّبة بتتساب زي ما هي.
+    if (c === 1 && !word.includes(" ") && word.endsWith("s")) word = word.slice(0, -1);
+    return `${c} ${word.charAt(0).toLowerCase()}${word.slice(1)}`;
+  }
+  // المثنّى نفسه معناه اتنين: الرقم قبله بيتقرأ «٢ اتنين».
   if (c === 2) return two;
   // القاعدة بتتحكم بآخر رقمين: ٣–١٠ جمع كثرة، والباقي مفرد.
   const lastTwo = c % 100;
@@ -104,7 +115,7 @@ export function formatMoney(n: number | string | null | undefined): string {
   const v = Number(n) || 0;
   // **«-0» مش رقم** (٢٣ ديسمبر ٢٠٢٦): أي قيمة بتقرّب لصفر بتتطبع «0»، بالسالب أو من غيره.
   const out = latinDigits(moneyFormat().format(Math.abs(v) < 0.005 ? 0 : v));
-  return out === '-0' ? '0' : out;
+  return out === "-0" ? "0" : out;
 }
 
 /**
@@ -169,7 +180,9 @@ export function formatMonth(key: string): string {
   const m = /^(\d{4})-(\d{1,2})$/.exec(key);
   const d = m ? new Date(Number(m[1]), Number(m[2]) - 1, 1) : new Date(key);
   if (Number.isNaN(d.getTime())) return "";
-  return latinDigits(new Intl.DateTimeFormat(getLocale(), { month: "long", year: "numeric" }).format(d));
+  return latinDigits(
+    new Intl.DateTimeFormat(getLocale(), { month: "long", year: "numeric" }).format(d),
+  );
 }
 
 /**
@@ -243,7 +256,10 @@ export function parseNumber(text: string): number {
   const commas = (v.match(/,/g) ?? []).length;
   if (dots > 0 && commas > 0) {
     // الفاصلين مع بعض: **الأخير** هو العشري والتاني آلاف — «1.500,50» = 1500.50 و«1,500.50» = 1500.50
-    v = v.lastIndexOf(",") > v.lastIndexOf(".") ? v.replace(/\./g, "").replace(/,/g, ".") : v.replace(/,/g, "");
+    v =
+      v.lastIndexOf(",") > v.lastIndexOf(".")
+        ? v.replace(/\./g, "").replace(/,/g, ".")
+        : v.replace(/,/g, "");
   } else if (dots > 1) {
     // نقطتين أو أكتر = فواصل آلاف: «1.234.567» كانت بتتقري ١٫٢٣ (رصيد مليون يدخل جنيه).
     v = v.replace(/\./g, "");

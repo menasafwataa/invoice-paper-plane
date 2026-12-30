@@ -70,6 +70,19 @@ describe("تغطية الترجمة الإنجليزية", () => {
     expect(missing).toEqual([]);
   });
 
+  it("كلمات العدد في arabicCount كلها في القاموس (مفيش كلمة عربية جوه جملة إنجليزية)", () => {
+    const call = /arabicCount\(\s*[^,]+,\s*"([^"]*)"\s*,\s*"([^"]*)"\s*,\s*"([^"]*)"/g;
+    const missing: string[] = [];
+    for (const file of sourceFiles(SRC)) {
+      for (const match of readFileSync(file, "utf8").matchAll(call)) {
+        for (const word of match.slice(1)) {
+          if (!String(en[word] ?? "").trim()) missing.push(`${word} — ${file}`);
+        }
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
   it("الـplaceholders زي ما هي بين العربي والإنجليزي", () => {
     const broken = Object.entries(en)
       .filter(

@@ -3077,5 +3077,10 @@
   "يشوف شغل الشركة": "See the company’s work",
   "يفتح · يشوف بس · مقفول": "Open · view only · closed",
   "يُحذف المخزن الفاضي. لو فيه بضاعة، انقلها لمخزن تاني الأول.": "The empty warehouse is deleted. If it holds stock, move it to another warehouse first.",
-  "• التكلفة:": "• Cost:"
+  "• التكلفة:": "• Cost:",
+  "أصناف": "items",
+  "بنود": "lines",
+  "مستندات": "documents",
+  "أيام": "days",
+  "قوايم": "lists"
 }
