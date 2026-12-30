@@ -53,9 +53,23 @@ import {
   warehousesQuery,
 } from "@/lib/data";
 import { displayedBalance, salesBreakdown } from "@/lib/accounting";
-import { balanceTileSide, HOME_SALE_TYPES, homeMissing, invoicesUnknown, partiesUnknown, salesTile } from "@/lib/home-tiles";
+import {
+  balanceTileSide,
+  HOME_SALE_TYPES,
+  homeMissing,
+  invoicesUnknown,
+  partiesUnknown,
+  salesTile,
+} from "@/lib/home-tiles";
 import { addDays, cairoDay, cairoMonth, firstOfMonth } from "@/lib/cairo-time";
-import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, arabicCount} from "@/lib/format";
+import {
+  formatDate,
+  formatDateTime,
+  invoiceNo,
+  round2,
+  moneyWithCurrency,
+  arabicCount,
+} from "@/lib/format";
 import { Money } from "@/components/app/Money";
 import { EMPTY_SETTINGS, INVOICE_TYPE_LABELS, type Invoice } from "@/lib/types";
 import { stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
@@ -64,7 +78,14 @@ import type { Order } from "@/lib/types";
 import { isLocalOnly } from "@/lib/local-only";
 import { noteNumbersTrace } from "@/lib/numbers-trace";
 import { storedUserId } from "@/lib/auth-session";
-import { countPendingDocuments, useInvoicesWithPendingLoose, usePartiesWithPendingLoose, usePartyBalanceMapDeviceFirst, usePendingQueue, usePendingWrites } from "@/lib/pending";
+import {
+  countPendingDocuments,
+  useInvoicesWithPendingLoose,
+  usePartiesWithPendingLoose,
+  usePartyBalanceMapDeviceFirst,
+  usePendingQueue,
+  usePendingWrites,
+} from "@/lib/pending";
 import { OfflineReadyCard } from "@/components/app/OfflineReadyCard";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
@@ -329,9 +350,13 @@ function Home() {
    * **حساب أرقام الرئيسية** (٢٦ ديسمبر ٢٠٢٦): أول ما الفواتير والأرصدة تبقى جاهزة، بنسجّل اللحظة —
    * ده اللي بيورينا إذا الـ١٣ ثانية في التخزين ولا في الحساب.
    */
-  const invoiceCount = dbSales.data ? dbSales.data.count : Array.isArray(allInvoices) ? allInvoices.length : 0;
+  const invoiceCount = dbSales.data
+    ? dbSales.data.count
+    : Array.isArray(allInvoices)
+      ? allInvoices.length
+      : 0;
   useEffect(() => {
-    if (invoiceCount > 0) traceOpen("أرقام الرئيسية", `${invoiceCount} فاتورة`);
+    if (invoiceCount > 0) traceOpen("أرقام الرئيسية", t("{n} فاتورة", { n: String(invoiceCount) }));
   }, [invoiceCount]);
   // Orders he has not opened yet: counted on this phone, cleared when he opens the orders screen.
   const { unseenCount } = useOrdersSeen(orders);
@@ -465,7 +490,13 @@ function Home() {
     // القوايم لسه ما وصلتش: صفر هنا معناه «مفيش فلوس»، والصح إن البطاقة تقول «—» (partiesMissing).
     if (!balMap) return { owed: 0, credit: 0, net: 0 };
     for (const p of list) {
-      const bal = displayedBalance(balMap, kind, p.id, p.opening_balance, pendingOpenings.get(p.id));
+      const bal = displayedBalance(
+        balMap,
+        kind,
+        p.id,
+        p.opening_balance,
+        pendingOpenings.get(p.id),
+      );
       if (bal > 0) owed += bal;
       else credit -= bal;
     }
@@ -488,9 +519,30 @@ function Home() {
     const uid = storedUserId();
     if (!uid) return;
     const source = !balancesLive ? "snapshot" : (balMap?.source ?? "documents");
-    noteNumbersTrace(uid, { at: Date.now(), screen: "home", kind: "customer", value: customerSide.net, rows: customers.length, source });
-    noteNumbersTrace(uid, { at: Date.now(), screen: "home", kind: "supplier", value: supplierSide.net, rows: suppliers.length, source });
-  }, [customerSide.net, supplierSide.net, customers.length, suppliers.length, balancesLive, balMap]);
+    noteNumbersTrace(uid, {
+      at: Date.now(),
+      screen: "home",
+      kind: "customer",
+      value: customerSide.net,
+      rows: customers.length,
+      source,
+    });
+    noteNumbersTrace(uid, {
+      at: Date.now(),
+      screen: "home",
+      kind: "supplier",
+      value: supplierSide.net,
+      rows: suppliers.length,
+      source,
+    });
+  }, [
+    customerSide.net,
+    supplierSide.net,
+    customers.length,
+    suppliers.length,
+    balancesLive,
+    balMap,
+  ]);
   // الكارت بيعرض الرقم موجب ومعاه الكلمة (لنا/علينا/لهم) — نفس قراءة شاشة العملاء بالحرف.
   const customerTile = balanceTileSide(customerSide.net, partiesMissing, "customer");
   const supplierTile = balanceTileSide(supplierSide.net, partiesMissing, "supplier");
@@ -519,10 +571,19 @@ function Home() {
    * بيقول «لسه بيتحسب».
    */
   const balancesComputing = !balancesLive && !snapshot;
-  const shownCustomerTile = balancesLive ? customerTile : balanceTileSide(shownCustomers.net, partiesMissing, "customer", balancesComputing);
-  const shownSupplierTile = balancesLive ? supplierTile : balanceTileSide(shownSuppliers.net, partiesMissing, "supplier", balancesComputing);
+  const shownCustomerTile = balancesLive
+    ? customerTile
+    : balanceTileSide(shownCustomers.net, partiesMissing, "customer", balancesComputing);
+  const shownSupplierTile = balancesLive
+    ? supplierTile
+    : balanceTileSide(shownSuppliers.net, partiesMissing, "supplier", balancesComputing);
   // اللقطة بتتكتب بعد ما الأرقام الحية تتوفر — بنفس الدالة اللي الشاشة بتحسب بيها، مفيش حساب تاني.
-  const latestSnapshot = useRef<{ day: typeof today; month: typeof month; customers: typeof customerSide; suppliers: typeof supplierSide } | null>(null);
+  const latestSnapshot = useRef<{
+    day: typeof today;
+    month: typeof month;
+    customers: typeof customerSide;
+    suppliers: typeof supplierSide;
+  } | null>(null);
   useEffect(() => {
     if (!salesLive || !balancesLive) return;
     const payload = { day: today, month, customers: customerSide, suppliers: supplierSide };
@@ -585,7 +646,6 @@ function Home() {
   const todayKey = cairoDay(new Date());
   const monthStartKey = firstOfMonth(cairoMonth(new Date()));
 
-
   return (
     <div className="pt-5">
       <header className="mb-5 flex items-center gap-3">
@@ -593,9 +653,7 @@ function Home() {
           <Store className="size-6" />
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-2xl font-extrabold leading-tight">
-            {shopName(settings)}
-          </h1>
+          <h1 className="truncate text-2xl font-extrabold leading-tight">{shopName(settings)}</h1>
           {settings.rep_name ? (
             <p className="truncate text-sm font-semibold text-info">
               {t("المندوب:")} {settings.rep_name}
@@ -640,7 +698,14 @@ function Home() {
       */}
       <p className="saved-bar">
         <span className="saved-bar-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round">
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={3.4}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
             <path d="M4 12.5 9 17.5 20 6.5" />
           </svg>
         </span>
@@ -688,7 +753,9 @@ function Home() {
               balancesMissing
                 ? ""
                 : shownCustomers.credit > 0.004
-                  ? t("بعد خصم أرصدة دائنة {v}", { v: moneyWithCurrency(shownCustomers.credit, settings) })
+                  ? t("بعد خصم أرصدة دائنة {v}", {
+                      v: moneyWithCurrency(shownCustomers.credit, settings),
+                    })
                   : ""
             }
           />
@@ -707,7 +774,9 @@ function Home() {
               balancesMissing
                 ? ""
                 : shownSuppliers.credit > 0.004
-                  ? t("بعد خصم مدفوع مقدماً {v}", { v: moneyWithCurrency(shownSuppliers.credit, settings) })
+                  ? t("بعد خصم مدفوع مقدماً {v}", {
+                      v: moneyWithCurrency(shownSuppliers.credit, settings),
+                    })
                   : ""
             }
           />
@@ -728,7 +797,9 @@ function Home() {
             «مستند» في الكارت، «تغيير» في البانر، «حركة» في التوست — واللي بيقرا يفتكرهم تلات
             حاجات مختلفة. الكلمة واحدة: **تغيير**.
           */}
-          {t("شامل {n} تغيير لسه ما اترفعش — اضغط تشوف كل واحد وسببه", { n: arabicCount(pendingDocs, "تغيير", "تغييرين", "تغييرات") })}
+          {t("شامل {n} تغيير لسه ما اترفعش — اضغط تشوف كل واحد وسببه", {
+            n: arabicCount(pendingDocs, "تغيير", "تغييرين", "تغييرات"),
+          })}
         </button>
       ) : null}
       {!isLocalOnly() && homeMissing({ invoicesMissing, partiesMissing }) && (
@@ -803,7 +874,9 @@ function Home() {
               <span className="text-xs font-semibold leading-tight">{t(a.title)}</span>
               <span className="mt-0.5 text-xs leading-tight text-muted-foreground">
                 {t(a.sub)}
-                {a.to === "/orders" && unseenCount > 0 ? ` · ${t("{n} جديد", { n: unseenCount })}` : ""}
+                {a.to === "/orders" && unseenCount > 0
+                  ? ` · ${t("{n} جديد", { n: unseenCount })}`
+                  : ""}
               </span>
             </>
           );
@@ -871,10 +944,13 @@ function Home() {
                 {INVOICE_TYPE_LABELS[inv.invoice_type]} • {formatDate(inv.created_at)}
               </p>
             </div>
-            <span className="font-bold text-primary"><Money value={inv.total} settings={settings} /></span>
+            <span className="font-bold text-primary">
+              <Money value={inv.total} settings={settings} />
+            </span>
           </Link>
         ))}
-        {invoices.length === 0 && !invoicesBusy &&
+        {invoices.length === 0 &&
+          !invoicesBusy &&
           (recentMissing ? (
             <NotLoadedState what={t("أحدث الفواتير")} queryKey={["invoices_recent"]} />
           ) : branchView.filtering && invoiceCount > 0 ? (
@@ -886,7 +962,11 @@ function Home() {
                   n: arabicCount(invoiceCount, "فاتورة", "فاتورتين", "فواتير"),
                 })}
               </p>
-              <Link to="/invoices" search={{ branch: "all" }} className="mt-2 inline-block text-sm font-semibold text-primary">
+              <Link
+                to="/invoices"
+                search={{ branch: "all" }}
+                className="mt-2 inline-block text-sm font-semibold text-primary"
+              >
                 {t("شوف فواتير كل الفروع")}
               </Link>
             </div>
@@ -932,9 +1012,7 @@ function Tile({
           <Money value={value} settings={settings} after={after || undefined} stack />
         )}
       </div>
-      {note ? (
-        <p className="mt-0.5 text-xs leading-tight text-muted-foreground">{note}</p>
-      ) : null}
+      {note ? <p className="mt-0.5 text-xs leading-tight text-muted-foreground">{note}</p> : null}
     </>
   );
 }

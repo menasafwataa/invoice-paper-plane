@@ -29,8 +29,20 @@ export const Route = createFileRoute("/order/$token")({
   component: PublicOrderPage,
 });
 
-type CatalogItem = { id: string; name: string; unit: string | null; price: number | null; category?: string | null };
-type Catalog = { ok: boolean; reason?: string; company?: string; items?: CatalogItem[]; currency?: string };
+type CatalogItem = {
+  id: string;
+  name: string;
+  unit: string | null;
+  price: number | null;
+  category?: string | null;
+};
+type Catalog = {
+  ok: boolean;
+  reason?: string;
+  company?: string;
+  items?: CatalogItem[];
+  currency?: string;
+};
 
 type Line = { id: string; name: string; unit: string | null; price: number | null; qty: number };
 
@@ -48,7 +60,10 @@ function PublicOrderPage() {
   const catalog = useQuery({
     queryKey: ["public_order_catalog", token],
     queryFn: async (): Promise<Catalog> => {
-      const { data, error: rpcError } = await supabase.rpc("public_order_catalog" as never, { p_token: token } as never);
+      const { data, error: rpcError } = await supabase.rpc(
+        "public_order_catalog" as never,
+        { p_token: token } as never,
+      );
       if (rpcError) throw rpcError;
       return (data ?? { ok: false }) as unknown as Catalog;
     },
@@ -70,29 +85,43 @@ function PublicOrderPage() {
     if (!q) return items;
     return items.filter((i) => normalizeArabicName(i.name).includes(q));
   }, [items, search]);
-  const shownCat = useMemo(() => (cat ? shown.filter((i) => (i.category ?? "").trim() === cat) : shown), [shown, cat]);
+  const shownCat = useMemo(
+    () => (cat ? shown.filter((i) => (i.category ?? "").trim() === cat) : shown),
+    [shown, cat],
+  );
 
   const lines: Line[] = useMemo(
-    () =>
-      items
-        .filter((i) => (qty[i.id] ?? 0) > 0)
-        .map((i) => ({ ...i, qty: qty[i.id] ?? 0 })),
+    () => items.filter((i) => (qty[i.id] ?? 0) > 0).map((i) => ({ ...i, qty: qty[i.id] ?? 0 })),
     [items, qty],
   );
 
   const total = lines.reduce((n, l) => n + (Number(l.price) || 0) * l.qty, 0);
   // A dead button tells him nothing: name the one thing still missing, in order.
-  const missing = !lines.length ? "اختار الأصناف الأول" : !name.trim() ? "اكتب اسمك" : phone.replace(/[^0-9]/g, "").length < 8 ? "اكتب رقم موبايل صح" : "";
+  const missing = !lines.length
+    ? "اختار الأصناف الأول"
+    : !name.trim()
+      ? "اكتب اسمك"
+      : phone.replace(/[^0-9]/g, "").length < 8
+        ? "اكتب رقم موبايل صح"
+        : "";
 
   const submit = useMutation({
     mutationFn: async () => {
-      const { data, error: rpcError } = await supabase.rpc("public_submit_order" as never, {
-        p_token: token,
-        p_name: name.trim(),
-        p_phone: phone.trim(),
-        p_note: note.trim(),
-        p_items: lines.map((l) => ({ product_id: l.id, product_name: l.name, unit: l.unit ?? "", qty: l.qty })),
-      } as never);
+      const { data, error: rpcError } = await supabase.rpc(
+        "public_submit_order" as never,
+        {
+          p_token: token,
+          p_name: name.trim(),
+          p_phone: phone.trim(),
+          p_note: note.trim(),
+          p_items: lines.map((l) => ({
+            product_id: l.id,
+            product_name: l.name,
+            unit: l.unit ?? "",
+            qty: l.qty,
+          })),
+        } as never,
+      );
       if (rpcError) throw rpcError;
       return (data ?? {}) as { ok: boolean; number?: string; reason?: string };
     },
@@ -128,8 +157,19 @@ function PublicOrderPage() {
             <Send className="size-7" />
           </div>
           <p className="text-lg font-bold">{t("وصل طلبك")}</p>
-          <p className="text-sm text-muted-foreground">{t("رقم الطلب {n}. المندوب هيراجعه ويبعتلك.", { n: String(sent) })}</p>
-          <Button variant="outline" onClick={() => { setSent(null); setQty({}); setNote(""); }}>{t("طلب تاني")}</Button>
+          <p className="text-sm text-muted-foreground">
+            {t("رقم الطلب {n}. المندوب هيراجعه ويبعتلك.", { n: String(sent) })}
+          </p>
+          <Button
+            variant="outline"
+            onClick={() => {
+              setSent(null);
+              setQty({});
+              setNote("");
+            }}
+          >
+            {t("طلب تاني")}
+          </Button>
         </div>
       </Center>
     );
@@ -145,23 +185,60 @@ function PublicOrderPage() {
       <div className="space-y-3 p-4">
         <div className="space-y-2 rounded-xl border border-border bg-card p-3 shadow-card">
           <div>
-            <Label htmlFor="po-name" className="text-xs font-bold">{t("اسمك *")}</Label>
-            <Input id="po-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="اسم المحل أو الشخص" />
+            <Label htmlFor="po-name" className="text-xs font-bold">
+              {t("اسمك *")}
+            </Label>
+            <Input
+              id="po-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="اسم المحل أو الشخص"
+            />
           </div>
           <div>
-            <Label htmlFor="po-phone" className="text-xs font-bold">{t("رقم الموبايل *")}</Label>
-            <Input id="po-phone" value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" dir="ltr" placeholder="01xxxxxxxxx" />
+            <Label htmlFor="po-phone" className="text-xs font-bold">
+              {t("رقم الموبايل *")}
+            </Label>
+            <Input
+              id="po-phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              inputMode="tel"
+              dir="ltr"
+              placeholder="01xxxxxxxxx"
+            />
           </div>
           <div>
-            <Label htmlFor="po-note" className="text-xs font-bold">{t("ملاحظات")}</Label>
-            <Textarea id="po-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="أي حاجة تحب تقولها للمندوب" rows={2} />
+            <Label htmlFor="po-note" className="text-xs font-bold">
+              {t("ملاحظات")}
+            </Label>
+            <Textarea
+              id="po-note"
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="أي حاجة تحب تقولها للمندوب"
+              rows={2}
+            />
           </div>
         </div>
         {cats.length > 0 && (
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-            <Button size="sm" variant={cat ? "outline" : "default"} className="shrink-0 rounded-full" onClick={() => setCat("")}>{t("الكل")}</Button>
+            <Button
+              size="sm"
+              variant={cat ? "outline" : "default"}
+              className="shrink-0 rounded-full"
+              onClick={() => setCat("")}
+            >
+              {t("الكل")}
+            </Button>
             {cats.map((c) => (
-              <Button key={c} size="sm" variant={cat === c ? "default" : "outline"} className="shrink-0 rounded-full" onClick={() => setCat(c)}>
+              <Button
+                key={c}
+                size="sm"
+                variant={cat === c ? "default" : "outline"}
+                className="shrink-0 rounded-full"
+                onClick={() => setCat(c)}
+              >
                 {c}
               </Button>
             ))}
@@ -169,17 +246,27 @@ function PublicOrderPage() {
         )}
         <div className="relative">
           <Search className="pointer-events-none absolute inset-y-0 end-3 my-auto size-4 text-muted-foreground" />
-          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="دوّر على صنف" className="pe-9" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="دوّر على صنف"
+            className="pe-9"
+          />
         </div>
 
         {items.length === 0 ? (
-          <p className="py-10 text-center text-sm text-muted-foreground">{t("الشركة لسه مضافتش أصناف.")}</p>
+          <p className="py-10 text-center text-sm text-muted-foreground">
+            {t("الشركة لسه مضافتش أصناف.")}
+          </p>
         ) : (
           <ul className="space-y-2">
             {shownCat.map((i) => {
               const q = qty[i.id] ?? 0;
               return (
-                <li key={i.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
+                <li
+                  key={i.id}
+                  className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card"
+                >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold">{latinDigits(i.name)}</p>
                     {/* الصفحة العامة من غير أسعار: الاسم والوحدة بس. السعر بيظهر لو الشركة فعّلت عرض الأسعار. */}
@@ -187,7 +274,14 @@ function PublicOrderPage() {
                       <p className="text-xs text-muted-foreground">
                         {i.unit ? i.unit : ""}
                         {i.unit && Number(i.price) > 0 ? " · " : ""}
-                        {Number(i.price) > 0 ? <Money value={Number(i.price)} settings={{ currency: catalog.data?.currency ?? null }} /> : ""}
+                        {Number(i.price) > 0 ? (
+                          <Money
+                            value={Number(i.price)}
+                            settings={{ currency: catalog.data?.currency ?? null }}
+                          />
+                        ) : (
+                          ""
+                        )}
                       </p>
                     ) : null}
                   </div>
@@ -197,7 +291,9 @@ function PublicOrderPage() {
                       variant="outline"
                       className="size-8 rounded-lg"
                       aria-label="أقل"
-                      onClick={() => setQty((m) => ({ ...m, [i.id]: Math.max(0, (m[i.id] ?? 0) - 1) }))}
+                      onClick={() =>
+                        setQty((m) => ({ ...m, [i.id]: Math.max(0, (m[i.id] ?? 0) - 1) }))
+                      }
                     >
                       <Minus className="size-4" />
                     </Button>
@@ -209,14 +305,16 @@ function PublicOrderPage() {
                       }}
                       inputMode="numeric"
                       className="h-8 w-12 px-1 text-center"
-                      aria-label={`كمية ${i.name}`}
+                      aria-label={t("كمية {name}", { name: i.name })}
                     />
                     <Button
                       size="icon"
                       variant="outline"
                       className="size-8 rounded-lg"
                       aria-label="أكتر"
-                      onClick={() => setQty((m) => ({ ...m, [i.id]: Math.min(100000, (m[i.id] ?? 0) + 1) }))}
+                      onClick={() =>
+                        setQty((m) => ({ ...m, [i.id]: Math.min(100000, (m[i.id] ?? 0) + 1) }))
+                      }
                     >
                       <Plus className="size-4" />
                     </Button>
@@ -226,16 +324,25 @@ function PublicOrderPage() {
             })}
           </ul>
         )}
-
       </div>
 
       <div className="fixed inset-x-0 bottom-0 border-t border-border bg-card p-3 shadow-card">
-        {error ? <p className="mb-2 text-center text-xs font-bold text-destructive-deep">{error}</p> : null}
+        {error ? (
+          <p className="mb-2 text-center text-xs font-bold text-destructive-deep">{error}</p>
+        ) : null}
         <div className="mb-2 flex items-center justify-between text-sm">
-          <span className="text-muted-foreground">{lines.length ? `${lines.length} صنف` : "لسه مختارتش أصناف"}</span>
-          {total > 0 ? <span className="font-bold"><Money value={total} settings={{ currency: catalog.data?.currency ?? null }} /></span> : null}
+          <span className="text-muted-foreground">
+            {lines.length ? t("{n} صنف", { n: String(lines.length) }) : t("لسه مختارتش أصناف")}
+          </span>
+          {total > 0 ? (
+            <span className="font-bold">
+              <Money value={total} settings={{ currency: catalog.data?.currency ?? null }} />
+            </span>
+          ) : null}
         </div>
-        <p className="mb-2 text-center text-xs text-muted-foreground">{t("الأسعار هتتأكد مع المندوب")}</p>
+        <p className="mb-2 text-center text-xs text-muted-foreground">
+          {t("الأسعار هتتأكد مع المندوب")}
+        </p>
         <Button
           className="w-full"
           disabled={!!missing || submit.isPending}
@@ -243,12 +350,18 @@ function PublicOrderPage() {
         >
           <ShoppingCart className="size-4" /> {submit.isPending ? "بنبعت…" : "ابعت الطلب"}
         </Button>
-        {missing ? <p className="mt-1.5 text-center text-xs text-muted-foreground">{missing}</p> : null}
+        {missing ? (
+          <p className="mt-1.5 text-center text-xs text-muted-foreground">{missing}</p>
+        ) : null}
       </div>
     </div>
   );
 }
 
 function Center({ children }: { children: React.ReactNode }) {
-  return <div className="grid min-h-dvh place-items-center bg-background p-6 text-center text-sm">{children}</div>;
+  return (
+    <div className="grid min-h-dvh place-items-center bg-background p-6 text-center text-sm">
+      {children}
+    </div>
+  );
 }

@@ -10,8 +10,22 @@ import { t } from "@/lib/i18n";
 import { isLocalOnly } from "@/lib/local-only";
 import { Copy } from "lucide-react";
 import { toast } from "sonner";
-import { dropWrite, flushWrites, markLegacyScope, readWrites, retryWrite, type QueuedWrite } from "@/lib/write-queue";
-import { dropQueuedEdit, readEditSweeps, readQueue, retryQueued, type EditSweepRow, type QueuedInvoice } from "@/lib/offline-queue";
+import {
+  dropWrite,
+  flushWrites,
+  markLegacyScope,
+  readWrites,
+  retryWrite,
+  type QueuedWrite,
+} from "@/lib/write-queue";
+import {
+  dropQueuedEdit,
+  readEditSweeps,
+  readQueue,
+  retryQueued,
+  type EditSweepRow,
+  type QueuedInvoice,
+} from "@/lib/offline-queue";
 import { INVOICE_TYPE_LABELS, type InvoiceType } from "@/lib/types";
 
 /**
@@ -61,7 +75,7 @@ export function PendingWritesDialog({
     [
       ...invoices.map(
         (q) =>
-          `${q.invoice.number ? `#${q.invoice.number}` : "بدون رقم"} · ${q.invoice.party_name ?? ""} · ${Number(q.invoice.total) || 0}\n  سبب: ${shownSendProblem(q.lastError) ?? "—"}\n  من السيرفر: ${q.lastErrorRaw ?? "مفيش نص"}`,
+          `${q.invoice.number ? `#${q.invoice.number}` : t("بدون رقم")} · ${q.invoice.party_name ?? ""} · ${Number(q.invoice.total) || 0}\n  ${t("سبب:")} ${shownSendProblem(q.lastError) ?? "—"}\n  ${t("من السيرفر:")} ${q.lastErrorRaw ?? t("مفيش نص")}`,
       ),
       ...rows.map((w) => `${w.op} · ${w.lastError ?? "—"}`),
     ].join("\n\n") || "مفيش أخطاء مسجّلة";
@@ -131,13 +145,19 @@ export function PendingWritesDialog({
                     {q.invoice.number ? ` · ${q.invoice.number}` : ""}
                     {q.stuck ? ` · ${t("مش بتتبعت")}` : ""}
                   </p>
-                  <p className="text-xs font-bold"><Money value={Number(q.invoice.total) || 0} settings={settings} /></p>
+                  <p className="text-xs font-bold">
+                    <Money value={Number(q.invoice.total) || 0} settings={settings} />
+                  </p>
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {formatDateTime(new Date(q.createdAt).toISOString())}
                   {q.attempts > 0 ? ` · ${t("محاولات {n}", { n: q.attempts })}` : ""}
                 </p>
-                {q.lastError && <p className="mt-1 break-words text-xs text-destructive-deep">{shownSendProblem(q.lastError)}</p>}
+                {q.lastError && (
+                  <p className="mt-1 break-words text-xs text-destructive-deep">
+                    {shownSendProblem(q.lastError)}
+                  </p>
+                )}
                 {/*
                   **نص السيرفر الخام ما يتعرضش في الصف** (٢٣ ديسمبر ٢٠٢٦): كان صندوق رمادي بخط
                   مصغّر فيه `upstream_unreachable` و`error code: 1016` تحت كل بند — نص موجّه لمطوّر
@@ -205,7 +225,9 @@ export function PendingWritesDialog({
           </div>
         )}
         <p className="text-xs text-muted-foreground">
-          {t("الحركات دي محفوظة على الجهاز وبتتحسب في الأرصدة. لو واحدة منها مرفوضة من السيرفر، امسحها أو صحّحها.")}
+          {t(
+            "الحركات دي محفوظة على الجهاز وبتتحسب في الأرصدة. لو واحدة منها مرفوضة من السيرفر، امسحها أو صحّحها.",
+          )}
         </p>
         <div className="mt-2 space-y-2">
           {rows.map((w) => {
@@ -215,7 +237,9 @@ export function PendingWritesDialog({
                 <div className="flex items-center justify-between gap-2">
                   <p className="text-xs font-bold">{info.label}</p>
                   {info.amount !== undefined && (
-                    <p className="text-xs font-bold"><Money value={info.amount} settings={settings} /></p>
+                    <p className="text-xs font-bold">
+                      <Money value={info.amount} settings={settings} />
+                    </p>
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -230,7 +254,9 @@ export function PendingWritesDialog({
                   </p>
                 )}
                 {w.lastError && (
-                  <p className="mt-1 break-words text-xs text-destructive-deep">{shownSendProblem(w.lastError, "movement")}</p>
+                  <p className="mt-1 break-words text-xs text-destructive-deep">
+                    {shownSendProblem(w.lastError, "movement")}
+                  </p>
                 )}
                 {w.refused && (
                   <p className="mt-1 rounded bg-destructive/10 px-1.5 py-1 text-xs font-bold text-destructive-deep">
@@ -274,28 +300,43 @@ export function PendingWritesDialog({
               </div>
             );
           })}
-          {rows.length === 0 && invoices.length === 0 && sweeps.length === 0 && <p className="text-xs">{t("مفيش حاجة مستنية — كله وصل.")}</p>}
+          {rows.length === 0 && invoices.length === 0 && sweeps.length === 0 && (
+            <p className="text-xs">{t("مفيش حاجة مستنية — كله وصل.")}</p>
+          )}
           {sweeps.length > 0 && (
             <div className="mt-3 rounded-xl border border-destructive/30 bg-destructive/5 p-2">
-              <p className="mb-1 text-xs font-bold text-destructive-deep">{t("اتشال ومش ممكن يتحفظ")}</p>
+              <p className="mb-1 text-xs font-bold text-destructive-deep">
+                {t("اتشال ومش ممكن يتحفظ")}
+              </p>
               <p className="mb-2 text-xs text-muted-foreground">
                 {t(
                   "تعديلات السيرفر رفضها رفضًا نهائيًا (نوع الفاتورة مش ممكن يتحول). الفاتورة الأصلية زي ما هي على السيرفر، والتعديل ده مش هيتحفظ.",
                 )}
               </p>
               {sweeps.map((s, i) => (
-                <div key={`${s.at}-${i}`} className="border-t border-destructive/20 py-1.5 first:border-t-0">
+                <div
+                  key={`${s.at}-${i}`}
+                  className="border-t border-destructive/20 py-1.5 first:border-t-0"
+                >
                   <div className="flex items-start justify-between gap-2">
-                    <p className="text-xs font-bold">{s.number ? `${t("فاتورة")} ${s.number}` : t("فاتورة (بدون رقم مسجّل)")}</p>
-                    <p className="shrink-0 text-xs text-muted-foreground">{formatDateTime(new Date(s.at).toISOString())}</p>
+                    <p className="text-xs font-bold">
+                      {s.number ? `${t("فاتورة")} ${s.number}` : t("فاتورة (بدون رقم مسجّل)")}
+                    </p>
+                    <p className="shrink-0 text-xs text-muted-foreground">
+                      {formatDateTime(new Date(s.at).toISOString())}
+                    </p>
                   </div>
                   {(s.before || s.after) && (
                     <p className="mt-0.5 text-xs">
                       {t("قبل:")} {sweepSide(s.before)} — {t("بعد:")} {sweepSide(s.after)}
                     </p>
                   )}
-                  <p className="mt-1 break-words text-xs text-destructive-deep">{shownSendProblem(s.reason)}</p>
-                  <p className="mt-0.5 text-xs font-bold text-destructive-deep">{t("نهائي — التعديل ده مش هيتحفظ.")}</p>
+                  <p className="mt-1 break-words text-xs text-destructive-deep">
+                    {shownSendProblem(s.reason)}
+                  </p>
+                  <p className="mt-0.5 text-xs font-bold text-destructive-deep">
+                    {t("نهائي — التعديل ده مش هيتحفظ.")}
+                  </p>
                 </div>
               ))}
             </div>
@@ -317,7 +358,9 @@ export function PendingWritesDialog({
 /** الفاتورة قبل التعديل وبعده بالحقول اللي بتحرّك الرصيد. */
 function sweepSide(side?: EditSweepRow["before"]): string {
   if (!side) return "—";
-  const type = side.invoice_type ? INVOICE_TYPE_LABELS[side.invoice_type as InvoiceType] ?? side.invoice_type : "—";
+  const type = side.invoice_type
+    ? (INVOICE_TYPE_LABELS[side.invoice_type as InvoiceType] ?? side.invoice_type)
+    : "—";
   return `${type} · ${Number(side.total) || 0} · ${t("مدفوع")} ${Number(side.paid_amount) || 0}`;
 }
 
@@ -331,9 +374,14 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
     case "payment_delete":
       return { label: t("حذف سند") };
     case "stock_movement":
-      return { label: `${t("حركة مخزون")} — ${w.args.kind === "count" ? t("جرد") : t("تعديل كمية")}` };
+      return {
+        label: `${t("حركة مخزون")} — ${w.args.kind === "count" ? t("جرد") : t("تعديل كمية")}`,
+      };
     case "expense":
-      return { label: `${t("مصروف")} — ${w.args.description ?? ""}`, amount: Number(w.args.amount) };
+      return {
+        label: `${t("مصروف")} — ${w.args.description ?? ""}`,
+        amount: Number(w.args.amount),
+      };
     case "expense_update":
       return { label: t("تعديل مصروف"), amount: w.args.patch.amount };
     case "expense_delete":
@@ -364,7 +412,9 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
     case "product_delete":
       return { label: t("حذف صنف") };
     case "product_stop":
-      return { label: `${w.args.stoppedAt ? t("إيقاف صنف") : t("رجوع صنف للبيع")} — ${w.args.name ?? ""}` };
+      return {
+        label: `${w.args.stoppedAt ? t("إيقاف صنف") : t("رجوع صنف للبيع")} — ${w.args.name ?? ""}`,
+      };
     case "party":
       return { label: `${t("طرف")} — ${w.args.payload.name ?? ""}` };
     case "party_delete":
@@ -380,15 +430,27 @@ function describe(w: QueuedWrite): { label: string; amount?: number | undefined 
     case "warehouse":
       return { label: `${t("مخزن")} — ${w.args.name}` };
     case "cheque":
-      return { label: `${t("شيك")} — ${w.args.customer_name ?? ""}`, amount: Number(w.args.amount) };
+      return {
+        label: `${t("شيك")} — ${w.args.customer_name ?? ""}`,
+        amount: Number(w.args.amount),
+      };
     case "cheque_update":
       return { label: t("تعديل شيك"), amount: Number(w.args.patch.amount) };
     case "cheque_collect":
-      return { label: `${t("تحصيل شيك")} — ${w.args.cheque.customer_name ?? ""}`, amount: Number(w.args.cheque.amount) };
+      return {
+        label: `${t("تحصيل شيك")} — ${w.args.cheque.customer_name ?? ""}`,
+        amount: Number(w.args.cheque.amount),
+      };
     case "cheque_return":
-      return { label: `${t("ارتجاع شيك")} — ${w.args.cheque.customer_name ?? ""}`, amount: Number(w.args.cheque.amount) };
+      return {
+        label: `${t("ارتجاع شيك")} — ${w.args.cheque.customer_name ?? ""}`,
+        amount: Number(w.args.cheque.amount),
+      };
     case "cheque_delete":
-      return { label: `${t("حذف شيك")} — ${w.args.cheque.customer_name ?? ""}`, amount: Number(w.args.cheque.amount) };
+      return {
+        label: `${t("حذف شيك")} — ${w.args.cheque.customer_name ?? ""}`,
+        amount: Number(w.args.cheque.amount),
+      };
     case "promotion":
       return { label: t("عرض") };
     case "price_list":

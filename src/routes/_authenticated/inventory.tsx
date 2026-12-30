@@ -25,7 +25,15 @@ import { storedUserId } from "@/lib/auth-session";
 import { clearStocktakeDraft, readStocktakeDraft, saveStocktakeDraft } from "@/lib/stocktake-draft";
 import { currentUserId } from "@/lib/session";
 import { settleAppliedWrites, writeOrQueueAll } from "@/lib/write-queue";
-import { moneyWithCurrency, currencyOf, formatQty, formatDate, formatTime, round2, arabicCount } from "@/lib/format";
+import {
+  moneyWithCurrency,
+  currencyOf,
+  formatQty,
+  formatDate,
+  formatTime,
+  round2,
+  arabicCount,
+} from "@/lib/format";
 import { inventoryHtml, inventoryPagesHtml, notesText, openWhatsapp, sharePdf } from "@/lib/share";
 import { printDoc, printDocPages } from "@/lib/print-doc";
 import { getPaper } from "@/lib/print-settings";
@@ -39,11 +47,32 @@ import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { Input } from "@/components/ui/input";
 import { parseNumber } from "@/lib/format";
 import { formatStockQty, isLowStock, type Product } from "@/lib/types";
-import { isNegativeStock, stockAlertLabel, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
+import {
+  isNegativeStock,
+  stockAlertLabel,
+  stockAlertSentence,
+  stockAlertTotal,
+} from "@/lib/stock-alert";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
-import { baseToTyped, countBase, countLine, countServerBase, keptOnly, stocktakeSummary, stocktakeValue, stocktakeZeroes, typedToBase, type CountUnit } from "@/lib/stocktake";
-import { flushStocktakeTrace, readStocktakeTrace, traceStocktake, traceStocktakeSoon } from "@/lib/stocktake-trace";
+import {
+  baseToTyped,
+  countBase,
+  countLine,
+  countServerBase,
+  keptOnly,
+  stocktakeSummary,
+  stocktakeValue,
+  stocktakeZeroes,
+  typedToBase,
+  type CountUnit,
+} from "@/lib/stocktake";
+import {
+  flushStocktakeTrace,
+  readStocktakeTrace,
+  traceStocktake,
+  traceStocktakeSoon,
+} from "@/lib/stocktake-trace";
 import { readSavedListLoose } from "@/lib/offline-cache";
 import { readWrites } from "@/lib/write-queue";
 import type { Invoice } from "@/lib/types";
@@ -84,7 +113,9 @@ const SORTS: Array<[StockSort, string]> = [
 
 export const Route = createFileRoute("/_authenticated/inventory")({
   // The router turns ?low=1 into the number 1, so accept the number as well as the string.
-  validateSearch: (s: Record<string, unknown>): { low?: boolean | undefined } => ({ low: s["low"] === true || s["low"] === 1 || s["low"] === "1" || s["low"] === "true" }),
+  validateSearch: (s: Record<string, unknown>): { low?: boolean | undefined } => ({
+    low: s["low"] === true || s["low"] === 1 || s["low"] === "1" || s["low"] === "true",
+  }),
   head: () => ({
     meta: [
       { title: "المخزون — المندوب" },
@@ -95,7 +126,12 @@ export const Route = createFileRoute("/_authenticated/inventory")({
       { name: "twitter:card", content: "summary" },
     ],
   }),
-  loader: ({ context: { queryClient: qc } }) => settleWithin([qc.ensureQueryData(productsQuery()), qc.ensureQueryData(settingsQuery()), qc.ensureQueryData(teamQuery()).catch(() => null)]),
+  loader: ({ context: { queryClient: qc } }) =>
+    settleWithin([
+      qc.ensureQueryData(productsQuery()),
+      qc.ensureQueryData(settingsQuery()),
+      qc.ensureQueryData(teamQuery()).catch(() => null),
+    ]),
   // بوابة الصلاحية: «المخزون» مفتاح في شاشة الصلاحيات.
   component: () => (
     <PermissionGate permission="stock">
@@ -131,13 +167,23 @@ function InventoryBody() {
    * القايمة اللي الرئيسية بتقراها (الأصناف + الجرد اللي لسه على الجهاز + أرصدة الفرع المختار)،
    * والعدّادات كلها بتتحسب منها — فمستحيل الشاشتين يقولوا رقمين.
    */
-  const { products, stored, rows: shownProducts, counts: stockCounts, productsMissing, stockUnknown } = useInventoryRows(shownView);
+  const {
+    products,
+    stored,
+    rows: shownProducts,
+    counts: stockCounts,
+    productsMissing,
+    stockUnknown,
+  } = useInventoryRows(shownView);
   /**
    * **الرصيد المخزّن بلا الجردة اللي على الجهاز** (٣٠ ديسمبر ٢٠٢٦): ده الأساس اللي بيتكتب في أمر
    * الجرد، لأن السيرفر بيطبّق فرق على رصيده هو. رقم الشاشة (اللي فيه الجردة المعلّقة) بيفضل في سطر
    * الحركة اللي بيشرح للمستخدم اللي شافه.
    */
-  const storedQtyOnly = useMemo(() => new Map(stored.map((p) => [p.id, Number(p.qty)] as const)), [stored]);
+  const storedQtyOnly = useMemo(
+    () => new Map(stored.map((p) => [p.id, Number(p.qty)] as const)),
+    [stored],
+  );
   /**
    * مخزن الجرد. شركة عندها مخزن واحد: الجرد فيه، والفرق بيتحمّل عليه — زي ما كان. أكثر من مخزن:
    * الشاشة بتعدّ كمية الشركة كلها (والجرد بيسجّل كمية الشركة)، فالفرق **ما يتحمّلش على مخزن
@@ -204,15 +250,26 @@ function InventoryBody() {
     if (narrowed(shownView)) setBranchChoice("all");
   }, [stocktake, shownView.filtering, shownView.scoped, shownView.branchId]);
   /** الرصيد المخزّن لكل صنف — المقارنة عليه، مش على الصف المعروض (٢٤ ديسمبر ٢٠٢٦، ٣٤٤). */
-  const storedQty = useMemo(() => new Map(products.map((p) => [p.id, Number(p.qty)] as const)), [products]);
+  const storedQty = useMemo(
+    () => new Map(products.map((p) => [p.id, Number(p.qty)] as const)),
+    [products],
+  );
   /**
    * **رقم الشاشة لكل صنف** (٢٩ ديسمبر ٢٠٢٦): الجرد بيتقاس عليه، مش على المخزّن — الشرح في
    * `countBase` في `stocktake.ts`.
    */
-  const shownQty = useMemo(() => new Map(shownProducts.map((p) => [p.id, Number(p.qty)] as const)), [shownProducts]);
+  const shownQty = useMemo(
+    () => new Map(shownProducts.map((p) => [p.id, Number(p.qty)] as const)),
+    [shownProducts],
+  );
   /** الأصناف اللي رقمها اتغيّر عن المخزّن: هي بس اللي بتتكتب في الجردة. */
   const changes = useMemo(
-    () => products.filter((p) => counts[p.id] !== undefined && Math.abs(Number(counts[p.id]) - (storedQty.get(p.id) ?? Number(p.qty))) > 0.0001),
+    () =>
+      products.filter(
+        (p) =>
+          counts[p.id] !== undefined &&
+          Math.abs(Number(counts[p.id]) - (storedQty.get(p.id) ?? Number(p.qty))) > 0.0001,
+      ),
     [products, counts, storedQty],
   );
 
@@ -228,7 +285,10 @@ function InventoryBody() {
     );
     if (pending.length > 0) {
       const ok = typeof window === "undefined" ? true : window.confirm(zeroCountQuestion(pending));
-      traceStocktake("counts", `صفر على ${pending.length} صنف كان فيهم رصيد — ${ok ? "اتأكد" : "اتلغى"}`);
+      traceStocktake(
+        "counts",
+        `صفر على ${pending.length} صنف كان فيهم رصيد — ${ok ? "اتأكد" : "اتلغى"}`,
+      );
       if (!ok) return;
     }
     await applyStocktakeNow();
@@ -255,7 +315,13 @@ function InventoryBody() {
      */
     if (changes.length === 0) {
       const countedIds = Object.keys(counts).filter((id) => counts[id] !== undefined);
-      traceStocktake("counts", `مفيش فروق · معدود ${countedIds.length} · ${countedIds.slice(0, 3).map((id) => `${id}: ${Number(counts[id])}`).join(" · ")}`);
+      traceStocktake(
+        "counts",
+        `مفيش فروق · معدود ${countedIds.length} · ${countedIds
+          .slice(0, 3)
+          .map((id) => `${id}: ${Number(counts[id])}`)
+          .join(" · ")}`,
+      );
       toast.success(
         countedIds.length === 0
           ? t("مفيش كمية متعدّدة — اكتب العدّ الأول")
@@ -270,7 +336,13 @@ function InventoryBody() {
       toast.error(t("في كمية بالسالب في الجرد — صحّحها الأول"));
       return;
     }
-    traceStocktake("counts", `مدخلات ${Object.keys(counts).length} · تغييرات ${changes.length} · ${changes.slice(0, 3).map((p) => `${p.name}: ${Number(p.qty)}→${counts[p.id]}`).join(" · ")}`);
+    traceStocktake(
+      "counts",
+      `مدخلات ${Object.keys(counts).length} · تغييرات ${changes.length} · ${changes
+        .slice(0, 3)
+        .map((p) => `${p.name}: ${Number(p.qty)}→${counts[p.id]}`)
+        .join(" · ")}`,
+    );
     /**
      * **مفيش عدّ بلا مالك** (٢٦ ديسمبر ٢٠٢٦، vc386): وقت العدّ بيتخزن بمفتاح المستخدم
      * (`stock-count-at:v1:<user>`). لو المستخدم مش معروف، الكمية هتتحفظ والوقت لأ — وبعد الريلود
@@ -279,14 +351,18 @@ function InventoryBody() {
     const countUser = storedUserId();
     if (!countUser) {
       traceStocktake("counts", "مفيش مستخدم على الجهاز — الجرد مرفوض");
-      toast.error(t("مش قادر أعرّف المستخدم على الجهاز — الجرد مش هيتحفظ. اقفل البرنامج وافتحه تاني وجرّب."));
+      toast.error(
+        t("مش قادر أعرّف المستخدم على الجهاز — الجرد مش هيتحفظ. اقفل البرنامج وافتحه تاني وجرّب."),
+      );
       return;
     }
     setSaving(true);
     // The counted number shows at once: a stocktake is done in a shop, and the shop is where the
     // signal is missing. It goes to the queue when it cannot reach the server, never back at him.
     const before = new Map(changes.map((p) => [p.id, Number(p.qty)] as const));
-    qc.setQueryData<Product[]>(productsQuery().queryKey, (old) => (old ? old.map((p) => (counts[p.id] !== undefined ? { ...p, qty: counts[p.id]! } : p)) : old));
+    qc.setQueryData<Product[]>(productsQuery().queryKey, (old) =>
+      old ? old.map((p) => (counts[p.id] !== undefined ? { ...p, qty: counts[p.id]! } : p)) : old,
+    );
     const failedIds = new Set<string>();
     let queued = 0;
     try {
@@ -296,7 +372,9 @@ function InventoryBody() {
        * تانية، أو إعادة بعد فشل جزئي) كانت بتكتب **حركة تانية** لنفس العدّ. دلوقتي الاتنين من نفس
        * المعرّف الثابت، فالدوسة التانية بتتعرّف على الصف الموجود ومش بتكتبه تاني.
        */
-      const stableIds = new Map(changes.map((p) => [p.id, countIds.current.get(p.id) ?? newId()] as const));
+      const stableIds = new Map(
+        changes.map((p) => [p.id, countIds.current.get(p.id) ?? newId()] as const),
+      );
       const batch = changes.map((p) => {
         const stableId = stableIds.get(p.id)!;
         countIds.current.set(p.id, stableId);
@@ -338,7 +416,11 @@ function InventoryBody() {
          * **سطر حركة «جرد» مستقل** لكل صنف — بيفضل في السجل حتى لو الأمر الأساسي اتعالج بطريقة تانية.
          */
         const logRows = changes.map((p) => {
-          const before = countBase({ drafted: bases[p.id], shown: shownQty.get(p.id), stored: Number(p.qty) });
+          const before = countBase({
+            drafted: bases[p.id],
+            shown: shownQty.get(p.id),
+            stored: Number(p.qty),
+          });
           const after = Number(counts[p.id]) || 0;
           return {
             op: "stock_movement" as const,
@@ -356,26 +438,31 @@ function InventoryBody() {
             },
           };
         });
-        const done = await withDeadline(writeOrQueueAll([...batch, ...logRows]), 8_000).catch(() => null);
+        const done = await withDeadline(writeOrQueueAll([...batch, ...logRows]), 8_000).catch(
+          () => null,
+        );
         if (done) queued += done.queued;
         else for (const p of changes) failedIds.add(p.id);
       } catch {
         for (const p of changes) failedIds.add(p.id);
       }
       const uid = countUser;
-      const applied =
-        (await withDeadline(
-          applyCountedQuantities(
-            uid ?? "",
-            new Map(changes.map((p) => [p.id, Number(counts[p.id])] as const)),
-            new Map(changes.map((p) => [p.id, String(p.name)] as const)),
-          ),
-          8_000,
-        ).catch(() => null)) ?? {
-          saved: [],
-          failed: changes.map((p) => ({ id: p.id, name: String(p.name), reason: "timeout" as const })),
-          timedOut: true,
-        };
+      const applied = (await withDeadline(
+        applyCountedQuantities(
+          uid ?? "",
+          new Map(changes.map((p) => [p.id, Number(counts[p.id])] as const)),
+          new Map(changes.map((p) => [p.id, String(p.name)] as const)),
+        ),
+        8_000,
+      ).catch(() => null)) ?? {
+        saved: [],
+        failed: changes.map((p) => ({
+          id: p.id,
+          name: String(p.name),
+          reason: "timeout" as const,
+        })),
+        timedOut: true,
+      };
       for (const bad of applied.failed) failedIds.add(bad.id);
       if (applied.failed.length > 0) {
         const names = applied.failed.map((f) => f.name);
@@ -385,7 +472,13 @@ function InventoryBody() {
             ? "الصنف مش في قائمة الجهاز"
             : "الكمية مرفوضة";
         traceStocktake("after", `فشل ${names.length}: ${names.slice(0, 5).join(" · ")} — ${why}`);
-        toast.error(t("تعذر تحديث {n} صنف: {names} — {why}", { n: String(names.length), names: names.slice(0, 3).join(" · "), why }));
+        toast.error(
+          t("تعذر تحديث {n} صنف: {names} — {why}", {
+            n: String(names.length),
+            names: names.slice(0, 3).join(" · "),
+            why,
+          }),
+        );
       }
       /**
        * **العدّ ما يبقاش قاعدة إلا لو اتسجل فعلًا** (٢٤ ديسمبر ٢٠٢٦، ٣٤٤): كان بيتسجل لكل الأصناف
@@ -393,7 +486,9 @@ function InventoryBody() {
        * «اتلغى الجرد ومفيش حاجة اتسجلت» والرصيد لسه ١٨.
        */
       const savedIds = new Set(
-        (applied.saved ?? []).map((x) => (typeof x === "string" ? x : ((x as { id?: string })?.id ?? ""))).filter(Boolean),
+        (applied.saved ?? [])
+          .map((x) => (typeof x === "string" ? x : ((x as { id?: string })?.id ?? "")))
+          .filter(Boolean),
       );
       /**
        * **وقت العدّ يتسجل مع الحفظ، ويتأكد إنه اتسجل** (٢٦ ديسمبر ٢٠٢٦، vc386).
@@ -418,22 +513,36 @@ function InventoryBody() {
         });
       if (settledIds.length > 0) settleAppliedWrites(countUser, settledIds);
       const countedSavedIds = changes.filter((p) => savedIds.has(p.id)).map((p) => p.id);
-      const countTimesMissed = countedSavedIds.length ? rememberCountsStrict(uid, countedSavedIds) : [];
+      const countTimesMissed = countedSavedIds.length
+        ? rememberCountsStrict(uid, countedSavedIds)
+        : [];
       if (countTimesMissed.length > 0) {
         for (const id of countTimesMissed) failedIds.add(id);
         traceStocktake("after", `وقت العدّ ما اتسجلش لـ${countTimesMissed.length} صنف`);
         toast.error(
-          t("العدّ اتحفظ بس وقته ما اتسجلش لـ{n} صنف — الرصيد ممكن يرجع للقديم بعد الريلود. اضغط اعتماد الجرد تاني.", {
-            n: String(countTimesMissed.length),
-          }),
+          t(
+            "العدّ اتحفظ بس وقته ما اتسجلش لـ{n} صنف — الرصيد ممكن يرجع للقديم بعد الريلود. اضغط اعتماد الجرد تاني.",
+            {
+              n: String(countTimesMissed.length),
+            },
+          ),
         );
       }
       const written = applied.saved.length;
-      const after = await withDeadline(readSavedEntryNamed<Product[]>(uid ?? "", "products").catch(() => undefined), 3_000).catch(() => undefined);
+      const after = await withDeadline(
+        readSavedEntryNamed<Product[]>(uid ?? "", "products").catch(() => undefined),
+        3_000,
+      ).catch(() => undefined);
       const afterRows = Array.isArray(after?.data) ? after!.data : [];
       // **ممنوع `NaN` في السجل** (٢١ ديسمبر ٢٠٢٦): لو القراءة الراجعة ناقصة، السطر بيقول «—» مش
       // `NaN` — الرقم اللي بيقراه مينا في السجل لازم يكون رقم أو شرطة.
-      traceStocktake("after", `اتكتب ${written ?? "فشل"} · ${changes.slice(0, 3).map((p) => `${p.name}: ${qtyText(afterRows.find((x) => x.id === p.id)?.qty)}`).join(" · ")}`);
+      traceStocktake(
+        "after",
+        `اتكتب ${written ?? "فشل"} · ${changes
+          .slice(0, 3)
+          .map((p) => `${p.name}: ${qtyText(afterRows.find((x) => x.id === p.id)?.qty)}`)
+          .join(" · ")}`,
+      );
     } finally {
       setSaving(false);
     }
@@ -441,7 +550,11 @@ function InventoryBody() {
     // رفضه السيرفر كان بيخلّي الجرد كله يتكتب تاني من الأول (١٩ ديسمبر ٢٠٢٦).
     if (failedIds.size > 0) {
       qc.setQueryData<Product[]>(productsQuery().queryKey, (old) =>
-        old ? old.map((p) => (failedIds.has(p.id) ? { ...p, qty: before.get(p.id) ?? Number(p.qty) } : p)) : old,
+        old
+          ? old.map((p) =>
+              failedIds.has(p.id) ? { ...p, qty: before.get(p.id) ?? Number(p.qty) } : p,
+            )
+          : old,
       );
     }
     // Online: refetch. Offline: write the list to the device - invalidating there left the products
@@ -453,7 +566,12 @@ function InventoryBody() {
      * أصلاً، فالسجل بيتكتب هنا لكل الأصناف، والفاشل بيتعلّم.
      */
     recordCountedStocktake(
-      changes.map((p) => ({ id: p.id, name: String(p.name), qty: Number(counts[p.id] ?? 0), systemQty: Number(p.qty) })),
+      changes.map((p) => ({
+        id: p.id,
+        name: String(p.name),
+        qty: Number(counts[p.id] ?? 0),
+        systemQty: Number(p.qty),
+      })),
       failedIds,
     );
     if (failedIds.size > 0) {
@@ -462,7 +580,11 @@ function InventoryBody() {
       setBases((b) => keptOnly(b, failedIds));
       setUnits((u) => keptOnly(u, failedIds));
       setStocktake(true);
-      toast.error(t("تعذر تحديث {n} — الكميات لسه على الشاشة، اعتمد تاني", { n: arabicCount(failedIds.size, "صنف", "صنفين", "أصناف") }));
+      toast.error(
+        t("تعذر تحديث {n} — الكميات لسه على الشاشة، اعتمد تاني", {
+          n: arabicCount(failedIds.size, "صنف", "صنفين", "أصناف"),
+        }),
+      );
       return;
     }
     setCounts({});
@@ -471,8 +593,16 @@ function InventoryBody() {
     setStocktake(false);
     if (draftUser) clearStocktakeDraft(draftUser);
     countIds.current = new Map();
-    if (queued) toast.success(t("اتحفظ الجرد على الجهاز ({n}) وبيتحدّث لوحده", { n: arabicCount(changes.length, "صنف", "صنفين", "أصناف") }));
-    else toast.success(t("تم اعتماد الجرد ({n})", { n: arabicCount(changes.length, "صنف", "صنفين", "أصناف") }));
+    if (queued)
+      toast.success(
+        t("اتحفظ الجرد على الجهاز ({n}) وبيتحدّث لوحده", {
+          n: arabicCount(changes.length, "صنف", "صنفين", "أصناف"),
+        }),
+      );
+    else
+      toast.success(
+        t("تم اعتماد الجرد ({n})", { n: arabicCount(changes.length, "صنف", "صنفين", "أصناف") }),
+      );
   };
   const s = search.trim().toLowerCase();
   // البحث بالعربي بيتوحّد زي شاشة الأصناف: «شاى» بيلاقي «شاي»، «باميه» بيلاقي «بامية».
@@ -496,7 +626,9 @@ function InventoryBody() {
     }
     // الفرق مش هيتحمّل على مخزن بعينه: بيتحفظ «من غير مخزن» ويظهر جنب رقم الفرع.
     if (!countWarehouse && warehouses.length > 1) {
-      toast.info(t("الجرد على مستوى الشركة — الفرق بيتحفظ «من غير مخزن» ومش بيتحمّل على مخزن بعينه."));
+      toast.info(
+        t("الجرد على مستوى الشركة — الفرق بيتحفظ «من غير مخزن» ومش بيتحمّل على مخزن بعينه."),
+      );
     }
     setStocktake(true);
   };
@@ -534,7 +666,10 @@ function InventoryBody() {
     const factor = product?.unit2_factor;
     const unitNow = unitsRef.current[id] ?? "base";
     const base = typedToBase(typed, unitNow, factor);
-    traceStocktakeSoon("input", `${product?.name ?? id} · مكتوب ${typed} · وحدة ${unitNow} · معامل ${factor ?? 1} · أساسي ${base} · النظام ${systemQty}`);
+    traceStocktakeSoon(
+      "input",
+      `${product?.name ?? id} · مكتوب ${typed} · وحدة ${unitNow} · معامل ${factor ?? 1} · أساسي ${base} · النظام ${systemQty}`,
+    );
     setCounts((c) => ({ ...c, [id]: base }));
   }, []);
   const onRowUnit = useCallback((id: string, u: CountUnit) => {
@@ -550,8 +685,10 @@ function InventoryBody() {
         if (at !== bt) return at < bt ? 1 : -1;
         return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
       });
-    if (sort === "qtyAsc") return [...rows].sort((a, b) => (Number(a.qty) || 0) - (Number(b.qty) || 0) || byName(a, b));
-    if (sort === "qtyDesc") return [...rows].sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0) || byName(a, b));
+    if (sort === "qtyAsc")
+      return [...rows].sort((a, b) => (Number(a.qty) || 0) - (Number(b.qty) || 0) || byName(a, b));
+    if (sort === "qtyDesc")
+      return [...rows].sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0) || byName(a, b));
     return [...rows].sort(byName);
   };
   const renderCount = useRef(0);
@@ -559,16 +696,29 @@ function InventoryBody() {
   const filtered = useMemo(() => {
     const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
     const rows = sorted(
-      shownProducts.filter((p) => (!lowOnly || isLowStock(p)) && (!s || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns))),
+      shownProducts.filter(
+        (p) =>
+          (!lowOnly || isLowStock(p)) &&
+          (!s || normalizeArabicName(`${p.name} ${p.code ?? ""}`).includes(ns)),
+      ),
     );
-    const took = Math.round(((typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt) * 10) / 10;
-    noteScreenCost("inventory", `أصناف ${shownProducts.length} · معروض ${rows.length} · بناء القايمة ${took}ms · رسم ${renderCount.current} · وضع ${narrowed(shownView) ? "فرع" : "كل الفروع"} · بحث ${s ? "نعم" : "لا"}`);
+    const took =
+      Math.round(
+        ((typeof performance !== "undefined" ? performance.now() : Date.now()) - startedAt) * 10,
+      ) / 10;
+    noteScreenCost(
+      "inventory",
+      `أصناف ${shownProducts.length} · معروض ${rows.length} · بناء القايمة ${took}ms · رسم ${renderCount.current} · وضع ${narrowed(shownView) ? "فرع" : "كل الفروع"} · بحث ${s ? "نعم" : "لا"}`,
+    );
     return rows;
   }, [shownProducts, lowOnly, s, ns, sort]);
   useEffect(() => {
     setVisible(LIST_PAGE);
   }, [s, sort, lowOnly, shownView.branchId, shownView.scoped, shownView.filtering]);
-  const low = useMemo(() => (stockUnknown ? [] : shownProducts.filter(isLowStock)), [shownProducts, stockUnknown]);
+  const low = useMemo(
+    () => (stockUnknown ? [] : shownProducts.filter(isLowStock)),
+    [shownProducts, stockUnknown],
+  );
   // قيمة المخزون = مجموع قيم الصفوف زي ما بتتعرض (كل صف بيتقرّب لقرشين). الجمع الخام كان
   // بيدي إجمالي مختلف عن مجموع الصفوف: صفوف 3.34 × 3 = 10.02 وإجمالي 10. نفس قاعدة إجمالي الأرباح.
   /**
@@ -587,7 +737,10 @@ function InventoryBody() {
   const needsInvoiceCost = shownProducts.some((p) => !(Number(p.cost_price) > 0));
   const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
   const costsPending = needsInvoiceCost && invoiceCosts.isPending;
-  const totals = useMemo(() => inventoryValue(shownProducts, invoiceCosts.data), [shownProducts, invoiceCosts.data]);
+  const totals = useMemo(
+    () => inventoryValue(shownProducts, invoiceCosts.data),
+    [shownProducts, invoiceCosts.data],
+  );
   const value = totals.cost;
   /**
    * **إجمالي البيع** (٢٥ ديسمبر ٢٠٢٦، طلب مينا: «المخزون خليه بسعرين — التكلفة وسعر البيع»).
@@ -606,7 +759,10 @@ function InventoryBody() {
    * مش محسوبة» — رقم وحكاية متناقضين على نفس الشاشة، والورق يطبع 0.00 لصنف سعره معروف.
    */
   const uncostedStock = useMemo(
-    () => shownProducts.filter((p) => Number(p.qty) > 0 && !(shownPurchaseCost(p, invoiceCosts.data).value > 0)),
+    () =>
+      shownProducts.filter(
+        (p) => Number(p.qty) > 0 && !(shownPurchaseCost(p, invoiceCosts.data).value > 0),
+      ),
     [shownProducts, invoiceCosts.data],
   );
 
@@ -616,12 +772,20 @@ function InventoryBody() {
   // **الورق بيطبع نفس سعر الشاشة** (٢٩ ديسمبر ٢٠٢٦): كان بيطبع `cost_price` الخام، فصنف سعره من آخر
   // فاتورة شراء يطلع في الورقة 0.00 وإجمالي الورقة يحسبه — واللي بياخد الورقة يشوف رقمين.
   const reportRows = () =>
-    filtered.map((p) => ({ name: p.name, unit: p.unit, qty: Number(p.qty), cost: shownPurchaseCost(p, invoiceCosts.data).value }));
+    filtered.map((p) => ({
+      name: p.name,
+      unit: p.unit,
+      qty: Number(p.qty),
+      cost: shownPurchaseCost(p, invoiceCosts.data).value,
+    }));
   // **الورق بياخد تحذيرات الشاشة**: الشاشة بتقول «{n} صنف بكمية من غير سعر شراء — قيمتهم مش محسوبة»،
   // والورق/PDF/الواتساب كانوا بيطبعوا «قيمة المخزون ٤٠٬٠٠٠» وسطورهم «0.00» بلا حرف بيقول كده.
   // ورقة مخزون بتتبعت للمحاسب برقم ناقص = غلطة بيتحاسب عليها.
   const uncostedShown = useMemo(
-    () => filtered.filter((p) => Number(p.qty) > 0 && !(shownPurchaseCost(p, invoiceCosts.data).value > 0)),
+    () =>
+      filtered.filter(
+        (p) => Number(p.qty) > 0 && !(shownPurchaseCost(p, invoiceCosts.data).value > 0),
+      ),
     [filtered, invoiceCosts.data],
   );
   /**
@@ -629,7 +793,10 @@ function InventoryBody() {
    * التكلفة وإجمالي البيع. الشاشة كان فيها الرقمين، والورق/PDF/الواتساب بيطبعوا التكلفة بس —
    * فاللي بياخد الورقة يشوف نص الحقيقة. القيمة السالبة سطر لوحده (مش مدفونة في الصافي).
    */
-  const paperTotals = useMemo(() => inventoryValue(filtered, invoiceCosts.data), [filtered, invoiceCosts.data]);
+  const paperTotals = useMemo(
+    () => inventoryValue(filtered, invoiceCosts.data),
+    [filtered, invoiceCosts.data],
+  );
   const totalsLines = (v: ReturnType<typeof inventoryValue>) =>
     [
       `${t("قيمة المخزون بسعر البيع")}: ${moneyWithCurrency(v.sale, settings)}`,
@@ -639,17 +806,41 @@ function InventoryBody() {
         : "",
     ].filter(Boolean) as string[];
   const paperNotes = [
-    productsMissing && !isLocalOnly() ? t("قايمة الأصناف لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
-    stockUnknown && !isLocalOnly() ? t("أرصدة الفروع لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر") : "",
+    productsMissing && !isLocalOnly()
+      ? t("قايمة الأصناف لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر")
+      : "",
+    stockUnknown && !isLocalOnly()
+      ? t("أرصدة الفروع لسه ما نزلتش على الجهاز — الرقم ناقص، مش صفر")
+      : "",
     uncostedShown.length > 0
-      ? `${arabicCount(uncostedShown.length, "صنف", "صنفين", "أصناف")} بكمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده`
+      ? t("{n} بكمية من غير سعر شراء — قيمتها مش محسوبة في الرقم ده", {
+          n: arabicCount(uncostedShown.length, "صنف", "صنفين", "أصناف"),
+        })
       : "",
     ...totalsLines(paperTotals),
   ].filter(Boolean) as string[];
   // A4 ورقة واحدة سايب المتصفح يقسّمها؛ التقسيم ٥٥ صف للحراري بس.
-  const print = () => void (getPaper() === "a4"
-    ? printDoc(inventoryHtml(settings.store_name, reportRows(), currencyOf(settings), settings, paperNotes))
-    : printDocPages(inventoryPagesHtml(settings.store_name, reportRows(), currencyOf(settings), settings, undefined, paperNotes)));
+  const print = () =>
+    void (getPaper() === "a4"
+      ? printDoc(
+          inventoryHtml(
+            settings.store_name,
+            reportRows(),
+            currencyOf(settings),
+            settings,
+            paperNotes,
+          ),
+        )
+      : printDocPages(
+          inventoryPagesHtml(
+            settings.store_name,
+            reportRows(),
+            currencyOf(settings),
+            settings,
+            undefined,
+            paperNotes,
+          ),
+        ));
   const whatsapp = () => {
     /**
      * **قيمة المخزون في الواتساب من نفس دالة الشاشة والورق** (٢٨ ديسمبر ٢٠٢٦).
@@ -671,7 +862,16 @@ function InventoryBody() {
   };
   const pdf = async () => {
     try {
-      const { result } = await sharePdf(inventoryHtml(settings.store_name, reportRows(), currencyOf(settings), settings, paperNotes), `${t("تقرير المخزون")}-${cairoDay(new Date())}.pdf`);
+      const { result } = await sharePdf(
+        inventoryHtml(
+          settings.store_name,
+          reportRows(),
+          currencyOf(settings),
+          settings,
+          paperNotes,
+        ),
+        `${t("تقرير المخزون")}-${cairoDay(new Date())}.pdf`,
+      );
       if (result === "downloaded") toast.success(t("تم تنزيل الملف"));
     } catch {
       toast.error(t("تعذر إنشاء الملف — جرّب تاني"));
@@ -720,14 +920,30 @@ function InventoryBody() {
           />
         </Link>
         <Link to="/products" className="block">
-          <Stat label={t("إجمالي البيع")} value={productsMissing || stockUnknown ? "—" : <Money value={saleValue} settings={settings} />} />
+          <Stat
+            label={t("إجمالي البيع")}
+            value={
+              productsMissing || stockUnknown ? (
+                "—"
+              ) : (
+                <Money value={saleValue} settings={settings} />
+              )
+            }
+          />
         </Link>
-        <button type="button" className="block text-start" onClick={() => setLowOnly((v) => !v)} aria-pressed={lowOnly}>
+        <button
+          type="button"
+          className="block text-start"
+          onClick={() => setLowOnly((v) => !v)}
+          aria-pressed={lowOnly}
+        >
           {/* **قايمة الأصناف مش على الجهاز ≠ صفر أصناف منخفضة**: البلاطة كانت بتقرا «٠» والتنبيه
               ما بيظهرش، بينما العدد الحقيقي مش معروف (١٩ ديسمبر ٢٠٢٦). */}
           <Stat
             label={t("أصناف منخفضة")}
-            value={productsMissing || stockUnknown || !stockCounts ? "—" : String(stockCounts.attention)}
+            value={
+              productsMissing || stockUnknown || !stockCounts ? "—" : String(stockCounts.attention)
+            }
             danger={!productsMissing && !stockUnknown && !!stockCounts && stockCounts.attention > 0}
           />
         </button>
@@ -738,15 +954,19 @@ function InventoryBody() {
           {totals.negativeCost < 0 ? (
             <>
               {" · "}
-              {t("قيمة الأصناف السالبة (على جنب):")} <Money value={totals.negativeCost} settings={settings} />
+              {t("قيمة الأصناف السالبة (على جنب):")}{" "}
+              <Money value={totals.negativeCost} settings={settings} />
             </>
           ) : null}
           {uncostedStock.length > 0 ? (
             <>
               {" · "}
-              {t("{n} عليها رصيد وسعرها صفر — قيمتها مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.", {
-                n: arabicCount(uncostedStock.length, "صنف", "صنفين", "أصناف"),
-              })}
+              {t(
+                "{n} عليها رصيد وسعرها صفر — قيمتها مش محسوبة في الرقم ده. سجّل سعر الشراء من شاشة الأصناف.",
+                {
+                  n: arabicCount(uncostedStock.length, "صنف", "صنفين", "أصناف"),
+                },
+              )}
             </>
           ) : null}
         </p>
@@ -755,94 +975,112 @@ function InventoryBody() {
         <div className="mt-3 rounded-xl border border-primary bg-primary-soft p-3">
           <div className="flex items-center justify-between gap-2">
             <p className="text-sm font-extrabold text-primary">{t("وضع الجرد")}</p>
-            <button type="button" onClick={cancelStocktake} className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold">
+            <button
+              type="button"
+              onClick={cancelStocktake}
+              className="rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold"
+            >
               {t("إلغاء الجرد")}
             </button>
           </div>
           <p className="mt-1 text-xs text-muted-foreground">
-            {t("اكتب الكمية اللي عدّيتها في «العدّ». اللي تسيبه فاضي ما بيتغيّرش. الرقم اللي في «بالنظام» هو اللي على الجهاز دلوقتي.")}
+            {t(
+              "اكتب الكمية اللي عدّيتها في «العدّ». اللي تسيبه فاضي ما بيتغيّرش. الرقم اللي في «بالنظام» هو اللي على الجهاز دلوقتي.",
+            )}
           </p>
         </div>
       )}
-      {isAdmin && stocktake && (() => {
-        // ملخص قبل الاعتماد: الأصناف اللي هتتغير بس، بالفرق، ولو حصلت حركة على صنف أثناء الجرد بتتقال.
-        const lines = products
-          .filter((p) => counts[p.id] !== undefined)
-          .map((p) => ({
-            name: p.name,
-            result: countLine({
-              baseUnit: p.unit,
-              secondName: p.unit2_name,
-              factor: p.unit2_factor,
-              // **قيمة فرق الجرد بنفس مصدر سعر الشراء** (٢٩ ديسمبر ٢٠٢٦): كان بيقرا `cost_price` الخام،
-              // فصنف سعره من آخر فاتورة شراء بيقول «قيمته مش معروفة» والملخص يعدّه في «مش معروف قيمتهم».
-              costPrice: shownPurchaseCost(p, invoiceCosts.data).value,
-              systemQty: Number(p.qty),
-              /**
-               * **الأساس هنا مش أساس أمر الجرد** (٣٠ ديسمبر ٢٠٢٦): `base` اللي بيتبعت للسيرفر هو
-               * `products.qty` (السيرفر بيحسب `v_target = p_qty + (v_now − p_base)`)، لكن `baseQty`
-               * هنا مش بيتكتب في أي حاجة — وظيفته الوحيدة إن `countLine` تعرف **الرقم اللي كان على
-               * الشاشة أول ما بدأ يكتب**، فتقول «فيه حركة على الصنف أثناء الجرد».
-               *
-               * خلطهم (`baseQty: Number(p.qty)`) بيخلّي `startedAt == systemQty` دايمًا، فالسطر ده
-               * **مستحيل يظهر** — والملخص يبقى ساكت على بيع أو شراء وقع في نص الجرد.
-               */
-              baseQty: bases[p.id] ?? Number(p.qty),
-              typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
-              unit: units[p.id] ?? "base",
-            }),
-          }));
-        if (lines.length === 0) return null;
-        const money = stocktakeValue(lines);
-        /**
-         * **الصنف اللي هيبقى صفر لازم يتقال بالاسم والفلوس** (٣٠ ديسمبر ٢٠٢٦): الملخص كان بيقول
-         * «N صنف هيتغير» وبس، والصنف اللي اعدّ صفر كان بيمرّ كسطر «−N» وسط الفروق. ده اللي بيتقرا
-         * قبل الدوس، فلازم يقول كام صنف هيخرج من المخزن وبكام.
-         */
-        const zeroes = stocktakeZeroes(lines);
-        return (
-          <div className="mt-3 rounded-xl border border-border bg-muted/40 p-2.5">
-            <p className="text-xs font-bold">{stocktakeSummary(lines)}</p>
-            {zeroes.count > 0 && (
-              <p className="mt-0.5 text-xs font-bold text-destructive-deep">
-                {`${arabicCount(zeroes.count, "صنف", "صنفين", "أصناف")} هيبقى صفر بعد الاعتماد${
-                  zeroes.count - zeroes.unpriced > 0
-                    ? ` — اللي هيخرج من المخزن ${moneyWithCurrency(Math.abs(zeroes.value), settings)}`
-                    : ""
-                }${zeroes.unpriced > 0 ? ` · ${arabicCount(zeroes.unpriced, "صنف", "صنفين", "أصناف")} من غير سعر شراء` : ""}`}
-              </p>
-            )}
-            {/* **الفرق بالفلوس**: «٦ قطع زيادة» مش بتقول إنهم ٦٠ ج.م على الرف. */}
-            {money.priced > 0 && (
-              /* **قيمة الفرق بلون اتجاهها** (٣٠ ديسمبر ٢٠٢٦): كانت `text-primary` دايمًا، ففرق سالب
+      {isAdmin &&
+        stocktake &&
+        (() => {
+          // ملخص قبل الاعتماد: الأصناف اللي هتتغير بس، بالفرق، ولو حصلت حركة على صنف أثناء الجرد بتتقال.
+          const lines = products
+            .filter((p) => counts[p.id] !== undefined)
+            .map((p) => ({
+              name: p.name,
+              result: countLine({
+                baseUnit: p.unit,
+                secondName: p.unit2_name,
+                factor: p.unit2_factor,
+                // **قيمة فرق الجرد بنفس مصدر سعر الشراء** (٢٩ ديسمبر ٢٠٢٦): كان بيقرا `cost_price` الخام،
+                // فصنف سعره من آخر فاتورة شراء بيقول «قيمته مش معروفة» والملخص يعدّه في «مش معروف قيمتهم».
+                costPrice: shownPurchaseCost(p, invoiceCosts.data).value,
+                systemQty: Number(p.qty),
+                /**
+                 * **الأساس هنا مش أساس أمر الجرد** (٣٠ ديسمبر ٢٠٢٦): `base` اللي بيتبعت للسيرفر هو
+                 * `products.qty` (السيرفر بيحسب `v_target = p_qty + (v_now − p_base)`)، لكن `baseQty`
+                 * هنا مش بيتكتب في أي حاجة — وظيفته الوحيدة إن `countLine` تعرف **الرقم اللي كان على
+                 * الشاشة أول ما بدأ يكتب**، فتقول «فيه حركة على الصنف أثناء الجرد».
+                 *
+                 * خلطهم (`baseQty: Number(p.qty)`) بيخلّي `startedAt == systemQty` دايمًا، فالسطر ده
+                 * **مستحيل يظهر** — والملخص يبقى ساكت على بيع أو شراء وقع في نص الجرد.
+                 */
+                baseQty: bases[p.id] ?? Number(p.qty),
+                typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
+                unit: units[p.id] ?? "base",
+              }),
+            }));
+          if (lines.length === 0) return null;
+          const money = stocktakeValue(lines);
+          /**
+           * **الصنف اللي هيبقى صفر لازم يتقال بالاسم والفلوس** (٣٠ ديسمبر ٢٠٢٦): الملخص كان بيقول
+           * «N صنف هيتغير» وبس، والصنف اللي اعدّ صفر كان بيمرّ كسطر «−N» وسط الفروق. ده اللي بيتقرا
+           * قبل الدوس، فلازم يقول كام صنف هيخرج من المخزن وبكام.
+           */
+          const zeroes = stocktakeZeroes(lines);
+          return (
+            <div className="mt-3 rounded-xl border border-border bg-muted/40 p-2.5">
+              <p className="text-xs font-bold">{stocktakeSummary(lines)}</p>
+              {zeroes.count > 0 && (
+                <p className="mt-0.5 text-xs font-bold text-destructive-deep">
+                  {`${t("{n} هيبقى صفر بعد الاعتماد", { n: arabicCount(zeroes.count, "صنف", "صنفين", "أصناف") })}${
+                    zeroes.count - zeroes.unpriced > 0
+                      ? t(" — اللي هيخرج من المخزن {v}", {
+                          v: moneyWithCurrency(Math.abs(zeroes.value), settings),
+                        })
+                      : ""
+                  }${zeroes.unpriced > 0 ? ` · ${t("{n} من غير سعر شراء", { n: arabicCount(zeroes.unpriced, "صنف", "صنفين", "أصناف") })}` : ""}`}
+                </p>
+              )}
+              {/* **الفرق بالفلوس**: «٦ قطع زيادة» مش بتقول إنهم ٦٠ ج.م على الرف. */}
+              {money.priced > 0 && (
+                /* **قيمة الفرق بلون اتجاهها** (٣٠ ديسمبر ٢٠٢٦): كانت `text-primary` دايمًا، ففرق سالب
                  ‎-٢٤٠ ج.م كان بيطلع فيروزي مطمّن. السالب تحذيري، والموجب أخضر، والصفر رمادي. */
-            <p className={`mt-0.5 text-xs font-bold ${money.total < -0.005 ? "text-destructive-deep" : money.total > 0.005 ? "text-success" : "text-muted-foreground"}`}>{t("قيمة الفرق: {v}", { v: moneyWithCurrency(money.total, settings) })}</p>
-            )}
-            {money.unpriced > 0 && (
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {`${arabicCount(money.unpriced, "صنف", "صنفين", "أصناف")} من غير سعر شراء — قيمتها مش محسوبة في الرقم ده`}
-              </p>
-            )}
-            <div className="mt-1 space-y-0.5">
-              {lines
-                .filter((l) => Math.abs(l.result.diffBase) > 0.0005)
-                .slice(0, 12)
-                .map((l) => (
-                  <p key={l.name} className="text-xs text-muted-foreground">
-                    {l.name}: {l.result.text}
-                  </p>
-                ))}
+                <p
+                  className={`mt-0.5 text-xs font-bold ${money.total < -0.005 ? "text-destructive-deep" : money.total > 0.005 ? "text-success" : "text-muted-foreground"}`}
+                >
+                  {t("قيمة الفرق: {v}", { v: moneyWithCurrency(money.total, settings) })}
+                </p>
+              )}
+              {money.unpriced > 0 && (
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {t("{n} من غير سعر شراء — قيمتها مش محسوبة في الرقم ده", {
+                    n: arabicCount(money.unpriced, "صنف", "صنفين", "أصناف"),
+                  })}
+                </p>
+              )}
+              <div className="mt-1 space-y-0.5">
+                {lines
+                  .filter((l) => Math.abs(l.result.diffBase) > 0.0005)
+                  .slice(0, 12)
+                  .map((l) => (
+                    <p key={l.name} className="text-xs text-muted-foreground">
+                      {l.name}: {l.result.text}
+                    </p>
+                  ))}
+              </div>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
       {isAdmin && stocktake && (
         /**
          * **الزرار بيقول إنه الخطوة النهائية** (٢٧ ديسمبر ٢٠٢٦): «اعتماد الجرد» كان اسمه ما بيقولش
          * إنه بيثبّت، ومستخدم ممكن يدوس مرة ويحسب الجرد خلص. السطر ده بيقول اللي هيحصل بالظبط.
          */
         <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-          {t("الضغط على «تأكيد الجرد نهائي» بيسجّل الفرق حركة مخزون ويقفل الجرد. مفيش خطوة تانية بعدها.")}
+          {t(
+            "الضغط على «تأكيد الجرد نهائي» بيسجّل الفرق حركة مخزون ويقفل الجرد. مفيش خطوة تانية بعدها.",
+          )}
         </p>
       )}
       {isAdmin && (
@@ -852,19 +1090,25 @@ function InventoryBody() {
           onClick={startOrApplyStocktake}
           disabled={saving}
         >
-          {saving
-            ? t("جارٍ الحفظ...")
-            : stocktake
-              ? t("تأكيد الجرد نهائي")
-              : t("بدء جرد المخزون")}
+          {saving ? t("جارٍ الحفظ...") : stocktake ? t("تأكيد الجرد نهائي") : t("بدء جرد المخزون")}
         </Button>
       )}
       {isAdmin && <StocktakeHistoryPanel products={products} />}
-      <Button className="mt-3 w-full" variant="info" onClick={print} disabled={products.length === 0}>
-        <Printer />  {t("طباعة تقرير المخزون")}
+      <Button
+        className="mt-3 w-full"
+        variant="info"
+        onClick={print}
+        disabled={products.length === 0}
+      >
+        <Printer /> {t("طباعة تقرير المخزون")}
       </Button>
-      <Button className="mt-2 w-full" variant="outline" onClick={() => void pdf()} disabled={products.length === 0}>
-        <FileDown />  {t("مشاركة PDF")}
+      <Button
+        className="mt-2 w-full"
+        variant="outline"
+        onClick={() => void pdf()}
+        disabled={products.length === 0}
+      >
+        <FileDown /> {t("مشاركة PDF")}
       </Button>
       <ExportXlsx
         filename={`${t("تقرير المخزون")}-${cairoDay(new Date())}`}
@@ -880,17 +1124,34 @@ function InventoryBody() {
           // قيمته محسوبة على الشاشة، واللي ياخده يظن إن بضاعته مالهاش قيمة.
           ...filtered.map((p) => {
             const unitCost = shownPurchaseCost(p, invoiceCosts.data).value;
-            return [p.name, p.unit, Number(p.qty), unitCost, Math.round(Number(p.qty) * unitCost * 100) / 100];
+            return [
+              p.name,
+              p.unit,
+              Number(p.qty),
+              unitCost,
+              Math.round(Number(p.qty) * unitCost * 100) / 100,
+            ];
           }),
         ]}
       />
-      <Button className="mt-2 w-full" variant="whatsapp" onClick={whatsapp} disabled={products.length === 0}>
-        <MessageCircle />  {t("إرسال واتساب")}
+      <Button
+        className="mt-2 w-full"
+        variant="whatsapp"
+        onClick={whatsapp}
+        disabled={products.length === 0}
+      >
+        <MessageCircle /> {t("إرسال واتساب")}
       </Button>
       {lowOnly && !productsMissing && !stockUnknown && (
         <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive-soft p-2.5 text-xs font-semibold text-destructive-deep">
-          <span>{t("بتشوف الأصناف اللي خلصت أو وصلت حد الطلب بس — {n}", { n: arabicCount(low.length, "صنف", "صنفين", "أصناف") })}</span>
-          <button type="button" className="shrink-0 underline" onClick={() => setLowOnly(false)}>{t("عرض الكل")}</button>
+          <span>
+            {t("بتشوف الأصناف اللي خلصت أو وصلت حد الطلب بس — {n}", {
+              n: arabicCount(low.length, "صنف", "صنفين", "أصناف"),
+            })}
+          </span>
+          <button type="button" className="shrink-0 underline" onClick={() => setLowOnly(false)}>
+            {t("عرض الكل")}
+          </button>
         </div>
       )}
       <div className="mt-3">
@@ -898,11 +1159,18 @@ function InventoryBody() {
       </div>
       <div className="mt-2">
         <p className="mb-1 text-xs text-muted-foreground">
-          {t("الترتيب")}: <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
+          {t("الترتيب")}:{" "}
+          <b className="text-primary">{t(SORTS.find(([k]) => k === sort)?.[1] ?? "الأحدث")}</b>
         </p>
         <div className="grid grid-cols-3 gap-1.5">
           {SORTS.map(([k, l]) => (
-            <Button key={k} size="chip" variant={sort === k ? "chipActive" : "chip"} className="w-full" onClick={() => setSort(k)}>
+            <Button
+              key={k}
+              size="chip"
+              variant={sort === k ? "chipActive" : "chip"}
+              className="w-full"
+              onClick={() => setSort(k)}
+            >
               {t(l)}
             </Button>
           ))}
@@ -910,7 +1178,7 @@ function InventoryBody() {
       </div>
       {stockCounts && stockAlertTotal(stockCounts) > 0 && (
         <div className="mt-3 flex items-center gap-2 rounded-xl bg-destructive-soft p-3 text-sm font-semibold text-destructive-deep">
-          <AlertTriangle className="size-4" />  {t("تنبيه:")} {stockAlertSentence(stockCounts, t)}
+          <AlertTriangle className="size-4" /> {t("تنبيه:")} {stockAlertSentence(stockCounts, t)}
         </div>
       )}
       <div className="mt-3 space-y-2">
@@ -930,11 +1198,27 @@ function InventoryBody() {
           />
         ))}
         {hasMore(filtered.length, visible) && (
-          <Button variant="outline" className="w-full" onClick={() => setVisible((n) => nextWindow(n, filtered.length))}>
+          <Button
+            variant="outline"
+            className="w-full"
+            onClick={() => setVisible((n) => nextWindow(n, filtered.length))}
+          >
             {t("اعرض {n} كمان", { n: String(Math.min(LIST_PAGE, filtered.length - visible)) })}
           </Button>
         )}
-        {filtered.length === 0 && (productsMissing || stockUnknown ? <NotLoadedState what={stockUnknown ? t("أرصدة الفروع") : t("الأصناف")} queryKey={stockUnknown ? ["product_stock"] : ["products"]} /> : <EmptyState>{lowOnly ? t("مفيش أصناف خلصت أو وصلت حد الطلب") : t("مفيش أصناف — ضيفها من شاشة الأصناف")}</EmptyState>)}
+        {filtered.length === 0 &&
+          (productsMissing || stockUnknown ? (
+            <NotLoadedState
+              what={stockUnknown ? t("أرصدة الفروع") : t("الأصناف")}
+              queryKey={stockUnknown ? ["product_stock"] : ["products"]}
+            />
+          ) : (
+            <EmptyState>
+              {lowOnly
+                ? t("مفيش أصناف خلصت أو وصلت حد الطلب")
+                : t("مفيش أصناف — ضيفها من شاشة الأصناف")}
+            </EmptyState>
+          ))}
       </div>
     </div>
   );
@@ -972,146 +1256,168 @@ export const StockRow = memo(function StockRow({
     setDraft(null);
   };
   return (
-            /**
-             * **الصف مش لينك** (٢١ ديسمبر ٢٠٢٦، مينا: «كل مربع بيدخلني على حركة الصنف»): الحركة
-             * بتتفتح من **اسم الصنف** بس. خانة الكمية أو الوحدة أو أي حاجة تانية ما بتوديش على حاجة —
-             * قبل كده الصف كله كان `<Link>`، فأي دوسة جوه خانة الجرد كانت بتطلع من الشاشة.
-             */
-            <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-bold">
-                  {/*
+    /**
+     * **الصف مش لينك** (٢١ ديسمبر ٢٠٢٦، مينا: «كل مربع بيدخلني على حركة الصنف»): الحركة
+     * بتتفتح من **اسم الصنف** بس. خانة الكمية أو الوحدة أو أي حاجة تانية ما بتوديش على حاجة —
+     * قبل كده الصف كله كان `<Link>`، فأي دوسة جوه خانة الجرد كانت بتطلع من الشاشة.
+     */
+    <div
+      key={p.id}
+      className="flex items-center gap-3 rounded-xl border border-border bg-card p-3.5 shadow-card"
+    >
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-bold">
+          {/*
                     **وقت الجرد الاسم نفسه ما يوديش على حركة الصنف** (٢٧ ديسمبر ٢٠٢٦، بند ٣ عند مينا:
                     «الجرد بيدخلني على حركة الصنف»). الصف بقى مش لينك من ٢١ ديسمبر، لكن الاسم فضل لينك
                     كبير جوه خانة العدّ — والدوسة عليه وسط الجرد بتطلع من الشاشة وتضيّع العدّ. أثناء
                     الجرد الاسم نصّ عادي؛ حركة الصنف تتفتح من الشاشة العادية.
                   */}
-                  {stocktake ? (
-                    <span>{p.name}</span>
-                  ) : (
-                    <Link to="/product-movement" search={{ id: p.id }} className="underline-offset-4 hover:underline">
-                      {p.name}
-                    </Link>
-                  )}
-                  {isNegativeStock(p) && (
-                    <span className="ms-1.5 rounded-md bg-destructive-soft px-1.5 py-0.5 text-xs font-bold text-destructive-deep">
-                      {t("مخزون سالب")}
-                    </span>
-                  )}
-                </p>
-                {/* **السعرين مع بعض** (٢٥ ديسمبر ٢٠٢٦، طلب مينا): التكلفة والبيع جنب بعض في الكارت،
+          {stocktake ? (
+            <span>{p.name}</span>
+          ) : (
+            <Link
+              to="/product-movement"
+              search={{ id: p.id }}
+              className="underline-offset-4 hover:underline"
+            >
+              {p.name}
+            </Link>
+          )}
+          {isNegativeStock(p) && (
+            <span className="ms-1.5 rounded-md bg-destructive-soft px-1.5 py-0.5 text-xs font-bold text-destructive-deep">
+              {t("مخزون سالب")}
+            </span>
+          )}
+        </p>
+        {/* **السعرين مع بعض** (٢٥ ديسمبر ٢٠٢٦، طلب مينا): التكلفة والبيع جنب بعض في الكارت،
                     كل واحد بيتعدل لوحده من صفحة الصنف. */}
-                <p className="text-xs text-muted-foreground">
-                  {/* **التكلفة على الكارت بنفس سعر الإجمالي فوقه** (٢٩ ديسمبر ٢٠٢٦): كان بيعرض
+        <p className="text-xs text-muted-foreground">
+          {/* **التكلفة على الكارت بنفس سعر الإجمالي فوقه** (٢٩ ديسمبر ٢٠٢٦): كان بيعرض
                       `cost_price` الخام، فالصنف اللي سعره من آخر فاتورة شراء يقول «التكلفة: ٠» والإجمالي
                       فوقه محسبه بسعر الفاتورة — رقمين لنفس الصنف على نفس الشاشة. */}
-                  {p.unit}  {t("• التكلفة:")} <Money value={purchaseCost} settings={settings} />  {t("• بيع:")}{" "}
-                  <Money value={p.sale_price} settings={settings} />
-                </p>
-              </div>
-              {stocktake ? (
-                <div className="flex flex-col items-end gap-1">
-                  {hasUnit2(p) && (
-                    <div className="flex gap-1">
-                      {(["base", "second"] as CountUnit[]).map((u) => (
-                        <button
-                          key={u}
-                          type="button"
-                          onClick={(e) => {
-                            e.preventDefault();
-                            onUnit(p.id, u);
-                          }}
-                          className={`rounded-md border px-1.5 py-0.5 text-xs font-bold ${
-                            (unit ?? "base") === u ? "border-primary bg-primary-fill text-primary-foreground" : "border-border text-muted-foreground"
-                          }`}
-                        >
-                          {u === "base" ? p.unit : p.unit2_name}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  {/* **الكمية المسجّلة ما تبقاش placeholder** (٢٣ ديسمبر ٢٠٢٦): الخانة كانت فاضية
+          {p.unit} {t("• التكلفة:")} <Money value={purchaseCost} settings={settings} />{" "}
+          {t("• بيع:")} <Money value={p.sale_price} settings={settings} />
+        </p>
+      </div>
+      {stocktake ? (
+        <div className="flex flex-col items-end gap-1">
+          {hasUnit2(p) && (
+            <div className="flex gap-1">
+              {(["base", "second"] as CountUnit[]).map((u) => (
+                <button
+                  key={u}
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    onUnit(p.id, u);
+                  }}
+                  className={`rounded-md border px-1.5 py-0.5 text-xs font-bold ${
+                    (unit ?? "base") === u
+                      ? "border-primary bg-primary-fill text-primary-foreground"
+                      : "border-border text-muted-foreground"
+                  }`}
+                >
+                  {u === "base" ? p.unit : p.unit2_name}
+                </button>
+              ))}
+            </div>
+          )}
+          {/* **الكمية المسجّلة ما تبقاش placeholder** (٢٣ ديسمبر ٢٠٢٦): الخانة كانت فاضية
                       ومكتوب فيها رقم النظام رمادي، فأول ما المستخدم يكتب الرقم يختفي ويبقى مش عارف
                       هو بيعدّ ولا بيقرا. دلوقتي فيه عمودين: «بالنظام» رقم ظاهر، و«العدّ» خانة
                       فاضية المستخدم بيكتب فيها. */}
-                  <div className="flex flex-col items-center gap-0.5">
-                    <span className="whitespace-nowrap text-xs font-semibold text-muted-foreground">
-                      {t("بالنظام")} {formatQty(baseToTyped(Number(p.qty), unit ?? "base", p.unit2_factor))}
-                    </span>
-                    <NumberField
-                      className="h-9 w-24 text-center"
-                      placeholder={t("العدّ")}
-                      value={draft ?? baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor)}
-                      emptyWhenZero={count === undefined && draft === null}
-                      onValue={setDraft}
-                      onBlur={commit}
-                      /**
-                       * **الخانة لازم تاخد تركيز** (٢٨ ديسمبر ٢٠٢٦، بوابة على `87fc728c`: «الجرد ما
-                       * بينفعش يتكتب خالص» — الكتابة بتروح على الفاضي و`activeElement` بيفضل DIV،
-                       * والتطبيق سجّل «معدود ٠»).
-                       *
-                       * كان `e.preventDefault()` على الضغطة، وده بيمنع الـfocus نفسه فالخانة ما
-                       * بتستقبلش كيبورد. المقصود الأصلي كان منع الضغطة من إنها توصل لحاجة تانية في
-                       * الصف — وده اللي بيعمله `stopPropagation`، من غير ما يمنع التركيز.
-                       */
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                  </div>
-                  {hasUnit2(p) && (
-                    <p className="text-xs text-muted-foreground">1 {p.unit2_name} = {formatQty(Number(p.unit2_factor))} {p.unit}</p>
+          <div className="flex flex-col items-center gap-0.5">
+            <span className="whitespace-nowrap text-xs font-semibold text-muted-foreground">
+              {t("بالنظام")} {formatQty(baseToTyped(Number(p.qty), unit ?? "base", p.unit2_factor))}
+            </span>
+            <NumberField
+              className="h-9 w-24 text-center"
+              placeholder={t("العدّ")}
+              value={draft ?? baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor)}
+              emptyWhenZero={count === undefined && draft === null}
+              onValue={setDraft}
+              onBlur={commit}
+              /**
+               * **الخانة لازم تاخد تركيز** (٢٨ ديسمبر ٢٠٢٦، بوابة على `87fc728c`: «الجرد ما
+               * بينفعش يتكتب خالص» — الكتابة بتروح على الفاضي و`activeElement` بيفضل DIV،
+               * والتطبيق سجّل «معدود ٠»).
+               *
+               * كان `e.preventDefault()` على الضغطة، وده بيمنع الـfocus نفسه فالخانة ما
+               * بتستقبلش كيبورد. المقصود الأصلي كان منع الضغطة من إنها توصل لحاجة تانية في
+               * الصف — وده اللي بيعمله `stopPropagation`، من غير ما يمنع التركيز.
+               */
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>
+          {hasUnit2(p) && (
+            <p className="text-xs text-muted-foreground">
+              1 {p.unit2_name} = {formatQty(Number(p.unit2_factor))} {p.unit}
+            </p>
+          )}
+          {count !== undefined &&
+            (() => {
+              /**
+               * **لون الفرق بيقول الفرق** (٣٠ ديسمبر ٢٠٢٦): اللون كان بيتحدد من
+               * `الأساس − الرصيد الحالي`، يعني «النظام اتحرك أثناء الجرد» — مش من إشارة الفرق
+               * نفسه. النتيجة إن العدّ اللي طالع عجز كان يطلع **أخضر** لما يكون فيه بيع وقع في
+               * نص الجرد، والعدّ العادي (من غير حركة) رمادي دايمًا. اللون بقى على إشارة الفرق:
+               * زيادة أخضر · عجز أحمر · مطابق رمادي. والحساب بقى مرة واحدة بدل مرتين.
+               */
+              const line = countLine({
+                baseUnit: p.unit,
+                secondName: p.unit2_name,
+                factor: p.unit2_factor,
+                // **قيمة فرق الجرد بنفس مصدر سعر الشراء** (٢٩ ديسمبر ٢٠٢٦): كان بيقرا `cost_price` الخام،
+                // فصنف سعره من آخر فاتورة شراء بيقول «قيمته مش معروفة» والملخص يعدّه في «مش معروف قيمتهم».
+                costPrice: purchaseCost,
+                systemQty: Number(p.qty),
+                baseQty: base ?? Number(p.qty),
+                typed: baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor),
+                unit: unit ?? "base",
+              });
+              const tone =
+                line.diffBase > 0.0005
+                  ? "text-success"
+                  : line.diffBase < -0.0005
+                    ? "text-destructive-deep"
+                    : "text-muted-foreground";
+              return (
+                <>
+                  <p className={`w-full text-end text-xs font-bold ${tone}`}>{line.text}</p>
+                  {Math.abs(line.diffBase) > 0.0005 && (
+                    <p className="max-w-[13rem] text-end text-xs text-muted-foreground">
+                      {line.diffValue === null
+                        ? t("قيمة الفرق مش معروفة — الصنف من غير سعر شراء")
+                        : t("قيمة الفرق: {v}", { v: moneyWithCurrency(line.diffValue, settings) })}
+                    </p>
                   )}
-                  {count !== undefined && (() => {
-                    /**
-                     * **لون الفرق بيقول الفرق** (٣٠ ديسمبر ٢٠٢٦): اللون كان بيتحدد من
-                     * `الأساس − الرصيد الحالي`، يعني «النظام اتحرك أثناء الجرد» — مش من إشارة الفرق
-                     * نفسه. النتيجة إن العدّ اللي طالع عجز كان يطلع **أخضر** لما يكون فيه بيع وقع في
-                     * نص الجرد، والعدّ العادي (من غير حركة) رمادي دايمًا. اللون بقى على إشارة الفرق:
-                     * زيادة أخضر · عجز أحمر · مطابق رمادي. والحساب بقى مرة واحدة بدل مرتين.
-                     */
-                    const line = countLine({
-                      baseUnit: p.unit,
-                      secondName: p.unit2_name,
-                      factor: p.unit2_factor,
-                      // **قيمة فرق الجرد بنفس مصدر سعر الشراء** (٢٩ ديسمبر ٢٠٢٦): كان بيقرا `cost_price` الخام،
-                      // فصنف سعره من آخر فاتورة شراء بيقول «قيمته مش معروفة» والملخص يعدّه في «مش معروف قيمتهم».
-                      costPrice: purchaseCost,
-                      systemQty: Number(p.qty),
-                      baseQty: base ?? Number(p.qty),
-                      typed: baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor),
-                      unit: unit ?? "base",
-                    });
-                    const tone =
-                      line.diffBase > 0.0005 ? "text-success" : line.diffBase < -0.0005 ? "text-destructive-deep" : "text-muted-foreground";
-                    return (
-                      <>
-                        <p className={`w-full text-end text-xs font-bold ${tone}`}>{line.text}</p>
-                        {Math.abs(line.diffBase) > 0.0005 && (
-                          <p className="max-w-[13rem] text-end text-xs text-muted-foreground">
-                            {line.diffValue === null
-                              ? t("قيمة الفرق مش معروفة — الصنف من غير سعر شراء")
-                              : t("قيمة الفرق: {v}", { v: moneyWithCurrency(line.diffValue, settings) })}
-                          </p>
-                        )}
-                      </>
-                    );
-                  })()}
-                </div>
-              ) : (
-                <span className={`whitespace-nowrap text-lg font-bold ${isLow ? "text-destructive-deep" : "text-primary"}`}>
-                  {/* **نفس الوحدة اللي شاشة الأصناف والمخازن بتعرض بيها**: صنف ٤٦ قطعة معامله ١٢
+                </>
+              );
+            })()}
+        </div>
+      ) : (
+        <span
+          className={`whitespace-nowrap text-lg font-bold ${isLow ? "text-destructive-deep" : "text-primary"}`}
+        >
+          {/* **نفس الوحدة اللي شاشة الأصناف والمخازن بتعرض بيها**: صنف ٤٦ قطعة معامله ١٢
                       كان بيتقرا هنا «٤٦ قطعة» وهناك «٣ كرتونة و ١٠ قطعة» (١٩ ديسمبر ٢٠٢٦). */}
-                  {stockUnknown ? "—" : formatStockQty(p)}
-                </span>
-              )}
-            </div>
+          {stockUnknown ? "—" : formatStockQty(p)}
+        </span>
+      )}
+    </div>
   );
 });
 
 function Stat({ label, value, danger }: { label: string; value: ReactNode; danger?: boolean }) {
   return (
-    <div className={`rounded-xl border bg-card p-3 text-center shadow-card ${danger ? "border-destructive" : "border-border"}`}>
+    <div
+      className={`rounded-xl border bg-card p-3 text-center shadow-card ${danger ? "border-destructive" : "border-border"}`}
+    >
       <p className="text-xs text-muted-foreground">{label}</p>
-      <p className={`mt-1 min-w-0 text-base font-bold ${danger ? "text-destructive-deep" : ""}`}>{value}</p>
+      <p className={`mt-1 min-w-0 text-base font-bold ${danger ? "text-destructive-deep" : ""}`}>
+        {value}
+      </p>
     </div>
   );
 }
@@ -1169,7 +1475,11 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
      */
     const restoreUid = storedUserId();
     if (!restoreUid) {
-      toast.error(t("مش قادر أعرّف المستخدم على الجهاز — الاسترجاع مش هيتحفظ. اقفل البرنامج وافتحه تاني وجرّب."));
+      toast.error(
+        t(
+          "مش قادر أعرّف المستخدم على الجهاز — الاسترجاع مش هيتحفظ. اقفل البرنامج وافتحه تاني وجرّب.",
+        ),
+      );
       return;
     }
     setBusy(true);
@@ -1182,12 +1492,16 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
       await writeOrQueueAll(batch);
       await rememberLocalProductQtys(restoreUid, new Map(plan.map((r) => [r.id, r.to] as const)));
       qc.setQueryData<Product[]>(productsQuery().queryKey, (old) =>
-        old ? old.map((p) => {
-          const hit = plan.find((r) => r.id === p.id);
-          return hit ? { ...p, qty: hit.to } : p;
-        }) : old,
+        old
+          ? old.map((p) => {
+              const hit = plan.find((r) => r.id === p.id);
+              return hit ? { ...p, qty: hit.to } : p;
+            })
+          : old,
       );
-      toast.success(t("اترجّع الجرد ({n})", { n: arabicCount(plan.length, "صنف", "صنفين", "أصناف") }));
+      toast.success(
+        t("اترجّع الجرد ({n})", { n: arabicCount(plan.length, "صنف", "صنفين", "أصناف") }),
+      );
       setPicked(null);
       load();
     } catch {
@@ -1229,18 +1543,29 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                     setMoves(null);
                     if (next) {
                       void (async () => {
-                        const invoices = (await readSavedListLoose<Invoice>("invoices").catch(() => undefined)) ?? [];
+                        const invoices =
+                          (await readSavedListLoose<Invoice>("invoices").catch(() => undefined)) ??
+                          [];
                         // **قراءة الطابور بالمالك الحقيقي** (٢٧ ديسمبر ٢٠٢٦): `?? ""` كان بيقرا مفتاح
                         // فاضي، فالحركات اللي بعد الجردة ما كانتش تتحسب. من غير مستخدم ⇒ طابور فاضي
                         // (زي الأول)، بس مفيش مفتاح فاضي بيتقرا كأنه طابور.
                         const moveUid = storedUserId();
-                        setMoves(movementsAfter(next, invoices, moveUid ? readWrites(moveUid) : []));
+                        setMoves(
+                          movementsAfter(next, invoices, moveUid ? readWrites(moveUid) : []),
+                        );
                       })();
                     }
                   }}
                 >
-                  <span dir="ltr">{new Date(r.at).toLocaleString("en-GB", { dateStyle: "short", timeStyle: "short" })}</span>
-                  <span className="font-semibold">{t("{n}", { n: arabicCount(r.items.length, "صنف", "صنفين", "أصناف") })}</span>
+                  <span dir="ltr">
+                    {new Date(r.at).toLocaleString("en-GB", {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                  </span>
+                  <span className="font-semibold">
+                    {t("{n}", { n: arabicCount(r.items.length, "صنف", "صنفين", "أصناف") })}
+                  </span>
                 </button>
               ))}
             </div>
@@ -1250,21 +1575,33 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
               <p className="font-bold">{restoreSummary(plan)}</p>
               <div className="mt-1 max-h-40 space-y-0.5 overflow-auto">
                 {plan.slice(0, 50).map((r) => (
-                  <div key={r.id} className="flex items-center justify-between gap-2 text-muted-foreground">
+                  <div
+                    key={r.id}
+                    className="flex items-center justify-between gap-2 text-muted-foreground"
+                  >
                     <span>{r.name}</span>
-                    <span className="tabular-nums" dir="ltr">{r.from} → {r.to}</span>
+                    <span className="tabular-nums" dir="ltr">
+                      {r.from} → {r.to}
+                    </span>
                   </div>
                 ))}
               </div>
               {moves && (
-                <p className={`mt-1 text-xs font-bold ${moves.total > 0 ? "text-destructive-deep" : "text-muted-foreground"}`}>
+                <p
+                  className={`mt-1 text-xs font-bold ${moves.total > 0 ? "text-destructive-deep" : "text-muted-foreground"}`}
+                >
                   {movementsSentence(moves)}
                   {moves.items.length > 0 ? ` — ${moves.items.slice(0, 5).join(" · ")}` : ""}
                 </p>
               )}
               {moves && moves.total > 0 && (
                 <label className="mt-2 flex items-start gap-2 text-xs">
-                  <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-0.5" />
+                  <input
+                    type="checkbox"
+                    checked={accepted}
+                    onChange={(e) => setAccepted(e.target.checked)}
+                    className="mt-0.5"
+                  />
                   <span>{t("فاهم إن الحركات دي هتتأثر — كمّل الاسترجاع")}</span>
                 </label>
               )}
@@ -1278,7 +1615,9 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                   ? t("جارٍ الاسترجاع...")
                   : restoreButtonText(plan, picked?.items.length ?? 0).kind === "nothing"
                     ? t("مفيش حاجة تترجع — الأرقام زي ما هي")
-                    : t("رجّع الجرد ده ({n})", { n: arabicCount(plan.length, "صنف", "صنفين", "أصناف") })}
+                    : t("رجّع الجرد ده ({n})", {
+                        n: arabicCount(plan.length, "صنف", "صنفين", "أصناف"),
+                      })}
               </Button>
             </div>
           )}

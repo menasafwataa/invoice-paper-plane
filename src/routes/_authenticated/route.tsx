@@ -37,27 +37,78 @@ import { KeepAccountBanner } from "@/components/keep-account-banner";
 import { RESERVE_STEP, addBlock, ensureNumbers, takeInvoiceNumber } from "@/lib/invoice-numbers";
 import { applyImportedLinesOnce } from "@/lib/imported-lines";
 import { numberExistingReceipts } from "@/lib/doc-numbers";
-import { reserveInvoiceNumbers, dataEpochQuery, ensureMyCompany, markOrderInvoiced, markQuotationInvoiced, saveInvoiceOnce, savePaidParts, savePayment, settingsQuery, teamQuery, updateInvoice, updatePayment, warmLinesMirror, reconcileListMarks } from "@/lib/data";
+import {
+  reserveInvoiceNumbers,
+  dataEpochQuery,
+  ensureMyCompany,
+  markOrderInvoiced,
+  markQuotationInvoiced,
+  saveInvoiceOnce,
+  savePaidParts,
+  savePayment,
+  settingsQuery,
+  teamQuery,
+  updateInvoice,
+  updatePayment,
+  warmLinesMirror,
+  reconcileListMarks,
+} from "@/lib/data";
 import { alreadyRecorded, isOnline, withDeadline } from "@/lib/offline-errors";
 import { storedSession, verifySession } from "@/lib/auth-session";
 import type { User } from "@supabase/supabase-js";
-import { flushQueue, foldQueuedUpdatesIntoCreations, readQueue, sweepImpossibleEdits } from "@/lib/offline-queue";
+import {
+  flushQueue,
+  foldQueuedUpdatesIntoCreations,
+  readQueue,
+  sweepImpossibleEdits,
+} from "@/lib/offline-queue";
 import { migrateQueuedPayments } from "@/lib/local-payments";
 import { pendingAsPayments } from "@/lib/pending";
 import { startCostBackfill } from "@/lib/cost-backfill";
 import { startInvoiceLinesFill } from "@/lib/invoice-lines-fill";
 import { startInvoiceDocRepair } from "@/lib/invoice-doc-repair";
 import { runStockLedgerMigration } from "@/lib/stock-ledger-migrate";
-import { clearLocalFlags, flushWrites, queuedByOp, readWrites, settleAppliedStockWrites } from "@/lib/write-queue";
+import {
+  clearLocalFlags,
+  flushWrites,
+  queuedByOp,
+  readWrites,
+  settleAppliedStockWrites,
+} from "@/lib/write-queue";
 import { migrateLocalQueueToDevice, queueMigrationEnabled } from "@/lib/queue-migrate";
 import { recordVisitForInvoice } from "@/lib/visits";
 import { toast } from "sonner";
 import { getLang, isLang, setLang, t } from "@/lib/i18n";
 import { startLocalDbMigration } from "@/lib/local-db-start";
 import { releaseLinesMirror, releaseSnapshotCache } from "@/lib/offline-cache";
-import { AUTO_TRIM, memoryNowMB, noteMemorySample, noteTrimmed, shouldTrim, trimHeavyMemory } from "@/lib/memory-trim";
-import { LOCAL_DATA_EPOCH, copyIsFromAnotherEpoch, hydrateOfflineCache, isOfflineNow, markCopyCheckPending, persistOfflineCache, readOfflineEntry, recordCopyFreshness, stampCopyEpoch, writeOfflineEntry, clearOfflineMirror } from "@/lib/offline-cache";
-import { refreshBalancesNow, refreshAfterMoneyChange, adoptSavedInvoice, refreshAfterInvoiceChange, rememberLocalInvoice } from "@/lib/invoice-cache";
+import {
+  AUTO_TRIM,
+  memoryNowMB,
+  noteMemorySample,
+  noteTrimmed,
+  shouldTrim,
+  trimHeavyMemory,
+} from "@/lib/memory-trim";
+import {
+  LOCAL_DATA_EPOCH,
+  copyIsFromAnotherEpoch,
+  hydrateOfflineCache,
+  isOfflineNow,
+  markCopyCheckPending,
+  persistOfflineCache,
+  readOfflineEntry,
+  recordCopyFreshness,
+  stampCopyEpoch,
+  writeOfflineEntry,
+  clearOfflineMirror,
+} from "@/lib/offline-cache";
+import {
+  refreshBalancesNow,
+  refreshAfterMoneyChange,
+  adoptSavedInvoice,
+  refreshAfterInvoiceChange,
+  rememberLocalInvoice,
+} from "@/lib/invoice-cache";
 import { createSyncScheduler } from "@/lib/sync-scheduler";
 import { refreshLandedWrites } from "@/lib/sync-refresh";
 import { cacheScope, ensureScope } from "@/lib/scope";
@@ -103,9 +154,9 @@ export const Route = createFileRoute("/_authenticated")({
     // no connection, and the app does not go looking for a token refresh on the way in: that is the
     // request that used to end on the login screen with no network to finish it.
     const stored = storedSession();
-    let user = (stored?.user?.id
-      ? ({ id: stored.user.id, email: stored.user.email ?? "" } as User)
-      : null) as User | null;
+    let user = (
+      stored?.user?.id ? ({ id: stored.user.id, email: stored.user.email ?? "" } as User) : null
+    ) as User | null;
     /**
      * **الوضع المحلي ما بيسألش سيرفر عن الجلسة** (٢٦ ديسمبر ٢٠٢٦): القياس على vc385 — أول تنقّل بعد
      * فتح البرنامج بيقف على شاشة «لسه بنجهّز الشاشة…» ~٢ ثانية، وده وقت `getSession` (٨٠٠ مللي) +
@@ -185,7 +236,9 @@ export const Route = createFileRoute("/_authenticated")({
       markCopyCheckPending(true);
       // ممنوع نستنى تحميل الكاش قبل أول رسم: ده كان بيأخّر كل شاشة ثواني على جهاز فيه نسخة محفوظة.
       // بنبدأ التحميل في الخلفية، والشاشات بترسم، والكويري بيتحدّث لما النسخة توصل.
-      void withDeadline(hydrateOfflineCache(context.queryClient, user.id, null), 3000).catch(() => undefined);
+      void withDeadline(hydrateOfflineCache(context.queryClient, user.id, null), 3000).catch(
+        () => undefined,
+      );
       // Not proven yet: a figure that needs the epoch still reads «—» until the check lands.
       recordCopyFreshness(user.id, null);
     }
@@ -228,7 +281,10 @@ export const Route = createFileRoute("/_authenticated")({
       if (cleared || !knownScope) {
         // The copy is thrown away and rebuilt from the server, or it was never put up early and this
         // is the only hydration of the start.
-        await withDeadline(hydrateOfflineCache(context.queryClient, user.id, epoch ?? null), 3000).catch(() => undefined);
+        await withDeadline(
+          hydrateOfflineCache(context.queryClient, user.id, epoch ?? null),
+          3000,
+        ).catch(() => undefined);
       } else {
         // The copy on the screen is the right one: only the stamp it is judged by next start changes.
         stampCopyEpoch(user.id, epoch);
@@ -292,7 +348,18 @@ function AppLayout() {
         dropQueries: () => {
           // الثقيل: الفواتير · بنودها (٦٧ ألف سطر) · السندات · المخزون · وكل فاتورة مفتوحة
           // محفوظة لوحدها ببنودها. الشاشة اللي محتاجة حاجة منهم بتقراها تاني من التخزين.
-          for (const key of ["invoices", "invoices_page", "invoices_recent", "invoice_items", "payments", "product_stock", "invoice", "returns_of", "party_invoices", "party_items"]) {
+          for (const key of [
+            "invoices",
+            "invoices_page",
+            "invoices_recent",
+            "invoice_items",
+            "payments",
+            "product_stock",
+            "invoice",
+            "returns_of",
+            "party_invoices",
+            "party_items",
+          ]) {
             // **اللي ليه شاشة مفتوحة ما بيتلمسش**: `removeQueries` على استعلام شغال بيخلّي الشاشة
             // ترجع تحمّله من أول وجديد في عز ما هو مستخدم — وده اللي كان بيعمل حلقة التفضية.
             for (const q of qc.getQueryCache().findAll({ queryKey: [key] })) {
@@ -333,7 +400,17 @@ function AppLayout() {
         await new Promise((r) => setTimeout(r, 250));
       }
       if (!alive || moved === 0) return;
-      for (const key of ["invoices", "invoices_full", "invoices_page", "invoices_recent", "payments", "party_invoices", "party_payments", "party_balances", "doc_counts"]) {
+      for (const key of [
+        "invoices",
+        "invoices_full",
+        "invoices_page",
+        "invoices_recent",
+        "payments",
+        "party_invoices",
+        "party_payments",
+        "party_balances",
+        "doc_counts",
+      ]) {
         void qc.invalidateQueries({ queryKey: [key] });
       }
     };
@@ -363,7 +440,9 @@ function AppLayout() {
   const documentsOnDevice =
     savedInvoices + countPendingDocuments(usePendingQueue(), usePendingWrites());
   // قيمة تفاعلية لدور الفريق: بتتغيّر لما الفريق يوصل، فالإفكت اللي تحت بيتنفّذ.
-  const teamData = useQuery(teamQuery()).data as { me?: { role?: string | null; is_active?: boolean | null } | null; members?: unknown[] } | undefined;
+  const teamData = useQuery(teamQuery()).data as
+    | { me?: { role?: string | null; is_active?: boolean | null } | null; members?: unknown[] }
+    | undefined;
   const teamMe = teamData?.me ?? null;
   /**
    * **محلي بالكامل للشركة اللي فيها مستخدم واحد** (٢٠ ديسمبر ٢٠٢٦، قرار مينا): الحفظ بيخلص على
@@ -425,7 +504,16 @@ function AppLayout() {
         if (settled > 0) noteScreenCost("queue", `settled ${settled} stock rows (local mode)`);
         const byOp = queuedByOp(user.id);
         const total = Object.values(byOp).reduce((a, b) => a + b, 0);
-        if (total > 0) noteScreenCost("queue", `محلي: ${total} صف · ${Object.entries(byOp).map(([k, v]) => `${k} ${v}`).join(" · ")}`);
+        if (total > 0)
+          noteScreenCost(
+            "queue",
+            t("محلي: {n} صف · {ops}", {
+              n: String(total),
+              ops: Object.entries(byOp)
+                .map(([k, v]) => `${k} ${v}`)
+                .join(" · "),
+            }),
+          );
       }
     } catch {
       setTeamUnknown();
@@ -509,36 +597,46 @@ function AppLayout() {
     try {
       const team = await qc.ensureQueryData(teamQuery());
       if (!team.me) return;
-      let outcome = enforceRoleScope({ userId: user.id, role: team.me.role, companyId: team.me.company_id });
-        // الصلاحيات بتنزل مع الفريق: البوابات بتقراها من الجهاز، فلازم تبقى محفوظة قبل ما حد يفتح
-        // شاشة. لو النت قطع، الحكم بيرجع لافتراضي الدور (والسيرفر لسه بيمنع).
-        void refreshMyPermissions(user.id, team.me.company_id).catch(() => undefined);
-        if (outcome === "blocked") {
-          // سطر عالق من أكتر من ٧ أيام: بنعرض اللي هيتشال بالاسم والتاريخ، وما بيتشالش غير بتأكيد.
-          const stale = unsentOlderThanDeadline(user.id);
-          if (stale.length > 0) {
-            const list = stale.map((s) => `• ${s.label}`).join("\n");
-            // **سؤال جوه البرنامج، مش `window.confirm`**: في الـAPK الدالة دي بترجّع `false` فورًا من
-            // غير نافذة (المشروع كله ممنوع فيه `confirm`/`alert` — `no-native-confirm.test.ts`)،
-            // يعني السؤال ده كان هيترد عليه «لأ» في السكوت والسطر العالق يقفل المسح للأبد.
-            const ok = await askConfirm({
-              message: `${t("فيه حركات لسه ما اتبعتتش من أكتر من 7 أيام:")}\n${list}`,
-              title: t("حركات لسه ما اتبعتتش"),
-              confirmLabel: t("شيل وامسح"),
-              cancelLabel: t("إلغاء"),
-              danger: true,
+      let outcome = enforceRoleScope({
+        userId: user.id,
+        role: team.me.role,
+        companyId: team.me.company_id,
+      });
+      // الصلاحيات بتنزل مع الفريق: البوابات بتقراها من الجهاز، فلازم تبقى محفوظة قبل ما حد يفتح
+      // شاشة. لو النت قطع، الحكم بيرجع لافتراضي الدور (والسيرفر لسه بيمنع).
+      void refreshMyPermissions(user.id, team.me.company_id).catch(() => undefined);
+      if (outcome === "blocked") {
+        // سطر عالق من أكتر من ٧ أيام: بنعرض اللي هيتشال بالاسم والتاريخ، وما بيتشالش غير بتأكيد.
+        const stale = unsentOlderThanDeadline(user.id);
+        if (stale.length > 0) {
+          const list = stale.map((s) => `• ${s.label}`).join("\n");
+          // **سؤال جوه البرنامج، مش `window.confirm`**: في الـAPK الدالة دي بترجّع `false` فورًا من
+          // غير نافذة (المشروع كله ممنوع فيه `confirm`/`alert` — `no-native-confirm.test.ts`)،
+          // يعني السؤال ده كان هيترد عليه «لأ» في السكوت والسطر العالق يقفل المسح للأبد.
+          const ok = await askConfirm({
+            message: `${t("فيه حركات لسه ما اتبعتتش من أكتر من 7 أيام:")}\n${list}`,
+            title: t("حركات لسه ما اتبعتتش"),
+            confirmLabel: t("شيل وامسح"),
+            cancelLabel: t("إلغاء"),
+            danger: true,
+          });
+          if (ok)
+            outcome = enforceRoleScope({
+              userId: user.id,
+              role: team.me.role,
+              companyId: team.me.company_id,
+              discardUnsent: true,
             });
-            if (ok) outcome = enforceRoleScope({ userId: user.id, role: team.me.role, companyId: team.me.company_id, discardUnsent: true });
-          }
         }
-        if (outcome === "blocked") {
-          toast.error(t("فيه حركات لسه ما اتبعتتش — ابعتها الأول، وبعدين نسخة الجهاز هتتحدّث"));
-        }
-        if (outcome === "cleared") {
-          // النسخة القديمة اتشالت: كل قايمة تتقرا تاني، والشاشات تقول «لسه مش محمّلة» بدل أرقام قديمة.
-          await qc.invalidateQueries();
-          toast(t("النسخة اللي على الجهاز اتحدّثت لصلاحية دورك الحالي"));
-        }
+      }
+      if (outcome === "blocked") {
+        toast.error(t("فيه حركات لسه ما اتبعتتش — ابعتها الأول، وبعدين نسخة الجهاز هتتحدّث"));
+      }
+      if (outcome === "cleared") {
+        // النسخة القديمة اتشالت: كل قايمة تتقرا تاني، والشاشات تقول «لسه مش محمّلة» بدل أرقام قديمة.
+        await qc.invalidateQueries();
+        toast(t("النسخة اللي على الجهاز اتحدّثت لصلاحية دورك الحالي"));
+      }
     } catch {
       // أوفلاين قبل أول قراءة للفريق: الفلتر بيشتغل بالعلامة اللي على الجهاز، والمسح بيتأجل.
     }
@@ -566,7 +664,8 @@ function AppLayout() {
     // عميل أو صنف وصل السيرفر: الصف بيدخل الكاش على طول، فما بيختفيش من الشاشة ولا الرقم بيفضل
     // قديم لو إعادة القراءة اللي بعد الرفع فشلت. (٢٠ ديسمبر ٢٠٢٦)
     const onRowLanded = (e: Event) => {
-      const detail = (e as CustomEvent).detail as { op?: string; row?: { id?: string } } | undefined;
+      const detail = (e as CustomEvent).detail as
+        { op?: string; row?: { id?: string } } | undefined;
       const row = detail?.row;
       if (!row?.id) return;
       const keys = detail?.op === "product" ? ["products"] : ["customers", "suppliers"];
@@ -730,8 +829,18 @@ function AppLayout() {
     // A dialog over the list, or the keyboard for a field, takes the bottom of the screen. The banner
     // cannot slide away from a keyboard, so it leaves until the dialog closes and the field is done.
     const TEXT_FIELDS = new Set([
-      "text", "search", "number", "tel", "email", "password", "url", "date",
-      "datetime-local", "month", "time", "week",
+      "text",
+      "search",
+      "number",
+      "tel",
+      "email",
+      "password",
+      "url",
+      "date",
+      "datetime-local",
+      "month",
+      "time",
+      "week",
     ]);
     const typing = () => {
       const el = document.activeElement as HTMLElement | null;
@@ -739,10 +848,14 @@ function AppLayout() {
       if (el.isContentEditable) return true;
       const tag = el.tagName.toLowerCase();
       if (tag === "textarea" || tag === "select") return true;
-      return tag === "input" && TEXT_FIELDS.has(((el as HTMLInputElement).type || "text").toLowerCase());
+      return (
+        tag === "input" && TEXT_FIELDS.has(((el as HTMLInputElement).type || "text").toLowerCase())
+      );
     };
     const dialogOpen = () =>
-      document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]') !== null;
+      document.querySelector(
+        '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]',
+      ) !== null;
     // A timer, not a frame: the frame callback stops coming while the app is in the background or the
     // screen is off, and a pending frame would then freeze the banner on whatever it was showing.
     let timer: number | undefined;
@@ -944,7 +1057,14 @@ function AppLayout() {
     void (async () => {
       const r = await migrateLocalQueueToDevice(user.id).catch(() => null);
       if (!alive || !r || r.applied === 0) return;
-      for (const key of ["products", "customers", "suppliers", "orders", "quotations", "party_balances"]) {
+      for (const key of [
+        "products",
+        "customers",
+        "suppliers",
+        "orders",
+        "quotations",
+        "party_balances",
+      ]) {
         void qc.invalidateQueries({ queryKey: [key] });
       }
       if (r.failed.length > 0) {
@@ -964,8 +1084,10 @@ function AppLayout() {
      * طول اليوم على شغل محفوظ تمامًا. الصفوف المحلية على الجهاز وفي النسخة الاحتياطية — بس مش
      * «مستنية إرسال».
      */
-    const waitingInvoices = () => readQueue(user.id).filter((q) => q.kind !== "update" && !q.local).length;
-    const waitingEdits = () => readQueue(user.id).filter((q) => q.kind === "update" && !q.local).length;
+    const waitingInvoices = () =>
+      readQueue(user.id).filter((q) => q.kind !== "update" && !q.local).length;
+    const waitingEdits = () =>
+      readQueue(user.id).filter((q) => q.kind === "update" && !q.local).length;
     const waitingMoves = () => readWrites(user.id).filter((w) => !w.local).length;
     // كل فاتورة في الطابور عليها نص خطأ = لسه محتاجة تدخل منه، والشريط بيفضل ظاهر طول ما هي موجودة.
     const refused = () =>
@@ -990,7 +1112,11 @@ function AppLayout() {
     };
     let flushing = false;
     const flush = async () => {
-      if (!navigator.onLine || (readQueue(user.id).length === 0 && readWrites(user.id).length === 0)) return;
+      if (
+        !navigator.onLine ||
+        (readQueue(user.id).length === 0 && readWrites(user.id).length === 0)
+      )
+        return;
       // One pass at a time. A second pass running beside the first is how a delete and an edit of
       // the same invoice reach the server in the wrong order; whatever arrives while a pass runs is
       // asked for again by the scheduler, after this one finishes (P56).
@@ -1022,11 +1148,15 @@ function AppLayout() {
               }
               // The invoice the server made from this entry is kept on the device, so it opens with
               // no connection even though it is newer than the saved lines.
-              await adoptSavedInvoice(qc, user.id, saved, items).catch((e) => logBoundaryError(e, "adoptSavedInvoice"));
+              await adoptSavedInvoice(qc, user.id, saved, items).catch((e) =>
+                logBoundaryError(e, "adoptSavedInvoice"),
+              );
               // والقوايم المحفوظة على الجهاز: `adoptSavedInvoice` بتكتب نسخة الفاتورة لوحدها، والقايمة
               // المحفوظة كانت تفضل من غيرها، فأول إعادة فتح أوفلاين الفاتورة تغيب عن القايمة وهي متحفوظة
               // (٢٠ ديسمبر ٢٠٢٦). **قبل** ما سطر الطابور يتمسح، زي السند والصف.
-              await rememberLocalInvoice(user.id, saved).catch((e) => logBoundaryError(e, "rememberLocalInvoice"));
+              await rememberLocalInvoice(user.id, saved).catch((e) =>
+                logBoundaryError(e, "rememberLocalInvoice"),
+              );
               // الفاتورة اللي كانت في الطابور بقت على السيرفر: الأرصدة تتقرأ تاني قبل ما حد يفتح شاشة.
               refreshBalancesNow(qc);
               return saved;
@@ -1061,8 +1191,10 @@ function AppLayout() {
                 row,
                 ...(rows ?? []).filter((x) => x.id !== row.id),
               ]);
-              void writeOfflineEntry(user.id, "payments", { data: qc.getQueryData(["payments"]), savedAt: Date.now() })
-                .catch((e) => logBoundaryError(e, "payments copy"));
+              void writeOfflineEntry(user.id, "payments", {
+                data: qc.getQueryData(["payments"]),
+                savedAt: Date.now(),
+              }).catch((e) => logBoundaryError(e, "payments copy"));
             }
           },
           (id, inv, items, paidParts, expected) =>
@@ -1082,7 +1214,9 @@ function AppLayout() {
               // value it had before it.
               await adoptSavedInvoice(qc, user.id, saved, items);
               // التعديل كمان: القايمة المحفوظة تتكتب بالصف اللي رجع، مش بس نسخة الفاتورة.
-              await rememberLocalInvoice(user.id, saved).catch((e) => logBoundaryError(e, "rememberLocalInvoice edit"));
+              await rememberLocalInvoice(user.id, saved).catch((e) =>
+                logBoundaryError(e, "rememberLocalInvoice edit"),
+              );
               return saved;
             }),
           // A number the server refuses — used by a server-side save, outside the block, or invalid —
@@ -1090,7 +1224,10 @@ function AppLayout() {
           // when the block is spent is another one reserved, and only when that fails does it stop.
           {
             next: (inv) => {
-              const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
+              const me = (
+                qc.getQueryData(teamQuery().queryKey) as
+                  { me?: { rep_code?: string | null } } | undefined
+              )?.me;
               return takeInvoiceNumber(user.id, inv.invoice_type, me?.rep_code ?? null);
             },
             reserve: async () => {
@@ -1113,7 +1250,15 @@ function AppLayout() {
           const savedId = [...savedByLocalId.values()][0]!;
           toast.success(t("اتبعتت الفاتورة"), {
             duration: 15_000,
-            action: { label: t("فتح الفاتورة"), onClick: () => void router.navigate({ to: "/invoice/$id", params: { id: savedId }, replace: true }) },
+            action: {
+              label: t("فتح الفاتورة"),
+              onClick: () =>
+                void router.navigate({
+                  to: "/invoice/$id",
+                  params: { id: savedId },
+                  replace: true,
+                }),
+            },
           });
         } else if (r.sent > 0) {
           toast.success(t("تم إرسال {n} فاتورة محفوظة بدون اتصال", { n: r.sent }));
@@ -1121,10 +1266,15 @@ function AppLayout() {
         // A queued sale invoice is a visit too, dated the day it was made, not the day it was sent.
         // Sent after the fact and not awaited: flushing invoices must not wait on visit writes.
         const still = new Set(readQueue(user.id).map((q) => q.localId));
-        const pendingVisits = before.filter((q) => !still.has(q.localId) && (q.kind ?? "create") === "create");
+        const pendingVisits = before.filter(
+          (q) => !still.has(q.localId) && (q.kind ?? "create") === "create",
+        );
         if (pendingVisits.length > 0) {
-          void Promise.allSettled(pendingVisits.map((q) => recordVisitForInvoice(q.invoice, new Date(q.createdAt)))).then((results) => {
-            if (results.some((r) => r.status === "fulfilled" && r.value)) void qc.invalidateQueries({ queryKey: ["visits"] });
+          void Promise.allSettled(
+            pendingVisits.map((q) => recordVisitForInvoice(q.invoice, new Date(q.createdAt))),
+          ).then((results) => {
+            if (results.some((r) => r.status === "fulfilled" && r.value))
+              void qc.invalidateQueries({ queryKey: ["visits"] });
           });
         }
         // An order invoiced with no signal is done now that its invoice landed: without this the
@@ -1132,17 +1282,26 @@ function AppLayout() {
         const sentOrders = before.filter((q) => q.orderId && savedByLocalId.has(q.localId));
         if (sentOrders.length > 0) {
           void Promise.allSettled(
-            sentOrders.map((q) => markOrderInvoiced(q.orderId as string, savedByLocalId.get(q.localId) as string)),
+            sentOrders.map((q) =>
+              markOrderInvoiced(q.orderId as string, savedByLocalId.get(q.localId) as string),
+            ),
           ).then((results) => {
-            if (results.some((x) => x.status === "fulfilled")) void qc.invalidateQueries({ queryKey: ["orders"] });
+            if (results.some((x) => x.status === "fulfilled"))
+              void qc.invalidateQueries({ queryKey: ["orders"] });
           });
         }
         const sentQuotes = before.filter((q) => q.quotationId && savedByLocalId.has(q.localId));
         if (sentQuotes.length > 0) {
           void Promise.allSettled(
-            sentQuotes.map((q) => markQuotationInvoiced(q.quotationId as string, savedByLocalId.get(q.localId) as string)),
+            sentQuotes.map((q) =>
+              markQuotationInvoiced(
+                q.quotationId as string,
+                savedByLocalId.get(q.localId) as string,
+              ),
+            ),
           ).then((results) => {
-            if (results.some((x) => x.status === "fulfilled")) void qc.invalidateQueries({ queryKey: ["quotations"] });
+            if (results.some((x) => x.status === "fulfilled"))
+              void qc.invalidateQueries({ queryKey: ["quotations"] });
           });
         }
         if (r.updated > 0) {
@@ -1165,7 +1324,12 @@ function AppLayout() {
         // Receipts, expenses, advances, quotations, products and parties that waited on the device.
         // A cost saved on an existing item makes its old cost-less lines costed too; that used to start
         // when the save came back, and now that saves are queued it starts when the queue has sent it.
-        const costEdited = readWrites(user.id).some((x) => x.op === "product" && !!x.args.id && Number((x.args.payload as { cost_price?: number }).cost_price) > 0);
+        const costEdited = readWrites(user.id).some(
+          (x) =>
+            x.op === "product" &&
+            !!x.args.id &&
+            Number((x.args.payload as { cost_price?: number }).cost_price) > 0,
+        );
         // اللي في الطابور قبل الدورة: بنعرف بيه إيه اللي اتبعت فعلًا (سند مثلًا) عشان الأرصدة تتقرا تاني.
         const beforeWrites = readWrites(user.id);
         const w = await flushWrites(user.id);
@@ -1177,7 +1341,15 @@ function AppLayout() {
           // نسخة الأرصدة اللي قبل السند، والرقم يرجع زي ما كان (بلاغ مينا، ١٨ ديسمبر).
           const stillQueued = new Set(readWrites(user.id).map((x) => x.qid));
           const landedOps = beforeWrites.filter((x) => !stillQueued.has(x.qid)).map((x) => x.op);
-          if (landedOps.some((op) => op === "payment" || op === "payment_update" || op === "cheque_collect" || op === "cheque_return")) {
+          if (
+            landedOps.some(
+              (op) =>
+                op === "payment" ||
+                op === "payment_update" ||
+                op === "cheque_collect" ||
+                op === "cheque_return",
+            )
+          ) {
             refreshAfterMoneyChange(qc);
           }
           // ...and the lists those writes belong to: the voucher list, the items, the parties, the
@@ -1198,7 +1370,11 @@ function AppLayout() {
            * «6 حركة مش بتوصل ومحتاجة تدخل منك — The project's backend is paused or unreachable».
            * التفاصيل مكانها الكونسول؛ اللي على الشاشة سطر واحد مفهوم.
            */
-          console.warn("[stuck-writes]", stuckWrites.length, String(stuckWrites[0]?.lastError ?? "").slice(0, 200));
+          console.warn(
+            "[stuck-writes]",
+            stuckWrites.length,
+            String(stuckWrites[0]?.lastError ?? "").slice(0, 200),
+          );
           toast.error(
             t("{n} مش بتوصل — السيرفر مش متاح", {
               n: arabicCount(stuckWrites.length, "حركة", "حركتين", "حركات"),
@@ -1224,7 +1400,9 @@ function AppLayout() {
       // Opening the app and the network coming back: the lists still missing from the phone are
       // fetched, and the numbers for the next invoices are reserved — once, not on every save.
       scheduleWarmUp(qc, user.id);
-      const me = (qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined)?.me;
+      const me = (
+        qc.getQueryData(teamQuery().queryKey) as { me?: { rep_code?: string | null } } | undefined
+      )?.me;
       void ensureNumbers(user.id, reserveInvoiceNumbers, me?.rep_code);
       // The link just came back: the queue goes now, not after the quiet window.
       scheduler.request({ urgent: true });
@@ -1264,7 +1442,9 @@ function AppLayout() {
     sweep();
     // سندات لسه في الطابور من نسخة قديمة: بتتحول صفوف محلية مرة واحدة. بتضيف بس — ما بتمسحش entry،
     // فالتحويل لو وقع في النص ما بيضيّعش حاجة.
-    void migrateQueuedPayments(user.id, pendingAsPayments(readWrites(user.id))).catch(() => undefined);
+    void migrateQueuedPayments(user.id, pendingAsPayments(readWrites(user.id))).catch(
+      () => undefined,
+    );
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     window.addEventListener("oqueue-change", count);
@@ -1279,7 +1459,8 @@ function AppLayout() {
     // its own backoff, so a pass over nothing costs a read of the device list and no request. A long
     // beat was how an edit that had been refused stayed on the phone while the shop kept selling.
     const retry = setInterval(() => {
-      if (navigator.onLine && (readQueue(user.id).length > 0 || readWrites(user.id).length > 0)) scheduler.request();
+      if (navigator.onLine && (readQueue(user.id).length > 0 || readWrites(user.id).length > 0))
+        scheduler.request();
     }, 15_000);
     const onVisible = () => {
       if (document.visibilityState !== "visible" || !navigator.onLine) return;
@@ -1305,7 +1486,10 @@ function AppLayout() {
   // screen until then instead of being replaced by the server's older copy.
   useEffect(() => {
     const pending = readPendingSettings(user.id);
-    if (pending) qc.setQueryData<AppSettings>(settingsQuery().queryKey, (old) => (old ? { ...old, ...pending } : old));
+    if (pending)
+      qc.setQueryData<AppSettings>(settingsQuery().queryKey, (old) =>
+        old ? { ...old, ...pending } : old,
+      );
     const run = () => {
       void flushSettings(user.id).then((done) => {
         if (done) void qc.invalidateQueries({ queryKey: ["settings"] });
@@ -1318,7 +1502,8 @@ function AppLayout() {
 
   // The account's saved language wins over the device's last choice.
   useEffect(() => {
-    if (settings?.language && isLang(settings.language) && settings.language !== getLang()) void setLang(settings.language);
+    if (settings?.language && isLang(settings.language) && settings.language !== getLang())
+      void setLang(settings.language);
   }, [settings?.language]);
 
   useEffect(() => {
@@ -1395,7 +1580,11 @@ function AppLayout() {
         <p className="text-sm leading-relaxed text-muted-foreground">
           {t("صاحب الحساب قفل حسابك. بياناتك مكانها ومش اتمسحت — كلّمه يفتحه وترجع شغال زي ما كنت.")}
         </p>
-        <button type="button" onClick={() => void signOut()} className="text-xs font-semibold text-primary underline">
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          className="text-xs font-semibold text-primary underline"
+        >
           {t("تسجيل الخروج")}
         </button>
       </div>
@@ -1430,7 +1619,9 @@ function AppLayout() {
         (٩٦px) محجوز للشريط مهما كان طوله — على موبايل الشريط بياخد ٢٠٦px من ٧٢٠، والفرق ده كان
         بيتبهدل في آخر الشاشة. `--bottom-nav-h` بيتكتب من `BottomNav` بعد القياس.
       */}
-      <main className={`px-4 ${showTabs ? "pb-[calc(var(--bottom-nav-h,3.5rem)_+_0.75rem)]" : "pb-6"} min-w-0 overflow-x-hidden`}>
+      <main
+        className={`px-4 ${showTabs ? "pb-[calc(var(--bottom-nav-h,3.5rem)_+_0.75rem)]" : "pb-6"} min-w-0 overflow-x-hidden`}
+      >
         {user && <KeepAccountBanner userId={user.id} hasDocuments={documentsOnDevice > 0} />}
         {/* كارت «ما نزلش: الخطوة ٢٢ من ٣٠» — دورة تنزيل من وضع السيرفر، مالهاش وجود محليًا. */}
         {!isLocalOnly() && <WarmProgress />}
@@ -1462,9 +1653,7 @@ function AppLayout() {
             محفوظة. الباقي بيستنى دوره — ومش بيضيع، لأن كل تنبيه بيظهر تاني لما حالته ترجع.
           */}
           {offlineNotice.shown && (
-            <div
-              className="rounded-xl bg-warning-fill px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card"
-            >
+            <div className="rounded-xl bg-warning-fill px-3 py-1.5 text-center text-xs font-bold text-warning-foreground shadow-card">
               {t("مفيش نت — البيانات من الموبايل")}
             </div>
           )}
@@ -1487,16 +1676,15 @@ function AppLayout() {
           <SyncChip />
           <StaleDataBanner suppress={offlineNotice.shown || pendingNotice.shown} />
           <InvoiceLinesFillBar />
-
         </div>
-      {/* In the page, not in the fixed notice stack: the toasts live at the top of the screen and a
+        {/* In the page, not in the fixed notice stack: the toasts live at the top of the screen and a
           banner under them would be covered by the first toast that arrives. */}
-      <AnonymousNotice
-        userId={user.id}
-        deviceOnly={isDeviceOnlyAccount({ email: user.email })}
-        hasDocuments={documentsOnDevice > 0}
-      />
-      <UpdatePrompt />
+        <AnonymousNotice
+          userId={user.id}
+          deviceOnly={isDeviceOnlyAccount({ email: user.email })}
+          hasDocuments={documentsOnDevice > 0}
+        />
+        <UpdatePrompt />
         {/* شريط ثابت: بيفضل على الشاشة طول ما فيه مستند مرفوض، وزرار بيفتح قايمة الأسباب.
             مكانه في الصفحة مش في ستاك التنبيهات العائم، عشان ما يختفيش وما يتغطاش. */}
         {/* **مفيش شريط أحمر في الوضع المحلي** (٢٠ ديسمبر ٢٠٢٦): الشركة ذات المستخدم الواحد مفيش فيها
@@ -1573,8 +1761,6 @@ function AppLayout() {
     </div>
   );
 }
-
-
 
 /**
  * إطار الشاشة اللي بيظهر وقت الانتظار: عنوان وخانة بحث وهيكل صفوف — نفس شكل الصفحة اللي جاية،

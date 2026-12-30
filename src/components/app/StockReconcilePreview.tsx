@@ -58,8 +58,19 @@ export function StockReconcilePreview() {
   const copyNumbers = async () => {
     if (!data) return;
     const text = [
-      `أصناف ${data.total} · مختلفة ${data.rows.length} · سالبة ${data.negatives}`,
-      ...data.rows.map((r) => `${r.name}: على الجهاز ${formatQty(r.current)} · من المستندات ${formatQty(r.computed)} · الفرق ${formatQty(r.delta)}`),
+      t("أصناف {total} · مختلفة {diff} · سالبة {neg}", {
+        total: String(data.total),
+        diff: String(data.rows.length),
+        neg: String(data.negatives),
+      }),
+      ...data.rows.map((r) =>
+        t("{name}: على الجهاز {device} · من المستندات {docs} · الفرق {delta}", {
+          name: r.name,
+          device: formatQty(r.current),
+          docs: formatQty(r.computed),
+          delta: formatQty(r.delta),
+        }),
+      ),
     ].join("\n");
     try {
       await navigator.clipboard.writeText(text);
@@ -94,9 +105,19 @@ export function StockReconcilePreview() {
         <>
           {/* العدد واضح في سطر واحد فوق زرار النسخ: صورة واحدة تكفي لو مش عايز ينسخ. */}
           <p className="mt-2 rounded-xl bg-secondary/40 p-3 text-sm font-semibold">
-            {t("{total} صنف · {diff} مختلف · {neg} سالب", { total: String(data.total), diff: String(data.rows.length), neg: String(data.negatives) })}
+            {t("{total} صنف · {diff} مختلف · {neg} سالب", {
+              total: String(data.total),
+              diff: String(data.rows.length),
+              neg: String(data.negatives),
+            })}
           </p>
-          <Button className="mt-2" size="sm" variant="outline" disabled={!data} onClick={() => void copyNumbers()}>
+          <Button
+            className="mt-2"
+            size="sm"
+            variant="outline"
+            disabled={!data}
+            onClick={() => void copyNumbers()}
+          >
             {copied ? t("اتنسخ") : t("انسخ الأرقام")}
           </Button>
           {data.rows.length > 0 && (
@@ -114,9 +135,15 @@ export function StockReconcilePreview() {
                   {data.rows.slice(0, 10).map((r) => (
                     <tr key={r.name} className="border-t border-border">
                       <td className="py-1 text-start font-semibold">{r.name}</td>
-                      <td className="text-center tabular-nums" dir="ltr">{formatQty(r.current)}</td>
-                      <td className="text-center tabular-nums" dir="ltr">{formatQty(r.computed)}</td>
-                      <td className="text-center tabular-nums" dir="ltr">{formatQty(r.delta)}</td>
+                      <td className="text-center tabular-nums" dir="ltr">
+                        {formatQty(r.current)}
+                      </td>
+                      <td className="text-center tabular-nums" dir="ltr">
+                        {formatQty(r.computed)}
+                      </td>
+                      <td className="text-center tabular-nums" dir="ltr">
+                        {formatQty(r.delta)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>

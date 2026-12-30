@@ -117,7 +117,12 @@ import { userMessage } from "@/lib/user-error";
 import { supabase } from "@/integrations/supabase/client";
 import { lockNow } from "@/lib/lock";
 import { getTheme, setTheme, subscribeTheme, type Theme } from "@/lib/theme";
-import { CURRENCY_CODES, currencyName, defaultCurrencySymbol, codeForSymbol } from "@/lib/currencies";
+import {
+  CURRENCY_CODES,
+  currencyName,
+  defaultCurrencySymbol,
+  codeForSymbol,
+} from "@/lib/currencies";
 import { formatDateLong, formatDateTime } from "@/lib/format";
 import { buildInfo, buildLabelOf, buildTimeLabel } from "@/lib/build-info";
 import { FACEBOOK_PAGE_URL } from "@/lib/about";
@@ -135,7 +140,13 @@ import {
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { TeamSection } from "@/components/app/TeamSection";
-import { clearCrashLog, memoryNow, readCrashLog, readMemoryLog, type CrashEntry } from "@/lib/crash-log";
+import {
+  clearCrashLog,
+  memoryNow,
+  readCrashLog,
+  readMemoryLog,
+  type CrashEntry,
+} from "@/lib/crash-log";
 import { clearStocktakeTrace, readStocktakeTrace, stocktakeTraceText } from "@/lib/stocktake-trace";
 import { readScreenCost, screenCostText } from "@/lib/screen-cost";
 import { clearLaunchLog, readLaunchLog, type LaunchEntry } from "@/lib/launch-log";
@@ -212,7 +223,13 @@ const SECTIONS = [
     icon: Printer,
     tile: "bg-tile-5",
   },
-  { key: "security", title: "الأمان", sub: "قفل البرنامج والخصوصية", icon: Lock, tile: "bg-tile-7" },
+  {
+    key: "security",
+    title: "الأمان",
+    sub: "قفل البرنامج والخصوصية",
+    icon: Lock,
+    tile: "bg-tile-7",
+  },
   // **«قياسات التنقل» مش مكانها إعدادات التاجر** (٢٣ ديسمبر ٢٠٢٦): أداة قياس بتلخبطه. الشاشة
   // نفسها لسه على مسارها للمطوّر، بس مفيش مربع بيوصلها من الإعدادات.
   {
@@ -316,7 +333,11 @@ function NavTimingPanel() {
     }
   };
   return (
-    <Section icon={<Gauge className="size-5 text-primary" />} title={t("قياسات التنقل")} hint={t("آخر 50 تنقل على الموبايل ده — من لحظة الضغط لحد أول رسم للشاشة الجديدة")}>
+    <Section
+      icon={<Gauge className="size-5 text-primary" />}
+      title={t("قياسات التنقل")}
+      hint={t("آخر 50 تنقل على الموبايل ده — من لحظة الضغط لحد أول رسم للشاشة الجديدة")}
+    >
       {/* الصفوف المحمّلة والذاكرة: الأرقام اللي بتقول الوزن من الجهاز نفسه. */}
       <div className="mb-2 space-y-1 rounded-xl bg-secondary/40 p-3 text-xs">
         <div className="flex items-center justify-between gap-3">
@@ -344,7 +365,10 @@ function NavTimingPanel() {
           </span>
         </div>
         {loaded.perList.map((l) => (
-          <div key={l.key} className="flex items-center justify-between gap-3 text-muted-foreground">
+          <div
+            key={l.key}
+            className="flex items-center justify-between gap-3 text-muted-foreground"
+          >
             <span dir="ltr">{l.key}</span>
             <span className="tabular-nums" dir="ltr">
               {l.rows.toLocaleString("en-US")}
@@ -353,7 +377,9 @@ function NavTimingPanel() {
         ))}
       </div>
       {stats.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("لسه مفيش تنقلات متسجلة — افتح كام شاشة وارجع هنا")}</p>
+        <p className="text-sm text-muted-foreground">
+          {t("لسه مفيش تنقلات متسجلة — افتح كام شاشة وارجع هنا")}
+        </p>
       ) : (
         <div className="space-y-2">
           <table className="w-full text-sm">
@@ -379,15 +405,15 @@ function NavTimingPanel() {
             </tbody>
           </table>
           <p className="text-xs text-muted-foreground">
-            {t("الأرقام بالمللي ثانية — أقل = أسرع. متوسط أعلى من 1000 يعني الشاشة دي بتاخد أكتر من ثانية على الموبايل ده.")}
+            {t(
+              "الأرقام بالمللي ثانية — أقل = أسرع. متوسط أعلى من 1000 يعني الشاشة دي بتاخد أكتر من ثانية على الموبايل ده.",
+            )}
           </p>
           <div className="grid grid-cols-2 gap-2">
             <Button variant="outline" onClick={() => setRows(readNavList())}>
               <RefreshCw /> {t("تحديث")}
             </Button>
-            <Button onClick={() => void copy()}>
-              {copied ? t("اتنسخت") : t("انسخ الأرقام")}
-            </Button>
+            <Button onClick={() => void copy()}>{copied ? t("اتنسخت") : t("انسخ الأرقام")}</Button>
           </div>
         </div>
       )}
@@ -420,19 +446,28 @@ function CrashLogBlock() {
    */
   const text = [
     rows
-      .map((r) => `${new Date(r.at).toLocaleString("en-GB")} · ${r.kind} · ${r.screen ?? "—"}\n${r.message}${r.stack ? `\n${r.stack}` : ""}`)
+      .map(
+        (r) =>
+          `${new Date(r.at).toLocaleString("en-GB")} · ${r.kind} · ${r.screen ?? "—"}\n${r.message}${r.stack ? `\n${r.stack}` : ""}`,
+      )
       .join("\n\n") || "مفيش أخطاء مسجلة",
     "",
     "— الذاكرة —",
     memRows
       .slice(0, 12)
-      .map((r) => `${new Date(r.at).toLocaleString("en-GB")} · ${r.usedMB} / ${r.limitMB} ميجا · ${t("الذروة")} ${r.peakMB} · ${r.screen ?? "—"}`)
+      .map(
+        (r) =>
+          `${new Date(r.at).toLocaleString("en-GB")} · ${r.usedMB} / ${r.limitMB} ${t("ميجا")} · ${t("الذروة")} ${r.peakMB} · ${r.screen ?? "—"}`,
+      )
       .join("\n") || "مفيش قياسات",
     "",
     "— إعادة التشغيل —",
     readLaunchLog()
       .slice(-10)
-      .map((r) => `${new Date(r.at).toLocaleString("en-GB")} · ${r.kind} · ${r.screen || "—"}${r.draft ? " · draft" : ""}`)
+      .map(
+        (r) =>
+          `${new Date(r.at).toLocaleString("en-GB")} · ${r.kind} · ${r.screen || "—"}${r.draft ? " · draft" : ""}`,
+      )
       .join("\n") || "مفيش سطور",
   ].join("\n");
   const copy = async () => {
@@ -460,14 +495,24 @@ function CrashLogBlock() {
         <div className="mb-2 rounded-xl border border-border p-2 text-xs">
           <div className="mb-1 flex items-center justify-between gap-2">
             <span className="font-semibold">
-              {t("عدّاد الذاكرة كل دقيقة")} · <span dir="ltr">{t("الذروة")} {Math.round(peak * 10) / 10} MB</span>
+              {t("عدّاد الذاكرة كل دقيقة")} ·{" "}
+              <span dir="ltr">
+                {t("الذروة")} {Math.round(peak * 10) / 10} MB
+              </span>
             </span>
             <Button
               variant="ghost"
               size="sm"
               onClick={() => {
                 void navigator.clipboard
-                  .writeText(memRows.map((r) => `${new Date(r.at).toLocaleTimeString("en-GB")} · ${r.usedMB} MB · ${t("الذروة")} ${r.peakMB} · ${r.screen ?? "—"}`).join("\n"))
+                  .writeText(
+                    memRows
+                      .map(
+                        (r) =>
+                          `${new Date(r.at).toLocaleTimeString("en-GB")} · ${r.usedMB} MB · ${t("الذروة")} ${r.peakMB} · ${r.screen ?? "—"}`,
+                      )
+                      .join("\n"),
+                  )
                   .then(() => toast.success(t("اتنسخ")))
                   .catch(() => toast.error(t("تعذر النسخ — اكتب الرسالة من الشاشة")));
               }}
@@ -475,11 +520,16 @@ function CrashLogBlock() {
               {t("انسخ")}
             </Button>
           </div>
-          <p className="text-muted-foreground">{t("الهدف: أقل من 50 ميجا. الرقم بيتقاس كل دقيقة وآخر شاشة معاه.")}</p>
+          <p className="text-muted-foreground">
+            {t("الهدف: أقل من 50 ميجا. الرقم بيتقاس كل دقيقة وآخر شاشة معاه.")}
+          </p>
           <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-xs" dir="ltr">
             {memRows
               .slice(0, 12)
-              .map((r) => `${new Date(r.at).toLocaleTimeString("en-GB")} · ${r.usedMB} MB · ${t("الذروة")} ${r.peakMB} · ${r.screen ?? "—"}`)
+              .map(
+                (r) =>
+                  `${new Date(r.at).toLocaleTimeString("en-GB")} · ${r.usedMB} MB · ${t("الذروة")} ${r.peakMB} · ${r.screen ?? "—"}`,
+              )
               .join("\n")}
           </pre>
         </div>
@@ -500,7 +550,11 @@ function CrashLogBlock() {
             {t("انسخ")}
           </Button>
         </div>
-        <p className="text-muted-foreground">{t("آخر خطوات الجرد على الجهاز: الإدخال · التغييرات · الاعتماد · الكتابة · القراءة بعد الكتابة")}</p>
+        <p className="text-muted-foreground">
+          {t(
+            "آخر خطوات الجرد على الجهاز: الإدخال · التغييرات · الاعتماد · الكتابة · القراءة بعد الكتابة",
+          )}
+        </p>
         {readStocktakeTrace().length > 0 && (
           <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap text-xs" dir="ltr">
             {readStocktakeTrace()
@@ -509,7 +563,15 @@ function CrashLogBlock() {
               .join("\n")}
           </pre>
         )}
-        <Button variant="ghost" size="sm" className="mt-1" onClick={() => { clearStocktakeTrace(); toast.success(t("اتمسح")); }}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-1"
+          onClick={() => {
+            clearStocktakeTrace();
+            toast.success(t("اتمسح"));
+          }}
+        >
           {t("امسح التتبع")}
         </Button>
       </div>
@@ -543,7 +605,9 @@ function CrashLogBlock() {
                     toast.error(t("مفيش قياسات لسه — افتح كام شاشة وجرّب"));
                     return;
                   }
-                  void shareOrDownloadFile(new File([text], "screen-cost.txt", { type: "text/plain" }))
+                  void shareOrDownloadFile(
+                    new File([text], "screen-cost.txt", { type: "text/plain" }),
+                  )
                     .then((how) => {
                       if (how === "downloaded") toast.success(t("تم تنزيل الملف"));
                     })
@@ -570,7 +634,10 @@ function CrashLogBlock() {
             .slice(-5)
             .reverse()
             .map((r) => (
-              <div key={`${r.at}-${r.message.slice(0, 12)}`} className="rounded-xl border border-border p-2 text-xs">
+              <div
+                key={`${r.at}-${r.message.slice(0, 12)}`}
+                className="rounded-xl border border-border p-2 text-xs"
+              >
                 <p className="text-muted-foreground" dir="ltr">
                   {new Date(r.at).toLocaleString("en-GB")} · {r.screen ?? "—"}
                 </p>
@@ -584,7 +651,12 @@ function CrashLogBlock() {
       )}
       <LaunchLogList />
       <div className="mt-2 flex gap-2">
-        <Button variant="outline" size="sm" onClick={() => void copy()} disabled={rows.length === 0}>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => void copy()}
+          disabled={rows.length === 0}
+        >
           {copied ? t("اتنسخ") : t("انسخ السجل")}
         </Button>
         <Button
@@ -611,7 +683,12 @@ function CrashLogBlock() {
 function LaunchLogList() {
   const [rows, setRows] = useState<LaunchEntry[]>([]);
   useEffect(() => setRows(readLaunchLog()), []);
-  const word: Record<LaunchEntry["kind"], string> = { start: "بداية", hidden: "خبْو", visible: "رجوع", keyboard: "كيبورد" };
+  const word: Record<LaunchEntry["kind"], string> = {
+    start: "بداية",
+    hidden: "خبْو",
+    visible: "رجوع",
+    keyboard: "كيبورد",
+  };
   return (
     <div className="mt-3 border-t border-border pt-2">
       <p className="mb-1 text-xs font-bold">{t("سجل إعادة التشغيل")}</p>
@@ -697,11 +774,21 @@ function NotifySection() {
     try {
       const how = await writeOrQueue({
         op: "notify_thresholds",
-        args: { companyId: company.id, invoiceOver: Math.max(over, 0), discountPct: Math.min(Math.max(pct, 0), 100) },
+        args: {
+          companyId: company.id,
+          invoiceOver: Math.max(over, 0),
+          discountPct: Math.min(Math.max(pct, 0), 100),
+        },
       });
       // الحفظ اتم على الجهاز خلاص: تحديث القايمة بيمشي في الخلفية، والزرار ما يستناش الشبكة.
       void qc.invalidateQueries({ queryKey: ["team"] });
-      toast.success(how === "queued" ? (showsQueueWords() ? t("التنبيهات اتحفظت على الموبايل — هتتبعت لوحدها") : t("التنبيهات اتحفظت على الجهاز")) : t("تم حفظ التنبيهات"));
+      toast.success(
+        how === "queued"
+          ? showsQueueWords()
+            ? t("التنبيهات اتحفظت على الموبايل — هتتبعت لوحدها")
+            : t("التنبيهات اتحفظت على الجهاز")
+          : t("تم حفظ التنبيهات"),
+      );
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر الحفظ — جرّب تاني"));
     } finally {
@@ -731,7 +818,6 @@ function NotifySection() {
     </section>
   );
 }
-
 
 /**
  * البوابة: الصلاحية دي مقفولة على الدور ده؟ الشاشة تقول «مش متاح لك» بدل ما تفتح فاضية.
@@ -765,7 +851,9 @@ function SettingsPageBody() {
   // على الجهاز مش على السيرفر: بيتحفظ في localStorage وقت الخروج من الخانة.
   const [phone, setPhone] = useState(s.phone ?? "");
   const [address, setAddress] = useState(s.address ?? "");
-  const [currencyCode, setCurrencyCode] = useState(s.currency_code ?? codeForSymbol(s.currency ?? ""));
+  const [currencyCode, setCurrencyCode] = useState(
+    s.currency_code ?? codeForSymbol(s.currency ?? ""),
+  );
   const [currency, setCurrency] = useState(s.currency ?? "");
   const [countryCode, setCountryCode] = useState(s.whatsapp_country_code ?? "20");
   const [footer, setFooter] = useState(s.invoice_footer ?? "");
@@ -824,7 +912,10 @@ function SettingsPageBody() {
       // shows on the invoice printed five minutes later.
       await rememberPendingLogoFile(file);
       setPendingLogoUrl(URL.createObjectURL(file));
-      const how = await writeOrQueue({ op: "logo", args: { userId: user.id, companyId: activeCompanyId() ?? undefined } });
+      const how = await writeOrQueue({
+        op: "logo",
+        args: { userId: user.id, companyId: activeCompanyId() ?? undefined },
+      });
       toast.success(
         how === "queued"
           ? t("الشعار اتحفظ على الموبايل — هيترفع لوحده أول ما الشبكة ترجع")
@@ -847,8 +938,15 @@ function SettingsPageBody() {
       setPendingLogo(null);
       setPendingLogoUrl(null);
       setLogoPath("");
-      const how = await writeOrQueue({ op: "logo_remove", args: { userId: user.id, companyId: activeCompanyId() ?? undefined } });
-      toast.success(how === "queued" ? t("الشعار اتشال من الموبايل — هيتشال من السيرفر لوحده") : t("اتشال الشعار"));
+      const how = await writeOrQueue({
+        op: "logo_remove",
+        args: { userId: user.id, companyId: activeCompanyId() ?? undefined },
+      });
+      toast.success(
+        how === "queued"
+          ? t("الشعار اتشال من الموبايل — هيتشال من السيرفر لوحده")
+          : t("اتشال الشعار"),
+      );
       void qc.invalidateQueries({ queryKey: ["settings"] });
     } catch (e) {
       toast.error(userMessage(e, t("تعذر شيل الشعار")));
@@ -871,7 +969,14 @@ function SettingsPageBody() {
     try {
       const raw = localStorage.getItem("delta-diag:v1");
       if (!raw) return "";
-      const d = JSON.parse(raw) as { at?: number; kind?: string; reason?: string; saved?: number; count?: number | null; added?: number };
+      const d = JSON.parse(raw) as {
+        at?: number;
+        kind?: string;
+        reason?: string;
+        saved?: number;
+        count?: number | null;
+        added?: number;
+      };
       if (!d || typeof d.at !== "number") return "";
       // تاريخ وساعة المزامنة بنفس شكل باقي البرنامج: القاهرة وأرقام لاتينية. `toLocaleString("ar-EG")`
       // كان بيرجّع ٠١٢٣ (أرقام عربية) وبيقرا الوقت بتوقيت الموبايل، فالسطر الوحيد ده كان بيخالف كل
@@ -947,9 +1052,7 @@ function SettingsPageBody() {
    * دايمًا، ومين ما يقرأ السطر يعرف النشرة بالظبط.
    */
   const buildHead =
-    (typeof __BUILD__ !== "undefined" && __BUILD__ ? __BUILD__ : "") ||
-    builtAt ||
-    "";
+    (typeof __BUILD__ !== "undefined" && __BUILD__ ? __BUILD__ : "") || builtAt || "";
   const buildLabel = buildLabelOf(buildHead, bundle);
   const syncLabel = (() => {
     const delta = lastSyncLabel();
@@ -985,7 +1088,10 @@ function SettingsPageBody() {
     // The server hears about it in the background: a phone setting never waits on a request.
     // A change the device could not store is still sent this session; saying so is what keeps
     // «اتحفظ» from being a promise the phone cannot keep after a restart.
-    if (!queueSettings(user.id, patch)) toast.warning(t("اللغة اتغيرت، بس الجهاز مش قادر يحفظ التغيير بعد ما تقفل البرنامج — جرّب تاني."));
+    if (!queueSettings(user.id, patch))
+      toast.warning(
+        t("اللغة اتغيرت، بس الجهاز مش قادر يحفظ التغيير بعد ما تقفل البرنامج — جرّب تاني."),
+      );
     /**
      * **اللغة على قاعدة الجهاز كمان** (٢٦ ديسمبر ٢٠٢٦): الحفظ الرئيسي في الشاشة بيكتب المرآة
      * (`mirrorSettingsOnDevice`)، ومسار اللغة كان بيكتب الباتش المعلّق بس. في الوضع المحلي مفيش
@@ -1010,7 +1116,8 @@ function SettingsPageBody() {
      * مكانه لما يكون فيه سيرفر والنسخة ناقصة — لأن الحفظ ساعتها يكتب قيم الشاشة الافتراضية فوق
      * اللي على السيرفر. على جهاز محلي مفيش سيرفر، والجهاز هو المصدر.
      */
-    if (settingsMissing && !isLocalOnly()) return void toast.error(t("الإعدادات لسه ما نزلتش على الجهاز — نزّلها الأول قبل الحفظ"));
+    if (settingsMissing && !isLocalOnly())
+      return void toast.error(t("الإعدادات لسه ما نزلتش على الجهاز — نزّلها الأول قبل الحفظ"));
     /**
      * **اسم الشركة الفاضي ما يمنعش حفظ باقي الإعدادات** (٢٦ ديسمبر ٢٠٢٦، قياس المراجع على حساب
      * محلي نضيف: غيّر العملة لـ«ر.س»، دس الحفظ، و`localStorage` صفر مفاتيح `settings` وIndexedDB
@@ -1022,7 +1129,8 @@ function SettingsPageBody() {
      * ما يتمسحش) — بدل ما نمنع كل حاجة عشان حقل واحد.
      */
     const storeNameEmpty = !storeName.trim();
-    if (storeNameEmpty) toast.warning(t("اسم الشركة فاضي — باقي الإعدادات هتتحفظ، والاسم هيفضل زي ما هو"));
+    if (storeNameEmpty)
+      toast.warning(t("اسم الشركة فاضي — باقي الإعدادات هتتحفظ، والاسم هيفضل زي ما هو"));
     const changingPin = !!newPin.trim();
     if (lockOn && !hasPin && !changingPin)
       return void toast.error(t("اكتب رقماً سرياً لقفل البرنامج أو أوقف القفل"));
@@ -1093,7 +1201,12 @@ function SettingsPageBody() {
       // رد السيرفر قبل ما يرجع من حالة التحميل. بقى في الخلفية، والزرار يرجع فورًا.
       void qc.invalidateQueries({ queryKey: ["settings"] }).catch(() => undefined);
       if (stored && mirrored) toast.success(t("تم حفظ الإعدادات"));
-      else toast.warning(t("الإعدادات اتغيرت على الشاشة، بس الجهاز مش قادر يحفظها بعد ما تقفل البرنامج — جرّب تاني."));
+      else
+        toast.warning(
+          t(
+            "الإعدادات اتغيرت على الشاشة، بس الجهاز مش قادر يحفظها بعد ما تقفل البرنامج — جرّب تاني.",
+          ),
+        );
     } catch (e) {
       toast.error(isNetworkFailure(e) ? t(NEEDS_CONNECTION) : t("تعذر حفظ الإعدادات"));
     } finally {
@@ -1335,7 +1448,9 @@ function SettingsPageBody() {
                 {user.email || user.phone || t("حساب على الجهاز ده بس")}
               </p>
               <p className="mt-2 text-xs text-muted-foreground">
-                {t("الحساب اللي على الجهاز ده بيتفتح من الجهاز ده بس. لو مسحت البرنامج أو غيّرت الموبايل، اربط بريد (أو رقم) هنا الأول عشان ترجع لشغلك.")}
+                {t(
+                  "الحساب اللي على الجهاز ده بيتفتح من الجهاز ده بس. لو مسحت البرنامج أو غيّرت الموبايل، اربط بريد (أو رقم) هنا الأول عشان ترجع لشغلك.",
+                )}
               </p>
             </div>
             <div className="rounded-xl border border-border bg-card p-3">
@@ -1365,11 +1480,17 @@ function SettingsPageBody() {
                 onChange={(e) => setAccountPassword(e.target.value)}
                 placeholder="••••••••"
               />
-              <Button className="mt-3 w-full" disabled={accountBusy} onClick={() => void attachContact()}>
+              <Button
+                className="mt-3 w-full"
+                disabled={accountBusy}
+                onClick={() => void attachContact()}
+              >
                 {accountBusy ? t("جاري الربط…") : t("اربط الحساب")}
               </Button>
               <p className="mt-2 text-xs text-muted-foreground">
-                {t("هنبعتلك لينك تأكيد على البريد. بياناتك وفواتيرك بتفضل زي ما هي، وما بيتعملش حساب جديد.")}
+                {t(
+                  "هنبعتلك لينك تأكيد على البريد. بياناتك وفواتيرك بتفضل زي ما هي، وما بيتعملش حساب جديد.",
+                )}
               </p>
             </div>
           </div>
@@ -1434,55 +1555,55 @@ function SettingsPageBody() {
                 />
               </Field>
               {canEditLogo && (
-              <Field label={t("شعار الشركة (يظهر على كل الفواتير المطبوعة وPDF لكل المستخدمين)")}>
-                <input
-                  ref={logoRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (f) void pickLogo(f);
-                  }}
-                />
-                <div className="flex items-center gap-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => logoRef.current?.click()}
-                    disabled={logoBusy}
-                  >
-                    {logoBusy ? "..." : t("اختر صورة الشعار")}
-                  </Button>
-                  {pendingLogoUrl ? (
-                    <img
-                      src={pendingLogoUrl}
-                      alt={t("الشعار")}
-                      className="h-12 w-12 rounded-lg border border-border object-contain"
-                    />
-                  ) : (
-                    logoPath &&
-                    logoUrl(logoPath) && (
+                <Field label={t("شعار الشركة (يظهر على كل الفواتير المطبوعة وPDF لكل المستخدمين)")}>
+                  <input
+                    ref={logoRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (f) void pickLogo(f);
+                    }}
+                  />
+                  <div className="flex items-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => logoRef.current?.click()}
+                      disabled={logoBusy}
+                    >
+                      {logoBusy ? "..." : t("اختر صورة الشعار")}
+                    </Button>
+                    {pendingLogoUrl ? (
                       <img
-                        src={logoUrl(logoPath) as string}
+                        src={pendingLogoUrl}
                         alt={t("الشعار")}
                         className="h-12 w-12 rounded-lg border border-border object-contain"
                       />
-                    )
-                  )}
-                  {(pendingLogoUrl || logoPath) && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      className="text-destructive-deep"
-                      onClick={() => void removeLogo()}
-                    >
-                      {t("إزالة")}
-                    </Button>
-                  )}
-                </div>
-              </Field>
+                    ) : (
+                      logoPath &&
+                      logoUrl(logoPath) && (
+                        <img
+                          src={logoUrl(logoPath) as string}
+                          alt={t("الشعار")}
+                          className="h-12 w-12 rounded-lg border border-border object-contain"
+                        />
+                      )
+                    )}
+                    {(pendingLogoUrl || logoPath) && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        className="text-destructive-deep"
+                        onClick={() => void removeLogo()}
+                      >
+                        {t("إزالة")}
+                      </Button>
+                    )}
+                  </div>
+                </Field>
               )}
             </Section>
 
@@ -1553,7 +1674,6 @@ function SettingsPageBody() {
                 <Tag className="size-3.5" /> {t("قوائم الأسعار وأسعار الأصناف")}
               </Link>
             </Section>
-
 
             <OrderLinkCard />
 
@@ -1633,7 +1753,12 @@ function SettingsPageBody() {
                       {receiptPrinter ? printerLabel(receiptPrinter) : t("لسه مفيش طابعة متختارة")}
                     </p>
                   </div>
-                  <Button variant="outline" size="sm" className="shrink-0" onClick={() => setPrinterOpen(true)}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="shrink-0"
+                    onClick={() => setPrinterOpen(true)}
+                  >
                     <Printer className="size-4" /> {receiptPrinter ? t("تغيير") : t("اختيار")}
                   </Button>
                 </div>
@@ -1710,10 +1835,18 @@ function SettingsPageBody() {
                   يفهم إن الضغط هيعمل «بدون قفل». الحالة تتقري من السويتش. */}
               <div className="flex items-center justify-between rounded-xl border border-border p-3">
                 <span className="flex items-center gap-2 text-sm font-bold">
-                  {lockOn ? <Lock className="size-4 text-primary" /> : <LockOpen className="size-4 text-muted-foreground" />}
+                  {lockOn ? (
+                    <Lock className="size-4 text-primary" />
+                  ) : (
+                    <LockOpen className="size-4 text-muted-foreground" />
+                  )}
                   {t("قفل البرنامج")}
                 </span>
-                <Switch checked={lockOn} onCheckedChange={setLockOn} aria-label={t("قفل البرنامج")} />
+                <Switch
+                  checked={lockOn}
+                  onCheckedChange={setLockOn}
+                  aria-label={t("قفل البرنامج")}
+                />
               </div>
               {lockOn && (
                 <>
@@ -1911,8 +2044,12 @@ function SettingsPageBody() {
               </Button>
               <p className="text-xs text-muted-foreground">
                 {!mayPush()
-                  ? t("على الجهاز: بيمسح كل الفواتير والعملاء والموردين والأصناف والسندات من الموبايل — النسخ الاحتياطية بتفضل زي ما هي، فتقدر ترجّع منها.")
-                  : t("يمسح كل الفواتير والعملاء والموردين والأصناف والسندات نهائياً. لا يمكن التراجع.")}
+                  ? t(
+                      "على الجهاز: بيمسح كل الفواتير والعملاء والموردين والأصناف والسندات من الموبايل — النسخ الاحتياطية بتفضل زي ما هي، فتقدر ترجّع منها.",
+                    )
+                  : t(
+                      "يمسح كل الفواتير والعملاء والموردين والأصناف والسندات نهائياً. لا يمكن التراجع.",
+                    )}
               </p>
             </Section>
 
@@ -2002,7 +2139,12 @@ function SettingsPageBody() {
 
         {current && (
           <>
-            <Button size="xl" className="w-full" onClick={save} disabled={saving || (settingsMissing && !isLocalOnly())}>
+            <Button
+              size="xl"
+              className="w-full"
+              onClick={save}
+              disabled={saving || (settingsMissing && !isLocalOnly())}
+            >
               <Save /> {saving ? t("جارٍ الحفظ...") : t("حفظ الإعدادات")}
             </Button>
             {/* **الخروج مش توأم «حفظ»** (٢٣ ديسمبر ٢٠٢٦): كان زرارين بنفس الحجم والشكل جنب بعض،
@@ -2055,12 +2197,20 @@ function SettingsPageBody() {
            * الترتيب: وقف لو فيه شغل لسه ما اتبعتش ← نسخة على الجهاز ← وبعدها المسح.
            */
           if (readQueue(user.id).length > 0 || readWrites(user.id).length > 0) {
-            throw new Error(t("فيه حركات لسه ما اتبعتتش — العملية اتوقفت. امسحها أو ابعتها الأول."));
+            throw new Error(
+              t("فيه حركات لسه ما اتبعتتش — العملية اتوقفت. امسحها أو ابعتها الأول."),
+            );
           }
           const made = await backupFile();
           await saveLocalBackup(made.file);
           if (!made.complete) {
-            toast.warning(t("النسخة الاحتياطية ناقصة (فيها جداول من كاش الموبايل) — محفوظة على الجهاز باسم {name}", { name: made.file.name }), { duration: 12_000 });
+            toast.warning(
+              t(
+                "النسخة الاحتياطية ناقصة (فيها جداول من كاش الموبايل) — محفوظة على الجهاز باسم {name}",
+                { name: made.file.name },
+              ),
+              { duration: 12_000 },
+            );
           }
           clearOfflineMirror(user.id);
           setDanger(null);

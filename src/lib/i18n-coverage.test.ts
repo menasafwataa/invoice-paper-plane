@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { LANGUAGES, SELECTABLE_LANGUAGES } from "./i18n";
 
@@ -68,6 +69,69 @@ describe("تغطية الترجمة الإنجليزية", () => {
       .filter(([key]) => !String(en[key] ?? "").trim())
       .map(([key, files]) => `${key} — ${files[0]}`);
     expect(missing).toEqual([]);
+  });
+
+  /**
+   * **جمل مبنية بـtemplate string وعربيها برّه `t()`** (٣٠ ديسمبر ٢٠٢٦).
+   *
+   * «3 أصناف» جوه جملة إنجليزية كانت بتيجي من قوالب زي `` `${n} صنف` ``. الحارس بيفشل على أي
+   * قالب في الشاشات (routes/components) فيه عربي في **نص القالب نفسه** — العربي اللي جوّه `t()`
+   * محسوب ومش مشكلة.
+   *
+   * الاستثناءات دي مقصودة: أرقام قياس/تشخيص بتظهر في لوحة القياسات بس، وأسماء ملفات بتتصدّر
+   * بالعربي. أي قالب جديد بيتكتب لازم يعدّي من `t()`.
+   */
+  const TEMPLATE_ALLOWED = [
+    '`النسخة ناقصة: ${built.missing.join("، ") || "جداول ما اتقرتش"}`',
+    "`-قبل-استيراد-${cairoDay(new Date())}`",
+    '`صفر على ${pending.length} صنف كان فيهم رصيد — ${ok ? "اتأكد" : "اتلغى"}`',
+    '`مفيش فروق · معدود ${countedIds.length} · ${countedIds .slice(0, 3) .map((id) => `${id}: ${Number(counts[id])}`) .join(" · ")}`',
+    '`مدخلات ${Object.keys(counts).length} · تغييرات ${changes.length} · ${changes .slice(0, 3) .map((p) => `${p.name}: ${Number(p.qty)}→${counts[p.id]}`) .join(" · ")}`',
+    "`${p.name} · مطلوب ${counts[p.id] ?? 0} · النظام ${Number(p.qty)}`",
+    '`فشل ${names.length}: ${names.slice(0, 5).join(" · ")} — ${why}`',
+    "`وقت العدّ ما اتسجلش لـ${countTimesMissed.length} صنف`",
+    '`اتكتب ${written ?? "فشل"} · ${changes .slice(0, 3) .map((p) => `${p.name}: ${qtyText(afterRows.find((x) => x.id === p.id)?.qty)}`) .join(" · ")}`',
+    "`${product?.name ?? id} · مكتوب ${typed} · وحدة ${unitNow} · معامل ${factor ?? 1} · أساسي ${base} · النظام ${systemQty}`",
+    '`أصناف ${shownProducts.length} · معروض ${rows.length} · بناء القايمة ${took}ms · رسم ${renderCount.current} · وضع ${narrowed(shownView) ? "فرع" : "كل الفروع"} · بحث ${s ? "نعم" : "لا"}`',
+    "`فهرس الطرف اتبنى تاني (${out.reason}) · ${out.docsRead} مستند`",
+    '`فتح الفاتورة ${Math.round(now - openedAt.current)}ms${isLocal ? " · جهاز" : ""}`',
+    "`بنود ${items.length} · رسم ${took}ms`",
+    "`فتح تعديل ${Math.max(0, Math.round(now - at))}ms · بنود ${editing.invoice_items?.length ?? 0}`",
+    "`العملاء-اللي-عليهم-فلوس-${cairoDay(new Date())}.xlsx`",
+  ];
+
+  it("مفيش عربي في قالب نصي برّه t() في الشاشات", () => {
+    const arabic = /[\u0600-\u06FF]/;
+    const offenders: string[] = [];
+    for (const dir of [join(SRC, "routes"), join(SRC, "components")]) {
+      for (const file of sourceFiles(dir)) {
+        const text = readFileSync(file, "utf8");
+        const source = ts.createSourceFile(
+          file,
+          text,
+          ts.ScriptTarget.Latest,
+          true,
+          ts.ScriptKind.TSX,
+        );
+        const visit = (node: ts.Node) => {
+          if (ts.isTemplateExpression(node)) {
+            const parts = [node.head.text, ...node.templateSpans.map((span) => span.literal.text)];
+            if (
+              parts.some((part) => arabic.test(part)) &&
+              !TEMPLATE_ALLOWED.includes(node.getText().replace(/\s+/g, " "))
+            ) {
+              offenders.push(`${file}: ${node.getText().replace(/\s+/g, " ").slice(0, 90)}`);
+            }
+          } else if (ts.isNoSubstitutionTemplateLiteral(node) && arabic.test(node.text)) {
+            if (!TEMPLATE_ALLOWED.includes(node.getText().replace(/\s+/g, " ")))
+              offenders.push(`${file}: ${node.getText().slice(0, 90)}`);
+          }
+          ts.forEachChild(node, visit);
+        };
+        visit(source);
+      }
+    }
+    expect(offenders).toEqual([]);
   });
 
   it("كلمات العدد في arabicCount كلها في القاموس (مفيش كلمة عربية جوه جملة إنجليزية)", () => {

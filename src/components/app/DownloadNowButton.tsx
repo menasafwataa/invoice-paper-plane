@@ -37,7 +37,9 @@ export function DownloadNowButton({ what }: { what?: string }) {
     return (
       <span className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-primary">
         {t("بينزل")} {warm.label ? `— ${t(warm.label)}` : ""} ({pct}%)
-        {warm.detail ? <span className="ms-1 font-normal text-muted-foreground">{warm.detail}</span> : null}
+        {warm.detail ? (
+          <span className="ms-1 font-normal text-muted-foreground">{warm.detail}</span>
+        ) : null}
       </span>
     );
   }
@@ -57,7 +59,7 @@ export function DownloadNowButton({ what }: { what?: string }) {
    */
   // التفاصيل اللي بتتبعت للدعم: أرقام الخطوات وأسماء القوايم ونص السيرفر الخام — مش على الشاشة.
   const failedSteps = warm.failedSteps?.length
-    ? warm.failedSteps.map((f) => `الخطوة ${f.n} — ${f.label}`)
+    ? warm.failedSteps.map((f) => t("الخطوة {n} — {label}", { n: String(f.n), label: f.label }))
     : warm.failedLabels;
   const failedCount = failedSteps.length;
   const failedDetail = `${failedSteps.join("، ")}${warm.lastError ? `\n${warm.lastError}` : ""}`;
@@ -88,7 +90,9 @@ export function DownloadNowButton({ what }: { what?: string }) {
           {showFailures && (
             <ul className="mb-1 space-y-0.5 rounded-lg border border-border bg-card p-2 text-start text-xs text-muted-foreground">
               {failedSteps.map((step) => (
-                <li key={step} className="leading-tight">• {step}</li>
+                <li key={step} className="leading-tight">
+                  • {step}
+                </li>
               ))}
               <li className="pt-1">
                 <button
@@ -108,16 +112,16 @@ export function DownloadNowButton({ what }: { what?: string }) {
           )}
         </>
       )}
-    <Button
-      size="sm"
-      variant="outline"
-      className="mt-1 h-8 gap-1 px-2 text-xs"
-      disabled={!online}
-      onClick={() => void startWarmUp(qc, user.id, { force: true })}
-    >
-      <CloudDownload className="size-3.5" />
-      {what ? t("نزّل {what} دلوقتي", { what }) : t("نزّل دلوقتي")}
-    </Button>
+      <Button
+        size="sm"
+        variant="outline"
+        className="mt-1 h-8 gap-1 px-2 text-xs"
+        disabled={!online}
+        onClick={() => void startWarmUp(qc, user.id, { force: true })}
+      >
+        <CloudDownload className="size-3.5" />
+        {what ? t("نزّل {what} دلوقتي", { what }) : t("نزّل دلوقتي")}
+      </Button>
     </span>
   );
 }
