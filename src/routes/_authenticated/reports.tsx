@@ -980,6 +980,15 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
    * الوضع المحلي، لأن `stockOfBranch` بترجع `null` هناك دايمًا.
    */
   const productsNotLoaded = useNotLoaded("products");
+  /**
+   * **الكمية نفسها موجودة لكام صنف؟** (٣٠ ديسمبر ٢٠٢٦، البوابة: الشرط القديم ما كانش بيتفعّل أبدًا
+   * على بيانات فيها أصناف). الحكم على «راكد» بيقوم على `qty > 0` — ولو الكمية مش متسجّلة لأي صنف،
+   * فالصفر مش «مفيش بضاعة»، هو «مش عارف». الشرط هنا بيقيس **مصدر الرقم** نفسه، مش علامة تحميل.
+   */
+  const qtyKnown = products.filter((p) => {
+    const q = (p as { qty?: unknown }).qty;
+    return q !== null && q !== undefined && Number.isFinite(Number(q));
+  }).length;
   const baseHistory = savedRows.length ? savedRows : invoices;
   const history = branchView.filtering ? filterByBranch(baseHistory, branchView) : baseHistory;
   const fullHistory = savedRows.length ? mirror?.fromIso === null : false;
@@ -997,9 +1006,7 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
    * معناها «مفيش بيع» ⇒ كل صنف يطلع راكد. الشاشة بتستنى مصدر بيع فعلي.
    */
   // رصيد الفرع معروف لكام صنف — الصفر هنا «مش عارف» مش «مفيش».
-  const stockCoverage = stockOfBranch
-    ? { known: products.filter((p) => stockOfBranch.has(p.id)).length, total: products.length }
-    : undefined;
+  const stockCoverage = products.length > 0 ? { known: qtyKnown, total: products.length } : undefined;
   const stagnant = stagnantState({
     mirrorRows: savedRows.length,
     invoiceRows: invoices.length,
