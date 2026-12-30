@@ -30,7 +30,8 @@ export type NativeMethod =
   | "driveDisconnect"
   | "driveUpload"
   | "driveList"
-  | "driveDownload";
+  | "driveDownload"
+  | "driveLastError";
 
 export async function nativeCall(
   method: NativeMethod,

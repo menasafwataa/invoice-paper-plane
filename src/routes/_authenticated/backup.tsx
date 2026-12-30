@@ -47,8 +47,10 @@ import {
   downloadDriveBackup,
   driveConnect,
   driveDisconnect,
+  driveFailureText,
   driveStatus,
   listDriveBackups,
+  nativeDriveError,
   uploadToDrive,
   type DriveBackup,
   type DriveStatus,
@@ -95,6 +97,7 @@ import { t } from "@/lib/i18n";
 import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { formatDateTime } from "@/lib/format";
 import { useDenied } from "@/components/app/NotAllowed";
+import { logBoundaryError } from "@/lib/boundary-log";
 import { dismissLinesReview, visibleLinesReview, type LinesReviewRow } from "@/lib/lines-review";
 
 /**
@@ -153,6 +156,7 @@ function BackupPageBody() {
   const repScope = !deviceAllows(user?.id ?? null, COMPANY_ADMIN);
   const qc = useQueryClient();
   const driveKey = `last-drive-backup:${user.id}`;
+  const driveConnectKey = `drive-connect-error:${user.id}`;
   const paid = isPaid();
   const [auto, setAuto] = useState(false);
   const [drive, setDrive] = useState<DriveStatus | null>(null);
@@ -167,6 +171,11 @@ function BackupPageBody() {
   const [driveListError, setDriveListError] = useState<string | null>(null);
   /** سبب فشل آخر رفع تلقائي على درايف (مسجّل في `auto-backup.ts` وكان ما بيتعرضش). */
   const [driveError, setDriveError] = useState<string | null>(null);
+  /**
+   * **سبب فشل ربط درايف** (٣٠ ديسمبر ٢٠٢٦). كان `catch` بيلغي السبب ويقول «جرّب تاني»؛ الرقم
+   * اللي جوجل بترجعه (١٠ = DEVELOPER_ERROR مثلًا) هو اللي بيقول الإعداد الغلط فين.
+   */
+  const [driveConnectError, setDriveConnectError] = useState<string | null>(null);
   const [local, setLocal] = useState<BackupCopy[]>([]);
   const [cloud, setCloud] = useState<BackupCopy[]>([]);
   const [loaded, setLoaded] = useState(false);
@@ -760,13 +769,14 @@ function BackupPageBody() {
     setAuto(isAuto);
     setLastDrive(localStorage.getItem(driveKey));
     setDriveError(lastDriveError(user.id));
+    setDriveConnectError(localStorage.getItem(driveConnectKey));
     void refresh(true);
     void driveStatus().then(setDrive);
     if (isPaid() && !autoRan.current) {
       autoRan.current = true;
       void runDaily();
     }
-  }, [driveKey, refresh, runDaily, user.id]);
+  }, [driveConnectKey, driveKey, refresh, runDaily, user.id]);
 
   const toggleAuto = (v: boolean) => {
     setAuto(v);
@@ -782,9 +792,26 @@ function BackupPageBody() {
     try {
       const st = await driveConnect();
       setDrive(st);
-      if (st.connected) toast.success(t("تم ربط درايف"));
-    } catch {
-      toast.error(t("تعذر ربط درايف. جرّب تاني."));
+      if (st.connected) {
+        setDriveConnectError(null);
+        try {
+          localStorage.removeItem(driveConnectKey);
+        } catch {
+          /* التخزين رفض: الرسالة هتفضل ظاهرة لحد ما تنجح محاولة */
+        }
+        toast.success(t("تم ربط درايف"));
+      }
+    } catch (e) {
+      // **السبب الحقيقي بيتقال ويتسجل** (٣٠ ديسمبر ٢٠٢٦): «جرّب تاني» من غير رقم جوجل مش تشخيص.
+      const reason = driveFailureText(e) || (await nativeDriveError()) || t("سبب غير معروف");
+      setDriveConnectError(reason);
+      try {
+        localStorage.setItem(driveConnectKey, reason);
+      } catch {
+        /* التخزين رفض: السطر على الشاشة كفاية */
+      }
+      logBoundaryError(new Error(`drive connect: ${reason}`), "drive-connect");
+      toast.error(`${t("تعذر ربط درايف")} — ${reason}`, { duration: 12_000 });
     } finally {
       setBusy(null);
     }
@@ -1556,6 +1583,11 @@ function BackupPageBody() {
               </Button>
             )}
           </div>
+          {!driveOn && driveConnectError && (
+            <p className="mt-2 rounded-lg bg-destructive/10 p-2 text-xs font-semibold leading-relaxed text-destructive-deep">
+              {t("آخر محاولة ربط فشلت:")} <span dir="ltr">{driveConnectError}</span>
+            </p>
+          )}
           {driveOn && (
             <>
               {lastDrive && (

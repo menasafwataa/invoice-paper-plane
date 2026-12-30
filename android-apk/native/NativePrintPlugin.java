@@ -293,8 +293,13 @@ public class NativePrintPlugin extends Plugin {
     @PluginMethod
     public void driveStatus(PluginCall call) {
         GoogleSignInAccount acc = GoogleSignIn.getLastSignedInAccount(getContext());
+        /**
+         * «متصل» معناها إن **صلاحية درايف نفسها** موجودة (٣٠ ديسمبر ٢٠٢٦، مينا: «تعذر ربط درايف»).
+         * كان بيكفي إن فيه حساب مسجّل، فالشاشة تقول «متصل» والرفع يفشل NEEDS_CONSENT ومحدش يعرف ليه.
+         */
+        boolean scoped = acc != null && GoogleSignIn.hasPermissions(acc, new Scope(DRIVE_SCOPE));
         JSObject ret = new JSObject();
-        ret.put("connected", acc != null);
+        ret.put("connected", scoped);
         ret.put("email", acc == null || acc.getEmail() == null ? "" : acc.getEmail());
         call.resolve(ret);
     }
@@ -315,7 +320,15 @@ public class NativePrintPlugin extends Plugin {
             ret.put("email", acc == null || acc.getEmail() == null ? "" : acc.getEmail());
             call.resolve(ret);
         } catch (ApiException e) {
-            call.reject("sign in failed: " + e.getStatusCode(), "SIGN_IN_FAILED");
+            /**
+             * **السبب الحقيقي بيتسجل ويتبعت** (٣٠ ديسمبر ٢٠٢٦). الشاشة كانت بتقول «تعذر ربط درايف.
+             * جرّب تاني.» وخلاص، والرسالة الحقيقية — DEVELOPER_ERROR (١٠) أو حساب مش مسموح أو شبكة —
+             * كانت بتضيع. رقم الحالة هو اللي بيفرّق بينهم، فبيتسجل على الجهاز وبيوصل للشاشة.
+             */
+            String why = "sign in failed: code=" + e.getStatusCode()
+                    + (e.getStatusMessage() == null ? "" : " " + e.getStatusMessage());
+            noteDriveError(why);
+            call.reject(why, "SIGN_IN_FAILED");
         }
     }
 
@@ -361,8 +374,10 @@ public class NativePrintPlugin extends Plugin {
                     ret.put("size", bytes.length);
                     call.resolve(ret);
                 } catch (UserRecoverableAuthException e) {
+                    noteDriveError("upload needs consent");
                     call.reject("needs consent", "NEEDS_CONSENT");
                 } catch (Exception e) {
+                    noteDriveError("upload failed: " + e.getMessage());
                     call.reject("upload failed: " + e.getMessage());
                 }
             }
@@ -414,8 +429,10 @@ public class NativePrintPlugin extends Plugin {
                     ret.put("files", out);
                     call.resolve(ret);
                 } catch (UserRecoverableAuthException e) {
+                    noteDriveError("list needs consent");
                     call.reject("needs consent", "NEEDS_CONSENT");
                 } catch (Exception e) {
+                    noteDriveError("list failed: " + e.getMessage());
                     call.reject("list failed: " + e.getMessage());
                 }
             }
@@ -470,12 +487,47 @@ public class NativePrintPlugin extends Plugin {
                     ret.put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP));
                     call.resolve(ret);
                 } catch (UserRecoverableAuthException e) {
+                    noteDriveError("download needs consent");
                     call.reject("needs consent", "NEEDS_CONSENT");
                 } catch (Exception e) {
+                    noteDriveError("download failed: " + e.getMessage());
                     call.reject("download failed: " + e.getMessage());
                 }
             }
         }).start();
+    }
+
+    /* ---------- ليه الربط فشل: آخر سبب محفوظ على الجهاز ---------- */
+
+    private static final String DRIVE_ERROR_PREFS = "drive-errors";
+    private static final String DRIVE_ERROR_KEY = "drive_last_error";
+
+    /** بيحفظ آخر سبب فشل في مسار درايف على الجهاز، عشان يبان في الشاشة حتى بعد ما البرنامج يتقفل. */
+    private void noteDriveError(String reason) {
+        try {
+            getContext().getSharedPreferences(DRIVE_ERROR_PREFS, Context.MODE_PRIVATE)
+                    .edit().putString(DRIVE_ERROR_KEY, reason == null ? "" : reason).apply();
+        } catch (Throwable ignored) {
+            // السجل ما بيكسرش الربط نفسه.
+        }
+        try {
+            android.util.Log.w("AlmandoubDrive", reason == null ? "" : reason);
+        } catch (Throwable ignored) {
+            // مفيش لوجكات في بعض الأجهزة.
+        }
+    }
+
+    /** آخر سبب فشل، للشاشة. فاضي = مفيش فشل متسجل. */
+    @PluginMethod
+    public void driveLastError(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            ret.put("error", getContext().getSharedPreferences(DRIVE_ERROR_PREFS, Context.MODE_PRIVATE)
+                    .getString(DRIVE_ERROR_KEY, ""));
+        } catch (Throwable ignored) {
+            ret.put("error", "");
+        }
+        call.resolve(ret);
     }
 
     /** A response body as bytes: a backup is gzip, so it must not pass through a String. */

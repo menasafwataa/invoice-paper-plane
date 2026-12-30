@@ -47,6 +47,44 @@ export interface DriveBackup {
   size: number;
 }
 
+/** آخر سبب فشل محفوظ على الجهاز من الـplugin (ربط / رفع / سرد / تنزيل). */
+export async function nativeDriveError(): Promise<string> {
+  if (!isNativeApp()) return "";
+  try {
+    const res = await nativeCallJson<{ error?: string }>("driveLastError");
+    return String(res?.error ?? "");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * **سبب فشل ربط درايف بالنص الحقيقي** (٣٠ ديسمبر ٢٠٢٦).
+ *
+ * الشاشة كانت بتقول «تعذر ربط درايف. جرّب تاني.» وخلاص. أرقام جوجل ليها معنى، والمعنى هو اللي
+ * بيقول الإعداد الغلط فين: ١٠ = DEVELOPER_ERROR (package أو SHA-1 مش مطابق)، ١٢٥٠٠ = فشل تسجيل
+ * الدخول. من غير الرقم ده التشخيص كله تخمين.
+ */
+const DRIVE_CODES: Record<string, string> = {
+  "4": "SIGN_IN_REQUIRED — محتاج تسجيل دخول",
+  "7": "NETWORK_ERROR — مفيش نت",
+  "8": "INTERNAL_ERROR — خطأ داخلي من جوجل",
+  "10": "DEVELOPER_ERROR — إعداد OAuth مش مطابق (package أو SHA-1)",
+  "12500": "SIGN_IN_FAILED — تسجيل الدخول فشل (إعداد أو حساب)",
+  "12501": "SIGN_IN_CANCELLED — اتلغى",
+  "12502": "SIGN_IN_CURRENTLY_IN_PROGRESS — محاولة شغالة بالفعل",
+};
+
+export function driveFailureText(error: unknown): string {
+  const e = error as { message?: unknown; code?: unknown } | null;
+  const raw = String(e?.message ?? error ?? "").trim();
+  const matched = raw.match(/code=(\d+)/) ?? raw.match(/failed:\s*(\d+)/);
+  const code = String(matched?.[1] ?? e?.code ?? "");
+  const known = DRIVE_CODES[code];
+  const text = known ? `${code} · ${known}` : raw || String(e?.code ?? "");
+  return text.slice(0, 200);
+}
+
 /**
  * النسخ اللي على درايف، من الأحدث للأقدم (٣٠ ديسمبر ٢٠٢٦، مينا: «استرجاع بقائمة النسخ من درايف»).
  *
