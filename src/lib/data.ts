@@ -1830,8 +1830,8 @@ export const partyAgingQuery = () =>
 export const recentInvoicesQuery = () =>
   queryOptions({
     queryKey: ["invoices_recent", scopeKey()],
-    queryFn: async () =>
-      filterRowsForRep(
+    queryFn: async () => {
+      const rows = filterRowsForRep(
         await withOfflineFallback(
           // **الأحدث يكسب** (٢٧ ديسمبر ٢٠٢٦): لقطة `invoices_recent` كانت بتتقري كاحتياطي أوفلاين
           // وهي أقدم من `invoices` — نفس عيب القايمة. الاحتياطي بقى من نفس مصدر القايمة.
@@ -1862,7 +1862,22 @@ export const recentInvoicesQuery = () =>
           [] as Invoice[],
         ),
         await repScopeNow(),
-      ),
+      );
+      /**
+       * **٦ صفوف بس، والقص بعد النداء** (٣٠ ديسمبر ٢٠٢٦، قياس المراجع: ١٠٨٤٠ صف · ٦.٨٨ ميجا ·
+       * ١٠٠–١٤٠ ميجا زيادة في الرام).
+       *
+       * `withOfflineFallback` بيرجّع **القايمة الكاملة** من الكاش لما تكون موجودة، فالقص اللي جوه
+       * الـloader (`.slice(0, 6)`) ما كانش بيتنفّذ أصلًا على جهاز فيه داتابيز مليانة — والـquery كانت
+       * بتحفظ كل الفواتير في ذاكرة React Query كنسخة تانية من القايمة. الرئيسية بتعرض أحدث ٦، فده
+       * اللي بيتحفظ.
+       *
+       * الترتيب هنا مش افتراض: الاحتياطي الأوفلاين مش مضمون إنه مرتّب، فبنرتّب بالأحدث ونقص.
+       */
+      return [...rows]
+        .sort((a, b) => String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
+        .slice(0, 6);
+    },
     staleTime: 30_000,
   });
 
