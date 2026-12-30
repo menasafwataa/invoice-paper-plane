@@ -409,6 +409,16 @@ function BackupPageBody() {
   /** Builds the file, keeps a copy on the device and hands it to the share sheet. */
   const makeAndShare = useCallback(async () => {
     /**
+     * **أول حاجة: أثر مرئي قبل أي `await`** (٣٠ ديسمبر ٢٠٢٦، مينا على 1.9.471: «بدوس على الزرار
+     * الأخضر ولا أي حاجة خالص»). أول `await` في المسار كان قراءة جدولين كاملين على الجهاز
+     * (`invoiceLinesCoverage` → ٢١٥٠٩ فاتورة + ٦٥٣٢٤ بند)، وقبلها ماكانش فيه أي حالة على الشاشة —
+     * فتليفون بطيء أو ذاكرة WebView مشدودة = دوسة بلا أي أثر. الزرار بقى يدخل «شغال» في أول سطر،
+     * وبعدها بنسيب فريم يتصوّر قبل أي شغل تقيل، فالسبينر يبان مهما كان البناء طويل.
+     */
+    setLastAttempt(null);
+    setBusy("share");
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    /**
      * **نسخة ناقصة البنود ممنوعة وإحنا أونلاين** (٢٤ ديسمبر ٢٠٢٦، قرار مينا): ملف فيه ٢٠٠٠ بند
      * لـ١٠٧٣٤ فاتورة كان بيتنزّل وبيقول «تمت». لو فيه نت: بنكمّل التنزيل الأول، ولو لسه ناقص
      * **مفيش ملف**. ولو مفيش نت: الملف بيتنزّل بتحذير — منع النسخة على جهاز بلا نت معناه صفر نسخة.
@@ -467,7 +477,9 @@ function BackupPageBody() {
             stopLines.current = true;
           }));
         } finally {
-          setBusy(null);
+          // الزرار يفضل «شغال» لحد آخر المسار: رجوعه لـnull هنا كان بيطلّع السبينر والنص
+          // والنسخة لسه بتتبني، فالضغطة الجاية تبدأ مسار تاني.
+          setBusy("share");
           setLineProgress(null);
         }
         await measureLines();

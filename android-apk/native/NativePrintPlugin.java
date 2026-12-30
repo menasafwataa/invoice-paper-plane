@@ -21,6 +21,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import android.content.Intent;
+import android.content.ContentValues;
+import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
@@ -170,6 +174,75 @@ public class NativePrintPlugin extends Plugin {
             call.resolve();
         } catch (Exception e) {
             call.reject("share failed: " + e.getMessage());
+        }
+    }
+
+    /**
+     * saveFile: writes the file into the phone's Downloads folder and answers with its path.
+     *
+     * Why it exists (٣٠ ديسمبر ٢٠٢٦): the share sheet is the only way the WebView had to hand a
+     * backup to the user, and when it fails the file is simply gone. Downloads is a place the user
+     * can find later with any file manager, and the answer carries the path so the screen can say
+     * where the file went instead of «مفيش ملف».
+     */
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        String data = call.getString("base64");
+        String name = call.getString("name", "document");
+        String mime = call.getString("mime", "application/octet-stream");
+        if (data == null || data.isEmpty()) {
+            call.reject("empty file");
+            return;
+        }
+        try {
+            byte[] bytes = Base64.decode(data, Base64.DEFAULT);
+            String safe = new File(name).getName();
+            String path;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, safe);
+                values.put(MediaStore.Downloads.MIME_TYPE, mime);
+                values.put(MediaStore.Downloads.IS_PENDING, 1);
+                Uri uri = getContext().getContentResolver()
+                        .insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri == null) {
+                    call.reject("cannot create file");
+                    return;
+                }
+                OutputStream out = getContext().getContentResolver().openOutputStream(uri);
+                if (out == null) {
+                    call.reject("cannot open file");
+                    return;
+                }
+                try {
+                    out.write(bytes);
+                } finally {
+                    out.close();
+                }
+                values.clear();
+                values.put(MediaStore.Downloads.IS_PENDING, 0);
+                getContext().getContentResolver().update(uri, values, null, null);
+                path = "Downloads/" + safe;
+            } else {
+                File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                if (!dir.exists() && !dir.mkdirs()) {
+                    call.reject("cannot create folder");
+                    return;
+                }
+                File file = new File(dir, safe);
+                FileOutputStream out = new FileOutputStream(file);
+                try {
+                    out.write(bytes);
+                } finally {
+                    out.close();
+                }
+                path = file.getAbsolutePath();
+            }
+            JSObject ret = new JSObject();
+            ret.put("path", path);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("save failed: " + e.getMessage());
         }
     }
 

@@ -22,6 +22,7 @@ export function isNativeApp(): boolean {
 export type NativeMethod =
   | "printHtml"
   | "sharePdf"
+  | "saveFile"
   | "shareText"
   | "openUrl"
   | "driveStatus"

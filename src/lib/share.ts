@@ -18,7 +18,7 @@ const getPaper = (): Paper => paperOverride ?? storedPaper();
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { logoScale, textScale } from "@/lib/print-settings";
-import { blobToBase64, isNativeApp, nativeCall, openExternal } from "./native-bridge";
+import { blobToBase64, isNativeApp, nativeCall, nativeCallJson, openExternal } from "./native-bridge";
 import { paginate } from "./pdf-pages";
 import { readLogos, saveLogo } from "./logo-store";
 
@@ -2445,14 +2445,37 @@ export function downloadFile(file: File) {
  */
 export async function shareOrDownloadFile(file: File): Promise<ShareResult> {
   if (isNativeApp()) {
-    // The WebView has no file share and ignores downloads, so the app's own share sheet carries it.
+    /**
+     * **الفشل على أندرويد ما يسيبش المستخدم بإيد فاضية** (٣٠ ديسمبر ٢٠٢٦، مينا على 1.9.471: الزرار
+     * «ولا أي حاجة خالص»). المسار ده بيحوّل الملف كله base64 (ملف ٦.٨٥ ميجا = ~٩ ميجا نص) ويبعته
+     * على جسر التطبيق؛ لو الجسر رفض أو الجافا ما كتبتش الملف، كان بيطلع توست بس **ومفيش ملف**.
+     * بقى: لو المشاركة فشلت، بنكتب الملف في «التنزيلات» من الجافا ونقول مكانه بالاسم — ولو دي
+     * فشلت كمان، بننزّل بـ`a[download]` وبعدها بس نقول إن مفيش ملف.
+     */
+    let base64: string | null = null;
     try {
-      await nativeCall("sharePdf", { base64: await blobToBase64(file), name: file.name, mime: file.type || "application/pdf", title: file.name });
+      base64 = await blobToBase64(file);
+      await nativeCall("sharePdf", { base64, name: file.name, mime: file.type || "application/pdf", title: file.name });
       return "shared";
     } catch {
-      toast.error(t("تعذر فتح المشاركة. حاول تاني."));
-      return "failed";
+      /* بنكمل للخطة ب */
     }
+    try {
+      if (base64) {
+        const saved = await nativeCallJson<{ path?: string }>("saveFile", { base64, name: file.name, mime: file.type || "application/gzip" });
+        const where = saved?.path ?? "";
+        toast.success(t(where ? "الملف اتحفظ في: {path}" : "الملف اتحفظ في التنزيلات", { path: where }), { duration: 20_000 });
+        return "downloaded";
+      }
+    } catch {
+      /* بنكمل للخطة ج */
+    }
+    /**
+     * **ما نقولش «اتحفظ» واحنا مش عارفين**: WebView أندرويد بيتجاهل `a[download]`، فبدل ما نرجع
+     * «downloaded» ونطمّن كدب، بنقول فشلت — والشاشة عندها سطر «آخر محاولة» بيعرض السبب ويفضل.
+     */
+    toast.error(t("مفيش ملف اتحفظ — المشاركة والحفظ على الموبايل فشلوا. جرّب تاني."), { duration: 20_000 });
+    return "failed";
   }
   if (navigator.canShare?.({ files: [file] })) {
     try {
