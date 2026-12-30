@@ -24,30 +24,22 @@ function storage(): Storage | null {
 }
 
 /**
- * **مفتاح الجلسة بيتقرا مرة واحدة** (٢٩ ديسمبر ٢٠٢٦).
+ * **مفتاح الجلسة من المخزن نفسه، مش من العميل** (٣٠ ديسمبر ٢٠٢٦، عيب #7).
  *
- * `sessionKeys` كانت بتسأل `supabase.auth.storageKey` في **كل** نداء، و`storedUserId()` بتتنادى مع
- * كل قراءة من المخزن — فمسار النسخة اليومية وحده كان بيعمل **٦٧** قراءة للعميل (قياس البوابة).
- * المفتاح ثابت للعميل، فبيتخزن أول مرة.
+ * قبل كده `sessionKeys` كانت بتسأل `supabase.auth.storageKey` — قراءة محلية مش نداء سيرفر، لكنها
+ * **لمسة للعميل**. ومسار «نسخة الجهاز» عقده إنه ما يلمسش العميل خالص (تست `backup-device`: «never
+ * touches the server»)، واللمسة كانت بتتكرر مع **كل جدول** (٨٤ لمسة في القياس) لأن العميل في وضع
+ * الجهاز بيرمي أصلًا، فالقراءة ما بتتخزّنش وبتتعاد. والجلسة اللي البرنامج بيكتبها بنفسه معروفة
+ * بالاسم، فمفيش سبب نسأل العميل عنها.
+ *
+ * الترتيب: الجلسة المحلية الأول (البرنامج بيكتبها لوحده على جهاز جديد، و`forgetLocalSession` بيمسحها
+ * لحظة الدخول الحقيقي، فمابيتجمعوش)، وبعدها أي مفتاح جلسة تاني في المخزن بنفس شكل العميل.
  */
-let cachedStorageKey: string | null = null;
-function ownStorageKey(): string | null {
-  if (cachedStorageKey !== null) return cachedStorageKey;
-  try {
-    const own = (supabase.auth as unknown as { storageKey?: string }).storageKey;
-    if (own) cachedStorageKey = own;
-    return own ?? null;
-  } catch {
-    /* the client cannot even be built: the scan below still finds the session */
-    return null;
-  }
-}
+const LOCAL_SESSION_KEY = "sb-local-auth-token";
 
-/** Every key the client may have written the session under (its own key first). */
+/** Every key the app may have written the session under, read from storage alone. */
 function sessionKeys(store: Storage): string[] {
-  const keys: string[] = [];
-  const own = ownStorageKey();
-  if (own) keys.push(own);
+  const keys: string[] = [LOCAL_SESSION_KEY];
   try {
     for (let i = 0; i < store.length; i += 1) {
       const key = store.key(i);
@@ -88,8 +80,6 @@ export function storedSession(): StoredSession | null {
  * الوحيدين اللي محتاجين نت، ووقتها `forgetLocalSession()` بيمسح المحلية عشان الجلسة الحقيقية تاخد
  * مكانها.
  */
-const LOCAL_SESSION_KEY = "sb-local-auth-token";
-
 export function saveLocalSession(userId: string): void {
   const store = storage();
   if (!store) return;
