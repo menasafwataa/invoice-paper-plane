@@ -107,6 +107,19 @@ describe("سجل الجردات", () => {
     expect(movementsSentence(m)).toContain("هيمسح أثرها");
   });
 
+  it("تعديل كمية بعد الجردة بيتقال في المعاينة", () => {
+    const record = rec("r", 1_700_000_000_000, [["كبدة", 0, 27]]);
+    const after = 1_700_000_000_000 + 60_000;
+    const m = movementsAfter(record, [], [
+      { op: "stock_movement", createdAt: after, args: { product_id: "p0", kind: "manual", qty_before: 27, qty_after: 30 } },
+      { op: "stock_movement", createdAt: after + 1000, args: { product_id: "zzz", kind: "manual", qty_before: 1, qty_after: 2 } },
+      { op: "stock_movement", createdAt: 1_699_999_000_000, args: { product_id: "p0", kind: "manual", qty_before: 27, qty_after: 30 } },
+    ]);
+    expect(m.manual).toBe(1);
+    expect(m.total).toBe(1);
+    expect(movementsSentence(m)).toContain("تعديل كمية");
+  });
+
   it("مفيش حركات ⇒ الرسالة بتقول مفيش", () => {
     const record = rec("r", 1_700_000_000_000, [["كبدة", 0, 27]]);
     const m = movementsAfter(record, [], []);

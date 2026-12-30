@@ -187,7 +187,9 @@ function PartiesBody() {
    * `usePartyBalanceMapDeviceFirst` — مسارين لرقم واحد، والنتيجة ١٠٠ في الكشف و٠ في القايمة. الرقم
    * بقى من نفس الـhook اللي الرئيسية بتستخدمه.
    */
-  const balView = usePartyBalanceMapDeviceFirst();
+  // **القايمة بتاخد رقمها من الكشف** (٣٠ ديسمبر ٢٠٢٦، مينا): نفس دالة الكشف (`deviceBalancesFor`)
+  // على مستندات الجهاز، مش فهرس `local_db_balances` اللي كان بيسيب الرقم على صورة قديمة.
+  const balView = usePartyBalanceMapDeviceFirst({ deviceOnly: true });
   // رصيد لسه ما وصلش: خريطة فاضية و`withOpening: false` — والعمود بيكتب «—» مش صفر (تحت).
   const balMap = balView ?? { map: new Map<string, number>(), withOpening: false, disagreements: [], missingDocs: 0 };
   const [showDisagreements, setShowDisagreements] = useState(false);

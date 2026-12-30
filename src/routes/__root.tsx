@@ -203,16 +203,7 @@ function RootShell({ children }: { children: ReactNode }) {
   // المسار `/`، أي مسار تاني بيتحمّل بعدها بيعمل hydration على شجرة مختلفة (#418) وبعدها #310 —
   // وده كان بيحصل مع تنقل داخلي عادي، مش تحميل مباشر بس (٢٠ ديسمبر ٢٠٢٦).
   // ففي البناء ده القالب على السيرفر بيفضل فاضي، والمحتوى كله بيترسم على العميل.
-  /**
-   * **شل ثابت في الـHTML قبل ما الـJavaScript يوصل** (٣٠ ديسمبر ٢٠٢٦، شكوى مينا: «شاشة فاضية»
-   * على أول فتح). المقاس: ٩ عيّنات على بكرة لون فاضي بين ١٣٤ و١٠١٠ مللي، وأول إطار عند ١٣٥٦ —
-   * يعني الفراغ بيحصل **قبل** ما React يتركّب، فحدّ Suspense ما بيمنعه.
-   *
-   * الحل: نفس شكل الشاشة (خلفية + شريط علوي + شريط سفلي + صفوف رمادية) مكتوب HTML ثابت في
-   * `_shell.html`، من غير أي خط أو صورة أو ملف خارجي. React بيشيله أول ما يتركّب (`createRoot`
-   * بيفرّغ الحاوية)، فالانتقال مش بيتشاف.
-   */
-  const body = SPA_SHELL && typeof document === "undefined" ? <StaticShell /> : children;
+  const body = SPA_SHELL && typeof document === "undefined" ? null : children;
   /**
    * **الشل الثابت بيرسم المحتوى بس، مش مستند** (٢٠ ديسمبر ٢٠٢٦).
    *
@@ -355,40 +346,5 @@ function RootComponent() {
       */}
       <Toaster position="bottom-center" offset={TOAST_MIN_LIFT} mobileOffset={TOAST_MIN_LIFT} dir={langInfo(lang).dir} richColors />
     </QueryClientProvider>
-  );
-}
-
-
-/**
- * الشل اللي بيترسم في الـHTML نفسه: خلفية الشاشة، شريط علوي، صفوف رمادية، وشريط سفلي بخمس خانات.
- * ستايلات inline بس — أي طلب شبكة هنا بيفشل بالظبط في الحالة اللي بنصلحها (تليفون بطيء).
- */
-function StaticShell() {
-  const bar = { background: "#efe7d8", borderTop: "1px solid #ded3bf" } as const;
-  return (
-    <div id="boot-shell" dir="rtl" style={{ minHeight: "100vh", background: "#f7f2e7", color: "#3b3227" }}>
-      {/*
-        **الشل ما يعيشش لو React ما ركبش** (٣٠ ديسمبر ٢٠٢٦، مينا على ٤٦٢: «واقف» — شل بيبان كأنه
-        البرنامج وهو مش بيرد). الشل بيتمسح أول ما `createRoot` يركّب؛ لو فضل موجود بعد ١٢ ثانية
-        يبقى مفيش تركيب، وساعتها بيقول الحقيقة بدل ما يفضل شبه شغّال. السكربت ده في الـHTML نفسه،
-        من غير أي تحميل، وبيتأكد إن العنصر لسه في الصفحة قبل ما يغيّره.
-      */}
-      <script
-        dangerouslySetInnerHTML={{
-          __html:
-            "setTimeout(function(){var el=document.getElementById('boot-shell');if(!el||!el.parentNode)return;el.innerHTML='<div style="padding:24px;text-align:center;font:600 15px system-ui;color:#3b3227">البرنامج بيحمّل…<br><span style="font-weight:400;font-size:13px;color:#7a6d5b">لو الشاشة وقفت كده، اقفل البرنامج وافتحه تاني.</span></div>';},12000);",
-        }}
-      />
-      <div style={{ height: 56, display: "flex", alignItems: "center", padding: "0 16px", background: "#efe7d8" }}>
-        <span style={{ display: "block", width: 120, height: 14, borderRadius: 7, background: "#e2d7c2" }} />
-      </div>
-      <div style={{ padding: 16, display: "grid", gap: 10 }}>
-        <div style={{ height: 42, borderRadius: 12, background: "#eee6d6" }} />
-        {[0, 1, 2, 3, 4, 5].map((i) => (
-          <div key={i} style={{ height: 64, borderRadius: 12, background: "#eee6d6" }} />
-        ))}
-      </div>
-      <div style={{ position: "fixed", insetInline: 0, bottom: 0, height: 56, ...bar }} />
-    </div>
   );
 }

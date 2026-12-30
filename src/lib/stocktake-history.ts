@@ -173,6 +173,12 @@ export interface MovementAfter {
   purchases: number;
   returns: number;
   counts: number;
+  /**
+   * **تعديل كمية بإيد حد** (٣٠ ديسمبر ٢٠٢٦): كان بيتحسب في السلسلة وبيسيب أثر في الرصيد، بس
+   * المعاينة كانت بتعدّ الفواتير والجرد بس — فحد يرجّع جردة قديمة والتعديل يتمسح في صمت من غير
+   * ما السطر يقوله. التعديل مش فاتورة ومش جرد، فبقاله عدّاده.
+   */
+  manual: number;
   items: string[];
 }
 
@@ -195,7 +201,7 @@ export function movementsAfter(
   const touched = (line: { product_id?: string | null; product_name?: string | null }) =>
     (line.product_id && ids.has(line.product_id)) || (line.product_name ? names.has(line.product_name) : false);
 
-  const out: MovementAfter = { total: 0, sales: 0, purchases: 0, returns: 0, counts: 0, items: [] };
+  const out: MovementAfter = { total: 0, sales: 0, purchases: 0, returns: 0, counts: 0, manual: 0, items: [] };
   const seen = new Set<string>();
   const note = (line: { product_id?: string | null; product_name?: string | null }) => {
     const key = String(line.product_id ?? line.product_name ?? "");
@@ -219,6 +225,20 @@ export function movementsAfter(
     lines.forEach(note);
   }
 
+  /**
+   * **تعديل الكمية حركة برضه** (٣٠ ديسمبر ٢٠٢٦): الاسترجاع بيكتب كمية مطلقة، فأي «تعديل كمية» حصل
+   * بعد الجردة بيتمسح — ولازم يتقال في المعاينة قبل الضغطة زي البيع والشراء.
+   */
+  for (const w of writes) {
+    if (w.op !== "stock_movement") continue;
+    const args = (w.args ?? {}) as { product_id?: string | null; kind?: string | null };
+    if (String(args.kind ?? "") !== "manual") continue;
+    if (!(Number(w.createdAt ?? 0) > record.at)) continue;
+    if (args.product_id && ids.size && !ids.has(String(args.product_id))) continue;
+    out.manual += 1;
+    out.total += 1;
+  }
+
   for (const w of writes) {
     if (w.op !== "stock_count") continue;
     const at = Number(w.createdAt ?? 0);
@@ -238,6 +258,7 @@ export function movementsSentence(m: MovementAfter): string {
   if (m.purchases) parts.push(`${m.purchases} شراء`);
   if (m.returns) parts.push(`${m.returns} مرتجع`);
   if (m.counts) parts.push(`${m.counts} جرد`);
+  if (m.manual) parts.push(`${m.manual} تعديل كمية`);
   return `${m.total} حركة مخزون بعد الجردة (${parts.join(" · ")}) — الاسترجاع هيمسح أثرها`;
 }
 

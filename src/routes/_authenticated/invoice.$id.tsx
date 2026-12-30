@@ -69,6 +69,7 @@ import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInv
 import { t } from "@/lib/i18n";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { paidPartLabel } from "@/lib/paid-parts";
+import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 
 export const Route = createFileRoute("/_authenticated/invoice/$id")({
   head: () => ({
@@ -328,6 +329,13 @@ function InvoiceDetail() {
     listRow ??
     undefined;
   // What each item costs, so a line sold at or below cost is marked here too, not only while typing.
+  /**
+   * **التكلفة من نفس مصدر شاشة الفاتورة** (٣٠ ديسمبر ٢٠٢٦): الخريطة كانت بتقرا `cost_price` الخام،
+   * وشاشة الإدخال والطلبات بتقرا `shownPurchaseCost`. نفس الفاتورة: التحذير بيظهر في الإدخال وما
+   * بيظهرش هنا — و٢٨٢ صنف عند مينا كارتهم صفر وسعرهم في فواتير الشراء.
+   */
+  const needsInvoiceCost = products.some((p) => !(Number(p.cost_price) > 0));
+  const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
   const { data: serverProducts = [] } = useQuery({ ...productsQuery(), enabled: !device });
   const { data: deviceProducts = [] } = useLocalRows<Product>("products", device);
   const products = device ? deviceProducts : serverProducts;
@@ -677,7 +685,7 @@ function InvoiceDetail() {
   }
   // سطور المستند نفسه الأول؛ ولو القايمة جابت رؤوس بس، اللي اتقرا بمفتاح الفاتورة.
   const items = (invoice.invoice_items?.length ? invoice.invoice_items : (linesByKey ?? [])) as InvoiceItem[];
-  const costById = new Map(products.map((p) => [p.id, Number(p.cost_price) || 0]));
+  const costById = new Map(products.map((p) => [p.id, shownPurchaseCost(p, invoiceCosts.data).value]));
   const saleSide = invoice.invoice_type === "cash_sale" || invoice.invoice_type === "credit_sale";
   // The list kept on the device carries invoice headers only, so an invoice never opened on this
   // phone has no lines offline. Printing or sharing it then would send a blank invoice.

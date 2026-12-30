@@ -42,7 +42,7 @@ import { formatStockQty, isLowStock, type Product } from "@/lib/types";
 import { isNegativeStock, stockAlertLabel, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
-import { baseToTyped, countBase, countLine, keptOnly, stocktakeSummary, stocktakeValue, typedToBase, type CountUnit } from "@/lib/stocktake";
+import { baseToTyped, countBase, countLine, keptOnly, stocktakeSummary, stocktakeValue, stocktakeZeroes, typedToBase, type CountUnit } from "@/lib/stocktake";
 import { flushStocktakeTrace, readStocktakeTrace, traceStocktake, traceStocktakeSoon } from "@/lib/stocktake-trace";
 import { readSavedListLoose } from "@/lib/offline-cache";
 import { readWrites } from "@/lib/write-queue";
@@ -761,16 +761,37 @@ function InventoryBody() {
               // فصنف سعره من آخر فاتورة شراء بيقول «قيمته مش معروفة» والملخص يعدّه في «مش معروف قيمتهم».
               costPrice: shownPurchaseCost(p, invoiceCosts.data).value,
               systemQty: Number(p.qty),
-              baseQty: bases[p.id] ?? Number(p.qty),
+              /**
+               * **نفس الأساس اللي أمر الجرد بيكتبه** (٣٠ ديسمبر ٢٠٢٦): الاعتماد بيكتب
+               * `base: Number(p.qty)` (السيرفر بيطبّق الجرد كفرق `v_target = p_qty + (v_now − p_base)`).
+               * الملخص كان بياخد `bases[p.id]` المسودّ، فسطر «فيه حركة على الصنف أثناء الجرد»
+               * كان بيتقال على صنف ما اتحركش، والعكس.
+               */
+              baseQty: Number(p.qty),
               typed: baseToTyped(counts[p.id] ?? 0, units[p.id] ?? "base", p.unit2_factor),
               unit: units[p.id] ?? "base",
             }),
           }));
         if (lines.length === 0) return null;
         const money = stocktakeValue(lines);
+        /**
+         * **الصنف اللي هيبقى صفر لازم يتقال بالاسم والفلوس** (٣٠ ديسمبر ٢٠٢٦): الملخص كان بيقول
+         * «N صنف هيتغير» وبس، والصنف اللي اعدّ صفر كان بيمرّ كسطر «−N» وسط الفروق. ده اللي بيتقرا
+         * قبل الدوس، فلازم يقول كام صنف هيخرج من المخزن وبكام.
+         */
+        const zeroes = stocktakeZeroes(lines);
         return (
           <div className="mt-3 rounded-xl border border-border bg-muted/40 p-2.5">
             <p className="text-xs font-bold">{stocktakeSummary(lines)}</p>
+            {zeroes.count > 0 && (
+              <p className="mt-0.5 text-xs font-bold text-destructive-deep">
+                {`${arabicCount(zeroes.count, "صنف", "صنفين", "أصناف")} هيبقى صفر بعد الاعتماد${
+                  zeroes.count - zeroes.unpriced > 0
+                    ? ` — اللي هيخرج من المخزن ${moneyWithCurrency(Math.abs(zeroes.value), settings)}`
+                    : ""
+                }${zeroes.unpriced > 0 ? ` · ${arabicCount(zeroes.unpriced, "صنف", "صنفين", "أصناف")} من غير سعر شراء` : ""}`}
+              </p>
+            )}
             {/* **الفرق بالفلوس**: «٦ قطع زيادة» مش بتقول إنهم ٦٠ ج.م على الرف. */}
             {money.priced > 0 && (
               <p className="mt-0.5 text-xs font-bold text-primary">{t("قيمة الفرق: {v}", { v: moneyWithCurrency(money.total, settings) })}</p>

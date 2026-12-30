@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { stagnantState } from "@/lib/stagnant-gate";
+import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { figuresState } from "@/lib/report-figures-gate";
 import { shopName } from "@/lib/share";
 import { memberLabel } from "@/lib/member-name";
@@ -946,6 +947,14 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
     [branchId, stock, warehouses],
   );
   const qtyOf = (p: import("@/lib/types").Product) => (stockOfBranch ? (stockOfBranch.get(p.id)?.qty ?? 0) : Number(p.qty));
+  /**
+   * **قيمة الصنف الراكد بنفس سعر الكروت** (٣٠ ديسمبر ٢٠٢٦): السطر كان بيضرب الكمية في `cost_price`
+   * الخام، فالصنف اللي سعره من آخر فاتورة شراء (٢٨٢ صنف عند مينا كارتهم صفر) بيتطبع «(٠٫٠٠)» هنا
+   * وهو نفسه اللي شاشة المخزون بتقيّمه بسعر الفاتورة. نفس المصدر اللي كل الشاشات بتقرا منه.
+   */
+  const needsInvoiceCost = useMemo(() => products.some((p) => !(Number(p.cost_price) > 0)), [products]);
+  const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
+  const costOf = (p: import("@/lib/types").Product) => shownPurchaseCost(p, invoiceCosts.data).value;
   const cutoff = Date.now() - days * 86_400_000;
   // آخر بيع بيتقرا من نسخة البنود المحفوظة على الجهاز، مش من فواتير الفترة المعروضة بس: الشاشة
   // بتفتح على الشهر، فصنف اتباع الشهر اللي فات كان بيطلع «لم تُبع أبداً» — وده كلام مش صحيح.
@@ -998,7 +1007,7 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
                 {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — <bdi>{formatQty(qtyOf(p))} {p.unit}</bdi>{" "}
                 {/* ٢٢٦ (٢٣ ديسمبر ٢٠٢٦): القوس كان بيتقفل لوحده في سطر تاني والقيمة بتتقطع
                     «(3,000» / «ج.م )». المبلغ والقوسين وحدة واحدة ما تتكسرش. */}
-                <span className="whitespace-nowrap">(<Money value={qtyOf(p) * Number(p.cost_price)} settings={{ currency }} />)</span>
+                <span className="whitespace-nowrap">(<Money value={qtyOf(p) * costOf(p)} settings={{ currency }} />)</span>
               </span>
             </li>
           ))}
