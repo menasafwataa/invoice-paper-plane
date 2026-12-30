@@ -48,6 +48,20 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // أي خطأ في بناء الشاشة يظهر على الشاشة، مش يقفل التطبيق.
+        try {
+            buildUi()
+        } catch (e: Throwable) {
+            val tv = TextView(this).apply {
+                text = "خطأ في الفتح: " + e.javaClass.name + ": " + (e.message ?: "")
+                textSize = 14f
+                setPadding(24, 48, 24, 24)
+            }
+            setContentView(tv)
+        }
+    }
+
+    private fun buildUi() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -112,13 +126,35 @@ class MainActivity : Activity() {
 
         setContentView(root)
 
+        // **الفتح ما يقفلش التطبيق أبدًا** (٣٠ ديسمبر ٢٠٢٦): أي قاعدة قديمة أو تالفة تتشال،
+        // والشاشة تفضل مفتوحة على الاستيراد. ولو حصل خطأ، نصه بيظهر على الشاشة عشان يتبعت.
+        installCrashLog()
         Thread {
             val openStart = SystemClock.uptimeMillis()
-            db = AndroidDb.get(this)
-            db.hasData()
+            var failure: String? = null
+            try {
+                if (!AndroidDb.schemaLooksCurrent(this)) AndroidDb.reset(this)
+                db = AndroidDb.get(this)
+                count = db.countInvoices()
+            } catch (e: Throwable) {
+                failure = describe(e)
+                try {
+                    AndroidDb.reset(this)
+                    db = AndroidDb.get(this)
+                    count = db.countInvoices()
+                    failure = null
+                } catch (e2: Throwable) {
+                    failure = describe(e2)
+                }
+            }
             dbOpenMs = SystemClock.uptimeMillis() - openStart
-            count = db.countInvoices()
+            val err = failure
             runOnUiThread {
+                if (err != null) {
+                    stats.text = "مشكلة في القاعدة: $err"
+                    stats.setTextColor(Color.parseColor("#B00020"))
+                    return@runOnUiThread
+                }
                 loadPage()
                 if (count == 0) {
                     stats.text = "مفيش بيانات — اضغط «استورد نسخة» وجيب ملف .json.gz"
@@ -143,6 +179,28 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun describe(e: Throwable): String =
+        (e.javaClass.simpleName + ": " + (e.message ?: "")).take(300)
+
+    /** سجل آخر انهيار — يظهر على الشاشة في الفتحة اللي بعدها، ويتقرا كله من غير ما يتصل بحد. */
+    private fun installCrashLog() {
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                File(filesDir, "last-crash.txt").writeText(
+                    e.javaClass.name + ": " + (e.message ?: "") + "\n" + e.stackTrace.joinToString("\n")
+                )
+            } catch (ignored: Throwable) {}
+            throw e
+        }
+        try {
+            val f = File(filesDir, "last-crash.txt")
+            if (f.exists()) {
+                stats.text = "آخر مرة التطبيق وقع: " + f.readText().take(400)
+                stats.setTextColor(Color.parseColor("#B00020"))
+            }
+        } catch (ignored: Throwable) {}
+    }
+
     private fun resetList() {
         items.clear(); ids.clear(); adapter.notifyDataSetChanged()
         offset = 0; exhausted = false
@@ -150,6 +208,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadPage() {
+        if (!::db.isInitialized) return
         if (loading || exhausted) return
         loading = true
         val q = query

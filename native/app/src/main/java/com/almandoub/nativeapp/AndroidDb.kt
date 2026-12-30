@@ -52,6 +52,40 @@ object AndroidDb {
     @Volatile
     private var store: BackupStore? = null
 
+    /** قاعدة قديمة أو تالفة: تتشال، والتطبيق يفتح على شاشة الاستيراد بدل ما يقفل. */
+    fun reset(context: Context) {
+        synchronized(this) {
+            store = null
+            val app = context.applicationContext
+            val file = app.getDatabasePath(NAME)
+            try { file.delete() } catch (ignored: Throwable) {}
+            try { java.io.File(file.path + "-wal").delete() } catch (ignored: Throwable) {}
+            try { java.io.File(file.path + "-shm").delete() } catch (ignored: Throwable) {}
+        }
+    }
+
+    /** هل شكل القاعدة اللي على الجهاز هو الشكل اللي الكود ده متوقعه؟ */
+    fun schemaLooksCurrent(context: Context): Boolean {
+        val file = context.applicationContext.getDatabasePath(NAME)
+        if (!file.exists()) return true
+        return try {
+            val db = android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+            )
+            db.use {
+                val hasChunks = it.rawQuery(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks' LIMIT 1", null,
+                ).use { c -> c.moveToFirst() }
+                val hasRows = it.rawQuery(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rows' LIMIT 1", null,
+                ).use { c -> c.moveToFirst() }
+                hasChunks || !hasRows
+            }
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
     fun get(context: Context): BackupStore {
         store?.let { return it }
         synchronized(this) {
