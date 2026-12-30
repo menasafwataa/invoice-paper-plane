@@ -83,7 +83,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 
 import { t } from "@/lib/i18n";
-import { isOnline } from "@/lib/offline-errors";
+import { isOnline, withDeadline } from "@/lib/offline-errors";
 import { formatDateTime } from "@/lib/format";
 import { useDenied } from "@/components/app/NotAllowed";
 import { dismissLinesReview, visibleLinesReview, type LinesReviewRow } from "@/lib/lines-review";
@@ -654,7 +654,9 @@ function BackupPageBody() {
       // النسخة على الجهاز بقت من مسار واحد مع اللي بيشتغل أول ما البرنامج يفتح: نفس القرار ونفس
       // الوقت المسجّل، فمافيش نسختين في يوم واحد ولا نسخة ناقصة بتدخل ليستة الاسترجاع.
       // نسخة الجهاز ونسخة درايف بقوا في مسار واحد (`runAutoBackup`): نفس القرار، ونفس منع التكرار.
-      const local = await runAutoBackup(user.id);
+      // **التلقائية ليها سقف** (٣٠ ديسمبر ٢٠٢٦): بتبني ١٠٣ ألف سجل و٦٫٨٥ ميجا وترفع على درايف؛
+      // لو أي نداء شبكة علّق، `busy` يفضل "auto" — والسقف بيضمن إنها تخلص وتسيب الزرار.
+      const local = await withDeadline(runAutoBackup(user.id), 30_000).catch(() => ({ ran: false, drive: null }) as Awaited<ReturnType<typeof runAutoBackup>>);
       if (local.drive?.uploaded) setLastDrive(new Date().toISOString());
       if (!local.ran && !local.drive?.uploaded) return;
       await refresh(true);
@@ -1258,7 +1260,9 @@ function BackupPageBody() {
           {linesNote}
         </p>
       )}
-      <Button size="xl" className="w-full" onClick={() => void makeAndShare()} disabled={busy !== null}>
+      {/* **الزرار بيتقفل على عمليته هو بس** (٣٠ ديسمبر ٢٠٢٦): `busy !== null` كان بيقفله والنسخة
+        التلقائية شغالة، ولما التلقائية تعلّق على نداء شبكة الزرار يفضل مقفول طول الجلسة. */}
+      <Button size="xl" className="w-full" onClick={() => void makeAndShare()} disabled={busy === "share"}>
         {busy === "share" || saving ? <Loader2 className="animate-spin" /> : <Share2 />}  {t("نسخة احتياطية")}
       </Button>
       {/* سطر ثابت: «آخر نسخة نزّلتها» أو إنه لسه ما نزّلش. النسخ اللي تحت جوه التطبيق مش بديل عنه. */}

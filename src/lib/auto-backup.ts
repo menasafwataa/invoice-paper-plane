@@ -1,3 +1,4 @@
+import { withDeadline } from "@/lib/offline-errors";
 import { useEffect } from "react";
 import { useWarmState } from "@/lib/warmup";
 import { draftOpenNow } from "@/lib/launch-log";
@@ -189,7 +190,11 @@ async function uploadDaily(
   built: { file: File; complete: boolean },
   now: number,
 ): Promise<{ uploaded: boolean; reason: "off" | "recent" | "incomplete" | "failed" | "uploaded" }> {
-  const status = await driveStatus().catch(() => ({ connected: false, email: "" }));
+  /**
+   * **مهلة على `driveStatus`** (٣٠ ديسمبر ٢٠٢٦، مينا: زرار النسخة الاحتياطي ميت). السيرفر ميت من
+   * ٢٦ ديسمبر، والنداء من غير مهلة بيفضل معلّق، والنسخة التلقائية بتحبس `busy` طول الجلسة.
+   */
+  const status = await withDeadline(driveStatus(), 8_000).catch(() => ({ connected: false, email: "" }));
   if (!status.connected) {
     // مش متصل: بيتقال في الشاشة (زرار «اربط درايف»)، ومسجل هنا كمان عشان يبان السبب.
     noteDriveError(userId, "drive is not connected");
