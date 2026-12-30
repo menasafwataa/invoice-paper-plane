@@ -300,7 +300,14 @@ function InventoryBody() {
          * فالكمية المعدودة ما كانتش هتتطبق خالص. الإصلاح الصح إن السيرفر يقرا الكمية بنفسه، وده
          * شغل ٢٢٧. لحد ساعتها السلوك زي ٢٢٤ بالحرف.
          */
-        return { op: "stock_count" as const, clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: countBase({ drafted: bases[p.id], shown: shownQty.get(p.id), stored: Number(p.qty) }), warehouseId: countWarehouse } };
+        /**
+         * **`base` هنا = الرصيد المخزّن بالحرف، مش رقم الشاشة** (٣٠ ديسمبر ٢٠٢٦): السيرفر بيطبّق
+         * الجرد **كفرق**: `v_target = p_qty + (v_now − p_base)` (`apply_stock_count.sql:80`)، و`v_now`
+         * هو `products.qty`. فلو `p_base` اتبعت رقم تاني — رقم فرع (شاشة مندوب في شركة بفروع)، أو
+         * رقم المستندات — السيرفر بيكتب كمية غلط: شاشة ١٠ ومخزّن ٣ وعدّ ١٢ ⇒ ١٢ + (٣ − ١٠) = **٥**.
+         * رقم الشاشة مكانه سطر الحركة (`qty_before` تحت)، مش الأمر اللي بيكتب الرصيد.
+         */
+        return { op: "stock_count" as const, clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: Number(p.qty), warehouseId: countWarehouse } };
       });
       try {
         /**
@@ -1010,32 +1017,14 @@ export const StockRow = memo(function StockRow({
                   {hasUnit2(p) && (
                     <p className="text-xs text-muted-foreground">1 {p.unit2_name} = {formatQty(Number(p.unit2_factor))} {p.unit}</p>
                   )}
-                  {count !== undefined && (
-                    <p
-                      className={`w-full text-end text-xs font-bold ${
-                        (base ?? Number(p.qty)) - Number(p.qty) > 0.0005
-                          ? "text-success"
-                          : (base ?? Number(p.qty)) - Number(p.qty) < -0.0005
-                            ? "text-destructive-deep"
-                            : "text-muted-foreground"
-                      }`}
-                    >
-                      {countLine({
-                        baseUnit: p.unit,
-                        secondName: p.unit2_name,
-                        factor: p.unit2_factor,
-                        // **قيمة فرق الجرد بنفس مصدر سعر الشراء** (٢٩ ديسمبر ٢٠٢٦): كان بيقرا `cost_price` الخام،
-                        // فصنف سعره من آخر فاتورة شراء بيقول «قيمته مش معروفة» والملخص يعدّه في «مش معروف قيمتهم».
-                        costPrice: purchaseCost,
-                        systemQty: Number(p.qty),
-                        baseQty: base ?? Number(p.qty),
-                        typed: baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor),
-                        unit: unit ?? "base",
-                      }).text}
-                    </p>
-                  )}
                   {count !== undefined && (() => {
-                    // قيمة الفرق تحت السطر: بالفلوس لو الصنف ليه سعر شراء، وبصراحة لو مالهوش.
+                    /**
+                     * **لون الفرق بيقول الفرق** (٣٠ ديسمبر ٢٠٢٦): اللون كان بيتحدد من
+                     * `الأساس − الرصيد الحالي`، يعني «النظام اتحرك أثناء الجرد» — مش من إشارة الفرق
+                     * نفسه. النتيجة إن العدّ اللي طالع عجز كان يطلع **أخضر** لما يكون فيه بيع وقع في
+                     * نص الجرد، والعدّ العادي (من غير حركة) رمادي دايمًا. اللون بقى على إشارة الفرق:
+                     * زيادة أخضر · عجز أحمر · مطابق رمادي. والحساب بقى مرة واحدة بدل مرتين.
+                     */
                     const line = countLine({
                       baseUnit: p.unit,
                       secondName: p.unit2_name,
@@ -1048,13 +1037,19 @@ export const StockRow = memo(function StockRow({
                       typed: baseToTyped(count ?? 0, unit ?? "base", p.unit2_factor),
                       unit: unit ?? "base",
                     });
-                    if (Math.abs(line.diffBase) <= 0.0005) return null;
+                    const tone =
+                      line.diffBase > 0.0005 ? "text-success" : line.diffBase < -0.0005 ? "text-destructive-deep" : "text-muted-foreground";
                     return (
-                      <p className="max-w-[13rem] text-end text-xs text-muted-foreground">
-                        {line.diffValue === null
-                          ? t("قيمة الفرق مش معروفة — الصنف من غير سعر شراء")
-                          : t("قيمة الفرق: {v}", { v: moneyWithCurrency(line.diffValue, settings) })}
-                      </p>
+                      <>
+                        <p className={`w-full text-end text-xs font-bold ${tone}`}>{line.text}</p>
+                        {Math.abs(line.diffBase) > 0.0005 && (
+                          <p className="max-w-[13rem] text-end text-xs text-muted-foreground">
+                            {line.diffValue === null
+                              ? t("قيمة الفرق مش معروفة — الصنف من غير سعر شراء")
+                              : t("قيمة الفرق: {v}", { v: moneyWithCurrency(line.diffValue, settings) })}
+                          </p>
+                        )}
+                      </>
                     );
                   })()}
                 </div>
