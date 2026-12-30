@@ -63,6 +63,11 @@ class PartyEditActivity : Activity() {
         root.addView(name)
         phone = EditText(this).apply { hint = "التليفون"; textSize = 14f; inputType = InputType.TYPE_CLASS_PHONE }
         root.addView(phone)
+        root.addView(TextView(this).apply {
+            text = "الرصيد الافتتاحي"
+            textSize = 13f
+            setPadding(0, dp(8), 0, 0)
+        })
         opening = EditText(this).apply {
             hint = "الرصيد الافتتاحي"
             textSize = 14f
