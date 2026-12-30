@@ -211,7 +211,10 @@ describe("شاشة إدخال الفاتورة ما بتشتركش في القا
   it("المسودة بتتكتب مع كل تغيير مش بعد موقّت", () => {
     const src = read("src/routes/_authenticated/new-invoice.tsx");
     expect(stripComments(src)).not.toContain("}, 400);\n    return () => clearTimeout(timer);");
-    expect(src).toContain("writeNow();");
+    // **الكتابة الفورية بقت نداء مباشر** (٣٠ ديسمبر ٢٠٢٦): `writeNow` بقى دالة بتتنادى من
+    // `pagehide`/`visibilitychange` (الحفظ الأخير)، والكتابة مع كل تغيير بقت `writeWith(items);`
+    // في نفس الـeffect. الشرط زي ما هو: مفيش موقّت — الكتابة بتحصل في اللحظة.
+    expect(src).toContain("writeWith(items);");
     expect(src).toContain('window.addEventListener("pagehide", writeNow)');
   });
 });

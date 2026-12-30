@@ -24,7 +24,9 @@ const KNOWN_WITHOUT_LOCAL = new Set([
 // كان بيفوّته ويطلع false positive (اتصلح بعد ما ظهر في docCountsQuery وinvoiceReturnsQuery).
 // `readAll(` قراءة من الجهاز بالمعنى الكامل: بتقرا المحفوظ وبتدمج الطابور (٢٥ ديسمبر ٢٠٢٦، vc282 —
 // عدّاد المستندات بقى يقرا من الجهاز بس، فمكانش بيعدّي الحارس رغم إنه بقى أسرع مسار في البرنامج).
-const LOCAL_TOKENS = [/withOfflineFallback[<(]/, /readAll\(/, /readSavedList\(/, /readOfflineEntry\(/, /readLinesMirror\(/, /isOfflineNow\(/];
+// `localDb*(` قراءة من قاعدة الجهاز (SQL على OPFS) — مسار محلي بالمعنى الكامل، زي `readAll(`
+// (٣٠ ديسمبر ٢٠٢٦: `localDbPartyLastAtQuery` كان بيتقال عليه «مفيش مسار محلي» وهو بيقرا من القاعدة).
+const LOCAL_TOKENS = [/withOfflineFallback[<(]/, /readAll\(/, /readSavedList\(/, /readOfflineEntry\(/, /readLinesMirror\(/, /isOfflineNow\(/, /localDb[A-Za-z0-9_]*\(/];
 
 const walk = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));
@@ -79,7 +81,23 @@ describe("كل استعلام في شاشة له مسار محلي", () => {
         offenders.push(`${name} (مش لاقي تعريفه في data.ts) — ${[...files].join(", ")}`);
         continue;
       }
-      if (!LOCAL_TOKENS.some((t) => t.test(body))) offenders.push(`${name} — ${[...files].join(", ")}`);
+      /**
+       * **القراءة ممكن تكون في دالة بينادي عليها الاستعلام** (٣٠ ديسمبر ٢٠٢٦): `invoicesQuery` و
+       * `paymentsQuery` بقوا `queryFn: readInvoiceRowsForQuery` — بلوك الكويري نفسه مافيهوش أي توكن
+       * محلي، والقراءة من الجهاز جوه الدالة. الحارس كان بيقول «مفيش مسار محلي» وهو موجود. القاعدة زي
+       * ما هي: لازم يكون في مسار محلي — بس بنقراه في المكان اللي بيتكتب فيه.
+       */
+      // أي دالة في data.ts بينادي عليها الاستعلام — مش بس اللي اسمها بيبدأ بـ`read`
+      // (`invoicesWithLinesSinceQuery` بتنادي `invoicesWithLinesSinceRows`).
+      const called = [...new Set([...body.matchAll(/\b([A-Za-z_$][\w$]{3,})\b/g)].map((m) => m[1]!))];
+      const delegated = called
+        .map((fn) => {
+          const at = dataSrc.search(new RegExp(`(?:function|const) ${fn}\\s*[=(]`));
+          return at < 0 ? "" : dataSrc.slice(at, at + 4000);
+        })
+        .join("\n");
+      const haystack = `${body}\n${delegated}`;
+      if (!LOCAL_TOKENS.some((t) => t.test(haystack))) offenders.push(`${name} — ${[...files].join(", ")}`);
     }
     expect(offenders).toEqual([]);
   });

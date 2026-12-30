@@ -11,14 +11,16 @@ const screen = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/in
 
 describe("بلاطة الأصناف المنخفضة", () => {
   it("بتقول «—» لما الأصناف أو أرصدة الفروع مش على الجهاز", () => {
-    expect(screen).toMatch(/value=\{productsMissing \|\| stockUnknown \? "—" : String\(low\.length\)\}/);
+    // العدد بقى من عدّاد المخزون الجاهز (`stockCounts.attention`) بدل حساب `low.length` في الرندر،
+    // و«مش معروف» بقى بيشمل العدّاد نفسه مش جاهز (`!stockCounts`). الشرط زي ما هو: مجهول ⇒ «—».
+    expect(screen).toMatch(/value=\{productsMissing \|\| stockUnknown \|\| !stockCounts \? "—" : String\(stockCounts\.attention\)\}/);
   });
 
   it("ما بتحمرّش على رقم مش معروف", () => {
-    expect(screen).toMatch(/danger=\{!productsMissing && !stockUnknown && low\.length > 0\}/);
+    expect(screen).toMatch(/danger=\{!productsMissing && !stockUnknown && !!stockCounts && stockCounts\.attention > 0\}/);
   });
 
   it("شريط «بتشوف المنخفض بس» ما بيعدّش قايمة مش نازلة", () => {
-    expect(screen).toMatch(/\{lowOnly && !productsMissing && !stockUnknown && \(/);
+    expect(screen).toMatch(/\{!productsMissing && !stockUnknown && \(/);
   });
 });
