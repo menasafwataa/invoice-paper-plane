@@ -7,12 +7,23 @@ import { Printer, ShieldCheck } from "lucide-react";
 import { PageHeader, Card } from "@/components/app/PageHeader";
 import { NotAllowed, useDenied } from "@/components/app/NotAllowed";
 import { featureUnlocked } from "@/lib/license";
-import { myPermissionState, fetchCompanyPermissions, type CompanyPermissions } from "@/lib/permissions-api";
+import {
+  myPermissionState,
+  fetchCompanyPermissions,
+  type CompanyPermissions,
+} from "@/lib/permissions-api";
 import { roleOf, ROLE_LABEL, type Role } from "@/lib/permissions";
 import { settingsQuery, teamQuery } from "@/lib/data";
 import { COMMANDS, SCREENS } from "@/lib/permission-catalog.generated";
 import { COMMAND_KEYS, COMMAND_LABELS } from "@/lib/permission-command-keys";
-import { STATE_LABEL, allowedFor, commandState, screenState, type AccessState, type Person } from "@/lib/permission-matrix";
+import {
+  STATE_LABEL,
+  allowedFor,
+  commandState,
+  screenState,
+  type AccessState,
+  type Person,
+} from "@/lib/permission-matrix";
 import { printDoc } from "@/lib/print-doc";
 import { reportHtml, logoSrc } from "@/lib/share";
 import { currencyOf } from "@/lib/format";
@@ -32,7 +43,10 @@ export const Route = createFileRoute("/_authenticated/permission-report")({
   head: () => ({
     meta: [
       { title: "كشف الصلاحيات — المندوب" },
-      { name: "description", content: "كل شاشة وكل أمر في البرنامج، ومين يقدر يفتحه أو يشوفه أو مقفول عليه." },
+      {
+        name: "description",
+        content: "كل شاشة وكل أمر في البرنامج، ومين يقدر يفتحه أو يشوفه أو مقفول عليه.",
+      },
       { property: "og:title", content: "كشف الصلاحيات — المندوب" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
@@ -60,8 +74,12 @@ function PermissionReportPage() {
       <div>
         <PageHeader back title={t("كشف الصلاحيات")} />
         <div className="mx-auto max-w-lg p-6 text-center text-sm leading-6 text-muted-foreground">
-          <p className="mb-1 font-semibold text-foreground">{t("كشف الصلاحيات في النسخة المدفوعة")}</p>
-          <p>{t("الكشف بيوضّح صلاحيات كل الناس في الشركة — وده ضمن «تعدد المستخدمين والمناديب».")}</p>
+          <p className="mb-1 font-semibold text-foreground">
+            {t("كشف الصلاحيات في النسخة المدفوعة")}
+          </p>
+          <p>
+            {t("الكشف بيوضّح صلاحيات كل الناس في الشركة — وده ضمن «تعدد المستخدمين والمناديب».")}
+          </p>
         </div>
       </div>
     );
@@ -84,7 +102,11 @@ function ReportBody() {
   const companyId = me?.company_id ?? "";
   const owner = roleOf(me?.role ?? null) === "owner";
   // صفوف الصلاحيات بتيجي من السيرفر — الكشف بيحكم على كل الناس، والجهاز ما بيعرفش غير صاحبه.
-  const { data: rows, isPending, isError } = useQuery({
+  const {
+    data: rows,
+    isPending,
+    isError,
+  } = useQuery({
     queryKey: ["company-permissions", companyId],
     queryFn: () => fetchCompanyPermissions(companyId),
     enabled: owner && !!companyId,
@@ -95,15 +117,27 @@ function ReportBody() {
     const list: Person[] = [];
     for (const m of members) {
       const role = roleOf(m.role) as Role;
-      list.push({ userId: m.user_id, name: m.display_name || m.rep_code || (role === "owner" ? t("صاحب الحساب") : t("بدون اسم")), role });
+      list.push({
+        userId: m.user_id,
+        name: m.display_name || m.rep_code || (role === "owner" ? t("صاحب الحساب") : t("بدون اسم")),
+        role,
+      });
     }
-    return list.sort((a, b) => (a.role === "owner" ? -1 : b.role === "owner" ? 1 : a.name.localeCompare(b.name)));
+    return list.sort((a, b) =>
+      a.role === "owner" ? -1 : b.role === "owner" ? 1 : a.name.localeCompare(b.name),
+    );
   }, [members]);
 
   const [picked, setPicked] = useState<string | null>(null);
   const person = people.find((p) => p.userId === picked) ?? people[0] ?? null;
 
-  if (!me) return <div className="h-40 animate-pulse rounded-xl border border-border bg-card" aria-busy="true" />;
+  if (!me)
+    return (
+      <div
+        className="h-40 animate-pulse rounded-xl border border-border bg-card"
+        aria-busy="true"
+      />
+    );
   if (!owner) return <NotAllowed permission="users" state={myPermissionState("users")} />;
 
   const data: CompanyPermissions = rows ?? { roles: {}, users: {} };
@@ -115,11 +149,11 @@ function ReportBody() {
       const cmds = COMMANDS.filter((c) => c.screens.includes(screen.id));
       const keys = cmds.map((c) => COMMAND_KEYS[c.id] ?? null);
       const state = screenState(data, p, screen.gate, keys);
-      out.push([`${screen.title}  (${screen.path})`, STATE_LABEL[state]]);
+      out.push([`${t(screen.title)}  (${screen.path})`, t(STATE_LABEL[state])]);
       for (const c of cmds) {
         const key = COMMAND_KEYS[c.id] ?? null;
         const cs = commandState(state, allowedFor(data, p, key));
-        out.push([`    — ${commandLabel(c.id)}${key ? `  [${key}]` : ""}`, STATE_LABEL[cs]]);
+        out.push([`    — ${t(commandLabel(c.id))}${key ? `  [${key}]` : ""}`, t(STATE_LABEL[cs])]);
       }
     }
     return out;
@@ -153,15 +187,24 @@ function ReportBody() {
     <div>
       <PageHeader back title={t("كشف الصلاحيات")} />
       <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
-        {t("كل شاشة وكل أمر في البرنامج، ومين يقدر يفتحه. الشاشات والأوامر دي متولّدة من الكود نفسه — لو ظهرت شاشة جديدة، تظهر هنا لوحدها.")}
+        {t(
+          "كل شاشة وكل أمر في البرنامج، ومين يقدر يفتحه. الشاشات والأوامر دي متولّدة من الكود نفسه — لو ظهرت شاشة جديدة، تظهر هنا لوحدها.",
+        )}
       </p>
 
       {isPending ? (
-        <div className="h-40 animate-pulse rounded-xl border border-border bg-card" aria-busy="true" />
+        <div
+          className="h-40 animate-pulse rounded-xl border border-border bg-card"
+          aria-busy="true"
+        />
       ) : isError ? (
         <Card>
-          <p className="text-sm font-semibold text-destructive">{t("مش قادر أقرأ صلاحيات الفريق دلوقتي")}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{t("الكشف بيحكم على كل الناس، ومحتاج نت. جرّب تاني وانت متصل.")}</p>
+          <p className="text-sm font-semibold text-destructive">
+            {t("مش قادر أقرأ صلاحيات الفريق دلوقتي")}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {t("الكشف بيحكم على كل الناس، ومحتاج نت. جرّب تاني وانت متصل.")}
+          </p>
         </Card>
       ) : (
         <>
@@ -180,7 +223,9 @@ function ReportBody() {
 
           <div className="mb-2 flex items-center gap-2 text-xs">
             {(["open", "view", "closed"] as AccessState[]).map((s) => (
-              <span key={s} className={`rounded px-2 py-0.5 font-semibold ${CHIP[s]}`}>{STATE_LABEL[s]}</span>
+              <span key={s} className={`rounded px-2 py-0.5 font-semibold ${CHIP[s]}`}>
+                {t(STATE_LABEL[s])}
+              </span>
             ))}
           </div>
 
@@ -194,21 +239,37 @@ function ReportBody() {
                   <div key={screen.id} className="border-b border-border last:border-b-0">
                     <div className="flex items-center justify-between gap-2 px-3 py-2">
                       <span className="min-w-0 flex-1 truncate text-sm font-bold">
-                        {screen.title}
-                        <span className="ms-1 text-xs font-normal text-muted-foreground" dir="ltr">{screen.path}</span>
+                        {t(screen.title)}
+                        <span className="ms-1 text-xs font-normal text-muted-foreground" dir="ltr">
+                          {screen.path}
+                        </span>
                       </span>
-                      <span className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${CHIP[state]}`}>{STATE_LABEL[state]}</span>
+                      <span
+                        className={`shrink-0 rounded px-2 py-0.5 text-xs font-semibold ${CHIP[state]}`}
+                      >
+                        {t(STATE_LABEL[state])}
+                      </span>
                     </div>
                     {cmds.map((c) => {
                       const key = COMMAND_KEYS[c.id] ?? null;
                       const cs = commandState(state, allowedFor(data, person, key));
                       return (
-                        <div key={c.id} className="flex items-center justify-between gap-2 bg-secondary/30 px-3 py-1 ps-6">
-                          <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" dir="ltr">
+                        <div
+                          key={c.id}
+                          className="flex items-center justify-between gap-2 bg-secondary/30 px-3 py-1 ps-6"
+                        >
+                          <span
+                            className="min-w-0 flex-1 truncate text-xs text-muted-foreground"
+                            dir="ltr"
+                          >
                             {c.id}
                             {key ? ` · ${key}` : ` · ${t("بدون مفتاح")}`}
                           </span>
-                          <span className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold ${CHIP[cs]}`}>{STATE_LABEL[cs]}</span>
+                          <span
+                            className={`shrink-0 rounded px-1.5 py-0.5 text-xs font-semibold ${CHIP[cs]}`}
+                          >
+                            {t(STATE_LABEL[cs])}
+                          </span>
                         </div>
                       );
                     })}
@@ -225,7 +286,9 @@ function ReportBody() {
             <Card>
               <p className="text-sm font-semibold">{t("مفيش أعضاء فريق ظاهرين دلوقتي")}</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                {t("الكشف بيحتاج قايمة الفريق على الجهاز. اتأكد من النت وافتح الشاشة تاني — الصلاحيات نفسها مكانها.")}
+                {t(
+                  "الكشف بيحتاج قايمة الفريق على الجهاز. اتأكد من النت وافتح الشاشة تاني — الصلاحيات نفسها مكانها.",
+                )}
               </p>
             </Card>
           )}
