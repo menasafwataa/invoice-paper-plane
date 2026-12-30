@@ -101,7 +101,14 @@ export function storedBlockOf(invoice: Invoice | null | undefined): InvoiceBalan
 }
 
 /** نفس شكل `InvoiceBalance` اللي الشاشة والورق بياخدوه، من الأرقام المخزّنة. */
-export function storedBalanceOf(invoice: Invoice | null | undefined): InvoiceBalance | null {
+/**
+ * **`paid` بيسيب البلوك** (٣٠ ديسمبر ٢٠٢٦، بوابة `tsc` في CI): شاشة الفاتورة بقت بتقرا «المدفوع»
+ * من البلوك المخزّن (`paidShownFor({ storedPaid })`) عشان رقم واحد للمدفوع على الشاشة والورق —
+ * والدالة دي كانت بترجّع الأربعة أرقام وتسيبه، فالشاشة ماكانتش تلاقيه.
+ */
+export function storedBalanceOf(
+  invoice: Invoice | null | undefined,
+): (InvoiceBalance & { paid?: number }) | null {
   const block = storedBlockOf(invoice);
   if (!block) return null;
   return {
@@ -110,6 +117,7 @@ export function storedBalanceOf(invoice: Invoice | null | undefined): InvoiceBal
     remaining: block.remaining,
     current: block.current,
     ...(block.overpaid ? { overpaid: block.overpaid } : {}),
+    ...(typeof block.paid === "number" ? { paid: block.paid } : {}),
   };
 }
 
