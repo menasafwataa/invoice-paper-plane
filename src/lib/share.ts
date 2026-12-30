@@ -509,14 +509,24 @@ export function accountLines(
       : stored
         ? round2(Number(stored.remaining) || 0)
         : null;
-    const remainingShown = remainingShownFor({
-      isReturn,
-      effect: effectShown,
-      remaining: remainingLive,
-      storedRemaining: stored ? stored.remaining : null,
-      total: Number(invoice.total) || 0,
-      paid: paidShown ?? 0,
-    });
+    /**
+     * **«الباقي» على ورقة المرتجع = رصيد الحساب بعده، مش صفر** (٣٠ ديسمبر ٢٠٢٦، مقاس: ٧ تستات حمرا
+     * في `return-slip` و`return-paper-effect` من قبل ١٫٩٫٤٦٥). المرتجع مالهوش «باقي» كدين في القايمة
+     * (وده صح)، لكن الورق اللي بيخرج للعميل بيقول: سابق ١٥٠ · مرتجع ٩٥ · إجمالي ٥٥ · **باقي ٠** —
+     * يعني بيقول للعميل حسابك صفر وهو لسه عليه ٥٥. الرقم الصح = السابق + أثر المرتجع.
+     */
+    const remainingShown = isReturn
+      ? previousShown !== undefined && effectShown !== null
+        ? Math.max(round2(Number(previousShown) + Number(effectShown)), 0)
+        : 0
+      : remainingShownFor({
+          isReturn,
+          effect: effectShown,
+          remaining: remainingLive,
+          storedRemaining: stored ? stored.remaining : null,
+          total: Number(invoice.total) || 0,
+          paid: paidShown ?? 0,
+        });
     // **سطر «مسدَّد من حساب العميل»**: الجزء اللي غطّته سندات الطرف على الحساب — باسمه، عشان مايبقاش
     // على الورقة رقمين اسمهم «باقي».
     const coveredShown = coveredFromAccountFor({ isReturn, effect: effectShown, remaining: remainingLive });
