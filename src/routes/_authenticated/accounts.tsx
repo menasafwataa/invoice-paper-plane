@@ -9,8 +9,8 @@ import { toast } from "sonner";
 import { partiesQuery, partyBalancesQuery, settingsQuery } from "@/lib/data";
 import { balancesTrusted, displayedBalance, type PartyBalances } from "@/lib/accounting";
 import { round2, currencyOf } from "@/lib/format";
-import { accountsSummaryHtml, accountsSummaryText, notesText, sharePdf } from "@/lib/share";
-import { printDoc } from "@/lib/print-doc";
+import { accountsSummaryPagesHtml, accountsSummaryText, notesText, sharePdf } from "@/lib/share";
+import { printDocPages } from "@/lib/print-doc";
 import { Button } from "@/components/ui/button";
 import { useNotLoaded } from "@/lib/offline-status";
 import { PageHeader } from "@/components/app/PageHeader";
@@ -89,7 +89,9 @@ function AccountsBody() {
   const paperNotes = partiesMissing ? [t("قايمة العملاء والموردين لسه ما نزلتش على الجهاز — الأرقام ناقصة، مش صفر")] : [];
   const printAll = () => {
     const { store, sections } = summary();
-    void printDoc(accountsSummaryHtml(store, sections, currencyOf(settings), settings, paperNotes), {
+    // **الورقة الحراري بتتقسم** (٣٠ ديسمبر ٢٠٢٦): نفس سبب كشف الشاشة — ٢٠٠+ طرف في صورة واحدة
+    // الطابعة بترفضها. على A4 بتفضل ورقة واحدة زي ما هي.
+    void printDocPages(accountsSummaryPagesHtml(store, sections, currencyOf(settings), settings, paperNotes), {
       text: accountsSummaryText(store, sections, currencyOf(settings), paperNotes),
     });
   };

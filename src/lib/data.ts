@@ -4221,6 +4221,13 @@ export interface NewInvoice {
   created_at?: string;
   /** The final number, taken on the device from a block the server reserved. The server keeps it as it is. */
   number?: string;
+  /**
+   * **«المدفوع اتسجل» على الجهاز بس** (٣٠ ديسمبر ٢٠٢٦): مش عمود في القاعدة — الجهاز بيحتفظ بالفلاج
+   * مع الفاتورة عشان يفرّق بين «صفر يعني ما دفعش» و«صفر يعني ما اتسجلش» (نفس السبب اللي في تعليق
+   * ميجريشن `20261230000000_return_cash_cap_linked_vouchers`). الحقل كان بيتكتب من غير ما يكون
+   * في النوع، و`tsc` كان بيفشل عليه في ٣ مواضع.
+   */
+  payment_recorded?: boolean | null;
 }
 
 function invoiceLines(items: InvoiceItem[]) {

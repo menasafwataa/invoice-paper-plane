@@ -56,8 +56,8 @@ import { balanceFigureTrusted, displayedBalance, dayKey, partyBalanceTone, total
 import { moneyWithCurrency, parseNumber, round2, currencyOf, arabicCount} from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { downloadXlsx } from "@/lib/xlsx";
-import { accountsSummaryHtml, accountsSummaryText, openWhatsapp, shareText } from "@/lib/share";
-import { printDoc } from "@/lib/print-doc";
+import { accountsSummaryPagesHtml, accountsSummaryText, openWhatsapp, shareText } from "@/lib/share";
+import { printDocPages } from "@/lib/print-doc";
 import type { Invoice, Party, PartyKind, Payment } from "@/lib/types";
 import { isOfflineNow, readSavedList } from "@/lib/offline-cache";
 import { DownloadNowButton } from "@/components/app/DownloadNowButton";
@@ -475,7 +475,12 @@ function PartiesBody() {
   );
 
   const qc = useQueryClient();
-  const [onlyOwing, setOnlyOwing] = useState(false);
+  /**
+   * **إخفاء اللي رصيدهم صفر** (طلب مينا، ٣٠ ديسمبر ٢٠٢٦ — من فحص «احفظ الفواتير والحسابات»):
+   * العلامة كانت بتفلتر الكشف المطبوع بس، والقايمة على الشاشة تفضل ٢٠٤ عميل أغلبهم صفر.
+   * دلوقتي بتخفي الصفوف من الشاشة والورق مع بعض — نفس الشرط، نفس الرقم.
+   */
+  const [hideZero, setHideZero] = useState(false);
   /**
    * الصفوف اللي بتترسم مرة واحدة.
    *
@@ -864,14 +869,17 @@ function PartiesBody() {
     const picked = s
       ? rows.filter((p) => normalizeArabicName(`${p.name} ${p.phone ?? ""}`).includes(normalizeArabicName(s)))
       : rows;
-    const out = [...picked];
+    // **الفلتر ما بيشتغلش والأرقام لسه مش محسوبة**: قبل ما الأرصدة توصل كل رصيد بيطلع ٠، والفلتر
+    // كان هيخفي القايمة كلها ويقول للمستخدم إن مفيش عملاء. الشرط مربوط بـ`noBalanceFigure`.
+    const filtered = hideZero && !noBalanceFigure ? picked.filter((p) => Math.abs(balanceById.get(p.id) ?? 0) > 0.004) : picked;
+    const out = [...filtered];
     if (sort === "name") out.sort(byName);
     else if (sort === "recent")
       out.sort((a, b) => (whenById.get(b.id) ?? 0) - (whenById.get(a.id) ?? 0) || byName(a, b));
     else if (sort === "owedDesc") out.sort((a, b) => balanceOf(b) - balanceOf(a) || byName(a, b));
     else out.sort((a, b) => balanceOf(a) - balanceOf(b) || byName(a, b));
     return out;
-  }, [rows, s, sort, collator, whenById, balanceById]);
+  }, [rows, s, sort, collator, whenById, balanceById, hideZero, noBalanceFigure]);
   /**
    * القايمة وهي لسه بتنزّل: الصفوف اللي على الجهاز (واللي في الطابور) بتتعرض، والكلام عن «مفيش
    * بيانات» بيستنى التنزيل يخلص. كانت الشاشة تقول «معروض ٠ من ٠ — أضف أول عميل» وفوقها في الفوتر
@@ -902,7 +910,7 @@ function PartiesBody() {
         phone: p.phone,
         balance: round2(displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id))),
       }))
-      .filter((r) => !onlyOwing || Math.abs(r.balance) > 0.004),
+      .filter((r) => !hideZero || Math.abs(r.balance) > 0.004),
     // The search and «أصحاب الأرصدة فقط» narrow the rows on screen; the paper prints this figure
     // too, so a filtered total is never read as the whole book.
     allTotal: round2(parties.reduce((sum, p) => sum + displayedBalance(balMap, partyType, p.id, p.opening_balance, pendingOpening.get(p.id)), 0)),
@@ -919,10 +927,15 @@ function PartiesBody() {
       source: balView?.source ?? "documents",
     }),
   });
+  /**
+   * **كشف العملاء/الموردين على الطابعة الحرارية** (٣٠ ديسمبر ٢٠٢٦): كان بيتطبع صورة واحدة مهما
+   * طال — ٢٠٠+ عميل في لفة واحدة، والطابعة بترفضها أو بتقطع في نص سطر. دلوقتي الورقة بتتقسم
+   * على صفوف (اسم + رصيد) وكل ورقة بتطلع لوحدها؛ على A4 مفيش تغيير (ورقة واحدة).
+   */
   const printSummary = () => {
     const store = shopName(settings);
     const sections = [summarySection()];
-    void printDoc(accountsSummaryHtml(store, sections, currencyOf(settings), settings), {
+    void printDocPages(accountsSummaryPagesHtml(store, sections, currencyOf(settings), settings), {
       text: accountsSummaryText(store, sections, currencyOf(settings)),
     });
   };
@@ -1057,13 +1070,16 @@ function PartiesBody() {
           ))}
         </div>
       </div>
+      {/* الزرار اللي مينا طلبه: يخفي اللي رصيدهم صفر من القايمة نفسها، مش من الورق بس. */}
       <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
         <input
           type="checkbox"
-          checked={onlyOwing}
-          onChange={(e) => setOnlyOwing(e.target.checked)}
+          checked={hideZero}
+          disabled={noBalanceFigure}
+          onChange={(e) => setHideZero(e.target.checked)}
         />{" "}
-        {t("في الكشف المطبوع: أصحاب الأرصدة فقط")}
+        {t("إخفاء اللي رصيدهم صفر")}
+        {noBalanceFigure && <span className="text-warning-deep">— {t("بيشتغل لما الأرصدة تتحسب")}</span>}
       </label>
       {presence.count && !notLoaded && (
         <p className="mt-3 text-xs text-muted-foreground">
@@ -1093,6 +1109,12 @@ function PartiesBody() {
         {presence.empty && (
           <EmptyState>
             {isSupplier ? t("مفيش موردين لسه — اضغط + مورد جديد") : t("مفيش عملاء لسه — اضغط + عميل جديد")}
+          </EmptyState>
+        )}
+        {/* الفلتر خبّى الكل: لازم يتقال إن السبب هو الفلتر، مش إن مفيش عملاء. */}
+        {!presence.empty && list.length === 0 && hideZero && !noBalanceFigure && (
+          <EmptyState>
+            {t("كلهم رصيدهم صفر — شيل علامة «إخفاء اللي رصيدهم صفر» عشان تشوفهم")}
           </EmptyState>
         )}
         {list.slice(0, shownRows).map((p) => {

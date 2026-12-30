@@ -1804,18 +1804,28 @@ function SettingsPageBody() {
             <Section
               icon={<Headset className="size-5 text-primary" />}
               title={t("الدعم الفني")}
-              hint={t("محتاج مساعدة أو عندك اقتراح؟ كلمنا على واتساب أو فيسبوك")}
+              hint={t("محتاج مساعدة أو عندك اقتراح؟ كلّم المطور على واتساب")}
             >
-              <div className="grid grid-cols-2 gap-2">
-                <Button
-                  variant="outline"
-                  className="w-full"
-                  onClick={() =>
-                    openWhatsapp(t("مرحباً، محتاج مساعدة في برنامج المندوب"), SUPPORT_WHATSAPP)
-                  }
-                >
-                  <MessageCircle /> {t("واتساب")}
-                </Button>
+              {/*
+                **زرار «كلّم المطور»** (طلب مينا، ٣٠ ديسمبر ٢٠٢٦ — من فحص «احفظ الفواتير والحسابات»):
+                زرار واضح بيفتح واتساب على رقم المطور مباشرة. الرسالة الجاهزة فيها رقم النسخة اللي
+                على الموبايل، فأول سؤال في أي شكوى («إنت على أنهي نسخة؟») بيبقى متجاوب من نفسه.
+              */}
+              <Button
+                className="w-full"
+                onClick={() =>
+                  openWhatsapp(
+                    t("مرحباً، محتاج مساعدة في برنامج المندوب — نسخة {v}", { v: APP_VERSION_NAME }),
+                    SUPPORT_WHATSAPP,
+                  )
+                }
+              >
+                <MessageCircle /> {t("كلّم المطور")}
+              </Button>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {t("بيفتح واتساب على رقم المطور — اكتب المشكلة أو الاقتراح وهيوصلك رد.")}
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-2">
                 <Button
                   variant="outline"
                   className="w-full"
@@ -1823,20 +1833,20 @@ function SettingsPageBody() {
                 >
                   <Facebook /> {t("فيسبوك")}
                 </Button>
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  onClick={() =>
+                    openExternal(
+                      `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(t("استفسار عن برنامج المندوب"))}`,
+                    )
+                  }
+                >
+                  <Mail /> {t("البريد الإلكتروني")}
+                </Button>
               </div>
-              <Button
-                variant="outline"
-                className="mt-2 w-full"
-                onClick={() =>
-                  openExternal(
-                    `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(t("استفسار عن برنامج المندوب"))}`,
-                  )
-                }
-              >
-                <Mail /> {t("البريد الإلكتروني")} — {SUPPORT_EMAIL}
-              </Button>
               <p className="mt-1 text-xs text-muted-foreground">
-                {t("ده بريد الدعم الرسمي للبرنامج — بيوصلنا عليه أي استفسار أو اقتراح.")}
+                {t("ده بريد الدعم الرسمي للبرنامج — بيوصلنا عليه أي استفسار أو اقتراح.")} {SUPPORT_EMAIL}
               </p>
             </Section>
 
