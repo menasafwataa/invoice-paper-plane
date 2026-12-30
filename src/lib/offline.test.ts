@@ -48,6 +48,12 @@ vi.mock("@/integrations/supabase/client", () => {
 });
 
 
+/**
+ * **البنود جزء من الفاتورة** (٣٠ ديسمبر ٢٠٢٦): حارس ٢٦ ديسمبر بيرفض أي فاتورة إجماليها > ٠ ومفيهاش
+ * بنود (`InvoiceWithoutItemsError`)، وحارس ٢٨ ديسمبر بيرفض بنود مجموعها ≠ `subtotal`. التستات دي
+ * بتقيس **الطابور** مش الفاتورة، فبنتها بإجمالي ١ وبند ١ — والحارس بيفضل شغال زي ما هو.
+ */
+const line = (total: number) => [{ id: `l-${total}`, product_name: "صنف", unit: "قطعة", qty: 1, price: total, total }];
 const inv = (total: number): NewInvoice => ({ invoice_type: "cash_sale", party_id: null, party_name: "x", subtotal: total, discount: 0, total, paid_amount: total, notes: null });
 
 describe("offline queue", () => {
@@ -59,16 +65,16 @@ describe("offline queue", () => {
   });
 
   it("keeps entries per user and in order", () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
-    enqueueInvoice("u1", inv(2), [], 2000);
-    enqueueInvoice("u2", inv(3), [], 3000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
+    enqueueInvoice("u1", inv(2), line(2), 2000);
+    enqueueInvoice("u2", inv(3), line(3), 3000);
     expect(readQueue("u1").map((q) => q.invoice.total)).toEqual([1, 2]);
     expect(readQueue("u2")).toHaveLength(1);
   });
 
   it("flushes oldest first and empties the queue", async () => {
-    enqueueInvoice("u1", inv(2), [], 2000);
-    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(2), line(2), 2000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
     const order: number[] = [];
     const r = await flushQueue("u1", async (i) => void order.push(i.total), () => true);
     expect(order).toEqual([1, 2]);
@@ -76,8 +82,8 @@ describe("offline queue", () => {
   });
 
   it("keeps a failed entry with its error and continues", async () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
-    enqueueInvoice("u1", inv(2), [], 2000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
+    enqueueInvoice("u1", inv(2), line(2), 2000);
     const r = await flushQueue("u1", async (i) => { if (i.total === 1) throw new Error("rejected"); }, () => true);
     expect(r).toEqual({ sent: 1, updated: 0, failed: 1, waiting: 0, repaired: 0, stuck: 0, remaining: 1 });
     const left = readQueue("u1");
@@ -88,8 +94,8 @@ describe("offline queue", () => {
   });
 
   it("a lost connection is not a refusal: the invoice waits with nothing shown as wrong", async () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
-    enqueueInvoice("u1", inv(2), [], 2000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
+    enqueueInvoice("u1", inv(2), line(2), 2000);
     const r = await flushQueue("u1", async () => { throw new TypeError("Failed to fetch"); }, () => true);
     expect(r).toMatchObject({ sent: 0, failed: 0, waiting: 1, repaired: 0, remaining: 2 });
     expect(readQueue("u1").every((q) => !q.lastError)).toBe(true);
@@ -97,7 +103,7 @@ describe("offline queue", () => {
 
   it("a device number the server refuses is dropped and the invoice goes again right away", async () => {
     const number = "CS-10640";
-    enqueueInvoice("u1", { ...inv(5), number }, [], 1000);
+    enqueueInvoice("u1", { ...inv(5), number }, line(5), 1000);
     const seen: (string | undefined)[] = [];
     const send = async (i: NewInvoice) => {
       seen.push(i.number);
@@ -110,14 +116,14 @@ describe("offline queue", () => {
   });
 
   it("a real refusal keeps a reason he can act on", async () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
     const r = await flushQueue("u1", async () => { throw new Error("invalid paid amount"); }, () => true);
     expect(r.failed).toBe(1);
     expect(readQueue("u1")[0]!.lastError).toBe("المدفوع أكبر من إجمالي الفاتورة");
   });
 
   it("does nothing while offline", async () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
     const r = await flushQueue("u1", async () => { throw new Error("no"); }, () => false);
     expect(r).toEqual({ sent: 0, updated: 0, failed: 0, waiting: 0, repaired: 0, stuck: 0, remaining: 1 });
   });
@@ -171,7 +177,7 @@ describe("offline queue", () => {
   }, 10_000);
 
   it("an invoice the server keeps refusing stops trying and waits for him", async () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
     const refuse = async () => {
       throw new Error("new row violates row-level security policy");
     };
@@ -202,7 +208,7 @@ describe("offline queue", () => {
   });
 
   it("«جرّب تاني» puts a stuck invoice back in the queue with a clean slate", async () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
     const refuse = async () => {
       throw new Error("boom");
     };
@@ -229,7 +235,7 @@ describe("offline queue", () => {
   });
 
   it("a session that expired is not a refusal: the invoice waits, it is not parked", async () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
     const r = await flushQueue("u1", async () => { throw new Error("not authenticated"); }, () => true);
     expect(r).toMatchObject({ failed: 0, waiting: 1, stuck: 0, remaining: 1 });
     const entry = readQueue("u1")[0]!;
@@ -238,7 +244,7 @@ describe("offline queue", () => {
   });
 
   it("a number the server already used is replaced from the block, and the invoice goes now", async () => {
-    enqueueInvoice("u1", { ...inv(5), number: "CS-10640" }, [], 1000);
+    enqueueInvoice("u1", { ...inv(5), number: "CS-10640" }, line(5), 1000);
     const seen: (string | undefined)[] = [];
     const send = async (i: NewInvoice) => {
       seen.push(i.number);
@@ -252,7 +258,7 @@ describe("offline queue", () => {
   });
 
   it("a number outside the reserved block is replaced too, and a spent block is refilled first", async () => {
-    enqueueInvoice("u1", { ...inv(5), number: "CS-10700" }, [], 1000);
+    enqueueInvoice("u1", { ...inv(5), number: "CS-10700" }, line(5), 1000);
     const seen: (string | undefined)[] = [];
     const send = async (i: NewInvoice) => {
       seen.push(i.number);
@@ -271,7 +277,7 @@ describe("offline queue", () => {
 
   it("a printed number that gets replaced says so on the invoice, and only then", async () => {
     markPrinted("u1", "CS-10640");
-    enqueueInvoice("u1", { ...inv(5), number: "CS-10640" }, [], 1000);
+    enqueueInvoice("u1", { ...inv(5), number: "CS-10640" }, line(5), 1000);
     const send = async (i: NewInvoice) => {
       if (i.number === "CS-10640") throw Object.assign(new Error("duplicate key value violates unique constraint \"invoices_number_key\""), { code: "23505" });
       return { number: i.number };
@@ -285,7 +291,7 @@ describe("offline queue", () => {
   });
 
   it("a number nobody ever printed changes in silence", async () => {
-    enqueueInvoice("u1", { ...inv(5), number: "CS-10640" }, [], 1000);
+    enqueueInvoice("u1", { ...inv(5), number: "CS-10640" }, line(5), 1000);
     const send = async (i: NewInvoice) => {
       if (i.number === "CS-10640") throw Object.assign(new Error("duplicate key value violates unique constraint \"invoices_number_key\""), { code: "23505" });
       return { number: i.number };
@@ -347,7 +353,7 @@ describe("a voucher an older build queued beside the invoice", () => {
   const pay = { party_type: "customer" as const, party_id: "c1", party_name: "ع", amount: 385, notes: null };
   /** A queue entry as a build from before 11 December wrote it: the invoice plus its own voucher. */
   const queueWithVoucher = (sent = false) => {
-    const e = enqueueInvoice("u1", inv(115), [], 1000);
+    const e = enqueueInvoice("u1", inv(115), line(115), 1000);
     const key = `oqueue-v2:u1:${cacheScope("u1")}`;
     const queue = (JSON.parse(localStorage.getItem(key) as string) as Record<string, unknown>[]).map((q) =>
       q["localId"] === e.localId ? { ...q, extraPayment: pay, ...(sent ? { invoiceSent: true } : {}) } : q,
@@ -427,7 +433,7 @@ describe("a queued edit carries the split of what was paid", () => {
 
   it("hands the split to the sender when the edit lands", async () => {
     const parts = [{ method: "نقدي", amount: 115, reference: null }];
-    enqueueInvoiceUpdate("u1", "inv-1", inv(115), [], 1000, parts);
+    enqueueInvoiceUpdate("u1", "inv-1", inv(115), line(115), 1000, parts);
     const calls: unknown[] = [];
     const r = await flushQueue(
       "u1",
@@ -447,7 +453,7 @@ describe("a queued edit carries the split of what was paid", () => {
   });
 
   it("sends no split when the edit did not move what was paid", async () => {
-    enqueueInvoiceUpdate("u1", "inv-1", inv(115), [], 1000);
+    enqueueInvoiceUpdate("u1", "inv-1", inv(115), line(115), 1000);
     let paid: unknown = "untouched";
     await flushQueue(
       "u1",
@@ -466,9 +472,9 @@ describe("dropping a queued edit", () => {
   beforeEach(() => localStorage.clear());
 
   it("drops the edit of the invoice that was deleted and keeps everything else", () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
-    enqueueInvoiceUpdate("u1", "inv-a", inv(2), [], 2000);
-    enqueueInvoiceUpdate("u1", "inv-b", inv(3), [], 3000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
+    enqueueInvoiceUpdate("u1", "inv-a", inv(2), line(2), 2000);
+    enqueueInvoiceUpdate("u1", "inv-b", inv(3), line(3), 3000);
     expect(dropQueuedEdit("u1", "inv-a")).toBe(true);
     const left = readQueue("u1");
     expect(left).toHaveLength(2);
@@ -479,7 +485,7 @@ describe("dropping a queued edit", () => {
   });
 
   it("says so when there was nothing queued for that invoice", () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
     expect(dropQueuedEdit("u1", "inv-a")).toBe(false);
     expect(readQueue("u1")).toHaveLength(1);
   });
@@ -489,7 +495,7 @@ describe("an invoice the server says is gone", () => {
   beforeEach(() => localStorage.clear());
 
   it("leaves the queue and its save key is never sent again", async () => {
-    const entry = enqueueInvoice("u1", inv(1), [], 1000);
+    const entry = enqueueInvoice("u1", inv(1), line(1), 1000);
     const r = await flushQueue(
       "u1",
       async () => {
@@ -501,12 +507,12 @@ describe("an invoice the server says is gone", () => {
     expect(r.remaining).toBe(0);
     expect(readDeleted("u1")).toContain(entry.localId);
     // The screen retrying the same save key must not put it back in the queue.
-    enqueueInvoice("u1", inv(1), [], 2000, entry.localId);
+    enqueueInvoice("u1", inv(1), line(1), 2000, entry.localId);
     expect(readQueue("u1")).toHaveLength(0);
   });
 
   it("drops it on the code alone, when the wording does not arrive", async () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
     const r = await flushQueue(
       "u1",
       async () => {
@@ -519,7 +525,7 @@ describe("an invoice the server says is gone", () => {
   });
 
   it("keeps it when the answer is only «not found»", async () => {
-    enqueueInvoice("u1", inv(1), [], 1000);
+    enqueueInvoice("u1", inv(1), line(1), 1000);
     const r = await flushQueue(
       "u1",
       async () => {
@@ -532,7 +538,7 @@ describe("an invoice the server says is gone", () => {
   });
 
   it("is written down as deleted the moment the phone removes it", () => {
-    const entry = enqueueInvoice("u1", inv(1), [], 1000);
+    const entry = enqueueInvoice("u1", inv(1), line(1), 1000);
     removeQueued("u1", entry.localId);
     expect(readQueue("u1")).toHaveLength(0);
     expect(isDeleted("u1", entry.localId)).toBe(true);
