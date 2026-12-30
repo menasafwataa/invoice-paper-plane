@@ -1483,7 +1483,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             listOf(id),
         )
         for (r in invoices) {
-            val date = (r[0] as? String ?: "").take(10)
+            val date = dateText(r[0] as? String)
             val type = r[1] as? String ?: ""
             val number = r[2] as? String ?: ""
             raw.add(
@@ -1505,7 +1505,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             listOf(id),
         )
         for (r in vouchers) {
-            val date = (r[0] as? String ?: "").take(10)
+            val date = dateText(r[0] as? String)
             raw.add(
                 Triple(date, "2", StatementRow(
                     date = date,
@@ -1739,7 +1739,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 kind = type,
                 label = docLabel(type),
                 number = it[1] as? String ?: "",
-                date = (it[2] as? String ?: "").take(10),
+                date = dateText(it[2] as? String),
                 effect = Money.round2(sign * qty * factor),
                 counted = false,
                 // المستند ده بيدخل في الرصيد المعروض؟ لازم يكون مش متطبّق، وبعد آخر جرد.
@@ -1923,6 +1923,16 @@ fun numberTail(number: String?): Long? {
 }
 
 /** يوم القاهرة YYYY-MM-DD — نفس `cairoDay` في `cairo-time.ts` (بيقرا ISO أو epoch رقم). */
+/**
+ * **شكل التاريخ اللي على ورق مينا**: يوم-شهر-سنة (١٦-١٢-٢٠٢٦)، من يوم القاهرة نفسه.
+ * كل مخرج (الورق · المشاركة · الشاشة · القايمة) بيمر من هنا، فمافيش شكلين لنفس اليوم.
+ */
+fun dateText(value: String?): String {
+    val d = cairoDay(value)
+    if (d.length != 10) return d
+    return d.substring(8, 10) + "-" + d.substring(5, 7) + "-" + d.substring(0, 4)
+}
+
 fun cairoDay(value: String?): String {
     if (value.isNullOrBlank()) return ""
     val s = value.trim()

@@ -289,7 +289,7 @@ class MainActivity : Activity() {
                         Math.abs(r.linesSum - r.subtotal) > 0.01 -> " · ⚠ البنود ${fmt(r.linesSum)}"
                         else -> ""
                     }
-                    items.add("${if (r.number.isBlank()) "بدون رقم" else r.number} · ${r.partyName}\u0001${fmt(r.total)} · ${cairoDay(r.createdAt)} · ${typeLabel(r.type)}$flag")
+                    items.add("${if (r.number.isBlank()) "بدون رقم" else r.number} · ${r.partyName}\u0001${fmt(r.total)} · ${dateText(r.createdAt)} · ${typeLabel(r.type)}$flag")
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()

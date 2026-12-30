@@ -54,7 +54,7 @@ object Paper {
         if (storePhone.isNotBlank()) sb.appendLine("ت: $storePhone")
         sb.appendLine("فاتورة ${if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number} — ${typeLabel(d.type)}")
         sb.appendLine("الطرف: ${d.partyName}")
-        sb.appendLine("التاريخ: ${cairoDay(d.createdAt)}")
+        sb.appendLine("التاريخ: ${dateText(d.createdAt)}")
         sb.appendLine()
         if (d.lines.isNotEmpty()) {
             for (l in d.lines) {
@@ -92,7 +92,7 @@ object Paper {
             ${if (storePhone.isNotBlank()) "<div>ت: " + esc(storePhone) + "</div>" else ""}
             <div>فاتورة ${esc(if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number)} — ${esc(typeLabel(d.type))}</div>
             <div>الطرف: ${esc(d.partyName)}</div>
-            <div>التاريخ: ${cairoDay(d.createdAt)}</div>
+            <div>التاريخ: ${dateText(d.createdAt)}</div>
             <table>
               <tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>
               $rows

@@ -81,7 +81,7 @@ class InvoiceActivity : Activity() {
         }
         col.addView(line("النوع: " + typeLabel(detail.type)))
         col.addView(line("الطرف: ${detail.partyName}"))
-        col.addView(line("التاريخ: ${cairoDay(detail.createdAt)}"))
+        col.addView(line("التاريخ: ${dateText(detail.createdAt)}"))
         if (!detail.kept) {
             col.addView(warn("دي نسخة مكررة من نفس المستند — مش محسوبة في الرصيد"))
         }
