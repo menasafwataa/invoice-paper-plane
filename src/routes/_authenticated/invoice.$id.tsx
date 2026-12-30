@@ -825,7 +825,7 @@ function InvoiceDetail() {
     isReturn: invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return",
     total: Number(invoice.total) || 0,
     effect: bal ? Number(bal.effect) : null,
-    storedPaid: storedBal ? storedBal.paid : null,
+    storedPaid: storedBal ? (storedBal.paid ?? null) : null,
     fallbackPaid: paidTotal,
   });
 
