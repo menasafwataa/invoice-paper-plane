@@ -32,7 +32,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
 
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
-        const val SCHEMA_VERSION = 11
+        const val SCHEMA_VERSION = 12
     }
 
     /**
@@ -98,6 +98,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 previous REAL, balance_after REAL,
                 -- بلوك الحساب المحفوظ على الفاتورة وقت الحفظ (زي الويب): لو موجود بنقراه بدل ما نحسب.
                 balance_block TEXT,
+                ref_invoice_id TEXT, paid_parts TEXT,
                 -- مجموع البنود وعددها محسوبين مرة واحدة وقت الاستيراد: القايمة بتعرض إجمالي
                 -- الفاتورة دايمًا، والفرق مع البنود بيتقال صريح بدل ما يتخم.
                 lines_count INTEGER, lines_sum REAL
@@ -135,7 +136,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         sql.exec(
             """CREATE TABLE IF NOT EXISTS products (
                 id TEXT PRIMARY KEY, name TEXT, code TEXT, qty REAL, sale_price REAL, cost_price REAL,
-                unit TEXT, min_qty REAL,
+                unit TEXT, min_qty REAL, unit2_name TEXT, unit2_factor REAL, unit2_price REAL,
                 -- الرصيد المعروض = المخزّن (qty) + صافي حركة المستندات اللي لسه ما اتطبقتش عليه.
                 -- نفس قاعدة stock-onhand.ts في البرنامج الحالي.
                 qty_delta REAL, qty_on_hand REAL, count_ms INTEGER, delta_after_count REAL
@@ -258,7 +259,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val createdAt = str(row, "created_at")
         val day = cairoDay(createdAt)
         sql.exec(
-            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block, ref_invoice_id, paid_parts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "number"), numberTail(str(row, "number")), str(row, "invoice_type"),
                 str(row, "party_id"), str(row, "party_name"), num(row, "total"), num(row, "paid_amount"),
@@ -270,6 +271,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 str(row, "updated_at"),
                 epochMs(createdAt),
                 row.optJSONObject("balance_block")?.toString(),
+                str(row, "ref_invoice_id"),
+                row.optJSONArray("paid_parts")?.toString(),
             ),
         )
     }
@@ -311,10 +314,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     private fun projectProduct(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO products(id, name, code, qty, sale_price, cost_price, unit, min_qty) VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO products(id, name, code, qty, sale_price, cost_price, unit, min_qty, unit2_name, unit2_factor, unit2_price) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "name"), str(row, "code"), num(row, "qty"), num(row, "sale_price"),
                 num(row, "cost_price"), str(row, "unit"), num(row, "min_qty"),
+                str(row, "unit2_name"), num(row, "unit2_factor"), num(row, "unit2_price"),
             ),
         )
     }
@@ -508,6 +512,21 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
      * الاتنين ليهم رقم، وإلا بالمعرّف)، وبعدها السندات. بنمشي من الرصيد الافتتاحي ونسجّل
      * «الحساب السابق» و«الرصيد بعد المستند» لكل فاتورة — رقم واحد، ومجموع السلسلة = رصيد الطرف.
      */
+    /** دفعات الفاتورة من نص JSON المخزّن — أي صف بايظ بيتشال، مش بيوقف الشاشة. */
+    private fun parsePaidParts(raw: String?): List<PaidPart> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val method = o.optString("method", "").ifEmpty { return@mapNotNull null }
+                PaidPart(method, Money.round2(o.optDouble("amount", 0.0)), o.optString("reference", "").ifEmpty { null })
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
     /** بلوك الحساب المحفوظ على الفاتورة (زي الويب) — لو ناقص أو بايظ بنرجع null ونحسب. */
     data class StoredBlock(
         val previous: Double,
@@ -536,6 +555,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     // ===================== إضافة وتعديل المستندات =====================
 
     /** بند في فاتورة جديدة أو معدّلة. الكمية بوحدة البند، والوحدة الكبيرة بمعاملها. */
+    /** طريقة دفع واحدة في الفاتورة: نقدي · إنستاباي · محفظة · تحويل · شيك. */
+    data class PaidPart(val method: String, val amount: Double, val reference: String? = null)
+
     data class DraftLine(
         val productId: String?,
         val productName: String,
@@ -565,9 +587,15 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
          * أول ما يلمس بند، الإجمالي يتبع البنود (ويتقال للمستخدم قبل الحفظ).
          */
         val overrideTotal: Double? = null,
+        /** الفاتورة الأصلية للمرتجع — المرتجع بيتتبع منها. */
+        val refInvoiceId: String? = null,
+        /** دفعات الفاتورة بطرقها؛ لو فاضية، المدفوع هو `paid` لوحده. */
+        val paidParts: List<PaidPart> = emptyList(),
     ) {
         val subtotal: Double get() = Money.round2(lines.sumOf { Money.round2(it.qty * it.price) })
         val linesTotal: Double get() = Money.round2(subtotal - discount + extraCharges)
+        /** المدفوع = مجموع الدفعات لو موجودة، وإلا الرقم المكتوب. */
+        val paidTotal: Double get() = if (paidParts.isEmpty()) Money.round2(paid) else Money.round2(paidParts.sumOf { it.amount })
         val total: Double get() = overrideTotal ?: linesTotal
     }
 
@@ -614,7 +642,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         o.put("subtotal", draft.subtotal)
         o.put("discount", Money.round2(draft.discount))
         o.put("total", draft.total)
-        o.put("paid_amount", Money.round2(draft.paid))
+        o.put("paid_amount", draft.paidTotal)
         o.put("payment_recorded", draft.paymentRecorded)
         o.put("notes", draft.notes ?: JSONObject.NULL)
         o.put("refund_cash", Money.round2(draft.refundCash))
@@ -623,6 +651,16 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         o.put("stock_applied", stockApplied)
         o.put("created_at", draft.createdAt)
         o.put("updated_at", updatedAt)
+        o.put("ref_invoice_id", draft.refInvoiceId ?: JSONObject.NULL)
+        val parts = JSONArray()
+        for (part in draft.paidParts) {
+            val po = JSONObject()
+            po.put("method", part.method)
+            po.put("amount", Money.round2(part.amount))
+            po.put("reference", part.reference ?: JSONObject.NULL)
+            parts.put(po)
+        }
+        o.put("paid_parts", parts)
         o.put("source", "native")
         return o
     }
@@ -1137,6 +1175,12 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val balanceAfter: Double,
         /** بلوك الحساب المحفوظ على المستند لو موجود (زي الويب) — للفحص والاختبار. */
         val balanceBlockJson: String?,
+        /** دفعات الفاتورة بطرقها (نقدي · إنستاباي · …). فاضية على الفواتير القديمة. */
+        val paidParts: List<PaidPart>,
+        /** الفاتورة الأصلية للمرتجع. */
+        val refInvoiceId: String?,
+        /** الكاش اللي رجع مع المرتجع. */
+        val refundCash: Double,
         val overpaid: Double,
     )
 
@@ -1146,7 +1190,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                       extra_charges, total, paid, payment_recorded, refund_cash, party_effect,
                       effect_side, sales_effect, notes, kept, lines_count, lines_sum,
                       COALESCE(remaining,0), COALESCE(paid_shown,0), COALESCE(created_ms,0), COALESCE(overpaid,0),
-                      COALESCE(previous,0), COALESCE(balance_after,0), balance_block
+                      COALESCE(previous,0), COALESCE(balance_after,0), balance_block, ref_invoice_id, paid_parts
                FROM invoices WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
@@ -1228,6 +1272,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             previousBalance = block?.previous ?: previous,
             balanceAfter = Money.round2(block?.current ?: chainBalanceAfter),
             balanceBlockJson = head[26] as? String,
+            paidParts = parsePaidParts(head[28] as? String),
+            refInvoiceId = head[27] as? String,
+            refundCash = Money.round2((head[12] as? Number)?.toDouble() ?: 0.0),
             overpaid = (head[23] as? Number)?.toDouble() ?: 0.0,
         )
     }
@@ -1469,10 +1516,28 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             }
     }
 
+    /** الوحدة الكبيرة للصنف (كرتونة · شيكارة…) — الاسم والمعامل وسعرها لو متسجل. */
+    data class BigUnit(val name: String, val factor: Double, val price: Double)
+
+    fun bigUnit(productId: String): BigUnit? {
+        val r = sql.query(
+            "SELECT COALESCE(unit2_name,''), COALESCE(unit2_factor,0), COALESCE(unit2_price,0) FROM products WHERE id = ? LIMIT 1",
+            listOf(productId),
+        ).firstOrNull() ?: return null
+        val name = r[0] as? String ?: ""
+        val factor = (r[1] as? Number)?.toDouble() ?: 0.0
+        if (name.isBlank() || factor <= 1.0) return null
+        return BigUnit(name, factor, (r[2] as? Number)?.toDouble() ?: 0.0)
+    }
+
     /** سعر بيع الصنف — بيتحط في سطر الفاتورة الجديدة كبداية، والمستخدم يعدّله. */
     fun salePrice(productId: String): Double =
         (sql.query("SELECT COALESCE(sale_price,0) FROM products WHERE id = ? LIMIT 1", listOf(productId))
             .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+
+    /** رقم المستند من معرّفه — للمرتجع اللي بيعرض الفاتورة الأصلية. */
+    fun invoiceNumber(id: String): String? =
+        sql.query("SELECT number FROM invoices WHERE id = ? LIMIT 1", listOf(id)).firstOrNull()?.get(0) as? String
 
     fun countItems(): Int =
         (sql.query("SELECT COUNT(*) FROM products").firstOrNull()?.get(0) as? Number)?.toInt() ?: 0

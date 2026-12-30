@@ -37,8 +37,21 @@ class NewInvoiceActivity : Activity() {
     /** هل المستخدم لمس البنود؟ لو لأ، الإجمالي المخزّن بيتحفظ زي ما هو. */
     private var linesDirty = false
     private lateinit var diffView: TextView
+    private lateinit var refund: EditText
+    private lateinit var refView: TextView
+    private var refInvoiceId: String? = null
+    private val partFields = LinkedHashMap<String, EditText>()
 
-    private data class Row(val productId: String?, val name: String, val unit: String?, val qty: EditText, val price: EditText)
+    private class Row(
+        val productId: String?,
+        val name: String,
+        var unit: String?,
+        var factor: Double,
+        val qty: EditText,
+        val price: EditText,
+        val unitBtn: Button?,
+        val big: BackupStore.BigUnit?,
+    )
 
     private val rows = ArrayList<Row>()
 
@@ -122,6 +135,25 @@ class NewInvoiceActivity : Activity() {
         discount = numberField(root, "الخصم")
         extra = numberField(root, "إضافات")
         paid = numberField(root, "المدفوع")
+
+        // **طرق الدفع**: أكتر من طريقة في نفس الفاتورة، والمجموع هو المدفوع.
+        root.addView(TextView(this).apply { text = "طرق الدفع"; textSize = 16f; setPadding(0, dp(8), 0, dp(4)) })
+        for (m in listOf("نقدي", "إنستاباي", "محفظة", "تحويل", "شيك")) {
+            partFields[m] = numberField(root, m)
+        }
+
+        // **كاش رجع** (للمرتجع بس)
+        refund = numberField(root, "كاش رجع للعميل")
+
+        // **الفاتورة الأصلية للمرتجع**
+        val refRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        refView = TextView(this).apply { text = "الفاتورة الأصلية: —"; textSize = 14f }
+        refRow.addView(refView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        refRow.addView(Button(this).apply {
+            text = "اختر"
+            setOnClickListener { pickRefInvoice() }
+        })
+        root.addView(refRow)
         notes = EditText(this).apply { hint = "ملاحظات"; textSize = 14f }
         root.addView(notes)
 
@@ -161,6 +193,8 @@ class NewInvoiceActivity : Activity() {
         }
     }
 
+    private fun isReturn(t: String) = t == "sale_return" || t == "purchase_return"
+
     private fun num(e: EditText): Double = e.text.toString().trim().toDoubleOrNull() ?: 0.0
 
     private fun draft(): BackupStore.InvoiceDraft {
@@ -171,6 +205,7 @@ class NewInvoiceActivity : Activity() {
                 unit = it.unit,
                 qty = num(it.qty),
                 price = num(it.price),
+                unitFactor = it.factor,
             )
         }
         return BackupStore.InvoiceDraft(
@@ -181,10 +216,15 @@ class NewInvoiceActivity : Activity() {
             lines = lines,
             discount = num(discount),
             extraCharges = num(extra),
-            paid = num(paid),
+            paid = if (partFields.values.any { num(it) != 0.0 }) partFields.values.sumOf { num(it) } else num(paid),
             paymentRecorded = true,
             notes = notes.text.toString().trim().ifEmpty { null },
             overrideTotal = storedTotal?.takeIf { !linesDirty },
+            refundCash = if (isReturn(type)) num(refund) else 0.0,
+            refInvoiceId = refInvoiceId,
+            paidParts = partFields.entries
+                .filter { num(it.value) != 0.0 }
+                .map { BackupStore.PaidPart(it.key, Money.round2(num(it.value))) },
         )
     }
 
@@ -216,27 +256,49 @@ class NewInvoiceActivity : Activity() {
             textSize = 13f
             addTextChangedListener(simpleWatcher())
         }
-        row.addView(qty, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(qty, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
         val priceView = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText(if (price == 0.0) "" else price.toString())
             textSize = 13f
             addTextChangedListener(simpleWatcher())
         }
-        row.addView(priceView, LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(priceView, LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT))
         val del = Button(this).apply {
             text = "✕"
             textSize = 11f
+        }
+        row.addView(del)
+
+        // **الوحدة الكبيرة** (كرتونة بدل قطعة): بتغيّر الكمية على المخزون، فالسطر لازم يقولها.
+        val big = productId?.let { db.bigUnit(it) }
+        var holder: Row? = null
+        val unitBtn: Button? = if (big != null) Button(this).apply {
+            text = unit ?: "وحدة"
+            textSize = 10f
             setOnClickListener {
-                linesBox.removeView(row)
-                rows.removeAll { it.qty === qty }
+                val r = holder ?: return@setOnClickListener
+                val useBig = r.factor <= 1.0
+                r.factor = if (useBig) big.factor else 1.0
+                r.unit = if (useBig) big.name else unit
+                text = r.unit ?: "وحدة"
+                if (useBig && big.price > 0.0) r.price.setText(big.price.toString())
                 linesDirty = true
                 recalc()
             }
-        }
-        row.addView(del)
+        } else null
+        if (unitBtn != null) row.addView(unitBtn, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+
         linesBox.addView(row)
-        rows.add(Row(productId, name, unit, qty, priceView))
+        val r = Row(productId, name, unit, 1.0, qty, priceView, unitBtn, big)
+        holder = r
+        rows.add(r)
+        del.setOnClickListener {
+            linesBox.removeView(row)
+            rows.removeAll { it.qty === qty }
+            linesDirty = true
+            recalc()
+        }
         linesDirty = true
         recalc()
     }
@@ -313,6 +375,39 @@ class NewInvoiceActivity : Activity() {
         AlertDialog.Builder(this).setTitle("أضف صنف").setView(box).setNegativeButton("إلغاء", null).show()
     }
 
+    /** اختيار الفاتورة الأصلية للمرتجع: بحث برقم المستند. */
+    private fun pickRefInvoice() {
+        val input = EditText(this).apply { hint = "رقم الفاتورة" }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        fun fill(q: String?) {
+            list.removeAllViews()
+            for (inv in db.pageInvoices(0, 15, q)) {
+                list.addView(Button(this).apply {
+                    text = "${inv.number} · ${inv.partyName} · ${Money.round2(inv.total)}"
+                    textSize = 13f
+                    setOnClickListener {
+                        refInvoiceId = inv.id
+                        refView.text = "الفاتورة الأصلية: ${inv.number} · ${inv.partyName}"
+                        (scroll.parent as? android.app.Dialog)?.dismiss()
+                    }
+                })
+            }
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = fill(s?.toString())
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        fill(null)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(input)
+            addView(scroll)
+        }
+        AlertDialog.Builder(this).setTitle("الفاتورة الأصلية").setView(box).setNegativeButton("إلغاء", null).show()
+    }
+
     private fun load(id: String) {
         val d = db.invoiceDetail(id) ?: return
         type = d.type
@@ -322,6 +417,10 @@ class NewInvoiceActivity : Activity() {
         extra.setText(d.extraCharges.toString())
         paid.setText(d.paidStored.toString())
         notes.setText(d.notes ?: "")
+        refund.setText(d.refundCash.toString())
+        refInvoiceId = d.refInvoiceId
+        if (d.refInvoiceId != null) refView.text = "الفاتورة الأصلية: ${d.refInvoiceId}"
+        for (p in d.paidParts) partFields[p.method]?.setText(p.amount.toString())
         storedTotal = d.total
         for (l in d.lines) addRow(null, l.productName, l.unit, l.price)
         // الكميات من المستند نفسه

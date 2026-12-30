@@ -91,6 +91,14 @@ class InvoiceActivity : Activity() {
         if (detail.overpaid > 0.005) {
             col.addView(row("زيادة مدفوعة", money(detail.overpaid) + Paper.overpaidNote(detail)))
         }
+        if (detail.paidParts.isNotEmpty()) {
+            col.addView(row("طرق الدفع", detail.paidParts.joinToString(" · ") { "${it.method} ${money(it.amount)}" }))
+        }
+        detail.refInvoiceId?.let { rid ->
+            val num = AndroidDb.get(this).invoiceNumber(rid)
+            col.addView(row("الفاتورة الأصلية", num ?: rid))
+        }
+        if (detail.refundCash != 0.0) col.addView(row("كاش رجع", money(detail.refundCash)))
         if (detail.discount != 0.0) col.addView(row("الخصم", money(detail.discount)))
         if (detail.extraCharges != 0.0) col.addView(row("إضافات", money(detail.extraCharges)))
         col.addView(

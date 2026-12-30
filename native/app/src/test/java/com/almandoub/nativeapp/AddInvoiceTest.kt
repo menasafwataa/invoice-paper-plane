@@ -156,4 +156,82 @@ class AddInvoiceTest {
         assertEquals(changed.linesTotal, s.invoiceDetail(row.id)!!.total, 0.001)
         assertTrue("الإجمالي المفروض يتغيّر", Math.abs(s.invoiceDetail(row.id)!!.total - 6240.0) > 0.01)
     }
+
+    /** **مرتجع بكاشه وفاتورته الأصلية**: الأثر = −الإجمالي + الكاش، والمرتجع بيتتبع أصله. */
+    @Test
+    fun return_records_cash_back_and_original_invoice() {
+        val s = store()
+        val customer = party(s, "اسلام سوبر ماركت الاسراء")
+        val before = customer.balance
+        val saleId = s.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "credit_sale", partyId = customer.id, partyName = customer.name,
+                createdAt = Instant.now().toString(),
+                lines = listOf(BackupStore.DraftLine(null, "بضاعة", null, qty = 1.0, price = 100.0)),
+            )
+        )
+        val afterSale = s.partyStatement(customer.id)!!.closing
+        assertEquals(before + 100.0, afterSale, 0.005)
+
+        val returnId = s.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "sale_return", partyId = customer.id, partyName = customer.name,
+                createdAt = Instant.now().toString(),
+                lines = listOf(BackupStore.DraftLine(null, "بضاعة", null, qty = 1.0, price = 95.0)),
+                refundCash = 70.0,
+                refInvoiceId = saleId,
+            )
+        )
+        val d = s.invoiceDetail(returnId)!!
+        assertEquals(95.0, d.total, 0.001)
+        assertEquals(70.0, d.refundCash, 0.001)
+        assertEquals(saleId, d.refInvoiceId)
+        // الرصيد نزل ٢٥ بس (٩٥ رجعت بضاعة و٧٠ كاش رجع)
+        assertEquals(before + 75.0, s.partyStatement(customer.id)!!.closing, 0.005)
+        assertEquals("CR-16730", s.invoiceDetail(saleId)!!.number)
+    }
+
+    /** **أكتر من طريقة دفع في فاتورة واحدة**: المدفوع = مجموع الدفعات. */
+    @Test
+    fun paid_parts_sum_is_the_paid_amount() {
+        val s = store()
+        val customer = party(s, "اسلام سوبر ماركت الاسراء")
+        val id = s.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "credit_sale", partyId = customer.id, partyName = customer.name,
+                createdAt = Instant.now().toString(),
+                lines = listOf(BackupStore.DraftLine(null, "بضاعة", null, qty = 1.0, price = 500.0)),
+                paidParts = listOf(
+                    BackupStore.PaidPart("نقدي", 200.0),
+                    BackupStore.PaidPart("إنستاباي", 150.0),
+                ),
+            )
+        )
+        val d = s.invoiceDetail(id)!!
+        assertEquals(350.0, d.paidShown, 0.005)
+        assertEquals(150.0, d.remaining!!, 0.005)
+        assertEquals(2, d.paidParts.size)
+        assertEquals("إنستاباي", d.paidParts[1].method)
+    }
+
+    /** **الوحدة الكبيرة**: ٢ كرتونة × ١٠ = ٢٠ قطعة على المخزون. */
+    @Test
+    fun big_unit_moves_stock_by_factor() {
+        val s = store()
+        val product = s.itemsPage(0, 5, "الاصيل تشكيلة ٢ج").first()
+        val big = s.bigUnit(product.id)!!
+        assertEquals("كرتونة", big.name)
+        assertEquals(10.0, big.factor, 0.001)
+        val stockBefore = s.itemsPage(0, 5, "الاصيل تشكيلة ٢ج").first().onHand
+
+        val customer = party(s, "اسلام سوبر ماركت الاسراء")
+        s.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "credit_sale", partyId = customer.id, partyName = customer.name,
+                createdAt = Instant.now().toString(),
+                lines = listOf(BackupStore.DraftLine(product.id, product.name, big.name, qty = 2.0, price = 200.0, unitFactor = big.factor)),
+            )
+        )
+        assertEquals(stockBefore - 20.0, s.itemsPage(0, 5, "الاصيل تشكيلة ٢ج").first().onHand, 0.005)
+    }
 }
