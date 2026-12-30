@@ -89,30 +89,57 @@ class RealFileImportTest {
 
     /**
      * **سلسلة الحساب** بنفس قاعدة الويب: «الحساب السابق» = الافتتاحي + كل اللي قبله في ترتيب
-     * الكشف، و«الرصيد بعد الفاتورة» = السابق + أثر الفاتورة + السندات اللي بعدها.
-     * الأرقام دي متحقق منها بتشغيل نفس القاعدة على ملف ٢٨/١٢ بره التطبيق.
+     * الكشف، و«الرصيد بعد الفاتورة» = آخر سطر في الكشف (رصيد الحساب النهاردة) — نفس اللي شاشة
+     * الفاتورة في الويب بتعرضه. الأرقام متحقق منها بتشغيل نفس القاعدة على ملف ٢٨/١٢ بره التطبيق.
      */
     @Test
     fun balance_chain_matches_web_rule() {
         val s = store()
         fun detail(num: String) = s.invoiceDetail(s.pageInvoices(0, 5, num).first { it.number == num }.id)!!
 
-        // فاتورتين بنفس اللحظة: الترتيب برقم المستند، والرصيد بعده = السابق + الأثر + السندات اللي بعده.
+        // فاتورتين بنفس اللحظة: الترتيب برقم المستند.
         val a = detail("CR-10730")
         assertEquals(5593.62, a.previousBalance, 0.005)
-        assertEquals(-1997.56, a.balanceAfter, 0.005)
         val b = detail("CR-10731")
         assertEquals(11187.24, b.previousBalance, 0.005)
-        assertEquals(-1999.31, b.balanceAfter, 0.005)
 
         // بيع نقدي بسند بنفس اللحظة: السند مش في «الحساب السابق».
-        val cash = detail("CS-10761")
-        assertEquals(0.0, cash.previousBalance, 0.005)
-        assertEquals(0.0, cash.balanceAfter, 0.005)
+        assertEquals(0.0, detail("CS-10761").previousBalance, 0.005)
 
-        // مشتريات مدفوعة أكتر من قيمتها: الرصيد بعدها بينزل بالزيادة.
-        val purchase = detail("PU-10670")
-        assertEquals(96277.49, purchase.previousBalance, 0.005)
-        assertEquals(86501.86, purchase.balanceAfter, 0.005)
+        // مشتريات مدفوعة أكتر من قيمتها.
+        assertEquals(104084.49, detail("PU-10670").previousBalance, 0.005)
+
+        // **فاتورة بإجمالي سالب ومدفوع سالب**: حركتها على الحساب صفر، مش إجماليها السالب.
+        assertEquals(127794.0, detail("ق-07674").previousBalance, 0.005)
+        assertEquals(77859.5, detail("ق-03789").previousBalance, 0.005)
+        assertEquals(3119.0, detail("ق-09891").previousBalance, 0.005)
+    }
+
+    /**
+     * **رقم واحد على شاشة الفاتورة**: «الرصيد بعد الفاتورة» لازم يساوي «رصيد الحساب الحالي»
+     * (رصيد الطرف) — على كل فاتورة، لكل طرف. ده اللي الويب بيعمله (`currentForBlock = bal.closing`).
+     */
+    @Test
+    fun balance_after_invoice_equals_party_balance() {
+        val s = store()
+        var checked = 0
+        for (kind in listOf("customer", "supplier")) {
+            var offset = 0
+            while (true) {
+                val page = s.partiesPage(offset, 100, kind, null)
+                if (page.isEmpty()) break
+                for (p in page) {
+                    for (row in s.partyStatement(p.id)!!.rows) {
+                        val id = row.invoiceId ?: continue
+                        val d = s.invoiceDetail(id) ?: continue
+                        assertEquals("الرصيد بعد الفاتورة vs رصيد ${p.name}", p.balance, d.balanceAfter, 0.005)
+                        checked++
+                    }
+                }
+                offset += page.size
+            }
+        }
+        // 15 فاتورة بلا طرف (بيع نقدي من غير عميل) مالهاش رصيد حساب، فمش داخلة هنا.
+        assertEquals(10817, checked)
     }
 }

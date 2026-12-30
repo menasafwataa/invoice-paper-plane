@@ -561,15 +561,16 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val effect = HashMap<String, Double>()
 
         for (r in sql.query(
-            """SELECT id, party_id, COALESCE(type,''), COALESCE(total,0), COALESCE(paid_shown,0),
-                      COALESCE(party_effect,0), COALESCE(created_ms,0), COALESCE(number_tail,-1)
+            """SELECT id, party_id, COALESCE(type,''), COALESCE(total,0), COALESCE(paid,0),
+                      COALESCE(party_effect,0), COALESCE(created_ms,0), COALESCE(number_tail,-1),
+                      payment_recorded
                FROM invoices WHERE COALESCE(kept,1) = 1""",
         )) {
             val id = r[0] as? String ?: continue
             val pid = r[1] as? String
             val type = r[2] as? String ?: ""
             val total = (r[3] as? Number)?.toDouble() ?: 0.0
-            val paid = (r[4] as? Number)?.toDouble() ?: 0.0
+            val paidRaw = (r[4] as? Number)?.toDouble() ?: 0.0
             val eff = (r[5] as? Number)?.toDouble() ?: 0.0
             val at = (r[6] as? Number)?.toLong() ?: 0L
             val tail = (r[7] as? Number)?.toLong() ?: -1L
@@ -579,6 +580,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             if (!isReturn && !isMain) continue
             partyOf[id] = pid
             effect[id] = eff
+            // **المدفوع اللي بيتحسب هو `paidOnInvoice` مش العمود المخزّن**: العمود بيتقصّ عند صفر،
+            // ففاتورة بإجمالي سالب (خصم/تسوية) كانت بتحرّك الحساب بإجماليها السالب كله.
+            val recorded = (r[8] as? Number)?.toInt()?.let { it != 0 }
+            val paid = paidOnInvoice(type, total, paidRaw, recorded)
             val delta = if (isReturn) eff else Money.round2(total - paid)
             moves.getOrPut(pid) { ArrayList() }.add(Move(id, at, true, if (tail < 0) null else tail, delta))
         }
@@ -614,23 +619,17 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 if (a.tail != null && b.tail != null && a.tail != b.tail) return@Comparator a.tail.compareTo(b.tail)
                 a.id.compareTo(b.id)
             })
+            // **«الرصيد بعد الفاتورة» = آخر سطر في الكشف** (رصيد الحساب النهاردة) — نفس اللي شاشة
+            // الفاتورة في الويب بتعرضه (`currentForBlock = bal.closing`)، مش رقم تالت من عندنا.
+            val closing = Money.round2(list.fold(opening[pid] ?: 0.0) { acc, m -> acc + m.delta })
             var running = opening[pid] ?: 0.0
-            for (i in list.indices) {
-                val m = list[i]
+            for (m in list) {
                 val before = Money.round2(running)
                 running = Money.round2(running + m.delta)
                 if (!m.isInvoice) continue
-                var after = 0.0
-                for (j in i + 1 until list.size) {
-                    val n = list[j]
-                    if (n.isInvoice) continue
-                    if (countedIn[m.id]?.contains(n.id) == true) continue
-                    if (n.at < m.at) continue
-                    after += n.delta
-                }
                 sql.exec(
                     "UPDATE invoices SET previous = ?, balance_after = ? WHERE id = ?",
-                    listOf(before, Money.round2(before + (effect[m.id] ?: 0.0) + after), m.id),
+                    listOf(before, closing, m.id),
                 )
             }
         }
