@@ -3250,5 +3250,9 @@
   "{name} · مطلوب {want} · النظام {system}": "{name} · wanted {want} · system {system}",
   "فشل {n}: {names} — {why}": "Failed {n}: {names} — {why}",
   "اتكتب {n} · {sample}": "Written {n} · {sample}",
-  "محلي: {n} صف · {ops}": "Local: {n} rows · {ops}"
+  "محلي: {n} صف · {ops}": "Local: {n} rows · {ops}",
+  "النسخة ناقصة: {list}": "The copy is incomplete: {list}",
+  "جداول ما اتقرتش": "tables could not be read",
+  "قبل-استيراد": "before-import",
+  "العملاء-اللي-عليهم-فلوس": "customers-who-owe-money"
 }

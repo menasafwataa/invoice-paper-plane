@@ -287,7 +287,10 @@ function InventoryBody() {
       const ok = typeof window === "undefined" ? true : window.confirm(zeroCountQuestion(pending));
       traceStocktake(
         "counts",
-        `صفر على ${pending.length} صنف كان فيهم رصيد — ${ok ? "اتأكد" : "اتلغى"}`,
+        t("صفر على {n} صنف كان فيهم رصيد — {state}", {
+          n: String(pending.length),
+          state: ok ? t("اتأكد") : t("اتلغى"),
+        }),
       );
       if (!ok) return;
     }

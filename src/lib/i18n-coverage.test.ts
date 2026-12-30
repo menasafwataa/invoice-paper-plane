@@ -83,7 +83,6 @@ describe("تغطية الترجمة الإنجليزية", () => {
    */
   const TEMPLATE_ALLOWED = [
     '`النسخة ناقصة: ${built.missing.join("، ") || "جداول ما اتقرتش"}`',
-    "`-قبل-استيراد-${cairoDay(new Date())}`",
     '`صفر على ${pending.length} صنف كان فيهم رصيد — ${ok ? "اتأكد" : "اتلغى"}`',
     '`مفيش فروق · معدود ${countedIds.length} · ${countedIds .slice(0, 3) .map((id) => `${id}: ${Number(counts[id])}`) .join(" · ")}`',
     '`مدخلات ${Object.keys(counts).length} · تغييرات ${changes.length} · ${changes .slice(0, 3) .map((p) => `${p.name}: ${Number(p.qty)}→${counts[p.id]}`) .join(" · ")}`',
@@ -97,7 +96,6 @@ describe("تغطية الترجمة الإنجليزية", () => {
     '`فتح الفاتورة ${Math.round(now - openedAt.current)}ms${isLocal ? " · جهاز" : ""}`',
     "`بنود ${items.length} · رسم ${took}ms`",
     "`فتح تعديل ${Math.max(0, Math.round(now - at))}ms · بنود ${editing.invoice_items?.length ?? 0}`",
-    "`العملاء-اللي-عليهم-فلوس-${cairoDay(new Date())}.xlsx`",
   ];
 
   it("مفيش عربي في قالب نصي برّه t() في الشاشات", () => {

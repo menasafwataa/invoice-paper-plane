@@ -40,7 +40,12 @@ function Receivables() {
 
   const notReady = invoicesMissing || paymentsMissing || partiesMissing;
 
-  const { owing: customersOwing, internal, total, count } = useMemo(
+  const {
+    owing: customersOwing,
+    internal,
+    total,
+    count,
+  } = useMemo(
     () =>
       receivablesReport({
         customers: (customers.data ?? []) as Party[],
@@ -57,7 +62,7 @@ function Receivables() {
    * لقي ملف «العملاء» بيصدّر عمود غلط. الملف هنا بياخد `owing` نفسه، مش بيحسب حاجة تانية.
    */
   const exportXlsx = () =>
-    downloadXlsx(`العملاء-اللي-عليهم-فلوس-${cairoDay(new Date())}.xlsx`, [
+    downloadXlsx(`${t("العملاء-اللي-عليهم-فلوس")}-${cairoDay(new Date())}.xlsx`, [
       [t("الاسم"), t("الهاتف"), t("الرصيد"), t("آخر حركة")],
       ...customersOwing.map((r) => [r.name, r.phone ?? "", r.balance, formatDate(r.lastAt)]),
       [t("الإجمالي"), "", total, `${count} ${t("عميل")}`],
@@ -86,7 +91,9 @@ function Receivables() {
             </div>
           </div>
           <p className="mx-1 mt-2 text-xs leading-relaxed text-muted-foreground">
-            {t("الرقم محسوب من مستندات الجهاز (فواتير وسندات) — نفس حساب كشف الحساب، مش من رقم مخزّن.")}
+            {t(
+              "الرقم محسوب من مستندات الجهاز (فواتير وسندات) — نفس حساب كشف الحساب، مش من رقم مخزّن.",
+            )}
           </p>
           {customersOwing.length > 0 && (
             <button
@@ -130,7 +137,9 @@ function Receivables() {
 
           {internal.length > 0 && (
             <>
-              <p className="mx-1 mt-4 text-xs font-bold text-muted-foreground">{t("حسابات داخلية (مش عملاء)")}</p>
+              <p className="mx-1 mt-4 text-xs font-bold text-muted-foreground">
+                {t("حسابات داخلية (مش عملاء)")}
+              </p>
               <div className="mt-2 overflow-hidden rounded-xl border border-border bg-card shadow-card">
                 {internal.map((r) => (
                   <Link
@@ -141,7 +150,9 @@ function Receivables() {
                   >
                     <span className="min-w-0">
                       <span className="block truncate text-sm">{r.name}</span>
-                      <span className="block text-xs text-muted-foreground">{t("آخر حركة:")} {formatDate(r.lastAt)}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        {t("آخر حركة:")} {formatDate(r.lastAt)}
+                      </span>
                     </span>
                     <span className="text-sm font-bold tabular-nums">
                       <Money value={r.balance} settings={settings} />
