@@ -1,0 +1,137 @@
+package com.almandoub.nativeapp
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.os.SystemClock
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+
+/** قايمة الأصناف: الرصيد المعروض لكل صنف + حالته. فتح الصنف من **اسمه** بس. */
+class InventoryActivity : Activity() {
+
+    private lateinit var db: BackupStore
+    private lateinit var list: ListView
+    private lateinit var stats: TextView
+    private lateinit var adapter: ArrayAdapter<String>
+
+    private val lines = ArrayList<String>()
+    private val ids = ArrayList<String>()
+    private var offset = 0
+    private var loading = false
+    private var exhausted = false
+    private var query: String? = null
+    private var total = 0
+    private val pageSize = 50
+    private val t0 = SystemClock.uptimeMillis()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        try {
+            buildUi()
+        } catch (e: Throwable) {
+            setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
+        }
+    }
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        stats = TextView(this).apply { setPadding(24, 24, 24, 8); textSize = 13f; text = "بيفتح…" }
+        root.addView(stats)
+
+        val search = EditText(this).apply {
+            hint = "ابحث باسم الصنف أو الكود"
+            textSize = 14f
+            setPadding(16, 8, 16, 8)
+        }
+        root.addView(search)
+
+        list = ListView(this)
+        list.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        root.addView(list)
+
+        adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_2, android.R.id.text1, lines) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getView(position, convertView, parent) as android.widget.TwoLineListItem
+                val parts = lines[position].split("\u0001")
+                v.text1.text = parts.getOrNull(0).orEmpty()
+                v.text1.textSize = 16f
+                v.text2.text = parts.getOrNull(1).orEmpty()
+                v.text2.textSize = 13f
+                return v
+            }
+        }
+        list.adapter = adapter
+        list.setOnItemClickListener { _, _, position, _ ->
+            val id = ids.getOrNull(position) ?: return@setOnItemClickListener
+            startActivity(Intent(this, ItemActivity::class.java).putExtra("id", id))
+        }
+        list.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: android.widget.AbsListView?, state: Int) {}
+            override fun onScroll(view: android.widget.AbsListView?, first: Int, visible: Int, count: Int) {
+                if (!loading && !exhausted && first + visible >= count - 5) loadPage()
+            }
+        })
+        setContentView(root)
+
+        Thread {
+            db = AndroidDb.get(this)
+            total = db.countItems()
+            runOnUiThread { loadPage() }
+        }.start()
+
+        search.addTextChangedListener(object : TextWatcher {
+            private var last = 0L
+            override fun afterTextChanged(s: Editable?) {
+                val now = SystemClock.uptimeMillis()
+                last = now
+                search.postDelayed({
+                    if (last == now) {
+                        query = s?.toString()?.trim()?.ifEmpty { null }
+                        lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
+                        offset = 0; exhausted = false
+                        loadPage()
+                    }
+                }, 250)
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+    }
+
+    private fun loadPage() {
+        if (!::db.isInitialized || loading || exhausted) return
+        loading = true
+        val q = query
+        Thread {
+            val page = try { db.itemsPage(offset, pageSize, q) } catch (e: Throwable) { emptyList<BackupStore.ItemRow>() }
+            runOnUiThread {
+                for (r in page) {
+                    val status = r.status
+                    val flag = if (status.isEmpty()) "" else " · $status"
+                    lines.add("${r.name}\u0001${fmt(r.onHand)} ${r.unit ?: ""}$flag · (مخزّن ${fmt(r.stored)})")
+                    ids.add(r.id)
+                }
+                adapter.notifyDataSetChanged()
+                offset += page.size
+                if (page.size < pageSize) exhausted = true
+                loading = false
+                if (offset > 0 && stats.text.startsWith("بيفتح")) {
+                    stats.text = "أصناف: $total · فتح: ${SystemClock.uptimeMillis() - t0} مللي"
+                }
+            }
+        }.start()
+    }
+}

@@ -81,6 +81,10 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(16, 0, 16, 8)
         }
+        val stockBtn = Button(this).apply { text = "المخزون" }
+        stockBtn.setOnClickListener { startActivity(Intent(this, InventoryActivity::class.java)) }
+        bar.addView(stockBtn)
+
         val importBtn = Button(this).apply { text = "استورد نسخة" }
         importBtn.setOnClickListener { pickBackup() }
         bar.addView(importBtn)

@@ -32,7 +32,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
 
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
-        const val SCHEMA_VERSION = 4
+        const val SCHEMA_VERSION = 5
     }
 
     /**
@@ -87,7 +87,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 -- طبقة الرقم الواحد (نفس local-db.ts): أثر المستند على حساب طرفه، ومبيعاته،
                 -- وهل هو النسخة المحتفظ بيها من مستند مكرر، والمفتاح الموحّد للطرف.
                 party_effect REAL, effect_side TEXT, sales_effect REAL,
-                kept INTEGER DEFAULT 1, party_key TEXT,
+                kept INTEGER DEFAULT 1, party_key TEXT, stock_applied INTEGER,
                 -- مجموع البنود وعددها محسوبين مرة واحدة وقت الاستيراد: القايمة بتعرض إجمالي
                 -- الفاتورة دايمًا، والفرق مع البنود بيتقال صريح بدل ما يتخم.
                 lines_count INTEGER, lines_sum REAL
@@ -101,7 +101,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         sql.exec(
             """CREATE TABLE IF NOT EXISTS invoice_items (
                 id TEXT PRIMARY KEY, invoice_id TEXT, product_id TEXT, product_name TEXT,
-                unit TEXT, qty REAL, price REAL, total REAL, unit_cost REAL
+                unit TEXT, qty REAL, price REAL, total REAL, unit_cost REAL, unit_factor REAL
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_line_inv ON invoice_items(invoice_id)")
@@ -121,9 +121,21 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         sql.exec("CREATE INDEX IF NOT EXISTS i_pay_key ON payments(party_key)")
         sql.exec(
             """CREATE TABLE IF NOT EXISTS products (
-                id TEXT PRIMARY KEY, name TEXT, code TEXT, qty REAL, sale_price REAL, cost_price REAL
+                id TEXT PRIMARY KEY, name TEXT, code TEXT, qty REAL, sale_price REAL, cost_price REAL,
+                unit TEXT, min_qty REAL,
+                -- الرصيد المعروض = المخزّن (qty) + صافي حركة المستندات اللي لسه ما اتطبقتش عليه.
+                -- نفس قاعدة stock-onhand.ts في البرنامج الحالي.
+                qty_delta REAL, qty_on_hand REAL
             )"""
         )
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS stock_movements (
+                id TEXT PRIMARY KEY, product_id TEXT, warehouse_id TEXT, qty REAL,
+                kind TEXT, created_at TEXT
+            )"""
+        )
+        sql.exec("CREATE INDEX IF NOT EXISTS i_mv_prod ON stock_movements(product_id)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_line_prod ON invoice_items(product_id)")
         sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
     }
 
@@ -224,6 +236,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             "suppliers" -> projectParty(row, id, "supplier")
             "payments" -> projectPayment(row, id)
             "products" -> projectProduct(row, id)
+            "stock_movements" -> projectMovement(row, id)
         }
     }
 
@@ -232,7 +245,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val createdAt = str(row, "created_at")
         val day = cairoDay(createdAt)
         sql.exec(
-            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "number"), numberTail(str(row, "number")), str(row, "invoice_type"),
                 str(row, "party_id"), str(row, "party_name"), num(row, "total"), num(row, "paid_amount"),
@@ -240,6 +253,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 num(row, "subtotal"), num(row, "discount"), num(row, "extra_charges"), str(row, "notes"),
                 if (row.has("payment_recorded") && !row.isNull("payment_recorded")) (if (row.optBoolean("payment_recorded")) 1 else 0) else null,
                 num(row, "refund_cash"),
+                if (row.has("stock_applied") && !row.isNull("stock_applied")) (if (row.optBoolean("stock_applied")) 1 else 0) else 0,
             ),
         )
     }
@@ -247,10 +261,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     private fun projectItem(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO invoice_items(id, invoice_id, product_id, product_name, unit, qty, price, total, unit_cost) VALUES(?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoice_items(id, invoice_id, product_id, product_name, unit, qty, price, total, unit_cost, unit_factor) VALUES(?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "invoice_id"), str(row, "product_id"), str(row, "product_name"),
                 str(row, "unit"), num(row, "qty"), num(row, "price"), num(row, "total"), num(row, "unit_cost"),
+                if (row.has("unit_factor") && !row.isNull("unit_factor")) num(row, "unit_factor") else 1.0,
             ),
         )
     }
@@ -278,8 +293,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     private fun projectProduct(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO products(id, name, code, qty, sale_price, cost_price) VALUES(?,?,?,?,?,?)",
-            listOf(id, str(row, "name"), str(row, "code"), num(row, "qty"), num(row, "sale_price"), num(row, "cost_price")),
+            "INSERT OR REPLACE INTO products(id, name, code, qty, sale_price, cost_price, unit, min_qty) VALUES(?,?,?,?,?,?,?,?)",
+            listOf(
+                id, str(row, "name"), str(row, "code"), num(row, "qty"), num(row, "sale_price"),
+                num(row, "cost_price"), str(row, "unit"), num(row, "min_qty"),
+            ),
         )
     }
 
@@ -326,6 +344,14 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             w.write("}")
         }
         return System.currentTimeMillis() - started
+    }
+
+    private fun projectMovement(row: JSONObject, id: String?) {
+        if (id == null) return
+        sql.exec(
+            "INSERT OR REPLACE INTO stock_movements(id, product_id, warehouse_id, qty, kind, created_at) VALUES(?,?,?,?,?,?)",
+            listOf(id, str(row, "product_id"), str(row, "warehouse_id"), num(row, "qty"), str(row, "kind"), str(row, "created_at")),
+        )
     }
 
     /**
@@ -421,6 +447,18 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                  lines_count = COALESCE((SELECT COUNT(*) FROM invoice_items t WHERE t.invoice_id = invoices.id), 0),
                  lines_sum = COALESCE((SELECT SUM(t.total) FROM invoice_items t WHERE t.invoice_id = invoices.id), 0)"""
         )
+
+        // **المخزون** (نفس `stock-onhand.ts`): المعروض = المخزّن + صافي حركة المستندات اللي لسه
+        // ما اتطبقتش على الرقم المخزّن (`stock_applied = true` مستبعدة عشان ما نعدّش مرتين).
+        sql.exec(
+            """UPDATE products SET qty_delta = COALESCE((
+                 SELECT SUM((CASE WHEN i.type IN ('purchase','sale_return') THEN 1 ELSE -1 END)
+                            * COALESCE(t.qty, 0) * COALESCE(t.unit_factor, 1))
+                 FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+                 WHERE t.product_id = products.id AND COALESCE(i.stock_applied, 0) = 0
+               ), 0)"""
+        )
+        sql.exec("UPDATE products SET qty_on_hand = COALESCE(qty, 0) + COALESCE(qty_delta, 0)")
 
         for (r in sql.query("SELECT id, party_type, direction, amount FROM payments")) {
             val id = r[0] as? String ?: continue
@@ -544,6 +582,141 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             partyBalanceNote = note,
             kept = ((head[17] as? Number)?.toInt() ?: 1) != 0,
         )
+    }
+
+    // ---------------------------------------------------------------- المخزون
+
+    data class ItemRow(
+        val id: String,
+        val name: String,
+        val code: String?,
+        val unit: String?,
+        val onHand: Double,
+        val stored: Double,
+        val minQty: Double,
+    ) {
+        /** «خلص» غير «وصل حد الطلب» — وصنف رصيده صفر وحد طلبه صفر مش «وصل حد الطلب». */
+        val status: String
+            get() = when {
+                onHand <= 0.0 -> "خلص"
+                minQty > 0.0 && onHand <= minQty -> "وصل حد الطلب"
+                else -> ""
+            }
+    }
+
+    fun countItems(): Int =
+        (sql.query("SELECT COUNT(*) FROM products").firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+
+    fun itemsPage(offset: Int, limit: Int, query: String? = null): List<ItemRow> {
+        val q = query?.trim().orEmpty()
+        val rows = if (q.isEmpty()) {
+            sql.query(
+                "SELECT id, name, code, unit, qty_on_hand, qty, min_qty FROM products ORDER BY name LIMIT ? OFFSET ?",
+                listOf(limit, offset),
+            )
+        } else {
+            sql.query(
+                "SELECT id, name, code, unit, qty_on_hand, qty, min_qty FROM products WHERE name LIKE ? OR code LIKE ? ORDER BY name LIMIT ? OFFSET ?",
+                listOf("%$q%", "%$q%", limit, offset),
+            )
+        }
+        return rows.map {
+            ItemRow(
+                id = it[0] as String,
+                name = it[1] as? String ?: "",
+                code = it[2] as? String,
+                unit = it[3] as? String,
+                onHand = Money.round2((it[4] as? Number)?.toDouble() ?: 0.0),
+                stored = (it[5] as? Number)?.toDouble() ?: 0.0,
+                minQty = (it[6] as? Number)?.toDouble() ?: 0.0,
+            )
+        }
+    }
+
+    data class ItemMovement(
+        val kind: String,
+        val label: String,
+        val number: String,
+        val date: String,
+        val effect: Double,
+        val counted: Boolean,
+        /** حركة اتطبقت خلاص على الرقم المخزّن — بتتعرض للتاريخ بس، مش بتتضاف تاني. */
+        val alreadyApplied: Boolean = false,
+    )
+
+    data class ItemDetail(
+        val id: String,
+        val name: String,
+        val unit: String?,
+        val stored: Double,
+        val delta: Double,
+        val onHand: Double,
+        val minQty: Double,
+        val movements: List<ItemMovement>,
+        val countRows: List<ItemMovement>,
+    )
+
+    fun itemDetail(id: String): ItemDetail? {
+        val head = sql.query(
+            "SELECT id, name, unit, qty, qty_delta, qty_on_hand, min_qty FROM products WHERE id = ? LIMIT 1",
+            listOf(id),
+        ).firstOrNull() ?: return null
+
+        val movements = sql.query(
+            """SELECT i.type, i.number, i.created_at, t.qty, COALESCE(t.unit_factor, 1), COALESCE(i.stock_applied, 0)
+               FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+               WHERE t.product_id = ? ORDER BY i.created_at DESC LIMIT 200""",
+            listOf(id),
+        ).map {
+            val type = it[0] as? String ?: ""
+            val qty = (it[3] as? Number)?.toDouble() ?: 0.0
+            val factor = (it[4] as? Number)?.toDouble() ?: 1.0
+            val sign = if (type == "purchase" || type == "sale_return") 1 else -1
+            ItemMovement(
+                kind = type,
+                label = docLabel(type),
+                number = it[1] as? String ?: "",
+                date = (it[2] as? String ?: "").take(10),
+                effect = Money.round2(sign * qty * factor),
+                counted = false,
+                alreadyApplied = ((it[5] as? Number)?.toInt() ?: 0) != 0,
+            )
+        }
+
+        val counts = sql.query(
+            "SELECT qty, created_at, kind FROM stock_movements WHERE product_id = ? ORDER BY created_at DESC LIMIT 100",
+            listOf(id),
+        ).map {
+            ItemMovement(
+                kind = it[2] as? String ?: "count",
+                label = "جرد",
+                number = "",
+                date = (it[1] as? String ?: "").take(10),
+                effect = (it[0] as? Number)?.toDouble() ?: 0.0,
+                counted = true,
+            )
+        }
+
+        return ItemDetail(
+            id = head[0] as String,
+            name = head[1] as? String ?: "",
+            unit = head[2] as? String,
+            stored = (head[3] as? Number)?.toDouble() ?: 0.0,
+            delta = (head[4] as? Number)?.toDouble() ?: 0.0,
+            onHand = Money.round2((head[5] as? Number)?.toDouble() ?: 0.0),
+            minQty = (head[6] as? Number)?.toDouble() ?: 0.0,
+            movements = movements,
+            countRows = counts,
+        )
+    }
+
+    private fun docLabel(type: String): String = when (type) {
+        "cash_sale" -> "بيع نقدي"
+        "credit_sale" -> "بيع آجل"
+        "purchase" -> "مشتريات"
+        "sale_return" -> "مرتجع بيع"
+        "purchase_return" -> "مرتجع شراء"
+        else -> type
     }
 
     // ---------------------------------------------------------------- قراءة

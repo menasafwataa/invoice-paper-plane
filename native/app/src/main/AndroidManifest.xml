@@ -21,5 +21,15 @@
             android:name=".InvoiceActivity"
             android:exported="false"
             android:label="@string/invoice" />
+
+        <activity
+            android:name=".InventoryActivity"
+            android:exported="false"
+            android:label="@string/stock" />
+
+        <activity
+            android:name=".ItemActivity"
+            android:exported="false"
+            android:label="@string/item" />
     </application>
 </manifest>
