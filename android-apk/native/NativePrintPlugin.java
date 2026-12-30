@@ -369,6 +369,138 @@ public class NativePrintPlugin extends Plugin {
         }).start();
     }
 
+    /**
+     * driveList: النسخ اللي على درايف، من الأحدث للأقدم.
+     *
+     * ليه موجودة (٣٠ ديسمبر ٢٠٢٦، مينا): «نسخة احتياطية تلقائية يومية على جوجل درايف + استرجاع بقائمة
+     * النسخ». الرفع كان موجود والتنزيل لأ، فكانت النسخة على درايف أمانة بلا طريق رجوع. دي **قراءة
+     * بس**: ما بتنشئش فولدر وما بترفعش حاجة.
+     */
+    @PluginMethod
+    public void driveList(final PluginCall call) {
+        final GoogleSignInAccount acc = GoogleSignIn.getLastSignedInAccount(getContext());
+        if (acc == null) {
+            call.reject("not connected", "NOT_CONNECTED");
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String token = GoogleAuthUtil.getToken(getContext(), acc.getAccount(), "oauth2:" + DRIVE_SCOPE);
+                    JSONArray out = new JSONArray();
+                    String folderId = findFolder(token);
+                    if (folderId != null) {
+                        String q = URLEncoder.encode("'" + folderId + "' in parents and trashed=false", "UTF-8");
+                        HttpURLConnection list = open(
+                                "https://www.googleapis.com/drive/v3/files?spaces=drive&fields=files(id,name,createdTime,size)&pageSize=100&orderBy=createdTime desc&q=" + q, token, "GET");
+                        JSONArray files = new JSONObject(readBody(list)).optJSONArray("files");
+                        if (files != null) {
+                            for (int i = 0; i < files.length(); i++) {
+                                JSONObject f = files.getJSONObject(i);
+                                String name = f.optString("name", "");
+                                // الملفات التانية اللي في نفس الفولدر (لو المستخدم حط حاجة بإيده) مش نسخ.
+                                if (!name.startsWith("sales-backup-")) continue;
+                                JSONObject row = new JSONObject();
+                                row.put("id", f.optString("id", ""));
+                                row.put("name", name);
+                                row.put("createdTime", f.optString("createdTime", ""));
+                                row.put("size", f.optLong("size", 0));
+                                out.put(row);
+                            }
+                        }
+                    }
+                    JSObject ret = new JSObject();
+                    ret.put("files", out);
+                    call.resolve(ret);
+                } catch (UserRecoverableAuthException e) {
+                    call.reject("needs consent", "NEEDS_CONSENT");
+                } catch (Exception e) {
+                    call.reject("list failed: " + e.getMessage());
+                }
+            }
+        }).start();
+    }
+
+    /**
+     * driveDownload: نسخة واحدة ترجع من درايف كبايتس، عشان الاسترجاع يفحصها قبل ما يكتب أي حاجة.
+     *
+     * ملف برّه فولدر البرنامج بيترفض هنا، قبل ما يوصل لمسار الاسترجاع.
+     */
+    @PluginMethod
+    public void driveDownload(final PluginCall call) {
+        final String fileId = call.getString("id");
+        final String wanted = call.getString("name", "sales-backup.json.gz");
+        if (fileId == null || fileId.isEmpty()) {
+            call.reject("missing file id");
+            return;
+        }
+        final GoogleSignInAccount acc = GoogleSignIn.getLastSignedInAccount(getContext());
+        if (acc == null) {
+            call.reject("not connected", "NOT_CONNECTED");
+            return;
+        }
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    String token = GoogleAuthUtil.getToken(getContext(), acc.getAccount(), "oauth2:" + DRIVE_SCOPE);
+                    String folderId = findFolder(token);
+                    HttpURLConnection meta = open(
+                            "https://www.googleapis.com/drive/v3/files/" + fileId + "?fields=id,name,size,parents", token, "GET");
+                    JSONObject info = new JSONObject(readBody(meta));
+                    boolean mine = false;
+                    JSONArray parents = info.optJSONArray("parents");
+                    if (folderId != null && parents != null) {
+                        for (int i = 0; i < parents.length(); i++) {
+                            if (folderId.equals(parents.optString(i))) mine = true;
+                        }
+                    }
+                    if (!mine) {
+                        call.reject("not in the app folder", "NOT_OURS");
+                        return;
+                    }
+                    HttpURLConnection dl = open(
+                            "https://www.googleapis.com/drive/v3/files/" + fileId + "?alt=media", token, "GET");
+                    byte[] bytes = readBytes(dl);
+                    JSObject ret = new JSObject();
+                    ret.put("id", fileId);
+                    ret.put("name", info.optString("name", wanted));
+                    ret.put("size", bytes.length);
+                    ret.put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP));
+                    call.resolve(ret);
+                } catch (UserRecoverableAuthException e) {
+                    call.reject("needs consent", "NEEDS_CONSENT");
+                } catch (Exception e) {
+                    call.reject("download failed: " + e.getMessage());
+                }
+            }
+        }).start();
+    }
+
+    /** A response body as bytes: a backup is gzip, so it must not pass through a String. */
+    private static byte[] readBytes(HttpURLConnection c) throws Exception {
+        InputStream in = c.getInputStream();
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toByteArray();
+        } finally {
+            in.close();
+        }
+    }
+
+    /** الفولدر اللي فيه النسخ، أو null لو لسه ما اتعملش. السرد ما بيعملش فولدر. */
+    private String findFolder(String token) throws Exception {
+        String q = URLEncoder.encode("name='" + DRIVE_FOLDER + "' and mimeType='application/vnd.google-apps.folder' and trashed=false", "UTF-8");
+        HttpURLConnection list = open("https://www.googleapis.com/drive/v3/files?spaces=drive&fields=files(id)&q=" + q, token, "GET");
+        JSONArray files = new JSONObject(readBody(list)).optJSONArray("files");
+        if (files != null && files.length() > 0) return files.getJSONObject(0).getString("id");
+        return null;
+    }
+
     private static String readBody(HttpURLConnection c) throws Exception {
         InputStream in = c.getInputStream();
         try {
@@ -393,10 +525,8 @@ public class NativePrintPlugin extends Plugin {
 
     /** The folder the backups live in, created the first time. */
     private String ensureFolder(String token) throws Exception {
-        String q = URLEncoder.encode("name='" + DRIVE_FOLDER + "' and mimeType='application/vnd.google-apps.folder' and trashed=false", "UTF-8");
-        HttpURLConnection list = open("https://www.googleapis.com/drive/v3/files?spaces=drive&fields=files(id)&q=" + q, token, "GET");
-        JSONArray files = new JSONObject(readBody(list)).optJSONArray("files");
-        if (files != null && files.length() > 0) return files.getJSONObject(0).getString("id");
+        String existing = findFolder(token);
+        if (existing != null) return existing;
 
         HttpURLConnection create = open("https://www.googleapis.com/drive/v3/files?fields=id", token, "POST");
         create.setDoOutput(true);

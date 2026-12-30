@@ -28,7 +28,9 @@ export type NativeMethod =
   | "driveStatus"
   | "driveConnect"
   | "driveDisconnect"
-  | "driveUpload";
+  | "driveUpload"
+  | "driveList"
+  | "driveDownload";
 
 export async function nativeCall(
   method: NativeMethod,

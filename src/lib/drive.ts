@@ -38,3 +38,49 @@ export async function uploadToDrive(file: File): Promise<{ id: string; name: str
     mime: "application/gzip",
   });
 }
+
+/** نسخة واحدة على درايف زي ما السرد بيرجعها. */
+export interface DriveBackup {
+  id: string;
+  name: string;
+  createdTime: string;
+  size: number;
+}
+
+/**
+ * النسخ اللي على درايف، من الأحدث للأقدم (٣٠ ديسمبر ٢٠٢٦، مينا: «استرجاع بقائمة النسخ من درايف»).
+ *
+ * قراءة بس: ما بترفعش حاجة وما بتنشئش فولدر. في البراوزر مفيش درايف، فبترجع ليستة فاضية — والشاشة
+ * بتقول إن درايف في التطبيق بس.
+ */
+export async function listDriveBackups(): Promise<DriveBackup[]> {
+  if (!isNativeApp()) return [];
+  const res = await nativeCallJson<{ files?: unknown }>("driveList");
+  const files = Array.isArray(res?.files) ? (res.files as DriveBackup[]) : [];
+  return files
+    .filter((f) => !!f && typeof f.id === "string" && f.id.length > 0)
+    .map((f) => ({
+      id: String(f.id),
+      name: String(f.name ?? ""),
+      createdTime: String(f.createdTime ?? ""),
+      size: Number(f.size ?? 0),
+    }))
+    .sort((a, b) => (b.createdTime || "").localeCompare(a.createdTime || ""));
+}
+
+/**
+ * بتنزّل نسخة من درايف كملف، بنفس الشكل اللي `readBackupFile` بيقراه (gzip أو JSON).
+ *
+ * التنزيل ما بيكتبش أي حاجة في البرنامج: اللي بيسترجعه هو اللي بيمشي على فحص الملف وتأكيد
+ * المستخدم في شاشة النسخة.
+ */
+export async function downloadDriveBackup(id: string, name = "sales-backup.json.gz"): Promise<File> {
+  if (!isNativeApp()) throw new Error("only in the app");
+  const res = await nativeCallJson<{ base64?: string; name?: string }>("driveDownload", { id, name });
+  const base64 = res?.base64 ?? "";
+  if (!base64) throw new Error("empty backup file");
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let at = 0; at < bin.length; at++) bytes[at] = bin.charCodeAt(at);
+  return new File([bytes], res?.name || name, { type: "application/gzip" });
+}
