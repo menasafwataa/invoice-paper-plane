@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { ChevronLeft, Download, Store } from "lucide-react";
 import { BrandIcon } from "@/components/app/BrandIcon";
@@ -115,6 +115,16 @@ function AboutPage() {
       <StoreUpdateRow />
       {/* القياس على تليفونه: الأرقام اللي بتحكم، لأن قياس الكروم مش صالح (٢٨ ديسمبر ٢٠٢٦). */}
       <MemoryPanel />
+      {/* **شاشة التشخيص** (٣٠ ديسمبر ٢٠٢٦): أسباب الأرصدة والنسخة التلقائية بالنص، وزرار نسخ.
+          بتظهر في البناء التشخيصي بس — مفيش أي حساب أو كتابة فيها. */}
+      <Link
+        to="/diagnostics"
+        className="mb-3 flex items-center justify-between rounded-xl border border-border bg-card px-3 py-3 text-sm shadow-card"
+        data-testid="diagnostics-link"
+      >
+        <span>{t("تشخيص")}</span>
+        <ChevronLeft className="size-4 rotate-180" />
+      </Link>
       <p className="lbl mb-1">{t("التحميل")}</p>
       <div className="mb-3 overflow-hidden rounded-xl border border-border bg-card">
         {DOWNLOAD_LINKS.map((l) => (

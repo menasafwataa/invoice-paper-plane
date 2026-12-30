@@ -1,4 +1,5 @@
 import { withDeadline } from "@/lib/offline-errors";
+import { recordDiag } from "@/lib/diagnostics";
 import { useEffect } from "react";
 import { useWarmState } from "@/lib/warmup";
 import { draftOpenNow } from "@/lib/launch-log";
@@ -148,6 +149,7 @@ function noteAuto(tag: string, extra: Record<string, unknown> = {}): void {
     if (notedAuto.has(key)) return;
     notedAuto.add(key);
     console.log(`[auto-backup] ${tag} ${JSON.stringify(extra)}`);
+    recordDiag(`auto-backup:${tag}`, extra);
   } catch {
     /* التسجيل ما يكسرش حاجة */
   }

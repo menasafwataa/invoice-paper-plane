@@ -1,3 +1,4 @@
+import { recordDiag } from "@/lib/diagnostics";
 import { createLocalDbClient, type LocalDbClient } from "./local-db-client";
 import { dbWriteSeq, setDbWriteSink } from "./db-write-through";
 import { canonicalPartyMap, canonicalPartyKey } from "./balance-keys";
@@ -125,6 +126,7 @@ function noteDbSession(tag: string, extra: Record<string, unknown> = {}): void {
     if (notedDbSession.has(key)) return;
     notedDbSession.add(key);
     console.log(`[db-session] ${tag} ${JSON.stringify(extra)}`);
+    recordDiag(`db-session:${tag}`, extra);
   } catch {
     /* التسجيل ما يكسرش حاجة */
   }
@@ -483,6 +485,7 @@ function noteDbNull(reason: string, extra: Record<string, unknown> = {}): void {
     if (notedDbNull.has(key)) return;
     notedDbNull.add(key);
     console.log(`[db-balances] null: ${reason} ${JSON.stringify(extra)}`);
+    recordDiag(`db-balances:null:${reason}`, extra);
   } catch {
     /* التسجيل ما يكسرش حاجة */
   }
