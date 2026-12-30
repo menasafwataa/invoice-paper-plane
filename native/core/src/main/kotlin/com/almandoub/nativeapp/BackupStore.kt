@@ -440,7 +440,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             }
             val exportedAt = m.optString("exported_at", "")
             val stamp = if (mismatch) "⚠ استيراد ناقص — " + parts.joinToString(" · ")
-            else "✓ مطابق للملف" + (if (exportedAt.isNotEmpty()) " (ملف بتاريخ ${exportedAt.take(10)})" else "")
+            else "✓ مطابق للملف" + (if (exportedAt.isNotEmpty()) " (ملف بتاريخ ${dateText(exportedAt)})" else "")
             putMeta("import_check", stamp)
         } catch (e: Exception) {
             putMeta("import_check", "تعذر فحص الاستيراد: ${e.message}")
@@ -1483,12 +1483,14 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             listOf(id),
         )
         for (r in invoices) {
-            val date = dateText(r[0] as? String)
+            // **الترتيب على يوم القاهرة بصيغة ISO** (`yyyy-MM-dd`)، والعرض بصيغة الورق.
+            // الترتيب على `dd-MM-yyyy` كان بيرتّب باليوم في الشهر — كشوف ١٩٧ طرف طلعت مقلوبة.
+            val iso = cairoDay(r[0] as? String)
             val type = r[1] as? String ?: ""
             val number = r[2] as? String ?: ""
             raw.add(
-                Triple(date, "1", StatementRow(
-                    date = date,
+                Triple(iso, "1", StatementRow(
+                    date = dateText(r[0] as? String),
                     label = docLabel(type),
                     number = number,
                     amount = (r[3] as? Number)?.toDouble() ?: 0.0,
@@ -1505,10 +1507,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             listOf(id),
         )
         for (r in vouchers) {
-            val date = dateText(r[0] as? String)
+            val isoV = cairoDay(r[0] as? String)
             raw.add(
-                Triple(date, "2", StatementRow(
-                    date = date,
+                Triple(isoV, "2", StatementRow(
+                    date = dateText(r[0] as? String),
                     label = "سند",
                     number = r[1] as? String ?: "",
                     amount = (r[2] as? Number)?.toDouble() ?: 0.0,
@@ -1756,7 +1758,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 kind = it[2] as? String ?: "count",
                 label = "جرد",
                 number = "",
-                date = (it[1] as? String ?: "").take(10),
+                date = dateText(it[1] as? String),
                 effect = (it[0] as? Number)?.toDouble() ?: 0.0,
                 counted = true,
             )

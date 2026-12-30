@@ -2,6 +2,7 @@ package com.almandoub.nativeapp
 
 import android.content.Context
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -141,5 +142,44 @@ class RealFileImportTest {
         }
         // 15 فاتورة بلا طرف (بيع نقدي من غير عميل) مالهاش رصيد حساب، فمش داخلة هنا.
         assertEquals(10817, checked)
+    }
+
+    /**
+     * **ترتيب كشف الحساب بالتاريخ الحقيقي**، مش بشكل العرض: الصفوف لازم تكون متزايدة يومًا بيوم،
+     * وآخر «رصيد بعد الحركة» = رصيد الطرف. (الترتيب على نص `dd-MM-yyyy` كان بيرتّب باليوم في الشهر.)
+     */
+    @Test
+    fun statement_rows_are_in_real_date_order() {
+        val s = store()
+        fun key(display: String): Int {
+            val p = display.split("-")
+            return if (p.size == 3) p[2].toInt() * 10000 + p[1].toInt() * 100 + p[0].toInt() else 0
+        }
+        var parties = 0
+        var rows = 0
+        for (kind in listOf("customer", "supplier")) {
+            var offset = 0
+            while (true) {
+                val page = s.partiesPage(offset, 100, kind, null)
+                if (page.isEmpty()) break
+                for (p in page) {
+                    val st = s.partyStatement(p.id)!!
+                    var last = -1
+                    for (row in st.rows) {
+                        val k = key(row.date)
+                        assertTrue("${p.name}: ${row.date} بعد اللي قبله", k >= last)
+                        last = k
+                        rows++
+                    }
+                    if (st.rows.isNotEmpty()) {
+                        assertEquals("آخر رصيد في كشف ${p.name}", st.closing, st.rows.last().running, 0.005)
+                    }
+                    parties++
+                }
+                offset += page.size
+            }
+        }
+        assertEquals(215, parties)
+        assertTrue(rows > 10000)
     }
 }

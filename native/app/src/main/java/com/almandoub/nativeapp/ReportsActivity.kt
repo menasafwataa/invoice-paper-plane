@@ -69,9 +69,10 @@ class ReportsActivity : Activity() {
         val today = LocalDate.now(zone).toString()
         val base = anchor ?: today
         val (from, to, label) = when (period) {
-            "today" -> Triple(base, base, "يوم $base")
-            "month" -> Triple(base.substring(0, 7) + "-01", base, "شهر ${base.substring(0, 7)}")
-            else -> Triple("2000-01-01", base, "كل الفترة حتى $base")
+            // **العرض بصيغة ورق مينا** (يوم-شهر-سنة)، والفترة نفسها بتتحسب بـISO.
+            "today" -> Triple(base, base, "يوم " + dateText(base))
+            "month" -> Triple(base.substring(0, 7) + "-01", base, "شهر " + monthText(base))
+            else -> Triple("2000-01-01", base, "كل الفترة حتى " + dateText(base))
         }
         val t = db.totals(from, to)
         col.addView(title(label))
@@ -87,10 +88,14 @@ class ReportsActivity : Activity() {
         col.addView(title("يوم بيوم (${days.size})"))
         if (days.isEmpty()) col.addView(small("مفيش حركة في الفترة دي"))
         for (d in days) {
-            col.addView(line("${d.day} · بيع ${money(d.sales)} · مرتجع ${money(d.returns)} · صافي ${money(d.net)} · ${d.invoices} مستند"))
+            col.addView(line("${dateText(d.day)} · بيع ${money(d.sales)} · مرتجع ${money(d.returns)} · صافي ${money(d.net)} · ${d.invoices} مستند"))
         }
         col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
     }
+
+    /** شهر بصيغة مينا: ١٢-٢٠٢٦. */
+    private fun monthText(iso: String): String =
+        if (iso.length >= 7) iso.substring(5, 7) + "-" + iso.substring(0, 4) else iso
 
     private fun money(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
 
