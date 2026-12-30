@@ -31,6 +31,15 @@ describe("توزيع السندات على الفواتير", () => {
     expect(map.get("pu1")).toBe(100);
   });
 
+  it("سند غير مربوط لطرف تاني مايدفعش فواتير مش بتاعته", () => {
+    // مقاس: `invoice-balance-equal.test.ts` كان أحمر على ١٫٩٫٤٧٣ — فاتورة ١٠٠٠ لعميل، ومعاها سند
+    // ٩٩٩ غير مربوط لعميل تاني في نفس القايمة ⇒ «الباقي» نزل صفر بدل ١٤١٣.
+    const mine = inv({ id: "inv-1", party_id: "p1", total: 1000, paid_amount: 0 });
+    const otherVoucher = pay({ id: "v-other", party_id: "p2", amount: 999 });
+    const map = allocatePaidToInvoices([mine], [otherVoucher]);
+    expect(map.get("inv-1") ?? 0).toBe(0);
+  });
+
   it("سند مربوط بفاتورة جوه القايمة مش بيتحسب مرتين (مكانه linkedPaidToInvoice)", () => {
     const credit = inv({ id: "c1inv", total: 500, paid_amount: 300 });
     const linked = pay({ id: "v3", amount: 100, invoice_id: "c1inv" });

@@ -75,27 +75,35 @@ describe("الورق: البلوك بيقفل حسابيًا", () => {
       ...over,
     }) as unknown as Invoice;
 
-  it("ق-06307: ٣٬٣٤٠ − ١٬٥٠٠ = ١٬٨٤٠ = رصيد الحساب بعد الفاتورة", () => {
-    const bal = { previous: 1310, effect: 530, remaining: 0, current: -39810 } as never;
+  /**
+   * **حكم مينا (٣٠ ديسمبر ٢٠٢٦): كشف الحساب هو الحقيقة.**
+   *
+   * ق-06307: إجمالي ٢٬٠٣٠ · مدفوع على المستند ١٬٥٠٠ · أثر ٥٣٠ · **باقي الحساب ٠** (العميل مخالص —
+   * القايمة والكشف بيقولوا ٠). فالورق بيطبع: مدفوع ١٬٥٠٠ · **مسدَّد من حساب العميل ٥٣٠** · باقي ٠،
+   * وآخر سطر **رصيد الحساب الحالي ٠** (كان ١٬٨٤٠ «بعد الفاتورة»).
+   */
+  it("ق-06307: الباقي = باقي الحساب (٠)، والـ٥٣٠ ليها سطرها «مسدَّد من حساب العميل»", () => {
+    const bal = { previous: 1310, effect: 530, remaining: 0, current: -39810, closing: 0 } as never;
     const lines = accountLines(inv(), bal, money, side);
     const get = (label: string) => Number(lines.find((l) => l.label.includes(label))!.value);
     expect(get("الحساب السابق")).toBe(1310);
     expect(get("إجمالي الفاتورة")).toBe(2030);
     expect(get("الإجمالي")).toBe(3340);
     expect(get("المدفوع")).toBe(1500);
-    expect(get("الباقي من الفاتورة")).toBe(530);
-    expect(get("رصيد الحساب بعد الفاتورة")).toBe(1840);
-    expect(get("الإجمالي") - get("المدفوع")).toBe(get("رصيد الحساب بعد الفاتورة"));
+    expect(get("مسدَّد من حساب العميل")).toBe(530);
+    expect(get("الباقي من الفاتورة")).toBe(0);
+    expect(get("رصيد الحساب الحالي")).toBe(0);
+    expect(get("المدفوع") + get("مسدَّد من حساب العميل") + get("الباقي من الفاتورة")).toBe(2030);
   });
 
   it("CR-10722: ٣٬٥٢٠ − ١٬٥٢٠ = ٢٬٠٠٠ = الكشف", () => {
-    const bal = { previous: 650, effect: 1350, remaining: 1350, current: 2000 } as never;
+    const bal = { previous: 650, effect: 1350, remaining: 1350, current: 2000, closing: 2000 } as never;
     const lines = accountLines(inv({ total: 2870, subtotal: 2870, paid_amount: 1520 }), bal, money, side);
     const get = (label: string) => Number(lines.find((l) => l.label.includes(label))!.value);
     expect(get("المدفوع")).toBe(1520);
     expect(get("الباقي من الفاتورة")).toBe(1350);
-    expect(get("رصيد الحساب بعد الفاتورة")).toBe(2000);
-    expect(get("الإجمالي") - get("المدفوع")).toBe(get("رصيد الحساب بعد الفاتورة"));
+    expect(get("رصيد الحساب الحالي")).toBe(2000); // آخر سطر في الكشف
+    expect(get("المدفوع") + get("الباقي من الفاتورة")).toBe(2870);
   });
 });
 

@@ -1749,6 +1749,12 @@ export interface InvoiceBalance {
    */
   overpaid?: number;
   current: number;
+  /**
+   * **رصيد الطرف النهاردة** (٣٠ ديسمبر ٢٠٢٦، قرار مينا): مجموع حركات الحساب كلها — كل الفواتير
+   * وكل السندات — يعني الرقم اللي آخر سطر في كشف الحساب بيقف عليه. الورق بيطبع ده كآخر سطر، مش
+   * «الرصيد بعد الفاتورة»: عميل مخالص كان بياخد ورقة مكتوب فيها «بعد الفاتورة ٥٬٥٠٠» فيفتكره لسه عليه.
+   */
+  closing?: number;
   /** Set when the figures come from the copy on the device: when that copy was saved («HH:MM»). */
   asOf?: string;
 }
@@ -1867,7 +1873,7 @@ export function invoiceBalance(
   const netAfterLinked = round2(net - linkedToInvoice);
   const effect = isReturn ? returnAccountEffect(invoice as unknown as { total?: number | null; refund_cash?: number | null }) : netAfterLinked;
   const extra = overpaid > 0 ? { overpaid } : {};
-  if (!invoice.party_id) return { previous: 0, effect, remaining, ...extra, current: effect };
+  if (!invoice.party_id) return { previous: 0, effect, remaining, ...extra, current: effect, closing: effect };
   const mainTypes: InvoiceType[] = partyType === "customer" ? ["credit_sale", "cash_sale"] : ["purchase"];
   const returnType: InvoiceType = partyType === "customer" ? "sale_return" : "purchase_return";
   const moves: Array<{ at: number; id: string; isInvoice: boolean; delta: number; number?: string | null }> = [];
@@ -2001,7 +2007,9 @@ export function invoiceBalance(
       after += m.delta;
     }
   }
-  return { previous, effect, remaining, ...extra, current: round2(previous + effect + after) };
+  // **رصيد الحساب النهاردة** = الافتتاحي + كل حركة في الحساب (فواتير وسندات) — نفس آخر سطر الكشف.
+  const closing = round2(moves.reduce((sum, m) => sum + m.delta, Number(opening) || 0));
+  return { previous, effect, remaining, ...extra, current: round2(previous + effect + after), closing };
 }
 
 /** Limit statement rows to a date range (yyyy-mm-dd, inclusive); earlier rows collapse into one carried-forward row. */

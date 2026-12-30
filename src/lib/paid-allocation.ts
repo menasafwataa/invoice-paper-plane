@@ -31,9 +31,19 @@ export function allocatePaidToInvoices(
   const byId = new Map<string, Invoice>();
   for (const inv of invoices) if (inv?.id) byId.set(String(inv.id), inv);
 
+  /**
+   * **سندات نفس الطرف بس** (٣٠ ديسمبر ٢٠٢٦، عيب مقاس: `invoice-balance-equal.test.ts` أحمر على ١٫٩٫٤٧٣).
+   *
+   * الحوض كان بيجمع **كل** سند غير مربوط في القايمة اللي بتوصل للدالة. الشاشة ساعات بتبعت سندات
+   * الشركة كلها (لما القوايم ناقصة أو الفاتورة نقدية)، فسند طرف تاني كان بيدفع فواتير مش بتاعته:
+   * فاتورة ١٠٠٠ لعميل، ومعاها سند ٩٩٩ لعميل تاني ⇒ «الباقي» بينزل صفر بدل ١٤١٣.
+   */
+  const partyIds = new Set(invoices.map((i) => String(i?.party_id ?? "")).filter(Boolean));
   // ١) المربوط بالمعرّف بيتحسب في مكانه (`linkedPaidToInvoice`) — هنا الحوض = غير المربوط بس.
   let pool = 0;
   for (const v of vouchers) {
+    const voucherParty = String((v as { party_id?: string | null }).party_id ?? "");
+    if (voucherParty && partyIds.size > 0 && !partyIds.has(voucherParty)) continue;
     const amount = Number(v.amount) || 0;
     if (!amount) continue;
     const target = (v as { invoice_id?: string | null }).invoice_id;

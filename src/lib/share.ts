@@ -5,7 +5,7 @@ import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, moneyWithCurrency, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { storedBlockOf } from "./invoice-balance-block";
-import { balanceAfterFor, paidShownFor, remainingShownFor } from "./paid-shown";
+import { coveredFromAccountFor, paidShownFor, remainingShownFor } from "./paid-shown";
 import { getDir, getLang, t } from "./i18n";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
@@ -502,20 +502,30 @@ export function accountLines(
      * `grand − paid` كان بيطبع الحساب السابق + الفاتورة − المدفوع (١٬٥٠٠ بدل ١٬٠٠٠ على عميل عليه
      * سابق ٥٠٠). الترتيب: الحيّ ← المخزّن ← إجمالي الفاتورة − المدفوع.
      */
+    // **الباقي بتاع الحساب هو المرجع** (حكم مينا، ٣٠ ديسمبر ٢٠٢٦): الورق بياخد نفس `remaining` اللي
+    // القايمة والكشف بياخدوها.
+    const remainingLive: number | null = bal
+      ? round2(Math.max(Number(bal.remaining) || 0, 0))
+      : stored
+        ? round2(Number(stored.remaining) || 0)
+        : null;
     const remainingShown = remainingShownFor({
       isReturn,
       effect: effectShown,
+      remaining: remainingLive,
       storedRemaining: stored ? stored.remaining : null,
       total: Number(invoice.total) || 0,
       paid: paidShown ?? 0,
     });
-    // رصيد الحساب بعد المستند = الحساب السابق + أثره (مش رصيد النهاردة، ومش تجميع سندات لاحقة).
-    const current =
-      balanceAfterFor({
-        previous: previousShown,
-        effect: effectShown,
-        storedCurrent: stored?.current ?? null,
-      }) ?? undefined;
+    // **سطر «مسدَّد من حساب العميل»**: الجزء اللي غطّته سندات الطرف على الحساب — باسمه، عشان مايبقاش
+    // على الورقة رقمين اسمهم «باقي».
+    const coveredShown = coveredFromAccountFor({ isReturn, effect: effectShown, remaining: remainingLive });
+    /**
+     * **آخر سطر = رصيد الحساب النهاردة** (قرار مينا، ٣٠ ديسمبر ٢٠٢٦): الورق بيتقرا من العميل، و«بعد
+     * الفاتورة ٥٬٥٠٠» على حساب مخالص بتخليه يفتكر إنه لسه عليه. الرقم ده = آخر سطر في كشف الحساب.
+     */
+    const current = bal?.closing !== undefined && bal?.closing !== null ? round2(Number(bal.closing)) : undefined;
+    if (coveredShown > 0.004) out.push({ label: t("مسدَّد من حساب العميل"), value: money(coveredShown) });
     out.push({ label: t("الباقي من الفاتورة"), value: money(remainingShown) });
     /**
      * **الزيادة المدفوعة تتقال جنب الرصيد** (قرار الوالد، ٢٩ ديسمبر ٢٠٢٦).
@@ -527,13 +537,17 @@ export function accountLines(
      */
     const overpaidShown =
       !isReturn && grand !== null && paidShown !== null ? round2(paidShown - grand) : 0;
-    const currentLabel =
-      current === undefined ? t("رصيد الحساب بعد الفاتورة") : withSide(t("رصيد الحساب بعد الفاتورة"), current);
-    out.push({
-      label: overpaidShown > 0.004 ? `${currentLabel} · ${t("زيادة مدفوعة")} ${money(overpaidShown)}` : currentLabel,
-      value: current !== undefined ? figure(current) : unavailable,
-      strong: true,
-    });
+    // **مفيش رقم بلبس «الحالي» وهو مش معروف**: السطر بيتشال بدل ما يطبع رقم مستند أو «غير متاح».
+    if (current !== undefined) {
+      const currentLabel = withSide(t("رصيد الحساب الحالي"), current);
+      out.push({
+        label: overpaidShown > 0.004 ? `${currentLabel} · ${t("زيادة مدفوعة")} ${money(overpaidShown)}` : currentLabel,
+        value: figure(current),
+        strong: true,
+      });
+    } else if (overpaidShown > 0.004) {
+      out.push({ label: `${t("رصيد الحساب الحالي")} · ${t("زيادة مدفوعة")} ${money(overpaidShown)}`, value: unavailable, strong: true });
+    }
   } else {
     out.push({ label: t("الباقي"), value: money(isReturn ? 0 : remainingOf(invoice)), strong: true });
   }

@@ -40,12 +40,23 @@ export function paidShownFor(o: {
 export function remainingShownFor(o: {
   isReturn: boolean;
   effect: number | null | undefined;
+  /**
+   * **الباقي بتاع الحساب** (`InvoiceBalance.remaining` — بعد توزيع سندات الطرف).
+   *
+   * **حكم مينا (٣٠ ديسمبر ٢٠٢٦): كشف الحساب هو الحقيقة.** الباقي اللي على الورق = اللي القايمة
+   * والكشف بيقولوه، مش أثر المستند. مقاس: ٢٬٣٢٤ فاتورة عند مينا «باقيها» على الورق غلط، بمجموع
+   * 7,220,394.68، منها ٢٬٣٠١ فاتورة باقيها لازم يبقى صفر.
+   */
+  remaining?: number | null;
   storedRemaining?: number | null;
   /** لو مفيش أثر: الإجمالي − المدفوع. */
   total: number;
   paid: number;
 }): number {
   if (o.isReturn) return 0;
+  if (o.remaining !== null && o.remaining !== undefined && Number.isFinite(Number(o.remaining))) {
+    return Math.max(round2(Number(o.remaining)), 0);
+  }
   if (o.effect !== null && o.effect !== undefined && Number.isFinite(Number(o.effect))) {
     return Math.max(round2(Number(o.effect)), 0);
   }
@@ -67,4 +78,22 @@ export function balanceAfterFor(o: {
   const stored = Number(o.storedCurrent);
   if (o.storedCurrent !== null && o.storedCurrent !== undefined && Number.isFinite(stored)) return round2(stored);
   return null;
+}
+
+/**
+ * **الجزء اللي اتغطّى من حساب العميل** (٣٠ ديسمبر ٢٠٢٦، حكم مينا: الكشف هو الحقيقة).
+ *
+ * أثر المستند أكبر من باقيه يعني سندات الطرف على الحساب غطّت الفرق: فاتورة ٥٠٠ مدفوع منها ٣٠٠،
+ * وسند ١٠٠ على الحساب ⇒ أثر ٢٠٠، باقي ١٠٠، والـ١٠٠ التانية **مسدَّدة من حسابه**. السطر ده بيقولها
+ * باسمها، فمافيش رقمين اسمهم «باقي» على نفس الورقة.
+ */
+export function coveredFromAccountFor(o: {
+  isReturn: boolean;
+  effect: number | null | undefined;
+  remaining: number | null | undefined;
+}): number {
+  if (o.isReturn) return 0;
+  if (o.effect === null || o.effect === undefined || o.remaining === null || o.remaining === undefined) return 0;
+  const diff = round2(Number(o.effect) - Number(o.remaining));
+  return diff > 0.004 ? diff : 0;
 }

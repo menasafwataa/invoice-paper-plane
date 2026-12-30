@@ -33,7 +33,7 @@ import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, linkedPaidToInvoice, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
 import { storedBalanceOf } from "@/lib/invoice-balance-block";
-import { balanceAfterFor, paidShownFor, remainingShownFor } from "@/lib/paid-shown";
+import { coveredFromAccountFor, paidShownFor, remainingShownFor } from "@/lib/paid-shown";
 import { chainAdjusted, effectOf, writeChainAtomically } from "@/lib/balance-chain";
 import { adjustStoredBalance } from "@/lib/stored-balance";
 import { invoiceRemaining } from "./invoices";
@@ -849,16 +849,21 @@ function InvoiceDetail() {
   const remainingForBlock = remainingShownFor({
     isReturn: isReturnDoc,
     effect: effectShown,
+    // **الباقي بتاع الحساب هو المرجع** (حكم مينا، ٣٠ ديسمبر ٢٠٢٦): الشاشة بتاخد نفس `remaining` اللي
+    // القايمة والكشف بياخدوها.
+    remaining: bal ? Math.max(Number(bal.remaining) || 0, 0) : null,
     storedRemaining: storedBal ? storedBal.remaining : null,
     total: Number(invoice.total) || 0,
     paid: paidForBlock,
   });
-  const currentForBlock =
-    balanceAfterFor({
-      previous: bal ? bal.previous : null,
-      effect: effectShown,
-      storedCurrent: storedBal ? storedBal.current : null,
-    }) ?? bal?.current;
+  // آخر سطر = **رصيد الحساب النهاردة** (آخر سطر في الكشف)، مش «الرصيد بعد الفاتورة».
+  const currentForBlock = bal?.closing !== undefined && bal?.closing !== null ? Number(bal.closing) : (storedBal ? storedBal.current : bal?.current);
+  // الجزء اللي غطّته سندات على الحساب — ليه سطره باسمه، فمافيش رقمين اسمهم «باقي».
+  const coveredOnScreen = coveredFromAccountFor({
+    isReturn: isReturnDoc,
+    effect: effectShown,
+    remaining: bal ? Math.max(Number(bal.remaining) || 0, 0) : null,
+  });
 
   const hasReturns = returns.length > 0 || queuedReturns.length > 0;
   /**
@@ -1436,6 +1441,7 @@ function InvoiceDetail() {
         <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
         <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
         <Line label={t("المدفوع:")} value={<Money value={paidForBlock} settings={settings} />} valueClass={moneyTone(paidForBlock, "text-success")} />
+        {coveredOnScreen > 0.004 && <Line label={t("مسدَّد من حساب العميل:")} value={<Money value={coveredOnScreen} settings={settings} />} />}
         <Line label={t("الباقي من الفاتورة:")} value={<Money value={remainingForBlock} settings={settings} />} valueClass={remainingForBlock > 0 ? "text-destructive-deep" : ""} />
         {/**
           * **رقمين لعميل واحد مش تناقض** (٢٦ ديسمبر ٢٠٢٦، مينا: «الباقي ٦٠٠ في الفاتورة و٤٠٠ في
