@@ -57,6 +57,10 @@ class InventoryActivity : Activity() {
             setPadding(16, 8, 16, 8)
         }
         root.addView(search)
+        root.addView(android.widget.Button(this).apply {
+            text = "+ صنف جديد"
+            setOnClickListener { startActivity(Intent(this@InventoryActivity, ItemEditActivity::class.java)) }
+        })
 
         list = ListView(this)
         list.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)

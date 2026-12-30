@@ -169,4 +169,52 @@ class VoucherTest {
         val customer = party(s, "اسلام سوبر ماركت الاسراء")
         assertTrue(s.deleteParty(customer.id) != null)
     }
+
+    /** **صنف جديد**: بيتضاف بكارتة كاملة (وحدة كبيرة وأسعار)، ويتعدّل، والحذف بيترفض لو ليه حركة. */
+    @Test
+    fun adding_an_item_and_editing_it() {
+        val s = store()
+        val before = s.countItems()
+        val id = s.saveItem(
+            BackupStore.ItemDraft(
+                name = "صنف تجريبي", code = "T-1", unit = "قطعة",
+                unit2Name = "كرتونة", unit2Factor = 12.0, unit2Price = 240.0,
+                salePrice = 25.0, costPrice = 18.0, minQty = 5.0, qty = 30.0,
+            )
+        )
+        assertEquals(before + 1, s.countItems())
+        val d = s.itemDetail(id)!!
+        assertEquals("كرتونة", d.unit2Name)
+        assertEquals(12.0, d.unit2Factor, 0.001)
+        assertEquals(25.0, d.salePrice, 0.001)
+        assertEquals(30.0, d.onHand, 0.005)
+        assertTrue(s.updateItem(id, BackupStore.ItemDraft(name = "صنف تجريبي ٢", salePrice = 27.0, qty = 30.0)))
+        assertEquals(27.0, s.itemDetail(id)!!.salePrice, 0.001)
+        assertNull(s.deleteItem(id))
+        assertEquals(before, s.countItems())
+        // صنف مستخدم في فاتورة ما يتشالش
+        val used = s.itemsPage(0, 5, "الاصيل تشكيلة ٢ج").first()
+        assertTrue(s.deleteItem(used.id) != null)
+    }
+
+    /** **الجرد**: الكمية المخزّنة تبقى اللي اتعدّ، وتتسجل حركة، والمستندات بعدها لسه بتحرّك الرصيد. */
+    @Test
+    fun a_stock_count_sets_the_quantity_and_keeps_moving() {
+        val s = store()
+        val product = s.itemsPage(0, 5, "الحمد ابيض ٥٠٠ جم").first()
+        val changed = s.applyCount(listOf(BackupStore.CountLine(product.id, 40.0)))
+        assertEquals(1, changed)
+        assertEquals(40.0, s.itemsPage(0, 5, "الحمد ابيض ٥٠٠ جم").first().onHand, 0.005)
+        assertEquals(0, s.applyCount(listOf(BackupStore.CountLine(product.id, 40.0))))
+        // فاتورة بعد الجرد بتنقص من الرصيد
+        val customer = party(s, "اسلام سوبر ماركت الاسراء")
+        s.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "credit_sale", partyId = customer.id, partyName = customer.name,
+                createdAt = Instant.now().toString(),
+                lines = listOf(BackupStore.DraftLine(product.id, product.name, product.unit, qty = 5.0, price = 78.0)),
+            )
+        )
+        assertEquals(35.0, s.itemsPage(0, 5, "الحمد ابيض ٥٠٠ جم").first().onHand, 0.005)
+    }
 }

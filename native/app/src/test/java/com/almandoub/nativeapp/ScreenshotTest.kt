@@ -73,6 +73,9 @@ class ScreenshotTest {
         val list = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         shoot(list, "1-invoices")
 
+        val itemEdit = Robolectric.buildActivity(ItemEditActivity::class.java).setup().get()
+        shoot(itemEdit, "14-item-new")
+
         val voucher = Robolectric.buildActivity(VoucherActivity::class.java).setup().get()
         shoot(voucher, "12-voucher")
 

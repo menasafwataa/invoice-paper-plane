@@ -62,5 +62,6 @@
             android:label="فاتورة جديدة" />
         <activity android:name=".VoucherActivity" android:exported="false" android:label="سند" />
         <activity android:name=".PartyEditActivity" android:exported="false" android:label="طرف" />
+        <activity android:name=".ItemEditActivity" android:exported="false" android:label="صنف" />
     </application>
 </manifest>

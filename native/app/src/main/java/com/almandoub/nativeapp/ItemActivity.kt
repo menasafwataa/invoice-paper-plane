@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -40,6 +41,49 @@ class ItemActivity : Activity() {
 
         col.addView(title(detail.name))
         if (!detail.unit.isNullOrBlank()) col.addView(line("الوحدة: ${detail.unit}"))
+        col.addView(android.widget.Button(this).apply {
+            text = "تعديل الصنف"
+            setOnClickListener {
+                startActivity(
+                    android.content.Intent(this@ItemActivity, ItemEditActivity::class.java)
+                        .putExtra("id", detail.id)
+                )
+            }
+        })
+
+        // **الجرد**: اكتب اللي عدّيته واعتمده، والكمية المخزّنة تبقى هي، مع حركة مسجّلة.
+        val countBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        countBox.addView(TextView(this).apply { text = "الكمية المعدودة"; textSize = 14f })
+        val field = android.widget.EditText(this).apply {
+            textSize = 15f
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        countBox.addView(field, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        countBox.addView(android.widget.Button(this).apply {
+            text = "اعتمد الجرد"
+            setOnClickListener {
+                val counted = field.text.toString().trim().toDoubleOrNull()
+                if (counted == null) {
+                    android.app.AlertDialog.Builder(this@ItemActivity).setMessage("اكتب الكمية اللي عدّيتها")
+                        .setPositiveButton("تمام", null).show()
+                    return@setOnClickListener
+                }
+                android.app.AlertDialog.Builder(this@ItemActivity)
+                    .setMessage("هيتسجّل جرد ${detail.name} بكمية $counted ويتغيّر الرصيد. تمام؟")
+                    .setNegativeButton("رجوع", null)
+                    .setPositiveButton("اعتمد") { _, _ ->
+                        val changed = AndroidDb.get(this@ItemActivity).applyCount(
+                            listOf(BackupStore.CountLine(detail.id, counted))
+                        )
+                        if (changed == 0) {
+                            android.app.AlertDialog.Builder(this@ItemActivity).setMessage("الكمية زي ما هي، مفيش تغيير")
+                                .setPositiveButton("تمام", null).show()
+                        } else recreate()
+                    }
+                    .show()
+            }
+        })
+        col.addView(countBox)
 
         col.addView(title("الرصيد"))
         col.addView(row("المعروض", fmt(detail.onHand)))

@@ -102,7 +102,8 @@ class VoucherActivity : Activity() {
         }
         root.addView(amount)
 
-        method = EditText(this).apply { hint = "الطريقة (نقدي · إنستاباي · …)"; textSize = 14f; setText("نقدي") }
+        root.addView(TextView(this).apply { text = "الطريقة"; textSize = 13f; setPadding(0, dp(8), 0, 0) })
+        method = EditText(this).apply { textSize = 14f; setText("نقدي") }
         root.addView(method)
         val methodRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (m in methods) {

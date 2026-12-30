@@ -297,9 +297,20 @@ fun main(args: Array<String>) {
         store.updateInvoice(id, draft.copy(discount = 5.0))
         val editMs = (System.nanoTime() - t) / 1_000_000
         t = System.nanoTime()
+        val vid = store.saveVoucher(
+            BackupStore.VoucherDraft(
+                partyType = "customer", partyId = party.id, amount = 150.0, method = "نقدي",
+                createdAt = java.time.Instant.now().toString(),
+            )
+        )
+        val voucherMs = (System.nanoTime() - t) / 1_000_000
+        t = System.nanoTime()
+        store.deleteVoucher(vid)
+        val voucherDeleteMs = (System.nanoTime() - t) / 1_000_000
+        t = System.nanoTime()
         FileOutputStream(File(outDir, "save-export.json.gz")).use { store.exportBackup(it) }
         val exportMs = (System.nanoTime() - t) / 1_000_000
-        println("SAVE add=${addMs}ms edit=${editMs}ms export=${exportMs}ms")
+        println("SAVE add=${addMs}ms edit=${editMs}ms voucher=${voucherMs}ms voucherDelete=${voucherDeleteMs}ms export=${exportMs}ms")
         return
     }
 

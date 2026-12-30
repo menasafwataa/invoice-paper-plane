@@ -59,12 +59,14 @@ class PartyEditActivity : Activity() {
         }
         root.addView(kindRow)
 
-        name = EditText(this).apply { hint = "الاسم"; textSize = 16f }
+        root.addView(TextView(this).apply { text = "الاسم"; textSize = 13f; setPadding(0, dp(8), 0, 0) })
+        name = EditText(this).apply { textSize = 16f }
         root.addView(name)
-        phone = EditText(this).apply { hint = "التليفون"; textSize = 14f; inputType = InputType.TYPE_CLASS_PHONE }
+        root.addView(TextView(this).apply { text = "التليفون (اختياري)"; textSize = 13f; setPadding(0, dp(8), 0, 0) })
+        phone = EditText(this).apply { textSize = 14f; inputType = InputType.TYPE_CLASS_PHONE }
         root.addView(phone)
         root.addView(TextView(this).apply {
-            text = "الرصيد الافتتاحي"
+            text = "الرصيد الافتتاحي (سيبه ٠ لو مفيش)"
             textSize = 13f
             setPadding(0, dp(8), 0, 0)
         })

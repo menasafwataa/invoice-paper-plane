@@ -585,6 +585,121 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
     }
 
+    // ===================== الأصناف والجرد =====================
+
+    /** صنف جديد أو معدّل: الاسم والكود والوحدتين والأسعار وحد الطلب. */
+    data class ItemDraft(
+        val name: String,
+        val code: String? = null,
+        val unit: String? = null,
+        val unit2Name: String? = null,
+        val unit2Factor: Double = 0.0,
+        val unit2Price: Double = 0.0,
+        val salePrice: Double = 0.0,
+        val costPrice: Double = 0.0,
+        val minQty: Double = 0.0,
+        /** الكمية المخزّنة وقت الإنشاء (الافتتاحي) — بتتغيّر بالجرد وبحركات المستندات. */
+        val qty: Double = 0.0,
+    )
+
+    private fun itemJson(id: String, draft: ItemDraft): JSONObject {
+        val o = JSONObject()
+        o.put("id", id)
+        o.put("name", draft.name)
+        o.put("code", draft.code ?: JSONObject.NULL)
+        o.put("unit", draft.unit ?: JSONObject.NULL)
+        o.put("unit2_name", draft.unit2Name ?: JSONObject.NULL)
+        o.put("unit2_factor", if (draft.unit2Factor > 1.0) draft.unit2Factor else JSONObject.NULL)
+        o.put("unit2_price", if (draft.unit2Price != 0.0) draft.unit2Price else JSONObject.NULL)
+        o.put("sale_price", Money.round2(draft.salePrice))
+        o.put("cost_price", Money.round2(draft.costPrice))
+        o.put("min_qty", Money.round2(draft.minQty))
+        o.put("qty", Money.round2(draft.qty))
+        o.put("source", "native")
+        return o
+    }
+
+    /** **إضافة صنف**: صف في الملف + الجداول + إعادة الحساب. */
+    fun saveItem(draft: ItemDraft, id: String = java.util.UUID.randomUUID().toString()): String {
+        val exists = sql.query("SELECT 1 FROM products WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
+        if (exists) return id
+        sql.transaction {
+            val obj = itemJson(id, draft)
+            appendRow("products", obj)
+            projectProduct(obj, id)
+            computeDerived()
+        }
+        return id
+    }
+
+    /** **تعديل صنف**: نفس المعرّف، والصف بيتستبدل في الملف. */
+    fun updateItem(id: String, draft: ItemDraft): Boolean {
+        sql.query("SELECT 1 FROM products WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return false
+        sql.transaction {
+            val obj = itemJson(id, draft)
+            val seq = chunkOf("products", id)
+            if (seq != null) rewriteRows("products", { it.optString("id") == id }, listOf(obj), setOf(seq))
+            else appendRow("products", obj)
+            projectProduct(obj, id)
+            computeDerived()
+        }
+        return true
+    }
+
+    /** **حذف صنف**: بيترفض لو ليه حركة في أي مستند أو حركة مخزون — الكارت ما يختفيش وفيه تاريخ. */
+    fun deleteItem(id: String): String? {
+        sql.query("SELECT 1 FROM products WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return "الصنف مش موجود"
+        val lines = (sql.query("SELECT COUNT(*) FROM invoice_items WHERE product_id = ?", listOf(id))
+            .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+        val moves = (sql.query("SELECT COUNT(*) FROM stock_movements WHERE product_id = ?", listOf(id))
+            .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+        if (lines > 0 || moves > 0) return "الصنف ده في $lines بند و$moves حركة مخزون — ما ينفعش يتشال"
+        sql.transaction {
+            val seq = chunkOf("products", id)
+            if (seq != null) rewriteRows("products", { it.optString("id") == id }, emptyList(), setOf(seq))
+            sql.exec("DELETE FROM products WHERE id = ?", listOf(id))
+            computeDerived()
+        }
+        return null
+    }
+
+    /** سطر جرد: الصنف والكمية اللي اتعدّت. */
+    data class CountLine(val productId: String, val counted: Double)
+
+    /**
+     * **اعتماد جرد**: الكمية المخزّنة بتبقى اللي اتعدّ، وكل سطر بياخد حركة `count` بتاريخ الاعتماد —
+     * فالقاعدة اللي في الملف (الكمية + حركات بعد آخر جرد) تفضل ماشية زي ما هي.
+     * بيرجع عدد الأصناف اللي اتغيّرت فعلًا.
+     */
+    fun applyCount(lines: List<CountLine>, at: String = Instant.now().toString()): Int {
+        if (lines.isEmpty()) return 0
+        var changed = 0
+        sql.transaction {
+            for (l in lines) {
+                val current = sql.query("SELECT COALESCE(qty,0) FROM products WHERE id = ? LIMIT 1", listOf(l.productId))
+                    .firstOrNull()?.get(0) as? Number ?: continue
+                val before = (current as? Number)?.toDouble() ?: 0.0
+                if (Math.abs(before - l.counted) < 0.0001) continue
+                sql.exec("UPDATE products SET qty = ? WHERE id = ?", listOf(Money.round2(l.counted), l.productId))
+                val q = sql.query("SELECT COALESCE(qty,0) FROM products WHERE id = ? LIMIT 1", listOf(l.productId))
+                    .firstOrNull()?.get(0) as? Number
+                updateRowInChunks("products", l.productId) { it.put("qty", (q as? Number)?.toDouble() ?: l.counted) }
+                val move = JSONObject()
+                move.put("id", java.util.UUID.randomUUID().toString())
+                move.put("product_id", l.productId)
+                move.put("qty", Money.round2(l.counted))
+                move.put("kind", "count")
+                move.put("created_at", at)
+                move.put("source", "native")
+                appendRow("stock_movements", move)
+                projectMovement(move, move.optString("id"))
+                changed++
+            }
+            if (changed > 0) computeDerived()
+        }
+        return changed
+    }
+
     // ===================== العملاء والموردين =====================
 
     /** طرف جديد أو معدّل: النوع والاسم والتليفون والرصيد الافتتاحي. */
@@ -1982,11 +2097,20 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val minQty: Double,
         val movements: List<ItemMovement>,
         val countRows: List<ItemMovement>,
+        /** بيانات كارت الصنف اللي شاشة التعديل بتحتاجها. */
+        val code: String? = null,
+        val unit2Name: String? = null,
+        val unit2Factor: Double = 0.0,
+        val unit2Price: Double = 0.0,
+        val salePrice: Double = 0.0,
+        val costPrice: Double = 0.0,
     )
 
     fun itemDetail(id: String): ItemDetail? {
         val head = sql.query(
-            "SELECT id, name, unit, qty, qty_delta, qty_on_hand, min_qty, count_ms, delta_after_count FROM products WHERE id = ? LIMIT 1",
+            """SELECT id, name, unit, qty, qty_delta, qty_on_hand, min_qty, count_ms, delta_after_count,
+                      code, unit2_name, unit2_factor, unit2_price, sale_price, cost_price
+               FROM products WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
         val countMs = (head[7] as? Number)?.toLong()
@@ -2042,6 +2166,12 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             minQty = (head[6] as? Number)?.toDouble() ?: 0.0,
             movements = movements,
             countRows = counts,
+            code = head[9] as? String,
+            unit2Name = head[10] as? String,
+            unit2Factor = (head[11] as? Number)?.toDouble() ?: 0.0,
+            unit2Price = (head[12] as? Number)?.toDouble() ?: 0.0,
+            salePrice = (head[13] as? Number)?.toDouble() ?: 0.0,
+            costPrice = (head[14] as? Number)?.toDouble() ?: 0.0,
         )
     }
 
