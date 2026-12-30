@@ -61,6 +61,22 @@ export function visibleArea(): { top: number; height: number } {
 /**
  * الستايل اللي بيتحط على الشيت. بيتحدّث لما الكيبورد يفتح/يقفل، ولما الصفحة تتزحزح، ولما الشاشة تدور.
  */
+/** نفس المكان بالحرف؟ الأرقام اللي بتترسم هي دي بس. */
+export function sameSheetBox(a: SheetBox | undefined, b: SheetBox): boolean {
+  return !!a && a.top === b.top && a.maxHeight === b.maxHeight && a.side === b.side;
+}
+
+/**
+ * **التجميد: الهوك كان بيغذّي نفسه** (٣٠ ديسمبر ٢٠٢٦، مينا: «تجميد» والقايمة مفتوحة على فاتورة شراء).
+ *
+ * الهوك بيسمع `scroll` بالكابتشر، يعني بيشوف سكرول **جوه القايمة نفسها** كمان (هي `overflow-y: auto`)،
+ * وكان بينادي `setBox` بأوبجكت جديد كل مرة — حتى لو الأرقام هي هي. أوبجكت جديد = رياكت ما بيهربش
+ * من الرندر، والشيت `fixed` فمكانه بيتغيّر، والحركة بتولّد حدث سكرول تاني… دوامة ما بتقفش،
+ * و`scrollIntoView({behavior:"smooth"})` اللي في الشاشة بيولّد عشرات الأحداث في الثانية ويغذيها.
+ *
+ * القاعدة دلوقتي: **الحالة بتتغيّر لما المكان يتغيّر فعلًا** (مقارنة أرقام، مش مرجع)، والقياس
+ * بيتجمّع في `requestAnimationFrame` واحد لكل فريم بدل سِت لكل حدث.
+ */
 export function useSuggestSheetStyle(
   anchor: { current: HTMLElement | null } | null,
   open: boolean,
@@ -71,19 +87,29 @@ export function useSuggestSheetStyle(
       setBox(undefined);
       return undefined;
     }
-    const measure = () => {
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
       const el = anchor.current;
       if (!el) return;
       const r = el.getBoundingClientRect();
       const area = visibleArea();
-      setBox(
-        sheetBox({
-          anchorTop: r.top,
-          anchorBottom: r.bottom,
-          viewportTop: area.top,
-          viewportHeight: area.height,
-        }),
-      );
+      const next = sheetBox({
+        anchorTop: r.top,
+        anchorBottom: r.bottom,
+        viewportTop: area.top,
+        viewportHeight: area.height,
+      });
+      // نفس المكان ⇒ نفس الأوبجكت ⇒ رياكت بيوقف الرندر (وإلا الحلقة بتكمل).
+      setBox((cur) => (sameSheetBox(cur, next) ? cur : next));
+    };
+    const measure = () => {
+      if (frame) return;
+      if (typeof requestAnimationFrame !== "function") {
+        apply();
+        return;
+      }
+      frame = requestAnimationFrame(apply);
     };
     measure();
     const vv = typeof window !== "undefined" ? window.visualViewport : null;
@@ -92,6 +118,8 @@ export function useSuggestSheetStyle(
     vv?.addEventListener("resize", measure);
     vv?.addEventListener("scroll", measure);
     return () => {
+      if (frame && typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+      frame = 0;
       window.removeEventListener("resize", measure);
       window.removeEventListener("scroll", measure, true);
       vv?.removeEventListener("resize", measure);
