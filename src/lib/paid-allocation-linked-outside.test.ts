@@ -40,6 +40,15 @@ describe("توزيع السندات على الفواتير", () => {
     expect(map.get("inv-1") ?? 0).toBe(0);
   });
 
+  it("سند مربوط بفاتورة اتمسحت بيرجع للحوض (مش يختفي)", () => {
+    // الفاتورة المربوط بيها السند اتمسحت: لو السند اتشال من الحوض، الفلوس ما بتدفعش أي حاجة
+    // و«الباقي» بيتضخّم. مربوط بفاتورة **موجودة** بس هو اللي بيتحسب في مكانه.
+    const open = inv({ id: "inv-9", party_id: "p1", total: 1000, paid_amount: 0 });
+    const orphan = pay({ id: "v-orphan", party_id: "p1", amount: 400, invoice_id: "deleted-invoice" });
+    const map = allocatePaidToInvoices([open], [orphan]);
+    expect(map.get("inv-9")).toBe(400);
+  });
+
   it("سند مربوط بفاتورة جوه القايمة مش بيتحسب مرتين (مكانه linkedPaidToInvoice)", () => {
     const credit = inv({ id: "c1inv", total: 500, paid_amount: 300 });
     const linked = pay({ id: "v3", amount: 100, invoice_id: "c1inv" });
