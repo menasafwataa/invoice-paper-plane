@@ -60,5 +60,7 @@
             android:name=".NewInvoiceActivity"
             android:exported="false"
             android:label="فاتورة جديدة" />
+        <activity android:name=".VoucherActivity" android:exported="false" android:label="سند" />
+        <activity android:name=".PartyEditActivity" android:exported="false" android:label="طرف" />
     </application>
 </manifest>

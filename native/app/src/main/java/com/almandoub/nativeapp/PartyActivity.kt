@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -46,6 +47,23 @@ class PartyActivity : Activity() {
         if (st == null) { col.addView(warn("الحساب مش موجود")); setContentView(scroll); return }
 
         col.addView(title(st.name))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(android.widget.Button(this).apply {
+            text = "تعديل الطرف"
+            setOnClickListener {
+                startActivity(
+                    android.content.Intent(this@PartyActivity, PartyEditActivity::class.java)
+                        .putExtra("id", st.id).putExtra("kind", st.kind)
+                )
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(android.widget.Button(this).apply {
+            text = "سند جديد"
+            setOnClickListener {
+                startActivity(android.content.Intent(this@PartyActivity, VoucherActivity::class.java))
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(actions)
         col.addView(line((if (st.kind == "supplier") "مورد" else "عميل") + (st.phone?.let { " · $it" } ?: "")))
         col.addView(row("الرصيد الافتتاحي", money(st.opening)))
         col.addView(row("الرصيد الحالي", money(st.closing)))

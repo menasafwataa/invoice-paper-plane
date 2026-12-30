@@ -73,6 +73,15 @@ class ScreenshotTest {
         val list = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         shoot(list, "1-invoices")
 
+        val voucher = Robolectric.buildActivity(VoucherActivity::class.java).setup().get()
+        shoot(voucher, "12-voucher")
+
+        val partyEdit = Robolectric.buildActivity(
+            PartyEditActivity::class.java,
+            android.content.Intent(ctx, PartyEditActivity::class.java).putExtra("kind", "customer"),
+        ).setup().get()
+        shoot(partyEdit, "13-party-new")
+
         // شاشة فاتورة جديدة (فاضية) وشاشة تعديل فاتورة موجودة
         val fresh = Robolectric.buildActivity(NewInvoiceActivity::class.java).setup().get()
         shoot(fresh, "10-new-invoice")

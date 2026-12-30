@@ -57,6 +57,10 @@ class PartiesActivity : Activity() {
         suppliersBtn.setOnClickListener { switchKind("supplier") }
         tabs.addView(customersBtn)
         tabs.addView(suppliersBtn)
+        tabs.addView(Button(this).apply {
+            text = "+ جديد"
+            setOnClickListener { addParty() }
+        })
         root.addView(tabs)
 
         val search = EditText(this).apply {
@@ -110,6 +114,13 @@ class PartiesActivity : Activity() {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
+    }
+
+    /** إضافة طرف من نفس الشاشة. */
+    private fun addParty() {
+        startActivity(
+            android.content.Intent(this, PartyEditActivity::class.java).putExtra("kind", kind)
+        )
     }
 
     private fun switchKind(k: String) {

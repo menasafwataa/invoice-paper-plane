@@ -1,0 +1,283 @@
+package com.almandoub.nativeapp
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/**
+ * **سند قبض أو صرف**: الطرف والمبلغ والطريقة والتاريخ، وممكن يتربط بفاتورة.
+ * الحساب كله في `BackupStore` — الشاشة بتجمع بس.
+ */
+class VoucherActivity : Activity() {
+
+    private lateinit var db: BackupStore
+    private var voucherId: String? = null
+    private var partyId: String? = null
+    private var invoiceId: String? = null
+    private var partyType = "customer"
+    private var direction = "in"
+
+    private lateinit var partyName: EditText
+    private lateinit var amount: EditText
+    private lateinit var method: EditText
+    private lateinit var invoiceView: TextView
+    private lateinit var typeRow: LinearLayout
+    private lateinit var dirRow: LinearLayout
+    private var saving = false
+    private val newId = java.util.UUID.randomUUID().toString()
+
+    private val methods = listOf("نقدي", "إنستاباي", "محفظة", "تحويل", "شيك")
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        db = AndroidDb.get(this)
+        voucherId = intent.getStringExtra("id")
+        try {
+            buildUi()
+            voucherId?.let { load(it) }
+        } catch (e: Throwable) {
+            setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
+        }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        root.addView(TextView(this).apply {
+            text = if (voucherId == null) "سند جديد" else "تعديل سند"
+            textSize = 20f
+            setTextColor(Color.BLACK)
+            setPadding(0, 0, 0, dp(8))
+        })
+
+        // النوع: عميل / مورد
+        typeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((key, label) in listOf("customer" to "عميل", "supplier" to "مورد")) {
+            typeRow.addView(Button(this).apply {
+                text = label
+                textSize = 13f
+                setOnClickListener { partyType = key; paint() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(typeRow)
+
+        // الاتجاه: قبض / صرف
+        dirRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((key, label) in listOf("in" to "قبض", "out" to "صرف")) {
+            dirRow.addView(Button(this).apply {
+                text = label
+                textSize = 13f
+                setOnClickListener { direction = key; paint() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(dirRow)
+
+        val partyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        partyName = EditText(this).apply { hint = "الطرف"; textSize = 14f }
+        partyRow.addView(partyName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        partyRow.addView(Button(this).apply {
+            text = "اختر"
+            setOnClickListener { pickParty() }
+        })
+        root.addView(partyRow)
+
+        amount = EditText(this).apply {
+            hint = "المبلغ"
+            textSize = 16f
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        }
+        root.addView(amount)
+
+        method = EditText(this).apply { hint = "الطريقة (نقدي · إنستاباي · …)"; textSize = 14f; setText("نقدي") }
+        root.addView(method)
+        val methodRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for (m in methods) {
+            methodRow.addView(Button(this).apply {
+                text = m
+                textSize = 10f
+                setOnClickListener { method.setText(m) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(methodRow)
+
+        val invRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        invoiceView = TextView(this).apply { text = "مربوط بفاتورة: —"; textSize = 14f }
+        invRow.addView(invoiceView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        invRow.addView(Button(this).apply {
+            text = "اختر"
+            setOnClickListener { pickInvoice() }
+        })
+        root.addView(invRow)
+
+        root.addView(Button(this).apply { text = "احفظ"; setOnClickListener { save() } })
+        if (voucherId != null) {
+            root.addView(Button(this).apply {
+                text = "احذف السند"
+                setOnClickListener { confirmDelete() }
+            })
+        }
+        setContentView(ScrollView(this).apply { addView(root) })
+        paint()
+    }
+
+    private fun paint() {
+        for (i in 0 until typeRow.childCount) {
+            (typeRow.getChildAt(i) as Button).alpha = if (i == (if (partyType == "customer") 0 else 1)) 1f else 0.55f
+        }
+        for (i in 0 until dirRow.childCount) {
+            (dirRow.getChildAt(i) as Button).alpha = if (i == (if (direction == "in") 0 else 1)) 1f else 0.55f
+        }
+    }
+
+    private fun pickParty() {
+        val input = EditText(this).apply { hint = "ابحث بالاسم"; setText(partyName.text) }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        fun fill(q: String?) {
+            list.removeAllViews()
+            for (p in db.partiesPage(0, 20, partyType, q)) {
+                list.addView(Button(this).apply {
+                    text = "${p.name} — ${Money.round2(p.balance)}"
+                    textSize = 13f
+                    setOnClickListener {
+                        partyId = p.id
+                        partyName.setText(p.name)
+                        (scroll.parent as? android.app.Dialog)?.dismiss()
+                    }
+                })
+            }
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = fill(s?.toString())
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        fill(null)
+        AlertDialog.Builder(this).setTitle("اختر الطرف")
+            .setView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(input); addView(scroll) })
+            .setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun pickInvoice() {
+        val input = EditText(this).apply { hint = "رقم الفاتورة" }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        fun fill(q: String?) {
+            list.removeAllViews()
+            for (inv in db.pageInvoices(0, 15, q)) {
+                list.addView(Button(this).apply {
+                    text = "${inv.number} · ${inv.partyName} · ${Money.round2(inv.total)}"
+                    textSize = 13f
+                    setOnClickListener {
+                        invoiceId = inv.id
+                        partyId = partyId ?: null
+                        invoiceView.text = "مربوط بفاتورة: ${inv.number}"
+                        (scroll.parent as? android.app.Dialog)?.dismiss()
+                    }
+                })
+            }
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = fill(s?.toString())
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        fill(null)
+        AlertDialog.Builder(this).setTitle("اربط بفاتورة")
+            .setView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(input); addView(scroll) })
+            .setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun load(id: String) {
+        val v = db.voucher(id) ?: return
+        partyType = v.partyType
+        direction = v.direction ?: (if (partyType == "supplier") "out" else "in")
+        partyId = v.partyId
+        partyName.setText(v.partyName)
+        amount.setText(v.amount.toString())
+        method.setText(v.method ?: "نقدي")
+        invoiceId = v.invoiceId
+        val linked = v.invoiceId
+        if (linked != null) invoiceView.text = "مربوط بفاتورة: " + (db.invoiceNumber(linked) ?: linked)
+        paint()
+    }
+
+    private fun draft() = BackupStore.VoucherDraft(
+        partyType = partyType,
+        partyId = partyId ?: "",
+        amount = amount.text.toString().trim().toDoubleOrNull() ?: 0.0,
+        method = method.text.toString().trim().ifEmpty { "نقدي" },
+        direction = direction,
+        createdAt = java.time.Instant.now().toString(),
+        invoiceId = invoiceId,
+    )
+
+    private fun save() {
+        if (saving) return
+        val d = draft()
+        if (d.partyId.isEmpty()) {
+            AlertDialog.Builder(this).setMessage("اختار الطرف الأول").setPositiveButton("تمام", null).show()
+            return
+        }
+        if (d.amount <= 0.0) {
+            AlertDialog.Builder(this).setMessage("اكتب مبلغ أكبر من صفر").setPositiveButton("تمام", null).show()
+            return
+        }
+        val id = voucherId
+        val msg = if (id == null) {
+            "هيتحفظ سند ${if (direction == "in") "قبض" else "صرف"} بمبلغ ${Money.round2(d.amount)}"
+        } else {
+            "هيتعدّل السند بمبلغ ${Money.round2(d.amount)}"
+        }
+        AlertDialog.Builder(this)
+            .setMessage(msg)
+            .setNegativeButton("رجوع", null)
+            .setPositiveButton("احفظ") { _, _ ->
+                saving = true
+                val progress = android.app.ProgressDialog.show(this, "", "بيحفظ…", true, false)
+                Thread {
+                    val error = try {
+                        if (id == null) db.saveVoucher(d, newId) else db.updateVoucher(id, d)
+                        null
+                    } catch (e: Throwable) {
+                        e
+                    }
+                    runOnUiThread {
+                        progress.dismiss()
+                        if (error == null) finish() else {
+                            saving = false
+                            AlertDialog.Builder(this).setMessage("ماحفظتش: ${error.message}")
+                                .setPositiveButton("تمام", null).show()
+                        }
+                    }
+                }.start()
+            }
+            .show()
+    }
+
+    private fun confirmDelete() {
+        val id = voucherId ?: return
+        AlertDialog.Builder(this)
+            .setMessage("هيتشال السند ويتعدّل رصيد الطرف. متأكد؟")
+            .setNegativeButton("رجوع", null)
+            .setPositiveButton("احذف") { _, _ ->
+                val err = db.deleteVoucher(id)
+                if (err) finish()
+            }
+            .show()
+    }
+}

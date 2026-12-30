@@ -585,6 +585,269 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
     }
 
+    // ===================== العملاء والموردين =====================
+
+    /** طرف جديد أو معدّل: النوع والاسم والتليفون والرصيد الافتتاحي. */
+    data class PartyDraft(
+        val kind: String,
+        val name: String,
+        val phone: String? = null,
+        val openingBalance: Double = 0.0,
+    )
+
+    private fun partyTable(kind: String) = if (kind == "supplier") "suppliers" else "customers"
+
+    private fun partyJson(id: String, draft: PartyDraft): JSONObject {
+        val o = JSONObject()
+        o.put("id", id)
+        o.put("name", draft.name)
+        o.put("phone", draft.phone ?: JSONObject.NULL)
+        o.put("opening_balance", Money.round2(draft.openingBalance))
+        o.put("source", "native")
+        return o
+    }
+
+    /** **إضافة عميل أو مورد**: صف في الملف + الجداول + إعادة الحساب. */
+    fun saveParty(draft: PartyDraft, id: String = java.util.UUID.randomUUID().toString()): String {
+        val exists = sql.query("SELECT 1 FROM parties WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
+        if (exists) return id
+        sql.transaction {
+            val obj = partyJson(id, draft)
+            appendRow(partyTable(draft.kind), obj)
+            projectParty(obj, id, draft.kind)
+            computeDerived()
+        }
+        return id
+    }
+
+    /** **تعديل طرف**: نفس المعرّف، والصف بيتستبدل في ملفه. */
+    fun updateParty(id: String, draft: PartyDraft): Boolean {
+        val old = sql.query("SELECT kind FROM parties WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return false
+        val oldKind = old[0] as? String ?: "customer"
+        sql.transaction {
+            val obj = partyJson(id, draft)
+            val seq = chunkOf(partyTable(oldKind), id)
+            if (seq != null) rewriteRows(partyTable(oldKind), { it.optString("id") == id }, listOf(obj), setOf(seq))
+            else appendRow(partyTable(oldKind), obj)
+            projectParty(obj, id, draft.kind)
+            computeDerived()
+        }
+        return true
+    }
+
+    /** **حذف طرف**: بيترفض لو ليه مستندات أو سندات أو رصيد — الحساب ما يختفيش وفيه فلوس. */
+    fun deleteParty(id: String): String? {
+        val kind = sql.query("SELECT kind FROM parties WHERE id = ? LIMIT 1", listOf(id))
+            .firstOrNull()?.get(0) as? String ?: return "الطرف مش موجود"
+        val docs = (sql.query("SELECT COUNT(*) FROM invoices WHERE party_id = ?", listOf(id))
+            .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+        val vouchers = (sql.query("SELECT COUNT(*) FROM payments WHERE party_id = ?", listOf(id))
+            .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+        if (docs > 0 || vouchers > 0) return "عليه $docs مستند و$vouchers سند — ما ينفعش يتشال"
+        val balance = (sql.query("SELECT COALESCE(balance,0) FROM parties WHERE id = ? LIMIT 1", listOf(id))
+            .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+        if (Math.abs(balance) > 0.004) return "رصيده ${Money.round2(balance)} — ما ينفعش يتشال"
+        sql.transaction {
+            val seq = chunkOf(partyTable(kind), id)
+            if (seq != null) rewriteRows(partyTable(kind), { it.optString("id") == id }, emptyList(), setOf(seq))
+            sql.exec("DELETE FROM parties WHERE id = ?", listOf(id))
+            computeDerived()
+        }
+        return null
+    }
+
+    // ===================== السندات =====================
+
+    /** سند قبض أو صرف: طرف ومبلغ وطريقة وتاريخ، وممكن يكون مربوط بفاتورة. */
+    data class VoucherDraft(
+        val partyType: String,
+        val partyId: String,
+        val amount: Double,
+        val method: String,
+        val direction: String? = null,
+        val createdAt: String,
+        val invoiceId: String? = null,
+        val number: String? = null,
+        val notes: String? = null,
+    )
+
+    private fun resolvedDirection(draft: VoucherDraft): String =
+        draft.direction ?: (if (draft.partyType == "supplier") "out" else "in")
+
+    /** بادئة رقم السند زي ملفه: RC للقبض من العميل، PV للصرف وللموردين. */
+    fun voucherPrefix(draft: VoucherDraft): String =
+        if (draft.partyType != "supplier" && resolvedDirection(draft) == "in") "RC" else "PV"
+
+    /** الرقم الجاي: أكبر رقم مستخدم لنفس البادئة + ١ بخمس خانات. */
+    fun nextVoucherNumber(draft: VoucherDraft): String {
+        val prefix = voucherPrefix(draft)
+        var max = 0L
+        for (r in sql.query("SELECT number FROM payments WHERE number LIKE ?", listOf("$prefix-%"))) {
+            val tail = (r[0] as? String)?.substringAfterLast('-')?.toLongOrNull() ?: continue
+            if (tail > max) max = tail
+        }
+        return prefix + "-" + (max + 1).toString().padStart(5, '0')
+    }
+
+    private fun voucherJson(id: String, number: String, draft: VoucherDraft): JSONObject {
+        val o = JSONObject()
+        o.put("id", id)
+        o.put("number", number)
+        o.put("party_type", draft.partyType)
+        o.put("party_id", draft.partyId)
+        o.put("amount", Money.round2(draft.amount))
+        o.put("method", draft.method)
+        o.put("direction", draft.direction ?: JSONObject.NULL)
+        o.put("invoice_id", draft.invoiceId ?: JSONObject.NULL)
+        o.put("created_at", draft.createdAt)
+        o.put("notes", draft.notes ?: JSONObject.NULL)
+        o.put("source", "native")
+        return o
+    }
+
+    /** سند واحد بشاشته: الطرف والمبلغ والطريقة والتاريخ والربط. */
+    data class Voucher(
+        val id: String,
+        val number: String,
+        val partyType: String,
+        val partyId: String?,
+        val partyName: String,
+        val amount: Double,
+        val method: String?,
+        val direction: String?,
+        val invoiceId: String?,
+        val createdAt: String,
+    )
+
+    fun voucher(id: String): Voucher? {
+        val r = sql.query(
+            """SELECT p.id, COALESCE(p.number,''), COALESCE(p.party_type,'customer'), p.party_id,
+                      COALESCE(pt.name, ''), COALESCE(p.amount,0), p.method, p.direction,
+                      p.invoice_id, COALESCE(p.created_at,'')
+               FROM payments p LEFT JOIN parties pt ON pt.id = p.party_id
+               WHERE p.id = ? LIMIT 1""",
+            listOf(id),
+        ).firstOrNull() ?: return null
+        return Voucher(
+            id = r[0] as String,
+            number = r[1] as? String ?: "",
+            partyType = r[2] as? String ?: "customer",
+            partyId = r[3] as? String,
+            partyName = r[4] as? String ?: "",
+            amount = Money.round2((r[5] as? Number)?.toDouble() ?: 0.0),
+            method = r[6] as? String,
+            direction = r[7] as? String,
+            invoiceId = r[8] as? String,
+            createdAt = r[9] as? String ?: "",
+        )
+    }
+
+    /** **إضافة سند**: صف في الملف + الجداول + إعادة حساب الحساب كله، في معاملة واحدة. */
+    fun saveVoucher(draft: VoucherDraft, id: String = java.util.UUID.randomUUID().toString()): String {
+        val exists = sql.query("SELECT 1 FROM payments WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
+        if (exists) return id
+        sql.transaction {
+            val number = draft.number?.takeIf { it.isNotBlank() } ?: nextVoucherNumber(draft)
+            val obj = voucherJson(id, number, draft)
+            appendRow("payments", obj)
+            projectPayment(obj, id)
+            computeDerived()
+        }
+        return id
+    }
+
+    /** **تعديل سند**: نفس المعرّف والرقم، والصف بيتستبدل في الملف. */
+    fun updateVoucher(id: String, draft: VoucherDraft): Boolean {
+        val old = sql.query("SELECT number FROM payments WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return false
+        val number = old[0] as? String ?: draft.number ?: ""
+        sql.transaction {
+            val obj = voucherJson(id, number, draft)
+            val seq = chunkOf("payments", id)
+            if (seq != null) {
+                rewriteRows("payments", { it.optString("id") == id }, listOf(obj), setOf(seq))
+            } else {
+                appendRow("payments", obj)
+            }
+            projectPayment(obj, id)
+            computeDerived()
+        }
+        return true
+    }
+
+    /** **حذف سند**: بيتشال من الملف ومن الجداول، والحساب يتعاد. */
+    fun deleteVoucher(id: String): Boolean {
+        val exists = sql.query("SELECT 1 FROM payments WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
+        if (!exists) return false
+        sql.transaction {
+            val seq = chunkOf("payments", id)
+            if (seq != null) rewriteRows("payments", { it.optString("id") == id }, emptyList(), setOf(seq))
+            sql.exec("DELETE FROM payments WHERE id = ?", listOf(id))
+            computeDerived()
+        }
+        return true
+    }
+
+    /** رقم التشنك اللي فيه الصف — لتعديل تشنك واحد بس بدل الجدول كله. */
+    private fun chunkOf(tbl: String, id: String): Int? {
+        if (tbl == "invoices") {
+            return (sql.query("SELECT chunk FROM invoice_raw WHERE id = ? LIMIT 1", listOf(id))
+                .firstOrNull()?.get(0) as? Number)?.toInt()
+        }
+        for (r in sql.query("SELECT seq, data FROM chunks WHERE tbl = ? ORDER BY seq", listOf(tbl))) {
+            val seq = (r[0] as? Number)?.toInt() ?: continue
+            val text = java.util.zip.GZIPInputStream((r[1] as ByteArray).inputStream(), 1 shl 15)
+                .reader(Charsets.UTF_8).readText()
+            if (text.contains("\"id\":\"" + id + "\"")) return seq
+        }
+        return null
+    }
+
+    /**
+     * **حذف فاتورة**: بترجيع المخزون لو كانت كميتها متسجّلة، وبنودها بتتشال من الملف، والحساب
+     * بيتعاد. الفاتورة اللي ليها سندات مربوطة بتترفض — السند ما يفضلش معلّق في الهوا.
+     */
+    fun deleteInvoice(id: String): String? {
+        val head = sql.query(
+            "SELECT COALESCE(number,''), COALESCE(stock_applied,0), COALESCE(type,'') FROM invoices WHERE id = ? LIMIT 1",
+            listOf(id),
+        ).firstOrNull() ?: return "الفاتورة مش موجودة"
+        val linked = sql.query("SELECT COUNT(*) FROM payments WHERE invoice_id = ?", listOf(id))
+            .firstOrNull()?.get(0) as? Number ?: 0
+        if ((linked.toInt()) > 0) return "في $linked سند مربوط بالفاتورة — اشيل الربط الأول"
+        val stockApplied = ((head[1] as? Number)?.toInt() ?: 0) != 0
+        sql.transaction {
+            if (stockApplied) {
+                val lines = sql.query(
+                    "SELECT product_id, product_name, unit, qty, price, COALESCE(unit_factor,1) FROM invoice_items WHERE invoice_id = ?",
+                    listOf(id),
+                ).map {
+                    DraftLine(
+                        productId = it[0] as? String,
+                        productName = it[1] as? String ?: "",
+                        unit = it[2] as? String,
+                        qty = (it[3] as? Number)?.toDouble() ?: 0.0,
+                        price = (it[4] as? Number)?.toDouble() ?: 0.0,
+                        unitFactor = (it[5] as? Number)?.toDouble() ?: 1.0,
+                    )
+                }
+                applyStock(head[2] as? String ?: "", lines, -1.0)
+            }
+            val itemChunks = sql.query("SELECT DISTINCT seq FROM item_chunk WHERE invoice_id = ?", listOf(id))
+                .mapNotNull { (it[0] as? Number)?.toInt() }.toSet()
+            if (itemChunks.isNotEmpty()) {
+                rewriteRows("invoice_items", { it.optString("invoice_id") == id }, emptyList(), itemChunks)
+                sql.exec("DELETE FROM item_chunk WHERE invoice_id = ?", listOf(id))
+            }
+            val invChunk = chunkOf("invoices", id)
+            if (invChunk != null) rewriteRows("invoices", { it.optString("id") == id }, emptyList(), setOf(invChunk))
+            sql.exec("DELETE FROM invoice_items WHERE invoice_id = ?", listOf(id))
+            sql.exec("DELETE FROM invoices WHERE id = ?", listOf(id))
+            sql.exec("DELETE FROM invoice_raw WHERE id = ?", listOf(id))
+            computeDerived()
+        }
+        return null
+    }
+
     // ===================== إضافة وتعديل المستندات =====================
 
     /** بند في فاتورة جديدة أو معدّلة. الكمية بوحدة البند، والوحدة الكبيرة بمعاملها. */
@@ -1410,6 +1673,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val phone: String?,
         val kind: String,
         val balance: Double,
+        /** الرصيد الافتتاحي — شاشة التعديل بتحتاجه. */
+        val opening: Double = 0.0,
     )
 
     fun countParties(kind: String): Int =
@@ -1421,13 +1686,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val q = query?.trim().orEmpty()
         val rows = if (q.isEmpty()) {
             sql.query(
-                "SELECT id, name, phone, kind, balance FROM parties WHERE kind = ? " +
+                "SELECT id, name, phone, kind, balance, COALESCE(opening_balance,0) FROM parties WHERE kind = ? " +
                     "ORDER BY ABS(COALESCE(balance,0)) DESC, name LIMIT ? OFFSET ?",
                 listOf(kind, limit, offset),
             )
         } else {
             sql.query(
-                "SELECT id, name, phone, kind, balance FROM parties WHERE kind = ? AND (name LIKE ? OR phone LIKE ?) " +
+                "SELECT id, name, phone, kind, balance, COALESCE(opening_balance,0) FROM parties WHERE kind = ? AND (name LIKE ? OR phone LIKE ?) " +
                     "ORDER BY ABS(COALESCE(balance,0)) DESC, name LIMIT ? OFFSET ?",
                 listOf(kind, "%$q%", "%$q%", limit, offset),
             )
@@ -1439,6 +1704,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 phone = it[2] as? String,
                 kind = it[3] as? String ?: "customer",
                 balance = Money.round2((it[4] as? Number)?.toDouble() ?: 0.0),
+                opening = Money.round2((it[5] as? Number)?.toDouble() ?: 0.0),
             )
         }
     }

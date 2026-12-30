@@ -67,6 +67,22 @@ class InvoiceActivity : Activity() {
 
         col.addView(title("فاتورة " + (if (detail.number.isBlank()) "بدون رقم · " + detail.id.take(8) else detail.number)))
         if (detail.kept) {
+            col.addView(android.widget.Button(this).apply {
+                text = "احذف الفاتورة"
+                setOnClickListener {
+                    android.app.AlertDialog.Builder(this@InvoiceActivity)
+                        .setMessage("هتتشال الفاتورة ويتعدّل رصيد الطرف والمخزون. متأكد؟")
+                        .setNegativeButton("رجوع", null)
+                        .setPositiveButton("احذف") { _, _ ->
+                            val refusal = AndroidDb.get(this@InvoiceActivity).deleteInvoice(detail.id)
+                            if (refusal == null) finish() else android.app.AlertDialog.Builder(this@InvoiceActivity)
+                                .setMessage(refusal).setPositiveButton("تمام", null).show()
+                        }
+                        .show()
+                }
+            })
+        }
+        if (detail.kept) {
             col.addView(
                 android.widget.Button(this).apply {
                     text = "تعديل الفاتورة"

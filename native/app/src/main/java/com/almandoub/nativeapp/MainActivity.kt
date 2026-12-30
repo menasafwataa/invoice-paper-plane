@@ -96,6 +96,10 @@ class MainActivity : Activity() {
         newBtn.setOnClickListener { startActivity(Intent(this, NewInvoiceActivity::class.java)) }
         barRow.addView(newBtn)
 
+        val voucherBtn = Button(this).apply { text = "سند" }
+        voucherBtn.setOnClickListener { startActivity(Intent(this, VoucherActivity::class.java)) }
+        barRow.addView(voucherBtn)
+
         val settingsBtn = Button(this).apply { text = "الإعدادات" }
         settingsBtn.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         barRow.addView(settingsBtn)
