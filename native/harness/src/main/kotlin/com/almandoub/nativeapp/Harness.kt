@@ -174,11 +174,113 @@ private fun generate(path: String, invoices: Int, itemsPerInvoice: Int) {
     }
 }
 
+/**
+ * **تفريغ كامل** لكل رقم في التطبيق لملفات CSV، عشان أي حد يعيد الحساب من الملف الخام ويقارن.
+ * مش ملخص: كل فاتورة، كل طرف، كل صنف، كل سند.
+ */
+private fun dumpAll(store: BackupStore, outDir: File) {
+    fun q(sql: String, args: List<Any?> = emptyList()) = store.dumpQuery(sql, args)
+
+    File(outDir, "invoices.csv").bufferedWriter().use { w ->
+        w.write("id,number,type,party_id,party_name,created_at,total,paid_stored,paid_shown,remaining,subtotal,lines_count,lines_sum,kept,effect_side,party_effect\n")
+        for (r in q("SELECT id, number, type, party_id, party_name, created_at, total, paid, subtotal, lines_count, lines_sum, kept, effect_side, party_effect, payment_recorded, refund_cash FROM invoices ORDER BY created_at")) {
+            val id = r[0] as String
+            val d = store.invoiceDetail(id)!!
+            w.write(csv(listOf(id, d.number, d.type, d.partyId ?: "", d.partyName, d.createdAt, d.total, d.paidStored, d.paidShown, d.remaining ?: "", d.subtotal, d.linesCount, d.linesSum, d.kept, d.effectSide ?: "", d.effect ?: 0.0)))
+        }
+    }
+
+    File(outDir, "parties.csv").bufferedWriter().use { w ->
+        w.write("id,kind,name,phone,opening_balance,balance,invoices,vouchers\n")
+        for (r in q("SELECT id, kind, name, phone, opening_balance, balance FROM parties ORDER BY kind, name")) {
+            val st = store.partyStatement(r[0] as String)!!
+            w.write(csv(listOf(r[0], r[1] ?: "", r[2] ?: "", r[3] ?: "", r[4] ?: 0.0, r[5] ?: 0.0, st.invoiceCount, st.voucherCount)))
+        }
+    }
+
+    File(outDir, "items.csv").bufferedWriter().use { w ->
+        w.write("id,name,code,unit,stored,delta,on_hand,min_qty,status\n")
+        for (r in q("SELECT id, name, code, unit, qty, qty_delta, qty_on_hand, min_qty FROM products ORDER BY name")) {
+            val item = store.itemDetail(r[0] as String)!!
+            val row = BackupStore.ItemRow(item.id, item.name, r[2] as? String, item.unit, item.onHand, item.stored, item.minQty)
+            w.write(csv(listOf(item.id, item.name, r[2] ?: "", item.unit ?: "", item.stored, item.delta, item.onHand, item.minQty, row.status)))
+        }
+    }
+
+    File(outDir, "vouchers.csv").bufferedWriter().use { w ->
+        w.write("id,party_type,party_id,amount,method,direction,created_at,voucher_delta\n")
+        for (r in q("SELECT id, party_type, party_id, amount, method, direction, created_at, voucher_delta FROM payments ORDER BY created_at")) {
+            w.write(csv(r))
+        }
+    }
+
+    File(outDir, "meta.txt").writeText(
+        "invoices=" + store.countInvoices() +
+            " customers=" + store.countParties("customer") +
+            " suppliers=" + store.countParties("supplier") +
+            " items=" + store.countItems() + "\n"
+    )
+}
+
+private fun readGz(path: String): String =
+    java.util.zip.GZIPInputStream(FileInputStream(path), 1 shl 16).use { it.readBytes().toString(Charsets.UTF_8) }
+
+private fun csv(values: List<Any?>): String =
+    values.joinToString(",") { v ->
+        val s = when (v) {
+            null -> ""
+            is Double -> if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString() else v.toString()
+            else -> v.toString()
+        }
+        if (s.contains(',') || s.contains('"') || s.contains('\n')) "\"" + s.replace("\"", "\"\"") + "\"" else s
+    } + "\n"
+
 fun main(args: Array<String>) {
     val realFile = args.getOrNull(0) ?: "/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz"
     val outDir = File(args.getOrNull(1) ?: "/tmp/measure").apply { mkdirs() }
     val out = StringBuilder()
     val mode = args.getOrNull(2) ?: "all"
+
+    if (mode == "roundtrip") {
+        val store = openStore(File(outDir, "rt.db").path)
+        FileInputStream(realFile).use { store.importBackup(it) }
+        val exported = File(outDir, "rt-export.json.gz")
+        FileOutputStream(exported).use { store.exportBackup(it) }
+        // مقارنة **قيمة بقيمة** لكل جدول وكل صف — مش بايت ببايت (الترتيب ممكن يختلف، القيم لأ).
+        val orig = org.json.JSONObject(readGz(realFile))
+        val back = org.json.JSONObject(readGz(exported.path))
+        val report = StringBuilder()
+        var bad = 0
+        for (k in orig.keys()) {
+            if (k == "_meta" || k == "_pending") {
+                val same = orig.opt(k).toString() == back.opt(k).toString()
+                report.appendLine("$k: " + (if (same) "متطابق" else "مختلف"))
+                if (!same) bad++
+                continue
+            }
+            val a = orig.optJSONArray(k) ?: continue
+            val b = back.optJSONArray(k)
+            if (b == null) { bad++; report.appendLine("$k: ناقص في الملف المصدَّر"); continue }
+            var diff = 0
+            if (a.length() != b.length()) { bad++; report.appendLine("$k: عدد ${a.length()} مقابل ${b.length()}") }
+            for (i in 0 until minOf(a.length(), b.length())) {
+                if (a.opt(i).toString() != b.opt(i).toString()) diff++
+            }
+            if (diff > 0) bad++
+            report.appendLine("$k: ${a.length()} صف · مختلف $diff")
+        }
+        File(outDir, "roundtrip-report.txt").writeText(report.toString())
+        println(report.toString())
+        return
+    }
+
+    if (mode == "dump") {
+        val store = openStore(File(outDir, "dump.db").path)
+        FileInputStream(realFile).use { store.importBackup(it) }
+        dumpAll(store, outDir)
+        println("dump written to " + outDir.absolutePath)
+        return
+    }
 
     // ١. ملف مينا الحقيقي
     if (mode == "all" || mode == "real") run {

@@ -44,9 +44,15 @@ class ItemActivity : Activity() {
         col.addView(title("الرصيد"))
         col.addView(row("المعروض", fmt(detail.onHand)))
         col.addView(row("المخزّن في البرنامج", fmt(detail.stored)))
-        col.addView(row("صافي حركة المستندات", fmt(detail.delta)))
+        val sinceCount = detail.countAt != null
+        col.addView(row(if (sinceCount) "حركة المستندات بعد آخر جرد" else "حركة المستندات", fmt(detail.deltaUsed)))
         col.addView(
-            small("المعروض = المخزّن + صافي حركة المستندات اللي لسه ما اتطبقتش على الرقم المخزّن (نفس قاعدة البرنامج).")
+            small(
+                if (sinceCount)
+                    "المعروض = المخزّن (اللي فيه آخر جرد) + حركة المستندات اللي بعد الجرد بس — نفس قاعدة البرنامج."
+                else
+                    "المعروض = المخزّن + حركة كل المستندات (الصنف ما اتجردش) — نفس قاعدة البرنامج."
+            )
         )
         if (detail.minQty > 0) col.addView(row("حد الطلب", fmt(detail.minQty)))
         when {
@@ -54,11 +60,25 @@ class ItemActivity : Activity() {
             detail.minQty > 0 && detail.onHand <= detail.minQty -> col.addView(warn("وصل حد الطلب"))
         }
 
-        col.addView(title("حركات من المستندات (${detail.movements.size})"))
-        if (detail.movements.isEmpty()) col.addView(small("مفيش مستندات حرّكت الصنف ده في الملف"))
-        for (m in detail.movements) {
-            val note = if (m.alreadyApplied) " · محسوبة في المخزّن" else ""
-            col.addView(line("${m.date} · ${m.label} ${m.number} · ${fmt(m.effect)}$note"))
+        val counted = detail.movements.filter { !it.alreadyApplied }
+        val applied = detail.movements.filter { it.alreadyApplied }
+        col.addView(title("حركات بتحسب في الرصيد (${counted.size})"))
+        if (counted.isEmpty()) col.addView(small("مفيش حركات بعد آخر جرد"))
+        var sum = 0.0
+        for (m in counted) {
+            sum += m.effect
+            col.addView(line("${m.date} · ${m.label} ${m.number} · ${fmt(m.effect)}"))
+        }
+        if (counted.isNotEmpty()) {
+            col.addView(row("مجموع الحركات المعروضة", fmt(sum)))
+        }
+        if (applied.isNotEmpty()) {
+            col.addView(
+                small(
+                    "وفي ${applied.size} مستند حركتهم داخلة خلاص في الرقم المخزّن (قبل آخر جرد) — " +
+                        "مش معروضين هنا عشان مجموع السطور يساوي الحركة اللي فوق."
+                )
+            )
         }
 
         if (detail.countRows.isNotEmpty()) {

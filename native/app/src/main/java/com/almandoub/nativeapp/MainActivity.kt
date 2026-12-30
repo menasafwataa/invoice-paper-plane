@@ -81,6 +81,14 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(16, 0, 16, 8)
         }
+        val reportsBtn = Button(this).apply { text = "التقارير" }
+        reportsBtn.setOnClickListener { startActivity(Intent(this, ReportsActivity::class.java)) }
+        bar.addView(reportsBtn)
+
+        val partiesBtn = Button(this).apply { text = "الحسابات" }
+        partiesBtn.setOnClickListener { startActivity(Intent(this, PartiesActivity::class.java)) }
+        bar.addView(partiesBtn)
+
         val stockBtn = Button(this).apply { text = "المخزون" }
         stockBtn.setOnClickListener { startActivity(Intent(this, InventoryActivity::class.java)) }
         bar.addView(stockBtn)
@@ -257,7 +265,7 @@ class MainActivity : Activity() {
         val nativeMb = Debug.getNativeHeapAllocatedSize() / (1024 * 1024)
         val dbMb = db.dbBytes() / (1024.0 * 1024.0)
         stats.text = "فتح: $firstPageMs مللي · القاعدة: $dbOpenMs مللي · صفحة $pageRows: $pageMs مللي · " +
-            "فواتير: $count · القاعدة ${String.format("%.1f", dbMb)} ميجا · رام: $heapMb+$nativeMb ميجا"
+            "فواتير: $count · القاعدة ${String.format(java.util.Locale.US, "%.1f", dbMb)} ميجا · رام: $heapMb+$nativeMb ميجا"
     }
 
     private fun typeLabel(t: String): String = when (t) {
@@ -301,7 +309,7 @@ class MainActivity : Activity() {
                     val out = File(cacheDir, "roundtrip.json.gz")
                     val exportMs = FileOutputStream(out).use { fos -> db.exportBackup(fos) }
                     val exportMb = out.length() / (1024.0 * 1024.0)
-                    exportLine = " · تصدير: $exportMs مللي (${String.format("%.1f", exportMb)} ميجا)"
+                    exportLine = " · تصدير: $exportMs مللي (${String.format(java.util.Locale.US, "%.1f", exportMb)} ميجا)"
                 } catch (e: Throwable) {
                     exportLine = " · التصدير فشل: ${e.javaClass.simpleName}: ${e.message}"
                 }

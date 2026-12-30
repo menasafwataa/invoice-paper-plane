@@ -32,7 +32,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
 
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
-        const val SCHEMA_VERSION = 5
+        const val SCHEMA_VERSION = 8
     }
 
     /**
@@ -88,6 +88,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 -- وهل هو النسخة المحتفظ بيها من مستند مكرر، والمفتاح الموحّد للطرف.
                 party_effect REAL, effect_side TEXT, sales_effect REAL,
                 kept INTEGER DEFAULT 1, party_key TEXT, stock_applied INTEGER,
+                updated_at TEXT, created_ms INTEGER,
+                -- الباقي بعد السندات المربوطة بالفاتورة + نصيبها من السندات غير المربوطة (FIFO)،
+                -- والمدفوع المعروض = الإجمالي − الأثر. نفس invoiceBalance/paid-shown.ts.
+                remaining REAL, paid_shown REAL,
                 -- مجموع البنود وعددها محسوبين مرة واحدة وقت الاستيراد: القايمة بتعرض إجمالي
                 -- الفاتورة دايمًا، والفرق مع البنود بيتقال صريح بدل ما يتخم.
                 lines_count INTEGER, lines_sum REAL
@@ -107,14 +111,17 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         sql.exec("CREATE INDEX IF NOT EXISTS i_line_inv ON invoice_items(invoice_id)")
         sql.exec(
             """CREATE TABLE IF NOT EXISTS parties (
-                id TEXT PRIMARY KEY, kind TEXT, name TEXT, phone TEXT, opening_balance REAL
+                id TEXT PRIMARY KEY, kind TEXT, name TEXT, phone TEXT, opening_balance REAL,
+                -- الرصيد النهائي = الافتتاحي + أثر كل مستند محتفظ بيه + أثر كل سند.
+                -- بيتحسب مرة واحدة وقت الاستيراد، وكل شاشة بتقراه.
+                balance REAL
             )"""
         )
         sql.exec(
             """CREATE TABLE IF NOT EXISTS payments (
                 id TEXT PRIMARY KEY, party_type TEXT, party_id TEXT, amount REAL,
                 method TEXT, created_at TEXT, invoice_id TEXT, cairo_day TEXT,
-                direction TEXT, party_key TEXT, voucher_delta REAL
+                direction TEXT, party_key TEXT, voucher_delta REAL, number TEXT, created_ms INTEGER
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_pay_party ON payments(party_id)")
@@ -125,13 +132,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 unit TEXT, min_qty REAL,
                 -- الرصيد المعروض = المخزّن (qty) + صافي حركة المستندات اللي لسه ما اتطبقتش عليه.
                 -- نفس قاعدة stock-onhand.ts في البرنامج الحالي.
-                qty_delta REAL, qty_on_hand REAL
+                qty_delta REAL, qty_on_hand REAL, count_ms INTEGER, delta_after_count REAL
             )"""
         )
         sql.exec(
             """CREATE TABLE IF NOT EXISTS stock_movements (
                 id TEXT PRIMARY KEY, product_id TEXT, warehouse_id TEXT, qty REAL,
-                kind TEXT, created_at TEXT
+                kind TEXT, created_at TEXT, created_ms INTEGER
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_mv_prod ON stock_movements(product_id)")
@@ -245,7 +252,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val createdAt = str(row, "created_at")
         val day = cairoDay(createdAt)
         sql.exec(
-            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "number"), numberTail(str(row, "number")), str(row, "invoice_type"),
                 str(row, "party_id"), str(row, "party_name"), num(row, "total"), num(row, "paid_amount"),
@@ -254,6 +261,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 if (row.has("payment_recorded") && !row.isNull("payment_recorded")) (if (row.optBoolean("payment_recorded")) 1 else 0) else null,
                 num(row, "refund_cash"),
                 if (row.has("stock_applied") && !row.isNull("stock_applied")) (if (row.optBoolean("stock_applied")) 1 else 0) else 0,
+                str(row, "updated_at"),
+                epochMs(createdAt),
             ),
         )
     }
@@ -282,10 +291,12 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         if (id == null) return
         val at = str(row, "created_at")
         sql.exec(
-            "INSERT OR REPLACE INTO payments(id, party_type, party_id, amount, method, created_at, invoice_id, cairo_day, direction) VALUES(?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO payments(id, party_type, party_id, amount, method, created_at, invoice_id, cairo_day, direction, number, created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "party_type"), str(row, "party_id"), num(row, "amount"),
                 str(row, "method"), at, str(row, "invoice_id"), cairoDay(at), str(row, "direction"),
+                str(row, "number"),
+                epochMs(at),
             ),
         )
     }
@@ -349,8 +360,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     private fun projectMovement(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO stock_movements(id, product_id, warehouse_id, qty, kind, created_at) VALUES(?,?,?,?,?,?)",
-            listOf(id, str(row, "product_id"), str(row, "warehouse_id"), num(row, "qty"), str(row, "kind"), str(row, "created_at")),
+            "INSERT OR REPLACE INTO stock_movements(id, product_id, warehouse_id, qty, kind, created_at, created_ms) VALUES(?,?,?,?,?,?,?)",
+            listOf(id, str(row, "product_id"), str(row, "warehouse_id"), num(row, "qty"), str(row, "kind"), str(row, "created_at"), epochMs(str(row, "created_at"))),
         )
     }
 
@@ -392,6 +403,97 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
     }
 
+    /**
+     * **الباقي على الفاتورة** (نفس `invoiceBalance` + `paid-allocation.ts`):
+     *   الباقي = (الإجمالي − المدفوع) − (السندات المربوطة بيها + نصيبها من السندات غير المربوطة FIFO)
+     * والمربوط بيتخصم بإشارة الاتجاه (العميل بسند داخل، المورد بسند خارج)، والمرتجع باقيه صفر.
+     */
+    private fun computeInvoiceRemaining() {
+        data class Inv(
+            val id: String, val party: String?, val type: String, val total: Double,
+            val paid: Double, val recorded: Boolean?, val createdMs: Long, val created: String,
+        )
+
+        val invoices = sql.query(
+            "SELECT id, party_key, type, COALESCE(total,0), COALESCE(paid,0), payment_recorded, COALESCE(created_ms,0), COALESCE(created_at,'') FROM invoices",
+        ).map {
+            Inv(
+                id = it[0] as String,
+                party = it[1] as? String,
+                type = it[2] as? String ?: "",
+                total = (it[3] as? Number)?.toDouble() ?: 0.0,
+                paid = (it[4] as? Number)?.toDouble() ?: 0.0,
+                recorded = (it[5] as? Number)?.toInt()?.let { v -> v != 0 },
+                createdMs = (it[6] as? Number)?.toLong() ?: 0L,
+                created = it[7] as? String ?: "",
+            )
+        }
+
+        data class Pay(val party: String?, val invoiceId: String?, val amount: Double, val direction: String?, val partyType: String?)
+        val payments = sql.query(
+            "SELECT party_key, invoice_id, COALESCE(amount,0), direction, party_type FROM payments",
+        ).map {
+            Pay(
+                party = it[0] as? String,
+                invoiceId = (it[1] as? String)?.ifEmpty { null },
+                amount = (it[2] as? Number)?.toDouble() ?: 0.0,
+                direction = it[3] as? String,
+                partyType = it[4] as? String,
+            )
+        }
+
+        fun normal(pt: String?) = if (pt == "supplier") "out" else "in"
+
+        // ١) السندات المربوطة: بتخصم من فاتورتها بإشارة الاتجاه.
+        val linked = HashMap<String, Double>()
+        for (p in payments) {
+            val target = p.invoiceId ?: continue
+            val inv = invoices.firstOrNull { it.id == target } ?: continue
+            val side = if (inv.type == "purchase" || inv.type == "purchase_return") "supplier" else "customer"
+            val reduces = (p.direction ?: normal(p.partyType ?: side)) == normal(side)
+            linked[target] = (linked[target] ?: 0.0) + if (reduces) p.amount else -p.amount
+        }
+
+        // ٢) الحوض: السندات اللي مش مربوطة بفاتورة، لكل طرف.
+        val pool = HashMap<String, Double>()
+        for (p in payments) {
+            if (p.invoiceId != null) continue
+            val party = p.party ?: continue
+            if (p.amount == 0.0) continue
+            pool[party] = Money.round2((pool[party] ?: 0.0) + p.amount)
+        }
+
+        // ٣) التوزيع: الأقدم أولًا على فواتير نفس الطرف اللي عليها دين.
+        val fifo = HashMap<String, Double>()
+        val debts = invoices
+            .filter { it.party != null && (it.type == "credit_sale" || it.type == "purchase") }
+            .sortedWith(compareBy({ it.created }, { it.id }))
+        for (inv in debts) {
+            val party = inv.party ?: continue
+            val need = Money.round2(Math.max(0.0, inv.total - inv.paid))
+            if (need <= 0.004) continue
+            val available = pool[party] ?: 0.0
+            if (available <= 0.004) continue
+            val take = Math.min(available, need)
+            fifo[inv.id] = Money.round2((fifo[inv.id] ?: 0.0) + take)
+            pool[party] = Money.round2(available - take)
+        }
+
+        for (inv in invoices) {
+            val isReturn = inv.type == "sale_return" || inv.type == "purchase_return"
+            val paidNow = paidOnInvoice(inv.type, inv.total, inv.paid, inv.recorded)
+            val effectAmount = invoiceEffect(inv.type, inv.total, inv.paid, inv.recorded, 0.0)?.amount ?: 0.0
+            val shownPaid = if (isReturn) 0.0 else Money.round2(Math.max(inv.total - effectAmount, 0.0))
+            val remaining = if (isReturn) 0.0 else Money.round2(
+                Math.max(Money.round2(inv.total - paidNow) - Money.round2((linked[inv.id] ?: 0.0) + (fifo[inv.id] ?: 0.0)), 0.0)
+            )
+            sql.exec(
+                "UPDATE invoices SET remaining = ?, paid_shown = ? WHERE id = ?",
+                listOf(remaining, shownPaid, inv.id),
+            )
+        }
+    }
+
     private fun countRows(table: String): Int {
         val real = when (table) {
             "invoices" -> "invoices"
@@ -401,7 +503,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             "customers", "suppliers" -> "parties"
             else -> return 0
         }
-        val where = if (table == "customers" || table == "suppliers") " WHERE kind = '$table'" else ""
+        val where = when (table) {
+            "customers" -> " WHERE kind = 'customer'"
+            "suppliers" -> " WHERE kind = 'supplier'"
+            else -> ""
+        }
         return (sql.query("SELECT COUNT(*) FROM $real$where").firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
     }
 
@@ -422,8 +528,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                    AND NOT EXISTS (
                      SELECT 1 FROM invoices i2
                      WHERE i2.type = i1.type AND i2.number = i1.number
-                       AND (COALESCE(i2.created_at,'') > COALESCE(i1.created_at,'')
-                            OR (COALESCE(i2.created_at,'') = COALESCE(i1.created_at,'') AND i2.id > i1.id))
+                       AND (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') > COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '')
+                            OR (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') = COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '') AND i2.id > i1.id))
                    )
                )"""
         )
@@ -458,7 +564,41 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                  WHERE t.product_id = products.id AND COALESCE(i.stock_applied, 0) = 0
                ), 0)"""
         )
-        sql.exec("UPDATE products SET qty_on_hand = COALESCE(qty, 0) + COALESCE(qty_delta, 0)")
+        // **قاعدة العدّ المعتمد** (`applySavedStockAfterCounts` في stock-onhand.ts):
+        //   الرصيد = المخزّن (اللي فيه آخر جرد) + حركة المستندات اللي **بعد** آخر جرد فقط.
+        //   ولو الصنف ما اتجردش: المخزّن + حركة كل المستندات.
+        // الإصدار السابق كان بيضيف كل الحركات حتى اللي قبل الجرد → عدّ مزدوج (+٧٢ ألف وحدة).
+        sql.exec(
+            """UPDATE products SET count_ms = (
+                 SELECT MAX(m.created_ms) FROM stock_movements m
+                 WHERE m.product_id = products.id AND m.kind = 'count'
+               )"""
+        )
+        sql.exec(
+            """UPDATE products SET delta_after_count = COALESCE((
+                 SELECT SUM((CASE WHEN i.type IN ('purchase','sale_return') THEN 1 ELSE -1 END)
+                            * COALESCE(t.qty, 0) * COALESCE(t.unit_factor, 1))
+                 FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+                 WHERE t.product_id = products.id AND COALESCE(i.stock_applied, 0) = 0
+                   AND (products.count_ms IS NULL OR COALESCE(i.created_ms, 0) > products.count_ms)
+               ), 0)"""
+        )
+        sql.exec(
+            """UPDATE products SET qty_on_hand = COALESCE(qty, 0) + COALESCE(
+                 CASE WHEN count_ms IS NULL THEN qty_delta ELSE delta_after_count END, 0)"""
+        )
+
+        computeInvoiceRemaining()
+
+        // **رصيد كل طرف** (نفس `partyBalancesExactSql` في local-db.ts): افتتاحي + أثر المستندات
+        // المحتفظ بيها + أثر السندات. مصدر واحد، ومفيش شاشة بتحسب رصيد بنفسها.
+        sql.exec(
+            """UPDATE parties SET balance = COALESCE(opening_balance, 0)
+                 + COALESCE((SELECT SUM(i.party_effect) FROM invoices i
+                             WHERE i.party_key = parties.id AND COALESCE(i.kept, 1) = 1), 0)
+                 + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
+                             WHERE y.party_key = parties.id), 0)"""
+        )
 
         for (r in sql.query("SELECT id, party_type, direction, amount FROM payments")) {
             val id = r[0] as? String ?: continue
@@ -507,13 +647,18 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val partyBalance: Double?,
         val partyBalanceNote: String?,
         val kept: Boolean,
+        val linesCount: Int,
+        val linesSum: Double,
+        val previousBalance: Double,
+        val balanceAfter: Double,
     )
 
     fun invoiceDetail(id: String): InvoiceDetail? {
         val head = sql.query(
             """SELECT id, number, type, party_id, party_name, created_at, subtotal, discount,
                       extra_charges, total, paid, payment_recorded, refund_cash, party_effect,
-                      effect_side, sales_effect, notes, kept
+                      effect_side, sales_effect, notes, kept, lines_count, lines_sum,
+                      COALESCE(remaining,0), COALESCE(paid_shown,0), COALESCE(created_ms,0)
                FROM invoices WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
@@ -538,8 +683,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
 
         val eff = invoiceEffect(type, total, paidStored, recorded, (head[12] as? Number)?.toDouble() ?: 0.0)
-        val paidShown = paidOnInvoice(type, total, paidStored, recorded)
+        val paidShown = (head[21] as? Number)?.toDouble() ?: paidOnInvoice(type, total, paidStored, recorded)
+        val remainingStored = (head[20] as? Number)?.toDouble() ?: eff?.amount ?: 0.0
 
+        // الحساب السابق: كل اللي قبل الفاتورة دي بالتاريخ، من نفس طبقة الأرقام.
+        var previous = 0.0
         var partyBalance: Double? = null
         var note: String? = null
         if (partyId == null) {
@@ -554,6 +702,17 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                    FROM parties p WHERE p.id = ? LIMIT 1""",
                 listOf(partyId),
             ).firstOrNull()
+            val ms = (head[22] as? Number)?.toLong() ?: 0L
+            val prevRow = sql.query(
+                """SELECT COALESCE(p.opening_balance,0)
+                     + COALESCE((SELECT SUM(i.party_effect) FROM invoices i
+                                 WHERE i.party_key = p.id AND COALESCE(i.kept,1) = 1 AND COALESCE(i.created_ms,0) < ?), 0)
+                     + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
+                                 WHERE y.party_key = p.id AND COALESCE(y.created_ms,0) < ?), 0)
+                   FROM parties p WHERE p.id = ? LIMIT 1""",
+                listOf(ms, ms, partyId),
+            ).firstOrNull()
+            previous = Money.round2((prevRow?.get(0) as? Number)?.toDouble() ?: 0.0)
             if (row == null) note = "العميل مش موجود في قايمة العملاء، فالرصيد مش مقدر يتحسب"
             else partyBalance = Money.round2((row[0] as? Number)?.toDouble() ?: 0.0)
         }
@@ -571,7 +730,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             total = total,
             paidStored = paidStored,
             paidShown = Money.round2(paidShown),
-            remaining = eff?.amount,
+            remaining = Money.round2(remainingStored),
             effectSide = eff?.side,
             effect = eff?.amount,
             salesEffect = (head[15] as? Number)?.toDouble() ?: salesEffect(type, total),
@@ -581,8 +740,229 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             partyBalance = partyBalance,
             partyBalanceNote = note,
             kept = ((head[17] as? Number)?.toInt() ?: 1) != 0,
+            linesCount = (head[18] as? Number)?.toInt() ?: lines.size,
+            linesSum = (head[19] as? Number)?.toDouble() ?: Money.round2(lines.sumOf { it.total }),
+            previousBalance = previous,
+            balanceAfter = Money.round2(previous + (eff?.amount ?: 0.0)),
         )
     }
+
+    // ---------------------------------------------------------------- الأطراف والحسابات
+
+    data class PartyRow(
+        val id: String,
+        val name: String,
+        val phone: String?,
+        val kind: String,
+        val balance: Double,
+    )
+
+    fun countParties(kind: String): Int =
+        (sql.query("SELECT COUNT(*) FROM parties WHERE kind = ?", listOf(kind))
+            .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+
+    /** قايمة العملاء أو الموردين بالرصيد، الأكبر مديونية فوق. */
+    fun partiesPage(offset: Int, limit: Int, kind: String, query: String? = null): List<PartyRow> {
+        val q = query?.trim().orEmpty()
+        val rows = if (q.isEmpty()) {
+            sql.query(
+                "SELECT id, name, phone, kind, balance FROM parties WHERE kind = ? " +
+                    "ORDER BY ABS(COALESCE(balance,0)) DESC, name LIMIT ? OFFSET ?",
+                listOf(kind, limit, offset),
+            )
+        } else {
+            sql.query(
+                "SELECT id, name, phone, kind, balance FROM parties WHERE kind = ? AND (name LIKE ? OR phone LIKE ?) " +
+                    "ORDER BY ABS(COALESCE(balance,0)) DESC, name LIMIT ? OFFSET ?",
+                listOf(kind, "%$q%", "%$q%", limit, offset),
+            )
+        }
+        return rows.map {
+            PartyRow(
+                id = it[0] as String,
+                name = it[1] as? String ?: "",
+                phone = it[2] as? String,
+                kind = it[3] as? String ?: "customer",
+                balance = Money.round2((it[4] as? Number)?.toDouble() ?: 0.0),
+            )
+        }
+    }
+
+    data class StatementRow(
+        val date: String,
+        val label: String,
+        val number: String,
+        val amount: Double,
+        val effect: Double,
+        val running: Double,
+        val isVoucher: Boolean,
+        val invoiceId: String?,
+    )
+
+    data class Statement(
+        val id: String,
+        val name: String,
+        val phone: String?,
+        val kind: String,
+        val opening: Double,
+        val rows: List<StatementRow>,
+        val closing: Double,
+        val invoiceCount: Int,
+        val voucherCount: Int,
+    )
+
+    /**
+     * كشف الحساب: الافتتاحي، وبعده كل مستند وسند بالترتيب الزمني، والرصيد بعد كل حركة.
+     * الأرقام كلها من الأعمدة المحسوبة — مفيش جمع بنود هنا.
+     */
+    fun partyStatement(id: String): Statement? {
+        val head = sql.query(
+            "SELECT id, name, phone, kind, COALESCE(opening_balance,0), COALESCE(balance,0) FROM parties WHERE id = ? LIMIT 1",
+            listOf(id),
+        ).firstOrNull() ?: return null
+
+        val raw = ArrayList<Triple<String, String, StatementRow>>() // (date, tiebreak, row)
+        val invoices = sql.query(
+            """SELECT created_at, type, number, total, COALESCE(party_effect,0), id
+               FROM invoices WHERE party_key = ? AND COALESCE(kept,1) = 1""",
+            listOf(id),
+        )
+        for (r in invoices) {
+            val date = (r[0] as? String ?: "").take(10)
+            val type = r[1] as? String ?: ""
+            val number = r[2] as? String ?: ""
+            raw.add(
+                Triple(date, "1", StatementRow(
+                    date = date,
+                    label = docLabel(type),
+                    number = number,
+                    amount = (r[3] as? Number)?.toDouble() ?: 0.0,
+                    effect = (r[4] as? Number)?.toDouble() ?: 0.0,
+                    running = 0.0,
+                    isVoucher = false,
+                    invoiceId = r[5] as? String,
+                ))
+            )
+        }
+        val vouchers = sql.query(
+            """SELECT created_at, number, amount, COALESCE(voucher_delta,0)
+               FROM payments WHERE party_key = ?""",
+            listOf(id),
+        )
+        for (r in vouchers) {
+            val date = (r[0] as? String ?: "").take(10)
+            raw.add(
+                Triple(date, "2", StatementRow(
+                    date = date,
+                    label = "سند",
+                    number = r[1] as? String ?: "",
+                    amount = (r[2] as? Number)?.toDouble() ?: 0.0,
+                    effect = (r[3] as? Number)?.toDouble() ?: 0.0,
+                    running = 0.0,
+                    isVoucher = true,
+                    invoiceId = null,
+                ))
+            )
+        }
+        raw.sortWith(compareBy({ it.first }, { it.second }))
+        var running = (head[4] as? Number)?.toDouble() ?: 0.0
+        val rows = raw.map { (_, _, row) ->
+            running = Money.round2(running + row.effect)
+            row.copy(running = running)
+        }
+        return Statement(
+            id = head[0] as String,
+            name = head[1] as? String ?: "",
+            phone = head[2] as? String,
+            kind = head[3] as? String ?: "customer",
+            opening = Money.round2((head[4] as? Number)?.toDouble() ?: 0.0),
+            rows = rows,
+            closing = Money.round2((head[5] as? Number)?.toDouble() ?: 0.0),
+            invoiceCount = invoices.size,
+            voucherCount = vouchers.size,
+        )
+    }
+
+    /** أعلى وأقل رصيد — للملخص فوق قايمة العملاء. */
+    fun partyTotals(kind: String): Pair<Double, Int> {
+        val r = sql.query(
+            "SELECT COALESCE(SUM(balance),0), COUNT(*) FROM parties WHERE kind = ?",
+            listOf(kind),
+        ).firstOrNull()
+        return ((r?.get(0) as? Number)?.toDouble() ?: 0.0) to ((r?.get(1) as? Number)?.toInt() ?: 0)
+    }
+
+    // ---------------------------------------------------------------- التقارير
+
+    data class Totals(
+        val from: String,
+        val to: String,
+        val sales: Double,
+        val returns: Double,
+        val net: Double,
+        val purchases: Double,
+        val purchaseReturns: Double,
+        val invoices: Int,
+    )
+
+    /**
+     * مجاميع فترة (يوم القاهرة). البيع موجب دايمًا والمرتجع سطر لوحده، والصافي = البيع − المرتجعات
+     * (قاعدة مينا: «الصافي بعد المرجعات»). المستند المكرر (`kept = 0`) مش بيتحسب.
+     */
+    fun totals(fromDay: String, toDay: String): Totals {
+        val r = sql.query(
+            """SELECT
+                 COALESCE(SUM(CASE WHEN type IN ('cash_sale','credit_sale') THEN total ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN type = 'sale_return' THEN total ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN type = 'purchase' THEN total ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN type = 'purchase_return' THEN total ELSE 0 END), 0),
+                 COUNT(*)
+               FROM invoices
+               WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?""",
+            listOf(fromDay, toDay),
+        ).firstOrNull()
+        val sales = (r?.get(0) as? Number)?.toDouble() ?: 0.0
+        val returns = (r?.get(1) as? Number)?.toDouble() ?: 0.0
+        return Totals(
+            from = fromDay, to = toDay,
+            sales = Money.round2(sales),
+            returns = Money.round2(returns),
+            net = Money.round2(sales - returns),
+            purchases = Money.round2((r?.get(2) as? Number)?.toDouble() ?: 0.0),
+            purchaseReturns = Money.round2((r?.get(3) as? Number)?.toDouble() ?: 0.0),
+            invoices = (r?.get(4) as? Number)?.toInt() ?: 0,
+        )
+    }
+
+    data class DayRow(val day: String, val sales: Double, val returns: Double, val net: Double, val invoices: Int)
+
+    /** مجاميع يوم بيوم لآخر فترة — للقايمة تحت الملخص. */
+    fun dailyTotals(fromDay: String, toDay: String, limit: Int = 31): List<DayRow> =
+        sql.query(
+            """SELECT cairo_day,
+                 COALESCE(SUM(CASE WHEN type IN ('cash_sale','credit_sale') THEN total ELSE 0 END), 0),
+                 COALESCE(SUM(CASE WHEN type = 'sale_return' THEN total ELSE 0 END), 0),
+                 COUNT(*)
+               FROM invoices
+               WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
+               GROUP BY cairo_day ORDER BY cairo_day DESC LIMIT ?""",
+            listOf(fromDay, toDay, limit),
+        ).map {
+            val sales = (it[1] as? Number)?.toDouble() ?: 0.0
+            val returns = (it[2] as? Number)?.toDouble() ?: 0.0
+            DayRow(
+                day = it[0] as? String ?: "",
+                sales = Money.round2(sales),
+                returns = Money.round2(returns),
+                net = Money.round2(sales - returns),
+                invoices = (it[3] as? Number)?.toInt() ?: 0,
+            )
+        }
+
+    /** آخر يوم فيه حركة في القاعدة — عشان التقارير ما تفتحش على فترة فاضية. */
+    fun lastActivityDay(): String? =
+        sql.query("SELECT MAX(cairo_day) FROM invoices WHERE COALESCE(kept,1) = 1")
+            .firstOrNull()?.get(0) as? String
 
     // ---------------------------------------------------------------- المخزون
 
@@ -650,6 +1030,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val unit: String?,
         val stored: Double,
         val delta: Double,
+        val deltaUsed: Double,
+        val countAt: Long?,
         val onHand: Double,
         val minQty: Double,
         val movements: List<ItemMovement>,
@@ -658,14 +1040,17 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
     fun itemDetail(id: String): ItemDetail? {
         val head = sql.query(
-            "SELECT id, name, unit, qty, qty_delta, qty_on_hand, min_qty FROM products WHERE id = ? LIMIT 1",
+            "SELECT id, name, unit, qty, qty_delta, qty_on_hand, min_qty, count_ms, delta_after_count FROM products WHERE id = ? LIMIT 1",
             listOf(id),
         ).firstOrNull() ?: return null
+        val countMs = (head[7] as? Number)?.toLong()
+        val deltaUsed = if (countMs != null) (head[8] as? Number)?.toDouble() ?: 0.0 else (head[4] as? Number)?.toDouble() ?: 0.0
 
         val movements = sql.query(
-            """SELECT i.type, i.number, i.created_at, t.qty, COALESCE(t.unit_factor, 1), COALESCE(i.stock_applied, 0)
+            """SELECT i.type, i.number, i.created_at, t.qty, COALESCE(t.unit_factor, 1),
+                      COALESCE(i.stock_applied, 0), COALESCE(i.created_ms, 0)
                FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
-               WHERE t.product_id = ? ORDER BY i.created_at DESC LIMIT 200""",
+               WHERE t.product_id = ? ORDER BY i.created_at DESC LIMIT 400""",
             listOf(id),
         ).map {
             val type = it[0] as? String ?: ""
@@ -679,7 +1064,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 date = (it[2] as? String ?: "").take(10),
                 effect = Money.round2(sign * qty * factor),
                 counted = false,
-                alreadyApplied = ((it[5] as? Number)?.toInt() ?: 0) != 0,
+                // المستند ده بيدخل في الرصيد المعروض؟ لازم يكون مش متطبّق، وبعد آخر جرد.
+                alreadyApplied = ((it[5] as? Number)?.toInt() ?: 0) != 0 ||
+                    (countMs != null && ((it[6] as? Number)?.toLong() ?: 0L) <= countMs),
             )
         }
 
@@ -703,6 +1090,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             unit = head[2] as? String,
             stored = (head[3] as? Number)?.toDouble() ?: 0.0,
             delta = (head[4] as? Number)?.toDouble() ?: 0.0,
+            deltaUsed = deltaUsed,
+            countAt = countMs,
             onHand = Money.round2((head[5] as? Number)?.toDouble() ?: 0.0),
             minQty = (head[6] as? Number)?.toDouble() ?: 0.0,
             movements = movements,
@@ -809,6 +1198,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
     fun dbBytes(): Long = dbBytesProvider()
 
+    /** قراءة خام للتفريغ والفحص الخارجي (مش للشاشات). */
+    fun dumpQuery(query: String, args: List<Any?> = emptyList()): List<List<Any?>> = sql.query(query, args)
+
     private fun tableOrder(): List<String> {
         val raw = meta("table_order") ?: return emptyList()
         return try {
@@ -866,6 +1258,31 @@ fun cairoDay(value: String?): String {
         instant.atZone(BackupStore.CAIRO).toLocalDate().toString()
     } catch (e: Exception) {
         ""
+    }
+}
+
+/** مللي ثانية من نص ISO (بيتعامل مع +00:00 وZ)، أو null لو مش تاريخ. */
+fun epochMs(value: String?): Long? {
+    if (value.isNullOrBlank()) return null
+    val s = value.trim()
+    return try {
+        when {
+            Regex("^\\d{9,14}$").matches(s) -> s.toLong()
+            else -> {
+                val iso = s.replace(' ', 'T')
+                try {
+                    Instant.parse(iso).toEpochMilli()
+                } catch (e: Exception) {
+                    try {
+                        OffsetDateTime.parse(iso).toInstant().toEpochMilli()
+                    } catch (e2: Exception) {
+                        LocalDateTime.parse(iso).atZone(BackupStore.CAIRO).toInstant().toEpochMilli()
+                    }
+                }
+            }
+        }
+    } catch (e: Exception) {
+        null
     }
 }
 

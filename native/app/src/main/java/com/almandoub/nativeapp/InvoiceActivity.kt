@@ -61,7 +61,12 @@ class InvoiceActivity : Activity() {
         col.addView(title("الأرقام"))
         col.addView(row("الإجمالي", money(detail.total)))
         col.addView(row("المدفوع", money(detail.paidShown)))
-        col.addView(row("الباقي على الفاتورة", detail.remaining?.let { money(it) } ?: "مش مقدر يتحسب"))
+        val remaining = detail.remaining
+        col.addView(
+            if (remaining == null) row("الباقي على الفاتورة", "مش مقدر يتحسب")
+            else if (remaining < 0) row("زيادة مدفوعة (رصيد للطرف)", money(-remaining) + " — تفضل في حسابه")
+            else row("الباقي على الفاتورة", money(remaining))
+        )
         if (detail.discount != 0.0) col.addView(row("الخصم", money(detail.discount)))
         if (detail.extraCharges != 0.0) col.addView(row("إضافات", money(detail.extraCharges)))
         col.addView(
@@ -72,6 +77,8 @@ class InvoiceActivity : Activity() {
         )
 
         col.addView(title("الحساب"))
+        col.addView(row("الحساب السابق", money(detail.previousBalance)))
+        col.addView(row("الرصيد بعد الفاتورة", money(detail.balanceAfter)))
         val balance = detail.partyBalance
         if (balance != null) {
             col.addView(row("رصيد الحساب الحالي", money(balance)))
@@ -90,8 +97,15 @@ class InvoiceActivity : Activity() {
             col.addView(line("${l.productName} · ${num(l.qty)} × ${money(l.price)} = ${money(l.total)}"))
         }
         col.addView(row("مجموع البنود", money(detail.linesTotal)))
-        if (detail.lines.isNotEmpty() && Math.abs(detail.linesTotal - detail.subtotal) > 0.01) {
-            col.addView(warn("مجموع البنود ${money(detail.linesTotal)} ومجموع الفاتورة ${money(detail.subtotal)} — فرق في الملف نفسه"))
+        // المقارنة مع **إجمالي الفاتورة** نفسه (مش مع المجموع قبل الخصم)، لأن الخصم والإضافات
+        // بيخلوا الإجمالي رقم تالت.
+        if (detail.lines.isNotEmpty() && Math.abs(detail.linesTotal - detail.total) > 0.01) {
+            col.addView(
+                warn(
+                    "مجموع البنود ${money(detail.linesTotal)} · إجمالي الفاتورة ${money(detail.total)}" +
+                        " — فرق ${money(detail.total - detail.linesTotal)} موجود في الملف، والإجمالي هو المعتمد"
+                )
+            )
         }
         val notes = detail.notes
         if (!notes.isNullOrBlank()) {
@@ -113,9 +127,9 @@ class InvoiceActivity : Activity() {
     }
 
     private fun num(v: Double): String =
-        if (v == Math.floor(v)) v.toLong().toString() else String.format("%.2f", v)
+        if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
 
-    private fun money(v: Double): String = String.format("%,.2f", v)
+    private fun money(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
 
     private fun title(t: String): TextView = TextView(this).apply {
         text = t
