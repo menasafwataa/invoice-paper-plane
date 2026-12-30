@@ -9,7 +9,8 @@ import { t } from "@/lib/i18n";
  *
  * It has to describe what this app really stores, not a generic policy: the account and its
  * company, the business data typed into it, receipt photos and the shop logo, the copy kept on
- * the phone so the app works with no connection, and the ads planned for the Android build.
+ * the phone so the app works with no connection, the ads planned for the Android build, and the
+ * copy the user may keep in their own Google Drive.
  */
 export const Route = createFileRoute("/privacy")({
   head: () => ({
@@ -74,10 +75,22 @@ const SECTIONS: Block[] = [
     ],
   },
   {
+    /**
+     * **النسخة الاحتياطية على درايف** (٣٠ ديسمبر ٢٠٢٦). الصفحة كانت بتتكلم عن الإعلانات بس، وماكانش
+     * فيها ولا كلمة عن إن التطبيق بيرفع نسخة على Drive المستخدم — ومع صلاحية `drive.file` جوجل
+     * بتطلب إن سياسة الخصوصية تشرح استخدام بيانات مستخدم جوجل. النص بيقول الحقيقة بالحرف: الملف
+     * بيروح Drive بتاعه هو، والصلاحية ملفات البرنامج بس.
+     */
+    h: "النسخة الاحتياطية على Google Drive",
+    items: [
+      "لو ربطت حساب جوجل من شاشة النسخة الاحتياطية، البرنامج بيكتب ملف النسخة (عملاؤك، أصنافك، فواتيرك، سنداتك) في فولدر اسمه «Almandoub» جوّه Drive بتاعك، عشان تقدر ترجّعه لو التليفون ضاع. البرنامج بيستخدم صلاحية drive.file — يعني بيشوف ويعدّل الملفات اللي هو نفسه عملها بس، ومش بيقدر يفتح أي ملف تاني في حسابك، ومش بيبعت حاجة لسيرفر بتاعنا. تقدر تفصل الحساب في أي وقت من نفس الشاشة، والنسخة ساعتها بتفضل على تليفونك.",
+    ],
+  },
+  {
     h: "الإعلانات",
     items: [
       "نسخة التطبيق اللي بتتحمّل من متجر Amazon Appstore مفيهاش أي إعلانات. النسخة اللي بتتحمّل مباشرة من صفحة الإصدارات على GitHub بتعرض إعلانات Google AdMob. قد تجمع Google معرّف الإعلانات في جهازك وبيانات استخدام لعرض إعلانات مناسبة. يمكنك التحكم في ذلك من إعدادات جهازك (إعدادات الإعلانات). سياسة خصوصية Google: policies.google.com/privacy",
-      "لا تظهر الإعلانات أثناء إنشاء الفاتورة أو طباعتها، ولا نرسل إلى Google أي بيانات عن عملائك أو فواتيرك.",
+      "لا تظهر الإعلانات أثناء إنشاء الفاتورة أو طباعتها، ومش بنبعت بيانات عملائك لأي سيرفر بتاعنا. النسخة الاحتياطية بتتكتب في Drive بتاعك انت بس، لو ربطته.",
     ],
   },
   {
