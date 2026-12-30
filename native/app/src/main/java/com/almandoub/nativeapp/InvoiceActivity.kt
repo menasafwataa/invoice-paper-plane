@@ -16,7 +16,7 @@ class InvoiceActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val id = intent.getStringExtra("id")
-        val db = BackupDb.get(this)
+        val db = AndroidDb.get(this)
 
         val scroll = ScrollView(this)
         val col = LinearLayout(this).apply {

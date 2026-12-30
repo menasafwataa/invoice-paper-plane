@@ -26,7 +26,7 @@ import java.io.FileOutputStream
  */
 class MainActivity : Activity() {
 
-    private lateinit var db: BackupDb
+    private lateinit var db: BackupStore
     private lateinit var list: ListView
     private lateinit var stats: TextView
     private lateinit var search: EditText
@@ -114,7 +114,7 @@ class MainActivity : Activity() {
 
         Thread {
             val openStart = SystemClock.uptimeMillis()
-            db = BackupDb.get(this)
+            db = AndroidDb.get(this)
             db.readableDatabase
             dbOpenMs = SystemClock.uptimeMillis() - openStart
             count = db.countInvoices()
@@ -158,7 +158,7 @@ class MainActivity : Activity() {
             val page = try {
                 db.pageInvoices(offset, pageSize, q)
             } catch (e: Exception) {
-                emptyList<BackupDb.InvoiceRow>()
+                emptyList<BackupStore.InvoiceRow>()
             }
             val ms = SystemClock.uptimeMillis() - start
             runOnUiThread {

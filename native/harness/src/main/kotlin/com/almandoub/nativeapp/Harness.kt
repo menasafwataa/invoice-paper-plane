@@ -1,0 +1,183 @@
+package com.almandoub.nativeapp
+
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.sql.DriverManager
+import java.util.zip.GZIPOutputStream
+
+/**
+ * قياس طبقة البيانات اللي في الـAPK — نفس `BackupStore` بالحرف، على الـJVM بقاعدة SQLite على القرص.
+ * بيقيس على ملف مينا الحقيقي، وبعدين على ١٠٠٬٠٠٠ فاتورة مولّدة بنفس الشكل.
+ */
+private fun mb(bytes: Long): Double = Math.round(bytes / 1024.0 / 1024.0 * 10) / 10.0
+
+private fun openStore(path: String): BackupStore {
+    File(path).delete()
+    val conn = DriverManager.getConnection("jdbc:sqlite:$path")
+    conn.createStatement().use { st ->
+        st.execute("PRAGMA journal_mode=WAL")
+        st.execute("PRAGMA synchronous=NORMAL")
+    }
+    val sql = JdbcSql(conn)
+    val store = BackupStore(sql) { File(path).length() }
+    store.createSchema()
+    return store
+}
+
+private fun measure(label: String, store: BackupStore, importMs: Long, out: StringBuilder) {
+    val rt = Runtime.getRuntime()
+    fun heap(): Double = mb(rt.totalMemory() - rt.freeMemory())
+
+    var t = System.nanoTime()
+    val page1 = store.pageInvoices(0, 50)
+    val firstPageMs = (System.nanoTime() - t) / 1_000_000
+
+    t = System.nanoTime()
+    for (p in 1..20) store.pageInvoices(p * 50, 50)
+    val pagesMs = (System.nanoTime() - t) / 1_000_000
+
+    val someInvoice = page1.firstOrNull()
+    val numberQuery = someInvoice?.number?.take(4) ?: "1"
+    t = System.nanoTime()
+    val byNumber = store.pageInvoices(0, 50, numberQuery)
+    val searchNumberMs = (System.nanoTime() - t) / 1_000_000
+
+    t = System.nanoTime()
+    val byParty = store.pageInvoices(0, 50, someInvoice?.partyName ?: "ا")
+    val searchPartyMs = (System.nanoTime() - t) / 1_000_000
+
+    t = System.nanoTime()
+    val json = someInvoice?.let { store.invoiceJson(it.id) }
+    val openMs = (System.nanoTime() - t) / 1_000_000
+
+    t = System.nanoTime()
+    val lines = someInvoice?.let { store.invoiceLines(it.id) } ?: emptyList()
+    val linesMs = (System.nanoTime() - t) / 1_000_000
+
+    t = System.nanoTime()
+    val count = store.countInvoices()
+    val countMs = (System.nanoTime() - t) / 1_000_000
+
+    out.appendLine(
+        "### $label\n" +
+            "- فواتير: $count · استيراد: $importMs مللي\n" +
+            "- أول صفحة ٥٠: $firstPageMs مللي · ٢٠ صفحة ورا بعض: $pagesMs مللي\n" +
+            "- بحث برقم ($numberQuery): $searchNumberMs مللي → ${byNumber.size} صف\n" +
+            "- بحث باسم عميل: $searchPartyMs مللي → ${byParty.size} صف\n" +
+            "- فتح فاتورة (رأس): $openMs مللي · بنودها (${lines.size}): $linesMs مللي\n" +
+            "- عدّ الفواتير: $countMs مللي · حجم القاعدة: ${mb(store.dbBytes())} ميجا · رام JVM: ${heap()} ميجا\n" +
+            "- رأس مقروء: ${json != null}"
+    )
+}
+
+/** يولّد نسخة احتياطية بنفس شكل ملف مينا (نفس الجداول ونفس الحقول) بحجم ١٠٠٬٠٠٠ فاتورة. */
+private fun generate(path: String, invoices: Int, itemsPerInvoice: Int) {
+    val sb = StringBuilder(1 shl 20)
+    fun flush(out: java.io.Writer, force: Boolean = false) {
+        if (sb.length > (1 shl 20) || force) { out.write(sb.toString()); sb.setLength(0) }
+    }
+    GZIPOutputStream(FileOutputStream(path), 1 shl 16).bufferedWriter(Charsets.UTF_8).use { w ->
+        w.write("{")
+        // منتجات
+        w.write("\"products\":[")
+        for (i in 0 until 400) {
+            if (i > 0) sb.append(',')
+            sb.append("{\"name\":\"صنف $i\",\"code\":\"P$i\",\"sale_price\":${10 + i % 90},\"cost_price\":${5 + i % 50},\"min_qty\":0,\"id\":\"p-$i\",\"created_at\":\"2024-01-01T10:00:00.000Z\",\"qty\":${i % 20}}")
+        }
+        w.write(sb.toString()); sb.setLength(0)
+        w.write("],")
+        // عملاء
+        w.write("\"customers\":[")
+        for (i in 0 until 500) {
+            if (i > 0) sb.append(',')
+            sb.append("{\"id\":\"c-$i\",\"name\":\"عميل رقم $i\",\"phone\":\"0100000$i\",\"code\":\"C$i\",\"opening_balance\":${i % 7 * 100},\"created_at\":\"2024-01-01T10:00:00.000Z\"}")
+        }
+        w.write(sb.toString()); sb.setLength(0)
+        w.write("],")
+        w.write("\"suppliers\":[")
+        for (i in 0 until 10) {
+            if (i > 0) sb.append(',')
+            sb.append("{\"id\":\"s-$i\",\"name\":\"مورد $i\",\"opening_balance\":0,\"created_at\":\"2024-01-01T10:00:00.000Z\"}")
+        }
+        w.write(sb.toString()); sb.setLength(0)
+        w.write("],")
+        // فواتير
+        w.write("\"invoices\":[")
+        val base = 1_700_000_000_000L
+        for (i in 0 until invoices) {
+            if (i > 0) sb.append(',')
+            val at = java.time.Instant.ofEpochMilli(base + i * 60_000L).toString()
+            val type = if (i % 9 == 0) "purchase" else "credit_sale"
+            val party = if (type == "purchase") "s-${i % 10}" else "c-${i % 500}"
+            val name = if (type == "purchase") "مورد ${i % 10}" else "عميل رقم ${i % 500}"
+            sb.append("{\"invoice_type\":\"$type\",\"party_id\":\"$party\",\"party_name\":\"$name\",\"subtotal\":${700 + i % 300},\"discount\":0,\"total\":${700 + i % 300},\"paid_amount\":${i % 3 * 100},\"notes\":null,\"created_at\":\"$at\",\"number\":\"${1000 + i}\",\"id\":\"inv-$i\"}")
+            flush(w)
+        }
+        w.write(sb.toString()); sb.setLength(0)
+        w.write("],")
+        // بنود
+        w.write("\"invoice_items\":[")
+        var lineId = 0
+        for (i in 0 until invoices) {
+            for (k in 0 until itemsPerInvoice) {
+                if (lineId > 0) sb.append(',')
+                sb.append("{\"product_id\":\"p-${(i + k) % 400}\",\"product_name\":\"صنف ${(i + k) % 400}\",\"unit\":\"علبة\",\"qty\":${1 + k % 4},\"price\":${10 + k},\"total\":${(1 + k % 4) * (10 + k)},\"unit_cost\":${5 + k},\"invoice_id\":\"inv-$i\",\"id\":\"line-$lineId\",\"created_at\":\"2024-01-01T10:00:00.000Z\"}")
+                lineId++
+                flush(w)
+            }
+        }
+        w.write(sb.toString()); sb.setLength(0)
+        w.write("],")
+        // سندات
+        w.write("\"payments\":[")
+        val payCount = invoices / 3
+        for (i in 0 until payCount) {
+            if (i > 0) sb.append(',')
+            val at = java.time.Instant.ofEpochMilli(base + i * 120_000L).toString()
+            sb.append("{\"party_type\":\"customer\",\"party_id\":\"c-${i % 500}\",\"party_name\":\"عميل رقم ${i % 500}\",\"amount\":${100 + i % 400},\"method\":\"نقدي\",\"created_at\":\"$at\",\"number\":\"${5000 + i}\",\"id\":\"pay-$i\"}")
+            flush(w)
+        }
+        w.write(sb.toString()); sb.setLength(0)
+        w.write("],")
+        w.write("\"branches\":[{\"id\":\"b-1\",\"name\":\"الفرع الرئيسي\",\"is_default\":true}],")
+        w.write("\"_meta\":{\"version\":4,\"complete\":true,\"generated\":\"harness\"},")
+        w.write("\"_pending\":{\"at\":null,\"invoices\":[],\"writes\":[]}")
+        w.write("}")
+    }
+}
+
+fun main(args: Array<String>) {
+    val realFile = args.getOrNull(0) ?: "/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz"
+    val outDir = File(args.getOrNull(1) ?: "/tmp/measure").apply { mkdirs() }
+    val out = StringBuilder()
+    val mode = args.getOrNull(2) ?: "all"
+
+    // ١. ملف مينا الحقيقي
+    if (mode == "all" || mode == "real") run {
+        val store = openStore(File(outDir, "real.db").path)
+        var importMs = 0L
+        var stats: BackupStore.ImportStats? = null
+        FileInputStream(realFile).use { input ->
+            stats = store.importBackup(input)
+            importMs = stats!!.ms
+        }
+        measure("ملف مينا الحقيقي (٢٨/١٢)", store, importMs, out)
+        val t = System.nanoTime()
+        FileOutputStream(File(outDir, "real-export.json.gz")).use { fos -> store.exportBackup(fos) }
+        out.appendLine("- تصدير: ${(System.nanoTime() - t) / 1_000_000} مللي · حجم الملف: ${mb(File(outDir, "real-export.json.gz").length())} ميجا")
+    }
+
+    // ٢. ١٠٠٬٠٠٠ فاتورة مولّدة بنفس الشكل
+    if (mode == "all" || mode == "gen") run {
+        val gen = File(outDir, "gen-100k.json.gz")
+        if (mode != "gen" && (!gen.exists() || gen.length() < 1_000_000)) generate(gen.path, 100_000, 5)
+        out.appendLine("- ملف ١٠٠ ألف: ${mb(gen.length())} ميجا مضغوط")
+        val store = openStore(File(outDir, "gen.db").path)
+        val stats = FileInputStream(gen).use { store.importBackup(it) }
+        measure("١٠٠٬٠٠٠ فاتورة (مولّدة بنفس الشكل)", store, stats.ms, out)
+    }
+
+    File(outDir, "report-$mode.txt").writeText(out.toString())
+    println(out)
+}
