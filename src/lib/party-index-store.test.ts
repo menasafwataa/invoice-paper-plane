@@ -36,7 +36,14 @@ const TOTAL = 10_805;
 
 function seed() {
   store.clear();
+  /**
+   * **رؤوس الفواتير كمان** (٣٠ ديسمبر ٢٠٢٦): من ٢٧ ديسمبر الفهرس بيتبني من قايمة الرؤوس
+   * (`readOfflineEntry("invoices")`) مش من المستندات — كل مستند لوحده (١٠٬٨٣٠ مستند + ٣٢٬٥٠٠ سطر
+   * كانوا بيرفعوا الـheap من ١٠٠ لـ٣١٠ ميجا). التست كان بيبذر المستندات بس، فالفهرس بيتبني فاضي.
+   */
+  const headers: Array<Record<string, unknown>> = [];
   for (let i = 0; i < TOTAL; i += 1) {
+    headers.push({ id: `inv-${i}`, party_id: i < 50 ? PARTY : `p-${i % 40}`, created_at: "2026-12-01T10:00:00.000Z" });
     store.set(`${UID}|invoice:inv-${i}`, {
       id: `inv-${i}`,
       party_id: i < 50 ? PARTY : `p-${i % 40}`,
@@ -46,6 +53,7 @@ function seed() {
       created_at: "2026-12-01T10:00:00.000Z",
     });
   }
+  store.set(`${UID}|invoices`, headers);
 }
 
 /** نفس اللي الشاشة بتعمله: قراية فواتير الطرف من الفهرس وعدّ المستندات المقروءة. */
