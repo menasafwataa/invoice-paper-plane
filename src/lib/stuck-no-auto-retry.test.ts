@@ -9,6 +9,12 @@ import type { NewInvoice } from "./data";
  * إعادة محاولة مستند مرفوض كل عشر دقايق = شغل ثقيل في أي شاشة، حتى الإعدادات، وبلا فايدة:
  * السيرفر رافضه مش هيقبله لوحده.
  */
+/**
+ * **سطر واحد على الأقل** (٣٠ ديسمبر ٢٠٢٦): `enqueueInvoice` بترفض الفاتورة اللي إجماليها > ٠ وبلا
+ * بنود (`assertInvoiceHasItems`) قبل ما تدخل الطابور — والحارس هنا عن الرفض وإعادة المحاولة، مش عن
+ * البنود. الفواتير بقت ببند واحد عشان الاختبار يقيس اللي هو مكتوب له.
+ */
+const lineFor = (total: number) => [{ product_id: "p1", qty: 1, price: total, total } as never];
 const inv = (total: number): NewInvoice => ({ invoice_type: "cash_sale", party_id: null, party_name: "x", subtotal: total, discount: 0, total, paid_amount: 0, notes: null });
 
 describe("مستند مرفوض مايتحاولش تلقائيًا", () => {
@@ -19,7 +25,7 @@ describe("مستند مرفوض مايتحاولش تلقائيًا", () => {
   });
 
   it("بعد خمس رفوض مايتحاولش حتى بعد ما يعدّي وقت التأخير الأطول", async () => {
-    enqueueInvoice("u1", inv(1971), [], 1000);
+    enqueueInvoice("u1", inv(1971), lineFor(1971), 1000);
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-17T18:00:00Z"));
     try {
@@ -51,7 +57,7 @@ describe("مستند مرفوض مايتحاولش تلقائيًا", () => {
   });
 
   it("«جرّب تاني» بيرجّعه للطابور فورًا من غير ما يستنى التأخير", async () => {
-    enqueueInvoice("u1", inv(500), [], 1000);
+    enqueueInvoice("u1", inv(500), lineFor(500), 1000);
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-17T18:00:00Z"));
     try {
@@ -80,7 +86,7 @@ describe("مستند مرفوض مايتحاولش تلقائيًا", () => {
   it("الرفض اللي كلامه فيه «refused» بيتعدّ رفض ويتقفل، مش انقطاع", async () => {
     // الكلمة دي كانت في كلمات الشبكة، فالرفض كان بيتقري انقطاع: `failed` صفر، `failures` ما بتزيدش،
     // والمستند يفضل بيتعاد كل دورة للأبد من غير ما يقف ولا يقول سببه.
-    enqueueInvoice("u1", inv(700), [], 1000);
+    enqueueInvoice("u1", inv(700), lineFor(700), 1000);
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-12-17T18:00:00Z"));
     try {
