@@ -44,6 +44,9 @@ class NewInvoiceActivity : Activity() {
     /** معرّف الفاتورة الجديدة بيتولّد مرة واحدة — دوسة مكررة على «احفظ» ما تعملش فاتورتين. */
     private val newId = java.util.UUID.randomUUID().toString()
     private var saving = false
+    /** المستخدم كتب في خانة المدفوع بنفسه؟ (صفر مكتوب ≠ خانة ما اتلمستش). */
+    private var paidTouched = false
+    private var extraRaw: String? = null
     private val partFields = LinkedHashMap<String, EditText>()
 
     private class Row(
@@ -138,12 +141,12 @@ class NewInvoiceActivity : Activity() {
         // الأرقام
         discount = numberField(root, "الخصم")
         extra = numberField(root, "إضافات")
-        paid = numberField(root, "المدفوع")
+        paid = numberField(root, "المدفوع") { paidTouched = true }
 
         // **طرق الدفع**: أكتر من طريقة في نفس الفاتورة، والمجموع هو المدفوع.
         root.addView(TextView(this).apply { text = "طرق الدفع"; textSize = 16f; setPadding(0, dp(8), 0, dp(4)) })
         for (m in listOf("نقدي", "إنستاباي", "محفظة", "تحويل", "شيك")) {
-            partFields[m] = numberField(root, m)
+            partFields[m] = numberField(root, m) { paidTouched = true }
         }
 
         // **كاش رجع** (للمرتجع بس)
@@ -172,7 +175,7 @@ class NewInvoiceActivity : Activity() {
         recalc()
     }
 
-    private fun numberField(parent: LinearLayout, label: String): EditText {
+    private fun numberField(parent: LinearLayout, label: String, onEdit: (() -> Unit)? = null): EditText {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(TextView(this).apply { text = label; textSize = 14f; setPadding(0, 0, dp(8), 0) })
         val e = EditText(this).apply {
@@ -180,7 +183,10 @@ class NewInvoiceActivity : Activity() {
             textSize = 14f
             setText("0")
             addTextChangedListener(object : android.text.TextWatcher {
-                override fun afterTextChanged(s: android.text.Editable?) = recalc()
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    onEdit?.invoke()
+                    recalc()
+                }
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
@@ -230,11 +236,14 @@ class NewInvoiceActivity : Activity() {
             extraCharges = num(extra),
             paid = if (partFields.values.any { num(it) != 0.0 }) partFields.values.sumOf { num(it) } else num(paid),
             // **بيع نقدي مدفوعه صفر ومحدش كتب حاجة = مدفوع بالكامل** (قاعدة الويب للبيانات القديمة).
-            paymentRecorded = !(type == "cash_sale" && paidValue() == 0.0),
+            // **صفر مكتوب بإيد المستخدم ≠ خانة ما اتلمستش**: النقدي الفاضي مدفوع بالكامل،
+            // والنقدي اللي فيه صفر مكتوب يعني «مادفعش» ويفضل دين.
+            paymentRecorded = !(type == "cash_sale" && paidValue() == 0.0 && !paidTouched),
             notes = notes.text.toString().trim().ifEmpty { null },
             overrideTotal = storedTotal?.takeIf { !linesDirty },
             refundCash = if (isReturn(type)) num(refund) else 0.0,
             refInvoiceId = refInvoiceId,
+            extraChargesRaw = extraRaw,
             paidParts = partFields.entries
                 .filter { num(it.value) != 0.0 }
                 .map { BackupStore.PaidPart(it.key, Money.round2(num(it.value))) },
@@ -437,12 +446,14 @@ class NewInvoiceActivity : Activity() {
         if (refId != null) refView.text = "الفاتورة الأصلية: " + (db.invoiceNumber(refId) ?: refId)
         for (p in d.paidParts) partFields[p.method]?.setText(p.amount.toString())
         storedTotal = d.total
+        extraRaw = d.extraChargesRaw
         // **السطر بيتحمّل بمعرّف صنفه ومعامل وحدته**: من غيرهم التعديل بيفصل الفاتورة عن المخزون.
         for (l in d.lines) addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor)
         // الكميات من المستند نفسه
         for (i in d.lines.indices) if (i < rows.size) rows[i].qty.setText(d.lines[i].qty.toString())
         paintTypes()
         linesDirty = false
+        paidTouched = false
         recalc()
     }
 
@@ -453,6 +464,10 @@ class NewInvoiceActivity : Activity() {
         type = t
         paintTypes()
         recalc()
+    }
+
+    internal fun setPaidForTest(v: String) {
+        paid.setText(v)
     }
 
     internal fun setPartyForTest(id: String?, name: String) {

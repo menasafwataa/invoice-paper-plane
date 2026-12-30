@@ -341,4 +341,49 @@ class AddInvoiceTest {
         FileInputStream(out).use { fresh.importBackup(it) }
         assertEquals(10833, fresh.countInvoices())
     }
+
+    /**
+     * **البلوك بيسافر مع الملف ويرجع متحرك**: بعد فاتورتين على نفس العميل، تصدير واستيراد من جديد
+     * لازم يرجع نفس الرقم اللي على الجهاز، والإجمالي الكلي جوه البلوك = السابق + إجمالي الفاتورة.
+     */
+    @Test
+    fun block_travels_in_the_export_and_comes_back_moved() {
+        val s = store()
+        val customer = party(s, "اسلام سوبر ماركت الاسراء")
+        fun draft(price: Double) = BackupStore.InvoiceDraft(
+            type = "credit_sale", partyId = customer.id, partyName = customer.name,
+            createdAt = Instant.now().toString(),
+            lines = listOf(BackupStore.DraftLine(null, "بضاعة", null, qty = 1.0, price = price)),
+        )
+        val first = s.saveInvoice(draft(100.0))
+        s.saveInvoice(draft(50.0))
+        val onDevice = s.invoiceDetail(first)!!
+        val balanceNow = s.partyStatement(customer.id)!!.closing
+        assertEquals(balanceNow, onDevice.balanceAfter, 0.005)
+        val block = org.json.JSONObject(onDevice.balanceBlockJson!!)
+        assertEquals(block.getDouble("previous") + block.getDouble("total"), block.getDouble("grand"), 0.005)
+
+        val out = File(ctx.cacheDir, "export4.json.gz")
+        FileOutputStream(out).use { s.exportBackup(it) }
+        AndroidDb.reset(ctx)
+        val fresh = AndroidDb.get(ctx)
+        FileInputStream(out).use { fresh.importBackup(it) }
+        val back = fresh.invoiceDetail(first)!!
+        assertEquals(onDevice.balanceAfter, back.balanceAfter, 0.005)
+        assertEquals(balanceNow, back.balanceAfter, 0.005)
+        val backBlock = org.json.JSONObject(back.balanceBlockJson!!)
+        assertEquals(block.getDouble("grand"), backBlock.getDouble("grand"), 0.005)
+        assertEquals(block.getDouble("current"), backBlock.getDouble("current"), 0.005)
+    }
+
+    /** **صفر مكتوب بإيد المستخدم ≠ خانة فاضية**: النقدي الفاضي مدفوع، والمكتوب فيه ٠ دين. */
+    @Test
+    fun typed_zero_on_a_cash_sale_is_a_debt() {
+        val s = store()
+        val activity = org.robolectric.Robolectric.buildActivity(NewInvoiceActivity::class.java).setup().get()
+        activity.setTypeForTest("cash_sale")
+        assertTrue("الفاضي = مدفوع بالكامل", !activity.draftForTest().paymentRecorded)
+        activity.setPaidForTest("0")
+        assertTrue("صفر مكتوب = مادفعش", activity.draftForTest().paymentRecorded)
+    }
 }

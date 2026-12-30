@@ -32,7 +32,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
 
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
-        const val SCHEMA_VERSION = 12
+        const val SCHEMA_VERSION = 13
     }
 
     /**
@@ -98,7 +98,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 previous REAL, balance_after REAL,
                 -- بلوك الحساب المحفوظ على الفاتورة وقت الحفظ (زي الويب): لو موجود بنقراه بدل ما نحسب.
                 balance_block TEXT,
-                ref_invoice_id TEXT, paid_parts TEXT,
+                ref_invoice_id TEXT, paid_parts TEXT, extra_charges_raw TEXT,
                 -- مجموع البنود وعددها محسوبين مرة واحدة وقت الاستيراد: القايمة بتعرض إجمالي
                 -- الفاتورة دايمًا، والفرق مع البنود بيتقال صريح بدل ما يتخم.
                 lines_count INTEGER, lines_sum REAL
@@ -259,7 +259,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val createdAt = str(row, "created_at")
         val day = cairoDay(createdAt)
         sql.exec(
-            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block, ref_invoice_id, paid_parts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block, ref_invoice_id, paid_parts, extra_charges_raw) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "number"), numberTail(str(row, "number")), str(row, "invoice_type"),
                 str(row, "party_id"), str(row, "party_name"), num(row, "total"), num(row, "paid_amount"),
@@ -276,6 +276,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 row.optJSONObject("balance_block")?.toString(),
                 str(row, "ref_invoice_id"),
                 row.optJSONArray("paid_parts")?.toString(),
+                row.optJSONArray("extra_charges")?.toString(),
             ),
         )
     }
@@ -610,6 +611,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val refInvoiceId: String? = null,
         /** دفعات الفاتورة بطرقها؛ لو فاضية، المدفوع هو `paid` لوحده. */
         val paidParts: List<PaidPart> = emptyList(),
+        /** تفاصيل الإضافات الأصلية (من الملف) — بتترجع زي ما هي عشان أسماء السطور ما تضيعش. */
+        val extraChargesRaw: String? = null,
     ) {
         val subtotal: Double get() = Money.round2(lines.sumOf { Money.round2(it.qty * it.price) })
         val linesTotal: Double get() = Money.round2(subtotal - discount + extraCharges)
@@ -665,7 +668,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         o.put("payment_recorded", draft.paymentRecorded)
         o.put("notes", draft.notes ?: JSONObject.NULL)
         o.put("refund_cash", Money.round2(draft.refundCash))
-        o.put("extra_charges", JSONArray())
+        o.put(
+            "extra_charges",
+            try { if (draft.extraChargesRaw.isNullOrBlank()) JSONArray() else JSONArray(draft.extraChargesRaw) } catch (e: Exception) { JSONArray() },
+        )
         o.put("extra_total", Money.round2(draft.extraCharges))
         o.put("stock_applied", stockApplied)
         o.put("created_at", draft.createdAt)
@@ -1034,23 +1040,50 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
         // **البلوك المحفوظ بيتحدّث مع السلسلة**: أرقامه لحظة الحفظ، وأي تغيير بعدها (سند أو مرتجع)
         // لازم يتحرك في المستندات اللي بعده — وإلا الشاشة تقول رقم والقايمة تقول رقم.
-        for (r in sql.query(
-            "SELECT id, balance_block FROM invoices WHERE balance_block IS NOT NULL",
-        )) {
+        // وبيتكتب كمان في **صف المستند في الملف**، لأن التصدير بياخد الصفوف زي ما هي.
+        val blocksByChunk = HashMap<Int, MutableMap<String, String>>()
+        for (r in sql.query("SELECT id, balance_block FROM invoices WHERE balance_block IS NOT NULL")) {
             val id = r[0] as? String ?: continue
             val raw = r[1] as? String ?: continue
             val row = sql.query(
                 """SELECT COALESCE(total,0), COALESCE(previous,0), COALESCE(balance_after,0),
-                          COALESCE(paid_shown,0), COALESCE(remaining,0), COALESCE(party_effect,0), COALESCE(type,'')
+                          COALESCE(paid_shown,0), COALESCE(remaining,0), COALESCE(type,'')
                    FROM invoices WHERE id = ? LIMIT 1""",
                 listOf(id),
             ).firstOrNull() ?: continue
+            val total = (row[0] as? Number)?.toDouble() ?: 0.0
+            val previous = (row[1] as? Number)?.toDouble() ?: 0.0
+            val current = (row[2] as? Number)?.toDouble() ?: 0.0
+            val paid = (row[3] as? Number)?.toDouble() ?: 0.0
+            val remaining = (row[4] as? Number)?.toDouble() ?: 0.0
+            val isReturn = isReturnType(row[5] as? String ?: "")
             val block = try { JSONObject(raw) } catch (e: Exception) { continue }
-            block.put("previous", (row[1] as? Number)?.toDouble() ?: 0.0)
-            block.put("current", (row[2] as? Number)?.toDouble() ?: 0.0)
-            block.put("paid", (row[3] as? Number)?.toDouble() ?: 0.0)
-            block.put("remaining", (row[4] as? Number)?.toDouble() ?: 0.0)
-            sql.exec("UPDATE invoices SET balance_block = ? WHERE id = ?", listOf(block.toString(), id))
+            block.put("previous", previous)
+            block.put("current", current)
+            block.put("paid", paid)
+            block.put("remaining", remaining)
+            // **الإجمالي الكلي = السابق + إجمالي الفاتورة** (والمرتجع بالسالب) — يفضل متسق مهما اتحرك السابق.
+            block.put("grand", Money.round2(previous + if (isReturn) -total else total))
+            val text = block.toString()
+            sql.exec("UPDATE invoices SET balance_block = ? WHERE id = ?", listOf(text, id))
+            val loc = sql.query("SELECT chunk FROM invoice_raw WHERE id = ? LIMIT 1", listOf(id)).firstOrNull()
+            val seq = (loc?.get(0) as? Number)?.toInt() ?: continue
+            blocksByChunk.getOrPut(seq) { HashMap() }[id] = text
+        }
+        for ((seq, updates) in blocksByChunk) {
+            val row = sql.query("SELECT data FROM chunks WHERE tbl = 'invoices' AND seq = ?", listOf(seq)).firstOrNull()
+                ?: continue
+            val text = java.util.zip.GZIPInputStream((row[0] as ByteArray).inputStream(), 1 shl 15)
+                .reader(Charsets.UTF_8).readText()
+            val arr = JSONArray("[" + text + "]")
+            val parts = ArrayList<JSONObject>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val block = updates[o.optString("id")]
+                if (block != null) o.put("balance_block", JSONObject(block))
+                parts.add(o)
+            }
+            replaceChunk(seq, parts)
         }
 
         // فاتورة بلا طرف: مفيش حساب سابق، والرصيد بعدها هو أثرها.
@@ -1229,6 +1262,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val refInvoiceId: String?,
         /** الكاش اللي رجع مع المرتجع. */
         val refundCash: Double,
+        /** تفاصيل الإضافات كما جاءت من الملف (أسماء ومبالغ) — بتتحفظ زي ما هي في التعديل. */
+        val extraChargesRaw: String?,
         val overpaid: Double,
     )
 
@@ -1238,7 +1273,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                       extra_charges, total, paid, payment_recorded, refund_cash, party_effect,
                       effect_side, sales_effect, notes, kept, lines_count, lines_sum,
                       COALESCE(remaining,0), COALESCE(paid_shown,0), COALESCE(created_ms,0), COALESCE(overpaid,0),
-                      COALESCE(previous,0), COALESCE(balance_after,0), balance_block, ref_invoice_id, paid_parts
+                      COALESCE(previous,0), COALESCE(balance_after,0), balance_block, ref_invoice_id, paid_parts, extra_charges_raw
                FROM invoices WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
@@ -1325,6 +1360,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             paidParts = parsePaidParts(head[28] as? String),
             refInvoiceId = head[27] as? String,
             refundCash = Money.round2((head[12] as? Number)?.toDouble() ?: 0.0),
+            extraChargesRaw = head[29] as? String,
             overpaid = (head[23] as? Number)?.toDouble() ?: 0.0,
         )
     }

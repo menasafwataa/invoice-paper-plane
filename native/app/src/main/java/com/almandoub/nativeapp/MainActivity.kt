@@ -242,6 +242,24 @@ class MainActivity : Activity() {
         } catch (ignored: Throwable) {}
     }
 
+    private var firstResume = true
+
+    /**
+     * **أول ما ترجع للقايمة، الصفحة الأولى بتتحمّل من جديد**: الفاتورة الجديدة هي أحدث صف،
+     * وفوق اللي متحمّل — من غير كده المستخدم يحفظ مستند وما يلاقيهوش.
+     */
+    override fun onResume() {
+        super.onResume()
+        if (firstResume) {
+            firstResume = false
+            return
+        }
+        try {
+            resetList()
+        } catch (ignored: Throwable) {
+        }
+    }
+
     private fun resetList() {
         items.clear(); ids.clear(); adapter.notifyDataSetChanged()
         offset = 0; exhausted = false

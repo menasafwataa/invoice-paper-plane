@@ -118,6 +118,21 @@ class PartiesActivity : Activity() {
         reload()
     }
 
+    private var firstResume = true
+
+    /** نفس قاعدة القايمة: الأرصدة بتتغيّر بعد أي فاتورة، فرجوع الشاشة بيعيد أول صفحة. */
+    override fun onResume() {
+        super.onResume()
+        if (firstResume) {
+            firstResume = false
+            return
+        }
+        try {
+            reload()
+        } catch (ignored: Throwable) {
+        }
+    }
+
     private fun reload() {
         lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
         offset = 0; exhausted = false

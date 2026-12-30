@@ -111,6 +111,23 @@ class InventoryActivity : Activity() {
         })
     }
 
+    private var firstResume = true
+
+    /** الكميات بتتغيّر بعد أي فاتورة، فالشاشة بترجع تحدّث أول صفحة. */
+    override fun onResume() {
+        super.onResume()
+        if (firstResume) {
+            firstResume = false
+            return
+        }
+        try {
+            lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
+            offset = 0; exhausted = false
+            loadPage()
+        } catch (ignored: Throwable) {
+        }
+    }
+
     private fun loadPage() {
         if (!::db.isInitialized || loading || exhausted) return
         loading = true
