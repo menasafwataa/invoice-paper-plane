@@ -1108,6 +1108,22 @@ export function pendingAsStockMovements(writes: QueuedWrite[]): StockLog[] {
    * بتحوّل `stock_movement` بس — فالجردة ما كانتش بتظهر كسطر، والسلسلة تحسب فرقها على الافتتاحي
    * (بقى +18 بدل +20). كل عدّ بيدخل هنا كسطر «جرد» بالكمية اللي قبل واللي بعد.
    */
+  /**
+   * **الجردة الواحدة سطر واحد، مش سطرين** (٣٠ ديسمبر ٢٠٢٦، ١٫٩٫٤٧٩: جردة «دبوس كوكي» 3←2 كتبت
+   * «جرد 0←2 (+2)» و«جرد 3←2 (−1)» في نفس الدقيقة، والرصيد قفز 2 ← 416 ← 3 ← 2).
+   *
+   * من ٢٤ ديسمبر الاعتماد بيكتب **صف حركة صريح** (`stock_movement` بـ`kind:"count"`، و«قبل/بعد»
+   * محسوبين بـ`countBase` من المسودة/الشاشة/المخزّن) **ومعاه** صف `stock_count` للأمر. والتحويل هنا
+   * كان بيعمل من الاتنين سطرين: سطر الأمر بـ`base` (اللي بياخده من `countServerBase` على المخزّن،
+   * وممكن يطلع ٠ لو الصنف مش في مخزون الجهاز) وسطر الحركة بالأرقام الصح. الاتنين مختلفين في
+   * «قبل/بعد»، فـ`dedupeStockLog` ما بتدمجهمش (بتدمج المتطابقين بس)، والنتيجة سطرين لعدّة واحدة
+   * ورقم بيقفز.
+   *
+   * القاعدة: لو فيه صف حركة صريح لنفس الصنف في نفس اللحظة تقريبًا، **هو** السطر — والأمر بيسكت.
+   * الصف المتحوّل من الأمر بيفضل للجردات القديمة اللي اتكتبت قبل ما الصف الصريح يتولد.
+   */
+  const movements = pendingAsStockMovementsOf(writes);
+  const at = (r: { created_at?: string }) => new Date(String(r.created_at ?? 0)).getTime();
   const counts = writes
     .filter((w): w is Extract<QueuedWrite, { op: "stock_count" }> => w.op === "stock_count")
     .map((w) => {
@@ -1126,8 +1142,18 @@ export function pendingAsStockMovements(writes: QueuedWrite[]): StockLog[] {
         reference: null,
         created_at: new Date(w.createdAt).toISOString(),
       } as unknown as StockLog;
+    })
+    .filter((row) => {
+      const t = at(row);
+      const covered = movements.some(
+        (m) =>
+          String(m.product_id ?? "") === String(row.product_id ?? "") &&
+          String(m.kind ?? "") === "count" &&
+          Math.abs(at(m) - t) <= 120_000,
+      );
+      return !covered;
     });
-  return [...counts, ...pendingAsStockMovementsOf(writes)];
+  return [...counts, ...movements];
 }
 
 function pendingAsStockMovementsOf(writes: QueuedWrite[]): StockLog[] {

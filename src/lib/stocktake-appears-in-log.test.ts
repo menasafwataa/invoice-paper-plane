@@ -17,3 +17,51 @@ describe("صف الجرد في سجل الحركات", () => {
     expect(Number(count!.delta)).toBe(-4);
   });
 });
+
+/**
+ * **جردة واحدة = سطر واحد** (٣٠ ديسمبر ٢٠٢٦، ١٫٩٫٤٧٩: «جرد 0←2 (+2)» و«جرد 3←2 (−1)» في نفس
+ * الدقيقة، والرصيد قفز 2 ← 416 ← 3 ← 2).
+ *
+ * الاعتماد بيكتب `stock_count` (أمر الرصيد) **و** `stock_movement` (سطر السجل بالأرقام الصح).
+ * التحويل في `pendingAsStockMovements` كان بيعمل من الاتنين سطرين، وسطر الأمر بياخد `base` اللي
+ * ممكن يطلع ٠. الحارس ده بيمنع رجوعه: السطر الصريح هو الوحيد اللي يظهر.
+ */
+describe("جردة واحدة ما تطلعش سطرين", () => {
+  const countWrite = {
+    op: "stock_count",
+    args: { id: "p1", qty: 2, base: 0, warehouseId: null },
+    clientId: "count-1",
+    createdAt: 1_700_000_000_000,
+  } as never;
+  const logWrite = {
+    op: "stock_movement",
+    args: { product_id: "p1", warehouse_id: null, qty_before: 3, qty_after: 2, delta: -1, kind: "count", note: null, reference: null },
+    clientId: "log-count-1",
+    createdAt: 1_700_000_000_000,
+  } as never;
+
+  it("سطر واحد بس، وبالأرقام الصح (3←2 −1) مش (0←2 +2)", () => {
+    const rows = pendingAsStockMovements([countWrite, logWrite]).filter((r) => r.kind === "count");
+    expect(rows.length).toBe(1);
+    expect(Number(rows[0]!.qty_before)).toBe(3);
+    expect(Number(rows[0]!.qty_after)).toBe(2);
+    expect(Number(rows[0]!.delta)).toBe(-1);
+  });
+
+  it("جردة قديمة من غير صف حركة صريح لسه بتطلع سطر", () => {
+    const rows = pendingAsStockMovements([countWrite]).filter((r) => r.kind === "count");
+    expect(rows.length).toBe(1);
+    expect(Number(rows[0]!.qty_after)).toBe(2);
+  });
+
+  it("حركة صنف تاني مش بتشيل سطر الجرد", () => {
+    const other = {
+      op: "stock_movement",
+      args: { product_id: "p2", warehouse_id: null, qty_before: 9, qty_after: 8, delta: -1, kind: "count", note: null, reference: null },
+      clientId: "log-other",
+      createdAt: 1_700_000_000_000,
+    } as never;
+    const rows = pendingAsStockMovements([countWrite, other]).filter((r) => r.kind === "count");
+    expect(rows.map((r) => String(r.product_id)).sort()).toEqual(["p1", "p2"]);
+  });
+});
