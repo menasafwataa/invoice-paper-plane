@@ -194,7 +194,7 @@ async function uploadDaily(
    * **مهلة على `driveStatus`** (٣٠ ديسمبر ٢٠٢٦، مينا: زرار النسخة الاحتياطي ميت). السيرفر ميت من
    * ٢٦ ديسمبر، والنداء من غير مهلة بيفضل معلّق، والنسخة التلقائية بتحبس `busy` طول الجلسة.
    */
-  const status = await withDeadline(driveStatus(), 8_000).catch(() => ({ connected: false, email: "" }));
+  const status = (await withDeadline(driveStatus(), 8_000).catch(() => null)) ?? { connected: false, email: "" };
   if (!status.connected) {
     // مش متصل: بيتقال في الشاشة (زرار «اربط درايف»)، ومسجل هنا كمان عشان يبان السبب.
     noteDriveError(userId, "drive is not connected");

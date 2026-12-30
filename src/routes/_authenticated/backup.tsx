@@ -656,7 +656,9 @@ function BackupPageBody() {
       // نسخة الجهاز ونسخة درايف بقوا في مسار واحد (`runAutoBackup`): نفس القرار، ونفس منع التكرار.
       // **التلقائية ليها سقف** (٣٠ ديسمبر ٢٠٢٦): بتبني ١٠٣ ألف سجل و٦٫٨٥ ميجا وترفع على درايف؛
       // لو أي نداء شبكة علّق، `busy` يفضل "auto" — والسقف بيضمن إنها تخلص وتسيب الزرار.
-      const local = await withDeadline(runAutoBackup(user.id), 30_000).catch(() => ({ ran: false, drive: null }) as Awaited<ReturnType<typeof runAutoBackup>>);
+      const local = await withDeadline(runAutoBackup(user.id), 30_000).catch(() => null);
+      // عدّت المهلة: مفيش نسخة تلقائية في الفتحة دي، والزرار بره الموضوع أصلاً.
+      if (!local) return;
       if (local.drive?.uploaded) setLastDrive(new Date().toISOString());
       if (!local.ran && !local.drive?.uploaded) return;
       await refresh(true);
