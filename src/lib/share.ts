@@ -5,7 +5,7 @@ import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, moneyWithCurrency, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { storedBlockOf } from "./invoice-balance-block";
-import { coveredFromAccountFor, overpaidShownFor, paidShownFor, remainingShownFor } from "./paid-shown";
+import { coveredFromAccountFor, paidShownFor, remainingShownFor } from "./paid-shown";
 import { getDir, getLang, t } from "./i18n";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
@@ -479,11 +479,10 @@ export function accountLines(
   // من غير حساب خالص (بيع سريع باسم مكتوب) مفيش بلوك رصيد أصلًا، فمافيش «مدفوع» على المرتجع.
   if (!isReturn || hasParty) out.push({ label: t("المدفوع"), value: paidShown === null ? unavailable : money(paidShown) });
   /**
-   * **الزيادة المدفوعة على الورق كمان** (٣٠ ديسمبر ٢٠٢٦): نفس سطر الشاشة — الورقة ما تطبعش
-   * «مدفوع ١٬٣٠٠» وإجمالي ١٬١٦٤ من غير ما تقول فين الـ١٣٦.
+   * **الورق بيقول الزيادة في سطر الرصيد، مش في سطر جديد** (قرار الوالد ٢٩ ديسمبر ٢٠٢٦: «من غير سطر
+   * جديد ومن غير رقم بيتغيّر») — `accountLines` بتحط «زيادة مدفوعة» جنب اسم الرصيد تحت. محاولة
+   * إضافة سطر تاني هنا كانت بتكرر الرقم وتكسر عدد سطور الورقة.
    */
-  const overpaidShown = overpaidShownFor({ isReturn, effect: effectShown });
-  if (overpaidShown > 0.004) out.push({ label: t("منها زيادة عن إجمالي الفاتورة"), value: money(overpaidShown) });
   /**
    * **الرقمين على الورق، كل واحد باسمه** (٢٤ ديسمبر ٢٠٢٦، قرار مينا).
    *
@@ -540,7 +539,13 @@ export function accountLines(
      * **آخر سطر = رصيد الحساب النهاردة** (قرار مينا، ٣٠ ديسمبر ٢٠٢٦): الورق بيتقرا من العميل، و«بعد
      * الفاتورة ٥٬٥٠٠» على حساب مخالص بتخليه يفتكر إنه لسه عليه. الرقم ده = آخر سطر في كشف الحساب.
      */
-    const current = bal?.closing !== undefined && bal?.closing !== null ? round2(Number(bal.closing)) : undefined;
+    /**
+     * **لو رصيد النهاردة مش معروف، السطر بيرجع لرقم «بعد المستند» باسمه الصح** (٣٠ ديسمبر ٢٠٢٦):
+     * الرقم اللي معانا (`current`) هو «الرصيد بعد الفاتورة»، مش رصيد النهاردة — فبيتطبع باسمه هو،
+     * بدل ما يتشال (المعلومة ما تضيعش) أو يتطبع باسم «الحالي» (اسم غلط).
+     */
+    const currentFromClosing = bal?.closing !== undefined && bal?.closing !== null ? round2(Number(bal.closing)) : undefined;
+    const current = currentFromClosing ?? (bal?.current !== undefined && bal?.current !== null ? round2(Number(bal.current)) : stored?.current !== undefined && stored?.current !== null ? round2(Number(stored.current)) : undefined);
     // **الاسم بيتبع ناحية الفاتورة** (٣٠ ديسمبر ٢٠٢٦): على فاتورة شراء اللي سدّد هو المورد، فالسطر
     // كان بيقول «مسدَّد من حساب العميل» — طرف مش موجود على الورقة أصلًا.
     if (coveredShown > 0.004) out.push({ label: purchaseSide ? t("مسدَّد من حساب المورد") : t("مسدَّد من حساب العميل"), value: money(coveredShown) });
@@ -561,10 +566,10 @@ export function accountLines(
      * («الإجمالي ١٢٥ = الباقي ١٢٥»). السطر بيتشال بس لما الرقمين متساويين — لو فيه حركة بعده بيختلفوا
      * وبيفضل مفيد.
      */
-    const duplicateOnReturn = isReturn && current !== undefined && Math.abs(round2(Number(current)) - round2(remainingShown)) <= 0.004;
+    const duplicateOnReturn = isReturn && currentFromClosing !== undefined && Math.abs(round2(Number(currentFromClosing)) - round2(remainingShown)) <= 0.004;
     // **مفيش رقم بلبس «الحالي» وهو مش معروف**: السطر بيتشال بدل ما يطبع رقم مستند أو «غير متاح».
     if (current !== undefined && !duplicateOnReturn) {
-      const currentLabel = withSide(t("رصيد الحساب الحالي"), current);
+      const currentLabel = withSide(currentFromClosing !== undefined ? t("رصيد الحساب الحالي") : t("رصيد الحساب بعد الفاتورة"), current);
       out.push({
         label: overpaidShown > 0.004 ? `${currentLabel} · ${t("زيادة مدفوعة")} ${money(overpaidShown)}` : currentLabel,
         value: figure(current),

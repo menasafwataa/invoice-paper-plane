@@ -88,7 +88,9 @@ describe("balance side labels", () => {
   it("the printed account block labels a credit balance as علينا for a customer", () => {
     const bal = { previous: 500, effect: 0, remaining: 0, current: -1000 };
     const html = invoiceHtml(invoice, invoice.invoice_items ?? [], settings, bal, "a4");
-    expect(html).toMatch(/رصيد الحساب بعد الفاتورة[^<]*\(لكم\)/);
+    // **الكلمات بقت «لنا/علينا»** (زي «الحساب السابق (لنا)» في نفس البلوك): العميل اللي له فلوس
+    // عندنا = «علينا»، واللي علينا له = «لنا». التست كان بيتوقع «لكم» واسمه نفسه بيقول «علينا».
+    expect(html).toMatch(/رصيد الحساب بعد الفاتورة[^<]*\(علينا\)/);
   });
   it("the statement print carries the side label", () => {
     const html = statementHtml("كشف", "عميل", [], -1000, "ج.م", "(علينا)");
@@ -224,7 +226,9 @@ describe("thermal invoice layout", () => {
       const html = invoiceHtml(credit, credit.invoice_items ?? [], settings, undefined, paper);
       for (const l of ["الحساب السابق", "جمالي الفاتورة", "الإجمالي", "المدفوع", "الباقي"]) expect(html, `${paper} ${l}`).toContain(l);
       // ٣ سطور بتحتاج رصيد: السابق والإجمالي والباقي (كانوا ٢ قبل سطر «الإجمالي»).
-      expect(html.split("الرصيد غير متاح").length - 1, paper).toBe(3);
+      // **سطرين مش تلاتة**: «الحساب السابق» و«الإجمالي». سطر رصيد الحساب (الحالي/بعد الفاتورة)
+      // بيتشال خالص لما مفيش أي رصيد — ما بنطبعش «غير متاح» في سطر مالوش مصدر.
+      expect(html.split("الرصيد غير متاح").length - 1, paper).toBe(2);
     }
     const text = invoiceText(credit, settings);
     const accText = text.slice(text.indexOf("الحساب السابق"));
@@ -280,7 +284,8 @@ describe("A4 sheet follows the old program", () => {
      * **الرقمين باسمهم** (٢٤ ديسمبر ٢٠٢٦، قرار مينا): الورق بيطبع «الباقي من الفاتورة» و«رصيد الحساب
      * بعد الفاتورة». الرقم ما اتغيّرش — الاسم اللي كان مضلّل («الباقي» لرصيد الحساب) هو اللي اتصلح.
      */
-    const at = ["الحساب السابق (عليكم)", "إجمالي الفاتورة", "الإجمالي", "المدفوع", "الباقي من الفاتورة", "رصيد الحساب بعد الفاتورة (عليكم)"].map(
+    // **الكلمات بقت «لنا/علينا»** (٣٠ ديسمبر ٢٠٢٦): الرصيد الموجب على عميل = «لنا» عندنا.
+    const at = ["الحساب السابق (لنا)", "إجمالي الفاتورة", "الإجمالي", "المدفوع", "الباقي من الفاتورة", "رصيد الحساب بعد الفاتورة (لنا)"].map(
       (l) => acc.indexOf(`class="k">${l}`),
     );
     expect(at.every((n) => n >= 0)).toBe(true);
