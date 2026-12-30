@@ -1340,28 +1340,7 @@ export async function invoicesForScreen(
   return finalRows;
 }
 
-export const invoicesQuery = () =>
-  queryOptions({
-
-    queryKey: ["invoices", scopeKey()],
-    /**
-     * ممنوع التاريخ كله يتنزّل تاني مع كل شاشة.
-     *
-     * staleTime الافتراضي ٣٠ ثانية: كل شاشة بتقرا الفواتير (الأرصدة، التقارير، الإعدادات) كانت
-     * بتلاقي القايمة «قديمة» مع كل تنقلة فتبعت قراءة للتاريخ كله — ٢٠ ميجا على حسابه، على ٦ كيلو/ث.
-     * القياس (١٨ ديسمبر، 1.9.4): /rest/v1/invoices بيتطلب في كل تنقلة، والشاشة بترسم من الجهاز
-     * فمش بتستنى، لكن الرابط بيفضل مشغول بالتنزيل.
-     *
-     * خمس دقايق: الفاتورة اللي بتتعمل على الجهاز بتتحط في الكاش فورًا (adoptSavedInvoice /
-     * rememberInvoice)، واللي بتوصل من جهاز تاني بتظهر خلال الدقايق دي أو مع أي قراءة بعدها.
-     */
-    /**
-     * **٣٠ ثانية فعليًا** (٢٤ ديسمبر ٢٠٢٦): التعليق كان بيقول ٣٠ ثانية والقيمة `0` — فكل تنقلة كانت
-     * بتقرا الفواتير من جديد وترمي كل حساب تحتها (أرصدة، مخزون، تقارير). الإبطال بعد الحفظ شغال،
-     * فالفاتورة الجديدة بتظهر فورًا؛ اللي اتشال هو القراءة بلا سبب.
-     */
-    staleTime: 30_000,
-    queryFn: async () => {
+async function readInvoiceRowsForQuery(): Promise<Invoice[]> {
       // فرق الأول: العدّاد الخفيف، والجديد بس. لو مش ممكن (جهاز جديد، علامة ضايعة، حذف مش
       // متطابق) بنرجع للقراءة الكاملة اللي تحت — من غير أي انتظار على الشاشة.
       const uid = storedUserId() ?? "";
@@ -1455,7 +1434,53 @@ export const invoicesQuery = () =>
       if (uid) void stampDeltaMark(uid, "invoices", rows, rows.length);
       // العدّ فوق اتأكد من نسخة الجهاز كاملة؛ الفلتر بعد كده للعرض بس.
       return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
-    },
+}
+
+/**
+ * **عدّاد القايمة بدون ما المصفوفة تفضل في الكاش** (٣٠ ديسمبر ٢٠٢٦، قياس البوابة: شاشة العملاء
+ * +٩٤ ميجا لحظيًا). شاشة الأطراف كانت بتشترك في `invoicesQuery` عشان `.length` بس، والاشتراك
+ * بيخلي react-query يمسك **المصفوفة الكاملة** (١٠٬٨٣٢ فاتورة) عشان رقم.
+ *
+ * الكويري ده بينادي **نفس دالة القراءة** (`readInvoiceRowsForQuery`) — مصدر واحد، مفيش منطق
+ * متكرر ولا رقم تاني — بس اللي بيتخزّن في الكاش **رقم**، والمصفوفة تترمي بعد `.length`.
+ */
+export const invoicesCountQuery = () =>
+  queryOptions({
+    queryKey: ["invoices_count", scopeKey()],
+    staleTime: 30_000,
+    queryFn: async () => (await readInvoiceRowsForQuery()).length,
+  });
+
+/** نفس الحكاية للسندات: نفس دالة القراءة، والكاش بياخد رقم. */
+export const paymentsCountQuery = () =>
+  queryOptions({
+    queryKey: ["payments_count", scopeKey()],
+    staleTime: 30_000,
+    queryFn: async () => (await readPaymentRowsForQuery()).length,
+  });
+
+export const invoicesQuery = () =>
+  queryOptions({
+
+    queryKey: ["invoices", scopeKey()],
+    /**
+     * ممنوع التاريخ كله يتنزّل تاني مع كل شاشة.
+     *
+     * staleTime الافتراضي ٣٠ ثانية: كل شاشة بتقرا الفواتير (الأرصدة، التقارير، الإعدادات) كانت
+     * بتلاقي القايمة «قديمة» مع كل تنقلة فتبعت قراءة للتاريخ كله — ٢٠ ميجا على حسابه، على ٦ كيلو/ث.
+     * القياس (١٨ ديسمبر، 1.9.4): /rest/v1/invoices بيتطلب في كل تنقلة، والشاشة بترسم من الجهاز
+     * فمش بتستنى، لكن الرابط بيفضل مشغول بالتنزيل.
+     *
+     * خمس دقايق: الفاتورة اللي بتتعمل على الجهاز بتتحط في الكاش فورًا (adoptSavedInvoice /
+     * rememberInvoice)، واللي بتوصل من جهاز تاني بتظهر خلال الدقايق دي أو مع أي قراءة بعدها.
+     */
+    /**
+     * **٣٠ ثانية فعليًا** (٢٤ ديسمبر ٢٠٢٦): التعليق كان بيقول ٣٠ ثانية والقيمة `0` — فكل تنقلة كانت
+     * بتقرا الفواتير من جديد وترمي كل حساب تحتها (أرصدة، مخزون، تقارير). الإبطال بعد الحفظ شغال،
+     * فالفاتورة الجديدة بتظهر فورًا؛ اللي اتشال هو القراءة بلا سبب.
+     */
+    staleTime: 30_000,
+    queryFn: readInvoiceRowsForQuery,
   });
 
 /**
@@ -3004,17 +3029,7 @@ export const purchasePriceItemsQuery = (name: string) =>
     },
   });
 
-export const paymentsQuery = () =>
-  queryOptions({
-    queryKey: ["payments", scopeKey()],
-    /**
-     * **الجهاز الأول، ومفيش انتظار بلا سقف** (٢٢ ديسمبر ٢٠٢٦، مينا: «فتح فاتورة دقيقة كاملة»).
-     *
-     * كانت بـ`NO_DEADLINE` وبتروح للسيرفر الأول: شاشة الفاتورة بتفتحها، فكانت بتستنى سحب **كل**
-     * السندات قبل ما ترسم. القاعدة: نسخة الجهاز ترد فورًا، والسيرفر يحدّث في الخلفية.
-     */
-    retry: false,
-    queryFn: async () => {
+async function readPaymentRowsForQuery(): Promise<Payment[]> {
       const uid = storedUserId();
       if (uid && isLocalOnly()) {
         const local = await readOfflineEntry<Payment[]>("payments", uid).catch(() => undefined);
@@ -3035,7 +3050,19 @@ export const paymentsQuery = () =>
       );
       void confirmStoredCopy("payments", rows.length);
       return stripInvoiceLines(filterRowsForRep(rows, await repScopeNow()));
-    },
+}
+
+export const paymentsQuery = () =>
+  queryOptions({
+    queryKey: ["payments", scopeKey()],
+    /**
+     * **الجهاز الأول، ومفيش انتظار بلا سقف** (٢٢ ديسمبر ٢٠٢٦، مينا: «فتح فاتورة دقيقة كاملة»).
+     *
+     * كانت بـ`NO_DEADLINE` وبتروح للسيرفر الأول: شاشة الفاتورة بتفتحها، فكانت بتستنى سحب **كل**
+     * السندات قبل ما ترسم. القاعدة: نسخة الجهاز ترد فورًا، والسيرفر يحدّث في الخلفية.
+     */
+    retry: false,
+    queryFn: readPaymentRowsForQuery,
   });
 
 /**

@@ -31,9 +31,11 @@ import {
   docCountsQuery,
   localDbPartyLastAtQuery,
   chequesQuery,
+  invoicesCountQuery,
   invoicesQuery,
   partiesQuery,
   partyBalancesQuery,
+  paymentsCountQuery,
   paymentsQuery,
   priceListsQuery,
   settingsQuery,
@@ -258,14 +260,16 @@ function PartiesBody() {
   // عدد الصفوف اللي جت من السيرفر بس: السند اللي لسه في الطابور على الجهاز مش صف على السيرفر،
   // فلو اتحسب هنا العلامة عمرها ما هتطابق — وجهاز شغال أوفلاين كانت كل أرصدته تبقى «غير متاح»
   // وهو ماسك كل مستنداته. الرصيد نفسه بيتحسب من الطابور فوق، اللي بيتقاس هنا هو اكتمال التنزيل.
-  const { data: serverInvoiceRows = 0 } = useQuery({
-    ...invoicesQuery(),
-    select: (rows) => rows.length,
-  });
-  const { data: serverPaymentRows = 0 } = useQuery({
-    ...paymentsQuery(),
-    select: (rows) => rows.length,
-  });
+  /**
+   * **العدّاد من كويري خفيف، مش من القايمة الكاملة** (٣٠ ديسمبر ٢٠٢٦، قياس البوابة: شاشة العملاء
+   * +٩٤ ميجا لحظيًا). `select: rows => rows.length` بيقصّر اللي الشاشة بتستهلكه، بس الكويري بيفضل
+   * **مشترك** فكاش react-query بيمسك المصفوفة الكاملة (١٠٬٨٣٢ فاتورة + ٣٬٩٢٤ سند) عشان رقم واحد.
+   *
+   * `invoicesCountQuery` بينادي **نفس دالة القراءة** اللي `invoicesQuery` بيناديها — مصدر واحد،
+   * نفس الرقم بالحرف — بس الكاش بياخد عدد، والمصفوفة بتترمي بعد `.length`.
+   */
+  const { data: serverInvoiceRows = 0 } = useQuery(invoicesCountQuery());
+  const { data: serverPaymentRows = 0 } = useQuery(paymentsCountQuery());
   // نطاق القوايم هو الشركة كلها (مفيش فلتر فرع في التنزيل)، فالعلامة بتتقارن بنفس النطاق.
   /**
    * عدد الصفوف المحفوظة على الجهاز — ده اللي بيتحاكم، مش طول القايمة اللي على الشاشة.
@@ -1013,6 +1017,26 @@ function PartiesBody() {
        * «لسه ما نزلش من السيرفر» و«على الموبايل ولسه ما اترفع». تلاتة يقولوا نفس الحكاية برقمين
        * مختلفين = تناقض. الشريطين هما اللي بيفضلوا، وكل واحد بيقول اتجاهه.
        */}
+      {/**
+       * **العملاء والموردين على نفس الشاشة** (٣٠ ديسمبر ٢٠٢٦، البوابة: «الموردين ما بيطلعوش في
+       * `/parties` الافتراضي — لازم `?kind=suppliers`»). الطريق الوحيد للموردين كان كارت في
+       * «الحسابات»؛ اللي جوه الشاشة ما كانش قدامه أي طريق للتاب التاني، فالموردين يبقوا مخفيين.
+       * التبديل بيغيّر `?kind=` بس — نفس الشاشة ونفس الصلاحيات (كل تاب بيتقفل لوحده).
+       */}
+      <div className="mt-2 grid grid-cols-2 gap-1.5">
+        {(["customers", "suppliers"] as const).map((k) => (
+          <Link
+            key={k}
+            to="/parties"
+            search={{ kind: k }}
+            className={`rounded-xl border px-3 py-2 text-center text-sm font-semibold ${
+              kind === k ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground"
+            }`}
+          >
+            {k === "suppliers" ? t("الموردين") : t("العملاء")}
+          </Link>
+        ))}
+      </div>
       <SearchBox value={searchInput} onChange={setSearchInput} placeholder={t("بحث بالاسم أو الهاتف...")} />
       <div className="mt-2">
         <p className="mb-1 text-xs text-muted-foreground">

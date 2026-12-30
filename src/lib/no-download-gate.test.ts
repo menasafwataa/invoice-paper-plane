@@ -17,13 +17,22 @@ import { stripComments } from "@/test/strip-comments";
 const read = (p: string) => readFileSync(resolve(process.cwd(), p), "utf8");
 
 describe("مفيش سحب فواتير في الشركة ذات المستخدم الواحد", () => {
-  it("invoicesQuery بيرجّع نسخة الجهاز على طول في الوضع المحلي", () => {
+  it("قراءة الفواتير بترجّع نسخة الجهاز على طول في الوضع المحلي", () => {
+    /**
+     * **القراءة اتفصلت في دالة واحدة** (٣٠ ديسمبر ٢٠٢٦): `invoicesQuery` و`invoicesCountQuery` بقوا
+     * بينادوا `readInvoiceRowsForQuery` — مصدر واحد للصفوف. الشرط نفسه ما اتغيّرش، مكانه بقى في
+     * الدالة المشتركة، والتست بيتأكد منه هناك بدل ما يتعلّق بشكل الاستيراد.
+     */
     const src = read("src/lib/data.ts");
-    const at = src.indexOf("export const invoicesQuery");
-    const body = src.slice(at, at + 4000);
+    const at = src.indexOf("async function readInvoiceRowsForQuery");
+    expect(at).toBeGreaterThan(-1);
+    const body = src.slice(at, at + 5000);
     expect(body).toContain("if (uid && isLocalOnly())");
     // وقبل أي قراءة على السيرفر: أول شرط بعد الـuid.
     expect(body.indexOf("if (uid && isLocalOnly())")).toBeLessThan(body.indexOf("if (uid && isOnline())"));
+    // والكويريان الاتنين بياخدوا من نفس الدالة.
+    expect(src).toContain("queryFn: readInvoiceRowsForQuery,");
+    expect(src).toContain("(await readInvoiceRowsForQuery()).length");
   });
 
   it("تنزيل الفواتير في الخلفية بيقف في الوضع المحلي", () => {
