@@ -366,7 +366,19 @@ function RootComponent() {
 function StaticShell() {
   const bar = { background: "#efe7d8", borderTop: "1px solid #ded3bf" } as const;
   return (
-    <div dir="rtl" style={{ minHeight: "100vh", background: "#f7f2e7", color: "#3b3227" }}>
+    <div id="boot-shell" dir="rtl" style={{ minHeight: "100vh", background: "#f7f2e7", color: "#3b3227" }}>
+      {/*
+        **الشل ما يعيشش لو React ما ركبش** (٣٠ ديسمبر ٢٠٢٦، مينا على ٤٦٢: «واقف» — شل بيبان كأنه
+        البرنامج وهو مش بيرد). الشل بيتمسح أول ما `createRoot` يركّب؛ لو فضل موجود بعد ١٢ ثانية
+        يبقى مفيش تركيب، وساعتها بيقول الحقيقة بدل ما يفضل شبه شغّال. السكربت ده في الـHTML نفسه،
+        من غير أي تحميل، وبيتأكد إن العنصر لسه في الصفحة قبل ما يغيّره.
+      */}
+      <script
+        dangerouslySetInnerHTML={{
+          __html:
+            "setTimeout(function(){var el=document.getElementById('boot-shell');if(!el||!el.parentNode)return;el.innerHTML='<div style="padding:24px;text-align:center;font:600 15px system-ui;color:#3b3227">البرنامج بيحمّل…<br><span style="font-weight:400;font-size:13px;color:#7a6d5b">لو الشاشة وقفت كده، اقفل البرنامج وافتحه تاني.</span></div>';},12000);",
+        }}
+      />
       <div style={{ height: 56, display: "flex", alignItems: "center", padding: "0 16px", background: "#efe7d8" }}>
         <span style={{ display: "block", width: 120, height: 14, borderRadius: 7, background: "#e2d7c2" }} />
       </div>
