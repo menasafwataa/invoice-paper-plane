@@ -26,7 +26,7 @@ export type BalanceInvoice = Pick<Invoice, "invoice_type" | "total" | "paid_amou
   party_id?: string | null;
 };
 
-export type BalancePayment = Pick<Payment, "party_type" | "party_id" | "direction" | "amount">;
+export type BalancePayment = Pick<Payment, "party_type" | "party_id" | "direction" | "amount" | "invoice_id">;
 
 /** The map key the whole app uses: the party type and the id. */
 export const balanceKey = (partyType: "customer" | "supplier", partyId: string) => `${partyType}:${partyId}`;

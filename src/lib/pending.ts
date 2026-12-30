@@ -1605,7 +1605,7 @@ function deviceBase(
     suppliers: withOpening(suppliers),
     invoices: relink(serverInvoices),
     payments: relink(serverPayments),
-    invoicePartyOf,
+    ...(invoicePartyOf ? { invoicePartyOf } : {}),
   });
   deviceBaseBuildsCount += 1;
   deviceBaseCache = { customers, suppliers, invoices: serverInvoices, payments: serverPayments, map: new Map(map) };
@@ -1939,7 +1939,8 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     const tail = numberTail((p as { number?: string | null }).number);
     if (tail === null) return null;
     const amount = Number((p as { amount?: unknown }).amount) || 0;
-    const day = cairoDay((p as { created_at?: string | null }).created_at ?? null);
+    const createdAt = (p as { created_at?: string | null }).created_at;
+    const day = createdAt ? cairoDay(createdAt) : null;
     return `${tail}|${amount}|${day ?? ""}`;
   };
   const seenVoucherDoc = new Set<string>();
