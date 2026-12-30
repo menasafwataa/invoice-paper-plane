@@ -47,7 +47,9 @@ describe("مسار حفظ السند في الشاشة", () => {
 
   it("الشاشة بتتقفل وبتقول إنه اتحفظ", () => {
     const pay = src.slice(src.indexOf("const pay = async"));
-    expect(pay).toContain("setPayOpen(false)");
+    // القفل بقى في `closeDialog()` (٣٠ ديسمبر ٢٠٢٦): الشاشة بتقفل النافذة بدالة واحدة بتصفّر
+    // المبلغ والبنود كمان، مش بـ`setPayOpen(false)` على طول. الشرط زي ما هو: بعد الحفظ النافذة بتتقفل.
+    expect(pay).toMatch(/closeDialog\(\)|setPayOpen\(false\)/);
     expect(pay).toContain("اتحفظ على الجهاز");
   });
 
