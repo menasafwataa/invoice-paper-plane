@@ -40,6 +40,10 @@ vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
       key === "products" ? [{ id: "p-device", name: "صنف من الموبايل" }] : undefined,
     ),
     readLinesMirror: vi.fn(async () => undefined),
+    // **`lastUserId` لازم تكون في الموك** (٣٠ ديسمبر ٢٠٢٦، عيب #8): `deviceRows` بتقراها في أول سطر
+    // لكل جدول، فالموك الناقص كان بيرمي عند أول جدول بيرجع من الجهاز — فـ`products` كانت تطلع
+    // «ناقصة» بدل ما تيجي من الموبايل، والتست يفشل بسبب الموك مش بسبب الكود.
+    lastUserId: vi.fn(async () => "u1"),
   };
   return {
     ...__m,
