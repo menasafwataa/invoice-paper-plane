@@ -7,6 +7,7 @@ import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
 import { invoicesFirstPageQuery, invoicesQuery, paymentsQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
+import { invoiceCountFromDb, invoicePageFromDb } from "@/lib/local-db-session";
 import { INVOICE_TYPE_LABELS, type Invoice, type InvoiceType, type Payment } from "@/lib/types";
 import { formatDate, formatDateTime, invoiceNo, round2, moneyWithCurrency, formatQty, formatMoney, arabicCount } from "@/lib/format";
 import { linkedPaidToInvoice, remainingOf } from "@/lib/accounting";
@@ -291,9 +292,12 @@ function InvoicesPage() {
   // الحاجة اللي بندوّر عليها بتتطبع مرة واحدة، مش مرة لكل فاتورة.
   const needle = useMemo(() => searchNeedle(s), [s]);
 
-  const filtered = useMemo(
-    () =>
-      filterByBranch(invoices, shownView).filter((inv) => {
+  /**
+   * **الفلاتر كلها في دالة واحدة** (٣٠ ديسمبر ٢٠٢٦): التصدير بقى بيلف على صفحات من قاعدة الجهاز،
+   * فلازم يمرّ على **نفس** الشروط بالحرف — نسخة تانية من الفلتر معناها ملف فيه صفوف مش زي الشاشة.
+   */
+  const matches = useCallback(
+    (inv: Invoice) => {
         /**
          * **فواتير الشراء** (مينا، ٢٣ ديسمبر ٢٠٢٦: «المندوب والمشرف مايشوفوش أي حاجة تخص الموردين
          * ولا فواتير الشراء»): الصفوف دي بتختفي من القايمة والمجاميع لما المفتاح مقفول. المفتاح
@@ -322,9 +326,10 @@ function InvoicesPage() {
         if (payKind === "cash" && !cashRow) return false;
         if (payKind === "credit" && cashRow) return false;
         return invoiceMatchesSearch(searchText, inv, needle);
-      }),
-    [invoices, shownView, searchText, filter, from, to, unpaidOnly, excessOnly, partySide, partyFilter, payKind, s, allowedTypes, fromParam, toParam, needle, canSeePurchases],
+    },
+    [searchText, filter, from, to, unpaidOnly, excessOnly, partySide, partyFilter, payKind, allowedTypes, fromParam, toParam, needle, canSeePurchases],
   );
+  const filtered = useMemo(() => filterByBranch(invoices, shownView).filter(matches), [invoices, shownView, matches]);
 
   // An edit still on the device is a document the books do not have yet: the row says so. The queue
   // is on the device (localStorage), so reading it costs nothing and never holds the list.
@@ -410,23 +415,65 @@ function InvoicesPage() {
     if (fromParam || toParam || typesParam) void navigate({ to: "/invoices", search: {} });
   };
 
-  const exportCsv = () =>
-    downloadXlsx(`${t("الفواتير")}-${localDay(new Date())}.xlsx`, [
-      [t("الرقم"), t("النوع"), t("الاسم"), t("التاريخ"), t("الإجمالي"), t("الخصم"), t("مصاريف إضافية"), t("الصافي"), t("المدفوع"), t("المتبقي"), t("ملاحظات")],
-      ...sorted.map((inv) => [
-        invoiceNo(inv.number),
-        INVOICE_TYPE_LABELS[inv.invoice_type],
-        inv.party_name ?? "",
-        formatDateTime(inv.created_at),
-        Number(inv.subtotal),
-        Number(inv.discount),
-        Number(inv.extra_total) || 0,
-        Number(inv.total),
-        exportPaid(inv, remainingWithLinked(inv)),
-        remainingWithLinked(inv),
-        inv.notes ?? "",
-      ]),
-    ]);
+  /**
+   * **التصدير بيلف على صفحات، مش على القايمة الكاملة** (٣٠ ديسمبر ٢٠٢٦، قياس الذاكرة: الأساس على
+   * الشاشة ٦٣ ميجا وكان محجوز عشان البحث والتصدير). الملف بيتكتب من صفحات ٥٠٠ صف من قاعدة الجهاز
+   * بنفس ترتيب الشاشة (`pageInvoices`)، والفلتر هو `matches` نفسه — نفس الصفوف، والذاكرة بحجم صفحة.
+   *
+   * المستندات اللي لسه في الطابور (مش في القاعدة) بتتضاف في الآخر بنفس الفلتر، وبتتكرّر بالمعرّف —
+   * عشان التصدير ما ينقصش مستند.
+   */
+  const csvRow = (inv: Invoice) => [
+    invoiceNo(inv.number),
+    INVOICE_TYPE_LABELS[inv.invoice_type],
+    inv.party_name ?? "",
+    formatDateTime(inv.created_at),
+    Number(inv.subtotal),
+    Number(inv.discount),
+    Number(inv.extra_total) || 0,
+    Number(inv.total),
+    exportPaid(inv, remainingWithLinked(inv)),
+    remainingWithLinked(inv),
+    inv.notes ?? "",
+  ];
+  const exportCsv = async () => {
+    const head = [
+      t("الرقم"), t("النوع"), t("الاسم"), t("التاريخ"), t("الإجمالي"), t("الخصم"),
+      t("مصاريف إضافية"), t("الصافي"), t("المدفوع"), t("المتبقي"), t("ملاحظات"),
+    ];
+    const rows: Array<Array<string | number>> = [head];
+    const seen = new Set<string>();
+    const uid = storedUserId() ?? "";
+    let paged = false;
+    /**
+     * **الصفحات بتيجي بترتيب القاعدة (الأحدث)** — والترتيب الافتراضي هو الأحدث، فالتصدير بيطابق
+     * الشاشة بالحرف. لو المستخدم اختار «الأقدم» أو ترتيب بالمبلغ، الترتيب مش في القاعدة، فبنرجع
+     * للقايمة اللي على الشاشة (نفس الملف، ترتيب مختلف) — أوضح من ملف بترتيب تاني من غير ما يقول.
+     */
+    if (uid && sort === "newest") {
+      const total = await invoiceCountFromDb(uid).catch(() => null);
+      if (total !== null && total > 0) {
+        paged = true;
+        for (let offset = 0; offset < total; offset += 500) {
+          const page = await invoicePageFromDb(uid, offset, 500).catch(() => null);
+          if (!page || page.length === 0) break;
+          for (const inv of page) {
+            if (!inv?.id || seen.has(inv.id) || !matches(inv)) continue;
+            seen.add(inv.id);
+            rows.push(csvRow(inv));
+          }
+        }
+      }
+    }
+    // الاحتياطي (القاعدة لسه ما اتبنتش): نفس القايمة اللي على الشاشة.
+    if (!paged) for (const inv of sorted) rows.push(csvRow(inv));
+    for (const inv of pendingInvoices) {
+      if (!inv?.id || seen.has(inv.id) || !matches(inv)) continue;
+      seen.add(inv.id);
+      rows.push(csvRow(inv));
+    }
+    downloadXlsx(`${t("الفواتير")}-${localDay(new Date())}.xlsx`, rows);
+  };
 
   return (
     <div>
@@ -438,7 +485,7 @@ function InvoicesPage() {
             <Button size="icon" variant="outline" className="shrink-0 rounded-xl" aria-label={t("استعلام سعر الشراء")} onClick={() => setPriceOpen(true)}>
               <SearchCheck className="size-5" />
             </Button>
-            <ExportButton onExport={exportCsv} disabled={sorted.length === 0}>
+            <ExportButton onExport={() => void exportCsv()} disabled={sorted.length === 0}>
               <FileSpreadsheet className="size-5" />
             </ExportButton>
             {/* زرار حقيقي بينادي التنقل، مش لينك جوه زرار. */}

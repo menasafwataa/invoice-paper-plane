@@ -199,6 +199,24 @@ export async function firstPageFromDb(userId: string, limit = 50): Promise<Invoi
   return client.request<Invoice[]>({ kind: "page", offset: 0, limit });
 }
 
+/**
+ * **صفحة فواتير بالترتيب الرسمي، للتصدير والبحث** (٣٠ ديسمبر ٢٠٢٦): التصدير كان بيمشي على القايمة
+ * الكاملة في الرام (١٠٬٨٣٢ فاتورة) عشان يكتب ملف. دلوقتي بيلف على صفحات من القاعدة — نفس الترتيب
+ * بالحرف (`pageInvoices`)، والذاكرة بتفضل بحجم صفحة واحدة.
+ */
+export async function invoicePageFromDb(userId: string, offset: number, limit = 500): Promise<Invoice[] | null> {
+  const client = getLocalDbSession(userId).current();
+  if (!client) return null;
+  return client.request<Invoice[]>({ kind: "page", offset, limit });
+}
+
+/** إجمالي عدد الفواتير في القاعدة، أو null لو البناء لسه ما خلصش. */
+export async function invoiceCountFromDb(userId: string): Promise<number | null> {
+  const client = getLocalDbSession(userId).current();
+  if (!client) return null;
+  return client.request<number>({ kind: "count" });
+}
+
 export function resetLocalDbSessionForTests(): void {
   session = null;
 }
