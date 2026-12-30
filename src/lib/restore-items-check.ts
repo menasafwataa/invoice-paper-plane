@@ -54,11 +54,33 @@ export function itemsCoverageLine(c: ItemsCoverage): string {
       n: String(c.inFile),
     });
   }
-  return t("الملف ناقص {missing} بند: المتوقع {expected} وفيه {n}. و{empty} فاتورة من {total} من غير أي بنود.", {
-    missing: String(c.missing),
-    expected: String(c.expected),
-    n: String(c.inFile),
+  /**
+   * **«ناقص ٠» مش جملة** (٣٠ ديسمبر ٢٠٢٦، عيب ٣٠: «الملف ناقص **٠** بند: المتوقع 65323 وفيه **65324**» —
+   * صفر ناقص وفرق ١ في نفس السطر). `missing` مقصوص على صفر، فلما الملف فيه **أكتر** من المتوقع
+   * الجملة كانت بتقول «ناقص صفر» وترمي الرقمين المتضادين في وش المستخدم. القاعدة: **الجملة تتبع
+   * الحقيقة** — ناقص فعلاً، ولا زيادة، ولا فرق في العدد بس الفواتير فيها بنود ناقصة.
+   */
+  const extra = c.inFile - c.expected;
+  const withoutItems = t("و{empty} فاتورة من {total} من غير أي بنود.", {
     empty: String(c.invoicesWithoutItems),
     total: String(c.invoices),
   });
+  if (c.missing > 0) {
+    return t("الملف ناقص {missing} بند: المتوقع {expected} وفيه {n}. و{empty} فاتورة من {total} من غير أي بنود.", {
+      missing: String(c.missing),
+      expected: String(c.expected),
+      n: String(c.inFile),
+      empty: String(c.invoicesWithoutItems),
+      total: String(c.invoices),
+    });
+  }
+  if (extra > 0) {
+    return t("الملف فيه {n} بند والمتوقع {expected} — {extra} زيادة، ومفيش بند ناقص. {withoutItems}", {
+      n: String(c.inFile),
+      expected: String(c.expected),
+      extra: String(extra),
+      withoutItems,
+    });
+  }
+  return t("عدد البنود مطابق ({n} بند)، بس {withoutItems}", { n: String(c.inFile), withoutItems });
 }
