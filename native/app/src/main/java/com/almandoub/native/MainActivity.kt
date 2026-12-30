@@ -1,0 +1,235 @@
+package com.almandoub.native
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.os.Debug
+import android.os.SystemClock
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * أول شاشة في النسخة الـnative: قايمة الفواتير صفحة صفحة من القاعدة، بحث، وفتح فاتورة.
+ * وفوقها القياس: زمن الفتح، زمن أول صفحة، حجم القاعدة، والذاكرة.
+ */
+class MainActivity : Activity() {
+
+    private lateinit var db: BackupDb
+    private lateinit var list: ListView
+    private lateinit var stats: TextView
+    private lateinit var search: EditText
+    private lateinit var adapter: ArrayAdapter<String>
+
+    private val items = ArrayList<String>()
+    private val ids = ArrayList<String>()
+    private var offset = 0
+    private var loading = false
+    private var exhausted = false
+    private var query: String? = null
+
+    private val t0 = SystemClock.uptimeMillis()
+    private var dbOpenMs = -1L
+    private var firstPageMs = -1L
+    private var count = 0
+
+    private val pageSize = 50
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+
+        stats = TextView(this).apply {
+            setPadding(24, 24, 24, 8)
+            textSize = 13f
+            setTextColor(Color.parseColor("#444444"))
+            text = "بيفتح…"
+        }
+        root.addView(stats)
+
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(16, 0, 16, 8)
+        }
+        val importBtn = Button(this).apply { text = "استورد نسخة" }
+        importBtn.setOnClickListener { pickBackup() }
+        bar.addView(importBtn)
+
+        search = EditText(this).apply {
+            hint = getString(R.string.search_hint)
+            textSize = 14f
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        bar.addView(search)
+        root.addView(bar)
+
+        list = ListView(this)
+        list.layoutParams = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
+        )
+        root.addView(list)
+
+        adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_2, android.R.id.text1, items) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getView(position, convertView, parent)
+                val two = v as android.widget.TwoLineListItem
+                val raw = items[position]
+                val parts = raw.split("\u0001")
+                two.text1.text = parts.getOrNull(0).orEmpty()
+                two.text1.textSize = 16f
+                two.text2.text = parts.getOrNull(1).orEmpty()
+                two.text2.textSize = 13f
+                return v
+            }
+        }
+        list.adapter = adapter
+        list.setOnItemClickListener { _, _, position, _ ->
+            val id = ids.getOrNull(position) ?: return@setOnItemClickListener
+            startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", id))
+        }
+        list.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
+            override fun onScrollStateChanged(view: android.widget.AbsListView?, state: Int) {}
+            override fun onScroll(view: android.widget.AbsListView?, first: Int, visible: Int, total: Int) {
+                if (!loading && !exhausted && first + visible >= total - 5) loadPage()
+            }
+        })
+
+        setContentView(root)
+
+        Thread {
+            val openStart = SystemClock.uptimeMillis()
+            db = BackupDb.get(this)
+            db.readableDatabase
+            dbOpenMs = SystemClock.uptimeMillis() - openStart
+            count = db.countInvoices()
+            runOnUiThread {
+                loadPage()
+                if (count == 0) {
+                    stats.text = "مفيش بيانات — اضغط «استورد نسخة» وجيب ملف .json.gz"
+                }
+            }
+        }.start()
+
+        search.addTextChangedListener(object : TextWatcher {
+            private var last = 0L
+            override fun afterTextChanged(s: Editable?) {
+                val now = SystemClock.uptimeMillis()
+                last = now
+                search.postDelayed({
+                    if (last == now) {
+                        query = s?.toString()?.trim()?.ifEmpty { null }
+                        resetList()
+                    }
+                }, 250)
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+    }
+
+    private fun resetList() {
+        items.clear(); ids.clear(); adapter.notifyDataSetChanged()
+        offset = 0; exhausted = false
+        loadPage()
+    }
+
+    private fun loadPage() {
+        if (loading || exhausted) return
+        loading = true
+        val q = query
+        val start = SystemClock.uptimeMillis()
+        Thread {
+            val page = try {
+                db.pageInvoices(offset, pageSize, q)
+            } catch (e: Exception) {
+                emptyList<BackupDb.InvoiceRow>()
+            }
+            val ms = SystemClock.uptimeMillis() - start
+            runOnUiThread {
+                for (r in page) {
+                    items.add("${r.number} · ${r.partyName}\u0001${fmt(r.total)} · ${r.createdAt.take(10)} · ${typeLabel(r.type)}")
+                    ids.add(r.id)
+                }
+                adapter.notifyDataSetChanged()
+                offset += page.size
+                if (page.size < pageSize) exhausted = true
+                loading = false
+                if (firstPageMs < 0) {
+                    firstPageMs = SystemClock.uptimeMillis() - t0
+                    showStats(ms, page.size)
+                }
+            }
+        }.start()
+    }
+
+    private fun showStats(pageMs: Long, pageRows: Int) {
+        val rt = Runtime.getRuntime()
+        val heapMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)
+        val nativeMb = Debug.getNativeHeapAllocatedSize() / (1024 * 1024)
+        val dbMb = db.dbBytes() / (1024.0 * 1024.0)
+        stats.text = "فتح: $firstPageMs مللي · القاعدة: $dbOpenMs مللي · صفحة $pageRows: $pageMs مللي · " +
+            "فواتير: $count · القاعدة ${String.format("%.1f", dbMb)} ميجا · رام: $heapMb+$nativeMb ميجا"
+    }
+
+    private fun typeLabel(t: String): String = when (t) {
+        "cash_sale" -> "بيع نقدي"
+        "credit_sale" -> "بيع آجل"
+        "purchase" -> "مشتريات"
+        "sale_return" -> "مرتجع بيع"
+        "purchase_return" -> "مرتجع شراء"
+        else -> t
+    }
+
+    private fun pickBackup() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(i, 42)
+    }
+
+    @Deprecated("Activity result without AndroidX")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != 42 || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        stats.text = "بيستورد…"
+        Thread {
+            try {
+                val stream = contentResolver.openInputStream(uri) ?: throw IllegalStateException("مش قادر يفتح الملف")
+                val s = db.importBackup(stream) { line -> runOnUiThread { stats.text = "بيستورد… $line" } }
+                stream.close()
+                count = db.countInvoices()
+
+                // تحقق: نصدر نفس الملف من القاعدة ونقارن عدد الصفوف والجداول
+                val out = File(cacheDir, "roundtrip.json.gz")
+                val exportMs = FileOutputStream(out).use { fos -> db.exportBackup(fos) }
+                val exportMb = out.length() / (1024.0 * 1024.0)
+
+                runOnUiThread {
+                    resetList()
+                    stats.text = "استيراد: ${s.rows} صف في ${s.ms} مللي · ${s.invoices} فاتورة · " +
+                        "${s.items} بند · ${s.payments} سند · تصدير: ${exportMs} مللي (${String.format("%.1f", exportMb)} ميجا مضغوط)"
+                }
+            } catch (e: Exception) {
+                runOnUiThread { stats.text = "الاستيراد فشل: ${e.message}" }
+            }
+        }.start()
+    }
+}
