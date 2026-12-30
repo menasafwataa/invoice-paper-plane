@@ -65,6 +65,7 @@ class ScreenshotTest {
     @Test
     fun screens() {
         importReal()
+        AndroidDb.get(ctx).setSetting("first_open_done", "1")
         val store = AndroidDb.get(ctx)
 
         val list = Robolectric.buildActivity(MainActivity::class.java).setup().get()
@@ -79,6 +80,12 @@ class ScreenshotTest {
 
         val stock = Robolectric.buildActivity(InventoryActivity::class.java).setup().get()
         shoot(stock, "3-stock")
+
+        val reports = Robolectric.buildActivity(ReportsActivity::class.java).setup().get()
+        shoot(reports, "5-reports")
+
+        val parties = Robolectric.buildActivity(PartiesActivity::class.java).setup().get()
+        shoot(parties, "6-parties")
 
         val item = store.itemsPage(0, 50, null).first { it.onHand > 0 }
         val itemActivity = Robolectric.buildActivity(

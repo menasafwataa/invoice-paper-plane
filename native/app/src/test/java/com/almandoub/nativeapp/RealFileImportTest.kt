@@ -29,6 +29,38 @@ class RealFileImportTest {
         return s
     }
 
+    /**
+     * **رقم واحد للحساب**: رصيد الطرف في القايمة لازم يساوي الرصيد اللي شاشة الفاتورة بتحسبه،
+     * لكل الـ٢١٥ طرف. أي فرق = شاشتين بيقولوا رقمين لنفس الحساب.
+     */
+    @Test
+    fun party_balance_matches_invoice_screen_for_every_party() {
+        val s = store()
+        var checked = 0
+        for (kind in listOf("customer", "supplier")) {
+            var offset = 0
+            while (true) {
+                val page = s.partiesPage(offset, 100, kind, null)
+                if (page.isEmpty()) break
+                for (p in page) {
+                    val st = s.partyStatement(p.id)!!
+                    assertEquals("رصيد ${p.name} في القايمة vs الكشف", p.balance, st.closing, 0.005)
+                    // والرصيد نفسه من شاشة الفاتورة (لو له فاتورة)
+                    val firstInvoice = st.rows.firstOrNull { !it.isVoucher && it.invoiceId != null }
+                    if (firstInvoice != null) {
+                        val d = s.invoiceDetail(firstInvoice.invoiceId!!)!!
+                        if (d.partyBalance != null) {
+                            assertEquals("رصيد ${p.name} من شاشة الفاتورة", p.balance, d.partyBalance!!, 0.005)
+                        }
+                    }
+                    checked++
+                }
+                offset += page.size
+            }
+        }
+        assertEquals(215, checked)
+    }
+
     @Test
     fun real_file_on_android_sqlite() {
         val s = store()

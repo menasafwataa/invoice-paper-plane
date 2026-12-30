@@ -182,11 +182,11 @@ private fun dumpAll(store: BackupStore, outDir: File) {
     fun q(sql: String, args: List<Any?> = emptyList()) = store.dumpQuery(sql, args)
 
     File(outDir, "invoices.csv").bufferedWriter().use { w ->
-        w.write("id,number,type,party_id,party_name,created_at,total,paid_stored,paid_shown,remaining,subtotal,lines_count,lines_sum,kept,effect_side,party_effect\n")
+        w.write("id,number,type,party_id,party_name,created_at,total,paid_stored,paid_shown,remaining,overpaid,previous_balance,balance_after,subtotal,lines_count,lines_sum,kept,effect_side,party_effect\n")
         for (r in q("SELECT id, number, type, party_id, party_name, created_at, total, paid, subtotal, lines_count, lines_sum, kept, effect_side, party_effect, payment_recorded, refund_cash FROM invoices ORDER BY created_at")) {
             val id = r[0] as String
             val d = store.invoiceDetail(id)!!
-            w.write(csv(listOf(id, d.number, d.type, d.partyId ?: "", d.partyName, d.createdAt, d.total, d.paidStored, d.paidShown, d.remaining ?: "", d.subtotal, d.linesCount, d.linesSum, d.kept, d.effectSide ?: "", d.effect ?: 0.0)))
+            w.write(csv(listOf(id, d.number, d.type, d.partyId ?: "", d.partyName, d.createdAt, d.total, d.paidStored, d.paidShown, d.remaining ?: "", d.overpaid, d.previousBalance, d.balanceAfter, d.subtotal, d.linesCount, d.linesSum, d.kept, d.effectSide ?: "", d.effect ?: 0.0)))
         }
     }
 

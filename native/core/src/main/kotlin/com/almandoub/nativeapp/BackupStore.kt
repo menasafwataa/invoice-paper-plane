@@ -32,7 +32,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
 
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
-        const val SCHEMA_VERSION = 8
+        const val SCHEMA_VERSION = 9
     }
 
     /**
@@ -92,6 +92,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 -- الباقي بعد السندات المربوطة بالفاتورة + نصيبها من السندات غير المربوطة (FIFO)،
                 -- والمدفوع المعروض = الإجمالي − الأثر. نفس invoiceBalance/paid-shown.ts.
                 remaining REAL, paid_shown REAL,
+                -- الزيادة المدفوعة: بتتعرض كسطر، مش بتتدفن في صفر.
+                overpaid REAL,
                 -- مجموع البنود وعددها محسوبين مرة واحدة وقت الاستيراد: القايمة بتعرض إجمالي
                 -- الفاتورة دايمًا، والفرق مع البنود بيتقال صريح بدل ما يتخم.
                 lines_count INTEGER, lines_sum REAL
@@ -487,9 +489,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             val remaining = if (isReturn) 0.0 else Money.round2(
                 Math.max(Money.round2(inv.total - paidNow) - Money.round2((linked[inv.id] ?: 0.0) + (fifo[inv.id] ?: 0.0)), 0.0)
             )
+            val overpaid = if (isReturn) 0.0 else Money.round2(Math.max(paidNow - inv.total, 0.0))
             sql.exec(
-                "UPDATE invoices SET remaining = ?, paid_shown = ? WHERE id = ?",
-                listOf(remaining, shownPaid, inv.id),
+                "UPDATE invoices SET remaining = ?, paid_shown = ?, overpaid = ? WHERE id = ?",
+                listOf(remaining, shownPaid, overpaid, inv.id),
             )
         }
     }
@@ -590,16 +593,6 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
         computeInvoiceRemaining()
 
-        // **رصيد كل طرف** (نفس `partyBalancesExactSql` في local-db.ts): افتتاحي + أثر المستندات
-        // المحتفظ بيها + أثر السندات. مصدر واحد، ومفيش شاشة بتحسب رصيد بنفسها.
-        sql.exec(
-            """UPDATE parties SET balance = COALESCE(opening_balance, 0)
-                 + COALESCE((SELECT SUM(i.party_effect) FROM invoices i
-                             WHERE i.party_key = parties.id AND COALESCE(i.kept, 1) = 1), 0)
-                 + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
-                             WHERE y.party_key = parties.id), 0)"""
-        )
-
         for (r in sql.query("SELECT id, party_type, direction, amount FROM payments")) {
             val id = r[0] as? String ?: continue
             val partyType = r[1] as? String
@@ -610,6 +603,17 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 listOf(voucherEffect(partyType, direction, amount), id),
             )
         }
+
+        // **رصيد كل طرف** (نفس `partyBalancesExactSql` في local-db.ts): افتتاحي + أثر المستندات
+        // المحتفظ بيها + أثر السندات. مصدر واحد، ومفيش شاشة بتحسب رصيد بنفسها.
+        sql.exec(
+            """UPDATE parties SET balance = COALESCE(opening_balance, 0)
+                 + COALESCE((SELECT SUM(i.party_effect) FROM invoices i
+                             WHERE i.party_key = parties.id AND COALESCE(i.kept, 1) = 1), 0)
+                 + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
+                             WHERE y.party_key = parties.id), 0)"""
+        )
+
     }
 
     data class Line(
@@ -651,6 +655,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val linesSum: Double,
         val previousBalance: Double,
         val balanceAfter: Double,
+        val overpaid: Double,
     )
 
     fun invoiceDetail(id: String): InvoiceDetail? {
@@ -658,7 +663,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             """SELECT id, number, type, party_id, party_name, created_at, subtotal, discount,
                       extra_charges, total, paid, payment_recorded, refund_cash, party_effect,
                       effect_side, sales_effect, notes, kept, lines_count, lines_sum,
-                      COALESCE(remaining,0), COALESCE(paid_shown,0), COALESCE(created_ms,0)
+                      COALESCE(remaining,0), COALESCE(paid_shown,0), COALESCE(created_ms,0), COALESCE(overpaid,0)
                FROM invoices WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
@@ -702,17 +707,33 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                    FROM parties p WHERE p.id = ? LIMIT 1""",
                 listOf(partyId),
             ).firstOrNull()
+            // **الحساب السابق** بترتيب البرنامج نفسه: التاريخ، وبعده رقم المستند، وبعده المعرّف —
+            // ١٧٣٨ فاتورة بتشارك فاتورة تانية نفس اللحظة بالمللي، والمقارنة الصارمة كانت بتسيب
+            // الإخوة بره الحساب (١٢٥٩ فاتورة).
             val ms = (head[22] as? Number)?.toLong() ?: 0L
-            val prevRow = sql.query(
+            val tail = numberTail(head[1] as? String) ?: -1L
+            val afterSum = sql.query(
+                """SELECT
+                     COALESCE((SELECT SUM(i.party_effect) FROM invoices i
+                        WHERE i.party_key = ? AND COALESCE(i.kept,1) = 1 AND i.id <> ?
+                          AND (COALESCE(i.created_ms,0) > ?
+                               OR (COALESCE(i.created_ms,0) = ? AND (COALESCE(i.number_tail,-1) > ?
+                                   OR (COALESCE(i.number_tail,-1) = ? AND i.id > ?))))), 0)
+                   + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
+                        WHERE y.party_key = ? AND COALESCE(y.created_ms,0) >= ?), 0)""",
+                listOf(partyId, id, ms, ms, tail, tail, id, partyId, ms),
+            ).firstOrNull()?.get(0) as? Number
+            val closingRow = sql.query(
                 """SELECT COALESCE(p.opening_balance,0)
                      + COALESCE((SELECT SUM(i.party_effect) FROM invoices i
-                                 WHERE i.party_key = p.id AND COALESCE(i.kept,1) = 1 AND COALESCE(i.created_ms,0) < ?), 0)
+                                 WHERE i.party_key = p.id AND COALESCE(i.kept,1) = 1), 0)
                      + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
-                                 WHERE y.party_key = p.id AND COALESCE(y.created_ms,0) < ?), 0)
+                                 WHERE y.party_key = p.id), 0)
                    FROM parties p WHERE p.id = ? LIMIT 1""",
-                listOf(ms, ms, partyId),
+                listOf(partyId),
             ).firstOrNull()
-            previous = Money.round2((prevRow?.get(0) as? Number)?.toDouble() ?: 0.0)
+            val closing = Money.round2((closingRow?.get(0) as? Number)?.toDouble() ?: 0.0)
+            previous = Money.round2(closing - (eff?.amount ?: 0.0) - ((afterSum as? Number)?.toDouble() ?: 0.0))
             if (row == null) note = "العميل مش موجود في قايمة العملاء، فالرصيد مش مقدر يتحسب"
             else partyBalance = Money.round2((row[0] as? Number)?.toDouble() ?: 0.0)
         }
@@ -744,6 +765,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             linesSum = (head[19] as? Number)?.toDouble() ?: Money.round2(lines.sumOf { it.total }),
             previousBalance = previous,
             balanceAfter = Money.round2(previous + (eff?.amount ?: 0.0)),
+            overpaid = (head[23] as? Number)?.toDouble() ?: 0.0,
         )
     }
 
@@ -1197,6 +1219,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
 
     fun dbBytes(): Long = dbBytesProvider()
+
+    /** إعدادات الجهاز (اسم المحل والتليفون من أول فتح) — محفوظة جوه القاعدة. */
+    fun setting(key: String): String? = meta("set:$key")
+
+    fun setSetting(key: String, value: String) {
+        putMeta("set:$key", value)
+    }
 
     /** قراءة خام للتفريغ والفحص الخارجي (مش للشاشات). */
     fun dumpQuery(query: String, args: List<Any?> = emptyList()): List<List<Any?>> = sql.query(query, args)

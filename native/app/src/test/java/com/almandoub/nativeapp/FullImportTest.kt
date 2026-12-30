@@ -70,7 +70,8 @@ class FullImportTest {
         assertNotNull(detail)
         assertEquals(250.0, detail!!.total, 0.001)
         assertEquals(50.0, detail.paidShown, 0.001)
-        assertEquals(200.0, detail.remaining!!, 0.001)
+        // الباقي = (الإجمالي − المدفوع) − نصيب السند غير المربوط (٤٠) = ١٦٠
+        assertEquals(160.0, detail.remaining!!, 0.001)
         // رصيد العميل = افتتاحي ١٠٠ + أثر i1 (٢٥٠−٥٠) + أثر i2 (١٠٠−١٠٠) − سند ٤٠ = ٢٦٠
         assertEquals(260.0, detail.partyBalance!!, 0.001)
         assertEquals(1, detail.lines.size)

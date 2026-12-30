@@ -1,0 +1,73 @@
+package com.almandoub.nativeapp
+
+import android.app.Activity
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+
+/** أول فتح: اسم المحل والتليفون — إلزامي، من غير نت ومن غير أي كود تحقق. */
+class FirstOpenActivity : Activity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(40, 40, 40, 40)
+        }
+        col.addView(TextView(this).apply {
+            text = "أهلاً بيك"
+            textSize = 24f
+            setPadding(0, 0, 0, 8)
+        })
+        col.addView(TextView(this).apply {
+            text = "اكتب اسم المحل ورقم تليفونك — بيتكتبوا على كل فاتورة وسند."
+            textSize = 15f
+            setTextColor(Color.parseColor("#555555"))
+            setPadding(0, 0, 0, 24)
+        })
+
+        val name = EditText(this).apply { hint = "اسم المحل"; textSize = 17f }
+        val phone = EditText(this).apply {
+            hint = "رقم التليفون"
+            textSize = 17f
+            inputType = android.text.InputType.TYPE_CLASS_PHONE
+        }
+        col.addView(name)
+        col.addView(phone)
+
+        val error = TextView(this).apply { setTextColor(Color.parseColor("#B00020")); textSize = 14f }
+        col.addView(error)
+
+        val save = Button(this).apply { text = "تمام" }
+        save.setOnClickListener {
+            val n = name.text.toString().trim()
+            val p = phone.text.toString().trim()
+            if (n.isEmpty() || p.isEmpty()) {
+                error.text = "الاسم والتليفون مطلوبين"
+                return@setOnClickListener
+            }
+            try {
+                val db = AndroidDb.get(this)
+                db.setSetting("store_name", n)
+                db.setSetting("store_phone", p)
+                db.setSetting("first_open_done", "1")
+            } catch (e: Throwable) {
+                error.text = "مش قادر يحفظ: ${e.message}"
+                return@setOnClickListener
+            }
+            startActivity(Intent(this, MainActivity::class.java))
+            finish()
+        }
+        col.addView(save)
+
+        setContentView(col)
+    }
+}

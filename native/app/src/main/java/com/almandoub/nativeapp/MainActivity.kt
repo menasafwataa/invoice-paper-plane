@@ -93,6 +93,10 @@ class MainActivity : Activity() {
         stockBtn.setOnClickListener { startActivity(Intent(this, InventoryActivity::class.java)) }
         bar.addView(stockBtn)
 
+        val exportBtn = Button(this).apply { text = "نسخة احتياطية" }
+        exportBtn.setOnClickListener { createBackup() }
+        bar.addView(exportBtn)
+
         val importBtn = Button(this).apply { text = "استورد نسخة" }
         importBtn.setOnClickListener { pickBackup() }
         bar.addView(importBtn)
@@ -277,6 +281,30 @@ class MainActivity : Activity() {
         else -> t
     }
 
+    private fun createBackup() {
+        val name = "sales-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd'T'HH-mm-ss", java.util.Locale.US)
+            .format(java.util.Date()) + ".json.gz"
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/gzip"
+            putExtra(Intent.EXTRA_TITLE, name)
+        }
+        startActivityForResult(i, 43)
+    }
+
+    private fun exportTo(uri: android.net.Uri) {
+        stats.text = "بيصدّر…"
+        Thread {
+            try {
+                val ms = contentResolver.openOutputStream(uri)?.use { out -> db.exportBackup(out) }
+                    ?: throw IllegalStateException("مش قادر يكتب الملف")
+                runOnUiThread { stats.text = "النسخة اتكتبت في ${ms} مللي" }
+            } catch (e: Throwable) {
+                runOnUiThread { stats.text = "التصدير فشل: ${e.javaClass.simpleName}: ${e.message}" }
+            }
+        }.start()
+    }
+
     private fun pickBackup() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -288,7 +316,12 @@ class MainActivity : Activity() {
     @Deprecated("Activity result without AndroidX")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 42 || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
+        if (requestCode == 43) {
+            data?.data?.let { exportTo(it) }
+            return
+        }
+        if (requestCode != 42) return
         val uri = data?.data ?: return
         val fileName = try {
             contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)

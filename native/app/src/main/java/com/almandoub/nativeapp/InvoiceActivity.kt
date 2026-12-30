@@ -64,9 +64,11 @@ class InvoiceActivity : Activity() {
         val remaining = detail.remaining
         col.addView(
             if (remaining == null) row("الباقي على الفاتورة", "مش مقدر يتحسب")
-            else if (remaining < 0) row("زيادة مدفوعة (رصيد للطرف)", money(-remaining) + " — تفضل في حسابه")
             else row("الباقي على الفاتورة", money(remaining))
         )
+        if (detail.overpaid > 0.005) {
+            col.addView(row("زيادة مدفوعة (رصيد للطرف)", money(detail.overpaid) + " — تفضل في حسابه"))
+        }
         if (detail.discount != 0.0) col.addView(row("الخصم", money(detail.discount)))
         if (detail.extraCharges != 0.0) col.addView(row("إضافات", money(detail.extraCharges)))
         col.addView(
@@ -113,8 +115,39 @@ class InvoiceActivity : Activity() {
             col.addView(line(notes))
         }
 
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 18, 0, 0) }
+        val share = android.widget.Button(this).apply { text = "مشاركة" }
+        share.setOnClickListener { shareInvoice(detail) }
+        val print = android.widget.Button(this).apply { text = "طباعة" }
+        print.setOnClickListener { printInvoice(detail) }
+        actions.addView(share); actions.addView(print)
+        col.addView(actions)
+
         col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
         setContentView(scroll)
+    }
+
+    private fun shareInvoice(detail: BackupStore.InvoiceDetail) {
+        val text = Paper.shareText(detail, "")
+        val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(android.content.Intent.EXTRA_TEXT, text)
+        }
+        startActivity(android.content.Intent.createChooser(intent, "مشاركة الفاتورة"))
+    }
+
+    private fun printInvoice(detail: BackupStore.InvoiceDetail) {
+        val html = Paper.printHtml(detail, "")
+        val web = android.webkit.WebView(this)
+        web.settings.javaScriptEnabled = false
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+                val adapter = view.createPrintDocumentAdapter("invoice-${detail.number}")
+                pm.print("فاتورة ${detail.number}", adapter, null)
+            }
+        }
     }
 
     private fun typeLabel(t: String): String = when (t) {

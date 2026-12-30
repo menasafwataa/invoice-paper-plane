@@ -23,6 +23,11 @@
             android:label="@string/invoice" />
 
         <activity
+            android:name=".FirstOpenActivity"
+            android:exported="false"
+            android:label="@string/app_name" />
+
+        <activity
             android:name=".ReportsActivity"
             android:exported="false"
             android:label="@string/reports" />
