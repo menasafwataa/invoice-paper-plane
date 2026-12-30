@@ -19,6 +19,13 @@ describe("شريط كشف الحساب", () => {
   });
 
   it("الصفحة ليها مساحة تكفي الشريطين", () => {
-    expect(SRC).toContain('<div className="pb-44">');
+    /**
+     * **المساحة بتتقاس بالرقم مش بالحرف** (٣٠ ديسمبر ٢٠٢٦): التست كان بيدوّر على `pb-44` بالحرف،
+     * والحاوية بقت `pb-56` (مساحة أكبر للشريطين) فبقى أحمر وهو سليم. المطلوب: أي مساحة ≥ ١٧٦ بكسل
+     * (pb-44) — الزيادة مكسب، والنقص هو العيب.
+     */
+    const pad = [...SRC.matchAll(/className="pb-(\d+)"/g)].map((m) => Number(m[1]));
+    expect(pad.length).toBeGreaterThan(0);
+    expect(Math.max(...pad)).toBeGreaterThanOrEqual(44);
   });
 });
