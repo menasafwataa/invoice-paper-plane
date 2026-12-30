@@ -92,6 +92,10 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             addView(barRow)
         }
+        val newBtn = Button(this).apply { text = "فاتورة جديدة" }
+        newBtn.setOnClickListener { startActivity(Intent(this, NewInvoiceActivity::class.java)) }
+        barRow.addView(newBtn)
+
         val settingsBtn = Button(this).apply { text = "الإعدادات" }
         settingsBtn.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         barRow.addView(settingsBtn)

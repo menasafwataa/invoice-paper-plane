@@ -1462,6 +1462,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             }
     }
 
+    /** سعر بيع الصنف — بيتحط في سطر الفاتورة الجديدة كبداية، والمستخدم يعدّله. */
+    fun salePrice(productId: String): Double =
+        (sql.query("SELECT COALESCE(sale_price,0) FROM products WHERE id = ? LIMIT 1", listOf(productId))
+            .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+
     fun countItems(): Int =
         (sql.query("SELECT COUNT(*) FROM products").firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
 

@@ -73,7 +73,16 @@ class ScreenshotTest {
         val list = Robolectric.buildActivity(MainActivity::class.java).setup().get()
         shoot(list, "1-invoices")
 
+        // شاشة فاتورة جديدة (فاضية) وشاشة تعديل فاتورة موجودة
+        val fresh = Robolectric.buildActivity(NewInvoiceActivity::class.java).setup().get()
+        shoot(fresh, "10-new-invoice")
+
         val inv = store.pageInvoices(0, 50, "L-CR-16709").first()
+        val edit = Robolectric.buildActivity(
+            NewInvoiceActivity::class.java,
+            android.content.Intent(ctx, NewInvoiceActivity::class.java).putExtra("id", inv.id),
+        ).setup().get()
+        shoot(edit, "11-edit-invoice")
         val invoiceActivity = Robolectric.buildActivity(
             InvoiceActivity::class.java,
             android.content.Intent(ctx, InvoiceActivity::class.java).putExtra("id", inv.id),

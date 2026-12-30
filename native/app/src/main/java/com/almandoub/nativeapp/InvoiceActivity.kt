@@ -51,6 +51,19 @@ class InvoiceActivity : Activity() {
         }
 
         col.addView(title("فاتورة ${detail.number}"))
+        if (detail.kept) {
+            col.addView(
+                android.widget.Button(this).apply {
+                    text = "تعديل الفاتورة"
+                    setOnClickListener {
+                        startActivity(
+                            android.content.Intent(this@InvoiceActivity, NewInvoiceActivity::class.java)
+                                .putExtra("id", detail.id)
+                        )
+                    }
+                }
+            )
+        }
         col.addView(line("النوع: " + typeLabel(detail.type)))
         col.addView(line("الطرف: ${detail.partyName}"))
         col.addView(line("التاريخ: ${detail.createdAt.take(10)}"))

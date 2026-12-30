@@ -1,0 +1,328 @@
+package com.almandoub.nativeapp
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
+import android.graphics.Color
+import android.text.InputType
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/**
+ * **فاتورة جديدة أو تعديل فاتورة**. الشاشة بتجمع، والحساب كله في `BackupStore` — الشاشة مش بتحسب
+ * أي رقم بنفسها (لا إجمالي ولا رصيد)، عشان ما يبقاش في البرنامج رقمين لنفس الحاجة.
+ */
+class NewInvoiceActivity : Activity() {
+
+    private lateinit var db: BackupStore
+    private var invoiceId: String? = null
+    private var type = "credit_sale"
+
+    private lateinit var partyName: EditText
+    private lateinit var discount: EditText
+    private lateinit var extra: EditText
+    private lateinit var paid: EditText
+    private lateinit var notes: EditText
+    private lateinit var linesBox: LinearLayout
+    private lateinit var totalView: TextView
+    private lateinit var typeRow: LinearLayout
+    private var partyId: String? = null
+
+    private data class Row(val productId: String?, val name: String, val unit: String?, val qty: EditText, val price: EditText)
+
+    private val rows = ArrayList<Row>()
+
+    private val types = listOf(
+        "credit_sale" to "بيع آجل",
+        "cash_sale" to "بيع نقدي",
+        "sale_return" to "مرتجع بيع",
+        "purchase" to "مشتريات",
+        "purchase_return" to "مرتجع شراء",
+    )
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        db = AndroidDb.get(this)
+        invoiceId = intent.getStringExtra("id")
+        try {
+            buildUi()
+            invoiceId?.let { load(it) }
+        } catch (e: Throwable) {
+            setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
+        }
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun buildUi() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        val title = TextView(this).apply {
+            text = if (invoiceId == null) "فاتورة جديدة" else "تعديل فاتورة"
+            textSize = 20f
+            setTextColor(Color.BLACK)
+            setPadding(0, 0, 0, dp(8))
+        }
+        root.addView(title)
+
+        // النوع
+        typeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        for ((key, label) in types) {
+            val b = Button(this).apply {
+                text = label
+                textSize = 11f
+                setOnClickListener {
+                    type = key
+                    paintTypes()
+                }
+            }
+            typeRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        root.addView(typeRow)
+
+        // الطرف
+        val partyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        partyName = EditText(this).apply { hint = "اسم العميل أو المورد"; textSize = 14f }
+        partyRow.addView(partyName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        partyRow.addView(Button(this).apply {
+            text = "اختر"
+            setOnClickListener { pickParty() }
+        })
+        root.addView(partyRow)
+
+        // الأصناف
+        root.addView(TextView(this).apply { text = "الأصناف"; textSize = 16f; setPadding(0, dp(8), 0, dp(4)) })
+        linesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(linesBox)
+        root.addView(Button(this).apply {
+            text = "أضف صنف"
+            setOnClickListener { pickProduct() }
+        })
+
+        totalView = TextView(this).apply { textSize = 16f; setTextColor(Color.BLACK); setPadding(0, dp(8), 0, dp(8)) }
+        root.addView(totalView)
+
+        // الأرقام
+        discount = numberField(root, "الخصم")
+        extra = numberField(root, "إضافات")
+        paid = numberField(root, "المدفوع")
+        notes = EditText(this).apply { hint = "ملاحظات"; textSize = 14f }
+        root.addView(notes)
+
+        root.addView(Button(this).apply {
+            text = "احفظ"
+            setOnClickListener { save() }
+        })
+
+        setContentView(ScrollView(this).apply { addView(root) })
+        paintTypes()
+        recalc()
+    }
+
+    private fun numberField(parent: LinearLayout, label: String): EditText {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        row.addView(TextView(this).apply { text = label; textSize = 14f; setPadding(0, 0, dp(8), 0) })
+        val e = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            textSize = 14f
+            setText("0")
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(s: android.text.Editable?) = recalc()
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            })
+        }
+        row.addView(e, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        parent.addView(row)
+        return e
+    }
+
+    private fun paintTypes() {
+        for (i in 0 until typeRow.childCount) {
+            val b = typeRow.getChildAt(i) as Button
+            val key = types[i].first
+            b.alpha = if (key == type) 1f else 0.55f
+        }
+    }
+
+    private fun num(e: EditText): Double = e.text.toString().trim().toDoubleOrNull() ?: 0.0
+
+    private fun draft(): BackupStore.InvoiceDraft {
+        val lines = rows.map {
+            BackupStore.DraftLine(
+                productId = it.productId,
+                productName = it.name,
+                unit = it.unit,
+                qty = num(it.qty),
+                price = num(it.price),
+            )
+        }
+        return BackupStore.InvoiceDraft(
+            type = type,
+            partyId = partyId,
+            partyName = partyName.text.toString().trim(),
+            createdAt = java.time.Instant.now().toString(),
+            lines = lines,
+            discount = num(discount),
+            extraCharges = num(extra),
+            paid = num(paid),
+            paymentRecorded = true,
+            notes = notes.text.toString().trim().ifEmpty { null },
+        )
+    }
+
+    private fun recalc() {
+        val d = draft()
+        totalView.text = "الإجمالي: ${Money.round2(d.total)}  ·  البنود: ${d.lines.size}"
+    }
+
+    private fun addRow(productId: String?, name: String, unit: String?, price: Double) {
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val nameView = TextView(this).apply { text = name; textSize = 13f }
+        row.addView(nameView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
+        val qty = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText("1")
+            textSize = 13f
+            addTextChangedListener(simpleWatcher())
+        }
+        row.addView(qty, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val priceView = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setText(if (price == 0.0) "" else price.toString())
+            textSize = 13f
+            addTextChangedListener(simpleWatcher())
+        }
+        row.addView(priceView, LinearLayout.LayoutParams(dp(84), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val del = Button(this).apply {
+            text = "✕"
+            textSize = 11f
+            setOnClickListener {
+                linesBox.removeView(row)
+                rows.removeAll { it.qty === qty }
+                recalc()
+            }
+        }
+        row.addView(del)
+        linesBox.addView(row)
+        rows.add(Row(productId, name, unit, qty, priceView))
+        recalc()
+    }
+
+    private fun simpleWatcher() = object : android.text.TextWatcher {
+        override fun afterTextChanged(s: android.text.Editable?) = recalc()
+        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+    }
+
+    /** اختيار طرف: بحث بالاسم، والقايمة بتتحدث مع الكتابة. */
+    private fun pickParty() {
+        val kind = if (type == "purchase" || type == "purchase_return") "supplier" else "customer"
+        val input = EditText(this).apply { hint = "ابحث بالاسم"; setText(partyName.text) }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        fun fill(q: String?) {
+            list.removeAllViews()
+            for (p in db.partiesPage(0, 20, kind, q)) {
+                list.addView(Button(this).apply {
+                    text = "${p.name} — ${Money.round2(p.balance)}"
+                    textSize = 13f
+                    setOnClickListener {
+                        partyId = p.id
+                        partyName.setText(p.name)
+                        (scroll.parent as? android.app.Dialog)?.dismiss()
+                    }
+                })
+            }
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = fill(s?.toString())
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(input)
+            addView(scroll)
+        }
+        fill(input.text.toString())
+        AlertDialog.Builder(this).setTitle("اختر الطرف").setView(box).setNegativeButton("إلغاء", null).show()
+    }
+
+    /** اختيار صنف: بحث، ودوس عليه يتحط في الفاتورة بسعره. */
+    private fun pickProduct() {
+        val input = EditText(this).apply { hint = "ابحث باسم الصنف أو الكود" }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        fun fill(q: String?) {
+            list.removeAllViews()
+            for (p in db.itemsPage(0, 15, q)) {
+                list.addView(Button(this).apply {
+                    text = "${p.name} — متاح ${Money.round2(p.onHand)}"
+                    textSize = 13f
+                    setOnClickListener {
+                        addRow(p.id, p.name, p.unit, db.salePrice(p.id))
+                        (scroll.parent as? android.app.Dialog)?.dismiss()
+                    }
+                })
+            }
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = fill(s?.toString())
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(input)
+            addView(scroll)
+        }
+        fill(null)
+        AlertDialog.Builder(this).setTitle("أضف صنف").setView(box).setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun load(id: String) {
+        val d = db.invoiceDetail(id) ?: return
+        type = d.type
+        partyId = d.partyId
+        partyName.setText(d.partyName)
+        discount.setText(d.discount.toString())
+        extra.setText(d.extraCharges.toString())
+        paid.setText(d.paidStored.toString())
+        notes.setText(d.notes ?: "")
+        for (l in d.lines) addRow(null, l.productName, l.unit, l.price)
+        // الكميات من المستند نفسه
+        for (i in d.lines.indices) if (i < rows.size) rows[i].qty.setText(d.lines[i].qty.toString())
+        paintTypes()
+        recalc()
+    }
+
+    private fun save() {
+        val d = draft()
+        if (d.lines.isEmpty()) {
+            AlertDialog.Builder(this).setMessage("الفاتورة مالهاش أصناف").setPositiveButton("تمام", null).show()
+            return
+        }
+        if (d.partyId == null && d.partyName.isEmpty() && type != "cash_sale") {
+            AlertDialog.Builder(this).setMessage("اكتب اسم الطرف أو اختاره من القايمة").setPositiveButton("تمام", null).show()
+            return
+        }
+        val id = invoiceId
+        if (id == null) {
+            val newId = db.saveInvoice(d)
+            startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", newId))
+        } else {
+            db.updateInvoice(id, d)
+            startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", id))
+        }
+        finish()
+    }
+}

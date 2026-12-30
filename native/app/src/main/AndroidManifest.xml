@@ -56,5 +56,9 @@
             android:name=".ItemActivity"
             android:exported="false"
             android:label="@string/item" />
+        <activity
+            android:name=".NewInvoiceActivity"
+            android:exported="false"
+            android:label="فاتورة جديدة" />
     </application>
 </manifest>
