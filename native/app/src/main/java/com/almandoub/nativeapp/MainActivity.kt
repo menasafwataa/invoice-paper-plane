@@ -115,7 +115,7 @@ class MainActivity : Activity() {
         Thread {
             val openStart = SystemClock.uptimeMillis()
             db = AndroidDb.get(this)
-            db.readableDatabase
+            db.hasData()
             dbOpenMs = SystemClock.uptimeMillis() - openStart
             count = db.countInvoices()
             runOnUiThread {

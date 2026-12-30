@@ -57,9 +57,16 @@ object AndroidDb {
         synchronized(this) {
             store?.let { return it }
             val app = context.applicationContext
-            val helper = object : SQLiteOpenHelper(app, NAME, null, 1) {
+            val helper = object : SQLiteOpenHelper(app, NAME, null, 2) {
                 override fun onCreate(db: SQLiteDatabase) {}
-                override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+
+                // بناء تجريبي: لو الشكل اتغيّر، القاعدة تتبني من جديد والملف يستورد تاني.
+                // (في نسخة الإصدار لازم ترقية بتحافظ على البيانات.)
+                override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    for (t in listOf("rows", "chunks", "invoice_raw", "invoices", "invoice_items", "parties", "payments", "products", "meta")) {
+                        db.execSQL("DROP TABLE IF EXISTS $t")
+                    }
+                }
             }
             val s = BackupStore(AndroidSql(helper.writableDatabase)) {
                 app.getDatabasePath(NAME).length()

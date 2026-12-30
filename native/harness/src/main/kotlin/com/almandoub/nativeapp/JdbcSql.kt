@@ -50,6 +50,7 @@ class JdbcSql(private val conn: Connection) : Sql {
                 is Double -> ps.setDouble(i + 1, v)
                 is Float -> ps.setDouble(i + 1, v.toDouble())
                 is Boolean -> ps.setInt(i + 1, if (v) 1 else 0)
+                is ByteArray -> ps.setBytes(i + 1, v)
                 else -> ps.setString(i + 1, v.toString())
             }
         }

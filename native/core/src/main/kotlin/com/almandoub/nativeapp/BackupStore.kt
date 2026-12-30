@@ -33,13 +33,20 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     }
 
     fun createSchema() {
+        // النسخة الأصلية من كل صف (نص JSON بالحرف) محفوظة مضغوطة في قطع ميجا: أمين ١٠٠٪ عند
+        // التصدير، ومساحته أقل من عُشر النص الخام.
         sql.exec(
-            """CREATE TABLE IF NOT EXISTS rows (
-                tbl TEXT NOT NULL, seq INTEGER NOT NULL, id TEXT, json TEXT NOT NULL,
-                PRIMARY KEY (tbl, seq)
+            """CREATE TABLE IF NOT EXISTS chunks (
+                tbl TEXT NOT NULL, seq INTEGER NOT NULL, rows INTEGER NOT NULL,
+                data BLOB NOT NULL, PRIMARY KEY (tbl, seq)
             )"""
         )
-        sql.exec("CREATE INDEX IF NOT EXISTS i_rows_tbl_id ON rows(tbl, id)")
+        // مكان فاتورة واحدة جوه القطع — عشان فتح فاتورة يقرا قطعة واحدة مش الجدول كله.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS invoice_raw (
+                id TEXT PRIMARY KEY, chunk INTEGER NOT NULL, idx INTEGER NOT NULL
+            )"""
+        )
         sql.exec(
             """CREATE TABLE IF NOT EXISTS invoices (
                 id TEXT PRIMARY KEY, number TEXT, number_tail INTEGER, type TEXT,
@@ -97,7 +104,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val order = ArrayList<String>()
 
         sql.transaction {
-            for (t in listOf("rows", "invoices", "invoice_items", "parties", "payments", "products", "meta")) {
+            for (t in listOf("chunks", "invoice_raw", "invoices", "invoice_items", "parties", "payments", "products", "meta")) {
                 sql.exec("DELETE FROM $t")
             }
             GZIPInputStream(input, 1 shl 16).use { gz ->
@@ -113,9 +120,35 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                     tables++
                     j.beginArray()
                     var seq = 0
+                    var chunkNo = 0
+                    var inChunk = 0
+                    val buf = StringBuilder(1 shl 20)
+                    fun flushChunk() {
+                        if (inChunk == 0) return
+                        val bytes = buf.toString().toByteArray(Charsets.UTF_8)
+                        val out = java.io.ByteArrayOutputStream(bytes.size / 4 + 64)
+                        GZIPOutputStream(out, 1 shl 15).use { it.write(bytes) }
+                        sql.exec(
+                            "INSERT INTO chunks(tbl, seq, rows, data) VALUES(?,?,?,?)",
+                            listOf(name, chunkNo, inChunk, out.toByteArray()),
+                        )
+                        chunkNo++
+                        inChunk = 0
+                        buf.setLength(0)
+                    }
                     while (j.hasNext()) {
                         val row = j.value() as JSONObject
-                        storeRow(name, seq, row)
+                        if (inChunk > 0) buf.append(',')
+                        buf.append(row.toString())
+                        if (name == "invoices") {
+                            val id = row.optString("id", "").ifEmpty { null }
+                            if (id != null) sql.exec(
+                                "INSERT OR REPLACE INTO invoice_raw(id, chunk, idx) VALUES(?,?,?)",
+                                listOf(id, chunkNo, inChunk),
+                            )
+                        }
+                        inChunk++
+                        storeRow(name, row)
                         seq++
                         rows++
                         when (name) {
@@ -123,7 +156,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                             "invoice_items" -> items++
                             "payments" -> payments++
                         }
+                        if (buf.length >= (1 shl 20)) flushChunk()
                     }
+                    flushChunk()
                     j.endArray()
                     onProgress("$name: $seq")
                 }
@@ -135,13 +170,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         return ImportStats(tables, rows, invoices, items, payments, System.currentTimeMillis() - started)
     }
 
-    private fun storeRow(table: String, seq: Int, row: JSONObject) {
-        val json = row.toString()
+    private fun storeRow(table: String, row: JSONObject) {
         val id = row.optString("id", "").ifEmpty { null }
-        sql.exec(
-            "INSERT OR REPLACE INTO rows(tbl, seq, id, json) VALUES(?,?,?,?)",
-            listOf(table, seq, id, json),
-        )
         when (table) {
             "invoices" -> projectInvoice(row, id)
             "invoice_items" -> projectItem(row, id)
@@ -220,11 +250,20 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 first = false
                 w.write(JSONObject.quote(t))
                 w.write(":[")
-                var firstRow = true
-                for (r in sql.query("SELECT json FROM rows WHERE tbl = ? ORDER BY seq", listOf(t))) {
-                    if (!firstRow) w.write(",")
-                    firstRow = false
-                    w.write(r[0] as String)
+                var firstChunk = true
+                for (r in sql.query("SELECT data FROM chunks WHERE tbl = ? ORDER BY seq", listOf(t))) {
+                    if (!firstChunk) w.write(",")
+                    firstChunk = false
+                    val blob = r[0] as ByteArray
+                    java.util.zip.GZIPInputStream(blob.inputStream(), 1 shl 15).use { gz ->
+                        val reader = InputStreamReader(gz, Charsets.UTF_8)
+                        val cb = CharArray(1 shl 15)
+                        while (true) {
+                            val n = reader.read(cb)
+                            if (n <= 0) break
+                            w.write(cb, 0, n)
+                        }
+                    }
                 }
                 w.write("]")
             }
@@ -288,9 +327,27 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
     }
 
-    fun invoiceJson(id: String): String? =
-        sql.query("SELECT json FROM rows WHERE tbl = 'invoices' AND id = ? LIMIT 1", listOf(id))
-            .firstOrNull()?.get(0) as? String
+    /** فاتورة واحدة: بنقرا القطعة اللي فيها بس ونستخرج الصف منها. */
+    fun invoiceJson(id: String): String? {
+        val loc = sql.query("SELECT chunk, idx FROM invoice_raw WHERE id = ? LIMIT 1", listOf(id)).firstOrNull()
+            ?: return null
+        val chunk = (loc[0] as? Number)?.toInt() ?: return null
+        val idx = (loc[1] as? Number)?.toInt() ?: return null
+        val data = sql.query("SELECT data FROM chunks WHERE tbl = 'invoices' AND seq = ?", listOf(chunk))
+            .firstOrNull()?.get(0) as? ByteArray ?: return null
+        val text = java.util.zip.GZIPInputStream(data.inputStream(), 1 shl 15)
+            .use { it.readBytes().toString(Charsets.UTF_8) }
+        val j = JsonIn(java.io.StringReader("[$text]"))
+        j.beginArray()
+        var i = 0
+        while (j.hasNext()) {
+            val v = j.value()
+            if (i == idx) return v.toString()
+            i++
+        }
+        j.endArray()
+        return null
+    }
 
     fun invoiceLines(invoiceId: String): List<String> =
         sql.query(
