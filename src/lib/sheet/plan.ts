@@ -328,6 +328,13 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
       continue;
     }
 
+    /**
+     * **الكمية بتتشال قبل حساب «هيتغيّر إيه»** (٣٠ ديسمبر ٢٠٢٦): الشاشة كانت بتحسب التغييرات و`s qty`
+     * لسه جوه القيم، فصف الملف اللي فرقه الوحيد الكمية كان يطلع «هيتحدّث» ومكتوب فيه «الكمية» —
+     * والكتابة بتشيل الكمية بعدين، فما بيتغيّرش أي حاجة. معاينة بتقول حاجة والكتابة بتعمل غيرها.
+     * الرصيد بيتغيّر من الجرد أو حركة مخزون، والملف بياخده للأصناف الجديدة بس.
+     */
+    if (kind === "products") delete values["qty"];
     changes = [];
     for (const key of Object.keys(values)) {
       if (key === "name") continue;
@@ -371,11 +378,15 @@ export function buildSheetPlan(input: PlanInput): SheetPlan {
       error++;
       continue;
     }
-    if (kind === "products") delete values["qty"];
     planned.push({ rowNumber: row.rowNumber, action: "update", values: values as unknown as SheetValues, changes, name });
     update++;
   }
 
+  if (kind === "products" && has("qty") && (update > 0 || skip > 0)) {
+    warnings.push(
+      "عمود «الكمية» ما بيتحدّثش على صنف موجود — الرصيد بيتغيّر من الجرد أو حركة مخزون. الأصناف الجديدة بس هي اللي بتاخده من الملف.",
+    );
+  }
   if (headers.length === 0) problems.push("الملف مفيهوش عناوين أعمدة.");
   if (rows.length === 0) problems.push("مفيش صفوف بيانات تحت العناوين.");
   if (error > 0) {

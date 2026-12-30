@@ -123,6 +123,26 @@ export function stocktakeValue(lines: SummaryLine[]): { total: number; priced: n
 }
 
 /**
+ * **الأصناف اللي هتبقى صفر بعد الاعتماد** (٣٠ ديسمبر ٢٠٢٦): الصنف اللي كان له رصيد واتعدّ صفر
+ * بيظهر في الملخص كسطر «−N» وسط بقية الفروق، والشاشة عمرها ما قالت «N صنف هيبقى صفر بقيمة X».
+ * دي أخطر جملة قبل الدوس: الاعتماد بيكتب الفرق، والصنف اللي عدّه صفر بيخرج من المخزن بقيمته.
+ */
+export function stocktakeZeroes(lines: SummaryLine[]): { count: number; value: number; unpriced: number } {
+  let count = 0;
+  let value = 0;
+  let unpriced = 0;
+  for (const line of lines) {
+    const { countedBase, diffBase, diffValue } = line.result;
+    if (Math.abs(countedBase) > 0.0005) continue;
+    if (Math.abs(diffBase) <= 0.0005) continue;
+    count += 1;
+    if (diffValue === null) unpriced += 1;
+    else value += diffValue;
+  }
+  return { count, value: round2(value), unpriced };
+}
+
+/**
  * بعد الاعتماد: الكميات اللي **ما اتسجلتش** بس هي اللي تفضل على الشاشة، عشان يعيد اعتمادها من
  * غير ما يعدّ تاني. الكميات اللي اتسجلت بتتمسح زي ما كانت.
  */

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { stagnantState } from "@/lib/stagnant-gate";
+import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { figuresState } from "@/lib/report-figures-gate";
 import { shopName } from "@/lib/share";
 import { memberLabel } from "@/lib/member-name";
@@ -45,6 +46,9 @@ import { AllPeriodsNote } from "@/components/app/AllPeriodsNote";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 import { useDenied } from "@/components/app/NotAllowed";
 import { isLocalOnly } from "@/lib/local-only";
+import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
+import { openingForPaper } from "@/lib/paper-account";
+import { pendingOpeningsNow } from "@/lib/pending-opening";
 
 export const Route = createFileRoute("/_authenticated/reports")({
   head: () => ({
@@ -238,6 +242,13 @@ function ReportsBody() {
    * كان بيفلتر بالفرع، فشركة بفرعين كانت تقرا ٨٩١ على الكارت و٩٩١ على الشاشة اللي بيفتحها —
    * رقمين لنفس الحاجة. دلوقتي الكارت والشاشة من نفس المستندات ونفس النطاق (١٩ ديسمبر ٢٠٢٦).
    */
+  /**
+   * **الرصيد الافتتاحي المعدّل على الجهاز داخل في أعمار الديون** (٣٠ ديسمبر ٢٠٢٦): الحلقة كانت
+   * بتمرّر `p.opening_balance` الخام، وكل شاشة تانية (`index.tsx:468`, `invoice.$id`) بتمرّر
+   * `displayedBalance`/`openingForPaper` مع `pendingOpeningsNow()`. يعني رصيد افتتاحي صحّحه المستخدم
+   * ولسه في الطابور ما كانش يوصل للتقرير — وده رقم فلوس بيتصرف عليه.
+   */
+  const pendingOpenings = useMemo(() => pendingOpeningsNow(), []);
   const owedNow = useMemo(() => {
     const inv = applyQueuedInvoiceWrites(owedInvoices.data ?? [], queue, writes);
     // السند اللي على الجهاز مرة واحدة بالـid (كان بيتحسب مرتين: نسخة الجهاز + الطابور).
@@ -269,12 +280,12 @@ function ReportsBody() {
     let owed = 0;
     let credit = 0;
     for (const p of customers) {
-      const b = agingBuckets(p.id, p.opening_balance ?? 0, invByParty.get(p.id) ?? [], payByParty.get(p.id) ?? [], "customer");
+      const b = agingBuckets(p.id, openingForPaper(p.opening_balance, pendingOpenings.get(p.id)), invByParty.get(p.id) ?? [], payByParty.get(p.id) ?? [], "customer");
       owed += Math.max(b.owed, 0);
       credit += Math.max(b.credit, 0);
     }
     return { owed: round2(owed), credit: round2(credit), net: round2(owed - credit) };
-  }, [customers, queue, writes, owedInvoices.data, owedPayments.data]);
+  }, [customers, queue, writes, owedInvoices.data, owedPayments.data, pendingOpenings]);
   // الأرباح لكل صنف ولكل عميل ميزة مدفوعة، والكروت بتفضل في مكانها مقفولة — مش مخفية.
   const profitUnlocked = featureUnlocked("advancedReports");
   const { data: teamData } = useQuery(teamQuery());
@@ -403,9 +414,18 @@ function ReportsBody() {
    * `buildReport` بتمشي على كل الفواتير وبنودها (١٠ آلاف فاتورة و٦٠ ألف بند عند مينا): من غير
    * memo كل ضغطة على فلتر أو تاب كانت بتعيد الحساب كله.
    */
+  /**
+   * **التكلفة من نفس مصدر الكروت** (٣٠ ديسمبر ٢٠٢٦): الأرقام هنا كانت بتتحسب على `cost_price` الخام،
+   * فالصنف اللي كارتِه صفر وسعره في فاتورة شراء (٢٦٥ صنف عند مينا) كان بيتحسب بصفر — والكارت جنبه
+   * بيقيّمه بسعر الفاتورة. باراميتر `costOf` اختياري، فمفيش رقم بيتغيّر غير اللي الشاشة دي بتمرّره.
+   */
+  const invoiceCosts = useInvoicePurchaseCosts(products.some((p) => !(Number(p.cost_price) > 0)));
+  const costOf = (p: { id: string; cost_price?: number | string | null }) => shownPurchaseCost(p, invoiceCosts.data).value;
   const r = useMemo(
-    () => buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, now, payments, win, refInvoices, allInvoices),
-    [invoices, isPurchaseReport, expenses, products, range, now, payments, win, refInvoices],
+    () => buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, now, payments, win, refInvoices, allInvoices, costOf),
+    // **`allInvoices` في الاعتماديات** (٣٠ ديسمبر ٢٠٢٦): كانت ناقصة، فلو قايمة كل المستندات وصلت بعد
+    // أول رسم، `supplierPaid` يفضل على رقمه الأول. نفس الميمو، نفس الإصلاح.
+    [invoices, isPurchaseReport, expenses, products, range, now, payments, win, refInvoices, allInvoices, invoiceCosts.data],
   );
   const netSales = r.sales - r.returns;
   // المشتريات بتتحسب من كل الفواتير، مش من المفلتر: تاب المبيعات بيعرض البلاطة، ولازم تقول الرقم
@@ -434,7 +454,7 @@ function ReportsBody() {
   // so a card can never disagree with the list it opens.
   // The card ranks the same documents the list behind it ranks: the period's invoices plus the
   // sales a return points at, so a return's discount share is not lost between the two screens.
-  const rank = useMemo(() => profitRanking([...invoices, ...refInvoices], products, range, win), [invoices, products, range, win, refInvoices]);
+  const rank = useMemo(() => profitRanking([...invoices, ...refInvoices], products, range, win, undefined, costOf), [invoices, products, range, win, refInvoices, invoiceCosts.data]);
   // `profitRanking` بترجع null للمستخدم المجاني (القفل جوه الدالة نفسها)، فالكروت بتقرا بأمان.
   const top = { item: rank?.items[0], invoice: rank?.invoices[0] };
   // The card carries its own period to the list, so the list adds up to the number on the card.
@@ -946,6 +966,14 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
     [branchId, stock, warehouses],
   );
   const qtyOf = (p: import("@/lib/types").Product) => (stockOfBranch ? (stockOfBranch.get(p.id)?.qty ?? 0) : Number(p.qty));
+  /**
+   * **قيمة الصنف الراكد بنفس سعر الكروت** (٣٠ ديسمبر ٢٠٢٦): السطر كان بيضرب الكمية في `cost_price`
+   * الخام، فالصنف اللي سعره من آخر فاتورة شراء (٢٨٢ صنف عند مينا كارتهم صفر) بيتطبع «(٠٫٠٠)» هنا
+   * وهو نفسه اللي شاشة المخزون بتقيّمه بسعر الفاتورة. نفس المصدر اللي كل الشاشات بتقرا منه.
+   */
+  const needsInvoiceCost = useMemo(() => products.some((p) => !(Number(p.cost_price) > 0)), [products]);
+  const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
+  const costOf = (p: import("@/lib/types").Product) => shownPurchaseCost(p, invoiceCosts.data).value;
   const cutoff = Date.now() - days * 86_400_000;
   // آخر بيع بيتقرا من نسخة البنود المحفوظة على الجهاز، مش من فواتير الفترة المعروضة بس: الشاشة
   // بتفتح على الشهر، فصنف اتباع الشهر اللي فات كان بيطلع «لم تُبع أبداً» — وده كلام مش صحيح.
@@ -998,7 +1026,7 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
                 {lastSale.get(p.id) ? `${t("آخر بيع")} ${formatDate(new Date(lastSale.get(p.id) as number).toISOString())}` : fullHistory ? t("لم تُبع أبداً") : t("مفيش بيع مسجّل على الجهاز")} — <bdi>{formatQty(qtyOf(p))} {p.unit}</bdi>{" "}
                 {/* ٢٢٦ (٢٣ ديسمبر ٢٠٢٦): القوس كان بيتقفل لوحده في سطر تاني والقيمة بتتقطع
                     «(3,000» / «ج.م )». المبلغ والقوسين وحدة واحدة ما تتكسرش. */}
-                <span className="whitespace-nowrap">(<Money value={qtyOf(p) * Number(p.cost_price)} settings={{ currency }} />)</span>
+                <span className="whitespace-nowrap">(<Money value={qtyOf(p) * costOf(p)} settings={{ currency }} />)</span>
               </span>
             </li>
           ))}

@@ -31,6 +31,7 @@ import { featureUnlocked } from "@/lib/license";
 import { LockedFeature } from "@/components/app/LockedFeature";
 import { settleWithin } from "@/lib/prefetch";
 import { isLocalOnly } from "@/lib/local-only";
+import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 
 export const Route = createFileRoute("/_authenticated/profits")({
   head: () => ({
@@ -95,7 +96,17 @@ function ProfitsLoaded() {
   // The same discount figures the sales report shows, computed by the same function, so a discount
   // has one number on both screens. The profit below is already after them: a discount lowers what
   // the line earned, so this card explains the profit, it does not subtract from it again.
-  const disc = useMemo(() => buildReport(invoices, [], products, range, new Date(), [], win), [invoices, products, range, win]);
+  /**
+   * **التكلفة من نفس مصدر الكروت** (٣٠ ديسمبر ٢٠٢٦): الأرقام هنا كانت بتتحسب على `cost_price` الخام،
+   * فالصنف اللي كارتِه صفر وسعره في فاتورة شراء (٢٦٥ صنف عند مينا) كان بيتحسب بصفر — والكارت جنبه
+   * بيقيّمه بسعر الفاتورة. باراميتر `costOf` اختياري، فمفيش رقم بيتغيّر غير اللي الشاشة دي بتمرّره.
+   */
+  const invoiceCosts = useInvoicePurchaseCosts(products.some((p) => !(Number(p.cost_price) > 0)));
+  const costOf = (p: { id: string; cost_price?: number | string | null }) => shownPurchaseCost(p, invoiceCosts.data).value;
+  const disc = useMemo(
+    () => buildReport(invoices, [], products, range, new Date(), [], win, [], [], costOf),
+    [invoices, products, range, win, invoiceCosts.data],
+  );
   const discountRows: Array<[string, number]> = (
     [
       [t("خصم البنود"), disc.lineDiscounts],

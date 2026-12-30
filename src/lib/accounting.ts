@@ -1089,6 +1089,12 @@ export function buildReport(
    * المستندات. العدّ والإجماليات بتفضل على جانب التقرير زي ما هي.
    */
   allDocs: Invoice[] = [],
+  /**
+   * **التكلفة من مصدر الشاشة** (٣٠ ديسمبر ٢٠٢٦): باراميتر اختياري، والافتراضي زي دلوقتي بالحرف.
+   * الشاشة اللي بتمرّره بتقرا `shownPurchaseCost` (آخر سعر شراء لو كارت الصنف صفر)، فمفيش رقم
+   * بيتغيّر لحد ما الشاشة تختار. ٢٨٢ صنف عند مينا كارتهم صفر وسعرهم في فواتير الشراء.
+   */
+  costOf?: (p: Product) => number,
 ): Report {
   const r: Report = { sales: 0, grossSales: 0, lineDiscounts: 0, promoDiscounts: 0, bonusValue: 0, discounts: 0, extras: 0, tax: 0, returns: 0, purchases: 0, purchaseReturns: 0, cashIn: 0, refundCash: 0, cashSales: 0, creditSales: 0, collections: 0, customerPaid: 0, supplierPaid: 0, creditOut: 0, expenses: 0, grossProfit: 0, netProfit: 0, count: 0, uncostedLines: 0, uncostedSales: 0 };
 
@@ -1106,7 +1112,7 @@ export function buildReport(
   const refs = uniqueInvoicesByIdentity((refInvoices ?? []).filter(Boolean));
   const docs = uniqueInvoicesByIdentity((allDocs ?? []).filter(Boolean));
   const costMap = new Map<string, number>();
-  for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
+  for (const p of products) costMap.set(p.id, costOf ? costOf(p) : Number(p.cost_price) || 0);
   // **خريطة بالـid للمرتجع**: كل مرتجع كان بيلف على كل الفواتير يدوّر على أصله (٤٠٠ × ١٠٦٦٧).
   const invoiceById = new Map<string, Invoice>();
   for (const inv of list) invoiceById.set(inv.id, inv);
@@ -1317,7 +1323,12 @@ export function priceVsCost(price: number, unitCost: number, lineDiscountPct = 0
   const net = round2((Number(price) || 0) * (1 - pct / 100));
   // **المساوي مش أقل** (٢٥ ديسمبر ٢٠٢٦، vc286): تحذير «لا يمكن البيع بأقل من التكلفة» كان بيطلع
   // على البيع بسعر التكلفة بالحرف (١٠ شراء و١٠ بيع)، والمندوب يفتكر إنه بيبيع بخسارة وهو مش كده.
-  if (net >= cost) return null;
+  /**
+   * **المقارنة على القرش، مش على الكسر** (٣٠ ديسمبر ٢٠٢٦): سعر شراء ٣٨٫٧٢٢٨ (ناتج قسمة بند شراء على
+   * معامله) وسعر بيع ٣٨٫٧٢ — الفرق ٢٨ قرش جزء من ألف جنيه، وكان بيطلع سطر «اتبيع أقل من التكلفة».
+   * الرقمين اللي بيتقارنوا هما اللي بيتعرضوا: التقريب لقرشين قبل المقارنة.
+   */
+  if (net >= round2(cost)) return null;
   return { kind: "below", net, cost: round2(cost), diff: round2(cost - net) };
 }
 
@@ -1377,11 +1388,11 @@ export interface UncostedItem {
  * The items whose sale lines carry no cost, so the profit report leaves them out.
  * Same rule as buildReport: no stored line cost and no product cost means uncosted.
  */
-export function uncostedItems(invoices: Invoice[], products: Product[], range: ReportRange, now = new Date(), win?: RangeWindow | null): UncostedItem[] {
+export function uncostedItems(invoices: Invoice[], products: Product[], range: ReportRange, now = new Date(), win?: RangeWindow | null, costOf?: (p: Product) => number): UncostedItem[] {
   const costMap = new Map<string, number>();
   const nameById = new Map<string, string>();
   for (const p of products) {
-    costMap.set(p.id, Number(p.cost_price) || 0);
+    costMap.set(p.id, costOf ? costOf(p) : Number(p.cost_price) || 0);
     nameById.set(p.id, p.name);
   }
   const out = new Map<string, UncostedItem>();
@@ -1413,7 +1424,7 @@ export function uncostedItems(invoices: Invoice[], products: Product[], range: R
   for (const p of products) {
     const id = String(p.id ?? "");
     if (!id || out.has(id)) continue;
-    if ((Number(p.cost_price) || 0) > 0) continue;
+    if ((costMap.get(id) ?? 0) > 0) continue;
     if ((Number((p as { qty?: number }).qty) || 0) <= 0) continue;
     out.set(id, {
       productId: id,

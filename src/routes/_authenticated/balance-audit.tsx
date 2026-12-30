@@ -28,6 +28,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/lib/i18n";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { COMPANY_ADMIN, deviceAllows } from "@/lib/role-gate";
+import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 import { useDenied } from "@/components/app/NotAllowed";
 import { CashPaidFixPreview } from "@/components/app/CashPaidFixPreview";
 import { StatementVoucherGapPreview } from "@/components/app/StatementVoucherGapPreview";
@@ -147,9 +148,16 @@ function BalanceAuditBody() {
    * مش واقف على شاشة الحفظ (التوست بيضيع، والسجل محدش بيفتحه).
    */
   const { data: activityNotes = [] } = useQuery(activityQuery());
+  /**
+   * **التكلفة من نفس مصدر الكروت** (٣٠ ديسمبر ٢٠٢٦): الأرقام هنا كانت بتتحسب على `cost_price` الخام،
+   * فالصنف اللي كارتِه صفر وسعره في فاتورة شراء (٢٦٥ صنف عند مينا) كان بيتحسب بصفر — والكارت جنبه
+   * بيقيّمه بسعر الفاتورة. باراميتر `costOf` اختياري، فمفيش رقم بيتغيّر غير اللي الشاشة دي بتمرّره.
+   */
+  const invoiceCosts = useInvoicePurchaseCosts(products.some((p) => !(Number(p.cost_price) > 0)));
+  const costOf = (p: { id: string; cost_price?: number | string | null }) => shownPurchaseCost(p, invoiceCosts.data).value;
   const result = useMemo(
-    () => auditBooks({ products, invoices, log: logWithQueue, notes: activityNotes }, coverage),
-    [products, invoices, logWithQueue, coverage, activityNotes],
+    () => auditBooks({ products, invoices, log: logWithQueue, notes: activityNotes, costOf }, coverage),
+    [products, invoices, logWithQueue, coverage, activityNotes, invoiceCosts.data],
   );
   const missing = !allInvoices && !isError;
   // فحص التكرار: قراءة بس، وبيتحسب من كل الفواتير في كل مرة — فأي فاتورة جديدة بتتفحص لوحدها.

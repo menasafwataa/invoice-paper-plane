@@ -15,6 +15,27 @@ const base = {
 };
 
 describe("خطة الاستيراد", () => {
+  it("عمود الكمية على صنف موجود: ما بيظهرش كتغيير، وبيتقال إنه مش هيتحدّث", () => {
+    const plan = buildSheetPlan({
+      headers: ["الاسم", "الكمية", "سعر البيع"],
+      mapping: ["name", "qty", "sale_price"] as Array<string | null>,
+      categories: [],
+      isAdmin: true,
+      kind: "products",
+      rows: rows([
+        ["صنف موجود", "50", "20"],
+        ["صنف جديد", "10", "30"],
+      ]),
+      existing: [{ id: "p1", name: "صنف موجود", sale_price: 20 }],
+    });
+    // الصف الموجود فرقه الوحيد الكمية ⇒ مفيش حاجة هتتكتب، فبيتقول «متخطى» مش «هيتحدّث».
+    expect(plan.stats).toMatchObject({ create: 1, skip: 1, update: 0 });
+    expect(plan.rows[0]?.changes).not.toContain("الكمية");
+    expect(plan.warnings.join(" ")).toContain("الكمية");
+    // الصنف الجديد بياخد كميته من الملف.
+    expect((plan.rows[1]?.values as Record<string, unknown> | null)?.["qty"]).toBe(10);
+  });
+
   it("بتحسب مفتاح الموبايل بآخر ٩ أرقام", () => {
     expect(phoneKey("+20 101 234 5678")).toBe(phoneKey("01012345678"));
     expect(phoneKey("0101-234-5678")).toBe("012345678");

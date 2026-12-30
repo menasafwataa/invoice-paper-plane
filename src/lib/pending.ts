@@ -1430,11 +1430,14 @@ export function useWarehousesWithPending(): Warehouse[] {
 /** Counted quantities from approved stocktakes that have not reached the server yet. */
 export function usePendingStockCounts(): Map<string, number> {
   const writes = usePendingWrites();
-  return useMemo(() => {
-    const map = new Map<string, number>();
-    for (const w of writes) if (w.op === "stock_count") map.set(w.args.id, w.args.qty);
-    return map;
-  }, [writes]);
+  /**
+   * **آخر جرد بالوقت، مش آخر واحد في القايمة** (٣٠ ديسمبر ٢٠٢٦): الدالة دي كانت بتعمل حلقة بنفسها
+   * وتاخد الأخير في ترتيب القايمة، و`pendingCountQuantities` (اللي أرقام المخازن والفرع بتقرا بيها)
+   * بتاخد الأحدث بـ`createdAt` — والطابور ممكن يوصل بترتيب مختلف (دفعات، إعادة تحميل). يعني نفس
+   * الصنف: الشاشة تعرض جردة قديمة والمخزن يعرض الجديدة. القاعدة اللي اتصلحت في ٢٧ ديسمبر
+   * (`stock-count-once.test.ts`) ما كانتش وصلت للشاشة؛ بقت بتقرا من نفس الدالة.
+   */
+  return useMemo(() => pendingCountQuantities(writes), [writes]);
 }
 
 /** Every voucher, including the ones still on the device. What the vouchers screen and the accounts read. */

@@ -117,9 +117,15 @@ function computeRanking(
   range: ReportRange,
   win: RangeWindow | null,
   now = new Date(),
+  /**
+   * **التكلفة من مصدر الشاشة** (٣٠ ديسمبر ٢٠٢٦): باراميتر اختياري، والافتراضي زي دلوقتي بالحرف.
+   * الشاشة اللي بتمرّره بتقرا `shownPurchaseCost` (آخر سعر شراء لو كارت الصنف صفر)، فمفيش رقم
+   * بيتغيّر لحد ما الشاشة تختار. ٢٨٢ صنف عند مينا كارتهم صفر وسعرهم في فواتير الشراء.
+   */
+  costOf?: (p: Product) => number,
 ): ProfitRanking {
   const costMap = new Map<string, number>();
-  for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
+  for (const p of products) costMap.set(p.id, costOf ? costOf(p) : Number(p.cost_price) || 0);
 
   const byItem = new Map<string, RankedItem>();
   const byInvoice = new Map<string, RankedInvoice>();
@@ -289,9 +295,10 @@ function computeCustomerRanking(
   range: ReportRange,
   win: RangeWindow | null,
   now = new Date(),
+  costOf?: (p: Product) => number,
 ): CustomerRanking {
   const costMap = new Map<string, number>();
-  for (const p of products) costMap.set(p.id, Number(p.cost_price) || 0);
+  for (const p of products) costMap.set(p.id, costOf ? costOf(p) : Number(p.cost_price) || 0);
 
   const byCustomer = new Map<string, RankedCustomer>();
   // **خريطة بالـid**: المرتجع لازم يشوف فاتورته الأصلية عشان ياخد نصيبه من خصمها، زي `documentProfit`
@@ -356,9 +363,10 @@ export function profitRanking(
   range: ReportRange,
   win: RangeWindow | null,
   now = new Date(),
+  costOf?: (p: Product) => number,
 ): ProfitRanking | null {
   if (!featureUnlocked("advancedReports")) return null;
-  return computeRanking(invoices, products, range, win, now);
+  return computeRanking(invoices, products, range, win, now, costOf);
 }
 
 export function profitRankingByCustomer(
@@ -367,7 +375,8 @@ export function profitRankingByCustomer(
   range: ReportRange,
   win: RangeWindow | null,
   now = new Date(),
+  costOf?: (p: Product) => number,
 ): CustomerRanking | null {
   if (!featureUnlocked("advancedReports")) return null;
-  return computeCustomerRanking(invoices, products, range, win, now);
+  return computeCustomerRanking(invoices, products, range, win, now, costOf);
 }

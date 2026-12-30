@@ -94,6 +94,8 @@ export interface AuditInput {
    * الفاتورة بتتحفظ برقم القاعدة، والسطر ده بيقول إن الرقم اللي اتبعت كان مختلف.
    */
   notes?: ReadonlyArray<{ id?: number | string; note?: string | null; created_at?: string | null; entity_label?: string | null }>;
+  /** التكلفة من مصدر الشاشة (`shownPurchaseCost`) بدل `cost_price` الخام — اختياري. */
+  costOf?: (p: Product) => number;
 }
 
 /**
@@ -181,7 +183,7 @@ function movementsByProduct(invoices: Invoice[]): Map<string, number> {
   return out;
 }
 
-export function auditBooks({ products, invoices, log = [], notes = [] }: AuditInput, coverage: AuditCoverage = FULL_COVERAGE): AuditResult {
+export function auditBooks({ products, invoices, log = [], notes = [], costOf }: AuditInput, coverage: AuditCoverage = FULL_COVERAGE): AuditResult {
   // كل فحص بيقول محتاج إيه: بنود؟ أصناف؟ سجل؟ اللي محتاجه مش موجود ما بيتعملش، وبيتقال إنه ما اتعملش.
   const can = (kind: AuditKind, needs: { lines?: boolean; products?: boolean; log?: boolean }): boolean => {
     if (needs.products && !coverage.products) return false;
@@ -401,7 +403,7 @@ export function auditBooks({ products, invoices, log = [], notes = [] }: AuditIn
       .map((inv) => inv.created_at)
       .sort();
     const firstInvoiceAt = invDates[0] ?? null;
-    const cost = Number(p.cost_price) || 0;
+    const cost = costOf ? costOf(p) : Number(p.cost_price) || 0;
     openings.push({
       productId: p.id,
       name: p.name,
