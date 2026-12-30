@@ -160,9 +160,12 @@ export async function runBackfill(deps: BackfillDeps): Promise<BackfillState> {
   const breathe = deps.yieldToUi ?? (() => new Promise<void>((r) => setTimeout(r, 0)));
 
   const byParty = new Map<string, Invoice[]>();
+  /** فاتورة ⇒ صاحبها: عشان السند المربوط بفاتورة و`party_id` بتاعه فاضي يتحسب على طرفه. */
+  const invoiceParty = new Map<string, string>();
   for (const inv of deps.invoices) {
     const id = inv.party_id;
     if (!id) continue;
+    if (inv.id) invoiceParty.set(String(inv.id), id);
     const bucket = byParty.get(id);
     if (bucket) bucket.push(inv);
     else byParty.set(id, [inv]);
@@ -172,10 +175,16 @@ export async function runBackfill(deps: BackfillDeps): Promise<BackfillState> {
 
   const paymentsByParty = new Map<string, Payment[]>();
   for (const p of deps.payments) {
-    if (!p.party_id) continue;
-    const bucket = paymentsByParty.get(p.party_id);
+    /**
+     * **السند المربوط بفاتورة بيخص صاحبها** (٣٠ ديسمبر ٢٠٢٦): نفس قاعدة الكشف (`belongsHere`)
+     * والقايمة. كان `if (!p.party_id) continue;` فالسند كان بيقع من بلوكات الطرف ومن الرصيد
+     * المخزّن اللي الترحيل بيحفظه — يعني رقم قديم بيفضل ناقص بعد ما الشاشة اتصلحت.
+     */
+    const partyId = p.party_id ?? (p.invoice_id ? invoiceParty.get(String(p.invoice_id)) : undefined);
+    if (!partyId) continue;
+    const bucket = paymentsByParty.get(partyId);
     if (bucket) bucket.push(p);
-    else paymentsByParty.set(p.party_id, [p]);
+    else paymentsByParty.set(partyId, [p]);
   }
 
   const [cursorParty, cursorInvoice] = String(state.cursor ?? "").split("#");

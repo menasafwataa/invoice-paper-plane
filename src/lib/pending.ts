@@ -1566,6 +1566,7 @@ function deviceBase(
   serverInvoices: Invoice[],
   serverPayments: Payment[],
   openings?: Map<string, number>,
+  invoicePartyOf?: Map<string, { id: string; side: "customer" | "supplier" }>,
 ): Map<string, number> {
   const hit =
     deviceBaseCache &&
@@ -1604,6 +1605,7 @@ function deviceBase(
     suppliers: withOpening(suppliers),
     invoices: relink(serverInvoices),
     payments: relink(serverPayments),
+    invoicePartyOf,
   });
   deviceBaseBuildsCount += 1;
   deviceBaseCache = { customers, suppliers, invoices: serverInvoices, payments: serverPayments, map: new Map(map) };
@@ -1748,7 +1750,19 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     if (id) openingsFromWrites.set(id, value);
   }
   const openings = new Map<string, number>([...(input.openings ?? new Map()), ...openingsFromWrites]);
-  const device = deviceBase(customers, suppliers, serverInvoices, serverPayments, openings);
+  /**
+   * **مين صاحب الفاتورة** (٣٠ ديسمبر ٢٠٢٦): السند اللي `party_id` بتاعه فاضي بيخص طرف فاتورته —
+   * نفس قاعدة الكشف (`belongsHere`). بتتبني مرة وتتمرّر للمسارين: سندات السيرفر والسندات المحلية.
+   */
+  const canonicalParties = canonicalPartyMap([...(customers ?? []), ...(suppliers ?? [])] as never);
+  const invoiceOwner = new Map<string, { id: string; side: "customer" | "supplier" }>();
+  const supplierIds = new Set((suppliers ?? []).map((p) => String((p as { id?: string }).id ?? "")));
+  for (const inv of (serverInvoices ?? []) as Invoice[]) {
+    if (!inv?.id || !inv.party_id) continue;
+    const id = canonicalParties.get(String(inv.party_id)) ?? String(inv.party_id);
+    invoiceOwner.set(String(inv.id), { id, side: supplierIds.has(id) ? "supplier" : "customer" });
+  }
+  const device = deviceBase(customers, suppliers, serverInvoices, serverPayments, openings, invoiceOwner);
   /**
    * The number on screen is the device's own sum over the documents it holds — no server call in
    * the path that draws it. The server's rows are read for one thing only: to say where the two
@@ -1765,7 +1779,6 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
    * سند أو فاتورة بمعرّف بديل (`clientId`/`qid`) كان بيتحسب على مفتاح مش موجود في القايمة، فالقايمة
    * تطبع رقم أقل من الكشف بالفرق ده بالظبط.
    */
-  const canonicalParties = canonicalPartyMap([...(customers ?? []), ...(suppliers ?? [])] as never);
   const add = (type: "customer" | "supplier", partyId: string | null | undefined, delta: number) => {
     if (!partyId || !delta) return;
     const resolved = canonicalParties.get(String(partyId)) ?? String(partyId);
@@ -1917,6 +1930,23 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     if (cheque.payment_id) cancelled.add(cheque.payment_id);
   }
   cancelled.delete("");
+  /**
+   * **السند الواحد مرة واحدة** (٣٠ ديسمبر ٢٠٢٦): نسخة السند على الجهاز ونسخة الطابور/السيرفر بتيجوا
+   * بمعرّفات مختلفة، والحارس كان بالـid ⇒ السند يتحسب مرتين. المفتاح: الرقم + المبلغ + اليوم،
+   * وبيتغذّى من سندات السيرفر الأول كمان.
+   */
+  const voucherDocKey = (p: Payment): string | null => {
+    const tail = numberTail((p as { number?: string | null }).number);
+    if (tail === null) return null;
+    const amount = Number((p as { amount?: unknown }).amount) || 0;
+    const day = cairoDay((p as { created_at?: string | null }).created_at ?? null);
+    return `${tail}|${amount}|${day ?? ""}`;
+  };
+  const seenVoucherDoc = new Set<string>();
+  for (const pay of (serverPayments ?? []) as Payment[]) {
+    const key = pay ? voucherDocKey(pay) : null;
+    if (key) seenVoucherDoc.add(key);
+  }
   const pendingVouchers = [...(input.localPayments ?? []), ...pendingAsPayments(writes)];
   const seenVoucher = new Set<string>();
   for (const pay of pendingVouchers) {
@@ -1926,8 +1956,18 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
       // موجود على السيرفر أو ملغي = مش بيتحسب تاني.
       if (serverIds.has(pay.id) || cancelled.has(pay.id)) continue;
     }
-    if (!pay.party_id) continue;
-    add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
+    const docKey = voucherDocKey(pay);
+    if (docKey) {
+      if (seenVoucherDoc.has(docKey)) continue;
+      seenVoucherDoc.add(docKey);
+    }
+    if (pay.party_id) {
+      add(pay.party_type === "supplier" ? "supplier" : "customer", pay.party_id, voucherEffect(pay.party_type, pay.direction, pay.amount));
+      continue;
+    }
+    const linked = pay.invoice_id ? invoiceOwner.get(String(pay.invoice_id)) : undefined;
+    if (!linked) continue;
+    add(linked.side, linked.id, voucherEffect(linked.side, pay.direction, pay.amount));
   }
   // The map carries the opening balance itself, so nothing may add it a second time.
   return { map, withOpening: true, disagreements, missingDocs, source: "documents" as const };

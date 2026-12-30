@@ -40,6 +40,11 @@ export function devicePartyBalances(input: {
   suppliers: BalanceParty[];
   invoices: BalanceInvoice[];
   payments: BalancePayment[];
+  /**
+   * **السند المربوط بفاتورة الطرف بيخصه حتى لو `party_id` فاضي** (٣٠ ديسمبر ٢٠٢٦): الكشف بيسنده
+   * كده (`belongsHere` في `statementRows`)، والقايمة كانت بتعمله `continue` — فرقمين لنفس الطرف.
+   */
+  invoicePartyOf?: Map<string, { id: string; side: "customer" | "supplier" }>;
 }): Map<string, number> {
   const map = new Map<string, number>();
   const add = (key: string, delta: number) => {
@@ -66,9 +71,11 @@ export function devicePartyBalances(input: {
   }
 
   for (const pay of input.payments) {
-    if (!pay.party_id) continue;
-    const side = paymentSideOf(pay);
-    add(balanceKey(side, pay.party_id), voucherEffect(pay.party_type, pay.direction, Number(pay.amount) || 0));
+    const linked = !pay.party_id && pay.invoice_id ? input.invoicePartyOf?.get(String(pay.invoice_id)) : undefined;
+    const partyId = pay.party_id ?? linked?.id ?? null;
+    if (!partyId) continue;
+    const side = pay.party_id ? paymentSideOf(pay) : (linked?.side ?? "customer");
+    add(balanceKey(side, partyId), voucherEffect(pay.party_id ? pay.party_type : side, pay.direction, Number(pay.amount) || 0));
   }
 
   return map;
