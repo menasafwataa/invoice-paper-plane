@@ -37,6 +37,7 @@ import { SearchBox } from "@/components/app/SearchBox";
 import { PeriodPicker, newPeriod, periodLabel as periodLabelOf, periodWindow, type PeriodState } from "@/components/app/PeriodPicker";
 
 import { t } from "@/lib/i18n";
+import { unitOf } from "@/lib/units";
 import { normalizeArabicName } from "@/lib/party-search";
 import { settleWithin } from "@/lib/prefetch";
 import { useDenied } from "@/components/app/NotAllowed";
@@ -164,6 +165,8 @@ function ProductMovementBody() {
     // **مفيش لودنج أبدي** (٢٣ ديسمبر ٢٠٢٦، ٢٧٠): أي قراءة بتعدّي ٣ ثواني بتسيب الجدول يظهر فاضي
     // برسالته، بدل سبينر ما بيخلصش. الحارس على الشاشة نفسها، مش على الاستعلام الواحد.
     const loadingMoves = itemInvoices === undefined && !movesFailed && !movesGaveUp;
+    /** الوحدة الافتراضية «قطعة» — `undefined` مكانها كان بيطلع على الشاشة (٣٠ ديسمبر ٢٠٢٦). */
+    const unit = unitOf(selected);
     /**
      * **الرقم من القايمة نفسها، مش حساب تاني فوقها** (٢٤ ديسمبر ٢٠٢٦): الشاشة كانت بتعيد تطبيق حركة
      * المستندات على رقم القايمة (اللي بقى ١٨) → ١٦، والافتتاحي يتلفّق ١٨. الرقم بقى اللي القايمة
@@ -299,12 +302,12 @@ function ProductMovementBody() {
       // **التحويل بيكتب كميته**: كان بيرجع «0» في الورق وفي الواتساب — السطر بيقول «تحويل بين
       // المخازن» واللي تحته «0 كرتونة»، مع إن التحويل مالوش أثر على رصيد الصنف الكلي مش لأنه صفر
       // كمية (١٩ ديسمبر ٢٠٢٦).
-      if (m.kind === "transfer") return `${formatQty(m.transferQty ?? 0)} ${selected.unit}`;
+      if (m.kind === "transfer") return `${formatQty(m.transferQty ?? 0)} ${unit}`;
       const qty = m.inQty > 0 ? m.inQty : m.outQty;
       const factor = Number(m.unitFactor) || 1;
-      const own = `${m.inQty > 0 ? "+" : "-"}${formatQty(qty)} ${m.unit ?? selected.unit}`;
+      const own = `${m.inQty > 0 ? "+" : "-"}${formatQty(qty)} ${(m.unit?.trim() || unit)}`;
       if (factor === 1) return own;
-      return `${own} × ${formatQty(factor)} = ${formatQty(baseQtyOf(m, qty))} ${selected.unit}`;
+      return `${own} × ${formatQty(factor)} = ${formatQty(baseQtyOf(m, qty))} ${unit}`;
     };
     /**
      * **القيمة على الورق زي الشاشة** (٢٩ ديسمبر ٢٠٢٦، قرار مينا: «أي رقم على الشاشة لازم يبقى على
@@ -327,15 +330,15 @@ function ProductMovementBody() {
       // **الورق ما يطبعش رقم الشاشة رفضت تعرضه** (٢٩ ديسمبر ٢٠٢٦): الشاشة بتمنع «الافتتاحي المخترع»
       // (`inventedOpening`)، ونص الواتساب والورق كانوا بيطبعوه — نفس الصنف، رقم في الرسالة ومش على الشاشة.
       (adjustment && !inventedOpening ? `\n${t("رصيد افتتاحي")}: ${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}${valueText(adjustment)}` : "") +
-      `\n------------------------\n${t("داخل")}: ${formatQty(totalIn)}  ${t("خارج")}: ${formatQty(totalOut)}\n${t("الرصيد الحالي")}: ${formatQty(liveQty)} ${selected.unit}`;
+      `\n------------------------\n${t("داخل")}: ${formatQty(totalIn)}  ${t("خارج")}: ${formatQty(totalOut)}\n${t("الرصيد الحالي")}: ${formatQty(liveQty)} ${unit}`;
     const moveDoc = () =>
       reportHtml(
         shopName(settings),
         `${t("حركة الصنف")} — ${selected.name} — ${periodLabelOf(period)}`,
         ([
-          [t("داخل"), `${formatQty(totalIn)} ${selected.unit}`],
-          [t("خارج"), `${formatQty(totalOut)} ${selected.unit}`],
-          [t("الرصيد الحالي"), `${formatQty(liveQty)} ${selected.unit}`],
+          [t("داخل"), `${formatQty(totalIn)} ${unit}`],
+          [t("خارج"), `${formatQty(totalOut)} ${unit}`],
+          [t("الرصيد الحالي"), `${formatQty(liveQty)} ${unit}`],
         ] as Array<[string, string]>)
           .concat(moves.map((m) => [`${moveLabel(m)} • ${formatDateTime(m.date)}`, `${moveQty(m)}${moveValueText(m)}`] as [string, string]))
           .concat(adjustment && !inventedOpening ? [[t("رصيد افتتاحي"), `${adjustment > 0 ? "+" : ""}${formatQty(adjustment)}${valueText(adjustment)}`] as [string, string]] : []),
@@ -349,10 +352,10 @@ function ProductMovementBody() {
         <PageHeader back title={selected.name} subtitle={t("حركة الصنف")} />
         <PeriodPicker value={period} onChange={setPeriod} />
         <div className={`mt-2 grid gap-2 ${win ? "grid-cols-2" : "grid-cols-3"}`}>
-          {win && <Mini label={t("رصيد أول الفترة")} value={`${formatQty(opening)} ${selected.unit}`} cls="text-muted-foreground" />}
-          <Mini label={t("داخل (فواتير)")} value={`${formatQty(totalIn)} ${selected.unit}`} cls="text-success" />
-          <Mini label={t("خارج (فواتير)")} value={`${formatQty(totalOut)} ${selected.unit}`} cls="text-destructive-deep" />
-          <Mini label={win ? t("رصيد آخر الفترة") : t("الرصيد الحالي")} value={`${formatQty(win ? closing : liveQty)} ${selected.unit}`} cls="text-primary" />
+          {win && <Mini label={t("رصيد أول الفترة")} value={`${formatQty(opening)} ${unit}`} cls="text-muted-foreground" />}
+          <Mini label={t("داخل (فواتير)")} value={`${formatQty(totalIn)} ${unit}`} cls="text-success" />
+          <Mini label={t("خارج (فواتير)")} value={`${formatQty(totalOut)} ${unit}`} cls="text-destructive-deep" />
+          <Mini label={win ? t("رصيد آخر الفترة") : t("الرصيد الحالي")} value={`${formatQty(win ? closing : liveQty)} ${unit}`} cls="text-primary" />
         </div>
         {(() => {
           // الرقم بالسالب أو الافتتاحي بالسالب مش خطأ عرض: بنفسّره ونقول يعمل إيه، من غير تغيير الحساب.
@@ -372,7 +375,7 @@ function ProductMovementBody() {
                   gap: formatQty(Math.round(Math.abs(chain.opening) * 1000) / 1000),
                 })
               : null;
-          const notes = [negativeStockNote(liveQty, selected.unit), unexplained ?? openingNote(chain.opening, selected.unit)].filter(
+          const notes = [negativeStockNote(liveQty, unit), unexplained ?? openingNote(chain.opening, unit)].filter(
             (n): n is string => !!n,
           );
           if (notes.length === 0) return null;
@@ -399,7 +402,7 @@ function ProductMovementBody() {
                   {t("كمية موجودة في الصنف قبل أي فاتورة أو تحويل")}
                 </p>
               </div>
-              <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive-deep"}`}>{adjustment > 0 ? "+" : ""}{formatQty(adjustment)} {selected.unit}</p>
+              <p className={`font-bold ${adjustment > 0 ? "text-success" : "text-destructive-deep"}`}>{adjustment > 0 ? "+" : ""}{formatQty(adjustment)} {unit}</p>
             </div>
           )}
           {timeline.map((row, i) => row.kind === "log" ? (
@@ -407,7 +410,7 @@ function ProductMovementBody() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-bold">{logKind(row.log.kind)}</p>
                 <p className="text-xs text-muted-foreground">
-                  {formatQty(row.log.qty_before)} ← {formatQty(row.log.qty_after)} {selected.unit}
+                  {formatQty(row.log.qty_before)} ← {formatQty(row.log.qty_after)} {unit}
                   {row.log.note ? ` • ${row.log.note}` : ""}
                 </p>
                 <p className="text-xs text-muted-foreground">{formatDateTime(row.date)}</p>
@@ -429,7 +432,7 @@ function ProductMovementBody() {
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground">
-                  {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}
+                  {t("الرصيد بعد:")} {formatQty(row.after)} {unit}
                 </p>
               </div>
             </div>
@@ -445,7 +448,7 @@ function ProductMovementBody() {
                   {formatStockQty({ ...selected, qty: Number(row.move.transferQty ?? 0) })}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}
+                  {t("الرصيد بعد:")} {formatQty(row.after)} {unit}
                 </p>
               </div>
             </div>
@@ -460,23 +463,23 @@ function ProductMovementBody() {
                 {row.move.inQty > 0 && (
                   <p className="font-bold text-success">
                     <SignedQty value={Number(row.move.inQty)} />{" "}
-                    <span className="text-xs font-normal">{row.move.unit ?? selected.unit}</span>
+                    <span className="text-xs font-normal">{(row.move.unit?.trim() || unit)}</span>
                   </p>
                 )}
                 {row.move.outQty > 0 && (
                   <p className="font-bold text-destructive-deep">
                     <SignedQty value={-Number(row.move.outQty)} />{" "}
-                    <span className="text-xs font-normal">{row.move.unit ?? selected.unit}</span>
+                    <span className="text-xs font-normal">{(row.move.unit?.trim() || unit)}</span>
                   </p>
                 )}
                 {(Number(row.move.unitFactor) || 1) !== 1 && (
                   <p className="text-xs text-muted-foreground" style={{ direction: "rtl" }}>
-                    × {formatQty(Number(row.move.unitFactor))} = {formatQty(baseQtyOf(row.move, row.move.inQty > 0 ? row.move.inQty : row.move.outQty))} {selected.unit}
+                    × {formatQty(Number(row.move.unitFactor))} = {formatQty(baseQtyOf(row.move, row.move.inQty > 0 ? row.move.inQty : row.move.outQty))} {unit}
                   </p>
                 )}
                 <p className="text-xs text-muted-foreground"><Money value={row.move.total} settings={settings} /></p>
                 <p className="text-xs text-muted-foreground">
-                  {t("الرصيد بعد:")} {formatQty(row.after)} {selected.unit}
+                  {t("الرصيد بعد:")} {formatQty(row.after)} {unit}
                 </p>
               </div>
             </Link>
@@ -533,7 +536,7 @@ function ProductMovementBody() {
           <button key={p.id} type="button" onClick={() => navigate({ search: { id: p.id }, replace: true })} className="flex w-full items-center gap-3 rounded-xl border border-border bg-card p-3.5 text-start shadow-card">
             <div className="min-w-0 flex-1">
               <p className="truncate font-bold">{p.name}</p>
-              <p className="text-xs text-muted-foreground">{t("الرصيد:")} {formatQty(p.qty)} {p.unit}</p>
+              <p className="text-xs text-muted-foreground">{t("الرصيد:")} {formatQty(p.qty)} {unitOf(p)}</p>
             </div>
             <ChevronLeft className="size-5 text-muted-foreground ltr:rotate-180" />
           </button>
