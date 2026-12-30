@@ -1,4 +1,5 @@
 import { permissionAllowedOnDevice } from "./permissions-api";
+import { runDeleteWithRetry } from "./delete-retry";
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { settingsWithLock } from "@/lib/delete-pin";
 import { supabase } from "@/integrations/supabase/client";
@@ -5791,10 +5792,15 @@ export function logoUrl(path: string | null | undefined): string | null {
   return data?.publicUrl ?? null;
 }
 
-/** Deletes all of the signed-in user's business data (account deletion support). */
+/**
+ * Deletes all of the signed-in user's business data (account deletion support).
+ *
+ * **النداء بيتعاد لو اتقطع** (٣٠ ديسمبر ٢٠٢٦، عيبان ٤٨ و٥٢): كان نداء RPC واحد، وأي مهلة أو قطع في
+ * النص على بيانات بحجم بيانات مينا كان بيوقّف الحذف في نصّه والمستخدم يشوف «تعذر». الحذف متكرر
+ * بأمان (النداء التاني بيمسح صفر)، فاللي بيتغيّر هو المحاولات، مش الحذف نفسه ولا تأكيد الكلمة.
+ */
 export async function deleteMyData() {
-  const { error } = await supabase.rpc("delete_my_data" as never);
-  if (error) throw error;
+  await runDeleteWithRetry(() => supabase.rpc("delete_my_data" as never));
   await bumpDataEpoch();
   // The data is gone, the account is not: it must still have a company to work in. The function is
   // a no-op when the company is there, so this only matters on a database that removed it.
