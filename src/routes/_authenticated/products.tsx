@@ -36,7 +36,8 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
 import { nameTaken } from "@/lib/name-check";
-import { isPendingProduct, pendingAsInvoices, useCategoriesWithPending, usePendingQueue, useProductsWithPending } from "@/lib/pending";
+import { isPendingProduct, pendingAsInvoices, useCategoriesWithPending, usePendingQueue, usePendingStockCounts, useProductsWithPending } from "@/lib/pending";
+import { inventoryProducts } from "@/lib/stock-number";
 import { documentStockMap, invoiceDeltas, readDeviceQueue } from "@/lib/stock-onhand";
 import { readQueue } from "@/lib/offline-queue";
 import { isLocalOnly } from "@/lib/local-only";
@@ -181,9 +182,15 @@ function ProductsPageBody() {
    * الهوك — فبيع ٣ ومرتجع ١ على صنف ٢٠ كان يطلع **١٦** بدل ١٨ (اتقاس على الشاشة). مفيش حساب تاني
    * هنا: اللي جاي من الهوك هو الرقم، والهوك هو اللي بيقرر مصدره (دلوقتي: المخزّن).
    */
+  /**
+   * **نفس رقم المخزون، بنفس الدالة** (٣٠ ديسمبر ٢٠٢٦، مقيس على «اطياب كبد وقوانص»): الكارت كان
+   * بيقرا الرصيد المخزّن (١) وشاشة الجرد بتقرا المعدود اللي لسه على الجهاز (٧) — نفس الصنف، رقمين،
+   * والفرق ٦ قطع بيعتها الشاشة. الرقم المعروض بقى من `inventoryProducts` زي شاشة المخزون بالحرف.
+   */
+  const pendingCounts = usePendingStockCounts();
   const products = useMemo(
-    () => productsWithPending.map((p) => ({ ...p, qty: Number(p.qty) || 0 })),
-    [productsWithPending],
+    () => inventoryProducts(productsWithPending.map((p) => ({ ...p, qty: Number(p.qty) || 0 })), pendingCounts),
+    [productsWithPending, pendingCounts],
   );
   // القراءة بتشتغل بس لو فيه صنف فعلًا من غير سعر — القراءة بتمشي على فواتير الجهاز، وما ليها لازمة
   // على جهاز كل أصنافه مسجّلة.

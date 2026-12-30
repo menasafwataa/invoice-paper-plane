@@ -161,6 +161,17 @@ export function restorePlan(
   return out;
 }
 
+/**
+ * **زرار الاسترجاع ما يقولش رقم يخالف القايمة** (٣٠ ديسمبر ٢٠٢٦، مقيس على جردة ٣٠/١٢ ٠٨:٤٨):
+ * القايمة كانت بتقول «١ صنف» (سطور الجردة) والزرار «رجّع الجرد ده (٠ صنف)» (اللي هيتغيّر فعلاً) —
+ * رقمين لنفس الجردة على نفس الشاشة. الزرار بقى بيتكلم عن التغيير بس، ولما مفيش تغيير بيقولها
+ * بالكلام بدل ما يحطّ صفر جنب واحد.
+ */
+export function restoreButtonText(plan: RestoreRow[], items: number): { kind: "nothing" | "restore"; n: number } {
+  if (plan.length === 0) return { kind: "nothing", n: Math.max(0, Number(items) || 0) };
+  return { kind: "restore", n: plan.length };
+}
+
 export function restoreSummary(rows: RestoreRow[]): string {
   if (!rows.length) return "مفيش صنف رقمه هيتغيّر";
   const first = rows.slice(0, 3).map((r) => `${r.name}: ${r.from}→${r.to}`).join(" · ");

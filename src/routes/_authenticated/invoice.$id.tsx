@@ -71,6 +71,7 @@ import { applyQueuedPaymentWrites, asEditedInvoice, discardPending, pendingAsInv
 import { t } from "@/lib/i18n";
 import { askConfirm } from "@/components/app/ask-confirm";
 import { paidPartLabel } from "@/lib/paid-parts";
+import { paymentsOfInvoiceParty } from "@/lib/paid-allocation";
 import { shownPurchaseCost, useInvoicePurchaseCosts } from "@/lib/last-purchase-cost";
 
 export const Route = createFileRoute("/_authenticated/invoice/$id")({
@@ -473,14 +474,17 @@ function InvoiceDetail() {
   const localPayments = useLocalPendingPayments();
   const payments = useMemo(
     () =>
-      [
+      // **سندات الفاتورة بس** (٣٠ ديسمبر ٢٠٢٦): الطابور والسندات المحلية مش مفلترين بالطرف، فسند طرف
+      // تاني كان بيدخل «المدفوع» و«الباقي» على فاتورة مش بتاعته (فاتورة شراء طلعت مدفوعة ١٠٠ بسند
+      // مربوط بفاتورة آجل لعميل تاني).
+      paymentsOfInvoiceParty(invoice, [
         ...applyQueuedPaymentWrites(
           device ? (devicePayments.data ?? []) : (invoice?.party_id ? (partyPaymentsRead.data ?? []) : (paymentsRead.data ?? [])),
           writes,
         ),
         ...pendingPayments,
         ...localPayments,
-      ].filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i),
+      ]).filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i),
     [paymentsRead.data, partyPaymentsRead.data, invoice?.party_id, devicePayments.data, device, writes, pendingPayments, localPayments],
   );
   /**

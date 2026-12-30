@@ -42,7 +42,7 @@ import { formatStockQty, isLowStock, type Product } from "@/lib/types";
 import { isNegativeStock, stockAlertLabel, stockAlertSentence, stockAlertTotal } from "@/lib/stock-alert";
 import { NumberField } from "@/components/app/NumberField";
 import { SearchBox } from "@/components/app/SearchBox";
-import { baseToTyped, countBase, countLine, keptOnly, stocktakeSummary, stocktakeValue, stocktakeZeroes, typedToBase, type CountUnit } from "@/lib/stocktake";
+import { baseToTyped, countBase, countLine, countServerBase, keptOnly, stocktakeSummary, stocktakeValue, stocktakeZeroes, typedToBase, type CountUnit } from "@/lib/stocktake";
 import { flushStocktakeTrace, readStocktakeTrace, traceStocktake, traceStocktakeSoon } from "@/lib/stocktake-trace";
 import { readSavedListLoose } from "@/lib/offline-cache";
 import { readWrites } from "@/lib/write-queue";
@@ -52,6 +52,7 @@ import {
   movementsSentence,
   readStocktakeHistory,
   recordCountedStocktake,
+  restoreButtonText,
   restorePlan,
   restoreSummary,
   seedFromTrace,
@@ -130,7 +131,13 @@ function InventoryBody() {
    * القايمة اللي الرئيسية بتقراها (الأصناف + الجرد اللي لسه على الجهاز + أرصدة الفرع المختار)،
    * والعدّادات كلها بتتحسب منها — فمستحيل الشاشتين يقولوا رقمين.
    */
-  const { products, rows: shownProducts, counts: stockCounts, productsMissing, stockUnknown } = useInventoryRows(shownView);
+  const { products, stored, rows: shownProducts, counts: stockCounts, productsMissing, stockUnknown } = useInventoryRows(shownView);
+  /**
+   * **الرصيد المخزّن بلا الجردة اللي على الجهاز** (٣٠ ديسمبر ٢٠٢٦): ده الأساس اللي بيتكتب في أمر
+   * الجرد، لأن السيرفر بيطبّق فرق على رصيده هو. رقم الشاشة (اللي فيه الجردة المعلّقة) بيفضل في سطر
+   * الحركة اللي بيشرح للمستخدم اللي شافه.
+   */
+  const storedQtyOnly = useMemo(() => new Map(stored.map((p) => [p.id, Number(p.qty)] as const)), [stored]);
   /**
    * مخزن الجرد. شركة عندها مخزن واحد: الجرد فيه، والفرق بيتحمّل عليه — زي ما كان. أكثر من مخزن:
    * الشاشة بتعدّ كمية الشركة كلها (والجرد بيسجّل كمية الشركة)، فالفرق **ما يتحمّلش على مخزن
@@ -307,7 +314,17 @@ function InventoryBody() {
          * رقم المستندات — السيرفر بيكتب كمية غلط: شاشة ١٠ ومخزّن ٣ وعدّ ١٢ ⇒ ١٢ + (٣ − ١٠) = **٥**.
          * رقم الشاشة مكانه سطر الحركة (`qty_before` تحت)، مش الأمر اللي بيكتب الرصيد.
          */
-        return { op: "stock_count" as const, clientId: stableId, args: { id: p.id, qty: counts[p.id] ?? 0, base: Number(p.qty), warehouseId: countWarehouse } };
+        return {
+          op: "stock_count" as const,
+          clientId: stableId,
+          args: {
+            id: p.id,
+            qty: counts[p.id] ?? 0,
+            // المخزّن مش رقم الشاشة: السيرفر بيطبّق `v_target = p_qty + (v_now − p_base)` على رصيده.
+            base: countServerBase(storedQtyOnly.get(p.id), Number(p.qty)),
+            warehouseId: countWarehouse,
+          },
+        };
       });
       try {
         /**
@@ -1257,7 +1274,11 @@ function StocktakeHistoryPanel({ products }: { products: Product[] }) {
                 onClick={() => void restore()}
                 disabled={busy || plan.length === 0 || (!!moves && moves.total > 0 && !accepted)}
               >
-                {busy ? t("جارٍ الاسترجاع...") : t("رجّع الجرد ده ({n})", { n: arabicCount(plan.length, "صنف", "صنفين", "أصناف") })}
+                {busy
+                  ? t("جارٍ الاسترجاع...")
+                  : restoreButtonText(plan, picked?.items.length ?? 0).kind === "nothing"
+                    ? t("مفيش حاجة تترجع — الأرقام زي ما هي")
+                    : t("رجّع الجرد ده ({n})", { n: arabicCount(plan.length, "صنف", "صنفين", "أصناف") })}
               </Button>
             </div>
           )}

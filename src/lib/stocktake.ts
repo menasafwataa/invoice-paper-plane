@@ -185,6 +185,22 @@ export function qtyText(value: unknown): string {
  *
  * الأولوية: مسودة الجرد المستعادة (لو المستخدم شاف رقم ووافق عليه)، وبعدها رقم الشاشة، وبعدها المخزّن.
  */
+/**
+ * **الأساس اللي بيتبعت للسيرفر: الرصيد المخزّن، مش رقم الشاشة** (٣٠ ديسمبر ٢٠٢٦).
+ *
+ * السيرفر بيطبّق الجرد كفرق: `v_target = p_qty + (v_now − p_base)`، و`v_now` هو رصيده هو. فلو
+ * `p_base` كان رقم الشاشة — وفيه جردة لسه على الجهاز مخلياه ٧ والرصيد المخزّن ١ — السيرفر يكتب
+ * `1 + (1 − 7) = −5`: مخزون سالب من عدّة صح.
+ *
+ * رقم الشاشة مكانه سطر الحركة (`qty_before`) — اللي بيشرح للمستخدم هو اللي شافه. الأساس اللي
+ * بيكتب رصيد السيرفر هو المخزّن، دايمًا.
+ */
+export function countServerBase(stored: number | null | undefined, screen: number | null | undefined): number {
+  const s = Number(stored);
+  if (stored !== null && stored !== undefined && Number.isFinite(s)) return s;
+  return Number(screen) || 0;
+}
+
 export function countBase(input: { drafted?: number | null | undefined; shown?: number | null | undefined; stored: number }): number {
   const pick = (v: number | null | undefined) => (v !== null && v !== undefined && Number.isFinite(Number(v)) ? Number(v) : null);
   const drafted = pick(input.drafted);

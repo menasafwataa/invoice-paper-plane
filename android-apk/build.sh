@@ -273,6 +273,13 @@ MONEY_TESTS=(
   src/lib/voucher-split-closes.test.ts
   # كارت «البنود مش على الموبايل» (٣٠ ديسمبر ٢٠٢٦، ٤٦٩): المدفوع والباقي من نفس القاعدة.
   src/lib/invoice-paid-line.test.ts
+  # عيب ١٩ (٣٠ ديسمبر ٢٠٢٦، ٤٧٠): السند المربوط بفاتورة تانية ما يدخلش حوض التوزيع.
+  src/lib/paid-allocation-linked-outside.test.ts
+  # أساس الجرد ورقم الصنف على الشاشتين (٣٠ ديسمبر ٢٠٢٦، ٤٧٠).
+  src/lib/stocktake-server-base.test.ts
+  src/lib/stocktake-restore-button.test.ts
+  # بذرة القياس: سند مربوط، سندات طرف، ونقدي قديم — بتتقيس هي نفسها.
+  src/lib/__fixtures__/seed-linked-voucher.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="

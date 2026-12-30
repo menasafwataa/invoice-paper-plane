@@ -37,7 +37,16 @@ export function allocatePaidToInvoices(
     const amount = Number(v.amount) || 0;
     if (!amount) continue;
     const target = (v as { invoice_id?: string | null }).invoice_id;
-    if (target && byId.has(String(target))) continue;
+    /**
+     * **السند المربوط بفاتورة ما يدخلش الحوض أبدًا — حتى لو فاتورته مش في القايمة اللي معانا**
+     * (٣٠ ديسمبر ٢٠٢٦). كان الشرط `target && byId.has(target)`: سند مربوط بفاتورة **طرف تاني** (أو
+     * بناحية تانية) مش موجودة في القايمة، كان بيتعامل كأنه «على الحساب» ويتوزّع على فواتير مش بتاعته.
+     * مقاس: فاتورة آجل ٥٠٠ مدفوع ٣٠٠ + فاتورة شراء ٣٢٠ مدفوع ٠ + سند ١٠٠ مربوط بالآجل ⇒ فاتورة
+     * الشراء كانت بتطلع «مدفوع ١٠٠ / باقي ٢٢٠»، وشاشة الموردين بتقول مستحق ٣٢٠.
+     *
+     * القاعدة: `invoice_id` موجود = مربوط، خلاص. الحوض للسندات اللي `invoice_id` بتاعها فاضي بس.
+     */
+    if (target) continue;
     pool = round2(pool + amount);
   }
 
@@ -90,4 +99,21 @@ export function allocatePaidToInvoicesAll(
     for (const [id, amount] of allocatePaidToInvoices(list, payByParty.get(pid) ?? [])) out.set(id, amount);
   }
   return out;
+}
+
+/**
+ * سندات الفاتورة: **سندات طرفها بس** (٣٠ ديسمبر ٢٠٢٦).
+ *
+ * شاشة الفاتورة بتجمع سندات الطرف مع سندات الطابور والسندات المحلية (كلها معرّفات الجهاز). الطابور
+ * والمحلي **مش مفلترين بالطرف**، فسند طرف تاني كان بيدخل حسابات فاتورة مش بتاعته: مربوط بفاتورة
+ * تانية كان بيتحوّل لسند «على الحساب» (شوف فوق)، وغير المربوط كان بيتوزّع عليها. الفلترة هنا
+ * بترجّع سندات الفاتورة: طرفها بس، أو الكل لما الفاتورة نقدية بلا طرف.
+ */
+export function paymentsOfInvoiceParty<T extends { party_id?: string | null }>(
+  invoice: { party_id?: string | null } | null | undefined,
+  payments: readonly T[],
+): T[] {
+  const partyId = invoice?.party_id ? String(invoice.party_id) : "";
+  if (!partyId) return payments.slice();
+  return payments.filter((p) => String(p?.party_id ?? "") === partyId);
 }

@@ -6,6 +6,9 @@ import { useNotLoaded } from "@/lib/offline-status";
 import { usePendingStockCounts, useProductsWithPending } from "@/lib/pending";
 import { stockAlertCounts, type StockAlertCounts } from "@/lib/stock-alert";
 import { shownPurchaseCost } from "./last-purchase-cost";
+import { inventoryProducts } from "./stock-number";
+
+export { inventoryProducts };
 
 /**
  * **مصدر واحد لقايمة المخزون وعدّاداتها** (٢٦ ديسمبر ٢٠٢٦، بند ٢٧).
@@ -50,6 +53,11 @@ export function inventoryRowsFor(
 export interface InventorySource {
   /** كل الأصناف على الجهاز، شاملة الجرد اللي لسه ما اترفعش. */
   products: Product[];
+  /**
+   * الرصيد المخزّن **بلا** الجردة اللي لسه على الجهاز. ده اللي بيتبعت للسيرفر كأساس للجرد، لأن
+   * السيرفر بيطبّق فرق (`v_target = p_qty + (v_now − p_base)`) على رصيده هو.
+   */
+  stored: Product[];
   /** اللي بيتعرض: نفس القايمة على أرصدة الفرع المختار. */
   rows: Product[];
   /** العدّادات. `null` يعني الرقم مش معروف على الجهاز ده — مش صفر. */
@@ -62,10 +70,7 @@ export function useInventoryRows(view: BranchView): InventorySource {
   const savedProducts = useProductsWithPending();
   // جرد اتوافق عليه على الجهاز هو الرقم، لحد ما السيرفر ياخده.
   const counted = usePendingStockCounts();
-  const products = useMemo(
-    () => (counted.size === 0 ? savedProducts : savedProducts.map((p) => (counted.has(p.id) ? { ...p, qty: counted.get(p.id)! } : p))),
-    [savedProducts, counted],
-  );
+  const products = useMemo(() => inventoryProducts(savedProducts, counted), [savedProducts, counted]);
   const figures = useBranchStock(view);
   const productsMissing = useNotLoaded("products");
   const figuresMissing = useNotLoaded("product_stock");
@@ -74,7 +79,7 @@ export function useInventoryRows(view: BranchView): InventorySource {
     [products, figures, view, figuresMissing],
   );
   const counts = useMemo(() => (stockUnknown ? null : stockAlertCounts(rows)), [rows, stockUnknown]);
-  return { products, rows, counts, productsMissing, stockUnknown };
+  return { products, stored: savedProducts, rows, counts, productsMissing, stockUnknown };
 }
 
 /**
