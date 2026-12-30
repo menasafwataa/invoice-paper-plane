@@ -334,11 +334,13 @@ function InvoiceDetail() {
    * وشاشة الإدخال والطلبات بتقرا `shownPurchaseCost`. نفس الفاتورة: التحذير بيظهر في الإدخال وما
    * بيظهرش هنا — و٢٨٢ صنف عند مينا كارتهم صفر وسعرهم في فواتير الشراء.
    */
-  const needsInvoiceCost = products.some((p) => !(Number(p.cost_price) > 0));
-  const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
   const { data: serverProducts = [] } = useQuery({ ...productsQuery(), enabled: !device });
   const { data: deviceProducts = [] } = useLocalRows<Product>("products", device);
   const products = device ? deviceProducts : serverProducts;
+  // **بعد تعريف `products`** (٣٠ ديسمبر ٢٠٢٦): السطرين دول كانوا فوقه فـ`tsc` رفضهم
+  // («Block-scoped variable 'products' used before its declaration»).
+  const needsInvoiceCost = products.some((p) => !(Number(p.cost_price) > 0));
+  const invoiceCosts = useInvoicePurchaseCosts(needsInvoiceCost);
   // بيانات الأصناف مش على الجهاز: الفاتورة نفسها (اسم/سعر/وحدة) جاية من سطورها، فالتنبيه للكاشير
   // في الشاشة بس — ومش بيروح على الورق. (مين، ١٧ ديسمبر ٢٠٢٦)
   const productsMissing = useNotLoaded("products");

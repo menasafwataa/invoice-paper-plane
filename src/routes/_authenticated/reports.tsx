@@ -417,7 +417,8 @@ function ReportsBody() {
     () => buildReport(invoices, isPurchaseReport ? [] : expenses, products, range, now, payments, win, refInvoices, allInvoices),
     // **`allInvoices` في الاعتماديات** (٣٠ ديسمبر ٢٠٢٦): كانت ناقصة، فلو قايمة كل المستندات وصلت بعد
     // أول رسم، `supplierPaid` يفضل على رقمه الأول. نفس الميمو، نفس الإصلاح.
-    [invoices, isPurchaseReport, expenses, products, range, now, payments, win, refInvoices, allInvoices, invoiceCosts.data],
+    // `invoiceCosts.data` كانت في القايمة قبل تعريف `invoiceCosts` (سطر ٩٦٧) — tsc رفضها.
+    [invoices, isPurchaseReport, expenses, products, range, now, payments, win, refInvoices, allInvoices],
   );
   const netSales = r.sales - r.returns;
   // المشتريات بتتحسب من كل الفواتير، مش من المفلتر: تاب المبيعات بيعرض البلاطة، ولازم تقول الرقم

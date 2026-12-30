@@ -54,7 +54,7 @@ export interface CountInput extends UnitInfo {
   /** سعر شراء الوحدة الأساسية: بيه بيتحوّل فرق الكمية لفلوس. */
   costPrice?: number | null;
   /** الكمية اللي كانت على الشاشة لما بدأ يكتب (وحدة أساسية) — بيها بنعرف إن حصلت حركة. */
-  baseQty?: number;
+  baseQty?: number | undefined;
   typed: number;
   unit: CountUnit;
 }
