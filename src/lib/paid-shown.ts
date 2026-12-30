@@ -36,6 +36,19 @@ export function paidShownFor(o: {
   return round2(Number(o.fallbackPaid) || 0);
 }
 
+/**
+ * **الزيادة المدفوعة على الفاتورة** (٣٠ ديسمبر ٢٠٢٦، ١٫٩٫٤٧٩: دفع ١٬٣٠٠ على فاتورة ١٬١٦٤ فالشاشة
+ * «المدفوع ١٬٣٠٠ · الباقي ٠» — والـ١٣٦ الزيادة مش ظاهرة في أي سطر، والمجموع مش بيساوي الإجمالي).
+ *
+ * الأثر السالب معناه إن المستند خبّط الحساب لتحت: اللي اتدفع أكبر من الإجمالي. الرقم ده بيتقال
+ * في سطره، فالمدفوع + الباقي − الزيادة = الإجمالي على الشاشة والورق.
+ */
+export function overpaidShownFor(o: { isReturn: boolean; effect: number | null | undefined }): number {
+  if (o.isReturn) return 0;
+  if (o.effect === null || o.effect === undefined || !Number.isFinite(Number(o.effect))) return 0;
+  return Math.max(round2(-Number(o.effect)), 0);
+}
+
 /** الباقي من المستند = أثره (مش أقل من صفر). */
 export function remainingShownFor(o: {
   isReturn: boolean;

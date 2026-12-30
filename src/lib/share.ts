@@ -5,7 +5,7 @@ import { invoiceTypeLabel, invoiceExtras, isPurchaseSide } from "./types";
 import { currencyOf, formatDate, formatDateTime, formatMoney, formatQty, invoiceNo, latinDigits, moneyWithCurrency, round2 } from "./format";
 import { directionOf, remainingOf, voucherEffect } from "./accounting";
 import { storedBlockOf } from "./invoice-balance-block";
-import { coveredFromAccountFor, paidShownFor, remainingShownFor } from "./paid-shown";
+import { coveredFromAccountFor, overpaidShownFor, paidShownFor, remainingShownFor } from "./paid-shown";
 import { getDir, getLang, t } from "./i18n";
 import { cairoDay, cairoStamp } from "./cairo-time";
 import { returnAccountEffect, type InvoiceBalance, type StatementRow } from "./accounting";
@@ -478,6 +478,12 @@ export function accountLines(
       });
   // من غير حساب خالص (بيع سريع باسم مكتوب) مفيش بلوك رصيد أصلًا، فمافيش «مدفوع» على المرتجع.
   if (!isReturn || hasParty) out.push({ label: t("المدفوع"), value: paidShown === null ? unavailable : money(paidShown) });
+  /**
+   * **الزيادة المدفوعة على الورق كمان** (٣٠ ديسمبر ٢٠٢٦): نفس سطر الشاشة — الورقة ما تطبعش
+   * «مدفوع ١٬٣٠٠» وإجمالي ١٬١٦٤ من غير ما تقول فين الـ١٣٦.
+   */
+  const overpaidShown = overpaidShownFor({ isReturn, effect: effectShown });
+  if (overpaidShown > 0.004) out.push({ label: t("منها زيادة عن إجمالي الفاتورة"), value: money(overpaidShown) });
   /**
    * **الرقمين على الورق، كل واحد باسمه** (٢٤ ديسمبر ٢٠٢٦، قرار مينا).
    *

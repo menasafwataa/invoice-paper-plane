@@ -34,7 +34,7 @@ import { useNotLoaded, useServedSavedAt } from "@/lib/offline-status";
 import { supabase } from "@/integrations/supabase/client";
 import { invoiceBalance, linkedPaidToInvoice, liveLineCost, priceVsCost, type InvoiceBalance } from "@/lib/accounting";
 import { storedBalanceOf } from "@/lib/invoice-balance-block";
-import { coveredFromAccountFor, paidShownFor, remainingShownFor } from "@/lib/paid-shown";
+import { coveredFromAccountFor, overpaidShownFor, paidShownFor, remainingShownFor } from "@/lib/paid-shown";
 import { chainAdjusted, effectOf, writeChainAtomically } from "@/lib/balance-chain";
 import { adjustStoredBalance } from "@/lib/stored-balance";
 import { invoiceRemaining } from "./invoices";
@@ -874,6 +874,9 @@ function InvoiceDetail() {
     effect: effectShown,
     remaining: bal ? Math.max(Number(bal.remaining) || 0, 0) : null,
   });
+  /** الزيادة المدفوعة على الفاتورة نفسها (مش على الحساب): الأثر السالب = دفع أكتر من الإجمالي. */
+  const overpaidForInvoice = overpaidShownFor({ isReturn: isReturnDoc, effect: effectShown });
+
 
   const hasReturns = returns.length > 0 || queuedReturns.length > 0;
   /**
@@ -1451,6 +1454,18 @@ function InvoiceDetail() {
         <Line label={t("الرصيد السابق:")} value={<Money value={bal.previous} settings={settings} />} />
         <Line label={t("قيمة الفاتورة:")} value={<Money value={invoice.total} settings={settings} />} />
         <Line label={t("المدفوع:")} value={<Money value={paidForBlock} settings={settings} />} valueClass={moneyTone(paidForBlock, "text-success")} />
+        {/**
+          * **الزيادة المدفوعة ليها سطر** (٣٠ ديسمبر ٢٠٢٦، ١٫٩٫٤٧٩): دفع ١٬٣٠٠ على فاتورة ١٬١٦٤،
+          * والشاشة كانت «مدفوع ١٬٣٠٠ · باقي ٠» — الـ١٣٦ مش موجودة في أي سطر، والمجموع ما بيساويش
+          * الإجمالي. السطر بيخلي الحساب مقفول: المدفوع + الباقي − الزيادة = الإجمالي.
+          */}
+        {overpaidForInvoice > 0.004 && (
+          <Line
+            label={t("منها زيادة عن إجمالي الفاتورة:")}
+            value={<Money value={overpaidForInvoice} settings={settings} />}
+            valueClass="text-success"
+          />
+        )}
         {coveredOnScreen > 0.004 && <Line label={purchaseSide ? t("مسدَّد من حساب المورد:") : t("مسدَّد من حساب العميل:")} value={<Money value={coveredOnScreen} settings={settings} />} />}
         <Line label={t("الباقي من الفاتورة:")} value={<Money value={remainingForBlock} settings={settings} />} valueClass={remainingForBlock > 0 ? "text-destructive-deep" : ""} />
         {/**
