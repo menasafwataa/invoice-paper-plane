@@ -1,3 +1,4 @@
+import { unitOf, unitSuffix } from "@/lib/units";
 import { EMPTY_SETTINGS } from "@/lib/types";
 import { PermissionGate } from "@/components/app/NotAllowed";
 import { showsQueueWords } from "@/lib/local-only";
@@ -122,7 +123,7 @@ function Pricing() {
             <div key={p.id} className="flex items-center gap-3 rounded-xl border border-border bg-card p-3 shadow-card">
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-2 font-bold break-words">{p.name}</p>
-                <p className="text-xs text-muted-foreground">{t("الشراء:")} <Money value={shownPurchaseCost(p, invoiceCosts.data).value} settings={settings} />  {t("• الوحدة:")} {p.unit}</p>
+                <p className="text-xs text-muted-foreground">{t("الشراء:")} <Money value={shownPurchaseCost(p, invoiceCosts.data).value} settings={settings} />  {t("• الوحدة:")} {unitOf(p)}</p>
                 {mode === "party" && party && (
                   invoicesMissing && !isLocalOnly() ? (
                     <p className="flex items-center gap-1 text-xs font-semibold text-warning-deep">

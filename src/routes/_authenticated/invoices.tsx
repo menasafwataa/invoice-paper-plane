@@ -1,3 +1,4 @@
+import { unitOf, unitSuffix } from "@/lib/units";
 import { ExportButton } from "@/components/app/ExportXlsx";
 import { useAllowed } from "@/components/app/NotAllowed";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -800,7 +801,7 @@ function PurchasePriceResults({ query }: { query: string }) {
         <Link key={r.id} to="/invoice/$id" params={{ id: r.invoice_id }} className="flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-semibold">{r.product_name}</p>
-            <p className="text-xs text-muted-foreground">{r.invoices?.party_name || t("مورد")} • {formatDate(r.invoices?.created_at ?? "")} • {formatQty(Number(r.qty))} {r.unit}</p>
+            <p className="text-xs text-muted-foreground">{r.invoices?.party_name || t("مورد")} • {formatDate(r.invoices?.created_at ?? "")} • {formatQty(Number(r.qty))} {unitOf(r)}</p>
           </div>
           <span className="text-sm font-bold text-primary"><Money value={Number(r.price)} settings={settings} /></span>
         </Link>

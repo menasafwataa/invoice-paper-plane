@@ -1,3 +1,4 @@
+import { unitOf, unitSuffix } from "@/lib/units";
 import { createFileRoute, Link, useRouteContext } from "@tanstack/react-router";
 import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -297,7 +298,7 @@ function ItemSearch() {
                 </span>
               </span>
               <span className="whitespace-nowrap text-center">
-                {formatQty(r.qty)} <span className="text-xs text-muted-foreground">{r.unit}</span>
+                {formatQty(r.qty)} <span className="text-xs text-muted-foreground">{unitOf(r)}</span>
               </span>
               <span className="whitespace-nowrap text-center"><Money value={r.price} settings={settings} /></span>
               <span className={`whitespace-nowrap text-center font-bold ${moneyTone(r.total, r.total < 0 ? "text-destructive-deep" : "")}`}><Money value={r.total} settings={settings} /></span>
@@ -311,7 +312,7 @@ function ItemSearch() {
           <div className="grid grid-cols-[minmax(0,1fr)_52px_76px_80px] items-center gap-1 border-t-2 border-primary bg-primary-soft px-2 py-2 text-xs font-bold text-primary-deep">
             <span>{t("الإجمالي")}</span>
             <span className="whitespace-nowrap text-center">
-              {totals.qty === null ? "—" : `${formatQty(totals.qty)} ${totals.unit}`}
+              {totals.qty === null ? "—" : `${formatQty(totals.qty)}${unitSuffix(totals)}`}
             </span>
             <span />
             <span className="whitespace-nowrap text-center"><Money value={totals.amount} settings={settings} /></span>

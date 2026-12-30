@@ -1,3 +1,4 @@
+import { unitOf, unitSuffix } from "@/lib/units";
 import { useReadTimeout } from "@/lib/read-timeout";
 import { INVOICE_LINES_PAGE, linesShownNote, visibleLines } from "@/lib/invoice-lines-page";
 import { invoiceLinesOnDevice } from "@/lib/invoice-lines-read";
@@ -1327,7 +1328,7 @@ function InvoiceDetail() {
                 )}
                 {it.product_name}
               </p>
-              <p className="text-xs text-muted-foreground">{formatQty(it.qty)} {it.unit} × <Money value={it.price} settings={settings} />{Number(it.discount) > 0 ? ` (−${pctText(it.discount)}%)` : ""}</p>
+              <p className="text-xs text-muted-foreground">{formatQty(it.qty)} {unitOf(it)} × <Money value={it.price} settings={settings} />{Number(it.discount) > 0 ? ` (−${pctText(it.discount)}%)` : ""}</p>
               {it.promo_name && <p className="text-xs font-semibold text-success">🎁 {t("عرض:")} {it.promo_name}{Number(it.promo_discount) > 0 ? (
               <>
                 {" ("}

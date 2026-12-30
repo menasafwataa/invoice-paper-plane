@@ -1,3 +1,4 @@
+import { unitOf, unitSuffix } from "@/lib/units";
 import { cashRefundCases } from "@/lib/cash-refund-audit";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -349,7 +350,7 @@ function BalanceAuditBody() {
                       <div className="flex items-baseline justify-between gap-2">
                         <p className="truncate text-xs font-bold">{o.name}</p>
                         <p className="whitespace-nowrap text-xs font-bold">
-                          {formatQty(o.qty)} <span className="text-xs font-normal">{o.unit}</span>
+                          {formatQty(o.qty)} <span className="text-xs font-normal">{unitOf(o)}</span>
                         </p>
                       </div>
                       <p className="text-xs text-muted-foreground">
