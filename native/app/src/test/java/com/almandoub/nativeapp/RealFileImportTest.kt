@@ -47,7 +47,11 @@ class RealFileImportTest {
 
         val mixed = s.pageInvoices(0, 100000, "L-CR-16709").firstOrNull()
         assertNotNull(mixed)
+        // **القايمة بتعرض إجمالي الفاتورة نفسه** (٦٢٤٠)، ومجموع البنود (٥٧٦٩) رقم تاني بيتعرض
+        // في شاشة الفاتورة بس مع تحذير بالفرق.
         assertEquals(6240.0, mixed!!.total, 0.001)
+        assertEquals(5769.0, mixed.linesSum, 0.001)
+        assertEquals(11, mixed.linesCount)
         assertEquals(11, s.invoiceDetail(mixed.id)!!.lines.size)
     }
 }

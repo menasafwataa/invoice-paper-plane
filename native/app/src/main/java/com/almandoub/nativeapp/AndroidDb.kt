@@ -115,6 +115,7 @@ object AndroidDb {
                 app.getDatabasePath(NAME).length()
             }
             if (!s.schemaReady()) {
+                s.dropAll()
                 s.createSchema()
                 s.markSchemaReady()
             }

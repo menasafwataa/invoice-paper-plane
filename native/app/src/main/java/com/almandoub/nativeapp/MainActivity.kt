@@ -225,7 +225,14 @@ class MainActivity : Activity() {
             val ms = SystemClock.uptimeMillis() - start
             runOnUiThread {
                 for (r in page) {
-                    items.add("${r.number} · ${r.partyName}\u0001${fmt(r.total)} · ${r.createdAt.take(10)} · ${typeLabel(r.type)}")
+                    // الإجمالي هو إجمالي الفاتورة نفسه. والبنود بتظهر كتحذير لو ناقصة أو مختلفة،
+                    // مش كرقم بديل.
+                    val flag = when {
+                        r.linesCount == 0 -> " · بدون بنود"
+                        Math.abs(r.linesSum - r.subtotal) > 0.01 -> " · ⚠ البنود ${fmt(r.linesSum)}"
+                        else -> ""
+                    }
+                    items.add("${r.number} · ${r.partyName}\u0001${fmt(r.total)} · ${r.createdAt.take(10)} · ${typeLabel(r.type)}$flag")
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()

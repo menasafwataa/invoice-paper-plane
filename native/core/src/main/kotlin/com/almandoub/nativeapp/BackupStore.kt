@@ -32,7 +32,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
 
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
-        const val SCHEMA_VERSION = 3
+        const val SCHEMA_VERSION = 4
     }
 
     /**
@@ -50,6 +50,16 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
     fun markSchemaReady() {
         putMeta("schema_version", SCHEMA_VERSION.toString())
+    }
+
+    /**
+     * شكل القاعدة اتغيّر: في بناء تجريبي بنمسح ونبني من جديد، والتطبيق بيرجع لشاشة الاستيراد.
+     * (في نسخة الإصدار لازم ترقية بتحافظ على البيانات — دي مش هنا.)
+     */
+    fun dropAll() {
+        for (t in listOf("chunks", "invoice_raw", "invoices", "invoice_items", "parties", "payments", "products", "meta")) {
+            sql.exec("DROP TABLE IF EXISTS $t")
+        }
     }
 
     fun createSchema() {
@@ -77,7 +87,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 -- طبقة الرقم الواحد (نفس local-db.ts): أثر المستند على حساب طرفه، ومبيعاته،
                 -- وهل هو النسخة المحتفظ بيها من مستند مكرر، والمفتاح الموحّد للطرف.
                 party_effect REAL, effect_side TEXT, sales_effect REAL,
-                kept INTEGER DEFAULT 1, party_key TEXT
+                kept INTEGER DEFAULT 1, party_key TEXT,
+                -- مجموع البنود وعددها محسوبين مرة واحدة وقت الاستيراد: القايمة بتعرض إجمالي
+                -- الفاتورة دايمًا، والفرق مع البنود بيتقال صريح بدل ما يتخم.
+                lines_count INTEGER, lines_sum REAL
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_page ON invoices(created_at DESC, number_tail DESC, id DESC)")
@@ -403,6 +416,12 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             )
         }
 
+        sql.exec(
+            """UPDATE invoices SET
+                 lines_count = COALESCE((SELECT COUNT(*) FROM invoice_items t WHERE t.invoice_id = invoices.id), 0),
+                 lines_sum = COALESCE((SELECT SUM(t.total) FROM invoice_items t WHERE t.invoice_id = invoices.id), 0)"""
+        )
+
         for (r in sql.query("SELECT id, party_type, direction, amount FROM payments")) {
             val id = r[0] as? String ?: continue
             val partyType = r[1] as? String
@@ -533,9 +552,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val id: String,
         val number: String,
         val partyName: String,
+        /** إجمالي الفاتورة نفسه — أبدًا مجموع البنود. */
         val total: Double,
         val createdAt: String,
         val type: String,
+        val subtotal: Double,
+        val linesCount: Int,
+        val linesSum: Double,
     )
 
     fun countInvoices(): Int {
@@ -550,13 +573,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val q = query?.trim().orEmpty()
         val rows = if (q.isEmpty()) {
             sql.query(
-                "SELECT id, number, party_name, total, created_at, type FROM invoices " +
+                "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
                     "ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
                 listOf(limit, offset),
             )
         } else {
             sql.query(
-                "SELECT id, number, party_name, total, created_at, type FROM invoices " +
+                "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
                     "WHERE number LIKE ? OR party_name LIKE ? " +
                     "ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
                 listOf("%$q%", "%$q%", limit, offset),
@@ -570,6 +593,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 total = (it[3] as? Number)?.toDouble() ?: 0.0,
                 createdAt = it[4] as? String ?: "",
                 type = it[5] as? String ?: "",
+                subtotal = (it[6] as? Number)?.toDouble() ?: 0.0,
+                linesCount = (it[7] as? Number)?.toInt() ?: 0,
+                linesSum = (it[8] as? Number)?.toDouble() ?: 0.0,
             )
         }
     }
