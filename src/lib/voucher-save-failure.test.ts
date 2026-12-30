@@ -46,10 +46,18 @@ describe("مسار حفظ السند في كشف الحساب", () => {
   it("الفشل بيتقال بسببه والنافذة بتفضل مفتوحة", () => {
     expect(src).toContain("saveFailureReason(failed)");
     expect(src).toContain('toast.error(t("السند مش على الجهاز — {why}"');
-    // الرجوع قبل قفل النافذة: الحفظ اللي فشل ما يقفلش النافذة ولا يفضّي المبلغ.
+    /**
+     * **الرجوع قبل قفل النافذة** — بس القفل بقى في `closeDialog()` (٣٠ ديسمبر ٢٠٢٦): الشاشة مابقتش
+     * بتنادي `setPayOpen(false)` جوه الفرع، بترجع من الفرع و`closeDialog` بتتنادى في مسار النجاح
+     * بس. الحارس بقى يقيس نفس القاعدة على الشكل الجديد: جوه `if (failed)` في `return`، ومفيش
+     * `closeDialog(` قبله — يعني الفشل ما بيقفلش النافذة ولا بيفضّي المبلغ.
+     */
     const at = src.indexOf("if (failed) {");
     expect(at).toBeGreaterThan(0);
-    expect(src.indexOf("setPayOpen(false)", at)).toBeGreaterThan(src.indexOf("return;", at));
+    const back = src.indexOf("return;", at);
+    expect(back).toBeGreaterThan(at);
+    const closed = src.indexOf("closeDialog(", at);
+    expect(closed === -1 || closed > back, "الفشل بيقفل النافذة قبل ما يرجع").toBe(true);
   });
 });
 
