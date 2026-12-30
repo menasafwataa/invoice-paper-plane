@@ -351,6 +351,11 @@ function StatementBody() {
   const partIds = useRef<string[]>([]);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  /**
+   * **الفترة المقلوبة** (٣٠ ديسمبر ٢٠٢٦، عيب ٣١): التواريخ بتتخزن `YYYY-MM-DD`، فالمقارنة النصية
+   * ترتيب زمني صحيح. مفيش تحقق كان بيحصل، فـ«من ٣٠/١٢» و«إلى ٠١/١٢» بيعرضوا فاضي كأنه إجابة.
+   */
+  const rangeInverted = !!from && !!to && from > to;
   const [editing, setEditing] = useState<Payment | null>(null);
   // The invoice this voucher is paid against, when he picks one. Nothing reads it but the screen:
   // a voucher with no invoice stays a plain receipt against the party's balance.
@@ -1207,7 +1212,17 @@ function StatementBody() {
             <div key={i} className={cls}>{body}</div>
           );
         })}
-        {rows.length === 0 && (invoicesMissing ? <NotLoadedState what={t("الحركات")} queryKey={["invoices"]} /> : <EmptyState>{t("مفيش حركات")}</EmptyState>)}
+        {/**
+          * **«مفيش حركات» مش إجابة على فترة مقلوبة** (٣٠ ديسمبر ٢٠٢٦، عيب ٣١: «من ٣٠/١٢» و«إلى ٠١/١٢»
+          * كانوا بيتقبلوا ويعرضوا نتيجة فاضية كأنها الحقيقة). الفترة المقلوبة بتتقال بالاسم، ومابتدّعيش
+          * إن العميل مالهوش حركات.
+          */}
+        {rangeInverted && (
+          <p className="rounded-xl border border-warning/50 bg-warning/10 p-2.5 text-xs font-semibold leading-relaxed text-warning-deep">
+            {t("التاريخ «من» بعد التاريخ «إلى» — مفيش فترة أصلاً. بدّل التاريخين، أو اضغط «كل الفترات».")}
+          </p>
+        )}
+        {rows.length === 0 && !rangeInverted && (invoicesMissing ? <NotLoadedState what={t("الحركات")} queryKey={["invoices"]} /> : <EmptyState>{t("مفيش حركات")}</EmptyState>)}
         {screenRows.length > shownRows && (
           <div className="border-t border-border p-2">
             <Button variant="outline" size="sm" className="w-full" onClick={() => setShownRows((n) => n + 100)}>
