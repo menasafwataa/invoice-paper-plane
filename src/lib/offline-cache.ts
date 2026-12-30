@@ -451,11 +451,11 @@ async function entryGetNow(db: IDBDatabase, key: string): Promise<OfflineEntry |
   const prefix = cut >= 0 ? key.slice(0, cut + 1) : "";
   const rev = prefix ? (await metaGet(db, `${key}.rev`)) || (await metaStamp(db, prefix)) : "";
   if (rev) {
-    const hit = entryCache.get(key);
-    if (hit && hit.rev === rev) return (hit.entry as OfflineEntry | undefined) ?? null;
+    const hit = entryCacheGet(key, rev);
+    if (hit !== CACHE_MISS) return (hit as OfflineEntry | undefined) ?? null;
   }
   const entry = await entryGetRaw(db, key);
-  if (rev) entryCache.set(key, { rev, entry: entry ?? undefined });
+  if (rev) entryCachePut(key, rev, entry ?? undefined);
   return entry;
 }
 
@@ -701,7 +701,37 @@ export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix:
  * جديد. بصمة الكتابة (`${prefix}rev`) كام بايت وبتتغيّر مع أي كتابة من أي تاب، فالنداء بقى:
  * بصمة صغيرة، ولو زي اللي في الكاش مفيش قراءة خالص.
  */
-const entryCache = new Map<string, { rev: string; entry: { data: unknown; savedAt: number } | undefined }>();
+/**
+ * **الكاش ما يخليش القايمة عايشة بعد ما الشاشة تسيبها** (٣٠ ديسمبر ٢٠٢٦).
+ *
+ * البوابة قاست: الخروج من الشاشة ما بينزّلش الذاكرة (١١٢.٧ بعد الخروج)، والانتقال لشاشة العملاء
+ * زوّد ٩٤.٢ ميجا والعدّاد ما نزلش. السبب إن الكاش ده Map على مستوى الموديول بيحتفظ بمصفوفة كاملة
+ * لكل اسم — نسخة تانية جنب نسخة react-query، وبتفضل عايشة بعد ما الشاشة تقفل.
+ *
+ * القوايم الصغيرة بتفضل محفوظة زي ما هي (رخيصة ومحتاجة). الكبيرة (أكتر من HEAVY_CACHED_ROWS صف)
+ * بتتحفظ **بمرجع ضعيف**: لو مفيش حد بيرجع للقايمة، الـGC ياخدها، والقراءة الجاية بتفكّها من
+ * IndexedDB تاني. **مفيش رقم بيتغيّر** — نفس البيانات بالحرف، اللي يتغيّر هو مين بيمسكها.
+ */
+const HEAVY_CACHED_ROWS = 1000;
+type CachedEntry = { data: unknown; savedAt: number };
+type EntryCacheSlot = { rev: string; entry: CachedEntry | undefined; weak?: WeakRef<CachedEntry> };
+const entryCache = new Map<string, EntryCacheSlot>();
+const weakRefOk = typeof WeakRef === "function";
+
+function entryCachePut(key: string, rev: string, entry: CachedEntry | undefined): void {
+  const heavy = !!entry && Array.isArray(entry.data) && (entry.data as unknown[]).length > HEAVY_CACHED_ROWS;
+  if (heavy && weakRefOk) entryCache.set(key, { rev, entry: undefined, weak: new WeakRef(entry as CachedEntry) });
+  else entryCache.set(key, { rev, entry });
+}
+
+const CACHE_MISS = Symbol("cache-miss");
+
+function entryCacheGet(key: string, rev: string): CachedEntry | undefined | typeof CACHE_MISS {
+  const hit = entryCache.get(key);
+  if (!hit || hit.rev !== rev) return CACHE_MISS;
+  if (hit.weak) return hit.weak.deref() ?? CACHE_MISS;
+  return hit.entry;
+}
 
 /**
  * **الصف بوقت كتابته** (٢٧ ديسمبر ٢٠٢٦): قوايم الفواتير بتتكتب بأسماء مختلفة (`invoices` ·
@@ -737,13 +767,13 @@ async function readEntryNamed<T>(name: string): Promise<{ data: T; savedAt: numb
    */
   const rev = (await metaGet(db, `${key}.rev`)) || (await metaStamp(db, entryPrefix(userId)));
   if (rev) {
-    const hit = entryCache.get(key);
-    if (hit && hit.rev === rev) return hit.entry as { data: T; savedAt: number } | undefined;
+    const hit = entryCacheGet(key, rev);
+    if (hit !== CACHE_MISS) return hit as { data: T; savedAt: number } | undefined;
   }
   const entry = await entryGet(db, key);
   const out = entry ? { data: entry.data as T, savedAt: entry.savedAt } : undefined;
   // بصمة فاضية = مفيش كتابة مسجّلة (نسخة قديمة): بنقرا كل مرة زي الأول.
-  if (rev) entryCache.set(key, { rev, entry: out });
+  if (rev) entryCachePut(key, rev, out);
   return out;
 }
 
