@@ -124,8 +124,28 @@ describe("حارس: كل قوايم المستندات بتمر على الفل�
     return DATA.slice(start, next === -1 ? undefined : next);
   };
 
+  /**
+   * **الفلتر ممكن يكون في دالة القراءة** (٣٠ ديسمبر ٢٠٢٦): `paymentsQuery` بقى
+   * `queryFn: readPaymentRowsForQuery`، و`invoicesQuery` كمان بيسلّم القراءة لدالة. الحارس القديم
+   * كان بيدوّر على الاسم جوه بلوك الكويري بالحرف فبقى أحمر والفلتر شغال. القاعدة اللي بيثبتها:
+   * **كل قايمة بتوصل للفلتر** — مباشرة أو عن طريق دالة واحدة بتناديها.
+   */
+  const reachesFilter = (name: string): boolean => {
+    const body = bodyOf(name);
+    if (body.includes("filterRowsForRep")) return true;
+    for (const m of body.matchAll(/\b([A-Za-z_$][\w$]{2,})\b/g)) {
+      const fn = m[1]!;
+      for (const prefix of ["function ", "const ", "async function "]) {
+        const defAt = DATA.indexOf(`${prefix}${fn}`);
+        if (defAt < 0) continue;
+        if (DATA.slice(defAt, defAt + 6000).includes("filterRowsForRep")) return true;
+      }
+    }
+    return false;
+  };
+
   it.each(closedSet)("%s", (name) => {
-    expect(bodyOf(name)).toContain("filterRowsForRep");
+    expect(reachesFilter(name), `${name} مش واصلة للفلتر`).toBe(true);
   });
 
   it("العهد بتتفلتر بـ member_id مش created_by", () => {
@@ -189,7 +209,12 @@ describe("الدور جوّه مفتاح الاستعلام (P77)", () => {
     expect(scopeKey()).toBe("manager");
     saveRoleOnDevice(ME, "owner");
     expect(scopeKey()).toBe("owner");
-    saveRoleOnDevice(ME, null);
+    /**
+     * **الشيل بدالة الشيل** (٣٠ ديسمبر ٢٠٢٦): من ٢٨ ديسمبر، `saveRoleOnDevice(uid, null)` **مش**
+     * بتمسح دورًا معروف — لأن النداء اللي في `data.ts` بيسلّم `me?.role ?? null`، وقراءة فاشلة كانت
+     * بتخلّي الجهاز يفقد دوره بنفسه ويفكّ الفلتر. الشيل الحقيقي `forgetRoleOnDevice`.
+     */
+    forgetRoleOnDevice(ME);
     expect(scopeKey()).toBe("self");
   });
 
@@ -214,8 +239,29 @@ describe("الدور جوّه مفتاح الاستعلام (P77)", () => {
         missing.push(`${name}: مش موجود في data.ts`);
         continue;
       }
-      const block = DATA.slice(at, at + 2200);
-      if (!block.includes("filterRowsForRep")) {
+      // **لحد الكويري اللي بعده، مش ٢٢٠٠ حرف**: تعليقات `invoicesQuery` أطول من كده، فالسلايس كان
+      // بيقطع قبل `queryFn` ويقول «مبقاش بيفلتر» وهو بيفلتر (٣٠ ديسمبر ٢٠٢٦).
+      const nextExport = DATA.indexOf("\nexport ", at + 10);
+      const block = DATA.slice(at, nextExport === -1 ? at + 6000 : nextExport);
+      /**
+       * **الفلتر ممكن يكون في دالة القراءة** (٣٠ ديسمبر ٢٠٢٦): `paymentsQuery` بقى
+       * `queryFn: readPaymentRowsForQuery`، والفلتر جوه الدالة. الحارس بيدوّر على الاسم مباشرة أو في
+       * دالة واحدة بيناديها الكويري — اللي بيهم إن كل قايمة **بتوصل** للفلتر.
+       */
+      const reaches = (): boolean => {
+        if (block.includes("filterRowsForRep")) return true;
+        for (const m of block.matchAll(/\b([A-Za-z_$][\w$]{2,})\b/g)) {
+          const fn = m[1]!;
+          for (const prefix of ["function ", "const ", "async function "]) {
+            const defAt = DATA.indexOf(`${prefix}${fn}`);
+            if (defAt < 0) continue;
+            const seg = DATA.slice(defAt, defAt + 6000);
+            if (seg.includes("filterRowsForRep")) return true;
+          }
+        }
+        return false;
+      };
+      if (!reaches()) {
         missing.push(`${name}: مبقاش بيفلتر — راجع الاختبار`);
         continue;
       }
