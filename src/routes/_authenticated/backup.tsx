@@ -43,7 +43,16 @@ import { backupNumbers } from "@/lib/backup-numbers";
 import { isOfflineNow, readOfflineEntry } from "@/lib/offline-cache";
 import { syncInvoiceLines, type LinesProgress } from "@/lib/lines-sync";
 import { LINES_BEFORE_BACKUP_MS, withinDeadline } from "@/lib/lines-deadline";
-import { driveConnect, driveDisconnect, driveStatus, uploadToDrive, type DriveStatus } from "@/lib/drive";
+import {
+  downloadDriveBackup,
+  driveConnect,
+  driveDisconnect,
+  driveStatus,
+  listDriveBackups,
+  uploadToDrive,
+  type DriveBackup,
+  type DriveStatus,
+} from "@/lib/drive";
 import { shareOrDownloadFile } from "@/lib/share";
 import { isPaid } from "@/lib/license";
 import { isLocalOnly } from "@/lib/local-only";
@@ -75,7 +84,7 @@ import { localRestoreLine } from "@/lib/local-restore-line";
 import { ProductsRestorePreview } from "@/components/app/ProductsRestorePreview";
 import { itemsCoverage, itemsCoverageLine } from "@/lib/restore-items-check";
 import { backupReminderState, lastBackupFileLine, markBackupFileSaved, type BackupReminderState } from "@/lib/backup-last-file";
-import { lastAutoBackupAt } from "@/lib/auto-backup";
+import { lastAutoBackupAt, lastDriveError } from "@/lib/auto-backup";
 import { activeCompanyId } from "@/lib/scope";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { ConfirmDialog } from "@/components/app/ConfirmDialog";
@@ -148,10 +157,20 @@ function BackupPageBody() {
   const [auto, setAuto] = useState(false);
   const [drive, setDrive] = useState<DriveStatus | null>(null);
   const [lastDrive, setLastDrive] = useState<string | null>(null);
+  /**
+   * **قايمة النسخ اللي على درايف** (٣٠ ديسمبر ٢٠٢٦، مينا: «استرجاع بقائمة النسخ من درايف»).
+   * `null` = ما اتحمّلتش بعد، `[]` = اتقرأت ومفيش نسخ. ما بتتحمّلش لوحدها: اللي بيفتحها زرار، عشان
+   * فتح الشاشة ما يستناش شبكة.
+   */
+  const [driveCopies, setDriveCopies] = useState<DriveBackup[] | null>(null);
+  /** سبب فشل قراءة القايمة — بيتعرض، مش فشل صامت. */
+  const [driveListError, setDriveListError] = useState<string | null>(null);
+  /** سبب فشل آخر رفع تلقائي على درايف (مسجّل في `auto-backup.ts` وكان ما بيتعرضش). */
+  const [driveError, setDriveError] = useState<string | null>(null);
   const [local, setLocal] = useState<BackupCopy[]>([]);
   const [cloud, setCloud] = useState<BackupCopy[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | "server" | "lines" | null>(null);
+  const [busy, setBusy] = useState<"share" | "auto" | "list" | "drive" | "driveList" | "server" | "lines" | null>(null);
   const [restoring, setRestoring] = useState<string | null>(null);
   // نتيجة الاسترجاع على الموبايل: بيفضل على الشاشة عشان يقول اللي رجع واللي ناقص.
   const [localRestore, setLocalRestore] = useState<LocalRestoreResult | null>(null);
@@ -671,7 +690,11 @@ function BackupPageBody() {
       const local = await withDeadline(runAutoBackup(user.id), 30_000).catch(() => null);
       // عدّت المهلة: مفيش نسخة تلقائية في الفتحة دي، والزرار بره الموضوع أصلاً.
       if (!local) return;
-      if (local.drive?.uploaded) setLastDrive(new Date().toISOString());
+      if (local.drive?.uploaded) {
+        setLastDrive(new Date().toISOString());
+        setDriveError(null);
+        setDriveCopies(null);
+      }
       if (!local.ran && !local.drive?.uploaded) return;
       await refresh(true);
     } catch {
@@ -736,6 +759,7 @@ function BackupPageBody() {
     const isAuto = isPaid() && autoBackupEnabled(user.id);
     setAuto(isAuto);
     setLastDrive(localStorage.getItem(driveKey));
+    setDriveError(lastDriveError(user.id));
     void refresh(true);
     void driveStatus().then(setDrive);
     if (isPaid() && !autoRan.current) {
@@ -788,10 +812,38 @@ function BackupPageBody() {
       // The same words the share button uses: a copy on Drive that is missing a table says so.
       const warning = skippedTablesWarning(skipped);
       if (warning) toast.warning(warning, { duration: 12_000 });
+      // الرفع نجح: سبب الفشل القديم بيتشال، والقايمة بتتقري من جديد في المرة الجاية.
+      setDriveError(null);
+      setDriveCopies(null);
       await refresh(true);
       toast.success(t("تم رفع النسخة على درايف"));
     } catch {
       toast.error(t("تعذر الرفع على درايف. اتأكد من النت ومن ربط الحساب."));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  /**
+   * قايمة النسخ اللي على درايف. قراءة بس، وما بتحصلش لوحدها: زرار الشاشة هو اللي بيناديها.
+   *
+   * فشلها بيتقال: قبل كده أي فشل في مسار درايف كان بيتسجل في السجل وبس، والشاشة تقول «متصل»
+   * ومفيش قايمة ومحدش عارف ليه.
+   */
+  const loadDriveCopies = async () => {
+    setBusy("driveList");
+    setDriveListError(null);
+    try {
+      const files = await withDeadline(listDriveBackups(), 20_000);
+      if (files === null) {
+        setDriveCopies(null);
+        setDriveListError(t("درايف ما ردّش — جرّب تاني والنت شغال"));
+        return;
+      }
+      setDriveCopies(files);
+    } catch (e) {
+      setDriveCopies(null);
+      setDriveListError(String((e as { message?: string } | null)?.message ?? e ?? ""));
     } finally {
       setBusy(null);
     }
@@ -1514,6 +1566,68 @@ function BackupPageBody() {
               <Button variant="outline" className="mt-2 w-full" onClick={() => void sendToDriveNow()} disabled={busy !== null}>
                 {busy === "drive" ? <Loader2 className="animate-spin" /> : <CloudDownload />}  {t("نسخة على درايف الآن")}
               </Button>
+              {/**
+               * **سبب فشل الرفع التلقائي بيتعرض** (٣٠ ديسمبر ٢٠٢٦). `auto-backup.ts` بيسجل السبب
+               * في `drive-last-error` من ٢٩ ديسمبر، وماكانش في شاشة بتقراه: الشاشة تقول «متصل»
+               * ومفيش ملف على درايف ومحدش يعرف ليه.
+               */}
+              {driveError && (
+                <p className="mt-1 text-xs font-semibold text-destructive">
+                  {t("آخر محاولة رفع على درايف فشلت:")} <span dir="ltr">{driveError}</span>
+                </p>
+              )}
+              <Button
+                variant="outline"
+                className="mt-2 w-full"
+                onClick={() => void loadDriveCopies()}
+                disabled={busy !== null || restoring !== null}
+              >
+                {busy === "driveList" ? <Loader2 className="animate-spin" /> : <RefreshCw />}  {t("النسخ اللي على درايف")}
+              </Button>
+              {driveListError && (
+                <p className="mt-1 text-xs font-semibold text-destructive">
+                  {t("تعذر قراءة النسخ من درايف:")} <span dir="ltr">{driveListError}</span>
+                </p>
+              )}
+              {driveCopies !== null && driveCopies.length === 0 && !driveListError && (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t("مفيش نسخ على درايف لسه — اضغط «نسخة على درايف الآن».")}
+                </p>
+              )}
+              {/**
+               * **قايمة النسخ على درايف للاسترجاع** (٣٠ ديسمبر ٢٠٢٦، مينا). كل سطر بيمشي على نفس
+               * طريق نسخ الجهاز بالحرف: `startRestore` بيقرا الملف، بيفحصه (`inspectBackup`: صفوف
+               * كل جدول + مجاميع الفلوس)، وبيفتح نافذة التأكيد — ومفيش كتابة قبل ما المستخدم يوافق.
+               */}
+              {driveCopies !== null && driveCopies.length > 0 && (
+                <div className="mt-2 space-y-2">
+                  {driveCopies.map((c) => (
+                    <div key={c.id} className="flex items-center gap-2 rounded-xl border border-border bg-background p-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="flex items-center gap-1.5 text-sm font-semibold">
+                          <CloudDownload className="size-3.5 shrink-0 text-muted-foreground" />
+                          <span className="truncate">{formatDateTime(c.createdTime)}</span>
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {t("على درايف")} {c.size ? `· ${formatSize(c.size)}` : ""}
+                          {c.name.includes("-partial") ? ` · ${t("نسخة ناقصة")}` : ""}
+                        </p>
+                      </div>
+                      <Button
+                        variant="info"
+                        size="sm"
+                        className="shrink-0"
+                        onClick={() =>
+                          void startRestore(`drive:${c.id}`, () => downloadDriveBackup(c.id, c.name).then(readBackupFile), c.name)
+                        }
+                        disabled={restoring !== null}
+                      >
+                        {restoring === `drive:${c.id}` ? <Loader2 className="animate-spin" /> : <HardDriveDownload />}  {t("استرجاع")}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </>
           )}
           {/**
