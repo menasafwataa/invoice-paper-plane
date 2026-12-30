@@ -1,0 +1,123 @@
+package com.almandoub.nativeapp
+
+import android.content.Context
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.time.Instant
+
+/**
+ * **إضافة وتعديل فاتورة** على ملف مينا الحقيقي: الرقم، الرصيد، البنود، المخزون، والملف المصدَّر.
+ * القاعدة اللي بيحرسها الاختبار: اللي على الشاشة = اللي في القاعدة = اللي في الملف اللي بيطلع.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class AddInvoiceTest {
+
+    private val ctx: Context get() = RuntimeEnvironment.getApplication()
+
+    private fun store(): BackupStore {
+        AndroidDb.reset(ctx)
+        val s = AndroidDb.get(ctx)
+        FileInputStream(File("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")).use { s.importBackup(it) }
+        return s
+    }
+
+    private fun party(s: BackupStore, name: String): BackupStore.PartyRow =
+        s.partiesPage(0, 100000, "customer", name).first { it.name == name }
+
+    @Test
+    fun add_sale_then_edit_it() {
+        val s = store()
+        val customer = party(s, "اسلام سوبر ماركت الاسراء")
+        val before = customer.balance
+        val product = s.itemsPage(0, 5, "الحمد ابيض ٥٠٠ جم").first()
+        val stockBefore = product.onHand
+
+        val draft = BackupStore.InvoiceDraft(
+            type = "credit_sale",
+            partyId = customer.id,
+            partyName = customer.name,
+            createdAt = Instant.now().toString(),
+            lines = listOf(
+                BackupStore.DraftLine(product.id, product.name, "قطعة", qty = 4.0, price = 78.0, unitFactor = 1.0),
+                BackupStore.DraftLine(null, "صنف بلا كارت", null, qty = 2.0, price = 50.0),
+            ),
+            discount = 12.0,
+            paid = 100.0,
+        )
+        // 4×78 + 2×50 = 412، ناقص خصم 12 = 400
+        assertEquals(400.0, draft.total, 0.001)
+
+        val id = s.saveInvoice(draft)
+        val d = s.invoiceDetail(id)!!
+
+        // الرقم: أكبر رقم آجل + ١، بخمس خانات
+        assertTrue(d.number, Regex("^CR-\\d{5,}$").matches(d.number))
+        assertEquals("CR-16730", d.number)
+
+        // الرصيد والحساب
+        // الحساب بيزيد بالأثر (الإجمالي − المدفوع) = ٣٠٠، مش بالإجمالي.
+        assertEquals(before + 300.0, s.partyStatement(customer.id)!!.closing, 0.005)
+        assertEquals(before, d.previousBalance, 0.005)
+        assertEquals(before + 300.0, d.balanceAfter, 0.005)
+        assertEquals(400.0, d.total, 0.001)
+        assertEquals(100.0, d.paidShown, 0.001)
+        assertEquals(300.0, d.remaining!!, 0.005)
+
+        // المخزون نزل بالكمية (٤)
+        assertEquals(stockBefore - 4.0, s.itemsPage(0, 5, "الحمد ابيض ٥٠٠ جم").first().onHand, 0.005)
+
+        // البلوك المحفوظ على الفاتورة = نفس أرقام الشاشة
+        assertNotNull(d.balanceBlockJson)
+        assertTrue(d.balanceBlockJson!!.contains("\"previous\""))
+
+        // **الملف المصدَّر فيه الفاتورة** — نصدّر ونستورد في قاعدة جديدة
+        val out = File(ctx.cacheDir, "export.json.gz")
+        FileOutputStream(out).use { s.exportBackup(it) }
+        AndroidDb.reset(ctx)
+        val fresh = AndroidDb.get(ctx)
+        FileInputStream(out).use { fresh.importBackup(it) }
+        val back = fresh.pageInvoices(0, 5, "CR-16730").firstOrNull()
+        assertNotNull("الفاتورة مش في الملف المصدَّر", back)
+        assertEquals(400.0, back!!.total, 0.001)
+        assertEquals(2, fresh.invoiceDetail(back.id)!!.lines.size)
+        assertEquals(before + 300.0, fresh.partyStatement(customer.id)!!.closing, 0.005)
+
+        // **تعديل**: الكمية بقت ٦ والخصم صفر ⇒ 6×78 + 100 = 568
+        val edited = draft.copy(
+            lines = listOf(
+                BackupStore.DraftLine(product.id, product.name, "قطعة", qty = 6.0, price = 78.0, unitFactor = 1.0),
+                BackupStore.DraftLine(null, "صنف بلا كارت", null, qty = 2.0, price = 50.0),
+            ),
+            discount = 0.0,
+        )
+        assertEquals(568.0, edited.total, 0.001)
+        assertTrue(fresh.updateInvoice(back.id, edited))
+        val d2 = fresh.invoiceDetail(back.id)!!
+        assertEquals("CR-16730", d2.number)
+        assertEquals(568.0, d2.total, 0.001)
+        assertEquals(2, d2.lines.size)
+        assertEquals(before + 468.0, fresh.partyStatement(customer.id)!!.closing, 0.005)
+        assertEquals(stockBefore - 6.0, fresh.itemsPage(0, 5, "الحمد ابيض ٥٠٠ جم").first().onHand, 0.005)
+
+        // وبعد التعديل الملف المصدَّر بيطلع بفاتورة واحدة ببنودها الجديدة، من غير صفوف قديمة
+        val out2 = File(ctx.cacheDir, "export2.json.gz")
+        FileOutputStream(out2).use { fresh.exportBackup(it) }
+        AndroidDb.reset(ctx)
+        val again = AndroidDb.get(ctx)
+        FileInputStream(out2).use { again.importBackup(it) }
+        val rows = again.pageInvoices(0, 100, "CR-16730")
+        assertEquals(1, rows.size)
+        assertEquals(568.0, rows[0].total, 0.001)
+        assertEquals(2, again.invoiceDetail(rows[0].id)!!.lines.size)
+    }
+}

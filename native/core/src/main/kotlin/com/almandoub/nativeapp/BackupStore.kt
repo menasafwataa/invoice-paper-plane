@@ -533,6 +533,336 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
     }
 
+    // ===================== إضافة وتعديل المستندات =====================
+
+    /** بند في فاتورة جديدة أو معدّلة. الكمية بوحدة البند، والوحدة الكبيرة بمعاملها. */
+    data class DraftLine(
+        val productId: String?,
+        val productName: String,
+        val unit: String?,
+        val qty: Double,
+        val price: Double,
+        val unitFactor: Double = 1.0,
+        val unitCost: Double? = null,
+    )
+
+    /** اللي شاشة الإضافة بتجمعه. أي رقم بيتحسب هنا مرة واحدة، والشاشة مش بتحسب حاجة. */
+    data class InvoiceDraft(
+        val type: String,
+        val partyId: String?,
+        val partyName: String,
+        val createdAt: String,
+        val lines: List<DraftLine>,
+        val discount: Double = 0.0,
+        val extraCharges: Double = 0.0,
+        val paid: Double = 0.0,
+        val paymentRecorded: Boolean = true,
+        val notes: String? = null,
+        val refundCash: Double = 0.0,
+    ) {
+        val subtotal: Double get() = Money.round2(lines.sumOf { Money.round2(it.qty * it.price) })
+        val total: Double get() = Money.round2(subtotal - discount + extraCharges)
+    }
+
+    /** بادئة الرقم زي البرنامج الحالي: CS · CR · PU · SR · PR. */
+    fun numberPrefix(type: String): String = when (type) {
+        "cash_sale" -> "CS"
+        "credit_sale" -> "CR"
+        "purchase" -> "PU"
+        "sale_return" -> "SR"
+        else -> "PR"
+    }
+
+    /**
+     * **الرقم الجاي** = أكبر رقم مستخدم للنوع ده + ١، بخمس خانات على الأقل.
+     * بيعتمد على `number_tail` لكل المستندات (حتى غير المحتفظ بيها) فمستحيل يتكرر رقم بعد حذف.
+     */
+    fun nextInvoiceNumber(type: String): String {
+        val max = (sql.query(
+            "SELECT COALESCE(MAX(number_tail), 0) FROM invoices WHERE type = ?",
+            listOf(type),
+        ).firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
+        val next = max + 1
+        return numberPrefix(type) + "-" + next.toString().padStart(5, '0')
+    }
+
+    private fun isReturnType(type: String) = type == "sale_return" || type == "purchase_return"
+
+    /** إشارة الكمية على المخزن: المشتريات ومرتجع البيع بتزوّد، البيع ومرتجع الشراء بتنقص. */
+    private fun stockSign(type: String) = if (type == "purchase" || type == "sale_return") 1.0 else -1.0
+
+    private fun invoiceJson(
+        id: String,
+        number: String,
+        draft: InvoiceDraft,
+        stockApplied: Boolean,
+        updatedAt: String,
+    ): JSONObject {
+        val o = JSONObject()
+        o.put("id", id)
+        o.put("number", number)
+        o.put("invoice_type", draft.type)
+        o.put("party_id", draft.partyId ?: JSONObject.NULL)
+        o.put("party_name", draft.partyName)
+        o.put("subtotal", draft.subtotal)
+        o.put("discount", Money.round2(draft.discount))
+        o.put("total", draft.total)
+        o.put("paid_amount", Money.round2(draft.paid))
+        o.put("payment_recorded", draft.paymentRecorded)
+        o.put("notes", draft.notes ?: JSONObject.NULL)
+        o.put("refund_cash", Money.round2(draft.refundCash))
+        o.put("extra_charges", JSONArray())
+        o.put("extra_total", Money.round2(draft.extraCharges))
+        o.put("stock_applied", stockApplied)
+        o.put("created_at", draft.createdAt)
+        o.put("updated_at", updatedAt)
+        o.put("source", "native")
+        return o
+    }
+
+    private fun lineJson(invoiceId: String, line: DraftLine): JSONObject {
+        val o = JSONObject()
+        o.put("id", "line-" + java.util.UUID.randomUUID().toString())
+        o.put("invoice_id", invoiceId)
+        o.put("product_id", line.productId ?: JSONObject.NULL)
+        o.put("product_name", line.productName)
+        o.put("unit", line.unit ?: JSONObject.NULL)
+        o.put("qty", line.qty)
+        o.put("price", line.price)
+        o.put("total", Money.round2(line.qty * line.price))
+        o.put("unit_cost", line.unitCost ?: 0.0)
+        o.put("unit_factor", line.unitFactor)
+        o.put("created_at", nowIso())
+        return o
+    }
+
+    private fun nowIso(): String = Instant.now().toString()
+
+    /** أضف صف لجدول في ملف النسخة الاحتياطية: تشنك جديد في الآخر. */
+    private fun appendRow(tbl: String, row: JSONObject) {
+        val seq = ((sql.query("SELECT COALESCE(MAX(seq), -1) FROM chunks WHERE tbl = ?", listOf(tbl))
+            .firstOrNull()?.get(0) as? Number)?.toInt() ?: -1) + 1
+        val bytes = row.toString().toByteArray(Charsets.UTF_8)
+        val out = java.io.ByteArrayOutputStream(bytes.size / 4 + 64)
+        GZIPOutputStream(out, 1 shl 15).use { it.write(bytes) }
+        sql.exec(
+            "INSERT INTO chunks(tbl, seq, rows, data) VALUES(?,?,?,?)",
+            listOf(tbl, seq, 1, out.toByteArray()),
+        )
+        if (tbl == "invoices") {
+            sql.exec("INSERT OR REPLACE INTO invoice_raw(id, chunk, idx) VALUES(?,?,0)", listOf(row.optString("id"), seq))
+        }
+    }
+
+    /**
+     * **استبدال صفوف جدول في الملف** (للتعديل): بنقرا كل تشنكات الجدول، بنشيل اللي بيتطابق مع
+     * الشرط، وبنكتب اللي فاضل + الصفوف الجديدة. كده الملف المصدَّر بيطابق اللي على الشاشة بالحرف،
+     * من غير جداول زيادة ولا صفوف قديمة بتفضل مسجّلة.
+     */
+    private fun rewriteRows(tbl: String, drop: (JSONObject) -> Boolean, add: List<JSONObject>) {
+        val kept = ArrayList<JSONObject>()
+        for (r in sql.query("SELECT data FROM chunks WHERE tbl = ? ORDER BY seq", listOf(tbl))) {
+            val text = java.util.zip.GZIPInputStream((r[0] as ByteArray).inputStream(), 1 shl 15)
+                .reader(Charsets.UTF_8).readText()
+            val arr = JSONArray("[" + text + "]")
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (!drop(o)) kept.add(o)
+            }
+        }
+        kept.addAll(add)
+        sql.exec("DELETE FROM chunks WHERE tbl = ?", listOf(tbl))
+        if (tbl == "invoices") sql.exec("DELETE FROM invoice_raw")
+        var seq = 0
+        var idx = 0
+        var buf = StringBuilder(1 shl 20)
+        fun flush() {
+            if (idx == 0) return
+            val bytes = buf.toString().toByteArray(Charsets.UTF_8)
+            val out = java.io.ByteArrayOutputStream(bytes.size / 4 + 64)
+            GZIPOutputStream(out, 1 shl 15).use { it.write(bytes) }
+            sql.exec("INSERT INTO chunks(tbl, seq, rows, data) VALUES(?,?,?,?)", listOf(tbl, seq, idx, out.toByteArray()))
+            seq++
+            idx = 0
+            buf = StringBuilder(1 shl 20)
+        }
+        for (o in kept) {
+            if (idx > 0) buf.append(',')
+            buf.append(o.toString())
+            if (tbl == "invoices") {
+                sql.exec("INSERT OR REPLACE INTO invoice_raw(id, chunk, idx) VALUES(?,?,?)", listOf(o.optString("id"), seq, idx))
+            }
+            idx++
+            if (buf.length >= (1 shl 20)) flush()
+        }
+        flush()
+    }
+
+    /**
+     * المخزون: الفرق بيتكتب على `products.qty` **و**على صف الصنف في الملف المصدَّر، عشان اللي
+     * بيطلع في النسخة الاحتياطية يطابق اللي على الجهاز.
+     */
+    private fun applyStock(type: String, lines: List<DraftLine>, sign: Double) {
+        val dir = stockSign(type) * sign
+        for (l in lines) {
+            val pid = l.productId ?: continue
+            val delta = Money.round2(dir * l.qty * l.unitFactor)
+            if (delta == 0.0) continue
+            sql.exec("UPDATE products SET qty = COALESCE(qty,0) + ? WHERE id = ?", listOf(delta, pid))
+            val q = sql.query("SELECT COALESCE(qty,0) FROM products WHERE id = ? LIMIT 1", listOf(pid)).firstOrNull()
+            val qty = (q?.get(0) as? Number)?.toDouble() ?: continue
+            updateRowInChunks("products", pid) { it.put("qty", qty) }
+        }
+    }
+
+    /** تعديل صف واحد في ملف النسخة الاحتياطية (تشنكات الجدول بتتقرا وتتكتب زي ما هي). */
+    private fun updateRowInChunks(tbl: String, id: String, mutate: (JSONObject) -> Unit) {
+        for (r in sql.query("SELECT seq, data FROM chunks WHERE tbl = ? ORDER BY seq", listOf(tbl))) {
+            val seq = (r[0] as? Number)?.toInt() ?: continue
+            val text = java.util.zip.GZIPInputStream((r[1] as ByteArray).inputStream(), 1 shl 15)
+                .reader(Charsets.UTF_8).readText()
+            val arr = JSONArray("[" + text + "]")
+            var hit = false
+            val rows = ArrayList<JSONObject>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (o.optString("id") == id) {
+                    mutate(o)
+                    hit = true
+                }
+                rows.add(o)
+            }
+            if (!hit) continue
+            val bytes = rows.joinToString(",") { it.toString() }.toByteArray(Charsets.UTF_8)
+            val out = java.io.ByteArrayOutputStream(bytes.size / 4 + 64)
+            GZIPOutputStream(out, 1 shl 15).use { it.write(bytes) }
+            sql.exec("UPDATE chunks SET data = ?, rows = ? WHERE tbl = ? AND seq = ?", listOf(out.toByteArray(), rows.size, tbl, seq))
+            return
+        }
+    }
+
+    /** بلوك الحساب المحفوظ على المستند — بيتكتب من السلسلة بعد الحساب، فالشاشة والورق رقم واحد. */
+    private fun writeBlock(id: String) {
+        val r = sql.query(
+            """SELECT COALESCE(total,0), COALESCE(previous,0), COALESCE(balance_after,0),
+                      COALESCE(paid_shown,0), COALESCE(remaining,0), COALESCE(party_effect,0), COALESCE(type,'')
+               FROM invoices WHERE id = ? LIMIT 1""",
+            listOf(id),
+        ).firstOrNull() ?: return
+        val total = (r[0] as? Number)?.toDouble() ?: 0.0
+        val previous = (r[1] as? Number)?.toDouble() ?: 0.0
+        val current = (r[2] as? Number)?.toDouble() ?: 0.0
+        val paid = (r[3] as? Number)?.toDouble() ?: 0.0
+        val remaining = (r[4] as? Number)?.toDouble() ?: 0.0
+        val effect = (r[5] as? Number)?.toDouble() ?: 0.0
+        val isReturn = isReturnType(r[6] as? String ?: "")
+        val block = JSONObject()
+        block.put("previous", previous)
+        block.put("effect", effect)
+        block.put("total", total)
+        block.put("grand", Money.round2(previous + if (isReturn) -total else total))
+        block.put("paid", paid)
+        block.put("remaining", remaining)
+        block.put("current", current)
+        block.put("saved_at", nowIso())
+        sql.exec("UPDATE invoices SET balance_block = ? WHERE id = ?", listOf(block.toString(), id))
+        // ونفس البلوك في الملف المصدَّر
+        val raw = sql.query("SELECT chunk, idx FROM invoice_raw WHERE id = ? LIMIT 1", listOf(id)).firstOrNull()
+            ?: return
+        val seq = (raw[0] as? Number)?.toInt() ?: return
+        val idx = (raw[1] as? Number)?.toInt() ?: return
+        val row = sql.query("SELECT data FROM chunks WHERE tbl = 'invoices' AND seq = ?", listOf(seq)).firstOrNull()
+            ?: return
+        val text = java.util.zip.GZIPInputStream((row[0] as ByteArray).inputStream(), 1 shl 15)
+            .reader(Charsets.UTF_8).readText()
+        val arr = JSONArray("[" + text + "]")
+        if (idx < 0 || idx >= arr.length()) return
+        val obj = arr.getJSONObject(idx)
+        if (obj.optString("id") != id) return
+        obj.put("balance_block", block)
+        // استبدال الصف الواحد في التشنك بتاعه
+        val parts = ArrayList<JSONObject>()
+        for (i in 0 until arr.length()) parts.add(if (i == idx) obj else arr.getJSONObject(i))
+        replaceChunk(seq, parts)
+    }
+
+    private fun replaceChunk(seq: Int, rows: List<JSONObject>) {
+        val text = rows.joinToString(",") { it.toString() }
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val out = java.io.ByteArrayOutputStream(bytes.size / 4 + 64)
+        GZIPOutputStream(out, 1 shl 15).use { it.write(bytes) }
+        sql.exec("UPDATE chunks SET data = ?, rows = ? WHERE tbl = 'invoices' AND seq = ?", listOf(out.toByteArray(), rows.size, seq))
+        for (i in rows.indices) {
+            sql.exec(
+                "INSERT OR REPLACE INTO invoice_raw(id, chunk, idx) VALUES(?,?,?)",
+                listOf(rows[i].optString("id"), seq, i),
+            )
+        }
+    }
+
+    /** **إضافة فاتورة**: ملف + جداول + مخزون + الحساب كله، في معاملة واحدة. */
+    fun saveInvoice(draft: InvoiceDraft): String {
+        val id = java.util.UUID.randomUUID().toString()
+        sql.transaction {
+            val number = nextInvoiceNumber(draft.type)
+            // **`stock_applied = false`**: الكمية بتتحسب من بنود المستند زي أي مستند مستورد،
+            // فمافيش رقم مخزون مخزّن يتناقض مع الملف المصدَّر.
+            val obj = invoiceJson(id, number, draft, stockApplied = false, updatedAt = nowIso())
+            appendRow("invoices", obj)
+            projectInvoice(obj, id)
+            val items = draft.lines.map { lineJson(id, it) }
+            for (it in items) {
+                appendRow("invoice_items", it)
+                projectItem(it, it.optString("id"))
+            }
+            computeDerived()
+            writeBlock(id)
+        }
+        return id
+    }
+
+    /** **تعديل فاتورة**: نفس المعرّف والرقم والتاريخ، والبنود والمخزون بيتظبطوا بالفرق. */
+    fun updateInvoice(id: String, draft: InvoiceDraft): Boolean {
+        val old = sql.query(
+            "SELECT number, created_at, COALESCE(stock_applied,0), COALESCE(type,'') FROM invoices WHERE id = ? LIMIT 1",
+            listOf(id),
+        ).firstOrNull() ?: return false
+        val number = old[0] as? String ?: return false
+        val createdAt = old[1] as? String ?: draft.createdAt
+        val stockApplied = ((old[2] as? Number)?.toInt() ?: 0) != 0
+        val oldType = old[3] as? String ?: draft.type
+        val oldLines = sql.query(
+            "SELECT product_id, product_name, unit, qty, price, COALESCE(unit_factor,1) FROM invoice_items WHERE invoice_id = ?",
+            listOf(id),
+        ).map {
+            DraftLine(
+                productId = it[0] as? String,
+                productName = it[1] as? String ?: "",
+                unit = it[2] as? String,
+                qty = (it[3] as? Number)?.toDouble() ?: 0.0,
+                price = (it[4] as? Number)?.toDouble() ?: 0.0,
+                unitFactor = (it[5] as? Number)?.toDouble() ?: 1.0,
+            )
+        }
+        sql.transaction {
+            // المخزون القديم يرجع مكانه قبل ما الجديد يتحسب
+            if (stockApplied) applyStock(oldType, oldLines, -1.0)
+            val obj = invoiceJson(id, number, draft.copy(createdAt = createdAt), stockApplied = stockApplied, updatedAt = nowIso())
+            rewriteRows("invoices", { it.optString("id") == id }, listOf(obj))
+            projectInvoice(obj, id)
+            val items = draft.lines.map { lineJson(id, it) }
+            rewriteRows("invoice_items", { it.optString("invoice_id") == id }, items)
+            sql.exec("DELETE FROM invoice_items WHERE invoice_id = ?", listOf(id))
+            for (it in items) projectItem(it, it.optString("id"))
+            // المستند اللي كميته متسجّلة جوه `products.qty` بيتظبط بالفرق؛ اللي كميته بتتحسب من
+            // بنوده (زي كل المستورد) مفيش حاجة تتظبط فيه.
+            if (stockApplied) applyStock(draft.type, draft.lines, 1.0)
+            computeDerived()
+            writeBlock(id)
+        }
+        return true
+    }
+
     /**
      * **سلسلة الحساب** بنفس قاعدة الويب بالحرف (`invoiceBalance` في accounting.ts):
      *
@@ -798,6 +1128,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val linesSum: Double,
         val previousBalance: Double,
         val balanceAfter: Double,
+        /** بلوك الحساب المحفوظ على المستند لو موجود (زي الويب) — للفحص والاختبار. */
+        val balanceBlockJson: String?,
         val overpaid: Double,
     )
 
@@ -888,6 +1220,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             linesSum = (head[19] as? Number)?.toDouble() ?: Money.round2(lines.sumOf { it.total }),
             previousBalance = block?.previous ?: previous,
             balanceAfter = Money.round2(block?.current ?: chainBalanceAfter),
+            balanceBlockJson = head[26] as? String,
             overpaid = (head[23] as? Number)?.toDouble() ?: 0.0,
         )
     }
