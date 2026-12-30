@@ -1917,8 +1917,18 @@ export function invoiceBalance(
     else continue;
     moves.push({ at: new Date(inv.created_at).getTime(), id: inv.id, isInvoice: true, delta, number: inv.number ?? null });
   }
+  /**
+   * **السند المربوط بفاتورة الطرف بيخصه** (٣٠ ديسمبر ٢٠٢٦): الكشف بيسنده بالفاتورة (`belongsHere`)،
+   * والسطر الجديد «رصيد الحساب الحالي» على الورق بيطلع من `moves` دي — وكان بيشترط `party_id` مساوي
+   * للطرف، فسند مربوط و`party_id` فاضي كان بيقع: الورق ١٠٠٠ والكشف ٧٥٠ على نفس الحساب.
+   */
+  const partyInvoiceIds = new Set(
+    invoices.filter((inv) => inv.party_id === invoice.party_id).map((inv) => String(inv.id)),
+  );
   for (const p of payments) {
-    if (p.party_id !== invoice.party_id || paymentSideOf(p) !== partyType) continue;
+    if (paymentSideOf(p) !== partyType) continue;
+    const belongs = p.party_id === invoice.party_id || !!(p.invoice_id && partyInvoiceIds.has(String(p.invoice_id)));
+    if (!belongs) continue;
     moves.push({ at: new Date(p.created_at).getTime(), id: p.id, isInvoice: false, delta: voucherEffect(p.party_type, p.direction, p.amount) });
   }
   // Stable sort: at the same instant the invoices stay ahead of the vouchers, exactly as

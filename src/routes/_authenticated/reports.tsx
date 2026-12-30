@@ -990,14 +990,15 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
    * **مفيش حكم قبل البيانات** (٢٧ ديسمبر ٢٠٢٦): `history` فاضي قبل ما الميرور/القايمة توصل، وفاضي
    * معناها «مفيش بيع» ⇒ كل صنف يطلع راكد. الشاشة بتستنى مصدر بيع فعلي.
    */
+  // رصيد الفرع معروف لكام صنف — الصفر هنا «مش عارف» مش «مفيش».
+  const stockCoverage = stockOfBranch
+    ? { known: products.filter((p) => stockOfBranch.has(p.id)).length, total: products.length }
+    : undefined;
   const stagnant = stagnantState({
     mirrorRows: savedRows.length,
     invoiceRows: invoices.length,
     invoicesMissing,
-    // رصيد الفرع معروف لكام صنف — الصفر هنا «مش عارف» مش «مفيش».
-    stockCoverage: stockOfBranch
-      ? { known: products.filter((p) => stockOfBranch.has(p.id)).length, total: products.length }
-      : undefined,
+    ...(stockCoverage ? { stockCoverage } : {}),
   });
   const stockUnknown = !!stockOfBranch && products.length > 0 && products.every((p) => !stockOfBranch.has(p.id));
   const dead = stagnant !== "ready" ? [] : products
