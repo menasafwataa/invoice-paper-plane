@@ -17,7 +17,7 @@ import { ConfirmDialog } from "@/components/app/ConfirmDialog";
 import { DateField } from "@/components/app/DateField";
 import type { Invoice, Payment, PaymentDirection, PartyType } from "@/lib/types";
 import { readAll } from "@/lib/read-all";
-import { directionOf, normalDirection, statementDisplayOrder, statementInRange, statementRows, voucherEffect, balanceTone } from "@/lib/accounting";
+import { directionOf, normalDirection, statementDisplayOrder, statementPaymentsInRange, statementInRange, statementRows, voucherEffect, balanceTone } from "@/lib/accounting";
 import { formatDate, formatDateTime, formatMoney, parseNumber, moneyWithCurrency, currencyOf } from "@/lib/format";
 import { NumberField } from "@/components/app/NumberField";
 import { paperPaymentsFor, statementRowsForPrint } from "@/lib/paper-account";
@@ -356,6 +356,12 @@ function StatementBody() {
    * ترتيب زمني صحيح. مفيش تحقق كان بيحصل، فـ«من ٣٠/١٢» و«إلى ٠١/١٢» بيعرضوا فاضي كأنه إجابة.
    */
   const rangeInverted = !!from && !!to && from > to;
+  /**
+   * **العدّاد بعدّ اللي معروض** (٣٠ ديسمبر ٢٠٢٦، عيب ٣٢): كان `payments.length` — كل سندات الطرف،
+   * فوقف على ٢٨ مهما اتغيّر التاريخ والصفوف بتتغيّر. نفس حدود الجدول (`statementPaymentsInRange`).
+   */
+  const paymentsInRange = useMemo(() => statementPaymentsInRange(payments, from, to), [payments, from, to]);
+
   const [editing, setEditing] = useState<Payment | null>(null);
   // The invoice this voucher is paid against, when he picks one. Nothing reads it but the screen:
   // a voucher with no invoice stays a plain receipt against the party's balance.
@@ -1096,7 +1102,7 @@ function StatementBody() {
           <span>
             {t("معروض")} {Math.min(shownRows, screenRows.length)} {t("من")} {screenRows.length} {t("حركة")}
             {" · "}
-            {t("السندات")} {payments.length}
+            {t("السندات")} {paymentsInRange.length}
           </span>
           {/**
            * **«عرض الكل» جنب الرقم نفسه** (٢٩ ديسمبر ٢٠٢٦، مينا: «الكشف مقصوص عند ٥٠»).

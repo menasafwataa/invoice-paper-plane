@@ -2023,6 +2023,27 @@ export function invoiceBalance(
 }
 
 /** Limit statement rows to a date range (yyyy-mm-dd, inclusive); earlier rows collapse into one carried-forward row. */
+/**
+ * **عدّاد السندات بيتفلتر بنفس الفترة** (٣٠ ديسمبر ٢٠٢٦، عيب ٣٢: العدّاد ثابت على ٢٨ مهما غيّرت
+ * التاريخ، والصفوف بتتغيّر). الرقم اللي جنب الجدول لازم يعدّ **اللي معروض**، مش كل سندات الطرف —
+ * وإلا الشاشة تقول رقمين متناقضين عن نفس الفترة.
+ *
+ * نفس حدود `statementInRange`: أيام القاهرة، «من» شامل و«إلى» شامل، وسند بلا تاريخ بيتشال لما فيه فلتر.
+ */
+export function statementPaymentsInRange<T extends { paid_at?: string | null; created_at?: string | null }>(
+  payments: T[],
+  from: string,
+  to: string,
+): T[] {
+  if (!from && !to) return payments;
+  return payments.filter((p) => {
+    const d = cairoDay(String(p?.paid_at ?? p?.created_at ?? ""));
+    if (from && (!d || d < from)) return false;
+    if (to && d && d > to) return false;
+    return true;
+  });
+}
+
 export function statementInRange(rows: StatementRow[], from: string, to: string): StatementRow[] {
   const localDay = (iso: string) => (iso ? cairoDay(iso) : "");
   const out: StatementRow[] = [];
