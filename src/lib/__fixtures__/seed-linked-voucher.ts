@@ -146,6 +146,56 @@ export const seedLegacyCashInvoice = {
   invoice_items: [],
 } as unknown as Invoice;
 
+/**
+ * ٩. (٣٠ ديسمبر ٢٠٢٦، دليل مراجع المراجع) فاتورتين وسند واحد: شراء ٣٢٠ مدفوعة ٠ لمورد، وآجل ٢٠٠
+ * للعميل عليها سند ٢٠٠. شاشة فاتورة الشراء كانت بتوري «مدفوع ٠» فوق و«مدفوع ٢٠٠ · باقي ١٢٠» في
+ * بلوك حساب المورد — رقمين في نفس الصفحة.
+ */
+export const seedSupplierId = "seed-supplier-1";
+export const seedSupplier = {
+  id: seedSupplierId,
+  name: "مورد القياس (بذرة)",
+  party_type: "supplier",
+  opening_balance: 0,
+  phone: null,
+  created_at: at,
+} as unknown as Party;
+
+export const seedPurchaseWithParty = {
+  ...seedPurchase,
+  id: "seed-purchase-2",
+  number: "PU-SEED-2",
+  party_id: seedSupplierId,
+  party_name: "مورد القياس (بذرة)",
+} as unknown as Invoice;
+
+export const seedCustomerInvoice200 = {
+  id: "seed-invoice-4",
+  number: "CR-SEED-4",
+  invoice_type: "credit_sale",
+  party_id: seedCustomerId,
+  party_name: "عميل القياس (بذرة)",
+  subtotal: 200,
+  discount: 0,
+  total: 200,
+  paid_amount: 0,
+  payment_recorded: false,
+  created_at: "2026-12-29T11:00:00.000Z",
+  invoice_items: [],
+} as unknown as Invoice;
+
+export const seedCustomerVoucher200 = {
+  id: "seed-payment-200",
+  party_type: "customer",
+  party_id: seedCustomerId,
+  party_name: "عميل القياس (بذرة)",
+  invoice_id: "seed-invoice-4",
+  direction: "in",
+  amount: 200,
+  method: "نقدي",
+  created_at: "2026-12-29T11:00:00.000Z",
+} as unknown as Payment;
+
 /** ٨. سندات طرف غير مربوطة: ٢٥٠ + ١٥٠ = ٤٠٠ بتتوزّع على فاتورة الطرف. */
 export const seedPartyVoucherA = {
   id: "seed-payment-a",

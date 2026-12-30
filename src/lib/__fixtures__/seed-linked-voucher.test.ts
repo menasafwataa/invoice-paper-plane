@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { invoiceBalance, linkedPaidToInvoice, paidOnInvoice } from "../accounting";
+import { paymentsOfInvoiceParty } from "../paid-allocation";
 import {
   seedCustomer,
   seedExpected,
@@ -8,6 +9,10 @@ import {
   seedOverpaidInvoice,
   seedPartyVoucherA,
   seedPartyVoucherB,
+  seedCustomerInvoice200,
+  seedCustomerVoucher200,
+  seedPurchaseWithParty,
+  seedSupplier,
   seedProduct,
   seedPurchase,
   seedVoucher,
@@ -90,5 +95,22 @@ describe("بذرة السند المربوط", () => {
     expect(purchase.remaining).toBe(seedExpected.purchaseTotal);
     // والآجل ما اتغيّرش: السند المربوط لسه بينزل عليها هي بس.
     expect(invoiceBalance(seedInvoice, 0, both, [seedVoucher], "customer").remaining).toBe(seedExpected.remaining);
+  });
+
+  it("٩) فاتورتين وسند واحد: الشراء «مدفوع ٠ · باقي ٣٢٠» في المكانين", () => {
+    // نفس قايمة السندات اللي شاشة فاتورة الشراء بتقراها (سندات طرف المورد + الطابور + المحلي،
+    // بلا فلترة) — والإصلاح بيفلترها بطرف الفاتورة قبل الحساب.
+    const raw = [seedCustomerVoucher200, seedVoucher, seedPartyVoucherA, seedPartyVoucherB];
+    const supplierPayments = paymentsOfInvoiceParty(seedPurchaseWithParty, raw);
+    const supplierInvoices = [seedPurchaseWithParty];
+    const block = invoiceBalance(seedPurchaseWithParty, 0, supplierInvoices, supplierPayments, "supplier");
+    // السطر اللي فوق (paid_amount الخام) صفر أصلًا، والبلوك لازم يقول نفس الكلام.
+    expect(paidOnInvoice(seedPurchaseWithParty)).toBe(0);
+    expect(block.effect).toBe(seedExpected.purchaseTotal);
+    expect(block.remaining).toBe(seedExpected.purchaseTotal);
+    expect(linkedPaidToInvoice(seedPurchaseWithParty.id, supplierPayments, "supplier")).toBe(0);
+    // والسند ٢٠٠ لسه بينزل على فاتورة العميل بس.
+    const customerPayments = paymentsOfInvoiceParty(seedCustomerInvoice200, raw);
+    expect(invoiceBalance(seedCustomerInvoice200, 0, [seedCustomerInvoice200], customerPayments, "customer").remaining).toBe(0);
   });
 });
