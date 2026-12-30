@@ -274,6 +274,35 @@ fun main(args: Array<String>) {
         return
     }
 
+    // **قياس زمن الحفظ**: إضافة فاتورة وتعديلها على ملف مينا الحقيقي.
+    if (mode == "save") {
+        val store = openStore(File(outDir, "save.db").path)
+        FileInputStream(realFile).use { store.importBackup(it) }
+        val party = store.partiesPage(0, 1, "customer", "اسلام سوبر ماركت الاسراء").first()
+        val product = store.itemsPage(0, 1, "الحمد ابيض ٥٠٠ جم").first()
+        val draft = BackupStore.InvoiceDraft(
+            type = "credit_sale", partyId = party.id, partyName = party.name,
+            createdAt = java.time.Instant.now().toString(),
+            lines = listOf(
+                BackupStore.DraftLine(product.id, product.name, product.unit, qty = 3.0, price = 78.0, unitFactor = 1.0),
+                BackupStore.DraftLine(null, "صنف بلا كارت", null, qty = 2.0, price = 50.0),
+                BackupStore.DraftLine(null, "صنف تالت", null, qty = 1.0, price = 20.0),
+            ),
+            discount = 10.0, paid = 100.0,
+        )
+        var t = System.nanoTime()
+        val id = store.saveInvoice(draft)
+        val addMs = (System.nanoTime() - t) / 1_000_000
+        t = System.nanoTime()
+        store.updateInvoice(id, draft.copy(discount = 5.0))
+        val editMs = (System.nanoTime() - t) / 1_000_000
+        t = System.nanoTime()
+        FileOutputStream(File(outDir, "save-export.json.gz")).use { store.exportBackup(it) }
+        val exportMs = (System.nanoTime() - t) / 1_000_000
+        println("SAVE add=${addMs}ms edit=${editMs}ms export=${exportMs}ms")
+        return
+    }
+
     if (mode == "dump") {
         val store = openStore(File(outDir, "dump.db").path)
         FileInputStream(realFile).use { store.importBackup(it) }

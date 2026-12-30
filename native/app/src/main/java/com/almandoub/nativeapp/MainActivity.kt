@@ -243,6 +243,7 @@ class MainActivity : Activity() {
     }
 
     private var firstResume = true
+    private var pendingReload = false
 
     /**
      * **أول ما ترجع للقايمة، الصفحة الأولى بتتحمّل من جديد**: الفاتورة الجديدة هي أحدث صف،
@@ -255,7 +256,7 @@ class MainActivity : Activity() {
             return
         }
         try {
-            resetList()
+            if (loading) pendingReload = true else resetList()
         } catch (ignored: Throwable) {
         }
     }
@@ -288,13 +289,18 @@ class MainActivity : Activity() {
                         Math.abs(r.linesSum - r.subtotal) > 0.01 -> " · ⚠ البنود ${fmt(r.linesSum)}"
                         else -> ""
                     }
-                    items.add("${r.number} · ${r.partyName}\u0001${fmt(r.total)} · ${r.createdAt.take(10)} · ${typeLabel(r.type)}$flag")
+                    items.add("${if (r.number.isBlank()) "بدون رقم" else r.number} · ${r.partyName}\u0001${fmt(r.total)} · ${cairoDay(r.createdAt)} · ${typeLabel(r.type)}$flag")
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()
                 offset += page.size
                 if (page.size < pageSize) exhausted = true
                 loading = false
+                if (pendingReload) {
+                    pendingReload = false
+                    resetList()
+                    return@runOnUiThread
+                }
                 if (firstPageMs < 0) {
                     firstPageMs = SystemClock.uptimeMillis() - t0
                     showStats(ms, page.size)

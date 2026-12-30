@@ -17,6 +17,21 @@ import android.widget.TextView
  */
 class InvoiceActivity : Activity() {
 
+    private var firstResume = true
+
+    /** الشاشة بتقرا من القاعدة كل مرة، فأي حفظ في شاشة تانية لازم يبان هنا لما نرجع. */
+    override fun onResume() {
+        super.onResume()
+        if (firstResume) {
+            firstResume = false
+            return
+        }
+        try {
+            recreate()
+        } catch (ignored: Throwable) {
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val started = SystemClock.uptimeMillis()
@@ -50,7 +65,7 @@ class InvoiceActivity : Activity() {
             return
         }
 
-        col.addView(title("فاتورة ${detail.number}"))
+        col.addView(title("فاتورة " + (if (detail.number.isBlank()) "بدون رقم · " + detail.id.take(8) else detail.number)))
         if (detail.kept) {
             col.addView(
                 android.widget.Button(this).apply {
@@ -66,7 +81,7 @@ class InvoiceActivity : Activity() {
         }
         col.addView(line("النوع: " + typeLabel(detail.type)))
         col.addView(line("الطرف: ${detail.partyName}"))
-        col.addView(line("التاريخ: ${detail.createdAt.take(10)}"))
+        col.addView(line("التاريخ: ${cairoDay(detail.createdAt)}"))
         if (!detail.kept) {
             col.addView(warn("دي نسخة مكررة من نفس المستند — مش محسوبة في الرصيد"))
         }

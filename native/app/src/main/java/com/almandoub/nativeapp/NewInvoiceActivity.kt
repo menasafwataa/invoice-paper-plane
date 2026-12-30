@@ -47,6 +47,8 @@ class NewInvoiceActivity : Activity() {
     /** المستخدم كتب في خانة المدفوع بنفسه؟ (صفر مكتوب ≠ خانة ما اتلمستش). */
     private var paidTouched = false
     private var extraRaw: String? = null
+    /** مبلغ الإضافات وقت الفتح — لو المستخدم غيّره، أسماء السطور القديمة ما تفضلش معلّقة برقم قديم. */
+    private var loadedExtra: Double? = null
     private val partFields = LinkedHashMap<String, EditText>()
 
     private class Row(
@@ -243,7 +245,9 @@ class NewInvoiceActivity : Activity() {
             overrideTotal = storedTotal?.takeIf { !linesDirty },
             refundCash = if (isReturn(type)) num(refund) else 0.0,
             refInvoiceId = refInvoiceId,
-            extraChargesRaw = extraRaw,
+            // أسماء سطور الإضافات بتتحفظ ما دام المبلغ زي ما هو؛ لو اتغيّر، بنسيب الأسماء (المبلغ
+            // بقى مش بتاعها) بدل ما الورق يقول سطر برقم غلط.
+            extraChargesRaw = if (loadedExtra != null && num(extra) != loadedExtra) null else extraRaw,
             paidParts = partFields.entries
                 .filter { num(it.value) != 0.0 }
                 .map { BackupStore.PaidPart(it.key, Money.round2(num(it.value))) },
@@ -447,6 +451,7 @@ class NewInvoiceActivity : Activity() {
         for (p in d.paidParts) partFields[p.method]?.setText(p.amount.toString())
         storedTotal = d.total
         extraRaw = d.extraChargesRaw
+        loadedExtra = d.extraCharges
         // **السطر بيتحمّل بمعرّف صنفه ومعامل وحدته**: من غيرهم التعديل بيفصل الفاتورة عن المخزون.
         for (l in d.lines) addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor)
         // الكميات من المستند نفسه
@@ -506,21 +511,14 @@ class NewInvoiceActivity : Activity() {
                 val progress = android.app.ProgressDialog.show(this, "", "بيحفظ…", true, false)
                 Thread {
                     val error = try {
+                        // **بنقفل الشاشة مش بنفتح شاشة جديدة**: اللي تحتها (الفاتورة أو القايمة)
+                        // بيعيد تحميل نفسه في `onResume`، فمافيش شاشات قديمة متراكمة ولا أرقام بايتة.
                         if (id == null) {
-                            val created = db.saveInvoice(d, newId)
-                            runOnUiThread {
-                                progress.dismiss()
-                                startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", created))
-                                finish()
-                            }
+                            db.saveInvoice(d, newId)
                         } else {
                             db.updateInvoice(id, d)
-                            runOnUiThread {
-                                progress.dismiss()
-                                startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", id))
-                                finish()
-                            }
                         }
+                        runOnUiThread { progress.dismiss(); finish() }
                         null
                     } catch (e: Throwable) {
                         e

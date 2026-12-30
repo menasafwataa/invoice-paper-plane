@@ -112,6 +112,7 @@ class InventoryActivity : Activity() {
     }
 
     private var firstResume = true
+    private var pendingReload = false
 
     /** الكميات بتتغيّر بعد أي فاتورة، فالشاشة بترجع تحدّث أول صفحة. */
     override fun onResume() {
@@ -121,9 +122,13 @@ class InventoryActivity : Activity() {
             return
         }
         try {
-            lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
-            offset = 0; exhausted = false
-            loadPage()
+            if (loading) {
+                pendingReload = true
+            } else {
+                lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
+                offset = 0; exhausted = false
+                loadPage()
+            }
         } catch (ignored: Throwable) {
         }
     }
@@ -145,6 +150,13 @@ class InventoryActivity : Activity() {
                 offset += page.size
                 if (page.size < pageSize) exhausted = true
                 loading = false
+                if (pendingReload) {
+                    pendingReload = false
+                    lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
+                    offset = 0; exhausted = false
+                    loadPage()
+                    return@runOnUiThread
+                }
                 if (offset > 0 && stats.text.startsWith("بيفتح")) {
                     stats.text = "أصناف: $total · فتح: ${SystemClock.uptimeMillis() - t0} مللي"
                 }

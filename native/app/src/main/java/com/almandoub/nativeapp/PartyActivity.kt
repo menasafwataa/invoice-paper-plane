@@ -14,6 +14,21 @@ import android.widget.TextView
 /** كشف حساب طرف واحد: افتتاحي، حركات بالترتيب، ورصيد بعد كل حركة. */
 class PartyActivity : Activity() {
 
+    private var firstResume = true
+
+    /** الشاشة بتقرا من القاعدة كل مرة، فأي حفظ في شاشة تانية لازم يبان هنا لما نرجع. */
+    override fun onResume() {
+        super.onResume()
+        if (firstResume) {
+            firstResume = false
+            return
+        }
+        try {
+            recreate()
+        } catch (ignored: Throwable) {
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val started = SystemClock.uptimeMillis()

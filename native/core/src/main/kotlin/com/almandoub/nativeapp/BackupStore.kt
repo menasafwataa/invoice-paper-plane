@@ -32,7 +32,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
 
         /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
-        const val SCHEMA_VERSION = 13
+        const val SCHEMA_VERSION = 14
     }
 
     /**
@@ -72,6 +72,12 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             )"""
         )
         // مكان فاتورة واحدة جوه القطع — عشان فتح فاتورة يقرا قطعة واحدة مش الجدول كله.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS item_chunk (
+                invoice_id TEXT NOT NULL, seq INTEGER NOT NULL
+            )""",
+        )
+        sql.exec("CREATE INDEX IF NOT EXISTS item_chunk_inv ON item_chunk(invoice_id)")
         sql.exec(
             """CREATE TABLE IF NOT EXISTS invoice_raw (
                 id TEXT PRIMARY KEY, chunk INTEGER NOT NULL, idx INTEGER NOT NULL
@@ -173,7 +179,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val order = ArrayList<String>()
 
         sql.transaction {
-            for (t in listOf("chunks", "invoice_raw", "invoices", "invoice_items", "parties", "payments", "products", "meta")) {
+            for (t in listOf("chunks", "invoice_raw", "item_chunk", "invoices", "invoice_items", "parties", "payments", "products", "meta")) {
                 sql.exec("DELETE FROM $t")
             }
             GZIPInputStream(input, 1 shl 16).use { gz ->
@@ -214,6 +220,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                             if (id != null) sql.exec(
                                 "INSERT OR REPLACE INTO invoice_raw(id, chunk, idx) VALUES(?,?,?)",
                                 listOf(id, chunkNo, inChunk),
+                            )
+                        }
+                        if (name == "invoice_items") {
+                            val inv = row.optString("invoice_id", "")
+                            if (inv.isNotEmpty()) sql.exec(
+                                "INSERT INTO item_chunk(invoice_id, seq) VALUES(?,?)",
+                                listOf(inv, chunkNo),
                             )
                         }
                         inChunk++
@@ -722,6 +735,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         if (tbl == "invoices") {
             sql.exec("INSERT OR REPLACE INTO invoice_raw(id, chunk, idx) VALUES(?,?,0)", listOf(row.optString("id"), seq))
         }
+        if (tbl == "invoice_items") {
+            val inv = row.optString("invoice_id", "")
+            if (inv.isNotEmpty()) sql.exec("INSERT INTO item_chunk(invoice_id, seq) VALUES(?,?)", listOf(inv, seq))
+        }
     }
 
     /**
@@ -729,10 +746,17 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
      * الشرط، وبنكتب اللي فاضل + الصفوف الجديدة. كده الملف المصدَّر بيطابق اللي على الشاشة بالحرف،
      * من غير جداول زيادة ولا صفوف قديمة بتفضل مسجّلة.
      */
-    private fun rewriteRows(tbl: String, drop: (JSONObject) -> Boolean, add: List<JSONObject>) {
+    private fun rewriteRows(
+        tbl: String,
+        drop: (JSONObject) -> Boolean,
+        add: List<JSONObject>,
+        onlyChunks: Set<Int>? = null,
+    ) {
         val kept = ArrayList<JSONObject>()
-        for (r in sql.query("SELECT data FROM chunks WHERE tbl = ? ORDER BY seq", listOf(tbl))) {
-            val text = java.util.zip.GZIPInputStream((r[0] as ByteArray).inputStream(), 1 shl 15)
+        for (r in sql.query("SELECT seq, data FROM chunks WHERE tbl = ? ORDER BY seq", listOf(tbl))) {
+            val seq = (r[0] as? Number)?.toInt() ?: continue
+            if (onlyChunks != null && seq !in onlyChunks) continue
+            val text = java.util.zip.GZIPInputStream((r[1] as ByteArray).inputStream(), 1 shl 15)
                 .reader(Charsets.UTF_8).readText()
             val arr = JSONArray("[" + text + "]")
             for (i in 0 until arr.length()) {
@@ -741,9 +765,17 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             }
         }
         kept.addAll(add)
-        sql.exec("DELETE FROM chunks WHERE tbl = ?", listOf(tbl))
-        if (tbl == "invoices") sql.exec("DELETE FROM invoice_raw")
-        var seq = 0
+        if (onlyChunks == null) {
+            sql.exec("DELETE FROM chunks WHERE tbl = ?", listOf(tbl))
+        } else {
+            for (seq in onlyChunks) sql.exec("DELETE FROM chunks WHERE tbl = ? AND seq = ?", listOf(tbl, seq))
+        }
+        if (tbl == "invoices" && onlyChunks == null) sql.exec("DELETE FROM invoice_raw")
+        // لما بنعيد كتابة تشنكات بعينها بس، الأرقام الجديدة بتبدأ بعد آخر رقم موجود عشان ما تتصادمش.
+        var seq = if (onlyChunks == null) 0 else ((sql.query(
+            "SELECT COALESCE(MAX(seq), -1) FROM chunks WHERE tbl = ?",
+            listOf(tbl),
+        ).firstOrNull()?.get(0) as? Number)?.toInt() ?: -1) + 1
         var idx = 0
         var buf = StringBuilder(1 shl 20)
         fun flush() {
@@ -922,10 +954,15 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             // المخزون القديم يرجع مكانه قبل ما الجديد يتحسب
             if (stockApplied) applyStock(oldType, oldLines, -1.0)
             val obj = invoiceJson(id, number, draft.copy(createdAt = createdAt), stockApplied = stockApplied, updatedAt = nowIso())
-            rewriteRows("invoices", { it.optString("id") == id }, listOf(obj))
+            val invChunk = sql.query("SELECT chunk FROM invoice_raw WHERE id = ? LIMIT 1", listOf(id))
+                .firstOrNull()?.get(0) as? Number
+            rewriteRows("invoices", { it.optString("id") == id }, listOf(obj), invChunk?.let { setOf(it.toInt()) })
             projectInvoice(obj, id)
             val items = draft.lines.map { lineJson(id, it) }
-            rewriteRows("invoice_items", { it.optString("invoice_id") == id }, items)
+            val itemChunks = sql.query("SELECT DISTINCT seq FROM item_chunk WHERE invoice_id = ?", listOf(id))
+                .mapNotNull { (it[0] as? Number)?.toInt() }.toSet()
+            rewriteRows("invoice_items", { it.optString("invoice_id") == id }, items, itemChunks)
+            for (seq in itemChunks) sql.exec("DELETE FROM item_chunk WHERE invoice_id = ? AND seq = ?", listOf(id, seq))
             sql.exec("DELETE FROM invoice_items WHERE invoice_id = ?", listOf(id))
             for (it in items) projectItem(it, it.optString("id"))
             // المستند اللي كميته متسجّلة جوه `products.qty` بيتظبط بالفرق؛ اللي كميته بتتحسب من

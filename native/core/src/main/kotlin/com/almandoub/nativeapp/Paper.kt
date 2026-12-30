@@ -52,9 +52,9 @@ object Paper {
         val sb = StringBuilder()
         if (storeName.isNotBlank()) sb.appendLine(storeName)
         if (storePhone.isNotBlank()) sb.appendLine("ت: $storePhone")
-        sb.appendLine("فاتورة ${d.number} — ${typeLabel(d.type)}")
+        sb.appendLine("فاتورة ${if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number} — ${typeLabel(d.type)}")
         sb.appendLine("الطرف: ${d.partyName}")
-        sb.appendLine("التاريخ: ${d.createdAt.take(10)}")
+        sb.appendLine("التاريخ: ${cairoDay(d.createdAt)}")
         sb.appendLine()
         if (d.lines.isNotEmpty()) {
             for (l in d.lines) {
@@ -66,9 +66,7 @@ object Paper {
         if (d.overpaid > 0.005) {
             sb.appendLine("زيادة مدفوعة: ${money(d.overpaid)}" + overpaidNote(d))
         }
-        if (d.lines.isNotEmpty() && Math.abs(d.linesTotal - d.total) > 0.01) {
-            sb.appendLine("(مجموع البنود ${money(d.linesTotal)} — إجمالي الفاتورة هو المعتمد)")
-        }
+        // **الفرق بين البنود والإجمالي ما يتقالش للعميل**: دي ملاحظة داخلية بتظهر على الشاشة بس.
         return sb.toString()
     }
 
@@ -92,9 +90,9 @@ object Paper {
             </style></head><body>
             <h2>${esc(storeName.ifBlank { "فاتورة" })}</h2>
             ${if (storePhone.isNotBlank()) "<div>ت: " + esc(storePhone) + "</div>" else ""}
-            <div>فاتورة ${esc(d.number)} — ${esc(typeLabel(d.type))}</div>
+            <div>فاتورة ${esc(if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number)} — ${esc(typeLabel(d.type))}</div>
             <div>الطرف: ${esc(d.partyName)}</div>
-            <div>التاريخ: ${d.createdAt.take(10)}</div>
+            <div>التاريخ: ${cairoDay(d.createdAt)}</div>
             <table>
               <tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>
               $rows
@@ -136,6 +134,14 @@ object Paper {
         val prevSide = sideWord(d.previousBalance, purchase)
         val curSide = sideWord(d.balanceAfter, purchase)
         fun fig(v: Double, side: String): String = money(if (side.isEmpty()) v else Math.abs(v))
+        // **فاتورة بلا طرف مالهاش حساب**: ما ينفعش نطبع «الحساب السابق 0.00» و«الحالي 0.00».
+        if (d.partyId == null) {
+            return listOf(
+                AccountLine("اجمالي الفاتورة", money(invoiceTotal)),
+                AccountLine("المدفوع", money(d.paidShown)),
+                AccountLine("الباقي", money(Math.max(d.remaining ?: 0.0, 0.0))),
+            )
+        }
         return listOf(
             AccountLine("الحساب السابق" + if (prevSide.isEmpty()) "" else " $prevSide", fig(d.previousBalance, prevSide)),
             AccountLine("اجمالي الفاتورة", money(invoiceTotal)),

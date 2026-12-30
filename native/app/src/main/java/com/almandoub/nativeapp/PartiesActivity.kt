@@ -119,6 +119,7 @@ class PartiesActivity : Activity() {
     }
 
     private var firstResume = true
+    private var pendingReload = false
 
     /** نفس قاعدة القايمة: الأرصدة بتتغيّر بعد أي فاتورة، فرجوع الشاشة بيعيد أول صفحة. */
     override fun onResume() {
@@ -128,7 +129,7 @@ class PartiesActivity : Activity() {
             return
         }
         try {
-            reload()
+            if (loading) pendingReload = true else reload()
         } catch (ignored: Throwable) {
         }
     }
@@ -157,6 +158,11 @@ class PartiesActivity : Activity() {
                 offset += page.size
                 if (page.size < pageSize) exhausted = true
                 loading = false
+                if (pendingReload) {
+                    pendingReload = false
+                    reload()
+                    return@runOnUiThread
+                }
                 val label = if (k == "customer") "عملاء" else "موردين"
                 stats.text = "$label: ${totals.second} · إجمالي الأرصدة ${String.format(java.util.Locale.US, "%,.2f", totals.first)} · فتح ${SystemClock.uptimeMillis() - t0} مللي"
             }
