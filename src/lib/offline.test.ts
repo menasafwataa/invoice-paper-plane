@@ -1,4 +1,5 @@
 import { cacheScope } from "./scope";
+import type { InvoiceItem } from "./types";
 import { beforeEach, describe, expect, it } from "vitest";
 import { dropQueuedEdit, enqueueInvoice, enqueueInvoiceUpdate, flushQueue, isDeleted, MAX_SEND_FAILURES, parseQueue, RETRY_MAX_MS, readDeleted, readQueue, removeQueued, retryQueued } from "./offline-queue";
 import { markPrinted, numberChangeFor, readNumberChanges, staleNumberNotice } from "./number-changes";
@@ -53,7 +54,9 @@ vi.mock("@/integrations/supabase/client", () => {
  * بنود (`InvoiceWithoutItemsError`)، وحارس ٢٨ ديسمبر بيرفض بنود مجموعها ≠ `subtotal`. التستات دي
  * بتقيس **الطابور** مش الفاتورة، فبنتها بإجمالي ١ وبند ١ — والحارس بيفضل شغال زي ما هو.
  */
-const line = (total: number) => [{ id: `l-${total}`, product_name: "صنف", unit: "قطعة", qty: 1, price: total, total }];
+const line = (total: number): InvoiceItem[] => [
+  { id: `l-${total}`, invoice_id: "", product_id: "p1", product_name: "صنف", unit: "قطعة", qty: 1, price: total, total },
+] as InvoiceItem[];
 const inv = (total: number): NewInvoice => ({ invoice_type: "cash_sale", party_id: null, party_name: "x", subtotal: total, discount: 0, total, paid_amount: total, notes: null });
 
 describe("offline queue", () => {
