@@ -800,7 +800,16 @@ async function deviceRows(table: string): Promise<unknown[] | undefined> {
     });
     if (real.length) return [...(keptMovements ?? []), ...real];
   }
-  if (table === "stock_movements") return keptMovements && keptMovements.length ? keptMovements : undefined;
+  /**
+   * **جدول الحركات اللي كل صفوفه مش حركات = موجود وفاضي، مش ناقص** (٣٠ ديسمبر ٢٠٢٦): عند مينا
+   * ٣٥١ صف بمعرّف وتاريخ بس. الفلتر بيرميهم، والدالة كانت ترجّع `undefined` — فالجدول يتعلّم
+   * «ناقص» في كل نسخة، والنسخة تفضل `complete: false`، والنسخة التلقائية اليومية **ما تتحفظش
+   * أبدًا**. الصفوف المش حقيقية بتتشال من الملف، والجدول نفسه بيتكتب فاضي زي أي جدول اتقرا وطلع صفر.
+   */
+  if (table === "stock_movements") {
+    if (keptMovements && keptMovements.length) return keptMovements;
+    return merged && merged.length ? [] : undefined;
+  }
   return merged && merged.length ? merged : undefined;
 }
 
@@ -1824,7 +1833,7 @@ export async function buildDeviceBackup(
     onProgress?.({ table: t, rows: 0, tablesDone: done, tablesTotal: total });
     const rows = await deviceRows(t).catch(() => undefined);
     if (rows) backup[t] = rows;
-    else if (DEVICE_COPIES[t] || t === "invoice_items" || t === "first_open") {
+    else if (DEVICE_COPIES[t] || t === "invoice_items") {
       /**
        * **الجدول الفاضي بيتكتب فاضي، مش بيغيب** (٢٧ ديسمبر ٢٠٢٦، مراجع الفلوس: التطبيق قال للمستخدم
        * «الملف مش شايل: الإعدادات · المصروفات · عروض الأسعار · الزيارات · الشيكات · قوايم الأسعار
@@ -1870,7 +1879,7 @@ export async function buildDeviceBackup(
    * من الملف = ناقص، حتى لو الكود افتكره اتقرا. القايمة بتتكتب في الميتا كمان عشان اللي يفتح
    * الملف يشوف بعينه إيه اللي اتأكد وإيه اللي غايب.
    */
-  const requiredInFile = tables.filter((t) => DEVICE_COPIES[t] || t === "invoice_items" || t === "first_open");
+  const requiredInFile = tables.filter((t) => DEVICE_COPIES[t] || t === "invoice_items");
   const absentFromFile = requiredInFile.filter((t) => !(t in backup));
   for (const t of absentFromFile) if (!missing.includes(t)) missing.push(t);
   /** القايمة الصادقة: اللي عليه صفوف على الجهاز ومش في الملف. */
@@ -1997,7 +2006,7 @@ export async function deviceBackupCoverage(): Promise<{ missing: string[]; serve
   for (const t of tables) {
     const rows = await deviceRows(t).catch(() => undefined);
     if (rows) continue;
-    if (DEVICE_COPIES[t] || t === "invoice_items" || t === "first_open") missing.push(t);
+    if (DEVICE_COPIES[t] || t === "invoice_items") missing.push(t);
     else serverOnly.push(t);
   }
   /**
@@ -2100,7 +2109,7 @@ export async function deviceBackupFile(
         rowCounts[t] = count;
         if (t === "invoice_items") linesRows = count;
         if (t === "payments") paymentsRows = count;
-      } else if (DEVICE_COPIES[t] || t === "invoice_items" || t === "first_open") {
+      } else if (DEVICE_COPIES[t] || t === "invoice_items") {
         /**
          * **الجدول الفاضي بيتكتب فاضي** (٢٧ ديسمبر ٢٠٢٦): نفس قاعدة `buildDeviceBackup` — الغياب
          * بيتقرا «ناقص»، والقايمة الفاضية بتقرا «اتقرا ومالوش صفوف».
