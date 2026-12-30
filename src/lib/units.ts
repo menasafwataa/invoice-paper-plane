@@ -16,3 +16,17 @@ export function unitOf(party: { unit?: unknown } | null | undefined): string {
   const text = typeof raw === "string" ? raw.trim() : raw === null || raw === undefined ? "" : String(raw).trim();
   return text || DEFAULT_UNIT;
 }
+
+/**
+ * **الوحدة كزيادة على الكمية** (٣٠ ديسمبر ٢٠٢٦، نمط موجود في `share.ts:608` و`orders.tsx:357`
+ * و`new-order.tsx:484`): `formatQty(q) + unitSuffix(p)` — بتطلع « ١٠٢ كجم» أو « ١٠٢» بس،
+ * وعمرها ما بتطبع `undefined`.
+ *
+ * الفرق عن `unitOf`: `unitOf` للخانة اللي لازم تقول وحدة (كارت «الرصيد الحالي») وترجّع «قطعة»؛
+ * `unitSuffix` للسطر اللي الوحدة فيه اختيارية وما ينفعش يبقى فيه كلمة زيادة.
+ */
+export function unitSuffix(party: { unit?: unknown } | null | undefined): string {
+  const raw = party?.unit;
+  const text = typeof raw === "string" ? raw.trim() : "";
+  return text ? ` ${text}` : "";
+}
