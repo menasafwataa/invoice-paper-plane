@@ -55,6 +55,14 @@ private fun measure(label: String, store: BackupStore, importMs: Long, out: Stri
     val lines = someInvoice?.let { store.invoiceLines(it.id) } ?: emptyList()
     val linesMs = (System.nanoTime() - t) / 1_000_000
 
+    // تكلفة فتح القاعدة: فحص الشكل (اللي بقى بيحصل كل فتحة) مقابل إعادة بناء الجداول (اللي كان بيحصل قبل كده)
+    var schemaCheck = System.nanoTime()
+    store.schemaReady()
+    schemaCheck = (System.nanoTime() - schemaCheck) / 1_000_000
+    var ddl = System.nanoTime()
+    store.createSchema()
+    ddl = (System.nanoTime() - ddl) / 1_000_000
+
     t = System.nanoTime()
     val d1 = page1.firstOrNull()?.let { store.invoiceDetail(it.id) }
     val detailMs = (System.nanoTime() - t) / 1_000_000
@@ -74,6 +82,7 @@ private fun measure(label: String, store: BackupStore, importMs: Long, out: Stri
             "- بحث برقم ($numberQuery): $searchNumberMs مللي → ${byNumber.size} صف\n" +
             "- بحث باسم عميل: $searchPartyMs مللي → ${byParty.size} صف\n" +
             "- فتح فاتورة (رأس): $openMs مللي · بنودها (${lines.size}): $linesMs مللي\n" +
+            "- فحص شكل القاعدة عند الفتح: $schemaCheck مللي · إعادة بناء الجداول (اللي كانت بتحصل كل فتحة): $ddl مللي\n" +
             "- **شاشة الفاتورة كاملة** (رأس + بنود + رصيد الحساب): $detailMs مللي · ٢٠ فاتورة ورا بعض: $detailWarm مللي\n" +
             (d1?.let { "  نموذج: ${it.number} · ${it.partyName} · إجمالي ${it.total} · مدفوع ${it.paidShown} · باقي ${it.remaining} · رصيد ${it.partyBalance} · ${it.lines.size} بند\n" } ?: "") +
             "- عدّ الفواتير: $countMs مللي · حجم القاعدة: ${mb(store.dbBytes())} ميجا · رام JVM: ${heap()} ميجا\n" +

@@ -106,10 +106,18 @@ object AndroidDb {
                     }
                 }
             }
-            val s = BackupStore(AndroidSql(helper.writableDatabase)) {
+            val db = helper.writableDatabase
+            // **الفتح السريع** (٣٠ ديسمبر ٢٠٢٦): قبل كده كنا بنعمل ١٥ عملية كتابة (CREATE ...)
+            // في كل فتحة، وده اللي خلّى فتح القاعدة ٥٦٠ مللي على تليفونه. دلوقتي بنبصّ على
+            // `PRAGMA user_version` (قراءة واحدة) وبنعيد البناء بس لو الشكل اتغيّر.
+            db.execSQL("PRAGMA synchronous=NORMAL")
+            val s = BackupStore(AndroidSql(db)) {
                 app.getDatabasePath(NAME).length()
             }
-            s.createSchema()
+            if (!s.schemaReady()) {
+                s.createSchema()
+                s.markSchemaReady()
+            }
             store = s
             return s
         }

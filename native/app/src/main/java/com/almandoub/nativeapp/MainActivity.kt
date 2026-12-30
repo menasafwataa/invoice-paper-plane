@@ -158,6 +158,9 @@ class MainActivity : Activity() {
                 loadPage()
                 if (count == 0) {
                     stats.text = "مفيش بيانات — اضغط «استورد نسخة» وجيب ملف .json.gz"
+                } else {
+                    val check = db.importCheckLine() ?: ""
+                    stats.text = "فواتير: $count · $check"
                 }
             }
         }.start()
@@ -268,7 +271,11 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != 42 || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
-        stats.text = "بيستورد…"
+        val fileName = try {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+        } catch (e: Throwable) { null } ?: "ملف"
+        stats.text = "بيستورد $fileName…"
         Thread {
             try {
                 val stream = contentResolver.openInputStream(uri) ?: throw IllegalStateException("مش قادر يفتح الملف")
@@ -290,8 +297,9 @@ class MainActivity : Activity() {
 
                 runOnUiThread {
                     resetList()
-                    stats.text = "استيراد: ${s.rows} صف في ${s.ms} مللي · ${s.invoices} فاتورة · " +
-                        "${s.items} بند · ${s.payments} سند$exportLine"
+                    val check = db.importCheckLine() ?: ""
+                    stats.text = "استوردت $fileName: ${s.invoices} فاتورة · ${s.items} بند · " +
+                        "${s.payments} سند في ${s.ms} مللي · $check$exportLine"
                 }
             } catch (e: Exception) {
                 runOnUiThread { stats.text = "الاستيراد فشل: ${e.message}" }

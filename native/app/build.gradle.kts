@@ -11,8 +11,8 @@ android {
         applicationId = "com.almandoub.nativeapp"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.2.1"
+        versionCode = 6
+        versionName = "0.2.2"
     }
 
     buildTypes {
@@ -32,7 +32,7 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.maxHeapSize = "600m" }
+        unitTests.all { it.maxHeapSize = "800m" }
     }
 }
 

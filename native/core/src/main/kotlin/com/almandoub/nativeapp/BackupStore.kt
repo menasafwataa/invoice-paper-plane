@@ -30,6 +30,26 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
     companion object {
         val CAIRO: ZoneId = ZoneId.of("Africa/Cairo")
+
+        /** إصدار شكل القاعدة. لو الموجود على الجهاز بنفس الرقم، مش بنعيد إنشاء الجداول كل فتحة. */
+        const val SCHEMA_VERSION = 3
+    }
+
+    /**
+     * هل القاعدة اللي فتحناها بنفس الشكل الحالي؟ قراءتين رخيصين بس، بدل ١٥ عملية إنشاء في كل فتحة.
+     * (مش بنستخدم `user_version` لأن `SQLiteOpenHelper` بيكتبه لوحده فبيبقى مضلّل.)
+     */
+    fun schemaReady(): Boolean {
+        val hasTable = sql.query(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks' LIMIT 1",
+        ).isNotEmpty()
+        if (!hasTable) return false
+        val v = sql.query("SELECT value FROM meta WHERE key = 'schema_version'").firstOrNull()?.get(0) as? String
+        return v == SCHEMA_VERSION.toString()
+    }
+
+    fun markSchemaReady() {
+        putMeta("schema_version", SCHEMA_VERSION.toString())
     }
 
     fun createSchema() {
@@ -176,6 +196,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             }
             putMeta("table_order", JSONArray(order).toString())
             computeDerived()
+            writeImportCheck()
         }
 
         return ImportStats(tables, rows, invoices, items, payments, System.currentTimeMillis() - started)
@@ -299,6 +320,54 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
      * مبيعاته، مفتاح الطرف الموحّد، والنسخة المحتفظ بيها من أي مستند مكرر (نفس `type:number`).
      * بعد كده كل رقم في الشاشات بيقرا من الأعمدة دي — مفيش حساب في مكان تاني.
      */
+    /**
+     * **بصمة الاستيراد**: عدد الصفوف في القاعدة مقابل اللي الملف نفسه بيقوله (`_meta.rows_per_table`)،
+     * عشان أي استيراد ناقص يبان على الشاشة بدل ما يتحسب غلط بصمت.
+     */
+    private fun writeImportCheck() {
+        val metaRaw = meta("_meta")
+        val parts = ArrayList<String>()
+        var mismatch = false
+        try {
+            val m = org.json.JSONObject(metaRaw ?: "{}")
+            val per = m.optJSONObject("rows_per_table")
+            if (per != null) {
+                for (t in listOf("invoices", "invoice_items", "payments", "products", "customers", "suppliers")) {
+                    if (!per.has(t)) continue
+                    val expected = per.optInt(t, -1)
+                    val actual = (sql.query("SELECT COUNT(*) FROM chunks WHERE tbl = ?", listOf(t))
+                        .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+                    val got = countRows(t)
+                    if (got != expected) {
+                        mismatch = true
+                        parts.add("$t: الملف $expected · القاعدة $got")
+                    }
+                }
+            }
+            val exportedAt = m.optString("exported_at", "")
+            val stamp = if (mismatch) "⚠ استيراد ناقص — " + parts.joinToString(" · ")
+            else "✓ مطابق للملف" + (if (exportedAt.isNotEmpty()) " (ملف بتاريخ ${exportedAt.take(10)})" else "")
+            putMeta("import_check", stamp)
+        } catch (e: Exception) {
+            putMeta("import_check", "تعذر فحص الاستيراد: ${e.message}")
+        }
+    }
+
+    private fun countRows(table: String): Int {
+        val real = when (table) {
+            "invoices" -> "invoices"
+            "invoice_items" -> "invoice_items"
+            "payments" -> "payments"
+            "products" -> "products"
+            "customers", "suppliers" -> "parties"
+            else -> return 0
+        }
+        val where = if (table == "customers" || table == "suppliers") " WHERE kind = '$table'" else ""
+        return (sql.query("SELECT COUNT(*) FROM $real$where").firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+    }
+
+    fun importCheckLine(): String? = meta("import_check")
+
     private fun computeDerived() {
         sql.exec("UPDATE invoices SET party_key = party_id")
         sql.exec("UPDATE payments SET party_key = party_id")
