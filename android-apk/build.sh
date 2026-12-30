@@ -271,6 +271,8 @@ MONEY_TESTS=(
   src/lib/paid-partial.test.ts
   # السند المقسم على أكتر من طريقة (٣٠ ديسمبر ٢٠٢٦، ٤٦٨): «قبل 1,700 · حصّل 800 · بعد 1,200».
   src/lib/voucher-split-closes.test.ts
+  # كارت «البنود مش على الموبايل» (٣٠ ديسمبر ٢٠٢٦، ٤٦٩): المدفوع والباقي من نفس القاعدة.
+  src/lib/invoice-paid-line.test.ts
 )
 if command -v npx >/dev/null 2>&1 && [ -d node_modules ]; then
   echo "== tests: money and save tests before the build (${#MONEY_TESTS[@]} files) =="

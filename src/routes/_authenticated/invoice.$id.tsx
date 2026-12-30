@@ -37,6 +37,7 @@ import { balanceAfterFor, paidShownFor, remainingShownFor } from "@/lib/paid-sho
 import { chainAdjusted, effectOf, writeChainAtomically } from "@/lib/balance-chain";
 import { adjustStoredBalance } from "@/lib/stored-balance";
 import { invoiceRemaining } from "./invoices";
+import { invoicePaidLine } from "@/lib/invoice-paid-line";
 import { round2 } from "@/lib/format";
 import { formatDate, formatQty, invoiceNo, moneyWithCurrency } from "@/lib/format";
 import {
@@ -174,7 +175,11 @@ function InvoiceOfflineNotice({ error, onRetry }: { error: InvoiceOfflineError; 
             </p>
             <div className="mt-2 space-y-1 text-sm">
               <Line label={t("الإجمالي:")} value={<Money value={header.total} settings={settings} />} />
-              <Line label={t("المدفوع:")} value={<Money value={header.paid_amount} settings={settings} />} />
+              {/* «المدفوع» بنفس قاعدة «الباقي» اللي تحته: `paid_amount` الخام كان بيطلع ٠ على بيع نقدي
+                  قديم مدفوع بالكامل، فالسطرين ما يكملوش بعض (٣٠ ديسمبر ٢٠٢٦). */}
+              {header.invoice_type !== "sale_return" && header.invoice_type !== "purchase_return" && (
+                <Line label={t("المدفوع:")} value={<Money value={invoicePaidLine(header)} settings={settings} />} />
+              )}
               {/* نفس قاعدة قايمة الفواتير: المرتجع مالهوش «باقي»، والفاتورة المدفوعة بالكامل صفر.
                   قبل كده كان بيستخدم `remainingOf` على الهيدر، فمرتجع كان بيقول إجماليه كأنه دين. */}
               <Line
