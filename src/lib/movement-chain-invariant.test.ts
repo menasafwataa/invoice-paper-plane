@@ -17,7 +17,11 @@ const inv = (id: string, type: string, at: string, lines: Array<{ qty: number; f
     invoice_type: type,
     party_name: "طرف",
     created_at: at,
-    stock_applied: true,
+    /**
+     * **من غير `stock_applied`** (٣٠ ديسمبر ٢٠٢٦): قاعدة ٢٨ ديسمبر بتقول إن المستند اللي حركته
+     * متطبّقة على `products.qty` **ما بيتعدّش تاني** في السلسلة (`productMovements` بتتخطاه).
+     * التست ده بيقيس السلسلة على مستندات **هي** الحركة، فلازم ما تكونش متعلّمة «متطبّقة».
+     */
     invoice_items: lines.map((l) => ({
       product_id: "p1",
       product_name: "صنف",
