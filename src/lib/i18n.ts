@@ -8,10 +8,10 @@ export type Lang = (typeof LANGUAGES)[number]["code"];
 /**
  * اللغات المعروضة في القايمة.
  *
- * الأربعتاشر لغة اللي كانت هنا كانت متغطية بنسبة ١٤٪ بس: المستخدم يختار English أو Français
- * ويلاقي ٨٦٪ من الشاشة عربي. القرار (مينا، ١٨ ديسمبر ٢٠٢٦): القايمة تقتصر على اللي متغطي،
- * والإنجليزي يرجع لما ترجمته توصل ١٠٠٪. ملفات الترجمة التانية سايبينها مكانها — ترجع بسطر واحد
- * هنا لما تتم.
+ * الأربعتاشر لغة اللي كانت هنا كانت متغطية بنسبة ١٤٪ بس، فاتشالت (١٨ ديسمبر ٢٠٢٦). الإنجليزي
+ * رجع ٣٠ ديسمبر ٢٠٢٦ لما `en.json` غطى كل مفتاح مستخدم في الكود: الناقص كان ٧٨٢ مفتاح، واختبار
+ * `i18n-coverage.test.ts` بيمنع أي مفتاح جديد يعدي من غير ترجمة. ملفات الترجمة التانية سايبينها
+ * مكانها — ترجع بسطر واحد هنا لما تتم.
  */
 export const LANGUAGES = [
   { code: "ar", name: "العربية", locale: "ar-EG-u-nu-latn", dir: "rtl" },
@@ -21,11 +21,10 @@ export const LANGUAGES = [
 /**
  * اللغات اللي تتاخد من القايمة.
  *
- * «English» كانت معروضة والترجمة ناقصة **٧٢ مفتاح** (رسائل التذكير، تحذيرات الاستيراد، رسائل
- * النسخة الاحتياطية) — فشاشة إنجليزية فيها نص عربي في النص (مراجعة ١٨ ديسمبر ٢٠٢٦). القرار
- * (مينا): القايمة تقتصر على اللي متغطي، والإنجليزي يرجع بسطر واحد هنا لما `en.json` يكمل.
+ * العربي الأول دايمًا (وهو الافتراضي)، وبعده الإنجليزي. أي لغة تانية في `LANGUAGES` ملفها لسه
+ * ناقص، فتسيبها برّه لحد ما ترجمتها تكمل — عشان ما تطلعش شاشة بلغة نصها عربي.
  */
-export const SELECTABLE_LANGUAGES = LANGUAGES.filter((l) => l.code === "ar");
+export const SELECTABLE_LANGUAGES = LANGUAGES;
 
 const STORAGE_KEY = "app-lang";
 const loaders = import.meta.glob<{ default: Record<string, string> }>("./locales/*.json");
@@ -36,12 +35,13 @@ const listeners = new Set<() => void>();
 
 export const isLang = (v: unknown): v is Lang => LANGUAGES.some((l) => l.code === v);
 /**
- * اللغة اللي القايمة بتسمح بيها. `isLang` بتقبل كل اللغات المترجَمة، وكانت بتخلي «en» المحفوظة من
- * قبل تقييد القايمة تفضل شغالة: `getDir()` ترجع ltr وكل ورقة تتطبع مقلوبة (١٨ ديسمبر ٢٠٢٦).
+ * اللغة اللي القايمة بتسمح بيها. `isLang` بتقبل كل اللغات المترجَمة، والفرق بينهم إن لغة مش في
+ * القايمة (اتشالت زي الفرنساوي) ما ينفعش تتحفظ ولا تفضل شغالة بعد الريلود.
  */
 const isSelectable = (v: unknown): v is Lang => SELECTABLE_LANGUAGES.some((l) => l.code === v);
 export const getLang = (): Lang => current;
-export const langInfo = (code: Lang = current) => LANGUAGES.find((l) => l.code === code) ?? LANGUAGES[0];
+export const langInfo = (code: Lang = current) =>
+  LANGUAGES.find((l) => l.code === code) ?? LANGUAGES[0];
 export const getLocale = () => langInfo().locale;
 export const getDir = () => langInfo().dir;
 
@@ -91,7 +91,9 @@ export function initLangFromDevice(): Promise<void> {
     }
     return Promise.resolve(applyDocument());
   }
-  return isSelectable(saved) && saved !== current ? setLang(saved) : Promise.resolve(applyDocument());
+  return isSelectable(saved) && saved !== current
+    ? setLang(saved)
+    : Promise.resolve(applyDocument());
 }
 
 export function subscribeLang(cb: () => void) {
