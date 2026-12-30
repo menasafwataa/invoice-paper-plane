@@ -797,8 +797,8 @@ function InventoryBody() {
             )}
             {/* **الفرق بالفلوس**: «٦ قطع زيادة» مش بتقول إنهم ٦٠ ج.م على الرف. */}
             {money.priced > 0 && (
-              {/* **قيمة الفرق بلون اتجاهها** (٣٠ ديسمبر ٢٠٢٦): كانت `text-primary` دايمًا، ففرق سالب ‎-٢٤٠ ج.م
-                كان بيطلع فيروزي مطمّن. السالب تحذيري، والموجب أخضر، والصفر رمادي. */}
+              /* **قيمة الفرق بلون اتجاهها** (٣٠ ديسمبر ٢٠٢٦): كانت `text-primary` دايمًا، ففرق سالب
+                 ‎-٢٤٠ ج.م كان بيطلع فيروزي مطمّن. السالب تحذيري، والموجب أخضر، والصفر رمادي. */
             <p className={`mt-0.5 text-xs font-bold ${money.total < -0.005 ? "text-destructive-deep" : money.total > 0.005 ? "text-success" : "text-muted-foreground"}`}>{t("قيمة الفرق: {v}", { v: moneyWithCurrency(money.total, settings) })}</p>
             )}
             {money.unpriced > 0 && (
