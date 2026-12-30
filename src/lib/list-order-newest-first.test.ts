@@ -30,7 +30,9 @@ function queryBody(name: string): string {
 /** One helper function's body from data.ts, from its declaration to its closing brace. */
 function fnBody(name: string): string {
   const src = read("src/lib/data.ts");
-  const start = src.indexOf(`function ${name}(`);
+  const plain = src.indexOf(`function ${name}(`);
+  const asyncAt = src.indexOf(`async function ${name}(`);
+  const start = plain !== -1 ? plain : asyncAt;
   expect(start, `${name} is not in data.ts`).toBeGreaterThan(-1);
   const end = src.indexOf("\n}\n", start);
   return src.slice(start, end === -1 ? undefined : end);
@@ -54,7 +56,12 @@ const NEWEST_FIRST_READS: Array<[string, string]> = [
 describe("the lists that arrive from the server arrive newest first", () => {
   for (const [name, column] of NEWEST_FIRST_READS) {
     it(`${name} asks for the newest row first`, () => {
-      const body = queryBody(name);
+      // **الكويري بيسلّم القراءة لدالة** (٣٠ ديسمبر ٢٠٢٦): `invoicesQuery`/`paymentsQuery` بقوا
+      // `queryFn: readInvoiceRowsForQuery`، فالترتيب مكتوب في الدالة اللي بتقرا مش في بلوك الكويري.
+      // الشرط زي ما هو: القايمة بتطلب أحدث صف أولًا — بس بنقرا المكان اللي فيه الطلب فعلًا.
+      const own = queryBody(name);
+      const delegates = [...own.matchAll(/\b(read[A-Za-z0-9_]+ForQuery)\b/g)].map((m) => m[1]!);
+      const body = [own, ...delegates.map((fn) => fnBody(fn))].join("\n");
       // الترتيب بيتكتب على سطرين لما النداء بياخد أكثر من أرجومنت (created_at ثم false)،
       // فالمطابقة بقت على النص مع سماح بسطر جديد — الشرط نفسه ما اتغيّرش: أحدث أولًا.
       expect(body, `${name} does not read ${column} newest first`).toMatch(new RegExp(`"${column}",\\s*false`));
@@ -142,12 +149,17 @@ describe("the screens open on the newest row", () => {
   });
 
   it("the visits list puts the customer visited last on top", () => {
-    const screen = read("src/routes/_authenticated/visits.tsx");
-    // الاسم اتغيّر لـ`activeCustomers` لما العميل الموقوف اتشال من القايمة؛ الترتيب نفسه هو المهم.
-    const at = screen.indexOf("const done = activeCustomers");
-    expect(at).toBeGreaterThan(-1);
-    const body = screen.slice(at, screen.indexOf("const doneNames", at));
-    expect(body).toContain("lastVisitById.get(b.id)");
+    /**
+     * **الترتيب اتنقل للموديل** (٣٠ ديسمبر ٢٠٢٦): الشاشة مابقتش بتفرز بنفسها — `visits.tsx` بتاخد
+     * `model.done` و`model.lastVisitById` من `visitsScreenModel`، والفرز بقى جوه `visits-screen.ts`.
+     * الحارس القديم كان بيدوّر على الفرز في الشاشة فبقى أحمر والترتيب سليم. الشرط زي ما هو:
+     * آخر زيارة فوق — `b` قبل `a`.
+     */
+    const model = read("src/lib/visits-screen.ts");
+    const at = model.indexOf("const lastVisitById = new Map<string, string>()");
+    expect(at, "the last-visit map is not in visits-screen.ts").toBeGreaterThan(-1);
+    const body = model.slice(at, model.indexOf("\n  return", at));
+    expect(body).toContain('(lastVisitById.get(b.id) ?? "").localeCompare(lastVisitById.get(a.id)');
   });
 
   it("the lists he can order himself keep every order he can pick", () => {

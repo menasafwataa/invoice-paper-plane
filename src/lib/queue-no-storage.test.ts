@@ -10,7 +10,11 @@ describe("الطابور لما التخزين مش متاح", () => {
     const original = globalThis.localStorage;
     // localStorage مش متاح خالص (تخزين مقفول في الـWebView)
     Object.defineProperty(globalThis, "localStorage", { value: undefined, configurable: true });
-    const out = enqueueInvoice("u1", { invoice_type: "cash_sale", party_id: "p1", total: 150 } as never, [], Date.now(), "k1");
+    // **سطر واحد على الأقل** (٣٠ ديسمبر ٢٠٢٦): `enqueueInvoice` بقت بترفض الفاتورة اللي إجماليها > ٠
+    // وبلا بنود (`assertInvoiceHasItems`) قبل ما توصل لتخزين أصلًا — والحارس ده عن التخزين، مش عن
+    // البنود. الفاتورة بقت سليمة عشان الاختبار يقيس اللي هو مكتوب له: التخزين الغائب ⇒ stored=false.
+    const items = [{ product_id: "p1", qty: 1, price: 150, total: 150 } as never];
+    const out = enqueueInvoice("u1", { invoice_type: "cash_sale", party_id: "p1", total: 150 } as never, items, Date.now(), "k1");
     expect(out.stored).toBe(false);
     Object.defineProperty(globalThis, "localStorage", { value: original, configurable: true });
   });
