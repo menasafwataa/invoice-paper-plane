@@ -58,6 +58,21 @@ class PartyActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         actions.addView(android.widget.Button(this).apply {
+            text = "طباعة الكشف"
+            setOnClickListener {
+                val html = Paper.statementHtml(st, StoreInfo.name(this@PartyActivity), StoreInfo.phone(this@PartyActivity))
+                val web = android.webkit.WebView(this@PartyActivity)
+                web.settings.javaScriptEnabled = false
+                web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                web.webViewClient = object : android.webkit.WebViewClient() {
+                    override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                        val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+                        pm.print("كشف ${st.name}", view.createPrintDocumentAdapter("statement"), null)
+                    }
+                }
+            }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        actions.addView(android.widget.Button(this).apply {
             text = "سند جديد"
             setOnClickListener {
                 startActivity(android.content.Intent(this@PartyActivity, VoucherActivity::class.java))

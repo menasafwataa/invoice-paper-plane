@@ -152,7 +152,7 @@ class RealFileImportTest {
     fun statement_rows_are_in_real_date_order() {
         val s = store()
         fun key(display: String): Int {
-            val p = display.split("-")
+            val p = display.replace("\u2066", "").replace("\u2069", "").split("-")
             return if (p.size == 3) p[2].toInt() * 10000 + p[1].toInt() * 100 + p[0].toInt() else 0
         }
         var parties = 0
@@ -181,5 +181,17 @@ class RealFileImportTest {
         }
         assertEquals(215, parties)
         assertTrue(rows > 10000)
+    }
+
+    /** شكل التاريخ اللي على ورق مينا: يوم-شهر-سنة من يوم القاهرة. */
+    @Test
+    fun date_text_is_day_month_year_in_cairo() {
+        val plain = { v: String -> dateText(v).replace("\u2066", "").replace("\u2069", "") }
+        assertEquals("26-12-2026", plain("2026-12-26T10:00:00+00:00"))
+        assertEquals("06-12-2026", plain("2026-12-05T22:00:00Z"))
+        assertEquals("31-12-2026", plain("2026-12-31T21:30:00Z"))
+        val s = store()
+        val row = s.pageInvoices(0, 5, "L-CR-16709").first { it.number == "L-CR-16709" }
+        assertEquals("26-12-2026", plain(s.invoiceDetail(row.id)!!.createdAt))
     }
 }

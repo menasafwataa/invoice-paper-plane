@@ -106,6 +106,105 @@ object Paper {
     }
 
     /**
+     * **إيصال حراري ٨٠ مم**: عرض الورق اللي المندوب شايله، نفس أرقام الورقة A4 بالحرف —
+     * الاتنين بيقروا من `accountLines`، فمستحيل يختلفوا.
+     */
+    fun thermalHtml(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String {
+        val items = StringBuilder()
+        for (l in d.lines) {
+            items.append("<tr><td class=\"n\">${esc(l.productName)}</td>")
+            items.append("<td class=\"q\">${fmt(l.qty)} × ${money(l.price)}</td>")
+            items.append("<td class=\"t\">${money(l.total)}</td></tr>")
+        }
+        val lines = accountLines(d).joinToString("") {
+            "<tr><td class=\"l\">${esc(it.label)}</td><td class=\"v\">${esc(it.value)}</td></tr>"
+        }
+        return """
+            <html dir="rtl"><head><meta charset="utf-8">
+            <style>
+              @page { size: 80mm auto; margin: 2mm; }
+              body { font-family: sans-serif; font-size: 11px; color: #000; margin: 0; padding: 0 2mm; box-sizing: border-box; }
+              h1 { font-size: 14px; margin: 0 0 1mm 0; text-align: center; }
+              .meta { font-size: 10px; text-align: center; }
+              .doc { font-size: 11px; margin: 0.5mm 0; }
+              table { width: 100%; border-collapse: collapse; }
+              td { padding: 0.4mm 0; vertical-align: top; }
+              .n { text-align: right; }
+              .q { text-align: left; white-space: nowrap; font-size: 10px; width: 24mm; }
+              .t { text-align: left; white-space: nowrap; width: 16mm; }
+              .l { text-align: right; }
+              .v { text-align: left; white-space: nowrap; width: 22mm; }
+              .last td { font-weight: bold; font-size: 12px; }
+              hr { border: none; border-top: 1px dashed #000; margin: 1mm 0; }
+              .foot { font-size: 9px; text-align: center; margin-top: 1mm; }
+            </style></head><body>
+            <h1>${esc(storeName.ifBlank { "فاتورة" })}</h1>
+            ${if (storePhone.isNotBlank()) "<div class=\"meta\">ت: " + esc(storePhone) + "</div>" else ""}
+            <div class=\"doc\">فاتورة ${esc(if (d.number.isBlank()) "بدون رقم" else d.number)} — ${esc(typeLabel(d.type))}</div>
+            <div class=\"doc\">${esc(d.partyName)} · ${esc(dateText(d.createdAt))}</div>
+            <hr>
+            <table>$items</table>
+            <hr>
+            <table>${accountLines(d).let { list ->
+                list.joinToString("") { line ->
+                    val last = line === list.last()
+                    "<tr" + (if (last) " class=\"last\"" else "") + "><td class=\"l\">" + esc(line.label) + "</td><td class=\"v\">" + esc(line.value) + "</td></tr>"
+                }
+            }}</table>
+            ${if (d.overpaid > 0.005) "<hr><table><tr><td class=\"l\">زيادة مدفوعة</td><td class=\"v\">" + money(d.overpaid) + "</td></tr></table>" else ""}
+            <hr>
+            <div class=\"foot\">شكرًا لتعاملكم معنا</div>
+            </body></html>
+        """.trimIndent()
+    }
+
+    /** **كشف حساب مطبوع**: الافتتاحي، الحركات بالترتيب، والرصيد بعد كل حركة، وآخر سطر الرصيد. */
+    fun statementHtml(
+        st: BackupStore.Statement,
+        storeName: String,
+        storePhone: String = "",
+        from: String? = null,
+        to: String? = null,
+    ): String {
+        val rows = StringBuilder()
+        for (r in st.rows) {
+            // **الرقم في اتجاه LTR** وإلا «ق-00658» بيتقلب «00658-ق» جوه نص عربي.
+            val num = if (r.number.isBlank()) "" else " <span dir=\"ltr\">" + esc(r.number) + "</span>"
+            val label = if (r.isVoucher) "سند$num" else "${esc(r.label)}$num"
+            rows.append(
+                "<tr><td>${esc(r.date)}</td><td>$label</td><td>${money(r.effect)}</td><td>${money(r.running)}</td></tr>"
+            )
+        }
+        val period = if (from != null && to != null) "<div>الفترة: ${esc(dateText(from))} — ${esc(dateText(to))}</div>" else ""
+        return """
+            <html dir="rtl"><head><meta charset="utf-8">
+            <style>
+              @page { size: A4; margin: 12mm; }
+              body { font-family: sans-serif; font-size: 12px; color: #000; }
+              h2 { margin: 0 0 4px 0; }
+              table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+              th, td { border-bottom: 1px solid #bbb; padding: 3px 4px; text-align: right; }
+              .sum { margin-top: 8px; font-size: 13px; }
+              .sum div { display: flex; justify-content: space-between; padding: 2px 0; }
+            </style></head><body>
+            <h2>${esc(storeName.ifBlank { "كشف حساب" })}</h2>
+            ${if (storePhone.isNotBlank()) "<div>ت: " + esc(storePhone) + "</div>" else ""}
+            <div>كشف حساب: ${esc(st.name)} — ${if (st.kind == "supplier") "مورد" else "عميل"}</div>
+            <div>تاريخ الطباعة: ${esc(dateText(java.time.Instant.now().toString()))}</div>
+            $period
+            <table>
+              <tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد</th></tr>
+              $rows
+            </table>
+            <div class="sum">
+              <div><span>الرصيد الافتتاحي</span><span>${money(st.opening)}</span></div>
+              <div><span>الرصيد الحالي</span><span>${money(st.closing)}</span></div>
+            </div>
+            </body></html>
+        """.trimIndent()
+    }
+
+    /**
      * **الزيادة رايحة فين؟** الرصيد بعد الفاتورة هو اللي بيقول:
      * - لسه عليه فلوس (موجب) → الزيادة اتخصمت من رصيده السابق.
      * - الرصيد بقى صفر أو سالب → الزيادة فضلت في حسابه (رصيد له).

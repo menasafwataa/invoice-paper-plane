@@ -2328,7 +2328,8 @@ fun numberTail(number: String?): Long? {
 fun dateText(value: String?): String {
     val d = cairoDay(value)
     if (d.length != 10) return d
-    return d.substring(8, 10) + "-" + d.substring(5, 7) + "-" + d.substring(0, 4)
+    // **عزل الاتجاه**: «26-12-2026» في نص عربي بيتقلب «2026-12-26» من غير عزل LTR (U+2066/U+2069).
+    return "\u2066" + d.substring(8, 10) + "-" + d.substring(5, 7) + "-" + d.substring(0, 4) + "\u2069"
 }
 
 fun cairoDay(value: String?): String {

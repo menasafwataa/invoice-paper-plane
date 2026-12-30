@@ -168,7 +168,11 @@ class InvoiceActivity : Activity() {
         share.setOnClickListener { shareInvoice(detail) }
         val print = android.widget.Button(this).apply { text = "طباعة" }
         print.setOnClickListener { printInvoice(detail) }
-        actions.addView(share); actions.addView(print)
+        val thermal = android.widget.Button(this).apply {
+            text = "طباعة حرارية"
+            setOnClickListener { printThermal(detail) }
+        }
+        actions.addView(share); actions.addView(print); actions.addView(thermal)
         col.addView(actions)
 
         col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
@@ -194,6 +198,21 @@ class InvoiceActivity : Activity() {
                 val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
                 val adapter = view.createPrintDocumentAdapter("invoice-${detail.number}")
                 pm.print("فاتورة ${detail.number}", adapter, null)
+            }
+        }
+    }
+
+    /** إيصال ٨٠ مم على طابعة المندوب. */
+    private fun printThermal(detail: BackupStore.InvoiceDetail) {
+        val html = Paper.thermalHtml(detail, StoreInfo.name(this), StoreInfo.phone(this))
+        val web = android.webkit.WebView(this)
+        web.settings.javaScriptEnabled = false
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+                val adapter = view.createPrintDocumentAdapter("receipt-${detail.number}")
+                pm.print("إيصال ${detail.number}", adapter, null)
             }
         }
     }

@@ -70,7 +70,7 @@ class ItemEditActivity : Activity() {
         code = field(root, "الكود (اختياري)", decimal = false)
         unit = field(root, "الوحدة (قطعة · كيلو …)", decimal = false)
         unit2 = field(root, "الوحدة الكبيرة (كرتونة …)", decimal = false)
-        factor = field(root, "معامل الوحدة الكبيرة (١٠ = الكرتونة ١٠ قطع)")
+        factor = field(root, "معامل الوحدة الكبيرة (مثال: ١٢ لو الكرتونة ١٢ قطعة)")
         unit2Price = field(root, "سعر الوحدة الكبيرة")
         salePrice = field(root, "سعر البيع")
         costPrice = field(root, "سعر التكلفة")
