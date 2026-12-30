@@ -1970,12 +1970,34 @@ async function hydrateRestAfterPaint(qc: QueryClient, userId: string): Promise<v
   const lazy = new Set<string>(LAZY_AT_START as readonly string[]);
   for (const name of OFFLINE_KEYS) {
     if (lazy.has(name) || NOT_MIRRORED.includes(name)) continue;
+    if (!stillCapped(qc, name)) continue;
+    /**
+     * **ما نكمّلش قايمة مفيش شاشة بتقراها** (٣٠ ديسمبر ٢٠٢٦، قياس البوابة على الرئيسية: 54.1 ميجا
+     * لحظة الرسم ⇒ 93.7 بعد ٣٠ ثانية ⇒ 117.0 بعد ٩٠، كله بعد `collectGarbage` — يعني محجوز مش
+     * لحظي). السبب: التكميل كان بيمشي على **كل** القوايم المقطوعة ويحطّ النسخة الكاملة في كاش
+     * الاستعلامات بعد الرسم، من غير ما حد طالبها — ١٠٬٨٣٢ فاتورة + السندات تفضل ماسكة الذاكرة على
+     * شاشة مالهاش فيها حاجة.
+     *
+     * القاعدة: التكميل لما **فيه مستمع** على القايمة (شاشة مفتوحة). الشاشة اللي تتفتح بعد كده
+     * بتبعت قراءتها بنفسها وبتاخد البيانات من الجهاز زي الأول — نفس الأرقام، بس مش محجوزة على الفاضي.
+     */
+    if (!hasListener(qc, name)) continue;
     const entry = await entryGet(db, prefix + name).catch(() => null);
     if (!entry) continue;
-    if (!stillCapped(qc, name)) continue;
     hydrateEntry(qc, name, entry, true);
     clearNotLoaded(name);
     cappedFirstPaint.delete(name);
+  }
+}
+
+/** فيه شاشة مفتوحة بتقرا القايمة دي دلوقتي؟ (مستمع على كاش الاستعلامات) */
+function hasListener(qc: QueryClient, name: string): boolean {
+  try {
+    const found = qc.getQueryCache().find({ queryKey: [name] });
+    return !!found && found.getObserversCount() > 0;
+  } catch {
+    // أي غلط هنا معناه «مش عارف» — والأصل إننا نكمّل زي الأول بدل ما نكسر الأرقام.
+    return true;
   }
 }
 
