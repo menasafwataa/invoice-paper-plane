@@ -18,6 +18,8 @@ export interface StagnantSources {
    * مش متكوّن، وكل صنف بيطلع صفر ⇒ مفيش راكد). الصفر هنا معناه «مش عارف»، مش «مفيش».
    */
   stockCoverage?: { known: number; total: number };
+  /** قايمة الأصناف نفسها مش كاملة على الجهاز (ولا لسه ما نزلتش). */
+  productsMissing?: boolean;
 }
 
 export type StagnantState = "loading" | "ready" | "unknown";
@@ -29,6 +31,13 @@ export function stagnantState(s: StagnantSources): StagnantState {
    */
   const cover = s.stockCoverage;
   if (cover && cover.total > 0 && cover.known === 0) return "unknown";
+  /**
+   * **قايمة الأصناف نفسها مش كاملة = مفيش حكم** (٣٠ ديسمبر ٢٠٢٦، مراجع المخزون: في الوضع المحلي
+   * `stockOfBranch` بترجع null دايمًا، فـ`stockCoverage` ما بتتبعتش والفرع ده مستحيل يشتغل على جهاز
+   * مينا). الحكم على «راكد» بيقوم على `qty > 0`، و`qty` جاي من قايمة الأصناف — فلو القايمة ناقصة
+   * أو لسه ما نزلتش، «مفيش راكد» مش نتيجة، دي غياب بيانات.
+   */
+  if (s.productsMissing) return "unknown";
   if (s.mirrorRows > 0) return "ready";
   if (s.invoiceRows > 0) return "ready";
   // مفيش أي مصدر بيع على الجهاز: «راكد» حكم مش ممكن، والصح إن الشاشة تقول إنها مش عارفة.

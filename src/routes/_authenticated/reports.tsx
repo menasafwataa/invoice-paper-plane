@@ -998,6 +998,9 @@ function DeadStockBlock({ invoices, products, currency, invoicesMissing }: { inv
     mirrorRows: savedRows.length,
     invoiceRows: invoices.length,
     invoicesMissing,
+    // **الوضع المحلي**: `stockOfBranch` بترجع null دايمًا، فالإشارة الحقيقية إن قايمة الأصناف نفسها
+    // ناقصة — ووقتها «مفيش راكد» مش نتيجة، دي غياب بيانات.
+    ...(productsMissing ? { productsMissing } : {}),
     ...(stockCoverage ? { stockCoverage } : {}),
   });
   const stockUnknown = !!stockOfBranch && products.length > 0 && products.every((p) => !stockOfBranch.has(p.id));
