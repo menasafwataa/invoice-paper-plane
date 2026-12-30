@@ -2295,5 +2295,15 @@
   "مفيش حاجة تترجّع — كل أصناف الملف على الجهاز": "nothing to restore — every item in the file is on the device",
   "القايمة مقيّدة بالفرع": "list limited to the branch",
   "من غير تقييد فرع": "no branch limit",
-  "التنفيذ مقفول — الزرار ده مش بيكتب حاجة": "locked — this button writes nothing"
+  "التنفيذ مقفول — الزرار ده مش بيكتب حاجة": "locked — this button writes nothing",
+  "تابع": "continued",
+  "إخفاء اللي رصيدهم صفر": "Hide zero-balance accounts",
+  "بيشتغل لما الأرصدة تتحسب": "works once the balances are calculated",
+  "كلهم رصيدهم صفر — شيل علامة «إخفاء اللي رصيدهم صفر» عشان تشوفهم": "All of them have a zero balance — uncheck «Hide zero-balance accounts» to see them",
+  "كلّم المطور": "Talk to the developer",
+  "محتاج مساعدة أو عندك اقتراح؟ كلّم المطور على واتساب": "Need help or have a suggestion? Message the developer on WhatsApp",
+  "بيفتح واتساب على رقم المطور — اكتب المشكلة أو الاقتراح وهيوصلك رد.": "Opens WhatsApp on the developer's number — write the problem or suggestion and you will get an answer.",
+  "مرحباً، محتاج مساعدة في برنامج المندوب — نسخة {v}": "Hello, I need help with the Mandoub app — version {v}",
+  "مورد غير معروف": "unknown supplier",
+  "تاريخ غير معروف": "unknown date"
 }

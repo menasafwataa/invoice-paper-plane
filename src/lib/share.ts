@@ -1749,6 +1749,67 @@ export function accountsSummaryHtml(storeName: string, sections: AccountsSection
   return docShell(`${docHead(id, t("كشف الحسابات"), [[t("التاريخ"), pstamp()]])}${docNotes(notes)}${table}${docFoot(id)}`);
 }
 
+/**
+ * صفوف الورقة الواحدة في كشف الحسابات الحراري.
+ *
+ * الكشف كان بيتطبع كصورة واحدة مهما طال: ٢٠٤ عميل + ١٠ موردين = صورة طولها أمتار، والطابعة
+ * بترفضها («الإيصال طويل زيادة على الطابعة») أو بتقطع في نص سطر. نفس اللي اتعمل في تقرير المخزون:
+ * الورقة بتتقسم على صفوف، وكل ورقة بتطلع لوحدها بعنوانها ورقم صفحتها.
+ */
+export const ACCOUNTS_PAGE_ROWS = 50;
+
+/**
+ * كشف الحسابات مقسوم على ورقات للطابعة الحرارية: كل ورقة ورقة كاملة (المتجر، العنوان،
+ * «صفحة ١ من ٥»، صفوفها)، والعنوان بيتكرر أول ورقة من كل قسم. الإجمالي بيقف على آخر ورقة
+ * من القسم بس، ومعه «إجمالي الكل قبل الفلتر» لو الشاشة مفلترة — نفس قاعدة الورقة الواحدة.
+ * الكشف القصير ورقة واحدة زي ما هو، من غير رقم صفحة.
+ */
+export function accountsSummaryPagesHtml(
+  storeName: string,
+  sections: AccountsSection[],
+  currency: string,
+  settings?: AppSettings | null,
+  notes?: string[] | undefined,
+  perPage: number = ACCOUNTS_PAGE_ROWS,
+): string[] {
+  const totalRows = sections.reduce((n, s) => n + s.rows.length, 0);
+  const sheetCount = Math.max(1, Math.ceil(totalRows / Math.max(1, perPage)));
+  if (sheetCount === 1) return [accountsSummaryHtml(storeName, sections, currency, settings, notes)];
+  const id = identityOf(settings, storeName);
+  const cur = escapeHtml(currency);
+  const num = (n: number) => (getLang() === "ar" ? n.toLocaleString("ar-EG-u-nu-latn") : String(n));
+  const width = colWidth(112, 64);
+  type Piece = { section: AccountsSection; rows: AccountsSection["rows"]; continued: boolean; last: boolean };
+  const pieces: Piece[] = [];
+  for (const section of sections) {
+    if (section.rows.length === 0) {
+      pieces.push({ section, rows: [], continued: false, last: true });
+      continue;
+    }
+    for (let i = 0; i < section.rows.length; i += perPage) {
+      pieces.push({ section, rows: section.rows.slice(i, i + perPage), continued: i > 0, last: i + perPage >= section.rows.length });
+    }
+  }
+  return pieces.map((piece, index) => {
+    const sectionTotal = piece.section.rows.reduce((sum, r) => sum + r.balance, 0);
+    const narrowed = piece.section.allTotal !== undefined && Math.abs(piece.section.allTotal - sectionTotal) > 0.004;
+    const rows = piece.rows
+      .map((r) => `<tr><td class="name">${escapeHtml(r.name)}${r.phone ? `<span class="note">${escapeHtml(r.phone)}</span>` : ""}</td><td class="money">${pnum(pmoney(r.balance))}</td></tr>`)
+      .join("");
+    const head =
+      `<tr class="grp"><td colspan="2">${escapeHtml(piece.section.title)}${piece.continued ? ` — ${t("تابع")}` : ""}` +
+      `<span class="note">${escapeHtml(piece.section.balanceLabel)}</span></td></tr>`;
+    const totals = piece.last
+      ? `<tr class="tot"><td class="name">${narrowed ? t("إجمالي المعروض") : t("الإجمالي")}</td><td class="money">${pnum(pmoney(sectionTotal))}</td></tr>` +
+        (narrowed ? `<tr class="tot"><td class="name">${t("إجمالي الكل قبل الفلتر")}</td><td class="money">${pnum(pmoney(piece.section.allTotal ?? 0))}</td></tr>` : "")
+      : "";
+    const body = rows || (piece.last ? `<tr><td colspan="2">${t("لا توجد بيانات")}</td></tr>` : "");
+    const table = `<table><thead><tr><th>${t("الاسم")}</th><th style="width:${width}px">${t("الرصيد")} (${cur})</th></tr></thead><tbody>${head}${body}${totals}</tbody></table>`;
+    const pageLine = kvRow(t("صفحة"), `${num(index + 1)} ${t("من")} ${num(pieces.length)}`);
+    return docShell(`${docHead(id, t("كشف الحسابات"), [[t("التاريخ"), pstamp()]])}${pageLine}${docNotes(notes)}${table}${docFoot(id)}`);
+  });
+}
+
 export function accountsSummaryText(storeName: string, sections: AccountsSection[], currency: string, notes?: string[] | undefined): string {
   return (
     `${storeName}\n${t("كشف الحسابات")}${notesText(notes)}\n` +

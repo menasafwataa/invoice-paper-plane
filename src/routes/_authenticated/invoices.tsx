@@ -749,13 +749,30 @@ function PurchasePriceResults({ query }: { query: string }) {
     );
   return (
     <div className="mt-2 space-y-1.5">
+      {/*
+        **السعر والتاريخ والمورد في صف واحد** (طلب مينا، ٣٠ ديسمبر ٢٠٢٦ — من فحص «احفظ الفواتير
+        والحسابات»): كل نتيجة سطر واحد مقروء من الشمال لليمين: اسم الصنف، وجنبه السعر، وتحته في
+        نفس السطر اسم المورد والتاريخ والكمية. الاسم الناقص بقى بيقول «مورد غير معروف» بدل «مورد»،
+        والتاريخ الناقص «تاريخ غير معروف» بدل فراغ — السطر اللي فيه فراغ بيتقري كأنه مش موجود.
+      */}
       {rows.slice(0, 50).map((r) => (
-        <Link key={r.id} to="/invoice/$id" params={{ id: r.invoice_id }} className="flex items-center gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2">
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">{r.product_name}</p>
-            <p className="text-xs text-muted-foreground">{r.invoices?.party_name || t("مورد")} • {formatDate(r.invoices?.created_at ?? "")} • {formatQty(Number(r.qty))} {r.unit}</p>
-          </div>
-          <span className="text-sm font-bold text-primary"><Money value={Number(r.price)} settings={settings} /></span>
+        <Link
+          key={r.id}
+          to="/invoice/$id"
+          params={{ id: r.invoice_id }}
+          className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-lg border border-border bg-secondary/50 px-3 py-2"
+        >
+          <p className="truncate text-sm font-semibold">{r.product_name}</p>
+          <span className="shrink-0 text-sm font-bold tabular-nums text-primary">
+            <Money value={Number(r.price)} settings={settings} />
+          </span>
+          <p className="col-span-2 truncate text-xs text-muted-foreground">
+            <span className="font-semibold text-foreground">{r.invoices?.party_name || t("مورد غير معروف")}</span>
+            {" • "}
+            {r.invoices?.created_at ? formatDate(r.invoices.created_at) : t("تاريخ غير معروف")}
+            {" • "}
+            {formatQty(Number(r.qty))} {r.unit}
+          </p>
         </Link>
       ))}
     </div>
