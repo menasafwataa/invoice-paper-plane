@@ -591,7 +591,14 @@ export async function readInvoiceDocuments<T = unknown>(userId: string): Promise
   if (!userId) return [];
   if (invoiceDocsCache && invoiceDocsCache.uid === userId) return invoiceDocsCache.rows as T[];
   const rows = await readEntriesWithPrefix<T>(userId, "invoice:");
-  invoiceDocsCache = { uid: userId, rows: rows as unknown[] };
+  /**
+   * **القراءة الناقصة ما تتخزّنش** (٣١ ديسمبر ٢٠٢٦): لو دفعة فشلت، `readEntriesWithPrefix` بترجّع
+   * اللي معانا وتعلّم `entriesReadComplete = false`. تخزين النتيجة دي كان بيخلّي النقص **دائم**
+   * للجلسة: كل نداء بعدها بياخد الكاش الفاضي، والقايمة تتكتب بصفوف بلا بنود، والميمو في
+   * `invoicesForScreen` يبني فوقها. الدليل: اختبار `save-then-list` كان بيفشل في الدفعة المتوازية،
+   * ولما أضفت نداء قراءة إضافي قبله عدّى — أي إن النقص كان في الكاش مش في القراءة الجديدة.
+   */
+  if (lastEntriesReadWasComplete()) invoiceDocsCache = { uid: userId, rows: rows as unknown[] };
   return rows;
 }
 
