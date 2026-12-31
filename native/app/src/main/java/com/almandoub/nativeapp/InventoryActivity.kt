@@ -62,19 +62,44 @@ class InventoryActivity : ChildActivity() {
             setOnClickListener { startActivity(Intent(this@InventoryActivity, ItemEditActivity::class.java)) }
         })
 
-        list = ListView(this)
+        list = ListView(this).apply { setBackgroundColor(Tokens.bg); divider = null; dividerHeight = 0 }
         list.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         root.addView(list)
 
+        // **صفوف المخزون بالثيم**: الاسم بحبر غامق، والكمية بلون وظيفي (كورال تحت الصفر،
+        // مانجو لو الكمية قربت تخلص، حبر غير كده).
         adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_2, android.R.id.text1, lines) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = super.getView(position, convertView, parent) as android.widget.TwoLineListItem
+                val row = (convertView as? LinearLayout) ?: LinearLayout(this@InventoryActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    setPadding(24, 14, 24, 14)
+                }
                 val parts = lines[position].split("\u0001")
-                v.text1.text = parts.getOrNull(0).orEmpty()
-                v.text1.textSize = 16f
-                v.text2.text = parts.getOrNull(1).orEmpty()
-                v.text2.textSize = 13f
-                return v
+                row.removeAllViews()
+                row.addView(TextView(this@InventoryActivity).apply {
+                    text = parts.getOrNull(0).orEmpty()
+                    textSize = Tokens.body
+                    setTypeface(Fonts.weight(this@InventoryActivity, Fonts.BOLD))
+                    setTextColor(Tokens.textPrimary)
+                })
+                val qty = parts.getOrNull(1).orEmpty()
+                val value = Regex("-?[0-9,]+(\\.[0-9]+)?").find(qty)?.value?.replace(",", "")?.toDoubleOrNull()
+                row.addView(TextView(this@InventoryActivity).apply {
+                    text = qty
+                    textSize = Tokens.rowNumber
+                    setTypeface(Fonts.weight(this@InventoryActivity, Fonts.BLACK))
+                    setTextColor(
+                        when {
+                            value == null -> Tokens.textMuted
+                            value < 0 -> Tokens.negative
+                            value < 5 -> Tokens.warning
+                            else -> Tokens.textPrimary
+                        }
+                    )
+                    setPadding(0, 4, 0, 0)
+                })
+                return row
             }
         }
         list.adapter = adapter
