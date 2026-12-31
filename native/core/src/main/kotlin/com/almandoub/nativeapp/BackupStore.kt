@@ -1154,6 +1154,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val linked = sql.query("SELECT COUNT(*) FROM payments WHERE invoice_id = ?", listOf(id))
             .firstOrNull()?.get(0) as? Number ?: 0
         if ((linked.toInt()) > 0) return "في $linked سند مربوط بالفاتورة — اشيل الربط الأول"
+        // **مرتجع مربوط بالفاتورة**: حذف الفاتورة ويسيب المرتجع بيخلّي صافي البيع سالب
+        // (المستند الأصلي راح والمرتجع لسه بيتحسب). الحذف بيقف هنا.
+        val returns = sql.query(
+            "SELECT COUNT(*) FROM invoices WHERE ref_invoice_id = ? AND COALESCE(kept,1) = 1",
+            listOf(id),
+        ).firstOrNull()?.get(0) as? Number ?: 0
+        if ((returns.toInt()) > 0) return "في $returns مرتجع مربوط بالفاتورة — امسح المرتجع الأول"
         val stockApplied = ((head[1] as? Number)?.toInt() ?: 0) != 0
         sql.transaction {
             if (stockApplied) {
