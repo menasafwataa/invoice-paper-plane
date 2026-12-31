@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { scopeKey } from "./rep-scope";
 
 /**
  * التنزيل اللي بيتقطع ما يمسحش نسخة أحسن منه.
@@ -8,6 +9,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * اتقفلت. الحفظ الجزئي المفروض يحفظ تقدّم الاستكمال، مش يرمي اللي على الجهاز.
  */
 const store: Record<string, unknown> = {};
+/**
+ * **الحفظ الجزئي بيكتب الاسم المقيّد** (٢٦ ديسمبر ٢٠٢٦، `data.ts:920-927`): `savePartialList` بقت
+ * بتقرا وتكتب `payments:<scope>` — نفس الاسم اللي الـpersister والـflush بيكتبوا بيه — والاسم
+ * المجرّد بقى أساس احتياطي بس. التست كان بيقرا المجرّد، فكان بيقول «الجزئي ما اتحفظش» وهو اتحفظ في
+ * الاسم الصح. القاعدة اللي بيحرسها زي ما هي: **الجزئي ما يصغّرش النسخة، والاستكمال الأطول بيتكتب**.
+ */
+const savedCopy = (list: string): unknown[] | undefined =>
+  (store[list + ":" + scopeKey()] as unknown[] | undefined) ?? (store[list] as unknown[] | undefined);
 const markers: Record<string, unknown> = {};
 vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
   const __m = {
@@ -74,7 +83,7 @@ describe("الحفظ الجزئي", () => {
   it("ما بيصغّرش النسخة اللي على الجهاز", async () => {
     store["payments"] = Array.from({ length: 3897 }, (_, i) => ({ id: `p${i}` }));
     await savePartialList("u1", "payments", Array.from({ length: 2000 }, (_, i) => ({ id: `p${i}` })), 3897);
-    expect((store["payments"] as unknown[]).length).toBe(3897);
+    expect((savedCopy("payments") as unknown[]).length).toBe(3897);
     // وتقدّم الاستكمال بيتسجّل زي ما هو
     expect((markers["m"] as { rows: number }).rows).toBe(2000);
   });
@@ -82,6 +91,6 @@ describe("الحفظ الجزئي", () => {
   it("وبيكتب الجزئي لو هو أطول من اللي موجود (استكمال حقيقي)", async () => {
     store["payments"] = Array.from({ length: 2000 }, (_, i) => ({ id: `p${i}` }));
     await savePartialList("u1", "payments", Array.from({ length: 2500 }, (_, i) => ({ id: `p${i}` })), 3897);
-    expect((store["payments"] as unknown[]).length).toBe(2500);
+    expect((savedCopy("payments") as unknown[]).length).toBe(2500);
   });
 });

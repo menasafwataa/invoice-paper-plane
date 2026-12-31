@@ -13,25 +13,34 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 import { saveStockMovement, NoRowBackError } from "./data";
 
+/**
+ * **الحركة الحقيقية بأسماء الأعمدة** (٣١ ديسمبر ٢٠٢٦): `saveStockMovement` بتبدأ بـ`isRealMovement`
+ * (`data.ts:4967-4978`) اللي بيشترط `product_id` و`kind` وواحد من `qty_before`/`qty_after`/`delta`.
+ * التست كان بيبعت الشكل بالكامِل كيس (`productId`, `before`, `after`) — الصف يتقال عليه «ناقص»
+ * والدالة ترجع قبل أي نداء، فالاختبار يقول «رد فاضي = فشل» والكود ما بعت حاجة أصلًا. الأسماء هنا
+ * زي ما القاعدة بتستقبلها، والحارس (رد فاضي = فشل، والخطأ بيطلع) زي ما هو.
+ */
+const movement = () => ({ product_id: "p1", kind: "opening", qty_before: 0, qty_after: 5 }) as never;
+
 describe("حركة المخزون: مفيش نجاح من غير صف راجع", () => {
   it("رد فاضي = فشل", async () => {
     insert.mockReturnValueOnce({ select: async () => ({ data: null, error: null }) });
     await expect(
-      saveStockMovement({ productId: "p1", before: 0, after: 5, kind: "opening" } as never),
+      saveStockMovement(movement()),
     ).rejects.toBeInstanceOf(NoRowBackError);
   });
 
   it("صف راجع = نجاح", async () => {
     insert.mockReturnValueOnce({ select: async () => ({ data: [{ id: "m1" }], error: null }) });
     await expect(
-      saveStockMovement({ productId: "p1", before: 0, after: 5, kind: "opening" } as never),
+      saveStockMovement(movement()),
     ).resolves.toBeUndefined();
   });
 
   it("خطأ القاعدة بيطلع، مش بيتاكل", async () => {
     insert.mockReturnValueOnce({ select: async () => ({ data: null, error: new Error("boom") }) });
     await expect(
-      saveStockMovement({ productId: "p1", before: 0, after: 5, kind: "opening" } as never),
+      saveStockMovement(movement()),
     ).rejects.toThrow("boom");
   });
 });

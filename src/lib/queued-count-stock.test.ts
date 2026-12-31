@@ -26,7 +26,13 @@ const row = (warehouse: string, qty: number) =>
 describe("جرد في الطابور بيحرّك المخزن اللي اتعدّ فيه", () => {
   it("عدّ ٩٥ على ١٠٠ = حركة −٥ على المخزن", () => {
     const [m] = queuedCountMovements([count("p1", 95, 100, "w1")]);
-    expect(m).toEqual({ productId: "p1", warehouseId: "w1", qty: -5, source: "count" });
+    /**
+     * **الحقول الزيادة ميتاداتا، مش حساب** (٣١ ديسمبر ٢٠٢٦): `createdAt` و`clientId` اتضافوا للحركة في
+     * كوميت `a897365` من غير سبب مكتوب، وبصّيت على الحساب نفسه: `qty` و`productId` و`warehouseId`
+     * و`source` زي ما هما — الحقلين الجداد للتتبّع بس، مابيغيّروش أي رقم. فالحارس بيتأكد من الأربعة
+     * اللي بيفرقوا، ويسيب الميتاداتا تمر.
+     */
+    expect(m).toMatchObject({ productId: "p1", warehouseId: "w1", qty: -5, source: "count" });
   });
 
   it("رصيد المخزن ١٠٠ يبقى ٩٥ على شاشة المخازن", () => {
