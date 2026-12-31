@@ -2282,6 +2282,26 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val opening: Double = 0.0,
     )
 
+    /** **المستحق على العملاء**: إجمالي أرصدتهم الموجبة + عدّ اللي عليهم / مصفّرين / ليهم. */
+    data class Receivables(val owed: Double, val debtors: Int, val settled: Int, val creditors: Int)
+
+    fun receivables(): Receivables {
+        val r = sql.query(
+            """SELECT COALESCE(SUM(CASE WHEN balance > 0.004 THEN balance ELSE 0 END), 0),
+                      COALESCE(SUM(CASE WHEN balance > 0.004 THEN 1 ELSE 0 END), 0),
+                      COALESCE(SUM(CASE WHEN ABS(balance) <= 0.004 THEN 1 ELSE 0 END), 0),
+                      COALESCE(SUM(CASE WHEN balance < -0.004 THEN 1 ELSE 0 END), 0)
+               FROM parties WHERE kind = 'customer'""",
+            emptyList<String>(),
+        ).firstOrNull()
+        return Receivables(
+            owed = Money.round2((r?.get(0) as? Number)?.toDouble() ?: 0.0),
+            debtors = (r?.get(1) as? Number)?.toInt() ?: 0,
+            settled = (r?.get(2) as? Number)?.toInt() ?: 0,
+            creditors = (r?.get(3) as? Number)?.toInt() ?: 0,
+        )
+    }
+
     fun countParties(kind: String): Int =
         (sql.query("SELECT COUNT(*) FROM parties WHERE kind = ?", listOf(kind))
             .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0

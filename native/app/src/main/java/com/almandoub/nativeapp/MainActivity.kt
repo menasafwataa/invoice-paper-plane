@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private var query: String? = null
     private var heroAmount: TextView? = null
     private var heroCaption: TextView? = null
+    private var chipsRow: LinearLayout? = null
     private var pssLogged = false
     private var cancelImport: Button? = null
     private val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -104,7 +105,7 @@ class MainActivity : Activity() {
             addView(
                 TextView(this@MainActivity).apply {
                     heroCaption = this
-                    text = "مبيعات النهاردة"
+                    text = "المستحق على العملاء"
                     textSize = Tokens.caption
                     setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
                     setTextColor(Tokens.creamLabel)
@@ -117,6 +118,14 @@ class MainActivity : Activity() {
             background = Tokens.tile(this@MainActivity, Tokens.navy1, Tokens.navy2)
             setPadding(16, 16, 16, 16)
             addView(plate)
+            chipsRow = LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+                gravity = Gravity.CENTER
+                visibility = View.GONE
+                setPadding(0, dp(10), 0, 0)
+            }
+            addView(chipsRow)
         }
         root.addView(heroTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             setMargins(24, 8, 24, 12)
@@ -132,7 +141,7 @@ class MainActivity : Activity() {
             visibility = View.GONE
             setOnClickListener { cancelFlag.set(true); text = "بيلغي…" }
         }
-        barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.info, Tokens.skyDark) { createBackup() })
+        barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.accentDark, Tokens.navy2) { createBackup() })
         barViews.add(actionTile("فاتورة جديدة", "＋", Tokens.accent, Tokens.accentDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java))
         })
@@ -146,7 +155,7 @@ class MainActivity : Activity() {
             barViews.add(actionTile("الحسابات", "◍", Tokens.purchase, Tokens.violetDark) {
                 startActivity(Intent(this, PartiesActivity::class.java))
             })
-            barViews.add(actionTile("التقارير", "◔", Tokens.info, Tokens.skyDark) {
+            barViews.add(actionTile("التقارير", "◔", Tokens.navy1, Tokens.navy2) {
                 startActivity(Intent(this, ReportsActivity::class.java))
             })
         }
@@ -233,14 +242,45 @@ class MainActivity : Activity() {
                         gravity = Gravity.END
                     },
                 )
-                left.addView(
+                // سطر تحت المبلغ: شيب النوع ملوّن + الرقم والتاريخ
+                val metaRow = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    gravity = Gravity.END
+                }
+                // النوع هو آخر جزء في السطر (بعد الرقم والتاريخ)
+                val segs = meta.split(" · ").map { it.trim() }
+                val known = setOf("بيع نقدي", "بيع آجل", "مشتريات", "مرتجع بيع", "مرتجع شراء")
+                val typeName = segs.lastOrNull()?.takeIf { it in known } ?: ""
+                val rest = if (typeName.isEmpty()) meta else segs.dropLast(1).joinToString(" · ")
+                val chipColor = when {
+                    typeName.contains("نقدي") -> Tokens.accentDark
+                    typeName.contains("آجل") -> Tokens.coralDark
+                    typeName.contains("مشتريات") -> Tokens.violetDark
+                    typeName.contains("مرتجع") -> Tokens.mangoDark
+                    else -> Tokens.textMuted
+                }
+                if (typeName.isNotEmpty()) {
+                    // **النوع نص ملوّن** بلون وظيفته (نقدي تيل · آجل كورال · مشتريات بنفسجي)
+                    metaRow.addView(
+                        TextView(this@MainActivity).apply {
+                            text = typeName
+                            textSize = 11f
+                            isSingleLine = true
+                            setTextColor(chipColor)
+                            setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
+                            setPadding(0, 0, dp(4), 0)
+                        },
+                    )
+                }
+                metaRow.addView(
                     TextView(this@MainActivity).apply {
-                        text = (if (number.isBlank() || party.isBlank()) meta else "$number · $meta")
+                        text = " " + listOf(number, rest).filter { it.isNotBlank() }.joinToString(" · ")
                         textSize = 11f
                         setTextColor(Tokens.textMuted)
-                        gravity = Gravity.END
                     },
                 )
+                left.addView(metaRow)
                 card.addView(left, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
                 val wrap = LinearLayout(this@MainActivity).apply {
@@ -300,22 +340,22 @@ class MainActivity : Activity() {
                     // **صفر مش شرطة**: الشرطة بتتقرا «مش محسوب»، والصفر هو الحقيقة.
                     heroAmount?.text = "0.00"
                     heroAmount?.setTextColor(Tokens.creamNumber)
-                    heroCaption?.text = "مبيعات النهاردة"
+                    heroCaption?.text = "المستحق على العملاء"
                 } else {
                     val check = db.importCheckLine() ?: ""
                     stats.text = if (check.isEmpty()) "فواتير: $count" else "فواتير: $count · $check"
-                    // **رقم البطل من بياناته هو**: مبيعات النهاردة، ولو النهاردة مفيهاش حركة
-                    // بيقول آخر يوم فيه حركة بيومه — مش صفر كبير في نص الشاشة يبان كأنه عطل.
+                    // **رقم البطل = المستحق على العملاء** (زي التصميم اللي مينا وافق عليه)،
+                    // وتحته ٣ شيبس: عليهم · مصفّرين · ليهم. من نفس دالة الأرصدة، مش حساب تاني.
                     try {
-                        val today = cairoDay(java.time.Instant.now().toString())
-                        val t = db.totals(today, today)
-                        val day = if (t.invoices > 0) today else (db.lastActivityDay() ?: today)
-                        val shown = if (t.invoices > 0) t else db.totals(day, day)
-                        heroAmount?.text = String.format(java.util.Locale.US, "%,.2f", shown.net)
-                        heroAmount?.setTextColor(if (shown.net > 0) Tokens.creamNumber else Tokens.creamLabel)
-                        heroCaption?.text =
-                            if (t.invoices > 0) "مبيعات النهاردة"
-                            else "مبيعات آخر يوم فيه حركة · " + dateText(day)
+                        val rc = db.receivables()
+                        heroAmount?.text = String.format(java.util.Locale.US, "%,.2f", rc.owed)
+                        heroAmount?.setTextColor(if (rc.owed > 0) Tokens.creamNumber else Tokens.creamLabel)
+                        heroCaption?.text = "المستحق على العملاء"
+                        chipsRow?.removeAllViews()
+                        chipsRow?.addView(heroChip("${rc.debtors} عليهم", Tokens.coralDark))
+                        chipsRow?.addView(heroChip("${rc.settled} مصفّر", Tokens.accentDark))
+                        chipsRow?.addView(heroChip("${rc.creditors} لهم", Tokens.violetDark))
+                        chipsRow?.visibility = View.VISIBLE
                     } catch (e: Throwable) {
                         heroAmount?.text = "—"
                     }
@@ -404,11 +444,11 @@ class MainActivity : Activity() {
                 for (r in page) {
                     // الإجمالي هو إجمالي الفاتورة نفسه. والبنود بتظهر كتحذير لو ناقصة أو مختلفة،
                     // مش كرقم بديل.
-                    val flag = when {
-                        r.linesCount == 0 -> " · بدون بنود"
-                        Math.abs(r.linesSum - r.subtotal) > 0.01 -> " · ⚠ البنود ${fmt(r.linesSum)}"
-                        else -> ""
-                    }
+                    // **«بدون بنود» مش بتتعرض على كل سطر**: ٧٢٣٦ فاتورة كده في ملفه، والسطر
+                    // العادي لازم يبقى نضيف. بننبّه بس لما البنود تفرق عن الإجمالي بفرق يستاهل.
+                    val flag = if (r.linesCount > 0 && Math.abs(r.linesSum - r.total) > 0.5) {
+                        " · ⚠ البنود ${fmt(r.linesSum)}"
+                    } else ""
                     items.add("${if (r.number.isBlank()) "بدون رقم" else r.number} · ${r.partyName}\u0001${fmt(r.total)} · ${dateText(r.createdAt)} · ${typeLabel(r.type)}$flag")
                     ids.add(r.id)
                 }
@@ -494,6 +534,27 @@ class MainActivity : Activity() {
     }
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /** شيب صغير جوه بلاطة البطل: خلفية شفافة، حافة بلون، نص أبيض. */
+    private fun heroChip(text: String, edge: Int): View {
+        val d = resources.displayMetrics.density
+        return TextView(this).apply {
+            this.text = text
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(Tokens.surface)
+            setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 9 * d
+                setColor(edge)
+            }
+            val lp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            lp.setMargins(dp(3), 0, dp(3), 0)
+            layoutParams = lp
+        }
+    }
 
     /**
      * **بلاطة عمل من الثيم**: لون وظيفي + شيب أيقونة + اسم الوظيفة، بظل حاد بلون أغمق
