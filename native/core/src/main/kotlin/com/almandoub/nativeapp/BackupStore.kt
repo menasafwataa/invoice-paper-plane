@@ -231,6 +231,58 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     fun importBackup(input: InputStream, onProgress: (String) -> Unit = {}): ImportStats =
         parse(input, clear = true, onProgress = { onProgress(it.line) }, shouldCancel = { false })
 
+    /**
+     * **استيراد ملف «احفظ الفواتير»** (SQLite بأربع جداول): بيحوّله لنسخة بصيغة نسختنا الاحتياطية
+     * ويدخّلها من [importBackup] نفسه — نفس المسار المُختبر، والتصدير بعد كده بيشتغل.
+     *
+     * بعد الدخول: كل طرف رصيده في الملف (`due_amount`) مش مساوي رصيد مستنداته بياخد سند تسوية
+     * باسم [Hafez.OPENING_DOC] — ظاهر في كشف الحساب والسجل، مش مدسوس.
+     */
+    fun importHafez(
+        source: HafezSource,
+        tempFile: java.io.File,
+        onProgress: (String) -> Unit = {},
+    ): ImportStats {
+        val plan = Hafez.convert(source, tempFile)
+        onProgress("احفظ الفواتير: ${plan.invoices} فاتورة · ${plan.payments} سند · ${plan.parties} طرف")
+        val stats = java.io.FileInputStream(tempFile).use { importBackup(it, onProgress) }
+        val adjusted = reconcileHafez(plan)
+        if (adjusted > 0) onProgress("سند تسوية لـ$adjusted طرف عشان الرصيد يساوي الملف")
+        return stats
+    }
+
+    /** عدد الأطراف اللي اختلف رصيدها عن `due_amount` واتكتبلها سند تسوية. */
+    fun reconcileHafez(plan: Hafez.Plan): Int {
+        val rows = ArrayList<Triple<String, String, Double>>()
+        for ((pid, due) in plan.dues) {
+            val r = sql.query(
+                "SELECT COALESCE(balance,0), COALESCE(kind,'customer') FROM parties WHERE id = ? LIMIT 1",
+                listOf(pid),
+            ).firstOrNull() ?: continue
+            val bal = (r[0] as? Number)?.toDouble() ?: 0.0
+            val diff = Money.round2(due - bal)
+            if (Math.abs(diff) > 0.004) rows.add(Triple(pid, r[1] as? String ?: "customer", diff))
+        }
+        if (rows.isEmpty()) return 0
+        sql.transaction {
+            for ((pid, kind, diff) in rows) {
+                val normal = if (kind == "supplier") "out" else "in"
+                val direction = if (diff < 0) normal else (if (normal == "in") "out" else "in")
+                sql.exec(
+                    "INSERT OR REPLACE INTO payments(id, party_type, party_id, amount, method, created_at, invoice_id, cairo_day, direction, number, created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    listOf(
+                        "hf-open-$pid", kind, pid, Math.abs(diff), "opening",
+                        Hafez.OPENING_DATE, null, cairoDay(Hafez.OPENING_DATE), direction,
+                        Hafez.OPENING_DOC, epochMs(Hafez.OPENING_DATE),
+                    ),
+                )
+            }
+            computeDerived()
+            writeImportCheck()
+        }
+        return rows.size
+    }
+
     data class ImportProgress(
         val table: String,
         val rows: Int,
@@ -2683,6 +2735,29 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         return salePrice(productId).takeIf { it > 0 }
     }
 
+    /**
+     * **سعر بداية السطر على حسب الوحدة** — معادلة واحدة للاتجاهين (كرتونة وراجع على القطعة).
+     *
+     * الترتيب: **قايمة سعر العميل × المعامل** ← **سعر الكرتونة المنشور** ← **سعر القطعة × المعامل**.
+     * المعامل ١ يعني قطعة، والسعر بيرجع لسعر القطعة زي ما هو (مش بيفضل سعر الكرتونة).
+     *
+     * السبب: السطر المالي في الـcore = `qty × price` **من غير معامل**، فالمعامل لازم يكون جوّه
+     * السعر. والشرط القديم في الشاشة كان بيحط سعر الكرتونة في اتجاه واحد بس، فصنف كرتونته
+     * بلا سعر كان بيتطبع بسعر القطعة (٣٣ بدل ١٦٥٠)، والرجوع للقطعة كان بيسيب سعر الكرتونة.
+     */
+    fun lineStartPrice(partyId: String?, productId: String, factor: Double): Double? {
+        val f = if (factor > 1.0) factor else 1.0
+        val listId = partyId?.let { partyPriceList(it) } ?: defaultPriceList()?.id
+        val fromList = listId?.let { listPrice(it, productId) } ?: 0.0
+        if (fromList > 0) return Money.round2(fromList * f)
+        if (f > 1.0) {
+            val big = bigUnit(productId)
+            if (big != null && big.price > 0.0) return Money.round2(big.price)
+        }
+        val base = suggestedPrice(partyId, productId) ?: return null
+        return Money.round2(base * f)
+    }
+
     /** **إضافة قايمة**: صف في الملف + الجدول. */
     fun savePriceList(name: String, isDefault: Boolean = false, id: String = java.util.UUID.randomUUID().toString()): String {
         val exists = sql.query("SELECT 1 FROM price_lists WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
@@ -3448,6 +3523,12 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val minQty: Double,
         val movements: List<ItemMovement>,
         val countRows: List<ItemMovement>,
+        /**
+         * **عدد الحركات اللي بتدخل في الرصيد فعلًا** — من غير سقف العرض (٤٠٠).
+         * `movements` بتعرض آخر ٤٠٠ سطر بس، فلو الرقم ده أكبر يبان «معروض ٤٠٠ من أصل N»
+         * بدل ما سطر يقول «مجموع السطور يساوي الحركة اللي فوق» وهو مش صحيح.
+         */
+        val unappliedCount: Int = 0,
         /** بيانات كارت الصنف اللي شاشة التعديل بتحتاجها. */
         val code: String? = null,
         val unit2Name: String? = null,
@@ -3466,6 +3547,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         ).firstOrNull() ?: return null
         val countMs = (head[7] as? Number)?.toLong()
         val deltaUsed = if (countMs != null) (head[8] as? Number)?.toDouble() ?: 0.0 else (head[4] as? Number)?.toDouble() ?: 0.0
+        // نفس فلتر الرصيد بالحرف، بس عدّ من غير سقف العرض.
+        val afterCount = if (countMs != null) " AND COALESCE(i.created_ms, 0) > $countMs" else ""
+        val unappliedCount = ((sql.query(
+            """SELECT COUNT(*) FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+               WHERE t.product_id = ? AND COALESCE(i.stock_applied, 0) = 0$afterCount""",
+            listOf(id),
+        ).firstOrNull()?.get(0) as? Number)?.toInt()) ?: 0
 
         val movements = sql.query(
             """SELECT i.type, i.number, i.created_at, t.qty, COALESCE(t.unit_factor, 1),
@@ -3517,6 +3605,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             minQty = (head[6] as? Number)?.toDouble() ?: 0.0,
             movements = movements,
             countRows = counts,
+            unappliedCount = unappliedCount,
             code = head[9] as? String,
             unit2Name = head[10] as? String,
             unit2Factor = (head[11] as? Number)?.toDouble() ?: 0.0,

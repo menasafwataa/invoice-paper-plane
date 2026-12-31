@@ -316,7 +316,14 @@ class NewInvoiceActivity : ChildActivity() {
                 r.factor = if (useBig) big.factor else 1.0
                 r.unit = if (useBig) big.name else unit
                 text = r.unit ?: "وحدة"
-                if (useBig && big.price > 0.0) r.price.setText(big.price.toString())
+                // **نفس المعادلة في الاتجاهين**: قايمة العميل × المعامل ← سعر الكرتونة ← سعر القطعة × المعامل.
+                r.productId?.let { pid ->
+                    db.lineStartPrice(partyId, pid, r.factor)?.let { p ->
+                        r.price.setText(
+                            if (p == Math.floor(p) && !p.isInfinite()) p.toLong().toString() else p.toString()
+                        )
+                    }
+                }
                 linesDirty = true
                 recalc()
             }

@@ -106,7 +106,14 @@ class ItemActivity : ChildActivity() {
 
         val counted = detail.movements.filter { !it.alreadyApplied }
         val applied = detail.movements.filter { it.alreadyApplied }
-        col.addView(title("حركات بتحسب في الرصيد (${counted.size})"))
+        col.addView(title("حركات بتحسب في الرصيد (${detail.unappliedCount})"))
+        if (detail.unappliedCount > counted.size) {
+            col.addView(
+                small(
+                    "معروض آخر ${counted.size} سطر من أصل ${detail.unappliedCount} — الباقي أقدم من كده."
+                )
+            )
+        }
         if (counted.isEmpty()) col.addView(small("مفيش حركات بعد آخر جرد"))
         var sum = 0.0
         for (m in counted) {
@@ -120,7 +127,7 @@ class ItemActivity : ChildActivity() {
             col.addView(
                 small(
                     "وفي ${applied.size} مستند حركتهم داخلة خلاص في الرقم المخزّن (قبل آخر جرد) — " +
-                        "مش معروضين هنا عشان مجموع السطور يساوي الحركة اللي فوق."
+                        "مش معروضين هنا لأن حركتهم متحسوبة في المخزّن خلاص."
                 )
             )
         }
