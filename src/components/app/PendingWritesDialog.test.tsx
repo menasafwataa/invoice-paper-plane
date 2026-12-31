@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enqueueInvoice, flushQueue } from "@/lib/offline-queue";
 import type { NewInvoice } from "@/lib/data";
@@ -54,7 +54,16 @@ function renderDialog() {
 describe("قايمة المستندات المعلّقة", () => {
   beforeEach(async () => {
     localStorage.clear();
-    enqueueInvoice("u-1", { ...inv(1971), number: "90001" }, [], 1000);
+    /**
+     * ٣١ ديسمبر ٢٠٢٦: البنود هي الوسيط التالت، والحفظ بيرفض فاتورة بإجمالي وبلا بنود
+     * (`assertInvoiceHasItems`، ٢٧ ديسمبر) — سطر واحد يطابق الإجمالي.
+     */
+    enqueueInvoice(
+      "u-1",
+      { ...inv(1971), number: "90001" },
+      [{ product_id: "p-1", name: "صنف", qty: 1, price: 1971, discount: 0, total: 1971, unit_factor: 1 }] as never,
+      1000,
+    );
     await flushQueue("u-1", async () => {
       throw new Error(RAW);
     }, () => true);
@@ -69,18 +78,32 @@ describe("قايمة المستندات المعلّقة", () => {
     expect(screen.getByText(/1,971/)).toBeTruthy();
   });
 
-  it("بتعرض نص السيرفر الخام زي ما هو", () => {
+  /**
+   * **نص السيرفر الخام ما يتعرضش في الصف** (٢٣ ديسمبر ٢٠٢٦، قرار الوالد): كان صندوق رمادي فيه
+   * `upstream_unreachable` و`error code: 1016` تحت كل بند — نص موجّه لمطوّر على شاشة مستخدم.
+   * العربي فوق بيقول الحالة، والنص الخام بيتنسخ بزرار «انسخ الخطأ». الاختبارين كانوا لسه بيطلبوا
+   * النص على الشاشة، فبقوا بيحرسان القرار الجديد: مش على الشاشة، ومكانه زرار النسخ.
+   */
+  it("نص السيرفر الخام مش على الشاشة، ومكانه زرار النسخ", () => {
     renderDialog();
-    expect(screen.getByText(RAW)).toBeTruthy();
+    expect(screen.queryByText(RAW)).toBeNull();
+    expect(screen.getByRole("button", { name: /انسخ الخطأ/ })).toBeTruthy();
   });
 
-  it("نص السيرفر بيفضل ظاهر حتى لو الترجمة العربية اتشالت من السجل", () => {
+  it("النص الخام بيتنسخ زي ما هو حتى لو الترجمة العربية اتشالت من السجل", async () => {
     // الحالة اللي كسرت الشاشة: lastError فاضي وlastErrorRaw موجود
     patchQueue((q) => {
       delete q["lastError"];
     });
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (v: string) => void copied.push(v) },
+    });
     renderDialog();
-    expect(screen.getByText(RAW)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /انسخ الخطأ/ }));
+    await waitFor(() => expect(copied).toHaveLength(1));
+    expect(copied[0]).toContain(RAW);
   });
 
   it("فيها «جرّب الكل» و«انسخ الأسباب»", () => {
