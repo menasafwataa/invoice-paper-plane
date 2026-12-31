@@ -151,9 +151,17 @@ class NewInvoiceActivity : ChildActivity() {
             partFields[m] = numberField(root, m) { paidTouched = true }
         }
 
-        // **كاش رجع** (للمرتجع بس)
+        // **كاش رجع** (للمرتجع بس). تغييره بيحرّك الفلوس فعلًا: رصيد الطرف بيتظبط بالفرق،
+        // والكاش بيتخصم من المحصّل، والمستند بيبان في الكشف سطرين (المستند + ردّ كاش).
         refund = numberField(root, "كاش رجع للعميل")
         refundRow = (refund.parent as LinearLayout)
+        val refundNote = TextView(this).apply {
+            text = "لو غيّرت الكاش هنا، رصيد العميل بيتحرك بالفرق والكاش بيتخصم من المحصّل — مش مجرد رقم على الورقة."
+            textSize = 12f
+            setTextColor(Tokens.textMuted)
+            setPadding(8, 0, 8, 8)
+        }
+        refundRow?.addView(refundNote)
 
         // **الفاتورة الأصلية للمرتجع**
         val refRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
