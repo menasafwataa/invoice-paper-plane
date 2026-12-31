@@ -118,7 +118,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         sql.exec(
             """CREATE TABLE IF NOT EXISTS invoice_items (
                 id TEXT PRIMARY KEY, invoice_id TEXT, product_id TEXT, product_name TEXT,
-                unit TEXT, qty REAL, price REAL, total REAL, unit_cost REAL, unit_factor REAL
+                unit TEXT, qty REAL, price REAL, total REAL, unit_cost REAL, unit_factor REAL,
+                -- **تاريخ انتهاء البند** زي ما هو في الملف (اختياري). البند اللي مالوش تاريخ
+                -- ما بيدخلش تنبيهات الانتهاء، وما بنخترعش تاريخ.
+                expiry_date TEXT
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_line_inv ON invoice_items(invoice_id)")
@@ -342,11 +345,12 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     private fun projectItem(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO invoice_items(id, invoice_id, product_id, product_name, unit, qty, price, total, unit_cost, unit_factor) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoice_items(id, invoice_id, product_id, product_name, unit, qty, price, total, unit_cost, unit_factor, expiry_date) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "invoice_id"), str(row, "product_id"), str(row, "product_name"),
                 str(row, "unit"), num(row, "qty"), num(row, "price"), num(row, "total"), num(row, "unit_cost"),
                 if (row.has("unit_factor") && !row.isNull("unit_factor")) num(row, "unit_factor") else 1.0,
+                str(row, "expiry_date"),
             ),
         )
     }
@@ -2371,6 +2375,62 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
         return Money.round2(total)
     }
+
+    // ---------------------------------------------------------------- صلاحية الصنف
+
+    data class ExpiringLine(
+        val productName: String,
+        val unit: String,
+        val qty: Double,
+        val expiry: String,
+        /** سالب = عدّى، صفر = بينتهي النهاردة. */
+        val daysLeft: Int,
+        val supplier: String?,
+        val invoiceId: String,
+    )
+
+    /** فرق الأيام بالتقويم (مش بالساعات) — نفس `daysBetween` في البرنامج الحالي. */
+    fun daysBetween(from: String, to: String): Int = try {
+        java.time.temporal.ChronoUnit.DAYS.between(
+            java.time.LocalDate.parse(from),
+            java.time.LocalDate.parse(to),
+        ).toInt()
+    } catch (e: Throwable) {
+        0
+    }
+
+    fun expiryLabel(daysLeft: Int): String = when {
+        daysLeft < 0 -> "انتهى من ${-daysLeft} يوم"
+        daysLeft == 0 -> "بينتهي النهاردة"
+        daysLeft == 1 -> "بينتهي بكرة"
+        else -> "فاضل $daysLeft يوم"
+    }
+
+    /**
+     * **قرب ينتهي**: بنود الشرا اللي لها تاريخ انتهاء، الأقرب الأول.
+     * البند اللي مالوش تاريخ **ما بيدخلش** — ما بنخترعش تاريخ.
+     */
+    fun expiringLines(days: Int = 30, today: String = cairoDay(java.time.Instant.now().toString())): List<ExpiringLine> =
+        sql.query(
+            """SELECT COALESCE(t.product_name,''), COALESCE(t.unit,''), COALESCE(t.qty,0),
+                      COALESCE(t.expiry_date,''), COALESCE(i.party_name,''), COALESCE(i.id,'')
+               FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+               WHERE i.type = 'purchase' AND COALESCE(i.kept,1) = 1
+                 AND t.expiry_date IS NOT NULL AND t.expiry_date <> ''""",
+            emptyList<String>(),
+        ).map {
+            val expiry = it[3] as? String ?: ""
+            ExpiringLine(
+                productName = it[0] as? String ?: "",
+                unit = it[1] as? String ?: "",
+                qty = (it[2] as? Number)?.toDouble() ?: 0.0,
+                expiry = expiry,
+                daysLeft = daysBetween(today, expiry),
+                supplier = (it[4] as? String)?.ifBlank { null },
+                invoiceId = it[5] as? String ?: "",
+            )
+        }.filter { it.daysLeft <= days }
+            .sortedWith(compareBy({ it.daysLeft }, { it.productName }))
 
     /** سطر ربح صنف: **بنفس طريقة الويب** — نصيب السطر من خصم الفاتورة جوّه الربح. */
     data class ItemProfitRow(
