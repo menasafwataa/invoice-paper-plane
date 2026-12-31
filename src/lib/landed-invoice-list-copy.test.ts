@@ -11,6 +11,26 @@ import { flushPendingLocalInvoices, rememberLocalInvoice } from "./invoice-cache
 import type { Invoice } from "./types";
 
 /**
+ * **القراءة بنفس طريقة الشاشة** (٣١ ديسمبر ٢٠٢٦): الفلوش بيكتب الاسم **المقيّد**
+ * `invoices:<scope>` (`invoice-cache.ts:971`)، والشاشة بتقرا اتحاد خمسة أسماء
+ * (`data.ts` → `invoicesForScreen`). التست كان بيقرا `invoices` المجرّد، فالصف اللي وصل كان
+ * موجود على الجهاز والتست بيبص في اسم تاني.
+ */
+const readScreenList = async (): Promise<Invoice[]> => {
+  const { unionByFreshness } = await import("./data");
+  const { readSavedEntryNamed } = await import("./offline-cache");
+  const { scopeKey } = await import("./rep-scope");
+  const names = ["invoices_saved", `invoices:${scopeKey()}`, "invoices", `invoices_full:${scopeKey()}`, "invoices_full"];
+  const lists: Array<{ rows?: Invoice[]; savedAt: number }> = [];
+  for (const name of names) {
+    const stamped = await readSavedEntryNamed<Invoice[]>(USER, name).catch(() => undefined);
+    const rows = Array.isArray(stamped?.data) ? stamped!.data : undefined;
+    lists.push(rows ? { rows, savedAt: stamped?.savedAt ?? 0 } : { savedAt: stamped?.savedAt ?? 0 });
+  }
+  return unionByFreshness(lists);
+};
+
+/**
  * فاتورة وصلت السيرفر من الطابور: القايمة المحفوظة على الجهاز عليها الصف **قبل** ما سطر الطابور
  * يتمسح، وإلا أول إعادة فتح أوفلاين تقول إنها ضاعت (٢٠ ديسمبر ٢٠٢٦).
  *
@@ -59,7 +79,7 @@ describe("الفاتورة اللي وصلت: القايمة المحفوظة ع
     // مسار الحفظ، فالاختبار بينتظر الدورة اللي بتكتبها — الحارس زي ما هو، التوقيت بقى لاحق.
     await flushPendingLocalInvoices();
 
-    const copy = await readOfflineEntry<Invoice[]>("invoices", USER);
+    const copy = await readScreenList();
     expect(copy?.map((r) => r.id)).toEqual(["3", "2", "1"]);
   });
 
@@ -73,7 +93,7 @@ describe("الفاتورة اللي وصلت: القايمة المحفوظة ع
     // مسار الحفظ، فالاختبار بينتظر الدورة اللي بتكتبها — الحارس زي ما هو، التوقيت بقى لاحق.
     await flushPendingLocalInvoices();
 
-    const copy = await readOfflineEntry<Invoice[]>("invoices", USER);
+    const copy = await readScreenList();
     expect(copy?.map((r) => r.id)).toEqual(["9", "1"]);
     // ومفيش كشف طرف اتفتح بالصف ده: الكشف ما بيتصنعش من صف واحد.
     expect(await readOfflineEntry<Invoice[]>("party_invoices:null", USER)).toBeUndefined();
@@ -88,7 +108,7 @@ describe("الفاتورة اللي وصلت: القايمة المحفوظة ع
     // مسار الحفظ، فالاختبار بينتظر الدورة اللي بتكتبها — الحارس زي ما هو، التوقيت بقى لاحق.
     await flushPendingLocalInvoices();
 
-    const copy = await readOfflineEntry<Invoice[]>("invoices", USER);
+    const copy = await readScreenList();
     expect(copy).toHaveLength(1);
     expect(copy?.[0]?.total).toBe(1250);
   });

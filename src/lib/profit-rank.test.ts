@@ -89,7 +89,13 @@ describe("profit ranking", () => {
     expect(rank.invoices).toHaveLength(1);
     expect(rank.invoices[0]!.id).toBe("sale");
     expect(rank.invoices[0]!.profit).toBe(160);
-    expect(rank.invoices[0]!.label).toBe("#12 — عميل");
+    /**
+     * **الرقم المعروض هو الرقم المخزّن، كامل** (٣١ ديسمبر ٢٠٢٦، قرار مينا): فواتيره مترقّمة زي
+     * `L-CS-16730` والورق المطبوع شايل الرقم كامل — شاشة بتقصّره بتخلّيه يدوّر على رقم مش موجود على
+     * الورقة. فالتسمية بتلزق `number` زي ما هو (`profit-rank.ts:200`)، واللي بيتقصّ هو الرقم اللي
+     * المستخدم يشوفه، مش اللي في القاعدة.
+     */
+    expect(rank.invoices[0]!.label).toBe("#S-12 — عميل");
   });
 
   it("leaves a line with no cost out of the ranking instead of calling the whole sale profit", () => {
