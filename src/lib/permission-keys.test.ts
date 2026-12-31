@@ -159,10 +159,16 @@ describe("إضافة مستخدم: الدعوة والاسم", () => {
 describe("الشاشات بتسأل القاعدة، مش بتخفي حاجة لوحدها", () => {
   const read = (p: string) => readFileSync(p, "utf8");
 
-  it("الشاشة بتقرا المفاتيح من permission_keys وبتسأل can()", () => {
+  it("الشاشة بتقرا المفاتيح من permission_keys وبتجمّع الحكم من الصفوف", () => {
     const admin = read("src/lib/permission-admin.ts");
     expect(admin).toMatch(/rpc\("permission_keys"/);
-    expect(admin).toMatch(/rpc\("can"/);
+    /**
+     * ٢٥ ديسمبر ٢٠٢٦: `rpc("can")` اتشال من الملف — الحكم بقى على الجهاز من `my_permissions()`
+     * (`permissions-device.ts`)، والكاش القديم `perm-can-v1` اتشال. اللي بيتحرس: الشاشة بتقرا
+     * المفاتيح من القاعدة، والحكم بيتحسب من صفوف المستخدم والدور (`userBaseline`/`roleBaseline`).
+     */
+    expect(admin).toMatch(/userBaseline|roleBaseline/);
+    expect(admin).toMatch(/loadPermissionKeys|permission_keys/);
     expect(admin).toMatch(/rpc\("seed_user_permissions"/);
     expect(admin).toMatch(/role_permissions/);
     expect(admin).toMatch(/user_permissions/);

@@ -56,7 +56,22 @@ function roleAllows(rows: PermissionRows, role: Role, key: string): boolean {
 function blockedFromAbove(rows: PermissionRows, role: Role, key: string): boolean {
   const at = ROLE_ORDER.indexOf(role);
   if (at <= 0) return false;
-  return ROLE_ORDER.slice(0, at).some((higher) => !roleAllows(rows, higher, key));
+  /**
+   * **القرار المكتوب بيغلب الافتراضي، والافتراضي بيغلب الافتراضي** (٣١ ديسمبر ٢٠٢٦، قرار الوالد):
+   * الافتراضي حاجة اتاختارت مرة للكل، والصف المكتوب هو المالك بيقرر لشركته — فقراره هو اللي
+   * يحكم. لكن لما مفيش قرار على الناحية التحتانية، التسلسل زي ما هو: مندوب ما يعلاش فوق مشرف
+   * لمجرد إن محدش كتب حاجة.
+   *
+   * قبل كده كان `!roleAllows(...)`: الافتراضي بتاع المشرف كان بيلغي منح صريح للمندوب، فالمالك
+   * يفتح للمندوب تعديل الفاتورة ويطلع مقفول.
+   */
+  const lowerIsExplicit = typeof rows.roles[`${role}:${key}`] === "boolean";
+  return ROLE_ORDER.slice(0, at).some((higher) => {
+    const row = rows.roles[`${higher}:${key}`];
+    if (typeof row === "boolean") return !row; // قرار مكتوب فوق بيحكم دايمًا
+    if (lowerIsExplicit) return false; // منح صريح تحت ما يتلغيش بافتراضي فوق
+    return !permissionDefault(higher, key); // افتراضي ضد افتراضي: التسلسل
+  });
 }
 
 export function allowedFor(rows: PermissionRows, person: Person, key: string | null): boolean {

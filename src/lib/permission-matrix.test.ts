@@ -36,6 +36,19 @@ describe("الحالات التلاتة", () => {
     expect(screenState(r, rep, null, ["invoice_edit_delete", "invoice_edit_delete"])).toBe("view");
   });
 
+  /**
+   * **تعديل/حذف الفواتير مقفول افتراضيًا** (٣١ ديسمبر ٢٠٢٦، قرار الوالد): القرار المكتوب بيغلب
+   * الافتراضي، والتسلسل بينزّل قفل المشرف للمندوب — فالافتراضي مقفول، والحذف ما بيتفتحش لحد من
+   * غير منح صريح. (البين المطلوب على الحذف نفسه لسه ما اتبناش، وده الحارس لحد ما يتبني.)
+   */
+  it("تعديل/حذف الفواتير مقفول افتراضيًا للمندوب والمشرف", () => {
+    expect(screenState(rows(), rep, null, ["invoice_edit_delete"])).toBe("view");
+    const supervisor: Person = { userId: "u3", name: "مشرف", role: "supervisor" };
+    expect(screenState(rows(), supervisor, null, ["invoice_edit_delete"])).toBe("view");
+    // والمنح الصريح بيفتح.
+    expect(screenState(rows({ "rep:invoice_edit_delete": true }), rep, null, ["invoice_edit_delete"])).toBe("open");
+  });
+
   it("أمر واحد مفتوح = يفتح", () => {
     const r = rows({ "rep:invoice_edit_delete": true });
     expect(screenState(r, rep, null, ["invoice_edit_delete"])).toBe("open");
