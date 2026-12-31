@@ -124,56 +124,40 @@ class MainActivity : Activity() {
 
         // **مفيش شريط بيتسحب**: اللي محتاجه في الشاشة الأولى لازم يبان من غير سحب. الزراير
         // بتتوزّع على سطور (٣ في السطر) وكلها ظاهرة، والبحث في سطر لوحده تحتها.
+        // **بلاطات ملوّنة بشيب أيقونة** (theme.json): كل وظيفة ليها لونها، والظل حاد بلون أغمق.
         val barViews = ArrayList<View>()
-        // **الاستيراد أول زرار في الشريط**: كان رقم ٨ في شريط بيتسحب أفقيًا، فمينا ما شافهوش
-        // والقاعدة فضلت فاضية على التليفون وهو مش لاقي يرجّع بياناته.
-        val importBtn = Button(this).apply { text = "استورد نسخة" }
-        importBtn.setOnClickListener { pickBackup() }
-        barViews.add(importBtn)
-
-        // **إلغاء الاستيراد**: بيظهر بس وهو شغّال، عشان ما يقفش قدام شاشة مفيش منها خروج.
-        cancelImport = Button(this).apply {
-            text = "إلغاء الاستيراد"
+        // الاستيراد أول بلاطة: كان رقم ٨ في شريط بيتسحب، فمينا ما شافهوش والقاعدة فضلت فاضية.
+        barViews.add(actionTile("استورد نسخة", "⇩", Tokens.accent, Tokens.accentDark) { pickBackup() })
+        cancelImport = Tokens.action(this, "إلغاء", primary = true).apply {
             visibility = View.GONE
             setOnClickListener { cancelFlag.set(true); text = "بيلغي…" }
         }
-        barViews.add(cancelImport!!)
-
-        val exportBtn = Button(this).apply { text = "نسخة احتياطية" }
-        exportBtn.setOnClickListener { createBackup() }
-        barViews.add(exportBtn)
-
-        val newBtn = Button(this).apply { text = "فاتورة جديدة" }
-        newBtn.setOnClickListener { startActivity(Intent(this, NewInvoiceActivity::class.java)) }
-        barViews.add(newBtn)
-
-        val voucherBtn = Button(this).apply { text = "السندات" }
-        voucherBtn.setOnClickListener { startActivity(Intent(this, VouchersActivity::class.java)) }
-        barViews.add(voucherBtn)
-
-        val settingsBtn = Button(this).apply { text = "الإعدادات" }
-        settingsBtn.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        barViews.add(settingsBtn)
-
-        // **الأدوار بقت بالصلاحيات مش بالاسم**: الشاشة بتظهر لو الدور عنده مفتاحها.
+        barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.info, Tokens.skyDark) { createBackup() })
+        barViews.add(actionTile("فاتورة جديدة", "＋", Tokens.accent, Tokens.accentDark) {
+            startActivity(Intent(this, NewInvoiceActivity::class.java))
+        })
+        barViews.add(actionTile("السندات", "▤", Tokens.positive, Tokens.greenDark) {
+            startActivity(Intent(this, VouchersActivity::class.java))
+        })
+        barViews.add(actionTile("المخزون", "▦", Tokens.warning, Tokens.mangoDark) {
+            startActivity(Intent(this, InventoryActivity::class.java))
+        })
         if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "customers")) {
-            val reportsBtn = Button(this).apply { text = "التقارير" }
-            reportsBtn.setOnClickListener { startActivity(Intent(this, ReportsActivity::class.java)) }
-            barViews.add(reportsBtn)
-
-            val partiesBtn = Button(this).apply { text = "الحسابات" }
-            partiesBtn.setOnClickListener { startActivity(Intent(this, PartiesActivity::class.java)) }
-            barViews.add(partiesBtn)
+            barViews.add(actionTile("الحسابات", "◍", Tokens.purchase, Tokens.violetDark) {
+                startActivity(Intent(this, PartiesActivity::class.java))
+            })
+            barViews.add(actionTile("التقارير", "◔", Tokens.info, Tokens.skyDark) {
+                startActivity(Intent(this, ReportsActivity::class.java))
+            })
         }
-
-        val stockBtn = Button(this).apply { text = "المخزون" }
-        stockBtn.setOnClickListener { startActivity(Intent(this, InventoryActivity::class.java)) }
-        barViews.add(stockBtn)
+        barViews.add(actionTile("الإعدادات", "⋯", Tokens.textSecondary, Tokens.textPrimary) {
+            startActivity(Intent(this, SettingsActivity::class.java))
+        })
 
         val barBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(8, 0, 8, 4)
+            setPadding(dp(8), 0, dp(8), 4)
         }
         var i = 0
         while (i < barViews.size) {
@@ -182,7 +166,9 @@ class MainActivity : Activity() {
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
             for (j in i until minOf(i + 3, barViews.size)) {
-                row.addView(barViews[j], LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+                row.addView(barViews[j], lp)
             }
             barBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             i += 3
@@ -201,17 +187,68 @@ class MainActivity : Activity() {
         )
         root.addView(list)
 
+        // **سطر الفاتورة كارت من الثيم**: بلاطة ورقية بحافة وظل، الاسم والرقم يمين،
+        // والمبلغ بخط عريض شمال، وتحته التاريخ والنوع. مفيش صور ولا بلور.
         adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_2, android.R.id.text1, items) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = super.getView(position, convertView, parent)
-                val two = v as android.widget.TwoLineListItem
                 val raw = items[position]
                 val parts = raw.split("\u0001")
-                two.text1.text = parts.getOrNull(0).orEmpty()
-                two.text1.textSize = 16f
-                two.text2.text = parts.getOrNull(1).orEmpty()
-                two.text2.textSize = 13f
-                return v
+                val head = parts.getOrNull(0).orEmpty().split(" · ")
+                val tail = parts.getOrNull(1).orEmpty().split(" · ")
+                val number = head.getOrNull(0).orEmpty()
+                val party = head.getOrNull(1).orEmpty()
+                val amount = tail.getOrNull(0).orEmpty()
+                val meta = tail.drop(1).joinToString(" · ")
+
+                val card = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    background = Tokens.plate(this@MainActivity, Tokens.surface, Tokens.border)
+                    setPadding(dp(12), dp(8), dp(12), dp(14))
+                }
+                val right = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+                right.addView(
+                    TextView(this@MainActivity).apply {
+                        text = party.ifBlank { number }
+                        textSize = 15f
+                        setTextColor(Tokens.textPrimary)
+                        setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    },
+                )
+
+                card.addView(right, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+
+                val left = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.END
+                }
+                left.addView(
+                    TextView(this@MainActivity).apply {
+                        text = amount.toDoubleOrNull()?.let { String.format(java.util.Locale.US, "%,.2f", it) } ?: amount
+                        textSize = 18f
+                        setTextColor(Tokens.textPrimary)
+                        setTypeface(Fonts.weight(this@MainActivity, Fonts.BLACK))
+                        gravity = Gravity.END
+                    },
+                )
+                left.addView(
+                    TextView(this@MainActivity).apply {
+                        text = (if (number.isBlank() || party.isBlank()) meta else "$number · $meta")
+                        textSize = 11f
+                        setTextColor(Tokens.textMuted)
+                        gravity = Gravity.END
+                    },
+                )
+                card.addView(left, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+                val wrap = LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
+                    addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                }
+                return wrap
             }
         }
         list.adapter = adapter
@@ -454,6 +491,50 @@ class MainActivity : Activity() {
                 runOnUiThread { stats.text = "التصدير فشل: ${e.javaClass.simpleName}: ${e.message}" }
             }
         }.start()
+    }
+
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /**
+     * **بلاطة عمل من الثيم**: لون وظيفي + شيب أيقونة + اسم الوظيفة، بظل حاد بلون أغمق
+     * وخط أبيض رفيع فوق. مفيش صور ولا بلور.
+     */
+    private fun actionTile(label: String, symbol: String, base: Int, dark: Int, onClick: () -> Unit): View {
+        val d = resources.displayMetrics.density
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = Tokens.tile(this@MainActivity, base, dark)
+            setPadding(dp(6), dp(10), dp(6), dp(12))
+            isClickable = true
+            isFocusable = true
+            minimumHeight = (84 * d).toInt()
+            setOnClickListener { onClick() }
+        }
+        val chip = TextView(this).apply {
+            text = symbol
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(base)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 11 * d
+                setColor(Tokens.surface)
+            }
+        }
+        val s = (30 * d).toInt()
+        tile.addView(chip, LinearLayout.LayoutParams(s, s))
+        tile.addView(
+            TextView(this).apply {
+                text = label
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(Tokens.surface)
+                setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
+                setPadding(0, dp(6), 0, 0)
+            },
+        )
+        return tile
     }
 
     private fun pickBackup() {

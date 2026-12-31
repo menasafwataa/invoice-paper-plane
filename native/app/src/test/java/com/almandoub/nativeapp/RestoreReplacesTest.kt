@@ -105,7 +105,7 @@ class RestoreReplacesTest {
         )
         val number = s.invoiceNumber(id)
         println("== أول فاتورة على قاعدة فاضية: $number")
-        assertEquals("CS-00001", number)
+        assertEquals("L-CS-00001", number)
     }
 
     /** حذف فاتورة عليها مرتجع مرفوض — مفيش رقم سالب. */

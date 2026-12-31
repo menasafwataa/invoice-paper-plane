@@ -46,6 +46,12 @@ object Tokens {
     val cream2 = Color.parseColor("#FFE6BE")
     val creamLabel = Color.parseColor("#8A6A2E")
     val creamNumber = Color.parseColor("#0B2B2A")
+    // درجات الظل الحاد لكل لون وظيفي (من theme.json)
+    val violetDark = Color.parseColor("#3F23A2")
+    val skyDark = Color.parseColor("#1559B4")
+    val greenDark = Color.parseColor("#086831")
+    val mangoDark = Color.parseColor("#B06A00")
+    val coralDark = Color.parseColor("#B93322")
 
     // ——— المقاسات ———
     /** سلم الخط من الثيم: الأرقام أعلى صوت، ورقم واحد بطل لكل شاشة. */

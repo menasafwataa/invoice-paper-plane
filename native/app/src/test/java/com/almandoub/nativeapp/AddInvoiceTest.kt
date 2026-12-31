@@ -61,8 +61,8 @@ class AddInvoiceTest {
         val d = s.invoiceDetail(id)!!
 
         // الرقم: أكبر رقم آجل + ١، بخمس خانات
-        assertTrue(d.number, Regex("^CR-\\d{5,}$").matches(d.number))
-        assertEquals("CR-16730", d.number)
+        assertTrue(d.number, Regex("^L-CR-\\d{5,}$").matches(d.number))
+        assertEquals("L-CR-16730", d.number)
 
         // الرصيد والحساب
         // الحساب بيزيد بالأثر (الإجمالي − المدفوع) = ٣٠٠، مش بالإجمالي.
@@ -86,7 +86,7 @@ class AddInvoiceTest {
         AndroidDb.reset(ctx)
         val fresh = AndroidDb.get(ctx)
         FileInputStream(out).use { fresh.importBackup(it) }
-        val back = fresh.pageInvoices(0, 5, "CR-16730").firstOrNull()
+        val back = fresh.pageInvoices(0, 5, "L-CR-16730").firstOrNull()
         assertNotNull("الفاتورة مش في الملف المصدَّر", back)
         assertEquals(400.0, back!!.total, 0.001)
         assertEquals(2, fresh.invoiceDetail(back.id)!!.lines.size)
@@ -103,7 +103,7 @@ class AddInvoiceTest {
         assertEquals(568.0, edited.total, 0.001)
         assertTrue(fresh.updateInvoice(back.id, edited))
         val d2 = fresh.invoiceDetail(back.id)!!
-        assertEquals("CR-16730", d2.number)
+        assertEquals("L-CR-16730", d2.number)
         assertEquals(568.0, d2.total, 0.001)
         assertEquals(2, d2.lines.size)
         assertEquals(before + 468.0, fresh.partyStatement(customer.id)!!.closing, 0.005)
@@ -115,7 +115,7 @@ class AddInvoiceTest {
         AndroidDb.reset(ctx)
         val again = AndroidDb.get(ctx)
         FileInputStream(out2).use { again.importBackup(it) }
-        val rows = again.pageInvoices(0, 100, "CR-16730")
+        val rows = again.pageInvoices(0, 100, "L-CR-16730")
         assertEquals(1, rows.size)
         assertEquals(568.0, rows[0].total, 0.001)
         assertEquals(2, again.invoiceDetail(rows[0].id)!!.lines.size)
@@ -188,7 +188,7 @@ class AddInvoiceTest {
         assertEquals(saleId, d.refInvoiceId)
         // الرصيد نزل ٢٥ بس (٩٥ رجعت بضاعة و٧٠ كاش رجع)
         assertEquals(before + 75.0, s.partyStatement(customer.id)!!.closing, 0.005)
-        assertEquals("CR-16730", s.invoiceDetail(saleId)!!.number)
+        assertEquals("L-CR-16730", s.invoiceDetail(saleId)!!.number)
     }
 
     /** **أكتر من طريقة دفع في فاتورة واحدة**: المدفوع = مجموع الدفعات. */

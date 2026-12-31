@@ -1264,8 +1264,16 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             listOf(type),
         ).firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
         val next = max + 1
-        // **البادئة زي ملفه**: أرقامه المستوردة `L-CS-16730` / `L-CR-16715`، فالجديد يكمّل بنفس الشكل.
-        return numberPrefix(type) + "-" + next.toString().padStart(5, '0')
+        // **البادئة من آخر مستند من نفس النوع** (أعلى رقم): أرقامه عدّت من `ق-` ← `CS-` ← `L-CS-`،
+        // وآخر مستنداته كلها `L-…`، فالجديد يكمّل بنفس الشكل بدل ما يفتح سلسلة تانية.
+        val lastNumber = sql.query(
+            "SELECT number FROM invoices WHERE type = ? AND number IS NOT NULL AND number <> '' " +
+                "ORDER BY number_tail DESC LIMIT 1",
+            listOf(type),
+        ).firstOrNull()?.get(0) as? String
+        val fromLast = lastNumber?.replace(Regex("\\d+\\s*$"), "")?.trimEnd('-', ' ')
+        val prefix = if (!fromLast.isNullOrBlank()) fromLast else numberPrefix(type)
+        return prefix + "-" + next.toString().padStart(5, '0')
     }
 
     private fun isReturnType(type: String) = type == "sale_return" || type == "purchase_return"
