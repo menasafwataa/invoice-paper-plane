@@ -55,4 +55,14 @@ class ReportsTest {
         val sum = Math.round(rows.sumOf { it.liveBalance } * 100.0) / 100.0
         assertEquals(94391.03, sum, 0.5)
     }
+
+    /** **يوم مجرّد بيتعرض بصيغة مينا** — كان بيرجع فاضي فكل تواريخ التقارير بتطلع مقطوعة. */
+    @Test
+    fun bare_iso_day_shows_as_mr_date() {
+        assertEquals("\u206626-12-2026\u2069", dateText("2026-12-26"))
+        assertEquals("\u206601-12-2026\u2069", dateText("2026-12-01"))
+        assertEquals("2026-12-26", cairoDay("2026-12-26"))
+        // والتاريخ الكامل (ISO مع وقت) لسه بيتحوّل ليوم القاهرة: ٢٢:٣٠ UTC = ٠٠:٣٠ يوم ٢٧
+        assertEquals("2026-12-27", cairoDay("2026-12-26T22:30:00Z"))
+    }
 }

@@ -2428,6 +2428,9 @@ fun dateText(value: String?): String {
 fun cairoDay(value: String?): String {
     if (value.isNullOrBlank()) return ""
     val s = value.trim()
+    // **يوم ISO مجرّد** (زي «2026-12-26») هو يوم القاهرة بنفسه — من غير كده بيرجع فاضي
+    // وكل تاريخ في التقارير بيطلع مقطوع.
+    if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(s)) return s
     return try {
         val instant: Instant = if (Regex("^\\d{9,14}(\\.\\d+)?$").matches(s)) {
             Instant.ofEpochMilli(if (s.contains('.')) s.toDouble().toLong() else s.toLong())

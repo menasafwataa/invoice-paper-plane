@@ -21,6 +21,11 @@ class ReportsActivity : Activity() {
     private lateinit var scroll: ScrollView
     private val started = SystemClock.uptimeMillis()
     private var anchor: String? = null
+    private var fromDay: String? = null
+    private var toDay: String? = null
+    private lateinit var fromBtn: Button
+    private lateinit var toBtn: Button
+    private lateinit var rangeLine: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,8 +46,19 @@ class ReportsActivity : Activity() {
         today.setOnClickListener { show("today") }
         month.setOnClickListener { show("month") }
         all.setOnClickListener { show("all") }
-        bar.addView(today); bar.addView(month); bar.addView(all)
+        // **فترة من/إلى بإيد مينا**: أي يوم لأي يوم، والأيام بصيغته (يوم-شهر-سنة).
+        fromBtn = Button(this).apply { text = "من" }
+        toBtn = Button(this).apply { text = "إلى" }
+        fromBtn.setOnClickListener { pick(fromDay ?: defaultFrom(), "من") { d -> fromDay = d; show("range") } }
+        toBtn.setOnClickListener { pick(toDay ?: defaultTo(), "إلى") { d -> toDay = d; show("range") } }
+        bar.addView(today); bar.addView(month); bar.addView(all); bar.addView(fromBtn); bar.addView(toBtn)
         root.addView(bar)
+        // الفترة المختارة بتتكتب تحت الزراير كاملة، لأن الزرار نفسه بيقصّ النص.
+        rangeLine = TextView(this).apply {
+            textSize = 15f; setTextColor(Color.parseColor("#333333")); setPadding(24, 6, 24, 6)
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        root.addView(rangeLine)
 
         col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -68,12 +84,21 @@ class ReportsActivity : Activity() {
         val zone = ZoneId.of("Africa/Cairo")
         val today = LocalDate.now(zone).toString()
         val base = anchor ?: today
+        if (period == "range" && fromDay == null && toDay == null) { fromDay = defaultFrom(); toDay = defaultTo() }
         val (from, to, label) = when (period) {
             // **العرض بصيغة ورق مينا** (يوم-شهر-سنة)، والفترة نفسها بتتحسب بـISO.
             "today" -> Triple(base, base, "يوم " + dateText(base))
             "month" -> Triple(base.substring(0, 7) + "-01", base, "شهر " + monthText(base))
+            "range" -> {
+                val a = fromDay ?: defaultFrom()
+                val b = toDay ?: defaultTo()
+                // لو الاتنين معكوسين بنقلبهم بدل ما نطلع صفر
+                val (f, t2) = if (a <= b) a to b else b to a
+                Triple(f, t2, "من " + dateText(f) + " إلى " + dateText(t2))
+            }
             else -> Triple("2000-01-01", base, "كل الفترة حتى " + dateText(base))
         }
+        rangeLine.text = "الفترة: من " + dateText(from) + " إلى " + dateText(to)
         val t = db.totals(from, to)
         col.addView(title(label))
         col.addView(row("المبيعات", money(t.sales)))
@@ -120,6 +145,19 @@ class ReportsActivity : Activity() {
             col.addView(line("${dateText(d.day)} · بيع ${money(d.sales)} · مرتجع ${money(d.returns)} · صافي ${money(d.net)} · ${d.invoices} مستند"))
         }
         col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
+    }
+
+    private fun defaultFrom(): String = (anchor ?: LocalDate.now(ZoneId.of("Africa/Cairo")).toString()).substring(0, 7) + "-01"
+
+    private fun defaultTo(): String = anchor ?: LocalDate.now(ZoneId.of("Africa/Cairo")).toString()
+
+    /** منتقي يوم بلغة مينا: التاريخ بيتخزن ISO وبس بيتعرض بصيغته. */
+    private fun pick(initial: String, title: String, onPick: (String) -> Unit) {
+        val iso = try { LocalDate.parse(initial) } catch (e: Throwable) { LocalDate.now(ZoneId.of("Africa/Cairo")) }
+        val dlg = android.app.DatePickerDialog(this, { _, y, m, d -> onPick(LocalDate.of(y, m + 1, d).toString()) },
+            iso.year, iso.monthValue - 1, iso.dayOfMonth)
+        dlg.setTitle(title)
+        dlg.show()
     }
 
     /** شهر بصيغة مينا: ١٢-٢٠٢٦. */
