@@ -57,6 +57,9 @@ class SettingsActivity : ChildActivity() {
         val diag = Button(this).apply { text = "التشخيص (الذاكرة والسرعة)" }
         diag.setOnClickListener { startActivity(android.content.Intent(this, DiagnosticsActivity::class.java)) }
         roleCard.addView(diag)
+        val labels = Button(this).apply { text = "طباعة ليبل" }
+        labels.setOnClickListener { startActivity(android.content.Intent(this, LabelActivity::class.java)) }
+        roleCard.addView(labels)
         val prices = Button(this).apply { text = "قوايم الأسعار" }
         prices.setOnClickListener { startActivity(android.content.Intent(this, PriceListsActivity::class.java)) }
         roleCard.addView(prices)
