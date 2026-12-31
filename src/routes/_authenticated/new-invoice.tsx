@@ -6323,7 +6323,12 @@ function NewInvoice() {
                  * والبانر فوقه بيقول «الحفظ مقفول» — تناقض بيلخبط المستخدم. القاعدة: اللي مقفول
                  * في الكود يبان مقفول على الشاشة.
                  */}
-                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || editIncomplete || partsMismatch}>
+                {/*
+                  **الزرار شغال والدوسة بتقول السبب** (قرار ٢٠ ديسمبر ٢٠٢٦): `editIncomplete` هنا
+                  كان بيرجّع الزرار الميت الساكت اللي مينا داس عليه عشرات المرات — والحارس اللي جوه
+                  `saveInner` بيوقف الحفظ وبيقول السبب. الحماية زي ما هي، والسكوت اللي اتشال.
+                */}
+                <Button className="gbtn h-12 flex-1 text-base" onClick={save} disabled={saving || partsMismatch}>
                   {saving ? t("جارٍ الحفظ...") : t("حفظ التعديلات")}
                 </Button>
                 {canPay && (

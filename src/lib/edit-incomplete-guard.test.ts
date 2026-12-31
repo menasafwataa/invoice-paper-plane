@@ -33,16 +33,19 @@ describe("قفل الحفظ على الفاتورة الناقصة", () => {
     const buttons = src.split("\n").filter((l) => l.includes("onClick={save}"));
     expect(buttons.length).toBeGreaterThan(0);
     for (const line of buttons) {
-      expect(line).toContain("disabled={saving}");
+      expect(line).toContain("disabled={saving");
       expect(line).not.toContain("editIncomplete");
     }
   });
 
   it("والحارس الأخير جوه save نفسها", () => {
-    const at = src.indexOf("const save = async () => {");
-    const body = src.slice(at, at + 900);
-    expect(body).toContain("if (editIncomplete) {");
-    expect(body).toContain("الحفظ مقفول لحد ما تكتمل");
+    // ٣١ ديسمبر ٢٠٢٦: جسم الحفظ بقى في `saveInner` (الحفظ متزامن، والغلاف `save` بيحرس الدخول).
+    const at = src.indexOf("const saveInner = async () => {");
+    const guard = src.indexOf("if (editIncomplete) {", at);
+    expect(at).toBeGreaterThan(-1);
+    // الحارس جوه مسار الحفظ نفسه (بعد بدايته)، مش في مكان تاني في الملف.
+    expect(guard).toBeGreaterThan(at);
+    expect(src.slice(guard, guard + 600)).toContain("الحفظ مقفول لحد ما تكتمل");
   });
 
   it("والسبب مكتوب على الشاشة", () => {
