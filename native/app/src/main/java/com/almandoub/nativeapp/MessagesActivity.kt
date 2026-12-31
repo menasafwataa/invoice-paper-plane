@@ -133,7 +133,7 @@ class MessagesActivity : ChildActivity() {
     private fun openWhatsApp(m: BackupStore.ScheduledMessage) {
         val link = WhatsApp.link(m.phone, m.body)
         if (link == null) {
-            AlertDialog.Builder(this).setMessage("الرسالة دي ملهاش رقم.").setPositiveButton("تمام", null).show()
+            Tokens.dialog(this).setMessage("الرسالة دي ملهاش رقم.").setPositiveButton("تمام", null).show()
             return
         }
         try {
@@ -141,16 +141,16 @@ class MessagesActivity : ChildActivity() {
             db.markMessageOpened(m.id)
             MessageScheduler.reschedule(this)
         } catch (e: Throwable) {
-            AlertDialog.Builder(this).setMessage("واتساب مش متسطّب على الجهاز.").setPositiveButton("تمام", null).show()
+            Tokens.dialog(this).setMessage("واتساب مش متسطّب على الجهاز.").setPositiveButton("تمام", null).show()
         }
     }
 
     /** اختيار الطرف: بحث بالاسم، والرصيد جنبه عشان النص يتكتب صح. */
     private fun pickParty() {
-        val input = EditText(this).apply { hint = "ابحث بالاسم" }
+        val input = Tokens.field(this).apply { hint = "ابحث بالاسم" }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
-        val dialog = AlertDialog.Builder(this).setTitle("رسالة لمين؟").setView(
+        val dialog = Tokens.dialog(this).setTitle("رسالة لمين؟").setView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(input)
@@ -180,12 +180,12 @@ class MessagesActivity : ChildActivity() {
 
     private fun compose(partyId: String, partyName: String, balance: Double) {
         val phone = db.partyPhone(partyId) ?: ""
-        val body = EditText(this).apply {
+        val body = Tokens.field(this).apply {
             setText(WhatsApp.reminderText(partyName, balance, StoreInfo.name(this@MessagesActivity)))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
             minLines = 4
         }
-        val phoneInput = EditText(this).apply {
+        val phoneInput = Tokens.field(this).apply {
             setText(phone)
             hint = "رقم الواتساب"
             inputType = InputType.TYPE_CLASS_PHONE
@@ -196,7 +196,7 @@ class MessagesActivity : ChildActivity() {
             addView(phoneInput)
             addView(body)
         }
-        AlertDialog.Builder(this)
+        Tokens.dialog(this)
             .setTitle(partyName)
             .setView(box)
             .setNegativeButton("إلغاء", null)
@@ -204,7 +204,7 @@ class MessagesActivity : ChildActivity() {
                 val number = phoneInput.text.toString().trim()
                 val text = body.text.toString().trim()
                 if (number.isEmpty() || text.isEmpty()) {
-                    AlertDialog.Builder(this).setMessage("محتاج رقم ونص.").setPositiveButton("تمام", null).show()
+                    Tokens.dialog(this).setMessage("محتاج رقم ونص.").setPositiveButton("تمام", null).show()
                     return@setPositiveButton
                 }
                 pickDateTime { ms ->

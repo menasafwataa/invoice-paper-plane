@@ -184,7 +184,7 @@ class MainActivity : Activity() {
         }
         root.addView(barBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        search = EditText(this).apply {
+        search = Tokens.field(this).apply {
             hint = getString(R.string.search_hint)
             background = Tokens.plate(this@MainActivity, Tokens.surface, Tokens.border)
             setPadding(dp(14), dp(10), dp(14), dp(14))
@@ -197,6 +197,10 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         )
         root.addView(list)
+        // **الزرار العايم ما يغطّيش سطر**: القايمة بتسيب تحتها مساحة الزرار (٥٨) + ١٦،
+        // وإلا آخر فاتورة بتستخبى وراه.
+        list.setPadding(dp(8), 0, dp(8), dp(58 + 16))
+        list.clipToPadding = false
 
         // **سطر الفاتورة كارت من الثيم**: بلاطة ورقية بحافة وظل، الاسم والرقم يمين،
         // والمبلغ بخط عريض شمال، وتحته التاريخ والنوع. مفيش صور ولا بلور.

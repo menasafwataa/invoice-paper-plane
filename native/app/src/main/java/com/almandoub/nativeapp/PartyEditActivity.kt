@@ -51,7 +51,7 @@ class PartyEditActivity : ChildActivity() {
 
         kindRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((key, label) in listOf("customer" to "عميل", "supplier" to "مورد")) {
-            kindRow.addView(Button(this).apply {
+            kindRow.addView(Tokens.action(this, "").apply {
                 text = label
                 textSize = 13f
                 setOnClickListener { kind = key; paint() }
@@ -60,17 +60,17 @@ class PartyEditActivity : ChildActivity() {
         root.addView(kindRow)
 
         root.addView(TextView(this).apply { text = "الاسم"; textSize = 13f; setPadding(0, dp(8), 0, 0) })
-        name = EditText(this).apply { textSize = 16f }
+        name = Tokens.field(this).apply { textSize = 16f }
         root.addView(name)
         root.addView(TextView(this).apply { text = "التليفون (اختياري)"; textSize = 13f; setPadding(0, dp(8), 0, 0) })
-        phone = EditText(this).apply { textSize = 14f; inputType = InputType.TYPE_CLASS_PHONE }
+        phone = Tokens.field(this).apply { textSize = 14f; inputType = InputType.TYPE_CLASS_PHONE }
         root.addView(phone)
         root.addView(TextView(this).apply {
             text = "الرصيد الافتتاحي (سيبه ٠ لو مفيش)"
             textSize = 13f
             setPadding(0, dp(8), 0, 0)
         })
-        opening = EditText(this).apply {
+        opening = Tokens.field(this).apply {
             hint = "الرصيد الافتتاحي"
             textSize = 14f
             setText("0")
@@ -80,7 +80,7 @@ class PartyEditActivity : ChildActivity() {
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
         if (partyId != null && StoreInfo.canDelete(this)) {
-            root.addView(Button(this).apply {
+            root.addView(Tokens.action(this, "").apply {
                 text = "احذف الطرف"
                 setOnClickListener { confirmDelete() }
             })
@@ -117,7 +117,7 @@ class PartyEditActivity : ChildActivity() {
         if (saving) return
         val d = draft()
         if (d.name.isEmpty()) {
-            AlertDialog.Builder(this).setMessage("اكتب اسم الطرف").setPositiveButton("تمام", null).show()
+            Tokens.dialog(this).setMessage("اكتب اسم الطرف").setPositiveButton("تمام", null).show()
             return
         }
         saving = true
@@ -131,7 +131,7 @@ class PartyEditActivity : ChildActivity() {
             }
             runOnUiThread {
                 saving = false
-                if (error == null) finish() else AlertDialog.Builder(this)
+                if (error == null) finish() else Tokens.dialog(this)
                     .setMessage("ماحفظتش: ${error.message}").setPositiveButton("تمام", null).show()
             }
         }.start()
@@ -141,10 +141,10 @@ class PartyEditActivity : ChildActivity() {
         val id = partyId ?: return
         val refusal = db.deleteParty(id)
         if (refusal != null) {
-            AlertDialog.Builder(this).setMessage(refusal).setPositiveButton("تمام", null).show()
+            Tokens.dialog(this).setMessage(refusal).setPositiveButton("تمام", null).show()
             return
         }
-        AlertDialog.Builder(this).setMessage("اتشال الطرف. تمام؟").setPositiveButton("تمام", null).show()
+        Tokens.dialog(this).setMessage("اتشال الطرف. تمام؟").setPositiveButton("تمام", null).show()
         finish()
     }
 }

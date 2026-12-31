@@ -90,7 +90,7 @@ class SettingsActivity : ChildActivity() {
             else -> "مفعّلة لحد " + Tokens.ltr(storedExpires)
         }
         versionCard.addView(row("النسخة المدفوعة", status))
-        val codeField = android.widget.EditText(this).apply {
+        val codeField = Tokens.field(this).apply {
             hint = "كود التفعيل"
             textSize = 16f
             setText(code)

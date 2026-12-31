@@ -47,7 +47,7 @@ class VouchersActivity : ChildActivity() {
         }
         root.addView(head)
 
-        val search = EditText(this).apply {
+        val search = Tokens.field(this).apply {
             hint = "ابحث برقم السند أو اسم الطرف"
             textSize = 14f
             setPadding(16, 8, 16, 8)
@@ -62,7 +62,7 @@ class VouchersActivity : ChildActivity() {
         }
         root.addView(search)
 
-        val add = Button(this).apply {
+        val add = Tokens.action(this, "").apply {
             text = "+ سند جديد"
             setOnClickListener { startActivity(Intent(this@VouchersActivity, VoucherActivity::class.java)) }
         }

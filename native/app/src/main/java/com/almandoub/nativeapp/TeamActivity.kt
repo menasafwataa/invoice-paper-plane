@@ -63,11 +63,11 @@ class TeamActivity : ChildActivity() {
             )
             if (m.phone.isNotBlank()) row.addView(small(Tokens.ltr(m.phone)))
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val roleBtn = Button(this).apply { text = "تغيير الدور" }
+            val roleBtn = Tokens.action(this, "").apply { text = "تغيير الدور" }
             roleBtn.setOnClickListener { pickRole(m) }
-            val lockBtn = Button(this).apply { text = if (m.locked) "فتح" else "قفل" }
+            val lockBtn = Tokens.action(this, "").apply { text = if (m.locked) "فتح" else "قفل" }
             lockBtn.setOnClickListener { db.setMemberLocked(m.id, !m.locked); render() }
-            val delBtn = Button(this).apply { text = "حذف" }
+            val delBtn = Tokens.action(this, "").apply { text = "حذف" }
             delBtn.setOnClickListener {
                 val err = db.removeMember(me, m.id, isSelf = false)
                 if (err == null) render() else say(err)
@@ -79,10 +79,10 @@ class TeamActivity : ChildActivity() {
 
         if (me == Role.OWNER) {
             col.addView(title("إضافة عضو"))
-            val name = EditText(this).apply { hint = "الاسم"; textSize = 16f }
-            val phone = EditText(this).apply { hint = "الموبايل"; textSize = 16f }
+            val name = Tokens.field(this).apply { hint = "الاسم"; textSize = 16f }
+            val phone = Tokens.field(this).apply { hint = "الموبايل"; textSize = 16f }
             col.addView(name); col.addView(phone)
-            val add = Button(this).apply { text = "أضف مندوب" }
+            val add = Tokens.action(this, "").apply { text = "أضف مندوب" }
             add.setOnClickListener {
                 if (name.text.isBlank()) { say("اكتب اسم العضو الأول."); return@setOnClickListener }
                 db.saveMember(name.text.toString(), phone.text.toString(), Role.REP)
@@ -95,7 +95,7 @@ class TeamActivity : ChildActivity() {
     private fun pickRole(m: BackupStore.Member) {
         val me = StoreInfo.roleOf(this)
         val labels = arrayOf(Role.MANAGER.label, Role.SUPERVISOR.label, Role.REP.label)
-        AlertDialog.Builder(this)
+        Tokens.dialog(this)
             .setTitle("دور ${m.name}")
             .setItems(labels) { _, which ->
                 val next = listOf(Role.MANAGER, Role.SUPERVISOR, Role.REP)[which]
@@ -107,7 +107,7 @@ class TeamActivity : ChildActivity() {
     }
 
     private fun say(text: String) {
-        AlertDialog.Builder(this).setMessage(text).setPositiveButton("تمام", null).show()
+        Tokens.dialog(this).setMessage(text).setPositiveButton("تمام", null).show()
     }
 
     private fun title(t: String): TextView = TextView(this).apply {

@@ -34,8 +34,8 @@ class FirstOpenActivity : Activity() {
             setPadding(0, 0, 0, 24)
         })
 
-        val name = EditText(this).apply { hint = "اسم المحل"; textSize = 17f }
-        val phone = EditText(this).apply {
+        val name = Tokens.field(this).apply { hint = "اسم المحل"; textSize = 17f }
+        val phone = Tokens.field(this).apply {
             hint = "رقم التليفون"
             textSize = 17f
             inputType = android.text.InputType.TYPE_CLASS_PHONE
@@ -46,7 +46,7 @@ class FirstOpenActivity : Activity() {
         val error = TextView(this).apply { setTextColor(Tokens.negative); textSize = 14f }
         col.addView(error)
 
-        val save = Button(this).apply { text = "تمام" }
+        val save = Tokens.action(this, "").apply { text = "تمام" }
         save.setOnClickListener {
             val n = name.text.toString().trim()
             val p = phone.text.toString().trim()

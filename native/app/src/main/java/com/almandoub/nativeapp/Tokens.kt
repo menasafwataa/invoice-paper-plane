@@ -178,6 +178,31 @@ object Tokens {
         }
     }
 
+    /**
+     * **الديالوج من الثيم**: كل `AlertDialog.Builder` في البرنامج بيتبني من هنا،
+     * فالإطار والأزرار والخلفية بيجوا من `AppDialog` مش من أسلوب أندرويد.
+     */
+    fun dialog(context: Context): android.app.AlertDialog.Builder =
+        android.app.AlertDialog.Builder(context, R.style.AppDialog)
+
+    /**
+     * **خانة إدخال من الثيم**: بلاطة ورقية بحافة داخلية وحشو، ونفس `inputType` بتاع
+     * `EditText` العادي عشان الكيبورد ما يتغيّرش. بترجّع `EditText` فالتوقيعات القديمة
+     * (`num(e: EditText)`) تفضل زي ما هي.
+     */
+    fun field(context: Context, hint: String = "", inputType: Int = android.text.InputType.TYPE_CLASS_TEXT): android.widget.EditText {
+        val d = context.resources.displayMetrics.density
+        return android.widget.EditText(context).apply {
+            this.hint = hint
+            textSize = body
+            this.inputType = inputType
+            setTextColor(textPrimary)
+            setHintTextColor(textMuted)
+            background = plate(context, surface, border)
+            setPadding((12 * d).toInt(), (12 * d).toInt(), (12 * d).toInt(), (12 * d).toInt())
+        }
+    }
+
     /** شريحة أيقونة: مربع لون + حرف/رمز — بدل أي صورة. */
     fun iconChip(context: Context, symbol: String): TextView = TextView(context).apply {
         text = symbol

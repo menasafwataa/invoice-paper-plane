@@ -67,7 +67,7 @@ class VoucherActivity : ChildActivity() {
         // النوع: عميل / مورد
         typeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((key, label) in listOf("customer" to "عميل", "supplier" to "مورد")) {
-            typeRow.addView(Button(this).apply {
+            typeRow.addView(Tokens.action(this, "").apply {
                 text = label
                 textSize = 13f
                 setOnClickListener { partyType = key; paint() }
@@ -78,7 +78,7 @@ class VoucherActivity : ChildActivity() {
         // الاتجاه: قبض / صرف
         dirRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((key, label) in listOf("in" to "قبض", "out" to "صرف")) {
-            dirRow.addView(Button(this).apply {
+            dirRow.addView(Tokens.action(this, "").apply {
                 text = label
                 textSize = 13f
                 setOnClickListener { direction = key; paint() }
@@ -87,15 +87,15 @@ class VoucherActivity : ChildActivity() {
         root.addView(dirRow)
 
         val partyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        partyName = EditText(this).apply { hint = "الطرف"; textSize = 14f }
+        partyName = Tokens.field(this).apply { hint = "الطرف"; textSize = 14f }
         partyRow.addView(partyName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        partyRow.addView(Button(this).apply {
+        partyRow.addView(Tokens.action(this, "").apply {
             text = "اختر"
             setOnClickListener { pickParty() }
         })
         root.addView(partyRow)
 
-        amount = EditText(this).apply {
+        amount = Tokens.field(this).apply {
             hint = "المبلغ"
             textSize = 16f
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -103,11 +103,11 @@ class VoucherActivity : ChildActivity() {
         root.addView(amount)
 
         root.addView(TextView(this).apply { text = "الطريقة"; textSize = 13f; setPadding(0, dp(8), 0, 0) })
-        method = EditText(this).apply { textSize = 14f; setText("نقدي") }
+        method = Tokens.field(this).apply { textSize = 14f; setText("نقدي") }
         root.addView(method)
         val methodRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (m in methods) {
-            methodRow.addView(Button(this).apply {
+            methodRow.addView(Tokens.action(this, "").apply {
                 text = m
                 textSize = 10f
                 setOnClickListener { method.setText(m) }
@@ -118,7 +118,7 @@ class VoucherActivity : ChildActivity() {
         val invRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         invoiceView = TextView(this).apply { text = "مربوط بفاتورة: —"; textSize = 14f }
         invRow.addView(invoiceView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        invRow.addView(Button(this).apply {
+        invRow.addView(Tokens.action(this, "").apply {
             text = "اختر"
             setOnClickListener { pickInvoice() }
         })
@@ -126,7 +126,7 @@ class VoucherActivity : ChildActivity() {
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
         if (voucherId != null) {
-            root.addView(Button(this).apply {
+            root.addView(Tokens.action(this, "").apply {
                 text = "احذف السند"
                 setOnClickListener { confirmDelete() }
             })
@@ -146,13 +146,13 @@ class VoucherActivity : ChildActivity() {
     }
 
     private fun pickParty() {
-        val input = EditText(this).apply { hint = "ابحث بالاسم"; setText(partyName.text) }
+        val input = Tokens.field(this).apply { hint = "ابحث بالاسم"; setText(partyName.text) }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         fun fill(q: String?) {
             list.removeAllViews()
             for (p in db.partiesPage(0, 20, partyType, q)) {
-                list.addView(Button(this).apply {
+                list.addView(Tokens.action(this, "").apply {
                     text = "${p.name} — ${Tokens.money(p.balance)}"
                     textSize = 13f
                     setOnClickListener {
@@ -169,19 +169,19 @@ class VoucherActivity : ChildActivity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
         fill(null)
-        AlertDialog.Builder(this).setTitle("اختر الطرف")
+        Tokens.dialog(this).setTitle("اختر الطرف")
             .setView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(input); addView(scroll) })
             .setNegativeButton("إلغاء", null).show()
     }
 
     private fun pickInvoice() {
-        val input = EditText(this).apply { hint = "رقم الفاتورة" }
+        val input = Tokens.field(this).apply { hint = "رقم الفاتورة" }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         fun fill(q: String?) {
             list.removeAllViews()
             for (inv in db.pageInvoices(0, 15, q)) {
-                list.addView(Button(this).apply {
+                list.addView(Tokens.action(this, "").apply {
                     text = "${Tokens.ltr(inv.number)} · ${inv.partyName} · ${Tokens.money(inv.total)}"
                     textSize = 13f
                     setOnClickListener {
@@ -199,7 +199,7 @@ class VoucherActivity : ChildActivity() {
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
         fill(null)
-        AlertDialog.Builder(this).setTitle("اربط بفاتورة")
+        Tokens.dialog(this).setTitle("اربط بفاتورة")
             .setView(LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(input); addView(scroll) })
             .setNegativeButton("إلغاء", null).show()
     }
@@ -232,11 +232,11 @@ class VoucherActivity : ChildActivity() {
         if (saving) return
         val d = draft()
         if (d.partyId.isEmpty()) {
-            AlertDialog.Builder(this).setMessage("اختار الطرف الأول").setPositiveButton("تمام", null).show()
+            Tokens.dialog(this).setMessage("اختار الطرف الأول").setPositiveButton("تمام", null).show()
             return
         }
         if (d.amount <= 0.0) {
-            AlertDialog.Builder(this).setMessage("اكتب مبلغ أكبر من صفر").setPositiveButton("تمام", null).show()
+            Tokens.dialog(this).setMessage("اكتب مبلغ أكبر من صفر").setPositiveButton("تمام", null).show()
             return
         }
         val id = voucherId
@@ -245,7 +245,7 @@ class VoucherActivity : ChildActivity() {
         } else {
             "هيتعدّل السند بمبلغ ${Tokens.money(d.amount)}"
         }
-        AlertDialog.Builder(this)
+        Tokens.dialog(this)
             .setMessage(msg)
             .setNegativeButton("رجوع", null)
             .setPositiveButton("احفظ") { _, _ ->
@@ -262,7 +262,7 @@ class VoucherActivity : ChildActivity() {
                         progress.dismiss()
                         if (error == null) finish() else {
                             saving = false
-                            AlertDialog.Builder(this).setMessage("ماحفظتش: ${error.message}")
+                            Tokens.dialog(this).setMessage("ماحفظتش: ${error.message}")
                                 .setPositiveButton("تمام", null).show()
                         }
                     }
@@ -273,7 +273,7 @@ class VoucherActivity : ChildActivity() {
 
     private fun confirmDelete() {
         val id = voucherId ?: return
-        AlertDialog.Builder(this)
+        Tokens.dialog(this)
             .setMessage("هيتشال السند ويتعدّل رصيد الطرف. متأكد؟")
             .setNegativeButton("رجوع", null)
             .setPositiveButton("احذف") { _, _ ->

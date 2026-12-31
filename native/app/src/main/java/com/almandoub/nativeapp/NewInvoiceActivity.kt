@@ -118,7 +118,7 @@ class NewInvoiceActivity : ChildActivity() {
 
         // الطرف
         val partyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        partyName = EditText(this).apply { hint = "اسم العميل أو المورد"; textSize = 14f }
+        partyName = Tokens.field(this).apply { hint = "اسم العميل أو المورد"; textSize = 14f }
         partyRow.addView(partyName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         partyRow.addView(Tokens.action(this, "اختر").apply {
             text = "اختر"
@@ -186,12 +186,12 @@ class NewInvoiceActivity : ChildActivity() {
         val refRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         refView = TextView(this).apply { text = "الفاتورة الأصلية: —"; textSize = 14f }
         refRow.addView(refView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        refRow.addView(Button(this).apply {
+        refRow.addView(Tokens.action(this, "").apply {
             text = "اختر"
             setOnClickListener { pickRefInvoice() }
         })
         root.addView(refRow)
-        notes = EditText(this).apply { hint = "ملاحظات"; textSize = 14f }
+        notes = Tokens.field(this).apply { hint = "ملاحظات"; textSize = 14f }
         root.addView(notes)
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply {
@@ -206,7 +206,7 @@ class NewInvoiceActivity : ChildActivity() {
     private fun numberField(parent: LinearLayout, label: String, onEdit: (() -> Unit)? = null): EditText {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(TextView(this).apply { text = label; textSize = 14f; setPadding(0, 0, dp(8), 0) })
-        val e = EditText(this).apply {
+        val e = Tokens.field(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             textSize = 14f
             setText("0")
@@ -339,7 +339,7 @@ class NewInvoiceActivity : ChildActivity() {
             maxLines = 2
         }
         row.addView(nameView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
-        val qty = EditText(this).apply {
+        val qty = Tokens.field(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText("1")
             hint = "كمية"
@@ -349,7 +349,7 @@ class NewInvoiceActivity : ChildActivity() {
         }
         field(qty)
         row.addView(qty, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
-        val priceView = EditText(this).apply {
+        val priceView = Tokens.field(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             // **صيغة واحدة للأرقام في البرنامج**: 6,240.00 مش 6240.0.
             setText(if (price == 0.0) "" else Paper.money(price))
@@ -426,13 +426,13 @@ class NewInvoiceActivity : ChildActivity() {
     /** اختيار طرف: بحث بالاسم، والقايمة بتتحدث مع الكتابة. */
     private fun pickParty() {
         val kind = if (type == "purchase" || type == "purchase_return") "supplier" else "customer"
-        val input = EditText(this).apply { hint = "ابحث بالاسم"; setText(partyName.text) }
+        val input = Tokens.field(this).apply { hint = "ابحث بالاسم"; setText(partyName.text) }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         fun fill(q: String?) {
             list.removeAllViews()
             for (p in db.partiesPage(0, 20, kind, q)) {
-                list.addView(Button(this).apply {
+                list.addView(Tokens.action(this, "").apply {
                     text = "${p.name} — ${Paper.money(p.balance)}"
                     textSize = 13f
                     setOnClickListener {
@@ -454,18 +454,18 @@ class NewInvoiceActivity : ChildActivity() {
             addView(scroll)
         }
         fill(input.text.toString())
-        AlertDialog.Builder(this).setTitle("اختر الطرف").setView(box).setNegativeButton("إلغاء", null).show()
+        Tokens.dialog(this).setTitle("اختر الطرف").setView(box).setNegativeButton("إلغاء", null).show()
     }
 
     /** اختيار صنف: بحث، ودوس عليه يتحط في الفاتورة بسعره. */
     private fun pickProduct() {
-        val input = EditText(this).apply { hint = "ابحث باسم الصنف أو الكود" }
+        val input = Tokens.field(this).apply { hint = "ابحث باسم الصنف أو الكود" }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         fun fill(q: String?) {
             list.removeAllViews()
             for (p in db.itemsPage(0, 15, q)) {
-                list.addView(Button(this).apply {
+                list.addView(Tokens.action(this, "").apply {
                     text = "${p.name} — متاح ${Paper.money(p.onHand)}"
                     textSize = 13f
                     setOnClickListener {
@@ -494,18 +494,18 @@ class NewInvoiceActivity : ChildActivity() {
             addView(scroll)
         }
         fill(null)
-        AlertDialog.Builder(this).setTitle("أضف صنف").setView(box).setNegativeButton("إلغاء", null).show()
+        Tokens.dialog(this).setTitle("أضف صنف").setView(box).setNegativeButton("إلغاء", null).show()
     }
 
     /** اختيار الفاتورة الأصلية للمرتجع: بحث برقم المستند. */
     private fun pickRefInvoice() {
-        val input = EditText(this).apply { hint = "رقم الفاتورة" }
+        val input = Tokens.field(this).apply { hint = "رقم الفاتورة" }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
         fun fill(q: String?) {
             list.removeAllViews()
             for (inv in db.pageInvoices(0, 15, q)) {
-                list.addView(Button(this).apply {
+                list.addView(Tokens.action(this, "").apply {
                     text = "${Tokens.ltr(inv.number)} · ${inv.partyName} · ${Paper.money(inv.total)}"
                     textSize = 13f
                     setOnClickListener {
@@ -527,7 +527,7 @@ class NewInvoiceActivity : ChildActivity() {
             addView(input)
             addView(scroll)
         }
-        AlertDialog.Builder(this).setTitle("الفاتورة الأصلية").setView(box).setNegativeButton("إلغاء", null).show()
+        Tokens.dialog(this).setTitle("الفاتورة الأصلية").setView(box).setNegativeButton("إلغاء", null).show()
     }
 
     private fun load(id: String) {
@@ -581,11 +581,11 @@ class NewInvoiceActivity : ChildActivity() {
     private fun save() {
         val d = draft()
         if (d.lines.isEmpty()) {
-            AlertDialog.Builder(this).setMessage("الفاتورة مالهاش أصناف").setPositiveButton("تمام", null).show()
+            Tokens.dialog(this).setMessage("الفاتورة مالهاش أصناف").setPositiveButton("تمام", null).show()
             return
         }
         if (d.partyId == null && d.partyName.isEmpty() && type != "cash_sale") {
-            AlertDialog.Builder(this).setMessage("اكتب اسم الطرف أو اختاره من القايمة").setPositiveButton("تمام", null).show()
+            Tokens.dialog(this).setMessage("اكتب اسم الطرف أو اختاره من القايمة").setPositiveButton("تمام", null).show()
             return
         }
         val id = invoiceId
@@ -597,7 +597,7 @@ class NewInvoiceActivity : ChildActivity() {
         } else {
             "هيتحفظ بإجمالي $totalText (من البنود)"
         }
-        AlertDialog.Builder(this)
+        Tokens.dialog(this)
             .setMessage(msg)
             .setNegativeButton("رجوع", null)
             .setPositiveButton("احفظ") { dialog, _ ->
@@ -625,7 +625,7 @@ class NewInvoiceActivity : ChildActivity() {
                         runOnUiThread {
                             saving = false
                             progress.dismiss()
-                            AlertDialog.Builder(this)
+                            Tokens.dialog(this)
                                 .setMessage("ماحفظتش: ${error.message}")
                                 .setPositiveButton("تمام", null)
                                 .show()

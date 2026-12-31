@@ -48,7 +48,7 @@ class PartyActivity : ChildActivity() {
 
         col.addView(title(st.name))
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(android.widget.Button(this).apply {
+        actions.addView(Tokens.action(this, "").apply {
             text = "تعديل الطرف"
             setOnClickListener {
                 startActivity(
@@ -57,7 +57,7 @@ class PartyActivity : ChildActivity() {
                 )
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        actions.addView(android.widget.Button(this).apply {
+        actions.addView(Tokens.action(this, "").apply {
             text = "طباعة الكشف"
             setOnClickListener {
                 val html = Paper.statementHtml(st, StoreInfo.name(this@PartyActivity), StoreInfo.phone(this@PartyActivity))
@@ -72,7 +72,7 @@ class PartyActivity : ChildActivity() {
                 }
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        actions.addView(android.widget.Button(this).apply {
+        actions.addView(Tokens.action(this, "").apply {
             text = "سند جديد"
             setOnClickListener {
                 startActivity(android.content.Intent(this@PartyActivity, VoucherActivity::class.java))

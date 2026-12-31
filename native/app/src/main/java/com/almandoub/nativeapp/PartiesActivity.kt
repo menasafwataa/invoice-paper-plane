@@ -68,7 +68,7 @@ class PartiesActivity : ChildActivity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) })
         root.addView(tabs)
 
-        val search = EditText(this).apply {
+        val search = Tokens.field(this).apply {
             hint = "ابحث بالاسم أو التليفون"
             textSize = 14f
             setPadding(16, 8, 16, 8)

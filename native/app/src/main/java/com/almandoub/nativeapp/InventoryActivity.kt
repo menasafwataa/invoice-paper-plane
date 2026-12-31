@@ -51,7 +51,7 @@ class InventoryActivity : ChildActivity() {
         stats = TextView(this).apply { setPadding(24, 24, 24, 8); textSize = 13f; text = "بيفتح…" }
         root.addView(stats)
 
-        val search = EditText(this).apply {
+        val search = Tokens.field(this).apply {
             hint = "ابحث باسم الصنف أو الكود"
             textSize = 14f
             setPadding(16, 8, 16, 8)

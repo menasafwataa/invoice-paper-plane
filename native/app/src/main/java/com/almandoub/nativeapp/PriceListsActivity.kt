@@ -91,11 +91,11 @@ class PriceListsActivity : ChildActivity() {
     }
 
     private fun newList() {
-        val input = EditText(this).apply {
+        val input = Tokens.field(this).apply {
             hint = "اسم القايمة (مثال: جملة)"
             inputType = InputType.TYPE_CLASS_TEXT
         }
-        AlertDialog.Builder(this)
+        Tokens.dialog(this)
             .setTitle("قايمة جديدة")
             .setView(input)
             .setNegativeButton("إلغاء", null)
@@ -110,11 +110,11 @@ class PriceListsActivity : ChildActivity() {
     }
 
     private fun rename(id: String, oldName: String) {
-        val input = EditText(this).apply {
+        val input = Tokens.field(this).apply {
             setText(oldName)
             inputType = InputType.TYPE_CLASS_TEXT
         }
-        AlertDialog.Builder(this)
+        Tokens.dialog(this)
             .setTitle("اسم القايمة")
             .setView(input)
             .setNegativeButton("إلغاء", null)
@@ -129,7 +129,7 @@ class PriceListsActivity : ChildActivity() {
     }
 
     private fun confirmDelete(id: String, name: String) {
-        AlertDialog.Builder(this)
+        Tokens.dialog(this)
             .setMessage("هتتشال القايمة «$name» وأسعارها، والعملا اللي عليها يترجعوا من غير قايمة. متأكد؟")
             .setNegativeButton("رجوع", null)
             .setPositiveButton("احذف") { _, _ ->
@@ -141,10 +141,10 @@ class PriceListsActivity : ChildActivity() {
 
     /** اختيار صنف، وبعدين سعره في القايمة دي. */
     private fun pickItemForPrice(listId: String, listName: String) {
-        val input = EditText(this).apply { hint = "ابحث باسم الصنف أو الكود" }
+        val input = Tokens.field(this).apply { hint = "ابحث باسم الصنف أو الكود" }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(list) }
-        val dialog = AlertDialog.Builder(this).setTitle("سعر في «$listName»").setView(
+        val dialog = Tokens.dialog(this).setTitle("سعر في «$listName»").setView(
             LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 addView(input)
@@ -156,7 +156,7 @@ class PriceListsActivity : ChildActivity() {
             list.removeAllViews()
             for (p in db.itemsPage(0, 15, q)) {
                 val current = db.listPrice(listId, p.id)
-                list.addView(Button(this).apply {
+                list.addView(Tokens.action(this, "").apply {
                     text = p.name + (if (current != null) " — " + money(current) else " — من غير سعر")
                     textSize = 13f
                     setOnClickListener {
@@ -176,12 +176,12 @@ class PriceListsActivity : ChildActivity() {
     }
 
     private fun askPrice(listId: String, productId: String, productName: String, current: Double?) {
-        val input = EditText(this).apply {
+        val input = Tokens.field(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             if (current != null && current > 0) setText(Tokens.editNumber(current))
             hint = "السعر في القايمة"
         }
-        AlertDialog.Builder(this)
+        Tokens.dialog(this)
             .setTitle(productName)
             .setMessage("سعر الصنف في القايمة. صفر معناه: امشي لآخر سعر اتباع للعميل.")
             .setView(input)

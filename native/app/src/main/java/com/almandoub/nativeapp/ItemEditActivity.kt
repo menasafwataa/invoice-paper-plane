@@ -42,7 +42,7 @@ class ItemEditActivity : ChildActivity() {
 
     private fun field(parent: LinearLayout, label: String, decimal: Boolean = true): EditText {
         parent.addView(TextView(this).apply { text = label; textSize = 13f; setPadding(0, dp(6), 0, 0) })
-        val e = EditText(this).apply {
+        val e = Tokens.field(this).apply {
             textSize = 15f
             inputType = if (decimal) {
                 InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
@@ -79,14 +79,14 @@ class ItemEditActivity : ChildActivity() {
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
         if (itemId != null && StoreInfo.canDelete(this)) {
-            root.addView(Button(this).apply {
+            root.addView(Tokens.action(this, "").apply {
                 text = "احذف الصنف"
                 setOnClickListener {
                     val refusal = db.deleteItem(itemId!!)
                     if (refusal != null) {
-                        AlertDialog.Builder(this@ItemEditActivity).setMessage(refusal).setPositiveButton("تمام", null).show()
+                        Tokens.dialog(this@ItemEditActivity).setMessage(refusal).setPositiveButton("تمام", null).show()
                     } else {
-                        AlertDialog.Builder(this@ItemEditActivity).setMessage("اتشال الصنف. تمام؟")
+                        Tokens.dialog(this@ItemEditActivity).setMessage("اتشال الصنف. تمام؟")
                             .setPositiveButton("تمام", null).show()
                         finish()
                     }
@@ -129,7 +129,7 @@ class ItemEditActivity : ChildActivity() {
         if (saving) return
         val d = draft()
         if (d.name.isEmpty()) {
-            AlertDialog.Builder(this).setMessage("اكتب اسم الصنف").setPositiveButton("تمام", null).show()
+            Tokens.dialog(this).setMessage("اكتب اسم الصنف").setPositiveButton("تمام", null).show()
             return
         }
         saving = true
@@ -143,7 +143,7 @@ class ItemEditActivity : ChildActivity() {
             }
             runOnUiThread {
                 saving = false
-                if (error == null) finish() else AlertDialog.Builder(this)
+                if (error == null) finish() else Tokens.dialog(this)
                     .setMessage("ماحفظتش: ${error.message}").setPositiveButton("تمام", null).show()
             }
         }.start()

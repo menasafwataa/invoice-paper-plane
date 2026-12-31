@@ -69,12 +69,12 @@ class InvoiceActivity : ChildActivity() {
         if (detail.kept && StoreInfo.canDelete(this)) {
             col.addView(Tokens.action(this, "احذف الفاتورة").apply {
                 setOnClickListener {
-                    android.app.AlertDialog.Builder(this@InvoiceActivity)
+                    Tokens.dialog(this@InvoiceActivity)
                         .setMessage("هتتشال الفاتورة ويتعدّل رصيد الطرف والمخزون. متأكد؟")
                         .setNegativeButton("رجوع", null)
                         .setPositiveButton("احذف") { _, _ ->
                             val refusal = AndroidDb.get(this@InvoiceActivity).deleteInvoice(detail.id)
-                            if (refusal == null) finish() else android.app.AlertDialog.Builder(this@InvoiceActivity)
+                            if (refusal == null) finish() else Tokens.dialog(this@InvoiceActivity)
                                 .setMessage(refusal).setPositiveButton("تمام", null).show()
                         }
                         .show()

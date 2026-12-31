@@ -70,7 +70,7 @@ class LabelActivity : ChildActivity() {
         paperCard.addView(Tokens.captionView(this, "على الرول الليبل بيطلع بعرضه الحقيقي فوق الورقة — من غير مطّ ولا قص."))
         col.addView(paperCard)
 
-        val search = EditText(this).apply {
+        val search = Tokens.field(this).apply {
             hint = "ابحث باسم الصنف أو الكود"
             inputType = InputType.TYPE_CLASS_TEXT
         }
@@ -100,7 +100,7 @@ class LabelActivity : ChildActivity() {
         val size = Label.size(sizeId)
         val price = db.salePrice(productId)
         val html = Label.html(name, price, code, size, roll = onRoll)
-        AlertDialog.Builder(this)
+        Tokens.dialog(this)
             .setTitle("طباعة ليبل")
             .setMessage(name + "\n" + size.label + " · " + (if (onRoll) "رول ٨٠ مم" else "ورق ليبل"))
             .setNegativeButton("رجوع", null)
