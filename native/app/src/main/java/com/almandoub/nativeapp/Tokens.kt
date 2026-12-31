@@ -18,31 +18,50 @@ import android.widget.TextView
  */
 object Tokens {
 
-    // ——— الألوان: أسماء وظيفية، مش أسماء ألوان، عشان التبديل يبقى في مكان واحد ———
-    val bg = Color.parseColor("#FFFFFF")
-    val surface = Color.parseColor("#FFFFFF")
-    val surfaceAlt = Color.parseColor("#F4F6F8")
-    val textPrimary = Color.parseColor("#111111")
-    val textBody = Color.parseColor("#333333")
-    val textSecondary = Color.parseColor("#555555")
-    val textMuted = Color.parseColor("#666666")
-    val textFaint = Color.parseColor("#444444")
-    val accent = Color.parseColor("#8a4b00")
-    val positive = Color.parseColor("#1B7F3B")
-    val negative = Color.parseColor("#B00020")
-    val warning = Color.parseColor("#8a4b00")
-    val border = Color.parseColor("#E2E6EA")
-    val barBg = Color.parseColor("#222222")
+    // ——— ألوان الثيم المعتمد (theme.json v1.0): ورق كريمي، حبر، وحواف ———
+    val bg = Color.parseColor("#FBF4E8")
+    val surface = Color.parseColor("#FFFDF7")
+    val surfaceAlt = Color.parseColor("#FBF4E8")
+    val textPrimary = Color.parseColor("#13202E")
+    val textBody = Color.parseColor("#13202E")
+    val textSecondary = Color.parseColor("#5A6773")
+    val textMuted = Color.parseColor("#939CA6")
+    val textFaint = Color.parseColor("#5A6773")
+    val accent = Color.parseColor("#0FA98F")
+    val accentDark = Color.parseColor("#046B5A")
+    val positive = Color.parseColor("#12A150")
+    val negative = Color.parseColor("#FF5B45")
+    val negativeDark = Color.parseColor("#B0361F")
+    val warning = Color.parseColor("#FFB01F")
+    val warningDark = Color.parseColor("#8A6A2E")
+    val purchase = Color.parseColor("#6C4BE0")
+    val info = Color.parseColor("#2E8BFF")
+    val border = Color.parseColor("#E7DCC9")
+    val dashed = Color.parseColor("#D9CCB4")
+    val barBg = Color.parseColor("#10433F")
+    val navy1 = Color.parseColor("#10433F")
+    val navy2 = Color.parseColor("#062629")
+    val navy3 = Color.parseColor("#155049")
+    val cream1 = Color.parseColor("#FFF3DC")
+    val cream2 = Color.parseColor("#FFE6BE")
+    val creamLabel = Color.parseColor("#8A6A2E")
+    val creamNumber = Color.parseColor("#0B2B2A")
 
     // ——— المقاسات ———
-    /** الأرقام: أكبر نص في أي شاشة. */
-    const val number = 26f
-    const val numberSmall = 20f
+    /** سلم الخط من الثيم: الأرقام أعلى صوت، ورقم واحد بطل لكل شاشة. */
+    const val heroNumber = 39f
+    const val screenNumber = 30f
+    const val statNumber = 18f
+    const val rowNumber = 14f
+    const val number = 30f
+    const val numberSmall = 18f
     const val title = 19f
-    const val body = 17f
-    const val label = 15f
-    const val small = 13f
-    const val caption = 11f
+    const val rowTitle = 13f
+    const val body = 14f
+    const val label = 13f
+    const val small = 11.5f
+    const val caption = 10f
+    const val micro = 9f
 
     // ——— الشكل ———
     const val cornerDp = 14f
@@ -50,14 +69,39 @@ object Tokens {
     const val padDp = 12
     const val gapDp = 8
 
-    /** بلاطة: خلفية + حدود + زوايا. مفيش ظل ولا بلور — الرسم كله لون وحد. */
-    fun tile(context: Context, fill: Int = surfaceAlt): GradientDrawable =
-        GradientDrawable().apply {
+    /**
+     * **وصفة الرفع من الثيم**: حافة حادة بلون أغمق (offset ثابت، من غير blur) + خط أبيض رفيع
+     * فوق. الظل الناعم بيتحط على الحاوية بـ`softShadow`. مفيش صور ولا بلور ولا أنيميشن.
+     */
+    fun plate(context: Context, fill: Int = cream1, edge: Int = border): android.graphics.drawable.Drawable {
+        val d = context.resources.displayMetrics.density
+        val face = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            cornerRadius = cornerDp * context.resources.displayMetrics.density
+            cornerRadius = cornerDp * d
             setColor(fill)
-            setStroke((borderDp * context.resources.displayMetrics.density).toInt(), border)
+            setStroke((borderDp * d).toInt(), Color.WHITE)
         }
+        val shadow = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerDp * d
+            setColor(edge)
+        }
+        val layers = android.graphics.drawable.LayerDrawable(arrayOf(shadow, face))
+        layers.setLayerInset(1, 0, 0, 0, (5 * d).toInt())
+        return layers
+    }
+
+    /** بلاطة بلون وظيفي: نفس الحافة الحادة، والظل بلون أغمق من اللون نفسه. */
+    fun tile(context: Context, fill: Int = surfaceAlt, edge: Int = accentDark): android.graphics.drawable.Drawable =
+        plate(context, fill, edge)
+
+    /** ظل ناعم واحد للعمق — الظل الحاد هو اللي بيعمل الشكل. */
+    fun softShadow(view: View, color: Int = textPrimary, radiusDp: Float = 8f) {
+        val d = view.resources.displayMetrics.density
+        view.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        view.elevation = 0f
+        if (view is TextView) view.setShadowLayer(radiusDp * d, 0f, 3f * d, Color.argb(52, Color.red(color), Color.green(color), Color.blue(color)))
+    }
 
     fun card(context: Context): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
