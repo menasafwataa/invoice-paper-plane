@@ -56,6 +56,9 @@ object AndroidDb {
     @Volatile
     private var store: BackupStore? = null
 
+    /** مقبض القاعدة الحالية — بنقفله قبل ما نبدّل ملف القاعدة. */
+    private var helper: SQLiteOpenHelper? = null
+
     /** قاعدة قديمة أو تالفة: تتشال، والتطبيق يفتح على شاشة الاستيراد بدل ما يقفل. */
     fun reset(context: Context) {
         synchronized(this) {
@@ -65,6 +68,68 @@ object AndroidDb {
             try { file.delete() } catch (ignored: Throwable) {}
             try { java.io.File(file.path + "-wal").delete() } catch (ignored: Throwable) {}
             try { java.io.File(file.path + "-shm").delete() } catch (ignored: Throwable) {}
+        }
+    }
+
+    /** نقفل القاعدة الحالية قبل تبديل الملف (وإلا الملف مفتوح ومش بيتغيّر). */
+    fun closeCurrent() {
+        synchronized(this) {
+            try { helper?.close() } catch (ignored: Throwable) {}
+            helper = null
+            store = null
+        }
+    }
+
+    /**
+     * **الاستيراد الآمن**: بنقرا الملف في قاعدة مرحلة لوحدها، والقاعدة الحيّة ما بتتلمسش خالص
+     * — فالشاشة ما بتتجمّدش، ولو حصل أي فشل في النص الشغل القديم بيفضل زي ما هو بالحرف.
+     * ولما يخلص بنبدّل الملف مرة واحدة.
+     */
+    fun importStaged(
+        context: Context,
+        input: java.io.InputStream,
+        onProgress: (BackupStore.ImportProgress) -> Unit = {},
+        shouldCancel: () -> Boolean = { false },
+    ): BackupStore.ImportStats {
+        val app = context.applicationContext
+        val live = app.getDatabasePath(NAME)
+        val staging = java.io.File(live.path + "-import")
+        fun drop(f: java.io.File) {
+            try { f.delete() } catch (ignored: Throwable) {}
+        }
+        drop(staging); drop(java.io.File(staging.path + "-wal")); drop(java.io.File(staging.path + "-shm"))
+        live.parentFile?.mkdirs()
+        val sdb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(staging, null)
+        try {
+            sdb.execSQL("PRAGMA synchronous=NORMAL")
+            val stagingStore = BackupStore(AndroidSql(sdb)) { staging.length() }
+            if (!stagingStore.schemaReady()) {
+                stagingStore.dropAll()
+                stagingStore.createSchema()
+                stagingStore.markSchemaReady()
+            }
+            val stats = stagingStore.importInto(input, onProgress, shouldCancel)
+            sdb.close()
+            // **التبديل**: نقفل الحيّة، نزحزح القديمة، نحط المرحلة مكانها، نشيل القديمة.
+            closeCurrent()
+            val old = java.io.File(live.path + "-old")
+            drop(old); drop(java.io.File(old.path + "-wal")); drop(java.io.File(old.path + "-shm"))
+            if (live.exists() && !live.renameTo(old)) throw IllegalStateException("مش قادر أزحزح القاعدة القديمة")
+            if (!staging.renameTo(live)) {
+                // رجّع القديمة فورًا لو التبديل فشل
+                old.renameTo(live)
+                throw IllegalStateException("مش قادر أحط القاعدة الجديدة")
+            }
+            for (suffix in listOf("-wal", "-shm")) {
+                val from = java.io.File(staging.path + suffix)
+                if (from.exists()) from.renameTo(java.io.File(live.path + suffix))
+            }
+            drop(old); drop(java.io.File(old.path + "-wal")); drop(java.io.File(old.path + "-shm"))
+            return stats
+        } catch (e: Throwable) {
+            try { sdb.close() } catch (ignored: Throwable) {}
+            drop(staging); drop(java.io.File(staging.path + "-wal")); drop(java.io.File(staging.path + "-shm"))
+            throw e
         }
     }
 
@@ -106,6 +171,7 @@ object AndroidDb {
                     }
                 }
             }
+            this.helper = helper
             val db = helper.writableDatabase
             // **الفتح السريع** (٣٠ ديسمبر ٢٠٢٦): قبل كده كنا بنعمل ١٥ عملية كتابة (CREATE ...)
             // في كل فتحة، وده اللي خلّى فتح القاعدة ٥٦٠ مللي على تليفونه. دلوقتي بنبصّ على

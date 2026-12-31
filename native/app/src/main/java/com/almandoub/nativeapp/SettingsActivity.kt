@@ -117,6 +117,28 @@ class SettingsActivity : ChildActivity() {
             }
         }
         col.addView(fpView)
+
+        // **اطلب تفعيل بدوسة**: الرسالة جاهزة بالبصمة واسم المحل والرقم — من غير كتابة.
+        val requestLine = TextView(this).apply { textSize = 14f; setPadding(8, 4, 8, 8) }
+        val request = Button(this).apply { text = "اطلب تفعيل" }
+        request.setOnClickListener {
+            when (ActivationRequest.send(this, StoreInfo.name(this), StoreInfo.phone(this), fp)) {
+                ActivationRequest.Outcome.WhatsApp -> {
+                    requestLine.text = "فتحنا واتساب بالرسالة جاهزة — دوس إرسال."
+                    requestLine.setTextColor(Tokens.positive)
+                }
+                ActivationRequest.Outcome.Share -> {
+                    requestLine.text = "واتساب مش موجود على الجهاز — فتحنا قائمة المشاركة، ابعت الرسالة منها."
+                    requestLine.setTextColor(Tokens.textSecondary)
+                }
+                ActivationRequest.Outcome.Nothing -> {
+                    requestLine.text = "مفيش تطبيق على الجهاز يقدر يبعت الرسالة. انسخ البصمة وابعتلها بنفسك."
+                    requestLine.setTextColor(Tokens.negative)
+                }
+            }
+        }
+        col.addView(request)
+        col.addView(requestLine)
         col.addView(
             small(
                 "ده تطبيق جديد، فالكود القديم بتاع البرنامج التاني مش بيشتغل عليه — محتاج كود للبصمة دي. " +

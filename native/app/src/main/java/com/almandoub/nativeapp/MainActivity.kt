@@ -41,6 +41,8 @@ class MainActivity : Activity() {
     private var heroAmount: TextView? = null
     private var heroCaption: TextView? = null
     private var pssLogged = false
+    private var cancelImport: Button? = null
+    private val cancelFlag = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val t0 = SystemClock.uptimeMillis()
     private var dbOpenMs = -1L
@@ -128,6 +130,14 @@ class MainActivity : Activity() {
         val importBtn = Button(this).apply { text = "استورد نسخة" }
         importBtn.setOnClickListener { pickBackup() }
         barViews.add(importBtn)
+
+        // **إلغاء الاستيراد**: بيظهر بس وهو شغّال، عشان ما يقفش قدام شاشة مفيش منها خروج.
+        cancelImport = Button(this).apply {
+            text = "إلغاء الاستيراد"
+            visibility = View.GONE
+            setOnClickListener { cancelFlag.set(true); text = "بيلغي…" }
+        }
+        barViews.add(cancelImport!!)
 
         val exportBtn = Button(this).apply { text = "نسخة احتياطية" }
         exportBtn.setOnClickListener { createBackup() }
@@ -250,6 +260,10 @@ class MainActivity : Activity() {
                 loadPage()
                 if (count == 0) {
                     stats.text = "مفيش بيانات — «استورد نسخة» أول زرار في الشريط اللي فوق، جيب ملف .json.gz"
+                    // **صفر مش شرطة**: الشرطة بتتقرا «مش محسوب»، والصفر هو الحقيقة.
+                    heroAmount?.text = "0.00"
+                    heroAmount?.setTextColor(Tokens.creamNumber)
+                    heroCaption?.text = "مبيعات النهاردة"
                 } else {
                     val check = db.importCheckLine() ?: ""
                     stats.text = if (check.isEmpty()) "فواتير: $count" else "فواتير: $count · $check"
@@ -465,33 +479,59 @@ class MainActivity : Activity() {
                 ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         } catch (e: Throwable) { null } ?: "ملف"
         stats.text = "بيستورد $fileName…"
+        cancelFlag.set(false)
+        cancelImport?.visibility = View.VISIBLE
+        val importStart = SystemClock.uptimeMillis()
         Thread {
-            try {
-                val stream = contentResolver.openInputStream(uri) ?: throw IllegalStateException("مش قادر يفتح الملف")
-                val s = db.importBackup(stream) { line -> runOnUiThread { stats.text = "بيستورد… $line" } }
-                stream.close()
+            fun reopen() {
+                AndroidDb.closeCurrent()
+                db = AndroidDb.get(this)
                 count = db.countInvoices()
-
-                // التحقق من التصدير **ما يفشّلش الاستيراد**: لو التصدير نفسه فيه مشكلة،
-                // بنقولها في سطر لوحدها والبيانات تفضل محمّلة.
-                var exportLine = ""
-                try {
-                    val out = File(cacheDir, "roundtrip.json.gz")
-                    val exportMs = FileOutputStream(out).use { fos -> db.exportBackup(fos) }
-                    val exportMb = out.length() / (1024.0 * 1024.0)
-                    exportLine = " · تصدير: $exportMs مللي (${String.format(java.util.Locale.US, "%.1f", exportMb)} ميجا)"
-                } catch (e: Throwable) {
-                    exportLine = " · التصدير فشل: ${e.javaClass.simpleName}: ${e.message}"
-                }
-
+            }
+            try {
+                val stream = contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("مش قادر يفتح الملف")
+                // **قاعدة مرحلة**: الشاشة ما بتتجمّدش، والقديم ما بيتلمسش لحد ما الجديد يخلص.
+                val s = AndroidDb.importStaged(
+                    this,
+                    stream,
+                    onProgress = { pr ->
+                        val secs = (SystemClock.uptimeMillis() - importStart) / 1000
+                        runOnUiThread {
+                            stats.text = "بيستورد… فواتير ${pr.invoices} · بنود ${pr.items} · ${pr.table} · $secs ثانية"
+                        }
+                    },
+                    shouldCancel = { cancelFlag.get() },
+                )
+                try { stream.close() } catch (ignored: Throwable) {}
+                reopen()
                 runOnUiThread {
+                    cancelImport?.visibility = View.GONE
                     resetList()
-                    val check = db.importCheckLine() ?: ""
-                    stats.text = "استوردت $fileName: ${s.invoices} فاتورة · ${s.items} بند · " +
-                        "${s.payments} سند في ${s.ms} مللي · $check$exportLine"
+                    val secs = (SystemClock.uptimeMillis() - importStart) / 1000
+                    stats.setTextColor(Tokens.textFaint)
+                    stats.text = "استوردت $fileName: ${s.invoices} فاتورة · ${s.items} بند · ${s.payments} سند · $secs ثانية"
+                    loadPage()
                 }
-            } catch (e: Exception) {
-                runOnUiThread { stats.text = "الاستيراد فشل: ${e.message}" }
+            } catch (e: BackupStore.ImportCancelled) {
+                reopen()
+                runOnUiThread {
+                    cancelImport?.visibility = View.GONE
+                    stats.setTextColor(Tokens.textFaint)
+                    stats.text = "اتلغى الاستيراد — بياناتك القديمة زي ما هي."
+                    resetList()
+                    loadPage()
+                }
+            } catch (e: Throwable) {
+                // **فشل بصوت عالي، والقديم زي ما هو**: قاعدة المرحلة بتتمسح ومفيش حالة نص-نص.
+                reopen()
+                runOnUiThread {
+                    cancelImport?.visibility = View.GONE
+                    stats.setTextColor(Tokens.negative)
+                    stats.text = "الاستيراد فشل: ${e.javaClass.simpleName}: ${e.message} — بياناتك القديمة زي ما هي."
+                    resetList()
+                    loadPage()
+                }
             }
         }.start()
     }

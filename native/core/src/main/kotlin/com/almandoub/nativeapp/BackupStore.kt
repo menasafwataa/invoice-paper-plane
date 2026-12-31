@@ -176,7 +176,35 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     )
 
     /** يقرا ملف `.json.gz` بنفس صيغة البرنامج الحالي ويحمّله في القاعدة. */
-    fun importBackup(input: InputStream, onProgress: (String) -> Unit = {}): ImportStats {
+    /**
+     * **استيراد على قاعدة فاضية** (قاعدة المرحلة): نفس القراءة بالظبط من غير أي مسح.
+     * بيستخدمه الاستيراد الآمن اللي بيعمل قاعدة جديدة وبيبدّلها مرة واحدة.
+     */
+    fun importInto(
+        input: InputStream,
+        onProgress: (ImportProgress) -> Unit = {},
+        shouldCancel: () -> Boolean = { false },
+    ): ImportStats = parse(input, clear = false, onProgress = onProgress, shouldCancel = shouldCancel)
+
+    /** الاستيراد القديم: بيمسح القاعدة الحالية في نفس المعاملة. باقي للاختبارات والأدوات. */
+    fun importBackup(input: InputStream, onProgress: (String) -> Unit = {}): ImportStats =
+        parse(input, clear = true, onProgress = { onProgress(it.line) }, shouldCancel = { false })
+
+    data class ImportProgress(
+        val table: String,
+        val rows: Int,
+        val invoices: Int,
+        val items: Int,
+        val percent: Int,
+        val line: String,
+    )
+
+    private fun parse(
+        input: InputStream,
+        clear: Boolean,
+        onProgress: (ImportProgress) -> Unit,
+        shouldCancel: () -> Boolean,
+    ): ImportStats {
         val started = System.currentTimeMillis()
         var tables = 0
         var rows = 0
@@ -186,8 +214,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val order = ArrayList<String>()
 
         sql.transaction {
-            for (t in listOf("chunks", "invoice_raw", "item_chunk", "invoices", "invoice_items", "parties", "payments", "products", "meta")) {
-                sql.exec("DELETE FROM $t")
+            if (clear) {
+                for (t in listOf("chunks", "invoice_raw", "item_chunk", "invoices", "invoice_items", "parties", "payments", "products", "meta")) {
+                    sql.exec("DELETE FROM $t")
+                }
             }
             GZIPInputStream(input, 1 shl 16).use { gz ->
                 val j = JsonIn(InputStreamReader(gz, Charsets.UTF_8))
@@ -240,6 +270,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                         storeRow(name, row)
                         seq++
                         rows++
+                        // **تقدّم كل ٥٠٠ سطر**: الشاشة بتتحرك بدل ما تقف على «بيستورد…» دقايق.
+                        if (rows % 500 == 0) {
+                            if (shouldCancel()) throw ImportCancelled()
+                            onProgress(ImportProgress(name, seq, invoices, items, 0, "$name: $seq"))
+                        }
                         when (name) {
                             "invoices" -> invoices++
                             "invoice_items" -> items++
@@ -249,7 +284,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                     }
                     flushChunk()
                     j.endArray()
-                    onProgress("$name: $seq")
+                    onProgress(ImportProgress(name, seq, invoices, items, 0, "$name: $seq"))
                 }
                 j.endObject()
             }
@@ -260,6 +295,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
         return ImportStats(tables, rows, invoices, items, payments, System.currentTimeMillis() - started)
     }
+
+    /** المستخدم لغى الاستيراد: بنطلع بره ونرمي قاعدة المرحلة. */
+    class ImportCancelled : RuntimeException("اتلغى الاستيراد")
 
     private fun storeRow(table: String, row: JSONObject) {
         val id = row.optString("id", "").ifEmpty { null }
