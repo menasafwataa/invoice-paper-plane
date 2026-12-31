@@ -2489,7 +2489,13 @@ async function readEntryAcrossScopes<T>(name: string, userId: string): Promise<T
       const k = localStorage.key(i);
       if (!k || !k.startsWith(`${VERSION}:u:`) || k.includes("|")) continue;
       const rest = k.slice(`${VERSION}:u:`.length);
-      if (!otherLocal(rest.slice(0, rest.indexOf(":")))) continue;
+      /**
+       * **حساب سيرفر ما بيقراش ملف محلي** (٣١ ديسمبر ٢٠٢٦): فرع IndexedDB كان بيحرس الشرط ده
+       * (`userId.startsWith("local-")`)، وفرع localStorage كان بيقبل أي معرّف `local-*` من غير
+       * الحارس — فحساب سيرفر على نفس الجهاز كان بيقرا فواتير/سندات ملف محلي تاني ويسيبها في
+       * الكاش بتاعه. الحارس بقى واحد في الفرعين.
+       */
+      if (!(userId.startsWith("local-") && otherLocal(rest.slice(0, rest.indexOf(":"))))) continue;
       const snap = JSON.parse(localStorage.getItem(k) ?? "{}") as Record<string, { data?: unknown } | undefined>;
       const data = snap?.[name]?.data;
       if (isEmpty(data)) {
