@@ -611,14 +611,31 @@ export function applyPendingStock(
        * التعبير القديم `(inv.invoice)?.stock_applied !== true` بيرجع `true` لما `inv.invoice` مش
        * موجود، فالصف بيعدّي لـ`invoiceStockMovements(undefined)` وتقع على `invoice_type`.
        */
+      /**
+       * **الصف المسطّح هو اللي بيوصل فعلًا** (٣١ ديسمبر ٢٠٢٦، عيب مقاس: «فاتورة المشتريات مش بتزوّد
+       * المخزون» على مسار الأوفلاين).
+       *
+       * `usePendingInvoices()` بترجّع `pendingAsInvoices(queue)` — صفوف الحقول فيها على المستوى الأول
+       * (`invoice_type` · `stock_applied` · `invoice_items`) و**مفيش `.invoice`**. الفلتر القديم كان
+       * بيشترط `!!inv.invoice`، فكل صف بيتشال: فاتورة اتحفظت أوفلاين ما بتحرّكش المخزون لحد ما تتبعت.
+       * الكومنت اللي فوقه كان بيقول إن اللي بيوصل هو `{ localId, invoice, items }` — وده مش صح.
+       *
+       * القاعدة دلوقتي: المستند = `inv.invoice ?? inv` (الشكلين مقبولين)، والحماية اللي الفلتر
+       * اتحطّ عشانها — صف مالوش مستند خالص — لسه شغالة، والمستند المعلّم «اتطبّق» لسه ما بيتعدّش.
+       */
+      .map((row) => {
+        const doc = (row.invoice ?? row) as {
+          invoice_type?: InvoiceType;
+          warehouse_id?: string | null;
+          stock_applied?: boolean;
+        } | null;
+        return { doc, items: (row.items ?? row.invoice_items ?? []) as InvoiceItem[] };
+      })
       .filter(
-        (
-          inv,
-        ): inv is PendingStockRow & {
-          invoice: { invoice_type: InvoiceType; warehouse_id?: string | null; stock_applied?: boolean };
-        } => !!inv.invoice && !!inv.invoice.invoice_type && inv.invoice.stock_applied !== true,
+        (row): row is { doc: { invoice_type: InvoiceType; warehouse_id?: string | null; stock_applied?: boolean }; items: InvoiceItem[] } =>
+          !!row.doc && !!row.doc.invoice_type && row.doc.stock_applied !== true,
       )
-      .flatMap((inv) => invoiceStockMovements(inv.invoice, inv.items ?? inv.invoice_items ?? [])),
+      .flatMap((row) => invoiceStockMovements(row.doc, row.items)),
     ...reversals,
   ];
   // تعديل فاتورة محفوظة: الفرق بس (القديم مقابل الجديد). الفاتورة الأصلية متضمّنة في `products.qty`

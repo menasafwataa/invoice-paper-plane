@@ -120,7 +120,14 @@ describe("التقارير: كل مجموع هو مجموع مستنداته", (
   });
 
   it("السندات: قبض العملاء صافي المرتجع، ومدفوعات الموردين لوحدها", () => {
-    expect(r.collections).toBe(300 - 50);
+    /**
+     * **سند الصرف ليه خانته** (٢٧ ديسمبر ٢٠٢٦، `accounting.ts:1255`): «سند صرف العميل فلوس خرجت،
+     * مش تحصيل بالسالب» — التحصيلات بقت سندات `in` بس، والفلوس الخارجة في `customerPaid`،
+     * **والمجموع (تحصيلات − صرف) ما اتغيّرش**. الحارس القديم كان بيطلب ٢٥٠ في التحصيلات.
+     */
+    expect(r.collections).toBe(300);
+    expect(r.customerPaid).toBe(50);
+    expect(r.collections - r.customerPaid).toBe(250);
     expect(r.supplierPaid).toBe(150);
   });
 
@@ -148,7 +155,8 @@ describe("التقارير: كل مجموع هو مجموع مستنداته", (
   it("مستند بره الفترة ما بيدخلش أي رقم", () => {
     expect(r.sales).toBeLessThan(9999);
     expect(r.expenses).toBe(200);
-    expect(r.collections).toBe(250);
+    // نفس القاعدة: ٣٠٠ داخل − ٥٠ خارج = ٢٥٠، والاتنين مش من الفترة القديمة (٧٠٠ بره الفترة).
+    expect(r.collections - r.customerPaid).toBe(250);
   });
 });
 
