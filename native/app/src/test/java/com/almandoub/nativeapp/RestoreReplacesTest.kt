@@ -87,7 +87,7 @@ class RestoreReplacesTest {
         assertEquals(emptyList<String>(), bad)
     }
 
-    /** أول فاتورة على قاعدة فاضية = …-00001 (مش 00002). */
+    /** أول فاتورة على قاعدة فاضية = L-CS-00001 (مش 00002)، وتكمّل بادئة آخر رقم في نفس النوع. */
     @Test
     fun first_invoice_is_number_one() {
         AndroidDb.reset(ctx)

@@ -1264,6 +1264,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             listOf(type),
         ).firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
         val next = max + 1
+        // **البادئة زي ملفه**: أرقامه المستوردة `L-CS-16730` / `L-CR-16715`، فالجديد يكمّل بنفس الشكل.
         return numberPrefix(type) + "-" + next.toString().padStart(5, '0')
     }
 
