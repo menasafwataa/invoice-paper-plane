@@ -27,7 +27,24 @@ const branches = [
   { id: "A", name: "المعادي", is_default: true },
   { id: "B", name: "مدينة نصر" },
 ];
-const inv = (total: number): NewInvoice => ({ invoice_type: "cash_sale", party_id: null, party_name: "x", subtotal: total, discount: 0, total, paid_amount: total, notes: null });
+/**
+ * ٣١ ديسمبر ٢٠٢٦: الحفظ بيرفض فاتورة بإجمالي وبلا بنود (`assertInvoiceHasItems`، ٢٧ ديسمبر)،
+ * فالـfixture لازم يجيب سطر واحد يطابق إجماليه — ده اللي بيتحفظ فعلًا من الشاشة.
+ */
+const inv = (total: number): NewInvoice => ({
+  invoice_type: "cash_sale",
+  party_id: null,
+  party_name: "x",
+  subtotal: total,
+  discount: 0,
+  total,
+  paid_amount: total,
+  notes: null,
+  invoice_items: [{ product_id: "p-1", name: "x", qty: 1, price: total, discount: 0, total, unit_factor: 1 }],
+} as unknown as NewInvoice);
+/** سطر واحد يطابق الإجمالي: الحفظ بيرفض فاتورة بإجمالي وبلا بنود (٢٧ ديسمبر ٢٠٢٦). */
+const line = (total: number) => ({ product_id: "p-1", name: "x", qty: 1, price: total, discount: 0, total, unit_factor: 1 });
+
 
 describe("branch view", () => {
   it("narrows an owner's rows to the active branch and keeps rows with no branch", () => {
@@ -110,11 +127,11 @@ describe("a write goes to the branch it was made in", () => {
   });
 
   it("an invoice made in branch A while offline is sent once, in A, after the owner moved to B", async () => {
-    enqueueInvoice("u1", inv(10), [], 1000);
+    enqueueInvoice("u1", inv(10), [line(10)], 1000);
     expect(readQueue("u1")[0]?.branchId).toBe("A");
     // The owner switches to B, still offline, and makes another invoice.
     active = "B";
-    enqueueInvoice("u1", inv(20), [], 2000);
+    enqueueInvoice("u1", inv(20), [line(20)], 2000);
     expect(readQueue("u1").map((q) => q.branchId)).toEqual(["A", "B"]);
     // Back online. The server is on A (it never heard about B).
     const seen: Array<{ total: number; serverBranch: string | null }> = [];
@@ -127,7 +144,7 @@ describe("a write goes to the branch it was made in", () => {
   });
 
   it("a write whose branch cannot be set on the server stays queued, never sent into another branch", async () => {
-    enqueueInvoice("u1", inv(10), [], 1000);
+    enqueueInvoice("u1", inv(10), [line(10)], 1000);
     active = "B";
     serverBranch = "B";
     online = false;
@@ -153,7 +170,7 @@ describe("a write goes to the branch it was made in", () => {
 
   it("an entry saved before branches existed is sent as it always was", async () => {
     active = null;
-    enqueueInvoice("u1", inv(5), [], 1000);
+    enqueueInvoice("u1", inv(5), [line(5)], 1000);
     expect(readQueue("u1")[0]?.branchId).toBeUndefined();
     active = "A";
     const r = await flushQueue("u1", async () => undefined, () => true);

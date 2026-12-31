@@ -14,6 +14,11 @@ const qc = () => {
   return {
     seen,
     client: {
+      /**
+       * ٣١ ديسمبر ٢٠٢٦: `hydrateEntry` بيسأل `getQueryData` الأول قبل ما يكتب (ما يبدّلش نسخة
+       * الشاشة بنسخة أقدم من الجهاز)، والمحاكاة كانت ناقصاها فبترمي. كاش فاضي = مفيش حاجة معروضة.
+       */
+      getQueryData: (_key: unknown) => undefined,
       setQueryData: (key: unknown, data: unknown) => void seen.push([key, data]),
     } as unknown as QueryClient,
   };
