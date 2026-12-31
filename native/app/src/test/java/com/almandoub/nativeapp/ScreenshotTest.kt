@@ -180,5 +180,15 @@ class ScreenshotTest {
 
         val labels = Robolectric.buildActivity(LabelActivity::class.java).setup().get()
         shoot(labels, "17-labels", height = 1800)
+
+        // رسالة مجدولة حقيقية على بياناته: بتظهر في الشاشة بحالتها ووقتها.
+        val dueParty = store.partiesPage(0, 1, "customer", null).first()
+        store.scheduleMessage(
+            dueParty.id, dueParty.phone ?: "01000000001",
+            WhatsApp.reminderText(dueParty.name, dueParty.balance, "محل مينا"),
+            System.currentTimeMillis() + 86_400_000,
+        )
+        val messages = Robolectric.buildActivity(MessagesActivity::class.java).setup().get()
+        shoot(messages, "18-messages", height = 1600)
     }
 }

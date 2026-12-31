@@ -188,6 +188,16 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         } catch (ignored: Throwable) {
             // موجود بالفعل — عادي.
         }
+        // **رسائل واتساب مجدولة**: نص جاهز لطرف في وقت محدد. البرنامج بيفضل ينبّه في وقته،
+        // والمستخدم بيدوس على الرسالة فتفتح واتساب بالنص — أندرويد ما بيسمحش لتطبيق يبعت
+        // واتساب لوحده من غير واتساب بزنس.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS scheduled_messages (
+                id TEXT PRIMARY KEY, party_id TEXT, party_name TEXT, phone TEXT, body TEXT,
+                due_ms INTEGER, due_iso TEXT, status TEXT, created_ms INTEGER, sent_ms INTEGER
+            )"""
+        )
+        sql.exec("CREATE INDEX IF NOT EXISTS i_sched_due ON scheduled_messages(due_ms)")
         // **الفريق**: الأعضاء وأدوارهم على الجهاز. القواعد نفسها في `Roles.kt` (منقولة من الويب).
         sql.exec(
             """CREATE TABLE IF NOT EXISTS members (
@@ -2652,6 +2662,107 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
         return null
     }
+
+    /** رقم تليفون الطرف — للرسالة المجدولة. */
+    fun partyPhone(partyId: String): String? =
+        (sql.query("SELECT phone FROM parties WHERE id = ? LIMIT 1", listOf(partyId))
+            .firstOrNull()?.get(0) as? String)?.takeIf { it.isNotBlank() }
+
+    // ---------------------------------------------------------------- رسائل واتساب مجدولة
+
+    /** رسالة مجدولة لطرف: النص والوقت والحالة. */
+    data class ScheduledMessage(
+        val id: String,
+        val partyId: String?,
+        val partyName: String,
+        val phone: String,
+        val body: String,
+        val dueMs: Long,
+        val status: String,
+        val sentMs: Long?,
+    ) {
+        val isPending: Boolean get() = status == "pending"
+    }
+
+    /** **جدولة رسالة**: نص جاهز لطرف في وقت محدد. */
+    fun scheduleMessage(
+        partyId: String?,
+        phone: String,
+        body: String,
+        dueMs: Long,
+        id: String = java.util.UUID.randomUUID().toString(),
+    ): String {
+        require(phone.isNotBlank()) { "مفيش رقم للتذكير" }
+        require(body.isNotBlank()) { "مفيش نص للرسالة" }
+        val name = partyId?.let {
+            sql.query("SELECT COALESCE(name,'') FROM parties WHERE id = ? LIMIT 1", listOf(it))
+                .firstOrNull()?.get(0) as? String
+        } ?: ""
+        sql.exec(
+            "INSERT OR REPLACE INTO scheduled_messages(id, party_id, party_name, phone, body, due_ms, due_iso, status, created_ms, sent_ms) " +
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
+            listOf(id, partyId, name ?: "", phone.trim(), body, dueMs, isoFromMs(dueMs), "pending", System.currentTimeMillis(), null),
+        )
+        logAdd(id, "message", "جدولة", "رسالة", null, name ?: phone)
+        return id
+    }
+
+    /** الرسائل المستنية، الأقرب ميعادًا الأول. */
+    fun pendingMessages(limit: Int = 200): List<ScheduledMessage> = sql.query(
+        "SELECT id, party_id, COALESCE(party_name,''), COALESCE(phone,''), COALESCE(body,''), COALESCE(due_ms,0), " +
+            "COALESCE(status,'pending'), sent_ms FROM scheduled_messages WHERE status = 'pending' ORDER BY due_ms ASC LIMIT ?",
+        listOf(limit),
+    ).map { row(it) }
+
+    /** اللي ميعاده جه (أو عدّى) — ده اللي البرنامج بينبّه عليه. */
+    fun dueMessages(nowMs: Long = System.currentTimeMillis(), limit: Int = 50): List<ScheduledMessage> = sql.query(
+        "SELECT id, party_id, COALESCE(party_name,''), COALESCE(phone,''), COALESCE(body,''), COALESCE(due_ms,0), " +
+            "COALESCE(status,'pending'), sent_ms FROM scheduled_messages WHERE status = 'pending' AND due_ms <= ? " +
+            "ORDER BY due_ms ASC LIMIT ?",
+        listOf(nowMs, limit),
+    ).map { row(it) }
+
+    /** كل الرسائل (للعرض في الشاشة). */
+    fun allMessages(limit: Int = 200): List<ScheduledMessage> = sql.query(
+        "SELECT id, party_id, COALESCE(party_name,''), COALESCE(phone,''), COALESCE(body,''), COALESCE(due_ms,0), " +
+            "COALESCE(status,'pending'), sent_ms FROM scheduled_messages ORDER BY due_ms DESC LIMIT ?",
+        listOf(limit),
+    ).map { row(it) }
+
+    /** اتفتحت في واتساب: بتتقفل ومش هتتنبّه تاني. */
+    fun markMessageOpened(id: String, atMs: Long = System.currentTimeMillis()): Boolean {
+        sql.exec("UPDATE scheduled_messages SET status = 'opened', sent_ms = ? WHERE id = ?", listOf(atMs, id))
+        return true
+    }
+
+    fun cancelMessage(id: String): Boolean {
+        sql.exec("UPDATE scheduled_messages SET status = 'canceled' WHERE id = ?", listOf(id))
+        return true
+    }
+
+    fun deleteMessage(id: String): Boolean {
+        sql.exec("DELETE FROM scheduled_messages WHERE id = ?", listOf(id))
+        return true
+    }
+
+    /** أقرب ميعاد مستني — للتنبيه اللي بعده. */
+    fun nextMessageDueMs(): Long? =
+        (sql.query("SELECT MIN(due_ms) FROM scheduled_messages WHERE status = 'pending'", emptyList<String>())
+            .firstOrNull()?.get(0) as? Number)?.toLong()
+
+    private fun row(r: List<Any?>) = ScheduledMessage(
+        id = r[0] as? String ?: "",
+        partyId = r[1] as? String,
+        partyName = r[2] as? String ?: "",
+        phone = r[3] as? String ?: "",
+        body = r[4] as? String ?: "",
+        dueMs = (r[5] as? Number)?.toLong() ?: 0L,
+        status = r[6] as? String ?: "pending",
+        sentMs = (r[7] as? Number)?.toLong(),
+    )
+
+    private fun isoFromMs(ms: Long): String =
+        java.time.Instant.ofEpochMilli(ms).toString()
 
     // ---------------------------------------------------------------- سجل الحركة
 

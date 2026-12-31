@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- تنبيه الرسائل المجدولة: إشعار + منبّه دقيق لو النظام سمح. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
     <application
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -76,5 +81,12 @@
         <activity android:name=".VoucherActivity" android:exported="false" android:label="سند" />
         <activity android:name=".PartyEditActivity" android:exported="false" android:label="طرف" />
         <activity android:name=".ItemEditActivity" android:exported="false" android:label="صنف" />
+        <activity android:name=".PriceListsActivity" android:exported="false" android:label="قوايم الأسعار" />
+        <activity android:name=".LabelActivity" android:exported="false" android:label="طباعة ليبل" />
+        <activity android:name=".MessagesActivity" android:exported="false" android:label="رسائل مجدولة" />
+
+        <receiver
+            android:name=".MessageAlarmReceiver"
+            android:exported="false" />
     </application>
 </manifest>

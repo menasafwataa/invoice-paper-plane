@@ -1,0 +1,199 @@
+package com.almandoub.nativeapp
+
+import android.app.AlertDialog
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+import android.content.Intent
+import android.graphics.Typeface
+import android.net.Uri
+import android.text.InputType
+import android.view.View
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import java.util.Calendar
+
+/**
+ * **رسائل واتساب مجدولة**: تكتب الرسالة لطرف وتحدد ميعادها، والبرنامج ينبّهك في الوقت.
+ * الدوسة على الرسالة بتفتح واتساب بالنص مكتوب — الإرسال نفسه بدوسة من المستخدم،
+ * لأن أندرويد ما بيسمحش لتطبيق يبعت واتساب لوحده.
+ */
+class MessagesActivity : ChildActivity() {
+
+    private val db get() = AndroidDb.get(this)
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        super.onCreate(savedInstanceState)
+        build()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        build()
+    }
+
+    private fun build() {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(28, 28, 28, 40)
+        }
+        val scroll = ScrollView(this)
+        scroll.addView(col)
+
+        col.addView(Tokens.numberView(this, "رسائل واتساب مجدولة", Tokens.title).apply { setPadding(0, 0, 0, 8) })
+        col.addView(Tokens.captionView(this, "البرنامج ينبّهك في الميعاد، وتدوس فتفتح واتساب بالنص مكتوب.").apply {
+            setPadding(0, 0, 0, 14)
+        })
+        col.addView(Tokens.action(this, "رسالة جديدة", primary = true).apply { setOnClickListener { pickParty() } })
+
+        val messages = try {
+            db.allMessages()
+        } catch (e: Throwable) {
+            col.addView(Tokens.captionView(this, "مش قادر يقرا الرسائل: ${e.message}"))
+            setContentView(scroll)
+            return
+        }
+        if (messages.isEmpty()) {
+            col.addView(Tokens.captionView(this, "مفيش رسائل مجدولة لسه.").apply { setPadding(0, 16, 0, 0) })
+        }
+        for (m in messages) {
+            val card = Tokens.card(this)
+            card.addView(Tokens.numberView(this, m.partyName.ifBlank { m.phone }, Tokens.numberSmall))
+            card.addView(Tokens.captionView(this, stamp(m.dueMs) + " · " + statusLabel(m.status)))
+            card.addView(Tokens.captionView(this, m.body))
+            if (m.isPending) {
+                card.addView(Tokens.action(this, "افتح واتساب وابعت", primary = true).apply {
+                    setOnClickListener { openWhatsApp(m) }
+                })
+                card.addView(Tokens.action(this, "الغي الرسالة").apply {
+                    setOnClickListener {
+                        db.cancelMessage(m.id)
+                        MessageScheduler.reschedule(this@MessagesActivity)
+                        build()
+                    }
+                })
+            }
+            col.addView(card)
+        }
+        setContentView(scroll)
+        MessageScheduler.ensureChannel(this)
+    }
+
+    private fun statusLabel(status: String): String = when (status) {
+        "pending" -> "مستنية"
+        "opened" -> "اتفتحت في واتساب"
+        "canceled" -> "ملغية"
+        else -> status
+    }
+
+    private fun stamp(ms: Long): String = ActivityLogView.stampText(
+        java.time.Instant.ofEpochMilli(ms).toString(),
+    )
+
+    private fun openWhatsApp(m: BackupStore.ScheduledMessage) {
+        val link = WhatsApp.link(m.phone, m.body)
+        if (link == null) {
+            AlertDialog.Builder(this).setMessage("الرسالة دي ملهاش رقم.").setPositiveButton("تمام", null).show()
+            return
+        }
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)))
+            db.markMessageOpened(m.id)
+            MessageScheduler.reschedule(this)
+        } catch (e: Throwable) {
+            AlertDialog.Builder(this).setMessage("واتساب مش متسطّب على الجهاز.").setPositiveButton("تمام", null).show()
+        }
+    }
+
+    /** اختيار الطرف: بحث بالاسم، والرصيد جنبه عشان النص يتكتب صح. */
+    private fun pickParty() {
+        val input = EditText(this).apply { hint = "ابحث بالاسم" }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        val dialog = AlertDialog.Builder(this).setTitle("رسالة لمين؟").setView(
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(input)
+                addView(scroll)
+            },
+        ).setNegativeButton("إلغاء", null).create()
+
+        fun fill(q: String?) {
+            list.removeAllViews()
+            for (p in db.partiesPage(0, 20, "customer", q)) {
+                list.addView(Tokens.action(this, p.name + " — " + money(p.balance)).apply {
+                    setOnClickListener {
+                        dialog.dismiss()
+                        compose(p.id, p.name, p.balance)
+                    }
+                })
+            }
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = fill(s?.toString())
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        fill(null)
+        dialog.show()
+    }
+
+    private fun compose(partyId: String, partyName: String, balance: Double) {
+        val phone = db.partyPhone(partyId) ?: ""
+        val body = EditText(this).apply {
+            setText(WhatsApp.reminderText(partyName, balance, StoreInfo.name(this@MessagesActivity)))
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 4
+        }
+        val phoneInput = EditText(this).apply {
+            setText(phone)
+            hint = "رقم الواتساب"
+            inputType = InputType.TYPE_CLASS_PHONE
+        }
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 8, 24, 8)
+            addView(phoneInput)
+            addView(body)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(partyName)
+            .setView(box)
+            .setNegativeButton("إلغاء", null)
+            .setPositiveButton("اختار الميعاد") { _, _ ->
+                val number = phoneInput.text.toString().trim()
+                val text = body.text.toString().trim()
+                if (number.isEmpty() || text.isEmpty()) {
+                    AlertDialog.Builder(this).setMessage("محتاج رقم ونص.").setPositiveButton("تمام", null).show()
+                    return@setPositiveButton
+                }
+                pickDateTime { ms ->
+                    db.scheduleMessage(partyId, number, text, ms)
+                    MessageScheduler.reschedule(this)
+                    build()
+                }
+            }
+            .show()
+    }
+
+    private fun pickDateTime(onPicked: (Long) -> Unit) {
+        val cal = Calendar.getInstance()
+        DatePickerDialog(this, { _, y, m, d ->
+            cal.set(Calendar.YEAR, y)
+            cal.set(Calendar.MONTH, m)
+            cal.set(Calendar.DAY_OF_MONTH, d)
+            TimePickerDialog(this, { _, h, min ->
+                cal.set(Calendar.HOUR_OF_DAY, h)
+                cal.set(Calendar.MINUTE, min)
+                cal.set(Calendar.SECOND, 0)
+                cal.set(Calendar.MILLISECOND, 0)
+                onPicked(cal.timeInMillis)
+            }, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE), false).show()
+        }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+    }
+
+    private fun money(v: Double): String =
+        "\u2066" + String.format(java.util.Locale.US, "%,.2f", v) + "\u2069"
+}

@@ -42,4 +42,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.12.2")
+    // **قياس التشفير**: نفس المكتبة اللي التطبيق هيستخدمها، عشان الرقم يطلع من الشغل الحقيقي.
+    testImplementation("net.zetetic:android-database-sqlcipher:4.5.4")
+    testImplementation("androidx.sqlite:sqlite:2.4.0")
 }
