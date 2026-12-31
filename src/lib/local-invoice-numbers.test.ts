@@ -28,9 +28,14 @@ describe("أرقام الفواتير على الجهاز", () => {
     expect(takeInvoiceNumber(UID, "cash_sale")).toBe("L-CS-00003");
   });
 
-  it("كل نوع ليه سلسلته", () => {
+  it("سلسلة واحدة مشتركة لكل الأنواع", () => {
+    /**
+     * **رقم واحد مشترك** (٢٤ ديسمبر ٢٠٢٦، ٣٣٦/٣٣٨): كل نوع كان ليه عدّاده، والشاشة بتعرض آخر الأرقام
+     * بلا بادئة — ففاتورة ومرتجع وسند وعرض سعر كلهم طلعوا «00001» في نفس اليوم. العدّاد بقى واحد
+     * (`invoice-numbers.ts:252-276`)، فالرقم التاني بيكمّل من الأول مهما اختلف النوع.
+     */
     expect(takeInvoiceNumber(UID, "cash_sale")).toBe("L-CS-00001");
-    expect(takeInvoiceNumber(UID, "purchase")).toBe("L-PU-00001");
+    expect(takeInvoiceNumber(UID, "purchase")).toBe("L-PU-00002");
   });
 
   it("لما يبقى فيه بلوك من السيرفر، الرقم بييجي منه مش من المحلي", () => {
@@ -39,6 +44,11 @@ describe("أرقام الفواتير على الجهاز", () => {
     // والبلوك خلص ⇒ رجعنا للمحلي ببادئته، مش لرقم سيرفر وهمي
     expect(takeInvoiceNumber(UID, "cash_sale")).toBe("CS-04201");
     expect(takeInvoiceNumber(UID, "cash_sale")).toBe("CS-04202");
-    expect(takeInvoiceNumber(UID, "cash_sale")).toBe("L-CS-00001");
+    /**
+     * **بعد البلوك: البادئة `L` والأرضية محترمة** (٢٣ ديسمبر ٢٠٢٦، ٢٥٧ + `invoice-numbers.ts:150-157`):
+     * الرقم المحلي ما بينزلش تحت آخر رقم اتصدر، فبعد ٤٢٠٢ بيكمّل ٤٢٠٣ ببادئة `L` — مش `00001`
+     * (اللي كان هيرجع العدّاد لورا على جهاز فيه أرقام).
+     */
+    expect(takeInvoiceNumber(UID, "cash_sale")).toBe("L-CS-04203");
   });
 });

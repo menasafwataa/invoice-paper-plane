@@ -5,6 +5,10 @@ import type { NewInvoice } from "./data";
 
 const uid = "user-1";
 
+/**
+ * **سطر واحد يطابق الإجمالي** (٣١ ديسمبر ٢٠٢٦): `enqueueInvoice` بترفض فاتورة إجماليها > ٠ وبلا بنود
+ * (`assertInvoiceHasItems`) قبل ما تدخل الطابور — والتستات دي عن الترقيم مش عن البنود.
+ */
 const invoice = (number?: string): NewInvoice => ({
   invoice_type: "cash_sale",
   party_id: null,
@@ -16,6 +20,7 @@ const invoice = (number?: string): NewInvoice => ({
   notes: null,
   ...(number ? { number } : {}),
 });
+const line = [{ product_id: "p1", qty: 1, price: 100, total: 100 } as never];
 
 beforeEach(() => localStorage.clear());
 
@@ -37,7 +42,8 @@ describe("invoice numbers taken on the device", () => {
      * البلوك خلص: الرقم بييجي من سلسلة الجهاز ببادئة `L`، مش `null`. ورقة من غير رقم مش ورقة
      * (٢٣ ديسمبر ٢٠٢٦، ٢٥٧) — والبادئة تمنع أي التباس مع أرقام السيرفر.
      */
-    expect(takeInvoiceNumber(uid, "cash_sale")).toBe("L-CS-00001");
+    // بعد البلوك: بادئة `L` وسلسلة محلية بتكمّل من آخر رقم (٥٠٢) — ما بترجعش لـ١.
+    expect(takeInvoiceNumber(uid, "cash_sale")).toBe("L-CS-00503");
     expect(numbersLeft(uid)).toBe(0);
     expect(readBlocks(uid)).toEqual([]);
   });
@@ -58,9 +64,9 @@ describe("invoice numbers taken on the device", () => {
 
   it("numbers what is already waiting on the device, and only the new invoices", () => {
     addBlock(uid, 700, 701);
-    enqueueInvoice(uid, invoice(), [], 1, "L-a");
-    enqueueInvoice(uid, invoice(), [], 2, "L-b");
-    enqueueInvoice(uid, invoice("CS-00001"), [], 3, "L-c");
+    enqueueInvoice(uid, invoice(), line, 1, "L-a");
+    enqueueInvoice(uid, invoice(), line, 2, "L-b");
+    enqueueInvoice(uid, invoice("CS-00001"), line, 3, "L-c");
     enqueueInvoiceUpdate(uid, "server-id", invoice(), [], 4);
     // The owner has no rep code: null means «known to be none», not «unknown».
     expect(numberQueuedInvoices(uid, null)).toBe(2);
@@ -73,14 +79,14 @@ describe("invoice numbers taken on the device", () => {
     const edit = q.find((x) => x.kind === "update")!;
     expect(edit.invoice.number).toBeUndefined();
     // Nothing left: a third queued invoice stays without one until the next block.
-    enqueueInvoice(uid, invoice(), [], 5, "L-d");
+    enqueueInvoice(uid, invoice(), line, 5, "L-d");
     expect(numberQueuedInvoices(uid, null)).toBe(0);
     expect(readQueue(uid).find((x) => x.localId === "L-d")!.invoice.number).toBeUndefined();
   });
 
   it("writes nothing while the rep code is unknown", () => {
     addBlock(uid, 800, 801);
-    enqueueInvoice(uid, invoice(), [], 1, "L-x");
+    enqueueInvoice(uid, invoice(), line, 1, "L-x");
     // undefined = the team row has not loaded: a number built without his rep code would be refused
     // by the server, so it is left for the server to give.
     expect(numberQueuedInvoices(uid, undefined)).toBe(0);
