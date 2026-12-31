@@ -21,6 +21,7 @@ class ActivationRequestTest {
         val m = ActivationRequest.message("", "", "UKSWP-LNF2Q")
         assertTrue(m.contains("المحل: —"))
         assertTrue(m.contains("الموبايل: —"))
-        assertEquals(3, m.lines().count { it.isNotBlank() })
+        // أربع سطور: العنوان + البصمة + المحل + الموبايل، ومفيش سطر فاضي في النص
+        assertEquals(4, m.lines().count { it.isNotBlank() })
     }
 }
