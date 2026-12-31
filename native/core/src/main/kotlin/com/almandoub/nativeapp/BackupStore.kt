@@ -1438,17 +1438,27 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 if (a.tail != null && b.tail != null && a.tail != b.tail) return@Comparator a.tail.compareTo(b.tail)
                 a.id.compareTo(b.id)
             })
-            // **«الرصيد بعد الفاتورة» = آخر سطر في الكشف** (رصيد الحساب النهاردة) — نفس اللي شاشة
-            // الفاتورة في الويب بتعرضه (`currentForBlock = bal.closing`)، مش رقم تالت من عندنا.
-            val closing = Money.round2(list.fold(opening[pid] ?: 0.0) { acc, m -> acc + m.delta })
             var running = opening[pid] ?: 0.0
-            for (m in list) {
+            for (i in list.indices) {
+                val m = list[i]
                 val before = Money.round2(running)
                 running = Money.round2(running + m.delta)
                 if (!m.isInvoice) continue
+                // **«الحساب الحالي» = السابق + أثر المستند + السندات اللي بعده**: كده الخمسة سطور
+                // بتقفل حسابيًا (السابق + الفاتورة − المدفوع = الحالي) على أي فاتورة، مهما كان
+                // فيه مستندات بعدها. الفواتير اللي بعدها **مش** داخلة — السؤال «بعد الفاتورة دي».
+                var after = 0.0
+                for (j in i + 1 until list.size) {
+                    val n = list[j]
+                    if (n.isInvoice) continue
+                    if (countedIn[m.id]?.contains(n.id) == true) continue
+                    if (n.at < m.at) continue
+                    after += n.delta
+                }
+                val current = Money.round2(before + (effect[m.id] ?: 0.0) + after)
                 sql.exec(
                     "UPDATE invoices SET previous = ?, balance_after = ? WHERE id = ?",
-                    listOf(before, closing, m.id),
+                    listOf(before, current, m.id),
                 )
             }
         }

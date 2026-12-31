@@ -228,24 +228,29 @@ object Paper {
     fun accountLines(d: BackupStore.InvoiceDetail): List<AccountLine> {
         val purchase = d.type == "purchase" || d.type == "purchase_return"
         val isReturn = d.type == "sale_return" || d.type == "purchase_return"
-        val invoiceTotal = Math.abs(d.total)
+        // **إشارة الإجمالي زي ما هي**: فيه فواتير إجماليها سالب (تسوية/خصم) — طرحها بالقيمة
+        // المطلقة كان بيخلي «المدفوع» يطلع سالب على مستند بيع.
+        val invoiceTotal = d.total
         val grand = Money.round2(d.previousBalance + if (isReturn) -invoiceTotal else invoiceTotal)
         val prevSide = sideWord(d.previousBalance, purchase)
         val curSide = sideWord(d.balanceAfter, purchase)
         fun fig(v: Double, side: String): String = money(if (side.isEmpty()) v else Math.abs(v))
+        // **المدفوع مشتقّ من السطور التانية**: السابق + الفاتورة − الحالي. كده الخمسة سطور
+        // بتقفل على أي فاتورة، والمدفوع بيشمل السندات اللي اتخصمت على المستند ده.
+        val paidLine = Money.round2(d.previousBalance + (if (isReturn) -Math.abs(invoiceTotal) else invoiceTotal) - d.balanceAfter)
         // **فاتورة بلا طرف مالهاش حساب**: ما ينفعش نطبع «الحساب السابق 0.00» و«الحالي 0.00».
         if (d.partyId == null) {
             return listOf(
-                AccountLine("اجمالي الفاتورة", money(invoiceTotal)),
-                AccountLine("المدفوع", money(d.paidShown)),
+                AccountLine("اجمالي الفاتورة", money(Math.abs(invoiceTotal))),
+                AccountLine(if (paidLine < -0.004) "ردّ كاش" else "المدفوع", money(Math.abs(paidLine))),
                 AccountLine("الباقي", money(Math.max(d.remaining ?: 0.0, 0.0))),
             )
         }
         return listOf(
             AccountLine("الحساب السابق" + if (prevSide.isEmpty()) "" else " $prevSide", fig(d.previousBalance, prevSide)),
-            AccountLine("اجمالي الفاتورة", money(invoiceTotal)),
+            AccountLine("اجمالي الفاتورة", money(Math.abs(invoiceTotal))),
             AccountLine("الاجمالي", fig(grand, prevSide)),
-            AccountLine("المدفوع", money(d.paidShown)),
+            AccountLine(if (paidLine < -0.004) "ردّ كاش" else "المدفوع", money(Math.abs(paidLine))),
             AccountLine("الحساب الحالي" + if (curSide.isEmpty()) "" else " $curSide", fig(d.balanceAfter, curSide)),
         )
     }

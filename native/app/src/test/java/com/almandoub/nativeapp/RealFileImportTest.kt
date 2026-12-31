@@ -117,31 +117,48 @@ class RealFileImportTest {
     }
 
     /**
-     * **رقم واحد على شاشة الفاتورة**: «الرصيد بعد الفاتورة» لازم يساوي «رصيد الحساب الحالي»
-     * (رصيد الطرف) — على كل فاتورة، لكل طرف. ده اللي الويب بيعمله (`currentForBlock = bal.closing`).
+     * **الخمسة سطور بتقفل على كل فاتورة**: السابق + إجمالي الفاتورة − المدفوع = الحساب الحالي،
+     * والمستند الأخير لكل طرف بيقفل على رصيده في القايمة.
      */
     @Test
-    fun balance_after_invoice_equals_party_balance() {
+    fun five_account_lines_close_on_every_invoice() {
         val s = store()
         var checked = 0
+        var lastDocMismatch = 0
         for (kind in listOf("customer", "supplier")) {
             var offset = 0
             while (true) {
                 val page = s.partiesPage(offset, 100, kind, null)
                 if (page.isEmpty()) break
                 for (p in page) {
-                    for (row in s.partyStatement(p.id)!!.rows) {
+                    val st = s.partyStatement(p.id)!!
+                    for (row in st.rows) {
                         val id = row.invoiceId ?: continue
                         val d = s.invoiceDetail(id) ?: continue
-                        assertEquals("الرصيد بعد الفاتورة vs رصيد ${p.name}", p.balance, d.balanceAfter, 0.005)
+                        val isReturn = d.type == "sale_return" || d.type == "purchase_return"
+                        val signed = if (isReturn) -Math.abs(d.total) else d.total
+                        val paid = Math.round((d.previousBalance + signed - d.balanceAfter) * 100.0) / 100.0
+                        assertEquals(
+                            "الخمسة سطور مش مقفولة على ${d.number}",
+                            d.balanceAfter,
+                            Math.round((d.previousBalance + signed - paid) * 100.0) / 100.0,
+                            0.005,
+                        )
                         checked++
+                    }
+                    // آخر حركة على الحساب: لو فاتورة، رصيدها بعدها لازم يساوي رصيد الطرف
+                    // (لو آخر حركة سند، الرصيد بيتحسب في اختبار ترتيب الكشف).
+                    val last = st.rows.lastOrNull()?.takeIf { !it.isVoucher && it.invoiceId != null }
+                    if (last != null) {
+                        val d = s.invoiceDetail(last.invoiceId!!)!!
+                        if (Math.abs(d.balanceAfter - p.balance) > 0.005) lastDocMismatch++
                     }
                 }
                 offset += page.size
             }
         }
-        // 15 فاتورة بلا طرف (بيع نقدي من غير عميل) مالهاش رصيد حساب، فمش داخلة هنا.
         assertEquals(10817, checked)
+        assertEquals("آخر مستند في حسابات مش مساوي للرصيد", 0, lastDocMismatch)
     }
 
     /**

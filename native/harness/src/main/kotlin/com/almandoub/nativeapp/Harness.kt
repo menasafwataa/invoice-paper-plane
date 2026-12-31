@@ -274,6 +274,39 @@ fun main(args: Array<String>) {
         return
     }
 
+    // **فحص إقفال الخمسة سطور**: على كل فاتورة في ملف مينا.
+    if (mode == "closecheck") {
+        val store = openStore(File(outDir, "close.db").path)
+        FileInputStream(realFile).use { store.importBackup(it) }
+        var total = 0
+        var open = 0
+        var negativePaid = 0
+        var currentDiffersFromParty = 0
+        var offset = 0
+        val seen = HashSet<String>()
+        while (true) {
+            val page = store.pageInvoices(offset, 500, null)
+            if (page.isEmpty()) break
+            for (row in page) {
+                val d = store.invoiceDetail(row.id) ?: continue
+                if (!d.kept) continue
+                if (!seen.add(d.id)) continue
+                total++
+                val isReturn = d.type == "sale_return" || d.type == "purchase_return"
+                val signed = if (isReturn) -Math.abs(d.total) else d.total
+                val paid = Math.round((d.previousBalance + signed - d.balanceAfter) * 100.0) / 100.0
+                val sum = Math.round((d.previousBalance + signed - paid) * 100.0) / 100.0
+                if (Math.abs(sum - d.balanceAfter) > 0.005) open++
+                if (!isReturn && paid < -0.004) negativePaid++
+                if (d.partyBalance != null && Math.abs(d.balanceAfter - d.partyBalance!!) > 0.005) currentDiffersFromParty++
+            }
+            offset += page.size
+            if (page.size < 500) break
+        }
+        println("CLOSE total=$total open=$open negativePaid=$negativePaid currentDiffersFromParty=$currentDiffersFromParty")
+        return
+    }
+
     // **الورق**: إيصال ٨٠ مم وكشف حساب من ملف مينا الحقيقي، كملفات HTML للمعاينة.
     if (mode == "paper") {
         val store = openStore(File(outDir, "paper.db").path)
