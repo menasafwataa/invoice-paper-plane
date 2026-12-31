@@ -136,12 +136,12 @@ class MainActivity : Activity() {
         // **بلاطات ملوّنة بشيب أيقونة** (theme.json): كل وظيفة ليها لونها، والظل حاد بلون أغمق.
         val barViews = ArrayList<View>()
         // الاستيراد أول بلاطة: كان رقم ٨ في شريط بيتسحب، فمينا ما شافهوش والقاعدة فضلت فاضية.
-        barViews.add(actionTile("استورد نسخة", "⇩", Tokens.accent, Tokens.accentDark) { pickBackup() })
+        barViews.add(actionTile("استورد نسخة", "⇩", Tokens.info, Tokens.skyDark) { pickBackup() })
         cancelImport = Tokens.action(this, "إلغاء", primary = true).apply {
             visibility = View.GONE
             setOnClickListener { cancelFlag.set(true); text = "بيلغي…" }
         }
-        barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.accentDark, Tokens.navy2) { createBackup() })
+        barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.negative, Tokens.coralDark) { createBackup() })
         barViews.add(actionTile("فاتورة جديدة", "＋", Tokens.accent, Tokens.accentDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java))
         })
@@ -186,6 +186,8 @@ class MainActivity : Activity() {
 
         search = EditText(this).apply {
             hint = getString(R.string.search_hint)
+            background = Tokens.plate(this@MainActivity, Tokens.surface, Tokens.border)
+            setPadding(dp(14), dp(10), dp(14), dp(14))
             textSize = 14f
         }
         root.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
