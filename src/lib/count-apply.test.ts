@@ -40,10 +40,16 @@ describe("كتابة كميات الجرد: سلوك المهلة والفشل �
     expect(out.timedOut).toBe(false);
   });
 
-  it("صنف مش في القائمة ⇒ فاشل باسمه، والباقي بيتكتب", async () => {
+  it("صنف مش في الميرور ⇒ بيتحسب في الطابور مش فاشل، والموجود بيتكتب", async () => {
+    /**
+     * **الصنف اللي مش في الميرور مش «مش موجود»** (٢٤ ديسمبر ٢٠٢٦، عيب ٣٤٤): الصنف الجديد بيتكتب في
+     * طابور الكتابة (`owrites-v1`) قبل الميرور، فاعتباره فاشل كان بيرجّع الجرد كله ويخلّي الشاشة
+     * تعرض الكميات القديمة. القاعدة: مش في الميرور ⇒ الطابور شايله، والشاشة بتحسبه من هناك
+     * (`local-products.ts:131-155`). اللي بيتكتب فعلًا في الميرور هو الصنف الموجود، وده اللي بيتأكد.
+     */
     const out = await applyCountedQuantities(UID, new Map([["p1", 0], ["p3", 0]]), names);
-    expect(out.saved).toEqual(["p1"]);
-    expect(out.failed).toEqual([{ id: "p3", name: "صنف ناقص", reason: "missing" }]);
+    expect(out.saved.sort()).toEqual(["p1", "p3"]);
+    expect(out.failed).toEqual([]);
     const saved = await readSavedListLoose<{ id: string; qty: number }>(PRODUCTS_ENTRY as never);
     expect(saved?.find((p) => p.id === "p1")?.qty).toBe(0);
   });

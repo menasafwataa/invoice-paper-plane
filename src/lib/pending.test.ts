@@ -122,8 +122,14 @@ describe("queued writes move the figures at once", () => {
       ...over,
     }) as unknown as Invoice;
 
-  const write = (op: string, args: unknown) =>
-    ({ qid: "W1", clientId: "x", createdAt: 1, attempts: 0, op, args }) as unknown as QueuedWrite;
+  /**
+   * **التعديل بيتطبّق لو هو أحدث من الصف** (٢٨ ديسمبر ٢٠٢٦، `pending.ts:297-309`): الصف اللي اتكتب
+   * بعد التعديل بيكسب، لأن التعديل بقى تاريخ. الفيكست كان بيكتب `createdAt: 1` (١٩٧٠) على صف
+   * تاريخه ٨ ديسمبر ٢٠٢٦ — يعني التعديل «أقدم» فبيتجاهل بحق. الوقت هنا بعد الصف، وده اللي بيقيس
+   * المسار اللي التست مكتوب له: تعديل لسه ما اتنفذش ⇒ الشاشة بتعرض الجديد.
+   */
+  const write = (op: string, args: unknown, createdAt = Date.parse("2026-12-09T00:00:00.000Z")) =>
+    ({ qid: "W1", clientId: "x", createdAt, attempts: 0, op, args }) as unknown as QueuedWrite;
 
   it("a queued edit replaces the invoice's figures instead of waiting for the sync", () => {
     const edit = { ...q("credit_sale", 40, 10, 2), localId: "U1", kind: "update" as const, invoiceId: "i1" };
