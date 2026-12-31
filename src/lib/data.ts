@@ -1087,6 +1087,13 @@ export function downloadInvoicesInBackground(uid: string, onlyMine: string | nul
  * لما مفيش كتابة، و`rev` بيغيّره مع أي كتابة)، ومرجع صفوف المستندات (`invoiceDocsCache` بيتصفّر مع
  * أي حفظ/تعديل)، ونص الطابور المخزّن. مفيش مدخل بيتغيّر من غير ما المفتاح يتغيّر، فالناتج ما بيتغيّرش.
  */
+/**
+ * **مصفوفة فاضية واحدة للمسار اللي مش بيقرا مستندات** (٣١ ديسمبر ٢٠٢٦): الميمو بيقارن مرجع
+ * `docs`، وكان المسار ده بيرجّع `[]` جديدة كل نداء، فالمفتاح عمره ما طابق والبناء كان بيتكرر في
+ * كل نداء من غير مستندات (مسار `limit` مثلًا). مرجع ثابت واحد بيخلّي الميمو يشتغل زي ما هو مقصود.
+ */
+const NO_DOCUMENTS: Invoice[] = [];
+
 let invoicesForScreenMemo: {
   uid: string;
   lists: Array<unknown>;
@@ -1239,7 +1246,7 @@ export async function invoicesForScreen(
    * (`readEntriesWithPrefix` → `readEntryBatch`)، فالقراءة الكاملة بتخلص، و`lastEntriesReadWasComplete`
    * هي اللي بتقول لو فيه دفعة فشلت.
    */
-  const docs = uid && opts.withDocuments ? await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]) : ([] as Invoice[]);
+  const docs = uid && opts.withDocuments ? await readInvoiceDocuments<Invoice>(uid).catch(() => [] as Invoice[]) : NO_DOCUMENTS;
   const queueText = uid ? queueRevision(uid) : "";
   const memo = invoicesForScreenMemo;
   if (
