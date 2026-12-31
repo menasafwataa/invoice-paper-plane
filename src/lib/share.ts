@@ -1538,7 +1538,12 @@ export function statementHtml(
     rows.map((r) => [
       `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
       r.info ? "" : statementMove(r.debit, r.credit),
-      pmoney(r.balance),
+      /**
+       * **سطر «شيك تحت التحصيل» مالوش رصيد** (٣١ ديسمبر ٢٠٢٦): السطر ده ملاحظة مش حركة، ورصيده
+       * مخزّن ٠ عشان ما يتجمعش — والورق كان بيطبع الـ٠ في خانة الرصيد، فالعميل يقرا «رصيد ٠» جنب
+       * شيك لسه بيتحصّل. الخانة بتفضل فاضية زي خانة الحركة بالحرف.
+       */
+      r.info ? "" : pmoney(r.balance),
     ]),
     undefined,
     // **مفيش عامية على ورقة بتطلع للعميل** (قرار مينا، ٢٤ ديسمبر ٢٠٢٦): «مفيش حركات» بقت
@@ -1585,7 +1590,8 @@ export function statementPagesHtml(
       slice.map((r) => [
         `${escapeHtml(r.label)}${r.date ? `<span class="note" style="text-align:right">${pdate(r.date)}</span>` : ""}`,
         r.info ? "" : statementMove(r.debit, r.credit),
-        pmoney(r.balance),
+        // سطر «شيك تحت التحصيل» ملاحظة مش حركة: خانة الرصيد فاضية، مش ٠ (٣١ ديسمبر ٢٠٢٦).
+        r.info ? "" : pmoney(r.balance),
       ]),
     );
     const last = i === pages - 1;

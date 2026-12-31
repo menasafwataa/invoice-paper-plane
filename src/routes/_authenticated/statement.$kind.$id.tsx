@@ -651,7 +651,8 @@ function StatementBody() {
   const csv = () =>
     downloadXlsx(`${t("كشف حساب")}-${party.name}.xlsx`, [
       [t("التاريخ"), t("البيان"), t("مدين"), t("دائن"), t("الرصيد")],
-      ...printableRows.map((r) => [r.date ? formatDateTime(r.date) : "", r.label, r.debit || "", r.credit || "", r.balance]),
+      // سطر «شيك تحت التحصيل» ملاحظة مش حركة: خانة الرصيد فاضية في الإكسل كمان، مش ٠ (٣١ ديسمبر ٢٠٢٦).
+      ...printableRows.map((r) => [r.date ? formatDateTime(r.date) : "", r.label, r.debit || "", r.credit || "", r.info ? "" : r.balance]),
     ]);
 
   /** The rows that make up one voucher: a split collection is several, a plain one is itself. */
