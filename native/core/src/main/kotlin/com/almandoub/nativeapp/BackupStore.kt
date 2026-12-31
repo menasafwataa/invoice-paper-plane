@@ -1245,13 +1245,17 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val total: Double get() = overrideTotal ?: linesTotal
     }
 
-    /** بادئة الرقم زي البرنامج الحالي: CS · CR · PU · SR · PR. */
+    /**
+     * **بادئة الرقم** لما مفيش مستند سابق يكمّل عليه (شركة جديدة فاضية).
+     * **شكل واحد للنوع في البرنامج كله**: أرقام مينا الحقيقية `L-CS-16730`، فالجديد على شركة
+     * فاضية يبدأ `L-CS-00001` — مش `CS-00001`. لو الشكلين اختلفوا، العميل بيشوف غلط.
+     */
     fun numberPrefix(type: String): String = when (type) {
-        "cash_sale" -> "CS"
-        "credit_sale" -> "CR"
-        "purchase" -> "PU"
-        "sale_return" -> "SR"
-        else -> "PR"
+        "cash_sale" -> "L-CS"
+        "credit_sale" -> "L-CR"
+        "purchase" -> "L-PU"
+        "sale_return" -> "L-SR"
+        else -> "L-PR"
     }
 
     /**
