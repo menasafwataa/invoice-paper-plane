@@ -22,6 +22,7 @@ class DiagnosticsActivity : ChildActivity() {
     private lateinit var col: LinearLayout
     private lateinit var db: BackupStore
     private var lastSpeed: String? = null
+    private var lastRecompute: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,6 +92,27 @@ class DiagnosticsActivity : ChildActivity() {
             "حجم القاعدة (قرص مش رام)" to mb(dbMb),
             "مطابقة الملف" to (db.importCheckLine() ?: "—"),
         )))
+
+        // **الطريق الكامل**: بيعيد حساب القاعدة كلها من المستندات. الحفظ بقى يحسب اللي اتغيّر بس،
+        // والزرار ده هو اللي بيثبت إن الأرقام صح لما يبقى فيه شك.
+        val fullCard = card("إعادة الحساب الكامل", listOf(
+            "آخر إعادة حساب" to (lastRecompute ?: "لسه ما اتعملتش من هنا"),
+        ))
+        fullCard.addView(Tokens.action(this, "أعد حساب القاعدة كلها", primary = true).apply {
+            setOnClickListener {
+                val t0 = System.currentTimeMillis()
+                val ok = try {
+                    db.recomputeAll()
+                    true
+                } catch (e: Throwable) {
+                    false
+                }
+                val ms = System.currentTimeMillis() - t0
+                lastRecompute = if (ok) "خلصت في " + ms + " مللي" else "فشلت — شوف الرسالة"
+                render()
+            }
+        })
+        col.addView(fullCard)
 
         val again = Tokens.action(this, "اقيس تاني")
         again.setOnClickListener { render() }

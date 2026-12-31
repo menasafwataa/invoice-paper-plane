@@ -102,4 +102,22 @@ class LicenseTest {
         // كود موقّع بمفتاح تاني ما بيتقبلش بالمفتاح اللي في البرنامج
         assertTrue(License.verify(code(), "ABCDE-FGHIJ", "2026-12-31") is License.Result.Bad)
     }
+
+    /**
+     * **الدليل اللي بيطلبوه**: نفس الكود، مرة سليم ومرة محرّف في نص التوقيع —
+     * لازم الأول يتقبل والتاني يترفض بسببه. لو التست بقى بيكدب، ده اللي هيكشفه.
+     */
+    @Test
+    fun a_valid_code_is_accepted_and_the_same_code_tampered_in_the_middle_is_rejected() {
+        val good = code()
+        val valid = License.verify(good, "ABCDE-FGHIJ", "2026-12-31", pubB64())
+        val sigStart = good.lastIndexOf('.') + 1
+        val mid = sigStart + (good.length - sigStart) / 2
+        val tampered = good.substring(0, mid) + (if (good[mid] == 'A') "B" else "A") + good.substring(mid + 1)
+        val bad = License.verify(tampered, "ABCDE-FGHIJ", "2026-12-31", pubB64())
+        println("VALID-CODE -> " + (if (valid is License.Result.Ok) "مقبول" else "مرفوض"))
+        println("TAMPERED-CODE -> " + (if (bad is License.Result.Bad) "مرفوض: " + bad.reason else "مقبول"))
+        assertTrue("الكود السليم لازم يتقبل", valid is License.Result.Ok)
+        assertTrue("المحرّف لازم يترفض", bad is License.Result.Bad)
+    }
 }
