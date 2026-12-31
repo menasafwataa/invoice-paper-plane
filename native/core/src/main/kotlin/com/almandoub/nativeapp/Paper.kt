@@ -10,6 +10,18 @@ object Paper {
 
     fun money(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
 
+    /** الكمية كرقم صحيح لو هي كده: ٦ مش ٦٫٠. */
+    fun qtyText(v: Double): String =
+        if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString()
+        else String.format(java.util.Locale.US, "%.2f", v)
+
+    /**
+     * **إجمالي الكمية** = مجموع كميات البنود — مش مستنتج من أي رقم فلوس.
+     * البنود اللي كميتها صفر أو سالبة ما بتتحسبش.
+     */
+    fun totalQty(d: BackupStore.InvoiceDetail): Double =
+        Money.round2(d.lines.sumOf { if (it.qty > 0) it.qty else 0.0 })
+
     fun typeLabel(type: String): String = when (type) {
         "cash_sale" -> "بيع نقدي"
         "credit_sale" -> "بيع آجل"
@@ -34,6 +46,8 @@ object Paper {
             }
             sb.appendLine()
         }
+        val tq = totalQty(d)
+        if (tq > 0) sb.appendLine("إجمالي الكمية: " + qtyText(tq))
         for (l in accountLines(d)) sb.appendLine("${l.label}: ${l.value}")
         if (d.overpaid > 0.005) {
             sb.appendLine("زيادة مدفوعة: ${money(d.overpaid)}" + overpaidNote(d))
@@ -68,6 +82,7 @@ object Paper {
               <tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>
               $rows
             </table>
+            ${if (totalQty(d) > 0) "<div class=\"qtytotal\">إجمالي الكمية: " + qtyText(totalQty(d)) + "</div>" else ""}
             <table class="totals">
               ${accountLines(d).joinToString("") { "<tr><td>" + esc(it.label) + "</td><td>" + esc(it.value) + "</td></tr>" }}
               ${if (d.overpaid > 0.005) "<tr><td>زيادة مدفوعة" + overpaidNote(d) + "</td><td>" + money(d.overpaid) + "</td></tr>" else ""}
@@ -115,6 +130,7 @@ object Paper {
             <div class=\"doc\">${esc(d.partyName)} · ${esc(dateText(d.createdAt))}</div>
             <hr>
             <table>$items</table>
+            ${if (totalQty(d) > 0) "<div class=\"doc\">إجمالي الكمية: " + qtyText(totalQty(d)) + "</div>" else ""}
             <hr>
             <table>${accountLines(d).let { list ->
                 list.joinToString("") { line ->

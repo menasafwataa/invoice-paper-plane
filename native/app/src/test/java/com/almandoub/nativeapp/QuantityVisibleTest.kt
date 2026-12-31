@@ -111,4 +111,51 @@ class QuantityVisibleTest {
         ).setup().get()
         shoot(edit, "edit")
     }
+
+    /** فاتورة ٣ بنود بكميات ٥ و١ و١ → «إجمالي الكمية: ٧» في الأربع أماكن. */
+    @Test
+    fun total_quantity_appears_everywhere() {
+        val s = store()
+        val item = s.itemsPage(0, 1, null).first()
+        val party = s.partiesPage(0, 1, "customer").firstOrNull()
+        val id = s.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "cash_sale",
+                partyId = party?.id,
+                partyName = party?.name ?: "نقدي",
+                createdAt = "2026-12-31T09:00:00Z",
+                lines = listOf(
+                    BackupStore.DraftLine(item.id, item.name, item.unit, 5.0, 10.0),
+                    BackupStore.DraftLine(item.id, item.name, item.unit, 1.0, 10.0),
+                    BackupStore.DraftLine(item.id, item.name, item.unit, 1.0, 10.0),
+                ),
+                paid = 70.0,
+            ),
+        )
+        val d = s.invoiceDetail(id) ?: error("الفاتورة ما اتحفظتش")
+        val share = Paper.shareText(d, "محل مينا")
+        val print = Paper.printHtml(d, "محل مينا")
+        val thermal = Paper.thermalHtml(d, "محل مينا")
+        println("== إجمالي الكمية المتوقع ٧ · share=${share.contains("إجمالي الكمية: 7")} print=${print.contains("إجمالي الكمية: 7")} thermal=${thermal.contains("إجمالي الكمية: 7")}")
+        assertTrue("المشاركة: " + share.takeLast(400), share.contains("إجمالي الكمية: 7"))
+        assertTrue("الطباعة", print.contains("إجمالي الكمية: 7"))
+        assertTrue("الحرارية", thermal.contains("إجمالي الكمية: 7"))
+        // والشاشة: نفتح الفاتورة ونشوف السطر
+        AndroidDb.get(ctx).setSetting("first_open_done", "1")
+        StoreInfo.save(ctx, "محل مينا", "01000000000")
+        val view = Robolectric.buildActivity(
+            InvoiceActivity::class.java,
+            Intent(ctx, InvoiceActivity::class.java).putExtra("id", id),
+        ).setup().get()
+        settle()
+        val texts = ArrayList<String>()
+        fun walk(v: View) {
+            if (v is android.widget.TextView) v.text?.toString()?.let { texts.add(it) }
+            if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(view.window.decorView)
+        println("== على الشاشة: " + texts.filter { it.contains("الكمية") || it.contains("مجموع البنود") })
+        assertTrue("السطر مش على الشاشة: " + texts.filter { it.contains("الكمية") }, texts.any { it.contains("إجمالي الكمية") && it.contains("7") })
+        shoot(view, "total-qty")
+    }
 }

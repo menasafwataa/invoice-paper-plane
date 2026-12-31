@@ -37,7 +37,11 @@ data class HfMerchant(val guid: String, val name: String?, val kind: String?, va
 
 /** مصدر بيانات «احفظ الفواتير» — التنفيذ الحقيقي في التطبيق بيقرا SQLite، والتست بيقرا نفس الملف. */
 interface HafezSource {
-    fun bills(): List<HfBill>
+    /**
+     * **مستند واحد في المرة**: الملف ١٣ ألف مستند و٦٨ ألف بند — تحميلهم كلهم في الرام مرة واحدة
+     * كان بياخد ٥٠ ميجا على الـJVM. النداء ده بيمرّر مستند واحد وبعده بيرميه.
+     */
+    fun bills(onBill: (HfBill) -> Unit)
     fun items(): List<HfItem>
     fun merchants(): List<HfMerchant>
 }
@@ -76,6 +80,12 @@ object Hafez {
 
     private fun partyIdOf(merchant: String): String = "hf-m-" + merchant.trim()
 
+    private fun productRow(id: String, name: String, stock: Double): JSONObject = JSONObject()
+        .put("id", id).put("name", name).put("code", JSONObject.NULL)
+        .put("qty", stock).put("sale_price", 0.0).put("cost_price", 0.0)
+        .put("unit", JSONObject.NULL).put("min_qty", 0.0)
+        .put("unit2_name", JSONObject.NULL).put("unit2_factor", 1.0).put("unit2_price", 0.0)
+
     /**
      * يكتب نسخة بصيغة نسختنا الاحتياطية من ملف «احفظ الفواتير».
      *
@@ -85,17 +95,13 @@ object Hafez {
     fun convert(source: HafezSource, out: File): Plan {
         val merchants = source.merchants()
         val items = source.items()
-        val bills = source.bills()
 
-        // أسماء التجار اللي في الفواتير ومش في جدول التجار: بتدخل كأصناف/أطراف جديدة زي ما هي.
         val merchantByName = LinkedHashMap<String, HfMerchant>()
         for (m in merchants) {
             val n = m.name?.trim().orEmpty()
             if (n.isEmpty()) continue
             if (!merchantByName.containsKey(n)) merchantByName[n] = m
         }
-        val billNames = LinkedHashSet<String>()
-        for (b in bills) billNames.add(b.merchant.trim())
         val parties = ArrayList<JSONObject>()
         val dues = LinkedHashMap<String, Double>()
         val partyKind = LinkedHashMap<String, String>()
@@ -113,19 +119,7 @@ object Hafez {
             // وممكن يكون عنده مستندات ورصيدها مش صفر والملف بيقول صفر — فالتسوية لازم تشمله.
             dues[id] = m.due
         }
-        for (name in billNames) {
-            if (merchantByName.containsKey(name)) continue
-            val id = partyIdOf(name)
-            partyKind[id] = "customer"
-            parties.add(
-                JSONObject()
-                    .put("id", id).put("name", name).put("kind", "customer")
-                    .put("phone", JSONObject.NULL).put("opening_balance", 0.0)
-                    .put("price_list_id", JSONObject.NULL),
-            )
-        }
 
-        // الأصناف: اللي في جدول Item + أي اسم صنف جه في فاتورة ومش موجود.
         val products = ArrayList<JSONObject>()
         val productByName = LinkedHashMap<String, String>()
         var pseq = 0
@@ -134,26 +128,7 @@ object Hafez {
             if (n.isEmpty() || productByName.containsKey(n)) continue
             val id = if (it.guid.isBlank()) "hf-i-" + (pseq++) else it.guid
             productByName[n] = id
-            products.add(
-                JSONObject()
-                    .put("id", id).put("name", n).put("code", JSONObject.NULL)
-                    .put("qty", it.stock).put("sale_price", 0.0).put("cost_price", 0.0)
-                    .put("unit", JSONObject.NULL).put("min_qty", 0.0)
-                    .put("unit2_name", JSONObject.NULL).put("unit2_factor", 1.0).put("unit2_price", 0.0),
-            )
-        }
-        for (b in bills) for (l in b.items) {
-            val n = l.name?.trim().orEmpty()
-            if (n.isEmpty() || productByName.containsKey(n)) continue
-            val id = "hf-i-" + (pseq++)
-            productByName[n] = id
-            products.add(
-                JSONObject()
-                    .put("id", id).put("name", n).put("code", JSONObject.NULL)
-                    .put("qty", 0.0).put("sale_price", 0.0).put("cost_price", 0.0)
-                    .put("unit", JSONObject.NULL).put("min_qty", 0.0)
-                    .put("unit2_name", JSONObject.NULL).put("unit2_factor", 1.0).put("unit2_price", 0.0),
-            )
+            products.add(productRow(id, n, it.stock))
         }
 
         var invoices = 0
@@ -164,119 +139,153 @@ object Hafez {
         var additions = 0
         var fileTotal = 0.0
         var filePaid = 0.0
+        var lineSeq = 0
+
+        // **مستند واحد في المرة**: الفواتير والبنود بيتكتبوا في ملفين مؤقتين (مش في الرام)،
+        // والسندات (٢٬٤٤٤) بتتجمع كنص صغير. بعدها بنلف الملفين في الـgzip.
+        val invTmp = File(out.parentFile, out.name + ".inv")
+        val itemTmp = File(out.parentFile, out.name + ".itm")
+        val payBuf = StringBuilder()
+        val invW = invTmp.bufferedWriter(Charsets.UTF_8)
+        val itemW = itemTmp.bufferedWriter(Charsets.UTF_8)
+        var firstInv = true
+        var firstItem = true
+        var firstPay = true
+        try {
+            source.bills { b ->
+                val t = b.type.trim()
+                if (t == "0" || t == "1") {
+                    val notes = notesOf(b.notes)
+                    val at = iso(b.dateMs)
+                    val paidUp = b.paid >= b.total - 0.005
+                    val type = if (paidUp) "cash_sale" else "credit_sale"
+                    if (paidUp) cashSales++ else creditSales++
+                    val row = JSONObject()
+                        .put("id", b.guid)
+                        .put("number", b.serial.toString())
+                        .put("invoice_type", type)
+                        .put("party_id", partyIdOf(b.merchant))
+                        .put("party_name", b.merchant)
+                        .put("total", b.total)
+                        .put("paid_amount", b.paid)
+                        .put("created_at", at)
+                        .put("subtotal", b.total)
+                        .put("discount", notes?.optDouble("discount", 0.0) ?: 0.0)
+                        .put("extra_total", 0.0)
+                        .put("notes", notes?.optString("notes", "")?.ifBlank { null } ?: JSONObject.NULL)
+                        .put("payment_recorded", true)
+                        .put("refund_cash", 0.0)
+                        .put("stock_applied", true)
+                        .put("updated_at", at)
+                        .put("created_ms", b.dateMs)
+                        .put("balance_block", JSONObject.NULL)
+                        .put("ref_invoice_id", JSONObject.NULL)
+                        .put("paid_parts", JSONObject.NULL)
+                        .put("extra_charges", JSONObject.NULL)
+                    if (!firstInv) invW.write(",")
+                    firstInv = false
+                    invW.write(row.toString())
+                    invoices++
+                    fileTotal += b.total
+                    filePaid += b.paid
+                    for (l in b.items) {
+                        val n = l.name?.trim().orEmpty()
+                        if (n.isNotEmpty() && !productByName.containsKey(n)) {
+                            val id = "hf-i-" + (pseq++)
+                            productByName[n] = id
+                            products.add(productRow(id, n, 0.0))
+                        }
+                        val li = JSONObject()
+                            .put("id", b.guid + "#" + (lineSeq++))
+                            .put("invoice_id", b.guid)
+                            .put("product_id", productByName[n] ?: JSONObject.NULL)
+                            .put("product_name", n)
+                            .put("unit", JSONObject.NULL)
+                            .put("qty", l.qty)
+                            .put("price", l.price)
+                            .put("total", l.total)
+                            .put("unit_cost", JSONObject.NULL)
+                            .put("unit_factor", 1.0)
+                            .put("expiry_date", JSONObject.NULL)
+                        if (!firstItem) itemW.write(",")
+                        firstItem = false
+                        itemW.write(li.toString())
+                    }
+                } else if (t == "3" || t == "4") {
+                    val pid = partyIdOf(b.merchant)
+                    val kind = partyKind[pid] ?: "customer"
+                    val normal = if (kind == "supplier") "out" else "in"
+                    val direction = if (t == "3") normal else (if (normal == "in") "out" else "in")
+                    if (t == "3") receipts++ else additions++
+                    if (!firstPay) payBuf.append(",")
+                    firstPay = false
+                    payBuf.append(
+                        JSONObject()
+                            .put("id", "hf-p-" + b.guid)
+                            .put("party_type", kind)
+                            .put("party_id", pid)
+                            .put("amount", b.paid)
+                            .put("method", JSONObject.NULL)
+                            .put("created_at", iso(b.dateMs))
+                            .put("invoice_id", JSONObject.NULL)
+                            .put("direction", direction)
+                            .put("number", b.serial.toString())
+                            .toString(),
+                    )
+                    payments++
+                }
+                // أطراف ظهرت في الفواتير ومش في جدول التجار
+                val name = b.merchant.trim()
+                if (name.isNotEmpty() && !partyKind.containsKey(partyIdOf(name))) {
+                    val id = partyIdOf(name)
+                    partyKind[id] = "customer"
+                    parties.add(
+                        JSONObject()
+                            .put("id", id).put("name", name).put("kind", "customer")
+                            .put("phone", JSONObject.NULL).put("opening_balance", 0.0)
+                            .put("price_list_id", JSONObject.NULL),
+                    )
+                }
+            }
+        } finally {
+            invW.flush(); invW.close()
+            itemW.flush(); itemW.close()
+        }
 
         val gz = GZIPOutputStream(FileOutputStream(out), 1 shl 16).bufferedWriter(Charsets.UTF_8)
         try {
-            gz.write("{")
-            gz.write("\"invoices\":[")
-            var first = true
-            fun sep() { if (!first) gz.write(","); first = false }
-            for (b in bills) {
-                val t = b.type.trim()
-                if (t != "0" && t != "1") continue
-                val notes = notesOf(b.notes)
-                val at = iso(b.dateMs)
-                // **نقدي ولا آجل؟** بالقرار المتفق عليه: `paid_amount >= bill_total`، مش بعمود النوع.
-                val paidUp = b.paid >= b.total - 0.005
-                val type = if (paidUp) "cash_sale" else "credit_sale"
-                if (paidUp) cashSales++ else creditSales++
-                val row = JSONObject()
-                    .put("id", b.guid)
-                    .put("number", b.serial.toString())
-                    .put("invoice_type", type)
-                    .put("party_id", partyIdOf(b.merchant))
-                    .put("party_name", b.merchant)
-                    .put("total", b.total)
-                    .put("paid_amount", b.paid)
-                    .put("created_at", at)
-                    .put("subtotal", b.total)
-                    // الخصم بيتسجّل زي ما هو في الملف، مش بيتحسب على الإجمالي.
-                    .put("discount", notes?.optDouble("discount", 0.0) ?: 0.0)
-                    .put("extra_total", 0.0)
-                    .put("notes", notes?.optString("notes", "")?.ifBlank { null } ?: JSONObject.NULL)
-                    .put("payment_recorded", true)
-                    .put("refund_cash", 0.0)
-                    .put("stock_applied", true)
-                    .put("updated_at", at)
-                    .put("created_ms", b.dateMs)
-                    .put("balance_block", JSONObject.NULL)
-                    .put("ref_invoice_id", JSONObject.NULL)
-                    .put("paid_parts", JSONObject.NULL)
-                    .put("extra_charges", JSONObject.NULL)
-                sep(); gz.write(row.toString())
-                invoices++
-                fileTotal += b.total
-                filePaid += b.paid
-            }
+            gz.write("{\"invoices\":[")
+            invTmp.bufferedReader(Charsets.UTF_8).use { r -> r.copyTo(gz) }
             gz.write("],\"invoice_items\":[")
-            first = true
-            var seq = 0
-            for (b in bills) {
-                val t = b.type.trim()
-                if (t != "0" && t != "1") continue
-                for (l in b.items) {
-                    val n = l.name?.trim().orEmpty()
-                    val row = JSONObject()
-                        .put("id", b.guid + "#" + (seq++))
-                        .put("invoice_id", b.guid)
-                        .put("product_id", productByName[n] ?: JSONObject.NULL)
-                        .put("product_name", n)
-                        .put("unit", JSONObject.NULL)
-                        .put("qty", l.qty)
-                        .put("price", l.price)
-                        .put("total", l.total)
-                        .put("unit_cost", JSONObject.NULL)
-                        .put("unit_factor", 1.0)
-                        .put("expiry_date", JSONObject.NULL)
-                    sep(); gz.write(row.toString())
-                }
-            }
+            itemTmp.bufferedReader(Charsets.UTF_8).use { r -> r.copyTo(gz) }
             gz.write("],\"payments\":[")
-            first = true
-            for (b in bills) {
-                val t = b.type.trim()
-                if (t != "3" && t != "4") continue
-                val pid = partyIdOf(b.merchant)
-                val kind = partyKind[pid] ?: "customer"
-                val normal = if (kind == "supplier") "out" else "in"
-                // ٣ بيقلّل الرصيد (الاتجاه الطبيعي للطرف) · ٤ بيزيده (العكس).
-                val direction = if (t == "3") normal else (if (normal == "in") "out" else "in")
-                if (t == "3") receipts++ else additions++
-                val at = iso(b.dateMs)
-                val row = JSONObject()
-                    .put("id", "hf-p-" + b.guid)
-                    .put("party_type", kind)
-                    .put("party_id", pid)
-                    .put("amount", b.paid)
-                    .put("method", JSONObject.NULL)
-                    .put("created_at", at)
-                    .put("invoice_id", JSONObject.NULL)
-                    .put("direction", direction)
-                    .put("number", b.serial.toString())
-                sep(); gz.write(row.toString())
-                payments++
-            }
+            gz.write(payBuf.toString())
             gz.write("],\"customers\":[")
-            first = true
+            var first = true
             for (p in parties) {
                 if (p.optString("kind") != "customer") continue
-                sep(); gz.write(p.toString())
+                if (!first) gz.write(","); first = false
+                gz.write(p.toString())
             }
             gz.write("],\"suppliers\":[")
             first = true
             for (p in parties) {
                 if (p.optString("kind") != "supplier") continue
-                sep(); gz.write(p.toString())
+                if (!first) gz.write(","); first = false
+                gz.write(p.toString())
             }
             gz.write("],\"products\":[")
             first = true
             for (p in products) {
-                sep(); gz.write(p.toString())
+                if (!first) gz.write(","); first = false
+                gz.write(p.toString())
             }
             gz.write("]}")
         } finally {
             gz.flush()
             gz.close()
+            invTmp.delete()
+            itemTmp.delete()
         }
 
         return Plan(
@@ -285,7 +294,7 @@ object Hafez {
             invoices = invoices,
             payments = payments,
             products = products.size,
-            items = bills.sumOf { b -> b.items.size },
+            items = lineSeq,
             cashSales = cashSales,
             creditSales = creditSales,
             receipts = receipts,

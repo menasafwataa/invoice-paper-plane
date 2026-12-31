@@ -185,6 +185,9 @@ class InvoiceActivity : ChildActivity() {
             col.addView(line("${l.productName} · ${num(l.qty)} × ${money(l.price)} = ${money(l.total)}"))
         }
         col.addView(row("مجموع البنود", money(detail.linesTotal)))
+        // **إجمالي الكمية**: مجموع كميات البنود، مش مستنتج من الفلوس.
+        val tq = Paper.totalQty(detail)
+        if (tq > 0) col.addView(row("إجمالي الكمية", Paper.qtyText(tq)))
         // المقارنة مع **إجمالي الفاتورة** نفسه (مش مع المجموع قبل الخصم)، لأن الخصم والإضافات
         // بيخلوا الإجمالي رقم تالت.
         if (detail.lines.isNotEmpty() && Math.abs(detail.linesTotal - detail.total) > 0.01) {

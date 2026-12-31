@@ -11,8 +11,8 @@ android {
         applicationId = "com.almandoub.nativeapp"
         minSdk = 26
         targetSdk = 34
-        versionCode = 32
-        versionName = "1.5.3"
+        versionCode = 33
+        versionName = "1.5.4"
     }
 
     buildTypes {
