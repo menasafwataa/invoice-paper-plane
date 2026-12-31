@@ -2006,8 +2006,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                                         WHEN i.type = 'sale_return' THEN -t.qty * COALESCE(t.unit_factor,1) ELSE 0 END), 0),
                       COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.total
                                         WHEN i.type = 'sale_return' THEN -t.total ELSE 0 END), 0),
-                      COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.qty * COALESCE(t.unit_factor,1) * COALESCE(t.unit_cost,0)
-                                        WHEN i.type = 'sale_return' THEN -t.qty * COALESCE(t.unit_factor,1) * COALESCE(t.unit_cost,0) ELSE 0 END), 0)
+                      -- **التكلفة زي الويب: الكمية × التكلفة المسجّلة، من غير معامل الوحدة** — الويب
+                      -- بيضرب في `unit_factor` في الكمية المعروضة بس (accounting.ts: documentProfit).
+                      COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.qty * COALESCE(t.unit_cost,0)
+                                        WHEN i.type = 'sale_return' THEN -t.qty * COALESCE(t.unit_cost,0) ELSE 0 END), 0)
                FROM invoice_items t
                JOIN invoices i ON i.id = t.invoice_id
                LEFT JOIN products p ON p.id = t.product_id
@@ -2027,6 +2029,194 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 profit = Money.round2(sales - cost),
             )
         }
+
+    /**
+     * **ربح الفواتير على مستوى المستند** — مسار حساب تاني مستقل عن `itemProfitReport`،
+     * والاتنين لازم يتساووا. ده الاختبار الدائم إن ربح الأصناف ما يضيعش قرش.
+     */
+    fun invoiceProfitTotal(fromDay: String, toDay: String): Double {
+        val rows = sql.query(
+            """SELECT i.id, i.type, COALESCE(i.discount,0), COALESCE(i.extra_charges,0),
+                      COALESCE(i.extra_charges_raw,''),
+                      (SELECT COALESCE(SUM(t.total),0) FROM invoice_items t WHERE t.invoice_id = i.id),
+                      (SELECT COALESCE(SUM(t.total),0) FROM invoice_items t WHERE t.invoice_id = i.id
+                         AND COALESCE(t.unit_cost,0) > 0),
+                      (SELECT COALESCE(SUM(t.qty * t.unit_cost),0) FROM invoice_items t WHERE t.invoice_id = i.id
+                         AND COALESCE(t.unit_cost,0) > 0)
+               FROM invoices i
+               WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+                 AND i.type IN ('cash_sale','credit_sale','sale_return')""",
+            listOf(fromDay, toDay),
+        )
+        var total = 0.0
+        for (r in rows) {
+            val isReturn = (r[1] as? String) == "sale_return"
+            val sign = if (isReturn) -1.0 else 1.0
+            val discount = (r[2] as? Number)?.toDouble() ?: 0.0
+            val extras = (r[3] as? Number)?.toDouble() ?: 0.0
+            val tax = taxOnInvoice(r[4] as? String ?: "")
+            val value = (r[5] as? Number)?.toDouble() ?: 0.0
+            val costedValue = (r[6] as? Number)?.toDouble() ?: 0.0
+            val cost = (r[7] as? Number)?.toDouble() ?: 0.0
+            if (value <= 0.0) continue
+            // المرتجع نصيبه من خصم الأصل بيتحسب في المسار التاني؛ هنا مفيش مرجع في ملف مينا.
+            val adjust = if (isReturn) 0.0 else extras - discount - tax
+            total += sign * (costedValue - cost) + adjust * costedValue / value
+        }
+        return Money.round2(total)
+    }
+
+    /** سطر ربح صنف: **بنفس طريقة الويب** — نصيب السطر من خصم الفاتورة جوّه الربح. */
+    data class ItemProfitRow(
+        val productId: String,
+        val name: String,
+        val qty: Double,
+        val sales: Double,
+        val cost: Double,
+        val profit: Double,
+    )
+
+    data class ItemProfitReport(
+        val rows: List<ItemProfitRow>,
+        val profitTotal: Double,
+        /** بنود من غير تكلفة مسجّلة: بتتعدّ وتتعرض لوحدها، مش بتتحسب ربح. */
+        val uncostedLines: Int,
+        val uncostedSales: Double,
+    )
+
+    /**
+     * **ربح الأصناف بمنطق الويب بالحرف** (`documentProfit` في accounting.ts):
+     * ربح السطر = (إجمالي السطر − الكمية × التكلفة المسجّلة) + نصيبه من (الإضافات − خصم الفاتورة − الضريبة)،
+     * والنصيب بنسبة إجمالي السطر لإجمالي بنود الفاتورة. البند اللي من غير تكلفة مسجّلة **ما بيتحسبش ربح**
+     * وبيتعدّ في «من غير تكلفة».
+     *
+     * فرقان مقصودان عن `itemReport` (اللي بيعرض البيع والتكلفة الخام): ده بيدخل نصيب الخصم في الربح،
+     * وبيستثني البنود غير المسعّرة، فالرقمين مش لازم يتساووا.
+     */
+    fun itemProfitReport(fromDay: String, toDay: String, limit: Int = 200): ItemProfitReport {
+        val heads = sql.query(
+            """SELECT id, type, COALESCE(discount,0), COALESCE(extra_charges,0),
+                      COALESCE(extra_charges_raw,''), COALESCE(ref_invoice_id,'')
+               FROM invoices
+               WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
+                 AND type IN ('cash_sale','credit_sale','sale_return')""",
+            listOf(fromDay, toDay),
+        ).associate { row ->
+            val id = row[0] as String
+            id to ProfitHead(
+                type = row[1] as? String ?: "",
+                discount = (row[2] as? Number)?.toDouble() ?: 0.0,
+                extras = (row[3] as? Number)?.toDouble() ?: 0.0,
+                extrasRaw = row[4] as? String ?: "",
+                refId = row[5] as? String ?: "",
+            )
+        }
+        if (heads.isEmpty()) return ItemProfitReport(emptyList(), 0.0, 0, 0.0)
+
+        val lines = HashMap<String, MutableList<ProfitLine>>()
+        sql.query(
+            """SELECT t.invoice_id, COALESCE(t.product_id,''), COALESCE(t.product_name,''),
+                      COALESCE(t.qty,0), COALESCE(t.total,0), t.unit_cost, COALESCE(t.unit_factor,1)
+               FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+               WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+                 AND i.type IN ('cash_sale','credit_sale','sale_return')""",
+            listOf(fromDay, toDay),
+        ).forEach { row ->
+            val invId = row[0] as String
+            lines.getOrPut(invId) { ArrayList() }.add(
+                ProfitLine(
+                    productId = row[1] as? String ?: "",
+                    name = row[2] as? String ?: "",
+                    qty = (row[3] as? Number)?.toDouble() ?: 0.0,
+                    total = (row[4] as? Number)?.toDouble() ?: 0.0,
+                    unitCost = (row[5] as? Number)?.toDouble() ?: 0.0,
+                    unitFactor = (row[6] as? Number)?.toDouble() ?: 1.0,
+                )
+            )
+        }
+
+        val byProduct = LinkedHashMap<String, ItemProfitRow>()
+        var profitTotal = 0.0
+        var uncostedLines = 0
+        var uncostedSales = 0.0
+        for ((invId, head) in heads) {
+            val its = lines[invId] ?: continue
+            val isReturn = head.type == "sale_return"
+            val sign = if (isReturn) -1.0 else 1.0
+            val value = its.sumOf { it.total }
+            val tax = taxOnInvoice(head.extrasRaw)
+            val adjust = if (isReturn) {
+                // المرتجع بيرجّع نصيبه من خصم الأصل، وبيشيل إضافته غير الضريبية.
+                val orig = heads[head.refId]
+                val origLines = lines[head.refId]
+                val origValue = origLines?.sumOf { it.total } ?: 0.0
+                var a = 0.0
+                if (orig != null && orig.discount > 0 && origValue > 0) {
+                    a = Money.round2(orig.discount * minOf(1.0, value / origValue))
+                }
+                a - (head.extras - tax)
+            } else {
+                head.extras - head.discount - tax
+            }
+            for (l in its) {
+                val hasCost = l.unitCost > 0
+                if (!hasCost) {
+                    uncostedLines++
+                    uncostedSales += sign * l.total
+                    continue
+                }
+                val share = if (value > 0) adjust * l.total / value else 0.0
+                // **التكلفة زي الويب: الكمية × التكلفة المسجّلة، من غير معامل الوحدة** — الويب
+                // بيضرب في `unit_factor` في الكمية المعروضة بس، والتكلفة لأ.
+                val profit = sign * (l.total - l.qty * l.unitCost) + share
+                val prev = byProduct[l.productId]
+                val qty = sign * l.qty * l.unitFactor
+                val sales = sign * l.total
+                val cost = sign * l.qty * l.unitCost
+                byProduct[l.productId] = if (prev == null) {
+                    ItemProfitRow(l.productId, l.name, qty, sales, cost, profit)
+                } else {
+                    prev.copy(
+                        name = prev.name.ifBlank { l.name },
+                        qty = prev.qty + qty,
+                        sales = prev.sales + sales,
+                        cost = prev.cost + cost,
+                        profit = prev.profit + profit,
+                    )
+                }
+                profitTotal += profit
+            }
+        }
+        val rows = byProduct.values
+            .sortedByDescending { it.profit }
+            .take(limit)
+            .map {
+                it.copy(
+                    qty = Money.round2(it.qty),
+                    sales = Money.round2(it.sales),
+                    cost = Money.round2(it.cost),
+                    profit = Money.round2(it.profit),
+                )
+            }
+        return ItemProfitReport(rows, Money.round2(profitTotal), uncostedLines, Money.round2(uncostedSales))
+    }
+
+    private data class ProfitHead(
+        val type: String,
+        val discount: Double,
+        val extras: Double,
+        val extrasRaw: String,
+        val refId: String,
+    )
+
+    private data class ProfitLine(
+        val productId: String,
+        val name: String,
+        val qty: Double,
+        val total: Double,
+        val unitCost: Double,
+        val unitFactor: Double,
+    )
 
     /** سطر تقرير عميل/مورد: مستندات وبيع وتحصيل في الفترة، **والرصيد الحيّ** من القاعدة. */
     data class PartyReportRow(
@@ -2479,4 +2669,25 @@ fun epochMs(value: String?): Long? {
 fun fmt(v: Double): String {
     val rounded = Math.round(v * 100.0) / 100.0
     return if (rounded == Math.floor(rounded)) rounded.toLong().toString() else rounded.toString()
+}
+
+/**
+ * **الضريبة مش إيراد** (نفس `taxOnInvoice` في الويب): بتتشال من الربح، وبتفضل جوه «المبيعات».
+ * بتتقرا من أسطر الإضافات المسماة «ضريبة» أو «tax».
+ */
+fun taxOnInvoice(extrasRaw: String): Double {
+    if (extrasRaw.isBlank()) return 0.0
+    var sum = 0.0
+    try {
+        val arr = JSONArray(extrasRaw)
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val name = o.optString("name", "").lowercase()
+            if (!name.contains("ضريبة") && !name.contains("tax")) continue
+            sum += o.optDouble("amount", 0.0)
+        }
+    } catch (e: Throwable) {
+        return 0.0
+    }
+    return Money.round2(sum)
 }

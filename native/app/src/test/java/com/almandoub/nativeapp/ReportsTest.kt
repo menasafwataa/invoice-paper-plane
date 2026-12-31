@@ -65,4 +65,21 @@ class ReportsTest {
         // والتاريخ الكامل (ISO مع وقت) لسه بيتحوّل ليوم القاهرة: ٢٢:٣٠ UTC = ٠٠:٣٠ يوم ٢٧
         assertEquals("2026-12-27", cairoDay("2026-12-26T22:30:00Z"))
     }
+
+    /**
+     * **ربح الأصناف = ربح الفواتير** — اختبار دائم على ملف مينا الحقيقي، بمسارين حساب مختلفين:
+     * `itemProfitReport` (سطر سطر مع نصيب الخصم) و`invoiceProfitTotal` (مستند مستند).
+     */
+    @Test
+    fun item_profit_total_equals_invoice_level_profit() {
+        val s = store()
+        val rep = s.itemProfitReport("2000-01-01", "2100-01-01", 100000)
+        val docTotal = s.invoiceProfitTotal("2000-01-01", "2100-01-01")
+        println("ITEM_PROFIT=" + rep.profitTotal + " DOC_PROFIT=" + docTotal +
+            " UNCOSTED_LINES=" + rep.uncostedLines + " UNCOSTED_SALES=" + rep.uncostedSales +
+            " ROWS=" + rep.rows.size)
+        assertEquals("ربح الأصناف لازم يساوي ربح الفواتير", docTotal, rep.profitTotal, 0.02)
+        assertTrue(rep.rows.isNotEmpty())
+        assertTrue("فيه بنود من غير تكلفة في ملفه ولازم تتعدّ", rep.uncostedLines > 0)
+    }
 }

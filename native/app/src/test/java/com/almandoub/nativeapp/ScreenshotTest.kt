@@ -106,6 +106,16 @@ class ScreenshotTest {
 
         val reports = Robolectric.buildActivity(ReportsActivity::class.java).setup().get()
         shoot(reports, "5-reports")
+        // ونازل لتحت: قسم ربح الأصناف وتقرير الحسابات ويوم بيوم لازم يتشافوا مش بس يتخمّوا.
+        fun findScroll(v: android.view.View?): android.widget.ScrollView? {
+            if (v is android.widget.ScrollView) return v
+            if (v is android.view.ViewGroup) {
+                for (i in 0 until v.childCount) findScroll(v.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        // الشاشة طويلة: صورة واحدة بكامل طولها عشان قسم ربح الأصناف والحسابات ويوم بيوم يتشافوا.
+        shoot(reports, "5-reports-full", height = 3600)
 
         val parties = Robolectric.buildActivity(PartiesActivity::class.java).setup().get()
         shoot(parties, "6-parties")

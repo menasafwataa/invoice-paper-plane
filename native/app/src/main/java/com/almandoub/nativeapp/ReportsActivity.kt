@@ -114,7 +114,9 @@ class ReportsActivity : ChildActivity() {
         if (items.isNotEmpty()) {
             col.addView(title("أعلى الأصناف بيعًا (${items.size})"))
             for (r in items) {
-                col.addView(line("${r.name} · كمية ${num(r.qty)} · بيع ${money(r.sales)} · تكلفة ${money(r.cost)} · ربح ${money(r.profit)}"))
+                // **من غير عمود ربح هنا**: الربح بيتعرض في قسم «ربح الأصناف» بطريقة الويب (بنصيب
+                // الخصم وباستثناء البنود غير المسعّرة) — رقمين ربح مختلفين على شاشة واحدة لخبطة.
+                col.addView(line("${r.name} · كمية ${num(r.qty)} · بيع ${money(r.sales)} · تكلفة ${money(r.cost)}"))
             }
             val itemSales = items.sumOf { it.sales }
             col.addView(
@@ -125,6 +127,30 @@ class ReportsActivity : ChildActivity() {
                 )
             )
         }
+
+        // **ربح الأصناف**: نفس منطق الويب — نصيب السطر من خصم الفاتورة جوّه الربح، والبنود اللي
+        // من غير تكلفة مسجّلة بتتعدّ لوحدها وما بتظهرش ربح.
+        val profit = db.itemProfitReport(from, to, 10)
+        col.addView(title("ربح الأصناف"))
+        col.addView(row("إجمالي الربح", money(profit.profitTotal)))
+        if (profit.uncostedLines > 0) {
+            col.addView(
+                row(
+                    "بنود من غير تكلفة",
+                    "${profit.uncostedLines} بند · بيع ${money(profit.uncostedSales)}",
+                )
+            )
+        }
+        for (r in profit.rows) {
+            col.addView(line("${r.name} · بيع ${money(r.sales)} · تكلفة ${money(r.cost)} · ربح ${money(r.profit)}"))
+        }
+        col.addView(
+            small(
+                "الربح = (إجمالي السطر − الكمية × التكلفة المسجّلة) + نصيب السطر من خصم الفاتورة. " +
+                    "الضريبة والإضافات على مستوى الفاتورة بتتوزّع على البنود بنسبة إجمالي كل بند، " +
+                    "والبنود اللي من غير تكلفة مسجّلة ما بتتحسبش ربح — بتتعدّ في السطر اللي فوق."
+            )
+        )
 
         // **تقرير العملاء والموردين**: البيع والتحصيل في الفترة، **والرصيد الحيّ** من القاعدة.
         val parties = db.partyReport(from, to, "customer", 20)
