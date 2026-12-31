@@ -83,21 +83,23 @@ describe("the backup taken from the phone alone", () => {
     expect((parsed["invoice_items"] as unknown[]).length).toBe(2);
   });
 
-  it("names what the phone does not hold, and stops naming it once the phone has it", async () => {
-    const first = await deviceBackupFile();
-    expect(first.complete).toBe(false);
-    expect(first.missing.length).toBeGreaterThan(0);
-    // Everything the phone can hold is filled: the second copy names less.
-    for (const t of first.missing) mirror[t === "app_settings" ? "settings" : t] = [{ id: `${t}-1` }];
-    const second = await deviceBackupFile();
-    expect(second.missing.length).toBeLessThan(first.missing.length);
+  /**
+   * **الناقص = جدول عليه صفوف على الجهاز ومش في الملف** (٢٤ ديسمبر ٢٠٢٦، قرار الوالد): الجدول
+   * الفاضي على جهاز نضيف مش «ناقص» — وإلا النسخة تفضل تقول ناقصة للأبد ومينا يبطّل يثق فيها.
+   * فجهاز فيه فواتير وبنودها وسندات وإعدادات، من غير أي كتابة معلّقة، نسخته كاملة.
+   */
+  it("جهاز فيه اللي عليه بس: النسخة كاملة ومفيش ناقص", async () => {
+    const { complete, missing } = await deviceBackupFile();
+    expect(missing).toEqual([]);
+    expect(complete).toBe(true);
   });
 
-  it("says a table is missing instead of handing over a short file that looks whole", async () => {
-    delete mirror["payments"];
+  it("جدول ليه صفوف على الجهاز وما وصلش الملف بيتقال بالاسم", async () => {
+    // الإعدادات هي الجدول اللي عليه صفوف ومش في الملف: النسخة ناقصة وبالاسم.
+    delete mirror["settings"];
     const { complete, missing } = await deviceBackupFile();
     expect(complete).toBe(false);
-    expect(missing).toContain("payments");
+    expect(missing).toContain("app_settings");
   });
 
   it("reports progress for every table it walks", async () => {

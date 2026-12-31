@@ -42,6 +42,13 @@ vi.mock("@/lib/offline-cache", () => ((): Record<string, unknown> => {
     readLinesMirror: vi.fn(async () => undefined),
     lastUserId: vi.fn(async () => "u1"),
     writeOfflineEntry: vi.fn(async (_u: string, key: string) => void restored.push(key)),
+    /**
+     * ٣١ ديسمبر ٢٠٢٦: الاسترجاع بقى بينادي `removeOfflineEntry` كمان (مسح صف قبل الكتابة)،
+     * والمحاكاة كانت ناقصاها فالموديول كله بيرمي. نفس اللي بيتحفظ: اسم الصف.
+     */
+    removeOfflineEntry: vi.fn(async (_u: string, key: string) => void restored.push(key)),
+    // ٣١ ديسمبر ٢٠٢٦: نفس السبب — الاسترجاع بيمسح بالبادئة كمان.
+    removeOfflineEntriesByPrefix: vi.fn(async (_u: string, prefix: string) => void restored.push(prefix)),
   };
   return {
     ...__m,
@@ -111,7 +118,12 @@ describe("الطابور في ملف النسخة", () => {
 describe("سطر «لسه ما اترفعش» على الرئيسية", () => {
   it("الرئيسية بتعد المستندات المعلّقة وبتعرضها تحت الأرصدة، وتخفيها لو الطابور فاضي", () => {
     expect(HOME).toContain("countPendingDocuments(");
-    expect(HOME).toContain("شامل {n} مستند لسه ما اترفعش");
+    /**
+     * ٢٣ ديسمبر ٢٠٢٦ (قرار الوالد): كلمة واحدة للطابور في كل مكان — **تغيير** — بدل «مستند» في
+     * الكارت و«تغيير» في البانر و«حركة» في التوست. النص اتغيّر، والحارس زي ما هو: الرئيسية بتعدّ
+     * المستندات المعلّقة وبتعرض السطر بس لما يكون فيه حاجة معلّقة.
+     */
+    expect(HOME).toContain("شامل {n} تغيير لسه ما اترفعش");
     expect(HOME).toMatch(/pendingDocs > 0/);
   });
 });

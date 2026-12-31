@@ -21,13 +21,17 @@ describe("شريط «مش بتتبعت» بيفتح قايمة", () => {
   it("الشريط الأحمر ثابت في الصفحة (مش toast) وبيفتح القايمة", () => {
     const at = ROUTE.indexOf("refusedDocs > 0 &&");
     expect(at).toBeGreaterThan(-1);
-    const chunk = ROUTE.slice(at, at + 700);
+    // ٣١ ديسمبر ٢٠٢٦: البانر كبر شويّة (تعليقات الألوان والتباين)، فنافذة الـ٧٠٠ حرف ما بقتش توصله.
+    const chunk = ROUTE.slice(at, at + 2400);
     // زرار حقيقي في الصفحة، مش تنبيه عابر بيختفي قبل اللمس
     expect(chunk).toContain("<button");
     expect(chunk).toContain("setShowPendingWrites(true)");
-    // **النص الحالي** (١٩ ديسمبر ٢٠٢٦): «{n} مستند مش بيتبعت ومحتاج تدخل منك — اضغط تشوف السبب».
-    // التست كان مثبّت على صيغة قديمة، والشريط نفسه بيفتح القايمة زي ما هو.
-    expect(chunk).toContain("مش بيتبعت");
+    /**
+     * **النص الحالي** (٢٣ ديسمبر ٢٠٢٦، قرار الوالد): كلمة واحدة للطابور — «تغيير» — والشريط
+     * بقى «{n} لسه ما اترفعش — اضغط تشوف السبب». التست كان مثبّت على «مش بيتبعت»، والشريط نفسه
+     * بيفتح القايمة زي ما هو.
+     */
+    expect(chunk).toContain("لسه ما اترفعش");
     // والشريط القديم (toast) اتشال
     expect(ROUTE).not.toContain("toast.error(t(\"{n} فاتورة مش بتتبعت");
   });
@@ -70,14 +74,17 @@ describe("قايمة المعلّق فيها كل حاجة مينا طلبها",
     expect(DIALOG).toContain("q.lastErrorRaw");
   });
 
-  it("النص الخام بيتعرض زي ما هو (مش مترجم عبر shownSendProblem)", () => {
-    const at = DIALOG.indexOf("q.lastErrorRaw ? (");
+  /**
+   * **النص الخام ما يتعرضش على الشاشة** (٢٣ ديسمبر ٢٠٢٦، قرار الوالد): كان صندوق رمادي فيه نص
+   * موجّه لمطوّر تحت كل بند. العربي بيقول الحالة، والنص الخام بيتنسخ بزرار «انسخ الخطأ» — بيتنسخ
+   * بالحرف زي ما هو، مش مترجم عبر `shownSendProblem`.
+   */
+  it("النص الخام بيتنسخ زي ما هو، ومش معروض في الصف", () => {
+    expect(DIALOG).not.toContain("{q.lastErrorRaw}");
+    const at = DIALOG.indexOf("انسخ الخطأ");
     expect(at).toBeGreaterThan(-1);
-    const chunk = DIALOG.slice(at, at + 500);
-    expect(chunk).toContain("{q.lastErrorRaw}");
-    expect(chunk).not.toContain("shownSendProblem(q.lastErrorRaw)");
-    // dir="auto": النص الخام ممكن يكون إنجليزي من السيرفر أو عربي (سبب رفض التحويل) — الاتنين يتقروا.
-    expect(chunk).toContain('dir="auto"');
+    const chunk = DIALOG.slice(Math.max(0, at - 1200), at + 200);
+    expect(chunk).toContain("raw: ${q.lastErrorRaw");
   });
 
   it("«جرّب تاني» لكل واحد و«جرّب الكل» و«انسخ الأسباب»", () => {
