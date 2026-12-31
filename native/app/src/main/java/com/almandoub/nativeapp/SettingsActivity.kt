@@ -34,7 +34,8 @@ class SettingsActivity : ChildActivity() {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(24, 24, 24, 40)
+            // مساحة تحت عشان آخر سطر ما يبقاش لازق في الحرف
+            setPadding(24, 24, 24, 96)
         }
         val scroll = ScrollView(this); scroll.addView(col)
 
@@ -52,6 +53,9 @@ class SettingsActivity : ChildActivity() {
             }
             col.addView(b)
         }
+        val team = Button(this).apply { text = "الفريق والأدوار" }
+        team.setOnClickListener { startActivity(android.content.Intent(this, TeamActivity::class.java)) }
+        col.addView(team)
         col.addView(small("الدور بيحدد الشاشات اللي تظهر. المالك والمدير بيشوفوا كل حاجة؛ المندوب بيشوف الفواتير والمخزون بس."))
 
         col.addView(title("النسخة"))
@@ -103,7 +107,8 @@ class SettingsActivity : ChildActivity() {
             setPadding(8, 12, 8, 12)
             setOnClickListener {
                 val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("بصمة الجهاز", fp))
+                // **البصمة لوحدها** في الحافظة، من غير أي كلام: يتلصق ويتبعت زي ما هو
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("fingerprint", fp))
                 text = "بصمة الجهاز: $fp  ·  اتنسخت ✓"
                 android.widget.Toast.makeText(this@SettingsActivity, "البصمة اتنسخت", android.widget.Toast.LENGTH_SHORT).show()
             }

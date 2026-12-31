@@ -157,6 +157,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         sql.exec("CREATE INDEX IF NOT EXISTS i_mv_prod ON stock_movements(product_id)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_line_prod ON invoice_items(product_id)")
         sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
+        // **الفريق**: الأعضاء وأدوارهم على الجهاز. القواعد نفسها في `Roles.kt` (منقولة من الويب).
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS members (
+                id TEXT PRIMARY KEY, name TEXT, phone TEXT, role TEXT,
+                locked INTEGER DEFAULT 0, created_ms INTEGER
+            )"""
+        )
     }
 
     data class ImportStats(
@@ -2040,6 +2047,56 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             invoiceCount = invoices.size,
             voucherCount = vouchers.size,
         )
+    }
+
+    // ---------------------------------------------------------------- الفريق
+
+    data class Member(
+        val id: String,
+        val name: String,
+        val phone: String,
+        val role: Role,
+        val locked: Boolean,
+    )
+
+    fun members(): List<Member> = sql.query(
+        "SELECT id, COALESCE(name,''), COALESCE(phone,''), COALESCE(role,'rep'), COALESCE(locked,0) FROM members ORDER BY created_ms",
+        emptyList<String>(),
+    ).map {
+        Member(
+            id = it[0] as String,
+            name = it[1] as String? ?: "",
+            phone = it[2] as String? ?: "",
+            role = Role.of(it[3] as? String),
+            locked = ((it[4] as? Number)?.toInt() ?: 0) != 0,
+        )
+    }
+
+    fun saveMember(name: String, phone: String, role: Role, id: String = java.util.UUID.randomUUID().toString()): String {
+        sql.exec(
+            "INSERT OR REPLACE INTO members(id, name, phone, role, locked, created_ms) VALUES(?,?,?,?,COALESCE((SELECT locked FROM members WHERE id = ?),0),?)",
+            listOf(id, name.trim(), phone.trim(), role.key, id, System.currentTimeMillis()),
+        )
+        return id
+    }
+
+    /** تغيير الدور — **المالك بس**، وبنفس رسائل الرفض اللي في الويب. */
+    fun setMemberRole(actor: Role, id: String, next: Role): String? {
+        val m = members().firstOrNull { it.id == id } ?: return "العضو مش موجود."
+        roleChangeRefusal(actor, m.role, next)?.let { return it }
+        sql.exec("UPDATE members SET role = ? WHERE id = ?", listOf(next.key, id))
+        return null
+    }
+
+    fun setMemberLocked(id: String, locked: Boolean) {
+        sql.exec("UPDATE members SET locked = ? WHERE id = ?", listOf(if (locked) 1 else 0, id))
+    }
+
+    /** إزالة عضو — المالك بس، وما بيشيلش نفسه. */
+    fun removeMember(actor: Role, id: String, isSelf: Boolean): String? {
+        if (!canRemoveMember(actor, isSelf)) return "إزالة الأعضاء لصاحب الحساب بس، وما بيشيلش نفسه."
+        sql.exec("DELETE FROM members WHERE id = ?", listOf(id))
+        return null
     }
 
     /** أعلى وأقل رصيد — للملخص فوق قايمة العملاء. */

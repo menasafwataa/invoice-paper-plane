@@ -121,7 +121,10 @@ class ScreenshotTest {
         shoot(parties, "6-parties")
 
         val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup().get()
-        shoot(settings, "7-settings")
+        shoot(settings, "7-settings", height = 2200)
+
+        val team = Robolectric.buildActivity(TeamActivity::class.java).setup().get()
+        shoot(team, "12-team", height = 1600)
 
         // فاتورة مدفوعة بزيادة: سطر الزيادة لازم يقول «اتخصمت من رصيد سابق» مش «فضلت في حسابه».
         val over = store.pageInvoices(0, 100000, "L-CR-16715").first()
