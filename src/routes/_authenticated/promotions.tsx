@@ -80,8 +80,26 @@ function PromotionsBody() {
   const add = async () => {
     const mq = minQty;
     const v = value;
-    if (!productId) { toast.error(t("اختار الصنف")); return; }
-    if (mq <= 0 || v <= 0) { toast.error(t("اكتب الكمية والقيمة")); return; }
+    /**
+     * **الرفض بيسمّي الحقل الناقص** (٣١ ديسمبر ٢٠٢٦، بلاغ من الشاشة): كان بيقول «اكتب الكمية
+     * والقيمة» للاتنين مع بعض، وقبلها «اختار الصنف» حتى لو الاسم مكتوب في خانة البحث — فاللي
+     * بيقرا الرسالة يدوّر على الغلط في المكان الغلط. كل شرط بقى بيسمّي حقله هو.
+     */
+    if (!productId) {
+      toast.error(search.trim() ? t("اختار الصنف من القايمة اللي تحت البحث") : t("اختار الصنف"));
+      return;
+    }
+    if (mq <= 0) { toast.error(t("اكتب أقل كمية")); return; }
+    if (v <= 0) {
+      toast.error(
+        kind === "percent"
+          ? t("اكتب النسبة ٪")
+          : kind === "amount"
+            ? t("اكتب المبلغ المخصوم من سعر الوحدة")
+            : t("اكتب عدد الوحدات المجانية"),
+      );
+      return;
+    }
     if (kind === "percent" && v > 100) { toast.error(t("النسبة لا تزيد عن 100")); return; }
     setSaving(true);
     try {
