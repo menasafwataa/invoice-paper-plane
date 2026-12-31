@@ -42,7 +42,7 @@ class DiagnosticsActivity : ChildActivity() {
     private fun render() {
         col.removeAllViews()
         col.addView(title("التشخيص"))
-        col.addView(small("الأرقام دي للقياس بس. اللي بيحكم على الذاكرة هو PSS، وبيبقى له معنى على تليفون حقيقي — هنا في بيئة الاختبار بيطلع صفر."))
+        col.addView(small("الأرقام دي من جهازك. آخر قياس تحت."))
 
         val am = getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager
         val mem = Debug.MemoryInfo()
@@ -73,14 +73,16 @@ class DiagnosticsActivity : ChildActivity() {
         })
         col.addView(speedCard)
 
-        col.addView(card("الذاكرة", listOf(
-            "PSS (اللي النظام بيحسبه للتطبيق)" to mb(pssMb),
-            "Java heap مستخدم" to mb(heapUsed),
-            "Java heap سقف" to mb(heapMax),
-            "Native heap" to mb(nativeMb),
-            "رام الجهاز الكلي" to mb(sysMem.totalMem / 1024.0 / 1024.0),
-            "رام الجهاز المتاح" to mb(sysMem.availMem / 1024.0 / 1024.0),
-        )))
+        // **صفر مش «مش معروف»**: اللي بيتقراش بصفر على الجهاز ده بيتكتب «مش متاح»، ما يتعرضش
+        // كأنه رقم حقيقي. وNative heap بيتشال لو هو نفس رقم Java heap (قراءة واحدة مكررة).
+        val memoryRows = ArrayList<Pair<String, String>>()
+        if (pssMb > 0.0) memoryRows.add("ذاكرة التطبيق (PSS)" to mb(pssMb)) else memoryRows.add("ذاكرة التطبيق (PSS)" to "مش متاح على الجهاز ده")
+        memoryRows.add("ذاكرة Java المستخدمة" to mb(heapUsed))
+        memoryRows.add("سقف ذاكرة Java" to mb(heapMax))
+        if (nativeMb > 0.0 && Math.abs(nativeMb - heapUsed) > 0.05) memoryRows.add("ذاكرة Native" to mb(nativeMb))
+        if (sysMem.totalMem > 0) memoryRows.add("رام الجهاز الكلي" to mb(sysMem.totalMem / 1024.0 / 1024.0)) else memoryRows.add("رام الجهاز الكلي" to "مش متاح على الجهاز ده")
+        if (sysMem.availMem > 0) memoryRows.add("رام الجهاز المتاح" to mb(sysMem.availMem / 1024.0 / 1024.0)) else memoryRows.add("رام الجهاز المتاح" to "مش متاح على الجهاز ده")
+        col.addView(card("الذاكرة", memoryRows))
         col.addView(card("البيانات", listOf(
             "فواتير" to db.countInvoices().toString(),
             "أصناف" to db.countItems().toString(),

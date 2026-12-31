@@ -61,19 +61,24 @@ object SpeedHarness {
                 val party = store.partiesPage(0, 1, "customer", null).firstOrNull()
                 val item = store.itemsPage(0, 1, null).firstOrNull()
                 if (party != null && item != null) {
-                    t = System.nanoTime()
-                    store.saveInvoice(
-                        BackupStore.InvoiceDraft(
-                            type = "credit_sale",
-                            partyId = party.id,
-                            partyName = party.name,
-                            createdAt = java.time.Instant.now().toString(),
-                            lines = listOf(
-                                BackupStore.DraftLine(item.id, item.name, item.unit, qty = 1.0, price = 10.0),
-                            ),
+                    fun draft() = BackupStore.InvoiceDraft(
+                        type = "credit_sale",
+                        partyId = party.id,
+                        partyName = party.name,
+                        createdAt = java.time.Instant.now().toString(),
+                        lines = listOf(
+                            BackupStore.DraftLine(item.id, item.name, item.unit, qty = 1.0, price = 10.0),
                         ),
                     )
+                    t = System.nanoTime()
+                    store.saveInvoice(draft())
                     out.add(Reading("حفظ فاتورة", ms(t)))
+                    // **الحفظ التاني**: لو نفس التكلفة، يبقى الحفظ بيعيد حساب القاعدة كلها كل مرة
+                    // مش بيحسب اللي اتغيّر بس — وده اللي يبان على تليفونه مع ١٠ آلاف فاتورة.
+                    t = System.nanoTime()
+                    store.saveInvoice(draft())
+                    out.add(Reading("حفظ فاتورة (تاني)", ms(t)))
+                    out.add(Reading("منها: إعادة حساب القاعدة كلها", store.derivedPassMs()))
                 }
             } finally {
                 try {

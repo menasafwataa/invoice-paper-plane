@@ -547,7 +547,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             }
             val exportedAt = m.optString("exported_at", "")
             val stamp = if (mismatch) "⚠ استيراد ناقص — " + parts.joinToString(" · ")
-            else "✓ مطابق للملف" + (if (exportedAt.isNotEmpty()) " (ملف بتاريخ ${dateText(exportedAt)})" else "")
+            else "✓ مطابق للملف" + (if (exportedAt.isNotEmpty()) " (ملف بتاريخ ${readableDate(exportedAt)})" else "")
             putMeta("import_check", stamp)
         } catch (e: Exception) {
             putMeta("import_check", "تعذر فحص الاستيراد: ${e.message}")
@@ -1779,6 +1779,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     }
 
     fun importCheckLine(): String? = meta("import_check")
+
+    /** **لقياس السرعة بس**: وقت إعادة حساب كل القاعدة (اللي كل حفظ بيعملها). */
+    fun derivedPassMs(): Long {
+        val t = System.nanoTime()
+        computeDerived()
+        return (System.nanoTime() - t) / 1_000_000
+    }
 
     private fun computeDerived() {
         sql.exec("UPDATE invoices SET party_key = party_id")
@@ -3522,6 +3529,22 @@ fun dateText(value: String?): String {
     if (d.length != 10) return d
     // **عزل الاتجاه**: «26-12-2026» في نص عربي بيتقلب «2026-12-26» من غير عزل LTR (U+2066/U+2069).
     return "\u2066" + d.substring(8, 10) + "-" + d.substring(5, 7) + "-" + d.substring(0, 4) + "\u2069"
+}
+
+/**
+ * **تاريخ مقروء للكلام**: «28 ديسمبر 2026» — يوم وشهر بالاسم وسنة.
+ * الورق والتقارير لسه بصيغة مينا المعتمدة (يوم-شهر-سنة)؛ دي للجُمل والبطاقات.
+ */
+fun readableDate(value: String?): String {
+    val day = cairoDay(value)
+    if (day.length != 10) return day
+    val months = listOf(
+        "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+        "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+    )
+    val month = day.substring(5, 7).toIntOrNull() ?: return day
+    if (month !in 1..12) return day
+    return "\u2066" + day.substring(8, 10).toInt() + "\u2069 " + months[month - 1] + " \u2066" + day.substring(0, 4) + "\u2069"
 }
 
 fun cairoDay(value: String?): String {
