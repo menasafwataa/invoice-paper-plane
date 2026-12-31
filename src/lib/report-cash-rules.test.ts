@@ -92,9 +92,15 @@ describe("رد الكاش بيتخصم مرة واحدة", () => {
     expect(withVoucher.collections).toBe(0);
   });
 
-  it("سند استرداد يدوي (اتجاه out) لسه بيتخصم من المحصّل", () => {
+  it("سند استرداد يدوي (اتجاه out) لسه بيتخصم — من الصافي، وفي خانته", () => {
+    /**
+     * **٢٧ ديسمبر ٢٠٢٦ (`accounting.ts:1255`)**: سند `out` للعميل بيتحسب في `customerPaid` مش
+     * بالسالب على التحصيلات. الرقم اللي المستخدم بيشوفه (الصافي) زي ما هو: ١٠٠ − ١٥ = ٨٥.
+     */
     const manual = { id: "m1", party_type: "customer", party_id: "c1", amount: 15, direction: "out", created_at: "2026-12-10T10:00:00" } as never;
     const r = buildReport([inv({ invoice_type: "cash_sale", total: 100, paid_amount: 100 })], [], [], "all", new Date(), [manual], undefined as never);
-    expect(r.cashIn).toBe(85);
+    expect(r.cashIn).toBe(100);
+    expect(r.customerPaid).toBe(15);
+    expect(r.cashIn - r.customerPaid).toBe(85);
   });
 });
