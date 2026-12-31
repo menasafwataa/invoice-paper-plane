@@ -32,10 +32,7 @@ class PriceListsActivity : ChildActivity() {
         val scroll = ScrollView(this)
         scroll.addView(col)
 
-        col.addView(TextView(this).apply {
-            text = "قوايم الأسعار"
-            textSize = 22f
-            setTypeface(typeface, Typeface.BOLD)
+        col.addView(Tokens.numberView(this, "قوايم الأسعار", Tokens.title).apply {
             setPadding(0, 0, 0, 10)
         })
         col.addView(TextView(this).apply {
@@ -60,38 +57,25 @@ class PriceListsActivity : ChildActivity() {
         }
 
         for (list in lists) {
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(18, 16, 18, 16)
-            }
-            card.addView(TextView(this).apply {
-                text = list.name + (if (list.isDefault) "  ·  افتراضية" else "")
-                textSize = 17f
-                setTypeface(typeface, Typeface.BOLD)
-            })
-            card.addView(TextView(this).apply {
-                text = list.itemCount.toString() + " صنف ليه سعر في القايمة"
-                textSize = 13f
+            val card = Tokens.card(this)
+            card.addView(Tokens.numberView(this, list.name + (if (list.isDefault) "  ·  افتراضية" else ""), Tokens.numberSmall))
+            card.addView(Tokens.captionView(this, list.itemCount.toString() + " صنف ليه سعر في القايمة").apply {
                 setPadding(0, 4, 0, 8)
             })
-            card.addView(Button(this).apply {
-                text = "أسعار الأصناف"
+            card.addView(Tokens.action(this, "أسعار الأصناف", primary = true).apply {
                 setOnClickListener { pickItemForPrice(list.id, list.name) }
             })
-            card.addView(Button(this).apply {
-                text = if (list.isDefault) "افتراضية بالفعل" else "خليها الافتراضية"
+            card.addView(Tokens.action(this, if (list.isDefault) "افتراضية بالفعل" else "خليها الافتراضية").apply {
                 isEnabled = !list.isDefault
                 setOnClickListener {
                     db.updatePriceList(list.id, list.name, true)
                     build()
                 }
             })
-            card.addView(Button(this).apply {
-                text = "غيّر الاسم"
+            card.addView(Tokens.action(this, "غيّر الاسم").apply {
                 setOnClickListener { rename(list.id, list.name) }
             })
-            card.addView(Button(this).apply {
-                text = "احذف القايمة"
+            card.addView(Tokens.action(this, "احذف القايمة").apply {
                 setOnClickListener { confirmDelete(list.id, list.name) }
             })
             col.addView(card, LinearLayout.LayoutParams(
@@ -100,8 +84,7 @@ class PriceListsActivity : ChildActivity() {
             ).apply { bottomMargin = 18 })
         }
 
-        col.addView(Button(this).apply {
-            text = "قايمة جديدة"
+        col.addView(Tokens.action(this, "قايمة جديدة", primary = true).apply {
             setOnClickListener { newList() }
         })
         setContentView(scroll)

@@ -133,6 +133,42 @@ object Tokens {
             setTextColor(textMuted)
         }
 
+    /**
+     * **زر بعمل الشاشة**: الأساسي بلون الأكسنت ونص أبيض، والتاني بلون الورق وحد أكسنت.
+     * الحالة المعطّلة بتفضل باينة معطّلة (نص باهت وخلفية فاتحة) — مش بتتشابه مع الشغّال.
+     */
+    fun action(context: Context, text: String, primary: Boolean = false): android.widget.Button {
+        val d = context.resources.displayMetrics.density
+        val fill = if (primary) accent else surface
+        val edge = if (primary) accentDark else dashed
+        return android.widget.Button(context).apply {
+            this.text = text
+            textSize = body
+            isAllCaps = false
+            setTypeface(typeface, Typeface.BOLD)
+            stateListAnimator = null
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(0, (10 * d).toInt(), 0, (10 * d).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = cornerDp * d
+                setColor(fill)
+                setStroke((borderDp * d).toInt(), edge)
+            }
+            backgroundTintList = android.content.res.ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(surfaceAlt, fill),
+            )
+            setTextColor(
+                android.content.res.ColorStateList(
+                    arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                    intArrayOf(textMuted, if (primary) surface else accentDark),
+                ),
+            )
+        }
+    }
+
     /** شريحة أيقونة: مربع لون + حرف/رمز — بدل أي صورة. */
     fun iconChip(context: Context, symbol: String): TextView = TextView(context).apply {
         text = symbol
