@@ -60,7 +60,7 @@ class VoucherActivity : ChildActivity() {
         root.addView(TextView(this).apply {
             text = if (voucherId == null) "سند جديد" else "تعديل سند"
             textSize = 20f
-            setTextColor(Color.BLACK)
+            setTextColor(Tokens.textPrimary)
             setPadding(0, 0, 0, dp(8))
         })
 

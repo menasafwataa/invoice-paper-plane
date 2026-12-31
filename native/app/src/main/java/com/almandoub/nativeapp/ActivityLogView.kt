@@ -35,13 +35,13 @@ object ActivityLogView {
             text = "سجل الحركات (" + entries.size + ")"
             textSize = 17f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(0xFF1B2A41.toInt())
+            setTextColor(Tokens.textPrimary)
             setPadding(0, 0, 0, 6)
         })
         for (e in entries) box.addView(TextView(activity).apply {
             text = describe(e)
             textSize = 13f
-            setTextColor(0xFF33475B.toInt())
+            setTextColor(Tokens.textSecondary)
             setPadding(0, 5, 0, 5)
         })
         return box

@@ -96,7 +96,7 @@ class NewInvoiceActivity : ChildActivity() {
         val title = TextView(this).apply {
             text = if (invoiceId == null) "فاتورة جديدة" else "تعديل فاتورة"
             textSize = 20f
-            setTextColor(Color.BLACK)
+            setTextColor(Tokens.textPrimary)
             setPadding(0, 0, 0, dp(8))
         }
         root.addView(title)
@@ -153,7 +153,7 @@ class NewInvoiceActivity : ChildActivity() {
             setOnClickListener { pickProduct() }
         })
 
-        totalView = TextView(this).apply { textSize = 16f; setTextColor(Color.BLACK); setPadding(0, dp(8), 0, dp(8)) }
+        totalView = TextView(this).apply { textSize = 16f; setTextColor(Tokens.textPrimary); setPadding(0, dp(8), 0, dp(8)) }
         root.addView(totalView)
         // **الفرق بين المخزّن ومجموع البنود بيتقال قبل أي لمسة** (قرار مينا ٣١/١٢).
         diffView = TextView(this).apply { textSize = 12f; setTextColor(Tokens.accent); visibility = View.GONE }

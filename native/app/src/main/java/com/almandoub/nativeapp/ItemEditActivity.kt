@@ -63,7 +63,7 @@ class ItemEditActivity : ChildActivity() {
         root.addView(TextView(this).apply {
             text = if (itemId == null) "صنف جديد" else "تعديل صنف"
             textSize = 20f
-            setTextColor(Color.BLACK)
+            setTextColor(Tokens.textPrimary)
             setPadding(0, 0, 0, dp(8))
         })
         name = field(root, "الاسم", decimal = false)

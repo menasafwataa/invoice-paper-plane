@@ -45,7 +45,7 @@ class PartyEditActivity : ChildActivity() {
         root.addView(TextView(this).apply {
             text = if (partyId == null) "طرف جديد" else "تعديل طرف"
             textSize = 20f
-            setTextColor(Color.BLACK)
+            setTextColor(Tokens.textPrimary)
             setPadding(0, 0, 0, dp(8))
         })
 
