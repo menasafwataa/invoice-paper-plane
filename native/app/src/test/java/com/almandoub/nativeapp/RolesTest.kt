@@ -117,4 +117,19 @@ class RolesTest {
         assertFalse(canRemoveMember(Role.OWNER, isSelf = true))
         assertTrue(canRemoveMember(Role.OWNER, isSelf = false))
     }
+
+    /**
+     * **وضع المستخدم الواحد = مفيش فلتر** — نفس قاعدة الويب بالحرف: الفلتر بيتقفل لما مفيش فريق،
+     * وبيشتغل أول ما يبقى فيه أعضاء.
+     */
+    @Test
+    fun single_user_company_has_no_rep_filter() {
+        val oneUser = currentRepScope(Role.REP, "u-1", localOnly = true)
+        assertFalse(oneUser.filtering)
+        val withTeam = currentRepScope(Role.REP, "u-1", localOnly = false)
+        assertTrue(withTeam.filtering)
+        // والمالك والمدير من غير فلتر في الحالتين
+        assertFalse(currentRepScope(Role.OWNER, "u-1", localOnly = false).filtering)
+        assertFalse(currentRepScope(Role.MANAGER, "u-1", localOnly = false).filtering)
+    }
 }

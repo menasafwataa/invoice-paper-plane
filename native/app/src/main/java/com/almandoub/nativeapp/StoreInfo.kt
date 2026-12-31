@@ -34,6 +34,20 @@ object StoreInfo {
     fun can(ctx: Context, key: String): Boolean =
         allowedFor(PermissionRows(), Person("local", "local", roleOf(ctx)), key)
 
+    /**
+     * **وضع الشركة ذات المستخدم الواحد** — نفس `isLocalOnly()` في الويب: مفيش فريق، فمفيش
+     * «شغل حد تاني» يتخبى. بيتحفظ على الجهاز، والافتراضي `true` لحد ما يبقى فيه أعضاء.
+     */
+    fun isLocalOnly(ctx: Context): Boolean = prefs(ctx).getBoolean("local_only", true)
+
+    fun setLocalOnly(ctx: Context, on: Boolean) {
+        prefs(ctx).edit().putBoolean("local_only", on).apply()
+    }
+
+    /** نطاق المستندات للدور الحالي — بيقفل الفلتر في وضع المستخدم الواحد زي الويب بالحرف. */
+    fun repScope(ctx: Context): RepScope =
+        currentRepScope(roleOf(ctx), "local", isLocalOnly(ctx))
+
     fun role(ctx: Context): String = prefs(ctx).getString("role", "owner") ?: "owner"
 
     fun setRole(ctx: Context, role: String) {
