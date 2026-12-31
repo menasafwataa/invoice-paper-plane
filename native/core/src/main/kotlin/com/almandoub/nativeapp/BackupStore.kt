@@ -169,6 +169,25 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_log_doc ON activity_log(doc_id)")
+        // **قوايم الأسعار**: نفس جدولين الملف (`price_lists` و`price_list_prices`) — قايمة باسم،
+        // وسعر لكل صنف جواها. الفاتورة بتاخد سعر العميل من قايمته، والسعر اليدوي بيفضل زي ما هو.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS price_lists (
+                id TEXT PRIMARY KEY, name TEXT, is_default INTEGER DEFAULT 0, created_ms INTEGER
+            )"""
+        )
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS price_list_prices (
+                list_id TEXT, product_id TEXT, price REAL, PRIMARY KEY(list_id, product_id)
+            )"""
+        )
+        sql.exec("CREATE INDEX IF NOT EXISTS i_plp_list ON price_list_prices(list_id)")
+        // ربط العميل بقايمته: عمود على `parties`، وبيتضاف مرة واحدة على قاعدة قديمة.
+        try {
+            sql.exec("ALTER TABLE parties ADD COLUMN price_list_id TEXT", emptyList<String>())
+        } catch (ignored: Throwable) {
+            // موجود بالفعل — عادي.
+        }
         // **الفريق**: الأعضاء وأدوارهم على الجهاز. القواعد نفسها في `Roles.kt` (منقولة من الويب).
         sql.exec(
             """CREATE TABLE IF NOT EXISTS members (
@@ -321,6 +340,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             "payments" -> projectPayment(row, id)
             "products" -> projectProduct(row, id)
             "stock_movements" -> projectMovement(row, id)
+            "price_lists" -> projectPriceList(row, id)
+            "price_list_prices" -> projectListPrice(row)
         }
     }
 
@@ -367,8 +388,26 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     private fun projectParty(row: JSONObject, id: String?, kind: String) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance) VALUES(?,?,?,?,?)",
-            listOf(id, kind, str(row, "name"), str(row, "phone"), num(row, "opening_balance")),
+            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance, price_list_id) VALUES(?,?,?,?,?,?)",
+            listOf(id, kind, str(row, "name"), str(row, "phone"), num(row, "opening_balance"), (str(row, "price_list_id") ?: "").ifBlank { null }),
+        )
+    }
+
+    private fun projectPriceList(row: JSONObject, id: String?) {
+        if (id == null) return
+        sql.exec(
+            "INSERT OR REPLACE INTO price_lists(id, name, is_default, created_ms) VALUES(?,?,?,?)",
+            listOf(id, str(row, "name"), if (row.optBoolean("is_default", false)) 1 else 0, num(row, "created_ms").toLong()),
+        )
+    }
+
+    private fun projectListPrice(row: JSONObject) {
+        val listId = (str(row, "price_list_id") ?: "").ifBlank { str(row, "list_id") ?: "" }
+        val productId = str(row, "product_id") ?: ""
+        if (listId.isBlank() || productId.isBlank()) return
+        sql.exec(
+            "INSERT OR REPLACE INTO price_list_prices(list_id, product_id, price) VALUES(?,?,?)",
+            listOf(listId, productId, num(row, "price")),
         )
     }
 
@@ -1220,6 +1259,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
     /** أضف صف لجدول في ملف النسخة الاحتياطية: تشنك جديد في الآخر. */
     private fun appendRow(tbl: String, row: JSONObject) {
+        // **جدول جديد على ملف مفيهوش الجدول ده**: يتضاف لترتيب الملف، وإلا الصف يتكتب في القاعدة
+        // ويغيب عن التصدير — يعني قايمة أسعار اتعملت في البرنامج تختفي من النسخة.
+        val order = tableOrder()
+        if (!order.contains(tbl)) putMeta("table_order", JSONArray(order + tbl).toString())
         val seq = ((sql.query("SELECT COALESCE(MAX(seq), -1) FROM chunks WHERE tbl = ?", listOf(tbl))
             .firstOrNull()?.get(0) as? Number)?.toInt() ?: -1) + 1
         val bytes = row.toString().toByteArray(Charsets.UTF_8)
@@ -2395,6 +2438,219 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             total += sign * (costedValue - cost) + adjust * costedValue / value
         }
         return Money.round2(total)
+    }
+
+    // ---------------------------------------------------------------- قوايم الأسعار
+
+    /** قايمة أسعار مسمّاة: اسمها وعدد الأصناف اللي فيها سعر. */
+    data class PriceList(val id: String, val name: String, val isDefault: Boolean, val itemCount: Int)
+
+    /** القوايم مرتبة: الافتراضية الأول، وبعدها بالاسم. */
+    fun priceLists(): List<PriceList> = sql.query(
+        "SELECT l.id, COALESCE(l.name,''), COALESCE(l.is_default,0), " +
+            "(SELECT COUNT(*) FROM price_list_prices p WHERE p.list_id = l.id) " +
+            "FROM price_lists l ORDER BY COALESCE(l.is_default,0) DESC, l.name",
+        emptyList<String>(),
+    ).map {
+        PriceList(
+            id = it[0] as? String ?: "",
+            name = it[1] as? String ?: "",
+            isDefault = ((it[2] as? Number)?.toInt() ?: 0) != 0,
+            itemCount = (it[3] as? Number)?.toInt() ?: 0,
+        )
+    }
+
+    /** سعر كل صنف في قايمة: `productId -> price`. */
+    fun listPrices(listId: String): Map<String, Double> = sql.query(
+        "SELECT product_id, price FROM price_list_prices WHERE list_id = ?",
+        listOf(listId),
+    ).associate { (it[0] as? String ?: "") to ((it[1] as? Number)?.toDouble() ?: 0.0) }
+
+    /** سعر الصنف في القايمة — `null` يعني مفيش سعر مسجّل (ما نستنبطش سعر من غيره). */
+    fun listPrice(listId: String, productId: String): Double? =
+        (sql.query(
+            "SELECT price FROM price_list_prices WHERE list_id = ? AND product_id = ? LIMIT 1",
+            listOf(listId, productId),
+        ).firstOrNull()?.get(0) as? Number)?.toDouble()
+
+    /** القايمة الافتراضية (اللي بتتطبق لو العميل مش مربوط بقايمة). */
+    fun defaultPriceList(): PriceList? = priceLists().firstOrNull { it.isDefault }
+
+    /** قايمة العميل — `null` لو مش مربوط. */
+    fun partyPriceList(partyId: String): String? =
+        sql.query("SELECT price_list_id FROM parties WHERE id = ? LIMIT 1", listOf(partyId))
+            .firstOrNull()?.get(0) as? String
+
+    /** السعر اللي الفاتورة بتبدأ بيه للعميل ده: قايمته، وإلا الافتراضية. */
+    fun priceFor(partyId: String?, productId: String): Double? {
+        val own = partyId?.let { partyPriceList(it) }
+        if (own != null) listPrice(own, productId)?.let { return it }
+        val def = defaultPriceList() ?: return null
+        return listPrice(def.id, productId)
+    }
+
+    /**
+     * **آخر سعر اتباع بيه الصنف للعميل ده** — من بنود فواتير البيع المحفوظة (نقدي وآجل)، الأحدث الأول.
+     * ده مش سعر القايمة: ده اللي اتباع فعلًا.
+     */
+    fun lastSoldPrice(partyId: String, productId: String): Double? = sql.query(
+        "SELECT COALESCE(t.price,0) FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id " +
+            "WHERE i.party_id = ? AND t.product_id = ? AND COALESCE(i.kept,1) = 1 " +
+            "AND i.type IN ('cash_sale','credit_sale') " +
+            "ORDER BY COALESCE(i.created_ms,0) DESC, i.id DESC LIMIT 1",
+        listOf(partyId, productId),
+    ).firstOrNull()?.get(0)?.let { (it as? Number)?.toDouble() }?.takeIf { it > 0 }
+
+    /**
+     * **ترتيب السعر على بند البيع** (قرار مينا ٨ ديسمبر، «تمام»):
+     * سعر قايمة العميل لو أكبر من صفر ← آخر سعر اتباع للعميل ده ← سعر بيع الصنف.
+     * الصفر في القايمة معناه «امشي للي بعده»، مش «بلاش».
+     */
+    fun suggestedPrice(partyId: String?, productId: String): Double? {
+        val listId = partyId?.let { partyPriceList(it) } ?: defaultPriceList()?.id
+        val fromList = listId?.let { listPrice(it, productId) } ?: 0.0
+        if (fromList > 0) return fromList
+        if (partyId != null) lastSoldPrice(partyId, productId)?.let { return it }
+        return salePrice(productId).takeIf { it > 0 }
+    }
+
+    /** **إضافة قايمة**: صف في الملف + الجدول. */
+    fun savePriceList(name: String, isDefault: Boolean = false, id: String = java.util.UUID.randomUUID().toString()): String {
+        val exists = sql.query("SELECT 1 FROM price_lists WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
+        if (exists) return id
+        sql.transaction {
+            if (isDefault) clearDefaultList()
+            val obj = priceListJson(id, name, isDefault)
+            appendRow("price_lists", obj)
+            projectPriceList(obj, id)
+            logAdd(id, "price_list", "إنشاء", "القايمة", null, name)
+        }
+        return id
+    }
+
+    /** **تعديل قايمة**: الاسم والافتراضية. */
+    fun updatePriceList(id: String, name: String, isDefault: Boolean): Boolean {
+        val old = sql.query("SELECT COALESCE(name,''), COALESCE(is_default,0) FROM price_lists WHERE id = ? LIMIT 1", listOf(id))
+            .firstOrNull() ?: return false
+        val oldName = old[0] as? String ?: ""
+        val wasDefault = ((old[1] as? Number)?.toInt() ?: 0) != 0
+        sql.transaction {
+            if (isDefault) clearDefaultList()
+            val obj = priceListJson(id, name, isDefault)
+            val seq = chunkOf("price_lists", id)
+            if (seq != null) rewriteRows("price_lists", { it.optString("id") == id }, listOf(obj), setOf(seq))
+            else appendRow("price_lists", obj)
+            projectPriceList(obj, id)
+            if (oldName != name) logAdd(id, "price_list", "تعديل", "اسم القايمة", oldName, name)
+            if (wasDefault != isDefault) logAdd(id, "price_list", "تعديل", "افتراضية", if (wasDefault) "أيوه" else "لأ", if (isDefault) "أيوه" else "لأ")
+        }
+        return true
+    }
+
+    /** **حذف قايمة**: بتتشال من الملف ومن الجدولين، وأسعارها معاها، والعميل اللي كان عليها يترجع لغيرها. */
+    fun deletePriceList(id: String): Boolean {
+        val exists = sql.query("SELECT 1 FROM price_lists WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
+        if (!exists) return false
+        sql.transaction {
+            val name = sql.query("SELECT COALESCE(name,'') FROM price_lists WHERE id = ? LIMIT 1", listOf(id))
+                .firstOrNull()?.get(0) as? String ?: ""
+            val seq = chunkOf("price_lists", id)
+            if (seq != null) rewriteRows("price_lists", { it.optString("id") == id }, emptyList(), setOf(seq))
+            sql.exec("DELETE FROM price_lists WHERE id = ?", listOf(id))
+            rewriteRows("price_list_prices", { rowListId(it) == id }, emptyList(), null)
+            sql.exec("DELETE FROM price_list_prices WHERE list_id = ?", listOf(id))
+            sql.exec("UPDATE parties SET price_list_id = NULL WHERE price_list_id = ?", listOf(id))
+            logAdd(id, "price_list", "حذف", "القايمة", name, null)
+        }
+        return true
+    }
+
+    /** **سعر صنف في قايمة**: بيتكتب مرة واحدة لكل (قايمة، صنف) في الملف والجدول. */
+    fun setListPrice(listId: String, productId: String, price: Double): Boolean {
+        val exists = sql.query("SELECT 1 FROM price_lists WHERE id = ? LIMIT 1", listOf(listId)).isNotEmpty()
+        if (!exists) return false
+        val clean = Money.round2(price)
+        val old = listPrice(listId, productId)
+        sql.transaction {
+            val obj = JSONObject().apply {
+                put("id", "plp-" + listId + "-" + productId)
+                put("price_list_id", listId)
+                put("product_id", productId)
+                put("price", clean)
+                put("source", "native")
+            }
+            // الصف القديم بيتشال من كل تشنكات الجدول قبل ما الجديد يتكتب.
+            rewriteRows("price_list_prices", { rowListId(it) == listId && (str(it, "product_id") ?: "") == productId }, emptyList(), null)
+            appendRow("price_list_prices", obj)
+            projectListPrice(obj)
+            if (old != clean) {
+                val productName = sql.query("SELECT COALESCE(name,'') FROM products WHERE id = ? LIMIT 1", listOf(productId))
+                    .firstOrNull()?.get(0) as? String ?: ""
+                logAdd(
+                    listId, "price_list", "تعديل", "سعر " + productName,
+                    old?.let { fmtNum(it) }, fmtNum(clean),
+                )
+            }
+        }
+        return true
+    }
+
+    /** **ربط العميل بقايمة**: العمود في الجدول + الصف في الملف. */
+    fun setPartyPriceList(partyId: String, listId: String?): Boolean {
+        val kind = sql.query("SELECT kind FROM parties WHERE id = ? LIMIT 1", listOf(partyId))
+            .firstOrNull()?.get(0) as? String ?: return false
+        sql.transaction {
+            sql.exec("UPDATE parties SET price_list_id = ? WHERE id = ?", listOf(listId, partyId))
+            val table = partyTable(kind)
+            val seq = chunkOf(table, partyId)
+            if (seq != null) {
+                val row = readRow(table, partyId)
+                if (row != null) {
+                    row.put("price_list_id", listId ?: JSONObject.NULL)
+                    rewriteRows(table, { it.optString("id") == partyId }, listOf(row), setOf(seq))
+                }
+            }
+        }
+        return true
+    }
+
+    private fun priceListJson(id: String, name: String, isDefault: Boolean): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("name", name)
+        put("is_default", isDefault)
+        put("created_ms", System.currentTimeMillis())
+        put("source", "native")
+    }
+
+    private fun clearDefaultList() {
+        for (r in sql.query("SELECT id FROM price_lists WHERE COALESCE(is_default,0) = 1", emptyList<String>())) {
+            val id = r[0] as? String ?: continue
+            val name = sql.query("SELECT COALESCE(name,'') FROM price_lists WHERE id = ? LIMIT 1", listOf(id))
+                .firstOrNull()?.get(0) as? String ?: ""
+            val obj = priceListJson(id, name, false)
+            val seq = chunkOf("price_lists", id)
+            if (seq != null) rewriteRows("price_lists", { it.optString("id") == id }, listOf(obj), setOf(seq))
+            projectPriceList(obj, id)
+        }
+    }
+
+    /** قايمة الصف في تشنكات `price_list_prices` — الملف بيسمّيها `price_list_id`. */
+    private fun rowListId(row: JSONObject): String =
+        (str(row, "price_list_id") ?: "").ifBlank { str(row, "list_id") ?: "" }
+
+    /** صف واحد من تشنكات جدول، بمعرّفه — للتعديل في مكانه. */
+    private fun readRow(table: String, id: String): JSONObject? {
+        for (r in sql.query("SELECT data FROM chunks WHERE tbl = ? ORDER BY seq", listOf(table))) {
+            val bytes = r[0] as? ByteArray ?: continue
+            val text = java.util.zip.GZIPInputStream(bytes.inputStream(), 1 shl 15)
+                .reader(Charsets.UTF_8).readText()
+            val arr = JSONArray("[" + text + "]")
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                if (o.optString("id") == id) return o
+            }
+        }
+        return null
     }
 
     // ---------------------------------------------------------------- سجل الحركة
