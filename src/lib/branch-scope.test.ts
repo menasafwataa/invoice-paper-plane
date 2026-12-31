@@ -43,7 +43,7 @@ const inv = (total: number): NewInvoice => ({
   invoice_items: [{ product_id: "p-1", name: "x", qty: 1, price: total, discount: 0, total, unit_factor: 1 }],
 } as unknown as NewInvoice);
 /** سطر واحد يطابق الإجمالي: الحفظ بيرفض فاتورة بإجمالي وبلا بنود (٢٧ ديسمبر ٢٠٢٦). */
-const line = (total: number) => ({ product_id: "p-1", name: "x", qty: 1, price: total, discount: 0, total, unit_factor: 1 });
+const line = (total: number) => ({ product_id: "p-1", name: "x", qty: 1, price: total, discount: 0, total, unit_factor: 1 }) as never;
 
 
 describe("branch view", () => {
