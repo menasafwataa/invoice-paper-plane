@@ -53,6 +53,9 @@ class SettingsActivity : ChildActivity() {
             }
             col.addView(b)
         }
+        val diag = Button(this).apply { text = "التشخيص (الذاكرة والسرعة)" }
+        diag.setOnClickListener { startActivity(android.content.Intent(this, DiagnosticsActivity::class.java)) }
+        col.addView(diag)
         val team = Button(this).apply { text = "الفريق والأدوار" }
         team.setOnClickListener { startActivity(android.content.Intent(this, TeamActivity::class.java)) }
         col.addView(team)

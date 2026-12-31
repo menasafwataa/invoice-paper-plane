@@ -251,7 +251,7 @@ class MainActivity : Activity() {
                     stats.text = "مفيش بيانات — «استورد نسخة» أول زرار في الشريط اللي فوق، جيب ملف .json.gz"
                 } else {
                     val check = db.importCheckLine() ?: ""
-                    stats.text = "فواتير: $count · $check"
+                    stats.text = if (check.isEmpty()) "فواتير: $count" else "فواتير: $count · $check"
                     // **رقم البطل من بياناته هو**: مبيعات النهاردة، ولو النهاردة مفيهاش حركة
                     // بيقول آخر يوم فيه حركة بيومه — مش صفر كبير في نص الشاشة يبان كأنه عطل.
                     try {
@@ -377,13 +377,13 @@ class MainActivity : Activity() {
         }.start()
     }
 
+    /**
+     * **الشاشة الأولى بتقول حالته بس، مش قياسات**: الأرقام اللي زي «رام ١٣٩» بتتقرا كأن التطبيق
+     * بايظ، ومكانها شاشة التشخيص في الإعدادات. هنا: عدد الفواتير، وسطر المطابقة.
+     */
     private fun showStats(pageMs: Long, pageRows: Int) {
-        val rt = Runtime.getRuntime()
-        val heapMb = (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024)
-        val nativeMb = Debug.getNativeHeapAllocatedSize() / (1024 * 1024)
-        val dbMb = db.dbBytes() / (1024.0 * 1024.0)
-        stats.text = "فتح: $firstPageMs مللي · القاعدة: $dbOpenMs مللي · صفحة $pageRows: $pageMs مللي · " +
-            "فواتير: $count · القاعدة ${String.format(java.util.Locale.US, "%.1f", dbMb)} ميجا · رام: $heapMb+$nativeMb ميجا"
+        val check = db.importCheckLine() ?: ""
+        stats.text = if (check.isEmpty()) "فواتير: $count" else "فواتير: $count · $check"
     }
 
     private fun typeLabel(t: String): String = when (t) {

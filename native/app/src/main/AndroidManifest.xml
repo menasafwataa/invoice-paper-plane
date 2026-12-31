@@ -25,6 +25,11 @@
             android:label="@string/invoice" />
 
         <activity
+            android:name=".DiagnosticsActivity"
+            android:exported="false"
+            android:label="التشخيص" />
+
+        <activity
             android:name=".TeamActivity"
             android:exported="false"
             android:label="الفريق" />

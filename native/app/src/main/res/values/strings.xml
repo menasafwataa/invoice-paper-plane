@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">المندوب (native)</string>
+    <string name="app_name">المندوب</string>
     <string name="invoice">فاتورة</string>
     <string name="import_backup">استورد نسخة احتياطية</string>
     <string name="search_hint">ابحث برقم الفاتورة أو اسم العميل</string>
