@@ -40,15 +40,15 @@ class ReportsActivity : ChildActivity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(8, 8, 8, 0) }
-        val today = Button(this).apply { text = "اليوم" }
-        val month = Button(this).apply { text = "الشهر" }
-        val all = Button(this).apply { text = "الكل" }
+        val today = Tokens.action(this, "اليوم")
+        val month = Tokens.action(this, "الشهر")
+        val all = Tokens.action(this, "الكل")
         today.setOnClickListener { show("today") }
         month.setOnClickListener { show("month") }
         all.setOnClickListener { show("all") }
         // **فترة من/إلى بإيد مينا**: أي يوم لأي يوم، والأيام بصيغته (يوم-شهر-سنة).
-        fromBtn = Button(this).apply { text = "من" }
-        toBtn = Button(this).apply { text = "إلى" }
+        fromBtn = Tokens.action(this, "من")
+        toBtn = Tokens.action(this, "إلى")
         fromBtn.setOnClickListener { pick(fromDay ?: defaultFrom(), "من") { d -> fromDay = d; show("range") } }
         toBtn.setOnClickListener { pick(toDay ?: defaultTo(), "إلى") { d -> toDay = d; show("range") } }
         bar.addView(today); bar.addView(month); bar.addView(all); bar.addView(fromBtn); bar.addView(toBtn)

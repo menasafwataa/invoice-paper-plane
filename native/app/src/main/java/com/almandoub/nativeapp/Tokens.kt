@@ -146,7 +146,19 @@ object Tokens {
     fun action(context: Context, text: String, primary: Boolean = false): android.widget.Button {
         val d = context.resources.displayMetrics.density
         val fill = if (primary) accent else surface
-        val edge = if (primary) accentDark else dashed
+        // **الزر التاني بحافة تيل رفيعة**: على الورق الكريمي الحد الفاتح كان بيختفي فيبان نص سايب.
+        val edge = if (primary) accentDark else accent
+        fun shape(bg: Int, stroke: Int) = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = cornerDp * d
+            setColor(bg)
+            setStroke((borderDp * d).toInt(), stroke)
+        }
+        // **الحالة معطّلة ليها شكلها**: بلاطة فاتحة وحافة باهتة، مش نفس الشكل الشغّال.
+        val bg = android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(-android.R.attr.state_enabled), shape(surfaceAlt, border))
+            addState(intArrayOf(), shape(fill, edge))
+        }
         return android.widget.Button(context).apply {
             this.text = text
             textSize = body
@@ -156,16 +168,7 @@ object Tokens {
             minHeight = 0
             minimumHeight = 0
             setPadding(0, (10 * d).toInt(), 0, (10 * d).toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                cornerRadius = cornerDp * d
-                setColor(fill)
-                setStroke((borderDp * d).toInt(), edge)
-            }
-            backgroundTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-                intArrayOf(surfaceAlt, fill),
-            )
+            background = bg
             setTextColor(
                 android.content.res.ColorStateList(
                     arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),

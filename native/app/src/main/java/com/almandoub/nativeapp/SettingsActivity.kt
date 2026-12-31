@@ -44,29 +44,32 @@ class SettingsActivity : ChildActivity() {
         val roles = listOf("owner" to "مالك", "manager" to "مدير", "supervisor" to "مشرف", "rep" to "مندوب")
         val current = StoreInfo.role(this)
         for ((key, label) in roles) {
-            val b = Button(this).apply {
-                text = (if (current == key) "✓ " else "") + label +
-                    (if (key == "rep") " — من غير شاشة الحسابات والتقارير" else "")
-            }
+            // **الدور الحالي بلون الأكسنت**: تعرف إنت مين من غير ما تقرا.
+            val b = Tokens.action(
+                this,
+                (if (current == key) "✓ " else "") + label +
+                    (if (key == "rep") " — من غير شاشة الحسابات والتقارير" else ""),
+                primary = current == key,
+            )
             b.setOnClickListener {
                 StoreInfo.setRole(this, key)
                 build()
             }
             roleCard.addView(b)
         }
-        val diag = Button(this).apply { text = "التشخيص (الذاكرة والسرعة)" }
+        val diag = Tokens.action(this, "التشخيص (الذاكرة والسرعة)")
         diag.setOnClickListener { startActivity(android.content.Intent(this, DiagnosticsActivity::class.java)) }
         roleCard.addView(diag)
-        val messages = Button(this).apply { text = "رسائل واتساب مجدولة" }
+        val messages = Tokens.action(this, "رسائل واتساب مجدولة")
         messages.setOnClickListener { startActivity(android.content.Intent(this, MessagesActivity::class.java)) }
         roleCard.addView(messages)
-        val labels = Button(this).apply { text = "طباعة ليبل" }
+        val labels = Tokens.action(this, "طباعة ليبل")
         labels.setOnClickListener { startActivity(android.content.Intent(this, LabelActivity::class.java)) }
         roleCard.addView(labels)
-        val prices = Button(this).apply { text = "قوايم الأسعار" }
+        val prices = Tokens.action(this, "قوايم الأسعار")
         prices.setOnClickListener { startActivity(android.content.Intent(this, PriceListsActivity::class.java)) }
         roleCard.addView(prices)
-        val team = Button(this).apply { text = "الفريق والأدوار" }
+        val team = Tokens.action(this, "الفريق والأدوار")
         team.setOnClickListener { startActivity(android.content.Intent(this, TeamActivity::class.java)) }
         roleCard.addView(team)
         roleCard.addView(small("الدور بيحدد الشاشات اللي تظهر. المالك والمدير بيشوفوا كل حاجة؛ المندوب بيشوف الفواتير والمخزون بس."))
@@ -93,7 +96,7 @@ class SettingsActivity : ChildActivity() {
             setText(code)
         }
         versionCard.addView(codeField)
-        val saveCode = Button(this).apply { text = "تفعيل الكود" }
+        val saveCode = Tokens.action(this, "تفعيل الكود")
         val codeResult = TextView(this).apply { textSize = 14f; setPadding(8, 8, 8, 8) }
         saveCode.setOnClickListener {
             val fp = StoreInfo.deviceFingerprint(this)
@@ -133,7 +136,7 @@ class SettingsActivity : ChildActivity() {
 
         // **اطلب تفعيل بدوسة**: الرسالة جاهزة بالبصمة واسم المحل والرقم — من غير كتابة.
         val requestLine = TextView(this).apply { textSize = 14f; setPadding(8, 4, 8, 8) }
-        val request = Button(this).apply { text = "اطلب تفعيل" }
+        val request = Tokens.action(this, "اطلب تفعيل")
         request.setOnClickListener {
             when (ActivationRequest.send(this, StoreInfo.name(this), StoreInfo.phone(this), fp)) {
                 ActivationRequest.Outcome.WhatsApp -> {
