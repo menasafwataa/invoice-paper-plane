@@ -70,19 +70,46 @@ class PartiesActivity : ChildActivity() {
         }
         root.addView(search)
 
-        list = ListView(this)
+        list = ListView(this).apply { setBackgroundColor(Tokens.bg); divider = null; dividerHeight = 0 }
         list.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         root.addView(list)
 
+        // **صف الحساب بالثيم**: الاسم بحبر غامق، والرصيد بلونه الوظيفي (كورال = عليه، تيل = ليه).
         adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_list_item_2, android.R.id.text1, lines) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-                val v = super.getView(position, convertView, parent) as android.widget.TwoLineListItem
+                val row = (convertView as? LinearLayout) ?: LinearLayout(this@PartiesActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    setPadding(24, 14, 24, 14)
+                }
                 val parts = lines[position].split("\u0001")
-                v.text1.text = parts.getOrNull(0).orEmpty()
-                v.text1.textSize = 16f
-                v.text2.text = parts.getOrNull(1).orEmpty()
-                v.text2.textSize = 13f
-                return v
+                val name = parts.getOrNull(0).orEmpty()
+                val money = parts.getOrNull(1).orEmpty()
+                val nameView = TextView(this@PartiesActivity).apply {
+                    text = name
+                    textSize = Tokens.body
+                    setTypeface(Fonts.weight(this@PartiesActivity, Fonts.BOLD))
+                    setTextColor(Tokens.textPrimary)
+                }
+                val moneyView = TextView(this@PartiesActivity).apply {
+                    text = money
+                    textSize = Tokens.rowNumber
+                    setTypeface(Fonts.weight(this@PartiesActivity, Fonts.BLACK))
+                    setPadding(0, 4, 0, 0)
+                }
+                // الرصيد: سالب = عليه (كورال)، موجب = ليه (تيل)، صفر = حبر باهت
+                val amount = Regex("-?[0-9,]+(\\.[0-9]+)?").find(money)?.value?.replace(",", "")?.toDoubleOrNull()
+                moneyView.setTextColor(
+                    when {
+                        amount == null || amount == 0.0 -> Tokens.textMuted
+                        amount < 0 -> Tokens.negative
+                        else -> Tokens.accent
+                    }
+                )
+                row.removeAllViews()
+                row.addView(nameView)
+                row.addView(moneyView)
+                return row
             }
         }
         list.adapter = adapter
