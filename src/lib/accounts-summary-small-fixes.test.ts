@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { ACCOUNTS_PAGE_ROWS, accountsSummaryHtml, accountsSummaryPagesHtml } from "./share";
 
 /**
- * **الأربعة الصغيرة من فحص «احفظ الفواتير والحسابات»** (٣٠ ديسمبر ٢٠٢٦).
+ * **الأربعة الصغيرة في شاشات الحسابات والورق** (٣٠ ديسمبر ٢٠٢٦).
  *
  * كلها شاشة وورق — مفيش رقم فلوس بيتغيّر في أي واحدة فيهم:
  * ١. إخفاء اللي رصيدهم صفر في شاشة العملاء والموردين.
