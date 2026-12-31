@@ -132,8 +132,19 @@ function formatSize(bytes: number): string {
  * النسخة الاحتياطية: صلاحية «النسخ الاحتياطي والاستعادة».
  */
 function BackupPage() {
+  /**
+   * **الشاشة ما تتقفلش على المندوب** (٣١ ديسمبر ٢٠٢٦، قرار الوالد): مفتاح `backup` مقفول للمندوب
+   * من ٢٥ ديسمبر، والباب ده كان بيقفل الشاشة كلها — والتذكير الأسبوعي («خد نسخة من بياناتك»)
+   * بيظهر لكل دور، فالمندوب كان بيتقال له يعمل حاجة وبيترفض. والنسخة بتاعته موجودة أصلًا:
+   * `repBackupFile` (قرار ١٨ ديسمبر: «نسخة من شغلك انت — مش فيها بيانات الشركة»)، وكانت ميتة
+   * لأن البوابة ما بتوصلش لها.
+   *
+   * اللي بيتقفل على المندوب هو **نسخة الشركة الكاملة**، وده بيتحدد جوه بـ`repScope` مش بالباب.
+   */
+  const { user } = Route.useRouteContext();
+  const rep = !deviceAllows(user?.id ?? null, COMPANY_ADMIN);
   const denied = useDenied("backup", "النسخ الاحتياطي");
-  if (denied) return denied;
+  if (denied && !rep) return denied;
   return <BackupPageBody />;
 }
 

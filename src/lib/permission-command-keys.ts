@@ -30,6 +30,8 @@ export const COMMAND_KEYS: Record<string, PermissionKey | null> = {
   updateExpense: "expenses",
   // قوايم الأسعار والعروض
   savePriceList: "price_lists",
+  // نفس مفتاح حفظ قايمة الأسعار على السيرفر.
+  saveListPriceOnDevice: "price_lists",
   deletePriceList: "price_lists",
   setDefaultPriceList: "price_lists",
   setListPrice: "price_lists",
@@ -55,6 +57,8 @@ export const COMMAND_KEYS: Record<string, PermissionKey | null> = {
   saveOrder: "orders",
   deleteOrder: "orders",
   markOrderInvoiced: "orders",
+  // النسخة اللي على الجهاز: نفس مفتاح السيرفر. بلا سطر هنا الأمر بيعدي لكل دور (allowedFor بيرجّع true لو المفتاح فاضي).
+  markOrderInvoicedOnDevice: "orders",
   addWantedItem: "orders",
   setWantedStatus: "orders",
   saveQuotation: "orders",
@@ -107,6 +111,7 @@ export const COMMAND_LABELS: Record<string, string> = {
   saveExpense: "حفظ مصروف",
   updateExpense: "تعديل مصروف",
   savePriceList: "حفظ قايمة أسعار",
+  saveListPriceOnDevice: "حفظ سعر في قايمة الأسعار على الجهاز",
   deletePriceList: "حذف قايمة أسعار",
   setDefaultPriceList: "تعيين القايمة الافتراضية",
   setListPrice: "تسعير قايمة",
@@ -129,6 +134,7 @@ export const COMMAND_LABELS: Record<string, string> = {
   saveOrder: "حفظ طلبية",
   deleteOrder: "حذف طلبية",
   markOrderInvoiced: "تحويل طلبية لفاتورة",
+  markOrderInvoicedOnDevice: "تحويل طلبية لفاتورة على الجهاز",
   addWantedItem: "إضافة صنف مطلوب",
   setWantedStatus: "حالة صنف مطلوب",
   saveQuotation: "حفظ عرض سعر",

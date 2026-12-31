@@ -67,8 +67,24 @@ describe("قايمة الصلاحيات", () => {
   });
 
   it("الافتراضي زي permission_default: المندوب مقفول له الموردين والتكلفة وفواتير الشراء", () => {
+    /**
+     * **تمانية مقفولة للمندوب، مش أربعة** (٢٥ ديسمبر ٢٠٢٦، قرار مينا والمنسّق): الأربعة الأصلية
+     * (الموردين، التكلفة، فواتير الشراء، فواتير المناديب التانيين) زيهم زي ما هم، وزادوا:
+     * `profits` (الربح بيكشف التكلفة غير مباشرة)، و`users` و`settings` و`backup` (المندوب ما
+     * بيديرش مستخدمين، ولا بيغيّر إعدادات الشركة، ولا بياخد نسخة من شغل الشركة).
+     * الاختبار كان لسه على قايمة ٢٤ ديسمبر، والاتجاه **أضيق** مش أوسع.
+     */
     const closedForRep = PERMISSION_KEY_LIST.filter((k) => !permissionDefault("rep", k));
-    expect(closedForRep).toEqual(["suppliers", "purchase_cost", "other_reps_invoices", "purchase_invoices"]);
+    expect([...closedForRep].sort()).toEqual([
+      "suppliers",
+      "purchase_cost",
+      "purchase_invoices",
+      "profits",
+      "users",
+      "settings",
+      "backup",
+      "other_reps_invoices",
+    ].sort());
     expect(PERMISSION_KEY_LIST.every((k) => permissionDefault("owner", k))).toBe(true);
     expect(PERMISSION_KEY_LIST.every((k) => permissionDefault("manager", k))).toBe(true);
     // القاعدة نفسها بتقول نفس الكلام.
@@ -93,7 +109,7 @@ describe("الترتيب: المستخدم ← الدور ← الافتراضي
     const rep = roleBaseline("rep", roleRows);
     expect(rep.reports).toBe(false); // مكتوب
     expect(rep.suppliers).toBe(false); // افتراضي للمندوب
-    expect(rep.profits).toBe(true); // افتراضي مفتوح
+    expect(rep.profits).toBe(false); // مقفول للمندوب (٢٥ ديسمبر)
     const manager = roleBaseline("manager", roleRows);
     expect(manager.suppliers).toBe(false); // المالك شاله للمدير
     expect(manager.purchase_cost).toBe(true); // المدير مفتوح افتراضيًا
