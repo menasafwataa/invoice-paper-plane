@@ -114,8 +114,24 @@ class PartiesActivity : ChildActivity() {
                 )
                 row.removeAllViews()
                 Tokens.cardify(row)
-                row.addView(nameView)
-                row.addView(moneyView)
+                // **شيب صورة العميل** على الشمال، والاسم والرصيد على اليمين.
+                val inner = LinearLayout(this@PartiesActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                }
+                val col = LinearLayout(this@PartiesActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                }
+                col.addView(nameView)
+                col.addView(moneyView)
+                inner.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                val d = resources.displayMetrics.density
+                inner.addView(Tokens.avatar(this@PartiesActivity, name), LinearLayout.LayoutParams(
+                    (38 * d).toInt(), (38 * d).toInt(),
+                ).apply { marginStart = (10 * d).toInt() })
+                row.addView(inner)
                 return row
             }
         }

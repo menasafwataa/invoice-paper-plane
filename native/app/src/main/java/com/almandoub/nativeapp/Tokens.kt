@@ -209,6 +209,27 @@ object Tokens {
         }
     }
 
+    /** **صورة العميل**: دايرة بحرف الاسم الأول، لونها ثابت للاسم — بدل صورة مرفوعة. */
+    fun avatar(context: Context, name: String, sizeDp: Int = 38): TextView {
+        val d = context.resources.displayMetrics.density
+        val palette = intArrayOf(accent, coralDark, violetDark, mangoDark, greenDark, accentDark)
+        val key = name.trim().ifEmpty { "؟" }
+        val color = palette[Math.floorMod(key.hashCode(), palette.size)]
+        val initial = key.substring(0, 1)
+        return TextView(context).apply {
+            text = initial
+            textSize = 16f
+            gravity = android.view.Gravity.CENTER
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(surface)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(color)
+            }
+            layoutParams = LinearLayout.LayoutParams((sizeDp * d).toInt(), (sizeDp * d).toInt())
+        }
+    }
+
     /** حباية نوع: نص بلونه على خلفية من نفس اللون فاتحة — «نقدي/آجل» تبان حباية مش نص سايب. */
     fun pill(context: Context, label: String, color: Int): TextView {
         val d = context.resources.displayMetrics.density
