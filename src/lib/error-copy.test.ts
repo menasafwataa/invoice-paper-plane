@@ -22,10 +22,17 @@ describe("نص الخطأ اللي بيظهر للمستخدم", () => {
     expect(shown).toContain("بنود الفواتير");
   });
 
-  it("خطأ إنجليزي بيتحوّل لكلام عربي من غير أي كود", () => {
+  /**
+   * **نص مطوّرين ما يوصلش الشاشة خالص** (٢٣ ديسمبر ٢٠٢٦): `DEVELOPER_TEXT` بتمنع جمل المطوّرين،
+   * والدالة بترجّع فاضي — والشاشة عندها جملتها العربية الافتراضية («حصلت مشكلة في تحميل الصفحة —
+   * جرّب تاني.»). الاختبار كان بيتوقع جملة عربية من الدالة نفسها.
+   */
+  it("خطأ إنجليزي من المطوّرين ما بيتعرضش، والشاشة بتقول جملتها", () => {
     const shown = userFacingDetail(new TypeError("x is not a function"));
+    expect(shown).toBe("");
     expect(shown).not.toMatch(/[A-Za-z]/);
-    expect(shown.length).toBeGreaterThan(0);
+    // والجملة الافتراضية موجودة على الشاشة.
+    expect(ROUTE_ERROR).toContain("حصلت مشكلة في تحميل الصفحة — جرّب تاني.");
   });
 
   it("رسالة عربية من غير بادئة بتفضل زي ما هي", () => {
@@ -37,7 +44,12 @@ describe("نص الخطأ اللي بيظهر للمستخدم", () => {
     for (const src of [ROUTE_ERROR, ROOT]) {
       expect(src).toContain("userFacingDetail");
       expect(src).toContain("console.warn");
-      expect(src).not.toMatch(/\{detail\}/);
+      /**
+       * ٣١ ديسمبر ٢٠٢٦: `${detail}` في نص قالب (مفتاح مقارنة) مش عرض على الشاشة، والفحص القديم
+       * `\{detail\}` كان بيمسكه غلط. الممنوع هو عرض `detail` كعقدة في الـJSX.
+       */
+      expect(src).not.toMatch(/>\s*\{detail\}\s*</);
+      expect(src).not.toMatch(/\{detail\}\s*<\//);
     }
   });
 

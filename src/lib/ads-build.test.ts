@@ -25,7 +25,8 @@ describe("مفتاح الإعلانات في البناء", () => {
 
   it("نسخة أمازون release مش debug، وبنفس مفتاح التوقيع", () => {
     const sh = readFileSync("android-apk/build.sh", "utf8");
-    expect(sh).toContain("./gradlew assembleRelease --no-daemon");
+    // ٣١ ديسمبر ٢٠٢٦: `-x lintVitalRelease` اتضاف (lint مش عيب في الملف، والملف بيقيس بعدين).
+    expect(sh).toContain("./gradlew assembleRelease -x lintVitalRelease --no-daemon");
     expect(sh).toContain("signingConfig signingConfigs.release");
     // ونفس المفتاح: نفس متغيّرات PINNED_*
     expect(sh).toContain('PINNED_KEYSTORE');
@@ -80,7 +81,8 @@ describe("مفتاح الإعلانات في البناء", () => {
     const sh = readFileSync("android-apk/build.sh", "utf8");
     expect(sh).toContain('export VITE_STORE="amazon"');
     expect(sh).toContain('REQUEST_INSTALL_PACKAGES removed: the store updates this copy');
-    expect(sh).toContain("REQUEST_INSTALL_PACKAGES is still in the manifest of an ad-free (store) build");
+    // النص الحالي للرسالة (كان «… ad-free (store) build»).
+    expect(sh).toContain("REQUEST_INSTALL_PACKAGES is still granted in the manifest of a store build");
     // والمانيفست الأصلي (النسخة العادية) لسه فيه الإذن
     expect(readFileSync("android/app/src/main/AndroidManifest.xml", "utf8")).toContain("REQUEST_INSTALL_PACKAGES");
   });
