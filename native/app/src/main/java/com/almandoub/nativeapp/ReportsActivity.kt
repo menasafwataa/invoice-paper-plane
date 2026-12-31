@@ -197,7 +197,7 @@ class ReportsActivity : ChildActivity() {
     private fun num(v: Double): String =
         if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
 
-    private fun money(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
+    private fun money(v: Double): String = Tokens.money(v)
 
     private fun title(t: String): TextView = TextView(this).apply {
         text = t; textSize = 19f; setTypeface(typeface, Typeface.BOLD); setPadding(0, 18, 0, 8)

@@ -10,6 +10,9 @@ object Paper {
 
     fun money(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
 
+    /** رقم أو كود في اتجاه LTR معزول — جوه نص عربي أو جوه HTML. */
+    fun ltr(s: String): String = "\u2066" + s + "\u2069"
+
     /** الكمية كرقم صحيح لو هي كده: ٦ مش ٦٫٠. */
     fun qtyText(v: Double): String =
         if (v == Math.floor(v) && !v.isInfinite()) v.toLong().toString()
@@ -35,8 +38,8 @@ object Paper {
     fun shareText(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String {
         val sb = StringBuilder()
         if (storeName.isNotBlank()) sb.appendLine(storeName)
-        if (storePhone.isNotBlank()) sb.appendLine("ت: $storePhone")
-        sb.appendLine("فاتورة ${if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number} — ${typeLabel(d.type)}")
+        if (storePhone.isNotBlank()) sb.appendLine("ت: " + ltr(storePhone))
+        sb.appendLine("فاتورة " + ltr(if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number) + " — " + typeLabel(d.type))
         sb.appendLine("الطرف: ${d.partyName}")
         sb.appendLine("التاريخ: ${dateText(d.createdAt)}")
         sb.appendLine()
@@ -74,8 +77,8 @@ object Paper {
               .totals td { font-weight: bold; border: none; padding: 2px 4px; }
             </style></head><body>
             <h2>${esc(storeName.ifBlank { "فاتورة" })}</h2>
-            ${if (storePhone.isNotBlank()) "<div>ت: " + esc(storePhone) + "</div>" else ""}
-            <div>فاتورة ${esc(if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number)} — ${esc(typeLabel(d.type))}</div>
+            ${if (storePhone.isNotBlank()) "<div>ت: <span dir=\"ltr\">" + esc(storePhone) + "</span></div>" else ""}
+            <div>فاتورة <span dir=\"ltr\">${esc(if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number)}</span> — ${esc(typeLabel(d.type))}</div>
             <div>الطرف: ${esc(d.partyName)}</div>
             <div>التاريخ: ${dateText(d.createdAt)}</div>
             <table>
@@ -125,7 +128,7 @@ object Paper {
               .foot { font-size: 9px; text-align: center; margin-top: 1mm; }
             </style></head><body>
             <h1>${esc(storeName.ifBlank { "فاتورة" })}</h1>
-            ${if (storePhone.isNotBlank()) "<div class=\"meta\">ت: " + esc(storePhone) + "</div>" else ""}
+            ${if (storePhone.isNotBlank()) "<div class=\"meta\">ت: <span dir=\"ltr\">" + esc(storePhone) + "</span></div>" else ""}
             <div class=\"doc\">فاتورة ${esc(if (d.number.isBlank()) "بدون رقم" else d.number)} — ${esc(typeLabel(d.type))}</div>
             <div class=\"doc\">${esc(d.partyName)} · ${esc(dateText(d.createdAt))}</div>
             <hr>
@@ -179,7 +182,7 @@ object Paper {
               .sum div { display: flex; justify-content: space-between; padding: 2px 0; }
             </style></head><body>
             <h2>${esc(storeName.ifBlank { "كشف حساب" })}</h2>
-            ${if (storePhone.isNotBlank()) "<div>ت: " + esc(storePhone) + "</div>" else ""}
+            ${if (storePhone.isNotBlank()) "<div>ت: <span dir=\"ltr\">" + esc(storePhone) + "</span></div>" else ""}
             <div>كشف حساب: ${esc(st.name)} — ${if (st.kind == "supplier") "مورد" else "عميل"}</div>
             <div>تاريخ الطباعة: ${esc(dateText(java.time.Instant.now().toString()))}</div>
             $period

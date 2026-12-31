@@ -153,7 +153,7 @@ class VoucherActivity : ChildActivity() {
             list.removeAllViews()
             for (p in db.partiesPage(0, 20, partyType, q)) {
                 list.addView(Button(this).apply {
-                    text = "${p.name} — ${Money.round2(p.balance)}"
+                    text = "${p.name} — ${Tokens.money(p.balance)}"
                     textSize = 13f
                     setOnClickListener {
                         partyId = p.id
@@ -182,12 +182,12 @@ class VoucherActivity : ChildActivity() {
             list.removeAllViews()
             for (inv in db.pageInvoices(0, 15, q)) {
                 list.addView(Button(this).apply {
-                    text = "${inv.number} · ${inv.partyName} · ${Money.round2(inv.total)}"
+                    text = "${Tokens.ltr(inv.number)} · ${inv.partyName} · ${Tokens.money(inv.total)}"
                     textSize = 13f
                     setOnClickListener {
                         invoiceId = inv.id
                         partyId = partyId ?: null
-                        invoiceView.text = "مربوط بفاتورة: ${inv.number}"
+                        invoiceView.text = "مربوط بفاتورة: ${Tokens.ltr(inv.number)}"
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })
@@ -210,18 +210,18 @@ class VoucherActivity : ChildActivity() {
         direction = v.direction ?: (if (partyType == "supplier") "out" else "in")
         partyId = v.partyId
         partyName.setText(v.partyName)
-        amount.setText(v.amount.toString())
+        amount.setText(Tokens.editNumber(v.amount))
         method.setText(v.method ?: "نقدي")
         invoiceId = v.invoiceId
         val linked = v.invoiceId
-        if (linked != null) invoiceView.text = "مربوط بفاتورة: " + (db.invoiceNumber(linked) ?: linked)
+        if (linked != null) invoiceView.text = "مربوط بفاتورة: " + Tokens.ltr(db.invoiceNumber(linked) ?: linked)
         paint()
     }
 
     private fun draft() = BackupStore.VoucherDraft(
         partyType = partyType,
         partyId = partyId ?: "",
-        amount = amount.text.toString().trim().toDoubleOrNull() ?: 0.0,
+        amount = Tokens.parseNumber(amount.text) ?: 0.0,
         method = method.text.toString().trim().ifEmpty { "نقدي" },
         direction = direction,
         createdAt = java.time.Instant.now().toString(),
@@ -241,9 +241,9 @@ class VoucherActivity : ChildActivity() {
         }
         val id = voucherId
         val msg = if (id == null) {
-            "هيتحفظ سند ${if (direction == "in") "قبض" else "صرف"} بمبلغ ${Money.round2(d.amount)}"
+            "هيتحفظ سند ${if (direction == "in") "قبض" else "صرف"} بمبلغ ${Tokens.money(d.amount)}"
         } else {
-            "هيتعدّل السند بمبلغ ${Money.round2(d.amount)}"
+            "هيتعدّل السند بمبلغ ${Tokens.money(d.amount)}"
         }
         AlertDialog.Builder(this)
             .setMessage(msg)

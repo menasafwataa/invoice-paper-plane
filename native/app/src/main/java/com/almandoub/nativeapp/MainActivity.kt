@@ -237,7 +237,7 @@ class MainActivity : Activity() {
                 }
                 left.addView(
                     TextView(this@MainActivity).apply {
-                        text = amount.toDoubleOrNull()?.let { String.format(java.util.Locale.US, "%,.2f", it) } ?: amount
+                        text = Tokens.parseNumber(amount)?.let { Tokens.money(it) } ?: amount
                         textSize = 18f
                         setTextColor(Tokens.textPrimary)
                         setTypeface(Fonts.weight(this@MainActivity, Fonts.BLACK))
@@ -407,7 +407,7 @@ class MainActivity : Activity() {
                 if (count == 0) {
                     stats.text = "مفيش بيانات — «استورد نسخة» أول زرار في الشريط اللي فوق، جيب ملف .json.gz"
                     // **صفر مش شرطة**: الشرطة بتتقرا «مش محسوب»، والصفر هو الحقيقة.
-                    heroAmount?.text = "0.00"
+                    heroAmount?.text = Tokens.money(0.0)
                     heroAmount?.setTextColor(Tokens.creamNumber)
                     heroCaption?.text = "المستحق على العملاء"
                 } else {
@@ -417,7 +417,7 @@ class MainActivity : Activity() {
                     // وتحته ٣ شيبس: عليهم · مصفّرين · ليهم. من نفس دالة الأرصدة، مش حساب تاني.
                     try {
                         val rc = db.receivables()
-                        heroAmount?.text = String.format(java.util.Locale.US, "%,.2f", rc.owed)
+                        heroAmount?.text = Tokens.money(rc.owed)
                         heroAmount?.setTextColor(if (rc.owed > 0) Tokens.creamNumber else Tokens.creamLabel)
                         heroCaption?.text = "المستحق على العملاء"
                         chipsRow?.removeAllViews()
@@ -516,9 +516,9 @@ class MainActivity : Activity() {
                     // **«بدون بنود» مش بتتعرض على كل سطر**: ٧٢٣٦ فاتورة كده في ملفه، والسطر
                     // العادي لازم يبقى نضيف. بننبّه بس لما البنود تفرق عن الإجمالي بفرق يستاهل.
                     val flag = if (r.linesCount > 0 && Math.abs(r.linesSum - r.total) > 0.5) {
-                        " · ⚠ البنود ${fmt(r.linesSum)}"
+                        " · ⚠ البنود ${Tokens.money(r.linesSum)}"
                     } else ""
-                    items.add("${if (r.number.isBlank()) "بدون رقم" else r.number} · ${r.partyName}\u0001${fmt(r.total)} · ${dateText(r.createdAt)} · ${typeLabel(r.type)}$flag")
+                    items.add("${if (r.number.isBlank()) "بدون رقم" else Tokens.ltr(r.number)} · ${r.partyName}\u0001${Tokens.money(r.total)} · ${dateText(r.createdAt)} · ${typeLabel(r.type)}$flag")
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()

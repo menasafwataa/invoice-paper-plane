@@ -61,7 +61,7 @@ class TeamActivity : ChildActivity() {
                     setTextColor(if (m.locked) Tokens.negative else Tokens.textPrimary)
                 }
             )
-            if (m.phone.isNotBlank()) row.addView(small(m.phone))
+            if (m.phone.isNotBlank()) row.addView(small(Tokens.ltr(m.phone)))
             val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val roleBtn = Button(this).apply { text = "تغيير الدور" }
             roleBtn.setOnClickListener { pickRole(m) }

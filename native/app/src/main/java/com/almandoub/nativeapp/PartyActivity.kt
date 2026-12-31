@@ -105,7 +105,7 @@ class PartyActivity : ChildActivity() {
         setContentView(scroll)
     }
 
-    private fun money(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
+    private fun money(v: Double): String = Tokens.money(v)
 
     private fun title(t: String): TextView = TextView(this).apply {
         text = t; textSize = 20f; setTypeface(typeface, Typeface.BOLD); setPadding(0, 16, 0, 8)

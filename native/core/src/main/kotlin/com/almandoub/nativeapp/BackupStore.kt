@@ -278,7 +278,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             for (a in out) {
                 logAdd(
                     "party-" + a.partyId, "party", Hafez.OPENING_DOC, "opening_balance", null,
-                    String.format(java.util.Locale.US, "%,.2f", a.amount) + (if (a.direction == "out") " (علينا)" else " (لنا)"),
+                    Paper.money(a.amount) + (if (a.direction == "out") " (علينا)" else " (لنا)"),
                 )
             }
         }

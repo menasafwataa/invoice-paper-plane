@@ -102,15 +102,15 @@ class ItemEditActivity : ChildActivity() {
         code.setText(d.code ?: "")
         unit.setText(d.unit ?: "")
         unit2.setText(d.unit2Name ?: "")
-        factor.setText(if (d.unit2Factor > 1.0) d.unit2Factor.toString() else "")
-        unit2Price.setText(if (d.unit2Price != 0.0) d.unit2Price.toString() else "")
-        salePrice.setText(d.salePrice.toString())
-        costPrice.setText(d.costPrice.toString())
-        minQty.setText(d.minQty.toString())
-        qty.setText(d.stored.toString())
+        factor.setText(if (d.unit2Factor > 1.0) Tokens.editNumber(d.unit2Factor) else "")
+        unit2Price.setText(if (d.unit2Price != 0.0) Tokens.editNumber(d.unit2Price) else "")
+        salePrice.setText(Tokens.editNumber(d.salePrice))
+        costPrice.setText(Tokens.editNumber(d.costPrice))
+        minQty.setText(Tokens.editNumber(d.minQty))
+        qty.setText(Tokens.editNumber(d.stored))
     }
 
-    private fun num(e: EditText): Double = e.text.toString().trim().toDoubleOrNull() ?: 0.0
+    private fun num(e: EditText): Double = Tokens.parseNumber(e.text) ?: 0.0
 
     private fun draft() = BackupStore.ItemDraft(
         name = name.text.toString().trim(),

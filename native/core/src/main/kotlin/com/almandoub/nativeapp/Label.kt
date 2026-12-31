@@ -78,7 +78,7 @@ object Label {
             ".code{font-size:2.4mm;letter-spacing:0.2mm;direction:ltr}" +
             "</style></head><body><div class=\"label\">" +
             "<div class=\"name\">" + escape(name) + "</div>" +
-            "<div class=\"price\">" + fmt(price) + "</div>" +
+            "<div class=\"price\">" + Paper.money(price) + "</div>" +
             (if (!canPrintBars) "" else "<div class=\"bars\">" + barsHtml + "</div>") +
             (if (code.isNullOrBlank()) "" else "<div class=\"code\">" + escape(code) + "</div>") +
             "</div></body></html>"

@@ -142,7 +142,7 @@ object License {
             )
         }
         // **الكود اللي خلص ما بيفتحش**: المقارنة باليوم في القاهرة.
-        if (expires < todayIso) return Result.Bad("الكود ده انتهت صلاحيته في $expires. محتاج كود جديد.")
+        if (expires < todayIso) return Result.Bad("الكود ده انتهت صلاحيته في " + Paper.ltr(expires) + ". محتاج كود جديد.")
         return Result.Ok(License(code, expires, phone, device))
     }
 }

@@ -86,10 +86,10 @@ class ItemActivity : ChildActivity() {
         col.addView(countBox)
 
         col.addView(title("الرصيد"))
-        col.addView(row("المعروض", fmt(detail.onHand)))
-        col.addView(row("المخزّن في البرنامج", fmt(detail.stored)))
+        col.addView(row("المعروض", Paper.qtyText(detail.onHand)))
+        col.addView(row("المخزّن في البرنامج", Paper.qtyText(detail.stored)))
         val sinceCount = detail.countAt != null
-        col.addView(row(if (sinceCount) "حركة المستندات بعد آخر جرد" else "حركة المستندات", fmt(detail.deltaUsed)))
+        col.addView(row(if (sinceCount) "حركة المستندات بعد آخر جرد" else "حركة المستندات", Paper.qtyText(detail.deltaUsed)))
         col.addView(
             small(
                 if (sinceCount)
@@ -98,7 +98,7 @@ class ItemActivity : ChildActivity() {
                     "المعروض = المخزّن + حركة كل المستندات (الصنف ما اتجردش) — نفس قاعدة البرنامج."
             )
         )
-        if (detail.minQty > 0) col.addView(row("حد الطلب", fmt(detail.minQty)))
+        if (detail.minQty > 0) col.addView(row("حد الطلب", Paper.qtyText(detail.minQty)))
         when {
             detail.onHand <= 0.0 -> col.addView(warn("خلص من المخزون"))
             detail.minQty > 0 && detail.onHand <= detail.minQty -> col.addView(warn("وصل حد الطلب"))
@@ -118,10 +118,10 @@ class ItemActivity : ChildActivity() {
         var sum = 0.0
         for (m in counted) {
             sum += m.effect
-            col.addView(line("${m.date} · ${m.label} ${m.number} · ${fmt(m.effect)}"))
+            col.addView(line("${m.date} · ${m.label} ${Tokens.ltr(m.number)} · ${Tokens.money(m.effect)}"))
         }
         if (counted.isNotEmpty()) {
-            col.addView(row("مجموع الحركات المعروضة", fmt(sum)))
+            col.addView(row("مجموع الحركات المعروضة", Tokens.money(sum)))
         }
         if (applied.isNotEmpty()) {
             col.addView(
@@ -134,7 +134,7 @@ class ItemActivity : ChildActivity() {
 
         if (detail.countRows.isNotEmpty()) {
             col.addView(title("جرد (${detail.countRows.size})"))
-            for (m in detail.countRows) col.addView(line("${m.date} · جرد · ${fmt(m.effect)}"))
+            for (m in detail.countRows) col.addView(line("${m.date} · جرد · ${Tokens.money(m.effect)}"))
         }
 
         ActivityLogView.build(this, detail.id)?.let { col.addView(it) }

@@ -506,11 +506,11 @@ class NewInvoiceActivity : ChildActivity() {
             list.removeAllViews()
             for (inv in db.pageInvoices(0, 15, q)) {
                 list.addView(Button(this).apply {
-                    text = "${inv.number} · ${inv.partyName} · ${Paper.money(inv.total)}"
+                    text = "${Tokens.ltr(inv.number)} · ${inv.partyName} · ${Paper.money(inv.total)}"
                     textSize = 13f
                     setOnClickListener {
                         refInvoiceId = inv.id
-                        refView.text = "الفاتورة الأصلية: ${inv.number} · ${inv.partyName}"
+                        refView.text = "الفاتورة الأصلية: ${Tokens.ltr(inv.number)} · ${inv.partyName}"
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })
@@ -589,7 +589,7 @@ class NewInvoiceActivity : ChildActivity() {
             return
         }
         val id = invoiceId
-        val totalText = Money.round2(d.total)
+        val totalText = Paper.money(d.total)
         val msg = if (id == null) {
             "هتتحفظ فاتورة جديدة بإجمالي $totalText"
         } else if (!linesDirty && storedTotal != null && Math.abs(storedTotal!! - d.linesTotal) > 0.004) {

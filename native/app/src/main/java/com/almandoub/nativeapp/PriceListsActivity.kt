@@ -178,7 +178,7 @@ class PriceListsActivity : ChildActivity() {
     private fun askPrice(listId: String, productId: String, productName: String, current: Double?) {
         val input = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            if (current != null && current > 0) setText(current.toString())
+            if (current != null && current > 0) setText(Tokens.editNumber(current))
             hint = "السعر في القايمة"
         }
         AlertDialog.Builder(this)
@@ -187,7 +187,7 @@ class PriceListsActivity : ChildActivity() {
             .setView(input)
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("احفظ") { _, _ ->
-                val v = input.text.toString().trim().toDoubleOrNull()
+                val v = Tokens.parseNumber(input.text)
                 if (v != null) {
                     db.setListPrice(listId, productId, v)
                     build()
@@ -196,6 +196,5 @@ class PriceListsActivity : ChildActivity() {
             .show()
     }
 
-    private fun money(v: Double): String =
-        "\u2066" + String.format(java.util.Locale.US, "%,.2f", v) + "\u2069"
+    private fun money(v: Double): String = Tokens.moneyLtr(v)
 }

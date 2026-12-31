@@ -53,6 +53,13 @@ class AndroidSql(private val db: SQLiteDatabase) : Sql {
 object AndroidDb {
     private const val NAME = "almandoub-native.db"
 
+    /**
+     * **رقم شكل القاعدة**: `SQLiteOpenHelper` بيقارن رقم الملف المخزّن بالرقم ده، ولو ملف
+     * المرحلة اتقري برقم أقل بينادي `onUpgrade` — اللي بيمسح الجداول. عشان كده ملف المرحلة
+     * بيتختم بالرقم ده قبل التبديل، وإلا الاستيراد بيتشال أول ما التطبيق يتفتح تاني.
+     */
+    private const val DB_VERSION = 3
+
     @Volatile
     private var store: BackupStore? = null
 
@@ -114,6 +121,11 @@ object AndroidDb {
                 stagingStore.markSchemaReady()
             }
             val stats = stagingStore.importHafez(HafezSqlite.open(sourceFile.path), tmp, onProgress)
+            // **ختم الشكل بعد الاستيراد**: الاستيراد بيمسح الجداول ويبنيها من جديد، وعلامة
+            // الشكل بتتمسح معاها. من غير الختم ده التطبيق بيفتح الملف ويفتكره قديم فيمسح
+            // البيانات المستوردة كلها. (بق حقيقي: الاستيراد كان بيضيع أول ما البرنامج يتقفل.)
+            stagingStore.markSchemaReady()
+            sdb.execSQL("PRAGMA user_version = " + DB_VERSION)
             sdb.close()
             drop(tmp)
             closeCurrent()
@@ -162,6 +174,9 @@ object AndroidDb {
                 stagingStore.markSchemaReady()
             }
             val stats = stagingStore.importInto(input, onProgress, shouldCancel)
+            // نفس الختم — مسار الاستعادة الكاملة كمان.
+            stagingStore.markSchemaReady()
+            sdb.execSQL("PRAGMA user_version = " + DB_VERSION)
             sdb.close()
             // **التبديل**: نقفل الحيّة، نزحزح القديمة، نحط المرحلة مكانها، نشيل القديمة.
             closeCurrent()
@@ -213,7 +228,7 @@ object AndroidDb {
         synchronized(this) {
             store?.let { return it }
             val app = context.applicationContext
-            val helper = object : SQLiteOpenHelper(app, NAME, null, 3) {
+            val helper = object : SQLiteOpenHelper(app, NAME, null, DB_VERSION) {
                 override fun onCreate(db: SQLiteDatabase) {}
 
                 // بناء تجريبي: لو الشكل اتغيّر، القاعدة تتبني من جديد والملف يستورد تاني.

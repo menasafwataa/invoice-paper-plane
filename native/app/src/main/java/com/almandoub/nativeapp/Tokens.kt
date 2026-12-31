@@ -270,6 +270,34 @@ object Tokens {
     /** **رقم أو كود في اتجاه LTR معزول**: «+201270650961» ما يتقلبش جوه نص عربي. */
     fun ltr(text: String): String = "\u2066" + text + "\u2069"
 
+    /**
+     * **دالة الفلوس الواحدة**: `6,240.00`. كل شاشة وكل ورقة بتقرا من هنا — مفيش صيغة
+     * مكتوبة بالإيد في أي ملف تاني. نفس اللي بتطبعه الفاتورة بالحرف.
+     */
+    fun money(v: Double): String = Paper.money(v)
+
+    /** فلوس جوه سطر عربي: نفس الرقم + عزل اتجاه. */
+    fun moneyLtr(v: Double): String = ltr(money(v))
+
+    /**
+     * **رقم للتحرير جوه خانة**: من غير فواصل ولا صيغة — `6240.5` مش `6,240.50`.
+     * الخانة اللي بتتحوّل لرقم بتقرا اللي فيها، فالفواصل بتوقف الحساب.
+     */
+    fun editNumber(v: Double): String =
+        if (v == Math.floor(v) && !v.isInfinite() && Math.abs(v) < 1e15) v.toLong().toString()
+        else java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString()
+
+    /**
+     * **قراءة رقم مكتوب بأي صيغة عرض**: بتشيل الفواصل وعلامات العزل قبل التحويل.
+     * عشان لو رقم منسّق وصل لخانة أو لسطر بيتقرا تاني، الحساب ما يقفش ويسجّل صفر.
+     */
+    fun parseNumber(text: CharSequence?): Double? {
+        val t = (text ?: "").toString()
+            .replace(",", "").replace("\u066C", "")
+            .replace("\u2066", "").replace("\u2069", "").trim()
+        return t.toDoubleOrNull()
+    }
+
     fun rtl(view: View) {
         view.layoutDirection = View.LAYOUT_DIRECTION_RTL
     }

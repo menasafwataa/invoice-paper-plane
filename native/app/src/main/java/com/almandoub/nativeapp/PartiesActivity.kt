@@ -213,7 +213,7 @@ class PartiesActivity : ChildActivity() {
             runOnUiThread {
                 for (r in page) {
                     val side = if (r.balance > 0) "مديونية" else if (r.balance < 0) "رصيد له" else "متصفّي"
-                    lines.add("${r.name}\u0001${String.format(java.util.Locale.US, "%,.2f", r.balance)} · $side" + (r.phone?.let { " · " + Tokens.ltr(it) } ?: ""))
+                    lines.add("${r.name}\u0001${Tokens.money(r.balance)} · $side" + (r.phone?.let { " · " + Tokens.ltr(it) } ?: ""))
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()
@@ -226,7 +226,7 @@ class PartiesActivity : ChildActivity() {
                     return@runOnUiThread
                 }
                 val label = if (k == "customer") "عملاء" else "موردين"
-                stats.text = "$label: ${totals.second} · إجمالي الأرصدة ${String.format(java.util.Locale.US, "%,.2f", totals.first)}"
+                stats.text = "$label: ${totals.second} · إجمالي الأرصدة ${Tokens.money(totals.first)}"
             }
         }.start()
     }

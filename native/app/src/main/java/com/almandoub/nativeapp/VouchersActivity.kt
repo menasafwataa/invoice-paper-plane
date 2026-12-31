@@ -136,9 +136,9 @@ class VouchersActivity : ChildActivity() {
             runOnUiThread {
                 for (r in rows) {
                     ids.add(r.id)
-                    val label = if (r.number.isBlank()) "سند" else "سند ${r.number}"
+                    val label = if (r.number.isBlank()) "سند" else "سند ${Tokens.ltr(r.number)}"
                     val party = if (r.partyName.isBlank()) "بدون طرف" else r.partyName
-                    val amount = String.format(java.util.Locale.US, "%,.2f", r.amount)
+                    val amount = Tokens.money(r.amount)
                     lines.add("$label · $party\u0001$amount\u0001${r.amount}\u0001${r.direction}\u0001${r.day}\u0001${r.delta}")
                 }
                 adapter.notifyDataSetChanged()

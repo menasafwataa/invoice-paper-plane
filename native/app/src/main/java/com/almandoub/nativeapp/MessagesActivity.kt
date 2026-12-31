@@ -232,6 +232,5 @@ class MessagesActivity : ChildActivity() {
         }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
     }
 
-    private fun money(v: Double): String =
-        "\u2066" + String.format(java.util.Locale.US, "%,.2f", v) + "\u2069"
+    private fun money(v: Double): String = Tokens.moneyLtr(v)
 }

@@ -29,7 +29,7 @@ object WhatsApp {
 
     /** نص التذكير الافتراضي — اسم الطرف والرصيد، من غير أي وعد أو تهديد. */
     fun reminderText(partyName: String, balance: Double, storeName: String): String {
-        val amount = String.format(java.util.Locale.US, "%,.2f", Money.round2(Math.abs(balance)))
+        val amount = Paper.money(Money.round2(Math.abs(balance)))
         val who = if (storeName.isBlank()) "" else storeName + "\n"
         return "أهلاً " + partyName + "،\n" + who +
             "الحساب عليك " + amount + " جنيه.\nشكراً."

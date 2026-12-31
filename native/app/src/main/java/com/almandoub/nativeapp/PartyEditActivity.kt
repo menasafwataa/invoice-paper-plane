@@ -102,7 +102,7 @@ class PartyEditActivity : ChildActivity() {
         kind = row.kind
         name.setText(row.name)
         phone.setText(row.phone ?: "")
-        opening.setText(row.opening.toString())
+        opening.setText(Tokens.editNumber(row.opening))
         paint()
     }
 
@@ -110,7 +110,7 @@ class PartyEditActivity : ChildActivity() {
         kind = kind,
         name = name.text.toString().trim(),
         phone = phone.text.toString().trim().ifEmpty { null },
-        openingBalance = opening.text.toString().trim().toDoubleOrNull() ?: 0.0,
+        openingBalance = Tokens.parseNumber(opening.text) ?: 0.0,
     )
 
     private fun save() {

@@ -204,7 +204,7 @@ class InventoryActivity : ChildActivity() {
                     // **الحالة شريحة لوحدها**: لون الكمية مش لون الحالة.
                     val flag = ""
                     // **رقم كمية واحد**: المعروض. المخزّن بيظهر بس لو مختلف عنه، وبعنوانه.
-                    val shownQty = "${fmt(r.onHand)} ${r.unit ?: ""}".trim()
+                    val shownQty = "${Paper.qtyText(r.onHand)} ${r.unit ?: ""}".trim()
                     // **رقم واحد في القايمة**: المعروض. المخزّن تفصيل بيتشاف في كارت الصنف، مش في السطر.
                     val storedNote = ""
                     lines.add("${r.name}\u0001$shownQty$storedNote\u0001$shownStatus")

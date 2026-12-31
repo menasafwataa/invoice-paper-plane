@@ -121,6 +121,5 @@ class LabelActivity : ChildActivity() {
         }
     }
 
-    private fun money(v: Double): String =
-        "\u2066" + String.format(java.util.Locale.US, "%,.2f", v) + "\u2069"
+    private fun money(v: Double): String = Tokens.moneyLtr(v)
 }

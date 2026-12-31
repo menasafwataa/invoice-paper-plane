@@ -65,7 +65,7 @@ class InvoiceActivity : ChildActivity() {
             return
         }
 
-        col.addView(title("فاتورة " + (if (detail.number.isBlank()) "بدون رقم · " + detail.id.take(8) else detail.number)))
+        col.addView(title("فاتورة " + (if (detail.number.isBlank()) "بدون رقم · " + detail.id.take(8) else Tokens.ltr(detail.number))))
         if (detail.kept && StoreInfo.canDelete(this)) {
             col.addView(Tokens.action(this, "احذف الفاتورة").apply {
                 setOnClickListener {
@@ -106,7 +106,7 @@ class InvoiceActivity : ChildActivity() {
         }
         plate.addView(
             TextView(this).apply {
-                text = "\u2066" + money(detail.total) + "\u2069"
+                text = Tokens.moneyLtr(detail.total)
                 textSize = Tokens.heroNumber
                 setTypeface(Fonts.weight(this@InvoiceActivity, Fonts.BLACK))
                 setTextColor(Tokens.creamNumber)
@@ -163,7 +163,7 @@ class InvoiceActivity : ChildActivity() {
         }
         detail.refInvoiceId?.let { rid ->
             val num = AndroidDb.get(this).invoiceNumber(rid)
-            col.addView(row("الفاتورة الأصلية", num ?: rid))
+            col.addView(row("الفاتورة الأصلية", Tokens.ltr(num ?: rid)))
         }
         if (detail.refundCash != 0.0) col.addView(row("كاش رجع", money(detail.refundCash)))
         if (detail.discount != 0.0) col.addView(row("الخصم", money(detail.discount)))
@@ -267,7 +267,7 @@ class InvoiceActivity : ChildActivity() {
     private fun num(v: Double): String =
         if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
 
-    private fun money(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
+    private fun money(v: Double): String = Tokens.money(v)
 
     private fun title(t: String): TextView = TextView(this).apply {
         text = t

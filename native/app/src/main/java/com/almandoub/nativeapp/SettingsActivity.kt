@@ -86,8 +86,8 @@ class SettingsActivity : ChildActivity() {
         val status = when {
             code.isEmpty() -> "مش مفعّلة"
             storedExpires.isEmpty() -> "كود محفوظ على الجهاز — لسه ما اتحققش"
-            storedExpires < today -> "انتهت في $storedExpires"
-            else -> "مفعّلة لحد $storedExpires"
+            storedExpires < today -> "انتهت في " + Tokens.ltr(storedExpires)
+            else -> "مفعّلة لحد " + Tokens.ltr(storedExpires)
         }
         versionCard.addView(row("النسخة المدفوعة", status))
         val codeField = android.widget.EditText(this).apply {
@@ -104,7 +104,7 @@ class SettingsActivity : ChildActivity() {
                 is License.Result.Ok -> {
                     // الترخيص بيتحفظ بالبصمة اللي اتوقّع عليها، مش ببصمة تتغيّر مع تحديث البرنامج
                     StoreInfo.saveLicense(this, r.license.code, r.license.expires, r.license.phone, r.license.device)
-                    codeResult.text = "تم التفعيل لحد ${r.license.expires}."
+                    codeResult.text = "تم التفعيل لحد " + Tokens.ltr(r.license.expires) + "."
                     codeResult.setTextColor(Tokens.positive)
                     build()
                 }
@@ -119,7 +119,7 @@ class SettingsActivity : ChildActivity() {
         // **البصمة بدوسة واحدة**: تنسخ للنص عشان يبعتها في رسالة واحدة ويجيب كود.
         val fp = StoreInfo.deviceFingerprint(this)
         val fpView = TextView(this).apply {
-            text = "بصمة الجهاز: $fp  ·  دوس تنسخ"
+            text = "بصمة الجهاز: " + Tokens.ltr(fp) + "  ·  دوس تنسخ"
             textSize = 16f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(Tokens.textPrimary)
@@ -128,7 +128,7 @@ class SettingsActivity : ChildActivity() {
                 val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
                 // **البصمة لوحدها** في الحافظة، من غير أي كلام: يتلصق ويتبعت زي ما هو
                 cm.setPrimaryClip(android.content.ClipData.newPlainText("fingerprint", fp))
-                text = "بصمة الجهاز: $fp  ·  اتنسخت ✓"
+                text = "بصمة الجهاز: " + Tokens.ltr(fp) + "  ·  اتنسخت ✓"
                 android.widget.Toast.makeText(this@SettingsActivity, "البصمة اتنسخت", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
