@@ -19,6 +19,9 @@ class LabelActivity : ChildActivity() {
     private val db get() = AndroidDb.get(this)
     private var sizeId = "40x30"
 
+    /** الطابعة اللي عنده: رول ٨٠ مم — الليبل بيتطبع عليه بعرضه الحقيقي. */
+    private var onRoll = true
+
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         build()
@@ -50,6 +53,23 @@ class LabelActivity : ChildActivity() {
         }
         col.addView(sizeCard)
 
+        val paperCard = Tokens.card(this)
+        paperCard.addView(Tokens.labelView(this, "الورق"))
+        paperCard.addView(Tokens.action(this, (if (!onRoll) "✓ " else "") + "ورق ليبل بالمقاس", primary = !onRoll).apply {
+            setOnClickListener {
+                onRoll = false
+                build()
+            }
+        })
+        paperCard.addView(Tokens.action(this, (if (onRoll) "✓ " else "") + "رول إيصال ٨٠ مم", primary = onRoll).apply {
+            setOnClickListener {
+                onRoll = true
+                build()
+            }
+        })
+        paperCard.addView(Tokens.captionView(this, "على الرول الليبل بيطلع بعرضه الحقيقي فوق الورقة — من غير مطّ ولا قص."))
+        col.addView(paperCard)
+
         val search = EditText(this).apply {
             hint = "ابحث باسم الصنف أو الكود"
             inputType = InputType.TYPE_CLASS_TEXT
@@ -79,10 +99,10 @@ class LabelActivity : ChildActivity() {
     private fun print(productId: String, name: String, code: String?) {
         val size = Label.size(sizeId)
         val price = db.salePrice(productId)
-        val html = Label.html(name, price, code, size)
+        val html = Label.html(name, price, code, size, roll = onRoll)
         AlertDialog.Builder(this)
             .setTitle("طباعة ليبل")
-            .setMessage("$name\n$size" + "")
+            .setMessage(name + "\n" + size.label + " · " + (if (onRoll) "رول ٨٠ مم" else "ورق ليبل"))
             .setNegativeButton("رجوع", null)
             .setPositiveButton("اطبع") { _, _ -> sendToPrinter(html, size, name) }
             .show()
