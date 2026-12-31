@@ -3090,38 +3090,6 @@ export async function flushOfflineCache(qc: QueryClient, userId: string): Promis
 }
 
 /**
- * سندات على الجهاز ولسه ما اترفعتش: ممنوع نسخة السيرفر تمسحها.
- *
- * `writeSnapshotNow` بتكتب رد السيرفر فوق نسخة الجهاز كل ما كويري يستقر — ورد السيرفر مش فيه
- * السند اللي لسه ما اترفعش، فكانت الكتابة دي بتمسحه بعد ٦٠٠ مللي من الحفظ. النتيجة: السند بيختفي
- * بعد إعادة الفتح رغم إنه اتكتب محليًا (بلاغ مينا، ١٨ ديسمبر — «برضو نفس المشكلة» على 1.6.91).
- *
- * القاعدة: الصف اللي حالته «مستني» أو «مش مترفع» بيفضل. الصف اللي «مترفع» مصدره السيرفر خلاص.
- */
-function unsyncedPaymentIds(userId: string): Set<string> {
-  const out = new Set<string>();
-  try {
-    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(`payments-sync-v1:${userId}`) : null;
-    const map = raw ? (JSON.parse(raw) as Record<string, { sync?: string }>) : {};
-    for (const [id, row] of Object.entries(map)) if (row?.sync !== "sent") out.add(id);
-  } catch {
-    /* نسخة الحالة مساعدة: من غيرها بنسيب البيانات زي ما هي */
-  }
-  return out;
-}
-
-/** بيدمج الصفوف المحلية غير المرفوعة في القايمة الجاية، مرة واحدة بالـid. */
-function keepUnsynced(previous: unknown, incoming: unknown[], ids: Set<string>): unknown[] {
-  if (ids.size === 0) return incoming;
-  const have = new Set(incoming.map((r) => (r as { id?: string } | null)?.id));
-  const keep = (Array.isArray(previous) ? previous : []).filter((r) => {
-    const id = (r as { id?: string } | null)?.id;
-    return !!id && ids.has(id) && !have.has(id);
-  });
-  return keep.length ? [...keep, ...incoming] : incoming;
-}
-
-/**
  * **الوضع المحلي: الصف اللي على الجهاز ما بيتكتبش تاني** (٢٤ ديسمبر ٢٠٢٦، قياس التهنيج).
  *
  * `persistOfflineCache` بيتنادى مع أي تغيير في كاش الكويري — وده بيحصل عند **كل تنقلة**، لأن كل
@@ -3236,10 +3204,14 @@ async function writeSnapshotNow(qc: QueryClient, userId: string): Promise<void> 
          * القاعدة دلوقتي: **اتحاد بالـid**. أي صف على الجهاز مش موجود في القايمة **يفضل** — إلا لو
          * جه طلب حذف صريح (البرنامج ما بيمسحش سندات؛ بيلغي شيك ويسجّل الحالة).
          */
+        /**
+         * **مفيش فلتر `sent` هنا** (٣١ ديسمبر ٢٠٢٦، قرار الوالد): قاعدة ٢٦ ديسمبر — أي صف على
+         * الجهاز مش موجود في القايمة يفضل لحد ما يتمسح بالقصد — هي اللي بتحكم. كان قبلها فلتر
+         * `unsyncedPaymentIds`/`keepUnsynced` بيتحسب وبعدين الاتحاد بيرجّع كل حاجة، فكان بيبان
+         * كأنه حارس وهو مش شغال. الحارس دلوقتي هو الاتحاد نفسه.
+         */
         if (Array.isArray(data) && (base === "payments" || base === "party_payments")) {
-          const unsynced = unsyncedPaymentIds(userId);
-          const merged = keepUnsynced(previous?.data, data as unknown[], unsynced) as unknown[];
-          data = unionRowsById(previous?.data, merged);
+          data = unionRowsById(previous?.data, data as unknown[]);
         }
         /**
          * **الكتابة من الكاش ما تنقصش اللي على الجهاز أبدًا** (٢٦ ديسمبر ٢٠٢٦، مينا: «في فواتير
