@@ -14,9 +14,13 @@ import { resolve } from "node:path";
 const SRC = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/new-invoice.tsx"), "utf8");
 
 function saveBody(): string {
-  const start = SRC.indexOf("  const save = async () => {");
+  /**
+   * ٣١ ديسمبر ٢٠٢٦: حوارات التأكيد بقت جوه `saveInner` (مسجّل الحفظ نفسه)، و`const save = () => {`
+   * اللي بعدها مجرد غلاف بيحرس الدخول. الحارس على المسار اللي بيسأل ويرجع، مش على الغلاف.
+   */
+  const start = SRC.indexOf("  const saveInner = async () => {");
   expect(start).toBeGreaterThan(0);
-  const end = SRC.indexOf("تعذر حفظ الفاتورة", start);
+  const end = SRC.indexOf("  const save = () => {", start);
   return SRC.slice(start, end > start ? end : start + 14000);
 }
 

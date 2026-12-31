@@ -27,7 +27,12 @@ describe("سجل المرآة", () => {
     );
     await writeOfflineEntry(USER, "invoice_items", { data: [{ id: 1 }], savedAt: Date.now() } as never);
     expect((await readOfflineEntry<unknown[]>("invoice_items", USER))?.length).toBe(3);
-    expect(readMirrorLog().some((e) => e.reason === "shorter" && e.name === "invoice_items")).toBe(true);
+    /**
+     * ٢٨ ديسمبر ٢٠٢٦: القايمة اللي صفوفها كائنات ما بترفضش ولا بتتكتب أقصر — بتتدمج، والسبب في
+     * السجل بقى `merge-shorter` (`shorter` فضل للحالة اللي المخزّن فيها مش قايمة صفوف). اللي
+     * بيتحرس زي ما هو: مفيش صف بيضيع، والحدث بيتسجل.
+     */
+    expect(readMirrorLog().some((e) => e.reason === "merge-shorter" && e.name === "invoice_items")).toBe(true);
 
     // الحذف الصريح: بيعدّي وبيتسجل مسموح.
     await writeOfflineEntry(USER, "invoice_items", { data: [{ id: 1 }], savedAt: Date.now() } as never, { allowShrink: true });

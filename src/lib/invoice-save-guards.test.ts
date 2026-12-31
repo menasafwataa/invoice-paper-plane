@@ -84,13 +84,16 @@ describe("نسخة الجهاز بتتأكد ببنودها قبل الخروج 
     const body = cache.slice(at, cache.indexOf("export async function adoptSavedInvoice"));
     expect(body).toContain("readOfflineEntry<Invoice>(`invoice:${invoice.id}`, userId)");
     expect(body).toContain("have >= want.length");
-    expect(body).toContain("writeOfflineEntry(userId, `invoice:${invoice.id}`");
+    // ٣١ ديسمبر ٢٠٢٦: الكتابة بقت متأكدة بالقراءة (`writeOfflineEntryVerified`، ٢٨ ديسمبر).
+    expect(body).toContain("writeOfflineEntryVerified(userId, `invoice:${invoice.id}`");
   });
 
   it("البنود اللي اتحفظت بتتسجّل مع الرأس لحظة نجاح الكتابة", () => {
     const at = SRC.indexOf('finalizeOrderSave(inv.id, "written")');
     expect(at).toBeGreaterThan(-1);
-    const after = SRC.slice(at, at + 400);
+    // ٣١ ديسمبر ٢٠٢٦: التسجيل بقى أبعد من ٤٠٠ حرف بعد النداء (طرق الدفع والتعليقات بينهم)،
+    // فالنافذة اتوسّعت بدل ما الحارس يتشال.
+    const after = SRC.slice(at, at + 3000);
     expect(after).toContain("lastSavedDoc.current = {");
     expect(after).toContain("invoice_items: savedLines");
   });
