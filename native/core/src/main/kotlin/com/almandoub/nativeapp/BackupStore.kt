@@ -559,14 +559,16 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
      *   الباقي = (الإجمالي − المدفوع) − (السندات المربوطة بيها + نصيبها من السندات غير المربوطة FIFO)
      * والمربوط بيتخصم بإشارة الاتجاه (العميل بسند داخل، المورد بسند خارج)، والمرتجع باقيه صفر.
      */
-    private fun computeInvoiceRemaining() {
+    private fun computeInvoiceRemaining(partyKey: String? = null) {
         data class Inv(
             val id: String, val party: String?, val type: String, val total: Double,
             val paid: Double, val recorded: Boolean?, val createdMs: Long, val created: String,
         )
 
         val invoices = sql.query(
-            "SELECT id, party_key, type, COALESCE(total,0), COALESCE(paid,0), payment_recorded, COALESCE(created_ms,0), COALESCE(created_at,'') FROM invoices",
+            "SELECT id, party_key, type, COALESCE(total,0), COALESCE(paid,0), payment_recorded, COALESCE(created_ms,0), COALESCE(created_at,'') FROM invoices" +
+                (if (partyKey == null) "" else " WHERE party_key = ?"),
+            if (partyKey == null) emptyList() else listOf(partyKey),
         ).map {
             Inv(
                 id = it[0] as String,
@@ -583,7 +585,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         data class Pay(val party: String?, val invoiceId: String?, val amount: Double, val direction: String?, val partyType: String?)
         val payments = sql.query(
             // **سندات ردّ الكاش مستثناة**: المرتجع بيحمل الكاش في `refund_cash`، والسند ده للعرض بس.
-            "SELECT party_key, invoice_id, COALESCE(amount,0), direction, party_type FROM payments WHERE id NOT LIKE 'refund-%'",
+            "SELECT party_key, invoice_id, COALESCE(amount,0), direction, party_type FROM payments WHERE id NOT LIKE 'refund-%'" +
+                (if (partyKey == null) "" else " AND party_key = ?"),
+            if (partyKey == null) emptyList() else listOf(partyKey),
         ).map {
             Pay(
                 party = it[0] as? String,
@@ -1472,7 +1476,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 projectItem(it, it.optString("id"))
             }
             syncRefundVoucher(id)
-            computeDerived()
+            computeDerivedForInvoice(id)
             writeBlock(id)
             logAdd(id, "invoice", "إنشاء", "المستند", null, "اتحفظ")
         }
@@ -1591,7 +1595,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             // بنوده (زي كل المستورد) مفيش حاجة تتظبط فيه.
             if (stockApplied) applyStock(draft.type, draft.lines, 1.0)
             syncRefundVoucher(id)
-            computeDerived()
+            computeDerivedForInvoice(id)
             writeBlock(id)
             logInvoiceChanges(id, beforeSnapshot, invoiceSnapshot(id))
         }
@@ -1610,12 +1614,16 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
      * - «الرصيد بعد الفاتورة» = السابق + أثر الفاتورة + السندات اللي بعدها (بنفس لحظتها كمان)،
      *   ما عدا السندات اللي أثر الفاتورة حسبها خلاص (المربوطة بيها) عشان ما نخصمهمش مرتين.
      */
-    private fun computeBalanceChain() {
+    private fun computeBalanceChain(partyKey: String? = null) {
         data class Move(val id: String, val at: Long, val isInvoice: Boolean, val tail: Long?, val delta: Double)
 
         val opening = HashMap<String, Double>()
         val kind = HashMap<String, String>()
-        for (r in sql.query("SELECT id, COALESCE(kind,'customer'), COALESCE(opening_balance,0) FROM parties")) {
+        for (r in sql.query(
+            "SELECT id, COALESCE(kind,'customer'), COALESCE(opening_balance,0) FROM parties" +
+                (if (partyKey == null) "" else " WHERE id = ?"),
+            if (partyKey == null) emptyList() else listOf(partyKey),
+        )) {
             val pid = r[0] as? String ?: continue
             kind[pid] = r[1] as? String ?: "customer"
             opening[pid] = (r[2] as? Number)?.toDouble() ?: 0.0
@@ -1629,7 +1637,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             """SELECT id, party_id, COALESCE(type,''), COALESCE(total,0), COALESCE(paid,0),
                       COALESCE(party_effect,0), COALESCE(created_ms,0), COALESCE(number_tail,-1),
                       payment_recorded
-               FROM invoices WHERE COALESCE(kept,1) = 1""",
+               FROM invoices WHERE COALESCE(kept,1) = 1""" +
+                (if (partyKey == null) "" else " AND party_key = ?"),
+            if (partyKey == null) emptyList() else listOf(partyKey),
         )) {
             val id = r[0] as? String ?: continue
             val pid = r[1] as? String
@@ -1658,7 +1668,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         for (r in sql.query(
             """SELECT id, COALESCE(party_type,''), party_id, invoice_id, direction,
                       COALESCE(created_ms,0), COALESCE(voucher_delta,0)
-               FROM payments WHERE id NOT LIKE 'refund-%'""",
+               FROM payments WHERE id NOT LIKE 'refund-%'""" +
+                (if (partyKey == null) "" else " AND party_key = ?"),
+            if (partyKey == null) emptyList() else listOf(partyKey),
         )) {
             val id = r[0] as? String ?: continue
             val ptype = r[1] as? String ?: ""
@@ -1713,7 +1725,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         // لازم يتحرك في المستندات اللي بعده — وإلا الشاشة تقول رقم والقايمة تقول رقم.
         // وبيتكتب كمان في **صف المستند في الملف**، لأن التصدير بياخد الصفوف زي ما هي.
         val blocksByChunk = HashMap<Int, MutableMap<String, String>>()
-        for (r in sql.query("SELECT id, balance_block FROM invoices WHERE balance_block IS NOT NULL")) {
+        for (r in sql.query(
+            "SELECT id, balance_block FROM invoices WHERE balance_block IS NOT NULL" +
+                (if (partyKey == null) "" else " AND party_key = ?"),
+            if (partyKey == null) emptyList() else listOf(partyKey),
+        )) {
             val id = r[0] as? String ?: continue
             val raw = r[1] as? String ?: continue
             val row = sql.query(
@@ -1892,6 +1908,151 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                              WHERE y.party_key = parties.id AND y.id NOT LIKE 'refund-%'), 0)"""
         )
 
+    }
+
+    /**
+     * **إعادة حساب اللي اتغيّر بس** (بعد حفظ/تعديل مستند): صف الفاتورة نفسه، ورصيد طرفها،
+     * والسند المربوط بيها، ومخزون أصنافها. كل ده جوه نفس المعاملة اللي كتبت الصف — فلو الجهاز
+     * اتقفل في النص، إما الحفظ كله حصل أو ولا حاجة.
+     *
+     * القاعدة الحاكمة: الناتج لازم يطابق [computeDerived] بالحرف. الاختبار على ملف مينا الحقيقي
+     * بيقارن أرصدة الـ٢١٥ طرف بعد الحفظ الجزئي بالحساب الكامل — والفرق لازم يكون صفر.
+     */
+    private fun computeDerivedForInvoice(invoiceId: String) {
+        val head = sql.query(
+            "SELECT COALESCE(party_id,''), COALESCE(type,''), COALESCE(number,'') FROM invoices WHERE id = ? LIMIT 1",
+            listOf(invoiceId),
+        ).firstOrNull()
+        if (head == null) {
+            computeDerived()
+            return
+        }
+        val partyKey = (head[0] as? String)?.ifBlank { null }
+        val type = head[1] as? String ?: ""
+        val number = head[2] as? String ?: ""
+
+        // ١) مفتاح الطرف
+        sql.exec("UPDATE invoices SET party_key = party_id WHERE id = ?", listOf(invoiceId))
+
+        // ٢) المحتفظ بيه بين المستندات اللي بنفس النوع والرقم
+        if (number.isNotBlank()) {
+            sql.exec("UPDATE invoices SET kept = 1 WHERE type = ? AND number = ?", listOf(type, number))
+            sql.exec(
+                """UPDATE invoices SET kept = 0
+                   WHERE type = ? AND number = ? AND id NOT IN (
+                     SELECT i1.id FROM invoices i1
+                     WHERE i1.type = ? AND i1.number = ?
+                       AND NOT EXISTS (
+                         SELECT 1 FROM invoices i2
+                         WHERE i2.type = i1.type AND i2.number = i1.number
+                           AND (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') > COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '')
+                                OR (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') = COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '') AND i2.id > i1.id))
+                       )
+                   )""",
+                listOf(type, number, type, number),
+            )
+        } else {
+            sql.exec("UPDATE invoices SET kept = 1 WHERE id = ?", listOf(invoiceId))
+        }
+
+        // ٣) أثر المستند على حسابه
+        val inv = sql.query(
+            "SELECT type, COALESCE(total,0), COALESCE(paid,0), payment_recorded, COALESCE(refund_cash,0) FROM invoices WHERE id = ? LIMIT 1",
+            listOf(invoiceId),
+        ).firstOrNull()
+        if (inv != null) {
+            val invType = inv[0] as? String
+            val total = (inv[1] as? Number)?.toDouble() ?: 0.0
+            val paid = (inv[2] as? Number)?.toDouble() ?: 0.0
+            val recorded = (inv[3] as? Number)?.toInt()?.let { it != 0 }
+            val refund = (inv[4] as? Number)?.toDouble() ?: 0.0
+            val eff = invoiceEffect(invType, total, paid, recorded, refund)
+            sql.exec(
+                "UPDATE invoices SET party_effect = ?, effect_side = ?, sales_effect = ? WHERE id = ?",
+                listOf(eff?.amount ?: 0.0, eff?.side, salesEffect(invType, total), invoiceId),
+            )
+        }
+
+        // ٤) عدد البنود ومجموعها
+        sql.exec(
+            """UPDATE invoices SET
+                 lines_count = COALESCE((SELECT COUNT(*) FROM invoice_items t WHERE t.invoice_id = invoices.id), 0),
+                 lines_sum = COALESCE((SELECT SUM(t.total) FROM invoice_items t WHERE t.invoice_id = invoices.id), 0)
+               WHERE id = ?""",
+            listOf(invoiceId),
+        )
+
+        // ٥) مخزون أصناف المستند بس
+        sql.exec(
+            """UPDATE products SET qty_delta = COALESCE((
+                 SELECT SUM((CASE WHEN i.type IN ('purchase','sale_return') THEN 1 ELSE -1 END)
+                            * COALESCE(t.qty, 0) * COALESCE(t.unit_factor, 1))
+                 FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+                 WHERE t.product_id = products.id AND COALESCE(i.stock_applied, 0) = 0
+               ), 0)
+               WHERE id IN (SELECT product_id FROM invoice_items WHERE invoice_id = ?)""",
+            listOf(invoiceId),
+        )
+        sql.exec(
+            """UPDATE products SET delta_after_count = COALESCE((
+                 SELECT SUM((CASE WHEN i.type IN ('purchase','sale_return') THEN 1 ELSE -1 END)
+                            * COALESCE(t.qty, 0) * COALESCE(t.unit_factor, 1))
+                 FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+                 WHERE t.product_id = products.id AND COALESCE(i.stock_applied, 0) = 0
+                   AND (products.count_ms IS NULL OR COALESCE(i.created_ms, 0) > products.count_ms)
+               ), 0)
+               WHERE id IN (SELECT product_id FROM invoice_items WHERE invoice_id = ?)""",
+            listOf(invoiceId),
+        )
+        sql.exec(
+            """UPDATE products SET qty_on_hand = COALESCE(qty, 0) + COALESCE(
+                 CASE WHEN count_ms IS NULL THEN qty_delta ELSE delta_after_count END, 0)
+               WHERE id IN (SELECT product_id FROM invoice_items WHERE invoice_id = ?)""",
+            listOf(invoiceId),
+        )
+
+        if (partyKey == null) {
+            // فاتورة بلا طرف: مفيش سلسلة حساب، والباقي بيتحسب على المستند نفسه.
+            computeInvoiceRemaining(null)
+            sql.exec("UPDATE invoices SET previous = 0, balance_after = COALESCE(party_effect,0) WHERE party_id IS NULL")
+            return
+        }
+
+        // ٦) الباقي وسلسلة الحساب للطرف ده بس
+        sql.exec("UPDATE payments SET party_key = party_id WHERE party_key IS NULL OR party_key = party_id")
+        computeInvoiceRemaining(partyKey)
+
+        // ٧) أثر سندات الطرف (وسند ردّ الكاش بتاع المستند ده مالوش أثر)
+        sql.exec("UPDATE payments SET voucher_delta = 0 WHERE id = ?", listOf("refund-" + invoiceId))
+        for (r in sql.query(
+            "SELECT id, party_type, direction, COALESCE(amount,0) FROM payments WHERE party_key = ? AND id NOT LIKE 'refund-%'",
+            listOf(partyKey),
+        )) {
+            val id = r[0] as? String ?: continue
+            val amount = (r[3] as? Number)?.toDouble() ?: 0.0
+            sql.exec(
+                "UPDATE payments SET voucher_delta = ? WHERE id = ?",
+                listOf(voucherEffect(r[1] as? String, r[2] as? String, amount), id),
+            )
+        }
+
+        computeBalanceChain(partyKey)
+
+        // ٨) رصيد الطرف ده
+        sql.exec(
+            """UPDATE parties SET balance = COALESCE(opening_balance, 0)
+                 + COALESCE((SELECT SUM(i.party_effect) FROM invoices i
+                             WHERE i.party_key = parties.id AND COALESCE(i.kept, 1) = 1), 0)
+                 + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
+                             WHERE y.party_key = parties.id AND y.id NOT LIKE 'refund-%'), 0)
+               WHERE id = ?""",
+            listOf(partyKey),
+        )
+    }
+
+    /** **إعادة الحساب الكاملة** — للاستيراد والعمليات اللي بتغيّر الهيكل، وللزرار اليدوي. */
+    fun recomputeAll() {
+        sql.transaction { computeDerived() }
     }
 
     data class Line(

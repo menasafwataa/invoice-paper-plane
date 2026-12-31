@@ -49,7 +49,14 @@ class LicenseTest {
     @Test
     fun a_tampered_code_is_rejected() {
         val good = code()
-        val tampered = good.dropLast(1) + if (good.last() == 'A') "B" else "A"
+        // **التحريف في نص التوقيع مش في آخره**: آخر حرف في base32 شايل ٢ بت بس من ٥،
+        // فتغييره لبعض الحروف بيرجّع نفس الـ٦٤ بايت — يعني الكود لسه سليم والتست كان بيفشل
+        // عشوائيًا حسب المفتاح. التحريف هنا بيغيّر بايت حقيقي.
+        val sigStart = good.lastIndexOf('.') + 1
+        val mid = sigStart + (good.length - sigStart) / 2
+        val tampered = good.substring(0, mid) +
+            (if (good[mid] == 'A') "B" else "A") + good.substring(mid + 1)
+        assertTrue("التحريف لازم يغيّر الكود فعلًا", tampered != good)
         assertTrue(License.verify(tampered, "ABCDE-FGHIJ", "2026-12-31", pubB64()) is License.Result.Bad)
         // ورقم موبايل متغيّر في الكود نفسه ما بيمشيش
         val otherPhone = good.replace("201227525066", "201000000000")
