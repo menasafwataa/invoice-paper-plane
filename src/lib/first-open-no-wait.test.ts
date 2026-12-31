@@ -8,7 +8,11 @@ const PENDING = readFileSync(resolve(process.cwd(), "src/components/app/PendingS
 const WARM = readFileSync(resolve(process.cwd(), "src/lib/warmup.ts"), "utf8");
 const ROUTE = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/route.tsx"), "utf8");
 
-const queryFn = DATA.slice(DATA.indexOf("export const invoicesQuery"), DATA.indexOf("export interface HomeSummary"));
+/**
+ * ٣١ ديسمبر ٢٠٢٦: جسم القراءة انتقل من `invoicesQuery` (اللي بقى `queryFn: readInvoiceRowsForQuery`)
+ * لدالة لوحدها. الحراس زي ما هم: جهاز فاضي ⇒ [] فورًا، والتنزيل في الخلفية قبل القراءة الطويلة.
+ */
+const queryFn = DATA.slice(DATA.indexOf("async function readInvoiceRowsForQuery"), DATA.indexOf("export interface HomeSummary"));
 const background = DATA.slice(DATA.indexOf("export function downloadInvoicesInBackground"), DATA.indexOf("export const invoicesQuery"));
 
 /**
@@ -45,8 +49,14 @@ describe("أول فتح: مفيش انتظار للتنزيل", () => {
   });
 
   it("مفيش شاشة كاملة بتمنع الدخول", () => {
+    /**
+     * ٣٠ ديسمبر ٢٠٢٦: الشاشة بقت بترسم **إطار البرنامج** بدل الفراغ، ومفيش أي علامة انتظار عليها —
+     * `aria-busy` اتشال مع السبينر. الحارس بقى: الإطار، ومن غير هيكل/سبينر/سطر/زرار.
+     */
     expect(stripComments(PENDING)).not.toContain("size-9 animate-spin");
     expect(stripComments(PENDING)).not.toContain('className="grid min-h-[50vh]');
-    expect(PENDING).toContain('aria-busy="true"');
+    expect(PENDING).toContain("<AppFrame />");
+    expect(stripComments(PENDING)).not.toContain("animate-pulse");
+    expect(stripComments(PENDING)).not.toContain("إعادة المحاولة");
   });
 });
