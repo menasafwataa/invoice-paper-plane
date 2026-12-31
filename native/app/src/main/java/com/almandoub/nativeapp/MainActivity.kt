@@ -77,7 +77,7 @@ class MainActivity : Activity() {
         stats = TextView(this).apply {
             setPadding(24, 24, 24, 8)
             textSize = 13f
-            setTextColor(Color.parseColor("#444444"))
+            setTextColor(Tokens.textFaint)
             text = "بيفتح…"
         }
         root.addView(stats)
@@ -206,7 +206,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 if (err != null) {
                     stats.text = "مشكلة في القاعدة: $err"
-                    stats.setTextColor(Color.parseColor("#B00020"))
+                    stats.setTextColor(Tokens.negative)
                     return@runOnUiThread
                 }
                 loadPage()
@@ -253,7 +253,7 @@ class MainActivity : Activity() {
             val f = File(filesDir, "last-crash.txt")
             if (f.exists()) {
                 stats.text = "آخر مرة التطبيق وقع: " + f.readText().take(400)
-                stats.setTextColor(Color.parseColor("#B00020"))
+                stats.setTextColor(Tokens.negative)
             }
         } catch (ignored: Throwable) {}
     }

@@ -139,18 +139,18 @@ class ItemActivity : ChildActivity() {
     }
 
     private fun line(t: String): TextView = TextView(this).apply {
-        text = t; textSize = 16f; setTextColor(Color.parseColor("#222222")); setPadding(0, 5, 0, 5)
+        text = t; textSize = 16f; setTextColor(Tokens.barBg); setPadding(0, 5, 0, 5)
     }
 
     private fun row(label: String, value: String): TextView = TextView(this).apply {
-        text = "$label:  $value"; textSize = 17f; setTextColor(Color.parseColor("#111111")); setPadding(0, 6, 0, 6)
+        text = "$label:  $value"; textSize = 17f; setTextColor(Tokens.textPrimary); setPadding(0, 6, 0, 6)
     }
 
     private fun warn(t: String): TextView = TextView(this).apply {
-        text = t; textSize = 16f; setTextColor(Color.parseColor("#B00020")); setPadding(0, 8, 0, 8)
+        text = t; textSize = 16f; setTextColor(Tokens.negative); setPadding(0, 8, 0, 8)
     }
 
     private fun small(t: String): TextView = TextView(this).apply {
-        text = t; textSize = 13f; setTextColor(Color.parseColor("#666666")); setPadding(0, 10, 0, 4)
+        text = t; textSize = 13f; setTextColor(Tokens.textMuted); setPadding(0, 10, 0, 4)
     }
 }

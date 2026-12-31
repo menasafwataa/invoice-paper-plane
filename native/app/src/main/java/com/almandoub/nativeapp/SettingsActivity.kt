@@ -97,14 +97,14 @@ class SettingsActivity : ChildActivity() {
     private fun row(label: String, value: String): TextView = TextView(this).apply {
         text = "$label:  $value"
         textSize = 16f
-        setTextColor(Color.parseColor("#111111"))
+        setTextColor(Tokens.textPrimary)
         setPadding(0, 5, 0, 5)
     }
 
     private fun small(t: String): TextView = TextView(this).apply {
         text = t
         textSize = 13f
-        setTextColor(Color.parseColor("#666666"))
+        setTextColor(Tokens.textMuted)
         setPadding(0, 8, 0, 4)
     }
 }

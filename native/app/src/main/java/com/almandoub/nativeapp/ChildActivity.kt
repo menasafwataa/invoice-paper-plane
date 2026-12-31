@@ -13,8 +13,10 @@ open class ChildActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // سهم رجوع بس، **من غير أيقونة**: أيقونة أندرويد الافتراضية (الروبوت) كانت أول حاجة
+        // بتظهر في شريط العنوان.
+        actionBar?.setDisplayShowHomeEnabled(false)
         actionBar?.setDisplayHomeAsUpEnabled(true)
-        actionBar?.setDisplayShowHomeEnabled(true)
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

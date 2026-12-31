@@ -91,7 +91,7 @@ class PartyActivity : ChildActivity() {
             val tv = TextView(this).apply {
                 text = "${r.date} · $label · ${money(r.effect)} → ${money(r.running)}"
                 textSize = 15f
-                setTextColor(Color.parseColor("#222222"))
+                setTextColor(Tokens.barBg)
                 setPadding(0, 6, 0, 6)
             }
             if (!r.isVoucher && r.invoiceId != null) {
@@ -112,18 +112,18 @@ class PartyActivity : ChildActivity() {
     }
 
     private fun line(t: String): TextView = TextView(this).apply {
-        text = t; textSize = 15f; setTextColor(Color.parseColor("#555555")); setPadding(0, 4, 0, 4)
+        text = t; textSize = 15f; setTextColor(Tokens.textSecondary); setPadding(0, 4, 0, 4)
     }
 
     private fun row(label: String, value: String): TextView = TextView(this).apply {
-        text = "$label:  $value"; textSize = 17f; setTextColor(Color.parseColor("#111111")); setPadding(0, 6, 0, 6)
+        text = "$label:  $value"; textSize = 17f; setTextColor(Tokens.textPrimary); setPadding(0, 6, 0, 6)
     }
 
     private fun warn(t: String): TextView = TextView(this).apply {
-        text = t; textSize = 15f; setTextColor(Color.parseColor("#B00020")); setPadding(0, 8, 0, 8)
+        text = t; textSize = 15f; setTextColor(Tokens.negative); setPadding(0, 8, 0, 8)
     }
 
     private fun small(t: String): TextView = TextView(this).apply {
-        text = t; textSize = 13f; setTextColor(Color.parseColor("#666666")); setPadding(0, 8, 0, 4)
+        text = t; textSize = 13f; setTextColor(Tokens.textMuted); setPadding(0, 8, 0, 4)
     }
 }

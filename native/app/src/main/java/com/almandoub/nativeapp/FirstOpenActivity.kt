@@ -30,7 +30,7 @@ class FirstOpenActivity : Activity() {
         col.addView(TextView(this).apply {
             text = "اكتب اسم المحل ورقم تليفونك — بيتكتبوا على كل فاتورة وسند."
             textSize = 15f
-            setTextColor(Color.parseColor("#555555"))
+            setTextColor(Tokens.textSecondary)
             setPadding(0, 0, 0, 24)
         })
 
@@ -43,7 +43,7 @@ class FirstOpenActivity : Activity() {
         col.addView(name)
         col.addView(phone)
 
-        val error = TextView(this).apply { setTextColor(Color.parseColor("#B00020")); textSize = 14f }
+        val error = TextView(this).apply { setTextColor(Tokens.negative); textSize = 14f }
         col.addView(error)
 
         val save = Button(this).apply { text = "تمام" }

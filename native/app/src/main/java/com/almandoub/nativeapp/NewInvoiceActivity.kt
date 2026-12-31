@@ -137,7 +137,7 @@ class NewInvoiceActivity : ChildActivity() {
         totalView = TextView(this).apply { textSize = 16f; setTextColor(Color.BLACK); setPadding(0, dp(8), 0, dp(8)) }
         root.addView(totalView)
         // **الفرق بين المخزّن ومجموع البنود بيتقال قبل أي لمسة** (قرار مينا ٣١/١٢).
-        diffView = TextView(this).apply { textSize = 12f; setTextColor(Color.parseColor("#8a4b00")); visibility = View.GONE }
+        diffView = TextView(this).apply { textSize = 12f; setTextColor(Tokens.accent); visibility = View.GONE }
         root.addView(diffView)
 
         // الأرقام

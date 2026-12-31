@@ -241,14 +241,14 @@ class InvoiceActivity : ChildActivity() {
     private fun line(t: String): TextView = TextView(this).apply {
         text = t
         textSize = 17f
-        setTextColor(Color.parseColor("#222222"))
+        setTextColor(Tokens.barBg)
         setPadding(0, 6, 0, 6)
     }
 
     private fun row(label: String, value: String): TextView = TextView(this).apply {
         text = "$label:  $value"
         textSize = 17f
-        setTextColor(Color.parseColor("#111111"))
+        setTextColor(Tokens.textPrimary)
         setPadding(0, 6, 0, 6)
         gravity = Gravity.START
     }
@@ -256,14 +256,14 @@ class InvoiceActivity : ChildActivity() {
     private fun warn(t: String): TextView = TextView(this).apply {
         text = t
         textSize = 15f
-        setTextColor(Color.parseColor("#B00020"))
+        setTextColor(Tokens.negative)
         setPadding(0, 6, 0, 6)
     }
 
     private fun small(t: String): TextView = TextView(this).apply {
         text = t
         textSize = 13f
-        setTextColor(Color.parseColor("#666666"))
+        setTextColor(Tokens.textMuted)
         setPadding(0, 10, 0, 4)
     }
 }

@@ -55,7 +55,7 @@ class ReportsActivity : ChildActivity() {
         root.addView(bar)
         // الفترة المختارة بتتكتب تحت الزراير كاملة، لأن الزرار نفسه بيقصّ النص.
         rangeLine = TextView(this).apply {
-            textSize = 15f; setTextColor(Color.parseColor("#333333")); setPadding(24, 6, 24, 6)
+            textSize = 15f; setTextColor(Tokens.textBody); setPadding(24, 6, 24, 6)
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
         root.addView(rangeLine)
@@ -112,20 +112,16 @@ class ReportsActivity : ChildActivity() {
         // **تقرير الأصناف**: على مستوى البنود — والفرق عن صافي الفواتير بيتقال تحت الجدول.
         val items = db.itemReport(from, to, 20)
         if (items.isNotEmpty()) {
-            col.addView(title("أعلى الأصناف بيعًا (${items.size})"))
+            col.addView(title("أعلى ${items.size} صنف بيعًا"))
             for (r in items) {
                 // **من غير عمود ربح هنا**: الربح بيتعرض في قسم «ربح الأصناف» بطريقة الويب (بنصيب
                 // الخصم وباستثناء البنود غير المسعّرة) — رقمين ربح مختلفين على شاشة واحدة لخبطة.
                 col.addView(line("${r.name} · كمية ${num(r.qty)} · بيع ${money(r.sales)} · تكلفة ${money(r.cost)}"))
             }
-            val itemSales = items.sumOf { it.sales }
-            col.addView(
-                small(
-                    "تقرير الأصناف على مستوى البنود. الفرق بينه وبين صافي الفواتير في الملخص " +
-                        "(بيع البنود ${money(itemSales)} · صافي الفواتير ${money(t.net)}) هو خصومات وإضافات " +
-                        "على مستوى الفاتورة نفسها."
-                )
-            )
+            // **مفيش تفسير مخترع للفرق**: القايمة دي أعلى ٢٠ صنف بس، فمفيش فرق يتفسّر أصلًا.
+            // ولو حبّ يقارن: بنود الملف نفسها مش دايمًا بتجمع لإجمالي الفاتورة، والخصومات
+            // المسجّلة في الفترة ($45020.22 على الملف كله) مش هي الفرق.
+            col.addView(small("دي أعلى 20 صنف بيعًا في الفترة — مش كل الأصناف."))
         }
 
         // **ربح الأصناف**: نفس منطق الويب — نصيب السطر من خصم الفاتورة جوّه الربح، والبنود اللي
@@ -200,14 +196,14 @@ class ReportsActivity : ChildActivity() {
     }
 
     private fun row(label: String, value: String): TextView = TextView(this).apply {
-        text = "$label:  $value"; textSize = 17f; setTextColor(Color.parseColor("#111111")); setPadding(0, 6, 0, 6)
+        text = "$label:  $value"; textSize = 17f; setTextColor(Tokens.textPrimary); setPadding(0, 6, 0, 6)
     }
 
     private fun line(t: String): TextView = TextView(this).apply {
-        text = t; textSize = 15f; setTextColor(Color.parseColor("#333333")); setPadding(0, 5, 0, 5)
+        text = t; textSize = 15f; setTextColor(Tokens.textBody); setPadding(0, 5, 0, 5)
     }
 
     private fun small(t: String): TextView = TextView(this).apply {
-        text = t; textSize = 13f; setTextColor(Color.parseColor("#666666")); setPadding(0, 10, 0, 4)
+        text = t; textSize = 13f; setTextColor(Tokens.textMuted); setPadding(0, 10, 0, 4)
     }
 }
