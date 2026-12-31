@@ -390,7 +390,15 @@ class NewInvoiceActivity : ChildActivity() {
                     text = "${p.name} — متاح ${Money.round2(p.onHand)}"
                     textSize = 13f
                     setOnClickListener {
-                        addRow(p.id, p.name, p.unit, db.salePrice(p.id))
+                        // **سعر البند على البيع**: قايمة العميل ← آخر سعر اتباع له ← سعر الصنف.
+                        // على الشراء بنسيب السعر زي ما هو (قاعدة آخر سعر شراء لسه لوحدها).
+                        val isSale = type == "cash_sale" || type == "credit_sale"
+                        val price = if (isSale) {
+                            db.suggestedPrice(partyId, p.id) ?: db.salePrice(p.id)
+                        } else {
+                            db.salePrice(p.id)
+                        }
+                        addRow(p.id, p.name, p.unit, price)
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })

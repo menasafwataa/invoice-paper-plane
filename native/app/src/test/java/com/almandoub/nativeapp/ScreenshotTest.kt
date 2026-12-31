@@ -167,5 +167,15 @@ class ScreenshotTest {
             android.content.Intent(ctx, InvoiceActivity::class.java).putExtra("id", loggedId),
         ).setup().get()
         shoot(logged, "15-invoice-log", height = 2600)
+
+        // **قوايم الأسعار**: قايمة فيها أسعار أقمشة عشان الشاشة تتشاف ببيانات حقيقية مش فاضية.
+        val wholeId = store.savePriceList("جملة", isDefault = true)
+        val halfId = store.savePriceList("نص جملة")
+        for (it2 in store.itemsPage(0, 6, null)) {
+            store.setListPrice(wholeId, it2.id, 34.5)
+            store.setListPrice(halfId, it2.id, 39.0)
+        }
+        val priceLists = Robolectric.buildActivity(PriceListsActivity::class.java).setup().get()
+        shoot(priceLists, "16-price-lists", height = 1800)
     }
 }
