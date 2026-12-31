@@ -238,7 +238,13 @@ async function readEntryBatch(
   return await attempt();
 }
 
-/** آخر قراءة مقسّمة: هل رجعت كل الصفوف؟ `false` معناها إن فيه دفعة فشلت — الشاشة تقول إنها ناقصة. */
+/**
+ * آخر قراءة مقسّمة: هل رجعت كل الصفوف؟ `false` معناها إن فيه دفعة فشلت كل محاولاتها.
+ *
+ * المستهلك: `src/routes/_authenticated/invoices.tsx` — بيقراه بعد كل قراءة، بيعيد المحاولة مرة في
+ * الخلفية، وبعدها بيعرض `IncompleteDocsNote` (سطر واحد هادي). النتيجة الناقصة ما بتتخزّنش في
+ * `invoiceDocsCache` (`readInvoiceDocuments`).
+ */
 let entriesReadComplete = true;
 export function lastEntriesReadWasComplete(): boolean {
   return entriesReadComplete;

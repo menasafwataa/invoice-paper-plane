@@ -4,8 +4,8 @@ import { useAllowed } from "@/components/app/NotAllowed";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { shownSendProblem } from "@/lib/offline-errors";
 import { compareNewest, compareOldest } from "@/lib/invoice-order";
-import { useQuery, useSuspenseQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileSpreadsheet, Plus, SearchCheck, SlidersHorizontal } from "lucide-react";
 import { invoicesFirstPageQuery, invoicesQuery, paymentsQuery, purchasePriceItemsQuery, settingsQuery } from "@/lib/data";
 import { invoiceCountFromDb, invoicePageFromDb } from "@/lib/local-db-session";
@@ -19,6 +19,8 @@ import { downloadXlsx } from "@/lib/xlsx";
 import { invoiceMatchesSearch, invoiceSearchIndex, searchNeedle } from "@/lib/invoice-search-text";
 import { normalizeArabicName } from "@/lib/party-search";
 import { MissingDeviceCopyNotice } from "@/components/app/MissingDeviceCopyNotice";
+import { IncompleteDocsNote } from "@/components/app/IncompleteDocsNote";
+import { lastEntriesReadWasComplete } from "@/lib/offline-cache";
 import { PageHeader, EmptyState } from "@/components/app/PageHeader";
 import { NotLoadedState } from "@/components/app/NotLoadedState";
 import { useNotLoaded, useOnlineNow } from "@/lib/offline-status";
@@ -155,6 +157,26 @@ function InvoicesPage() {
   // The whole history, with its own handle: while it is still coming the screen has to say so and
   // offer «جرّب تاني», instead of printing the rows it has as if they were the whole book (P57).
   const fullHistory = useQuery({ ...invoicesQuery(), enabled: fullReady });
+  /**
+   * **القراءة الناقصة بتتعاد في الخلفية، والشاشة ما بتقفش** (٣١ ديسمبر ٢٠٢٦): علم القراءة
+   * (`lastEntriesReadWasComplete`) كان بيترمي بعد ما بيتحسب. هنا بيتقرا بعد كل قراءة؛ لو ناقص،
+   * محاولة واحدة في الخلفية بعد لحظة، ولو لسه ناقص بعدها يظهر سطر واحد هادي. الأرقام اللي على
+   * الشاشة بتفضل زي ما هي — مفيش بلوك ولا لودر على الشاشة كلها.
+   */
+  const [docsIncomplete, setDocsIncomplete] = useState(false);
+  const docsRetried = useRef(false);
+  const qcList = useQueryClient();
+  useEffect(() => {
+    const incomplete = !lastEntriesReadWasComplete();
+    setDocsIncomplete(incomplete);
+    if (!incomplete || docsRetried.current) return;
+    docsRetried.current = true;
+    const timer = setTimeout(() => {
+      void qcList.invalidateQueries({ queryKey: ["invoices"] });
+      void qcList.invalidateQueries({ queryKey: ["invoices_page"] });
+    }, 1200);
+    return () => clearTimeout(timer);
+  }, [fullHistory.dataUpdatedAt, qcList]);
   const allInvoices = fullHistory.data;
   const onlineNow = useOnlineNow();
   const pendingInvoices = usePendingInvoices();
@@ -503,6 +525,7 @@ function InvoicesPage() {
       />
       {/* فواتير اتحفظت على السيرفر بس نسختها ما اتكتبتش على الجهاز. */}
       <MissingDeviceCopyNotice />
+      <IncompleteDocsNote show={docsIncomplete} />
       <SearchBox value={searchInput} onChange={setSearchInput} placeholder={t("بحث بالاسم أو التاريخ أو رقم الفاتورة أو المبلغ")} />
       <div className="mt-3 flex flex-wrap gap-1.5">
         {FILTERS.map((f) => (
