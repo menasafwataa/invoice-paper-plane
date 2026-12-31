@@ -13,6 +13,8 @@ class ActivationRequestTest {
         assertTrue(m.contains("UKSWP-LNF2Q"))
         assertTrue(m.contains("سوبر ماركت النور"))
         assertTrue(m.contains("01001234567"))
+        // **السطر الرابع**: بيقول الخطوة الجاية من غير وعد بوقت
+        assertTrue(m.trimEnd().endsWith("لما تدفع، الكود بيرجعلك على نفس الشات ده."))
         assertTrue(m.startsWith("طلب تفعيل"))
     }
 
@@ -21,7 +23,7 @@ class ActivationRequestTest {
         val m = ActivationRequest.message("", "", "UKSWP-LNF2Q")
         assertTrue(m.contains("المحل: —"))
         assertTrue(m.contains("الموبايل: —"))
-        // أربع سطور: العنوان + البصمة + المحل + الموبايل، ومفيش سطر فاضي في النص
-        assertEquals(4, m.lines().count { it.isNotBlank() })
+        // خمس سطور: العنوان + البصمة + المحل + الموبايل + سطر «الكود بيرجعلك على نفس الشات»
+        assertEquals(5, m.lines().count { it.isNotBlank() })
     }
 }

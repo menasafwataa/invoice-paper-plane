@@ -15,9 +15,9 @@ object ActivationRequest {
 
     /**
      * **رقم دعم المندوب على واتساب** — أرقام لاتينية من غير + ومن غير مسافات.
-     * فاضي لحد ما يتبعت: من غير رقم بنفتح قائمة المشاركة بدل ما نبعت لرقم مخترع.
+     * ده نفس الرقم اللي بياخد الدعم واللي العملاء بيكتبوا عليه، مش خط تاني.
      */
-    const val SUPPORT_WHATSAPP = ""
+    const val SUPPORT_WHATSAPP = "201227525066"
 
     /** نص الرسالة — دالة نقيّة عشان تتختبر من غير شاشة. */
     fun message(shopName: String, phone: String, fingerprint: String): String {
@@ -27,7 +27,8 @@ object ActivationRequest {
             appendLine("طلب تفعيل · المندوب")
             appendLine("البصمة: $fingerprint")
             appendLine("المحل: $name")
-            append("الموبايل: $tel")
+            appendLine("الموبايل: $tel")
+            append("لما تدفع، الكود بيرجعلك على نفس الشات ده.")
         }
     }
 
