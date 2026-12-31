@@ -40,6 +40,7 @@ class MainActivity : Activity() {
     private var query: String? = null
     private var heroAmount: TextView? = null
     private var heroCaption: TextView? = null
+    private var pssLogged = false
 
     private val t0 = SystemClock.uptimeMillis()
     private var dbOpenMs = -1L
@@ -381,7 +382,29 @@ class MainActivity : Activity() {
      * **الشاشة الأولى بتقول حالته بس، مش قياسات**: الأرقام اللي زي «رام ١٣٩» بتتقرا كأن التطبيق
      * بايظ، ومكانها شاشة التشخيص في الإعدادات. هنا: عدد الفواتير، وسطر المطابقة.
      */
+    /**
+     * **سطر PSS في اللوج بعد ما الشاشة تستقر**: الرقم اللي بيحكم على حد الـ٥٠ ميجا بيتكتب مرة
+     * واحدة، عشان يبقى موجود حتى لو مفتحش شاشة التشخيص.
+     */
+    private fun logPssOnce() {
+        if (pssLogged) return
+        pssLogged = true
+        try {
+            val mem = android.os.Debug.MemoryInfo()
+            android.os.Debug.getMemoryInfo(mem)
+            val pssMb = mem.totalPss / 1024.0
+            val line = "PSS_MB=" + String.format(java.util.Locale.US, "%.1f", pssMb) +
+                " heapUsedMb=" + ((Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024 * 1024)) +
+                " invoices=" + count
+            android.util.Log.i("Almandoub", line)
+            java.io.File(filesDir, "startup-memory.txt").writeText(line + "\n")
+        } catch (e: Throwable) {
+            android.util.Log.w("Almandoub", "pss log failed: ${e.message}")
+        }
+    }
+
     private fun showStats(pageMs: Long, pageRows: Int) {
+        logPssOnce()
         val check = db.importCheckLine() ?: ""
         stats.text = if (check.isEmpty()) "فواتير: $count" else "فواتير: $count · $check"
     }

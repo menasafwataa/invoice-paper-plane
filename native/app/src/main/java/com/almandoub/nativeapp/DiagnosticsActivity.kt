@@ -59,6 +59,7 @@ class DiagnosticsActivity : ChildActivity() {
             "Java heap مستخدم" to mb(heapUsed),
             "Java heap سقف" to mb(heapMax),
             "Native heap" to mb(nativeMb),
+            "رام الجهاز الكلي" to mb(sysMem.totalMem / 1024.0 / 1024.0),
             "رام الجهاز المتاح" to mb(sysMem.availMem / 1024.0 / 1024.0),
         )))
         col.addView(card("البيانات", listOf(

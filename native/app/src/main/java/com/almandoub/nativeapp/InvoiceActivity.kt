@@ -95,6 +95,41 @@ class InvoiceActivity : ChildActivity() {
                 }
             )
         }
+        // **رقم البطل**: إجمالي المستند في لوحة كريمي جوه بلاطة كحلي (وصفة الثمن).
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Tokens.tile(this@InvoiceActivity, Tokens.navy1, Tokens.navy2)
+            setPadding(16, 16, 16, 16)
+        }
+        val plate = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Tokens.plate(this@InvoiceActivity, Tokens.cream1, Tokens.border)
+            setPadding(24, 18, 24, 28)
+        }
+        plate.addView(
+            TextView(this).apply {
+                text = "\u2066" + money(detail.total) + "\u2069"
+                textSize = Tokens.heroNumber
+                setTypeface(Fonts.weight(this@InvoiceActivity, Fonts.BLACK))
+                setTextColor(Tokens.creamNumber)
+                gravity = Gravity.CENTER
+            }
+        )
+        plate.addView(
+            TextView(this).apply {
+                text = if (detail.type == "sale_return" || detail.type == "purchase_return") "إجمالي المرتجع" else "إجمالي الفاتورة"
+                textSize = Tokens.caption
+                setTypeface(Fonts.weight(this@InvoiceActivity, Fonts.BOLD))
+                setTextColor(Tokens.creamLabel)
+                gravity = Gravity.CENTER
+            }
+        )
+        hero.addView(plate)
+        col.addView(hero, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { setMargins(0, 12, 0, 12) })
+
         col.addView(line("النوع: " + typeLabel(detail.type)))
         col.addView(line("الطرف: ${detail.partyName}"))
         col.addView(line("التاريخ: ${dateText(detail.createdAt)}"))
@@ -104,7 +139,10 @@ class InvoiceActivity : ChildActivity() {
 
         // **الخمسة سطور اللي على الورق، بنفس الاسم والترتيب على الشاشة** (قرار مينا ٣٠/١٢).
         col.addView(title("الحساب"))
-        for (l in Paper.accountLines(detail)) col.addView(row(l.label, l.value))
+        // **الخمسة سطور في بلاطة**: نفس أرقام الورق، بس متجمّعة في مكان واحد بدل سطور سايبة.
+        val block = Tokens.card(this)
+        for (l in Paper.accountLines(detail)) block.addView(row(l.label, l.value))
+        col.addView(block)
         if (detail.partyBalance == null) {
             col.addView(warn(detail.partyBalanceNote ?: "الرصيد مش مقدر يتحسب"))
         } else {
