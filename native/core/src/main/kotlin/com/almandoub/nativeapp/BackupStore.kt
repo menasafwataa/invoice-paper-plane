@@ -2030,6 +2030,55 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             )
         }
 
+    data class LineSumStats(
+        val invoices: Int,
+        val withLines: Int,
+        val disagree: Int,
+        val zeroLines: Int,
+        val largestId: String,
+        val largestNumber: String,
+        val largestTotal: Double,
+        val largestLines: Double,
+    )
+
+    /**
+     * **فحص: إجمالي كل فاتورة مقابل مجموع بنودها بعد الاستيراد** — عشان يتقارن بالملف الأصلي
+     * قبل ما يتقال أي كلام. الخلاف في المصدر مش عيب عندنا؛ الخلاف بعد الاستيراد بس هو العيب.
+     */
+    fun lineSumCheck(): LineSumStats {
+        val rows = sql.query(
+            """SELECT i.id, COALESCE(i.number,''), COALESCE(i.total,0),
+                      COALESCE((SELECT SUM(t.total) FROM invoice_items t WHERE t.invoice_id = i.id), 0),
+                      (SELECT COUNT(*) FROM invoice_items t WHERE t.invoice_id = i.id)
+               FROM invoices i
+               WHERE COALESCE(i.kept,1) = 1 AND i.type IN ('cash_sale','credit_sale','sale_return')""",
+            emptyList<String>(),
+        )
+        var withLines = 0
+        var disagree = 0
+        var zeroLines = 0
+        var best = 0.0
+        var bId = ""
+        var bNumber = ""
+        var bTotal = 0.0
+        var bLines = 0.0
+        for (r in rows) {
+            val id = r[0] as String
+            val number = r[1] as? String ?: ""
+            val total = (r[2] as? Number)?.toDouble() ?: 0.0
+            val lines = (r[3] as? Number)?.toDouble() ?: 0.0
+            val count = (r[4] as? Number)?.toInt() ?: 0
+            if (count == 0) { zeroLines++; continue }
+            withLines++
+            val diff = Math.abs(total - lines)
+            if (diff > 0.005) {
+                disagree++
+                if (diff > best) { best = diff; bId = id; bNumber = number; bTotal = total; bLines = lines }
+            }
+        }
+        return LineSumStats(rows.size, withLines, disagree, zeroLines, bId, bNumber, bTotal, bLines)
+    }
+
     /**
      * **ربح الفواتير على مستوى المستند** — مسار حساب تاني مستقل عن `itemProfitReport`،
      * والاتنين لازم يتساووا. ده الاختبار الدائم إن ربح الأصناف ما يضيعش قرش.
