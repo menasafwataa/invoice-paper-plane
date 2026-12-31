@@ -1,5 +1,0 @@
-versionCode=481
-versionName=1.9.481
-commit=e9deaf27fc8e446cee9942070804bc9d03a5b659
-built=2026-12-31T09:09:36Z
-file=mandoub-1.9.481-vc481.apk

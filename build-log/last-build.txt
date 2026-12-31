@@ -1,0 +1,1262 @@
+result: failed (1)
+commit: c4258b76
+
+                    5.14 kB │ gzip:   1.96 kB
+.output/server/_ssr/BranchScope-D-e3bSJ4.mjs                           5.17 kB │ gzip:   1.88 kB
+.output/server/_ssr/doc-numbers-EebjtZk-.mjs                           5.19 kB │ gzip:   2.34 kB
+.output/server/_ssr/xlsx-BzOzIzgy.mjs                                  5.23 kB │ gzip:   2.21 kB
+.output/server/_libs/unenv.mjs                                         5.28 kB │ gzip:   1.55 kB
+.output/server/_ssr/RouteError-E32JQngP.mjs                            5.36 kB │ gzip:   2.23 kB
+.output/server/_ssr/inventory-source-CH2rAx86.mjs                      5.36 kB │ gzip:   2.23 kB
+.output/server/_ssr/OrderLinkCard-COEMjCO2.mjs                         5.52 kB │ gzip:   2.09 kB
+.output/server/_ssr/select-Dg1urBTx.mjs                                5.62 kB │ gzip:   1.54 kB
+.output/server/_ssr/mirror-UR7JI6se.mjs                                5.65 kB │ gzip:   2.33 kB
+.output/server/_ssr/local-db-migrate-DLLJUZxQ.mjs                      5.72 kB │ gzip:   2.27 kB
+.output/server/_ssr/NotLoadedState-BijgdFCu.mjs                        6.03 kB │ gzip:   2.56 kB
+.output/server/_libs/radix-ui__react-tabs.mjs                          6.15 kB │ gzip:   1.78 kB
+.output/server/_ssr/reset-password-C_k6qT1A.mjs                        6.21 kB │ gzip:   2.39 kB
+.output/server/_ssr/branch-scope-C1RUxEp4.mjs                          6.32 kB │ gzip:   2.35 kB
+.output/server/_ssr/device-open-DCIQgZdV.mjs                           6.59 kB │ gzip:   3.04 kB
+.output/server/_ssr/nav-timing-D5JglRuq.mjs                            6.61 kB │ gzip:   2.91 kB
+.output/server/_ssr/DownloadNowButton-DlQPss0S.mjs                     6.68 kB │ gzip:   2.81 kB
+.output/server/_ssr/Money-pW5CeYVn.mjs                                 6.73 kB │ gzip:   2.72 kB
+.output/server/_ssr/ads-3BniUEiB.mjs                                   6.92 kB │ gzip:   3.32 kB
+.output/server/_ssr/cairo-time-BlRcV1hF.mjs                            7.11 kB │ gzip:   2.97 kB
+.output/server/_ssr/boundary-log-BVkiyy-d.mjs                          7.48 kB │ gzip:   2.66 kB
+.output/server/_ssr/ConfirmDialog-DKCYCBS-.mjs                         7.54 kB │ gzip:   2.39 kB
+.output/server/_ssr/unit-switch-CB1aw-q3.mjs                           7.62 kB │ gzip:   3.21 kB
+.output/server/_libs/radix-ui__react-switch.mjs                        7.94 kB │ gzip:   2.29 kB
+.output/server/_ssr/invoice._id-BvYcI_BH.mjs                           8.00 kB │ gzip:   2.61 kB
+.output/server/_ssr/PeriodPicker-CRzHF5Rw.mjs                          8.00 kB │ gzip:   2.61 kB
+.output/server/_ssr/stocktake-BeTO9nbd.mjs                             8.71 kB │ gzip:   3.41 kB
+.output/server/_ssr/activity-CAS8TA4Q.mjs                              8.94 kB │ gzip:   3.17 kB
+.output/server/_ssr/route-DAONshGJ.mjs                                 9.25 kB │ gzip:   3.63 kB
+.output/server/_ssr/inventory-K_v9cQob.mjs                             9.39 kB │ gzip:   3.45 kB
+.output/server/_ssr/install-stats-CEt9LX_K.mjs                         9.53 kB │ gzip:   2.37 kB
+.output/server/_ssr/pricing-CXm8vnou.mjs                               9.59 kB │ gzip:   3.27 kB
+.output/server/_libs/h3-v2+rou3+srvx.mjs                               9.87 kB │ gzip:   3.06 kB
+.output/server/_ssr/activation-requests-CbJddpro.mjs                   9.90 kB │ gzip:   3.20 kB
+.output/server/_ssr/accounts-B9BDDfks.mjs                             11.06 kB │ gzip:   3.38 kB
+.output/server/_ssr/quotations-CFpbTMzq.mjs                           11.19 kB │ gzip:   3.52 kB
+.output/server/_ssr/notifications-DR4Q28G4.mjs                        11.63 kB │ gzip:   4.31 kB
+.output/server/_ssr/format-DxlHEHS3.mjs                               11.65 kB │ gzip:   4.76 kB
+.output/server/_ssr/promotions-DH_YAv5W.mjs                           11.83 kB │ gzip:   3.59 kB
+.output/server/_ssr/receivables-DJqVUy2p.mjs                          11.98 kB │ gzip:   3.59 kB
+.output/server/_ssr/privacy-B69uWpRl.mjs                              12.27 kB │ gzip:   4.07 kB
+.output/server/_ssr/last-purchase-cost-C0d13OrU.mjs                   12.32 kB │ gzip:   4.59 kB
+.output/server/_ssr/createServerFn-BhqelEmK.mjs                       12.38 kB │ gzip:   3.69 kB
+.output/server/_ssr/profit-rank-D8oSncbn.mjs                          12.45 kB │ gzip:   4.29 kB
+.output/server/_libs/tanstack__history.mjs                            12.50 kB │ gzip:   3.70 kB
+.output/server/_libs/supabase__functions-js.mjs                       12.55 kB │ gzip:   3.48 kB
+.output/server/_ssr/profit-rank-DIbcXMLl.mjs                          12.89 kB │ gzip:   3.40 kB
+.output/server/_ssr/auto-backup-BiWDtdeX.mjs                          13.08 kB │ gzip:   4.70 kB
+.output/server/_ssr/uncosted-B-cQO8xJ.mjs                             13.34 kB │ gzip:   4.78 kB
+.output/server/_ssr/companies-wWeTrBvI.mjs                            13.78 kB │ gzip:   3.63 kB
+.output/server/_ssr/order._token-BbFkfq45.mjs                         13.86 kB │ gzip:   3.78 kB
+.output/server/_ssr/client-Db1gsuVg.mjs                               14.42 kB │ gzip:   5.38 kB
+.output/server/_ssr/stored-balance-juLd6mgt.mjs                       14.47 kB │ gzip:   4.94 kB
+.output/server/_ssr/local-products-e0yiuBgv.mjs                       15.21 kB │ gzip:   4.90 kB
+.output/server/_ssr/reminders-Cbz9kIib.mjs                            15.84 kB │ gzip:   5.36 kB
+.output/server/_ssr/auth-CQS6Gexq.mjs                                 16.82 kB │ gzip:   4.72 kB
+.output/server/_libs/seroval.mjs                                      17.09 kB │ gzip:   4.14 kB
+.output/server/_libs/h3+rou3+srvx.mjs                                 17.32 kB │ gzip:   4.99 kB
+.output/server/_libs/noble__ed25519.mjs                               17.90 kB │ gzip:   7.16 kB
+.output/server/_ssr/visits-CTlYfgAe.mjs                               18.02 kB │ gzip:   5.15 kB
+.output/server/_ssr/profits-D_gLmrp_.mjs                              18.34 kB │ gzip:   4.90 kB
+.output/server/_ssr/price-lists-UTKbNR2s.mjs                          19.12 kB │ gzip:   5.40 kB
+.output/server/_ssr/item-search-Cyqjn8o_.mjs                          19.83 kB │ gzip:   6.22 kB
+.output/server/_libs/radix-ui__react-collection.mjs                   20.15 kB │ gzip:   4.51 kB
+.output/server/_ssr/expenses-C9QyJ3am.mjs                             21.36 kB │ gzip:   6.33 kB
+.output/server/_libs/tanstack__react-query.mjs                        23.26 kB │ gzip:   6.35 kB
+.output/server/_ssr/Calculator-DMNeQ1HO.mjs                           23.54 kB │ gzip:   6.83 kB
+.output/server/_libs/@floating-ui/dom+[...].mjs                       25.38 kB │ gzip:   6.57 kB
+.output/server/_libs/@floating-ui/core+[...].mjs                      25.55 kB │ gzip:   6.32 kB
+.output/server/_libs/html-to-image.mjs                                25.56 kB │ gzip:   7.27 kB
+.output/server/_ssr/zh-B-teCtnB.mjs                                   25.63 kB │ gzip:   8.31 kB
+.output/server/_libs/fflate.mjs                                       26.22 kB │ gzip:   9.20 kB
+.output/server/_ssr/cheques-BzYPkum9.mjs                              26.36 kB │ gzip:   6.80 kB
+.output/server/_ssr/paid-parts-O1OKObN_.mjs                           26.41 kB │ gzip:   9.24 kB
+.output/server/_ssr/about-B6f9kVYX.mjs                                26.54 kB │ gzip:   8.38 kB
+.output/server/_ssr/id-CJgrlP-6.mjs                                   26.59 kB │ gzip:   8.05 kB
+.output/server/_ssr/tr-Ck8irs3c.mjs                                   26.82 kB │ gzip:   8.21 kB
+.output/server/_ssr/it-B7WzVtZb.mjs                                   26.94 kB │ gzip:   8.23 kB
+.output/server/_ssr/permission-report-DTcBOGiy.mjs                    27.15 kB │ gzip:   7.63 kB
+.output/server/_ssr/pt-DtiRUY-H.mjs                                   27.17 kB │ gzip:   8.24 kB
+.output/server/_ssr/es-DEEfAsc0.mjs                                   27.46 kB │ gzip:   8.36 kB
+.output/server/_ssr/fr-GO57DGFI.mjs                                   27.73 kB │ gzip:   8.41 kB
+.output/server/_ssr/de-DrpoTh4z.mjs                                   27.74 kB │ gzip:   8.42 kB
+.output/server/_ssr/collections-Lou7ELbQ.mjs                          29.21 kB │ gzip:   8.05 kB
+.output/server/_ssr/ur-Dx4QthwJ.mjs                                   31.84 kB │ gzip:   8.24 kB
+.output/server/_ssr/fa-CDbXK5SA.mjs                                   32.06 kB │ gzip:   8.20 kB
+.output/server/_ssr/warmup-QJt8Uj_6.mjs                               32.16 kB │ gzip:  10.86 kB
+.output/server/_ssr/license-zrPdHnRO.mjs                              32.63 kB │ gzip:  10.94 kB
+.output/server/_libs/@floating-ui/react-dom+[...].mjs                 32.68 kB │ gzip:   8.25 kB
+.output/server/_ssr/warehouses-CnKn3not.mjs                           33.25 kB │ gzip:   8.71 kB
+.output/server/_ssr/ru-DsUcCfPE.mjs                                   34.01 kB │ gzip:   9.15 kB
+.output/server/_ssr/local-db-BP15ItL0.mjs                             35.53 kB │ gzip:  10.31 kB
+.output/server/_tanstack-start-manifest_v-iVDX64K1.mjs                35.79 kB │ gzip:   5.02 kB
+.output/server/_ssr/print-doc-DJ_D5OLu.mjs                            36.68 kB │ gzip:  11.78 kB
+.output/server/_ssr/new-order-DKHIdCgI.mjs                            37.03 kB │ gzip:   9.58 kB
+.output/server/_ssr/product-movement-DZwy_guI.mjs                     37.63 kB │ gzip:  10.24 kB
+.output/server/_ssr/hi-C4DBVyHE.mjs                                   38.19 kB │ gzip:   8.71 kB
+.output/server/_ssr/local-db-session-_6SOEun2.mjs                     39.87 kB │ gzip:  11.76 kB
+.output/server/_libs/supabase__supabase-js.mjs                        44.50 kB │ gzip:  12.99 kB
+.output/server/_libs/@radix-ui/react-select+[...].mjs                 48.33 kB │ gzip:  10.19 kB
+.output/server/_ssr/payments-Cyt32LDW.mjs                             48.97 kB │ gzip:  13.01 kB
+.output/server/_ssr/custody-CAZN4ird.mjs                              49.54 kB │ gzip:  12.55 kB
+.output/server/_authenticated-vLePPe8X.mjs                            50.34 kB │ gzip:  14.31 kB
+.output/server/_libs/supabase__phoenix.mjs                            50.54 kB │ gzip:  12.76 kB
+.output/server/_ssr/invoices-D2H1YOxt.mjs                             51.26 kB │ gzip:  14.06 kB
+.output/server/_ssr/permissions-CX5RI2yH.mjs                          51.85 kB │ gzip:  12.39 kB
+.output/server/_libs/sonner.mjs                                       53.58 kB │ gzip:  12.11 kB
+.output/server/_ssr/import-sheet-DHySB2hE.mjs                         57.64 kB │ gzip:  16.30 kB
+.output/server/_ssr/server-CxI3vy9b.mjs                               59.33 kB │ gzip:  15.45 kB
+.output/server/_ssr/orders-DMb6qWYI.mjs                               60.22 kB │ gzip:  14.46 kB
+.output/server/_libs/@radix-ui/react-dropdown-menu+[...].mjs          60.38 kB │ gzip:  11.95 kB
+.output/server/_ssr/products-BYf3_fQN.mjs                             61.24 kB │ gzip:  15.49 kB
+.output/server/_libs/lucide-react.mjs                                 64.24 kB │ gzip:  11.82 kB
+.output/server/_ssr/import-legacy-DFPokvYK.mjs                        71.86 kB │ gzip:  20.43 kB
+.output/server/_ssr/balance-audit-BJb2UG7i.mjs                        73.88 kB │ gzip:  18.94 kB
+.output/server/_ssr/inventory-BMiJR3Bo.mjs                            74.13 kB │ gzip:  21.39 kB
+.output/server/index.mjs                                              75.11 kB │ gzip:  16.92 kB
+.output/server/_ssr/offline-queue-CXLmPz65.mjs                        77.76 kB │ gzip:  23.94 kB
+.output/server/_ssr/statement._kind._id-CO0hR3Pv.mjs                  80.46 kB │ gzip:  21.21 kB
+.output/server/_ssr/parties-BvmwMk2E.mjs                              82.24 kB │ gzip:  21.42 kB
+.output/server/_libs/supabase__realtime-js+unenv.mjs                  83.78 kB │ gzip:  21.60 kB
+.output/server/_ssr/reports-D4ACUtQO.mjs                              84.66 kB │ gzip:  20.94 kB
+.output/server/_ssr/router-CVv9K3Fm.mjs                               87.42 kB │ gzip:  23.23 kB
+.output/server/_libs/dompurify.mjs                                    89.02 kB │ gzip:  23.71 kB
+.output/server/_libs/tailwind-merge.mjs                               93.31 kB │ gzip:  16.45 kB
+.output/server/_libs/zod.mjs                                          99.85 kB │ gzip:  17.25 kB
+.output/server/_ssr/invoice._id-B4lt1ZEz.mjs                         101.85 kB │ gzip:  27.30 kB
+.output/server/_libs/@radix-ui/react-alert-dialog+[...].mjs          105.03 kB │ gzip:  23.74 kB
+.output/server/_libs/@tanstack/router-core+[...].mjs                 105.21 kB │ gzip:  24.88 kB
+.output/server/_libs/supabase__postgrest-js.mjs                      112.09 kB │ gzip:  23.71 kB
+.output/server/_ssr/accounting-DfsU7mHQ.mjs                          114.29 kB │ gzip:  35.01 kB
+.output/server/_libs/@supabase/storage-js+[...].mjs                  128.84 kB │ gzip:  24.54 kB
+.output/server/_libs/fast-png+iobuffer+pako.mjs                      142.86 kB │ gzip:  32.95 kB
+.output/server/_libs/tanstack__query-core.mjs                        144.63 kB │ gzip:  34.75 kB
+.output/server/_ssr/share-zq2yBGje.mjs                               159.93 kB │ gzip:  47.12 kB
+.output/server/_ssr/backup-BsXUj2Nj.mjs                              162.69 kB │ gzip:  40.95 kB
+.output/server/_ssr/backup-E7Y_84o5.mjs                              181.76 kB │ gzip:  53.78 kB
+.output/server/_ssr/settings-CrugyWv7.mjs                            202.01 kB │ gzip:  45.10 kB
+.output/server/_ssr/en-BilV6VGN.mjs                                  221.56 kB │ gzip:  61.25 kB
+.output/server/_ssr/offline-cache-CKvnL-Np.mjs                       244.79 kB │ gzip:  73.26 kB
+.output/server/_ssr/route-QibYW0aU.mjs                               282.75 kB │ gzip:  75.09 kB
+.output/server/_libs/html2canvas.mjs                                 318.21 kB │ gzip:  63.07 kB
+.output/server/_libs/supabase__auth-js.mjs                           322.30 kB │ gzip:  65.47 kB
+.output/server/_libs/canvg+[...].mjs                                 330.94 kB │ gzip:  72.88 kB
+.output/server/_ssr/new-invoice-CRz5K6H0.mjs                         376.77 kB │ gzip:  96.62 kB
+.output/server/_libs/jspdf.mjs                                       477.58 kB │ gzip: 124.32 kB
+.output/server/_ssr/write-queue-D8gpSUEH.mjs                         664.08 kB │ gzip: 187.02 kB
+.output/server/_libs/@tanstack/react-router+[...].mjs                709.54 kB │ gzip: 152.00 kB
+.output/server/_libs/sql.js.mjs                                    1,002.55 kB │ gzip: 451.04 kB
+.output/server/_libs/@zxing/browser+[...].mjs                      1,091.02 kB │ gzip: 222.63 kB
+
+[32m✓ built in 1.27s[39m
+[info] [nitro] Using auto generated worker name: `menasafwataa-invoice-paper-plane`
+[info] Generated [36m.output/server/wrangler.json[39m
+[info] Generated [36m.wrangler/deploy/config.json[39m
+[info] Generated [36m.output/public/_headers[39m
+[info] Generated [36m.output/nitro.json[39m
+[success] [nitro] You can preview this build using `npx vite preview`
+[success] [nitro] You can deploy this build using `npx nitro deploy --prebuilt`
+[33mThe plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the [1mresolve.tsconfigPaths[22m option. You can remove the plugin and set [1mresolve.tsconfigPaths: true[22m in your Vite config instead.[39m
+[prerender] Prerendering pages...
+[prerender] Concurrency: 4
+[prerender] Crawling: /
+[prerender] Prerendered 1 pages:
+[prerender] - /
+== the web build (base /Almandoub-app/) ==
+
+> tanstack_start_ts@1.9.481 build
+> vite build
+
+[33mThe plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the [1mresolve.tsconfigPaths[22m option. You can remove the plugin and set [1mresolve.tsconfigPaths: true[22m in your Vite config instead.[39m
+[36mvite v8.1.5 [32mbuilding client environment for production...[36m[39m
+[2Ktransforming...[33m[plugin tanstack-start-core::server-fn:client] /home/runner/work/invoice-paper-plane/invoice-paper-plane/src/lib/backup.functions.ts:46:33 createServerFn().inputValidator() is deprecated. Use createServerFn().validator() instead.[39m
+[33m[plugin rolldown:vite-resolve] Module "node:fs" has been externalized for browser compatibility, imported by "/home/runner/work/invoice-paper-plane/invoice-paper-plane/node_modules/sql.js/dist/sql-wasm-inline.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.[39m
+[33m[plugin rolldown:vite-resolve] Module "node:crypto" has been externalized for browser compatibility, imported by "/home/runner/work/invoice-paper-plane/invoice-paper-plane/node_modules/sql.js/dist/sql-wasm-inline.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.[39m
+[33m[plugin rolldown:vite-resolve] Module "node:fs" has been externalized for browser compatibility, imported by "/home/runner/work/invoice-paper-plane/invoice-paper-plane/node_modules/sql.js/dist/sql-wasm-inline.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.[39m
+[33m[plugin rolldown:vite-resolve] Module "node:crypto" has been externalized for browser compatibility, imported by "/home/runner/work/invoice-paper-plane/invoice-paper-plane/node_modules/sql.js/dist/sql-wasm-inline.js". See https://vite.dev/guide/troubleshooting.html#module-externalized-for-browser-compatibility for more details.[39m
+✓ 2988 modules transformed.
+rendering chunks...
+computing gzip size...
+.output/public/assets/logo-Bij0gpZQ.png                 20.88 kB
+.output/public/assets/local-db.worker-Bu8ndpQv.js      995.93 kB
+.output/public/assets/styles-DVTGluzz.css              120.70 kB │ gzip:  19.62 kB
+.output/public/assets/route-CbLZqtPC.js                  0.08 kB │ gzip:   0.09 kB
+.output/public/assets/user-error-BQJn6_NZ.js             0.08 kB │ gzip:   0.10 kB
+.output/public/assets/stock-number-BA8s1wsZ.js           0.09 kB │ gzip:   0.10 kB
+.output/public/assets/member-name-WZ74QvUT.js            0.12 kB │ gzip:   0.12 kB
+.output/public/assets/check-CLeFMyPh.js                  0.12 kB │ gzip:   0.14 kB
+.output/public/assets/chevron-left-2Fk0knTd.js           0.13 kB │ gzip:   0.14 kB
+.output/public/assets/chevron-right-DaWHn0I7.js          0.13 kB │ gzip:   0.14 kB
+.output/public/assets/loader-circle-CWugqG0C.js          0.14 kB │ gzip:   0.15 kB
+.output/public/assets/plus-O6mvts74.js                   0.15 kB │ gzip:   0.15 kB
+.output/public/assets/list-window-B-c70nUu.js            0.16 kB │ gzip:   0.13 kB
+.output/public/assets/search-BGx_8N9c.js                 0.17 kB │ gzip:   0.16 kB
+.output/public/assets/trending-down-DnHPaceU.js          0.17 kB │ gzip:   0.16 kB
+.output/public/assets/role-gate-Crf8Oh7M.js              0.18 kB │ gzip:   0.16 kB
+.output/public/assets/prefetch-B-9OlJeJ.js               0.19 kB │ gzip:   0.17 kB
+.output/public/assets/units-Btmhk_US.js                  0.20 kB │ gzip:   0.15 kB
+.output/public/assets/undo-2-BWwSlv1f.js                 0.20 kB │ gzip:   0.17 kB
+.output/public/assets/move-horizontal-CZ2x2msh.js        0.21 kB │ gzip:   0.18 kB
+.output/public/assets/search-check-BdKScwFE.js           0.22 kB │ gzip:   0.19 kB
+.output/public/assets/ellipsis-vertical-CTz-0zeU.js      0.23 kB │ gzip:   0.17 kB
+.output/public/assets/copy-C2QgA4L9.js                   0.23 kB │ gzip:   0.20 kB
+.output/public/assets/message-circle-X1pRLHFr.js         0.24 kB │ gzip:   0.21 kB
+.output/public/assets/cloud-upload-CdJIRGjJ.js           0.25 kB │ gzip:   0.20 kB
+.output/public/assets/cloud-download-C4n7V2ZG.js         0.26 kB │ gzip:   0.21 kB
+.output/public/assets/triangle-alert-C1iyxX2v.js         0.26 kB │ gzip:   0.21 kB
+.output/public/assets/typeof-B5XbjTb1.js                 0.27 kB │ gzip:   0.16 kB
+.output/public/assets/pencil-DD8UILK7.js                 0.27 kB │ gzip:   0.22 kB
+.output/public/assets/wallet-DfEq_TOA.js                 0.28 kB │ gzip:   0.20 kB
+.output/public/assets/bell-B-Y0Ix_Z.js                   0.29 kB │ gzip:   0.23 kB
+.output/public/assets/send-Bmt8xBgM.js                   0.29 kB │ gzip:   0.22 kB
+.output/public/assets/shopping-cart-aYuFFHjN.js          0.29 kB │ gzip:   0.23 kB
+.output/public/assets/write-seq-DMUfmvLv.js              0.30 kB │ gzip:   0.21 kB
+.output/public/assets/users-COY9EBTm.js                  0.30 kB │ gzip:   0.22 kB
+.output/public/assets/pay-methods-DEaB1Rme.js            0.32 kB │ gzip:   0.20 kB
+.output/public/assets/shield-check-mhsSCHyA.js           0.32 kB │ gzip:   0.24 kB
+.output/public/assets/refresh-cw-8pbzrp_p.js             0.32 kB │ gzip:   0.22 kB
+.output/public/assets/tag-B6x9Jzhr.js                    0.32 kB │ gzip:   0.24 kB
+.output/public/assets/trash-2-C8Mq-V2V.js                0.32 kB │ gzip:   0.21 kB
+.output/public/assets/useIsFetching-Dd9URLmd.js          0.34 kB │ gzip:   0.26 kB
+.output/public/assets/map-pin-check-BU5bseWZ.js          0.34 kB │ gzip:   0.26 kB
+.output/public/assets/gift-DJcxSimG.js                   0.34 kB │ gzip:   0.25 kB
+.output/public/assets/file-up-BAr65vHT.js                0.35 kB │ gzip:   0.24 kB
+.output/public/assets/file-down-D0miHMv4.js              0.35 kB │ gzip:   0.24 kB
+.output/public/assets/share-2-rFwXOWaq.js                0.35 kB │ gzip:   0.23 kB
+.output/public/assets/sheet-D6Nm5lxg.js                  0.36 kB │ gzip:   0.23 kB
+.output/public/assets/message-circle-off-DAMpPKEK.js     0.37 kB │ gzip:   0.26 kB
+.output/public/assets/warehouse-CaVuGq1d.js              0.37 kB │ gzip:   0.25 kB
+.output/public/assets/calendar-clock-Jb7Mx1VF.js         0.37 kB │ gzip:   0.25 kB
+.output/public/assets/building-2-I4UzXsMl.js             0.38 kB │ gzip:   0.24 kB
+.output/public/assets/file-text-dvDV3q1o.js              0.38 kB │ gzip:   0.24 kB
+.output/public/assets/truck-B9_3PYj2.js                  0.40 kB │ gzip:   0.26 kB
+.output/public/assets/clipboard-list-DGNN-NoV.js         0.41 kB │ gzip:   0.26 kB
+.output/public/assets/hand-coins-DiY7eMpx.js             0.41 kB │ gzip:   0.28 kB
+.output/public/assets/diagnostics-CL9rMBBO.js            0.41 kB │ gzip:   0.29 kB
+.output/public/assets/sliders-horizontal-n8t7E2so.js     0.42 kB │ gzip:   0.23 kB
+.output/public/assets/file-spreadsheet-CW34CSc2.js       0.42 kB │ gzip:   0.26 kB
+.output/public/assets/useNavigate-Dqw6Wb1a.js            0.43 kB │ gzip:   0.30 kB
+.output/public/assets/invariant-CgFvOqN2.js              0.45 kB │ gzip:   0.28 kB
+.output/public/assets/import-norm-D6kSKWjd.js            0.46 kB │ gzip:   0.34 kB
+.output/public/assets/trophy-DFBSaBZB.js                 0.47 kB │ gzip:   0.27 kB
+.output/public/assets/dist-B8u-YLco.js                   0.47 kB │ gzip:   0.33 kB
+.output/public/assets/share-file-BGOW1h8Q.js             0.49 kB │ gzip:   0.30 kB
+.output/public/assets/calendar-days-BQw3QNz1.js          0.49 kB │ gzip:   0.26 kB
+.output/public/assets/sparkles-CKmPbNhX.js               0.49 kB │ gzip:   0.28 kB
+.output/public/assets/store-C4Z-jhTa.js                  0.49 kB │ gzip:   0.28 kB
+.output/public/assets/parties-derived-DioUmHgS.js        0.51 kB │ gzip:   0.33 kB
+.output/public/assets/invoice-paid-line-UiccNrcR.js      0.51 kB │ gzip:   0.33 kB
+.output/public/assets/calculator-asMqoa93.js             0.53 kB │ gzip:   0.28 kB
+.output/public/assets/mirror-log-C57QN8U7.js             0.54 kB │ gzip:   0.36 kB
+.output/public/assets/statement._kind._id-Dzd1ErYt.js    0.54 kB │ gzip:   0.41 kB
+.output/public/assets/statement-docs-CvVv8o8O.js         0.55 kB │ gzip:   0.28 kB
+.output/public/assets/memory-trim-Cmg1yTPc.js            0.55 kB │ gzip:   0.31 kB
+.output/public/assets/textarea-CaFrBOqf.js               0.56 kB │ gzip:   0.38 kB
+.output/public/assets/numbers-trace-l32UAY-0.js          0.57 kB │ gzip:   0.30 kB
+.output/public/assets/package-Dalo3V0B.js                0.57 kB │ gzip:   0.32 kB
+.output/public/assets/SearchBox-DGu89xV9.js              0.60 kB │ gzip:   0.38 kB
+.output/public/assets/list-presence-DYyf-Wz4.js          0.62 kB │ gzip:   0.42 kB
+.output/public/assets/user-cog-CPcY1krH.js               0.64 kB │ gzip:   0.33 kB
+.output/public/assets/invoice-order-oKwUt8-l.js          0.65 kB │ gzip:   0.37 kB
+.output/public/assets/balance-keys-cMW3ToLV.js           0.66 kB │ gzip:   0.36 kB
+.output/public/assets/input-CqFJurNY.js                  0.66 kB │ gzip:   0.41 kB
+.output/public/assets/about-DOS-soPq.js                  0.69 kB │ gzip:   0.42 kB
+.output/public/assets/dist-CXs_1bgF.js                   0.71 kB │ gzip:   0.48 kB
+.output/public/assets/rolldown-runtime-hePW80VL.js       0.71 kB │ gzip:   0.42 kB
+.output/public/assets/local-db-flags-Vjfj1qtk.js         0.73 kB │ gzip:   0.40 kB
+.output/public/assets/useRouteContext-Bu772zG_.js        0.75 kB │ gzip:   0.45 kB
+.output/public/assets/label-Cqr8kRjP.js                  0.76 kB │ gzip:   0.48 kB
+.output/public/assets/dist-D_qpNwk-.js                   0.79 kB │ gzip:   0.48 kB
+.output/public/assets/stock-alert-DCIbdpPf.js            0.80 kB │ gzip:   0.45 kB
+.output/public/assets/home-sales-cache-DxghU7oR.js       0.82 kB │ gzip:   0.45 kB
+.output/public/assets/pin-DsDb3G7P.js                    0.86 kB │ gzip:   0.47 kB
+.output/public/assets/stocktake-trace-C7u2KwVN.js        0.86 kB │ gzip:   0.47 kB
+.output/public/assets/product-search-DL0zs7L2.js         0.88 kB │ gzip:   0.51 kB
+.output/public/assets/install-stats-CcSmDFU6.js          0.88 kB │ gzip:   0.52 kB
+.output/public/assets/local-queue-compact-ClEExzKS.js    0.90 kB │ gzip:   0.54 kB
+.output/public/assets/orders-seen-DsOBvLIu.js            0.92 kB │ gzip:   0.55 kB
+.output/public/assets/products-restore-mPeGMbBl.js       0.93 kB │ gzip:   0.59 kB
+.output/public/assets/internal-accounts-DyJWQJ-6.js      1.00 kB │ gzip:   0.58 kB
+.output/public/assets/errors-DrditUjb.js                 1.04 kB │ gzip:   0.55 kB
+.output/public/assets/ask-confirm-BDeRjRae.js            1.09 kB │ gzip:   0.65 kB
+.output/public/assets/branch-view-D0Z8Z496.js            1.11 kB │ gzip:   0.60 kB
+.output/public/assets/PendingScreen-DQHRY_vD.js          1.18 kB │ gzip:   0.63 kB
+.output/public/assets/invoice-total-check-DLZKGiOA.js    1.18 kB │ gzip:   0.69 kB
+.output/public/assets/preload-helper-Cysa2YVg.js         1.21 kB │ gzip:   0.68 kB
+.output/public/assets/device-counts-DuiZHSQv.js          1.25 kB │ gzip:   0.65 kB
+.output/public/assets/inventory-source-CVU0K5mV.js       1.27 kB │ gzip:   0.71 kB
+.output/public/assets/createLucideIcon-BXk1c69p.js       1.31 kB │ gzip:   0.75 kB
+.output/public/assets/use-sign-out-DemcaHq4.js           1.33 kB │ gzip:   0.77 kB
+.output/public/assets/LockedFeature-CczYbz_N.js          1.36 kB │ gzip:   0.72 kB
+.output/public/assets/NumberField-DTwTswje.js            1.38 kB │ gzip:   0.78 kB
+.output/public/assets/active-session-Rp8d0nnv.js         1.38 kB │ gzip:   0.68 kB
+.output/public/assets/reminders-DolT0VWH.js              1.39 kB │ gzip:   0.65 kB
+.output/public/assets/backup-numbers-wW7gPmd6.js         1.42 kB │ gzip:   0.74 kB
+.output/public/assets/ExportXlsx-DO6-hvvr.js             1.59 kB │ gzip:   0.62 kB
+.output/public/assets/activation-requests-ZCrwB21I.js    1.63 kB │ gzip:   0.87 kB
+.output/public/assets/PageHeader-jlOnW1N-.js             1.63 kB │ gzip:   0.76 kB
+.output/public/assets/DateField-D9KFnGeF.js              1.64 kB │ gzip:   0.96 kB
+.output/public/assets/visits-CNrTRrZL.js                 1.66 kB │ gzip:   0.77 kB
+.output/public/assets/AllPeriodsNote-9og7eAYA.js         1.69 kB │ gzip:   1.01 kB
+.output/public/assets/Money-DRraJgGq.js                  1.70 kB │ gzip:   0.66 kB
+.output/public/assets/doc-numbers-RXRd0qAr.js            1.71 kB │ gzip:   0.91 kB
+.output/public/assets/db-reason-BGTD4ofB.js              1.72 kB │ gzip:   0.95 kB
+.output/public/assets/unit-switch-CdXDhGWH.js            1.74 kB │ gzip:   0.78 kB
+.output/public/assets/i18n-BmgKtaap.js                   1.86 kB │ gzip:   0.86 kB
+.output/public/assets/mirror-horRbC6n.js                 1.88 kB │ gzip:   0.89 kB
+.output/public/assets/cairo-time-BdNWkynr.js             1.97 kB │ gzip:   0.89 kB
+.output/public/assets/local-db-migrate-B_g96uni.js       1.99 kB │ gzip:   0.90 kB
+.output/public/assets/cost-backfill-DPXgQBhF.js          2.02 kB │ gzip:   1.02 kB
+.output/public/assets/ads-C7OiBWwd.js                    2.04 kB │ gzip:   1.09 kB
+.output/public/assets/NotAllowed-B4oruqDe.js             2.10 kB │ gzip:   1.10 kB
+.output/public/assets/promotions-DJT7lBKK.js             2.23 kB │ gzip:   0.92 kB
+.output/public/assets/stocktake-DMjhhFJR.js              2.28 kB │ gzip:   1.15 kB
+.output/public/assets/dialog-CbEbkYLX.js                 2.36 kB │ gzip:   1.01 kB
+.output/public/assets/RouteError-BggFIJCM.js             2.46 kB │ gzip:   1.29 kB
+.output/public/assets/BranchScope-D0oSydCJ.js            2.51 kB │ gzip:   1.11 kB
+.output/public/assets/DownloadNowButton-Cewn1V8u.js      2.54 kB │ gzip:   1.34 kB
+.output/public/assets/branch-scope-C2FvOq1x.js           2.59 kB │ gzip:   1.06 kB
+.output/public/assets/BottomNav-BPNiDp1j.js              2.74 kB │ gzip:   1.43 kB
+.output/public/assets/format-DquB5LwK.js                 3.18 kB │ gzip:   1.34 kB
+.output/public/assets/OrderLinkCard-BP9d5bYV.js          3.30 kB │ gzip:   1.53 kB
+.output/public/assets/xlsx-VoRLjXu5.js                   3.43 kB │ gzip:   1.43 kB
+.output/public/assets/boundary-log-DUxLPlqO.js           3.47 kB │ gzip:   1.54 kB
+.output/public/assets/NotLoadedState-8ECHauX-.js         3.52 kB │ gzip:   1.82 kB
+.output/public/assets/BarcodeScanner-Dfmz_zSY.js         3.62 kB │ gzip:   1.67 kB
+.output/public/assets/lazyRouteComponent-BmdtpKsS.js     3.64 kB │ gzip:   1.33 kB
+.output/public/assets/auto-backup-DHZPgF-i.js            3.77 kB │ gzip:   1.57 kB
+.output/public/assets/PeriodPicker-DX1tE0fR.js           3.97 kB │ gzip:   1.47 kB
+.output/public/assets/dist-Ca-KiTnm.js                   4.01 kB │ gzip:   1.77 kB
+.output/public/assets/invoice._id-BtELvyDp.js            4.16 kB │ gzip:   1.78 kB
+.output/public/assets/reset-password-ct6vz5PX.js         4.16 kB │ gzip:   2.07 kB
+.output/public/assets/profit-rank-Cj-Zozcp.js            4.49 kB │ gzip:   1.79 kB
+.output/public/assets/switch-Bx0oxCwj.js                 4.55 kB │ gzip:   1.91 kB
+.output/public/assets/last-purchase-cost-D8qwZYQY.js     4.68 kB │ gzip:   2.07 kB
+.output/public/assets/stored-balance-5SxXmkgh.js         4.74 kB │ gzip:   2.02 kB
+.output/public/assets/activity-BKQqbW2R.js               4.81 kB │ gzip:   2.18 kB
+.output/public/assets/pricing-BxuTnU7K.js                4.82 kB │ gzip:   2.22 kB
+.output/public/assets/activation-requests-CUj64zpK.js    5.05 kB │ gzip:   2.06 kB
+.output/public/assets/ConfirmDialog-DPwpYMe2.js          5.22 kB │ gzip:   1.98 kB
+.output/public/assets/install-stats-LZbHB5yN.js          5.23 kB │ gzip:   1.68 kB
+.output/public/assets/paid-parts-DNjR55KT.js             5.25 kB │ gzip:   2.09 kB
+.output/public/assets/receivables-Cx-EYYzA.js            5.58 kB │ gzip:   2.11 kB
+.output/public/assets/notifications-sxqPtNbk.js          5.81 kB │ gzip:   2.81 kB
+.output/public/assets/accounts-BBSioTMU.js               5.86 kB │ gzip:   2.25 kB
+.output/public/assets/local-products-CKPYWvbg.js         5.94 kB │ gzip:   2.28 kB
+.output/public/assets/button-D-OPBJAq.js                 5.95 kB │ gzip:   2.47 kB
+.output/public/assets/quotations-DiL5Vn6L.js             6.12 kB │ gzip:   2.68 kB
+.output/public/assets/promotions-Dz42YMsn.js             6.20 kB │ gzip:   2.54 kB
+.output/public/assets/uncosted-C6UvSWU6.js               6.39 kB │ gzip:   2.92 kB
+.output/public/assets/profit-rank-_T4SeLjf.js            7.46 kB │ gzip:   2.59 kB
+.output/public/assets/companies-CGmdodcf.js              7.71 kB │ gzip:   2.76 kB
+.output/public/assets/reminders-C8JDoSHY.js              8.03 kB │ gzip:   3.52 kB
+.output/public/assets/item-search-ofklBVLS.js            8.25 kB │ gzip:   3.28 kB
+.output/public/assets/dist-DrBvOEej.js                   8.70 kB │ gzip:   3.07 kB
+.output/public/assets/visits-BIUW2ZmO.js                 9.13 kB │ gzip:   3.39 kB
+.output/public/assets/privacy-CWgIjJhC.js                9.62 kB │ gzip:   3.36 kB
+.output/public/assets/warmup-TdTwjNCg.js                 9.79 kB │ gzip:   4.06 kB
+.output/public/assets/order._token-GSbLrnBP.js           9.87 kB │ gzip:   3.67 kB
+.output/public/assets/auth-d4-TCzPT.js                  10.04 kB │ gzip:   3.50 kB
+.output/public/assets/price-lists-SZA1ZCJ-.js           10.37 kB │ gzip:   3.85 kB
+.output/public/assets/profits-BYZ6Gkvl.js               10.64 kB │ gzip:   3.73 kB
+.output/public/assets/expenses-BP2VIQZO.js              10.95 kB │ gzip:   4.30 kB
+.output/public/assets/link-BZdHBMjF.js                  11.31 kB │ gzip:   5.02 kB
+.output/public/assets/Calculator-DQ56EkTE.js            12.51 kB │ gzip:   4.75 kB
+.output/public/assets/es-CVaKbyse.js                    12.54 kB │ gzip:   4.99 kB
+.output/public/assets/browser-DoFyCxav.js               13.75 kB │ gzip:   6.70 kB
+.output/public/assets/collections-DohNyu89.js           14.12 kB │ gzip:   5.00 kB
+.output/public/assets/about-Davhy5XX.js                 14.25 kB │ gzip:   5.57 kB
+.output/public/assets/local-db-session-Cr5g17iH.js      14.51 kB │ gzip:   4.60 kB
+.output/public/assets/cheques-BAKuGgYX.js               14.65 kB │ gzip:   4.88 kB
+.output/public/assets/product-movement-DkLsl_LF.js      15.95 kB │ gzip:   5.47 kB
+.output/public/assets/warehouses-DLMpJir7.js            16.36 kB │ gzip:   5.47 kB
+.output/public/assets/permission-report-oq82EF7s.js     16.50 kB │ gzip:   5.27 kB
+.output/public/assets/print-doc-kVohCJZl.js             17.32 kB │ gzip:   6.51 kB
+.output/public/assets/license-BNwaJFh_.js               17.45 kB │ gzip:   7.78 kB
+.output/public/assets/local-db-CIEj_vpw.js              17.79 kB │ gzip:   5.64 kB
+.output/public/assets/new-order-Dx-VRhuc.js             18.30 kB │ gzip:   6.04 kB
+.output/public/assets/custody-DdapYVJ4.js               21.70 kB │ gzip:   6.55 kB
+.output/public/assets/invoices-B1leqgMF.js              21.99 kB │ gzip:   7.37 kB
+.output/public/assets/payments-SauKH8-Z.js              22.30 kB │ gzip:   7.31 kB
+.output/public/assets/_authenticated-4IeQyCIZ.js        22.99 kB │ gzip:   8.34 kB
+.output/public/assets/offline-queue-BqB76wmw.js         23.00 kB │ gzip:   8.28 kB
+.output/public/assets/select-BmrhiRUP.js                23.43 kB │ gzip:   7.94 kB
+.output/public/assets/arabic-name-DP17JXvd.js           23.48 kB │ gzip:   7.90 kB
+.output/public/assets/zh-DlWhGYtk.js                    23.57 kB │ gzip:   8.52 kB
+.output/public/assets/id-CPuwyAQB.js                    24.53 kB │ gzip:   8.18 kB
+.output/public/assets/tr-CAzTLJLy.js                    24.75 kB │ gzip:   8.34 kB
+.output/public/assets/it-BrilX4eR.js                    24.89 kB │ gzip:   8.40 kB
+.output/public/assets/pt-DtHTMdhC.js                    25.12 kB │ gzip:   8.41 kB
+.output/public/assets/es-KkviiqP8.js                    25.40 kB │ gzip:   8.50 kB
+.output/public/assets/fr-D_9BM3Sg.js                    25.68 kB │ gzip:   8.55 kB
+.output/public/assets/de-C0atitfV.js                    25.69 kB │ gzip:   8.56 kB
+.output/public/assets/dist-BbSKby2n.js                  25.74 kB │ gzip:   9.98 kB
+.output/public/assets/permissions-DF8Fs_gg.js           28.37 kB │ gzip:   8.76 kB
+.output/public/assets/utils-_-3Ly2n9.js                 29.75 kB │ gzip:   9.34 kB
+.output/public/assets/inventory-Bfv5PO4N.js             29.76 kB │ gzip:  10.40 kB
+.output/public/assets/ur-cMVF-sMg.js                    29.78 kB │ gzip:   8.40 kB
+.output/public/assets/fa-BIPWP1dS.js                    30.00 kB │ gzip:   8.37 kB
+.output/public/assets/accounting-C93Sr23t.js            30.01 kB │ gzip:  10.02 kB
+.output/public/assets/purify.es-VxsdpSna.js             30.52 kB │ gzip:  12.16 kB
+.output/public/assets/products-Funxq88x.js              30.77 kB │ gzip:   9.68 kB
+.output/public/assets/ru-SPhH7x5r.js                    31.96 kB │ gzip:   9.31 kB
+.output/public/assets/import-sheet-DYw7stns.js          32.31 kB │ gzip:  11.14 kB
+.output/public/assets/dist-CL3OLUpQ.js                  33.56 kB │ gzip:   9.36 kB
+.output/public/assets/statement._kind._id-CmXhzgjB.js   33.62 kB │ gzip:  10.74 kB
+.output/public/assets/createMiddleware-BqMVk9CT.js      34.74 kB │ gzip:  11.91 kB
+.output/public/assets/invoice._id-CKbr3RUG.js           34.81 kB │ gzip:  11.18 kB
+.output/public/assets/parties-Dh0DfA8h.js               34.93 kB │ gzip:  11.28 kB
+.output/public/assets/hi-SmQX1F1k.js                    36.14 kB │ gzip:   8.85 kB
+.output/public/assets/balance-audit-_P2AoAla.js         36.23 kB │ gzip:  10.95 kB
+.output/public/assets/dist-DFKWBf6W.js                  37.39 kB │ gzip:  12.84 kB
+.output/public/assets/reports-CcckpP1l.js               39.66 kB │ gzip:  11.75 kB
+.output/public/assets/import-legacy-AVfMeFyX.js         42.32 kB │ gzip:  14.79 kB
+.output/public/assets/orders-CjnkUyRc.js                47.91 kB │ gzip:  14.40 kB
+.output/public/assets/offline-cache-Cez9uD5T.js         60.70 kB │ gzip:  19.89 kB
+.output/public/assets/backup-gwq0VVN8.js                63.57 kB │ gzip:  20.46 kB
+.output/public/assets/backup-DdntQs26.js                69.42 kB │ gzip:  19.38 kB
+.output/public/assets/share-CCab0Njt.js                 72.83 kB │ gzip:  22.76 kB
+.output/public/assets/settings-PDVRuYNX.js             107.87 kB │ gzip:  29.30 kB
+.output/public/assets/new-invoice-1I2Y_2-M.js          132.95 kB │ gzip:  37.30 kB
+.output/public/assets/route--uwmuBJA.js                147.42 kB │ gzip:  41.64 kB
+.output/public/assets/index.es-7XvTi7eA.js             151.44 kB │ gzip:  48.92 kB
+.output/public/assets/index-CZm-227V.js                165.12 kB │ gzip:  50.97 kB
+.output/public/assets/data-BxtUKbGA.js                 190.44 kB │ gzip:  54.93 kB
+.output/public/assets/html2canvas-CA7kyov8.js          199.49 kB │ gzip:  46.77 kB
+.output/public/assets/en-C_a4K4pn.js                   212.25 kB │ gzip:  61.86 kB
+.output/public/assets/vendor-react-ATEcfL8W.js         218.81 kB │ gzip:  68.27 kB
+.output/public/assets/client-uHQjcEKK.js               226.11 kB │ gzip:  59.21 kB
+.output/public/assets/jspdf.es.min-C3NSfsLg.js         392.89 kB │ gzip: 126.61 kB
+.output/public/assets/esm-BfqBgnxt.js                  477.54 kB │ gzip: 125.21 kB
+.output/public/assets/sql-wasm-inline-hPG93BKy.js      975.48 kB │ gzip: 447.91 kB
+
+[33m[33m[INEFFECTIVE_DYNAMIC_IMPORT] [0msrc/lib/write-queue.ts is dynamically imported by src/lib/invoice-cache.ts, src/lib/local-db-session.ts, src/lib/restore-local.ts but also statically imported by src/components/app/ActiveSessionGuard.tsx, src/components/app/PendingWritesDialog.tsx, src/components/app/TeamSection.tsx, src/components/app/VoucherEditDialog.tsx, src/lib/backup.ts, ..., dynamic import will not move module into another chunk.
+[39m
+[33m[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.[39m
+[33m[33m[INEFFECTIVE_DYNAMIC_IMPORT] [0msrc/lib/data.ts is dynamically imported by src/lib/read-all.ts but also statically imported by src/components/app/AllPeriodsNote.tsx, src/components/app/CashPaidFixPreview.tsx, src/components/app/ConfirmDialog.tsx, src/components/app/DeleteDataDialog.tsx, src/components/app/ImportInvoiceList.tsx, ..., dynamic import will not move module into another chunk.
+[39m
+[33m[33m[PLUGIN_TIMINGS] [0mYour build spent significant time in plugins. Here is a breakdown:
+  - vite-tsconfig-paths (61%)
+  - tanstack-start-core:import-protection (24%)
+  - tanstack-start-core:import-protection-transform-cache (10%)
+  - tanstack-router:code-splitter:compile-reference-file (2%)
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+[39m
+[32m✓ built in 8.83s[39m
+[36mvite v8.1.5 [32mbuilding ssr environment for production...[36m[39m
+[2Ktransforming...[33m[plugin tanstack-start-core::server-fn:ssr] /home/runner/work/invoice-paper-plane/invoice-paper-plane/src/lib/backup.functions.ts?tss-serverfn-split:46:33 createServerFn().inputValidator() is deprecated. Use createServerFn().validator() instead.[39m
+[33m[plugin tanstack-start-core::server-fn:ssr] /home/runner/work/invoice-paper-plane/invoice-paper-plane/src/lib/backup.functions.ts:46:33 createServerFn().inputValidator() is deprecated. Use createServerFn().validator() instead.[39m
+✓ 575 modules transformed.
+rendering chunks...
+computing gzip size...
+node_modules/.nitro/vite/services/ssr/assets/logo-Bij0gpZQ.png                                   20.88 kB
+node_modules/.nitro/vite/services/ssr/assets/local-db.worker-Bu8ndpQv.js                        995.93 kB
+node_modules/.nitro/vite/services/ssr/assets/styles-DVTGluzz.css                                120.70 kB │ gzip:  19.62 kB
+node_modules/.nitro/vite/services/ssr/assets/logo-CrLdMdfz.js                                     0.13 kB │ gzip:   0.12 kB
+node_modules/.nitro/vite/services/ssr/assets/utils-C_uf36nf.js                                    0.18 kB │ gzip:   0.15 kB
+node_modules/.nitro/vite/services/ssr/assets/empty-plugin-adapters-D9UWiqvJ.js                    0.22 kB │ gzip:   0.16 kB
+node_modules/.nitro/vite/services/ssr/assets/rolldown-runtime-D7D4PA-g.js                         0.36 kB │ gzip:   0.25 kB
+node_modules/.nitro/vite/services/ssr/assets/list-window-D7t_qcsJ.js                              0.36 kB │ gzip:   0.21 kB
+node_modules/.nitro/vite/services/ssr/assets/label-DBD1bRRP.js                                    0.64 kB │ gzip:   0.38 kB
+node_modules/.nitro/vite/services/ssr/assets/textarea-kko37XEX.js                                 0.66 kB │ gzip:   0.42 kB
+node_modules/.nitro/vite/services/ssr/assets/input-B8Q2ztVi.js                                    0.75 kB │ gzip:   0.45 kB
+node_modules/.nitro/vite/services/ssr/assets/SearchBox-DyTLQvLj.js                                0.78 kB │ gzip:   0.45 kB
+node_modules/.nitro/vite/services/ssr/assets/route-qbga_WZW.js                                    0.80 kB │ gzip:   0.50 kB
+node_modules/.nitro/vite/services/ssr/assets/diagnostics-b3SplnWN.js                              0.81 kB │ gzip:   0.51 kB
+node_modules/.nitro/vite/services/ssr/assets/createMiddleware-B_4t7rW1.js                         0.83 kB │ gzip:   0.32 kB
+node_modules/.nitro/vite/services/ssr/assets/share-file-B_IyEkvv.js                               0.84 kB │ gzip:   0.43 kB
+node_modules/.nitro/vite/services/ssr/assets/member-name-Czmy5Th9.js                              0.96 kB │ gzip:   0.59 kB
+node_modules/.nitro/vite/services/ssr/assets/__23tanstack-start-server-fn-resolver-DyuJpI0A.js    0.98 kB │ gzip:   0.49 kB
+node_modules/.nitro/vite/services/ssr/assets/order._token-D6y5ITSM.js                             1.00 kB │ gzip:   0.59 kB
+node_modules/.nitro/vite/services/ssr/assets/numbers-trace-DgwsIPjW.js                            1.02 kB │ gzip:   0.42 kB
+node_modules/.nitro/vite/services/ssr/assets/import-legacy-Bu8Yt--4.js                            1.02 kB │ gzip:   0.61 kB
+node_modules/.nitro/vite/services/ssr/assets/mirror-log-DWz0LZb2.js                               1.03 kB │ gzip:   0.52 kB
+node_modules/.nitro/vite/services/ssr/assets/arabic-name-JQplF8dI.js                              1.08 kB │ gzip:   0.63 kB
+node_modules/.nitro/vite/services/ssr/assets/units-B2ENqXFZ.js                                    1.09 kB │ gzip:   0.65 kB
+node_modules/.nitro/vite/services/ssr/assets/invoice._id-DDqgrHch.js                              1.09 kB │ gzip:   0.51 kB
+node_modules/.nitro/vite/services/ssr/assets/switch-Cn1w-cIH.js                                   1.10 kB │ gzip:   0.56 kB
+node_modules/.nitro/vite/services/ssr/assets/user-error-BZ8wlpLB.js                               1.21 kB │ gzip:   0.79 kB
+node_modules/.nitro/vite/services/ssr/assets/prefetch-F6vdc0VO.js                                 1.22 kB │ gzip:   0.76 kB
+node_modules/.nitro/vite/services/ssr/assets/stock-number-DAuSqTk4.js                             1.23 kB │ gzip:   0.67 kB
+node_modules/.nitro/vite/services/ssr/assets/pay-methods-C6MM1TK9.js                              1.41 kB │ gzip:   0.73 kB
+node_modules/.nitro/vite/services/ssr/assets/products-B00VmTnI.js                                 1.49 kB │ gzip:   0.77 kB
+node_modules/.nitro/vite/services/ssr/assets/parties-derived-Dcb10mEh.js                          1.54 kB │ gzip:   0.87 kB
+node_modules/.nitro/vite/services/ssr/assets/android-app-RhqsKvWD.js                              1.56 kB │ gzip:   0.90 kB
+node_modules/.nitro/vite/services/ssr/assets/toast-lift-CW_vi2h5.js                               1.58 kB │ gzip:   0.82 kB
+node_modules/.nitro/vite/services/ssr/assets/cheques-Ciz65Ard.js                                  1.59 kB │ gzip:   0.82 kB
+node_modules/.nitro/vite/services/ssr/assets/expenses-BLXVA8ZK.js                                 1.61 kB │ gzip:   0.81 kB
+node_modules/.nitro/vite/services/ssr/assets/statement._kind._id-DEbsUFIA.js                      1.62 kB │ gzip:   0.99 kB
+node_modules/.nitro/vite/services/ssr/assets/backup-DU7izzvf.js                                   1.63 kB │ gzip:   0.86 kB
+node_modules/.nitro/vite/services/ssr/assets/import-norm-BH43le9T.js                              1.63 kB │ gzip:   0.95 kB
+node_modules/.nitro/vite/services/ssr/assets/accounts-DaTSA_Zx.js                                 1.69 kB │ gzip:   0.85 kB
+node_modules/.nitro/vite/services/ssr/assets/invoice-order-COcftqvK.js                            1.74 kB │ gzip:   0.85 kB
+node_modules/.nitro/vite/services/ssr/assets/memory-trim-fM58Q0VI.js                              1.78 kB │ gzip:   0.89 kB
+node_modules/.nitro/vite/services/ssr/assets/home-sales-cache-h0fmHuPP.js                         1.81 kB │ gzip:   0.81 kB
+node_modules/.nitro/vite/services/ssr/assets/write-seq-tMdtNTKC.js                                1.82 kB │ gzip:   0.93 kB
+node_modules/.nitro/vite/services/ssr/assets/parties-BaZzYMvx.js                                  1.87 kB │ gzip:   0.86 kB
+node_modules/.nitro/vite/services/ssr/assets/product-movement-K0qOBS4U.js                         1.87 kB │ gzip:   0.98 kB
+node_modules/.nitro/vite/services/ssr/assets/device-counts-NChDvwA8.js                            1.91 kB │ gzip:   0.85 kB
+node_modules/.nitro/vite/services/ssr/assets/invoice-paid-line-BwjtNg9A.js                        1.93 kB │ gzip:   1.09 kB
+node_modules/.nitro/vite/services/ssr/assets/errors-CA-1Ruwy.js                                   1.94 kB │ gzip:   0.89 kB
+node_modules/.nitro/vite/services/ssr/assets/ask-confirm-CF5ib6T6.js                              1.99 kB │ gzip:   0.99 kB
+node_modules/.nitro/vite/services/ssr/assets/local-db-flags-6uVjRpnS.js                           2.01 kB │ gzip:   0.88 kB
+node_modules/.nitro/vite/services/ssr/assets/stock-alert-CP8bzWhP.js                              2.01 kB │ gzip:   0.93 kB
+node_modules/.nitro/vite/services/ssr/assets/role-gate-CfUzL3bO.js                                2.03 kB │ gzip:   1.01 kB
+node_modules/.nitro/vite/services/ssr/assets/start-SXQ6EPlN.js                                    2.05 kB │ gzip:   0.89 kB
+node_modules/.nitro/vite/services/ssr/assets/product-search-C_jisGYN.js                           2.07 kB │ gzip:   1.07 kB
+node_modules/.nitro/vite/services/ssr/assets/about-CmdhMs-j.js                                    2.07 kB │ gzip:   1.05 kB
+node_modules/.nitro/vite/services/ssr/assets/products-restore-C3ti6oZ9.js                         2.10 kB │ gzip:   1.03 kB
+node_modules/.nitro/vite/services/ssr/assets/list-presence-B0dQiFsF.js                            2.23 kB │ gzip:   1.24 kB
+node_modules/.nitro/vite/services/ssr/assets/auth-fRcmLu6g.js                                     2.24 kB │ gzip:   1.11 kB
+node_modules/.nitro/vite/services/ssr/assets/stocktake-trace-Bm9h5QZV.js                          2.25 kB │ gzip:   1.00 kB
+node_modules/.nitro/vite/services/ssr/assets/orders-seen-Bd5l7cJQ.js                              2.27 kB │ gzip:   1.10 kB
+node_modules/.nitro/vite/services/ssr/assets/LockedFeature-4mwh-QMS.js                            2.28 kB │ gzip:   1.05 kB
+node_modules/.nitro/vite/services/ssr/assets/invoices-DKelSgpU.js                                 2.30 kB │ gzip:   1.11 kB
+node_modules/.nitro/vite/services/ssr/assets/install-stats-CQtL2K43.js                            2.32 kB │ gzip:   1.16 kB
+node_modules/.nitro/vite/services/ssr/assets/button-CwYtggyA.js                                   2.44 kB │ gzip:   0.97 kB
+node_modules/.nitro/vite/services/ssr/assets/createCsrfMiddleware-jzif2P7h.js                     2.45 kB │ gzip:   0.86 kB
+node_modules/.nitro/vite/services/ssr/assets/pin-C2tnS0cq.js                                      2.45 kB │ gzip:   1.20 kB
+node_modules/.nitro/vite/services/ssr/assets/profit-rank-CjoSbjmS.js                              2.46 kB │ gzip:   1.22 kB
+node_modules/.nitro/vite/services/ssr/assets/internal-accounts-sh-hzaA_.js                        2.47 kB │ gzip:   1.22 kB
+node_modules/.nitro/vite/services/ssr/assets/AllPeriodsNote-CqSMAHp-.js                           2.53 kB │ gzip:   1.29 kB
+node_modules/.nitro/vite/services/ssr/assets/auth-middleware-CMevzYJH.js                          2.67 kB │ gzip:   1.09 kB
+node_modules/.nitro/vite/services/ssr/assets/activation-requests-CHLj_KAD.js                      2.79 kB │ gzip:   1.25 kB
+node_modules/.nitro/vite/services/ssr/assets/PageHeader-_1GEBEBy.js                               2.81 kB │ gzip:   1.26 kB
+node_modules/.nitro/vite/services/ssr/assets/uncosted-B2Tyj8tD.js                                 2.99 kB │ gzip:   1.50 kB
+node_modules/.nitro/vite/services/ssr/assets/payments-DgFiOuoZ.js                                 3.05 kB │ gzip:   1.50 kB
+node_modules/.nitro/vite/services/ssr/assets/DateField-BPMt9LO4.js                                3.07 kB │ gzip:   1.54 kB
+node_modules/.nitro/vite/services/ssr/assets/ExportXlsx-DwONqV9Q.js                               3.25 kB │ gzip:   1.24 kB
+node_modules/.nitro/vite/services/ssr/assets/db-reason-BtHIpwj-.js                                3.30 kB │ gzip:   1.55 kB
+node_modules/.nitro/vite/services/ssr/assets/statement._kind._id-BS-6hP3S.js                      3.30 kB │ gzip:   1.63 kB
+node_modules/.nitro/vite/services/ssr/assets/settings-DTFHXin2.js                                 3.40 kB │ gzip:   1.65 kB
+node_modules/.nitro/vite/services/ssr/assets/launch-log-Cl1GgknX.js                               3.40 kB │ gzip:   1.54 kB
+node_modules/.nitro/vite/services/ssr/assets/NumberField-CZtk7qvf.js                              3.44 kB │ gzip:   1.79 kB
+node_modules/.nitro/vite/services/ssr/assets/new-invoice-DqOT5p5y.js                              3.46 kB │ gzip:   1.51 kB
+node_modules/.nitro/vite/services/ssr/assets/visits-S1Y4McKj.js                                   3.49 kB │ gzip:   1.49 kB
+node_modules/.nitro/vite/services/ssr/assets/invoice-total-check-Djlk_fD3.js                      3.50 kB │ gzip:   1.63 kB
+node_modules/.nitro/vite/services/ssr/assets/statement-docs-BJN_IyYe.js                           3.70 kB │ gzip:   1.44 kB
+node_modules/.nitro/vite/services/ssr/assets/dialog-DpDNCqVH.js                                   3.77 kB │ gzip:   1.44 kB
+node_modules/.nitro/vite/services/ssr/assets/use-sign-out-DJD2Pc53.js                             3.77 kB │ gzip:   1.80 kB
+node_modules/.nitro/vite/services/ssr/assets/BottomNav-DCqunu9Y.js                                3.79 kB │ gzip:   1.86 kB
+node_modules/.nitro/vite/services/ssr/assets/backup.functions-Bup-H9Iq.js                         3.81 kB │ gzip:   1.68 kB
+node_modules/.nitro/vite/services/ssr/assets/active-session-B7aDW9MZ.js                           3.90 kB │ gzip:   1.64 kB
+node_modules/.nitro/vite/services/ssr/assets/branch-view-CPOrgvHC.js                              3.98 kB │ gzip:   1.71 kB
+node_modules/.nitro/vite/services/ssr/assets/NotAllowed-CD0ZRC0e.js                               4.01 kB │ gzip:   1.71 kB
+node_modules/.nitro/vite/services/ssr/assets/balance-keys-BwWVOFMu.js                             4.02 kB │ gzip:   1.71 kB
+node_modules/.nitro/vite/services/ssr/assets/cost-backfill-BB_0lT0d.js                            4.23 kB │ gzip:   1.78 kB
+node_modules/.nitro/vite/services/ssr/assets/anon-entry-BCAcDuG5.js                               4.24 kB │ gzip:   1.92 kB
+node_modules/.nitro/vite/services/ssr/assets/PendingScreen-B2DCdBj-.js                            4.25 kB │ gzip:   1.92 kB
+node_modules/.nitro/vite/services/ssr/assets/reminders-DyPP6GUA.js                                4.26 kB │ gzip:   1.80 kB
+node_modules/.nitro/vite/services/ssr/assets/i18n-hFde_14o.js                                     4.33 kB │ gzip:   1.90 kB
+node_modules/.nitro/vite/services/ssr/assets/BarcodeScanner-CD1rBtZQ.js                           4.37 kB │ gzip:   1.80 kB
+node_modules/.nitro/vite/services/ssr/assets/promotions-BOLoNmpz.js                               4.49 kB │ gzip:   1.67 kB
+node_modules/.nitro/vite/services/ssr/assets/backup-numbers-DPONvvjk.js                           4.57 kB │ gzip:   2.07 kB
+node_modules/.nitro/vite/services/ssr/assets/BranchScope-u9-i4ZDB.js                              4.67 kB │ gzip:   1.79 kB
+node_modules/.nitro/vite/services/ssr/assets/select-Dg1urBTx.js                                   4.67 kB │ gzip:   1.34 kB
+node_modules/.nitro/vite/services/ssr/assets/RouteError-Bzniu_Dh.js                               4.72 kB │ gzip:   2.08 kB
+node_modules/.nitro/vite/services/ssr/index.js                                                    4.74 kB │ gzip:   2.06 kB
+node_modules/.nitro/vite/services/ssr/assets/OrderLinkCard-BpAAnH0j.js                            4.79 kB │ gzip:   1.94 kB
+node_modules/.nitro/vite/services/ssr/assets/local-queue-compact-CoJ5T3iE.js                      4.89 kB │ gzip:   2.09 kB
+node_modules/.nitro/vite/services/ssr/assets/inventory-source-yD1nuxGc.js                         5.10 kB │ gzip:   2.10 kB
+node_modules/.nitro/vite/services/ssr/assets/doc-numbers-_ZJ8azLE.js                              5.14 kB │ gzip:   2.30 kB
+node_modules/.nitro/vite/services/ssr/assets/xlsx-PKsOb8hI.js                                     5.14 kB │ gzip:   2.16 kB
+node_modules/.nitro/vite/services/ssr/assets/reset-password-TnKRkO-t.js                           5.40 kB │ gzip:   2.24 kB
+node_modules/.nitro/vite/services/ssr/assets/NotLoadedState-CdKfLfkH.js                           5.45 kB │ gzip:   2.41 kB
+node_modules/.nitro/vite/services/ssr/assets/local-db-migrate-DCd3iR-X.js                         5.67 kB │ gzip:   2.23 kB
+node_modules/.nitro/vite/services/ssr/assets/mirror-UR7JI6se.js                                   5.70 kB │ gzip:   2.31 kB
+node_modules/.nitro/vite/services/ssr/assets/DownloadNowButton-D6f4ou6U.js                        6.04 kB │ gzip:   2.65 kB
+node_modules/.nitro/vite/services/ssr/assets/branch-scope-aStGNwWs.js                             6.27 kB │ gzip:   2.32 kB
+node_modules/.nitro/vite/services/ssr/assets/Money-pW5CeYVn.js                                    6.32 kB │ gzip:   2.62 kB
+node_modules/.nitro/vite/services/ssr/assets/nav-timing-D5JglRuq.js                               6.40 kB │ gzip:   2.79 kB
+node_modules/.nitro/vite/services/ssr/assets/device-open-Do0D9kL1.js                              6.64 kB │ gzip:   3.03 kB
+node_modules/.nitro/vite/services/ssr/assets/ConfirmDialog-BzauA2Iv.js                            6.68 kB │ gzip:   2.23 kB
+node_modules/.nitro/vite/services/ssr/assets/cairo-time-BlRcV1hF.js                               6.70 kB │ gzip:   2.87 kB
+node_modules/.nitro/vite/services/ssr/assets/boundary-log-BVkiyy-d.js                             6.78 kB │ gzip:   2.42 kB
+node_modules/.nitro/vite/services/ssr/assets/ads-BHHmLkQx.js                                      6.92 kB │ gzip:   3.30 kB
+node_modules/.nitro/vite/services/ssr/assets/invoice._id-QGRmOL7i.js                              7.19 kB │ gzip:   2.49 kB
+node_modules/.nitro/vite/services/ssr/assets/PeriodPicker-C4XWfw7E.js                             7.25 kB │ gzip:   2.51 kB
+node_modules/.nitro/vite/services/ssr/assets/unit-switch-CB1aw-q3.js                              7.66 kB │ gzip:   3.19 kB
+node_modules/.nitro/vite/services/ssr/assets/activity-CYQhAoY5.js                                 7.91 kB │ gzip:   3.03 kB
+node_modules/.nitro/vite/services/ssr/assets/install-stats-CuhYDRFm.js                            8.21 kB │ gzip:   2.27 kB
+node_modules/.nitro/vite/services/ssr/assets/pricing-q6NDtQ8V.js                                  8.44 kB │ gzip:   3.14 kB
+node_modules/.nitro/vite/services/ssr/assets/activation-requests-DRRadVpG.js                      8.63 kB │ gzip:   3.06 kB
+node_modules/.nitro/vite/services/ssr/assets/stocktake-BeTO9nbd.js                                8.66 kB │ gzip:   3.37 kB
+node_modules/.nitro/vite/services/ssr/assets/inventory-DO_hvfLn.js                                9.01 kB │ gzip:   3.48 kB
+node_modules/.nitro/vite/services/ssr/assets/route-CFn9WWXT.js                                    9.56 kB │ gzip:   3.74 kB
+node_modules/.nitro/vite/services/ssr/assets/quotations-DTZU1pVS.js                               9.89 kB │ gzip:   3.35 kB
+node_modules/.nitro/vite/services/ssr/assets/accounts-CGO-Oi-n.js                                 9.92 kB │ gzip:   3.23 kB
+node_modules/.nitro/vite/services/ssr/assets/promotions-CtUkDUpL.js                              10.57 kB │ gzip:   3.45 kB
+node_modules/.nitro/vite/services/ssr/assets/notifications-Cygf6u13.js                           10.65 kB │ gzip:   4.17 kB
+node_modules/.nitro/vite/services/ssr/assets/receivables-DvSELyN9.js                             10.85 kB │ gzip:   3.46 kB
+node_modules/.nitro/vite/services/ssr/assets/profit-rank-Bzsogo4C.js                             11.28 kB │ gzip:   3.23 kB
+node_modules/.nitro/vite/services/ssr/assets/privacy-C5vv_Vki.js                                 11.47 kB │ gzip:   3.96 kB
+node_modules/.nitro/vite/services/ssr/assets/format-DxlHEHS3.js                                  11.60 kB │ gzip:   4.72 kB
+node_modules/.nitro/vite/services/ssr/assets/companies-BlJUbz7Y.js                               11.81 kB │ gzip:   3.44 kB
+node_modules/.nitro/vite/services/ssr/assets/order._token-BdVEkxMJ.js                            12.01 kB │ gzip:   3.60 kB
+node_modules/.nitro/vite/services/ssr/assets/uncosted-UC5LhRQq.js                                12.28 kB │ gzip:   4.65 kB
+node_modules/.nitro/vite/services/ssr/assets/last-purchase-cost-DF60Y_V0.js                      12.29 kB │ gzip:   4.56 kB
+node_modules/.nitro/vite/services/ssr/assets/profit-rank-CVI5WSt-.js                             12.40 kB │ gzip:   4.25 kB
+node_modules/.nitro/vite/services/ssr/assets/createServerFn-BhqelEmK.js                          12.87 kB │ gzip:   3.69 kB
+node_modules/.nitro/vite/services/ssr/assets/auto-backup-ChQXHy_C.js                             12.89 kB │ gzip:   4.59 kB
+node_modules/.nitro/vite/services/ssr/assets/client-B1B540Ti.js                                  14.33 kB │ gzip:   5.31 kB
+node_modules/.nitro/vite/services/ssr/assets/stored-balance-DXVxC5Nc.js                          14.47 kB │ gzip:   4.91 kB
+node_modules/.nitro/vite/services/ssr/assets/reminders-DwdmSWuh.js                               14.50 kB │ gzip:   5.21 kB
+node_modules/.nitro/vite/services/ssr/assets/local-products-pnEYnqSY.js                          14.74 kB │ gzip:   4.76 kB
+node_modules/.nitro/vite/services/ssr/assets/auth-npxAwC59.js                                    15.18 kB │ gzip:   4.57 kB
+node_modules/.nitro/vite/services/ssr/assets/visits-BoWM1MB6.js                                  16.41 kB │ gzip:   5.03 kB
+node_modules/.nitro/vite/services/ssr/assets/profits-DWcla470.js                                 16.50 kB │ gzip:   4.73 kB
+node_modules/.nitro/vite/services/ssr/assets/price-lists-LTxtgZUM.js                             17.13 kB │ gzip:   5.23 kB
+node_modules/.nitro/vite/services/ssr/assets/item-search-C0gdTc02.js                             18.31 kB │ gzip:   6.06 kB
+node_modules/.nitro/vite/services/ssr/assets/expenses-Bx4Q7EzU.js                                19.32 kB │ gzip:   6.17 kB
+node_modules/.nitro/vite/services/ssr/assets/Calculator-E4ZGXEUg.js                              21.89 kB │ gzip:   6.69 kB
+node_modules/.nitro/vite/services/ssr/assets/cheques-DB8boQHo.js                                 23.74 kB │ gzip:   6.65 kB
+node_modules/.nitro/vite/services/ssr/assets/about-BrhtVsBb.js                                   24.08 kB │ gzip:   8.23 kB
+node_modules/.nitro/vite/services/ssr/assets/zh-B-teCtnB.js                                      25.59 kB │ gzip:   8.27 kB
+node_modules/.nitro/vite/services/ssr/assets/permission-report-D1q2wS5-.js                       26.11 kB │ gzip:   7.52 kB
+node_modules/.nitro/vite/services/ssr/assets/paid-parts-90vGcziA.js                              26.51 kB │ gzip:   9.24 kB
+node_modules/.nitro/vite/services/ssr/assets/id-CJgrlP-6.js                                      26.56 kB │ gzip:   8.02 kB
+node_modules/.nitro/vite/services/ssr/assets/tr-Ck8irs3c.js                                      26.79 kB │ gzip:   8.18 kB
+node_modules/.nitro/vite/services/ssr/assets/collections-K6Mn9Akm.js                             26.89 kB │ gzip:   7.88 kB
+node_modules/.nitro/vite/services/ssr/assets/it-B7WzVtZb.js                                      26.91 kB │ gzip:   8.20 kB
+node_modules/.nitro/vite/services/ssr/assets/pt-DtiRUY-H.js                                      27.14 kB │ gzip:   8.21 kB
+node_modules/.nitro/vite/services/ssr/assets/es-DEEfAsc0.js                                      27.42 kB │ gzip:   8.32 kB
+node_modules/.nitro/vite/services/ssr/assets/fr-GO57DGFI.js                                      27.70 kB │ gzip:   8.38 kB
+node_modules/.nitro/vite/services/ssr/assets/de-DrpoTh4z.js                                      27.71 kB │ gzip:   8.39 kB
+node_modules/.nitro/vite/services/ssr/assets/warehouses-DNcBid5g.js                              30.68 kB │ gzip:   8.54 kB
+node_modules/.nitro/vite/services/ssr/assets/ur-Dx4QthwJ.js                                      31.80 kB │ gzip:   8.19 kB
+node_modules/.nitro/vite/services/ssr/assets/warmup-B065tBSa.js                                  31.92 kB │ gzip:  10.74 kB
+node_modules/.nitro/vite/services/ssr/assets/fa-CDbXK5SA.js                                      32.02 kB │ gzip:   8.16 kB
+node_modules/.nitro/vite/services/ssr/assets/new-order-CYRtfrjv.js                               32.14 kB │ gzip:   8.72 kB
+node_modules/.nitro/vite/services/ssr/assets/license-C7TU3k_8.js                                 32.61 kB │ gzip:  10.91 kB
+node_modules/.nitro/vite/services/ssr/assets/ru-DsUcCfPE.js                                      33.98 kB │ gzip:   9.10 kB
+node_modules/.nitro/vite/services/ssr/assets/product-movement-AcCem2Xf.js                        35.32 kB │ gzip:  10.07 kB
+node_modules/.nitro/vite/services/ssr/assets/local-db-B27MbPhk.js                                35.39 kB │ gzip:  10.24 kB
+node_modules/.nitro/vite/services/ssr/assets/print-doc-BSXkgmvq.js                               36.61 kB │ gzip:  11.71 kB
+node_modules/.nitro/vite/services/ssr/assets/hi-C4DBVyHE.js                                      38.15 kB │ gzip:   8.66 kB
+node_modules/.nitro/vite/services/ssr/assets/local-db-session-BYFuCx3S.js                        39.65 kB │ gzip:  11.72 kB
+node_modules/.nitro/vite/services/ssr/assets/_tanstack-start-manifest_v-CuGMKiEi.js              45.19 kB │ gzip:   5.10 kB
+node_modules/.nitro/vite/services/ssr/assets/payments-CiTP_qnM.js                                45.42 kB │ gzip:  12.80 kB
+node_modules/.nitro/vite/services/ssr/assets/custody-ClgxWn69.js                                 46.16 kB │ gzip:  12.40 kB
+node_modules/.nitro/vite/services/ssr/assets/_authenticated-WeVcNmN6.js                          47.67 kB │ gzip:  14.12 kB
+node_modules/.nitro/vite/services/ssr/assets/invoices-TqgOCjg5.js                                47.73 kB │ gzip:  13.88 kB
+node_modules/.nitro/vite/services/ssr/assets/permissions-CujAio7m.js                             47.90 kB │ gzip:  12.22 kB
+node_modules/.nitro/vite/services/ssr/assets/import-sheet-D5pbWlls.js                            55.28 kB │ gzip:  16.14 kB
+node_modules/.nitro/vite/services/ssr/assets/orders-Bj7U62bP.js                                  55.28 kB │ gzip:  14.17 kB
+node_modules/.nitro/vite/services/ssr/assets/products-DX65nJOq.js                                57.04 kB │ gzip:  15.28 kB
+node_modules/.nitro/vite/services/ssr/assets/server-kR5-W2yZ.js                                  60.29 kB │ gzip:  15.51 kB
+node_modules/.nitro/vite/services/ssr/assets/import-legacy-bIXbenzk.js                           68.69 kB │ gzip:  20.28 kB
+node_modules/.nitro/vite/services/ssr/assets/balance-audit-C0AuYorf.js                           69.64 kB │ gzip:  18.76 kB
+node_modules/.nitro/vite/services/ssr/assets/inventory-wcvYdlFM.js                               71.09 kB │ gzip:  21.15 kB
+node_modules/.nitro/vite/services/ssr/assets/statement._kind._id-CyAj33Ce.js                     75.99 kB │ gzip:  21.02 kB
+node_modules/.nitro/vite/services/ssr/assets/offline-queue-e13f_fV0.js                           76.60 kB │ gzip:  23.63 kB
+node_modules/.nitro/vite/services/ssr/assets/parties-mQTeQSQl.js                                 77.74 kB │ gzip:  21.19 kB
+node_modules/.nitro/vite/services/ssr/assets/reports-CmUHvcqB.js                                 79.53 kB │ gzip:  20.63 kB
+node_modules/.nitro/vite/services/ssr/assets/router-CQsHCu4R.js                                  88.26 kB │ gzip:  23.33 kB
+node_modules/.nitro/vite/services/ssr/assets/invoice._id-BwoUBrlS.js                             97.91 kB │ gzip:  27.12 kB
+node_modules/.nitro/vite/services/ssr/assets/accounting-DXl1TPaD.js                             112.28 kB │ gzip:  34.56 kB
+node_modules/.nitro/vite/services/ssr/assets/backup-B2X_-p_x.js                                 156.21 kB │ gzip:  40.63 kB
+node_modules/.nitro/vite/services/ssr/assets/share-BlSRLj9h.js                                  158.10 kB │ gzip:  46.60 kB
+node_modules/.nitro/vite/services/ssr/assets/backup-BAN-F-TQ.js                                 180.71 kB │ gzip:  53.57 kB
+node_modules/.nitro/vite/services/ssr/assets/settings-DC7mqmJw.js                               185.31 kB │ gzip:  44.37 kB
+node_modules/.nitro/vite/services/ssr/assets/en-BilV6VGN.js                                     221.52 kB │ gzip:  61.22 kB
+node_modules/.nitro/vite/services/ssr/assets/offline-cache-B_mRKUEY.js                          241.06 kB │ gzip:  71.97 kB
+node_modules/.nitro/vite/services/ssr/assets/route-BZx9agi-.js                                  277.87 kB │ gzip:  74.99 kB
+node_modules/.nitro/vite/services/ssr/assets/new-invoice-ONi0Oc4c.js                            363.23 kB │ gzip:  96.08 kB
+node_modules/.nitro/vite/services/ssr/assets/write-queue-DYpH6UrF.js                            656.28 kB │ gzip: 184.94 kB
+
+[33m[33m[INEFFECTIVE_DYNAMIC_IMPORT] [0msrc/lib/data.ts is dynamically imported by src/lib/read-all.ts but also statically imported by src/components/app/AllPeriodsNote.tsx, src/components/app/CashPaidFixPreview.tsx, src/components/app/ConfirmDialog.tsx, src/components/app/DeleteDataDialog.tsx, src/components/app/ImportInvoiceList.tsx, ..., dynamic import will not move module into another chunk.
+[39m
+[33m[33m[INEFFECTIVE_DYNAMIC_IMPORT] [0msrc/lib/write-queue.ts is dynamically imported by src/lib/invoice-cache.ts, src/lib/local-db-session.ts, src/lib/restore-local.ts but also statically imported by src/components/app/ActiveSessionGuard.tsx, src/components/app/PendingWritesDialog.tsx, src/components/app/TeamSection.tsx, src/components/app/VoucherEditDialog.tsx, src/lib/backup.ts, ..., dynamic import will not move module into another chunk.
+[39m
+[33m[33m[PLUGIN_TIMINGS] [0mYour build spent significant time in plugins. Here is a breakdown:
+  - tanstack-start-core:import-protection (38%)
+  - vite-tsconfig-paths (35%)
+  - tanstack-start-core:import-protection-transform-cache (17%)
+  - tanstack-router:code-splitter:compile-reference-file (5%)
+  - tanstack-router:code-splitter:compile-virtual-file (3%)
+See https://rolldown.rs/reference/InputOptions.checks#plugintimings for more details.
+[39m
+[32m✓ built in 7.50s[39m
+[start] [nitro] Building [[35mNitro[39m] [2m(preset: `cloudflare-module`, compatibility: `2026-12-31`)[22m
+[success] [nitro] Generated public [36m.output/public[39m
+[36mvite v8.1.5 [32mbuilding nitro environment for production...[36m[39m
+[warn] `inlineDynamicImports` option is ignored because the `codeSplitting` option is specified.
+[warn] `manualChunks` option is ignored because the `codeSplitting` option is specified.
+[2Ktransforming...✓ 2756 modules transformed.
+rendering chunks...
+computing gzip size...
+.output/server/_ssr/logo-CrLdMdfz.mjs                                  0.17 kB │ gzip:   0.15 kB
+.output/server/_ssr/empty-plugin-adapters-D9UWiqvJ.mjs                 0.23 kB │ gzip:   0.16 kB
+.output/server/_ssr/utils-C_uf36nf.mjs                                 0.29 kB │ gzip:   0.21 kB
+.output/server/_ssr/rolldown-runtime-D7D4PA-g.mjs                      0.41 kB │ gzip:   0.29 kB
+.output/server/_ssr/list-window-D7t_qcsJ.mjs                           0.44 kB │ gzip:   0.26 kB
+.output/server/_chunks/ssr-renderer.mjs                                0.60 kB │ gzip:   0.36 kB
+.output/server/_ssr/route-qbga_WZW.mjs                                 0.80 kB │ gzip:   0.51 kB
+.output/server/_libs/radix-ui__react-direction.mjs                     0.82 kB │ gzip:   0.43 kB
+.output/server/_ssr/createMiddleware-B_4t7rW1.mjs                      0.83 kB │ gzip:   0.33 kB
+.output/server/_ssr/diagnostics-b3SplnWN.mjs                           0.86 kB │ gzip:   0.55 kB
+.output/server/_ssr/share-file-B_IyEkvv.mjs                            0.88 kB │ gzip:   0.47 kB
+.output/server/_ssr/label-DBD1bRRP.mjs                                 0.97 kB │ gzip:   0.49 kB
+.output/server/_ssr/textarea-kko37XEX.mjs                              0.99 kB │ gzip:   0.54 kB
+.output/server/_ssr/SearchBox-DyTLQvLj.mjs                             1.00 kB │ gzip:   0.54 kB
+.output/server/_libs/radix-ui__react-label.mjs                         1.00 kB │ gzip:   0.51 kB
+.output/server/_ssr/member-name-Czmy5Th9.mjs                           1.01 kB │ gzip:   0.64 kB
+.output/server/__23tanstack-start-server-fn-resolver-DyuJpI0A.mjs      1.05 kB │ gzip:   0.53 kB
+.output/server/_ssr/numbers-trace-DgwsIPjW.mjs                         1.07 kB │ gzip:   0.45 kB
+.output/server/_ssr/order._token-D6y5ITSM.mjs                          1.07 kB │ gzip:   0.65 kB
+.output/server/_ssr/input-B8Q2ztVi.mjs                                 1.08 kB │ gzip:   0.57 kB
+.output/server/_ssr/import-legacy-Bu8Yt--4.mjs                         1.08 kB │ gzip:   0.67 kB
+.output/server/_ssr/arabic-name-JQplF8dI.mjs                           1.13 kB │ gzip:   0.67 kB
+.output/server/_ssr/invoice._id-DDqgrHch.mjs                           1.15 kB │ gzip:   0.56 kB
+.output/server/_ssr/units-B2ENqXFZ.mjs                                 1.16 kB │ gzip:   0.71 kB
+.output/server/_libs/hookable.mjs                                      1.17 kB │ gzip:   0.52 kB
+.output/server/_ssr/user-error-BZ8wlpLB.mjs                            1.26 kB │ gzip:   0.82 kB
+.output/server/_ssr/prefetch-F6vdc0VO.mjs                              1.26 kB │ gzip:   0.80 kB
+.output/server/_ssr/mirror-log-DWz0LZb2.mjs                            1.27 kB │ gzip:   0.60 kB
+.output/server/_ssr/stock-number-DAuSqTk4.mjs                          1.27 kB │ gzip:   0.71 kB
+.output/server/_ssr/products-B00VmTnI.mjs                              1.34 kB │ gzip:   0.70 kB
+.output/server/_ssr/backup-DU7izzvf.mjs                                1.42 kB │ gzip:   0.79 kB
+.output/server/_ssr/cheques-Ciz65Ard.mjs                               1.43 kB │ gzip:   0.75 kB
+.output/server/_ssr/switch-Cn1w-cIH.mjs                                1.43 kB │ gzip:   0.66 kB
+.output/server/_ssr/expenses-BLXVA8ZK.mjs                              1.45 kB │ gzip:   0.73 kB
+.output/server/_ssr/pay-methods-C6MM1TK9.mjs                           1.46 kB │ gzip:   0.76 kB
+.output/server/_ssr/accounts-DaTSA_Zx.mjs                              1.50 kB │ gzip:   0.79 kB
+.output/server/_ssr/parties-derived-Dcb10mEh.mjs                       1.58 kB │ gzip:   0.90 kB
+.output/server/_ssr/android-app-RhqsKvWD.mjs                           1.61 kB │ gzip:   0.94 kB
+.output/server/_ssr/import-norm-BH43le9T.mjs                           1.68 kB │ gzip:   0.99 kB
+.output/server/_ssr/product-movement-K0qOBS4U.mjs                      1.71 kB │ gzip:   0.94 kB
+.output/server/_ssr/parties-BaZzYMvx.mjs                               1.75 kB │ gzip:   0.83 kB
+.output/server/_runtime.mjs                                            1.76 kB │ gzip:   0.83 kB
+.output/server/_ssr/statement._kind._id-DEbsUFIA.mjs                   1.79 kB │ gzip:   1.06 kB
+.output/server/_ssr/home-sales-cache-h0fmHuPP.mjs                      1.86 kB │ gzip:   0.85 kB
+.output/server/_ssr/write-seq-tMdtNTKC.mjs                             1.86 kB │ gzip:   0.98 kB
+.output/server/_ssr/invoice-paid-line-BwjtNg9A.mjs                     1.89 kB │ gzip:   1.02 kB
+.output/server/_ssr/about-CmdhMs-j.mjs                                 1.89 kB │ gzip:   1.01 kB
+.output/server/_ssr/auth-fRcmLu6g.mjs                                  1.93 kB │ gzip:   0.95 kB
+.output/server/_ssr/start-SXQ6EPlN.mjs                                 1.95 kB │ gzip:   0.87 kB
+.output/server/_ssr/device-counts-NChDvwA8.mjs                         1.96 kB │ gzip:   0.89 kB
+.output/server/_ssr/memory-trim-fM58Q0VI.mjs                           1.98 kB │ gzip:   1.01 kB
+.output/server/_ssr/errors-CA-1Ruwy.mjs                                1.99 kB │ gzip:   0.93 kB
+.output/server/_ssr/invoice-order-COcftqvK.mjs                         2.05 kB │ gzip:   0.94 kB
+.output/server/_ssr/stock-alert-CP8bzWhP.mjs                           2.05 kB │ gzip:   0.97 kB
+.output/server/_ssr/role-gate-CfUzL3bO.mjs                             2.07 kB │ gzip:   1.05 kB
+.output/server/_ssr/products-restore-C3ti6oZ9.mjs                      2.15 kB │ gzip:   1.06 kB
+.output/server/_ssr/list-presence-B0dQiFsF.mjs                         2.17 kB │ gzip:   1.25 kB
+.output/server/_ssr/invoices-DKelSgpU.mjs                              2.20 kB │ gzip:   1.07 kB
+.output/server/_ssr/payments-DgFiOuoZ.mjs                              2.21 kB │ gzip:   1.12 kB
+.output/server/_ssr/stocktake-trace-Bm9h5QZV.mjs                       2.29 kB │ gzip:   1.04 kB
+.output/server/_ssr/local-db-flags-6uVjRpnS.mjs                        2.34 kB │ gzip:   0.97 kB
+.output/server/_ssr/product-search-C_jisGYN.mjs                        2.34 kB │ gzip:   1.23 kB
+.output/server/_ssr/install-stats-CQtL2K43.mjs                         2.36 kB │ gzip:   1.20 kB
+.output/server/_ssr/createCsrfMiddleware-jzif2P7h.mjs                  2.45 kB │ gzip:   0.86 kB
+.output/server/_ssr/ask-confirm-CF5ib6T6.mjs                           2.50 kB │ gzip:   1.12 kB
+.output/server/_ssr/pin-C2tnS0cq.mjs                                   2.50 kB │ gzip:   1.23 kB
+.output/server/_ssr/internal-accounts-sh-hzaA_.mjs                     2.52 kB │ gzip:   1.26 kB
+.output/server/_ssr/profit-rank-CjoSbjmS.mjs                           2.52 kB │ gzip:   1.27 kB
+.output/server/_ssr/orders-seen-Bd5l7cJQ.mjs                           2.52 kB │ gzip:   1.20 kB
+.output/server/_ssr/LockedFeature-4mwh-QMS.mjs                         2.70 kB │ gzip:   1.15 kB
+.output/server/_ssr/button-CwYtggyA.mjs                                2.75 kB │ gzip:   1.07 kB
+.output/server/_ssr/auth-middleware-CMevzYJH.mjs                       2.77 kB │ gzip:   1.13 kB
+.output/server/_ssr/uncosted-B2Tyj8tD.mjs                              2.79 kB │ gzip:   1.45 kB
+.output/server/_ssr/activation-requests-CHLj_KAD.mjs                   2.84 kB │ gzip:   1.28 kB
+.output/server/_ssr/AllPeriodsNote-CqSMAHp-.mjs                        3.00 kB │ gzip:   1.43 kB
+.output/server/_ssr/settings-DTFHXin2.mjs                              3.11 kB │ gzip:   1.50 kB
+.output/server/_ssr/statement._kind._id-BS-6hP3S.mjs                   3.13 kB │ gzip:   1.58 kB
+.output/server/_libs/class-variance-authority+clsx.mjs                 3.17 kB │ gzip:   1.24 kB
+.output/server/_ssr/PageHeader-_1GEBEBy.mjs                            3.26 kB │ gzip:   1.36 kB
+.output/server/_ssr/db-reason-BtHIpwj-.mjs                             3.35 kB │ gzip:   1.58 kB
+.output/server/_ssr/launch-log-Cl1GgknX.mjs                            3.45 kB │ gzip:   1.58 kB
+.output/server/_ssr/DateField-BPMt9LO4.mjs                             3.51 kB │ gzip:   1.68 kB
+.output/server/_ssr/invoice-total-check-Djlk_fD3.mjs                   3.55 kB │ gzip:   1.67 kB
+.output/server/_ssr/visits-S1Y4McKj.mjs                                3.57 kB │ gzip:   1.53 kB
+.output/server/_ssr/new-invoice-DqOT5p5y.mjs                           3.63 kB │ gzip:   1.56 kB
+.output/server/_ssr/ExportXlsx-DwONqV9Q.mjs                            3.69 kB │ gzip:   1.34 kB
+.output/server/_ssr/statement-docs-BJN_IyYe.mjs                        3.74 kB │ gzip:   1.48 kB
+.output/server/_ssr/use-sign-out-DJD2Pc53.mjs                          3.77 kB │ gzip:   1.82 kB
+.output/server/_ssr/NumberField-CZtk7qvf.mjs                           3.82 kB │ gzip:   1.92 kB
+.output/server/_ssr/backup.functions-Bup-H9Iq.mjs                      3.85 kB │ gzip:   1.70 kB
+.output/server/_ssr/active-session-B7aDW9MZ.mjs                        3.95 kB │ gzip:   1.68 kB
+.output/server/_libs/babel__runtime.mjs                                4.01 kB │ gzip:   1.37 kB
+.output/server/_libs/radix-ui__react-progress.mjs                      4.07 kB │ gzip:   1.35 kB
+.output/server/_ssr/branch-view-CPOrgvHC.mjs                           4.24 kB │ gzip:   1.84 kB
+.output/server/_ssr/local-queue-compact-CoJ5T3iE.mjs                   4.28 kB │ gzip:   1.91 kB
+.output/server/_ssr/anon-entry-BCAcDuG5.mjs                            4.29 kB │ gzip:   1.96 kB
+.output/server/_ssr/reminders-DyPP6GUA.mjs                             4.31 kB │ gzip:   1.84 kB
+.output/server/_ssr/BottomNav-DCqunu9Y.mjs                             4.35 kB │ gzip:   2.01 kB
+.output/server/_ssr/dialog-DpDNCqVH.mjs                                4.36 kB │ gzip:   1.58 kB
+.output/server/_ssr/balance-keys-BwWVOFMu.mjs                          4.36 kB │ gzip:   1.81 kB
+.output/server/_ssr/i18n-hFde_14o.mjs                                  4.39 kB │ gzip:   1.93 kB
+.output/server/_ssr/cost-backfill-BB_0lT0d.mjs                         4.46 kB │ gzip:   1.88 kB
+.output/server/_ssr/NotAllowed-CD0ZRC0e.mjs                            4.49 kB │ gzip:   1.82 kB
+.output/server/_ssr/promotions-BOLoNmpz.mjs                            4.54 kB │ gzip:   1.70 kB
+.output/server/_ssr/backup-numbers-DPONvvjk.mjs                        4.62 kB │ gzip:   2.11 kB
+.output/server/_ssr/ssr.mjs                                            4.67 kB │ gzip:   2.06 kB
+.output/server/_ssr/PendingScreen-B2DCdBj-.mjs                         4.69 kB │ gzip:   2.07 kB
+.output/server/_ssr/BarcodeScanner-CD1rBtZQ.mjs                        5.14 kB │ gzip:   1.96 kB
+.output/server/_ssr/BranchScope-u9-i4ZDB.mjs                           5.17 kB │ gzip:   1.88 kB
+.output/server/_ssr/doc-numbers-_ZJ8azLE.mjs                           5.19 kB │ gzip:   2.34 kB
+.output/server/_ssr/xlsx-PKsOb8hI.mjs                                  5.23 kB │ gzip:   2.21 kB
+.output/server/_libs/unenv.mjs                                         5.28 kB │ gzip:   1.55 kB
+.output/server/_ssr/RouteError-Bzniu_Dh.mjs                            5.36 kB │ gzip:   2.23 kB
+.output/server/_ssr/inventory-source-yD1nuxGc.mjs                      5.36 kB │ gzip:   2.23 kB
+.output/server/_ssr/OrderLinkCard-BpAAnH0j.mjs                         5.52 kB │ gzip:   2.09 kB
+.output/server/_ssr/select-Dg1urBTx.mjs                                5.62 kB │ gzip:   1.54 kB
+.output/server/_ssr/mirror-UR7JI6se.mjs                                5.65 kB │ gzip:   2.33 kB
+.output/server/_ssr/local-db-migrate-DCd3iR-X.mjs                      5.72 kB │ gzip:   2.27 kB
+.output/server/_ssr/NotLoadedState-CdKfLfkH.mjs                        6.03 kB │ gzip:   2.56 kB
+.output/server/_libs/radix-ui__react-tabs.mjs                          6.15 kB │ gzip:   1.78 kB
+.output/server/_ssr/reset-password-TnKRkO-t.mjs                        6.21 kB │ gzip:   2.39 kB
+.output/server/_ssr/branch-scope-aStGNwWs.mjs                          6.32 kB │ gzip:   2.35 kB
+.output/server/_ssr/nav-timing-D5JglRuq.mjs                            6.61 kB │ gzip:   2.91 kB
+.output/server/_ssr/device-open-Do0D9kL1.mjs                           6.64 kB │ gzip:   3.05 kB
+.output/server/_ssr/DownloadNowButton-D6f4ou6U.mjs                     6.68 kB │ gzip:   2.81 kB
+.output/server/_ssr/Money-pW5CeYVn.mjs                                 6.73 kB │ gzip:   2.72 kB
+.output/server/_ssr/ads-BHHmLkQx.mjs                                   6.97 kB │ gzip:   3.33 kB
+.output/server/_ssr/cairo-time-BlRcV1hF.mjs                            7.11 kB │ gzip:   2.97 kB
+.output/server/_ssr/boundary-log-BVkiyy-d.mjs                          7.48 kB │ gzip:   2.66 kB
+.output/server/_ssr/ConfirmDialog-BzauA2Iv.mjs                         7.54 kB │ gzip:   2.39 kB
+.output/server/_ssr/unit-switch-CB1aw-q3.mjs                           7.62 kB │ gzip:   3.21 kB
+.output/server/_libs/radix-ui__react-switch.mjs                        7.94 kB │ gzip:   2.29 kB
+.output/server/_ssr/invoice._id-QGRmOL7i.mjs                           8.00 kB │ gzip:   2.61 kB
+.output/server/_ssr/PeriodPicker-C4XWfw7E.mjs                          8.00 kB │ gzip:   2.61 kB
+.output/server/_ssr/stocktake-BeTO9nbd.mjs                             8.71 kB │ gzip:   3.41 kB
+.output/server/_ssr/activity-CYQhAoY5.mjs                              8.94 kB │ gzip:   3.17 kB
+.output/server/_ssr/route-CFn9WWXT.mjs                                 9.25 kB │ gzip:   3.63 kB
+.output/server/_ssr/inventory-DO_hvfLn.mjs                             9.39 kB │ gzip:   3.45 kB
+.output/server/_ssr/install-stats-CuhYDRFm.mjs                         9.53 kB │ gzip:   2.37 kB
+.output/server/_ssr/pricing-q6NDtQ8V.mjs                               9.59 kB │ gzip:   3.28 kB
+.output/server/_libs/h3-v2+rou3+srvx.mjs                               9.87 kB │ gzip:   3.06 kB
+.output/server/_ssr/activation-requests-DRRadVpG.mjs                   9.90 kB │ gzip:   3.21 kB
+.output/server/_ssr/accounts-CGO-Oi-n.mjs                             11.06 kB │ gzip:   3.38 kB
+.output/server/_ssr/quotations-DTZU1pVS.mjs                           11.19 kB │ gzip:   3.52 kB
+.output/server/_ssr/notifications-Cygf6u13.mjs                        11.63 kB │ gzip:   4.31 kB
+.output/server/_ssr/format-DxlHEHS3.mjs                               11.65 kB │ gzip:   4.76 kB
+.output/server/_ssr/promotions-CtUkDUpL.mjs                           11.83 kB │ gzip:   3.59 kB
+.output/server/_ssr/receivables-DvSELyN9.mjs                          11.98 kB │ gzip:   3.59 kB
+.output/server/_ssr/privacy-C5vv_Vki.mjs                              12.27 kB │ gzip:   4.06 kB
+.output/server/_ssr/last-purchase-cost-DF60Y_V0.mjs                   12.32 kB │ gzip:   4.59 kB
+.output/server/_ssr/createServerFn-BhqelEmK.mjs                       12.38 kB │ gzip:   3.69 kB
+.output/server/_ssr/profit-rank-CVI5WSt-.mjs                          12.45 kB │ gzip:   4.29 kB
+.output/server/_libs/tanstack__history.mjs                            12.50 kB │ gzip:   3.70 kB
+.output/server/_libs/supabase__functions-js.mjs                       12.55 kB │ gzip:   3.48 kB
+.output/server/_ssr/profit-rank-Bzsogo4C.mjs                          12.89 kB │ gzip:   3.40 kB
+.output/server/_ssr/auto-backup-ChQXHy_C.mjs                          13.08 kB │ gzip:   4.70 kB
+.output/server/_ssr/uncosted-UC5LhRQq.mjs                             13.34 kB │ gzip:   4.78 kB
+.output/server/_ssr/companies-BlJUbz7Y.mjs                            13.78 kB │ gzip:   3.64 kB
+.output/server/_ssr/order._token-BdVEkxMJ.mjs                         13.86 kB │ gzip:   3.78 kB
+.output/server/_ssr/stored-balance-DXVxC5Nc.mjs                       14.47 kB │ gzip:   4.94 kB
+.output/server/_ssr/client-B1B540Ti.mjs                               14.53 kB │ gzip:   5.40 kB
+.output/server/_ssr/local-products-pnEYnqSY.mjs                       15.21 kB │ gzip:   4.91 kB
+.output/server/_ssr/reminders-DwdmSWuh.mjs                            15.84 kB │ gzip:   5.36 kB
+.output/server/_ssr/auth-npxAwC59.mjs                                 16.82 kB │ gzip:   4.73 kB
+.output/server/_libs/seroval.mjs                                      17.09 kB │ gzip:   4.14 kB
+.output/server/_libs/h3+rou3+srvx.mjs                                 17.32 kB │ gzip:   4.99 kB
+.output/server/_libs/noble__ed25519.mjs                               17.90 kB │ gzip:   7.16 kB
+.output/server/_ssr/visits-BoWM1MB6.mjs                               18.02 kB │ gzip:   5.15 kB
+.output/server/_ssr/profits-DWcla470.mjs                              18.34 kB │ gzip:   4.91 kB
+.output/server/_ssr/price-lists-LTxtgZUM.mjs                          19.12 kB │ gzip:   5.40 kB
+.output/server/_ssr/item-search-C0gdTc02.mjs                          19.83 kB │ gzip:   6.22 kB
+.output/server/_libs/radix-ui__react-collection.mjs                   20.15 kB │ gzip:   4.51 kB
+.output/server/_ssr/expenses-Bx4Q7EzU.mjs                             21.36 kB │ gzip:   6.33 kB
+.output/server/_libs/tanstack__react-query.mjs                        23.26 kB │ gzip:   6.35 kB
+.output/server/_ssr/Calculator-E4ZGXEUg.mjs                           23.54 kB │ gzip:   6.83 kB
+.output/server/_libs/@floating-ui/dom+[...].mjs                       25.38 kB │ gzip:   6.57 kB
+.output/server/_libs/@floating-ui/core+[...].mjs                      25.55 kB │ gzip:   6.32 kB
+.output/server/_libs/html-to-image.mjs                                25.56 kB │ gzip:   7.27 kB
+.output/server/_ssr/zh-B-teCtnB.mjs                                   25.63 kB │ gzip:   8.31 kB
+.output/server/_libs/fflate.mjs                                       26.22 kB │ gzip:   9.20 kB
+.output/server/_ssr/cheques-DB8boQHo.mjs                              26.36 kB │ gzip:   6.81 kB
+.output/server/_ssr/paid-parts-90vGcziA.mjs                           26.41 kB │ gzip:   9.25 kB
+.output/server/_ssr/about-BrhtVsBb.mjs                                26.54 kB │ gzip:   8.39 kB
+.output/server/_ssr/id-CJgrlP-6.mjs                                   26.59 kB │ gzip:   8.05 kB
+.output/server/_ssr/tr-Ck8irs3c.mjs                                   26.82 kB │ gzip:   8.21 kB
+.output/server/_ssr/it-B7WzVtZb.mjs                                   26.94 kB │ gzip:   8.23 kB
+.output/server/_ssr/permission-report-D1q2wS5-.mjs                    27.15 kB │ gzip:   7.63 kB
+.output/server/_ssr/pt-DtiRUY-H.mjs                                   27.17 kB │ gzip:   8.24 kB
+.output/server/_ssr/es-DEEfAsc0.mjs                                   27.46 kB │ gzip:   8.36 kB
+.output/server/_ssr/fr-GO57DGFI.mjs                                   27.73 kB │ gzip:   8.41 kB
+.output/server/_ssr/de-DrpoTh4z.mjs                                   27.74 kB │ gzip:   8.42 kB
+.output/server/_ssr/collections-K6Mn9Akm.mjs                          29.21 kB │ gzip:   8.05 kB
+.output/server/_ssr/ur-Dx4QthwJ.mjs                                   31.84 kB │ gzip:   8.24 kB
+.output/server/_ssr/fa-CDbXK5SA.mjs                                   32.06 kB │ gzip:   8.20 kB
+.output/server/_ssr/warmup-B065tBSa.mjs                               32.16 kB │ gzip:  10.85 kB
+.output/server/_ssr/license-C7TU3k_8.mjs                              32.63 kB │ gzip:  10.94 kB
+.output/server/_libs/@floating-ui/react-dom+[...].mjs                 32.68 kB │ gzip:   8.25 kB
+.output/server/_ssr/warehouses-DNcBid5g.mjs                           33.25 kB │ gzip:   8.71 kB
+.output/server/_ssr/ru-DsUcCfPE.mjs                                   34.01 kB │ gzip:   9.15 kB
+.output/server/_ssr/local-db-B27MbPhk.mjs                             35.53 kB │ gzip:  10.31 kB
+.output/server/_ssr/print-doc-BSXkgmvq.mjs                            36.68 kB │ gzip:  11.78 kB
+.output/server/_ssr/new-order-CYRtfrjv.mjs                            37.03 kB │ gzip:   9.58 kB
+.output/server/_ssr/product-movement-AcCem2Xf.mjs                     37.63 kB │ gzip:  10.24 kB
+.output/server/_ssr/hi-C4DBVyHE.mjs                                   38.19 kB │ gzip:   8.71 kB
+.output/server/_ssr/local-db-session-BYFuCx3S.mjs                     39.87 kB │ gzip:  11.76 kB
+.output/server/_libs/supabase__supabase-js.mjs                        44.50 kB │ gzip:  12.99 kB
+.output/server/_tanstack-start-manifest_v-CuGMKiEi.mjs                45.24 kB │ gzip:   5.14 kB
+.output/server/_libs/@radix-ui/react-select+[...].mjs                 48.33 kB │ gzip:  10.19 kB
+.output/server/_ssr/payments-CiTP_qnM.mjs                             48.97 kB │ gzip:  13.01 kB
+.output/server/_ssr/custody-ClgxWn69.mjs                              49.54 kB │ gzip:  12.56 kB
+.output/server/_authenticated-WeVcNmN6.mjs                            50.34 kB │ gzip:  14.31 kB
+.output/server/_libs/supabase__phoenix.mjs                            50.54 kB │ gzip:  12.76 kB
+.output/server/_ssr/invoices-TqgOCjg5.mjs                             51.26 kB │ gzip:  14.05 kB
+.output/server/_ssr/permissions-CujAio7m.mjs                          51.85 kB │ gzip:  12.40 kB
+.output/server/_libs/sonner.mjs                                       53.58 kB │ gzip:  12.11 kB
+.output/server/_ssr/import-sheet-D5pbWlls.mjs                         57.64 kB │ gzip:  16.30 kB
+.output/server/_ssr/server-kR5-W2yZ.mjs                               59.35 kB │ gzip:  15.46 kB
+.output/server/_ssr/orders-Bj7U62bP.mjs                               60.22 kB │ gzip:  14.46 kB
+.output/server/_libs/@radix-ui/react-dropdown-menu+[...].mjs          60.38 kB │ gzip:  11.95 kB
+.output/server/_ssr/products-DX65nJOq.mjs                             61.24 kB │ gzip:  15.50 kB
+.output/server/_libs/lucide-react.mjs                                 64.24 kB │ gzip:  11.82 kB
+.output/server/_ssr/import-legacy-bIXbenzk.mjs                        71.86 kB │ gzip:  20.43 kB
+.output/server/_ssr/balance-audit-C0AuYorf.mjs                        73.88 kB │ gzip:  18.93 kB
+.output/server/_ssr/inventory-wcvYdlFM.mjs                            74.13 kB │ gzip:  21.40 kB
+.output/server/index.mjs                                              75.11 kB │ gzip:  16.95 kB
+.output/server/_ssr/offline-queue-e13f_fV0.mjs                        77.76 kB │ gzip:  23.94 kB
+.output/server/_ssr/statement._kind._id-CyAj33Ce.mjs                  80.46 kB │ gzip:  21.21 kB
+.output/server/_ssr/parties-mQTeQSQl.mjs                              82.24 kB │ gzip:  21.43 kB
+.output/server/_libs/supabase__realtime-js+unenv.mjs                  83.78 kB │ gzip:  21.60 kB
+.output/server/_ssr/reports-CmUHvcqB.mjs                              84.66 kB │ gzip:  20.95 kB
+.output/server/_ssr/router-CQsHCu4R.mjs                               87.53 kB │ gzip:  23.26 kB
+.output/server/_libs/dompurify.mjs                                    89.02 kB │ gzip:  23.71 kB
+.output/server/_libs/tailwind-merge.mjs                               93.31 kB │ gzip:  16.45 kB
+.output/server/_libs/zod.mjs                                          99.85 kB │ gzip:  17.25 kB
+.output/server/_ssr/invoice._id-BwoUBrlS.mjs                         101.85 kB │ gzip:  27.29 kB
+.output/server/_libs/@radix-ui/react-alert-dialog+[...].mjs          105.03 kB │ gzip:  23.74 kB
+.output/server/_libs/@tanstack/router-core+[...].mjs                 105.21 kB │ gzip:  24.88 kB
+.output/server/_libs/supabase__postgrest-js.mjs                      112.09 kB │ gzip:  23.71 kB
+.output/server/_ssr/accounting-DXl1TPaD.mjs                          114.29 kB │ gzip:  35.01 kB
+.output/server/_libs/@supabase/storage-js+[...].mjs                  128.84 kB │ gzip:  24.54 kB
+.output/server/_libs/fast-png+iobuffer+pako.mjs                      142.86 kB │ gzip:  32.95 kB
+.output/server/_libs/tanstack__query-core.mjs                        144.63 kB │ gzip:  34.75 kB
+.output/server/_ssr/share-BlSRLj9h.mjs                               159.93 kB │ gzip:  47.12 kB
+.output/server/_ssr/backup-B2X_-p_x.mjs                              162.69 kB │ gzip:  40.95 kB
+.output/server/_ssr/backup-BAN-F-TQ.mjs                              181.78 kB │ gzip:  53.80 kB
+.output/server/_ssr/settings-DC7mqmJw.mjs                            202.01 kB │ gzip:  45.10 kB
+.output/server/_ssr/en-BilV6VGN.mjs                                  221.56 kB │ gzip:  61.25 kB
+.output/server/_ssr/offline-cache-B_mRKUEY.mjs                       244.90 kB │ gzip:  73.28 kB
+.output/server/_ssr/route-BZx9agi-.mjs                               282.81 kB │ gzip:  75.09 kB
+.output/server/_libs/html2canvas.mjs                                 318.21 kB │ gzip:  63.07 kB
+.output/server/_libs/supabase__auth-js.mjs                           322.30 kB │ gzip:  65.47 kB
+.output/server/_libs/canvg+[...].mjs                                 330.94 kB │ gzip:  72.88 kB
+.output/server/_ssr/new-invoice-ONi0Oc4c.mjs                         376.77 kB │ gzip:  96.62 kB
+.output/server/_libs/jspdf.mjs                                       477.58 kB │ gzip: 124.32 kB
+.output/server/_ssr/write-queue-DYpH6UrF.mjs                         664.08 kB │ gzip: 187.02 kB
+.output/server/_libs/@tanstack/react-router+[...].mjs                709.54 kB │ gzip: 152.00 kB
+.output/server/_libs/sql.js.mjs                                    1,002.55 kB │ gzip: 451.04 kB
+.output/server/_libs/@zxing/browser+[...].mjs                      1,091.02 kB │ gzip: 222.63 kB
+
+[32m✓ built in 1.28s[39m
+[info] [nitro] Using auto generated worker name: `menasafwataa-invoice-paper-plane`
+[info] Generated [36m.output/server/wrangler.json[39m
+[info] Generated [36m.wrangler/deploy/config.json[39m
+[info] Generated [36m.output/public/_headers[39m
+[info] Generated [36m.output/nitro.json[39m
+[success] [nitro] You can preview this build using `npx vite preview`
+[success] [nitro] You can deploy this build using `npx nitro deploy --prebuilt`
+[33mThe plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the [1mresolve.tsconfigPaths[22m option. You can remove the plugin and set [1mresolve.tsconfigPaths: true[22m in your Vite config instead.[39m
+[prerender] Prerendering pages...
+[prerender] Concurrency: 4
+[prerender] Crawling: /
+[prerender] Prerendered 1 pages:
+[prerender] - /
+web base: every asset path in index.html is under /Almandoub-app/
+web: index-CZm-227V.js
+cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead
+== wrapping it ==
+android/ is already in the repository: skipping cap add, running cap sync
+✔ Copying web assets from www to android/app/src/main/assets/public in 31.56ms
+✔ Creating capacitor.config.json in android/app/src/main/assets in 551.93μs
+✔ copy android in 90.98ms
+✔ Updating Android plugins in 16.01ms
+✔ update android in 84.45ms
+[info] Sync finished in 0.241s
+== native print and share ==
+== ads ==
+ads: sdk in build.gradle, app id in the manifest: ca-app-pub-4799854513747385~8014838222
+== camera for barcode scanning ==
+camera permission declared
+== bluetooth for the receipt printer ==
+bluetooth permissions declared
+== app icon and splash ==
+== version code ==
+versionCode 481, versionName 1.9.481 (highest already built: 225)
+== one signing key for every build ==
+##########################################################################
+## Signed with the committed test key (14:B3:CC:...): the key every phone
+## that already has the app carries. USE_RELEASE_KEYSTORE=1 would sign with
+## the keystore release instead, which no phone can install over its copy.
+##########################################################################
+== signing key: from android-apk/debug.keystore.b64 (repository copy; set KEYSTORE_BASE64 to keep it out) ==
+user.home as Gradle sees it: /home/runner
+Alias name: androiddebugkey
+Owner: CN=Android Debug, O=Android, C=US
+	 SHA256: 14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96
+keystore certificate matches the pin: 14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96
+the debug build is set to sign with /home/runner/work/invoice-paper-plane/invoice-paper-plane/android-apk/debug.keystore
+== building the APK ==
+Variant: release
+Config: null
+Store: null
+Alias: null
+----------
+Variant: debugAndroidTest
+Config: debug
+Store: /home/runner/work/invoice-paper-plane/invoice-paper-plane/android-apk/debug.keystore
+Alias: androiddebugkey
+MD5: B3:03:F6:9C:AA:D7:1A:B1:1C:0A:A7:91:3D:7D:A1:38
+release signingConfig: same key, release build type
+To honour the JVM settings for this build a single-use Daemon process will be forked. For more on this, please refer to https://docs.gradle.org/8.11.1/userguide/gradle_daemon.html#sec:disabling_the_daemon in the Gradle documentation.
+Daemon will be stopped at the end of the build 
+
+> Configure project :app
+WARNING: Using flatDir should be avoided because it doesn't support any meta-data formats.
+
+> Configure project :capacitor-cordova-android-plugins
+WARNING: Using flatDir should be avoided because it doesn't support any meta-data formats.
+
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:mergeReleaseJniLibFolders
+> Task :capacitor-android:preBuild UP-TO-DATE
+> Task :capacitor-android:preReleaseBuild UP-TO-DATE
+> Task :capacitor-android:mergeReleaseJniLibFolders
+> Task :capacitor-android:mergeReleaseNativeLibs NO-SOURCE
+> Task :capacitor-android:copyReleaseJniLibsProjectOnly
+> Task :capacitor-cordova-android-plugins:preBuild UP-TO-DATE
+> Task :capacitor-cordova-android-plugins:preReleaseBuild UP-TO-DATE
+> Task :capacitor-cordova-android-plugins:mergeReleaseJniLibFolders
+> Task :capacitor-cordova-android-plugins:mergeReleaseNativeLibs NO-SOURCE
+> Task :capacitor-cordova-android-plugins:copyReleaseJniLibsProjectOnly
+> Task :app:mergeReleaseNativeLibs NO-SOURCE
+> Task :app:stripReleaseDebugSymbols NO-SOURCE
+> Task :app:extractReleaseNativeSymbolTables NO-SOURCE
+> Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :capacitor-android:generateReleaseResValues
+> Task :capacitor-android:generateReleaseResources
+> Task :capacitor-android:packageReleaseResources
+> Task :capacitor-android:parseReleaseLocalResources
+> Task :capacitor-android:generateReleaseRFile
+> Task :capacitor-android:javaPreCompileRelease
+
+> Task :capacitor-android:compileReleaseJavaWithJavac
+Note: Some input files use unchecked or unsafe operations.
+Note: Recompile with -Xlint:unchecked for details.
+
+> Task :capacitor-android:bundleLibRuntimeToJarRelease
+> Task :capacitor-cordova-android-plugins:generateReleaseResValues
+> Task :capacitor-cordova-android-plugins:generateReleaseResources
+> Task :capacitor-cordova-android-plugins:packageReleaseResources
+> Task :capacitor-cordova-android-plugins:parseReleaseLocalResources
+> Task :capacitor-cordova-android-plugins:generateReleaseRFile
+> Task :capacitor-cordova-android-plugins:javaPreCompileRelease
+> Task :capacitor-cordova-android-plugins:compileReleaseJavaWithJavac NO-SOURCE
+> Task :capacitor-cordova-android-plugins:bundleLibRuntimeToJarRelease
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:javaPreCompileRelease
+> Task :capacitor-android:writeReleaseAarMetadata
+> Task :capacitor-cordova-android-plugins:writeReleaseAarMetadata
+> Task :app:checkReleaseAarMetadata
+> Task :app:generateReleaseResValues
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:generateReleaseResources
+> Task :app:mergeReleaseResources
+> Task :app:packageReleaseResources
+> Task :app:parseReleaseLocalResources
+> Task :app:createReleaseCompatibleScreenManifests
+> Task :app:extractDeepLinksRelease
+> Task :capacitor-android:extractDeepLinksRelease
+> Task :capacitor-android:processReleaseManifest
+> Task :capacitor-cordova-android-plugins:extractDeepLinksRelease
+> Task :capacitor-cordova-android-plugins:processReleaseManifest
+> Task :app:processReleaseMainManifest
+> Task :app:processReleaseManifest
+> Task :app:processReleaseManifestForPackage
+> Task :capacitor-android:compileReleaseLibraryResources
+> Task :capacitor-cordova-android-plugins:compileReleaseLibraryResources
+> Task :app:processReleaseResources
+> Task :capacitor-android:bundleLibCompileToJarRelease
+> Task :capacitor-cordova-android-plugins:bundleLibCompileToJarRelease
+
+> Task :app:compileReleaseJavaWithJavac
+Note: Some input files use or override a deprecated API.
+Note: Recompile with -Xlint:deprecation for details.
+
+> Task :app:dexBuilderRelease
+> Task :app:desugarReleaseFileDependencies
+> Task :app:mergeReleaseStartupProfile
+> Task :app:mergeExtDexRelease
+> Task :app:mergeDexRelease
+> Task :capacitor-android:prepareReleaseArtProfile
+> Task :capacitor-cordova-android-plugins:prepareReleaseArtProfile
+> Task :app:mergeReleaseArtProfile
+> Task :app:mergeReleaseGlobalSynthetics
+> Task :app:compileReleaseArtProfile
+> Task :app:mergeReleaseShaders
+> Task :app:compileReleaseShaders NO-SOURCE
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :capacitor-android:mergeReleaseShaders
+> Task :capacitor-android:compileReleaseShaders NO-SOURCE
+> Task :capacitor-android:generateReleaseAssets UP-TO-DATE
+> Task :capacitor-android:mergeReleaseAssets
+> Task :capacitor-cordova-android-plugins:mergeReleaseShaders
+> Task :capacitor-cordova-android-plugins:compileReleaseShaders NO-SOURCE
+> Task :capacitor-cordova-android-plugins:generateReleaseAssets UP-TO-DATE
+> Task :capacitor-cordova-android-plugins:mergeReleaseAssets
+> Task :app:mergeReleaseAssets
+> Task :app:compressReleaseAssets
+> Task :app:extractReleaseVersionControlInfo
+> Task :app:processReleaseJavaRes NO-SOURCE
+> Task :capacitor-android:processReleaseJavaRes NO-SOURCE
+> Task :capacitor-cordova-android-plugins:processReleaseJavaRes NO-SOURCE
+> Task :app:mergeReleaseJavaResource
+> Task :app:optimizeReleaseResources
+> Task :app:collectReleaseDependencies
+> Task :app:sdkReleaseDependencyData
+> Task :app:validateSigningRelease
+> Task :app:writeReleaseAppMetadata
+> Task :app:writeReleaseSigningConfigVersions
+> Task :app:packageRelease
+> Task :app:createReleaseApkListingFileRedirect
+> Task :app:assembleRelease
+> Task :capacitor-android:stripReleaseDebugSymbols NO-SOURCE
+> Task :capacitor-android:copyReleaseJniLibsProjectAndLocalJars
+> Task :capacitor-android:extractDeepLinksForAarRelease
+> Task :capacitor-android:extractReleaseAnnotations
+> Task :capacitor-android:mergeReleaseGeneratedProguardFiles
+> Task :capacitor-android:mergeReleaseConsumerProguardFiles
+> Task :capacitor-android:prepareLintJarForPublish
+> Task :capacitor-android:mergeReleaseJavaResource
+> Task :capacitor-android:syncReleaseLibJars
+> Task :capacitor-android:bundleReleaseAar
+> Task :capacitor-android:mapReleaseSourceSetPaths
+> Task :capacitor-android:mergeReleaseResources
+> Task :capacitor-android:verifyReleaseResources
+> Task :capacitor-android:assembleRelease
+> Task :capacitor-cordova-android-plugins:stripReleaseDebugSymbols NO-SOURCE
+> Task :capacitor-cordova-android-plugins:copyReleaseJniLibsProjectAndLocalJars
+> Task :capacitor-cordova-android-plugins:extractDeepLinksForAarRelease
+> Task :capacitor-cordova-android-plugins:extractReleaseAnnotations
+> Task :capacitor-cordova-android-plugins:mergeReleaseGeneratedProguardFiles
+> Task :capacitor-cordova-android-plugins:mergeReleaseConsumerProguardFiles
+> Task :capacitor-cordova-android-plugins:prepareLintJarForPublish
+> Task :capacitor-cordova-android-plugins:mergeReleaseJavaResource
+> Task :capacitor-cordova-android-plugins:syncReleaseLibJars
+> Task :capacitor-cordova-android-plugins:bundleReleaseAar
+> Task :capacitor-cordova-android-plugins:mapReleaseSourceSetPaths
+> Task :capacitor-cordova-android-plugins:mergeReleaseResources
+> Task :capacitor-cordova-android-plugins:verifyReleaseResources
+> Task :capacitor-cordova-android-plugins:assembleRelease
+[Incubating] Problems report is available at: file:///home/runner/work/invoice-paper-plane/invoice-paper-plane/android/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 1m 52s
+97 actionable tasks: 97 executed
+total 11200
+-rw-r--r-- 1 runner runner 11458809 Dec 31 09:09 app-release.apk
+drwxr-xr-x 4 runner runner     4096 Dec 31 09:09 baselineProfiles
+-rw-r--r-- 1 runner runner      711 Dec 31 09:09 output-metadata.json
+== apksigner verify ==
+Verifies
+Verified using v1 scheme (JAR signing): true
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): false
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v3.2 scheme (APK Signature Scheme v3.2): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Verified for SourceStamp: false
+Number of signers: 1
+V2 Signer: certificate DN: CN=Android Debug, O=Android, C=US
+V2 Signer: certificate SHA-256 digest: 14b3ccc459ffb26878288a9d9ad9aaa04ffdd0b7a145d385e67088b63e120396
+V2 Signer: certificate SHA-1 digest: b22059a45eed2e9331cad0ae5aee4b0ff59bb520
+V2 Signer: certificate MD5 digest: b303f69caad71ab11c0aa7913d7da138
+V2 Signer: key algorithm: RSA
+V2 Signer: key size (bits): 2048
+V2 Signer: public key SHA-256 digest: 03a5c82c2e2094f360cb4fa5df8d9820a79b74a110ce00616615798c2baf2510
+V2 Signer: public key SHA-1 digest: e9db263a9301a5ac2279a20f76c9db9729aa58fb
+V2 Signer: public key MD5 digest: ef6ecabf2288ff9a713e131ac19b4a57
+WARNING: META-INF/com/android/build/gradle/app-metadata.properties not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/version-control-info.textproto not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.activity_activity.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.annotation_annotation-experimental.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.appcompat_appcompat-resources.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.appcompat_appcompat.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.arch.core_core-runtime.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.browser_browser.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.coordinatorlayout_coordinatorlayout.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.core_core-ktx.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.core_core-splashscreen.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.core_core.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.cursoradapter_cursoradapter.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.customview_customview.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.datastore_datastore.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.drawerlayout_drawerlayout.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.emoji2_emoji2-views-helper.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.emoji2_emoji2.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.fragment_fragment.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.interpolator_interpolator.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.lifecycle_lifecycle-livedata-core.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.lifecycle_lifecycle-livedata.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.lifecycle_lifecycle-process.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.lifecycle_lifecycle-runtime.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.lifecycle_lifecycle-service.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.lifecycle_lifecycle-viewmodel-savedstate.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.lifecycle_lifecycle-viewmodel.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.loader_loader.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.privacysandbox.ads_ads-adservices-java.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.privacysandbox.ads_ads-adservices.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.profileinstaller_profileinstaller.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.room_room-runtime.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.savedstate_savedstate.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.sqlite_sqlite-framework.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.sqlite_sqlite.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.startup_startup-runtime.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.tracing_tracing.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.vectordrawable_vectordrawable-animated.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.vectordrawable_vectordrawable.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.versionedparcelable_versionedparcelable.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.viewpager_viewpager.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.webkit_webkit.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/androidx.work_work-runtime.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/kotlinx_coroutines_android.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/kotlinx_coroutines_core.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/kotlinx_coroutines_play_services.version not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/services/kotlinx.coroutines.CoroutineExceptionHandler not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/services/kotlinx.coroutines.internal.MainDispatcherFactory not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+WARNING: META-INF/versions/9/OSGI-INF/MANIFEST.MF not protected by signature. Unauthorized modifications to this JAR entry will not be detected. Delete or move the entry outside of META-INF/.
+named artifact: app/build/outputs/apk/release/mandoub-1.9.481-vc481.apk
+fixed-name artifact: app/build/outputs/apk/release/app-release.apk
+== the bundle inside the APK ==
+www: index-C6cigCH-.js
+cap copy: index-C6cigCH-.js
+inside the APK: index-C6cigCH-.js
+the APK carries the bundle this build produced: index-C6cigCH-.js
+version numbers inside the browser chunks: 1.9.481 · VERSION_NAME: 1.9.481
+the browser bundle shows 1.9.481
+version in the APK: 1.9.481 (481) · in the repo: 1.9.481 (481)
+== APK signing certificate ==
+V2 Signer: certificate DN: CN=Android Debug, O=Android, C=US
+V2 Signer: certificate SHA-256 digest: 14b3ccc459ffb26878288a9d9ad9aaa04ffdd0b7a145d385e67088b63e120396
+Owner: CN=Android Debug, O=Android, C=US
+	 SHA256: 14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96
+APK certificate matches the pin: 14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96
+::notice::built versionCode 481 (1.9.481); the next build will use 482
+== publishing ==
+publishing android/app/build/outputs/apk/debug/app-debug.apk (11457031 bytes), build 2026-12-31T09:05:34Z e9deaf2 -> menasafwataa/invoice-paper-plane build-latest
+signing certificate is the pin: 14:B3:CC:C4:59:FF:B2:68:78:28:8A:9D:9A:D9:AA:A0:4F:FD:D0:B7:A1:45:D3:85:E6:70:88:B6:3E:12:03:96
+deleted the old app-release.apk
+uploaded app-release.apk (11457031 bytes): https://github.com/menasafwataa/invoice-paper-plane/releases/download/build-latest/app-release.apk
+menasafwataa/invoice-paper-plane build-latest now carries build 2026-12-31T09:05:34Z e9deaf2
+download: https://github.com/menasafwataa/invoice-paper-plane/releases/latest/download/app-release.apk
+::notice::this build is kept on build-latest
+published the web build index-CZm-227V.js to menasafwataa/Almandoub-app gh-pages
+page: https://menasafwataa.github.io/Almandoub-app/
+::notice::the web build is on gh-pages: https://menasafwataa.github.io/Almandoub-app/
+::notice::the debug-signed build is not published to the download page (see android-apk/build.sh); the copy kept in this repository is the build.
+::error::the web page serves 'index-JyHShPdW.js' but this build produced 'index-CZm-227V.js' — the site is on an older build, so web users test old code. The www/ deploy to gh-pages of menasafwataa/Almandoub-app did not land.
