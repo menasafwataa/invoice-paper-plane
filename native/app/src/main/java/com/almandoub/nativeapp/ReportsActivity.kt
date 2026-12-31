@@ -84,6 +84,35 @@ class ReportsActivity : Activity() {
         col.addView(row("عدد المستندات", t.invoices.toString()))
         col.addView(small("المبيعات موجبة دايمًا والمرتجع سطر لوحده، والصافي = المبيعات − المرتجعات. المستند المكرر مش بيتحسب."))
 
+        // **تقرير الأصناف**: على مستوى البنود — والفرق عن صافي الفواتير بيتقال تحت الجدول.
+        val items = db.itemReport(from, to, 20)
+        if (items.isNotEmpty()) {
+            col.addView(title("أعلى الأصناف بيعًا (${items.size})"))
+            for (r in items) {
+                col.addView(line("${r.name} · كمية ${num(r.qty)} · بيع ${money(r.sales)} · تكلفة ${money(r.cost)} · ربح ${money(r.profit)}"))
+            }
+            val itemSales = items.sumOf { it.sales }
+            col.addView(
+                small(
+                    "تقرير الأصناف على مستوى البنود. الفرق بينه وبين صافي الفواتير في الملخص " +
+                        "(بيع البنود ${money(itemSales)} · صافي الفواتير ${money(t.net)}) هو خصومات وإضافات " +
+                        "على مستوى الفاتورة نفسها."
+                )
+            )
+        }
+
+        // **تقرير العملاء والموردين**: البيع والتحصيل في الفترة، **والرصيد الحيّ** من القاعدة.
+        val parties = db.partyReport(from, to, "customer", 20)
+        if (parties.isNotEmpty()) {
+            col.addView(title("أكبر الحسابات (${parties.size})"))
+            for (r in parties) {
+                col.addView(
+                    line("${r.name} · ${r.documents} مستند · بيع ${money(r.sales)} · تحصيل ${money(r.collected)} · رصيد ${money(r.liveBalance)}")
+                )
+            }
+            col.addView(small("الرصيد هنا هو رصيد الحساب النهاردة، مش رصيد آخر مستند في الفترة."))
+        }
+
         val days = db.dailyTotals(from, to, 31)
         col.addView(title("يوم بيوم (${days.size})"))
         if (days.isEmpty()) col.addView(small("مفيش حركة في الفترة دي"))
@@ -95,7 +124,10 @@ class ReportsActivity : Activity() {
 
     /** شهر بصيغة مينا: ١٢-٢٠٢٦. */
     private fun monthText(iso: String): String =
-        if (iso.length >= 7) iso.substring(5, 7) + "-" + iso.substring(0, 4) else iso
+        if (iso.length >= 7) "\u2066" + iso.substring(5, 7) + "-" + iso.substring(0, 4) + "\u2069" else iso
+
+    private fun num(v: Double): String =
+        if (v == Math.floor(v)) v.toLong().toString() else String.format(java.util.Locale.US, "%.2f", v)
 
     private fun money(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
 

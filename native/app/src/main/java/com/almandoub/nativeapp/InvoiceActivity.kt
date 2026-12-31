@@ -66,7 +66,7 @@ class InvoiceActivity : Activity() {
         }
 
         col.addView(title("فاتورة " + (if (detail.number.isBlank()) "بدون رقم · " + detail.id.take(8) else detail.number)))
-        if (detail.kept) {
+        if (detail.kept && StoreInfo.canDelete(this)) {
             col.addView(android.widget.Button(this).apply {
                 text = "احذف الفاتورة"
                 setOnClickListener {

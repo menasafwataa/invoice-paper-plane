@@ -1985,6 +1985,89 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     data class DayRow(val day: String, val sales: Double, val returns: Double, val net: Double, val invoices: Int)
 
     /** مجاميع يوم بيوم لآخر فترة — للقايمة تحت الملخص. */
+    /** سطر تقرير صنف: الكمية والبيع والتكلفة والربح في فترة. */
+    data class ItemReportRow(
+        val productId: String,
+        val name: String,
+        val qty: Double,
+        val sales: Double,
+        val cost: Double,
+        val profit: Double,
+    )
+
+    /**
+     * **تقرير الأصناف** لفترة (يوم القاهرة): البيع والمرتجع بإشاراتهم، والتكلفة من `unit_cost`
+     * المسجّل على بند المستند نفسه (مش تكلفة الصنف النهاردة).
+     */
+    fun itemReport(fromDay: String, toDay: String, limit: Int = 200): List<ItemReportRow> =
+        sql.query(
+            """SELECT COALESCE(t.product_id, ''), COALESCE(MAX(p.name), MAX(t.product_name), ''),
+                      COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.qty * COALESCE(t.unit_factor,1)
+                                        WHEN i.type = 'sale_return' THEN -t.qty * COALESCE(t.unit_factor,1) ELSE 0 END), 0),
+                      COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.total
+                                        WHEN i.type = 'sale_return' THEN -t.total ELSE 0 END), 0),
+                      COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.qty * COALESCE(t.unit_factor,1) * COALESCE(t.unit_cost,0)
+                                        WHEN i.type = 'sale_return' THEN -t.qty * COALESCE(t.unit_factor,1) * COALESCE(t.unit_cost,0) ELSE 0 END), 0)
+               FROM invoice_items t
+               JOIN invoices i ON i.id = t.invoice_id
+               LEFT JOIN products p ON p.id = t.product_id
+               WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+               GROUP BY COALESCE(t.product_id, '')
+               ORDER BY 4 DESC LIMIT ?""",
+            listOf(fromDay, toDay, limit),
+        ).map {
+            val sales = Money.round2((it[3] as? Number)?.toDouble() ?: 0.0)
+            val cost = Money.round2((it[4] as? Number)?.toDouble() ?: 0.0)
+            ItemReportRow(
+                productId = it[0] as? String ?: "",
+                name = it[1] as? String ?: "",
+                qty = Money.round2((it[2] as? Number)?.toDouble() ?: 0.0),
+                sales = sales,
+                cost = cost,
+                profit = Money.round2(sales - cost),
+            )
+        }
+
+    /** سطر تقرير عميل/مورد: مستندات وبيع وتحصيل في الفترة، **والرصيد الحيّ** من القاعدة. */
+    data class PartyReportRow(
+        val partyId: String,
+        val name: String,
+        val kind: String,
+        val documents: Int,
+        val sales: Double,
+        val collected: Double,
+        /** رصيد الطرف **النهاردة** — مش رصيد آخر مستند في الفترة. */
+        val liveBalance: Double,
+    )
+
+    fun partyReport(fromDay: String, toDay: String, kind: String, limit: Int = 500): List<PartyReportRow> =
+        sql.query(
+            """SELECT p.id, p.name, p.kind,
+                      COALESCE((SELECT COUNT(*) FROM invoices i
+                                WHERE i.party_key = p.id AND COALESCE(i.kept,1) = 1
+                                  AND i.cairo_day >= ? AND i.cairo_day <= ?), 0),
+                      COALESCE((SELECT SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN i.total
+                                                WHEN i.type = 'sale_return' THEN -i.total ELSE 0 END)
+                                FROM invoices i WHERE i.party_key = p.id AND COALESCE(i.kept,1) = 1
+                                  AND i.cairo_day >= ? AND i.cairo_day <= ?), 0),
+                      COALESCE((SELECT SUM(-y.voucher_delta) FROM payments y
+                                WHERE y.party_key = p.id AND y.cairo_day >= ? AND y.cairo_day <= ?), 0),
+                      COALESCE(p.balance, 0)
+               FROM parties p WHERE p.kind = ?
+               ORDER BY ABS(COALESCE(p.balance,0)) DESC LIMIT ?""",
+            listOf(fromDay, toDay, fromDay, toDay, fromDay, toDay, kind, limit),
+        ).map {
+            PartyReportRow(
+                partyId = it[0] as String,
+                name = it[1] as? String ?: "",
+                kind = it[2] as? String ?: kind,
+                documents = (it[3] as? Number)?.toInt() ?: 0,
+                sales = Money.round2((it[4] as? Number)?.toDouble() ?: 0.0),
+                collected = Money.round2((it[5] as? Number)?.toDouble() ?: 0.0),
+                liveBalance = Money.round2((it[6] as? Number)?.toDouble() ?: 0.0),
+            )
+        }
+
     fun dailyTotals(fromDay: String, toDay: String, limit: Int = 31): List<DayRow> =
         sql.query(
             """SELECT cairo_day,

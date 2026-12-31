@@ -21,6 +21,9 @@ object StoreInfo {
     fun firstOpenDone(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_FIRST_OPEN, false)
 
     /** الدور والنسخة المدفوعة برضه بره القاعدة، عشان ما يتمسحوش مع تغيير شكلها. */
+    /** **الحذف للمالك والمدير بس** — المشرف والمندوب ما يمسحوش مستندات. */
+    fun canDelete(ctx: android.content.Context): Boolean = role(ctx) in setOf("owner", "manager")
+
     fun role(ctx: Context): String = prefs(ctx).getString("role", "owner") ?: "owner"
 
     fun setRole(ctx: Context, role: String) {

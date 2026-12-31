@@ -78,7 +78,7 @@ class ItemEditActivity : Activity() {
         qty = field(root, "الكمية المخزّنة (الافتتاحي)")
 
         root.addView(Button(this).apply { text = "احفظ"; setOnClickListener { save() } })
-        if (itemId != null) {
+        if (itemId != null && StoreInfo.canDelete(this)) {
             root.addView(Button(this).apply {
                 text = "احذف الصنف"
                 setOnClickListener {

@@ -79,7 +79,7 @@ class PartyEditActivity : Activity() {
         root.addView(opening)
 
         root.addView(Button(this).apply { text = "احفظ"; setOnClickListener { save() } })
-        if (partyId != null) {
+        if (partyId != null && StoreInfo.canDelete(this)) {
             root.addView(Button(this).apply {
                 text = "احذف الطرف"
                 setOnClickListener { confirmDelete() }
