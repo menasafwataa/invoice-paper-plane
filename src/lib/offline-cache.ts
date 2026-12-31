@@ -669,9 +669,23 @@ export async function readEntriesWithPrefix<T = unknown>(userId: string, prefix:
     const range = after
       ? IDBKeyRange.bound(after, end, true, false)
       : IDBKeyRange.bound(full, end, false, false);
-    const batch = await readEntryBatch(db, range, "documents");
+    /**
+     * **الدفعة الفاشلة بتتعاد قبل ما نستسلم** (٣١ ديسمبر ٢٠٢٦): `readEntryBatch` بتحاول مرتين،
+     * وكان أول فشل نهائي بيوقف المشي كله ويرجّع اللي معانا كأنه كل حاجة — تحت حمل (اختبارات
+     * متوازية، أو جهاز بطيء بآلاف المستندات) ده معناه قايمة ناقصة بتتعرض كأنها الحقيقة.
+     *
+     * دلوقتي: ٣ محاولات زيادة بوقفة قصيرة متزايدة. لسه مفيش طريقة نكمّل من غير مفتاح الدفعة
+     * الفاشلة، فاللي بيفضل بعد المحاولات هو نفس السلوك القديم + العلم `entriesReadComplete`
+     * اللي الشاشة بتقراه.
+     */
+    let batch = await readEntryBatch(db, range, "documents");
+    for (const wait of [25, 75, 200]) {
+      if (batch !== null) break;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      batch = await readEntryBatch(db, range, "documents");
+    }
     if (batch === null) {
-      // دفعة فشلت مرتين: ممنوع نرجّع اللي معانا كأنه كل حاجة.
+      // دفعة فشلت كل المحاولات: ممنوع نرجّع اللي معانا كأنه كل حاجة.
       entriesReadComplete = false;
       break;
     }
