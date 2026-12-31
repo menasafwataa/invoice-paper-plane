@@ -93,7 +93,28 @@ class SettingsActivity : ChildActivity() {
         }
         col.addView(saveCode)
         col.addView(codeResult)
-        col.addView(row("بصمة الجهاز", StoreInfo.deviceFingerprint(this)))
+        // **البصمة بدوسة واحدة**: تنسخ للنص عشان يبعتها في رسالة واحدة ويجيب كود.
+        val fp = StoreInfo.deviceFingerprint(this)
+        val fpView = TextView(this).apply {
+            text = "بصمة الجهاز: $fp  ·  دوس تنسخ"
+            textSize = 16f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(Tokens.textPrimary)
+            setPadding(8, 12, 8, 12)
+            setOnClickListener {
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("بصمة الجهاز", fp))
+                text = "بصمة الجهاز: $fp  ·  اتنسخت ✓"
+                android.widget.Toast.makeText(this@SettingsActivity, "البصمة اتنسخت", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        col.addView(fpView)
+        col.addView(
+            small(
+                "ده تطبيق جديد، فالكود القديم بتاع البرنامج التاني مش بيشتغل عليه — محتاج كود للبصمة دي. " +
+                    "ابعت البصمة اللي فوق وهيوصلك كود."
+            )
+        )
         col.addView(
             small(
                 "الكود بيتحقق منه بمفتاح صاحب البرنامج جوه التطبيق (توقيع Ed25519)، ومربوط برقم موبايلك " +

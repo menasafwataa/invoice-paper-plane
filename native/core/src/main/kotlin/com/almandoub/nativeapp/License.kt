@@ -1,9 +1,6 @@
 package com.almandoub.nativeapp
 
-import java.security.KeyFactory
 import java.security.MessageDigest
-import java.security.Signature
-import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
 /**
@@ -105,22 +102,12 @@ object License {
         null
     }
 
-    /** تحقق Ed25519. بيرجع false لو الخوارزمية مش موجودة على نسخة أندرويد دي (بدل ما يقبل غلط). */
-    private fun verifySignature(signature: ByteArray, message: ByteArray, key: ByteArray): Boolean {
-        val prefix = byteArrayOf(
-            0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00,
-        )
-        return try {
-            val spec = X509EncodedKeySpec(prefix + key)
-            val pub = KeyFactory.getInstance("Ed25519").generatePublic(spec)
-            val verifier = Signature.getInstance("Ed25519")
-            verifier.initVerify(pub)
-            verifier.update(message)
-            verifier.verify(signature)
-        } catch (e: Throwable) {
-            false
-        }
-    }
+    /**
+     * تحقق Ed25519 **بحساب جوه التطبيق** (`Ed25519.verify`) مش بمزوّد أندرويد: أندرويد ما عندوش
+     * Ed25519 قبل أندرويد ١٣، وكان كود سليم بيترفض على تليفونات أقدم. الحساب مستقل عن النسخة.
+     */
+    private fun verifySignature(signature: ByteArray, message: ByteArray, key: ByteArray): Boolean =
+        Ed25519.verify(signature, message, key)
 
     /**
      * التحقق من كود. `device` هي البصمة اللي الكود اتوقّع عليها (المخزّنة مع الترخيص، مش بصمة
