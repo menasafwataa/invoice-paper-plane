@@ -124,7 +124,7 @@ class VoucherActivity : ChildActivity() {
         })
         root.addView(invRow)
 
-        root.addView(Button(this).apply { text = "احفظ"; setOnClickListener { save() } })
+        root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
         if (voucherId != null) {
             root.addView(Button(this).apply {
                 text = "احذف السند"

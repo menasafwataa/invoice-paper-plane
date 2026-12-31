@@ -79,7 +79,7 @@ class PartyActivity : ChildActivity() {
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         col.addView(actions)
-        col.addView(line((if (st.kind == "supplier") "مورد" else "عميل") + (st.phone?.let { " · $it" } ?: "")))
+        col.addView(line((if (st.kind == "supplier") "مورد" else "عميل") + (st.phone?.let { " · " + Tokens.ltr(it) } ?: "")))
         col.addView(row("الرصيد الافتتاحي", money(st.opening)))
         col.addView(row("الرصيد الحالي", money(st.closing)))
         col.addView(small("الرصيد = الافتتاحي + أثر كل مستند + كل سند. مستندات: ${st.invoiceCount} · سندات: ${st.voucherCount}"))

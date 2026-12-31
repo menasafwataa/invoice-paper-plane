@@ -50,17 +50,22 @@ class PartiesActivity : ChildActivity() {
         stats = TextView(this).apply { setPadding(24, 24, 24, 8); textSize = 13f; text = "بيفتح…" }
         root.addView(stats)
 
-        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(12, 0, 12, 0) }
-        customersBtn = Button(this).apply { text = "العملاء" }
-        suppliersBtn = Button(this).apply { text = "الموردين" }
+        val tabs = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(12, 4, 12, 4)
+        }
+        customersBtn = Tokens.action(this, "العملاء", primary = true)
+        suppliersBtn = Tokens.action(this, "الموردين")
         customersBtn.setOnClickListener { switchKind("customer") }
         suppliersBtn.setOnClickListener { switchKind("supplier") }
-        tabs.addView(customersBtn)
-        tabs.addView(suppliersBtn)
-        tabs.addView(Button(this).apply {
+        fun weight(v: View) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) }
+        tabs.addView(customersBtn, weight(customersBtn))
+        tabs.addView(suppliersBtn, weight(suppliersBtn))
+        tabs.addView(Tokens.action(this, "+ جديد").apply {
             text = "+ جديد"
             setOnClickListener { addParty() }
-        })
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) })
         root.addView(tabs)
 
         val search = EditText(this).apply {
@@ -192,7 +197,7 @@ class PartiesActivity : ChildActivity() {
             runOnUiThread {
                 for (r in page) {
                     val side = if (r.balance > 0) "مديونية" else if (r.balance < 0) "رصيد له" else "متصفّي"
-                    lines.add("${r.name}\u0001${String.format(java.util.Locale.US, "%,.2f", r.balance)} · $side" + (r.phone?.let { " · $it" } ?: ""))
+                    lines.add("${r.name}\u0001${String.format(java.util.Locale.US, "%,.2f", r.balance)} · $side" + (r.phone?.let { " · " + Tokens.ltr(it) } ?: ""))
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()
@@ -205,7 +210,7 @@ class PartiesActivity : ChildActivity() {
                     return@runOnUiThread
                 }
                 val label = if (k == "customer") "عملاء" else "موردين"
-                stats.text = "$label: ${totals.second} · إجمالي الأرصدة ${String.format(java.util.Locale.US, "%,.2f", totals.first)} · فتح ${SystemClock.uptimeMillis() - t0} مللي"
+                stats.text = "$label: ${totals.second} · إجمالي الأرصدة ${String.format(java.util.Locale.US, "%,.2f", totals.first)}"
             }
         }.start()
     }

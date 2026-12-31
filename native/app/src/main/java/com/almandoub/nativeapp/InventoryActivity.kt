@@ -57,7 +57,7 @@ class InventoryActivity : ChildActivity() {
             setPadding(16, 8, 16, 8)
         }
         root.addView(search)
-        root.addView(android.widget.Button(this).apply {
+        root.addView(Tokens.action(this, "+ صنف جديد", primary = true).apply {
             text = "+ صنف جديد"
             setOnClickListener { startActivity(Intent(this@InventoryActivity, ItemEditActivity::class.java)) }
         })
@@ -174,7 +174,11 @@ class InventoryActivity : ChildActivity() {
                 for (r in page) {
                     val status = r.status
                     val flag = if (status.isEmpty()) "" else " · $status"
-                    lines.add("${r.name}\u0001${fmt(r.onHand)} ${r.unit ?: ""}$flag · (مخزّن ${fmt(r.stored)})")
+                    // **رقم كمية واحد**: المعروض. المخزّن بيظهر بس لو مختلف عنه، وبعنوانه.
+                    val shownQty = "${fmt(r.onHand)} ${r.unit ?: ""}".trim()
+                    // **رقم واحد في القايمة**: المعروض. المخزّن تفصيل بيتشاف في كارت الصنف، مش في السطر.
+                    val storedNote = ""
+                    lines.add("${r.name}\u0001$shownQty$storedNote$flag")
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()
@@ -189,7 +193,7 @@ class InventoryActivity : ChildActivity() {
                     return@runOnUiThread
                 }
                 if (offset > 0 && stats.text.startsWith("بيفتح")) {
-                    stats.text = "أصناف: $total · فتح: ${SystemClock.uptimeMillis() - t0} مللي"
+                    stats.text = "أصناف: $total"
                 }
             }
         }.start()

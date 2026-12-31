@@ -77,7 +77,7 @@ class ItemEditActivity : ChildActivity() {
         minQty = field(root, "حد الطلب")
         qty = field(root, "الكمية المخزّنة (الافتتاحي)")
 
-        root.addView(Button(this).apply { text = "احفظ"; setOnClickListener { save() } })
+        root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
         if (itemId != null && StoreInfo.canDelete(this)) {
             root.addView(Button(this).apply {
                 text = "احذف الصنف"

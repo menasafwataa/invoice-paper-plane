@@ -206,6 +206,9 @@ object Tokens {
         list.clipToPadding = false
     }
 
+    /** **رقم أو كود في اتجاه LTR معزول**: «+201270650961» ما يتقلبش جوه نص عربي. */
+    fun ltr(text: String): String = "\u2066" + text + "\u2069"
+
     fun rtl(view: View) {
         view.layoutDirection = View.LAYOUT_DIRECTION_RTL
     }

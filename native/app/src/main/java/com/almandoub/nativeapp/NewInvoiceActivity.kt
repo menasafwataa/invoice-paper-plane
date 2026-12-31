@@ -103,15 +103,15 @@ class NewInvoiceActivity : ChildActivity() {
         // النوع
         typeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for ((key, label) in types) {
-            val b = Button(this).apply {
-                text = label
+            // **زر نوع من الثيم**: المختار تيل أساسي، والباقي ورقي بحد — مش أزرار أندرويد الرمادية.
+            val b = Tokens.action(this, label, primary = key == type).apply {
                 textSize = 11f
                 setOnClickListener {
                     type = key
                     paintTypes()
                 }
             }
-            typeRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            typeRow.addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
         }
         root.addView(typeRow)
 
@@ -145,8 +145,7 @@ class NewInvoiceActivity : ChildActivity() {
         root.addView(head)
         linesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(linesBox)
-        root.addView(Button(this).apply {
-            text = "أضف صنف"
+        root.addView(Tokens.action(this, "أضف صنف").apply {
             setOnClickListener { pickProduct() }
         })
 
@@ -191,8 +190,7 @@ class NewInvoiceActivity : ChildActivity() {
         notes = EditText(this).apply { hint = "ملاحظات"; textSize = 14f }
         root.addView(notes)
 
-        root.addView(Button(this).apply {
-            text = "احفظ"
+        root.addView(Tokens.action(this, "احفظ", primary = true).apply {
             setOnClickListener { save() }
         })
 
@@ -228,9 +226,19 @@ class NewInvoiceActivity : ChildActivity() {
         refundRow?.visibility = if (ret) View.VISIBLE else View.GONE
         (refView.parent as? View)?.visibility = if (ret) View.VISIBLE else View.GONE
         for (i in 0 until typeRow.childCount) {
-            val b = typeRow.getChildAt(i) as Button
             val key = types[i].first
-            b.alpha = if (key == type) 1f else 0.55f
+            typeRow.removeViewAt(i)
+            typeRow.addView(
+                Tokens.action(this, types[i].second, primary = key == type).apply {
+                    textSize = 11f
+                    setOnClickListener {
+                        type = key
+                        paintTypes()
+                    }
+                },
+                i,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(2), 0, dp(2), 0) },
+            )
         }
     }
 
@@ -280,7 +288,7 @@ class NewInvoiceActivity : ChildActivity() {
 
     private fun recalc() {
         val d = draft()
-        totalView.text = "الإجمالي: ${Money.round2(d.total)}  ·  البنود: ${d.lines.size}"
+        totalView.text = "الإجمالي: ${Paper.money(d.total)}  ·  البنود: ${d.lines.size}"
         val stored = storedTotal
         val diff = if (stored != null) Money.round2(stored - d.linesTotal) else 0.0
         if (stored != null && Math.abs(diff) > 0.004) {
