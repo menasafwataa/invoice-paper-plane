@@ -149,5 +149,23 @@ class ScreenshotTest {
             android.content.Intent(ctx, ItemActivity::class.java).putExtra("id", item.id),
         ).setup().get()
         shoot(itemActivity, "4-item")
+
+        // **سجل الحركات**: فاتورة اتعملت واتعدلت جوه البرنامج — السجل لازم يبان جوه المستند نفسه.
+        val logParty = store.saveParty(
+            BackupStore.PartyDraft(kind = "customer", name = "عميل السجل", phone = null, openingBalance = 0.0),
+        )
+        fun logDraft(price: Double, paid: Double) = BackupStore.InvoiceDraft(
+            type = "credit_sale", partyId = logParty, partyName = "عميل السجل",
+            createdAt = java.time.Instant.now().toString(),
+            lines = listOf(BackupStore.DraftLine(null, "بضاعة", null, qty = 2.0, price = price)),
+            paid = paid,
+        )
+        val loggedId = store.saveInvoice(logDraft(100.0, 0.0))
+        store.updateInvoice(loggedId, logDraft(125.0, 50.0))
+        val logged = Robolectric.buildActivity(
+            InvoiceActivity::class.java,
+            android.content.Intent(ctx, InvoiceActivity::class.java).putExtra("id", loggedId),
+        ).setup().get()
+        shoot(logged, "15-invoice-log", height = 2600)
     }
 }

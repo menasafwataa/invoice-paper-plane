@@ -160,6 +160,15 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         sql.exec("CREATE INDEX IF NOT EXISTS i_mv_prod ON stock_movements(product_id)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_line_prod ON invoice_items(product_id)")
         sql.exec("CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT)")
+        // **سجل الحركة**: صف لكل حقل اتغيّر — مين، إمتى، والحقل، والقيمة قبل وبعد.
+        // جوه المستند نفسه، مش قايمة عامة بتقول «تم التعديل» من غير تفاصيل.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS activity_log (
+                id TEXT PRIMARY KEY, doc_id TEXT, doc_type TEXT, action TEXT, field TEXT,
+                old_value TEXT, new_value TEXT, at_iso TEXT, at_ms INTEGER, who TEXT
+            )"""
+        )
+        sql.exec("CREATE INDEX IF NOT EXISTS i_log_doc ON activity_log(doc_id)")
         // **الفريق**: الأعضاء وأدوارهم على الجهاز. القواعد نفسها في `Roles.kt` (منقولة من الويب).
         sql.exec(
             """CREATE TABLE IF NOT EXISTS members (
@@ -678,6 +687,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             appendRow("products", obj)
             projectProduct(obj, id)
             computeDerived()
+            logAdd(id, "item", "إنشاء", "الصنف", null, draft.name)
         }
         return id
     }
@@ -685,6 +695,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     /** **تعديل صنف**: نفس المعرّف، والصف بيتستبدل في الملف. */
     fun updateItem(id: String, draft: ItemDraft): Boolean {
         sql.query("SELECT 1 FROM products WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return false
+        val beforeItem = itemSnapshot(id)
         sql.transaction {
             val obj = itemJson(id, draft)
             val seq = chunkOf("products", id)
@@ -692,6 +703,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             else appendRow("products", obj)
             projectProduct(obj, id)
             computeDerived()
+            logItemChanges(id, beforeItem, itemSnapshot(id))
         }
         return true
     }
@@ -968,6 +980,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             appendRow("payments", obj)
             projectPayment(obj, id)
             computeDerived()
+            logAdd(id, "voucher", "إنشاء", "السند", null, "رقم " + number + " · " + fmtNum(draft.amount))
         }
         return id
     }
@@ -976,6 +989,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     fun updateVoucher(id: String, draft: VoucherDraft): Boolean {
         val old = sql.query("SELECT number FROM payments WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return false
         val number = old[0] as? String ?: draft.number ?: ""
+        val beforeVoucher = voucherSnapshot(id)
         sql.transaction {
             val obj = voucherJson(id, number, draft)
             val seq = chunkOf("payments", id)
@@ -986,6 +1000,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             }
             projectPayment(obj, id)
             computeDerived()
+            logVoucherChanges(id, beforeVoucher, voucherSnapshot(id))
         }
         return true
     }
@@ -994,11 +1009,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     fun deleteVoucher(id: String): Boolean {
         val exists = sql.query("SELECT 1 FROM payments WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
         if (!exists) return false
+        val beforeVoucher = voucherSnapshot(id)
         sql.transaction {
             val seq = chunkOf("payments", id)
             if (seq != null) rewriteRows("payments", { it.optString("id") == id }, emptyList(), setOf(seq))
             sql.exec("DELETE FROM payments WHERE id = ?", listOf(id))
             computeDerived()
+            logAdd(id, "voucher", "حذف", "السند", beforeVoucher["number"]?.let { "رقم $it" }, null)
         }
         return true
     }
@@ -1060,6 +1077,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             sql.exec("DELETE FROM invoices WHERE id = ?", listOf(id))
             sql.exec("DELETE FROM invoice_raw WHERE id = ?", listOf(id))
             computeDerived()
+            logAdd(id, "invoice", "حذف", "المستند", head[0] as? String ?: null, null)
         }
         return null
     }
@@ -1403,6 +1421,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             syncRefundVoucher(id)
             computeDerived()
             writeBlock(id)
+            logAdd(id, "invoice", "إنشاء", "المستند", null, "اتحفظ")
         }
         return id
     }
@@ -1499,6 +1518,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 unitFactor = (it[5] as? Number)?.toDouble() ?: 1.0,
             )
         }
+        val beforeSnapshot = invoiceSnapshot(id)
         sql.transaction {
             // المخزون القديم يرجع مكانه قبل ما الجديد يتحسب
             if (stockApplied) applyStock(oldType, oldLines, -1.0)
@@ -1520,6 +1540,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             syncRefundVoucher(id)
             computeDerived()
             writeBlock(id)
+            logInvoiceChanges(id, beforeSnapshot, invoiceSnapshot(id))
         }
         return true
     }
@@ -2374,6 +2395,155 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             total += sign * (costedValue - cost) + adjust * costedValue / value
         }
         return Money.round2(total)
+    }
+
+    // ---------------------------------------------------------------- سجل الحركة
+
+    data class LogEntry(
+        val atIso: String,
+        val action: String,
+        val field: String,
+        val oldValue: String?,
+        val newValue: String?,
+        val who: String,
+    )
+
+    private fun logAdd(docId: String, docType: String, action: String, field: String, oldV: String?, newV: String?) {
+        sql.exec(
+            "INSERT INTO activity_log(id, doc_id, doc_type, action, field, old_value, new_value, at_iso, at_ms, who) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            listOf(
+                java.util.UUID.randomUUID().toString(), docId, docType, action, field, oldV, newV,
+                nowIso(), System.currentTimeMillis(), "محلي",
+            ),
+        )
+    }
+
+    /** **سجل مستند واحد**: الأحدث الأول، وكل صف حقل واحد اتغيّر. */
+    fun logFor(docId: String): List<LogEntry> = sql.query(
+        "SELECT COALESCE(at_iso,''), COALESCE(action,''), COALESCE(field,''), old_value, new_value, COALESCE(who,'') " +
+            "FROM activity_log WHERE doc_id = ? ORDER BY at_ms DESC, id DESC LIMIT 200",
+        listOf(docId),
+    ).map {
+        LogEntry(
+            atIso = it[0] as? String ?: "",
+            action = it[1] as? String ?: "",
+            field = it[2] as? String ?: "",
+            oldValue = it[3] as? String,
+            newValue = it[4] as? String,
+            who = it[5] as? String ?: "",
+        )
+    }
+
+    fun countLog(): Int =
+        (sql.query("SELECT COUNT(*) FROM activity_log", emptyList<String>()).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+
+    /** بيقارن صف الفاتورة قبل وبعد ويكتب اللي اتغيّر بس. */
+    private fun logInvoiceChanges(id: String, before: Map<String, String>, after: Map<String, String>) {
+        val fields = listOf(
+            "total" to "الإجمالي", "discount" to "الخصم", "paid" to "المدفوع",
+            "refund_cash" to "كاش رجع", "party_name" to "الطرف", "notes" to "ملاحظات",
+            "type" to "النوع",
+        )
+        var changed = 0
+        for ((key, label) in fields) {
+            val a = before[key] ?: ""
+            val b = after[key] ?: ""
+            if (a != b) {
+                logAdd(id, "invoice", "تعديل", label, a.ifBlank { null }, b.ifBlank { null })
+                changed++
+            }
+        }
+        if (changed == 0) logAdd(id, "invoice", "تعديل", "حفظ من غير تغيير في الحقول المحسوبة", null, null)
+    }
+
+    /** **سجل السند**: بيقارن صف السند قبل وبعد ويكتب اللي اتغيّر بس. */
+    private fun voucherSnapshot(id: String): Map<String, String> =
+        sql.query(
+            "SELECT COALESCE(number,''), COALESCE(amount,0), COALESCE(direction,''), COALESCE(method,''), " +
+                "COALESCE(invoice_id,''), COALESCE(party_key,'') FROM payments WHERE id = ? LIMIT 1",
+            listOf(id),
+        ).firstOrNull()?.let {
+            mapOf(
+                "number" to (it[0] as? String ?: ""),
+                "amount" to fmtNum(it[1]),
+                "direction" to (it[2] as? String ?: ""),
+                "method" to (it[3] as? String ?: ""),
+                "invoice_id" to (it[4] as? String ?: ""),
+                "party_key" to (it[5] as? String ?: ""),
+            )
+        } ?: emptyMap()
+
+    private fun logVoucherChanges(id: String, before: Map<String, String>, after: Map<String, String>) {
+        val fields = listOf(
+            "amount" to "المبلغ", "direction" to "الاتجاه", "method" to "طريقة الدفع",
+            "invoice_id" to "الفاتورة المرتبطة", "party_key" to "الطرف",
+        )
+        var changed = 0
+        for ((key, label) in fields) {
+            val a = before[key] ?: ""
+            val b = after[key] ?: ""
+            if (a != b) {
+                logAdd(id, "voucher", "تعديل", label, a.ifBlank { null }, b.ifBlank { null })
+                changed++
+            }
+        }
+        if (changed == 0) logAdd(id, "voucher", "تعديل", "حفظ من غير تغيير", null, null)
+    }
+
+    /** **سجل الصنف**: الاسم والسعر والتكلفة والكمية — اللي بيتغيّر بس. */
+    private fun itemSnapshot(id: String): Map<String, String> =
+        sql.query(
+            "SELECT COALESCE(name,''), COALESCE(code,''), sale_price, cost_price, qty, min_qty, " +
+                "COALESCE(unit,''), unit2_price, unit2_factor FROM products WHERE id = ? LIMIT 1",
+            listOf(id),
+        ).firstOrNull()?.let {
+            mapOf(
+                "name" to (it[0] as? String ?: ""),
+                "code" to (it[1] as? String ?: ""),
+                "sale_price" to fmtNum(it[2]),
+                "cost_price" to fmtNum(it[3]),
+                "qty" to fmtNum(it[4]),
+                "min_qty" to fmtNum(it[5]),
+                "unit" to (it[6] as? String ?: ""),
+                "unit2_price" to fmtNum(it[7]),
+                "unit2_factor" to fmtNum(it[8]),
+            )
+        } ?: emptyMap()
+
+    private fun logItemChanges(id: String, before: Map<String, String>, after: Map<String, String>) {
+        val fields = listOf(
+            "name" to "الاسم", "code" to "الكود", "sale_price" to "سعر البيع",
+            "cost_price" to "سعر التكلفة", "qty" to "الكمية المخزّنة", "min_qty" to "حد الطلب",
+            "unit" to "الوحدة", "unit2_price" to "سعر الوحدة الكبيرة", "unit2_factor" to "معامل الوحدة الكبيرة",
+        )
+        var changed = 0
+        for ((key, label) in fields) {
+            val a = before[key] ?: ""
+            val b = after[key] ?: ""
+            if (a != b) {
+                logAdd(id, "item", "تعديل", label, a.ifBlank { null }, b.ifBlank { null })
+                changed++
+            }
+        }
+        if (changed == 0) logAdd(id, "item", "تعديل", "حفظ من غير تغيير", null, null)
+    }
+
+    private fun fmtNum(v: Any?): String {
+        val d = (v as? Number)?.toDouble() ?: return ""
+        return String.format(java.util.Locale.US, "%.2f", Money.round2(d))
+    }
+
+    private fun invoiceSnapshot(id: String): Map<String, String> {
+        val row = sql.query(
+            "SELECT COALESCE(total,0), COALESCE(discount,0), COALESCE(paid,0), COALESCE(refund_cash,0), " +
+                "COALESCE(party_name,''), COALESCE(notes,''), COALESCE(type,'') FROM invoices WHERE id = ? LIMIT 1",
+            listOf(id),
+        ).firstOrNull() ?: return emptyMap()
+        return mapOf(
+            "total" to fmtNum(row[0]), "discount" to fmtNum(row[1]), "paid" to fmtNum(row[2]),
+            "refund_cash" to fmtNum(row[3]), "party_name" to (row[4] as? String ?: ""),
+            "notes" to (row[5] as? String ?: ""), "type" to (row[6] as? String ?: ""),
+        )
     }
 
     // ---------------------------------------------------------------- صلاحية الصنف

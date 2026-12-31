@@ -213,6 +213,8 @@ class InvoiceActivity : ChildActivity() {
         actions.addView(share); actions.addView(print); actions.addView(thermal)
         col.addView(actions)
 
+        ActivityLogView.build(this, detail.id)?.let { col.addView(it) }
+
         col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
         setContentView(scroll)
     }

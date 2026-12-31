@@ -130,6 +130,8 @@ class ItemActivity : ChildActivity() {
             for (m in detail.countRows) col.addView(line("${m.date} · جرد · ${fmt(m.effect)}"))
         }
 
+        ActivityLogView.build(this, detail.id)?.let { col.addView(it) }
+
         col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
         setContentView(scroll)
     }

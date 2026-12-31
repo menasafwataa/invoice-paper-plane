@@ -131,6 +131,7 @@ class VoucherActivity : ChildActivity() {
                 setOnClickListener { confirmDelete() }
             })
         }
+        voucherId?.let { vid -> ActivityLogView.build(this, vid)?.let { root.addView(it) } }
         setContentView(ScrollView(this).apply { addView(root) })
         paint()
     }
