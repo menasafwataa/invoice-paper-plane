@@ -209,6 +209,24 @@ object Tokens {
         }
     }
 
+    /** حباية نوع: نص بلونه على خلفية من نفس اللون فاتحة — «نقدي/آجل» تبان حباية مش نص سايب. */
+    fun pill(context: Context, label: String, color: Int): TextView {
+        val d = context.resources.displayMetrics.density
+        return TextView(context).apply {
+            text = label
+            textSize = caption
+            gravity = android.view.Gravity.CENTER
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(color)
+            setPadding((8 * d).toInt(), (3 * d).toInt(), (8 * d).toInt(), (3 * d).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f * d
+                setColor(android.graphics.Color.argb(30, android.graphics.Color.red(color), android.graphics.Color.green(color), android.graphics.Color.blue(color)))
+            }
+        }
+    }
+
     /** **سطر قايمة ككارت**: بلاطة ورقية بحافة وظل + حشو. نفس الشكل في كل شاشة قوايم. */
     fun cardify(row: View) {
         val d = row.resources.displayMetrics.density

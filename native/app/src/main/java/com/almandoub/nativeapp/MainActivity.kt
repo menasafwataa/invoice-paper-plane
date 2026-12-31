@@ -263,15 +263,11 @@ class MainActivity : Activity() {
                     else -> Tokens.textMuted
                 }
                 if (typeName.isNotEmpty()) {
-                    // **النوع نص ملوّن** بلون وظيفته (نقدي تيل · آجل كورال · مشتريات بنفسجي)
+                    // **النوع حباية** بلون وظيفته (نقدي تيل · آجل كورال · مشتريات بنفسجي)
                     metaRow.addView(
-                        TextView(this@MainActivity).apply {
-                            text = typeName
-                            textSize = 11f
-                            isSingleLine = true
-                            setTextColor(chipColor)
-                            setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
-                            setPadding(0, 0, dp(4), 0)
+                        Tokens.pill(this@MainActivity, typeName, chipColor),
+                        LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginEnd = dp(6)
                         },
                     )
                 }
