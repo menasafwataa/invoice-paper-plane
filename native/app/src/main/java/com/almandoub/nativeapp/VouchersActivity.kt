@@ -79,6 +79,7 @@ class VouchersActivity : ChildActivity() {
                 }
                 val p = lines[position].split("\u0001")
                 row.removeAllViews()
+                Tokens.cardify(row)
                 row.addView(TextView(this@VouchersActivity).apply {
                     text = p.getOrNull(0).orEmpty()
                     textSize = Tokens.body
@@ -104,6 +105,7 @@ class VouchersActivity : ChildActivity() {
                 return row
             }
         }
+        Tokens.spacedList(list)
         list.adapter = adapter
         list.setOnItemClickListener { _, _, position, _ ->
             val id = ids.getOrNull(position) ?: return@setOnItemClickListener

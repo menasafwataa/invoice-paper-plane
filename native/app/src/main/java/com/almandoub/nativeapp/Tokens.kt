@@ -190,6 +190,22 @@ object Tokens {
         layoutParams = LinearLayout.LayoutParams(s, s)
     }
 
+    /** **سطر قايمة ككارت**: بلاطة ورقية بحافة وظل + حشو. نفس الشكل في كل شاشة قوايم. */
+    fun cardify(row: View) {
+        val d = row.resources.displayMetrics.density
+        row.background = plate(row.context, surface, border)
+        row.setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (14 * d).toInt())
+    }
+
+    /** مسافة بين الكروت: فاصل بلون الورق بدل الخط الرمادي الافتراضي. */
+    fun spacedList(list: android.widget.ListView) {
+        val d = list.resources.displayMetrics.density
+        list.divider = android.graphics.drawable.ColorDrawable(bg)
+        list.dividerHeight = (8 * d).toInt()
+        list.setPadding((8 * d).toInt(), 0, (8 * d).toInt(), 0)
+        list.clipToPadding = false
+    }
+
     fun rtl(view: View) {
         view.layoutDirection = View.LAYOUT_DIRECTION_RTL
     }

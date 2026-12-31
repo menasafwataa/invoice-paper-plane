@@ -77,6 +77,7 @@ class InventoryActivity : ChildActivity() {
                 }
                 val parts = lines[position].split("\u0001")
                 row.removeAllViews()
+                Tokens.cardify(row)
                 row.addView(TextView(this@InventoryActivity).apply {
                     text = parts.getOrNull(0).orEmpty()
                     textSize = Tokens.body
@@ -102,6 +103,7 @@ class InventoryActivity : ChildActivity() {
                 return row
             }
         }
+        Tokens.spacedList(list)
         list.adapter = adapter
         list.setOnItemClickListener { _, _, position, _ ->
             val id = ids.getOrNull(position) ?: return@setOnItemClickListener

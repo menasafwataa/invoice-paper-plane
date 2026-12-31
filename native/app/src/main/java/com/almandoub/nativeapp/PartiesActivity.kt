@@ -99,19 +99,22 @@ class PartiesActivity : ChildActivity() {
                 }
                 // الرصيد: سالب = عليه (كورال)، موجب = ليه (تيل)، صفر = حبر باهت
                 val amount = Regex("-?[0-9,]+(\\.[0-9]+)?").find(money)?.value?.replace(",", "")?.toDoubleOrNull()
+                // **قاعدة الثيم**: الرقم الأحمر = رصيد عليه (فلوس لازم تتحصّل)، الأخضر = ليه.
                 moneyView.setTextColor(
                     when {
                         amount == null || amount == 0.0 -> Tokens.textMuted
-                        amount < 0 -> Tokens.negative
-                        else -> Tokens.accent
+                        amount > 0 -> Tokens.coralDark
+                        else -> Tokens.greenDark
                     }
                 )
                 row.removeAllViews()
+                Tokens.cardify(row)
                 row.addView(nameView)
                 row.addView(moneyView)
                 return row
             }
         }
+        Tokens.spacedList(list)
         list.adapter = adapter
         list.setOnItemClickListener { _, _, position, _ ->
             val id = ids.getOrNull(position) ?: return@setOnItemClickListener

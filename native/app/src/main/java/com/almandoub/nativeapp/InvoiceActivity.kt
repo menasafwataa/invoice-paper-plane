@@ -67,8 +67,7 @@ class InvoiceActivity : ChildActivity() {
 
         col.addView(title("فاتورة " + (if (detail.number.isBlank()) "بدون رقم · " + detail.id.take(8) else detail.number)))
         if (detail.kept && StoreInfo.canDelete(this)) {
-            col.addView(android.widget.Button(this).apply {
-                text = "احذف الفاتورة"
+            col.addView(Tokens.action(this, "احذف الفاتورة").apply {
                 setOnClickListener {
                     android.app.AlertDialog.Builder(this@InvoiceActivity)
                         .setMessage("هتتشال الفاتورة ويتعدّل رصيد الطرف والمخزون. متأكد؟")
@@ -84,8 +83,7 @@ class InvoiceActivity : ChildActivity() {
         }
         if (detail.kept) {
             col.addView(
-                android.widget.Button(this).apply {
-                    text = "تعديل الفاتورة"
+                Tokens.action(this, "تعديل الفاتورة", primary = true).apply {
                     setOnClickListener {
                         startActivity(
                             android.content.Intent(this@InvoiceActivity, NewInvoiceActivity::class.java)
@@ -205,12 +203,11 @@ class InvoiceActivity : ChildActivity() {
         }
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 18, 0, 0) }
-        val share = android.widget.Button(this).apply { text = "مشاركة" }
+        val share = Tokens.action(this, "مشاركة", primary = true)
         share.setOnClickListener { shareInvoice(detail) }
-        val print = android.widget.Button(this).apply { text = "طباعة" }
+        val print = Tokens.action(this, "طباعة")
         print.setOnClickListener { printInvoice(detail) }
-        val thermal = android.widget.Button(this).apply {
-            text = "طباعة حرارية"
+        val thermal = Tokens.action(this, "طباعة حرارية").apply {
             setOnClickListener { printThermal(detail) }
         }
         actions.addView(share); actions.addView(print); actions.addView(thermal)
