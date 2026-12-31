@@ -13,7 +13,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /** كشف حساب طرف واحد: افتتاحي، حركات بالترتيب، ورصيد بعد كل حركة. */
-class PartyActivity : Activity() {
+class PartyActivity : ChildActivity() {
 
     private var firstResume = true
 

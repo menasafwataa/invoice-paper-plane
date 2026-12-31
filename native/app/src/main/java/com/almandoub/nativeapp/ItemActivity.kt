@@ -12,7 +12,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /** صنف واحد: الرصيد وتفصيله، وحركاته من المستندات والجرد. */
-class ItemActivity : Activity() {
+class ItemActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

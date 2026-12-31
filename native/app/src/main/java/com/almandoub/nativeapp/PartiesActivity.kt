@@ -16,7 +16,7 @@ import android.widget.ListView
 import android.widget.TextView
 
 /** العملاء والموردين بأرصدتهم. الرصيد جاي من طبقة الحساب، مش محسوب هنا. */
-class PartiesActivity : Activity() {
+class PartiesActivity : ChildActivity() {
 
     private lateinit var db: BackupStore
     private lateinit var list: ListView

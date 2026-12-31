@@ -16,7 +16,7 @@ import android.widget.TextView
  * (`_meta.unavailable` فيها role_permissions وuser_permissions)، فمفيش بيانات حقيقية تتسترجع.
  * الدور هنا بيمنع الشاشات الحسّاسة للمندوب، ولما يبقى فيه سيرفر للشركات هييجي منه.
  */
-class SettingsActivity : Activity() {
+class SettingsActivity : ChildActivity() {
 
     private lateinit var db: BackupStore
 

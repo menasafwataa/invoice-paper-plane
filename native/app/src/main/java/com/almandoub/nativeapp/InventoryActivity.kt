@@ -17,7 +17,7 @@ import android.widget.ListView
 import android.widget.TextView
 
 /** قايمة الأصناف: الرصيد المعروض لكل صنف + حالته. فتح الصنف من **اسمه** بس. */
-class InventoryActivity : Activity() {
+class InventoryActivity : ChildActivity() {
 
     private lateinit var db: BackupStore
     private lateinit var list: ListView

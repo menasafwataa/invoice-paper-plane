@@ -14,7 +14,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /** التقارير: بيع ومرتجع وصافي ومشتريات لفترة — كلها من إجماليات المستندات. */
-class ReportsActivity : Activity() {
+class ReportsActivity : ChildActivity() {
 
     private lateinit var db: BackupStore
     private lateinit var col: LinearLayout

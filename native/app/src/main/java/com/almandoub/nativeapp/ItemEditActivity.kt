@@ -13,7 +13,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /** **إضافة أو تعديل صنف**: الاسم والكود والوحدة والوحدة الكبيرة والأسعار وحد الطلب. */
-class ItemEditActivity : Activity() {
+class ItemEditActivity : ChildActivity() {
 
     private lateinit var db: BackupStore
     private var itemId: String? = null

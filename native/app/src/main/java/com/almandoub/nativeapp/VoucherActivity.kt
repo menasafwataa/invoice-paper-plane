@@ -17,7 +17,7 @@ import android.widget.TextView
  * **سند قبض أو صرف**: الطرف والمبلغ والطريقة والتاريخ، وممكن يتربط بفاتورة.
  * الحساب كله في `BackupStore` — الشاشة بتجمع بس.
  */
-class VoucherActivity : Activity() {
+class VoucherActivity : ChildActivity() {
 
     private lateinit var db: BackupStore
     private var voucherId: String? = null

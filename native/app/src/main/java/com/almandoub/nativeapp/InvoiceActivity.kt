@@ -15,7 +15,7 @@ import android.widget.TextView
  * شاشة الفاتورة: الرأس والبنود والأرقام — كل رقم منها جاي من طبقة الرقم الواحد (`BackupStore`)،
  * ومفيش رقم بيتحسب هنا. اللي مش مقدر يتحسب بيتكتب سببه بدل ما يتحسب تخمين.
  */
-class InvoiceActivity : Activity() {
+class InvoiceActivity : ChildActivity() {
 
     private var firstResume = true
 

@@ -17,7 +17,7 @@ import android.widget.TextView
  * **فاتورة جديدة أو تعديل فاتورة**. الشاشة بتجمع، والحساب كله في `BackupStore` — الشاشة مش بتحسب
  * أي رقم بنفسها (لا إجمالي ولا رصيد)، عشان ما يبقاش في البرنامج رقمين لنفس الحاجة.
  */
-class NewInvoiceActivity : Activity() {
+class NewInvoiceActivity : ChildActivity() {
 
     private lateinit var db: BackupStore
     private var invoiceId: String? = null

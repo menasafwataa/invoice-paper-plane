@@ -13,7 +13,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /** **إضافة أو تعديل عميل/مورد**: الاسم والتليفون والرصيد الافتتاحي، وحذف لو مفيش عليه حاجة. */
-class PartyEditActivity : Activity() {
+class PartyEditActivity : ChildActivity() {
 
     private lateinit var db: BackupStore
     private var partyId: String? = null
