@@ -21,6 +21,7 @@ class DiagnosticsActivity : ChildActivity() {
 
     private lateinit var col: LinearLayout
     private lateinit var db: BackupStore
+    private var lastSpeed: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,6 +55,24 @@ class DiagnosticsActivity : ChildActivity() {
         val dbMb = db.dbBytes() / (1024.0 * 1024.0)
         val sysMem = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
 
+        // **قياس السرعة**: على نسخة من قاعدته، بنفس الشغل اللي الشاشات بتعمله.
+        val speedCard = card("السرعة على بياناتك", listOf(
+            "آخر قياس" to (lastSpeed ?: "لسه ما اتقاسش — دوس «قِس السرعة»"),
+        ))
+        speedCard.addView(Tokens.action(this, "قِس السرعة دلوقتي", primary = true).apply {
+            setOnClickListener {
+                val started = System.currentTimeMillis()
+                val readings = SpeedHarness.measure(this@DiagnosticsActivity)
+                val seconds = (System.currentTimeMillis() - started) / 1000.0
+                lastSpeed = readings.joinToString("\n") { r ->
+                    if (r.ms == 0L) r.label + ": " + r.note
+                    else r.label + ": " + r.ms + " مللي" + (if (r.note.isBlank()) "" else " · " + r.note)
+                } + "\n(القياس كله " + String.format(java.util.Locale.US, "%.1f", seconds) + " ثانية)"
+                render()
+            }
+        })
+        col.addView(speedCard)
+
         col.addView(card("الذاكرة", listOf(
             "PSS (اللي النظام بيحسبه للتطبيق)" to mb(pssMb),
             "Java heap مستخدم" to mb(heapUsed),
@@ -71,7 +90,7 @@ class DiagnosticsActivity : ChildActivity() {
             "مطابقة الملف" to (db.importCheckLine() ?: "—"),
         )))
 
-        val again = Button(this).apply { text = "اقيس تاني" }
+        val again = Tokens.action(this, "اقيس تاني")
         again.setOnClickListener { render() }
         col.addView(again)
     }

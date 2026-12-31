@@ -60,13 +60,20 @@ class MessagesActivity : ChildActivity() {
         }
         for (m in messages) {
             val card = Tokens.card(this)
-            card.addView(Tokens.numberView(this, m.partyName.ifBlank { m.phone }, Tokens.numberSmall))
-            card.addView(Tokens.captionView(this, stamp(m.dueMs) + " · " + statusLabel(m.status)))
+            card.addView(Tokens.numberView(this, m.partyName.ifBlank { "من غير اسم" }, Tokens.numberSmall))
+            // **الرقم ظاهر**: الرسالة بتروح على رقم مش على اسم، فلازم يتأكد إنه بيبعت للي قصده.
+            card.addView(Tokens.captionView(this, if (m.phone.isBlank()) "مفيش رقم متسجل" else "\u2066" + m.phone + "\u2069"))
+            card.addView(statusChip(m))
+            card.addView(Tokens.captionView(this, stamp(m.dueMs)))
             card.addView(Tokens.captionView(this, m.body))
-            if (m.isPending) {
+            if (m.isPending && m.phone.isNotBlank()) {
                 card.addView(Tokens.action(this, "افتح واتساب وابعت", primary = true).apply {
                     setOnClickListener { openWhatsApp(m) }
                 })
+            } else if (m.isPending) {
+                card.addView(Tokens.action(this, "مفيش رقم — اكتبه في الطرف الأول").apply { isEnabled = false })
+            }
+            if (m.isPending) {
                 card.addView(Tokens.action(this, "الغي الرسالة").apply {
                     setOnClickListener {
                         db.cancelMessage(m.id)
@@ -83,14 +90,45 @@ class MessagesActivity : ChildActivity() {
 
     private fun statusLabel(status: String): String = when (status) {
         "pending" -> "مستنية"
+        // **مش «اتبعتت»**: إحنا عارفين إن واتساب اتفتح بالنص، مش إنه اتبعت.
         "opened" -> "اتفتحت في واتساب"
         "canceled" -> "ملغية"
         else -> status
     }
 
-    private fun stamp(ms: Long): String = ActivityLogView.stampText(
-        java.time.Instant.ofEpochMilli(ms).toString(),
-    )
+    /** الحالة بلونها: أهم حاجة على الكارت بعد الاسم، وبتتقرا من بعيد. */
+    private fun statusChip(m: BackupStore.ScheduledMessage): TextView {
+        val color = when (m.status) {
+            "pending" -> Tokens.accentDark
+            "opened" -> Tokens.positive
+            else -> Tokens.textMuted
+        }
+        return TextView(this).apply {
+            text = statusLabel(m.status)
+            textSize = Tokens.body
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(color)
+            setPadding(0, 6, 0, 2)
+        }
+    }
+
+    /** **تاريخ مقروء**: «٣١ ديسمبر ١٢:٢١ م» — يوم وشهر بالاسم وساعة بص/م، مش تاريخ نظام. */
+    private fun stamp(ms: Long): String {
+        val zoned = java.time.Instant.ofEpochMilli(ms).atZone(BackupStore.CAIRO)
+        val months = listOf(
+            "يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+            "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر",
+        )
+        val hour24 = zoned.hour
+        val suffix = if (hour24 < 12) "ص" else "م"
+        val hour12 = when {
+            hour24 == 0 -> 12
+            hour24 > 12 -> hour24 - 12
+            else -> hour24
+        }
+        val time = String.format(java.util.Locale.US, "%d:%02d", hour12, zoned.minute)
+        return "\u2066" + zoned.dayOfMonth + "\u2069 " + months[zoned.monthValue - 1] + " \u2066" + time + "\u2069 " + suffix
+    }
 
     private fun openWhatsApp(m: BackupStore.ScheduledMessage) {
         val link = WhatsApp.link(m.phone, m.body)
