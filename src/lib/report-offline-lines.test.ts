@@ -28,13 +28,22 @@ describe("تجميع الفواتير وبنودها من الجهاز", () => {
     expect(rows.map((r) => r.id)).toEqual(["i2"]);
   });
 
-  it("فاتورة من غير بنود في المخزن ما بتتضافش — ما نعرضش صفر بدل الحقيقة", () => {
+  /**
+   * **الفاتورة اللي بلا بنود تفضل في التقرير** (٣١ ديسمبر ٢٠٢٦، قرار الوالد): إجماليها فلوس
+   * اتحسبت فعلًا، وشيلها من التقرير بيقصّ الإجمالي — وإجمالي ناقص مش باين هو أسوأ حاجة حصلت في
+   * البرنامج. الشاشة هي اللي بتقول «الفاتورة دي مالهاش بنود»، مش التقرير بإنه ما يعرفهاش.
+   */
+  it("فاتورة من غير بنود في المخزن بتفضل في التقرير بإجماليها", () => {
     const rows = attachLinesToInvoices([header("i1", "2026-12-10T10:00:00Z")], [line("i2", 70)], null);
-    expect(rows).toHaveLength(0);
+    expect(rows.map((r) => r.id)).toEqual(["i1"]);
+    expect(rows[0]!.total).toBe(100);
+    expect(rows[0]!.invoice_items ?? []).toHaveLength(0);
   });
 
-  it("مفيش بنود خالص → قايمة فاضية (الشاشة تسأل عن النت بدل ما تعرض أصفار)", () => {
-    expect(attachLinesToInvoices([header("i1", "2026-12-10T10:00:00Z")], [], null)).toHaveLength(0);
+  it("مفيش بنود خالص: الفواتير زي ما هي بإجماليها، ومفيش فواتير يعني قايمة فاضية", () => {
+    const rows = attachLinesToInvoices([header("i1", "2026-12-10T10:00:00Z")], [], null);
+    expect(rows.map((r) => r.id)).toEqual(["i1"]);
+    expect(rows[0]!.total).toBe(100);
     expect(attachLinesToInvoices([], [line("i1", 50)], null)).toHaveLength(0);
   });
 });
@@ -42,8 +51,21 @@ describe("تجميع الفواتير وبنودها من الجهاز", () => {
 describe("الاستعلام بيستعملها قبل ما يقول «محتاجة نت»", () => {
   it("data.ts بيجمّع من مخزن الجهاز قبل رمي NeedsConnectionError", () => {
     const src = readFileSync(resolve(process.cwd(), "src/lib/data.ts"), "utf8");
+    /**
+     * ٣١ ديسمبر ٢٠٢٦: النداء بقى بينادي `invoicesWithLinesSinceRows` (اللي بيفلتر بالفرع/المندوب)،
+     * والمسار اللي بيقرا من الجهاز جواه: `fromDevice` → `invoicesWithLinesFromDevice` قبل أي
+     * `NeedsConnectionError`. اللي بيتحرس: السلسلة كاملة، مش اسم واحد في مكان واحد.
+     */
     const at = src.indexOf("export const invoicesWithLinesSinceQuery");
-    const body = src.slice(at, at + 2600);
-    expect(body).toContain("invoicesWithLinesFromDevice(");
+    expect(src.slice(at, at + 800)).toContain("invoicesWithLinesSinceRows(");
+    const rowsAt = src.indexOf("async function invoicesWithLinesSinceRows(");
+    expect(rowsAt).toBeGreaterThan(-1);
+    const rowsBody = src.slice(rowsAt, rowsAt + 4000);
+    expect(rowsBody).toContain("invoicesWithLinesFromDevice(fromIso)");
+    // والمسار من الجهاز قبل الرمي.
+    const deviceAt = rowsBody.indexOf("invoicesWithLinesFromDevice(fromIso)");
+    const throwAt = rowsBody.indexOf("NeedsConnectionError");
+    expect(deviceAt).toBeGreaterThan(-1);
+    if (throwAt > -1) expect(deviceAt).toBeLessThan(throwAt);
   });
 });
