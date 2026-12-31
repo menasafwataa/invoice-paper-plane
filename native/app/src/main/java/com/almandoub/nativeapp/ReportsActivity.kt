@@ -131,6 +131,9 @@ class ReportsActivity : ChildActivity() {
         // **الأرباح مفتاح صلاحية**: المندوب مقفول له افتراضيًا في البرنامج الحالي.
         if (!StoreInfo.can(this, "profits")) {
             col.addView(small("الأرباح مقفولة لدورك — صاحب الحساب اللي يفتحها."))
+        } else if (!StoreInfo.isPaid(this)) {
+            // **الميزة المدفوعة بتفضل ظاهرة**: بتقول إنها محتاجة تفعيل، مش بتختفي.
+            col.addView(small("تقرير الأرباح من ميزات النسخة المدفوعة — محتاج تفعيل من الإعدادات."))
         } else {
             col.addView(row("إجمالي الربح", money(profit.profitTotal)))
             if (profit.uncostedLines > 0) {

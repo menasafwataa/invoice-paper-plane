@@ -56,6 +56,39 @@ object StoreInfo {
 
     fun activationCode(ctx: Context): String = prefs(ctx).getString("activation_code", "") ?: ""
 
+    fun licenseExpires(ctx: Context): String = prefs(ctx).getString("license_expires", "") ?: ""
+
+    /** **بصمة الجهاز** بنفس طريقة الويب: SHA-256 لرقم أندرويد، أول ١٠ حروف base32. */
+    fun deviceFingerprint(ctx: Context): String {
+        val raw = try {
+            "android:" + android.provider.Settings.Secure.getString(ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID)
+        } catch (e: Throwable) {
+            "android:unknown"
+        }
+        return License.fingerprintOf(raw)
+    }
+
+    /**
+     * **التفعيل بيتحفظ بالبصمة اللي اتوقّع عليها الكود**، والتحقق بعد كده بيستخدمها هي مش بصمة
+     * النهاردة — عشان تحديث البرنامج ما يقفلش عميل دافع.
+     */
+    fun saveLicense(ctx: Context, code: String, expires: String, phone: String, device: String) {
+        prefs(ctx).edit()
+            .putString("activation_code", code)
+            .putString("license_expires", expires)
+            .putString("license_phone", phone)
+            .putString("license_device", device)
+            .apply()
+    }
+
+    fun licenseDevice(ctx: Context): String = prefs(ctx).getString("license_device", "") ?: ""
+
+    fun isPaid(ctx: Context): Boolean {
+        val expires = licenseExpires(ctx)
+        if (expires.isEmpty()) return false
+        return expires >= cairoDay(java.time.Instant.now().toString())
+    }
+
     fun setActivationCode(ctx: Context, code: String) {
         prefs(ctx).edit().putString("activation_code", code.trim()).apply()
     }

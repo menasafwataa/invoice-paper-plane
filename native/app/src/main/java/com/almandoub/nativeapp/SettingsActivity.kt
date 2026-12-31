@@ -56,23 +56,48 @@ class SettingsActivity : ChildActivity() {
 
         col.addView(title("النسخة"))
         val code = StoreInfo.activationCode(this)
-        col.addView(row("النسخة المدفوعة", if (code.isNotEmpty()) "كود محفوظ على الجهاز" else "مش مفعّلة"))
+        // **حالة الترخيص**: بيتحقق من الكود المحفوظ بنفس البصمة اللي اتخزن معاه — التحديث ما
+        // بيشيلش تفعيل مدفوع، والبصمة بتتغيّر بس لو الجهاز نفسه اتغيّر.
+        val storedExpires = StoreInfo.licenseExpires(this)
+        val today = cairoDay(java.time.Instant.now().toString())
+        val status = when {
+            code.isEmpty() -> "مش مفعّلة"
+            storedExpires.isEmpty() -> "كود محفوظ على الجهاز — لسه ما اتحققش"
+            storedExpires < today -> "انتهت في $storedExpires"
+            else -> "مفعّلة لحد $storedExpires"
+        }
+        col.addView(row("النسخة المدفوعة", status))
         val codeField = android.widget.EditText(this).apply {
             hint = "كود التفعيل"
             textSize = 16f
             setText(code)
         }
         col.addView(codeField)
-        val saveCode = Button(this).apply { text = "حفظ الكود" }
+        val saveCode = Button(this).apply { text = "تفعيل الكود" }
+        val codeResult = TextView(this).apply { textSize = 14f; setPadding(8, 8, 8, 8) }
         saveCode.setOnClickListener {
-            StoreInfo.setActivationCode(this, codeField.text.toString())
-            build()
+            val fp = StoreInfo.deviceFingerprint(this)
+            when (val r = License.verify(codeField.text.toString(), fp, today)) {
+                is License.Result.Ok -> {
+                    // الترخيص بيتحفظ بالبصمة اللي اتوقّع عليها، مش ببصمة تتغيّر مع تحديث البرنامج
+                    StoreInfo.saveLicense(this, r.license.code, r.license.expires, r.license.phone, r.license.device)
+                    codeResult.text = "تم التفعيل لحد ${r.license.expires}."
+                    codeResult.setTextColor(Tokens.positive)
+                    build()
+                }
+                is License.Result.Bad -> {
+                    codeResult.text = r.reason
+                    codeResult.setTextColor(Tokens.negative)
+                }
+            }
         }
         col.addView(saveCode)
+        col.addView(codeResult)
+        col.addView(row("بصمة الجهاز", StoreInfo.deviceFingerprint(this)))
         col.addView(
             small(
-                "الكود بيتحفظ على الجهاز زي ما هو. التحقق من الكود نفسه (إنه صادر من صاحب البرنامج) " +
-                    "لسه مش متبني — مش هقول إن النسخة متفعلة نهائي قبل ما يبقى فيه تحقق."
+                "الكود بيتحقق منه بمفتاح صاحب البرنامج جوه التطبيق (توقيع Ed25519)، ومربوط برقم موبايلك " +
+                    "وبصمة الجهاز ده، وصالح لحد تاريخه. التحديث ما بيشيلش تفعيل موجود."
             )
         )
 
