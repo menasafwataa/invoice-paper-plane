@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { offlineStorageKey, readOfflineEntry, resetOfflineCacheForTests, serializeSnapshot } from "./offline-cache";
+import { unionByFreshness } from "./data";
+import { offlineStorageKey, readSavedEntryNamed, resetOfflineCacheForTests, serializeSnapshot } from "./offline-cache";
 import { flushPendingLocalInvoices, rememberLocalInvoice } from "./invoice-cache";
 import { invoiceStockMovements, productDeltas } from "./local-ledger";
 import { devicePartyBalances } from "./party-balances";
@@ -44,6 +45,32 @@ const saleReturn = {
 const seeded = (snap: Record<string, { data: unknown; savedAt: number }>) =>
   localStorage.setItem(offlineStorageKey(USER), serializeSnapshot(snap as never));
 
+/**
+ * **القراءة بنفس طريقة الشاشة** (٣١ ديسمبر ٢٠٢٦): التست كان بيقرا اسم واحد (`invoices`) ويستنى
+ * المرتجع فيه. والحفظ بيكتب الاسم **المقيّد** `invoices:<scope>` (`invoice-cache.ts:971`)، فالصف
+ * موجود على الجهاز والتست بيبص في اسم تاني — الفحص على `main` عند `7b3e941` بيطلع نفس الفشلين،
+ * يعني مفيش انحدار، التست بيقيس اسم مش المسار.
+ *
+ * الشاشة بتقرا **اتحاد خمس أسماء** وترتّب بأحدث كتابة (`data.ts` → `invoicesForScreen`):
+ * `invoices_saved` · `invoices:<scope>` · `invoices` · `invoices_full:<scope>` · `invoices_full`،
+ * والدمج بـ`unionByFreshness` نفسه. الاختبار بيقرا بنفس الاتحاد، مش باسم واحد.
+ */
+const screenNames = async (): Promise<string[]> => {
+  const { scopeKey } = await import("./rep-scope");
+  return ["invoices_saved", `invoices:${scopeKey()}`, "invoices", `invoices_full:${scopeKey()}`, "invoices_full"];
+};
+
+const readLikeTheScreen = async (): Promise<Invoice[]> => {
+  const lists: Array<{ rows?: Invoice[]; savedAt: number }> = [];
+
+  for (const name of await screenNames()) {
+    const stamped = await readSavedEntryNamed<Invoice[]>(USER, name).catch(() => undefined);
+    const rows = Array.isArray(stamped?.data) ? stamped!.data : undefined;
+    lists.push(rows ? { rows, savedAt: stamped?.savedAt ?? 0 } : { savedAt: stamped?.savedAt ?? 0 });
+  }
+  return unionByFreshness(lists);
+};
+
 beforeEach(() => {
   USER = `u-return-${Math.random().toString(36).slice(2, 10)}`;
   localStorage.clear();
@@ -65,7 +92,7 @@ describe("المرتجع بعد إعادة الفتح", () => {
 
     // «إعادة الفتح»: قراءة جديدة من نسخة الجهاز.
     resetOfflineCacheForTests();
-    const invoices = (await readOfflineEntry<Invoice[]>("invoices", USER)) ?? [];
+    const invoices = await readLikeTheScreen();
     expect(invoices.map((i) => i.id).sort()).toEqual(["r1", "s1"]);
     const stored = invoices.find((i) => i.id === "r1");
     expect(stored?.invoice_type).toBe("sale_return");
@@ -80,7 +107,7 @@ describe("المرتجع بعد إعادة الفتح", () => {
     // مسار الحفظ، فالاختبار بينتظر الدورة اللي بتكتبها — الحارس زي ما هو، التوقيت بقى لاحق.
     await flushPendingLocalInvoices();
     resetOfflineCacheForTests();
-    const invoices = (await readOfflineEntry<Invoice[]>("invoices", USER)) ?? [];
+    const invoices = await readLikeTheScreen();
 
     const balance = devicePartyBalances({ customers: [{ id: "c1", opening_balance: 0 } as never], suppliers: [], invoices, payments: [] as Payment[] }).get("customer:c1");
     expect(balance).toBe(700);
