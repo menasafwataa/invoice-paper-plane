@@ -297,9 +297,13 @@ class AddInvoiceTest {
         assertEquals(0.0, d.remaining!!, 0.005)
     }
 
-    /** **بلوك الحساب ما بيتجمّدش**: فاتورة قديمة بلوكها بيتحرك مع رصيد الطرف بعد أي مستند جديد. */
+    /**
+     * **بلوك المستند = الرصيد لحد المستند، مش رصيد الطرف النهارده** (قاعدة مينا المعتمدة):
+     * فاتورة قديمة رقمها ما بيتغيّرش لما تيجي مستندات بعدها، والفرق بينها وبين الرصيد الحيّ
+     * هو المستندات اللي بعدها بس. التقارير هي اللي بتقرا الرصيد الحيّ — الاتنين منفصلين في الكود.
+     */
     @Test
-    fun stored_block_follows_the_party_balance() {
+    fun stored_block_is_the_document_balance_not_todays() {
         val s = store()
         val customer = party(s, "اسلام سوبر ماركت الاسراء")
         fun draft(price: Double) = BackupStore.InvoiceDraft(
@@ -307,14 +311,20 @@ class AddInvoiceTest {
             createdAt = Instant.now().toString(),
             lines = listOf(BackupStore.DraftLine(null, "بضاعة", null, qty = 1.0, price = price)),
         )
+        val before = s.partyStatement(customer.id)!!.closing
         val first = s.saveInvoice(draft(100.0))
-        val balanceAfterFirst = s.invoiceDetail(first)!!.balanceAfter
+        val block = org.json.JSONObject(s.invoiceDetail(first)!!.balanceBlockJson!!)
+        val afterFirst = s.invoiceDetail(first)!!.balanceAfter
+        // الخمسة سطور بتقفل على المستند نفسه
+        assertEquals(block.getDouble("previous") + block.getDouble("total"), block.getDouble("grand"), 0.005)
+        assertEquals(block.getDouble("grand") - block.getDouble("paid"), block.getDouble("current"), 0.005)
+        assertEquals(afterFirst, block.getDouble("current"), 0.005)
+        assertEquals("السابق = رصيد الطرف قبل المستند", before + 100.0, afterFirst, 0.005)
         s.saveInvoice(draft(50.0))
-        val balanceNow = s.partyStatement(customer.id)!!.closing
+        val live = s.partyStatement(customer.id)!!.closing
         val d = s.invoiceDetail(first)!!
-        assertEquals(balanceNow, d.balanceAfter, 0.005)
-        assertTrue("البلوك لازم يتحرك مع الرصيد", d.balanceAfter != balanceAfterFirst)
-        assertTrue(d.balanceBlockJson!!.contains("\"current\":" + balanceNow.toString().substringBefore(".")))
+        assertEquals("بلوك المستند ما بيتحركش مع مستند جاي بعده", afterFirst, d.balanceAfter, 0.005)
+        assertEquals("الرصيد الحيّ = بلوك المستند + اللي بعده", live, d.balanceAfter + 50.0, 0.005)
     }
 
     /** **الملف المصدَّر بيقول عدده الحقيقي** — إضافة مستند ما تطلعش «استيراد ناقص». */
@@ -358,10 +368,10 @@ class AddInvoiceTest {
         val first = s.saveInvoice(draft(100.0))
         s.saveInvoice(draft(50.0))
         val onDevice = s.invoiceDetail(first)!!
-        val balanceNow = s.partyStatement(customer.id)!!.closing
-        assertEquals(balanceNow, onDevice.balanceAfter, 0.005)
         val block = org.json.JSONObject(onDevice.balanceBlockJson!!)
         assertEquals(block.getDouble("previous") + block.getDouble("total"), block.getDouble("grand"), 0.005)
+        assertEquals(block.getDouble("grand") - block.getDouble("paid"), block.getDouble("current"), 0.005)
+        assertEquals(block.getDouble("current"), onDevice.balanceAfter, 0.005)
 
         val out = File(ctx.cacheDir, "export4.json.gz")
         FileOutputStream(out).use { s.exportBackup(it) }
@@ -370,7 +380,6 @@ class AddInvoiceTest {
         FileInputStream(out).use { fresh.importBackup(it) }
         val back = fresh.invoiceDetail(first)!!
         assertEquals(onDevice.balanceAfter, back.balanceAfter, 0.005)
-        assertEquals(balanceNow, back.balanceAfter, 0.005)
         val backBlock = org.json.JSONObject(back.balanceBlockJson!!)
         assertEquals(block.getDouble("grand"), backBlock.getDouble("grand"), 0.005)
         assertEquals(block.getDouble("current"), backBlock.getDouble("current"), 0.005)
