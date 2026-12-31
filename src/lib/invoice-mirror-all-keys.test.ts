@@ -40,6 +40,27 @@ const readList = async (name: string): Promise<Array<Record<string, unknown>>> =
   return Array.isArray(rows) ? rows : [];
 };
 
+/**
+ * **القايمة اللي الشاشة بتقراها فعلًا** (٣١ ديسمبر ٢٠٢٦): بعد قرار «قايمة واحدة في الحفظ، مش تلاتة»
+ * (٢٨ ديسمبر، `invoice-cache.ts:960-975`) الحفظ بيكتب `invoices:<scope>` بس، والشاشة بتقرا اتحاد
+ * خمسة أسماء (`data.ts` → `invoicesForScreen`). التست كان بيعدّد التلاتة القديمة، فبقى يقول «الصف
+ * مش موجود» وهو موجود في الاسم الصح. السؤال اللي الحارس بيقيسه زي ما هو: **بعد الحفظ الفاتورة في
+ * القايمة اللي المستخدم بيشوفها، وبتعديلها مرة واحدة بالعدد الجديد**.
+ */
+const readScreenList = async (): Promise<Array<Record<string, unknown>>> => {
+  const { unionByFreshness } = await import("./data");
+  const { readSavedEntryNamed } = await import("./offline-cache");
+  const { scopeKey } = await import("./rep-scope");
+  const names = ["invoices_saved", `invoices:${scopeKey()}`, "invoices", `invoices_full:${scopeKey()}`, "invoices_full"];
+  const lists: Array<{ rows?: Invoice[]; savedAt: number }> = [];
+  for (const name of names) {
+    const stamped = await readSavedEntryNamed<Invoice[]>(USER, name).catch(() => undefined);
+    const rows = Array.isArray(stamped?.data) ? stamped!.data : undefined;
+    lists.push(rows ? { rows, savedAt: stamped?.savedAt ?? 0 } : { savedAt: stamped?.savedAt ?? 0 });
+  }
+  return unionByFreshness(lists) as unknown as Array<Record<string, unknown>>;
+};
+
 describe("حفظ فاتورة: كل مرايا القايمة بتتحدّث بنفس الصف", () => {
   beforeEach(() => {
     localStorage.clear();
@@ -51,12 +72,10 @@ describe("حفظ فاتورة: كل مرايا القايمة بتتحدّث ب�
     await rememberLocalInvoice(USER, inv());
     await flushPendingLocalInvoices();
 
-    for (const name of ["invoices_full:owner", "invoices:owner", "invoices_recent:owner"]) {
-      const rows = await readList(name);
-      const hit = rows.find((r) => r["id"] === "i9");
-      expect(hit, name).toBeTruthy();
-      expect(hit?.["total"], name).toBe(400);
-    }
+    const rows = await readScreenList();
+    const hits = rows.filter((r) => r["id"] === "i9");
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.["total"]).toBe(400);
   });
 
   it("تعديل فاتورة موجودة: كل مرايا القايمة بتشيل العدد الجديد مش القديم", async () => {
@@ -66,10 +85,8 @@ describe("حفظ فاتورة: كل مرايا القايمة بتتحدّث ب�
     await rememberLocalInvoice(USER, inv({ total: 400 }));
     await flushPendingLocalInvoices();
 
-    for (const name of ["invoices_full:owner", "invoices:owner", "invoices_recent:owner"]) {
-      const rows = await readList(name);
-      expect(rows.filter((r) => r["id"] === "i9"), name).toHaveLength(1);
-      expect(rows.find((r) => r["id"] === "i9")?.["total"], name).toBe(400);
-    }
+    const rows = await readScreenList();
+    expect(rows.filter((r) => r["id"] === "i9")).toHaveLength(1);
+    expect(rows.find((r) => r["id"] === "i9")?.["total"]).toBe(400);
   });
 });

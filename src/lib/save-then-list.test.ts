@@ -72,7 +72,11 @@ describe("فاتورة اتحفظت على الجهاز: بتظهر في الق�
 
   it("القايمة بتحمل بنود الفاتورة اللي عليها", async () => {
     await rememberLocalInvoice(uid, invoice({ invoice_items: lines }) as never);
-    const list = await invoicesForScreen(uid);
+    /**
+     * **المستندات بتتقرا لما الشاشة تطلبها** (٢٧ ديسمبر ٢٠٢٦): `withDocuments` مطلوب عشان بنود
+     * صف المستند تدخل القايمة؛ مسار `limit` بيستغنى عنها عشان الذاكرة (٢٧ كيلو للفاتورة).
+     */
+    const list = await invoicesForScreen(uid, { withDocuments: true });
     const row = list.find((r) => r.id === "inv-new-1") as unknown as { invoice_items?: unknown[] } | undefined;
     expect(row?.invoice_items?.length ?? 0).toBe(2);
   });

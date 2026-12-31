@@ -14,6 +14,15 @@ vi.mock("./offline-cache", async (orig) => {
     writeOfflineEntry: async (_uid: string, key: string, payload: { data: unknown }) => {
       store.set(key, payload.data);
     },
+    /**
+     * **الحفظ بيتأكد بالقراءة** (٢٨ ديسمبر ٢٠٢٦): `rememberLocalInvoice` بيكتب بـ
+     * `writeOfflineEntryVerified` مش `writeOfflineEntry`، فالمحاكاة القديمة كانت بتسيب الكتابة
+     * تروح للمخزن الحقيقي والماب يفضل فاضي. ده نقص في المحاكاة، مش بنود ضايعة.
+     */
+    writeOfflineEntryVerified: async (_uid: string, key: string, payload: { data: unknown }) => {
+      store.set(key, payload.data);
+      return true;
+    },
   };
 });
 

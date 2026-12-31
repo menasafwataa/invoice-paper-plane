@@ -68,7 +68,12 @@ describe("invoicesForScreen — الميمو", () => {
     // نفس اللي بيحصل مع الحفظ: صف المستند بيتكتب، وكاش المستندات بيتصفّر.
     await writeOfflineEntry(UID, "invoice:inv-9", { data: invoice(9), savedAt } as never);
     forgetInvoiceDocuments();
-    const second = await invoicesForScreen(UID);
+    /**
+     * **المستندات بتتقرا لما الشاشة تطلبها** (٢٧ ديسمبر ٢٠٢٦): `withDocuments` مطلوب عشان صف
+     * المستند يدخل البناء؛ مسار `limit` مثلًا بيستغنى عنها عشان الذاكرة. الاختبار كان بينادي من
+     * غيرها وبيتوقع الصف — ده اللي اتغيّر، مش سلوك القراءة.
+     */
+    const second = await invoicesForScreen(UID, { withDocuments: true });
     expect(second).not.toBe(first);
     expect(second.map((r) => r.id)).toContain("inv-9");
   });

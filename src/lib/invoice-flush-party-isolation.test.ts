@@ -29,6 +29,20 @@ vi.mock("./offline-cache", async (orig) => {
 
 const USER = "u-party";
 
+const readScreenList = async (): Promise<Array<Record<string, unknown>>> => {
+  const { unionByFreshness } = await import("./data");
+  const { readSavedEntryNamed } = await import("./offline-cache");
+  const { scopeKey } = await import("./rep-scope");
+  const names = ["invoices_saved", `invoices:${scopeKey()}`, "invoices", `invoices_full:${scopeKey()}`, "invoices_full"];
+  const lists: Array<{ rows?: import("./types").Invoice[]; savedAt: number }> = [];
+  for (const name of names) {
+    const stamped = await readSavedEntryNamed<import("./types").Invoice[]>(USER, name).catch(() => undefined);
+    const rows = Array.isArray(stamped?.data) ? stamped!.data : undefined;
+    lists.push(rows ? { rows, savedAt: stamped?.savedAt ?? 0 } : { savedAt: stamped?.savedAt ?? 0 });
+  }
+  return unionByFreshness(lists) as unknown as Array<Record<string, unknown>>;
+};
+
 const inv = () =>
   ({
     id: "i7",
@@ -61,20 +75,30 @@ describe("فشل قايمة طرف ما بيمنعش قوايم الفواتير
     await rememberLocalInvoice(USER, inv());
     await flushPendingLocalInvoices().catch(() => undefined);
 
-    for (const name of ["invoices_full:owner", "invoices:owner", "invoices_recent:owner"]) {
-      const rows = await readList(name);
-      expect(rows.some((r) => r["id"] === "i7"), name).toBe(true);
-    }
+    /**
+     * **القايمة اللي الشاشة بتقراها** (٣١ ديسمبر ٢٠٢٦): الحفظ بيكتب `invoices:<scope>` بس (قرار
+     * ٢٨ ديسمبر)، والشاشة بتقرا اتحاد خمسة أسماء. التست كان بيعدّد التلاتة القديمة.
+     */
+    const rows = await readScreenList();
+    expect(rows.some((r) => r["id"] === "i7")).toBe(true);
   });
 
   it("الصف ما بيتشالش من المستني لو ولا قايمة اتكتبت", async () => {
     const { rememberLocalInvoice, flushPendingLocalInvoices, pendingListRowCount } = await import("./invoice-cache");
     await rememberLocalInvoice(USER, inv());
     // مفيش قايمة بتتكتب: نلغي كل كتابة.
+    /**
+     * **الكتابة بقت متأكدة بالقراءة** (٢٨ ديسمبر ٢٠٢٦): الـflush بيكتب بـ`writeOfflineEntryVerified`
+     * مش `writeOfflineEntry`، فسباي على التانية ما بقاش بيمنع أي كتابة. الحارس زي ما هو: لو ولا
+     * قايمة اتكتبت، الصف يفضل مستني.
+     */
     const oc = await import("./offline-cache");
-    const spy = vi.spyOn(oc, "writeOfflineEntry").mockRejectedValue(new Error("all refused"));
+    const spies = [
+      vi.spyOn(oc, "writeOfflineEntry").mockRejectedValue(new Error("all refused")),
+      vi.spyOn(oc, "writeOfflineEntryVerified").mockResolvedValue(false),
+    ];
     await flushPendingLocalInvoices().catch(() => undefined);
-    spy.mockRestore();
+    for (const spy of spies) spy.mockRestore();
     expect(pendingListRowCount(USER)).toBeGreaterThan(0);
   });
 });
