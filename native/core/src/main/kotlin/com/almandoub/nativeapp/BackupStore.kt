@@ -475,7 +475,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
         data class Pay(val party: String?, val invoiceId: String?, val amount: Double, val direction: String?, val partyType: String?)
         val payments = sql.query(
-            "SELECT party_key, invoice_id, COALESCE(amount,0), direction, party_type FROM payments",
+            // **سندات ردّ الكاش مستثناة**: المرتجع بيحمل الكاش في `refund_cash`، والسند ده للعرض بس.
+            "SELECT party_key, invoice_id, COALESCE(amount,0), direction, party_type FROM payments WHERE id NOT LIKE 'refund-%'",
         ).map {
             Pay(
                 party = it[0] as? String,
@@ -1299,10 +1300,80 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 appendRow("invoice_items", it)
                 projectItem(it, it.optString("id"))
             }
+            syncRefundVoucher(id)
             computeDerived()
             writeBlock(id)
         }
         return id
+    }
+
+    /** سند ردّ الكاش بتاع مرتجع (للعرض والمراجعة) — أو null لو مفيش كاش رجع. */
+    fun refundVoucher(invoiceId: String): Triple<String, Double, String>? =
+        sql.query(
+            "SELECT number, COALESCE(amount,0), COALESCE(direction,'') FROM payments WHERE id = ? LIMIT 1",
+            listOf("refund-$invoiceId"),
+        ).firstOrNull()?.let {
+            Triple(it[0] as? String ?: "", (it[1] as? Number)?.toDouble() ?: 0.0, it[2] as? String ?: "")
+        }
+
+    /**
+     * **سند ردّ الكاش**: المرتجع اللي بيرجّع كاش بياخد سند في القايمة زي الويب بالحرف.
+     * السند ده **مستثنى من كل حساب رصيد** (`id NOT LIKE 'refund-%'`) لأن الكاش محسوب على
+     * المستند نفسه في `refund_cash` — نفس قاعدة الويب: الفاتورة هي المسار الوحيد للفلوس،
+     * والسند موجود للعرض والمراجعة بس.
+     */
+    private fun syncRefundVoucher(invoiceId: String) {
+        val row = sql.query(
+            """SELECT type, COALESCE(party_key, party_id), COALESCE(refund_cash,0),
+                      COALESCE(number,''), COALESCE(created_at,''), COALESCE(cairo_day,'')
+               FROM invoices WHERE id = ? LIMIT 1""",
+            listOf(invoiceId),
+        ).firstOrNull() ?: return
+        val type = row[0] as? String ?: return
+        val partyKey = row[1] as? String
+        val refund = (row[2] as? Number)?.toDouble() ?: 0.0
+        val invoiceNumber = row[3] as? String ?: ""
+        val createdAt = row[4] as? String ?: nowIso()
+        val day = row[5] as? String ?: cairoDay(createdAt)
+        val voucherId = "refund-$invoiceId"
+        val isReturn = type == "sale_return" || type == "purchase_return"
+        if (!isReturn || refund <= 0.0 || partyKey.isNullOrBlank()) {
+            sql.exec("DELETE FROM payments WHERE id = ?", listOf(voucherId))
+            return
+        }
+        val partyType = if (type == "purchase_return") "supplier" else "customer"
+        // صرف للعميل في مرتجع البيع، وقبض من المورد في مرتجع الشراء.
+        val direction = if (type == "purchase_return") "in" else "out"
+        val draft = VoucherDraft(
+            partyType = partyType,
+            partyId = partyKey,
+            amount = refund,
+            method = "cash",
+            direction = direction,
+            invoiceId = invoiceId,
+            createdAt = createdAt,
+            notes = "ردّ كاش مرتجع $invoiceNumber",
+        )
+        val exists = sql.query("SELECT 1 FROM payments WHERE id = ? LIMIT 1", listOf(voucherId)).isNotEmpty()
+        val number = if (exists) {
+            sql.query("SELECT number FROM payments WHERE id = ? LIMIT 1", listOf(voucherId))
+                .firstOrNull()?.get(0) as? String ?: nextVoucherNumber(draft)
+        } else {
+            nextVoucherNumber(draft)
+        }
+        val obj = voucherJson(voucherId, number, draft)
+        obj.put("cairo_day", day)
+        if (exists) {
+            val seq = chunkOf("payments", voucherId)
+            if (seq != null) {
+                rewriteRows("payments", { it.optString("id") == voucherId }, listOf(obj), setOf(seq))
+            } else {
+                appendRow("payments", obj)
+            }
+        } else {
+            appendRow("payments", obj)
+        }
+        projectPayment(obj, voucherId)
     }
 
     /** **تعديل فاتورة**: نفس المعرّف والرقم والتاريخ، والبنود والمخزون بيتظبطوا بالفرق. */
@@ -1346,6 +1417,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             // المستند اللي كميته متسجّلة جوه `products.qty` بيتظبط بالفرق؛ اللي كميته بتتحسب من
             // بنوده (زي كل المستورد) مفيش حاجة تتظبط فيه.
             if (stockApplied) applyStock(draft.type, draft.lines, 1.0)
+            syncRefundVoucher(id)
             computeDerived()
             writeBlock(id)
         }
@@ -1412,7 +1484,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         for (r in sql.query(
             """SELECT id, COALESCE(party_type,''), party_id, invoice_id, direction,
                       COALESCE(created_ms,0), COALESCE(voucher_delta,0)
-               FROM payments""",
+               FROM payments WHERE id NOT LIKE 'refund-%'""",
         )) {
             val id = r[0] as? String ?: continue
             val ptype = r[1] as? String ?: ""
@@ -1613,6 +1685,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
         for (r in sql.query("SELECT id, party_type, direction, amount FROM payments")) {
             val id = r[0] as? String ?: continue
+            // سند ردّ الكاش ما بيحرّكش رصيد: الكاش محسوب على المستند نفسه (refund_cash).
+            if (id.startsWith("refund-")) {
+                sql.exec("UPDATE payments SET voucher_delta = 0 WHERE id = ?", listOf(id))
+                continue
+            }
             val partyType = r[1] as? String
             val direction = r[2] as? String
             val amount = (r[3] as? Number)?.toDouble() ?: 0.0
@@ -1631,7 +1708,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                  + COALESCE((SELECT SUM(i.party_effect) FROM invoices i
                              WHERE i.party_key = parties.id AND COALESCE(i.kept, 1) = 1), 0)
                  + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
-                             WHERE y.party_key = parties.id), 0)"""
+                             WHERE y.party_key = parties.id AND y.id NOT LIKE 'refund-%'), 0)"""
         )
 
     }
@@ -1742,7 +1819,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                           + COALESCE((SELECT SUM(i.party_effect) FROM invoices i
                                       WHERE i.party_key = p.id AND COALESCE(i.kept,1) = 1), 0)
                           + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
-                                      WHERE y.party_key = p.id), 0)
+                                      WHERE y.party_key = p.id AND y.id NOT LIKE 'refund-%'), 0)
                    FROM parties p WHERE p.id = ? LIMIT 1""",
                 listOf(partyId),
             ).firstOrNull()
@@ -1928,7 +2005,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
         val vouchers = sql.query(
             """SELECT created_at, number, amount, COALESCE(voucher_delta,0)
-               FROM payments WHERE party_key = ?""",
+               FROM payments WHERE party_key = ? AND id NOT LIKE 'refund-%'""",
             listOf(id),
         )
         for (r in vouchers) {
@@ -2325,7 +2402,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                                   AND i.cairo_day >= ? AND i.cairo_day <= ?), 0),
                       -- **المحصّل بينزل بالكاش اللي رجع** (قاعدة الويب: الفاتورة هي المسار الوحيد)
                       COALESCE((SELECT SUM(-y.voucher_delta) FROM payments y
-                                WHERE y.party_key = p.id AND y.cairo_day >= ? AND y.cairo_day <= ?), 0)
+                                WHERE y.party_key = p.id AND y.id NOT LIKE 'refund-%'
+                                  AND y.cairo_day >= ? AND y.cairo_day <= ?), 0)
                         - COALESCE((SELECT SUM(COALESCE(i.refund_cash,0)) FROM invoices i
                                 WHERE i.party_key = p.id AND COALESCE(i.kept,1) = 1
                                   AND i.type IN ('sale_return','purchase_return')

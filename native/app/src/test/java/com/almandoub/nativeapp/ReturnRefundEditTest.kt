@@ -76,9 +76,12 @@ class ReturnRefundEditTest {
         assertEquals(0.0, s.invoiceDetail(id)!!.refundCash, 0.005)
     }
 
-    /** التعديل ما بيعملش سند مكرر: عدد السندات ما بيتغيّرش لما الكاش بيتغيّر. */
+    /**
+     * **سند ردّ الكاش موجود في القايمة مرة واحدة**، وبيتحدّث مع الكاش بدل ما يتكرر، وما بيحرّكش
+     * الرصيد مرتين: الكاش محسوب على المستند، والسند مستثنى من حساب الرصيد (نفس قاعدة الويب).
+     */
     @Test
-    fun editing_the_refund_does_not_leave_a_stray_voucher() {
+    fun the_refund_has_one_voucher_row_that_follows_the_cash() {
         val s = store()
         val c = customer(s, "عميل تاني")
         val draft = BackupStore.InvoiceDraft(
@@ -88,11 +91,22 @@ class ReturnRefundEditTest {
             refundCash = 100.0,
         )
         val id = s.saveInvoice(draft)
-        // مفيش سند اتكتب للمرتجع: الكاش على المستند نفسه (قاعدة الويب: «الفاتورة هي المسار الوحيد»)
-        assertEquals(0, s.partyStatement(c.id)!!.voucherCount)
+        // المرتجع بياخد سند واحد للكاش (صرف للعميل)، ورصيده ما بيتأثرش بيه (الكاش على المستند)
+        val v1 = s.refundVoucher(id)!!
+        assertEquals(100.0, v1.second, 0.005)
+        assertEquals("out", v1.third)
+        assertEquals(-200.0, s.partyStatement(c.id)!!.closing, 0.005)
         assertTrue(s.updateInvoice(id, draft.copy(refundCash = 250.0)))
-        assertEquals(0, s.partyStatement(c.id)!!.voucherCount)
+        // نفس السند، الرقم ما بيتغيّرش، والمبلغ بيتحرك مع الكاش
+        val v2 = s.refundVoucher(id)!!
+        assertEquals(v1.first, v2.first)
+        assertEquals(250.0, v2.second, 0.005)
         assertEquals(250.0, s.invoiceDetail(id)!!.refundCash, 0.005)
+        assertEquals(-50.0, s.partyStatement(c.id)!!.closing, 0.005)
+        // ورجّع الكاش صفر: السند بيتشال
+        assertTrue(s.updateInvoice(id, draft.copy(refundCash = 0.0)))
+        assertEquals(null, s.refundVoucher(id))
+        assertEquals(-300.0, s.partyStatement(c.id)!!.closing, 0.005)
     }
 
     /**
