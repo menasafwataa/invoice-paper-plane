@@ -126,6 +126,9 @@ class ScreenshotTest {
         val team = Robolectric.buildActivity(TeamActivity::class.java).setup().get()
         shoot(team, "12-team", height = 1600)
 
+        val vouchers = Robolectric.buildActivity(VouchersActivity::class.java).setup().get()
+        shoot(vouchers, "14-vouchers", height = 1600)
+
         val diag = Robolectric.buildActivity(DiagnosticsActivity::class.java).setup().get()
         shoot(diag, "13-diagnostics", height = 1800)
 

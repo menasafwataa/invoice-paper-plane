@@ -880,6 +880,57 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val createdAt: String,
     )
 
+    data class VoucherRow(
+        val id: String,
+        val number: String,
+        val partyName: String,
+        val amount: Double,
+        val direction: String,
+        val day: String,
+        val method: String,
+        val invoiceNumber: String?,
+        /** أثر السند على رصيد الطرف: سالب = فلوس دخلت، موجب = فلوس خرجت. */
+        val delta: Double,
+    )
+
+    /** **قايمة السندات**: الأحدث الأول، والبحث بالرقم أو اسم الطرف أو المبلغ. */
+    fun vouchersPage(offset: Int, limit: Int, query: String? = null): List<VoucherRow> {
+        val q = query?.trim().orEmpty()
+        val where = StringBuilder("1=1")
+        val args = ArrayList<Any?>()
+        if (q.isNotEmpty()) {
+            where.append(" AND (COALESCE(y.number,'') LIKE ? OR COALESCE(p.name,'') LIKE ? OR CAST(COALESCE(y.amount,0) AS TEXT) LIKE ?)")
+            val like = "%$q%"
+            args.add(like); args.add(like); args.add(like)
+        }
+        args.add(limit); args.add(offset)
+        return sql.query(
+            """SELECT y.id, COALESCE(y.number,''), COALESCE(p.name, ''), COALESCE(y.amount,0),
+                      COALESCE(y.direction,''), COALESCE(y.cairo_day,''), COALESCE(y.method,''),
+                      (SELECT i.number FROM invoices i WHERE i.id = y.invoice_id LIMIT 1),
+                      COALESCE(y.voucher_delta, 0)
+               FROM payments y LEFT JOIN parties p ON p.id = y.party_key
+               WHERE $where
+               ORDER BY COALESCE(y.created_ms,0) DESC, y.id DESC LIMIT ? OFFSET ?""",
+            args,
+        ).map {
+            VoucherRow(
+                id = it[0] as String,
+                number = it[1] as? String ?: "",
+                partyName = it[2] as? String ?: "",
+                amount = (it[3] as? Number)?.toDouble() ?: 0.0,
+                direction = it[4] as? String ?: "",
+                day = it[5] as? String ?: "",
+                method = it[6] as? String ?: "",
+                invoiceNumber = (it[7] as? String)?.ifBlank { null },
+                delta = (it[8] as? Number)?.toDouble() ?: 0.0,
+            )
+        }
+    }
+
+    fun countVouchers(): Int =
+        (sql.query("SELECT COUNT(*) FROM payments", emptyList<String>()).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+
     fun voucher(id: String): Voucher? {
         val r = sql.query(
             """SELECT p.id, COALESCE(p.number,''), COALESCE(p.party_type,'customer'), p.party_id,
