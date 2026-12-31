@@ -22,7 +22,17 @@ object StoreInfo {
 
     /** الدور والنسخة المدفوعة برضه بره القاعدة، عشان ما يتمسحوش مع تغيير شكلها. */
     /** **الحذف للمالك والمدير بس** — المشرف والمندوب ما يمسحوش مستندات. */
-    fun canDelete(ctx: android.content.Context): Boolean = role(ctx) in setOf("owner", "manager")
+    fun canDelete(ctx: android.content.Context): Boolean = can(ctx, "invoice_edit_delete")
+
+    /** الدور الحالي كـ`Role` (أي قيمة غريبة = مندوب، زي الويب). */
+    fun roleOf(ctx: Context): Role = Role.of(role(ctx))
+
+    /**
+     * **صلاحية واحدة بالسؤال**: الصفوف (role/user) لسه مش موجودة على الجهاز — الجهاز دلوقتي
+     * مستخدم واحد — فالحكم بالافتراضي بتاع الدور، وده نفسه اللي في الويب.
+     */
+    fun can(ctx: Context, key: String): Boolean =
+        allowedFor(PermissionRows(), Person("local", "local", roleOf(ctx)), key)
 
     fun role(ctx: Context): String = prefs(ctx).getString("role", "owner") ?: "owner"
 

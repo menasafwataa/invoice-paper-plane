@@ -107,8 +107,8 @@ class MainActivity : Activity() {
         settingsBtn.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
         barViews.add(settingsBtn)
 
-        // الدور: المندوب ما يشوفش الحسابات ولا التقارير.
-        if (StoreInfo.role(this) != "rep") {
+        // **الأدوار بقت بالصلاحيات مش بالاسم**: الشاشة بتظهر لو الدور عنده مفتاحها.
+        if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "customers")) {
             val reportsBtn = Button(this).apply { text = "التقارير" }
             reportsBtn.setOnClickListener { startActivity(Intent(this, ReportsActivity::class.java)) }
             barViews.add(reportsBtn)
