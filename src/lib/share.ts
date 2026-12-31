@@ -1169,7 +1169,7 @@ function invoiceHtmlThermal(
    * ٦٠ سطر فيها عروض في أولها كانت تطبع جزء من التوفير أو ما تطبعوش خالص. الرقم بقى جاي من
    * الفاتورة كلها زي `qtyTotal` و`itemsTotal`.
    */
-  page?: { index: number; total: number; last: boolean; qtyTotal: string; itemsTotal: number; promo: number },
+  page?: { index: number; total: number; last: boolean; qtyTotal: string; itemsTotal: number; promo: number; /** عدد البنود اللي قبل الورقة دي — ترقيم الصنف بيكمل، ما يبدأش من ١ تاني. */ first?: number },
 ): string {
   // A customer typed on the invoice has an account too (it starts at zero), so his balance block
   // belongs on the paper exactly like a saved customer's.
@@ -1223,7 +1223,7 @@ function invoiceHtmlThermal(
         const total = blankCell(it.total) ? "—" : cellMoney(it.total);
         return `<tr class="n"><td class="name" colspan="2">${name}</td></tr><tr class="q"><td class="calc"><span dir="ltr">${q}${it.unit ? ` ${escapeHtml(it.unit)}` : ""} × ${price}</span></td><td class="num money">${total}</td></tr>`;
       }
-      return `<tr><td class="ix">${i + 1}</td><td class="name">${name}</td><td class="num">${blankCell(it.qty) ? "—" : pnum(qtyText(it.qty))}${it.unit ? ` <span class="u">${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${blankCell(it.price) ? "—" : cellMoney(it.price)}</td><td class="num money">${blankCell(it.total) ? "—" : cellMoney(it.total)}</td></tr>`;
+      return `<tr><td class="ix">${(page?.first ?? 0) + i + 1}</td><td class="name">${name}</td><td class="num">${blankCell(it.qty) ? "—" : pnum(qtyText(it.qty))}${it.unit ? ` <span class="u">${escapeHtml(it.unit)}</span>` : ""}</td><td class="num">${blankCell(it.price) ? "—" : cellMoney(it.price)}</td><td class="num money">${blankCell(it.total) ? "—" : cellMoney(it.total)}</td></tr>`;
     })
     .join("");
 
@@ -1439,7 +1439,22 @@ export function invoicePagesHtml(
   for (let i = 0; i < pages; i++) {
     const slice = items.slice(i * perPage, (i + 1) * perPage);
     const last = i === pages - 1;
-    out.push(invoiceHtmlThermal(invoice, slice, settings, bal, paper, note, { index: i + 1, total: pages, last, qtyTotal, itemsTotal, promo: promoTotal }));
+    out.push(
+      invoiceHtmlThermal(invoice, slice, settings, bal, paper, note, {
+        index: i + 1,
+        total: pages,
+        last,
+        qtyTotal,
+        itemsTotal,
+        promo: promoTotal,
+        /**
+         * **ترقيم الصنف بيكمل على الورقة التانية** (٣١ ديسمبر ٢٠٢٦): الورقة كانت بتعيد الترقيم من ١،
+         * ففاتورة ٤٠ صنف على ٨٠ مم تطلع ورقتين: الأولى ١–٣٥ والتانية ١–٥ — والعميل يقرا التانية
+         * كأنها فاتورة تانية (وفي الداتا ٣ فواتير بـ٤٠ سطر فعلاً).
+         */
+        first: i * perPage,
+      }),
+    );
   }
   return out;
 }
