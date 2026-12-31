@@ -1,4 +1,5 @@
 import { partyBalance } from './party-balance-reference';
+import { statementRows } from './accounting';
 import { describe, expect, it } from "vitest";
 import { applyDeletes, applyQueuedPartyWrites, applyPendingStops, applyPendingStock, applyPendingTransfers, applyQueuedInvoiceWrites, applyQueuedPaymentWrites, isPendingProduct, mergeOrders, mergePendingProducts, applyTeamPending, pendingAsInvoices, pendingAsOrders, pendingAsPayments, pendingExtraPayments, pendingAsProducts, pendingDeletedIds, pendingStops } from "./pending";
 
@@ -362,5 +363,59 @@ describe("pending parties overlay", () => {
     ];
     expect(applyQueuedPartyWrites([party("c1", "قديم")], writes, "customers")).toHaveLength(0);
     expect(applyQueuedPartyWrites([party("sup-1", "مورد")], writes, "suppliers").map((p) => p.name)).toEqual(["مورد أوف لاين", "مورد"]);
+  });
+});
+
+/**
+ * **تعديل السند المعلّق بيوصل لكل مخرج، والشكل نضيف** (٣١ ديسمبر ٢٠٢٦).
+ *
+ * العيب اللي الحراس دول بيمنعوه: التعديل كان بيتخزّن مغلّف (`{ patch, at }`) وبيتفرد على الصف زي ما
+ * هو، فالسند كان بياخد مفتاح `patch` والمبلغ يفضل قديم — تعديل ١٠٠ ⇒ ٣٠ كان بيتقال «اتحفظ» والرقم
+ * زي ما هو على الشاشة والكشف والورق لحد ما السيرفر يرد.
+ */
+describe("تعديل سند معلّق: الرقم بيوصل، والشكل نضيف", () => {
+  const at = (iso: string) => Date.parse(iso);
+  const write = (op: string, args: unknown, createdAt = Date.parse("2026-12-09T00:00:00.000Z")) =>
+    ({ qid: "W1", clientId: "x", createdAt, attempts: 0, op, args }) as unknown as QueuedWrite;
+  const pay = () =>
+    ({
+      id: "p1",
+      party_type: "customer",
+      party_id: "c1",
+      party_name: "عميل",
+      amount: 100,
+      notes: null,
+      method: "cash",
+      reference: null,
+      created_at: "2026-12-08T08:00:00.000Z",
+    }) as unknown as Payment;
+
+  it("المبلغ الجديد هو اللي الشاشة بتقراه", () => {
+    const rows = applyQueuedPaymentWrites([pay()], [write("payment_update", { id: "p1", patch: { amount: 30 } }, at("2026-12-09T00:00:00Z"))]);
+    expect(Number(rows[0]?.amount)).toBe(30);
+  });
+
+  it("الصف ما بيشيلش مفتاح `patch`", () => {
+    const rows = applyQueuedPaymentWrites([pay()], [write("payment_update", { id: "p1", patch: { amount: 30 } }, at("2026-12-09T00:00:00Z"))]);
+    expect(Object.keys(rows[0] ?? {})).not.toContain("patch");
+    expect((rows[0] as unknown as Record<string, unknown>)["patch"]).toBeUndefined();
+  });
+
+  it("الكشف والورق بيقراوا نفس الرقم", () => {
+    const rows = applyQueuedPaymentWrites([pay()], [write("payment_update", { id: "p1", patch: { amount: 30 } }, at("2026-12-09T00:00:00Z"))]);
+    const lines = statementRows("c1", 0, [], rows, "customer", []);
+    const cash = lines.filter((l) => (l.credit || 0) > 0);
+    expect(cash.length).toBeGreaterThan(0);
+    expect(cash.reduce((s, l) => s + (l.credit || 0), 0)).toBe(30);
+  });
+
+  it("تعديل أقدم من الصف لسه بيتجاهل — قاعدة الأحدث ما اتكسرتش", () => {
+    const rows = applyQueuedPaymentWrites([pay()], [write("payment_update", { id: "p1", patch: { amount: 30 } }, at("2026-12-01T00:00:00Z"))]);
+    expect(Number(rows[0]?.amount)).toBe(100);
+  });
+
+  it("حذف معلّق لسه بيشيل الصف", () => {
+    const rows = applyQueuedPaymentWrites([pay()], [write("payment_delete", { id: "p1" })]);
+    expect(rows).toHaveLength(0);
   });
 });

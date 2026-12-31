@@ -305,7 +305,13 @@ export function applyQueuedPaymentWrites(server: Payment[], writes: QueuedWrite[
     if (w.op === "payment_update" && w.args.id) {
       const at = Number(w.createdAt) || 0;
       const seen = patches.get(w.args.id);
-      if (!seen || at >= (Number(seen.at) || 0)) patches.set(w.args.id, { patch: w.args.patch as Partial<Payment>, at } as never);
+      /**
+       * **محتوى التعديل بيتخزّن مفكوك، مش مغلّف** (٣١ ديسمبر ٢٠٢٦، عيب مقاس): كان بيتخزّن
+       * `{ patch: {...}, at }`، و`withPatch` بتفكّ `at` وتفرد الباقي على الصف — فالصف كان بياخد مفتاح
+       * اسمه `patch` والمبلغ **ما بيتغيّرش**: تعديل سند من ١٠٠ لـ٣٠ كان بيفضل ١٠٠ على الشاشة والكشف
+       * والورق لحد ما السيرفر يرد. القاعدة زي ما هي (الأحدث يكسب)، والمحتوى بقى هو اللي بيتفرد.
+       */
+      if (!seen || at >= (Number(seen.at) || 0)) patches.set(w.args.id, { ...(w.args.patch as Partial<Payment>), at } as never);
     }
     else if (w.op === "payment_delete" && w.args.id) deleted.add(w.args.id);
   }
