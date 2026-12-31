@@ -19,6 +19,12 @@ open class ChildActivity : Activity() {
         actionBar?.setDisplayHomeAsUpEnabled(true)
     }
 
+    override fun setContentView(view: android.view.View?) {
+        super.setContentView(view)
+        // خط الثيم على كل نص في الشاشة
+        view?.let { Fonts.applyAll(it) }
+    }
+
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         if (item.itemId == android.R.id.home) {
             finish()

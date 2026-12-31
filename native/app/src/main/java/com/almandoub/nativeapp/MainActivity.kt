@@ -38,6 +38,8 @@ class MainActivity : Activity() {
     private var loading = false
     private var exhausted = false
     private var query: String? = null
+    private var heroAmount: TextView? = null
+    private var heroCaption: TextView? = null
 
     private val t0 = SystemClock.uptimeMillis()
     private var dbOpenMs = -1L
@@ -81,6 +83,41 @@ class MainActivity : Activity() {
             text = "بيفتح…"
         }
         root.addView(stats)
+
+        // **رقم البطل**: مبيعات النهاردة في لوحة كريمي غاطسة جوه بلاطة كحلي (وصفة الثيم:
+        // حافة حادة + خط أبيض رفيع + ظل ناعم واحد). الرقم أعلى صوت في الشاشة، والباقي تحته.
+        heroAmount = TextView(this).apply {
+            text = "—"
+            textSize = Tokens.heroNumber
+            setTypeface(Fonts.weight(this@MainActivity, Fonts.BLACK))
+            setTextColor(Tokens.creamNumber)
+            gravity = Gravity.CENTER
+        }
+        val plate = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Tokens.plate(this@MainActivity, Tokens.cream1, Tokens.border)
+            setPadding(24, 18, 24, 28)
+            addView(heroAmount)
+            addView(
+                TextView(this@MainActivity).apply {
+                    heroCaption = this
+                    text = "مبيعات النهاردة"
+                    textSize = Tokens.caption
+                    setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
+                    setTextColor(Tokens.creamLabel)
+                    gravity = Gravity.CENTER
+                }
+            )
+        }
+        val heroTile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Tokens.tile(this@MainActivity, Tokens.navy1, Tokens.navy2)
+            setPadding(16, 16, 16, 16)
+            addView(plate)
+        }
+        root.addView(heroTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(24, 8, 24, 12)
+        })
 
         // **مفيش شريط بيتسحب**: اللي محتاجه في الشاشة الأولى لازم يبان من غير سحب. الزراير
         // بتتوزّع على سطور (٣ في السطر) وكلها ظاهرة، والبحث في سطر لوحده تحتها.
@@ -215,6 +252,21 @@ class MainActivity : Activity() {
                 } else {
                     val check = db.importCheckLine() ?: ""
                     stats.text = "فواتير: $count · $check"
+                    // **رقم البطل من بياناته هو**: مبيعات النهاردة، ولو النهاردة مفيهاش حركة
+                    // بيقول آخر يوم فيه حركة بيومه — مش صفر كبير في نص الشاشة يبان كأنه عطل.
+                    try {
+                        val today = cairoDay(java.time.Instant.now().toString())
+                        val t = db.totals(today, today)
+                        val day = if (t.invoices > 0) today else (db.lastActivityDay() ?: today)
+                        val shown = if (t.invoices > 0) t else db.totals(day, day)
+                        heroAmount?.text = String.format(java.util.Locale.US, "%,.2f", shown.net)
+                        heroAmount?.setTextColor(if (shown.net > 0) Tokens.creamNumber else Tokens.creamLabel)
+                        heroCaption?.text =
+                            if (t.invoices > 0) "مبيعات النهاردة"
+                            else "مبيعات آخر يوم فيه حركة · " + dateText(day)
+                    } catch (e: Throwable) {
+                        heroAmount?.text = "—"
+                    }
                 }
             }
         }.start()

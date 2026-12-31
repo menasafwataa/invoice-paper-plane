@@ -2,5 +2,18 @@
 <resources>
     <style name="AppTheme" parent="@android:style/Theme.Material.Light.DarkActionBar">
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:actionBarStyle">@style/AppBar</item>
+        <item name="android:colorBackground">@color/paper</item>
+    </style>
+
+    <style name="AppBar" parent="@android:style/Widget.Material.ActionBar.Solid">
+        <item name="android:background">@drawable/hero_bar</item>
+        <item name="android:titleTextStyle">@style/AppBarTitle</item>
+    </style>
+
+    <style name="AppBarTitle" parent="@android:style/TextAppearance.Material.Widget.ActionBar.Title">
+        <item name="android:textColor">#FFF3DC</item>
+        <item name="android:textSize">19sp</item>
     </style>
 </resources>
