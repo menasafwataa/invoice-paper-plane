@@ -2305,5 +2305,12 @@
   "بيفتح واتساب على رقم المطور — اكتب المشكلة أو الاقتراح وهيوصلك رد.": "Opens WhatsApp on the developer's number — write the problem or suggestion and you will get an answer.",
   "مرحباً، محتاج مساعدة في برنامج المندوب — نسخة {v}": "Hello, I need help with the Mandoub app — version {v}",
   "مورد غير معروف": "unknown supplier",
-  "تاريخ غير معروف": "unknown date"
+  "تاريخ غير معروف": "unknown date",
+  "اكتب أقل كمية": "Enter the minimum quantity",
+  "اكتب النسبة ٪": "Enter the percentage %",
+  "اكتب المبلغ المخصوم من سعر الوحدة": "Enter the amount off the unit price",
+  "اكتب عدد الوحدات المجانية": "Enter the number of free units",
+  "اختار الصنف من القايمة اللي تحت البحث": "Pick the item from the list under the search",
+  "نوع العرض": "Offer type",
+  "خصم نسبة": "Percentage discount"
 }

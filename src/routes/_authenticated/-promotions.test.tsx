@@ -134,6 +134,17 @@ describe("فورم عرض الكميات", () => {
     await waitFor(() => expect(qtyBox().value).toBe("5"));
   });
 
+  it("شريحة النوع مش بتكتب رقم — والعنوان بيقول إنها نوع", async () => {
+    renderPage();
+    await pickProduct();
+    const pct = screen.getByPlaceholderText("النسبة ٪") as HTMLInputElement;
+    // «خصم نسبة» بتغيّر النوع بس؛ الحقل بيفضل فاضي زي ما هو.
+    fireEvent.click(screen.getByRole("button", { name: "خصم نسبة" }));
+    expect(pct.value).toBe("");
+    // والعنوان فوقها بيقول إنها نوع العرض، مش رقم.
+    expect(screen.getByText("نوع العرض")).toBeTruthy();
+  });
+
   it("الرفض بيسمّي الحقل الناقص، مش الصنف اللي اتختار", async () => {
     renderPage();
     await pickProduct();

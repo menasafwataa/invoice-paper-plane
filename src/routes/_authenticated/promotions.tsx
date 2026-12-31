@@ -133,8 +133,14 @@ function PromotionsBody() {
               </Button>
             ))}
           </div>
+          {/*
+            **«خصم ٪» كانت شبه شريحة القيمة** (٣١ ديسمبر ٢٠٢٦، قرار الوالد): اللي بيقراها يفتكرها
+            بتكتب نسبة، وهي بس بتغيّر نوع العرض. العنوان بقى بيقول «نوع العرض»، والشريحة بقت
+            «خصم نسبة» — والشرايح اللي بتكتب أرقام تحت الحقل زي ما هي.
+          */}
+          <p className="text-xs text-muted-foreground">{t("نوع العرض")}</p>
           <div className="flex gap-1.5">
-            <Button type="button" size="chip" variant={kind === "percent" ? "chipActive" : "chip"} onClick={() => setKind("percent")}>{t("خصم ٪")}</Button>
+            <Button type="button" size="chip" variant={kind === "percent" ? "chipActive" : "chip"} onClick={() => setKind("percent")}>{t("خصم نسبة")}</Button>
             <Button type="button" size="chip" variant={kind === "amount" ? "chipActive" : "chip"} onClick={() => setKind("amount")}>{t("خصم مبلغ للوحدة")}</Button>
             <Button type="button" size="chip" variant={kind === "bonus" ? "chipActive" : "chip"} onClick={() => setKind("bonus")}>{t("بونص مجاني")}</Button>
           </div>
