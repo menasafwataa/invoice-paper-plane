@@ -113,7 +113,8 @@ describe("علامة «القايمة كاملة» ما تقفلش القايم�
     enqueueInvoice(
       USER,
       { invoice_type: "credit_sale", total: 400, paid_amount: 100, party_id: "c1" } as never,
-      [] as never,
+      // ٣١ ديسمبر ٢٠٢٦: البنود مطلوبة (الحفظ بيرفض إجمالي بلا بنود، ٢٧ ديسمبر).
+      [{ product_id: "pr-1", name: "صنف", qty: 1, price: 400, discount: 0, total: 400, unit_factor: 1 }] as never,
     );
     expect(readCompleteMark(USER, "invoices")).toBeNull();
   });

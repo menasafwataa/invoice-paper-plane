@@ -68,7 +68,12 @@ describe("الفريق لسه ما وصلش ⇒ ممنوع الإرسال", () =
 
   it("الفاتورة اللي بتتخزن والفريق مش معروف بتتحمل علامة local", () => {
     setTeamUnknown();
-    enqueueInvoice("u1", { invoice_type: "cash_sale", party_id: "p1", party_name: "x", subtotal: 10, discount: 0, total: 10, paid_amount: 10, notes: null }, []);
+    // ٣١ ديسمبر ٢٠٢٦: البنود هي الوسيط التالت، والحفظ بيرفض فاتورة بإجمالي وبلا بنود (٢٧ ديسمبر).
+    enqueueInvoice(
+      "u1",
+      { invoice_type: "cash_sale", party_id: "p1", party_name: "x", subtotal: 10, discount: 0, total: 10, paid_amount: 10, notes: null },
+      [{ product_id: "p1", name: "x", qty: 1, price: 10, discount: 0, total: 10, unit_factor: 1 } as never],
+    );
     expect(readQueue("u1")[0]?.local).toBe(true);
     setLocalOnly(false);
   });

@@ -65,7 +65,8 @@ describe("تنظيف التعديلات المستحيلة", () => {
   });
 
   it("فاتورة جديدة متوقفة (مش تعديل) ما بتتشالش — دي فلوس مستحقة", () => {
-    enqueueInvoice("u1", inv(90001), [], Date.now());
+    // ٣١ ديسمبر ٢٠٢٦: البنود مطلوبة (الحفظ بيرفض إجمالي بلا بنود، ٢٧ ديسمبر).
+    enqueueInvoice("u1", inv(90001), [{ product_id: "p1", name: "x", qty: 1, price: 90001, discount: 0, total: 90001, unit_factor: 1 } as never], Date.now());
     // بنحط علامة التوقف مباشرة: الفاتورة الجديدة بتتبعت من مسار تاني، والمهم هنا إن النوع create.
     const key = Object.keys(localStorage).find((k) => k.startsWith("oqueue-")) as string;
     const q = readQueue("u1");
