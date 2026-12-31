@@ -218,11 +218,11 @@ class MessagesActivity : ChildActivity() {
 
     private fun pickDateTime(onPicked: (Long) -> Unit) {
         val cal = Calendar.getInstance()
-        DatePickerDialog(this, { _, y, m, d ->
+        DatePickerDialog(Tokens.dialogContext(this), { _, y, m, d ->
             cal.set(Calendar.YEAR, y)
             cal.set(Calendar.MONTH, m)
             cal.set(Calendar.DAY_OF_MONTH, d)
-            TimePickerDialog(this, { _, h, min ->
+            TimePickerDialog(Tokens.dialogContext(this), { _, h, min ->
                 cal.set(Calendar.HOUR_OF_DAY, h)
                 cal.set(Calendar.MINUTE, min)
                 cal.set(Calendar.SECOND, 0)

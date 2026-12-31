@@ -184,7 +184,7 @@ class ReportsActivity : ChildActivity() {
     /** منتقي يوم بلغة مينا: التاريخ بيتخزن ISO وبس بيتعرض بصيغته. */
     private fun pick(initial: String, title: String, onPick: (String) -> Unit) {
         val iso = try { LocalDate.parse(initial) } catch (e: Throwable) { LocalDate.now(ZoneId.of("Africa/Cairo")) }
-        val dlg = android.app.DatePickerDialog(this, { _, y, m, d -> onPick(LocalDate.of(y, m + 1, d).toString()) },
+        val dlg = android.app.DatePickerDialog(Tokens.dialogContext(this), { _, y, m, d -> onPick(LocalDate.of(y, m + 1, d).toString()) },
             iso.year, iso.monthValue - 1, iso.dayOfMonth)
         dlg.setTitle(title)
         dlg.show()

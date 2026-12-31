@@ -186,6 +186,13 @@ object Tokens {
         android.app.AlertDialog.Builder(context, R.style.AppDialog)
 
     /**
+     * **منتقي النظام بلون الثيم**: منتقي التاريخ والوقت مالهمش بديل جاهز، فبنلفّهم في سياق
+     * الثيم — نفس الديالوج بالورق والأكسنت، بدل الرمادي الافتراضي.
+     */
+    fun dialogContext(context: Context): Context =
+        android.view.ContextThemeWrapper(context, R.style.AppDialog)
+
+    /**
      * **خانة إدخال من الثيم**: بلاطة ورقية بحافة داخلية وحشو، ونفس `inputType` بتاع
      * `EditText` العادي عشان الكيبورد ما يتغيّرش. بترجّع `EditText` فالتوقيعات القديمة
      * (`num(e: EditText)`) تفضل زي ما هي.
