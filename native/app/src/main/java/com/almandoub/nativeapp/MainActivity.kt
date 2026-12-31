@@ -301,7 +301,78 @@ class MainActivity : Activity() {
             }
         })
 
-        setContentView(root)
+        // **الدوك + الزرار العايم**: الدوك ثابت تحت، والزرار العايم فوقه على الشمال.
+        // محتوى الشاشة بياخد حشو تحت بمقاسهم عشان آخر سطر ما يتغطاش.
+        val d = resources.displayMetrics.density
+        val dockH = (62 * d).toInt()
+        root.setPadding(0, 0, 0, dockH + (16 * d).toInt())
+
+        val frame = android.widget.FrameLayout(this)
+        frame.addView(root, android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+
+        val fab = TextView(this).apply {
+            text = "+"
+            textSize = 26f
+            gravity = Gravity.CENTER
+            setTypeface(Fonts.weight(this@MainActivity, Fonts.BLACK))
+            setTextColor(Tokens.surface)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Tokens.accent)
+                setStroke((2 * d).toInt(), Tokens.accentDark)
+            }
+            contentDescription = "فاتورة جديدة"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, NewInvoiceActivity::class.java))
+            }
+        }
+        val fabSize = (58 * d).toInt()
+        frame.addView(fab, android.widget.FrameLayout.LayoutParams(fabSize, fabSize).apply {
+            gravity = Gravity.BOTTOM or Gravity.END
+            bottomMargin = dockH + (12 * d).toInt()
+            marginEnd = (16 * d).toInt()
+        })
+
+        val dock = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Tokens.plate(this@MainActivity, Tokens.surface, Tokens.border)
+            setPadding((8 * d).toInt(), (6 * d).toInt(), (8 * d).toInt(), (6 * d).toInt())
+        }
+        // أربع خانات: الرمز فوق والكلمة تحته. الحالية بلون الأكسنت، والباقي باهت.
+        fun dockItem(symbol: String, label: String, here: Boolean, go: () -> Unit) {
+            val item = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setOnClickListener { if (!here) go() }
+            }
+            item.addView(TextView(this@MainActivity).apply {
+                text = symbol
+                textSize = 17f
+                gravity = Gravity.CENTER
+                setTextColor(if (here) Tokens.accent else Tokens.textMuted)
+            })
+            item.addView(TextView(this@MainActivity).apply {
+                text = label
+                textSize = 10f
+                gravity = Gravity.CENTER
+                setTextColor(if (here) Tokens.accentDark else Tokens.textMuted)
+                setTypeface(Fonts.weight(this@MainActivity, if (here) Fonts.BOLD else android.graphics.Typeface.NORMAL))
+            })
+            dock.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        dockItem("▣", "الرئيسية", true) {}
+        dockItem("◫", "الحسابات", false) { startActivity(Intent(this@MainActivity, PartiesActivity::class.java)) }
+        dockItem("▤", "المخزون", false) { startActivity(Intent(this@MainActivity, InventoryActivity::class.java)) }
+        dockItem("◔", "التقارير", false) { startActivity(Intent(this@MainActivity, ReportsActivity::class.java)) }
+        frame.addView(dock, android.widget.FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dockH,
+        ).apply { gravity = Gravity.BOTTOM })
+
+        setContentView(frame)
 
         // **الفتح ما يقفلش التطبيق أبدًا** (٣٠ ديسمبر ٢٠٢٦): أي قاعدة قديمة أو تالفة تتشال،
         // والشاشة تفضل مفتوحة على الاستيراد. ولو حصل خطأ، نصه بيظهر على الشاشة عشان يتبعت.
