@@ -85,6 +85,59 @@ object AndroidDb {
      * — فالشاشة ما بتتجمّدش، ولو حصل أي فشل في النص الشغل القديم بيفضل زي ما هو بالحرف.
      * ولما يخلص بنبدّل الملف مرة واحدة.
      */
+    /**
+     * **استيراد «احفظ الفواتير» بنفس قاعدة المرحلة**: الملف بيتقرا في قاعدة منفصلة،
+     * والقديم ما بيتلمسش لحد ما الاستيراد يخلص بنجاح — ولو فشل أو اتلغى، بياناته زي ما هي.
+     */
+    fun importHafezStaged(
+        context: Context,
+        sourceFile: java.io.File,
+        onProgress: (String) -> Unit = {},
+        shouldCancel: () -> Boolean = { false },
+    ): BackupStore.ImportStats {
+        val app = context.applicationContext
+        val live = app.getDatabasePath(NAME)
+        val staging = java.io.File(live.path + "-import")
+        fun drop(f: java.io.File) {
+            try { f.delete() } catch (ignored: Throwable) {}
+        }
+        drop(staging); drop(java.io.File(staging.path + "-wal")); drop(java.io.File(staging.path + "-shm"))
+        live.parentFile?.mkdirs()
+        val sdb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(staging, null)
+        val tmp = java.io.File(app.cacheDir, "hafez-import.json.gz")
+        try {
+            sdb.execSQL("PRAGMA synchronous=NORMAL")
+            val stagingStore = BackupStore(AndroidSql(sdb)) { staging.length() }
+            if (!stagingStore.schemaReady()) {
+                stagingStore.dropAll()
+                stagingStore.createSchema()
+                stagingStore.markSchemaReady()
+            }
+            val stats = stagingStore.importHafez(HafezSqlite.open(sourceFile.path), tmp, onProgress)
+            sdb.close()
+            drop(tmp)
+            closeCurrent()
+            val old = java.io.File(live.path + "-old")
+            drop(old); drop(java.io.File(old.path + "-wal")); drop(java.io.File(old.path + "-shm"))
+            if (live.exists() && !live.renameTo(old)) throw IllegalStateException("مش قادر أزحزح القاعدة القديمة")
+            if (!staging.renameTo(live)) {
+                old.renameTo(live)
+                throw IllegalStateException("مش قادر أحط القاعدة الجديدة")
+            }
+            for (suffix in listOf("-wal", "-shm")) {
+                val from = java.io.File(staging.path + suffix)
+                if (from.exists()) from.renameTo(java.io.File(live.path + suffix))
+            }
+            drop(old); drop(java.io.File(old.path + "-wal")); drop(java.io.File(old.path + "-shm"))
+            return stats
+        } catch (e: Throwable) {
+            try { sdb.close() } catch (ignored: Throwable) {}
+            drop(tmp)
+            drop(staging); drop(java.io.File(staging.path + "-wal")); drop(java.io.File(staging.path + "-shm"))
+            throw e
+        }
+    }
+
     fun importStaged(
         context: Context,
         input: java.io.InputStream,

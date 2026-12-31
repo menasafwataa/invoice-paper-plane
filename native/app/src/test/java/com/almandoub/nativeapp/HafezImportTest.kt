@@ -28,8 +28,12 @@ class HafezImportTest {
         AndroidDb.reset(ctx)
         val s = AndroidDb.get(ctx)
         val tmp = File.createTempFile("hafez", ".json.gz")
+        val t0 = System.currentTimeMillis()
         val plan = Hafez.convert(src, tmp)
+        val t1 = System.currentTimeMillis()
         val stats = s.importHafez(HafezSqlite.open(file.absolutePath), tmp)
+        val t2 = System.currentTimeMillis()
+        println("== الزمن: تحويل الملف ${(t1 - t0) / 1000.0} ثانية · الاستيراد ${(t2 - t1) / 1000.0} ثانية · الإجمالي ${(t2 - t0) / 1000.0} ثانية")
         return Triple(s, plan, stats)
     }
 
@@ -95,5 +99,25 @@ class HafezImportTest {
             assertTrue("$name مش موجود بعد الاستيراد", got != null)
             if (expected != null) assertEquals(name, expected, got!!, 0.01)
         }
+    }
+
+    @Test
+    fun opening_adjustments_are_listed() {
+        assertTrue("ملف احفظ الفواتير مش موجود: $file", file.exists())
+        val src = HafezSqlite.open(file.absolutePath)
+        AndroidDb.reset(ctx)
+        val s = AndroidDb.get(ctx)
+        val tmp = File.createTempFile("hafez", ".json.gz")
+        val plan = Hafez.convert(src, tmp)
+        java.io.FileInputStream(tmp).use { s.importBackup(it) }
+        val adj = s.reconcileHafez(plan)
+        println("== سندات التسوية: ${adj.size}")
+        var sum = 0.0
+        for (a in adj) {
+            println("   ${a.name} · ${String.format(java.util.Locale.US, "%,.2f", a.amount)} · ${if (a.direction == "out") "علينا" else "لنا"}")
+            sum += if (a.direction == "out") -a.amount else a.amount
+        }
+        println("   صافي أثر السندات: ${String.format(java.util.Locale.US, "%,.2f", sum)}")
+        assertTrue("مفيش سندات تسوية خالص", adj.isNotEmpty())
     }
 }

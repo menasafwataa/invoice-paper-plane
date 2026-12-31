@@ -489,8 +489,47 @@ class MainActivity : Activity() {
                 count = db.countInvoices()
             }
             try {
-                val stream = contentResolver.openInputStream(uri)
+                val raw = contentResolver.openInputStream(uri)
                     ?: throw IllegalStateException("مش قادر يفتح الملف")
+                val stream = java.io.BufferedInputStream(raw, 1 shl 16)
+                // **نوع الملف من أول بايتاته**: نسختنا الاحتياطية مضغوطة gzip، وملف «احفظ الفواتير» SQLite.
+                val head = ByteArray(16)
+                stream.mark(16)
+                var got = 0
+                while (got < 16) {
+                    val n = stream.read(head, got, 16 - got)
+                    if (n <= 0) break
+                    got += n
+                }
+                stream.reset()
+                val isSqlite = got >= 15 && String(head, 0, 15, Charsets.US_ASCII) == "SQLite format 3"
+                if (isSqlite) {
+                    // **«احفظ الفواتير»**: الملف بيتحفظ في الكاش عشان يتفتح كقاعدة، وبعدها استيراد بمرحلة.
+                    val dbFile = java.io.File(cacheDir, "hafez-import.db")
+                    java.io.FileOutputStream(dbFile).use { out -> stream.copyTo(out, 1 shl 16) }
+                    try { stream.close() } catch (ignored: Throwable) {}
+                    val s = AndroidDb.importHafezStaged(
+                        this,
+                        dbFile,
+                        onProgress = { line ->
+                            if (cancelFlag.get()) throw BackupStore.ImportCancelled()
+                            val secs = (SystemClock.uptimeMillis() - importStart) / 1000
+                            runOnUiThread { stats.text = "$line · $secs ثانية" }
+                        },
+                        shouldCancel = { cancelFlag.get() },
+                    )
+                    try { dbFile.delete() } catch (ignored: Throwable) {}
+                    reopen()
+                    runOnUiThread {
+                        cancelImport?.visibility = View.GONE
+                        resetList()
+                        val secs = (SystemClock.uptimeMillis() - importStart) / 1000
+                        stats.setTextColor(Tokens.textFaint)
+                        stats.text = "استوردت $fileName (احفظ الفواتير): ${s.invoices} فاتورة · ${s.items} بند · ${s.payments} سند · $secs ثانية"
+                        loadPage()
+                    }
+                    return@Thread
+                }
                 // **قاعدة مرحلة**: الشاشة ما بتتجمّدش، والقديم ما بيتلمسش لحد ما الجديد يخلص.
                 val s = AndroidDb.importStaged(
                     this,

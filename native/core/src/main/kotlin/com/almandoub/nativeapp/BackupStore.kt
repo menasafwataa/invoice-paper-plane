@@ -247,12 +247,15 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         onProgress("احفظ الفواتير: ${plan.invoices} فاتورة · ${plan.payments} سند · ${plan.parties} طرف")
         val stats = java.io.FileInputStream(tempFile).use { importBackup(it, onProgress) }
         val adjusted = reconcileHafez(plan)
-        if (adjusted > 0) onProgress("سند تسوية لـ$adjusted طرف عشان الرصيد يساوي الملف")
+        if (adjusted.isNotEmpty()) onProgress("سند تسوية لـ${adjusted.size} طرف عشان الرصيد يساوي الملف")
         return stats
     }
 
-    /** عدد الأطراف اللي اختلف رصيدها عن `due_amount` واتكتبلها سند تسوية. */
-    fun reconcileHafez(plan: Hafez.Plan): Int {
+    /** سند تسوية اتكتب لطرف عشان رصيده يوصل `due_amount` بالجنيه. */
+    data class OpeningAdjustment(val partyId: String, val name: String, val amount: Double, val direction: String)
+
+    /** سندات التسوية اللي اتكتبت — بالاسم والمبلغ، الأكبر الأول. */
+    fun reconcileHafez(plan: Hafez.Plan): List<OpeningAdjustment> {
         val rows = ArrayList<Triple<String, String, Double>>()
         for ((pid, due) in plan.dues) {
             val r = sql.query(
@@ -263,11 +266,15 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             val diff = Money.round2(due - bal)
             if (Math.abs(diff) > 0.004) rows.add(Triple(pid, r[1] as? String ?: "customer", diff))
         }
-        if (rows.isEmpty()) return 0
+        if (rows.isEmpty()) return emptyList()
+        val out = ArrayList<OpeningAdjustment>()
         sql.transaction {
             for ((pid, kind, diff) in rows) {
                 val normal = if (kind == "supplier") "out" else "in"
                 val direction = if (diff < 0) normal else (if (normal == "in") "out" else "in")
+                val name = (sql.query("SELECT COALESCE(name,'') FROM parties WHERE id = ? LIMIT 1", listOf(pid))
+                    .firstOrNull()?.get(0) as? String).orEmpty()
+                out.add(OpeningAdjustment(pid, name, Math.abs(diff), direction))
                 sql.exec(
                     "INSERT OR REPLACE INTO payments(id, party_type, party_id, amount, method, created_at, invoice_id, cairo_day, direction, number, created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
                     listOf(
@@ -279,8 +286,16 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             }
             computeDerived()
             writeImportCheck()
+            // **ظاهر في السجل**: كل سند تسوية بسطر، باسم الطرف والمبلغ واتجاهه.
+            for (a in out) {
+                logAdd(
+                    "hf-open-" + a.partyId, "payment", "رصيد افتتاحي",
+                    "الرصيد", null,
+                    String.format(java.util.Locale.US, "%,.2f", a.amount) + (if (a.direction == "out") " (علينا)" else " (لنا)"),
+                )
+            }
         }
-        return rows.size
+        return out.sortedByDescending { it.amount }
     }
 
     data class ImportProgress(
