@@ -17,7 +17,13 @@ const sale = (qty: number, factor: number, unit = "كرتونة"): Invoice =>
     invoice_type: "credit_sale",
     party_name: "عميل",
     created_at: "2026-12-16T10:00:00.000Z",
-    stock_applied: true,
+    /**
+     * **المستند المطبّق على الرصيد ما بيتعدّش تاني** (٢٨ ديسمبر): `stock_applied: true` معناها إن
+     * `products.qty` شايل الحركة خلاص، فـ`productMovements` بتشيلها من الحساب. التست عايز يشوف
+     * الحركة نفسها (الوحدة والمعامل والأثر)، فالمستند هنا **لسه ما اتطبّقش** وبيتنادى عليه بـ
+     * `includeUnapplied = true` — نفس مسار الطابور اللي الحركة بتتحسب منه فعلًا.
+     */
+    stock_applied: false,
     invoice_items: [
       { product_id: "p1", product_name: "استربس اطياب", unit, qty, price: 100, total: qty * 100, unit_factor: factor },
     ],
@@ -25,7 +31,7 @@ const sale = (qty: number, factor: number, unit = "كرتونة"): Invoice =>
 
 describe("مثال مينا: ١٠ في المخزن، بيع ٦", () => {
   it("بيع ٦ كراتين معاملها ١٢: الرصيد ينزل ٧٢ (١٠ − ٧٢ = −٦٢)، والسطر يقول ٦ كرتونة × ١٢", () => {
-    const moves = productMovements("p1", [sale(6, 12)]);
+    const moves = productMovements("p1", [sale(6, 12)], true);
     expect(moves).toHaveLength(1);
     expect(moves[0]!.outQty).toBe(6);
     expect(moves[0]!.unitFactor).toBe(12);
@@ -39,7 +45,7 @@ describe("مثال مينا: ١٠ في المخزن، بيع ٦", () => {
   });
 
   it("بيع ٦ بالوحدة الأساسية (معامل ١): الرصيد ١٠ − ٦ = ٤", () => {
-    const moves = productMovements("p1", [sale(6, 1, "قطعة")]);
+    const moves = productMovements("p1", [sale(6, 1, "قطعة")], true);
     const chain = movementChain(4, [], moves);
     expect(chain.opening).toBe(10);
     expect(chain.rows[0]!.after).toBe(4);
@@ -48,14 +54,14 @@ describe("مثال مينا: ١٠ في المخزن، بيع ٦", () => {
   it("الشراء والمرتجع بنفس القاعدة: ٣ كراتين معامل ١٢ بتزيد ٣٦", () => {
     const buy = sale(3, 12);
     (buy as { invoice_type: string }).invoice_type = "purchase";
-    const moves = productMovements("p1", [buy]);
+    const moves = productMovements("p1", [buy], true);
     expect(moves[0]!.inQty).toBe(3);
     expect(baseQtyOf(moves[0]!, moves[0]!.inQty)).toBe(36);
     expect(movementChain(46, [], moves).opening).toBe(10);
   });
 
   it("إجماليات الفترة (داخل/خارج) بالوحدة الأساسية مش بوحدة البيع", () => {
-    const w = movementWindow(productMovements("p1", [sale(6, 12)]), -62, null);
+    const w = movementWindow(productMovements("p1", [sale(6, 12)], true), -62, null);
     expect(w.totalOut).toBe(72);
     expect(w.totalIn).toBe(0);
     expect(w.opening).toBe(10);

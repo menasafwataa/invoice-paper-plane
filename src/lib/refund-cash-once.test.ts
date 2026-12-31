@@ -34,17 +34,41 @@ const refundVoucher = {
   created_at: "2026-12-20T10:00:00Z",
 } as unknown as Payment;
 
+/**
+ * **بيع نقدي في نفس الفترة** (٣١ ديسمبر ٢٠٢٦): «المحصّل» بقى **ما ينزلش تحت الصفر** (٢٥ ديسمبر) —
+ * مرتجع لوحده كان بيطلّع ‎-٢٠٠‎ وده اتقفل عند ٠ بقرار مقصود، والرد ليه سطره (`refundCash`). عشان
+ * الحارس يقيس اللي هو مكتوب له (التخصم **مرة واحدة** مش مرتين) بقى فيه بيع ٥٠٠ في نفس الفترة:
+ * المحصّل الصح = ٥٠٠ − ٢٠٠ = ٣٠٠. لو الرد اتخصم مرتين يبقى ١٠٠.
+ */
+const cashSale = {
+  id: "s1",
+  invoice_type: "cash_sale",
+  total: 500,
+  paid_amount: 500,
+  refund_cash: null,
+  created_at: "2026-12-19T10:00:00Z",
+  party_id: "c1",
+  party_name: "عميل",
+  invoice_items: [],
+} as unknown as Invoice;
+
 describe("رد الكاش في المرتجع", () => {
   it("بيتخصم مرة واحدة: المحصّل ينزل ٢٠٠ مش ٤٠٠", () => {
     const report = buildReport(
-      [ret],
+      [cashSale, ret],
       [],
       [],
       "all",
       new Date("2026-12-21T00:00:00Z"),
       [refundVoucher],
     );
-    expect(report.cashIn).toBe(-200);
+    expect(report.cashIn).toBe(300);
+    expect(report.refundCash).toBe(200);
+  });
+
+  it("مرتجع لوحده ما ينزّلش المحصّل تحت الصفر، والرد باين في سطره", () => {
+    const report = buildReport([ret], [], [], "all", new Date("2026-12-21T00:00:00Z"), [refundVoucher]);
+    expect(report.cashIn).toBe(0);
     expect(report.refundCash).toBe(200);
   });
 });

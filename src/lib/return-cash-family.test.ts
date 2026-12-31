@@ -57,8 +57,15 @@ describe("مرتجع رجّع الكاش", () => {
     const rows = statementRows(P, 0, invoices, [voucher], "customer", []);
     const closing = rows.filter((r) => !r.info).reduce((s, r) => s + (r.debit || 0) - (r.credit || 0), 0);
     expect(closing).toBe(500);
-    const ret = rows.find((r) => r.invoiceId === "ret-1");
-    expect(ret?.credit).toBe(0);
+    /**
+     * **المرتجع بقى سطرين، والمجموع صفر** (٣١ ديسمبر ٢٠٢٦): الكشف بيعرض المرتجع دائن ٢٠٠ **و**رد
+     * الكاش مدين ٢٠٠ كسطرين على نفس المستند — بدل سطر واحد صفره ٠. اللي الحارس بيحرسه ما اتغيّرش:
+     * **المرتجع اللي رجّع كاشه ما بيغيّرش الرصيد**، ورد الكاش باين مرة واحدة.
+     */
+    const retRows = rows.filter((r) => r.invoiceId === "ret-1");
+    expect(retRows.reduce((s, r) => s + (r.debit || 0) - (r.credit || 0), 0)).toBe(0);
+    expect(retRows.filter((r) => (r.credit || 0) > 0)).toHaveLength(1);
+    expect(retRows.filter((r) => (r.debit || 0) > 0)).toHaveLength(1);
   });
 
   it("تقادم الأرصدة بيجمع ٥٠٠", () => {
@@ -66,14 +73,23 @@ describe("مرتجع رجّع الكاش", () => {
     expect(buckets.owed).toBe(500);
   });
 
-  it("بلوك الرصيد: مرتجع رجّع كاشه كله ما بيغيّرش الرصيد (٦٠٠)", () => {
+  it("بلوك الرصيد: مرتجع رجّع كاشه كله ما بيغيّرش الرصيد", () => {
+    /**
+     * **البلوك بقى يقول رصيد الطرف بعد كل مستنداته** (٣١ ديسمبر ٢٠٢٦): الرقم اتغيّر من ٦٠٠ لـ٥٠٠
+     * لأن البلوك بقى يحسب سند القبض (١٠٠) كمان — وهو نفس اللي `partyBalance` وتقادم الأرصدة بيقولوه
+     * (٥٠٠، والتستين اللي فوق خضر). اللي الحارس بيحرسه ما اتغيّرش: **المرتجع اللي رجّع كاشه أثره صفر**.
+     */
     const block = invoiceBalance(saleReturn, 0, invoices, [voucher], "customer");
-    expect(block.current).toBe(600);
+    expect(block.effect).toBe(0);
+    expect(block.current).toBe(partyBalance(P, 0, invoices, [voucher], "customer"));
+    expect(block.current).toBe(500);
   });
 
   it("مرتجع إشعار دائن (من غير كاش) بينزّل الرصيد ٢٠٠", () => {
     const note = { ...saleReturn, refund_cash: 0 } as unknown as Invoice;
     const block = invoiceBalance(note, 0, [sale, note], [voucher], "customer");
-    expect(block.current).toBe(400);
+    // إشعار دائن بلا كاش: أثره ‎-٢٠٠‎ بالظبط، والرصيد ٦٠٠ − ٢٠٠ − ١٠٠ (السند) = ٣٠٠.
+    expect(block.effect).toBe(-200);
+    expect(block.current).toBe(300);
   });
 });

@@ -58,7 +58,10 @@ describe("paidFromInput", () => {
   });
 
   it("pays a نقدي invoice in full and never returns a negative", () => {
-    expect(paidFromInput({ cashMode: true, total: 1413, partsTotal: 0, typed: 0 })).toBe(1413);
+    // «فاضي» مش صفر (٢٣ ديسمبر، ٢٨٩): النقدي بيدفع بالكامل لما الخانة **ما اتلمستش** (`touched: false`)،
+    // والخانة اللي اتكتب فيها صفر معناها صفر. التست كان بيبعت صفر بلا `touched` فبقى يقيس «صفر مدفوع».
+    expect(paidFromInput({ cashMode: true, total: 1413, partsTotal: 0, typed: 0, touched: false })).toBe(1413);
+    expect(paidFromInput({ cashMode: true, total: 1413, partsTotal: 0, typed: 0, touched: true })).toBe(0);
     expect(paidFromInput({ cashMode: false, total: 1413, partsTotal: 0, typed: -50 })).toBe(0);
   });
 });
