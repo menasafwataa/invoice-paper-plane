@@ -125,8 +125,24 @@ class NewInvoiceActivity : ChildActivity() {
         })
         root.addView(partyRow)
 
-        // الأصناف
+        // الأصناف — **بعناوين أعمدة**: من غيرها الرقمين (كمية وسعر) بيبانوا رقمين بلا اسم،
+        // ومينا قال «الكمية مش ظاهرة» وهو بيبص على ٥٫٠ | ٥٠٫٠ جانب بعض.
         root.addView(TextView(this).apply { text = "الأصناف"; textSize = 16f; setPadding(0, dp(8), 0, dp(4)) })
+        val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        head.addView(TextView(this).apply {
+            text = "الصنف"; textSize = 11f; setTextColor(Tokens.textFaint); gravity = android.view.Gravity.END
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
+        head.addView(TextView(this).apply {
+            text = "الكمية"; textSize = 11f; setTextColor(Tokens.textFaint); gravity = android.view.Gravity.CENTER
+        }, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
+        head.addView(TextView(this).apply {
+            text = "السعر"; textSize = 11f; setTextColor(Tokens.textFaint); gravity = android.view.Gravity.CENTER
+        }, LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT))
+        head.addView(TextView(this), LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
+        head.addView(TextView(this).apply {
+            text = "الوحدة"; textSize = 11f; setTextColor(Tokens.textFaint); gravity = android.view.Gravity.CENTER
+        }, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(head)
         linesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(linesBox)
         root.addView(Button(this).apply {
@@ -287,14 +303,18 @@ class NewInvoiceActivity : ChildActivity() {
         val qty = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText("1")
+            hint = "كمية"
             textSize = 13f
+            gravity = android.view.Gravity.CENTER
             addTextChangedListener(simpleWatcher())
         }
         row.addView(qty, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
         val priceView = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setText(if (price == 0.0) "" else price.toString())
+            setText(if (price == 0.0) "" else if (price == Math.floor(price)) price.toLong().toString() else price.toString())
+            hint = "سعر"
             textSize = 13f
+            gravity = android.view.Gravity.CENTER
             addTextChangedListener(simpleWatcher())
         }
         row.addView(priceView, LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -478,7 +498,10 @@ class NewInvoiceActivity : ChildActivity() {
         // **السطر بيتحمّل بمعرّف صنفه ومعامل وحدته**: من غيرهم التعديل بيفصل الفاتورة عن المخزون.
         for (l in d.lines) addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor)
         // الكميات من المستند نفسه
-        for (i in d.lines.indices) if (i < rows.size) rows[i].qty.setText(d.lines[i].qty.toString())
+        for (i in d.lines.indices) if (i < rows.size) {
+            val q = d.lines[i].qty
+            rows[i].qty.setText(if (q == Math.floor(q)) q.toLong().toString() else q.toString())
+        }
         paintTypes()
         linesDirty = false
         paidTouched = false
