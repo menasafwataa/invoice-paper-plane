@@ -190,6 +190,25 @@ object Tokens {
         layoutParams = LinearLayout.LayoutParams(s, s)
     }
 
+    /** شريحة نص: حباية بلون فاتح وحد — للوحدات والحالات، مش زر رمادي افتراضي. */
+    fun chip(context: Context, label: String, tappable: Boolean = false): TextView {
+        val d = context.resources.displayMetrics.density
+        return TextView(context).apply {
+            text = label
+            textSize = caption
+            gravity = android.view.Gravity.CENTER
+            setTypeface(typeface, if (tappable) Typeface.BOLD else Typeface.NORMAL)
+            setTextColor(if (tappable) accentDark else textSecondary)
+            setPadding((6 * d).toInt(), (3 * d).toInt(), (6 * d).toInt(), (3 * d).toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f * d
+                setColor(if (tappable) surfaceAlt else surface)
+                setStroke((borderDp * d).toInt(), if (tappable) accent else border)
+            }
+        }
+    }
+
     /** **سطر قايمة ككارت**: بلاطة ورقية بحافة وظل + حشو. نفس الشكل في كل شاشة قوايم. */
     fun cardify(row: View) {
         val d = row.resources.displayMetrics.density

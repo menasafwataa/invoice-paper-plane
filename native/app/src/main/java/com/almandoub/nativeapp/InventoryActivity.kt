@@ -85,8 +85,15 @@ class InventoryActivity : ChildActivity() {
                     setTextColor(Tokens.textPrimary)
                 })
                 val qty = parts.getOrNull(1).orEmpty()
+                val status = parts.getOrNull(2).orEmpty()
                 val value = Regex("-?[0-9,]+(\\.[0-9]+)?").find(qty)?.value?.replace(",", "")?.toDoubleOrNull()
-                row.addView(TextView(this@InventoryActivity).apply {
+                val line = LinearLayout(this@InventoryActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                    gravity = android.view.Gravity.CENTER_VERTICAL
+                    setPadding(0, 4, 0, 0)
+                }
+                line.addView(TextView(this@InventoryActivity).apply {
                     text = qty
                     textSize = Tokens.rowNumber
                     setTypeface(Fonts.weight(this@InventoryActivity, Fonts.BLACK))
@@ -94,12 +101,27 @@ class InventoryActivity : ChildActivity() {
                         when {
                             value == null -> Tokens.textMuted
                             value < 0 -> Tokens.negative
-                            value < 5 -> Tokens.warning
                             else -> Tokens.textPrimary
                         }
                     )
-                    setPadding(0, 4, 0, 0)
                 })
+                if (status.isNotEmpty()) {
+                    // **حالة على كل سطر** بلونها: خلص أحمر، تحت الحد كهرماني، متاح أخضر.
+                    val tint = when (status) {
+                        "خلص" -> Tokens.negative
+                        "تحت الحد" -> Tokens.warning
+                        else -> Tokens.accentDark
+                    }
+                    line.addView(Tokens.chip(this@InventoryActivity, status).apply {
+                        setTextColor(tint)
+                        val d = resources.displayMetrics.density
+                        setPadding((8 * d).toInt(), (3 * d).toInt(), (8 * d).toInt(), (3 * d).toInt())
+                        (background as? android.graphics.drawable.GradientDrawable)?.setStroke((1 * d).toInt(), tint)
+                    }, LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply { marginStart = (8 * resources.displayMetrics.density).toInt() })
+                }
+                row.addView(line)
                 return row
             }
         }
@@ -173,12 +195,19 @@ class InventoryActivity : ChildActivity() {
             runOnUiThread {
                 for (r in page) {
                     val status = r.status
-                    val flag = if (status.isEmpty()) "" else " · $status"
+                    // **حالة على كل سطر** (مش سطرين بس): خلص / تحت الحد / متاح
+                    val shownStatus = if (status.isNotEmpty()) status else when {
+                        r.onHand <= 0 -> "خلص"
+                        r.minQty > 0 && r.onHand < r.minQty -> "تحت الحد"
+                        else -> "متاح"
+                    }
+                    // **الحالة شريحة لوحدها**: لون الكمية مش لون الحالة.
+                    val flag = ""
                     // **رقم كمية واحد**: المعروض. المخزّن بيظهر بس لو مختلف عنه، وبعنوانه.
                     val shownQty = "${fmt(r.onHand)} ${r.unit ?: ""}".trim()
                     // **رقم واحد في القايمة**: المعروض. المخزّن تفصيل بيتشاف في كارت الصنف، مش في السطر.
                     val storedNote = ""
-                    lines.add("${r.name}\u0001$shownQty$storedNote$flag")
+                    lines.add("${r.name}\u0001$shownQty$storedNote\u0001$shownStatus")
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()

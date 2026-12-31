@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.text.InputType
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -58,7 +59,7 @@ class NewInvoiceActivity : ChildActivity() {
         var factor: Double,
         val qty: EditText,
         val price: EditText,
-        val unitBtn: Button?,
+        val unitBtn: TextView?,
         val big: BackupStore.BigUnit?,
     )
 
@@ -119,7 +120,7 @@ class NewInvoiceActivity : ChildActivity() {
         val partyRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         partyName = EditText(this).apply { hint = "اسم العميل أو المورد"; textSize = 14f }
         partyRow.addView(partyName, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        partyRow.addView(Button(this).apply {
+        partyRow.addView(Tokens.action(this, "اختر").apply {
             text = "اختر"
             setOnClickListener { pickParty() }
         })
@@ -142,6 +143,9 @@ class NewInvoiceActivity : ChildActivity() {
         head.addView(TextView(this).apply {
             text = "الوحدة"; textSize = 11f; setTextColor(Tokens.textFaint); gravity = android.view.Gravity.CENTER
         }, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+        head.addView(TextView(this).apply {
+            text = "حذف"; textSize = 11f; setTextColor(Tokens.textFaint); gravity = android.view.Gravity.CENTER
+        }, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(head)
         linesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(linesBox)
@@ -247,7 +251,8 @@ class NewInvoiceActivity : ChildActivity() {
 
     private fun isReturn(t: String) = t == "sale_return" || t == "purchase_return"
 
-    private fun num(e: EditText): Double = e.text.toString().trim().toDoubleOrNull() ?: 0.0
+    private fun num(e: EditText): Double =
+        e.text.toString().replace(",", "").replace("\u066C", "").trim().toDoubleOrNull() ?: 0.0
 
     private fun draft(): BackupStore.InvoiceDraft {
         val lines = rows.map {
@@ -294,19 +299,45 @@ class NewInvoiceActivity : ChildActivity() {
         if (stored != null && Math.abs(diff) > 0.004) {
             diffView.visibility = View.VISIBLE
             diffView.text = if (!linesDirty) {
-                "إجمالي الفاتورة المحفوظ ${Money.round2(stored)} · مجموع البنود ${Money.round2(d.linesTotal)} · الفرق ${Money.round2(diff)}" +
+                "إجمالي الفاتورة المحفوظ ${Paper.money(stored)} · مجموع البنود ${Paper.money(d.linesTotal)} · الفرق ${Paper.money(diff)}" +
                     "\nهيتحفظ الإجمالي المحفوظ زي ما هو طالما البنود ما اتغيّرتش."
             } else {
-                "مجموع البنود بقى ${Money.round2(d.linesTotal)} · الفرق اللي كان ${Money.round2(diff)} هيتشال — الإجمالي هيتحفظ ${Money.round2(d.linesTotal)}"
+                "مجموع البنود بقى ${Paper.money(d.linesTotal)} · الفرق اللي كان ${Paper.money(diff)} هيتشال — الإجمالي هيتحفظ ${Paper.money(d.linesTotal)}"
             }
         } else {
             diffView.visibility = View.GONE
         }
     }
 
+
+    /** **حقل جوّه الكارت**: بلاطة فاتحة بحواف مدوّرة بدل الخط الافتراضي اللي تحت. */
+    private fun field(e: EditText): EditText = e.apply {
+        val d = resources.displayMetrics.density
+        background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+            cornerRadius = 10f * d
+            setColor(Tokens.surfaceAlt)
+            setStroke((1 * d).toInt(), Tokens.border)
+        }
+        setPadding((4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt(), (4 * d).toInt())
+        setTextColor(Tokens.textPrimary)
+        minHeight = 0
+        minimumHeight = 0
+    }
+
     private fun addRow(productId: String?, name: String, unit: String?, price: Double, factor: Double = 1.0) {
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val nameView = TextView(this).apply { text = name; textSize = 13f }
+        // **السطر كارت** زي القوايم، والاسم بحبر أساسي مقروء في الشمس.
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val nameView = TextView(this).apply {
+            text = name
+            textSize = 13f
+            setTextColor(Tokens.textPrimary)
+            maxLines = 2
+        }
         row.addView(nameView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
         val qty = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
@@ -316,28 +347,33 @@ class NewInvoiceActivity : ChildActivity() {
             gravity = android.view.Gravity.CENTER
             addTextChangedListener(simpleWatcher())
         }
+        field(qty)
         row.addView(qty, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
         val priceView = EditText(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setText(if (price == 0.0) "" else if (price == Math.floor(price)) price.toLong().toString() else price.toString())
+            // **صيغة واحدة للأرقام في البرنامج**: 6,240.00 مش 6240.0.
+            setText(if (price == 0.0) "" else Paper.money(price))
             hint = "سعر"
             textSize = 13f
             gravity = android.view.Gravity.CENTER
             addTextChangedListener(simpleWatcher())
         }
+        field(priceView)
         row.addView(priceView, LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT))
-        val del = Button(this).apply {
-            text = "✕"
+        // زر الوحدة دايمًا موجود في عموده: «كيس/كرتونة» لو الصنف له وحدة كبيرة، وإلا وحدة القطعة.
+        val unitLabel = Tokens.chip(this, unit ?: "قطعة")
+        val del = Tokens.action(this, "✕").apply {
             textSize = 11f
+            minHeight = 0
+            minimumHeight = 0
+            setPadding(0, dp(4), 0, dp(4))
         }
-        row.addView(del)
+        row.addView(del, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // **الوحدة الكبيرة** (كرتونة بدل قطعة): بتغيّر الكمية على المخزون، فالسطر لازم يقولها.
         val big = productId?.let { db.bigUnit(it) }
         var holder: Row? = null
-        val unitBtn: Button? = if (big != null) Button(this).apply {
-            text = unit ?: "وحدة"
-            textSize = 10f
+        val unitBtn: TextView? = if (big != null) Tokens.chip(this, unit ?: "وحدة", tappable = true).apply {
             setOnClickListener {
                 val r = holder ?: return@setOnClickListener
                 val useBig = r.factor <= 1.0
@@ -347,24 +383,32 @@ class NewInvoiceActivity : ChildActivity() {
                 // **نفس المعادلة في الاتجاهين**: قايمة العميل × المعامل ← سعر الكرتونة ← سعر القطعة × المعامل.
                 r.productId?.let { pid ->
                     db.lineStartPrice(partyId, pid, r.factor)?.let { p ->
-                        r.price.setText(
-                            if (p == Math.floor(p) && !p.isInfinite()) p.toLong().toString() else p.toString()
-                        )
+                        r.price.setText(Paper.money(p))
                     }
                 }
                 linesDirty = true
                 recalc()
             }
         } else null
-        if (unitBtn != null) row.addView(unitBtn, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (unitBtn != null) {
+            row.addView(unitBtn, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+        } else {
+            row.addView(unitLabel, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
 
-        linesBox.addView(row)
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(4), dp(2), dp(4), dp(2))
+            addView(row)
+        }
+        Tokens.cardify(card)
+        linesBox.addView(card)
         val r = Row(productId, name, unit, factor, qty, priceView, unitBtn, big)
         if (unitBtn != null && factor > 1.0) unitBtn.text = unit ?: (big?.name ?: "وحدة")
         holder = r
         rows.add(r)
         del.setOnClickListener {
-            linesBox.removeView(row)
+            linesBox.removeView(card)
             rows.removeAll { it.qty === qty }
             linesDirty = true
             recalc()
@@ -389,7 +433,7 @@ class NewInvoiceActivity : ChildActivity() {
             list.removeAllViews()
             for (p in db.partiesPage(0, 20, kind, q)) {
                 list.addView(Button(this).apply {
-                    text = "${p.name} — ${Money.round2(p.balance)}"
+                    text = "${p.name} — ${Paper.money(p.balance)}"
                     textSize = 13f
                     setOnClickListener {
                         partyId = p.id
@@ -422,7 +466,7 @@ class NewInvoiceActivity : ChildActivity() {
             list.removeAllViews()
             for (p in db.itemsPage(0, 15, q)) {
                 list.addView(Button(this).apply {
-                    text = "${p.name} — متاح ${Money.round2(p.onHand)}"
+                    text = "${p.name} — متاح ${Paper.money(p.onHand)}"
                     textSize = 13f
                     setOnClickListener {
                         // **سعر البند على البيع**: قايمة العميل ← آخر سعر اتباع له ← سعر الصنف.
@@ -462,7 +506,7 @@ class NewInvoiceActivity : ChildActivity() {
             list.removeAllViews()
             for (inv in db.pageInvoices(0, 15, q)) {
                 list.addView(Button(this).apply {
-                    text = "${inv.number} · ${inv.partyName} · ${Money.round2(inv.total)}"
+                    text = "${inv.number} · ${inv.partyName} · ${Paper.money(inv.total)}"
                     textSize = 13f
                     setOnClickListener {
                         refInvoiceId = inv.id
