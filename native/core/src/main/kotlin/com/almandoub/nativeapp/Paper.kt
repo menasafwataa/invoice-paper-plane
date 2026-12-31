@@ -1,41 +1,14 @@
 package com.almandoub.nativeapp
 
 /**
- * **بلوك حساب الفاتورة** اللي بيتطبع ويتشارك — نفس الخمس سطور اللي مينا طلبها:
- * الحساب السابق · إجمالي الفاتورة · الإجمالي الكلي (السابق + الفاتورة) · المدفوع · الباقي.
+ * **ورق الفاتورة**: الطباعة (A4 و٨٠ مم) والمشاركة بتقرا من `accountLines` بس — مصدر واحد
+ * للسطور، فمستحيل ورقتين يطلعوا أرقام مختلفة.
  *
  * الأرقام كلها بتيجي من `InvoiceDetail` (طبقة الرقم الواحد)، والمولّد ده مش بيحسب أي رقم.
  */
 object Paper {
 
     fun money(v: Double): String = String.format(java.util.Locale.US, "%,.2f", v)
-
-    data class Block(
-        val previous: Double,
-        val invoiceTotal: Double,
-        val grandTotal: Double,
-        val paid: Double,
-        val remaining: Double,
-        val overpaid: Double,
-    )
-
-    fun blockFor(d: BackupStore.InvoiceDetail): Block {
-        val isReturn = d.type == "sale_return" || d.type == "purchase_return"
-        val total = d.total
-        val grand = Money.round2(d.previousBalance + total)
-        val paid = d.paidShown
-        val remaining = d.remaining ?: 0.0
-        val overpaid = d.overpaid
-        return Block(
-            previous = d.previousBalance,
-            invoiceTotal = total,
-            // المرتجع بيتخصم من الحساب، فالإجمالي الكلي بيقل مش بيزيد.
-            grandTotal = if (isReturn) Money.round2(d.previousBalance - total) else grand,
-            paid = paid,
-            remaining = remaining,
-            overpaid = overpaid,
-        )
-    }
 
     fun typeLabel(type: String): String = when (type) {
         "cash_sale" -> "بيع نقدي"
@@ -48,7 +21,6 @@ object Paper {
 
     /** نص عادي للمشاركة على واتساب أو أي تطبيق. */
     fun shareText(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String {
-        val b = blockFor(d)
         val sb = StringBuilder()
         if (storeName.isNotBlank()) sb.appendLine(storeName)
         if (storePhone.isNotBlank()) sb.appendLine("ت: $storePhone")
@@ -72,7 +44,6 @@ object Paper {
 
     /** HTML للطباعة: نفس الأرقام، بتنسيق ورقة. */
     fun printHtml(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String {
-        val b = blockFor(d)
         val rows = StringBuilder()
         for (l in d.lines) {
             rows.append(

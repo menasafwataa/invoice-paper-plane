@@ -90,9 +90,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 created_at TEXT, cairo_day TEXT, cairo_month TEXT,
                 subtotal REAL, discount REAL, extra_charges REAL, notes TEXT,
                 payment_recorded INTEGER, refund_cash REAL,
-                -- طبقة الرقم الواحد (نفس local-db.ts): أثر المستند على حساب طرفه، ومبيعاته،
+                -- طبقة الرقم الواحد (نفس local-db.ts): أثر المستند على حساب طرفه،
                 -- وهل هو النسخة المحتفظ بيها من مستند مكرر، والمفتاح الموحّد للطرف.
-                party_effect REAL, effect_side TEXT, sales_effect REAL,
+                party_effect REAL, effect_side TEXT,
                 kept INTEGER DEFAULT 1, party_key TEXT, stock_applied INTEGER,
                 updated_at TEXT, created_ms INTEGER,
                 -- الباقي بعد السندات المربوطة بالفاتورة + نصيبها من السندات غير المربوطة (FIFO)،
@@ -1803,6 +1803,56 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         return (System.nanoTime() - t) / 1_000_000
     }
 
+    /**
+     * **المخزون من مكان واحد** — نفس المعادلات بتخدم المسارين:
+     * - `invoiceId = null`: كل الأصناف (استيراد، عمليات هيكلية، زر «أعد الحساب»).
+     * - `invoiceId = "..."`: أصناف مستند واحد بس (بعد حفظ/تعديل مستند).
+     *
+     * المعروض = المخزّن + صافي حركة المستندات اللي لسه ما اتطبقتش على الرقم المخزّن
+     * (`stock_applied = true` مستبعدة عشان ما نعدّش مرتين)، وقاعدة العدّ المعتمد: حركة
+     * المستندات اللي **بعد** آخر جرد فقط، ولو الصنف ما اتجردش: حركة كل المستندات.
+     *
+     * الفرق الوحيد بين المسارين: مسار المستند ما بيلمسش `count_ms` — تاريخ آخر جرد
+     * مش بيتغير لما مستند يتعدّل.
+     */
+    private fun recomputeStock(invoiceId: String? = null) {
+        val scope = if (invoiceId == null) "" else
+            "\n               WHERE id IN (SELECT product_id FROM invoice_items WHERE invoice_id = ?)"
+        val args: List<Any?> = if (invoiceId == null) emptyList() else listOf(invoiceId)
+        sql.exec(
+            """UPDATE products SET qty_delta = COALESCE((
+                 SELECT SUM((CASE WHEN i.type IN ('purchase','sale_return') THEN 1 ELSE -1 END)
+                            * COALESCE(t.qty, 0) * COALESCE(t.unit_factor, 1))
+                 FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+                 WHERE t.product_id = products.id AND COALESCE(i.stock_applied, 0) = 0
+               ), 0)$scope""",
+            args,
+        )
+        if (invoiceId == null) {
+            sql.exec(
+                """UPDATE products SET count_ms = (
+                     SELECT MAX(m.created_ms) FROM stock_movements m
+                     WHERE m.product_id = products.id AND m.kind = 'count'
+                   )"""
+            )
+        }
+        sql.exec(
+            """UPDATE products SET delta_after_count = COALESCE((
+                 SELECT SUM((CASE WHEN i.type IN ('purchase','sale_return') THEN 1 ELSE -1 END)
+                            * COALESCE(t.qty, 0) * COALESCE(t.unit_factor, 1))
+                 FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+                 WHERE t.product_id = products.id AND COALESCE(i.stock_applied, 0) = 0
+                   AND (products.count_ms IS NULL OR COALESCE(i.created_ms, 0) > products.count_ms)
+               ), 0)$scope""",
+            args,
+        )
+        sql.exec(
+            """UPDATE products SET qty_on_hand = COALESCE(qty, 0) + COALESCE(
+                 CASE WHEN count_ms IS NULL THEN qty_delta ELSE delta_after_count END, 0)$scope""",
+            args,
+        )
+    }
+
     private fun computeDerived() {
         sql.exec("UPDATE invoices SET party_key = party_id")
         sql.exec("UPDATE payments SET party_key = party_id")
@@ -1833,8 +1883,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             val refund = (r[5] as? Number)?.toDouble() ?: 0.0
             val eff = invoiceEffect(type, total, paid, recorded, refund)
             sql.exec(
-                "UPDATE invoices SET party_effect = ?, effect_side = ?, sales_effect = ? WHERE id = ?",
-                listOf(eff?.amount ?: 0.0, eff?.side, salesEffect(type, total), id),
+                "UPDATE invoices SET party_effect = ?, effect_side = ? WHERE id = ?",
+                listOf(eff?.amount ?: 0.0, eff?.side, id),
             )
         }
 
@@ -1844,39 +1894,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                  lines_sum = COALESCE((SELECT SUM(t.total) FROM invoice_items t WHERE t.invoice_id = invoices.id), 0)"""
         )
 
-        // **المخزون** (نفس `stock-onhand.ts`): المعروض = المخزّن + صافي حركة المستندات اللي لسه
-        // ما اتطبقتش على الرقم المخزّن (`stock_applied = true` مستبعدة عشان ما نعدّش مرتين).
-        sql.exec(
-            """UPDATE products SET qty_delta = COALESCE((
-                 SELECT SUM((CASE WHEN i.type IN ('purchase','sale_return') THEN 1 ELSE -1 END)
-                            * COALESCE(t.qty, 0) * COALESCE(t.unit_factor, 1))
-                 FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
-                 WHERE t.product_id = products.id AND COALESCE(i.stock_applied, 0) = 0
-               ), 0)"""
-        )
-        // **قاعدة العدّ المعتمد** (`applySavedStockAfterCounts` في stock-onhand.ts):
-        //   الرصيد = المخزّن (اللي فيه آخر جرد) + حركة المستندات اللي **بعد** آخر جرد فقط.
-        //   ولو الصنف ما اتجردش: المخزّن + حركة كل المستندات.
-        // الإصدار السابق كان بيضيف كل الحركات حتى اللي قبل الجرد → عدّ مزدوج (+٧٢ ألف وحدة).
-        sql.exec(
-            """UPDATE products SET count_ms = (
-                 SELECT MAX(m.created_ms) FROM stock_movements m
-                 WHERE m.product_id = products.id AND m.kind = 'count'
-               )"""
-        )
-        sql.exec(
-            """UPDATE products SET delta_after_count = COALESCE((
-                 SELECT SUM((CASE WHEN i.type IN ('purchase','sale_return') THEN 1 ELSE -1 END)
-                            * COALESCE(t.qty, 0) * COALESCE(t.unit_factor, 1))
-                 FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
-                 WHERE t.product_id = products.id AND COALESCE(i.stock_applied, 0) = 0
-                   AND (products.count_ms IS NULL OR COALESCE(i.created_ms, 0) > products.count_ms)
-               ), 0)"""
-        )
-        sql.exec(
-            """UPDATE products SET qty_on_hand = COALESCE(qty, 0) + COALESCE(
-                 CASE WHEN count_ms IS NULL THEN qty_delta ELSE delta_after_count END, 0)"""
-        )
+        // المخزون: دالة واحدة (شوف recomputeStock) — نفسها اللي بيستخدمها حفظ المستند.
+        recomputeStock()
 
         computeInvoiceRemaining()
 
@@ -1968,8 +1987,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             val refund = (inv[4] as? Number)?.toDouble() ?: 0.0
             val eff = invoiceEffect(invType, total, paid, recorded, refund)
             sql.exec(
-                "UPDATE invoices SET party_effect = ?, effect_side = ?, sales_effect = ? WHERE id = ?",
-                listOf(eff?.amount ?: 0.0, eff?.side, salesEffect(invType, total), invoiceId),
+                "UPDATE invoices SET party_effect = ?, effect_side = ? WHERE id = ?",
+                listOf(eff?.amount ?: 0.0, eff?.side, invoiceId),
             )
         }
 
@@ -1982,34 +2001,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             listOf(invoiceId),
         )
 
-        // ٥) مخزون أصناف المستند بس
-        sql.exec(
-            """UPDATE products SET qty_delta = COALESCE((
-                 SELECT SUM((CASE WHEN i.type IN ('purchase','sale_return') THEN 1 ELSE -1 END)
-                            * COALESCE(t.qty, 0) * COALESCE(t.unit_factor, 1))
-                 FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
-                 WHERE t.product_id = products.id AND COALESCE(i.stock_applied, 0) = 0
-               ), 0)
-               WHERE id IN (SELECT product_id FROM invoice_items WHERE invoice_id = ?)""",
-            listOf(invoiceId),
-        )
-        sql.exec(
-            """UPDATE products SET delta_after_count = COALESCE((
-                 SELECT SUM((CASE WHEN i.type IN ('purchase','sale_return') THEN 1 ELSE -1 END)
-                            * COALESCE(t.qty, 0) * COALESCE(t.unit_factor, 1))
-                 FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
-                 WHERE t.product_id = products.id AND COALESCE(i.stock_applied, 0) = 0
-                   AND (products.count_ms IS NULL OR COALESCE(i.created_ms, 0) > products.count_ms)
-               ), 0)
-               WHERE id IN (SELECT product_id FROM invoice_items WHERE invoice_id = ?)""",
-            listOf(invoiceId),
-        )
-        sql.exec(
-            """UPDATE products SET qty_on_hand = COALESCE(qty, 0) + COALESCE(
-                 CASE WHEN count_ms IS NULL THEN qty_delta ELSE delta_after_count END, 0)
-               WHERE id IN (SELECT product_id FROM invoice_items WHERE invoice_id = ?)""",
-            listOf(invoiceId),
-        )
+        // ٥) مخزون أصناف المستند بس — نفس دالة المخزون، مقيّدة بأصناف المستند.
+        recomputeStock(invoiceId)
 
         if (partyKey == null) {
             // فاتورة بلا طرف: مفيش سلسلة حساب، والباقي بيتحسب على المستند نفسه.
@@ -2087,7 +2080,6 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val remaining: Double?,
         val effectSide: String?,
         val effect: Double?,
-        val salesEffect: Double,
         val notes: String?,
         val lines: List<Line>,
         val linesTotal: Double,
@@ -2115,7 +2107,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val head = sql.query(
             """SELECT id, number, type, party_id, party_name, created_at, subtotal, discount,
                       extra_charges, total, paid, payment_recorded, refund_cash, party_effect,
-                      effect_side, sales_effect, notes, kept, lines_count, lines_sum,
+                      effect_side, notes, kept, lines_count, lines_sum,
                       COALESCE(remaining,0), COALESCE(paid_shown,0), COALESCE(created_ms,0), COALESCE(overpaid,0),
                       COALESCE(previous,0), COALESCE(balance_after,0), balance_block, ref_invoice_id, paid_parts, extra_charges_raw
                FROM invoices WHERE id = ? LIMIT 1""",
@@ -2144,9 +2136,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         }
 
         val eff = invoiceEffect(type, total, paidStored, recorded, (head[12] as? Number)?.toDouble() ?: 0.0)
-        val paidShown = (head[21] as? Number)?.toDouble() ?: paidOnInvoice(type, total, paidStored, recorded)
-        val remainingStored = (head[20] as? Number)?.toDouble() ?: eff?.amount ?: 0.0
-        val block = parseBalanceBlock(head[26] as? String)
+        val paidShown = (head[20] as? Number)?.toDouble() ?: paidOnInvoice(type, total, paidStored, recorded)
+        val remainingStored = (head[19] as? Number)?.toDouble() ?: eff?.amount ?: 0.0
+        val block = parseBalanceBlock(head[25] as? String)
 
         // الحساب السابق: كل اللي قبل الفاتورة دي بالتاريخ، من نفس طبقة الأرقام.
         var previous = 0.0
@@ -2166,8 +2158,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 listOf(partyId),
             ).firstOrNull()
             // الحساب السابق والرصيد بعده محسوبين في سلسلة الحساب وقت الاستيراد.
-            previous = (head[24] as? Number)?.toDouble() ?: 0.0
-            val chainAfter = (head[25] as? Number)?.toDouble() ?: previous
+            previous = (head[23] as? Number)?.toDouble() ?: 0.0
+            val chainAfter = (head[24] as? Number)?.toDouble() ?: previous
             chainBalanceAfter = chainAfter
             if (row == null) note = "العميل مش موجود في قايمة العملاء، فالرصيد مش مقدر يتحسب"
             else partyBalance = Money.round2((row[0] as? Number)?.toDouble() ?: 0.0)
@@ -2189,23 +2181,22 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             remaining = Money.round2(block?.remaining ?: remainingStored),
             effectSide = eff?.side,
             effect = eff?.amount,
-            salesEffect = (head[15] as? Number)?.toDouble() ?: salesEffect(type, total),
-            notes = head[16] as? String,
+            notes = head[15] as? String,
             lines = lines,
             linesTotal = Money.round2(lines.sumOf { it.total }),
             partyBalance = partyBalance,
             partyBalanceNote = note,
-            kept = ((head[17] as? Number)?.toInt() ?: 1) != 0,
-            linesCount = (head[18] as? Number)?.toInt() ?: lines.size,
-            linesSum = (head[19] as? Number)?.toDouble() ?: Money.round2(lines.sumOf { it.total }),
+            kept = ((head[16] as? Number)?.toInt() ?: 1) != 0,
+            linesCount = (head[17] as? Number)?.toInt() ?: lines.size,
+            linesSum = (head[18] as? Number)?.toDouble() ?: Money.round2(lines.sumOf { it.total }),
             previousBalance = block?.previous ?: previous,
             balanceAfter = Money.round2(block?.current ?: chainBalanceAfter),
-            balanceBlockJson = head[26] as? String,
-            paidParts = parsePaidParts(head[28] as? String),
-            refInvoiceId = head[27] as? String,
+            balanceBlockJson = head[25] as? String,
+            paidParts = parsePaidParts(head[27] as? String),
+            refInvoiceId = head[26] as? String,
             refundCash = Money.round2((head[12] as? Number)?.toDouble() ?: 0.0),
-            extraChargesRaw = head[29] as? String,
-            overpaid = (head[23] as? Number)?.toDouble() ?: 0.0,
+            extraChargesRaw = head[28] as? String,
+            overpaid = (head[22] as? Number)?.toDouble() ?: 0.0,
         )
     }
 

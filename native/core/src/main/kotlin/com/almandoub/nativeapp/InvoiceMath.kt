@@ -28,13 +28,6 @@ fun paidOnInvoice(type: String?, total: Double, paidAmount: Double, paymentRecor
 fun returnAccountEffect(total: Double, refundCash: Double): Double =
     Money.round2(-total + max(refundCash, 0.0))
 
-/** نفس `salesEffect`. */
-fun salesEffect(type: String?, total: Double): Double = when (type) {
-    "cash_sale", "credit_sale" -> total
-    "sale_return" -> -total
-    else -> 0.0
-}
-
 data class Effect(val side: String, val amount: Double)
 
 /** نفس `invoiceEffect`: الجهة والمقدار اللي المستند بيحرّكهم على حساب الطرف. */
