@@ -82,58 +82,70 @@ class MainActivity : Activity() {
         }
         root.addView(stats)
 
-        val barRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(8, 0, 8, 8)
-        }
-        // الشريط بقى بيتسحب أفقيًا: ٦ أزرار في سطر واحد كانت بتتزنق.
-        val bar = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(barRow)
-        }
+        // **مفيش شريط بيتسحب**: اللي محتاجه في الشاشة الأولى لازم يبان من غير سحب. الزراير
+        // بتتوزّع على سطور (٣ في السطر) وكلها ظاهرة، والبحث في سطر لوحده تحتها.
+        val barViews = ArrayList<View>()
+        // **الاستيراد أول زرار في الشريط**: كان رقم ٨ في شريط بيتسحب أفقيًا، فمينا ما شافهوش
+        // والقاعدة فضلت فاضية على التليفون وهو مش لاقي يرجّع بياناته.
+        val importBtn = Button(this).apply { text = "استورد نسخة" }
+        importBtn.setOnClickListener { pickBackup() }
+        barViews.add(importBtn)
+
+        val exportBtn = Button(this).apply { text = "نسخة احتياطية" }
+        exportBtn.setOnClickListener { createBackup() }
+        barViews.add(exportBtn)
+
         val newBtn = Button(this).apply { text = "فاتورة جديدة" }
         newBtn.setOnClickListener { startActivity(Intent(this, NewInvoiceActivity::class.java)) }
-        barRow.addView(newBtn)
+        barViews.add(newBtn)
 
         val voucherBtn = Button(this).apply { text = "سند" }
         voucherBtn.setOnClickListener { startActivity(Intent(this, VoucherActivity::class.java)) }
-        barRow.addView(voucherBtn)
+        barViews.add(voucherBtn)
 
         val settingsBtn = Button(this).apply { text = "الإعدادات" }
         settingsBtn.setOnClickListener { startActivity(Intent(this, SettingsActivity::class.java)) }
-        barRow.addView(settingsBtn)
+        barViews.add(settingsBtn)
 
         // الدور: المندوب ما يشوفش الحسابات ولا التقارير.
         if (StoreInfo.role(this) != "rep") {
             val reportsBtn = Button(this).apply { text = "التقارير" }
             reportsBtn.setOnClickListener { startActivity(Intent(this, ReportsActivity::class.java)) }
-            barRow.addView(reportsBtn)
+            barViews.add(reportsBtn)
 
             val partiesBtn = Button(this).apply { text = "الحسابات" }
             partiesBtn.setOnClickListener { startActivity(Intent(this, PartiesActivity::class.java)) }
-            barRow.addView(partiesBtn)
+            barViews.add(partiesBtn)
         }
 
         val stockBtn = Button(this).apply { text = "المخزون" }
         stockBtn.setOnClickListener { startActivity(Intent(this, InventoryActivity::class.java)) }
-        barRow.addView(stockBtn)
+        barViews.add(stockBtn)
 
-        val exportBtn = Button(this).apply { text = "نسخة احتياطية" }
-        exportBtn.setOnClickListener { createBackup() }
-        barRow.addView(exportBtn)
-
-        val importBtn = Button(this).apply { text = "استورد نسخة" }
-        importBtn.setOnClickListener { pickBackup() }
-        barRow.addView(importBtn)
+        val barBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(8, 0, 8, 4)
+        }
+        var i = 0
+        while (i < barViews.size) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            for (j in i until minOf(i + 3, barViews.size)) {
+                row.addView(barViews[j], LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }
+            barBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            i += 3
+        }
+        root.addView(barBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         search = EditText(this).apply {
             hint = getString(R.string.search_hint)
             textSize = 14f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        barRow.addView(search)
-        root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         list = ListView(this)
         list.layoutParams = LinearLayout.LayoutParams(
@@ -199,7 +211,7 @@ class MainActivity : Activity() {
                 }
                 loadPage()
                 if (count == 0) {
-                    stats.text = "مفيش بيانات — اضغط «استورد نسخة» وجيب ملف .json.gz"
+                    stats.text = "مفيش بيانات — «استورد نسخة» أول زرار في الشريط اللي فوق، جيب ملف .json.gz"
                 } else {
                     val check = db.importCheckLine() ?: ""
                     stats.text = "فواتير: $count · $check"
