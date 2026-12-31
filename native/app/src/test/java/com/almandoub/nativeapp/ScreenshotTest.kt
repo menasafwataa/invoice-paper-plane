@@ -177,5 +177,8 @@ class ScreenshotTest {
         }
         val priceLists = Robolectric.buildActivity(PriceListsActivity::class.java).setup().get()
         shoot(priceLists, "16-price-lists", height = 1800)
+
+        val labels = Robolectric.buildActivity(LabelActivity::class.java).setup().get()
+        shoot(labels, "17-labels", height = 1800)
     }
 }
