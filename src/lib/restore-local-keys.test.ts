@@ -139,6 +139,28 @@ describe("جداول المخزون بعد الاسترجاع", () => {
     expect(rows[0]!["product_id"]).toBe("pr-1");
   });
 
+  /**
+   * **الاسترجاع بيرمي نفس الصفوف اللي التصدير بيرميها** (٣١ ديسمبر ٢٠٢٦، قرار الوالد): مسند واحد
+   * (`isRealMovementRow`) في الاتجاهين، والغامض (له صنف ومفيهوش نوع) بيفضل ويتعدّ لوحده.
+   */
+  it("الصف الفاضي بيتشال ويتقال عدده، والغامض بيفضل ويتعدّ", async () => {
+    const withAmbiguous = copy();
+    withAmbiguous.stock_movements = [
+      { id: "m-stub", created_at: "2026-12-24T14:20:22.685Z" },
+      { id: "m-1", kind: "count", product_id: "pr-1", qty: 57, created_at: "2026-12-24T14:20:22.685Z" },
+      // غامض: صنف وكمية بلا نوع — ممكن يكون من بناء قديم بأعمدة متسماة غير كده.
+      { id: "m-2", product_id: "pr-1", qty: 3, created_at: "2026-12-24T15:00:00.000Z" },
+    ];
+    const result = await restoreToDevice(withAmbiguous, { userId: USER });
+    const rows = (await readOfflineEntry<Array<Record<string, unknown>>>("stock_movements", USER)) ?? [];
+    const ids = rows.map((r) => String(r["id"]));
+    expect(ids).not.toContain("m-stub");
+    expect(ids).toContain("m-1");
+    expect(ids).toContain("m-2");
+    expect(result.movementsDropped).toBe(1);
+    expect(result.movementsAmbiguous).toBe(1);
+  });
+
   it("الحركة الـstub (بلا صنف/كمية/نوع) مش بتتكتب", async () => {
     await restoreToDevice(copy(), { userId: USER });
     const rows = (await readOfflineEntry<Array<Record<string, unknown>>>("stock_movements", USER)) ?? [];

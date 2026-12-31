@@ -17,6 +17,7 @@ import { isLocalOnly } from "./local-only";
 import type { Invoice } from "./types";
 import { activeCompanyId, cacheScope } from "./scope";
 import { t } from "./i18n";
+import { isRealMovementRow } from "./stock-movements-derive";
 import { deriveInvoiceMovements } from "./stock-movements-derive";
 import { rememberRestoredCountTimes } from "./stock-count-times";
 import {
@@ -72,6 +73,13 @@ export interface LocalRestoreResult {
    * فبنشتقها من بنود الفواتير المستوردة. الرقم بيتقال للمستخدم — مش صفر بصمت.
    */
   movementsDerived?: number | undefined;
+  /**
+   * **صفوف حركة اتشالت في الاسترجاع** (٣١ ديسمبر ٢٠٢٦): نفس فلتر التصدير — صف بلا صنف ولا نوع
+   * ولا كمية مش حركة. الرقم بيتقال، مش بيتشال في صمت.
+   */
+  movementsDropped?: number | undefined;
+  /** صفوف غامضة (لها صنف ومفيهوش نوع) فضلت زي ما هي، وبتتعدّ لوحدها. */
+  movementsAmbiguous?: number | undefined;
   /**
    * **اللي في الملف وما وصلش للجهاز، بالاسم والعدد** (٢٧ ديسمبر ٢٠٢٦).
    *
@@ -289,6 +297,16 @@ export async function restoreToDevice(
     });
   };
 
+  /**
+   * **الاسترجاع بيرمي نفس الصفوف اللي التصدير بيرميها** (٣١ ديسمبر ٢٠٢٦، قرار الوالد): ملف خرج من
+   * البرنامج ما ينفعش يشيل صف حركة مرفوض من البرنامج نفسه، وملف لسه شايله إما قديم أو مكتوب بمسار
+   * اتقرر إنه غلط. رجوعهم بيكسر اشتقاق حركات الفواتير اللي اتفتح في ٢٩ ديسمبر.
+   *
+   * **الغامض ما بيترميش**: صف له صنف ومفيهوش نوع ممكن يكون من بناء قديم بأعمدة متسمّاة غير كده —
+   * بيفضل، وبيتعدّ لوحده عشان القرار يتاخد برقم حقيقي.
+   */
+  let movementsDropped = 0;
+  let movementsAmbiguous = 0;
   for (const [table, key] of Object.entries(DEVICE_COPIES)) {
     const rows = rowsOf(table);
     if (!rows) {
@@ -305,7 +323,18 @@ export async function restoreToDevice(
      * ملف قديم مفيهوش `qty_stored` بياخد `qty` زي الأول.
      */
     const writeRows =
-      table === "products"
+      table === "stock_movements"
+        ? (rows as Array<Record<string, unknown>>).filter((row) => {
+            // نفس المسند اللي التصدير بيستخدمه (`isRealMovementRow`) — مسند واحد في الاتجاهين.
+            if (isRealMovementRow(row)) return true;
+            if (String(row["product_id"] ?? "")) {
+              movementsAmbiguous += 1;
+              return true;
+            }
+            movementsDropped += 1;
+            return false;
+          })
+        : table === "products"
         ? (rows as Array<Record<string, unknown>>).map((row) => {
             /**
              * **رقم واحد للكمية، والرقم اللي المستخدم شايفه** (٢٥ ديسمبر ٢٥٢٦، بيانات الجهاز: صنف
@@ -941,6 +970,8 @@ export async function restoreToDevice(
     diffs,
     verified: landedOk && diffs.length === 0,
     movementsDerived,
+    ...(movementsDropped > 0 ? { movementsDropped } : {}),
+    ...(movementsAmbiguous > 0 ? { movementsAmbiguous } : {}),
     notLanded,
     failed,
     cleaned,

@@ -2312,5 +2312,6 @@
   "اكتب عدد الوحدات المجانية": "Enter the number of free units",
   "اختار الصنف من القايمة اللي تحت البحث": "Pick the item from the list under the search",
   "نوع العرض": "Offer type",
-  "خصم نسبة": "Percentage discount"
+  "خصم نسبة": "Percentage discount",
+  "اتشال {n} صف حركة فاضي — مش حركة، ومش هيدخل حساب المخزون.": "Dropped {n} empty stock movement rows — not movements, and they will not count towards stock."
 }
