@@ -18,14 +18,32 @@ const USER = "u-defer";
  */
 describe("كتابة قوايم الجهاز بعد الحفظ", () => {
   it("الحفظ بيرجع قبل ما القايمة تتكتب، والدورة الخلفية بتكتب الصف", async () => {
+    /**
+     * **الاسم اللي الحفظ بيكتب بيه** (٣١ ديسمبر ٢٠٢٦، قياس على المسار الحقيقي: بعد
+     * `rememberLocalInvoice` الصف الجديد تحت `invoices_saved` والمستند تحت `invoice:<id>`،
+     * و`invoices` المجرّد فضل زي ما هو). `invoices` المجرّد احتياطي لأجهزة قديمة بيتقرا لما
+     * الأسماء الحالية فاضية، فبذرة تحت الاسم ده كانت بتختفي لأي سبب غير التأجيل.
+     */
     const old = [invoice("1", "2026-12-20T09:00:00.000Z", 500)];
-    await writeOfflineEntry(USER, "invoices_full", { data: old, savedAt: Date.now(), queryKey: ["invoices_full"] } as never);
+    await writeOfflineEntry(USER, "invoices_saved", { data: old, savedAt: Date.now() } as never);
 
     const row = invoice("2", "2026-12-21T09:00:00.000Z", 700);
     await rememberLocalInvoice(USER, row);
 
+    /**
+     * ٢٧ ديسمبر ٢٠٢٦ (شكوى مينا: «بتتعمل بتختفي من الجهاز، بضطر اقفل البرنامج وافتحه تاني عشان
+     * تظهر»): الصف بيبان **فورًا** بعد الحفظ. اللي بيتأجل كتابة مفاتيح القوايم، مش رؤية الصف —
+     * فالتأجيل بيتقاس على المخزّن (الصف القديم لسه في مكانه) والظهور على الشاشة.
+     */
     const before = await invoicesForScreen(USER);
-    expect(before.map((r) => r.id)).toEqual(["1"]);
+    expect(before.map((r) => r.id)).toEqual(expect.arrayContaining(["2", "1"]));
+    /**
+     * ٢٧ ديسمبر ٢٠٢٦: اللي بيتكتب فورًا **صف واحد** (الصف الجديد) مش القوايم الخمسة كاملة — ده
+     * اللي حلّ عيب ٣٦٠ (٣٠٢ مللي على ١٠٨٣٧ فاتورة). فالصف الجديد موجود في المخزّن قبل الدورة،
+     * والصف القديم لسه مكانه: مفيش كتابة قايمة كاملة ومفيش صف ضايع.
+     */
+    const storedBefore = (await readOfflineEntry<Invoice[]>("invoices_saved", USER)) ?? [];
+    expect(storedBefore.map((r) => r.id)).toEqual(expect.arrayContaining(["2", "1"]));
 
     await flushPendingLocalInvoices();
 

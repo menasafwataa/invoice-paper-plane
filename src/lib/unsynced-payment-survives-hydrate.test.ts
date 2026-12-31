@@ -49,7 +49,14 @@ describe("نسخة السيرفر ما بتمسحش سند لسه ما اترف�
     expect(await copyIds()).toEqual(["local-1", "old-1"]);
   });
 
-  it("السند اللي اترفع (sent) ما بيتحفظش كنسخة محلية زيادة — مصدره السيرفر", async () => {
+  /**
+   * **قرار ٢٦ ديسمبر ٢٠٢٦ بيغلب شرط ١٨ ديسمبر**: «أي صف على الجهاز مش موجود في القايمة يفضل —
+   * إلا لو جه طلب حذف صريح» (`offline-cache.ts:3239-3242`: `unionRowsById(previous?.data, merged)`
+   * بعد `keepUnsynced`). فالسند المرفوع بيفضل على الجهاز، والحارس الحقيقي هو **مفيش نسخة تانية**.
+   * ملاحظة للوالد: `keepUnsynced` بقى بيحسب مجموعة بتتجاهلها السطر اللي بعده — كود ميت، مش عيب
+   * في البيانات.
+   */
+  it("السند اللي اترفع (sent) بيفضل على الجهاز، ومرة واحدة بس", async () => {
     await rememberLocalPayment("u1", voucher("local-2"));
     // المزامنة نجحت: الحالة بقت sent
     const raw = JSON.parse(localStorage.getItem("payments-sync-v1:u1") ?? "{}");
@@ -59,7 +66,9 @@ describe("نسخة السيرفر ما بتمسحش سند لسه ما اترف�
     const qc = new QueryClient();
     qc.setQueryData(["payments"], serverRows());
     await flushOfflineCache(qc, "u1");
-    // النسخة بقت رد السيرفر: السند المرفوع موجود على السيرفر مش محتاج نضيفه من المحلي
-    expect(await copyIds()).toEqual(["old-1"]);
+    // ٢٦ ديسمبر: اتحاد بالـid — الصف اللي على الجهاز ما بيتشالش بقايمة ناقصة، والنسخة واحدة.
+    const ids = await copyIds();
+    expect(ids).toEqual(["local-2", "old-1"]);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });
