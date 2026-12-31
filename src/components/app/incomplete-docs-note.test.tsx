@@ -25,7 +25,7 @@ describe("سطر المستندات الناقصة", () => {
   it("شاشة الفواتير بتقرا العلم وبتعيد المحاولة في الخلفية", () => {
     const screenSrc = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/invoices.tsx"), "utf8");
     expect(screenSrc).toContain("lastEntriesReadWasComplete()");
-    expect(screenSrc).toContain("<IncompleteDocsNote show={docsIncomplete} />");
+    expect(screenSrc).toContain("<IncompleteDocsNote show={docsIncomplete && !isLocalOnly()} />");
     expect(screenSrc).toContain("invalidateQueries({ queryKey: [\"invoices\"] })");
     // الشاشة ما بتتقفلش ولا بتوقف: مفيش رجوع مبكر ولا لودر على السطر ده.
     expect(screenSrc).not.toContain("if (docsIncomplete) return null");

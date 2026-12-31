@@ -525,7 +525,8 @@ function InvoicesPage() {
       />
       {/* فواتير اتحفظت على السيرفر بس نسختها ما اتكتبتش على الجهاز. */}
       <MissingDeviceCopyNotice />
-      <IncompleteDocsNote show={docsIncomplete} />
+      {/* **مش في الوضع المحلي** (٢٩ ديسمبر ٢٠٢٦): كل مستند على الجهاز، فالسطر ده ما يظهرش أصلًا. */}
+      <IncompleteDocsNote show={docsIncomplete && !isLocalOnly()} />
       <SearchBox value={searchInput} onChange={setSearchInput} placeholder={t("بحث بالاسم أو التاريخ أو رقم الفاتورة أو المبلغ")} />
       <div className="mt-3 flex flex-wrap gap-1.5">
         {FILTERS.map((f) => (
