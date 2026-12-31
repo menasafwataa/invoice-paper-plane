@@ -21,7 +21,8 @@ describe("the customer account block on an invoice", () => {
     // The rule moved into one named function so the screen, the paper and the tests cannot drift:
     // which piece is missing decides the sentence, and a sale only needs the customers list.
     expect(ready).toContain("const balanceGap = balanceGapFor({");
-    expect(ready).toContain("const balanceReady = !balanceGap;");
+    // ٣١ ديسمبر ٢٠٢٦: الشرط بقى بيستنى كمان تحميل الفهرس (`!indexLoading`) — أضيق مش أوسع.
+    expect(ready).toContain("const balanceReady = !balanceGap && !indexLoading;");
     expect(PAGE).toContain("partyRowsKnown(");
   });
 
@@ -29,7 +30,9 @@ describe("the customer account block on an invoice", () => {
     // A list that answers empty because nothing was downloaded must never read as zero: the side
     // this invoice needs and the receipts list are both checked by name.
     expect(PAGE).toContain('!isNotLoaded(sideList)');
-    expect(PAGE).toContain('const paymentsReady = paymentsRead.data !== undefined && !isNotLoaded("payments");');
+    // ٣١ ديسمبر ٢٠٢٦: `paymentsReady` بقى ليه فرع للجهاز (`device`)؛ الفرع اللي بيقرا السيرفر
+    // لسه بيشترط إن القايمة متكونش "مش متحمّلة".
+    expect(PAGE).toContain('paymentsRead.data !== undefined && !isNotLoaded("payments")');
   });
 
   it("says the balance is unavailable instead of promising a download", () => {
@@ -38,7 +41,13 @@ describe("the customer account block on an invoice", () => {
   });
 
   it("counts a queued invoice and a queued voucher in the balance", () => {
-    expect(PAGE).toContain("applyQueuedPaymentWrites(paymentsRead.data ?? [], writes)");
+    /**
+     * ٣١ ديسمبر ٢٠٢٦: النداء بقى متعدد السطور وبياخد المصدر حسب الحالة (سندات الطرف، أو الجهاز، أو
+     * الكل) بدل `paymentsRead.data ?? []` بس. اللي بيتحرس هو إن كتابات الطابور بتتطبّق على السندات
+     * قبل الحساب، والحساب بيتنادى في `paymentsOfInvoiceParty`.
+     */
+    expect(PAGE).toContain("...applyQueuedPaymentWrites(");
+    expect(PAGE).toContain("paymentsOfInvoiceParty(invoice, [");
     expect(PAGE).toContain("pendingAsInvoices(queue).filter((i) => i.party_id === invoice.party_id");
   });
 });

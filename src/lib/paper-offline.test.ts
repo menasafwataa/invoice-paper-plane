@@ -62,14 +62,20 @@ describe("الحساب السابق بيتحسب من اللي على الجها
 
 describe("شاشة الفاتورة بتقرا القايمة الكبيرة من الكاش", () => {
   it("بتضيف فواتير العميل من قايمة الشركة اللي التنزيل بيملاها", () => {
-    expect(SCREEN).toContain("const { data: companyInvoices } = useQuery({ ...invoicesQuery(), enabled: false });");
-    expect(SCREEN).toContain("const devicePartyInvoices = invoice?.party_id");
-    expect(SCREEN).toContain("...devicePartyInvoices,");
+    /**
+     * ٣١ ديسمبر ٢٠٢٦: القايمة بقت بتتقرا من `deviceAllInvoices` (نفس مصدر أرصدة الطرف) بدل
+     * `companyInvoices`، والصفوف بتتدمج بـ`mergeById`. النية زي ما هي: فواتير العميل بتيجي من
+     * قايمة الشركة اللي التنزيل بيملاها، مش من نسخة العميل الخاصة.
+     */
+    expect(SCREEN).toContain("const devicePartyInvoices = partyIdForIndex");
+    expect(SCREEN).toContain("(deviceAllInvoices.data ?? []).filter(");
+    expect(SCREEN).toContain("devicePartyInvoices,");
   });
 
   it("ما بقتش تشترط نسخة العميل الخاصة عشان تحسب", () => {
     expect(SCREEN).toContain("const invoicesKnown = partyRowsKnown(");
-    expect(SCREEN).toContain("const balanceReady = !balanceGap;");
+    // ٣١ ديسمبر ٢٠٢٦: الشرط بقى بيستنى كمان تحميل الفهرس (`!indexLoading`).
+    expect(SCREEN).toContain("const balanceReady = !balanceGap && !indexLoading;");
     expect(stripComments(SCREEN)).not.toContain("    !partyInvoicesMissing &&\n    (!invoice.party_id || partyInvoicesRead.data !== undefined)");
   });
 });
@@ -96,7 +102,8 @@ describe("سبب «الرصيد مش ظاهر»", () => {
   it("الشاشة بقت تقول السبب وتدّي زرار تنزيل، مش جملة واحدة مبهمة", () => {
     expect(SCREEN).toContain("const sideList = purchaseSide ? \"suppliers\" : \"customers\";");
     expect(SCREEN).toContain("const balanceGap = balanceGapFor({");
-    expect(SCREEN).toContain("const balanceReady = !balanceGap;");
+    // ٣١ ديسمبر ٢٠٢٦: الشرط بقى بيستنى كمان تحميل الفهرس (`!indexLoading`).
+    expect(SCREEN).toContain("const balanceReady = !balanceGap && !indexLoading;");
     expect(SCREEN).toContain("الرصيد مش ظاهر لأن قايمة {list} لسه مش على الموبايل.");
     expect(SCREEN).toContain("{balanceGap && <DownloadNowButton />}");
     // The old rule asked for both lists on every invoice.
