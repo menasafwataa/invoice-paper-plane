@@ -138,6 +138,10 @@ object Paper {
         to: String? = null,
     ): String {
         val rows = StringBuilder()
+        // **الرصيد الافتتاحي أول سطر** — الرقم اللي الكشف بيبدأ منه، مش حاشية تحت الجدول.
+        if (Math.abs(st.opening) > 0.004) {
+            rows.append("<tr><td>—</td><td>رصيد افتتاحي</td><td></td><td>${money(st.opening)}</td></tr>")
+        }
         for (r in st.rows) {
             // **الرقم في اتجاه LTR** وإلا «ق-00658» بيتقلب «00658-ق» جوه نص عربي.
             val num = if (r.number.isBlank()) "" else " <span dir=\"ltr\">" + esc(r.number) + "</span>"

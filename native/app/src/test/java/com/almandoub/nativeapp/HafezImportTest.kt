@@ -102,7 +102,7 @@ class HafezImportTest {
     }
 
     @Test
-    fun opening_adjustments_are_listed() {
+    fun opening_balances_are_listed() {
         assertTrue("ملف احفظ الفواتير مش موجود: $file", file.exists())
         val src = HafezSqlite.open(file.absolutePath)
         AndroidDb.reset(ctx)
@@ -111,13 +111,40 @@ class HafezImportTest {
         val plan = Hafez.convert(src, tmp)
         java.io.FileInputStream(tmp).use { s.importBackup(it) }
         val adj = s.reconcileHafez(plan)
-        println("== سندات التسوية: ${adj.size}")
+        println("== أرصدة افتتاحية اتكتبت: ${adj.size}")
         var sum = 0.0
         for (a in adj) {
             println("   ${a.name} · ${String.format(java.util.Locale.US, "%,.2f", a.amount)} · ${if (a.direction == "out") "علينا" else "لنا"}")
             sum += if (a.direction == "out") -a.amount else a.amount
         }
-        println("   صافي أثر السندات: ${String.format(java.util.Locale.US, "%,.2f", sum)}")
-        assertTrue("مفيش سندات تسوية خالص", adj.isNotEmpty())
+        println("   صافي الأثر: ${String.format(java.util.Locale.US, "%,.2f", sum)}")
+        assertTrue("مفيش أرصدة افتتاحية خالص", adj.isNotEmpty())
+        // **الافتتاحي داخل المجموع**: مجموع سطور الكشف = الرصيد الختامي لكل طرف اتظبط.
+        var checked = 0
+        val bad = ArrayList<String>()
+        for (a in adj) {
+            val st = s.partyStatement(a.partyId) ?: continue
+            checked++
+            val sum = Money.round2(st.opening + st.rows.sumOf { it.effect })
+            if (Math.abs(sum - st.closing) >= 0.005) bad.add("${a.name}: السطور $sum · الختامي ${st.closing}")
+        }
+        println("== كشوف اتأكدت بعد الافتتاحي: $checked · مخالف: ${bad.size}")
+        assertEquals(emptyList<String>(), bad)
+    }
+
+    @Test
+    fun importing_twice_does_not_double_anything() {
+        assertTrue("ملف احفظ الفواتير مش موجود: $file", file.exists())
+        AndroidDb.reset(ctx)
+        val s = AndroidDb.get(ctx)
+        val tmp = File.createTempFile("hafez", ".json.gz")
+        Hafez.convert(HafezSqlite.open(file.absolutePath), tmp)
+        java.io.FileInputStream(tmp).use { s.importBackup(it) }
+        val first = s.countInvoices()
+        val firstPay = s.countVouchers()
+        java.io.FileInputStream(tmp).use { s.importBackup(it) }
+        println("== استيراد مرتين: فواتير $first ← ${s.countInvoices()} · سندات $firstPay ← ${s.countVouchers()}")
+        assertEquals(first, s.countInvoices())
+        assertEquals(firstPay, s.countVouchers())
     }
 }

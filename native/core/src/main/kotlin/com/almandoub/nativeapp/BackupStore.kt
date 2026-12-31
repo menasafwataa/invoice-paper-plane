@@ -251,46 +251,33 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         return stats
     }
 
-    /** سند تسوية اتكتب لطرف عشان رصيده يوصل `due_amount` بالجنيه. */
+    /** فرق الرصيد اللي اتكتب على الطرف كرصيد افتتاحي — بالاسم والمبلغ، الأكبر الأول. */
     data class OpeningAdjustment(val partyId: String, val name: String, val amount: Double, val direction: String)
 
-    /** سندات التسوية اللي اتكتبت — بالاسم والمبلغ، الأكبر الأول. */
+    /**
+     * **تسوية رصيد كل طرف مع `due_amount`**: الفرق بيتكتب في `opening_balance` بتاع الطرف —
+     * رصيد افتتاحي عادي، بيظهر أول سطر في كشفه وبيدخل في مجموعه، مش مستندات على كشوفه.
+     */
     fun reconcileHafez(plan: Hafez.Plan): List<OpeningAdjustment> {
-        val rows = ArrayList<Triple<String, String, Double>>()
-        for ((pid, due) in plan.dues) {
-            val r = sql.query(
-                "SELECT COALESCE(balance,0), COALESCE(kind,'customer') FROM parties WHERE id = ? LIMIT 1",
-                listOf(pid),
-            ).firstOrNull() ?: continue
-            val bal = (r[0] as? Number)?.toDouble() ?: 0.0
-            val diff = Money.round2(due - bal)
-            if (Math.abs(diff) > 0.004) rows.add(Triple(pid, r[1] as? String ?: "customer", diff))
-        }
-        if (rows.isEmpty()) return emptyList()
         val out = ArrayList<OpeningAdjustment>()
         sql.transaction {
-            for ((pid, kind, diff) in rows) {
-                val normal = if (kind == "supplier") "out" else "in"
-                val direction = if (diff < 0) normal else (if (normal == "in") "out" else "in")
-                val name = (sql.query("SELECT COALESCE(name,'') FROM parties WHERE id = ? LIMIT 1", listOf(pid))
-                    .firstOrNull()?.get(0) as? String).orEmpty()
-                out.add(OpeningAdjustment(pid, name, Math.abs(diff), direction))
-                sql.exec(
-                    "INSERT OR REPLACE INTO payments(id, party_type, party_id, amount, method, created_at, invoice_id, cairo_day, direction, number, created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                    listOf(
-                        "hf-open-$pid", kind, pid, Math.abs(diff), "opening",
-                        Hafez.OPENING_DATE, null, cairoDay(Hafez.OPENING_DATE), direction,
-                        Hafez.OPENING_DOC, epochMs(Hafez.OPENING_DATE),
-                    ),
-                )
+            for ((pid, due) in plan.dues) {
+                val r = sql.query(
+                    "SELECT COALESCE(balance,0), COALESCE(name,''), COALESCE(opening_balance,0) FROM parties WHERE id = ? LIMIT 1",
+                    listOf(pid),
+                ).firstOrNull() ?: continue
+                val bal = (r[0] as? Number)?.toDouble() ?: 0.0
+                val diff = Money.round2(due - bal)
+                if (Math.abs(diff) <= 0.004) continue
+                val opening = Money.round2(((r[2] as? Number)?.toDouble() ?: 0.0) + diff)
+                sql.exec("UPDATE parties SET opening_balance = ? WHERE id = ?", listOf(opening, pid))
+                out.add(OpeningAdjustment(pid, r[1] as? String ?: "", Math.abs(diff), if (diff < 0) "out" else "in"))
             }
             computeDerived()
             writeImportCheck()
-            // **ظاهر في السجل**: كل سند تسوية بسطر، باسم الطرف والمبلغ واتجاهه.
             for (a in out) {
                 logAdd(
-                    "hf-open-" + a.partyId, "payment", "رصيد افتتاحي",
-                    "الرصيد", null,
+                    "party-" + a.partyId, "party", Hafez.OPENING_DOC, "opening_balance", null,
                     String.format(java.util.Locale.US, "%,.2f", a.amount) + (if (a.direction == "out") " (علينا)" else " (لنا)"),
                 )
             }
