@@ -1653,7 +1653,11 @@ function beforeCutoverDocs(docs: Invoice[], cutover: number | null): Invoice[] {
 function noteBalanceMapSource(
   input: PartyBalanceSources,
   source: "db" | "documents",
-  counts: { dbKeys: number; partyKeys: number; uncovered: number },
+  /**
+   * ٣١ ديسمبر ٢٠٢٦: `disagreed` اتضاف للعدّاد مع الباتش (بند ٤٧٨) — عدد الطرف اللي الخريطة
+   * المحفوظة بتخالف المحسوب عليهم بالقرش. تشخيص بس، ما بيدخلش الحساب.
+   */
+  counts: { dbKeys: number; partyKeys: number; uncovered: number; disagreed: number },
 ): void {
   try {
     if (typeof localStorage === "undefined") return;
@@ -1693,11 +1697,7 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
         return !db.has(`customer:${id}`) && !db.has(`supplier:${id}`);
       }).length
     : 0;
-  noteBalanceMapSource(input, db && db.size > 0 ? (uncovered === 0 ? "db" : "documents") : "documents", {
-    dbKeys: db?.size ?? 0,
-    partyKeys,
-    uncovered,
-  });
+  // العدّاد بيتكتب مرة واحدة في آخر الدالة، بعد ما نعرف الخريطة طابقت المحسوب ولا لأ.
   /**
    * **خريطة القاعدة مش مصدر الرقم في الوضع المحلي** (٢٩ ديسمبر ٢٠٢٦، عيب مينا: القايمة بتعرض
    * إجمالي المدفوع بدل الرصيد — شنودة ادور ١٥٦٬٤٠٣ ومدفوعاتها ١٥٦٬٤٠٣ والرصيد ٠).
@@ -1719,21 +1719,19 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
    * القاعدة: **لو فيه مستندات على الجهاز، الرقم بيتحسب منها** (نفس دالة الكشف). الخريطة تبقى للحالة
    * الوحيدة اللي المستندات مش موجودة فيها أصلًا — وساعتها الشاشة بتقول إنها من نسخة قديمة.
    */
-  const documentsOnDevice =
-    (input.serverInvoices?.length ?? 0) + (input.serverPayments?.length ?? 0) + (input.localPayments?.length ?? 0) > 0 ||
-    (queue?.length ?? 0) > 0 ||
-    (writes?.length ?? 0) > 0;
-  if (!documentsOnDevice && db && db.size > 0 && uncovered === 0) {
-    const map = new Map(db);
-    const serverRows = normalizePartyBalancesRows(server);
-    return {
-      map,
-      withOpening: true,
-      disagreements: balanceDisagreements(map, serverRows.rows),
-      missingDocs: missingDocumentCount(counts, serverInvoices?.length ?? 0, serverPayments?.length ?? 0),
-      source: "db" as const,
-    };
-  }
+  /**
+   * **خريطة القاعدة اختصار مش مصدر رقم** (٣١ ديسمبر ٢٠٢٦).
+   *
+   * كانت بتُستخدم قبل الحساب لما مفيش مستندات محمّلة — وده بيخلّي «المستندات لسه ما نزلتش» و«مفيش
+   * مستندات» نفس الحالة: القايمة بتعرض صورة قاعدة ممكن تكون قديمة، والكشف بيحسب من المستندات،
+   * فرقمين لنفس الطرف. ومكان تالت أسوأ: صف طرف اتغيّر معرّفه تحت الخريطة ⇒ الكارت يقول الافتتاحي
+   * بس (محمود فؤاد ٥٠٠ · احمد فريد ٠ · شنودة ادور ٠).
+   *
+   * القاعدة دلوقتي: **الرقم دايماً من المستندات** (نفس دالة الكشف). الخريطة بتُستخدم كاختصار بس
+   * لما تطابق المحسوب بالقرش لكل طرف؛ أي فرق ⇒ المحسوب هو الرقم، والفرق يتسجّل في عدّاد التشخيص
+   * عندنا وما يتعرضش لمينا. مقاس على بياناته: الحساب كله ٨٫٤ مللي (٢١٥ طرف · ١٠٬٨٣٢ فاتورة ·
+   * ٣٬٩٢٤ سند)، فمفيش داعي نقدّم صورة مخزّنة على رقم محسوب.
+   */
 
   /**
    * **الافتتاحي من طابور الأطراف كمان** (٢٤ ديسمبر ٢٠٢٦، vc260): صف الطرف على الجهاز ممكن يكون
@@ -1969,6 +1967,26 @@ export function partyBalanceMapOf(input: PartyBalanceSources): PartyBalanceView 
     const linked = pay.invoice_id ? invoiceOwner.get(String(pay.invoice_id)) : undefined;
     if (!linked) continue;
     add(linked.side, linked.id, voucherEffect(linked.side, pay.direction, pay.amount));
+  }
+  /**
+   * الاختصار: الخريطة تطابق المحسوب بالقرش لكل طرف ⇒ نفس الأرقام، فبناخدها (نفس القيمة، مفاتيح
+   * جاهزة). أي فرق أو طرف ناقص ⇒ المحسوب.
+   */
+  if (db && db.size > 0) {
+    let disagreed = 0;
+    for (const [key, value] of map) {
+      const stored = db.get(key);
+      if (stored !== undefined && Math.abs(stored - value) > 0.004) disagreed += 1;
+    }
+    noteBalanceMapSource(input, disagreed === 0 && uncovered === 0 ? "db" : "documents", {
+      dbKeys: db.size,
+      partyKeys,
+      uncovered,
+      disagreed,
+    });
+    if (disagreed === 0 && uncovered === 0) {
+      return { map: new Map(db), withOpening: true, disagreements, missingDocs, source: "db" as const };
+    }
   }
   // The map carries the opening balance itself, so nothing may add it a second time.
   return { map, withOpening: true, disagreements, missingDocs, source: "documents" as const };
