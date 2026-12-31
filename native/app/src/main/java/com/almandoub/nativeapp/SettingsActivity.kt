@@ -39,7 +39,8 @@ class SettingsActivity : ChildActivity() {
         }
         val scroll = ScrollView(this); scroll.addView(col)
 
-        col.addView(title("الدور"))
+        val roleCard = card()
+        roleCard.addView(title("الدور"))
         val roles = listOf("owner" to "مالك", "manager" to "مدير", "supervisor" to "مشرف", "rep" to "مندوب")
         val current = StoreInfo.role(this)
         for ((key, label) in roles) {
@@ -51,17 +52,20 @@ class SettingsActivity : ChildActivity() {
                 StoreInfo.setRole(this, key)
                 build()
             }
-            col.addView(b)
+            roleCard.addView(b)
         }
         val diag = Button(this).apply { text = "التشخيص (الذاكرة والسرعة)" }
         diag.setOnClickListener { startActivity(android.content.Intent(this, DiagnosticsActivity::class.java)) }
-        col.addView(diag)
+        roleCard.addView(diag)
         val team = Button(this).apply { text = "الفريق والأدوار" }
         team.setOnClickListener { startActivity(android.content.Intent(this, TeamActivity::class.java)) }
-        col.addView(team)
-        col.addView(small("الدور بيحدد الشاشات اللي تظهر. المالك والمدير بيشوفوا كل حاجة؛ المندوب بيشوف الفواتير والمخزون بس."))
+        roleCard.addView(team)
+        roleCard.addView(small("الدور بيحدد الشاشات اللي تظهر. المالك والمدير بيشوفوا كل حاجة؛ المندوب بيشوف الفواتير والمخزون بس."))
 
-        col.addView(title("النسخة"))
+        col.addView(roleCard)
+
+        val versionCard = card()
+        versionCard.addView(title("النسخة"))
         val code = StoreInfo.activationCode(this)
         // **حالة الترخيص**: بيتحقق من الكود المحفوظ بنفس البصمة اللي اتخزن معاه — التحديث ما
         // بيشيلش تفعيل مدفوع، والبصمة بتتغيّر بس لو الجهاز نفسه اتغيّر.
@@ -73,13 +77,13 @@ class SettingsActivity : ChildActivity() {
             storedExpires < today -> "انتهت في $storedExpires"
             else -> "مفعّلة لحد $storedExpires"
         }
-        col.addView(row("النسخة المدفوعة", status))
+        versionCard.addView(row("النسخة المدفوعة", status))
         val codeField = android.widget.EditText(this).apply {
             hint = "كود التفعيل"
             textSize = 16f
             setText(code)
         }
-        col.addView(codeField)
+        versionCard.addView(codeField)
         val saveCode = Button(this).apply { text = "تفعيل الكود" }
         val codeResult = TextView(this).apply { textSize = 14f; setPadding(8, 8, 8, 8) }
         saveCode.setOnClickListener {
@@ -98,8 +102,8 @@ class SettingsActivity : ChildActivity() {
                 }
             }
         }
-        col.addView(saveCode)
-        col.addView(codeResult)
+        versionCard.addView(saveCode)
+        versionCard.addView(codeResult)
         // **البصمة بدوسة واحدة**: تنسخ للنص عشان يبعتها في رسالة واحدة ويجيب كود.
         val fp = StoreInfo.deviceFingerprint(this)
         val fpView = TextView(this).apply {
@@ -116,7 +120,7 @@ class SettingsActivity : ChildActivity() {
                 android.widget.Toast.makeText(this@SettingsActivity, "البصمة اتنسخت", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
-        col.addView(fpView)
+        versionCard.addView(fpView)
 
         // **اطلب تفعيل بدوسة**: الرسالة جاهزة بالبصمة واسم المحل والرقم — من غير كتابة.
         val requestLine = TextView(this).apply { textSize = 14f; setPadding(8, 4, 8, 8) }
@@ -137,30 +141,47 @@ class SettingsActivity : ChildActivity() {
                 }
             }
         }
-        col.addView(request)
-        col.addView(requestLine)
-        col.addView(
+        versionCard.addView(request)
+        versionCard.addView(requestLine)
+        versionCard.addView(
             small(
                 "ده تطبيق جديد، فالكود القديم بتاع البرنامج التاني مش بيشتغل عليه — محتاج كود للبصمة دي. " +
                     "ابعت البصمة اللي فوق وهيوصلك كود."
             )
         )
-        col.addView(
+        versionCard.addView(
             small(
                 "الكود بيتحقق منه بمفتاح صاحب البرنامج جوه التطبيق (توقيع Ed25519)، ومربوط برقم موبايلك " +
                     "وبصمة الجهاز ده، وصالح لحد تاريخه. التحديث ما بيشيلش تفعيل موجود."
             )
         )
 
-        col.addView(title("البيانات"))
-        col.addView(row("فواتير", db.countInvoices().toString()))
-        col.addView(row("أصناف", db.countItems().toString()))
-        col.addView(row("عملاء", db.countParties("customer").toString()))
-        col.addView(row("موردين", db.countParties("supplier").toString()))
-        col.addView(small(db.importCheckLine() ?: "لسه ما استوردتش نسخة"))
-        col.addView(small("حجم القاعدة: ${String.format(java.util.Locale.US, "%.1f", db.dbBytes() / 1024.0 / 1024.0)} ميجا"))
+        col.addView(versionCard)
+
+        val dataCard = card()
+        dataCard.addView(title("البيانات"))
+        dataCard.addView(row("فواتير", db.countInvoices().toString()))
+        dataCard.addView(row("أصناف", db.countItems().toString()))
+        dataCard.addView(row("عملاء", db.countParties("customer").toString()))
+        dataCard.addView(row("موردين", db.countParties("supplier").toString()))
+        dataCard.addView(small(db.importCheckLine() ?: "لسه ما استوردتش نسخة"))
+        dataCard.addView(small("حجم القاعدة: ${String.format(java.util.Locale.US, "%.1f", db.dbBytes() / 1024.0 / 1024.0)} ميجا"))
+
+        col.addView(dataCard)
 
         setContentView(scroll)
+    }
+
+    /** بلاطة قسم: خلفية كريمي وحافة حادة — كل قسم في الشاشة جوّاها. */
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        background = Tokens.plate(this@SettingsActivity, Tokens.cream1, Tokens.border)
+        setPadding(20, 12, 20, 22)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { setMargins(0, 10, 0, 6) }
     }
 
     private fun title(t: String): TextView = TextView(this).apply {
