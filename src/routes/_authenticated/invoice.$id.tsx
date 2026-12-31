@@ -240,7 +240,14 @@ function InvoiceDetail() {
    * بعد ثانيتين بنكمّل باللي متاح: رأس الفاتورة وأرقامها، والبنود تتقال إنها لسه بتتقرا.
    */
   const writes = usePendingWrites();
-  const localInvoice = isLocal ? pendingAsInvoices(queue).find((i) => i.id === id) : undefined;
+  /**
+   * **الطابور بيتحوّل مرة واحدة في الرسم** (٣١ ديسمبر ٢٠٢٦، قياس): `pendingAsInvoices` كانت
+   * بتتنادى **تلات مرات** في نفس الرسم — السطر المحلي، وفواتير الطرف من الطابور، والمرتجعات —
+   * وكل نداء بيمشي على الطابور كله ويبني صفوف جديدة. التحويل بقى في `useMemo` واحد، والثلاثة
+   * بياخدوا نفس المصفوفة، فمرجعها ثابت ما دام الطابور والكتابات ما اتغيّروش.
+   */
+  const queuedInvoices = useMemo(() => pendingAsInvoices(queue), [queue]);
+  const localInvoice = isLocal ? queuedInvoices.find((i) => i.id === id) : undefined;
   // An edit to a saved invoice waits on the device the same way a new one does, and the screen
   // shows what he typed - so it has to say that the server does not have it yet.
   const queuedEdit = isLocal ? undefined : queuedUpdateFor(queue, id);
@@ -373,7 +380,7 @@ function InvoiceDetail() {
   // still queued for the same party count in it the way they will once they land. A sale made a
   // minute ago with no signal must not be missing from «الرصيد الحالي».
   const queuedParty = invoice?.party_id
-    ? pendingAsInvoices(queue).filter((i) => i.party_id === invoice.party_id && i.id !== invoice.id)
+    ? queuedInvoices.filter((i) => i.party_id === invoice.party_id && i.id !== invoice.id)
     : [];
   // The company-wide invoice list the download fills, read from the cache only: this screen must not
   // start a download of its own. The per-party read above has a saved copy only for a party whose
@@ -486,7 +493,9 @@ function InvoiceDetail() {
         ...pendingPayments,
         ...localPayments,
       ]).filter((p, i, all) => all.findIndex((x) => x.id === p.id) === i),
-    [paymentsRead.data, partyPaymentsRead.data, invoice?.party_id, devicePayments.data, device, writes, pendingPayments, localPayments],
+    // ٣١ ديسمبر ٢٠٢٦: `invoice` كامل في القايمة، لأن الجسم بيمرّره لـ`paymentsOfInvoiceParty` —
+    // و`invoice?.party_id` لوحدها كانت بتخلي الميمو ما يتحدّثش لو باقي حقول الفاتورة اتغيّرت.
+    [paymentsRead.data, partyPaymentsRead.data, invoice, devicePayments.data, device, writes, pendingPayments, localPayments],
   );
   /**
    * اللي السندات المربوطة بالفاتورة حصّلته. نفس دالة قايمة الفواتير (`linkedPaidToInvoice`) عشان
@@ -610,7 +619,7 @@ function InvoiceDetail() {
         .catch(() => undefined);
     }, 800);
     return () => clearTimeout(timer);
-  }, [id, invoice?.id, qc]);
+  }, [id, invoice, qc]);
 
   /**
    * **مرتجعات السيرفر + مرتجعات الطابور** — فوق كل `return` شرطي (١٩ ديسمبر ٢٠٢٦).
@@ -633,10 +642,10 @@ function InvoiceDetail() {
 
   const queuedReturns = useMemo(
     () =>
-      pendingAsInvoices(queue).filter(
+      queuedInvoices.filter(
         (i) => i.ref_invoice_id === id && (i.invoice_type === "sale_return" || i.invoice_type === "purchase_return"),
       ),
-    [queue, writes, id],
+    [queuedInvoices, id],
   );
   /**
    * **الرابط المباشر بيعيد المحاولة لوحده** (٢٥ ديسمبر ٢٠٢٦، المراجع: `/invoice/<id>` بيقول «الفاتورة

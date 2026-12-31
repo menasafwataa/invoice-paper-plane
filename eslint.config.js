@@ -36,5 +36,14 @@ export default tseslint.config(
       "@typescript-eslint/no-unused-vars": "off",
     },
   },
+  /**
+   * **قائمة الاعتماديات مفروضة في شاشة الفاتورة** (٣١ ديسمبر ٢٠٢٦، قرار الوالد): الميمو غلاف رقيق
+   * حول حساب نقي، واللي ممكن يغلط فيه هو قائمة الاعتماديات — قاعدة lint ما بتتنسيش زي ما الذاكرة
+   * بتتنسي. القاعدة كانت `warn` من `recommended`؛ هنا بقت `error` على الملف ده بس.
+   */
+  {
+    files: ["src/routes/_authenticated/invoice.$id.tsx"],
+    rules: { "react-hooks/exhaustive-deps": "error" },
+  },
   eslintPluginPrettier,
 );
