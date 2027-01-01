@@ -59,6 +59,65 @@ object LicenseStore {
     private const val LEGACY_PHONE = "license_phone"
     private const val LEGACY_DEVICE = "license_device"
 
+    /**
+     * **الـKeystore بتاع الترخيص بره الـmain thread** (١ يناير ٢٠٢٧).
+     *
+     * فك تشفير الترخيص وكتابته عمليتين Keystore، و`status()` بتتنادى وقت فتح البرنامج ومع كل
+     * دوسة على ميزة مدفوعة. الشغل بيروح خيط واحد مخصص، والـmain thread بيستنى بمهلة قصيرة —
+     * ولو المفتاح ما جهش في الوقت، البرنامج بيفتح **بالنسخة العادية** برسالة واضحة بدل ما يعلّق.
+     */
+    private val keyThread: java.util.concurrent.ExecutorService =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, KEY_THREAD_NAME).apply { isDaemon = true }
+        }
+
+    private const val KEY_THREAD_NAME = "almandoub-license-key"
+
+    /** أقصى انتظار لقراءة/كتابة الترخيص. قراءة عادية بتاخد مللي واحد. */
+    private const val KEY_TIMEOUT_SECONDS = 3L
+
+    /** آخر قراءة/كتابة عدّت المهلة من غير نتيجة — الرسالة بتتقال للمستخدم. */
+    @Volatile
+    internal var lastKeystoreTimedOut: Boolean = false
+
+    /** للتست بس: اسم الخيط اللي اشتغل عليه الـKeystore آخر مرة. */
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var lastKeyThread: String? = null
+
+    private fun <T> awayFromMain(block: () -> T): T? {
+        val onMain = try {
+            android.os.Looper.myLooper() != null &&
+                android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        } catch (e: Throwable) {
+            false
+        }
+        if (!onMain) {
+            return try { block() } catch (e: Throwable) { null }
+        }
+        val future = keyThread.submit(java.util.concurrent.Callable {
+            lastKeyThread = Thread.currentThread().name
+            block()
+        })
+        return try {
+            future.get(KEY_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS).also {
+                lastKeystoreTimedOut = false
+            }
+        } catch (e: java.util.concurrent.TimeoutException) {
+            future.cancel(true)
+            lastKeystoreTimedOut = true
+            null
+        } catch (e: Throwable) {
+            lastKeystoreTimedOut = false
+            null
+        }
+    }
+
+    private fun secureGet(ctx: Context, key: String): String? = awayFromMain { SecureStore.get(ctx, key) }
+
+    private fun securePut(ctx: Context, key: String, value: String): Boolean =
+        awayFromMain { SecureStore.put(ctx, key, value) } ?: false
+
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences("almandoub-native-prefs", Context.MODE_PRIVATE)
 
@@ -66,7 +125,7 @@ object LicenseStore {
 
     /** الترخيص المحفوظ (مشفّر، أو مرحّل من القديم، أو القديم زي ما هو). */
     fun load(ctx: Context): StoredLicense? {
-        SecureStore.get(ctx, KEY)?.let { raw ->
+        secureGet(ctx, KEY)?.let { raw ->
             parse(raw)?.let { return it }
         }
         // الشكل القديم: كود + تاريخ + بصمة في نص عادي.
@@ -110,7 +169,7 @@ object LicenseStore {
             put("lastSeen", stored.lastSeenDay)
         }.toString()
         invalidate()
-        if (!SecureStore.put(ctx, KEY, json)) return false
+        if (!securePut(ctx, KEY, json)) return false
         // القديم بيتشال بعد ما المشفّر اتكتب فعلًا.
         prefs(ctx).edit()
             .remove(LEGACY_CODE).remove(LEGACY_EXPIRES)
@@ -125,7 +184,10 @@ object LicenseStore {
         // والتحقق بيعيد نفسه. (قرار: الكاش أمانه مش أقل من غير كاش.)
         if (AppIntegrity.state(ctx) is Integrity.Result.Mismatch) invalidate()
 
-        val stored = load(ctx) ?: return Entitlement.Free("النسخة مش مفعّلة.")
+        val stored = load(ctx) ?: return Entitlement.Free(
+            if (lastKeystoreTimedOut) "مش قادر أقرا الترخيص دلوقتي — اقفل البرنامج وافتحه تاني. بياناتك زي ما هي."
+            else "النسخة مش مفعّلة.",
+        )
         val today = today(ctx)
         val device = StoreInfo.deviceFingerprint(ctx)
         // **دالة التحقق جزء من المفتاح**: أي حقن تحقق مختلف (اختبارات) ⇒ تحقق جديد، مش نتيجة
