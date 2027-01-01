@@ -1461,7 +1461,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val o = JSONObject()
         o.put("id", id)
         o.put("name", draft.name)
-        o.put("phone", draft.phone ?: JSONObject.NULL)
+        val normalizedPhone = PhoneNumbers.normalize(draft.phone)
+        o.put("phone", if (normalizedPhone.isBlank()) JSONObject.NULL else normalizedPhone)
         o.put("opening_balance", Money.round2(draft.openingBalance))
         o.put("source", "native")
         return o
@@ -3391,6 +3392,24 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         /** الرصيد الافتتاحي — شاشة التعديل بتحتاجه. */
         val opening: Double = 0.0,
     )
+
+    /** Find another party with the same normalized phone, across customers and suppliers. */
+    fun otherPartyNameWithPhone(phone: String?, exceptId: String? = null): String? {
+        val normalized = PhoneNumbers.normalize(phone)
+        val forms = PhoneNumbers.legacyForms(normalized)
+        if (forms.isEmpty()) return null
+        val marks = forms.joinToString(",") { "?" }
+        // Also compare after removing common legacy formatting. This remains a read-only lookup.
+        val compact = "REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(phone,''),' ',''),char(9),''),'-',''),'(',''),')',''),'+','')"
+        val rows = sql.query(
+            "SELECT id, name, phone FROM parties WHERE phone IN ($marks) OR $compact IN ($marks)",
+            forms + forms,
+        )
+        return rows.firstOrNull { row ->
+            val id = row.getOrNull(0) as? String
+            id != exceptId && PhoneNumbers.normalize(row.getOrNull(2) as? String) == normalized
+        }?.getOrNull(1) as? String
+    }
 
     /** **المستحق على العملاء**: إجمالي أرصدتهم الموجبة + عدّ اللي عليهم / مصفّرين / ليهم. */
     data class Receivables(val owed: Double, val debtors: Int, val settled: Int, val creditors: Int)

@@ -70,7 +70,7 @@ class MessagesActivity : ChildActivity() {
             val card = Tokens.card(this)
             card.addView(Tokens.numberView(this, m.partyName.ifBlank { "من غير اسم" }, Tokens.numberSmall))
             // **الرقم ظاهر**: الرسالة بتروح على رقم مش على اسم، فلازم يتأكد إنه بيبعت للي قصده.
-            card.addView(Tokens.captionView(this, if (m.phone.isBlank()) "مفيش رقم متسجل" else "\u2066" + m.phone + "\u2069"))
+            card.addView(Tokens.captionView(this, if (m.phone.isBlank()) "مفيش رقم متسجل" else "\u2066" + PhoneNumbers.normalize(m.phone) + "\u2069"))
             card.addView(statusChip(m))
             card.addView(Tokens.captionView(this, stamp(m.dueMs)))
             card.addView(Tokens.captionView(this, m.body))
@@ -194,7 +194,7 @@ class MessagesActivity : ChildActivity() {
             minLines = 4
         }
         val phoneInput = Tokens.field(this).apply {
-            setText(phone)
+            setText(PhoneNumbers.normalize(phone))
             hint = "رقم الواتساب"
             inputType = InputType.TYPE_CLASS_PHONE
         }
@@ -209,7 +209,7 @@ class MessagesActivity : ChildActivity() {
             .setView(box)
             .setNegativeButton("إلغاء", null)
             .setPositiveButton("اختار الميعاد") { _, _ ->
-                val number = phoneInput.text.toString().trim()
+                val number = PhoneNumbers.normalize(phoneInput.text.toString())
                 val text = body.text.toString().trim()
                 if (number.isEmpty() || text.isEmpty()) {
                     Tokens.dialog(this).setMessage("محتاج رقم ونص.").setPositiveButton("تمام", null).show()

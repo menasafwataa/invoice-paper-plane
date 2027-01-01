@@ -12,7 +12,7 @@ object WhatsApp {
 
     /** رقم صالح للرابط: أرقام بس، وبكود الدولة. */
     fun normalize(phone: String?): String {
-        var digits = (phone ?: "").filter { it.isDigit() }
+        var digits = PhoneNumbers.normalize(phone).filter { it in '0'..'9' }
         if (digits.isEmpty()) return ""
         if (digits.startsWith("00")) digits = digits.substring(2)
         if (digits.startsWith("0")) digits = DEFAULT_COUNTRY + digits.substring(1)

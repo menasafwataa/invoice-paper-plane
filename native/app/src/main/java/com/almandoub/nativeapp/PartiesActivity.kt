@@ -302,7 +302,7 @@ class PartiesActivity : ChildActivity() {
             runOnUiThread {
                 for (r in page) {
                     val side = if (r.balance > 0) "مديونية" else if (r.balance < 0) "رصيد له" else "متصفّي"
-                    lines.add("${r.name}\u0001${Tokens.money(r.balance)} · $side" + (r.phone?.let { " · " + Tokens.ltr(it) } ?: ""))
+                    lines.add("${r.name}\u0001${Tokens.money(r.balance)} · $side" + (r.phone?.let { " · " + Tokens.ltr(PhoneNumbers.normalize(it)) } ?: ""))
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()

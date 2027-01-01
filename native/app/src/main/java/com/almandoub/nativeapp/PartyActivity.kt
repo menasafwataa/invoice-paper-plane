@@ -170,7 +170,7 @@ class PartyActivity : ChildActivity() {
             setOnClickListener { fromIso = null; toIso = null; periodChosen = true; rebuild() }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         col.addView(period)
-        col.addView(line((if (st.kind == "supplier") "مورد" else "عميل") + (st.phone?.let { " · " + Tokens.ltr(it) } ?: "")))
+        col.addView(line((if (st.kind == "supplier") "مورد" else "عميل") + (st.phone?.let { " · " + Tokens.ltr(PhoneNumbers.normalize(it)) } ?: "")))
         col.addView(row("رصيد سابق (قبل الفترة)", money(st.opening)))
         // **ضريبة القيمة المضافة على مستندات الكشف**: سطر لوحده في الشاشة وفي الكشف المطبوع،
         // وما يظهرش خالص لو مفيش ضريبة.

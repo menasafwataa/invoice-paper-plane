@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Permission is requested only after the user taps the contacts button. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
     <!-- تنبيه الرسائل المجدولة: إشعار + منبّه دقيق لو النظام سمح. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />

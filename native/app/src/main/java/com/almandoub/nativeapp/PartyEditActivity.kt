@@ -1,8 +1,14 @@
 package com.almandoub.nativeapp
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
-import android.graphics.Color
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.ContactsContract
+import android.provider.Settings
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
@@ -64,7 +70,17 @@ class PartyEditActivity : ChildActivity() {
         root.addView(name)
         root.addView(TextView(this).apply { text = "التليفون (اختياري)"; textSize = 13f; setPadding(0, dp(8), 0, 0) })
         phone = Tokens.field(this).apply { textSize = 14f; inputType = InputType.TYPE_CLASS_PHONE }
-        root.addView(phone)
+        val phoneRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        phoneRow.addView(phone, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        phoneRow.addView(Tokens.action(this, "جهات الاتصال").apply {
+            textSize = 11f
+            contentDescription = "اختيار من جهات الاتصال"
+            tag = "partyContactPicker"
+            setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_myplaces, 0, 0, 0)
+            compoundDrawablePadding = dp(4)
+            setOnClickListener { requestContactPermission() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(phoneRow)
         root.addView(TextView(this).apply {
             text = "الرصيد الافتتاحي (سيبه ٠ لو مفيش)"
             textSize = 13f
@@ -102,7 +118,7 @@ class PartyEditActivity : ChildActivity() {
             ?: return
         kind = row.kind
         name.setText(row.name)
-        phone.setText(row.phone ?: "")
+        phone.setText(PhoneNumbers.normalize(row.phone))
         opening.setText(Tokens.editNumber(row.opening))
         paint()
     }
@@ -110,7 +126,7 @@ class PartyEditActivity : ChildActivity() {
     private fun draft() = BackupStore.PartyDraft(
         kind = kind,
         name = name.text.toString().trim(),
-        phone = phone.text.toString().trim().ifEmpty { null },
+        phone = PhoneNumbers.normalize(phone.text.toString()).ifEmpty { null },
         openingBalance = Tokens.parseNumber(opening.text) ?: 0.0,
     )
 
@@ -122,6 +138,30 @@ class PartyEditActivity : ChildActivity() {
             return
         }
         saving = true
+        val currentId = partyId
+        Thread {
+            val duplicate = try {
+                db.otherPartyNameWithPhone(d.phone, currentId)
+            } catch (_: Throwable) {
+                null
+            }
+            runOnUiThread {
+                if (duplicate != null) {
+                    Tokens.dialog(this)
+                        .setTitle("تنبيه")
+                        .setMessage("الرقم ده متسجل عند: $duplicate")
+                        .setPositiveButton("حفظ برضه") { _, _ -> persist(d) }
+                        .setNegativeButton("رجوع") { _, _ -> saving = false }
+                        .setOnCancelListener { saving = false }
+                        .show()
+                } else {
+                    persist(d)
+                }
+            }
+        }.start()
+    }
+
+    private fun persist(d: BackupStore.PartyDraft) {
         val id = partyId
         Thread {
             val error = try {
@@ -138,6 +178,92 @@ class PartyEditActivity : ChildActivity() {
         }.start()
     }
 
+    private fun requestContactPermission() {
+        if (checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            openSystemContactPicker()
+        } else {
+            requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS), REQUEST_READ_CONTACTS)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQUEST_READ_CONTACTS) return
+        if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            openSystemContactPicker()
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("إذن جهات الاتصال")
+                .setMessage("مافيش إذن لقراءة جهات الاتصال. تقدر تكتبه يدويًا، أو تفتح الإعدادات وتفعّل الإذن.")
+                .setPositiveButton("فتح الإعدادات") { _, _ ->
+                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }
+                .setNegativeButton("إدخال يدوي", null)
+                .show()
+        }
+    }
+
+    private fun openSystemContactPicker() {
+        val picker = Intent(Intent.ACTION_PICK, ContactsContract.Contacts.CONTENT_URI)
+        try {
+            startActivityForResult(picker, PICK_CONTACT)
+        } catch (_: ActivityNotFoundException) {
+            Tokens.dialog(this).setMessage("مش قادر أفتح جهات الاتصال. اكتب الرقم يدويًا.")
+                .setPositiveButton("تمام", null).show()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_CONTACT || resultCode != Activity.RESULT_OK) return
+        val uri = data?.data ?: return
+        var contactId: String? = null
+        var contactName = ""
+        contentResolver.query(
+            uri,
+            arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                contactId = cursor.getString(0)
+                contactName = cursor.getString(1).orEmpty()
+            }
+        }
+        val id = contactId
+        if (id == null) {
+            Tokens.dialog(this).setMessage("ماقدرتش أقرأ جهة الاتصال. اكتب البيانات يدويًا.")
+                .setPositiveButton("تمام", null).show()
+            return
+        }
+        name.setText(contactName)
+        val numbers = mutableListOf<String>()
+        contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+            "${ContactsContract.CommonDataKinds.Phone.CONTACT_ID} = ?",
+            arrayOf(id),
+            null,
+        )?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val number = PhoneNumbers.normalize(cursor.getString(0))
+                if (number.isNotBlank() && number !in numbers) numbers += number
+            }
+        }
+        when (numbers.size) {
+            0 -> Tokens.dialog(this).setMessage("جهة الاتصال دي مفيش لها رقم. اكتب الرقم يدويًا.")
+                .setPositiveButton("تمام", null).show()
+            1 -> phone.setText(numbers.first())
+            else -> AlertDialog.Builder(this)
+                .setTitle("اختر رقم التليفون")
+                .setItems(numbers.toTypedArray()) { _, which -> phone.setText(numbers[which]) }
+                .setNegativeButton("إلغاء", null)
+                .show()
+        }
+    }
+
     private fun confirmDelete() {
         val id = partyId ?: return
         val refusal = db.deleteParty(id)
@@ -147,5 +273,10 @@ class PartyEditActivity : ChildActivity() {
         }
         Tokens.dialog(this).setMessage("اتشال الطرف. تمام؟").setPositiveButton("تمام", null).show()
         finish()
+    }
+
+    companion object {
+        private const val REQUEST_READ_CONTACTS = 8101
+        private const val PICK_CONTACT = 8102
     }
 }
