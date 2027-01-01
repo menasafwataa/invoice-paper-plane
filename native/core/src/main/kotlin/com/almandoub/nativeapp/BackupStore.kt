@@ -2935,6 +2935,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
         val moves = HashMap<String, ArrayList<Move>>()
         val partyOf = HashMap<String, String>()
+        /** مجموع سندات كل فاتورة (المربوطة بيها) — أساس «الحساب الحالي» بتاعها. */
+        val ownVoucher = HashMap<String, Double>()
         val effect = HashMap<String, Double>()
 
         for (r in sql.query(
@@ -2988,6 +2990,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val side = if (ptype == "supplier") "supplier" else "customer"
             val owner = direct ?: invoiceId?.let { partyOf[it] } ?: continue
             if ((kind[owner] ?: "customer") != side) continue
+            // **سندات الفاتورة نفسها** (١ يناير ٢٠٢٧): بتتجمع بالفاتورة اللي مربوطة بيها عشان
+            // «الحساب الحالي» بتاعها يبقى بعد دفعها هي — مش بعد دفع فاتورة تانية.
+            if (invoiceId != null) ownVoucher[invoiceId] = (ownVoucher[invoiceId] ?: 0.0) + delta
             moves.getOrPut(owner) { ArrayList() }.add(Move(id, at, false, null, delta))
         }
 
@@ -3009,12 +3014,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 val before = Money.round2(running)
                 running = Money.round2(running + m.delta)
                 if (!m.isInvoice) continue
-                // **«الحساب الحالي» = السابق + أثر المستند + السندات اللي بعده**: كده الخمسة سطور
-                // بتقفل حسابيًا (السابق + الفاتورة − المدفوع = الحالي) على أي فاتورة، مهما كان
-                // فيه مستندات بعدها. الفواتير اللي بعدها **مش** داخلة — السؤال «بعد الفاتورة دي».
-                // المجموع بيتحسب بالفرق: كل السندات بعد الموضع − سندات المستند اللي عدّت عليه.
-                // **كل السندات اللي بعده** — المربوط والحر. أي استثناء هنا بيعمل قفزة في السلسلة.
-                val after = suffixVoucher[i + 1]
+                // **«الحساب الحالي» = السابق + أثر المستند + سندات المستند ده اللي بعده**.
+                // قبل كده كان بياخد **كل** السندات اللي بعده، فسند مربوط بفاتورة تانية كان
+                // بيتحسب هنا كمان: فاتورة ١٠٠٠ وسند ٤٠٠ على فاتورة تانية كانت بتطلع
+                // «مدفوع ٤٠٠» و«الباقي على الفاتورة ١٠٠٠» في نفس الشاشة ونفس الورقة.
+                // (عيب فلوس، ١ يناير ٢٠٢٧). دلوقتي الخمسة سطور بتقفل: السابق + الفاتورة −
+                // المدفوع = الحالي، والحالي − السابق = الباقي على الفاتورة.
+                val after = ownVoucher[m.id] ?: 0.0
                 val current = Money.round2(before + (effect[m.id] ?: 0.0) + after)
                 sql.exec(
                     "UPDATE invoices SET previous = ?, balance_after = ? WHERE id = ?",

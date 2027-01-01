@@ -1,6 +1,7 @@
 package com.almandoub.nativeapp
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.sql.Connection
@@ -113,5 +114,75 @@ class BalanceChainFixTest {
 
         val r = row(b, "SELECT remaining FROM invoices WHERE id = '$kept'")
         assertEquals("٤٠٠ من ٦٠٠ → الباقي ٢٠٠ (المكرر ما اكلش الحوض)", 200.0, num(r[0]), 0.01)
+    }
+}
+
+/**
+ * **عيب ٤ (١ يناير ٢٠٢٧): رقمين لنفس الحاجة على شاشة واحدة.**
+ * فاتورة ١٠٠٠ يوم ٢ · فاتورة ٥٠٠ يوم ٤ · سند ٤٠٠ **مربوط بالتانية** يوم ٥.
+ * قبل الإصلاح: الأولى كانت «مدفوع ٤٠٠ / الحالي ٦٠٠» و«الباقي على الفاتورة ١٠٠٠» في نفس الشاشة.
+ */
+class VoucherOfAnotherInvoiceTest {
+
+    private class Bench(val file: File, val conn: Connection, val store: BackupStore)
+
+    private fun bench(): Bench {
+        val file = File.createTempFile("almandoub-two-invoices", ".db")
+        file.delete()
+        val conn: Connection = DriverManager.getConnection("jdbc:sqlite:" + file.absolutePath)
+        val store = BackupStore(TestSql(conn)) { file.length() }
+        store.createSchema()
+        store.markSchemaReady()
+        store.ensureAdditions()
+        return Bench(file, conn, store)
+    }
+
+    private fun customer(b: Bench): String {
+        b.store.saveParty(BackupStore.PartyDraft(kind = "customer", name = "عميل فاتورتين"))
+        return b.store.dumpQuery("SELECT id FROM parties WHERE name = 'عميل فاتورتين'").first()[0] as String
+    }
+
+    private fun invoice(b: Bench, party: String, total: Double, day: String): String =
+        b.store.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "credit_sale", partyId = party, partyName = "عميل فاتورتين",
+                createdAt = day + "T10:00:00Z",
+                lines = listOf(BackupStore.DraftLine(productId = null, productName = "صنف", unit = "قطعة", qty = 1.0, price = total)),
+                paid = 0.0, paymentRecorded = false,
+            ),
+        )
+
+    @Test
+    fun aVoucherOnTheSecondInvoiceDoesNotPayTheFirst() {
+        val b = bench()
+        val c = customer(b)
+        val first = invoice(b, c, 1000.0, "2027-01-02")
+        val second = invoice(b, c, 500.0, "2027-01-04")
+        b.store.saveVoucher(
+            BackupStore.VoucherDraft(
+                partyType = "customer", partyId = c, amount = 400.0, method = "نقدي",
+                direction = "in", createdAt = "2027-01-05T12:00:00Z", invoiceId = second,
+            ),
+        )
+
+        val d1 = b.store.invoiceDetail(first)!!
+        assertEquals("الأولى: السابق صفر", 0.0, d1.previousBalance, 0.001)
+        assertEquals("والحالي = إجماليها (مفيش دفع عليها)", 1000.0, d1.balanceAfter, 0.001)
+        assertEquals("والباقي عليها ١٠٠٠", 1000.0, d1.remaining!!, 0.001)
+        // الورق: السابق + الفاتورة − المدفوع = الحالي ⇒ المدفوع = ٠
+        val paid1 = d1.previousBalance + d1.total - d1.balanceAfter
+        assertEquals("المدفوع على الورق صفر", 0.0, paid1, 0.001)
+
+        val d2 = b.store.invoiceDetail(second)!!
+        assertEquals("التانية: السابق ١٠٠٠", 1000.0, d2.previousBalance, 0.001)
+        assertEquals("والحالي ١١٠٠ (بعد سندها)", 1100.0, d2.balanceAfter, 0.001)
+        assertEquals("والباقي عليها ١٠٠", 100.0, d2.remaining!!, 0.001)
+        val paid2 = d2.previousBalance + d2.total - d2.balanceAfter
+        assertEquals("والمدفوع على الورق ٤٠٠", 400.0, paid2, 0.001)
+
+        // ورقة الفاتورة الأولى: خمسة سطور بتقفل
+        val lines = Paper.accountLines(d1)
+        val paidLine = lines.first { it.label == "المدفوع" }
+        assertTrue("سطر المدفوع صفر على ورق الأولى: ${paidLine.value}", paidLine.value.startsWith("0.00"))
     }
 }
