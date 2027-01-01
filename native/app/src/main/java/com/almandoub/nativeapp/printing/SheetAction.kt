@@ -59,16 +59,9 @@ object SheetAction {
                 return@render
             }
             if (config.transport == Transport.USB) {
-                try {
-                    SheetPdf.printOnUsb(activity, file, jobName, Sheet.page(config))
-                } finally {
-                    // **الملف المؤقت بيتشال في كل المسارات** — مسار USB كان بيسيب
-                    // `almandoub-sheet-*.pdf` في الكاش مع كل «ورقة A4».
-                    try {
-                        file.delete()
-                    } catch (ignored: Throwable) {
-                    }
-                }
+                // **ما نمسحش الملف هنا**: `printOnUsb` بترجع فورًا وشاشة الطباعة بتقرا الملف
+                // بعدين جوه `onWrite`. المسح مسؤولية `printOnUsb` بعد النسخ.
+                SheetPdf.printOnUsb(activity, file, jobName, Sheet.page(config))
                 return@render
             }
             Thread({

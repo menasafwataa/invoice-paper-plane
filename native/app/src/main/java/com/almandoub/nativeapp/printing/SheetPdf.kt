@@ -195,6 +195,14 @@ object SheetPdf {
         return -1
     }
 
+    /** مسح ملف مؤقت من غير ما نوقع الطباعة لو فشل. */
+    private fun deleteQuietly(file: File) {
+        try {
+            file.delete()
+        } catch (ignored: Throwable) {
+        }
+    }
+
     /**
      * **طباعة على USB بشاشة أندرويد** — الطابعة الموصولة بالكابل بتظهر في شاشة الطباعة، والمندوب
      * بيختارها مرة. الـPDF اللي اتولد فوق هو اللي بيتبعت زي ما هو.
@@ -235,6 +243,16 @@ object SheetPdf {
                 } catch (e: IOException) {
                     callback.onWriteFailed(e.message)
                 }
+            }
+
+            /**
+             * **هنا بس الملف بيتشال**: `onFinish` هي آخر نداء في عمر الشغل. المسح بعد
+             * `manager.print` كان بيكسر الطباعة كلها (القراءة بتحصل بعدين)، والمسح جوه `onWrite`
+             * كان بيكسرها تاني لو المستخدم غيّر المقاس في شاشة الطباعة (النظام بينادي `onWrite`
+             * تاني وبيقى الملف اتشال خلاص).
+             */
+            override fun onFinish() {
+                deleteQuietly(file)
             }
         }
         // **مقاس الورق من البروفايل** — قبل كده كان ISO_A4 ثابت، فمندوب ظابط A5 كان بيطبع

@@ -18,6 +18,7 @@ import java.net.URL
 object IppClient {
 
     private const val IPP_PRINT_JOB = 0x0002
+    private const val IPP_GET_PRINTER_ATTRIBUTES = 0x000B
     private const val TAG_OPERATION_ATTRIBUTES = 0x01
     private const val TAG_END_OF_ATTRIBUTES = 0x03
     private const val TAG_CHARSET = 0x47
@@ -80,6 +81,67 @@ object IppClient {
         } finally {
             connection.disconnect()
         }
+    }
+
+    /**
+     * **هل ده طابعة IPP فعلًا؟** — `Get-Printer-Attributes` (من غير أي طباعة). بيرجّع true بس
+     * لو الجهاز رد رد IPP سليم (كود حالة أقل من 0x0400). راوتر أو NAS بيفتح ٦٣١ ما بيردّش IPP.
+     */
+    fun isIppPrinter(host: String, port: Int): Boolean {
+        val body = getPrinterAttributes("ipp://$host:$port/ipp/print")
+        return try {
+            val connection = (URL("http://$host:$port/ipp/print").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                doOutput = true
+                connectTimeout = 600
+                readTimeout = 1500
+                setRequestProperty("Content-Type", "application/ipp")
+                setFixedLengthStreamingMode(body.size)
+            }
+            try {
+                connection.outputStream.use { it.write(body) }
+                if (connection.responseCode !in 200..299) {
+                    false
+                } else {
+                    val response = connection.inputStream.use { it.readBytes() }
+                    statusCode(response) in 0x0000..0x03FF
+                }
+            } finally {
+                connection.disconnect()
+            }
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * **هل ده طابعة على المنفذ الخام؟** — منفذ ٩١٠٠ مفتوح لوحده مش دليل (راوتر أو NAS بيفتحه).
+     * بنبعت استعلام حالة ESC/POS (`DLE EOT 1`) — الطابعة الحقيقية بترد بايت، وغيرها بيسكت.
+     */
+    fun isRawPrinter(host: String, port: Int): Boolean = try {
+        Socket().use { socket ->
+            socket.tcpNoDelay = true
+            socket.connect(InetSocketAddress(host, port), 400)
+            socket.soTimeout = 1200
+            val out = socket.getOutputStream()
+            out.write(byteArrayOf(0x10, 0x04, 0x01))
+            out.flush()
+            socket.getInputStream().read(ByteArray(1)) > 0
+        }
+    } catch (e: Throwable) {
+        false
+    }
+
+    /** جسم طلب Get-Printer-Attributes: رأس IPP + خصائص الطلب، من غير أي مستند. */
+    fun getPrinterAttributes(printerUri: String): ByteArray {
+        val out = ByteArrayOutputStream(160)
+        out.write(byteArrayOf(0x02, 0x00, 0x00, IPP_GET_PRINTER_ATTRIBUTES.toByte(), 0x00, 0x00, 0x00, 0x01))
+        out.write(TAG_OPERATION_ATTRIBUTES)
+        attribute(out, TAG_CHARSET, "attributes-charset", "utf-8")
+        attribute(out, TAG_NATURAL_LANGUAGE, "attributes-natural-language", "ar")
+        attribute(out, TAG_URI, "printer-uri", printerUri)
+        out.write(TAG_END_OF_ATTRIBUTES)
+        return out.toByteArray()
     }
 
     /** كود الحالة في أول ٤ بايت من رد IPP (رقمين، كل واحد بايت). */

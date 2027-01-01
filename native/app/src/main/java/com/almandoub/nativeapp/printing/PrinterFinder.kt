@@ -260,12 +260,15 @@ class PrinterFinder(private val context: Context) {
             val host = "$prefix.$i"
             pool.execute {
                 if (!running.get()) return@execute
-                // **٦٣١ = طابعة ورق** (IPP) و٩١٠٠ = طباعة خام. أي واحد فيهم مفتوح = طابعة على الشبكة.
-                val ippOpen = reachable(host, 631)
-                val rawOpen = reachable(host, 9100)
-                if (ippOpen || rawOpen) {
-                    val name = if (ippOpen) "طابعة ورق $host" else "طابعة شبكة $host"
-                    reportOf(name, host, Transport.NETWORK, report, ippOpen)
+                // **تحقق حقيقي قبل ما نقول «طابعة»**: منفذ مفتوح لوحده مش دليل — راوتر أو NAS
+                // بيفتح ٦٣١/٩١٠٠، وكان بيتسجل «طابعة ورق» والطباعة تروح له. ٦٣١ لازم يرد IPP
+                // (Get-Printer-Attributes)، و٩١٠٠ لازم يرد استعلام حالة ESC/POS.
+                if (reachable(host, 631) && IppClient.isIppPrinter(host, 631)) {
+                    reportOf("طابعة ورق $host", host, Transport.NETWORK, report, true)
+                    return@execute
+                }
+                if (reachable(host, 9100) && IppClient.isRawPrinter(host, 9100)) {
+                    reportOf("طابعة شبكة $host", host, Transport.NETWORK, report, false)
                 }
             }
         }
