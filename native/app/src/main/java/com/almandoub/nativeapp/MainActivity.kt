@@ -150,12 +150,18 @@ class MainActivity : Activity() {
         // **بلاطات ملوّنة بشيب أيقونة** (theme.json): كل وظيفة ليها لونها، والظل حاد بلون أغمق.
         val barViews = ArrayList<View>()
         // الاستيراد أول بلاطة: كان رقم ٨ في شريط بيتسحب، فمينا ما شافهوش والقاعدة فضلت فاضية.
-        barViews.add(actionTile("استورد نسخة", "⇩", Tokens.info, Tokens.skyDark) { pickBackup() })
+        // **الاستيراد والنسخة الاحتياطية بقوا شاشة واحدة** فيها الأرقام والتحقق: النسخة بتتقارن
+        // بالقاعدة قبل ما تتسلّم، والاستعادة بتترفض قبل ما تلمسها لو الملف ناقص.
+        barViews.add(actionTile("استورد نسخة", "⇩", Tokens.info, Tokens.skyDark) {
+            startActivity(Intent(this, BackupActivity::class.java))
+        })
         cancelImport = Tokens.action(this, "إلغاء", primary = true).apply {
             visibility = View.GONE
             setOnClickListener { cancelFlag.set(true); text = "بيلغي…" }
         }
-        barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.negative, Tokens.coralDark) { createBackup() })
+        barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.negative, Tokens.coralDark) {
+            startActivity(Intent(this, BackupActivity::class.java))
+        })
         barViews.add(actionTile("فاتورة جديدة", "＋", Tokens.accent, Tokens.accentDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java))
         })

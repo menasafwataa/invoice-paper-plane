@@ -1,0 +1,337 @@
+package com.almandoub.nativeapp.backup
+
+import com.almandoub.nativeapp.JsonIn
+import com.almandoub.nativeapp.Sql
+import org.json.JSONObject
+import java.io.InputStream
+import java.io.InputStreamReader
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.zip.GZIPInputStream
+
+/**
+ * أرقام النسخة الاحتياطية: عدد الصفوف ومجموع أعمدة الفلوس لكل جدول.
+ *
+ * «النسخة شكلها تمام» مش تحقق. التحقق إن الأعداد والمجاميع في الملف تطابق اللي على الجهاز —
+ * والملف شايل أرقامه مكتوبة جواه (`_manifest`) عشان أي ملف ناقص يبان **قبل** ما يمسح حاجة.
+ * الأعمدة هنا هي نفسها في `src/lib/backup-numbers.ts` في الويب، بزيادة اللي اتصلح بعد ٢٧ ديسمبر:
+ * `stock_movements.qty` (الصفوف بتتكتب بـ`qty` مش `delta`)، وتكلفة وأسعار الأصناف، والرصيد
+ * الافتتاحي وحد الائتمان — كلهم كانوا بره التحقق، فملف بيصفّرهم كان بيعدّي «مطابق».
+ */
+object BackupNumbers {
+
+    /** الأعمدة اللي مجموعها بيفرق: فلوس وكميات وتكلفة. مش أي عمود رقمي. */
+    val MONEY_COLUMNS: Map<String, List<String>> = mapOf(
+        "invoices" to listOf("total", "paid_amount", "subtotal", "discount", "extra_total", "refund_cash"),
+        "invoice_items" to listOf("total", "price", "unit_cost", "qty"),
+        "payments" to listOf("amount"),
+        "expenses" to listOf("amount"),
+        "quotations" to listOf("total"),
+        "cheques" to listOf("amount"),
+        "rep_advances" to listOf("amount"),
+        "orders" to listOf("total"),
+        // الحركة بتتكتب بعمود qty؛ delta لملفات قديمة. الاتنين بيتجمعوا.
+        "stock_movements" to listOf("qty", "delta"),
+        "product_stock" to listOf("qty"),
+        "products" to listOf("qty", "cost_price", "sale_price"),
+        "customers" to listOf("opening_balance", "credit_limit"),
+        "suppliers" to listOf("opening_balance"),
+    )
+
+    /**
+     * الجداول اللي القاعدة الـnative بتخزّنها في جدول مقروء. الباقي (مصاريف، شيكات، عروض أسعار…)
+     * بيتحفظ في القطع الأصلية ويرجع بالملف زي ما هو، بس مالوش جدول نقرا منه — فمقارنته بالجهاز
+     * بتبقى «صفر» وهي موجودة، وده مش فرق.
+     */
+    val PROJECTED_TABLES: Set<String> = setOf(
+        "invoices", "invoice_items", "payments", "customers", "suppliers",
+        "products", "stock_movements", "price_lists", "price_list_prices",
+    )
+
+    private const val EPS = 0.004
+
+    data class Numbers(
+        val rows: Map<String, Int>,
+        val money: Map<String, Double>,
+    ) {
+        val totalRows: Int get() = rows.values.sum()
+
+        fun count(table: String): Int = rows[table] ?: 0
+
+        fun sum(key: String): Double = money[key] ?: 0.0
+
+        /** أعمدة جدول واحد بمجاميعها، بالترتيب اللي في [MONEY_COLUMNS]. */
+        fun columnsOf(table: String): List<Pair<String, Double>> =
+            (MONEY_COLUMNS[table] ?: emptyList())
+                .map { it to (money["$table.$it"] ?: 0.0) }
+
+        /** كل الجداول اللي في الأرقام (اللي ليها صفوف أو مجاميع). */
+        fun tables(): List<String> =
+            (rows.keys + money.keys.map { it.substringBefore('.') }).distinct().sorted()
+
+        /**
+         * **بصمة الأرقام**: نص واحد ثابت بيتحسب من الأعداد والمجاميع. الملف بيشيلها، والجهاز
+         * بيحسبها تاني بعد الاستعادة — لو اختلفت يبقى فيه فرق، من غير ما نحمّل الملف كله.
+         */
+        fun fingerprint(): String {
+            val sb = StringBuilder()
+            for (t in rows.keys.sorted()) sb.append(t).append('=').append(rows[t]).append('\n')
+            for (k in money.keys.sorted()) sb.append(k).append('=').append(money[k]?.let { fmt(it) }).append('\n')
+            return sha256(sb.toString())
+        }
+
+        fun toJson(): JSONObject {
+            val r = JSONObject()
+            for (t in rows.keys.sorted()) r.put(t, rows[t])
+            val m = JSONObject()
+            for (k in money.keys.sorted()) m.put(k, money[k])
+            return JSONObject().put("rows", r).put("money", m)
+        }
+
+        companion object {
+            fun fromJson(o: JSONObject?): Numbers {
+                if (o == null) return Numbers(emptyMap(), emptyMap())
+                val rows = LinkedHashMap<String, Int>()
+                val money = LinkedHashMap<String, Double>()
+                val r = o.optJSONObject("rows")
+                if (r != null) for (k in r.keys()) rows[k] = r.optInt(k, 0)
+                val m = o.optJSONObject("money")
+                if (m != null) for (k in m.keys()) money[k] = m.optDouble(k, 0.0)
+                return Numbers(rows, money)
+            }
+        }
+    }
+
+    /**
+     * **أرقام ملف النسخة** — قراءة واحدة من غير تحميل الملف في الرام.
+     * [onMeta] بتتنادى على `_meta` و`_manifest` و`_pending` (اللي مش جداول) عشان اللي بيقرا
+     * يستخدمها في نفس الفتحة بدل ما يقرا الملف مرتين.
+     */
+    fun fromStream(input: InputStream, onMeta: (String, Any) -> Unit = { _, _ -> }): Numbers {
+        val rows = LinkedHashMap<String, Int>()
+        val money = LinkedHashMap<String, Double>()
+        GZIPInputStream(input, 1 shl 16).use { gz ->
+            val j = JsonIn(InputStreamReader(gz, Charsets.UTF_8))
+            j.beginObject()
+            while (j.hasNext()) {
+                val name = j.nextName()
+                if (name == "_meta" || name == "_manifest" || name == "_pending") {
+                    onMeta(name, j.value())
+                    continue
+                }
+                val cols = MONEY_COLUMNS[name] ?: emptyList()
+                val sums = DoubleArray(cols.size)
+                val seen = BooleanArray(cols.size)
+                var n = 0
+                j.beginArray()
+                while (j.hasNext()) {
+                    val row = j.value()
+                    // صف مش كائن = الملف تالف (فاصلة زيادة، نص مقطوع) — بيترفض بالاسم، مش بيتعدّ صف.
+                    if (row !is JSONObject) {
+                        throw IllegalStateException("الملف تالف: صف في \"$name\" مش كائن JSON")
+                    }
+                    n++
+                    for (i in cols.indices) {
+                        val v = number(row, cols[i]) ?: continue
+                        sums[i] += v
+                        seen[i] = true
+                    }
+                }
+                j.endArray()
+                rows[name] = n
+                for (i in cols.indices) if (seen[i]) money["$name.${cols[i]}"] = round2(sums[i])
+            }
+            j.endObject()
+        }
+        return Numbers(rows, money)
+    }
+
+    /**
+     * **أرقام قاعدة الجهاز** من الجداول اللي الشاشات بتقرا منها (مش من القطع الأصلية):
+     * لو صف دخل الملف وماوصلش لجدوله، العدد هنا بيبان أقل — وده بالظبط اللي ضيّع بيانات مينا قبل كده.
+     */
+    fun fromSql(sql: Sql): Numbers {
+        val rows = LinkedHashMap<String, Int>()
+        val money = LinkedHashMap<String, Double>()
+
+        fun put(table: String, count: Int, sums: Map<String, Double>) {
+            rows[table] = count
+            for ((col, v) in sums) money["$table.$col"] = round2(v)
+        }
+
+        fun one(query: String, args: List<Any?> = emptyList()): List<Any?> =
+            try { sql.query(query, args).firstOrNull() ?: emptyList() } catch (e: Throwable) { emptyList() }
+
+        fun <T> guard(block: () -> T) {
+            try { block() } catch (e: Throwable) { /* جدول مش موجود في الشكل ده — مش خطأ */ }
+        }
+
+        guard {
+            val r = one(
+                "SELECT COUNT(*), COALESCE(SUM(total),0), COALESCE(SUM(paid),0), COALESCE(SUM(subtotal),0), " +
+                    "COALESCE(SUM(discount),0), COALESCE(SUM(extra_charges),0), COALESCE(SUM(refund_cash),0) FROM invoices",
+            )
+            if (r.isNotEmpty()) put(
+                "invoices", int(r, 0),
+                mapOf(
+                    "total" to dbl(r, 1), "paid_amount" to dbl(r, 2), "subtotal" to dbl(r, 3),
+                    "discount" to dbl(r, 4), "extra_total" to dbl(r, 5), "refund_cash" to dbl(r, 6),
+                ),
+            )
+        }
+        guard {
+            val r = one(
+                "SELECT COUNT(*), COALESCE(SUM(total),0), COALESCE(SUM(price),0), COALESCE(SUM(unit_cost),0), " +
+                    "COALESCE(SUM(qty),0) FROM invoice_items",
+            )
+            if (r.isNotEmpty()) put(
+                "invoice_items", int(r, 0),
+                mapOf("total" to dbl(r, 1), "price" to dbl(r, 2), "unit_cost" to dbl(r, 3), "qty" to dbl(r, 4)),
+            )
+        }
+        guard {
+            val r = one("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM payments")
+            if (r.isNotEmpty()) put("payments", int(r, 0), mapOf("amount" to dbl(r, 1)))
+        }
+        guard {
+            val r = one(
+                "SELECT COUNT(*), COALESCE(SUM(opening_balance),0) FROM parties WHERE kind = 'customer'",
+            )
+            if (r.isNotEmpty()) put("customers", int(r, 0), mapOf("opening_balance" to dbl(r, 1)))
+        }
+        guard {
+            val r = one(
+                "SELECT COUNT(*), COALESCE(SUM(opening_balance),0) FROM parties WHERE kind = 'supplier'",
+            )
+            if (r.isNotEmpty()) put("suppliers", int(r, 0), mapOf("opening_balance" to dbl(r, 1)))
+        }
+        guard {
+            val r = one(
+                "SELECT COUNT(*), COALESCE(SUM(qty),0), COALESCE(SUM(cost_price),0), COALESCE(SUM(sale_price),0) FROM products",
+            )
+            if (r.isNotEmpty()) put(
+                "products", int(r, 0),
+                mapOf("qty" to dbl(r, 1), "cost_price" to dbl(r, 2), "sale_price" to dbl(r, 3)),
+            )
+        }
+        guard {
+            val r = one("SELECT COUNT(*), COALESCE(SUM(qty),0) FROM stock_movements")
+            if (r.isNotEmpty()) put("stock_movements", int(r, 0), mapOf("qty" to dbl(r, 1)))
+        }
+        guard {
+            val r = one("SELECT COUNT(*) FROM price_lists")
+            if (r.isNotEmpty()) put("price_lists", int(r, 0), emptyMap())
+        }
+        guard {
+            val r = one("SELECT COUNT(*) FROM price_list_prices")
+            if (r.isNotEmpty()) put("price_list_prices", int(r, 0), emptyMap())
+        }
+        return Numbers(rows, money)
+    }
+
+    /** الفروق بين أرقامين، سطر لكل فرق: العدد الأول ← العدد التاني. فاضية = مطابق. */
+    fun diff(expected: Numbers, actual: Numbers): List<String> {
+        val out = ArrayList<String>()
+        for (t in (expected.rows.keys + actual.rows.keys).distinct().sorted()) {
+            val a = expected.count(t)
+            val b = actual.count(t)
+            if (a != b) out.add("$t: $a → $b")
+        }
+        for (k in (expected.money.keys + actual.money.keys).distinct().sorted()) {
+            val a = expected.sum(k)
+            val b = actual.sum(k)
+            if (Math.abs(a - b) > EPS) out.add("$k: ${fmt(a)} → ${fmt(b)}")
+        }
+        return out
+    }
+
+    /**
+     * **اللي على الجهاز وضاع من الملف**: عدد صفوف أقل، أو عمود فلوس كان ليه قيمة وبقى صفر.
+     * ده الفحص اللي بيمسك «نسخة نست الجدول» — الملف سليم في ذاته، بس مش شايل اللي على الجهاز.
+     */
+    fun missingFrom(file: Numbers, device: Numbers): List<String> {
+        val out = ArrayList<String>()
+        for (t in device.rows.keys.sorted()) {
+            val d = device.count(t)
+            val f = file.count(t)
+            if (d > 0 && f < d) out.add("${t}: الجهاز $d · الملف $f")
+        }
+        for (k in device.money.keys.sorted()) {
+            val d = device.sum(k)
+            val f = file.sum(k)
+            if (Math.abs(d) > EPS && Math.abs(d - f) > EPS) out.add("$k: الجهاز ${fmt(d)} · الملف ${fmt(f)}")
+        }
+        return out
+    }
+
+    /**
+     * **جداول اختفت خالص** — بوابة الاستعادة فوق بيانات موجودة. مش بنقارن المجاميع كلها بالجهاز
+     * (النسخة القديمة مش لازم تساوي النهارده)، بس الجدول اللي على الجهاز وفيه صفوف وبقى في الملف
+     * صفر صف، أو عمود فلوس كان ليه قيمة وبقى صفر: ده «نسخة نست حاجة»، مش نسخة قديمة.
+     */
+    fun lostFrom(file: Numbers, device: Numbers): List<String> {
+        val out = ArrayList<String>()
+        for (t in device.rows.keys.sorted()) {
+            if (device.count(t) > 0 && file.count(t) == 0) out.add("$t: الجهاز ${device.count(t)} · الملف 0")
+        }
+        for (k in device.money.keys.sorted()) {
+            val d = device.sum(k)
+            if (Math.abs(d) > EPS && Math.abs(file.sum(k)) <= EPS) out.add("$k: الجهاز ${fmt(d)} · الملف 0.00")
+        }
+        return out
+    }
+
+    /** فرق محدود بالجداول اللي الجهاز بيخزّنها فعلًا. */
+    fun diffProjected(expected: Numbers, actual: Numbers): List<String> {
+        val out = ArrayList<String>()
+        for (t in PROJECTED_TABLES.sorted()) {
+            if (!expected.rows.containsKey(t) && !actual.rows.containsKey(t)) continue
+            val a = expected.count(t)
+            val b = actual.count(t)
+            if (a != b) out.add("$t: $a → $b")
+        }
+        for (k in expected.money.keys.sorted()) {
+            if (k.substringBefore('.') !in PROJECTED_TABLES) continue
+            // العمود اللي الجهاز مش بيخزّنه أصلًا (زي credit_limit) مش فرق.
+            if (!actual.money.containsKey(k)) continue
+            val a = expected.sum(k)
+            val b = actual.sum(k)
+            if (Math.abs(a - b) > EPS) out.add("$k: ${fmt(a)} → ${fmt(b)}")
+        }
+        return out
+    }
+
+    /** هل الأرقام متطابقة (أعداد ومجاميع)؟ */
+    fun same(a: Numbers, b: Numbers): Boolean = diff(a, b).isEmpty()
+
+    fun round2(v: Double): Double = Math.round(v * 100.0) / 100.0
+
+    fun fmt(v: Double): String = String.format(Locale.US, "%.2f", v)
+
+    fun sha256(text: String): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        val bytes = md.digest(text.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(bytes.size * 2)
+        for (b in bytes) {
+            val v = b.toInt() and 0xff
+            if (v < 16) sb.append('0')
+            sb.append(Integer.toHexString(v))
+        }
+        return sb.toString()
+    }
+
+    private fun number(row: JSONObject, key: String): Double? {
+        if (!row.has(key) || row.isNull(key)) return null
+        val raw = row.opt(key) ?: return null
+        val d = when (raw) {
+            is Number -> raw.toDouble()
+            is String -> raw.trim().toDoubleOrNull()
+            else -> null
+        } ?: return null
+        return if (d.isNaN() || d.isInfinite()) null else d
+    }
+
+    private fun int(r: List<Any?>, i: Int): Int = (r.getOrNull(i) as? Number)?.toInt() ?: 0
+
+    private fun dbl(r: List<Any?>, i: Int): Double = (r.getOrNull(i) as? Number)?.toDouble() ?: 0.0
+}

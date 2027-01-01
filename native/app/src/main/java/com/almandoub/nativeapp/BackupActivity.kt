@@ -1,0 +1,292 @@
+package com.almandoub.nativeapp
+
+import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
+import android.os.Bundle
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.almandoub.nativeapp.backup.BackupManifest
+import com.almandoub.nativeapp.backup.BackupNumbers
+import com.almandoub.nativeapp.backup.BackupReport
+import com.almandoub.nativeapp.backup.BackupRestore
+import com.almandoub.nativeapp.backup.BackupWriter
+import java.io.File
+
+/**
+ * **شاشة النسخة الاحتياطية والاستعادة.**
+ *
+ * المبدأ اللي الشاشة دي مبنية عليه: مفيش «تم» من غير أرقام. النسخة بتتكتب، بتتقري تاني، وبتتقارن
+ * بأرقام القاعدة قبل ما تتسلّم — والاستعادة بتترفض قبل ما تلمس القاعدة لو الملف ناقص، ولو الأرقام
+ * بعدها مش مطابقة بترجع النسخة اللي كانت على الجهاز تلقائيًا.
+ *
+ * كل الشغل على خيط منفصل (مفيش تجميد للشاشة)، والنصوص كلها عربي RTL زي باقي البرنامج.
+ */
+class BackupActivity : ChildActivity() {
+
+    private lateinit var db: BackupStore
+    private lateinit var status: TextView
+    private lateinit var body: LinearLayout
+    private lateinit var col: LinearLayout
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        try {
+            db = AndroidDb.get(this)
+            build()
+        } catch (e: Throwable) {
+            setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
+        }
+    }
+
+    private fun build() {
+        col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(24, 24, 24, 96)
+        }
+        val scroll = ScrollView(this); scroll.addView(col)
+
+        val top = card()
+        top.addView(title("النسخة الاحتياطية"))
+        status = small("النسخة بتطلع ملف واحد فيه كل حاجة، والأرقام بتتكتب جواه.")
+        top.addView(status)
+        val make = Tokens.action(this, "اعمل نسخة احتياطية", primary = true)
+        make.setOnClickListener { askWhereToSave() }
+        top.addView(make)
+        val restore = Tokens.action(this, "استرجع من ملف")
+        restore.setOnClickListener { askWhichFile() }
+        top.addView(restore)
+        col.addView(top)
+
+        val data = card()
+        data.addView(title("اللي على الجهاز دلوقتي"))
+        val device = deviceNumbers()
+        if (device == null) {
+            data.addView(small("مفيش بيانات على الجهاز."))
+        } else {
+            data.addView(row("إجمالي الصفوف", BackupReport.count(device.totalRows)))
+            for (line in BackupReport.tableLines(device, 12)) data.addView(small(line))
+        }
+        val check = db.importCheckLine()
+        if (!check.isNullOrBlank()) data.addView(small(check))
+        col.addView(data)
+
+        body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        col.addView(body)
+
+        setContentView(scroll)
+    }
+
+    // ---------- نسخة ----------
+
+    private fun askWhereToSave() {
+        val name = "sales-backup-" + java.text.SimpleDateFormat("yyyy-MM-dd'T'HH-mm-ss", java.util.Locale.US)
+            .format(java.util.Date()) + ".json.gz"
+        val i = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/gzip"
+            putExtra(Intent.EXTRA_TITLE, name)
+        }
+        startActivityForResult(i, 71)
+    }
+
+    private fun writeBackupTo(uri: android.net.Uri) {
+        status.text = "بيكتب النسخة…"
+        Thread {
+            val tmp = File(cacheDir, "almandoub-backup-out-${System.nanoTime()}.json.gz")
+            try {
+                val started = System.currentTimeMillis()
+                val written = withReadOnlySql { sql ->
+                    BackupWriter(db, cacheDir, versionName(), "android", sql).writeToFile(tmp)
+                }
+                if (!written.ok) {
+                    show("النسخة ما طلعتش سليمة — مش هتتسلّم", written.problems.map { "⚠ $it" })
+                    return@Thread
+                }
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    tmp.inputStream().use { it.copyTo(out, 1 shl 16) }
+                } ?: throw IllegalStateException("مش قادر يكتب الملف في المكان اللي اخترته")
+                val total = System.currentTimeMillis() - started
+                val lines = ArrayList<String>()
+                lines.add("الملف: " + BackupReport.summary(written.numbers))
+                lines.add("حجم الملف: " + String.format(java.util.Locale.US, "%.1f", written.bytes / 1024.0 / 1024.0) + " ميجا")
+                lines.add("الكتابة " + BackupReport.duration(written.exportMs) + " · التحقق " + BackupReport.duration(written.verifyMs))
+                lines.addAll(BackupReport.tableLines(written.numbers))
+                show(
+                    "✓ النسخة اتحفظت — كل الأرقام مطابقة (في " + BackupReport.duration(total) + ")",
+                    lines,
+                )
+            } catch (e: Throwable) {
+                show("النسخة فشلت", listOf("${e.javaClass.simpleName}: ${e.message}"))
+            } finally {
+                tmp.delete()
+            }
+        }.start()
+    }
+
+    // ---------- استعادة ----------
+
+    private fun askWhichFile() {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        startActivityForResult(i, 72)
+    }
+
+    private fun restoreFrom(uri: android.net.Uri) {
+        status.text = "بيقرا الملف…"
+        Thread {
+            val file = File(cacheDir, "almandoub-restore-in-${System.nanoTime()}.json.gz")
+            var safety: File? = null
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    file.outputStream().use { input.copyTo(it, 1 shl 16) }
+                } ?: throw IllegalStateException("مش قادر أقرا الملف")
+
+                // ١) البوابة: الملف مقابل بيانه، ومقابل اللي على الجهاز. مفيش كتابة قبل كده.
+                val before = deviceNumbers()
+                val restore = BackupRestore(db, cacheDir)
+                val inspection = restore.inspect(file, before)
+                if (!inspection.ok) {
+                    show("الاستعادة اترفضت — القاعدة ما اتلمستش", inspection.problems.map { "⚠ $it" })
+                    return@Thread
+                }
+                val manifest = inspection.manifest
+                if (manifest == null) {
+                    show("الاستعادة اترفضت — الملف مفيهوش بيان أرقام", listOf("الملف مش نسخة من المندوب"))
+                    return@Thread
+                }
+                runOnUiThread { status.text = "بيسترجع…" }
+
+                // ٢) نسخة أمان من اللي على الجهاز، عشان الرجوع يبقى ممكن لو الأرقام ما طابقتش.
+                safety = restore.safetyCopy()
+
+                // ٣) الاستعادة على قاعدة مرحلة والتبديل مرة واحدة (مسار AndroidDb المُختبر).
+                val stats = AndroidDb.importStaged(this, file.inputStream()) { p ->
+                    runOnUiThread { status.text = "بيسترجع… " + p.table + ": " + BackupReport.count(p.rows) }
+                }
+                db = AndroidDb.get(this)
+
+                // ٤) التحقق بعد الاستعادة: كل جدول وكل مجموع فلوس.
+                val landing = withReadOnlySql { sql -> BackupRestore(db, cacheDir).verifyLanded(manifest, sql) }
+                if (landing.ok) {
+                    val lines = ArrayList<String>()
+                    lines.add("الملف: " + BackupReport.summary(landing.expected))
+                    lines.add("نزل: " + BackupReport.count(stats.rows) + " صف في " + BackupReport.duration(stats.ms))
+                    lines.add("التحقق " + BackupReport.duration(landing.ms))
+                    lines.addAll(BackupReport.tableLines(landing.stored))
+                    show("✓ الاستعادة تمت — كل الأرقام مطابقة للبيان", lines)
+                } else {
+                    // ٥) الأرقام مش مطابقة: بترجع النسخة اللي كانت قبل الاستعادة.
+                    runOnUiThread { status.text = "الأرقام مش مطابقة — بيرجّع النسخة القديمة…" }
+                    val back = safety
+                    if (back != null) {
+                        AndroidDb.importStaged(this, back.inputStream())
+                        db = AndroidDb.get(this)
+                    }
+                    show(
+                        if (back != null) "⚠ الأرقام ما طابقتش — رجّعت البيانات اللي كانت على الجهاز"
+                        else "⚠ الأرقام ما طابقتش — والجهاز كان فاضي قبلها",
+                        landing.problems.map { "⚠ $it" },
+                    )
+                }
+            } catch (e: Throwable) {
+                show("الاستعادة فشلت — القاعدة القديمة زي ما هي", listOf("${e.javaClass.simpleName}: ${e.message}"))
+            } finally {
+                file.delete()
+                safety?.delete()
+            }
+        }.start()
+    }
+
+    @Deprecated("Activity result without AndroidX")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        when (requestCode) {
+            71 -> writeBackupTo(uri)
+            72 -> restoreFrom(uri)
+        }
+    }
+
+    // ---------- أدوات ----------
+
+    private fun versionName(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+    } catch (e: Throwable) { "?" }
+
+    /** أرقام الجداول اللي الشاشات بتقرا منها — للمقارنة قبل النسخة وبعد الاستعادة. */
+    private fun deviceNumbers(): BackupNumbers.Numbers? = withReadOnlySql { sql ->
+        if (sql == null) null else BackupNumbers.fromSql(sql)
+    }
+
+    /**
+     * **وصول للقاعدة للقراءة فقط** للمقارنة. مفتوح على نفس ملف القاعدة اللي التطبيق شغال عليه،
+     * ومتقفل بعد الاستخدام. لو ما فتحش (قاعدة قديمة/تالفة) بنكمل من غير المقارنة دي — التحقق
+     * من الملف نفسه بيفضل شغال.
+     */
+    private fun <T> withReadOnlySql(block: (Sql?) -> T): T {
+        val file = getDatabasePath("almandoub-native.db")
+        if (!file.exists()) return block(null)
+        val raw = try {
+            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
+        } catch (e: Throwable) {
+            return block(null)
+        }
+        return try {
+            block(AndroidSql(raw))
+        } finally {
+            try { raw.close() } catch (ignored: Throwable) {}
+        }
+    }
+
+    private fun show(headline: String, lines: List<String>) {
+        runOnUiThread {
+            status.text = headline
+            body.removeAllViews()
+            val card = card()
+            card.addView(title("التقرير"))
+            for (l in lines) card.addView(small(l))
+            body.addView(card)
+        }
+    }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        layoutDirection = View.LAYOUT_DIRECTION_RTL
+        background = Tokens.plate(this@BackupActivity, Tokens.cream1, Tokens.border)
+        setPadding(20, 12, 20, 22)
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+        ).apply { setMargins(0, 10, 0, 6) }
+    }
+
+    private fun title(t: String): TextView = TextView(this).apply {
+        text = t
+        textSize = 19f
+        setTypeface(typeface, android.graphics.Typeface.BOLD)
+        setPadding(0, 18, 0, 8)
+    }
+
+    private fun row(label: String, value: String): TextView = TextView(this).apply {
+        text = "$label:  $value"
+        textSize = 16f
+        setTextColor(Tokens.textPrimary)
+        setPadding(0, 5, 0, 5)
+    }
+
+    private fun small(t: String): TextView = TextView(this).apply {
+        text = t
+        textSize = 13f
+        setTextColor(Tokens.textMuted)
+        setPadding(0, 8, 0, 4)
+    }
+}
