@@ -49,8 +49,22 @@ object EncryptedDb {
     /** القيمة المعلنة للافتراضي — التست بيتأكد منها بدل ما يقرا الخاصية (بتتغيّر في التستات). */
     internal const val FORCE_PLAIN_DEFAULT = false
 
+    /**
+     * **للتستات بس — ممنوع تتغيّر من كود التطبيق.**
+     *
+     * ومش بس كده: **مالهاش أي تأثير في نسخة الإصدار**. [plainAllowedForTests] بترجّع `false`
+     * دايمًا لو [BuildConfig.DEBUG] = `false`، فحتى لو سطر في موديول التطبيق قلّبها `true`،
+     * نسخة المستخدم بتفتح القاعدة بـSQLCipher. (١ يناير ٢٠٢٧)
+     */
+    @androidx.annotation.VisibleForTesting(otherwise = androidx.annotation.VisibleForTesting.PRIVATE)
     @Volatile
     internal var forcePlainForTests: Boolean = FORCE_PLAIN_DEFAULT
+
+    /**
+     * **هل مسار التستات شغال فعلاً؟** لازم الاتنين: الطلب من التست **و** نسخة debug.
+     * في نسخة الإصدار: `false` مهما كانت قيمة [forcePlainForTests].
+     */
+    private fun plainAllowedForTests(): Boolean = forcePlainForTests && BuildConfig.DEBUG
 
     /** مقبض القاعدة المفتوحة — SQLCipher في الإنتاج، SQLite عادي في التستات بس. */
     class Handle(
@@ -135,8 +149,8 @@ object EncryptedDb {
         file.parentFile?.mkdirs()
 
         // **مسار التستات** (١ يناير ٢٠٢٧): SQLite عادي، قبل أي لمسة لمكتبة التشفير.
-        // ممنوع في الإنتاج: الافتراضي `false` ومفيش كود تطبيق بيغيّرها.
-        if (forcePlainForTests) {
+        // مقفول في نسخة الإصدار: [plainAllowedForTests] بترجّع false لو `BuildConfig.DEBUG` false.
+        if (plainAllowedForTests()) {
             val plainDb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null)
             if (plainDb.version < version) {
                 try { plainDb.version = version } catch (ignored: Throwable) {}
@@ -144,11 +158,11 @@ object EncryptedDb {
             return Handle(cipher = null, plain = plainDb, file = file)
         }
 
-        val pass = passphrase(app)
-
-        // **المفتاح ضاع؟** (١ يناير ٢٠٢٧): قاعدة مشفّرة موجودة ومفيش مفتاح محفوظ ⇒ **ممنوع**
-        // نولّد مفتاح جديد. التوليد الجديد بيفتح القاعدة كأنها تالفة («file is not a database»)
-        // والشاشة بتعرض زرار «مسح» اللي بيمسح بيانات الشركة. الرسالة لازم تقول السبب والحل.
+        // **المفتاح ضاع؟ — الفحص قبل أي توليد** (١ يناير ٢٠٢٧): قاعدة مشفّرة موجودة ومفيش مفتاح
+        // محفوظ ⇒ **ممنوع** نولّد مفتاح جديد.
+        // **كان فيه عيب هنا**: `passphrase()` كانت بتتنادى الأول، وهي بتولّد مفتاح وتكتبه لو
+        // مفيش مفتاح — فالفحص بعدها كان بيلاقي المفتاح الجديد دايمًا وما بيتحققش أبدًا. النتيجة
+        // على الأرض: قاعدة مشفّرة قديمة + مفتاح ضايع ⇒ «file is not a database» وزرار «مسح» بس.
         if (file.exists() && isEncrypted(file)) {
             val stored = try { SecureStore.get(app, PASS_KEY) } catch (e: Throwable) { null }
             if (stored.isNullOrBlank()) {
@@ -158,6 +172,8 @@ object EncryptedDb {
                 )
             }
         }
+
+        val pass = passphrase(app)
         if (file.exists() && !isEncrypted(file)) {
             upgradePlain(file, pass)
         }
@@ -182,7 +198,7 @@ object EncryptedDb {
      */
     fun openReadOnlyHandle(context: Context, file: File): Handle {
         loadLibraries(context)
-        if (forcePlainForTests) {
+        if (plainAllowedForTests()) {
             val plain = android.database.sqlite.SQLiteDatabase.openDatabase(
                 file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
             )
