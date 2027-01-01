@@ -142,6 +142,18 @@ class PartyActivity : ChildActivity() {
                 startActivity(android.content.Intent(this@PartyActivity, VoucherActivity::class.java))
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // **كشف PDF**: نفس كشف الورق (`Paper.statementHtml`) كملف يتبعت للعميل على واتساب.
+        // زرار لوحده بعرض الشاشة — الصف فوقه مليان بأربعة أزرار، والخامس بيدوس غلط.
+        col.addView(Tokens.action(this, "كشف PDF").apply {
+            setOnClickListener {
+                PdfShare.share(
+                    this@PartyActivity,
+                    Paper.statementHtml(st, StoreInfo.name(this@PartyActivity), StoreInfo.phone(this@PartyActivity)),
+                    "كشف-" + st.name,
+                    "مشاركة الكشف",
+                )
+            }
+        })
         col.addView(actions)
         // **فترة من/إلى**: منتقيين للتاريخ + «الكل». الكشف بيبدأ برصيد سابق قبل «من».
         val period = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

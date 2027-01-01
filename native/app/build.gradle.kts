@@ -38,6 +38,8 @@ android {
 
 dependencies {
     implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.24")
+    // **FileProvider** لمشاركة الـPDF كـcontent:// (مشاركة الفاتورة والسند والكشف).
+    implementation("androidx.core:core:1.13.1")
     implementation(project(":core"))
     // التحديث من جوه البرنامج: وحدة لوحدها (التحقق، التنزيل، الفحص، التثبيت).
     implementation(project(":update"))
