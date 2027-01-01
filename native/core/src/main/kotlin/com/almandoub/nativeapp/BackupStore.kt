@@ -457,6 +457,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         )
         // **المناديب وعمولاتهم**: قايمة مستقلة (فيها نسبة ومبلغ ثابت لكل مندوب) وبتتحفظ في ملف
         // النسخة الاحتياطية زي قوايم الأسعار — فمش بتضيع مع الاستعادة.
+        // **متكرر بقصد مع `ensureAdditions`** (مراجعة ١ يناير سألت عنه): ده بيعمل الجدول لقاعدة
+        // **جديدة**، والتاني بيعمله لقاعدة **قديمة** الملف بتاعها مالوش الجدول. شيل واحد منهم
+        // كسّر ٢٣ تست (قواعد بتتبني بـ`createSchema` بس). `IF NOT EXISTS` فالتكرار مش خطر.
         sql.exec(
             """CREATE TABLE IF NOT EXISTS reps (
                 id TEXT PRIMARY KEY, name TEXT, phone TEXT,
@@ -583,7 +586,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 return
             }
         }
-        // **جدول المندوبين** — الإصدارات القديمة ما فيهاش، فبيتعمل هنا كمان مش في `createSchema` بس.
+        // **جدول المندوبين** — القواعد القديمة اللي ملفها مالوش الجدول بتاخده من هنا.
+        // **متكرر بقصد مع `createSchema`**: ده للقديم وذاك للجديد، و`IF NOT EXISTS` فالتكرار مش خطر.
         sql.exec(
             """CREATE TABLE IF NOT EXISTS reps (
                 id TEXT PRIMARY KEY, name TEXT, phone TEXT,
@@ -2355,8 +2359,19 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             .firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
         val stored = (meta("doc_counter") ?: "").toLongOrNull() ?: 0L
         val next = Math.max(maxTable, stored) + 1
-        putMeta("doc_counter", next.toString())
         return next.toString().padStart(5, '0')
+    }
+
+    /**
+     * **حجز الرقم وقت الحفظ** — هو ده اللي بيكتب العدّاد في `meta`، مش `nextInvoiceNumber`.
+     * السبب (مراجعة ١ يناير): الشاشة بتحتاج تعرض الرقم قبل الحفظ، ولو العرض بيكتب العدّاد
+     * فالرقم بيقفز لما المستخدم يفتح الشاشة ويقفلها من غير ما يحفظ. والكتابة جوه معاملة
+     * الحفظ، فاللي بيتحفظ هو اللي بيحرّك العدّاد — والعدّاد ما يرجعش لورا بعد حذف.
+     */
+    fun reserveInvoiceNumber(type: String): String {
+        val number = nextInvoiceNumber(type)
+        putMeta("doc_counter", number.toLong().toString())
+        return number
     }
 
     private fun isReturnType(type: String) = type == "sale_return" || type == "purchase_return"
@@ -2652,7 +2667,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val exists = sql.query("SELECT 1 FROM invoices WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
         if (exists) return id
         sql.transaction {
-            val number = step("save.number") { nextInvoiceNumber(draft.type) }
+            val number = step("save.number") { reserveInvoiceNumber(draft.type) }
             // **`stock_applied = false`**: الكمية بتتحسب من بنود المستند زي أي مستند مستورد،
             // فمافيش رقم مخزون مخزّن يتناقض مع الملف المصدَّر.
             val obj = invoiceJson(id, number, draft, stockApplied = false, updatedAt = nowIso())
@@ -4263,7 +4278,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         if (scope != "role" && scope != "user") return "نوع الصلاحية مش معروف."
         if (ref.isBlank()) return "الصلاحية محتاجة دور أو عضو."
         if (PERMISSION_KEYS.none { it.key == key }) return "مفتاح الصلاحية مش معروف: $key"
-        if (scope == "role" && Role.entries.none { it.key == ref }) return "الدور مش معروف."
+        // **التحقق من جدول `roles` مش من الـenum** (مراجعة ١ يناير): الوظائف بقت تتضاف وتتحذف من
+        // شاشة الصلاحيات، فالوظيفة المخصّصة كانت بتترفض بـ«الدور مش معروف» ومالكها مش فاهم ليه.
+        if (scope == "role" && roles().none { it.key == ref }) return "الدور مش معروف."
         if (scope == "user" && members().none { it.id == ref }) return "العضو مش موجود."
         if (allowed == null) {
             sql.exec("DELETE FROM permissions WHERE scope = ? AND ref = ? AND key = ?", listOf(scope, ref, key))
@@ -6580,6 +6597,47 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             )
         }
     }
+
+    /**
+     * **فواتير البيع بس** (آجل ونقدي) للاستعلام نفسه — مش فلتر بعد `LIMIT`.
+     * قبل كده المنتقي كان بياخد ١٥ صف ويفلترهم في الكود، فلو الـ١٥ كانوا مرتجعات/مشتريات
+     * القايمة تطلع فاضية وفيه فواتير بيع أقدم موجودة.
+     */
+    fun pageSaleInvoices(offset: Int, limit: Int, query: String? = null): List<InvoiceRow> {
+        val q = query?.trim().orEmpty()
+        val where = ArrayList<String>()
+        val args = ArrayList<Any?>()
+        where.add("type IN ('cash_sale','credit_sale')")
+        if (q.isNotEmpty()) {
+            val tail = q.filter { it.isDigit() }
+            if (tail.isNotEmpty() && q.all { it.isDigit() }) {
+                val n = tail.toLong()
+                where.add("(number_tail = ? OR number LIKE ?)")
+                args.add(n); args.add("%" + tail + "%")
+            } else {
+                where.add("(party_name LIKE ? OR number LIKE ?)")
+                args.add("%" + q + "%"); args.add("%" + q + "%")
+            }
+        }
+        args.add(limit); args.add(offset)
+        return sql.query(
+            "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
+                "WHERE " + where.joinToString(" AND ") + " ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
+            args,
+        ).map { it.toInvoiceRow() }
+    }
+
+    private fun List<Any?>.toInvoiceRow(): InvoiceRow = InvoiceRow(
+        id = this[0] as? String ?: "",
+        number = this[1] as? String ?: "",
+        partyName = this[2] as? String ?: "",
+        total = (this[3] as? Number)?.toDouble() ?: 0.0,
+        createdAt = this[4] as? String ?: "",
+        type = this[5] as? String ?: "",
+        subtotal = (this[6] as? Number)?.toDouble() ?: 0.0,
+        linesCount = (this[7] as? Number)?.toInt() ?: 0,
+        linesSum = (this[8] as? Number)?.toDouble() ?: 0.0,
+    )
 
     fun pageInvoices(offset: Int, limit: Int, query: String? = null): List<InvoiceRow> {
         val q = query?.trim().orEmpty()

@@ -1482,7 +1482,9 @@ class NewInvoiceActivity : ChildActivity() {
         fun fill(q: String?) {
             list.removeAllViews()
             // **فواتير بيع بس**: قبل كده كانت المرتجعات نفسها بتظهر كأصل.
-            for (inv in db.pageInvoices(0, 15, q).filter { it.type == "cash_sale" || it.type == "credit_sale" }) {
+            // **النوع جزء من الاستعلام** (مراجعة ١ يناير): الفلتر بعد `LIMIT` كان بيخلّي القايمة
+            // فاضية لو آخر ١٥ مستند فيهم مرتجعات أو مشتريات.
+            for (inv in db.pageSaleInvoices(0, 15, q)) {
                 list.addView(Tokens.action(this, "").apply {
                     text = "${Tokens.ltr(inv.number)} · ${inv.partyName} · ${Paper.money(inv.total)}"
                     textSize = 13f
@@ -1809,12 +1811,21 @@ class NewInvoiceActivity : ChildActivity() {
             for (r in rows) {
                 val pid = r.productId ?: continue
                 val orig = refOrig!!.lines.firstOrNull { it.productId == pid } ?: continue
-                val used = already[pid] ?: 0.0
-                val left = Money.round2(orig.qty - used / (if (orig.unitFactor > 0) orig.unitFactor else 1.0))
-                val asked = num(r.qty)
-                if (asked > left + 0.004) {
+                // **المقارنة بالوحدة الأساسية** (مراجعة ١ يناير): الأصل بيتخزن بوحدته وكميته،
+                // والسطر ممكن المستخدم يغيّر وحدته من زرار الوحدة. قبل كده كان بيتقارن كمية
+                // بوحدة أصل بكمية بوحدة السطر — فأصل ٢ كرتونة × ١٢ كان بيرفض ترجيع ٢٤ قطعة.
+                // المتاح بيرجع بوحدة السطر اللي المستخدم كاتبها (أو null لو في الحدود).
+                val leftInRowUnit = ReturnShares.overCapLeft(
+                    origQty = orig.qty,
+                    origUnitFactor = orig.unitFactor,
+                    alreadyReturnedBase = already[pid] ?: 0.0,
+                    askedQty = num(r.qty),
+                    rowUnitFactor = r.factor,
+                )
+                if (leftInRowUnit != null) {
+                    val unitText = r.unit?.takeIf { it.isNotBlank() }?.let { " " + it } ?: ""
                     if (over.isNotEmpty()) over.append("\n")
-                    over.append("«${r.name}»: المتاح للترجيع ${Paper.qtyText(left)}، وانت كاتب ${Paper.qtyText(asked)}")
+                    over.append("«${r.name}»: المتاح للترجيع ${Paper.qtyText(leftInRowUnit)}$unitText، وانت كاتب ${Paper.qtyText(num(r.qty))}")
                 }
             }
             if (over.isNotEmpty()) {

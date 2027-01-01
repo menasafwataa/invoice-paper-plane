@@ -24,6 +24,28 @@ object ReturnShares {
     private fun r2(v: Double): Double = Money.round2(v)
 
     /**
+     * **سقف المرتجع — بالوحدة الأساسية** (مراجعة ١ يناير ٢٠٢٧). الأصل بيتخزن بكميته ووحدة سطره،
+     * والمستخدم بيغيّر وحدة سطر المرتجع من زرار الوحدة. فالمقارنة لازم تكون بالوحدة الصغرى:
+     * أصل ٢ كرتونة (١٢ في الكرتونة) = ٢٤ وحدة أساسية، فترجيع ٢٤ قطعة **مسموح**.
+     *
+     * @return `null` لو الكمية في حدود المتاح، وإلا **المتاح بوحدة سطر المرتجع** (عشان الرسالة
+     * تبقى بنفس الوحدة اللي المستخدم كاتبها).
+     */
+    fun overCapLeft(
+        origQty: Double,
+        origUnitFactor: Double,
+        alreadyReturnedBase: Double,
+        askedQty: Double,
+        rowUnitFactor: Double,
+    ): Double? {
+        val origFactor = if (origUnitFactor > 0) origUnitFactor else 1.0
+        val rowFactor = if (rowUnitFactor > 0) rowUnitFactor else 1.0
+        val leftBase = r2(origQty * origFactor - alreadyReturnedBase)
+        val askedBase = r2(askedQty * rowFactor)
+        return if (askedBase > leftBase + 0.004) r2(leftBase / rowFactor) else null
+    }
+
+    /**
      * نصيب المرتجع من خصم الأصل: `min(خصم الأصل × (قيمة المرتجع ÷ قيمة الأصل), قيمة المرتجع)`.
      * مرتجع كامل = الخصم كامل، ونصّي = نصيبه بالظبط. صفر لو الأصل مالهوش خصم أو مالهوش بنود.
      */
