@@ -39,6 +39,12 @@ class NewInvoiceActivity : ChildActivity() {
 
     /** **النسخ من فاتورة** — لازم يفضل متاح لـ`openDb` بعد ما الـcallback طلع بره `onCreate`. */
     private var copyFrom: String? = null
+    /**
+     * **بيع سريع**: بيتظبط مرة واحدة في `onCreate` من الـintent، وبيتقرا في `openDb` لما القاعدة
+     * تجهز. حقل مش متغير محلي — الكود اللي بيفتح القاعدة بقى دالة لوحدها (`openDb`)، فالمتغير
+     * المحلي في `onCreate` مش باين لها.
+     */
+    private var quickSale = false
 
     /** **شريط فشل فتح القاعدة** (٢ يناير ٢٠٢٧): مخفي لحد ما الفتح يفشل. */
     private var dbErrorBox: LinearLayout? = null
@@ -256,7 +262,7 @@ class NewInvoiceActivity : ChildActivity() {
             }
         }
         // **بيع سريع**: نقدي + منتقي الصنف بيفتح لوحده بعد ما القاعدة تجهز — من غير دوسة زيادة.
-        val quickSale = invoiceId == null && intent.getBooleanExtra("quick", false)
+        quickSale = invoiceId == null && intent.getBooleanExtra("quick", false)
         // **نسخ فاتورة**: نفس البنود والطرف، بس مستند جديد — من غير رقم ولا إجمالي ولا تاريخ محفوظ.
         copyFrom = if (invoiceId == null) intent.getStringExtra("copy") else null
         // **الشاشة الأول، والقاعدة بعدين** (١ يناير ٢٠٢٧): قبل كده كان `AndroidDb.get` بيتنادى

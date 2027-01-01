@@ -15,11 +15,6 @@ import android.widget.TextView
 /** صنف واحد: الرصيد وتفصيله، وحركاته من المستندات والجرد. */
 class ItemActivity : ChildActivity() {
 
-    private companion object {
-        /** صفوف منتقي الصنف في «حركة الصنف» — البحث بيضيّق فمفيش داعي لتحميل الكل. */
-        const val PICKER_PAGE = 60
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val started = SystemClock.uptimeMillis()
@@ -343,6 +338,9 @@ class ItemActivity : ChildActivity() {
     }
 
     companion object {
+
+        /** صفوف منتقي الصنف في «حركة الصنف» — البحث بيضيّق فمفيش داعي لتحميل الكل. */
+        private const val PICKER_PAGE = 60
 
         /**
          * **سطور الوحدات على الكارت**: كل مستوى ← «معامله بالسنة الأساسية · سعره».
