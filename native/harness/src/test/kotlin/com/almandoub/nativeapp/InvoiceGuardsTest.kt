@@ -1,6 +1,7 @@
 package com.almandoub.nativeapp
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -158,5 +159,30 @@ class InvoiceGuardsTest {
     fun `الفاتورة العادية مش متأثرة بالقاعدة`() {
         assertTrue(InvoiceGuards.returnNeedsOriginal("cash_sale", false, Role.REP) == null)
         assertTrue(InvoiceGuards.returnNeedsOriginal("purchase", false, Role.REP) == null)
+    }
+
+    /**
+     * **حارس الخصم** — الخصم ما يعديش الإجمالي الفرعي، والحفظ بيقف.
+     * ده اللي كان بيسمح بفاتورة شراء بإجمالي سالب (−٤٣٥٢) في بيانات مينا.
+     * الدالة نقية، فالتست على الأرقام نفسها: عادي · على الحد بالظبط · زيادة بواحد.
+     */
+    @Test
+    fun `خصم عادي أقل من الإجمالي مسموح`() {
+        assertFalse("١٠٠ من ١٠٠٠ خصم عادي", InvoiceGuards.discountOverSubtotal(1000.0, 100.0))
+    }
+
+    @Test
+    fun `خصم يساوي الإجمالي مسموح — على الحد بالظبط`() {
+        assertFalse("١٠٠٠ من ١٠٠٠ على الحد، مش زيادة", InvoiceGuards.discountOverSubtotal(1000.0, 1000.0))
+    }
+
+    @Test
+    fun `خصم أكبر من الإجمالي بواحد مرفوض`() {
+        assertTrue("١٠٠١ من ١٠٠٠ = إجمالي سالب", InvoiceGuards.discountOverSubtotal(1000.0, 1001.0))
+    }
+
+    @Test
+    fun `فاتورة فاضية بخصم صفر مش خطأ`() {
+        assertFalse("صفر من صفر", InvoiceGuards.discountOverSubtotal(0.0, 0.0))
     }
 }
