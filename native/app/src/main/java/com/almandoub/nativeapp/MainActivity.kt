@@ -515,6 +515,12 @@ class MainActivity : Activity() {
             parts.add((filter.fromDay ?: "البداية") + " ← " + (filter.toDay ?: "النهاردة"))
         }
         filter.partyId?.let { parts.add("طرف: " + (filterPartyName ?: "…")) }
+        when (filter.partyKind) {
+            "customer" -> parts.add("عملاء")
+            "supplier" -> parts.add("موردين")
+        }
+        filter.payMethod?.let { parts.add("دفع: " + it) }
+        if (filter.returnsOverSale) parts.add("مرتجعات بزيادة")
         when (filter.sort) {
             "date_asc" -> parts.add("الأقدم أولًا")
             "amount_desc" -> parts.add("المبلغ الأكبر")
@@ -615,6 +621,20 @@ class MainActivity : Activity() {
         dlg = Tokens.dialog(this).setTitle("اختر الطرف").setView(box).setNegativeButton("إلغاء", null).show()
     }
 
+    /**
+     * **طريقة الدفع**: نفس قايمة السندات بالحرف، عشان الفلتر يطابق اللي محفوظ على المستند.
+     * الاختيار بيتفلتر بعمود `pay_method` المفهرس — مش `LIKE` على JSON.
+     */
+    private fun pickPayMethod() {
+        val methods = arrayOf("الكل", "نقدي", "إنستاباي", "محفظة", "تحويل", "شيك")
+        Tokens.dialog(this).setTitle("طريقة الدفع").setItems(methods) { _, which ->
+            filter = filter.copy(payMethod = if (which == 0) null else methods[which])
+            updateFilterLabel()
+            persistFilter()
+            resetList()
+        }.show()
+    }
+
     private fun openFilterDialog() {
         // كل عنصر: العنوان + الدالة. الدالة بترجع true لو الفلتر اتغيّر ومحتاج تحديث القايمة،
         // وfalse لو العنصر فتح شاشة تانية (منتقي تاريخ/طرف) وهي اللي هتحدّث.
@@ -639,6 +659,30 @@ class MainActivity : Activity() {
         add("مسح الطرف") {
             filter = filter.copy(partyId = null)
             filterPartyName = null
+            true
+        }
+        add(
+            when (filter.partyKind) {
+                "customer" -> "طرف: عملاء"
+                "supplier" -> "طرف: موردين"
+                else -> "نوع الطرف: الكل"
+            }
+        ) {
+            filter = filter.copy(
+                partyKind = when (filter.partyKind) {
+                    null -> "customer"
+                    "customer" -> "supplier"
+                    else -> null
+                }
+            )
+            true
+        }
+        add(if (filter.payMethod == null) "طريقة الدفع…" else "الدفع: " + filter.payMethod) {
+            pickPayMethod()
+            false
+        }
+        add(if (filter.returnsOverSale) "✓ مرتجعات بزيادة عن المباع" else "مرتجعات بزيادة عن المباع") {
+            filter = filter.copy(returnsOverSale = !filter.returnsOverSale)
             true
         }
         add("الأحدث أولًا") { filter = filter.copy(sort = "date_desc"); true }
