@@ -24,6 +24,8 @@ class InventoryActivity : ChildActivity() {
     private lateinit var stats: TextView
     private lateinit var negLine: TextView
     private lateinit var empty: TextView
+    /** **قيمة المخزون** (#87): بالبيع وبالتكلفة والفرق — بتتحسب في القاعدة وتتعرض هنا. */
+    private lateinit var valueCard: TextView
     private lateinit var adapter: ArrayAdapter<String>
 
     private val lines = ArrayList<String>()
@@ -59,6 +61,16 @@ class InventoryActivity : ChildActivity() {
         }
         stats = TextView(this).apply { setPadding(24, 24, 24, 8); textSize = 13f; text = "" }
         root.addView(stats)
+        // **قيمة المخزون**: بطاقة واحدة فوق القايمة — بالبيع وبالتكلفة والفرق، والسالب لو موجود.
+        valueCard = TextView(this).apply {
+            setPadding(24, 4, 24, 10)
+            textSize = 13f
+            setTextColor(Tokens.textSecondary)
+            text = "قيمة المخزون: بتحسب…"
+            setOnClickListener { loadValue() }
+        }
+        root.addView(valueCard)
+        loadValue()
         // **قيمة الأصناف السالبة سطر لوحده** (زي الويب): الأصناف اللي رصيدها بالسالب ليها رقم على جنب.
         negLine = TextView(this).apply {
             setPadding(24, 0, 24, 8)
@@ -338,6 +350,29 @@ class InventoryActivity : ChildActivity() {
         lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
         offset = 0; exhausted = false
         loadPage()
+    }
+
+    /** قيمة المخزون في الخلفية — قراءة واحدة على كل الأصناف. */
+    private fun loadValue() {
+        Thread {
+            val v = try {
+                AndroidDb.get(this).stockValue()
+            } catch (e: Throwable) {
+                null
+            }
+            runOnUiThread {
+                valueCard.text = if (v == null) {
+                    "قيمة المخزون: مش قادر أقراها — دوس تاني"
+                } else {
+                    "قيمة المخزون: بالبيع " + Paper.money(v.saleTotal) +
+                        " · بالتكلفة " + Paper.money(v.costTotal) +
+                        " · الفرق " + Paper.money(v.diff) +
+                        " · أصناف " + v.items +
+                        (if (v.negativeCount > 0) " · ⚠ " + v.negativeCount + " صنف بالسالب (" + Paper.qtyText(v.negativeQty) + ")" else "") +
+                        (if (v.uncostedCount > 0) " · " + v.uncostedCount + " صنف مالوش تكلفة" else "")
+                }
+            }
+        }.start()
     }
 
     private fun loadPage() {
