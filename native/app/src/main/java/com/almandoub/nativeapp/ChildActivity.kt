@@ -25,7 +25,9 @@ open class ChildActivity : Activity() {
      * (المسح بالكاميرا ميزة مدفوعة، والزرار بيفضل ظاهر في المجاني — قاعدة مينا.)
      */
     internal fun scanGate(): String? =
-        PaidFeatures.blocked(PaidFeature.BARCODE_SCAN, StoreInfo.isPaid(this), roleAllows = true)
+        // **نفس بوابة المدفوع** (١ يناير ٢٠٢٧): قبل كده كان بينادي `PaidFeatures.blocked` على طول،
+        // فماسح الباركود كان الميزة الوحيدة اللي بتتخطّى فحص «النسخة أصلية».
+        ScanGate.blocked(this)
 
     /**
      * **مسح من غير زرار لوحده**: أيقونة الكاميرا جوّه خانة البحث بتنادي الدالة دي — بتحكم

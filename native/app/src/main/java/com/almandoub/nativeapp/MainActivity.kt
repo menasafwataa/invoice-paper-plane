@@ -955,9 +955,11 @@ class MainActivity : Activity() {
         stats.text = "بيصدّر…"
         Thread {
             try {
-                val ms = contentResolver.openOutputStream(uri)?.use { out -> db.exportBackup(out) }
-                    ?: throw IllegalStateException("مش قادر يكتب الملف")
-                runOnUiThread { stats.text = "النسخة اتكتبت في ${ms} مللي" }
+                // **النسخة بتتشفّر الأول** (١ يناير ٢٠٢٧): المسار ده كان بيكتب gzip خام فيه كل
+                // العملاء والأرصدة على درايف/واتساب. دلوقتي بيمر على نفس `BackupWriter` المشفّر.
+                val written = BackupExport.toUri(this, db, uri)
+                val mb = String.format(java.util.Locale.US, "%.1f", written.bytes / 1024.0 / 1024.0)
+                runOnUiThread { stats.text = "النسخة اتكتبت — $mb ميجا مشفّرة" }
             } catch (e: Throwable) {
                 runOnUiThread { stats.text = "التصدير فشل: ${e.javaClass.simpleName}: ${e.message}" }
             }
@@ -1104,17 +1106,22 @@ class MainActivity : Activity() {
                     return@Thread
                 }
                 // **قاعدة مرحلة**: الشاشة ما بتتجمّدش، والقديم ما بيتلمسش لحد ما الجديد يخلص.
-                val s = AndroidDb.importStaged(
-                    this,
-                    stream,
-                    onProgress = { pr ->
-                        val secs = (SystemClock.uptimeMillis() - importStart) / 1000
-                        runOnUiThread {
-                            stats.text = "بيستورد… فواتير ${pr.invoices} · بنود ${pr.items} · ${pr.table} · $secs ثانية"
-                        }
-                    },
-                    shouldCancel = { cancelFlag.get() },
-                )
+                // **والملف ممكن يكون مشفّر**: بيتفك الأول بكلمة السر المحفوظة (نفس مسار شاشة
+                // النسخة الاحتياطية). لو مشفّر ومفيش كلمة سر على الجهاز، الرسالة بتقول استرجعه
+                // من شاشة «نسخة احتياطية» اللي بتسأل عليها.
+                val s = BackupOpen.withPlainStream(this, stream) { plain ->
+                    AndroidDb.importStaged(
+                        this,
+                        plain.inputStream(),
+                        onProgress = { pr ->
+                            val secs = (SystemClock.uptimeMillis() - importStart) / 1000
+                            runOnUiThread {
+                                stats.text = "بيستورد… فواتير ${pr.invoices} · بنود ${pr.items} · ${pr.table} · $secs ثانية"
+                            }
+                        },
+                        shouldCancel = { cancelFlag.get() },
+                    )
+                }
                 try { stream.close() } catch (ignored: Throwable) {}
                 reopen()
                 runOnUiThread {

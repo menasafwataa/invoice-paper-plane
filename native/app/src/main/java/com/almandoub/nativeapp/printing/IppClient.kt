@@ -34,6 +34,16 @@ object IppClient {
      * بيبعت الـPDF للطابعة: IPP الأول، ولو فشل بيدوس على Raw 9100 (لو الطابعة بتقبل PDF).
      */
     fun send(host: String, port: Int, pdf: ByteArray, jobName: String): Sent {
+        // **IPPS الأول** (١ يناير ٢٠٢٧): نفس IPP بس فوق TLS على ٦٣١. لو الطابعة بتدعمه، الفاتورة
+        // بتروح مشفّرة ومحدش على الواي فاي بيقراها. طابعات كتير بشهادة موقّعة ذاتيًا بترفض،
+        // وساعتها بنكمّل على المسار العادي — والتحذير مكتوب في شاشة الطباعة.
+        val secureStatus = try {
+            printJobSecure(host, port, pdf, jobName)
+        } catch (e: Throwable) {
+            -1
+        }
+        if (secureStatus == 0) return Sent(true, "اتطبعت على الطابعة (متشفّرة)", "IPPS")
+
         val ipp = try {
             val status = printJob(host, port, pdf, jobName)
             if (status == 0) return Sent(true, "اتطبعت على الطابعة", "IPP")
@@ -142,6 +152,31 @@ object IppClient {
         attribute(out, TAG_URI, "printer-uri", printerUri)
         out.write(TAG_END_OF_ATTRIBUTES)
         return out.toByteArray()
+    }
+
+    /** IPP فوق TLS (IPPS). بيرمي استثناء لو الشهادة مش مقبولة — واللي بينادي بيكمّل عادي. */
+    fun printJobSecure(host: String, port: Int, pdf: ByteArray, jobName: String): Int {
+        val printerUri = "ipps://$host:$port/ipp/print"
+        val body = request(printerUri, jobName, pdf)
+        val connection = (URL("https://$host:$port/ipp/print").openConnection()
+            as javax.net.ssl.HttpsURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 3000
+            readTimeout = 15000
+            sslSocketFactory = javax.net.ssl.SSLContext.getDefault().socketFactory
+            setRequestProperty("Content-Type", "application/ipp")
+            setFixedLengthStreamingMode(body.size)
+        }
+        try {
+            connection.outputStream.use { it.write(body) }
+            val code = connection.responseCode
+            if (code !in 200..299) throw IOException("HTTP $code")
+            val response = connection.inputStream.use { it.readBytes() }
+            return statusCode(response)
+        } finally {
+            connection.disconnect()
+        }
     }
 
     /** كود الحالة في أول ٤ بايت من رد IPP (رقمين، كل واحد بايت). */

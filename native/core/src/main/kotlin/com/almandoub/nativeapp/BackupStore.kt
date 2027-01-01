@@ -787,8 +787,19 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                     sql.exec("DELETE FROM $t")
                 }
             }
+            // **سقف حجم بعد فك الضغط** (١ يناير ٢٠٢٧): ملف gzip صغير بيفك لجيجابايتات ويوقّف
+            // التليفون. العدّاد بيقطع القراءة برسالة بدل ما الرام تخلص.
             GZIPInputStream(input, 1 shl 16).use { gz ->
-                val j = JsonIn(InputStreamReader(gz, Charsets.UTF_8))
+                val j = JsonIn(
+                    InputStreamReader(
+                        com.almandoub.nativeapp.backup.LimitedInputStream(
+                            gz,
+                            com.almandoub.nativeapp.backup.BackupLimits.MAX_PLAIN_BYTES,
+                            "النسخة بعد فك الضغط",
+                        ),
+                        Charsets.UTF_8,
+                    ),
+                )
                 j.beginObject()
                 while (j.hasNext()) {
                     val name = j.nextName()

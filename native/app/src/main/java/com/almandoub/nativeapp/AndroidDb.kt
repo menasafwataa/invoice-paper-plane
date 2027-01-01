@@ -64,7 +64,7 @@ object AndroidDb {
     private var store: BackupStore? = null
 
     /** مقبض القاعدة الحالية — بنقفله قبل ما نبدّل ملف القاعدة. */
-    private var helper: SQLiteOpenHelper? = null
+    private var helper: java.io.Closeable? = null
 
     /**
      * **مسح مدمر بقرار المستخدم فقط**: قبل أي حذف بياخد نسخة احتياطية من ملف القاعدة
@@ -93,6 +93,9 @@ object AndroidDb {
                         if (side.exists()) side.copyTo(java.io.File(candidate.path + suffix), overwrite = false)
                     }
                     backup = candidate
+                    // **عدد النسخ محدود** (١ يناير ٢٠٢٧): كل مسح كان بيسيب نسخة كاملة جنب القاعدة
+                    // ومحدش بيمسحها. بنسيب أحدث ٢ ونمسح الأقدم.
+                    TempFiles.pruneDbBackups(app)
                 } catch (e: Throwable) {
                     try { candidate.delete() } catch (ignored: Throwable) {}
                     throw IllegalStateException("مش قادر آخد نسخة احتياطية قبل المسح: ${e.message}", e)
@@ -138,11 +141,12 @@ object AndroidDb {
         }
         drop(staging); drop(java.io.File(staging.path + "-wal")); drop(java.io.File(staging.path + "-shm"))
         live.parentFile?.mkdirs()
-        val sdb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(staging, null)
+        // **قاعدة المرحلة مشفّرة بنفس مفتاح الجهاز** (١ يناير ٢٠٢٧): دي قاعدة كاملة فيها كل
+        // البيانات المستوردة، وكانت بتتكتب SQLite عادي في الكاش.
+        val sdb = EncryptedDb.openOrCreate(app, staging)
         val tmp = java.io.File(app.cacheDir, "hafez-import.json.gz")
         try {
-            sdb.execSQL("PRAGMA synchronous=NORMAL")
-            val stagingStore = BackupStore(AndroidSql(sdb)) { staging.length() }
+            val stagingStore = BackupStore(SqlCipherSql(sdb)) { staging.length() }
             if (!stagingStore.schemaReady()) {
                 stagingStore.createSchema()
                 stagingStore.markSchemaReady()
@@ -152,7 +156,7 @@ object AndroidDb {
             // الشكل بتتمسح معاها. من غير الختم ده التطبيق بيفتح الملف ويفتكره قديم فيمسح
             // البيانات المستوردة كلها. (بق حقيقي: الاستيراد كان بيضيع أول ما البرنامج يتقفل.)
             stagingStore.markSchemaReady()
-            sdb.execSQL("PRAGMA user_version = " + DB_VERSION)
+            sdb.version = DB_VERSION
             sdb.close()
             drop(tmp)
             closeCurrent()
@@ -191,10 +195,10 @@ object AndroidDb {
         }
         drop(staging); drop(java.io.File(staging.path + "-wal")); drop(java.io.File(staging.path + "-shm"))
         live.parentFile?.mkdirs()
-        val sdb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(staging, null)
+        // **قاعدة المرحلة مشفّرة** — نفس مفتاح الجهاز.
+        val sdb = EncryptedDb.openOrCreate(app, staging)
         try {
-            sdb.execSQL("PRAGMA synchronous=NORMAL")
-            val stagingStore = BackupStore(AndroidSql(sdb)) { staging.length() }
+            val stagingStore = BackupStore(SqlCipherSql(sdb)) { staging.length() }
             if (!stagingStore.schemaReady()) {
                 stagingStore.createSchema()
                 stagingStore.markSchemaReady()
@@ -202,7 +206,7 @@ object AndroidDb {
             val stats = stagingStore.importInto(input, onProgress, shouldCancel)
             // نفس الختم — مسار الاستعادة الكاملة كمان.
             stagingStore.markSchemaReady()
-            sdb.execSQL("PRAGMA user_version = " + DB_VERSION)
+            sdb.version = DB_VERSION
             sdb.close()
             // **التبديل**: نقفل الحيّة، نزحزح القديمة، نحط المرحلة مكانها، نشيل القديمة.
             closeCurrent()
@@ -232,17 +236,18 @@ object AndroidDb {
         val file = context.applicationContext.getDatabasePath(NAME)
         if (!file.exists()) return true
         return try {
-            val db = android.database.sqlite.SQLiteDatabase.openDatabase(
-                file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
-            )
-            db.use {
-                val hasChunks = it.rawQuery(
+            // **الفتح بمفتاح الجهاز**: قاعدة مشفّرة، فـSQLite العادي بيرمي «file is not a database».
+            val db = EncryptedDb.openReadOnly(context, file)
+            try {
+                val hasChunks = db.rawQuery(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='chunks' LIMIT 1", null,
-                ).use { c -> c.moveToFirst() }
-                val hasRows = it.rawQuery(
+                ).let { c -> try { c.moveToFirst() } finally { c.close() } }
+                val hasRows = db.rawQuery(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='rows' LIMIT 1", null,
-                ).use { c -> c.moveToFirst() }
+                ).let { c -> try { c.moveToFirst() } finally { c.close() } }
                 hasChunks || !hasRows
+            } finally {
+                try { db.close() } catch (ignored: Throwable) {}
             }
         } catch (e: Throwable) {
             false
@@ -280,25 +285,15 @@ object AndroidDb {
             val app = context.applicationContext
             // **قاعدة تالفة ما تتمسحش**: المعالج الافتراضي في Android بيمسح ملف القاعدة.
             // المعالج ده بيقفل الملف بس، والخطأ بيطلع للمستخدم مع إعادة محاولة.
-            val keepOnCorruption = android.database.DatabaseErrorHandler { dbObj ->
-                try { dbObj.close() } catch (ignored: Throwable) {}
-            }
-            val helper = object : SQLiteOpenHelper(app, NAME, null, DB_VERSION, keepOnCorruption) {
-                override fun onCreate(db: SQLiteDatabase) {}
-
-                // **مفيش مسح هنا**: الترقية الحقيقية اللي بتحافظ على كل صف بتحصل في
-                // BackupStore.migrate() تحت. SQLiteOpenHelper بيحدّث user_version لوحده.
-                override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-                    // لا تمسح أي جدول. migrate() هي اللي بتكمّل الشكل الجديد.
-                }
-            }
-            this.helper = helper
-            val db = helper.writableDatabase
+            // **القاعدة مشفّرة** (١ يناير ٢٠٢٧): SQLCipher بمفتاح في Android Keystore. ولو فيه
+            // قاعدة قديمة غير مشفّرة، [EncryptedDb.open] بيعمل الترقية مرة واحدة (نسخ مشفّر،
+            // تحقق، وبعدها مسح الأصل).
             // **الفتح السريع** (٣٠ ديسمبر ٢٠٢٦): قبل كده كنا بنعمل ١٥ عملية كتابة (CREATE ...)
             // في كل فتحة، وده اللي خلّى فتح القاعدة ٥٦٠ مللي على تليفونه. دلوقتي بنبصّ على
             // `PRAGMA user_version` (قراءة واحدة) وبنعيد البناء بس لو الشكل اتغيّر.
-            db.execSQL("PRAGMA synchronous=NORMAL")
-            val s = BackupStore(AndroidSql(db)) {
+            val handle = EncryptedDb.open(app, NAME, DB_VERSION)
+            this.helper = handle
+            val s = BackupStore(handle.sql) {
                 app.getDatabasePath(NAME).length()
             }
             if (!s.schemaReady()) {

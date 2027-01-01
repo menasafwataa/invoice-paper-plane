@@ -96,6 +96,8 @@ object StoreInfo {
         val actor = roleOf(ctx)
         val pinSet = hasRolePin(ctx)
         val pinOk = pinSet && checkRolePin(ctx, pin)
+        // **قفل المحاولات**: بعد ٥ أرقام غلط، الرسالة بتقول استنى قد إيه بدل «الرقم غلط».
+        if (!pinOk) PinGuard.message(ctx)?.let { return it }
         val decision = RoleSwitch.change(actor, next, pinSet, pinOk)
         if (decision.denied) return decision.reason
         // الدور بيتكتب مشفّر. لو التشفير مش متاح على الجهاز، بنكتبه زي الأول (والبرنامج بيفضل شغال).
@@ -146,15 +148,21 @@ object StoreInfo {
             .putString("role_pin_salt", salt)
             .putString("role_pin_hash", RoleSwitch.hash(pin, salt))
             .apply()
+        PinGuard.reset(ctx)
         return null
     }
 
     fun checkRolePin(ctx: Context, pin: String): Boolean {
+        // **قفل تصاعدي بعد المحاولات الغلط** (١ يناير ٢٠٢٧): ٤ أرقام بتتجرب في ثواني، والعدّاد
+        // هو اللي بيمنع مندوب ماسك التليفون إنه يبقى «مالك» ويشوف الأرباح.
+        if (PinGuard.isLocked(ctx)) return false
         val p = prefs(ctx)
         val salt = p.getString("role_pin_salt", "") ?: ""
         val hash = p.getString("role_pin_hash", "") ?: ""
         if (salt.isBlank() || hash.isBlank()) return false
-        return RoleSwitch.matches(pin, salt, hash)
+        val ok = RoleSwitch.matches(pin, salt, hash)
+        PinGuard.noteAttempt(ctx, ok)
+        return ok
     }
 
     /** كود التفعيل المخزّن — من [LicenseStore] (مشفّر، ومهاجَر من الشكل القديم لو لزم). */

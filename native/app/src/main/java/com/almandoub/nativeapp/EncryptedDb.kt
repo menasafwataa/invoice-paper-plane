@@ -99,7 +99,7 @@ object EncryptedDb {
      * **فتح القاعدة (أو إنشاؤها) مشفّرة** — بيعمل ترقية تلقائية لقاعدة قديمة غير مشفّرة.
      * بيرجّع مقبض جاهز، أو بيرمي استثناء بالسبب (والملف القديم زي ما هو).
      */
-    fun open(context: Context, name: String, version: Int): Handle {
+    fun open(context: Context, name: String, version: Int): Handle = synchronized(OPEN_LOCK) {
         val app = context.applicationContext
         loadLibraries(app)
         val pass = passphrase(app)
@@ -114,8 +114,14 @@ object EncryptedDb {
         if (db.version < version) {
             try { db.version = version } catch (ignored: Throwable) {}
         }
-        return Handle(db, file)
+        Handle(db, file)
     }
+
+    /**
+     * **الترقية بتحصل مرة واحدة**: قفل واحد حوالين الفتح، عشان لو التطبيق فتح القاعدة من خيطين
+     * في نفس اللحظة (تحميل مسبق + شاشة) ما يحصلش نسختين مشفّرتين على نفس الملف.
+     */
+    private val OPEN_LOCK = Any()
 
     /** فتح قاعدة معيّنة للقراءة فقط (نفس مفتاح الجهاز) — للفحص بعد الاستعادة. */
     fun openReadOnly(context: Context, file: File): CipherDb {

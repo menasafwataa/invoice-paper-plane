@@ -149,6 +149,11 @@ class ExcelExportActivity : ChildActivity() {
             } catch (e: Throwable) {
                 false
             }
+            if (ok) {
+                // **ملف Excel ما يفضلش في الكاش** (١ يناير ٢٠٢٧): فيه أسماء العملاء وأرصدتهم.
+                try { file.delete() } catch (ignored: Throwable) {}
+                try { file.parentFile?.delete() } catch (ignored: Throwable) {}
+            }
             runOnUiThread {
                 Tokens.dialog(this)
                     .setMessage(if (ok) "الملف اتحفظ." else "مش قادر يحفظ الملف.")

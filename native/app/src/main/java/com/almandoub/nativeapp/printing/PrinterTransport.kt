@@ -67,8 +67,17 @@ class BluetoothTransport(private val context: Context, private val mac: String) 
         } catch (ignored: Throwable) {
         }
         val opened = try {
+            // **RFCOMM المؤمّن** (بيربط على مفتاح الاقتران) هو الأساس.
             device.createRfcommSocketToServiceRecord(SPP)
         } catch (e: IOException) {
+            // **fallback غير آمن لطابعة مقترنة بس** (١ يناير ٢٠٢٧): قبل كده كان بيرجع له لأي
+            // جهاز، فأي جهاز بلوتوث جنب المندوب يقدر يدّعي إنه الطابعة وياخد الفواتير.
+            if (device.bondState != android.bluetooth.BluetoothDevice.BOND_BONDED) {
+                throw PrinterException(
+                    "الطابعة مش مقترنة من بلوتوث الموبايل. اقترنها الأول من إعدادات البلوتوث وجرّب تاني.",
+                    e,
+                )
+            }
             device.createInsecureRfcommSocketToServiceRecord(SPP)
         }
         try {

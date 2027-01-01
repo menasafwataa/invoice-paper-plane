@@ -59,7 +59,10 @@ object PdfShare {
 
     private fun send(activity: Activity, file: File, title: String) {
         try {
-            val uri: Uri = FileProvider.getUriForFile(activity, activity.packageName + ".files", file)
+            // **المجلد الوحيد المتشارك** (١ يناير ٢٠٢٧): الملف بيتنقل لـ`cache/share/` الأول،
+            // فالـprovider مش بيدّي أي تطبيق أي ملف تاني في الكاش.
+            val shared = ShareCache.stage(activity, file)
+            val uri: Uri = FileProvider.getUriForFile(activity, activity.packageName + ".files", shared)
             val intent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/pdf"
                 putExtra(Intent.EXTRA_STREAM, uri)

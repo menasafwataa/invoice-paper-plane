@@ -308,8 +308,20 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         return Money.round2(raw)
     }
 
-    /** إجمالي كل المخازن — لازم يساوي إجمالي الأصناف بالحرف. */
-    fun companyTotal(): Double = Money.round2(companyQty())
+    /**
+     * **إجمالي الشركة = مجموع اللي معروض في كل مخزن** (قرار مينا، ١ يناير ٢٠٢٧).
+     *
+     * قبل كده كان `round2(companyQty())` — رقم مستقل، والمخازن كل واحد بيتقرّب لوحده، فممكن
+     * مجموع المخازن يختلف عن الإجمالي بقرش في صنف بكسر. دلوقتي الرقم مصدره واحد: المخازن نفسها،
+     * فالشاشة ما تقدرش تعرض مجموع مش مطابق.
+     */
+    fun companyTotal(): Double {
+        val list = warehouses()
+        if (list.isEmpty()) return 0.0
+        var sum = 0.0
+        for (w in list) sum += warehouseTotal(w.id)
+        return Money.round2(sum)
+    }
 
     /** رصيد صنف في كل المخازن — الشاشة بتعرضه تحت اسم الصنف. */
     fun stockByWarehouse(productId: String): Map<String, Double> {

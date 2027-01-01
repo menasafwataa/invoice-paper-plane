@@ -7,12 +7,14 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.almandoub.nativeapp.backup.BackupLimits
 import com.almandoub.nativeapp.backup.BackupManifest
 import com.almandoub.nativeapp.backup.BackupAppSettings
 import com.almandoub.nativeapp.backup.BackupNumbers
 import com.almandoub.nativeapp.backup.BackupReport
 import com.almandoub.nativeapp.backup.BackupRestore
 import com.almandoub.nativeapp.backup.BackupWriter
+import com.almandoub.nativeapp.backup.copyBounded
 import java.io.File
 
 /**
@@ -104,6 +106,11 @@ class BackupActivity : ChildActivity() {
     }
 
     private fun writeBackupTo(uri: android.net.Uri) {
+        // **كلمة السر الأول** (١ يناير ٢٠٢٧): النسخة بتتشفّر بيها، ومفيش نسخة بتطلع غير مشفّرة.
+        BackupPasswordPrompt.ensure(this) { writeBackupNow(uri) }
+    }
+
+    private fun writeBackupNow(uri: android.net.Uri) {
         status.text = "بيكتب النسخة…"
         Thread {
             val tmp = File(cacheDir, "almandoub-backup-out-${System.nanoTime()}.json.gz")
@@ -175,7 +182,8 @@ class BackupActivity : ChildActivity() {
             val src = File(cacheDir, "hafez-in-${System.nanoTime()}.db")
             try {
                 contentResolver.openInputStream(uri)?.use { input ->
-                    src.outputStream().use { input.copyTo(it, 1 shl 16) }
+                    // **سقف حجم**: الملف جاي من بره، ومن غير السقف ملف كبير بيملّي تخزين التطبيق.
+                    src.outputStream().use { out -> input.copyBounded(out, BackupLimits.MAX_FILE_BYTES, "الملف") }
                 } ?: throw IllegalStateException("مش قادر أقرا الملف")
 
                 val head = ByteArray(15)
@@ -209,10 +217,7 @@ class BackupActivity : ChildActivity() {
                     // **تحقق بعد الاستيراد**: لو مفيش فواتير خالص على الجهاز، الاستيراد ما جابش
                     // حاجة — بنرجّع النسخة اللي كانت قبل ما نلمسها.
                     if ((after?.totalRows ?: 0) <= 0L) {
-                        safety?.let { back ->
-                            AndroidDb.importStaged(this, back.inputStream())
-                            db = AndroidDb.get(this)
-                        }
+                        safety?.let { back -> db = BackupOpen.rollback(this, back) }
                         show("الاستيراد ما جابش بيانات — رجّعت اللي كان على الجهاز", lines)
                         return@Thread
                     }
@@ -223,8 +228,7 @@ class BackupActivity : ChildActivity() {
                 val back = safety
                 if (back != null) {
                     try {
-                        AndroidDb.importStaged(this, back.inputStream())
-                        db = AndroidDb.get(this)
+                        db = BackupOpen.rollback(this, back)
                     } catch (ignored: Throwable) {}
                 }
                 show(
@@ -233,6 +237,8 @@ class BackupActivity : ChildActivity() {
                 )
             } finally {
                 try { src.delete() } catch (ignored: Throwable) {}
+                // **نسخة الأمان ما تفضلش في الكاش** (١ يناير ٢٠٢٧): دي نسخة كاملة من كل البيانات.
+                try { safety?.delete() } catch (ignored: Throwable) {}
             }
         }
     }
@@ -246,13 +252,18 @@ class BackupActivity : ChildActivity() {
     }
 
     private fun restoreFrom(uri: android.net.Uri) {
+        // **كلمة السر الأول**: ملف النسخة مشفّر، ومفيش قراءة من غيره.
+        BackupPasswordPrompt.askExisting(this) { restoreNow(uri) }
+    }
+
+    private fun restoreNow(uri: android.net.Uri) {
         status.text = "بيقرا الملف…"
         Thread {
             val file = File(cacheDir, "almandoub-restore-in-${System.nanoTime()}.json.gz")
             var safety: File? = null
             try {
                 contentResolver.openInputStream(uri)?.use { input ->
-                    file.outputStream().use { input.copyTo(it, 1 shl 16) }
+                    file.outputStream().use { out -> input.copyBounded(out, BackupLimits.MAX_FILE_BYTES, "الملف") }
                 } ?: throw IllegalStateException("مش قادر أقرا الملف")
 
                 // ١) البوابة: الملف مقابل بيانه، ومقابل اللي على الجهاز. مفيش كتابة قبل كده.
@@ -277,13 +288,16 @@ class BackupActivity : ChildActivity() {
                 safety = restore.safetyCopy()
 
                 // ٣) الاستعادة على قاعدة مرحلة والتبديل مرة واحدة (مسار AndroidDb المُختبر).
-                val stats = AndroidDb.importStaged(
-                    this,
-                    file.inputStream(),
-                    onProgress = { p ->
-                        runOnUiThread { status.text = "بيسترجع… " + p.table + ": " + BackupReport.count(p.rows) }
-                    },
-                )
+                // **الملف مشفّر**: بنفكّه الأول (أو بنقراه زي ما هو لو نسخة قديمة غير مشفّرة).
+                val stats = BackupOpen.withPlain(file) { plain ->
+                    AndroidDb.importStaged(
+                        this,
+                        plain.inputStream(),
+                        onProgress = { p ->
+                            runOnUiThread { status.text = "بيسترجع… " + p.table + ": " + BackupReport.count(p.rows) }
+                        },
+                    )
+                }
                 db = AndroidDb.get(this)
 
                 // ٤) التحقق بعد الاستعادة: كل جدول وكل مجموع فلوس.
@@ -295,8 +309,7 @@ class BackupActivity : ChildActivity() {
                     } catch (settingsError: Throwable) {
                         val back = safety
                         if (back != null) {
-                            AndroidDb.importStaged(this, back.inputStream())
-                            db = AndroidDb.get(this)
+                            db = BackupOpen.rollback(this, back)
                         }
                         try { AppSettingsBackup.restore(this, appSettingsBefore) } catch (ignored: Throwable) {}
                         show(
@@ -316,8 +329,7 @@ class BackupActivity : ChildActivity() {
                     runOnUiThread { status.text = "الأرقام مش مطابقة — بيرجّع النسخة القديمة…" }
                     val back = safety
                     if (back != null) {
-                        AndroidDb.importStaged(this, back.inputStream())
-                        db = AndroidDb.get(this)
+                        db = BackupOpen.rollback(this, back)
                     }
                     try { AppSettingsBackup.restore(this, appSettingsBefore) } catch (ignored: Throwable) {}
                     show(
@@ -366,13 +378,14 @@ class BackupActivity : ChildActivity() {
     private fun <T> withReadOnlySql(block: (Sql?) -> T): T {
         val file = getDatabasePath("almandoub-native.db")
         if (!file.exists()) return block(null)
+        // **الفتح بمفتاح الجهاز**: القاعدة مشفّرة (SQLCipher)، وSQLite العادي مش بيفتحها.
         val raw = try {
-            SQLiteDatabase.openDatabase(file.path, null, SQLiteDatabase.OPEN_READONLY)
+            EncryptedDb.openReadOnly(this, file)
         } catch (e: Throwable) {
             return block(null)
         }
         return try {
-            block(AndroidSql(raw))
+            block(SqlCipherSql(raw))
         } finally {
             try { raw.close() } catch (ignored: Throwable) {}
         }

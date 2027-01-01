@@ -39,8 +39,20 @@ class AlmandoubApp : App() {
         try { BackupPasswordStore.ensureProvider(this) } catch (ignored: Throwable) {}
         TempFiles.sweepAsync(this)
 
+        // **تشفير القاعدة في الخلفية قبل ما أي شاشة تفتحها**: أول فتحة بعد التحديث بتعمل ترقية
+        // (نسخ مشفّر + تحقق + مسح الأصل) وبتاخد جزء من الثانية — لو حصلت على الخيط الرئيسي
+        // الشاشة بتجمّد. هنا بتحصل والشاشة الأولى لسه بتترسم.
         try {
-            Thread { EncryptedDb.loadLibraries(this) }.apply { name = "sqlcipher-load"; isDaemon = true }.start()
+            Thread {
+                try {
+                    EncryptedDb.loadLibraries(this)
+                    // نفس رقم الشكل اللي في AndroidDb (DB_VERSION) — القفل في EncryptedDb بيمنع
+                    // أي تعارض لو شاشة فتحت القاعدة في نفس اللحظة.
+                    EncryptedDb.open(this, "almandoub-native.db", 3).close()
+                } catch (ignored: Throwable) {
+                    // الفتح الفعلي هيقول الخطأ للمستخدم لو الترقية فشلت — القاعدة القديمة زي ما هي.
+                }
+            }.apply { name = "db-encrypt-warmup"; isDaemon = true }.start()
         } catch (ignored: Throwable) {}
     }
 }

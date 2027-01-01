@@ -32,6 +32,9 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
     fun inspect(file: File, device: BackupNumbers.Numbers? = null): Inspection {
         val read = try {
             BackupFile.read(file)
+        } catch (e: BackupFile.PasswordRequired) {
+            // **ملف مشفّر من غير كلمة سر** — مش ملف تالف. الشاشة هي اللي بتسأل الكلمة.
+            throw e
         } catch (e: Throwable) {
             // ملف ناقص (تحميل قطع، واتساب قصّ الملف، تخزين تلف) — بيتقال بالاسم، ومش بيتكتب حاجة.
             return Inspection(
