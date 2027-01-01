@@ -34,6 +34,16 @@ class MainActivity : Activity() {
     private lateinit var adapter: ArrayAdapter<String>
     private lateinit var empty: TextView
     private var tilesBox: LinearLayout? = null
+
+    private companion object {
+        /**
+         * **ارتفاع البلاطة** (dp) — ثابت لكل البلاطات على كل الشاشات.
+         *
+         * قبل كده كان `WRAP_CONTENT`: على تليفون مينا مجموع الهيدر والقايمة عدّى الشاشة،
+         * فآخر سطر اتقاس بالمساحة الفاضلة وطلع شريط رفيع من غير نص.
+         */
+        const val TILE_HEIGHT_DP = 96
+    }
     /** حاوية بانر الإعلان تحت الدوك — `null` على جهاز مدفوع أو لو الإعلانات مقفولة. */
     private var adSlot: LinearLayout? = null
 
@@ -183,7 +193,15 @@ class MainActivity : Activity() {
             }
             addView(chipsRow)
         }
-        root.addView(heroTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+        // **كل اللي فوق القايمة بقى «هيدر» جوه القايمة نفسها** (٢ يناير ٢٠٢٧): على تليفون مينا
+        // (٧٢٠×١٦٠٤) مجموع الهيدر + القايمة كان أكبر من الشاشة، فآخر سطر بلاطات كان بيتقاس
+        // بالمساحة الفاضلة (AT_MOST) ويرجع «pill» من غير نص. الهيدر بيسكرول مع القايمة،
+        // فمفيش سطر بيتضغط ومفيش بلاطة بتتقص.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+        }
+        header.addView(heroTile, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             setMargins(24, 8, 24, 12)
         })
 
@@ -196,7 +214,7 @@ class MainActivity : Activity() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(8), 0, dp(8), 4)
         }
-        root.addView(tilesBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        header.addView(tilesBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         search = Tokens.field(this).apply {
             hint = getString(R.string.search_hint)
@@ -204,7 +222,7 @@ class MainActivity : Activity() {
             setPadding(dp(14), dp(10), dp(14), dp(14))
             textSize = 14f
         }
-        root.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        header.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // **صف الفلتر**: الزرار بيقول الفلتر الشغّال، ودوسه بيفتح الاختيارات. الفلتر كله
         // بيتنفّذ في SQL على كل النتائج، مش على الصفحة اللي متحمّلة.
@@ -221,10 +239,10 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(6), dp(8), dp(2))
             addView(filterChip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
-        root.addView(filterRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        header.addView(filterRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         updateFilterLabel()
         // **عندي كود دخول** — للجهاز الجديد اللي داخل بكود من صاحب الحساب.
-        root.addView(Tokens.action(this, "عندي كود دخول").apply {
+        header.addView(Tokens.action(this, "عندي كود دخول").apply {
             setOnClickListener { startActivity(Intent(this@MainActivity, JoinActivity::class.java)) }
         })
 
@@ -241,10 +259,13 @@ class MainActivity : Activity() {
         list.layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f
         )
+        // **الهيدر بيسكرول مع القايمة**: مفيش سطر بيتضغط لما الشاشة تبقى قصيرة.
+        list.addHeaderView(header, null, false)
         root.addView(list)
         // **الزرار العايم ما يغطّيش سطر**: القايمة بتسيب تحتها مساحة الزرار (٥٨) + ١٦،
         // وإلا آخر فاتورة بتستخبى وراه.
-        list.setPadding(dp(8), 0, dp(8), dp(58 + 16))
+        // الدوك (٦٢dp) + الزرار العايم (٥٨dp) + هامش — الأرقام هنا لأن الدوك بيتبني تحت.
+        list.setPadding(dp(8), 0, dp(8), dp(62 + 58 + 24))
         list.clipToPadding = false
 
         // **سطر الفاتورة كارت من الثيم**: بلاطة ورقية بحافة وظل، الاسم والرقم يمين،
@@ -367,7 +388,9 @@ class MainActivity : Activity() {
         // محتوى الشاشة بياخد حشو تحت بمقاسهم عشان آخر سطر ما يتغطاش.
         val d = resources.displayMetrics.density
         val dockH = (62 * d).toInt()
-        root.setPadding(0, 0, 0, dockH + (16 * d).toInt())
+        // **مساحة تحت القايمة**: الدوك + الزرار العايم + هامش — مفيش بلاطة ولا سطر فاتورة
+        // بيتغطى بالزرار. الحشو على القايمة نفسها عشان يفضل جوه السكرول.
+        root.setPadding(0, 0, 0, 0)
 
         val frame = android.widget.FrameLayout(this)
         frame.addView(root, android.widget.FrameLayout.LayoutParams(
@@ -488,11 +511,12 @@ class MainActivity : Activity() {
         box.removeAllViews()
         val barViews = ArrayList<View>()
         if (StoreInfo.can(this, "backup")) {
+            // **التبويب من البلاطة**: الاستيراد بيفتح على تبويبه، والنسخة على تبويبها.
             barViews.add(actionTile("استورد نسخة", R.drawable.ic_import, Tokens.info, Tokens.skyDark) {
-                startActivity(Intent(this, BackupActivity::class.java))
+                startActivity(Intent(this, BackupActivity::class.java).putExtra("mode", "import"))
             })
             barViews.add(actionTile("نسخة احتياطية", R.drawable.ic_backup, Tokens.negative, Tokens.coralDark) {
-                startActivity(Intent(this, BackupActivity::class.java))
+                startActivity(Intent(this, BackupActivity::class.java).putExtra("mode", "export"))
             })
             // **استيراد إكسل**: عملاء وموردين أو أصناف — نفس بوابة النسخة الاحتياطية.
             barViews.add(actionTile("استيراد إكسل", R.drawable.ic_import, Tokens.info, Tokens.skyDark) {
@@ -501,6 +525,36 @@ class MainActivity : Activity() {
         }
         barViews.add(actionTile("فاتورة جديدة", R.drawable.ic_plus, Tokens.accent, Tokens.accentDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java))
+        })
+        // **أنواع الفواتير**: ٦ بلاطات ورا «فاتورة جديدة» — ٢١ بلاطة = ٧ صفوف كاملة × ٣.
+        barViews.add(actionTile("فاتورة شراء", R.drawable.ic_purchase, Tokens.purchase, Tokens.violetDark) {
+            startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "purchase"))
+        })
+        barViews.add(actionTile("فاتورة بيع", R.drawable.ic_sale, Tokens.docOrder, Tokens.docOrderDark) {
+            startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "cash_sale"))
+        })
+        // **بيع سريع**: نقدي + منتقي الصنف بيفتح لوحده — أسرع طريق لفاتورة.
+        barViews.add(actionTile("بيع سريع", R.drawable.ic_bolt, Tokens.warning, Tokens.mangoDark) {
+            startActivity(
+                Intent(this, NewInvoiceActivity::class.java)
+                    .putExtra("type", "cash_sale")
+                    .putExtra("quick", true),
+            )
+        })
+        // **عرض سعر**: مستند عرض سعر (`NewDocumentActivity`) — **مش فاتورة**، فمش بيمس مخزون
+        // ولا رصيد ولا أرباح. الحساب كله في مسار المستندات، مش مسار الفواتير.
+        barViews.add(actionTile("عرض سعر", R.drawable.ic_quote, Tokens.docQuote, Tokens.docQuoteDark) {
+            startActivity(Intent(this, NewDocumentActivity::class.java).putExtra("kind", DocKind.QUOTE.table))
+        })
+        // **مرتجع شراء**: نفس شاشة الفاتورة على نوع «مرتجع شراء» — بيرجّع للمورد ويخصم من المخزون
+        // بنفس منطق المستند الأصلي (مفيش حساب جديد هنا).
+        barViews.add(actionTile("مرتجع شراء", R.drawable.ic_return_in, Tokens.negative, Tokens.coralDark) {
+            startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "purchase_return"))
+        })
+        // **مرتجع بيع**: نفس شاشة الفاتورة على نوع «مرتجع بيع» — بيرجّع من العميل ويرجّع للمخزون
+        // بنفس منطق المستند الأصلي (نصيب الخصم والضريبة بيتحسب في المسار الموجود).
+        barViews.add(actionTile("مرتجع بيع", R.drawable.ic_return_out, Tokens.purchase, Tokens.violetDark) {
+            startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "sale_return"))
         })
         // **الآلة الحاسبة مكانها في شاشة الفاتورة جنب الملاحظة** (قرار مينا، ١ يناير ٢٠٢٧) —
         // البلاطة اتشالت من الرئيسية.
@@ -546,6 +600,43 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, ReportsActivity::class.java))
             })
         }
+        // **سجل النشاط**: كل حركة على القاعدة (إضافة/تعديل/حذف) بفلاتر النوع والفترة ومين عملها.
+        if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "settings")) {
+            barViews.add(actionTile("سجل النشاط", R.drawable.ic_activity, Tokens.navy1, Tokens.navy2) {
+                startActivity(Intent(this, ActivityLogActivity::class.java))
+            })
+        }
+        // **العملاء والموردين**: نفس شاشة الأطراف بنوعها.
+        if (StoreInfo.can(this, "customers")) {
+            barViews.add(actionTile("العملاء", R.drawable.ic_accounts, Tokens.purchase, Tokens.violetDark) {
+                startActivity(Intent(this, PartiesActivity::class.java).putExtra("kind", "customer"))
+            })
+            barViews.add(actionTile("الموردين", R.drawable.ic_supplier, Tokens.docOrder, Tokens.docOrderDark) {
+                startActivity(Intent(this, PartiesActivity::class.java).putExtra("kind", "supplier"))
+            })
+        }
+        // **الأصناف**: كتالوج (كود · اسم · وحدة · قسم) — مش المخزون.
+        barViews.add(actionTile("الأصناف", R.drawable.ic_inventory, Tokens.warning, Tokens.mangoDark) {
+            startActivity(Intent(this, ItemsCatalogActivity::class.java))
+        })
+        // **بحث الأصناف**: نفس الشاشة بالظبط، بس المؤشر جوه الخانة والكيبورد مفتوح.
+        barViews.add(actionTile("بحث الأصناف", R.drawable.ic_scan_camera, Tokens.info, Tokens.skyDark) {
+            startActivity(Intent(this, ItemsCatalogActivity::class.java).putExtra("search", true))
+        })
+        // **حركة الصنف**: نفس كارت الصنف، بس بيبدأ بمنتقي صنف.
+        barViews.add(actionTile("حركة الصنف", R.drawable.ic_activity, Tokens.purchase, Tokens.violetDark) {
+            startActivity(Intent(this, ItemActivity::class.java))
+        })
+        // **المصروفات**: شاشة المصروفات الموجودة.
+        barViews.add(actionTile("المصروفات", R.drawable.ic_expense, Tokens.negative, Tokens.coralDark) {
+            startActivity(Intent(this, ExpensesActivity::class.java))
+        })
+        // **زيارات اليوم**: نفس شاشة الزيارات بفلتر «النهاردة» (today=true).
+        if (StoreInfo.can(this, "visits")) {
+            barViews.add(actionTile("زيارات اليوم", R.drawable.ic_visits, Tokens.info, Tokens.skyDark) {
+                startActivity(Intent(this, VisitsActivity::class.java).putExtra("today", true))
+            })
+        }
         if (StoreInfo.can(this, "settings")) {
             barViews.add(actionTile("الإعدادات", R.drawable.ic_settings, Tokens.textSecondary, Tokens.textPrimary) {
                 startActivity(Intent(this, SettingsActivity::class.java))
@@ -558,7 +649,9 @@ class MainActivity : Activity() {
                 layoutDirection = View.LAYOUT_DIRECTION_RTL
             }
             for (j in i until minOf(i + 3, barViews.size)) {
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                // **ارتفاع ثابت لكل بلاطة**: كل البلاطات بنفس المقاس على أي شاشة، ومفيش
+                // سطر بيتقاس بالمساحة الفاضلة فيطلع «pill» من غير نص.
+                val lp = LinearLayout.LayoutParams(0, dp(TILE_HEIGHT_DP), 1f)
                 lp.setMargins(dp(4), dp(4), dp(4), dp(4))
                 row.addView(barViews[j], lp)
             }
@@ -1158,17 +1251,62 @@ class MainActivity : Activity() {
      * التطبيق، فشكلها واحد على كل جهاز، وبنفس مقاس ولون شيب باقي البلاطات (٣٠dp أبيض،
      * أيقونة ١٨dp بلون البلاطة).
      */
-    private fun actionTile(label: String, iconRes: Int, base: Int, dark: Int, onClick: () -> Unit): View {
+    /**
+     * **بلاطة الرئيسية** — بتاخد صورة اختيارية (`imageRes`).
+     *
+     * لما الصورة تيجي: بتملا البلاطة (`CENTER_CROP`) وفوقها طبقة تعتيم، والنص بيفضل أبيض عريض
+     * بظل + شريط خفيف تحته — لأن صور كتير فاتحة والنص الأبيض عليها بيختفي. ولما مفيش صورة،
+     * البلاطة زي ما هي بلونها وأيقونتها.
+     *
+     * **المقاس**: `TILE_HEIGHT_DP` — نفس ارتفاع كل البلاطات، والصورة بتتظبط عليه.
+     */
+    private fun actionTile(
+        label: String,
+        iconRes: Int,
+        base: Int,
+        dark: Int,
+        imageRes: Int? = null,
+        onClick: () -> Unit,
+    ): View {
+
         val d = resources.displayMetrics.density
-        val tile = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            background = Tokens.tile(this@MainActivity, base, dark)
-            setPadding(dp(6), dp(10), dp(6), dp(12))
+        val tile = android.widget.FrameLayout(this).apply {
             isClickable = true
             isFocusable = true
-            minimumHeight = (84 * d).toInt()
+            minimumHeight = dp(TILE_HEIGHT_DP)
+            background = Tokens.tile(this@MainActivity, base, dark)
             setOnClickListener { onClick() }
+            // **حواف مدوّرة للصورة كمان** — من غير القص الصورة بتطلع مربعة فوق بلاطة مدوّرة.
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, 14 * d)
+                }
+            }
+            clipToOutline = true
+        }
+        if (imageRes != null) {
+            tile.addView(
+                android.widget.ImageView(this).apply {
+                    setImageResource(imageRes)
+                    scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                    contentDescription = label
+                },
+                android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+            // **طبقة تعتيم**: النص أبيض — على صورة فاتحة بيختفي من غيرها.
+            tile.addView(
+                View(this).apply { setBackgroundColor(0x59000000) },
+                android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+                ),
+            )
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(6), dp(10), dp(6), dp(12))
         }
         val chip = LinearLayout(this).apply {
             gravity = Gravity.CENTER
@@ -1188,16 +1326,30 @@ class MainActivity : Activity() {
             },
             LinearLayout.LayoutParams(glyph, glyph),
         )
-        tile.addView(chip, LinearLayout.LayoutParams(side, side))
-        tile.addView(
+        content.addView(chip, LinearLayout.LayoutParams(side, side))
+        content.addView(
             TextView(this).apply {
                 text = label
                 textSize = 12f
                 gravity = Gravity.CENTER
                 setTextColor(Tokens.surface)
                 setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
-                setPadding(0, dp(6), 0, 0)
+                setPadding(dp(6), dp(6), dp(6), dp(2))
+                // **الظل والشريط**: بيخلّوا النص مقروء فوق أي صورة، وبيبانوا برضه على اللون المسطح.
+                setShadowLayer(4f, 0f, 1f, 0xCC000000.toInt())
+                if (imageRes != null) {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 8 * d
+                        setColor(0x66000000)
+                    }
+                }
             },
+        )
+        tile.addView(
+            content,
+            android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+            ),
         )
         return tile
     }

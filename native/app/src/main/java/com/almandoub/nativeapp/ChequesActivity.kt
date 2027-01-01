@@ -275,6 +275,12 @@ class ChequesActivity : ChildActivity() {
                     ids.add(c.id)
                     kinds.add("row")
                 }
+                // **حالة فاضية**: نص بدل قايمة بيضا ساكتة — نفس كلام باقي الشاشات.
+                if (rows.isEmpty() && offset == 0) {
+                    lines.add("مفيش بيانات في الفترة")
+                    ids.add("")
+                    kinds.add("head")
+                }
                 if (rows.size < pageSize) exhausted = true
                 adapter.notifyDataSetChanged()
                 loading = false
@@ -390,6 +396,9 @@ class ChequesActivity : ChildActivity() {
             items.add("اتحصّل — يتعمل سند قبض")
             actions.add {
                 val err = store.collect(id)
+                // **سطر السجل هنا مش مكتوب بالقصد** (قرار الوالد، ٢ يناير ٢٠٢٧): التحصيل بيكتب
+                // سند قبض، والمتجر بيسجّل «إنشاء · السند · رقم … · المبلغ» جوه `collect` نفسه.
+                // سطر تاني من الشاشة = حركتين في السجل لحركة واحدة.
                 if (err != null) toast(err) else { toast("اتحصل الشيك واتعمل سند قبض"); reset() }
             }
         }

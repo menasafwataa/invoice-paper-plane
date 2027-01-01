@@ -43,6 +43,9 @@ class PartiesActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **نوع الطرف من النداء**: بلاطة «العملاء» وبلاطة «الموردين» بيفتحوا نفس الشاشة
+        // على نوعها — شاشة واحدة ومنطق واحد، والفرق في الفلتر بس.
+        intent.getStringExtra("kind")?.let { k -> if (k == "customer" || k == "supplier") kind = k }
         try { buildUi() } catch (e: Throwable) {
             setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
         }

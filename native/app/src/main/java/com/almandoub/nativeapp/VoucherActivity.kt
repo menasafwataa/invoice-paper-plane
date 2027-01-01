@@ -397,6 +397,8 @@ class VoucherActivity : ChildActivity() {
             .setNegativeButton("رجوع", null)
             .setPositiveButton("احفظ") { _, _ ->
                 saving = true
+                // اسم الطرف بيتقرا هنا على خيط الواجهة، مش جوه الـThread.
+                val partyLabel = partyName.text.toString().trim()
                 val progress = android.app.ProgressDialog.show(this, "", "بيحفظ…", true, false)
                 Thread {
                     val error = try {
@@ -405,6 +407,25 @@ class VoucherActivity : ChildActivity() {
                         } else if (!db.updateVoucher(id, d)) {
                             // **مش بيسكت**: لو السند اتشال من شاشة تانية، الشاشة ما تقفلش كأنها حفظت.
                             throw IllegalStateException("السند مش موجود — يمكن اتشال من شاشة تانية.")
+                        }
+                        // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** — جوه `try` لوحده.
+                        // **التعديل بس**: `saveVoucher` في المتجر بيكتب سطر «إنشاء · السند» بنفسه،
+                        // فلو كتبناه هنا كمان السجل هيبقى فيه سطرين للحفظة الواحدة.
+                        if (id != null) {
+                            try {
+                                val num = db.sql
+                                    .query("SELECT COALESCE(number,'') FROM payments WHERE id = ? LIMIT 1", listOf(id))
+                                    .firstOrNull()?.get(0) as? String ?: ""
+                                val label = if (direction == "in") "سند قبض" else "سند صرف"
+                                ActivityLogWrite.record(
+                                    db,
+                                    id,
+                                    ActivityLogWrite.DOC_VOUCHER,
+                                    "تعديل",
+                                    label + (if (num.isBlank()) "" else " رقم " + num),
+                                    Tokens.money(d.amount) + (if (partyLabel.isBlank()) "" else " — " + partyLabel),
+                                )
+                            } catch (ignored: Throwable) {}
                         }
                         null
                     } catch (e: Throwable) {

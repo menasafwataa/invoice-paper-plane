@@ -39,6 +39,12 @@ class NewInvoiceActivity : ChildActivity() {
 
     /** **النسخ من فاتورة** — لازم يفضل متاح لـ`openDb` بعد ما الـcallback طلع بره `onCreate`. */
     private var copyFrom: String? = null
+    /**
+     * **بيع سريع**: بيتظبط مرة واحدة في `onCreate` من الـintent، وبيتقرا في `openDb` لما القاعدة
+     * تجهز. حقل مش متغير محلي — الكود اللي بيفتح القاعدة بقى دالة لوحدها (`openDb`)، فالمتغير
+     * المحلي في `onCreate` مش باين لها.
+     */
+    private var quickSale = false
 
     /** **شريط فشل فتح القاعدة** (٢ يناير ٢٠٢٧): مخفي لحد ما الفتح يفشل. */
     private var dbErrorBox: LinearLayout? = null
@@ -248,6 +254,15 @@ class NewInvoiceActivity : ChildActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         invoiceId = intent.getStringExtra("id")
+        // **نوع المستند من النداء** (٢ يناير ٢٠٢٧): بلاطة «فاتورة شراء» بتفتح الشاشة على النوع
+        // ده من الأول بدل ما المندوب يغيّره كل مرة. أي نوع مش معروف بيترجع للافتراضي.
+        if (invoiceId == null) {
+            intent.getStringExtra("type")?.let { t ->
+                if (t in setOf("cash_sale", "credit_sale", "purchase", "purchase_return", "sale_return")) type = t
+            }
+        }
+        // **بيع سريع**: نقدي + منتقي الصنف بيفتح لوحده بعد ما القاعدة تجهز — من غير دوسة زيادة.
+        quickSale = invoiceId == null && intent.getBooleanExtra("quick", false)
         // **نسخ فاتورة**: نفس البنود والطرف، بس مستند جديد — من غير رقم ولا إجمالي ولا تاريخ محفوظ.
         copyFrom = if (invoiceId == null) intent.getStringExtra("copy") else null
         // **الشاشة الأول، والقاعدة بعدين** (١ يناير ٢٠٢٧): قبل كده كان `AndroidDb.get` بيتنادى
@@ -287,6 +302,8 @@ class NewInvoiceActivity : ChildActivity() {
                     }
                     // **النسبة من إعداد الشركة** — مفيش ١٤ محفورة في الكود، والافتراضي صفر.
                     taxRate = db.taxRate()
+                    // **بيع سريع**: القاعدة جاهزة — نفتح منتقي الصنف على طول.
+                    if (quickSale) pickProduct()
                     invoiceId?.let { load(it) }
                     // **نسخ فاتورة**: بنحمّل البنود والطرف من المستند الأصلي، وبعدين بنمسح كل حاجة
                     // بتخليه «تعديل»: الرقم، الإجمالي المحفوظ، الضريبة المحفوظة، الأصل، والتاريخ.
@@ -2252,6 +2269,23 @@ class NewInvoiceActivity : ChildActivity() {
                                 throw IllegalStateException("المستند مش موجود — يمكن اتشال من شاشة تانية. مفيش حاجة اتحفظت.")
                             }
                         }
+                        // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** (قرار الوالد، ٢ يناير ٢٠٢٧):
+                        // جوه `try` لوحده — لو التسجيل فشل، الحفظ اللي نجح خلاص ما بيتلمسش.
+                        try {
+                            val savedId = id ?: newId
+                            val num = db.sql
+                                .query("SELECT COALESCE(number,'') FROM invoices WHERE id = ? LIMIT 1", listOf(savedId))
+                                .firstOrNull()?.get(0) as? String ?: ""
+                            val typeLabel = types.firstOrNull { it.first == type }?.second ?: type
+                            ActivityLogWrite.record(
+                                db,
+                                savedId,
+                                ActivityLogWrite.DOC_INVOICE,
+                                if (id == null) "إنشاء" else "تعديل",
+                                typeLabel + (if (num.isBlank()) "" else " رقم " + num),
+                                Paper.money(d.total) + (if (d.partyName.isBlank()) "" else " — " + d.partyName),
+                            )
+                        } catch (ignored: Throwable) {}
                         // **المسودة بتتمسح بعد الحفظ**: المستند بقى في القاعدة، مفيش شغل معلّق.
                         // **إعلان التخطي بعد نجاح الحفظ بس** (قرار مينا، ١ يناير ٢٠٢٧): الفشل
                         // بيروح للرسالة تحت من غير أي إعلان، ولو مفيش إعلان جاهز `afterSave`

@@ -83,10 +83,19 @@
             android:exported="false"
             android:label="آلة حاسبة" />
 
+        <!-- كتالوج الأصناف: شاشة واحدة بمدخلين (الأصناف · بحث الأصناف). -->
+        <activity
+            android:name=".ItemsCatalogActivity"
+            android:exported="false"
+            android:label="الأصناف" />
         <activity
             android:name=".DiagnosticsActivity"
             android:exported="false"
             android:label="التشخيص" />
+        <!-- **السجل العام** (#183): قراءة بس لـactivity_log، بفلاتر النوع والفترة ومين. -->
+        <activity
+            android:name=".ActivityLogActivity"
+            android:exported="false" />
 
         <activity
             android:name=".TeamActivity"

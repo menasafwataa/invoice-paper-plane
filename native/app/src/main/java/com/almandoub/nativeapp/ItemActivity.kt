@@ -1,6 +1,7 @@
 package com.almandoub.nativeapp
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
@@ -18,6 +19,13 @@ class ItemActivity : ChildActivity() {
         super.onCreate(savedInstanceState)
         val started = SystemClock.uptimeMillis()
         val id = intent.getStringExtra("id")
+        // **حركة الصنف من غير صنف محدد** (قرار الوالد ٢ يناير ٢٠٢٧): الشاشة بتفتح منتقي صنف
+        // الأول، وبعد الاختيار بتفتح نفسها بالصنف. **منطق الحركة نفسه ما اتلمسش** — نفس الشاشة
+        // ونفس القراءة، والفرق إنها بتبدأ بمُنتقي بدل ما تقول «الصنف مش موجود».
+        if (id == null) {
+            showPicker()
+            return
+        }
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -61,6 +69,97 @@ class ItemActivity : ChildActivity() {
         }.start()
     }
 
+
+    /** **منتقي الصنف** لشاشة «حركة الصنف»: بحث بالاسم/الكود/الباركود، والدوس بيفتح الحركة. */
+    private fun showPicker() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(16, 16, 16, 16)
+        }
+        root.addView(
+            TextView(this).apply {
+                text = "حركة الصنف — اختار الصنف"
+                textSize = 18f
+                setTextColor(Tokens.textPrimary)
+                setTypeface(Typeface.DEFAULT_BOLD)
+                setPadding(4, 0, 4, 8)
+            },
+        )
+        val rows = ArrayList<BackupStore.ItemRow>()
+        val list = android.widget.ListView(this).apply { divider = null; dividerHeight = 0 }
+        val adapter = object : android.widget.BaseAdapter() {
+            override fun getCount() = rows.size
+            override fun getItem(position: Int) = rows[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+                val row = rows[position]
+                return LinearLayout(this@ItemActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = Tokens.plate(this@ItemActivity, Tokens.surface, Tokens.border)
+                    setPadding(14, 10, 14, 10)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply { setMargins(8, 4, 8, 4) }
+                    addView(
+                        TextView(this@ItemActivity).apply {
+                            text = row.name
+                            textSize = 15f
+                            setTextColor(Tokens.textPrimary)
+                            setTypeface(Typeface.DEFAULT_BOLD)
+                        },
+                    )
+                    val sub = ArrayList<String>()
+                    row.code?.takeIf { it.isNotBlank() }?.let { sub.add("كود " + Tokens.ltr(it)) }
+                    row.unit?.takeIf { it.isNotBlank() }?.let { sub.add(it) }
+                    if (sub.isNotEmpty()) {
+                        addView(
+                            TextView(this@ItemActivity).apply {
+                                text = sub.joinToString(" · ")
+                                textSize = 12f
+                                setTextColor(Tokens.textSecondary)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+        list.adapter = adapter
+        lateinit var search: Tokens.SearchBox
+        search = Tokens.searchWithScan(this, "ابحث باسم الصنف أو الكود أو الباركود") {
+            scanBarcodeInto { code -> search.field.setText(code) }
+        }
+        root.addView(search.view, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        root.addView(list, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        list.setOnItemClickListener { _, _, position, _ ->
+            val picked = rows.getOrNull(position) ?: return@setOnItemClickListener
+            startActivity(Intent(this, ItemActivity::class.java).putExtra("id", picked.id))
+            finish()
+        }
+
+        fun load(q: String?) {
+            Thread {
+                val page = try {
+                    AndroidDb.get(this).itemsPage(0, PICKER_PAGE, q?.trim()?.ifBlank { null })
+                } catch (e: Throwable) {
+                    emptyList()
+                }
+                runOnUiThread {
+                    rows.clear(); rows.addAll(page); adapter.notifyDataSetChanged()
+                }
+            }.start()
+        }
+        search.field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) {}
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                load(s?.toString())
+            }
+        })
+        setContentView(root)
+        load(null)
+    }
 
     private fun fillItem(
         col: LinearLayout,
@@ -239,6 +338,9 @@ class ItemActivity : ChildActivity() {
     }
 
     companion object {
+
+        /** صفوف منتقي الصنف في «حركة الصنف» — البحث بيضيّق فمفيش داعي لتحميل الكل. */
+        private const val PICKER_PAGE = 60
 
         /**
          * **سطور الوحدات على الكارت**: كل مستوى ← «معامله بالسنة الأساسية · سعره».

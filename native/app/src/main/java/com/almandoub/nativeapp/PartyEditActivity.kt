@@ -210,18 +210,40 @@ class PartyEditActivity : ChildActivity() {
         val id = partyId
         Thread {
             val error = try {
-                if (id == null) db.saveParty(d, newId) else db.updateParty(id, d)
-                // **السجل بالفرق**: الرصيد الافتتاحي بيتغيّر من غير فاتورة ولا سند، فلازم يبان
-                // مين غيّره ومن كام لكام — `updateParty` نفسه ما بيسجّلش أي سطر.
-                val before = if (id == null) 0.0 else openingBefore
-                if (Math.abs(d.openingBalance - before) > 0.004) {
-                    PartyOpeningLog.record(
-                        db,
-                        id ?: newId,
-                        before = if (id == null) null else before,
-                        after = d.openingBalance,
-                        action = if (id == null) "إنشاء" else "تعديل",
-                    )
+                // نتيجة التعديل بتتحفظ: `updateParty` بترجّع false لو الطرف اتشال — والحفظ
+                // اللي ماحصلش مش بيتسجل في سجل النشاط.
+                val saved = if (id == null) {
+                    db.saveParty(d, newId)
+                    true
+                } else {
+                    db.updateParty(id, d)
+                }
+                // **كل سطور السجل بعد نجاح الحفظ بس** — من غير استثناء واحد (قرار الوالد،
+                // ٢ يناير ٢٠٢٧): سطر رصيد افتتاحي على تعديل فشل = بيان غلط في سجل حد.
+                if (saved) {
+                    // **السجل بالفرق**: الرصيد الافتتاحي بيتغيّر من غير فاتورة ولا سند، فلازم يبان
+                    // مين غيّره ومن كام لكام — `updateParty` نفسه ما بيسجّلش أي سطر.
+                    val before = if (id == null) 0.0 else openingBefore
+                    if (Math.abs(d.openingBalance - before) > 0.004) {
+                        PartyOpeningLog.record(
+                            db,
+                            id ?: newId,
+                            before = if (id == null) null else before,
+                            after = d.openingBalance,
+                            action = if (id == null) "إنشاء" else "تعديل",
+                        )
+                    }
+                    // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** — الإنشاء والتعديل.
+                    try {
+                        ActivityLogWrite.record(
+                            db,
+                            id ?: newId,
+                            ActivityLogWrite.DOC_PARTY,
+                            if (id == null) "إنشاء" else "تعديل",
+                            (if (d.kind == "supplier") "مورد · " else "عميل · ") + d.name,
+                            if (id == null) "" else "الرصيد الافتتاحي " + Tokens.money(d.openingBalance),
+                        )
+                    } catch (ignored: Throwable) {}
                 }
                 null
             } catch (e: Throwable) {

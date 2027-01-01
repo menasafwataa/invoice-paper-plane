@@ -43,6 +43,12 @@ class VisitsActivity : ChildActivity() {
         super.onCreate(savedInstanceState)
         // **بوابة الدور**: الشاشة دي للي معاه المفتاح بس.
         if (StoreInfo.blocked(this, "visits", "الزيارات")) return
+        // **«زيارات اليوم»**: نفس الشاشة بفلتر النهاردة — اليوم بتوقيت القاهرة، و«مسح الفلاتر» بيرجّعها لكل الزيارات.
+        if (intent?.getBooleanExtra("today", false) == true) {
+            val today = LocalDate.now(BackupStore.CAIRO).toString()
+            fromFilter = today
+            toFilter = today
+        }
         try {
             buildUi()
         } catch (e: Throwable) {
@@ -117,20 +123,20 @@ class VisitsActivity : ChildActivity() {
         filters.addView(Tokens.action(this, "لـ").apply {
             setOnClickListener { pickDate(toFilter) { toFilter = it; refresh() } }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
-        filters.addView(Tokens.action(this, "المندوب").apply {
-            setOnClickListener {
-                val members = AndroidDb.get(this@VisitsActivity).members()
-                if (members.isEmpty()) {
-                    toast("مفيش مناديب مسجلين")
-                    return@setOnClickListener
+        // **فلتر المندوب بيظهر بس لما يبقى فيه مناديب**: زرار بيدّي «مفيش مناديب مسجلين»
+        // زرار ميت — الشاشة بتشيله بدل ما تعرضه.
+        val knownMembers = try { AndroidDb.get(this).members() } catch (e: Throwable) { emptyList() }
+        if (knownMembers.isNotEmpty()) {
+            filters.addView(Tokens.action(this, "المندوب").apply {
+                setOnClickListener {
+                    Tokens.dialog(this@VisitsActivity).setTitle("المندوب")
+                        .setItems(knownMembers.map { it.name }.toTypedArray()) { _, which ->
+                            byFilter = knownMembers[which].name
+                            refresh()
+                        }.show()
                 }
-                Tokens.dialog(this@VisitsActivity).setTitle("المندوب")
-                    .setItems(members.map { it.name }.toTypedArray()) { _, which ->
-                        byFilter = members[which].name
-                        refresh()
-                    }.show()
-            }
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(4) })
+        }
         filters.addView(Tokens.action(this, "مسح").apply {
             setOnClickListener { customerFilter = null; fromFilter = null; toFilter = null; byFilter = null; refresh() }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
@@ -198,6 +204,15 @@ class VisitsActivity : ChildActivity() {
             listBox.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(5) })
         }
         shown += rows.size
+        // **حالة فاضية**: «مفيش بيانات في الفترة» بدل قايمة بيضا ساكتة.
+        if (rows.isEmpty() && shown == 0) {
+            listBox.addView(TextView(this).apply {
+                text = "مفيش بيانات في الفترة"
+                textSize = Tokens.body
+                setTextColor(Tokens.textSecondary)
+                setPadding(dp(6), dp(12), dp(6), dp(12))
+            })
+        }
         if (rows.size < pageSize) exhausted = true
         if (!exhausted) {
             listBox.addView(Tokens.action(this, "المزيد").apply {
