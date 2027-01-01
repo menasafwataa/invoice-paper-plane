@@ -89,6 +89,7 @@ object PrintService {
 
     private fun transportFor(context: Context, config: PrinterConfig): PrinterTransport = when (config.transport) {
         Transport.BLUETOOTH -> BluetoothTransport(context, config.address)
+        Transport.BLE -> BleTransport(context, config.address)
         Transport.NETWORK -> NetworkTransport(config.host, config.port)
         Transport.USB -> {
             val device = UsbPrinters.parse(config.address)

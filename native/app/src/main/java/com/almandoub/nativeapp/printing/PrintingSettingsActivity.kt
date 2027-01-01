@@ -11,9 +11,9 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -23,15 +23,25 @@ import com.almandoub.nativeapp.StoreInfo
 import com.almandoub.nativeapp.Tokens
 
 /**
- * **إعدادات الطباعة**: الطابعة والورق والنسخ واللوجو والاختبار — كل حاجة بدوسة، وكل اختيار
- * بيتحفظ على الجهاز في وقته (مفيش زرار حفظ، ومفيش نت).
+ * **إعدادات الطباعة**: الطابعة وبروفايلها والورق والنسخ واللوجو والاختبار — كل حاجة بدوسة، وكل
+ * اختيار بيتحفظ على الجهاز في وقته (مفيش زرار حفظ، ومفيش نت).
+ *
+ * من يناير ٢٠٢٧ بقى فيها:
+ * - **ابحث عن طابعة**: بلوتوث كلاسيكي + BLE + شبكة، بأسماء الطابعات ونوعها.
+ * - **بروفايل لكل طابعة**: اللغة · عرض الورق بالنقاط · الترميز · السرعة · الكثافة · قلب الصورة.
+ * - **تشخيص**: طباعة تجريبية فيها عربي وإنجليزي وأرقام ومربع، ومعاها اللي المندوب يعمله لو
+ *   الورقة طلعت فاضية أو مقلوبة.
  */
 class PrintingSettingsActivity : ChildActivity() {
 
     private val permissionRequest = 41
+    private val scanPermissionRequest = 43
     private val logoRequest = 42
     private var usbReceiver: BroadcastReceiver? = null
-    private var testProgress: TextView? = null
+    private var finder: PrinterFinder? = null
+    private val found = ArrayList<PrinterFinder.Found>()
+    private var searching = false
+    private var searchNote = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,6 +55,8 @@ class PrintingSettingsActivity : ChildActivity() {
     }
 
     override fun onDestroy() {
+        finder?.stop()
+        finder = null
         usbReceiver?.let {
             try {
                 unregisterReceiver(it)
@@ -56,16 +68,24 @@ class PrintingSettingsActivity : ChildActivity() {
     }
 
     private fun askBluetooth() {
-        if (Build.VERSION.SDK_INT >= 31 &&
-            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), permissionRequest)
+        if (Build.VERSION.SDK_INT >= 31) {
+            val needed = ArrayList<String>()
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_CONNECT)
+            }
+            if (checkSelfPermission(Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.BLUETOOTH_SCAN)
+            }
+            if (needed.isNotEmpty()) requestPermissions(needed.toTypedArray(), permissionRequest)
+        } else if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            // أندرويد القديم بيطلب الموقع عشان البحث عن أجهزة البلوتوث
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION), scanPermissionRequest)
         }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == permissionRequest) build()
+        if (requestCode == permissionRequest || requestCode == scanPermissionRequest) build()
     }
 
     private fun build() {
@@ -83,8 +103,7 @@ class PrintingSettingsActivity : ChildActivity() {
         )
 
         col.addView(printerCard(config))
-        col.addView(paperCard(config))
-        col.addView(shapeCard(config))
+        col.addView(profileCard(config))
         col.addView(testCard(config))
         setContentView(ScrollView(this).apply { addView(col) })
     }
@@ -107,6 +126,45 @@ class PrintingSettingsActivity : ChildActivity() {
                 setPadding(0, 2, 0, 8)
             }
         )
+        if (config.address.isNotBlank()) {
+            card.addView(
+                Tokens.captionView(
+                    this,
+                    config.language.label + " · " + config.dotsSafe + " نقطة · " + config.encoding.label,
+                )
+            )
+        }
+
+        // ---------------- البحث التلقائي
+        card.addView(Tokens.action(this, if (searching) "بيدور على طابعات…" else "ابحث عن طابعة", primary = true).apply {
+            isEnabled = !searching
+            setOnClickListener { startSearch() }
+        })
+        if (searchNote.isNotBlank()) {
+            card.addView(Tokens.captionView(this, searchNote))
+        }
+        if (found.isNotEmpty()) {
+            card.addView(Tokens.labelView(this, "الطابعات اللي لقاها").apply { setPadding(0, 8, 0, 0) })
+            for (f in found) {
+                val selected = config.address.equals(f.address, ignoreCase = true) && config.transport == f.transport
+                card.addView(
+                    Tokens.action(
+                        this,
+                        (if (selected) "✓ " else "") + f.name + " · " + f.typeLabel + " · " + Tokens.ltr(f.address),
+                        primary = selected,
+                    ).apply { setOnClickListener { pick(f) } }
+                )
+            }
+        }
+        card.addView(
+            Tokens.captionView(
+                this,
+                "البحث بيدور على بلوتوث عادي وBLE وعلى الشبكة المحلية في نفس الوقت — من غير إنترنت.",
+            )
+        )
+
+        // ---------------- النوع اليدوي
+        card.addView(Tokens.labelView(this, "أو اختار النوع بنفسك").apply { setPadding(0, 10, 0, 0) })
         for (t in Transport.values()) {
             val selected = config.transport == t
             card.addView(
@@ -121,10 +179,86 @@ class PrintingSettingsActivity : ChildActivity() {
         }
         when (config.transport) {
             Transport.BLUETOOTH -> bluetoothBlock(card, config)
+            Transport.BLE -> bleBlock(card, config)
             Transport.NETWORK -> networkBlock(card, config)
             Transport.USB -> usbBlock(card, config)
         }
+
+        // ---------------- الطابعات المحفوظة
+        val saved = PrinterStore.profiles(this).filter { it.key != config.key }
+        if (saved.isNotEmpty()) {
+            card.addView(Tokens.labelView(this, "طابعاتك المحفوظة").apply { setPadding(0, 10, 0, 0) })
+            for (p in saved) {
+                card.addView(
+                    Tokens.action(this, p.name.ifBlank { p.address } + " · " + p.language.label + " · " + p.dotsSafe + " نقطة").apply {
+                        setOnClickListener {
+                            PrinterStore.save(this@PrintingSettingsActivity, p)
+                            build()
+                        }
+                    }
+                )
+            }
+        }
         return card
+    }
+
+    private fun startSearch() {
+        val finder = PrinterFinder(this)
+        this.finder?.stop()
+        this.finder = finder
+        found.clear()
+        searching = true
+        searchNote = "بيدور… (بلوتوث · BLE · شبكة)"
+        build()
+        val permission = finder.missingPermission()
+        if (permission != null) {
+            searching = false
+            searchNote = permission
+            build()
+            askBluetooth()
+            return
+        }
+        finder.start(
+            onFound = { f ->
+                runOnUiThread {
+                    found.add(f)
+                    searchNote = "لقى " + found.size + " طابعة…"
+                    build()
+                }
+            },
+            onDone = { count ->
+                runOnUiThread {
+                    searching = false
+                    searchNote = when {
+                        count > 0 -> "لقى $count طابعة — دوس على اللي عندك."
+                        else -> "مفيش طابعة ظهرت. اتأكد إنها شغالة وجنبك، أو اكتب عنوانها تحت."
+                    }
+                    build()
+                }
+            },
+        )
+    }
+
+    private fun pick(f: PrinterFinder.Found) {
+        val config = PrinterStore.config(this)
+        val width = when (f.dots) {
+            384 -> PaperWidth.MM58
+            512 -> PaperWidth.MM76
+            576 -> PaperWidth.MM80
+            else -> config.width
+        }
+        val custom = if (f.dots == 384 || f.dots == 512 || f.dots == 576) 0 else f.dots
+        val profile = config.copy(
+            transport = f.transport,
+            address = f.address,
+            name = f.name,
+            language = f.language,
+            width = width,
+            dots = custom,
+        )
+        PrinterStore.save(this, profile)
+        Toast.makeText(this, "الطابعة اتظبطت: " + f.name, Toast.LENGTH_SHORT).show()
+        build()
     }
 
     private fun bluetoothBlock(card: LinearLayout, config: PrinterConfig) {
@@ -167,7 +301,9 @@ class PrintingSettingsActivity : ChildActivity() {
             card.addView(
                 Tokens.action(this, (if (selected) "✓ " else "") + name + " · " + Tokens.ltr(mac), primary = selected).apply {
                     setOnClickListener {
-                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(address = mac, name = name) }
+                        PrinterStore.update(this@PrintingSettingsActivity) {
+                            it.copy(address = mac, name = name, language = PrinterGuess.kindOf(name).language)
+                        }
                         Toast.makeText(this@PrintingSettingsActivity, "الطابعة اتظبطت: $name", Toast.LENGTH_SHORT).show()
                         build()
                     }
@@ -178,6 +314,29 @@ class PrintingSettingsActivity : ChildActivity() {
             setOnClickListener { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) }
         })
         card.addView(Tokens.captionView(this, "الاقتران بيحصل من بلوتوث الموبايل مرة واحدة، وبعدها بتختارها هنا."))
+    }
+
+    private fun bleBlock(card: LinearLayout, config: PrinterConfig) {
+        card.addView(Tokens.labelView(this, "عنوان طابعة BLE"))
+        card.addView(
+            Tokens.captionView(
+                this,
+                "طابعات BLE مش بتظهر في الأجهزة المقترنة. دوس «ابحث عن طابعة» فوق، أو اكتب عنوانها هنا.",
+            )
+        )
+        val field = Tokens.field(this, "AA:BB:CC:DD:EE:FF").apply {
+            setText(config.address)
+            textSize = 15f
+        }
+        card.addView(field)
+        card.addView(Tokens.action(this, "احفظ العنوان").apply {
+            setOnClickListener {
+                val value = field.text.toString().trim().uppercase()
+                PrinterStore.update(this@PrintingSettingsActivity) { it.copy(address = value, name = "طابعة BLE") }
+                Toast.makeText(this@PrintingSettingsActivity, "اتحفظ", Toast.LENGTH_SHORT).show()
+                build()
+            }
+        })
     }
 
     private fun networkBlock(card: LinearLayout, config: PrinterConfig) {
@@ -233,29 +392,125 @@ class PrintingSettingsActivity : ChildActivity() {
         UsbPrinters.request(this, device, receiver)
     }
 
-    // ---------------------------------------------------------------- الورق والشكل
+    // ---------------------------------------------------------------- البروفايل
 
-    private fun paperCard(config: PrinterConfig): LinearLayout {
+    private fun profileCard(config: PrinterConfig): LinearLayout {
         val card = Tokens.card(this)
-        card.addView(Tokens.labelView(this, "عرض الورق"))
-        for (w in PaperWidth.values()) {
-            val selected = config.width == w
+        card.addView(Tokens.labelView(this, "بروفايل الطابعة"))
+        card.addView(
+            Tokens.captionView(
+                this,
+                "الإعدادات دي بتتحفظ لكل طابعة لوحدها — لو عندك أكتر من طابعة، كل واحدة بلغتها وورقها.",
+            )
+        )
+
+        // اللغة
+        card.addView(Tokens.labelView(this, "لغة الطابعة").apply { setPadding(0, 8, 0, 0) })
+        for (language in PrinterLanguage.values()) {
+            val selected = config.language == language
             card.addView(
-                Tokens.action(this, (if (selected) "✓ " else "") + w.label + " — " + w.cols + " حرف", primary = selected).apply {
+                Tokens.action(this, (if (selected) "✓ " else "") + language.label, primary = selected).apply {
                     setOnClickListener {
-                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(width = w) }
+                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(language = language) }
                         build()
                     }
                 }
             )
         }
-        card.addView(Tokens.captionView(this, "٨٠ مم = ٥٧٦ نقطة (XP-P323B) · ٥٨ مم = ٣٨٤ نقطة."))
-        return card
-    }
+        card.addView(Tokens.captionView(this, config.language.note))
 
-    private fun shapeCard(config: PrinterConfig): LinearLayout {
-        val card = Tokens.card(this)
-        card.addView(Tokens.labelView(this, "عدد النسخ"))
+        // عرض الورق
+        card.addView(Tokens.labelView(this, "عرض الورق").apply { setPadding(0, 10, 0, 0) })
+        for (w in PaperWidth.values()) {
+            val selected = config.width == w && config.dots == 0
+            card.addView(
+                Tokens.action(
+                    this,
+                    (if (selected) "✓ " else "") + w.label + " — " + w.dots + " نقطة · " + w.cols + " حرف",
+                    primary = selected,
+                ).apply {
+                    setOnClickListener {
+                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(width = w, dots = 0) }
+                        build()
+                    }
+                }
+            )
+        }
+        card.addView(Tokens.captionView(this, "٥٨ مم = ٣٨٤ · ٧٦ مم = ٥١٢ · ٨٠ مم = ٥٧٦ نقطة (XP-P323B)."))
+
+        val dotsField = Tokens.field(this, "عرض مخصص بالنقاط — مثال: 696", InputType.TYPE_CLASS_NUMBER).apply {
+            setText(if (config.dots > 0) config.dots.toString() else "")
+            textSize = 15f
+        }
+        card.addView(dotsField)
+        card.addView(Tokens.action(this, "احفظ العرض المخصص").apply {
+            setOnClickListener {
+                val value = dotsField.text.toString().trim().toIntOrNull() ?: 0
+                PrinterStore.update(this@PrintingSettingsActivity) {
+                    it.copy(dots = if (value in 32..1024) value else 0)
+                }
+                Toast.makeText(this@PrintingSettingsActivity, "اتحفظ: " + PrinterStore.config(this@PrintingSettingsActivity).dotsSafe + " نقطة", Toast.LENGTH_SHORT).show()
+                build()
+            }
+        })
+        card.addView(Tokens.captionView(this, "الحالي: " + config.dotsSafe + " نقطة."))
+
+        // الترميز
+        card.addView(Tokens.labelView(this, "ترميز النص").apply { setPadding(0, 10, 0, 0) })
+        for (encoding in TextEncoding.values()) {
+            val selected = config.encoding == encoding
+            card.addView(
+                Tokens.action(this, (if (selected) "✓ " else "") + encoding.label, primary = selected).apply {
+                    setOnClickListener {
+                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(encoding = encoding) }
+                        build()
+                    }
+                }
+            )
+        }
+
+        // السرعة والكثافة
+        card.addView(Tokens.labelView(this, "السرعة").apply { setPadding(0, 10, 0, 0) })
+        for (speed in PrintSpeed.values()) {
+            val selected = config.speed == speed
+            card.addView(
+                Tokens.action(this, (if (selected) "✓ " else "") + speed.label, primary = selected).apply {
+                    setOnClickListener {
+                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(speed = speed) }
+                        build()
+                    }
+                }
+            )
+        }
+        card.addView(Tokens.labelView(this, "الكثافة").apply { setPadding(0, 10, 0, 0) })
+        for (density in PrintDensity.values()) {
+            val selected = config.density == density
+            card.addView(
+                Tokens.action(this, (if (selected) "✓ " else "") + density.label, primary = selected).apply {
+                    setOnClickListener {
+                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(density = density) }
+                        build()
+                    }
+                }
+            )
+        }
+
+        card.addView(
+            Tokens.action(
+                this,
+                if (config.upsideDown) "✓ اقلب الصورة ١٨٠°" else "اقلب الصورة ١٨٠°",
+                primary = config.upsideDown,
+            ).apply {
+                setOnClickListener {
+                    PrinterStore.update(this@PrintingSettingsActivity) { it.copy(upsideDown = !it.upsideDown) }
+                    build()
+                }
+            }
+        )
+        card.addView(Tokens.captionView(this, "لو الطابعة بتطلع الورقة مقلوبة، شغّل ده — مش بيأثر على أي حاجة تانية."))
+
+        // النسخ واللوجو والعربي
+        card.addView(Tokens.labelView(this, "عدد النسخ").apply { setPadding(0, 10, 0, 0) })
         val copies = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (n in 1..3) {
             copies.addView(
@@ -324,29 +579,40 @@ class PrintingSettingsActivity : ChildActivity() {
             card.addView(
                 Tokens.captionView(
                     this,
-                    "صفحة الحروف (CP864) فيها الحروف منفصلة وناقصة أ · إ · ئ — لو الورقة بتطلع مقطّعة اختار «صورة».",
+                    "صفحة الحروف فيها الحروف منفصلة وناقصة أ · إ · ئ — لو الورقة بتطلع مقطّعة اختار «صورة».",
                 )
             )
         }
         return card
     }
 
+    // ---------------------------------------------------------------- التشخيص
+
     private fun testCard(config: PrinterConfig): LinearLayout {
         val card = Tokens.card(this)
-        card.addView(Tokens.labelView(this, "اختبار"))
+        card.addView(Tokens.labelView(this, "اختبار وتشخيص"))
         val progress = TextView(this).apply {
             textSize = 13f
             setTextColor(Tokens.textSecondary)
             setPadding(0, 4, 0, 4)
         }
-        testProgress = progress
         card.addView(Tokens.action(this, "طباعة تجريبية", primary = true).apply {
             setOnClickListener { testPrint(progress) }
         })
         card.addView(progress)
         card.addView(
-            Tokens.captionView(this, "لو مفيش طابعة متظبطة، اختارها الأول من فوق — الاختبار بيطبع نفس الورقة بالظبط.")
+            Tokens.captionView(
+                this,
+                "الورقة فيها: عربي · إنجليزي · أرقام · مربع. المربع بيوريك العرض والاتجاه في نظرة.",
+            )
         )
+        card.addView(Tokens.labelView(this, "لو حاجة طلعت غلط").apply { setPadding(0, 8, 0, 0) })
+        card.addView(Tokens.captionView(this, "· الورقة فاضية؟ جرّب «أغمق»، وبعدين غيّر لغة الطابعة (ESC/POS ← Star ← ZPL/CPCL/براذر)."))
+        card.addView(Tokens.captionView(this, "· الكلام مقلوب أو المربع فوق؟ شغّل «اقلب الصورة ١٨٠°»."))
+        card.addView(Tokens.captionView(this, "· المربع مقطوع من الجناب؟ غيّر عرض الورق أو اكتب العرض بالنقاط."))
+        card.addView(Tokens.captionView(this, "· حروف عربية مقطّعة؟ خلي «شكل العربي» = صورة."))
+        card.addView(Tokens.captionView(this, "· طلعت رموز غريبة بدل الكلام؟ اللغة أو الترميز مش بتاع الطابعة."))
+        card.addView(Tokens.captionView(this, "اللغة الحالية: " + config.language.label + " · " + config.dotsSafe + " نقطة."))
         return card
     }
 

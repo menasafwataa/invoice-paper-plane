@@ -34,6 +34,14 @@ class RasterImage(val width: Int, val height: Int, val bits: ByteArray) {
         return RasterImage(width, rows, out)
     }
 
+    /**
+     * **نفس الصورة مقلوبة ١٨٠°** — للطابعات اللي بتطبع الورقة مقلوبة (بيبان في «طباعة تجريبية»:
+     * المربع بيطلع فوق والمكتوب تحته، أو الكلام مقلوب). القلب بيحصل هنا في الـcore عشان الاختبارات
+     * تتأكد منه من غير تليفون، ومش بيلمس أي حاجة في الرسم نفسه.
+     */
+    fun rotated180(): RasterImage =
+        fromPixels(width, height) { x, y -> isBlack(width - 1 - x, height - 1 - y) }
+
     companion object {
         /** من دالة بتقول هل النقطة دي سودا — بتستخدمها الاختبارات والرسم على التليفون. */
         fun fromPixels(width: Int, height: Int, black: (x: Int, y: Int) -> Boolean): RasterImage {

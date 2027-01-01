@@ -51,6 +51,14 @@ data class ReceiptDoc(val blocks: List<Block>) {
         /** مكان اللوجو — الصورة نفسها بتيجي من الشاشة (ملف اللوجو المحفوظ على التليفون). */
         data class Logo(val heightDots: Int = 0) : Block()
 
+        /**
+         * **مربع تشخيص**: إطار بعرض الورقة وارتفاع [heightDots].
+         *
+         * بيستخدم في «طباعة تجريبية» بس: لو المربع طلع مقطوع يبقى عرض الورق غلط، ولو طلع مقلوب
+         * يبقى محتاج «اقلب الصورة» في البروفايل.
+         */
+        data class Frame(val heightDots: Int = 120) : Block()
+
         object Cut : Block()
     }
 }

@@ -119,14 +119,22 @@ object Receipts {
         return ReceiptDoc(blocks)
     }
 
-    /** **طباعة تجريبية**: عربي وأرقام وخمسة سطور — تعرف منها إن الطابعة بتطلع الورقة صح. */
+    /**
+     * **طباعة تجريبية (تشخيص)**: عربي وإنجليزي وأرقام ومربع — تعرف منها إن الطابعة بتطلع الورقة صح.
+     *
+     * المربع هو مقياس العرض والاتجاه: لو طلع مقطوع يبقى عرض الورق غلط، ولو طلع مقلوب يبقى محتاج
+     * «اقلب الصورة ١٨٠°» في بروفايل الطابعة.
+     */
     fun test(storeName: String, storePhone: String = "", logo: Boolean = true): ReceiptDoc {
         val blocks = header(storeName.ifBlank { "اختبار الطباعة" }, storePhone, logo)
         blocks.add(ReceiptDoc.Block.Meta("طباعة تجريبية"))
         blocks.add(ReceiptDoc.Block.Rule())
         blocks.add(ReceiptDoc.Block.Line("العربية: فاتورة تجريبية — الحساب السابق والمدفوع والباقي"))
+        blocks.add(ReceiptDoc.Block.Line("English: Total 1,250.00 — printer test"))
         blocks.add(ReceiptDoc.Block.Line("أرقام: ١٢٣٤٥٦٧٨٩٠ · 1234567890"))
         blocks.add(ReceiptDoc.Block.Line("رموز: % / \\ ( ) [ ] - _ : ."))
+        blocks.add(ReceiptDoc.Block.Rule())
+        blocks.add(ReceiptDoc.Block.Frame())
         blocks.add(ReceiptDoc.Block.Rule())
         blocks.add(ReceiptDoc.Block.Kv("الحساب السابق", "1,000.00"))
         blocks.add(ReceiptDoc.Block.Kv("اجمالي الفاتورة", "250.00"))
@@ -134,7 +142,8 @@ object Receipts {
         blocks.add(ReceiptDoc.Block.Kv("المدفوع", "250.00"))
         blocks.add(ReceiptDoc.Block.Kv("الحساب الحالي", "1,000.00"))
         blocks.add(ReceiptDoc.Block.Rule())
-        blocks.add(ReceiptDoc.Block.Meta("لو السطور فوق مقطوعة أو ناقصة حروف، اختار «صورة» في إعدادات الطباعة"))
+        blocks.add(ReceiptDoc.Block.Meta("لو الورقة فاضية: جرّب «أغمق» أو غيّر لغة الطابعة من البروفايل"))
+        blocks.add(ReceiptDoc.Block.Meta("لو المربع مقلوب: فعّل «اقلب الصورة ١٨٠°»"))
         blocks.add(ReceiptDoc.Block.Space(3))
         blocks.add(ReceiptDoc.Block.Cut)
         return ReceiptDoc(blocks)

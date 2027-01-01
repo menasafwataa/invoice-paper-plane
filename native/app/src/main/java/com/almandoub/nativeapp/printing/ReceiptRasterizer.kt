@@ -26,13 +26,13 @@ class ReceiptRasterizer(
     /** أقصى ارتفاع صفحة واحدة بالـdots — كشف حساب طويل بيتقسم صفحات. */
     private val maxPageRows = 3000
 
-    override fun render(doc: ReceiptDoc, width: PaperWidth): List<RasterImage> {
-        val style = Style(context, width)
+    override fun render(doc: ReceiptDoc, dots: Int): List<RasterImage> {
+        val style = Style(context, dots)
         val pages = ArrayList<List<ReceiptDoc.Block>>()
         var current = ArrayList<ReceiptDoc.Block>()
         var used = 0
         for (block in doc.blocks) {
-            val h = heightOf(block, style, width.dots)
+            val h = heightOf(block, style, dots)
             if (h > 0 && used + h > maxPageRows && current.isNotEmpty()) {
                 pages.add(current)
                 current = ArrayList()
@@ -42,11 +42,11 @@ class ReceiptRasterizer(
             used += h
         }
         if (current.isNotEmpty()) pages.add(current)
-        return pages.map { drawPage(it, style, width) }
+        return pages.map { drawPage(it, style, dots) }
     }
 
-    private fun drawPage(blocks: List<ReceiptDoc.Block>, style: Style, width: PaperWidth): RasterImage {
-        val w = width.dots
+    private fun drawPage(blocks: List<ReceiptDoc.Block>, style: Style, dots: Int): RasterImage {
+        val w = dots
         val heights = blocks.map { heightOf(it, style, w) }
         val total = heights.sum().coerceAtLeast(1)
         val bitmap = Bitmap.createBitmap(w, total, Bitmap.Config.ARGB_8888)
@@ -83,6 +83,7 @@ class ReceiptRasterizer(
             is ReceiptDoc.Block.Movement ->
                 style.lineHeight(style.body) + style.lineHeight(style.small) + gap / 2
             is ReceiptDoc.Block.Rule -> gap + 2 + gap / 2
+            is ReceiptDoc.Block.Frame -> block.heightDots.coerceIn(20, 600) + gap
             is ReceiptDoc.Block.Space -> (block.lines.coerceAtLeast(0) * style.lineHeight(style.body))
             is ReceiptDoc.Block.Cut -> 0
         }
@@ -139,9 +140,17 @@ class ReceiptRasterizer(
                     x += dash + if (block.dashed) style.space else 0f
                 }
             }
+            is ReceiptDoc.Block.Frame -> drawFrame(canvas, block.heightDots.coerceIn(20, 600), w, y, style)
             is ReceiptDoc.Block.Space -> Unit
             is ReceiptDoc.Block.Cut -> Unit
         }
+    }
+
+    /** مربع التشخيص: إطار بعرض الورقة — بيبان منه لو العرض مقطوع أو الورقة مقلوبة. */
+    private fun drawFrame(canvas: Canvas, height: Int, w: Int, y: Int, style: Style) {
+        val top = y.toFloat() + 1f
+        val bottom = (y + height).toFloat() - 1f
+        canvas.drawRect(1f, top, w.toFloat() - 1f, bottom, style.rule)
     }
 
     private fun drawLayout(canvas: Canvas, layout: StaticLayout, y: Int) {
@@ -199,8 +208,8 @@ class ReceiptRasterizer(
         }
     }
 
-    private class Style(context: Context, width: PaperWidth) {
-        val narrow = width == PaperWidth.MM58
+    private class Style(context: Context, dots: Int) {
+        val narrow = dots <= 384
         val body = paint(context, 400, if (narrow) 18f else 22f)
         val bold = paint(context, 800, if (narrow) 18f else 22f)
         val title = paint(context, 900, if (narrow) 24f else 30f)

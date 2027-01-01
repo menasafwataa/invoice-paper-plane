@@ -6,12 +6,19 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
-    <!-- الطباعة: بلوتوث كلاسيكي (SPP) أو شبكة (IP:9100) أو USB. -->
+    <!-- الطباعة: بلوتوث كلاسيكي (SPP) أو BLE أو شبكة (IP:9100) أو USB. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- البحث عن طابعات BLE: البلوتوث الجديد محتاج SCAN، وما بنستخدمهوش في تحديد الموقع. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <!-- أندرويد ١١ وتحت بيطلب الموقع عشان البحث عن أجهزة البلوتوث. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <application
         android:icon="@mipmap/ic_launcher"

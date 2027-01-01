@@ -13,12 +13,12 @@ import org.junit.Test
 class PrintPayloadTest {
 
     private class FakeRasterizer : Rasterizer {
-        var lastWidth: PaperWidth? = null
+        var lastDots: Int? = null
         var calls = 0
-        override fun render(doc: ReceiptDoc, width: PaperWidth): List<RasterImage> {
-            lastWidth = width
+        override fun render(doc: ReceiptDoc, dots: Int): List<RasterImage> {
+            lastDots = dots
             calls++
-            return listOf(RasterImage.fromPixels(width.dots, 4) { x, y -> y == 0 && x % 2 == 0 })
+            return listOf(RasterImage.fromPixels(dots, 4) { x, y -> y == 0 && x % 2 == 0 })
         }
     }
 
@@ -43,7 +43,7 @@ class PrintPayloadTest {
         val r = FakeRasterizer()
         val job = PrintPayload.build(arabicDoc(), PrinterConfig(), r)
         assertEquals(PrintPayload.Mode.RASTER, job.mode)
-        assertEquals(PaperWidth.MM80, r.lastWidth)
+        assertEquals(576, r.lastDots)
         assertEquals(1, r.calls)
         // init + شرايح + تغذية + قص
         assertEquals(0x1B, job.chunks.first()[0].toInt() and 0xFF)
@@ -57,7 +57,7 @@ class PrintPayloadTest {
     fun width_58mm_reaches_the_rasterizer() {
         val r = FakeRasterizer()
         PrintPayload.build(arabicDoc(), PrinterConfig(width = PaperWidth.MM58), r)
-        assertEquals(PaperWidth.MM58, r.lastWidth)
+        assertEquals(384, r.lastDots)
     }
 
     @Test

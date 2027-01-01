@@ -38,6 +38,24 @@ object EscPos {
     fun codePage(page: Int): ByteArray = byteArrayOf(0x1B, 0x74, (page and 0xFF).toByte())
 
     /**
+     * `ESC 7 n1 n2 n3` — إعداد التسخين: n1 أقصى عدد نقط بتولّع مع بعض (وحدة ٨ نقط)، n2 وقت
+     * التسخين (وحدة ١٠ ميكروثانية)، n3 الفاصل بينهم. الطابعات اللي مش بتدعمه بتتجاهله.
+     */
+    fun heating(maxDots: Int, heatTime: Int, interval: Int): ByteArray = byteArrayOf(
+        0x1B, 0x37,
+        maxDots.coerceIn(0, 255).toByte(),
+        heatTime.coerceIn(0, 255).toByte(),
+        interval.coerceIn(0, 255).toByte(),
+    )
+
+    /** أمر التسخين حسب كثافة البروفايل؛ «كثافة الطابعة» = مفيش أمر. */
+    fun heatingFor(density: PrintDensity): ByteArray? = when (density) {
+        PrintDensity.DEFAULT -> null
+        PrintDensity.LIGHT -> heating(7, 50, 4)
+        PrintDensity.DARK -> heating(7, 120, 0)
+    }
+
+    /**
      * `GS v 0 m xL xH yL yH` + بيانات الصورة — الصورة بتتبعت شرايح، كل شريحة أمرها الكامل.
      *
      * xL/xH = عدد بايتات السطر، yL/yH = عدد السطور في الشريحة.
