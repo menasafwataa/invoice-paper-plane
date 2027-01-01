@@ -39,7 +39,7 @@ class BarcodeMigrationTest {
         val db = SQLiteDatabase.openOrCreateDatabase(file, null)
         try {
             val s = BackupStore(AndroidSql(db))
-            s.dropAll()
+            // الملفات اتمسحت فوق، فالقاعدة فاضية — `createSchema` بتبني الشكل الحالي.
             s.createSchema()
             // **شكل ١٤ بالحرف**: نفس الجدول من غير `barcode`.
             db.execSQL("DROP TABLE products")

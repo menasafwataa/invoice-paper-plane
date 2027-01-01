@@ -365,7 +365,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             )"""
         )
         // المسح بالباركود بيقرا صنف واحد من بين كل الأصناف — الفهرس ده اللي بيخليها لحظة.
-        sql.exec("CREATE INDEX IF NOT EXISTS i_prod_barcode ON products(barcode)")
+        // **فهرس الباركود** بيتعمل في `ensureAdditions` بعد ما العمود يتضاف — مش هنا،
+        // لأن `createSchema` بتتنادى على قاعدة قديمة ممكن مايكونش فيها العمود لسه.
         sql.exec(
             """CREATE TABLE IF NOT EXISTS stock_movements (
                 id TEXT PRIMARY KEY, product_id TEXT, warehouse_id TEXT, qty REAL,
