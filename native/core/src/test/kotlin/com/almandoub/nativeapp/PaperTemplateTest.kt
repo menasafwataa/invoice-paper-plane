@@ -28,9 +28,10 @@ class PaperTemplateTest {
     fun defaultsMatchTodaysPaper() {
         val t = PaperTemplate.DEFAULT
         assertEquals(PaperTemplate.DEFAULT_ORDER, t.order)
-        // الافتراضي بيعرض السطور اللي ورق المستخدم فيها النهاردة بس
+        // الافتراضي بيعرض السطور اللي ورق المستخدم فيها النهاردة بس — وإجمالي الكمية تحت
+        // رقم المستند على طول (قرار مينا ٢٥ ديسمبر)، مش بعد البنود.
         assertEquals(
-            listOf("store", "contact", "doc", "party", "date", "items", "qty_total", "balance"),
+            listOf("store", "contact", "doc", "qty_total", "party", "date", "items", "balance"),
             t.sections(),
         )
         assertEquals(false, t.shows(PaperTemplate.LOGO))
@@ -43,6 +44,20 @@ class PaperTemplateTest {
         assertEquals(13.0, t.bodyPx(PaperKind.A4), 0.001)
         assertEquals(11.0, t.bodyPx(PaperKind.THERMAL), 0.001)
         assertEquals(12.0, t.bodyPx(PaperKind.STATEMENT), 0.001)
+    }
+
+    /**
+     * **الترتيب القديم المحفوظ على الأجهزة بيترقّى**: اللي ما رتّبش سطوره بنفسه (الترتيب المحفوظ
+     * = الافتراضي القديم بالحرف) بياخد الترتيب الجديد، واللي رتّب بنفسه ما بيتلمسش.
+     */
+    @Test
+    fun theOldDefaultOrderOnADeviceIsUpgradedButACustomOrderIsKept() {
+        val legacy = "1|" + PaperTemplate.LEGACY_ORDER.joinToString(",") + "||medium|right"
+        assertEquals(PaperTemplate.DEFAULT_ORDER, PaperTemplate.decode(legacy).order)
+
+        val custom = PaperTemplate.DEFAULT_ORDER.filter { it != PaperTemplate.DATE } + PaperTemplate.DATE
+        val saved = "1|" + custom.joinToString(",") + "||medium|right"
+        assertEquals(custom, PaperTemplate.decode(saved).order)
     }
 
     /** إخفاء سطور الرصيد بيشيل الخمسة سطور من الورقة والحراري والمشاركة — من نفس القالب. */

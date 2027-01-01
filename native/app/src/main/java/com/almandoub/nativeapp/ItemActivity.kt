@@ -37,6 +37,13 @@ class ItemActivity : ChildActivity() {
                 err = e.message
                 null
             }
+            // **مستويات الوحدة** بتتقري في الخلفية مع الصنف: مصدر واحد لسلسلة المعاملات
+            // (كرتونة ← شدة ← باكت ← حبة)، فالكارت ما بيحسبهاش لوحده.
+            val levels = try {
+                detail?.let { AndroidDb.get(this).units(it.id) } ?: emptyList()
+            } catch (e: Throwable) {
+                emptyList()
+            }
             runOnUiThread {
                 if (detail == null) {
                     col.addView(line(if (err != null) "مش قادر يقرا الصنف: $err" else "الصنف مش موجود"))
@@ -49,17 +56,31 @@ class ItemActivity : ChildActivity() {
                 } catch (e: Throwable) {
                     0
                 }
-                fillItem(col, detail, fewer)
+                fillItem(col, detail, fewer, levels)
             }
         }.start()
     }
 
 
-    private fun fillItem(col: LinearLayout, detail: BackupStore.ItemDetail, fewerLinesPurchases: Int) {
+    private fun fillItem(
+        col: LinearLayout,
+        detail: BackupStore.ItemDetail,
+        fewerLinesPurchases: Int,
+        levels: List<BackupStore.ProductUnit> = emptyList(),
+    ) {
         col.addView(title(detail.name))
         if (!detail.code.isNullOrBlank()) col.addView(line("الكود: " + Tokens.ltr(detail.code!!)))
         if (!detail.altCode.isNullOrBlank()) col.addView(line("الرقم البديل: " + Tokens.ltr(detail.altCode!!)))
-        if (!detail.unit.isNullOrBlank()) col.addView(line("الوحدة: ${detail.unit}"))
+        // **الوحدات**: كل مستوى باسمه ومعامله وسعره — الأساسية والفرعية (كرتونة · شدة · باكت · حبة).
+        // كان السطر بيقول اسم الوحدة الأساسية بس، فالمعاملات وأسعار الوحدات الكبيرة ما كانوش على
+        // الكارت خالص (قرار مينا ٧ ديسمبر: الوحدة الأساسية + الفرعية، والقطع في الكرتونة تختلف
+        // من صنف لصنف).
+        if (levels.size > 1) {
+            col.addView(title("الوحدات"))
+            for (u in unitLines(levels)) col.addView(row(u.first, u.second))
+        } else if (!detail.unit.isNullOrBlank()) {
+            col.addView(line("الوحدة: ${detail.unit}"))
+        }
         if (!detail.barcode.isNullOrBlank()) col.addView(line("الباركود: ${Tokens.ltr(detail.barcode!!)}"))
         col.addView(Tokens.action(this, "").apply {
             text = "تعديل الصنف"
@@ -213,6 +234,30 @@ class ItemActivity : ChildActivity() {
 
     private fun showPriceQuery(productId: String, productName: String) {
         PriceQuery.show(this, AndroidDb.get(this), productId, productName)
+    }
+
+    companion object {
+
+        /**
+         * **سطور الوحدات على الكارت**: كل مستوى ← «معامله بالسنة الأساسية · سعره».
+         *
+         * السعر المنشور على المستوى بيغلب؛ ولو مفيش، بيتحسب من سعر الوحدة الصغرى × المعامل
+         * (نفس قاعدة `lineStartPrice`) وبيبان إنه محسوب، عشان ما يبقاش رقم مخترع.
+         */
+        fun unitLines(levels: List<BackupStore.ProductUnit>): List<Pair<String, String>> {
+            val base = levels.firstOrNull() ?: return emptyList()
+            val out = ArrayList<Pair<String, String>>(levels.size)
+            for (u in levels) {
+                val scale = if (u.level == 1) "الوحدة الأساسية" else "= " + Paper.qtyText(u.factor) + " " + base.name
+                val price = when {
+                    u.price > 0 -> Paper.money(u.price)
+                    u.level == 1 -> "مفيش سعر مسجّل"
+                    else -> Paper.money(Money.round2(base.price * u.factor)) + " (من سعر " + base.name + ")"
+                }
+                out.add(u.name to scale + " · السعر " + price)
+            }
+            return out
+        }
     }
 
 }

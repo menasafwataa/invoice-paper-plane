@@ -2,6 +2,7 @@ package com.almandoub.nativeapp.printing
 
 import com.almandoub.nativeapp.BackupStore
 import com.almandoub.nativeapp.Paper
+import com.almandoub.nativeapp.Reports
 import com.almandoub.nativeapp.dateText
 
 /**
@@ -29,6 +30,9 @@ object Receipts {
         val blocks = header(storeName, storePhone, logo)
         val number = if (d.number.isBlank()) "بدون رقم · " + d.id.take(8) else d.number
         blocks.add(ReceiptDoc.Block.Meta("فاتورة $number — " + Paper.typeLabel(d.type)))
+        // **إجمالي الكمية تحت رقم الفاتورة على طول** (قرار مينا ٢٥ ديسمبر) — مش بعد جدول البنود.
+        val tq = Paper.totalQty(d)
+        if (tq > 0) blocks.add(ReceiptDoc.Block.Line("إجمالي الكمية: " + Paper.qtyText(tq)))
         blocks.add(ReceiptDoc.Block.Meta(d.partyName + " · " + dateText(d.createdAt)))
         blocks.add(ReceiptDoc.Block.Rule())
         for (l in d.lines) {
@@ -40,11 +44,6 @@ object Receipts {
                     total = Paper.money(l.total),
                 )
             )
-        }
-        val tq = Paper.totalQty(d)
-        if (tq > 0) {
-            blocks.add(ReceiptDoc.Block.Rule())
-            blocks.add(ReceiptDoc.Block.Line("إجمالي الكمية: " + Paper.qtyText(tq)))
         }
         blocks.add(ReceiptDoc.Block.Rule())
         for (line in Paper.accountLines(d)) {
@@ -117,7 +116,52 @@ object Receipts {
             )
         }
         blocks.add(ReceiptDoc.Block.Rule())
+        // **سطور الفترة**: نفس سطور كشف A4 **بنفس الكلمات بالحرف** — مستند واحد لازم يتقرا
+        // بنفس الصياغة على أي ورق. كان الكشف الحراري بيطبع الافتتاحي والحركات والرصيد الحالي بس،
+        // فالورقة كانت بأرقام أقل من A4. الضريبة بتظهر بس لما يكون فيه ضريبة (زي A4 بالحرف).
+        if (st.taxTotal != 0.0) blocks.add(ReceiptDoc.Block.Kv("ضريبة القيمة المضافة", Paper.money(st.taxTotal)))
+        blocks.add(ReceiptDoc.Block.Kv("إجمالي مدين (الفترة)", Paper.money(st.debit)))
+        blocks.add(ReceiptDoc.Block.Kv("إجمالي دائن (الفترة)", Paper.money(st.credit)))
+        blocks.add(ReceiptDoc.Block.Kv("الصافي (الفترة)", Paper.money(st.net)))
         blocks.add(ReceiptDoc.Block.Kv("الرصيد الحالي", Paper.money(st.closing), bold = true))
+        blocks.add(ReceiptDoc.Block.Space(3))
+        blocks.add(ReceiptDoc.Block.Cut)
+        return ReceiptDoc(blocks)
+    }
+
+    /**
+     * **تقرير على الإيصال الحراري ٨٠ مم** — نفس اللي `Reports.html` بيرسمه: العنوان والمحل
+     * والفترة وتاريخ الطباعة والملخص، وبعدين كل جدول بعنوانه وصفوفه وملاحظته.
+     *
+     * الأرقام والسطور جاية من `Reports.Sheet` نفسه، فالشاشة والورق A4 والحراري مستحيل يختلفوا.
+     */
+    fun report(
+        sheet: Reports.Sheet,
+        storeName: String,
+        storePhone: String = "",
+        logo: Boolean = true,
+    ): ReceiptDoc {
+        val blocks = header(storeName, storePhone, logo)
+        blocks.add(ReceiptDoc.Block.Meta(sheet.title))
+        blocks.add(ReceiptDoc.Block.Meta(sheet.period))
+        blocks.add(ReceiptDoc.Block.Meta("تاريخ الطباعة: " + sheet.printedAt))
+        if (sheet.summary.isNotEmpty()) {
+            blocks.add(ReceiptDoc.Block.Rule())
+            for (l in sheet.summary) blocks.add(ReceiptDoc.Block.Kv(l.label, l.value, bold = l.strong))
+        }
+        for (b in sheet.blocks) {
+            if (b.rows.isEmpty()) continue
+            blocks.add(ReceiptDoc.Block.Rule())
+            blocks.add(ReceiptDoc.Block.Line(b.title, bold = true))
+            if (b.headers.isNotEmpty()) blocks.add(ReceiptDoc.Block.Meta(b.headers.joinToString(" · ")))
+            for (r in b.rows) blocks.add(ReceiptDoc.Block.Line(r.joinToString(" · ")))
+            val note = b.note
+            if (!note.isNullOrBlank()) blocks.add(ReceiptDoc.Block.Meta(note))
+        }
+        if (sheet.note.isNotBlank()) {
+            blocks.add(ReceiptDoc.Block.Rule())
+            blocks.add(ReceiptDoc.Block.Meta(sheet.note))
+        }
         blocks.add(ReceiptDoc.Block.Space(3))
         blocks.add(ReceiptDoc.Block.Cut)
         return ReceiptDoc(blocks)

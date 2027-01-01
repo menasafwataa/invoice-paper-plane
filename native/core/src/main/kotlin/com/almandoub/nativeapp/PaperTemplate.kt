@@ -91,7 +91,22 @@ data class PaperTemplate(
 
         val SECTION_KEYS: List<String> = listOf(LOGO, STORE, CONTACT, DOC, PARTY, DATE, ITEMS, QTY, BALANCE, NOTES, SIGNATURE, QR)
 
-        val DEFAULT_ORDER: List<String> = SECTION_KEYS
+        /**
+         * **الترتيب الافتراضي**: إجمالي الكمية تحت رقم المستند على طول — مش بعد جدول البنود.
+         *
+         * ده قرار مينا (٢٥ ديسمبر ٢٠٢٦): «كل فاتورة تطلع رقمها وتحته إجمالي الكمية». الترتيب
+         * القديم كان بيحط السطر بعد البنود، فالسطر كان بيبعد عن الرقم اللي بيفسّره.
+         */
+        val DEFAULT_ORDER: List<String> =
+            listOf(LOGO, STORE, CONTACT, DOC, QTY, PARTY, DATE, ITEMS, BALANCE, NOTES, SIGNATURE, QR)
+
+        /**
+         * **الترتيب اللي كان محفوظ على الأجهزة قبل التغيير** (إجمالي الكمية بعد البنود).
+         *
+         * اللي عنده الترتيب ده بالحرف ما اختارش حاجة بنفسه — يعني لسه على الافتراضي — فبيترقّى
+         * للترتيب الجديد. اللي رتّب سطوره بنفسه ترتيبه بيفضل زي ما هو.
+         */
+        val LEGACY_ORDER: List<String> = SECTION_KEYS
 
         /**
          * المقفول افتراضيًا: اللوجو والتوقيع والملاحظات والـQR — مفيش حاجة منهم على ورقة
@@ -126,6 +141,11 @@ data class PaperTemplate(
             if (parts.size < 5) return DEFAULT
             val order = ArrayList<String>()
             for (k in parts[1].split(",")) if (k in SECTION_KEYS && !order.contains(k)) order.add(k)
+            // **ترقية الافتراضي القديم**: ترتيب مالوش لازمة يتثبّت على الجهاز يمنع الإصلاح للأبد.
+            if (order == LEGACY_ORDER) {
+                order.clear()
+                order.addAll(DEFAULT_ORDER)
+            }
             for (k in DEFAULT_ORDER) if (!order.contains(k)) order.add(k)
             val hidden = HashSet<String>()
             for (k in parts[2].split(",")) if (k.isNotBlank() && (k in SECTION_KEYS || k == ITEM_CODE)) hidden.add(k)

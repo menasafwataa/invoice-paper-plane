@@ -471,29 +471,45 @@ class PrintingSettingsActivity : ChildActivity() {
             )
         }
 
-        // السرعة والكثافة
-        card.addView(Tokens.labelView(this, "السرعة").apply { setPadding(0, 10, 0, 0) })
-        for (speed in PrintSpeed.values()) {
-            val selected = config.speed == speed
-            card.addView(
-                Tokens.action(this, (if (selected) "✓ " else "") + speed.label, primary = selected).apply {
-                    setOnClickListener {
-                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(speed = speed) }
-                        build()
+        // **السرعة والكثافة**: بيتعرضوا بس للغات اللي فيها الأمر فعلًا. مفتاح بيتحفظ في البروفايل
+        // وما بيوصلش للطابعة أسوأ من مفيش مفتاح — المندوب بيفتكر إنه غيّر حاجة والورق زي ما هو.
+        val speedOn = PrintPayload.honoursSpeed(config.language)
+        val densityOn = PrintPayload.honoursDensity(config.language)
+        if (speedOn) {
+            card.addView(Tokens.labelView(this, "السرعة").apply { setPadding(0, 10, 0, 0) })
+            for (speed in PrintSpeed.values()) {
+                val selected = config.speed == speed
+                card.addView(
+                    Tokens.action(this, (if (selected) "✓ " else "") + speed.label, primary = selected).apply {
+                        setOnClickListener {
+                            PrinterStore.update(this@PrintingSettingsActivity) { it.copy(speed = speed) }
+                            build()
+                        }
                     }
-                }
-            )
+                )
+            }
         }
-        card.addView(Tokens.labelView(this, "الكثافة").apply { setPadding(0, 10, 0, 0) })
-        for (density in PrintDensity.values()) {
-            val selected = config.density == density
-            card.addView(
-                Tokens.action(this, (if (selected) "✓ " else "") + density.label, primary = selected).apply {
-                    setOnClickListener {
-                        PrinterStore.update(this@PrintingSettingsActivity) { it.copy(density = density) }
-                        build()
+        if (densityOn) {
+            card.addView(Tokens.labelView(this, "الكثافة").apply { setPadding(0, 10, 0, 0) })
+            for (density in PrintDensity.values()) {
+                val selected = config.density == density
+                card.addView(
+                    Tokens.action(this, (if (selected) "✓ " else "") + density.label, primary = selected).apply {
+                        setOnClickListener {
+                            PrinterStore.update(this@PrintingSettingsActivity) { it.copy(density = density) }
+                            build()
+                        }
                     }
-                }
+                )
+            }
+        }
+        if (!speedOn || !densityOn) {
+            val hidden = if (!speedOn && !densityOn) "السرعة والكثافة" else if (!speedOn) "السرعة" else "الكثافة"
+            card.addView(
+                Tokens.captionView(
+                    this,
+                    "$hidden مش في ${config.language.label} — الأمر ده مش موجود في اللغة دي، فالطابعة هي اللي بتحدده.",
+                )
             )
         }
 

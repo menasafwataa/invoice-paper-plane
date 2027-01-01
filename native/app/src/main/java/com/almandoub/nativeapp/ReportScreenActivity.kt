@@ -1,19 +1,26 @@
 package com.almandoub.nativeapp
 
-import android.content.Context
 import android.graphics.Typeface
 import android.os.Bundle
-import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import com.almandoub.nativeapp.printing.PrintAction
+import com.almandoub.nativeapp.printing.PrinterStore
+import com.almandoub.nativeapp.printing.Receipts
+import com.almandoub.nativeapp.printing.SheetAction
 import java.time.Instant
 
 /**
  * **شاشة أي تقرير**: بتفتح بالفترة اللي جاية من شاشة التقارير، وبتقرا تقريرها من `Reports`
- * (نفس الرقم اللي على الشاشة هو اللي على الورق)، وبتطبع A4 أو حراري ٨٠ مم.
+ * (نفس الرقم اللي على الشاشة هو اللي على الورق)، وبتطبع A4 أو حراري ٨٠ مم، وبتشارك PDF.
+ *
+ * **الطباعة بتمشي في نفس مسار باقي البرنامج**: A4 عن طريق `SheetAction` (شاشة الموبايل أو طابعة
+ * الورق المسجّلة في البروفايل)، والحراري عن طريق `PrintAction` على طابعة المندوب — مش شاشة طباعة
+ * أندرويد على الطول. والمشاركة عن طريق `PdfShare` زي الفاتورة والكشف بالحرف.
  *
  * الشاشة بتظهر فورًا وبعدين الصفوف بتيجي من الخلفية — مفيش شاشة تحميل ولا «بيتم التحميل…».
  */
@@ -21,7 +28,7 @@ class ReportScreenActivity : ChildActivity() {
 
     private lateinit var col: LinearLayout
     private lateinit var head: LinearLayout
-    private val started = SystemClock.uptimeMillis()
+    private val actions = ArrayList<View>()
     private var sheet: Reports.Sheet? = null
     private var kind: Reports.Kind = Reports.Kind.PROFIT
     private var profitGrant: PaidEntitlement? = null
@@ -78,10 +85,16 @@ class ReportScreenActivity : ChildActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(12), dp(8), dp(12), 0)
         }
-        bar.addView(Tokens.action(this, "طباعة A4").apply { setOnClickListener { print(false) } },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(Tokens.action(this, "حراري ٨٠ مم").apply { setOnClickListener { print(true) } },
-            LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        // **تلات أزرار**: مشاركة PDF · طباعة A4 · حراري ٨٠ مم. كلهم مقفولين لحد ما التقرير يجهز —
+        // دوسة على زرار قبل ما الأرقام تتحمّل كانت بترجع من غير أي حاجة (دوسة ميتة).
+        val share = Tokens.action(this, "مشاركة PDF").apply { setOnClickListener { sharePdf() } }
+        val a4 = Tokens.action(this, "طباعة A4").apply { setOnClickListener { printSheet() } }
+        val thermal = Tokens.action(this, "حراري ٨٠ مم").apply { setOnClickListener { printThermal() } }
+        for (button in listOf(share, a4, thermal)) {
+            bar.addView(button, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            actions.add(button)
+        }
+        setActionsEnabled(false)
         root.addView(bar)
 
         head = LinearLayout(this).apply {
@@ -119,12 +132,6 @@ class ReportScreenActivity : ChildActivity() {
 
     private fun load() {
         col.removeAllViews()
-        col.addView(TextView(this).apply {
-            text = "بيقرا المستندات…"
-            textSize = 13f
-            setTextColor(Tokens.textMuted)
-            setPadding(0, dp(6), 0, dp(2))
-        })
         Thread {
             val s = try {
                 val db = AndroidDb.get(this)
@@ -173,6 +180,7 @@ class ReportScreenActivity : ChildActivity() {
 
     private fun paint(s: Reports.Sheet, warn: String = "") {
         sheet = s
+        setActionsEnabled(true)
         col.removeAllViews()
 
         // **الملخص**: كل سطر اسمه ورقمه، وصافي الربح هو الصوت الأعلى.
@@ -222,7 +230,6 @@ class ReportScreenActivity : ChildActivity() {
         }
 
         if (s.note.isNotBlank() && s.summary.isNotEmpty()) col.addView(small(s.note))
-        col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
     }
 
     private fun row(line: Reports.Line): View {
@@ -262,18 +269,43 @@ class ReportScreenActivity : ChildActivity() {
         setPadding(0, dp(8), 0, dp(4))
     }
 
-    /** نفس الورق اللي `Reports.html` بيرسمه: A4 أو رول ٨٠ مم، بالأرقام اللي على الشاشة. */
-    private fun print(thermal: Boolean) {
-        val s = sheet ?: return
-        val html = Reports.html(s, StoreInfo.name(this), thermal)
-        val web = android.webkit.WebView(this)
-        web.settings.javaScriptEnabled = false
-        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
-        web.webViewClient = object : android.webkit.WebViewClient() {
-            override fun onPageFinished(view: android.webkit.WebView, url: String) {
-                val pm = getSystemService(Context.PRINT_SERVICE) as android.print.PrintManager
-                pm.print(s.title, view.createPrintDocumentAdapter("report-" + s.kind.name.lowercase()), null)
-            }
+    /** الزراير بتتفتح بس لما التقرير يبقى جاهز — مفيش دوسة بترجع من غير حاجة. */
+    private fun setActionsEnabled(on: Boolean) {
+        for (view in actions) {
+            view.isEnabled = on
+            view.alpha = if (on) 1f else 0.5f
         }
+    }
+
+    /** التقرير الجاهز، أو تنبيه إنه لسه بيجهز (لو اتضغط قبل ما يخلص). */
+    private fun currentSheet(): Reports.Sheet? {
+        val ready = sheet
+        if (ready == null) Toast.makeText(this, "التقرير لسه بيجهز…", Toast.LENGTH_SHORT).show()
+        return ready
+    }
+
+    /** **مشاركة PDF**: نفس ورقة A4 كملف يتبعت على واتساب أو بريد — من نفس مسار الفاتورة. */
+    private fun sharePdf() {
+        val s = currentSheet() ?: return
+        PdfShare.share(this, Reports.html(s, StoreInfo.name(this), thermal = false), s.title, "مشاركة التقرير")
+    }
+
+    /**
+     * **طباعة A4**: عن طريق `SheetAction` — شاشة الموبايل أو طابعة الورق المسجّلة في بروفايل
+     * الطباعة. قبل كده كانت بتروح على `PrintManager` على الطول، فطابعة البروفايل كانت بتتخطى.
+     */
+    private fun printSheet() {
+        val s = currentSheet() ?: return
+        SheetAction.print(this, Reports.html(s, StoreInfo.name(this), thermal = false), "report-" + s.kind.name.lowercase())
+    }
+
+    /**
+     * **حراري ٨٠ مم**: على طابعة المندوب مباشرة (`PrintAction`) — نفس سطور الشاشة، بدل ما الورقة
+     * الحراري كانت بتروح لشاشة طباعة أندرويد وتطلع على A4.
+     */
+    private fun printThermal() {
+        val s = currentSheet() ?: return
+        val config = PrinterStore.config(this)
+        PrintAction.print(this, Receipts.report(s, StoreInfo.name(this), StoreInfo.phone(this), config.logo))
     }
 }

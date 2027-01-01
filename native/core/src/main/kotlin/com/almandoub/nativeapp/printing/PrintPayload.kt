@@ -53,6 +53,23 @@ object PrintPayload {
         }
     }
 
+    /**
+     * **اللغات اللي فيها أمر سرعة فعلًا**.
+     *
+     * ESC/POS مالوش أمر سرعة قياسي، وبراذر مابيبعتش حاجة خالص — يعني الاختيار في الشاشة كان
+     * بيتحفظ في البروفايل وما بيوصلش للطابعة، مفتاح مالوش أثر. الشاشة بتشيله للغتين دول.
+     */
+    fun honoursSpeed(language: PrinterLanguage): Boolean = when (language) {
+        PrinterLanguage.STAR, PrinterLanguage.ZPL, PrinterLanguage.CPCL -> true
+        PrinterLanguage.ESC_POS, PrinterLanguage.BROTHER -> false
+    }
+
+    /** **الكثافة**: ESC/POS (أمر التسخين) وZPL وCPCL بس — ستار وبراذر مابيقراوهاش. */
+    fun honoursDensity(language: PrinterLanguage): Boolean = when (language) {
+        PrinterLanguage.ESC_POS, PrinterLanguage.ZPL, PrinterLanguage.CPCL -> true
+        PrinterLanguage.STAR, PrinterLanguage.BROTHER -> false
+    }
+
     // ---------------------------------------------------------------- ESC/POS
 
     private fun escpos(doc: ReceiptDoc, config: PrinterConfig, rasterizer: Rasterizer?, dots: Int): Job {
