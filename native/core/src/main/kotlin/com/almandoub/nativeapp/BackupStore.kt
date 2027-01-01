@@ -329,7 +329,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 -- **عمولة المندوب**: المندوب اللي على المستند ونسبته ومبلغه الثابت وقت الحفظ،
                 -- والعمولة المحسوبة منهم — متجمّدة على المستند، فتغيير نسبة المندوب بعد كده
                 -- ما بيغيّرش فاتورة قديمة.
-                rep_id TEXT, rep_name TEXT, commission_rate REAL, commission_fixed REAL, commission_amount REAL
+                rep_id TEXT, rep_name TEXT, commission_rate REAL, commission_fixed REAL, commission_amount REAL,
+                -- **نوع الطرف منسوخ على المستند** (١ يناير ٢٠٢٧): فلتر «عملاء/موردين» على مليون صف
+                -- بيلف على الجدول كله لو اتحسب بـsubquery، وبالفهرس هنا بقت أول ٥٠ صف في ١ مللي.
+                party_kind TEXT
             )"""
         )
         sql.exec(
@@ -539,6 +542,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // لسه ناقص عمود (قاعدة قديمة أو جدول اتبني بشكل أقدم). كل الأوامر تحت آمنة التكرار —
         // الـALTER بيفشل لو العمود موجود (وبنمسكه)، والفهارس `IF NOT EXISTS`.
         for (alter in listOf(
+            "ALTER TABLE invoices ADD COLUMN party_kind TEXT",
             "ALTER TABLE products ADD COLUMN unit3_name TEXT",
             "ALTER TABLE products ADD COLUMN unit3_factor REAL",
             "ALTER TABLE products ADD COLUMN unit3_price REAL",
@@ -599,6 +603,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.exec("CREATE INDEX IF NOT EXISTS i_party_balance ON parties(balance)")
         // **فهرس الباركود**: المسح بالكاميرا بيدور على الصنف بالباركود في كل صنف.
         sql.exec("CREATE INDEX IF NOT EXISTS i_prod_barcode ON products(barcode)")
+        // **فهرس نوع الطرف بالترتيب الافتراضي**: من غيره فلتر «عملاء» بيفرز ٨٩٪ من الجدول.
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_kind_created ON invoices(party_kind, created_at DESC, number_tail DESC, id DESC)")
+        // **تعبئة نوع الطرف للصفوف القديمة** — مرة واحدة وقت الترقية (بره مسار الفتح العادي).
+        try {
+            sql.exec("UPDATE invoices SET party_kind = (SELECT kind FROM parties p WHERE p.id = invoices.party_id) WHERE party_kind IS NULL")
+        } catch (ignored: Throwable) {
+        }
         // **إحصائيات للمخطّط**: من غيرها SQLite بيفتكر إن `type` فلتر قوي (بدون أرقام) فيبدأ
         // من فهرس النوع ويمسح ٨٠٠ ألف صف بدل ما يبدأ من مدى التاريخ. ANALYZE مرة واحدة.
         try { sql.exec("ANALYZE") } catch (ignored: Throwable) {}
@@ -873,6 +884,15 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 num(row, "commission_rate"), num(row, "commission_fixed"), num(row, "commission_amount"),
             ),
         )
+        // **نوع الطرف منسوخ على المستند** وقت الكتابة (حفظ أو استيراد). في الاستيراد الأطراف
+        // ممكن تتكتب بعد الفواتير، فالتعبئة العامة بتحصل كمان في `ensureAdditions`.
+        try {
+            sql.exec(
+                "UPDATE invoices SET party_kind = (SELECT kind FROM parties p WHERE p.id = invoices.party_id) WHERE id = ?",
+                listOf(id),
+            )
+        } catch (ignored: Throwable) {
+        }
     }
 
     private fun projectItem(row: JSONObject, id: String?) {
@@ -5601,6 +5621,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val toDay: String? = null,
         val types: List<String> = emptyList(),
         val partyId: String? = null,
+        /** **نوع الطرف**: `customer` عملاء · `supplier` موردين — بيتجمع مع باقي الفلاتر. */
+        val partyKind: String? = null,
         /** `paid` مدفوع · `credit` آجل · `overdue` متأخر (آجل ومستحق قبل [overdueDay]). */
         val status: String? = null,
         val overdueDay: String? = null,
@@ -5614,6 +5636,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             put("to", toDay ?: "")
             put("types", JSONArray(types))
             put("party", partyId ?: "")
+            put("partyKind", partyKind ?: "")
             put("status", status ?: "")
             put("overdue", overdueDay ?: "")
             put("sort", sort)
@@ -5631,6 +5654,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                         toDay = o.optString("to", "").ifBlank { null },
                         types = (0 until arr.length()).map { arr.optString(it, "") }.filter { it.isNotBlank() },
                         partyId = o.optString("party", "").ifBlank { null },
+                        partyKind = o.optString("partyKind", "").ifBlank { null },
                         status = o.optString("status", "").ifBlank { null },
                         overdueDay = o.optString("overdue", "").ifBlank { null },
                         sort = o.optString("sort", "date_desc").ifBlank { "date_desc" },
@@ -5661,10 +5685,32 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 f.overdueDay?.takeIf { it.isNotBlank() }?.let { where.add("cairo_day <= ?"); args.add(it) }
             }
         }
+        // **نوع الطرف** (عميل/مورد): subquery على فهرس الأطراف — مش join بيفرز الجدول كله.
+        f.partyKind?.takeIf { it.isNotBlank() }?.let {
+            where.add("party_kind = ?")
+            args.add(it)
+        }
         val q = f.query?.trim().orEmpty()
         if (q.isNotEmpty()) {
-            where.add("(number LIKE ? OR party_name LIKE ?)")
-            args.add("%$q%"); args.add("%$q%")
+            // **بحث بالمبلغ أو التاريخ** (١ يناير ٢٠٢٧): اللي مكتوب رقم بيدور على الإجمالي كمان،
+            // واللي شكله يوم بيدور على يوم القاهرة. البحث القديم (رقم الفاتورة/اسم الطرف) زي ما هو.
+            val num = q.replace(",", "").toDoubleOrNull()
+            val day = isoDayOrNull(q)
+            if (day != null) {
+                // **تاريخ**: مسار الفهرس لوحده. الـOR مع `number LIKE` كان بيمنع فهرس اليوم
+                // فالحالة كانت ٤٣٤ مللي؛ ورقم فاتورة مش يوم، فمفيش داعي للـOR.
+                where.add("cairo_day = ?")
+                args.add(day)
+            } else {
+                val clause = StringBuilder("(number LIKE ? OR party_name LIKE ?")
+                args.add("%$q%"); args.add("%$q%")
+                if (num != null) {
+                    clause.append(" OR ABS(COALESCE(total,0) - ?) < 0.005")
+                    args.add(num)
+                }
+                clause.append(")")
+                where.add(clause.toString())
+            }
         }
         return where.joinToString(" AND ") to args
     }
@@ -6084,6 +6130,20 @@ fun readableDate(value: String?): String {
 // والقوايم والتقارير، وكانت بتبني `Regex` مرتين في كل نداء — ١٣٢٥ صف = ٢٦٥٠ بناء ريجيكس.
 private val CAIRO_ISO_DAY = Regex("^\\d{4}-\\d{2}-\\d{2}$")
 private val CAIRO_EPOCH_MS = Regex("^\\d{9,14}(\\.\\d+)?$")
+
+private val CAIRO_DAY_TEXT = Regex("^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})$")
+
+/** يوم القاهرة (`yyyy-MM-dd`) من نص المستخدم: ٢٠٢٦-١٢-٢٨ · ٢٨-١٢-٢٠٢٦ · ٢٨/١٢/٢٠٢٦ — وإلا null. */
+fun isoDayOrNull(q: String?): String? {
+    val t = q?.trim().orEmpty()
+    if (t.isEmpty()) return null
+    if (CAIRO_ISO_DAY.matches(t)) return t
+    val m = CAIRO_DAY_TEXT.find(t) ?: return null
+    val d = m.groupValues[1].padStart(2, '0')
+    val mo = m.groupValues[2].padStart(2, '0')
+    val y = m.groupValues[3]
+    return y + "-" + mo + "-" + d
+}
 
 fun cairoDay(value: String?): String {
     if (value.isNullOrBlank()) return ""
