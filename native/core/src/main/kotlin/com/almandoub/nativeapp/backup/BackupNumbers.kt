@@ -46,6 +46,9 @@ object BackupNumbers {
     val PROJECTED_TABLES: Set<String> = setOf(
         "invoices", "invoice_items", "payments", "customers", "suppliers",
         "products", "stock_movements", "price_lists", "price_list_prices",
+        // **المصروفات بقت مقروءة** (جدول `expenses`)، فبتتدخل في التحقق: لو ملف فيه مصاريف
+        // رجعت على الجهاز من غيرها، التحذير بيطلع — وده اللي التحقق موجود عشانه.
+        "expenses",
     )
 
     private const val EPS = 0.004
@@ -192,6 +195,11 @@ object BackupNumbers {
         guard {
             val r = one("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM payments")
             if (r.isNotEmpty()) put("payments", int(r, 0), mapOf("amount" to dbl(r, 1)))
+        }
+        // **المصروفات**: بتتدخل في التحقق زي أي جدول مقروء — لو ملف رجع من غير مصاريفه، الفرق بيبان.
+        guard {
+            val r = one("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM expenses")
+            if (r.isNotEmpty()) put("expenses", int(r, 0), mapOf("amount" to dbl(r, 1)))
         }
         guard {
             val r = one(

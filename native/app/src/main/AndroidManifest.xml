@@ -85,6 +85,18 @@
             android:name=".ExpiryReportActivity"
             android:exported="false"
             android:label="تقرير الصلاحيات" />
+        <activity
+            android:name=".ReportScreenActivity"
+            android:exported="false"
+            android:label="تقرير" />
+        <activity
+            android:name=".ExpensesActivity"
+            android:exported="false"
+            android:label="المصروفات" />
+        <activity
+            android:name=".ExcelExportActivity"
+            android:exported="false"
+            android:label="تصدير Excel" />
 
         <activity
             android:name=".PartiesActivity"

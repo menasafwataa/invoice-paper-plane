@@ -40,8 +40,6 @@ object PrintService {
                         ?: "الطباعة ما تمتش: ${e.message ?: e.javaClass.simpleName}"
                     Result(false, message)
                 }
-            // **آخر نتيجة** بتتحفظ للطابعة دي — سطر التشخيص في الشاشة بيقراها.
-            PrinterStore.saveLastResult(context, config, result.ok, result.message)
             main.post { onResult(result) }
         }
     }

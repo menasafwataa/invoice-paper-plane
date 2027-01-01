@@ -77,7 +77,6 @@ object SheetAction {
                     file.delete()
                 } catch (ignored: Throwable) {
                 }
-                PrinterStore.saveLastResult(activity, config, result.ok, result.message)
                 activity.runOnUiThread {
                     if (result.ok) {
                         Toast.makeText(activity, "اتطبعت ✓", Toast.LENGTH_SHORT).show()
