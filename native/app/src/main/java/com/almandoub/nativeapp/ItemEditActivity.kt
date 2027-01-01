@@ -162,7 +162,12 @@ class ItemEditActivity : ChildActivity() {
         salePrice = field(root, "سعر البيع")
         costPrice = field(root, "سعر التكلفة")
         minQty = field(root, "حد الطلب")
-        qty = field(root, "الكمية المخزّنة (الافتتاحي)")
+        // **الرصيد للقراءة بس** (قرار مينا ١٧ ديسمبر): أي تغيير في المخزون يمر على «جرد»
+        // ويسجّل حركة، عشان الرقم يبقى من مصدر واحد. الخانة بتعرض المخزّن ومش بتتعدّل.
+        qty = field(root, "المخزون المسجّل (بيتغيّر من الجرد)").apply {
+            isEnabled = false
+            setTextColor(Tokens.textMuted)
+        }
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
         if (itemId != null && StoreInfo.canDelete(this)) {

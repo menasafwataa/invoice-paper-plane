@@ -26,6 +26,21 @@ enum class Role(val key: String, val label: String) {
     }
 }
 
+/** **وظيفة في الفريق**: الثمانية الأساسية أو وظيفة عملها المالك. */
+data class RoleInfo(val key: String, val name: String, val builtIn: Boolean, val sort: Int)
+
+/** الوظائف الأساسية الثمانية — بتتزرع مرة واحدة في جدول `roles`. */
+val BUILT_IN_ROLES: List<RoleInfo> = listOf(
+    RoleInfo("owner", "المالك", true, 10),
+    RoleInfo("manager", "مدير", true, 20),
+    RoleInfo("supervisor", "مشرف", true, 30),
+    RoleInfo("rep", "مندوب", true, 40),
+    RoleInfo("storekeeper", "أمين مخزن", true, 50),
+    RoleInfo("cashier", "أمين خزنة", true, 60),
+    RoleInfo("accountant", "محاسب", true, 70),
+    RoleInfo("auditor", "مراجع حسابات", true, 80),
+)
+
 /** القدرات العامة لكل دور — نفس `capabilities()` في الويب. */
 data class Capabilities(
     val manageTeam: Boolean,

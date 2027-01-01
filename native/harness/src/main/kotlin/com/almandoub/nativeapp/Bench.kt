@@ -30,6 +30,63 @@ fun main(args: Array<String>) {
     }
 
     val conn = DriverManager.getConnection("jdbc:sqlite:$path")
+    if (args.contains("--stock")) {
+        // **المخزون على بيانات مينا الحقيقية**: أي عمود فيه الرقم الحيّ، والاتنين بيفترقوا فين.
+        val tmp = File.createTempFile("stock", ".db").also { it.delete() }
+        val c2 = DriverManager.getConnection("jdbc:sqlite:${tmp.path}")
+        val s2 = BackupStore(JdbcSql(c2)) { 0L }
+        s2.createSchema()
+        s2.markSchemaReady()
+        java.io.FileInputStream("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz").use { s2.importBackup(it) }
+        fun q(sql: String): List<List<Any?>> {
+            val st = c2.createStatement(); val rs = st.executeQuery(sql)
+            val cols = rs.metaData.columnCount
+            val out = ArrayList<List<Any?>>()
+            while (rs.next()) out.add((1..cols).map { rs.getObject(it) })
+            rs.close(); st.close(); return out
+        }
+        println("أصناف = " + q("SELECT COUNT(*) FROM products")[0][0])
+        println("qty ≠ qty_on_hand = " + q("SELECT COUNT(*) FROM products WHERE ABS(COALESCE(qty,0) - COALESCE(qty_on_hand,0)) > 0.004")[0][0])
+        println("مجموع qty = " + q("SELECT ROUND(SUM(COALESCE(qty,0)),2) FROM products")[0][0] +
+            " · مجموع qty_on_hand = " + q("SELECT ROUND(SUM(COALESCE(qty_on_hand,0)),2) FROM products")[0][0])
+        println("qty_on_hand NULL = " + q("SELECT COUNT(*) FROM products WHERE qty_on_hand IS NULL")[0][0])
+        println("فواتير stock_applied=1 = " + q("SELECT COUNT(*) FROM invoices WHERE COALESCE(stock_applied,0) = 1")[0][0] +
+            " · =0 = " + q("SELECT COUNT(*) FROM invoices WHERE COALESCE(stock_applied,0) = 0")[0][0])
+        println("حركات المخزون: " + q("SELECT COALESCE(kind,''), COUNT(*) FROM stock_movements GROUP BY kind").joinToString(" · ") { it[0].toString() + "=" + it[1] })
+        println("أمثلة اختلفت:")
+        for (r in q("SELECT name, COALESCE(qty,0), COALESCE(qty_on_hand,0) FROM products WHERE ABS(COALESCE(qty,0)-COALESCE(qty_on_hand,0)) > 0.004 LIMIT 5")) println("   " + r)
+        c2.close(); tmp.delete()
+        return
+    }
+    if (args.contains("--perm")) {
+        // **تشخيص الصلاحيات والنسخة**: تصدير → استيراد في قاعدة تانية، وطباعة اللي رجع.
+        fun fresh(): Pair<BackupStore, java.sql.Connection> {
+            val f = File.createTempFile("perm", ".db").also { it.delete() }
+            val c = DriverManager.getConnection("jdbc:sqlite:${f.path}")
+            val st = BackupStore(JdbcSql(c)) { f.length() }
+            st.createSchema()
+            st.markSchemaReady()
+            return st to c
+        }
+        val (a, ca) = fresh()
+        ca.createStatement().use {
+            it.execute("INSERT INTO members(id,name,phone,role,locked,created_ms) VALUES('member-1','سعيد','01000000000','supervisor',0,0)")
+        }
+        println("setMemberCode = " + a.setMemberCode(Role.OWNER, "member-1", "4821", null))
+        println("setPermission = " + a.setPermission(Role.OWNER, "role", "supervisor", "cheques", true))
+        println("قبل: members=" + a.members().size + " perms=" + a.permissionRows().roles)
+        val out = java.io.ByteArrayOutputStream()
+        a.exportBackup(out)
+        val json = String(out.toByteArray(), Charsets.UTF_8)
+        val keys = Regex("\"([a-z_]+)\":\\[").findAll(json).map { it.groupValues[1] }.toList()
+        println("جداول الملف: " + keys)
+        val (b, cb) = fresh()
+        b.importBackup(java.io.ByteArrayInputStream(out.toByteArray()))
+        println("بعد: members=" + b.members().size + " perms=" + b.permissionRows().roles + " code=" + (b.memberByCode("4821")?.id ?: "null"))
+        println("صفوف permissions في القاعدة: " + b.dumpQuery("SELECT COUNT(*) FROM permissions").firstOrNull()?.get(0))
+        ca.close(); cb.close()
+        return
+    }
     if (args.contains("--audit")) {
         // **جرد الأرصدة قبل/بعد على بيانات مينا الحقيقية**: بيفتح نسخة مؤقتة، بيستورد النسخة
         // الاحتياطية، وبيطلّع رصيد كل طرف وباقي/حساب كل فاتورة في ملف JSON عشان يتقارن.

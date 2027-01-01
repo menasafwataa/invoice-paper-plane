@@ -56,7 +56,13 @@ object BackupNumbers {
         // `product_stock` مش هنا **بقصد**: مفتاحه (صنف + مخزن)، وملف الويب ممكن يكون فيه أكتر من
         // صف لنفس الاتنين — فعدّه هيطلع فرق وهمي. الرصيد نفسه لسه بيتحفظ ويرجع بالملف زي ما هو.
         "cheques", "rep_advances", "customer_visits", "warehouses", "stock_transfers", "settings",
+        // **الفريق والوظائف والصلاحيات والرسائل والسجل** (١ يناير ٢٠٢٧): كانوا بيتكتبوا في القاعدة
+        // ومش بيتصدّروا، والتحقق كان يقول «✓ مطابق» وهو ناقص. أعدادهم بتتقارن زي أي جدول.
+        "roles", "members", "permissions", "scheduled_messages", "activity_log",
     )
+
+    /** جداول اتضافت للتصدير بعد ما كان فيه ملفات — ملف قديم مش فيه الجدول مش «ناقص». */
+    private val ADDED_TABLES: Set<String> = setOf("roles", "members", "permissions", "scheduled_messages", "activity_log")
 
     private const val EPS = 0.004
 
@@ -204,6 +210,13 @@ object BackupNumbers {
             try { block() } catch (e: Throwable) { /* جدول مش موجود في الشكل ده — مش خطأ */ }
         }
 
+        // **الفريق والوظائف والصلاحيات والرسائل والسجل**: أعداد بس — مفيش فيهم أعمدة فلوس.
+        for (t in listOf("roles", "members", "permissions", "scheduled_messages", "activity_log")) {
+            guard {
+                val r = one("SELECT COUNT(*) FROM $t")
+                if (r.isNotEmpty()) put(t, int(r, 0), emptyMap())
+            }
+        }
         guard {
             val r = one(
                 "SELECT COUNT(*), COALESCE(SUM(total),0), COALESCE(SUM(paid),0), COALESCE(SUM(subtotal),0), " +
@@ -370,6 +383,8 @@ object BackupNumbers {
         val out = ArrayList<String>()
         for (t in PROJECTED_TABLES.sorted()) {
             if (!expected.rows.containsKey(t) && !actual.rows.containsKey(t)) continue
+            // **ملف قديم** (قبل ما الجدول يدخل التصدير): مش فرق — الترقية بتزرع الأدوار الأساسية.
+            if (t in ADDED_TABLES && !actual.rows.containsKey(t)) continue
             val a = expected.count(t)
             val b = actual.count(t)
             if (a != b) out.add("$t: $a → $b")

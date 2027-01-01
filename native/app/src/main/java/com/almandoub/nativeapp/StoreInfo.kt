@@ -55,8 +55,13 @@ object StoreInfo {
      * **صلاحية واحدة بالسؤال**: الصفوف (role/user) لسه مش موجودة على الجهاز — الجهاز دلوقتي
      * مستخدم واحد — فالحكم بالافتراضي بتاع الدور، وده نفسه اللي في الويب.
      */
-    fun can(ctx: Context, key: String): Boolean =
-        allowedFor(PermissionRows(), Person("local", "local", roleOf(ctx)), key)
+    fun can(ctx: Context, key: String): Boolean {
+        // **الصفوف من القاعدة مش فاضية**: قبل كده كان الحكم على افتراضي الدور بس، فأي تخصيص
+        // بيعمله المالك بالاسم ما كانش بيتنفّذ أصلًا. لو القاعدة لسه ما فتحتش، بنرجع للافتراضي
+        // (ونفس اللي كان بيحصل قبل كده) بدل ما نفتحها على الـmain thread.
+        val rows = try { AndroidDb.peek()?.permissionRows() } catch (e: Throwable) { null } ?: PermissionRows()
+        return allowedFor(rows, Person("local", "local", roleOf(ctx)), key)
+    }
 
     /**
      * **وضع الشركة ذات المستخدم الواحد** — نفس `isLocalOnly()` في الويب: مفيش فريق، فمفيش

@@ -218,6 +218,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 "remaining" to "REAL", "paid_shown" to "REAL", "overpaid" to "REAL",
                 "previous" to "REAL", "balance_after" to "REAL", "balance_block" to "TEXT",
                 "ref_invoice_id" to "TEXT", "paid_parts" to "TEXT", "extra_charges_raw" to "TEXT",
+                "created_by" to "TEXT",
                 "lines_count" to "INTEGER", "lines_sum" to "REAL",
             ),
             "invoice_items" to listOf(
@@ -239,6 +240,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 "method" to "TEXT", "created_at" to "TEXT", "invoice_id" to "TEXT",
                 "cairo_day" to "TEXT", "direction" to "TEXT", "party_key" to "TEXT",
                 "voucher_delta" to "REAL", "number" to "TEXT", "created_ms" to "INTEGER",
+                "created_by" to "TEXT",
             ),
             "products" to listOf(
                 "name" to "TEXT", "code" to "TEXT", "qty" to "REAL", "sale_price" to "REAL",
@@ -270,6 +272,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "members" to listOf(
                 "name" to "TEXT", "phone" to "TEXT", "role" to "TEXT",
                 "locked" to "INTEGER DEFAULT 0", "created_ms" to "INTEGER",
+                // **كود الدخول بالهاش بس** (قرار مينا ١ يناير): مفيش نص صريح في القاعدة ولا في
+                // النسخة الاحتياطية — اللي معاه الملف ما يقدرش يدخل كأي عضو.
+                "code_hash" to "TEXT", "code_created_ms" to "INTEGER", "expires_ms" to "INTEGER",
             ),
         )
         for ((table, defs) in cols) {
@@ -279,6 +284,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             for ((name, type) in defs) {
                 if (name !in existing) sql.exec("ALTER TABLE $table ADD COLUMN $name $type")
             }
+        }
+    }
+
+    /** الوظائف الأساسية بتتزرع مرة واحدة — `INSERT OR IGNORE` فما بتمسحش تعديلات المالك. */
+    private fun seedRoles() {
+        for (r in BUILT_IN_ROLES) {
+            sql.exec(
+                "INSERT OR IGNORE INTO roles(key, name, built_in, sort, created_ms) VALUES(?,?,1,?,?)",
+                listOf(r.key, r.name, r.sort, System.currentTimeMillis()),
+            )
         }
     }
 
@@ -457,7 +472,26 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.exec(
             """CREATE TABLE IF NOT EXISTS members (
                 id TEXT PRIMARY KEY, name TEXT, phone TEXT, role TEXT,
-                locked INTEGER DEFAULT 0, created_ms INTEGER
+                locked INTEGER DEFAULT 0, created_ms INTEGER,
+                code_hash TEXT, code_created_ms INTEGER, expires_ms INTEGER
+            )"""
+        )
+        // **الوظائف**: الثمانية الأساسية + أي وظيفة يعملها المالك. `key` نص فمفيش migration.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS roles (
+                key TEXT PRIMARY KEY, name TEXT NOT NULL,
+                built_in INTEGER NOT NULL DEFAULT 0, sort INTEGER NOT NULL DEFAULT 0,
+                created_ms INTEGER
+            )"""
+        )
+        seedRoles()
+        // **الصلاحيات**: صف لكل (نطاق · مرجع · مفتاح). `scope` = `role` أو `user`،
+        // و`allowed` ١/٠. الصفوف دي هي اللي `StoreInfo.can` بيقراها.
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS permissions (
+                scope TEXT NOT NULL, ref TEXT NOT NULL, key TEXT NOT NULL,
+                allowed INTEGER NOT NULL, updated_ms INTEGER,
+                PRIMARY KEY (scope, ref, key)
             )"""
         )
         // **إعدادات البرنامج** (مفتاح/قيمة): رمز العملة وغيره. جدول لوحده، مش `meta`،
@@ -860,7 +894,77 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "price_lists" -> projectPriceList(row, id)
             "price_list_prices" -> projectListPrice(row)
             "expenses" -> projectExpense(row, id)
+            "roles" -> projectRole(row)
+            "members" -> projectMember(row, id)
+            "permissions" -> projectPermission(row)
+            "scheduled_messages" -> projectScheduled(row, id)
+            "activity_log" -> projectLog(row, id)
         }
+    }
+
+    private fun projectRole(row: JSONObject) {
+        val key = str(row, "key") ?: ""
+        if (key.isBlank()) return
+        sql.exec(
+            "INSERT OR REPLACE INTO roles(key, name, built_in, sort, created_ms) VALUES(?,?,?,?,?)",
+            listOf(
+                key, str(row, "name") ?: key,
+                if (num(row, "built_in") != 0.0) 1 else 0,
+                num(row, "sort").toInt(), num(row, "created_ms").toLong(),
+            ),
+        )
+    }
+
+    /** عضو من الملف: الكود بالهاش بس — الملف نفسه ما بيشيلش نص صريح. */
+    private fun projectMember(row: JSONObject, id: String?) {
+        if (id == null) return
+        sql.exec(
+            "INSERT OR REPLACE INTO members(id, name, phone, role, locked, created_ms, code_hash, code_created_ms, expires_ms) VALUES(?,?,?,?,?,?,?,?,?)",
+            listOf(
+                id, str(row, "name"), str(row, "phone"), str(row, "role"),
+                (if (num(row, "locked") != 0.0) 1 else 0), num(row, "created_ms").toLong(),
+                (str(row, "code_hash") ?: "").ifBlank { null },
+                if (row.has("code_created_ms") && !row.isNull("code_created_ms")) num(row, "code_created_ms").toLong() else null,
+                if (row.has("expires_ms") && !row.isNull("expires_ms")) num(row, "expires_ms").toLong() else null,
+            ),
+        )
+    }
+
+    private fun projectPermission(row: JSONObject) {
+        val scope = str(row, "scope") ?: ""
+        val ref = str(row, "ref") ?: ""
+        val key = str(row, "key") ?: ""
+        if (scope.isBlank() || ref.isBlank() || key.isBlank()) return
+        sql.exec(
+            "INSERT OR REPLACE INTO permissions(scope, ref, key, allowed, updated_ms) VALUES(?,?,?,?,?)",
+            // **`allowed` في الملف رقم (١/٠) مش بوليان**: `optBoolean` بترجّع false لأي رقم،
+            // فكانت كل الصلاحيات بترجع مقفولة بعد أي نسخة.
+            listOf(scope, ref, key, if (num(row, "allowed") != 0.0) 1 else 0, num(row, "updated_ms").toLong()),
+        )
+    }
+
+    private fun projectScheduled(row: JSONObject, id: String?) {
+        if (id == null) return
+        sql.exec(
+            "INSERT OR REPLACE INTO scheduled_messages(id, party_id, party_name, phone, body, due_ms, due_iso, status, created_ms, sent_ms) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            listOf(
+                id, str(row, "party_id"), str(row, "party_name"), str(row, "phone"), str(row, "body"),
+                num(row, "due_ms").toLong(), str(row, "due_iso"), str(row, "status"),
+                num(row, "created_ms").toLong(), num(row, "sent_ms").toLong(),
+            ),
+        )
+    }
+
+    private fun projectLog(row: JSONObject, id: String?) {
+        if (id == null) return
+        sql.exec(
+            "INSERT OR REPLACE INTO activity_log(id, doc_id, doc_type, action, field, old_value, new_value, at_iso, at_ms, who) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            listOf(
+                id, str(row, "doc_id"), str(row, "doc_type"), str(row, "action"), str(row, "field"),
+                str(row, "old_value"), str(row, "new_value"), str(row, "at_iso"),
+                num(row, "at_ms").toLong(), str(row, "who"),
+            ),
+        )
     }
 
     /**
@@ -884,7 +988,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val createdAt = str(row, "created_at")
         val day = cairoDay(createdAt)
         sql.exec(
-            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block, ref_invoice_id, paid_parts, extra_charges_raw, tax_rate, tax_amount, rep_id, rep_name, commission_rate, commission_fixed, commission_amount, footer_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block, ref_invoice_id, paid_parts, extra_charges_raw, tax_rate, tax_amount, rep_id, rep_name, commission_rate, commission_fixed, commission_amount, footer_note, created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "number"), numberTail(str(row, "number")), str(row, "invoice_type"),
                 str(row, "party_id"), str(row, "party_name"), num(row, "total"), num(row, "paid_amount"),
@@ -909,6 +1013,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 str(row, "rep_id"), str(row, "rep_name"),
                 num(row, "commission_rate"), num(row, "commission_fixed"), num(row, "commission_amount"),
                 str(row, "footer_note"),
+                str(row, "created_by"),
             ),
         )
         // **نوع الطرف منسوخ على المستند** وقت الكتابة (حفظ أو استيراد). في الاستيراد الأطراف
@@ -978,12 +1083,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         if (id == null) return
         val at = str(row, "created_at")
         sql.exec(
-            "INSERT OR REPLACE INTO payments(id, party_type, party_id, amount, method, created_at, invoice_id, cairo_day, direction, number, created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO payments(id, party_type, party_id, amount, method, created_at, invoice_id, cairo_day, direction, number, created_ms, created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "party_type"), str(row, "party_id"), num(row, "amount"),
                 str(row, "method"), at, str(row, "invoice_id"), cairoDay(at), str(row, "direction"),
                 str(row, "number"),
                 epochMs(at),
+                str(row, "created_by"),
             ),
         )
     }
@@ -997,7 +1103,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "name"), str(row, "code"), str(row, "barcode"), str(row, "alt_code"), num(row, "qty"), num(row, "sale_price"),
-                num(row, "cost_price"), str(row, "unit"), num(row, "min_qty"),
+                // **التكلفة المجهولة بتفضل NULL مش صفر**: الاستيراد بيكتب `null` للصنف اللي تكلفته
+                // مش معروفة، وكارت الصنف كان بيعرض ٠ (و٠ معناها «التكلفة صفر» مش «مش معروفة»).
+                if (row.has("cost_price") && !row.isNull("cost_price")) num(row, "cost_price") else null,
+                str(row, "unit"), num(row, "min_qty"),
                 str(row, "unit2_name"), num(row, "unit2_factor"), num(row, "unit2_price"),
                 str(row, "unit3_name"), num(row, "unit3_factor"), num(row, "unit3_price"),
                 str(row, "unit4_name"), num(row, "unit4_factor"), num(row, "unit4_price"),
@@ -1046,6 +1155,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      */
     fun exportBackup(out: OutputStream): Long {
         syncSettingsBackupRows()
+        syncTeamBackupRows()
         val started = System.currentTimeMillis()
         val order = tableOrder()
         GZIPOutputStream(out, 1 shl 16).bufferedWriter(Charsets.UTF_8).use { w ->
@@ -1086,6 +1196,67 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             w.write("}")
         }
         return System.currentTimeMillis() - started
+    }
+
+    /**
+     * **جداول الفريق والرسائل والسجل والصلاحيات في النسخة** (١ يناير ٢٠٢٧): بتتكتب في `chunks`
+     * قبل التصدير زي الإعدادات بالحرف — `table_order` لوحده بيطلّع جدول فاضي.
+     *
+     * وبتتحسب في `_meta` تلقائيًا (من `chunks`) وفي `writeImportCheck` (شوف القايمة هناك)،
+     * فلو رجعت ناقصة الشاشة بتقول «استيراد ناقص» بدل «✓ مطابق».
+     */
+    private fun syncTeamBackupRows() {
+        ensureTablesInExportOrder("roles", "members", "permissions", "scheduled_messages", "activity_log")
+        val tables = mapOf(
+            "roles" to (
+                "SELECT key, name, COALESCE(built_in,0) AS built_in, COALESCE(sort,0) AS sort, created_ms" +
+                    " FROM roles ORDER BY sort, key"
+                ),
+            "members" to (
+                "SELECT id, name, phone, role, COALESCE(locked,0) AS locked, created_ms," +
+                    " code_hash, code_created_ms, expires_ms FROM members ORDER BY id"
+                ),
+            "permissions" to (
+                "SELECT scope, ref, key, allowed, updated_ms FROM permissions ORDER BY scope, ref, key"
+                ),
+            "scheduled_messages" to (
+                "SELECT id, party_id, party_name, phone, body, due_ms, due_iso, status, created_ms, sent_ms" +
+                    " FROM scheduled_messages ORDER BY id"
+                ),
+            "activity_log" to (
+                "SELECT id, doc_id, doc_type, action, field, old_value, new_value, at_iso, at_ms, who" +
+                    " FROM activity_log ORDER BY id"
+                ),
+        )
+        val cols = mapOf(
+            "roles" to listOf("key", "name", "built_in", "sort", "created_ms"),
+            "members" to listOf("id", "name", "phone", "role", "locked", "created_ms", "code_hash", "code_created_ms", "expires_ms"),
+            "permissions" to listOf("scope", "ref", "key", "allowed", "updated_ms"),
+            "scheduled_messages" to listOf("id", "party_id", "party_name", "phone", "body", "due_ms", "due_iso", "status", "created_ms", "sent_ms"),
+            "activity_log" to listOf("id", "doc_id", "doc_type", "action", "field", "old_value", "new_value", "at_iso", "at_ms", "who"),
+        )
+        sql.transaction {
+            for ((table, query) in tables) {
+                val names = cols.getValue(table)
+                val rows = try { sql.query(query) } catch (e: Throwable) { continue }
+                sql.exec("DELETE FROM chunks WHERE tbl = ?", listOf(table))
+                val body = rows.joinToString(",") { r ->
+                    val o = JSONObject()
+                    for ((i, name) in names.withIndex()) {
+                        val v = r.getOrNull(i)
+                        if (v == null) o.put(name, JSONObject.NULL) else o.put(name, v)
+                    }
+                    o.toString()
+                }
+                val bytes = body.toByteArray(Charsets.UTF_8)
+                val compressed = java.io.ByteArrayOutputStream(bytes.size / 4 + 64)
+                GZIPOutputStream(compressed, 1 shl 15).use { it.write(bytes) }
+                sql.exec(
+                    "INSERT INTO chunks(tbl, seq, rows, data) VALUES(?,0,?,?)",
+                    listOf(table, rows.size, compressed.toByteArray()),
+                )
+            }
+        }
     }
 
     /** مزامنة كل مفاتيح الإعدادات الحالية مع صفوف ملف النسخة قبل التصدير. */
@@ -1152,7 +1323,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val m = org.json.JSONObject(metaRaw ?: "{}")
             val per = m.optJSONObject("rows_per_table")
             if (per != null) {
-                for (t in listOf("invoices", "invoice_items", "payments", "products", "customers", "suppliers")) {
+                for (t in listOf(
+                    "invoices", "invoice_items", "payments", "products", "customers", "suppliers",
+                    // **الفريق والرسائل والسجل والصلاحيات** — كانوا بره التحقق، فنسخة ناقصة كانت
+                    // بتعدّي «✓ مطابق». أي جدول جديد في التصدير يتكتب هنا في نفس الكوميت.
+                    "roles", "members", "permissions", "scheduled_messages", "activity_log",
+                )) {
                     if (!per.has(t)) continue
                     val expected = per.optInt(t, -1)
                     val actual = (sql.query("SELECT COUNT(*) FROM chunks WHERE tbl = ?", listOf(t))
@@ -1441,8 +1617,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun updateItem(id: String, draft: ItemDraft): Boolean {
         sql.query("SELECT 1 FROM products WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return false
         val beforeItem = itemSnapshot(id)
+        // **الرصيد ما بيتكتبش من خانة الصنف** (قرار مينا ١٧ ديسمبر): الرصيد بيتغيّر من «جرد»
+        // بس ويسجّل حركة. الخانة بقت للقراءة، والقيمة المخزّنة بتفضل زي ما هي مهما وصل من الشاشة.
+        val storedQty = (sql.query("SELECT COALESCE(qty,0) FROM products WHERE id = ? LIMIT 1", listOf(id))
+            .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+        val safeDraft = draft.copy(qty = storedQty)
         sql.transaction {
-            val obj = itemJson(id, draft)
+            val obj = itemJson(id, safeDraft)
             val seq = chunkOf("products", id)
             if (seq != null) rewriteRows("products", { it.optString("id") == id }, listOf(obj), setOf(seq))
             else appendRow("products", obj)
@@ -1622,6 +1803,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         return prefix + "-" + (max + 1).toString().padStart(5, '0')
     }
 
+    /**
+     * **هوية اللي كتب المستند**: معرّف العضو اللي على الجهاز. بيتحط على الفواتير والسندات وقت
+     * الحفظ، وبيتفلتر بيه نطاق المندوب. الشاشة بتحطه بعد ما تعرف مين فاتح البرنامج.
+     */
+    var currentUserId: String? = null
+
     private fun voucherJson(id: String, number: String, draft: VoucherDraft): JSONObject {
         val o = JSONObject()
         o.put("id", id)
@@ -1635,6 +1822,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         o.put("created_at", draft.createdAt)
         o.put("notes", draft.notes ?: JSONObject.NULL)
         o.put("source", "native")
+        o.put("created_by", currentUserId ?: JSONObject.NULL)
         return o
     }
 
@@ -2129,6 +2317,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         o.put("commission_amount", draft.commission)
         val footerNote = InvoiceFooterNote.normalize(draft.footerNote.orEmpty())
         o.put("footer_note", if (footerNote.isEmpty()) JSONObject.NULL else footerNote)
+        o.put("created_by", currentUserId ?: JSONObject.NULL)
         o.put("source", "native")
         return o
     }
@@ -2137,7 +2326,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * بند الفاتورة كما بيتحفظ. **التكلفة بتتثبت هنا** (قاعدة مينا): البند بياخد تكلفته من
      * `lineUnitCost` وقت الحفظ — فلو تكلفة الصنف اتغيّرت بعد كده، الفاتورة القديمة ما بتتغيّرش.
      */
-    private fun lineJson(invoiceId: String, line: DraftLine, type: String): JSONObject {
+    /**
+     * @param frozenCost لما يبقى مش `null`، التكلفة بتتكتب زي ما هي بالحرف — **من غير أي رجوع
+     * لتكلفة كارت الصنف النهاردة**. ده مسار تعديل فاتورة بيع قديمة: تكلفتها تاريخ، مش تكلفة النهاردة.
+     */
+    private fun lineJson(invoiceId: String, line: DraftLine, type: String, frozenCost: Double? = null): JSONObject {
         val o = JSONObject()
         o.put("id", "line-" + java.util.UUID.randomUUID().toString())
         o.put("invoice_id", invoiceId)
@@ -2147,7 +2340,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         o.put("qty", line.qty)
         o.put("price", line.price)
         o.put("total", line.netTotal)
-        o.put("unit_cost", lineUnitCost(type, line.productId, line.unitFactor, line.price, line.unitCost))
+        o.put("unit_cost", frozenCost ?: lineUnitCost(type, line.productId, line.unitFactor, line.price, line.unitCost))
         o.put("unit_factor", line.unitFactor)
         // **خصم السطر بيتحفظ على البند ومتجمد**: البند اللي بلا خصم صفه يفضل بنفس الحقول القديمة
         // بالحرف، والفواتير القديمة مجموعها ما بيتغيّرش.
@@ -2501,8 +2694,17 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             step("upd.rewrite") { rewriteRows("invoices", { it.optString("id") == id }, listOf(obj), invChunk?.let { setOf(it.toInt()) }) }
             step("upd.project") { projectInvoice(obj, id) }
             val items = draft.lines.map { l ->
-                val keep = if (saleType) oldCosts[l.productId]?.takeIf { it > 0 } else null
-                lineJson(id, if (l.unitCost == null && keep != null) l.copy(unitCost = keep) else l, draft.type)
+                // **الشاشة بتبعت `COALESCE(unit_cost,0)`** فالسطر اللي مالوش تكلفة بيوصل صفر مش
+                // `null` — والشرط القديم (`unitCost == null`) ما كانش بيتحقق أبدًا، فالتكلفة كانت
+                // بتتقري من كارت الصنف النهاردة وربح الفاتورة القديمة بيتغيّر.
+                val stored = if (saleType) oldCosts[l.productId]?.takeIf { it > 0 } else null
+                val given = l.unitCost ?: 0.0
+                when {
+                    given > 0.0 -> lineJson(id, l, draft.type)                 // المستخدم كتب تكلفة
+                    stored != null -> lineJson(id, l, draft.type, frozenCost = stored) // المخزّنة
+                    saleType -> lineJson(id, l, draft.type, frozenCost = 0.0)   // مفيش مخزّنة → صفر
+                    else -> lineJson(id, l, draft.type)
+                }
             }
             val itemChunks = sql.query("SELECT DISTINCT seq FROM item_chunk WHERE invoice_id = ?", listOf(id))
                 .mapNotNull { (it[0] as? Number)?.toInt() }.toSet()
@@ -3896,24 +4098,198 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     // ---------------------------------------------------------------- الفريق
 
+    // ---------------------------------------------------------------- الصلاحيات وكود الدخول
+
+    /**
+     * **صفوف الصلاحيات من القاعدة** — `role:key` و`user:key`. الشاشة بتعدّل من هنا، والحكم
+     * بيفضل في `allowedFor` (نفس قواعد الويب) — مفيش حساب صلاحية في الشاشة.
+     */
+    fun permissionRows(): PermissionRows {
+        val roles = HashMap<String, Boolean>()
+        val users = HashMap<String, Boolean>()
+        for (r in sql.query("SELECT scope, ref, key, allowed FROM permissions")) {
+            val scope = r[0] as? String ?: continue
+            val ref = r[1] as? String ?: continue
+            val key = r[2] as? String ?: continue
+            val allowed = ((r[3] as? Number)?.toInt() ?: 0) != 0
+            if (scope == "user") users["$ref:$key"] = allowed else roles["$ref:$key"] = allowed
+        }
+        return PermissionRows(roles, users)
+    }
+
+    /** فتح/قفل صلاحية. `allowed = null` بيمسح الصف ويرجّع الحكم لافتراضي الدور. */
+    fun setPermission(actor: Role, scope: String, ref: String, key: String, allowed: Boolean?): String? {
+        if (!capabilities(actor).manageCompany) return "الصلاحيات لصاحب الحساب والمدير بس."
+        if (scope != "role" && scope != "user") return "نوع الصلاحية مش معروف."
+        if (ref.isBlank()) return "الصلاحية محتاجة دور أو عضو."
+        if (PERMISSION_KEYS.none { it.key == key }) return "مفتاح الصلاحية مش معروف: $key"
+        if (scope == "role" && Role.entries.none { it.key == ref }) return "الدور مش معروف."
+        if (scope == "user" && members().none { it.id == ref }) return "العضو مش موجود."
+        if (allowed == null) {
+            sql.exec("DELETE FROM permissions WHERE scope = ? AND ref = ? AND key = ?", listOf(scope, ref, key))
+        } else {
+            sql.exec(
+                "INSERT OR REPLACE INTO permissions(scope, ref, key, allowed, updated_ms) VALUES(?,?,?,?,?)",
+                listOf(scope, ref, key, if (allowed) 1 else 0, System.currentTimeMillis()),
+            )
+        }
+        logAdd(
+            "perm-$scope-$ref-$key", "permission",
+            if (allowed == null) "مسح" else "تعديل", permissionLabel(key), null,
+            if (allowed == null) "افتراضي الدور" else if (allowed) "مفتوح" else "مقفول",
+        )
+        return null
+    }
+
+    /**
+     * **كود دخول للعضو** (قرار مينا ١ يناير): بيتخزن **هاش بس** — مفيش نص صريح في القاعدة ولا
+     * في النسخة الاحتياطية، فاللي معاه الملف ما يقدرش يدخل كأي عضو. الكود بيتعرض مرة واحدة
+     * وقت الإنشاء، وإعادة التوليد بتلغي القديم.
+     */
+    fun setMemberCode(actor: Role, memberId: String, code: String, expiresMs: Long?): String? {
+        if (!capabilities(actor).manageTeam) return "كود الدخول لصاحب الحساب بس."
+        val target = members().firstOrNull { it.id == memberId } ?: return "العضو مش موجود."
+        if (target.role == Role.OWNER) return "صاحب الحساب ما بياخدش كود — هو اللي بيوزّع."
+        val clean = code.trim()
+        if (clean.length < 4) return "الكود لازم ٤ حروف/أرقام على الأقل."
+        val h = sha256(clean)
+        val used = sql.query("SELECT 1 FROM members WHERE code_hash = ? AND id <> ? LIMIT 1", listOf(h, memberId)).isNotEmpty()
+        if (used) return "الكود ده مستخدم لعضو تاني."
+        sql.exec(
+            "UPDATE members SET code_hash = ?, code_created_ms = ?, expires_ms = ? WHERE id = ?",
+            listOf(h, System.currentTimeMillis(), expiresMs, memberId),
+        )
+        logAdd("member-$memberId", "member", "كود جديد", "كود الدخول", null, "اتغيّر")
+        return null
+    }
+
+    /** العضو صاحب الكود — `null` لو الكود غلط أو مقفول أو منتهي. */
+    fun memberByCode(code: String): Member? {
+        val clean = code.trim()
+        if (clean.isEmpty()) return null
+        val row = sql.query(
+            "SELECT id, COALESCE(name,''), COALESCE(phone,''), COALESCE(role,'rep'), COALESCE(locked,0), expires_ms" +
+                " FROM members WHERE code_hash = ? LIMIT 1",
+            listOf(sha256(clean)),
+        ).firstOrNull() ?: return null
+        if (((row[4] as? Number)?.toInt() ?: 0) != 0) return null
+        val exp = (row[5] as? Number)?.toLong()
+        if (exp != null && exp > 0 && exp < System.currentTimeMillis()) return null
+        val key = row[3] as? String ?: "rep"
+        return Member(
+            id = row[0] as String,
+            name = row[1] as? String ?: "",
+            phone = row[2] as? String ?: "",
+            roleKey = key,
+            locked = false,
+            roleName = roles().firstOrNull { it.key == key }?.name ?: key,
+        )
+    }
+
+    /** **كل الوظائف**: الثمانية الأساسية + اللي عملها المالك، بترتيبها. */
+    fun roles(): List<RoleInfo> = sql.query(
+        "SELECT key, COALESCE(name,key), COALESCE(built_in,0), COALESCE(sort,0) FROM roles ORDER BY sort, name",
+    ).map {
+        RoleInfo(
+            key = it[0] as String,
+            name = it[1] as? String ?: "",
+            builtIn = ((it[2] as? Number)?.toInt() ?: 0) != 0,
+            sort = (it[3] as? Number)?.toInt() ?: 0,
+        )
+    }
+
+    /**
+     * **وظيفة جديدة** (قرار مينا ١ يناير): الأدوار مش سبعة ثابتين — المالك والمدير يضيفوا مسمّى.
+     * المفتاح `custom-<uuid>`، و**الوظيفة تبدأ كله مقفول**: اللي مش في `permissions` يفضل مقفول.
+     * بترجّع (الخطأ، المفتاح) — واحدة منهم بس فيها قيمة.
+     */
+    fun addRole(actor: Role, name: String, permissions: Map<String, Boolean>): Pair<String?, String?> {
+        if (!capabilities(actor).manageCompany) return "الوظائف لصاحب الحساب والمدير بس." to null
+        val clean = name.trim()
+        if (clean.isEmpty()) return "اسم الوظيفة مش فاضي." to null
+        if (roles().any { it.name.trim() == clean }) return "فيه وظيفة بنفس الاسم." to null
+        val key = "custom-" + java.util.UUID.randomUUID().toString()
+        val sort = (roles().maxOfOrNull { it.sort } ?: 0) + 10
+        val now = System.currentTimeMillis()
+        sql.transaction {
+            sql.exec(
+                "INSERT INTO roles(key, name, built_in, sort, created_ms) VALUES(?,?,0,?,?)",
+                listOf(key, clean, sort, now),
+            )
+            for (p in PERMISSION_KEYS) {
+                val allowed = permissions[p.key] ?: false
+                sql.exec(
+                    "INSERT OR REPLACE INTO permissions(scope, ref, key, allowed, updated_ms) VALUES('role',?,?,?,?)",
+                    listOf(key, p.key, if (allowed) 1 else 0, now),
+                )
+            }
+        }
+        logAdd("role-$key", "role", "إضافة", "وظيفة", null, clean)
+        return null to key
+    }
+
+    /** حذف وظيفة عملها المالك: ممنوع على الأساسية، وممنوع لو عليها أعضاء. */
+    fun removeRole(actor: Role, key: String): String? {
+        if (!capabilities(actor).manageCompany) return "الوظائف لصاحب الحساب والمدير بس."
+        val role = roles().firstOrNull { it.key == key } ?: return "الوظيفة مش موجودة."
+        if (role.builtIn) return "الوظائف الأساسية ما بتتمسحش."
+        val count = (sql.query("SELECT COUNT(*) FROM members WHERE role = ?", listOf(key))
+            .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+        if (count > 0) return "فيه $count عضو بالوظيفة دي — غيّر وظيفتهم الأول."
+        sql.transaction {
+            sql.exec("DELETE FROM permissions WHERE scope = 'role' AND ref = ?", listOf(key))
+            sql.exec("DELETE FROM roles WHERE key = ?", listOf(key))
+        }
+        logAdd("role-$key", "role", "حذف", "وظيفة", role.name, null)
+        return null
+    }
+
+    /** **وظيفة العضو**: بتقبل أي مفتاح موجود في `roles` — الأساسي أو اللي عمله المالك. */
+    fun setMemberRoleKey(actor: Role, memberId: String, nextKey: String): String? {
+        if (!capabilities(actor).manageTeam) return "تغيير وظيفة العضو لصاحب الحساب بس."
+        val m = members().firstOrNull { it.id == memberId } ?: return "العضو مش موجود."
+        if (m.roleKey == "owner") return "صاحب الحساب ما بيتغيّرش."
+        if (nextKey == "owner") return "الملكية بتتنقل من زر «نقل الملكية»، مش بتغيير الوظيفة."
+        val target = roles().firstOrNull { it.key == nextKey } ?: return "الوظيفة مش موجودة."
+        sql.exec("UPDATE members SET role = ? WHERE id = ?", listOf(nextKey, memberId))
+        logAdd("member-$memberId", "member", "تغيير وظيفة", "الوظيفة", m.roleName, target.name)
+        return null
+    }
+
+    /** SHA-256 سادس عشري — الهاش الوحيد اللي بيتخزن للكود. */
+    private fun sha256(text: String): String {
+        val d = java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(d.size * 2)
+        for (b in d) sb.append(String.format("%02x", b))
+        return sb.toString()
+    }
+
     data class Member(
         val id: String,
         val name: String,
         val phone: String,
-        val role: Role,
+        /** **مفتاح الوظيفة** زي ما هو في جدول `roles` — ممكن يكون وظيفة عملها المالك. */
+        val roleKey: String,
         val locked: Boolean,
-    )
+        /** اسم الوظيفة اللي بيتعرض — الأساسية أو اللي المالك سماها. */
+        val roleName: String = "",
+    ) {
+        /** الدور للأربعة الأساسيين — الوظائف الجديدة بترجع مندوب (أقل صلاحية) في الكود القديم. */
+        val role: Role get() = Role.of(roleKey)
+    }
 
     fun members(): List<Member> = sql.query(
-        "SELECT id, COALESCE(name,''), COALESCE(phone,''), COALESCE(role,'rep'), COALESCE(locked,0) FROM members ORDER BY created_ms",
+        "SELECT m.id, COALESCE(m.name,''), COALESCE(m.phone,''), COALESCE(m.role,'rep'), COALESCE(m.locked,0)," +
+            " COALESCE(r.name, m.role) FROM members m LEFT JOIN roles r ON r.key = m.role ORDER BY m.created_ms",
         emptyList<String>(),
     ).map {
         Member(
             id = it[0] as String,
             name = it[1] as String? ?: "",
             phone = it[2] as String? ?: "",
-            role = Role.of(it[3] as? String),
+            roleKey = it[3] as? String ?: "rep",
             locked = ((it[4] as? Number)?.toInt() ?: 0) != 0,
+            roleName = it[5] as? String ?: "",
         )
     }
 
@@ -4204,9 +4580,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun defaultPriceList(): PriceList? = priceLists().firstOrNull { it.isDefault }
 
     /** قايمة العميل — `null` لو مش مربوط. */
-    fun partyPriceList(partyId: String): String? =
-        sql.query("SELECT price_list_id FROM parties WHERE id = ? LIMIT 1", listOf(partyId))
-            .firstOrNull()?.get(0) as? String
+    fun partyPriceList(partyId: String): String? {
+        val listId = sql.query("SELECT price_list_id FROM parties WHERE id = ? LIMIT 1", listOf(partyId))
+            .firstOrNull()?.get(0) as? String ?: return null
+        // **الرابط الميت ما بيتعتمدش**: لو القايمة اتشالت، العميل بيرجع للقايمة الافتراضية.
+        val exists = sql.query("SELECT 1 FROM price_lists WHERE id = ? LIMIT 1", listOf(listId)).isNotEmpty()
+        return if (exists) listId else null
+    }
 
     /** السعر اللي الفاتورة بتبدأ بيه للعميل ده: قايمته، وإلا الافتراضية. */
     fun priceFor(partyId: String?, productId: String): Double? {
@@ -4366,7 +4746,18 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             sql.exec("DELETE FROM price_lists WHERE id = ?", listOf(id))
             rewriteRows("price_list_prices", { rowListId(it) == id }, emptyList(), null)
             sql.exec("DELETE FROM price_list_prices WHERE list_id = ?", listOf(id))
+            // **صف الطرف في الملف بيتكتب كمان**: الجدول لوحده كان بيسيب رابط ميت بيرجع مع أول
+            // استعادة، وبعدها سعر العميل ما بياخدش القايمة الافتراضية وبيتغيّر لوحده.
+            val affected = sql.query("SELECT id, COALESCE(kind,'customer') FROM parties WHERE price_list_id = ?", listOf(id))
+                .mapNotNull { r -> (r[0] as? String)?.let { it to (r[1] as? String ?: "customer") } }
             sql.exec("UPDATE parties SET price_list_id = NULL WHERE price_list_id = ?", listOf(id))
+            for ((pid, kind) in affected) {
+                val table = partyTable(kind)
+                val seq = chunkOf(table, pid) ?: continue
+                val row = readRow(table, pid) ?: continue
+                row.put("price_list_id", JSONObject.NULL)
+                rewriteRows(table, { it.optString("id") == pid }, listOf(row), setOf(seq))
+            }
             logAdd(id, "price_list", "حذف", "القايمة", name, null)
         }
         return true
@@ -5381,6 +5772,24 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * **اللي اترجع خلاص من الأصل ده**: مجموع بنود المرتجعات المحتفظ بيها وضريبتها.
      * من غيره كل مرتجع بيقرّب نصيبه لوحده، ومجموع المرتجعات يختلف عن ضريبة الأصل بقرش.
      */
+    /**
+     * **الكمية المرتجعة قبل كده** لكل صنف على فاتورة أصل — السقف اللي أي مرتجع جديد بيقف عنده.
+     * (عيب ٨: مفيش أي مكان كان بيعرف الكمية اترجعت قد إيه، فكان ممكن يترجّع أكتر من اللي اتباع.)
+     */
+    fun returnedQty(origInvoiceId: String): Map<String, Double> =
+        sql.query(
+            """SELECT COALESCE(t.product_id,''),
+                      COALESCE(SUM(COALESCE(t.qty,0) * COALESCE(t.unit_factor,1)),0)
+               FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+               WHERE i.ref_invoice_id = ? AND COALESCE(i.kept,1) = 1
+                 AND t.product_id IS NOT NULL AND t.product_id <> ''
+               GROUP BY COALESCE(t.product_id,'')""",
+            listOf(origInvoiceId),
+        ).mapNotNull { r ->
+            val pid = r[0] as? String ?: return@mapNotNull null
+            pid to ((r[1] as? Number)?.toDouble() ?: 0.0)
+        }.toMap()
+
     fun previousReturns(origInvoiceId: String): ReturnTotals {
         val row = sql.query(
             """SELECT COALESCE(SUM(COALESCE(subtotal,0)),0), COALESCE(SUM(COALESCE(tax_amount,0)),0),
@@ -5404,8 +5813,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             listOf(refInvoiceId),
         ).firstOrNull() ?: return null
         val lines = sql.query(
+            // **خصم السطر بينتقل للمرتجع** (عيب ٧): بند اتشرى بخصم ١٠٪ واترجّع كان بيرجّع
+            // الإجمالي كامل، فالعميل بياخد أكتر من اللي دفع.
             """SELECT t.product_id, COALESCE(t.product_name,''), t.unit, COALESCE(t.qty,0),
-                      COALESCE(t.price,0), COALESCE(t.unit_factor,1), COALESCE(t.unit_cost,0)
+                      COALESCE(t.price,0), COALESCE(t.unit_factor,1), COALESCE(t.unit_cost,0),
+                      COALESCE(t.discount_kind,''), COALESCE(t.discount_value,0)
                FROM invoice_items t WHERE t.invoice_id = ? ORDER BY t.rowid""",
             listOf(refInvoiceId),
         ).map {
@@ -5417,6 +5829,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 price = (it[4] as? Number)?.toDouble() ?: 0.0,
                 unitFactor = (it[5] as? Number)?.toDouble() ?: 1.0,
                 unitCost = ((it[6] as? Number)?.toDouble() ?: 0.0).takeIf { c -> c > 0 },
+                discountKind = (it[7] as? String)?.ifBlank { null },
+                discountValue = (it[8] as? Number)?.toDouble() ?: 0.0,
             )
         }
         return RefInvoice(

@@ -1,6 +1,7 @@
 package com.almandoub.nativeapp
 
 import java.time.LocalDate
+import java.util.zip.ZipInputStream
 
 /**
  * **استيراد Excel و CSV**: قراءة الملف، تدوير العناوين، تطبيع الأسماء، تخمين الأعمدة،
@@ -272,5 +273,186 @@ object SheetImport {
     private fun safeDate(y: Int, m: Int, d: Int): String? {
         if (y < 2000 || y > 2035 || m !in 1..12 || d !in 1..31) return null
         return try { LocalDate.of(y, m, d).toString() } catch (e: Throwable) { null }
+    }
+}
+
+/**
+ * **قارئ xlsx بالبث** — ملف إكسل من غير أي مكتبة: فك الـzip، وقراءة XML حرف وراء حرف.
+ *
+ * السبب: مواصفة مينا (§١١) بتطلب رام ثابتة مهما كان حجم الملف، فممنوع تحميل الشيت كله في
+ * الرام. الصفوف بتوصل واحدة واحدة لـ`onRow`، واللي بيتخزن بس: الأسماء المشتركة و٥ صفوف معاينة.
+ */
+object XlsxReader {
+
+    /** أسماء الشيتات بترتيبها في الملف. */
+    fun sheets(open: () -> java.io.InputStream): List<String> {
+        val out = ArrayList<String>()
+        val workbook = entry(open, "xl/workbook.xml") ?: return out
+        for (tag in Regex("<sheet\\b[^>]*>").findAll(workbook)) {
+            val name = attr(tag.value, "name") ?: continue
+            out.add(unescape(name))
+        }
+        return out
+    }
+
+    /** مسار ملف الشيت رقم `index` (٠ = الأول) جوه الـzip. */
+    fun sheetPath(open: () -> java.io.InputStream, index: Int): String {
+        val workbook = entry(open, "xl/workbook.xml")
+        val rels = entry(open, "xl/_rels/workbook.xml.rels")
+        if (workbook == null) return "xl/worksheets/sheet${index + 1}.xml"
+        val sheets = Regex("<sheet\\b[^>]*>").findAll(workbook).toList()
+        val tag = sheets.getOrNull(index)?.value
+        val rid = tag?.let { attr(it, "r:id") }
+        if (rid != null && rels != null) {
+            for (rel in Regex("<Relationship\\b[^>]*>").findAll(rels)) {
+                if (attr(rel.value, "Id") == rid) {
+                    val target = attr(rel.value, "Target") ?: continue
+                    val clean = target.removePrefix("/").removePrefix("xl/")
+                    return if (clean.startsWith("worksheets/")) "xl/$clean" else "xl/$clean"
+                }
+            }
+        }
+        return "xl/worksheets/sheet${index + 1}.xml"
+    }
+
+    /** **الصفوف بالبث**: كل صف بيوصل لوحده، والأعمدة الفاضية بتتحول لـ`""`. */
+    fun rows(open: () -> java.io.InputStream, sheetIndex: Int, onRow: (List<String>) -> Unit) {
+        val shared = sharedStrings(open)
+        val path = sheetPath(open, sheetIndex)
+        val input = ZipInputStream(open())
+        try {
+            var e = input.nextEntry
+            while (e != null && e.name != path) e = input.nextEntry
+            if (e == null) return
+            parseSheet(java.io.BufferedReader(java.io.InputStreamReader(input, Charsets.UTF_8), 1 shl 16), shared, onRow)
+        } finally {
+            input.close()
+        }
+    }
+
+    private fun sharedStrings(open: () -> java.io.InputStream): List<String> {
+        val xml = entry(open, "xl/sharedStrings.xml") ?: return emptyList()
+        val out = ArrayList<String>()
+        for (si in Regex("<si\\b[^>]*>(.*?)</si>", RegexOption.DOT_MATCHES_ALL).findAll(xml)) {
+            val texts = Regex("<t\\b[^>]*>(.*?)</t>", RegexOption.DOT_MATCHES_ALL).findAll(si.groupValues[1])
+            out.add(texts.joinToString("") { unescape(it.groupValues[1]) })
+        }
+        return out
+    }
+
+    private fun entry(open: () -> java.io.InputStream, name: String): String? {
+        val input = ZipInputStream(open())
+        try {
+            var e = input.nextEntry
+            while (e != null) {
+                if (e.name == name) return input.readBytes().toString(Charsets.UTF_8)
+                e = input.nextEntry
+            }
+            return null
+        } finally {
+            input.close()
+        }
+    }
+
+    /** قراءة شيت XML حرف وراء حرف: مفيش DOM ومفيش تحميل للشيت كله. */
+    private fun parseSheet(r: java.io.Reader, shared: List<String>, onRow: (List<String>) -> Unit) {
+        val buf = java.io.PushbackReader(r, 2)
+        val cells = ArrayList<String>()
+        var col = -1
+        var rowHasCells = false
+        var cellType: String? = null
+        var inValue = false
+        var inInline = false
+        val text = StringBuilder()
+
+        fun flushCell() {
+            if (col < 0) return
+            while (cells.size <= col) cells.add("")
+            cells[col] = text.toString()
+            text.setLength(0)
+        }
+
+        while (true) {
+            val c = buf.read()
+            if (c < 0) break
+            if (c != '<'.code) { if (inValue) text.append(c.toChar()); continue }
+            val tag = StringBuilder()
+            var d = buf.read()
+            while (d >= 0 && d != '>'.code) { tag.append(d.toChar()); d = buf.read() }
+            val t = tag.toString()
+            when {
+                t.startsWith("row") && !t.startsWith("row/") -> { cells.clear(); col = -1; rowHasCells = false }
+                t == "/row" -> {
+                    if (rowHasCells) onRow(ArrayList(cells))
+                    cells.clear(); rowHasCells = false
+                }
+                t.startsWith("c ") || t == "c" -> {
+                    val ref = attr(t, "r")
+                    col = ref?.let { columnIndex(it) } ?: (col + 1)
+                    cellType = attr(t, "t")
+                    text.setLength(0)
+                    rowHasCells = true
+                }
+                t == "/c" -> {
+                    val raw = text.toString()
+                    val v = when (cellType) {
+                        "s" -> raw.trim().toIntOrNull()?.let { shared.getOrNull(it) } ?: ""
+                        "inlineStr" -> raw
+                        else -> raw
+                    }
+                    text.setLength(0)
+                    text.append(v)
+                    flushCell()
+                }
+                t == "v" -> inValue = true
+                t == "/v" -> inValue = false
+                t.startsWith("is") && !t.startsWith("is/") -> { inInline = true; inValue = true; text.setLength(0) }
+                t == "/is" -> { inInline = false; inValue = false }
+                t.startsWith("t") && !t.startsWith("t/") -> if (inInline || cellType == "inlineStr") inValue = true
+                t == "/t" -> if (inInline) inValue = false
+                t.startsWith("f") -> { /* معادلة: بناخد ناتجها من <v> */ }
+            }
+        }
+    }
+
+    /** `B7` → ١ (العمود B). */
+    fun columnIndex(ref: String): Int {
+        var n = 0
+        var seen = false
+        for (ch in ref) {
+            if (ch.isLetter()) { n = n * 26 + (ch.uppercaseChar() - 'A' + 1); seen = true } else if (seen) break
+        }
+        return if (seen) n - 1 else -1
+    }
+
+    private fun attr(tag: String, name: String): String? =
+        Regex("\\b" + Regex.escape(name) + "\\s*=\\s*\"([^\"]*)\"").find(tag)?.groupValues?.get(1)
+
+    private fun unescape(s: String): String {
+        if (!s.contains('&')) return s
+        val sb = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            val ch = s[i]
+            if (ch == '&') {
+                val end = s.indexOf(';', i)
+                if (end > i) {
+                    val ent = s.substring(i + 1, end)
+                    val rep = when {
+                        ent == "amp" -> "&"
+                        ent == "lt" -> "<"
+                        ent == "gt" -> ">"
+                        ent == "quot" -> "\""
+                        ent == "apos" -> "'"
+                        ent.startsWith("#x") -> ent.drop(2).toIntOrNull(16)?.toChar()?.toString()
+                        ent.startsWith("#") -> ent.drop(1).toIntOrNull()?.toChar()?.toString()
+                        else -> null
+                    }
+                    if (rep != null) { sb.append(rep); i = end + 1; continue }
+                }
+            }
+            sb.append(ch); i++
+        }
+        return sb.toString()
     }
 }

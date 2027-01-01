@@ -267,6 +267,12 @@ object AndroidDb {
         }.apply { name = "db-open" }.start()
     }
 
+    /**
+     * **القاعدة لو مفتوحة** — من غير ما يفتحها. فحص الصلاحية بيتنادى من الشاشات على الـmain
+     * thread، فممنوع يفتح القاعدة (الفتح الأول ممكن يعمل `migrate()`).
+     */
+    fun peek(): BackupStore? = store
+
     fun get(context: Context): BackupStore {
         store?.let { return it }
         synchronized(this) {

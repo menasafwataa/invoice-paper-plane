@@ -64,9 +64,13 @@ class BackupRoundTripTest {
         // البيان = الجهاز: كل عدد وكل مجموع فلوس (في الجداول اللي الجهاز بيخزّنها)
         val vsDevice = BackupNumbers.diffProjected(device, written.numbers)
         assertTrue("النسخة مش مطابقة للجهاز: " + vsDevice.joinToString(" · "), vsDevice.isEmpty())
+        // **اللي كان + اللي البرنامج بيزرعه بنفسه** (الوظائف الثمانية وأي جدول بيتزرع في الشكل):
+        // رقم ثابت كان بيكسر مع كل جدول جديد، والمقارنة نفسها لازم تفضل شغالة.
+        val seeded = listOf("roles", "members", "permissions", "scheduled_messages", "activity_log")
+            .sumOf { device.count(it) }.toLong()
         assertEquals(
             "عدد صفوف الملف",
-            imported.rows.toLong() + device.count("settings").toLong(),
+            imported.rows.toLong() + device.count("settings").toLong() + seeded,
             written.numbers.totalRows.toLong(),
         )
         // الجداول اللي الـnative مش بيحوّلها لجدول مقروء لازم تكون في الملف برضه
