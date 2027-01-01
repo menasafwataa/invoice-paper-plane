@@ -170,6 +170,16 @@ object Reports {
             ),
         )
         val expenses = db.expenseTotal(from, to)
+        val docsInPeriod = d(
+            db.reportRows(
+                "SELECT COUNT(*) FROM invoices WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?",
+                listOf(from, to),
+            ).firstOrNull()?.getOrNull(0),
+        )
+        // **مفيش مستندات ولا مصروفات**: التقرير بيقول «مفيش»، ما بيطلّعش صفر كأنه ربح حقيقي.
+        if (docsInPeriod == 0.0 && expenses == 0.0) {
+            return stub(Kind.PROFIT, from, to, now, "مفيش بيانات في الفترة — مفيش مستندات ولا مصروفات.")
+        }
         // **الطرح من الأرقام المقرّبة**: اللي على الورق بيقفل بالقرش، مفيش كسر مخبّي.
         val netProfit = Money.round2(grossProfit - returnProfit - discount - expenses)
         val summary = listOf(
@@ -224,6 +234,10 @@ object Reports {
                ORDER BY sales DESC LIMIT 300""",
             listOf(from, to, from, to),
         )
+        // **مفيش بيانات ≠ صفر**: الفترة الفاضية بتقول «مفيش»، ما بتطلعش أرقام صفر كأنها حقيقة.
+        if (rows.isEmpty()) {
+            return stub(Kind.BY_CUSTOMER, from, to, now, "مفيش بيانات في الفترة — مفيش عملاء عليهم حركة.")
+        }
         var totalSales = 0.0
         var totalReturns = 0.0
         var totalPaid = 0.0
@@ -383,6 +397,11 @@ object Reports {
                GROUP BY i.cairo_day, COALESCE(t.product_id,'')""",
             listOf(from, to),
         )
+        // **مفيش بيانات ≠ صفر**: الفترة الفاضية بتقول «مفيش»، ما بتطلعش أرقام صفر كأنها حقيقة.
+        if (rows.isEmpty()) {
+            return stub(if (g == Granularity.DAY) Kind.PRODUCTS_DAY else if (g == Granularity.WEEK) Kind.PRODUCTS_WEEK else if (g == Granularity.MONTH) Kind.PRODUCTS_MONTH else Kind.PRODUCTS_YEAR,
+                from, to, now, "مفيش مبيعات في الفترة — مفيش أصناف تتحسب.")
+        }
         // بكت لكل مدة، وجوه كل بكت الصنف.
         val buckets = LinkedHashMap<String, LinkedHashMap<String, Acc>>()
         val byProduct = LinkedHashMap<String, Acc>()
@@ -487,6 +506,10 @@ object Reports {
                ORDER BY cairo_day DESC, COALESCE(number_tail,0) DESC LIMIT 300""",
             listOf(from, to),
         )
+        // **مفيش بيانات ≠ صفر**: الفترة الفاضية بتقول «مفيش»، ما بتطلعش أرقام صفر كأنها حقيقة.
+        if (rows.isEmpty()) {
+            return stub(Kind.INVOICES, from, to, now, "مفيش مستندات في الفترة.")
+        }
         val counts = LinkedHashMap<String, Int>()
         val totals = LinkedHashMap<String, Double>()
         val out = rows.map { r ->
@@ -539,6 +562,10 @@ object Reports {
                GROUP BY pid ORDER BY 4 DESC""",
             listOf(from, to),
         )
+        // **مفيش بيانات ≠ صفر**: الفترة الفاضية بتقول «مفيش»، ما بتطلعش أرقام صفر كأنها حقيقة.
+        if (rows.isEmpty()) {
+            return stub(Kind.BY_SUPPLIER, from, to, now, "مفيش مشتريات في الفترة.")
+        }
         var purchases = 0.0
         var returns = 0.0
         var paid = 0.0
@@ -595,6 +622,10 @@ object Reports {
                ORDER BY cairo_day DESC LIMIT 2000""",
             listOf(from, to),
         )
+        // **مفيش مستندات ≠ ضريبة صفر**: الفترة الفاضية بتقول «مفيش».
+        if (rows.isEmpty()) {
+            return stub(Kind.TAX, from, to, now, "مفيش بيانات في الفترة — مفيش مستندات عليها ضريبة.")
+        }
         var saleTax = 0.0
         var returnTax = 0.0
         var purchaseTax = 0.0
@@ -727,6 +758,10 @@ object Reports {
 
         val (custBuckets, custRows) = build(listOf("cash_sale", "credit_sale"))
         val (supBuckets, supRows) = build(listOf("purchase"))
+        // **مفيش أرصدة مستحقة**: يقول كده بدل جدول فاضي بمجاميع صفر.
+        if (custRows.isEmpty() && supRows.isEmpty()) {
+            return stub(Kind.AGING, from, to, now, "مفيش أرصدة مستحقة في الفترة — مفيش فواتير عليها باقي.")
+        }
         fun total(b: Map<Age, Double>) = Money.round2(b.values.sum())
         val summary = listOf(
             Line("على العملاء — ٠–٣٠", Paper.money(custBuckets[Age.D30] ?: 0.0)),
