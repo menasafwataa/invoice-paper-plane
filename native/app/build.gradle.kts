@@ -45,7 +45,7 @@ android {
 
     defaultConfig {
         applicationId = "com.almandoub.nativeapp"
-        minSdk = 26
+        minSdk = 23
         targetSdk = 34
         versionCode = 20000
         versionName = "2.0.0"
