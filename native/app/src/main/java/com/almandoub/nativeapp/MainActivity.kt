@@ -605,6 +605,25 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, ActivityLogActivity::class.java))
             })
         }
+        // **العملاء والموردين**: نفس شاشة الأطراف بنوعها.
+        if (StoreInfo.can(this, "customers")) {
+            barViews.add(actionTile("العملاء", R.drawable.ic_accounts, Tokens.purchase, Tokens.violetDark) {
+                startActivity(Intent(this, PartiesActivity::class.java).putExtra("kind", "customer"))
+            })
+            barViews.add(actionTile("الموردين", R.drawable.ic_supplier, Tokens.docOrder, Tokens.docOrderDark) {
+                startActivity(Intent(this, PartiesActivity::class.java).putExtra("kind", "supplier"))
+            })
+        }
+        // **المصروفات**: شاشة المصروفات الموجودة.
+        barViews.add(actionTile("المصروفات", R.drawable.ic_expense, Tokens.negative, Tokens.coralDark) {
+            startActivity(Intent(this, ExpensesActivity::class.java))
+        })
+        // **زيارات اليوم**: شاشة الزيارات الموجودة.
+        if (StoreInfo.can(this, "visits")) {
+            barViews.add(actionTile("زيارات اليوم", R.drawable.ic_visits, Tokens.info, Tokens.skyDark) {
+                startActivity(Intent(this, VisitsActivity::class.java))
+            })
+        }
         if (StoreInfo.can(this, "settings")) {
             barViews.add(actionTile("الإعدادات", R.drawable.ic_settings, Tokens.textSecondary, Tokens.textPrimary) {
                 startActivity(Intent(this, SettingsActivity::class.java))
