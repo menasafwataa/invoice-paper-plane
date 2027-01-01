@@ -1,3 +1,7 @@
+import java.io.File
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -17,9 +21,9 @@ fun certSha256(): String {
     val password = System.getenv("ALMANDOUB_KEYSTORE_PASSWORD") ?: return ""
     val alias = System.getenv("ALMANDOUB_KEY_ALIAS") ?: return ""
     return try {
-        val ks = java.security.KeyStore.getInstance(java.io.File(path), password.toCharArray())
+        val ks = KeyStore.getInstance(File(path), password.toCharArray())
         val cert = ks.getCertificate(alias) ?: return ""
-        java.security.MessageDigest.getInstance("SHA-256")
+        MessageDigest.getInstance("SHA-256")
             .digest(cert.encoded)
             .joinToString("") { "%02x".format(it) }
     } catch (e: Throwable) {
