@@ -9,7 +9,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.After
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -35,6 +37,17 @@ class DocumentPermissionsTest {
     init { EncryptedDb.forcePlainForTests = true }
 
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
+
+    /**
+     * **الدور مالك قبل كل تست وبعده**: `the_device_role_closes_the_buttons_on_the_phone` بيحوّل
+     * الجهاز لمندوب، والقيمة دي بتفضل في `SecureStore` والكاش بعد التست — فتست تاني بيقرا
+     * «مندوب» وهو متوقع مالك.
+     */
+    @Before
+    fun ownerDevice() = TestState.resetRole(ctx)
+
+    @After
+    fun restoreOwner() = TestState.resetRole(ctx)
 
     private fun person(role: Role) = Person("u-${role.key}", role.label, role)
 

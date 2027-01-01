@@ -34,6 +34,8 @@ class ScreensFixesTest {
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun store(): BackupStore {
+        // **كاش الدور ستاتيك**: لو تست قبله غيّر الدور، الكاش بيفضل شايل القديم.
+        TestState.resetRole(ctx)
         AndroidDb.reset(ctx)
         val s = AndroidDb.get(ctx)
         s.setSetting("first_open_done", "1")
@@ -479,8 +481,12 @@ class ScreensFixesTest {
     fun home_tiles_follow_custom_permissions_after_the_database_opens() {
         val s = store()
         // مندوب + المالك قافل «الشيكات» بالاسم في جدول الصلاحيات
+        // **الدور بيتقرا من المشفّر والكاش**: تغيير الـprefs لوحده مش كفاية — لازم يتكتب في
+        // `SecureStore` والكاش يتفضّى، وإلا الاختبار بيشوف دور تست قبله (مالك) والبلاطات تفضل ظاهرة.
+        SecureStore.put(ctx, "role", Role.REP.key)
         ctx.getSharedPreferences("almandoub-native-prefs", Context.MODE_PRIVATE)
             .edit().putString("role", Role.REP.key).apply()
+        StoreInfo.invalidateRole()
         s.sql.exec(
             "INSERT OR REPLACE INTO permissions(scope, ref, key, allowed, updated_ms) VALUES('role','rep','cheques',0,1)",
         )
@@ -494,6 +500,7 @@ class ScreensFixesTest {
             assertFalse("الشيكات مقفولة بالتخصيص", t.any { it.trim() == "الشيكات" })
             assertTrue("باقي البلاطات ظاهرة", t.any { it.trim() == "فاتورة جديدة" })
         } finally {
+            TestState.resetRole(ctx)
             ctx.getSharedPreferences("almandoub-native-prefs", Context.MODE_PRIVATE)
                 .edit().remove("role").remove("enc_role").apply()
         }

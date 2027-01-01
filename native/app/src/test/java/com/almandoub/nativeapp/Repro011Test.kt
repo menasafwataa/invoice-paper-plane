@@ -3,6 +3,7 @@ package com.almandoub.nativeapp
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,6 +17,13 @@ class Repro011Test {
 
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
     private fun dbFile() = ctx.getDatabasePath("almandoub-native.db")
+
+    /**
+     * **قاعدة فاضية قبل المسار القديم**: من غير كده ملف v3 من تست سابق بيفضل في مكانه،
+     * و`SQLiteOpenHelper(version = 2)` بيرفض يفتحه: «Can't downgrade database from version 3 to 2».
+     */
+    @Before
+    fun freshDatabase() = TestState.freshDatabase(ctx)
 
     @Test
     fun old_db_then_0_1_1_path() {

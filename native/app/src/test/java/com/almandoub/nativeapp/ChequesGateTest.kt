@@ -2,6 +2,7 @@ package com.almandoub.nativeapp
 
 import android.content.Context
 import org.junit.After
+import org.junit.Before
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -43,16 +44,25 @@ class ChequesGateTest {
         LicenseStore.resetVerifier()
     }
 
+    /**
+     * **جهاز نضيف قبل كل تست**: تست تاني في نفس التشغيل ممكن يكون ساب دور «مندوب» أو ترخيص
+     * مفعّل — الاتنين بيفتحوا/يقفلوا الشاشة من غير ما تكون هي غلط.
+     */
+    @Before
+    fun cleanDevice() {
+        TestState.freshDatabase(ctx)
+        TestState.resetRole(ctx)
+        TestState.resetLicense(ctx)
+    }
+
     @Test
     fun the_cheques_screen_does_not_open_without_the_paid_version() {
-        AndroidDb.reset(ctx)
         val screen = Robolectric.buildActivity(ChequesActivity::class.java).create().get()
         assertTrue("من غير تفعيل الشاشة بتقفل", screen.isFinishing)
     }
 
     @Test
     fun the_cheques_screen_opens_on_a_paid_device_with_the_permission() {
-        AndroidDb.reset(ctx)
         activate()
         val screen = Robolectric.buildActivity(ChequesActivity::class.java).create().get()
         assertFalse("مدفوع + الصلاحية = الشاشة بتفتح", screen.isFinishing)
