@@ -23,6 +23,19 @@ object License {
 
     const val CODE_VERSION = "V2"
 
+    /**
+     * **آخر يوم نقبل فيه نقل ترخيص قديم** (قرار مينا، ١ يناير ٢٠٢٧).
+     *
+     * البرنامج الجديد حزمة تانية (`com.almandoub.nativeapp`) ومتوقّع بمفتاح تاني، فبصمة الجهاز
+     * اللي الكود القديم اتوقّع عليها بقت مختلفة — يعني الكود القديم عمره ما هيتحقق على البصمة
+     * الجديدة. عشان كده فيه مسار نقل محدود بوقت: الكود القديم + بصمته القديمة ⇒ يتحوّل لترخيص
+     * مربوط بجهاز النهاردة. بعد التاريخ ده المسار بيتقفل، واللي جوه بيشتغل لحد تاريخه.
+     */
+    const val MOVE_UNTIL = "2027-06-30"
+
+    /** مسار النقل مفتوح النهاردة؟ */
+    fun moveOpen(todayIso: String): Boolean = todayIso.isNotEmpty() && todayIso <= MOVE_UNTIL
+
     private const val B32 = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
     data class License(val code: String, val expires: String, val phone: String, val device: String)

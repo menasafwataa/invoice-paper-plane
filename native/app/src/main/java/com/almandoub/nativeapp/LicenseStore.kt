@@ -167,6 +167,9 @@ object LicenseStore {
             put("phone", stored.phone)
             put("device", stored.device)
             put("lastSeen", stored.lastSeenDay)
+            // الترخيص المتنقل بس: البصمة اللي الكود اتوقّع عليها. التراخيص العادية بتتكتب زي ما
+            // كانت بالحرف، فالشكل المحفوظ على الأجهزة القديمة ما بيتغيّرش.
+            if (stored.movedFrom.isNotBlank()) put("movedFrom", stored.movedFrom)
         }.toString()
         invalidate()
         if (!securePut(ctx, KEY, json)) return false
@@ -205,6 +208,79 @@ object LicenseStore {
         return result
     }
 
+    /** نتيجة نقل ترخيص قديم على الجهاز ده. */
+    sealed class MoveOutcome {
+        data class Ok(val expires: String) : MoveOutcome()
+        data class Bad(val reason: String) : MoveOutcome()
+    }
+
+    /**
+     * **نقل تفعيل من النسخة القديمة** (قرار مينا، ١ يناير ٢٠٢٧).
+     *
+     * البرنامج الجديد حزمة تانية ومتوقّع بمفتاح تاني، فبصمة الجهاز اللي الكود القديم اتوقّع عليها
+     * بقت مختلفة — والكود القديم عمره ما هيتحقق على بصمة النهاردة. عشان كده العميل بيدخل
+     * **الكود + البصمة القديمة** (الاتنين في إعدادات البرنامج القديم)، والتوقيع Ed25519 بيتحقق
+     * على القديمة، والترخيص بيتحفظ مربوط بجهاز النهاردة.
+     *
+     * كل الشغل (التحقق + الـKeystore) على خيط المفتاح، والـmain thread بيستنى بمهلة زي باقي
+     * عمليات الترخيص.
+     */
+    fun move(ctx: Context, rawCode: String, oldFingerprint: String): MoveOutcome {
+        val today = today(ctx)
+        val current = StoreInfo.deviceFingerprint(ctx)
+        val outcome = awayFromMain { doMove(ctx, rawCode, oldFingerprint, current, today) }
+        return outcome ?: MoveOutcome.Bad(
+            if (lastKeystoreTimedOut) {
+                "مش قادر أحفظ الترخيص دلوقتي — اقفل البرنامج وافتحه تاني وجرّب."
+            } else {
+                "مش قادر أنقل الترخيص على الجهاز ده — التخزين المحمي مش متاح. جرّب تاني."
+            },
+        )
+    }
+
+    private fun doMove(
+        ctx: Context,
+        rawCode: String,
+        oldFingerprint: String,
+        currentFingerprint: String,
+        today: String,
+    ): MoveOutcome {
+        if (!License.moveOpen(today)) {
+            return MoveOutcome.Bad(
+                "فترة نقل التفعيل من النسخة القديمة خلصت في " + Paper.ltr(License.MOVE_UNTIL) +
+                    ". محتاج كود جديد للجهاز ده — اطلبه من «اطلب تفعيل».",
+            )
+        }
+        if (rawCode.isBlank()) return MoveOutcome.Bad("اكتب كود التفعيل القديم الأول.")
+        val old = License.fingerprintKey(oldFingerprint)
+        if (old.length < 6) {
+            return MoveOutcome.Bad("اكتب بصمة الجهاز القديم زي ما هي في إعدادات البرنامج القديم (XXXXX-XXXXX).")
+        }
+        if (old == License.fingerprintKey(currentFingerprint)) {
+            return MoveOutcome.Bad("الكود ده للجهاز ده — اكتبه في خانة «كود التفعيل» العادية تحت.")
+        }
+        // **نفس نقطة التحقق بتاعة المتجر** (الافتراضي هو `License.verify` الحقيقي): الاختبار
+        // بيحقن تحققًا مزيّفًا، والإنتاج بيشوف التوقيع الحقيقي.
+        return when (val r = verifier(rawCode, oldFingerprint, today)) {
+            is License.Result.Ok -> {
+                val (stored, reason) = Entitlements.transfer(
+                    r.license,
+                    currentFingerprint,
+                    today,
+                    load(ctx),
+                )
+                if (stored == null) {
+                    MoveOutcome.Bad(reason ?: "مش قادر أنقل الترخيص ده.")
+                } else if (!save(ctx, stored)) {
+                    MoveOutcome.Bad("مش قادر أحفظ الترخيص على الجهاز ده — التخزين المحمي مش متاح.")
+                } else {
+                    MoveOutcome.Ok(stored.expires)
+                }
+            }
+            is License.Result.Bad -> MoveOutcome.Bad(r.reason)
+        }
+    }
+
     fun paid(ctx: Context): Boolean = status(ctx).paid
 
     /** كود التفعيل المخزّن (للعرض في الإعدادات). */
@@ -222,6 +298,7 @@ object LicenseStore {
             device = o.optString("device", ""),
             lastSeenDay = o.optString("lastSeen", ""),
             legacy = false,
+            movedFrom = o.optString("movedFrom", ""),
         )
     } catch (e: Throwable) {
         null

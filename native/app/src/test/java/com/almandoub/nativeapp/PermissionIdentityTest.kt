@@ -30,7 +30,7 @@ class PermissionIdentityTest {
 
     /** جهاز ماسكه محاسب: عضوية في الجدول + ربط الجهاز بيها. */
     private fun deviceAs(s: BackupStore, role: Role): String {
-        val (id, error) = s.addMember(Role.OWNER, "عضو ${role.label}", "01000000009", role)
+        val (id, error) = s.addMember(Role.OWNER, "عضو ${role.label}", "01000000009", role.key)
         assertNull(error)
         assertNotNull(id)
         assertNull(StoreInfo.adoptMember(ctx, id!!, role.key))

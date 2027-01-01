@@ -1,6 +1,7 @@
 package com.almandoub.nativeapp
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.view.View
@@ -239,6 +240,11 @@ class SettingsActivity : ChildActivity() {
         }
         versionCard.addView(saveCode)
         versionCard.addView(codeResult)
+        // **نقل التفعيل من البرنامج القديم**: الحزمة ومفتاح التوقيع اتغيّروا، فالكود القديم
+        // محتاج شاشة تاخده مع البصمة القديمة وتحوّله لترخيص مربوط بالجهاز ده.
+        val move = Tokens.action(this, "انقل تفعيلك من النسخة القديمة")
+        move.setOnClickListener { startActivity(Intent(this, LicenseMoveActivity::class.java)) }
+        versionCard.addView(move)
         // **البصمة بدوسة واحدة**: تنسخ للنص عشان يبعتها في رسالة واحدة ويجيب كود.
         val fp = StoreInfo.deviceFingerprint(this)
         val fpView = TextView(this).apply {
@@ -280,8 +286,9 @@ class SettingsActivity : ChildActivity() {
         versionCard.addView(requestLine)
         versionCard.addView(
             small(
-                "ده تطبيق جديد، فالكود القديم بتاع البرنامج التاني مش بيشتغل عليه — محتاج كود للبصمة دي. " +
-                    "ابعت البصمة اللي فوق وهيوصلك كود."
+                "ده تطبيق جديد بحزمة ومفتاح توقيع جداد، فكود البرنامج القديم ما بيشتغلش هنا لوحده — " +
+                    "دوس «انقل تفعيلك من النسخة القديمة» واكتب الكود مع بصمة الجهاز القديمة. " +
+                    "ولو معندكش كود قديم، ابعت البصمة اللي فوق وهيوصلك كود للجهاز ده."
             )
         )
         versionCard.addView(

@@ -25,6 +25,14 @@ data class StoredLicense(
     val lastSeenDay: String,
     /** اتخزن بالشكل القديم (نص عادي) ولسه ما اترحّلش. */
     val legacy: Boolean = false,
+    /**
+     * **البصمة اللي الكود موقّع عليها فعلًا، لو الترخيص اتنقل** (١ يناير ٢٠٢٧).
+     *
+     * الترخيص اللي بيتنقل من البرنامج القديم بيتحفظ مربوط بجهاز النهاردة ([device])، والتوقيع
+     * بيفضل على البصمة القديمة ([movedFrom]) — لأن الكود اتوقّع عليها ومفيش مفتاح خاص عندنا
+     * نعمل بيه كود جديد. التحقق بيفضل Ed25519 كل قراءة، بس على البصمة القديمة.
+     */
+    val movedFrom: String = "",
 )
 
 sealed class Entitlement {
@@ -70,9 +78,11 @@ object Entitlements {
         if (License.fingerprintKey(stored.device) != License.fingerprintKey(fingerprint)) {
             return Entitlement.Free("الترخيص ده مش للجهاز ده — اطلب كود بالبصمة اللي على الشاشة.")
         }
-        // ٢) التوقيع — كل مرة، مش وقت الكتابة بس.
+        // ٢) التوقيع — كل مرة، مش وقت الكتابة بس. والترخيص المتنقل بيتحقق على البصمة اللي
+        // الكود اتوقّع عليها (القديمة)، مش على بصمة الجهاز الجديد اللي الترخيص اتنقل عليه.
         val day = effectiveDay(stored, todayIso)
-        when (val r = verify(stored.code, stored.device, day)) {
+        val signedFor = if (stored.movedFrom.isNotBlank()) stored.movedFrom else stored.device
+        when (val r = verify(stored.code, signedFor, day)) {
             is License.Result.Ok -> {
                 val left = dayDiff(day, r.license.expires)
                 return Entitlement.Paid(r.license.expires, r.license.device, if (left < 0) 0 else left)
@@ -103,6 +113,45 @@ object Entitlements {
         pinSet: Boolean,
         alreadyDone: Boolean,
     ): Boolean = !alreadyDone && !pinSet && role != Role.OWNER && entitlement is Entitlement.Paid
+
+    /**
+     * **نقل ترخيص قديم على الجهاز الجديد** (قرار مينا، ١ يناير ٢٠٢٧).
+     *
+     * بياخد نتيجة تحقق **ناجحة** (توقيع Ed25519 صح، والكود لسه ما خلصش) وبيرجّع الترخيص اللي
+     * بيتحفظ: مربوط بجهاز النهاردة، والتوقيع على البصمة القديمة اللي الكود اتعمل عليها.
+     *
+     * ليه محتاج البصمة القديمة: الكود نفسه `V2.<موبايل>.<تاريخ>.<توقيع>` ومفيهوش البصمة —
+     * التوقيع على `almandoub-license-v2|phone|expires|fingerprint`، فمن غير البصمة القديمة
+     * مفيش طريقة نبني الرسالة الموقّعة أصلًا. العميل بيجيبها من إعدادات البرنامج القديم
+     * (نفس الشاشة اللي فيها الكود).
+     *
+     * **الحدود بصراحة**: من غير سيرفر، «الكود اتستخدم» بيتعلّم على الجهاز اللي اتنقل عليه بس.
+     * يعني الكود الواحد ممكن يتنقل على أكتر من جهاز لحد ما الفترة تقفل ([License.MOVE_UNTIL]).
+     */
+    fun transfer(
+        verified: License.License,
+        currentDevice: String,
+        todayIso: String,
+        existing: StoredLicense? = null,
+    ): Pair<StoredLicense?, String?> {
+        if (!License.moveOpen(todayIso)) {
+            return null to "فترة نقل التفعيل من النسخة القديمة خلصت في " +
+                Paper.ltr(License.MOVE_UNTIL) + ". محتاج كود جديد للجهاز ده."
+        }
+        if (verified.code.isBlank()) return null to "اكتب الكود الأول."
+        if (existing != null && existing.code == verified.code) {
+            return null to "الكود ده متنقل على الجهاز ده بالفعل."
+        }
+        return StoredLicense(
+            code = verified.code,
+            expires = verified.expires,
+            phone = verified.phone,
+            device = currentDevice,
+            lastSeenDay = todayIso,
+            legacy = false,
+            movedFrom = verified.device,
+        ) to null
+    }
 
     /**
      * **ترحيل الشكل القديم للجديد** من غير ما نطلب الكود من العميل اللي دفع:

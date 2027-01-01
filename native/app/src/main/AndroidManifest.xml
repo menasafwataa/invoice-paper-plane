@@ -94,6 +94,12 @@
             android:exported="false"
             android:label="@string/settings" />
 
+        <!-- نقل تفعيل من البرنامج القديم (حزمة ومفتاح توقيع مختلفين). -->
+        <activity
+            android:name=".LicenseMoveActivity"
+            android:exported="false"
+            android:label="انقل تفعيلك" />
+
         <activity
             android:name=".BackupActivity"
             android:exported="false"
