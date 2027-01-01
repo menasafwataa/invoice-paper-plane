@@ -16,6 +16,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.ScrollView
 import android.widget.TextView
 import java.io.File
 import java.io.FileOutputStream
@@ -41,6 +42,8 @@ class MainActivity : Activity() {
     /** **الفلتر محفوظ مع الشاشة**: بيرجع زي ما هو لما ترجع للقايمة، ومحفوظ في الإعدادات كمان. */
     private var filter = BackupStore.InvoiceFilter()
     private var filterButton: TextView? = null
+    /** اسم الطرف المختار في الفلتر — عشان الزرار يوريه من غير استعلام كل مرة. */
+    private var filterPartyName: String? = null
     private var heroAmount: TextView? = null
     private var heroCaption: TextView? = null
     private var chipsRow: LinearLayout? = null
@@ -457,6 +460,7 @@ class MainActivity : Activity() {
     private fun restoreFilter() {
         try {
             filter = BackupStore.InvoiceFilter.fromJson(db.setting("filter:invoices"))
+            filterPartyName = filter.partyId?.let { runCatching { db.partyById(it)?.name }.getOrNull() }
         } catch (ignored: Throwable) {
         }
     }
@@ -479,6 +483,7 @@ class MainActivity : Activity() {
         if (!filter.fromDay.isNullOrBlank() || !filter.toDay.isNullOrBlank()) {
             parts.add((filter.fromDay ?: "البداية") + " ← " + (filter.toDay ?: "النهاردة"))
         }
+        filter.partyId?.let { parts.add("طرف: " + (filterPartyName ?: "…")) }
         when (filter.sort) {
             "date_asc" -> parts.add("الأقدم أولًا")
             "amount_desc" -> parts.add("المبلغ الأكبر")
@@ -521,44 +526,118 @@ class MainActivity : Activity() {
         java.time.LocalDate.now(java.time.ZoneId.of("Africa/Cairo"))
             .withDayOfMonth(1).minusMonths(monthsBack - 1).minusDays(1).toString()
 
-    private fun openFilterDialog() {
-        val options = arrayOf(
-            "كل الفواتير", "مدفوع", "آجل", "متأخر",
-            "بيع آجل", "بيع نقدي", "مرتجع بيع", "شراء", "مرتجع شراء",
-            "الأحدث أولًا", "الأقدم أولًا", "المبلغ الأكبر أولًا", "المبلغ الأصغر أولًا",
-            "الرقم تنازلي", "الرقم تصاعدي", "الاسم أ←ي",
-            "آخر ٧ أيام", "آخر ٣٠ يوم", "الشهر الحالي", "الشهر اللي فات", "مسح التاريخ",
-            "تاريخ مخصص…", "مسح الفلتر",
-        )
-        Tokens.dialog(this).setItems(options) { _, which ->
-            filter = when (which) {
-                0 -> filter.copy(types = emptyList())
-                1 -> filter.copy(status = "paid")
-                2 -> filter.copy(status = "credit")
-                3 -> filter.copy(status = "overdue", overdueDay = daysAgo(30))
-                4 -> filter.copy(types = listOf("credit_sale"))
-                5 -> filter.copy(types = listOf("cash_sale"))
-                6 -> filter.copy(types = listOf("sale_return"))
-                7 -> filter.copy(types = listOf("purchase"))
-                8 -> filter.copy(types = listOf("purchase_return"))
-                9 -> filter.copy(sort = "date_desc")
-                10 -> filter.copy(sort = "date_asc")
-                11 -> filter.copy(sort = "amount_desc")
-                12 -> filter.copy(sort = "amount_asc")
-                13 -> filter.copy(sort = "number_desc")
-                14 -> filter.copy(sort = "number_asc")
-                15 -> filter.copy(sort = "name_asc")
-                16 -> filter.copy(fromDay = daysAgo(7), toDay = null)
-                17 -> filter.copy(fromDay = daysAgo(30), toDay = null)
-                18 -> filter.copy(fromDay = monthStart(0), toDay = null)
-                19 -> filter.copy(fromDay = monthStart(1), toDay = monthEnd(1))
-                20 -> filter.copy(fromDay = null, toDay = null, overdueDay = null)
-                21 -> { pickDateRange(); return@setItems }
-                else -> BackupStore.InvoiceFilter()
+    /**
+     * **فلتر الطرف جوه قايمة الفواتير**: بحث بالاسم أو التليفون، والاختيار بيتفلتر بالـ`party_id`
+     * المفهرس (`i_inv_party_day`) — مش تحميل الأطراف ولا تحميل الفواتير وفلترتها في الكود.
+     */
+    private fun pickFilterParty() {
+        val input = Tokens.field(this).apply { hint = "ابحث بالاسم أو التليفون" }
+        val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(rows) }
+        lateinit var dlg: android.app.AlertDialog
+        var last = 0L
+        fun fill(q: String?) {
+            rows.removeAllViews()
+            // الطرف ممكن يكون عميل أو مورد، والفواتير فيها الاتنين — فبندور في النوعين ونجمع.
+            val found = (db.partiesPage(0, 12, "customer", q) + db.partiesPage(0, 12, "supplier", q))
+                .distinctBy { it.id }
+                .sortedBy { it.name }
+                .take(20)
+            if (found.isEmpty()) {
+                rows.addView(TextView(this).apply {
+                    text = "مفيش طرف بالاسم ده"
+                    textSize = 13f
+                    setTextColor(Tokens.textFaint)
+                    setPadding(24, 24, 24, 24)
+                })
             }
-            updateFilterLabel()
-            persistFilter()
-            resetList()
+            for (p in found) {
+                rows.addView(Tokens.action(this, "").apply {
+                    text = p.name + " — " + Paper.money(p.balance)
+                    textSize = 13f
+                    setOnClickListener {
+                        filter = filter.copy(partyId = p.id)
+                        filterPartyName = p.name
+                        dlg.dismiss()
+                        updateFilterLabel()
+                        persistFilter()
+                        resetList()
+                    }
+                })
+            }
+        }
+        input.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {
+                val now = SystemClock.uptimeMillis()
+                last = now
+                input.postDelayed({ if (last == now) fill(s?.toString()) }, 250)
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(input)
+            addView(scroll)
+        }
+        fill(input.text.toString())
+        dlg = Tokens.dialog(this).setTitle("اختر الطرف").setView(box).setNegativeButton("إلغاء", null).show()
+    }
+
+    private fun openFilterDialog() {
+        // كل عنصر: العنوان + الدالة. الدالة بترجع true لو الفلتر اتغيّر ومحتاج تحديث القايمة،
+        // وfalse لو العنصر فتح شاشة تانية (منتقي تاريخ/طرف) وهي اللي هتحدّث.
+        val items = ArrayList<Pair<String, () -> Boolean>>()
+        fun add(label: String, action: () -> Boolean) {
+            items.add(label to action)
+        }
+
+        add("كل الفواتير") { filter = filter.copy(types = emptyList()); true }
+        add("مدفوع") { filter = filter.copy(status = "paid"); true }
+        add("آجل") { filter = filter.copy(status = "credit"); true }
+        add("متأخر") { filter = filter.copy(status = "overdue", overdueDay = daysAgo(30)); true }
+        add("بيع آجل") { filter = filter.copy(types = listOf("credit_sale")); true }
+        add("بيع نقدي") { filter = filter.copy(types = listOf("cash_sale")); true }
+        add("مرتجع بيع") { filter = filter.copy(types = listOf("sale_return")); true }
+        add("شراء") { filter = filter.copy(types = listOf("purchase")); true }
+        add("مرتجع شراء") { filter = filter.copy(types = listOf("purchase_return")); true }
+        add(if (filter.partyId == null) "الطرف…" else "الطرف: " + (filterPartyName ?: "…")) {
+            pickFilterParty()
+            false
+        }
+        add("مسح الطرف") {
+            filter = filter.copy(partyId = null)
+            filterPartyName = null
+            true
+        }
+        add("الأحدث أولًا") { filter = filter.copy(sort = "date_desc"); true }
+        add("الأقدم أولًا") { filter = filter.copy(sort = "date_asc"); true }
+        add("المبلغ الأكبر أولًا") { filter = filter.copy(sort = "amount_desc"); true }
+        add("المبلغ الأصغر أولًا") { filter = filter.copy(sort = "amount_asc"); true }
+        add("الرقم تنازلي") { filter = filter.copy(sort = "number_desc"); true }
+        add("الرقم تصاعدي") { filter = filter.copy(sort = "number_asc"); true }
+        add("الاسم أ←ي") { filter = filter.copy(sort = "name_asc"); true }
+        add("آخر ٧ أيام") { filter = filter.copy(fromDay = daysAgo(7), toDay = null); true }
+        add("آخر ٣٠ يوم") { filter = filter.copy(fromDay = daysAgo(30), toDay = null); true }
+        add("الشهر الحالي") { filter = filter.copy(fromDay = monthStart(0), toDay = null); true }
+        add("الشهر اللي فات") { filter = filter.copy(fromDay = monthStart(1), toDay = monthEnd(1)); true }
+        add("مسح التاريخ") { filter = filter.copy(fromDay = null, toDay = null, overdueDay = null); true }
+        add("تاريخ مخصص…") {
+            pickDateRange()
+            false
+        }
+        add("مسح الفلتر") {
+            filter = BackupStore.InvoiceFilter()
+            filterPartyName = null
+            true
+        }
+
+        Tokens.dialog(this).setItems(items.map { it.first }.toTypedArray()) { _, which ->
+            if (items[which].second()) {
+                updateFilterLabel()
+                persistFilter()
+                resetList()
+            }
         }.show()
     }
 

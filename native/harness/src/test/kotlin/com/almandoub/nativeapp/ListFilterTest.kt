@@ -170,4 +170,27 @@ class ListFilterTest {
         val low = s.pageItemsFiltered(0, 100, BackupStore.ItemFilter(status = "low"))
         assertTrue("حد الطلب ما بيجيبش أصناف مالها حد", low.all { it.minQty > 0 && it.onHand <= it.minQty })
     }
+
+    /** **فلتر الطرف جوه قايمة الفواتير**: بيرجّع فواتير الطرف بس، والعدّاد مطابق،
+     *  وبيندمج مع فلتر التاريخ (تقاطع مش «أي واحد فيهم»)، والفلتر بيتحفظ ويرجع. */
+    @Test
+    fun invoice_list_filters_by_party_and_combines_with_date() {
+        val s = open()
+        val party = "c-2"
+        val f = BackupStore.InvoiceFilter(partyId = party)
+        val rows = s.pageInvoicesFiltered(0, 500, f)
+        assertTrue("في فواتير للطرف", rows.isNotEmpty())
+        assertTrue("كلها لنفس الطرف", rows.all { it.partyName == "طرف $party" })
+        assertEquals("عدّاد الطرف = طول القايمة", rows.size, s.countInvoicesFiltered(f))
+
+        val combo = BackupStore.InvoiceFilter(partyId = party, fromDay = "2024-03-02", toDay = "2024-03-02")
+        val comboRows = s.pageInvoicesFiltered(0, 500, combo)
+        assertTrue("المركّب جزء من فلتر الطرف", rows.map { it.id }.containsAll(comboRows.map { it.id }))
+        assertTrue("كل صف في المركّب لنفس الطرف", comboRows.all { it.partyName == "طرف $party" })
+        assertEquals("عدّاد المركّب مظبوط", comboRows.size, s.countInvoicesFiltered(combo))
+        assertTrue("فلتر تاريخ تاني بيغيّر النتيجة", comboRows.size <= rows.size)
+
+        val back = BackupStore.InvoiceFilter.fromJson(f.toJson())
+        assertEquals("الطرف محفوظ ويرجع", party, back.partyId)
+    }
 }
