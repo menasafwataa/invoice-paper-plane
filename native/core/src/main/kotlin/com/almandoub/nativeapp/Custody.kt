@@ -72,6 +72,15 @@ class CustodyStore(sql: Sql, private val store: BackupStore) : RowFile(sql, stor
         syncProjection()
     }
 
+    /**
+     * **إعادة بناء جدول القراءة من الملف** لو صفوف `chunks` اتغيّرت (استيراد · استعادة).
+     * عام عشان `BackupStore` بيناديها مع فتح القاعدة والاستيراد، مش بس لما الشاشة تتفتح —
+     * العدّاد والنسخة الاحتياطية بيقروا الجدول ده.
+     */
+    fun sync() {
+        syncProjection()
+    }
+
     private fun syncProjection() {
         val sig = chunkSignature(TABLE)
         if (meta(SIG) == sig) return

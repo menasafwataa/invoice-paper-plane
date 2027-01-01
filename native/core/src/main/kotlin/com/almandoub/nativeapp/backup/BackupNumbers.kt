@@ -30,6 +30,8 @@ object BackupNumbers {
         "cheques" to listOf("amount"),
         "rep_advances" to listOf("amount"),
         "orders" to listOf("total"),
+        // **كمية التحويل**: التحويل مش فلوس، بس كميته بتفرق — لو رجعت ناقصة يبان.
+        "stock_transfers" to listOf("qty"),
         // الحركة بتتكتب بعمود qty؛ delta لملفات قديمة. الاتنين بيتجمعوا.
         "stock_movements" to listOf("qty", "delta"),
         "product_stock" to listOf("qty"),
@@ -49,6 +51,11 @@ object BackupNumbers {
         // **المصروفات بقت مقروءة** (جدول `expenses`)، فبتتدخل في التحقق: لو ملف فيه مصاريف
         // رجعت على الجهاز من غيرها، التحذير بيطلع — وده اللي التحقق موجود عشانه.
         "expenses",
+        // **الشاشات الأربعة بقت مقروءة** (شيكات · عهدة · زيارات · مخازن · تحويلات): صف لكل صف
+        // في الملف، فعددهم ومجموع فلوسهم بيتقارنوا زي الفواتير.
+        // `product_stock` مش هنا **بقصد**: مفتاحه (صنف + مخزن)، وملف الويب ممكن يكون فيه أكتر من
+        // صف لنفس الاتنين — فعدّه هيطلع فرق وهمي. الرصيد نفسه لسه بيتحفظ ويرجع بالملف زي ما هو.
+        "cheques", "rep_advances", "customer_visits", "warehouses", "stock_transfers",
     )
 
     private const val EPS = 0.004
@@ -200,6 +207,27 @@ object BackupNumbers {
         guard {
             val r = one("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM expenses")
             if (r.isNotEmpty()) put("expenses", int(r, 0), mapOf("amount" to dbl(r, 1)))
+        }
+        // **الشاشات الأربعة**: صف لكل صف في الملف — عدد ومجموع فلوس، زي المصروفات.
+        guard {
+            val r = one("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM cheques")
+            if (r.isNotEmpty()) put("cheques", int(r, 0), mapOf("amount" to dbl(r, 1)))
+        }
+        guard {
+            val r = one("SELECT COUNT(*), COALESCE(SUM(amount),0) FROM rep_advances")
+            if (r.isNotEmpty()) put("rep_advances", int(r, 0), mapOf("amount" to dbl(r, 1)))
+        }
+        guard {
+            val r = one("SELECT COUNT(*) FROM customer_visits")
+            if (r.isNotEmpty()) put("customer_visits", int(r, 0), emptyMap())
+        }
+        guard {
+            val r = one("SELECT COUNT(*) FROM warehouses")
+            if (r.isNotEmpty()) put("warehouses", int(r, 0), emptyMap())
+        }
+        guard {
+            val r = one("SELECT COUNT(*), COALESCE(SUM(qty),0) FROM stock_transfers")
+            if (r.isNotEmpty()) put("stock_transfers", int(r, 0), mapOf("qty" to dbl(r, 1)))
         }
         guard {
             val r = one(

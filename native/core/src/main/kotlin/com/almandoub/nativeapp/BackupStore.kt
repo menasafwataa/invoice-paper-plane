@@ -111,6 +111,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             if (!hadChunks && legacyRows) convertLegacyRows()
             if (chunkCount() > 0) rebuildProjectionsFromChunks()
             computeDerived()
+            syncSideProjections()
             markSchemaReady()
         }
     }
@@ -576,6 +577,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // من فهرس النوع ويمسح ٨٠٠ ألف صف بدل ما يبدأ من مدى التاريخ. ANALYZE مرة واحدة.
         try { sql.exec("ANALYZE") } catch (ignored: Throwable) {}
         putMeta("schema_additions", ADDITIONS)
+        // قاعدة موجودة بالفعل: الجداول الجديدة بتتبني وتتزامن مع كل فتحة (استعلام بصمة رخيص).
+        syncSideProjections()
     }
 
     data class ImportStats(
@@ -762,6 +765,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             // إحصائيات جديدة بعد استيراد كبير — الفلترة والترتيب بيعتمدوا عليها.
             try { sql.exec("ANALYZE") } catch (ignored: Throwable) {}
             writeImportCheck()
+            // الجداول اللي ليها شاشة بقت مقروءة: تتزامن مع الاستيراد نفسه.
+            syncSideProjections()
         }
 
         return ImportStats(tables, rows, invoices, items, payments, System.currentTimeMillis() - started)
@@ -5966,6 +5971,18 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
         if (changed) putMeta("table_order", JSONArray(order).toString())
     }
+    /**
+     * **جداول الشاشات الأربعة بتتزامن مع القاعدة نفسها** (شيكات · عهدة · زيارات · مخازن):
+     * الجداول بتتبني لو مش موجودة، وصفوفها بتتقرا من `chunks` — عشان العدّاد والنسخة
+     * الاحتياطية يشوفوها من غير ما حد يفتح شاشة.
+     */
+    fun syncSideProjections() {
+        ChequeStore(sql, this).sync()
+        CustodyStore(sql, this).sync()
+        VisitStore(sql, this).sync()
+        WarehouseStore(sql, this).sync()
+    }
+
     private fun tableOrder(): List<String> {
         val raw = meta("table_order") ?: return emptyList()
         return try {
