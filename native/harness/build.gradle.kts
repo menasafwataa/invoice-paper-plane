@@ -12,6 +12,8 @@ dependencies {
     implementation(project(":core"))
     implementation("org.json:json:20240303")
     implementation("org.xerial:sqlite-jdbc:3.45.3.0")
+    // **اختبار التكافؤ** (الحفظ التدريجي = الحساب الكامل) على الـJVM، من غير أندرويد.
+    testImplementation("junit:junit:4.13.2")
 }
 
 application {
