@@ -23,6 +23,13 @@ class TeamActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **البوابة الأول**: «الفريق» ميزة مدفوعة (قرار مينا، ١ يناير ٢٠٢٧) — كانت مفتوحة
+        // بالكامل هنا وفي البرنامج القديم كانت مقفولة. البوابة قبل أي قراءة من القاعدة، فالشاشة
+        // ما بتلمسش البيانات أصلًا لغير المفعّل.
+        if (!PaidGate.check(this, PaidFeature.TEAM)) {
+            finish()
+            return
+        }
         // **البوابة** (١ يناير ٢٠٢٧): الفريق والأدوار مقفولين على غير صاحب الحساب (`users`)،
         // والبلاطة كانت بتفتح من الرئيسية لأي دور.
         StoreInfo.refusalForPermission(this, "users")?.let {

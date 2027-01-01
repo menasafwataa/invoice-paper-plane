@@ -1,5 +1,6 @@
 package com.almandoub.nativeapp
 
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,6 +34,22 @@ class PaidFeaturesTest {
         // الصلاحية الأول: حتى لو مش مدفوع، الرسالة تقول الدور (الدور مش من حقه يشوفها أصلًا)
         assertTrue(PaidFeatures.blocked(PaidFeature.PROFIT, paid = false, roleAllows = false)!!.contains("دورك"))
         assertNull("مالوش زرار إعدادات — الصلاحية عند صاحب الحساب", PaidFeatures.fixLabel(PaidFeature.PROFIT, false, false))
+    }
+
+    @Test
+    fun the_team_feature_is_paid_only_and_opens_nothing_else() {
+        // **«الفريق» مدفوعة** (قرار مينا، ١ يناير ٢٠٢٧): كانت مفتوحة بالكامل في النسخة الجديدة.
+        assertTrue(
+            "غير المدفوع بياخد رسالة النسخة المدفوعة",
+            PaidFeatures.blocked(PaidFeature.TEAM, paid = false, roleAllows = true)!!.contains("النسخة المدفوعة"),
+        )
+        assertNull("المدفوع بيمرّ من غير شرط دور", PaidFeatures.blocked(PaidFeature.TEAM, paid = true, roleAllows = true))
+        assertFalse("مالهاش شرط دور — القرار على الدفع لوحده", PaidFeature.TEAM.needsRole)
+        assertTrue("مفيش صلاحية مربوطة", PaidFeature.TEAM.permission.isEmpty())
+        val grant = PaidEntitlement.grant(PaidFeature.TEAM, Entitlement.Paid("2027-06-30", "ABCDE-FGHIJ", 10))!!
+        assertTrue("بيفتح الفريق", grant.covers(PaidFeature.TEAM))
+        assertFalse("وما بيفتحش الأرباح", grant.covers(PaidFeature.PROFIT))
+        assertFalse("وما بيفتحش Excel", grant.covers(PaidFeature.EXCEL))
     }
 
     @Test

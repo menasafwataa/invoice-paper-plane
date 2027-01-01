@@ -1,0 +1,62 @@
+package com.almandoub.nativeapp
+
+import android.content.Context
+import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+/**
+ * **«الفريق والصلاحيات» ميزة مدفوعة** (قرار مينا، ١ يناير ٢٠٢٧).
+ *
+ * كانت مفتوحة بالكامل في النسخة الجديدة (`TeamActivity` مالهاش بوابة)، وفي البرنامج القديم
+ * كانت مقفولة بـ`LockedFeature feature="multiUser"`. الاختبار بيقيس البوابة: من غير تفعيل
+ * الشاشة ما بتفتحش، وبعد التفعيل بتفتح.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class TeamGateTest {
+
+    init { EncryptedDb.forcePlainForTests = true }
+
+    private val ctx: Context get() = RuntimeEnvironment.getApplication()
+    private val testCode = "V2.201000000000.2099-12-31.TEST"
+
+    /** نفس نقطة الحقن بتاعة باقي اختبارات البوابة: بنقيس البوابة مش التوقيع. */
+    private fun activate() {
+        val device = StoreInfo.deviceFingerprint(ctx)
+        LicenseStore.verifier = { code, d, _ ->
+            if (code == testCode && d == device) {
+                License.Result.Ok(License.License(code, "2099-12-31", "201000000000", d))
+            } else {
+                License.Result.Bad("الكود غلط أو متعدّل.")
+            }
+        }
+        StoreInfo.saveLicense(ctx, testCode, "2099-12-31", "201000000000", device)
+    }
+
+    @After
+    fun clearVerifier() {
+        LicenseStore.resetVerifier()
+    }
+
+    @Test
+    fun the_team_screen_does_not_open_without_the_paid_version() {
+        AndroidDb.reset(ctx)
+        val team = Robolectric.buildActivity(TeamActivity::class.java).create().get()
+        assertTrue("من غير تفعيل الشاشة بتقفل", team.isFinishing)
+    }
+
+    @Test
+    fun the_team_screen_opens_with_the_paid_version() {
+        AndroidDb.reset(ctx)
+        activate()
+        val team = Robolectric.buildActivity(TeamActivity::class.java).create().get()
+        assertFalse("بعد التفعيل الشاشة بتفتح", team.isFinishing)
+    }
+}
