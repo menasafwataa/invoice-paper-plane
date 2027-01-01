@@ -489,11 +489,26 @@ class MainActivity : Activity() {
         filterButton?.text = if (parts.isEmpty()) "فلتر" else "فلتر: " + parts.joinToString(" · ")
     }
 
+    /** «قبل ٧ أيام» بصيغة `cairo_day` — نفس صيغة العمود في القاعدة. */
+    private fun daysAgo(days: Long): String =
+        java.time.LocalDate.now(java.time.ZoneId.of("Africa/Cairo")).minusDays(days).toString()
+
+    /** أول الشهر اللي فات (monthsBack = 1) أو الشهر الحالي (0). */
+    private fun monthStart(monthsBack: Long): String =
+        java.time.LocalDate.now(java.time.ZoneId.of("Africa/Cairo")).withDayOfMonth(1).minusMonths(monthsBack).toString()
+
+    /** آخر يوم في الشهر اللي فات. */
+    private fun monthEnd(monthsBack: Long): String =
+        java.time.LocalDate.now(java.time.ZoneId.of("Africa/Cairo"))
+            .withDayOfMonth(1).minusMonths(monthsBack - 1).minusDays(1).toString()
+
     private fun openFilterDialog() {
         val options = arrayOf(
             "كل الفواتير", "مدفوع", "آجل", "متأخر",
             "بيع آجل", "بيع نقدي", "مرتجع بيع", "شراء", "مرتجع شراء",
             "الأحدث أولًا", "الأقدم أولًا", "المبلغ الأكبر أولًا", "المبلغ الأصغر أولًا",
+            "الرقم تنازلي", "الرقم تصاعدي", "الاسم أ←ي",
+            "آخر ٧ أيام", "آخر ٣٠ يوم", "الشهر الحالي", "الشهر اللي فات", "من غير تاريخ",
             "مسح الفلتر",
         )
         Tokens.dialog(this).setItems(options) { _, which ->
@@ -501,7 +516,7 @@ class MainActivity : Activity() {
                 0 -> filter.copy(types = emptyList())
                 1 -> filter.copy(status = "paid")
                 2 -> filter.copy(status = "credit")
-                3 -> filter.copy(status = "overdue")
+                3 -> filter.copy(status = "overdue", overdueDay = daysAgo(30))
                 4 -> filter.copy(types = listOf("credit_sale"))
                 5 -> filter.copy(types = listOf("cash_sale"))
                 6 -> filter.copy(types = listOf("sale_return"))
@@ -511,6 +526,14 @@ class MainActivity : Activity() {
                 10 -> filter.copy(sort = "date_asc")
                 11 -> filter.copy(sort = "amount_desc")
                 12 -> filter.copy(sort = "amount_asc")
+                13 -> filter.copy(sort = "number_desc")
+                14 -> filter.copy(sort = "number_asc")
+                15 -> filter.copy(sort = "name_asc")
+                16 -> filter.copy(fromDay = daysAgo(7), toDay = null)
+                17 -> filter.copy(fromDay = daysAgo(30), toDay = null)
+                18 -> filter.copy(fromDay = monthStart(0), toDay = null)
+                19 -> filter.copy(fromDay = monthStart(1), toDay = monthEnd(1))
+                20 -> filter.copy(fromDay = null, toDay = null, overdueDay = null)
                 else -> BackupStore.InvoiceFilter()
             }
             updateFilterLabel()
