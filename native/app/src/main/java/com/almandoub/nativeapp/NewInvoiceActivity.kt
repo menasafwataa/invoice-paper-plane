@@ -74,6 +74,8 @@ class NewInvoiceActivity : ChildActivity() {
     private var applyingShare = false
     /** آخر تحذير اتحسب في `recalc` — بيتحط في رسالة الحفظ عشان المستخدم يقراه قبل ما يأكد. */
     private var lastGuardText = ""
+    /** المندوب عدّى حد الائتمان — الحفظ مقفول لحد ما يرجّع الكمية أو المالك يعدّل. */
+    private var lastCreditBlock = false
     private val partFields = LinkedHashMap<String, EditText>()
 
     private class Row(
@@ -651,11 +653,28 @@ class NewInvoiceActivity : ChildActivity() {
                 isGift = it.isGift,
             )
         }
-        lastGuardText = InvoiceGuards.text(
-            InvoiceGuards.belowCost(guardLines, type),
-            if (isReturn(type) || type == "purchase") emptyList()
-            else InvoiceGuards.overAvailable(guardLines, availableQty),
-        )
+        // **حد الائتمان**: التحذير بيبان وانت لسه بتكتب، والمنع للمندوب بس (قرار مينا ١ يناير ٢٠٢٧).
+        // المبلغ اللي بيزوّد الدين = إجمالي الفاتورة − المدفوع. الكاش مش بيزوّد دين.
+        val pid = partyId
+        val credit = if (pid != null && !isReturn(type)) {
+            val debt = Money.round2(Math.max(d.total - d.paidTotal, 0.0))
+            InvoiceGuards.creditCheck(
+                currentBalance = db.partyBalanceOf(pid),
+                limit = db.partyCreditLimit(pid),
+                amount = if (type == "cash_sale") 0.0 else debt,
+                isRep = StoreInfo.roleOf(this) == Role.REP,
+            )
+        } else null
+        lastCreditBlock = credit?.block == true
+        val creditText = if (credit != null) InvoiceGuards.creditText(partyName.text.toString().trim(), credit) else ""
+        lastGuardText = listOf(
+            InvoiceGuards.text(
+                InvoiceGuards.belowCost(guardLines, type),
+                if (isReturn(type) || type == "purchase") emptyList()
+                else InvoiceGuards.overAvailable(guardLines, availableQty),
+            ),
+            creditText,
+        ).filter { it.isNotEmpty() }.joinToString(" · ")
         warnView?.let { view ->
             view.text = lastGuardText
             view.visibility = if (lastGuardText.isEmpty()) View.GONE else View.VISIBLE
@@ -1466,6 +1485,14 @@ class NewInvoiceActivity : ChildActivity() {
         }
         if (d.partyId == null && d.partyName.isEmpty() && type != "cash_sale") {
             Tokens.dialog(this).setMessage("اكتب اسم الطرف أو اختاره من القايمة").setPositiveButton("تمام", null).show()
+            return
+        }
+        // **حد الائتمان**: المندوب بيتوقف هنا. المالك والمدير بيكمّلوا بعد التأكيد تحت.
+        if (lastCreditBlock) {
+            Tokens.dialog(this)
+                .setMessage("مش هينفع تحفظ: " + lastGuardText + "\n\nقلّل الكمية أو خلّي المالك/المدير يعمل الفاتورة.")
+                .setPositiveButton("تمام", null)
+                .show()
             return
         }
         val id = invoiceId
