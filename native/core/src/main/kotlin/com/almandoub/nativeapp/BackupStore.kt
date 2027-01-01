@@ -5884,6 +5884,46 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun invoiceNumber(id: String): String? =
         sql.query("SELECT number FROM invoices WHERE id = ? LIMIT 1", listOf(id)).firstOrNull()?.get(0) as? String
 
+    /** **قيمة المخزون** (#87): بالبيع وبالتكلفة والفرق، وعدد الأصناف بالسالب — من الأرصدة المعروضة. */
+    data class StockValue(
+        val saleTotal: Double,
+        val costTotal: Double,
+        val diff: Double,
+        val items: Int,
+        val negativeCount: Int,
+        val negativeQty: Double,
+        /** أصناف عليها رصيد بس مالها تكلفة — الفرق معاها مش حقيقي. */
+        val uncostedCount: Int,
+    )
+
+    /**
+     * **قيمة المخزون** (#87): كل الأرقام من نفس عمود المعروض اللي الشاشة بتقرا بيه
+     * (`qty_on_hand`)، مضروب في سعر البيع/التكلفة المخزّنين على الصنف. قراءة بس.
+     */
+    fun stockValue(): StockValue {
+        val r = sql.query(
+            "SELECT COALESCE(SUM(COALESCE(qty_on_hand,0) * COALESCE(sale_price,0)),0), " +
+                "COALESCE(SUM(COALESCE(qty_on_hand,0) * COALESCE(cost_price,0)),0), " +
+                "COUNT(*), " +
+                "COALESCE(SUM(CASE WHEN COALESCE(qty_on_hand,0) < -0.004 THEN 1 ELSE 0 END),0), " +
+                "COALESCE(SUM(CASE WHEN COALESCE(qty_on_hand,0) < -0.004 THEN qty_on_hand ELSE 0 END),0), " +
+                "COALESCE(SUM(CASE WHEN COALESCE(qty_on_hand,0) > 0.004 AND COALESCE(cost_price,0) <= 0 THEN 1 ELSE 0 END),0) " +
+                "FROM products",
+            emptyList<String>(),
+        ).firstOrNull()
+        val sale = (r?.get(0) as? Number)?.toDouble() ?: 0.0
+        val cost = (r?.get(1) as? Number)?.toDouble() ?: 0.0
+        return StockValue(
+            saleTotal = Money.round2(sale),
+            costTotal = Money.round2(cost),
+            diff = Money.round2(sale - cost),
+            items = (r?.get(2) as? Number)?.toInt() ?: 0,
+            negativeCount = (r?.get(3) as? Number)?.toInt() ?: 0,
+            negativeQty = Money.round2((r?.get(4) as? Number)?.toDouble() ?: 0.0),
+            uncostedCount = (r?.get(5) as? Number)?.toInt() ?: 0,
+        )
+    }
+
     fun countItems(): Int =
         (sql.query("SELECT COUNT(*) FROM products").firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
 
