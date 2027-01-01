@@ -303,60 +303,123 @@ class NewInvoiceActivity : ChildActivity() {
      */
     private fun applyImportedLines(json: String?) {
         if (json.isNullOrBlank()) return
-        var added = 0
+        if (!this::db.isInitialized) {
+            Tokens.dialog(this)
+                .setMessage("القاعدة لسه بتفتح — جرّب الاستيراد تاني بعد لحظة.")
+                .setPositiveButton("تمام", null)
+                .show()
+            return
+        }
+        // **قراءة الـJSON بس على خيط الواجهة** — مفيش أي استعلام قاعدة هنا.
+        val raw = ArrayList<ImportedLine>()
         try {
             val arr = org.json.JSONArray(json)
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val name = o.optString("name", "")
                 if (name.isBlank()) continue
-                val disc = o.optDouble("discount_percent", 0.0)
-                val pid = o.optString("product_id", "").ifBlank { null }
-                val filePrice = o.optDouble("price", 0.0)
-                // **سعر المحرّك** بنفس ترتيب شاشة الإضافة، وسعر الملف احتياطي لو مفيش سعر.
-                var price = filePrice
-                var unitCost: Double? = null
-                var note: String? = null
-                if (pid != null) {
-                    if (saleSide()) {
-                        val engine = db.suggestedPrice(partyId, pid) ?: db.salePrice(pid)
-                        if (engine > 0) price = engine
-                        // **التكلفة تتثبت مع البند** زي مسار الاختيار اليدوي، وإلا الربح يطلع وهمي.
-                        val cost = db.lineUnitCost(type, pid, 1.0, price, null)
-                        unitCost = cost
-                        note = if (cost > 0) {
-                            "التكلفة المسجّلة: ${Paper.money(cost)}"
-                        } else {
-                            "من غير تكلفة — اكتب تكلفة الصنف في كارت الصنف أو سجّل شراءه"
-                        }
-                    } else {
-                        val start = db.purchaseStartPrice(pid, partyId)
-                        if (start.price > 0) price = start.price
-                        note = when (start.source) {
-                            "same_supplier" -> "آخر شراء من ${start.supplier ?: "المورد"} · " + Paper.money(start.price)
-                            "any_supplier" -> "مفيش شراء من المورد ده — آخر شراء من ${start.supplier ?: "مورد تاني"} · " + Paper.money(start.price)
-                            "card" -> "مفيش شراء سابق للصنف — السعر من كارت الصنف"
-                            else -> "مفيش شراء سابق ولا تكلفة على الكارت — السعر من الملف"
-                        }
-                    }
-                }
-                addRow(
-                    productId = pid,
-                    name = name,
-                    unit = null,
-                    price = price,
-                    factor = 1.0,
-                    unitCost = unitCost,
-                    costNote = note,
-                    discountKind = if (disc > 0) "percent" else null,
-                    discountValue = disc,
+                raw.add(
+                    ImportedLine(
+                        productId = o.optString("product_id", "").ifBlank { null },
+                        name = name,
+                        // **الكمية من الملف** (قرار مينا ٥:٣٢) — كانت بتتسقط والبرنامج يحط ١.
+                        qty = o.optDouble("qty", 1.0).takeIf { it > 0.0 } ?: 1.0,
+                        filePrice = o.optDouble("price", 0.0),
+                        discount = o.optDouble("discount_percent", 0.0),
+                    )
                 )
-                added++
             }
         } catch (e: Throwable) {
-            added = 0
+            return
         }
-        if (added > 0) recalc()
+        if (raw.isEmpty()) return
+        // **السعر والتكلفة لكل سطر بيتحسبوا في الخلفية** (مراجع ٢، ١ يناير ٢٠٢٧): ملف ٥٠٠٠ سطر =
+        // آلاف الاستعلامات، ولو حصلوا جوه `onActivityResult` الشاشة بتعلّق. `addRow` بس لازم
+        // يفضل على خيط الواجهة لأنه بيبني Views.
+        val progress = android.app.ProgressDialog.show(this, "", "بيضيف " + raw.size + " بند…", true, false)
+        Thread {
+            val sale = saleSide()
+            val resolved = ArrayList<ImportedLine>(raw.size)
+            val noPrice = ArrayList<String>()
+            for (l in raw) {
+                // **سعر المحرّك** بنفس ترتيب شاشة الإضافة، وسعر الملف احتياطي لو مفيش سعر.
+                var price = l.filePrice
+                var unitCost: Double? = null
+                var note: String? = null
+                val pid = l.productId
+                try {
+                    if (pid != null) {
+                        if (sale) {
+                            val engine = db.suggestedPrice(partyId, pid) ?: db.salePrice(pid)
+                            if (engine > 0) price = engine
+                            // **التكلفة تتثبت مع البند** زي مسار الاختيار اليدوي، وإلا الربح وهمي.
+                            val cost = db.lineUnitCost(type, pid, 1.0, price, null)
+                            unitCost = cost
+                            note = if (cost > 0) {
+                                "التكلفة المسجّلة: ${Paper.money(cost)}"
+                            } else {
+                                "من غير تكلفة — اكتب تكلفة الصنف في كارت الصنف أو سجّل شراءه"
+                            }
+                        } else {
+                            val start = db.purchaseStartPrice(pid, partyId)
+                            if (start.price > 0) price = start.price
+                            note = when (start.source) {
+                                "same_supplier" -> "آخر شراء من ${start.supplier ?: "المورد"} · " + Paper.money(start.price)
+                                "any_supplier" -> "مفيش شراء من المورد ده — آخر شراء من ${start.supplier ?: "مورد تاني"} · " + Paper.money(start.price)
+                                "card" -> "مفيش شراء سابق للصنف — السعر من كارت الصنف"
+                                else -> "مفيش شراء سابق ولا تكلفة على الكارت — السعر من الملف"
+                            }
+                        }
+                    }
+                } catch (e: Throwable) {
+                    // **سطر واحد ما يوقفش الملف كله**: السطر بيفضل بسعر الملف والاسم بيتقال.
+                    if (noPrice.size < 5) noPrice.add(l.name)
+                }
+                resolved.add(l.copy(price = price, unitCost = unitCost, note = note))
+            }
+            runOnUiThread {
+                progress.dismiss()
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                var added = 0
+                for (l in resolved) {
+                    addRow(
+                        productId = l.productId,
+                        name = l.name,
+                        unit = null,
+                        price = l.price,
+                        factor = 1.0,
+                        unitCost = l.unitCost,
+                        costNote = l.note,
+                        discountKind = if (l.discount > 0) "percent" else null,
+                        discountValue = l.discount,
+                        qty = l.qty,
+                    )
+                    added++
+                }
+                if (added > 0) recalc()
+                if (noPrice.isNotEmpty()) {
+                    Tokens.dialog(this)
+                        .setMessage("مش قادر أجيب سعر التسعير لـ: " + noPrice.joinToString(" · ") + "\nالسطور دي نزلت بسعر الملف.")
+                        .setPositiveButton("تمام", null)
+                        .show()
+                }
+            }
+        }.start()
+    }
+
+    /** سطر مستورد قبل ما سعره يتحسب — بيانات بس، من غير Views. */
+    private class ImportedLine(
+        val productId: String?,
+        val name: String,
+        val qty: Double,
+        val filePrice: Double,
+        val discount: Double,
+        val price: Double = filePrice,
+        val unitCost: Double? = null,
+        val note: String? = null,
+    ) {
+        fun copy(price: Double, unitCost: Double?, note: String?): ImportedLine =
+            ImportedLine(productId, name, qty, filePrice, discount, price, unitCost, note)
     }
 
     private fun openCalculator(field: EditText) {
@@ -971,6 +1034,8 @@ class NewInvoiceActivity : ChildActivity() {
         code: String? = null,
         discountKind: String? = null,
         discountValue: Double = 0.0,
+        /** **الكمية اللي السطر يبدأ بيها** — الافتراضي ١ (الإضافة اليدوية)، والاستيراد بيحط كمية الملف. */
+        qty: Double = 1.0,
     ) {
         // **السطر كارت** زي القوايم، والاسم بحبر أساسي مقروء في الشمس.
         val row = LinearLayout(this).apply {
@@ -1003,7 +1068,7 @@ class NewInvoiceActivity : ChildActivity() {
         val qty = Tokens.field(this).apply {
             id = View.generateViewId()
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-            setText("1")
+            setText(Paper.qtyText(qty))
             hint = "كمية"
             textSize = 13f
             gravity = android.view.Gravity.CENTER

@@ -421,16 +421,35 @@ class ImportActivity : ChildActivity() {
         Thread {
             val out = org.json.JSONArray()
             val failed = ArrayList<String>()
+            // **الخرائط بتتحدّث بعد كل صنف بيتعمل** (مراجع ٢، ١ يناير ٢٠٢٧): قبل كده المطابقة كانت
+            // بتتبني مرة واحدة قبل التشغيل، فصفّين بنفس الاسم في نفس الملف كانوا بيعملوا **صنفين
+            // جداد** لنفس البند. دلوقتي التاني بيلاقي اللي الأول عمله.
+            val madeByName = HashMap<String, String>()
+            val madeByCode = HashMap<String, String>()
             for (l in snapshot) {
                 if (l.problem != null) continue
                 var id = l.productId
                 if (id == null) {
                     if (!l.createNew) continue
-                    id = try {
-                        db.saveItem(newItemDraft(l, type))
-                    } catch (e: Throwable) {
-                        failed.add(l.name)
-                        continue
+                    val nameKey = SheetImport.normalize(l.name)
+                    val codeKey = l.code.trim().lowercase()
+                    val made = (if (codeKey.isNotBlank()) madeByCode[codeKey] else null)
+                        ?: (if (nameKey.isNotBlank()) madeByName[nameKey] else null)
+                    if (made != null) {
+                        id = made
+                    } else {
+                        val newId = try {
+                            db.saveItem(newItemDraft(l, type))
+                        } catch (e: Throwable) {
+                            null
+                        }
+                        if (newId == null) {
+                            failed.add(l.name)
+                            continue
+                        }
+                        id = newId
+                        if (nameKey.isNotBlank()) madeByName[nameKey] = newId
+                        if (codeKey.isNotBlank()) madeByCode[codeKey] = newId
                     }
                 }
                 out.put(
