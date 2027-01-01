@@ -57,7 +57,7 @@ object PinGuard {
         return "الرقم السري اتغلط $FREE_TRIES مرات — استنى $shown وجرّب تاني."
     }
 
-    /** تسجيل محاولة: صح ⇒ تصفير، غلط ⇒ عدّاد وقفل تصاعدي. بيرجّع مدة القفل الجديدة. */
+    /** تسجيل محاولة: صح يبقى تصفير، غلط يبقى عدّاد وقفل تصاعدي. بيرجّع مدة القفل الجديدة. */
     fun noteAttempt(ctx: Context, ok: Boolean, ns: String = ""): Long {
         val p = prefs(ctx)
         if (ok) {

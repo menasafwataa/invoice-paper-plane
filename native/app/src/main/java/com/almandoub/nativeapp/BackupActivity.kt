@@ -231,7 +231,7 @@ class BackupActivity : ChildActivity() {
                 runOnUiThread { status.text = "بيستورد…" }
 
                 if (!isSqlite) {
-                    // ملف نسخة احتياطية مندوب → نفس مسار الاستعادة بالتحقق الكامل.
+                    // ملف نسخة احتياطية مندوب إلى نفس مسار الاستعادة بالتحقق الكامل.
                     runOnUiThread { status.text = "الملف ده نسخة احتياطية — بيروح لمسار الاستعادة" }
                     try { src.delete() } catch (ignored: Throwable) {}
                     restoreFrom(uri)

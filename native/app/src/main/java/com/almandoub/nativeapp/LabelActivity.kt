@@ -183,7 +183,7 @@ class LabelActivity : ChildActivity() {
                 setTextColor(Tokens.textPrimary)
                 setPadding(0, dp(8), 0, 0)
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            val minus = Tokens.chip(this, "−", tappable = true)
+            val minus = Tokens.chip(this, "-", tappable = true)
             minus.setOnClickListener {
                 if (p.copies <= 1) picked.remove(id) else p.copies--
                 refresh()

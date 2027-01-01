@@ -10,7 +10,7 @@ import kotlin.math.round
  * مرة واحدة، ومفيش أي مكان تاني بيحسبه. القواعد دي هي قواعد مينا اللي في الكود القديم:
  * - «المدفوع»: `payment_recorded = true` يعني `paid_amount` بالحرف حتى لو صفر؛ البيع النقدي القديم
  *   اللي مكتوب فيه صفر يُعتبر مدفوع بالكامل (بيانات قديمة مش بتتغيّر).
- * - المرتجع: أثره = −الإجمالي + الكاش اللي رجع (`refund_cash`)، مش −الإجمالي.
+ * - المرتجع: أثره = -الإجمالي + الكاش اللي رجع (`refund_cash`)، مش -الإجمالي.
  * - السند: سالب في اتجاه الطرف الطبيعي، موجب في العكسي.
  */
 object Money {
@@ -31,7 +31,7 @@ fun lineDiscountAmount(gross: Double, kind: String?, value: Double): Double {
 }
 
 /**
- * **إجمالي السطر = كمية × سعر − خصم السطر**.
+ * **إجمالي السطر = كمية × سعر - خصم السطر**.
  * خصم صفر بيرجّع نفس الرقم القديم بالحرف (`round2(qty × price)`) — فكل فاتورة قديمة أو صنف
  * بلا خصم أرقامها ما بتتغيّرش بالقرش.
  */
@@ -47,7 +47,7 @@ fun paidOnInvoice(type: String?, total: Double, paidAmount: Double, paymentRecor
     return if (paidAmount != 0.0) paidAmount else total
 }
 
-/** نفس `returnAccountEffect`: −الإجمالي + الكاش اللي رجع. */
+/** نفس `returnAccountEffect`: -الإجمالي + الكاش اللي رجع. */
 fun returnAccountEffect(total: Double, refundCash: Double): Double =
     Money.round2(-total + max(refundCash, 0.0))
 

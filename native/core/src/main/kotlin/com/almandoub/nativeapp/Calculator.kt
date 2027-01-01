@@ -231,7 +231,7 @@ class Calculator private constructor(
     }
 
     enum class Operator(val key: String, val symbol: String) {
-        ADD("add", "+"), SUBTRACT("subtract", "−"), MULTIPLY("multiply", "×"), DIVIDE("divide", "÷");
+        ADD("add", "+"), SUBTRACT("subtract", "-"), MULTIPLY("multiply", "*"), DIVIDE("divide", "/");
 
         companion object {
             fun fromKey(key: String?): Operator? = entries.firstOrNull { it.key == key }

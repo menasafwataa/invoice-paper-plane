@@ -54,7 +54,7 @@ class VoucherActivity : ChildActivity() {
         super.onCreate(savedInstanceState)
         db = AndroidDb.get(this)
         voucherId = intent.getStringExtra("id")
-        // **سند موجود + مفيش صلاحية «تعديل وحذف السندات» ⇒ الشاشة للعرض بس** (١ يناير ٢٠٢٧):
+        // **سند موجود + مفيش صلاحية «تعديل وحذف السندات» يبقى الشاشة للعرض بس** (١ يناير ٢٠٢٧):
         // قبل كده السند كان بيتعدّل ويتمسح من أي دور، ورصيد الطرف بيتغيّر من غير أي مفتاح.
         editable = voucherId == null || StoreInfo.canEditVoucher(this)
         try {

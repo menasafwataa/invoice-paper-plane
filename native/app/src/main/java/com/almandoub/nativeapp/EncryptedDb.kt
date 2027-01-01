@@ -244,10 +244,10 @@ object EncryptedDb {
         }
 
         // **المفتاح ضاع؟ — الفحص قبل أي توليد** (١ يناير ٢٠٢٧): قاعدة مشفّرة موجودة ومفيش مفتاح
-        // محفوظ ⇒ **ممنوع** نولّد مفتاح جديد.
+        // محفوظ يبقى **ممنوع** نولّد مفتاح جديد.
         // **كان فيه عيب هنا**: `passphrase()` كانت بتتنادى الأول، وهي بتولّد مفتاح وتكتبه لو
         // مفيش مفتاح — فالفحص بعدها كان بيلاقي المفتاح الجديد دايمًا وما بيتحققش أبدًا. النتيجة
-        // على الأرض: قاعدة مشفّرة قديمة + مفتاح ضايع ⇒ «file is not a database» وزرار «مسح» بس.
+        // على الأرض: قاعدة مشفّرة قديمة + مفتاح ضايع يبقى «file is not a database» وزرار «مسح» بس.
         if (file.exists() && isEncrypted(file)) {
             val stored = try { SecureStore.get(app, PASS_KEY) } catch (e: Throwable) { null }
             lostKeyMessage(fileExists = true, encrypted = true, storedKey = stored)?.let {

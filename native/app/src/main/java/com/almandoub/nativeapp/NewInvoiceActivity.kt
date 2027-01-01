@@ -386,7 +386,7 @@ class NewInvoiceActivity : ChildActivity() {
     }
 
     /**
-     * **بنود من إكسل → سطور الفاتورة**: كل سطر بيدخل من `addRow` (نفس مسار الإضافة اليدوية)،
+     * **بنود من إكسل إلى سطور الفاتورة**: كل سطر بيدخل من `addRow` (نفس مسار الإضافة اليدوية)،
      * وبعدها `recalc` بيحدّث الإجمالي والتحذيرات.
      *
      * **قرار مينا (١ يناير ٢٠٢٧، ٥:٣٢ م)**: الأصناف والكميات من الملف، **والسعر من محرّك
@@ -895,8 +895,8 @@ class NewInvoiceActivity : ChildActivity() {
     }
 
     /**
-     * **علم «المدفوع متسجل»**: فاتورة جديدة → من الشاشة (نقدي فاضي = مدفوع بالكامل، وكتابة صفر
-     * بإيد المستخدم = مادفعش). **تعديل مستند** → يفضل زي ما هو مخزّن إلا لو المستخدم كتب في
+     * **علم «المدفوع متسجل»**: فاتورة جديدة إلى من الشاشة (نقدي فاضي = مدفوع بالكامل، وكتابة صفر
+     * بإيد المستخدم = مادفعش). **تعديل مستند** إلى يفضل زي ما هو مخزّن إلا لو المستخدم كتب في
      * خانة المدفوع أو غيّر النوع بنفسه (وساعتها بيتحذّر بالفرق قبل الحفظ).
      */
     private fun recordedFlag(): Boolean {
@@ -1065,7 +1065,7 @@ class NewInvoiceActivity : ChildActivity() {
             )
         }
         // **حد الائتمان**: التحذير بيبان وانت لسه بتكتب، والمنع للمندوب بس (قرار مينا ١ يناير ٢٠٢٧).
-        // المبلغ اللي بيزوّد الدين = إجمالي الفاتورة − المدفوع. الكاش مش بيزوّد دين.
+        // المبلغ اللي بيزوّد الدين = إجمالي الفاتورة - المدفوع. الكاش مش بيزوّد دين.
         val pid = partyId
         val credit = if (pid != null && !isReturn(type)) {
             val debt = Money.round2(Math.max(d.total - d.paidTotal, 0.0))
@@ -1108,7 +1108,7 @@ class NewInvoiceActivity : ChildActivity() {
 
 
     /**
-     * **استعلام السطر**: بيع ← «التكلفة: X · المكسب: Y» (المكسب = (السعر − الخصم − التكلفة) × الكمية)،
+     * **استعلام السطر**: بيع ← «التكلفة: X · المكسب: Y» (المكسب = (السعر - الخصم - التكلفة) × الكمية)،
      * شراء ← «آخر سعر من المورد ده». بيظهر بس بعد دوسة «استعلام»، وبيتحدّث لو السعر اتغيّر بعدها.
      * التكلفة من السطر نفسه (جاية مع قايمة الأصناف)، مش استعلام جديد لكل سطر.
      */
@@ -1216,7 +1216,7 @@ class NewInvoiceActivity : ChildActivity() {
             addTextChangedListener(object : android.text.TextWatcher {
                 override fun afterTextChanged(s: android.text.Editable?) = recalc()
                 override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                // **الكمية اتغيّرت ⇒ السعر يتبع شريحة الكمية** (إلا لو المستخدم كتب السعر بنفسه).
+                // **الكمية اتغيّرت يبقى السعر يتبع شريحة الكمية** (إلا لو المستخدم كتب السعر بنفسه).
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
                     holder?.let {
                         applyTierPrice(it, restoreWhenNone = true)
@@ -1568,7 +1568,7 @@ class NewInvoiceActivity : ChildActivity() {
                 r.productId?.let { pid ->
                     db.lineStartPrice(partyId, pid, l.factor)?.let { p -> setPrice(r, p) }
                 }
-                // الوحدة اتغيّرت ⇒ السعر يتحدد من الشريحة الجديدة (المعامل بقى مختلف).
+                // الوحدة اتغيّرت يبقى السعر يتحدد من الشريحة الجديدة (المعامل بقى مختلف).
                 r.priceManual = false
                 applyTierPrice(r, restoreWhenNone = false)
                 linesDirty = true
@@ -1874,7 +1874,7 @@ class NewInvoiceActivity : ChildActivity() {
                         // غلط). الحساب في `draft()` لأن الكمية بتتغيّر بعد كده.
                         if (src != null && src.lines.isNotEmpty()) {
                             clearRows()
-                            // **الكمية القابلة للترجيع** = الأصل − اللي اترجع قبل كده (عيب ٨).
+                            // **الكمية القابلة للترجيع** = الأصل - اللي اترجع قبل كده (عيب ٨).
                             val alreadyReturned = db.returnedQty(inv.id)
                             for (l in src.lines) {
                                 addRow(
@@ -2174,7 +2174,7 @@ class NewInvoiceActivity : ChildActivity() {
             Tokens.dialog(this).setMessage(why).setPositiveButton("تمام", null).show()
             return
         }
-        // **ممنوع مرتجع أكبر من اللي اتباع** (عيب ٨): السقف لكل بند = كمية الأصل − اللي اترجع قبل كده.
+        // **ممنوع مرتجع أكبر من اللي اتباع** (عيب ٨): السقف لكل بند = كمية الأصل - اللي اترجع قبل كده.
         if (isReturn(type) && refOrig != null) {
             val already = refInvoiceId?.let { db.returnedQty(it) } ?: emptyMap()
             val over = StringBuilder()

@@ -57,11 +57,11 @@ class CalculatorActivity : ChildActivity() {
             setMargins(0, 0, 0, dp(14))
         })
         val keys = listOf(
-            listOf("مسح", "⌫", "%", "÷"),
-            listOf("7", "8", "9", "×"),
-            listOf("4", "5", "6", "−"),
+            listOf("مسح", "حذف", "%", "/"),
+            listOf("7", "8", "9", "*"),
+            listOf("4", "5", "6", "-"),
             listOf("1", "2", "3", "+"),
-            listOf("±", "0", ".", "="),
+            listOf("+/-", "0", ".", "="),
         )
         for (line in keys) {
             val row = LinearLayout(this).apply {
@@ -89,15 +89,15 @@ class CalculatorActivity : ChildActivity() {
     private fun press(key: String) {
         when (key) {
             "مسح" -> calculator.clear()
-            "⌫" -> calculator.backspace()
+            "حذف" -> calculator.backspace()
             "%" -> calculator.percent()
-            "±" -> calculator.toggleSign()
+            "+/-" -> calculator.toggleSign()
             "." -> calculator.decimalPoint()
             "=" -> calculator.equals()
             "+" -> calculator.operation(Calculator.Operator.ADD)
-            "−" -> calculator.operation(Calculator.Operator.SUBTRACT)
-            "×" -> calculator.operation(Calculator.Operator.MULTIPLY)
-            "÷" -> calculator.operation(Calculator.Operator.DIVIDE)
+            "-" -> calculator.operation(Calculator.Operator.SUBTRACT)
+            "*" -> calculator.operation(Calculator.Operator.MULTIPLY)
+            "/" -> calculator.operation(Calculator.Operator.DIVIDE)
             else -> key.toIntOrNull()?.let(calculator::digit)
         }
         persistAndRender()

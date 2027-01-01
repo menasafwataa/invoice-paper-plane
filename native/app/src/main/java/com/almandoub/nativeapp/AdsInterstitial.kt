@@ -53,7 +53,7 @@ object AdsInterstitial {
     private var lastShownAtMs: Long = 0L
 
     /**
-     * الترخيص **مقروء** ومعروف مجاني؟ (`null` = لسه ما اتقراش، أو مش مقروء ⇒ مفيش إعلان).
+     * الترخيص **مقروء** ومعروف مجاني؟ (`null` = لسه ما اتقراش، أو مش مقروء يبقى مفيش إعلان).
      * القراءة بتحصل في الخلفية، فالحفظ ما بيستناش الـKeystore.
      */
     @Volatile
@@ -118,7 +118,7 @@ object AdsInterstitial {
      * على الـmain thread.
      */
     fun afterSave(activity: Activity, screen: String, then: () -> Unit) {
-        // مش متأكدين إن الجهاز مجاني ⇒ مفيش إعلان (اللي دفع ما يشوفش إعلان تخطي أبدًا).
+        // مش متأكدين إن الجهاز مجاني يبقى مفيش إعلان (اللي دفع ما يشوفش إعلان تخطي أبدًا).
         if (knownFree != true ||
             !Ads.interstitialAllowed(paid = false, lastShownAtMs = lastShownAtMs, nowMs = now())
         ) {

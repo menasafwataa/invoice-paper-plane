@@ -194,7 +194,7 @@ class ReportsActivity : ChildActivity() {
 
         // ——— الضرائب ———
         section("الضرائب", R.drawable.ic_tax, Tokens.negativeDark)
-        report("تقرير الضريبة", "ضريبة البيع − ضريبة المرتجع − ضريبة المشتريات", R.drawable.ic_tax, Tokens.negative, Reports.Kind.TAX)
+        report("تقرير الضريبة", "ضريبة البيع - ضريبة المرتجع - ضريبة المشتريات", R.drawable.ic_tax, Tokens.negative, Reports.Kind.TAX)
     }
 
     private fun section(title: String, icon: Int, color: Int) {

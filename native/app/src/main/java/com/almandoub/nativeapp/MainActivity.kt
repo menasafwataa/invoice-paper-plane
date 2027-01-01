@@ -77,7 +77,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // **استرداد الملكية لمرة واحدة** لصاحب الترخيص الموقّع (قرار مينا):
-        // جهاز عليه ترخيص سليم ومفيش رقم سري ودوره مش مالك ⇒ يبقى مالك، والتاريخ بيتسجل.
+        // جهاز عليه ترخيص سليم ومفيش رقم سري ودوره مش مالك يبقى يبقى مالك، والتاريخ بيتسجل.
         StoreInfo.applyOwnershipRecovery(this)
         // **أول فتح**: اسم المحل والتليفون إلزامي، وبعد كده الشاشة العادية.
         if (!StoreInfo.firstOpenDone(this)) {

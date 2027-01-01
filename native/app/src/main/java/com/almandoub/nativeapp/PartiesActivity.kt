@@ -357,7 +357,7 @@ class PartiesActivity : ChildActivity() {
                 balance = parts.getOrNull(0)?.ifBlank { null },
                 // **الافتراضي «الأحدث»** (قرار مينا ١ يناير ٢٠٢٧).
                 sort = parts.getOrNull(1)?.ifBlank { "newest" } ?: "newest",
-                // الجزء التالت مالوش قيمة محفوظة قبل كده ⇒ الافتراضي «مخفي».
+                // الجزء التالت مالوش قيمة محفوظة قبل كده يبقى الافتراضي «مخفي».
                 hideZero = parts.getOrNull(2)?.let { it != "0" } ?: true,
             )
         } catch (ignored: Throwable) {

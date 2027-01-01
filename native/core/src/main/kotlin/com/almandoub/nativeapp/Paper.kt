@@ -70,7 +70,7 @@ object Paper {
             parts.add(qtyText(rem) + (if (base.isBlank()) "" else " $base"))
         }
         val text = parts.joinToString(" و")
-        return if (negative) "−" + text else text
+        return if (negative) "-" + text else text
     }
 
     /**
@@ -649,8 +649,8 @@ $notes$sign</body></html>
 
     /**
      * **الزيادة رايحة فين؟** الرصيد بعد الفاتورة هو اللي بيقول:
-     * - لسه عليه فلوس (موجب) → الزيادة اتخصمت من رصيده السابق.
-     * - الرصيد بقى صفر أو سالب → الزيادة فضلت في حسابه (رصيد له).
+     * - لسه عليه فلوس (موجب) إلى الزيادة اتخصمت من رصيده السابق.
+     * - الرصيد بقى صفر أو سالب إلى الزيادة فضلت في حسابه (رصيد له).
      * - وكان عليه رصيد قبلها أكبر من الزيادة؟ تبقى غطّت جزء والفضل فضل في حسابه.
      */
     /** الاتجاه على الورق: الورقة بتتقرا من الطرف التاني — «(عليكم)» اللي عليه، «(لكم)» اللي ليه. */
@@ -682,7 +682,7 @@ $notes$sign</body></html>
         val prevSide = sideWord(d.previousBalance, purchase)
         val curSide = sideWord(d.balanceAfter, purchase)
         fun fig(v: Double, side: String): String = money(if (side.isEmpty()) v else Math.abs(v))
-        // **المدفوع مشتقّ من السطور التانية**: السابق + الفاتورة − الحالي. كده الخمسة سطور
+        // **المدفوع مشتقّ من السطور التانية**: السابق + الفاتورة - الحالي. كده الخمسة سطور
         // بتقفل على أي فاتورة، والمدفوع بيشمل السندات اللي اتخصمت على المستند ده.
         val paidLine = Money.round2(d.previousBalance + (if (isReturn) -Math.abs(invoiceTotal) else invoiceTotal) - d.balanceAfter)
         // **فاتورة بلا طرف مالهاش حساب**: ما ينفعش نطبع «الحساب السابق 0.00» و«الحالي 0.00».

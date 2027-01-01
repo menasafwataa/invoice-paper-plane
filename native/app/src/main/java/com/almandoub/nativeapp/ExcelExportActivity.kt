@@ -86,7 +86,7 @@ class ExcelExportActivity : ChildActivity() {
         setContentView(scroll)
     }
 
-    /** البوابة: مش مفعّل ⇒ رسالة تفعيل. مفعّل ⇒ الملف بيتكتب وبيتشارك. */
+    /** البوابة: مش مفعّل يبقى رسالة تفعيل. مفعّل يبقى الملف بيتكتب وبيتشارك. */
     private fun export(kind: Excel.Kind) {
         // **بوابة واحدة**: الميزة مدفوعة، والقرار في `PaidFeatures` مش هنا، والتصريح لازم يوصل
         // للـcore — من غيره `Excel.file` بترفض تبني الملف أصلًا.

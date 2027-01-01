@@ -102,7 +102,7 @@ object Expiry {
 
         for (s in sales.sortedWith(compareBy({ it.createdAt }, { it.invoiceId }, { it.lineId }))) {
             if (s.qty <= 0.0) continue
-            // صنف مالوش أي تشغيلة بتاريخ ⇒ ما بيتلمسش خالص.
+            // صنف مالوش أي تشغيلة بتاريخ يبقى ما بيتلمسش خالص.
             val list = byProduct[s.productKey] ?: continue
 
             if (!s.isReturn) {

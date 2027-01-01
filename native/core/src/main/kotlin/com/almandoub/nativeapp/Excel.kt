@@ -77,7 +77,7 @@ object Excel {
             listOf(from, to) + types,
         )
         // **المرتجع بالسالب** في أعمدة الفلوس: مجموع عمود «الإجمالي» = إجمالي المبيعات
-        // في تقرير الأرباح (بيع − مرتجع) — مش جمع موجب بيكدب على المحاسب.
+        // في تقرير الأرباح (بيع - مرتجع) — مش جمع موجب بيكدب على المحاسب.
         val out = rows.map { r ->
             val type = (r[2] as? String) ?: ""
             val sign = if (type == "sale_return" || type == "purchase_return") -1.0 else 1.0

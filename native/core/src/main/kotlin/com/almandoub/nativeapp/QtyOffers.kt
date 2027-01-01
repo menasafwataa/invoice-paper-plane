@@ -50,7 +50,7 @@ object QtyOffers {
 
     /**
      * **العرض اللي بيتطبق**: أكبر قيمة، ولو اتساووا الأقرب للكمية اللي وصله العميل (حد أدنى أعلى).
-     * مفيش عرض مطابق أو قيمته صفر ⇒ `null` (السطر زي ما هو).
+     * مفيش عرض مطابق أو قيمته صفر يبقى `null` (السطر زي ما هو).
      */
     fun best(offers: List<Offer>, base: Double, gross: Double, unitPrice: Double): Offer? {
         var best: Offer? = null
@@ -73,13 +73,13 @@ object QtyOffers {
         else -> Applied(o, null, 0.0, bonusUnits(o, base), label(o))
     }
 
-    /** نص العرض اللي بيتكتب على السطر: «١٠+ ⇒ ٥٪» أو «١٠+ ⇒ -٥٠» أو «١٠ + ٢ هدية». */
+    /** نص العرض اللي بيتكتب على السطر: «١٠+ يبقى ٥٪» أو «١٠+ يبقى -٥٠» أو «١٠ + ٢ هدية». */
     fun label(o: Offer): String {
         val q = if (o.minQty == Math.floor(o.minQty)) o.minQty.toLong().toString() else o.minQty.toString()
         val v = if (o.value == Math.floor(o.value)) o.value.toLong().toString() else o.value.toString()
         return when (o.kind) {
-            "percent" -> "$q+ ⇒ $v٪"
-            "amount" -> "$q+ ⇒ -$v"
+            "percent" -> "$q+ يبقى $v٪"
+            "amount" -> "$q+ يبقى -$v"
             else -> "$q + $v هدية"
         }
     }

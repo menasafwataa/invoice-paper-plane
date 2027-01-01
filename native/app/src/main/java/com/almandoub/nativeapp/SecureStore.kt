@@ -151,7 +151,7 @@ object SecureStore {
             String(cipher.doFinal(all, IV_BYTES, all.size - IV_BYTES), Charsets.UTF_8)
         }
     } catch (e: Throwable) {
-        // مفتاح اتغيّر أو الملف اتعبث فيه ⇒ مش بنرمي استثناء في وش المستخدم.
+        // مفتاح اتغيّر أو الملف اتعبث فيه يبقى مش بنرمي استثناء في وش المستخدم.
         null
     }
 

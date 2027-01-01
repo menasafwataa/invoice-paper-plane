@@ -354,12 +354,12 @@ object BackupNumbers {
         for (t in (expected.rows.keys + actual.rows.keys).distinct().sorted()) {
             val a = expected.count(t)
             val b = actual.count(t)
-            if (a != b) out.add("$t: $a → $b")
+            if (a != b) out.add("$t: $a إلى $b")
         }
         for (k in (expected.money.keys + actual.money.keys).distinct().sorted()) {
             val a = expected.sum(k)
             val b = actual.sum(k)
-            if (Math.abs(a - b) > EPS) out.add("$k: ${fmt(a)} → ${fmt(b)}")
+            if (Math.abs(a - b) > EPS) out.add("$k: ${fmt(a)} إلى ${fmt(b)}")
         }
         for (k in (expected.checksums.keys + actual.checksums.keys).distinct().sorted()) {
             val a = expected.checksums[k].orEmpty()
@@ -420,7 +420,7 @@ object BackupNumbers {
             if (t in ADDED_TABLES && !actual.rows.containsKey(t)) continue
             val a = expected.count(t)
             val b = actual.count(t)
-            if (a != b) out.add("$t: $a → $b")
+            if (a != b) out.add("$t: $a إلى $b")
         }
         for (k in expected.money.keys.sorted()) {
             if (k.substringBefore('.') !in PROJECTED_TABLES) continue
@@ -428,7 +428,7 @@ object BackupNumbers {
             if (!actual.money.containsKey(k)) continue
             val a = expected.sum(k)
             val b = actual.sum(k)
-            if (Math.abs(a - b) > EPS) out.add("$k: ${fmt(a)} → ${fmt(b)}")
+            if (Math.abs(a - b) > EPS) out.add("$k: ${fmt(a)} إلى ${fmt(b)}")
         }
         for (k in expected.checksums.keys.sorted()) {
             if (k !in PROJECTED_TABLES) continue

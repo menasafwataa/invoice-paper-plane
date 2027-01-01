@@ -66,7 +66,7 @@ object SheetImport {
         return out
     }
 
-    /** ترميز CSV: BOM أولًا، وبعدين UTF-8 صارم، ولو فشل → Windows-1256. */
+    /** ترميز CSV: BOM أولًا، وبعدين UTF-8 صارم، ولو فشل إلى Windows-1256. */
     fun decodeCsv(bytes: ByteArray): String {
         if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
             return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
@@ -84,7 +84,7 @@ object SheetImport {
     /**
      * تطبيع اسم العمود: تشيل التشكيل والتطويل، توحّد الألف والياء والتاء المربوطة، تشيل «ال»
      * من أول الكلمة، تشيل المسافات والشرطات والأقواس والرموز، وتحوّل الأرقام العربية.
-     * «الإجمالــي (ج.م)» → `اجمالي جم`.
+     * «الإجمالــي (ج.م)» إلى `اجمالي جم`.
      */
     fun normalize(raw: String): String {
         val sb = StringBuilder(raw.length)
@@ -233,7 +233,7 @@ object SheetImport {
         return if (negative) -v else v
     }
 
-    /** تاريخ من أي شكل → `yyyy-MM-dd` (يوم القاهرة). خارج المدى أو مش مفهوم = null. */
+    /** تاريخ من أي شكل إلى `yyyy-MM-dd` (يوم القاهرة). خارج المدى أو مش مفهوم = null. */
     fun date(raw: String?): String? {
         val s = (raw ?: "").trim()
         if (s.isEmpty()) return null
@@ -422,7 +422,7 @@ object XlsxReader {
         }
     }
 
-    /** `B7` → ١ (العمود B). */
+    /** `B7` إلى ١ (العمود B). */
     fun columnIndex(ref: String): Int {
         var n = 0
         var seen = false
