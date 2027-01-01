@@ -174,6 +174,9 @@ class MainActivity : Activity() {
         barViews.add(actionTile("فاتورة جديدة", "＋", Tokens.accent, Tokens.accentDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java))
         })
+        barViews.add(actionTile("آلة حاسبة", "🧮", Tokens.info, Tokens.skyDark) {
+            startActivity(Intent(this, CalculatorActivity::class.java))
+        })
         barViews.add(actionTile("السندات", "▤", Tokens.positive, Tokens.greenDark) {
             startActivity(Intent(this, VouchersActivity::class.java))
         })

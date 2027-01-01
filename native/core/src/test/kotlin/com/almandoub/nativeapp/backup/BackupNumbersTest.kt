@@ -89,6 +89,14 @@ class BackupNumbersTest {
     }
 
     @Test
+    fun settings_value_changes_are_detected_even_when_the_row_count_matches() {
+        val expected = BackupNumbers.Numbers(mapOf("settings" to 2), emptyMap(), mapOf("settings" to "before"))
+        val changed = BackupNumbers.Numbers(mapOf("settings" to 2), emptyMap(), mapOf("settings" to "after"))
+        assertTrue(BackupNumbers.diff(expected, changed).toString(), BackupNumbers.diff(expected, changed).any { it.startsWith("settings.sha256:") })
+        assertTrue(BackupNumbers.lostFrom(changed, expected).toString(), BackupNumbers.lostFrom(changed, expected).any { it.startsWith("settings:") })
+    }
+
+    @Test
     fun fingerprint_changes_with_the_numbers() {
         val a = BackupNumbers.Numbers(mapOf("invoices" to 10), mapOf("invoices.total" to 100.0))
         val b = BackupNumbers.Numbers(mapOf("invoices" to 10), mapOf("invoices.total" to 100.01))

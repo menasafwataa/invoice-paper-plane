@@ -20,6 +20,8 @@ import android.widget.TextView
  */
 class NewInvoiceActivity : ChildActivity() {
 
+    private companion object { const val CALCULATOR_REQUEST = 2041 }
+
     private lateinit var db: BackupStore
     private var invoiceId: String? = null
     private var type = "credit_sale"
@@ -29,6 +31,7 @@ class NewInvoiceActivity : ChildActivity() {
     private lateinit var extra: EditText
     private lateinit var paid: EditText
     private lateinit var notes: EditText
+    private lateinit var footerNote: EditText
     private lateinit var linesBox: LinearLayout
     private lateinit var totalView: TextView
     private lateinit var typeRow: LinearLayout
@@ -204,6 +207,34 @@ class NewInvoiceActivity : ChildActivity() {
         return false
     }
 
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != CALCULATOR_REQUEST || resultCode != RESULT_OK) return
+        val viewId = data?.getIntExtra(CalculatorActivity.EXTRA_TARGET_VIEW_ID, View.NO_ID) ?: View.NO_ID
+        val value = data?.getStringExtra(CalculatorActivity.EXTRA_RESULT_VALUE) ?: return
+        if (viewId != View.NO_ID) findViewById<EditText>(viewId)?.setText(value)
+    }
+
+    private fun openCalculator(field: EditText) {
+        if (field.id == View.NO_ID) field.id = View.generateViewId()
+        startActivityForResult(
+            Intent(this, CalculatorActivity::class.java)
+                .putExtra(CalculatorActivity.EXTRA_INITIAL_VALUE, field.text.toString())
+                .putExtra(CalculatorActivity.EXTRA_TARGET_VIEW_ID, field.id),
+            CALCULATOR_REQUEST,
+        )
+    }
+
+    private fun calculatorButton(field: EditText): TextView = Tokens.action(this, "🧮").apply {
+        textSize = 16f
+        minHeight = 0
+        minimumHeight = 0
+        minWidth = 0
+        setPadding(0, 0, 0, 0)
+        contentDescription = "افتح الآلة الحاسبة"
+        setOnClickListener { openCalculator(field) }
+    }
+
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     private fun buildUi() {
@@ -264,11 +295,10 @@ class NewInvoiceActivity : ChildActivity() {
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
         head.addView(TextView(this).apply {
             text = "الكمية"; textSize = 11f; setTextColor(Tokens.textFaint); gravity = android.view.Gravity.CENTER
-        }, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }, LinearLayout.LayoutParams(dp(70), ViewGroup.LayoutParams.WRAP_CONTENT))
         head.addView(TextView(this).apply {
             text = "السعر"; textSize = 11f; setTextColor(Tokens.textFaint); gravity = android.view.Gravity.CENTER
-        }, LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT))
-        head.addView(TextView(this), LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
+        }, LinearLayout.LayoutParams(dp(88), ViewGroup.LayoutParams.WRAP_CONTENT))
         head.addView(TextView(this).apply {
             text = "الوحدة"; textSize = 11f; setTextColor(Tokens.textFaint); gravity = android.view.Gravity.CENTER
         }, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -300,9 +330,9 @@ class NewInvoiceActivity : ChildActivity() {
         root.addView(diffView)
 
         // الأرقام
-        discount = numberField(root, "الخصم")
+        discount = numberField(root, "الخصم", withCalculator = true)
         extra = numberField(root, "إضافات")
-        paid = numberField(root, "المدفوع") { paidTouched = true }
+        paid = numberField(root, "المدفوع", onEdit = { paidTouched = true }, withCalculator = true)
 
         // **طرق الدفع**: أكتر من طريقة في نفس الفاتورة، والمجموع هو المدفوع.
         root.addView(TextView(this).apply { text = "طرق الدفع"; textSize = 16f; setPadding(0, dp(8), 0, dp(4)) })
@@ -333,6 +363,29 @@ class NewInvoiceActivity : ChildActivity() {
         root.addView(refRow)
         notes = Tokens.field(this).apply { hint = "ملاحظات"; textSize = 14f }
         root.addView(notes)
+        footerNote = Tokens.field(this).apply {
+            hint = "ملاحظة أسفل الفاتورة"
+            textSize = 14f
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2
+            maxLines = 2
+            setText(InvoiceFooterNote.initialForNewInvoice(db.appSetting(InvoiceFooterNote.SETTING_KEY)))
+        }
+        footerNote.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val current = s?.toString().orEmpty()
+                val normalizedLines = InvoiceFooterNote.normalize(current)
+                if (current.count { it == '\n' } > 1) {
+                    footerNote.removeTextChangedListener(this)
+                    footerNote.setText(normalizedLines)
+                    footerNote.setSelection(footerNote.text.length)
+                    footerNote.addTextChangedListener(this)
+                }
+            }
+        })
+        root.addView(footerNote)
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply {
             setOnClickListener { save() }
@@ -344,10 +397,11 @@ class NewInvoiceActivity : ChildActivity() {
         paintTypes()
     }
 
-    private fun numberField(parent: LinearLayout, label: String, onEdit: (() -> Unit)? = null): EditText {
+    private fun numberField(parent: LinearLayout, label: String, withCalculator: Boolean = false, onEdit: (() -> Unit)? = null): EditText {
         val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         row.addView(TextView(this).apply { text = label; textSize = 14f; setPadding(0, 0, dp(8), 0) })
         val e = Tokens.field(this).apply {
+            id = View.generateViewId()
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             textSize = 14f
             setText("0")
@@ -361,6 +415,7 @@ class NewInvoiceActivity : ChildActivity() {
             })
         }
         row.addView(e, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (withCalculator) row.addView(calculatorButton(e), LinearLayout.LayoutParams(dp(34), ViewGroup.LayoutParams.WRAP_CONTENT))
         parent.addView(row)
         return e
     }
@@ -488,6 +543,7 @@ class NewInvoiceActivity : ChildActivity() {
             // والنقدي اللي فيه صفر مكتوب يعني «مادفعش» ويفضل دين.
             paymentRecorded = !(type == "cash_sale" && paidValue() == 0.0 && !paidTouched),
             notes = notes.text.toString().trim().ifEmpty { null },
+            footerNote = InvoiceFooterNote.normalize(footerNote.text.toString()).ifEmpty { null },
             overrideTotal = storedTotal?.takeIf { !linesDirty },
             refundCash = if (isReturn(type)) num(refund) else 0.0,
             refInvoiceId = refInvoiceId,
@@ -661,6 +717,7 @@ class NewInvoiceActivity : ChildActivity() {
         }
         row.addView(nameCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
         val qty = Tokens.field(this).apply {
+            id = View.generateViewId()
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText("1")
             hint = "كمية"
@@ -679,8 +736,12 @@ class NewInvoiceActivity : ChildActivity() {
             })
         }
         field(qty)
-        row.addView(qty, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val qtyBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        qtyBox.addView(qty, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        qtyBox.addView(calculatorButton(qty), LinearLayout.LayoutParams(dp(22), ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(qtyBox, LinearLayout.LayoutParams(dp(70), ViewGroup.LayoutParams.WRAP_CONTENT))
         val priceView = Tokens.field(this).apply {
+            id = View.generateViewId()
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             // **صيغة واحدة للأرقام في البرنامج**: 6,240.00 مش 6240.0.
             setText(if (price == 0.0) "" else Paper.amount(price))
@@ -701,7 +762,10 @@ class NewInvoiceActivity : ChildActivity() {
                 }
             }
         })
-        row.addView(priceView, LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT))
+        val priceBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        priceBox.addView(priceView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        priceBox.addView(calculatorButton(priceView), LinearLayout.LayoutParams(dp(22), ViewGroup.LayoutParams.WRAP_CONTENT))
+        row.addView(priceBox, LinearLayout.LayoutParams(dp(88), ViewGroup.LayoutParams.WRAP_CONTENT))
         // زر الوحدة دايمًا موجود في عموده: «كيس/كرتونة» لو الصنف له وحدة كبيرة، وإلا وحدة القطعة.
         val unitLabel = Tokens.chip(this, unit ?: "قطعة")
         val del = Tokens.action(this, "✕").apply {
@@ -1307,6 +1371,7 @@ class NewInvoiceActivity : ChildActivity() {
         extra.setText(d.extraCharges.toString())
         paid.setText(d.paidStored.toString())
         notes.setText(d.notes ?: "")
+        footerNote.setText(d.footerNote ?: "")
         refund.setText(d.refundCash.toString())
         refInvoiceId = d.refInvoiceId
         val refId = d.refInvoiceId

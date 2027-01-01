@@ -59,6 +59,11 @@
             android:label="@string/invoice" />
 
         <activity
+            android:name=".CalculatorActivity"
+            android:exported="false"
+            android:label="آلة حاسبة" />
+
+        <activity
             android:name=".DiagnosticsActivity"
             android:exported="false"
             android:label="التشخيص" />

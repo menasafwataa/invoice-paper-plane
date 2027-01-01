@@ -55,7 +55,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         const val SCHEMA_VERSION = 15
 
         /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings` + الباركود + الضريبة + عروض الكميات + المندوبين والرقم البديل + المصروفات). */
-        const val ADDITIONS = "8"
+        const val ADDITIONS = "9"
 
         /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
         const val PARTY_INDEX_VERSION = "1"
@@ -329,7 +329,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 -- **عمولة المندوب**: المندوب اللي على المستند ونسبته ومبلغه الثابت وقت الحفظ،
                 -- والعمولة المحسوبة منهم — متجمّدة على المستند، فتغيير نسبة المندوب بعد كده
                 -- ما بيغيّرش فاتورة قديمة.
-                rep_id TEXT, rep_name TEXT, commission_rate REAL, commission_fixed REAL, commission_amount REAL
+                rep_id TEXT, rep_name TEXT, commission_rate REAL, commission_fixed REAL, commission_amount REAL,
+                footer_note TEXT
             )"""
         )
         sql.exec(
@@ -558,6 +559,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             // المستند القديم اللي مالوش عمود = صفر، فورقه وأرقامه زي ما هو بالحرف.
             "ALTER TABLE invoices ADD COLUMN tax_rate REAL",
             "ALTER TABLE invoices ADD COLUMN tax_amount REAL",
+            "ALTER TABLE invoices ADD COLUMN footer_note TEXT",
         )) {
             // العمود موجود خلاص (قاعدة جديدة) — مش خطأ.
             try { sql.exec(alter) } catch (ignored: Throwable) {}
@@ -847,7 +849,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val createdAt = str(row, "created_at")
         val day = cairoDay(createdAt)
         sql.exec(
-            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block, ref_invoice_id, paid_parts, extra_charges_raw, tax_rate, tax_amount, rep_id, rep_name, commission_rate, commission_fixed, commission_amount) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO invoices(id, number, number_tail, type, party_id, party_name, total, paid, created_at, cairo_day, cairo_month, subtotal, discount, extra_charges, notes, payment_recorded, refund_cash, stock_applied, updated_at, created_ms, balance_block, ref_invoice_id, paid_parts, extra_charges_raw, tax_rate, tax_amount, rep_id, rep_name, commission_rate, commission_fixed, commission_amount, footer_note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "number"), numberTail(str(row, "number")), str(row, "invoice_type"),
                 str(row, "party_id"), str(row, "party_name"), num(row, "total"), num(row, "paid_amount"),
@@ -871,6 +873,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 // **عمولة المندوب متجمّدة على الصف**: النسبة والمبلغ الثابت والعمولة المحسوبة.
                 str(row, "rep_id"), str(row, "rep_name"),
                 num(row, "commission_rate"), num(row, "commission_fixed"), num(row, "commission_amount"),
+                str(row, "footer_note"),
             ),
         )
     }
@@ -987,6 +990,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * ونفس `_meta` و`_pending`. الملف يطلع ويدخل بين النسختين من غير فقد.
      */
     fun exportBackup(out: OutputStream): Long {
+        syncSettingsBackupRows()
         val started = System.currentTimeMillis()
         val order = tableOrder()
         GZIPOutputStream(out, 1 shl 16).bufferedWriter(Charsets.UTF_8).use { w ->
@@ -1027,6 +1031,27 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             w.write("}")
         }
         return System.currentTimeMillis() - started
+    }
+
+    /** مزامنة كل مفاتيح الإعدادات الحالية مع صفوف ملف النسخة قبل التصدير. */
+    private fun syncSettingsBackupRows() {
+        ensureTablesInExportOrder("settings")
+        val rows = sql.query("SELECT key, value FROM settings ORDER BY key", emptyList())
+        sql.transaction {
+            sql.exec("DELETE FROM chunks WHERE tbl = 'settings'")
+            val body = rows.joinToString(",") { row ->
+                val value = row.getOrNull(1)?.toString() ?: JSONObject.NULL
+                JSONObject().put("key", row.getOrNull(0)?.toString().orEmpty()).put("value", value).toString()
+            }
+            val bytes = body.toByteArray(Charsets.UTF_8)
+            val compressed = java.io.ByteArrayOutputStream(bytes.size / 4 + 64)
+            GZIPOutputStream(compressed, 1 shl 15).use { it.write(bytes) }
+            // حتى جدول فاضي ياخد chunk فارغ، عشان استعادة نسخة جديدة تقدر تميّزه عن ملف قديم.
+            sql.exec(
+                "INSERT INTO chunks(tbl, seq, rows, data) VALUES('settings',0,?,?)",
+                listOf(rows.size, compressed.toByteArray()),
+            )
+        }
     }
 
     /** `_meta` جديدة: نفس بيانات الملف، بعدد الصفوف الحقيقي ووقت تصدير حالي. */
@@ -1927,6 +1952,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val repName: String? = null,
         val commissionRate: Double = 0.0,
         val commissionFixed: Double = 0.0,
+        /** ملاحظة الفاتورة المثبتة وقت حفظها، مستقلة عن الإعداد الافتراضي والملاحظات الداخلية. */
+        val footerNote: String? = null,
     ) {
         /** **مجموع السطور بعد خصم كل سطر** — وبعده خصم الفاتورة الكلي. */
         val subtotal: Double get() = Money.round2(lines.sumOf { it.netTotal })
@@ -2037,6 +2064,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         o.put("commission_rate", Money.round2(draft.commissionRate))
         o.put("commission_fixed", Money.round2(draft.commissionFixed))
         o.put("commission_amount", draft.commission)
+        val footerNote = InvoiceFooterNote.normalize(draft.footerNote.orEmpty())
+        o.put("footer_note", if (footerNote.isEmpty()) JSONObject.NULL else footerNote)
         o.put("source", "native")
         return o
     }
@@ -3121,6 +3150,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val commissionRate: Double = 0.0,
         val commissionFixed: Double = 0.0,
         val commission: Double = 0.0,
+        /** النص المثبت أسفل الفاتورة، مستقل عن الملاحظة الداخلية وإعداد الافتراضي. */
+        val footerNote: String? = null,
     ) {
         /** إجمالي الفاتورة قبل الضريبة — اللي سطر «اجمالي الفاتورة» بيعرضه. */
         val goodsTotal: Double get() = Money.round2(total - taxAmount)
@@ -3134,7 +3165,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                       COALESCE(remaining,0), COALESCE(paid_shown,0), COALESCE(created_ms,0), COALESCE(overpaid,0),
                       COALESCE(previous,0), COALESCE(balance_after,0), balance_block, ref_invoice_id, paid_parts, extra_charges_raw,
                       COALESCE(tax_rate,0), COALESCE(tax_amount,0),
-                      rep_id, rep_name, COALESCE(commission_rate,0), COALESCE(commission_fixed,0), COALESCE(commission_amount,0)
+                      rep_id, rep_name, COALESCE(commission_rate,0), COALESCE(commission_fixed,0), COALESCE(commission_amount,0), footer_note
                FROM invoices WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
@@ -3240,6 +3271,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             commissionRate = (head[33] as? Number)?.toDouble() ?: 0.0,
             commissionFixed = (head[34] as? Number)?.toDouble() ?: 0.0,
             commission = (head[35] as? Number)?.toDouble() ?: 0.0,
+            footerNote = head.getOrNull(36) as? String,
         )
     }
 
@@ -5875,11 +5907,49 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
     /** بعد الاستيراد: النسبة اللي في الملف هي اللي تشتغل (الشركة اللي عملت النسخة). */
     private fun restoreSettings() {
+        if (tableOrder().contains("settings")) {
+            // النسخة الجديدة تحمل كل صفوف الإعدادات. استبدل الجدول بها بالكامل حتى لا يبقى
+            // مفتاح قديم على الجهاز غير موجود في الملف المستعاد.
+            sql.exec("DELETE FROM settings")
+            for (r in sql.query("SELECT data FROM chunks WHERE tbl = 'settings' ORDER BY seq")) {
+                val compressed = r.firstOrNull() as? ByteArray ?: continue
+                val text = try {
+                    GZIPInputStream(compressed.inputStream(), 1 shl 15).use { it.readBytes().toString(Charsets.UTF_8) }
+                } catch (e: Throwable) {
+                    throw IllegalStateException("ملف الإعدادات في النسخة تالف", e)
+                }
+                val rows = try { JSONArray("[$text]") } catch (e: Throwable) {
+                    throw IllegalStateException("صفوف الإعدادات في النسخة تالفة", e)
+                }
+                for (i in 0 until rows.length()) {
+                    val row = rows.optJSONObject(i) ?: throw IllegalStateException("صف إعدادات غير صالح في النسخة")
+                    val key = str(row, "key")?.takeIf { it.isNotBlank() } ?: continue
+                    val value = if (row.has("value") && !row.isNull("value")) row.optString("value") else null
+                    sql.exec("INSERT OR REPLACE INTO settings(key, value) VALUES(?,?)", listOf(key, value))
+                }
+            }
+            return
+        }
+        // نسخ أقدم ما كانش فيها جدول settings داخل الملف؛ فضل دعم ضريبة الشركة القديمة.
         val raw = meta("_meta") ?: return
         val m = try { JSONObject(raw) } catch (e: Exception) { return }
         val s = m.optJSONObject("settings") ?: return
-        if (!s.has("tax_rate") || s.isNull("tax_rate")) return
-        setAppSetting("tax_rate", taxRateText(s.optDouble("tax_rate", 0.0)))
+        if (s.has("tax_rate") && !s.isNull("tax_rate")) {
+            setAppSetting("tax_rate", taxRateText(s.optDouble("tax_rate", 0.0)))
+        }
+    }
+
+    /** بيانات SharedPreferences غير المرتبطة بترخيص الجهاز، محفوظة كجزء من `_meta`. */
+    fun setBackupAppSettings(value: JSONObject) {
+        val raw = meta("_meta")
+        val m = try { if (raw.isNullOrBlank()) JSONObject() else JSONObject(raw) } catch (e: Exception) { JSONObject() }
+        m.put("app_settings", value)
+        putMeta("_meta", m.toString())
+    }
+
+    fun backupAppSettings(): JSONObject? {
+        val raw = meta("_meta") ?: return null
+        return try { JSONObject(raw).optJSONObject("app_settings") } catch (e: Exception) { null }
     }
 
     /** قراءة خام للتفريغ والفحص الخارجي (مش للشاشات). */

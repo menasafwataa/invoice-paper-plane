@@ -64,7 +64,11 @@ class BackupRoundTripTest {
         // البيان = الجهاز: كل عدد وكل مجموع فلوس (في الجداول اللي الجهاز بيخزّنها)
         val vsDevice = BackupNumbers.diffProjected(device, written.numbers)
         assertTrue("النسخة مش مطابقة للجهاز: " + vsDevice.joinToString(" · "), vsDevice.isEmpty())
-        assertEquals("عدد صفوف الملف", imported.rows.toLong(), written.numbers.totalRows.toLong())
+        assertEquals(
+            "عدد صفوف الملف",
+            imported.rows.toLong() + device.count("settings").toLong(),
+            written.numbers.totalRows.toLong(),
+        )
         // الجداول اللي الـnative مش بيحوّلها لجدول مقروء لازم تكون في الملف برضه
         assertEquals("مصاريف في الملف", shape.expenses.toLong(), written.numbers.count("expenses").toLong())
         assertEquals("شيكات في الملف", shape.cheques.toLong(), written.numbers.count("cheques").toLong())

@@ -55,7 +55,7 @@ object BackupNumbers {
         // في الملف، فعددهم ومجموع فلوسهم بيتقارنوا زي الفواتير.
         // `product_stock` مش هنا **بقصد**: مفتاحه (صنف + مخزن)، وملف الويب ممكن يكون فيه أكتر من
         // صف لنفس الاتنين — فعدّه هيطلع فرق وهمي. الرصيد نفسه لسه بيتحفظ ويرجع بالملف زي ما هو.
-        "cheques", "rep_advances", "customer_visits", "warehouses", "stock_transfers",
+        "cheques", "rep_advances", "customer_visits", "warehouses", "stock_transfers", "settings",
     )
 
     private const val EPS = 0.004
@@ -63,6 +63,8 @@ object BackupNumbers {
     data class Numbers(
         val rows: Map<String, Int>,
         val money: Map<String, Double>,
+        /** بصمة key/value لإعدادات الشركة حتى اختلاف قيمة بنفس عدد الصفوف ما يعديش كنسخة سليمة. */
+        val checksums: Map<String, String> = emptyMap(),
     ) {
         val totalRows: Int get() = rows.values.sum()
 
@@ -77,7 +79,7 @@ object BackupNumbers {
 
         /** كل الجداول اللي في الأرقام (اللي ليها صفوف أو مجاميع). */
         fun tables(): List<String> =
-            (rows.keys + money.keys.map { it.substringBefore('.') }).distinct().sorted()
+            (rows.keys + money.keys.map { it.substringBefore('.') } + checksums.keys).distinct().sorted()
 
         /**
          * **بصمة الأرقام**: نص واحد ثابت بيتحسب من الأعداد والمجاميع. الملف بيشيلها، والجهاز
@@ -87,6 +89,7 @@ object BackupNumbers {
             val sb = StringBuilder()
             for (t in rows.keys.sorted()) sb.append(t).append('=').append(rows[t]).append('\n')
             for (k in money.keys.sorted()) sb.append(k).append('=').append(money[k]?.let { fmt(it) }).append('\n')
+            for (k in checksums.keys.sorted()) sb.append(k).append(".sha256=").append(checksums[k]).append('\n')
             return sha256(sb.toString())
         }
 
@@ -95,7 +98,9 @@ object BackupNumbers {
             for (t in rows.keys.sorted()) r.put(t, rows[t])
             val m = JSONObject()
             for (k in money.keys.sorted()) m.put(k, money[k])
-            return JSONObject().put("rows", r).put("money", m)
+            val c = JSONObject()
+            for (k in checksums.keys.sorted()) c.put(k, checksums[k])
+            return JSONObject().put("rows", r).put("money", m).put("checksums", c)
         }
 
         companion object {
@@ -107,7 +112,13 @@ object BackupNumbers {
                 if (r != null) for (k in r.keys()) rows[k] = r.optInt(k, 0)
                 val m = o.optJSONObject("money")
                 if (m != null) for (k in m.keys()) money[k] = m.optDouble(k, 0.0)
-                return Numbers(rows, money)
+                val checksums = LinkedHashMap<String, String>()
+                val c = o.optJSONObject("checksums")
+                if (c != null) for (k in c.keys()) {
+                    val value = c.optString(k, "")
+                    if (value.isNotEmpty()) checksums[k] = value
+                }
+                return Numbers(rows, money, checksums)
             }
         }
     }
@@ -120,18 +131,28 @@ object BackupNumbers {
     fun fromStream(input: InputStream, onMeta: (String, Any) -> Unit = { _, _ -> }): Numbers {
         val rows = LinkedHashMap<String, Int>()
         val money = LinkedHashMap<String, Double>()
+        val checksums = LinkedHashMap<String, String>()
         GZIPInputStream(input, 1 shl 16).use { gz ->
             val j = JsonIn(InputStreamReader(gz, Charsets.UTF_8))
             j.beginObject()
             while (j.hasNext()) {
                 val name = j.nextName()
                 if (name == "_meta" || name == "_manifest" || name == "_pending") {
-                    onMeta(name, j.value())
+                    val value = j.value()
+                    onMeta(name, value)
+                    if (name == "_meta" && value is JSONObject) {
+                        val appSettings = value.optJSONObject("app_settings")
+                        if (appSettings != null) {
+                            rows["app_settings"] = appSettings.length()
+                            checksums["app_settings"] = sha256(canonicalJson(appSettings))
+                        }
+                    }
                     continue
                 }
                 val cols = MONEY_COLUMNS[name] ?: emptyList()
                 val sums = DoubleArray(cols.size)
                 val seen = BooleanArray(cols.size)
+                val settingsDigest = if (name == "settings") MessageDigest.getInstance("SHA-256") else null
                 var n = 0
                 j.beginArray()
                 while (j.hasNext()) {
@@ -141,6 +162,11 @@ object BackupNumbers {
                         throw IllegalStateException("الملف تالف: صف في \"$name\" مش كائن JSON")
                     }
                     n++
+                    if (settingsDigest != null) {
+                        val key = if (row.has("key") && !row.isNull("key")) row.optString("key") else ""
+                        val value = if (row.has("value") && !row.isNull("value")) row.optString("value") else null
+                        updateSettingsDigest(settingsDigest, key, value)
+                    }
                     for (i in cols.indices) {
                         val v = number(row, cols[i]) ?: continue
                         sums[i] += v
@@ -149,11 +175,12 @@ object BackupNumbers {
                 }
                 j.endArray()
                 rows[name] = n
+                if (settingsDigest != null) checksums[name] = hex(settingsDigest.digest())
                 for (i in cols.indices) if (seen[i]) money["$name.${cols[i]}"] = round2(sums[i])
             }
             j.endObject()
         }
-        return Numbers(rows, money)
+        return Numbers(rows, money, checksums)
     }
 
     /**
@@ -163,6 +190,7 @@ object BackupNumbers {
     fun fromSql(sql: Sql): Numbers {
         val rows = LinkedHashMap<String, Int>()
         val money = LinkedHashMap<String, Double>()
+        val checksums = LinkedHashMap<String, String>()
 
         fun put(table: String, count: Int, sums: Map<String, Double>) {
             rows[table] = count
@@ -262,7 +290,16 @@ object BackupNumbers {
             val r = one("SELECT COUNT(*) FROM price_list_prices")
             if (r.isNotEmpty()) put("price_list_prices", int(r, 0), emptyMap())
         }
-        return Numbers(rows, money)
+        guard {
+            val settings = sql.query("SELECT key, value FROM settings ORDER BY key")
+            val digest = MessageDigest.getInstance("SHA-256")
+            for (row in settings) {
+                updateSettingsDigest(digest, row.getOrNull(0)?.toString().orEmpty(), row.getOrNull(1)?.toString())
+            }
+            rows["settings"] = settings.size
+            checksums["settings"] = hex(digest.digest())
+        }
+        return Numbers(rows, money, checksums)
     }
 
     /** الفروق بين أرقامين، سطر لكل فرق: العدد الأول ← العدد التاني. فاضية = مطابق. */
@@ -277,6 +314,11 @@ object BackupNumbers {
             val a = expected.sum(k)
             val b = actual.sum(k)
             if (Math.abs(a - b) > EPS) out.add("$k: ${fmt(a)} → ${fmt(b)}")
+        }
+        for (k in (expected.checksums.keys + actual.checksums.keys).distinct().sorted()) {
+            val a = expected.checksums[k].orEmpty()
+            val b = actual.checksums[k].orEmpty()
+            if (a != b) out.add("$k.sha256: بصمتا الإعدادات مختلفة أو مفقودة")
         }
         return out
     }
@@ -297,6 +339,9 @@ object BackupNumbers {
             val f = file.sum(k)
             if (Math.abs(d) > EPS && Math.abs(d - f) > EPS) out.add("$k: الجهاز ${fmt(d)} · الملف ${fmt(f)}")
         }
+        for (k in device.checksums.keys.sorted()) {
+            if (file.checksums[k] != device.checksums[k]) out.add("$k.sha256: بصمة الجهاز غير موجودة أو مختلفة في الملف")
+        }
         return out
     }
 
@@ -313,6 +358,9 @@ object BackupNumbers {
         for (k in device.money.keys.sorted()) {
             val d = device.sum(k)
             if (Math.abs(d) > EPS && Math.abs(file.sum(k)) <= EPS) out.add("$k: الجهاز ${fmt(d)} · الملف 0.00")
+        }
+        for (k in device.checksums.keys.sorted()) {
+            if (file.checksums[k] != device.checksums[k]) out.add("$k: قيم الجهاز غير موجودة أو مختلفة في الملف")
         }
         return out
     }
@@ -334,6 +382,10 @@ object BackupNumbers {
             val b = actual.sum(k)
             if (Math.abs(a - b) > EPS) out.add("$k: ${fmt(a)} → ${fmt(b)}")
         }
+        for (k in expected.checksums.keys.sorted()) {
+            if (k !in PROJECTED_TABLES) continue
+            if (expected.checksums[k] != actual.checksums[k]) out.add("$k.sha256: بصمتا الإعدادات مختلفتان")
+        }
         return out
     }
 
@@ -347,6 +399,35 @@ object BackupNumbers {
     fun sha256(text: String): String {
         val md = MessageDigest.getInstance("SHA-256")
         val bytes = md.digest(text.toByteArray(Charsets.UTF_8))
+        val sb = StringBuilder(bytes.size * 2)
+        for (b in bytes) {
+            val v = b.toInt() and 0xff
+            if (v < 16) sb.append('0')
+            sb.append(Integer.toHexString(v))
+        }
+        return sb.toString()
+    }
+
+    private fun canonicalJson(value: Any?): String = when (value) {
+        null, JSONObject.NULL -> "null"
+        is JSONObject -> value.keys().asSequence().toList().sorted().joinToString(",", "{", "}") { key ->
+            JSONObject.quote(key) + ":" + canonicalJson(value.opt(key))
+        }
+        is org.json.JSONArray -> (0 until value.length()).joinToString(",", "[", "]") { canonicalJson(value.opt(it)) }
+        is String -> JSONObject.quote(value)
+        is Number, is Boolean -> value.toString()
+        else -> JSONObject.quote(value.toString())
+    }
+
+    private fun updateSettingsDigest(md: MessageDigest, key: String, value: String?) {
+        val k = key.toByteArray(Charsets.UTF_8)
+        val v = value?.toByteArray(Charsets.UTF_8) ?: ByteArray(0)
+        md.update(java.nio.ByteBuffer.allocate(9).putInt(k.size).putInt(v.size).put(if (value == null) 0 else 1).array())
+        md.update(k)
+        md.update(v)
+    }
+
+    private fun hex(bytes: ByteArray): String {
         val sb = StringBuilder(bytes.size * 2)
         for (b in bytes) {
             val v = b.toInt() and 0xff

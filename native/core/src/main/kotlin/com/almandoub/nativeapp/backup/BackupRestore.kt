@@ -25,6 +25,7 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
         val problems: List<String>,
         val ms: Long,
         val bytes: Long,
+        val appSettings: org.json.JSONObject? = null,
     )
 
     /** بوابة ما قبل الاستعادة: الملف مقابل بيانه، ومقابل اللي على الجهاز لو بنسترجع فوق بيانات موجودة. */
@@ -64,7 +65,7 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
             }
         }
         if (read.numbers.totalRows == 0) problems.add("الملف مفيهوش ولا صف")
-        return Inspection(problems.isEmpty(), m, read.numbers, problems, read.ms, file.length())
+        return Inspection(problems.isEmpty(), m, read.numbers, problems, read.ms, file.length(), read.appSettings)
     }
 
     data class Landing(

@@ -53,6 +53,10 @@ object Receipts {
         if (d.overpaid > 0.005) {
             blocks.add(ReceiptDoc.Block.Line("زيادة مدفوعة: " + Paper.money(d.overpaid) + Paper.overpaidNote(d)))
         }
+        d.footerNote?.takeIf { it.isNotBlank() }?.let {
+            blocks.add(ReceiptDoc.Block.Rule())
+            it.split("\n").forEach { line -> blocks.add(ReceiptDoc.Block.Line(line)) }
+        }
         blocks.add(ReceiptDoc.Block.Rule())
         blocks.add(ReceiptDoc.Block.Meta("شكرًا لتعاملكم معنا"))
         blocks.add(ReceiptDoc.Block.Space(3))

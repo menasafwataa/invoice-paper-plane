@@ -151,6 +151,42 @@ class SettingsActivity : ChildActivity() {
             )
         )
         col.addView(taxCard)
+        // النص الافتراضي بيتنسخ إلى الفاتورة الجديدة وقت فتحها؛ تغيير الإعداد لا يغيّر القديم.
+        val footerCard = card()
+        footerCard.addView(title("ملاحظة أسفل الفاتورة"))
+        val footerField = Tokens.field(this).apply {
+            hint = "اكتب ملاحظة من سطرين بحد أقصى"
+            textSize = 15f
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+            minLines = 2
+            maxLines = 2
+            setText(db.appSetting(InvoiceFooterNote.SETTING_KEY).orEmpty())
+        }
+        footerField.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val currentText = s?.toString().orEmpty()
+                if (currentText.count { it == '\n' } > 1) {
+                    footerField.removeTextChangedListener(this)
+                    footerField.setText(InvoiceFooterNote.normalize(currentText))
+                    footerField.setSelection(footerField.text.length)
+                    footerField.addTextChangedListener(this)
+                }
+            }
+        })
+        footerCard.addView(footerField)
+        footerCard.addView(Tokens.action(this, "احفظ الملاحظة", primary = true).apply {
+            setOnClickListener {
+                val note = InvoiceFooterNote.normalize(footerField.text.toString())
+                db.setAppSetting(InvoiceFooterNote.SETTING_KEY, note)
+                android.widget.Toast.makeText(this@SettingsActivity, "اتحفظت الملاحظة", android.widget.Toast.LENGTH_SHORT).show()
+                build()
+            }
+        })
+        footerCard.addView(small("بتظهر في الفاتورة والشاشة والطباعة والمشاركة. الفواتير الجديدة تاخد النص الحالي؛ تعديل الإعداد ما يغيّرش الفواتير القديمة."))
+        col.addView(footerCard)
+
 
         val versionCard = card()
         versionCard.addView(title("النسخة"))

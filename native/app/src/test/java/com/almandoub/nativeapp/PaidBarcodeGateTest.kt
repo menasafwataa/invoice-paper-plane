@@ -34,7 +34,8 @@ class PaidBarcodeGateTest {
     @Test
     fun the_barcode_has_no_role_exception() {
         assertTrue("الباركود مالوش صلاحية دور", !PaidFeature.BARCODE_SCAN.needsRole)
-        assertNull("حتى لو الدور مفتوح، من غير دفع ممنوع",
-            PaidFeatures.blocked(PaidFeature.BARCODE_SCAN, paid = false, roleAllows = true))
+        assertTrue("حتى لو الدور مفتوح، من غير دفع ممنوع",
+            PaidFeatures.blocked(PaidFeature.BARCODE_SCAN, paid = false, roleAllows = true) != null)
+
     }
 }

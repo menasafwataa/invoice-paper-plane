@@ -21,22 +21,31 @@ import java.util.zip.GZIPOutputStream
  */
 object BackupFile {
 
-    data class Read(val numbers: BackupNumbers.Numbers, val manifest: BackupManifest?, val ms: Long)
+    data class Read(
+        val numbers: BackupNumbers.Numbers,
+        val manifest: BackupManifest?,
+        val ms: Long,
+        val appSettings: JSONObject? = null,
+    )
 
     fun read(file: File): Read = FileInputStream(file).use { read(it) }
 
     fun read(input: InputStream): Read {
         val started = System.currentTimeMillis()
         var manifest: BackupManifest? = null
+        var appSettings: JSONObject? = null
         val numbers = BackupNumbers.fromStream(input) { name, value ->
             if (value !is JSONObject) return@fromStream
             when (name) {
-                "_meta" -> manifest = BackupManifest.fromJson(value.optJSONObject(BackupManifest.KEY))
+                "_meta" -> {
+                    manifest = BackupManifest.fromJson(value.optJSONObject(BackupManifest.KEY))
+                    appSettings = value.optJSONObject("app_settings")
+                }
                 // ملفات كتبتها نسخة وسيطة من نفس الشغل: البيان كان مفتاح لوحده.
                 BackupManifest.LEGACY_KEY -> manifest = BackupManifest.fromJson(value)
             }
         }
-        return Read(numbers, manifest, System.currentTimeMillis() - started)
+        return Read(numbers, manifest, System.currentTimeMillis() - started, appSettings)
     }
 
     /**

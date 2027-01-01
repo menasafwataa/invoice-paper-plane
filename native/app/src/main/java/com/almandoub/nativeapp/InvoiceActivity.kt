@@ -243,6 +243,10 @@ class InvoiceActivity : ChildActivity() {
             col.addView(title("ملاحظات"))
             col.addView(line(notes))
         }
+        detail.footerNote?.takeIf { it.isNotBlank() }?.let {
+            col.addView(title("ملاحظة أسفل الفاتورة"))
+            col.addView(line(it))
+        }
 
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 18, 0, 0) }
         val share = Tokens.action(this, "مشاركة")

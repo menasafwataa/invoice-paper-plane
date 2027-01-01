@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.almandoub.nativeapp.backup.BackupManifest
+import com.almandoub.nativeapp.backup.BackupAppSettings
 import com.almandoub.nativeapp.backup.BackupNumbers
 import com.almandoub.nativeapp.backup.BackupReport
 import com.almandoub.nativeapp.backup.BackupRestore
@@ -101,6 +102,7 @@ class BackupActivity : ChildActivity() {
             val tmp = File(cacheDir, "almandoub-backup-out-${System.nanoTime()}.json.gz")
             try {
                 val started = System.currentTimeMillis()
+                db.setBackupAppSettings(AppSettingsBackup.capture(this))
                 val written = withReadOnlySql { sql ->
                     BackupWriter(db, cacheDir, versionName(), "android", sql).writeToFile(tmp)
                 }
@@ -162,6 +164,9 @@ class BackupActivity : ChildActivity() {
                     show("الاستعادة اترفضت — الملف مفيهوش بيان أرقام", listOf("الملف مش نسخة من المندوب"))
                     return@Thread
                 }
+                inspection.appSettings?.let { BackupAppSettings.decode(it) }
+                val appSettingsBefore = AppSettingsBackup.capture(this)
+                db.setBackupAppSettings(appSettingsBefore)
                 runOnUiThread { status.text = "بيسترجع…" }
 
                 // ٢) نسخة أمان من اللي على الجهاز، عشان الرجوع يبقى ممكن لو الأرقام ما طابقتش.
@@ -180,6 +185,22 @@ class BackupActivity : ChildActivity() {
                 // ٤) التحقق بعد الاستعادة: كل جدول وكل مجموع فلوس.
                 val landing = withReadOnlySql { sql -> BackupRestore(db, cacheDir).verifyLanded(manifest, sql) }
                 if (landing.ok) {
+                    try {
+                        val settings = inspection.appSettings
+                        if (settings != null) AppSettingsBackup.restore(this, settings)
+                    } catch (settingsError: Throwable) {
+                        val back = safety
+                        if (back != null) {
+                            AndroidDb.importStaged(this, back.inputStream())
+                            db = AndroidDb.get(this)
+                        }
+                        try { AppSettingsBackup.restore(this, appSettingsBefore) } catch (ignored: Throwable) {}
+                        show(
+                            "الاستعادة فشلت أثناء إعدادات المحل — رجّعت النسخة السابقة",
+                            listOf("${settingsError.javaClass.simpleName}: ${settingsError.message}"),
+                        )
+                        return@Thread
+                    }
                     val lines = ArrayList<String>()
                     lines.add("الملف: " + BackupReport.summary(landing.expected))
                     lines.add("نزل: " + BackupReport.count(stats.rows) + " صف في " + BackupReport.duration(stats.ms))
@@ -194,6 +215,7 @@ class BackupActivity : ChildActivity() {
                         AndroidDb.importStaged(this, back.inputStream())
                         db = AndroidDb.get(this)
                     }
+                    try { AppSettingsBackup.restore(this, appSettingsBefore) } catch (ignored: Throwable) {}
                     show(
                         if (back != null) "⚠ الأرقام ما طابقتش — رجّعت البيانات اللي كانت على الجهاز"
                         else "⚠ الأرقام ما طابقتش — والجهاز كان فاضي قبلها",

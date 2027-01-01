@@ -128,6 +128,13 @@ object Paper {
     private fun notesBlock(d: BackupStore.InvoiceDetail): String =
         if (d.notes.isNullOrBlank()) "" else "<div class=\"notes\">ملاحظات: " + esc(d.notes!!) + "</div>\n"
 
+    /** ملاحظة موجهة للعميل، منفصلة عن الملاحظات الداخلية وتظهر دائمًا آخر الورقة. */
+    private fun footerNoteBlock(d: BackupStore.InvoiceDetail): String {
+        val note = d.footerNote?.trim().orEmpty()
+        if (note.isBlank()) return ""
+        return "<div class=\"footer-note\">ملاحظة: " + esc(note).replace("\n", "<br>") + "</div>\n"
+    }
+
     /** خلية الصنف: الكود تحت الاسم لو موجود والقالب بيظهره. */
     private fun itemCell(l: BackupStore.Line, tpl: PaperTemplate): String {
         val name = esc(l.productName)
@@ -185,6 +192,10 @@ object Paper {
             sb.appendLine("زيادة مدفوعة: ${money(d.overpaid)}" + overpaidNote(d))
         }
         if (!itemsWritten && d.lines.isNotEmpty()) sb.appendLine()
+        d.footerNote?.trim()?.takeIf { it.isNotBlank() }?.let {
+            if (sb.isNotEmpty() && !sb.endsWith("\n\n")) sb.appendLine()
+            sb.appendLine("ملاحظة: " + it)
+        }
         return sb.toString()
     }
 
@@ -240,10 +251,11 @@ object Paper {
   .logo img { max-height: 60px; max-width: 60%; }
   .code { font-size: 0.8em; color: #555; }
   .notes { margin-top: 8px; }
+  .footer-note { margin-top: 8px; white-space: normal; }
   .sign { margin-top: 14px; }
   .qr { margin-top: 8px; }
 </style></head><body>
-${body}</body></html>
+${body}${footerNoteBlock(d)}</body></html>
 """.trimIndent()
     }
 
@@ -368,6 +380,7 @@ ${body}</body></html>
   .last td { font-weight: bold; font-size: ${px(12.0 * f)}px; }
   hr { border: none; border-top: 1px dashed #000; margin: 1mm 0; }
   .foot { font-size: ${px(9.0 * f)}px; text-align: center; margin-top: 1mm; }
+  .footer-note { font-size: ${px(10.0 * f)}px; margin-top: 1mm; white-space: normal; }
   .logo img { max-height: 16mm; max-width: 70%; }
   .logo { text-align: center; }
   .code { font-size: 0.85em; }
@@ -375,7 +388,7 @@ ${body}</body></html>
   .sign { margin-top: 2mm; }
   .qr { text-align: center; margin-top: 2mm; }
 </style></head><body>
-${body}<hr>
+${body}${footerNoteBlock(d)}<hr>
 <div class="foot">شكرًا لتعاملكم معنا</div>
 </body></html>
 """.trimIndent()
