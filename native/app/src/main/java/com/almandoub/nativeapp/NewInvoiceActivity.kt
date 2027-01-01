@@ -62,6 +62,14 @@ class NewInvoiceActivity : ChildActivity() {
         val unitBtn: TextView?,
         /** مستويات الوحدة المتاحة للصنف من الأصغر للأكبر (حبة/باكت/شدة/كرتونة). */
         val levels: List<BackupStore.ProductUnit>,
+        /**
+         * **السعر ده كتبه المستخدم بنفسه؟** التعديل اليدوي بيلغي التحديث التلقائي من عروض
+         * الكميات **للسطر ده بس**، ومحدش يرجّعه غصب عنه. السطر اللي جاي من فاتورة محفوظة
+         * سعره تاريخي، فبيبدأ «يدوي» كمان.
+         */
+        var priceManual: Boolean = false,
+        /** إحنا اللي بنكتب السعر دلوقتي (مش المستخدم) — عشان ما نعلّمش السطر «يدوي» بالغلط. */
+        var applying: Boolean = false,
     )
 
     private val rows = ArrayList<Row>()
@@ -326,13 +334,22 @@ class NewInvoiceActivity : ChildActivity() {
         minimumHeight = 0
     }
 
-    private fun addRow(productId: String?, name: String, unit: String?, price: Double, factor: Double = 1.0) {
+    private fun addRow(
+        productId: String?,
+        name: String,
+        unit: String?,
+        price: Double,
+        factor: Double = 1.0,
+        manual: Boolean = false,
+    ) {
         // **السطر كارت** زي القوايم، والاسم بحبر أساسي مقروء في الشمس.
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             gravity = Gravity.CENTER_VERTICAL
         }
+        // السطر بيتملى بعد ما الحقول تتولد؛ الحقول محتاجاه عشان تعرف تعلّم «السعر اتكتب يدوي».
+        var holder: Row? = null
         val nameView = TextView(this).apply {
             text = name
             textSize = 13f
@@ -346,7 +363,14 @@ class NewInvoiceActivity : ChildActivity() {
             hint = "كمية"
             textSize = 13f
             gravity = android.view.Gravity.CENTER
-            addTextChangedListener(simpleWatcher())
+            addTextChangedListener(object : android.text.TextWatcher {
+                override fun afterTextChanged(s: android.text.Editable?) = recalc()
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                // **الكمية اتغيّرت ⇒ السعر يتبع شريحة الكمية** (إلا لو المستخدم كتب السعر بنفسه).
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                    holder?.let { applyTierPrice(it, restoreWhenNone = true) }
+                }
+            })
         }
         field(qty)
         row.addView(qty, LinearLayout.LayoutParams(dp(56), ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -360,6 +384,14 @@ class NewInvoiceActivity : ChildActivity() {
             addTextChangedListener(simpleWatcher())
         }
         field(priceView)
+        priceView.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) {}
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                // **التعديل اليدوي بيلغي التلقائي للسطر ده بس.**
+                if (holder?.applying != true) holder?.priceManual = true
+            }
+        })
         row.addView(priceView, LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT))
         // زر الوحدة دايمًا موجود في عموده: «كيس/كرتونة» لو الصنف له وحدة كبيرة، وإلا وحدة القطعة.
         val unitLabel = Tokens.chip(this, unit ?: "قطعة")
@@ -374,7 +406,6 @@ class NewInvoiceActivity : ChildActivity() {
         // **مستويات الوحدة** (حبة ← باكت ← شدة ← كرتونة): السطر بيختار أي مستوى، والمعامل
         // اللي بيوصل للوحدة الصغرى هو اللي بيتخزّن على البند — فالمخزون والإجمالي يتحسبوا صح.
         val levels = productId?.let { db.units(it) } ?: emptyList()
-        var holder: Row? = null
         val unitBtn: TextView? = if (levels.size > 1) Tokens.chip(this, unit ?: levels.first().name, tappable = true).apply {
             setOnClickListener { holder?.let { pickUnit(it) } }
         } else null
@@ -391,7 +422,7 @@ class NewInvoiceActivity : ChildActivity() {
         }
         Tokens.cardify(card)
         linesBox.addView(card)
-        val r = Row(productId, name, unit, factor, qty, priceView, unitBtn, levels)
+        val r = Row(productId, name, unit, factor, qty, priceView, unitBtn, levels, priceManual = manual)
         unitBtn?.text = unit ?: levels.firstOrNull()?.name ?: "وحدة"
         holder = r
         rows.add(r)
@@ -402,7 +433,35 @@ class NewInvoiceActivity : ChildActivity() {
             recalc()
         }
         linesDirty = true
+        // **أول ما السطر يتولد**: لو الصنف له شريحة مطبقة على الكمية دي، سعرها هو سعر السطر.
+        // الصنف اللي بلا شرائح ما بنلمسش سعره — يفضل زي دلوقتي بالحرف.
+        applyTierPrice(r, restoreWhenNone = false)
         recalc()
+    }
+
+    /** البيع بس اللي بياخد عروض الكميات (نقدي وآجل) — المشتريات والمرتجعات زي ما هي. */
+    private fun saleSide(): Boolean = type == "cash_sale" || type == "credit_sale"
+
+    /** كتابة السعر برمجيًا: مش تعديل يدوي، فما بيلغيش التحديث التلقائي. */
+    private fun setPrice(r: Row, value: Double) {
+        r.applying = true
+        r.price.setText(if (value == 0.0) "" else Paper.amount(value))
+        r.applying = false
+    }
+
+    /**
+     * **سعر السطر من شريحة الكمية**: أعلى شريحة «من كمية» ≤ الكمية × معامل الوحدة.
+     * `restoreWhenNone`: لما الكمية تنزل تحت أول شريحة، السطر يرجع لسعره العادي (بدل ما يفضل
+     * على سعر شريحة ما بقاش يستحقها).
+     */
+    private fun applyTierPrice(r: Row, restoreWhenNone: Boolean) {
+        if (r.priceManual) return
+        if (!saleSide()) return
+        val pid = r.productId ?: return
+        val qty = Tokens.parseNumber(r.qty.text) ?: 0.0
+        val tier = db.tierLinePrice(pid, qty, r.factor)
+        if (tier != null) setPrice(r, tier)
+        else if (restoreWhenNone) db.lineStartPrice(partyId, pid, r.factor)?.let { setPrice(r, it) }
     }
 
     /**
@@ -427,8 +486,11 @@ class NewInvoiceActivity : ChildActivity() {
                 r.unitBtn?.text = l.name
                 // **نفس المعادلة في الاتجاهين**: قايمة العميل × المعامل ← سعر المستوى ← سعر الصغرى × المعامل.
                 r.productId?.let { pid ->
-                    db.lineStartPrice(partyId, pid, l.factor)?.let { p -> r.price.setText(Paper.amount(p)) }
+                    db.lineStartPrice(partyId, pid, l.factor)?.let { p -> setPrice(r, p) }
                 }
+                // الوحدة اتغيّرت ⇒ السعر يتحدد من الشريحة الجديدة (المعامل بقى مختلف).
+                r.priceManual = false
+                applyTierPrice(r, restoreWhenNone = false)
                 linesDirty = true
                 recalc()
             }
@@ -566,7 +628,7 @@ class NewInvoiceActivity : ChildActivity() {
         extraRaw = d.extraChargesRaw
         loadedExtra = d.extraCharges
         // **السطر بيتحمّل بمعرّف صنفه ومعامل وحدته**: من غيرهم التعديل بيفصل الفاتورة عن المخزون.
-        for (l in d.lines) addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor)
+        for (l in d.lines) addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor, manual = true)
         // الكميات من المستند نفسه
         for (i in d.lines.indices) if (i < rows.size) {
             val q = d.lines[i].qty
