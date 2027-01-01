@@ -527,7 +527,7 @@ class MainActivity : Activity() {
         })
         // **أنواع الفواتير**: مجموعة واحدة ورا بعض (شراء · بيع · والباقي فوقهم) في صفوف ٣.
         // لو الصف مش متظبّط، بيتحط فاصل خفي عشان المجموعة تبدأ من أول سطر.
-        if (barViews.size % 3 != 0) barViews.add(fillerTile())
+        while (barViews.size % 3 != 0) barViews.add(fillerTile())
         barViews.add(actionTile("فاتورة شراء", R.drawable.ic_purchase, Tokens.purchase, Tokens.violetDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "purchase"))
         })
@@ -541,6 +541,11 @@ class MainActivity : Activity() {
                     .putExtra("type", "cash_sale")
                     .putExtra("quick", true),
             )
+        })
+        // **عرض سعر**: مستند عرض سعر (`NewDocumentActivity`) — **مش فاتورة**، فمش بيمس مخزون
+        // ولا رصيد ولا أرباح. الحساب كله في مسار المستندات، مش مسار الفواتير.
+        barViews.add(actionTile("عرض سعر", R.drawable.ic_quote, Tokens.docQuote, Tokens.docQuoteDark) {
+            startActivity(Intent(this, NewDocumentActivity::class.java).putExtra("kind", DocKind.QUOTE.table))
         })
         // **الآلة الحاسبة مكانها في شاشة الفاتورة جنب الملاحظة** (قرار مينا، ١ يناير ٢٠٢٧) —
         // البلاطة اتشالت من الرئيسية.
