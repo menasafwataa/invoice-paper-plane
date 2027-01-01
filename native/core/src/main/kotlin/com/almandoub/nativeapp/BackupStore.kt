@@ -55,7 +55,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         const val SCHEMA_VERSION = 15
 
         /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings` + الباركود + الضريبة + عروض الكميات). */
-        const val ADDITIONS = "4"
+        const val ADDITIONS = "5"
 
         /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
         const val PARTY_INDEX_VERSION = "1"
@@ -492,6 +492,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_type_tail ON invoices(type, number_tail)")
         // **فهرس آخر أرقام الرقم**: البحث برقم فاتورة بقى مدى على الفهرس بدل مسح الجدول.
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_tail ON invoices(number_tail)")
+        // **فهارس الفلترة والترتيب**: أي عمود بيتفلتر بيه أو بيترتب بيه لازم يبقى عليه فهرس،
+        // وإلا المليون صف بتتمسح في كل مرة.
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_total ON invoices(total)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_remaining ON invoices(remaining)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_name ON invoices(party_name)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_rem_day ON invoices(remaining, cairo_day)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_party_name ON parties(name)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_party_balance ON parties(balance)")
         // **فهرس الباركود**: المسح بالكاميرا بيدور على الصنف بالباركود في كل صنف.
         sql.exec("CREATE INDEX IF NOT EXISTS i_prod_barcode ON products(barcode)")
         putMeta("schema_additions", ADDITIONS)
@@ -5048,6 +5056,89 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun hasData(): Boolean = sql.query("SELECT 1 FROM invoices LIMIT 1").isNotEmpty()
 
     /** صفحة من القايمة: الأحدث فوق — نفس ترتيب `compareNewest` في البرنامج الحالي. */
+    /**
+     * **فلتر قايمة الفواتير** — كله في SQL، مش تحميل القايمة وفلترتها في الكود.
+     * التاريخ والنوع والطرف والحالة والبحث والترتيب، والترتيب على كل النتائج مش على الصفحة.
+     */
+    data class InvoiceFilter(
+        val query: String? = null,
+        val fromDay: String? = null,
+        val toDay: String? = null,
+        val types: List<String> = emptyList(),
+        val partyId: String? = null,
+        /** `paid` مدفوع · `credit` آجل · `overdue` متأخر (آجل ومستحق قبل [overdueDay]). */
+        val status: String? = null,
+        val overdueDay: String? = null,
+        /** `date_desc` (الافتراضي) · `date_asc` · `amount_desc` · `amount_asc` · `name_asc` · `name_desc` · `number_desc` · `number_asc`. */
+        val sort: String = "date_desc",
+    )
+
+    private fun invoiceWhere(f: InvoiceFilter): Pair<String, MutableList<Any?>> {
+        val where = ArrayList<String>()
+        val args = ArrayList<Any?>()
+        where.add("COALESCE(kept,1) = 1")
+        f.fromDay?.takeIf { it.isNotBlank() }?.let { where.add("cairo_day >= ?"); args.add(it) }
+        f.toDay?.takeIf { it.isNotBlank() }?.let { where.add("cairo_day <= ?"); args.add(it) }
+        if (f.types.isNotEmpty()) {
+            where.add("type IN (" + f.types.joinToString(",") { "?" } + ")")
+            args.addAll(f.types)
+        }
+        f.partyId?.takeIf { it.isNotBlank() }?.let { where.add("party_id = ?"); args.add(it) }
+        when (f.status) {
+            "paid" -> where.add("COALESCE(remaining,0) <= 0.004")
+            "credit" -> where.add("COALESCE(remaining,0) > 0.004")
+            "overdue" -> {
+                where.add("COALESCE(remaining,0) > 0.004")
+                f.overdueDay?.takeIf { it.isNotBlank() }?.let { where.add("cairo_day <= ?"); args.add(it) }
+            }
+        }
+        val q = f.query?.trim().orEmpty()
+        if (q.isNotEmpty()) {
+            where.add("(number LIKE ? OR party_name LIKE ?)")
+            args.add("%$q%"); args.add("%$q%")
+        }
+        return where.joinToString(" AND ") to args
+    }
+
+    private fun invoiceOrder(sort: String): String = when (sort) {
+        "date_asc" -> "created_at ASC, number_tail ASC, id ASC"
+        "amount_desc" -> "total DESC, created_at DESC, id DESC"
+        "amount_asc" -> "total ASC, created_at DESC, id DESC"
+        "name_asc" -> "party_name ASC, created_at DESC, id DESC"
+        "name_desc" -> "party_name DESC, created_at DESC, id DESC"
+        "number_desc" -> "number_tail DESC, created_at DESC, id DESC"
+        "number_asc" -> "number_tail ASC, created_at DESC, id DESC"
+        else -> "created_at DESC, number_tail DESC, id DESC"
+    }
+
+    /** عدد نتايج الفلتر — عشان «المزيد» والعدّاد يبقوا على نفس الفلتر. */
+    fun countInvoicesFiltered(f: InvoiceFilter): Int {
+        val (where, args) = invoiceWhere(f)
+        return (sql.query("SELECT COUNT(*) FROM invoices WHERE $where", args).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+    }
+
+    fun pageInvoicesFiltered(offset: Int, limit: Int, f: InvoiceFilter): List<InvoiceRow> {
+        val (where, args) = invoiceWhere(f)
+        args.add(limit); args.add(offset)
+        return sql.query(
+            "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
+                "WHERE $where ORDER BY " + invoiceOrder(f.sort) + " LIMIT ? OFFSET ?",
+            args,
+        ).map {
+            InvoiceRow(
+                id = it[0] as? String ?: "",
+                number = it[1] as? String ?: "",
+                partyName = it[2] as? String ?: "",
+                total = (it[3] as? Number)?.toDouble() ?: 0.0,
+                createdAt = it[4] as? String ?: "",
+                type = it[5] as? String ?: "",
+                subtotal = (it[6] as? Number)?.toDouble() ?: 0.0,
+                linesCount = (it[7] as? Number)?.toInt() ?: 0,
+                linesSum = (it[8] as? Number)?.toDouble() ?: 0.0,
+            )
+        }
+    }
+
     fun pageInvoices(offset: Int, limit: Int, query: String? = null): List<InvoiceRow> {
         val q = query?.trim().orEmpty()
         val rows = if (q.isEmpty()) {
