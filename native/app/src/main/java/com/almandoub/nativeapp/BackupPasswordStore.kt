@@ -19,11 +19,75 @@ object BackupPasswordStore {
     /** أقل طول مقبول — دي الحماية الوحيدة على ملف فيه كل أسماء العملاء وأرصدتهم. */
     const val MIN_LENGTH = 8
 
+    /**
+     * **الـKeystore بتاع كلمة السر بره الـmain thread** (١ يناير ٢٠٢٧، نفس نمط `EncryptedDb`
+     * و`LicenseStore`).
+     *
+     * شاشة النسخة الاحتياطية بتقرا الكلمة أول ما تفتح، والاستعادة كمان. قراءة الـKeystore على
+     * الخيط الرئيسي بتعلّق التليفونات الضعيفة للحظة قبل ما الشاشة ترسم.
+     *
+     * الخيط ده بيستقبل كمان نداءات المحرّك من خيوط خلفية (`BackupPassword.provider`): لو الطلب
+     * مش من الخيط الرئيسي بينفّذ على طول من غير تحويل، فمفيش انتظار متبادل.
+     */
+    private val keyThread: java.util.concurrent.ExecutorService =
+        java.util.concurrent.Executors.newSingleThreadExecutor { r ->
+            Thread(r, KEY_THREAD_NAME).apply { isDaemon = true }
+        }
+
+    private const val KEY_THREAD_NAME = "almandoub-backup-key"
+
+    /** أقصى انتظار لقراءة/كتابة الكلمة. العملية العادية بتاخد مللي واحد. */
+    private const val KEY_TIMEOUT_SECONDS = 3L
+
+    /** آخر قراءة عدّت المهلة من غير نتيجة — الشاشة بتقولها صريح بدل ما تسأل عن كلمة جديدة. */
+    @Volatile
+    var lastKeystoreTimedOut: Boolean = false
+        private set
+
+    /** للتست بس: اسم الخيط اللي اشتغل عليه الـKeystore آخر مرة. */
+    @androidx.annotation.VisibleForTesting
+    @Volatile
+    internal var lastKeyThread: String? = null
+
+    /** الرسالة اللي بتتقال لما الكلمة المحفوظة ما تتقريش في الوقت. */
+    const val TIMEOUT_MESSAGE: String =
+        "الجهاز اتأخر في فتح التخزين المحمي، فمش قادر أقرا كلمة السر المحفوظة اللحظة دي. " +
+            "الكلمة موجودة زي ما هي — جرّب تاني، ولو فضلت كده اقفل البرنامج وافتحه. " +
+            "متكتبش كلمة جديدة: النسخ القديمة مش هتتفتح بيها."
+
+    private fun <T> awayFromMain(block: () -> T): T? {
+        val onMain = try {
+            android.os.Looper.myLooper() != null &&
+                android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+        } catch (e: Throwable) {
+            false
+        }
+        if (!onMain) {
+            return try { block() } catch (e: Throwable) { null }
+        }
+        val future = keyThread.submit(java.util.concurrent.Callable {
+            lastKeyThread = Thread.currentThread().name
+            block()
+        })
+        return try {
+            future.get(KEY_TIMEOUT_SECONDS, java.util.concurrent.TimeUnit.SECONDS).also {
+                lastKeystoreTimedOut = false
+            }
+        } catch (e: java.util.concurrent.TimeoutException) {
+            future.cancel(true)
+            lastKeystoreTimedOut = true
+            null
+        } catch (e: Throwable) {
+            lastKeystoreTimedOut = false
+            null
+        }
+    }
+
     fun saved(ctx: Context): String? =
-        try { SecureStore.get(ctx, KEY) } catch (e: Throwable) { null }
+        awayFromMain { try { SecureStore.get(ctx, KEY) } catch (e: Throwable) { null } }
 
     fun save(ctx: Context, password: String): Boolean =
-        SecureStore.put(ctx, KEY, password.trim())
+        awayFromMain { SecureStore.put(ctx, KEY, password.trim()) } ?: false
 
     fun clear(ctx: Context) {
         SecureStore.remove(ctx, KEY)

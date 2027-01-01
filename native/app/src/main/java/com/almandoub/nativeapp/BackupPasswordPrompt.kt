@@ -21,7 +21,23 @@ object BackupPasswordPrompt {
             onReady(saved)
             return
         }
+        // **في كلمة محفوظة بس مش قادرين نقراها**: ما بنسألش عن كلمة جديدة، لأن الكتابة فوقها
+        // بتقفل النسخ القديمة بكلمة تانية.
+        if (BackupPasswordStore.lastKeystoreTimedOut) {
+            retry(activity) { ensure(activity, onReady) }
+            return
+        }
         askNew(activity, onReady)
+    }
+
+    /** رسالة واحدة لما التخزين المحمي يتأخر — بتعيد المحاولة بدل ما تطلب كلمة جديدة. */
+    private fun retry(activity: Activity, onRetry: () -> Unit) {
+        Tokens.dialog(activity)
+            .setTitle("مش قادر أقرا كلمة السر دلوقتي")
+            .setMessage(BackupPasswordStore.TIMEOUT_MESSAGE)
+            .setPositiveButton("جرّب تاني") { _, _ -> onRetry() }
+            .setNegativeButton("تمام", null)
+            .show()
     }
 
     /**
@@ -34,6 +50,12 @@ object BackupPasswordPrompt {
         if (!saved.isNullOrBlank()) {
             BackupPassword.set(saved)
             onReady(saved)
+            return
+        }
+        // الاستعادة: لو فيه كلمة محفوظة ما اتقريتش، ما بنفتحش خانة فاضية (الخانة الفاضية معناها
+        // «نسخة قديمة مش مشفّرة»، والملف مشفّر بكلمة موجودة).
+        if (BackupPasswordStore.lastKeystoreTimedOut) {
+            retry(activity) { askExisting(activity, onReady) }
             return
         }
         askPassword(
