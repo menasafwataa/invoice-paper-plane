@@ -29,6 +29,14 @@ fun gen(dim: String, n: Int, path: String, linesPer: Int = 5) {
     val ins = when (dim) {
         "customers", "suppliers" -> c.prepareStatement("INSERT INTO parties(id,kind,name,phone,opening_balance,balance) VALUES(?,?,?,?,?,?)")
         "products" -> c.prepareStatement("INSERT INTO products(id,name,code,qty,qty_on_hand,sale_price,cost_price,unit,min_qty) VALUES(?,?,?,?,?,?,?,?,?)")
+        "vouchers" -> c.prepareStatement(
+            "INSERT INTO payments(id,party_type,party_id,amount,method,created_at,cairo_day,direction,party_key,voucher_delta,number,created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        )
+        "returns" -> c.prepareStatement(
+            "INSERT INTO invoices(id,number,number_tail,type,party_id,party_name,total,paid,created_at,cairo_day,cairo_month," +
+                "subtotal,discount,extra_charges,payment_recorded,refund_cash,kept,party_key,party_effect,effect_side,stock_applied," +
+                "remaining,paid_shown,created_ms,lines_count,lines_sum) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        )
         "invoices", "years" -> c.prepareStatement(
             "INSERT INTO invoices(id,number,number_tail,type,party_id,party_name,total,paid,created_at,cairo_day,cairo_month," +
                 "subtotal,discount,extra_charges,payment_recorded,refund_cash,kept,party_key,party_effect,effect_side,stock_applied," +
@@ -49,6 +57,28 @@ fun gen(dim: String, n: Int, path: String, linesPer: Int = 5) {
                 ins.setDouble(4, (i % 50).toDouble()); ins.setDouble(5, (i % 50).toDouble())
                 ins.setDouble(6, (10 + i % 90).toDouble()); ins.setDouble(7, (5 + i % 50).toDouble())
                 ins.setString(8, "علبة"); ins.setDouble(9, 0.0)
+            }
+            "vouchers" -> {
+                val at = java.time.Instant.ofEpochMilli(base + i * 60_000L).toString()
+                val day = java.time.LocalDate.of(2024, 1, 1).plusDays((i % 900).toLong()).toString()
+                ins.setString(1, "v-$i"); ins.setString(2, "customer"); ins.setString(3, "p-0-${i % 100}")
+                ins.setDouble(4, (50 + i % 500).toDouble()); ins.setString(5, "cash"); ins.setString(6, at)
+                ins.setString(7, day); ins.setString(8, "in"); ins.setString(9, "p-0-${i % 100}")
+                ins.setDouble(10, -(50 + i % 500).toDouble()); ins.setString(11, "RC-" + i)
+                ins.setLong(12, base + i * 60_000L)
+            }
+            "returns" -> {
+                val at = java.time.Instant.ofEpochMilli(base + i * 60_000L).toString()
+                val day = java.time.LocalDate.of(2024, 1, 1).plusDays((i % 900).toLong()).toString()
+                ins.setString(1, "ret-$i"); ins.setString(2, (500000 + i).toString()); ins.setInt(3, 500000 + i)
+                ins.setString(4, "sale_return"); ins.setString(5, "p-0-${i % 100}"); ins.setString(6, "عميل ${i % 100}")
+                ins.setDouble(7, (300 + i % 200).toDouble()); ins.setDouble(8, 0.0)
+                ins.setString(9, at); ins.setString(10, day); ins.setString(11, day.substring(0, 7))
+                ins.setDouble(12, (300 + i % 200).toDouble()); ins.setDouble(13, 0.0); ins.setDouble(14, 0.0)
+                ins.setInt(15, 1); ins.setDouble(16, 0.0); ins.setInt(17, 1)
+                ins.setString(18, "p-0-${i % 100}"); ins.setDouble(19, -(300 + i % 200).toDouble()); ins.setString(20, "customer")
+                ins.setInt(21, 1); ins.setDouble(22, 0.0); ins.setDouble(23, 0.0)
+                ins.setLong(24, base + i * 60_000L); ins.setInt(25, 3); ins.setDouble(26, (300 + i % 200).toDouble())
             }
             "invoices", "years" -> {
                 val at = java.time.Instant.ofEpochMilli(base + i * 60_000L).toString()
@@ -72,14 +102,15 @@ fun gen(dim: String, n: Int, path: String, linesPer: Int = 5) {
     ins.executeBatch()
     c.commit()
     // **بنود الفواتير** (٤–٥ لكل فاتورة): من غيرها تقارير البنود والربح مش مقياس حقيقي.
-    if (dim == "invoices" && linesPer > 0) {
+    if ((dim == "invoices" || dim == "returns") && linesPer > 0) {
+        val lineOwner = if (dim == "returns") "ret-" else "inv-"
         val li = c.prepareStatement(
             "INSERT INTO invoice_items(id,invoice_id,product_id,product_name,unit,qty,price,total,unit_cost,unit_factor) VALUES(?,?,?,?,?,?,?,?,?,?)",
         )
         var k = 0
         for (i in 0 until n) {
             for (m in 0 until linesPer) {
-                li.setString(1, "line-$i-$m"); li.setString(2, "inv-$i")
+                li.setString(1, "line-$i-$m"); li.setString(2, lineOwner + i)
                 li.setString(3, "p-${(i + m) % 100}"); li.setString(4, "صنف ${(i + m) % 100}")
                 li.setString(5, "علبة"); li.setDouble(6, (1 + m % 4).toDouble())
                 li.setDouble(7, (100 + m).toDouble()); li.setDouble(8, (1 + m % 4) * (100 + m).toDouble())
@@ -92,7 +123,7 @@ fun gen(dim: String, n: Int, path: String, linesPer: Int = 5) {
         c.commit()
     }
     // **أطراف وأصناف قليلة** في مقاس الفواتير عشان الحفظ والكشف يشتغلوا
-    if (dim == "invoices" || dim == "years") {
+    if (dim == "invoices" || dim == "years" || dim == "returns" || dim == "vouchers") {
         val pp = c.prepareStatement("INSERT INTO parties(id,kind,name,phone,opening_balance,balance) VALUES(?,?,?,?,?,?)")
         for (i in 0 until 100) {
             pp.setString(1, "p-0-$i"); pp.setString(2, "customer"); pp.setString(3, "عميل $i")
@@ -181,6 +212,44 @@ fun measure(dim: String, path: String) {
         row("كشف حساب بفترة") { store.partyStatement(anyParty.id, "2024-01-01", "2027-12-31") }
     }
     when (dim) {
+        "vouchers" -> {
+            row("قايمة السندات — أول صفحة") { store.vouchersPage(0, 30, null) }
+            row("بحث سند") { store.vouchersPage(0, 30, "RC-999") }
+            row("عدد السندات") { store.countVouchers() }
+            row("حفظ سند") {
+                store.saveVoucher(
+                    BackupStore.VoucherDraft(
+                        partyType = "customer", partyId = "p-0-1", amount = 25.0, method = "cash",
+                        direction = "in", createdAt = java.time.Instant.now().toString(),
+                    ),
+                )
+            }
+        }
+        "returns" -> {
+            row("قايمة المرتجعات — أول صفحة") {
+                store.pageInvoicesFiltered(0, 30, BackupStore.InvoiceFilter(types = listOf("sale_return")))
+            }
+            row("بحث مرتجع برقم") {
+                store.pageInvoicesFiltered(0, 30, BackupStore.InvoiceFilter(types = listOf("sale_return"), query = "500999"))
+            }
+            row("فتح مرتجع") {
+                val r = store.pageInvoicesFiltered(0, 1, BackupStore.InvoiceFilter(types = listOf("sale_return"))).firstOrNull()
+                if (r != null) store.invoiceDetail(r.id)
+            }
+            row("حفظ مرتجع") {
+                val srcRow = store.pageInvoicesFiltered(0, 1, BackupStore.InvoiceFilter(types = listOf("sale_return"))).firstOrNull()
+                val ref = srcRow?.let { store.returnSource(it.id) }
+                if (ref != null) {
+                    store.saveInvoice(
+                        BackupStore.InvoiceDraft(
+                            type = "sale_return", partyId = ref.partyId, partyName = ref.partyName,
+                            createdAt = java.time.Instant.now().toString(), lines = ref.lines,
+                            paid = 0.0, paymentRecorded = false, refundCash = 0.0, refInvoiceId = ref.id,
+                        ),
+                    )
+                }
+            }
+        }
         "customers", "suppliers" -> {
             val kind = if (dim == "customers") "customer" else "supplier"
             row("قايمة الأطراف أول صفحة") { store.pagePartiesFiltered(0, 30, BackupStore.PartyFilter(kind = kind)) }
