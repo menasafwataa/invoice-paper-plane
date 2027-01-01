@@ -149,10 +149,7 @@ class ReportsActivity : ChildActivity() {
         link("عمولات المناديب", "النسبة والمبلغ الثابت والعمولة المتجمّدة على كل مستند", "٪", Tokens.violetDark) {
             startActivity(Intent(this, RepCommissionsActivity::class.java))
         }
-        report(
-            "المبيعات حسب الموظف", null, "☷", Tokens.textMuted, Reports.Kind.BY_EMPLOYEE,
-            disabled = "محتاج ربط الموظف بالفاتورة",
-        )
+        report("المبيعات حسب الموظف", "اللي عمل المستند — والفواتير القديمة تحت «من غير موظف»", "☷", Tokens.textMuted, Reports.Kind.BY_EMPLOYEE)
 
         // ——— مبيعات المنتجات بالمدة ———
         section("مبيعات المنتجات بالمدة", "▦", Tokens.greenDark)
