@@ -6080,14 +6080,19 @@ fun readableDate(value: String?): String {
     return "\u2066" + day.substring(8, 10).toInt() + "\u2069 " + months[month - 1] + " \u2066" + day.substring(0, 4) + "\u2069"
 }
 
+// **الريجيكس مرة واحدة مش لكل صف** (١ يناير ٢٠٢٧): `cairoDay` بتتنادى لكل سطر في الكشف
+// والقوايم والتقارير، وكانت بتبني `Regex` مرتين في كل نداء — ١٣٢٥ صف = ٢٦٥٠ بناء ريجيكس.
+private val CAIRO_ISO_DAY = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+private val CAIRO_EPOCH_MS = Regex("^\\d{9,14}(\\.\\d+)?$")
+
 fun cairoDay(value: String?): String {
     if (value.isNullOrBlank()) return ""
     val s = value.trim()
     // **يوم ISO مجرّد** (زي «2026-12-26») هو يوم القاهرة بنفسه — من غير كده بيرجع فاضي
     // وكل تاريخ في التقارير بيطلع مقطوع.
-    if (Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(s)) return s
+    if (CAIRO_ISO_DAY.matches(s)) return s
     return try {
-        val instant: Instant = if (Regex("^\\d{9,14}(\\.\\d+)?$").matches(s)) {
+        val instant: Instant = if (CAIRO_EPOCH_MS.matches(s)) {
             Instant.ofEpochMilli(if (s.contains('.')) s.toDouble().toLong() else s.toLong())
         } else {
             try {
