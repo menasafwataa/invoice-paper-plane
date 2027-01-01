@@ -51,7 +51,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         const val SCHEMA_VERSION = 15
 
         /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings`). */
-        const val ADDITIONS = "3"
+        const val ADDITIONS = "4"
 
         /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
         const val PARTY_INDEX_VERSION = "1"
@@ -431,6 +431,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
         // **فهرس رقم المستند**: `nextInvoiceNumber` كان بيمسح الجدول كله مرتين في كل حفظ.
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_type_tail ON invoices(type, number_tail)")
+        // **فهرس آخر أرقام الرقم**: البحث برقم فاتورة بقى مدى على الفهرس بدل مسح الجدول.
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_tail ON invoices(number_tail)")
         putMeta("schema_additions", ADDITIONS)
     }
 
@@ -1166,7 +1168,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             // **فهرس البحث**: الطرف الجديد يدخل الفهرس في نفس المعاملة.
             ensurePartyIndex()
             indexParty(id)
-            computeDerived()
+            // **رصيد الطرف الجديد بس** (الافتتاحي بيدخل سلسلته) — مش حساب القاعدة كلها.
+            recomputeAffected(emptyList(), listOf(id), emptyList(), emptyList())
         }
         return id
     }
@@ -1184,7 +1187,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             unindexParty(id)
             projectParty(obj, id, draft.kind)
             indexParty(id)
-            computeDerived()
+            recomputeAffected(emptyList(), listOf(id), emptyList(), emptyList())
         }
         return true
     }
@@ -1207,7 +1210,6 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             val seq = chunkOf(partyTable(kind), id)
             if (seq != null) rewriteRows(partyTable(kind), { it.optString("id") == id }, emptyList(), setOf(seq))
             sql.exec("DELETE FROM parties WHERE id = ?", listOf(id))
-            computeDerived()
         }
         return null
     }
@@ -1358,7 +1360,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             val obj = voucherJson(id, number, draft)
             appendRow("payments", obj)
             projectPayment(obj, id)
-            computeDerived()
+            // **الطرف صاحب السند بس** — مش حساب القاعدة كلها (كان بيموت رام عند مليون).
+            recomputeAffected(emptyList(), listOf(draft.partyId), emptyList(), emptyList())
             logAdd(id, "voucher", "إنشاء", "السند", null, "رقم " + number + " · " + fmtNum(draft.amount))
         }
         return id
@@ -1366,8 +1369,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
     /** **تعديل سند**: نفس المعرّف والرقم، والصف بيتستبدل في الملف. */
     fun updateVoucher(id: String, draft: VoucherDraft): Boolean {
-        val old = sql.query("SELECT number FROM payments WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return false
+        val old = sql.query("SELECT number, COALESCE(party_id,'') FROM payments WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return false
         val number = old[0] as? String ?: draft.number ?: ""
+        val oldParty = (old[1] as? String)?.ifBlank { null }
         val beforeVoucher = voucherSnapshot(id)
         sql.transaction {
             val obj = voucherJson(id, number, draft)
@@ -1378,7 +1382,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 appendRow("payments", obj)
             }
             projectPayment(obj, id)
-            computeDerived()
+            // الطرف القديم والجديد — تعديل سند ممكن ينقله من طرف لطرف.
+            recomputeAffected(emptyList(), listOf(oldParty, draft.partyId), emptyList(), emptyList())
             logVoucherChanges(id, beforeVoucher, voucherSnapshot(id))
         }
         return true
@@ -1389,11 +1394,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val exists = sql.query("SELECT 1 FROM payments WHERE id = ? LIMIT 1", listOf(id)).isNotEmpty()
         if (!exists) return false
         val beforeVoucher = voucherSnapshot(id)
+        val goneParty = (sql.query("SELECT COALESCE(party_id,'') FROM payments WHERE id = ? LIMIT 1", listOf(id))
+            .firstOrNull()?.get(0) as? String)?.ifBlank { null }
         sql.transaction {
             val seq = chunkOf("payments", id)
             if (seq != null) rewriteRows("payments", { it.optString("id") == id }, emptyList(), setOf(seq))
             sql.exec("DELETE FROM payments WHERE id = ?", listOf(id))
-            computeDerived()
+            recomputeAffected(emptyList(), listOf(goneParty), emptyList(), emptyList())
             logAdd(id, "voucher", "حذف", "السند", beforeVoucher["number"]?.let { "رقم $it" }, null)
         }
         return true
@@ -4492,12 +4499,34 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 listOf(limit, offset),
             )
         } else {
-            sql.query(
-                "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
-                    "WHERE number LIKE ? OR party_name LIKE ? " +
-                    "ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
-                listOf("%$q%", "%$q%", limit, offset),
-            )
+            val tail = q.filter { it.isDigit() }
+            if (tail.isNotEmpty() && q.all { it.isDigit() } && tail.length <= 7) {
+                // **رقم فاتورة**: بادئة على آخر أرقام الرقم، كلها مدايات على فهرس `number_tail`
+                // — قراءة واحدة على الفهرس، مش مسح مليون صف. «167» بيلاقي 167 و1671 و16716.
+                val where = ArrayList<String>()
+                val args = ArrayList<Any?>()
+                var lo = tail.toLong()
+                var span = 1L
+                repeat(6) {
+                    where.add("number_tail BETWEEN ? AND ?")
+                    args.add(lo); args.add(lo + span - 1)
+                    lo *= 10; span *= 10
+                }
+                args.add(limit); args.add(offset)
+                sql.query(
+                    "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
+                        "WHERE " + where.joinToString(" OR ") +
+                        " ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
+                    args,
+                )
+            } else {
+                sql.query(
+                    "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
+                        "WHERE number LIKE ? OR party_name LIKE ? " +
+                        "ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
+                    listOf("%$q%", "%$q%", limit, offset),
+                )
+            }
         }
         return rows.map {
             InvoiceRow(
