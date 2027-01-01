@@ -78,6 +78,43 @@ object InvoiceGuards {
         return out
     }
 
+    /** نتيجة فحص حد الائتمان. */
+    data class Credit(
+        /** الحد نفسه، أو `null` = مفيش حد (مش «حد صفر»). */
+        val limit: Double?,
+        /** رصيد الطرف بعد الفاتورة دي. */
+        val after: Double,
+        /** قد إيه عدّى الحد (صفر لو مش متجاوز). */
+        val over: Double,
+        val warn: Boolean,
+        /** المنع للمندوب بس — المالك والمدير بيكمّلوا بعد تأكيد. */
+        val block: Boolean,
+    )
+
+    /**
+     * **حد الائتمان**: الرصيد بعد الفاتورة مقابل حد الطرف.
+     *
+     * - **مفيش حد** (`null` أو صفر) ⇒ مفيش تحذير خالص — «مفيش حد» ≠ «حد صفر».
+     * - **المندوب بيتوقف** عند التجاوز، والمالك/المدير بيكمّلوا بعد تأكيد (قرار مينا ١ يناير ٢٠٢٧).
+     * - المبلغ = اللي هيتضاف على دين الطرف (إجمالي الفاتورة − المدفوع).
+     */
+    fun creditCheck(currentBalance: Double, limit: Double?, amount: Double, isRep: Boolean): Credit {
+        val after = r2(currentBalance + Math.max(amount, 0.0))
+        if (limit == null || limit <= 0.0) return Credit(null, after, 0.0, false, false)
+        if (amount <= 0.0) return Credit(r2(limit), after, 0.0, false, false)
+        val over = r2(after - limit)
+        val warn = over > 0.004
+        return Credit(r2(limit), after, if (warn) over else 0.0, warn, warn && isRep)
+    }
+
+    /** جملة تحذير حد الائتمان، أو فاضية لو مفيش تجاوز. */
+    fun creditText(name: String, c: Credit): String {
+        if (!c.warn) return ""
+        val head = "حد الائتمان لـ$name ${Paper.money(c.limit ?: 0.0)} — الرصيد بعد الفاتورة ${Paper.money(c.after)}"
+        return if (c.block) "$head (عدّى الحد — الحفظ مقفول لدور المندوب)"
+        else "$head (عدّى الحد بـ${Paper.money(c.over)})"
+    }
+
     /**
      * **جملة الشاشة**: واحدة، واضحة، وبتحكي اللي هيحصل. فاضية لو مفيش تحذير.
      * (نفس أسلوب القديم: بيقول الأسماء والأرقام، مش «فيه مشكلة».)

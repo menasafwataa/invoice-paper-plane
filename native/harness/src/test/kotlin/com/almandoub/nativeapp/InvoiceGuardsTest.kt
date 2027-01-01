@@ -94,4 +94,46 @@ class InvoiceGuardsTest {
         assertTrue(t.contains("المتاح"))
         assertEquals("", InvoiceGuards.text(emptyList(), emptyList()))
     }
+
+    @Test
+    fun `مفيش حد ائتمان يعني مفيش تحذير`() {
+        assertTrue(!InvoiceGuards.creditCheck(50_000.0, null, 10_000.0, isRep = true).warn)
+        assertTrue(!InvoiceGuards.creditCheck(50_000.0, 0.0, 10_000.0, isRep = true).warn)
+    }
+
+    @Test
+    fun `جوه الحد مفيش تحذير وعلى الحد بالظبط كمان`() {
+        assertTrue(!InvoiceGuards.creditCheck(1_000.0, 10_000.0, 5_000.0, isRep = false).warn)
+        assertTrue(!InvoiceGuards.creditCheck(5_000.0, 10_000.0, 5_000.0, isRep = false).warn)
+    }
+
+    @Test
+    fun `عدّى الحد بيتحذّر والمالك بيكمّل`() {
+        val c = InvoiceGuards.creditCheck(8_000.0, 10_000.0, 5_000.0, isRep = false)
+        assertTrue(c.warn)
+        assertTrue(!c.block)
+        assertEquals(13_000.0, c.after, 0.001)
+        assertEquals(3_000.0, c.over, 0.001)
+    }
+
+    @Test
+    fun `عدّى الحد والمندوب بيتوقف`() {
+        val c = InvoiceGuards.creditCheck(8_000.0, 10_000.0, 5_000.0, isRep = true)
+        assertTrue(c.warn)
+        assertTrue(c.block)
+    }
+
+    @Test
+    fun `فاتورة مدفوعة بالكامل مش بتزوّد الدين`() {
+        assertTrue(!InvoiceGuards.creditCheck(9_999.0, 10_000.0, 0.0, isRep = true).warn)
+    }
+
+    @Test
+    fun `جملة حد الائتمان بتقول الحد والرصيد`() {
+        val c = InvoiceGuards.creditCheck(8_000.0, 10_000.0, 5_000.0, isRep = false)
+        val t = InvoiceGuards.creditText("أحمد", c)
+        assertTrue(t.contains("أحمد"))
+        assertTrue(t.contains("حد الائتمان"))
+        assertEquals("", InvoiceGuards.creditText("أحمد", InvoiceGuards.creditCheck(0.0, null, 100.0, false)))
+    }
 }

@@ -55,7 +55,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         const val SCHEMA_VERSION = 15
 
         /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings` + الباركود + الضريبة + عروض الكميات + المندوبين والرقم البديل + المصروفات). */
-        const val ADDITIONS = "9"
+        const val ADDITIONS = "10"
 
         /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
         const val PARTY_INDEX_VERSION = "1"
@@ -230,6 +230,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "parties" to listOf(
                 "kind" to "TEXT", "name" to "TEXT", "phone" to "TEXT",
                 "opening_balance" to "REAL", "balance" to "REAL", "price_list_id" to "TEXT",
+                // **حد الائتمان**: بيتعبّى مرة واحدة وقت الترقية من صف الطرف في الملف، وبيتقرا من
+                // العمود — مفيش قراءة JSON في مسار الفاتورة.
+                "credit_limit" to "REAL",
             ),
             "payments" to listOf(
                 "party_type" to "TEXT", "party_id" to "TEXT", "amount" to "REAL",
@@ -457,6 +460,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // **إعدادات البرنامج** (مفتاح/قيمة): رمز العملة وغيره. جدول لوحده، مش `meta`،
         // عشان يبقى إعداد بيقراه المستخدم مش حاجة داخلية للقاعدة.
         sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        // **تعبئة حد الائتمان مرة واحدة**: صفوف الأطراف في الملف فيها `credit_limit`، والعمود
+        // الجديد بيتعبّى منها مرة واحدة وبعد كده القراءة من العمود. العلامة بتمنع تكرار الشغل.
+        if (meta("credit_backfill") != ADDITIONS) {
+            backfillCreditLimits()
+            putMeta("credit_backfill", ADDITIONS)
+        }
         // **عروض الكميات**: جدول جديد على قاعدة موجودة — إنشاء بس، مفيش مسح ولا تغيير في أي صنف.
         sql.exec(
             """CREATE TABLE IF NOT EXISTS product_qty_tiers (
@@ -560,6 +569,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "ALTER TABLE invoices ADD COLUMN commission_rate REAL",
             "ALTER TABLE invoices ADD COLUMN commission_fixed REAL",
             "ALTER TABLE invoices ADD COLUMN commission_amount REAL",
+            // **حد الائتمان على الطرف** (١ يناير ٢٠٢٧): عمود إضافي، والقيمة اللي في الملف بتتعبّى
+            // مرة واحدة تحت — القراءة بعد كده من العمود بس.
+            "ALTER TABLE parties ADD COLUMN credit_limit REAL",
             // **عمودَي الضريبة** (١ يناير ٢٠٢٧): بتتضاف على قاعدة مينا الموجودة من غير مسح.
             // المستند القديم اللي مالوش عمود = صفر، فورقه وأرقامه زي ما هو بالحرف.
             "ALTER TABLE invoices ADD COLUMN tax_rate REAL",
@@ -917,8 +929,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun projectParty(row: JSONObject, id: String?, kind: String) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance, price_list_id) VALUES(?,?,?,?,?,?)",
-            listOf(id, kind, str(row, "name"), str(row, "phone"), num(row, "opening_balance"), (str(row, "price_list_id") ?: "").ifBlank { null }),
+            "INSERT OR REPLACE INTO parties(id, kind, name, phone, opening_balance, price_list_id, credit_limit) VALUES(?,?,?,?,?,?,?)",
+            listOf(
+                id, kind, str(row, "name"), str(row, "phone"), num(row, "opening_balance"),
+                (str(row, "price_list_id") ?: "").ifBlank { null },
+                // **حد الائتمان**: صفر/فاضي = مفيش حد (مش «حد صفر»).
+                if (row.has("credit_limit") && !row.isNull("credit_limit")) num(row, "credit_limit") else null,
+            ),
         )
     }
 
@@ -5259,6 +5276,48 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * **الفاتورة الأصلية للمرتجع**: بنودها وأسعارها وتكلفتها اللي اتثبتت وقت البيع — مش سعر النهاردة.
      * المرتجع بياخد الأصل بالحرف، والسطر بيفضل قابل للتعديل زي أي سطر.
      */
+    /**
+     * **تعبئة `credit_limit` من الملف مرة واحدة** (الترقية لـADDITIONS=١٠): بنقرا تشنكات الأطراف
+     * ونكتب العمود. بعد كده أي قراءة لحد الائتمان بتيجي من العمود — مسار الفاتورة ما بيلمسش JSON.
+     */
+    private fun backfillCreditLimits() {
+        try {
+            for (r in sql.query("SELECT data FROM chunks WHERE tbl = ? ORDER BY seq", listOf("parties"))) {
+                val blob = r[0] as? ByteArray ?: continue
+                val text = try {
+                    java.util.zip.GZIPInputStream(blob.inputStream(), 1 shl 15)
+                        .reader(Charsets.UTF_8).readText()
+                } catch (e: Throwable) {
+                    continue
+                }
+                val arr = try { org.json.JSONArray(text) } catch (e: Throwable) { continue }
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id", "")
+                    if (id.isEmpty()) continue
+                    if (!o.has("credit_limit") || o.isNull("credit_limit")) continue
+                    val v = o.optDouble("credit_limit", 0.0)
+                    if (v <= 0.0) continue
+                    sql.exec("UPDATE parties SET credit_limit = ? WHERE id = ?", listOf(v, id))
+                }
+            }
+        } catch (ignored: Throwable) {
+            // التعبئة ما تفشلش فتح البرنامج: العمود بيفضل فاضي = مفيش حد معروف.
+        }
+    }
+
+    /** **حد الائتمان للطرف**: `null` = مفيش حد (مش صفر). */
+    fun partyCreditLimit(id: String): Double? {
+        val v = (sql.query("SELECT COALESCE(credit_limit,0) FROM parties WHERE id = ? LIMIT 1", listOf(id))
+            .firstOrNull()?.get(0) as? Number)?.toDouble() ?: return null
+        return if (v > 0.0) Money.round2(v) else null
+    }
+
+    /** **رصيد الطرف النهاردة** من العمود اللي بيتحسب مع كل مستند — مش من جمع الفواتير. */
+    fun partyBalanceOf(id: String): Double =
+        (sql.query("SELECT COALESCE(balance,0) FROM parties WHERE id = ? LIMIT 1", listOf(id))
+            .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+
     data class RefInvoice(
         val id: String,
         val number: String,
