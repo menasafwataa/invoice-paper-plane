@@ -111,6 +111,10 @@ class InventoryActivity : ChildActivity() {
         root.addView(Tokens.action(this, "قايمة النواقص").apply {
             setOnClickListener { startActivity(Intent(this@InventoryActivity, ShoppingListActivity::class.java)) }
         })
+        // **الجرد الجماعي** (#89): عدّ عدة أصناف مرة واحدة واعتمدهم في خطوة.
+        root.addView(Tokens.action(this, "جرد جماعي").apply {
+            setOnClickListener { startActivity(Intent(this@InventoryActivity, StocktakeActivity::class.java)) }
+        })
         empty = TextView(this).apply {
             textSize = 14f
             setTextColor(Tokens.textMuted)

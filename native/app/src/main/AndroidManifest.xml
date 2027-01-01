@@ -165,6 +165,11 @@
             android:name=".ShoppingListActivity"
             android:exported="false"
             android:label="قايمة النواقص" />
+        <!-- **الجرد الجماعي** (#89): عدّ عدة أصناف واعتمادهم في خطوة. -->
+        <activity
+            android:name=".StocktakeActivity"
+            android:exported="false"
+            android:label="جرد جماعي" />
         <activity
             android:name=".InventoryActivity"
             android:exported="false"
