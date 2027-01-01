@@ -2367,6 +2367,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 sql.exec("DELETE FROM invoices WHERE id = ?", listOf(id))
                 sql.exec("DELETE FROM invoice_raw WHERE id = ?", listOf(id))
             }
+            // **سعر الشراء على الكارت يرجع للي قبلها** (مراجعة ١ يناير): `cost_price` بيتكتب
+            // من فاتورة الشراء، فلو آخر شراء اتمسح والكارت فضل بسعرها، الكارت بيشاور على
+            // مستند مش موجود — والكارت يبقى ١٢ والفاتورة الأخيرة ١٠.
+            step("del.cost") { if ((head[2] as? String) == "purchase") refreshPurchaseCost(goneProducts) }
             // **مش حساب كامل**: الطرف اللي الفاتورة كانت عليه وأصنافها بس.
             step("del.derived") {
                 recomputeAffected(
@@ -6245,6 +6249,22 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * ومن غير أي خطوة تانية. بتتكتب على الجدول وعلى صف الصنف في ملف النسخة الاحتياطية مع بعض،
      * عشان اللي بيطلع في النسخة يطابق اللي على الجهاز.
      */
+    /**
+     * **إعادة سعر الشراء على الكارت من أحدث فاتورة شراء باقية** — بعد حذف أو تعديل شراء.
+     *
+     * المصدر واحد: نفس `lastPurchasePrice` اللي الشاشة بتعرضه، فالكارت والفاتورة ما يختلفوش.
+     * الصنف اللي مبقاش عليه شراء خالص بيسيب سعره زي ما هو (مش بنصفّره — ممكن يكون سعر
+     * اتكتب بإيد المستخدم).
+     */
+    private fun refreshPurchaseCost(productIds: Collection<String>) {
+        for (pid in productIds.distinct()) {
+            val latest = try { lastPurchasePrice(pid)?.unitCost ?: continue } catch (e: Throwable) { continue }
+            if (latest <= 0.0) continue
+            sql.exec("UPDATE products SET cost_price = ? WHERE id = ?", listOf(latest, pid))
+            updateRowInChunks("products", pid) { it.put("cost_price", latest) }
+        }
+    }
+
     private fun applyPurchaseCost(type: String, lines: List<DraftLine>) {
         if (type != "purchase") return
         for (l in lines) {
@@ -6931,10 +6951,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val linesSum: Double,
     )
 
-    fun countInvoices(): Int {
-        val r = sql.query("SELECT COUNT(*) FROM invoices WHERE " + companyClause())
-        return (r.firstOrNull()?.firstOrNull() as? Number)?.toInt() ?: 0
-    }
+    /**
+     * **عدّاد الفواتير** — نفس فلتر القايمة بالحرف (الشركة + المحتفظ بيه + نطاق المندوب).
+     * قبل كده كان بيفلتر بالشركة بس، فالرئيسية كانت بتقول ١٠٨٣٢ والقايمة أقل (المكرر
+     * وشغل المناديب التانيين). رقم واحد لكل شاشة.
+     */
+    fun countInvoices(): Int = countInvoicesFiltered(InvoiceFilter())
 
     fun hasData(): Boolean = sql.query("SELECT 1 FROM invoices LIMIT 1").isNotEmpty()
 
