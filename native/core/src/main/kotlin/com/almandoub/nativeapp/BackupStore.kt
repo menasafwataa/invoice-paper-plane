@@ -45,6 +45,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     var saveTrace: ((String, Long) -> Unit)? = null
 
     /**
+     * **إحنا جوه معاملة الترقية** (٢ يناير ٢٠٢٧): `ensureAdditions` بتتنادى من `createSchema`
+     * جوه `migrate`، وممنوع تشغّل معاملات ابنة هناك (فشلها بيرجّع الترقية كلها بصمت على أندرويد).
+     */
+    private var inMigration = false
+
+    /**
      * **بيتنادى لما مستند يتشال** — التطبيق بيوصّله بـ`Photos.deleteForDoc` عشان ملفات
      * الصور تتمسح مع المستند ومفيش ملفات يتيمة بتاكل مساحة التليفون.
      */
@@ -124,17 +130,61 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * كلها جوه معاملة واحدة: لو حصل أي فشل القاعدة القديمة تفضل زي ما هي.
      */
     fun migrate() {
-        sql.transaction {
-            val hadChunks = tableExists("chunks") && chunkCount() > 0
-            val legacyRows = tableExists("rows") && countTable("rows") > 0
-            createSchema()
-            ensureColumns()
-            if (!hadChunks && legacyRows) convertLegacyRows()
-            if (chunkCount() > 0) rebuildProjectionsFromChunks()
-            // الترقية بتحصل مع أول فتحة: على قاعدة كبيرة الحساب الكامل بيموت رام، فبيدخل بالدفعات.
-            derivedSafe()
-            syncSideProjections()
-            markSchemaReady()
+        // **الترقية نفسها في معاملة واحدة، والجداول المشتقة بعدها** (٢ يناير ٢٠٢٧):
+        // `SQLiteDatabase` بتاعة أندرويد بتعلّم المعاملة الأب فاشلة لو معاملة ابنة فشلت
+        // (`mChildFailed`)، فـ`endTransaction` بترجّع الترقية كلها **بصمت** — من غير أي استثناء
+        // يوصل للمستدعي. أي معاملة ابنة (`party_day` · `daily_product` · `syncSideProjections`)
+        // كانت جوه الترقية كانت بتعمل ده بالظبط: القاعدة تفضل بشكلها القديم و`schemaReady`
+        // تفضل false، والترقية تعيد نفسها كل فتحة. عشان كده بقوا بره المعاملة.
+        inMigration = true
+        try {
+            sql.transaction {
+                val hadChunks = tableExists("chunks") && chunkCount() > 0
+                val legacyRows = tableExists("rows") && countTable("rows") > 0
+                createSchema()
+                ensureColumns()
+                if (!hadChunks && legacyRows) convertLegacyRows()
+                if (chunkCount() > 0) rebuildProjectionsFromChunks()
+                // **يوم القاهرة للصفوف القديمة**: عمود اتضاف بـALTER، فالصفوف اللي قبله فاضي يومها،
+                // والجداول المشتقة بتاعة اليوم بترفضه (`NOT NULL`). بنحسبه من تاريخ المستند.
+                backfillInvoiceDays()
+                // الترقية بتحصل مع أول فتحة: على قاعدة كبيرة الحساب الكامل بيموت رام، فبيدخل بالدفعات.
+                derivedSafe()
+                markSchemaReady()
+            }
+        } finally {
+            inMigration = false
+        }
+        // **بعد ما المعاملة تكمّل** — ولو أي خطوة هنا فشلت، الخطأ بيطلع للمستخدم بدل ما يعدّي
+        // كأن الترقية نجحت وهي راجعة.
+        rebuildDerivedAfterMigration()
+    }
+
+    /**
+     * **الجداول المشتقة والمساندة بعد معاملة الترقية** (٢ يناير ٢٠٢٧).
+     * ممنوع تتنادى جوه المعاملة: كل واحدة منهم بتفتح معاملة خاصة بيها، وفشل معاملة ابنة بيرجّع
+     * معاملة الترقية كلها بصمت على أندرويد. ومفيش `catch` هنا بقصد: فشل الترقية لازم يبان.
+     */
+    private fun rebuildDerivedAfterMigration() {
+        syncSideProjections()
+        if (!partyDayReady()) rebuildPartyDay()
+        if (!dailyProductsReady()) rebuildDailyProducts()
+    }
+
+    /**
+     * **يوم القاهرة للصفوف اللي `cairo_day` بتاعها فاضي** — بيحسبه من تاريخ المستند نفسه.
+     * من غير كده `party_day` و`daily_product` بيرموا `NOT NULL constraint failed` على أي قاعدة
+     * قديمة فيها صف فاتورة اتكتب قبل ما العمود ده يتضاف.
+     */
+    private fun backfillInvoiceDays() {
+        val rows = sql.query(
+            "SELECT id, created_at FROM invoices WHERE cairo_day IS NULL OR TRIM(cairo_day) = ''",
+        )
+        for (r in rows) {
+            val id = r[0] as? String ?: continue
+            val day = cairoDay(r[1] as? String)
+            if (day.isEmpty()) continue
+            sql.exec("UPDATE invoices SET cairo_day = ?, cairo_month = ? WHERE id = ?", listOf(day, day.take(7), id))
         }
     }
 
@@ -689,6 +739,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                                             ELSE 0 END),0)
                    FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
                    WHERE COALESCE(i.kept,1) = 1 AND i.type IN ('cash_sale','credit_sale','sale_return')
+                     AND i.cairo_day IS NOT NULL AND TRIM(i.cairo_day) <> ''
                    GROUP BY i.cairo_day, COALESCE(t.product_id,'')""",
             )
         }
@@ -743,6 +794,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                      FROM invoices i LEFT JOIN parties p ON p.id = COALESCE(i.party_key, i.party_id)
                      WHERE COALESCE(i.kept,1) = 1 AND i.type IN ('cash_sale','credit_sale','purchase')
                        AND COALESCE(i.party_key, i.party_id, '') = ?
+                       AND i.cairo_day IS NOT NULL AND TRIM(i.cairo_day) <> ''
                    ) WHERE due > 0.004
                    GROUP BY pid, nm, day, side"""
 
@@ -776,6 +828,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                             """ + dueExpr() + """ AS due
                      FROM invoices i LEFT JOIN parties p ON p.id = COALESCE(i.party_key, i.party_id)
                      WHERE COALESCE(i.kept,1) = 1 AND i.type IN ('cash_sale','credit_sale','purchase')
+                       -- **صف من غير يوم ما ينفعش يتحسب في يوم** (٢ يناير ٢٠٢٧): كان بيرمي
+                       -- `NOT NULL constraint failed: party_day.cairo_day` ويوقّع الترقية كلها.
+                       AND i.cairo_day IS NOT NULL AND TRIM(i.cairo_day) <> ''
                    ) WHERE due > 0.004
                    GROUP BY pid, nm, day, side""",
             )
@@ -843,8 +898,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             }
             if (shapeOk) {
                 // **الشغل الرخيص بتاع الفتحة بيفضل شغال**: `syncSideProjections` استعلام بصمة واحد،
-                // مش ٢٥ CREATE INDEX ولا ANALYZE.
-                syncSideProjections()
+                // مش ٢٥ CREATE INDEX ولا ANALYZE. **مش جوه الترقية** (معاملة ابنة بتوقّعها).
+                if (!inMigration) syncSideProjections()
                 return
             }
         }
@@ -980,18 +1035,23 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // من فهرس النوع ويمسح ٨٠٠ ألف صف بدل ما يبدأ من مدى التاريخ. ANALYZE مرة واحدة.
         try { sql.exec("ANALYZE") } catch (ignored: Throwable) {}
         putMeta("schema_additions", ADDITIONS)
-        // قاعدة موجودة بالفعل: الجداول الجديدة بتتبني وتتزامن مع كل فتحة (استعلام بصمة رخيص).
-        syncSideProjections()
-        // وبعد أول تنفيذ كامل، العلامة بتخلي الفتحات الجاية تتخطى الـ٢٥ فهرس والـANALYZE.
-        try {
-            if (!dailyProductsReady()) rebuildDailyProducts()
-        } catch (ignored: Throwable) {
-            invalidateDailyProducts()
-        }
-        try {
-            if (!partyDayReady()) rebuildPartyDay()
-        } catch (ignored: Throwable) {
-            invalidatePartyDay()
+        // **الجداول المشتقة والمساندة مش جوه معاملة الترقية** (٢ يناير ٢٠٢٧): كل واحدة بتفتح
+        // معاملة، وفشلها بيرجّع الترقية كلها بصمت على أندرويد. `migrate()` بيعملهم بعد المعاملة
+        // بـ`rebuildDerivedAfterMigration` (من غير بلع للأخطاء).
+        if (!inMigration) {
+            // قاعدة موجودة بالفعل: الجداول الجديدة بتتبني وتتزامن مع كل فتحة (استعلام بصمة رخيص).
+            syncSideProjections()
+            // وبعد أول تنفيذ كامل، العلامة بتخلي الفتحات الجاية تتخطى الـ٢٥ فهرس والـANALYZE.
+            try {
+                if (!dailyProductsReady()) rebuildDailyProducts()
+            } catch (ignored: Throwable) {
+                invalidateDailyProducts()
+            }
+            try {
+                if (!partyDayReady()) rebuildPartyDay()
+            } catch (ignored: Throwable) {
+                invalidatePartyDay()
+            }
         }
         putMeta("additions_verified", ADDITIONS)
     }

@@ -182,6 +182,49 @@ class MigrationTest {
         }
     }
 
+    /**
+     * **الترقية بتكمّل حتى لو صف قديم من غير يوم** (٢ يناير ٢٠٢٧): `cairo_day` عمود اتضاف بـALTER،
+     * فالصفوف اللي قبله فاضي يومها، و`party_day`/`daily_product` بترفضه بـNOT NULL. قبل الإصلاح،
+     * معاملة ابنة فاشلة كانت بتخلّي أندرويد يرجّع معاملة الترقية كلها **بصمت**: `countInvoices`
+     * كانت ترجع ١ (الصف القديم بس) و`schemaReady` تفضل false.
+     */
+    @Test
+    fun a_legacy_row_without_cairo_day_does_not_stop_the_migration() {
+        clean()
+        dbFile().parentFile?.mkdirs()
+        val rows = sampleRows().toMutableMap()
+        rows["invoices"] = rows.getValue("invoices") + JSONObject()
+            .put("id", "inv-3").put("number", "CS-003").put("invoice_type", "credit_sale")
+            .put("party_id", "cus-1").put("party_name", "عميل أول")
+            .put("total", 300.0).put("paid_amount", 100.0)
+            .put("created_at", "2026-12-05T10:00:00+02:00")
+        rows["invoice_items"] = rows.getValue("invoice_items") + JSONObject()
+            .put("id", "item-3").put("invoice_id", "inv-3").put("product_id", "prd-1")
+            .put("product_name", "صنف أول").put("unit", "قطعة")
+            .put("qty", 3.0).put("price", 100.0).put("total", 300.0).put("unit_cost", 40.0)
+        val db = SQLiteDatabase.openOrCreateDatabase(dbFile(), null)
+        oldSchema(db, withRowsTable = false)
+        writeChunks(db, rows)
+        // صف قديم من غير `cairo_day` — ده اللي كان بيوقّع الترقية كلها.
+        db.execSQL("INSERT INTO invoices(id, number, type, party_id, party_name, total, paid, created_at) VALUES('inv-9','CS-009','credit_sale','cus-1','عميل أول',999.0,0.0,'2026-11-20T10:00:00+02:00')")
+        db.close()
+
+        val store = AndroidDb.get(ctx)
+        assertEquals("الترقية لازم تكمّل بكل الفواتير", 3, store.countInvoices())
+        assertEquals(700.0, store.pageInvoices(0, 10).sumOf { it.total }, 0.001)
+        assertEquals("CS-003", store.invoiceNumber("inv-3"))
+        // 20 افتتاحي + (150-50) + 250 + (300-100) − 50 سند = 520
+        assertEquals(520.0, store.partiesPage(0, 10, "customer").first().balance, 0.001)
+        assertTrue("الترقية لازم تختم الشكل", store.schemaReady())
+
+        // فتحة تانية: مفيش ترقية تانية ومفيش رقم بيتغيّر.
+        AndroidDb.closeCurrent()
+        val again = AndroidDb.get(ctx)
+        assertEquals(3, again.countInvoices())
+        assertEquals(700.0, again.pageInvoices(0, 10).sumOf { it.total }, 0.001)
+        assertTrue(again.schemaReady())
+    }
+
     @Test
     fun corrupt_database_is_not_deleted_on_failed_open() {
         clean()
