@@ -74,6 +74,13 @@ class MainActivity : Activity() {
         // أي خطأ في بناء الشاشة يظهر على الشاشة، مش يقفل التطبيق.
         try {
             buildUi()
+            // **افتح على آخر شاشة كان فيها** (١ يناير ٢٠٢٧): بنبني الشاشة دي الأول (رخيصة،
+            // من غير قاعدة) وبعدين نروح للشاشة اللي كان عليها — فالرجوع بيرجع هنا زي العادي.
+            when (StoreInfo.lastScreen(this)) {
+                "parties" -> startActivity(Intent(this, PartiesActivity::class.java))
+                "inventory" -> startActivity(Intent(this, InventoryActivity::class.java))
+                "vouchers" -> startActivity(Intent(this, VouchersActivity::class.java))
+            }
         } catch (e: Throwable) {
             val tv = TextView(this).apply {
                 text = "خطأ في الفتح: " + e.javaClass.name + ": " + (e.message ?: "")
@@ -95,7 +102,8 @@ class MainActivity : Activity() {
             setPadding(24, 24, 24, 8)
             textSize = 13f
             setTextColor(Tokens.textFaint)
-            text = "بيفتح…"
+            // **مفيش كلمة «بيحمّل»**: الشاشة بتبان كاملة والأرقام بتتملأ لما تجهز.
+            text = ""
         }
         root.addView(stats)
         retryButton = Button(this).apply {
@@ -668,7 +676,7 @@ class MainActivity : Activity() {
         retryButton?.visibility = View.GONE
         resetButton?.visibility = View.GONE
         stats.setTextColor(Tokens.textFaint)
-        stats.text = "بيفتح…"
+        stats.text = ""
         Thread {
             val openStart = SystemClock.uptimeMillis()
             try {
@@ -782,6 +790,7 @@ class MainActivity : Activity() {
      */
     override fun onResume() {
         super.onResume()
+        StoreInfo.setLastScreen(this, "main")
         if (firstResume) {
             firstResume = false
             return

@@ -11,12 +11,26 @@ object StoreInfo {
     private const val KEY_NAME = "store_name"
     private const val KEY_PHONE = "store_phone"
     private const val KEY_FIRST_OPEN = "first_open_done"
+    private const val KEY_LAST_SCREEN = "last_screen"
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun name(ctx: Context): String = prefs(ctx).getString(KEY_NAME, "") ?: ""
 
     fun phone(ctx: Context): String = prefs(ctx).getString(KEY_PHONE, "") ?: ""
+
+    /**
+     * **آخر شاشة كان فيها** (١ يناير ٢٠٢٧): البرنامج بيفتح عليها على طول بدل ما يبدأ من الأول.
+     * محفوظة في تفضيلات الجهاز — قراءة واحدة سريعة، مفيش قاعدة ولا نت.
+     */
+    fun lastScreen(ctx: Context): String = prefs(ctx).getString(KEY_LAST_SCREEN, "") ?: ""
+
+    fun setLastScreen(ctx: Context, screen: String) {
+        try {
+            prefs(ctx).edit().putString(KEY_LAST_SCREEN, screen).apply()
+        } catch (ignored: Throwable) {
+        }
+    }
 
     fun firstOpenDone(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_FIRST_OPEN, false)
 

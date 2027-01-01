@@ -192,6 +192,7 @@ class InventoryActivity : ChildActivity() {
     /** الكميات بتتغيّر بعد أي فاتورة، فالشاشة بترجع تحدّث أول صفحة. */
     override fun onResume() {
         super.onResume()
+        StoreInfo.setLastScreen(this, "inventory")
         if (firstResume) {
             firstResume = false
             return

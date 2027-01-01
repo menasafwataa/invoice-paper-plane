@@ -33,6 +33,12 @@ class VouchersActivity : ChildActivity() {
     private val pageSize = 50
     private var loading = false
 
+    override fun onResume() {
+        super.onResume()
+        // **آخر شاشة** — البرنامج بيرجع هنا لما يتفتح تاني.
+        StoreInfo.setLastScreen(this, "vouchers")
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try { buildUi() } catch (e: Throwable) {
