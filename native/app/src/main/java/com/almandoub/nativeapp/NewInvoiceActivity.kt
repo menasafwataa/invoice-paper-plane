@@ -292,6 +292,14 @@ class NewInvoiceActivity : ChildActivity() {
     /**
      * **بنود من إكسل → سطور الفاتورة**: كل سطر بيدخل من `addRow` (نفس مسار الإضافة اليدوية)،
      * وبعدها `recalc` بيحدّث الإجمالي والتحذيرات.
+     *
+     * **قرار مينا (١ يناير ٢٠٢٧، ٥:٣٢ م)**: الأصناف والكميات من الملف، **والسعر من محرّك
+     * التسعير المفعّل** — نفس اللي بيحصل لما يختار الصنف بإيده: على البيع قايمة العميل ←
+     * آخر سعر اتباع للعميل ده ← سعر الصنف، وعلى الشراء آخر شراء من نفس المورد ← آخر شراء من
+     * أي مورد ← تكلفة الكارت. فالسطر بيدخل `manual = false`، وشريحة الكمية وعروض الكميات
+     * بتشتغل عليه زي أي سطر عادي.
+     *
+     * **الاستثناء**: لو المحرّك ما لاقاش سعر (صفر/فاضي)، السطر بياخد سعر الملف بدل ما يفضل صفر.
      */
     private fun applyImportedLines(json: String?) {
         if (json.isNullOrBlank()) return
@@ -303,12 +311,43 @@ class NewInvoiceActivity : ChildActivity() {
                 val name = o.optString("name", "")
                 if (name.isBlank()) continue
                 val disc = o.optDouble("discount_percent", 0.0)
+                val pid = o.optString("product_id", "").ifBlank { null }
+                val filePrice = o.optDouble("price", 0.0)
+                // **سعر المحرّك** بنفس ترتيب شاشة الإضافة، وسعر الملف احتياطي لو مفيش سعر.
+                var price = filePrice
+                var unitCost: Double? = null
+                var note: String? = null
+                if (pid != null) {
+                    if (saleSide()) {
+                        val engine = db.suggestedPrice(partyId, pid) ?: db.salePrice(pid)
+                        if (engine > 0) price = engine
+                        // **التكلفة تتثبت مع البند** زي مسار الاختيار اليدوي، وإلا الربح يطلع وهمي.
+                        val cost = db.lineUnitCost(type, pid, 1.0, price, null)
+                        unitCost = cost
+                        note = if (cost > 0) {
+                            "التكلفة المسجّلة: ${Paper.money(cost)}"
+                        } else {
+                            "من غير تكلفة — اكتب تكلفة الصنف في كارت الصنف أو سجّل شراءه"
+                        }
+                    } else {
+                        val start = db.purchaseStartPrice(pid, partyId)
+                        if (start.price > 0) price = start.price
+                        note = when (start.source) {
+                            "same_supplier" -> "آخر شراء من ${start.supplier ?: "المورد"} · " + Paper.money(start.price)
+                            "any_supplier" -> "مفيش شراء من المورد ده — آخر شراء من ${start.supplier ?: "مورد تاني"} · " + Paper.money(start.price)
+                            "card" -> "مفيش شراء سابق للصنف — السعر من كارت الصنف"
+                            else -> "مفيش شراء سابق ولا تكلفة على الكارت — السعر من الملف"
+                        }
+                    }
+                }
                 addRow(
-                    productId = o.optString("product_id", "").ifBlank { null },
+                    productId = pid,
                     name = name,
                     unit = null,
-                    price = o.optDouble("price", 0.0),
+                    price = price,
                     factor = 1.0,
+                    unitCost = unitCost,
+                    costNote = note,
                     discountKind = if (disc > 0) "percent" else null,
                     discountValue = disc,
                 )

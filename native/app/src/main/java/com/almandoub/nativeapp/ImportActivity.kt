@@ -178,6 +178,17 @@ class ImportActivity : ChildActivity() {
             setTextColor(Tokens.textMuted)
             setPadding(0, 0, 0, 8)
         })
+        // **مصدر السعر في السطر المستورد** (قرار مينا ١ يناير ٢٠٢٧): الأصناف والكميات من الملف،
+        // والسعر من محرّك التسعير المفعّل. سعر الملف احتياطي بس لو المحرّك ما لاقاش سعر.
+        col.addView(TextView(this).apply {
+            val purchase = invoiceType == "purchase" || invoiceType == "purchase_return"
+            text = "السعر هيتحدد من طريقة التسعير اللي مختارها. لو مفيش سعر، هياخد سعر الملف.\n" +
+                (if (purchase) "الفاتورة شراء ⇒ السعر تكلفة." else "الفاتورة بيع ⇒ السعر سعر بيع.") +
+                " الملف ينفع مبيعات أو مشتريات — مفيش فرق."
+            textSize = 13f
+            setTextColor(Tokens.textMuted)
+            setPadding(0, 0, 0, 10)
+        })
         col.addView(Tokens.action(this, "اختار ملف إكسل (.xlsx) أو CSV", primary = true).apply {
             setOnClickListener { pickFile() }
         })
