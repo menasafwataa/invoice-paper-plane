@@ -511,11 +511,12 @@ class MainActivity : Activity() {
         box.removeAllViews()
         val barViews = ArrayList<View>()
         if (StoreInfo.can(this, "backup")) {
+            // **التبويب من البلاطة**: الاستيراد بيفتح على تبويبه، والنسخة على تبويبها.
             barViews.add(actionTile("استورد نسخة", R.drawable.ic_import, Tokens.info, Tokens.skyDark) {
-                startActivity(Intent(this, BackupActivity::class.java))
+                startActivity(Intent(this, BackupActivity::class.java).putExtra("mode", "import"))
             })
             barViews.add(actionTile("نسخة احتياطية", R.drawable.ic_backup, Tokens.negative, Tokens.coralDark) {
-                startActivity(Intent(this, BackupActivity::class.java))
+                startActivity(Intent(this, BackupActivity::class.java).putExtra("mode", "export"))
             })
             // **استيراد إكسل**: عملاء وموردين أو أصناف — نفس بوابة النسخة الاحتياطية.
             barViews.add(actionTile("استيراد إكسل", R.drawable.ic_import, Tokens.info, Tokens.skyDark) {
