@@ -3,7 +3,7 @@
     <string name="app_name">المندوب الجديد</string>
     <string name="invoice">فاتورة</string>
     <string name="import_backup">استورد نسخة احتياطية</string>
-    <string name="search_hint">ابحث برقم الفاتورة أو اسم العميل</string>
+    <string name="search_hint">ابحث برقم الفاتورة أو اسم العميل أو المبلغ أو التاريخ</string>
     <string name="empty">مفيش بيانات — استورد نسخة احتياطية الأول</string>
     <string name="stock">المخزون</string>
     <string name="item">صنف</string>
