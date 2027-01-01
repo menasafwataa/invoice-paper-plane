@@ -13,10 +13,37 @@ import java.time.Instant
  * - بعد: بعد ما القاعدة تتبدّل، بنقرا اللي نزل فعلًا ونقارنه بالبيان: عدد كل جدول ومجموع كل عمود
  *   فلوس. الفرق بيطلع بالاسم والرقمين، مش «تم» وهي مش تم.
  *
- * والنسخة اللي على الجهاز قبل الاستعادة بتتاخد في ملف مؤقت ([safetyCopy]) عشان لو التحقق بعدها
- * فشل، الرجوع يبقى ممكن بضغطة بدل ما يبقى كلام.
+ * والنسخة اللي على الجهاز قبل الاستعادة بتتاخد في ملف ([safetyCopy]) عشان لو التحقق بعدها
+ * فشل، الرجوع يبقى ممكن بضغطة بدل ما يبقى كلام. الملف ده بيتحط في مساحة **دائمة** (`filesDir`،
+ * مش `cacheDir` — أندرويد بيمسح الكاش تحت ضغط المساحة) و**ما بيتمسحش بعد استعادة ناجحة**:
+ * آخر [KEEP_SAFETY] نسخ بتتساب ([pruneSafetyCopies]).
  */
 class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
+
+    companion object {
+        /** **آخر ٣ نسخ أمان بتتساب** — الرجوع بعد يوم أو بعد أسبوع لازم يبقى ممكن. */
+        const val KEEP_SAFETY = 3
+
+        /** بداية اسم ملف نسخة الأمان — التنضيف بيمشي عليه. */
+        const val SAFETY_PREFIX = "almandoub-before-restore-"
+
+        /**
+         * **آخر [keep] نسخ أمان بس**، والباقي بيتشال (الأقدم الأول).
+         * الترتيب بتاريخ الملف مش باسمه: الاسم فيه `nanoTime` مش رقم بيتقرا أبجديًا.
+         */
+        fun pruneSafetyCopies(dir: File, keep: Int = KEEP_SAFETY): List<File> {
+            val all = dir.listFiles { f -> f.isFile && f.name.startsWith(SAFETY_PREFIX) }
+                ?.sortedByDescending { it.lastModified() } ?: return emptyList()
+            for (f in all.drop(keep)) f.delete()
+            return all.take(keep)
+        }
+
+        /**
+         * **الملف اللي وصل للوجهة لازم يكون بنفس طول اللي اتكتب** — وإلا الكتابة اتقطعت
+         * والملف الناقص بيتشال بدل ما يفضل بنفس اسم النسخة الصح.
+         */
+        fun destinationComplete(expected: Long, actual: Long): Boolean = expected > 0 && expected == actual
+    }
 
     data class Inspection(
         val ok: Boolean,
@@ -132,7 +159,7 @@ class BackupRestore(private val store: BackupStore, private val tmpDir: File) {
     fun safetyCopy(): File? {
         if (!store.hasData()) return null
         tmpDir.mkdirs()
-        val file = File(tmpDir, "almandoub-before-restore-${System.nanoTime()}.json.gz")
+        val file = File(tmpDir, SAFETY_PREFIX + System.nanoTime() + ".json.gz")
         val numbers = BackupFile.read(
             file.also { target ->
                 val body = File(tmpDir, "almandoub-before-body-${System.nanoTime()}.json.gz")

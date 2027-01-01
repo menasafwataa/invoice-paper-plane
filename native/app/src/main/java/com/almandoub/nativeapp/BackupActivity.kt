@@ -31,6 +31,13 @@ class BackupActivity : ChildActivity() {
     private lateinit var body: LinearLayout
     private lateinit var col: LinearLayout
 
+    /**
+     * **نسخ الأمان بتتحط في مساحة دائمة** (`filesDir`) مش الكاش: أندرويد بيمسح `cacheDir`
+     * تحت ضغط المساحة، والنسخة اللي بيترجع بيها ما ينفعش تختفي لوحدها.
+     */
+    private val safetyDir: File
+        get() = File(filesDir, "safety").apply { if (!exists()) mkdirs() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         try {
@@ -81,6 +88,27 @@ class BackupActivity : ChildActivity() {
         if (!check.isNullOrBlank()) data.addView(small(check))
         col.addView(data)
 
+        // **نسخ اللي قبل الاستعادة**: بتفضل على الجهاز (آخر ٣)، والزرار ده بيرجّعها بضغطة —
+        // من غير ما المستخدم يدوّر على ملف في مدير الملفات.
+        val safetyCopies = BackupRestore.pruneSafetyCopies(safetyDir)
+        if (safetyCopies.isNotEmpty()) {
+            val safetyCard = card()
+            safetyCard.addView(title("النسخ اللي قبل الاستعادة"))
+            safetyCard.addView(
+                small("اللي كان على الجهاز قبل كل استعادة — آخر ٣ نسخ. لو اكتشفت بعد يوم إن رقم غلط، ارجع من هنا."),
+            )
+            for (f in safetyCopies) {
+                val label = java.text.SimpleDateFormat("dd-MM-yyyy HH:mm", java.util.Locale.US)
+                    .format(java.util.Date(f.lastModified()))
+                safetyCard.addView(
+                    Tokens.action(this, "رجّع نسخة $label").apply {
+                        setOnClickListener { confirmSafetyRestore(f, label) }
+                    },
+                )
+            }
+            col.addView(safetyCard)
+        }
+
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -117,9 +145,28 @@ class BackupActivity : ChildActivity() {
                     show("النسخة ما طلعتش سليمة — مش هتتسلّم", written.problems.map { "⚠ $it" })
                     return@Thread
                 }
-                contentResolver.openOutputStream(uri)?.use { out ->
-                    tmp.inputStream().use { it.copyTo(out, 1 shl 16) }
-                } ?: throw IllegalStateException("مش قادر يكتب الملف في المكان اللي اخترته")
+                // **الوجهة بتتمسح لو الكتابة اتقطعت**: الملف الناقص ما يفضلش بنفس اسم النسخة
+                // الصح، وإلا المستخدم يفتكره نسخة سليمة ويكتشف بعدين إنه من غير نسخة.
+                val expected = tmp.length()
+                val copied = try {
+                    val out = contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("مش قادر يكتب الملف في المكان اللي اخترته")
+                    out.use { o -> tmp.inputStream().use { it.copyTo(o, 1 shl 16) } }
+                } catch (e: Throwable) {
+                    val gone = deleteDestination(uri)
+                    throw IllegalStateException(
+                        "الكتابة على المكان اللي اخترته اتقطعت" +
+                            (if (gone) " — والملف الناقص اتمسح" else " — امسح الملف الناقص اللي هناك"),
+                        e,
+                    )
+                }
+                if (!BackupRestore.destinationComplete(expected, copied)) {
+                    val gone = deleteDestination(uri)
+                    throw IllegalStateException(
+                        "الملف اللي وصل للمكان اللي اخترته مش كامل ($copied من $expected بايت)" +
+                            (if (gone) " — واتمسح" else " — امسحه بنفسك"),
+                    )
+                }
                 val total = System.currentTimeMillis() - started
                 val lines = ArrayList<String>()
                 lines.add("الملف: " + BackupReport.summary(written.numbers))
@@ -183,7 +230,7 @@ class BackupActivity : ChildActivity() {
                 val isSqlite = got == 15 && String(head, Charsets.US_ASCII) == "SQLite format 3"
 
                 // **نسخة أمان الأول** — نفس اللي بتعمله الاستعادة.
-                safety = BackupRestore(db, cacheDir).safetyCopy()
+                safety = BackupRestore(db, safetyDir).safetyCopy()
                 val started = System.currentTimeMillis()
                 runOnUiThread { status.text = "بيستورد…" }
 
@@ -233,8 +280,28 @@ class BackupActivity : ChildActivity() {
                 )
             } finally {
                 try { src.delete() } catch (ignored: Throwable) {}
+                BackupRestore.pruneSafetyCopies(safetyDir)
             }
         }
+    }
+
+    /**
+     * **رجوع لنسخة أمان**: نفس بوابة الاستعادة بالحرف (`restoreFile`)، بس من ملف على الجهاز —
+     * ونسخة أمان من اللي عليه دلوقتي بتتاخد الأول، فالرجوع نفسه بيرجع.
+     */
+    private fun confirmSafetyRestore(file: File, label: String) {
+        val before = try { deviceNumbers() } catch (e: Throwable) { null }
+        val now = if (before == null) "الجهاز فاضي حاليًا."
+        else "اللي على الجهاز دلوقتي: " + BackupReport.count(before.totalRows) + " صف."
+        Tokens.dialog(this)
+            .setTitle("رجوع لنسخة " + label)
+            .setMessage("هيترجع اللي كان على الجهاز قبل الاستعادة. نسخة أمان من اللي عليه دلوقتي بتتاخد الأول.\n\n" + now)
+            .setPositiveButton("كمّل") { _, _ ->
+                status.text = "بيرجع النسخة…"
+                Thread { restoreFile(file, deleteAfter = false) }.start()
+            }
+            .setNegativeButton("إلغاء", null)
+            .show()
     }
 
     private fun askWhichFile() {
@@ -249,71 +316,64 @@ class BackupActivity : ChildActivity() {
         status.text = "بيقرا الملف…"
         Thread {
             val file = File(cacheDir, "almandoub-restore-in-${System.nanoTime()}.json.gz")
-            var safety: File? = null
             try {
                 contentResolver.openInputStream(uri)?.use { input ->
                     file.outputStream().use { input.copyTo(it, 1 shl 16) }
                 } ?: throw IllegalStateException("مش قادر أقرا الملف")
+            } catch (e: Throwable) {
+                show("الاستعادة فشلت — القاعدة القديمة زي ما هي", listOf("${e.javaClass.simpleName}: ${e.message}"))
+                file.delete()
+                return@Thread
+            }
+            restoreFile(file, deleteAfter = true)
+        }.start()
+    }
 
-                // ١) البوابة: الملف مقابل بيانه، ومقابل اللي على الجهاز. مفيش كتابة قبل كده.
-                val before = deviceNumbers()
-                val restore = BackupRestore(db, cacheDir)
-                val inspection = restore.inspect(file, before)
-                if (!inspection.ok) {
-                    show("الاستعادة اترفضت — القاعدة ما اتلمستش", inspection.problems.map { "⚠ $it" })
-                    return@Thread
-                }
-                val manifest = inspection.manifest
-                if (manifest == null) {
-                    show("الاستعادة اترفضت — الملف مفيهوش بيان أرقام", listOf("الملف مش نسخة من المندوب"))
-                    return@Thread
-                }
-                inspection.appSettings?.let { BackupAppSettings.decode(it) }
-                val appSettingsBefore = AppSettingsBackup.capture(this)
-                db.setBackupAppSettings(appSettingsBefore)
-                runOnUiThread { status.text = "بيسترجع…" }
+    /**
+     * **مسار الاستعادة نفسه** لأي ملف على الجهاز: بوابة ← نسخة أمان ← قاعدة مرحلة ← تحقق ← رجوع.
+     * [deleteAfter] بيفرّق بين ملف اتنسخ من اللي المستخدم اختاره (بيتشال) ونسخة أمان محفوظة (بتفضل).
+     */
+    private fun restoreFile(file: File, deleteAfter: Boolean) {
+        var safety: File? = null
+        try {
+            // ١) البوابة: الملف مقابل بيانه، ومقابل اللي على الجهاز. مفيش كتابة قبل كده.
+            val before = deviceNumbers()
+            val restore = BackupRestore(db, safetyDir)
+            val inspection = restore.inspect(file, before)
+            if (!inspection.ok) {
+                show("الاستعادة اترفضت — القاعدة ما اتلمستش", inspection.problems.map { "⚠ $it" })
+                return
+            }
+            val manifest = inspection.manifest
+            if (manifest == null) {
+                show("الاستعادة اترفضت — الملف مفيهوش بيان أرقام", listOf("الملف مش نسخة من المندوب"))
+                return
+            }
+            inspection.appSettings?.let { BackupAppSettings.decode(it) }
+            val appSettingsBefore = AppSettingsBackup.capture(this)
+            db.setBackupAppSettings(appSettingsBefore)
+            runOnUiThread { status.text = "بيسترجع…" }
 
-                // ٢) نسخة أمان من اللي على الجهاز، عشان الرجوع يبقى ممكن لو الأرقام ما طابقتش.
-                safety = restore.safetyCopy()
+            // ٢) نسخة أمان من اللي على الجهاز، عشان الرجوع يبقى ممكن لو الأرقام ما طابقتش.
+            safety = restore.safetyCopy()
 
-                // ٣) الاستعادة على قاعدة مرحلة والتبديل مرة واحدة (مسار AndroidDb المُختبر).
-                val stats = AndroidDb.importStaged(
-                    this,
-                    file.inputStream(),
-                    onProgress = { p ->
-                        runOnUiThread { status.text = "بيسترجع… " + p.table + ": " + BackupReport.count(p.rows) }
-                    },
-                )
-                db = AndroidDb.get(this)
+            // ٣) الاستعادة على قاعدة مرحلة والتبديل مرة واحدة (مسار AndroidDb المُختبر).
+            val stats = AndroidDb.importStaged(
+                this,
+                file.inputStream(),
+                onProgress = { p ->
+                    runOnUiThread { status.text = "بيسترجع… " + p.table + ": " + BackupReport.count(p.rows) }
+                },
+            )
+            db = AndroidDb.get(this)
 
-                // ٤) التحقق بعد الاستعادة: كل جدول وكل مجموع فلوس.
-                val landing = withReadOnlySql { sql -> BackupRestore(db, cacheDir).verifyLanded(manifest, sql) }
-                if (landing.ok) {
-                    try {
-                        val settings = inspection.appSettings
-                        if (settings != null) AppSettingsBackup.restore(this, settings)
-                    } catch (settingsError: Throwable) {
-                        val back = safety
-                        if (back != null) {
-                            AndroidDb.importStaged(this, back.inputStream())
-                            db = AndroidDb.get(this)
-                        }
-                        try { AppSettingsBackup.restore(this, appSettingsBefore) } catch (ignored: Throwable) {}
-                        show(
-                            "الاستعادة فشلت أثناء إعدادات المحل — رجّعت النسخة السابقة",
-                            listOf("${settingsError.javaClass.simpleName}: ${settingsError.message}"),
-                        )
-                        return@Thread
-                    }
-                    val lines = ArrayList<String>()
-                    lines.add("الملف: " + BackupReport.summary(landing.expected))
-                    lines.add("نزل: " + BackupReport.count(stats.rows) + " صف في " + BackupReport.duration(stats.ms))
-                    lines.add("التحقق " + BackupReport.duration(landing.ms))
-                    lines.addAll(BackupReport.tableLines(landing.stored))
-                    show("✓ الاستعادة تمت — كل الأرقام مطابقة للبيان", lines)
-                } else {
-                    // ٥) الأرقام مش مطابقة: بترجع النسخة اللي كانت قبل الاستعادة.
-                    runOnUiThread { status.text = "الأرقام مش مطابقة — بيرجّع النسخة القديمة…" }
+            // ٤) التحقق بعد الاستعادة: كل جدول وكل مجموع فلوس.
+            val landing = withReadOnlySql { sql -> BackupRestore(db, safetyDir).verifyLanded(manifest, sql) }
+            if (landing.ok) {
+                try {
+                    val settings = inspection.appSettings
+                    if (settings != null) AppSettingsBackup.restore(this, settings)
+                } catch (settingsError: Throwable) {
                     val back = safety
                     if (back != null) {
                         AndroidDb.importStaged(this, back.inputStream())
@@ -321,18 +381,42 @@ class BackupActivity : ChildActivity() {
                     }
                     try { AppSettingsBackup.restore(this, appSettingsBefore) } catch (ignored: Throwable) {}
                     show(
-                        if (back != null) "⚠ الأرقام ما طابقتش — رجّعت البيانات اللي كانت على الجهاز"
-                        else "⚠ الأرقام ما طابقتش — والجهاز كان فاضي قبلها",
-                        landing.problems.map { "⚠ $it" },
+                        "الاستعادة فشلت أثناء إعدادات المحل — رجّعت النسخة السابقة",
+                        listOf("${settingsError.javaClass.simpleName}: ${settingsError.message}"),
                     )
+                    return
                 }
-            } catch (e: Throwable) {
-                show("الاستعادة فشلت — القاعدة القديمة زي ما هي", listOf("${e.javaClass.simpleName}: ${e.message}"))
-            } finally {
-                file.delete()
-                safety?.delete()
+                val lines = ArrayList<String>()
+                lines.add("الملف: " + BackupReport.summary(landing.expected))
+                lines.add("نزل: " + BackupReport.count(stats.rows) + " صف في " + BackupReport.duration(stats.ms))
+                lines.add("التحقق " + BackupReport.duration(landing.ms))
+                // **نسخة اللي قبل الاستعادة بتفضل على الجهاز**: لو رقم غلط اتكشف بعد يوم،
+                // الرجوع يبقى بضغطة — آخر ٣ نسخ بتتساب.
+                safety?.let { lines.add("نسخة اللي قبل الاستعادة: " + it.name + " (على الجهاز)") }
+                lines.addAll(BackupReport.tableLines(landing.stored))
+                show("✓ الاستعادة تمت — كل الأرقام مطابقة للبيان", lines)
+            } else {
+                // ٥) الأرقام مش مطابقة: بترجع النسخة اللي كانت قبل الاستعادة.
+                runOnUiThread { status.text = "الأرقام مش مطابقة — بيرجّع النسخة القديمة…" }
+                val back = safety
+                if (back != null) {
+                    AndroidDb.importStaged(this, back.inputStream())
+                    db = AndroidDb.get(this)
+                }
+                try { AppSettingsBackup.restore(this, appSettingsBefore) } catch (ignored: Throwable) {}
+                show(
+                    if (back != null) "⚠ الأرقام ما طابقتش — رجّعت البيانات اللي كانت على الجهاز"
+                    else "⚠ الأرقام ما طابقتش — والجهاز كان فاضي قبلها",
+                    landing.problems.map { "⚠ $it" },
+                )
             }
-        }.start()
+        } catch (e: Throwable) {
+            show("الاستعادة فشلت — القاعدة القديمة زي ما هي", listOf("${e.javaClass.simpleName}: ${e.message}"))
+        } finally {
+            if (deleteAfter) file.delete()
+            // **نسخة الأمان ما بتتمسحش بعد استعادة ناجحة** — بس الأقدم من آخر ٣ بيتشال.
+            BackupRestore.pruneSafetyCopies(safetyDir)
+        }
     }
 
     @Deprecated("Activity result without AndroidX")
@@ -348,6 +432,22 @@ class BackupActivity : ChildActivity() {
     }
 
     // ---------- أدوات ----------
+
+    /**
+     * **مسح الوجهة لما الكتابة تفشل**: عبر `DocumentsContract` الأول (ده اللي بيشتغل مع
+     * «احفظ في»)، وبعده المسح العادي. بترجع `true` لو الملف الناقص اتشال فعلًا.
+     */
+    private fun deleteDestination(uri: android.net.Uri): Boolean {
+        try {
+            if (android.provider.DocumentsContract.deleteDocument(contentResolver, uri)) return true
+        } catch (ignored: Throwable) {
+        }
+        return try {
+            contentResolver.delete(uri, null, null) > 0
+        } catch (ignored: Throwable) {
+            false
+        }
+    }
 
     private fun versionName(): String = try {
         packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
