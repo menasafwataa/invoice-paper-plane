@@ -123,20 +123,6 @@ class ProfitReportTest {
     }
 
     @Test
-    fun the_tax_report_is_sales_minus_returns_minus_purchases() {
-        val (store, conn) = open()
-        seed(conn)
-        val sheet = Reports.tax(store, "2026-12-01", "2026-12-31")
-        val v = sheet.summary.associate { it.label to it.value }
-        assertEquals(Paper.money(20.0), v["ضريبة البيع"])
-        assertEquals(Paper.money(0.0), v["ضريبة المرتجع"])
-        assertEquals(Paper.money(30.0), v["ضريبة المشتريات"])
-        assertEquals("٢٠ − ٠ − ٣٠", Paper.money(-10.0), v["الصافي"])
-        // مستند واحد بس عليه ضريبة في كل جانب: البيع والمشتريات
-        assertEquals(2, sheet.blocks.first().rows.size)
-    }
-
-    @Test
     fun aging_counts_what_is_still_due_and_leaves_returns_out() {
         val (store, conn) = open()
         seed(conn)

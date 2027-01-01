@@ -29,7 +29,6 @@ object Reports {
         PRODUCTS_YEAR("مبيعات المنتجات — سنوي"),
         INVOICES("الفواتير حسب المدة"),
         BY_SUPPLIER("المشتريات حسب المورد"),
-        TAX("تقرير الضريبة"),
         AGING("أعمار الديون"),
         /** **العملاء اللي عليهم فلوس** — اللي بيحصّل بيه كل يوم. */
         DEBTORS("العملاء اللي عليهم فلوس"),
@@ -112,7 +111,6 @@ object Reports {
         Kind.PRODUCTS_YEAR -> products(db, from, to, Granularity.YEAR, now)
         Kind.INVOICES -> invoices(db, from, to, now)
         Kind.BY_SUPPLIER -> bySupplier(db, from, to, now)
-        Kind.TAX -> tax(db, from, to, now)
         Kind.AGING -> aging(db, from, to, today, now)
         Kind.DEBTORS -> debtors(db, from, to, now)
     }
@@ -213,7 +211,7 @@ object Reports {
         )
         val notes = StringBuilder()
         notes.append("صافي الربح = إجمالي الأرباح − ربح المرتجع − الخصم − المصروفات. ")
-        notes.append("المبيعات مجموع البنود قبل الخصم، والخصم سطر لوحده. الضريبة مش داخلة في الربح (ليها تقريرها). ")
+        notes.append("المبيعات مجموع البنود قبل الخصم، والخصم سطر لوحده. ")
         if (sale.uncostedLines > 0 || ret.uncostedLines > 0) {
             notes.append(
                 "فيه " + (sale.uncostedLines + ret.uncostedLines) + " بند من غير تكلفة مسجّلة " +
@@ -618,71 +616,6 @@ object Reports {
         )
     }
 
-    // ------------------------------------------------------------------ الضريبة
-
-    /**
-     * **تقرير الضريبة**: ضريبة البيع − ضريبة المرتجع − ضريبة المشتريات.
-     * الضريبة بتتقرا من سطور الإضافات المسماة «ضريبة» أو «tax» في كل مستند — نفس `taxOnInvoice`.
-     */
-    fun tax(db: BackupStore, from: String, to: String, now: Instant = Instant.now()): Sheet {
-        val rows = db.reportRows(
-            """SELECT COALESCE(number,''), COALESCE(cairo_day,''), COALESCE(type,''),
-                      COALESCE(party_name,''), COALESCE(total,0), COALESCE(extra_charges_raw,'')
-               FROM invoices
-               WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
-                 AND type IN ('cash_sale','credit_sale','sale_return','purchase','purchase_return')
-               ORDER BY cairo_day DESC LIMIT 2000""",
-            listOf(from, to),
-        )
-        // **مفيش مستندات ≠ ضريبة صفر**: الفترة الفاضية بتقول «مفيش».
-        if (rows.isEmpty()) {
-            return stub(Kind.TAX, from, to, now, "مفيش بيانات في الفترة — مفيش مستندات عليها ضريبة.")
-        }
-        var saleTax = 0.0
-        var returnTax = 0.0
-        var purchaseTax = 0.0
-        val detail = ArrayList<List<String>>()
-        for (r in rows) {
-            val type = s(r.getOrNull(2))
-            val t = taxOnInvoice(s(r.getOrNull(5)))
-            if (t == 0.0) continue
-            when (type) {
-                "cash_sale", "credit_sale" -> saleTax += t
-                "sale_return" -> returnTax += t
-                else -> purchaseTax += t
-            }
-            detail.add(
-                listOf(
-                    if (s(r.getOrNull(0)).isBlank()) "—" else s(r.getOrNull(0)),
-                    dateText(s(r.getOrNull(1))),
-                    Paper.typeLabel(type),
-                    s(r.getOrNull(3)),
-                    Paper.money(Money.round2(d(r.getOrNull(4)))),
-                    Paper.money(t),
-                ),
-            )
-        }
-        val net = Money.round2(Money.round2(saleTax) - Money.round2(returnTax) - Money.round2(purchaseTax))
-        return Sheet(
-            Kind.TAX, Kind.TAX.title, from, to, stamp(now),
-            listOf(
-                Line("ضريبة البيع", Paper.money(Money.round2(saleTax))),
-                Line("ضريبة المرتجع", Paper.money(Money.round2(returnTax))),
-                Line("ضريبة المشتريات", Paper.money(Money.round2(purchaseTax))),
-                Line("الصافي", Paper.money(net), strong = true, tone = if (net < 0) Tone.BAD else Tone.NORMAL),
-            ),
-            listOf(
-                Block(
-                    "المستندات اللي عليها ضريبة",
-                    listOf("الرقم", "التاريخ", "النوع", "الطرف", "الإجمالي", "الضريبة"),
-                    detail.take(300),
-                    "الضريبة بتتقرا من سطور الإضافات المسماة «ضريبة» أو «tax» في المستند نفسه.",
-                ),
-            ),
-            if (detail.size > 300) "أول ٣٠٠ مستند عليهم ضريبة." else "",
-        )
-    }
-
     // ------------------------------------------------------------------ أعمار الديون
 
     /** شريحة عمر الدين بالأيام. */
@@ -854,15 +787,15 @@ object Reports {
         val body = StringBuilder()
         for (b in sheet.blocks) {
             if (b.rows.isEmpty()) continue
-            body.append("<h2>").append(esc(b.title)).append("</h2><table><tr>")
+            body.append("<h2>").append(esc(b.title)).append("</h2><table><thead><tr>")
             for (h in b.headers) body.append("<th>").append(esc(h)).append("</th>")
-            body.append("</tr>")
+            body.append("</tr></thead><tbody>")
             for (r in b.rows) {
                 body.append("<tr>")
                 for (c in r) body.append("<td>").append(esc(c)).append("</td>")
                 body.append("</tr>")
             }
-            body.append("</table>")
+            body.append("</tbody></table>")
             if (!b.note.isNullOrBlank()) body.append("<div class=\"note\">").append(esc(b.note)).append("</div>")
         }
 
@@ -872,6 +805,7 @@ object Reports {
                 ".sub{font-size:8px;text-align:center}h2{font-size:10px;margin:2mm 0 1mm 0}" +
                 "table{width:100%;border-collapse:collapse}td,th{padding:0.4mm 0.6mm;text-align:right;font-size:8px}" +
                 "th{border-bottom:1px solid #000}tr.strong td{font-weight:bold;font-size:10px}" +
+                "thead{display:table-header-group}tr{page-break-inside:avoid}" +
                 ".note{font-size:7px;margin-top:1mm}"
         } else {
             "@page{size:A4;margin:12mm}body{font-family:sans-serif;font-size:12px;color:#000}" +
@@ -880,6 +814,7 @@ object Reports {
                 "table{width:100%;border-collapse:collapse;margin-top:4px}" +
                 "td,th{border-bottom:1px solid #ccc;padding:3px 4px;text-align:right;font-size:11px}" +
                 "tr.strong td{font-weight:bold;font-size:13px;border-top:2px solid #000}" +
+                "thead{display:table-header-group}tr{page-break-inside:avoid}" +
                 ".note{font-size:10px;color:#555;margin-top:6px}"
         }
         return "<!DOCTYPE html><html dir=\"rtl\"><head><meta charset=\"utf-8\"><style>" + css +

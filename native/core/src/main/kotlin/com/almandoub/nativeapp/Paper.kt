@@ -224,8 +224,8 @@ object Paper {
                 PaperTemplate.DATE -> body.append(dateLine(d))
                 PaperTemplate.ITEMS -> body.append("""
                     <table>
-                      <tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>
-                      $rows
+                      <thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>
+                      <tbody>$rows</tbody>
                     </table>
                 """.trimIndent() + "\n")
                 PaperTemplate.QTY -> if (totalQty(d) > 0)
@@ -243,8 +243,15 @@ object Paper {
         return """
 <html dir="rtl"><head><meta charset="utf-8">
 <style>
+  /* **مقاس الورقة على الورق نفسه**: من غير `@page` الفاتورة بتاخد هوامش أندرويد الافتراضية
+     بدل ١٢ مم A4 زي كشف الحساب والسند والتقارير. */
+  @page { size: A4; margin: 12mm; }
   body { font-family: sans-serif; font-size: ${px(tpl.bodyPx(PaperKind.A4))}px; text-align: $align; }
   h2 { margin: 0 0 6px 0; }
+  /* **رؤوس الأعمدة بتتكرر على كل صفحة، والسطر ما بيتقسمش بين صفحتين** — ورقة من أكتر من
+     صفحة كانت بتطلع صفحتها التانية من غير رؤوس. */
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; }
   th, td { border-bottom: 1px solid #ccc; padding: 4px; text-align: $align; }
   .totals td { font-weight: bold; border: none; padding: 2px 4px; }
@@ -435,7 +442,6 @@ ${body}${footerNoteBlock(d)}<hr>
         // بنفس شكل الورقة الحالية بالحرف.
         val sumBlock = if (true) {
             "\n  <div><span>رصيد سابق</span><span>" + money(st.opening) + "</span></div>" +
-                (if (st.taxTotal != 0.0) "\n  <div><span>ضريبة القيمة المضافة</span><span>" + money(st.taxTotal) + "</span></div>" else "") +
                 "\n  <div><span>إجمالي مدين (الفترة)</span><span>" + money(st.debit) + "</span></div>" +
                 "\n  <div><span>إجمالي دائن (الفترة)</span><span>" + money(st.credit) + "</span></div>" +
                 "\n  <div><span>الصافي (الفترة)</span><span>" + money(st.net) + "</span></div>" +
@@ -452,14 +458,16 @@ ${body}${footerNoteBlock(d)}<hr>
   h2 { margin: 0 0 4px 0; }
   table { width: 100%; border-collapse: collapse; margin-top: 6px; }
   th, td { border-bottom: 1px solid #bbb; padding: 3px 4px; text-align: $align; }
+  thead { display: table-header-group; }
+  tr { page-break-inside: avoid; }
   .sum { margin-top: 8px; font-size: ${px(13.0 * sf)}px; }
   .sum div { display: flex; justify-content: space-between; padding: 2px 0; }
   .logo img { max-height: 60px; max-width: 60%; }
   .sign { margin-top: 14px; }
 </style></head><body>
 ${head}$period<table>
-  <tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد</th></tr>
-  $rows
+  <thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد</th></tr></thead>
+  <tbody>$rows</tbody>
 </table>
 <div class="sum">$sumBlock</div>
 $sign</body></html>
@@ -598,10 +606,11 @@ $notes$sign</body></html>
         // **إشارة الإجمالي زي ما هي**: فيه فواتير إجماليها سالب (تسوية/خصم) — طرحها بالقيمة
         // المطلقة كان بيخلي «المدفوع» يطلع سالب على مستند بيع.
         val invoiceTotal = d.total
-        // **الضريبة سطر لوحدها فوق الإجمالي**: «اجمالي الفاتورة» = البنود بعد الخصم والإضافات،
-        // وبعدها سطر الضريبة (لو فيه)، واللي بعدهما هو «الاجمالي» اللي الحساب ماشي عليه.
-        val tax = Money.round2(d.taxAmount)
-        val goods = Money.round2(invoiceTotal - tax)
+        // **مفيش سطر ضريبة على أي ورقة** (قرار مينا ١٩ ديسمبر ٢٠٢٦: «لا احنا نشيلها خالص الضريبه»).
+        // المستند القديم اللي اتسجلت عليه ضريبة إجماليه المخزّن جواها أصلًا (`total` = البنود + الضريبة)،
+        // فبنطبع الإجمالي المخزّن زي ما هو من غير سطر ضريبة — والأرقام بتقفل من غير سطر زيادة،
+        // ومفيش رقم محفوظ بيتغيّر.
+        val goods = invoiceTotal
         val grand = Money.round2(d.previousBalance + if (isReturn) -invoiceTotal else invoiceTotal)
         val prevSide = sideWord(d.previousBalance, purchase)
         val curSide = sideWord(d.balanceAfter, purchase)
@@ -613,7 +622,6 @@ $notes$sign</body></html>
         if (d.partyId == null) {
             val out = ArrayList<AccountLine>()
             out.add(AccountLine("اجمالي الفاتورة", money(Math.abs(goods))))
-            if (tax != 0.0) out.add(AccountLine("ضريبة القيمة المضافة", money(Math.abs(tax))))
             out.add(AccountLine(if (paidLine < -0.004) "ردّ كاش" else "المدفوع", money(Math.abs(paidLine))))
             out.add(AccountLine("الباقي", money(Math.max(d.remaining ?: 0.0, 0.0))))
             return out
@@ -621,9 +629,6 @@ $notes$sign</body></html>
         val out = ArrayList<AccountLine>()
         out.add(AccountLine("الحساب السابق" + if (prevSide.isEmpty()) "" else " $prevSide", fig(d.previousBalance, prevSide)))
         out.add(AccountLine("اجمالي الفاتورة", money(Math.abs(goods))))
-        // **السطر ما يظهرش خالص لو النسبة صفر** (قرار مينا): الشركة اللي مش بتتعامل بالضريبة
-        // ورقها زي ما هو بالحرف، مفيش سطر زيادة ولا صفر.
-        if (tax != 0.0) out.add(AccountLine("ضريبة القيمة المضافة", money(Math.abs(tax))))
         out.add(AccountLine("الاجمالي", fig(grand, prevSide)))
         out.add(AccountLine(if (paidLine < -0.004) "ردّ كاش" else "المدفوع", money(Math.abs(paidLine))))
         out.add(AccountLine("الحساب الحالي" + if (curSide.isEmpty()) "" else " $curSide", fig(d.balanceAfter, curSide)))

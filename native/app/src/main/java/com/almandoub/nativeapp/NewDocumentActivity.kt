@@ -42,6 +42,12 @@ class NewDocumentActivity : ChildActivity() {
 
     private val numberFields = LinkedHashMap<String, EditText>()
 
+    /**
+     * **ضريبة محفوظة على عرض سعر قديم**: بتفضل زي ما هي وقت التعديل — الشاشة ما بتعرضهاش
+     * وما بتغيّرهاش، بس الحفظ ما بيرميهاش فإجمالي المستند القديم ما يتغيّرش.
+     */
+    private var legacyTax: Double = 0.0
+
     private class Row(
         val productId: String?,
         val name: String,
@@ -144,11 +150,11 @@ class NewDocumentActivity : ChildActivity() {
         totalView = TextView(this).apply { textSize = 16f; setTextColor(Tokens.textPrimary); setPadding(0, dp(8), 0, dp(8)) }
         root.addView(totalView)
 
-        // **الخصم والضريبة لعرض السعر** (زي الويب): بيتم نقلهم للفاتورة زي ما هما وقت التحويل.
+        // **الخصم والإضافات لعرض السعر** (زي الويب): بيتم نقلهم للفاتورة زي ما هما وقت التحويل.
+        // الضريبة مش موجودة (قرار مينا ١٩ ديسمبر ٢٠٢٦) — مفيش خانة ولا سطر.
         if (kind == DocKind.QUOTE) {
             numberFields["الخصم"] = numberField(root, "الخصم")
             numberFields["إضافات"] = numberField(root, "إضافات")
-            numberFields["ضريبة"] = numberField(root, "ضريبة")
         }
 
         // تاريخ التسليم للطلبية
@@ -219,10 +225,10 @@ class NewDocumentActivity : ChildActivity() {
 
     private fun extras(): List<DocStore.Extra> =
         if (kind != DocKind.QUOTE) emptyList()
-        else listOf("إضافات", "ضريبة").mapNotNull { name ->
+        else listOf("إضافات").mapNotNull { name ->
             val v = num(numberFields[name])
             if (v == 0.0) null else DocStore.Extra(name, v)
-        }
+        } + (if (legacyTax != 0.0) listOf(DocStore.Extra("ضريبة", legacyTax)) else emptyList())
 
     private fun draft(): DocStore.Draft = DocStore.Draft(
         kind = kind,
@@ -415,7 +421,9 @@ class NewDocumentActivity : ChildActivity() {
         if (kind == DocKind.ORDER) paintDelivery()
         numberFields["الخصم"]?.setText(Tokens.editNumber(d.discount))
         numberFields["إضافات"]?.setText(Tokens.editNumber(d.extras.firstOrNull { it.name == "إضافات" }?.amount ?: 0.0))
-        numberFields["ضريبة"]?.setText(Tokens.editNumber(d.extras.firstOrNull { it.name == "ضريبة" }?.amount ?: 0.0))
+        // **عرض سعر قديم فيه سطر اسمه «ضريبة»**: السطر بيفضل على المستند زي ما هو (مفيش خانة
+        // تعرضه أو تغيّره)، وإجماليه ما بيتغيّرش عند التعديل. مفيش مستند جديد بيطلع بضريبة.
+        legacyTax = d.extras.firstOrNull { ReturnShares.isTaxLine(it.name) }?.amount ?: 0.0
         for (l in d.lines) addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor, l.qty)
         recalc()
     }

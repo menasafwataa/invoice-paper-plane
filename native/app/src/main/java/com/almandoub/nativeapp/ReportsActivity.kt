@@ -192,9 +192,6 @@ class ReportsActivity : ChildActivity() {
             startActivity(Intent(this, PartiesActivity::class.java))
         }
 
-        // ——— الضرائب ———
-        section("الضرائب", "%", Tokens.negativeDark)
-        report("تقرير الضريبة", "ضريبة البيع − ضريبة المرتجع − ضريبة المشتريات", "%", Tokens.negative, Reports.Kind.TAX)
     }
 
     private fun section(title: String, symbol: String, color: Int) {

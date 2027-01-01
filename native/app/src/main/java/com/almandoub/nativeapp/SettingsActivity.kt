@@ -104,53 +104,9 @@ class SettingsActivity : ChildActivity() {
             )
         )
         col.addView(currencyCard)
-        // **الضريبة**: نسبة بتكتبها كل شركة — مفيش رقم محفور في الكود، والافتراضي صفر (مطفية).
-        val taxCard = card()
-        taxCard.addView(title("ضريبة القيمة المضافة"))
-        val currentRate = TextView(this).apply {
-            text = "النسبة الحالية: " + taxRateText(db.taxRate()) + "٪"
-            textSize = 16f
-            setTextColor(Tokens.textPrimary)
-            setPadding(0, 4, 0, 8)
-        }
-        taxCard.addView(currentRate)
-        val rateField = Tokens.field(this).apply {
-            hint = "نسبة الضريبة ٪"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-            textSize = 16f
-            setText(taxRateText(db.taxRate()))
-        }
-        taxCard.addView(rateField)
-        val rateResult = TextView(this).apply { textSize = 14f; setPadding(8, 8, 8, 8) }
-        val saveRate = Tokens.action(this, "احفظ نسبة الضريبة")
-        saveRate.setOnClickListener {
-            // **النص الغلط ما يبقاش صفر**: «صفر» معناها مطفية، فلو الحقل فيه حاجة مش رقم نقول له.
-            val typed = rateField.text.toString()
-            val v = normalizeTaxRateText(typed)?.toDoubleOrNull()
-            if (v == null || v < 0.0 || v > 100.0) {
-                rateResult.text = "اكتب نسبة من ٠ لـ١٠٠ — زي ١٤ أو ١٤٫٥، أو ٠ لو عايز تطفيها."
-                rateResult.setTextColor(Tokens.negative)
-            } else {
-                db.setTaxRate(v)
-                rateField.setText(taxRateText(v))
-                currentRate.text = "النسبة الحالية: " + taxRateText(v) + "٪"
-                rateResult.text = if (v == 0.0) {
-                    "الضريبة مطفية — مفيش سطر ضريبة في أي فاتورة جديدة."
-                } else {
-                    "الضريبة بقت " + taxRateText(v) + "٪ — بتتحسب على إجمالي الفاتورة بعد الخصم وبتتضاف فوقه."
-                }
-                rateResult.setTextColor(Tokens.positive)
-            }
-        }
-        taxCard.addView(saveRate)
-        taxCard.addView(rateResult)
-        taxCard.addView(
-            small(
-                "الفواتير المحفوظة قبل التغيير ما بتتغيّرش: ضريبة كل مستند محفوظة عليه بنسبته وقت الحفظ، " +
-                    "والمرتجع بيرجّع ضريبته بنسبة فاتورته الأصلية — مش بنسبة النهاردة."
-            )
-        )
-        col.addView(taxCard)
+        // **الضريبة اتشالت من البرنامج** (قرار مينا ١٩ ديسمبر ٢٠٢٦: «لا احنا نشيلها خالص الضريبه»):
+        // مفيش نسبة تتكتب ولا سطر ضريبة على أي ورقة. المستندات القديمة اللي عليها ضريبة إجماليها
+        // المخزّن زي ما هو — الضريبة جواه أصلًا — فمفيش رقم محفوظ بيتغيّر.
         // النص الافتراضي بيتنسخ إلى الفاتورة الجديدة وقت فتحها؛ تغيير الإعداد لا يغيّر القديم.
         val footerCard = card()
         footerCard.addView(title("ملاحظة أسفل الفاتورة"))

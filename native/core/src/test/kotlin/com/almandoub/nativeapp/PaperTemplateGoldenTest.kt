@@ -10,6 +10,8 @@ import org.junit.Test
  * ومقارنة السطور بعد `<body>` سطر بسطر — يعني نفس الأرقام ونفس الترتيب ونفس الكلام.
  * (الفرق الوحيد المسموح في الافتراضي: علامات `\\"` الغلط اللي كانت بتطلع في HTML القديم.)
  * أي سطر قديم بيتشال أو يتغيّر ترتيبه أو تتغيّر أرقامه = عيب، مش تحديث تست.
+ * (التحديث الوحيد المسموح: `thead`/`tbody` حوالين رؤوس الأعمدة — نفس السطور المطبوعة بالحرف،
+ * والغرض إن الرؤوس تتكرر على كل صفحة.)
  */
 class PaperTemplateGoldenTest {
 
@@ -74,8 +76,8 @@ class PaperTemplateGoldenTest {
         "<div>الطرف: بيت الراوي</div>",
         "<div>التاريخ: ⁦28-12-2026⁩</div>",
         "<table>",
-        "  <tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>",
-        "  <tr><td>شاي العروسة</td><td>2</td><td>150.00 ج.م</td><td>300.00 ج.م</td></tr><tr><td>سكر</td><td>4</td><td>55.00 ج.م</td><td>220.00 ج.م</td></tr>",
+        "  <thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>",
+        "  <tbody><tr><td>شاي العروسة</td><td>2</td><td>150.00 ج.م</td><td>300.00 ج.م</td></tr><tr><td>سكر</td><td>4</td><td>55.00 ج.م</td><td>220.00 ج.م</td></tr></tbody>",
         "</table>",
         "<div class=\"qtytotal\">إجمالي الكمية: 6</div>",
         "<table class=\"totals\">",
@@ -92,8 +94,8 @@ class PaperTemplateGoldenTest {
         "<div>الطرف: </div>",
         "<div>التاريخ: ⁦28-12-2026⁩</div>",
         "<table>",
-        "  <tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr>",
-        "  <tr><td>شاي العروسة</td><td>2</td><td>150.00 ج.م</td><td>300.00 ج.م</td></tr><tr><td>سكر</td><td>4</td><td>55.00 ج.م</td><td>220.00 ج.م</td></tr>",
+        "  <thead><tr><th>الصنف</th><th>الكمية</th><th>السعر</th><th>الإجمالي</th></tr></thead>",
+        "  <tbody><tr><td>شاي العروسة</td><td>2</td><td>150.00 ج.م</td><td>300.00 ج.م</td></tr><tr><td>سكر</td><td>4</td><td>55.00 ج.م</td><td>220.00 ج.م</td></tr></tbody>",
         "</table>",
         "<div class=\"qtytotal\">إجمالي الكمية: 6</div>",
         "<table class=\"totals\">",
@@ -125,8 +127,8 @@ class PaperTemplateGoldenTest {
         "<div>كشف حساب: بيت الراوي — عميل</div>",
         "<div>تاريخ الطباعة: PRINTDATE</div>",
         "<table>",
-        "  <tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد</th></tr>",
-        "  <tr><td>—</td><td>رصيد افتتاحي</td><td></td><td>100.00 ج.م</td></tr><tr><td>2026-12-28</td><td>فاتورة بيع آجل <span dir=\"ltr\">L-CS-16730</span></td><td>500.00 ج.م</td><td>600.00 ج.م</td></tr><tr><td>2026-12-28</td><td>سند <span dir=\"ltr\">L-CR-00007</span></td><td>-200.00 ج.م</td><td>400.00 ج.م</td></tr>",
+        "  <thead><tr><th>التاريخ</th><th>الحركة</th><th>المبلغ</th><th>الرصيد</th></tr></thead>",
+        "  <tbody><tr><td>—</td><td>رصيد افتتاحي</td><td></td><td>100.00 ج.م</td></tr><tr><td>2026-12-28</td><td>فاتورة بيع آجل <span dir=\"ltr\">L-CS-16730</span></td><td>500.00 ج.م</td><td>600.00 ج.م</td></tr><tr><td>2026-12-28</td><td>سند <span dir=\"ltr\">L-CR-00007</span></td><td>-200.00 ج.م</td><td>400.00 ج.م</td></tr></tbody>",
         "</table>",
         "<div class=\"sum\">",
         "  <div><span>رصيد سابق</span><span>100.00 ج.م</span></div>",
