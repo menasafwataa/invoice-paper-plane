@@ -355,6 +355,10 @@ class NewInvoiceActivity : ChildActivity() {
             setTextColor(Tokens.textPrimary)
             maxLines = 2
         }
+        // **استعلام السعر من سطر الفاتورة**: دوس على اسم الصنف تشوف كل مرة اشتريته فيها.
+        if (productId != null) {
+            nameView.setOnClickListener { PriceQuery.show(this@NewInvoiceActivity, db, productId, name) }
+        }
         row.addView(nameView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
         val qty = Tokens.field(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
