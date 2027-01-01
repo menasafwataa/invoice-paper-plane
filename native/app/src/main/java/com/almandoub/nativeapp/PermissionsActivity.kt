@@ -168,7 +168,9 @@ class PermissionsActivity : ChildActivity() {
 
         for (k in PERMISSION_KEYS) {
             val allowed = allowedFor(rows, person, k.key)
-            val blocked = scope == "role" && blockedByChain(rows, person.role, k.key)
+            // **الوظيفة المخصّصة بتحكم بمفتاحها** — `person.role` بيرجّع «مندوب» لأي مفتاح جديد،
+            // فالسطر كان بيقول «مقفول — اللي فوقه مقفول» وهو مش كده.
+            val blocked = scope == "role" && blockedByChainKey(rows, person.roleKey, k.key)
             val overridden = scope == "user" && rows.users.containsKey("${person.userId}:${k.key}")
             val card = Tokens.card(this)
             card.addView(TextView(this).apply {

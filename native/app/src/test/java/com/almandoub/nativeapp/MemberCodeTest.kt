@@ -3,7 +3,9 @@ package com.almandoub.nativeapp
 import android.content.Context
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -77,5 +79,18 @@ class MemberCodeTest {
         assertEquals(invoicesBefore, s.countInvoicesFiltered(BackupStore.InvoiceFilter()))
         // و`created_by` بقى ليه قيمة — من غير الربط ده كان فاضي على كل مستند
         assertEquals(id, s.currentUserId)
+    }
+
+    /** **حارس المحاولات** (عيب ٤٤): كود العضو بيتقفل بعد محاولات غلط — من غير ما يقفل رقم صاحب الحساب. */
+    @Test
+    fun the_code_guard_locks_the_code_without_locking_the_owner_pin() {
+        PinGuard.reset(ctx)
+        PinGuard.reset(ctx, "code:")
+        repeat(PinGuard.FREE_TRIES) { PinGuard.noteAttempt(ctx, false, "code:") }
+        assertTrue("الكود لازم يتقفل بعد المحاولات الغلط", PinGuard.isLocked(ctx, "code:"))
+        assertFalse("رقم صاحب الحساب ما يتقفلش معاه", PinGuard.isLocked(ctx))
+        // ومحاولة ناجحة بتصفّر العدّاد
+        PinGuard.noteAttempt(ctx, true, "code:")
+        assertFalse(PinGuard.isLocked(ctx, "code:"))
     }
 }

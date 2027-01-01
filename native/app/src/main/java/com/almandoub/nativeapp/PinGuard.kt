@@ -33,20 +33,24 @@ object PinGuard {
     private fun prefs(ctx: Context) =
         ctx.applicationContext.getSharedPreferences("almandoub-native-prefs", Context.MODE_PRIVATE)
 
-    fun fails(ctx: Context): Int = prefs(ctx).getInt(PREF_FAILS, 0)
+    /** المفاتيح بتتقسم بـ[ns] عشان حارس كود العضو ما يقفلش رقم صاحب الحساب والعكس. */
+    private fun failsKey(ns: String) = "${ns}$PREF_FAILS"
+    private fun lockKey(ns: String) = "${ns}$PREF_LOCK_UNTIL"
+
+    fun fails(ctx: Context, ns: String = ""): Int = prefs(ctx).getInt(failsKey(ns), 0)
 
     /** كام مللي باقيين في القفل؟ صفر = مفتوح. */
-    fun lockedForMs(ctx: Context): Long {
-        val until = prefs(ctx).getLong(PREF_LOCK_UNTIL, 0L)
+    fun lockedForMs(ctx: Context, ns: String = ""): Long {
+        val until = prefs(ctx).getLong(lockKey(ns), 0L)
         val left = until - System.currentTimeMillis()
         return if (left > 0) left else 0L
     }
 
-    fun isLocked(ctx: Context): Boolean = lockedForMs(ctx) > 0
+    fun isLocked(ctx: Context, ns: String = ""): Boolean = lockedForMs(ctx, ns) > 0
 
     /** رسالة الانتظار للمستخدم، أو `null` لو مفيش قفل. */
-    fun message(ctx: Context): String? {
-        val left = lockedForMs(ctx)
+    fun message(ctx: Context, ns: String = ""): String? {
+        val left = lockedForMs(ctx, ns)
         if (left <= 0) return null
         val secs = (left + 999) / 1000
         val shown = if (secs >= 60) "${(secs + 59) / 60} دقيقة" else "$secs ثانية"
@@ -54,26 +58,26 @@ object PinGuard {
     }
 
     /** تسجيل محاولة: صح ⇒ تصفير، غلط ⇒ عدّاد وقفل تصاعدي. بيرجّع مدة القفل الجديدة. */
-    fun noteAttempt(ctx: Context, ok: Boolean): Long {
+    fun noteAttempt(ctx: Context, ok: Boolean, ns: String = ""): Long {
         val p = prefs(ctx)
         if (ok) {
-            p.edit().putInt(PREF_FAILS, 0).putLong(PREF_LOCK_UNTIL, 0L).apply()
+            p.edit().putInt(failsKey(ns), 0).putLong(lockKey(ns), 0L).apply()
             return 0L
         }
-        val fails = p.getInt(PREF_FAILS, 0) + 1
-        var until = p.getLong(PREF_LOCK_UNTIL, 0L)
+        val fails = p.getInt(failsKey(ns), 0) + 1
+        var until = p.getLong(lockKey(ns), 0L)
         if (fails >= FREE_TRIES) {
             val over = fails - FREE_TRIES
             var delay = FIRST_DELAY_MS
             repeat(over.coerceAtMost(10)) { delay = (delay * 2).coerceAtMost(MAX_DELAY_MS) }
             until = System.currentTimeMillis() + delay
         }
-        p.edit().putInt(PREF_FAILS, fails).putLong(PREF_LOCK_UNTIL, until).apply()
+        p.edit().putInt(failsKey(ns), fails).putLong(lockKey(ns), until).apply()
         return (until - System.currentTimeMillis()).coerceAtLeast(0L)
     }
 
     /** تصفير كامل — لما صاحب الحساب يعمل رقم سري جديد. */
-    fun reset(ctx: Context) {
-        prefs(ctx).edit().putInt(PREF_FAILS, 0).putLong(PREF_LOCK_UNTIL, 0L).apply()
+    fun reset(ctx: Context, ns: String = "") {
+        prefs(ctx).edit().putInt(failsKey(ns), 0).putLong(lockKey(ns), 0L).apply()
     }
 }

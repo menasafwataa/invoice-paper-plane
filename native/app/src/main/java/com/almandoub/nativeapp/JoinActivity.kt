@@ -19,6 +19,12 @@ import android.widget.TextView
  * **ما بيمسحش بيانات**: الربط تفضيلات على الجهاز بس (`StoreInfo.adoptMember`)، وفلتر المستندات
  * هو اللي يخبّي شغل حد تاني.
  */
+/** حارس محاولات الكود — مفاتيح منفصلة عن رقم صاحب الحساب. */
+private const val CODE_GUARD_NS = "code:"
+
+/** أقل طول مقبول للكود — ٦ أرقام زي اللي المالك بيولّده. */
+private const val MIN_CODE_LEN = 6
+
 class JoinActivity : ChildActivity() {
 
     private lateinit var code: android.widget.EditText
@@ -75,9 +81,19 @@ class JoinActivity : ChildActivity() {
 
     private fun join() {
         if (busy) return
+        // **حارس المحاولات** (عيب ٤٤): الكود زي الرقم السري — من غير عدّاد، أي حد ماسك
+        // التليفون يجرّب لحد ما يدخل. نفس `PinGuard` بتاع المالك بمفاتيح منفصلة.
+        PinGuard.message(this, CODE_GUARD_NS)?.let {
+            status.text = it
+            return
+        }
         val typed = code.text.toString().trim()
         if (typed.isEmpty()) {
             status.text = "اكتب الكود الأول."
+            return
+        }
+        if (typed.length < MIN_CODE_LEN) {
+            status.text = "الكود $MIN_CODE_LEN أرقام."
             return
         }
         busy = true
@@ -92,10 +108,18 @@ class JoinActivity : ChildActivity() {
                 busy = false
                 if (member == null) {
                     // **نفس الرد لكل حالة**: الكود غلط أو منتهي أو العضو مقفول — ما بنقولش
-                    // للمهاجم أي واحدة فيهم.
-                    status.text = "الكود مش صح أو انتهت صلاحيته. اطلب كود جديد من صاحب الحساب."
+                    // للمهاجم أي واحدة فيهم. والتأخير التصاعدي بيتحسب هنا.
+                    val locked = PinGuard.noteAttempt(this, false, CODE_GUARD_NS)
+                    status.text = if (locked > 0) {
+                        PinGuard.message(this, CODE_GUARD_NS)
+                            ?: "محاولات كتير غلط — استنى شوية وجرّب تاني."
+                    } else {
+                        "الكود مش صح أو انتهت صلاحيته. اطلب كود جديد من صاحب الحساب."
+                    }
                     return@runOnUiThread
                 }
+                // محاولة ناجحة بتصفّر العدّاد
+                PinGuard.noteAttempt(this, true, CODE_GUARD_NS)
                 val error = StoreInfo.adoptMember(this, member.id, member.roleKey)
                 if (error != null) {
                     status.text = error
