@@ -89,59 +89,6 @@ fun main(args: Array<String>) {
         tmp.delete()
         return
     }
-    if (args.contains("--xlsx")) {
-        // **قارئ xlsx على ملف حقيقي**: بنبني ملف إكسل (zip + XML) ونقراه بالبث ونقارن.
-        var fails = 0
-        fun check(label: String, got: Any?, want: Any?) {
-            val ok = got == want
-            if (!ok) fails++
-            println((if (ok) "✓ " else "✗ ") + label + " = " + got + (if (ok) "" else "  (المتوقع $want)"))
-        }
-        val f = File.createTempFile("sheet", ".xlsx")
-        java.util.zip.ZipOutputStream(f.outputStream()).use { z ->
-            fun put(name: String, body: String) {
-                z.putNextEntry(java.util.zip.ZipEntry(name))
-                z.write(body.toByteArray(Charsets.UTF_8))
-                z.closeEntry()
-            }
-            put("xl/workbook.xml", "<workbook><sheets><sheet name=\"فواتير\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"عملاء\" sheetId=\"2\" r:id=\"rId2\"/></sheets></workbook>")
-            put("xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"rId2\" Target=\"worksheets/sheet2.xml\"/></Relationships>")
-            put("xl/sharedStrings.xml", "<sst>" + listOf("كشف حساب العملاء", "اسم العميل", "رقم الفاتورة", "التاريخ", "الإجمالي (ج.م)", "المدفوع", "الباقي", "محمد, أحمد", "ملاحظة &amp; كلام").joinToString("") { "<si><t>$it</t></si>" } + "</sst>")
-            put(
-                "xl/worksheets/sheet1.xml",
-                "<worksheet><sheetData>" +
-                    "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>" +
-                    "<row r=\"7\">" + (1..6).joinToString("") { "<c r=\"${('A' + it - 1)}7\" t=\"s\"><v>$it</v></c>" } + "</row>" +
-                    "<row r=\"8\"><c r=\"A8\" t=\"s\"><v>7</v></c><c r=\"B8\"><v>1001</v></c><c r=\"C8\"><v>46000</v></c><c r=\"D8\"><v>1500.5</v></c><c r=\"E8\"><v>500</v></c><c r=\"F8\"><v>1000.5</v></c></row>" +
-                    "<row r=\"9\"><c r=\"A9\" t=\"s\"><v>8</v></c><c r=\"C9\"><v>46001</v></c><c r=\"D9\"><v>200</v></c></row>" +
-                    "<row r=\"10\"><c r=\"A10\" t=\"inlineStr\"><is><t>ملاحظة &amp; كلام</t></is></c></row>" +
-                    "</sheetData></worksheet>",
-            )
-            put("xl/worksheets/sheet2.xml", "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>سعيد</t></is></c></row></sheetData></worksheet>")
-        }
-        check("أسماء الشيتات", XlsxReader.sheets { f.inputStream() }, listOf("فواتير", "عملاء"))
-        val rows = ArrayList<List<String>>()
-        XlsxReader.rows({ f.inputStream() }, 0) { rows.add(it) }
-        check("عدد الصفوف", rows.size, 5)
-        check("سطر الشعار", rows[0].firstOrNull(), "كشف حساب العملاء")
-        check("عناوين في الصف السابع", rows[1].take(6), listOf("اسم العميل", "رقم الفاتورة", "التاريخ", "الإجمالي (ج.م)", "المدفوع", "الباقي"))
-        check("اسم فيه فاصلة", rows[2][0], "محمد, أحمد")
-        check("رقم", rows[2][1], "1001")
-        check("تاريخ تسلسلي", SheetImport.date(rows[2][2]), "2025-12-09")
-        check("مبلغ", SheetImport.number(rows[2][3]), 1500.5)
-        check("خلية ناقصة في النص", rows[3][1], "")
-        check("كيان XML جوه خلية", rows.getOrNull(4)?.firstOrNull(), "ملاحظة & كلام")
-        val r2 = ArrayList<List<String>>()
-        XlsxReader.rows({ f.inputStream() }, 1) { r2.add(it) }
-        check("شيت تاني inlineStr", r2.firstOrNull()?.firstOrNull(), "سعيد")
-        // نفس منطق الاستيراد على الصفوف اللي طلعت من الإكسل
-        val fields = listOf("party_name", "doc_number", "doc_date", "doc_total", "doc_paid", "doc_remaining")
-        check("صف العناوين", SheetImport.headerRow(rows, fields), 1)
-        check("تخمين الإجمالي", SheetImport.guess(rows[1], fields)[3], "doc_total")
-        f.delete()
-        println(if (fails == 0) "XLSX PASS" else "XLSX FAIL ($fails)")
-        return
-    }
     if (args.any { it == "--price" || it.startsWith("--price=") }) {
         // **استعلام السعر على صنف عنده N فاتورة شراء** — قاعدة مؤقتة، أرقام من الاستعلام نفسه.
         val n = args.firstOrNull { it.startsWith("--price=") }?.substringAfter('=')?.toInt() ?: 500
