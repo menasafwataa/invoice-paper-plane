@@ -94,7 +94,7 @@ object StoreInfo {
         // **`String` صريح**: `roleOf().key` ممكن يرجع `String?`، و`Person` بيطلب `String`.
         val roleKey: String = member?.roleKey ?: fallbackRole ?: Role.OWNER.key ?: "owner"
         val person = Person(me ?: "local", "local", Role.of(roleKey), roleKey)
-        permCache = PermCache(store, me, fallbackRole, stamp, rows, person)
+        permCache = PermCache(store, me, fallbackRole ?: "owner", stamp, rows, person)
         return rows to person
     }
 
