@@ -66,24 +66,32 @@ object StoreInfo {
         return true
     }
 
-    fun can(ctx: Context, key: String): Boolean {
-        // **الصفوف من القاعدة مش فاضية**: قبل كده كان الحكم على افتراضي الدور بس، فأي تخصيص
-        // بيعمله المالك بالاسم ما كانش بيتنفّذ أصلًا. لو القاعدة لسه ما فتحتش، بنرجع للافتراضي
-        // (ونفس اللي كان بيحصل قبل كده) بدل ما نفتحها على الـmain thread.
+    /**
+     * **الهوية والصفوف من مكان واحد** — `can` والرفض (`refusalFor` · `refusalForPermission`)
+     * لازم يمشوا على نفس المسار بالظبط، وإلا الشاشة تفتح والقاعدة تقول مقفول (أو العكس).
+     *
+     * - **الصفوف من القاعدة مش فاضية**: أي تخصيص بيعمله المالك بالاسم لازم يتنفّذ. لو القاعدة
+     *   لسه ما فتحتش، بنرجع للافتراضي بدل ما نفتحها على الـmain thread.
+     * - **الهوية الحقيقية**: التخصيص بالاسم بيتحسب على معرّف العضو اللي ماسك الجهاز — قبل كده
+     *   كان `"local"`، و`user:<id>:<key>` عمره ما طابق حد.
+     * - **وظيفة العضو هي الحاكمة لما الجهاز مربوط**: الوظيفة اللي المالك بيعملها مالهاش `Role`
+     *   في الـenum، فالحكم لازم يمشي على مفتاحها (`roleKey`) مش على `Role.of`.
+     */
+    private fun identity(ctx: Context): Pair<PermissionRows, Person> {
         val store = try { AndroidDb.peek() } catch (e: Throwable) { null }
         val rows = try { store?.permissionRows() } catch (e: Throwable) { null } ?: PermissionRows()
-        // **الهوية الحقيقية**: التخصيص بالاسم بيتحسب على معرّف العضو اللي ماسك الجهاز — قبل كده
-        // كان `"local"`، و`user:<id>:<key>` عمره ما طابق حد، فكل تخصيص بالاسم كان بلا أثر.
         val me = deviceMemberId(ctx)
         if (me != null) syncStoreUser(store, me)
-        // **وظيفة العضو هي الحاكمة لما الجهاز مربوط**: الوظيفة اللي المالك بيعملها مالهاش `Role`
-        // في الـenum، فالحكم لازم يمشي على مفتاحها هي (`roleKey`) مش على `Role.of` (اللي بترجّع
-        // مندوب لأي مفتاح جديد). من غير ربط، دور الجهاز هو الحاكم زي الأول.
         val member = if (me != null) {
             try { store?.members()?.firstOrNull { it.id == me } } catch (e: Throwable) { null }
         } else null
         val roleKey = member?.roleKey ?: roleOf(ctx).key
-        return allowedFor(rows, Person(me ?: "local", "local", Role.of(roleKey), roleKey), key)
+        return rows to Person(me ?: "local", "local", Role.of(roleKey), roleKey)
+    }
+
+    fun can(ctx: Context, key: String): Boolean {
+        val (rows, person) = identity(ctx)
+        return allowedFor(rows, person, key)
     }
 
     /**
@@ -149,12 +157,16 @@ object StoreInfo {
     fun canEditOpeningBalance(ctx: Context): Boolean = can(ctx, DocAction.PARTY_OPENING.key)
 
     /** سبب الرفض بنفس الجملة على كل شاشة، أو `null` لو مسموح. */
-    fun refusalFor(ctx: Context, action: DocAction): String? =
-        docRefusal(PermissionRows(), Person("local", "local", roleOf(ctx)), action)
+    fun refusalFor(ctx: Context, action: DocAction): String? {
+        val (rows, person) = identity(ctx)
+        return docRefusal(rows, person, action)
+    }
 
     /** سبب رفض شاشة كاملة بمفتاحها (إعدادات · نسخة احتياطية · فريق). */
-    fun refusalForPermission(ctx: Context, key: String): String? =
-        permissionRefusal(PermissionRows(), Person("local", "local", roleOf(ctx)), key)
+    fun refusalForPermission(ctx: Context, key: String): String? {
+        val (rows, person) = identity(ctx)
+        return permissionRefusal(rows, person, key)
+    }
 
     /**
      * **المستند ده بيتعرض للمستخدم الحالي؟** — النطاق والهوية من مكان واحد.
