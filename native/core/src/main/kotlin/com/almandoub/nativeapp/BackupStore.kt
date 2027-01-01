@@ -3899,7 +3899,109 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * فرقان مقصودان عن `itemReport` (اللي بيعرض البيع والتكلفة الخام): ده بيدخل نصيب الخصم في الربح،
      * وبيستثني البنود غير المسعّرة، فالرقمين مش لازم يتساووا.
      */
+    /**
+     * **ربح الأصناف — تجميع في SQL** (نفس منطق `documentProfit` بالحرف، بس من غير ما البنود
+     * تتسحب في الرام). كان بيسحب كل بنود الفترة ويعمل HashMap — عند مليون فاتورة ده ٥ مليون
+     * بند في الرام و٨١٨ مللي.
+     *
+     * الخطوات: (١) صفحة صفحة على فواتير الفترة، ولكل فاتورة بنحسب نصيبها من
+     * (الإضافات − الخصم − الضريبة) ومجموع بنودها، وبنكتبهم في جدول مؤقت.
+     * (٢) استعلام واحد بيجمّع على مستوى الصنف. الذاكرة محدودة بعدد الأصناف، مش بعدد البنود.
+     */
     fun itemProfitReport(fromDay: String, toDay: String, limit: Int = 200): ItemProfitReport {
+        sql.exec("CREATE TEMP TABLE IF NOT EXISTS adj (invoice_id TEXT PRIMARY KEY, adjust REAL, lines_total REAL, sign REAL)")
+        sql.exec("DELETE FROM temp.adj")
+        // **استعلام واحد**: لكل فاتورة في الفترة، نصيبها من (الإضافات − الخصم) ومجموع بنودها
+        // (محسوب مسبقًا في `lines_sum`) وإشارتها. المرتجع بياخد نصيبه من خصم أصله لو الأصل
+        // في نفس الفترة — نفس شرط الحساب القديم بالحرف.
+        sql.exec(
+            """INSERT INTO temp.adj(invoice_id, adjust, lines_total, sign)
+               SELECT i.id,
+                      CASE WHEN i.type = 'sale_return'
+                           THEN (CASE WHEN COALESCE(o.discount,0) > 0
+                                       AND COALESCE(o.lines_sum, (SELECT SUM(t2.total) FROM invoice_items t2 WHERE t2.invoice_id = o.id), 0) > 0
+                                      THEN ROUND(COALESCE(o.discount,0) * MIN(1.0,
+                                           CASE WHEN i.lines_sum IS NULL THEN COALESCE((SELECT SUM(t3.total) FROM invoice_items t3 WHERE t3.invoice_id = i.id), 0) ELSE i.lines_sum END
+                                           / COALESCE(o.lines_sum, (SELECT SUM(t4.total) FROM invoice_items t4 WHERE t4.invoice_id = o.id), 0)), 2)
+                                      ELSE 0 END) - COALESCE(i.extra_charges,0)
+                           ELSE COALESCE(i.extra_charges,0) - COALESCE(i.discount,0) END,
+                      CASE WHEN i.lines_sum IS NULL
+                           THEN COALESCE((SELECT SUM(t.total) FROM invoice_items t WHERE t.invoice_id = i.id), 0)
+                           ELSE i.lines_sum END,
+                      CASE WHEN i.type = 'sale_return' THEN -1.0 ELSE 1.0 END
+               FROM invoices i
+               LEFT JOIN invoices o ON o.id = i.ref_invoice_id AND COALESCE(o.kept,1) = 1
+                    AND o.cairo_day >= ? AND o.cairo_day <= ?
+                    AND o.type IN ('cash_sale','credit_sale','sale_return')
+               WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+                 AND i.type IN ('cash_sale','credit_sale','sale_return')""",
+            listOf(fromDay, toDay, fromDay, toDay),
+        )
+        // **الضريبة**: جوه نص الإضافات، فبتتقرا من نص JSON — بس للفواتير اللي عليها إضافات
+        // (قليلة)، مش لكل فاتورة. المرتجع بيشيلها (بيضيفها للحساب) والبيع بيخصمها.
+        for (r in sql.query(
+            """SELECT id, COALESCE(type,''), COALESCE(extra_charges_raw,'')
+               FROM invoices
+               WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
+                 AND type IN ('cash_sale','credit_sale','sale_return')
+                 AND COALESCE(extra_charges,0) <> 0 AND LENGTH(COALESCE(extra_charges_raw,'')) > 0""",
+            listOf(fromDay, toDay),
+        )) {
+            val tax = taxOnInvoice(r[2] as? String ?: "")
+            if (tax == 0.0) continue
+            val isReturn = (r[1] as? String) == "sale_return"
+            sql.exec(
+                "UPDATE temp.adj SET adjust = adjust + ? WHERE invoice_id = ?",
+                listOf(if (isReturn) tax else -tax, r[0] as String),
+            )
+        }
+
+        val costed = "COALESCE(t.unit_cost,0) > 0"
+        val agg = sql.query(
+            """SELECT COALESCE(t.product_id,'') AS pid,
+                      MAX(COALESCE(t.product_name,'')) AS pname,
+                      SUM(CASE WHEN $costed THEN a.sign * t.qty * COALESCE(t.unit_factor,1) ELSE 0 END) AS qty,
+                      SUM(CASE WHEN $costed THEN a.sign * t.total ELSE 0 END) AS sales,
+                      SUM(CASE WHEN $costed THEN a.sign * t.qty * t.unit_cost ELSE 0 END) AS cost,
+                      SUM(CASE WHEN $costed THEN a.sign * (t.total - t.qty * t.unit_cost)
+                               + CASE WHEN a.lines_total > 0 THEN a.adjust * t.total / a.lines_total ELSE 0 END
+                          ELSE 0 END) AS profit,
+                      SUM(CASE WHEN $costed THEN 1 ELSE 0 END) AS costed_lines,
+                      SUM(CASE WHEN $costed THEN 0 ELSE 1 END) AS uncosted_lines,
+                      SUM(CASE WHEN $costed THEN 0 ELSE a.sign * t.total END) AS uncosted_sales
+               FROM temp.adj a
+               CROSS JOIN invoice_items t
+               WHERE t.invoice_id = a.invoice_id
+               GROUP BY COALESCE(t.product_id,'')
+               ORDER BY profit DESC""",
+        )
+        var profitTotal = 0.0
+        var uncostedLines = 0
+        var uncostedSales = 0.0
+        val rows = ArrayList<ItemProfitRow>(agg.size)
+        for (r in agg) {
+            val profit = (r[5] as? Number)?.toDouble() ?: 0.0
+            profitTotal += profit
+            uncostedLines += (r[7] as? Number)?.toInt() ?: 0
+            uncostedSales += (r[8] as? Number)?.toDouble() ?: 0.0
+            // صنف كل بنوده من غير تكلفة مالوش سطر في التقرير (زي الحساب القديم بالحرف).
+            if (((r[6] as? Number)?.toInt() ?: 0) > 0 && rows.size < limit) {
+                rows.add(
+                    ItemProfitRow(
+                        productId = r[0] as String,
+                        name = r[1] as? String ?: "",
+                        qty = Money.round2((r[2] as? Number)?.toDouble() ?: 0.0),
+                        sales = Money.round2((r[3] as? Number)?.toDouble() ?: 0.0),
+                        cost = Money.round2((r[4] as? Number)?.toDouble() ?: 0.0),
+                        profit = Money.round2(profit),
+                    ),
+                )
+            }
+        }
+        return ItemProfitReport(rows, Money.round2(profitTotal), uncostedLines, Money.round2(uncostedSales))
+    }
+
+    fun itemProfitReportInMemory(fromDay: String, toDay: String, limit: Int = 200): ItemProfitReport {
         val heads = sql.query(
             """SELECT id, type, COALESCE(discount,0), COALESCE(extra_charges,0),
                       COALESCE(extra_charges_raw,''), COALESCE(ref_invoice_id,'')
