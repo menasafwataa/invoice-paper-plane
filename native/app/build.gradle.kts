@@ -47,8 +47,9 @@ android {
         applicationId = "com.almandoub.nativeapp"
         minSdk = 23
         targetSdk = 34
-        versionCode = 20007
-        versionName = "2.0.7"
+        versionCode = 20008
+        versionName = "2.0.8"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     /**
