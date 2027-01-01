@@ -21,7 +21,7 @@ private fun schema(path: String) {
     c.close()
 }
 
-fun gen(dim: String, n: Int, path: String) {
+fun gen(dim: String, n: Int, path: String, linesPer: Int = 5) {
     val t0 = System.nanoTime()
     schema(path)
     val c = conn(path)
@@ -71,22 +71,107 @@ fun gen(dim: String, n: Int, path: String) {
     }
     ins.executeBatch()
     c.commit()
+    // **بنود الفواتير** (٤–٥ لكل فاتورة): من غيرها تقارير البنود والربح مش مقياس حقيقي.
+    if (dim == "invoices" && linesPer > 0) {
+        val li = c.prepareStatement(
+            "INSERT INTO invoice_items(id,invoice_id,product_id,product_name,unit,qty,price,total,unit_cost,unit_factor) VALUES(?,?,?,?,?,?,?,?,?,?)",
+        )
+        var k = 0
+        for (i in 0 until n) {
+            for (m in 0 until linesPer) {
+                li.setString(1, "line-$i-$m"); li.setString(2, "inv-$i")
+                li.setString(3, "p-${(i + m) % 100}"); li.setString(4, "صنف ${(i + m) % 100}")
+                li.setString(5, "علبة"); li.setDouble(6, (1 + m % 4).toDouble())
+                li.setDouble(7, (100 + m).toDouble()); li.setDouble(8, (1 + m % 4) * (100 + m).toDouble())
+                li.setDouble(9, (50 + m).toDouble()); li.setDouble(10, 1.0)
+                li.addBatch(); k++
+                if (k % 100_000 == 0) li.executeBatch()
+            }
+        }
+        li.executeBatch()
+        c.commit()
+    }
+    // **أطراف وأصناف قليلة** في مقاس الفواتير عشان الحفظ والكشف يشتغلوا
+    if (dim == "invoices" || dim == "years") {
+        val pp = c.prepareStatement("INSERT INTO parties(id,kind,name,phone,opening_balance,balance) VALUES(?,?,?,?,?,?)")
+        for (i in 0 until 100) {
+            pp.setString(1, "p-0-$i"); pp.setString(2, "customer"); pp.setString(3, "عميل $i")
+            pp.setString(4, "0100000$i"); pp.setDouble(5, 0.0); pp.setDouble(6, 0.0); pp.addBatch()
+        }
+        pp.executeBatch()
+        val pr = c.prepareStatement("INSERT INTO products(id,name,code,qty,qty_on_hand,sale_price,cost_price,unit,min_qty) VALUES(?,?,?,?,?,?,?,?,?)")
+        for (i in 0 until 100) {
+            pr.setString(1, "p-$i"); pr.setString(2, "صنف $i"); pr.setString(3, "P$i")
+            pr.setDouble(4, 50.0); pr.setDouble(5, 50.0); pr.setDouble(6, 100.0); pr.setDouble(7, 50.0)
+            pr.setString(8, "علبة"); pr.setDouble(9, 0.0); pr.addBatch()
+        }
+        pr.executeBatch()
+        c.commit()
+    }
     c.createStatement().use { it.execute("ANALYZE") }
     c.close()
     println("GEN $dim n=$n path=$path bytes=" + File(path).length() + " ms=" + (System.nanoTime() - t0) / 1_000_000)
+}
+
+/** **البوابة**: أي عملية تعدّي ١٠٠٠ مللي أو الرام تعدّي ٥٠ ميجا ⇒ فشل البناء. */
+var anyFailed = false
+
+fun gate(dir: String) {
+    var ran = 0
+    for (dim in listOf("customers", "suppliers", "products", "invoices", "years")) {
+        val f = File(dir, "$dim.db")
+        if (!f.exists()) continue
+        ran++
+        println("== $dim ==")
+        measure(dim, f.path)
+    }
+    if (ran == 0) {
+        println("GATE: مفيش قواعد في $dir — شغّل المولّد الأول (Million gen <dim> 1000000 <dir>/<dim>.db)")
+        kotlin.system.exitProcess(2)
+    }
+    println("GATE: قِيس $ran مقاس")
+    kotlin.system.exitProcess(if (anyFailed) 1 else 0)
 }
 
 fun measure(dim: String, path: String) {
     val c = conn(path)
     val store = BackupStore(JdbcSql(c)) { File(path).length() }
     val bean = ManagementFactory.getMemoryMXBean()
+    var failed = false
     fun ram(): Long { System.gc(); Thread.sleep(120); return bean.heapMemoryUsage.used / 1024 / 1024 }
     fun row(op: String, block: () -> Unit) {
         val t = System.nanoTime()
         block()
         val ms = (System.nanoTime() - t) / 1_000_000
-        println("ROW\t$dim\t$op\t$ms\t" + ram() + "\t" + (if (ms <= 1000) "PASS" else "FAIL"))
+        val ramMb = ram()
+        val ok = ms <= 1000 && ramMb <= 50
+        println("ROW\t$dim\t$op\t$ms\t" + ramMb + "\t" + (if (ok) "PASS" else "FAIL"))
+        if (!ok) anyFailed = true
         System.out.flush()
+    }
+    row("فتح البرنامج (فتح القاعدة)") { store.countInvoices() }
+    val anyParty = store.pagePartiesFiltered(0, 1, BackupStore.PartyFilter(kind = "customer")).firstOrNull()
+    val anyItems = store.pageItemsFiltered(0, 5, BackupStore.ItemFilter())
+    if (anyParty != null && anyItems.size >= 3) {
+        row("حفظ فاتورة") {
+            store.saveInvoice(
+                BackupStore.InvoiceDraft(
+                    type = "credit_sale", partyId = anyParty.id, partyName = anyParty.name,
+                    createdAt = java.time.Instant.now().toString(),
+                    lines = anyItems.take(5).map { BackupStore.DraftLine(it.id, it.name, it.unit, 2.0, 50.0, unitCost = 25.0) },
+                    paid = 0.0, paymentRecorded = false,
+                ),
+            )
+        }
+        row("حفظ سند") {
+            store.saveVoucher(
+                BackupStore.VoucherDraft(
+                    partyType = "customer", partyId = anyParty.id, amount = 10.0, method = "cash",
+                    direction = "in", createdAt = java.time.Instant.now().toString(),
+                ),
+            )
+        }
+        row("كشف حساب بفترة") { store.partyStatement(anyParty.id, "2024-01-01", "2027-12-31") }
     }
     when (dim) {
         "customers", "suppliers" -> {
@@ -123,8 +208,20 @@ fun measure(dim: String, path: String) {
 
 fun main(args: Array<String>) {
     when (args[0]) {
-        "gen" -> gen(args[1], args[2].toInt(), args[3])
+        "gen" -> {
+            val n = args[2].toInt()
+            val dir = args[3]
+            if (args[1] == "all") {
+                File(dir).mkdirs()
+                for (dim in listOf("customers", "suppliers", "products", "years", "invoices")) {
+                    gen(dim, n, File(dir, "$dim.db").path, args.getOrNull(4)?.toInt() ?: 5)
+                }
+            } else {
+                gen(args[1], n, args[3], args.getOrNull(4)?.toInt() ?: 5)
+            }
+        }
         "measure" -> measure(args[1], args[2])
+        "gate" -> gate(args[1])
         else -> error("mode")
     }
 }
