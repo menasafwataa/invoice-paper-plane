@@ -65,11 +65,11 @@ class InvoiceBottomBar(private val activity: Activity) {
             setPadding(px(8), px(8), px(8), px(8))
             setBackgroundColor(Tokens.bg)
         }
-        bar.addView(roundButton("أدوات", R.drawable.ic_settings) { onTools?.invoke() },
+        bar.addView(roundButton("أدوات", R.drawable.ic_tools) { onTools?.invoke() },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(roundButton("استيراد", R.drawable.ic_sheet) { onImport?.invoke() },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(roundButton("صوت", R.drawable.ic_visits) { onVoice?.invoke() },
+        bar.addView(roundButton("صوت", R.drawable.ic_mic) { onVoice?.invoke() },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         bar.addView(roundButton("باركود", R.drawable.ic_scan_camera) { onBarcode?.invoke() },
             LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))

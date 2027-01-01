@@ -11,7 +11,6 @@ import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.Button
 import android.widget.ScrollView
 import android.widget.TextView
 
@@ -577,16 +576,16 @@ class NewInvoiceActivity : ChildActivity() {
             android.widget.Toast.makeText(this, "$what لسه مش متاح في النسخة دي", android.widget.Toast.LENGTH_SHORT).show()
         }
         val tools = ArrayList<InvoiceBottomBar.Tool>()
-        tools.add(InvoiceBottomBar.Tool("PDF", R.drawable.ic_down) { sharePdf() })
-        tools.add(InvoiceBottomBar.Tool("طباعة", R.drawable.ic_vouchers) { printCurrent() })
-        tools.add(InvoiceBottomBar.Tool("حاسبة", R.drawable.ic_percent) { openCalculatorStandalone() })
+        tools.add(InvoiceBottomBar.Tool("PDF", R.drawable.ic_pdf) { sharePdf() })
+        tools.add(InvoiceBottomBar.Tool("طباعة", R.drawable.ic_printer) { printCurrent() })
+        tools.add(InvoiceBottomBar.Tool("حاسبة", R.drawable.ic_calculator) { openCalculatorStandalone() })
         // **«نسخ لفاتورة» مخفي على المرتجعات** (زي القديم: `copyLines` في new-invoice.tsx) —
         // نسخ بنود مرتجع لفاتورة بيع بيقلب معنى الأرقام.
         if (!isReturn(type)) {
-            tools.add(InvoiceBottomBar.Tool("نسخ لفاتورة", R.drawable.ic_orders) { copyLines() })
+            tools.add(InvoiceBottomBar.Tool("نسخ لفاتورة", R.drawable.ic_copy) { copyLines() })
         }
-        tools.add(InvoiceBottomBar.Tool("استعلام سعر", R.drawable.ic_scan_camera) { priceQueryPick() })
-        tools.add(InvoiceBottomBar.Tool("ملاحظة", R.drawable.ic_quote) {
+        tools.add(InvoiceBottomBar.Tool("استعلام سعر", R.drawable.ic_search_price) { priceQueryPick() })
+        tools.add(InvoiceBottomBar.Tool("ملاحظة", R.drawable.ic_note) {
             if (::footerNote.isInitialized) {
                 scrollToView(footerNote)
                 footerNote.requestFocus()
@@ -715,9 +714,13 @@ class NewInvoiceActivity : ChildActivity() {
 
     /** **حلّ النص لصنف واحد**: الباركود الأول، وبعدين كود/اسم مطابق بالظبط، وبعدين نتيجة وحيدة. */
     private fun resolveItem(text: String): BackupStore.ItemRow? {
-        try {
-            db.byBarcode(text)?.let { return it }
-        } catch (ignored: Throwable) {
+        // **`db.byBarcode` بترجّع `BarcodeHit`** (id · name · unit · salePrice · matches) مش
+        // `ItemRow`. و`matches` بيقول كام صنف شايل نفس الباركود — لو أكتر من واحد **مش بناخد
+        // أول واحد ونسكت**، بنسيبها للمنتقي يختار.
+        val hit = try { db.byBarcode(text) } catch (ignored: Throwable) { null }
+        if (hit != null && hit.matches <= 1) {
+            val byName = try { db.itemsPage(0, 6, hit.name) } catch (e: Throwable) { emptyList<BackupStore.ItemRow>() }
+            byName.firstOrNull { it.id == hit.id }?.let { return it }
         }
         val hits = try {
             db.itemsPage(0, 6, text)
