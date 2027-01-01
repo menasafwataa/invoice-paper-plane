@@ -278,7 +278,13 @@ class NewInvoiceActivity : ChildActivity() {
                 try {
                     // **ملاحظة أسفل الفاتورة**: بتتحط دلوقتي — القاعدة موجودة، والملاحظة بتجي
                     // من إعداد الشركة. الشاشة كانت بتحاول تقراها قبل ما القاعدة تفتح فما كانتش تفتح.
-                    footerNote.setText(InvoiceFooterNote.initialForNewInvoice(db.appSetting(InvoiceFooterNote.SETTING_KEY)))
+                    // **الافتراضي ما يمسحش كلام المستخدم** (٢ يناير ٢٠٢٧): القاعدة بتفتح بعد
+                    // الشاشة بـ٣٣٥ مللي–٥٫٣ ثانية، وأي كلام اتكتب في الفترة دي كان بيتمسح
+                    // بالافتراضي. بنحط الافتراضي بس لو الخانة لسه فاضية — لو المستخدم كتب
+                    // حاجة، كلامه هو اللي يفضل.
+                    if (footerNote.text.isNullOrBlank()) {
+                        footerNote.setText(InvoiceFooterNote.initialForNewInvoice(db.appSetting(InvoiceFooterNote.SETTING_KEY)))
+                    }
                     // **النسبة من إعداد الشركة** — مفيش ١٤ محفورة في الكود، والافتراضي صفر.
                     taxRate = db.taxRate()
                     invoiceId?.let { load(it) }
