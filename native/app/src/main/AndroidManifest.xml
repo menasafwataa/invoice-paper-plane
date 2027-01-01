@@ -152,6 +152,11 @@
             android:exported="false"
             android:label="@string/account" />
 
+        <!-- **قايمة النواقص**: الأصناف اللي محتاجة شراء — طباعة ومشاركة PDF. -->
+        <activity
+            android:name=".ShoppingListActivity"
+            android:exported="false"
+            android:label="قايمة النواقص" />
         <activity
             android:name=".InventoryActivity"
             android:exported="false"
