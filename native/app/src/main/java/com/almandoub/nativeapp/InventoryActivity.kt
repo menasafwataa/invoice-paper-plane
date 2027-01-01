@@ -40,6 +40,8 @@ class InventoryActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الدور**: الشاشة دي للي معاه المفتاح بس.
+        if (StoreInfo.blocked(this, "stock", "المخزون")) return
         try {
             buildUi()
         } catch (e: Throwable) {

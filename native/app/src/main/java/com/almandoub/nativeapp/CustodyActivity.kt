@@ -26,6 +26,8 @@ class CustodyActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الدور**: الشاشة دي للي معاه المفتاح بس.
+        if (StoreInfo.blocked(this, "cashbox", "الخزنة والعهد")) return
         try {
             buildUi()
         } catch (e: Throwable) {

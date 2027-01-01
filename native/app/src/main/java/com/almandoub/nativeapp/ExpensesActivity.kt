@@ -30,6 +30,8 @@ class ExpensesActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الدور**: الشاشة دي للي معاه المفتاح بس.
+        if (StoreInfo.blocked(this, "expenses", "المصروفات")) return
         from = intent.getStringExtra("from") ?: (LocalDate.now(BackupStore.CAIRO).toString().take(7) + "-01")
         to = intent.getStringExtra("to") ?: LocalDate.now(BackupStore.CAIRO).toString()
         try {

@@ -39,6 +39,8 @@ class ChequesActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الدور**: الشاشة دي للي معاه المفتاح بس.
+        if (StoreInfo.blocked(this, "cheques", "الشيكات")) return
         try {
             buildUi()
         } catch (e: Throwable) {

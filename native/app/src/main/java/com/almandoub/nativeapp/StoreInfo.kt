@@ -55,6 +55,17 @@ object StoreInfo {
      * **صلاحية واحدة بالسؤال**: الصفوف (role/user) لسه مش موجودة على الجهاز — الجهاز دلوقتي
      * مستخدم واحد — فالحكم بالافتراضي بتاع الدور، وده نفسه اللي في الويب.
      */
+    /**
+     * **بوابة شاشة**: لو وظيفة الجهاز مش مسموح لها بالمفتاح ده، بتظهر رسالة والشاشة بتقفل.
+     * بترجّع `true` لما تقفل — فالسطر اللي بعدها `return` عشان ما نكملش بناء الشاشة.
+     */
+    fun blocked(activity: android.app.Activity, key: String, label: String): Boolean {
+        if (can(activity, key)) return false
+        android.widget.Toast.makeText(activity, "مش مسموح لك بـ$label", android.widget.Toast.LENGTH_SHORT).show()
+        activity.finish()
+        return true
+    }
+
     fun can(ctx: Context, key: String): Boolean {
         // **الصفوف من القاعدة مش فاضية**: قبل كده كان الحكم على افتراضي الدور بس، فأي تخصيص
         // بيعمله المالك بالاسم ما كانش بيتنفّذ أصلًا. لو القاعدة لسه ما فتحتش، بنرجع للافتراضي

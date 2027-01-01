@@ -29,6 +29,8 @@ class VisitsActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الدور**: الشاشة دي للي معاه المفتاح بس.
+        if (StoreInfo.blocked(this, "visits", "الزيارات")) return
         try {
             buildUi()
         } catch (e: Throwable) {

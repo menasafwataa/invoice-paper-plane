@@ -28,6 +28,8 @@ class MessagesActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        // **بوابة الدور**: الشاشة دي للي معاه المفتاح بس.
+        if (StoreInfo.blocked(this, "messages", "الرسائل")) return
         allowed = PaidGate.check(this, PaidFeature.REMINDERS)
         if (!allowed) {
             finish()
