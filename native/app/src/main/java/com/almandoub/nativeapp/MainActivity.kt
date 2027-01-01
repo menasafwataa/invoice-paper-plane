@@ -525,9 +525,7 @@ class MainActivity : Activity() {
         barViews.add(actionTile("فاتورة جديدة", R.drawable.ic_plus, Tokens.accent, Tokens.accentDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java))
         })
-        // **أنواع الفواتير**: مجموعة واحدة ورا بعض (شراء · بيع · والباقي فوقهم) في صفوف ٣.
-        // لو الصف مش متظبّط، بيتحط فاصل خفي عشان المجموعة تبدأ من أول سطر.
-        while (barViews.size % 3 != 0) barViews.add(fillerTile())
+        // **أنواع الفواتير**: ٦ بلاطات ورا «فاتورة جديدة» — ٢١ بلاطة = ٧ صفوف كاملة × ٣.
         barViews.add(actionTile("فاتورة شراء", R.drawable.ic_purchase, Tokens.purchase, Tokens.violetDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "purchase"))
         })
@@ -1233,11 +1231,6 @@ class MainActivity : Activity() {
         onClick: () -> Unit,
     ): View {
 
-    /** **فاصل خفي** في شبكة البلاطات: بيخلي مجموعة تبدأ من أول سطر من غير ما يتشالش زرار. */
-    private fun fillerTile(): View = View(this).apply {
-        visibility = View.INVISIBLE
-        minimumHeight = (TILE_HEIGHT_DP * resources.displayMetrics.density).toInt()
-    }
         val d = resources.displayMetrics.density
         val tile = android.widget.FrameLayout(this).apply {
             isClickable = true
