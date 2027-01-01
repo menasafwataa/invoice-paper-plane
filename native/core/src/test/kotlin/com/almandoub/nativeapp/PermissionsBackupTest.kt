@@ -56,9 +56,14 @@ class PermissionsBackupTest {
         b.store.saveMember("سعيد", "01000000000", "rep", id = "member-1")
         assertNull(b.store.setMemberCode(Role.OWNER, "member-1", "4821", null))
 
-        val row = b.store.dumpQuery("SELECT code_hash, COALESCE(code_created_ms,0) FROM members WHERE id = 'member-1'").first()
+        val row = b.store.dumpQuery(
+            "SELECT code_hash, COALESCE(code_created_ms,0), COALESCE(code_salt,'') FROM members WHERE id = 'member-1'",
+        ).first()
         val hash = row[0] as String
-        assertEquals("هاش SHA-256", 64, hash.length)
+        // **PBKDF2-SHA256 بملح** (١ يناير ٢٠٢٧): الهش بقى base64 لـ٣٢ بايت (٤٤ حرف) وملح لكل عضو.
+        // الرقم ٦٤ كان طول SHA-256 القديم — الخوارزمية اتغيّرت بقرار، والحماية زادت مش قلت.
+        assertEquals("هش PBKDF2 base64", 44, hash.length)
+        assertTrue("مفيش ملح", (row[2] as String).isNotBlank())
         assertFalse("مفيش نص صريح", hash.contains("4821"))
         assertTrue(num(row[1]) > 0.0)
 

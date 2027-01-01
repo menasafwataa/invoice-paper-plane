@@ -91,8 +91,12 @@ class ShoppingListActivity : ChildActivity() {
                 for (statusKey in listOf("out", "low")) {
                     var offset = 0
                     while (true) {
-                        val page = db.pageItemsFiltered(offset, 200, BackupStore.ItemFilter(status = statusKey))
-                        list.addAll(page.filter { !it.stopped })
+                        // **الموقوف في الاستعلام مش في الشاشة** (عيب ٤٩): الفلترة بعد الصفحة
+                        // كانت بتخلّي العدّ والترقيم غلط، وكانت الصفحة ترجع ٢٠٠ وفيهم موقوفين.
+                        val page = db.pageItemsFiltered(
+                            offset, 200, BackupStore.ItemFilter(status = statusKey, excludeStopped = true),
+                        )
+                        list.addAll(page)
                         if (page.size < 200) break
                         offset += page.size
                     }

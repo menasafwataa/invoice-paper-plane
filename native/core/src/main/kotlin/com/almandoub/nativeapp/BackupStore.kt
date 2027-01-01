@@ -281,6 +281,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "members" to listOf(
                 "name" to "TEXT", "phone" to "TEXT", "role" to "TEXT",
                 "locked" to "INTEGER DEFAULT 0", "created_ms" to "INTEGER",
+                "code_salt" to "TEXT",
                 // **كود الدخول بالهاش بس** (قرار مينا ١ يناير): مفيش نص صريح في القاعدة ولا في
                 // النسخة الاحتياطية — اللي معاه الملف ما يقدرش يدخل كأي عضو.
                 "code_hash" to "TEXT", "code_created_ms" to "INTEGER", "expires_ms" to "INTEGER",
@@ -492,7 +493,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             """CREATE TABLE IF NOT EXISTS members (
                 id TEXT PRIMARY KEY, name TEXT, phone TEXT, role TEXT,
                 locked INTEGER DEFAULT 0, created_ms INTEGER,
-                code_hash TEXT, code_created_ms INTEGER, expires_ms INTEGER
+                code_hash TEXT, code_created_ms INTEGER, expires_ms INTEGER,
+                -- **ملح الكود** (١ يناير ٢٠٢٧): الهش بقى PBKDF2-SHA256 بملح لكل عضو.
+                -- الصفوف القديمة ملحها فاضي = هش SHA-256 قديم، وبتترقّى عند أول دخول ناجح.
+                code_salt TEXT
             )"""
         )
         // **الوظائف**: الثمانية الأساسية + أي وظيفة يعملها المالك. `key` نص فمفيش migration.
@@ -911,6 +915,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             derivedSafe()
             // الأطراف اتغيّرت كلها: الفهرس يتبني من جديد (بيتبني أول بحث).
             putMeta("party_index", "")
+            // **فهرس الأصناف كمان** (عيب ٥٣، ١ يناير ٢٠٢٧): `ensureItemIndex` بتتنادى على قاعدة
+            // فاضية وقت إنشاء الشكل، فبتختم `item_index=1` والفهرس فاضي — وبعد الاستيراد
+            // `itemWhere` كانت تبحث في فهرس فاضي وترجع صفر لكل بحث صنف (ومعاها قيمة المخزون).
+            putMeta("item_index", "")
             // إحصائيات جديدة بعد استيراد كبير — الفلترة والترتيب بيعتمدوا عليها.
             try { sql.exec("ANALYZE") } catch (ignored: Throwable) {}
             writeImportCheck()
@@ -969,13 +977,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun projectMember(row: JSONObject, id: String?) {
         if (id == null) return
         sql.exec(
-            "INSERT OR REPLACE INTO members(id, name, phone, role, locked, created_ms, code_hash, code_created_ms, expires_ms) VALUES(?,?,?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO members(id, name, phone, role, locked, created_ms, code_hash, code_created_ms, expires_ms, code_salt) VALUES(?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "name"), str(row, "phone"), str(row, "role"),
                 (if (num(row, "locked") != 0.0) 1 else 0), num(row, "created_ms").toLong(),
                 (str(row, "code_hash") ?: "").ifBlank { null },
                 if (row.has("code_created_ms") && !row.isNull("code_created_ms")) num(row, "code_created_ms").toLong() else null,
                 if (row.has("expires_ms") && !row.isNull("expires_ms")) num(row, "expires_ms").toLong() else null,
+                (str(row, "code_salt") ?: "").ifBlank { null },
             ),
         )
     }
@@ -1281,7 +1290,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 ),
             "members" to (
                 "SELECT id, name, phone, role, COALESCE(locked,0) AS locked, created_ms," +
-                    " code_hash, code_created_ms, expires_ms FROM members ORDER BY id"
+                    " code_hash, code_created_ms, expires_ms, COALESCE(code_salt,'') AS code_salt FROM members ORDER BY id"
                 ),
             "permissions" to (
                 "SELECT scope, ref, key, allowed, updated_ms FROM permissions ORDER BY scope, ref, key"
@@ -1297,7 +1306,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         )
         val cols = mapOf(
             "roles" to listOf("key", "name", "built_in", "sort", "created_ms"),
-            "members" to listOf("id", "name", "phone", "role", "locked", "created_ms", "code_hash", "code_created_ms", "expires_ms"),
+            "members" to listOf("id", "name", "phone", "role", "locked", "created_ms", "code_hash", "code_created_ms", "expires_ms", "code_salt"),
             "permissions" to listOf("scope", "ref", "key", "allowed", "updated_ms"),
             "scheduled_messages" to listOf("id", "party_id", "party_name", "phone", "body", "due_ms", "due_iso", "status", "created_ms", "sent_ms"),
             "activity_log" to listOf("id", "doc_id", "doc_type", "action", "field", "old_value", "new_value", "at_iso", "at_ms", "who"),
@@ -4497,12 +4506,26 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         if (target.role == Role.OWNER) return "صاحب الحساب ما بياخدش كود — هو اللي بيوزّع."
         val clean = code.trim()
         if (clean.length < 4) return "الكود لازم ٤ حروف/أرقام على الأقل."
-        val h = sha256(clean)
-        val used = sql.query("SELECT 1 FROM members WHERE code_hash = ? AND id <> ? LIMIT 1", listOf(h, memberId)).isNotEmpty()
+        // **PBKDF2-SHA256 بملح لكل عضو** (١ يناير ٢٠٢٧): الهش القديم كان SHA-256 بلا ملح،
+        // والهش بيتصدّر في النسخة الاحتياطية — يعني نفس الكود على جهازين ليه نفس الهش،
+        // وجدول قيم جاهز يفتح أي كود قصير. الملح بيقتل الاتنين.
+        val salt = RoleSwitch.newSalt()
+        val h = RoleSwitch.hash(clean, salt)
+        // **تكرار الكود**: الهش بقى بملح، فمفيش مقارنة نص — بنقارن مع كل عضو بطريقته.
+        val used = sql.query(
+            "SELECT COALESCE(code_hash,''), COALESCE(code_salt,'') FROM members WHERE id <> ?",
+            listOf(memberId),
+        ).any { r ->
+            val stored = r[0] as? String ?: ""
+            if (stored.isBlank()) false else {
+                val theirSalt = r[1] as? String ?: ""
+                if (theirSalt.isNotBlank()) RoleSwitch.matches(clean, theirSalt, stored) else sha256(clean) == stored
+            }
+        }
         if (used) return "الكود ده مستخدم لعضو تاني."
         sql.exec(
-            "UPDATE members SET code_hash = ?, code_created_ms = ?, expires_ms = ? WHERE id = ?",
-            listOf(h, System.currentTimeMillis(), expiresMs, memberId),
+            "UPDATE members SET code_hash = ?, code_salt = ?, code_created_ms = ?, expires_ms = ? WHERE id = ?",
+            listOf(h, salt, System.currentTimeMillis(), expiresMs, memberId),
         )
         logAdd("member-$memberId", "member", "كود جديد", "كود الدخول", null, "اتغيّر")
         return null
@@ -4512,23 +4535,47 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun memberByCode(code: String): Member? {
         val clean = code.trim()
         if (clean.isEmpty()) return null
-        val row = sql.query(
-            "SELECT id, COALESCE(name,''), COALESCE(phone,''), COALESCE(role,'rep'), COALESCE(locked,0), expires_ms" +
-                " FROM members WHERE code_hash = ? LIMIT 1",
-            listOf(sha256(clean)),
-        ).firstOrNull() ?: return null
-        if (((row[4] as? Number)?.toInt() ?: 0) != 0) return null
-        val exp = (row[5] as? Number)?.toLong()
-        if (exp != null && exp > 0 && exp < System.currentTimeMillis()) return null
-        val key = row[3] as? String ?: "rep"
-        return Member(
-            id = row[0] as String,
-            name = row[1] as? String ?: "",
-            phone = row[2] as? String ?: "",
-            roleKey = key,
-            locked = false,
-            roleName = roles().firstOrNull { it.key == key }?.name ?: key,
+        // **بملح لكل عضو** (١ يناير ٢٠٢٧): مفيش بحث بالهش — بنلف على الأعضاء (عددهم صغير)
+        // وبنقارن بوقت ثابت. الصف القديم بلا ملح (SHA-256) لسه بيفتح، وبيترقّى لملح أول دخول ناجح.
+        val rows = sql.query(
+            "SELECT id, COALESCE(name,''), COALESCE(phone,''), COALESCE(role,'rep'), COALESCE(locked,0), expires_ms," +
+                " COALESCE(code_hash,''), COALESCE(code_salt,'') FROM members",
         )
+        for (row in rows) {
+            val stored = row[6] as? String ?: ""
+            if (stored.isBlank()) continue
+            val salt = row[7] as? String ?: ""
+            val ok = if (salt.isNotBlank()) {
+                RoleSwitch.matches(clean, salt, stored)
+            } else {
+                val same = java.security.MessageDigest.isEqual(
+                    sha256(clean).toByteArray(Charsets.UTF_8), stored.toByteArray(Charsets.UTF_8),
+                )
+                if (same) {
+                    // **ترقية صامتة**: الكود القديم صح — بنعيد هشّه بملح من غير ما نطلب من العضو حاجة.
+                    val fresh = RoleSwitch.newSalt()
+                    sql.exec(
+                        "UPDATE members SET code_hash = ?, code_salt = ? WHERE id = ?",
+                        listOf(RoleSwitch.hash(clean, fresh), fresh, row[0] as String),
+                    )
+                }
+                same
+            }
+            if (!ok) continue
+            if (((row[4] as? Number)?.toInt() ?: 0) != 0) return null
+            val exp = (row[5] as? Number)?.toLong()
+            if (exp != null && exp > 0 && exp < System.currentTimeMillis()) return null
+            val key = row[3] as? String ?: "rep"
+            return Member(
+                id = row[0] as String,
+                name = row[1] as? String ?: "",
+                phone = row[2] as? String ?: "",
+                roleKey = key,
+                locked = false,
+                roleName = roles().firstOrNull { it.key == key }?.name ?: key,
+            )
+        }
+        return null
     }
 
     /** **كل الوظائف**: الثمانية الأساسية + اللي عملها المالك، بترتيبها. */

@@ -124,7 +124,18 @@ object StoreInfo {
             prefs(ctx).edit().putString("role", role.key).apply()
         }
         setDeviceMemberId(ctx, clean)
+        // **النطاق في القاعدة المفتوحة كمان** (عيب ٥٤): القاعدة بتقراه مرة واحدة وقت الفتح،
+        // فجهاز اتحوّل لعضو كان بيفضل بنطاقه القديم لحد ما التطبيق يتقفل.
+        syncRepScope(ctx)
         return null
+    }
+
+    /** **نطاق المندوب على القاعدة المفتوحة** — بيتنادى بعد أي تغيير دور. */
+    internal fun syncRepScope(ctx: Context) {
+        try {
+            AndroidDb.peek()?.repScope = repScope(ctx)
+        } catch (ignored: Throwable) {
+        }
     }
 
     fun clearDeviceMemberId(ctx: Context) {
@@ -295,6 +306,9 @@ object StoreInfo {
             prefs(ctx).edit().putString("role", next.key).apply()
         }
         invalidateRole()
+        // **النطاق يتحدّث فورًا** (عيب ٥٤): من غير السطر ده، جهاز اتحوّل من مندوب لصاحب
+        // حساب كان لسه بيفلتر بمندوب قديم (أرقام ناقصة)، والعكس: داخل كمندوب بيفضل شايف كل حاجة.
+        syncRepScope(ctx)
         return null
     }
 
