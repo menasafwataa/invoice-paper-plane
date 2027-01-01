@@ -69,6 +69,8 @@ class NewInvoiceActivity : ChildActivity() {
     private var refPrev: BackupStore.ReturnTotals? = null
     /** حارس إعادة الدخول: بنكتب نصيب الخصم في الخانة من غير ما نلفّ على `recalc` تاني. */
     private var applyingShare = false
+    /** آخر تحذير اتحسب في `recalc` — بيتحط في رسالة الحفظ عشان المستخدم يقراه قبل ما يأكد. */
+    private var lastGuardText = ""
     private val partFields = LinkedHashMap<String, EditText>()
 
     private class Row(
@@ -120,6 +122,12 @@ class NewInvoiceActivity : ChildActivity() {
     /** سطر «المتاح» لكل صنف في الفاتورة — بيتحدّث لما الشاشة تتفتح، مش مع كل دوسة. */
     private val availViews = HashMap<String, android.widget.TextView>()
 
+    /** الرصيد المعروض لكل صنف (بالوحدة الصغرى) — بيتقرا مع «المتاح» وبيستخدمه تحذير الكمية. */
+    private val availableQty = HashMap<String, Double>()
+
+    /** سطر التحذيرات تحت الإجمالي: بيع بأقل من التكلفة · كمية أكبر من المتاح. */
+    private var warnView: TextView? = null
+
     /**
      * تحديث «المتاح» لكل سطور الفاتورة من القاعدة دلوقتي. بيتنادى مرة عند فتح الشاشة،
      * مش مع كل حرف — عشان الكتابة تفضل سريعة.
@@ -130,6 +138,7 @@ class NewInvoiceActivity : ChildActivity() {
             for ((pid, view) in availViews) {
                 val row = rows.firstOrNull { it.productId == pid } ?: continue
                 val fresh = db.itemDetail(pid) ?: continue
+                availableQty[pid] = fresh.onHand
                 val u = row.unit?.takeIf { it.isNotBlank() } ?: "قطعة"
                 view.text = "المتاح: " + Paper.qtyText(fresh.onHand) + " " + u
                 view.setTextColor(if (fresh.onHand <= 0.0) Tokens.textMuted else Tokens.textSecondary)
@@ -256,6 +265,15 @@ class NewInvoiceActivity : ChildActivity() {
 
         totalView = TextView(this).apply { textSize = 16f; setTextColor(Tokens.textPrimary); setPadding(0, dp(8), 0, dp(8)) }
         root.addView(totalView)
+        // **التحذير تحت الإجمالي، مش نافذة فوق الشغل**: بيتحدّث مع كل حرف (شوف `recalc`)، وبيبان
+        // بلون تحذير من غير ما يقفل حاجة — القرار للمستخدم، زي القديم.
+        warnView = TextView(this).apply {
+            textSize = Tokens.small
+            setTextColor(Tokens.warningDark)
+            setPadding(0, 0, 0, dp(8))
+            visibility = View.GONE
+        }
+        root.addView(warnView)
         // **الفرق بين المخزّن ومجموع البنود بيتقال قبل أي لمسة** (قرار مينا ٣١/١٢).
         diffView = TextView(this).apply { textSize = 12f; setTextColor(Tokens.accent); visibility = View.GONE }
         root.addView(diffView)
@@ -528,6 +546,28 @@ class NewInvoiceActivity : ChildActivity() {
             (if (d.tax != 0.0) "  ·  ضريبة القيمة المضافة ${Paper.money(d.tax)} (" + taxRateText(d.taxRate) + "٪)" else "") +
             "  ·  البنود: ${d.lines.size}" +
             (if (commission != 0.0) "  ·  عمولة المندوب: " + Paper.money(commission) else "")
+        // **تحذيرات الفاتورة وانت لسه بتكتب** (قاعدة مينا: التحذير قبل الحفظ، مش بعده).
+        val guardLines = rows.map {
+            InvoiceGuards.Line(
+                name = it.name,
+                productId = it.productId,
+                qty = num(it.qty),
+                factor = it.factor,
+                price = num(it.price),
+                unitCost = it.unitCost,
+                unit = it.unit,
+                isGift = it.isGift,
+            )
+        }
+        lastGuardText = InvoiceGuards.text(
+            InvoiceGuards.belowCost(guardLines, type),
+            if (isReturn(type) || type == "purchase") emptyList()
+            else InvoiceGuards.overAvailable(guardLines, availableQty),
+        )
+        warnView?.let { view ->
+            view.text = lastGuardText
+            view.visibility = if (lastGuardText.isEmpty()) View.GONE else View.VISIBLE
+        }
         val stored = storedTotal
         val diff = if (stored != null) Money.round2(stored - d.computedTotal) else 0.0
         if (stored != null && Math.abs(diff) > 0.004) {
@@ -1333,8 +1373,11 @@ class NewInvoiceActivity : ChildActivity() {
         } else {
             "هيتحفظ بإجمالي $totalText (من البنود" + (if (d.tax != 0.0) " + ضريبة القيمة المضافة ${Paper.money(d.tax)}" else "") + ")"
         }
+        // **التحذير جزء من رسالة الحفظ**: لو فيه بيع تحت التكلفة أو كمية أكبر من المتاح،
+        // المستخدم بيقراه هنا قبل ما يدوس «احفظ» — تحذير مش منع.
+        val fullMsg = if (lastGuardText.isEmpty()) msg else msg + "\n\n⚠ " + lastGuardText
         Tokens.dialog(this)
-            .setMessage(msg)
+            .setMessage(fullMsg)
             .setNegativeButton("رجوع", null)
             .setPositiveButton("احفظ") { dialog, _ ->
                 if (saving) return@setPositiveButton
