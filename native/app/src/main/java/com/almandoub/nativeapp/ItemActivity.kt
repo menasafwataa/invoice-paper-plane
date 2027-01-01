@@ -26,19 +26,29 @@ class ItemActivity : ChildActivity() {
         val scroll = ScrollView(this)
         scroll.addView(col)
 
-        val detail = try {
-            id?.let { AndroidDb.get(this).itemDetail(it) }
-        } catch (e: Throwable) {
-            col.addView(line("مش قادر يقرا الصنف: ${e.message}"))
-            setContentView(scroll)
-            return
-        }
-        if (detail == null) {
-            col.addView(line("الصنف مش موجود"))
-            setContentView(scroll)
-            return
-        }
+        // **الصنف بره الـmain thread** (١ يناير ٢٠٢٧): أول قراءة لصنف بتوصل ٣٠٣ مللي على بيانات
+        // مينا (٥٤ ألف بند) — الشاشة بترسم الأول والبيانات بتيجي في الخلفية.
+        setContentView(scroll)
+        Thread {
+            var err: String? = null
+            val detail = try {
+                id?.let { AndroidDb.get(this).itemDetail(it) }
+            } catch (e: Throwable) {
+                err = e.message
+                null
+            }
+            runOnUiThread {
+                if (detail == null) {
+                    col.addView(line(if (err != null) "مش قادر يقرا الصنف: $err" else "الصنف مش موجود"))
+                    return@runOnUiThread
+                }
+                fillItem(col, detail)
+            }
+        }.start()
+    }
 
+
+    private fun fillItem(col: LinearLayout, detail: BackupStore.ItemDetail) {
         col.addView(title(detail.name))
         if (!detail.code.isNullOrBlank()) col.addView(line("الكود: " + Tokens.ltr(detail.code!!)))
         if (!detail.altCode.isNullOrBlank()) col.addView(line("الرقم البديل: " + Tokens.ltr(detail.altCode!!)))
@@ -161,8 +171,8 @@ class ItemActivity : ChildActivity() {
         }
 
         ActivityLogView.build(this, detail.id)?.let { col.addView(it) }
-        setContentView(scroll)
     }
+
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 

@@ -56,20 +56,28 @@ class InvoiceActivity : ChildActivity() {
             return
         }
 
-        val detail = try {
-            AndroidDb.get(this).invoiceDetail(id)
-        } catch (e: Throwable) {
-            col.addView(line("مش قادر يقرا الفاتورة: ${e.message}"))
-            setContentView(scroll)
-            return
-        }
+        // **الفاتورة بره الـmain thread** (١ يناير ٢٠٢٧): الشاشة بترسم الأول والقراءة في الخلفية.
+        setContentView(scroll)
+        Thread {
+            var err: String? = null
+            val detail = try {
+                AndroidDb.get(this).invoiceDetail(id)
+            } catch (e: Throwable) {
+                err = e.message
+                null
+            }
+            runOnUiThread {
+                if (detail == null) {
+                    col.addView(line(if (err != null) "مش قادر يقرا الفاتورة: $err" else "الفاتورة مش موجودة في القاعدة"))
+                    return@runOnUiThread
+                }
+                fillInvoice(col, detail)
+            }
+        }.start()
+    }
 
-        if (detail == null) {
-            col.addView(line("الفاتورة مش موجودة في القاعدة"))
-            setContentView(scroll)
-            return
-        }
 
+    private fun fillInvoice(col: LinearLayout, detail: BackupStore.InvoiceDetail) {
         col.addView(title("فاتورة " + (if (detail.number.isBlank()) "بدون رقم · " + detail.id.take(8) else Tokens.ltr(detail.number))))
         if (detail.kept && StoreInfo.canDelete(this)) {
             col.addView(Tokens.action(this, "احذف الفاتورة").apply {
@@ -269,8 +277,8 @@ class InvoiceActivity : ChildActivity() {
         col.addView(actions)
 
         ActivityLogView.build(this, detail.id)?.let { col.addView(it) }
-        setContentView(scroll)
     }
+
 
     private fun shareInvoice(detail: BackupStore.InvoiceDetail) {
         val text = Paper.shareText(detail, PaperSettings.ctx(this))
