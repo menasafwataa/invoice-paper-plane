@@ -94,12 +94,20 @@ object Xlsx {
             """<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>""" +
             """<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>""" +
             """<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs>""" +
+            // النمط الافتراضي باسمه: من غيره Excel بيفتح الملف ويحذّر إن مفيش نمط افتراضي.
+            """<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>""" +
             """</styleSheet>"""
 
     private fun sheetXml(sheet: Sheet): String {
         val sb = StringBuilder()
         sb.append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>""")
-        sb.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>""")
+        sb.append("""<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""")
+        // **الورقة من اليمين للشمال**: العربي في Excel بيتعرض صح من غير ما المستخدم يظبط الاتجاه.
+        sb.append("""<sheetViews><sheetView rightToLeft="1" workbookViewId="0"/></sheetViews>""")
+        // عرض أعمدة معقول: العمود الأول (الاسم) أعرض من الأرقام.
+        sb.append("<cols><col min=\"1\" max=\"1\" width=\"34\" customWidth=\"1\"/>" +
+            "<col min=\"2\" max=\"12\" width=\"14\" customWidth=\"1\"/></cols>")
+        sb.append("<sheetData>")
         var rowNo = 0
         if (sheet.headers.isNotEmpty()) {
             rowNo++

@@ -53,13 +53,14 @@ class ExcelExportActivity : ChildActivity() {
         col.addView(Tokens.captionView(this, "الفترة: " + Period.custom(from, to).label).apply {
             setPadding(0, 0, 0, 12)
         })
-        if (!StoreInfo.isPaid(this)) {
-            col.addView(Tokens.captionView(this, "تصدير Excel من ميزات النسخة المدفوعة — تفعيلها من الإعدادات.").apply {
-                setPadding(0, 0, 0, 12)
-            })
-        }
-        if (!StoreInfo.can(this, "reports")) {
-            col.addView(Tokens.captionView(this, "التقارير مقفولة لدورك — صاحب الحساب اللي يفتحها."))
+        // الزرار بيبان لكل الناس، والسبب مكتوب جنبه لو مش متاح — مش بيتخبّى.
+        val blocked = PaidFeatures.blocked(
+            PaidFeature.EXCEL,
+            StoreInfo.isPaid(this),
+            StoreInfo.can(this, PaidFeature.EXCEL.permission),
+        )
+        if (blocked != null) {
+            col.addView(Tokens.captionView(this, blocked).apply { setPadding(0, 0, 0, 12) })
         }
 
         for (kind in Excel.Kind.values()) {
@@ -80,17 +81,8 @@ class ExcelExportActivity : ChildActivity() {
 
     /** البوابة: مش مفعّل ⇒ رسالة تفعيل. مفعّل ⇒ الملف بيتكتب وبيتشارك. */
     private fun export(kind: Excel.Kind) {
-        if (!StoreInfo.isPaid(this)) {
-            Tokens.dialog(this)
-                .setTitle("ميزة مدفوعة")
-                .setMessage("تصدير Excel في النسخة المدفوعة. فعّل النسخة من الإعدادات وبعدها الملف بيتنزّل ويتشارك.")
-                .setNegativeButton("تمام", null)
-                .setPositiveButton("الإعدادات") { _, _ ->
-                    startActivity(Intent(this, SettingsActivity::class.java))
-                }
-                .show()
-            return
-        }
+        // **بوابة واحدة**: الميزة مدفوعة، والقرار في `PaidFeatures` مش هنا.
+        if (!PaidGate.check(this, PaidFeature.EXCEL)) return
         if (kind == Excel.Kind.STATEMENT) {
             pickParty { partyId -> runExport(kind, partyId) }
             return
