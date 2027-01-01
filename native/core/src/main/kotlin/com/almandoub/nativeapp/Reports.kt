@@ -622,12 +622,13 @@ object Reports {
 
     /**
      * **تقرير الضريبة**: ضريبة البيع − ضريبة المرتجع − ضريبة المشتريات.
-     * الضريبة بتتقرا من سطور الإضافات المسماة «ضريبة» أو «tax» في كل مستند — نفس `taxOnInvoice`.
+     * الضريبة بتتقرا من `tax_amount` على المستند، وإلا من سطور الإضافات المسماة «ضريبة» أو «tax»
      */
     fun tax(db: BackupStore, from: String, to: String, now: Instant = Instant.now()): Sheet {
         val rows = db.reportRows(
             """SELECT COALESCE(number,''), COALESCE(cairo_day,''), COALESCE(type,''),
-                      COALESCE(party_name,''), COALESCE(total,0), COALESCE(extra_charges_raw,'')
+                      COALESCE(party_name,''), COALESCE(total,0), COALESCE(extra_charges_raw,''),
+                      COALESCE(tax_amount,0)
                FROM invoices
                WHERE COALESCE(kept,1) = 1 AND cairo_day >= ? AND cairo_day <= ?
                  AND type IN ('cash_sale','credit_sale','sale_return','purchase','purchase_return')
@@ -644,7 +645,8 @@ object Reports {
         val detail = ArrayList<List<String>>()
         for (r in rows) {
             val type = s(r.getOrNull(2))
-            val t = taxOnInvoice(s(r.getOrNull(5)))
+            // **الضريبة من العمود الأول** (مستندات التطبيق)، وبعدها سطر الإضافات (مستندات الويب).
+            val t = taxOf(s(r.getOrNull(5)), d(r.getOrNull(6)))
             if (t == 0.0) continue
             when (type) {
                 "cash_sale", "credit_sale" -> saleTax += t
