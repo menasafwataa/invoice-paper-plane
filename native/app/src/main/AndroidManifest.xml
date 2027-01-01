@@ -83,6 +83,11 @@
             android:exported="false"
             android:label="آلة حاسبة" />
 
+        <!-- كتالوج الأصناف: شاشة واحدة بمدخلين (الأصناف · بحث الأصناف). -->
+        <activity
+            android:name=".ItemsCatalogActivity"
+            android:exported="false"
+            android:label="الأصناف" />
         <activity
             android:name=".DiagnosticsActivity"
             android:exported="false"
