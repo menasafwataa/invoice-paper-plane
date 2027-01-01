@@ -20,6 +20,7 @@ class ItemEditActivity : ChildActivity() {
     private lateinit var name: EditText
     private lateinit var code: EditText
     private lateinit var barcode: EditText
+    private lateinit var altCode: EditText
     private lateinit var unit: EditText
     private lateinit var unit2: EditText
     private lateinit var factor: EditText
@@ -98,6 +99,7 @@ class ItemEditActivity : ChildActivity() {
             setMargins(dp(6), 0, 0, 0)
         })
         root.addView(barcodeRow)
+        altCode = field(root, "الرقم البديل (اختياري) — البحث بيلاقي الصنف بيه كمان", decimal = false)
         unit = field(root, "الوحدة (قطعة · كيلو …)", decimal = false)
         unit2 = field(root, "الوحدة الكبيرة (كرتونة …)", decimal = false)
         factor = field(root, "معامل الوحدة الكبيرة (مثال: ١٢ لو الكرتونة ١٢ قطعة)")
@@ -186,6 +188,7 @@ class ItemEditActivity : ChildActivity() {
         name.setText(d.name)
         code.setText(d.code ?: "")
         barcode.setText(d.barcode ?: "")
+        altCode.setText(d.altCode ?: "")
         unit.setText(d.unit ?: "")
         unit2.setText(d.unit2Name ?: "")
         factor.setText(if (d.unit2Factor > 1.0) Tokens.editNumber(d.unit2Factor) else "")
@@ -316,6 +319,7 @@ class ItemEditActivity : ChildActivity() {
         name = name.text.toString().trim(),
         code = code.text.toString().trim().ifEmpty { null },
         barcode = barcode.text.toString().trim().ifEmpty { null },
+        altCode = altCode.text.toString().trim().ifEmpty { null },
         unit = unit.text.toString().trim().ifEmpty { null },
         unit2Name = unit2.text.toString().trim().ifEmpty { null },
         unit2Factor = num(factor),

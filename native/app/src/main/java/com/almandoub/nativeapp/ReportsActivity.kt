@@ -123,6 +123,13 @@ class ReportsActivity : ChildActivity() {
         if (t.tax != 0.0) {
             col.addView(small("ضريبة القيمة المضافة محسوبة جوه المبيعات والمرتجعات (على إجمالي كل مستند) — السطر اللي فوق نصيبها الصافي، مش مضافة على الصافي تاني."))
         }
+        // **عمولات المناديب**: شاشة لوحدها — النسبة والمبلغ الثابت بيتحددوا فيها، والعمولة
+        // بتتجمّد على كل مستند وقت حفظه.
+        col.addView(Tokens.action(this, "عمولات المناديب").apply {
+            setOnClickListener {
+                startActivity(android.content.Intent(this@ReportsActivity, RepCommissionsActivity::class.java))
+            }
+        })
 
         // **تقرير الأصناف**: على مستوى البنود — والفرق عن صافي الفواتير بيتقال تحت الجدول.
         val items = db.itemReport(from, to, 20)

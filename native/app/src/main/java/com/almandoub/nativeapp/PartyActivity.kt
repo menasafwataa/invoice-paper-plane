@@ -74,7 +74,7 @@ class PartyActivity : ChildActivity() {
         actions.addView(Tokens.action(this, "").apply {
             text = "طباعة الكشف"
             setOnClickListener {
-                val html = Paper.statementHtml(st, StoreInfo.name(this@PartyActivity), StoreInfo.phone(this@PartyActivity), fromIso, toIso)
+                val html = Paper.statementHtml(st, PaperSettings.ctx(this@PartyActivity, st.phone ?: ""), fromIso, toIso)
                 val web = android.webkit.WebView(this@PartyActivity)
                 web.settings.javaScriptEnabled = false
                 web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
