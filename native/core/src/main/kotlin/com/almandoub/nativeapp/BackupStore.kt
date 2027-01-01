@@ -12,6 +12,36 @@ import java.time.ZoneId
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
+// ===================== فهارس أعمدة قوايم الأصناف =====================
+// **ثوابت مسماة، مش أرقام سحرية**: أي عمود جديد في أي `SELECT` بيتزاد في **آخره**،
+// والفهرس الجديد بياخد ثابت جديد. غلط فهرس = رقم في مكان رقم في القايمة من غير ما حد ياخد باله.
+
+/** `pageItemsFiltered` — قايمة المخزون: id · name · code · unit · qty_on_hand · qty · min_qty · stopped_at · category. */
+private const val ITEM_COL_ID = 0
+private const val ITEM_COL_NAME = 1
+private const val ITEM_COL_CODE = 2
+private const val ITEM_COL_UNIT = 3
+private const val ITEM_COL_ON_HAND = 4
+private const val ITEM_COL_STORED = 5
+private const val ITEM_COL_MIN_QTY = 6
+private const val ITEM_COL_STOPPED = 7
+private const val ITEM_COL_CATEGORY = 8
+
+/** `itemsPage` — منتقي الصنف: id · name · code · alt_code · unit · qty_on_hand · qty · min_qty · category. */
+private const val PICK_COL_ID = 0
+private const val PICK_COL_NAME = 1
+private const val PICK_COL_CODE = 2
+private const val PICK_COL_ALT_CODE = 3
+private const val PICK_COL_UNIT = 4
+private const val PICK_COL_ON_HAND = 5
+private const val PICK_COL_STORED = 6
+private const val PICK_COL_MIN_QTY = 7
+private const val PICK_COL_CATEGORY = 8
+
+/** `itemDetail` — كارت الصنف: الأعمدة ٠–٢٢ قديمة، و`stopped_at` و`category` في الآخر. */
+private const val DETAIL_STOPPED_AT = 23
+private const val DETAIL_CATEGORY = 24
+
 /** الوصول للقاعدة — أندرويد (SQLiteDatabase) أو JVM (JDBC) ورا نفس الواجهة، فالمنطق واحد. */
 interface Sql {
     fun exec(sql: String, args: List<Any?> = emptyList())
@@ -246,6 +276,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 "name" to "TEXT", "code" to "TEXT", "qty" to "REAL", "sale_price" to "REAL",
                 "cost_price" to "REAL", "unit" to "TEXT", "min_qty" to "REAL",
                 "unit2_name" to "TEXT", "unit2_factor" to "REAL", "unit2_price" to "REAL",
+                // **قسم الصنف** (قرار مينا ٦ ديسمبر): حقل واحد على الصنف، وزراير أقسام في المخزون.
+                "category" to "TEXT",
                 "qty_delta" to "REAL", "qty_on_hand" to "REAL", "count_ms" to "INTEGER",
                 "delta_after_count" to "REAL",
                 // **إيقاف الصنف** (قرار مينا ٧ ديسمبر): نفس اسم حقل القديم (`stopped_at`)، فالصنف
@@ -1578,6 +1610,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val code: String? = null,
         /** **وقت الإيقاف** — فاضي معناه الصنف بيتباع. التعديل بيحافظ عليه (ما بيرجّعش صنف موقوف). */
         val stoppedAt: String? = null,
+        /** **قسم الصنف** — «بقالة» · «مشروبات» · أو أي اسم يكتبه المستخدم. */
+        val category: String? = null,
         /** الباركود اللي على العلبة — بيتقرا بالكاميرا، ومش هو الكود. */
         val barcode: String? = null,
         /** **رقم بديل** — البحث بيلاقي الصنف بالكود أو بالبديل. */
@@ -1610,6 +1644,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         o.put("id", id)
         o.put("name", draft.name)
         if (!draft.stoppedAt.isNullOrBlank()) o.put("stopped_at", draft.stoppedAt)
+        if (!draft.category.isNullOrBlank()) o.put("category", draft.category.trim())
         o.put("code", draft.code ?: JSONObject.NULL)
         o.put("barcode", draft.barcode ?: JSONObject.NULL)
         o.put("alt_code", draft.altCode ?: JSONObject.NULL)
@@ -5762,6 +5797,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val minQty: Double,
         /** **الصنف موقوف؟** بيبان في القايمة «موقوف» وما بيتحطّش في قوايم البيع. */
         val stopped: Boolean = false,
+        /** **قسم الصنف** — بيبان في القايمة وبيتفلتر بيه. */
+        val category: String? = null,
     ) {
         /** «خلص» غير «وصل حد الطلب» — وصنف رصيده صفر وحد طلبه صفر مش «وصل حد الطلب». */
         val status: String
@@ -6144,6 +6181,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val status: String? = null,
         /** **الافتراضي «الأحدث»** (قرار مينا ١ يناير ٢٠٢٧) — اللي ضفته دلوقتي يطلع فوق. */
         val sort: String = "newest",
+        /** **قسم واحد بس** — فاضي معناه كل الأقسام. */
+        val category: String? = null,
     )
 
     private fun itemWhere(f: ItemFilter): Pair<String, MutableList<Any?>> {
@@ -6153,6 +6192,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "out" -> where.add("COALESCE(qty_on_hand,0) <= 0.004")
             "low" -> where.add("COALESCE(qty_on_hand,0) > 0.004 AND COALESCE(min_qty,0) > 0.004 AND COALESCE(qty_on_hand,0) <= min_qty")
             "in" -> where.add("COALESCE(qty_on_hand,0) > 0.004")
+        }
+        if (!f.category.isNullOrBlank()) {
+            where.add("COALESCE(category,'') = ?")
+            args.add(f.category.trim())
         }
         val q = f.query?.trim().orEmpty()
         if (q.isNotEmpty()) {
@@ -6183,21 +6226,32 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val (where, args) = itemWhere(f)
         args.add(limit); args.add(offset)
         return sql.query(
-            "SELECT id, name, code, unit, qty_on_hand, qty, min_qty, COALESCE(stopped_at,'') FROM products WHERE $where " +
+            "SELECT id, name, code, unit, qty_on_hand, qty, min_qty, COALESCE(stopped_at,''), COALESCE(category,'') FROM products WHERE $where " +
                 "ORDER BY " + itemOrder(f.sort) + " LIMIT ? OFFSET ?",
             args,
         ).map {
             ItemRow(
-                id = it[0] as String,
-                name = it[1] as? String ?: "",
-                code = it[2] as? String,
-                unit = it[3] as? String,
-                onHand = Money.round2((it[4] as? Number)?.toDouble() ?: 0.0),
-                stored = (it[5] as? Number)?.toDouble() ?: 0.0,
-                minQty = (it[6] as? Number)?.toDouble() ?: 0.0,
-                stopped = (it[7] as? String).orEmpty().isNotBlank(),
+                id = it[ITEM_COL_ID] as String,
+                name = it[ITEM_COL_NAME] as? String ?: "",
+                code = it[ITEM_COL_CODE] as? String,
+                unit = it[ITEM_COL_UNIT] as? String,
+                onHand = Money.round2((it[ITEM_COL_ON_HAND] as? Number)?.toDouble() ?: 0.0),
+                stored = (it[ITEM_COL_STORED] as? Number)?.toDouble() ?: 0.0,
+                minQty = (it[ITEM_COL_MIN_QTY] as? Number)?.toDouble() ?: 0.0,
+                stopped = (it[ITEM_COL_STOPPED] as? String).orEmpty().isNotBlank(),
+                category = (it[ITEM_COL_CATEGORY] as? String)?.ifBlank { null },
             )
         }
+    }
+
+    /** **أقسام الأصناف** (#94): الأقسام المستخدمة فعلًا + الافتراضيين «بقالة» و«مشروبات». */
+    fun categories(): List<String> {
+        val used = sql.query(
+            "SELECT DISTINCT TRIM(COALESCE(category,'')) FROM products WHERE TRIM(COALESCE(category,'')) <> '' ORDER BY 1",
+            emptyList<String>(),
+        ).mapNotNull { (it[0] as? String)?.ifBlank { null } }
+        val defaults = listOf("بقالة", "مشروبات")
+        return (defaults + used.filter { it !in defaults }).distinct()
     }
 
     /**
@@ -6210,27 +6264,28 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val q = query?.trim().orEmpty()
         val rows = if (q.isEmpty()) {
             sql.query(
-                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products WHERE 1=1$stopFilter ORDER BY name LIMIT ? OFFSET ?",
+                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty, COALESCE(category,'') FROM products WHERE 1=1$stopFilter ORDER BY name LIMIT ? OFFSET ?",
                 listOf(limit, offset),
             )
         } else {
             // **البحث بالكود أو الرقم البديل** — المندوب بيدوّر باللي مكتوب على العلبة.
             sql.query(
-                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products " +
+                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty, COALESCE(category,'') FROM products " +
                     "WHERE (name LIKE ? OR code LIKE ? OR alt_code LIKE ? OR barcode LIKE ?)$stopFilter ORDER BY name LIMIT ? OFFSET ?",
                 listOf("%$q%", "%$q%", "%$q%", "%$q%", limit, offset),
             )
         }
         return rows.map {
             ItemRow(
-                id = it[0] as String,
-                name = it[1] as? String ?: "",
-                code = it[2] as? String,
-                unit = it[4] as? String,
-                onHand = Money.round2((it[5] as? Number)?.toDouble() ?: 0.0),
-                stored = (it[6] as? Number)?.toDouble() ?: 0.0,
-                minQty = (it[7] as? Number)?.toDouble() ?: 0.0,
-                altCode = it[3] as? String,
+                id = it[PICK_COL_ID] as String,
+                name = it[PICK_COL_NAME] as? String ?: "",
+                code = it[PICK_COL_CODE] as? String,
+                unit = it[PICK_COL_UNIT] as? String,
+                onHand = Money.round2((it[PICK_COL_ON_HAND] as? Number)?.toDouble() ?: 0.0),
+                stored = (it[PICK_COL_STORED] as? Number)?.toDouble() ?: 0.0,
+                minQty = (it[PICK_COL_MIN_QTY] as? Number)?.toDouble() ?: 0.0,
+                altCode = it[PICK_COL_ALT_CODE] as? String,
+                category = (it[PICK_COL_CATEGORY] as? String)?.ifBlank { null },
             )
         }
     }
@@ -6397,6 +6452,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val altCode: String? = null,
         /** **وقت إيقاف الصنف** — فاضي معناه بيتباع. شاشة التعديل بتحافظ عليه زي ما هو. */
         val stoppedAt: String? = null,
+        /** **قسم الصنف** — بيظهر في كارت الصنف وبيتحفظ مع التعديل. */
+        val category: String? = null,
     )
 
     fun itemDetail(id: String): ItemDetail? {
@@ -6404,7 +6461,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             """SELECT id, name, unit, qty, qty_delta, qty_on_hand, min_qty, count_ms, delta_after_count,
                       code, unit2_name, unit2_factor, unit2_price, sale_price, cost_price,
                       unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price, barcode, alt_code,
-                      COALESCE(stopped_at,'')
+                      COALESCE(stopped_at,''), COALESCE(category,'')
                FROM products WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
@@ -6493,7 +6550,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             tiers = qtyTiers(id),
             offers = qtyOffers(id),
             altCode = head[22] as? String,
-            stoppedAt = (head[23] as? String)?.ifBlank { null },
+            stoppedAt = (head[DETAIL_STOPPED_AT] as? String)?.ifBlank { null },
+            category = (head[DETAIL_CATEGORY] as? String)?.ifBlank { null },
         )
     }
 

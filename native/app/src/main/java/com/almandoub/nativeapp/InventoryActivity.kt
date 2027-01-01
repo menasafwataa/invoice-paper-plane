@@ -34,6 +34,7 @@ class InventoryActivity : ChildActivity() {
     private var query: String? = null
     /** **فلتر المخزون محفوظ**: الحالة (خلص/حد الطلب/فيه رصيد) والترتيب. */
     private var itemFilter = BackupStore.ItemFilter()
+    private lateinit var categoryRow: LinearLayout
     private var filterChip: TextView? = null
     private var filterRestored = false
     private var total = 0
@@ -91,6 +92,15 @@ class InventoryActivity : ChildActivity() {
             addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         root.addView(filterRow)
+
+        // **زراير الأقسام** (#94): «الكل» + الأقسام اللي عندك. الضغط بيفلتر القايمة كلها من القاعدة.
+        categoryRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(px(8), 0, px(8), px(2))
+        }
+        root.addView(categoryRow)
+        paintCategories()
 
         root.addView(Tokens.action(this, "+ صنف جديد", primary = true).apply {
             text = "+ صنف جديد"
@@ -298,6 +308,34 @@ class InventoryActivity : ChildActivity() {
         }.show()
     }
 
+    /** شرايح الأقسام: «الكل» + كل قسم مستخدم (أو الافتراضيين لو مفيش). */
+    private fun paintCategories() {
+        if (!::categoryRow.isInitialized) return
+        categoryRow.removeAllViews()
+        val names = ArrayList<String>()
+        names.add("")
+        names.addAll(try { db.categories() } catch (e: Throwable) { listOf("بقالة", "مشروبات") })
+        for (name in names) {
+            val label = if (name.isEmpty()) "الكل" else name
+            val chip = Tokens.action(this, label)
+            chip.textSize = 12f
+            val selected = (itemFilter.category ?: "") == name
+            chip.alpha = if (selected) 1f else 0.55f
+            chip.setOnClickListener {
+                itemFilter = itemFilter.copy(category = name.ifEmpty { null })
+                paintCategories()
+                reloadList()
+            }
+            categoryRow.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(px(2), 0, px(2), 0) })
+        }
+    }
+
+    private fun reloadList() {
+        lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
+        offset = 0; exhausted = false
+        loadPage()
+    }
+
     private fun loadPage() {
         if (!::db.isInitialized || loading || exhausted) return
         loading = true
@@ -339,7 +377,8 @@ class InventoryActivity : ChildActivity() {
                     val storedNote = ""
                     // **الكود جنب الاسم**: المندوب بيدوّر بالكود اللي على العلبة.
                     val codePrefix = if (r.code.isNullOrBlank()) "" else "[" + r.code + "] "
-                    lines.add("$codePrefix${r.name}\u0001$shownQty$storedNote\u0001$shownStatus")
+                    val catPrefix = if (r.category.isNullOrBlank()) "" else "· " + r.category + " "
+                    lines.add("$codePrefix${r.name} $catPrefix\u0001$shownQty$storedNote\u0001$shownStatus")
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()

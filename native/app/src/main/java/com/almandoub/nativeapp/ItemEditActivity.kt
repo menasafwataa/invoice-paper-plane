@@ -21,6 +21,8 @@ class ItemEditActivity : ChildActivity() {
     private lateinit var code: EditText
     private lateinit var barcode: EditText
     private lateinit var altCode: EditText
+    /** **قسم الصنف** (#94) — حقل واحد، والقايمة المقترحة من الأقسام المستخدمة + «بقالة»/«مشروبات». */
+    private lateinit var category: EditText
     private lateinit var unit: EditText
     private lateinit var unit2: EditText
     private lateinit var factor: EditText
@@ -100,6 +102,21 @@ class ItemEditActivity : ChildActivity() {
         })
         root.addView(barcodeRow)
         altCode = field(root, "الرقم البديل (اختياري) — البحث بيلاقي الصنف بيه كمان", decimal = false)
+        // **القسم**: حقل مكتوب + شرايح سريعة من الأقسام اللي عندك.
+        category = field(root, "القسم (بقالة · مشروبات · …)", decimal = false)
+        val chips = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, dp(4), 0, dp(8))
+        }
+        val known = try { db.categories() } catch (e: Throwable) { listOf("بقالة", "مشروبات") }
+        for (name in known.take(6)) {
+            val chip = Tokens.action(this, name)
+            chip.textSize = 12f
+            chip.setOnClickListener { category.setText(name) }
+            chips.addView(chip, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(2, 0, 2, 0) })
+        }
+        root.addView(chips)
         unit = field(root, "الوحدة (قطعة · كيلو …)", decimal = false)
         unit2 = field(root, "الوحدة الكبيرة (كرتونة …)", decimal = false)
         factor = field(root, "معامل الوحدة الكبيرة (مثال: ١٢ لو الكرتونة ١٢ قطعة)")
@@ -239,6 +256,7 @@ class ItemEditActivity : ChildActivity() {
         code.setText(d.code ?: "")
         barcode.setText(d.barcode ?: "")
         altCode.setText(d.altCode ?: "")
+        category.setText(d.category ?: "")
         unit.setText(d.unit ?: "")
         unit2.setText(d.unit2Name ?: "")
         factor.setText(if (d.unit2Factor > 1.0) Tokens.editNumber(d.unit2Factor) else "")
@@ -372,6 +390,7 @@ class ItemEditActivity : ChildActivity() {
         stoppedAt = stoppedAt,
         barcode = barcode.text.toString().trim().ifEmpty { null },
         altCode = altCode.text.toString().trim().ifEmpty { null },
+        category = category.text.toString().trim().ifEmpty { null },
         unit = unit.text.toString().trim().ifEmpty { null },
         unit2Name = unit2.text.toString().trim().ifEmpty { null },
         unit2Factor = num(factor),
