@@ -603,6 +603,157 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     }
 
     /**
+     * **جدول تجميع الأصناف اليومي** (`daily_product`) — **مشتق مش مصدر حقيقة**.
+     * القراءة منه بس لو `daily_product_ready = 1`؛ غير كده التقرير بيرجع للخام.
+     */
+    fun dailyProductsReady(): Boolean = meta("daily_product_ready") == "1"
+
+    fun invalidateDailyProducts() {
+        putMeta("daily_product_ready", "0")
+    }
+
+    /** **تحديث الجدول المشتق لأيام محددة** — جوه معاملة الحفظ/التعديل/الحذف. */
+    fun refreshDailyProducts(days: Collection<String>) {
+        if (!dailyProductsReady()) return
+        for (d in days.distinct()) {
+            if (d.isBlank()) continue
+            sql.exec("DELETE FROM daily_product WHERE cairo_day = ?", listOf(d))
+            sql.exec(
+                """INSERT INTO daily_product(cairo_day, product_id, qty, total, cost)
+                   SELECT i.cairo_day, COALESCE(t.product_id,''),
+                          COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.qty * COALESCE(t.unit_factor,1)
+                                            WHEN i.type = 'sale_return' THEN -t.qty * COALESCE(t.unit_factor,1)
+                                            ELSE 0 END),0),
+                          COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.total
+                                            WHEN i.type = 'sale_return' THEN -t.total ELSE 0 END),0),
+                          COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.qty * COALESCE(t.unit_cost,0)
+                                            WHEN i.type = 'sale_return' THEN -t.qty * COALESCE(t.unit_cost,0)
+                                            ELSE 0 END),0)
+                   FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+                   WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day = ?
+                     AND i.type IN ('cash_sale','credit_sale','sale_return')
+                   GROUP BY i.cairo_day, COALESCE(t.product_id,'')""",
+                listOf(d),
+            )
+        }
+    }
+
+    fun rebuildDailyProducts() {
+        invalidateDailyProducts()
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS daily_product (
+                cairo_day TEXT NOT NULL, product_id TEXT NOT NULL,
+                qty REAL, total REAL, cost REAL, PRIMARY KEY(cairo_day, product_id)
+            )""",
+        )
+        sql.transaction {
+            sql.exec("DELETE FROM daily_product")
+            sql.exec(
+                """INSERT INTO daily_product(cairo_day, product_id, qty, total, cost)
+                   SELECT i.cairo_day, COALESCE(t.product_id,''),
+                          COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.qty * COALESCE(t.unit_factor,1)
+                                            WHEN i.type = 'sale_return' THEN -t.qty * COALESCE(t.unit_factor,1)
+                                            ELSE 0 END),0),
+                          COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.total
+                                            WHEN i.type = 'sale_return' THEN -t.total ELSE 0 END),0),
+                          COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.qty * COALESCE(t.unit_cost,0)
+                                            WHEN i.type = 'sale_return' THEN -t.qty * COALESCE(t.unit_cost,0)
+                                            ELSE 0 END),0)
+                   FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+                   WHERE COALESCE(i.kept,1) = 1 AND i.type IN ('cash_sale','credit_sale','sale_return')
+                   GROUP BY i.cairo_day, COALESCE(t.product_id,'')""",
+            )
+        }
+        putMeta("daily_product_ready", "1")
+    }
+
+    fun dailyProductRows(from: String, to: String): List<List<Any?>> = sql.query(
+        """SELECT d.cairo_day, d.product_id, COALESCE(MAX(p.name), d.product_id, ''),
+                  COALESCE(SUM(d.qty),0), COALESCE(SUM(d.total),0), COALESCE(SUM(d.cost),0)
+           FROM daily_product d LEFT JOIN products p ON p.id = d.product_id
+           WHERE d.cairo_day >= ? AND d.cairo_day <= ?
+           GROUP BY d.cairo_day, d.product_id""",
+        listOf(from, to),
+    )
+
+    // ---------------------------------------------------------------- أعمار الديون المشتقة
+
+    /**
+     * **جدول أعمار الديون المشتق** (`party_day`): متبقي كل طرف في كل يوم.
+     *
+     * **مفتاح التحديث هو الطرف مش اليوم**: السند بيوزّع المدفوع FIFO على كل فواتير الطرف،
+     * فحفظ سند بيغيّر `remaining` على أيام تانية خالص. عشان كده أي طرف بيتأثر بيتعاد حسابه
+     * بالكامل من الخام جوه نفس المعاملة.
+     */
+    fun partyDayReady(): Boolean = meta("party_day_ready") == "1"
+
+    fun invalidatePartyDay() {
+        putMeta("party_day_ready", "0")
+    }
+
+    /** نفس حساب التقرير بالحرف: `remaining` لو محسوب، وإلا الإجمالي ناقص المدفوع (موجب بس). */
+    private fun dueExpr(): String =
+        "CASE WHEN COALESCE(i.remaining,-1) >= 0 THEN COALESCE(i.remaining,0) " +
+            "ELSE (CASE WHEN COALESCE(i.total,0) - COALESCE(i.paid,0) > 0 THEN COALESCE(i.total,0) - COALESCE(i.paid,0) ELSE 0 END) END"
+
+    private val partyDayInsert: String
+        get() = """INSERT INTO party_day(party_key, party_name, cairo_day, side, due)
+                   SELECT pid, nm, day, side, COALESCE(SUM(due),0) FROM (
+                     SELECT COALESCE(i.party_key, i.party_id, '') AS pid,
+                            COALESCE(i.party_name, p.name, '') AS nm,
+                            i.cairo_day AS day,
+                            CASE WHEN i.type IN ('cash_sale','credit_sale') THEN 'customer' ELSE 'supplier' END AS side,
+                            """ + dueExpr() + """ AS due
+                     FROM invoices i LEFT JOIN parties p ON p.id = COALESCE(i.party_key, i.party_id)
+                     WHERE COALESCE(i.kept,1) = 1 AND i.type IN ('cash_sale','credit_sale','purchase')
+                       AND COALESCE(i.party_key, i.party_id, '') = ?
+                   ) WHERE due > 0.004
+                   GROUP BY pid, nm, day, side"""
+
+    /** **إعادة حساب طرف واحد** (كل أيامه) — بيتنادى جوه معاملة الحفظ/التعديل/الحذف. */
+    fun refreshPartyDayFor(partyKeys: Collection<String>) {
+        if (!partyDayReady()) return
+        for (k in partyKeys.distinct()) {
+            if (k.isBlank()) continue
+            sql.exec("DELETE FROM party_day WHERE party_key = ?", listOf(k))
+            sql.exec(partyDayInsert, listOf(k))
+        }
+    }
+
+    fun rebuildPartyDay() {
+        invalidatePartyDay()
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS party_day (
+                party_key TEXT NOT NULL, party_name TEXT NOT NULL, cairo_day TEXT NOT NULL,
+                side TEXT NOT NULL, due REAL, PRIMARY KEY(party_key, party_name, cairo_day, side)
+            )""",
+        )
+        sql.transaction {
+            sql.exec("DELETE FROM party_day")
+            sql.exec(
+                """INSERT INTO party_day(party_key, party_name, cairo_day, side, due)
+                   SELECT pid, nm, day, side, COALESCE(SUM(due),0) FROM (
+                     SELECT COALESCE(i.party_key, i.party_id, '') AS pid,
+                            COALESCE(i.party_name, p.name, '') AS nm,
+                            i.cairo_day AS day,
+                            CASE WHEN i.type IN ('cash_sale','credit_sale') THEN 'customer' ELSE 'supplier' END AS side,
+                            """ + dueExpr() + """ AS due
+                     FROM invoices i LEFT JOIN parties p ON p.id = COALESCE(i.party_key, i.party_id)
+                     WHERE COALESCE(i.kept,1) = 1 AND i.type IN ('cash_sale','credit_sale','purchase')
+                   ) WHERE due > 0.004
+                   GROUP BY pid, nm, day, side""",
+            )
+        }
+        putMeta("party_day_ready", "1")
+    }
+
+    fun partyDayRows(from: String, to: String, side: String): List<List<Any?>> = sql.query(
+        """SELECT party_key, party_name, cairo_day, COALESCE(due,0)
+           FROM party_day WHERE cairo_day >= ? AND cairo_day <= ? AND side = ?""",
+        listOf(from, to, side),
+    )
+
+    /**
      * **إضافات الشكل على قاعدة موجودة** — من غير مسح ولا إعادة استيراد:
      * مستويات الوحدة ٣ و٤ في `products` وجدول `settings`.
      *
@@ -790,6 +941,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // قاعدة موجودة بالفعل: الجداول الجديدة بتتبني وتتزامن مع كل فتحة (استعلام بصمة رخيص).
         syncSideProjections()
         // وبعد أول تنفيذ كامل، العلامة بتخلي الفتحات الجاية تتخطى الـ٢٥ فهرس والـANALYZE.
+        try {
+            if (!dailyProductsReady()) rebuildDailyProducts()
+        } catch (ignored: Throwable) {
+            invalidateDailyProducts()
+        }
+        try {
+            if (!partyDayReady()) rebuildPartyDay()
+        } catch (ignored: Throwable) {
+            invalidatePartyDay()
+        }
         putMeta("additions_verified", ADDITIONS)
     }
 
@@ -2409,6 +2570,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "SELECT DISTINCT product_id FROM invoice_items WHERE invoice_id = ? AND product_id IS NOT NULL",
             listOf(id),
         ).mapNotNull { it[0] as? String }
+        val goneDay = sql.query("SELECT cairo_day FROM invoices WHERE id = ? LIMIT 1", listOf(id))
+            .firstOrNull()?.get(0) as? String
         sql.transaction {
             if (stockApplied) {
                 val lines = sql.query(
@@ -2461,6 +2624,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                     listOf((head[2] as? String ?: "") to (head[0] as? String ?: "")),
                 )
             }
+            goneDay?.let { refreshDailyProducts(listOf(it)) }
             logAdd(id, "invoice", "حذف", "المستند", head[0] as? String ?: null, null)
         }
         // **صور المستند بتتمسح معاه** (١ يناير ٢٠٢٧): الصفوف هنا، والملفات من `Photos`
@@ -2942,6 +3106,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             step("save.refund") { syncRefundVoucher(id) }
             step("save.derived") { computeDerivedForInvoice(id) }
             step("save.block") { writeBlock(id) }
+            // **الجداول المشتقة في نفس المعاملة** — بعد ما البنود والرصيد اتكتبوا.
+            refreshDailyProducts(listOf(cairoDay(draft.createdAt)))
             // **ختم الشركة النشطة** على المستند الجديد (قرار مينا ١ يناير).
             stampCompany("invoices", id)
             logAdd(id, "invoice", "إنشاء", "المستند", null, "اتحفظ")
@@ -3088,6 +3254,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             // المستند اللي كميته متسجّلة جوه `products.qty` بيتظبط بالفرق؛ اللي كميته بتتحسب من
             // بنوده (زي كل المستورد) مفيش حاجة تتظبط فيه.
             step("upd.stock.new") { if (stockApplied) applyStock(draft.type, draft.lines, 1.0) }
+            refreshDailyProducts(listOf(cairoDay(createdAt)))
             // **شراء**: تكلفة الصنف على الكارت بتتحدّث مع التعديل كمان.
             step("upd.cost") { applyPurchaseCost(draft.type, draft.lines) }
             step("upd.refund") { syncRefundVoucher(id) }
@@ -3639,7 +3806,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             step("d.remaining.noparty") { computeInvoiceRemaining(null, id) }
             sql.exec("UPDATE invoices SET previous = 0, balance_after = COALESCE(party_effect,0) WHERE id = ?", listOf(id))
         }
-    }
+            // **أعمار الديون المشتقة**: الطرف اللي اتأثر (فاتورة · سند · تعديل · حذف) يتعاد حسابه.
+        refreshPartyDayFor(parties)
+}
 
     /** مستند واحد: نفس إعادة الحساب المقيّدة. */
     private fun computeDerivedForInvoice(invoiceId: String) {
