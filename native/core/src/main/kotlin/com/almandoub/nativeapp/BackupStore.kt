@@ -394,6 +394,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_ident ON invoices(type, number)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_day ON invoices(cairo_day)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_line_inv ON invoice_items(invoice_id)")
+        // **استعلام سعر الصنف**: بيدوّر على بنود صنف واحد جوه فواتير الشراء كلها.
+        sql.exec("CREATE INDEX IF NOT EXISTS i_line_product ON invoice_items(product_id)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_pay_party ON payments(party_id)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_pay_key ON payments(party_key)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_mv_prod ON stock_movements(product_id)")
@@ -4124,6 +4126,65 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             )
         }
     }
+
+    /**
+     * **استعلام سعر الصنف**: كل مرة اشترينا فيها الصنف، من فواتير الشراء الفعلية —
+     * مش سعر محفوظ في الكارت. التاريخ والمورد والسعر والكمية، الأحدث الأول.
+     */
+    data class PriceHit(
+        val date: String,
+        val supplier: String,
+        val price: Double,
+        val qty: Double,
+        val number: String,
+        val invoiceId: String,
+    )
+
+    /** ملخّص فوق القايمة: آخر سعر · أقل سعر · متوسط آخر ٣. */
+    data class PriceSummary(val last: Double, val lowest: Double, val avgLast3: Double, val count: Int)
+
+    /** شرط واحد لكل الاستعلامات: بند في فاتورة شراء محتفظ بيها. */
+    private val purchaseLineWhere =
+        " FROM invoice_items i JOIN invoices v ON v.id = i.invoice_id " +
+            "WHERE i.product_id = ? AND v.type = 'purchase' AND COALESCE(v.kept, 1) = 1"
+
+    /** عدد مرات الشراء — بيتعرض «١٢ مرة شراء» بدل ما الشاشة تلف على كل الصفوف. */
+    fun purchaseCount(productId: String): Int =
+        (sql.query("SELECT COUNT(*)" + purchaseLineWhere, listOf(productId))
+            .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
+
+    fun purchasePriceSummary(productId: String): PriceSummary? {
+        val count = purchaseCount(productId)
+        if (count == 0) return null
+        // **استعلام واحد** لأول ٣ صفوف (الأحدث)، وواحد للأقل سعر — مش لفّة في الرام.
+        val top = sql.query(
+            "SELECT i.price" + purchaseLineWhere + " ORDER BY v.created_ms DESC, v.number_tail DESC LIMIT 3",
+            listOf(productId),
+        ).mapNotNull { (it[0] as? Number)?.toDouble() }
+        val lowest = (sql.query(
+            "SELECT MIN(i.price)" + purchaseLineWhere, listOf(productId),
+        ).firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+        val last = top.firstOrNull() ?: 0.0
+        val avg3 = if (top.isEmpty()) 0.0 else Money.round2(top.sum() / top.size)
+        return PriceSummary(last = Money.round2(last), lowest = Money.round2(lowest), avgLast3 = avg3, count = count)
+    }
+
+    /** صفحة من القايمة — ٢٠ سطر الأول، و«المزيد» بيزوّد ٢٠. */
+    fun purchasePricePage(productId: String, offset: Int, limit: Int): List<PriceHit> =
+        sql.query(
+            "SELECT v.cairo_day, v.party_name, i.price, i.qty, v.number, v.id" + purchaseLineWhere +
+                " ORDER BY v.created_ms DESC, v.number_tail DESC LIMIT ? OFFSET ?",
+            listOf(productId, limit, offset),
+        ).map {
+            PriceHit(
+                date = it[0] as? String ?: "",
+                supplier = it[1] as? String ?: "",
+                price = Money.round2((it[2] as? Number)?.toDouble() ?: 0.0),
+                qty = Money.round2((it[3] as? Number)?.toDouble() ?: 0.0),
+                number = it[4] as? String ?: "",
+                invoiceId = it[5] as String,
+            )
+        }
 
     data class ItemMovement(
         val kind: String,

@@ -50,6 +50,11 @@ class ItemActivity : ChildActivity() {
                 )
             }
         })
+        // **استعلام السعر**: كل مرة اشترينا فيها الصنف من فواتير الشراء الفعلية، بأسعارها.
+        col.addView(Tokens.action(this, "").apply {
+            text = "استعلام السعر"
+            setOnClickListener { showPriceQuery(detail.id, detail.name) }
+        })
 
         // **الجرد**: اكتب اللي عدّيته واعتمده، والكمية المخزّنة تبقى هي، مع حركة مسجّلة.
         val countBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -62,7 +67,7 @@ class ItemActivity : ChildActivity() {
         countBox.addView(Tokens.action(this, "").apply {
             text = "اعتمد الجرد"
             setOnClickListener {
-                val counted = field.text.toString().trim().toDoubleOrNull()
+                val counted = Tokens.parseNumber(field.text)
                 if (counted == null) {
                     Tokens.dialog(this@ItemActivity).setMessage("اكتب الكمية اللي عدّيتها")
                         .setPositiveButton("تمام", null).show()
@@ -141,6 +146,8 @@ class ItemActivity : ChildActivity() {
         setContentView(scroll)
     }
 
+    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
     private fun title(t: String): TextView = TextView(this).apply {
         text = t; textSize = 20f; setTypeface(typeface, Typeface.BOLD); setPadding(0, 20, 0, 8)
     }
@@ -159,5 +166,83 @@ class ItemActivity : ChildActivity() {
 
     private fun small(t: String): TextView = TextView(this).apply {
         text = t; textSize = 13f; setTextColor(Tokens.textMuted); setPadding(0, 10, 0, 4)
+    }
+
+    /**
+     * **قايمة استعلام السعر**: ٢٠ سطر الأول و«المزيد» بيزوّد ٢٠.
+     * الأرقام من `purchasePriceSummary` و`purchasePricePage` — استعلام واحد لكل صفحة،
+     * مش لفّة في الرام، عشان صنف عنده ٥٠٠ فاتورة شراء ما يعلّقش الشاشة.
+     */
+    private fun showPriceQuery(productId: String, productName: String) {
+        val db = AndroidDb.get(this)
+        val summary = db.purchasePriceSummary(productId)
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        if (summary == null) {
+            list.addView(TextView(this).apply {
+                text = "مفيش مشتريات مسجلة للصنف ده"
+                textSize = 15f
+                setTextColor(Tokens.textSecondary)
+                setPadding(8, 24, 8, 24)
+            })
+        } else {
+            val stats = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Tokens.plate(this@ItemActivity, Tokens.surface, Tokens.border)
+                setPadding(dp(12), dp(10), dp(12), dp(14))
+            }
+            stats.addView(Tokens.captionView(this, "آخر سعر · أقل سعر · متوسط آخر ٣  (${summary.count} مرة شراء)"))
+            stats.addView(Tokens.numberView(this, Tokens.money(summary.last), Tokens.statNumber, Tokens.textPrimary))
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            row.addView(Tokens.labelView(this, "أقل ${Tokens.money(summary.lowest)}"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(Tokens.labelView(this, "متوسط ${Tokens.money(summary.avgLast3)}"), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            stats.addView(row)
+            list.addView(stats, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+
+            var offset = 0
+            val more = Tokens.action(this, "").apply { text = "المزيد" }
+            fun loadPage() {
+                val page = db.purchasePricePage(productId, offset, PRICE_PAGE)
+                offset += page.size
+                for (h in page) {
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        background = Tokens.plate(this@ItemActivity, Tokens.surface, Tokens.border)
+                        setPadding(dp(12), dp(8), dp(12), dp(12))
+                    }
+                    val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    top.addView(TextView(this).apply {
+                        text = h.supplier.ifBlank { "بدون مورد" }
+                        textSize = Tokens.rowTitle
+                        setTypeface(typeface, Typeface.BOLD)
+                        setTextColor(Tokens.textPrimary)
+                    }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    top.addView(TextView(this).apply {
+                        text = Tokens.money(h.price)
+                        textSize = Tokens.rowNumber
+                        setTypeface(typeface, Typeface.BOLD)
+                        setTextColor(Tokens.textPrimary)
+                    })
+                    card.addView(top)
+                    card.addView(Tokens.captionView(this, Tokens.ltr(h.date) + "  ·  " + productName + "  ·  كمية " + Paper.qtyText(h.qty)))
+                    list.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+                }
+                // الزرار يفضل آخر حاجة، ويختفي لما مفيش صفحات تانية.
+                if (list.indexOfChild(more) >= 0) list.removeView(more)
+                if (offset < summary.count) list.addView(more)
+            }
+            more.setOnClickListener { loadPage() }
+            loadPage()
+        }
+        Tokens.dialog(this)
+            .setTitle("استعلام سعر · " + productName)
+            .setView(scroll)
+            .setNegativeButton("تمام", null)
+            .show()
+    }
+
+    private companion object {
+        /** صفحة القايمة: ٢٠ سطر الأول، و«المزيد» بيزوّد ٢٠. */
+        const val PRICE_PAGE = 20
     }
 }

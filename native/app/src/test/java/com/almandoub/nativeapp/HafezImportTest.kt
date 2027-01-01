@@ -147,4 +147,66 @@ class HafezImportTest {
         assertEquals(first, s.countInvoices())
         assertEquals(firstPay, s.countVouchers())
     }
+
+    /**
+     * **أرقام المستندات** بعد الاستيراد = مسلسل الملف بالحرف، مش أي عمود فلوس.
+     * الملف بيحط المسلسل في `remaining_amount` (١، ٢، ٣ … ١٣٢٨٠) — اتأكدت من الملف نفسه.
+     */
+    @Test
+    fun document_numbers_are_the_file_serials() {
+        assertTrue("ملف احفظ الفواتير مش موجود: $file", file.exists())
+        // المسلسل الحقيقي لكل مستند، من الملف مباشرة.
+        val expected = HashMap<String, String>()
+        val src = HafezSqlite.open(file.absolutePath)
+        src.bills { b -> if (b.type == "0" || b.type == "1") expected[b.guid] = b.serial.toString() }
+        val (s, _, _) = importAll()
+
+        var checked = 0
+        val bad = ArrayList<String>()
+        var offset = 0
+        while (true) {
+            val page = s.pageInvoices(offset, 500, null)
+            if (page.isEmpty()) break
+            for (r in page) {
+                val want = expected[r.id] ?: continue
+                checked++
+                if (r.number != want) bad.add("${r.id}: الرقم ${r.number} والمطلوب $want")
+            }
+            offset += page.size
+        }
+        println("== أرقام المستندات: اتأكدت $checked · مخالف ${bad.size}")
+        assertTrue("مفيش فواتير اتقارنت", checked > 10000)
+        assertEquals("أرقام المستندات مش مسلسل الملف: " + bad.take(3), emptyList<String>(), bad.take(3))
+    }
+
+    /** **المورد يفضل مورد**: الطرف بيتعرّف بكيّه (`merchant_ref`) مش باسمه. */
+    @Test
+    fun supplier_bills_stay_with_the_supplier() {
+        assertTrue("ملف احفظ الفواتير مش موجود: $file", file.exists())
+        // مورد حقيقي من الملف + أول فاتورة ليه.
+        var supRef = ""
+        var supName = ""
+        val src = HafezSqlite.open(file.absolutePath)
+        for (m in src.merchants()) {
+            if (m.kind?.trim() == "S" && !m.name.isNullOrBlank()) { supRef = m.guid; supName = m.name!!.trim(); break }
+        }
+        assertTrue("مفيش موردين في الملف", supRef.isNotEmpty())
+        var billGuid = ""
+        HafezSqlite.open(file.absolutePath).bills { b ->
+            if (billGuid.isEmpty() && b.merchantRef == supRef) billGuid = b.guid
+        }
+        val (s, _, _) = importAll()
+
+        val suppliers = s.partiesPage(0, 5000, "supplier").filter { it.id == "hf-m-$supRef" }
+        val customers = s.partiesPage(0, 5000, "customer").filter { it.id == "hf-m-$supRef" }
+        println("== المورد $supName · في الموردين ${suppliers.size} · في العملاء ${customers.size} · أول فاتورة $billGuid")
+        assertEquals("المورد اتحوّل لعميل", 0, customers.size)
+        assertEquals("المورد مش موجود في الموردين", 1, suppliers.size)
+
+        val inv = s.pageInvoices(0, 100000, null).firstOrNull { it.id == billGuid }
+        if (inv != null) {
+            val detail = s.invoiceDetail(billGuid)
+            assertEquals("فاتورة المورد اتربطت بطرف تاني", "hf-m-$supRef", detail?.partyId)
+        }
+    }
 }

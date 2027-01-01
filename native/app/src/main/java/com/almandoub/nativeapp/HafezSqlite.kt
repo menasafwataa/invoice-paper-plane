@@ -66,20 +66,29 @@ class HafezSqlite private constructor(private val db: SQLiteDatabase) : HafezSou
      * كل مستند بياخد بنوده من استعلام واحد على مفتاح `bill_guid`.
      */
     override fun bills(onBill: (HfBill) -> Unit) {
+        // **الأعمدة اللي الملف الحقيقي فيه** (اتأكدت من `backup_2026-12-31`: ١٣٬١٤٤ مستند):
+        // guid · merchant_ref (مفتاح الطرف) · merchant_name · merchant_type · bill_date ·
+        // bill_total · paid_amount · remaining_amount · bill_remarks.
+        // - `remaining_amount` في الملف ده **مسلسل المستند** (١، ٢، ٣ … ١٣٢٨٠) — مش فلوس.
+        // - نوع المستند من `bill_remarks.billType` (٠ نقدي · ١ آجل · ٣ قبض · ٤ صرف)،
+        //   وعمود `merchant_type` بيطابقه في الملف ده، فبناخد الـJSON وبنرجع للعمود لو ناقص.
         db.rawQuery(
-            "SELECT guid, merchant_name, merchant_type, bill_date, bill_total, paid_amount, remaining_amount, bill_remarks " +
-                "FROM Bill ORDER BY remaining_amount",
+            "SELECT guid, merchant_ref, merchant_name, merchant_type, bill_date, bill_total, " +
+                "paid_amount, remaining_amount, bill_remarks FROM Bill ORDER BY remaining_amount",
             null,
         ).use { c ->
             while (c.moveToNext()) {
                 val g = c.getString(0)
-                val remarks = if (c.isNull(7)) null else c.getString(7)
-                val notes = try {
-                    if (remarks.isNullOrBlank()) null
-                    else org.json.JSONObject(remarks).optString("notes", "").ifBlank { null }
+                val merchantRef = if (c.isNull(1)) "" else (c.getString(1) ?: "")
+                val remarks = if (c.isNull(8)) null else c.getString(8)
+                val json = try {
+                    if (remarks.isNullOrBlank()) null else org.json.JSONObject(remarks)
                 } catch (e: Exception) {
                     null
                 }
+                val notes = json?.optString("notes", "")?.ifBlank { null }
+                val billType = if (json != null && json.has("billType")) json.optInt("billType", -1) else -1
+                val typeCol = if (c.isNull(3)) "" else (c.getString(3) ?: "")
                 val lines = ArrayList<HfLine>(4)
                 db.rawQuery(
                     "SELECT item_name, item_quantity, item_price, item_total FROM BillItem WHERE bill_guid = ? ORDER BY rowid",
@@ -99,12 +108,13 @@ class HafezSqlite private constructor(private val db: SQLiteDatabase) : HafezSou
                 onBill(
                     HfBill(
                         guid = g,
-                        merchant = c.getString(1) ?: "",
-                        type = (c.getString(2) ?: "0").trim(),
-                        dateMs = if (c.isNull(3)) 0L else c.getLong(3),
-                        total = if (c.isNull(4)) 0.0 else c.getDouble(4),
-                        paid = if (c.isNull(5)) 0.0 else c.getDouble(5),
-                        serial = if (c.isNull(6)) 0L else c.getDouble(6).toLong(),
+                        merchantRef = merchantRef,
+                        merchant = c.getString(2) ?: "",
+                        type = (if (billType >= 0) billType.toString() else typeCol).trim(),
+                        dateMs = if (c.isNull(4)) 0L else c.getLong(4),
+                        total = if (c.isNull(5)) 0.0 else c.getDouble(5),
+                        paid = if (c.isNull(6)) 0.0 else c.getDouble(6),
+                        serial = if (c.isNull(7)) 0L else c.getDouble(7).toLong(),
                         notes = notes,
                         items = lines,
                     ),

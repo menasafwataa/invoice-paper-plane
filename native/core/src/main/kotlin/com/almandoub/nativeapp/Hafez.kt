@@ -17,6 +17,8 @@ import java.util.zip.GZIPOutputStream
  */
 data class HfBill(
     val guid: String,
+    /** **مفتاح الطرف** في الملف (`merchant_ref`) — التعرّف بالكيّ مش بالاسم. */
+    val merchantRef: String,
     val merchant: String,
     /** ٠ نقدي · ١ آجل · ٣ سند تحصيل · ٤ سند إضافة. */
     val type: String,
@@ -78,7 +80,11 @@ object Hafez {
         null
     }
 
-    private fun partyIdOf(merchant: String): String = "hf-m-" + merchant.trim()
+    /** معرّف الطرف = معرّف التاجر في الملف (`Merchant.guid`)، مش اسمه. */
+    private fun partyIdOf(ref: String): String = "hf-m-" + ref.trim()
+
+    /** صفوف مش أطراف: عدّادات البرنامج القديم وإعداداته. */
+    private val JUNK_MERCHANTS = setOf("BILL_COUNTER", "RETURN_COUNTER", "SETTINGS")
 
     private fun productRow(id: String, name: String, stock: Double): JSONObject = JSONObject()
         .put("id", id).put("name", name).put("code", JSONObject.NULL)
@@ -96,18 +102,27 @@ object Hafez {
         val merchants = source.merchants()
         val items = source.items()
 
-        val merchantByName = LinkedHashMap<String, HfMerchant>()
+        val merchantByRef = LinkedHashMap<String, HfMerchant>()
+        val merchantNameByRef = LinkedHashMap<String, String>()
         for (m in merchants) {
+            val ref = m.guid.trim()
             val n = m.name?.trim().orEmpty()
-            if (n.isEmpty()) continue
-            if (!merchantByName.containsKey(n)) merchantByName[n] = m
+            // **مش أطراف**: عدّادات البرنامج وإعداداته وصفوف من غير نوع صالح.
+            if (ref.isEmpty() || n.isEmpty() || ref in JUNK_MERCHANTS) continue
+            val kind = m.kind?.trim().orEmpty()
+            if (kind != "C" && kind != "S") continue
+            if (!merchantByRef.containsKey(ref)) {
+                merchantByRef[ref] = m
+                merchantNameByRef[ref] = n
+            }
         }
         val parties = ArrayList<JSONObject>()
         val dues = LinkedHashMap<String, Double>()
         val partyKind = LinkedHashMap<String, String>()
-        for ((name, m) in merchantByName) {
+        for ((ref, m) in merchantByRef) {
+            val name = merchantNameByRef[ref] ?: continue
             val kind = if (m.kind?.trim() == "S") "supplier" else "customer"
-            val id = partyIdOf(name)
+            val id = partyIdOf(ref)
             partyKind[id] = kind
             parties.add(
                 JSONObject()
@@ -154,18 +169,22 @@ object Hafez {
         try {
             source.bills { b ->
                 val t = b.type.trim()
+                val partyRef = b.merchantRef.trim().ifBlank { b.merchant.trim() }
+                val pid = partyIdOf(partyRef)
+                val partyName = b.merchant.trim().ifBlank { merchantNameByRef[partyRef] ?: "" }
                 if (t == "0" || t == "1") {
                     val notes = notesOf(b.notes)
                     val at = iso(b.dateMs)
-                    val paidUp = b.paid >= b.total - 0.005
-                    val type = if (paidUp) "cash_sale" else "credit_sale"
-                    if (paidUp) cashSales++ else creditSales++
+                    // **النوع من الملف** (٠ نقدي · ١ آجل)، مش من «اتدفعت ولا لأ»: فاتورة آجلة
+                    // اتدفعت بعدين بتفضل آجلة، وإلا التقارير تنقلب.
+                    val type = if (t == "0") "cash_sale" else "credit_sale"
+                    if (t == "0") cashSales++ else creditSales++
                     val row = JSONObject()
                         .put("id", b.guid)
                         .put("number", b.serial.toString())
                         .put("invoice_type", type)
-                        .put("party_id", partyIdOf(b.merchant))
-                        .put("party_name", b.merchant)
+                        .put("party_id", pid)
+                        .put("party_name", partyName)
                         .put("total", b.total)
                         .put("paid_amount", b.paid)
                         .put("created_at", at)
@@ -212,7 +231,6 @@ object Hafez {
                         itemW.write(li.toString())
                     }
                 } else if (t == "3" || t == "4") {
-                    val pid = partyIdOf(b.merchant)
                     val kind = partyKind[pid] ?: "customer"
                     val normal = if (kind == "supplier") "out" else "in"
                     val direction = if (t == "3") normal else (if (normal == "in") "out" else "in")
@@ -234,14 +252,12 @@ object Hafez {
                     )
                     payments++
                 }
-                // أطراف ظهرت في الفواتير ومش في جدول التجار
-                val name = b.merchant.trim()
-                if (name.isNotEmpty() && !partyKind.containsKey(partyIdOf(name))) {
-                    val id = partyIdOf(name)
-                    partyKind[id] = "customer"
+                // أطراف ظهرت في الفواتير ومش في جدول التجار — بالكيّ مش بالاسم.
+                if (partyRef.isNotEmpty() && partyName.isNotEmpty() && !partyKind.containsKey(pid)) {
+                    partyKind[pid] = "customer"
                     parties.add(
                         JSONObject()
-                            .put("id", id).put("name", name).put("kind", "customer")
+                            .put("id", pid).put("name", partyName).put("kind", "customer")
                             .put("phone", JSONObject.NULL).put("opening_balance", 0.0)
                             .put("price_list_id", JSONObject.NULL),
                     )
