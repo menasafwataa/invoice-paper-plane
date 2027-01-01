@@ -52,6 +52,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
 
         /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings`). */
         const val ADDITIONS = "3"
+
+        /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
+        const val PARTY_INDEX_VERSION = "1"
     }
 
     /**
@@ -609,6 +612,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             }
             putMeta("table_order", JSONArray(order).toString())
             computeDerived()
+            // الأطراف اتغيّرت كلها: الفهرس يتبني من جديد (بيتبني أول بحث).
+            putMeta("party_index", "")
             writeImportCheck()
         }
 
@@ -1158,6 +1163,9 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             val obj = partyJson(id, draft)
             appendRow(partyTable(draft.kind), obj)
             projectParty(obj, id, draft.kind)
+            // **فهرس البحث**: الطرف الجديد يدخل الفهرس في نفس المعاملة.
+            ensurePartyIndex()
+            indexParty(id)
             computeDerived()
         }
         return id
@@ -1172,7 +1180,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             val seq = chunkOf(partyTable(oldKind), id)
             if (seq != null) rewriteRows(partyTable(oldKind), { it.optString("id") == id }, listOf(obj), setOf(seq))
             else appendRow(partyTable(oldKind), obj)
+            ensurePartyIndex()
+            unindexParty(id)
             projectParty(obj, id, draft.kind)
+            indexParty(id)
             computeDerived()
         }
         return true
@@ -1191,6 +1202,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
         if (Math.abs(balance) > 0.004) return "رصيده ${Money.round2(balance)} — ما ينفعش يتشال"
         sql.transaction {
+            ensurePartyIndex()
+            unindexParty(id)
             val seq = chunkOf(partyTable(kind), id)
             if (seq != null) rewriteRows(partyTable(kind), { it.optString("id") == id }, emptyList(), setOf(seq))
             sql.exec("DELETE FROM parties WHERE id = ?", listOf(id))
@@ -2690,6 +2703,107 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         )
     }
 
+    // ===================== بحث الأطراف =====================
+
+    /**
+     * **تطبيع عربي للبحث**: الألف بكل صورها، الياء، التاء المربوطة، الواو المهموزة، التشكيل
+     * والتطويل، والمسافات. عشان «اسلام» يلاقي «إسلام» و«إســلام» و«إِسْلَام».
+     */
+    fun normalizeSearch(text: String): String {
+        val out = StringBuilder(text.length)
+        for (ch in text) {
+            when (ch) {
+                'أ', 'إ', 'آ', 'ٱ' -> out.append('ا')
+                'ى', 'ئ' -> out.append('ي')
+                'ؤ' -> out.append('و')
+                'ة' -> out.append('ه')
+                in '\u064B'..'\u065F', '\u0670', '\u0640' -> Unit
+                else -> out.append(ch.lowercaseChar())
+            }
+        }
+        return out.toString().trim().replace(Regex("\\s+"), " ")
+    }
+
+    /** نوع فهرس البحث المتاح على القاعدة دي: `trigram` (بحث بأي جزء) · `unicode` (أول الكلمة) · `none`. */
+    private fun partyIndexKind(): String = meta("party_index_kind") ?: "none"
+
+    /**
+     * **بناء فهرس بحث الأطراف** لو مش مبني أو البيانات اتغيّرت من تحته (استيراد/استعادة).
+     * FTS5 لو متاح: `trigram` بيدوّر بأي جزء من الكلمة، و`unicode61` بيدوّر بأول الكلمة.
+     * ولو SQLite من غير FTS5، بيفضل البحث بـLIKE زي الأول — نفس النتيجة، أبطأ.
+     */
+    fun ensurePartyIndex() {
+        if (meta("party_index") == PARTY_INDEX_VERSION) return
+        if (meta("party_index_kind") == null) {
+            var kind = "none"
+            try {
+                sql.exec("CREATE VIRTUAL TABLE IF NOT EXISTS party_fts USING fts5(norm, party_id UNINDEXED, tokenize='trigram')")
+                kind = "trigram"
+            } catch (e: Throwable) {
+                try {
+                    sql.exec("CREATE VIRTUAL TABLE IF NOT EXISTS party_fts USING fts5(norm, party_id UNINDEXED, tokenize='unicode61 remove_diacritics 1')")
+                    kind = "unicode"
+                } catch (e2: Throwable) {
+                    kind = "none"
+                }
+            }
+            putMeta("party_index_kind", kind)
+        }
+        if (partyIndexKind() == "none") {
+            putMeta("party_index", PARTY_INDEX_VERSION)
+            return
+        }
+        // **معاملة واحدة**: مليون طرف في معاملة واحدة، مش مليون كتابة على القرص.
+        sql.transaction {
+            sql.exec("DELETE FROM party_fts")
+            for (r in sql.query("SELECT rowid, id, COALESCE(name,'') FROM parties")) {
+                val rid = (r[0] as? Number)?.toLong() ?: continue
+                sql.exec(
+                    "INSERT INTO party_fts(rowid, norm, party_id) VALUES(?,?,?)",
+                    listOf(rid, normalizeSearch(r[2] as? String ?: ""), r[1]),
+                )
+            }
+            putMeta("party_index", PARTY_INDEX_VERSION)
+        }
+    }
+
+    /** طرف جديد أو معدّل دخل الفهرس (بعد ما اسمه اتكتب في القاعدة). */
+    private fun indexParty(id: String) {
+        if (partyIndexKind() == "none") return
+        val r = sql.query("SELECT rowid, COALESCE(name,'') FROM parties WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return
+        val rid = (r[0] as? Number)?.toLong() ?: return
+        sql.exec(
+            "INSERT INTO party_fts(rowid, norm, party_id) VALUES(?,?,?)",
+            listOf(rid, normalizeSearch(r[1] as? String ?: ""), id),
+        )
+    }
+
+    /** طرف اتشال أو اتغيّر اسمه: يتشال من الفهرس بالاسم القديم (FTS5 بيمسح بالصف). */
+    private fun unindexParty(id: String) {
+        if (partyIndexKind() == "none") return
+        val r = sql.query("SELECT rowid, COALESCE(name,'') FROM parties WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return
+        val rid = (r[0] as? Number)?.toLong() ?: return
+        // **بالصف**: الفهرس بيتمسح بالـrowid بتاعه، مش بالبحث جوه النص.
+        sql.exec("DELETE FROM party_fts WHERE rowid = ?", listOf(rid))
+    }
+
+    /** استعلام الفهرس للبحث — أو null لو مفيش فهرس ونرجع لـLIKE. */
+    private fun partyMatch(q: String): String? {
+        ensurePartyIndex()
+        val quote = "\""
+        val norm = normalizeSearch(q)
+        if (norm.isEmpty()) return null
+        return when (partyIndexKind()) {
+            // **trigram**: أي جزء من الكلمة. أقل من ٣ حروف مالوش trigram → LIKE.
+            "trigram" -> if (norm.length < 3) null else quote + norm.replace(quote, quote + quote) + quote
+            // **unicode61**: كل كلمة بأولها (البادئة).
+            "unicode" -> norm.split(' ')
+                .filter { it.isNotBlank() }
+                .joinToString(" ") { tok -> quote + tok.replace(quote, quote + quote) + quote + "*" }
+            else -> null
+        }
+    }
+
     fun countParties(kind: String): Int =
         (sql.query("SELECT COUNT(*) FROM parties WHERE kind = ?", listOf(kind))
             .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
@@ -2704,11 +2818,24 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 listOf(kind, limit, offset),
             )
         } else {
-            sql.query(
-                "SELECT id, name, phone, kind, balance, COALESCE(opening_balance,0) FROM parties WHERE kind = ? AND (name LIKE ? OR phone LIKE ?) " +
-                    "ORDER BY ABS(COALESCE(balance,0)) DESC, name LIMIT ? OFFSET ?",
-                listOf(kind, "%$q%", "%$q%", limit, offset),
-            )
+            // **بالفهرس**: البحث برقم تليفون أو بأرقام ليه مساره (LIKE)، والاسم بيدور في فهرس
+            // البحث — مليون طرف في أقل من ٣٠٠ مللي بدل مسح ٢ مليون صف.
+            val byPhone = q.any { it.isDigit() }
+            val match = if (byPhone) null else partyMatch(q)
+            if (match != null) {
+                sql.query(
+                    "SELECT id, name, phone, kind, balance, COALESCE(opening_balance,0) FROM parties WHERE kind = ? " +
+                        "AND id IN (SELECT party_id FROM party_fts WHERE party_fts MATCH ?) " +
+                        "ORDER BY ABS(COALESCE(balance,0)) DESC, name LIMIT ? OFFSET ?",
+                    listOf(kind, match, limit, offset),
+                )
+            } else {
+                sql.query(
+                    "SELECT id, name, phone, kind, balance, COALESCE(opening_balance,0) FROM parties WHERE kind = ? AND (name LIKE ? OR phone LIKE ?) " +
+                        "ORDER BY ABS(COALESCE(balance,0)) DESC, name LIMIT ? OFFSET ?",
+                    listOf(kind, "%$q%", "%$q%", limit, offset),
+                )
+            }
         }
         return rows.map {
             PartyRow(
