@@ -20,6 +20,7 @@ class CustodyActivity : ChildActivity() {
     private lateinit var root: LinearLayout
     private lateinit var movements: LinearLayout
     private var memberFilter: String? = null
+    private var query: String? = null
     private var shown = 0
     private val pageSize = 30
     private var exhausted = false
@@ -65,6 +66,27 @@ class CustodyActivity : ChildActivity() {
         })
         root.addView(Tokens.action(this, "+ تسليم / تسوية", primary = true).apply {
             setOnClickListener { editMovement(null) }
+        })
+        // **بحث العهدة**: اسم المندوب · المبلغ · الملاحظة · التاريخ.
+        val search = Tokens.field(this).apply {
+            hint = "ابحث باسم المندوب أو المبلغ أو الملاحظة أو التاريخ"
+            textSize = 14f
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        root.addView(search)
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            private var last = 0L
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val now = android.os.SystemClock.uptimeMillis(); last = now
+                search.postDelayed({
+                    if (last == now) {
+                        query = s?.toString()?.trim()?.ifEmpty { null }
+                        refresh()
+                    }
+                }, 250)
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
         })
         movements = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(movements)
@@ -129,8 +151,9 @@ class CustodyActivity : ChildActivity() {
             movements.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
         }
 
+        val count = try { store.count(memberFilter, query) } catch (e: Throwable) { 0 }
         movements.addView(TextView(this).apply {
-            text = "الحركات" + (memberFilter?.let { id -> balances.firstOrNull { it.memberId == id }?.let { " · " + it.memberName } } ?: "")
+            text = "الحركات · $count" + (memberFilter?.let { id -> balances.firstOrNull { it.memberId == id }?.let { " · " + it.memberName } } ?: "")
             textSize = Tokens.label
             setTypeface(Fonts.weight(this@CustodyActivity, Fonts.BOLD))
             setTextColor(Tokens.textPrimary)
@@ -141,7 +164,7 @@ class CustodyActivity : ChildActivity() {
 
     private fun loadMore() {
         if (exhausted) return
-        val rows = store.page(memberFilter, shown, pageSize)
+        val rows = store.page(memberFilter, shown, pageSize, query)
         for (m in rows) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -191,7 +214,25 @@ class CustodyActivity : ChildActivity() {
             setPadding(dp(16), dp(8), dp(16), dp(8))
         }
         val members = AndroidDb.get(this).members()
-        var memberIndex = members.indexOfFirst { it.id == existing?.memberId }.let { if (it < 0) 0 else it }
+        val found = members.indexOfFirst { it.id == existing?.memberId }
+        // **مندوب اتشال من الفريق**: الحركة تفتح للقراءة بس — ممنوع `index 0` يحوّل الفلوس
+        // لمندوب تاني بالغلط.
+        if (existing != null && found < 0) {
+            Tokens.dialog(this)
+                .setTitle("حركة عهدة — للقراءة بس")
+                .setMessage(
+                    "المندوب: " + existing.memberName.ifBlank { "مندوب محذوف" } +
+                        "\nالنوع: " + existing.kindLabel +
+                        "\nالمبلغ: " + Tokens.money(existing.amount) +
+                        (existing.note?.takeIf { it.isNotBlank() }?.let { "\nملاحظة: $it" } ?: "") +
+                        (if (existing.day.isNotBlank()) "\nاليوم: " + dateText(existing.day) else "") +
+                        "\n\nالمندوب ده مش في الفريق، فالحركة ما تتعدّلش."
+                )
+                .setPositiveButton("رجوع", null)
+                .show()
+            return
+        }
+        var memberIndex = if (existing == null) 0 else found
         var kind = existing?.kind ?: CustodyStore.GIVE
         if (members.isEmpty()) {
             toast("ضيف مندوب من شاشة الفريق الأول")

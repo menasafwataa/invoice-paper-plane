@@ -25,6 +25,7 @@ class DocumentsActivity : ChildActivity() {
     private lateinit var list: ListView
     private lateinit var adapter: ArrayAdapter<String>
     private lateinit var header: TextView
+    private lateinit var empty: TextView
 
     private val lines = ArrayList<String>()
     private val ids = ArrayList<String>()
@@ -97,6 +98,15 @@ class DocumentsActivity : ChildActivity() {
             }
         })
 
+        empty = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Tokens.textMuted)
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(48), dp(24), dp(24))
+            visibility = View.GONE
+        }
+        root.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
         list = ListView(this).apply { setBackgroundColor(android.graphics.Color.TRANSPARENT); divider = null; dividerHeight = 0 }
         list.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         list.setPadding(dp(8), 0, dp(8), dp(58 + 16))
@@ -135,8 +145,7 @@ class DocumentsActivity : ChildActivity() {
                     textSize = 15f
                     setTextColor(Tokens.textPrimary)
                     setTypeface(Fonts.weight(this@DocumentsActivity, Fonts.BOLD))
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    maxLines = 2
                 })
                 val meta = LinearLayout(this@DocumentsActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -168,7 +177,8 @@ class DocumentsActivity : ChildActivity() {
         }
         list.adapter = adapter
         list.setOnItemClickListener { _, _, position, _ ->
-            val id = ids.getOrNull(position) ?: return@setOnItemClickListener
+            // **عنوان المجموعة مش مستند**: معرّفه فاضي، والدوس عليه ما يفتحش شاشة فاضية.
+            val id = ids.getOrNull(position)?.takeIf { it.isNotBlank() } ?: return@setOnItemClickListener
             startActivity(Intent(this, DocumentActivity::class.java).putExtra("id", id))
         }
         list.setOnScrollListener(object : android.widget.AbsListView.OnScrollListener {
@@ -178,6 +188,7 @@ class DocumentsActivity : ChildActivity() {
             }
         })
         root.addView(list)
+        list.emptyView = empty
         setContentView(root)
         reset()
     }
@@ -202,9 +213,9 @@ class DocumentsActivity : ChildActivity() {
         exhausted = false
         loading = false
         // **العنوان بيقول الأعداد قبل ما تنزل القايمة** — عشان المستخدم يعرف اللي فاضل من غير سحب.
-        val started = SystemClock.uptimeMillis()
+        // والأعداد على نفس البحث: «مفتوحة ١٢» والمعروض سطر واحد كان عيب.
         Thread {
-            val counts = docs.statusCounts(kind)
+            val counts = docs.statusCounts(kind, query)
             val total = docs.count(kind, query)
             val text = buildString {
                 append(kind.listTitle)
@@ -217,9 +228,6 @@ class DocumentsActivity : ChildActivity() {
                     append(" ")
                     append(n)
                 }
-                append(" · ")
-                append(SystemClock.uptimeMillis() - started)
-                append(" مللي")
             }
             runOnUiThread { header.text = text }
         }.start()
@@ -233,7 +241,8 @@ class DocumentsActivity : ChildActivity() {
         val gen = generation
         Thread {
             val rows = docs.page(kind, offset, pageSize, query)
-            val counts = docs.statusCounts(kind).associate { it.first to it.second }
+            val counts = docs.statusCounts(kind, query).associate { it.first to it.second }
+            val all = docs.count(kind, null)
             runOnUiThread {
                 if (gen != generation) return@runOnUiThread
                 var lastGroup: String? = null
@@ -261,6 +270,9 @@ class DocumentsActivity : ChildActivity() {
                 if (rows.size < pageSize) exhausted = true
                 adapter.notifyDataSetChanged()
                 loading = false
+                if (lines.isEmpty()) {
+                    empty.text = if (all == 0) "مفيش ${kind.listTitle} لسه" else "مفيش نتايج للبحث ده"
+                }
             }
         }.start()
     }

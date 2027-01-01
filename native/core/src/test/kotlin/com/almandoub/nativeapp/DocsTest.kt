@@ -555,6 +555,32 @@ class DocsTest {
         assertEquals(0.0, invoice.paidShown, 0.001)
         assertEquals(before + 100.0, b.store.partyStatement(c.id)!!.closing, 0.001)
     }
+
+    @Test
+    fun status_counts_follow_the_search_like_the_list_and_the_count() {
+        val b = bench()
+        val c = customer(b, "عميل البحث")
+        val p = product(b, "صنف البحث")
+        val line = listOf(DocStore.Line(p.id, p.name, "قطعة", qty = 1.0, price = 100.0))
+        b.docs.save(orderDraft(DocKind.ORDER, c.id, "عميل البحث الأول", line))
+        b.docs.save(orderDraft(DocKind.ORDER, c.id, "عميل البحث التاني", line))
+        val third = b.docs.save(orderDraft(DocKind.ORDER, c.id, "عميل البحث التالت", line))
+        b.docs.convert(third) // واحدة اتحوّلت لفاتورة
+
+        val all = b.docs.statusCounts(DocKind.ORDER).associate { it.first to it.second }
+        assertEquals(2, all["open"])
+        assertEquals(1, all["done"])
+
+        // **بحث**: العدّاد والعنوان بنفس صفوف القايمة
+        val q = "التالت"
+        val filtered = b.docs.statusCounts(DocKind.ORDER, q).associate { it.first to it.second }
+        assertEquals(0, filtered["open"] ?: 0)
+        assertEquals(1, filtered["done"])
+        assertEquals(b.docs.count(DocKind.ORDER, q), filtered.values.sum())
+        assertEquals(1, b.docs.page(DocKind.ORDER, 0, 50, q).size)
+
+        // بحث مفيش نتيجته
+        val none = b.docs.statusCounts(DocKind.ORDER, "مفيش-حد")
+        assertTrue(none.isEmpty() || none.all { it.second == 0 })
+    }
 }
-
-

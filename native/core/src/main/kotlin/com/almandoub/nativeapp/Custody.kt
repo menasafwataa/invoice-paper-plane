@@ -141,7 +141,11 @@ class CustodyStore(sql: Sql, private val store: BackupStore) : RowFile(sql, stor
 
     /** تعديل حركة: نفس المعرّف، والمبلغ/النوع/الملاحظة بيتغيّروا — والرصيد يتبعهم. */
     fun update(id: String, draft: Draft): String? {
+        // **نفس تحققات `save` بالحرف**: نوع مش معروف كان بيخفي المبلغ من `balances()`،
+        // ومندوب فاضي كان بينزل تحت «مندوب محذوف».
+        if (draft.memberId.isBlank()) return "اختار المندوب"
         if (!(draft.amount > 0)) return "اكتب مبلغ صحيح"
+        if (draft.kind != GIVE && draft.kind != SETTLE) return "نوع الحركة مش معروف"
         val old = sql.query("SELECT COALESCE(created_at,'') FROM rep_advances WHERE id = ? LIMIT 1", listOf(id))
             .firstOrNull()?.get(0) as? String ?: return "الحركة مش موجودة"
         val o = JSONObject()
@@ -188,14 +192,29 @@ class CustodyStore(sql: Sql, private val store: BackupStore) : RowFile(sql, stor
         day = r[7] as? String ?: "",
     )
 
-    /** الأحدث الأول، مع فلترة بالمندوب لو اتحدد. */
-    fun page(memberId: String? = null, offset: Int = 0, limit: Int = 50): List<Movement> {
+    /** شرط واحد للفلترة بالمندوب والبحث (اسم المندوب · المبلغ · الملاحظة · التاريخ). */
+    private fun where(memberId: String?, query: String?): Pair<String, ArrayList<Any?>> {
         val w = StringBuilder("1=1")
         val args = ArrayList<Any?>()
         if (!memberId.isNullOrBlank()) {
             w.append(" AND member_id = ?")
             args.add(memberId)
         }
+        val q = query?.trim().orEmpty()
+        if (q.isNotEmpty()) {
+            w.append(
+                " AND (COALESCE(member_name,'') LIKE ? OR CAST(COALESCE(amount,0) AS TEXT) LIKE ?" +
+                    " OR COALESCE(note,'') LIKE ? OR COALESCE(cairo_day,'') LIKE ?)"
+            )
+            val like = "%$q%"
+            args.add(like); args.add(like); args.add(like); args.add(like)
+        }
+        return w.toString() to args
+    }
+
+    /** الأحدث الأول، مع فلترة بالمندوب والبحث لو اتحددوا. */
+    fun page(memberId: String? = null, offset: Int = 0, limit: Int = 50, query: String? = null): List<Movement> {
+        val (w, args) = where(memberId, query)
         args.add(limit); args.add(offset)
         return sql.query(
             "SELECT $COLUMNS FROM rep_advances WHERE $w ORDER BY COALESCE(created_ms,0) DESC, rowid DESC LIMIT ? OFFSET ?",
@@ -203,13 +222,8 @@ class CustodyStore(sql: Sql, private val store: BackupStore) : RowFile(sql, stor
         ).map { row(it) }
     }
 
-    fun count(memberId: String? = null): Int {
-        val w = StringBuilder("1=1")
-        val args = ArrayList<Any?>()
-        if (!memberId.isNullOrBlank()) {
-            w.append(" AND member_id = ?")
-            args.add(memberId)
-        }
+    fun count(memberId: String? = null, query: String? = null): Int {
+        val (w, args) = where(memberId, query)
         return (sql.query("SELECT COUNT(*) FROM rep_advances WHERE $w", args).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
     }
 

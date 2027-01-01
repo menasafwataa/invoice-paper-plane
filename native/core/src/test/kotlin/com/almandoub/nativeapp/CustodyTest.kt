@@ -122,4 +122,31 @@ class CustodyTest {
         assertEquals(500.0, custody.balance(m.id), 0.001)
         assertEquals(900.0, custody.balances().first { it.memberId == m.id }.given, 0.001)
     }
+
+    @Test
+    fun search_matches_rep_name_amount_note_and_day() {
+        val b = bench()
+        val m = rep(b, "مندوب البحث")
+        assertNull(b.custody.save(CustodyStore.Draft(m.id, CustodyStore.GIVE, 500.0, "عهدة أول الشهر")))
+        assertNull(b.custody.save(CustodyStore.Draft(m.id, CustodyStore.SETTLE, 125.0, "تسوية فواتير")))
+        assertEquals(2, b.custody.count(query = "مندوب البحث"))
+        assertEquals(1, b.custody.count(query = "500"))
+        assertEquals(1, b.custody.count(query = "تسوية"))
+        assertEquals(2, b.custody.count(query = ""))
+        assertEquals(1, b.custody.page(query = "125").size)
+    }
+
+    @Test
+    fun update_refuses_unknown_kind_and_blank_member_like_save() {
+        val b = bench()
+        val m = rep(b, "مندوب التحقق")
+        val id = java.util.UUID.randomUUID().toString()
+        assertNull(b.custody.save(CustodyStore.Draft(m.id, CustodyStore.GIVE, 500.0, "عهدة"), id))
+        // نوع مش معروف: كان بيخفي الـ٥٠٠ من الإجمالي
+        assertNotNull(b.custody.update(id, CustodyStore.Draft(m.id, "transfer", 500.0, "عهدة")))
+        assertNotNull(b.custody.update(id, CustodyStore.Draft("", CustodyStore.GIVE, 500.0, "عهدة")))
+        assertEquals(500.0, b.custody.balance(m.id), 0.001)
+        assertEquals(500.0, b.custody.totalDue(), 0.001)
+        assertEquals(CustodyStore.GIVE, b.custody.page().first().kind)
+    }
 }

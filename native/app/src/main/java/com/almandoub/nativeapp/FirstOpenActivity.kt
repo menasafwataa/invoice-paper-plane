@@ -65,6 +65,11 @@ class FirstOpenActivity : Activity() {
             finish()
         }
         col.addView(save)
+        // **عندي كود دخول**: الشاشة اللي بتدخل صاحب الحساب على جهاز جديد بكود من صاحب الحساب.
+        col.addView(Tokens.action(this, "").apply {
+            text = "عندي كود دخول"
+            setOnClickListener { startActivity(Intent(this@FirstOpenActivity, JoinActivity::class.java)) }
+        })
 
         setContentView(col)
     }

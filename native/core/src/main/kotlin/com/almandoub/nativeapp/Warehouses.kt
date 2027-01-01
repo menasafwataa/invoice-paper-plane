@@ -165,8 +165,9 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
 
     // ===================== المخازن =====================
 
+    /** **الأحدث فوق** (قرار مينا ١٨ ديسمبر: الفواتير والحسابات والحاجات اللي زي دي الأحدث الأول). */
     fun warehouses(): List<Warehouse> = sql.query(
-        "SELECT id, COALESCE(name,''), COALESCE(kind,'main'), member_id, COALESCE(created_at,'') FROM warehouses ORDER BY created_ms, name",
+        "SELECT id, COALESCE(name,''), COALESCE(kind,'main'), member_id, COALESCE(created_at,'') FROM warehouses ORDER BY COALESCE(created_ms,0) DESC, name",
         emptyList<String>(),
     ).map {
         Warehouse(it[0] as String, it[1] as? String ?: "", it[2] as? String ?: MAIN, it[3] as? String, it[4] as? String ?: "")

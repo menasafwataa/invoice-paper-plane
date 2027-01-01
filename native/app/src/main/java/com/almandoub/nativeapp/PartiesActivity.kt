@@ -21,6 +21,7 @@ class PartiesActivity : ChildActivity() {
     private lateinit var db: BackupStore
     private lateinit var list: ListView
     private lateinit var stats: TextView
+    private lateinit var empty: TextView
     private lateinit var customersBtn: Button
     private lateinit var suppliersBtn: Button
     private lateinit var adapter: ArrayAdapter<String>
@@ -51,7 +52,7 @@ class PartiesActivity : ChildActivity() {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        stats = TextView(this).apply { setPadding(24, 24, 24, 8); textSize = 13f; text = "بيفتح…" }
+        stats = TextView(this).apply { setPadding(24, 24, 24, 8); textSize = 13f; text = "" }
         root.addView(stats)
 
         val tabs = LinearLayout(this).apply {
@@ -111,6 +112,15 @@ class PartiesActivity : ChildActivity() {
             addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         root.addView(filterRow)
+
+        empty = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Tokens.textMuted)
+            gravity = android.view.Gravity.CENTER
+            setPadding(px(24), px(48), px(24), px(24))
+            visibility = View.GONE
+        }
+        root.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         list = ListView(this).apply { setBackgroundColor(Tokens.bg); divider = null; dividerHeight = 0 }
         list.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -174,6 +184,7 @@ class PartiesActivity : ChildActivity() {
         }
         Tokens.spacedList(list)
         list.adapter = adapter
+        list.emptyView = empty
         list.setOnItemClickListener { _, _, position, _ ->
             val id = ids.getOrNull(position) ?: return@setOnItemClickListener
             startActivity(Intent(this, PartyActivity::class.java).putExtra("id", id))
@@ -219,6 +230,7 @@ class PartiesActivity : ChildActivity() {
 
     private var firstResume = true
     private var pendingReload = false
+    private var generation = 0
 
     /** نفس قاعدة القايمة: الأرصدة بتتغيّر بعد أي فاتورة، فرجوع الشاشة بيعيد أول صفحة. */
     override fun onResume() {
@@ -323,8 +335,10 @@ class PartiesActivity : ChildActivity() {
         .replace(">", "&gt;")
 
     private fun reload() {
+        // **جيل جديد**: أي تحميل قديم بيرجع بعد تغيير البحث أو الفلتر بيتشال، مش بيتضاف فوق الجديد.
+        generation++
         lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
-        offset = 0; exhausted = false
+        offset = 0; exhausted = false; loading = false
         loadPage()
     }
 
@@ -395,19 +409,23 @@ class PartiesActivity : ChildActivity() {
         loading = true
         val q = query
         val k = kind
+        val gen = generation
         Thread {
             if (!filterRestored) {
                 filterRestored = true
                 loadFilter()
             }
+            val f = partyFilter.copy(kind = k, query = q)
             val page = try {
-                db.pagePartiesFiltered(offset, pageSize, partyFilter.copy(kind = k, query = q))
+                db.pagePartiesFiltered(offset, pageSize, f)
             } catch (e: Throwable) {
                 emptyList<BackupStore.PartyRow>()
             }
             // **الملخص بيتبع الفلتر**: العدد والإجمالي لللي معروض، مش لكل الأطراف.
             val totals = try { db.partyTotalsFiltered(partyFilter.copy(kind = k, query = q)) } catch (e: Throwable) { 0.0 to 0 }
+            val allCount = try { db.partyTotals(k).second } catch (e: Throwable) { 0 }
             runOnUiThread {
+                if (gen != generation) return@runOnUiThread
                 for (r in page) {
                     val side = if (r.balance > 0) "مديونية" else if (r.balance < 0) "رصيد له" else "متصفّي"
                     lines.add("${r.name}\u0001${Tokens.money(r.balance)} · $side" + (r.phone?.let { " · " + Tokens.ltr(PhoneNumbers.normalize(it)) } ?: ""))
@@ -425,7 +443,33 @@ class PartiesActivity : ChildActivity() {
                 updateFilterChip()
                 val label = if (k == "customer") "عملاء" else "موردين"
                 stats.text = "$label: ${totals.second} · إجمالي الأرصدة ${Tokens.money(totals.first)}"
+                if (lines.isEmpty()) {
+                    empty.text = if (allCount == 0) "مفيش $label لسه" else "مفيش نتايج للفلتر أو البحث ده"
+                }
             }
         }.start()
+    }
+
+    /** مجموع أرصدة وعدد الأطراف اللي عليها نفس الفلتر والبحث — نفس شرط `partyWhere` في BackupStore. */
+    private fun filteredTotals(f: BackupStore.PartyFilter): Pair<Double, Int> {
+        val where = ArrayList<String>()
+        val args = ArrayList<Any?>()
+        where.add("kind = ?")
+        args.add(f.kind)
+        when (f.balance) {
+            "debtor" -> where.add("COALESCE(balance,0) > 0.004")
+            "creditor" -> where.add("COALESCE(balance,0) < -0.004")
+            "settled" -> where.add("ABS(COALESCE(balance,0)) <= 0.004")
+        }
+        val q = f.query?.trim().orEmpty()
+        if (q.isNotEmpty()) {
+            where.add("(name LIKE ? OR phone LIKE ?)")
+            args.add("%$q%"); args.add("%$q%")
+        }
+        val r = db.sql.query(
+            "SELECT COALESCE(SUM(balance),0), COUNT(*) FROM parties WHERE " + where.joinToString(" AND "),
+            args,
+        ).firstOrNull()
+        return ((r?.get(0) as? Number)?.toDouble() ?: 0.0) to ((r?.get(1) as? Number)?.toInt() ?: 0)
     }
 }

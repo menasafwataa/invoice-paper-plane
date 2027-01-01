@@ -16,6 +16,17 @@ import java.time.LocalDate
  */
 class VisitsActivity : ChildActivity() {
 
+    companion object {
+        /** **وقت الزيارة بتوقيت القاهرة**: اليوم المختار مع ساعة القاهرة، و`cairo_day` يفضل هو. */
+        fun visitInstant(day: String, nowCairo: java.time.ZonedDateTime = java.time.ZonedDateTime.now(BackupStore.CAIRO)): String =
+            try {
+                LocalDate.parse(day).atTime(nowCairo.toLocalTime().withNano(0))
+                    .atZone(BackupStore.CAIRO).toInstant().toString()
+            } catch (e: Exception) {
+                nowCairo.toInstant().toString()
+            }
+    }
+
     private lateinit var store: VisitStore
     private lateinit var listBox: LinearLayout
     private lateinit var header: TextView
@@ -23,6 +34,7 @@ class VisitsActivity : ChildActivity() {
     private var fromFilter: String? = null
     private var toFilter: String? = null
     private var byFilter: String? = null
+    private var query: String? = null
     private var shown = 0
     private val pageSize = 30
     private var exhausted = false
@@ -69,6 +81,27 @@ class VisitsActivity : ChildActivity() {
         root.addView(Tokens.action(this, "+ زيارة جديدة", primary = true).apply {
             setOnClickListener { edit(null) }
         })
+        // **بحث الزيارات**: العميل · الملاحظة · الهدف.
+        val search = Tokens.field(this).apply {
+            hint = "ابحث باسم العميل أو الملاحظة أو الهدف"
+            textSize = 14f
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        root.addView(search)
+        search.addTextChangedListener(object : android.text.TextWatcher {
+            private var last = 0L
+            override fun afterTextChanged(s: android.text.Editable?) {
+                val now = android.os.SystemClock.uptimeMillis(); last = now
+                search.postDelayed({
+                    if (last == now) {
+                        query = s?.toString()?.trim()?.ifEmpty { null }
+                        refresh()
+                    }
+                }, 250)
+            }
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
 
         // الفلاتر: العميل · من تاريخ · لتاريخ · مسح
         val filters = LinearLayout(this).apply {
@@ -114,16 +147,16 @@ class VisitsActivity : ChildActivity() {
         shown = 0
         exhausted = false
         listBox.removeAllViews()
-        val total = store.count(customerFilter, byFilter, fromFilter, toFilter)
+        val total = store.count(customerFilter, byFilter, fromFilter, toFilter, query)
         header.text = "الزيارات · $total" +
             (if (byFilter != null) " · " + byFilter else "") +
-            (if (fromFilter != null || toFilter != null) " · " + (fromFilter ?: "…") + " ← " + (toFilter ?: "…") else "")
+            (if (fromFilter != null || toFilter != null) " · " + (fromFilter?.let { dateText(it) } ?: "…") + " ← " + (toFilter?.let { dateText(it) } ?: "…") else "")
         loadMore()
     }
 
     private fun loadMore() {
         if (exhausted) return
-        val rows = store.page(customerFilter, byFilter, fromFilter, toFilter, null, shown, pageSize)
+        val rows = store.page(customerFilter, byFilter, fromFilter, toFilter, query, shown, pageSize)
         for (v in rows) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -141,8 +174,7 @@ class VisitsActivity : ChildActivity() {
                 textSize = 15f
                 setTypeface(Fonts.weight(this@VisitsActivity, Fonts.BOLD))
                 setTextColor(Tokens.textPrimary)
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                maxLines = 2
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             head.addView(TextView(this@VisitsActivity).apply {
                 text = Tokens.ltr(v.day.ifBlank { v.visitedAt.take(10) })
@@ -189,9 +221,9 @@ class VisitsActivity : ChildActivity() {
 
     private fun pickDate(current: String?, onPick: (String) -> Unit) {
         val base = try {
-            LocalDate.parse(current ?: LocalDate.now().toString())
+            LocalDate.parse(current ?: LocalDate.now(BackupStore.CAIRO).toString())
         } catch (e: Exception) {
-            LocalDate.now()
+            LocalDate.now(BackupStore.CAIRO)
         }
         DatePickerDialog(
             Tokens.dialogContext(this),
@@ -223,7 +255,7 @@ class VisitsActivity : ChildActivity() {
         }
         form.addView(customerBtn)
 
-        var day = existing?.day?.takeIf { it.isNotBlank() } ?: LocalDate.now().toString()
+        var day = existing?.day?.takeIf { it.isNotBlank() } ?: LocalDate.now(BackupStore.CAIRO).toString()
         val dayBtn = Tokens.action(this, "التاريخ · " + Tokens.ltr(day)).apply {
             setOnClickListener {
                 pickDate(day) { picked ->
@@ -249,8 +281,9 @@ class VisitsActivity : ChildActivity() {
         dialog.setOnShowListener {
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val c = customers.getOrNull(index) ?: return@setOnClickListener
-                // **الوقت الحقيقي للزيارة**: اليوم المختار مع الساعة الحالية، فيبقى الترتيب صح.
-                val at = day + "T" + Instant.now().toString().substring(11)
+                // **الوقت الحقيقي للزيارة بتوقيت القاهرة**: اليوم المختار مع ساعة القاهرة،
+                // فيفضل `cairo_day` هو اليوم المختار حتى بعد نص الليل (UTC كان بيرجّعه بكره).
+                val at = visitInstant(day)
                 val draft = VisitStore.Draft(
                     customerId = c.id,
                     customerName = c.name,

@@ -113,4 +113,17 @@ class ExcelTest {
         assertTrue("الصنف", xml.contains("سكر"))
         assertTrue("الكمية", xml.contains("<v>10</v>"))
     }
+
+    /** **المرتجع بالسالب** في تصدير المبيعات: مجموع عمود الإجمالي = إجمالي المبيعات بعد المرتجع. */
+    @Test
+    fun sales_returns_are_negative_and_the_total_matches_profit_sales() {
+        val s = store()
+        s.sql.exec("INSERT INTO invoices(id, number, number_tail, type, party_id, party_name, party_key, total, paid, cairo_day, kept, payment_recorded, discount, extra_charges) VALUES('i2','S-2',2,'sale_return','c1','عميل أ','c1',100,100,'2026-12-06',1,1,0,0)")
+        val file = Excel.file(s, Excel.Kind.SALES, "2026-12-01", "2026-12-31", grant = grant())
+        val xml = parts(file.bytes)["xl/worksheets/sheet1.xml"]!!
+        assertTrue("المرتجع بالسالب", xml.contains("<v>-100</v>"))
+        assertTrue("صف الإجمالي", xml.contains("الإجمالي"))
+        // ٣٤٥ بيع − ١٠٠ مرتجع = ٢٤٥
+        assertTrue("إجمالي العمود 245", xml.contains("<v>245</v>"))
+    }
 }

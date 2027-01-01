@@ -76,22 +76,33 @@ object Excel {
                ORDER BY cairo_day, COALESCE(number_tail,0)""",
             listOf(from, to) + types,
         )
+        // **المرتجع بالسالب** في أعمدة الفلوس: مجموع عمود «الإجمالي» = إجمالي المبيعات
+        // في تقرير الأرباح (بيع − مرتجع) — مش جمع موجب بيكدب على المحاسب.
         val out = rows.map { r ->
+            val type = (r[2] as? String) ?: ""
+            val sign = if (type == "sale_return" || type == "purchase_return") -1.0 else 1.0
             listOf(
                 (r[0] as? String) ?: "",
                 (r[1] as? String) ?: "",
-                Paper.typeLabel((r[2] as? String) ?: ""),
+                Paper.typeLabel(type),
                 (r[3] as? String) ?: "",
-                num(r[4]),
-                num(r[5]),
-                num(r[6]),
-                num(r[7]),
+                Money.round2(num(r[4]) * sign),
+                Money.round2(num(r[5]) * sign),
+                Money.round2(num(r[6]) * sign),
+                Money.round2(num(r[7]) * sign),
             )
         }
+        val totals = listOf(
+            "الإجمالي", "", "", "",
+            Money.round2(out.sumOf { (it[4] as? Number)?.toDouble() ?: 0.0 }),
+            Money.round2(out.sumOf { (it[5] as? Number)?.toDouble() ?: 0.0 }),
+            Money.round2(out.sumOf { (it[6] as? Number)?.toDouble() ?: 0.0 }),
+            Money.round2(out.sumOf { (it[7] as? Number)?.toDouble() ?: 0.0 }),
+        )
         return Xlsx.Sheet(
             name,
             listOf("الرقم", "التاريخ", "النوع", "الطرف", "الإجمالي", "المدفوع", "الخصم", "الإضافات"),
-            out,
+            out + listOf(totals),
         )
     }
 

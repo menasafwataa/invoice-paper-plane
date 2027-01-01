@@ -38,8 +38,22 @@ class PartyActivity : ChildActivity() {
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        // **الفترة تفضل مع الشاشة**: `recreate()` بينشئ Activity جديدة، ومن غير الحفظ ده
+        // كل اختيار تاريخ كان بيرجع للشهر الحالي و«الكل» ما بتعملش حاجة.
+        outState.putString("period_from", fromIso)
+        outState.putString("period_to", toIso)
+        outState.putBoolean("period_chosen", periodChosen)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        savedInstanceState?.let { saved ->
+            fromIso = saved.getString("period_from")
+            toIso = saved.getString("period_to")
+            periodChosen = saved.getBoolean("period_chosen", false)
+        }
         val started = SystemClock.uptimeMillis()
         val id = intent.getStringExtra("id")
         val col = LinearLayout(this).apply {
@@ -175,11 +189,11 @@ class PartyActivity : ChildActivity() {
         // **فترة من/إلى**: منتقيين للتاريخ + «الكل». الكشف بيبدأ برصيد سابق قبل «من».
         val period = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         period.addView(Tokens.action(this, "").apply {
-            text = if (fromIso == null) "من: الكل" else "من: " + Tokens.ltr(fromIso!!)
+            text = if (fromIso == null) "من: الكل" else "من: " + dateText(fromIso)
             setOnClickListener { pickDate(fromIso) { picked -> fromIso = picked; rebuild() } }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         period.addView(Tokens.action(this, "").apply {
-            text = if (toIso == null) "إلى: الكل" else "إلى: " + Tokens.ltr(toIso!!)
+            text = if (toIso == null) "إلى: الكل" else "إلى: " + dateText(toIso)
             setOnClickListener { pickDate(toIso) { picked -> toIso = picked; rebuild() } }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         period.addView(Tokens.action(this, "").apply {
@@ -189,12 +203,10 @@ class PartyActivity : ChildActivity() {
         col.addView(period)
         col.addView(line((if (st.kind == "supplier") "مورد" else "عميل") + (st.phone?.let { " · " + Tokens.ltr(PhoneNumbers.normalize(it)) } ?: "")))
         col.addView(row("رصيد سابق (قبل الفترة)", money(st.opening)))
-        // **ضريبة القيمة المضافة على مستندات الكشف**: سطر لوحده في الشاشة وفي الكشف المطبوع،
-        // وما يظهرش خالص لو مفيش ضريبة.
-        if (st.taxTotal != 0.0) col.addView(row("ضريبة القيمة المضافة", money(st.taxTotal)))
-        col.addView(row("مدين في الفترة", money(st.debit)))
-        col.addView(row("دائن في الفترة", money(st.credit)))
-        col.addView(row("الصافي في الفترة", money(st.net)))
+        // **نفس كلمات الورق والحراري** (قرار مينا: مستند واحد يتقرا بنفس الكلمات في أي مكان).
+        col.addView(row("إجمالي مدين (الفترة)", money(st.debit)))
+        col.addView(row("إجمالي دائن (الفترة)", money(st.credit)))
+        col.addView(row("الصافي (الفترة)", money(st.net)))
         col.addView(row("الرصيد الحالي", money(st.closing)))
         col.addView(small("الرصيد = الافتتاحي + أثر كل مستند + كل سند. مستندات: ${st.invoiceCount} · سندات: ${st.voucherCount}"))
 
@@ -220,7 +232,6 @@ class PartyActivity : ChildActivity() {
             }
             col.addView(tv)
         }
-        col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
     }
 
     private var periodChosen = false
@@ -234,7 +245,7 @@ class PartyActivity : ChildActivity() {
         val base = try { java.time.LocalDate.parse(current ?: java.time.LocalDate.now().toString()) } catch (e: Throwable) { java.time.LocalDate.now() }
         android.app.DatePickerDialog(
             Tokens.dialogContext(this),
-            { _, y, m, d -> onPick(java.time.LocalDate.of(y, m + 1, d).toString()); periodChosen = true },
+            { _, y, m, d -> periodChosen = true; onPick(java.time.LocalDate.of(y, m + 1, d).toString()) },
             base.year, base.monthValue - 1, base.dayOfMonth,
         ).show()
     }

@@ -22,6 +22,8 @@ class InventoryActivity : ChildActivity() {
     private lateinit var db: BackupStore
     private lateinit var list: ListView
     private lateinit var stats: TextView
+    private lateinit var negLine: TextView
+    private lateinit var empty: TextView
     private lateinit var adapter: ArrayAdapter<String>
 
     private val lines = ArrayList<String>()
@@ -54,8 +56,17 @@ class InventoryActivity : ChildActivity() {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
-        stats = TextView(this).apply { setPadding(24, 24, 24, 8); textSize = 13f; text = "بيفتح…" }
+        stats = TextView(this).apply { setPadding(24, 24, 24, 8); textSize = 13f; text = "" }
         root.addView(stats)
+        // **قيمة الأصناف السالبة سطر لوحده** (زي الويب): الأصناف اللي رصيدها بالسالب ليها رقم على جنب.
+        negLine = TextView(this).apply {
+            setPadding(24, 0, 24, 8)
+            textSize = 13f
+            setTextColor(Tokens.coralDark)
+            text = ""
+            visibility = View.GONE
+        }
+        root.addView(negLine)
 
         // **أيقونة الكاميرا جوّه خانة البحث**: تمسح الباركود، والنص بيتحط في الخانة ويفلتر المخزون.
         lateinit var searchBox: Tokens.SearchBox
@@ -85,6 +96,15 @@ class InventoryActivity : ChildActivity() {
             text = "+ صنف جديد"
             setOnClickListener { startActivity(Intent(this@InventoryActivity, ItemEditActivity::class.java)) }
         })
+
+        empty = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Tokens.textMuted)
+            gravity = Gravity.CENTER
+            setPadding(px(24), px(48), px(24), px(24))
+            visibility = View.GONE
+        }
+        root.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         list = ListView(this).apply { setBackgroundColor(Tokens.bg); divider = null; dividerHeight = 0 }
         list.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -132,6 +152,7 @@ class InventoryActivity : ChildActivity() {
                 if (status.isNotEmpty()) {
                     // **حالة على كل سطر** بلونها: خلص أحمر، تحت الحد كهرماني، متاح أخضر.
                     val tint = when (status) {
+                        "سالب" -> Tokens.coralDark
                         "خلص" -> Tokens.negative
                         "تحت الحد" -> Tokens.warning
                         else -> Tokens.accentDark
@@ -151,6 +172,7 @@ class InventoryActivity : ChildActivity() {
         }
         Tokens.spacedList(list)
         list.adapter = adapter
+        list.emptyView = empty
         list.setOnItemClickListener { _, _, position, _ ->
             val id = ids.getOrNull(position) ?: return@setOnItemClickListener
             startActivity(Intent(this, ItemActivity::class.java).putExtra("id", id))
@@ -177,9 +199,7 @@ class InventoryActivity : ChildActivity() {
                 search.postDelayed({
                     if (last == now) {
                         query = s?.toString()?.trim()?.ifEmpty { null }
-                        lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
-                        offset = 0; exhausted = false
-                        loadPage()
+                        reload()
                     }
                 }, 250)
             }
@@ -190,6 +210,7 @@ class InventoryActivity : ChildActivity() {
 
     private var firstResume = true
     private var pendingReload = false
+    private var generation = 0
 
     /** الكميات بتتغيّر بعد أي فاتورة، فالشاشة بترجع تحدّث أول صفحة. */
     override fun onResume() {
@@ -203,12 +224,17 @@ class InventoryActivity : ChildActivity() {
             if (loading) {
                 pendingReload = true
             } else {
-                lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
-                offset = 0; exhausted = false
-                loadPage()
+                reload()
             }
         } catch (ignored: Throwable) {
         }
+    }
+
+    private fun reload() {
+        generation++
+        lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
+        offset = 0; exhausted = false; loading = false
+        loadPage()
     }
 
     private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
@@ -268,9 +294,7 @@ class InventoryActivity : ChildActivity() {
             }
             updateFilterChip()
             saveFilter()
-            lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
-            offset = 0; exhausted = false
-            loadPage()
+            reload()
         }.show()
     }
 
@@ -278,35 +302,37 @@ class InventoryActivity : ChildActivity() {
         if (!::db.isInitialized || loading || exhausted) return
         loading = true
         val q = query
+        val gen = generation
         Thread {
             if (!filterRestored) {
                 filterRestored = true
                 loadFilter()
             }
+            val f = itemFilter.copy(query = q)
             val page = try {
-                db.pageItemsFiltered(offset, pageSize, itemFilter.copy(query = q))
+                db.pageItemsFiltered(offset, pageSize, f)
             } catch (e: Throwable) {
                 emptyList<BackupStore.ItemRow>()
             }
-            // **عدد الأصناف بيتبع الفلتر والبحث** — وبيتحسب بره الخيط الرئيسي زي أي قراءة.
-            val shownTotal = try {
-                db.countItemsFiltered(itemFilter.copy(query = q))
-            } catch (e: Throwable) {
-                total
-            }
+            // **الإجمالي من نفس اللي معروض** + قيمة الأصناف السالبة على جنب.
+            val totals = try { filteredStats(f) } catch (e: Throwable) { 0 to 0.0 }
+            val allCount = try { db.countItems() } catch (e: Throwable) { 0 }
+            // **تفكيك الوحدات في الخلفية** — مش استعلام على الـmain thread لكل سطر.
+            val qtyTexts = HashMap<String, String>()
+            for (r in page) qtyTexts[r.id] = qtyWithUnits(r)
             runOnUiThread {
+                if (gen != generation) return@runOnUiThread
                 for (r in page) {
-                    val status = r.status
-                    // **حالة على كل سطر** (مش سطرين بس): خلص / تحت الحد / متاح
-                    val shownStatus = if (status.isNotEmpty()) status else when {
+                    // **حالة على كل سطر**: سالب / خلص / تحت الحد / متاح — السالب مش زي الصفر.
+                    val shownStatus = when {
+                        r.onHand < -0.004 -> "سالب"
+                        r.status.isNotEmpty() -> r.status
                         r.onHand <= 0 -> "خلص"
                         r.minQty > 0 && r.onHand < r.minQty -> "تحت الحد"
                         else -> "متاح"
                     }
-                    // **الحالة شريحة لوحدها**: لون الكمية مش لون الحالة.
-                    val flag = ""
-                    // **رقم كمية واحد**: المعروض. المخزّن بيظهر بس لو مختلف عنه، وبعنوانه.
-                    val shownQty = "${Paper.qtyText(r.onHand)} ${r.unit ?: ""}".trim()
+                    // **رقم كمية واحد**: المعروض مفكوك بالوحدات («٥٤ كرتونة و١٠ شنطة»).
+                    val shownQty = qtyTexts[r.id] ?: ""
                     // **رقم واحد في القايمة**: المعروض. المخزّن تفصيل بيتشاف في كارت الصنف، مش في السطر.
                     val storedNote = ""
                     // **الكود جنب الاسم**: المندوب بيدوّر بالكود اللي على العلبة.
@@ -321,13 +347,72 @@ class InventoryActivity : ChildActivity() {
                 loading = false
                 if (pendingReload) {
                     pendingReload = false
-                    lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
-                    offset = 0; exhausted = false
-                    loadPage()
+                    reload()
                     return@runOnUiThread
                 }
-                stats.text = "أصناف: $shownTotal"
+                stats.text = "أصناف: ${totals.first}"
+                val neg = totals.second
+                if (neg < -0.004) {
+                    negLine.text = "قيمة الأصناف السالبة (على جنب): ${Tokens.money(neg)}"
+                    negLine.visibility = View.VISIBLE
+                } else {
+                    negLine.text = ""
+                    negLine.visibility = View.GONE
+                }
+                if (lines.isEmpty()) {
+                    empty.text = if (allCount == 0) "مفيش أصناف لسه" else "مفيش نتايج للفلتر أو البحث ده"
+                }
             }
         }.start()
+    }
+
+    /** عدد الأصناف وقيمة الأصناف السالبة بنفس الفلتر والبحث — نفس شرط `itemWhere` في BackupStore. */
+    private fun filteredStats(f: BackupStore.ItemFilter): Pair<Int, Double> {
+        val where = ArrayList<String>()
+        val args = ArrayList<Any?>()
+        when (f.status) {
+            "out" -> where.add("COALESCE(qty_on_hand,0) <= 0.004")
+            "low" -> where.add("COALESCE(qty_on_hand,0) > 0.004 AND COALESCE(min_qty,0) > 0.004 AND COALESCE(qty_on_hand,0) <= min_qty")
+            "in" -> where.add("COALESCE(qty_on_hand,0) > 0.004")
+        }
+        val q = f.query?.trim().orEmpty()
+        if (q.isNotEmpty()) {
+            where.add("(name LIKE ? OR code LIKE ? OR barcode LIKE ?)")
+            args.add("%$q%"); args.add("%$q%"); args.add("%$q%")
+        }
+        if (where.isEmpty()) where.add("1=1")
+        val r = db.sql.query(
+            """SELECT COUNT(*),
+                      COALESCE(SUM(CASE WHEN COALESCE(qty_on_hand,0) < -0.004
+                                        THEN COALESCE(qty_on_hand,0) * COALESCE(cost_price,0) ELSE 0 END), 0)
+               FROM products WHERE ${where.joinToString(" AND ")}""",
+            args,
+        ).firstOrNull()
+        return ((r?.get(0) as? Number)?.toInt() ?: 0) to ((r?.get(1) as? Number)?.toDouble() ?: 0.0)
+    }
+
+    /** **تفكيك الكمية بالوحدات**: «٥٤ كرتونة و١٠ شنطة» — من مستويات الوحدة اللي على الصنف. */
+    private fun qtyWithUnits(r: BackupStore.ItemRow): String {
+        val levels = try { db.units(r.id) } catch (e: Throwable) { emptyList() }
+        if (levels.size <= 1 || Math.abs(r.onHand) < 0.0005) {
+            return "${Paper.qtyText(r.onHand)} ${r.unit ?: ""}".trim()
+        }
+        val negative = r.onHand < 0
+        var rem = Math.abs(r.onHand)
+        val parts = ArrayList<String>()
+        for (level in levels.sortedByDescending { it.factor }) {
+            if (level.factor <= 1.0) continue
+            val count = Math.floor(rem / level.factor + 1e-9)
+            if (count >= 1.0) {
+                parts.add(Paper.qtyText(count) + " " + level.name)
+                rem -= count * level.factor
+            }
+        }
+        if (rem > 0.0005 || parts.isEmpty()) {
+            val base = levels.firstOrNull()?.name ?: r.unit ?: ""
+            parts.add(Paper.qtyText(rem) + (if (base.isBlank()) "" else " $base"))
+        }
+        val text = parts.joinToString(" و")
+        return if (negative) "−" + text else text
     }
 }

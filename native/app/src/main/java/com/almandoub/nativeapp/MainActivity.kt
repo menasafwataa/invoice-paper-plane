@@ -32,6 +32,8 @@ class MainActivity : Activity() {
     private lateinit var stats: TextView
     private lateinit var search: EditText
     private lateinit var adapter: ArrayAdapter<String>
+    private lateinit var empty: TextView
+    private var tilesBox: LinearLayout? = null
 
     private val items = ArrayList<String>()
     private val ids = ArrayList<String>()
@@ -76,10 +78,21 @@ class MainActivity : Activity() {
             buildUi()
             // **افتح على آخر شاشة كان فيها** (١ يناير ٢٠٢٧): بنبني الشاشة دي الأول (رخيصة،
             // من غير قاعدة) وبعدين نروح للشاشة اللي كان عليها — فالرجوع بيرجع هنا زي العادي.
-            when (StoreInfo.lastScreen(this)) {
-                "parties" -> startActivity(Intent(this, PartiesActivity::class.java))
-                "inventory" -> startActivity(Intent(this, InventoryActivity::class.java))
-                "vouchers" -> startActivity(Intent(this, VouchersActivity::class.java))
+            // **والتوجيه يستنى فتح القاعدة في الخلفية** (`getAsync`): لو رحنا على طول،
+            // الشاشة التانية بتنادي `AndroidDb.get()` على الـmain thread وتجمّد ٣٣٥ مللي
+            // (أو ٥٫٣ ثانية لو الترقية الكاملة اشتغلت).
+            val last = StoreInfo.lastScreen(this)
+            if (last == "parties" || last == "inventory" || last == "vouchers") {
+                AndroidDb.getAsync(this) {
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        when (last) {
+                            "parties" -> startActivity(Intent(this, PartiesActivity::class.java))
+                            "inventory" -> startActivity(Intent(this, InventoryActivity::class.java))
+                            "vouchers" -> startActivity(Intent(this, VouchersActivity::class.java))
+                        }
+                    }
+                }
             }
         } catch (e: Throwable) {
             val tv = TextView(this).apply {
@@ -164,97 +177,14 @@ class MainActivity : Activity() {
 
         // **مفيش شريط بيتسحب**: اللي محتاجه في الشاشة الأولى لازم يبان من غير سحب. الزراير
         // بتتوزّع على سطور (٣ في السطر) وكلها ظاهرة، والبحث في سطر لوحده تحتها.
-        // **بلاطات ملوّنة بشيب أيقونة** (theme.json): كل وظيفة ليها لونها، والظل حاد بلون أغمق.
-        val barViews = ArrayList<View>()
-        // الاستيراد أول بلاطة: كان رقم ٨ في شريط بيتسحب، فمينا ما شافهوش والقاعدة فضلت فاضية.
-        // **الاستيراد والنسخة الاحتياطية بقوا شاشة واحدة** فيها الأرقام والتحقق: النسخة بتتقارن
-        // بالقاعدة قبل ما تتسلّم، والاستعادة بتترفض قبل ما تلمسها لو الملف ناقص.
-        barViews.add(actionTile("استورد نسخة", "⇩", Tokens.info, Tokens.skyDark) {
-            startActivity(Intent(this, BackupActivity::class.java))
-        })
-        cancelImport = Tokens.action(this, "إلغاء", primary = true).apply {
-            visibility = View.GONE
-            setOnClickListener { cancelFlag.set(true); text = "بيلغي…" }
-        }
-        barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.negative, Tokens.coralDark) {
-            startActivity(Intent(this, BackupActivity::class.java))
-        })
-        barViews.add(actionTile("فاتورة جديدة", "＋", Tokens.accent, Tokens.accentDark) {
-            startActivity(Intent(this, NewInvoiceActivity::class.java))
-        })
-        barViews.add(actionTile("آلة حاسبة", "🧮", Tokens.info, Tokens.skyDark) {
-            startActivity(Intent(this, CalculatorActivity::class.java))
-        })
-        barViews.add(actionTile("السندات", "▤", Tokens.positive, Tokens.greenDark) {
-            startActivity(Intent(this, VouchersActivity::class.java))
-        })
-        barViews.add(actionTile("المخزون", "▦", Tokens.warning, Tokens.mangoDark) {
-            startActivity(Intent(this, InventoryActivity::class.java))
-        })
-        // **الطلبيات وعروض الأسعار**: مستندات زي الفاتورة بس مش بتحرّك مخزون ولا حساب،
-        // فليهم بلاطتهم بلونهم (الطلبية أخضر · العرض سماوي) زي ما مينا طلب.
-        if (StoreInfo.can(this, "orders")) {
-            barViews.add(actionTile("الطلبيات", "▥", Tokens.docOrder, Tokens.docOrderDark) {
-                startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.ORDER.table))
-            })
-        }
-        if (StoreInfo.can(this, "price_lists")) {
-            barViews.add(actionTile("عروض الأسعار", "◈", Tokens.docQuote, Tokens.docQuoteDark) {
-                startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.QUOTE.table))
-            })
-        }
-        // **الشيكات · العهدة · الزيارات · المخازن**: بياناتها كانت في القاعدة من غير شاشة،
-        // وكل واحدة ليها بلاطتها زي باقي الوظايف.
-        if (StoreInfo.can(this, "cheques")) {
-            barViews.add(actionTile("الشيكات", "◫", Tokens.negative, Tokens.coralDark) {
-                startActivity(Intent(this, ChequesActivity::class.java))
-            })
-        }
-        if (StoreInfo.can(this, "stock")) {
-            barViews.add(actionTile("المخازن", "▧", Tokens.warning, Tokens.mangoDark) {
-                startActivity(Intent(this, WarehousesActivity::class.java))
-            })
-            barViews.add(actionTile("العهدة", "◉", Tokens.purchase, Tokens.violetDark) {
-                startActivity(Intent(this, CustodyActivity::class.java))
-            })
-        }
-        if (StoreInfo.can(this, "visits")) {
-            barViews.add(actionTile("الزيارات", "◎", Tokens.info, Tokens.skyDark) {
-                startActivity(Intent(this, VisitsActivity::class.java))
-            })
-        }
-        if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "customers")) {
-            barViews.add(actionTile("الحسابات", "◍", Tokens.purchase, Tokens.violetDark) {
-                startActivity(Intent(this, PartiesActivity::class.java))
-            })
-            barViews.add(actionTile("التقارير", "◔", Tokens.navy1, Tokens.navy2) {
-                startActivity(Intent(this, ReportsActivity::class.java))
-            })
-        }
-        barViews.add(actionTile("الإعدادات", "⋯", Tokens.textSecondary, Tokens.textPrimary) {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        })
-
-        val barBox = LinearLayout(this).apply {
+        // **البلاطات بتتبني بعد ما القاعدة تفتح** (`rebuildTiles`) — عشان `StoreInfo.can`
+        // تقرا تخصيص الصلاحيات من القاعدة مش افتراضي الدور.
+        tilesBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(8), 0, dp(8), 4)
         }
-        var i = 0
-        while (i < barViews.size) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutDirection = View.LAYOUT_DIRECTION_RTL
-            }
-            for (j in i until minOf(i + 3, barViews.size)) {
-                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                lp.setMargins(dp(4), dp(4), dp(4), dp(4))
-                row.addView(barViews[j], lp)
-            }
-            barBox.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            i += 3
-        }
-        root.addView(barBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(tilesBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         search = Tokens.field(this).apply {
             hint = getString(R.string.search_hint)
@@ -281,6 +211,19 @@ class MainActivity : Activity() {
         }
         root.addView(filterRow, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         updateFilterLabel()
+        // **عندي كود دخول** — للجهاز الجديد اللي داخل بكود من صاحب الحساب.
+        root.addView(Tokens.action(this, "عندي كود دخول").apply {
+            setOnClickListener { startActivity(Intent(this@MainActivity, JoinActivity::class.java)) }
+        })
+
+        empty = TextView(this).apply {
+            textSize = 14f
+            setTextColor(Tokens.textMuted)
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(48), dp(24), dp(24))
+            visibility = View.GONE
+        }
+        root.addView(empty, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         list = ListView(this)
         list.layoutParams = LinearLayout.LayoutParams(
@@ -304,6 +247,7 @@ class MainActivity : Activity() {
                 val party = head.getOrNull(1).orEmpty()
                 val amount = tail.getOrNull(0).orEmpty()
                 val meta = tail.drop(1).joinToString(" · ")
+                val remainingText = parts.getOrNull(2).orEmpty()
 
                 val card = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -318,8 +262,7 @@ class MainActivity : Activity() {
                         textSize = 15f
                         setTextColor(Tokens.textPrimary)
                         setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
-                        maxLines = 1
-                        ellipsize = android.text.TextUtils.TruncateAt.END
+                        maxLines = 2
                     },
                 )
 
@@ -338,6 +281,18 @@ class MainActivity : Activity() {
                         gravity = Gravity.END
                     },
                 )
+                // **الباقي على الفاتورة ظاهر على السطر**: فلتر «آجل» بيرجّع الفاتورة اللي عليها باقي،
+                // فلازم الرقم اللي فاضل يبان — مش الإجمالي بس.
+                if (remainingText.isNotBlank()) {
+                    left.addView(
+                        TextView(this@MainActivity).apply {
+                            text = remainingText
+                            textSize = 12f
+                            setTextColor(Tokens.coralDark)
+                            gravity = Gravity.END
+                        },
+                    )
+                }
                 // سطر تحت المبلغ: شيب النوع ملوّن + الرقم والتاريخ
                 val metaRow = LinearLayout(this@MainActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -384,6 +339,7 @@ class MainActivity : Activity() {
             }
         }
         list.adapter = adapter
+        list.emptyView = empty
         list.setOnItemClickListener { _, _, position, _ ->
             val id = ids.getOrNull(position) ?: return@setOnItemClickListener
             startActivity(Intent(this, InvoiceActivity::class.java).putExtra("id", id))
@@ -490,6 +446,91 @@ class MainActivity : Activity() {
         })
     }
 
+    /**
+     * **بلاطات الشاشة الرئيسية بعد ما القاعدة تجهز**: كل `StoreInfo.can` هنا بتقرا تخصيص
+     * الصلاحيات من القاعدة — فلو المالك قفل «الشيكات» للمندوب البلاطة تختفي فعلًا.
+     */
+    private fun rebuildTiles() {
+        val box = tilesBox ?: return
+        box.removeAllViews()
+        val barViews = ArrayList<View>()
+        if (StoreInfo.can(this, "backup")) {
+            barViews.add(actionTile("استورد نسخة", "⇩", Tokens.info, Tokens.skyDark) {
+                startActivity(Intent(this, BackupActivity::class.java))
+            })
+            barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.negative, Tokens.coralDark) {
+                startActivity(Intent(this, BackupActivity::class.java))
+            })
+        }
+        barViews.add(actionTile("فاتورة جديدة", "＋", Tokens.accent, Tokens.accentDark) {
+            startActivity(Intent(this, NewInvoiceActivity::class.java))
+        })
+        barViews.add(actionTile("آلة حاسبة", "🧮", Tokens.info, Tokens.skyDark) {
+            startActivity(Intent(this, CalculatorActivity::class.java))
+        })
+        barViews.add(actionTile("السندات", "▤", Tokens.positive, Tokens.greenDark) {
+            startActivity(Intent(this, VouchersActivity::class.java))
+        })
+        barViews.add(actionTile("المخزون", "▦", Tokens.warning, Tokens.mangoDark) {
+            startActivity(Intent(this, InventoryActivity::class.java))
+        })
+        if (StoreInfo.can(this, "orders")) {
+            barViews.add(actionTile("الطلبيات", "▥", Tokens.docOrder, Tokens.docOrderDark) {
+                startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.ORDER.table))
+            })
+        }
+        if (StoreInfo.can(this, "price_lists")) {
+            barViews.add(actionTile("عروض الأسعار", "◈", Tokens.docQuote, Tokens.docQuoteDark) {
+                startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.QUOTE.table))
+            })
+        }
+        if (StoreInfo.can(this, "cheques")) {
+            barViews.add(actionTile("الشيكات", "◫", Tokens.negative, Tokens.coralDark) {
+                startActivity(Intent(this, ChequesActivity::class.java))
+            })
+        }
+        if (StoreInfo.can(this, "stock")) {
+            barViews.add(actionTile("المخازن", "▧", Tokens.warning, Tokens.mangoDark) {
+                startActivity(Intent(this, WarehousesActivity::class.java))
+            })
+            barViews.add(actionTile("العهدة", "◉", Tokens.purchase, Tokens.violetDark) {
+                startActivity(Intent(this, CustodyActivity::class.java))
+            })
+        }
+        if (StoreInfo.can(this, "visits")) {
+            barViews.add(actionTile("الزيارات", "◎", Tokens.info, Tokens.skyDark) {
+                startActivity(Intent(this, VisitsActivity::class.java))
+            })
+        }
+        if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "customers")) {
+            barViews.add(actionTile("الحسابات", "◍", Tokens.purchase, Tokens.violetDark) {
+                startActivity(Intent(this, PartiesActivity::class.java))
+            })
+            barViews.add(actionTile("التقارير", "◔", Tokens.navy1, Tokens.navy2) {
+                startActivity(Intent(this, ReportsActivity::class.java))
+            })
+        }
+        if (StoreInfo.can(this, "settings")) {
+            barViews.add(actionTile("الإعدادات", "⋯", Tokens.textSecondary, Tokens.textPrimary) {
+                startActivity(Intent(this, SettingsActivity::class.java))
+            })
+        }
+        var i = 0
+        while (i < barViews.size) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            for (j in i until minOf(i + 3, barViews.size)) {
+                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                lp.setMargins(dp(4), dp(4), dp(4), dp(4))
+                row.addView(barViews[j], lp)
+            }
+            box.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            i += 3
+        }
+    }
+
     /** الفلتر المحفوظ من آخر مرة — من غير ما الشاشة تفتح على «كل حاجة» كل مرة. */
     private fun restoreFilter() {
         try {
@@ -515,7 +556,10 @@ class MainActivity : Activity() {
         }
         if (filter.types.size == 1) parts.add(typeLabel(filter.types[0]))
         if (!filter.fromDay.isNullOrBlank() || !filter.toDay.isNullOrBlank()) {
-            parts.add((filter.fromDay ?: "البداية") + " ← " + (filter.toDay ?: "النهاردة"))
+            parts.add(
+                (filter.fromDay?.let { dateText(it) } ?: "البداية") + " ← " +
+                    (filter.toDay?.let { dateText(it) } ?: "النهاردة")
+            )
         }
         filter.partyId?.let { parts.add("طرف: " + (filterPartyName ?: "…")) }
         when (filter.partyKind) {
@@ -545,7 +589,8 @@ class MainActivity : Activity() {
                 // **«من» بعد «إلى» بيتظبطوا لوحدهم** — ما ينفعش المستخدم يطلع بقايمة فاضية
                 // وهو مش فاهم ليه.
                 val (lo, hi) = if (from <= to) from to to else to to from
-                filter = filter.copy(fromDay = lo, toDay = hi)
+                // **أي مدى تاريخ يمسح «متأخر»**: overdueDay كان بيتجمع مع المدى فالقايمة تطلع فاضية.
+                filter = filter.copy(fromDay = lo, toDay = hi, overdueDay = null)
                 updateFilterLabel()
                 persistFilter()
                 resetList()
@@ -646,7 +691,7 @@ class MainActivity : Activity() {
             items.add(label to action)
         }
 
-        add("كل الفواتير") { filter = filter.copy(types = emptyList()); true }
+        add("كل الفواتير") { filter = BackupStore.InvoiceFilter(); filterPartyName = null; true }
         add("مدفوع") { filter = filter.copy(status = "paid"); true }
         add("آجل") { filter = filter.copy(status = "credit"); true }
         add("متأخر") { filter = filter.copy(status = "overdue", overdueDay = daysAgo(30)); true }
@@ -695,10 +740,10 @@ class MainActivity : Activity() {
         add("الرقم تنازلي") { filter = filter.copy(sort = "number_desc"); true }
         add("الرقم تصاعدي") { filter = filter.copy(sort = "number_asc"); true }
         add("الاسم أ←ي") { filter = filter.copy(sort = "name_asc"); true }
-        add("آخر ٧ أيام") { filter = filter.copy(fromDay = daysAgo(7), toDay = null); true }
-        add("آخر ٣٠ يوم") { filter = filter.copy(fromDay = daysAgo(30), toDay = null); true }
-        add("الشهر الحالي") { filter = filter.copy(fromDay = monthStart(0), toDay = null); true }
-        add("الشهر اللي فات") { filter = filter.copy(fromDay = monthStart(1), toDay = monthEnd(1)); true }
+        add("آخر ٧ أيام") { filter = filter.copy(fromDay = daysAgo(7), toDay = null, overdueDay = null); true }
+        add("آخر ٣٠ يوم") { filter = filter.copy(fromDay = daysAgo(30), toDay = null, overdueDay = null); true }
+        add("الشهر الحالي") { filter = filter.copy(fromDay = monthStart(0), toDay = null, overdueDay = null); true }
+        add("الشهر اللي فات") { filter = filter.copy(fromDay = monthStart(1), toDay = monthEnd(1), overdueDay = null); true }
         add("مسح التاريخ") { filter = filter.copy(fromDay = null, toDay = null, overdueDay = null); true }
         add("تاريخ مخصص…") {
             pickDateRange()
@@ -733,6 +778,8 @@ class MainActivity : Activity() {
                 runOnUiThread {
                     db = opened
                     count = c
+                    // **البلاطات تتحدث بعد ما القاعدة تفتح**: الصلاحيات المخصصة بتتقري منها.
+                    rebuildTiles()
                     // **الفلتر المحفوظ يرجع قبل أول صفحة**، وإلا القايمة تفتح على «كل حاجة» وترجع تتفلتر.
                     restoreFilter()
                     updateFilterLabel()
@@ -811,13 +858,20 @@ class MainActivity : Activity() {
 
     /** سجل آخر انهيار — يظهر على الشاشة في الفتحة اللي بعدها، ويتقرا كله من غير ما يتصل بحد. */
     private fun installCrashLog() {
+        // **معالج واحد وبيسلّم للمعالج اللي قبله**: سجل الأخطاء الكامل (`CrashLog.install`)
+        // بيسجّل آخر ٢٠ خطأ، واحنا بنحتفظ بآخر انهيار للشاشة — الاتنين لازم يشتغلوا مع بعض.
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             try {
-                File(filesDir, "last-crash.txt").writeText(
-                    e.javaClass.name + ": " + (e.message ?: "") + "\n" + e.stackTrace.joinToString("\n")
-                )
-            } catch (ignored: Throwable) {}
-            throw e
+                try {
+                    File(filesDir, "last-crash.txt").writeText(
+                        e.javaClass.name + ": " + (e.message ?: "") + "\n" + e.stackTrace.joinToString("\n")
+                    )
+                } catch (ignored: Throwable) {
+                }
+            } finally {
+                if (previous != null) previous.uncaughtException(t, e) else throw e
+            }
         }
         try {
             val f = File(filesDir, "last-crash.txt")
@@ -843,14 +897,20 @@ class MainActivity : Activity() {
             return
         }
         try {
+            // **الصلاحيات ممكن تكون اتغيّرت من الإعدادات** — البلاطات تتحدث مع الرجوع.
+            rebuildTiles()
             if (loading) pendingReload = true else resetList()
         } catch (ignored: Throwable) {
         }
     }
 
+    private var generation = 0
+
     private fun resetList() {
+        // **جيل جديد**: نتيجة تحميل قديم راجعة بعد تغيير البحث أو الفلتر بتتشال، مش تتضاف فوق الجديد.
+        generation++
         items.clear(); ids.clear(); adapter.notifyDataSetChanged()
-        offset = 0; exhausted = false
+        offset = 0; exhausted = false; loading = false
         loadPage()
     }
 
@@ -859,6 +919,7 @@ class MainActivity : Activity() {
         if (loading || exhausted) return
         loading = true
         val q = query
+        val gen = generation
         val start = SystemClock.uptimeMillis()
         Thread {
             val page = try {
@@ -866,8 +927,23 @@ class MainActivity : Activity() {
             } catch (e: Exception) {
                 emptyList<BackupStore.InvoiceRow>()
             }
+            // **الباقي على كل فاتورة في الصفحة** — نفس عمود `remaining` اللي الفلتر وكارت الطرف بيقروا منه.
+            val remainingById: Map<String, Double> = try {
+                if (page.isEmpty()) emptyMap() else {
+                    val marks = page.joinToString(",") { "?" }
+                    db.sql.query(
+                        "SELECT id, COALESCE(remaining,0) FROM invoices WHERE id IN ($marks)",
+                        page.map { it.id },
+                    ).associate {
+                        (it[0] as? String ?: "") to ((it[1] as? Number)?.toDouble() ?: 0.0)
+                    }
+                }
+            } catch (e: Throwable) {
+                emptyMap()
+            }
             val ms = SystemClock.uptimeMillis() - start
             runOnUiThread {
+                if (gen != generation) return@runOnUiThread
                 for (r in page) {
                     // الإجمالي هو إجمالي الفاتورة نفسه. والبنود بتظهر كتحذير لو ناقصة أو مختلفة،
                     // مش كرقم بديل.
@@ -876,7 +952,9 @@ class MainActivity : Activity() {
                     val flag = if (r.linesCount > 0 && Math.abs(r.linesSum - r.total) > 0.5) {
                         " · ⚠ البنود ${Tokens.money(r.linesSum)}"
                     } else ""
-                    items.add("${if (r.number.isBlank()) "بدون رقم" else Tokens.ltr(r.number)} · ${r.partyName}\u0001${Tokens.money(r.total)} · ${dateText(r.createdAt)} · ${typeLabel(r.type)}$flag")
+                    val rem = remainingById[r.id] ?: 0.0
+                    val remText = if (rem > 0.004) "باقي " + Tokens.money(rem) else ""
+                    items.add("${if (r.number.isBlank()) "بدون رقم" else Tokens.ltr(r.number)} · ${r.partyName}\u0001${Tokens.money(r.total)} · ${dateText(r.createdAt)} · ${typeLabel(r.type)}$flag\u0001$remText")
                     ids.add(r.id)
                 }
                 adapter.notifyDataSetChanged()
@@ -895,6 +973,10 @@ class MainActivity : Activity() {
                 if (firstPageMs < 0) {
                     firstPageMs = SystemClock.uptimeMillis() - t0
                     showStats(ms, page.size)
+                }
+                if (items.isEmpty()) {
+                    val filtered = q != null || filter != BackupStore.InvoiceFilter()
+                    empty.text = if (count == 0) "مفيش فواتير لسه — «استورد نسخة» أول زرار فوق" else if (filtered) "مفيش نتايج للفلتر أو البحث ده" else "مفيش فواتير"
                 }
             }
         }.start()

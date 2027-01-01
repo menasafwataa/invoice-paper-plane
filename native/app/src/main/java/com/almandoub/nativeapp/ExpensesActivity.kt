@@ -27,6 +27,9 @@ class ExpensesActivity : ChildActivity() {
     private lateinit var totalView: TextView
     private var from: String = ""
     private var to: String = ""
+    /** **صفحة المصروفات**: بتزيد بدوسة «المزيد» — مش سقف ٥٠٠ بيقص الإجمالي. */
+    private val pageSize = 50
+    private var limit = 50
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -102,9 +105,14 @@ class ExpensesActivity : ChildActivity() {
     private fun reload() {
         col.removeAllViews()
         Thread {
-            val list = try {
+            val list: List<BackupStore.ExpenseRow>
+            val total: Double
+            try {
                 db = AndroidDb.get(this)
-                db.expenses(from, to, 500)
+                list = db.expenses(from, to, limit)
+                // **الإجمالي من مصدره**: نفس `expenseTotal` اللي تقرير الأرباح بيقرا منه —
+                // مش مجموع الصفحة المعروضة.
+                total = db.expenseTotal(from, to)
             } catch (e: Throwable) {
                 runOnUiThread {
                     col.removeAllViews()
@@ -112,13 +120,12 @@ class ExpensesActivity : ChildActivity() {
                 }
                 return@Thread
             }
-            runOnUiThread { paint(list) }
+            runOnUiThread { paint(list, total) }
         }.start()
     }
 
-    private fun paint(list: List<BackupStore.ExpenseRow>) {
+    private fun paint(list: List<BackupStore.ExpenseRow>, total: Double) {
         col.removeAllViews()
-        val total = Money.round2(list.sumOf { it.amount })
         totalView.text = Paper.money(total)
         if (list.isEmpty()) {
             col.addView(TextView(this).apply {
@@ -164,12 +171,31 @@ class ExpensesActivity : ChildActivity() {
             row.layoutParams = params
             col.addView(row)
         }
+        // **«المزيد» زي باقي القوايم**: القايمة بتكبر بدوسة بدل سقف ثابت.
+        if (list.size >= limit) {
+            col.addView(Tokens.action(this, "المزيد").apply {
+                setOnClickListener {
+                    limit += pageSize
+                    reload()
+                }
+            })
+        }
         col.addView(TextView(this).apply {
             text = "المصروف بيتخصم في صافي الربح بس، وما بيغيّرش رصيد أي عميل أو مورد. اضغط على المصروف تحذفه."
             textSize = 12f
             setTextColor(Tokens.textMuted)
             setPadding(0, dp(10), 0, 0)
         })
+    }
+
+    /** **كل المصروفات** للطباعة — بتكبر لحد ما ترجع أقل من الحد، فمفيش سقف بيقص. */
+    private fun allExpenses(store: BackupStore): List<BackupStore.ExpenseRow> {
+        var n = 500
+        while (true) {
+            val rows = store.expenses(from, to, n)
+            if (rows.size < n) return rows
+            n *= 2
+        }
     }
 
     private fun confirmDelete(e: BackupStore.ExpenseRow) {
@@ -271,7 +297,9 @@ class ExpensesActivity : ChildActivity() {
 
     private fun output(share: Boolean) {
         Thread {
-            val list = try { AndroidDb.get(this).expenses(from, to, 2000) } catch (e: Throwable) { emptyList() }
+            val store = try { AndroidDb.get(this) } catch (e: Throwable) { null }
+            val list = try { store?.let { allExpenses(it) } ?: emptyList() } catch (e: Throwable) { emptyList() }
+            val total = try { store?.expenseTotal(from, to) ?: Money.round2(list.sumOf { it.amount }) } catch (e: Throwable) { Money.round2(list.sumOf { it.amount }) }
             val sheet = Reports.Sheet(
                 Reports.Kind.PROFIT,
                 "المصروفات",
@@ -280,7 +308,7 @@ class ExpensesActivity : ChildActivity() {
                 Reports.stamp(Instant.now()),
                 listOf(
                     Reports.Line("عدد المصروفات", list.size.toString()),
-                    Reports.Line("الإجمالي", Paper.money(Money.round2(list.sumOf { it.amount })), strong = true, tone = Reports.Tone.BAD),
+                    Reports.Line("الإجمالي", Paper.money(total), strong = true, tone = Reports.Tone.BAD),
                 ),
                 listOf(
                     Reports.Block(

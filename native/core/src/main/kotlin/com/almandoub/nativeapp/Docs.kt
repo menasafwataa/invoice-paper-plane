@@ -541,7 +541,8 @@ class DocStore(private val sql: Sql, private val store: BackupStore) {
 
     // ===================== القراءة للشاشات =====================
 
-    fun count(kind: DocKind, query: String? = null): Int {
+    /** شرط البحث الواحد لكل استعلامات القايمة (العدّاد · العنوان · الصفحة). */
+    private fun docWhere(kind: DocKind, query: String?): Pair<String, ArrayList<Any?>> {
         val q = query?.trim().orEmpty()
         val where = StringBuilder("d.kind = ?")
         val args = arrayListOf<Any?>(kind.name)
@@ -550,6 +551,11 @@ class DocStore(private val sql: Sql, private val store: BackupStore) {
             val like = "%$q%"
             args.add(like); args.add(like); args.add(like)
         }
+        return where.toString() to args
+    }
+
+    fun count(kind: DocKind, query: String? = null): Int {
+        val (where, args) = docWhere(kind, query)
         return (sql.query("SELECT COUNT(*) FROM docs d LEFT JOIN invoices i ON i.id = d.invoice_id WHERE $where", args)
             .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
     }
@@ -559,14 +565,7 @@ class DocStore(private val sql: Sql, private val store: BackupStore) {
      * وكل حالة بلونها، فالترتيب لازم يخلّي المجموعة واحدة ورا التانية.
      */
     fun page(kind: DocKind, offset: Int, limit: Int, query: String? = null): List<Row> {
-        val q = query?.trim().orEmpty()
-        val where = StringBuilder("d.kind = ?")
-        val args = arrayListOf<Any?>(kind.name)
-        if (q.isNotEmpty()) {
-            where.append(" AND (d.number LIKE ? OR d.party_name LIKE ? OR i.number LIKE ?)")
-            val like = "%$q%"
-            args.add(like); args.add(like); args.add(like)
-        }
+        val (where, args) = docWhere(kind, query)
         args.add(limit); args.add(offset)
         return sql.query(
             """SELECT d.id, COALESCE(d.number,''), COALESCE(d.party_name,''), COALESCE(d.total,0),
@@ -590,15 +589,17 @@ class DocStore(private val sql: Sql, private val store: BackupStore) {
         }
     }
 
-    /** عدد وإجمالي كل حالة — عنوان المجموعة في القايمة. */
-    fun statusCounts(kind: DocKind): List<Triple<String, Int, Double>> =
-        sql.query(
+    /** عدد وإجمالي كل حالة — عنوان المجموعة في القايمة. **بنفس البحث** اللي في القايمة. */
+    fun statusCounts(kind: DocKind, query: String? = null): List<Triple<String, Int, Double>> {
+        val (where, args) = docWhere(kind, query)
+        return sql.query(
             """SELECT $STATUS_SQL AS st, COUNT(*), COALESCE(SUM(d.total),0)
-               FROM docs d LEFT JOIN invoices i ON i.id = d.invoice_id WHERE d.kind = ? GROUP BY 1""",
-            listOf(kind.name),
+               FROM docs d LEFT JOIN invoices i ON i.id = d.invoice_id WHERE $where GROUP BY 1""",
+            args,
         ).map {
             Triple(it[0] as? String ?: "open", (it[1] as? Number)?.toInt() ?: 0, (it[2] as? Number)?.toDouble() ?: 0.0)
         }
+    }
 
     fun get(id: String): Doc? {
         val r = sql.query(

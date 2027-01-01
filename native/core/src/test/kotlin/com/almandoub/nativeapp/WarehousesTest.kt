@@ -501,4 +501,17 @@ class WarehousesTest {
         java.util.zip.GZIPOutputStream(out, 1 shl 15).use { it.write(text.toByteArray(Charsets.UTF_8)) }
         return out.toByteArray()
     }
+
+    @Test
+    fun warehouses_are_listed_newest_first() {
+        val b = bench()
+        val store = WarehouseStore(b.sql, b.store)
+        store.saveWarehouse("مخزن قديم", WarehouseStore.MAIN, null, "w-old")
+        Thread.sleep(15)
+        store.saveWarehouse("مخزن وسط", WarehouseStore.MAIN, null, "w-mid")
+        Thread.sleep(15)
+        store.saveWarehouse("مخزن جديد", WarehouseStore.MAIN, null, "w-new")
+        val names = store.warehouses().map { it.name }
+        assertEquals(listOf("مخزن جديد", "مخزن وسط", "مخزن قديم"), names)
+    }
 }
