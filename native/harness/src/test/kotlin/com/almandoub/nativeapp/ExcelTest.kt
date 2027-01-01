@@ -78,6 +78,22 @@ class ExcelTest {
         assertTrue("سطر صافي الربح", xml.contains("صافي الربح"))
     }
 
+    /**
+     * **ملف بيتكتب على القرص لفحص Excel الحقيقي**: العربي لازم يطلع عربي (UTF-8)، والأرقام أرقام.
+     * الملف بيتفحص بـopenpyxl في نفس التشغيل.
+     */
+    @Test
+    fun writes_a_real_file_for_the_excel_check() {
+        val s = store()
+        val f = Excel.file(s, Excel.Kind.SALES, "2026-12-01", "2026-12-31")
+        val out = File("/tmp/almandoub-excel-check.xlsx")
+        out.writeBytes(f.bytes)
+        assertTrue("الملف اتكتب", out.length() > 500)
+        val text = parts(f.bytes)["xl/worksheets/sheet1.xml"]!!
+        assertTrue("العربي متسجل UTF-8 زي ما هو", text.contains("عميل أ"))
+        assertTrue("الورقة RTL", text.contains("rightToLeft=\"1\""))
+    }
+
     @Test
     fun the_stock_export_lists_the_items() {
         val s = store()

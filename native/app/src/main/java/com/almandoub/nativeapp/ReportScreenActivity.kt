@@ -36,6 +36,22 @@ class ReportScreenActivity : ChildActivity() {
         }
         from = intent.getStringExtra("from") ?: "2000-01-01"
         to = intent.getStringExtra("to") ?: "2100-01-01"
+        // **البوابة قبل أي قراءة**: تقرير الأرباح مدفوع ومحتاج صلاحية «الأرباح»، وباقي التقارير
+        // محتاجة صلاحية «التقارير». الشاشة بتقفل وترجع لو ممنوع — مفيش رقم أرباح بيتعرض لحد.
+        val gate = if (kind == Reports.Kind.PROFIT) PaidFeature.PROFIT else null
+        if (gate != null && !PaidGate.check(this, gate)) {
+            finish()
+            return
+        }
+        if (gate == null && !StoreInfo.can(this, "reports")) {
+            Tokens.dialog(this)
+                .setTitle("مقفولة لدورك")
+                .setMessage("التقارير مقفولة لدورك — صاحب الحساب اللي يفتحها من الفريق والصلاحيات.")
+                .setNegativeButton("تمام", null)
+                .show()
+            finish()
+            return
+        }
         try {
             buildUi()
         } catch (e: Throwable) {
