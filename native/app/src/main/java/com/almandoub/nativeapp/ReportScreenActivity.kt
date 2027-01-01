@@ -170,15 +170,14 @@ class ReportScreenActivity : ChildActivity() {
             // **كل سبب بيتحسب لوحده** (١ يناير ٢٠٢٧): قبل كده التحذير كله كان مربوط بعدد فواتير
             // الشراء «بنودها أقل من إجماليها»، فبنود المبيعات بتكلفة صفر (ربح ١٠٠٪ وهمي) كانت
             // بتعدي من غير أي تنبيه على قاعدة نضيفة. الأرقام نفسها ما اتغيّرتش — التحذير بس.
+            // **مفيش نداء تاني للتقرير** (١ يناير ٢٠٢٧): `Reports.profit` بيرجّع عدد البنود من غير
+            // تكلفة مع نتيجته نفسها (`Sheet.uncostedLines`). النداء التاني كان بيعيد تقرير الأرباح
+            // كله (١٢٠–١٢٨ مللي على ٣٠٠ ألف بند على الكمبيوتر ⇒ ~ثانية على تليفون) عشان رقم واحد.
             val warn = try {
                 val db2 = AndroidDb.get(this)
                 val fewer = db2.purchasesWithFewerLinesThanTotal()
-                val uncosted = if (kind == Reports.Kind.PROFIT) {
-                    db2.itemProfitReport(from, to, 0).uncostedLines
-                } else {
-                    0
-                }
-                ProfitWarning.text(profit = kind == Reports.Kind.PROFIT, fewer = fewer, uncosted = uncosted)
+                val uncosted = if (s.kind == Reports.Kind.PROFIT) s.uncostedLines else 0
+                ProfitWarning.text(profit = s.kind == Reports.Kind.PROFIT, fewer = fewer, uncosted = uncosted)
             } catch (e: Throwable) {
                 ""
             }

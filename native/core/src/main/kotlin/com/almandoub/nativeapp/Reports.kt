@@ -61,6 +61,12 @@ object Reports {
         val summary: List<Line>,
         val blocks: List<Block>,
         val note: String,
+        /**
+         * **بنود من غير تكلفة مسجّلة** في التقرير (تقرير الأرباح بس). الرقم بيتحسب مع التقرير
+         * نفسه، فالشاشة ما بتحتاجش تعيد التقرير كله عشان رقم واحد (كان نداء تاني كامل،
+         * ~١ ثانية على ٣٠٠ ألف بند).
+         */
+        val uncostedLines: Int = 0,
     ) {
         /** «من ٠١-١٢-٢٠٢٦ إلى ٣١-١٢-٢٠٢٦» — الفترة اللي فوق التقرير وعلى الورق. */
         val period: String get() = "من " + dateText(from) + " إلى " + dateText(to)
@@ -223,7 +229,10 @@ object Reports {
             )
         }
         notes.append("التكلفة من تكلفة البند المسجّلة وقت المستند، مش من كارت الصنف النهاردة.")
-        return Sheet(Kind.PROFIT, Kind.PROFIT.title, from, to, stamp(now), summary, emptyList(), notes.toString().trim())
+        return Sheet(
+            Kind.PROFIT, Kind.PROFIT.title, from, to, stamp(now), summary, emptyList(), notes.toString().trim(),
+            uncostedLines = sale.uncostedLines + ret.uncostedLines,
+        )
     }
 
     // ------------------------------------------------------------------ حسب العميل
