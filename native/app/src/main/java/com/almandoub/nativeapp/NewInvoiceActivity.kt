@@ -54,6 +54,15 @@ class NewInvoiceActivity : ChildActivity() {
     private var taxRate = 0.0
     /** ضريبة المستند المحفوظة — بتفضل زي ما هي لو البنود ما اتلمستش. */
     private var storedTax: Double? = null
+    /**
+     * **الفاتورة الأصلية للمرتجع** (خصمها وإجماليها وضريبتها) و**اللي اترجع منها خلاص**:
+     * المرتجع بياخد نصيبه من الخصم والضريبة بنسبة قيمة اللي رجع، مش الخصم كله ولا صفر.
+     * نفس قواعد الويب (`new-invoice.tsx:1262-1302` و`tax.ts` `returnTaxShare`).
+     */
+    private var refOrig: BackupStore.RefInvoice? = null
+    private var refPrev: BackupStore.ReturnTotals? = null
+    /** حارس إعادة الدخول: بنكتب نصيب الخصم في الخانة من غير ما نلفّ على `recalc` تاني. */
+    private var applyingShare = false
     private val partFields = LinkedHashMap<String, EditText>()
 
     private class Row(
@@ -358,13 +367,30 @@ class NewInvoiceActivity : ChildActivity() {
                 expiry = if (type == "purchase") it.expiry else null,
             )
         }
+        // **نصيب المرتجع من الأصل**: الخصم بنسبة قيمة اللي رجع، والضريبة تراكمي على المرتجعات
+        // السابقة. بيتحسب هنا (مش في الخانة) عشان الإجمالي المحفوظ يبقى صح مهما اتغيّرت الكميات.
+        val ref = refOrig
+        val fromOriginal = ref != null && isReturn(type)
+        val returnSubtotal = Money.round2(lines.sumOf { Money.round2(it.qty * it.price) })
+        val sharedDiscount = if (fromOriginal) {
+            ReturnShares.discountShare(ref!!.discount, ref.subtotal, returnSubtotal)
+        } else null
+        val sharedTax = if (fromOriginal) {
+            ReturnShares.taxShare(
+                origTax = ref!!.taxAmount,
+                origSubtotal = ref.subtotal,
+                returnSubtotal = returnSubtotal,
+                alreadyReturnedSubtotal = refPrev?.subtotal ?: 0.0,
+                alreadyReturnedTax = refPrev?.tax ?: 0.0,
+            )
+        } else null
         return BackupStore.InvoiceDraft(
             type = type,
             partyId = partyId,
             partyName = partyName.text.toString().trim(),
             createdAt = java.time.Instant.now().toString(),
             lines = lines,
-            discount = num(discount),
+            discount = sharedDiscount ?: num(discount),
             extraCharges = num(extra),
             paid = if (partFields.values.any { num(it) != 0.0 }) partFields.values.sumOf { num(it) } else num(paid),
             // **بيع نقدي مدفوعه صفر ومحدش كتب حاجة = مدفوع بالكامل** (قاعدة الويب للبيانات القديمة).
@@ -380,7 +406,9 @@ class NewInvoiceActivity : ChildActivity() {
             extraChargesRaw = if (loadedExtra != null && num(extra) != loadedExtra) null else extraRaw,
             // **الضريبة من المستند مش من الإعداد**: التعديل والمرتجع بيكملوا بنسبة المستند الأصلي.
             taxRate = taxRate,
-            overrideTax = storedTax?.takeIf { !linesDirty },
+            // **المرتجع من أصل**: ضريبته نصيبها التراكمي من ضريبة الأصل (بالقرش)، مش نسبة الشركة
+            // النهاردة ولا نسبة الأصل × بنود المرتجع (اللي بتفرق قرش كل مرة).
+            overrideTax = if (fromOriginal) Money.round2(sharedTax ?: 0.0) else storedTax?.takeIf { !linesDirty },
             paidParts = partFields.entries
                 .filter { num(it.value) != 0.0 }
                 .map { BackupStore.PaidPart(it.key, Money.round2(num(it.value))) },
@@ -389,6 +417,16 @@ class NewInvoiceActivity : ChildActivity() {
 
     private fun recalc() {
         val d = draft()
+        // **الخانة بتوري النصيب اللي بيتحسب فعلًا**: المرتجع من أصل خصمه مش اللي مكتوب، هو نصيبه
+        // من خصم الأصل — فلو الخانة فضلت صفر والرقم بيتحسب، الشاشة بتكدب على اللي بيقراها.
+        if (refOrig != null && isReturn(type) && !applyingShare) {
+            val want = Paper.amount(d.discount)
+            if (discount.text.toString() != want) {
+                applyingShare = true
+                discount.setText(want)
+                applyingShare = false
+            }
+        }
         totalView.text = "الإجمالي: ${Paper.money(d.total)}" +
             // **سطر الضريبة في شاشة الإدخال**: بيتقال قبل الحفظ، وما يظهرش خالص لو النسبة صفر.
             (if (d.tax != 0.0) "  ·  ضريبة القيمة المضافة ${Paper.money(d.tax)} (" + taxRateText(d.taxRate) + "٪)" else "") +
@@ -757,6 +795,16 @@ class NewInvoiceActivity : ChildActivity() {
                             (if (taxRate != 0.0) " · ضريبة " + taxRateText(taxRate) + "٪" else "")
                         // **المرتجع بياخد أسعار الفاتورة الأصلية وتكلفتها وقت البيع** — مش سعر النهاردة.
                         val src = db.returnSource(inv.id)
+                        // **الأصل ومرتجعاته السابقة**: الأساس اللي النصيب بيتحسب عليه.
+                        refOrig = src
+                        refPrev = db.previousReturns(inv.id)
+                        if (src != null) {
+                            // **إضافات الأصل بتتنقل للمرتجع** بأسمائها (زي الويب): التحميل والنقل
+                            // اللي على الفاتورة ما يضيعوش من المرتجع. والضريبة سطرها لوحده.
+                            extra.setText(Paper.amount(src.extraCharges))
+                            extraRaw = src.extraChargesRaw
+                            loadedExtra = src.extraCharges
+                        }
                         if (src != null && src.lines.isNotEmpty()) {
                             clearRows()
                             for (l in src.lines) {
