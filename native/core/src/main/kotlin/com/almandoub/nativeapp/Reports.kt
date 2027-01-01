@@ -390,7 +390,11 @@ object Reports {
     }
 
     private fun products(db: BackupStore, from: String, to: String, g: Granularity, now: Instant): Sheet {
-        val rows = db.reportRows(
+        // **الجدول المشتق أولًا** (لو مبني وجاهز): نفس التجميع، لكن ٤ آلاف صف بدل ملايين البنود.
+        // العلامة مش موجودة ⇒ الحساب الخام زي ما كان بالحرف.
+        val rows = if (db.dailyProductsReady()) {
+            db.dailyProductRows(from, to)
+        } else db.reportRows(
             """SELECT i.cairo_day, COALESCE(t.product_id,''),
                       COALESCE(MAX(p.name), MAX(t.product_name), ''),
                       COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale')

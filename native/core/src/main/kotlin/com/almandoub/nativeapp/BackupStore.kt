@@ -546,6 +546,59 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     }
 
     /**
+     * **جدول تجميع الأصناف اليومي** (`daily_product`) — **مشتق مش مصدر حقيقة**.
+     *
+     * تقرير الأصناف كان بيقرا كل بنود الفترة (٥ ملايين سطر على مليون فاتورة) في كل مرة.
+     * الجدول ده بيحمل نفس التجميع على مستوى (اليوم، الصنف): ٤ آلاف صف بدل ٥ ملايين.
+     *
+     * القواعد:
+     * - القراءة من الجدول بتحصل **بس** لو `daily_product_ready = 1`؛ غير كده التقرير بيرجع للخام.
+     * - إعادة البناء من الخام دالة واحدة (`rebuildDailyProducts`) — والبناء اللي بيقع في النص
+     *   ما بيسيبش العلامة، فالتقرير بيفضل على الخام.
+     */
+    fun dailyProductsReady(): Boolean = meta("daily_product_ready") == "1"
+
+    /** **إعادة بناء كاملة من البنود الخام** — نفس تجميع التقرير بالحرف. */
+    fun rebuildDailyProducts() {
+        putMeta("daily_product_ready", "0")
+        sql.exec(
+            """CREATE TABLE IF NOT EXISTS daily_product (
+                cairo_day TEXT NOT NULL, product_id TEXT NOT NULL,
+                qty REAL, total REAL, cost REAL, PRIMARY KEY(cairo_day, product_id)
+            )""",
+        )
+        sql.transaction {
+            sql.exec("DELETE FROM daily_product")
+            sql.exec(
+                """INSERT INTO daily_product(cairo_day, product_id, qty, total, cost)
+                   SELECT i.cairo_day, COALESCE(t.product_id,''),
+                          COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.qty * COALESCE(t.unit_factor,1)
+                                            WHEN i.type = 'sale_return' THEN -t.qty * COALESCE(t.unit_factor,1)
+                                            ELSE 0 END),0),
+                          COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.total
+                                            WHEN i.type = 'sale_return' THEN -t.total ELSE 0 END),0),
+                          COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale') THEN t.qty * COALESCE(t.unit_cost,0)
+                                            WHEN i.type = 'sale_return' THEN -t.qty * COALESCE(t.unit_cost,0)
+                                            ELSE 0 END),0)
+                   FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+                   WHERE COALESCE(i.kept,1) = 1 AND i.type IN ('cash_sale','credit_sale','sale_return')
+                   GROUP BY i.cairo_day, COALESCE(t.product_id,'')""",
+            )
+        }
+        putMeta("daily_product_ready", "1")
+    }
+
+    /** صفوف التقرير من الجدول المشتق — نفس أعمدة الاستعلام الخام. */
+    fun dailyProductRows(from: String, to: String): List<List<Any?>> = sql.query(
+        """SELECT d.cairo_day, d.product_id, COALESCE(MAX(p.name), d.product_id, ''),
+                  COALESCE(SUM(d.qty),0), COALESCE(SUM(d.total),0), COALESCE(SUM(d.cost),0)
+           FROM daily_product d LEFT JOIN products p ON p.id = d.product_id
+           WHERE d.cairo_day >= ? AND d.cairo_day <= ?
+           GROUP BY d.cairo_day, d.product_id""",
+        listOf(from, to),
+    )
+
+    /**
      * **إضافات الشكل على قاعدة موجودة** — من غير مسح ولا إعادة استيراد:
      * مستويات الوحدة ٣ و٤ في `products` وجدول `settings`.
      *

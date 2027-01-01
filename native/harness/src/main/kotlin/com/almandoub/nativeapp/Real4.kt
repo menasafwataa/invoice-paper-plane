@@ -28,7 +28,7 @@ fun main(args: Array<String>) {
     store.ensureAdditions()
     println("ensureAdditions=" + ms(tb) + "  first_screen_ready_at=" + sinceProcess() + "ms")
     val tw = System.nanoTime()
-    if (args.getOrNull(1) == "warm") store.warm()
+    if (args.getOrNull(1) == "warm") store.pageInvoices(0, 1, null)
     println("warm=" + ms(tw))
     val ts = System.nanoTime()
     store.pageInvoices(0, 30, null)
