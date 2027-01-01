@@ -12,7 +12,7 @@ object PaidGate {
     /** `true` = مكمّل. `false` = اتعرض السبب والتنفيذ بيقف هنا. */
     fun check(activity: Activity, feature: PaidFeature): Boolean {
         val paid = StoreInfo.isPaid(activity)
-        val roleAllows = StoreInfo.can(activity, feature.permission)
+        val roleAllows = !feature.needsRole || StoreInfo.can(activity, feature.permission)
         val reason = PaidFeatures.blocked(feature, paid, roleAllows) ?: return true
         val builder = Tokens.dialog(activity)
             .setTitle(if (!roleAllows) "مقفولة لدورك" else "ميزة مدفوعة")

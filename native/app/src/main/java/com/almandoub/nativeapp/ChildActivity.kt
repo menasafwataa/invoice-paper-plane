@@ -25,7 +25,7 @@ open class ChildActivity : Activity() {
      * (المسح بالكاميرا ميزة مدفوعة، والزرار بيفضل ظاهر في المجاني — قاعدة مينا.)
      */
     internal fun scanGate(): String? =
-        PaidFeatures.gate(PaidFeatures.Feature.BarcodeScan, StoreInfo.isPaid(this))
+        PaidFeatures.blocked(PaidFeature.BARCODE_SCAN, StoreInfo.isPaid(this), roleAllows = true)
 
     /**
      * **مسح من غير زرار لوحده**: أيقونة الكاميرا جوّه خانة البحث بتنادي الدالة دي — بتحكم

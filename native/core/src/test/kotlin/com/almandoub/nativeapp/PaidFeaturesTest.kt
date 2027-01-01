@@ -39,7 +39,11 @@ class PaidFeaturesTest {
     fun every_paid_feature_names_a_real_permission() {
         val keys = PERMISSION_KEYS.map { it.key }.toSet()
         for (f in PaidFeature.values()) {
-            assertTrue("صلاحية موجودة: ${f.permission}", f.permission in keys)
+            if (f.needsRole) {
+                assertTrue("صلاحية موجودة: ${f.permission}", f.permission in keys)
+            } else {
+                assertTrue("مفيش صلاحية لدور: ${f.permission}", f.permission.isEmpty())
+            }
             assertTrue("اسم مقروء", f.label.isNotBlank())
         }
     }
