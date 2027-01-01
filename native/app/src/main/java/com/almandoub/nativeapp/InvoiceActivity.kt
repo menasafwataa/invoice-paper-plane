@@ -7,6 +7,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -133,6 +134,32 @@ class InvoiceActivity : ChildActivity() {
         ).apply { setMargins(0, 12, 0, 12) })
 
         col.addView(line("النوع: " + typeLabel(detail.type)))
+        // **الفاتورة اللي اتولدت من طلبية أو عرض سعر بتقول منين**، والمستند بيتفتح منها —
+        // والاتنين بيتفتحوا من بعض (قرار مينا ١ يناير ٢٠٢٧).
+        val origin = try {
+            AndroidDb.get(this).let { DocStore(it.sql, it) }.byInvoice(detail.id)
+        } catch (e: Throwable) {
+            null
+        }
+        if (origin != null) {
+            val fromRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutDirection = View.LAYOUT_DIRECTION_RTL
+            }
+            fromRow.addView(
+                line("من: " + origin.kind.label + " " + Tokens.ltr(origin.number)),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+            )
+            fromRow.addView(Tokens.action(this, "افتح").apply {
+                setOnClickListener {
+                    startActivity(
+                        android.content.Intent(this@InvoiceActivity, DocumentActivity::class.java)
+                            .putExtra("id", origin.id)
+                    )
+                }
+            })
+            col.addView(fromRow)
+        }
         col.addView(line("الطرف: ${detail.partyName}"))
         col.addView(line("التاريخ: ${dateText(detail.createdAt)}"))
         if (!detail.kept) {

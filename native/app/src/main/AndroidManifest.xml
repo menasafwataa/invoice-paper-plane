@@ -123,6 +123,19 @@
             android:label="مسح باركود"
             android:screenOrientation="portrait"
             android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+        <!-- **الطلبيات وعروض الأسعار**: شاشة القايمة، شاشة المستند، وشاشة الإضافة/التعديل. -->
+        <activity
+            android:name=".DocumentsActivity"
+            android:exported="false"
+            android:label="طلبيات وعروض أسعار" />
+        <activity
+            android:name=".DocumentActivity"
+            android:exported="false"
+            android:label="مستند" />
+        <activity
+            android:name=".NewDocumentActivity"
+            android:exported="false"
+            android:label="مستند جديد" />
 
         <receiver
             android:name=".MessageAlarmReceiver"

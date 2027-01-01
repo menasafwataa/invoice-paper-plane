@@ -171,6 +171,18 @@ class MainActivity : Activity() {
         barViews.add(actionTile("المخزون", "▦", Tokens.warning, Tokens.mangoDark) {
             startActivity(Intent(this, InventoryActivity::class.java))
         })
+        // **الطلبيات وعروض الأسعار**: مستندات زي الفاتورة بس مش بتحرّك مخزون ولا حساب،
+        // فليهم بلاطتهم بلونهم (الطلبية أخضر · العرض سماوي) زي ما مينا طلب.
+        if (StoreInfo.can(this, "orders")) {
+            barViews.add(actionTile("الطلبيات", "▥", Tokens.docOrder, Tokens.docOrderDark) {
+                startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.ORDER.table))
+            })
+        }
+        if (StoreInfo.can(this, "price_lists")) {
+            barViews.add(actionTile("عروض الأسعار", "◈", Tokens.docQuote, Tokens.docQuoteDark) {
+                startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.QUOTE.table))
+            })
+        }
         if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "customers")) {
             barViews.add(actionTile("الحسابات", "◍", Tokens.purchase, Tokens.violetDark) {
                 startActivity(Intent(this, PartiesActivity::class.java))

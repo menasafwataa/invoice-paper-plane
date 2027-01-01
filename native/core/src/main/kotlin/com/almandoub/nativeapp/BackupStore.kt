@@ -26,7 +26,11 @@ interface Sql {
  * بنفس الجداول ونفس الصفوف من غير فقد. وفوقه جداول مقروءة للعرض والصفحات، وأعمدة محسوبة مرة واحدة
  * وقت الاستيراد (`number_tail` · `cairo_day` · `cairo_month`) — رقم واحد بيتحسب في مكان واحد.
  */
-class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }) {
+/**
+ * `sql` مقروء من بره: مستندات الطلبيات وعروض الأسعار (`DocStore`) بتشتغل على نفس القاعدة
+ * بنفس الواجهة، عشان يبقى في مقبض قاعدة واحد على الجهاز.
+ */
+class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }) {
 
     /**
      * **قياس بس**: مستمع لكل خطوة جوه مسار الحفظ (اسم الخطوة، مللي). `null` في التطبيق،

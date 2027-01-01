@@ -13,6 +13,7 @@ dependencies {
 
     // **اختبارات النسخة الاحتياطية**: بتشتغل على الـJVM بقاعدة SQLite حقيقية على القرص،
     // بنفس `BackupStore` اللي في الـAPK — مش محاكاة.
+    // **تستات الطلبيات وعروض الأسعار**: نفس `BackupStore` على SQLite حقيقية.
     // واختبارات الطباعة (بايتات ESC/POS · العربي · اللوجو) على الـJVM من غير تليفون.
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

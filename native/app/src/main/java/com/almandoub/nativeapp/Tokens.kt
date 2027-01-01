@@ -46,6 +46,16 @@ object Tokens {
     val cream2 = Color.parseColor("#FFE6BE")
     val creamLabel = Color.parseColor("#8A6A2E")
     val creamNumber = Color.parseColor("#0B2B2A")
+    // ——— المستندات الجديدة: **لكل نوع لونه** (قرار مينا) ———
+    // الطلبية أخضر (شاشتها هي شاشة الفاتورة بنفس التصميم، والخلفية بس هي اللي بتختلف)،
+    // وعرض السعر سماوي. اللون بيتغيّر هنا بس، والشاشات بتقراه.
+    val docOrder = Color.parseColor("#12A150")
+    val docOrderDark = Color.parseColor("#086831")
+    val docOrderBg = Color.parseColor("#F1F8F2")
+    val docQuote = Color.parseColor("#2E8BFF")
+    val docQuoteDark = Color.parseColor("#1559B4")
+    val docQuoteBg = Color.parseColor("#F2F7FE")
+
     // درجات الظل الحاد لكل لون وظيفي (من theme.json)
     val violetDark = Color.parseColor("#3F23A2")
     val skyDark = Color.parseColor("#1559B4")
