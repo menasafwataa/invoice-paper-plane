@@ -59,11 +59,20 @@ object SecureStore {
         return javax.crypto.spec.SecretKeySpec(bytes, "AES")
     }
 
-    /** مفتاح التشغيل: الـKeystore لو موجود، وإلا البرمجي. */
+    /**
+     * **هل إحنا جوه بيئة اختبار؟** (Robolectric). المفتاح البرمجي **ما بيشتغلش على تليفون حقيقي
+     * أبدًا**: لو الـKeystore وقع على جهاز حقيقي، بنرمي الاستثناء — فالبيانات تفضل بالنص القديم
+     * والبرنامج شغال، وما ينفعش حد يقرا المفتاح جنب البيانات ويفكّها.
+     */
+    private fun isTestRun(): Boolean =
+        android.os.Build.FINGERPRINT.contains("robolectric", ignoreCase = true)
+
+    /** مفتاح التشغيل: الـKeystore لو موجود، وإلا البرمجي **في الاختبارات بس**. */
     private fun key(ctx: Context): SecretKey = try {
         keystoreKey()
     } catch (e: Throwable) {
         keyFailure = e
+        if (!isTestRun()) throw e
         softwareKey(ctx)
     }
 
