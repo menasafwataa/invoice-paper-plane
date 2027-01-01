@@ -79,6 +79,23 @@ class PartiesActivity : ChildActivity() {
         }
         root.addView(search)
 
+        // **كشف كل الحسابات** (#73): ورقة واحدة فيها كل الأطراف وأرصدتها — طباعة أو PDF.
+        // قاعدة الويب (`parties.tsx:935`): الورق بيطبع **الصفوف المعروضة**، وبيطبع معاها إجمالي
+        // كل الأطراف كمان، عشان مجموع مفلتر ما يتقراش أبدًا على إنه كل الدفاتر.
+        val sheetRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(12, 0, 12, 4)
+        }
+        fun half(v: View) = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) }
+        val printSheet = Tokens.action(this, "طباعة الكشف")
+        printSheet.setOnClickListener { outputSummary(share = false) }
+        val shareSheet = Tokens.action(this, "مشاركة PDF")
+        shareSheet.setOnClickListener { outputSummary(share = true) }
+        sheetRow.addView(printSheet, half(printSheet))
+        sheetRow.addView(shareSheet, half(shareSheet))
+        root.addView(sheetRow)
+
         // **زرار الفلتر**: بيكتب الفلتر الشغّال، ودوسه بيفتح الاختيارات. الفلترة والترتيب في SQL.
         val chip = TextView(this).apply {
             textSize = 13f
@@ -216,6 +233,94 @@ class PartiesActivity : ChildActivity() {
         } catch (ignored: Throwable) {
         }
     }
+
+    /**
+     * **كشف كل الحسابات** (#73): كل أطراف النوع الحالي بأرصدتها على ورقة واحدة، بالأرقام اللي
+     * على الشاشة بالحرف (نفس `pagePartiesFiltered` ونفس `partyTotals`) — مفيش رقم بيتحسب هنا.
+     */
+    private fun outputSummary(share: Boolean) {
+        val k = kind
+        val f = partyFilter.copy(kind = k, query = query)
+        val label = if (k == "supplier") "الموردين" else "العملاء"
+        Thread {
+            val rows = ArrayList<BackupStore.PartyRow>()
+            try {
+                var off = 0
+                while (true) {
+                    val page = db.pagePartiesFiltered(off, 500, f)
+                    rows.addAll(page)
+                    if (page.size < 500) break
+                    off += page.size
+                }
+            } catch (e: Throwable) {
+            }
+            val all = try { db.partyTotals(k) } catch (e: Throwable) { 0.0 to 0 }
+            val html = summaryHtml(label, rows, all.first, all.second)
+            runOnUiThread {
+                if (rows.isEmpty()) {
+                    Tokens.dialog(this).setMessage("مفيش أطراف في القايمة دي.").setPositiveButton("تمام", null).show()
+                    return@runOnUiThread
+                }
+                if (share) {
+                    PdfShare.share(this, html, "كشف-" + label + "-" + java.time.LocalDate.now())
+                } else {
+                    val web = android.webkit.WebView(this)
+                    web.settings.javaScriptEnabled = false
+                    web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+                    web.webViewClient = object : android.webkit.WebViewClient() {
+                        override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                            val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+                            pm.print("كشف " + label, view.createPrintDocumentAdapter("accounts-" + k), null)
+                        }
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun summaryHtml(
+        label: String,
+        rows: List<BackupStore.PartyRow>,
+        allTotal: Double,
+        allCount: Int,
+    ): String {
+        val body = StringBuilder()
+        for (r in rows) {
+            body.append("<tr><td>" + esc(r.name) + "</td><td>" + esc(r.phone?.let { PhoneNumbers.normalize(it) } ?: "") +
+                "</td><td>" + Paper.money(r.balance) + "</td></tr>")
+        }
+        val shown = rows.sumOf { it.balance }
+        // **المجموع المعروض والإجمالي الحقيقي**: لو الفلتر شايل صفوف، الورقة بتقول الاتنين.
+        val extra = if (rows.size != allCount) {
+            "<tr><td colspan=\"2\"><b>إجمالي كل " + esc(label) + " (" + allCount + ")</b></td><td><b>" +
+                Paper.money(allTotal) + "</b></td></tr>"
+        } else ""
+        return """
+            <!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8">
+            <style>
+              body { font-family: sans-serif; padding: 12px; color: #222; }
+              h1 { font-size: 18px; margin: 0 0 2px 0; }
+              .sub { color: #666; font-size: 12px; margin-bottom: 10px; }
+              table { width: 100%; border-collapse: collapse; font-size: 12px; }
+              th, td { border-bottom: 1px solid #ddd; padding: 5px 4px; text-align: right; }
+              th { background: #f4f4f4; }
+            </style></head><body>
+            <h1>كشف ${esc(label)}</h1>
+            <div class="sub">${esc(StoreInfo.name(this))} · ${esc(java.time.LocalDate.now().toString())}</div>
+            <table>
+              <tr><th>الاسم</th><th>الهاتف</th><th>الرصيد</th></tr>
+              $body
+              <tr><td colspan="2"><b>إجمالي المعروض (${rows.size})</b></td><td><b>${Paper.money(shown)}</b></td></tr>
+              $extra
+            </table>
+            </body></html>
+        """.trimIndent()
+    }
+
+    private fun esc(v: String): String = v
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
 
     private fun reload() {
         lines.clear(); ids.clear(); adapter.notifyDataSetChanged()
