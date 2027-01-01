@@ -263,7 +263,7 @@ export function parseNumber(text: string): number {
 
 /**
  * The invoice number the way it is read out loud: the digits alone. The database writes a type
- * prefix on every number (CS-10615, CR-10616, PU-00042), and the owner wants the number itself.
+ * prefix on every number (CS-60615, CR-60616, PU-00042), and the owner wants the number itself.
  * Nothing else reads this prefix - the type comes from invoice_type - so the digits are the number,
  * and existing invoices keep theirs.
  */
@@ -273,7 +273,7 @@ export function invoiceNo(number: string | number | null | undefined): string {
   if (!text) return "";
   /**
    * **الرقم كامل، بالبادئة** (٢٨ ديسمبر ٢٠٢٦، بوابة ١٦٨٣٥afc: «فاتورة آجل رقم: 16709» على ورق
-   * فاتورة تخزينها `L-CR-16709`).
+   * فاتورة تخزينها `L-CR-66709`).
    *
    * الدالة كانت بترجّع آخر جزء بعد الشرطة — «١٦٧٠٩» — وده كان بيخلي **فاتورة آجل وسند قبض بنفس
    * الرقم** يطبعوا ويبانوا نفس الحاجة، مع إن العدّاد مشترك بالقصد والبادئة هي اللي بتفرّق بينهم.

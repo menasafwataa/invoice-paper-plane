@@ -16,7 +16,7 @@ const freeze = () => 10;
 const invoice = (type: Invoice["invoice_type"], paid: number) =>
   ({
     id: `inv-${type}`,
-    number: "10752",
+    number: "60752",
     invoice_type: type,
     party_id: "party-1",
     party_name: "عميل تجريبي ١",

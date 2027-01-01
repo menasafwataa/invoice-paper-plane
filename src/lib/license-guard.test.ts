@@ -86,9 +86,9 @@ describe("the licence on the device is checked again, not trusted as written", (
   it("puts a hand-edited expiry back to the date the code carries", async () => {
     device("web:test");
     const fp = await deviceFingerprint();
-    const code = generateCode("201227525066", "2027-12-05", fp);
+    const code = generateCode("201000000000", "2027-12-05", fp);
     // What an edited copy looks like: a real code, a made-up expiry far in the future.
-    saveLicense({ code, expires: "2099-01-01", phone: "201227525066", device: fp });
+    saveLicense({ code, expires: "2099-01-01", phone: "201000000000", device: fp });
     expect(isPaid()).toBe(true);
 
     await verifyStoredLicense();
@@ -100,8 +100,8 @@ describe("the licence on the device is checked again, not trusted as written", (
   it("locks the paid version when the code belongs to another phone", async () => {
     device("web:test");
     const fp = await deviceFingerprint();
-    const code = generateCode("201227525066", "2027-12-05", fp);
-    saveLicense({ code, expires: "2027-12-05", phone: "201227525066", device: fp });
+    const code = generateCode("201000000000", "2027-12-05", fp);
+    saveLicense({ code, expires: "2027-12-05", phone: "201000000000", device: fp });
 
     // A backup restored onto a second phone.
     device("web:other");
@@ -113,8 +113,8 @@ describe("the licence on the device is checked again, not trusted as written", (
   it("locks the paid version when the stored code has already expired", async () => {
     device("web:test");
     const fp = await deviceFingerprint();
-    const code = generateCode("201227525066", "2020-01-01", fp);
-    saveLicense({ code, expires: "2099-01-01", phone: "201227525066", device: fp });
+    const code = generateCode("201000000000", "2020-01-01", fp);
+    saveLicense({ code, expires: "2099-01-01", phone: "201000000000", device: fp });
 
     expect(await verifyStoredLicense()).toBe(false);
     expect(isPaid()).toBe(false);
@@ -124,8 +124,8 @@ describe("the licence on the device is checked again, not trusted as written", (
   it("locks the paid version when the phone's clock goes backwards", async () => {
     device("web:test");
     const fp = await deviceFingerprint();
-    const code = generateCode("201227525066", "2027-12-05", fp);
-    saveLicense({ code, expires: "2027-12-05", phone: "201227525066", device: fp });
+    const code = generateCode("201000000000", "2027-12-05", fp);
+    saveLicense({ code, expires: "2027-12-05", phone: "201000000000", device: fp });
     // Last time the app ran: three days ahead of "now".
     localStorage.setItem("license-seen-at", String(Date.now() + 3 * 86_400_000));
 
@@ -137,8 +137,8 @@ describe("the licence on the device is checked again, not trusted as written", (
   it("locks the paid version on an APK signed with someone else's key", async () => {
     installPhone("AA:BB:CC");
     const fp = await deviceFingerprint();
-    const code = generateCode("201227525066", "2027-12-05", fp);
-    saveLicense({ code, expires: "2027-12-05", phone: "201227525066", device: fp });
+    const code = generateCode("201000000000", "2027-12-05", fp);
+    saveLicense({ code, expires: "2027-12-05", phone: "201000000000", device: fp });
 
     expect(await verifyStoredLicense()).toBe(false);
     expect(isPaid()).toBe(false);
@@ -153,8 +153,8 @@ describe("the licence on the device is checked again, not trusted as written", (
   it("keeps a genuine licence paid on our own build", async () => {
     installPhone(GOOD);
     const fp = await deviceFingerprint();
-    const code = generateCode("201227525066", "2027-12-05", fp);
-    saveLicense({ code, expires: "2027-12-05", phone: "201227525066", device: fp });
+    const code = generateCode("201000000000", "2027-12-05", fp);
+    saveLicense({ code, expires: "2027-12-05", phone: "201000000000", device: fp });
 
     expect(await verifyStoredLicense()).toBe(true);
     expect(isPaid()).toBe(true);
@@ -164,8 +164,8 @@ describe("the licence on the device is checked again, not trusted as written", (
   it("does not lock a paying phone that refused to give its device id", async () => {
     installPhone(GOOD);
     const fp = await deviceFingerprint();
-    const code = generateCode("201227525066", "2027-12-05", fp);
-    saveLicense({ code, expires: "2027-12-05", phone: "201227525066", device: fp });
+    const code = generateCode("201000000000", "2027-12-05", fp);
+    saveLicense({ code, expires: "2027-12-05", phone: "201000000000", device: fp });
     // The phone is now on another device id and the native read fails: the stored fingerprint is
     // not proof that the device changed, so nothing is locked on that doubt alone.
     localStorage.setItem("device-fp", "web:something-else");
@@ -202,8 +202,8 @@ describe("الترخيص بيعيش مع التحديث", () => {
   it("اتفعّل ببصمة web وبعدها البصمة بقت android — لسه مدفوع", async () => {
     installPhone(GOOD);
     const activationFp = "ABCDE-12345"; // بصمة وقت التفعيل (من الـWebView)
-    const code = generateCode("201227525066", "2027-12-05", activationFp);
-    saveLicense({ code, expires: "2027-12-05", phone: "201227525066", device: activationFp, device_source: "stored" });
+    const code = generateCode("201000000000", "2027-12-05", activationFp);
+    saveLicense({ code, expires: "2027-12-05", phone: "201000000000", device: activationFp, device_source: "stored" });
 
     // بعد التحديث: بصمة أندرويد الحقيقية مختلفة تمامًا عن اللي الكود اتوقّع عليها.
     expect(await deviceFingerprint()).not.toBe(activationFp);

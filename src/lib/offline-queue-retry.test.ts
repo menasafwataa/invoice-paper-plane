@@ -14,7 +14,7 @@ import { invoiceHtml, invoiceText } from "./share";
 import type { Invoice, InvoiceItem } from "./types";
 
 const inv = (total: number, paid: number): NewInvoice =>
-  ({ invoice_type: "cash_sale", party_id: "p1", party_name: "الحاج أحمد المزالوة", subtotal: total, discount: 0, total, paid_amount: paid, notes: null }) as NewInvoice;
+  ({ invoice_type: "cash_sale", party_id: "p1", party_name: "الحاج أحمد الشراقوة", subtotal: total, discount: 0, total, paid_amount: paid, notes: null }) as NewInvoice;
 
 /** The four lines the invoice had on the server, and the same four plus the 105 line he added. */
 const fourLines = [
@@ -145,10 +145,10 @@ describe("تعديل فشل شبكة بيفضل بيحاول — تعديل ال
 describe("الورق بيقول إنه نسخة محلية", () => {
   const invoice = {
     id: "inv-1",
-    number: "CS-10677",
+    number: "CS-60677",
     invoice_type: "cash_sale",
     party_id: "p1",
-    party_name: "الحاج أحمد المزالوة",
+    party_name: "الحاج أحمد الشراقوة",
     subtotal: 1380,
     discount: 0,
     total: 1380,

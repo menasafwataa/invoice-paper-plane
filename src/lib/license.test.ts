@@ -57,13 +57,13 @@ describe("activation code", () => {
     device("web:test");
     const fp = await deviceFingerprint();
     expect(fp).toMatch(/^[A-Z2-9]{5}-[A-Z2-9]{5}$/);
-    const code = generateCode("201227525066", "2027-12-05", fp);
+    const code = generateCode("201000000000", "2027-12-05", fp);
 
     // The hyphens inside the expiry date must survive normalisation: stripping them rejected every code.
     const result = await verifyCode(`  ${code.toLowerCase()}  `);
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.license.phone).toBe("201227525066");
+      expect(result.license.phone).toBe("201000000000");
       expect(result.license.expires).toBe("2027-12-05");
       expect(result.license.device).toBe(fp);
     }
@@ -71,7 +71,7 @@ describe("activation code", () => {
 
   it("rejects the same code on another device", async () => {
     device("web:test");
-    const code = generateCode("201227525066", "2027-12-05", await deviceFingerprint());
+    const code = generateCode("201000000000", "2027-12-05", await deviceFingerprint());
 
     device("web:other");
     const result = await verifyCode(code);
@@ -82,12 +82,12 @@ describe("activation code", () => {
   it("rejects an expired code and a tampered one", async () => {
     device("web:test");
     const fp = await deviceFingerprint();
-    const expired = generateCode("201227525066", "2020-01-01", fp);
+    const expired = generateCode("201000000000", "2020-01-01", fp);
     const expiredResult = await verifyCode(expired);
     expect(expiredResult.ok).toBe(false);
     if (!expiredResult.ok) expect(expiredResult.reason).toContain("انتهت صلاحيته");
 
-    const good = generateCode("201227525066", "2027-12-05", fp);
+    const good = generateCode("201000000000", "2027-12-05", fp);
     // Flip a character in the middle: the last base32 character of a 64-byte signature carries
     // unused bits, so changing only that one can still decode to the same signature.
     const mid = good.length - 20;
@@ -97,14 +97,14 @@ describe("activation code", () => {
 
   it("keeps a saved licence paid until its expiry, then free", async () => {
     device("web:test");
-    saveLicense({ code: "c", expires: "2027-12-05", phone: "201227525066", device: "HH9AU-TQH2X" });
+    saveLicense({ code: "c", expires: "2027-12-05", phone: "201000000000", device: "HH9AU-TQH2X" });
     expect(isPaid()).toBe(true);
     expect(featureUnlocked("cheques")).toBe(true);
     expect(daysLeft({ code: "c", expires: "2027-12-05", phone: "p", device: "d" })).toBeGreaterThan(
       300,
     );
 
-    saveLicense({ code: "c", expires: "2020-01-01", phone: "201227525066", device: "HH9AU-TQH2X" });
+    saveLicense({ code: "c", expires: "2020-01-01", phone: "201000000000", device: "HH9AU-TQH2X" });
     expect(isPaid()).toBe(false);
     expect(featureUnlocked("cheques")).toBe(false);
   });
@@ -146,7 +146,7 @@ function removeApp(): void {
 /** The activation code the buyer is sent, verified the way the app verifies it. */
 async function paidFor(): Promise<{ code: string; license: Awaited<ReturnType<typeof verifyCode>> }> {
   const fp = await deviceFingerprint();
-  const code = generateCode("201227525066", "2027-12-05", fp);
+  const code = generateCode("201000000000", "2027-12-05", fp);
   return { code, license: await verifyCode(code) };
 }
 
@@ -256,7 +256,7 @@ describe("the licence cannot be forged from the app", () => {
   it("rejects a code signed by some other key", async () => {
     device("web:test");
     const fp = await deviceFingerprint();
-    const forged = generateCode("201227525066", "2030-01-01", fp, otherKey);
+    const forged = generateCode("201000000000", "2030-01-01", fp, otherKey);
     const r = await verifyCode(forged);
     expect(r.ok).toBe(false);
   });
@@ -264,16 +264,16 @@ describe("the licence cannot be forged from the app", () => {
   it("rejects a change of date, phone or version", async () => {
     device("web:test");
     const fp = await deviceFingerprint();
-    const good = generateCode("201227525066", "2027-12-05", fp);
+    const good = generateCode("201000000000", "2027-12-05", fp);
     expect((await verifyCode(good)).ok).toBe(true);
     expect((await verifyCode(good.replace("2027-12-05", "2030-12-05"))).ok).toBe(false);
-    expect((await verifyCode(good.replace("201227525066", "201000000000"))).ok).toBe(false);
+    expect((await verifyCode(good.replace("201000000000", "201000000001"))).ok).toBe(false);
     expect((await verifyCode(good.replace(/^V2/, "V3"))).ok).toBe(false);
   });
 
   it("rejects an old three-part code and says why", async () => {
     device("web:test");
-    const r = await verifyCode("201227525066.2027-12-05.ABCDEFGHJKLM");
+    const r = await verifyCode("201000000000.2027-12-05.ABCDEFGHJKLM");
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.reason).toContain("القديمة");
   });
@@ -281,7 +281,7 @@ describe("the licence cannot be forged from the app", () => {
   it("accepts nothing while no public key is set in the app", async () => {
     device("web:test");
     const fp = await deviceFingerprint();
-    const code = generateCode("201227525066", "2027-12-05", fp);
+    const code = generateCode("201000000000", "2027-12-05", fp);
     expect(Buffer.from(LICENSE_PUBLIC_KEY_B64, "base64").length).toBe(32);
     setPublicKeyForTests("");
     const r = await verifyCode(code);
@@ -293,6 +293,6 @@ describe("the licence cannot be forged from the app", () => {
   });
 
   it("the generator has no default key", () => {
-    expect(() => execFileSync("node", ["android-apk/tools/license-code.mjs", "201227525066", "2027-12-05", "ABCDE-12345"], { stdio: "ignore" })).toThrow();
+    expect(() => execFileSync("node", ["android-apk/tools/license-code.mjs", "201000000000", "2027-12-05", "ABCDE-12345"], { stdio: "ignore" })).toThrow();
   });
 });

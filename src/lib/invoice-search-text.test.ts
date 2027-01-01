@@ -4,7 +4,7 @@ import type { Invoice } from "./types";
 
 const base = {
   id: "inv-1",
-  number: "10400",
+  number: "60400",
   party_name: "أحمد علي",
   invoice_type: "cash_sale",
   created_at: "2025-06-01T10:00:00.000Z",
@@ -16,7 +16,7 @@ beforeEach(() => forgetSearchText());
 describe("the text an invoice is searched by", () => {
   it("finds the invoice by its number, its name and its amount", () => {
     const text = searchTextFor(base);
-    expect(text).toContain("10400");
+    expect(text).toContain("60400");
     expect(text).toContain("أحمد علي");
     expect(text).toContain("1500");
     expect(text).toContain("01/06/2025");

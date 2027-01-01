@@ -7,7 +7,7 @@ const supplier = (id: string, opening = 0) => ({ id, opening_balance: opening })
 
 describe("every party balance computed on the device", () => {
   it("reads the documents, not the server's stored row", () => {
-    // The case from his own screens: عطا's list row said 2,326 while his statement said 1. The
+    // The case from his own screens: سعد's list row said 2,326 while his statement said 1. The
     // documents say 1, so 1 is the number both screens must show.
     const device = devicePartyBalances({
       customers: [customer("ata", 0)],
@@ -82,14 +82,14 @@ describe("every party balance computed on the device", () => {
   });
 
   /**
-   * **الرقم المرجعي من كشف مينا نفسه** (٢٨ ديسمبر ٢٠٢٦): شنودة ادور.
+   * **الرقم المرجعي من كشف مينا نفسه** (٢٨ ديسمبر ٧٠٧٢): ماجد شاكر.
    *
    * من الكشف (٣٥٨ سطر): فواتير ٢٩٩٬٢٩٠ · مدفوع مع الفواتير ١٣٥٬٨٠٠ · سندات قبض مستقلة ١٥١٬٠٥٧ ·
    * مرتجعات ٢٠٠ ⇒ الرصيد **١٢٬٢٣٣**. والقايمة كانت بتطلع ١٦٣٬٢٩٠ = ٢٩٩٬٢٩٠ − ١٣٥٬٨٠٠ − ٢٠٠،
    * يعني **سندات القبض المستقلة مش داخلة في حسابها**. التست ده بيقفل الرقم بالقرش على الدالة
    * المشتركة، فأي مسار تاني بيسقط السندات بيفشل هنا.
    */
-  it("سندات القبض المستقلة داخلة في الرصيد: شنودة ادور = ١٢٬٢٣٣", () => {
+  it("سندات القبض المستقلة داخلة في الرصيد: ماجد شاكر = ١٢٬٢٣٣", () => {
     const device = devicePartyBalances({
       customers: [customer("shnouda", 0)],
       suppliers: [],

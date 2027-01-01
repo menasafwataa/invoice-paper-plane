@@ -12,7 +12,7 @@ const inv = (over: Partial<Invoice>): Invoice =>
     id: "i1",
     invoice_type: "credit_sale",
     party_id: "p1",
-    party_name: "ابناء ابو المكارم",
+    party_name: "ابناء ابو العزم",
     subtotal: 100,
     discount: 0,
     total: 100,

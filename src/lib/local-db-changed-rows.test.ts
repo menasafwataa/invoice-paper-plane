@@ -10,7 +10,7 @@ import type { Invoice, Party, Payment } from "./types";
  * الصفوف **الناقصة بس** (`missingPayments`)، فالسند اللي موجود خلاص ما كانش بيتبسّ فيه — ورقم
  * `voucher_delta` القديم يفضل للأبد.
  *
- * الدليل من بيانات مينا: S-16693 اتعدّل ٢٬٩٣٧٫٢٧ ← ٤٬٠٢١٫٦٣، والقايمة ناقصة **١٬٠٨٤٫٣٦** بالظبط.
+ * الدليل من بيانات مينا: S-66693 اتعدّل ٧٬٥٨٣٫٧٣ ← ٩٬٠٧٦٫٢٨، والقايمة ناقصة **٦٬٠٤٩٫٨٢** بالظبط.
  *
  * اللي بنقيسه هنا: `changedPayments` بتلاقي الصف اللي عموده مش مطابق، و`upsertPayment` بيعيد حسابه،
  * والرصيد من القاعدة بيتحرك بالفرق.
@@ -18,13 +18,13 @@ import type { Invoice, Party, Payment } from "./types";
 
 const at = "2026-12-28T10:00:00.000Z";
 
-const supplier = { id: "s1", name: "محمود عليان", opening_balance: 0 } as unknown as Party;
+const supplier = { id: "s1", name: "سامي عبد الله", opening_balance: 0 } as unknown as Party;
 const purchase = {
   id: "i1",
-  number: "PU-10624",
+  number: "PU-60624",
   invoice_type: "purchase",
   party_id: "s1",
-  party_name: "محمود عليان",
+  party_name: "سامي عبد الله",
   subtotal: 12616,
   discount: 0,
   extra_total: 0,
@@ -34,7 +34,7 @@ const purchase = {
 } as unknown as Invoice;
 
 const voucher = (amount: number): Payment =>
-  ({ id: "S-16693", party_id: "s1", party_type: "supplier", direction: "out", amount, method: "نقدي", paid_at: at, invoice_id: null }) as unknown as Payment;
+  ({ id: "S-66693", party_id: "s1", party_type: "supplier", direction: "out", amount, method: "نقدي", paid_at: at, invoice_id: null }) as unknown as Payment;
 
 describe("تعديل سند وصل: العمود المخزّن يتعاد حسابه", () => {
   it("السند المعدّل بيتلاقى في changedPayments، ورصيد المورد بيتحرك بالفرق", async () => {
@@ -51,12 +51,12 @@ describe("تعديل سند وصل: العمود المخزّن يتعاد حس�
     expect(Math.round(Number(before) * 100) / 100).toBe(9678.73);
 
     // نفس اللي بيحصل في `applyDbWrite`: الصف موجود، فـ`missingPayments` ما بترجّعهوش.
-    const missing = handleDbRequest(db, { kind: "missingPayments", ids: ["S-16693"] });
+    const missing = handleDbRequest(db, { kind: "missingPayments", ids: ["S-66693"] });
     expect(missing).toEqual({ ok: true, value: [] });
 
     // الجديد: العمود المخزّن مش مطابق للحساب من الصف الجاي.
     const changed = handleDbRequest(db, { kind: "changedPayments", rows: [voucher(4021.63) as never] });
-    expect(changed).toEqual({ ok: true, value: ["S-16693"] });
+    expect(changed).toEqual({ ok: true, value: ["S-66693"] });
 
     insertPaymentRow(db, voucher(4021.63), "s1");
 
@@ -118,7 +118,7 @@ describe("حذف سند: الرصيد بيرجع", () => {
     const withVoucher = partyBalancesExactSql(db).get("supplier:s1");
     expect(Math.round(Number(withVoucher) * 100) / 100).toBe(9678.73);
 
-    const removed = handleDbRequest(db, { kind: "deletePayment", id: "S-16693" });
+    const removed = handleDbRequest(db, { kind: "deletePayment", id: "S-66693" });
     expect(removed).toEqual({ ok: true, value: true });
 
     const after = partyBalancesExactSql(db).get("supplier:s1");

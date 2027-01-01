@@ -52,7 +52,7 @@ describe("أرقام الربح مقفولة من جوه", () => {
   });
 
   it("مستخدم مدفوع: نفس المدخلات بترجع الأرقام", () => {
-    saveLicense({ code: "V2.201227525066.2099-12-31.TEST", expires: "2099-12-31", phone: "201227525066", device: "test" });
+    saveLicense({ code: "V2.201000000000.2099-12-31.TEST", expires: "2099-12-31", phone: "201000000000", device: "test" });
     const rank = profitRanking([inv()], [prod("p1", 30)], "all", null);
     expect(rank?.items[0]?.profit).toBe(40);
     const byCustomer = profitRankingByCustomer([inv()], [prod("p1", 30)], "all", null);
@@ -63,7 +63,7 @@ describe("أرقام الربح مقفولة من جوه", () => {
   });
 
   it("ترخيص منتهي ما بيفتحش الأرقام", () => {
-    saveLicense({ code: "V2.201227525066.2020-01-01.TEST", expires: "2020-01-01", phone: "201227525066", device: "test" });
+    saveLicense({ code: "V2.201000000000.2020-01-01.TEST", expires: "2020-01-01", phone: "201000000000", device: "test" });
     expect(profitRanking([inv()], [prod("p1", 30)], "all", null)).toBeNull();
   });
 });

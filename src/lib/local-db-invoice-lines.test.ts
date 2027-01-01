@@ -14,7 +14,7 @@ const at = "2026-12-27T13:48:00.000Z";
 
 const invoice = {
   id: "i1",
-  number: "L-CS-16719",
+  number: "L-CS-66719",
   invoice_type: "cash_sale",
   party_id: null,
   party_name: "عميل",

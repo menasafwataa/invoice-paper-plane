@@ -9,12 +9,12 @@ const COMPANY = "c-audit";
 const now = Date.now();
 const iso = new Date(now).toISOString();
 const product = { id: "p1", name: "اطياب استربس ١ كيلو", code: null, unit: "قطعة", unit2_name: null, unit2_factor: null, unit2_price: null, cost_price: 158, sale_price: 166, qty: 10, min_qty: 0, category_id: null, stopped_at: null, created_at: iso };
-const invoice = { id: "i1", number: "90001", invoice_type: "sale", party_id: "c1", party_name: "عميل تجريبي 90001", total: 0, paid_amount: 0, discount: 0, extra_total: 0, created_at: iso, invoice_items: [] };
+const invoice = { id: "i1", number: "140001", invoice_type: "sale", party_id: "c1", party_name: "عميل تجريبي 90001", total: 0, paid_amount: 0, discount: 0, extra_total: 0, created_at: iso, invoice_items: [] };
 const base = {
   settings: { data: { store_name: "المندوب", currency: "EGP" }, savedAt: now },
   team: { data: { me: { role: "owner" } }, savedAt: now },
   products: { data: [product], savedAt: now },
-  invoices: { data: [invoice, { ...invoice, id: "i2", number: "90002", total: 0 }], savedAt: now },
+  invoices: { data: [invoice, { ...invoice, id: "i2", number: "140002", total: 0 }], savedAt: now },
   customers: { data: [{ id: "c1", name: "عميل تجريبي 90001", phone: null, opening_balance: 0 }], savedAt: now },
   suppliers: { data: [], savedAt: now },
 };

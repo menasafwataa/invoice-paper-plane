@@ -17,7 +17,7 @@ const USER = "u-entries";
 const invoice = (id: string, paid: number, total = 1472): Invoice =>
   ({
     id,
-    number: "CS-10662",
+    number: "CS-60662",
     invoice_type: "credit_sale",
     party_id: "p-1",
     party_name: "عميل",

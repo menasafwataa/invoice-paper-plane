@@ -17,7 +17,7 @@ import {
 const credit = (total: number): NewInvoice => ({
   invoice_type: "credit_sale",
   party_id: "p1",
-  party_name: "احمد فاروق",
+  party_name: "احمد شلبي",
   subtotal: total,
   discount: 0,
   total,

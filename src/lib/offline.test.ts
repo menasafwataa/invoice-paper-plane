@@ -96,7 +96,7 @@ describe("offline queue", () => {
   });
 
   it("a device number the server refuses is dropped and the invoice goes again right away", async () => {
-    const number = "CS-10640";
+    const number = "CS-60640";
     enqueueInvoice("u1", { ...inv(5), number }, [], 1000);
     const seen: (string | undefined)[] = [];
     const send = async (i: NewInvoice) => {
@@ -238,62 +238,62 @@ describe("offline queue", () => {
   });
 
   it("a number the server already used is replaced from the block, and the invoice goes now", async () => {
-    enqueueInvoice("u1", { ...inv(5), number: "CS-10640" }, [], 1000);
+    enqueueInvoice("u1", { ...inv(5), number: "CS-60640" }, [], 1000);
     const seen: (string | undefined)[] = [];
     const send = async (i: NewInvoice) => {
       seen.push(i.number);
-      if (i.number === "CS-10640") throw Object.assign(new Error("duplicate key value violates unique constraint \"invoices_number_key\""), { code: "23505" });
+      if (i.number === "CS-60640") throw Object.assign(new Error("duplicate key value violates unique constraint \"invoices_number_key\""), { code: "23505" });
     };
     let reserved = 0;
-    const r = await flushQueue("u1", send, () => true, undefined, undefined, { next: () => "CS-10644", reserve: async () => { reserved++; } });
+    const r = await flushQueue("u1", send, () => true, undefined, undefined, { next: () => "CS-60644", reserve: async () => { reserved++; } });
     expect(r).toMatchObject({ sent: 1, failed: 0, repaired: 1, stuck: 0, remaining: 0 });
-    expect(seen).toEqual(["CS-10640", "CS-10644"]);
+    expect(seen).toEqual(["CS-60640", "CS-60644"]);
     expect(reserved).toBe(0);
   });
 
   it("a number outside the reserved block is replaced too, and a spent block is refilled first", async () => {
-    enqueueInvoice("u1", { ...inv(5), number: "CS-10700" }, [], 1000);
+    enqueueInvoice("u1", { ...inv(5), number: "CS-60700" }, [], 1000);
     const seen: (string | undefined)[] = [];
     const send = async (i: NewInvoice) => {
       seen.push(i.number);
-      if (i.number !== "CS-10740") throw new Error("invoice number is not in your reserved range");
+      if (i.number !== "CS-60740") throw new Error("invoice number is not in your reserved range");
     };
     let reserved = 0;
     let handed = 0;
     const r = await flushQueue("u1", send, () => true, undefined, undefined, {
-      next: () => (handed++ === 0 ? null : "CS-10740"),
+      next: () => (handed++ === 0 ? null : "CS-60740"),
       reserve: async () => { reserved++; },
     });
     expect(reserved).toBe(1);
     expect(r).toMatchObject({ sent: 1, failed: 0, repaired: 1 });
-    expect(seen).toEqual(["CS-10700", "CS-10740"]);
+    expect(seen).toEqual(["CS-60700", "CS-60740"]);
   });
 
   it("a printed number that gets replaced says so on the invoice, and only then", async () => {
-    markPrinted("u1", "CS-10640");
-    enqueueInvoice("u1", { ...inv(5), number: "CS-10640" }, [], 1000);
+    markPrinted("u1", "CS-60640");
+    enqueueInvoice("u1", { ...inv(5), number: "CS-60640" }, [], 1000);
     const send = async (i: NewInvoice) => {
-      if (i.number === "CS-10640") throw Object.assign(new Error("duplicate key value violates unique constraint \"invoices_number_key\""), { code: "23505" });
+      if (i.number === "CS-60640") throw Object.assign(new Error("duplicate key value violates unique constraint \"invoices_number_key\""), { code: "23505" });
       return { number: i.number };
     };
-    await flushQueue("u1", send, () => true, undefined, undefined, { next: () => "CS-10644", reserve: async () => {} });
-    expect(numberChangeFor("u1", "CS-10644")).toMatchObject({ from: "CS-10640", to: "CS-10644" });
+    await flushQueue("u1", send, () => true, undefined, undefined, { next: () => "CS-60644", reserve: async () => {} });
+    expect(numberChangeFor("u1", "CS-60644")).toMatchObject({ from: "CS-60640", to: "CS-60644" });
     // The sheet in his hand still says 10640 until it is printed again with the new number.
-    expect(staleNumberNotice("u1", "CS-10644")).toMatchObject({ from: "CS-10640", to: "CS-10644" });
-    markPrinted("u1", "CS-10644");
-    expect(staleNumberNotice("u1", "CS-10644")).toBeNull();
+    expect(staleNumberNotice("u1", "CS-60644")).toMatchObject({ from: "CS-60640", to: "CS-60644" });
+    markPrinted("u1", "CS-60644");
+    expect(staleNumberNotice("u1", "CS-60644")).toBeNull();
   });
 
   it("a number nobody ever printed changes in silence", async () => {
-    enqueueInvoice("u1", { ...inv(5), number: "CS-10640" }, [], 1000);
+    enqueueInvoice("u1", { ...inv(5), number: "CS-60640" }, [], 1000);
     const send = async (i: NewInvoice) => {
-      if (i.number === "CS-10640") throw Object.assign(new Error("duplicate key value violates unique constraint \"invoices_number_key\""), { code: "23505" });
+      if (i.number === "CS-60640") throw Object.assign(new Error("duplicate key value violates unique constraint \"invoices_number_key\""), { code: "23505" });
       return { number: i.number };
     };
-    const r = await flushQueue("u1", send, () => true, undefined, undefined, { next: () => "CS-10644", reserve: async () => {} });
+    const r = await flushQueue("u1", send, () => true, undefined, undefined, { next: () => "CS-60644", reserve: async () => {} });
     expect(r).toMatchObject({ sent: 1, repaired: 1 });
     expect(readNumberChanges("u1")).toEqual([]);
-    expect(staleNumberNotice("u1", "CS-10644")).toBeNull();
+    expect(staleNumberNotice("u1", "CS-60644")).toBeNull();
   });
 
   it("ignores corrupt storage", () => {

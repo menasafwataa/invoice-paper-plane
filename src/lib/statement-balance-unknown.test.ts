@@ -6,19 +6,19 @@ import type { StatementRow } from "./accounting";
 /**
  * كشف الحساب لما سندات الطرف مش متقريّة على الجهاز: «الرصيد غير متاح»، مش رقم.
  *
- * نفس باج الورق (فاتورة 10685: 18,934.76 بدل 1,000.02) كان موجود في كشف الحساب كمان: الرصيد
+ * نفس باج الورق (فاتورة 60685: 18,934.76 بدل 1,000.02) كان موجود في كشف الحساب كمان: الرصيد
  * النهائي كان `rows.at(-1)?.balance ?? 0`، يعني رقم من الفواتير لوحدها لما السندات ما تتقريش
  * (مني، 14 ديسمبر 2026).
  */
 
 const row = (over: Partial<StatementRow> = {}): StatementRow =>
-  ({ date: "2026-12-14T10:00:00Z", label: "فاتورة 10685", debit: 780.02, credit: 0, balance: 1780.04, ...over }) as StatementRow;
+  ({ date: "2026-12-14T10:00:00Z", label: "فاتورة 60685", debit: 780.02, credit: 0, balance: 1780.04, ...over }) as StatementRow;
 
 const unavailable = "الرصيد غير متاح";
 
 describe("كشف الحساب: الرصيد النهائي", () => {
   it("سندات مش متقريّة ⇒ «الرصيد غير متاح» مش رقم", () => {
-    const html = statementHtml("كشف حساب", "محمود فؤاد", statementRowsForPrint([row()], false), null, "ج.م");
+    const html = statementHtml("كشف حساب", "انور سليم", statementRowsForPrint([row()], false), null, "ج.م");
     // السطر نفسه بيقول «غير متاح» من غير أي رقم جنبه.
     // **الكشف ما بقاش فيه سطر «الصافي»** (كان موجود لما التست ده اتكتب، والورقة اتغيّرت بعده).
     // اللي بيهم هنا وبيتحقق منه: سطر الرصيد نفسه بيقول «الرصيد غير متاح» من غير أي رقم جنبه.
@@ -36,14 +36,14 @@ describe("كشف الحساب: الرصيد النهائي", () => {
   });
 
   it("الرصيد معروف ⇒ الرقم زي ما هو (مش بنمنع الصح)", () => {
-    const html = statementHtml("كشف حساب", "محمود فؤاد", [row()], 1780.04, "ج.م");
+    const html = statementHtml("كشف حساب", "انور سليم", [row()], 1780.04, "ج.م");
     expect(html).not.toContain(unavailable);
     expect(html).toMatch(/1,780\.04|1780\.04/);
   });
 
   it("كشف متعدد الصفحات: «غير متاح» على آخر صفحة بس", () => {
     const rows = [row({ date: "2026-12-01T10:00:00Z", balance: 1000.02 }), row()];
-    const pages = statementPagesHtml("كشف حساب", "محمود فؤاد", statementRowsForPrint(rows, false), null, "ج.م", "", null, 1);
+    const pages = statementPagesHtml("كشف حساب", "انور سليم", statementRowsForPrint(rows, false), null, "ج.م", "", null, 1);
     // مفيش صفوف تتعرض لما السندات ناقصة: صفحة واحدة فيها «الرصيد غير متاح».
     expect(pages).toHaveLength(1);
     expect(pages[0]).toContain("الكشف مش متاح على الجهاز");

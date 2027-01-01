@@ -15,9 +15,9 @@ const OPENING = 3200;
 const PARTY = "party-1";
 
 const sale = (total: number, paid: number) =>
-  ({ id: "inv-1", number: "10759", invoice_type: "credit_sale", party_id: PARTY, party_name: "محمد الصيري قانون", total, paid_amount: paid, created_at: "2026-12-20T11:25:00.000Z" }) as unknown as Invoice;
+  ({ id: "inv-1", number: "60759", invoice_type: "credit_sale", party_id: PARTY, party_name: "محمد الشيمي", total, paid_amount: paid, created_at: "2026-12-20T11:25:00.000Z" }) as unknown as Invoice;
 const ret = (total: number, cashBack: number) =>
-  ({ id: "inv-2", number: "10759", invoice_type: "sale_return", party_id: PARTY, party_name: "محمد الصيري قانون", total, paid_amount: 0, refund_cash: cashBack, ref_invoice_id: "inv-1", created_at: "2026-12-20T11:59:00.000Z" }) as unknown as Invoice;
+  ({ id: "inv-2", number: "60759", invoice_type: "sale_return", party_id: PARTY, party_name: "محمد الشيمي", total, paid_amount: 0, refund_cash: cashBack, ref_invoice_id: "inv-1", created_at: "2026-12-20T11:59:00.000Z" }) as unknown as Invoice;
 const voucher = (amount: number) =>
   ({ id: "pay-1", party_id: PARTY, party_type: "customer", direction: "in", amount, created_at: "2026-12-20T12:10:00.000Z", method: "نقدي" }) as unknown as Payment;
 
@@ -62,7 +62,7 @@ describe("نفس الطرف، نفس الرقم، في الأربع شاشات",
 
   it("نسختين لنفس المستند (نسخة الجهاز + نسخة السيرفر) ما بيتحسبوش مرتين", () => {
     // نفس المرتجع بمعرّفين مختلفين: القديم بقطعة (٥٠) والجديد بقطعتين (١٠٠).
-    const stale = { ...ret(50, 0), id: "L-local-1", number: "10759" } as unknown as Invoice;
+    const stale = { ...ret(50, 0), id: "L-local-1", number: "60759" } as unknown as Invoice;
     const fresh = ret(100, 0);
     const out = four([sale(3420, 3000), stale, fresh], []);
     expect(out.statement).toBe(out.card);

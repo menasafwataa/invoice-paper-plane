@@ -35,7 +35,7 @@ describe("أرضية وقت السيرفر", () => {
   it("كود منتهي ما بيفتحش لو الأرضية عدّت تاريخه — حتى لو ساعة الجهاز رجعت لورا", () => {
     const t = Date.now();
     const expiry = new Date(t - DAY).toISOString().slice(0, 10); // انتهى إمبارح
-    saveLicense({ code: "x", expires: expiry, phone: "201227525066", device: "dev" });
+    saveLicense({ code: "x", expires: expiry, phone: "201000000000", device: "dev" });
     // الساعة اتظبطت لورا شهر — بس الأرضية من السيرفر النهاردة
     noteServerTime(t);
     expect(activeLicense()).toBeNull();
@@ -44,7 +44,7 @@ describe("أرضية وقت السيرفر", () => {
   it("كود سليم لسه ما انتهاش بيفتح عادي لو الأرضية قبله", () => {
     const t = Date.now();
     const expiry = new Date(t + 30 * DAY).toISOString().slice(0, 10);
-    saveLicense({ code: "x", expires: expiry, phone: "201227525066", device: "dev" });
+    saveLicense({ code: "x", expires: expiry, phone: "201000000000", device: "dev" });
     noteServerTime(t);
     expect(activeLicense()).not.toBeNull();
   });

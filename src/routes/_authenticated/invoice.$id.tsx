@@ -410,7 +410,7 @@ function InvoiceDetail() {
   /**
    * **قايمة الطرف من المستندات كلها، مش من فهرس** (٢٧ ديسمبر ٢٠٢٦، قياس على دامب مينا): فاتورة شراء
    * L-PU-16710 للمورد «اسلام مجمدات سيتي» طلعت «الرصيد السابق −٢٦٦٬٧٨٨٫٥١»، والرقم ده بالحرف =
-   * (إجمالي فواتير المورد − المدفوع) **ناقص فاتورة واحدة بـ١٬٥٨٩** (`ق-01465`، الأقدم، ١٤ مارس
+   * (إجمالي فواتير المورد − المدفوع) **ناقص فاتورة واحدة بـ١٬٥٨٩** (`ق-51465`، الأقدم، ١٤ مارس
    * ٢٠٢٥) — يعني فهرس الطرف ما جابش أقدم مستند. الرصيد بيتحسب من **مستندات الجهاز** (`readAll`)،
    * نفس المصدر اللي `balancesOfParties()` بتقرا منه، مش من فهرس ممكن يكون ناقص.
    */
@@ -449,7 +449,7 @@ function InvoiceDetail() {
   /**
    * **«لسه ما نزلتش» مش «فاضية»** (٢٧ ديسمبر ٢٠٢٦، قرار الوالد: الإصلاح الجذري). `readAll` بترجّع `[]`
    * للمفتاح الغايب، فالشاشة كانت تحسب «الحساب السابق» بالفواتير لوحدها على جهاز السندات ما نزلتش
-   * عليه خالص (16720: 18,154.74 بدل 780.02). `useLocalRowsExact` بترجّع `undefined` للمفتاح الغايب.
+   * عليه خالص (66720: 18,154.74 بدل 780.02). `useLocalRowsExact` بترجّع `undefined` للمفتاح الغايب.
    */
   const devicePaymentsExact = useLocalRowsExact<Payment>("payments", device);
   // This party's own receipts: the paper's «حساب سابق» needs his vouchers, not every voucher in the
@@ -762,7 +762,7 @@ function InvoiceDetail() {
   );
   // Only the side this invoice belongs to. A sale needs the customer list, a purchase needs the
   // supplier list — asking for both is what killed a customer's account block while the supplier
-  // list was still downloading (Mena, 14 December 2026, invoice 10688).
+  // list was still downloading (Mena, 14 December 2026, invoice 60688).
   const sideList = purchaseSide ? "suppliers" : "customers";
   /**
    * **الوضع المحلي: العلامة مرفوعة للأبد، فما تمنعش الرقم** (٢٧ ديسمبر ٢٠٢٦، مراجع على 4402e05):
@@ -842,7 +842,7 @@ function InvoiceDetail() {
    * **«الباقي» و«الرصيد بعد الفاتورة» من نفس دالة الورق** (٣٠ ديسمبر ٢٠٢٦، مقاس على ١٫٩٫٤٦٧):
    * الورق بقى بيحسب من الأثر (`remainingShownFor` / `balanceAfterFor`) والشاشة فضلت على
    * `bal.remaining` (المقصوص على صفر بعد توزيع السندات) و`bal.current` (رصيد النهاردة). فاتورة
-   * ق-٠٦٣٠٧: الورق «باقي ٥٣٠ · رصيد ١٬٨٤٠»، والشاشة «باقي ٠ · رصيد ‎−٣٩٬٨١٠». رقمين لنفس المستند
+   * ق-56307: الورق «باقي ٥٣٠ · رصيد ١٬٨٤٠»، والشاشة «باقي ٠ · رصيد ‎−٣٩٬٨١٠». رقمين لنفس المستند
    * على نفس الجهاز = أسوأ من غلطة واحدة. دلوقتي الاتنين بيقروا من نفس الدالة.
    */
   const isReturnDoc = invoice.invoice_type === "sale_return" || invoice.invoice_type === "purchase_return";

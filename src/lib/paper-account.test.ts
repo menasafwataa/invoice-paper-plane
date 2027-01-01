@@ -13,7 +13,7 @@ const invoice = (over: Partial<Invoice> = {}) =>
     number: "CS-1",
     invoice_type: "credit_sale",
     party_id: "c1",
-    party_name: "ابناء ابو المكارم المزروه",
+    party_name: "ابناء ابو العزم الشرقوه",
     subtotal: 1000,
     discount: 0,
     total: 1000,
@@ -36,7 +36,7 @@ const voucher = (amount: number) =>
 describe("حساب الورق: عميل مكتوب على الفاتورة (لسه ما اتعملش)", () => {
   it("الحساب السابق = ٠ مش «غير متاح»", () => {
     const bal = paperAccountFor({
-      invoice: invoice({ party_id: null, party_name: "ابناء ابو المكارم المزروه" }),
+      invoice: invoice({ party_id: null, party_name: "ابناء ابو العزم الشرقوه" }),
       partyType: "customer",
       openingBalance: 0,
       invoices: [],

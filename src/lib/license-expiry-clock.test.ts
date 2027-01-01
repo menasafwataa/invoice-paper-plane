@@ -15,7 +15,7 @@ describe("صلاحية الترخيص مع ساعة ورا", () => {
     vi.useFakeTimers();
     // ساعة الجهاز على ٢٠٢٦-٠١-٠١، والترخيص بيخلص ٢٠٢٦-٠٦-٣٠.
     vi.setSystemTime(new Date("2026-01-01T10:00:00Z"));
-    saveLicense({ phone: "201227525066", expires: "2026-06-30", code: "x", device: "d" } as never);
+    saveLicense({ phone: "201000000000", expires: "2026-06-30", code: "x", device: "d" } as never);
   });
   afterEach(() => {
     localStorage.removeItem(FLOOR_KEY);
@@ -33,6 +33,6 @@ describe("صلاحية الترخيص مع ساعة ورا", () => {
 
   it("الأيام الفاضلة بتتحسب بالأرضية كمان، مش بالساعة اللي ورا", () => {
     localStorage.setItem(FLOOR_KEY, String(new Date("2026-06-25T00:00:00Z").getTime()));
-    expect(daysLeft({ phone: "201227525066", expires: "2026-06-30", code: "x", device: "d" } as never)).toBeLessThanOrEqual(6);
+    expect(daysLeft({ phone: "201000000000", expires: "2026-06-30", code: "x", device: "d" } as never)).toBeLessThanOrEqual(6);
   });
 });

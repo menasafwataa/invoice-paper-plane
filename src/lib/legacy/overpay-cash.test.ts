@@ -14,9 +14,9 @@ function fixture(): NormalizedImport {
   return {
     formatLabel: "test",
     items: [{ ref: "i1", name: "سكر" }],
-    parties: [{ ref: "m1", name: "محمود المزالوة", kind: "customer", balance: -1000 }],
+    parties: [{ ref: "m1", name: "محمود الشراقوة", kind: "customer", balance: -1000 }],
     invoices: [
-      { ref: "b1", kind: "cash", partyRef: "m1", partyName: "محمود المزالوة", dateMs: T0, subtotal: 200, discount: 0, paid: 1200, notes: null },
+      { ref: "b1", kind: "cash", partyRef: "m1", partyName: "محمود الشراقوة", dateMs: T0, subtotal: 200, discount: 0, paid: 1200, notes: null },
     ],
     lines: [{ ref: "l1", invoiceRef: "b1", itemName: "سكر", qty: 1, price: 200, total: 200 }],
     vouchers: [],

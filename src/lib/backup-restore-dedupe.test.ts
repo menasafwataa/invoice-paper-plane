@@ -239,7 +239,7 @@ describe("استرجاع نسخة فوق داتا موجودة", () => {
   beforeEach(reset);
 
   it("السندات ما بتتضاعفش: ٤ سندات تفضل ٤، والرصيد −٥٠٠ يفضل −٥٠٠", async () => {
-    // الحساب: ٤ فواتير بأرقام ق-00001..4 و٤ سندات صرف بصافي −٥٠٠.
+    // الحساب: ٤ فواتير بأرقام ق-50001..4 و٤ سندات صرف بصافي −٥٠٠.
     for (let i = 1; i <= 4; i++) tbl("invoices").push(invoice(i, `inv-${i}`));
     tbl("payments").push(voucher("p-1", -100, 1), voucher("p-2", -100, 2), voucher("p-3", -100, 3), voucher("p-4", -200, 4));
     expect(tbl("payments")).toHaveLength(4);

@@ -3,8 +3,8 @@
 The two cases Mena hit in real use, run through save_invoice and update_invoice on a temporary
 Postgres with every migration applied:
 
-  * supplier وليد عادل: invoice 7,193, he paid 10,000 (11 Dec 2026).
-  * customer محمود عليان: invoice 11,821.50, he paid 21,000, the 9,178.50 over it credited twice
+  * supplier كريم صابر: invoice 2,648, he paid 65,555 (11 Dec 2026).
+  * customer سامي عبد الله: invoice 66,376.05, he paid 76,555, the 4,623.05 over it credited twice
     by the old excess voucher.
 
 What this holds the database to: the whole amount is stored on the invoice, the party's balance
@@ -121,17 +121,17 @@ ok("supplier item", "insert into products(name,cost_price,sale_price,qty) values
 sup_item = val("select id from products where name='صنف المورد'")
 out = ok(
     "purchase 7,193 paid 10,000 is accepted",
-    save("purchase", [item(sup_item, 1, 7193, "صنف المورد")], party_name="وليد عادل", paid_amount=10000),
+    save("purchase", [item(sup_item, 1, 7193, "صنف المورد")], party_name="كريم صابر", paid_amount=10000),
 )
 pu, _num, total, paid = saved_row(out)
 assert (float(total), float(paid)) == (7193.0, 10000.0), (total, paid)
 print("     stored total 7,193.00, paid 10,000.00")
-bal = balance("suppliers", "وليد عادل")
+bal = balance("suppliers", "كريم صابر")
 assert float(bal) == -2807.0, bal
 print("ok   supplier balance -2,807.00 (the 10,000 less the 7,193 invoice, as credit)")
 
-ok("edit the same invoice, paid 10,000 again", edit(pu, [item(sup_item, 1, 7193, "صنف المورد")], party_name="وليد عادل", paid_amount=10000))
-bal2 = balance("suppliers", "وليد عادل")
+ok("edit the same invoice, paid 10,000 again", edit(pu, [item(sup_item, 1, 7193, "صنف المورد")], party_name="كريم صابر", paid_amount=10000))
+bal2 = balance("suppliers", "كريم صابر")
 assert float(bal2) == -2807.0, bal2
 print("ok   saving the edit again leaves the balance at -2,807.00 (no second movement)")
 assert val("select count(*) from payments") == "0", "a voucher was written for the excess"
@@ -142,26 +142,26 @@ ok("customer item", "insert into products(name,cost_price,sale_price,qty) values
 cus_item = val("select id from products where name='صنف العميل'")
 out = ok(
     "credit sale 11,821.50 paid 21,000 is accepted",
-    save("credit_sale", [item(cus_item, 1, 11821.5, "صنف العميل")], party_name="محمود عليان", paid_amount=21000),
+    save("credit_sale", [item(cus_item, 1, 11821.5, "صنف العميل")], party_name="سامي عبد الله", paid_amount=21000),
 )
 cr, _num, total, paid = saved_row(out)
 assert (float(total), float(paid)) == (11821.5, 21000.0), (total, paid)
-bal = balance("customers", "محمود عليان")
+bal = balance("customers", "سامي عبد الله")
 assert float(bal) == -9178.5, bal
 print("ok   customer balance -9,178.50 (the excess, as credit)")
 
 ok("edit the same invoice twice, paid 21,000 both times",
-   edit(cr, [item(cus_item, 1, 11821.5, "صنف العميل")], party_name="محمود عليان", paid_amount=21000))
+   edit(cr, [item(cus_item, 1, 11821.5, "صنف العميل")], party_name="سامي عبد الله", paid_amount=21000))
 ok("second save of the same edit",
-   edit(cr, [item(cus_item, 1, 11821.5, "صنف العميل")], party_name="محمود عليان", paid_amount=21000))
-bal2 = balance("customers", "محمود عليان")
+   edit(cr, [item(cus_item, 1, 11821.5, "صنف العميل")], party_name="سامي عبد الله", paid_amount=21000))
+bal2 = balance("customers", "سامي عبد الله")
 assert float(bal2) == -9178.5, bal2
 print("ok   the balance still moves once: -9,178.50 after two more saves")
 assert val("select count(*) from payments") == "0", "a voucher was written for the excess"
 print("ok   still no voucher row")
 
 # ---- the refusal that must stay ----------------------------------------------------------------
-out = as_user(save("credit_sale", [item(cus_item, 1, 100, "صنف العميل")], party_name="محمود عليان", paid_amount=-1))
+out = as_user(save("credit_sale", [item(cus_item, 1, 100, "صنف العميل")], party_name="سامي عبد الله", paid_amount=-1))
 assert "invalid paid amount" in out, out[:400]
 print("ok   a negative paid amount is still refused")
 

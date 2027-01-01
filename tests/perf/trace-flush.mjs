@@ -3,7 +3,7 @@ import { openBrowser, startStack } from "./gate-lib.mjs";
 const stack = await startStack({ port: 8795, mockPort: 8903, debugPort: 9345, profile: "tracef", profileDir: "/tmp/tracef-profile" });
 const page = await openBrowser({ debugPort: stack.debugPort, port: stack.port });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const PARTY = "f93c371a-892b-5d6a-b091-bd45d408b7e8"; // شنودة ادور
+const PARTY = "f93c371a-892b-5d6a-b091-bd45d408b7e8"; // ماجد شاكر
 try {
   await page.S("Page.addScriptToEvaluateOnNewDocument", {
     source: `(() => {

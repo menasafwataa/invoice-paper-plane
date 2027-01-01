@@ -6,7 +6,7 @@ import { enqueueInvoiceUpdate, flushQueue, queuedEditIds, readQueue } from "./of
 import type { InvoiceItem } from "./types";
 
 const inv = (total: number, paid: number): NewInvoice =>
-  ({ invoice_type: "cash_sale", party_id: "p1", party_name: "ابناء ابو المكارم المزروه", subtotal: total, discount: 0, total, paid_amount: paid, notes: null }) as NewInvoice;
+  ({ invoice_type: "cash_sale", party_id: "p1", party_name: "ابناء ابو العزم الشرقوه", subtotal: total, discount: 0, total, paid_amount: paid, notes: null }) as NewInvoice;
 const items = [{ product_name: "غزل بنات ١٠ ج", qty: 1, price: 105, total: 105 }] as unknown as InvoiceItem[];
 const noop = async () => undefined;
 

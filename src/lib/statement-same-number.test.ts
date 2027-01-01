@@ -12,7 +12,7 @@ import type { Invoice, Payment } from "./types";
  * القايمة بتحسب من مستندات الجهاز (فواتير + سندات + الطابور)، والكشف كان بيقرا صفوف الطرف من
  * السيرفر لوحدها — فأي مستند على الجهاز ولسه ما اترفعش كان بيغيب عن الكشف (مينا، 16 ديسمبر).
  */
-const party = { id: "p1", name: "الحاج أحمد المزالوة", opening_balance: 0 };
+const party = { id: "p1", name: "الحاج أحمد الشراقوة", opening_balance: 0 };
 const cash = (over: Partial<Invoice> = {}): Invoice =>
   ({
     id: "i-02005",

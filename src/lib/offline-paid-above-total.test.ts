@@ -4,7 +4,7 @@ import type { Invoice } from "./types";
 import type { QueuedInvoice } from "./offline-queue";
 
 /**
- * Mena's report on 13 December: editing purchase 12770 (supplier هانز جبرة) with 4,000 paid against
+ * Mena's report on 13 December: editing purchase 62770 (supplier نبيل جرجس) with 9,555 paid against
  * a 308.98 total was saved, but the supplier's balance did not move — «بدوس حفظه ما بيخصمش حاجه من
  * الحساب», and he added «تقريبا لما بتكون اوف لاين».
  *
@@ -14,11 +14,11 @@ import type { QueuedInvoice } from "./offline-queue";
  * server will show once the queue goes out.
  */
 const stored: Invoice = {
-  id: "inv-12770",
-  number: "12770",
+  id: "inv-62770",
+  number: "62770",
   invoice_type: "purchase",
   party_id: "supplier-1",
-  party_name: "هانز جبرة",
+  party_name: "نبيل جرجس",
   subtotal: 308.98,
   discount: 0,
   total: 308.98,
@@ -32,11 +32,11 @@ const queued = (paid: number): QueuedInvoice => ({
   localId: "U-1",
   createdAt: 1,
   kind: "update",
-  invoiceId: "inv-12770",
+  invoiceId: "inv-62770",
   invoice: {
     invoice_type: "purchase",
     party_id: "supplier-1",
-    party_name: "هانز جبرة",
+    party_name: "نبيل جرجس",
     subtotal: 308.98,
     discount: 0,
     total: 308.98,
@@ -90,7 +90,7 @@ describe("an edit queued for an invoice the device list does not hold", () => {
   });
 
   it("prefers the real row when the device has it", () => {
-    const fromList = beforeEditOf(queuedWithBefore, new Map([["inv-12770", stored]]));
+    const fromList = beforeEditOf(queuedWithBefore, new Map([["inv-62770", stored]]));
     expect(fromList?.total).toBe(308.98);
     expect(fromList).toBe(stored);
   });

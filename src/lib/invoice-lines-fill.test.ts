@@ -92,10 +92,10 @@ describe("تعمير بنود الفواتير القديمة", () => {
   it("بيكتب البنود في قايمة الجهاز، وما بيغيّرش أي رقم في الفاتورة", async () => {
     const { runInvoiceLinesFill } = await import("./invoice-lines-fill");
     const device = freshDevice();
-    const inv = invoice({ id: "inv-1", party_name: "شنودة ادور", subtotal: 385, total: 385, paid_amount: 100 });
+    const inv = invoice({ id: "inv-1", party_name: "ماجد شاكر", subtotal: 385, total: 385, paid_amount: 100 });
     device.invoices = [inv];
     const plan = planOf([
-      { id: "inv-1", number: "ق-05052", total: 385, lines: [["كفتة بداية", 15, 25.666667, 385, "pr-1"]] },
+      { id: "inv-1", number: "ق-55052", total: 385, lines: [["كفتة بداية", 15, 25.666667, 385, "pr-1"]] },
     ]);
 
     const report = await runInvoiceLinesFill(deps(device, plan));
@@ -123,12 +123,12 @@ describe("تعمير بنود الفواتير القديمة", () => {
     expect(device.invoices[0]!.paid_amount).toBe(100);
   });
 
-  it("ق-00047: الإجمالي ١٨٠ بيفضل ١٨٠ مع إن الـsubtotal ١٩٨ والخصم ١٨", async () => {
+  it("ق-50047: الإجمالي ١٨٠ بيفضل ١٨٠ مع إن الـsubtotal ١٩٨ والخصم ١٨", async () => {
     const { runInvoiceLinesFill } = await import("./invoice-lines-fill");
     const device = freshDevice();
     const inv = invoice({ id: "inv-47", subtotal: 198, discount: 18, total: 180 });
     device.invoices = [inv];
-    const plan = planOf([{ id: "inv-47", number: "ق-00047", total: 180, lines: [["باتيه", 40, 4.5, 180, "pr-b"]] }]);
+    const plan = planOf([{ id: "inv-47", number: "ق-50047", total: 180, lines: [["باتيه", 40, 4.5, 180, "pr-b"]] }]);
 
     const report = await runInvoiceLinesFill(deps(device, plan));
 
@@ -145,12 +145,12 @@ describe("تعمير بنود الفواتير القديمة", () => {
     const device = freshDevice();
     device.invoices = [invoice({ id: "inv-2", total: 225 })];
     // الإجمالي على الجهاز ٢٢٥، وبنود الخطة ٢٢٩٫٥ — فرق ٤٫٥ جنيه: ما تتكتبش.
-    const plan = planOf([{ id: "inv-2", number: "ق-00370", total: 225, lines: [["ح الفارس", 1, 229.5, 229.5, "pr-x"]] }]);
+    const plan = planOf([{ id: "inv-2", number: "ق-50370", total: 225, lines: [["ح الفارس", 1, 229.5, 229.5, "pr-x"]] }]);
 
     const report = await runInvoiceLinesFill(deps(device, plan));
 
     expect(report.written).toBe(0);
-    expect(report.skipped).toEqual([{ number: "ق-00370", why: "sum-mismatch", expected: 225, got: 229.5 }]);
+    expect(report.skipped).toEqual([{ number: "ق-50370", why: "sum-mismatch", expected: 225, got: 229.5 }]);
     expect(device.flat).toHaveLength(0);
     expect(device.flatWrites).toBe(0);
   });
@@ -160,12 +160,12 @@ describe("تعمير بنود الفواتير القديمة", () => {
     const device = freshDevice();
     device.invoices = [invoice({ id: "inv-3", total: 100 })];
     device.docs.set("inv-3", [{ invoice_id: "inv-3", product_name: "قديم", qty: 1, price: 100, total: 100 } as InvoiceItem]);
-    const plan = planOf([{ id: "inv-3", number: "ق-00003", total: 100, lines: [["جديد", 1, 100, 100, null]] }]);
+    const plan = planOf([{ id: "inv-3", number: "ق-50003", total: 100, lines: [["جديد", 1, 100, 100, null]] }]);
 
     const report = await runInvoiceLinesFill(deps(device, plan));
 
     expect(report.written).toBe(0);
-    expect(report.skipped[0]).toMatchObject({ number: "ق-00003", why: "already-has-lines" });
+    expect(report.skipped[0]).toMatchObject({ number: "ق-50003", why: "already-has-lines" });
     expect(device.flatWrites).toBe(0);
   });
 
@@ -174,7 +174,7 @@ describe("تعمير بنود الفواتير القديمة", () => {
     const device = freshDevice();
     device.invoices = [invoice({ id: "inv-4", total: 50 })];
     device.flat = [{ invoice_id: "inv-4", product_name: "موجود", qty: 1, price: 50, total: 50 } as InvoiceItem];
-    const plan = planOf([{ id: "inv-4", number: "ق-00004", total: 50, lines: [["مكرر", 1, 50, 50, null]] }]);
+    const plan = planOf([{ id: "inv-4", number: "ق-50004", total: 50, lines: [["مكرر", 1, 50, 50, null]] }]);
 
     const report = await runInvoiceLinesFill(deps(device, plan));
 
@@ -187,7 +187,7 @@ describe("تعمير بنود الفواتير القديمة", () => {
     const { runInvoiceLinesFill } = await import("./invoice-lines-fill");
     const device = freshDevice();
     device.invoices = [invoice({ id: "inv-5", total: 20 })];
-    const plan = planOf([{ id: "inv-5", number: "ق-00005", total: 20, lines: [["بند", 2, 10, 20, null]] }]);
+    const plan = planOf([{ id: "inv-5", number: "ق-50005", total: 20, lines: [["بند", 2, 10, 20, null]] }]);
 
     const first = await runInvoiceLinesFill(deps(device, plan));
     expect(first.written).toBe(1);
@@ -204,7 +204,7 @@ describe("تعمير بنود الفواتير القديمة", () => {
     const { runInvoiceLinesFill } = await import("./invoice-lines-fill");
     localStorage.setItem(DONE_KEY, JSON.stringify({ status: "done", scanned: 1, written: 1, rows: 1 }));
     const device = freshDevice();
-    const plan = planOf([{ id: "inv-6", number: "ق-00006", total: 20, lines: [["بند", 2, 10, 20, null]] }]);
+    const plan = planOf([{ id: "inv-6", number: "ق-50006", total: 20, lines: [["بند", 2, 10, 20, null]] }]);
     let reads = 0;
     const d = deps(device, plan);
     const spyLoad = vi.fn(async () => {
@@ -226,7 +226,7 @@ describe("تعمير بنود الفواتير القديمة", () => {
     const device = freshDevice();
     device.invoices = [invoice({ id: "inv-7", total: 30 })];
     device.failWrite = true;
-    const plan = planOf([{ id: "inv-7", number: "ق-00007", total: 30, lines: [["بند", 3, 10, 30, null]] }]);
+    const plan = planOf([{ id: "inv-7", number: "ق-50007", total: 30, lines: [["بند", 3, 10, 30, null]] }]);
 
     const failed = await runInvoiceLinesFill(deps(device, plan));
     expect(failed.status).toBe("pending");
@@ -264,7 +264,7 @@ describe("تعمير بنود الفواتير القديمة", () => {
     const { runInvoiceLinesFill } = await import("./invoice-lines-fill");
     const device = freshDevice();
     device.invoices = [invoice({ id: "inv-8", total: 45 })];
-    const plan = planOf([{ id: "inv-8", number: "ق-00008", total: 45, lines: [["الحمد موتزاريلا ٢٠٠ جم", 3, 15, 45, null]] }]);
+    const plan = planOf([{ id: "inv-8", number: "ق-50008", total: 45, lines: [["الحمد موتزاريلا ٢٠٠ جم", 3, 15, 45, null]] }]);
 
     await runInvoiceLinesFill(deps(device, plan));
 
@@ -276,13 +276,13 @@ describe("تعمير بنود الفواتير القديمة", () => {
     const device = freshDevice();
     device.invoices = [invoice({ id: "inv-10", total: 12 })];
     const plan = planOf([
-      { id: "inv-9", number: "ق-00009", total: 12, lines: [["بند", 1, 12, 12, null]] },
-      { id: "inv-10", number: "ق-00010", total: 12, lines: [["بند", 1, 12, 12, null]] },
+      { id: "inv-9", number: "ق-50009", total: 12, lines: [["بند", 1, 12, 12, null]] },
+      { id: "inv-10", number: "ق-50010", total: 12, lines: [["بند", 1, 12, 12, null]] },
     ]);
 
     const report = await runInvoiceLinesFill(deps(device, plan));
 
-    expect(report.skipped).toEqual([{ number: "ق-00009", why: "not-on-device" }]);
+    expect(report.skipped).toEqual([{ number: "ق-50009", why: "not-on-device" }]);
     expect(report.written).toBe(1);
     expect(device.flat).toHaveLength(1);
   });
@@ -292,12 +292,12 @@ describe("تعمير بنود الفواتير القديمة", () => {
     const device = freshDevice();
     // جهاز عنده فواتير (قايمة مش فاضية) بس مش فيه فاتورة من الخطة — استرجاع جزئي أو مزامنة ناقصة.
     device.invoices = [invoice({ id: "inv-other", total: 50 })];
-    const plan = planOf([{ id: "inv-21", number: "ق-00021", total: 12, lines: [["بند", 1, 12, 12, null]] }]);
+    const plan = planOf([{ id: "inv-21", number: "ق-50021", total: 12, lines: [["بند", 1, 12, 12, null]] }]);
 
     const first = await runInvoiceLinesFill(deps(device, plan));
 
     expect(first.status).toBe("pending");
-    expect(first.skipped).toEqual([{ number: "ق-00021", why: "not-on-device" }]);
+    expect(first.skipped).toEqual([{ number: "ق-50021", why: "not-on-device" }]);
     expect(JSON.parse(localStorage.getItem(DONE_KEY)!).status).toBe("pending");
     expect(device.flatWrites).toBe(0);
 
@@ -318,8 +318,8 @@ describe("تعمير بنود الفواتير القديمة", () => {
     device.docs.set("inv-22", [{ invoice_id: "inv-22" } as unknown as InvoiceItem]);
     device.docs.set("inv-23", [{ invoice_id: "inv-23" } as unknown as InvoiceItem]);
     const plan = planOf([
-      { id: "inv-22", number: "ق-00022", total: 12, lines: [["بند", 1, 12, 12, null]] },
-      { id: "inv-23", number: "ق-00023", total: 30, lines: [["بند", 3, 10, 30, null]] },
+      { id: "inv-22", number: "ق-50022", total: 12, lines: [["بند", 1, 12, 12, null]] },
+      { id: "inv-23", number: "ق-50023", total: 30, lines: [["بند", 3, 10, 30, null]] },
     ]);
 
     const report = await runInvoiceLinesFill(deps(device, plan));
@@ -339,7 +339,7 @@ describe("المسار على الجهاز: الكتابة الوحيدة هي �
     const docWrites: string[] = [];
     const flat: InvoiceItem[] = [];
 
-    const inv = invoice({ id: "inv-d1", party_name: "ناصر الشريف", subtotal: 230, total: 230 });
+    const inv = invoice({ id: "inv-d1", party_name: "ناصر سليم", subtotal: 230, total: 230 });
     store.set("invoices", [inv]);
 
     vi.resetModules();
@@ -368,7 +368,7 @@ describe("المسار على الجهاز: الكتابة الوحيدة هي �
         invoices: [
           {
             id: "inv-d1",
-            number: "ق-00001",
+            number: "ق-50001",
             total: 230,
             lines: [{ name: "كونو جيرسي", qty: 2, price: 115, total: 230, product_id: "pr-k", unit: "قطعة" }],
           },

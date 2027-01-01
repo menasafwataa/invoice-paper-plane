@@ -5,7 +5,7 @@ import type { PartyBalancesRows } from "./accounting";
 import { partyBalanceMapOf } from "./pending";
 import type { Invoice, Party, Payment } from "./types";
 
-const customer = { id: "c1", name: "ابناء ابو المكارم المزروه", opening_balance: 0, credit_limit: 0 } as unknown as Party;
+const customer = { id: "c1", name: "ابناء ابو العزم الشرقوه", opening_balance: 0, credit_limit: 0 } as unknown as Party;
 const invoice = { id: "i1", party_id: "c1", invoice_type: "credit_sale", total: 1000, paid_amount: 0, created_at: "2026-12-01T10:00:00Z" } as unknown as Invoice;
 const payment = { id: "p1", party_id: "c1", party_type: "customer", direction: "in", amount: 200, created_at: "2026-12-05T10:00:00Z" } as unknown as Payment;
 

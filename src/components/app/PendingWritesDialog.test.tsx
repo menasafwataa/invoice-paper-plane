@@ -16,7 +16,7 @@ const RAW = 'new row violates row-level security policy for table "invoices"';
 const inv = (total: number): NewInvoice => ({
   invoice_type: "cash_sale",
   party_id: null,
-  party_name: "احمد فاروق",
+  party_name: "احمد شلبي",
   subtotal: total,
   discount: 0,
   total,
@@ -54,7 +54,7 @@ function renderDialog() {
 describe("قايمة المستندات المعلّقة", () => {
   beforeEach(async () => {
     localStorage.clear();
-    enqueueInvoice("u-1", { ...inv(1971), number: "90001" }, [], 1000);
+    enqueueInvoice("u-1", { ...inv(1971), number: "140001" }, [], 1000);
     await flushQueue("u-1", async () => {
       throw new Error(RAW);
     }, () => true);
@@ -63,7 +63,7 @@ describe("قايمة المستندات المعلّقة", () => {
 
   it("بتعرض اسم العميل ورقمه ومبلغه وتاريخه", () => {
     renderDialog();
-    expect(screen.getByText(/احمد فاروق/)).toBeTruthy();
+    expect(screen.getByText(/احمد شلبي/)).toBeTruthy();
     expect(screen.getByText(/90001/)).toBeTruthy();
     // 1,971 ج.م — الرقم نفسه، مش «مبلغ»
     expect(screen.getByText(/1,971/)).toBeTruthy();

@@ -14,8 +14,8 @@ describe("invoice order", () => {
     expect(rows.sort(compareNewest).map((r) => r.number)).toEqual(["10632", "10631", "10630"]);
   });
   it("numbers compare as numbers, not text (9 is before 10)", () => {
-    const rows = [inv("a", "ق-00009"), inv("b", "ق-00010"), inv("c", "ق-00100")];
-    expect(rows.sort(compareNewest).map((r) => r.number)).toEqual(["ق-00100", "ق-00010", "ق-00009"]);
+    const rows = [inv("a", "ق-50009"), inv("b", "ق-50010"), inv("c", "ق-50100")];
+    expect(rows.sort(compareNewest).map((r) => r.number)).toEqual(["ق-50100", "ق-50010", "ق-50009"]);
   });
   it("oldest is the exact reverse", () => {
     const rows = [inv("x", "10630"), inv("y", "10631"), inv("z", "10632")];

@@ -26,7 +26,7 @@ describe("قايمة تفعيل الأجهزة", () => {
     setDeviceFingerprintForTests("WN5M7-PZR5A");
     await hydrateLicense();
     expect(activeLicense()?.expires).toBe("2027-12-05");
-    expect(activeLicense()?.phone).toBe("201227525066");
+    expect(activeLicense()?.phone).toBe("201000000000");
     expect(isPaid()).toBe(true);
   });
 

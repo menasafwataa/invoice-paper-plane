@@ -2,9 +2,9 @@
 /**
  * بيولّد كود تفعيل للنسخة المدفوعة (V2، توقيع Ed25519). نفس الرسالة اللي في src/lib/license.ts بالحرف.
  *
- *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem 201227525066 2027-01-01 ABCDE-12345
- *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem 201227525066 30d ABCDE-12345
- *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem --from 2027-01-01 201227525066 ABCDE-12345
+ *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem 201000000000 2027-01-01 ABCDE-12345
+ *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem 201000000000 30d ABCDE-12345
+ *   node android-apk/tools/license-code.mjs --key /path/to/license-private.pem --from 2027-01-01 201000000000 ABCDE-12345
  *
  * من غير مدة = ٣٠ يوم من النهارده. ومع --from <تاريخ الانتهاء الحالي> = ٣٠ يوم من التاريخ ده،
  * عشان اللي بيدفع بدري ميتخصمش منه أيام.

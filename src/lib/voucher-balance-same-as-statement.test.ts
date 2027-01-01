@@ -15,7 +15,7 @@ import type { Invoice, Payment } from "./types";
 const PARTY = "c-1";
 
 function inv(id: string, type: string, total: number, paid = 0): Invoice {
-  return { id, number: id, invoice_type: type, party_id: PARTY, party_name: "سعيد فتحي", total, paid_amount: paid, created_at: `2026-12-2${id.slice(-1)}T09:00:00.000Z` } as unknown as Invoice;
+  return { id, number: id, invoice_type: type, party_id: PARTY, party_name: "سامح فتحي", total, paid_amount: paid, created_at: `2026-12-2${id.slice(-1)}T09:00:00.000Z` } as unknown as Invoice;
 }
 
 const sale = inv("inv-1", "credit_sale", 528);
