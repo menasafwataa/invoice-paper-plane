@@ -497,9 +497,8 @@ class MainActivity : Activity() {
         barViews.add(actionTile("فاتورة جديدة", "＋", Tokens.accent, Tokens.accentDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java))
         })
-        barViews.add(actionTile("آلة حاسبة", "🧮", Tokens.info, Tokens.skyDark) {
-            startActivity(Intent(this, CalculatorActivity::class.java))
-        })
+        // **الآلة الحاسبة مكانها في شاشة الفاتورة جنب الملاحظة** (قرار مينا، ١ يناير ٢٠٢٧) —
+        // البلاطة اتشالت من الرئيسية.
         barViews.add(actionTile("السندات", "▤", Tokens.positive, Tokens.greenDark) {
             startActivity(Intent(this, VouchersActivity::class.java))
         })

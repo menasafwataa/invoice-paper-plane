@@ -471,6 +471,16 @@ class NewInvoiceActivity : ChildActivity() {
         )
     }
 
+    /** حاسبة مستقلة من جنب الملاحظة: مفيش خانة هدف، فمفيش كتابة نتيجة على أي خانة. */
+    private fun openCalculatorStandalone() {
+        startActivityForResult(
+            Intent(this, CalculatorActivity::class.java)
+                .putExtra(CalculatorActivity.EXTRA_INITIAL_VALUE, "")
+                .putExtra(CalculatorActivity.EXTRA_TARGET_VIEW_ID, View.NO_ID),
+            CALCULATOR_REQUEST,
+        )
+    }
+
     private fun calculatorButton(field: EditText): TextView = Tokens.action(this, "🧮").apply {
         textSize = 16f
         minHeight = 0
@@ -658,6 +668,12 @@ class NewInvoiceActivity : ChildActivity() {
             }
         })
         root.addView(footerNote)
+        // **الآلة الحاسبة تحت جنب الملاحظة** (قرار مينا، ١ يناير ٢٠٢٧): مكانها هنا، مش في
+        // الرئيسية. بتفتح حاسبة مستقلة (نتيجتها للقراءة — مفيش خانة تتربط بيها هنا).
+        root.addView(Tokens.action(this, "🧮 آلة حاسبة").apply {
+            textSize = 13f
+            setOnClickListener { openCalculatorStandalone() }
+        })
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply {
             setOnClickListener { save() }
