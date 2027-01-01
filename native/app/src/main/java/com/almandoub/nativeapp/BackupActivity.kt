@@ -63,19 +63,27 @@ class BackupActivity : ChildActivity() {
         top.addView(title("النسخة الاحتياطية"))
         status = small("النسخة بتطلع ملف واحد فيه كل حاجة، والأرقام بتتكتب جواه.")
         top.addView(status)
-        val make = Tokens.action(this, "اعمل نسخة احتياطية", primary = true)
-        make.setOnClickListener { askWhereToSave() }
-        top.addView(make)
-        val restore = Tokens.action(this, "استرجع من ملف")
+        // **خمس أزرار بالترتيب اللي مينا حدده** (٢ يناير ٢٠٢٧): إكسل داخل وخارج، النسخة الاحتياطية
+        // داخل وخارج، وأي برنامج حسابات تاني. **مفيش تبويبات** — كل حاجة على شاشة واحدة، وكل
+        // زرار بيقول هو بيعمل إيه من غير ما المستخدم يفتح تبويب عشان يعرف.
+        top.addView(Tokens.action(this, "استرداد إكسل").apply {
+            setOnClickListener { startActivity(Intent(this@BackupActivity, ImportActivity::class.java)) }
+        })
+        top.addView(Tokens.action(this, "تصدير إكسل").apply {
+            setOnClickListener { startActivity(Intent(this@BackupActivity, ExcelExportActivity::class.java)) }
+        })
+        val restore = Tokens.action(this, "استيراد نسخة احتياطية")
         restore.setOnClickListener { askWhichFile() }
         top.addView(restore)
-
-        // **«استورد من برنامج تاني»** (٢ يناير ٢٠٢٧): اسم برنامج منافس كان مكتوب على الزرار،
-        // ومينا طلب اسم عام — الاستيراد بيقبل ملف من أي برنامج حسابات، مش من برنامج واحد.
-        // الاستيراد بيكتب فوق اللي على الجهاز، فبنأكد قبل ما نبدأ، وبناخد نسخة أمان الأول.
-        val hafez = Tokens.action(this, "استورد من برنامج تاني")
-        hafez.setOnClickListener { confirmHafez() }
-        top.addView(hafez)
+        val make = Tokens.action(this, "نسخة احتياطية", primary = true)
+        make.setOnClickListener { askWhereToSave() }
+        top.addView(make)
+        // **«استورد من برنامج تاني»**: اسم برنامج منافس كان مكتوب على الزرار، ومينا طلب اسم عام —
+        // الاستيراد بيقبل ملف من أي برنامج حسابات، مش من برنامج واحد. الاستيراد بيكتب فوق اللي
+        // على الجهاز، فبنأكد قبل ما نبدأ، وبناخد نسخة أمان الأول.
+        val other = Tokens.action(this, "استورد من برنامج تاني")
+        other.setOnClickListener { confirmHafez() }
+        top.addView(other)
         col.addView(top)
 
         val data = card()
