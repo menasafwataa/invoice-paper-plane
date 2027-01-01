@@ -81,7 +81,7 @@ object StoreInfo {
         val store = try { AndroidDb.peek() } catch (e: Throwable) { null }
         val me = deviceMemberId(ctx)
         val fallbackRole = roleOf(ctx).key
-        val stamp = try { store?.permissionStamp() } catch (e: Throwable) { "0" }
+        val stamp: String = try { store?.permissionStamp() } catch (e: Throwable) { "0" } ?: "0"
         val hit = permCache
         if (hit != null && hit.store === store && hit.memberId == me && hit.roleKey == fallbackRole && hit.stamp == stamp) {
             return hit.rows to hit.person
