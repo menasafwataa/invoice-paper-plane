@@ -100,16 +100,33 @@ class DiagnosticsActivity : ChildActivity() {
         ))
         fullCard.addView(Tokens.action(this, "أعد حساب القاعدة كلها", primary = true).apply {
             setOnClickListener {
+                // **دفعات مش مرة واحدة**: الحساب الكامل على مليون مستند كان بيقفل الشاشة
+                // وبعدها بيخلص الرام. دلوقتي بره خيط الواجهة، بشريط تقدّم، طرف ورا طرف.
+                val progress = android.app.ProgressDialog.show(this, "", "بيعيد الحساب…", true, false)
+                progress.isIndeterminate = false
+                progress.max = 100
                 val t0 = System.currentTimeMillis()
-                val ok = try {
-                    db.recomputeAll()
-                    true
-                } catch (e: Throwable) {
-                    false
-                }
-                val ms = System.currentTimeMillis() - t0
-                lastRecompute = if (ok) "خلصت في " + ms + " مللي" else "فشلت — شوف الرسالة"
-                render()
+                Thread {
+                    var ok = true
+                    try {
+                        db.recomputeAllChunked { done, total ->
+                            if (total > 0) {
+                                val pct = (done.toLong() * 100 / total).toInt().coerceIn(0, 100)
+                                runOnUiThread {
+                                    try { progress.progress = pct } catch (ignored: Throwable) {}
+                                }
+                            }
+                        }
+                    } catch (e: Throwable) {
+                        ok = false
+                    }
+                    val ms = System.currentTimeMillis() - t0
+                    runOnUiThread {
+                        try { progress.dismiss() } catch (ignored: Throwable) {}
+                        lastRecompute = if (ok) "خلصت في " + ms + " مللي" else "فشلت — شوف الرسالة"
+                        render()
+                    }
+                }.start()
             }
         })
         col.addView(fullCard)

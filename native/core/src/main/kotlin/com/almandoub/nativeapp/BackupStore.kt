@@ -2704,6 +2704,108 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.transaction { computeDerived() }
     }
 
+    /**
+     * **إعادة الحساب الكامل بدفعات** — نفس [recomputeAll] بالحرف، بس من غير ما كل المستندات
+     * تتحمّل في الرام مرة واحدة: أعمدة عامة على استعلامات، وأثر كل مستند صفحة صفحة،
+     * وبعدها الحساب طرف ورا طرف. زر التشخيص بيستخدمها، لأن الحساب الكامل على مليون
+     * مستند كان بيخلّص الرام (OOM) على التليفون.
+     *
+     * `onProgress(خلص، الإجمالي)` بيتبعت بعد كل صفحة وكل طرف.
+     */
+    fun recomputeAllChunked(onProgress: (Int, Int) -> Unit = { _, _ -> }) {
+        // ١) الأعمدة اللي بتتحسب لكل المستندات — استعلام واحد لكل خطوة
+        sql.exec("UPDATE invoices SET party_key = party_id")
+        sql.exec("UPDATE payments SET party_key = party_id")
+        sql.exec("UPDATE invoices SET kept = 1")
+        sql.exec(
+            """UPDATE invoices SET kept = 0
+               WHERE number IS NOT NULL AND TRIM(number) <> '' AND id NOT IN (
+                 SELECT i1.id FROM invoices i1
+                 WHERE i1.number IS NOT NULL AND TRIM(i1.number) <> ''
+                   AND NOT EXISTS (
+                     SELECT 1 FROM invoices i2
+                     WHERE i2.type = i1.type AND i2.number = i1.number
+                       AND (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') > COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '')
+                            OR (COALESCE(NULLIF(i2.updated_at,''), i2.created_at, '') = COALESCE(NULLIF(i1.updated_at,''), i1.created_at, '') AND i2.id > i1.id))
+                   )
+               )""",
+        )
+        sql.exec(
+            """UPDATE invoices SET
+                 lines_count = COALESCE((SELECT COUNT(*) FROM invoice_items t WHERE t.invoice_id = invoices.id), 0),
+                 lines_sum = COALESCE((SELECT SUM(t.total) FROM invoice_items t WHERE t.invoice_id = invoices.id), 0)""",
+        )
+
+        // ٢) أثر كل مستند على حساب طرفه — صفحة صفحة
+        val page = 2000
+        var offset = 0
+        val totalInvoices = countInvoices()
+        while (true) {
+            val ids = sql.query("SELECT id FROM invoices ORDER BY id LIMIT ? OFFSET ?", listOf(page, offset))
+                .mapNotNull { it[0] as? String }
+            if (ids.isEmpty()) break
+            for (id in ids) {
+                val inv = sql.query(
+                    "SELECT type, COALESCE(total,0), COALESCE(paid,0), payment_recorded, COALESCE(refund_cash,0) FROM invoices WHERE id = ? LIMIT 1",
+                    listOf(id),
+                ).firstOrNull() ?: continue
+                val eff = invoiceEffect(
+                    inv[0] as? String,
+                    (inv[1] as? Number)?.toDouble() ?: 0.0,
+                    (inv[2] as? Number)?.toDouble() ?: 0.0,
+                    (inv[3] as? Number)?.toInt()?.let { it != 0 },
+                    (inv[4] as? Number)?.toDouble() ?: 0.0,
+                )
+                sql.exec(
+                    "UPDATE invoices SET party_effect = ?, effect_side = ? WHERE id = ?",
+                    listOf(eff?.amount ?: 0.0, eff?.side, id),
+                )
+            }
+            offset += ids.size
+            onProgress(offset, totalInvoices)
+            if (ids.size < page) break
+        }
+
+        // ٣) المخزون — دالة واحدة على كل الأصناف
+        recomputeStock(null)
+
+        // ٤) لكل طرف: الباقي، أثر سنداته، سلسلة الحساب، ورصيده
+        val parties = sql.query("SELECT id FROM parties ORDER BY id").mapNotNull { it[0] as? String }
+        for ((i, p) in parties.withIndex()) {
+            computeInvoiceRemaining(p)
+            sql.exec("UPDATE payments SET party_key = party_id WHERE party_id = ? AND (party_key IS NULL OR party_key <> party_id)", listOf(p))
+            sql.exec("UPDATE payments SET voucher_delta = 0 WHERE party_key = ? AND id LIKE 'refund-%'", listOf(p))
+            for (r in sql.query(
+                "SELECT id, party_type, direction, COALESCE(amount,0) FROM payments WHERE party_key = ? AND id NOT LIKE 'refund-%'",
+                listOf(p),
+            )) {
+                val vid = r[0] as? String ?: continue
+                sql.exec(
+                    "UPDATE payments SET voucher_delta = ? WHERE id = ?",
+                    listOf(voucherEffect(r[1] as? String, r[2] as? String, (r[3] as? Number)?.toDouble() ?: 0.0), vid),
+                )
+            }
+            computeBalanceChain(p)
+            sql.exec(
+                """UPDATE parties SET balance = COALESCE(opening_balance, 0)
+                     + COALESCE((SELECT SUM(i.party_effect) FROM invoices i
+                                 WHERE i.party_key = parties.id AND COALESCE(i.kept, 1) = 1), 0)
+                     + COALESCE((SELECT SUM(y.voucher_delta) FROM payments y
+                                 WHERE y.party_key = parties.id AND y.id NOT LIKE 'refund-%'), 0)
+                   WHERE id = ?""",
+                listOf(p),
+            )
+            onProgress(i + 1, parties.size)
+        }
+
+        // ٥) المستندات اللي بلا طرف: الباقي على المستند نفسه
+        for (r in sql.query("SELECT id FROM invoices WHERE party_id IS NULL")) {
+            val id = r[0] as? String ?: continue
+            computeInvoiceRemaining(null, id)
+        }
+        sql.exec("UPDATE invoices SET previous = 0, balance_after = COALESCE(party_effect,0) WHERE party_id IS NULL")
+    }
+
     data class Line(
         val productName: String,
         val unit: String?,

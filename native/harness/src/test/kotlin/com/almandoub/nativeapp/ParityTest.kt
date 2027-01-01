@@ -316,6 +316,25 @@ class ParityTest {
         }
     }
 
+    /** **إعادة الحساب بالدفعات = إعادة الحساب الكامل**: نفس الأرقام بالحرف. */
+    @Test
+    fun chunked_recompute_matches_the_full_recompute() {
+        val dir = File("/tmp/parity3").apply { mkdirs() }
+        val gz = File(dir, "parity.json.gz")
+        generate(gz.path, 400)
+        val store = openStore(File(dir, "parity.db").path)
+        FileInputStream(gz).use { store.importBackup(it) }
+
+        val steps = ArrayList<Pair<String, () -> Unit>>()
+        sequence(store, steps)
+        for ((_, op) in steps) op()
+        val fast = snapshot(store)
+        var calls = 0
+        store.recomputeAllChunked { _, _ -> calls++ }
+        assertTrue("الدفعات بتقول تقدّمها", calls > 0)
+        assertParity("إعادة الحساب بالدفعات", fast, snapshot(store))
+    }
+
     @Test
     fun the_whole_chain_without_any_full_pass_still_matches() {
         val dir = File("/tmp/parity2").apply { mkdirs() }
