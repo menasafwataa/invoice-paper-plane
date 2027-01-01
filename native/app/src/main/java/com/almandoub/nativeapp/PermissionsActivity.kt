@@ -1,0 +1,253 @@
+package com.almandoub.nativeapp
+
+import android.graphics.Typeface
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+/**
+ * **شاشة الصلاحيات** (١ يناير ٢٠٢٧) — من طلب مينا: «كل وظيفة المالك يحدد صلاحياتها، أو ممكن
+ * بالاسم — كل اسم يتضاف المالك يحدد صلاحياته».
+ *
+ * - **بالوظيفة**: افتراضي كل وظيفة من الوظايف السبعة (٣٨ مفتاح × ٧).
+ * - **بالاسم**: تخصيص لعضو بعينه، **بيغلب** وظيفته (زي `allowedFor` بالحرف).
+ *
+ * الشاشة مالهاش قرار من عندها: كل سؤال بيروح لـ`Roles.kt` (`allowedFor` / `permissionDefault`)،
+ * وكل تغيير بيتحفظ صف واحد في القاعدة (`db.setPermission`). الصفوف المحفوظة بتغلب المصفوفة،
+ * و«رجّع للافتراضي» بيمسح الصف.
+ *
+ * **محتاجة `BackupStore.permissionRows()` و`setPermission(...)`** — الجدول بيتصدّر مع النسخة
+ * الاحتياطية، فما ينفعش يتكتب من هنا.
+ */
+class PermissionsActivity : ChildActivity() {
+
+    private lateinit var db: BackupStore
+    private lateinit var col: LinearLayout
+
+    /** `role` أو `user` — بنعدّل في مين. */
+    private var scope = "role"
+    /** فاضي = قايمة الوظايف/الأعضاء · مش فاضي = مفاتيح اللي اتفتح (مفتاح الوظيفة أو معرّف العضو). */
+    private var ref = ""
+    private var refTitle = ""
+
+    private var rows: PermissionRows = PermissionRows()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        try {
+            buildUi()
+        } catch (e: Throwable) {
+            setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
+        }
+    }
+
+    private fun buildUi() {
+        db = AndroidDb.get(this)
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this)
+        col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(24, 16, 24, 96)
+        }
+        scroll.addView(col)
+        root.addView(scroll)
+        setContentView(root)
+        render()
+    }
+
+    private fun render() {
+        col.removeAllViews()
+        val me = StoreInfo.roleOf(this)
+        col.addView(title("الصلاحيات"))
+
+        // **صاحب الحساب بس**: الشاشة دي بتوزّع الأرباح والأرصدة والحذف، ومحدش يوزّعها لنفسه.
+        if (!capabilities(me).manageTeam) {
+            col.addView(small("شاشة الصلاحيات لصاحب الحساب بس — كل واحد بيشتغل باللي اتحدد لوظيفته."))
+            return
+        }
+
+        rows = try {
+            db.permissionRows()
+        } catch (e: Throwable) {
+            PermissionRows()
+        }
+
+        if (ref.isNotEmpty()) {
+            renderKeys()
+            return
+        }
+
+        col.addView(small("كل مفتاح بيتحدد لكل وظيفة، ولكل شخص بالاسم. اللي بتغيّره هنا بيسري على طول."))
+
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 10, 0, 10) }
+        for ((key, label) in listOf("role" to "بالوظيفة", "user" to "بالاسم")) {
+            tabs.addView(Tokens.action(this, label, primary = scope == key).apply {
+                setOnClickListener { scope = key; ref = ""; render() }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        col.addView(tabs)
+
+        if (scope == "role") {
+            col.addView(small("الوظايف من جدول `roles`: الثمانية الأساسية + اللي المالك عمله. المالك فوقهم كلهم."))
+            // **من القاعدة مش من الـenum**: الوظيفة اللي المالك بيعملها لازم تظهر هنا.
+            val all = try { db.roles() } catch (e: Throwable) { emptyList() }
+            for (r in all.filter { it.key != Role.OWNER.key }) {
+                val person = Person("role-${r.key}", r.name, Role.of(r.key), r.key)
+                col.addView(
+                    rowCard(r.name, openSummary(person)) {
+                        ref = r.key
+                        refTitle = r.name
+                        render()
+                    }
+                )
+            }
+        } else {
+            val members = try {
+                db.members()
+            } catch (e: Throwable) {
+                emptyList()
+            }
+            if (members.isEmpty()) col.addView(small("مفيش أعضاء لسه — ضيفهم من شاشة الفريق الأول."))
+            for (m in members) {
+                val person = Person(m.id, m.name, m.role, m.roleKey)
+                col.addView(
+                    rowCard("${m.name} · ${m.role.label}", openSummary(person)) {
+                        ref = m.id
+                        refTitle = m.name
+                        render()
+                    }
+                )
+            }
+        }
+    }
+
+    /** **مفاتيح اللي اتفتح**: كل مفتاح وسطر بيقول حالته ومن فين جت. */
+    private fun renderKeys() {
+        val person: Person? = if (scope == "role") {
+            val role = Role.of(ref)
+            Person("role-${role.key}", refTitle, role, ref)
+        } else {
+            val member = try {
+                db.members()
+            } catch (e: Throwable) {
+                emptyList()
+            }.firstOrNull { it.id == ref }
+            member?.let { Person(it.id, it.name, it.role, it.roleKey) }
+        }
+
+        col.addView(Tokens.action(this, "رجوع").apply {
+            setOnClickListener { ref = ""; render() }
+        })
+        if (person == null) {
+            col.addView(small("مش لاقي صاحب الصلاحيات دي."))
+            return
+        }
+        col.addView(title(refTitle))
+        col.addView(
+            small(
+                if (scope == "role")
+                    "ده افتراضي الوظيفة. اللي تحت في السلسلة (مشرف · مندوب) ما بياخدش أكتر من اللي فوقه."
+                else
+                    "اللي بتختاره هنا بيغلب وظيفته — و«زي وظيفته» بيمشي على افتراضي الوظيفة."
+            )
+        )
+
+        for (k in PERMISSION_KEYS) {
+            val allowed = allowedFor(rows, person, k.key)
+            val blocked = scope == "role" && blockedByChain(rows, person.role, k.key)
+            val overridden = scope == "user" && rows.users.containsKey("${person.userId}:${k.key}")
+            val card = Tokens.card(this)
+            card.addView(TextView(this).apply {
+                text = k.label
+                textSize = Tokens.body
+                setTypeface(typeface, if (allowed) Typeface.BOLD else Typeface.NORMAL)
+                setTextColor(if (allowed) Tokens.textPrimary else Tokens.textMuted)
+            })
+            card.addView(
+                small(
+                    when {
+                        overridden && allowed -> "مفتوح له بالاسم"
+                        overridden -> "مقفول عليه بالاسم"
+                        allowed -> "مفتوح"
+                        blocked -> "مقفول — اللي فوقه في السلسلة مقفول"
+                        else -> "مقفول"
+                    }
+                )
+            )
+            card.setOnClickListener { ask(k) }
+            col.addView(card, cardParams())
+        }
+    }
+
+    /** **تغيير مفتاح واحد**: افتح · اقفل · رجّع للافتراضي (أو «زي وظيفته» للشخص). */
+    private fun ask(key: PermissionKey) {
+        val options = if (scope == "role") {
+            arrayOf("افتح للوظيفة", "اقفل على الوظيفة", "رجّع للافتراضي")
+        } else {
+            arrayOf("افتح له بالاسم", "اقفل عليه بالاسم", "زي وظيفته")
+        }
+        Tokens.dialog(this)
+            .setTitle(key.label)
+            .setItems(options) { _, which ->
+                val allowed: Boolean? = when (which) {
+                    0 -> true
+                    1 -> false
+                    else -> null
+                }
+                val error = try {
+                    db.setPermission(StoreInfo.roleOf(this), scope, ref, key.key, allowed)
+                } catch (e: Throwable) {
+                    e.message ?: "ماحفظتش"
+                }
+                if (error != null) say(error)
+                render()
+            }
+            .show()
+    }
+
+    /** «١٤ من ٣٨ مفتوح» — المالك يشوف حجم الصلاحية قبل ما يفتحها. */
+    private fun openSummary(person: Person): String {
+        val open = PERMISSION_KEYS.count { allowedFor(rows, person, it.key) }
+        return "$open من ${PERMISSION_KEYS.size} مفتوح"
+    }
+
+    private fun rowCard(heading: String, subtitle: String, onClick: () -> Unit): LinearLayout {
+        val card = Tokens.card(this)
+        card.addView(TextView(this).apply {
+            text = heading
+            textSize = Tokens.body
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Tokens.textPrimary)
+        })
+        card.addView(small(subtitle))
+        card.setOnClickListener { onClick() }
+        card.layoutParams = cardParams()
+        return card
+    }
+
+    private fun cardParams(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(0, 0, 0, (8 * resources.displayMetrics.density).toInt()) }
+
+    private fun say(text: String) {
+        Tokens.dialog(this).setMessage(text).setPositiveButton("تمام", null).show()
+    }
+
+    private fun title(t: String): TextView = TextView(this).apply {
+        text = t
+        textSize = Tokens.title
+        setTypeface(typeface, Typeface.BOLD)
+        setPadding(0, 18, 0, 8)
+    }
+
+    private fun small(t: String): TextView = TextView(this).apply {
+        text = t
+        textSize = Tokens.small
+        setTextColor(Tokens.textMuted)
+        setPadding(0, 6, 0, 6)
+    }
+}

@@ -78,6 +78,11 @@
             android:label="الفريق" />
 
         <activity
+            android:name=".PermissionsActivity"
+            android:exported="false"
+            android:label="الصلاحيات" />
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings" />
