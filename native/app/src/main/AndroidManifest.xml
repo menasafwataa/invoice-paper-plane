@@ -22,6 +22,12 @@
         android:usesPermissionFlags="neverForLocation" />
     <!-- أندرويد ١١ وتحت بيطلب الموقع عشان البحث عن أجهزة البلوتوث. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+    <!-- **مش شروط تسطيب**: البلوتوث والموقع بيتطلبوا كأذونات، وأندرويد بيحوّلهم لمتطلبات
+         عتاد ضمنية — فالتليفون اللي مالوش بلوتوث/جي بي إس كان بيطلع «التطبيق مش متوافق مع جهازك».
+         البرنامج بيشتغل من غيرهم (الطباعة بالواي فاي/USB، والموقع اختياري). -->
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <!-- مسح الباركود بالكاميرا: الإذن مطلوب وقت المسح، والكاميرا اختيارية عشان البرنامج ينزل على أي موبايل. -->
