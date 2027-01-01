@@ -60,6 +60,12 @@ internal object Cp864Table {
         '\u0634' to '\uFEB5', // ARABIC LETTER SHEEN ISOLATED FORM
         '\u0635' to '\uFEB9', // ARABIC LETTER SAD ISOLATED FORM
         '\u0621' to '\uFE80', // ARABIC LETTER HAMZA ISOLATED FORM
+        // **الحروف اللي كانت ناقصة**: أ · آ · ئ · ؤ كانت بترجع null من `byteOf`، فأي ورقة فيها
+        // «إجمالي» أو «أحمد» أو «إيصال» كانت بترجع صورة حتى لو «الطابعة بتوصل الحروف» مفعّل.
+        '\u0622' to '\uFE81', // ARABIC LETTER ALEF WITH MADDA ABOVE ISOLATED FORM (آ)
+        '\u0623' to '\uFE83', // ARABIC LETTER ALEF WITH HAMZA ABOVE ISOLATED FORM (أ)
+        '\u0624' to '\uFE85', // ARABIC LETTER WAW WITH HAMZA ABOVE ISOLATED FORM (ؤ)
+        '\u0626' to '\uFE8B', // ARABIC LETTER YEH WITH HAMZA ABOVE ISOLATED FORM (ئ)
         '\u0627' to '\uFE8D', // ARABIC LETTER ALEF ISOLATED FORM
         '\u0629' to '\uFE93', // ARABIC LETTER TEH MARBUTA ISOLATED FORM
         '\u062F' to '\uFEA9', // ARABIC LETTER DAL ISOLATED FORM

@@ -59,7 +59,16 @@ object SheetAction {
                 return@render
             }
             if (config.transport == Transport.USB) {
-                SheetPdf.printOnUsb(activity, file, jobName)
+                try {
+                    SheetPdf.printOnUsb(activity, file, jobName, Sheet.page(config))
+                } finally {
+                    // **الملف المؤقت بيتشال في كل المسارات** — مسار USB كان بيسيب
+                    // `almandoub-sheet-*.pdf` في الكاش مع كل «ورقة A4».
+                    try {
+                        file.delete()
+                    } catch (ignored: Throwable) {
+                    }
+                }
                 return@render
             }
             Thread({

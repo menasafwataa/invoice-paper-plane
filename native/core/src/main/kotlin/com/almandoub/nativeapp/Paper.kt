@@ -144,9 +144,6 @@ object Paper {
     }
 
     /** نص عادي للمشاركة على واتساب أو أي تطبيق. */
-    fun shareText(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String =
-        shareText(d, Ctx(storeName, storePhone))
-
     fun shareText(d: BackupStore.InvoiceDetail, ctx: Ctx): String {
         val tpl = ctx.template
         val sb = StringBuilder()
@@ -200,9 +197,6 @@ object Paper {
     }
 
     /** HTML للطباعة: نفس الأرقام، بتنسيق ورقة. */
-    fun printHtml(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String =
-        printHtml(d, Ctx(storeName, storePhone))
-
     fun printHtml(d: BackupStore.InvoiceDetail, ctx: Ctx): String {
         val tpl = ctx.template
         val rows = StringBuilder()
@@ -301,9 +295,6 @@ ${body}${footerNoteBlock(d)}</body></html>
      * **إيصال حراري ٨٠ مم**: عرض الورق اللي المندوب شايله، نفس أرقام الورقة A4 بالحرف —
      * الاتنين بيقروا من `accountLines`، فمستحيل يختلفوا.
      */
-    fun thermalHtml(d: BackupStore.InvoiceDetail, storeName: String, storePhone: String = ""): String =
-        thermalHtml(d, Ctx(storeName, storePhone))
-
     fun thermalHtml(d: BackupStore.InvoiceDetail, ctx: Ctx): String {
         val tpl = ctx.template
         val items = StringBuilder()
@@ -395,14 +386,6 @@ ${body}${footerNoteBlock(d)}<hr>
     }
 
     /** **كشف حساب مطبوع**: الافتتاحي، الحركات بالترتيب، والرصيد بعد كل حركة، وآخر سطر الرصيد. */
-    fun statementHtml(
-        st: BackupStore.Statement,
-        storeName: String,
-        storePhone: String = "",
-        from: String? = null,
-        to: String? = null,
-    ): String = statementHtml(st, Ctx(storeName, storePhone), from, to)
-
     fun statementHtml(st: BackupStore.Statement, ctx: Ctx, from: String? = null, to: String? = null): String {
         val tpl = ctx.template
         val rows = StringBuilder()

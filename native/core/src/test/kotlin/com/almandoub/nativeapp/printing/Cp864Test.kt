@@ -3,6 +3,7 @@ package com.almandoub.nativeapp.printing
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,8 +12,8 @@ import org.junit.Test
  * **تحويل العربي لبايتات الصفحة (CP864)** — البايتات متقارنة بالجدول المرجعي:
  * ف = 0xBA · ا = 0xC7 · ت = 0xAA · و = 0xE8 · ر = 0xD1 · ة = 0xC9.
  *
- * والاختبار بيحرس الحقيقة اللي بنيت عليها الطباعة: الصفحة دي **مش شايلة** أ · إ · ئ،
- * فالعربي بيروح على الصورة.
+ * والاختبار بيحرس الحقيقة اللي بنيت عليها الطباعة: الصفحة دي فيها أشكال أ · آ · ئ · ؤ،
+ * والناقص فيها «إ» — فالورقة اللي فيها «إجمالي» بترجع صورة.
  */
 class Cp864Test {
 
@@ -30,13 +31,18 @@ class Cp864Test {
         assertEquals("ABC 123-45.6", String(bytes, Charsets.US_ASCII))
     }
 
-    /** أ · إ · ئ مش في الصفحة — التحويل بيرجّع null مش بايت غلط. */
+    /**
+     * **اللي في الصفحة بيتحوّل واللي مش فيها بيرجّع null مش بايت غلط**:
+     * «أحمد» بتتحوّل (أ = FE83 موجود في الجدول)، و«إجمالي» لأ (إ مالوش شكل في الصفحة)،
+     * و«شكراً» لأ (التنوين مش في الصفحة).
+     */
     @Test
-    fun letters_the_page_cannot_carry_return_null() {
-        assertNull(Cp864.encode("أحمد"))
-        assertNull(Cp864.encode("إجمالي"))
+    fun letters_the_page_can_and_cannot_carry() {
+        assertNotNull("أ بقيت في الصفحة", Cp864.encode("أحمد"))
+        assertTrue(Cp864.canEncode("أحمد"))
+        assertNull("إ لسه مش في الصفحة", Cp864.encode("إجمالي"))
+        assertFalse(Cp864.canEncode("إجمالي"))
         assertNull(Cp864.encode("شكراً"))
-        assertFalse(Cp864.canEncode("أحمد"))
     }
 
     /** لام + ألف بتتحوّل للشكل الواحد اللي في الصفحة. */

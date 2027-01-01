@@ -87,9 +87,9 @@ class TaxOnInvoiceTest {
         )
         assertTrue("إجمالي الفاتورة قبل الضريبة", lines.any { it.label == "اجمالي الفاتورة" && it.value.startsWith("900.00") })
         assertTrue("الاجمالي بعد الضريبة", lines.any { it.label == "الاجمالي" && it.value.startsWith("1,026.00") })
-        assertTrue(Paper.shareText(d, "محل").contains("ضريبة القيمة المضافة: 126.00"))
-        assertTrue(Paper.printHtml(d, "محل").contains("ضريبة القيمة المضافة"))
-        assertTrue(Paper.thermalHtml(d, "محل").contains("ضريبة القيمة المضافة"))
+        assertTrue(Paper.shareText(d, Paper.Ctx("محل")).contains("ضريبة القيمة المضافة: 126.00"))
+        assertTrue(Paper.printHtml(d, Paper.Ctx("محل")).contains("ضريبة القيمة المضافة"))
+        assertTrue(Paper.thermalHtml(d, Paper.Ctx("محل")).contains("ضريبة القيمة المضافة"))
     }
 
     /** نسبة صفر (الافتراضي): مفيش سطر ضريبة خالص، والإجمالي زي ما هو بالحرف. */
@@ -105,9 +105,9 @@ class TaxOnInvoiceTest {
         val lines = Paper.accountLines(d)
         assertEquals("خمسة سطور بالحرف، مفيش سادس", 5, lines.size)
         assertFalse("مفيش أي سطر ضريبة", lines.any { it.label.contains("ضريبة") })
-        assertFalse(Paper.shareText(d, "محل").contains("ضريبة القيمة المضافة"))
-        assertFalse(Paper.printHtml(d, "محل").contains("ضريبة القيمة المضافة"))
-        assertFalse(Paper.thermalHtml(d, "محل").contains("ضريبة القيمة المضافة"))
+        assertFalse(Paper.shareText(d, Paper.Ctx("محل")).contains("ضريبة القيمة المضافة"))
+        assertFalse(Paper.printHtml(d, Paper.Ctx("محل")).contains("ضريبة القيمة المضافة"))
+        assertFalse(Paper.thermalHtml(d, Paper.Ctx("محل")).contains("ضريبة القيمة المضافة"))
     }
 
     /** تغيير النسبة بعد الحفظ ما بيلمسش فاتورة قديمة — لا مبلغها ولا إجماليها ولا نسبتها. */
@@ -176,7 +176,7 @@ class TaxOnInvoiceTest {
         // كشف الحساب فيه سطر ضريبة بمجموع المستندات
         val st = s.partyStatement(c.id)!!
         assertEquals("ضريبة الكشف = ١٤٠ + ٧٠", 210.0, st.taxTotal, 0.005)
-        assertTrue(Paper.statementHtml(st, "محل").contains("ضريبة القيمة المضافة"))
+        assertTrue(Paper.statementHtml(st, Paper.Ctx("محل")).contains("ضريبة القيمة المضافة"))
     }
 
     /** الضريبة مش إيراد: نفس البنود بنسبة صفر وبنسبة ١٤ بتدّي نفس الربح بالقرش. */

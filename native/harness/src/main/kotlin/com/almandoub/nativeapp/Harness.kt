@@ -315,11 +315,11 @@ fun main(args: Array<String>) {
         for ((num, file) in listOf("L-CR-16715" to "thermal-1.html", "L-CR-16709" to "thermal-2.html", "CR-10730" to "thermal-3.html")) {
             val row = store.pageInvoices(0, 5, num).firstOrNull { it.number == num } ?: continue
             val d = store.invoiceDetail(row.id) ?: continue
-            java.io.File(dir, file).writeText(Paper.thermalHtml(d, "محل مينا", "01000000000"), Charsets.UTF_8)
+            java.io.File(dir, file).writeText(Paper.thermalHtml(d, Paper.Ctx("محل مينا", "01000000000")), Charsets.UTF_8)
         }
         val party = store.partiesPage(0, 1, "customer", "اسلام سوبر ماركت الاسراء").first()
         val st = store.partyStatement(party.id)!!
-        java.io.File(dir, "statement.html").writeText(Paper.statementHtml(st, "محل مينا", "01000000000"), Charsets.UTF_8)
+        java.io.File(dir, "statement.html").writeText(Paper.statementHtml(st, Paper.Ctx("محل مينا", "01000000000")), Charsets.UTF_8)
         println("PAPER written to " + dir.absolutePath)
         return
     }

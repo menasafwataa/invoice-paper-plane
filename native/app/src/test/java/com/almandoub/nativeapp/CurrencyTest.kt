@@ -68,14 +68,14 @@ class CurrencyTest {
         val d = s.invoiceDetail(id)!!
 
         // الورق: كل سطر مالي في الـHTML فيه الرمز
-        val html = Paper.printHtml(d, "محل العملة")
+        val html = Paper.printHtml(d, Paper.Ctx("محل العملة"))
         assertTrue("الفاتورة المطبوعة فيها رمز العملة", html.contains("ر.س"))
-        val thermal = Paper.thermalHtml(d, "محل العملة")
+        val thermal = Paper.thermalHtml(d, Paper.Ctx("محل العملة"))
         assertTrue("الإيصال الحراري فيه رمز العملة", thermal.contains("ر.س"))
-        val statement = s.partyStatement(customer)?.let { Paper.statementHtml(it, "محل العملة") } ?: ""
+        val statement = s.partyStatement(customer)?.let { Paper.statementHtml(it, Paper.Ctx("محل العملة")) } ?: ""
         assertTrue("كشف الحساب فيه رمز العملة", statement.contains("ر.س"))
         // والمشاركة
-        val share = Paper.shareText(d, "محل العملة")
+        val share = Paper.shareText(d, Paper.Ctx("محل العملة"))
         assertTrue("نص المشاركة فيه رمز العملة", share.contains("ر.س"))
         // ومفيش رقم مالي في الورق من غير الرمز: كل سطر في بلوك الحساب فيه الرمز
         for (line in Paper.accountLines(d)) {

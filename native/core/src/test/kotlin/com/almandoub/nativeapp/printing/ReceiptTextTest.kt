@@ -64,10 +64,13 @@ class ReceiptTextTest {
         assertEquals(0, result.bytes.size)
     }
 
-    /** حتى لو المندوب سمح بالعربي على الكود بيدج، حرف زي «أ» مش في الصفحة — بنرجع صورة. */
+    /**
+     * حتى لو المندوب سمح بالعربي على الكود بيدج، حرف زي «إ» مش في الصفحة — بنرجع صورة.
+     * («أ» بقت مدعومة، فالاختبار بيقيس الحالة اللي لسه مش مدعومة عشان السلوك الاحتياطي يفضل محروس.)
+     */
     @Test
     fun a_letter_the_page_lacks_falls_back_instead_of_crashing() {
-        val doc = ReceiptDoc(listOf(ReceiptDoc.Block.Line("أحمد"), ReceiptDoc.Block.Cut))
+        val doc = ReceiptDoc(listOf(ReceiptDoc.Block.Line("إجمالي"), ReceiptDoc.Block.Cut))
         val result = ReceiptText.render(doc, PaperWidth.MM80, copies = 1, arabicOk = true)
         assertNotNull(result.unsupported)
         assertEquals(0, result.bytes.size)

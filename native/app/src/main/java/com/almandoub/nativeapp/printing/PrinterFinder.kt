@@ -149,8 +149,13 @@ class PrinterFinder(private val context: Context) {
             addAction(BluetoothDevice.ACTION_FOUND)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
         }
+        var finished = false
         val rec = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
+                if (intent.action == BluetoothAdapter.ACTION_DISCOVERY_FINISHED) {
+                    finished = true
+                    return
+                }
                 if (intent.action == BluetoothDevice.ACTION_FOUND) {
                     @Suppress("DEPRECATION")
                     val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE) as? BluetoothDevice
@@ -171,16 +176,23 @@ class PrinterFinder(private val context: Context) {
             bluetooth.startDiscovery()
         } catch (ignored: Throwable) {
         }
-        // أندرويد بيوقف الاكتشاف لوحده بعد حوالي ١٢ ثانية
-        try {
-            Thread.sleep(12_000)
-        } catch (ignored: InterruptedException) {
+        // أندرويد بيوقف الاكتشاف لوحده بعد حوالي ١٢ ثانية — بنستنى الإشارة بدل ما نقفل الزرار
+        // ١٢ ثانية كاملة (المندوب بيفتكر البرنامج اتجمّد)، وبنقف على طول لو البحث اتلغى.
+        var waited = 0
+        while (waited < 12_000 && !finished && running.get()) {
+            try {
+                Thread.sleep(200)
+            } catch (ignored: InterruptedException) {
+            }
+            waited += 200
         }
         try {
             context.unregisterReceiver(rec)
         } catch (ignored: Throwable) {
         }
-        receiver = null
+        // **ما نمسحش الحقل إلا لو لسه هو**: لو المستخدم بدأ بحث جديد في خلال الاستنى، الحقل بقى
+        // فيه الريسيفر الجديد — والمسح هنا كان بيضيّعه فالبحث التاني يفضل بالأجهزة المقترنة بس.
+        if (receiver === rec) receiver = null
         try {
             bluetooth.cancelDiscovery()
         } catch (ignored: Throwable) {

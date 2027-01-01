@@ -199,7 +199,7 @@ object SheetPdf {
      * **طباعة على USB بشاشة أندرويد** — الطابعة الموصولة بالكابل بتظهر في شاشة الطباعة، والمندوب
      * بيختارها مرة. الـPDF اللي اتولد فوق هو اللي بيتبعت زي ما هو.
      */
-    fun printOnUsb(context: Context, file: File, jobName: String) {
+    fun printOnUsb(context: Context, file: File, jobName: String, page: SheetPage) {
         val manager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
         val adapter = object : PrintDocumentAdapter() {
             override fun onLayout(
@@ -237,10 +237,23 @@ object SheetPdf {
                 }
             }
         }
+        // **مقاس الورق من البروفايل** — قبل كده كان ISO_A4 ثابت، فمندوب ظابط A5 كان بيطبع
+        // A5 على الشبكة وA4 على الكابل. الهامش كمان من البروفايل.
+        val media = PrintAttributes.MediaSize(
+            "almandoub-sheet",
+            "almandoub-sheet",
+            page.widthPt * 1000 / 72,
+            page.heightPt * 1000 / 72,
+        )
+        val margin = page.marginPt * 1000 / 72
         manager.print(
             jobName,
             adapter,
-            PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build(),
+            PrintAttributes.Builder()
+                .setMediaSize(media)
+                .setMinMargins(PrintAttributes.Margins(margin, margin, margin, margin))
+                .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
+                .build(),
         )
     }
 }

@@ -267,7 +267,10 @@ class InvoiceActivity : ChildActivity() {
         pdf.setOnClickListener {
             PdfShare.share(
                 this,
-                Paper.printHtml(detail, StoreInfo.name(this), StoreInfo.phone(this)),
+                // **القالب من `PaperSettings.ctx`**: نفس ورقة «ورقة A4» بالحرف — اللوجو والعنوان
+                // وترتيب السطور اللي المستخدم ظبطهم. الـoverload القديم كان بيبني `Ctx` افتراضي،
+                // فالعميل كان بياخد ورقة بلا لوجو وبلا عنوان وبالترتيب الافتراضي.
+                Paper.printHtml(detail, PaperSettings.ctx(this)),
                 "فاتورة-" + detail.number,
             )
         }

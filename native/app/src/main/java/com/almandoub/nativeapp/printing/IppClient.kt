@@ -40,20 +40,22 @@ object IppClient {
         } catch (e: IOException) {
             Sent(false, "مش قادر أوصل للطابعة على $host:$port — اتأكد إنها على نفس الواي فاي.", "IPP")
         }
-        // مسار تاني: الطباعة الخام
+        // مسار تاني: الطباعة الخام على منفذ البروفايل.
+        // **ما بنقولش «اتطبعت»**: الكتابة على السوكيت بتنجح حتى لو الطابعة مش فاهمة PDF —
+        // فالنتيجة ممكن تكون ورق فاضي أو رموز. الرسالة بتقول اتبعتت، والورق هو الحكم.
         return try {
             Socket().use { socket ->
                 socket.tcpNoDelay = true
-                socket.connect(InetSocketAddress(host, 9100), 5000)
+                socket.connect(InetSocketAddress(host, port), 5000)
                 socket.soTimeout = 10000
                 socket.getOutputStream().use { out ->
                     out.write(pdf)
                     out.flush()
                 }
             }
-            Sent(true, "اتبعتت للطابعة على المنفذ ٩١٠٠", "RAW")
+            Sent(true, "اتبعتت على المنفذ $port — لو مطلعش ورق، الطابعة مش بتقبل PDF على المنفذ ده", "RAW")
         } catch (e: IOException) {
-            Sent(false, ipp.message + " وجربت المنفذ ٩١٠٠ كمان: مش متاح.", "RAW")
+            Sent(false, ipp.message + " وجربت المنفذ $port كمان: مش متاح.", "RAW")
         }
     }
 

@@ -111,19 +111,19 @@ class PaperAccountLinesTest {
             val lines = Paper.accountLines(d)
             assertEquals(5, lines.size)
 
-            val share = Paper.shareText(d, "متجر")
+            val share = Paper.shareText(d, Paper.Ctx("متجر"))
             for (l in lines) {
                 assertTrue("سطر ناقص من المشاركة: ${l.label}", share.contains("${l.label}: ${l.value}"))
             }
             assertFalse("الورق بيطبع سطر «الباقي» بتاع blockFor", share.contains("الباقي:"))
 
-            val html = Paper.printHtml(d, "متجر")
+            val html = Paper.printHtml(d, Paper.Ctx("متجر"))
             for (l in lines) {
                 assertTrue("سطر ناقص من A4: ${l.label}", html.contains(l.label) && html.contains(l.value))
             }
             assertFalse(html.contains("الباقي"))
 
-            val thermal = Paper.thermalHtml(d, "متجر")
+            val thermal = Paper.thermalHtml(d, Paper.Ctx("متجر"))
             for (l in lines) {
                 assertTrue("سطر ناقص من الحراري: ${l.label}", thermal.contains(l.label) && thermal.contains(l.value))
             }

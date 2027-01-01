@@ -215,7 +215,12 @@ class UsbTransport(
             val part = ByteArray(chunk)
             System.arraycopy(bytes, sent, part, 0, chunk)
             val n = conn.bulkTransfer(ep, part, chunk, 5000)
-            if (n < 0) throw PrinterException("الاتصال بالطابعة USB اتقطع في نص الطباعة. جرب تاني.")
+            // **n = ٠ مش نجاح**: بعض الأجهزة بترجع ٠ لما المهلة تعدّي من غير ما ترجع خطأ. قبل كده
+            // كانت الحلقة بتلف للأبد و`sent` ما بيتحركش — والطباعة كلها على خيط واحد، فبتعلّق
+            // كل طبعة بعدها والشريط بيفضل «بيبعت للطابعة…» للأبد. صفر = فشل، برسالة مفهومة.
+            if (n <= 0) {
+                throw PrinterException("الطابعة ما استلمتش الورقة (مهلة). اتأكد إنها متوصلة وشغالة وجرب تاني.")
+            }
             sent += n
         }
     }
@@ -264,7 +269,15 @@ object UsbPrinters {
         val usbDevice: UsbDevice = manager.deviceList.values.firstOrNull {
             it.vendorId == device.vendorId && it.productId == device.productId
         } ?: return
-        context.registerReceiver(receiver, IntentFilter(ACTION_PERMISSION))
+        // **أندرويد ١٣+ بيمنع تسجيل ريسيفر مش معلن للتصدير لإجراء مش من النظام**، والإجراء ده
+        // إجراء البرنامج نفسه — التسجيل القديم كان بيرمي SecurityException وقت اختيار الطابعة
+        // (البرنامج بيقفل في وش المستخدم على أندرويد ١٤). نفس نمط `PrinterFinder`.
+        val filter = IntentFilter(ACTION_PERMISSION)
+        if (Build.VERSION.SDK_INT >= 33) {
+            context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(receiver, filter)
+        }
         val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
         val intent = Intent(ACTION_PERMISSION).setPackage(context.packageName)
         val pending = PendingIntent.getBroadcast(context, 0, intent, flags)

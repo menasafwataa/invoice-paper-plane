@@ -145,7 +145,7 @@ class VoucherActivity : ChildActivity() {
                     // نفس سطور السند الحراري — الورقة الكبيرة من `Paper.voucherHtml`.
                     SheetAction.print(
                         this@VoucherActivity,
-                        com.almandoub.nativeapp.Paper.voucherHtml(v, StoreInfo.name(this@VoucherActivity), StoreInfo.phone(this@VoucherActivity), linked),
+                        Paper.voucherHtml(v, PaperSettings.ctx(this@VoucherActivity), linked),
                         "voucher-" + v.number,
                     )
                 }
@@ -157,9 +157,7 @@ class VoucherActivity : ChildActivity() {
                     val linked = v.invoiceId?.let { runCatching { db.invoiceNumber(it) }.getOrNull() }
                     PdfShare.share(
                         this@VoucherActivity,
-                        com.almandoub.nativeapp.Paper.voucherHtml(
-                            v, StoreInfo.name(this@VoucherActivity), StoreInfo.phone(this@VoucherActivity), linked,
-                        ),
+                        Paper.voucherHtml(v, PaperSettings.ctx(this@VoucherActivity), linked),
                         "سند-" + v.number,
                         "مشاركة السند",
                     )

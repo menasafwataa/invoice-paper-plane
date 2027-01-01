@@ -66,8 +66,9 @@ object PrinterGuess {
     fun kindOf(name: String): PrinterKind {
         val n = name.lowercase()
         return when {
-            // براذر: QL للليبل، وPT- للليبل المحمول (نفس الراستر)
-            n.contains("brother") || n.startsWith("ql-") || n.contains(" ql-") || n.startsWith("pt-") ->
+            // براذر: QL للليبل. الاسم لازم يقول «براذر» — «PT-210» طابعة Goojprt حرارية ٥٨ مم
+            // ESC/POS، مش براذر، وكانت بتاخد أوامر راستر براذر فتطلع ورق فاضي خالص.
+            n.contains("brother") || n.startsWith("ql-") || n.contains(" ql-") ->
                 PrinterKind.BROTHER_LABEL
 
             // زبرا: ZQ/ZR محمولة (CPCL)، ZD/ZT/GK ليبل (ZPL)
@@ -111,14 +112,23 @@ object PrinterGuess {
         return if (sheetNames.any { n.contains(it) }) DeviceClass.SHEET else DeviceClass.THERMAL
     }
 
-    /** عرض الورق من الاسم لو مكتوب فيه ٥٨ أو ٨٠. */
-    fun dotsOf(name: String, kind: PrinterKind = kindOf(name)): Int {
+    /**
+     * **العرض لو الاسم قاله صريح** (٥٨ · ٧٦ · ٨٠)، وإلا `null` — يعني «الاسم ما قالش حاجة،
+     * سيب عرض المستخدم زي ما هو». الفرق مهم: `kindOf` بترجّع GENERIC = ٣٨٤ لكل طابعة ما عرفهاش،
+     * فلو خدنا الرقم ده على إنه حقيقة، XP-P323B (٨٠ مم في الحقيقة) بتتحوّل ٥٨ بمجرد ما المندوب
+     * يدوس على نتيجتها في البحث، والورقة تطلع مقطوعة من الجناب.
+     */
+    fun widthFromName(name: String): Int? {
         val n = name.lowercase()
         return when {
             n.contains("58") || n.contains("٥٨") -> 384
-            n.contains("80") || n.contains("٨٠") -> 576
             n.contains("76") || n.contains("٧٦") -> 512
-            else -> kind.dots
+            n.contains("80") || n.contains("٨٠") -> 576
+            else -> null
         }
     }
+
+    /** عرض الورق المتوقّع للاسم — للعرض والتلميح بس، مش لتغيير بروفايل المستخدم. */
+    fun dotsOf(name: String, kind: PrinterKind = kindOf(name)): Int =
+        widthFromName(name) ?: kind.dots
 }

@@ -65,15 +65,15 @@ class InvoiceFooterNoteTest {
         val id = store.saveInvoice(draft("ملاحظة خاصة\nالسطر الثاني"))
         val detail = store.invoiceDetail(id)!!
         assertEquals("ملاحظة خاصة\nالسطر الثاني", detail.footerNote)
-        assertTrue(Paper.printHtml(detail, "المحل").contains("ملاحظة خاصة<br>السطر الثاني"))
-        assertTrue(Paper.thermalHtml(detail, "المحل").contains("ملاحظة خاصة<br>السطر الثاني"))
-        assertTrue(Paper.shareText(detail, "المحل").contains("ملاحظة: ملاحظة خاصة\nالسطر الثاني"))
+        assertTrue(Paper.printHtml(detail, Paper.Ctx("المحل")).contains("ملاحظة خاصة<br>السطر الثاني"))
+        assertTrue(Paper.thermalHtml(detail, Paper.Ctx("المحل")).contains("ملاحظة خاصة<br>السطر الثاني"))
+        assertTrue(Paper.shareText(detail, Paper.Ctx("المحل")).contains("ملاحظة: ملاحظة خاصة\nالسطر الثاني"))
         assertTrue(Receipts.invoice(detail, "المحل", logo = false).blocks.contains(ReceiptDoc.Block.Line("السطر الثاني")))
 
         val blank = store.invoiceDetail(store.saveInvoice(draft("  ")))!!
         assertNull(blank.footerNote)
-        assertFalse(Paper.printHtml(blank, "المحل").contains("class=\"footer-note\""))
-        assertFalse(Paper.shareText(blank, "المحل").contains("ملاحظة:"))
+        assertFalse(Paper.printHtml(blank, Paper.Ctx("المحل")).contains("class=\"footer-note\""))
+        assertFalse(Paper.shareText(blank, Paper.Ctx("المحل")).contains("ملاحظة:"))
     }
 
     @Test fun export_and_import_keep_invoice_notes_without_changing_totals() {

@@ -74,9 +74,9 @@ class QuantityVisibleTest {
             val line = d.lines.firstOrNull { it.qty > 1.0 } ?: continue
             withQty++
             val q = fmt(line.qty)
-            val share = Paper.shareText(d, "محل مينا")
-            val print = Paper.printHtml(d, "محل مينا")
-            val thermal = Paper.thermalHtml(d, "محل مينا")
+            val share = Paper.shareText(d, Paper.Ctx("محل مينا"))
+            val print = Paper.printHtml(d, Paper.Ctx("محل مينا"))
+            val thermal = Paper.thermalHtml(d, Paper.Ctx("محل مينا"))
             val ok = share.contains("$q ×") && print.contains(">$q<") && thermal.contains("$q ×")
             if (!ok) {
                 bad++
@@ -133,9 +133,9 @@ class QuantityVisibleTest {
             ),
         )
         val d = s.invoiceDetail(id) ?: error("الفاتورة ما اتحفظتش")
-        val share = Paper.shareText(d, "محل مينا")
-        val print = Paper.printHtml(d, "محل مينا")
-        val thermal = Paper.thermalHtml(d, "محل مينا")
+        val share = Paper.shareText(d, Paper.Ctx("محل مينا"))
+        val print = Paper.printHtml(d, Paper.Ctx("محل مينا"))
+        val thermal = Paper.thermalHtml(d, Paper.Ctx("محل مينا"))
         println("== إجمالي الكمية المتوقع ٧ · share=${share.contains("إجمالي الكمية: 7")} print=${print.contains("إجمالي الكمية: 7")} thermal=${thermal.contains("إجمالي الكمية: 7")}")
         assertTrue("المشاركة: " + share.takeLast(400), share.contains("إجمالي الكمية: 7"))
         assertTrue("الطباعة", print.contains("إجمالي الكمية: 7"))

@@ -147,11 +147,7 @@ class PartyActivity : ChildActivity() {
                 // **نفس الكشف** اللي بيطلع على الحرارية، بس على ورقة A4 (شاشة الموبايل أو طابعة مسجلة).
                 SheetAction.print(
                     this@PartyActivity,
-                    com.almandoub.nativeapp.Paper.statementHtml(
-                        st,
-                        StoreInfo.name(this@PartyActivity),
-                        StoreInfo.phone(this@PartyActivity),
-                    ),
+                    Paper.statementHtml(st, PaperSettings.ctx(this@PartyActivity, st.phone ?: ""), fromIso, toIso),
                     "statement-" + st.name,
                 )
             }
@@ -168,7 +164,8 @@ class PartyActivity : ChildActivity() {
             setOnClickListener {
                 PdfShare.share(
                     this@PartyActivity,
-                    Paper.statementHtml(st, StoreInfo.name(this@PartyActivity), StoreInfo.phone(this@PartyActivity)),
+                    // **نفس كشف «طباعة الكشف»**: القالب + الفترة المختارة، مش الشهر الحالي.
+                    Paper.statementHtml(st, PaperSettings.ctx(this@PartyActivity, st.phone ?: ""), fromIso, toIso),
                     "كشف-" + st.name,
                     "مشاركة الكشف",
                 )

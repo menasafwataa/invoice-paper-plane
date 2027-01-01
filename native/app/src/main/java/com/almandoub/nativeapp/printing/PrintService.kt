@@ -58,15 +58,17 @@ object PrintService {
         if (job.empty) return Result(false, "الورقة فاضية — مفيش حاجة تتطبع.")
 
         var lastError: PrinterException? = null
+        // **كام بايت وصلوا فعلًا في المحاولة اللي فشلت** — ده اللي بيقرر نعيد ولا لأ.
+        var sentTotal = 0
         for (attempt in 1..2) {
             val transport = transportFor(context, config)
             try {
                 transport.open()
-                var sent = 0
+                sentTotal = 0
                 for (chunk in job.chunks) {
                     transport.write(chunk)
-                    sent += chunk.size
-                    val percent = (sent * 100 / job.byteCount).coerceIn(0, 100)
+                    sentTotal += chunk.size
+                    val percent = (sentTotal * 100 / job.byteCount).coerceIn(0, 100)
                     onProgress?.let { cb -> main.post { cb(percent) } }
                 }
                 return Result(true, "اتطبعت", job.byteCount, job.mode)
@@ -76,6 +78,17 @@ object PrintService {
                 lastError = PrinterException("الطباعة ما تمتش: ${e.message ?: "خطأ غير متوقع"}", e)
             } finally {
                 transport.close()
+            }
+            // **إعادة تلقائية بس لو الورقة ما بدأتش**: إعادة البعت من أول الـchunks بتبعت
+            // `ESC @` تاني، فالعميل بياخد العنوان والبنود الأولانيين مرتين ويحسبها ورقة واحدة.
+            // لو اطبع جزء، بنقول للمستخدم يطبع تاني بدل ما نضاعف الورق في سكات.
+            if (sentTotal > 0) {
+                return Result(
+                    false,
+                    "الورقة اتقطعت في النص بعد ما طبع جزء منها — اطبع تاني. " + (lastError?.message ?: ""),
+                    0,
+                    job.mode,
+                )
             }
             if (attempt == 1) {
                 try {

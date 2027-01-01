@@ -242,13 +242,16 @@ class PrintingSettingsActivity : ChildActivity() {
 
     private fun pick(f: PrinterFinder.Found) {
         val config = PrinterStore.config(this)
-        val width = when (f.dots) {
+        // **العرض ما يتغيّرش إلا لو الاسم قاله صريح** — قبل كده كل طابعة ما عرفهاش الكود كانت
+        // بترجع ٣٨٤، فمجرد ما المندوب يدوس على نتيجتها في البحث البروفايل بيتحوّل ٥٨ مم.
+        val explicit = PrinterGuess.widthFromName(f.name)
+        val width = when (explicit) {
             384 -> PaperWidth.MM58
             512 -> PaperWidth.MM76
             576 -> PaperWidth.MM80
             else -> config.width
         }
-        val custom = if (f.dots == 384 || f.dots == 512 || f.dots == 576) 0 else f.dots
+        val custom = if (explicit == null) config.dots else 0
         val profile = config.copy(
             transport = f.transport,
             address = f.address,
@@ -388,6 +391,14 @@ class PrintingSettingsActivity : ChildActivity() {
                     Toast.makeText(this@PrintingSettingsActivity, "من غير إذن الـUSB مش هيقدر يطبع", Toast.LENGTH_LONG).show()
                 }
                 build()
+            }
+        }
+        // **الريسيفر القديم بيتفك قبل الجديد**: الاتنين مسجلين على نفس الإجراء، فلو ما اتفكّش
+        // كل اختيار طابعة بيسيب ريسيفر شغّال (والاتنين بيردوا على نفس الإذن).
+        usbReceiver?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (ignored: Throwable) {
             }
         }
         usbReceiver = receiver
@@ -530,7 +541,7 @@ class PrintingSettingsActivity : ChildActivity() {
         // النسخ واللوجو والعربي
         card.addView(Tokens.labelView(this, "عدد النسخ").apply { setPadding(0, 10, 0, 0) })
         val copies = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        for (n in 1..3) {
+        for (n in 1..5) {
             copies.addView(
                 Tokens.action(this, if (config.copiesSafe == n) "✓ $n" else "$n", primary = config.copiesSafe == n).apply {
                     setOnClickListener {

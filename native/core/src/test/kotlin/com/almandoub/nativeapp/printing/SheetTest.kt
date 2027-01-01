@@ -96,7 +96,7 @@ class SheetTest {
 
     @Test
     fun the_profile_page_wins_over_the_sheet_default() {
-        val html = Paper.printHtml(detail(), "محل الاختبار", "01000000000")
+        val html = Paper.printHtml(detail(), Paper.Ctx("محل الاختبار", "01000000000"))
         val wrapped = Sheet.wrap(html, sheetConfig(size = SheetSize.A5, orientation = SheetOrientation.LANDSCAPE, marginMm = 8))
         assertTrue(wrapped.contains("@page { size: A5 landscape; margin: 8mm; }"))
         // القاعدة بتيجي بعد أي @page قديم في الورقة، فبتغلب
@@ -112,7 +112,7 @@ class SheetTest {
     @Test
     fun the_a4_sheet_and_the_thermal_receipt_carry_the_same_numbers() {
         val d = detail()
-        val a4 = Paper.printHtml(d, "محل الاختبار", "01000000000")
+        val a4 = Paper.printHtml(d, Paper.Ctx("محل الاختبار", "01000000000"))
         val thermal = Receipts.invoice(d, "محل الاختبار", "01000000000")
         val thermalText = thermal.blocks.filterIsInstance<ReceiptDoc.Block.Kv>()
             .joinToString(" | ") { it.label + ": " + it.value }
@@ -166,7 +166,7 @@ class SheetTest {
             invoiceCount = 1,
             voucherCount = 0,
         )
-        val sheet = Sheet.wrap(Paper.statementHtml(st, "محل الاختبار"), sheetConfig())
+        val sheet = Sheet.wrap(Paper.statementHtml(st, Paper.Ctx("محل الاختبار")), sheetConfig())
         assertTrue(sheet.contains("L-CS-0001"))
         assertTrue(sheet.contains(Paper.money(750.0)))
         assertTrue(sheet.contains("@page { size: A4 portrait; margin: 12mm; }"))
