@@ -66,4 +66,21 @@ class FilteredTotalsTest {
         assertEquals("بحث بالاسم", 1, s.countItemsFiltered(BackupStore.ItemFilter(query = "قهوة")))
         assertEquals("بحث ملهوش نتيجة", 0, s.countItemsFiltered(BackupStore.ItemFilter(query = "مكرونة")))
     }
+
+    /** **قيمة المخزون** = كمية × تكلفة، بنفس الفلتر — والتكلفة المجهولة صفر في القيمة بس. */
+    @Test
+    fun itemValueFollowsTheFilter() {
+        val s = bench()
+        s.saveItem(BackupStore.ItemDraft(name = "شاي", salePrice = 20.0, costPrice = 10.0, qty = 5.0))
+        s.saveItem(BackupStore.ItemDraft(name = "قهوة", salePrice = 20.0, costPrice = 4.0, qty = 3.0))
+        s.saveItem(BackupStore.ItemDraft(name = "سكر", salePrice = 20.0, costPrice = 0.0, qty = 2.0))
+
+        val all = s.itemValueTotals(BackupStore.ItemFilter())
+        assertEquals("٣ أصناف", 3, all.second)
+        assertEquals("٥×١٠ + ٣×٤ + ٢×٠ = ٦٢", 62.0, all.first, 0.001)
+
+        val searched = s.itemValueTotals(BackupStore.ItemFilter(query = "قهوة"))
+        assertEquals(1, searched.second)
+        assertEquals(12.0, searched.first, 0.001)
+    }
 }

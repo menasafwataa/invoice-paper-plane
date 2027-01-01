@@ -560,6 +560,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * فالإضافة بتتحط مرة واحدة (علامة في `meta`) وكل البيانات القديمة تفضل زي ما هي.
      */
     fun ensureAdditions() {
+        // **الأعمدة بتتأكد في كل فتح** (١ يناير ٢٠٢٧ — عيب P0): `ensureColumns` كانت بتتنفّذ جوه
+        // `migrate`/`createSchema` بس. قاعدة قديمة أو مستوردة `schemaReady` بتاعتها true، فمش
+        // بتترقّى، وتفضل ناقصة عمود (زي `created_by`) و**الحفظ يرمي استثناء** على بيانات المستخدم.
+        // الدالة دي بتقرا `PRAGMA table_info` وبتضيف الناقص بس، فتكلفتها بسيطة وآمنة التكرار.
+        ensureColumns()
         // **مرة واحدة لكل إصدار — مش كل فتحة** (١ يناير ٢٠٢٧): العلامة القديمة `schema_additions`
         // كانت بتتحط وقت `createSchema` فمكانت بتمنع أي حاجة، وكان كل فتح بيعمل ~٢٥ `CREATE INDEX`
         // + `ANALYZE` على القاعدة كلها (٥٦ مللي على ١٠ آلاف فاتورة، ودقايق على مليون).
@@ -572,9 +577,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         if (verified == ADDITIONS) {
             // **العلامة لوحدها مش كفاية**: قاعدة قديمة ممكن يكون فيها العلامة وناقصة عمود أو جدول
             // (زي ما اختبار الترقية بيحاكي). قراءتين رخيصين بيثبتوا إن الشكل كامل فعلًا.
+            // **العلامة ما تتوثقش غير لو الأعمدة موجودة فعلًا** (P0): قبل كده كان بيتأكد من
+            // عمودين بس، فقاعدة ناقصة `created_by` كانت بتعدّي والعلامة بتتحط وهي ناقصة.
             val shapeOk = try {
-                sql.query("SELECT alt_code FROM products LIMIT 1", emptyList())
+                sql.query("SELECT alt_code, created_ms FROM products LIMIT 1", emptyList())
                 sql.query("SELECT 1 FROM reps LIMIT 1", emptyList())
+                sql.query("SELECT created_by, company_id FROM invoices LIMIT 1", emptyList())
+                sql.query("SELECT company_id FROM parties LIMIT 1", emptyList())
                 true
             } catch (ignored: Throwable) {
                 false
@@ -4519,6 +4528,20 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     /** إجمالي كل أطراف النوع — من غير فلتر. */
     fun partyTotals(kind: String): Pair<Double, Int> = partyTotalsFiltered(PartyFilter(kind = kind))
 
+    /**
+     * **قيمة المخزون بالفلتر** = مجموع (الرصيد المعروض × التكلفة) — الرقم اللي الشاشة بتعرضه
+     * كقيمة مخزون. التكلفة المجهولة (`NULL`) بتتحسب **صفر** في القيمة بس، ومش بتتشال من العدد.
+     * @return (القيمة، عدد الأصناف)
+     */
+    fun itemValueTotals(filter: ItemFilter): Pair<Double, Int> {
+        val (where, args) = itemWhere(filter)
+        val r = sql.query(
+            "SELECT COALESCE(SUM(COALESCE(qty_on_hand,0) * COALESCE(cost_price,0)),0), COUNT(*) FROM products WHERE $where",
+            args,
+        ).firstOrNull()
+        return Money.round2((r?.get(0) as? Number)?.toDouble() ?: 0.0) to ((r?.get(1) as? Number)?.toInt() ?: 0)
+    }
+
     // ---------------------------------------------------------------- التقارير
 
     data class Totals(
@@ -6558,8 +6581,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 where.add("cairo_day = ?")
                 args.add(day)
             } else {
+                // **البادئة مش `%q%`** (١ يناير ٢٠٢٧): `%` في الأول بيمنع أي فهرس، والبحث
+                // النصي كان بياخد ١٠٠–٤٧٠ مللي على مليون صف. البادئة بتمشي على `i_inv_name`
+                // و`i_inv_tail`. (البحث الجوّاني في آخر ٥٠٠٠ فاتورة موجود في `pageInvoices`.)
+                val prefix = q + "%"
                 val clause = StringBuilder("(number LIKE ? OR party_name LIKE ?")
-                args.add("%$q%"); args.add("%$q%")
+                args.add(prefix); args.add(prefix)
                 if (num != null) {
                     clause.append(" OR ABS(COALESCE(total,0) - ?) < 0.005")
                     args.add(num)
