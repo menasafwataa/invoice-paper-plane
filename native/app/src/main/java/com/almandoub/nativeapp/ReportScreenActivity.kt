@@ -24,6 +24,7 @@ class ReportScreenActivity : ChildActivity() {
     private val started = SystemClock.uptimeMillis()
     private var sheet: Reports.Sheet? = null
     private var kind: Reports.Kind = Reports.Kind.PROFIT
+    private var profitGrant: PaidEntitlement? = null
     private var from: String = ""
     private var to: String = ""
 
@@ -39,9 +40,12 @@ class ReportScreenActivity : ChildActivity() {
         // **البوابة قبل أي قراءة**: تقرير الأرباح مدفوع ومحتاج صلاحية «الأرباح»، وباقي التقارير
         // محتاجة صلاحية «التقارير». الشاشة بتقفل وترجع لو ممنوع — مفيش رقم أرباح بيتعرض لحد.
         val gate = if (kind == Reports.Kind.PROFIT) PaidFeature.PROFIT else null
-        if (gate != null && !PaidGate.check(this, gate)) {
-            finish()
-            return
+        if (gate != null) {
+            profitGrant = PaidGate.grant(this, gate)
+            if (profitGrant == null) {
+                finish()
+                return
+            }
         }
         if (gate == null && !StoreInfo.can(this, "reports")) {
             Tokens.dialog(this)
@@ -122,7 +126,14 @@ class ReportScreenActivity : ChildActivity() {
                 val db = AndroidDb.get(this)
                 val today = dateText(Instant.now().toString())
                 val day = try { cairoDay(Instant.now().toString()) } catch (e: Throwable) { "" }
-                Reports.sheet(db, kind, from, to, day.ifBlank { today })
+                if (kind == Reports.Kind.PROFIT) {
+                    // **الأرباح بتتحسب بالتصريح بس** — والتصريح اتصدر من البوابة فوق.
+                    val grant = profitGrant
+                        ?: throw IllegalStateException("تقرير الأرباح محتاج تفعيل.")
+                    Reports.profit(db, from, to, grant = grant)
+                } else {
+                    Reports.sheet(db, kind, from, to, day.ifBlank { today })
+                }
             } catch (e: Throwable) {
                 runOnUiThread {
                     col.removeAllViews()

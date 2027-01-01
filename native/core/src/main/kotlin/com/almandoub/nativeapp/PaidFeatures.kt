@@ -30,6 +30,32 @@ enum class PaidFeature(
      * والضغط بيقول «محتاجة تفعيل». مالهاش صلاحية دور، عشان التحديث ما يفتحهاش مجانًا.
      */
     BARCODE_SCAN("barcode_scan", "قراءة الباركود بالكاميرا", "", needsRole = false),
+
+    /** رسائل واتساب المجدولة (تذكيرات الاستحقاق) — مدفوعة. */
+    REMINDERS("reminders", "رسائل واتساب المجدولة", "collections"),
+}
+
+/**
+ * **تصريح مدفوع** — النوع الوحيد اللي الدوال المدفوعة بتقبله.
+ *
+ * **ما بيتعملش بـ`new` من أي مكان**: الكونسول `private`، والمصنع الوحيد [grant] بيقبل
+ * [Entitlement.Paid] بس — واللي في التطبيق ما بيطلعش غير من [Entitlements.evaluate] على ترخيص
+ * موقّع ومتحقق. يعني نسيان البوابة في شاشة = استثناء وقت التشغيل، مش ميزة ببلاش.
+ */
+class PaidEntitlement private constructor(
+    val feature: PaidFeature,
+    val expires: String,
+) {
+    /** التصريح ده يخص الميزة دي؟ (تصريح Excel ما يفتحش الأرباح) */
+    fun covers(feature: PaidFeature): Boolean = feature == this.feature
+
+    companion object {
+        /** البوابة: بترجّع تصريح لو الترخيص مدفوع فعلاً، أو `null`. */
+        fun grant(feature: PaidFeature, entitlement: Entitlement?): PaidEntitlement? = when (entitlement) {
+            is Entitlement.Paid -> PaidEntitlement(feature, entitlement.expires)
+            else -> null
+        }
+    }
 }
 
 object PaidFeatures {

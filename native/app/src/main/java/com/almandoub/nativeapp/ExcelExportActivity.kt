@@ -81,20 +81,32 @@ class ExcelExportActivity : ChildActivity() {
 
     /** البوابة: مش مفعّل ⇒ رسالة تفعيل. مفعّل ⇒ الملف بيتكتب وبيتشارك. */
     private fun export(kind: Excel.Kind) {
-        // **بوابة واحدة**: الميزة مدفوعة، والقرار في `PaidFeatures` مش هنا.
-        if (!PaidGate.check(this, PaidFeature.EXCEL)) return
+        // **بوابة واحدة**: الميزة مدفوعة، والقرار في `PaidFeatures` مش هنا، والتصريح لازم يوصل
+        // للـcore — من غيره `Excel.file` بترفض تبني الملف أصلًا.
+        val grant = PaidGate.grant(this, PaidFeature.EXCEL) ?: return
+        // ملف الأرباح محتاج تصريح الأرباح كمان (تصدير Excel لوحده ما بيفتحش أرقام الأرباح).
+        val profitGrant = if (kind == Excel.Kind.PROFIT) {
+            PaidGate.grant(this, PaidFeature.PROFIT) ?: return
+        } else {
+            null
+        }
         if (kind == Excel.Kind.STATEMENT) {
-            pickParty { partyId -> runExport(kind, partyId) }
+            pickParty { partyId -> runExport(kind, partyId, grant, profitGrant) }
             return
         }
-        runExport(kind, null)
+        runExport(kind, null, grant, profitGrant)
     }
 
-    private fun runExport(kind: Excel.Kind, partyId: String?) {
+    private fun runExport(
+        kind: Excel.Kind,
+        partyId: String?,
+        grant: PaidEntitlement,
+        profitGrant: PaidEntitlement?,
+    ) {
         Thread {
             val result = try {
                 val db = AndroidDb.get(this)
-                val file = Excel.file(db, kind, from, to, partyId)
+                val file = Excel.file(db, kind, from, to, partyId, grant = grant, profitGrant = profitGrant)
                 val dir = File(cacheDir, "excel")
                 dir.mkdirs()
                 val out = File(dir, file.name)

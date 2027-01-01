@@ -23,14 +23,22 @@ class MessagesActivity : ChildActivity() {
 
     private val db get() = AndroidDb.get(this)
 
+    /** البوابة: الرسائل المجدولة مدفوعة. الشاشة ما بتفتحش أصلًا لغير المفعّل. */
+    private var allowed = false
+
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
+        allowed = PaidGate.check(this, PaidFeature.REMINDERS)
+        if (!allowed) {
+            finish()
+            return
+        }
         build()
     }
 
     override fun onResume() {
         super.onResume()
-        build()
+        if (allowed) build()
     }
 
     private fun build() {

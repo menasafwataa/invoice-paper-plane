@@ -103,6 +103,26 @@ class EntitlementTest {
         assertTrue("وبعد الترحيل مدفوع", Entitlements.evaluate(next, "2027-01-10", fp, verify) is Entitlement.Paid)
     }
 
+    /**
+     * **استرداد الملكية لمرة واحدة**: صاحب الحساب الدافع اللي دوره اتحوّل لمندوب (أو لسه مش مالك)
+     * وما عملش رقم سري ⇒ يرجع مالك، بشرط ترخيص **موقّع ومدفوع**. وغير كده مفيش استرداد.
+     */
+    @Test
+    fun ownership_recovery_needs_a_paid_license_and_happens_once() {
+        val paid = Entitlements.evaluate(stored(), "2027-01-10", fp, verify)
+        assertTrue("مدفوع + مفيش رقم سري + مش مالك ⇒ يرجع مالك",
+            Entitlements.ownershipRecoveryDue(paid, Role.REP, pinSet = false, alreadyDone = false))
+        assertTrue("مالك أصلاً ⇒ مفيش حاجة تتعمل",
+            !Entitlements.ownershipRecoveryDue(paid, Role.OWNER, false, false))
+        assertTrue("فيه رقم سري ⇒ مفيش استرداد",
+            !Entitlements.ownershipRecoveryDue(paid, Role.REP, pinSet = true, alreadyDone = false))
+        assertTrue("حصل قبل كده ⇒ مفيش تاني",
+            !Entitlements.ownershipRecoveryDue(paid, Role.REP, pinSet = false, alreadyDone = true))
+        val free = Entitlements.evaluate(null, "2027-01-10", fp, verify)
+        assertTrue("مش مدفوع ⇒ مفيش استرداد",
+            !Entitlements.ownershipRecoveryDue(free, Role.REP, pinSet = false, alreadyDone = false))
+    }
+
     @Test
     fun a_legacy_license_for_another_device_or_without_a_signature_does_not_migrate() {
         val (other, reason1) = Entitlements.migrate(stored(device = "ZZZZZ-YYYYY", legacy = true), "2027-01-10", fp, verify)

@@ -28,14 +28,27 @@ object Excel {
         from: String,
         to: String,
         partyId: String? = null,
+        /** **البوابة**: التصدير مدفوع — من غير تصريح مفيش ملف. */
+        grant: PaidEntitlement,
+        /**
+         * تصدير **صافي الربح** محتاج تصريح الأرباح كمان: تصدير ملف الأرباح بيفتح أرقام الأرباح،
+         * فما ينفعش تصريح Excel لوحده يفتحها.
+         */
+        profitGrant: PaidEntitlement? = null,
     ): File {
+        require(grant.covers(PaidFeature.EXCEL)) { "تصدير Excel محتاج تصريح مدفوع للميزة دي." }
         val sheets = when (kind) {
             Kind.SALES -> listOf(salesSheet(db, from, to, "المبيعات", listOf("cash_sale", "credit_sale", "sale_return")))
             Kind.PURCHASES -> listOf(salesSheet(db, from, to, "المشتريات", listOf("purchase", "purchase_return")))
             Kind.STATEMENT -> listOf(statementSheet(db, from, to, partyId))
             Kind.STOCK -> listOf(stockSheet(db))
             Kind.ITEMS -> listOf(itemsSheet(db, from, to))
-            Kind.PROFIT -> listOf(profitSheet(db, from, to))
+            Kind.PROFIT -> {
+                require(profitGrant != null && profitGrant.covers(PaidFeature.PROFIT)) {
+                    "تصدير صافي الربح محتاج تصريح الأرباح كمان."
+                }
+                listOf(profitSheet(db, from, to, profitGrant))
+            }
         }
         val bytes = Xlsx.workbook(sheets)
         return File(name(kind, from, to), bytes)
@@ -142,8 +155,8 @@ object Excel {
         return Xlsx.Sheet("الأصناف", listOf("الصنف", "الكمية", "البيع", "التكلفة", "الربح"), rows)
     }
 
-    private fun profitSheet(db: BackupStore, from: String, to: String): Xlsx.Sheet {
-        val sheet = Reports.profit(db, from, to)
+    private fun profitSheet(db: BackupStore, from: String, to: String, grant: PaidEntitlement): Xlsx.Sheet {
+        val sheet = Reports.profit(db, from, to, grant = grant)
         val rows = ArrayList<List<Any?>>()
         rows.add(listOf("من", dateText(sheet.from), "إلى", dateText(sheet.to)))
         rows.add(listOf("تاريخ الطباعة", sheet.printedAt))

@@ -27,6 +27,18 @@ class ExcelTest {
         return s
     }
 
+    /** تصريح مدفوع للاختبار. */
+    private fun grant(feature: PaidFeature = PaidFeature.EXCEL): PaidEntitlement =
+        PaidEntitlement.grant(feature, Entitlement.Paid("2027-06-30", "ABCDE-FGHIJ", 100))!!
+
+    /** ملف الأرباح محتاج تصريحين: التصدير + الأرباح. */
+    private fun file(kind: Excel.Kind, s: BackupStore): Excel.File =
+        Excel.file(
+            s, kind, "2026-12-01", "2026-12-31",
+            grant = grant(PaidFeature.EXCEL),
+            profitGrant = if (kind == Excel.Kind.PROFIT) grant(PaidFeature.PROFIT) else null,
+        )
+
     private fun parts(bytes: ByteArray): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         ZipInputStream(bytes.inputStream()).use { zip ->
@@ -42,7 +54,7 @@ class ExcelTest {
     @Test
     fun the_file_is_a_real_xlsx_package() {
         val s = store()
-        val file = Excel.file(s, Excel.Kind.SALES, "2026-12-01", "2026-12-31")
+        val file = Excel.file(s, Excel.Kind.SALES, "2026-12-01", "2026-12-31", grant = grant())
         assertTrue("اسم الملف xlsx", file.name.endsWith(".xlsx"))
         val p = parts(file.bytes)
         for (part in listOf("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/worksheets/sheet1.xml")) {
@@ -59,7 +71,7 @@ class ExcelTest {
     fun every_export_builds_and_carries_its_own_sheet_name() {
         val s = store()
         for (kind in Excel.Kind.values()) {
-            val f = Excel.file(s, kind, "2026-12-01", "2026-12-31", partyId = null)
+            val f = file(kind, s)
             val p = parts(f.bytes)
             assertTrue("${kind.title}: الملف فاضي", f.bytes.size > 500)
             assertTrue("${kind.title}: مفيش ورقة", p.containsKey("xl/worksheets/sheet1.xml"))
@@ -69,8 +81,8 @@ class ExcelTest {
     @Test
     fun the_profit_export_matches_the_report_numbers() {
         val s = store()
-        val sheet = Reports.profit(s, "2026-12-01", "2026-12-31")
-        val f = Excel.file(s, Excel.Kind.PROFIT, "2026-12-01", "2026-12-31")
+        val sheet = Reports.profit(s, "2026-12-01", "2026-12-31", grant = grant(PaidFeature.PROFIT))
+        val f = file(Excel.Kind.PROFIT, s)
         val xml = parts(f.bytes)["xl/worksheets/sheet1.xml"]!!
         // «إجمالي المبيعات» في التقرير = 345، ولازم نفس الرقم يبقى في الملف
         assertEquals(Paper.money(345.0), sheet.summary.first { it.label == "إجمالي المبيعات" }.value)
@@ -85,7 +97,7 @@ class ExcelTest {
     @Test
     fun writes_a_real_file_for_the_excel_check() {
         val s = store()
-        val f = Excel.file(s, Excel.Kind.SALES, "2026-12-01", "2026-12-31")
+        val f = Excel.file(s, Excel.Kind.SALES, "2026-12-01", "2026-12-31", grant = grant())
         val out = File("/tmp/almandoub-excel-check.xlsx")
         out.writeBytes(f.bytes)
         assertTrue("الملف اتكتب", out.length() > 500)
@@ -97,7 +109,7 @@ class ExcelTest {
     @Test
     fun the_stock_export_lists_the_items() {
         val s = store()
-        val xml = parts(Excel.file(s, Excel.Kind.STOCK, "2026-12-01", "2026-12-31").bytes)["xl/worksheets/sheet1.xml"]!!
+        val xml = parts(Excel.file(s, Excel.Kind.STOCK, "2026-12-01", "2026-12-31", grant = grant()).bytes)["xl/worksheets/sheet1.xml"]!!
         assertTrue("الصنف", xml.contains("سكر"))
         assertTrue("الكمية", xml.contains("<v>10</v>"))
     }
