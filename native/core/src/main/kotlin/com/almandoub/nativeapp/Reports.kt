@@ -400,7 +400,7 @@ object Reports {
     }
 
     private fun products(db: BackupStore, from: String, to: String, g: Granularity, now: Instant): Sheet {
-        val rows = db.reportRows(
+        val rows = if (db.dailyProductsReady()) db.dailyProductRows(from, to) else db.reportRows(
             """SELECT i.cairo_day, COALESCE(t.product_id,''),
                       COALESCE(MAX(p.name), MAX(t.product_name), ''),
                       COALESCE(SUM(CASE WHEN i.type IN ('cash_sale','credit_sale')
@@ -760,7 +760,26 @@ object Reports {
     ): Sheet {
         require(grant.covers(PaidFeature.AGING)) { "أعمار الديون محتاجة تصريح مدفوع للميزة دي." }
         val todayDate = try { LocalDate.parse(today) } catch (e: Throwable) { LocalDate.now(BackupStore.CAIRO) }
-        fun table(types: List<String>): List<List<String>> = db.reportRows(
+        fun derivedRows(side: String): List<List<String>> = db.partyDayRows(from, to, side).map { r ->
+            listOf(s(r.getOrNull(0)), s(r.getOrNull(1)), s(r.getOrNull(2)), d(r.getOrNull(3)).toString())
+        }
+
+        fun table(types: List<String>): List<List<String>> = if (db.partyDayReady() &&
+            (types == listOf("cash_sale", "credit_sale") || types == listOf("purchase"))
+        ) {
+            derivedRows(if (types == listOf("purchase")) "supplier" else "customer").mapNotNull { r ->
+                val day = r[2]
+                if (!DAYS.matches(day)) return@mapNotNull null
+                val due = r[3].toDoubleOrNull() ?: 0.0
+                if (due <= 0.004) return@mapNotNull null
+                val days = try {
+                    java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(day), todayDate)
+                } catch (e: Throwable) {
+                    0L
+                }
+                listOf(r[0], r[1], day, due.toString(), ageOf(days).name)
+            }
+        } else db.reportRows(
             """SELECT COALESCE(i.party_key, i.party_id, ''),
                       COALESCE(i.party_name, p.name, ''),
                       COALESCE(i.cairo_day, ''),
