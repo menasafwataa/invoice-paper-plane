@@ -38,7 +38,7 @@ class SpeedHarnessTest {
         assertTrue("مفيش فشل في القياس", labels.none { it == "القياس وقف" })
         assertTrue("القياس ساب عدده زي ما هو", before == s.countInvoices())
         val page = readings.first { it.label.startsWith("فتح قايمة الفواتير") }
-        println("SPEED " + readings.joinToString(" | ") { it.label + "=" + it.ms + "ms" })
+        println("SPEED " + readings.joinToString(" | ") { it.label + "=" + it.ms + "ms" + (if (it.note.isNotEmpty()) " (" + it.note + ")" else "") })
         assertTrue("قايمة الفواتير أسرع من ٣ ثواني", page.ms < 3000)
     }
 }

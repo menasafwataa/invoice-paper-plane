@@ -16,6 +16,7 @@ object SpeedHarness {
 
     fun measure(ctx: Context): List<Reading> {
         val out = ArrayList<Reading>()
+        var peak = 0L
         val live = ctx.getDatabasePath("almandoub-native.db")
         if (!live.exists()) {
             out.add(Reading("مفيش قاعدة على الجهاز", 0, "استورد نسخة الأول"))
@@ -40,6 +41,24 @@ object SpeedHarness {
                 var t = System.nanoTime()
                 val page = store.pageInvoices(0, 50, null)
                 out.add(Reading("فتح قايمة الفواتير (٥٠ صف)", ms(t)))
+                peak = maxOf(peak, used())
+
+                // **فتح البرنامج**: فتح ملف القاعدة + أول صفحة — اللي المستخدم بيشوفه أول ما يدوس.
+                t = System.nanoTime()
+                val db2 = SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READONLY)
+                try {
+                    BackupStore(AndroidSql(db2)).pageInvoices(0, 20, null)
+                } finally {
+                    try { db2.close() } catch (ignored: Throwable) {}
+                }
+                out.add(Reading("فتح البرنامج (قاعدة + أول صفحة)", ms(t)))
+                peak = maxOf(peak, used())
+
+                // **البحث** وسط كل فواتيره — نفس اللي الخانة بتعمله.
+                t = System.nanoTime()
+                store.pageInvoices(0, 50, "محمود")
+                out.add(Reading("البحث في الفواتير", ms(t)))
+                peak = maxOf(peak, used())
 
                 val firstId = page.firstOrNull()?.id
                 if (firstId != null) {
@@ -80,6 +99,8 @@ object SpeedHarness {
                     out.add(Reading("حفظ فاتورة (تاني)", ms(t)))
                     out.add(Reading("منها: إعادة حساب القاعدة كلها", store.derivedPassMs()))
                 }
+                peak = maxOf(peak, used())
+                out.add(Reading("أقصى رام مستخدمة", 0, mb(peak)))
             } finally {
                 try {
                     db.close()
@@ -99,6 +120,12 @@ object SpeedHarness {
     }
 
     private fun ms(t0: Long): Long = (System.nanoTime() - t0) / 1_000_000
+
+    /** الرام المستخدمة دلوقتي — بيتاخد أعلى قراءة خلال القياس. */
+    private fun used(): Long {
+        val rt = Runtime.getRuntime()
+        return rt.totalMemory() - rt.freeMemory()
+    }
 
     private fun mb(bytes: Long): String =
         String.format(java.util.Locale.US, "%.1f ميجا", bytes / (1024.0 * 1024.0))
