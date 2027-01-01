@@ -1639,7 +1639,10 @@ class NewInvoiceActivity : ChildActivity() {
                 .show()
             return
         }
-        if (d.partyId == null && d.partyName.isEmpty() && type != "cash_sale") {
+        // **شراء بدون مورد** (زي الويب): البضاعة بتدخل المخزن من غير طرف — الطرف اختياري في
+        // الشراء زي البيع النقدي. البيع الآجل والمرتجعات لسه بتطلب طرف.
+        val partyOptional = type == "cash_sale" || type == "purchase"
+        if (d.partyId == null && d.partyName.isEmpty() && !partyOptional) {
             Tokens.dialog(this).setMessage("اكتب اسم الطرف أو اختاره من القايمة").setPositiveButton("تمام", null).show()
             return
         }
