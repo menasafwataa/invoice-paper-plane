@@ -8,8 +8,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 
 /**
- * **البرنامج والتفعيل**: كل إعدادات البرنامج نفسه في شاشة واحدة — منع تصوير الشاشة · العملة ·
- * الضريبة · ملاحظة الفاتورة · النسخة والتفعيل · التحديثات · بيانات الجهاز · الخصوصية.
+ * **البرنامج والتفعيل**: منع تصوير الشاشة · العملة · الضريبة · ملاحظة الفاتورة · النسخة والتفعيل.
+ * (التحديثات وبيانات الجهاز والخصوصية و«عن البرنامج» انتقلوا لشاشة «عن البرنامج» — ٢ يناير ٢٠٢٧.)
  *
  * بتيجي من بلاطة «البرنامج والتفعيل» في الإعدادات (قرار مينا، ٢ يناير ٢٠٢٧): الإعدادات شبكة
  * بلاطات، وكل بلاطة بتفتح شاشة فيها كل حاجة تخصها — مش كل الكروت مسطّحة في شاشة واحدة.
@@ -308,39 +308,7 @@ class ProgramSettingsActivity : ChildActivity() {
 
         col.addView(versionCard)
 
-        // **التحديثات**: النسخة اللي على الجهاز + التحقق والتنزيل والتثبيت من جوه البرنامج.
-        col.addView(UpdatePanel.card(this))
 
-        val dataCard = card()
-        dataCard.addView(title("البيانات"))
-        dataCard.addView(row("فواتير", db.countInvoices().toString()))
-        dataCard.addView(row("أصناف", db.countItems().toString()))
-        dataCard.addView(row("عملاء", db.countParties("customer").toString()))
-        dataCard.addView(row("موردين", db.countParties("supplier").toString()))
-        dataCard.addView(small(db.importCheckLine() ?: "لسه ما استوردتش نسخة"))
-        dataCard.addView(small("حجم القاعدة: ${String.format(java.util.Locale.US, "%.1f", db.dbBytes() / 1024.0 / 1024.0)} ميجا"))
-
-        col.addView(dataCard)
-
-        // **«الخصوصية والإعلانات»** (قرار مينا، ١ يناير ٢٠٢٧): صف صغير بيفتح النص المعتمد اللي
-        // بيقول للمستخدم إن فيه إعلانات AdMob وإيه اللي جوجل بياخده. النص نفسه في
-        // [Ads.PRIVACY_LINE] — نسخة واحدة، ولما شاشة «عن البرنامج» تنزل النص بيتنقل جواها
-        // والصف ده بيتشال.
-        val privacyCard = card()
-        privacyCard.addView(title("الخصوصية والإعلانات"))
-        privacyCard.addView(
-            Tokens.action(this, "اعرف إيه اللي بيتعرض").apply {
-                setOnClickListener {
-                    Tokens.dialog(this@ProgramSettingsActivity)
-                        .setTitle("الخصوصية والإعلانات")
-                        .setMessage(Ads.PRIVACY_LINE)
-                        .setPositiveButton("تمام", null)
-                        .show()
-                }
-            },
-        )
-        privacyCard.addView(small("الإعلانات بتموّل النسخة المجانية. التفعيل بيشيل إعلان التخطي، والبانر بيفضل."))
-        col.addView(privacyCard)
 
         setContentView(scroll)
     }

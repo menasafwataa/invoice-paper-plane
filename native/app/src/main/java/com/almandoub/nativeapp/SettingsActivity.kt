@@ -13,7 +13,7 @@ import android.widget.TextView
  * **شاشة** فيها كل حاجة تخصها، مش إجراء بيتنفّذ على طول ومش كروت مسطّحة:
  *
  * النسخة الاحتياطية · الطباعة · الفريق والأدوار · رسائل واتساب · قوايم الأسعار · سجل النشاط ·
- * التشخيص · البرنامج والتفعيل.
+ * التشخيص · عن البرنامج · البرنامج والتفعيل.
  *
  * الاستيراد والتصدير والنسخ **جوّه «النسخة الاحتياطية»**، والطباعة والتاريخ جوّه شاشاتها —
  * والرئيسية بقت للشغل اليومي.
@@ -72,6 +72,9 @@ class SettingsActivity : ChildActivity() {
         })
         tiles.add(Tokens.tileButton(this, "التشخيص", R.drawable.ic_diagnose, Tokens.info, Tokens.skyDark) {
             startActivity(Intent(this, DiagnosticsActivity::class.java))
+        })
+        tiles.add(Tokens.tileButton(this, "عن البرنامج", R.drawable.ic_shield, Tokens.docOrder, Tokens.docOrderDark) {
+            startActivity(Intent(this, AboutActivity::class.java))
         })
         tiles.add(Tokens.tileButton(this, "البرنامج والتفعيل", R.drawable.ic_settings, Tokens.docQuote, Tokens.docQuoteDark) {
             startActivity(Intent(this, ProgramSettingsActivity::class.java))
