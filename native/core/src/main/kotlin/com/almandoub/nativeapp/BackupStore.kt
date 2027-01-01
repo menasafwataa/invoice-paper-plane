@@ -5883,11 +5883,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     /** **سطر سجل الاستيراد**: مستند واحد جه من ملف نسخة احتياطية — `action = "مستورد"`. */
     /** **سطر ملخّص واحد للاستيراد**: كام فاتورة وكام سند وإمتى — بدل سطر لكل مستند. */
     private fun logImportSummary(invoices: Int, payments: Int, startedMs: Long) {
+        // **سطر ملخّص واحد دايمًا** (٢ يناير ٢٠٢٧): المعرّف كان `import-<مللي>`، فاستيرادين في نفس
+        // المللي كانوا بيتصادموا على المفتاح والثاني بيتقفل في `try` — يعني «سطر واحد» كانت
+        // مصادفة توقيت، مش قاعدة. استيرادين في ملليين مختلفين كانوا بيسيبوا سطرين.
+        // دلوقتي: معرّف ثابت + مسح أي سطر ملخّص قديم (بما فيها سطور النسخ اللي بالمعرّف القديم).
+        sql.exec("DELETE FROM activity_log WHERE action = ?", listOf(IMPORT_SUMMARY_ACTION))
         sql.exec(
-            "INSERT INTO activity_log(id, doc_id, doc_type, action, field, old_value, new_value, at_iso, at_ms, who)" +
+            "INSERT OR REPLACE INTO activity_log(id, doc_id, doc_type, action, field, old_value, new_value, at_iso, at_ms, who)" +
                 " VALUES(?,?,?,?,?,?,?,?,?,?)",
             listOf(
-                "import-" + startedMs, null, "import", IMPORT_SUMMARY_ACTION, null, null,
+                "import-summary", null, "import", IMPORT_SUMMARY_ACTION, null, null,
                 "$invoices فاتورة و$payments سند", nowIso(), startedMs, IMPORT_WHO,
             ),
         )
