@@ -108,13 +108,9 @@ class RepCommissionsActivity : ChildActivity() {
 
         col.addView(title("عمولات المناديب"))
 
-        // **الميزة المدفوعة بتفضل ظاهرة**: بتقول إنها محتاجة تفعيل، مش بتختفي.
-        if (!StoreInfo.isPaid(this)) {
-            col.addView(small("عمولة المناديب من ميزات النسخة المدفوعة — محتاج تفعيل من الإعدادات."))
-            col.addView(Tokens.action(this, "افتح الإعدادات", primary = true).apply {
-                setOnClickListener { startActivity(android.content.Intent(this@RepCommissionsActivity, SettingsActivity::class.java)) }
-            })
-        }
+        // **عمولة المناديب مش ميزة مدفوعة** (قرار مينا، ١٧ ديسمبر: المدفوع هو Excel · الأرباح ·
+        // الهامش · تقادم الديون). الشاشة مجانية والأرقام بتظهر لكل الناس — الرسالة اللي كانت
+        // بتقول «محتاجة تفعيل» وهي بتعرض الأرقام تحتها كانت بتناقض نفسها. (١ يناير ٢٠٢٧)
 
         val rows = db.repCommissions(from, to)
         val reps = db.reps()

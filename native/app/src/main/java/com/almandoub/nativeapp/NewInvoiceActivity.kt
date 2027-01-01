@@ -1377,13 +1377,9 @@ class NewInvoiceActivity : ChildActivity() {
      * ميزة مدفوعة: اللي مش مفعّل بتطلعله رسالة تفعيل بدل ما القايمة تفتح.
      */
     private fun pickRep() {
-        if (!StoreInfo.isPaid(this)) {
-            Tokens.dialog(this)
-                .setMessage("عمولة المندوب من ميزات النسخة المدفوعة — محتاج تفعيل من الإعدادات.")
-                .setPositiveButton("تمام", null)
-                .show()
-            return
-        }
+        // **البوابة الكاملة** (١ يناير ٢٠٢٧): فحص «النسخة أصلية» الأول زي أي ميزة مدفوعة،
+        // مش `isPaid` لوحدها.
+        if (!RepGate.allowed(this)) return
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(box) }
         fun fill() {
