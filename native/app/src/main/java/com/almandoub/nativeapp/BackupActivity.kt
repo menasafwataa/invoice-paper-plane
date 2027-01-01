@@ -168,9 +168,13 @@ class BackupActivity : ChildActivity() {
                 safety = restore.safetyCopy()
 
                 // ٣) الاستعادة على قاعدة مرحلة والتبديل مرة واحدة (مسار AndroidDb المُختبر).
-                val stats = AndroidDb.importStaged(this, file.inputStream()) { p ->
-                    runOnUiThread { status.text = "بيسترجع… " + p.table + ": " + BackupReport.count(p.rows) }
-                }
+                val stats = AndroidDb.importStaged(
+                    this,
+                    file.inputStream(),
+                    onProgress = { p ->
+                        runOnUiThread { status.text = "بيسترجع… " + p.table + ": " + BackupReport.count(p.rows) }
+                    },
+                )
                 db = AndroidDb.get(this)
 
                 // ٤) التحقق بعد الاستعادة: كل جدول وكل مجموع فلوس.
