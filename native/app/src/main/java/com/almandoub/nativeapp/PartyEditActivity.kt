@@ -80,7 +80,12 @@ class PartyEditActivity : ChildActivity() {
             textSize = 11f
             contentDescription = "اختيار من جهات الاتصال"
             tag = "partyContactPicker"
-            setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_myplaces, 0, 0, 0)
+            // **أيقونة من ستايل التطبيق**: `android.R.drawable.ic_menu_myplaces` أيقونة النظام
+            // الملوّنة القديمة — كانت الوحيدة في البرنامج اللي مش من `ic_*` بتاعتنا.
+            val contactIcon = getDrawable(R.drawable.ic_contacts)?.mutate()
+            contactIcon?.setBounds(0, 0, dp(16), dp(16))
+            contactIcon?.setTint(Tokens.accentDark)
+            setCompoundDrawables(contactIcon, null, null, null)
             compoundDrawablePadding = dp(4)
             setOnClickListener { requestContactPermission() }
         }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))

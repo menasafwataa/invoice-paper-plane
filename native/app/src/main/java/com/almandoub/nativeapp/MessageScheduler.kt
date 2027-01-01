@@ -80,7 +80,7 @@ object MessageScheduler {
         }
         builder.setContentTitle("رسائل مستحقة")
             .setContentText(if (count == 1) "في رسالة ميعادها جه — افتح واتساب وابعت." else "في $count رسائل ميعادها جه.")
-            .setSmallIcon(android.R.drawable.ic_dialog_email)
+            .setSmallIcon(R.drawable.ic_bell)
             .setAutoCancel(true)
             .setContentIntent(open)
         nm.notify(REQUEST, builder.build())

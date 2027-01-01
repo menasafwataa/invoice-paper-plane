@@ -143,6 +143,24 @@ class HomeIconsTest {
     }
 
     /**
+     * **أيقونات من ستايل واحد**: مفيش أيقونة من `android.R.drawable` (أيقونات النظام الملوّنة
+     * القديمة) في أي شاشة — كل الأيقونات من `res/drawable/ic_*` بتاعتنا بنفس سُمك الخط.
+     */
+    @Test
+    fun screens_use_only_the_app_icon_set() {
+        val root = File("src/main/java/com/almandoub/nativeapp")
+        Assume.assumeTrue("مصادر الشاشات مش موجودة في التشغيل ده", root.isDirectory)
+        val bad = ArrayList<String>()
+        root.listFiles { f -> f.extension == "kt" }?.sortedBy { it.name }?.forEach { file ->
+            file.readLines().forEachIndexed { i, raw ->
+                val line = raw.substringBefore("//")
+                if (line.contains("android.R.drawable.")) bad.add("${file.name}:${i + 1}  ${line.trim()}")
+            }
+        }
+        assertTrue("أيقونات من برّه ستايل التطبيق:\n" + bad.joinToString("\n"), bad.isEmpty())
+    }
+
+    /**
      * **زرار «فاتورة جديدة» صورة مش حرف**: «+» بحرف خط بيتغيّر شكله من جهاز لجهاز،
      * والزائد المرسوم ثابت. والرئيسية مفيهاش حرف `+` سايب في أي نص.
      */

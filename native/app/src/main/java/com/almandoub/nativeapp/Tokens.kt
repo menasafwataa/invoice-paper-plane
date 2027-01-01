@@ -243,21 +243,6 @@ object Tokens {
         }
     }
 
-    /** شريحة أيقونة: مربع لون + حرف/رمز — بدل أي صورة. */
-    fun iconChip(context: Context, symbol: String): TextView = TextView(context).apply {
-        text = symbol
-        textSize = body
-        gravity = android.view.Gravity.CENTER
-        setTextColor(surface)
-        background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = cornerDp * context.resources.displayMetrics.density
-            setColor(accent)
-        }
-        val s = (36 * context.resources.displayMetrics.density).toInt()
-        layoutParams = LinearLayout.LayoutParams(s, s)
-    }
-
     /**
      * **خانة بحث عليها أيقونة كاميرا جوّه الخانة نفسها** (مش زرار لوحده جنبها): دوسة واحدة
      * على الأيقونة تفتح المسح. بترجع الخانة (للنص والفلترة) والشكل اللي يتحط في الشاشة.
