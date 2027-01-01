@@ -1,7 +1,6 @@
 package com.almandoub.nativeapp
 
 import android.content.Context
-import android.database.sqlite.SQLiteDatabase
 import java.io.File
 
 /**
@@ -32,8 +31,9 @@ object SpeedHarness {
             val wal = File(live.path + "-wal")
             if (wal.exists()) wal.copyTo(File(copy.path + "-wal"), overwrite = true)
 
-            val db = SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READWRITE)
-            val store = BackupStore(AndroidSql(db))
+            // **القاعدة مشفّرة**: النسخة بتتفتح بنفس مفتاح الجهاز (Keystore)، مش SQLite عادي.
+            val db = EncryptedDb.openReadWrite(ctx, copy)
+            val store = BackupStore(SqlCipherSql(db))
             try {
                 val invoices = store.countInvoices()
                 out.add(Reading("عدد الفواتير في القاعدة", 0, invoices.toString()))
@@ -45,9 +45,9 @@ object SpeedHarness {
 
                 // **فتح البرنامج**: فتح ملف القاعدة + أول صفحة — اللي المستخدم بيشوفه أول ما يدوس.
                 t = System.nanoTime()
-                val db2 = SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READONLY)
+                val db2 = EncryptedDb.openReadOnly(ctx, copy)
                 try {
-                    BackupStore(AndroidSql(db2)).pageInvoices(0, 20, null)
+                    BackupStore(SqlCipherSql(db2)).pageInvoices(0, 20, null)
                 } finally {
                     try { db2.close() } catch (ignored: Throwable) {}
                 }

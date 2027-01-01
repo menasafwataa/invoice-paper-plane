@@ -1,5 +1,6 @@
 package com.almandoub.nativeapp
 
+import com.almandoub.nativeapp.backup.BackupLimits
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.Reader
@@ -41,8 +42,20 @@ class JsonIn(private val r: Reader) {
         if (c != ch.code) throw IllegalStateException("متوقع '$ch' ولقى '${c.toChar()}'")
     }
 
-    fun beginObject() { expect('{'); stack.add('}') }
-    fun beginArray() { expect('['); stack.add(']') }
+    fun beginObject() { push('{'); stack.add('}') }
+    fun beginArray() { push('['); stack.add(']') }
+
+    /**
+     * **حد للعمق** (١ يناير ٢٠٢٧): `value()` بتنادي نفسها مع كل `{` أو `[`، فملف فيه
+     * `[[[[[…` عميق بيرمي `StackOverflowError` — خطأ مش بيتصلح، وبيوقّف الاستيراد كله.
+     * أي ملف نسخة حقيقي أقصى عمق فيه ٤ (جدول ← صف ← كائن ← قيمة)، و٣٢ سقف واسع.
+     */
+    private fun push(ch: Char) {
+        if (stack.size >= BackupLimits.MAX_JSON_DEPTH) {
+            throw IllegalStateException("الملف متداخل أعمق من المسموح (${BackupLimits.MAX_JSON_DEPTH} مستوى)")
+        }
+        expect(ch)
+    }
 
     fun endObject() { expect('}'); stack.removeAt(stack.size - 1) }
     fun endArray() { expect(']'); stack.removeAt(stack.size - 1) }
@@ -71,6 +84,9 @@ class JsonIn(private val r: Reader) {
         while (true) {
             val c = peek()
             if (c == -1 || c == ','.code || c == '}'.code || c == ']'.code || c == 32 || c == 10 || c == 13 || c == 9) break
+            if (sb.length >= BackupLimits.MAX_STRING_CHARS) {
+                throw IllegalStateException("الملف فيه رقم أطول من المسموح")
+            }
             sb.append(next().toChar())
         }
         val s = sb.toString()
@@ -145,7 +161,13 @@ class JsonIn(private val r: Reader) {
                     }
                     else -> throw IllegalStateException("escape غير معروف: ${e.toChar()}")
                 }
-                else -> sb.append(ch.toChar())
+                else -> {
+                    // **حد للنص الواحد**: نص واحد بحجم جيجا مش بيانات شغل — بيوقف الرام.
+                    if (sb.length >= BackupLimits.MAX_STRING_CHARS) {
+                        throw IllegalStateException("الملف فيه نص أطول من المسموح (${BackupLimits.MAX_STRING_CHARS} حرف)")
+                    }
+                    sb.append(ch.toChar())
+                }
             }
         }
     }

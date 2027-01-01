@@ -24,6 +24,15 @@ object Integrity {
         /** مفيش بصمة متوقعة (بناء محلي/تطوير) — الفحص ما بيتنفذش. */
         object NotConfigured : Result()
 
+        /**
+         * **مش قادر أقرا توقيع النسخة** (النظام رفض `getPackageInfo`، أو استثناء).
+         *
+         * «مش عارف أتحقق» ≠ «مزوّرة»: قبل كده الحالة دي كانت بترجّع [Mismatch]، فأي جهاز نظامه
+         * بيرفض قراءة التوقيع كان بيقفل الميزات المدفوعة على **نسخة أصلية** برسالة «مش موقّعة».
+         * (١ يناير ٢٠٢٧.) واللي بيعيد بناء النسخة ما يقدرش يستفيد من ده: هو بيعدّل الكود نفسه.
+         */
+        object Unknown : Result()
+
         /** التوقيع مش هو — نسخة معاد بناؤها. */
         data class Mismatch(val actual: List<String>) : Result()
     }
@@ -39,7 +48,8 @@ object Integrity {
         val expected = parse(expectedRaw)
         if (expected.isEmpty()) return Result.NotConfigured
         val actualClean = actual.map { it.replace(":", "").lowercase() }.filter { it.isNotBlank() }
-        if (actualClean.isEmpty()) return Result.Mismatch(emptyList())
+        // **مش قادر أتحقق** — مش مزوّرة. الشاشة ما بتقفلش حاجة على صاحب ترخيص سليم.
+        if (actualClean.isEmpty()) return Result.Unknown
         return if (actualClean.any { it in expected }) Result.Verified else Result.Mismatch(actualClean)
     }
 

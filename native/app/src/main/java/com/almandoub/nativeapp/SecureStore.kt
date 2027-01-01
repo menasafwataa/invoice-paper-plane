@@ -140,6 +140,11 @@ object SecureStore {
         return true
     }
 
+    /** يمسح قيمة مشفّرة (مثال: كلمة سر النسخة الاحتياطية لما تتغيّر). */
+    fun remove(ctx: Context, key: String) {
+        prefs(ctx).edit().remove(PREFIX + key).apply()
+    }
+
     fun has(ctx: Context, key: String): Boolean = prefs(ctx).contains(PREFIX + key)
 
     /**

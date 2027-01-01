@@ -103,7 +103,8 @@ class BarcodeScanActivity : ChildActivity(), LifecycleOwner {
 
     /** رسالة المنع لو المسح مش مفعّل — الاختبار بيسأل نفس الدالة اللي الشاشة بتسألها. */
     internal fun gate(): String? =
-        PaidFeatures.blocked(PaidFeature.BARCODE_SCAN, StoreInfo.isPaid(this), roleAllows = true)
+        // **نفس بوابة المدفوع** — بتمر على فحص «النسخة أصلية» زي أي ميزة تانية.
+        ScanGate.blocked(this)
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)

@@ -28,7 +28,42 @@ object BackupFile {
         val appSettings: JSONObject? = null,
     )
 
-    fun read(file: File): Read = FileInputStream(file).use { read(it) }
+    /**
+     * **الملف مشفّر ومحتاج كلمة سر** — مش «ملف تالف». الشاشة لازم تسأل المستخدم الكلمة، مش
+     * تقول إن الملف بايظ.
+     */
+    class PasswordRequired(val encrypted: Boolean = true) :
+        Exception("النسخة الاحتياطية دي مشفّرة — محتاجة كلمة السر اللي اتكتبت وقت ما اتعملت")
+
+    fun read(file: File): Read = read(file, BackupPassword.resolve())
+
+    /**
+     * قراءة ملف نسخة: لو مشفّر بيتفك الأول (بكلمة السر) في ملف مؤقت، وبعدها بيقرا عادي.
+     * الملفات القديمة غير المشفّرة بتتقرا زي ما هي — من غير أي خطوة زيادة.
+     */
+    fun read(file: File, password: String?): Read {
+        val plain = plainCopy(file, password)
+        try {
+            return FileInputStream(plain).use { read(it) }
+        } finally {
+            if (plain.absolutePath != file.absolutePath) {
+                try { plain.delete() } catch (ignored: Throwable) {}
+            }
+        }
+    }
+
+    /**
+     * **نسخة مقروءة (gzip) من ملف النسخة**: الملف المشفّر بيتفك في ملف مؤقت، وغير المشفّر بيرجع
+     * زي ما هو. اللي بينادي مسؤول يمسح الملف المؤقت لو اتغيّر — [read] بتعمل ده لوحدها، ومسارات
+     * الاستيراد/الرجوع بتستخدمها في التطبيق.
+     */
+    fun plainCopy(file: File, password: String? = BackupPassword.resolve()): File {
+        if (!BackupCrypto.isEncrypted(file)) return file
+        if (password.isNullOrEmpty()) throw PasswordRequired()
+        val plain = plainTempFor(file)
+        BackupCrypto.decrypt(file, plain, password)
+        return plain
+    }
 
     fun read(input: InputStream): Read {
         val started = System.currentTimeMillis()
@@ -48,13 +83,48 @@ object BackupFile {
         return Read(numbers, manifest, System.currentTimeMillis() - started, appSettings)
     }
 
+    /** ملف مؤقت جنب الملف الأصلي (كاش التطبيق وقت الاستعادة) — بيتمسح دايمًا بعد الاستخدام. */
+    private fun plainTempFor(file: File): File {
+        val dir = file.absoluteFile.parentFile ?: File(System.getProperty("java.io.tmpdir") ?: ".")
+        val tmp = File.createTempFile("almandoub-plain-", ".json.gz", dir)
+        tmp.deleteOnExit()
+        return tmp
+    }
+
     /**
      * **كتابة النسخة النهائية**: الجسم بيتفك، والبيان بيتحط جوه `_meta`، والناتج بيتضغط على [out].
      * الجسم بيتقرا بالبث (مفيش تحميل للـ10 آلاف فاتورة في الرام)، والبيان بيتحسب من قراءة مستقلة
      * للجسم، فمستحيل البيان يوصف حاجة غير اللي في الملف.
+     *
+     * **التشفير** (١ يناير ٢٠٢٧): لو فيه كلمة سر ([BackupPassword.resolve] افتراضيًا) الملف المضغوط
+     * بيتشفّر AES-GCM قبل ما يتسلّم — والملف اللي بيتكتب في [out] مافيهوش أي نص مقروء.
+     * الكلمة بتتحدد من الشاشة أو من المحفوظ على الجهاز، وبتتفك على أي تليفون تاني بنفس الكلمة.
      */
-    fun withManifest(bodyGz: File, out: File, manifest: BackupManifest): Long {
+    fun withManifest(
+        bodyGz: File,
+        out: File,
+        manifest: BackupManifest,
+        password: String? = BackupPassword.resolve(),
+    ): Long {
         val started = System.currentTimeMillis()
+        val gz = if (password.isNullOrEmpty()) out else tempSibling(out, "gz")
+        try {
+            writeGz(bodyGz, gz, manifest)
+            if (!password.isNullOrEmpty()) {
+                BackupCrypto.encrypt(gz, out, password)
+            }
+            return System.currentTimeMillis() - started
+        } finally {
+            if (gz != out) try { gz.delete() } catch (ignored: Throwable) {}
+        }
+    }
+
+    private fun tempSibling(out: File, kind: String): File {
+        val dir = out.absoluteFile.parentFile ?: File(System.getProperty("java.io.tmpdir") ?: ".")
+        return File.createTempFile("almandoub-" + out.name + "-", "." + kind, dir)
+    }
+
+    private fun writeGz(bodyGz: File, out: File, manifest: BackupManifest) {
         val plain = File(bodyGz.parentFile, bodyGz.name + ".plain")
         try {
             GZIPInputStream(FileInputStream(bodyGz), 1 shl 16).use { input ->
@@ -92,7 +162,6 @@ object BackupFile {
                     gz.write('}'.code)
                 }
             }
-            return System.currentTimeMillis() - started
         } finally {
             plain.delete()
         }

@@ -61,8 +61,19 @@ class RoleSwitchTest {
     fun weak_pins_are_refused() {
         assertEquals("قصير", true, RoleSwitch.pinProblem("12") != null)
         assertEquals("حروف", true, RoleSwitch.pinProblem("12ab") != null)
-        assertEquals("رقم واحد مكرر", true, RoleSwitch.pinProblem("0000") != null)
-        assertNull(RoleSwitch.pinProblem("4821"))
-        assertNull(RoleSwitch.pinProblem("90210"))
+        assertEquals("رقم واحد مكرر", true, RoleSwitch.pinProblem("000000") != null)
+        // **٤ و٥ أرقام مرفوضين** (قرار ١ يناير ٢٠٢٧: ٦ أرقام على الأقل)
+        assertEquals("٤ أرقام", true, RoleSwitch.pinProblem("4821") != null)
+        assertEquals("٥ أرقام", true, RoleSwitch.pinProblem("90210") != null)
+        assertNull(RoleSwitch.pinProblem("482190"))
+        assertNull(RoleSwitch.pinProblem("902105"))
+    }
+
+    @Test
+    fun old_four_digit_pin_still_opens_the_device() {
+        // قاعدة: الرقم القديم المتسجل على جهاز مندوب ما بيتقفلش بسبب طوله الجديد.
+        val salt = RoleSwitch.newSalt()
+        val h = RoleSwitch.hash("4821", salt)
+        assertTrue("رقم قديم ٤ أرقام لسه بيطابق", RoleSwitch.matches("4821", salt, h))
     }
 }

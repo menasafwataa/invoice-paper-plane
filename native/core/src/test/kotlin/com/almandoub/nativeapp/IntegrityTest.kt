@@ -37,9 +37,19 @@ class IntegrityTest {
     }
 
     @Test
-    fun an_app_that_cannot_read_its_own_signature_is_not_trusted_when_a_fingerprint_is_set() {
+    fun an_app_that_cannot_read_its_own_signature_is_unknown_not_tampered() {
+        // «مش عارف أقرا التوقيع» ≠ «مزوّرة»: ما بنقفلش ميزات عميل دافع بسبب رفض من النظام.
         val r = Integrity.check(emptyList(), release)
+        assertTrue(r is Integrity.Result.Unknown)
+        assertTrue("ما بيقفلش المدفوع", Integrity.allowsPaid(r))
+        assertFalse("ومش Verified برضه", r is Integrity.Result.Verified)
+    }
+
+    @Test
+    fun a_signature_that_is_present_and_wrong_is_still_refused() {
+        val r = Integrity.check(listOf("00".repeat(32)), release)
         assertTrue(r is Integrity.Result.Mismatch)
+        assertFalse(Integrity.allowsPaid(r))
     }
 
     @Test

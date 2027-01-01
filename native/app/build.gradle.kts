@@ -17,6 +17,14 @@ plugins {
  */
 fun certSha256(): String {
     (project.findProperty("almandoub.certSha256") as String?)?.trim()?.let { if (it.isNotEmpty()) return it }
+    // **بناء من غير مفتاح = APK ببصمة فاضية = فحص «النسخة أصلية» مقفول**: بنطبع تحذير صريح
+    // (مش بنفشل البناء، عشان البناء المحلي والـCI الحالي ما يتكسروش)، وأي بناء للنشر لازم يمرر
+    // ALMANDOUB_KEYSTORE + ALMANDOUB_KEYSTORE_PASSWORD + ALMANDOUB_KEY_ALIAS.
+    if (!System.getenv("CI").isNullOrBlank() && System.getenv("ALMANDOUB_KEYSTORE").isNullOrBlank()) {
+        project.logger.warn(
+            "⚠ بناء من غير ALMANDOUB_KEYSTORE: CERT_SHA256 هتطلع فاضية وفحص «النسخة أصلية» مش هيشتغل",
+        )
+    }
     val path = System.getenv("ALMANDOUB_KEYSTORE") ?: return ""
     val password = System.getenv("ALMANDOUB_KEYSTORE_PASSWORD") ?: return ""
     val alias = System.getenv("ALMANDOUB_KEY_ALIAS") ?: return ""
@@ -43,10 +51,34 @@ android {
         versionName = "2.0.0"
     }
 
+    /**
+     * **توقيع النسخة الرسمية** (١ يناير ٢٠٢٧): البناء بيسجّل بمفتاح جاي من متغيرات بيئة الـCI —
+     * **مفيش أي مفتاح ولا كلمة سر في الريبو**. لو المتغيرات مش موجودة (بناء محلي) بيرجع لتوقيع
+     * الـdebug، والبصمة في `BuildConfig.CERT_SHA256` بتفضل فاضية فحص «النسخة أصلية» مش بيقفل حاجة.
+     */
+    signingConfigs {
+        create("release") {
+            val store = System.getenv("ALMANDOUB_KEYSTORE")
+            val storePassword = System.getenv("ALMANDOUB_KEYSTORE_PASSWORD")
+            val aliasName = System.getenv("ALMANDOUB_KEY_ALIAS")
+            val keyPassword = System.getenv("ALMANDOUB_KEY_PASSWORD") ?: storePassword
+            if (!store.isNullOrBlank() && !storePassword.isNullOrBlank() && !aliasName.isNullOrBlank()) {
+                storeFile = File(store)
+                this.storePassword = storePassword
+                this.keyAlias = aliasName
+                this.keyPassword = keyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
-            // المفتاح الحقيقي للنسخة الـnative خطوة لوحدها؛ البناء التجريبي بمفتاح debug.
+            // لو المفتاح متاح في البيئة، النسخة الرسمية بتتوقّع بيه — والبصمة بتتحسب منه تحت.
+            val hasKey = !System.getenv("ALMANDOUB_KEYSTORE").isNullOrBlank() &&
+                !System.getenv("ALMANDOUB_KEYSTORE_PASSWORD").isNullOrBlank() &&
+                !System.getenv("ALMANDOUB_KEY_ALIAS").isNullOrBlank()
+            if (hasKey) signingConfig = signingConfigs.getByName("release")
         }
     }
 
@@ -92,7 +124,8 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.12.2")
-    // **قياس التشفير**: نفس المكتبة اللي التطبيق هيستخدمها، عشان الرقم يطلع من الشغل الحقيقي.
-    testImplementation("net.zetetic:android-database-sqlcipher:4.5.4")
-    testImplementation("androidx.sqlite:sqlite:2.4.0")
+    // **تشفير القاعدة** (١ يناير ٢٠٢٧): SQLCipher في التطبيق نفسه، مش في الاختبارات بس.
+    // ملف القاعدة قبل كده كان SQLite عادي — أي حد يوصله يقرا كل العملاء والأرصدة.
+    implementation("net.zetetic:android-database-sqlcipher:4.5.4")
+    implementation("androidx.sqlite:sqlite:2.4.0")
 }

@@ -134,12 +134,22 @@ object BackupNumbers {
      * [onMeta] بتتنادى على `_meta` و`_manifest` و`_pending` (اللي مش جداول) عشان اللي بيقرا
      * يستخدمها في نفس الفتحة بدل ما يقرا الملف مرتين.
      */
-    fun fromStream(input: InputStream, onMeta: (String, Any) -> Unit = { _, _ -> }): Numbers {
+    fun fromStream(
+        input: InputStream,
+        /**
+         * **سقف حجم الملف بعد فك الضغط** (١ يناير ٢٠٢٧): ملف gzip صغير (١ ميجا) بيفك لجيجابايتات،
+         * وده بيوقّف التليفون ويملّي الرام قبل أي رسالة خطأ. العدّاد بيقطع القراءة أول ما تعدّي.
+         */
+        maxPlainBytes: Long = BackupLimits.MAX_PLAIN_BYTES,
+        onMeta: (String, Any) -> Unit = { _, _ -> },
+    ): Numbers {
         val rows = LinkedHashMap<String, Int>()
         val money = LinkedHashMap<String, Double>()
         val checksums = LinkedHashMap<String, String>()
+        var totalRows = 0L
         GZIPInputStream(input, 1 shl 16).use { gz ->
-            val j = JsonIn(InputStreamReader(gz, Charsets.UTF_8))
+            val limited = LimitedInputStream(gz, maxPlainBytes, "النسخة بعد فك الضغط")
+            val j = JsonIn(InputStreamReader(limited, Charsets.UTF_8))
             j.beginObject()
             while (j.hasNext()) {
                 val name = j.nextName()
@@ -168,6 +178,17 @@ object BackupNumbers {
                         throw IllegalStateException("الملف تالف: صف في \"$name\" مش كائن JSON")
                     }
                     n++
+                    totalRows++
+                    if (n > BackupLimits.MAX_ROWS_PER_TABLE) {
+                        throw BackupLimits.TooBig(
+                            "جدول \"$name\" فيه أكتر من ${BackupLimits.MAX_ROWS_PER_TABLE} صف — مش ملف نسخة حقيقي",
+                        )
+                    }
+                    if (totalRows > BackupLimits.MAX_TOTAL_ROWS) {
+                        throw BackupLimits.TooBig(
+                            "الملف فيه أكتر من ${BackupLimits.MAX_TOTAL_ROWS} صف — مش ملف نسخة حقيقي",
+                        )
+                    }
                     if (settingsDigest != null) {
                         val key = if (row.has("key") && !row.isNull("key")) row.optString("key") else ""
                         val value = if (row.has("value") && !row.isNull("value")) row.optString("value") else null

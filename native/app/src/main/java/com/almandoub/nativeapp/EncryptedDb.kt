@@ -1,0 +1,239 @@
+package com.almandoub.nativeapp
+
+import android.content.Context
+import java.io.Closeable
+import java.io.File
+import net.sqlcipher.Cursor
+import net.sqlcipher.database.SQLiteDatabase as CipherDb
+
+/**
+ * **تشفير قاعدة البيانات على الجهاز** — SQLCipher بدل SQLite العادي.
+ *
+ * قبل كده كان ملف `almandoub-native.db` SQLite عادي: أي حد يوصل للملف (جهاز مفتوح/روت، صورة
+ * قرص، أو نسخة موقّعة بالمفتاح المسرّب) يفتحه ويقرا كل العملاء والفواتير والأرصدة بأسمائهم.
+ *
+ * القواعد هنا:
+ * - **المفتاح بيتولّد على الجهاز** (٣٢ بايت عشوائي) وبيتحفظ في [SecureStore] — يعني جوه
+ *   Android Keystore. مش في الكود، ومش في الـprefs كنص، ومش في الريبو.
+ * - **الترقية مسار واحد آمن**: قاعدة قديمة غير مشفّرة بتتفتح بمفتاح فاضي، بتتنسخ لجديدة مشفّرة
+ *   (`sqlcipher_export`)، بتتحقق، وبعدها بس الأصل بيتمسح.
+ * - **الفشل ما بيمسحش حاجة**: لو التشفير أو التحقق فشل، القاعدة القديمة تفضل مكانها والتطبيق
+ *   بيقول الخطأ.
+ *
+ * ملاحظة تشغيلية: أي كود بيفتح ملف القاعدة لازم يعدّي من هنا (فتح عادي · فتح للقراءة · قاعدة
+ * مرحلة للاستيراد) — فتح الملف بـSQLite العادي على قاعدة مشفّرة بيرمي «file is not a database».
+ */
+object EncryptedDb {
+
+    /** مفتاح القاعدة في التخزين المشفّر — القيمة نفسها مش بتظهر في أي ملف مقروء. */
+    private const val PASS_KEY = "db_passphrase_v1"
+
+    /** طول المفتاح العشوائي بالبايت (٦٤ حرف hex). */
+    private const val PASS_BYTES = 32
+
+    /** أول ١٦ بايت في أي قاعدة SQLite عادية. */
+    private val PLAIN_HEADER = "SQLite format 3".toByteArray(Charsets.US_ASCII)
+
+    /** مقبض القاعدة المفتوحة. */
+    class Handle(val db: CipherDb, private val file: File) : Closeable {
+        val sql: Sql = SqlCipherSql(db)
+        override fun close() {
+            try { db.close() } catch (ignored: Throwable) {}
+        }
+        fun path(): String = file.path
+    }
+
+    /** تحميل مكتبة SQLCipher الأصلية — لازم قبل أي فتح. */
+    fun loadLibraries(context: Context) {
+        try {
+            CipherDb.loadLibs(context.applicationContext)
+        } catch (e: Throwable) {
+            // مش بنرمي هنا: الفتح نفسه هو اللي بيقول الخطأ.
+        }
+    }
+
+    /**
+     * **مفتاح القاعدة**: بيتولّد أول مرة ويفضل هو هو. لو الـKeystore مش متاح، بيرمي استثناء —
+     * وممنوع نكمل بمفتاح جنب البيانات (ده بيبقى تشفير على الورق بس).
+     */
+    fun passphrase(context: Context): String {
+        val app = context.applicationContext
+        SecureStore.get(app, PASS_KEY)?.let { if (it.isNotBlank()) return it }
+        val fresh = newPassphrase()
+        if (!SecureStore.put(app, PASS_KEY, fresh)) {
+            throw IllegalStateException(
+                "مش قادر أولّد مفتاح تشفير على الجهاز (Keystore مش متاح) — القاعدة ما اتفتحتش.",
+            )
+        }
+        return SecureStore.get(app, PASS_KEY) ?: fresh
+    }
+
+    private fun newPassphrase(): String {
+        val bytes = ByteArray(PASS_BYTES)
+        java.security.SecureRandom().nextBytes(bytes)
+        val sb = StringBuilder(PASS_BYTES * 2)
+        for (b in bytes) sb.append("%02x".format(b))
+        return sb.toString()
+    }
+
+    /** هل الملف ده قاعدة مشفّرة؟ (أول ١٦ بايت مش «SQLite format 3»). */
+    fun isEncrypted(file: File): Boolean {
+        if (!file.exists() || file.length() < PLAIN_HEADER.size) return false
+        return try {
+            file.inputStream().use { input ->
+                val head = ByteArray(PLAIN_HEADER.size)
+                var got = 0
+                while (got < head.size) {
+                    val n = input.read(head, got, head.size - got)
+                    if (n <= 0) break
+                    got += n
+                }
+                got == head.size && !head.contentEquals(PLAIN_HEADER)
+            }
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * **فتح القاعدة (أو إنشاؤها) مشفّرة** — بيعمل ترقية تلقائية لقاعدة قديمة غير مشفّرة.
+     * بيرجّع مقبض جاهز، أو بيرمي استثناء بالسبب (والملف القديم زي ما هو).
+     */
+    fun open(context: Context, name: String, version: Int): Handle {
+        val app = context.applicationContext
+        loadLibraries(app)
+        val pass = passphrase(app)
+        val file = app.getDatabasePath(name)
+        file.parentFile?.mkdirs()
+
+        if (file.exists() && !isEncrypted(file)) {
+            upgradePlain(file, pass)
+        }
+        val db = CipherDb.openOrCreateDatabase(file, pass, null)
+        try { db.rawExecSQL("PRAGMA foreign_keys = ON") } catch (ignored: Throwable) {}
+        if (db.version < version) {
+            try { db.version = version } catch (ignored: Throwable) {}
+        }
+        return Handle(db, file)
+    }
+
+    /** فتح قاعدة معيّنة للقراءة فقط (نفس مفتاح الجهاز) — للفحص بعد الاستعادة. */
+    fun openReadOnly(context: Context, file: File): CipherDb {
+        loadLibraries(context)
+        return CipherDb.openDatabase(file.path, passphrase(context), null, CipherDb.OPEN_READONLY)
+    }
+
+    /** فتح قاعدة معيّنة للقراءة والكتابة (نفس مفتاح الجهاز) — نسخة القياس في [SpeedHarness]. */
+    fun openReadWrite(context: Context, file: File): CipherDb {
+        loadLibraries(context)
+        return CipherDb.openDatabase(file.path, passphrase(context), null, CipherDb.OPEN_READWRITE)
+    }
+
+    /** فتح قاعدة مرحلة (ملف جديد) مشفّرة — مسار الاستيراد/الاستعادة. */
+    fun openOrCreate(context: Context, file: File): CipherDb {
+        loadLibraries(context)
+        file.parentFile?.mkdirs()
+        return CipherDb.openOrCreateDatabase(file, passphrase(context), null)
+    }
+
+    /**
+     * **ترقية قاعدة قديمة غير مشفّرة**: نسخة مشفّرة جديدة، تحقق، وبعدها بس مسح الأصل.
+     * لو أي خطوة فشلت: الملف الجديد بيتمسح، والأصل ما بيتلمسش.
+     */
+    private fun upgradePlain(file: File, pass: String) {
+        val target = File(file.parentFile, file.name + "-enc")
+        try { target.delete() } catch (ignored: Throwable) {}
+        var source: CipherDb? = null
+        try {
+            // مفتاح فاضي = افتح قاعدة عادية (ده سلوك SQLCipher المقصود للترقية).
+            source = CipherDb.openDatabase(file.path, "", null, CipherDb.OPEN_READWRITE)
+            val version = source.version
+            source.rawExecSQL("ATTACH DATABASE ${quote(target.path)} AS encrypted KEY ${quote(pass)}")
+            source.rawExecSQL("SELECT sqlcipher_export('encrypted')")
+            source.rawExecSQL("PRAGMA encrypted.user_version = $version")
+            source.rawExecSQL("DETACH DATABASE encrypted")
+            source.close()
+            source = null
+
+            // **تحقق قبل أي مسح**: القاعدة الجديدة بتتفتح بالمفتاح وبتعدّي فحص السلامة.
+            val check = CipherDb.openDatabase(target.path, pass, null, CipherDb.OPEN_READONLY)
+            val ok = try {
+                var integrity = ""
+                var tables = 0
+                val c1 = check.rawQuery("PRAGMA integrity_check", null)
+                try { if (c1.moveToFirst()) integrity = c1.getString(0) ?: "" } finally { c1.close() }
+                val c2 = check.rawQuery("SELECT count(*) FROM sqlite_master WHERE type='table'", null)
+                try { if (c2.moveToFirst()) tables = c2.getInt(0) } finally { c2.close() }
+                integrity.equals("ok", ignoreCase = true) && tables > 0 && check.version == version
+            } finally {
+                try { check.close() } catch (ignored: Throwable) {}
+            }
+            if (!ok) throw IllegalStateException("القاعدة المشفّرة ما عدّتش التحقق — الأصل ما اتمسحش")
+
+            // **التبديل**: الأصل بيتشال بعد ما الجديدة اتأكدت.
+            if (!target.renameTo(file)) {
+                if (!file.delete() || !target.renameTo(file)) {
+                    throw IllegalStateException("مش قادر أبدّل القاعدة المشفّرة مكان القديمة")
+                }
+            }
+            for (suffix in listOf("-wal", "-shm", "-journal")) {
+                try { File(file.path + suffix).delete() } catch (ignored: Throwable) {}
+            }
+        } catch (e: Throwable) {
+            try { source?.close() } catch (ignored: Throwable) {}
+            // **كل آثار المحاولة الفاشلة بتتمسح**: الملف النص-مشفّر وملف الـjournal بتاعه
+            // (لو العملية اتقتلت في النص، journal بيفضل جنبه وممكن يلخبط المحاولة اللي بعدها).
+            for (suffix in listOf("", "-journal", "-wal", "-shm")) {
+                try { File(target.path + suffix).delete() } catch (ignored: Throwable) {}
+            }
+            throw IllegalStateException("تشفير القاعدة فشل — بياناتك زي ما هي: ${e.message}", e)
+        }
+    }
+
+    /** اقتباس نص في SQL (المسار أو المفتاح) — `'` بتتضاعف. */
+    private fun quote(value: String): String = "'" + value.replace("'", "''") + "'"
+}
+
+/** تنفيذ [Sql] فوق قاعدة SQLCipher. */
+class SqlCipherSql(private val db: CipherDb) : Sql {
+
+    override fun exec(sql: String, args: List<Any?>) {
+        db.execSQL(sql, args.toTypedArray())
+    }
+
+    override fun query(sql: String, args: List<Any?>): List<List<Any?>> {
+        val c: Cursor = db.rawQuery(sql, args.map { it?.toString() }.toTypedArray())
+        try {
+            val out = ArrayList<List<Any?>>(c.count)
+            while (c.moveToNext()) {
+                val row = ArrayList<Any?>(c.columnCount)
+                for (i in 0 until c.columnCount) {
+                    row.add(
+                        when (c.getType(i)) {
+                            Cursor.FIELD_TYPE_INTEGER -> c.getLong(i)
+                            Cursor.FIELD_TYPE_FLOAT -> c.getDouble(i)
+                            Cursor.FIELD_TYPE_NULL -> null
+                            Cursor.FIELD_TYPE_BLOB -> c.getBlob(i)
+                            else -> c.getString(i)
+                        },
+                    )
+                }
+                out.add(row)
+            }
+            return out
+        } finally {
+            try { c.close() } catch (ignored: Throwable) {}
+        }
+    }
+
+    override fun <T> transaction(block: () -> T): T {
+        db.beginTransaction()
+        try {
+            val result = block()
+            db.setTransactionSuccessful()
+            return result
+        } finally {
+            db.endTransaction()
+        }
+    }
+}
