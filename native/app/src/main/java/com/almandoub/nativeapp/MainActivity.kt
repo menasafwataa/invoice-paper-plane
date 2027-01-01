@@ -397,12 +397,13 @@ class MainActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ))
 
-        val fab = TextView(this).apply {
-            text = "+"
-            textSize = 26f
-            gravity = Gravity.CENTER
-            setTypeface(Fonts.weight(this@MainActivity, Fonts.BLACK))
-            setTextColor(Tokens.surface)
+        val fab = android.widget.ImageView(this).apply {
+            // **أيقونة مش حرف**: «+» بحرف خط بيتغيّر شكله من جهاز لجهاز، والزائد المرسوم ثابت.
+            setImageResource(R.drawable.ic_plus)
+            setColorFilter(Tokens.surface)
+            scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
+            val inset = (17 * d).toInt()
+            setPadding(inset, inset, inset, inset)
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(Tokens.accent)

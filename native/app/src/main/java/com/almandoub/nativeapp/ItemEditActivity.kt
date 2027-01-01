@@ -336,7 +336,7 @@ class ItemEditActivity : ChildActivity() {
         row.addView(min, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(kindBtn, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
         row.addView(value, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(Tokens.action(this, "×").apply {
+        row.addView(Tokens.iconAction(this, R.drawable.ic_close, "حذف السطر").apply {
             setOnClickListener {
                 offersBox.removeView(row)
                 offerRows.removeAll { it.first === min }
@@ -381,7 +381,7 @@ class ItemEditActivity : ChildActivity() {
         }
         row.addView(min, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(price, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(Tokens.action(this, "×").apply {
+        row.addView(Tokens.iconAction(this, R.drawable.ic_close, "حذف السطر").apply {
             setOnClickListener {
                 tiersBox.removeView(row)
                 tierRows.removeAll { it.first === min }

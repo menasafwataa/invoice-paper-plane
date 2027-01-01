@@ -280,12 +280,7 @@ class NewDocumentActivity : ChildActivity() {
             addTextChangedListener(simpleWatcher())
         }
         row.addView(priceView, LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT))
-        val del = Tokens.action(this, "×").apply {
-            textSize = 11f
-            minHeight = 0
-            minimumHeight = 0
-            setPadding(0, dp(4), 0, dp(4))
-        }
+        val del = Tokens.iconAction(this, R.drawable.ic_close, "حذف السطر")
         row.addView(del, LinearLayout.LayoutParams(dp(48), ViewGroup.LayoutParams.WRAP_CONTENT))
 
         // **الوحدة الكبيرة** (كرتونة بدل قطعة): نفس معادلة الفاتورة بالحرف.

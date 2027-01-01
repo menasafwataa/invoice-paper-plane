@@ -142,6 +142,45 @@ class HomeIconsTest {
         assertTrue("حروف هندسية في الكود:\n" + bad.joinToString("\n"), bad.isEmpty())
     }
 
+    /**
+     * **زرار «فاتورة جديدة» صورة مش حرف**: «+» بحرف خط بيتغيّر شكله من جهاز لجهاز،
+     * والزائد المرسوم ثابت. والرئيسية مفيهاش حرف `+` سايب في أي نص.
+     */
+    @Test
+    fun the_new_invoice_button_is_an_image_not_a_plus_glyph() {
+        val screen = home()
+        settle()
+        val fab = views(screen).filterIsInstance<ImageView>()
+            .firstOrNull { it.contentDescription?.toString() == "فاتورة جديدة" }
+        assertTrue("زرار «فاتورة جديدة» مش صورة", fab != null)
+        assertTrue("الزرار من غير أيقونة", fab!!.drawable != null)
+        val texts = views(screen).filterIsInstance<TextView>().map { it.text?.toString()?.trim().orEmpty() }
+        assertTrue("لسه فيه حرف + سايب في الرئيسية", texts.none { it == "+" })
+    }
+
+    /**
+     * **زراير حذف السطر**: أيقونة إكس من `res/drawable`، مش حرف `×` جوه زرار.
+     * شاشة الفاتورة (`NewInvoiceActivity`) لسه فيها سطرين بحرف `×` — شغل وكيل تاني،
+     * مش من حقّي أعدّله، فمستثناة هنا بالاسم ومسجّلة في التقرير.
+     */
+    @Test
+    fun row_delete_buttons_use_an_icon_not_a_glyph() {
+        val root = File("src/main/java/com/almandoub/nativeapp")
+        Assume.assumeTrue("مصادر الشاشات مش موجودة في التشغيل ده", root.isDirectory)
+        val notMine = setOf("NewInvoiceActivity.kt")
+        val bad = ArrayList<String>()
+        root.listFiles { f -> f.extension == "kt" }?.sortedBy { it.name }?.forEach { file ->
+            if (file.name in notMine) return@forEach
+            file.readLines().forEachIndexed { i, raw ->
+                val line = raw.substringBefore("//")
+                if (line.contains("Tokens.action(this, \"×\")") || line.contains("Tokens.chip(this, \"×\")")) {
+                    bad.add("${file.name}:${i + 1}  ${line.trim()}")
+                }
+            }
+        }
+        assertTrue("حرف × لسه بيتحط كأيقونة:\n" + bad.joinToString("\n"), bad.isEmpty())
+    }
+
     /** **صورة الرئيسية** للباني — بتتكتب في `/downloads/shot-home-icons.png`. */
     @Test
     fun shoot_the_home_screen() {

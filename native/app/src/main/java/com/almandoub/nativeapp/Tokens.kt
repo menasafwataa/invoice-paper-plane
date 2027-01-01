@@ -220,6 +220,29 @@ object Tokens {
         }
     }
 
+    /**
+     * **زرار أيقونة**: صورة بدل حرف. نفس شكل [action] بالحرف، بس النص فاضي والأيقونة في النص.
+     * الأيقونة بتتلوّن بلون الزر التاني (`accentDark`) وبتحط في وصف الوصول للناس اللي بتقرا بالصوت.
+     */
+    fun iconAction(context: Context, iconRes: Int, description: String, sizeDp: Int = 40): android.widget.Button {
+        val d = context.resources.displayMetrics.density
+        return action(context, "").apply {
+            contentDescription = description
+            gravity = android.view.Gravity.CENTER
+            minWidth = 0
+            minimumWidth = 0
+            isAllCaps = false
+            val pad = (6 * d).toInt()
+            setPadding(pad, pad, pad, pad)
+            val px = ((sizeDp - 16) * d).toInt().coerceAtLeast((14 * d).toInt())
+            val drawable = context.getDrawable(iconRes)?.mutate()
+            drawable?.setBounds(0, 0, px, px)
+            drawable?.setTint(accentDark)
+            setCompoundDrawables(drawable, null, null, null)
+            layoutParams = LinearLayout.LayoutParams((sizeDp * d).toInt(), LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+    }
+
     /** شريحة أيقونة: مربع لون + حرف/رمز — بدل أي صورة. */
     fun iconChip(context: Context, symbol: String): TextView = TextView(context).apply {
         text = symbol
