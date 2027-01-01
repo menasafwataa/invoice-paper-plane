@@ -134,17 +134,33 @@ class NewInvoiceActivity : ChildActivity() {
      */
     private fun refreshAvailable() {
         if (availViews.isEmpty()) return
-        try {
-            for ((pid, view) in availViews) {
-                val row = rows.firstOrNull { it.productId == pid } ?: continue
-                val fresh = db.itemDetail(pid) ?: continue
-                availableQty[pid] = fresh.onHand
-                val u = row.unit?.takeIf { it.isNotBlank() } ?: "قطعة"
-                view.text = "المتاح: " + Paper.qtyText(fresh.onHand) + " " + u
-                view.setTextColor(if (fresh.onHand <= 0.0) Tokens.textMuted else Tokens.textSecondary)
-            }
-        } catch (ignored: Throwable) {
+        // **«المتاح» بيتحسب في الخلفية** (١ يناير ٢٠٢٧): أول قراءة للصنف بتوصل ٣٠٣ مللي على
+        // بيانات مينا (٥٤ ألف بند)، ولو الفاتورة فيها ٨ سطور تبقى ثانيتين ونص على الـmain thread.
+        // بناخد لقطة من اللي محتاجينه على الـUI thread، والحساب كله بره.
+        val work = availViews.entries.map { it.key to it.value }
+        val units = HashMap<String, String?>()
+        for (r in rows) {
+            val pid = r.productId ?: continue
+            units[pid] = r.unit
         }
+        Thread {
+            val updates = ArrayList<Triple<android.widget.TextView, String, Boolean>>()
+            val qtys = HashMap<String, Double>()
+            for ((pid, view) in work) {
+                val fresh = try { db.itemDetail(pid) } catch (e: Throwable) { null } ?: continue
+                qtys[pid] = fresh.onHand
+                val u = units[pid]?.takeIf { it.isNotBlank() } ?: "قطعة"
+                updates.add(Triple(view, Paper.qtyText(fresh.onHand) + " " + u, fresh.onHand <= 0.0))
+            }
+            if (updates.isEmpty()) return@Thread
+            runOnUiThread {
+                for ((pid, q) in qtys) availableQty[pid] = q
+                for ((view, text, zero) in updates) {
+                    view.text = "المتاح: " + text
+                    view.setTextColor(if (zero) Tokens.textMuted else Tokens.textSecondary)
+                }
+            }
+        }.start()
     }
 
     /**
