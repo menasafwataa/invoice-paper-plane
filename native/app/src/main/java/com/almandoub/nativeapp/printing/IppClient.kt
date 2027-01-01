@@ -17,28 +17,35 @@ import java.net.URL
  */
 object IppClient {
 
-    private const val IPP_PRINT_JOB = 0x0002
-    private const val TAG_OPERATION_ATTRIBUTES = 0x01
-    private const val TAG_END_OF_ATTRIBUTES = 0x03
-    private const val TAG_CHARSET = 0x47
-    private const val TAG_NATURAL_LANGUAGE = 0x48
-    private const val TAG_URI = 0x45
-    private const val TAG_NAME = 0x42
-    private const val TAG_MIME = 0x49
 
-    /** نتيجة الإرسال: المسار اللي نجح ورسالة عربي للمندوب. */
-    data class Sent(val ok: Boolean, val message: String, val via: String = "")
+    /**
+     * **نتيجة كاملة للتشخيص**: كود حالة IPP · نص الحالة اللي رجّعته الطابعة · كود HTTP ·
+     * المسار اللي اشتغل. كده لو الطباعة فشلت بنعرف السبب من الطابعة نفسها مش بالتخمين.
+     */
+    data class Sent(
+        val ok: Boolean,
+        val message: String,
+        val via: String = "",
+        val statusCode: Int = -1,
+        val statusText: String = "",
+        val httpCode: Int = 0,
+        val printerMessage: String = "",
+    )
 
     /**
      * بيبعت الـPDF للطابعة: IPP الأول، ولو فشل بيدوس على Raw 9100 (لو الطابعة بتقبل PDF).
      */
     fun send(host: String, port: Int, pdf: ByteArray, jobName: String): Sent {
         val ipp = try {
-            val status = printJob(host, port, pdf, jobName)
-            if (status == 0) return Sent(true, "اتطبعت على الطابعة", "IPP")
-            Sent(false, "الطابعة رفضت الشغل (IPP $status)", "IPP")
+            val result = diagnose(host, port, pdf, jobName)
+            if (result.ok) return result
+            result
         } catch (e: IOException) {
-            Sent(false, "مش قادر أوصل للطابعة على $host:$port — اتأكد إنها على نفس الواي فاي.", "IPP")
+            Sent(
+                ok = false,
+                message = "مش قادر أوصل للطابعة على $host:$port — اتأكد إنها على نفس الواي فاي.",
+                via = "IPP",
+            )
         }
         // مسار تاني: الطباعة الخام
         return try {
@@ -51,67 +58,60 @@ object IppClient {
                     out.flush()
                 }
             }
-            Sent(true, "اتبعتت للطابعة على المنفذ ٩١٠٠", "RAW")
+            Sent(true, "اتبعتت للطابعة على المنفذ ٩١٠٠", "RAW", statusCode = ipp.statusCode, statusText = ipp.statusText)
         } catch (e: IOException) {
-            Sent(false, ipp.message + " وجربت المنفذ ٩١٠٠ كمان: مش متاح.", "RAW")
+            Sent(
+                ok = false,
+                message = ipp.message + " وجربت المنفذ ٩١٠٠ كمان: مش متاح.",
+                via = "RAW",
+                statusCode = ipp.statusCode,
+                statusText = ipp.statusText,
+                httpCode = ipp.httpCode,
+                printerMessage = ipp.printerMessage,
+            )
         }
     }
 
-    /** IPP Print-Job. بيرجّع كود الحالة: ٠ = نجح. */
-    fun printJob(host: String, port: Int, pdf: ByteArray, jobName: String): Int {
+    /** IPP Print-Job مع قراءة كود الحالة ونص الطابعة — ده اللي التشخيص بيستخدمه. */
+    fun diagnose(host: String, port: Int, pdf: ByteArray, jobName: String): Sent {
         val printerUri = "ipp://$host:$port/ipp/print"
-        val body = request(printerUri, jobName, pdf)
+        val body = IppMessage.request(printerUri, jobName, pdf)
         val connection = (URL("http://$host:$port/ipp/print").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
             connectTimeout = 5000
-            readTimeout = 15000
+            readTimeout = 20000
             setRequestProperty("Content-Type", "application/ipp")
             setFixedLengthStreamingMode(body.size)
         }
         try {
             connection.outputStream.use { it.write(body) }
-            val code = connection.responseCode
-            if (code !in 200..299) throw IOException("HTTP $code")
+            val http = connection.responseCode
+            if (http !in 200..299) {
+                return Sent(
+                    ok = false,
+                    message = "الطابعة ردّت على IPP بكود HTTP $http — يمكن المنفذ ٦٣١ مش IPP أو محتاج إذن.",
+                    via = "IPP",
+                    httpCode = http,
+                )
+            }
             val response = connection.inputStream.use { it.readBytes() }
-            return statusCode(response)
+            val code = IppMessage.statusCode(response)
+            val text = IppMessage.attribute(response, "status-message")
+            val reasons = IppMessage.attribute(response, "job-state-reasons")
+            val detail = if (reasons.isNotBlank()) reasons else text
+            return Sent(
+                ok = code == 0,
+                message = if (code == 0) "اتطبعت على الطابعة" else IppMessage.explain(code) + (if (detail.isNotBlank()) " — الطابعة قالت: " + detail else ""),
+                via = "IPP",
+                statusCode = code,
+                statusText = text,
+                httpCode = http,
+                printerMessage = detail,
+            )
         } finally {
             connection.disconnect()
         }
     }
 
-    /** كود الحالة في أول ٤ بايت من رد IPP (رقمين، كل واحد بايت). */
-    fun statusCode(response: ByteArray): Int {
-        if (response.size < 4) return -1
-        return ((response[2].toInt() and 0xFF) shl 8) or (response[3].toInt() and 0xFF)
-    }
-
-    /** جسم طلب Print-Job: رأس IPP + الـPDF. */
-    fun request(printerUri: String, jobName: String, pdf: ByteArray): ByteArray {
-        val out = ByteArrayOutputStream(pdf.size + 256)
-        // النسخة ٢٫٠ · العملية Print-Job · رقم الطلب
-        out.write(byteArrayOf(0x02, 0x00, 0x00, IPP_PRINT_JOB.toByte(), 0x00, 0x00, 0x00, 0x01))
-        out.write(TAG_OPERATION_ATTRIBUTES)
-        attribute(out, TAG_CHARSET, "attributes-charset", "utf-8")
-        attribute(out, TAG_NATURAL_LANGUAGE, "attributes-natural-language", "ar")
-        attribute(out, TAG_URI, "printer-uri", printerUri)
-        attribute(out, TAG_NAME, "requesting-user-name", "almandoub")
-        attribute(out, TAG_NAME, "job-name", jobName.ifBlank { "almandoub" })
-        attribute(out, TAG_MIME, "document-format", "application/pdf")
-        out.write(TAG_END_OF_ATTRIBUTES)
-        out.write(pdf)
-        return out.toByteArray()
-    }
-
-    private fun attribute(out: ByteArrayOutputStream, tag: Int, name: String, value: String) {
-        val nameBytes = name.toByteArray(Charsets.US_ASCII)
-        val valueBytes = value.toByteArray(Charsets.UTF_8)
-        out.write(tag)
-        out.write((nameBytes.size ushr 8) and 0xFF)
-        out.write(nameBytes.size and 0xFF)
-        out.write(nameBytes)
-        out.write((valueBytes.size ushr 8) and 0xFF)
-        out.write(valueBytes.size and 0xFF)
-        out.write(valueBytes)
-    }
 }

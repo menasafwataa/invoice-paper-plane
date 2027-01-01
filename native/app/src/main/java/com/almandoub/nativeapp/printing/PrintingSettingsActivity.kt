@@ -128,12 +128,7 @@ class PrintingSettingsActivity : ChildActivity() {
             }
         )
         if (config.address.isNotBlank()) {
-            card.addView(
-                Tokens.captionView(
-                    this,
-                    config.language.label + " · " + config.dotsSafe + " نقطة · " + config.encoding.label,
-                )
-            )
+            card.addView(Tokens.captionView(this, diagnosticsLine(config)))
         }
 
         // ---------------- البحث التلقائي
@@ -201,6 +196,37 @@ class PrintingSettingsActivity : ChildActivity() {
             }
         }
         return card
+    }
+
+    /**
+     * **سطر التشخيص** اللي المندوب بيقراه: نوع الطابعة · اللغة · مقاس الورق · آخر طباعة حصلت إيه.
+     * مفيش أكواد ولا إنجليزي.
+     */
+    private fun diagnosticsLine(config: PrinterConfig): String {
+        val type = if (config.device == DeviceClass.SHEET) {
+            "ورق " + config.sheetSize.label + " " + config.sheetOrientation.label
+        } else {
+            config.language.label + " · " + config.dotsSafe + " نقطة"
+        }
+        val last = PrinterStore.lastResult(this)
+        val result = when {
+            last == null -> "لسه ما اطبعش"
+            last.ok -> "آخر طباعة: نجحت"
+            else -> "آخر طباعة: فشلت — " + last.message
+        }
+        val when0 = last?.let { " (" + clock(it.atMillis) + ")" } ?: ""
+        return "التشخيص: $type · $result$when0"
+    }
+
+    private fun clock(millis: Long): String {
+        if (millis <= 0) return ""
+        return try {
+            java.time.Instant.ofEpochMilli(millis)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("d MMM HH:mm", java.util.Locale("ar")))
+        } catch (e: Throwable) {
+            ""
+        }
     }
 
     private fun startSearch() {
@@ -675,7 +701,103 @@ class PrintingSettingsActivity : ChildActivity() {
             }
         })
         card.addView(Tokens.captionView(this, "لو الطابعة على الشبكة بيتبعت لها PDF على طول (IPP ٦٣١، ولو مش متاح ٩١٠٠). على USB بتظهر شاشة الطباعة."))
+
+        // ---------------- تشخيص IPP: بنسأل الطابعة نفسها وبنقول السبب
+        val ippProgress = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Tokens.textSecondary)
+            setPadding(0, 4, 0, 4)
+        }
+        card.addView(Tokens.action(this, "اختبار IPP (تشخيص)").apply {
+            setOnClickListener { ippProbe(config, ippProgress) }
+        })
+        card.addView(ippProgress)
+        card.addView(
+            Tokens.captionView(
+                this,
+                "بيبعت ورقة اختبار صغيرة ويقول كود الحالة اللي الطابعة ردّت بيه ونص الطابعة — عشان نعرف السبب مش نخمّن.",
+            )
+        )
         return card
+    }
+
+    /**
+     * **اختبار IPP**: ورقة صغيرة → PDF → طلب IPP حقيقي، وبعدها بنعرض كود الحالة ونص الطابعة
+     * بالعربي. النتيجة بتتحفظ كآخر نتيجة طباعة للطابعة دي.
+     */
+    private fun ippProbe(config: PrinterConfig, progress: TextView) {
+        if (config.address.isBlank()) {
+            progress.setTextColor(Tokens.negative)
+            progress.text = "اختار طابعة الأول."
+            return
+        }
+        if (config.transport == Transport.USB) {
+            progress.setTextColor(Tokens.negative)
+            progress.text = "التشخيص ده للطابعات اللي على الشبكة (IPP). طابعة USB بتطبع بشاشة الطباعة."
+            return
+        }
+        progress.setTextColor(Tokens.textSecondary)
+        progress.text = "بيجهّز ورقة الاختبار…"
+        val html = """
+            <html dir="rtl"><head><meta charset="utf-8">
+            <style>body { font-family: sans-serif; font-size: 13px; } .box { border: 2px solid #000; height: 100px; margin: 8px 0; }</style>
+            </head><body>
+            <h2>اختبار الطباعة — ${StoreInfo.name(this)}</h2>
+            <div>هذه ورقة تشخيص من برنامج المندوب. If you can read this, PDF reached the printer.</div>
+            <div class="box"></div>
+            </body></html>
+        """.trimIndent()
+        SheetPdf.render(this, Sheet.wrap(html, config), Sheet.page(config)) { file ->
+            if (file == null) {
+                progress.setTextColor(Tokens.negative)
+                progress.text = "مش قادر أجهّز الورقة."
+                return@render
+            }
+            progress.text = "بيبعت للطابعة…"
+            Thread({
+                val pdf = try {
+                    file.readBytes()
+                } catch (e: Throwable) {
+                    ByteArray(0)
+                }
+                val result = if (pdf.isEmpty()) {
+                    IppClient.Sent(false, "الورقة ما اتجهزتش")
+                } else {
+                    IppClient.diagnose(config.host, config.port, pdf, "ipp-test")
+                }
+                try {
+                    file.delete()
+                } catch (ignored: Throwable) {
+                }
+                PrinterStore.saveLastResult(this, config, result.ok, result.message)
+                runOnUiThread {
+                    progress.setTextColor(if (result.ok) Tokens.positive else Tokens.negative)
+                    progress.text = if (result.ok) "الطابعة قبلت الورقة ✓" else result.message
+                    showIppDetails(config, result)
+                    build()
+                }
+            }, "almandoub-ipp").start()
+        }
+    }
+
+    private fun showIppDetails(config: PrinterConfig, result: IppClient.Sent) {
+        val lines = StringBuilder()
+        lines.append("الطابعة: ").append(config.name.ifBlank { config.address })
+        lines.append("\nالعنوان: ").append(Tokens.ltr(config.host + ":" + config.port))
+        lines.append("\nكود الحالة: ").append(result.statusCode).append(" (0x")
+            .append(Integer.toHexString(result.statusCode).uppercase()).append(")")
+        lines.append("\nمعناه: ").append(IppMessage.explain(result.statusCode))
+        if (result.httpCode != 0) lines.append("\nHTTP: ").append(result.httpCode)
+        if (result.statusText.isNotBlank()) lines.append("\nنص الطابعة: ").append(result.statusText)
+        if (result.printerMessage.isNotBlank() && result.printerMessage != result.statusText) {
+            lines.append("\nسبب الطابعة: ").append(result.printerMessage)
+        }
+        lines.append("\nالمسار: ").append(result.via)
+        Tokens.dialog(this)
+            .setTitle(if (result.ok) "اختبار IPP: نجح" else "اختبار IPP: فشل")
+            .setMessage(lines.toString())
+            .setPositiveButton("تمام", null)
+            .show()
     }
 
     // ---------------------------------------------------------------- التشخيص

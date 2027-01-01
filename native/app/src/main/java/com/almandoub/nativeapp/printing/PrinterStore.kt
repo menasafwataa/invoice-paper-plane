@@ -18,6 +18,7 @@ object PrinterStore {
     private const val PREFS = "almandoub-printer"
     private const val KEY_CURRENT = "current"
     private const val PROFILE_PREFIX = "profile:"
+    private const val RESULT_PREFIX = "result:"
 
     // مفاتيح النسخة القديمة — بتتقري مرة واحدة وقت الترقية وبعدها بتتشال
     private const val OLD_TRANSPORT = "transport"
@@ -88,6 +89,31 @@ object PrinterStore {
             .map { PrinterProfileCodec.decode(it) }
             .filter { it.address.isNotBlank() }
     }
+
+    /**
+     * **آخر نتيجة طباعة** للطابعة دي (نجحت/فشلت + السبب) — بتتعرض في سطر التشخيص في الشاشة،
+     * عشان المندوب يعرف آخر مرة حصل إيه من غير ما يقرا أكواد.
+     */
+    fun saveLastResult(ctx: Context, config: PrinterConfig, ok: Boolean, message: String) {
+        prefs(ctx).edit()
+            .putString(RESULT_PREFIX + config.key, (if (ok) "1" else "0") + "|" + System.currentTimeMillis() + "|" + message)
+            .apply()
+    }
+
+    /** آخر نتيجة: (نجحت؟ · الوقت · النص) أو null لو ما اطبعش حاجة لسه. */
+    fun lastResult(ctx: Context): LastResult? {
+        val key = config(ctx).key
+        val raw = prefs(ctx).getString(RESULT_PREFIX + key, null) ?: return null
+        val parts = raw.split('|', limit = 3)
+        if (parts.size < 3) return null
+        return LastResult(
+            ok = parts[0] == "1",
+            atMillis = parts[1].toLongOrNull() ?: 0L,
+            message = parts[2],
+        )
+    }
+
+    data class LastResult(val ok: Boolean, val atMillis: Long, val message: String)
 
     /** فيه طابعة متظبطة؟ لو لأ، شاشة الطباعة هي اللي تفتح بدل ما الإيصال يضيع. */
     fun configured(ctx: Context): Boolean = config(ctx).address.isNotBlank()
