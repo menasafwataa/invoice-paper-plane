@@ -5830,6 +5830,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     /** قراءة خام للتفريغ والفحص الخارجي (مش للشاشات). */
     fun dumpQuery(query: String, args: List<Any?> = emptyList()): List<List<Any?>> = sql.query(query, args)
 
+
     // ---------------------------------------------------------------- المصروفات
 
     /**
@@ -5943,6 +5944,28 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun hasRepColumn(): Boolean = sql.query("PRAGMA table_info(invoices)")
         .any { (it.getOrNull(1) as? String) == "rep_id" }
 
+
+    /**
+     * **ضمّ جداول جديدة لترتيب ملف النسخة الاحتياطية** — للشاشات اللي ليها جداول لوحدها
+     * (شيكات · عهدة · زيارات · مخازن). بيضيف بس، وعمره ما بيشيل جدول ولا بيعيد ترتيب الموجود.
+     */
+    fun ensureTablesInExportOrder(vararg tables: String) {
+        // **قاعدة لسه ما استوردتش ملف**: `table_order` مش مكتوب، فالترتيب بيتاخد من الجداول
+        // اللي فعلاً في القطع — وإلا أي جدول تاني (فواتير · سندات · أصناف) كان هيغيب عن التصدير.
+        val current = tableOrder()
+        val order = if (current.isNotEmpty()) {
+            current.toMutableList()
+        } else {
+            sql.query("SELECT DISTINCT tbl FROM chunks ORDER BY tbl")
+                .mapNotNull { it.firstOrNull() as? String }.toMutableList()
+        }
+        var changed = false
+        for (t in tables) if (!order.contains(t)) {
+            order.add(t)
+            changed = true
+        }
+        if (changed) putMeta("table_order", JSONArray(order).toString())
+    }
     private fun tableOrder(): List<String> {
         val raw = meta("table_order") ?: return emptyList()
         return try {
