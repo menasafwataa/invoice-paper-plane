@@ -614,6 +614,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         ensureColumns()
         // **الصفوف القديمة بتاخد شركة `main`** قبل أي فلتر مساواة مباشرة.
         backfillCompanyIds()
+        // **`kept` الفاضي يبقى ١** — والفلتر بقى `kept = 1` مساواة مباشرة عشان الفهرسة.
+        backfillKept()
         // **عدّاد الترقيم بيتنقل للشركة** (١ يناير ٢٠٢٧): المفتاح بقى `doc_counter:<company>`.
         migrateDocCounter()
         // **مرة واحدة لكل إصدار — مش كل فتحة** (١ يناير ٢٠٢٧): العلامة القديمة `schema_additions`
@@ -758,6 +760,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             }
         }
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_company ON invoices(company_id, created_at DESC)")
+        // **فهرس العدّاد**: `kept` كان `COALESCE` فالفهرس ده مكانش بيتستخدم خالص.
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_company_kept ON invoices(company_id, kept)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_party_company ON parties(company_id)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_prod_company ON products(company_id)")
         // **فهرس نوع الطرف بالترتيب الافتراضي**: من غيره فلتر «عملاء» بيفرز ٨٩٪ من الجدول.
@@ -1395,6 +1399,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * فلو رجعت ناقصة الشاشة بتقول «استيراد ناقص» بدل «✓ مطابق».
      */
     private fun syncTeamBackupRows() {
+        // **قايمة الصور في النسخة، والحمولة لأ** (مراجعة ١ يناير): الصور كـbase64 ضاعفت حجم
+        // الملف ٢.٤ مرة وضاعفت الوقت ٦ مرات، لكن شيل الجدول كله بيخلي جهاز تاني ما يعرفش
+        // إيه الصور الناقصة. فبينزل **الوصف بس** (المعرّف · المستند · المسار · الحجم · التاريخ).
         ensureTablesInExportOrder("companies", "roles", "members", "permissions", "scheduled_messages", "activity_log", "doc_photos")
         val tables = mapOf(
             "companies" to (
@@ -1421,8 +1428,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                     " FROM activity_log ORDER BY id"
                 ),
             // **قايمة الصور** في الملف (مش الصور نفسها): الاستعادة تعرف إيه الناقص وتقوله.
+            // **الحمولة مش بتتصدّر**: `file` لو مسار قصير بيتصدّر زي ما هو، ولو نص طويل
+            // (صورة base64) بيتصدّر فاضي — والحجم والتاريخ بيفضلوا، فالقايمة ترجع والملف ما يتضخمش.
             "doc_photos" to (
-                "SELECT id, doc_id, file, COALESCE(bytes,0) AS bytes, created_ms, created_by" +
+                "SELECT id, doc_id, CASE WHEN LENGTH(COALESCE(file,'')) <= 300 THEN file ELSE '' END AS file," +
+                    " COALESCE(bytes,0) AS bytes, created_ms, created_by" +
                     " FROM doc_photos ORDER BY doc_id, created_ms, id"
                 ),
         )
@@ -7276,7 +7286,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     private fun invoiceWhere(f: InvoiceFilter): Pair<String, MutableList<Any?>> {
         val where = ArrayList<String>()
         val args = ArrayList<Any?>()
-        where.add("COALESCE(kept,1) = 1")
+        // **`kept = 1` مش `COALESCE(kept,1) = 1`** (مراجعة ١ يناير): التعبير على العمود بيلغي
+        // الفهرس، فعدّ الفواتير كان بيلف الجدول كله (٦٤ مللي على ٣٠٠ ألف بدل ٥). الصفوف
+        // القديمة اللي `kept` بتاعها فاضي بتتعبّى في `backfillKept`.
+        where.add("kept = 1")
         // **الشركة النشطة**: قبل أي عدّ أو جمع.
         where.add(companyClause())
         // **نطاق المندوب**: فواتير غيره ما تظهرش ولا تتحسب.
@@ -7869,6 +7882,20 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // `i_inv_company`، فعدّ الفواتير راح من ٥ مللي لـ٦٥ مللي على ٣٠٠ ألف مستند (وعلى تليفون
         // ممكن يعدّي الثانية في كل فتحة قايمة). الصفوف القديمة بتتعبّى في `backfillCompanyIds`.
         return col + " = '" + companyId().replace("'", "''") + "'"
+    }
+
+    /**
+     * **تعبئة `kept` الفاضي بـ١** — مرة واحدة (علامة `kept_backfill`).
+     * الفلتر بقى `kept = 1` مساواة مباشرة عشان يستخدم الفهرس، فالصف اللي `kept` بتاعه `NULL`
+     * كان هيختفي من القوايم والعدّادات. الصفوف اللي `kept = 0` (نسخ مكررة) ما بتتلمسش.
+     */
+    private fun backfillKept() {
+        if (meta("kept_backfill") == "1") return
+        try {
+            sql.exec("UPDATE invoices SET kept = 1 WHERE kept IS NULL")
+            putMeta("kept_backfill", "1")
+        } catch (ignored: Throwable) {
+        }
     }
 
     /**
