@@ -72,6 +72,41 @@ class NewInvoiceActivity : ChildActivity() {
 
     private val rows = ArrayList<Row>()
 
+    /** سطر «المتاح» لكل صنف في الفاتورة — بيتحدّث لما الشاشة تتفتح، مش مع كل دوسة. */
+    private val availViews = HashMap<String, android.widget.TextView>()
+
+    /**
+     * تحديث «المتاح» لكل سطور الفاتورة من القاعدة دلوقتي. بيتنادى مرة عند فتح الشاشة،
+     * مش مع كل حرف — عشان الكتابة تفضل سريعة.
+     */
+    private fun refreshAvailable() {
+        if (availViews.isEmpty()) return
+        try {
+            for ((pid, view) in availViews) {
+                val row = rows.firstOrNull { it.productId == pid } ?: continue
+                val fresh = db.itemDetail(pid) ?: continue
+                val u = row.unit?.takeIf { it.isNotBlank() } ?: "قطعة"
+                view.text = "المتاح: " + Paper.qtyText(fresh.onHand) + " " + u
+                view.setTextColor(if (fresh.onHand <= 0.0) Tokens.textMuted else Tokens.textSecondary)
+            }
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    /**
+     * **«المتاح: ٤٨ حبة»** — الرصيد المعروض (المخزّن + حركة المستندات) مش خانة مخزّنة،
+     * وبالوحدة الصغرى. الصفر بلون هادي مش أحمر.
+     */
+    private fun availableLine(onHand: Double, unit: String?): android.widget.TextView {
+        val u = unit?.takeIf { it.isNotBlank() } ?: "قطعة"
+        val zero = onHand <= 0.0
+        return android.widget.TextView(this).apply {
+            text = "المتاح: " + Paper.qtyText(onHand) + " " + u
+            textSize = Tokens.small
+            setTextColor(if (zero) Tokens.textMuted else Tokens.textSecondary)
+        }
+    }
+
     private val types = listOf(
         "credit_sale" to "بيع آجل",
         "cash_sale" to "بيع نقدي",
@@ -208,6 +243,8 @@ class NewInvoiceActivity : ChildActivity() {
         setContentView(ScrollView(this).apply { addView(root) })
         paintTypes()
         recalc()
+        // **«المتاح» من القاعدة دلوقتي** — مرة عند الفتح، مش مع كل حرف.
+        refreshAvailable()
     }
 
     private fun numberField(parent: LinearLayout, label: String, onEdit: (() -> Unit)? = null): EditText {
@@ -342,6 +379,7 @@ class NewInvoiceActivity : ChildActivity() {
         factor: Double = 1.0,
         unitCost: Double? = null,
         costNote: String? = null,
+        onHand: Double? = null,
     ) {
         // **السطر كارت** زي القوايم، والاسم بحبر أساسي مقروء في الشمس.
         val row = LinearLayout(this).apply {
@@ -359,7 +397,15 @@ class NewInvoiceActivity : ChildActivity() {
         if (productId != null) {
             nameView.setOnClickListener { PriceQuery.show(this@NewInvoiceActivity, db, productId, name) }
         }
-        row.addView(nameView, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
+        // **الاسم وتحته «المتاح»**: نفس الرقم اللي في قايمة الاختيار، بالوحدة الصغرى.
+        val nameCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        nameCol.addView(nameView)
+        if (productId != null && onHand != null) {
+            val avail = availableLine(onHand, unit)
+            availViews[productId] = avail
+            nameCol.addView(avail)
+        }
+        row.addView(nameCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.6f))
         val qty = Tokens.field(this).apply {
             inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
             setText("1")
@@ -536,8 +582,14 @@ class NewInvoiceActivity : ChildActivity() {
         fun fill(q: String?) {
             list.removeAllViews()
             for (p in db.itemsPage(0, 15, q)) {
-                list.addView(Tokens.action(this, "").apply {
-                    text = "${p.name} — متاح ${Paper.money(p.onHand)}"
+                // **«المتاح» تحت اسم الصنف**: الرقم مع الصف في نفس الاستعلام (مش استعلام لكل صنف)،
+                // وبالوحدة الصغرى. الصفر بلون هادي مش أحمر.
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutDirection = View.LAYOUT_DIRECTION_RTL
+                }
+                card.addView(Tokens.action(this, "").apply {
+                    text = p.name
                     textSize = 13f
                     setOnClickListener {
                         val isSale = type == "cash_sale" || type == "credit_sale"
@@ -570,9 +622,12 @@ class NewInvoiceActivity : ChildActivity() {
                             }
                             addRow(p.id, p.name, p.unit, start.price, costNote = note)
                         }
+                        addRow(p.id, p.name, p.unit, price, onHand = p.onHand)
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })
+                card.addView(availableLine(p.onHand, p.unit))
+                list.addView(card)
             }
         }
         input.addTextChangedListener(object : android.text.TextWatcher {

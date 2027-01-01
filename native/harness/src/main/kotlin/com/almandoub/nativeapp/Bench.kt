@@ -1,0 +1,141 @@
+package com.almandoub.nativeapp
+
+import java.io.File
+import java.sql.DriverManager
+
+/**
+ * **قياس على مقياس مليون**: بيفتح قاعدة مولّدة بنفس شكل قاعدة التطبيق، ويقيس كل عملية
+ * ٣ مرات وبيطبع التلاتة (مش المتوسط). الحدود: كل عملية تحت ثانية، والرام تحت ٥٠ ميجا.
+ */
+private fun mb(b: Long) = Math.round(b / 1048576.0 * 10) / 10.0
+
+private fun <T> three(label: String, block: () -> T): List<Pair<Long, T>> {
+    val out = ArrayList<Pair<Long, T>>()
+    repeat(3) {
+        val t = System.nanoTime()
+        val r = block()
+        out.add(((System.nanoTime() - t) / 1_000_000) to r)
+    }
+    return out
+}
+
+fun main(args: Array<String>) {
+    val path = args.getOrNull(0) ?: "/workspace/bench/b100k.db"
+    val lines = StringBuilder()
+    fun row(label: String, times: List<Long>, note: String = "") {
+        val worst = times.maxOrNull() ?: 0
+        val ok = if (worst < 1000) "✓" else "✗"
+        val spread = if (times.minOrNull()!! > 0) (times.maxOrNull()!!.toDouble() / times.minOrNull()!!) else 1.0
+        lines.appendLine("| $label | ${times.getOrElse(0){0}} | ${times.getOrElse(1){0}} | ${times.getOrElse(2){0}} | $worst | $ok | ${if (spread > 1.1) "±>١٠٪" else "ثابت"} | $note |")
+    }
+
+    val conn = DriverManager.getConnection("jdbc:sqlite:$path")
+    if (args.contains("--init")) {
+        val st0 = BackupStore(JdbcSql(conn)) { File(path).length() }
+        st0.createSchema()
+        st0.markSchemaReady()
+        println("SCHEMA READY $path")
+        conn.close()
+        return
+    }
+    conn.createStatement().use { st ->
+        st.execute("PRAGMA journal_mode=WAL")
+        st.execute("PRAGMA synchronous=NORMAL")
+        st.execute("PRAGMA cache_size=-64000")
+    }
+    val store = BackupStore(JdbcSql(conn)) { File(path).length() }
+    val rt = Runtime.getRuntime()
+    var peak = 0L
+    fun used(): Long = (rt.totalMemory() - rt.freeMemory()).also { peak = maxOf(peak, it) }
+
+    val counts = StringBuilder()
+    for (t in listOf("invoices", "invoice_items", "parties", "products")) {
+        val n = store.dumpQuery("SELECT COUNT(*) FROM $t").firstOrNull()?.get(0)
+        counts.append("$t=$n ")
+    }
+    lines.appendLine("### $path")
+    lines.appendLine("قاعدة: $counts· حجم الملف: ${mb(File(path).length())} ميجا")
+    lines.appendLine()
+    lines.appendLine("| العملية | مرة ١ | مرة ٢ | مرة ٣ | الأسوأ | الحد | التفاوت | ملاحظة |")
+    lines.appendLine("|---|---|---|---|---|---|---|---|")
+
+    row("فتح البرنامج (فتح القاعدة + أول ٢٠)", three("open") {
+        val c2 = DriverManager.getConnection("jdbc:sqlite:$path")
+        val s2 = BackupStore(JdbcSql(c2)) { 0 }
+        val r = s2.pageInvoices(0, 20, null).size
+        c2.close(); r
+    }.map { it.first })
+    used()
+
+    val page = store.pageInvoices(0, 50, null)
+    row("فتح قايمة الفواتير (٥٠)", three("list") { store.pageInvoices(0, 50, null).size }.map { it.first })
+    used()
+    row("صفحة تانية (keyset)", three("p2") { store.pageInvoices(50, 50, null).size }.map { it.first })
+
+    val partyName = page.firstOrNull()?.partyName ?: "عميل رقم 1"
+    row("بحث باسم طرف", three("q1") { store.pageInvoices(0, 50, partyName).size }.map { it.first }, partyName.take(14))
+    used()
+    row("بحث برقم فاتورة", three("q2") { store.pageInvoices(0, 50, (page.firstOrNull()?.number ?: "1").take(4)).size }.map { it.first })
+    row("بحث صنف بالكود", three("q3") { store.itemsPage(0, 50, "P42").size }.map { it.first })
+
+    val invId = page.firstOrNull()?.id
+    if (invId != null) {
+        row("فتح فاتورة (رأس + بنود)", three("detail") { store.invoiceDetail(invId)?.lines?.size ?: 0 }.map { it.first })
+        used()
+    }
+
+    // كشف حساب أكبر طرف (أكتر مستندات)
+    val big = store.dumpQuery("SELECT party_id, COUNT(*) c FROM invoices WHERE party_id IS NOT NULL GROUP BY party_id ORDER BY c DESC LIMIT 1").firstOrNull()
+    val bigParty = big?.get(0) as? String
+    if (bigParty != null) {
+        val n = big[1]
+        row("كشف حساب أكبر طرف", three("stmt") { store.partyStatement(bigParty)?.rows?.size ?: 0 }.map { it.first }, "$n مستند")
+        used()
+    }
+
+    val today = cairoDay(java.time.Instant.now().toString())
+    row("تقرير ربح الأصناف (يوم)", three("rep") { store.itemProfitReport(today, today, 200).rows.size }.map { it.first })
+    used()
+
+    if (args.contains("--reads-only")) {
+        lines.appendLine()
+        lines.appendLine("**أقصى رام (JVM):** ${mb(peak)} ميجا · **حجم القاعدة:** ${mb(File(path).length())} ميجا")
+        println(lines)
+        conn.close()
+        return
+    }
+
+    val party = store.partiesPage(0, 1, "customer", null).firstOrNull()
+    val item = store.itemsPage(0, 1, null).firstOrNull()
+    if (party != null && item != null) {
+        fun draft() = BackupStore.InvoiceDraft(
+            type = "credit_sale", partyId = party.id, partyName = party.name,
+            createdAt = java.time.Instant.now().toString(),
+            lines = listOf(BackupStore.DraftLine(item.id, item.name, item.unit, qty = 1.0, price = 10.0)),
+        )
+        if (args.contains("--save-once")) {
+            val t = System.nanoTime()
+            store.saveInvoice(draft())
+            lines.appendLine("| حفظ فاتورة (مرة واحدة) | ${(System.nanoTime() - t) / 1_000_000} | — | — | — | | | |")
+            used()
+            val t2 = System.nanoTime()
+            store.derivedPassMs()
+            lines.appendLine("| إعادة حساب القاعدة (مرة واحدة) | ${(System.nanoTime() - t2) / 1_000_000} | — | — | — | | | |")
+            used()
+        } else {
+            row("حفظ فاتورة", three("save") { store.saveInvoice(draft()).length }.map { it.first })
+            used()
+            row("منها: إعادة حساب القاعدة كلها", three("derived") { store.derivedPassMs() }.map { it.first })
+            used()
+        }
+    }
+
+    row("عدّ الفواتير", three("count") { store.countInvoices() }.map { it.first })
+    row("قايمة الأطراف (٥٠)", three("parties") { store.partiesPage(0, 50, "customer", null).size }.map { it.first })
+    row("قايمة الأصناف (٥٠)", three("items") { store.itemsPage(0, 50, null).size }.map { it.first })
+
+    lines.appendLine()
+    lines.appendLine("**أقصى رام (JVM):** ${mb(peak)} ميجا · **حجم القاعدة:** ${mb(File(path).length())} ميجا")
+    println(lines)
+    conn.close()
+}
