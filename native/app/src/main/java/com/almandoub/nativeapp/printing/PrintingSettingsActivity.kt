@@ -826,7 +826,8 @@ class PrintingSettingsActivity : ChildActivity() {
             doc,
             onProgress = { percent -> progress.text = "بيبعت للطابعة… $percent٪" },
             onResult = { result ->
-                progress.text = if (result.ok) "اتطبعت ✓ — شوف الورقة" else result.message
+                progress.text = (SheetPrintCopy.thermalToastFor(result.ok, result.confirmed) ?: result.message) +
+                    if (result.ok && !result.confirmed) " — شوف الورقة" else ""
                 progress.setTextColor(if (result.ok) Tokens.positive else Tokens.negative)
             },
         )

@@ -33,8 +33,9 @@ object PrintAction {
             onProgress = { percent -> overlay?.text = "بيبعت للطابعة… $percent٪" },
             onResult = { result ->
                 overlay?.let { remove(activity, it) }
-                if (result.ok) {
-                    Toast.makeText(activity, "اتطبعت ✓", Toast.LENGTH_SHORT).show()
+                val toast = SheetPrintCopy.thermalToastFor(result.ok, result.confirmed)
+                if (toast != null) {
+                    Toast.makeText(activity, toast, Toast.LENGTH_SHORT).show()
                 } else {
                     failed(activity, doc, result.message)
                 }

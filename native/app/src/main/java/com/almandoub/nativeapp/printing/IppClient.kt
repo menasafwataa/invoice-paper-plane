@@ -28,7 +28,17 @@ object IppClient {
     private const val TAG_MIME = 0x49
 
     /** نتيجة الإرسال: المسار اللي نجح ورسالة عربي للمندوب. */
-    data class Sent(val ok: Boolean, val message: String, val via: String = "")
+    /**
+     * نتيجة الإرسال. [confirmed] = **فيه دليل إن ورق طلع**: `true` بس لما الطابعة ترد على
+     * عملية IPP/IPPS بنجاح. المسار الخام (منفذ ٩١٠٠) بيكتب بايتات على سوكيت — الكتابة بتنجح
+     * حتى لو الطابعة مش فاهمة PDF، فالشاشة ما تقولش «اتطبعت» عليه.
+     */
+    data class Sent(
+        val ok: Boolean,
+        val message: String,
+        val via: String = "",
+        val confirmed: Boolean = false,
+    )
 
     /**
      * بيبعت الـPDF للطابعة: IPP الأول، ولو فشل بيدوس على Raw 9100 (لو الطابعة بتقبل PDF).
@@ -46,12 +56,12 @@ object IppClient {
             } catch (e: Throwable) {
                 -1
             }
-            if (secureStatus == 0) return Sent(true, "اتطبعت على الطابعة (متشفّرة)", "IPPS")
+            if (secureStatus == 0) return Sent(true, "اتطبعت على الطابعة (متشفّرة)", "IPPS", confirmed = true)
         }
 
         val ipp = try {
             val status = printJob(host, port, pdf, jobName)
-            if (status == 0) return Sent(true, "اتطبعت على الطابعة", "IPP")
+            if (status == 0) return Sent(true, "اتطبعت على الطابعة", "IPP", confirmed = true)
             Sent(false, "الطابعة رفضت الشغل (IPP $status)", "IPP")
         } catch (e: IOException) {
             Sent(false, "مش قادر أوصل للطابعة على $host:$port — اتأكد إنها على نفس الواي فاي.", "IPP")
@@ -69,7 +79,12 @@ object IppClient {
                     out.flush()
                 }
             }
-            Sent(true, "اتبعتت على المنفذ $port — لو مطلعش ورق، الطابعة مش بتقبل PDF على المنفذ ده", "RAW")
+            Sent(
+                true,
+                "اتبعتت على المنفذ $port — اتأكد من الورق. لو مطلعش ورق، الطابعة مش بتقبل PDF على المنفذ ده.",
+                "RAW",
+                confirmed = false,
+            )
         } catch (e: IOException) {
             Sent(false, ipp.message + " وجربت المنفذ $port كمان: مش متاح.", "RAW")
         }

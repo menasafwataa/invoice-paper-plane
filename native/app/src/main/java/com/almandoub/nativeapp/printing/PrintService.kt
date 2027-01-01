@@ -20,7 +20,18 @@ object PrintService {
     }
     private val main = Handler(Looper.getMainLooper())
 
-    data class Result(val ok: Boolean, val message: String, val bytes: Int = 0, val mode: PrintPayload.Mode? = null)
+    /**
+     * نتيجة الطباعة. [confirmed] = **فيه دليل إن ورق طلع**. مفيش مسار عندنا (بلوتوث · BLE ·
+     * شبكة · USB) بيرجّع تأكيد طبعة — الكتابة بتثبت إن البايتات وصلت بس. فالشاشة بتقول
+     * «اتبعتت للطابعة» مش «اتطبعت ✓».
+     */
+    data class Result(
+        val ok: Boolean,
+        val message: String,
+        val bytes: Int = 0,
+        val mode: PrintPayload.Mode? = null,
+        val confirmed: Boolean = false,
+    )
 
     /**
      * بيطبع الورقة، وبيبلّغ [onProgress] بنسبة الإرسال (٠–١٠٠) على الخيط الرئيسي.
@@ -71,7 +82,7 @@ object PrintService {
                     val percent = (sentTotal * 100 / job.byteCount).coerceIn(0, 100)
                     onProgress?.let { cb -> main.post { cb(percent) } }
                 }
-                return Result(true, "اتطبعت", job.byteCount, job.mode)
+                return Result(true, "اتبعتت للطابعة", job.byteCount, job.mode)
             } catch (e: PrinterException) {
                 lastError = e
             } catch (e: Throwable) {

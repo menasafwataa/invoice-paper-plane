@@ -80,8 +80,14 @@ object SheetAction {
                 } catch (ignored: Throwable) {
                 }
                 activity.runOnUiThread {
-                    if (result.ok) {
-                        Toast.makeText(activity, "اتطبعت ✓", Toast.LENGTH_SHORT).show()
+                    val toast = SheetPrintCopy.toastFor(result)
+                    if (toast != null) {
+                        // **«اتطبعت ✓» بس لما الطابعة تأكّد** (IPP). إرسال خام بياخد رسالته الأمينة.
+                        Toast.makeText(
+                            activity,
+                            toast,
+                            if (SheetPrintCopy.needsReading(result)) Toast.LENGTH_LONG else Toast.LENGTH_SHORT,
+                        ).show()
                     } else {
                         Tokens.dialog(activity)
                             .setTitle("الطباعة ما تمتش")
