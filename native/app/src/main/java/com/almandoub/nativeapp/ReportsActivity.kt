@@ -138,6 +138,9 @@ class ReportsActivity : ChildActivity() {
         // ——— المتجر ———
         section("المتجر", "◉", Tokens.accentDark)
         report("تقرير المبيعات والأرباح", "تكلفة · مبيعات · كمية · أرباح · مرتجع · خصم · مصروفات · صافي الربح", "◉", Tokens.accent, Reports.Kind.PROFIT)
+        link("تصدير Excel", "مبيعات · مشتريات · كشف حساب · مخزون · أصناف · صافي الربح (مدفوع)", "▤", Tokens.greenDark) {
+            startActivity(Intent(this, ExcelExportActivity::class.java).putExtra("from", from).putExtra("to", to))
+        }
 
         // ——— المبيعات ———
         section("المبيعات", "▤", Tokens.skyDark)

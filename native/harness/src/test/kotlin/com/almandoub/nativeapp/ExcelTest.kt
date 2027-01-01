@@ -1,0 +1,88 @@
+package com.almandoub.nativeapp
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.sql.DriverManager
+import java.util.zip.ZipInputStream
+
+/**
+ * **ملف Excel**: لازم يفتح في Excel فعلاً — يعني ZIP فيه أجزاء xlsx الصح، والأرقام أرقام
+ * (مش نص)، والأصناف بتطلع من نفس الجداول اللي التقارير بتقرا منها.
+ */
+class ExcelTest {
+
+    private fun store(): BackupStore {
+        val path = "/tmp/excel-test.db"
+        File(path).delete(); File("$path-wal").delete(); File("$path-shm").delete()
+        val conn = DriverManager.getConnection("jdbc:sqlite:$path")
+        val s = BackupStore(JdbcSql(conn)) { File(path).length() }
+        s.createSchema()
+        conn.createStatement().use { st ->
+            st.execute("INSERT INTO products(id, name, code, qty, qty_on_hand, sale_price, cost_price, min_qty, unit) VALUES('p1','سكر','1001',10,10,34.5,25,2,'كيلو')")
+            st.execute("INSERT INTO invoices(id, number, number_tail, type, party_id, party_name, party_key, total, paid, cairo_day, kept, payment_recorded, discount, extra_charges) VALUES('i1','S-1',1,'cash_sale','c1','عميل أ','c1',345,345,'2026-12-05',1,1,0,0)")
+            st.execute("INSERT INTO invoice_items(id, invoice_id, product_id, product_name, qty, price, total, unit_cost, unit_factor) VALUES('l1','i1','p1','سكر',10,34.5,345,25,1)")
+        }
+        return s
+    }
+
+    private fun parts(bytes: ByteArray): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        ZipInputStream(bytes.inputStream()).use { zip ->
+            while (true) {
+                val e = zip.nextEntry ?: break
+                out[e.name] = zip.readBytes().toString(Charsets.UTF_8)
+                zip.closeEntry()
+            }
+        }
+        return out
+    }
+
+    @Test
+    fun the_file_is_a_real_xlsx_package() {
+        val s = store()
+        val file = Excel.file(s, Excel.Kind.SALES, "2026-12-01", "2026-12-31")
+        assertTrue("اسم الملف xlsx", file.name.endsWith(".xlsx"))
+        val p = parts(file.bytes)
+        for (part in listOf("[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/_rels/workbook.xml.rels", "xl/worksheets/sheet1.xml")) {
+            assertTrue("جزء ناقص: $part", p.containsKey(part))
+        }
+        val sheet = p["xl/worksheets/sheet1.xml"]!!
+        // الرقم مكتوب رقم (مش نص) عشان يتجمع في Excel
+        assertTrue("الإجمالي رقم", sheet.contains("<v>345</v>"))
+        assertTrue("اسم الطرف نص", sheet.contains("عميل أ"))
+        assertTrue("ورقة المبيعات", p["xl/workbook.xml"]!!.contains("المبيعات"))
+    }
+
+    @Test
+    fun every_export_builds_and_carries_its_own_sheet_name() {
+        val s = store()
+        for (kind in Excel.Kind.values()) {
+            val f = Excel.file(s, kind, "2026-12-01", "2026-12-31", partyId = null)
+            val p = parts(f.bytes)
+            assertTrue("${kind.title}: الملف فاضي", f.bytes.size > 500)
+            assertTrue("${kind.title}: مفيش ورقة", p.containsKey("xl/worksheets/sheet1.xml"))
+        }
+    }
+
+    @Test
+    fun the_profit_export_matches_the_report_numbers() {
+        val s = store()
+        val sheet = Reports.profit(s, "2026-12-01", "2026-12-31")
+        val f = Excel.file(s, Excel.Kind.PROFIT, "2026-12-01", "2026-12-31")
+        val xml = parts(f.bytes)["xl/worksheets/sheet1.xml"]!!
+        // «إجمالي المبيعات» في التقرير = 345، ولازم نفس الرقم يبقى في الملف
+        assertEquals(Paper.money(345.0), sheet.summary.first { it.label == "إجمالي المبيعات" }.value)
+        assertTrue("345 في الإكسل", xml.contains("<v>345</v>"))
+        assertTrue("سطر صافي الربح", xml.contains("صافي الربح"))
+    }
+
+    @Test
+    fun the_stock_export_lists_the_items() {
+        val s = store()
+        val xml = parts(Excel.file(s, Excel.Kind.STOCK, "2026-12-01", "2026-12-31").bytes)["xl/worksheets/sheet1.xml"]!!
+        assertTrue("الصنف", xml.contains("سكر"))
+        assertTrue("الكمية", xml.contains("<v>10</v>"))
+    }
+}

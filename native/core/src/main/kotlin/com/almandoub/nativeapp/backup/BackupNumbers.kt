@@ -46,6 +46,9 @@ object BackupNumbers {
     val PROJECTED_TABLES: Set<String> = setOf(
         "invoices", "invoice_items", "payments", "customers", "suppliers",
         "products", "stock_movements", "price_lists", "price_list_prices",
+        // **المصروفات بقت مقروءة** (جدول `expenses`)، فبتتدخل في التحقق: لو ملف فيه مصاريف
+        // رجعت على الجهاز من غيرها، التحذير بيطلع — وده اللي التحقق موجود عشانه.
+        "expenses",
     )
 
     private const val EPS = 0.004

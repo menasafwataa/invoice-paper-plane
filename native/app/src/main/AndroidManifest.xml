@@ -70,6 +70,10 @@
             android:name=".ExpensesActivity"
             android:exported="false"
             android:label="المصروفات" />
+        <activity
+            android:name=".ExcelExportActivity"
+            android:exported="false"
+            android:label="تصدير Excel" />
 
         <activity
             android:name=".PartiesActivity"
