@@ -12,6 +12,33 @@ import java.time.ZoneId
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
 
+// ===================== فهارس أعمدة قوايم الأصناف =====================
+// **ثوابت مسماة، مش أرقام سحرية**: أي عمود جديد في أي `SELECT` بيتزاد في **آخره**،
+// والفهرس الجديد بياخد ثابت جديد. غلط فهرس = رقم في مكان رقم في القايمة من غير ما حد ياخد باله.
+
+/** `pageItemsFiltered` — قايمة المخزون: id · name · code · unit · qty_on_hand · qty · min_qty · stopped_at · sale_price. */
+private const val ITEM_COL_ID = 0
+private const val ITEM_COL_NAME = 1
+private const val ITEM_COL_CODE = 2
+private const val ITEM_COL_UNIT = 3
+private const val ITEM_COL_ON_HAND = 4
+private const val ITEM_COL_STORED = 5
+private const val ITEM_COL_MIN_QTY = 6
+private const val ITEM_COL_STOPPED = 7
+private const val ITEM_COL_SALE_PRICE = 8
+
+/** `itemsPage` — منتقي الصنف: id · name · code · alt_code · unit · qty_on_hand · qty · min_qty · sale_price. */
+private const val PICK_COL_ID = 0
+private const val PICK_COL_NAME = 1
+private const val PICK_COL_CODE = 2
+private const val PICK_COL_ALT_CODE = 3
+private const val PICK_COL_UNIT = 4
+private const val PICK_COL_ON_HAND = 5
+private const val PICK_COL_STORED = 6
+private const val PICK_COL_MIN_QTY = 7
+private const val PICK_COL_SALE_PRICE = 8
+
+
 /** الوصول للقاعدة — أندرويد (SQLiteDatabase) أو JVM (JDBC) ورا نفس الواجهة، فالمنطق واحد. */
 interface Sql {
     fun exec(sql: String, args: List<Any?> = emptyList())
@@ -6313,6 +6340,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val stopped: Boolean = false,
         /** **قسم الصنف** — بيبان في القايمة وبيتفلتر بيه. */
         val category: String? = null,
+        /** **سعر البيع** المخزّن على الصنف — شاشة تعديل أسعار البيع الجماعي بتقراه. */
+        val salePrice: Double = 0.0,
     ) {
         /** «خلص» غير «وصل حد الطلب» — وصنف رصيده صفر وحد طلبه صفر مش «وصل حد الطلب». */
         val status: String
@@ -6870,7 +6899,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val (where, args) = itemWhere(f)
         args.add(limit); args.add(offset)
         return sql.query(
-            "SELECT id, name, code, unit, qty_on_hand, qty, min_qty, COALESCE(stopped_at,''), COALESCE(category,'') FROM products WHERE $where " +
+            "SELECT id, name, code, unit, qty_on_hand, qty, min_qty, COALESCE(stopped_at,''), COALESCE(category,''), COALESCE(sale_price,0) FROM products WHERE $where " +
                 "ORDER BY " + itemOrder(f.sort) + " LIMIT ? OFFSET ?",
             args,
         ).map {
@@ -6884,6 +6913,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 minQty = (it[6] as? Number)?.toDouble() ?: 0.0,
                 stopped = (it[7] as? String).orEmpty().isNotBlank(),
                 category = (it[8] as? String)?.ifBlank { null },
+                // العمود العاشر — الثوابت المسماة بتوصل في #583.
+                salePrice = Money.round2((it[9] as? Number)?.toDouble() ?: 0.0),
             )
         }
     }
@@ -6899,6 +6930,51 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     }
 
     /**
+     * **تعديل أسعار البيع الجماعي** (#95): بيمشي على قايمة (صنف، سعر) ويكتب السعر في صف الملف
+     * وفي العمود المقروء بسرعة، وبيسجّل الحركة. بيرجع عدد الأصناف اللي سعرها اتغيّر فعلًا.
+     *
+     * **ما بيلمسش أي فاتورة قديمة**: البنود محفوظة بسعرها التاريخي — التعديل ده على كارت الصنف بس.
+     */
+    fun setSalePrices(updates: List<Pair<String, Double>>): Int {
+        var changed = 0
+        sql.transaction {
+            for ((id, price) in updates) {
+                val now = sql.query("SELECT COALESCE(sale_price,0) FROM products WHERE id = ? LIMIT 1", listOf(id))
+                    .firstOrNull()?.get(0) as? Number ?: continue
+                val before = (now as? Number)?.toDouble() ?: 0.0
+                val newPrice = Money.round2(price)
+                if (Math.abs(before - newPrice) < 0.004) continue
+                updateRowInChunks("products", id) { it.put("sale_price", newPrice) }
+                sql.exec("UPDATE products SET sale_price = ? WHERE id = ?", listOf(newPrice, id))
+                logAdd(id, "item", "تعديل", "سعر البيع", Paper.money(before), Paper.money(newPrice))
+                changed++
+            }
+        }
+        return changed
+    }
+
+    /**
+     * **آخر سعر باع بيه لتاجر معيّن** (#95): لكل صنف، آخر سعر في فاتورة بيع (نقدي أو آجل)
+     * للطرف ده — الأحدث الأول، وأول ظهور للصنف هو المعتمد.
+     */
+    fun lastSalePricesTo(partyId: String): Map<String, Double> {
+        if (partyId.isBlank()) return emptyMap()
+        val out = LinkedHashMap<String, Double>()
+        val rows = sql.query(
+            "SELECT t.product_id, COALESCE(t.price,0) FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id " +
+                "WHERE i.party_id = ? AND COALESCE(i.type,'') IN ('cash_sale','credit_sale') " +
+                "AND COALESCE(i.kept,1) = 1 ORDER BY COALESCE(i.created_ms,0) DESC, i.created_at DESC",
+            listOf(partyId),
+        )
+        for (r in rows) {
+            val pid = r[0] as? String ?: continue
+            if (pid.isBlank() || out.containsKey(pid)) continue
+            out[pid] = Money.round2((r[1] as? Number)?.toDouble() ?: 0.0)
+        }
+        return out
+    }
+
+    /**
      * **قايمة الأصناف للاختيار** (الفاتورة · الطلبية · قوايم الأسعار · اللافتات): الأصناف
      * **الموقوفة مش بتظهر** — قرار مينا ٧ ديسمبر: الموقوف يختفي من قوايم البيع وصفحة الطلب.
      * `includeStopped = true` للحالات اللي محتاجة تشوف الكل (زي البحث في المخزون).
@@ -6908,29 +6984,28 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val q = query?.trim().orEmpty()
         val rows = if (q.isEmpty()) {
             sql.query(
-                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products WHERE " +
-                    companyClause() + stopFilter + " ORDER BY name LIMIT ? OFFSET ?",
-                listOf(limit, offset),
+                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty, COALESCE(sale_price,0) FROM products WHERE " +
+                    companyClause() + stopFilter + " ORDER BY name LIMIT ? OFFSET ?",                listOf(limit, offset),
             )
         } else {
             // **البحث بالكود أو الرقم البديل** — المندوب بيدوّر باللي مكتوب على العلبة.
             sql.query(
-                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products " +
+                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty, COALESCE(sale_price,0) FROM products " +
                     "WHERE (name LIKE ? OR code LIKE ? OR alt_code LIKE ? OR barcode LIKE ?) AND " + companyClause() +
-                    stopFilter + " ORDER BY name LIMIT ? OFFSET ?",
-                listOf("%$q%", "%$q%", "%$q%", "%$q%", limit, offset),
+                    stopFilter + " ORDER BY name LIMIT ? OFFSET ?",                listOf("%$q%", "%$q%", "%$q%", "%$q%", limit, offset),
             )
         }
         return rows.map {
             ItemRow(
-                id = it[0] as String,
-                name = it[1] as? String ?: "",
-                code = it[2] as? String,
-                unit = it[4] as? String,
-                onHand = Money.round2((it[5] as? Number)?.toDouble() ?: 0.0),
-                stored = (it[6] as? Number)?.toDouble() ?: 0.0,
-                minQty = (it[7] as? Number)?.toDouble() ?: 0.0,
-                altCode = it[3] as? String,
+                id = it[PICK_COL_ID] as String,
+                name = it[PICK_COL_NAME] as? String ?: "",
+                code = it[PICK_COL_CODE] as? String,
+                unit = it[PICK_COL_UNIT] as? String,
+                onHand = Money.round2((it[PICK_COL_ON_HAND] as? Number)?.toDouble() ?: 0.0),
+                stored = (it[PICK_COL_STORED] as? Number)?.toDouble() ?: 0.0,
+                minQty = (it[PICK_COL_MIN_QTY] as? Number)?.toDouble() ?: 0.0,
+                altCode = it[PICK_COL_ALT_CODE] as? String,
+                salePrice = Money.round2((it[PICK_COL_SALE_PRICE] as? Number)?.toDouble() ?: 0.0),
             )
         }
     }

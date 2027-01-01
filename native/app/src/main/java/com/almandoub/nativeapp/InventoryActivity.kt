@@ -111,6 +111,10 @@ class InventoryActivity : ChildActivity() {
         root.addView(Tokens.action(this, "قايمة النواقص").apply {
             setOnClickListener { startActivity(Intent(this@InventoryActivity, ShoppingListActivity::class.java)) }
         })
+        // **تعديل أسعار البيع الجماعي** (#95): نسبة على الكل، أو آخر سعر لتاجر، وبعدين حفظ واحد.
+        root.addView(Tokens.action(this, "تعديل الأسعار").apply {
+            setOnClickListener { startActivity(Intent(this@InventoryActivity, BulkPricesActivity::class.java)) }
+        })
         empty = TextView(this).apply {
             textSize = 14f
             setTextColor(Tokens.textMuted)
