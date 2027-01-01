@@ -560,6 +560,46 @@ class PrintingSettingsActivity : ChildActivity() {
             )
         }
 
+        // ——— جدول الموديلات: ماركة/موديل ← البروتوكول وعرض الورق والكثافة ———
+        card.addView(Tokens.labelView(this, "موديل الطابعة").apply { setPadding(0, 12, 0, 0) })
+        card.addView(
+            Tokens.captionView(
+                this,
+                "اختار موديلك مرة واحدة: البروتوكول وعرض الورق والكثافة بيتظبطوا مع بعض. مش لاقيه؟ اختار «مش عارف».",
+            )
+        )
+        val unknown = PrinterModels.UNKNOWN
+        card.addView(
+            Tokens.action(
+                this,
+                (if (PrinterModels.matches(config, unknown)) "✓ " else "") + unknown.brand + " · ESC/POS · ٥٨ مم",
+                primary = PrinterModels.matches(config, unknown),
+            ).apply {
+                setOnClickListener {
+                    PrinterStore.update(this@PrintingSettingsActivity) { PrinterModels.apply(it, unknown) }
+                    build()
+                }
+            }
+        )
+        for ((brand, models) in PrinterModels.byBrand()) {
+            card.addView(Tokens.captionView(this, brand))
+            for (m in models) {
+                val on = PrinterModels.matches(config, m)
+                card.addView(
+                    Tokens.action(
+                        this,
+                        (if (on) "✓ " else "") + m.name + " · " + m.width.label + (if (m.dots > 0) " (" + m.dots + " نقطة)" else ""),
+                        primary = on,
+                    ).apply {
+                        setOnClickListener {
+                            PrinterStore.update(this@PrintingSettingsActivity) { PrinterModels.apply(it, m) }
+                            build()
+                        }
+                    }
+                )
+            }
+        }
+
         // النسخ واللوجو والعربي
         card.addView(Tokens.labelView(this, "عدد النسخ").apply { setPadding(0, 10, 0, 0) })
         val copies = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
