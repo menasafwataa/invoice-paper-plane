@@ -55,7 +55,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         const val SCHEMA_VERSION = 15
 
         /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings` + الباركود + الضريبة + عروض الكميات + المندوبين والرقم البديل + المصروفات). */
-        const val ADDITIONS = "8"
+        const val ADDITIONS = "9"
 
         /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
         const val PARTY_INDEX_VERSION = "1"
@@ -332,7 +332,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 rep_id TEXT, rep_name TEXT, commission_rate REAL, commission_fixed REAL, commission_amount REAL,
                 -- **نوع الطرف منسوخ على المستند** (١ يناير ٢٠٢٧): فلتر «عملاء/موردين» على مليون صف
                 -- بيلف على الجدول كله لو اتحسب بـsubquery، وبالفهرس هنا بقت أول ٥٠ صف في ١ مللي.
-                party_kind TEXT
+                party_kind TEXT,
+                -- **طريقة الدفع الأولى على المستند** (١ يناير ٢٠٢٧): منسوخة من `paid_parts` عشان
+                -- فلتر «طريقة الدفع» يبقى على فهرس، مش `LIKE` على نص JSON بيمسح الجدول.
+                pay_method TEXT
             )"""
         )
         sql.exec(
@@ -543,6 +546,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         // الـALTER بيفشل لو العمود موجود (وبنمسكه)، والفهارس `IF NOT EXISTS`.
         for (alter in listOf(
             "ALTER TABLE invoices ADD COLUMN party_kind TEXT",
+            "ALTER TABLE invoices ADD COLUMN pay_method TEXT",
             "ALTER TABLE products ADD COLUMN unit3_name TEXT",
             "ALTER TABLE products ADD COLUMN unit3_factor REAL",
             "ALTER TABLE products ADD COLUMN unit3_price REAL",
@@ -605,6 +609,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.exec("CREATE INDEX IF NOT EXISTS i_prod_barcode ON products(barcode)")
         // **فهرس نوع الطرف بالترتيب الافتراضي**: من غيره فلتر «عملاء» بيفرز ٨٩٪ من الجدول.
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_kind_created ON invoices(party_kind, created_at DESC, number_tail DESC, id DESC)")
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_method_created ON invoices(pay_method, created_at DESC, number_tail DESC, id DESC)")
+        // **تعبئة طريقة الدفع للصفوف القديمة** — من `paid_parts` (JSON). لو SQLite من غير JSON1
+        // الأمر بيفشل بهدوء والفلتر بيرجع للـLIKE على النص.
+        try {
+            sql.exec("UPDATE invoices SET pay_method = json_extract(paid_parts, '\$[0].method') WHERE pay_method IS NULL AND paid_parts IS NOT NULL")
+        } catch (ignored: Throwable) {
+        }
         // **تعبئة نوع الطرف للصفوف القديمة** — مرة واحدة وقت الترقية (بره مسار الفتح العادي).
         try {
             sql.exec("UPDATE invoices SET party_kind = (SELECT kind FROM parties p WHERE p.id = invoices.party_id) WHERE party_kind IS NULL")
@@ -891,6 +902,12 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 "UPDATE invoices SET party_kind = (SELECT kind FROM parties p WHERE p.id = invoices.party_id) WHERE id = ?",
                 listOf(id),
             )
+            // طريقة الدفع الأولى على المستند (نفس اللي في `paid_parts`).
+            val parts = row.optJSONArray("paid_parts")
+            val method = parts?.optJSONObject(0)?.optString("method")?.takeIf { it.isNotBlank() }
+            if (method != null) {
+                sql.exec("UPDATE invoices SET pay_method = ? WHERE id = ?", listOf(method, id))
+            }
         } catch (ignored: Throwable) {
         }
     }
@@ -5623,6 +5640,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val partyId: String? = null,
         /** **نوع الطرف**: `customer` عملاء · `supplier` موردين — بيتجمع مع باقي الفلاتر. */
         val partyKind: String? = null,
+        /** **طريقة الدفع** على المستند (كاش/فودافون كاش/…): أول طريقة في `paid_parts`. */
+        val payMethod: String? = null,
+        /** **مرتجعات بزيادة عن المباع**: مرتجع إجماليه أكبر من الفاتورة الأصلية. */
+        val returnsOverSale: Boolean = false,
         /** `paid` مدفوع · `credit` آجل · `overdue` متأخر (آجل ومستحق قبل [overdueDay]). */
         val status: String? = null,
         val overdueDay: String? = null,
@@ -5637,6 +5658,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             put("types", JSONArray(types))
             put("party", partyId ?: "")
             put("partyKind", partyKind ?: "")
+            put("payMethod", payMethod ?: "")
+            put("overSale", returnsOverSale)
             put("status", status ?: "")
             put("overdue", overdueDay ?: "")
             put("sort", sort)
@@ -5655,6 +5678,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                         types = (0 until arr.length()).map { arr.optString(it, "") }.filter { it.isNotBlank() },
                         partyId = o.optString("party", "").ifBlank { null },
                         partyKind = o.optString("partyKind", "").ifBlank { null },
+                        payMethod = o.optString("payMethod", "").ifBlank { null },
+                        returnsOverSale = o.optBoolean("overSale", false),
                         status = o.optString("status", "").ifBlank { null },
                         overdueDay = o.optString("overdue", "").ifBlank { null },
                         sort = o.optString("sort", "date_desc").ifBlank { "date_desc" },
@@ -5689,6 +5714,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         f.partyKind?.takeIf { it.isNotBlank() }?.let {
             where.add("party_kind = ?")
             args.add(it)
+        }
+        f.payMethod?.takeIf { it.isNotBlank() }?.let {
+            where.add("pay_method = ?")
+            args.add(it)
+        }
+        if (f.returnsOverSale) {
+            // **مرتجع بزيادة عن المباع**: مقارنة بإجمالي الفاتورة الأصلية — على مجموعة المرتجعات بس
+            // (فهرس النوع بيضيّقها)، مش على الجدول كله.
+            where.add("type IN ('sale_return','purchase_return') AND ref_invoice_id IS NOT NULL")
+            where.add("COALESCE(total,0) > COALESCE((SELECT o.total FROM invoices o WHERE o.id = invoices.ref_invoice_id), 0)")
         }
         val q = f.query?.trim().orEmpty()
         if (q.isNotEmpty()) {

@@ -198,7 +198,7 @@ class CustodyStore(sql: Sql, private val store: BackupStore) : RowFile(sql, stor
         }
         args.add(limit); args.add(offset)
         return sql.query(
-            "SELECT $COLUMNS FROM rep_advances WHERE $w ORDER BY COALESCE(created_ms,0) DESC, id DESC LIMIT ? OFFSET ?",
+            "SELECT $COLUMNS FROM rep_advances WHERE $w ORDER BY COALESCE(created_ms,0) DESC, rowid DESC LIMIT ? OFFSET ?",
             args,
         ).map { row(it) }
     }
