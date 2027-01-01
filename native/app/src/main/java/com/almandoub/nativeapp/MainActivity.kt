@@ -517,15 +517,15 @@ class MainActivity : Activity() {
             })
         }
         if (StoreInfo.can(this, "cheques")) {
-            barViews.add(actionTile("الشيكات", "◫", Tokens.negative, Tokens.coralDark) {
+            barViews.add(actionTile("الشيكات", R.drawable.ic_cheque, Tokens.negative, Tokens.coralDark) {
                 startActivity(Intent(this, ChequesActivity::class.java))
             })
         }
         if (StoreInfo.can(this, "stock")) {
-            barViews.add(actionTile("المخازن", "▧", Tokens.warning, Tokens.mangoDark) {
+            barViews.add(actionTile("المخازن", R.drawable.ic_warehouse, Tokens.warning, Tokens.mangoDark) {
                 startActivity(Intent(this, WarehousesActivity::class.java))
             })
-            barViews.add(actionTile("العهدة", "◉", Tokens.purchase, Tokens.violetDark) {
+            barViews.add(actionTile("العهدة", R.drawable.ic_custody, Tokens.purchase, Tokens.violetDark) {
                 startActivity(Intent(this, CustodyActivity::class.java))
             })
         }
@@ -1132,6 +1132,59 @@ class MainActivity : Activity() {
         }
         val s = (30 * d).toInt()
         tile.addView(chip, LinearLayout.LayoutParams(s, s))
+        tile.addView(
+            TextView(this).apply {
+                text = label
+                textSize = 12f
+                gravity = Gravity.CENTER
+                setTextColor(Tokens.surface)
+                setTypeface(Fonts.weight(this@MainActivity, Fonts.BOLD))
+                setPadding(0, dp(6), 0, 0)
+            },
+        )
+        return tile
+    }
+
+    /**
+     * **بلاطة بأيقونة مرسومة** (`res/drawable`) بدل حرف.
+     *
+     * الحروف الهندسية اللي كانت متعيّنة لـ«العهدة» (◉) و«المخازن» (▧) و«الشيكات» (◫) هي
+     * **حروف من خط الجهاز مش صور**: الجهاز اللي خطه مالوش الشكل ده بيرسم مكانها مربع أو
+     * مستطيل أو دايرة فاضية — وده اللي مينا شافه على تليفونه. الأيقونات دي vector جوه
+     * التطبيق، فشكلها واحد على كل جهاز، وبنفس مقاس ولون شيب باقي البلاطات (٣٠dp أبيض،
+     * أيقونة ١٨dp بلون البلاطة).
+     */
+    private fun actionTile(label: String, iconRes: Int, base: Int, dark: Int, onClick: () -> Unit): View {
+        val d = resources.displayMetrics.density
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = Tokens.tile(this@MainActivity, base, dark)
+            setPadding(dp(6), dp(10), dp(6), dp(12))
+            isClickable = true
+            isFocusable = true
+            minimumHeight = (84 * d).toInt()
+            setOnClickListener { onClick() }
+        }
+        val chip = LinearLayout(this).apply {
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                cornerRadius = 11 * d
+                setColor(Tokens.surface)
+            }
+        }
+        val side = (30 * d).toInt()
+        val glyph = (18 * d).toInt()
+        chip.addView(
+            android.widget.ImageView(this).apply {
+                setImageResource(iconRes)
+                setColorFilter(base)
+                contentDescription = label
+            },
+            LinearLayout.LayoutParams(glyph, glyph),
+        )
+        tile.addView(chip, LinearLayout.LayoutParams(side, side))
         tile.addView(
             TextView(this).apply {
                 text = label
