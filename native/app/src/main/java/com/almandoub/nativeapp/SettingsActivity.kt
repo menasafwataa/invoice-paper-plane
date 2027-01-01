@@ -383,6 +383,17 @@ class SettingsActivity : ChildActivity() {
         privacyCard.addView(small("الإعلانات بتموّل النسخة المجانية. التفعيل بيشيل إعلان التخطي، والبانر بيفضل."))
         col.addView(privacyCard)
 
+        // **«عن البرنامج»**: الإصدار · الدعم على واتساب · سياسة الخصوصية + لينك الصفحة على النت.
+        val aboutCard = card()
+        aboutCard.addView(title("عن البرنامج"))
+        aboutCard.addView(
+            Tokens.action(this, "عن البرنامج والدعم وسياسة الخصوصية").apply {
+                setOnClickListener { startActivity(Intent(this@SettingsActivity, AboutActivity::class.java)) }
+            }
+        )
+        aboutCard.addView(small("الإصدار اللي على الجهاز · رقم الدعم على واتساب · سياسة الخصوصية ولينك الصفحة."))
+        col.addView(aboutCard)
+
         setContentView(scroll)
     }
 
