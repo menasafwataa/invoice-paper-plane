@@ -27,4 +27,13 @@ object PaidGate {
         builder.show()
         return false
     }
+
+    /**
+     * **تصريح للدوال المدفوعة في `core`**: بيعرض السبب ويرجّع `null` لو مش مسموح، أو التصريح
+     * اللي الدالة المدفوعة بتقبله. مفيش طريقة تانية تعمل `PaidEntitlement`.
+     */
+    fun grant(activity: Activity, feature: PaidFeature): PaidEntitlement? {
+        if (!check(activity, feature)) return null
+        return PaidEntitlement.grant(feature, LicenseStore.status(activity))
+    }
 }

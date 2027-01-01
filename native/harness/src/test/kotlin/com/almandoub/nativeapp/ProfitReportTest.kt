@@ -47,6 +47,10 @@ class ProfitReportTest {
         createStatement().use { it.execute(sql) }
     }
 
+    /** تصريح مدفوع للاختبار — نفس اللي البوابة بتصدره بعد التحقق. */
+    private fun grant(feature: PaidFeature = PaidFeature.PROFIT): PaidEntitlement =
+        PaidEntitlement.grant(feature, Entitlement.Paid("2027-06-30", "ABCDE-FGHIJ", 100))!!
+
     private fun seed(conn: Connection) {
         conn.exec("INSERT INTO parties(id, kind, name, opening_balance, balance) VALUES('c1','customer','عميل أ',0,1470)")
         conn.exec("INSERT INTO parties(id, kind, name, opening_balance, balance) VALUES('s1','supplier','مورد أ',0,-300)")
@@ -100,7 +104,7 @@ class ProfitReportTest {
         seed(conn)
         store.saveExpense("إيجار المحل", "إيجار", 30.0, "2026-12-15")
 
-        val sheet = Reports.profit(store, "2026-12-01", "2026-12-31")
+        val sheet = Reports.profit(store, "2026-12-01", "2026-12-31", grant = grant())
         val v = sheet.summary.associate { it.label to it.value }
         fun money(x: Double) = Paper.money(x)
 
@@ -163,7 +167,7 @@ class ProfitReportTest {
         val (store, conn) = open()
         seed(conn)
         store.saveExpense("إيجار المحل", "إيجار", 30.0, "2026-12-15")
-        val sheet = Reports.profit(store, "2026-12-01", "2026-12-31")
+        val sheet = Reports.profit(store, "2026-12-01", "2026-12-31", grant = grant())
         val a4 = Reports.html(sheet, "بقالة النور", thermal = false)
         val thermal = Reports.html(sheet, "بقالة النور", thermal = true)
         for (paper in listOf(a4, thermal)) {

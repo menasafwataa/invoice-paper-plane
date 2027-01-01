@@ -96,7 +96,8 @@ object Reports {
         today: String,
         now: Instant = Instant.now(),
     ): Sheet = when (kind) {
-        Kind.PROFIT -> profit(db, from, to, now)
+        // الأرباح مش بتتحسب من هنا خالص: ليها بوابة وتصريح (شوف `profit`).
+        Kind.PROFIT -> error("تقرير الأرباح بيتفتح بالتصريح المدفوع بس — استخدم Reports.profit(db, from, to, now, grant).")
         Kind.BY_CUSTOMER -> byCustomer(db, from, to, now)
         Kind.BY_REP -> byRep(db, from, to, now)
         Kind.BY_EMPLOYEE -> stub(
@@ -152,7 +153,15 @@ object Reports {
      * مبيعات ١٬٠٠٠ تكلفتها ٦٠٠ ⇒ أرباح ٤٠٠. مرتجع ٢٠٠ تكلفته ١٢٠ ⇒ ربح مرتجع ٨٠.
      * خصم ٥٠، مصروفات ٣٠ ⇒ ٤٠٠ − ٨٠ − ٥٠ − ٣٠ = ٢٤٠.
      */
-    fun profit(db: BackupStore, from: String, to: String, now: Instant = Instant.now()): Sheet {
+    fun profit(
+        db: BackupStore,
+        from: String,
+        to: String,
+        now: Instant = Instant.now(),
+        /** **البوابة**: الأرباح مدفوعة، ومفيش تصريح ⇒ مفيش رقم. */
+        grant: PaidEntitlement,
+    ): Sheet {
+        require(grant.covers(PaidFeature.PROFIT)) { "تقرير الأرباح محتاج تصريح مدفوع للميزة دي." }
         val sale = side(db, from, to, listOf("cash_sale", "credit_sale"))
         val ret = side(db, from, to, listOf("sale_return"))
         // **البنود اللي من غير تكلفة مسجّلة بره الربح**: بيعها مش ربح، وبيعها مش تكلفة —

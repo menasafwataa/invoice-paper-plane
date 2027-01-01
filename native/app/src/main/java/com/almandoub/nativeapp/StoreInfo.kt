@@ -86,6 +86,30 @@ object StoreInfo {
         return null
     }
 
+    /**
+     * **استرداد الملكية لمرة واحدة** (قرار مينا): جهاز عليه ترخيص موقّع سليم ومفيش رقم سري
+     * ودوره مش مالك ⇒ يبقى مالك، عشان صاحب الحساب الدافع ما يقفلش على نفسه.
+     * بيحصل **مرة واحدة**، والتاريخ بيتسجل في `owner_recovery_at`.
+     */
+    fun applyOwnershipRecovery(ctx: Context) {
+        if (!ownerRecoveryAt(ctx).isNullOrBlank()) return
+        val due = Entitlements.ownershipRecoveryDue(
+            entitlement = LicenseStore.status(ctx),
+            role = roleOf(ctx),
+            pinSet = hasRolePin(ctx),
+            alreadyDone = false,
+        )
+        if (!due) return
+        if (!SecureStore.put(ctx, "role", Role.OWNER.key)) {
+            prefs(ctx).edit().putString("role", Role.OWNER.key).apply()
+        }
+        prefs(ctx).edit().putString("owner_recovery_at", LicenseStore.today(ctx)).apply()
+    }
+
+    /** تاريخ استرداد الملكية (لو حصل) — بيتعرض في شاشة الفريق للسجل. */
+    fun ownerRecoveryAt(ctx: Context): String? =
+        prefs(ctx).getString("owner_recovery_at", "")?.takeIf { it.isNotBlank() }
+
     // ——— الرقم السري لصاحب الحساب: مُهشَّر بملح، ما بيتخزنش نص ———
 
     fun hasRolePin(ctx: Context): Boolean = !prefs(ctx).getString("role_pin_hash", "").isNullOrBlank()
