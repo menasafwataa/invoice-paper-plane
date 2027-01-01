@@ -1186,6 +1186,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
         val invWhere = ArrayList<String>(2)
         val invArgs = ArrayList<Any?>(2)
+        // **نسخة واحدة من كل مستند**: النسخة المكررة (`kept = 0`) ما بتاكلش من حوض السندات
+        // وتقلّل «باقي» الأصلية.
+        invWhere.add("COALESCE(kept,1) = 1")
         if (partyKey != null) { invWhere.add("party_key = ?"); invArgs.add(partyKey) }
         if (invoiceId != null) { invWhere.add("id = ?"); invArgs.add(invoiceId) }
         val invoices = sql.query(
@@ -1248,7 +1251,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             if (p.invoiceId != null) continue
             val party = p.party ?: continue
             if (p.amount == 0.0) continue
-            pool[party] = Money.round2((pool[party] ?: 0.0) + p.amount)
+            // **الإشارة من الاتجاه**: القبض من العميل (والدفع للمورد) بيقلّل الدين، والعكس
+            // (صرف لعميل أو قبض من مورد) **مش** بيقلّله. قبل كده كان بيتجمع بالموجب على طول،
+            // فسند صرف ٥٠٠ على عميل عليه ١٠٠٠ كان بيخلّي «الباقي» ٥٠٠ بدل ١٠٠٠.
+            val signed = -voucherEffect(p.partyType, p.direction, p.amount)
+            pool[party] = Money.round2((pool[party] ?: 0.0) + signed)
         }
 
         // ٣) التوزيع: الأقدم أولًا على فواتير نفس الطرف اللي عليها دين.
@@ -2586,8 +2593,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             moves.getOrPut(pid) { ArrayList() }.add(Move(id, at, true, if (tail < 0) null else tail, delta))
         }
 
-        // السندات المربوطة بفاتورة واتجاهها ناحية الطرف — دول أثر الفاتورة حسبهم، مش «بعدها».
-        val countedIn = HashMap<String, MutableSet<String>>()
+        // السندات المربوطة بفاتورة بتدخل السلسلة كحركة عادية. **ما تتستثناش من «السندات اللي
+        // بعده»**: أثر الفاتورة = `total − paid` والعمود `paid` ما بيتكتبش فيه السند المربوط
+        // (`saveVoucher` بيكتب في `payments` بس)، فاستثناؤه كان بيخلّي «الحساب الحالي» ينقص
+        // بقيمة السند والسلسلة تقفز في المستند اللي بعده.
         for (r in sql.query(
             """SELECT id, COALESCE(party_type,''), party_id, invoice_id, direction,
                       COALESCE(created_ms,0), COALESCE(voucher_delta,0)
@@ -2606,15 +2615,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val owner = direct ?: invoiceId?.let { partyOf[it] } ?: continue
             if ((kind[owner] ?: "customer") != side) continue
             moves.getOrPut(owner) { ArrayList() }.add(Move(id, at, false, null, delta))
-            val normalDir = if (side == "supplier") "out" else "in"
-            if (invoiceId != null && (direction ?: normalDir) == normalDir) {
-                countedIn.getOrPut(invoiceId) { HashSet() }.add(id)
-            }
         }
-
-        // **مجموع السندات اللي بعد كل موضع** — مرة واحدة لكل طرف، بدل حلقة جوه حلقة (كانت O(ك²)).
-        val countedBy = HashMap<String, MutableList<String>>()
-        for ((inv, set) in countedIn) for (pay in set) countedBy.getOrPut(pay) { ArrayList() }.add(inv)
 
         for ((pid, list) in moves) {
             list.sortWith(Comparator { a, b ->
@@ -2628,26 +2629,18 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 val mv = list[k]
                 suffixVoucher[k] = suffixVoucher[k + 1] + if (mv.isInvoice) 0.0 else mv.delta
             }
-            val countedTotal = HashMap<String, Double>()
-            for (mv in list) {
-                if (mv.isInvoice) continue
-                countedBy[mv.id]?.forEach { countedTotal[it] = (countedTotal[it] ?: 0.0) + mv.delta }
-            }
-            val countedSeen = HashMap<String, Double>()
             var running = opening[pid] ?: 0.0
             for (i in list.indices) {
                 val m = list[i]
                 val before = Money.round2(running)
                 running = Money.round2(running + m.delta)
-                if (!m.isInvoice) {
-                    countedBy[m.id]?.forEach { countedSeen[it] = (countedSeen[it] ?: 0.0) + m.delta }
-                    continue
-                }
+                if (!m.isInvoice) continue
                 // **«الحساب الحالي» = السابق + أثر المستند + السندات اللي بعده**: كده الخمسة سطور
                 // بتقفل حسابيًا (السابق + الفاتورة − المدفوع = الحالي) على أي فاتورة، مهما كان
                 // فيه مستندات بعدها. الفواتير اللي بعدها **مش** داخلة — السؤال «بعد الفاتورة دي».
                 // المجموع بيتحسب بالفرق: كل السندات بعد الموضع − سندات المستند اللي عدّت عليه.
-                val after = suffixVoucher[i + 1] - ((countedTotal[m.id] ?: 0.0) - (countedSeen[m.id] ?: 0.0))
+                // **كل السندات اللي بعده** — المربوط والحر. أي استثناء هنا بيعمل قفزة في السلسلة.
+                val after = suffixVoucher[i + 1]
                 val current = Money.round2(before + (effect[m.id] ?: 0.0) + after)
                 sql.exec(
                     "UPDATE invoices SET previous = ?, balance_after = ? WHERE id = ?",

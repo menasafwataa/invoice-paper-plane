@@ -30,6 +30,167 @@ fun main(args: Array<String>) {
     }
 
     val conn = DriverManager.getConnection("jdbc:sqlite:$path")
+    if (args.contains("--audit")) {
+        // **جرد الأرصدة قبل/بعد على بيانات مينا الحقيقية**: بيفتح نسخة مؤقتة، بيستورد النسخة
+        // الاحتياطية، وبيطلّع رصيد كل طرف وباقي/حساب كل فاتورة في ملف JSON عشان يتقارن.
+        val out = args.firstOrNull { it.startsWith("--out=") }?.substringAfter('=') ?: "/tmp/audit.json"
+        val backup = args.firstOrNull { it.startsWith("--backup=") }?.substringAfter('=') ?: "/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz"
+        val tmp = File.createTempFile("audit", ".db").also { it.delete() }
+        val c2 = DriverManager.getConnection("jdbc:sqlite:${tmp.path}")
+        val s2 = BackupStore(JdbcSql(c2)) { 0L }
+        s2.createSchema()
+        s2.markSchemaReady()
+        val t0 = System.nanoTime()
+        java.io.FileInputStream(backup).use { s2.importBackup(it) }
+        println("استورد في ${(System.nanoTime() - t0) / 1_000_000} مللي")
+        val sb = StringBuilder()
+        fun q(sql: String): List<List<Any?>> {
+            val st = c2.createStatement()
+            val rs = st.executeQuery(sql)
+            val cols = rs.metaData.columnCount
+            val rows = ArrayList<List<Any?>>()
+            while (rs.next()) rows.add((1..cols).map { rs.getObject(it) })
+            rs.close(); st.close()
+            return rows
+        }
+        fun esc(v: Any?): String = when (v) {
+            null -> "null"
+            is Number -> v.toString()
+            else -> "\"" + v.toString().replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+        }
+        sb.append("{\"parties\":[")
+        q("SELECT id, COALESCE(name,''), COALESCE(balance,0), COALESCE(opening_balance,0) FROM parties ORDER BY id").forEachIndexed { i, r ->
+            if (i > 0) sb.append(',')
+            sb.append("{\"id\":").append(esc(r[0])).append(",\"name\":").append(esc(r[1]))
+                .append(",\"balance\":").append(esc(r[2])).append(",\"opening\":").append(esc(r[3])).append('}')
+        }
+        sb.append("],\"invoices\":[")
+        q("SELECT id, COALESCE(number,''), COALESCE(party_id,''), COALESCE(type,''), COALESCE(total,0), COALESCE(paid,0), COALESCE(remaining,0), COALESCE(previous,0), COALESCE(balance_after,0), COALESCE(paid_shown,0), COALESCE(kept,1) FROM invoices ORDER BY id").forEachIndexed { i, r ->
+            if (i > 0) sb.append(',')
+            sb.append("{\"id\":").append(esc(r[0])).append(",\"number\":").append(esc(r[1]))
+                .append(",\"party\":").append(esc(r[2])).append(",\"type\":").append(esc(r[3]))
+                .append(",\"total\":").append(esc(r[4])).append(",\"paid\":").append(esc(r[5]))
+                .append(",\"remaining\":").append(esc(r[6])).append(",\"previous\":").append(esc(r[7]))
+                .append(",\"after\":").append(esc(r[8])).append(",\"paidShown\":").append(esc(r[9]))
+                .append(",\"kept\":").append(esc(r[10])).append('}')
+        }
+        sb.append("],\"payments\":[")
+        q("SELECT id, COALESCE(party_id,''), COALESCE(invoice_id,''), COALESCE(direction,''), COALESCE(party_type,''), COALESCE(amount,0), COALESCE(voucher_delta,0) FROM payments ORDER BY id").forEachIndexed { i, r ->
+            if (i > 0) sb.append(',')
+            sb.append("{\"id\":").append(esc(r[0])).append(",\"party\":").append(esc(r[1]))
+                .append(",\"invoice\":").append(esc(r[2])).append(",\"direction\":").append(esc(r[3]))
+                .append(",\"partyType\":").append(esc(r[4])).append(",\"amount\":").append(esc(r[5]))
+                .append(",\"delta\":").append(esc(r[6])).append('}')
+        }
+        sb.append("]}")
+        File(out).writeText(sb.toString())
+        println("AUDIT $out  أطراف=" + q("SELECT COUNT(*) FROM parties")[0][0] + " فواتير=" + q("SELECT COUNT(*) FROM invoices")[0][0] + " سندات=" + q("SELECT COUNT(*) FROM payments")[0][0])
+        c2.close()
+        tmp.delete()
+        return
+    }
+    if (args.contains("--xlsx")) {
+        // **قارئ xlsx على ملف حقيقي**: بنبني ملف إكسل (zip + XML) ونقراه بالبث ونقارن.
+        var fails = 0
+        fun check(label: String, got: Any?, want: Any?) {
+            val ok = got == want
+            if (!ok) fails++
+            println((if (ok) "✓ " else "✗ ") + label + " = " + got + (if (ok) "" else "  (المتوقع $want)"))
+        }
+        val f = File.createTempFile("sheet", ".xlsx")
+        java.util.zip.ZipOutputStream(f.outputStream()).use { z ->
+            fun put(name: String, body: String) {
+                z.putNextEntry(java.util.zip.ZipEntry(name))
+                z.write(body.toByteArray(Charsets.UTF_8))
+                z.closeEntry()
+            }
+            put("xl/workbook.xml", "<workbook><sheets><sheet name=\"فواتير\" sheetId=\"1\" r:id=\"rId1\"/><sheet name=\"عملاء\" sheetId=\"2\" r:id=\"rId2\"/></sheets></workbook>")
+            put("xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\"/><Relationship Id=\"rId2\" Target=\"worksheets/sheet2.xml\"/></Relationships>")
+            put("xl/sharedStrings.xml", "<sst>" + listOf("كشف حساب العملاء", "اسم العميل", "رقم الفاتورة", "التاريخ", "الإجمالي (ج.م)", "المدفوع", "الباقي", "محمد, أحمد", "ملاحظة &amp; كلام").joinToString("") { "<si><t>$it</t></si>" } + "</sst>")
+            put(
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><sheetData>" +
+                    "<row r=\"1\"><c r=\"A1\" t=\"s\"><v>0</v></c></row>" +
+                    "<row r=\"7\">" + (1..6).joinToString("") { "<c r=\"${('A' + it - 1)}7\" t=\"s\"><v>$it</v></c>" } + "</row>" +
+                    "<row r=\"8\"><c r=\"A8\" t=\"s\"><v>7</v></c><c r=\"B8\"><v>1001</v></c><c r=\"C8\"><v>46000</v></c><c r=\"D8\"><v>1500.5</v></c><c r=\"E8\"><v>500</v></c><c r=\"F8\"><v>1000.5</v></c></row>" +
+                    "<row r=\"9\"><c r=\"A9\" t=\"s\"><v>8</v></c><c r=\"C9\"><v>46001</v></c><c r=\"D9\"><v>200</v></c></row>" +
+                    "<row r=\"10\"><c r=\"A10\" t=\"inlineStr\"><is><t>ملاحظة &amp; كلام</t></is></c></row>" +
+                    "</sheetData></worksheet>",
+            )
+            put("xl/worksheets/sheet2.xml", "<worksheet><sheetData><row r=\"1\"><c r=\"A1\" t=\"inlineStr\"><is><t>سعيد</t></is></c></row></sheetData></worksheet>")
+        }
+        check("أسماء الشيتات", XlsxReader.sheets { f.inputStream() }, listOf("فواتير", "عملاء"))
+        val rows = ArrayList<List<String>>()
+        XlsxReader.rows({ f.inputStream() }, 0) { rows.add(it) }
+        check("عدد الصفوف", rows.size, 5)
+        check("سطر الشعار", rows[0].firstOrNull(), "كشف حساب العملاء")
+        check("عناوين في الصف السابع", rows[1].take(6), listOf("اسم العميل", "رقم الفاتورة", "التاريخ", "الإجمالي (ج.م)", "المدفوع", "الباقي"))
+        check("اسم فيه فاصلة", rows[2][0], "محمد, أحمد")
+        check("رقم", rows[2][1], "1001")
+        check("تاريخ تسلسلي", SheetImport.date(rows[2][2]), "2025-12-09")
+        check("مبلغ", SheetImport.number(rows[2][3]), 1500.5)
+        check("خلية ناقصة في النص", rows[3][1], "")
+        check("كيان XML جوه خلية", rows.getOrNull(4)?.firstOrNull(), "ملاحظة & كلام")
+        val r2 = ArrayList<List<String>>()
+        XlsxReader.rows({ f.inputStream() }, 1) { r2.add(it) }
+        check("شيت تاني inlineStr", r2.firstOrNull()?.firstOrNull(), "سعيد")
+        // نفس منطق الاستيراد على الصفوف اللي طلعت من الإكسل
+        val fields = listOf("party_name", "doc_number", "doc_date", "doc_total", "doc_paid", "doc_remaining")
+        check("صف العناوين", SheetImport.headerRow(rows, fields), 1)
+        check("تخمين الإجمالي", SheetImport.guess(rows[1], fields)[3], "doc_total")
+        f.delete()
+        println(if (fails == 0) "XLSX PASS" else "XLSX FAIL ($fails)")
+        return
+    }
+    if (args.any { it == "--price" || it.startsWith("--price=") }) {
+        // **استعلام السعر على صنف عنده N فاتورة شراء** — قاعدة مؤقتة، أرقام من الاستعلام نفسه.
+        val n = args.firstOrNull { it.startsWith("--price=") }?.substringAfter('=')?.toInt() ?: 500
+        val tmp = File.createTempFile("price", ".db").also { it.delete() }
+        val c2 = DriverManager.getConnection("jdbc:sqlite:${tmp.path}")
+        val s2 = BackupStore(JdbcSql(c2)) { 0L }
+        s2.createSchema()
+        s2.markSchemaReady()
+        c2.createStatement().use { st ->
+            st.execute("INSERT INTO products(id,name,code,qty,unit,sale_price,cost_price) VALUES('p1','صنف التجربة','SKU1',0,'علبة',20,10)")
+        }
+        val insInv = c2.prepareStatement(
+            "INSERT INTO invoices(id,number,number_tail,type,party_id,party_name,total,paid,created_at,cairo_day,cairo_month,payment_recorded,kept,created_ms,stock_applied) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        )
+        val insLine = c2.prepareStatement(
+            "INSERT INTO invoice_items(id,invoice_id,product_id,product_name,unit,qty,price,total,unit_factor) VALUES(?,?,?,?,?,?,?,?,?)",
+        )
+        val base = java.time.LocalDate.of(2025, 1, 1).toEpochDay()
+        for (k in 1..n) {
+            val day = java.time.LocalDate.ofEpochDay(base + k).toString()
+            val ms = (base + k) * 86_400_000L + 43_200_000L
+            insInv.setString(1, "inv$k"); insInv.setString(2, "P-$k"); insInv.setInt(3, k); insInv.setString(4, "purchase")
+            insInv.setString(5, "s1"); insInv.setString(6, "مورد التجربة"); insInv.setDouble(7, 2 * (100.0 + k)); insInv.setDouble(8, 0.0)
+            insInv.setString(9, day + "T10:00:00Z"); insInv.setString(10, day); insInv.setString(11, day.substring(0, 7))
+            insInv.setInt(12, 1); insInv.setInt(13, 1); insInv.setLong(14, ms); insInv.setInt(15, 1)
+            insInv.executeUpdate()
+            insLine.setString(1, "l$k"); insLine.setString(2, "inv$k"); insLine.setString(3, "p1"); insLine.setString(4, "صنف التجربة")
+            insLine.setString(5, "علبة"); insLine.setDouble(6, 2.0); insLine.setDouble(7, 100.0 + k); insLine.setDouble(8, 2 * (100.0 + k)); insLine.setDouble(9, 1.0)
+            insLine.executeUpdate()
+        }
+        insInv.close(); insLine.close()
+        fun three(label: String, block: () -> Any?) {
+            val ts = ArrayList<Long>()
+            var out: Any? = null
+            repeat(3) { val t = System.nanoTime(); out = block(); ts.add((System.nanoTime() - t) / 1_000_000) }
+            println("| $label | ${ts[0]} | ${ts[1]} | ${ts[2]} |  ← $out")
+        }
+        val sum = s2.purchasePriceSummary("p1")
+        println("عدد مرات الشراء = ${sum?.count} · آخر ${sum?.last} · أقل ${sum?.lowest} · متوسط آخر ٣ ${sum?.avgLast3}")
+        three("ملخص السعر (٣ استعلامات)") { s2.purchasePriceSummary("p1")?.count }
+        three("صفحة أولى (٥ أسطر)") { s2.purchasePricePage("p1", 0, 5).size }
+        three("«المزيد» (٥ اللي بعدهم)") { s2.purchasePricePage("p1", 5, 5).size }
+        three("صفحة ٢٠ سطر") { s2.purchasePricePage("p1", 0, 20).size }
+        val p = s2.purchasePricePage("p1", 0, 5)
+        println("أول ٥: " + p.joinToString(" · ") { it.date + "/" + it.price })
+        println("مفيش مشتريات: " + (s2.purchasePriceSummary("nope") ?: "null (بيقول مفيش مشتريات)"))
+        c2.close(); tmp.delete()
+        return
+    }
     if (args.contains("--sheet")) {
         // **اختبار استيراد Excel/CSV** من غير أندرويد: ملف بسيط زي اللي مينا هيبعته.
         var fails = 0
