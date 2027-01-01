@@ -54,11 +54,18 @@ class ExcelExportActivity : ChildActivity() {
             setPadding(0, 0, 0, 12)
         })
         // الزرار بيبان لكل الناس، والسبب مكتوب جنبه لو مش متاح — مش بيتخبّى.
-        val blocked = PaidFeatures.blocked(
-            PaidFeature.EXCEL,
-            StoreInfo.isPaid(this),
-            StoreInfo.can(this, PaidFeature.EXCEL.permission),
-        )
+        // **ونفس ترتيب البوابة الحقيقية** (١ يناير ٢٠٢٧): فحص «النسخة أصلية» الأول، زي
+        // `PaidGate.check` — عشان الكلام المعروض ما يناقضش القرار اللي بيتاخد عند الضغط.
+        val integrity = AppIntegrity.state(this)
+        val blocked = if (!Integrity.allowsPaid(integrity)) {
+            AppIntegrity.message(integrity) ?: "النسخة مش أصلية — تصدير Excel مقفول."
+        } else {
+            PaidFeatures.blocked(
+                PaidFeature.EXCEL,
+                StoreInfo.isPaid(this),
+                StoreInfo.can(this, PaidFeature.EXCEL.permission),
+            )
+        }
         if (blocked != null) {
             col.addView(Tokens.captionView(this, blocked).apply { setPadding(0, 0, 0, 12) })
         }
@@ -139,9 +146,18 @@ class ExcelExportActivity : ChildActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != SAVE_REQUEST || resultCode != RESULT_OK) return
+        if (requestCode != SAVE_REQUEST) return
+        val file = pending
+        if (resultCode != RESULT_OK) {
+            // **المستخدم لغى نافذة الحفظ** (١ يناير ٢٠٢٧): الملف كان هيقعد في الكاش للأبد —
+            // وفيه أسماء العملاء وأرصدتهم. بيتمسح هنا وفي التنظيف الدوري كمان.
+            try { file?.delete() } catch (ignored: Throwable) {}
+            try { file?.parentFile?.delete() } catch (ignored: Throwable) {}
+            pending = null
+            return
+        }
         val uri = data?.data ?: return
-        val file = pending ?: return
+        if (file == null) return
         Thread {
             val ok = try {
                 contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().use { it.copyTo(out) } }
