@@ -489,6 +489,22 @@ class MainActivity : Activity() {
         filterButton?.text = if (parts.isEmpty()) "فلتر" else "فلتر: " + parts.joinToString(" · ")
     }
 
+    /** **مدى تاريخ حر**: يوم البداية وبعده يوم النهاية، بتوقيت القاهرة. */
+    private fun pickDateRange() {
+        val cairo = java.time.ZoneId.of("Africa/Cairo")
+        val now = java.time.LocalDate.now(cairo)
+        android.app.DatePickerDialog(this, { _, y1, m1, d1 ->
+            val from = java.time.LocalDate.of(y1, m1 + 1, d1).toString()
+            android.app.DatePickerDialog(this, { _, y2, m2, d2 ->
+                val to = java.time.LocalDate.of(y2, m2 + 1, d2).toString()
+                filter = filter.copy(fromDay = from, toDay = to)
+                updateFilterLabel()
+                persistFilter()
+                resetList()
+            }, now.year, now.monthValue - 1, now.dayOfMonth).apply { setTitle("إلى يوم") }.show()
+        }, now.year, now.monthValue - 1, now.dayOfMonth).apply { setTitle("من يوم") }.show()
+    }
+
     /** «قبل ٧ أيام» بصيغة `cairo_day` — نفس صيغة العمود في القاعدة. */
     private fun daysAgo(days: Long): String =
         java.time.LocalDate.now(java.time.ZoneId.of("Africa/Cairo")).minusDays(days).toString()
@@ -509,7 +525,7 @@ class MainActivity : Activity() {
             "الأحدث أولًا", "الأقدم أولًا", "المبلغ الأكبر أولًا", "المبلغ الأصغر أولًا",
             "الرقم تنازلي", "الرقم تصاعدي", "الاسم أ←ي",
             "آخر ٧ أيام", "آخر ٣٠ يوم", "الشهر الحالي", "الشهر اللي فات", "من غير تاريخ",
-            "مسح الفلتر",
+            "تاريخ مخصص…", "مسح الفلتر",
         )
         Tokens.dialog(this).setItems(options) { _, which ->
             filter = when (which) {
@@ -534,6 +550,7 @@ class MainActivity : Activity() {
                 18 -> filter.copy(fromDay = monthStart(0), toDay = null)
                 19 -> filter.copy(fromDay = monthStart(1), toDay = monthEnd(1))
                 20 -> filter.copy(fromDay = null, toDay = null, overdueDay = null)
+                21 -> { pickDateRange(); return@setItems }
                 else -> BackupStore.InvoiceFilter()
             }
             updateFilterLabel()
