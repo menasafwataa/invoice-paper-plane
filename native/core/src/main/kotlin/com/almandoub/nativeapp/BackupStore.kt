@@ -471,7 +471,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * فالإضافة بتتحط مرة واحدة (علامة في `meta`) وكل البيانات القديمة تفضل زي ما هي.
      */
     fun ensureAdditions() {
-        if (meta("schema_additions") == ADDITIONS) return
+        // **مش بنعتمد على العلامة لوحدها**: العلامة بتتحط وقت `createSchema`، وممكن جدول يكون
+        // لسه ناقص عمود (قاعدة قديمة أو جدول اتبني بشكل أقدم). كل الأوامر تحت آمنة التكرار —
+        // الـALTER بيفشل لو العمود موجود (وبنمسكه)، والفهارس `IF NOT EXISTS`.
         for (alter in listOf(
             "ALTER TABLE products ADD COLUMN unit3_name TEXT",
             "ALTER TABLE products ADD COLUMN unit3_factor REAL",
