@@ -84,6 +84,11 @@ class InventoryActivity : ChildActivity() {
             setOnClickListener { startActivity(Intent(this@InventoryActivity, ItemEditActivity::class.java)) }
         })
 
+        // **الجرد الجماعي** (#89): عدّ عدة أصناف مرة واحدة واعتمدهم في خطوة.
+        root.addView(Tokens.action(this, "جرد جماعي").apply {
+            setOnClickListener { startActivity(Intent(this@InventoryActivity, StocktakeActivity::class.java)) }
+        })
+
         list = ListView(this).apply { setBackgroundColor(Tokens.bg); divider = null; dividerHeight = 0 }
         list.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         root.addView(list)
