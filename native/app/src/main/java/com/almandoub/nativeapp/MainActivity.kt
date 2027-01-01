@@ -552,6 +552,11 @@ class MainActivity : Activity() {
         barViews.add(actionTile("مرتجع شراء", R.drawable.ic_return_in, Tokens.negative, Tokens.coralDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "purchase_return"))
         })
+        // **مرتجع بيع**: نفس شاشة الفاتورة على نوع «مرتجع بيع» — بيرجّع من العميل ويرجّع للمخزون
+        // بنفس منطق المستند الأصلي (نصيب الخصم والضريبة بيتحسب في المسار الموجود).
+        barViews.add(actionTile("مرتجع بيع", R.drawable.ic_return_out, Tokens.purchase, Tokens.violetDark) {
+            startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "sale_return"))
+        })
         // **الآلة الحاسبة مكانها في شاشة الفاتورة جنب الملاحظة** (قرار مينا، ١ يناير ٢٠٢٧) —
         // البلاطة اتشالت من الرئيسية.
         barViews.add(actionTile("السندات", R.drawable.ic_vouchers, Tokens.positive, Tokens.greenDark) {
