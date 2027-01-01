@@ -62,6 +62,12 @@ class NewInvoiceActivity : ChildActivity() {
         val unitBtn: TextView?,
         /** مستويات الوحدة المتاحة للصنف من الأصغر للأكبر (حبة/باكت/شدة/كرتونة). */
         val levels: List<BackupStore.ProductUnit>,
+        /** التكلفة المثبتة على السطر — بتتحفظ مع البند، مش بتتحسب من سعر النهاردة. */
+        var unitCost: Double? = null,
+        /** تكلفة القطعة الواحدة — تكلفة السطر = دي × معامل الوحدة. */
+        val costPerPiece: Double? = null,
+        /** سطر التكلفة تحت السطر — بيتحدّث لما الوحدة تتغيّر. */
+        val hint: TextView? = null,
     )
 
     private val rows = ArrayList<Row>()
@@ -264,6 +270,8 @@ class NewInvoiceActivity : ChildActivity() {
                 qty = num(it.qty),
                 price = num(it.price),
                 unitFactor = it.factor,
+                // **التكلفة بتروح مع البند** (قاعدة مينا: التكلفة بتتثبت وقت البيع).
+                unitCost = it.unitCost,
             )
         }
         return BackupStore.InvoiceDraft(
@@ -326,7 +334,15 @@ class NewInvoiceActivity : ChildActivity() {
         minimumHeight = 0
     }
 
-    private fun addRow(productId: String?, name: String, unit: String?, price: Double, factor: Double = 1.0) {
+    private fun addRow(
+        productId: String?,
+        name: String,
+        unit: String?,
+        price: Double,
+        factor: Double = 1.0,
+        unitCost: Double? = null,
+        costNote: String? = null,
+    ) {
         // **السطر كارت** زي القوايم، والاسم بحبر أساسي مقروء في الشمس.
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -376,7 +392,19 @@ class NewInvoiceActivity : ChildActivity() {
         val levels = productId?.let { db.units(it) } ?: emptyList()
         var holder: Row? = null
         val unitBtn: TextView? = if (levels.size > 1) Tokens.chip(this, unit ?: levels.first().name, tappable = true).apply {
-            setOnClickListener { holder?.let { pickUnit(it) } }
+            setOnClickListener {
+                val r = holder ?: return@setOnClickListener
+                pickUnit(r)
+                // **وتكلفة السطر بتتبع الوحدة** بنفس المعامل: ما ينفعش السعر يبقى للكرتونة
+                // والتكلفة تفضل للقطعة — الربح هيطلع غلط.
+                r.costPerPiece?.let { per ->
+                    r.unitCost = Money.round2(per * r.factor)
+                    r.hint?.text = "التكلفة المسجّلة: ${Paper.money(r.unitCost!!)}"
+                }
+                text = r.unit ?: levels.first().name
+                linesDirty = true
+                recalc()
+            }
         } else null
         if (unitBtn != null) {
             row.addView(unitBtn, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -390,8 +418,22 @@ class NewInvoiceActivity : ChildActivity() {
             addView(row)
         }
         Tokens.cardify(card)
+        // **التكلفة اللي هتتحفظ مع البند ظاهرة على السطر** — أو مصدر سعر الشراء (مورد وتاريخ).
+        // من غيرها المستخدم ما يعرفش إن الربح هيطلع غلط، وما بيلاقيش من فين جت التكلفة.
+        val hint = costNote ?: unitCost?.takeIf { it > 0 }?.let { "التكلفة المسجّلة: ${Paper.money(it)}" }
+        val hintView: TextView? = if (hint != null) {
+            TextView(this).apply {
+                text = hint
+                textSize = 11f
+                setTextColor(Tokens.textFaint)
+                setPadding(dp(4), 0, dp(4), dp(2))
+            }.also { card.addView(it) }
+        } else null
         linesBox.addView(card)
-        val r = Row(productId, name, unit, factor, qty, priceView, unitBtn, levels)
+        // **تكلفة القطعة** هي اللي بتتحفظ في الحساب، وتكلفة السطر = تكلفة القطعة × معامل وحدته.
+        val f0 = if (factor > 1.0) factor else 1.0
+        val perPiece = unitCost?.takeIf { it > 0 }?.let { Money.round2(it / f0) }
+        val r = Row(productId, name, unit, factor, qty, priceView, unitBtn, levels, unitCost, perPiece, hintView)
         unitBtn?.text = unit ?: levels.firstOrNull()?.name ?: "وحدة"
         holder = r
         rows.add(r)
@@ -475,6 +517,13 @@ class NewInvoiceActivity : ChildActivity() {
         Tokens.dialog(this).setTitle("اختر الطرف").setView(box).setNegativeButton("إلغاء", null).show()
     }
 
+    /** يفضّي سطور الشاشة — لما المرتجع بياخد بنود الفاتورة الأصلية. */
+    private fun clearRows() {
+        linesBox.removeAllViews()
+        rows.clear()
+        linesDirty = true
+    }
+
     /** اختيار صنف: بحث، ودوس عليه يتحط في الفاتورة بسعره. */
     private fun pickProduct() {
         val input = Tokens.field(this).apply { hint = "ابحث باسم الصنف أو الكود" }
@@ -487,15 +536,36 @@ class NewInvoiceActivity : ChildActivity() {
                     text = "${p.name} — متاح ${Paper.money(p.onHand)}"
                     textSize = 13f
                     setOnClickListener {
-                        // **سعر البند على البيع**: قايمة العميل ← آخر سعر اتباع له ← سعر الصنف.
-                        // على الشراء بنسيب السعر زي ما هو (قاعدة آخر سعر شراء لسه لوحدها).
                         val isSale = type == "cash_sale" || type == "credit_sale"
-                        val price = if (isSale) {
-                            db.suggestedPrice(partyId, p.id) ?: db.salePrice(p.id)
+                        if (isSale) {
+                            // **سعر البند على البيع**: قايمة العميل ← آخر سعر اتباع له ← سعر الصنف.
+                            val price = db.suggestedPrice(partyId, p.id) ?: db.salePrice(p.id)
+                            // **وتكلفته تتثبت مع البند** من كارت الصنف أو من آخر سعر شراء،
+                            // والصنف اللي لسه من غير تكلفة بيتقال صريح بدل ربح ١٠٠٪ وهمي.
+                            val cost = db.lineUnitCost(type, p.id, 1.0, price, null)
+                            addRow(
+                                p.id, p.name, p.unit, price,
+                                unitCost = cost,
+                                costNote = if (cost > 0) {
+                                    "التكلفة المسجّلة: ${Paper.money(cost)}"
+                                } else {
+                                    "من غير تكلفة — اكتب تكلفة الصنف في كارت الصنف أو سجّل شراءه"
+                                },
+                            )
                         } else {
-                            db.salePrice(p.id)
+                            // **على الشراء**: آخر سعر شراء من نفس المورد ← آخر سعر شراء من أي مورد
+                            // ← كارت الصنف ← فاضي (واللي يكتب السعر). والسطر بيقول السعر جاي من مين وإمتى.
+                            val start = db.purchaseStartPrice(p.id, partyId)
+                            val note = when (start.source) {
+                                "same_supplier" -> "آخر شراء من ${start.supplier ?: "المورد"} · ${Paper.money(start.price)}" +
+                                    (start.date?.let { " · " + dateText(it) } ?: "")
+                                "any_supplier" -> "مفيش شراء من المورد ده — آخر شراء من ${start.supplier ?: "مورد تاني"} · ${Paper.money(start.price)}" +
+                                    (start.date?.let { " · " + dateText(it) } ?: "")
+                                "card" -> "مفيش شراء سابق للصنف — السعر من كارت الصنف"
+                                else -> "مفيش شراء سابق ولا تكلفة على الكارت — اكتب سعر الشراء"
+                            }
+                            addRow(p.id, p.name, p.unit, start.price, costNote = note)
                         }
-                        addRow(p.id, p.name, p.unit, price)
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })
@@ -529,6 +599,27 @@ class NewInvoiceActivity : ChildActivity() {
                     setOnClickListener {
                         refInvoiceId = inv.id
                         refView.text = "الفاتورة الأصلية: ${Tokens.ltr(inv.number)} · ${inv.partyName}"
+                        // **المرتجع بياخد أسعار الفاتورة الأصلية وتكلفتها وقت البيع** — مش سعر النهاردة.
+                        val src = db.returnSource(inv.id)
+                        if (src != null && src.lines.isNotEmpty()) {
+                            clearRows()
+                            for (l in src.lines) {
+                                addRow(
+                                    l.productId, l.productName, l.unit, l.price, l.unitFactor,
+                                    unitCost = l.unitCost,
+                                    costNote = "من الأصل ${Tokens.ltr(src.number)} · ${Paper.money(l.price)}",
+                                )
+                            }
+                            for (i in src.lines.indices) if (i < rows.size) {
+                                val q = src.lines[i].qty
+                                rows[i].qty.setText(if (q == Math.floor(q)) q.toLong().toString() else q.toString())
+                            }
+                            // **الطرف من الأصل** لو الشاشة لسه فاضية — وبيبان في خانته ويتعدّل عادي.
+                            if (partyId == null && !src.partyId.isNullOrBlank()) {
+                                partyId = src.partyId
+                                partyName.setText(src.partyName)
+                            }
+                        }
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })
@@ -565,8 +656,9 @@ class NewInvoiceActivity : ChildActivity() {
         storedTotal = d.total
         extraRaw = d.extraChargesRaw
         loadedExtra = d.extraCharges
-        // **السطر بيتحمّل بمعرّف صنفه ومعامل وحدته**: من غيرهم التعديل بيفصل الفاتورة عن المخزون.
-        for (l in d.lines) addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor)
+        // **السطر بيتحمّل بمعرّف صنفه ومعامل وحدته وتكلفته**: من غيرهم التعديل بيفصل الفاتورة
+        // عن المخزون، وتكلفة البيع بتتغيّر مع تغيّر كارت الصنف.
+        for (l in d.lines) addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor, unitCost = l.unitCost)
         // الكميات من المستند نفسه
         for (i in d.lines.indices) if (i < rows.size) {
             val q = d.lines[i].qty

@@ -1602,7 +1602,11 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         return o
     }
 
-    private fun lineJson(invoiceId: String, line: DraftLine): JSONObject {
+    /**
+     * بند الفاتورة كما بيتحفظ. **التكلفة بتتثبت هنا** (قاعدة مينا): البند بياخد تكلفته من
+     * `lineUnitCost` وقت الحفظ — فلو تكلفة الصنف اتغيّرت بعد كده، الفاتورة القديمة ما بتتغيّرش.
+     */
+    private fun lineJson(invoiceId: String, line: DraftLine, type: String): JSONObject {
         val o = JSONObject()
         o.put("id", "line-" + java.util.UUID.randomUUID().toString())
         o.put("invoice_id", invoiceId)
@@ -1612,7 +1616,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         o.put("qty", line.qty)
         o.put("price", line.price)
         o.put("total", Money.round2(line.qty * line.price))
-        o.put("unit_cost", line.unitCost ?: 0.0)
+        o.put("unit_cost", lineUnitCost(type, line.productId, line.unitFactor, line.price, line.unitCost))
         o.put("unit_factor", line.unitFactor)
         o.put("created_at", nowIso())
         return o
@@ -1823,11 +1827,13 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             val obj = invoiceJson(id, number, draft, stockApplied = false, updatedAt = nowIso())
             step("save.append") { appendRow("invoices", obj) }
             step("save.project") { projectInvoice(obj, id) }
-            val items = draft.lines.map { lineJson(id, it) }
+            val items = draft.lines.map { lineJson(id, it, draft.type) }
             for (it in items) {
                 step("save.append") { appendRow("invoice_items", it) }
                 step("save.project") { projectItem(it, it.optString("id")) }
             }
+            // **شراء**: تكلفة الصنف على الكارت بتتحدّث فورًا، جوّه نفس المعاملة.
+            step("save.cost") { applyPurchaseCost(draft.type, draft.lines) }
             step("save.refund") { syncRefundVoucher(id) }
             step("save.derived") { computeDerivedForInvoice(id) }
             step("save.block") { writeBlock(id) }
@@ -1931,6 +1937,16 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val oldParty = sql.query("SELECT party_id FROM invoices WHERE id = ? LIMIT 1", listOf(id))
             .firstOrNull()?.get(0) as? String
         val beforeSnapshot = invoiceSnapshot(id)
+        // **التكلفة بتتثبت وقت البيع**: تعديل فاتورة بيع بيسيب تكلفة البند زي ما اتحفظت،
+        // إلا لو المستخدم كتب تكلفة بنفسه. البند اللي تكلفته كانت صفر بتتكمل من الكارت/آخر شراء.
+        val oldCosts = sql.query(
+            "SELECT COALESCE(product_id,''), COALESCE(unit_cost,0) FROM invoice_items WHERE invoice_id = ?",
+            listOf(id),
+        ).mapNotNull { r ->
+            val pid = r[0] as? String ?: ""
+            if (pid.isBlank()) null else pid to ((r[1] as? Number)?.toDouble() ?: 0.0)
+        }.toMap()
+        val saleType = draft.type == "cash_sale" || draft.type == "credit_sale" || draft.type == "sale_return"
         sql.transaction {
             // المخزون القديم يرجع مكانه قبل ما الجديد يتحسب
             step("upd.stock.old") { if (stockApplied) applyStock(oldType, oldLines, -1.0) }
@@ -1939,7 +1955,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 .firstOrNull()?.get(0) as? Number
             step("upd.rewrite") { rewriteRows("invoices", { it.optString("id") == id }, listOf(obj), invChunk?.let { setOf(it.toInt()) }) }
             step("upd.project") { projectInvoice(obj, id) }
-            val items = draft.lines.map { lineJson(id, it) }
+            val items = draft.lines.map { l ->
+                val keep = if (saleType) oldCosts[l.productId]?.takeIf { it > 0 } else null
+                lineJson(id, if (l.unitCost == null && keep != null) l.copy(unitCost = keep) else l, draft.type)
+            }
             val itemChunks = sql.query("SELECT DISTINCT seq FROM item_chunk WHERE invoice_id = ?", listOf(id))
                 .mapNotNull { (it[0] as? Number)?.toInt() }.toSet()
             step("upd.rewrite") { rewriteRows("invoice_items", { it.optString("invoice_id") == id }, items, itemChunks) }
@@ -1949,6 +1968,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             // المستند اللي كميته متسجّلة جوه `products.qty` بيتظبط بالفرق؛ اللي كميته بتتحسب من
             // بنوده (زي كل المستورد) مفيش حاجة تتظبط فيه.
             step("upd.stock.new") { if (stockApplied) applyStock(draft.type, draft.lines, 1.0) }
+            // **شراء**: تكلفة الصنف على الكارت بتتحدّث مع التعديل كمان.
+            step("upd.cost") { applyPurchaseCost(draft.type, draft.lines) }
             step("upd.refund") { syncRefundVoucher(id) }
             // **الطرف القديم والصنف القديم كمان**: تعديل فاتورة ممكن يغيّر طرفها أو أصنافها،
             // وساعتها القديم لازم يتظبط وإلا رصيده وكميته يفضلوا على الرقم الغلط.
@@ -2480,6 +2501,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val productId: String? = null,
         /** معامل الوحدة الكبيرة اللي اتكتب بيه السطر (كرتونة × ١٠ …). */
         val unitFactor: Double = 1.0,
+        /** التكلفة المثبتة على البند وقت الحفظ — التعديل بيرجّعها زي ما هي. */
+        val unitCost: Double = 0.0,
     )
 
     /**
@@ -2543,7 +2566,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val partyId = head[3] as? String
 
         val lines = sql.query(
-            "SELECT product_name, unit, qty, price, total, product_id, COALESCE(unit_factor,1) FROM invoice_items WHERE invoice_id = ? ORDER BY rowid",
+            "SELECT product_name, unit, qty, price, total, product_id, COALESCE(unit_factor,1), COALESCE(unit_cost,0) FROM invoice_items WHERE invoice_id = ? ORDER BY rowid",
             listOf(id),
         ).map {
             Line(
@@ -2554,6 +2577,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
                 total = (it[4] as? Number)?.toDouble() ?: 0.0,
                 productId = it[5] as? String,
                 unitFactor = (it[6] as? Number)?.toDouble() ?: 1.0,
+                unitCost = (it[7] as? Number)?.toDouble() ?: 0.0,
             )
         }
 
@@ -3905,6 +3929,168 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
     fun salePrice(productId: String): Double =
         (sql.query("SELECT COALESCE(sale_price,0) FROM products WHERE id = ? LIMIT 1", listOf(productId))
             .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+
+    /** تكلفة الصنف المسجّلة على كارت الصنف — للقطعة الواحدة. */
+    fun costPrice(productId: String): Double =
+        (sql.query("SELECT COALESCE(cost_price,0) FROM products WHERE id = ? LIMIT 1", listOf(productId))
+            .firstOrNull()?.get(0) as? Number)?.toDouble() ?: 0.0
+
+    /**
+     * **آخر سعر شراء للصنف** — من بنود فواتير الشراء نفسها، مش من كارت الصنف.
+     *
+     * الترتيب اللي مينا طلبه: **نفس المورد الأول**، ولو مفيش يبقى آخر شراء من أي مورد —
+     * والسطر لازم يقول مصدره: اسم المورد وتاريخ مستند الشراء.
+     */
+    data class PurchasePrice(
+        /** السعر زي ما اتكتب على بند الشراء (سعر الوحدة اللي اشتريت بيها). */
+        val price: Double,
+        /** تكلفة القطعة الواحدة = السعر ÷ معامل الوحدة الكبيرة. */
+        val unitCost: Double,
+        val supplier: String?,
+        val supplierId: String?,
+        /** تاريخ مستند الشراء (ISO). */
+        val date: String?,
+        val number: String?,
+    )
+
+    fun lastPurchasePrice(productId: String, supplierId: String? = null): PurchasePrice? {
+        val args = ArrayList<Any?>()
+        args.add(productId)
+        val bySupplier = if (!supplierId.isNullOrBlank()) {
+            args.add(supplierId)
+            " AND i.party_id = ?"
+        } else ""
+        val row = sql.query(
+            """SELECT COALESCE(t.price,0), COALESCE(t.unit_factor,1), COALESCE(i.party_name,''),
+                      i.party_id, COALESCE(i.created_at,''), COALESCE(i.number,'')
+               FROM invoice_items t JOIN invoices i ON i.id = t.invoice_id
+               WHERE t.product_id = ? AND i.type = 'purchase' AND COALESCE(i.kept,1) = 1
+                 AND COALESCE(t.price,0) > 0$bySupplier
+               ORDER BY COALESCE(i.created_ms,0) DESC, COALESCE(i.created_at,'') DESC, i.id DESC LIMIT 1""",
+            args,
+        ).firstOrNull() ?: return null
+        val price = (row[0] as? Number)?.toDouble() ?: 0.0
+        if (price <= 0) return null
+        val factor = (row[1] as? Number)?.toDouble() ?: 1.0
+        val f = if (factor > 1.0) factor else 1.0
+        return PurchasePrice(
+            price = Money.round2(price),
+            unitCost = Money.round2(price / f),
+            supplier = (row[2] as? String)?.ifBlank { null },
+            supplierId = row[3] as? String,
+            date = (row[4] as? String)?.ifBlank { null },
+            number = (row[5] as? String)?.ifBlank { null },
+        )
+    }
+
+    /**
+     * **تكلفة البند اللي بتتحفظ مع الفاتورة** — قاعدة مينا: التكلفة بتتثبت وقت البيع، والصنف
+     * اللي تكلفته صفر بتتكمل من كارت الصنف أو من آخر سعر شراء، والربح ما يطلعش ١٠٠٪ وهمي.
+     *
+     * - **شراء / مرتجع شراء**: التكلفة = السعر اللي اتدفع على السطر نفسه.
+     * - **بيع / مرتجع بيع**: التكلفة المسجّلة على السطر ← كارت الصنف ← آخر سعر شراء (أي مورد).
+     *
+     * الوحدة الكبيرة بالمعامل: السعر على السطر للكرتونة، فالتكلفة كمان للكرتونة (تكلفة القطعة × المعامل)،
+     * عشان `qty × unit_cost` يطلع بنفس وحدة `qty × price`.
+     */
+    fun lineUnitCost(type: String, productId: String?, unitFactor: Double, price: Double, explicit: Double?): Double {
+        val f = if (unitFactor > 1.0) unitFactor else 1.0
+        if (type == "purchase" || type == "purchase_return") {
+            if (price > 0) return Money.round2(price)
+        }
+        val given = explicit ?: 0.0
+        if (given > 0) return Money.round2(given)
+        val pid = productId ?: return 0.0
+        val card = costPrice(pid)
+        if (card > 0) return Money.round2(card * f)
+        val last = lastPurchasePrice(pid) ?: return 0.0
+        return Money.round2(last.unitCost * f)
+    }
+
+    /**
+     * **سعر بداية سطر الشراء** (قاعدة مينا): آخر سعر شراء من نفس المورد ← آخر سعر شراء من أي مورد
+     * ← تكلفة كارت الصنف ← صفر (واللي يكتب السعر). مع مصدر السعر عشان السطر يقوله.
+     *
+     * ده اللي بيمنع إن الشراء يبدأ بسعر البيع (العيب اللي كان بيخلّي تكلفة الشراء غلط).
+     */
+    data class StartPrice(
+        val price: Double,
+        /** same_supplier · any_supplier · card · none */
+        val source: String,
+        val supplier: String?,
+        val date: String?,
+    )
+
+    fun purchaseStartPrice(productId: String, supplierId: String?): StartPrice {
+        val same = supplierId?.let { lastPurchasePrice(productId, it) }
+        if (same != null) return StartPrice(same.price, "same_supplier", same.supplier, same.date)
+        val any = lastPurchasePrice(productId)
+        if (any != null) return StartPrice(any.price, "any_supplier", any.supplier, any.date)
+        val card = costPrice(productId)
+        if (card > 0) return StartPrice(card, "card", null, null)
+        return StartPrice(0.0, "none", null, null)
+    }
+
+    /**
+     * **شراء بيحدّث تكلفة الصنف على الكارت فورًا** — جوّه نفس معاملة الحفظ، يعني أوفلاين
+     * ومن غير أي خطوة تانية. بتتكتب على الجدول وعلى صف الصنف في ملف النسخة الاحتياطية مع بعض،
+     * عشان اللي بيطلع في النسخة يطابق اللي على الجهاز.
+     */
+    private fun applyPurchaseCost(type: String, lines: List<DraftLine>) {
+        if (type != "purchase") return
+        for (l in lines) {
+            val pid = l.productId ?: continue
+            val f = if (l.unitFactor > 1.0) l.unitFactor else 1.0
+            val perPiece = Money.round2(l.price / f)
+            if (perPiece <= 0) continue
+            sql.exec("UPDATE products SET cost_price = ? WHERE id = ?", listOf(perPiece, pid))
+            updateRowInChunks("products", pid) { it.put("cost_price", perPiece) }
+        }
+    }
+
+    /**
+     * **الفاتورة الأصلية للمرتجع**: بنودها وأسعارها وتكلفتها اللي اتثبتت وقت البيع — مش سعر النهاردة.
+     * المرتجع بياخد الأصل بالحرف، والسطر بيفضل قابل للتعديل زي أي سطر.
+     */
+    data class RefInvoice(
+        val id: String,
+        val number: String,
+        val type: String,
+        val partyId: String?,
+        val partyName: String,
+        val lines: List<DraftLine>,
+    )
+
+    fun returnSource(refInvoiceId: String): RefInvoice? {
+        val head = sql.query(
+            "SELECT COALESCE(number,''), COALESCE(type,''), party_id, COALESCE(party_name,'') FROM invoices WHERE id = ? LIMIT 1",
+            listOf(refInvoiceId),
+        ).firstOrNull() ?: return null
+        val lines = sql.query(
+            """SELECT t.product_id, COALESCE(t.product_name,''), t.unit, COALESCE(t.qty,0),
+                      COALESCE(t.price,0), COALESCE(t.unit_factor,1), COALESCE(t.unit_cost,0)
+               FROM invoice_items t WHERE t.invoice_id = ? ORDER BY t.rowid""",
+            listOf(refInvoiceId),
+        ).map {
+            DraftLine(
+                productId = it[0] as? String,
+                productName = it[1] as? String ?: "",
+                unit = it[2] as? String,
+                qty = (it[3] as? Number)?.toDouble() ?: 0.0,
+                price = (it[4] as? Number)?.toDouble() ?: 0.0,
+                unitFactor = (it[5] as? Number)?.toDouble() ?: 1.0,
+                unitCost = ((it[6] as? Number)?.toDouble() ?: 0.0).takeIf { c -> c > 0 },
+            )
+        }
+        return RefInvoice(
+            id = refInvoiceId,
+            number = head[0] as? String ?: "",
+            type = head[1] as? String ?: "",
+            partyId = head[2] as? String,
+            partyName = head[3] as? String ?: "",
+            lines = lines,
+        )
+    }
 
     /** رقم المستند من معرّفه — للمرتجع اللي بيعرض الفاتورة الأصلية. */
     fun invoiceNumber(id: String): String? =
