@@ -5010,6 +5010,76 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         )
     }
 
+    /** صف في **السجل العام** (#183): مين عمل إيه على أنهي مستند وامتى. */
+    data class LogRow(
+        val docId: String,
+        val docType: String,
+        val action: String,
+        val field: String,
+        val oldValue: String?,
+        val newValue: String?,
+        val atIso: String,
+        val who: String,
+    )
+
+    /**
+     * **السجل العام بفلاتر** (#183): الأحدث الأول. النوع والفترة والشخص اختياريين — الفاضي معناه
+     * «الكل». قراءة بس: ما بتحسبش ولا بتغيّر أي رقم.
+     */
+    fun logPage(
+        offset: Int,
+        limit: Int,
+        docType: String? = null,
+        fromMs: Long? = null,
+        toMs: Long? = null,
+        who: String? = null,
+    ): List<LogRow> {
+        val where = ArrayList<String>()
+        val args = ArrayList<Any?>()
+        if (!docType.isNullOrBlank()) {
+            where.add("doc_type = ?")
+            args.add(docType)
+        }
+        if (fromMs != null) {
+            where.add("COALESCE(at_ms,0) >= ?")
+            args.add(fromMs)
+        }
+        if (toMs != null) {
+            where.add("COALESCE(at_ms,0) <= ?")
+            args.add(toMs)
+        }
+        if (!who.isNullOrBlank()) {
+            where.add("who = ?")
+            args.add(who)
+        }
+        val clause = if (where.isEmpty()) "1=1" else where.joinToString(" AND ")
+        args.add(limit)
+        args.add(offset)
+        return sql.query(
+            "SELECT COALESCE(doc_id,''), COALESCE(doc_type,''), COALESCE(action,''), COALESCE(field,''), " +
+                "old_value, new_value, COALESCE(at_iso,''), COALESCE(who,'') FROM activity_log " +
+                "WHERE " + clause + " ORDER BY at_ms DESC, id DESC LIMIT ? OFFSET ?",
+            args,
+        ).map {
+            LogRow(
+                docId = it[0] as? String ?: "",
+                docType = it[1] as? String ?: "",
+                action = it[2] as? String ?: "",
+                field = it[3] as? String ?: "",
+                oldValue = it[4] as? String,
+                newValue = it[5] as? String,
+                atIso = it[6] as? String ?: "",
+                who = it[7] as? String ?: "",
+            )
+        }
+    }
+
+    /** الأسماء اللي كتبت في السجل — لقايمة فلتر «مين». */
+    fun logWho(): List<String> = sql.query(
+        "SELECT DISTINCT who FROM activity_log WHERE COALESCE(who,'') <> '' ORDER BY who",
+        emptyList<String>(),
+    ).mapNotNull { it[0] as? String }
+
     fun countLog(): Int =
         (sql.query("SELECT COUNT(*) FROM activity_log", emptyList<String>()).firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
 
