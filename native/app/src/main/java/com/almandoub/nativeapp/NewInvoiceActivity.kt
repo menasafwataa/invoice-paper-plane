@@ -20,7 +20,11 @@ import android.widget.TextView
  */
 class NewInvoiceActivity : ChildActivity() {
 
-    private companion object { const val CALCULATOR_REQUEST = 2041 }
+    private companion object {
+        const val CALCULATOR_REQUEST = 2041
+        /** استيراد بنود من إكسل (`ImportActivity`). */
+        const val IMPORT_REQUEST = 2042
+    }
 
     private lateinit var db: BackupStore
     private var invoiceId: String? = null
@@ -274,10 +278,46 @@ class NewInvoiceActivity : ChildActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        // **بنود مستوردة من إكسل**: بترجع JSON، وبتدخل بنفس `addRow` بتاع الإضافة اليدوية.
+        if (requestCode == IMPORT_REQUEST) {
+            if (resultCode == RESULT_OK) applyImportedLines(data?.getStringExtra(ImportActivity.EXTRA_LINES))
+            return
+        }
         if (requestCode != CALCULATOR_REQUEST || resultCode != RESULT_OK) return
         val viewId = data?.getIntExtra(CalculatorActivity.EXTRA_TARGET_VIEW_ID, View.NO_ID) ?: View.NO_ID
         val value = data?.getStringExtra(CalculatorActivity.EXTRA_RESULT_VALUE) ?: return
         if (viewId != View.NO_ID) findViewById<EditText>(viewId)?.setText(value)
+    }
+
+    /**
+     * **بنود من إكسل → سطور الفاتورة**: كل سطر بيدخل من `addRow` (نفس مسار الإضافة اليدوية)،
+     * وبعدها `recalc` بيحدّث الإجمالي والتحذيرات.
+     */
+    private fun applyImportedLines(json: String?) {
+        if (json.isNullOrBlank()) return
+        var added = 0
+        try {
+            val arr = org.json.JSONArray(json)
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val name = o.optString("name", "")
+                if (name.isBlank()) continue
+                val disc = o.optDouble("discount_percent", 0.0)
+                addRow(
+                    productId = o.optString("product_id", "").ifBlank { null },
+                    name = name,
+                    unit = null,
+                    price = o.optDouble("price", 0.0),
+                    factor = 1.0,
+                    discountKind = if (disc > 0) "percent" else null,
+                    discountValue = disc,
+                )
+                added++
+            }
+        } catch (e: Throwable) {
+            added = 0
+        }
+        if (added > 0) recalc()
     }
 
     private fun openCalculator(field: EditText) {
@@ -377,6 +417,19 @@ class NewInvoiceActivity : ChildActivity() {
         // مفيش زرار مسح لوحده جنبها.
         root.addView(Tokens.action(this, "أضف صنف").apply {
             setOnClickListener { pickProduct() }
+        })
+        // **بنود من إكسل** (١ يناير ٢٠٢٧): `ImportActivity.startForInvoice` كانت مكتوبة ومحدش
+        // بيناديها، و`onActivityResult` هنا مكانش بيعرف غير الآلة الحاسبة — فالميزة ما كانتش
+        // شغالة خالص. النوع بيتبعت مع الطلب عشان الصنف الجديد يعرف إيه سعر البيع وإيه التكلفة.
+        root.addView(Tokens.action(this, "استورد بنود من إكسل").apply {
+            setOnClickListener {
+                val purchase = type == "purchase" || type == "purchase_return"
+                ImportActivity.startForInvoice(
+                    this@NewInvoiceActivity,
+                    IMPORT_REQUEST,
+                    if (purchase) "purchase" else "sale",
+                )
+            }
         })
 
         totalView = TextView(this).apply { textSize = 16f; setTextColor(Tokens.textPrimary); setPadding(0, dp(8), 0, dp(8)) }

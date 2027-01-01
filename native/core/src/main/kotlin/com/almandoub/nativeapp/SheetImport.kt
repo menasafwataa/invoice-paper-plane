@@ -219,9 +219,16 @@ object SheetImport {
         s = arabic.toString().replace(" ", "").replace("\u00A0", "")
         if (s.startsWith("-")) { negative = true; s = s.substring(1) }
         if (s.isEmpty()) return null
-        // فاصلة عشرية أوروبية: آخر فاصل بيتكرر مرة واحدة وبعده رقمين
-        if (Regex("^\\d{1,3}(\\.\\d{3})+(,\\d{1,2})?$").matches(s)) s = s.replace(".", "").replace(",", ".")
-        else s = s.replace(",", "")
+        // **الفاصلة العشرية** (١ يناير ٢٠٢٧): «12,5» كانت بتتحسب ١٢٥ (×١٠) — فاصلة واحدة
+        // وبعدها رقم أو رقمين = علامة عشرية، مش آلاف. «1,500» (٣ أرقام) تفضل آلاف زي المصري.
+        if (Regex("^\\d{1,3}(\\.\\d{3})+(,\\d{1,2})?$").matches(s)) {
+            // أوروبي: 1.500,50
+            s = s.replace(".", "").replace(",", ".")
+        } else if (Regex("^\\d+,\\d{1,2}$").matches(s)) {
+            s = s.replace(",", ".")
+        } else {
+            s = s.replace(",", "")
+        }
         val v = s.toDoubleOrNull() ?: return null
         return if (negative) -v else v
     }

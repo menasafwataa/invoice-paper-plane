@@ -29,6 +29,10 @@ class ImportActivity : ChildActivity() {
     private var kind = "parties"
     /** `invoice_lines` = بنود فاتورة (بيع/شراء) بترجع للشاشة اللي فتحتها. */
     private var invoiceMode = false
+    /** `sale` أو `purchase` — من الفاتورة اللي فتحت شاشة بنود الفاتورة. */
+    private var invoiceType = "sale"
+    /** نوع الطرف الافتراضي لما الملف مالوش عمود «عميل/مورد». */
+    private var defaultKind = "customer"
     private data class LineRow(
         val code: String,
         val name: String,
@@ -71,6 +75,8 @@ class ImportActivity : ChildActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         invoiceMode = intent.getStringExtra("mode") == "invoice_lines"
+        // **نوع الفاتورة اللي فتحت الشاشة**: بيحدد إيه «سعر البيع» وإيه «التكلفة» للصنف الجديد.
+        invoiceType = intent.getStringExtra("invoice_type") ?: "sale"
         if (invoiceMode) kind = "items"
         col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -185,9 +191,11 @@ class ImportActivity : ChildActivity() {
             status.text = "لسه مفيش ملف — المعاينة بتظهر قبل أي حفظ."
             return
         }
-        val ok = lines.count { it.problem == null }
+        // **«جاهز» = اللي هيرجع فعلًا**: مشكلة = مش هيرجع، وسطر جديد من غير «اعمله صنف جديد»
+        // = مش هيرجع برضه. قبل كده العدّاد كان بيوعد بأكتر من اللي بيتسلّم.
+        val ok = lines.count { it.problem == null && (it.productId != null || it.createNew) }
         val bad = lines.size - ok
-        status.text = "الملف: $loadedName · $ok سطر جاهز" + (if (bad > 0) " · $bad سطر مشكلة" else "")
+        status.text = "الملف: $loadedName · $ok سطر جاهز" + (if (bad > 0) " · $bad سطر مش داخل" else "")
         for ((i, l) in lines.withIndex()) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -362,35 +370,97 @@ class ImportActivity : ChildActivity() {
         }.start()
     }
 
-    /** بترجّع السطور للفاتورة كـJSON — الملف نفسه ما بيتخزنش ولا بيتحفظ في القاعدة. */
+    /**
+     * بترجّع السطور للفاتورة كـJSON — الملف نفسه ما بيتخزنش ولا بيتحفظ في القاعدة.
+     *
+     * **قبل ما يتم**: اللي هيتشال بيتقال. السطور اللي عليها مشكلة أو مش مختارة «اعمله صنف جديد»
+     * كانت بتتشال في السر والزرار بيقول «N سطر جاهز» — فالمستخدم يلاقي الفاتورة بأقل من اللي شاف.
+     */
     private fun returnLines() {
-        val out = org.json.JSONArray()
-        for (l in lines) {
-            if (l.problem != null) continue
-            var id = l.productId
-            if (id == null) {
-                if (!l.createNew) continue
-                id = try {
-                    db.saveItem(
-                        BackupStore.ItemDraft(name = l.name, salePrice = l.price, costPrice = 0.0, qty = 0.0)
-                    )
-                } catch (e: Throwable) {
-                    continue
-                }
-            }
-            out.put(
-                org.json.JSONObject()
-                    .put("product_id", id)
-                    .put("name", l.matchedName ?: l.name)
-                    .put("qty", l.qty)
-                    .put("price", l.price)
-                    .put("discount_percent", l.discount)
-            )
+        val ready = lines.count { it.problem == null && (it.productId != null || it.createNew) }
+        val dropped = lines.size - ready
+        if (ready == 0) {
+            Tokens.dialog(this)
+                .setMessage("مفيش سطر جاهز — علّم «اعمله صنف جديد» على السطور اللي عايزها.")
+                .setPositiveButton("تمام", null)
+                .show()
+            return
         }
-        val data = Intent()
-        data.putExtra(EXTRA_LINES, out.toString())
-        setResult(RESULT_OK, data)
-        finish()
+        if (dropped > 0) {
+            val why = lines.filter { it.problem != null }.take(3).map { it.name + ": " + it.problem }
+            Tokens.dialog(this)
+                .setTitle("هيرجع $ready سطر من ${lines.size}")
+                .setMessage(
+                    "$dropped سطر مش هيرجع:\n" +
+                        (if (why.isEmpty()) "سطور مش مختارة «اعمله صنف جديد»." else why.joinToString("\n")),
+                )
+                .setPositiveButton("كمّل") { _, _ -> sendLines() }
+                .setNegativeButton("رجوع", null)
+                .show()
+            return
+        }
+        sendLines()
+    }
+
+    /** الكتابة على خيط خلفي — كانت بتكتب صنف جديد جوه `onClick` على خيط الواجهة. */
+    private fun sendLines() {
+        status.text = "بيجهّز السطور…"
+        val snapshot = lines
+        val type = invoiceType
+        Thread {
+            val out = org.json.JSONArray()
+            val failed = ArrayList<String>()
+            for (l in snapshot) {
+                if (l.problem != null) continue
+                var id = l.productId
+                if (id == null) {
+                    if (!l.createNew) continue
+                    id = try {
+                        db.saveItem(newItemDraft(l, type))
+                    } catch (e: Throwable) {
+                        failed.add(l.name)
+                        continue
+                    }
+                }
+                out.put(
+                    org.json.JSONObject()
+                        .put("product_id", id)
+                        .put("name", l.matchedName ?: l.name)
+                        .put("qty", l.qty)
+                        .put("price", l.price)
+                        .put("discount_percent", l.discount)
+                )
+            }
+            runOnUiThread {
+                status.text = ""
+                if (failed.isNotEmpty()) {
+                    Tokens.dialog(this)
+                        .setMessage("مش قادر أعمل صنف لـ: " + failed.take(5).joinToString(" · "))
+                        .setPositiveButton("تمام", null)
+                        .show()
+                }
+                val data = Intent()
+                data.putExtra(EXTRA_LINES, out.toString())
+                setResult(RESULT_OK, data)
+                finish()
+            }
+        }.start()
+    }
+
+    /**
+     * **صنف جديد من بند الفاتورة**: في **فاتورة شراء** السعر اللي في الملف هو سعر الشراء ⇒ تكلفة،
+     * وسعر البيع **مش معروف** (ما بنخترعش ربح). في البيع العكس. والكود اللي في الملف بيتاخد —
+     * قبل كده كان بيتشال، فالصنف الجديد ما بيلاقيهوش بحث بالكود.
+     */
+    private fun newItemDraft(l: LineRow, type: String): BackupStore.ItemDraft {
+        val purchase = type == "purchase" || type == "purchase_return"
+        return BackupStore.ItemDraft(
+            name = l.name,
+            code = l.code.ifBlank { null },
+            salePrice = if (purchase) 0.0 else l.price,
+            costPrice = if (purchase) l.price else 0.0,
+            qty = 0.0,
+        )
     }
 
     private fun pickFile() {
@@ -490,73 +560,178 @@ class ImportActivity : ChildActivity() {
             }.show()
     }
 
+    /**
+     * **الاستيراد**: مطابقة الأول، وبعدين كتابة **في معاملة واحدة** (إما الكل أو ولا حاجة).
+     *
+     * المطابقة (١ يناير ٢٠٢٧) — عشان استيراد نفس الملف مرتين ما يعملش عملاء وأصناف مكررين
+     * وأرصدة افتتاحية مضاعفة:
+     * - **أطراف**: التليفون المطبَّع، وإلا الاسم المطبَّع لو مالوش نظير تاني.
+     * - **أصناف**: الكود، وإلا الباركود، وإلا الاسم المطبَّع لو مالوش نظير تاني.
+     * الموجود بيتخطى (مش بيتعدّل — شغل المستخدم ما بيتمسحش)، والعدد بيتقال في التقرير.
+     */
     private fun doImport() {
+        if (busy) return
+        val nameField = if (kind == "parties") "party_name" else "product_name"
+        if (mapping[nameField] == null) return
+        // **مفيش عمود نوع**: بنسأل مرة بدل ما نخمّن «عميل» — مورد يتحول عميل ورصيده يروح الجانب الغلط.
+        if (kind == "parties" && mapping["party_kind"] == null) {
+            Tokens.dialog(this)
+                .setTitle("الملف ده إيه؟")
+                .setMessage("مفيش عمود «عميل/مورد» في الملف — اختار نوع الحسابات اللي فيه:")
+                .setPositiveButton("عملاء") { _, _ -> defaultKind = "customer"; runImport() }
+                .setNeutralButton("موردين") { _, _ -> defaultKind = "supplier"; runImport() }
+                .setNegativeButton("إلغاء", null)
+                .show()
+            return
+        }
+        runImport()
+    }
+
+    private fun runImport() {
         if (busy) return
         busy = true
         val nameField = if (kind == "parties") "party_name" else "product_name"
-        if (mapping[nameField] == null) {
-            busy = false
-            return
-        }
         val kindNow = kind
         val map = HashMap(mapping)
         val data = rows
+        val fallbackKind = defaultKind
         status.text = "بيستورد…"
         Thread {
             var created = 0
-            var skipped = 0
+            var existing = 0
+            val existingNames = ArrayList<String>(3)
+            var noName = 0
+            var badKind = 0
             val problems = ArrayList<String>()
-            for ((i, r) in data.withIndex()) {
-                fun cell(f: String): String? = map[f]?.let { r.getOrNull(it)?.trim() }?.takeIf { it.isNotEmpty() }
-                val name = cell(nameField)
-                if (name == null) {
-                    skipped++
-                    continue
-                }
-                try {
-                    if (kindNow == "parties") {
-                        val kindText = cell("party_kind").orEmpty()
-                        val partyKind = if (kindText.contains("مورد") || kindText.contains("supplier", true)) "supplier" else "customer"
-                        db.saveParty(
-                            BackupStore.PartyDraft(
-                                kind = partyKind,
-                                name = name,
-                                phone = cell("party_phone")?.let { PhoneNumbers.normalize(it) }?.ifEmpty { null },
-                                openingBalance = SheetImport.number(cell("opening_balance")) ?: 0.0,
-                            )
-                        )
-                    } else {
-                        db.saveItem(
-                            BackupStore.ItemDraft(
-                                name = name,
-                                code = cell("product_code"),
-                                barcode = cell("barcode"),
-                                unit = cell("unit"),
-                                salePrice = SheetImport.number(cell("sale_price")) ?: 0.0,
-                                costPrice = SheetImport.number(cell("cost_price")) ?: 0.0,
-                                qty = SheetImport.number(cell("stock_qty")) ?: 0.0,
-                                minQty = SheetImport.number(cell("reorder_level")) ?: 0.0,
-                            )
-                        )
+            var fatal: String? = null
+            try {
+                val partyByPhone = HashMap<String, String>()
+                val partyByName = HashMap<String, MutableList<String>>()
+                val itemByCode = HashMap<String, String>()
+                val itemByBarcode = HashMap<String, String>()
+                val itemByName = HashMap<String, MutableList<String>>()
+                if (kindNow == "parties") {
+                    for (r in db.sql.query("SELECT id, COALESCE(name,''), COALESCE(phone,'') FROM parties")) {
+                        val id = r[0] as? String ?: continue
+                        val nm = (r[1] as? String).orEmpty()
+                        val ph = PhoneNumbers.normalize((r[2] as? String).orEmpty())
+                        if (ph.isNotBlank() && !partyByPhone.containsKey(ph)) partyByPhone[ph] = id
+                        val key = SheetImport.normalize(nm)
+                        if (key.isNotBlank()) partyByName.getOrPut(key) { ArrayList() }.add(id)
                     }
-                    created++
-                } catch (e: Throwable) {
-                    skipped++
-                    if (problems.size < 5) problems.add("صف ${i + 1}")
+                } else {
+                    for (r in db.sql.query("SELECT id, COALESCE(name,''), COALESCE(code,''), COALESCE(barcode,'') FROM products")) {
+                        val id = r[0] as? String ?: continue
+                        val nm = (r[1] as? String).orEmpty()
+                        val code = (r[2] as? String).orEmpty().trim().lowercase()
+                        val bc = (r[3] as? String).orEmpty().trim().lowercase()
+                        if (code.isNotBlank() && !itemByCode.containsKey(code)) itemByCode[code] = id
+                        if (bc.isNotBlank() && !itemByBarcode.containsKey(bc)) itemByBarcode[bc] = id
+                        val key = SheetImport.normalize(nm)
+                        if (key.isNotBlank()) itemByName.getOrPut(key) { ArrayList() }.add(id)
+                    }
                 }
+                // **معاملة واحدة**: لو التطبيق اتقفل في النص، مفيش استيراد جزئي.
+                db.sql.transaction {
+                    for ((i, r) in data.withIndex()) {
+                        fun cell(f: String): String? = map[f]?.let { r.getOrNull(it)?.trim() }?.takeIf { it.isNotEmpty() }
+                        val name = cell(nameField)
+                        if (name == null) {
+                            noName++
+                            continue
+                        }
+                        if (kindNow == "parties") {
+                            val phone = cell("party_phone")?.let { PhoneNumbers.normalize(it) }?.ifEmpty { null }
+                            val byPhone = phone?.let { partyByPhone[it] }
+                            val byName = partyByName[SheetImport.normalize(name)]?.takeIf { it.size == 1 }?.firstOrNull()
+                            if (byPhone != null || byName != null) {
+                                existing++
+                                if (existingNames.size < 3) existingNames.add(name)
+                                continue
+                            }
+                            val kindText = cell("party_kind").orEmpty()
+                            val partyKind = when {
+                                kindText.isBlank() -> fallbackKind
+                                isSupplier(kindText) -> "supplier"
+                                isCustomer(kindText) -> "customer"
+                                else -> {
+                                    badKind++
+                                    if (problems.size < 5) problems.add("صف ${i + 1}: نوع «$kindText» مش مفهوم — اتخطى")
+                                    continue
+                                }
+                            }
+                            db.saveParty(
+                                BackupStore.PartyDraft(
+                                    kind = partyKind,
+                                    name = name,
+                                    phone = phone,
+                                    openingBalance = SheetImport.number(cell("opening_balance")) ?: 0.0,
+                                )
+                            )
+                        } else {
+                            val code = cell("product_code")
+                            val barcode = cell("barcode")
+                            val byCode = code?.trim()?.lowercase()?.let { itemByCode[it] }
+                            val byBarcode = barcode?.trim()?.lowercase()?.let { itemByBarcode[it] }
+                            val byName = itemByName[SheetImport.normalize(name)]?.takeIf { it.size == 1 }?.firstOrNull()
+                            if (byCode != null || byBarcode != null || byName != null) {
+                                existing++
+                                if (existingNames.size < 3) existingNames.add(name)
+                                continue
+                            }
+                            db.saveItem(
+                                BackupStore.ItemDraft(
+                                    name = name,
+                                    code = code,
+                                    barcode = barcode,
+                                    unit = cell("unit"),
+                                    salePrice = SheetImport.number(cell("sale_price")) ?: 0.0,
+                                    costPrice = SheetImport.number(cell("cost_price")) ?: 0.0,
+                                    qty = SheetImport.number(cell("stock_qty")) ?: 0.0,
+                                    minQty = SheetImport.number(cell("reorder_level")) ?: 0.0,
+                                )
+                            )
+                        }
+                        created++
+                    }
+                }
+            } catch (e: Throwable) {
+                // **التراجع**: المعاملة اتلغت، فمفيش صف نص-نص.
+                created = 0
+                existing = 0
+                fatal = e.message ?: e.javaClass.simpleName
             }
             runOnUiThread {
                 busy = false
                 status.text = ""
+                if (fatal != null) {
+                    Tokens.dialog(this)
+                        .setMessage("الاستيراد اتلغى — مفيش صف اتكتب:\n" + fatal)
+                        .setPositiveButton("تمام", null)
+                        .show()
+                    return@runOnUiThread
+                }
                 val message = buildString {
                     append("اتضاف $created")
-                    if (skipped > 0) append(" · اتخطى $skipped")
-                    if (problems.isNotEmpty()) append("\nصفوف فيها مشكلة: " + problems.joinToString(" · "))
+                    // **أول ٣ أسماء اتخطّت**: مينا يشوف بعينه إن اللي عنده ما اتلمسش.
+                    if (existing > 0) {
+                        append(" · موجود أصلًا واتخطى $existing")
+                        if (existingNames.isNotEmpty()) append(" (" + existingNames.joinToString(" · ") + ")")
+                    }
+                    if (noName > 0) append(" · بدون اسم $noName")
+                    if (badKind > 0) append(" · نوعه مش مفهوم $badKind")
+                    if (problems.isNotEmpty()) append("\n" + problems.joinToString(" · "))
                 }
                 Tokens.dialog(this).setMessage(message).setPositiveButton("تمام") { _, _ -> build() }.show()
             }
         }.start()
     }
+
+    private fun isSupplier(t: String): Boolean =
+        t.contains("مورد") || t.contains("supplier", true) || t.trim().equals("S", true)
+
+    private fun isCustomer(t: String): Boolean =
+        t.contains("عميل") || t.contains("زبون") || t.contains("customer", true) || t.trim().equals("C", true)
 
     private fun fileNameOf(uri: Uri): String = try {
         contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
@@ -573,9 +748,11 @@ class ImportActivity : ChildActivity() {
         const val EXTRA_LINES = "invoice_lines"
 
         /** تفتح شاشة بنود الفاتورة من شاشة الفاتورة (بيع أو شراء). */
-        fun startForInvoice(activity: android.app.Activity, requestCode: Int) {
+        fun startForInvoice(activity: android.app.Activity, requestCode: Int, invoiceType: String = "sale") {
             activity.startActivityForResult(
-                Intent(activity, ImportActivity::class.java).putExtra("mode", "invoice_lines"),
+                Intent(activity, ImportActivity::class.java)
+                    .putExtra("mode", "invoice_lines")
+                    .putExtra("invoice_type", invoiceType),
                 requestCode,
             )
         }
