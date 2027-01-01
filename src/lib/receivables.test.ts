@@ -20,7 +20,7 @@ const voucher = (id: string, partyId: string, amount: number, at = "2026-12-27T0
 
 describe("العملاء اللي عليهم فلوس", () => {
   it("سند بمعرّف بديل للطرف بيتحسب على الطرف الأساسي (حالة الـ٦٦٠)", () => {
-    const customer = party("p1", "ام فرج الخرارطة", { clientId: "alias-1" });
+    const customer = party("p1", "ام صابر النجارية", { clientId: "alias-1" });
     const report = receivablesReport({
       customers: [customer],
       invoices: [inv("i1", "p1", 1255.5)],

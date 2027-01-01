@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
- * حارس «ممنوع الحفظ على فاتورة ناقصة» (٢٠ ديسمبر ٢٠٢٦، مينا على vc182): فاتورة ١٠٧٥٢ فتحت للتعديل
+ * حارس «ممنوع الحفظ على فاتورة ناقصة» (٢٠ ديسمبر ٢٠٢٦، مينا على vc182): فاتورة 60752 فتحت للتعديل
  * بالعنوان والتاريخ والمبلغ، والعميل والبنود فاضيين — والحفظ كان هيمسحهم.
  */
 const src = readFileSync(resolve(process.cwd(), "src/routes/_authenticated/new-invoice.tsx"), "utf8");

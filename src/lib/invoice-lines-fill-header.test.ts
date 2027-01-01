@@ -4,7 +4,7 @@ import { runInvoiceLinesFill, type FillPlan, type LinesFillDeps } from "./invoic
 import type { Invoice, InvoiceItem } from "./types";
 
 /**
- * **تصحيح الترويسة مع البنود** (٢٩ ديسمبر ٢٠٢٦، موافقة مينا ٢:١٦ ص على `L-CR-16729`).
+ * **تصحيح الترويسة مع البنود** (٢٩ ديسمبر ٧٠٧٢، موافقة مينا ٢:١٦ ص على `L-CR-66729`).
  *
  * الفاتورة دي اتسجلت آجل ومدفوعة صفر وهي نقدية ومدفوعة بالكامل (٦٬٨٨٧). القاعدة اللي بنقيسها:
  * ١. التصحيح بيمشي **بعد** ما البنود تثبت — فاتورة بنودها ما اتكتبتش ما تتلمسش ترويستها.
@@ -26,8 +26,8 @@ function deps(invoices: Invoice[]): { deps: LinesFillDeps; patched: Array<{ id: 
     count: 1,
     invoices: [
       {
-        id: "inv-16729",
-        number: "L-CR-16729",
+        id: "inv-66729",
+        number: "L-CR-66729",
         total: 6887,
         header: { invoice_type: "cash_sale", paid_amount: 6887 },
         lines: [
@@ -72,17 +72,17 @@ beforeEach(() => {
 
 describe("تصحيح ترويسة الفاتورة مع تعمير البنود", () => {
   it("البنود السبعة مجموعها ٦٬٨٨٧، والترويسة بتتصحح بعد الكتابة", async () => {
-    const h = deps([invoice({ id: "inv-16729" })]);
+    const h = deps([invoice({ id: "inv-66729" })]);
     const report = await runInvoiceLinesFill(h.deps);
     expect(report.written).toBe(1);
     expect(report.rows).toBe(7);
     expect(h.flat).toHaveLength(7);
     expect(Math.round(h.flat.reduce((s, l) => s + Number(l.total), 0) * 100) / 100).toBe(6887);
-    expect(h.patched).toEqual([{ id: "inv-16729", header: { invoice_type: "cash_sale", paid_amount: 6887 } }]);
+    expect(h.patched).toEqual([{ id: "inv-66729", header: { invoice_type: "cash_sale", paid_amount: 6887 } }]);
   });
 
   it("لو مجموع البنود مش مطابق للإجمالي: لا بنود ولا ترويسة", async () => {
-    const h = deps([invoice({ id: "inv-16729", total: 7000 })]);
+    const h = deps([invoice({ id: "inv-66729", total: 7000 })]);
     const report = await runInvoiceLinesFill(h.deps);
     expect(report.written).toBe(0);
     expect(h.flat).toHaveLength(0);
@@ -91,8 +91,8 @@ describe("تصحيح ترويسة الفاتورة مع تعمير البنود"
   });
 
   it("فاتورة ليها بنود خلاص: ما تتلمسش ولا ترويستها", async () => {
-    const h = deps([invoice({ id: "inv-16729" })]);
-    h.flat.push({ id: "line-1", invoice_id: "inv-16729", qty: 1, total: 6887 } as unknown as InvoiceItem);
+    const h = deps([invoice({ id: "inv-66729" })]);
+    h.flat.push({ id: "line-1", invoice_id: "inv-66729", qty: 1, total: 6887 } as unknown as InvoiceItem);
     const report = await runInvoiceLinesFill(h.deps);
     expect(report.written).toBe(0);
     expect(h.patched).toEqual([]);

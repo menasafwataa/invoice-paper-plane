@@ -57,7 +57,7 @@ insert into public.company_members (company_id, user_id, role) values ('${cid}',
 await db.exec(`set test.uid = '${rep}'`);
 const inv = (await db.query(
   `insert into public.invoices (company_id, user_id, created_by, invoice_type, party_name, total, paid_amount, number)
-   values ('${cid}','${rep}','${rep}','credit_sale','عميل',1000,600,'ق-00001') returning id`,
+   values ('${cid}','${rep}','${rep}','credit_sale','عميل',1000,600,'ق-50001') returning id`,
 )).rows[0].id;
 
 /** محاولة تحديث **كـauthenticated** جوه معاملة بتترجع: النتيجة "اتقبلت" أو نص الرفض. */
@@ -81,12 +81,12 @@ const out = {
   zeroPaidAlone: await attempt(`update public.invoices set paid_amount = 0 where id = '${inv}'`),
   // ٢) الهجوم: تصفير المدفوع + تغيير النوع + رقم جديد في تحديث واحد — لازم يترفض
   zeroPaidWithTypeAndNumber: await attempt(
-    `update public.invoices set paid_amount = 0, invoice_type = 'cash_sale', number = 'ق-99999' where id = '${inv}'`,
+    `update public.invoices set paid_amount = 0, invoice_type = 'cash_sale', number = 'ق-149999' where id = '${inv}'`,
   ),
   // ٣) الهجوم بدون تغيير النوع: تصفير + رقم جديد — لازم يترفض
-  zeroPaidWithNumber: await attempt(`update public.invoices set paid_amount = 0, number = 'ق-99999' where id = '${inv}'`),
+  zeroPaidWithNumber: await attempt(`update public.invoices set paid_amount = 0, number = 'ق-149999' where id = '${inv}'`),
   // ٤) تغيير الرقم لوحده — لازم يترفض
-  numberAlone: await attempt(`update public.invoices set number = 'ق-99999' where id = '${inv}'`),
+  numberAlone: await attempt(`update public.invoices set number = 'ق-149999' where id = '${inv}'`),
   // ٥) تحويل النوع بالطريقة الشرعية (المدفوع صفر) — لازم يتقبل
   legalKindChange: await attempt(`update public.invoices set invoice_type = 'cash_sale', paid_amount = 1000 where id = '${inv}'`),
   // ٦) تحويل لكاش بمدفوع صفر — لازم يترفض (تصفير المدفوع بثوب تاني)

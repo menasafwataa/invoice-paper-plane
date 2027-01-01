@@ -22,13 +22,13 @@ const settings = {
 const party = "c-mahmoud";
 const item: InvoiceItem = { product_id: "x", product_name: "شاي", unit: "كرتونة", qty: 1, price: 780.02, total: 780.02, discount: 0, unit_factor: 1 } as unknown as InvoiceItem;
 const invoice = {
-  id: "inv-10685", number: "10685", invoice_type: "credit_sale", party_id: party, party_name: "محمود فؤاد",
+  id: "inv-60685", number: "60685", invoice_type: "credit_sale", party_id: party, party_name: "انور سليم",
   party_phone: null, subtotal: 780.02, discount: 0, total: 780.02, paid_amount: 0, notes: null, stock_applied: true,
   created_at: "2026-12-14T09:00:00Z", invoice_items: [item],
 } as unknown as Invoice;
 const older = [
-  { ...invoice, id: "inv-1", number: "10400", total: 10000, subtotal: 10000, invoice_items: [], created_at: "2026-10-01T10:00:00Z" },
-  { ...invoice, id: "inv-2", number: "10500", total: 8934.76, subtotal: 8934.76, invoice_items: [], created_at: "2026-10-20T10:00:00Z" },
+  { ...invoice, id: "inv-1", number: "60400", total: 10000, subtotal: 10000, invoice_items: [], created_at: "2026-10-01T10:00:00Z" },
+  { ...invoice, id: "inv-2", number: "60500", total: 8934.76, subtotal: 8934.76, invoice_items: [], created_at: "2026-10-20T10:00:00Z" },
 ] as unknown as Invoice[];
 const vouchers: Payment[] = [];
 for (let i = 0; i < 56; i++) vouchers.push({ id: `p-${i}`, party_id: party, party_type: "customer", direction: "in", amount: 300, created_at: "2026-11-10T10:00:00Z" } as unknown as Payment);

@@ -8,7 +8,7 @@ import { enqueueInvoice, enqueueInvoiceUpdate, flushQueue, MAX_SEND_FAILURES, re
  * تحويل نوع فاتورة محفوظة بيرفضه السيرفر قبل أي كتابة، فشيل السجل آمن ١٠٠٪: الفاتورة الأصلية ما
  * اتلمستش. وأي رفض تاني (شبكة، صلاحية مؤقتة) لازم يفضل بيعيد المحاولة — ده اللي بيمنع ضياع تعديل.
  */
-const inv = (total: number): NewInvoice => ({ invoice_type: "cash_sale", party_id: "p1", party_name: "احمد فاروق", subtotal: total, discount: 0, total, paid_amount: total, notes: null });
+const inv = (total: number): NewInvoice => ({ invoice_type: "cash_sale", party_id: "p1", party_name: "احمد شلبي", subtotal: total, discount: 0, total, paid_amount: total, notes: null });
 
 class KindSwitchError extends Error {
   constructor() {

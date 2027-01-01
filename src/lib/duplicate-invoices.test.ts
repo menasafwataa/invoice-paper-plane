@@ -13,7 +13,7 @@ const inv = (over: Partial<Invoice> & { id: string; created_at: string }): Invoi
   ({
     invoice_type: "cash_sale",
     party_id: "p1",
-    party_name: "احمد فاروق",
+    party_name: "احمد شلبي",
     total: 1971,
     paid_amount: 1971,
     subtotal: 1971,
@@ -80,7 +80,7 @@ describe("فحص الفواتير المكررة", () => {
   it("عميل مختلف = مش تكرار", () => {
     const pairs = findDuplicatePairs([
       inv({ id: "a", created_at: "2026-12-16T10:00:00Z" }),
-      inv({ id: "b", created_at: "2026-12-16T10:10:00Z", party_id: "p2", party_name: "عطا" }),
+      inv({ id: "b", created_at: "2026-12-16T10:10:00Z", party_id: "p2", party_name: "سعد" }),
     ]);
     expect(pairs).toEqual([]);
   });

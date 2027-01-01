@@ -13,12 +13,12 @@ describe("اتحاد بنود الفواتير", () => {
     const list = [{ id: "s1", invoice_id: "S-1", qty: 2, price: 100 }] as unknown as InvoiceItem[];
     const docs: Array<{ id?: string | null; invoice_items?: InvoiceItem[] | null }> = [
       { id: "S-1", invoice_items: [{ id: "s1", invoice_id: "S-1", qty: 2, price: 100 }] as unknown as InvoiceItem[] },
-      { id: "L-16719", invoice_items: [{ id: "l1", qty: 1, price: 530 }] as unknown as InvoiceItem[] },
+      { id: "L-66719", invoice_items: [{ id: "l1", qty: 1, price: 530 }] as unknown as InvoiceItem[] },
     ];
     const out = unionInvoiceLines(list, docs);
     expect(out).toHaveLength(2);
     expect(out.map((l) => (l as { id: string }).id)).toEqual(["s1", "l1"]);
-    expect(out[1]).toMatchObject({ id: "l1", invoice_id: "L-16719" });
+    expect(out[1]).toMatchObject({ id: "l1", invoice_id: "L-66719" });
   });
 
   it("نفس السطر في القايمة والمستند ما بيتكررش", async () => {

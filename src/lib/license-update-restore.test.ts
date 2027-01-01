@@ -81,12 +81,12 @@ describe("التفعيل يعيش مع التحديث — مسار الاستر�
   it("الترخيص اللي اتعمل ببصمة الـWebView بيرجع مدفوع بعد ما تخزين الـWebView يضيع والبصمة تبقى android", async () => {
     const store = installPhone("phone-after-update");
     const activationFp = "ABCDE-12345"; // البصمة وقت التفعيل، من الـWebView
-    const code = generateCode("201227525066", "2027-12-05", activationFp);
+    const code = generateCode("201000000000", "2027-12-05", activationFp);
 
     // الترخيص في المخزن الدائم بس — تخزين الـWebView ضاع مع التحديث.
     store.set(
       "license",
-      JSON.stringify({ code, expires: "2027-12-05", phone: "201227525066", device: activationFp, device_source: "stored" }),
+      JSON.stringify({ code, expires: "2027-12-05", phone: "201000000000", device: activationFp, device_source: "stored" }),
     );
     expect(localStorage.getItem("license")).toBeNull();
     expect(isPaid()).toBe(false);
@@ -105,10 +105,10 @@ describe("التفعيل يعيش مع التحديث — مسار الاستر�
   it("الترخيص اللي اتعمل على بصمة أندرويد لجهاز تاني ما بيرجعش مدفوع", async () => {
     const store = installPhone("another-phone");
     const otherPhoneFp = "ZZZZZ-99999";
-    const code = generateCode("201227525066", "2027-12-05", otherPhoneFp);
+    const code = generateCode("201000000000", "2027-12-05", otherPhoneFp);
     store.set(
       "license",
-      JSON.stringify({ code, expires: "2027-12-05", phone: "201227525066", device: otherPhoneFp, device_source: "native" }),
+      JSON.stringify({ code, expires: "2027-12-05", phone: "201000000000", device: otherPhoneFp, device_source: "native" }),
     );
 
     await hydrateLicense();
@@ -121,10 +121,10 @@ describe("التفعيل يعيش مع التحديث — مسار الاستر�
   it("الترخيص المنتهي ما بيرجعش مدفوع، والسبب مقروء", async () => {
     const store = installPhone("phone-1");
     const fp = await deviceFingerprint();
-    const code = generateCode("201227525066", "2020-01-01", fp);
+    const code = generateCode("201000000000", "2020-01-01", fp);
     store.set(
       "license",
-      JSON.stringify({ code, expires: "2020-01-01", phone: "201227525066", device: fp, device_source: "native" }),
+      JSON.stringify({ code, expires: "2020-01-01", phone: "201000000000", device: fp, device_source: "native" }),
     );
 
     await hydrateLicense();
@@ -136,7 +136,7 @@ describe("التفعيل يعيش مع التحديث — مسار الاستر�
   it("ترخيص سليم على نفس الجهاز بيرجع مدفوع", async () => {
     const store = installPhone("phone-1");
     const fp = await deviceFingerprint();
-    const code = generateCode("201227525066", "2027-12-05", fp);
+    const code = generateCode("201000000000", "2027-12-05", fp);
     const checked = await verifyCode(code);
     if (!checked.ok) throw new Error(checked.reason);
     saveLicense({ ...checked.license, device_source: "native" });

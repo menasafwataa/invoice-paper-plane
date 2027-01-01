@@ -12,7 +12,7 @@ import type { Invoice } from "./types";
 
 const saved = (total: number) =>
   ({
-    id: "i-1", number: "10601", invoice_type: "credit_sale", party_id: "cust-a", party_name: "عميل أ",
+    id: "i-1", number: "60601", invoice_type: "credit_sale", party_id: "cust-a", party_name: "عميل أ",
     party_phone: null, subtotal: total, discount: 0, total, paid_amount: 200, notes: null, stock_applied: true,
     created_at: "2026-12-13T09:00:00Z", invoice_items: [],
   }) as unknown as Invoice;

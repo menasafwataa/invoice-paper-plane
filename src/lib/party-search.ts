@@ -85,7 +85,7 @@ export function matchParties(index: PartyIndex, query: string, limit = 8): Party
 /**
  * Names close enough to what he typed that he probably meant one of them.
  *
- * Only used when nothing matches literally: a rep who writes «المزروه» for «المزالوة» gets
+ * Only used when nothing matches literally: a rep who writes «الشرقوه» for «الشراقوة» gets
  * «مفيش عميل» today, saves, and the server creates a second customer with the same shop. These are
  * shown as suggestions he picks from — never selected for him, because the wrong customer is money
  * on the wrong account.
@@ -104,7 +104,7 @@ export function nearPartyMatches(index: PartyIndex, query: string, limit = 3): P
   for (let i = 0; i < index.keys.length; i++) {
     const key = index.keys[i] ?? "";
     let best = key.length - q.length <= maxDistance + 1 && key[0] === q[0] ? editDistance(key, q, maxDistance) : maxDistance + 1;
-    // He often types one word of a long name: «المزروه» for «ابناء ابو المكارم المزالوة». The word is
+    // He often types one word of a long name: «الشرقوه» for «ابناء ابو العزم الشراقوة». The word is
     // compared on its own, which is the difference between finding the shop and making a second one.
     if (single && best > maxDistance) {
       for (const word of index.words[i] ?? []) {

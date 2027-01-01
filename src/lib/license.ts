@@ -426,7 +426,7 @@ export function savedLicense(): License | null {
  */
 const DEVICE_ACTIVATIONS: ReadonlyArray<{ phone: string; device: string; expires: string }> = [
   // جهاز مينا: نفس المدة اللي دفعها (١٢ شهر لحد ٥ ديسمبر ٢٠٢٧).
-  { phone: "201227525066", device: "WN5M7-PZR5A", expires: "2027-12-05" },
+  { phone: "201000000000", device: "WN5M7-PZR5A", expires: "2027-12-05" },
 ];
 
 /** الترخيص الجاي من قايمة الأجهزة، بعد ما البصمة تتقرا (بيتحدد في `hydrateLicense`). */

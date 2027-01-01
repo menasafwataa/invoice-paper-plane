@@ -3,7 +3,7 @@ import { openBrowser, startStack } from "./gate-lib.mjs";
 const stack = await startStack({ port: 8796, mockPort: 8904, debugPort: 9346, profile: "stmt", profileDir: "/tmp/stmt-profile" });
 const page = await openBrowser({ debugPort: stack.debugPort, port: stack.port });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const PARTY = process.argv[2] || "f93c371a-892b-5d6a-b091-bd45d408b7e8"; // شنودة ادور
+const PARTY = process.argv[2] || "f93c371a-892b-5d6a-b091-bd45d408b7e8"; // ماجد شاكر
 try {
   await page.navigate("/");
   await page.waitFor(`document.body && document.body.innerText.length > 40`, { timeout: 25000 });

@@ -56,7 +56,7 @@ describe("بذرة السند المربوط", () => {
     expect(Number(seedVoucher.amount)).toBe(seedExpected.voucherAmount);
   });
 
-  it("٥) paid_amount > total (زي L-CR-16715): ٤٬١٠٥ مدفوع ٧٬٤٢٥ ⇒ زيادة ٣٬٣٢٠ وباقي صفر", () => {
+  it("٥) paid_amount > total (زي L-CR-66715): ٤٬١٠٥ مدفوع ٧٬٤٢٥ ⇒ زيادة ٣٬٣٢٠ وباقي صفر", () => {
     const over = invoiceBalance(seedOverpaidInvoice, 0, invoices, [], "customer");
     expect(paidOnInvoice(seedOverpaidInvoice)).toBe(seedExpected.overpaidPaid);
     expect(over.remaining).toBe(0);

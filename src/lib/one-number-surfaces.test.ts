@@ -27,7 +27,7 @@ const at = (days: number) => new Date(Date.now() - days * 86_400_000).toISOStrin
 const party = (id: string, opening: number): Party =>
   ({
     id,
-    name: id === "c1" ? "شنودة ادور" : "مورد النور",
+    name: id === "c1" ? "ماجد شاكر" : "مورد النور",
     phone: "01000000000",
     address: null,
     code: null,
@@ -216,7 +216,7 @@ describe("سجل الشاشات: مفيش شاشة بتعدّي من غير تس
 describe("الحالتين الحيّتين: الكاش المقطوع والصفحة المقطوعة", () => {
   const staleCopy: Payment = { ...customerPayments[0]!, amount: 200 } as Payment; // النسخة القديمة في القايمة العامة
 
-  it.fails("الكشف بعد مسح الكاش = الحساب كله (حالة محمود عليان)", () => {
+  it.fails("الكشف بعد مسح الكاش = الحساب كله (حالة سامي عبد الله)", () => {
     const f: PartyFixture = { ...customerFixture, stalePayments: [staleCopy] };
     const figures = statementAfterCacheClearSurfaces(f);
     const [statement, ledger] = figures;

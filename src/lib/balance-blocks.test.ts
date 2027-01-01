@@ -3,9 +3,9 @@ import { blocksForParty, partyBalanceOf } from "./balance-chain";
 import type { Invoice, Payment } from "./types";
 
 /**
- * **بلوك كل فاتورة من دوال الحساب نفسها** (٢٨ ديسمبر ٢٠٢٦، عيب PU-10624).
+ * **بلوك كل فاتورة من دوال الحساب نفسها** (٢٨ ديسمبر ٢٠٢٦، عيب PU-60624).
  *
- * الترحيل كان بيجمع الأثر بالإيد (`total − paid_amount`)، فمورد «وليد عادل» طلع الحساب السابق
+ * الترحيل كان بيجمع الأثر بالإيد (`total − paid_amount`)، فمورد «كريم صابر» طلع الحساب السابق
  * ١٬٨٢٩٬٤٧٠٫٢٤ بدل ٤٬٢٧٨٬١٦٤٫٥٩. الاختبارات دي بتقفل الاتجاهات الأربعة:
  * عميل/مورد × فاتورة/سند، وكمان الفاتورة النقدية القديمة (paid_amount = 0 وهي مدفوعة) والسند
  * المربوط بالفاتورة.
@@ -77,8 +77,8 @@ describe("عميل: فاتورة تزوّد وسند قبض ينزّل", () => {
 
 describe("مورد: فاتورة شراء ترفع المستحق وسند صرف ينزّله", () => {
   const invoices = [
-    inv("PU-1", "01", 5000, { invoice_type: "purchase", party_name: "وليد عادل" }),
-    inv("PU-2", "06", 3000, { invoice_type: "purchase", party_name: "وليد عادل" }),
+    inv("PU-1", "01", 5000, { invoice_type: "purchase", party_name: "كريم صابر" }),
+    inv("PU-2", "06", 3000, { invoice_type: "purchase", party_name: "كريم صابر" }),
   ];
   const payments = [voucher("out-1", "04", 2000, { party_type: "supplier", direction: "out" })];
 

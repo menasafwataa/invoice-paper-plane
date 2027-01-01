@@ -6,7 +6,7 @@ const party = (id: string, name: string) => ({ id, name, phone: null, opening_ba
 
 /** A customer list the size of a busy shop's, so the measurement means something. */
 const many = (n: number) =>
-  Array.from({ length: n }, (_, i) => party(`p${i}`, i % 7 === 0 ? `ابناء ابو المكارم ${i}` : `عميل رقم ${i} المتحد`));
+  Array.from({ length: n }, (_, i) => party(`p${i}`, i % 7 === 0 ? `ابناء ابو العزم ${i}` : `عميل رقم ${i} المتحد`));
 
 /** What the screen did before: lowercase every name and filter, then find the exact match, per render. */
 function before(parties: Party[], query: string) {
@@ -17,7 +17,7 @@ function before(parties: Party[], query: string) {
 }
 
 describe("البحث عن عميل", () => {
-  const parties = [party("1", "الحاج أحمد المزالوة"), party("2", "ابناء ابو المكارم المزروه"), party("3", "احمد عبد الله")];
+  const parties = [party("1", "الحاج أحمد الشراقوة"), party("2", "ابناء ابو العزم الشرقوه"), party("3", "احمد عبد الله")];
   const index = partyIndex(parties);
 
   it("بيدوّر بالحروف الصغيرة وبأي جزء من الاسم", () => {
@@ -25,8 +25,8 @@ describe("البحث عن عميل", () => {
     expect(matchParties(index, "أحمد").rows.map((p) => p.id)).toEqual(["1", "3"]);
     expect(matchParties(index, "احمد").rows.map((p) => p.id)).toEqual(["1", "3"]);
     expect(matchParties(index, "فاطمه").count).toBe(matchParties(index, "فاطمة").count);
-    expect(matchParties(index, "المكارم").rows.map((p) => p.id)).toEqual(["2"]);
-    expect(matchParties(index, "  المزروه ").rows.map((p) => p.id)).toEqual(["2"]);
+    expect(matchParties(index, "العزم").rows.map((p) => p.id)).toEqual(["2"]);
+    expect(matchParties(index, "  الشرقوه ").rows.map((p) => p.id)).toEqual(["2"]);
   });
 
   it("الاسم بالظبط بيتلاقى حتى لو بعد أول ٨ نتايج", () => {
@@ -51,7 +51,7 @@ describe("البحث عن عميل", () => {
 
   it("الترتيب ما بيتغيّرش: أول ٨ بيفضلوا نفس أول ٨", () => {
     const idx = partyIndex(many(50));
-    expect(matchParties(idx, "ابو المكارم").rows.map((p) => p.id)).toEqual(["p0", "p7", "p14", "p21", "p28", "p35", "p42", "p49"]);
+    expect(matchParties(idx, "ابو العزم").rows.map((p) => p.id)).toEqual(["p0", "p7", "p14", "p21", "p28", "p35", "p42", "p49"]);
   });
 });
 
@@ -81,24 +81,24 @@ describe("الأسماء العربية بتتقارن زي ما بتتكتب", 
     expect(normalizeArabicName("أحمَد")).toBe("احمد");
     expect(normalizeArabicName("مصطفى")).toBe("مصطفي");
     expect(normalizeArabicName("فاطمة")).toBe("فاطمه");
-    expect(normalizeArabicName("  ابناء   ابو  المكارم ")).toBe("ابناء ابو المكارم");
+    expect(normalizeArabicName("  ابناء   ابو  العزم ")).toBe("ابناء ابو العزم");
   });
 
   it("عميل مكتوب بشكل مختلف بيلاقي نفسه", () => {
-    const parties = [party("1", "ابناء ابو المكارم المزالوة"), party("2", "الحاج أحمد المزالوة")];
+    const parties = [party("1", "ابناء ابو العزم الشراقوة"), party("2", "الحاج أحمد الشراقوة")];
     const idx = partyIndex(parties);
-    expect(matchParties(idx, "ابناء ابو المكارم المزالوه").rows.map((p) => p.id)).toEqual(["1"]);
-    expect(matchParties(idx, "الحاج احمد المزالوة").rows.map((p) => p.id)).toEqual(["2"]);
+    expect(matchParties(idx, "ابناء ابو العزم الشراقوه").rows.map((p) => p.id)).toEqual(["1"]);
+    expect(matchParties(idx, "الحاج احمد الشراقوة").rows.map((p) => p.id)).toEqual(["2"]);
   });
 });
 
 describe("اقتراح قريب لما مفيش تطابق", () => {
-  const parties = [party("1", "ابناء ابو المكارم المزالوة"), party("2", "محمد علي"), party("3", "شركة النور")];
+  const parties = [party("1", "ابناء ابو العزم الشراقوة"), party("2", "محمد علي"), party("3", "شركة النور")];
   const idx = partyIndex(parties);
 
-  it("«المزروه» بتقترح «المزالوة»", () => {
-    expect(matchParties(idx, "المزروه").count).toBe(0);
-    expect(nearPartyMatches(idx, "المزروه").map((p) => p.id)).toContain("1");
+  it("«الشرقوه» بتقترح «الشراقوة»", () => {
+    expect(matchParties(idx, "الشرقوه").count).toBe(0);
+    expect(nearPartyMatches(idx, "الشرقوه").map((p) => p.id)).toContain("1");
   });
 
   it("مفيش اقتراح لكلمة قصيرة أو لاسم بعيد", () => {

@@ -132,7 +132,7 @@ describe("buildPlan", () => {
   it("assigns sequential numbers and deterministic ids", () => {
     const a = buildPlan(fixture(), ctx());
     const b = buildPlan(fixture(), ctx());
-    expect(a.invoices.map((i) => i.number)).toEqual(["ق-00001", "ق-00002", "ق-00003", "ق-00004"]);
+    expect(a.invoices.map((i) => i.number)).toEqual(["ق-50001", "ق-50002", "ق-50003", "ق-50004"]);
     expect(a.invoices.map((i) => i.id)).toEqual(b.invoices.map((i) => i.id));
     expect(a.items.map((i) => i.id)).toEqual(b.items.map((i) => i.id));
   });

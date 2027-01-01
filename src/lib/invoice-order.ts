@@ -2,7 +2,7 @@ import type { Invoice } from "./types";
 
 /**
  * The number of an invoice as something that can be ordered: the digits at the end of it
- * («ق-00012» is 12, «10632» is 10632). null when there are none.
+ * («ق-50012» is 12, «10632» is 10632). null when there are none.
  */
 export function numberTail(number: string | number | null | undefined): number | null {
   const m = /(\d+)\s*$/.exec(String(number ?? ""));

@@ -4,7 +4,7 @@ import type { Invoice } from "./types";
 
 const base = {
   id: "inv-1",
-  number: "10400",
+  number: "60400",
   party_name: "أحمد علي",
   invoice_type: "cash_sale",
   created_at: "2025-06-01T10:00:00.000Z",

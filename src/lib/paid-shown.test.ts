@@ -9,17 +9,17 @@ import type { Invoice } from "./types";
  * **بلوك حساب الفاتورة لازم يقفل، وكل رقم فيه = كشف الحساب** (٣٠ ديسمبر ٢٠٢٦، البوابة على ٤٦٦).
  *
  * الحالتين اللي قاسهم الأب من الورق المطبوع:
- *  - ق-06307 (شنودة لويز، ١٨/٠٢): سابق ١٬٣١٠ · فاتورة ٢٬٠٣٠ · إجمالي ٣٬٣٤٠ · مدفوع ١٬٥٠٠ · باقي ٥٣٠
+ *  - ق-56307 (سامح لطفي، ١٨/٠٢): سابق ٦٬٨٦٠ · فاتورة ٧٬٠٨٠ · إجمالي ٨٬٨٩٠ · مدفوع ٦٬١٠٠ · باقي ١٨٠
  *    · رصيد بعد الفاتورة ١٬٨٤٠. (كان بيطبع مدفوع ٢٬٠٣٠ وباقي ٠ ورصيد ٣٩٬٨١٠ علينا.)
- *  - CR-10722 (وحيد اولاد نصير، ١٦/١٢): سابق ٦٥٠ · فاتورة ٢٬٨٧٠ · إجمالي ٣٬٥٢٠ · مدفوع ١٬٥٢٠
+ *  - CR-60722 (وحيد اولاد نصير، ١٦/١٢): سابق ٢١٠ · فاتورة ٧٬٤٣٠ · إجمالي ٨٬١٧٠ · مدفوع ٦٬١٧٠
  *    · باقي ١٬٣٥٠ · رصيد بعد الفاتورة ٢٬٠٠٠ — وده رقم الكشف.
  */
 describe("paidShownFor: المدفوع = الإجمالي − أثر المستند", () => {
-  it("ق-06307: أثر ٥٣٠ على إجمالي ٢٬٠٣٠ ⇒ مدفوع ١٬٥٠٠", () => {
+  it("ق-56307: أثر ٥٣٠ على إجمالي ٢٬٠٣٠ ⇒ مدفوع ١٬٥٠٠", () => {
     expect(paidShownFor({ isReturn: false, total: 2030, effect: 530, fallbackPaid: 0 })).toBe(1500);
   });
 
-  it("CR-10722: أثر ١٬٣٥٠ على إجمالي ٢٬٨٧٠ ⇒ مدفوع ١٬٥٢٠", () => {
+  it("CR-60722: أثر ١٬٣٥٠ على إجمالي ٢٬٨٧٠ ⇒ مدفوع ١٬٥٢٠", () => {
     expect(paidShownFor({ isReturn: false, total: 2870, effect: 1350, fallbackPaid: 0 })).toBe(1520);
   });
 
@@ -43,7 +43,7 @@ describe("remainingShownFor / balanceAfterFor", () => {
     expect(balanceAfterFor({ previous: 1310, effect: 530 })).toBe(1840);
   });
 
-  it("CR-10722: ٦٥٠ + ١٬٣٥٠ = ٢٬٠٠٠ (رقم الكشف)", () => {
+  it("CR-60722: ٦٥٠ + ١٬٣٥٠ = ٢٬٠٠٠ (رقم الكشف)", () => {
     expect(balanceAfterFor({ previous: 650, effect: 1350 })).toBe(2000);
   });
 
@@ -62,10 +62,10 @@ describe("الورق: البلوك بيقفل حسابيًا", () => {
   const inv = (over: Partial<Invoice> = {}) =>
     ({
       id: "inv-1",
-      number: "ق-06307",
+      number: "ق-56307",
       invoice_type: "credit_sale",
       party_id: "c1",
-      party_name: "شنودة لويز",
+      party_name: "سامح لطفي",
       subtotal: 2030,
       discount: 0,
       total: 2030,
@@ -78,11 +78,11 @@ describe("الورق: البلوك بيقفل حسابيًا", () => {
   /**
    * **حكم مينا (٣٠ ديسمبر ٢٠٢٦): كشف الحساب هو الحقيقة.**
    *
-   * ق-06307: إجمالي ٢٬٠٣٠ · مدفوع على المستند ١٬٥٠٠ · أثر ٥٣٠ · **باقي الحساب ٠** (العميل مخالص —
+   * ق-56307: إجمالي ٢٬٠٣٠ · مدفوع على المستند ١٬٥٠٠ · أثر ٥٣٠ · **باقي الحساب ٠** (العميل مخالص —
    * القايمة والكشف بيقولوا ٠). فالورق بيطبع: مدفوع ١٬٥٠٠ · **مسدَّد من حساب العميل ٥٣٠** · باقي ٠،
    * وآخر سطر **رصيد الحساب الحالي ٠** (كان ١٬٨٤٠ «بعد الفاتورة»).
    */
-  it("ق-06307: الباقي = باقي الحساب (٠)، والـ٥٣٠ ليها سطرها «مسدَّد من حساب العميل»", () => {
+  it("ق-56307: الباقي = باقي الحساب (٠)، والـ٥٣٠ ليها سطرها «مسدَّد من حساب العميل»", () => {
     const bal = { previous: 1310, effect: 530, remaining: 0, current: -39810, closing: 0 } as never;
     const lines = accountLines(inv(), bal, money, side);
     const get = (label: string) => Number(lines.find((l) => l.label.includes(label))!.value);
@@ -96,7 +96,7 @@ describe("الورق: البلوك بيقفل حسابيًا", () => {
     expect(get("المدفوع") + get("مسدَّد من حساب العميل") + get("الباقي من الفاتورة")).toBe(2030);
   });
 
-  it("CR-10722: ٣٬٥٢٠ − ١٬٥٢٠ = ٢٬٠٠٠ = الكشف", () => {
+  it("CR-60722: ٣٬٥٢٠ − ١٬٥٢٠ = ٢٬٠٠٠ = الكشف", () => {
     const bal = { previous: 650, effect: 1350, remaining: 1350, current: 2000, closing: 2000 } as never;
     const lines = accountLines(inv({ total: 2870, subtotal: 2870, paid_amount: 1520 }), bal, money, side);
     const get = (label: string) => Number(lines.find((l) => l.label.includes(label))!.value);
@@ -113,14 +113,14 @@ describe("الورق: البلوك بيقفل حسابيًا", () => {
  * الفاتورتين: الشاشة قالت «باقي ٠ · رصيد ‎−٣٩٬٨١٠» والورق قال «٥٣٠ · ١٬٨٤٠».
  */
 describe("شاشة الفاتورة: الباقي والرصيد من دالة الورق", () => {
-  it("ق-06307: الشاشة تقرا ٥٣٠ و١٬٨٤٠ مش ٠ و‎−٣٩٬٨١٠", () => {
+  it("ق-56307: الشاشة تقرا ٥٣٠ و١٬٨٤٠ مش ٠ و‎−٣٩٬٨١٠", () => {
     const remaining = remainingShownFor({ isReturn: false, effect: 530, storedRemaining: 0, total: 2030, paid: 1500 });
     const current = balanceAfterFor({ previous: 1310, effect: 530, storedCurrent: -39810 });
     expect(remaining).toBe(530);
     expect(current).toBe(1840);
   });
 
-  it("CR-10722: الشاشة تقرا ١٬٣٥٠ و٢٬٠٠٠", () => {
+  it("CR-60722: الشاشة تقرا ١٬٣٥٠ و٢٬٠٠٠", () => {
     const remaining = remainingShownFor({ isReturn: false, effect: 1350, storedRemaining: 0, total: 2870, paid: 1520 });
     const current = balanceAfterFor({ previous: 650, effect: 1350, storedCurrent: 2000 });
     expect(remaining).toBe(1350);

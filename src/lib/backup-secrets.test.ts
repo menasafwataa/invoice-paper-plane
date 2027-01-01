@@ -5,13 +5,13 @@ describe("what never goes into a backup file", () => {
   it("strips the app PIN hash and the join codes, and keeps the rest", () => {
     const row = {
       store_name: "مؤسسة النور",
-      phone: "01227525066",
+      phone: "01000000000",
       app_pin_hash: "hash",
       rep_code: "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11",
       manager_code: "b0eebc99-9c0b-4ef8-bb6d-6bb9bd380a12",
     };
     const out = withoutSecrets(row);
-    expect(out).toEqual({ store_name: "مؤسسة النور", phone: "01227525066" });
+    expect(out).toEqual({ store_name: "مؤسسة النور", phone: "01000000000" });
     expect(Object.keys(row)).toHaveLength(5); // the caller's row is not mutated
   });
 

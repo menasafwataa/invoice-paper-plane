@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from "vitest";
  */
 const WRITES = [
   { qid: "L-my1qhgt2-acc3", clientId: "acc37f45-13a9-488d-9ed8-5793d0c64adb", name: "أحمد علي", opening: 500 },
-  { qid: "L-my1sut24-7e98", clientId: "7e9814a8-0000-0000-0000-000000000000", name: "سعيد فتحي", opening: 200 },
+  { qid: "L-my1sut24-7e98", clientId: "7e9814a8-0000-0000-0000-000000000000", name: "سامح فتحي", opening: 200 },
   { qid: "L-my1tfwlq-3e6d", clientId: "3e6d0a18-0000-0000-0000-000000000000", name: "محمود سامي", opening: 300 },
 ];
 

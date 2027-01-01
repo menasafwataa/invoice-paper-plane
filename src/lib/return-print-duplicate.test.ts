@@ -14,7 +14,7 @@ import type { Invoice, Payment } from "./types";
  */
 const oldSale = {
   id: "i-old",
-  number: "10001",
+  number: "60001",
   invoice_type: "credit_sale",
   total: 1000,
   paid_amount: 0,
@@ -25,7 +25,7 @@ const oldSale = {
 
 const serverReturn = {
   id: "srv-1",
-  number: "10759",
+  number: "60759",
   invoice_type: "sale_return",
   total: 50,
   paid_amount: 0,

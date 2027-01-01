@@ -9,10 +9,10 @@ import { arg, openBrowser, sleep, startStack } from "./gate-lib.mjs";
 const LABEL = arg("label", "run");
 const PROFILE = "/tmp/gate-profile";
 const INVOICES = [
-  { number: "16722", id: "29b0dbb4-a237-4a42-8e7a-98d4d0504b57", fileLines: 2 },
-  { number: "16726", id: "e92c36cf-56bb-4ae7-b876-911e36c0ca07", fileLines: 0 },
-  { number: "16711", id: "437d2883-ecd6-4434-a629-833528b6f5ea", fileLines: 2 },
-  { number: "16714", id: "4651e867-d35f-4f2a-bb7d-bb65b5e919a3", fileLines: 9 },
+  { number: "66722", id: "29b0dbb4-a237-4a42-8e7a-98d4d0504b57", fileLines: 2 },
+  { number: "66726", id: "e92c36cf-56bb-4ae7-b876-911e36c0ca07", fileLines: 0 },
+  { number: "66711", id: "437d2883-ecd6-4434-a629-833528b6f5ea", fileLines: 2 },
+  { number: "66714", id: "4651e867-d35f-4f2a-bb7d-bb65b5e919a3", fileLines: 9 },
 ];
 const TABS = ["الرئيسية", "الفواتير", "المخزون", "الحسابات", "التقارير", "الإعدادات"];
 const results = [];

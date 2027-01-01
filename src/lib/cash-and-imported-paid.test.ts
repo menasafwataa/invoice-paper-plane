@@ -11,14 +11,14 @@ import type { Invoice } from "./types";
  * `Number(editing.paid_amount) || 0` — يعني **صفر** على فاتورة نقدي مستوردة مالهاش `payment_recorded`،
  * مع إن القارئ (`paidOnInvoice`) بيحسبها مدفوعة بالإجمالي.
  *
- * الرقم المرجعي (ورق محمود فؤاد، L-CR-16720): ٧٧٥٫٠٢ سابق + ١٬٥٨٥٫٠٠ فاتورة − ١٬٨٦٠٫٠٢ مدفوع
+ * الرقم المرجعي (ورق انور سليم، L-CR-66720): ٣٣١٫٠٧ سابق + ٦٬١٤١٫٠٠ فاتورة − ٦٬٤٢٠٫٠٧ مدفوع
  * = **٥٠٠٫٠٠**.
  */
 
 const inv = (o: Record<string, unknown>) => o as unknown as Invoice;
 
 describe("التجميد بياخد رقم القارئ، مش العمود الخام", () => {
-  it("٤٥ ← ٧٢٠ (ق-05074): المدفوع يفضل ٤٥", () => {
+  it("٤٥ ← ٧٢٠ (ق-55074): المدفوع يفضل ٤٥", () => {
     expect(
       paidAmountOnSave({
         isReturn: false,
@@ -31,7 +31,7 @@ describe("التجميد بياخد رقم القارئ، مش العمود ال
     ).toBe(45);
   });
 
-  it("٦٬٨٨٧ ← ٤٨٠ (L-CR-16729): المدفوع يفضل ٦٬٨٨٧", () => {
+  it("٦٬٨٨٧ ← ٤٨٠ (L-CR-66729): المدفوع يفضل ٦٬٨٨٧", () => {
     expect(
       paidAmountOnSave({
         isReturn: false,
@@ -72,7 +72,7 @@ describe("التجميد بياخد رقم القارئ، مش العمود ال
   });
 });
 
-describe("الرصيد: المدفوع على الفاتورة بينزل (محمود فؤاد L-CR-16720)", () => {
+describe("الرصيد: المدفوع على الفاتورة بينزل (انور سليم L-CR-66720)", () => {
   it("الفاتورة النقدي أثرها صفر على الرصيد", () => {
     expect(paidOnInvoice({ invoice_type: "cash_sale", total: 6887, paid_amount: 0 })).toBe(6887);
     expect(invoiceEffect({ invoice_type: "cash_sale", total: 6887, paid_amount: 0 })).toEqual({ side: "customer", amount: 0 });
@@ -84,10 +84,10 @@ describe("الرصيد: المدفوع على الفاتورة بينزل (مح�
       775.02,
       [
         inv({
-          id: "L-CR-16720",
+          id: "L-CR-66720",
           party_id: "p1",
           invoice_type: "credit_sale",
-          number: "L-CR-16720",
+          number: "L-CR-66720",
           total: 1585,
           paid_amount: 1860.02,
           payment_recorded: true,

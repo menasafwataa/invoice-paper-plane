@@ -23,7 +23,7 @@ const invoice = (over: Partial<Invoice> = {}): Invoice =>
     total: 1000,
     paid_amount: 500,
     party_id: "c1",
-    party_name: "شنودة ادور",
+    party_name: "ماجد شاكر",
     created_at: "2026-12-01T10:00:00+02:00",
     invoice_items: [],
     ...over,

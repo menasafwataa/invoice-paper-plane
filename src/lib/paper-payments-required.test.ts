@@ -7,7 +7,7 @@ import type { Invoice, Payment } from "./types";
 /**
  * الورق مينفعش يطبع رصيد من الفواتير لوحدها.
  *
- * فاتورة 10685 للعميل «محمود فؤاد» طلعت «الحساب السابق 18,934.76» وقاعدة البيانات بتقول 1,000.02،
+ * فاتورة 60685 للعميل «انور سليم» طلعت «الحساب السابق 63,489.21» وقاعدة البيانات بتقول 6,555.57،
  * لأن الورق جمع الفواتير وساب 57 سند دفع بـ 17,934.74 (مني، 14 ديسمبر 2026). الاختبارات دي بتمنع
  * نفس الصنف: أي رصيد على الورق لازم يبقى من الفواتير **والسندات** مع بعض، ولو السندات مش على الجهاز
  * يبقى «غير متاح» مش رقم.
@@ -17,11 +17,11 @@ const customer = "c-mahmoud";
 
 const invoice = (over: Partial<Invoice> = {}) =>
   ({
-    id: "inv-10685",
-    number: "10685",
+    id: "inv-60685",
+    number: "60685",
     invoice_type: "credit_sale",
     party_id: customer,
-    party_name: "محمود فؤاد",
+    party_name: "انور سليم",
     subtotal: 780.02,
     discount: 0,
     total: 780.02,
@@ -58,12 +58,12 @@ const vouchers = (partyId = customer): Payment[] => {
 
 /** فواتير قديمة = 18,934.76، ولا واحدة فيها مدفوعة. */
 const olderInvoices = (partyId = customer): Invoice[] => [
-  invoice({ id: "inv-old-1", number: "10400", party_id: partyId, total: 10000, subtotal: 10000, paid_amount: 0, created_at: "2026-10-01T10:00:00Z" }),
-  invoice({ id: "inv-old-2", number: "10500", party_id: partyId, total: 8934.76, subtotal: 8934.76, paid_amount: 0, created_at: "2026-10-20T10:00:00Z" }),
+  invoice({ id: "inv-old-1", number: "60400", party_id: partyId, total: 10000, subtotal: 10000, paid_amount: 0, created_at: "2026-10-01T10:00:00Z" }),
+  invoice({ id: "inv-old-2", number: "60500", party_id: partyId, total: 8934.76, subtotal: 8934.76, paid_amount: 0, created_at: "2026-10-20T10:00:00Z" }),
 ];
 
 describe("الورق: الرصيد لازم يشمل سندات الدفع", () => {
-  it("الحساب السابق = 1,000.02 مش 18,934.76 (فاتورة 10685)", () => {
+  it("الحساب السابق = 1,000.02 مش 18,934.76 (فاتورة 60685)", () => {
     const bal = paperAccountFor({
       invoice: invoice(),
       partyType: "customer",
@@ -167,7 +167,7 @@ describe("الزيادة في المدفوع بتقلل الرصيد زي ما �
   it("فاتورة 200 ومدفوعها 1,200: الزيادة 1,000 بتقلل الرصيد", () => {
     const overpaid = invoice({
       id: "inv-over",
-      number: "10501",
+      number: "60501",
       total: 200,
       subtotal: 200,
       paid_amount: 1200,
@@ -185,8 +185,8 @@ describe("الزيادة في المدفوع بتقلل الرصيد زي ما �
   });
 
   it("زيادة + سندات مع بعض: الورق = رصيد الجهاز بالقرش", () => {
-    const overpaid = invoice({ id: "inv-over", number: "10501", total: 200, subtotal: 200, paid_amount: 1200, created_at: "2026-11-05T10:00:00Z" });
-    const plain = invoice({ id: "inv-plain", number: "10502", total: 500, subtotal: 500, paid_amount: 0, created_at: "2026-11-06T10:00:00Z" });
+    const overpaid = invoice({ id: "inv-over", number: "60501", total: 200, subtotal: 200, paid_amount: 1200, created_at: "2026-11-05T10:00:00Z" });
+    const plain = invoice({ id: "inv-plain", number: "60502", total: 500, subtotal: 500, paid_amount: 0, created_at: "2026-11-06T10:00:00Z" });
     const last = invoice({ total: 300, subtotal: 300, paid_amount: 0 });
     const pays = vouchers();
     const bal = paperAccountFor({
@@ -204,7 +204,7 @@ describe("الزيادة في المدفوع بتقلل الرصيد زي ما �
   });
 
   it("الزيادة لوحدها من غير سندات: الورق = رصيد الجهاز بالقرش", () => {
-    const overpaid = invoice({ id: "inv-over", number: "10501", total: 200, subtotal: 200, paid_amount: 1200, created_at: "2026-11-05T10:00:00Z" });
+    const overpaid = invoice({ id: "inv-over", number: "60501", total: 200, subtotal: 200, paid_amount: 1200, created_at: "2026-11-05T10:00:00Z" });
     const last = invoice({ total: 300, subtotal: 300, paid_amount: 0 });
     const bal = paperAccountFor({ invoice: last, partyType: "customer", openingBalance: 0, invoices: [overpaid, last], payments: [] });
     expect(Math.round(bal!.current * 100) / 100).toBe(Math.round(deviceBalance([overpaid, last], []) * 100) / 100);
