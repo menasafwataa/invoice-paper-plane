@@ -583,6 +583,18 @@ class NewInvoiceActivity : ChildActivity() {
             }
         })
 
+        // **أدوات الفاتورة**: استيراد بنود من فاتورة قديمة، وحفظ المستند كعرض سعر.
+        val tools = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        tools.addView(Tokens.action(this, "استيراد بنود").apply {
+            setOnClickListener { pickInvoiceToImport() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        tools.addView(Tokens.action(this, "حفظ كعرض سعر").apply {
+            setOnClickListener { saveAsQuote() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        root.addView(tools)
         totalView = TextView(this).apply { textSize = 16f; setTextColor(Tokens.textPrimary); setPadding(0, dp(8), 0, dp(8)) }
         root.addView(totalView)
         // **التحذير تحت الإجمالي، مش نافذة فوق الشغل**: بيتحدّث مع كل حرف (شوف `recalc`)، وبيبان
@@ -1762,6 +1774,102 @@ class NewInvoiceActivity : ChildActivity() {
     }
 
     /** اختيار الفاتورة الأصلية للمرتجع: بحث برقم المستند. */
+    /**
+     * **استيراد بنود من فاتورة قديمة**: بنود المستند التاني بتتضاف على اللي مكتوب، من غير ما
+     * الفاتورة دي تبقى مرتجع منه (مفيش `refInvoiceId`) — ده نسخ بنود، مش ربط.
+     */
+    private fun pickInvoiceToImport() {
+        if (!dbReady()) return
+        val input = Tokens.field(this).apply { hint = "رقم الفاتورة أو اسم الطرف" }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(this).apply { addView(list) }
+        fun fill(q: String?) {
+            list.removeAllViews()
+            for (inv in db.pageInvoices(0, 15, q)) {
+                list.addView(Tokens.action(this, "").apply {
+                    text = "${Tokens.ltr(inv.number)} · ${inv.partyName} · ${Paper.money(inv.total)}"
+                    textSize = 13f
+                    setOnClickListener {
+                        val src = db.returnSource(inv.id)
+                        if (src == null || src.lines.isEmpty()) {
+                            Tokens.dialog(this@NewInvoiceActivity)
+                                .setMessage("الفاتورة دي بنودها مش محفوظة على الجهاز — مش هينفع أستورد منها.")
+                                .setPositiveButton("تمام", null).show()
+                        } else {
+                            for (l in src.lines) {
+                                addRow(l.productId, l.productName, l.unit, l.price, l.unitFactor, unitCost = l.unitCost)
+                            }
+                            linesDirty = true
+                            recalc()
+                        }
+                        (scroll.parent as? android.app.Dialog)?.dismiss()
+                    }
+                })
+            }
+        }
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun afterTextChanged(s: android.text.Editable?) = fill(s?.toString())
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+        })
+        fill(null)
+        Tokens.dialog(this)
+            .setTitle("استيراد بنود من فاتورة")
+            .setView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(input)
+                addView(scroll)
+            })
+            .setNegativeButton("إلغاء", null)
+            .show()
+    }
+
+    /**
+     * **حفظ كعرض سعر**: نفس البنود والطرف في مستند عرض سعر (`Docs`)، من غير أي أثر على المخزون
+     * ولا الحساب — العرض مستند لوحده لحد ما يتحول فاتورة.
+     */
+    private fun saveAsQuote() {
+        if (!dbReady()) return
+        val d = draft()
+        if (d.lines.isEmpty()) {
+            Tokens.dialog(this).setMessage("مفيش بنود تتحفظ كعرض سعر").setPositiveButton("تمام", null).show()
+            return
+        }
+        val lines = d.lines.map {
+            DocStore.Line(
+                productId = it.productId,
+                productName = it.productName,
+                unit = it.unit,
+                qty = it.qty,
+                price = it.price,
+                unitFactor = it.unitFactor,
+            )
+        }
+        val extras = ArrayList<DocStore.Extra>()
+        if (d.extraCharges > 0.0) extras.add(DocStore.Extra("إضافات", d.extraCharges))
+        try {
+            val id = DocStore(db.sql, db).save(
+                DocStore.Draft(
+                    kind = DocKind.QUOTE,
+                    partyId = d.partyId,
+                    partyName = d.partyName,
+                    lines = lines,
+                    discount = d.discount,
+                    extras = extras,
+                    notes = d.notes,
+                )
+            )
+            Tokens.dialog(this)
+                .setMessage("اتحفظ كعرض سعر. تلاقيه في «عروض الأسعار» وتحوّله فاتورة من هناك.")
+                .setPositiveButton("تمام") { _, _ -> finish() }
+                .show()
+        } catch (e: Throwable) {
+            Tokens.dialog(this)
+                .setMessage("ماحفظتش العرض: " + (e.message ?: e.javaClass.simpleName))
+                .setPositiveButton("تمام", null).show()
+        }
+    }
+
     private fun pickRefInvoice() {
         val input = Tokens.field(this).apply { hint = "رقم الفاتورة" }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
