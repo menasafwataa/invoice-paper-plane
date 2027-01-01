@@ -461,6 +461,10 @@ class MainActivity : Activity() {
             barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.negative, Tokens.coralDark) {
                 startActivity(Intent(this, BackupActivity::class.java))
             })
+            // **استيراد إكسل**: عملاء وموردين أو أصناف — نفس بوابة النسخة الاحتياطية.
+            barViews.add(actionTile("استيراد إكسل", "⇩", Tokens.info, Tokens.skyDark) {
+                startActivity(Intent(this, ImportActivity::class.java))
+            })
         }
         barViews.add(actionTile("فاتورة جديدة", "＋", Tokens.accent, Tokens.accentDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java))
