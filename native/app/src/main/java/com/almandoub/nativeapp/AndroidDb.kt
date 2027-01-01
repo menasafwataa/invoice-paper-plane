@@ -303,6 +303,8 @@ object AndroidDb {
             // الضريبة): بتتحط مرة واحدة من غير مسح، عشان بيانات المستورد تفضل زي ما هي.
             s.ensureAdditions()
             loadCurrency(app, s)
+            // **نطاق المندوب** (عيب ١١): القوايم والعدّادات بتفلتر بمندوب المستخدم الحالي.
+            s.repScope = StoreInfo.repScope(app)
             store = s
             return s
         }

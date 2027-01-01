@@ -180,6 +180,29 @@ class VoucherOfAnotherInvoiceTest {
         val paid2 = d2.previousBalance + d2.total - d2.balanceAfter
         assertEquals("والمدفوع على الورق ٤٠٠", 400.0, paid2, 0.001)
 
+        // **سند حر (مش مربوط) بعد الفاتورة**: ما يدخلش في بلوك الفاتورة، بس يقلّل رصيد العميل.
+        val c2 = b.store.saveParty(BackupStore.PartyDraft(kind = "customer", name = "عميل السند الحر"))
+        val p2 = b.store.dumpQuery("SELECT id FROM parties WHERE name = 'عميل السند الحر'").first()[0] as String
+        val inv = b.store.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "credit_sale", partyId = p2, partyName = "عميل السند الحر",
+                createdAt = "2027-01-02T10:00:00Z",
+                lines = listOf(BackupStore.DraftLine(null, "صنف", "قطعة", 1.0, 800.0)),
+                paid = 0.0, paymentRecorded = false,
+            ),
+        )
+        b.store.saveVoucher(
+            BackupStore.VoucherDraft(
+                partyType = "customer", partyId = p2, amount = 300.0, method = "نقدي",
+                direction = "in", createdAt = "2027-01-06T12:00:00Z", invoiceId = null,
+            ),
+        )
+        val free = b.store.invoiceDetail(inv)!!
+        assertEquals("السند الحر ما دخلش في بلوك الفاتورة", 800.0, free.balanceAfter, 0.001)
+        assertEquals("لكن رصيد العميل نقص", 500.0, b.store.partyStatement(p2)!!.closing, 0.001)
+        // **ملاحظة مفتوحة**: «الباقي على الفاتورة» بيسحب من السندات الحرة FIFO (٥٠٠ مش ٨٠٠).
+        // ده سلوك قديم مستقل عن بلوك الحساب — سؤال لمينا: الباقي ده يتعرض ولا يفضل على ٨٠٠؟
+
         // ورقة الفاتورة الأولى: خمسة سطور بتقفل
         val lines = Paper.accountLines(d1)
         val paidLine = lines.first { it.label == "المدفوع" }

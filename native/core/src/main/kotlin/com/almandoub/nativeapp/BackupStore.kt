@@ -2087,6 +2087,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     fun vouchersPage(offset: Int, limit: Int, query: String? = null): List<VoucherRow> {
         val q = query?.trim().orEmpty()
         val where = StringBuilder("1=1")
+        // **نطاق المندوب**: السند بيتبع فاتورته؛ السند الحر (بلا فاتورة) ظاهر للكل.
+        repClause()?.let {
+            where.append(" AND (y.invoice_id IS NULL OR y.invoice_id = '' OR y.invoice_id IN " +
+                "(SELECT i.id FROM invoices i WHERE " + it + "))")
+        }
         val args = ArrayList<Any?>()
         if (q.isNotEmpty()) {
             where.append(" AND (COALESCE(y.number,'') LIKE ? OR COALESCE(p.name,'') LIKE ? OR CAST(COALESCE(y.amount,0) AS TEXT) LIKE ?)")
@@ -2399,7 +2404,13 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
          * - غير كده: `linesTotal` — إجمالي البنود بعد خصم الفاتورة والإضافات، **قبل** الضريبة.
          *   (الضريبة بتتحط فوق الإجمالي مش جواه — `computedTotal = linesTotal + tax`.)
          */
-        val commissionBase: Double get() = overrideTotal?.let { Money.round2(it - tax) } ?: linesTotal
+        /**
+         * **أساس العمولة = `subtotal − discount`** (قرار مينا ١ يناير ٢٠٢٧): البنود بعد خصم
+         * الفاتورة، **من غير الإضافات** (توصيل/تحميل) ومن غير ضريبة. الإضافات فلوس بتتاخد
+         * على الشحن مش بضاعة بيتباع عليها عمولة.
+         */
+        val commissionBase: Double get() = overrideTotal?.let { Money.round2(it - tax) }
+            ?: Money.round2(subtotal - discount)
 
         /**
          * **العمولة المحسوبة على المستند** — على الصافي بعد المرتجعات، وبالنسبة والمبلغ
@@ -6850,6 +6861,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val where = ArrayList<String>()
         val args = ArrayList<Any?>()
         where.add("COALESCE(kept,1) = 1")
+        // **نطاق المندوب**: فواتير غيره ما تظهرش ولا تتحسب.
+        repClause()?.let { where.add(it) }
         f.fromDay?.takeIf { it.isNotBlank() }?.let { where.add("cairo_day >= ?"); args.add(it) }
         f.toDay?.takeIf { it.isNotBlank() }?.let { where.add("cairo_day <= ?"); args.add(it) }
         if (f.types.isNotEmpty()) {
@@ -6993,7 +7006,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val rows = if (q.isEmpty()) {
             sql.query(
                 "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
-                    "ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
+                    "WHERE 1=1" + repAnd() + " ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
                 listOf(limit, offset),
             )
         } else {
@@ -7013,14 +7026,14 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 args.add(limit); args.add(offset)
                 sql.query(
                     "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
-                        "WHERE " + where.joinToString(" OR ") +
+                        "WHERE (" + where.joinToString(" OR ") + ")" + repAnd() +
                         " ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
                     args,
                 )
             } else {
                 sql.query(
                     "SELECT id, number, party_name, total, created_at, type, subtotal, lines_count, lines_sum FROM invoices " +
-                        "WHERE number LIKE ? OR party_name LIKE ? " +
+                        "WHERE (number LIKE ? OR party_name LIKE ?)" + repAnd() + " " +
                         "ORDER BY created_at DESC, number_tail DESC, id DESC LIMIT ? OFFSET ?",
                     listOf("%$q%", "%$q%", limit, offset),
                 )
@@ -7344,6 +7357,18 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
     }
 
+    // ---------------------------------------------------------------- نطاق المندوب
+
+    /** **نطاق المندوب** (عيب ١١): القوايم والعدّادات بتفلتر بمندوب المستخدم الحالي. */
+    var repScope: RepScope = RepScope(false, null)
+
+    private fun repClause(column: String = "rep_id"): String? {
+        if (!repScope.filtering) return null
+        val me = (repScope.userId ?: "").replace("'", "''")
+        return "(" + column + " IS NULL OR " + column + " = '' OR " + column + " = '" + me + "')"
+    }
+
+    private fun repAnd(): String = repClause()?.let { " AND " + it } ?: ""
     private fun meta(key: String): String? =
         sql.query("SELECT value FROM meta WHERE key = ?", listOf(key)).firstOrNull()?.get(0) as? String
 
