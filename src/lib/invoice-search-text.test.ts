@@ -16,7 +16,7 @@ beforeEach(() => forgetSearchText());
 describe("the text an invoice is searched by", () => {
   it("finds the invoice by its number, its name and its amount", () => {
     const text = searchTextFor(base);
-    expect(text).toContain("10400");
+    expect(text).toContain("60400");
     expect(text).toContain("أحمد علي");
     expect(text).toContain("1500");
     expect(text).toContain("01/06/2025");

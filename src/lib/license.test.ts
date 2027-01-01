@@ -267,7 +267,7 @@ describe("the licence cannot be forged from the app", () => {
     const good = generateCode("201000000000", "2027-12-05", fp);
     expect((await verifyCode(good)).ok).toBe(true);
     expect((await verifyCode(good.replace("2027-12-05", "2030-12-05"))).ok).toBe(false);
-    expect((await verifyCode(good.replace("201000000000", "201000000000"))).ok).toBe(false);
+    expect((await verifyCode(good.replace("201000000000", "201000000001"))).ok).toBe(false);
     expect((await verifyCode(good.replace(/^V2/, "V3"))).ok).toBe(false);
   });
 
