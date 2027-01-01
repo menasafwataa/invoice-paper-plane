@@ -70,8 +70,8 @@ class BackupNumbersTest {
         val a = BackupNumbers.Numbers(mapOf("invoices" to 100), mapOf("invoices.total" to 5000.0))
         val b = BackupNumbers.Numbers(mapOf("invoices" to 98), mapOf("invoices.total" to 4900.0))
         val diff = BackupNumbers.diff(a, b)
-        assertTrue(diff.toString(), diff.contains("invoices: 100 → 98"))
-        assertTrue(diff.toString(), diff.any { it.startsWith("invoices.total: 5000.00 → 4900.00") })
+        assertTrue(diff.toString(), diff.contains("invoices: 100 إلى 98"))
+        assertTrue(diff.toString(), diff.any { it.startsWith("invoices.total: 5000.00 إلى 4900.00") })
         assertTrue("المطابق مش المفروض يطلع فرق", BackupNumbers.diff(a, a).isEmpty())
     }
 
