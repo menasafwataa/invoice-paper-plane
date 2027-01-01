@@ -384,6 +384,17 @@ class NewInvoiceActivity : ChildActivity() {
                 alreadyReturnedTax = refPrev?.tax ?: 0.0,
             )
         } else null
+        // **سطور إضافات الأصل بنصيبها**: الأسماء بتفضل، والمجموع = نصيب المرتجع بالقرش.
+        val sharedExtraLines = if (fromOriginal) {
+            ReturnShares.extrasLines(
+                lines = originalExtraLines(ref!!),
+                origSubtotal = ref.subtotal,
+                returnSubtotal = returnSubtotal,
+                alreadyReturnedSubtotal = refPrev?.subtotal ?: 0.0,
+                alreadyReturnedExtras = refPrev?.extras ?: 0.0,
+            )
+        } else emptyList()
+        val sharedExtras = if (fromOriginal) Money.round2(sharedExtraLines.sumOf { it.second }) else null
         return BackupStore.InvoiceDraft(
             type = type,
             partyId = partyId,
@@ -391,7 +402,7 @@ class NewInvoiceActivity : ChildActivity() {
             createdAt = java.time.Instant.now().toString(),
             lines = lines,
             discount = sharedDiscount ?: num(discount),
-            extraCharges = num(extra),
+            extraCharges = sharedExtras ?: num(extra),
             paid = if (partFields.values.any { num(it) != 0.0 }) partFields.values.sumOf { num(it) } else num(paid),
             // **بيع نقدي مدفوعه صفر ومحدش كتب حاجة = مدفوع بالكامل** (قاعدة الويب للبيانات القديمة).
             // **صفر مكتوب بإيد المستخدم ≠ خانة ما اتلمستش**: النقدي الفاضي مدفوع بالكامل،
@@ -403,7 +414,8 @@ class NewInvoiceActivity : ChildActivity() {
             refInvoiceId = refInvoiceId,
             // أسماء سطور الإضافات بتتحفظ ما دام المبلغ زي ما هو؛ لو اتغيّر، بنسيب الأسماء (المبلغ
             // بقى مش بتاعها) بدل ما الورق يقول سطر برقم غلط.
-            extraChargesRaw = if (loadedExtra != null && num(extra) != loadedExtra) null else extraRaw,
+            extraChargesRaw = if (fromOriginal) extrasRawOf(sharedExtraLines)
+            else if (loadedExtra != null && num(extra) != loadedExtra) null else extraRaw,
             // **الضريبة من المستند مش من الإعداد**: التعديل والمرتجع بيكملوا بنسبة المستند الأصلي.
             taxRate = taxRate,
             // **المرتجع من أصل**: ضريبته نصيبها التراكمي من ضريبة الأصل (بالقرش)، مش نسبة الشركة
@@ -415,15 +427,52 @@ class NewInvoiceActivity : ChildActivity() {
         )
     }
 
+    /** سطور إضافات الأصل (بدون سطر الضريبة — ليه حسابه لوحده) من نص السطور المحفوظ. */
+    private fun originalExtraLines(src: BackupStore.RefInvoice): List<Pair<String, Double>> {
+        val raw = src.extraChargesRaw
+        if (!raw.isNullOrBlank()) {
+            try {
+                val arr = org.json.JSONArray(raw)
+                val out = ArrayList<Pair<String, Double>>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val name = o.optString("name", "").trim()
+                    val amount = o.optDouble("amount", 0.0)
+                    if (name.isEmpty() || amount <= 0.0) continue
+                    if (ReturnShares.isTaxLine(name)) continue
+                    out.add(name to Money.round2(amount))
+                }
+                if (out.isNotEmpty()) return out
+            } catch (ignored: Throwable) {
+                // سطور مش مقروءة: منرجعش نخترع أسماء — بنستخدم الإجمالي تحت.
+            }
+        }
+        // إجمالي الإضافات بلا أسماء (فاتورة قديمة): سطر واحد بالنصيب، والاسم بيقول إنه إضافة.
+        if (src.extraCharges > 0.0) return listOf("إضافات" to Money.round2(src.extraCharges))
+        return emptyList()
+    }
+
+    /** نص سطور الإضافات اللي بيتحفظ على المرتجع — نفس شكل الملف (اسم + مبلغ). */
+    private fun extrasRawOf(lines: List<Pair<String, Double>>): String? {
+        if (lines.isEmpty()) return null
+        val arr = org.json.JSONArray()
+        for ((name, amount) in lines) {
+            arr.put(org.json.JSONObject().put("name", name).put("amount", Money.round2(amount)))
+        }
+        return arr.toString()
+    }
+
     private fun recalc() {
         val d = draft()
         // **الخانة بتوري النصيب اللي بيتحسب فعلًا**: المرتجع من أصل خصمه مش اللي مكتوب، هو نصيبه
         // من خصم الأصل — فلو الخانة فضلت صفر والرقم بيتحسب، الشاشة بتكدب على اللي بيقراها.
         if (refOrig != null && isReturn(type) && !applyingShare) {
             val want = Paper.amount(d.discount)
-            if (discount.text.toString() != want) {
+            val wantExtra = Paper.amount(d.extraCharges)
+            if (discount.text.toString() != want || extra.text.toString() != wantExtra) {
                 applyingShare = true
-                discount.setText(want)
+                if (discount.text.toString() != want) discount.setText(want)
+                if (extra.text.toString() != wantExtra) extra.setText(wantExtra)
                 applyingShare = false
             }
         }
@@ -798,13 +847,9 @@ class NewInvoiceActivity : ChildActivity() {
                         // **الأصل ومرتجعاته السابقة**: الأساس اللي النصيب بيتحسب عليه.
                         refOrig = src
                         refPrev = db.previousReturns(inv.id)
-                        if (src != null) {
-                            // **إضافات الأصل بتتنقل للمرتجع** بأسمائها (زي الويب): التحميل والنقل
-                            // اللي على الفاتورة ما يضيعوش من المرتجع. والضريبة سطرها لوحده.
-                            extra.setText(Paper.amount(src.extraCharges))
-                            extraRaw = src.extraChargesRaw
-                            loadedExtra = src.extraCharges
-                        }
+                        // **إضافات الأصل مش بتتنقل كاملة**: المرتجع بياخد نصيبه منها بنسبة قيمته
+                        // (قرار مينا ١ يناير ٢٠٢٧ — القديم كان بينقلها كلها على المرتجع الجزئي، وده
+                        // غلط). الحساب في `draft()` لأن الكمية بتتغيّر بعد كده.
                         if (src != null && src.lines.isNotEmpty()) {
                             clearRows()
                             for (l in src.lines) {

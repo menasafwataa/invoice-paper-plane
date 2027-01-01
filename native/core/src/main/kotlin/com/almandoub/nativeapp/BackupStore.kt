@@ -4310,8 +4310,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val extraChargesRaw: String? = null,
     )
 
-    /** إجمالي بنود المرتجعات السابقة على نفس الأصل وضريبتها — لمعادلة النصيب التراكمي. */
-    data class ReturnTotals(val subtotal: Double, val tax: Double)
+    /** إجمالي بنود المرتجعات السابقة على نفس الأصل وضريبتها وإضافتها — لمعادلة النصيب التراكمي. */
+    data class ReturnTotals(val subtotal: Double, val tax: Double, val extras: Double = 0.0)
 
     /**
      * **اللي اترجع خلاص من الأصل ده**: مجموع بنود المرتجعات المحتفظ بيها وضريبتها.
@@ -4319,13 +4319,15 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      */
     fun previousReturns(origInvoiceId: String): ReturnTotals {
         val row = sql.query(
-            """SELECT COALESCE(SUM(COALESCE(subtotal,0)),0), COALESCE(SUM(COALESCE(tax_amount,0)),0)
+            """SELECT COALESCE(SUM(COALESCE(subtotal,0)),0), COALESCE(SUM(COALESCE(tax_amount,0)),0),
+                      COALESCE(SUM(COALESCE(extra_charges,0)),0)
                FROM invoices WHERE ref_invoice_id = ? AND COALESCE(kept,1) = 1""",
             listOf(origInvoiceId),
         ).firstOrNull()
         return ReturnTotals(
             subtotal = (row?.get(0) as? Number)?.toDouble() ?: 0.0,
             tax = (row?.get(1) as? Number)?.toDouble() ?: 0.0,
+            extras = (row?.get(2) as? Number)?.toDouble() ?: 0.0,
         )
     }
 
