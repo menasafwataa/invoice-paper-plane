@@ -534,6 +534,14 @@ class MainActivity : Activity() {
         barViews.add(actionTile("فاتورة بيع", R.drawable.ic_sale, Tokens.docOrder, Tokens.docOrderDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "cash_sale"))
         })
+        // **بيع سريع**: نقدي + منتقي الصنف بيفتح لوحده — أسرع طريق لفاتورة.
+        barViews.add(actionTile("بيع سريع", R.drawable.ic_bolt, Tokens.warning, Tokens.mangoDark) {
+            startActivity(
+                Intent(this, NewInvoiceActivity::class.java)
+                    .putExtra("type", "cash_sale")
+                    .putExtra("quick", true),
+            )
+        })
         // **الآلة الحاسبة مكانها في شاشة الفاتورة جنب الملاحظة** (قرار مينا، ١ يناير ٢٠٢٧) —
         // البلاطة اتشالت من الرئيسية.
         barViews.add(actionTile("السندات", R.drawable.ic_vouchers, Tokens.positive, Tokens.greenDark) {

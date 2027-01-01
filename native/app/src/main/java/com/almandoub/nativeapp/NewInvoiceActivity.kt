@@ -255,6 +255,8 @@ class NewInvoiceActivity : ChildActivity() {
                 if (t in setOf("cash_sale", "credit_sale", "purchase", "purchase_return", "sale_return")) type = t
             }
         }
+        // **بيع سريع**: نقدي + منتقي الصنف بيفتح لوحده بعد ما القاعدة تجهز — من غير دوسة زيادة.
+        val quickSale = invoiceId == null && intent.getBooleanExtra("quick", false)
         // **نسخ فاتورة**: نفس البنود والطرف، بس مستند جديد — من غير رقم ولا إجمالي ولا تاريخ محفوظ.
         copyFrom = if (invoiceId == null) intent.getStringExtra("copy") else null
         // **الشاشة الأول، والقاعدة بعدين** (١ يناير ٢٠٢٧): قبل كده كان `AndroidDb.get` بيتنادى
@@ -294,6 +296,8 @@ class NewInvoiceActivity : ChildActivity() {
                     }
                     // **النسبة من إعداد الشركة** — مفيش ١٤ محفورة في الكود، والافتراضي صفر.
                     taxRate = db.taxRate()
+                    // **بيع سريع**: القاعدة جاهزة — نفتح منتقي الصنف على طول.
+                    if (quickSale) pickProduct()
                     invoiceId?.let { load(it) }
                     // **نسخ فاتورة**: بنحمّل البنود والطرف من المستند الأصلي، وبعدين بنمسح كل حاجة
                     // بتخليه «تعديل»: الرقم، الإجمالي المحفوظ، الضريبة المحفوظة، الأصل، والتاريخ.
