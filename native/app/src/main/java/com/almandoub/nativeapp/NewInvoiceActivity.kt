@@ -224,6 +224,13 @@ class NewInvoiceActivity : ChildActivity() {
                         storedTax = null
                         refInvoiceId = null
                         invoiceDate = null
+                        // **المدفوع ما بيتنسخش**: النسخة مستند جديد مالوش سندات، فلو ورّثنا
+                        // «مدفوع» من الأصل بيبقى رصيد الطرف ناقص من غير فلوس دخلت. بيتصفّر هنا
+                        // زي الرقم والإجمالي بالظبط، والدفعات والكاش المرتجع كمان.
+                        paid.setText("")
+                        paidTouched = false
+                        partFields.values.forEach { it.setText("") }
+                        refund.setText("0")
                         linesDirty = true
                         dateView?.text = dateLabel()
                     }
