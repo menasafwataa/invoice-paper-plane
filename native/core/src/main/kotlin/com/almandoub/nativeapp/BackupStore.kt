@@ -51,7 +51,7 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         const val SCHEMA_VERSION = 14
 
         /** إصدار الإضافات اللي بتتحط على قاعدة موجودة من غير مسح (مستويات الوحدة ٣ و٤ + `settings`). */
-        const val ADDITIONS = "2"
+        const val ADDITIONS = "3"
     }
 
     /**
@@ -257,6 +257,8 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             try { sql.exec(alter) } catch (ignored: Throwable) {}
         }
         sql.exec("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+        // **فهرس رقم المستند**: `nextInvoiceNumber` كان بيمسح الجدول كله مرتين في كل حفظ.
+        sql.exec("CREATE INDEX IF NOT EXISTS i_inv_type_tail ON invoices(type, number_tail)")
         putMeta("schema_additions", ADDITIONS)
     }
 
@@ -1933,25 +1935,26 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         // وبيتكتب كمان في **صف المستند في الملف**، لأن التصدير بياخد الصفوف زي ما هي.
         val tBlocks = System.nanoTime()
         val blocksByChunk = HashMap<Int, MutableMap<String, String>>()
+        // **استعلام واحد** للطرف كله: أعمدة المستند + مكانه في الملف. قبل كده كان استعلامين لكل
+        // فاتورة على حدة (٢٠٠٠ فاتورة = ٤٠٠٠ استعلام في حفظ واحد).
         for (r in sql.query(
-            "SELECT id, balance_block FROM invoices WHERE balance_block IS NOT NULL" +
-                (if (partyKey == null) "" else " AND party_key = ?"),
+            """SELECT i.id, i.balance_block, COALESCE(i.total,0), COALESCE(i.previous,0),
+                      COALESCE(i.balance_after,0), COALESCE(i.paid_shown,0), COALESCE(i.remaining,0),
+                      COALESCE(i.type,''), ir.chunk
+               FROM invoices i JOIN invoice_raw ir ON ir.id = i.id
+               WHERE i.balance_block IS NOT NULL""" +
+                (if (partyKey == null) "" else " AND i.party_key = ?"),
             if (partyKey == null) emptyList() else listOf(partyKey),
         )) {
             val id = r[0] as? String ?: continue
             val raw = r[1] as? String ?: continue
-            val row = sql.query(
-                """SELECT COALESCE(total,0), COALESCE(previous,0), COALESCE(balance_after,0),
-                          COALESCE(paid_shown,0), COALESCE(remaining,0), COALESCE(type,'')
-                   FROM invoices WHERE id = ? LIMIT 1""",
-                listOf(id),
-            ).firstOrNull() ?: continue
-            val total = (row[0] as? Number)?.toDouble() ?: 0.0
-            val previous = (row[1] as? Number)?.toDouble() ?: 0.0
-            val current = (row[2] as? Number)?.toDouble() ?: 0.0
-            val paid = (row[3] as? Number)?.toDouble() ?: 0.0
-            val remaining = (row[4] as? Number)?.toDouble() ?: 0.0
-            val isReturn = isReturnType(row[5] as? String ?: "")
+            val total = (r[2] as? Number)?.toDouble() ?: 0.0
+            val previous = (r[3] as? Number)?.toDouble() ?: 0.0
+            val current = (r[4] as? Number)?.toDouble() ?: 0.0
+            val paid = (r[5] as? Number)?.toDouble() ?: 0.0
+            val remaining = (r[6] as? Number)?.toDouble() ?: 0.0
+            val isReturn = isReturnType(r[7] as? String ?: "")
+            val seq = (r[8] as? Number)?.toInt() ?: continue
             val block = try { JSONObject(raw) } catch (e: Exception) { continue }
             block.put("previous", previous)
             block.put("current", current)
@@ -1960,9 +1963,10 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             // **الإجمالي الكلي = السابق + إجمالي الفاتورة** (والمرتجع بالسالب) — يفضل متسق مهما اتحرك السابق.
             block.put("grand", Money.round2(previous + if (isReturn) -total else total))
             val text = block.toString()
+            // **البلوك اللي ما اتغيّرش ما بيتكتبش تاني**: حفظ فاتورة جديدة في آخر الكشف مش
+            // بيحرّك بلوكات اللي قبلها، فما فيش سبب نعيد كتابة تشنكاتهم في الملف.
+            if (text == raw) continue
             sql.exec("UPDATE invoices SET balance_block = ? WHERE id = ?", listOf(text, id))
-            val loc = sql.query("SELECT chunk FROM invoice_raw WHERE id = ? LIMIT 1", listOf(id)).firstOrNull()
-            val seq = (loc?.get(0) as? Number)?.toInt() ?: continue
             blocksByChunk.getOrPut(seq) { HashMap() }[id] = text
         }
         for ((seq, updates) in blocksByChunk) {
