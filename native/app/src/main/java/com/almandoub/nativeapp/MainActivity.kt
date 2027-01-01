@@ -614,6 +614,14 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, PartiesActivity::class.java).putExtra("kind", "supplier"))
             })
         }
+        // **الأصناف**: كتالوج (كود · اسم · وحدة · قسم) — مش المخزون.
+        barViews.add(actionTile("الأصناف", R.drawable.ic_inventory, Tokens.warning, Tokens.mangoDark) {
+            startActivity(Intent(this, ItemsCatalogActivity::class.java))
+        })
+        // **بحث الأصناف**: نفس الشاشة بالظبط، بس المؤشر جوه الخانة والكيبورد مفتوح.
+        barViews.add(actionTile("بحث الأصناف", R.drawable.ic_scan_camera, Tokens.info, Tokens.skyDark) {
+            startActivity(Intent(this, ItemsCatalogActivity::class.java).putExtra("search", true))
+        })
         // **المصروفات**: شاشة المصروفات الموجودة.
         barViews.add(actionTile("المصروفات", R.drawable.ic_expense, Tokens.negative, Tokens.coralDark) {
             startActivity(Intent(this, ExpensesActivity::class.java))
