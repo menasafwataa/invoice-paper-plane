@@ -5070,6 +5070,102 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         return Money.round2(total)
     }
 
+    /** صف ربح: عميل أو فاتورة — بنفس حساب `invoiceProfitTotal` بالحرف. */
+    data class ProfitRow(
+        val id: String,
+        val name: String,
+        val documents: Int,
+        val sales: Double,
+        val cost: Double,
+        val profit: Double,
+    )
+
+    /** ربح مستند واحد قبل التجميع. */
+    private data class InvoiceProfit(
+        val id: String,
+        val partyId: String,
+        val partyName: String,
+        val sales: Double,
+        val cost: Double,
+        val profit: Double,
+    )
+
+    /**
+     * **ربح كل مستند** — نفس معادلة [invoiceProfitTotal] بالحرف: التكلفة من `unit_cost` المسجّل
+     * على البند، والخصم والإضافات والضريبة بتتوزّع على نسبة البند من إجمالي المستند. المرتجع
+     * بإشارة سالبة، فمجموع الربح هنا = [invoiceProfitTotal] على نفس الفترة.
+     */
+    private fun profitPerInvoice(fromDay: String, toDay: String): List<InvoiceProfit> {
+        val rows = sql.query(
+            """SELECT i.id, COALESCE(i.party_id,''),
+                      -- **الاسم الحالي للعميل** — مش الاسم المتجمّد على الفاتورة وقت الحفظ
+                      COALESCE(NULLIF(TRIM(p.name),''), i.party_name, ''), COALESCE(i.type,''),
+                      COALESCE(i.discount,0), COALESCE(i.extra_charges,0), COALESCE(i.extra_charges_raw,''),
+                      (SELECT COALESCE(SUM(t.total),0) FROM invoice_items t WHERE t.invoice_id = i.id),
+                      (SELECT COALESCE(SUM(t.total),0) FROM invoice_items t WHERE t.invoice_id = i.id
+                         AND COALESCE(t.unit_cost,0) > 0),
+                      (SELECT COALESCE(SUM(t.qty * t.unit_cost),0) FROM invoice_items t WHERE t.invoice_id = i.id
+                         AND COALESCE(t.unit_cost,0) > 0)
+               FROM invoices i
+               LEFT JOIN parties p ON p.id = i.party_id
+               WHERE COALESCE(i.kept,1) = 1 AND i.cairo_day >= ? AND i.cairo_day <= ?
+                 AND """ + companyClause("i") + """
+                 AND i.type IN ('cash_sale','credit_sale','sale_return')""",
+            listOf(fromDay, toDay),
+        )
+        val out = ArrayList<InvoiceProfit>(rows.size)
+        for (r in rows) {
+            val isReturn = (r[3] as? String) == "sale_return"
+            val sign = if (isReturn) -1.0 else 1.0
+            val discount = (r[4] as? Number)?.toDouble() ?: 0.0
+            val extras = (r[5] as? Number)?.toDouble() ?: 0.0
+            val tax = taxOnInvoice(r[6] as? String ?: "")
+            val value = (r[7] as? Number)?.toDouble() ?: 0.0
+            val costedValue = (r[8] as? Number)?.toDouble() ?: 0.0
+            val cost = (r[9] as? Number)?.toDouble() ?: 0.0
+            if (value <= 0.0) continue
+            val adjust = if (isReturn) 0.0 else extras - discount - tax
+            val profit = sign * (costedValue - cost) + adjust * costedValue / value
+            out.add(
+                InvoiceProfit(
+                    id = r[0] as? String ?: "",
+                    partyId = r[1] as? String ?: "",
+                    partyName = r[2] as? String ?: "",
+                    sales = Money.round2(sign * value),
+                    cost = Money.round2(sign * cost),
+                    profit = Money.round2(profit),
+                ),
+            )
+        }
+        return out
+    }
+
+    /** **ربح العملاء** لفترة — الأعلى ربحًا الأول. المرتجع بيقلّل ربح عميله. */
+    fun profitByCustomer(fromDay: String, toDay: String, limit: Int = 200): List<ProfitRow> {
+        val acc = LinkedHashMap<String, DoubleArray>()
+        val names = HashMap<String, String>()
+        for (r in profitPerInvoice(fromDay, toDay)) {
+            val key = r.partyId.ifBlank { r.partyName }
+            if (key.isBlank()) continue
+            if (names[key].isNullOrBlank()) names[key] = r.partyName
+            val a = acc.getOrPut(key) { DoubleArray(4) }
+            a[0] += r.sales
+            a[1] += r.cost
+            a[2] += r.profit
+            a[3] += 1.0
+        }
+        return acc.entries.map { (key, v) ->
+            ProfitRow(key, names[key] ?: "", v[3].toInt(), Money.round2(v[0]), Money.round2(v[1]), Money.round2(v[2]))
+        }.sortedWith(compareByDescending<ProfitRow> { it.profit }.thenBy { it.id }).take(limit)
+    }
+
+    /** **ربح الفواتير** لفترة — الأعلى ربحًا الأول (مش بالكمية). */
+    fun profitByInvoice(fromDay: String, toDay: String, limit: Int = 200): List<ProfitRow> =
+        profitPerInvoice(fromDay, toDay)
+            .map { ProfitRow(it.id, it.partyName, 1, it.sales, it.cost, it.profit) }
+            .sortedWith(compareByDescending<ProfitRow> { it.profit }.thenBy { it.id })
+            .take(limit)
+
     // ---------------------------------------------------------------- قوايم الأسعار
 
     /** قايمة أسعار مسمّاة: اسمها وعدد الأصناف اللي فيها سعر. */
