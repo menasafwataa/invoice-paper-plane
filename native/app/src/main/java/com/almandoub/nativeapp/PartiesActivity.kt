@@ -206,6 +206,7 @@ class PartiesActivity : ChildActivity() {
     /** نفس قاعدة القايمة: الأرصدة بتتغيّر بعد أي فاتورة، فرجوع الشاشة بيعيد أول صفحة. */
     override fun onResume() {
         super.onResume()
+        StoreInfo.setLastScreen(this, "parties")
         if (firstResume) {
             firstResume = false
             return
