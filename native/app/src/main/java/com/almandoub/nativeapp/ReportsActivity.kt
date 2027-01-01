@@ -150,8 +150,8 @@ class ReportsActivity : ChildActivity() {
             startActivity(Intent(this, RepCommissionsActivity::class.java))
         }
         report(
-            "المبيعات حسب الموظف", null, R.drawable.ic_employee, Tokens.textMuted, Reports.Kind.BY_EMPLOYEE,
-            disabled = "محتاج ربط الموظف بالفاتورة",
+            "المبيعات حسب الموظف", "اللي عمل المستند — والفواتير القديمة تحت «من غير موظف»",
+            R.drawable.ic_employee, Tokens.textMuted, Reports.Kind.BY_EMPLOYEE,
         )
 
         // ——— مبيعات المنتجات بالمدة ———
