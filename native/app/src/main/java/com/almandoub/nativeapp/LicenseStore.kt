@@ -30,6 +30,28 @@ object LicenseStore {
     /** رجّع التحقق الحقيقي (بعد ما تستخلص اختبار بيحقن تحقق مزيّف). */
     fun resetVerifier() {
         verifier = { code, device, today -> License.verify(code, device, today) }
+        invalidate()
+    }
+
+    /**
+     * **كاش نتيجة اليوم** (١ يناير ٢٠٢٧).
+     *
+     * `status()` كانت بتتحقق من توقيع Ed25519 **كل مرة**، و`PaidGate.check` بتناديها مع **كل دوسة**
+     * على ميزة مدفوعة. التحقق مكتوب بكوتلن على `BigInteger` (مش مكتبة النظام)، فده عشرات
+     * المللي في كل ضغطة على الخيط الرئيسي.
+     *
+     * الكاش مفتاحه: **الكود + بصمة الجهاز + اليوم**. أي تغيير في التلاتة ⇒ تحقق جديد.
+     * وبيترمي كمان لو `AppIntegrity` رجّع `Mismatch` في أي لحظة (نسخة معاد بناؤها ما تستفيدش
+     * من نتيجة محفوظة من قبل).
+     */
+    private class CachedStatus(val key: String, val entitlement: Entitlement)
+
+    @Volatile
+    private var cached: CachedStatus? = null
+
+    /** يرمي الكاش — بيتنادى عند أي تغيير في الترخيص أو لما التوقيع يبان مش أصلية. */
+    fun invalidate() {
+        cached = null
     }
 
     private const val LEGACY_CODE = "activation_code"
@@ -87,6 +109,7 @@ object LicenseStore {
             put("device", stored.device)
             put("lastSeen", stored.lastSeenDay)
         }.toString()
+        invalidate()
         if (!SecureStore.put(ctx, KEY, json)) return false
         // القديم بيتشال بعد ما المشفّر اتكتب فعلًا.
         prefs(ctx).edit()
@@ -98,14 +121,25 @@ object LicenseStore {
 
     /** الحالة النهاردة — الشاشة والبوابة بيقروا من هنا. */
     fun status(ctx: Context): Entitlement {
+        // **نسخة معاد بناؤها ما تستفيدش من كاش قديم**: لو الفحص بيقول مش أصلية، الكاش بيترمي
+        // والتحقق بيعيد نفسه. (قرار: الكاش أمانه مش أقل من غير كاش.)
+        if (AppIntegrity.state(ctx) is Integrity.Result.Mismatch) invalidate()
+
         val stored = load(ctx) ?: return Entitlement.Free("النسخة مش مفعّلة.")
         val today = today(ctx)
-        val result = Entitlements.evaluate(stored, today, StoreInfo.deviceFingerprint(ctx), verifier)
+        val device = StoreInfo.deviceFingerprint(ctx)
+        // **دالة التحقق جزء من المفتاح**: أي حقن تحقق مختلف (اختبارات) ⇒ تحقق جديد، مش نتيجة
+        // محفوظة من دالة تانية.
+        val key = stored.code + "|" + device + "|" + today + "|" + System.identityHashCode(verifier)
+        cached?.let { if (it.key == key) return it.entitlement }
+
+        val result = Entitlements.evaluate(stored, today, device, verifier)
         // **علامة آخر يوم بتتقدّم مع أي قراءة** — فالساعة لو رجعت، بنحاسب بأبعد يوم شفناه.
         val next = Entitlements.nextLastSeen(stored, today)
         if (!stored.legacy && next != stored.lastSeenDay) {
             save(ctx, stored.copy(lastSeenDay = next))
         }
+        cached = CachedStatus(key, result)
         return result
     }
 
