@@ -183,6 +183,10 @@ class ReportsActivity : ChildActivity() {
         link("المصروفات", "سجّل مصروف واعرف مصاريف الفترة", "−", Tokens.negative) {
             startActivity(Intent(this, ExpensesActivity::class.java).putExtra("from", from).putExtra("to", to))
         }
+        report(
+            "العملاء اللي عليهم فلوس", "كل عميل عليه باقي — الأكبر الأول، بإجمالي واحد",
+            "₪", Tokens.coralDark, Reports.Kind.DEBTORS,
+        )
         report("أعمار الديون", "٣٠ · ٦٠ · ٩٠ · أكتر — على العملاء وللموردين", "◔", Tokens.coralDark, Reports.Kind.AGING)
         link("كشف الحسابات", "أرصدة العملاء والموردين وكشف كل واحد", "▤", Tokens.warningDark) {
             startActivity(Intent(this, PartiesActivity::class.java))

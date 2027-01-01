@@ -31,6 +31,8 @@ object Reports {
         BY_SUPPLIER("المشتريات حسب المورد"),
         TAX("تقرير الضريبة"),
         AGING("أعمار الديون"),
+        /** **العملاء اللي عليهم فلوس** — اللي بيحصّل بيه كل يوم. */
+        DEBTORS("العملاء اللي عليهم فلوس"),
     }
 
     enum class Tone { NORMAL, GOOD, BAD }
@@ -112,6 +114,7 @@ object Reports {
         Kind.BY_SUPPLIER -> bySupplier(db, from, to, now)
         Kind.TAX -> tax(db, from, to, now)
         Kind.AGING -> aging(db, from, to, today, now)
+        Kind.DEBTORS -> debtors(db, from, to, now)
     }
 
     private fun stub(kind: Kind, from: String, to: String, now: Instant, note: String): Sheet =
@@ -697,6 +700,41 @@ object Reports {
      * ٣٠ · ٦٠ · ٩٠ · أكتر. المتبقي على المستند هو `remaining` اللي الأرصدة بتقراه، ولو مش محسوب
      * بنقرا `الإجمالي − المدفوع`. المرتجع مش دين، فمش داخل.
      */
+    /**
+     * **العملاء اللي عليهم فلوس** (#120): كل عميل رصيده أكبر من صفر، الأكبر الأول.
+     * الإجمالي بيتجمع من نفس الصفوف اللي بتتعرض — فمجموع الصفوف = الإجمالي بالقرش.
+     */
+    fun debtors(
+        db: BackupStore,
+        from: String,
+        to: String,
+        now: Instant = Instant.now(),
+    ): Sheet {
+        val list = db.pagePartiesFiltered(
+            0, 200000,
+            BackupStore.PartyFilter(kind = "customer", balance = "debtor", sort = "balance_desc"),
+        )
+        if (list.isEmpty()) {
+            return stub(Kind.DEBTORS, from, to, now, "مفيش عملاء عليهم فلوس دلوقتي.")
+        }
+        // الإجمالي من نفس الصفوف المقرّبة اللي بتتعرض — عشان مجموع الصفوف = الإجمالي بالقرش
+        val shown = list.map { Money.round2(it.balance) }
+        val total = Money.round2(shown.sum())
+        val rows = list.mapIndexed { i, it ->
+            listOf(it.name, Paper.money(shown[i]), it.phone?.takeIf { p -> p.isNotBlank() } ?: "—")
+        }
+        val summary = listOf(
+            Line("عدد العملاء", list.size.toString()),
+            Line("إجمالي المستحق على العملاء", Paper.money(total), strong = true, tone = Tone.BAD),
+        )
+        return Sheet(
+            Kind.DEBTORS, Kind.DEBTORS.title, from, to, stamp(now), summary,
+            listOf(Block("العملاء اللي عليهم فلوس", listOf("العميل", "المستحق", "التليفون"), rows, null)),
+            "الرصيد = كل مستندات العميل − كل سنداته، من نفس حساب شاشة الأطراف. " +
+                "العملاء اللي رصيدهم صفر أو ليهم فلوس مش في القايمة.",
+        )
+    }
+
     fun aging(
         db: BackupStore,
         from: String,

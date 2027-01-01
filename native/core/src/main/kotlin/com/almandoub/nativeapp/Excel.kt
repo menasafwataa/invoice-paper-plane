@@ -17,6 +17,7 @@ object Excel {
         STOCK("المخزون", "الأصناف والكميات وأسعارها"),
         ITEMS("الأصناف", "بيع وتكلفة وربح كل صنف في الفترة"),
         PROFIT("صافي الربح", "سطور تقرير المبيعات والأرباح"),
+        DEBTORS("العملاء اللي عليهم فلوس", "كل عميل عليه باقي، بإجمالي"),
     }
 
     /** ملف جاهز: الاسم اللي المستخدم هيشوفه + البايتات اللي بتتكتب. */
@@ -42,6 +43,7 @@ object Excel {
             Kind.PURCHASES -> listOf(salesSheet(db, from, to, "المشتريات", listOf("purchase", "purchase_return")))
             Kind.STATEMENT -> listOf(statementSheet(db, from, to, partyId))
             Kind.STOCK -> listOf(stockSheet(db))
+            Kind.DEBTORS -> listOf(debtorsSheet(db))
             Kind.ITEMS -> listOf(itemsSheet(db, from, to))
             Kind.PROFIT -> {
                 require(profitGrant != null && profitGrant.covers(PaidFeature.PROFIT)) {
@@ -146,6 +148,19 @@ object Excel {
             listOf("الصنف", "الكود", "الوحدة", "المخزّن", "المتاح", "حد الطلب", "سعر البيع", "الحالة"),
             rows,
         )
+    }
+
+    /** **العملاء اللي عليهم فلوس**: نفس أرقام شاشة التقرير بالحرف، وإجمالي في آخر صف. */
+    private fun debtorsSheet(db: BackupStore): Xlsx.Sheet {
+        val list = db.pagePartiesFiltered(
+            0, 200000,
+            BackupStore.PartyFilter(kind = "customer", balance = "debtor", sort = "balance_desc"),
+        )
+        val rows = ArrayList<List<Any?>>()
+        val shown = list.map { Money.round2(it.balance) }
+        list.forEachIndexed { i, p -> rows.add(listOf<Any?>(p.name, p.phone ?: "", shown[i])) }
+        rows.add(listOf<Any?>("الإجمالي", "", Money.round2(shown.sum())))
+        return Xlsx.Sheet("العملاء اللي عليهم فلوس", listOf("العميل", "التليفون", "المستحق"), rows)
     }
 
     private fun itemsSheet(db: BackupStore, from: String, to: String): Xlsx.Sheet {
