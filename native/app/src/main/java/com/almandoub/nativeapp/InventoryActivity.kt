@@ -396,9 +396,10 @@ class InventoryActivity : ChildActivity() {
                     return@runOnUiThread
                 }
                 stats.text = "أصناف: ${totals.first}"
-                val neg = totals.second
-                if (neg < -0.004) {
-                    negLine.text = "قيمة الأصناف السالبة (على جنب): ${Tokens.money(neg)}"
+                val value = totals.second
+                // **قيمة المخزون من نفس فلتر القايمة** (`itemValueTotals`) — مستحيل تختلف عن السطور.
+                if (totals.first > 0 && Math.abs(value) > 0.004) {
+                    negLine.text = "قيمة المخزون (على جنب): ${Tokens.money(value)}"
                     negLine.visibility = View.VISIBLE
                 } else {
                     negLine.text = ""
@@ -411,29 +412,14 @@ class InventoryActivity : ChildActivity() {
         }.start()
     }
 
-    /** عدد الأصناف وقيمة الأصناف السالبة بنفس الفلتر والبحث — نفس شرط `itemWhere` في BackupStore. */
+    /**
+     * **عدد الأصناف وقيمة المخزون بنفس الفلتر والبحث** — من `itemTotals` و`itemValueTotals`
+     * اللي بيقروا نفس `itemWhere` بتاعت القايمة، مش نسخة LIKE هنا.
+     */
     private fun filteredStats(f: BackupStore.ItemFilter): Pair<Int, Double> {
-        val where = ArrayList<String>()
-        val args = ArrayList<Any?>()
-        when (f.status) {
-            "out" -> where.add("COALESCE(qty_on_hand,0) <= 0.004")
-            "low" -> where.add("COALESCE(qty_on_hand,0) > 0.004 AND COALESCE(min_qty,0) > 0.004 AND COALESCE(qty_on_hand,0) <= min_qty")
-            "in" -> where.add("COALESCE(qty_on_hand,0) > 0.004")
-        }
-        val q = f.query?.trim().orEmpty()
-        if (q.isNotEmpty()) {
-            where.add("(name LIKE ? OR code LIKE ? OR barcode LIKE ?)")
-            args.add("%$q%"); args.add("%$q%"); args.add("%$q%")
-        }
-        if (where.isEmpty()) where.add("1=1")
-        val r = db.sql.query(
-            """SELECT COUNT(*),
-                      COALESCE(SUM(CASE WHEN COALESCE(qty_on_hand,0) < -0.004
-                                        THEN COALESCE(qty_on_hand,0) * COALESCE(cost_price,0) ELSE 0 END), 0)
-               FROM products WHERE ${where.joinToString(" AND ")}""",
-            args,
-        ).firstOrNull()
-        return ((r?.get(0) as? Number)?.toInt() ?: 0) to ((r?.get(1) as? Number)?.toDouble() ?: 0.0)
+        val count = try { db.itemTotals(f).second } catch (e: Throwable) { 0 }
+        val value = try { db.itemValueTotals(f).first } catch (e: Throwable) { 0.0 }
+        return count to value
     }
 
     /** **تفكيك الكمية بالوحدات**: «٥٤ كرتونة و١٠ شنطة» — من مستويات الوحدة اللي على الصنف. */
