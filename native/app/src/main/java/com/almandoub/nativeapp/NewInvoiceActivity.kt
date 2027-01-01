@@ -60,6 +60,15 @@ class NewInvoiceActivity : ChildActivity() {
     private var taxRate = 0.0
     /** ضريبة المستند المحفوظة — بتفضل زي ما هي لو البنود ما اتلمستش. */
     private var storedTax: Double? = null
+    /**
+     * **الفاتورة الأصلية للمرتجع** (خصمها وإجماليها وضريبتها) و**اللي اترجع منها خلاص**:
+     * المرتجع بياخد نصيبه من الخصم والضريبة بنسبة قيمة اللي رجع، مش الخصم كله ولا صفر.
+     * نفس قواعد الويب (`new-invoice.tsx:1262-1302` و`tax.ts` `returnTaxShare`).
+     */
+    private var refOrig: BackupStore.RefInvoice? = null
+    private var refPrev: BackupStore.ReturnTotals? = null
+    /** حارس إعادة الدخول: بنكتب نصيب الخصم في الخانة من غير ما نلفّ على `recalc` تاني. */
+    private var applyingShare = false
     private val partFields = LinkedHashMap<String, EditText>()
 
     private class Row(
@@ -399,14 +408,42 @@ class NewInvoiceActivity : ChildActivity() {
                 promoName = it.promoName,
             )
         }
+        // **نصيب المرتجع من الأصل**: الخصم بنسبة قيمة اللي رجع، والضريبة تراكمي على المرتجعات
+        // السابقة. بيتحسب هنا (مش في الخانة) عشان الإجمالي المحفوظ يبقى صح مهما اتغيّرت الكميات.
+        val ref = refOrig
+        val fromOriginal = ref != null && isReturn(type)
+        val returnSubtotal = Money.round2(lines.sumOf { Money.round2(it.qty * it.price) })
+        val sharedDiscount = if (fromOriginal) {
+            ReturnShares.discountShare(ref!!.discount, ref.subtotal, returnSubtotal)
+        } else null
+        val sharedTax = if (fromOriginal) {
+            ReturnShares.taxShare(
+                origTax = ref!!.taxAmount,
+                origSubtotal = ref.subtotal,
+                returnSubtotal = returnSubtotal,
+                alreadyReturnedSubtotal = refPrev?.subtotal ?: 0.0,
+                alreadyReturnedTax = refPrev?.tax ?: 0.0,
+            )
+        } else null
+        // **سطور إضافات الأصل بنصيبها**: الأسماء بتفضل، والمجموع = نصيب المرتجع بالقرش.
+        val sharedExtraLines = if (fromOriginal) {
+            ReturnShares.extrasLines(
+                lines = originalExtraLines(ref!!),
+                origSubtotal = ref.subtotal,
+                returnSubtotal = returnSubtotal,
+                alreadyReturnedSubtotal = refPrev?.subtotal ?: 0.0,
+                alreadyReturnedExtras = refPrev?.extras ?: 0.0,
+            )
+        } else emptyList()
+        val sharedExtras = if (fromOriginal) Money.round2(sharedExtraLines.sumOf { it.second }) else null
         return BackupStore.InvoiceDraft(
             type = type,
             partyId = partyId,
             partyName = partyName.text.toString().trim(),
             createdAt = java.time.Instant.now().toString(),
             lines = lines,
-            discount = num(discount),
-            extraCharges = num(extra),
+            discount = sharedDiscount ?: num(discount),
+            extraCharges = sharedExtras ?: num(extra),
             paid = if (partFields.values.any { num(it) != 0.0 }) partFields.values.sumOf { num(it) } else num(paid),
             // **بيع نقدي مدفوعه صفر ومحدش كتب حاجة = مدفوع بالكامل** (قاعدة الويب للبيانات القديمة).
             // **صفر مكتوب بإيد المستخدم ≠ خانة ما اتلمستش**: النقدي الفاضي مدفوع بالكامل،
@@ -418,10 +455,13 @@ class NewInvoiceActivity : ChildActivity() {
             refInvoiceId = refInvoiceId,
             // أسماء سطور الإضافات بتتحفظ ما دام المبلغ زي ما هو؛ لو اتغيّر، بنسيب الأسماء (المبلغ
             // بقى مش بتاعها) بدل ما الورق يقول سطر برقم غلط.
-            extraChargesRaw = if (loadedExtra != null && num(extra) != loadedExtra) null else extraRaw,
+            extraChargesRaw = if (fromOriginal) extrasRawOf(sharedExtraLines)
+            else if (loadedExtra != null && num(extra) != loadedExtra) null else extraRaw,
             // **الضريبة من المستند مش من الإعداد**: التعديل والمرتجع بيكملوا بنسبة المستند الأصلي.
             taxRate = taxRate,
-            overrideTax = storedTax?.takeIf { !linesDirty },
+            // **المرتجع من أصل**: ضريبته نصيبها التراكمي من ضريبة الأصل (بالقرش)، مش نسبة الشركة
+            // النهاردة ولا نسبة الأصل × بنود المرتجع (اللي بتفرق قرش كل مرة).
+            overrideTax = if (fromOriginal) Money.round2(sharedTax ?: 0.0) else storedTax?.takeIf { !linesDirty },
             paidParts = partFields.entries
                 .filter { num(it.value) != 0.0 }
                 .map { BackupStore.PaidPart(it.key, Money.round2(num(it.value))) },
@@ -432,9 +472,57 @@ class NewInvoiceActivity : ChildActivity() {
         )
     }
 
+    /** سطور إضافات الأصل (بدون سطر الضريبة — ليه حسابه لوحده) من نص السطور المحفوظ. */
+    private fun originalExtraLines(src: BackupStore.RefInvoice): List<Pair<String, Double>> {
+        val raw = src.extraChargesRaw
+        if (!raw.isNullOrBlank()) {
+            try {
+                val arr = org.json.JSONArray(raw)
+                val out = ArrayList<Pair<String, Double>>(arr.length())
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val name = o.optString("name", "").trim()
+                    val amount = o.optDouble("amount", 0.0)
+                    if (name.isEmpty() || amount <= 0.0) continue
+                    if (ReturnShares.isTaxLine(name)) continue
+                    out.add(name to Money.round2(amount))
+                }
+                if (out.isNotEmpty()) return out
+            } catch (ignored: Throwable) {
+                // سطور مش مقروءة: منرجعش نخترع أسماء — بنستخدم الإجمالي تحت.
+            }
+        }
+        // إجمالي الإضافات بلا أسماء (فاتورة قديمة): سطر واحد بالنصيب، والاسم بيقول إنه إضافة.
+        if (src.extraCharges > 0.0) return listOf("إضافات" to Money.round2(src.extraCharges))
+        return emptyList()
+    }
+
+    /** نص سطور الإضافات اللي بيتحفظ على المرتجع — نفس شكل الملف (اسم + مبلغ). */
+    private fun extrasRawOf(lines: List<Pair<String, Double>>): String? {
+        if (lines.isEmpty()) return null
+        val arr = org.json.JSONArray()
+        for ((name, amount) in lines) {
+            arr.put(org.json.JSONObject().put("name", name).put("amount", Money.round2(amount)))
+        }
+        return arr.toString()
+    }
+
     private fun recalc() {
         val d = draft()
+        // **الخانة بتوري النصيب اللي بيتحسب فعلًا**: المرتجع من أصل خصمه مش اللي مكتوب، هو نصيبه
+        // من خصم الأصل — فلو الخانة فضلت صفر والرقم بيتحسب، الشاشة بتكدب على اللي بيقراها.
+        if (refOrig != null && isReturn(type) && !applyingShare) {
+            val want = Paper.amount(d.discount)
+            val wantExtra = Paper.amount(d.extraCharges)
+            if (discount.text.toString() != want || extra.text.toString() != wantExtra) {
+                applyingShare = true
+                if (discount.text.toString() != want) discount.setText(want)
+                if (extra.text.toString() != wantExtra) extra.setText(wantExtra)
+                applyingShare = false
+            }
+        }
         val commission = d.commission
+
         totalView.text = "الإجمالي: ${Paper.money(d.total)}" +
             // **سطر الضريبة في شاشة الإدخال**: بيتقال قبل الحفظ، وما يظهرش خالص لو النسبة صفر.
             (if (d.tax != 0.0) "  ·  ضريبة القيمة المضافة ${Paper.money(d.tax)} (" + taxRateText(d.taxRate) + "٪)" else "") +
@@ -1103,6 +1191,12 @@ class NewInvoiceActivity : ChildActivity() {
                             (if (taxRate != 0.0) " · ضريبة " + taxRateText(taxRate) + "٪" else "")
                         // **المرتجع بياخد أسعار الفاتورة الأصلية وتكلفتها وقت البيع** — مش سعر النهاردة.
                         val src = db.returnSource(inv.id)
+                        // **الأصل ومرتجعاته السابقة**: الأساس اللي النصيب بيتحسب عليه.
+                        refOrig = src
+                        refPrev = db.previousReturns(inv.id)
+                        // **إضافات الأصل مش بتتنقل كاملة**: المرتجع بياخد نصيبه منها بنسبة قيمته
+                        // (قرار مينا ١ يناير ٢٠٢٧ — القديم كان بينقلها كلها على المرتجع الجزئي، وده
+                        // غلط). الحساب في `draft()` لأن الكمية بتتغيّر بعد كده.
                         if (src != null && src.lines.isNotEmpty()) {
                             clearRows()
                             for (l in src.lines) {

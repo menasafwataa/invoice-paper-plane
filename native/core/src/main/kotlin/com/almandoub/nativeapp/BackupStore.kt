@@ -5103,11 +5103,45 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val partyId: String?,
         val partyName: String,
         val lines: List<DraftLine>,
+        /** خصم الفاتورة الأصلية — المرتجع بياخد نصيبه منه بنسبة قيمته. */
+        val discount: Double = 0.0,
+        /** إجمالي بنود الأصل — مقام النسبة. */
+        val subtotal: Double = 0.0,
+        /** ضريبة الأصل المحفوظة عليه — المرتجع بياخد نصيبه منها تراكمي. */
+        val taxAmount: Double = 0.0,
+        /** إجمالي الإضافات على الأصل. */
+        val extraCharges: Double = 0.0,
+        /** سطور الإضافات الأصلية (بأسمائها) — بتتنقل للمرتجع زي ما هي. */
+        val extraChargesRaw: String? = null,
     )
+
+    /** إجمالي بنود المرتجعات السابقة على نفس الأصل وضريبتها وإضافتها — لمعادلة النصيب التراكمي. */
+    data class ReturnTotals(val subtotal: Double, val tax: Double, val extras: Double = 0.0)
+
+    /**
+     * **اللي اترجع خلاص من الأصل ده**: مجموع بنود المرتجعات المحتفظ بيها وضريبتها.
+     * من غيره كل مرتجع بيقرّب نصيبه لوحده، ومجموع المرتجعات يختلف عن ضريبة الأصل بقرش.
+     */
+    fun previousReturns(origInvoiceId: String): ReturnTotals {
+        val row = sql.query(
+            """SELECT COALESCE(SUM(COALESCE(subtotal,0)),0), COALESCE(SUM(COALESCE(tax_amount,0)),0),
+                      COALESCE(SUM(COALESCE(extra_charges,0)),0)
+               FROM invoices WHERE ref_invoice_id = ? AND COALESCE(kept,1) = 1""",
+            listOf(origInvoiceId),
+        ).firstOrNull()
+        return ReturnTotals(
+            subtotal = (row?.get(0) as? Number)?.toDouble() ?: 0.0,
+            tax = (row?.get(1) as? Number)?.toDouble() ?: 0.0,
+            extras = (row?.get(2) as? Number)?.toDouble() ?: 0.0,
+        )
+    }
 
     fun returnSource(refInvoiceId: String): RefInvoice? {
         val head = sql.query(
-            "SELECT COALESCE(number,''), COALESCE(type,''), party_id, COALESCE(party_name,'') FROM invoices WHERE id = ? LIMIT 1",
+            """SELECT COALESCE(number,''), COALESCE(type,''), party_id, COALESCE(party_name,''),
+                      COALESCE(discount,0), COALESCE(subtotal,0), COALESCE(tax_amount,0),
+                      COALESCE(extra_charges,0), extra_charges_raw
+               FROM invoices WHERE id = ? LIMIT 1""",
             listOf(refInvoiceId),
         ).firstOrNull() ?: return null
         val lines = sql.query(
@@ -5133,6 +5167,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             partyId = head[2] as? String,
             partyName = head[3] as? String ?: "",
             lines = lines,
+            discount = (head[4] as? Number)?.toDouble() ?: 0.0,
+            subtotal = (head[5] as? Number)?.toDouble() ?: 0.0,
+            taxAmount = (head[6] as? Number)?.toDouble() ?: 0.0,
+            extraCharges = (head[7] as? Number)?.toDouble() ?: 0.0,
+            extraChargesRaw = head[8] as? String,
         )
     }
 
