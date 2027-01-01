@@ -186,3 +186,53 @@ class VoucherOfAnotherInvoiceTest {
         assertTrue("سطر المدفوع صفر على ورق الأولى: ${paidLine.value}", paidLine.value.startsWith("0.00"))
     }
 }
+
+/**
+ * **عيب ٥١ (١ يناير ٢٠٢٧)**: سند مربوط بفاتورة و**تاريخه قبلها** — كان بيتخصم مرتين في
+ * «الحساب الحالي» (مرة جوه `before` ومرة في `after`)، فالرصيد يطلع أقل من الحقيقة.
+ */
+class VoucherBeforeInvoiceTest {
+
+    private class Bench(val file: File, val conn: Connection, val store: BackupStore)
+
+    private fun bench(): Bench {
+        val file = File.createTempFile("almandoub-voucher-before", ".db")
+        file.delete()
+        val conn: Connection = DriverManager.getConnection("jdbc:sqlite:" + file.absolutePath)
+        val store = BackupStore(TestSql(conn)) { file.length() }
+        store.createSchema()
+        store.markSchemaReady()
+        store.ensureAdditions()
+        return Bench(file, conn, store)
+    }
+
+    @Test
+    fun aVoucherDatedBeforeItsInvoiceIsNotCountedTwice() {
+        val b = bench()
+        b.store.saveParty(BackupStore.PartyDraft(kind = "customer", name = "عميل السند القديم"))
+        val p = b.store.dumpQuery("SELECT id FROM parties WHERE name = 'عميل السند القديم'").first()[0] as String
+
+        // السند يوم ٣ والفاتورة يوم ٥ — السند مربوط بيها
+        val inv = b.store.saveInvoice(
+            BackupStore.InvoiceDraft(
+                type = "credit_sale", partyId = p, partyName = "عميل السند القديم",
+                createdAt = "2027-01-05T10:00:00Z",
+                lines = listOf(BackupStore.DraftLine(null, "صنف", "قطعة", 1.0, 1000.0)),
+                paid = 0.0, paymentRecorded = false,
+            ),
+        )
+        b.store.saveVoucher(
+            BackupStore.VoucherDraft(
+                partyType = "customer", partyId = p, amount = 400.0, method = "نقدي",
+                direction = "in", createdAt = "2027-01-03T12:00:00Z", invoiceId = inv,
+            ),
+        )
+
+        val d = b.store.invoiceDetail(inv)!!
+        // السند قبل الفاتورة: داخل في «السابق» أصلاً (−٤٠٠)، فالحالي = −٤٠٠ + ١٠٠٠ = ٦٠٠
+        assertEquals("السابق −٤٠٠", -400.0, d.previousBalance, 0.001)
+        assertEquals("الحالي ٦٠٠ (مش −٢٠٠ ولا −٨٠٠)", 600.0, d.balanceAfter, 0.001)
+        assertEquals("والباقي على الفاتورة ٦٠٠", 600.0, d.remaining!!, 0.001)
+        assertEquals("ورصيد العميل ٦٠٠", 600.0, b.store.partyStatement(p)!!.closing, 0.001)
+    }
+}

@@ -2944,8 +2944,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
         val moves = HashMap<String, ArrayList<Move>>()
         val partyOf = HashMap<String, String>()
-        /** مجموع سندات كل فاتورة (المربوطة بيها) — أساس «الحساب الحالي» بتاعها. */
-        val ownVoucher = HashMap<String, Double>()
+        /** سند → الفاتورة المربوط بيها (لحساب اللي بعد موضع الفاتورة). */
+        val voucherInvoice = HashMap<String, String>()
         val effect = HashMap<String, Double>()
 
         for (r in sql.query(
@@ -3001,7 +3001,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             if ((kind[owner] ?: "customer") != side) continue
             // **سندات الفاتورة نفسها** (١ يناير ٢٠٢٧): بتتجمع بالفاتورة اللي مربوطة بيها عشان
             // «الحساب الحالي» بتاعها يبقى بعد دفعها هي — مش بعد دفع فاتورة تانية.
-            if (invoiceId != null) ownVoucher[invoiceId] = (ownVoucher[invoiceId] ?: 0.0) + delta
+            if (invoiceId != null) voucherInvoice[id] = invoiceId
             moves.getOrPut(owner) { ArrayList() }.add(Move(id, at, false, null, delta))
         }
 
@@ -3012,10 +3012,22 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 if (a.tail != null && b.tail != null && a.tail != b.tail) return@Comparator a.tail.compareTo(b.tail)
                 a.id.compareTo(b.id)
             })
-            val suffixVoucher = DoubleArray(list.size + 1)
-            for (k in list.indices.reversed()) {
-                val mv = list[k]
-                suffixVoucher[k] = suffixVoucher[k + 1] + if (mv.isInvoice) 0.0 else mv.delta
+            // **سندات كل فاتورة اللي بعد موضعها بس** (عيب ٥١، ١ يناير ٢٠٢٧): السند المربوط
+            // بتاريخ **قبل** الفاتورة بيكون داخل `before` أصلاً؛ جمعه تاني هنا كان بيخصمه
+            // مرتين والرصيد يطلع أقل من الحقيقة (وممكن سالب على ورقة).
+            val ownAfter = HashMap<Int, Double>()
+            run {
+                val ahead = HashMap<String, Double>()
+                for (k in list.indices.reversed()) {
+                    val mv = list[k]
+                    if (!mv.isInvoice) {
+                        voucherInvoice[mv.id]?.let { owner ->
+                            ahead[owner] = (ahead[owner] ?: 0.0) + mv.delta
+                        }
+                    } else {
+                        ownAfter[k] = ahead[mv.id] ?: 0.0
+                    }
+                }
             }
             var running = opening[pid] ?: 0.0
             for (i in list.indices) {
@@ -3029,7 +3041,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 // «مدفوع ٤٠٠» و«الباقي على الفاتورة ١٠٠٠» في نفس الشاشة ونفس الورقة.
                 // (عيب فلوس، ١ يناير ٢٠٢٧). دلوقتي الخمسة سطور بتقفل: السابق + الفاتورة −
                 // المدفوع = الحالي، والحالي − السابق = الباقي على الفاتورة.
-                val after = ownVoucher[m.id] ?: 0.0
+                val after = ownAfter[i] ?: 0.0
                 val current = Money.round2(before + (effect[m.id] ?: 0.0) + after)
                 sql.exec(
                     "UPDATE invoices SET previous = ?, balance_after = ? WHERE id = ?",
