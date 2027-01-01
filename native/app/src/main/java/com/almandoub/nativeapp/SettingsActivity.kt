@@ -174,14 +174,14 @@ class SettingsActivity : ChildActivity() {
         val codeField = Tokens.field(this).apply {
             hint = "كود التفعيل"
             textSize = 16f
-            setText(code)
+            setText(LicenseStore.code(this@SettingsActivity))
         }
         versionCard.addView(codeField)
         val saveCode = Tokens.action(this, "تفعيل الكود")
         val codeResult = TextView(this).apply { textSize = 14f; setPadding(8, 8, 8, 8) }
         saveCode.setOnClickListener {
             val fp = StoreInfo.deviceFingerprint(this)
-            when (val r = License.verify(codeField.text.toString(), fp, today)) {
+            when (val r = License.verify(codeField.text.toString(), fp, LicenseStore.today(this))) {
                 is License.Result.Ok -> {
                     // الترخيص بيتحفظ بالبصمة اللي اتوقّع عليها، مش ببصمة تتغيّر مع تحديث البرنامج
                     StoreInfo.saveLicense(this, r.license.code, r.license.expires, r.license.phone, r.license.device)

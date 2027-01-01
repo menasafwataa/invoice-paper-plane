@@ -66,7 +66,12 @@ class PaidEntitlementTest {
     fun every_paid_feature_has_a_permission_and_a_label() {
         val keys = PERMISSION_KEYS.map { it.key }.toSet()
         for (f in PaidFeature.values()) {
-            assertTrue("صلاحية ${f.permission}", f.permission in keys)
+            // الميزة اللي مالهاش شرط دور (زي الباركود: مدفوعة بس) صلاحيتها فاضية بالتصميم.
+            if (f.needsRole) {
+                assertTrue("صلاحية ${f.permission}", f.permission in keys)
+            } else {
+                assertTrue("مفيش صلاحية لدور: ${f.permission}", f.permission.isEmpty())
+            }
             assertTrue("اسم مقروء", f.label.isNotBlank())
         }
     }
