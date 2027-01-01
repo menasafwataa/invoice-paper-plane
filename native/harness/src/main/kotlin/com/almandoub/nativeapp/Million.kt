@@ -180,6 +180,7 @@ fun measure(dim: String, path: String) {
             row("ترتيب الرصيد الأكبر") { store.pagePartiesFiltered(0, 30, BackupStore.PartyFilter(kind = kind, sort = "balance_desc")) }
             row("ترتيب الاسم") { store.pagePartiesFiltered(0, 30, BackupStore.PartyFilter(kind = kind, sort = "name_asc")) }
             row("بحث طرف") { store.pagePartiesFiltered(0, 30, BackupStore.PartyFilter(kind = kind, query = "عميل 9999")) }
+            row("بحث نصي (LIKE %q%)") { store.pagePartiesFiltered(0, 30, BackupStore.PartyFilter(kind = kind, query = "ميل 99")) }
             row("عدد الأطراف") { store.countParties(kind) }
             row("إجمالي المستحق") { store.receivables() }
             val one = store.pagePartiesFiltered(0, 1, BackupStore.PartyFilter(kind = kind)).firstOrNull()
@@ -188,6 +189,7 @@ fun measure(dim: String, path: String) {
         "products" -> {
             row("قايمة الأصناف أول صفحة") { store.pageItemsFiltered(0, 30, BackupStore.ItemFilter()) }
             row("بحث صنف") { store.pageItemsFiltered(0, 30, BackupStore.ItemFilter(query = "صنف 9999")) }
+            row("بحث نصي (LIKE %q%)") { store.pageItemsFiltered(0, 30, BackupStore.ItemFilter(query = "نف 999")) }
             row("فلتر خلص") { store.pageItemsFiltered(0, 30, BackupStore.ItemFilter(status = "out")) }
             row("قايمة الأصناف (itemsPage)") { store.itemsPage(0, 30, null) }
             val one = store.pageItemsFiltered(0, 1, BackupStore.ItemFilter()).firstOrNull()
@@ -197,6 +199,7 @@ fun measure(dim: String, path: String) {
         "invoices", "years" -> {
             row("قايمة الفواتير") { store.pageInvoices(0, 30, null) }
             row("بحث برقم") { store.pageInvoices(0, 30, "1000") }
+            row("بحث نصي (LIKE %q%)") { store.pageInvoices(0, 30, "500") }
             row("عدد الفواتير") { store.countInvoices() }
             row("تقرير الأصناف") { Reports.sheet(store, Reports.Kind.PRODUCTS_DAY, "1900-01-01", "9999-12-31", "2027-01-01") }
             row("تقرير الضريبة") { Reports.sheet(store, Reports.Kind.TAX, "1900-01-01", "9999-12-31", "2027-01-01") }
