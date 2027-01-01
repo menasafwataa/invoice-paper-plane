@@ -2733,13 +2733,18 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
         val closing: Double,
         val invoiceCount: Int,
         val voucherCount: Int,
-    )
+        /** مجموع المدين (الحركات الموجبة) والدائن (السالب) **للفترة المعروضة بس**. */
+        val debit: Double = 0.0,
+        val credit: Double = 0.0,
+    ) {
+        val net: Double get() = Money.round2(debit - credit)
+    }
 
     /**
      * كشف الحساب: الافتتاحي، وبعده كل مستند وسند بالترتيب الزمني، والرصيد بعد كل حركة.
      * الأرقام كلها من الأعمدة المحسوبة — مفيش جمع بنود هنا.
      */
-    fun partyStatement(id: String): Statement? {
+    fun partyStatement(id: String, from: String? = null, to: String? = null): Statement? {
         val head = sql.query(
             "SELECT id, name, phone, kind, COALESCE(opening_balance,0), COALESCE(balance,0) FROM parties WHERE id = ? LIMIT 1",
             listOf(id),
@@ -2825,21 +2830,31 @@ class BackupStore(private val sql: Sql, private val dbBytesProvider: () -> Long 
             )
         }
         raw.sortWith(compareBy({ it.first }, { it.second }))
-        var running = (head[4] as? Number)?.toDouble() ?: 0.0
-        val rows = raw.map { (_, _, row) ->
+        // **فترة من/إلى**: الرصيد الافتتاحي = افتتاحي الطرف + أثر كل حركة **قبل** «من».
+        // من غيره الكشف يطلع رقم غلط في آخره — ده أهم جزء في الفترة.
+        val partyOpening = (head[4] as? Number)?.toDouble() ?: 0.0
+        val beforeFrom = if (from == null) emptyList() else raw.filter { it.first < from }
+        val running0 = Money.round2(partyOpening + beforeFrom.sumOf { it.third.effect })
+        var running = running0
+        val inPeriod = raw.filter { (from == null || it.first >= from) && (to == null || it.first <= to) }
+        val rows = inPeriod.map { (_, _, row) ->
             running = Money.round2(running + row.effect)
             row.copy(running = running)
         }
+        val debit = Money.round2(inPeriod.sumOf { if (it.third.effect > 0) it.third.effect else 0.0 })
+        val credit = Money.round2(inPeriod.sumOf { if (it.third.effect < 0) -it.third.effect else 0.0 })
         return Statement(
             id = head[0] as String,
             name = head[1] as? String ?: "",
             phone = head[2] as? String,
             kind = head[3] as? String ?: "customer",
-            opening = Money.round2((head[4] as? Number)?.toDouble() ?: 0.0),
+            opening = running0,
             rows = rows,
-            closing = Money.round2((head[5] as? Number)?.toDouble() ?: 0.0),
-            invoiceCount = invoices.size,
-            voucherCount = vouchers.size,
+            closing = running,
+            invoiceCount = inPeriod.count { !it.third.isVoucher },
+            voucherCount = inPeriod.count { it.third.isVoucher },
+            debit = debit,
+            credit = credit,
         )
     }
 

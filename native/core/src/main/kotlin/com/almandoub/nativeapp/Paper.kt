@@ -201,7 +201,10 @@ object Paper {
               $rows
             </table>
             <div class="sum">
-              <div><span>الرصيد الافتتاحي</span><span>${money(st.opening)}</span></div>
+              <div><span>رصيد سابق</span><span>${money(st.opening)}</span></div>
+              <div><span>إجمالي مدين (الفترة)</span><span>${money(st.debit)}</span></div>
+              <div><span>إجمالي دائن (الفترة)</span><span>${money(st.credit)}</span></div>
+              <div><span>الصافي (الفترة)</span><span>${money(st.net)}</span></div>
               <div><span>الرصيد الحالي</span><span>${money(st.closing)}</span></div>
             </div>
             </body></html>

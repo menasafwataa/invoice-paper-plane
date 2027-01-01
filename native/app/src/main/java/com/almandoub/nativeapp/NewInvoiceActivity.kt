@@ -607,6 +607,7 @@ class NewInvoiceActivity : ChildActivity() {
                                 } else {
                                     "من غير تكلفة — اكتب تكلفة الصنف في كارت الصنف أو سجّل شراءه"
                                 },
+                                onHand = p.onHand,
                             )
                         } else {
                             // **على الشراء**: آخر سعر شراء من نفس المورد ← آخر سعر شراء من أي مورد
@@ -620,9 +621,8 @@ class NewInvoiceActivity : ChildActivity() {
                                 "card" -> "مفيش شراء سابق للصنف — السعر من كارت الصنف"
                                 else -> "مفيش شراء سابق ولا تكلفة على الكارت — اكتب سعر الشراء"
                             }
-                            addRow(p.id, p.name, p.unit, start.price, costNote = note)
+                            addRow(p.id, p.name, p.unit, start.price, costNote = note, onHand = p.onHand)
                         }
-                        addRow(p.id, p.name, p.unit, price, onHand = p.onHand)
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })

@@ -15,6 +15,10 @@ import android.widget.TextView
 /** كشف حساب طرف واحد: افتتاحي، حركات بالترتيب، ورصيد بعد كل حركة. */
 class PartyActivity : ChildActivity() {
 
+    /** الفترة المعروضة: من/إلى بصيغة ISO. `null` = الكل. */
+    private var fromIso: String? = null
+    private var toIso: String? = null
+
     private var firstResume = true
 
     /** الشاشة بتقرا من القاعدة كل مرة، فأي حفظ في شاشة تانية لازم يبان هنا لما نرجع. */
@@ -41,7 +45,13 @@ class PartyActivity : ChildActivity() {
         }
         val scroll = ScrollView(this); scroll.addView(col)
 
-        val st = try { id?.let { AndroidDb.get(this).partyStatement(it) } } catch (e: Throwable) {
+        // **افتراضيًا الشهر الحالي** — ده اللي المندوب بيسأل عنه أغلب الوقت.
+        if (fromIso == null && toIso == null && !periodChosen) {
+            val today = java.time.LocalDate.now(java.time.ZoneId.of("Africa/Cairo"))
+            fromIso = today.withDayOfMonth(1).toString()
+            toIso = today.toString()
+        }
+        val st = try { id?.let { AndroidDb.get(this).partyStatement(it, fromIso, toIso) } } catch (e: Throwable) {
             col.addView(warn("مش قادر يقرا الحساب: ${e.message}")); setContentView(scroll); return
         }
         if (st == null) { col.addView(warn("الحساب مش موجود")); setContentView(scroll); return }
@@ -60,7 +70,7 @@ class PartyActivity : ChildActivity() {
         actions.addView(Tokens.action(this, "").apply {
             text = "طباعة الكشف"
             setOnClickListener {
-                val html = Paper.statementHtml(st, StoreInfo.name(this@PartyActivity), StoreInfo.phone(this@PartyActivity))
+                val html = Paper.statementHtml(st, StoreInfo.name(this@PartyActivity), StoreInfo.phone(this@PartyActivity), fromIso, toIso)
                 val web = android.webkit.WebView(this@PartyActivity)
                 web.settings.javaScriptEnabled = false
                 web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
@@ -79,8 +89,26 @@ class PartyActivity : ChildActivity() {
             }
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         col.addView(actions)
+        // **فترة من/إلى**: منتقيين للتاريخ + «الكل». الكشف بيبدأ برصيد سابق قبل «من».
+        val period = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        period.addView(Tokens.action(this, "").apply {
+            text = if (fromIso == null) "من: الكل" else "من: " + Tokens.ltr(fromIso!!)
+            setOnClickListener { pickDate(fromIso) { picked -> fromIso = picked; rebuild() } }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        period.addView(Tokens.action(this, "").apply {
+            text = if (toIso == null) "إلى: الكل" else "إلى: " + Tokens.ltr(toIso!!)
+            setOnClickListener { pickDate(toIso) { picked -> toIso = picked; rebuild() } }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        period.addView(Tokens.action(this, "").apply {
+            text = "الكل"
+            setOnClickListener { fromIso = null; toIso = null; periodChosen = true; rebuild() }
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        col.addView(period)
         col.addView(line((if (st.kind == "supplier") "مورد" else "عميل") + (st.phone?.let { " · " + Tokens.ltr(it) } ?: "")))
-        col.addView(row("الرصيد الافتتاحي", money(st.opening)))
+        col.addView(row("رصيد سابق (قبل الفترة)", money(st.opening)))
+        col.addView(row("مدين في الفترة", money(st.debit)))
+        col.addView(row("دائن في الفترة", money(st.credit)))
+        col.addView(row("الصافي في الفترة", money(st.net)))
         col.addView(row("الرصيد الحالي", money(st.closing)))
         col.addView(small("الرصيد = الافتتاحي + أثر كل مستند + كل سند. مستندات: ${st.invoiceCount} · سندات: ${st.voucherCount}"))
 
@@ -103,6 +131,22 @@ class PartyActivity : ChildActivity() {
         }
         col.addView(small("فتح الشاشة: ${SystemClock.uptimeMillis() - started} مللي"))
         setContentView(scroll)
+    }
+
+    private var periodChosen = false
+
+    private fun rebuild() {
+        try { recreate() } catch (ignored: Throwable) {}
+    }
+
+    /** منتقي تاريخ بلون الثيم؛ بيرجّع `yyyy-MM-dd`. */
+    private fun pickDate(current: String?, onPick: (String) -> Unit) {
+        val base = try { java.time.LocalDate.parse(current ?: java.time.LocalDate.now().toString()) } catch (e: Throwable) { java.time.LocalDate.now() }
+        android.app.DatePickerDialog(
+            Tokens.dialogContext(this),
+            { _, y, m, d -> onPick(java.time.LocalDate.of(y, m + 1, d).toString()); periodChosen = true },
+            base.year, base.monthValue - 1, base.dayOfMonth,
+        ).show()
     }
 
     private fun money(v: Double): String = Tokens.money(v)
