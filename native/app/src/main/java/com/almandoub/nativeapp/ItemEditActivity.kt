@@ -170,13 +170,26 @@ class ItemEditActivity : ChildActivity() {
         }
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
+        // **إيقاف الصنف / رجوعه للبيع** (قرار مينا ٧ ديسمبر): الصنف اللي اتعملت عليه فواتير ما
+        // بيتشالش — بيتوقف. الموقوف بيختفي من البيع والطلب، ويفضل في الفواتير والتقارير.
+        if (itemId != null) {
+            stopBtn = Tokens.action(this, "")
+            stopBtn.setOnClickListener { toggleStop() }
+            root.addView(stopBtn)
+            paintStop()
+        }
         if (itemId != null && StoreInfo.canDelete(this)) {
             root.addView(Tokens.action(this, "").apply {
                 text = "احذف الصنف"
                 setOnClickListener {
                     val refusal = db.deleteItem(itemId!!)
                     if (refusal != null) {
-                        Tokens.dialog(this@ItemEditActivity).setMessage(refusal).setPositiveButton("تمام", null).show()
+                        // **مش طريق مسدود**: الصنف اللي ليه تاريخ بيتوقف بدل ما يتشال.
+                        Tokens.dialog(this@ItemEditActivity)
+                            .setMessage(refusal)
+                            .setNegativeButton("رجوع", null)
+                            .setPositiveButton("أوقفه") { _, _ -> toggleStop() }
+                            .show()
                     } else {
                         Tokens.dialog(this@ItemEditActivity).setMessage("اتشال الصنف. تمام؟")
                             .setPositiveButton("تمام", null).show()
@@ -188,8 +201,40 @@ class ItemEditActivity : ChildActivity() {
         setContentView(ScrollView(this).apply { addView(root) })
     }
 
+    /** **وقت الإيقاف**: فاضي = الصنف بيتباع. بيتحفظ مع أي تعديل فما بيرجعش موقوف لوحده. */
+    private var stoppedAt: String? = null
+    private lateinit var stopBtn: android.widget.TextView
+
+    private fun paintStop() {
+        if (!::stopBtn.isInitialized) return
+        stopBtn.text = if (stoppedAt == null) "أوقف الصنف (مش بيتباع)" else "رجّعه للبيع"
+    }
+
+    /** إيقاف/رجوع: بيكتب الحالة في القاعدة، وبيفضل على الشاشة من غير ما يقفلها. */
+    private fun toggleStop() {
+        val id = itemId ?: return
+        val stopping = stoppedAt == null
+        val whenIso = if (stopping) java.time.Instant.now().toString() else null
+        val refusal = db.setItemStopped(id, whenIso)
+        if (refusal != null) {
+            Tokens.dialog(this).setMessage(refusal).setPositiveButton("تمام", null).show()
+            return
+        }
+        stoppedAt = whenIso
+        paintStop()
+        Tokens.dialog(this)
+            .setMessage(
+                if (stopping) "اتوقف الصنف — مش هيظهر في قوايم البيع ولا صفحة الطلب، ويفضل في الفواتير والتقارير."
+                else "رجع للبيع — هيظهر تاني في قوايم البيع.",
+            )
+            .setPositiveButton("تمام", null)
+            .show()
+    }
+
     private fun load(id: String) {
         val d = db.itemDetail(id) ?: return
+        stoppedAt = d.stoppedAt
+        paintStop()
         name.setText(d.name)
         code.setText(d.code ?: "")
         barcode.setText(d.barcode ?: "")
@@ -323,6 +368,8 @@ class ItemEditActivity : ChildActivity() {
     private fun draft() = BackupStore.ItemDraft(
         name = name.text.toString().trim(),
         code = code.text.toString().trim().ifEmpty { null },
+        // **الحالة بتفضل مع التعديل**: صنف موقوف بيتعدّل ويفضل موقوف (ما بيرجعش للبيع لوحده).
+        stoppedAt = stoppedAt,
         barcode = barcode.text.toString().trim().ifEmpty { null },
         altCode = altCode.text.toString().trim().ifEmpty { null },
         unit = unit.text.toString().trim().ifEmpty { null },

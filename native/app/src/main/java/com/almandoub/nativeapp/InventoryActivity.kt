@@ -296,7 +296,8 @@ class InventoryActivity : ChildActivity() {
                 for (r in page) {
                     val status = r.status
                     // **حالة على كل سطر** (مش سطرين بس): خلص / تحت الحد / متاح
-                    val shownStatus = if (status.isNotEmpty()) status else when {
+                    // **الموقوف بيبان على السطر** — الصنف لسه في القايمة، بس مش بيتحطّ في فاتورة.
+                    val shownStatus = if (r.stopped) "موقوف" else if (status.isNotEmpty()) status else when {
                         r.onHand <= 0 -> "خلص"
                         r.minQty > 0 && r.onHand < r.minQty -> "تحت الحد"
                         else -> "متاح"
