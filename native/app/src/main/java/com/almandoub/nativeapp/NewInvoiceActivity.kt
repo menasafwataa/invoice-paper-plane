@@ -1710,6 +1710,8 @@ class NewInvoiceActivity : ChildActivity() {
                         e
                     }
                     if (error != null) {
+                        // **الفشل بيسيب أثر** (#143): رسالة للمستخدم في الشاشة، وسطر في سجل الأخطاء.
+                        CrashLog.record(this, "save", "ماحفظتش: " + (error.message ?: error.javaClass.simpleName), error.stackTraceToString())
                         runOnUiThread {
                             saving = false
                             progress.dismiss()
