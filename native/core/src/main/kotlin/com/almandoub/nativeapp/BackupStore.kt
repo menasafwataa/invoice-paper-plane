@@ -59,6 +59,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
         /** إصدار فهرس بحث الأطراف — لو اتغيّر، الفهرس بيتبني من جديد أول بحث. */
         const val PARTY_INDEX_VERSION = "1"
+        /** نسخة فهرس بحث الأصناف (اسم · كود · باركود · كود بديل). */
+        const val ITEM_INDEX_VERSION = "1"
 
         /** مفتاح بنود المصروفات في جدول `settings` — بند في كل سطر. */
         const val CATEGORY_KEY = "expense_categories"
@@ -683,6 +685,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.exec("CREATE INDEX IF NOT EXISTS i_party_balance ON parties(balance)")
         // **فهرس الباركود**: المسح بالكاميرا بيدور على الصنف بالباركود في كل صنف.
         sql.exec("CREATE INDEX IF NOT EXISTS i_prod_barcode ON products(barcode)")
+        // **فهرس بحث الأصناف** (١ يناير ٢٠٢٧): بيتبني مرة واحدة، والفتحات بعده بتقرا صف واحد.
+        try { ensureItemIndex() } catch (ignored: Throwable) {}
         // **فهرس نوع الطرف بالترتيب الافتراضي**: من غيره فلتر «عملاء» بيفرز ٨٩٪ من الجدول.
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_kind_created ON invoices(party_kind, created_at DESC, number_tail DESC, id DESC)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_inv_method_created ON invoices(pay_method, created_at DESC, number_tail DESC, id DESC)")
@@ -1677,6 +1681,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             obj.put("created_ms", System.currentTimeMillis())
             appendRow("products", obj)
             projectProduct(obj, id)
+            indexItem(id)  // **الفهرس في نفس المعاملة** — البحث بيلاقيه فورًا
             recomputeStock(listOf(id))  // مخزون الصنف ده بس، مش القاعدة كلها
             logAdd(id, "item", "إنشاء", "الصنف", null, draft.name)
         }
@@ -1702,6 +1707,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             if (seq != null) rewriteRows("products", { it.optString("id") == id }, listOf(obj), setOf(seq))
             else appendRow("products", obj)
             projectProduct(obj, id)
+            indexItem(id)  // الاسم/الكود اتغيّروا — الفهرس يتحدّث
             recomputeStock(listOf(id))  // مخزون الصنف ده بس، مش القاعدة كلها
             logItemChanges(id, beforeItem, itemSnapshot(id))
         }
@@ -1756,7 +1762,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         sql.transaction {
             val seq = chunkOf("products", id)
             if (seq != null) rewriteRows("products", { it.optString("id") == id }, emptyList(), setOf(seq))
+            val rid = (sql.query("SELECT rowid FROM products WHERE id = ? LIMIT 1", listOf(id))
+                .firstOrNull()?.get(0) as? Number)?.toLong() ?: 0L
             sql.exec("DELETE FROM products WHERE id = ?", listOf(id))
+            unindexItem(rid)
             recomputeStock(listOf(id))  // مخزون الصنف ده بس، مش القاعدة كلها
         }
         return null
@@ -3982,6 +3991,88 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     }
 
     /** استعلام الفهرس للبحث — أو null لو مفيش فهرس ونرجع لـLIKE. */
+    // ---------------------------------------------------------------- فهرس بحث الأصناف
+
+    private fun itemIndexKind(): String = meta("item_index_kind") ?: "none"
+
+    /**
+     * **فهرس بحث الأصناف** (١ يناير ٢٠٢٧): الاسم والكود والباركود والكود البديل في فهرس واحد.
+     * قبل كده البحث كان `LIKE '%q%'` على مليون صنف — بيمسح الجدول كله.
+     * FTS5 trigram لو متاح (بيلاقي أي جزء من الكلمة)، وإلا LIKE زي الأول — نفس النتيجة أبطأ.
+     */
+    fun ensureItemIndex() {
+        if (meta("item_index") == ITEM_INDEX_VERSION) return
+        if (meta("item_index_kind") == null) {
+            var kind = "none"
+            try {
+                sql.exec("CREATE VIRTUAL TABLE IF NOT EXISTS item_fts USING fts5(norm, item_id UNINDEXED, tokenize='trigram')")
+                kind = "trigram"
+            } catch (e: Throwable) {
+                try {
+                    sql.exec("CREATE VIRTUAL TABLE IF NOT EXISTS item_fts USING fts5(norm, item_id UNINDEXED, tokenize='unicode61 remove_diacritics 1')")
+                    kind = "unicode"
+                } catch (e2: Throwable) {
+                    kind = "none"
+                }
+            }
+            putMeta("item_index_kind", kind)
+        }
+        if (itemIndexKind() == "none") {
+            putMeta("item_index", ITEM_INDEX_VERSION)
+            return
+        }
+        sql.transaction {
+            sql.exec("DELETE FROM item_fts")
+            for (r in sql.query(
+                "SELECT rowid, id, COALESCE(name,''), COALESCE(code,''), COALESCE(barcode,''), COALESCE(alt_code,'') FROM products",
+            )) {
+                val rid = (r[0] as? Number)?.toLong() ?: continue
+                sql.exec(
+                    "INSERT INTO item_fts(rowid, norm, item_id) VALUES(?,?,?)",
+                    listOf(rid, normalizeSearch(itemIndexText(r[2] as? String, r[3] as? String, r[4] as? String, r[5] as? String)), r[1]),
+                )
+            }
+            putMeta("item_index", ITEM_INDEX_VERSION)
+        }
+    }
+
+    private fun itemIndexText(name: String?, code: String?, barcode: String?, alt: String?): String =
+        listOfNotNull(name, code, barcode, alt).joinToString(" ")
+
+    /** صنف جديد أو معدّل دخل الفهرس. */
+    private fun indexItem(id: String) {
+        if (itemIndexKind() == "none") return
+        val r = sql.query(
+            "SELECT rowid, COALESCE(name,''), COALESCE(code,''), COALESCE(barcode,''), COALESCE(alt_code,'') FROM products WHERE id = ? LIMIT 1",
+            listOf(id),
+        ).firstOrNull() ?: return
+        val rid = (r[0] as? Number)?.toLong() ?: return
+        sql.exec(
+            "INSERT OR REPLACE INTO item_fts(rowid, norm, item_id) VALUES(?,?,?)",
+            listOf(rid, normalizeSearch(itemIndexText(r[1] as? String, r[2] as? String, r[3] as? String, r[4] as? String)), id),
+        )
+    }
+
+    /** صنف اتشال: يتشال من الفهرس. */
+    private fun unindexItem(rowid: Long) {
+        if (itemIndexKind() == "none") return
+        try { sql.exec("DELETE FROM item_fts WHERE rowid = ?", listOf(rowid)) } catch (ignored: Throwable) {}
+    }
+
+    /** تعبير مطابقة الفهرس للنص المكتوب — `null` يعني استخدم LIKE. */
+    private fun itemMatch(q: String): String? {
+        ensureItemIndex()
+        val norm = normalizeSearch(q)
+        if (norm.isEmpty()) return null
+        val quote = "\""
+        return when (itemIndexKind()) {
+            "trigram" -> if (norm.length < 3) null else quote + norm.replace(quote, quote + quote) + quote
+            "unicode" -> norm.split(' ').filter { it.isNotBlank() }
+                .joinToString(" ") { tok -> quote + tok.replace(quote, quote + quote) + quote + "*" }
+            else -> null
+        }
+    }
+
     private fun partyMatch(q: String): String? {
         ensurePartyIndex()
         val quote = "\""
@@ -6229,9 +6320,17 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         }
         val q = f.query?.trim().orEmpty()
         if (q.isNotEmpty()) {
-            // **الكود البديل كمان** — المندوب بيدوّر باللي مكتوب على العلبة (زي منتقي الصنف).
-            where.add("(name LIKE ? OR code LIKE ? OR barcode LIKE ? OR alt_code LIKE ?)")
-            args.add("%$q%"); args.add("%$q%"); args.add("%$q%"); args.add("%$q%")
+            // **الفهرس الأول** (١ يناير ٢٠٢٧): trigram بيلاقي أي جزء من الاسم/الكود/الباركود
+            // من غير ما يمسح الجدول. لو FTS5 مش متاح، LIKE زي الأول — نفس النتيجة.
+            val match = itemMatch(q)
+            if (match != null) {
+                where.add("id IN (SELECT item_id FROM item_fts WHERE item_fts MATCH ?)")
+                args.add(match)
+            } else {
+                // **الكود البديل كمان** — المندوب بيدوّر باللي مكتوب على العلبة.
+                where.add("(name LIKE ? OR code LIKE ? OR barcode LIKE ? OR alt_code LIKE ?)")
+                args.add("%$q%"); args.add("%$q%"); args.add("%$q%"); args.add("%$q%")
+            }
         }
         if (where.isEmpty()) where.add("1=1")
         return where.joinToString(" AND ") to args
