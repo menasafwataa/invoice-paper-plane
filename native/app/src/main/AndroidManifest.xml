@@ -87,6 +87,10 @@
             android:name=".DiagnosticsActivity"
             android:exported="false"
             android:label="التشخيص" />
+        <!-- **السجل العام** (#183): قراءة بس لـactivity_log، بفلاتر النوع والفترة ومين. -->
+        <activity
+            android:name=".ActivityLogActivity"
+            android:exported="false" />
 
         <activity
             android:name=".TeamActivity"
