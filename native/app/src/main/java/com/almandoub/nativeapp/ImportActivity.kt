@@ -27,6 +27,21 @@ class ImportActivity : ChildActivity() {
     private lateinit var status: TextView
 
     private var kind = "parties"
+    /** `invoice_lines` = بنود فاتورة (بيع/شراء) بترجع للشاشة اللي فتحتها. */
+    private var invoiceMode = false
+    private data class LineRow(
+        val code: String,
+        val name: String,
+        val qty: Double,
+        val price: Double,
+        val discount: Double,
+        val productId: String?,
+        val matchedName: String?,
+        val problem: String?,
+        val ambiguous: Boolean,
+        var createNew: Boolean = false,
+    )
+    private var lines: List<LineRow> = emptyList()
     private var headers: List<String> = emptyList()
     private var rows: List<List<String>> = emptyList()
     private var mapping: MutableMap<String, Int> = LinkedHashMap()
@@ -55,6 +70,8 @@ class ImportActivity : ChildActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        invoiceMode = intent.getStringExtra("mode") == "invoice_lines"
+        if (invoiceMode) kind = "items"
         col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
@@ -70,6 +87,10 @@ class ImportActivity : ChildActivity() {
     }
 
     private fun build() {
+        if (invoiceMode) {
+            buildInvoiceLines()
+            return
+        }
         col.removeAllViews()
         col.addView(TextView(this).apply {
             text = "استيراد من إكسل"
@@ -135,6 +156,243 @@ class ImportActivity : ChildActivity() {
         })
     }
 
+    // ===================== بنود فاتورة (Excel) =====================
+
+    private fun buildInvoiceLines() {
+        col.removeAllViews()
+        col.addView(TextView(this).apply {
+            text = "بنود الفاتورة من إكسل"
+            textSize = 20f
+            setTextColor(Tokens.textPrimary)
+            setPadding(0, 0, 0, 6)
+        })
+        col.addView(TextView(this).apply {
+            text = "الأعمدة: كود (اختياري) · اسم · كمية · سعر · خصم ٪ (اختياري)"
+            textSize = 13f
+            setTextColor(Tokens.textMuted)
+            setPadding(0, 0, 0, 8)
+        })
+        col.addView(Tokens.action(this, "اختار ملف إكسل (.xlsx) أو CSV", primary = true).apply {
+            setOnClickListener { pickFile() }
+        })
+        status = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Tokens.textMuted)
+            setPadding(0, 8, 0, 8)
+        }
+        col.addView(status)
+        if (lines.isEmpty()) {
+            status.text = "لسه مفيش ملف — المعاينة بتظهر قبل أي حفظ."
+            return
+        }
+        val ok = lines.count { it.problem == null }
+        val bad = lines.size - ok
+        status.text = "الملف: $loadedName · $ok سطر جاهز" + (if (bad > 0) " · $bad سطر مشكلة" else "")
+        for ((i, l) in lines.withIndex()) {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Tokens.tile(this@ImportActivity)
+                setPadding(20, 10, 20, 10)
+            }
+            val badge = when {
+                l.problem != null -> "⚠ مشكلة"
+                l.productId != null -> "متطابق"
+                else -> "جديد"
+            }
+            card.addView(TextView(this).apply {
+                text = l.name.ifBlank { "بدون اسم" } + "  ·  " + badge
+                textSize = 15f
+                setTextColor(
+                    when {
+                        l.problem != null -> Tokens.negative
+                        l.productId != null -> Tokens.positive
+                        else -> Tokens.warningDark
+                    }
+                )
+            })
+            card.addView(TextView(this).apply {
+                text = if (l.problem != null) l.problem
+                else "الكمية " + Paper.qtyText(l.qty) + " × " + Tokens.money(l.price) +
+                    (if (l.discount > 0) " · خصم " + Paper.qtyText(l.discount) + "٪" else "") +
+                    " = " + Tokens.money(netOf(l))
+                textSize = 13f
+                setTextColor(Tokens.textSecondary)
+            })
+            if (l.problem == null && l.productId == null) {
+                val sw = android.widget.Switch(this).apply {
+                    text = "اعمله صنف جديد"
+                    isChecked = l.createNew
+                    setOnCheckedChangeListener { _, checked -> lines[i].createNew = checked }
+                }
+                card.addView(sw)
+            }
+            col.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = 5 })
+        }
+        col.addView(Tokens.action(this, "أضف السطور الجاهزة للفاتورة", primary = true).apply {
+            isEnabled = ok > 0
+            setOnClickListener { returnLines() }
+        })
+    }
+
+    private fun netOf(l: LineRow): Double {
+        val line = BackupStore.DraftLine(
+            productId = l.productId,
+            productName = l.name,
+            unit = null,
+            qty = l.qty,
+            price = l.price,
+            discountKind = if (l.discount > 0) "percent" else null,
+            discountValue = l.discount,
+        )
+        return line.netTotal
+    }
+
+    /** بيدوّر الصنف بالكود الأول، وبعدين بالاسم المطبَّع — والاسم اللي على أكتر من صنف ما يتخمنش. */
+    private fun matchProducts(): Pair<Map<String, List<Pair<String, String>>>, Map<String, List<Pair<String, String>>>> {
+        val byCode = HashMap<String, MutableList<Pair<String, String>>>()
+        val byName = HashMap<String, MutableList<Pair<String, String>>>()
+        for (r in db.sql.query("SELECT id, COALESCE(name,''), COALESCE(code,'') FROM products")) {
+            val id = r[0] as? String ?: continue
+            val name = (r[1] as? String).orEmpty()
+            val code = (r[2] as? String).orEmpty()
+            if (code.isNotBlank()) byCode.getOrPut(code.trim().lowercase()) { ArrayList() }.add(id to name)
+            val norm = SheetImport.normalize(name)
+            if (norm.isNotBlank()) byName.getOrPut(norm) { ArrayList() }.add(id to name)
+        }
+        return byCode to byName
+    }
+
+    private fun loadInvoiceLines(uri: Uri, name: String) {
+        status.text = "بيقرا $name…"
+        Thread {
+            try {
+                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: throw IllegalStateException("الملف مش مقروء")
+                val fmt = SheetImport.detect(bytes)
+                val all = ArrayList<List<String>>()
+                when (fmt) {
+                    SheetImport.Format.XLS_OLD -> throw IllegalStateException("صيغة xls القديمة مش مدعومة — احفظها xlsx أو csv")
+                    SheetImport.Format.CSV -> {
+                        val text = SheetImport.decodeCsv(bytes)
+                        val raw = text.split('\n')
+                        val sep = SheetImport.guessSeparator(raw)
+                        for (line in raw) {
+                            if (all.size >= MAX_ROWS + 60) break
+                            if (line.isBlank()) continue
+                            all.add(SheetImport.splitLine(line.trimEnd('\r'), sep))
+                        }
+                    }
+                    else -> SheetImport.rows({ contentResolver.openInputStream(uri)!! }, 0) { row ->
+                        if (all.size < MAX_ROWS + 60) all.add(row)
+                    }
+                }
+                val fields = listOf("product_code", "product_name", "qty", "unit_price", "doc_discount")
+                val h = SheetImport.headerRow(all, fields)
+                val (head, data, byOrder) = if (h >= 0) {
+                    Triple(all[h], all.drop(h + 1), false)
+                } else {
+                    // مفيش عناوين: الترتيب المتفق عليه كود · اسم · كمية · سعر · خصم.
+                    Triple(listOf("كود", "اسم", "كمية", "سعر", "خصم"), all, true)
+                }
+                val guessed = if (h >= 0) SheetImport.guess(head, fields) else mapOf(
+                    0 to "product_code", 1 to "product_name", 2 to "qty", 3 to "unit_price", 4 to "doc_discount",
+                )
+                fun col(field: String): Int? = guessed.entries.firstOrNull { it.value == field }?.key
+                val codeCol = col("product_code")
+                val nameCol = col("product_name")
+                val qtyCol = col("qty")
+                val priceCol = col("unit_price")
+                val discCol = col("doc_discount")
+                if (nameCol == null) throw IllegalStateException("مفيش عمود اسم الصنف في الملف")
+
+                val (byCode, byName) = matchProducts()
+                val out = ArrayList<LineRow>()
+                for (r in data) {
+                    if (out.size >= MAX_ROWS) break
+                    if (r.all { it.isBlank() }) continue
+                    val code = codeCol?.let { r.getOrNull(it)?.trim() }.orEmpty()
+                    val rawName = nameCol.let { r.getOrNull(it)?.trim() }.orEmpty()
+                    val qty = SheetImport.number(qtyCol?.let { r.getOrNull(it) })
+                    val price = SheetImport.number(priceCol?.let { r.getOrNull(it) })
+                    val disc = if (discCol != null) SheetImport.number(r.getOrNull(discCol)) else null
+                    var problem: String? = null
+                    var productId: String? = null
+                    var matchedName: String? = null
+                    var ambiguous = false
+                    if (rawName.isBlank()) problem = "اسم الصنف فاضي"
+                    else if (qty == null || qty <= 0.0) problem = "الكمية لازم تكون أكبر من صفر"
+                    else if (price == null) problem = "السعر مش رقم"
+                    else if (disc != null && (disc < 0.0 || disc > 100.0)) problem = "الخصم لازم بين ٠ و١٠٠"
+                    if (problem == null) {
+                        val codeKey = code.trim().lowercase()
+                        val codeHits = if (codeKey.isNotBlank()) byCode[codeKey].orEmpty() else emptyList()
+                        val nameHits = byName[SheetImport.normalize(rawName)].orEmpty()
+                        when {
+                            codeHits.size == 1 -> { productId = codeHits[0].first; matchedName = codeHits[0].second }
+                            codeHits.size > 1 -> problem = "الكود ده على أكتر من صنف"
+                            nameHits.size == 1 -> { productId = nameHits[0].first; matchedName = nameHits[0].second }
+                            nameHits.size > 1 -> { ambiguous = true; problem = "أكتر من صنف بالاسم ده، اكتب الكود" }
+                        }
+                    }
+                    out.add(
+                        LineRow(
+                            code = code,
+                            name = rawName,
+                            qty = qty ?: 0.0,
+                            price = price ?: 0.0,
+                            discount = disc ?: 0.0,
+                            productId = productId,
+                            matchedName = matchedName,
+                            problem = problem,
+                            ambiguous = ambiguous,
+                        )
+                    )
+                }
+                runOnUiThread {
+                    lines = out
+                    loadedName = name + (if (byOrder) " · الأعمدة بالترتيب" else "")
+                    build()
+                }
+            } catch (e: Throwable) {
+                runOnUiThread {
+                    status.text = ""
+                    Tokens.dialog(this).setMessage(ScreenError.text(e, "قراءة بنود الفاتورة")).setPositiveButton("تمام", null).show()
+                }
+            }
+        }.start()
+    }
+
+    /** بترجّع السطور للفاتورة كـJSON — الملف نفسه ما بيتخزنش ولا بيتحفظ في القاعدة. */
+    private fun returnLines() {
+        val out = org.json.JSONArray()
+        for (l in lines) {
+            if (l.problem != null) continue
+            var id = l.productId
+            if (id == null) {
+                if (!l.createNew) continue
+                id = try {
+                    db.saveItem(
+                        BackupStore.ItemDraft(name = l.name, salePrice = l.price, costPrice = 0.0, qty = 0.0)
+                    )
+                } catch (e: Throwable) {
+                    continue
+                }
+            }
+            out.put(
+                org.json.JSONObject()
+                    .put("product_id", id)
+                    .put("name", l.matchedName ?: l.name)
+                    .put("qty", l.qty)
+                    .put("price", l.price)
+                    .put("discount_percent", l.discount)
+            )
+        }
+        val data = Intent()
+        data.putExtra(EXTRA_LINES, out.toString())
+        setResult(RESULT_OK, data)
+        finish()
+    }
+
     private fun pickFile() {
         val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -152,7 +410,7 @@ class ImportActivity : ChildActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != REQUEST_FILE || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
-        loadFile(uri)
+        if (invoiceMode) loadInvoiceLines(uri, fileNameOf(uri)) else loadFile(uri)
     }
 
     private fun loadFile(uri: Uri) {
@@ -300,8 +558,26 @@ class ImportActivity : ChildActivity() {
         }.start()
     }
 
+    private fun fileNameOf(uri: Uri): String = try {
+        contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    } catch (e: Throwable) {
+        null
+    } ?: "ملف"
+
     companion object {
         private const val REQUEST_FILE = 8301
         private const val MAX_ROWS = 5000
+
+        /** مفتاح السطور اللي بترجع للفاتورة (JSON array). */
+        const val EXTRA_LINES = "invoice_lines"
+
+        /** تفتح شاشة بنود الفاتورة من شاشة الفاتورة (بيع أو شراء). */
+        fun startForInvoice(activity: android.app.Activity, requestCode: Int) {
+            activity.startActivityForResult(
+                Intent(activity, ImportActivity::class.java).putExtra("mode", "invoice_lines"),
+                requestCode,
+            )
+        }
     }
 }
