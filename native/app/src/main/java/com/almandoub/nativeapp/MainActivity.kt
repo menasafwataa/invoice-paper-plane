@@ -599,6 +599,12 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, ReportsActivity::class.java))
             })
         }
+        // **سجل النشاط**: كل حركة على القاعدة (إضافة/تعديل/حذف) بفلاتر النوع والفترة ومين عملها.
+        if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "settings")) {
+            barViews.add(actionTile("سجل النشاط", R.drawable.ic_activity, Tokens.navy1, Tokens.navy2) {
+                startActivity(Intent(this, ActivityLogActivity::class.java))
+            })
+        }
         if (StoreInfo.can(this, "settings")) {
             barViews.add(actionTile("الإعدادات", R.drawable.ic_settings, Tokens.textSecondary, Tokens.textPrimary) {
                 startActivity(Intent(this, SettingsActivity::class.java))
