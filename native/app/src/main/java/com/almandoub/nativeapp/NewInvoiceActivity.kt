@@ -245,8 +245,11 @@ class NewInvoiceActivity : ChildActivity() {
                     refreshAvailable()
                     recalc()
                     if (pendingSave) { pendingSave = false; save() }
-                    // **المسودة** (#40): بعد ما القاعدة تفتح، ولو الشاشة مش تعديل.
-                    if (invoiceId == null) offerDraft()
+                    // **المسودة** (#40): بعد ما القاعدة تفتح، ولو الشاشة مش تعديل ولا نسخ ولا مرتجع.
+                    // `invoiceId` بيفضل فاضي في «نسخ فاتورة» **بقصد**، فشرطه لوحده كان بيسأل
+                    // «تكمّل مسودة قديمة؟» فوق الفاتورة المنسوخة، ولو المستخدم وافق تتمسح البنود
+                    // المنسوخة. نفس الحاجة في المرتجع (`refInvoiceId`).
+                    if (invoiceId == null && copyFrom == null && refInvoiceId == null) offerDraft()
                 } catch (ignored: Throwable) {
                 }
             }
