@@ -277,6 +277,17 @@ class InvoiceActivity : ChildActivity() {
                 )
             )
         }
+        // **مرتجع بزيادة عن المباع**: بيتقال على الفاتورة نفسها، بالاسم والكمية.
+        try {
+            val over = AndroidDb.get(this).returnsOverSold(detail.id)
+            if (over.isNotEmpty()) {
+                val text = over.take(5).joinToString("، ") {
+                    "${it.productName} — اتباع ${Paper.qtyText(it.sold)} واترجع ${Paper.qtyText(it.returned)}"
+                }
+                col.addView(warn("مرتجع بزيادة عن المباع: $text" + (if (over.size > 5) "…" else "")))
+            }
+        } catch (ignored: Throwable) {
+        }
         val notes = detail.notes
         if (!notes.isNullOrBlank()) {
             col.addView(title("ملاحظات"))
