@@ -189,6 +189,8 @@
         <activity android:name=".ChequesActivity" android:exported="false" android:label="الشيكات" />
         <activity android:name=".CustodyActivity" android:exported="false" android:label="العهدة والسلف" />
         <activity android:name=".VisitsActivity" android:exported="false" android:label="الزيارات" />
+        <!-- **صور المستند** (١ يناير ٢٠٢٧): بتتفتح بمعرّف أي حاجة (فاتورة · صنف · عميل · مورد). -->
+        <activity android:name=".PhotosActivity" android:exported="false" android:label="صور المستند" />
         <activity android:name=".WarehousesActivity" android:exported="false" android:label="المخازن والتحويل" />
 
         <activity

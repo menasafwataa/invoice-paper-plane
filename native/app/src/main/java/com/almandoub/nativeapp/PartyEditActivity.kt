@@ -112,6 +112,19 @@ class PartyEditActivity : ChildActivity() {
         }
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
+        // **صور الطرف** (١ يناير ٢٠٢٧): صور المستندات بتشتغل بأي معرّف.
+        if (partyId != null) {
+            root.addView(Tokens.action(this, "").apply {
+                text = "صور الطرف"
+                setOnClickListener {
+                    startActivity(
+                        android.content.Intent(this@PartyEditActivity, PhotosActivity::class.java)
+                            .putExtra(PhotosActivity.EXTRA_DOC_ID, partyId)
+                            .putExtra(PhotosActivity.EXTRA_TITLE, "صور الطرف"),
+                    )
+                }
+            })
+        }
         if (partyId != null && StoreInfo.canDelete(this)) {
             root.addView(Tokens.action(this, "").apply {
                 text = "احذف الطرف"

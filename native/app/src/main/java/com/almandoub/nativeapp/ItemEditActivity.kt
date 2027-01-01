@@ -187,6 +187,14 @@ class ItemEditActivity : ChildActivity() {
         }
 
         root.addView(Tokens.action(this, "احفظ", primary = true).apply { setOnClickListener { save() } })
+        // **صور الصنف** (١ يناير ٢٠٢٧): بتتفتح على الشاشة اللي بتشتغل بأي معرّف — صور ملفات
+        // على القرص مش BLOB، وبتنزل مع «نسخة الصور».
+        if (itemId != null) {
+            root.addView(Tokens.action(this, "").apply {
+                text = "صور الصنف"
+                setOnClickListener { openPhotos(itemId!!, "صور الصنف") }
+            })
+        }
         // **إيقاف الصنف / رجوعه للبيع** (قرار مينا ٧ ديسمبر): الصنف اللي اتعملت عليه فواتير ما
         // بيتشالش — بيتوقف. الموقوف بيختفي من البيع والطلب، ويفضل في الفواتير والتقارير.
         if (itemId != null) {
@@ -221,6 +229,15 @@ class ItemEditActivity : ChildActivity() {
     /** **وقت الإيقاف**: فاضي = الصنف بيتباع. بيتحفظ مع أي تعديل فما بيرجعش موقوف لوحده. */
     private var stoppedAt: String? = null
     private lateinit var stopBtn: android.widget.TextView
+
+    /** فتح شاشة الصور لأي معرّف — نفس الشاشة بتشتغل للفاتورة والطرف كمان. */
+    private fun openPhotos(id: String, label: String) {
+        startActivity(
+            android.content.Intent(this, PhotosActivity::class.java)
+                .putExtra(PhotosActivity.EXTRA_DOC_ID, id)
+                .putExtra(PhotosActivity.EXTRA_TITLE, label),
+        )
+    }
 
     private fun paintStop() {
         if (!::stopBtn.isInitialized) return

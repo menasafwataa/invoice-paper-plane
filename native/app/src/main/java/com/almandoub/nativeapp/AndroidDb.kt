@@ -312,6 +312,12 @@ object AndroidDb {
             val known = try { s.companies().map { it.id } } catch (e: Throwable) { emptyList() }
             s.activeCompanyId = if (known.contains(savedCompany)) savedCompany else DEFAULT_COMPANY_ID
             s.onCompanyChanged = { id -> StoreInfo.setCompanyId(app, id) }
+            // **صور المستندات على القرص** (١ يناير ٢٠٢٧): الملفات في مجلد التطبيق، والقاعدة
+            // فيها القايمة بس. `ensureTable` بضمان إن القاعدة القديمة (اللي اتعملت قبل الجدول)
+            // تاخده من غير ترحيل كامل. والخطاف ده بيشيل ملفات المستند مع صفوفه عند الحذف.
+            val photos = com.almandoub.nativeapp.Photos(s.sql, java.io.File(app.filesDir, "photos"))
+            photos.ensureTable()
+            s.onDocDeleted = { docId -> photos.deleteForDoc(docId) }
             store = s
             return s
         }
