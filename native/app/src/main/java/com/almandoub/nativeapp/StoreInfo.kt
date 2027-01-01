@@ -60,8 +60,44 @@ object StoreInfo {
 
     fun role(ctx: Context): String = prefs(ctx).getString("role", "owner") ?: "owner"
 
-    fun setRole(ctx: Context, role: String) {
-        prefs(ctx).edit().putString("role", role).apply()
+    /**
+     * **تغيير دور الجهاز — البوابة الوحيدة**.
+     *
+     * الدور بيفتح الأرباح والأرصدة والإدارة، فمش بيتغيّر بدوسة: [RoleSwitch] هي اللي بتقرر
+     * (صاحب الحساب بس + رقم سري صح)، والدور ما بيتكتبش غير لما القرار يسمح.
+     * بترجّع سبب الرفض، أو `null` لو اتغيّر.
+     */
+    fun changeRole(ctx: Context, next: Role, pin: String): String? {
+        val actor = roleOf(ctx)
+        val pinSet = hasRolePin(ctx)
+        val pinOk = pinSet && checkRolePin(ctx, pin)
+        val decision = RoleSwitch.change(actor, next, pinSet, pinOk)
+        if (decision.denied) return decision.reason
+        prefs(ctx).edit().putString("role", next.key).apply()
+        return null
+    }
+
+    // ——— الرقم السري لصاحب الحساب: مُهشَّر بملح، ما بيتخزنش نص ———
+
+    fun hasRolePin(ctx: Context): Boolean = !prefs(ctx).getString("role_pin_hash", "").isNullOrBlank()
+
+    /** يحفظ رقم سري جديد. بترجّع سبب الرفض لو الرقم ضعيف. */
+    fun setRolePin(ctx: Context, pin: String): String? {
+        RoleSwitch.pinProblem(pin)?.let { return it }
+        val salt = RoleSwitch.newSalt()
+        prefs(ctx).edit()
+            .putString("role_pin_salt", salt)
+            .putString("role_pin_hash", RoleSwitch.hash(pin, salt))
+            .apply()
+        return null
+    }
+
+    fun checkRolePin(ctx: Context, pin: String): Boolean {
+        val p = prefs(ctx)
+        val salt = p.getString("role_pin_salt", "") ?: ""
+        val hash = p.getString("role_pin_hash", "") ?: ""
+        if (salt.isBlank() || hash.isBlank()) return false
+        return RoleSwitch.matches(pin, salt, hash)
     }
 
     fun activationCode(ctx: Context): String = prefs(ctx).getString("activation_code", "") ?: ""

@@ -41,22 +41,16 @@ class SettingsActivity : ChildActivity() {
 
         val roleCard = card()
         roleCard.addView(title("الدور"))
-        val roles = listOf("owner" to "مالك", "manager" to "مدير", "supervisor" to "مشرف", "rep" to "مندوب")
-        val current = StoreInfo.role(this)
-        for ((key, label) in roles) {
-            // **الدور الحالي بلون الأكسنت**: تعرف إنت مين من غير ما تقرا.
-            val b = Tokens.action(
-                this,
-                (if (current == key) "✓ " else "") + label +
-                    (if (key == "rep") " — من غير شاشة الحسابات والتقارير" else ""),
-                primary = current == key,
-            )
-            b.setOnClickListener {
-                StoreInfo.setRole(this, key)
-                build()
-            }
-            roleCard.addView(b)
-        }
+        // **الدور هنا للقراءة بس**: تغييره من الإعدادات كان بيخلي أي مندوب يدوس «مالك» ويشوف
+        // أرباح صاحب الحساب. التغيير بقى من «الفريق والأدوار» برقم سري، والمالك بس.
+        val current = StoreInfo.roleOf(this)
+        roleCard.addView(row("دورك", current.label))
+        roleCard.addView(
+            small(
+                "تغيير الدور من «الفريق والأدوار» — لصاحب الحساب بس وبرقم سري. " +
+                    "المندوب بيشوف فواتيره ومخزونه، والأرباح والأرصدة والإدارة لصاحب الحساب.",
+            ),
+        )
         val diag = Tokens.action(this, "التشخيص (الذاكرة والسرعة)")
         diag.setOnClickListener { startActivity(android.content.Intent(this, DiagnosticsActivity::class.java)) }
         roleCard.addView(diag)
