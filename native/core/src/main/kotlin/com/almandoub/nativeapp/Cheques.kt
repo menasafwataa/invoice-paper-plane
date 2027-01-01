@@ -88,11 +88,24 @@ class ChequeStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store
                 id TEXT PRIMARY KEY, customer_id TEXT, customer_name TEXT, amount REAL,
                 cheque_number TEXT, bank TEXT, due_date TEXT, status TEXT,
                 collected_at TEXT, returned_at TEXT, payment_id TEXT, notes TEXT,
-                created_at TEXT, cairo_day TEXT, due_ms INTEGER, created_ms INTEGER
+                created_at TEXT, cairo_day TEXT, due_ms INTEGER, created_ms INTEGER,
+                company_id TEXT
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_cheque_due ON cheques(status, due_date)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_cheque_day ON cheques(created_at DESC)")
+        // **عمود الشركة**: الجدول ده بيتعمل هنا مش في `BackupStore`، فالقاعدة القديمة كانت
+        // بتفضل من غير العمود (الـALTER اللي هناك بيشتغل بس لو الجدول موجود ساعتها).
+        try { sql.exec("ALTER TABLE cheques ADD COLUMN company_id TEXT DEFAULT 'main'") } catch (ignored: Throwable) {}
+
+        // **الصفوف اللي اتكتبت قبل العمود**: بتاخد الشركة الأولى مرة واحدة (علامة `company_stamp_cheques`) —
+        // من غيرها تفضل يتيمة ومش بتظهر في أي شركة.
+        if (meta("company_stamp_cheques") != "1") {
+            try {
+                sql.exec("UPDATE cheques SET company_id = ? WHERE company_id IS NULL OR TRIM(company_id) = ''", listOf(DEFAULT_COMPANY_ID))
+                putMeta("company_stamp_cheques", "1")
+            } catch (ignored: Throwable) {}
+        }
         ensureTableOrder(TABLE)
         syncProjection()
     }
@@ -121,14 +134,14 @@ class ChequeStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store
         val due = str(row, "due_date").orEmpty()
         sql.exec(
             """INSERT OR REPLACE INTO cheques(id, customer_id, customer_name, amount, cheque_number, bank,
-                    due_date, status, collected_at, returned_at, payment_id, notes, created_at, cairo_day, due_ms, created_ms)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    due_date, status, collected_at, returned_at, payment_id, notes, created_at, cairo_day, due_ms, created_ms, company_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             listOf(
                 id, str(row, "customer_id"), str(row, "customer_name").orEmpty(), num(row, "amount"),
                 str(row, "cheque_number"), str(row, "bank"), due,
                 str(row, "status") ?: PENDING, str(row, "collected_at"), str(row, "returned_at"),
                 str(row, "payment_id"), str(row, "notes"), str(row, "created_at").orEmpty(),
-                dayOf(str(row, "created_at")), dueMs(due), createdMs(row),
+                dayOf(str(row, "created_at")), dueMs(due), createdMs(row), companyOf(row),
             ),
         )
     }
@@ -160,8 +173,13 @@ class ChequeStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store
         o.put("payment_id", JSONObject.NULL)
         o.put("created_at", at)
         o.put("created_by", "native")
+        o.put("company_id", store.companyId())
         return o
     }
+
+    /** **شركة الصف**: اللي جاية مع الملف لو موجودة، وإلا الشركة النشطة (قرار مينا ١ يناير ٢٠٢٧). */
+    private fun companyOf(row: JSONObject): String = str(row, "company_id") ?: store.companyId()
+
 
     // ===================== الحفظ والتعديل =====================
 

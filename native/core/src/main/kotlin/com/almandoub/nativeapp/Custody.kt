@@ -63,11 +63,23 @@ class CustodyStore(sql: Sql, private val store: BackupStore) : RowFile(sql, stor
         sql.exec(
             """CREATE TABLE IF NOT EXISTS rep_advances (
                 id TEXT PRIMARY KEY, member_id TEXT, member_name TEXT, kind TEXT, amount REAL,
-                note TEXT, created_at TEXT, cairo_day TEXT, created_ms INTEGER
+                note TEXT, created_at TEXT, cairo_day TEXT, created_ms INTEGER, company_id TEXT
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_adv_member ON rep_advances(member_id)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_adv_day ON rep_advances(created_at DESC)")
+        // **عمود الشركة**: `BackupStore.ensureColumns` بيعمل ALTER على جدول اسمه `custody`،
+        // والجدول الحقيقي `rep_advances` — فالعمود كان بيغيب خالص (قرار مينا ١ يناير ٢٠٢٧).
+        try { sql.exec("ALTER TABLE rep_advances ADD COLUMN company_id TEXT DEFAULT 'main'") } catch (ignored: Throwable) {}
+
+        // **الصفوف اللي اتكتبت قبل العمود**: بتاخد الشركة الأولى مرة واحدة (علامة `company_stamp_custody`) —
+        // من غيرها تفضل يتيمة ومش بتظهر في أي شركة.
+        if (meta("company_stamp_custody") != "1") {
+            try {
+                sql.exec("UPDATE rep_advances SET company_id = ? WHERE company_id IS NULL OR TRIM(company_id) = ''", listOf(DEFAULT_COMPANY_ID))
+                putMeta("company_stamp_custody", "1")
+            } catch (ignored: Throwable) {}
+        }
         ensureTableOrder(TABLE)
         syncProjection()
     }
@@ -96,14 +108,18 @@ class CustodyStore(sql: Sql, private val store: BackupStore) : RowFile(sql, stor
         val memberId = str(row, "member_id").orEmpty()
         val at = str(row, "created_at").orEmpty()
         sql.exec(
-            """INSERT OR REPLACE INTO rep_advances(id, member_id, member_name, kind, amount, note, created_at, cairo_day, created_ms)
-               VALUES(?,?,?,?,?,?,?,?,?)""",
+            """INSERT OR REPLACE INTO rep_advances(id, member_id, member_name, kind, amount, note, created_at, cairo_day, created_ms, company_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?)""",
             listOf(
                 id, memberId, str(row, "member_name") ?: nameOf(memberId), str(row, "kind") ?: GIVE,
-                num(row, "amount"), str(row, "note"), at, dayOf(at), msOf(at),
+                num(row, "amount"), str(row, "note"), at, dayOf(at), msOf(at), companyOf(row),
             ),
         )
     }
+
+
+    /** **شركة الصف**: اللي جاية مع الملف لو موجودة، وإلا الشركة النشطة (قرار مينا ١ يناير ٢٠٢٧). */
+    private fun companyOf(row: JSONObject): String = str(row, "company_id") ?: store.companyId()
 
     private fun msOf(at: String): Long? = try {
         if (at.isBlank()) null else Instant.parse(at).toEpochMilli()
@@ -131,6 +147,7 @@ class CustodyStore(sql: Sql, private val store: BackupStore) : RowFile(sql, stor
         o.put("note", draft.note ?: JSONObject.NULL)
         o.put("created_at", at)
         o.put("created_by", "native")
+        o.put("company_id", store.companyId())
         sql.transaction {
             writeRow(TABLE, id, o)
             project(o)
@@ -157,6 +174,7 @@ class CustodyStore(sql: Sql, private val store: BackupStore) : RowFile(sql, stor
         o.put("note", draft.note ?: JSONObject.NULL)
         o.put("created_at", old.ifBlank { Instant.now().toString() })
         o.put("created_by", "native")
+        o.put("company_id", store.companyId())
         sql.transaction {
             writeRow(TABLE, id, o)
             project(o)

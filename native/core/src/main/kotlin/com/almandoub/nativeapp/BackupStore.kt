@@ -1898,6 +1898,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 move.put("warehouse_id", home ?: JSONObject.NULL)
                 move.put("created_at", at)
                 move.put("source", "native")
+                // **ختم الشركة على حركة الجرد** (P0): الصف بيتكتب في الملف وفي الجدول، ولو مالوش
+                // شركة بيروح لـ`main` بالافتراضي — فجرد شركة ٢ كان بيظهر في شركة ١.
+                move.put("company_id", companyId())
                 appendRow("stock_movements", move)
                 projectMovement(move, move.optString("id"))
                 changed++

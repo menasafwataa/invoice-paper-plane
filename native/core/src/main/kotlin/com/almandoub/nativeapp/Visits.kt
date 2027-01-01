@@ -53,11 +53,23 @@ class VisitStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store)
         sql.exec(
             """CREATE TABLE IF NOT EXISTS customer_visits (
                 id TEXT PRIMARY KEY, customer_id TEXT, customer_name TEXT, note TEXT, purpose TEXT,
-                visited_at TEXT, cairo_day TEXT, lat REAL, lon REAL, created_by TEXT, created_ms INTEGER
+                visited_at TEXT, cairo_day TEXT, lat REAL, lon REAL, created_by TEXT, created_ms INTEGER,
+                company_id TEXT
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_visit_day ON customer_visits(visited_at DESC)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_visit_customer ON customer_visits(customer_id)")
+        // **عمود الشركة**: الجدول بيتعمل هنا، فالقاعدة القديمة كانت بتفضل من غيره.
+        try { sql.exec("ALTER TABLE customer_visits ADD COLUMN company_id TEXT DEFAULT 'main'") } catch (ignored: Throwable) {}
+
+        // **الصفوف اللي اتكتبت قبل العمود**: بتاخد الشركة الأولى مرة واحدة (علامة `company_stamp_visits`) —
+        // من غيرها تفضل يتيمة ومش بتظهر في أي شركة.
+        if (meta("company_stamp_visits") != "1") {
+            try {
+                sql.exec("UPDATE customer_visits SET company_id = ? WHERE company_id IS NULL OR TRIM(company_id) = ''", listOf(DEFAULT_COMPANY_ID))
+                putMeta("company_stamp_visits", "1")
+            } catch (ignored: Throwable) {}
+        }
         ensureTableOrder(TABLE)
         syncProjection()
     }
@@ -86,17 +98,21 @@ class VisitStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store)
         val at = str(row, "visited_at") ?: str(row, "created_at").orEmpty()
         sql.exec(
             """INSERT OR REPLACE INTO customer_visits(id, customer_id, customer_name, note, purpose,
-                    visited_at, cairo_day, lat, lon, created_by, created_ms)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                    visited_at, cairo_day, lat, lon, created_by, created_ms, company_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
             listOf(
                 id, str(row, "customer_id"), str(row, "customer_name").orEmpty(), str(row, "note"),
                 str(row, "purpose"), at, dayOf(at),
                 row.optDouble("lat", Double.NaN).let { if (it.isNaN()) null else it },
                 row.optDouble("lon", Double.NaN).let { if (it.isNaN()) null else it },
-                str(row, "created_by"), msOf(at),
+                str(row, "created_by"), msOf(at), companyOf(row),
             ),
         )
     }
+
+
+    /** **شركة الصف**: اللي جاية مع الملف لو موجودة، وإلا الشركة النشطة (قرار مينا ١ يناير ٢٠٢٧). */
+    private fun companyOf(row: JSONObject): String = str(row, "company_id") ?: store.companyId()
 
     private fun msOf(at: String): Long? = try {
         if (at.isBlank()) null else Instant.parse(at).toEpochMilli()
@@ -120,6 +136,7 @@ class VisitStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store)
         o.put("lon", draft.lon ?: JSONObject.NULL)
         o.put("created_by", draft.by ?: "native")
         o.put("created_at", draft.visitedAt)
+        o.put("company_id", store.companyId())
         sql.transaction {
             writeRow(TABLE, id, o)
             project(o)
@@ -143,6 +160,7 @@ class VisitStore(sql: Sql, private val store: BackupStore) : RowFile(sql, store)
         o.put("lon", draft.lon ?: JSONObject.NULL)
         o.put("created_by", draft.by ?: (old[0] as? String)?.ifBlank { null } ?: "native")
         o.put("created_at", draft.visitedAt)
+        o.put("company_id", store.companyId())
         sql.transaction {
             writeRow(TABLE, id, o)
             project(o)

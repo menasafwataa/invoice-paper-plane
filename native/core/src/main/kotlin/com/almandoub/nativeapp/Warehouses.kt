@@ -53,6 +53,8 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         val createdAt: String,
         val doneAt: String?,
         val note: String?,
+        /** شركة التحويل — بتفضل زي ما هي لما الطلب يتنفّذ أو يتلغي. */
+        val companyId: String = "",
     ) {
         val done: Boolean get() = status == DONE
         val statusLabel: String
@@ -71,24 +73,39 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         sql.exec(
             """CREATE TABLE IF NOT EXISTS warehouses (
                 id TEXT PRIMARY KEY, name TEXT, kind TEXT, member_id TEXT, branch_id TEXT,
-                created_at TEXT, created_ms INTEGER
+                created_at TEXT, created_ms INTEGER, company_id TEXT
             )"""
         )
         sql.exec(
             """CREATE TABLE IF NOT EXISTS product_stock (
-                id TEXT PRIMARY KEY, product_id TEXT, warehouse_id TEXT, qty REAL, branch_id TEXT
+                id TEXT PRIMARY KEY, product_id TEXT, warehouse_id TEXT, qty REAL, branch_id TEXT,
+                company_id TEXT
             )"""
         )
         sql.exec(
             """CREATE TABLE IF NOT EXISTS stock_transfers (
                 id TEXT PRIMARY KEY, from_warehouse TEXT, from_name TEXT, to_warehouse TEXT, to_name TEXT,
                 product_id TEXT, product_name TEXT, qty REAL, status TEXT, note TEXT,
-                created_at TEXT, done_at TEXT, created_ms INTEGER
+                created_at TEXT, done_at TEXT, created_ms INTEGER, company_id TEXT
             )"""
         )
         sql.exec("CREATE INDEX IF NOT EXISTS i_stock_wh ON product_stock(warehouse_id, product_id)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_stock_prod ON product_stock(product_id)")
         sql.exec("CREATE INDEX IF NOT EXISTS i_transfer_day ON stock_transfers(created_at DESC)")
+        // **عمود الشركة على جداول المخازن**: الجداول دي بتتعمل هنا مش في `BackupStore`، فالقاعدة
+        // القديمة كانت بتفضل من غير العمود، والصفوف تتكتب من غير شركة (قرار مينا ١ يناير ٢٠٢٧).
+        // **الصفوف اللي اتكتبت قبل العمود** بتاخد الشركة الأولى مرة واحدة (علامة
+        // `company_stamp_warehouses`) — من غيرها تفضل يتيمة ومش بتظهر في أي شركة.
+        val firstStamp = meta("company_stamp_warehouses") != "1"
+        for (t in listOf(WAREHOUSES, STOCK, TRANSFERS, MOVEMENTS)) {
+            try { sql.exec("ALTER TABLE " + t + " ADD COLUMN company_id TEXT DEFAULT 'main'") } catch (ignored: Throwable) {}
+            if (firstStamp) {
+                try {
+                    sql.exec("UPDATE " + t + " SET company_id = ? WHERE company_id IS NULL OR TRIM(company_id) = ''", listOf(DEFAULT_COMPANY_ID))
+                } catch (ignored: Throwable) {}
+            }
+        }
+        if (firstStamp) putMeta("company_stamp_warehouses", "1")
         ensureTableOrder(WAREHOUSES, STOCK, TRANSFERS, MOVEMENTS)
         dropLegacyStockRows()
         syncProjection()
@@ -121,10 +138,10 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         val id = row.optString("id").ifBlank { return }
         val at = str(row, "created_at").orEmpty()
         sql.exec(
-            "INSERT OR REPLACE INTO warehouses(id, name, kind, member_id, branch_id, created_at, created_ms) VALUES(?,?,?,?,?,?,?)",
+            "INSERT OR REPLACE INTO warehouses(id, name, kind, member_id, branch_id, created_at, created_ms, company_id) VALUES(?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "name").orEmpty(), str(row, "kind") ?: MAIN, str(row, "member_id"),
-                str(row, "branch_id"), at, msOf(at),
+                str(row, "branch_id"), at, msOf(at), companyOf(row),
             ),
         )
     }
@@ -134,8 +151,8 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         val warehouseId = str(row, "warehouse_id") ?: return
         val id = str(row, "id") ?: stockId(productId, warehouseId)
         sql.exec(
-            "INSERT OR REPLACE INTO product_stock(id, product_id, warehouse_id, qty, branch_id) VALUES(?,?,?,?,?)",
-            listOf(id, productId, warehouseId, num(row, "qty"), str(row, "branch_id")),
+            "INSERT OR REPLACE INTO product_stock(id, product_id, warehouse_id, qty, branch_id, company_id) VALUES(?,?,?,?,?,?)",
+            listOf(id, productId, warehouseId, num(row, "qty"), str(row, "branch_id"), companyOf(row)),
         )
     }
 
@@ -144,16 +161,20 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         val at = str(row, "created_at").orEmpty()
         sql.exec(
             """INSERT OR REPLACE INTO stock_transfers(id, from_warehouse, from_name, to_warehouse, to_name,
-                    product_id, product_name, qty, status, note, created_at, done_at, created_ms)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    product_id, product_name, qty, status, note, created_at, done_at, created_ms, company_id)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             listOf(
                 id, str(row, "from_warehouse"), str(row, "from_name"), str(row, "to_warehouse"),
                 str(row, "to_name"), str(row, "product_id"), str(row, "product_name").orEmpty(),
                 num(row, "qty"), str(row, "status") ?: REQUESTED, str(row, "note"), at,
-                str(row, "done_at"), msOf(at),
+                str(row, "done_at"), msOf(at), companyOf(row),
             ),
         )
     }
+
+
+    /** **شركة الصف**: اللي جاية مع الملف لو موجودة، وإلا الشركة النشطة (قرار مينا ١ يناير ٢٠٢٧). */
+    private fun companyOf(row: JSONObject): String = str(row, "company_id") ?: store.companyId()
 
     private fun msOf(at: String): Long? = try {
         if (at.isBlank()) null else Instant.parse(at).toEpochMilli()
@@ -185,6 +206,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         o.put("kind", if (kind == VEHICLE) VEHICLE else MAIN)
         o.put("member_id", memberId ?: JSONObject.NULL)
         o.put("created_at", at)
+        o.put("company_id", store.companyId())
         sql.transaction {
             writeRow(WAREHOUSES, id, o)
             projectWarehouse(o)
@@ -471,6 +493,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         o.put("note", draft.note ?: JSONObject.NULL)
         o.put("created_at", Instant.now().toString())
         o.put("created_by", "native")
+        o.put("company_id", store.companyId())
         sql.transaction {
             writeRow(TRANSFERS, id, o)
             projectTransfer(o)
@@ -513,6 +536,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
             o.put("note", t.note ?: JSONObject.NULL)
             o.put("created_at", t.createdAt)
             o.put("done_at", at)
+            o.put("company_id", if (t.companyId.isBlank()) store.companyId() else t.companyId)
             writeRow(TRANSFERS, t.id, o)
             projectTransfer(o)
             putMeta(SIG, chunkSignature(WAREHOUSES, STOCK, TRANSFERS))
@@ -537,6 +561,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         o.put("note", t.note ?: JSONObject.NULL)
         o.put("created_at", t.createdAt)
         o.put("done_at", JSONObject.NULL)
+        o.put("company_id", if (t.companyId.isBlank()) store.companyId() else t.companyId)
         sql.transaction {
             writeRow(TRANSFERS, t.id, o)
             projectTransfer(o)
@@ -577,9 +602,10 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         o.put("qty", Money.round2(qty))
         o.put("kind", kind)
         o.put("created_at", at)
+        o.put("company_id", store.companyId())
         sql.exec(
-            "INSERT OR REPLACE INTO stock_movements(id, product_id, warehouse_id, qty, kind, created_at, created_ms) VALUES(?,?,?,?,?,?,?)",
-            listOf(id, productId, warehouseId, Money.round2(qty), kind, at, msOf(at)),
+            "INSERT OR REPLACE INTO stock_movements(id, product_id, warehouse_id, qty, kind, created_at, created_ms, company_id) VALUES(?,?,?,?,?,?,?,?)",
+            listOf(id, productId, warehouseId, Money.round2(qty), kind, at, msOf(at), store.companyId()),
         )
         appendRow(MOVEMENTS, o)
     }
@@ -589,7 +615,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
     private val COLUMNS =
         "id, COALESCE(from_warehouse,''), COALESCE(from_name,''), COALESCE(to_warehouse,''), COALESCE(to_name,''), " +
             "product_id, COALESCE(product_name,''), COALESCE(qty,0), COALESCE(status,'requested'), " +
-            "COALESCE(created_at,''), done_at, note"
+            "COALESCE(created_at,''), done_at, note, COALESCE(company_id,'')"
 
     private fun transferRow(r: List<Any?>): Transfer = Transfer(
         id = r[0] as? String ?: "",
@@ -604,6 +630,7 @@ class WarehouseStore(sql: Sql, private val store: BackupStore) : RowFile(sql, st
         createdAt = r[9] as? String ?: "",
         doneAt = r[10] as? String,
         note = r[11] as? String,
+        companyId = r[12] as? String ?: "",
     )
 
     fun transfer(id: String): Transfer? =
