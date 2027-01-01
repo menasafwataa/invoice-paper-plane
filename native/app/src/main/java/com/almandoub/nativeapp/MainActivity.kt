@@ -525,9 +525,14 @@ class MainActivity : Activity() {
         barViews.add(actionTile("فاتورة جديدة", R.drawable.ic_plus, Tokens.accent, Tokens.accentDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java))
         })
-        // **فاتورة شراء** — نفس شاشة الفاتورة بس بتفتح على نوع «مشتريات» من الأول.
+        // **أنواع الفواتير**: مجموعة واحدة ورا بعض (شراء · بيع · والباقي فوقهم) في صفوف ٣.
+        // لو الصف مش متظبّط، بيتحط فاصل خفي عشان المجموعة تبدأ من أول سطر.
+        if (barViews.size % 3 != 0) barViews.add(fillerTile())
         barViews.add(actionTile("فاتورة شراء", R.drawable.ic_purchase, Tokens.purchase, Tokens.violetDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "purchase"))
+        })
+        barViews.add(actionTile("فاتورة بيع", R.drawable.ic_sale, Tokens.docOrder, Tokens.docOrderDark) {
+            startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "cash_sale"))
         })
         // **الآلة الحاسبة مكانها في شاشة الفاتورة جنب الملاحظة** (قرار مينا، ١ يناير ٢٠٢٧) —
         // البلاطة اتشالت من الرئيسية.
@@ -1204,6 +1209,12 @@ class MainActivity : Activity() {
         imageRes: Int? = null,
         onClick: () -> Unit,
     ): View {
+
+    /** **فاصل خفي** في شبكة البلاطات: بيخلي مجموعة تبدأ من أول سطر من غير ما يتشالش زرار. */
+    private fun fillerTile(): View = View(this).apply {
+        visibility = View.INVISIBLE
+        minimumHeight = (TILE_HEIGHT_DP * resources.displayMetrics.density).toInt()
+    }
         val d = resources.displayMetrics.density
         val tile = android.widget.FrameLayout(this).apply {
             isClickable = true
