@@ -2311,10 +2311,19 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
 
 
         /**
-         * **العمولة المحسوبة على المستند** — على الصافي بعد المرتجعات، وبالنسبة والمبلغ
-         * المسجّلين على المستند نفسه (مش نسبة المندوب النهاردة).
+         * **قاعدة الضريبة (قرار مينا ١ يناير ٢٠٢٧): العمولة على إجمالي الأصناف قبل الضريبة.**
+         *
+         * - مستند محفوظ بإجماليه القديم (`overrideTotal`): نطلّع منه ضريبته المحفوظة.
+         * - غير كده: `linesTotal` — إجمالي البنود بعد خصم الفاتورة والإضافات، **قبل** الضريبة.
+         *   (الضريبة بتتحط فوق الإجمالي مش جواه — `computedTotal = linesTotal + tax`.)
          */
-        val commission: Double get() = Commission.of(type, total, commissionRate, commissionFixed)
+        val commissionBase: Double get() = overrideTotal?.let { Money.round2(it - tax) } ?: linesTotal
+
+        /**
+         * **العمولة المحسوبة على المستند** — على الصافي بعد المرتجعات، وبالنسبة والمبلغ
+         * المسجّلين على المستند نفسه (مش نسبة المندوب النهاردة)، **ومن غير الضريبة**.
+         */
+        val commission: Double get() = Commission.of(type, commissionBase, commissionRate, commissionFixed)
     }
 
     /**

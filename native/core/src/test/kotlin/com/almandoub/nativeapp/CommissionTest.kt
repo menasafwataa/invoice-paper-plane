@@ -98,4 +98,34 @@ class CommissionTest {
     fun negativeTotalUsesAbsoluteValue() {
         assertEquals(10.0, Commission.of("credit_sale", -200.0, 5.0, 0.0), 0.001)
     }
+
+    /**
+     * **قاعدة الضريبة (مينا ١ يناير ٢٠٢٧): العمولة على إجمالي الأصناف قبل الضريبة.**
+     * ١٠٠٠ صنف + ١٤٪ ضريبة = ١١٤٠ إجمالي · عمولة ٥٪ = ٥٠٫٠٠ (مش ٥٧٫٠٠).
+     */
+    @Test
+    fun commissionIsOnPreTaxTotal() {
+        val d = BackupStore.InvoiceDraft(
+            type = "credit_sale", partyId = null, partyName = "",
+            createdAt = "2027-01-01T10:00:00Z",
+            lines = listOf(BackupStore.DraftLine(productId = null, productName = "صنف", unit = "قطعة", qty = 1.0, price = 1000.0)),
+            taxRate = 14.0, commissionRate = 5.0,
+        )
+        assertEquals(1140.0, d.total, 0.001)
+        assertEquals(1000.0, d.commissionBase, 0.001)
+        assertEquals(50.0, d.commission, 0.001)
+    }
+
+    /** مستند محفوظ بإجماليه وضريبته: العمولة برضه على الإجمالي ناقص الضريبة المحفوظة. */
+    @Test
+    fun storedTotalCommissionIsPreTaxToo() {
+        val d = BackupStore.InvoiceDraft(
+            type = "credit_sale", partyId = null, partyName = "",
+            createdAt = "2027-01-01T10:00:00Z",
+            lines = listOf(BackupStore.DraftLine(productId = null, productName = "صنف", unit = "قطعة", qty = 1.0, price = 1000.0)),
+            overrideTotal = 1140.0, overrideTax = 140.0, commissionRate = 5.0,
+        )
+        assertEquals(1000.0, d.commissionBase, 0.001)
+        assertEquals(50.0, d.commission, 0.001)
+    }
 }
