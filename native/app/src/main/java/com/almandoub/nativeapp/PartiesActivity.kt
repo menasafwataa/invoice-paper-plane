@@ -32,6 +32,10 @@ class PartiesActivity : ChildActivity() {
     private var exhausted = false
     private var query: String? = null
     private var kind = "customer"
+    /** **فلتر الأطراف محفوظ**: الرصيد (عليه/ليه/مصفّى) والترتيب — بيرجع زي ما هو بعد ما تقفل الشاشة. */
+    private var partyFilter = BackupStore.PartyFilter()
+    private var filterChip: TextView? = null
+    private var filterRestored = false
     private val pageSize = 50
     private val t0 = SystemClock.uptimeMillis()
 
@@ -74,6 +78,22 @@ class PartiesActivity : ChildActivity() {
             setPadding(16, 8, 16, 8)
         }
         root.addView(search)
+
+        // **زرار الفلتر**: بيكتب الفلتر الشغّال، ودوسه بيفتح الاختيارات. الفلترة والترتيب في SQL.
+        val chip = TextView(this).apply {
+            textSize = 13f
+            setPadding(px(14), px(8), px(14), px(8))
+            setTextColor(Tokens.text)
+            background = Tokens.plate(this@PartiesActivity, Tokens.surface, Tokens.border)
+            setOnClickListener { openFilterDialog() }
+        }
+        filterChip = chip
+        val filterRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(px(8), px(6), px(8), px(2))
+            addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(filterRow)
 
         list = ListView(this).apply { setBackgroundColor(Tokens.bg); divider = null; dividerHeight = 0 }
         list.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -202,13 +222,81 @@ class PartiesActivity : ChildActivity() {
         loadPage()
     }
 
+    private fun px(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    /** الفلتر محفوظ في الإعدادات كنص بسيط: الرصيد|الترتيب. */
+    private fun loadFilter() {
+        try {
+            val raw = db.setting("filter:parties") ?: return
+            val parts = raw.split("|")
+            partyFilter = partyFilter.copy(
+                balance = parts.getOrNull(0)?.ifBlank { null },
+                sort = parts.getOrNull(1)?.ifBlank { "balance_desc" } ?: "balance_desc",
+            )
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun saveFilter() {
+        try {
+            db.setSetting("filter:parties", (partyFilter.balance ?: "") + "|" + partyFilter.sort)
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private fun updateFilterChip() {
+        val parts = ArrayList<String>()
+        when (partyFilter.balance) {
+            "debtor" -> parts.add("عليهم فلوس")
+            "creditor" -> parts.add("لهم فلوس")
+            "settled" -> parts.add("مصفّرين")
+        }
+        when (partyFilter.sort) {
+            "name_asc" -> parts.add("الاسم أ←ي")
+            "name_desc" -> parts.add("الاسم ي←أ")
+            "balance_asc" -> parts.add("الأصغر أولًا")
+        }
+        filterChip?.text = if (parts.isEmpty()) "فلتر" else "فلتر: " + parts.joinToString(" · ")
+    }
+
+    private fun openFilterDialog() {
+        val options = arrayOf(
+            "كل الأرصدة", "عليهم فلوس", "لهم فلوس", "مصفّرين",
+            "الأكبر مديونية", "الأصغر مديونية", "الاسم أ←ي", "الاسم ي←أ", "مسح الفلتر",
+        )
+        Tokens.dialog(this).setItems(options) { _, which ->
+            partyFilter = when (which) {
+                0 -> partyFilter.copy(balance = null)
+                1 -> partyFilter.copy(balance = "debtor")
+                2 -> partyFilter.copy(balance = "creditor")
+                3 -> partyFilter.copy(balance = "settled")
+                4 -> partyFilter.copy(sort = "balance_desc")
+                5 -> partyFilter.copy(sort = "balance_asc")
+                6 -> partyFilter.copy(sort = "name_asc")
+                7 -> partyFilter.copy(sort = "name_desc")
+                else -> BackupStore.PartyFilter(kind = partyFilter.kind)
+            }
+            updateFilterChip()
+            saveFilter()
+            reload()
+        }.show()
+    }
+
     private fun loadPage() {
         if (!::db.isInitialized || loading || exhausted) return
         loading = true
         val q = query
         val k = kind
         Thread {
-            val page = try { db.partiesPage(offset, pageSize, k, q) } catch (e: Throwable) { emptyList<BackupStore.PartyRow>() }
+            if (!filterRestored) {
+                filterRestored = true
+                loadFilter()
+            }
+            val page = try {
+                db.pagePartiesFiltered(offset, pageSize, partyFilter.copy(kind = k, query = q))
+            } catch (e: Throwable) {
+                emptyList<BackupStore.PartyRow>()
+            }
             val totals = try { db.partyTotals(k) } catch (e: Throwable) { 0.0 to 0 }
             runOnUiThread {
                 for (r in page) {
@@ -225,6 +313,7 @@ class PartiesActivity : ChildActivity() {
                     reload()
                     return@runOnUiThread
                 }
+                updateFilterChip()
                 val label = if (k == "customer") "عملاء" else "موردين"
                 stats.text = "$label: ${totals.second} · إجمالي الأرصدة ${Tokens.money(totals.first)}"
             }
