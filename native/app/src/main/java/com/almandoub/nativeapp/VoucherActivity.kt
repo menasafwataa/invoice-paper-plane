@@ -147,6 +147,21 @@ class VoucherActivity : ChildActivity() {
                     )
                 }
             })
+            root.addView(Tokens.action(this, "مشاركة السند PDF").apply {
+                setOnClickListener {
+                    val id = voucherId ?: return@setOnClickListener
+                    val v = runCatching { db.voucher(id) }.getOrNull() ?: return@setOnClickListener
+                    val linked = v.invoiceId?.let { runCatching { db.invoiceNumber(it) }.getOrNull() }
+                    PdfShare.share(
+                        this@VoucherActivity,
+                        com.almandoub.nativeapp.Paper.voucherHtml(
+                            v, StoreInfo.name(this@VoucherActivity), StoreInfo.phone(this@VoucherActivity), linked,
+                        ),
+                        "سند-" + v.number,
+                        "مشاركة السند",
+                    )
+                }
+            })
             root.addView(Tokens.action(this, "").apply {
                 text = "احذف السند"
                 setOnClickListener { confirmDelete() }

@@ -250,6 +250,15 @@ class InvoiceActivity : ChildActivity() {
         // **دوسة الطباعة بتروح للطابعة على طول** — من غير شاشة طباعة أندرويد (زي البرنامج القديم).
         val print = Tokens.action(this, "طباعة", primary = true)
         print.setOnClickListener { printThermal(detail) }
+        // **مشاركة PDF**: نفس الورقة اللي بتتطبع، كملف يتبعت على واتساب أو بريد.
+        val pdf = Tokens.action(this, "مشاركة PDF")
+        pdf.setOnClickListener {
+            PdfShare.share(
+                this,
+                Paper.printHtml(detail, StoreInfo.name(this), StoreInfo.phone(this)),
+                "فاتورة-" + detail.number,
+            )
+        }
         val a4 = Tokens.action(this, "ورقة A4")
         a4.setOnClickListener { printInvoice(detail) }
         actions.addView(share); actions.addView(print); actions.addView(a4)
