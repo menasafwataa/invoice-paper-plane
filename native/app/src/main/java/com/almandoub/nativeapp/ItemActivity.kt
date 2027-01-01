@@ -132,7 +132,9 @@ class ItemActivity : ChildActivity() {
         col.addView(countBox)
 
         col.addView(title("الرصيد"))
-        col.addView(row("المعروض", Paper.qtyText(detail.onHand)))
+        // **الرقم بشكل واحد**: نفس تفكيك الوحدات اللي في القايمة وسطر «المتاح» (`Paper.qtyWithUnits`)،
+        // مش رقم مجرد بالوحدة الصغرى جنب قايمة بتقول «٤ كرتونة و٦».
+        col.addView(row("المعروض", Paper.qtyWithUnits(detail.onHand, levels, detail.unit)))
         col.addView(row("المخزّن في البرنامج", Paper.qtyText(detail.stored)))
         val sinceCount = detail.countAt != null
         col.addView(row(if (sinceCount) "حركة المستندات بعد آخر جرد" else "حركة المستندات", Paper.qtyText(detail.deltaUsed)))

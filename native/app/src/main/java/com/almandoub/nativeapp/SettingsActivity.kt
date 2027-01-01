@@ -332,6 +332,21 @@ class SettingsActivity : ChildActivity() {
             )
         )
 
+        // **كلّم المطور** (قرار مينا، ١ يناير ٢٠٢٧): واتساب على رقم الدعم برسالة فيها اسم
+        // البرنامج وإصداره — الشكوى توصل ومعاها النسخة، مش سؤال ورد.
+        versionCard.addView(
+            Tokens.action(this, "كلّم المطور على واتساب").apply {
+                setOnClickListener {
+                    if (!DeveloperContact.open(this@SettingsActivity)) {
+                        Tokens.dialog(this@SettingsActivity)
+                            .setMessage("مفيش تطبيق يقدر يفتح واتساب على الجهاز ده.")
+                            .setPositiveButton("تمام", null)
+                            .show()
+                    }
+                }
+            }
+        )
+
         col.addView(versionCard)
 
         // **التحديثات**: النسخة اللي على الجهاز + التحقق والتنزيل والتثبيت من جوه البرنامج.

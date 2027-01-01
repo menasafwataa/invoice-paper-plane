@@ -421,28 +421,14 @@ class InventoryActivity : ChildActivity() {
         return totals.second to totals.first
     }
 
-    /** **تفكيك الكمية بالوحدات**: «٥٤ كرتونة و١٠ شنطة» — من مستويات الوحدة اللي على الصنف. */
-    private fun qtyWithUnits(r: BackupStore.ItemRow): String {
-        val levels = try { db.units(r.id) } catch (e: Throwable) { emptyList() }
-        if (levels.size <= 1 || Math.abs(r.onHand) < 0.0005) {
-            return "${Paper.qtyText(r.onHand)} ${r.unit ?: ""}".trim()
-        }
-        val negative = r.onHand < 0
-        var rem = Math.abs(r.onHand)
-        val parts = ArrayList<String>()
-        for (level in levels.sortedByDescending { it.factor }) {
-            if (level.factor <= 1.0) continue
-            val count = Math.floor(rem / level.factor + 1e-9)
-            if (count >= 1.0) {
-                parts.add(Paper.qtyText(count) + " " + level.name)
-                rem -= count * level.factor
-            }
-        }
-        if (rem > 0.0005 || parts.isEmpty()) {
-            val base = levels.firstOrNull()?.name ?: r.unit ?: ""
-            parts.add(Paper.qtyText(rem) + (if (base.isBlank()) "" else " $base"))
-        }
-        val text = parts.joinToString(" و")
-        return if (negative) "−" + text else text
-    }
+    /**
+     * **تفكيك الكمية بالوحدات** — نفس الدالة اللي كل الشاشات بتستخدمها ([Paper.qtyWithUnits]):
+     * القايمة والكارت وسطر «المتاح» في الفاتورة شكلهم واحد، مش رقم بالوحدة الصغرى ولافتة بوحدة.
+     */
+    private fun qtyWithUnits(r: BackupStore.ItemRow): String =
+        Paper.qtyWithUnits(
+            r.onHand,
+            try { db.units(r.id) } catch (e: Throwable) { emptyList() },
+            r.unit,
+        )
 }

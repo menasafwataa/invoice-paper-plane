@@ -44,6 +44,36 @@ object Paper {
         else String.format(java.util.Locale.US, "%.2f", v)
 
     /**
+     * **الكمية بشكل واحد في كل الشاشات**: «٤ كرتونة و٦ حبة» — من مستويات وحدة الصنف
+     * ([BackupStore.units]). القايمة والكارت وسطر «المتاح» في الفاتورة كلهم بيعرضوا بنفس
+     * الشكل، لأن الرقم بالوحدة الصغرى واللافتة بوحدة السطر كانوا بيعملوا «٥٤ كرتونة» وهي
+     * ٥٤ حبة (معامل ١٢). مفيش حساب فلوس هنا — تفكيك كمية للعرض بس.
+     */
+    fun qtyWithUnits(qty: Double, levels: List<BackupStore.ProductUnit>, baseUnit: String? = null): String {
+        if (levels.size <= 1 || Math.abs(qty) < 0.0005) {
+            val unit = levels.firstOrNull()?.name ?: baseUnit?.takeIf { it.isNotBlank() } ?: ""
+            return "${qtyText(qty)} $unit".trim()
+        }
+        val negative = qty < 0
+        var rem = Math.abs(qty)
+        val parts = ArrayList<String>()
+        for (level in levels.sortedByDescending { it.factor }) {
+            if (level.factor <= 1.0) continue
+            val count = Math.floor(rem / level.factor + 1e-9)
+            if (count >= 1.0) {
+                parts.add(qtyText(count) + " " + level.name)
+                rem -= count * level.factor
+            }
+        }
+        if (rem > 0.0005 || parts.isEmpty()) {
+            val base = levels.firstOrNull()?.name ?: baseUnit ?: ""
+            parts.add(qtyText(rem) + (if (base.isBlank()) "" else " $base"))
+        }
+        val text = parts.joinToString(" و")
+        return if (negative) "−" + text else text
+    }
+
+    /**
      * **إجمالي الكمية** = مجموع كميات البنود — مش مستنتج من أي رقم فلوس.
      * البنود اللي كميتها صفر أو سالبة ما بتتحسبش.
      */

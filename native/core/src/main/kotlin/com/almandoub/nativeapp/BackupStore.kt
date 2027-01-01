@@ -4256,6 +4256,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val sort: String = "newest",
         /** `debtor` عليه فلوس · `creditor` ليه فلوس · `settled` مصفّى. */
         val balance: String? = null,
+        /**
+         * **إخفاء اللي رصيده صفر** (قرار مينا، ١ يناير ٢٠٢٧: «الافتراضي مخفي»). الشرط في
+         * `partyWhere` عشان الصفحات والعدّاد والإجمالي كلهم يمشوا على نفس الفلتر.
+         */
+        val hideZero: Boolean = false,
     )
 
     /**
@@ -4286,6 +4291,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "creditor" -> where.add("COALESCE(balance,0) < -0.004")
             "settled" -> where.add("ABS(COALESCE(balance,0)) <= 0.004")
         }
+        if (f.hideZero) where.add("ABS(COALESCE(balance,0)) > 0.004")
         val q = f.query?.trim().orEmpty()
         if (q.isNotEmpty()) {
             // **نفس مسار منتقي الطرف**: الأرقام بتتقارن بأشكالها (المخزّن `+20…` والمكتوب

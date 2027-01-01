@@ -176,7 +176,10 @@ class NewInvoiceActivity : ChildActivity() {
                 val fresh = try { db.itemDetail(pid) } catch (e: Throwable) { null } ?: continue
                 qtys[pid] = fresh.onHand
                 val u = units[pid]?.takeIf { it.isNotBlank() } ?: "قطعة"
-                updates.add(Triple(view, Paper.qtyText(fresh.onHand) + " " + u, fresh.onHand <= 0.0))
+                // **مفكوك بالوحدات** زي القايمة والكارت — الرقم بالوحدة الصغرى واللافتة بوحدة
+                // السطر كانوا بيعملوا «٥٤ كرتونة» وهي ٥٤ حبة (معامل ١٢).
+                val levels = try { db.units(pid) } catch (e: Throwable) { emptyList() }
+                updates.add(Triple(view, Paper.qtyWithUnits(fresh.onHand, levels, u), fresh.onHand <= 0.0))
             }
             if (updates.isEmpty()) return@Thread
             runOnUiThread {
@@ -190,17 +193,30 @@ class NewInvoiceActivity : ChildActivity() {
     }
 
     /**
-     * **«المتاح: ٤٨ حبة»** — الرصيد المعروض (المخزّن + حركة المستندات) مش خانة مخزّنة،
-     * وبالوحدة الصغرى. الصفر بلون هادي مش أحمر.
+     * **«المتاح: ٤ كرتونة و٦»** — الرصيد المعروض (المخزّن + حركة المستندات) مش خانة مخزّنة.
+     *
+     * **الشكل واحد في كل الشاشات** (`Paper.qtyWithUnits`): الرقم بالوحدة الصغرى واللافتة بوحدة
+     * السطر كانوا بيعملوا «المتاح: ٥٤ كرتونة» على صنف معامله ١٢ — وهي ٥٤ حبة. مستويات الوحدة
+     * بتتقري في الخلفية (زي باقي الشاشة)، والنص بيقول «…» لحد ما توصل. الصفر بلون هادي مش أحمر.
      */
-    private fun availableLine(onHand: Double, unit: String?): android.widget.TextView {
-        val u = unit?.takeIf { it.isNotBlank() } ?: "قطعة"
-        val zero = onHand <= 0.0
-        return android.widget.TextView(this).apply {
-            text = "المتاح: " + Paper.qtyText(onHand) + " " + u
+    private fun availableLine(onHand: Double, unit: String?, productId: String? = null): android.widget.TextView {
+        val view = android.widget.TextView(this).apply {
+            text = "المتاح: …"
             textSize = Tokens.small
-            setTextColor(if (zero) Tokens.textMuted else Tokens.textSecondary)
+            setTextColor(if (onHand <= 0.0) Tokens.textMuted else Tokens.textSecondary)
         }
+        val pid = productId
+        if (pid == null) {
+            val u = unit?.takeIf { it.isNotBlank() } ?: "قطعة"
+            view.text = "المتاح: " + Paper.qtyWithUnits(onHand, emptyList(), u)
+            return view
+        }
+        Thread {
+            val levels = try { db.units(pid) } catch (e: Throwable) { emptyList() }
+            val text = "المتاح: " + Paper.qtyWithUnits(onHand, levels, unit)
+            runOnUiThread { if (!isFinishing) view.text = text }
+        }.start()
+        return view
     }
 
     private val types = listOf(
@@ -1060,7 +1076,7 @@ class NewInvoiceActivity : ChildActivity() {
         val nameCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         nameCol.addView(nameView)
         if (productId != null && onHand != null) {
-            val avail = availableLine(onHand, unit)
+            val avail = availableLine(onHand, unit, productId)
             availViews[productId] = avail
             nameCol.addView(avail)
         }
@@ -1587,7 +1603,7 @@ class NewInvoiceActivity : ChildActivity() {
                         (scroll.parent as? android.app.Dialog)?.dismiss()
                     }
                 })
-                card.addView(availableLine(p.onHand, p.unit))
+                card.addView(availableLine(p.onHand, p.unit, p.id))
                 list.addView(card)
             }
         }

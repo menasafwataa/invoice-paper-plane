@@ -34,7 +34,8 @@ class PartiesActivity : ChildActivity() {
     private var query: String? = null
     private var kind = "customer"
     /** **فلتر الأطراف محفوظ**: الرصيد (عليه/ليه/مصفّى) والترتيب — بيرجع زي ما هو بعد ما تقفل الشاشة. */
-    private var partyFilter = BackupStore.PartyFilter()
+    /** **الافتراضي: اللي رصيده صفر مخفي** (قرار مينا، ١ يناير ٢٠٢٧) — الفلتر نفسه في SQL. */
+    private var partyFilter = BackupStore.PartyFilter(hideZero = true)
     private var filterChip: TextView? = null
     private var filterRestored = false
     private val pageSize = 50
@@ -353,6 +354,8 @@ class PartiesActivity : ChildActivity() {
                 balance = parts.getOrNull(0)?.ifBlank { null },
                 // **الافتراضي «الأحدث»** (قرار مينا ١ يناير ٢٠٢٧).
                 sort = parts.getOrNull(1)?.ifBlank { "newest" } ?: "newest",
+                // الجزء التالت مالوش قيمة محفوظة قبل كده ⇒ الافتراضي «مخفي».
+                hideZero = parts.getOrNull(2)?.let { it != "0" } ?: true,
             )
         } catch (ignored: Throwable) {
         }
@@ -360,7 +363,10 @@ class PartiesActivity : ChildActivity() {
 
     private fun saveFilter() {
         try {
-            db.setSetting("filter:parties", (partyFilter.balance ?: "") + "|" + partyFilter.sort)
+            db.setSetting(
+                "filter:parties",
+                (partyFilter.balance ?: "") + "|" + partyFilter.sort + "|" + (if (partyFilter.hideZero) "1" else "0"),
+            )
         } catch (ignored: Throwable) {
         }
     }
@@ -372,6 +378,7 @@ class PartiesActivity : ChildActivity() {
             "creditor" -> parts.add("لهم فلوس")
             "settled" -> parts.add("مصفّرين")
         }
+        if (partyFilter.hideZero) parts.add("بدون رصيد صفر")
         when (partyFilter.sort) {
             "newest" -> parts.add("الأحدث")
             "name_asc" -> parts.add("الاسم أ←ي")
@@ -384,7 +391,9 @@ class PartiesActivity : ChildActivity() {
     private fun openFilterDialog() {
         val options = arrayOf(
             "كل الأرصدة", "عليهم فلوس", "لهم فلوس", "مصفّرين",
-            "الأكبر مديونية", "الأصغر مديونية", "الاسم أ←ي", "الاسم ي←أ", "مسح الفلتر",
+            "الأكبر مديونية", "الأصغر مديونية", "الاسم أ←ي", "الاسم ي←أ",
+            if (partyFilter.hideZero) "إظهار اللي رصيدهم صفر" else "إخفاء اللي رصيدهم صفر",
+            "مسح الفلتر",
         )
         Tokens.dialog(this).setItems(options) { _, which ->
             partyFilter = when (which) {
@@ -396,7 +405,9 @@ class PartiesActivity : ChildActivity() {
                 5 -> partyFilter.copy(sort = "balance_asc")
                 6 -> partyFilter.copy(sort = "name_asc")
                 7 -> partyFilter.copy(sort = "name_desc")
-                else -> BackupStore.PartyFilter(kind = partyFilter.kind)
+                8 -> partyFilter.copy(hideZero = !partyFilter.hideZero)
+                // «مسح الفلتر» بيرجّع الافتراضي: الرصيد صفر مخفي.
+                else -> BackupStore.PartyFilter(kind = partyFilter.kind, hideZero = true)
             }
             updateFilterChip()
             saveFilter()
@@ -461,6 +472,7 @@ class PartiesActivity : ChildActivity() {
             "creditor" -> where.add("COALESCE(balance,0) < -0.004")
             "settled" -> where.add("ABS(COALESCE(balance,0)) <= 0.004")
         }
+        if (f.hideZero) where.add("ABS(COALESCE(balance,0)) > 0.004")
         val q = f.query?.trim().orEmpty()
         if (q.isNotEmpty()) {
             where.add("(name LIKE ? OR phone LIKE ?)")
