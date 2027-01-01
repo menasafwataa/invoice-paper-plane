@@ -630,10 +630,10 @@ class MainActivity : Activity() {
         barViews.add(actionTile("المصروفات", R.drawable.ic_expense, Tokens.negative, Tokens.coralDark) {
             startActivity(Intent(this, ExpensesActivity::class.java))
         })
-        // **زيارات اليوم**: شاشة الزيارات الموجودة.
+        // **زيارات اليوم**: نفس شاشة الزيارات بفلتر «النهاردة» (today=true).
         if (StoreInfo.can(this, "visits")) {
             barViews.add(actionTile("زيارات اليوم", R.drawable.ic_visits, Tokens.info, Tokens.skyDark) {
-                startActivity(Intent(this, VisitsActivity::class.java))
+                startActivity(Intent(this, VisitsActivity::class.java).putExtra("today", true))
             })
         }
         if (StoreInfo.can(this, "settings")) {

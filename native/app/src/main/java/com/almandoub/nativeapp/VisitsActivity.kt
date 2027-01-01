@@ -43,6 +43,12 @@ class VisitsActivity : ChildActivity() {
         super.onCreate(savedInstanceState)
         // **بوابة الدور**: الشاشة دي للي معاه المفتاح بس.
         if (StoreInfo.blocked(this, "visits", "الزيارات")) return
+        // **«زيارات اليوم»**: نفس الشاشة بفلتر النهاردة — اليوم بتوقيت القاهرة، و«مسح الفلاتر» بيرجّعها لكل الزيارات.
+        if (intent?.getBooleanExtra("today", false) == true) {
+            val today = LocalDate.now(BackupStore.CAIRO).toString()
+            fromFilter = today
+            toFilter = today
+        }
         try {
             buildUi()
         } catch (e: Throwable) {
