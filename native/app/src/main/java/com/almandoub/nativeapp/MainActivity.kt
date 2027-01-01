@@ -836,6 +836,10 @@ class MainActivity : Activity() {
                 offset += page.size
                 if (page.size < pageSize) exhausted = true
                 loading = false
+                // **تحميل صامت للبعد كده** (١ يناير ٢٠٢٧): أول ما الصفحة تترسم، بنجيب اللي بعدها
+                // في الخلفية من غير ما المستخدم يعمل سكرول. بحد أقصى ٣ صفحات (~١٥٠ صف) —
+                // الباقي بيتحمّل مع السكرول زي ما كان، فمفيش تحميل للجدول كله في الرام.
+                if (!exhausted && offset < pageSize * 3) loadPage()
                 if (pendingReload) {
                     pendingReload = false
                     resetList()
