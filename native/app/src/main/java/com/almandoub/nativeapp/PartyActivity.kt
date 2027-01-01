@@ -211,7 +211,12 @@ class PartyActivity : ChildActivity() {
                 setTextColor(Tokens.barBg)
                 setPadding(0, 6, 0, 6)
             }
-            if (!r.isVoucher && r.invoiceId != null) {
+            // **السند بيفتح من الكشف**: يتعدّل أو يتشال من مكانه، زي الويب.
+            if (r.isVoucher && r.voucherId != null) {
+                tv.setOnClickListener {
+                    startActivity(Intent(this@PartyActivity, VoucherActivity::class.java).putExtra("id", r.voucherId))
+                }
+            } else if (!r.isVoucher && r.invoiceId != null) {
                 tv.setOnClickListener {
                     startActivity(Intent(this@PartyActivity, InvoiceActivity::class.java).putExtra("id", r.invoiceId))
                 }

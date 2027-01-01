@@ -3755,6 +3755,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val running: Double,
         val isVoucher: Boolean,
         val invoiceId: String?,
+        /** معرّف السند — بيفتح السند من الكشف عشان يتعدّل أو يتشال. */
+        val voucherId: String? = null,
     )
 
     data class Statement(
@@ -3849,7 +3851,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             }
         }
         val vouchers = sql.query(
-            """SELECT created_at, number, amount, COALESCE(voucher_delta,0)
+            """SELECT created_at, number, amount, COALESCE(voucher_delta,0), id
                FROM payments WHERE party_key = ? AND id NOT LIKE 'refund-%'""",
             listOf(id),
         )
@@ -3865,6 +3867,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                     running = 0.0,
                     isVoucher = true,
                     invoiceId = null,
+                    voucherId = r[4] as? String,
                 ))
             )
         }
