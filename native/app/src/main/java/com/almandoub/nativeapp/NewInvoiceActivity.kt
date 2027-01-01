@@ -248,6 +248,13 @@ class NewInvoiceActivity : ChildActivity() {
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         invoiceId = intent.getStringExtra("id")
+        // **نوع المستند من النداء** (٢ يناير ٢٠٢٧): بلاطة «فاتورة شراء» بتفتح الشاشة على النوع
+        // ده من الأول بدل ما المندوب يغيّره كل مرة. أي نوع مش معروف بيترجع للافتراضي.
+        if (invoiceId == null) {
+            intent.getStringExtra("type")?.let { t ->
+                if (t in setOf("cash_sale", "credit_sale", "purchase", "purchase_return", "sale_return")) type = t
+            }
+        }
         // **نسخ فاتورة**: نفس البنود والطرف، بس مستند جديد — من غير رقم ولا إجمالي ولا تاريخ محفوظ.
         copyFrom = if (invoiceId == null) intent.getStringExtra("copy") else null
         // **الشاشة الأول، والقاعدة بعدين** (١ يناير ٢٠٢٧): قبل كده كان `AndroidDb.get` بيتنادى

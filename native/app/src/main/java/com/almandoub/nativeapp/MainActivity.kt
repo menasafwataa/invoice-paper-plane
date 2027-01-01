@@ -525,6 +525,10 @@ class MainActivity : Activity() {
         barViews.add(actionTile("فاتورة جديدة", R.drawable.ic_plus, Tokens.accent, Tokens.accentDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java))
         })
+        // **فاتورة شراء** — نفس شاشة الفاتورة بس بتفتح على نوع «مشتريات» من الأول.
+        barViews.add(actionTile("فاتورة شراء", R.drawable.ic_purchase, Tokens.purchase, Tokens.violetDark) {
+            startActivity(Intent(this, NewInvoiceActivity::class.java).putExtra("type", "purchase"))
+        })
         // **الآلة الحاسبة مكانها في شاشة الفاتورة جنب الملاحظة** (قرار مينا، ١ يناير ٢٠٢٧) —
         // البلاطة اتشالت من الرئيسية.
         barViews.add(actionTile("السندات", R.drawable.ic_vouchers, Tokens.positive, Tokens.greenDark) {
