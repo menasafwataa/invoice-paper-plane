@@ -102,6 +102,25 @@ class CustodyActivity : ChildActivity() {
         val balances = store.balances()
         val total = store.totalDue()
 
+        // **مفيش مناديب**: الشاشة بتقول الحقيقة بدل ما تعرض «إجمالي العهدة 0.00» — الصفر
+        // بيوهم إن فيه مناديب ورصيدهم صفر، والحقيقة إن مفيش مندوب مسجل أصلًا.
+        val hasMembers = try { AndroidDb.get(this).members().isNotEmpty() } catch (e: Throwable) { balances.isNotEmpty() }
+        // الشرط كامل: مفيش مناديب **ومفيش حركات** — لو فيه حركات قديمة بتتفرّج زي ما هي.
+        val anyMovements = try { store.count(memberFilter, query) } catch (e: Throwable) { 0 }
+        if (!hasMembers && balances.isEmpty() && anyMovements == 0) {
+            movements.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                background = Tokens.tile(this@CustodyActivity)
+                setPadding(dp(12), dp(14), dp(12), dp(14))
+                addView(TextView(this@CustodyActivity).apply {
+                    text = "مفيش مناديب مسجلين. سجّل المندوبين من الإعدادات."
+                    textSize = Tokens.body
+                    setTextColor(Tokens.textSecondary)
+                })
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+            return
+        }
+
         // **رقم واحد كبير فوق**: إجمالي العهدة في ذمم المناديب
         movements.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

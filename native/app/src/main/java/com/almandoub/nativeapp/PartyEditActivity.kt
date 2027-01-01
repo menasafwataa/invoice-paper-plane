@@ -223,6 +223,18 @@ class PartyEditActivity : ChildActivity() {
                         action = if (id == null) "إنشاء" else "تعديل",
                     )
                 }
+                // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** — الإنشاء والتعديل. سطر الرصيد
+                // الافتتاحي فوق بيفضل زي ما هو لما الرصيد يتغيّر.
+                try {
+                    ActivityLogWrite.record(
+                        db,
+                        id ?: newId,
+                        ActivityLogWrite.DOC_PARTY,
+                        if (id == null) "إنشاء" else "تعديل",
+                        (if (d.kind == "supplier") "مورد · " else "عميل · ") + d.name,
+                        if (id == null) "" else "الرصيد الافتتاحي " + Tokens.money(d.openingBalance),
+                    )
+                } catch (ignored: Throwable) {}
                 null
             } catch (e: Throwable) {
                 e

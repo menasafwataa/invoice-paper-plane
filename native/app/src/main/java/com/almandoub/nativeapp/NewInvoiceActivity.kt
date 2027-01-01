@@ -2263,6 +2263,23 @@ class NewInvoiceActivity : ChildActivity() {
                                 throw IllegalStateException("المستند مش موجود — يمكن اتشال من شاشة تانية. مفيش حاجة اتحفظت.")
                             }
                         }
+                        // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** (قرار الوالد، ٢ يناير ٢٠٢٧):
+                        // جوه `try` لوحده — لو التسجيل فشل، الحفظ اللي نجح خلاص ما بيتلمسش.
+                        try {
+                            val savedId = id ?: newId
+                            val num = db.sql
+                                .query("SELECT COALESCE(number,'') FROM invoices WHERE id = ? LIMIT 1", listOf(savedId))
+                                .firstOrNull()?.get(0) as? String ?: ""
+                            val typeLabel = types.firstOrNull { it.first == type }?.second ?: type
+                            ActivityLogWrite.record(
+                                db,
+                                savedId,
+                                ActivityLogWrite.DOC_INVOICE,
+                                if (id == null) "إنشاء" else "تعديل",
+                                typeLabel + (if (num.isBlank()) "" else " رقم " + num),
+                                Paper.money(d.total) + (if (d.partyName.isBlank()) "" else " — " + d.partyName),
+                            )
+                        } catch (ignored: Throwable) {}
                         // **المسودة بتتمسح بعد الحفظ**: المستند بقى في القاعدة، مفيش شغل معلّق.
                         // **إعلان التخطي بعد نجاح الحفظ بس** (قرار مينا، ١ يناير ٢٠٢٧): الفشل
                         // بيروح للرسالة تحت من غير أي إعلان، ولو مفيش إعلان جاهز `afterSave`

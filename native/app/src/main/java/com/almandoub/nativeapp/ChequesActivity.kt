@@ -275,6 +275,12 @@ class ChequesActivity : ChildActivity() {
                     ids.add(c.id)
                     kinds.add("row")
                 }
+                // **حالة فاضية**: نص بدل قايمة بيضا ساكتة — نفس كلام باقي الشاشات.
+                if (rows.isEmpty() && offset == 0) {
+                    lines.add("مفيش بيانات في الفترة")
+                    ids.add("")
+                    kinds.add("head")
+                }
                 if (rows.size < pageSize) exhausted = true
                 adapter.notifyDataSetChanged()
                 loading = false
@@ -390,7 +396,21 @@ class ChequesActivity : ChildActivity() {
             items.add("اتحصّل — يتعمل سند قبض")
             actions.add {
                 val err = store.collect(id)
-                if (err != null) toast(err) else { toast("اتحصل الشيك واتعمل سند قبض"); reset() }
+                if (err != null) toast(err) else {
+                    // **سطر واحد في سجل النشاط بعد نجاح التحصيل بس**: التحصيل بيكتب سند قبض
+                    // (`payments`)، فالسطر هنا بيغطي الدفعة اللي اتولدت منه.
+                    try {
+                        ActivityLogWrite.record(
+                            AndroidDb.get(this@ChequesActivity),
+                            c.id,
+                            ActivityLogWrite.DOC_VOUCHER,
+                            "تحصيل",
+                            "شيك رقم " + (c.number ?: "").ifBlank { "بدون رقم" },
+                            Tokens.money(c.amount) + " — " + c.customerName,
+                        )
+                    } catch (ignored: Throwable) {}
+                    toast("اتحصل الشيك واتعمل سند قبض"); reset()
+                }
             }
         }
         if (c.status != ChequeStore.RETURNED && c.status != ChequeStore.CANCELLED) {

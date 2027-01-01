@@ -280,6 +280,17 @@ class ExpensesActivity : ChildActivity() {
                         val store = AndroidDb.get(this)
                         store.saveExpense(desc, cat, value, day)
                         store.addExpenseCategory(cat)
+                        // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** — جوه `try` لوحده.
+                        try {
+                            ActivityLogWrite.record(
+                                store,
+                                null,
+                                ActivityLogWrite.DOC_EXPENSE,
+                                "إنشاء",
+                                "مصروف · " + cat,
+                                Tokens.money(value) + " — " + day + " — " + desc,
+                            )
+                        } catch (ignored: Throwable) {}
                         null
                     } catch (t: Throwable) {
                         t.message ?: "مش قادر يحفظ المصروف."

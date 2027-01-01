@@ -27,6 +27,8 @@ class ActivityLogActivity : ChildActivity() {
             "invoice" to "الفواتير",
             "voucher" to "السندات",
             "item" to "الأصناف",
+            "expense" to "المصروفات",
+            "party" to "الأطراف",
             "price_list" to "قوايم الأسعار",
             "message" to "الرسائل",
         )

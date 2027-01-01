@@ -462,7 +462,25 @@ class ItemEditActivity : ChildActivity() {
         val id = itemId
         Thread {
             val error = try {
-                if (id == null) db.saveItem(d, newId) else db.updateItem(id, d)
+                val ok = if (id == null) {
+                    db.saveItem(d, newId)
+                    true
+                } else {
+                    db.updateItem(id, d)
+                }
+                // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** — جوه `try` لوحده.
+                if (ok) {
+                    try {
+                        ActivityLogWrite.record(
+                            db,
+                            id ?: newId,
+                            ActivityLogWrite.DOC_ITEM,
+                            if (id == null) "إنشاء" else "تعديل",
+                            "صنف · " + d.name,
+                            Tokens.money(d.salePrice) + (if (d.code.isNullOrBlank()) "" else " — كود " + d.code),
+                        )
+                    } catch (ignored: Throwable) {}
+                }
                 null
             } catch (e: Throwable) {
                 e

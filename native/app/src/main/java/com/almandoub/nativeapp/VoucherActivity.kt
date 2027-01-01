@@ -397,6 +397,8 @@ class VoucherActivity : ChildActivity() {
             .setNegativeButton("رجوع", null)
             .setPositiveButton("احفظ") { _, _ ->
                 saving = true
+                // اسم الطرف بيتقرا هنا على خيط الواجهة، مش جوه الـThread.
+                val partyLabel = partyName.text.toString().trim()
                 val progress = android.app.ProgressDialog.show(this, "", "بيحفظ…", true, false)
                 Thread {
                     val error = try {
@@ -406,6 +408,22 @@ class VoucherActivity : ChildActivity() {
                             // **مش بيسكت**: لو السند اتشال من شاشة تانية، الشاشة ما تقفلش كأنها حفظت.
                             throw IllegalStateException("السند مش موجود — يمكن اتشال من شاشة تانية.")
                         }
+                        // **سطر واحد في سجل النشاط بعد نجاح الحفظ بس** — جوه `try` لوحده.
+                        try {
+                            val savedId = id ?: newId
+                            val num = db.sql
+                                .query("SELECT COALESCE(number,'') FROM payments WHERE id = ? LIMIT 1", listOf(savedId))
+                                .firstOrNull()?.get(0) as? String ?: ""
+                            val label = if (direction == "in") "سند قبض" else "سند صرف"
+                            ActivityLogWrite.record(
+                                db,
+                                savedId,
+                                ActivityLogWrite.DOC_VOUCHER,
+                                if (id == null) "إنشاء" else "تعديل",
+                                label + (if (num.isBlank()) "" else " رقم " + num),
+                                Tokens.money(d.amount) + (if (partyLabel.isBlank()) "" else " — " + partyLabel),
+                            )
+                        } catch (ignored: Throwable) {}
                         null
                     } catch (e: Throwable) {
                         e
