@@ -305,13 +305,16 @@ class TeamActivity : ChildActivity() {
 
     private fun pickRole(m: BackupStore.Member) {
         val me = StoreInfo.roleOf(this)
-        // **الوظايف من القاعدة** مش قايمة مكتوبة: الثمانية + اللي المالك عمله.
-        val all = try { db.roles() } catch (e: Throwable) { emptyList() }.filter { it.key != Role.OWNER.key }
-        if (all.isEmpty()) { say("مفيش وظايف — افتح البرنامج تاني عشان الجداول تتزرع."); return }
+        // **الوظائف من جدول `roles`** (قرار مينا ١ يناير): الأساسية واللي المالك عملها.
+        // صاحب الحساب مش في القايمة — ملكيته بتتنقل من زرار تاني.
+        val options = try { db.roles().filter { it.key != Role.OWNER.key } } catch (e: Throwable) { emptyList() }
+        if (options.isEmpty()) { say("مفيش وظائف متاحة."); return }
+        val labels = options.map { it.name }.toTypedArray()
         Tokens.dialog(this)
             .setTitle("وظيفة ${m.name}")
-            .setItems(all.map { it.name }.toTypedArray()) { _, which ->
-                val err = db.setMemberRoleKey(me, m.id, all[which].key)
+            .setItems(labels) { _, which ->
+                val next = options[which].key
+                val err = db.setMemberRole(me, m.id, next)
                 if (err == null) render() else say(err)
             }
             .setNegativeButton("إلغاء", null)

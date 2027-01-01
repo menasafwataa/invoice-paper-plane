@@ -302,15 +302,10 @@ data class PermissionRows(
 )
 
 /**
- * شخص بياخد قرار: `role` للسبعة الأساسية (الكود اللي بيقارن بيها)، و`roleKey` هو اللي
- * الصلاحيات بتتحسب عليه — وظيفة جديدة مالهاش `Role`، بس ليها مفتاح.
+ * **الشخص بمفتاح وظيفته** (قرار مينا ١ يناير ٢٠٢٧): `roleKey` هو الحقيقة — بيغطي الوظائف
+ * الأساسية والوظائف اللي المالك بيعملها. `role` فضل للكود القديم وللقدرات العامة (الفريق/الشركة).
  */
-data class Person(
-    val userId: String,
-    val name: String,
-    val role: Role,
-    val roleKey: String = role.key,
-)
+data class Person(val userId: String, val name: String, val role: Role, val roleKey: String = role.key)
 
 /**
  * **السلسلة الإدارية** اللي قاعدة «الأدنى ما ياخدش أكتر من الأعلى» بتمشي عليها.
@@ -346,9 +341,14 @@ fun allowedFor(rows: PermissionRows, person: Person, key: String?): Boolean {
     if (key == null) return true
     if (person.roleKey == Role.OWNER.key) return true
     rows.users["${person.userId}:$key"]?.let { return it }
+    // **وظيفة مخصّصة: تبدأ من صفر** (قرار مينا ١ يناير ٢٠٢٧) — المالك بيفتح اللي هو عايزه،
+    // ومفيش وراثة من المندوب. الوظائف الأساسية بتفضل على افتراضياتها زي ما هي.
+    if (Role.entries.none { it.key == person.roleKey }) {
+        return rows.roles["${person.roleKey}:$key"] ?: false
+    }
     if (blockedFromAbove(rows, person.roleKey, key)) return false
-    rows.roles["${person.roleKey}:$key"]?.let { return it }
-    return permissionDefault(person.roleKey, key)
+    rows.roles["${person.role.key}:$key"]?.let { return it }
+    return permissionDefault(person.role, key)
 }
 
 enum class AccessState(val label: String) { OPEN("يفتح"), VIEW("يشوف بس"), CLOSED("مقفول") }

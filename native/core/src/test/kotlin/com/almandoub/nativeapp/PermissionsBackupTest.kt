@@ -53,7 +53,7 @@ class PermissionsBackupTest {
     @Test
     fun memberCodeIsStoredAsHashOnly() {
         val b = bench()
-        b.store.saveMember("سعيد", "01000000000", Role.REP, id = "member-1")
+        b.store.saveMember("سعيد", "01000000000", "rep", id = "member-1")
         assertNull(b.store.setMemberCode(Role.OWNER, "member-1", "4821", null))
 
         val row = b.store.dumpQuery("SELECT code_hash, COALESCE(code_created_ms,0) FROM members WHERE id = 'member-1'").first()
@@ -71,7 +71,7 @@ class PermissionsBackupTest {
     @Test
     fun teamAndPermissionsComeBackFromTheBackup() {
         val a = bench()
-        a.store.saveMember("سعيد", "01000000000", Role.SUPERVISOR, id = "member-1")
+        a.store.saveMember("سعيد", "01000000000", "supervisor", id = "member-1")
         a.store.setMemberCode(Role.OWNER, "member-1", "4821", null)
         a.store.setPermission(Role.OWNER, "role", "supervisor", "cheques", true)
 

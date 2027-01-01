@@ -40,7 +40,7 @@ class CustodyTest {
     }
 
     private fun rep(b: Bench, name: String): BackupStore.Member {
-        b.store.saveMember(name, "01000000000", Role.REP)
+        b.store.saveMember(name, "01000000000", "rep")
         return b.store.members().first { it.name == name }
     }
 

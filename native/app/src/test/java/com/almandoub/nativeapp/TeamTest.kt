@@ -32,15 +32,15 @@ class TeamTest {
         assertEquals(Role.REP, s.members().first().role)
 
         // المالك بيرقّي لمشرف
-        assertNull(s.setMemberRole(Role.OWNER, id, Role.SUPERVISOR))
+        assertNull(s.setMemberRole(Role.OWNER, id, "supervisor"))
         assertEquals(Role.SUPERVISOR, s.members().first().role)
 
         // المدير ما يقدرش
-        assertEquals("تغيير الأدوار لصاحب الحساب بس.", s.setMemberRole(Role.MANAGER, id, Role.REP))
+        assertEquals("تغيير الأدوار لصاحب الحساب بس.", s.setMemberRole(Role.MANAGER, id, "rep"))
         assertEquals(Role.SUPERVISOR, s.members().first().role)
 
         // ومفيش حد بياخد الملكية من هنا
-        assertNotNull(s.setMemberRole(Role.OWNER, id, Role.OWNER))
+        assertNotNull(s.setMemberRole(Role.OWNER, id, "owner"))
         assertEquals(Role.SUPERVISOR, s.members().first().role)
     }
 

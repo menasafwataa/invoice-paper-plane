@@ -4454,26 +4454,38 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
      * **إضافة عضو** — صاحب الحساب بس ([teamRefusal]). ما بترجعش معرّف لو مرفوض؛ بترجّع سبب.
      * الأعضاء بيتضافوا **مندوب** دايمًا؛ الترقية من `setMemberRole` وبرضه لصاحب الحساب.
      */
-    fun addMember(actor: Role, name: String, phone: String, role: Role = Role.REP): Pair<String?, String?> {
+    /**
+     * **إضافة عضو بوظيفة** — الوظيفة مفتاح من جدول `roles` (أساسية أو اللي المالك عملها)،
+     * مش enum. مفتاح مش موجود = رسالة واضحة بدل ما العضو يتسجل بوظيفة وهمية.
+     */
+    fun addMember(actor: Role, name: String, phone: String, roleKey: String = Role.REP.key): Pair<String?, String?> {
         teamRefusal(actor, TeamAction.ADD)?.let { return null to it }
         if (name.isBlank()) return null to "اكتب اسم العضو."
-        return saveMember(name, phone, role) to null
+        if (roles().none { it.key == roleKey }) return null to "الوظيفة مش موجودة."
+        return saveMember(name, phone, roleKey) to null
     }
 
     /** الكتابة الخام — **مش للشاشات**: استخدم [addMember] اللي بتفحص الصلاحية. */
-    internal fun saveMember(name: String, phone: String, role: Role, id: String = java.util.UUID.randomUUID().toString()): String {
+    internal fun saveMember(name: String, phone: String, roleKey: String, id: String = java.util.UUID.randomUUID().toString()): String {
         sql.exec(
             "INSERT OR REPLACE INTO members(id, name, phone, role, locked, created_ms) VALUES(?,?,?,?,COALESCE((SELECT locked FROM members WHERE id = ?),0),?)",
-            listOf(id, name.trim(), phone.trim(), role.key, id, System.currentTimeMillis()),
+            listOf(id, name.trim(), phone.trim(), roleKey, id, System.currentTimeMillis()),
         )
         return id
     }
 
-    /** تغيير الدور — **المالك بس**، وبنفس رسائل الرفض اللي في الويب. */
-    fun setMemberRole(actor: Role, id: String, next: Role): String? {
+    /**
+     * تغيير الوظيفة — **المالك بس**. المفتاح لازم يكون في جدول `roles`، وصاحب الحساب محمي،
+     * والملكية بتتنقل من زر «نقل الملكية» مش من هنا.
+     */
+    fun setMemberRole(actor: Role, id: String, nextKey: String): String? {
         val m = members().firstOrNull { it.id == id } ?: return "العضو مش موجود."
-        roleChangeRefusal(actor, m.role, next)?.let { return it }
-        sql.exec("UPDATE members SET role = ? WHERE id = ?", listOf(next.key, id))
+        if (roles().none { it.key == nextKey }) return "الوظيفة مش موجودة."
+        if (actor != Role.OWNER) return "تغيير الأدوار لصاحب الحساب بس."
+        if (m.roleKey == Role.OWNER.key || nextKey == Role.OWNER.key) {
+            return "الملكية بتتنقل من زر «نقل الملكية»، مش بتغيير الدور."
+        }
+        sql.exec("UPDATE members SET role = ? WHERE id = ?", listOf(nextKey, id))
         return null
     }
 

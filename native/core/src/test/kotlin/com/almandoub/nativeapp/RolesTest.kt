@@ -60,7 +60,7 @@ class RolesTest {
         assertEquals(false, rows.roles["$key:profits"])
         assertEquals(false, rows.roles["$key:reports"])
 
-        b.store.saveMember("هاني", "0100", Role.REP, id = "m1")
+        b.store.saveMember("هاني", "0100", "rep", id = "m1")
         assertNull(b.store.setMemberRoleKey(Role.OWNER, "m1", key))
         assertEquals("كاشير فرع", b.store.members().first { it.id == "m1" }.roleName)
 
@@ -74,7 +74,7 @@ class RolesTest {
     fun roleComesBackFromTheBackup() {
         val a = bench()
         val (_, key) = a.store.addRole(Role.OWNER, "مسؤول مخزن فرع", mapOf("stock" to true))
-        a.store.saveMember("هاني", "0100", Role.REP, id = "m1")
+        a.store.saveMember("هاني", "0100", "rep", id = "m1")
         a.store.setMemberRoleKey(Role.OWNER, "m1", key!!)
 
         val out = ByteArrayOutputStream()
