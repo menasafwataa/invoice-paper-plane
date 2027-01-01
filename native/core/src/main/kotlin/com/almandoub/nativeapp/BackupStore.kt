@@ -587,8 +587,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             val shapeOk = try {
                 sql.query("SELECT alt_code, created_ms FROM products LIMIT 1", emptyList())
                 sql.query("SELECT 1 FROM reps LIMIT 1", emptyList())
-                sql.query("SELECT created_by, company_id FROM invoices LIMIT 1", emptyList())
-                sql.query("SELECT company_id FROM parties LIMIT 1", emptyList())
+                // **مش بنسأل عن أعمدة كوميتات تانية** (P0 عكسي، ١ يناير): `company_id` بيتضاف
+                // في كوميت الشركات؛ لو الباتشات اتدفعت بترتيب مختلف كان الفحص بيفشل كل مرة
+                // ويفتح بلوك الإضافات الكامل (~٢٥ فهرس + ANALYZE) في كل فتحة.
+                sql.query("SELECT created_by FROM invoices LIMIT 1", emptyList())
                 true
             } catch (ignored: Throwable) {
                 false
@@ -6665,12 +6667,11 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 where.add("cairo_day = ?")
                 args.add(day)
             } else {
-                // **البادئة مش `%q%`** (١ يناير ٢٠٢٧): `%` في الأول بيمنع أي فهرس، والبحث
-                // النصي كان بياخد ١٠٠–٤٧٠ مللي على مليون صف. البادئة بتمشي على `i_inv_name`
-                // و`i_inv_tail`. (البحث الجوّاني في آخر ٥٠٠٠ فاتورة موجود في `pageInvoices`.)
-                val prefix = q + "%"
+                // **بحث جوّاني** (`%q%`) — «حمد» بيلاقي «محمد». البادئة كانت بتسرّع بس بتغيّر
+                // نتيجة البحث (مراجعة ١ يناير)، فالبحث رجع لشكله الصح، والسرعة بتتظبط بفهرس
+                // trigram على `party_name` (شغل منفصل) مش بتغيير معنى البحث.
                 val clause = StringBuilder("(number LIKE ? OR party_name LIKE ?")
-                args.add(prefix); args.add(prefix)
+                args.add("%$q%"); args.add("%$q%")
                 if (num != null) {
                     clause.append(" OR ABS(COALESCE(total,0) - ?) < 0.005")
                     args.add(num)
