@@ -36,6 +36,13 @@ class NewInvoiceActivity : ChildActivity() {
     private lateinit var paid: EditText
     private lateinit var notes: EditText
     private lateinit var footerNote: EditText
+
+    /** **النسخ من فاتورة** — لازم يفضل متاح لـ`openDb` بعد ما الـcallback طلع بره `onCreate`. */
+    private var copyFrom: String? = null
+
+    /** **شريط فشل فتح القاعدة** (٢ يناير ٢٠٢٧): مخفي لحد ما الفتح يفشل. */
+    private var dbErrorBox: LinearLayout? = null
+    private var dbErrorText: TextView? = null
     private lateinit var linesBox: LinearLayout
     private lateinit var totalView: TextView
     private lateinit var typeRow: LinearLayout
@@ -242,7 +249,7 @@ class NewInvoiceActivity : ChildActivity() {
         super.onCreate(savedInstanceState)
         invoiceId = intent.getStringExtra("id")
         // **نسخ فاتورة**: نفس البنود والطرف، بس مستند جديد — من غير رقم ولا إجمالي ولا تاريخ محفوظ.
-        val copyFrom = if (invoiceId == null) intent.getStringExtra("copy") else null
+        copyFrom = if (invoiceId == null) intent.getStringExtra("copy") else null
         // **الشاشة الأول، والقاعدة بعدين** (١ يناير ٢٠٢٧): قبل كده كان `AndroidDb.get` بيتنادى
         // على الـmain thread قبل ما أي حاجة تترسم — ولما القاعدة تحتاج `migrate()` كامل
         // (٦.٣ ثانية على ١٠ آلاف فاتورة) البرنامج كان بيتجمّد قبل ما الشاشة تظهر أصلًا.
@@ -253,7 +260,19 @@ class NewInvoiceActivity : ChildActivity() {
             setContentView(TextView(this).apply { text = "خطأ: ${e.message}"; setPadding(24, 48, 24, 24) })
             return
         }
-        AndroidDb.getAsync(this) { store ->
+        openDb()
+    }
+
+    /**
+     * **فتح القاعدة بره الـmain thread** — ومعاه فرع فشل ظاهر (٢ يناير ٢٠٢٧).
+     *
+     * قبل كده الفشل كان بيضيع: `db` يفضل مش متعبّي، المستخدم يكتب ويحفظ، `save()` تلاقي
+     * القاعدة مش جاهزة فترجع من غير رسالة (ومعاها مسودة ما بتتحفظش) — يعني **حفظ صامت ميت**.
+     * دلوقتي الخطأ بيبان في سطر أحمر فوق الشاشة، ومعاه زرار «إعادة المحاولة».
+     */
+    private fun openDb() {
+        dbErrorBox?.visibility = View.GONE
+        AndroidDb.getAsync(this, onReady = { store ->
             runOnUiThread {
                 db = store
                 try {
@@ -265,8 +284,9 @@ class NewInvoiceActivity : ChildActivity() {
                     invoiceId?.let { load(it) }
                     // **نسخ فاتورة**: بنحمّل البنود والطرف من المستند الأصلي، وبعدين بنمسح كل حاجة
                     // بتخليه «تعديل»: الرقم، الإجمالي المحفوظ، الضريبة المحفوظة، الأصل، والتاريخ.
-                    if (copyFrom != null) {
-                        load(copyFrom)
+                    val from = copyFrom
+                    if (from != null) {
+                        load(from)
                         invoiceId = null
                         storedTotal = null
                         storedTax = null
@@ -293,7 +313,17 @@ class NewInvoiceActivity : ChildActivity() {
                 } catch (ignored: Throwable) {
                 }
             }
-        }
+        }, onError = { e ->
+            runOnUiThread { showDbOpenError(e) }
+        })
+    }
+
+    /** رسالة الفشل: نفس شكل الرئيسية — سبب مختصر، وتأكيد إن البيانات ما اتلمستش. */
+    private fun showDbOpenError(e: Throwable) {
+        val detail = (e.javaClass.simpleName + ": " + (e.message ?: "")).take(300)
+        dbErrorText?.text =
+            "القاعدة مش بتفتح — الحفظ مش هيشتغل. بياناتك زي ما هي.\n$detail"
+        dbErrorBox?.visibility = View.VISIBLE
     }
 
     /**
@@ -506,6 +536,23 @@ class NewInvoiceActivity : ChildActivity() {
             setPadding(0, 0, 0, dp(8))
         }
         root.addView(title)
+
+        // **فشل فتح القاعدة** (٢ يناير ٢٠٢٧): بيتعرض بس لو الفتح فشل — وفيه زرار إعادة محاولة.
+        dbErrorBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        dbErrorText = TextView(this).apply {
+            textSize = 13f
+            setTextColor(Tokens.negative)
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        dbErrorBox!!.addView(dbErrorText)
+        dbErrorBox!!.addView(Tokens.action(this, "إعادة المحاولة").apply {
+            textSize = 13f
+            setOnClickListener { openDb() }
+        })
+        root.addView(dbErrorBox)
 
         // النوع
         typeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

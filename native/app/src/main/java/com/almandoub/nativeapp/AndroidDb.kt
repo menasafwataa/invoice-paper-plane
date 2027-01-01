@@ -259,16 +259,25 @@ object AndroidDb {
      * لما تجهز. الفتح العادي بقى ١–٤ مللي، لكن أول فتحة بعد ترقية/استيراد قديم ممكن تكون
      * `migrate()` كامل — وممنوع أي `await` على الـmain thread.
      */
-    fun getAsync(context: Context, onReady: (BackupStore) -> Unit) {
+    fun getAsync(
+        context: Context,
+        onError: ((Throwable) -> Unit)? = null,
+        onReady: (BackupStore) -> Unit,
+    ) {
         store?.let { onReady(it); return }
         val main = android.os.Handler(android.os.Looper.getMainLooper())
         Thread {
+            // **الفشل بيتبلّغ** (٢ يناير ٢٠٢٧): قبل كده أي خطأ كان بيرجع null والـcallback
+            // مش بيتنادى خالص — فشاشة الفاتورة كانت تفضل من غير قاعدة، المستخدم يكتب ويحفظ
+            // و`save()` ترجع ساكتة، وهو ماشي فاكر إنه حفظ. `onError` هو اللي بيمنع ده.
+            var failure: Throwable? = null
             val s = try {
                 get(context)
             } catch (e: Throwable) {
+                failure = e
                 null
             }
-            if (s != null) main.post { onReady(s) }
+            if (s != null) main.post { onReady(s) } else main.post { onError?.invoke(failure ?: IllegalStateException("القاعدة مش بتفتح")) }
         }.apply { name = "db-open" }.start()
     }
 
