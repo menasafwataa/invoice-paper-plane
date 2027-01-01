@@ -3,6 +3,30 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+/**
+ * **بصمة شهادة التوقيع المتوقعة** — بتتحسب من نفس المفتاح اللي البناء بيتوقّع بيه، فمافيش
+ * احتمال إن الرقم المكتوب يختلف عن الـAPK اللي بيتوزّع:
+ * ١) `-Palmandoub.certSha256=...` لو اتحددت (للتجارب).
+ * ٢) وإلا: من الـkeystore نفسه عبر متغيرات البناء `ALMANDOUB_KEYSTORE` ·
+ *    `ALMANDOUB_KEYSTORE_PASSWORD` · `ALMANDOUB_KEY_ALIAS` (ده اللي الـCI بيعمله).
+ * ٣) وإلا فاضية ⇒ فحص التوقيع ما بيتنفذش (بناء محلي) — ما بنقفلش ميزات على حد بالغلط.
+ */
+fun certSha256(): String {
+    (project.findProperty("almandoub.certSha256") as String?)?.trim()?.let { if (it.isNotEmpty()) return it }
+    val path = System.getenv("ALMANDOUB_KEYSTORE") ?: return ""
+    val password = System.getenv("ALMANDOUB_KEYSTORE_PASSWORD") ?: return ""
+    val alias = System.getenv("ALMANDOUB_KEY_ALIAS") ?: return ""
+    return try {
+        val ks = java.security.KeyStore.getInstance(java.io.File(path), password.toCharArray())
+        val cert = ks.getCertificate(alias) ?: return ""
+        java.security.MessageDigest.getInstance("SHA-256")
+            .digest(cert.encoded)
+            .joinToString("") { "%02x".format(it) }
+    } catch (e: Throwable) {
+        ""
+    }
+}
+
 android {
     namespace = "com.almandoub.nativeapp"
     compileSdk = 34
@@ -36,11 +60,7 @@ android {
         buildConfig = true
     }
     defaultConfig {
-        buildConfigField(
-            "String",
-            "CERT_SHA256",
-            "\"" + ((project.findProperty("almandoub.certSha256") as String?) ?: "") + "\"",
-        )
+        buildConfigField("String", "CERT_SHA256", "\"" + certSha256() + "\"")
     }
 
     testOptions {
