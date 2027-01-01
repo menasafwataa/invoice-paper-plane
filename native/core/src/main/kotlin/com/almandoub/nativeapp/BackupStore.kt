@@ -6316,6 +6316,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val sort: String = "newest",
         /** **قسم واحد بس** — فاضي معناه كل الأقسام. */
         val category: String? = null,
+        /** **استبعاد الموقوف** (عيب ٤٩): الشاشة بتمسك الأصناف الشغّالة بس. */
+        val excludeStopped: Boolean = false,
     )
 
     private fun itemWhere(f: ItemFilter): Pair<String, MutableList<Any?>> {
@@ -6326,6 +6328,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             "low" -> where.add("COALESCE(qty_on_hand,0) > 0.004 AND COALESCE(min_qty,0) > 0.004 AND COALESCE(qty_on_hand,0) <= min_qty")
             "in" -> where.add("COALESCE(qty_on_hand,0) > 0.004")
         }
+        // **الموقوف بره القايمة** (عيب ٤٩): `stopped_at` فاضي = شغّال. الصنف الموقوف بيفضل
+        // في الفواتير القديمة والتقارير — بيتشال من قايمة البيع/طلب العميل بس.
+        if (f.excludeStopped) where.add("COALESCE(stopped_at,'') = ''")
         if (!f.category.isNullOrBlank()) {
             where.add("COALESCE(category,'') = ?")
             args.add(f.category.trim())
