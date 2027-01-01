@@ -161,6 +161,10 @@ class ReportsActivity : ChildActivity() {
         report("شهري", null, R.drawable.ic_calendar, Tokens.positive, Reports.Kind.PRODUCTS_MONTH)
         report("سنوي", null, R.drawable.ic_calendar, Tokens.positive, Reports.Kind.PRODUCTS_YEAR)
 
+        // ——— المدفوعات والسندات ———
+        section("المدفوعات والسندات", "▣", Tokens.greenDark)
+        report("تقرير المدفوعات/السندات", "قبض وصرف وطرق الدفع في الفترة", "▣", Tokens.positive, Reports.Kind.PAYMENTS)
+
         // ——— الفواتير ———
         section("الفواتير", R.drawable.ic_orders, Tokens.skyDark)
         report("الفواتير حسب المدة الزمنية", "كل مستند برقمه وتاريخه وطرفه وإجماليه", R.drawable.ic_orders, Tokens.info, Reports.Kind.INVOICES)

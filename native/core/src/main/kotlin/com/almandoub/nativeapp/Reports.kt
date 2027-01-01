@@ -33,6 +33,8 @@ object Reports {
         AGING("أعمار الديون"),
         /** **العملاء اللي عليهم فلوس** — اللي بيحصّل بيه كل يوم. */
         DEBTORS("العملاء اللي عليهم فلوس"),
+        /** **السندات والمدفوعات** — قبض وصرف وطرق الدفع. */
+        PAYMENTS("تقرير المدفوعات والسندات"),
     }
 
     enum class Tone { NORMAL, GOOD, BAD }
@@ -122,6 +124,7 @@ object Reports {
         // **أعمار الديون كمان**: ليها بوابة وتصريح، ومش بتتحسب من هنا خالص.
         Kind.AGING -> error("أعمار الديون بتتفتح بالتصريح المدفوع بس — استخدم Reports.aging(db, from, to, today, now, grant).")
         Kind.DEBTORS -> debtors(db, from, to, now)
+        Kind.PAYMENTS -> byPayments(db, from, to, now)
     }
 
     private fun stub(kind: Kind, from: String, to: String, now: Instant, note: String): Sheet =
@@ -301,6 +304,86 @@ object Reports {
                 ),
             ),
             if (rows.size >= 300) "أول ٣٠٠ عميل بالبيع — الأقل مش معروض." else "",
+        )
+    }
+
+    // ------------------------------------------------------------------ السندات والمدفوعات
+
+    /**
+     * **تقرير المدفوعات/السندات**: قبض وصرف وإجماليهم، مقسّمين على **طريقة الدفع** وعلى **النوع**.
+     *
+     * قاعدة الوالد: أي صف مش مسجّل فيه حاجة بيتقال صريح — السندات القديمة اللي مالهاش اتجاه
+     * ولا طريقة بتتجمّع تحت **«من غير نوع»** و**«غير محدد»**، والملخص بيقول عددها.
+     */
+    private fun byPayments(db: BackupStore, from: String, to: String, now: Instant): Sheet {
+        val totals = db.reportRows(
+            """SELECT COUNT(*),
+                      COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE 0 END),0),
+                      COALESCE(SUM(CASE WHEN direction = 'out' THEN amount ELSE 0 END),0),
+                      COALESCE(SUM(CASE WHEN COALESCE(direction,'') NOT IN ('in','out') THEN 1 ELSE 0 END),0),
+                      COALESCE(SUM(CASE WHEN COALESCE(direction,'') NOT IN ('in','out') THEN amount ELSE 0 END),0)
+               FROM payments WHERE cairo_day >= ? AND cairo_day <= ?""",
+            listOf(from, to),
+        ).firstOrNull()
+        val count = i(totals?.getOrNull(0))
+        if (count == 0) {
+            return stub(Kind.PAYMENTS, from, to, now, "مفيش سندات في الفترة.")
+        }
+        val cashIn = Money.round2(d(totals?.getOrNull(1)))
+        val cashOut = Money.round2(d(totals?.getOrNull(2)))
+        val unknownCount = i(totals?.getOrNull(3))
+        val unknownSum = Money.round2(d(totals?.getOrNull(4)))
+        val methods = db.reportRows(
+            """SELECT COALESCE(NULLIF(TRIM(method),''), 'غير محدد') AS m, COUNT(*),
+                      COALESCE(SUM(CASE WHEN direction = 'in' THEN amount ELSE 0 END),0),
+                      COALESCE(SUM(CASE WHEN direction = 'out' THEN amount ELSE 0 END),0),
+                      COALESCE(SUM(CASE WHEN COALESCE(direction,'') NOT IN ('in','out') THEN amount ELSE 0 END),0)
+               FROM payments WHERE cairo_day >= ? AND cairo_day <= ?
+               GROUP BY m ORDER BY 2 DESC""",
+            listOf(from, to),
+        ).map { r ->
+            listOf(
+                s(r.getOrNull(0)),
+                i(r.getOrNull(1)).toString(),
+                Paper.money(d(r.getOrNull(2))),
+                Paper.money(d(r.getOrNull(3))),
+                Paper.money(d(r.getOrNull(4))),
+            )
+        }
+        val kinds = db.reportRows(
+            """SELECT CASE direction WHEN 'in' THEN 'قبض' WHEN 'out' THEN 'صرف' ELSE 'من غير نوع' END AS k,
+                      COUNT(*), COALESCE(SUM(amount),0)
+               FROM payments WHERE cairo_day >= ? AND cairo_day <= ?
+               GROUP BY k ORDER BY 3 DESC""",
+            listOf(from, to),
+        ).map { r ->
+            listOf(s(r.getOrNull(0)), i(r.getOrNull(1)).toString(), Paper.money(d(r.getOrNull(2))))
+        }
+        val note = if (unknownCount > 0) {
+            "فيه $unknownCount سند من غير نوع مسجّل (قبض/صرف) بإجمالي " + Paper.money(unknownSum) +
+                " — سندات قديمة قبل ما النوع يتسجّل، وبتتجمّع تحت «من غير نوع»."
+        } else {
+            ""
+        }
+        return Sheet(
+            Kind.PAYMENTS, Kind.PAYMENTS.title, from, to, stamp(now),
+            listOf(
+                Line("عدد السندات", count.toString()),
+                Line("إجمالي القبض", Paper.money(cashIn)),
+                Line("إجمالي الصرف", Paper.money(cashOut)),
+                Line("الصافي (قبض − صرف)", Paper.money(Money.round2(cashIn - cashOut)), strong = true),
+                Line("سندات من غير نوع", unknownCount.toString()),
+            ),
+            listOf(
+                Block("الأنواع", listOf("النوع", "عدد", "الإجمالي"), kinds, null),
+                Block(
+                    "طرق الدفع",
+                    listOf("الطريقة", "عدد", "قبض", "صرف", "من غير نوع"),
+                    methods,
+                    if (unknownCount > 0) "السندات اللي مالهاش اتجاه مسجّل بتظهر في عمود «من غير نوع»." else null,
+                ),
+            ),
+            note,
         )
     }
 
