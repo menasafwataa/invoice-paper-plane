@@ -282,7 +282,7 @@ class ImportActivity : ChildActivity() {
                             all.add(SheetImport.splitLine(line.trimEnd('\r'), sep))
                         }
                     }
-                    else -> SheetImport.rows({ contentResolver.openInputStream(uri)!! }, 0) { row ->
+                    else -> XlsxReader.rows({ contentResolver.openInputStream(uri)!! }, 0) { row ->
                         if (all.size < MAX_ROWS + 60) all.add(row)
                     }
                 }
@@ -356,7 +356,7 @@ class ImportActivity : ChildActivity() {
             } catch (e: Throwable) {
                 runOnUiThread {
                     status.text = ""
-                    Tokens.dialog(this).setMessage(ScreenError.text(e, "قراءة بنود الفاتورة")).setPositiveButton("تمام", null).show()
+                    Tokens.dialog(this).setMessage((e.message ?: "قراءة بنود الفاتورة")).setPositiveButton("تمام", null).show()
                 }
             }
         }.start()
@@ -440,7 +440,7 @@ class ImportActivity : ChildActivity() {
                         }
                     }
                     else -> {
-                        SheetImport.rows({ contentResolver.openInputStream(uri)!! }, 0) { row ->
+                        XlsxReader.rows({ contentResolver.openInputStream(uri)!! }, 0) { row ->
                             if (all.size < MAX_ROWS + 60) all.add(row)
                         }
                     }
@@ -458,7 +458,7 @@ class ImportActivity : ChildActivity() {
                 val e = error.first
                 if (e != null) {
                     status.text = ""
-                    Tokens.dialog(this).setMessage(ScreenError.text(e, "قراءة الملف")).setPositiveButton("تمام", null).show()
+                    Tokens.dialog(this).setMessage((e.message ?: "قراءة الملف")).setPositiveButton("تمام", null).show()
                     return@runOnUiThread
                 }
                 val t = error.second ?: return@runOnUiThread

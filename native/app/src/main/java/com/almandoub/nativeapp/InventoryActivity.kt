@@ -417,9 +417,8 @@ class InventoryActivity : ChildActivity() {
      * اللي بيقروا نفس `itemWhere` بتاعت القايمة، مش نسخة LIKE هنا.
      */
     private fun filteredStats(f: BackupStore.ItemFilter): Pair<Int, Double> {
-        val count = try { db.itemTotals(f).second } catch (e: Throwable) { 0 }
-        val value = try { db.itemValueTotals(f).first } catch (e: Throwable) { 0.0 }
-        return count to value
+        val totals = try { db.itemValueTotals(f) } catch (e: Throwable) { 0.0 to 0 }
+        return totals.second to totals.first
     }
 
     /** **تفكيك الكمية بالوحدات**: «٥٤ كرتونة و١٠ شنطة» — من مستويات الوحدة اللي على الصنف. */
