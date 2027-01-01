@@ -200,7 +200,7 @@ class VouchersActivity : ChildActivity() {
             "date_asc" -> parts.add("الأقدم أولًا")
             "amount_desc" -> parts.add("المبلغ الأكبر")
             "amount_asc" -> parts.add("المبلغ الأصغر")
-            "name_asc" -> parts.add("الاسم أ←ي")
+            "name_asc" -> parts.add("الاسم من الألف للياء")
         }
         filterChip?.text = if (parts.isEmpty()) "فلتر" else "فلتر: " + parts.joinToString(" · ")
     }
@@ -208,7 +208,7 @@ class VouchersActivity : ChildActivity() {
     private fun openFilterDialog() {
         val options = arrayOf(
             "كل السندات", "قبض", "صرف",
-            "الأحدث أولًا", "الأقدم أولًا", "المبلغ الأكبر", "المبلغ الأصغر", "الاسم أ←ي", "مسح الفلتر",
+            "الأحدث أولًا", "الأقدم أولًا", "المبلغ الأكبر", "المبلغ الأصغر", "الاسم من الألف للياء", "مسح الفلتر",
         )
         Tokens.dialog(this).setItems(options) { _, which ->
             voucherFilter = when (which) {

@@ -405,17 +405,22 @@ class MainActivity : Activity() {
             setPadding((8 * d).toInt(), (6 * d).toInt(), (8 * d).toInt(), (6 * d).toInt())
         }
         // أربع خانات: الرمز فوق والكلمة تحته. الحالية بلون الأكسنت، والباقي باهت.
-        fun dockItem(symbol: String, label: String, here: Boolean, go: () -> Unit) {
+        // **أيقونة الشريط صورة** مش حرف: الحروف الهندسية (▣ ◫ ▤ ◔) بتطلع مربعات فاضية على
+        // الأجهزة اللي خطها مالوش الشكل ده — زي ما حصل مع بلاطات العهدة والمخازن والشيكات.
+        fun dockItem(iconRes: Int, label: String, here: Boolean, go: () -> Unit) {
             val item = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 setOnClickListener { if (!here) go() }
             }
-            item.addView(TextView(this@MainActivity).apply {
-                text = symbol
-                textSize = 17f
-                gravity = Gravity.CENTER
-                setTextColor(if (here) Tokens.accent else Tokens.textMuted)
+            item.addView(android.widget.ImageView(this@MainActivity).apply {
+                setImageResource(iconRes)
+                setColorFilter(if (here) Tokens.accent else Tokens.textMuted)
+                contentDescription = label
+                layoutParams = LinearLayout.LayoutParams(
+                    (22 * resources.displayMetrics.density).toInt(),
+                    (22 * resources.displayMetrics.density).toInt(),
+                )
             })
             item.addView(TextView(this@MainActivity).apply {
                 text = label
@@ -426,10 +431,10 @@ class MainActivity : Activity() {
             })
             dock.addView(item, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        dockItem("▣", "الرئيسية", true) {}
-        dockItem("◫", "الحسابات", false) { startActivity(Intent(this@MainActivity, PartiesActivity::class.java)) }
-        dockItem("▤", "المخزون", false) { startActivity(Intent(this@MainActivity, InventoryActivity::class.java)) }
-        dockItem("◔", "التقارير", false) { startActivity(Intent(this@MainActivity, ReportsActivity::class.java)) }
+        dockItem(R.drawable.ic_home, "الرئيسية", true) {}
+        dockItem(R.drawable.ic_accounts, "الحسابات", false) { startActivity(Intent(this@MainActivity, PartiesActivity::class.java)) }
+        dockItem(R.drawable.ic_inventory, "المخزون", false) { startActivity(Intent(this@MainActivity, InventoryActivity::class.java)) }
+        dockItem(R.drawable.ic_reports, "التقارير", false) { startActivity(Intent(this@MainActivity, ReportsActivity::class.java)) }
         frame.addView(dock, android.widget.FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dockH,
         ).apply { gravity = Gravity.BOTTOM })
@@ -483,35 +488,35 @@ class MainActivity : Activity() {
         box.removeAllViews()
         val barViews = ArrayList<View>()
         if (StoreInfo.can(this, "backup")) {
-            barViews.add(actionTile("استورد نسخة", "⇩", Tokens.info, Tokens.skyDark) {
+            barViews.add(actionTile("استورد نسخة", R.drawable.ic_import, Tokens.info, Tokens.skyDark) {
                 startActivity(Intent(this, BackupActivity::class.java))
             })
-            barViews.add(actionTile("نسخة احتياطية", "⇧", Tokens.negative, Tokens.coralDark) {
+            barViews.add(actionTile("نسخة احتياطية", R.drawable.ic_backup, Tokens.negative, Tokens.coralDark) {
                 startActivity(Intent(this, BackupActivity::class.java))
             })
             // **استيراد إكسل**: عملاء وموردين أو أصناف — نفس بوابة النسخة الاحتياطية.
-            barViews.add(actionTile("استيراد إكسل", "⇩", Tokens.info, Tokens.skyDark) {
+            barViews.add(actionTile("استيراد إكسل", R.drawable.ic_import, Tokens.info, Tokens.skyDark) {
                 startActivity(Intent(this, ImportActivity::class.java))
             })
         }
-        barViews.add(actionTile("فاتورة جديدة", "＋", Tokens.accent, Tokens.accentDark) {
+        barViews.add(actionTile("فاتورة جديدة", R.drawable.ic_plus, Tokens.accent, Tokens.accentDark) {
             startActivity(Intent(this, NewInvoiceActivity::class.java))
         })
         // **الآلة الحاسبة مكانها في شاشة الفاتورة جنب الملاحظة** (قرار مينا، ١ يناير ٢٠٢٧) —
         // البلاطة اتشالت من الرئيسية.
-        barViews.add(actionTile("السندات", "▤", Tokens.positive, Tokens.greenDark) {
+        barViews.add(actionTile("السندات", R.drawable.ic_vouchers, Tokens.positive, Tokens.greenDark) {
             startActivity(Intent(this, VouchersActivity::class.java))
         })
-        barViews.add(actionTile("المخزون", "▦", Tokens.warning, Tokens.mangoDark) {
+        barViews.add(actionTile("المخزون", R.drawable.ic_inventory, Tokens.warning, Tokens.mangoDark) {
             startActivity(Intent(this, InventoryActivity::class.java))
         })
         if (StoreInfo.can(this, "orders")) {
-            barViews.add(actionTile("الطلبيات", "▥", Tokens.docOrder, Tokens.docOrderDark) {
+            barViews.add(actionTile("الطلبيات", R.drawable.ic_orders, Tokens.docOrder, Tokens.docOrderDark) {
                 startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.ORDER.table))
             })
         }
         if (StoreInfo.can(this, "price_lists")) {
-            barViews.add(actionTile("عروض الأسعار", "◈", Tokens.docQuote, Tokens.docQuoteDark) {
+            barViews.add(actionTile("عروض الأسعار", R.drawable.ic_quote, Tokens.docQuote, Tokens.docQuoteDark) {
                 startActivity(Intent(this, DocumentsActivity::class.java).putExtra("kind", DocKind.QUOTE.table))
             })
         }
@@ -529,20 +534,20 @@ class MainActivity : Activity() {
             })
         }
         if (StoreInfo.can(this, "visits")) {
-            barViews.add(actionTile("الزيارات", "◎", Tokens.info, Tokens.skyDark) {
+            barViews.add(actionTile("الزيارات", R.drawable.ic_visits, Tokens.info, Tokens.skyDark) {
                 startActivity(Intent(this, VisitsActivity::class.java))
             })
         }
         if (StoreInfo.can(this, "reports") || StoreInfo.can(this, "customers")) {
-            barViews.add(actionTile("الحسابات", "◍", Tokens.purchase, Tokens.violetDark) {
+            barViews.add(actionTile("الحسابات", R.drawable.ic_accounts, Tokens.purchase, Tokens.violetDark) {
                 startActivity(Intent(this, PartiesActivity::class.java))
             })
-            barViews.add(actionTile("التقارير", "◔", Tokens.navy1, Tokens.navy2) {
+            barViews.add(actionTile("التقارير", R.drawable.ic_reports, Tokens.navy1, Tokens.navy2) {
                 startActivity(Intent(this, ReportsActivity::class.java))
             })
         }
         if (StoreInfo.can(this, "settings")) {
-            barViews.add(actionTile("الإعدادات", "⋯", Tokens.textSecondary, Tokens.textPrimary) {
+            barViews.add(actionTile("الإعدادات", R.drawable.ic_settings, Tokens.textSecondary, Tokens.textPrimary) {
                 startActivity(Intent(this, SettingsActivity::class.java))
             })
         }
@@ -588,7 +593,7 @@ class MainActivity : Activity() {
         if (filter.types.size == 1) parts.add(typeLabel(filter.types[0]))
         if (!filter.fromDay.isNullOrBlank() || !filter.toDay.isNullOrBlank()) {
             parts.add(
-                (filter.fromDay?.let { dateText(it) } ?: "البداية") + " ← " +
+                (filter.fromDay?.let { dateText(it) } ?: "البداية") + " إلى " +
                     (filter.toDay?.let { dateText(it) } ?: "النهاردة")
             )
         }
@@ -603,7 +608,7 @@ class MainActivity : Activity() {
             "date_asc" -> parts.add("الأقدم أولًا")
             "amount_desc" -> parts.add("المبلغ الأكبر")
             "amount_asc" -> parts.add("المبلغ الأصغر")
-            "name_asc" -> parts.add("الاسم أ←ي")
+            "name_asc" -> parts.add("الاسم من الألف للياء")
             "number_desc" -> parts.add("الرقم تنازلي")
         }
         filterButton?.text = if (parts.isEmpty()) "فلتر" else "فلتر: " + parts.joinToString(" · ")
@@ -770,7 +775,7 @@ class MainActivity : Activity() {
         add("المبلغ الأصغر أولًا") { filter = filter.copy(sort = "amount_asc"); true }
         add("الرقم تنازلي") { filter = filter.copy(sort = "number_desc"); true }
         add("الرقم تصاعدي") { filter = filter.copy(sort = "number_asc"); true }
-        add("الاسم أ←ي") { filter = filter.copy(sort = "name_asc"); true }
+        add("الاسم من الألف للياء") { filter = filter.copy(sort = "name_asc"); true }
         add("آخر ٧ أيام") { filter = filter.copy(fromDay = daysAgo(7), toDay = null, overdueDay = null); true }
         add("آخر ٣٠ يوم") { filter = filter.copy(fromDay = daysAgo(30), toDay = null, overdueDay = null); true }
         add("الشهر الحالي") { filter = filter.copy(fromDay = monthStart(0), toDay = null, overdueDay = null); true }

@@ -55,7 +55,7 @@ class TemplateActivity : ChildActivity() {
             }
             val shown = t.shows(key)
             val name = TextView(this).apply {
-                text = (if (shown) "✓ " else "✕ ") + PaperTemplate.label(key)
+                text = (if (shown) "✓ " else "× ") + PaperTemplate.label(key)
                 textSize = Tokens.body
                 setTextColor(if (shown) Tokens.textPrimary else Tokens.textMuted)
                 setTypeface(typeface, if (shown) Typeface.BOLD else Typeface.NORMAL)
@@ -66,8 +66,10 @@ class TemplateActivity : ChildActivity() {
             }
             row.addView(name, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             row.addView(Tokens.action(this, "").apply {
-                text = "▲"
-                textSize = 13f
+                text = ""
+                // **أيقونة صورة** مش حرف ▲ — نفس سبب أيقونات الرئيسية.
+                setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_up, 0, 0, 0)
+                compoundDrawableTintList = android.content.res.ColorStateList.valueOf(Tokens.textPrimary)
                 isEnabled = index > 0
                 setOnClickListener {
                     PaperSettings.saveTemplate(this@TemplateActivity, PaperSettings.template(this@TemplateActivity).moved(key, -1))
@@ -75,8 +77,9 @@ class TemplateActivity : ChildActivity() {
                 }
             }, LinearLayout.LayoutParams(dp(46), LinearLayout.LayoutParams.WRAP_CONTENT))
             row.addView(Tokens.action(this, "").apply {
-                text = "▼"
-                textSize = 13f
+                text = ""
+                setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_down, 0, 0, 0)
+                compoundDrawableTintList = android.content.res.ColorStateList.valueOf(Tokens.textPrimary)
                 isEnabled = index < t.order.size - 1
                 setOnClickListener {
                     PaperSettings.saveTemplate(this@TemplateActivity, PaperSettings.template(this@TemplateActivity).moved(key, 1))
@@ -90,7 +93,7 @@ class TemplateActivity : ChildActivity() {
         val codeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val codeOn = t.shows(PaperTemplate.ITEM_CODE)
         codeRow.addView(TextView(this).apply {
-            text = (if (codeOn) "✓ " else "✕ ") + PaperTemplate.label(PaperTemplate.ITEM_CODE)
+            text = (if (codeOn) "✓ " else "× ") + PaperTemplate.label(PaperTemplate.ITEM_CODE)
             textSize = Tokens.body
             setTextColor(if (codeOn) Tokens.textPrimary else Tokens.textMuted)
         }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))

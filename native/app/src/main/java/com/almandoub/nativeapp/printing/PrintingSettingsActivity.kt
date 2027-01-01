@@ -803,7 +803,7 @@ class PrintingSettingsActivity : ChildActivity() {
             )
         )
         card.addView(Tokens.labelView(this, "لو حاجة طلعت غلط").apply { setPadding(0, 8, 0, 0) })
-        card.addView(Tokens.captionView(this, "· الورقة فاضية؟ جرّب «أغمق»، وبعدين غيّر لغة الطابعة (ESC/POS ← Star ← ZPL/CPCL/براذر)."))
+        card.addView(Tokens.captionView(this, "· الورقة فاضية؟ جرّب «أغمق»، وبعدين غيّر لغة الطابعة (ESC/POS ثم Star ثم ZPL/CPCL/براذر)."))
         card.addView(Tokens.captionView(this, "· الكلام مقلوب أو المربع فوق؟ شغّل «اقلب الصورة ١٨٠°»."))
         card.addView(Tokens.captionView(this, "· المربع مقطوع من الجناب؟ غيّر عرض الورق أو اكتب العرض بالنقاط."))
         card.addView(Tokens.captionView(this, "· حروف عربية مقطّعة؟ خلي «شكل العربي» = صورة."))

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- الزيارات: دبوس مكان — خطوط بس، عشان تتلوّن من الكود بلون الشاشة. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,21 C12,21 18.4,14.9 18.4,10.3 A6.4,6.4 0 1 0 5.6,10.3 C5.6,14.9 12,21 12,21 Z" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,7.8 A2.3,2.3 0 1 0 12,12.4 A2.3,2.3 0 1 0 12,7.8" />
+</vector>

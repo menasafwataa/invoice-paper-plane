@@ -134,7 +134,7 @@ class ItemEditActivity : ChildActivity() {
         factor4 = field(root, "كام وحدة من المستوى التالت في الرابع (مثال: ١٢)")
         unit4Price = field(root, "سعر المستوى الرابع (اختياري)")
         root.addView(TextView(this).apply {
-            text = "المستويات بالترتيب من الأصغر للأكبر: حبة ← باكت ← شدة ← كرتونة. " +
+            text = "المستويات بالترتيب من الأصغر للأكبر: حبة ثم باكت ثم شدة ثم كرتونة. " +
                 "كل مستوى بيمسك المعامل اللي تحته (١٠ شدة × ١٢ كرتونة × ٢٠ حبة = ٢٤٠٠ حبة في الكرتونة). " +
                 "المستوى اللي مالهوش اسم أو معامله ١ بيتقفل واللي بعده كمان."
             textSize = 12f
@@ -150,7 +150,7 @@ class ItemEditActivity : ChildActivity() {
             setPadding(0, dp(14), 0, 0)
         })
         root.addView(TextView(this).apply {
-            text = "من كمية → سعر الوحدة الصغرى. الكمية ١٢ و«من ١٠ ⇒ ٩» تبقى بسعر ٩، والكمية أقل من أول شريحة بسعرها العادي."
+            text = "من كمية إلى سعر الوحدة الصغرى. الكمية ١٢ و«من ١٠ يبقى ٩» تبقى بسعر ٩، والكمية أقل من أول شريحة بسعرها العادي."
             textSize = 12f
             setTextColor(Tokens.textMuted)
             setPadding(0, dp(4), 0, dp(4))
@@ -167,7 +167,7 @@ class ItemEditActivity : ChildActivity() {
             setPadding(0, dp(14), 0, 0)
         })
         root.addView(TextView(this).apply {
-            text = "من كمية → نسبة خصم، أو مبلغ خصم، أو وحدات هدية. الأقوى واحد بس بيتطبق على السطر، والهدية بتتضاف كسطر بسعر صفر."
+            text = "من كمية إلى نسبة خصم، أو مبلغ خصم، أو وحدات هدية. الأقوى واحد بس بيتطبق على السطر، والهدية بتتضاف كسطر بسعر صفر."
             textSize = 12f
             setTextColor(Tokens.textMuted)
             setPadding(0, dp(4), 0, dp(4))
@@ -336,7 +336,7 @@ class ItemEditActivity : ChildActivity() {
         row.addView(min, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(kindBtn, LinearLayout.LayoutParams(dp(64), ViewGroup.LayoutParams.WRAP_CONTENT))
         row.addView(value, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(Tokens.action(this, "✕").apply {
+        row.addView(Tokens.action(this, "×").apply {
             setOnClickListener {
                 offersBox.removeView(row)
                 offerRows.removeAll { it.first === min }
@@ -381,7 +381,7 @@ class ItemEditActivity : ChildActivity() {
         }
         row.addView(min, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         row.addView(price, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        row.addView(Tokens.action(this, "✕").apply {
+        row.addView(Tokens.action(this, "×").apply {
             setOnClickListener {
                 tiersBox.removeView(row)
                 tierRows.removeAll { it.first === min }

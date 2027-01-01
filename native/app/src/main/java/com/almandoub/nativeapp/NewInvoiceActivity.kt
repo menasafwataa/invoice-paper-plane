@@ -1175,7 +1175,7 @@ class NewInvoiceActivity : ChildActivity() {
         row.addView(priceBox, LinearLayout.LayoutParams(dp(88), ViewGroup.LayoutParams.WRAP_CONTENT))
         // زر الوحدة دايمًا موجود في عموده: «كيس/كرتونة» لو الصنف له وحدة كبيرة، وإلا وحدة القطعة.
         val unitLabel = Tokens.chip(this, unit ?: "قطعة")
-        val del = Tokens.action(this, "✕").apply {
+        val del = Tokens.action(this, "×").apply {
             textSize = 11f
             minHeight = 0
             minimumHeight = 0
@@ -1217,7 +1217,7 @@ class NewInvoiceActivity : ChildActivity() {
         }
         // **صف تاريخ الصلاحية** جوّه كارت البند: بيظهر على الشراء بس (بيتخفي في `paintExpiry`).
         val expiryChip = Tokens.chip(this, "تاريخ الصلاحية: —", tappable = true)
-        val clearExpiry = Tokens.action(this, "✕").apply {
+        val clearExpiry = Tokens.action(this, "×").apply {
             textSize = 11f
             minHeight = 0
             minimumHeight = 0

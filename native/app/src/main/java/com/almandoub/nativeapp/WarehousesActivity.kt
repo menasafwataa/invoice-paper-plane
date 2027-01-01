@@ -194,7 +194,7 @@ class WarehousesActivity : ChildActivity() {
             setTypeface(Fonts.weight(this@WarehousesActivity, Fonts.BOLD))
         })
         addView(TextView(this@WarehousesActivity).apply {
-            text = t.fromName + " ← " + t.toName + " · " + t.statusLabel
+            text = t.fromName + " إلى " + t.toName + " · " + t.statusLabel
             textSize = Tokens.caption
             setTextColor(if (t.done) Tokens.positive else if (t.status == WarehouseStore.CANCELLED) Tokens.textMuted else Tokens.warningDark)
         })

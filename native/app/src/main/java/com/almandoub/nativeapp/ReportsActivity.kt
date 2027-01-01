@@ -136,73 +136,73 @@ class ReportsActivity : ChildActivity() {
         col.removeAllViews()
 
         // ——— المتجر ———
-        section("المتجر", "◉", Tokens.accentDark)
-        report("تقرير المبيعات والأرباح", "تكلفة · مبيعات · كمية · أرباح · مرتجع · خصم · مصروفات · صافي الربح", "◉", Tokens.accent, Reports.Kind.PROFIT)
-        link("تصدير Excel", "مبيعات · مشتريات · كشف حساب · مخزون · أصناف · صافي الربح (مدفوع)", "▤", Tokens.greenDark) {
+        section("المتجر", R.drawable.ic_store, Tokens.accentDark)
+        report("تقرير المبيعات والأرباح", "تكلفة · مبيعات · كمية · أرباح · مرتجع · خصم · مصروفات · صافي الربح", R.drawable.ic_cart, Tokens.accent, Reports.Kind.PROFIT)
+        link("تصدير Excel", "مبيعات · مشتريات · كشف حساب · مخزون · أصناف · صافي الربح (مدفوع)", R.drawable.ic_sheet, Tokens.greenDark) {
             startActivity(Intent(this, ExcelExportActivity::class.java).putExtra("from", from).putExtra("to", to))
         }
 
         // ——— المبيعات ———
-        section("المبيعات", "▤", Tokens.skyDark)
-        report("المبيعات حسب العميل", "بيع ومرتجع ومحصّل ورصيد كل عميل", "☰", Tokens.info, Reports.Kind.BY_CUSTOMER)
-        report("المبيعات حسب مندوب المبيعات", "بيع ومرتجع وصافي كل مندوب", "☺", Tokens.violetDark, Reports.Kind.BY_REP)
-        link("عمولات المناديب", "النسبة والمبلغ الثابت والعمولة المتجمّدة على كل مستند", "٪", Tokens.violetDark) {
+        section("المبيعات", R.drawable.ic_cart, Tokens.skyDark)
+        report("المبيعات حسب العميل", "بيع ومرتجع ومحصّل ورصيد كل عميل", R.drawable.ic_accounts, Tokens.info, Reports.Kind.BY_CUSTOMER)
+        report("المبيعات حسب مندوب المبيعات", "بيع ومرتجع وصافي كل مندوب", R.drawable.ic_employee, Tokens.violetDark, Reports.Kind.BY_REP)
+        link("عمولات المناديب", "النسبة والمبلغ الثابت والعمولة المتجمّدة على كل مستند", R.drawable.ic_percent, Tokens.violetDark) {
             startActivity(Intent(this, RepCommissionsActivity::class.java))
         }
         report(
-            "المبيعات حسب الموظف", null, "☷", Tokens.textMuted, Reports.Kind.BY_EMPLOYEE,
+            "المبيعات حسب الموظف", null, R.drawable.ic_employee, Tokens.textMuted, Reports.Kind.BY_EMPLOYEE,
             disabled = "محتاج ربط الموظف بالفاتورة",
         )
 
         // ——— مبيعات المنتجات بالمدة ———
-        section("مبيعات المنتجات بالمدة", "▦", Tokens.greenDark)
-        report("يومي", null, "◫", Tokens.positive, Reports.Kind.PRODUCTS_DAY)
-        report("أسبوعي", null, "◫", Tokens.positive, Reports.Kind.PRODUCTS_WEEK)
-        report("شهري", null, "◫", Tokens.positive, Reports.Kind.PRODUCTS_MONTH)
-        report("سنوي", null, "◫", Tokens.positive, Reports.Kind.PRODUCTS_YEAR)
+        section("مبيعات المنتجات بالمدة", R.drawable.ic_inventory, Tokens.greenDark)
+        report("يومي", null, R.drawable.ic_calendar, Tokens.positive, Reports.Kind.PRODUCTS_DAY)
+        report("أسبوعي", null, R.drawable.ic_calendar, Tokens.positive, Reports.Kind.PRODUCTS_WEEK)
+        report("شهري", null, R.drawable.ic_calendar, Tokens.positive, Reports.Kind.PRODUCTS_MONTH)
+        report("سنوي", null, R.drawable.ic_calendar, Tokens.positive, Reports.Kind.PRODUCTS_YEAR)
 
         // ——— الفواتير ———
-        section("الفواتير", "▥", Tokens.skyDark)
-        report("الفواتير حسب المدة الزمنية", "كل مستند برقمه وتاريخه وطرفه وإجماليه", "▥", Tokens.info, Reports.Kind.INVOICES)
+        section("الفواتير", R.drawable.ic_orders, Tokens.skyDark)
+        report("الفواتير حسب المدة الزمنية", "كل مستند برقمه وتاريخه وطرفه وإجماليه", R.drawable.ic_orders, Tokens.info, Reports.Kind.INVOICES)
 
         // ——— المشتريات ———
-        section("المشتريات", "▼", Tokens.purchase)
-        report("المشتريات حسب المورد", "مشتريات ومرتجع ومدفوع ورصيد كل مورد", "▼", Tokens.purchase, Reports.Kind.BY_SUPPLIER)
+        section("المشتريات", R.drawable.ic_truck, Tokens.purchase)
+        report("المشتريات حسب المورد", "مشتريات ومرتجع ومدفوع ورصيد كل مورد", R.drawable.ic_truck, Tokens.purchase, Reports.Kind.BY_SUPPLIER)
 
         // ——— المخزون ———
-        section("المخزون", "▣", Tokens.mangoDark)
-        link("المخزون الحالي", "الأصناف والكميات وحد الطلب", "▣", Tokens.warningDark) {
+        section("المخزون", R.drawable.ic_inventory, Tokens.mangoDark)
+        link("المخزون الحالي", "الأصناف والكميات وحد الطلب", R.drawable.ic_inventory, Tokens.warningDark) {
             startActivity(Intent(this, InventoryActivity::class.java))
         }
-        link("تقرير الصلاحيات", "اللي انتهى واللي فاضله ٣٠ · ٦٠ · ٩٠ يوم", "◷", Tokens.mangoDark) {
+        link("تقرير الصلاحيات", "اللي انتهى واللي فاضله ٣٠ · ٦٠ · ٩٠ يوم", R.drawable.ic_shield, Tokens.mangoDark) {
             startActivity(Intent(this, ExpiryReportActivity::class.java))
         }
 
         // ——— الحسابات ———
-        section("الحسابات", "▬", Tokens.coralDark)
-        link("المصروفات", "سجّل مصروف واعرف مصاريف الفترة", "−", Tokens.negative) {
+        section("الحسابات", R.drawable.ic_ledger, Tokens.coralDark)
+        link("المصروفات", "سجّل مصروف واعرف مصاريف الفترة", R.drawable.ic_expense, Tokens.negative) {
             startActivity(Intent(this, ExpensesActivity::class.java).putExtra("from", from).putExtra("to", to))
         }
         report(
             "العملاء اللي عليهم فلوس", "كل عميل عليه باقي — الأكبر الأول، بإجمالي واحد",
-            "₪", Tokens.coralDark, Reports.Kind.DEBTORS,
+            R.drawable.ic_ledger, Tokens.coralDark, Reports.Kind.DEBTORS,
         )
-        report("أعمار الديون", "٣٠ · ٦٠ · ٩٠ · أكتر — على العملاء وللموردين", "◔", Tokens.coralDark, Reports.Kind.AGING)
-        link("كشف الحسابات", "أرصدة العملاء والموردين وكشف كل واحد", "▤", Tokens.warningDark) {
+        report("أعمار الديون", "٣٠ · ٦٠ · ٩٠ · أكتر — على العملاء وللموردين", R.drawable.ic_calendar, Tokens.coralDark, Reports.Kind.AGING)
+        link("كشف الحسابات", "أرصدة العملاء والموردين وكشف كل واحد", R.drawable.ic_ledger, Tokens.warningDark) {
             startActivity(Intent(this, PartiesActivity::class.java))
         }
 
         // ——— الضرائب ———
-        section("الضرائب", "%", Tokens.negativeDark)
-        report("تقرير الضريبة", "ضريبة البيع − ضريبة المرتجع − ضريبة المشتريات", "%", Tokens.negative, Reports.Kind.TAX)
+        section("الضرائب", R.drawable.ic_tax, Tokens.negativeDark)
+        report("تقرير الضريبة", "ضريبة البيع − ضريبة المرتجع − ضريبة المشتريات", R.drawable.ic_tax, Tokens.negative, Reports.Kind.TAX)
     }
 
-    private fun section(title: String, symbol: String, color: Int) {
+    private fun section(title: String, icon: Int, color: Int) {
         val head = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(4), dp(18), dp(4), dp(6))
         }
-        head.addView(chip(symbol, color))
+        head.addView(chip(icon, color))
         head.addView(TextView(this).apply {
             text = title
             textSize = 18f
@@ -213,30 +213,40 @@ class ReportsActivity : ChildActivity() {
         col.addView(head)
     }
 
-    private fun chip(symbol: String, color: Int): TextView = TextView(this).apply {
-        text = symbol
-        textSize = 16f
+    /**
+     * **شيب الأيقونة**: مربع ملوّن فيه **صورة** مش حرف.
+     *
+     * الحروف الهندسية اللي كانت هنا (◉ ▤ ◔ ▦ ▥ ▣ ◫ ☰ ☺ ☷ ▼ ▬ ◷) حروف من خط الجهاز —
+     * والجهاز اللي خطه مالوش الشكل ده بيرسم مكانها مربع أو دايرة فاضية. الأيقونات دي vector
+     * في `res/drawable`، فشكلها واحد على كل جهاز وبتتلوّن بلون الشيب.
+     */
+    private fun chip(icon: Int, color: Int): LinearLayout = LinearLayout(this).apply {
         gravity = android.view.Gravity.CENTER
-        setTextColor(android.graphics.Color.WHITE)
-        setTypeface(typeface, Typeface.BOLD)
         background = android.graphics.drawable.GradientDrawable().apply {
             shape = android.graphics.drawable.GradientDrawable.RECTANGLE
             cornerRadius = 10f * resources.displayMetrics.density
             setColor(color)
         }
         layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
+        addView(
+            android.widget.ImageView(this@ReportsActivity).apply {
+                setImageResource(icon)
+                setColorFilter(android.graphics.Color.WHITE)
+                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20))
+            },
+        )
     }
 
     /** سطر تقرير: أيقونة ملوّنة + اسم + وصف، وبيفتح التقرير بنفس الفترة. */
     private fun report(
         title: String,
         subtitle: String?,
-        symbol: String,
+        icon: Int,
         color: Int,
         kind: Reports.Kind,
         disabled: String? = null,
     ) {
-        val row = row(title, subtitle ?: disabled, symbol, if (disabled != null) Tokens.textMuted else color)
+        val row = row(title, subtitle ?: disabled, icon, if (disabled != null) Tokens.textMuted else color)
         if (disabled != null) {
             row.isEnabled = false
             row.alpha = 0.6f
@@ -253,20 +263,20 @@ class ReportsActivity : ChildActivity() {
         col.addView(row)
     }
 
-    private fun link(title: String, subtitle: String?, symbol: String, color: Int, go: () -> Unit) {
-        val row = row(title, subtitle, symbol, color)
+    private fun link(title: String, subtitle: String?, icon: Int, color: Int, go: () -> Unit) {
+        val row = row(title, subtitle, icon, color)
         row.setOnClickListener { go() }
         col.addView(row)
     }
 
-    private fun row(title: String, subtitle: String?, symbol: String, color: Int): LinearLayout {
+    private fun row(title: String, subtitle: String?, icon: Int, color: Int): LinearLayout {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(10), dp(8), dp(10), dp(12))
         }
         Tokens.cardify(box)
-        box.addView(chip(symbol, color))
+        box.addView(chip(icon, color))
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL

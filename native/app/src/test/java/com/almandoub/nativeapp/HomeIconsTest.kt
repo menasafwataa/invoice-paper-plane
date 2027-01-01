@@ -9,8 +9,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -23,11 +23,12 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * **أيقونات الرئيسية صور مش حروف** (١ يناير ٢٠٢٧).
+ * **مفيش حرف هندسي كأيقونة في الشاشات** (١ يناير ٢٠٢٧).
  *
- * «العهدة» و«المخازن» و«الشيكات» كانوا متعيّنين حروف هندسية (◉ · ▧ · ◫) من خط الجهاز —
- * والتليفون اللي خطه مالوش الشكل ده بيرسم مكانها دايرة/مربع/مستطيل فاضي. دلوقتي أيقونات
- * vector في `res/drawable`، والتست بيتأكد إن الشيب فيها `ImageView` مش حرف.
+ * «العهدة» (◉) و«المخازن» (▧) و«الشيكات» (◫) كانوا حروف من خط الجهاز، والتليفون اللي خطه
+ * مالوش الشكل ده بيرسم مكانها دايرة/مربع/مستطيل فاضي — نفس الحكاية في شريط التنقل
+ * (▣ ◫ ▤ ◔) وفي بلاطات (▦ ▥ ◈ ◎ ◍ ⋯) وفي التقارير (☰ ☺ ☷ ▼ ▣ ▬ ◷). كله بقى أيقونات
+ * vector في `res/drawable`.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33], qualifiers = "ar-rEG-w411dp-h891dp-xhdpi")
@@ -37,6 +38,20 @@ class HomeIconsTest {
     init { EncryptedDb.forcePlainForTests = true }
 
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
+
+    /** **الحروف الممنوعة كأيقونة**: أشكال هندسية · خطوط صناديق · رموز رياضية · زائد عريض. */
+    private val banned: List<CharRange> = listOf(
+        '\u25A0'..'\u25FF', // ◉ ◫ ▤ ▦ ▥ ▣ ▬ ◔ ◷ ▲ ▼
+        '\u2500'..'\u257F', // خطوط صناديق
+        '\u2B00'..'\u2BFF',
+        '\u22EF'..'\u22EF', // ⋯
+        '\uFF0B'..'\uFF0B', // ＋
+        '\u2190'..'\u21FF', // ← → ⇩ ⇧
+    )
+
+    /** ✓ و ⚠ علامات في نص، مش أيقونات — مسموحة. */
+    private fun isBanned(ch: Char): Boolean =
+        ch != '\u2713' && ch != '\u26A0' && banned.any { ch in it }
 
     private fun settle(times: Int = 40) {
         repeat(times) {
@@ -65,20 +80,66 @@ class HomeIconsTest {
         return out
     }
 
-    /** **التلاتة أيقونات صور** — والقايمة مافهاش الحروف الهندسية القديمة. */
+    private fun glyphsOn(activity: Activity): List<String> =
+        views(activity).filterIsInstance<TextView>()
+            .map { it.text?.toString().orEmpty() }
+            .filter { t -> t.any { isBanned(it) } }
+
+    /** **الرئيسية**: البلاطات وشريط التنقل — مفيش حرف هندسي، والأيقونات صور. */
     @Test
-    fun the_three_tiles_show_drawables_not_font_glyphs() {
+    fun the_home_screen_has_no_geometric_glyphs() {
         val screen = home()
         settle()
-        val all = views(screen)
-        val texts = all.filterIsInstance<TextView>().map { it.text?.toString().orEmpty() }
-        for (glyph in listOf("◫", "▧", "◉")) {
-            assertFalse("الحرف $glyph لسه في الشاشة: $texts", texts.any { it.trim() == glyph })
-        }
-        val described = all.filterIsInstance<ImageView>().map { it.contentDescription?.toString().orEmpty() }
-        for (tile in listOf("الشيكات", "المخازن", "العهدة")) {
+        val bad = glyphsOn(screen)
+        assertTrue("حروف هندسية لسه في الرئيسية: $bad", bad.isEmpty())
+
+        val described = views(screen).filterIsInstance<ImageView>().map { it.contentDescription?.toString().orEmpty() }
+        for (tile in listOf("الشيكات", "المخازن", "العهدة", "الرئيسية", "الحسابات", "المخزون", "التقارير")) {
             assertTrue("أيقونة «$tile» مش صورة: $described", described.contains(tile))
         }
+    }
+
+    /** **التقارير**: كل قسم وسطر أيقونته صورة. */
+    @Test
+    fun the_reports_screen_has_no_geometric_glyphs() {
+        AndroidDb.reset(ctx)
+        AndroidDb.get(ctx).setSetting("first_open_done", "1")
+        StoreInfo.save(ctx, "محل التجربة", "01000000000")
+        val screen = Robolectric.buildActivity(ReportsActivity::class.java).setup().get()
+        settle()
+        val bad = glyphsOn(screen)
+        assertTrue("حروف هندسية لسه في التقارير: $bad", bad.isEmpty())
+    }
+
+    /** **قالب الورق**: أسهم الترتيب بقت أيقونات. */
+    @Test
+    fun the_template_screen_has_no_geometric_glyphs() {
+        AndroidDb.reset(ctx)
+        AndroidDb.get(ctx).setSetting("first_open_done", "1")
+        StoreInfo.save(ctx, "محل التجربة", "01000000000")
+        val screen = Robolectric.buildActivity(TemplateActivity::class.java).setup().get()
+        settle()
+        val bad = glyphsOn(screen)
+        assertTrue("حروف هندسية لسه في القالب: $bad", bad.isEmpty())
+    }
+
+    /**
+     * **حارس المصادر**: مفيش حرف هندسي جوه نص في أي شاشة (`res/drawable` بس اللي بيرسم).
+     * بيتخطى نفسه لو المصادر مش موجودة في بيئة التشغيل.
+     */
+    @Test
+    fun no_screen_source_uses_a_geometric_glyph_as_an_icon() {
+        val root = File("src/main/java/com/almandoub/nativeapp")
+        Assume.assumeTrue("مصادر الشاشات مش موجودة في التشغيل ده", root.isDirectory)
+        val bad = ArrayList<String>()
+        root.listFiles { f -> f.extension == "kt" }?.sortedBy { it.name }?.forEach { file ->
+            file.readLines().forEachIndexed { i, raw ->
+                val line = raw.substringBefore("//").trimStart()
+                if (line.startsWith("*") || line.startsWith("/*")) return@forEachIndexed
+                if (line.any { isBanned(it) }) bad.add("${file.name}:${i + 1}  $line")
+            }
+        }
+        assertTrue("حروف هندسية في الكود:\n" + bad.joinToString("\n"), bad.isEmpty())
     }
 
     /** **صورة الرئيسية** للباني — بتتكتب في `/downloads/shot-home-icons.png`. */

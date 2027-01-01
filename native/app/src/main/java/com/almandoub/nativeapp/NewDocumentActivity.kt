@@ -280,7 +280,7 @@ class NewDocumentActivity : ChildActivity() {
             addTextChangedListener(simpleWatcher())
         }
         row.addView(priceView, LinearLayout.LayoutParams(dp(80), ViewGroup.LayoutParams.WRAP_CONTENT))
-        val del = Tokens.action(this, "✕").apply {
+        val del = Tokens.action(this, "×").apply {
             textSize = 11f
             minHeight = 0
             minimumHeight = 0

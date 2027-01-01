@@ -381,8 +381,8 @@ class PartiesActivity : ChildActivity() {
         if (partyFilter.hideZero) parts.add("بدون رصيد صفر")
         when (partyFilter.sort) {
             "newest" -> parts.add("الأحدث")
-            "name_asc" -> parts.add("الاسم أ←ي")
-            "name_desc" -> parts.add("الاسم ي←أ")
+            "name_asc" -> parts.add("الاسم من الألف للياء")
+            "name_desc" -> parts.add("الاسم من الياء للألف")
             "balance_asc" -> parts.add("الأصغر أولًا")
         }
         filterChip?.text = if (parts.isEmpty()) "فلتر" else "فلتر: " + parts.joinToString(" · ")
@@ -391,7 +391,7 @@ class PartiesActivity : ChildActivity() {
     private fun openFilterDialog() {
         val options = arrayOf(
             "كل الأرصدة", "عليهم فلوس", "لهم فلوس", "مصفّرين",
-            "الأكبر مديونية", "الأصغر مديونية", "الاسم أ←ي", "الاسم ي←أ",
+            "الأكبر مديونية", "الأصغر مديونية", "الاسم من الألف للياء", "الاسم من الياء للألف",
             if (partyFilter.hideZero) "إظهار اللي رصيدهم صفر" else "إخفاء اللي رصيدهم صفر",
             "مسح الفلتر",
         )

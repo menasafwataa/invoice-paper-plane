@@ -183,7 +183,7 @@ class ImportActivity : ChildActivity() {
         col.addView(TextView(this).apply {
             val purchase = invoiceType == "purchase" || invoiceType == "purchase_return"
             text = "السعر هيتحدد من طريقة التسعير اللي مختارها. لو مفيش سعر، هياخد سعر الملف.\n" +
-                (if (purchase) "الفاتورة شراء ⇒ السعر تكلفة." else "الفاتورة بيع ⇒ السعر سعر بيع.") +
+                (if (purchase) "الفاتورة شراء، يبقى السعر تكلفة." else "الفاتورة بيع، يبقى السعر سعر بيع.") +
                 " الملف ينفع مبيعات أو مشتريات — مفيش فرق."
             textSize = 13f
             setTextColor(Tokens.textMuted)

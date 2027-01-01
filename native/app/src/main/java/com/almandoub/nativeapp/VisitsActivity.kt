@@ -150,7 +150,7 @@ class VisitsActivity : ChildActivity() {
         val total = store.count(customerFilter, byFilter, fromFilter, toFilter, query)
         header.text = "الزيارات · $total" +
             (if (byFilter != null) " · " + byFilter else "") +
-            (if (fromFilter != null || toFilter != null) " · " + (fromFilter?.let { dateText(it) } ?: "…") + " ← " + (toFilter?.let { dateText(it) } ?: "…") else "")
+            (if (fromFilter != null || toFilter != null) " · " + (fromFilter?.let { dateText(it) } ?: "…") + " إلى " + (toFilter?.let { dateText(it) } ?: "…") else "")
         loadMore()
     }
 

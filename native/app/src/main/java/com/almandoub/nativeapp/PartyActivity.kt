@@ -215,7 +215,7 @@ class PartyActivity : ChildActivity() {
         for (r in st.rows) {
             val label = if (r.isVoucher) "سند ${r.number}" else "${r.label} ${r.number}"
             val tv = TextView(this).apply {
-                text = "${r.date} · $label · ${money(r.effect)} → ${money(r.running)}"
+                text = "${r.date} · $label · ${money(r.effect)} · ${money(r.running)}"
                 textSize = 15f
                 setTextColor(Tokens.barBg)
                 setPadding(0, 6, 0, 6)

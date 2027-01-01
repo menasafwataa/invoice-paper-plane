@@ -121,7 +121,7 @@ object UpdatePanel {
                 }
 
                 is Updater.State.NeedsPermission -> {
-                    status.text = "محتاج تسمح للبرنامج إنه يثبّت التحديث: الإعدادات ← تثبيت تطبيقات غير معروفة ← المندوب ← اسمح."
+                    status.text = "محتاج تسمح للبرنامج إنه يثبّت التحديث: الإعدادات ثم تثبيت تطبيقات غير معروفة ثم المندوب ثم اسمح."
                     status.setTextColor(Tokens.warningDark)
                     buttons.addView(action("افتح الإعدادات") { Installer.openPermissionSettings(activity) })
                     val offer = state.offer

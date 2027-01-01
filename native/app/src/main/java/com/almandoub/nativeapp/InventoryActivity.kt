@@ -284,7 +284,7 @@ class InventoryActivity : ChildActivity() {
             "newest" -> parts.add("الأحدث")
             "qty_desc" -> parts.add("الكمية الأكبر")
             "qty_asc" -> parts.add("الكمية الأصغر")
-            "name_desc" -> parts.add("الاسم ي←أ")
+            "name_desc" -> parts.add("الاسم من الياء للألف")
         }
         filterChip?.text = if (parts.isEmpty()) "فلتر" else "فلتر: " + parts.joinToString(" · ")
     }
@@ -292,7 +292,7 @@ class InventoryActivity : ChildActivity() {
     private fun openFilterDialog() {
         val options = arrayOf(
             "كل الأصناف", "خلص", "وصل حد الطلب", "فيه رصيد",
-            "الاسم أ←ي", "الاسم ي←أ", "الكمية الأكبر", "الكمية الأصغر", "مسح الفلتر",
+            "الاسم من الألف للياء", "الاسم من الياء للألف", "الكمية الأكبر", "الكمية الأصغر", "مسح الفلتر",
         )
         Tokens.dialog(this).setItems(options) { _, which ->
             itemFilter = when (which) {
