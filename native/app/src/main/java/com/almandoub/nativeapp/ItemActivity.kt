@@ -68,6 +68,22 @@ class ItemActivity : ChildActivity() {
         fewerLinesPurchases: Int,
         levels: List<BackupStore.ProductUnit> = emptyList(),
     ) {
+        // **طباعة/مشاركة حركة الصنف** (#91): الصنف وأرقامه وحركاته على ورقة واحدة — تُطبع أو
+        // تتبعت PDF بنفس مسار الفاتورة، والأرقام هي اللي على الشاشة بالحرف (مفيش حساب هنا).
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            setPadding(0, 0, 0, 12)
+        }
+        val printBtn = Tokens.action(this, "طباعة الحركة")
+        printBtn.setOnClickListener { printMovement(detail) }
+        val shareBtn = Tokens.action(this, "مشاركة PDF")
+        shareBtn.setOnClickListener { shareMovement(detail) }
+        val half = { v: View -> LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(4, 0, 4, 0) } }
+        bar.addView(printBtn, half(printBtn))
+        bar.addView(shareBtn, half(shareBtn))
+        col.addView(bar)
+
         col.addView(title(detail.name))
         if (!detail.code.isNullOrBlank()) col.addView(line("الكود: " + Tokens.ltr(detail.code!!)))
         if (!detail.altCode.isNullOrBlank()) col.addView(line("الرقم البديل: " + Tokens.ltr(detail.altCode!!)))
@@ -261,5 +277,65 @@ class ItemActivity : ChildActivity() {
             return out
         }
     }
+
+    /** ورقة حركة الصنف: الرصيد وتفصيله والحركات — نفس أرقام الشاشة. */
+    private fun movementHtml(d: BackupStore.ItemDetail): String {
+        val sb = StringBuilder()
+        for (m in d.movements.filter { !it.alreadyApplied }) {
+            sb.append(
+                "<tr><td>" + esc(m.date) + "</td><td>" + esc(m.label) + " " + esc(m.number) +
+                    "</td><td>" + Tokens.money(m.effect) + "</td></tr>",
+            )
+        }
+        return """
+            <!DOCTYPE html><html dir="rtl"><head><meta charset="utf-8">
+            <style>
+              body { font-family: sans-serif; padding: 12px; color: #222; }
+              h1 { font-size: 18px; margin: 0 0 2px 0; }
+              .sub { color: #666; font-size: 12px; margin-bottom: 10px; }
+              table { width: 100%; border-collapse: collapse; font-size: 12px; }
+              th, td { border-bottom: 1px solid #ddd; padding: 5px 4px; text-align: right; }
+              th { background: #f4f4f4; }
+              .k { color: #555; }
+            </style></head><body>
+            <h1>حركة الصنف: ${esc(d.name)}</h1>
+            <div class="sub">${esc(StoreInfo.name(this))}${if (d.code.isNullOrBlank()) "" else " · كود " + esc(d.code!!)}</div>
+            <table>
+              <tr><td class="k">المعروض</td><td>${Paper.qtyText(d.onHand)} ${esc(d.unit ?: "")}</td></tr>
+              <tr><td class="k">المخزّن في البرنامج</td><td>${Paper.qtyText(d.stored)}</td></tr>
+              <tr><td class="k">حركة المستندات</td><td>${Paper.qtyText(d.deltaUsed)}</td></tr>
+              <tr><td class="k">حد الطلب</td><td>${Paper.qtyText(d.minQty)}</td></tr>
+            </table>
+            <h1 style="margin-top:14px">الحركات (${d.unappliedCount})</h1>
+            <table>
+              <tr><th>التاريخ</th><th>المستند</th><th>الأثر</th></tr>
+              ${sb}
+            </table>
+            <div class="sub">المعروض = المخزّن + حركة المستندات. الحركات اللي قبل آخر جرد داخلة في المخزّن خلاص.</div>
+            </body></html>
+        """.trimIndent()
+    }
+
+    private fun printMovement(d: BackupStore.ItemDetail) {
+        val html = movementHtml(d)
+        val web = android.webkit.WebView(this)
+        web.settings.javaScriptEnabled = false
+        web.loadDataWithBaseURL(null, html, "text/html", "utf-8", null)
+        web.webViewClient = object : android.webkit.WebViewClient() {
+            override fun onPageFinished(view: android.webkit.WebView, url: String) {
+                val pm = getSystemService(android.content.Context.PRINT_SERVICE) as android.print.PrintManager
+                pm.print("حركة " + d.name, view.createPrintDocumentAdapter("item-movement"), null)
+            }
+        }
+    }
+
+    private fun shareMovement(d: BackupStore.ItemDetail) {
+        PdfShare.share(this, movementHtml(d), "حركة-" + d.name)
+    }
+
+    private fun esc(v: String?): String = (v ?: "")
+        .replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
 
 }
