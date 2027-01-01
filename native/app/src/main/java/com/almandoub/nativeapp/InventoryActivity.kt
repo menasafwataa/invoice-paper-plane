@@ -323,8 +323,10 @@ class InventoryActivity : ChildActivity() {
             runOnUiThread {
                 if (gen != generation) return@runOnUiThread
                 for (r in page) {
-                    // **حالة على كل سطر**: سالب / خلص / تحت الحد / متاح — السالب مش زي الصفر.
+                    // **حالة على كل سطر**: موقوف / سالب / خلص / تحت الحد / متاح
+                    // **الموقوف بيبان على السطر** — الصنف لسه في القايمة، بس مش بيتحطّ في فاتورة.
                     val shownStatus = when {
+                        r.stopped -> "موقوف"
                         r.onHand < -0.004 -> "سالب"
                         r.status.isNotEmpty() -> r.status
                         r.onHand <= 0 -> "خلص"

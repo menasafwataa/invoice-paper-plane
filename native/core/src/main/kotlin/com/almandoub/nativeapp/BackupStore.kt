@@ -248,6 +248,9 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 "unit2_name" to "TEXT", "unit2_factor" to "REAL", "unit2_price" to "REAL",
                 "qty_delta" to "REAL", "qty_on_hand" to "REAL", "count_ms" to "INTEGER",
                 "delta_after_count" to "REAL",
+                // **إيقاف الصنف** (قرار مينا ٧ ديسمبر): نفس اسم حقل القديم (`stopped_at`)، فالصنف
+                // الموقوف بيرجع موقوف من أي نسخة احتياطية قديمة. الفاضي = بيتباع.
+                "stopped_at" to "TEXT",
             ),
             "stock_movements" to listOf(
                 "product_id" to "TEXT", "warehouse_id" to "TEXT", "qty" to "REAL",
@@ -1146,7 +1149,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         projectOffers(row, id)
         sql.exec(
             "INSERT OR REPLACE INTO products(id, name, code, barcode, alt_code, qty, sale_price, cost_price, unit, min_qty, unit2_name, unit2_factor, unit2_price, " +
-                "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price, created_ms) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price, created_ms, stopped_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             listOf(
                 id, str(row, "name"), str(row, "code"), str(row, "barcode"), str(row, "alt_code"), num(row, "qty"), num(row, "sale_price"),
                 // **التكلفة المجهولة بتفضل NULL مش صفر**: الاستيراد بيكتب `null` للصنف اللي تكلفته
@@ -1157,6 +1160,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 str(row, "unit3_name"), num(row, "unit3_factor"), num(row, "unit3_price"),
                 str(row, "unit4_name"), num(row, "unit4_factor"), num(row, "unit4_price"),
                 num(row, "created_ms").toLong(),
+                str(row, "stopped_at"),
             ),
         )
     }
@@ -1572,6 +1576,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
     data class ItemDraft(
         val name: String,
         val code: String? = null,
+        /** **وقت الإيقاف** — فاضي معناه الصنف بيتباع. التعديل بيحافظ عليه (ما بيرجّعش صنف موقوف). */
+        val stoppedAt: String? = null,
         /** الباركود اللي على العلبة — بيتقرا بالكاميرا، ومش هو الكود. */
         val barcode: String? = null,
         /** **رقم بديل** — البحث بيلاقي الصنف بالكود أو بالبديل. */
@@ -1603,6 +1609,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val o = JSONObject()
         o.put("id", id)
         o.put("name", draft.name)
+        if (!draft.stoppedAt.isNullOrBlank()) o.put("stopped_at", draft.stoppedAt)
         o.put("code", draft.code ?: JSONObject.NULL)
         o.put("barcode", draft.barcode ?: JSONObject.NULL)
         o.put("alt_code", draft.altCode ?: JSONObject.NULL)
@@ -1694,6 +1701,40 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         return true
     }
 
+    /**
+     * **إيقاف صنف أو رجوعه للبيع** (قرار مينا ٧ ديسمبر): الصنف اللي اتعملت عليه فواتير ما يتشالش —
+     * بيتوقف. الموقوف بيختفي من قوايم البيع وصفحة الطلب، ويفضل في الفواتير والتقارير بنفس اسمه
+     * وسعره، وبيبان «موقوف» في قايمة الأصناف، وينفع يترجع في أي وقت.
+     *
+     * بيكتب في **الاتنين**: صف الملف (اللي بيتصدّر في النسخة الاحتياطية) والعمود المقروء بسرعة.
+     */
+    fun setItemStopped(id: String, stoppedAt: String?): String? {
+        val seq = chunkOf("products", id) ?: return "الصنف مش موجود"
+        val data = sql.query("SELECT data FROM chunks WHERE tbl = 'products' AND seq = ? LIMIT 1", listOf(seq))
+            .firstOrNull()?.get(0) as? ByteArray ?: return "الصنف مش موجود"
+        val text = java.util.zip.GZIPInputStream(data.inputStream(), 1 shl 15).reader(Charsets.UTF_8).readText()
+        val arr = JSONArray("[" + text + "]")
+        var updated: JSONObject? = null
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            if (o.optString("id") != id) continue
+            if (stoppedAt.isNullOrBlank()) o.remove("stopped_at") else o.put("stopped_at", stoppedAt)
+            updated = o
+        }
+        val row = updated ?: return "الصنف مش موجود"
+        val name = row.optString("name")
+        sql.transaction {
+            rewriteRows("products", { it.optString("id") == id }, listOf(row), setOf(seq))
+            sql.exec("UPDATE products SET stopped_at = ? WHERE id = ?", listOf(stoppedAt, id))
+            logAdd(
+                id, "item",
+                if (stoppedAt.isNullOrBlank()) "تشغيل" else "إيقاف",
+                "الصنف", null, name,
+            )
+        }
+        return null
+    }
+
     /** **حذف صنف**: بيترفض لو ليه حركة في أي مستند أو حركة مخزون — الكارت ما يختفيش وفيه تاريخ. */
     fun deleteItem(id: String): String? {
         sql.query("SELECT 1 FROM products WHERE id = ? LIMIT 1", listOf(id)).firstOrNull() ?: return "الصنف مش موجود"
@@ -1701,7 +1742,10 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
         val moves = (sql.query("SELECT COUNT(*) FROM stock_movements WHERE product_id = ?", listOf(id))
             .firstOrNull()?.get(0) as? Number)?.toInt() ?: 0
-        if (lines > 0 || moves > 0) return "الصنف ده في $lines بند و$moves حركة مخزون — ما ينفعش يتشال"
+        if (lines > 0 || moves > 0) {
+            return "الصنف ده في $lines بند و$moves حركة مخزون — ما ينفعش يتشال عشان تاريخه ما يضيعش. " +
+                "أوقفه بدل ما تشيله: هيختفي من البيع والطلب، ويفضل في الفواتير والتقارير."
+        }
         sql.transaction {
             val seq = chunkOf("products", id)
             if (seq != null) rewriteRows("products", { it.optString("id") == id }, emptyList(), setOf(seq))
@@ -5716,6 +5760,8 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val onHand: Double,
         val stored: Double,
         val minQty: Double,
+        /** **الصنف موقوف؟** بيبان في القايمة «موقوف» وما بيتحطّش في قوايم البيع. */
+        val stopped: Boolean = false,
     ) {
         /** «خلص» غير «وصل حد الطلب» — وصنف رصيده صفر وحد طلبه صفر مش «وصل حد الطلب». */
         val status: String
@@ -6137,7 +6183,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         val (where, args) = itemWhere(f)
         args.add(limit); args.add(offset)
         return sql.query(
-            "SELECT id, name, code, unit, qty_on_hand, qty, min_qty FROM products WHERE $where " +
+            "SELECT id, name, code, unit, qty_on_hand, qty, min_qty, COALESCE(stopped_at,'') FROM products WHERE $where " +
                 "ORDER BY " + itemOrder(f.sort) + " LIMIT ? OFFSET ?",
             args,
         ).map {
@@ -6149,22 +6195,29 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
                 onHand = Money.round2((it[4] as? Number)?.toDouble() ?: 0.0),
                 stored = (it[5] as? Number)?.toDouble() ?: 0.0,
                 minQty = (it[6] as? Number)?.toDouble() ?: 0.0,
+                stopped = (it[7] as? String).orEmpty().isNotBlank(),
             )
         }
     }
 
-    fun itemsPage(offset: Int, limit: Int, query: String? = null): List<ItemRow> {
+    /**
+     * **قايمة الأصناف للاختيار** (الفاتورة · الطلبية · قوايم الأسعار · اللافتات): الأصناف
+     * **الموقوفة مش بتظهر** — قرار مينا ٧ ديسمبر: الموقوف يختفي من قوايم البيع وصفحة الطلب.
+     * `includeStopped = true` للحالات اللي محتاجة تشوف الكل (زي البحث في المخزون).
+     */
+    fun itemsPage(offset: Int, limit: Int, query: String? = null, includeStopped: Boolean = false): List<ItemRow> {
+        val stopFilter = if (includeStopped) "" else " AND COALESCE(stopped_at,'') = ''"
         val q = query?.trim().orEmpty()
         val rows = if (q.isEmpty()) {
             sql.query(
-                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products ORDER BY name LIMIT ? OFFSET ?",
+                "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products WHERE 1=1$stopFilter ORDER BY name LIMIT ? OFFSET ?",
                 listOf(limit, offset),
             )
         } else {
             // **البحث بالكود أو الرقم البديل** — المندوب بيدوّر باللي مكتوب على العلبة.
             sql.query(
                 "SELECT id, name, code, alt_code, unit, qty_on_hand, qty, min_qty FROM products " +
-                    "WHERE name LIKE ? OR code LIKE ? OR alt_code LIKE ? OR barcode LIKE ? ORDER BY name LIMIT ? OFFSET ?",
+                    "WHERE (name LIKE ? OR code LIKE ? OR alt_code LIKE ? OR barcode LIKE ?)$stopFilter ORDER BY name LIMIT ? OFFSET ?",
                 listOf("%$q%", "%$q%", "%$q%", "%$q%", limit, offset),
             )
         }
@@ -6342,13 +6395,16 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
         /** **عروض الكميات** (نسبة/مبلغ/هدية) على كارت الصنف. */
         val offers: List<QtyOffer> = emptyList(),
         val altCode: String? = null,
+        /** **وقت إيقاف الصنف** — فاضي معناه بيتباع. شاشة التعديل بتحافظ عليه زي ما هو. */
+        val stoppedAt: String? = null,
     )
 
     fun itemDetail(id: String): ItemDetail? {
         val head = sql.query(
             """SELECT id, name, unit, qty, qty_delta, qty_on_hand, min_qty, count_ms, delta_after_count,
                       code, unit2_name, unit2_factor, unit2_price, sale_price, cost_price,
-                      unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price, barcode, alt_code
+                      unit3_name, unit3_factor, unit3_price, unit4_name, unit4_factor, unit4_price, barcode, alt_code,
+                      COALESCE(stopped_at,'')
                FROM products WHERE id = ? LIMIT 1""",
             listOf(id),
         ).firstOrNull() ?: return null
@@ -6437,6 +6493,7 @@ class BackupStore(val sql: Sql, private val dbBytesProvider: () -> Long = { 0L }
             tiers = qtyTiers(id),
             offers = qtyOffers(id),
             altCode = head[22] as? String,
+            stoppedAt = (head[23] as? String)?.ifBlank { null },
         )
     }
 
