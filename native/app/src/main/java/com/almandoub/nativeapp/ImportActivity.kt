@@ -368,9 +368,35 @@ class ImportActivity : ChildActivity() {
                     )
                 }
                 runOnUiThread {
-                    lines = out
-                    loadedName = name + (if (byOrder) " · الأعمدة بالترتيب" else "")
-                    build()
+                    // **حدود سطور الفاتورة** (قرار مينا، ١ يناير ٢٠٢٧): فاتورة بآلاف السطور مش حالة
+                    // حقيقية، والشاشة بتتعلّق من غير ما حد يعرف السبب. فوق ١٠٠٠ سطر مفيش استيراد،
+                    // وفوق ٣٠٠ سطر تأكيد. **ملفات العملاء والأصناف مش داخلة في الحد ده.**
+                    if (out.size > MAX_INVOICE_LINES) {
+                        lines = emptyList()
+                        loadedName = ""
+                        build()
+                        Tokens.dialog(this)
+                            .setTitle("الملف كبير")
+                            .setMessage("الفاتورة أكبر من $MAX_INVOICE_LINES سطر — قسّم الملف.")
+                            .setPositiveButton("تمام", null)
+                            .show()
+                        return@runOnUiThread
+                    }
+                    val proceed = {
+                        lines = out
+                        loadedName = name + (if (byOrder) " · الأعمدة بالترتيب" else "")
+                        build()
+                    }
+                    if (out.size > CONFIRM_INVOICE_LINES) {
+                        Tokens.dialog(this)
+                            .setTitle("الملف فيه ${out.size} سطر")
+                            .setMessage("الاستيراد هياخد وقت — تكمّل؟")
+                            .setPositiveButton("كمّل") { _, _ -> proceed() }
+                            .setNegativeButton("رجوع", null)
+                            .show()
+                    } else {
+                        proceed()
+                    }
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
@@ -661,6 +687,9 @@ class ImportActivity : ChildActivity() {
                         if (key.isNotBlank()) itemByName.getOrPut(key) { ArrayList() }.add(id)
                     }
                 }
+                // **اللي بيتعمل في نفس التشغيل بيتسجّل** (١ يناير ٢٠٢٧): الخرائط فوق مبنية من
+                // القاعدة قبل اللوب، فمن غير التسجيل ده صفّين متطابقين في نفس الملف بيتعملوا مرتين.
+                val dedupe = SheetDedupe()
                 // **معاملة واحدة**: لو التطبيق اتقفل في النص، مفيش استيراد جزئي.
                 db.sql.transaction {
                     for ((i, r) in data.withIndex()) {
@@ -672,9 +701,12 @@ class ImportActivity : ChildActivity() {
                         }
                         if (kindNow == "parties") {
                             val phone = cell("party_phone")?.let { PhoneNumbers.normalize(it) }?.ifEmpty { null }
+                            val nameKey = SheetImport.normalize(name)
+                            val madeKey = dedupe.partyKey(phone, nameKey)
+                            val madeId = dedupe.find(madeKey)
                             val byPhone = phone?.let { partyByPhone[it] }
-                            val byName = partyByName[SheetImport.normalize(name)]?.takeIf { it.size == 1 }?.firstOrNull()
-                            if (byPhone != null || byName != null) {
+                            val byName = partyByName[nameKey]?.takeIf { it.size == 1 }?.firstOrNull()
+                            if (madeId != null || byPhone != null || byName != null) {
                                 existing++
                                 if (existingNames.size < 3) existingNames.add(name)
                                 continue
@@ -690,7 +722,7 @@ class ImportActivity : ChildActivity() {
                                     continue
                                 }
                             }
-                            db.saveParty(
+                            val newPartyId = db.saveParty(
                                 BackupStore.PartyDraft(
                                     kind = partyKind,
                                     name = name,
@@ -698,18 +730,22 @@ class ImportActivity : ChildActivity() {
                                     openingBalance = SheetImport.number(cell("opening_balance")) ?: 0.0,
                                 )
                             )
+                            dedupe.remember(madeKey, newPartyId)
                         } else {
                             val code = cell("product_code")
                             val barcode = cell("barcode")
+                            val nameKey = SheetImport.normalize(name)
+                            val madeKey = dedupe.itemKey(code, barcode, nameKey)
+                            val madeId = dedupe.find(madeKey)
                             val byCode = code?.trim()?.lowercase()?.let { itemByCode[it] }
                             val byBarcode = barcode?.trim()?.lowercase()?.let { itemByBarcode[it] }
-                            val byName = itemByName[SheetImport.normalize(name)]?.takeIf { it.size == 1 }?.firstOrNull()
-                            if (byCode != null || byBarcode != null || byName != null) {
+                            val byName = itemByName[nameKey]?.takeIf { it.size == 1 }?.firstOrNull()
+                            if (madeId != null || byCode != null || byBarcode != null || byName != null) {
                                 existing++
                                 if (existingNames.size < 3) existingNames.add(name)
                                 continue
                             }
-                            db.saveItem(
+                            val newItemId = db.saveItem(
                                 BackupStore.ItemDraft(
                                     name = name,
                                     code = code,
@@ -721,6 +757,7 @@ class ImportActivity : ChildActivity() {
                                     minQty = SheetImport.number(cell("reorder_level")) ?: 0.0,
                                 )
                             )
+                            dedupe.remember(madeKey, newItemId)
                         }
                         created++
                     }
@@ -773,6 +810,10 @@ class ImportActivity : ChildActivity() {
     companion object {
         private const val REQUEST_FILE = 8301
         private const val MAX_ROWS = 5000
+        /** **أقصى عدد سطور لفاتورة مستوردة** (قرار مينا، ١ يناير ٢٠٢٧): فوق كده مفيش استيراد. */
+        private const val MAX_INVOICE_LINES = 1000
+        /** **من كام سطر نسأل قبل ما نكمّل** — الاستيراد بيملأ الشاشة سطر سطر. */
+        private const val CONFIRM_INVOICE_LINES = 300
 
         /** مفتاح السطور اللي بترجع للفاتورة (JSON array). */
         const val EXTRA_LINES = "invoice_lines"

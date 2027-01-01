@@ -167,17 +167,18 @@ class ReportScreenActivity : ChildActivity() {
             // **تحذير البنود**: الأرقام دي محسوبة من بنود المستندات، وفيه فواتير شراء بنودها
             // أقل من إجماليها (بيانات قديمة) — فالأرقام ممكن تكون أقل من الحقيقة. بيتحسب في
             // الخلفية مع التقرير نفسه، وبيختفي خالص لو مفيش حركة في الفترة.
+            // **كل سبب بيتحسب لوحده** (١ يناير ٢٠٢٧): قبل كده التحذير كله كان مربوط بعدد فواتير
+            // الشراء «بنودها أقل من إجماليها»، فبنود المبيعات بتكلفة صفر (ربح ١٠٠٪ وهمي) كانت
+            // بتعدي من غير أي تنبيه على قاعدة نضيفة. الأرقام نفسها ما اتغيّرتش — التحذير بس.
             val warn = try {
                 val db2 = AndroidDb.get(this)
                 val fewer = db2.purchasesWithFewerLinesThanTotal()
-                if (fewer <= 0) "" else if (kind == Reports.Kind.PROFIT) {
-                    val uncosted = db2.itemProfitReport(from, to, 0).uncostedLines
-                    "الأرقام محسوبة من بنود الفواتير. فيه $fewer فاتورة شراء بنودها أقل من إجماليها، " +
-                        "و$uncosted بند من غير تكلفة مسجّلة — يعني الربح الحقيقي ممكن يكون مختلف."
+                val uncosted = if (kind == Reports.Kind.PROFIT) {
+                    db2.itemProfitReport(from, to, 0).uncostedLines
                 } else {
-                    "الأرقام محسوبة من بنود الفواتير. فيه $fewer فاتورة شراء بنودها أقل من إجماليها " +
-                        "— يعني الأرقام ممكن تكون أقل من الحقيقة."
+                    0
                 }
+                ProfitWarning.text(profit = kind == Reports.Kind.PROFIT, fewer = fewer, uncosted = uncosted)
             } catch (e: Throwable) {
                 ""
             }
