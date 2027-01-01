@@ -99,3 +99,16 @@ class MessageAlarmReceiver : BroadcastReceiver() {
         MessageScheduler.reschedule(context)
     }
 }
+
+/**
+ * **بعد إعادة تشغيل التليفون**: أندرويد بيمسح المنبّهات، فبنعيد جدولة أقرب رسالة مستنية.
+ * مالوش أي صلاحية غير إنه يقرا الرسائل المتأخرة من قاعدة التطبيق ويكتب منبّه واحد.
+ */
+class MessageBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action == Intent.ACTION_BOOT_COMPLETED || action == Intent.ACTION_MY_PACKAGE_REPLACED) {
+            MessageScheduler.reschedule(context)
+        }
+    }
+}

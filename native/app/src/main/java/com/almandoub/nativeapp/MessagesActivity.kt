@@ -35,12 +35,27 @@ class MessagesActivity : ChildActivity() {
             finish()
             return
         }
+        askNotificationPermissionOnce()
         build()
     }
 
     override fun onResume() {
         super.onResume()
         if (allowed) build()
+    }
+
+    /**
+     * **إذن الإشعارات (أندرويد ١٣+)**: من غيره التنبيه مش بيظهر خالص. بنسأل مرة واحدة أول ما
+     * الشاشة تفتح، ولو المستخدم رفض بنحترم الرفض وما بنزنّقش تاني.
+     */
+    private fun askNotificationPermissionOnce() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val prefs = getSharedPreferences("almandoub-native-prefs", MODE_PRIVATE)
+        val granted = checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted || prefs.getBoolean("notif_permission_asked", false)) return
+        prefs.edit().putBoolean("notif_permission_asked", true).apply()
+        requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4410)
     }
 
     private fun build() {

@@ -6,6 +6,8 @@
 
     <!-- تنبيه الرسائل المجدولة: إشعار + منبّه دقيق لو النظام سمح. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- إعادة جدولة الرسائل المجدولة بعد إعادة تشغيل التليفون. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
 
@@ -187,5 +189,16 @@
         <receiver
             android:name=".MessageAlarmReceiver"
             android:exported="false" />
+
+        <!-- **بعد إعادة التشغيل**: المنبّهات بتضيع، فبنجدول الرسائل المتأخرة تاني. -->
+        <receiver
+            android:name=".MessageBootReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

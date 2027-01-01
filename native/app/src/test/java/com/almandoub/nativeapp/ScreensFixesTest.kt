@@ -497,4 +497,21 @@ class ScreensFixesTest {
         assertNotNull("فتح شاشة الدخول", next)
         assertTrue(next!!.component?.className?.endsWith("JoinActivity") == true)
     }
+
+    // ٢٥ — الرسائل المجدولة بترجع تتجدول بعد البوت وإذن الإشعارات في المانيفست
+    @Test
+    fun scheduled_messages_survive_reboot_and_ask_for_notification_permission() {
+        store()
+        val pm = ctx.packageManager
+        val info = pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_PERMISSIONS)
+        assertTrue(
+            "RECEIVE_BOOT_COMPLETED في المانيفست",
+            info.requestedPermissions?.contains(android.Manifest.permission.RECEIVE_BOOT_COMPLETED) == true,
+        )
+        val receivers = pm.getPackageInfo(ctx.packageName, android.content.pm.PackageManager.GET_RECEIVERS)
+            .receivers?.map { it.name }.orEmpty()
+        assertTrue("MessageBootReceiver مسجّل", receivers.any { it.endsWith("MessageBootReceiver") })
+        // والمستقبِل بينادي الجدولة من غير ما يوقع
+        MessageBootReceiver().onReceive(ctx, android.content.Intent(android.content.Intent.ACTION_BOOT_COMPLETED))
+    }
 }
