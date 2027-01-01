@@ -97,6 +97,10 @@ class InventoryActivity : ChildActivity() {
             setOnClickListener { startActivity(Intent(this@InventoryActivity, ItemEditActivity::class.java)) }
         })
 
+        // **قايمة النواقص**: الأصناف اللي وصلت حد الطلب أو خلصت، والكمية اللي تتطلب — تتطبع أو تتبعت.
+        root.addView(Tokens.action(this, "قايمة النواقص").apply {
+            setOnClickListener { startActivity(Intent(this@InventoryActivity, ShoppingListActivity::class.java)) }
+        })
         empty = TextView(this).apply {
             textSize = 14f
             setTextColor(Tokens.textMuted)
