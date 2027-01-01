@@ -27,8 +27,8 @@ class EmptyReportTest {
     fun every_report_says_there_is_no_data_instead_of_zero() {
         val store = emptyStore()
         for (kind in Reports.Kind.values()) {
-            // **الأرباح ليها بوابة**: مش بتتقري من `sheet` خالص — ليها تست لوحده تحت.
-            if (kind == Reports.Kind.PROFIT) continue
+            // **الأرباح وأعمار الديون ليهم بوابة**: مش بيتقروا من `sheet` خالص — ليهم تستات لوحدهم.
+            if (kind == Reports.Kind.PROFIT || kind == Reports.Kind.AGING) continue
             val sheet = Reports.sheet(store, kind, "2026-12-01", "2026-12-31", "2026-12-31")
             // **BY_EMPLOYEE** لسه مربوط ببيانات مش موجودة أصلًا (الموظف على الفاتورة)، ورسالته
             // بتقول كده بالنص — فالمطلوب منه يشرح، مش كلمة «مفيش» بالذات.

@@ -113,7 +113,8 @@ object Reports {
         Kind.INVOICES -> invoices(db, from, to, now)
         Kind.BY_SUPPLIER -> bySupplier(db, from, to, now)
         Kind.TAX -> tax(db, from, to, now)
-        Kind.AGING -> aging(db, from, to, today, now)
+        // **أعمار الديون كمان**: ليها بوابة وتصريح، ومش بتتحسب من هنا خالص.
+        Kind.AGING -> error("أعمار الديون بتتفتح بالتصريح المدفوع بس — استخدم Reports.aging(db, from, to, today, now, grant).")
         Kind.DEBTORS -> debtors(db, from, to, now)
     }
 
@@ -741,7 +742,14 @@ object Reports {
         to: String,
         today: String,
         now: Instant = Instant.now(),
+        /**
+         * **البوابة في الـcore مش في الشاشة** (`D10`، ١ يناير ٢٠٢٧): تقرير الأرباح كان بياخد
+         * تصريح هنا، وأعمار الديون كانت البوابة بتاعتها في `ReportScreenActivity` بس. أي مسار
+         * تاني للتقرير (تصدير، شاشة جديدة، نداء مباشر) كان بيعدّي من غير ما يسأل.
+         */
+        grant: PaidEntitlement,
     ): Sheet {
+        require(grant.covers(PaidFeature.AGING)) { "أعمار الديون محتاجة تصريح مدفوع للميزة دي." }
         val todayDate = try { LocalDate.parse(today) } catch (e: Throwable) { LocalDate.now(BackupStore.CAIRO) }
         fun table(types: List<String>): List<List<String>> = db.reportRows(
             """SELECT COALESCE(i.party_key, i.party_id, ''),

@@ -68,6 +68,18 @@ class PaidFeaturesTest {
     }
 
     @Test
+    fun a_grant_covers_its_own_feature_only() {
+        // **أعمار الديون بتتفحص في الـcore** (`D10`): تصريح Excel ما بيفتحهاش، وتصريحها ما بيفتحش الأرباح.
+        val paid = Entitlement.Paid("2027-06-30", "ABCDE-FGHIJ", 10)
+        val excel = PaidEntitlement.grant(PaidFeature.EXCEL, paid)!!
+        val aging = PaidEntitlement.grant(PaidFeature.AGING, paid)!!
+        assertFalse("تصريح Excel ما بيفتحش أعمار الديون", excel.covers(PaidFeature.AGING))
+        assertFalse("تصريح أعمار الديون ما بيفتحش الأرباح", aging.covers(PaidFeature.PROFIT))
+        assertTrue("تصريح أعمار الديون بيفتح أعمار الديون", aging.covers(PaidFeature.AGING))
+        assertNull("ومفيش تصريح من غير دفع", PaidEntitlement.grant(PaidFeature.AGING, Entitlement.Free("مش مفعّلة")))
+    }
+
+    @Test
     fun every_paid_feature_names_a_real_permission() {
         val keys = PERMISSION_KEYS.map { it.key }.toSet()
         for (f in PaidFeature.values()) {

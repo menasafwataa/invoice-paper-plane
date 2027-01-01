@@ -136,11 +136,29 @@ class ProfitReportTest {
         assertEquals(2, sheet.blocks.first().rows.size)
     }
 
+    private fun agingGrant(): PaidEntitlement =
+        PaidEntitlement.grant(PaidFeature.AGING, Entitlement.Paid("2027-06-30", "ABCDE-FGHIJ", 10))!!
+
+    @Test
+    fun aging_refuses_a_grant_for_another_feature() {
+        // **التصريح مش عام**: تصريح Excel ما بيفتحش أعمار الديون — الحكم في الـcore مش في الشاشة.
+        val (store, conn) = open()
+        seed(conn)
+        val excel = PaidEntitlement.grant(PaidFeature.EXCEL, Entitlement.Paid("2027-06-30", "ABCDE-FGHIJ", 10))!!
+        var refused = false
+        try {
+            Reports.aging(store, "2026-12-01", "2026-12-31", "2026-12-31", grant = excel)
+        } catch (e: IllegalArgumentException) {
+            refused = true
+        }
+        assertTrue("تصريح غلط لازم يترفض في الـcore", refused)
+    }
+
     @Test
     fun aging_counts_what_is_still_due_and_leaves_returns_out() {
         val (store, conn) = open()
         seed(conn)
-        val sheet = Reports.aging(store, "2026-12-01", "2026-12-31", "2026-12-31")
+        val sheet = Reports.aging(store, "2026-12-01", "2026-12-31", "2026-12-31", grant = agingGrant())
         val v = sheet.summary.associate { it.label to it.value }
         assertEquals("٩٧٠ + ٤٠٠ + ١٠٠", Paper.money(1470.0), v["إجمالي اللي على العملاء"])
         assertEquals(Paper.money(300.0), v["للموردين — إجمالي"])

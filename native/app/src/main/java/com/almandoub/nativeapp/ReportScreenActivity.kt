@@ -31,7 +31,8 @@ class ReportScreenActivity : ChildActivity() {
     private val actions = ArrayList<View>()
     private var sheet: Reports.Sheet? = null
     private var kind: Reports.Kind = Reports.Kind.PROFIT
-    private var profitGrant: PaidEntitlement? = null
+    /** التصريح المدفوع للتقرير الحالي (أرباح أو أعمار ديون) — بيطلع من البوابة فوق. */
+    private var paidGrant: PaidEntitlement? = null
     private var from: String = ""
     private var to: String = ""
 
@@ -52,8 +53,8 @@ class ReportScreenActivity : ChildActivity() {
             else -> null
         }
         if (gate != null) {
-            profitGrant = PaidGate.grant(this, gate)
-            if (profitGrant == null) {
+            paidGrant = PaidGate.grant(this, gate)
+            if (paidGrant == null) {
                 finish()
                 return
             }
@@ -137,13 +138,19 @@ class ReportScreenActivity : ChildActivity() {
                 val db = AndroidDb.get(this)
                 val today = dateText(Instant.now().toString())
                 val day = try { cairoDay(Instant.now().toString()) } catch (e: Throwable) { "" }
-                if (kind == Reports.Kind.PROFIT) {
-                    // **الأرباح بتتحسب بالتصريح بس** — والتصريح اتصدر من البوابة فوق.
-                    val grant = profitGrant
-                        ?: throw IllegalStateException("تقرير الأرباح محتاج تفعيل.")
-                    Reports.profit(db, from, to, grant = grant)
-                } else {
-                    Reports.sheet(db, kind, from, to, day.ifBlank { today })
+                // **التقريرين المدفوعين بيتحسبوا بالتصريح بس** — والتصريح اتصدر من البوابة فوق.
+                when (kind) {
+                    Reports.Kind.PROFIT -> {
+                        val grant = paidGrant
+                            ?: throw IllegalStateException("تقرير الأرباح محتاج تفعيل.")
+                        Reports.profit(db, from, to, grant = grant)
+                    }
+                    Reports.Kind.AGING -> {
+                        val grant = paidGrant
+                            ?: throw IllegalStateException("أعمار الديون محتاجة تفعيل.")
+                        Reports.aging(db, from, to, day.ifBlank { today }, grant = grant)
+                    }
+                    else -> Reports.sheet(db, kind, from, to, day.ifBlank { today })
                 }
             } catch (e: Throwable) {
                 runOnUiThread {
