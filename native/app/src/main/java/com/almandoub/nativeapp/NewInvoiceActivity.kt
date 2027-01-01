@@ -56,6 +56,12 @@ class NewInvoiceActivity : ChildActivity() {
     private var saving = false
     /** المستخدم كتب في خانة المدفوع بنفسه؟ (صفر مكتوب ≠ خانة ما اتلمستش). */
     private var paidTouched = false
+    /** **المستند المحفوظ**: نوعه وعلم مدفوعيته وأثره على رصيد الطرف — مرجع أي تغيير في التعديل. */
+    private var loadedType: String? = null
+    private var loadedRecorded: Boolean? = null
+    private var loadedEffect: Double? = null
+    /** دوس «احفظ» والقاعدة لسه بتفتح: بنكمّل أول ما تجهز بدل توست «جرّب تاني». */
+    private var pendingSave = false
     private var extraRaw: String? = null
     /** مبلغ الإضافات وقت الفتح — لو المستخدم غيّره، أسماء السطور القديمة ما تفضلش معلّقة برقم قديم. */
     private var loadedExtra: Double? = null
@@ -236,16 +242,20 @@ class NewInvoiceActivity : ChildActivity() {
                     }
                     refreshAvailable()
                     recalc()
+                    if (pendingSave) { pendingSave = false; save() }
                 } catch (ignored: Throwable) {
                 }
             }
         }
     }
 
-    /** القاعدة لسه بتيجي؟ بنقول للمستخدم بدل ما نرمي استثناء. */
+    /**
+     * **القاعدة لسه بتيجي؟ بنأجّل الحفظ لما تجهز** — قاعدة مينا: مفيش شاشة تحميل ومفيش
+     * «جرّب تاني بعد لحظة» على شاشة الفاتورة. الشاشة بتفتح كاملة، والحفظ بيستنى ثانية.
+     */
     private fun dbReady(): Boolean {
         if (::db.isInitialized) return true
-        android.widget.Toast.makeText(this, "لسه بيفتح… جرّب تاني بعد لحظة", android.widget.Toast.LENGTH_SHORT).show()
+        pendingSave = true
         return false
     }
 
@@ -575,6 +585,20 @@ class NewInvoiceActivity : ChildActivity() {
         r.expiryChip?.text = if (r.expiry == null) "تاريخ الصلاحية: —" else "تاريخ الصلاحية: " + Tokens.ltr(r.expiry!!)
     }
 
+    /**
+     * **علم «المدفوع متسجل»**: فاتورة جديدة → من الشاشة (نقدي فاضي = مدفوع بالكامل، وكتابة صفر
+     * بإيد المستخدم = مادفعش). **تعديل مستند** → يفضل زي ما هو مخزّن إلا لو المستخدم كتب في
+     * خانة المدفوع أو غيّر النوع بنفسه (وساعتها بيتحذّر بالفرق قبل الحفظ).
+     */
+    private fun recordedFlag(): Boolean {
+        val screen = !(type == "cash_sale" && paidValue() == 0.0 && !paidTouched)
+        if (invoiceId == null) return screen
+        val stored = loadedRecorded ?: return screen
+        if (paidTouched) return screen
+        if (type != loadedType) return screen
+        return stored
+    }
+
     private fun draft(): BackupStore.InvoiceDraft {
         val lines = rows.map {
             BackupStore.DraftLine(
@@ -633,7 +657,7 @@ class NewInvoiceActivity : ChildActivity() {
             // **بيع نقدي مدفوعه صفر ومحدش كتب حاجة = مدفوع بالكامل** (قاعدة الويب للبيانات القديمة).
             // **صفر مكتوب بإيد المستخدم ≠ خانة ما اتلمستش**: النقدي الفاضي مدفوع بالكامل،
             // والنقدي اللي فيه صفر مكتوب يعني «مادفعش» ويفضل دين.
-            paymentRecorded = !(type == "cash_sale" && paidValue() == 0.0 && !paidTouched),
+            paymentRecorded = recordedFlag(),
             notes = notes.text.toString().trim().ifEmpty { null },
             footerNote = InvoiceFooterNote.normalize(footerNote.text.toString()).ifEmpty { null },
             overrideTotal = storedTotal?.takeIf { !linesDirty },
@@ -1528,6 +1552,15 @@ class NewInvoiceActivity : ChildActivity() {
         paintRep()
         storedTotal = d.total
         storedTax = d.taxAmount
+        // **نوع المستند وعلم مدفوعيته وأثره على الرصيد وقت الفتح** — أي تغيير بعد كده لازم
+        // يبان بالرقم قبل الحفظ، وإلا تحويل آجل↔نقدي بيمسح أو بيخلق دين بالسكوت.
+        loadedType = d.type
+        val meta = db.dumpQuery(
+            "SELECT COALESCE(payment_recorded,0), COALESCE(party_effect,0) FROM invoices WHERE id = ? LIMIT 1",
+            listOf(id),
+        ).firstOrNull()
+        loadedRecorded = ((meta?.get(0) as? Number)?.toInt() ?: 0) != 0
+        loadedEffect = (meta?.get(1) as? Number)?.toDouble() ?: 0.0
         taxRate = d.taxRate
         extraRaw = d.extraChargesRaw
         loadedExtra = d.extraCharges
@@ -1632,9 +1665,22 @@ class NewInvoiceActivity : ChildActivity() {
         } else {
             "هيتحفظ بإجمالي $totalText (من البنود" + (if (d.tax != 0.0) " + ضريبة القيمة المضافة ${Paper.money(d.tax)}" else "") + ")"
         }
+        // **تغيير النوع بيحرّك رصيد الطرف**: بنقول الفرق بالرقم قبل الحفظ — من غير ما فلوس تتحرك.
+        val typeWarning = run {
+            val was = loadedType ?: return@run ""
+            if (invoiceId == null || type == was) return@run ""
+            val before = loadedEffect ?: 0.0
+            val after = invoiceEffect(type, d.total, d.paidTotal, d.paymentRecorded, d.refundCash)?.amount ?: 0.0
+            val diff = Money.round2(after - before)
+            if (Math.abs(diff) <= 0.004) return@run ""
+            val wasName = types.firstOrNull { it.first == was }?.second ?: was
+            val nowName = types.firstOrNull { it.first == type }?.second ?: type
+            "⚠ النوع اتغيّر من «$wasName» لـ«$nowName» — رصيد الطرف هيتغيّر بـ ${Paper.money(diff)} من غير ما فلوس تتحرك."
+        }
         // **التحذير جزء من رسالة الحفظ**: لو فيه بيع تحت التكلفة أو كمية أكبر من المتاح،
         // المستخدم بيقراه هنا قبل ما يدوس «احفظ» — تحذير مش منع.
-        val fullMsg = if (lastGuardText.isEmpty()) msg else msg + "\n\n⚠ " + lastGuardText
+        val warnings = listOf(typeWarning, lastGuardText).filter { it.isNotEmpty() }
+        val fullMsg = if (warnings.isEmpty()) msg else msg + "\n\n" + warnings.joinToString("\n\n⚠ ")
         Tokens.dialog(this)
             .setMessage(fullMsg)
             .setNegativeButton("رجوع", null)
@@ -1652,7 +1698,11 @@ class NewInvoiceActivity : ChildActivity() {
                         if (id == null) {
                             db.saveInvoice(d, newId)
                         } else {
-                            db.updateInvoice(id, d)
+                            // **الفشل الصامت ممنوع**: `updateInvoice` بترجّع false لما المستند يكون
+                            // اتشال (استعادة أو شاشة تانية). قبل كده كنا بنقفل الشاشة والبيانات تضيع.
+                            if (!db.updateInvoice(id, d)) {
+                                throw IllegalStateException("المستند مش موجود — يمكن اتشال من شاشة تانية. مفيش حاجة اتحفظت.")
+                            }
                         }
                         runOnUiThread { progress.dismiss(); finish() }
                         null
