@@ -37,12 +37,17 @@ object IppClient {
         // **IPPS الأول** (١ يناير ٢٠٢٧): نفس IPP بس فوق TLS على ٦٣١. لو الطابعة بتدعمه، الفاتورة
         // بتروح مشفّرة ومحدش على الواي فاي بيقراها. طابعات كتير بشهادة موقّعة ذاتيًا بترفض،
         // وساعتها بنكمّل على المسار العادي — والتحذير مكتوب في شاشة الطباعة.
-        val secureStatus = try {
-            printJobSecure(host, port, pdf, jobName)
-        } catch (e: Throwable) {
-            -1
+        // **مسارات IPPS**: طابعات كتير بتحط الـIPP على `/ipp` أو الجذر مش `/ipp/print`، ومهلة
+        // ١٥ ثانية على طابعة بتقبل الاتصال وتسكت كانت بتوقّف الطباعة. مهل قصيرة + تجربة المسارات
+        // التلاتة، وبعدها المسار العادي. (١ يناير ٢٠٢٧)
+        for (path in IPPS_PATHS) {
+            val secureStatus = try {
+                printJobSecure(host, port, pdf, jobName, path)
+            } catch (e: Throwable) {
+                -1
+            }
+            if (secureStatus == 0) return Sent(true, "اتطبعت على الطابعة (متشفّرة)", "IPPS")
         }
-        if (secureStatus == 0) return Sent(true, "اتطبعت على الطابعة (متشفّرة)", "IPPS")
 
         val ipp = try {
             val status = printJob(host, port, pdf, jobName)
@@ -154,16 +159,20 @@ object IppClient {
         return out.toByteArray()
     }
 
+    /** مسارات IPPS اللي بتتجرّب بالترتيب — من الأكثر شيوعًا للأقل. */
+    private val IPPS_PATHS = listOf("/ipp/print", "/ipp", "/")
+
     /** IPP فوق TLS (IPPS). بيرمي استثناء لو الشهادة مش مقبولة — واللي بينادي بيكمّل عادي. */
-    fun printJobSecure(host: String, port: Int, pdf: ByteArray, jobName: String): Int {
-        val printerUri = "ipps://$host:$port/ipp/print"
+    fun printJobSecure(host: String, port: Int, pdf: ByteArray, jobName: String, path: String = "/ipp/print"): Int {
+        val printerUri = "ipps://$host:$port$path"
         val body = request(printerUri, jobName, pdf)
-        val connection = (URL("https://$host:$port/ipp/print").openConnection()
+        val connection = (URL("https://$host:$port$path").openConnection()
             as javax.net.ssl.HttpsURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
-            connectTimeout = 3000
-            readTimeout = 15000
+            // **مهل قصيرة**: لو الطابعة بتقبل الاتصال وتسكت، ما نعلّقش الطباعة ١٥ ثانية.
+            connectTimeout = 1200
+            readTimeout = 3000
             sslSocketFactory = javax.net.ssl.SSLContext.getDefault().socketFactory
             setRequestProperty("Content-Type", "application/ipp")
             setFixedLengthStreamingMode(body.size)

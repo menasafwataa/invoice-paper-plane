@@ -16,6 +16,7 @@ import java.io.FileInputStream
 @Config(sdk = [33])
 class VouchersListTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun store(): BackupStore {

@@ -15,6 +15,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class StatementPeriodTest {
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun sale(s: BackupStore, party: String, day: String, amount: Double, paid: Double = 0.0): String {

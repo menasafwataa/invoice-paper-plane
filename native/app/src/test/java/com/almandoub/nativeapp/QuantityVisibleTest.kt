@@ -29,6 +29,7 @@ import java.io.FileOutputStream
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class QuantityVisibleTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun store(): BackupStore {

@@ -25,6 +25,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33], qualifiers = "ar-rEG-w411dp-h891dp-xhdpi")
 class ReportScreenActionsTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun settle() {

@@ -22,6 +22,7 @@ import java.io.File
 @Config(sdk = [33])
 class BarcodeMigrationTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
     private val dbName = "almandoub-native.db"
 

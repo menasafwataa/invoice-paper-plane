@@ -34,12 +34,41 @@ object EncryptedDb {
     /** أول ١٦ بايت في أي قاعدة SQLite عادية. */
     private val PLAIN_HEADER = "SQLite format 3".toByteArray(Charsets.US_ASCII)
 
-    /** مقبض القاعدة المفتوحة. */
-    class Handle(val db: CipherDb, private val file: File) : Closeable {
-        val sql: Sql = SqlCipherSql(db)
-        override fun close() {
-            try { db.close() } catch (ignored: Throwable) {}
+    /**
+     * **مفتاح التستات بس — ممنوع تتغيّر من كود التطبيق.**
+     *
+     * مكتبة SQLCipher الأصلية (`libsqlcipher.so`) مش بتتحمّل في تستات الوحدة على الـJVM
+     * (Robolectric)، فأي تست بيفتح قاعدة كان بيفشل بـ`UnsatisfiedLinkError`. الخاصية دي بتخلي
+     * التست يفتح SQLite عادي **بدل** SQLCipher.
+     *
+     * - القيمة الافتراضية **`false`**، ومفيش أي كود إنتاج بيغيّرها (مفيش كشف بيئة زي
+     *   `Build.FINGERPRINT` — ده باب خلفي لو اتزوّر).
+     * - التستات بس هي اللي بتحطها `true` في التجهيز.
+     * - `EncryptedDbGuardTest` بيثبت إن الافتراضي `false` وإن المسار الحقيقي لسه بيمر على SQLCipher.
+     */
+    /** القيمة المعلنة للافتراضي — التست بيتأكد منها بدل ما يقرا الخاصية (بتتغيّر في التستات). */
+    internal const val FORCE_PLAIN_DEFAULT = false
+
+    @Volatile
+    internal var forcePlainForTests: Boolean = FORCE_PLAIN_DEFAULT
+
+    /** مقبض القاعدة المفتوحة — SQLCipher في الإنتاج، SQLite عادي في التستات بس. */
+    class Handle(
+        private val cipher: CipherDb?,
+        private val plain: android.database.sqlite.SQLiteDatabase?,
+        private val file: File,
+    ) : Closeable {
+        val sql: Sql = when {
+            cipher != null -> SqlCipherSql(cipher)
+            plain != null -> AndroidSql(plain)
+            else -> throw IllegalStateException("مقبض القاعدة فاضي — مفيش قاعدة اتفتحت")
         }
+
+        override fun close() {
+            try { cipher?.close() } catch (ignored: Throwable) {}
+            try { plain?.close() } catch (ignored: Throwable) {}
+        }
+
         fun path(): String = file.path
     }
 
@@ -102,10 +131,33 @@ object EncryptedDb {
     fun open(context: Context, name: String, version: Int): Handle = synchronized(OPEN_LOCK) {
         val app = context.applicationContext
         loadLibraries(app)
-        val pass = passphrase(app)
         val file = app.getDatabasePath(name)
         file.parentFile?.mkdirs()
 
+        // **مسار التستات** (١ يناير ٢٠٢٧): SQLite عادي، قبل أي لمسة لمكتبة التشفير.
+        // ممنوع في الإنتاج: الافتراضي `false` ومفيش كود تطبيق بيغيّرها.
+        if (forcePlainForTests) {
+            val plainDb = android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(file, null)
+            if (plainDb.version < version) {
+                try { plainDb.version = version } catch (ignored: Throwable) {}
+            }
+            return Handle(cipher = null, plain = plainDb, file = file)
+        }
+
+        val pass = passphrase(app)
+
+        // **المفتاح ضاع؟** (١ يناير ٢٠٢٧): قاعدة مشفّرة موجودة ومفيش مفتاح محفوظ ⇒ **ممنوع**
+        // نولّد مفتاح جديد. التوليد الجديد بيفتح القاعدة كأنها تالفة («file is not a database»)
+        // والشاشة بتعرض زرار «مسح» اللي بيمسح بيانات الشركة. الرسالة لازم تقول السبب والحل.
+        if (file.exists() && isEncrypted(file)) {
+            val stored = try { SecureStore.get(app, PASS_KEY) } catch (e: Throwable) { null }
+            if (stored.isNullOrBlank()) {
+                throw IllegalStateException(
+                    "مفتاح تشفير القاعدة مش موجود على التليفون. القاعدة اللي عليه مشفّرة ومش بتتفتح " +
+                        "غير بالمفتاح ده — استرجع نسخة احتياطية من شاشة «نسخة احتياطية». متمسحش البيانات.",
+                )
+            }
+        }
         if (file.exists() && !isEncrypted(file)) {
             upgradePlain(file, pass)
         }
@@ -114,7 +166,7 @@ object EncryptedDb {
         if (db.version < version) {
             try { db.version = version } catch (ignored: Throwable) {}
         }
-        Handle(db, file)
+        Handle(cipher = db, plain = null, file = file)
     }
 
     /**
@@ -122,6 +174,22 @@ object EncryptedDb {
      * في نفس اللحظة (تحميل مسبق + شاشة) ما يحصلش نسختين مشفّرتين على نفس الملف.
      */
     private val OPEN_LOCK = Any()
+
+    /**
+     * **فتح للقراءة فقط بمقبض موحّد** — SQLCipher في الإنتاج، SQLite عادي في التستات.
+     * الشاشة اللي بتقارن أرقام الجهاز بعد الاستعادة بتمسك `Sql` من هنا، فالمقارنة نفسها
+     * بتشتغل في التستات كمان (كانت بتتخطى لأن مكتبة التشفير مش بتتحمّل على الـJVM).
+     */
+    fun openReadOnlyHandle(context: Context, file: File): Handle {
+        loadLibraries(context)
+        if (forcePlainForTests) {
+            val plain = android.database.sqlite.SQLiteDatabase.openDatabase(
+                file.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+            )
+            return Handle(cipher = null, plain = plain, file = file)
+        }
+        return Handle(cipher = openReadOnly(context, file), plain = null, file = file)
+    }
 
     /** فتح قاعدة معيّنة للقراءة فقط (نفس مفتاح الجهاز) — للفحص بعد الاستعادة. */
     fun openReadOnly(context: Context, file: File): CipherDb {

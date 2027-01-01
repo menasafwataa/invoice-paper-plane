@@ -7,6 +7,8 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.almandoub.nativeapp.backup.BackupCrypto
+import com.almandoub.nativeapp.backup.BackupFile
 import com.almandoub.nativeapp.backup.BackupLimits
 import com.almandoub.nativeapp.backup.BackupManifest
 import com.almandoub.nativeapp.backup.BackupAppSettings
@@ -252,8 +254,11 @@ class BackupActivity : ChildActivity() {
     }
 
     private fun restoreFrom(uri: android.net.Uri) {
-        // **كلمة السر الأول**: ملف النسخة مشفّر، ومفيش قراءة من غيره.
-        BackupPasswordPrompt.askExisting(this) { restoreNow(uri) }
+        // **كلمة السر الأول** (لو فيه واحدة محفوظة، من غير سؤال): ملف النسخة ممكن يكون مشفّر.
+        BackupPasswordPrompt.askExisting(this) { pass ->
+            com.almandoub.nativeapp.backup.BackupPassword.set(pass)
+            restoreNow(uri)
+        }
     }
 
     private fun restoreNow(uri: android.net.Uri) {
@@ -339,6 +344,23 @@ class BackupActivity : ChildActivity() {
                     )
                 }
             } catch (e: Throwable) {
+                // **كلمة السر مش مظبوطة** (١ يناير ٢٠٢٧): الملف اتعمل على تليفون تاني بكلمة تانية.
+                // قبل كده كنا بنقول «الاستعادة وقفت» وخلاص — والملف ما كانش بيتفتح أبدًا.
+                if (e is BackupCrypto.WrongPassword || e is BackupFile.PasswordRequired) {
+                    com.almandoub.nativeapp.backup.BackupPassword.clear()
+                    runOnUiThread {
+                        BackupPasswordPrompt.askPassword(
+                            this,
+                            "كلمة السر مش مظبوطة",
+                            "النسخة دي اتعملت بكلمة سر تانية. اكتب الكلمة اللي اتعملت بيها — من غيرها مفيش حد يفتحها.",
+                        ) { retry ->
+                            if (retry == null) return@askPassword
+                            com.almandoub.nativeapp.backup.BackupPassword.set(retry)
+                            restoreNow(uri)
+                        }
+                    }
+                    return@Thread
+                }
                 show("الاستعادة فشلت — القاعدة القديمة زي ما هي", listOf("${e.javaClass.simpleName}: ${e.message}"))
             } finally {
                 file.delete()
@@ -379,15 +401,17 @@ class BackupActivity : ChildActivity() {
         val file = getDatabasePath("almandoub-native.db")
         if (!file.exists()) return block(null)
         // **الفتح بمفتاح الجهاز**: القاعدة مشفّرة (SQLCipher)، وSQLite العادي مش بيفتحها.
-        val raw = try {
-            EncryptedDb.openReadOnly(this, file)
+        // والمقبض الموحّد بيدي SQLite عادي في التستات — فمقارنة الأرقام بعد الاستعادة
+        // بتتستّ فعلاً بدل ما تتخطى.
+        val handle = try {
+            EncryptedDb.openReadOnlyHandle(this, file)
         } catch (e: Throwable) {
             return block(null)
         }
         return try {
-            block(SqlCipherSql(raw))
+            block(handle.sql)
         } finally {
-            try { raw.close() } catch (ignored: Throwable) {}
+            try { handle.close() } catch (ignored: Throwable) {}
         }
     }
 

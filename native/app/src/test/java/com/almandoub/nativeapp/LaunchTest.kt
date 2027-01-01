@@ -20,6 +20,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33])
 class LaunchTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun dbFile() = ctx.getDatabasePath("almandoub-native.db")

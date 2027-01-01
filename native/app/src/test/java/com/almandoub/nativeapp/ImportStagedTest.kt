@@ -20,6 +20,7 @@ import java.io.FileInputStream
 @Config(sdk = [33])
 class ImportStagedTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
     private val real = RealData.require("/downloads/sales-backup-2026-12-28T17-28-39.json-101d5eb6-5b0f8dcc.gz")
 

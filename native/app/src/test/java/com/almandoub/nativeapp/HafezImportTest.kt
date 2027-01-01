@@ -20,6 +20,7 @@ import java.io.File
 @Config(sdk = [33])
 class HafezImportTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
     private val file = RealData.require("/workspace/hf/hf.db")
 

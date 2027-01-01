@@ -26,6 +26,7 @@ import java.time.Instant
 @Config(sdk = [33])
 class PaperAccountLinesTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun store(): BackupStore {

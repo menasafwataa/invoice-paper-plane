@@ -24,7 +24,11 @@ object BackupPasswordPrompt {
         askNew(activity, onReady)
     }
 
-    /** يطلب الكلمة (بالمحفوظة كبداية) — للاستعادة من ملف جاي من تليفون تاني. */
+    /**
+     * **كلمة السر عند الاستعادة**: المحفوظة على الجهاز لو موجودة (استعادة على نفس التليفون ما
+     * بتسألش)، وإلا بيسأل — **بس من غير ما يدّعي إن الملف مشفّر**: الملف القديم غير المشفّر
+     * بيتقرا من غير كلمة، فالخانة الفاضية مسموحة. (١ يناير ٢٠٢٧)
+     */
     fun askExisting(activity: Activity, onReady: (String) -> Unit) {
         val saved = BackupPasswordStore.saved(activity)
         if (!saved.isNullOrBlank()) {
@@ -32,22 +36,38 @@ object BackupPasswordPrompt {
             onReady(saved)
             return
         }
-        val field = Tokens.field(activity, "كلمة سر النسخة", InputType.TYPE_CLASS_TEXT)
+        askPassword(
+            activity,
+            "كلمة سر النسخة",
+            "لو النسخة دي مشفّرة، اكتب كلمة السر اللي اتكتبت وقت ما اتعملت. " +
+                "ولو نسخة قديمة مش مشفّرة، سيب الخانة فاضية واضغط «افتح».",
+        ) { pass ->
+            BackupPassword.set(pass)
+            onReady(pass ?: "")
+        }
+    }
+
+    /**
+     * **يسأل الكلمة دايمًا** (مش بيستخدم المحفوظة) — لما الفك يفشل، أو لما نعرف إن الملف مشفّر
+     * ومحتاج كلمة من تليفون تاني. بيرجّع `null` لو المستخدم لغى.
+     */
+    fun askPassword(
+        activity: Activity,
+        title: String,
+        message: String,
+        onReady: (String?) -> Unit,
+    ) {
+        val field = Tokens.field(activity, "كلمة السر", InputType.TYPE_CLASS_TEXT)
         Tokens.dialog(activity)
-            .setTitle("كلمة سر النسخة")
-            .setMessage("النسخة دي مشفّرة. اكتب كلمة السر اللي اتكتبت وقت ما اتعملت — من غيرها مفيش حد يفتحها.")
+            .setTitle(title)
+            .setMessage(message)
             .setView(field)
-            .setCancelable(false)
+            .setCancelable(true)
             .setPositiveButton("افتح") { _, _ ->
                 val pass = field.text?.toString().orEmpty().trim()
-                if (pass.isEmpty()) {
-                    toast(activity, "محتاج كلمة السر عشان أفتح النسخة.")
-                    return@setPositiveButton
-                }
-                BackupPassword.set(pass)
-                onReady(pass)
+                onReady(pass.ifEmpty { null })
             }
-            .setNegativeButton("إلغاء", null)
+            .setNegativeButton("إلغاء") { _, _ -> onReady(null) }
             .show()
     }
 

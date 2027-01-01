@@ -19,6 +19,7 @@ import java.io.FileInputStream
 @Config(sdk = [33])
 class ReportsTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun store(): BackupStore {

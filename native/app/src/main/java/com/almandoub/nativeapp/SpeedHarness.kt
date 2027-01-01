@@ -14,6 +14,18 @@ object SpeedHarness {
     data class Reading(val label: String, val ms: Long, val note: String = "")
 
     fun measure(ctx: Context): List<Reading> {
+        // **القياس على التليفون بس**: القاعدة مشفّرة (SQLCipher)، ومكتبة التشفير الأصلية مش
+        // بتتحمّل في تستات الوحدة على الـJVM. بدل ما التست «ينجح» من غير قياس، بيرجّع سطر واحد
+        // صريح — والتست بيتأكد من السطر ده. (١ يناير ٢٠٢٧)
+        if (EncryptedDb.forcePlainForTests) {
+            return listOf(
+                Reading(
+                    "القياس على التليفون بس",
+                    0,
+                    "القاعدة مشفّرة — مكتبة SQLCipher مش بتتحمّل في بيئة الاختبار",
+                ),
+            )
+        }
         val out = ArrayList<Reading>()
         var peak = 0L
         val live = ctx.getDatabasePath("almandoub-native.db")

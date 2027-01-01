@@ -58,7 +58,7 @@ object AndroidDb {
      * المرحلة اتقري برقم أقل بينادي `onUpgrade` — اللي بيمسح الجداول. عشان كده ملف المرحلة
      * بيتختم بالرقم ده قبل التبديل، وإلا الاستيراد بيتشال أول ما التطبيق يتفتح تاني.
      */
-    private const val DB_VERSION = 3
+    const val DB_VERSION = 3
 
     @Volatile
     private var store: BackupStore? = null

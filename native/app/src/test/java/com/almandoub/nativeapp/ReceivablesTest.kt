@@ -14,6 +14,7 @@ import java.io.FileInputStream
 @Config(sdk = [33])
 class ReceivablesTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     @Test

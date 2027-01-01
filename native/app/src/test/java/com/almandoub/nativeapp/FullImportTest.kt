@@ -23,6 +23,7 @@ import java.util.zip.GZIPOutputStream
 @Config(sdk = [33])
 class FullImportTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun backupGz(): ByteArray {

@@ -17,6 +17,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33])
 class DerivedGuardTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun store(): BackupStore {

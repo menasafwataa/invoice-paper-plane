@@ -27,6 +27,7 @@ import java.io.FileInputStream
 @Config(sdk = [33])
 class StatementClosingTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun backupFile(): File = File(

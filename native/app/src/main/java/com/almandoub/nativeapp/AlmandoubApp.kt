@@ -48,7 +48,7 @@ class AlmandoubApp : App() {
                     EncryptedDb.loadLibraries(this)
                     // نفس رقم الشكل اللي في AndroidDb (DB_VERSION) — القفل في EncryptedDb بيمنع
                     // أي تعارض لو شاشة فتحت القاعدة في نفس اللحظة.
-                    EncryptedDb.open(this, "almandoub-native.db", 3).close()
+                    EncryptedDb.open(this, TempFiles.DB_NAME, AndroidDb.DB_VERSION).close()
                 } catch (ignored: Throwable) {
                     // الفتح الفعلي هيقول الخطأ للمستخدم لو الترقية فشلت — القاعدة القديمة زي ما هي.
                 }

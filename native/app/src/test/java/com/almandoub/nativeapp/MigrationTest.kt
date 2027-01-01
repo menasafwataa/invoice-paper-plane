@@ -23,6 +23,7 @@ import java.util.zip.GZIPOutputStream
 @Config(sdk = [33])
 class MigrationTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun dbFile() = ctx.getDatabasePath("almandoub-native.db")

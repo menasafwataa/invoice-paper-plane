@@ -22,6 +22,7 @@ import java.io.FileOutputStream
 @Config(sdk = [33])
 class PriceListTest {
 
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun store(): BackupStore {

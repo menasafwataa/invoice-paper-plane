@@ -15,6 +15,13 @@ import android.app.Activity
  */
 object RepGate {
 
+    /**
+     * **الحكم من غير أي رسالة** — للشاشات اللي بتعرض السبب بنفسها (زي شاشة العمولات).
+     * نفس الشرطين اللي في [allowed]: النسخة أصلية + التفعيل.
+     */
+    fun allows(activity: Activity): Boolean =
+        Integrity.allowsPaid(AppIntegrity.state(activity)) && StoreInfo.isPaid(activity)
+
     /** `true` = يفتح قايمة المناديب. `false` = اتعرض السبب. */
     fun allowed(activity: Activity): Boolean {
         val integrity = AppIntegrity.state(activity)

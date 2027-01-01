@@ -24,6 +24,7 @@ import java.io.FileOutputStream
 @Config(sdk = [33], qualifiers = "ar-rEG-w411dp-h891dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PriceShotTest {
+    init { EncryptedDb.forcePlainForTests = true }
     private val ctx: Context get() = RuntimeEnvironment.getApplication()
 
     private fun settle(times: Int = 30) {
